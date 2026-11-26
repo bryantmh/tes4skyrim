@@ -1,0 +1,61 @@
+name: Announce release
+
+# Posts a code release to Discord when it is published.  Releases are created on
+# the developer's machine by the pre-push hook (tools/release/publish_release.py),
+# which has no webhook; the webhook lives here as the DISCORD_WEBHOOK_URL secret.
+#
+# Only code releases: the tag must be MAJOR.MM or MAJOR.MMM and the release not a
+# pre-release, which keeps out the navmesh-cache-* releases.  A release that
+# tag-on-push.yml creates itself (the PR-merge fallback) uses GITHUB_TOKEN, which
+# never starts another workflow, so that job announces its own release.
+#
+# `gh workflow run announce-release.yml -f tag=<tag>` announces a release by hand
+# (one published before this workflow reached master).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to announce, e.g. 0.692
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Post to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          BODY: ${{ github.event.release.body }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BODY" ]; then
+            BODY=$(gh release view "$TAG" --repo "$REPO" --json body --jq .body)
+          fi
+          if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]{2,3}$ ]]; then
+            echo "$TAG is not a code release -- not announced."
+            exit 0
+          fi
+          if [ -z "${DISCORD_WEBHOOK_URL:-}" ]; then
+            echo "DISCORD_WEBHOOK_URL is not set -- skipping the announcement."
+            exit 0
+          fi
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/notes.txt"
+          python tools/release/discord_release_notify.py \
+            --notes "$RUNNER_TEMP/notes.txt" --tag "$TAG" --repo "$REPO"

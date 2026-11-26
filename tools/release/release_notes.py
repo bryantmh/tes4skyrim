@@ -43,6 +43,7 @@ STANDALONE_STEPS = frozenset(
 
 #: (repo-path regex, steps it stales); first match wins. See: docs/commentary/version_upgrade_planning.md#the-rules
 RULES: list[tuple[str, list[str]]] = [
+    (r"\.md$",                    []),
     (r"^tes4_export/",            ["1. Export", "6. Import"]),
     (r"^tes5_import/",            ["6. Import"]),
     (r"^script_convert/",         ["8. Scripts"]),
@@ -71,13 +72,12 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^asset_convert/ui/(?:ui_menus|ui_cursor|swf)\.py$", ["Convert Oblivion UI"]),
     (r"^asset_convert/(?:\w+/)*",                       ["3. Meshes"]),
 
-    (r"^native/.*\.(md|txt)$",    []),
+    (r"^native/.*\.txt$|^native/src/launcher/", []),
     (r"^native/",                 ["3. Meshes", "5. Creatures", "Create LOD"]),
     (r"^convert\.py$",            ["CONVERT"]),
-    (r"^output_layout\.py$",      ["ALL"]),
+    (r"^output_layout\.py$",      []),
     (r"^core/collision_options\.py$",  ["3. Meshes"]),
-    (r"^core/(?:worker_budget|subprocess_flags|process_job)\.py$", ["ALL"]),
-    (r"^core/(?:run_log|plugin_masters)\.py$", []),
+    (r"^core/(?:worker_budget|subprocess_flags|process_job|run_log|plugin_masters)\.py$", []),
     (r"^gui\.py$|^gui\.pyw$|^core/gui/|^core/", ["GUI"]),
 
     (r"^docs/",                   []),

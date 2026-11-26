@@ -137,9 +137,12 @@ swallow it. The non-obvious entries:
 - Five `tools/` scripts ARE global actions (`create_lod`, `pack_lod`,
   `package_start_mod`, `package_runtime_dll`, `tools/misc/convert_ui.py`)
   and sit above the blanket `^tools/` rule.
-- `core/worker_budget|subprocess_flags|process_job` and `output_layout.py` imply
-  every step: pool plumbing and the output layout feed every stage. A new
-  helper in either costs nothing (layer 1); a modified one does.
+- `core/worker_budget|subprocess_flags|process_job` and `output_layout.py` cost
+  nothing. They once implied every step ("pool plumbing and the output layout
+  feed every stage"), and 0.692 asked users to re-run all sixteen steps for a
+  worker-budget and data-folder change. Output is byte-identical at any worker
+  count, so pool plumbing never changes what a run writes; the layout decides
+  where output goes, not what it holds, like `convert.py`'s orchestration.
 - `core/run_log|plugin_masters` only report. The bare `^core/` tail reads a new
   module as a GUI change (no re-run) rather than leaving it unmapped.
 - `tes_runtime/` and `TESGameSelect/` are committed prebuilt plugins no phase

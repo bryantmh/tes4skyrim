@@ -167,22 +167,22 @@ def test_skse_runtime_repackages_itself_only(path):
 
 
 # ---------------------------------------------------------------------------
-# Shared plumbing legitimately means everything
+# Plumbing, the launcher and READMEs never change what a run wrote
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("path", [
     "core/process_job.py", "core/worker_budget.py", "core/subprocess_flags.py",
-    "output_layout.py",
+    "output_layout.py", "native/src/launcher/launcher.cpp", "tes_runtime/README.md",
+    "TESGameSelect/README.md",
 ])
-def test_shared_plumbing_implies_all_steps(path):
-    """Pool plumbing and the output layout feed every step."""
-    assert steps(path) == rn.STEP_ORDER
+def test_plumbing_launcher_and_readmes_cost_nothing(path):
+    """Worker counts, the output layout, TESRACT's launcher and docs leave output unchanged."""
+    assert steps(path) == []
 
 
 def test_notes_name_what_forced_every_step():
     """Every-step causes are listed so the reader can judge them."""
-    assert rn.all_steps_causes(["docs/a.md", "core/process_job.py"], []) == \
-        ["core/process_job.py"]
+    assert rn.all_steps_causes(["docs/a.md", "convert.py"], None) == ["convert.py"]
 
 
 # ---------------------------------------------------------------------------

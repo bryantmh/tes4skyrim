@@ -7,7 +7,7 @@
 
 The pre-push hook runs it with git's ref lines on stdin. The commit is checked out in the worktree .release/src (so
 uncommitted edits never ship) and built there by build_exe.py; then it is tagged with the next version, the tag is
-pushed, and the release is created with TESRACT-<tag>.zip and the source zip and announced on Discord. A failure
+pushed, and the release is created with TESRACT-<tag>.zip (announce-release.yml posts it to Discord). A failure
 blocks the push. Master's push then finds its commit tagged, so tag-on-push.yml does nothing.
 See: docs/commentary/core_gui.md#releases
 """
@@ -26,9 +26,9 @@ from output_layout import DATA_ROOT_ENV, REPO_ROOT
 from tools.navmesh import navmesh_cache as nc
 from tools.navmesh.navmesh_cache_hook import install_hook as install_navmesh_hook
 from tools.navmesh.navmesh_cache_hook import next_tag
-from tools.release import discord_release_notify, release_notes
+from tools.release import release_notes
 
-#: Where releases are built: the worktree SRC and the notes and source zip beside it (gitignored).
+#: Where releases are built: the worktree SRC and the notes beside it (gitignored).
 WORK = REPO_ROOT / ".release"
 #: The worktree each released commit is checked out in; its ignored build/ keeps Nuitka's output between releases.
 SRC = WORK / "src"
@@ -70,6 +70,13 @@ def code_tag_at(sha: str) -> str | None:
     return next((t for t in git("tag", "--points-at", sha).split() if version_info.version_key(t)), None)
 
 
+def has_build(tag: str) -> bool:
+    """True when GitHub's release `tag` already carries TESRACT-<tag>.zip."""
+    names = subprocess.run(["gh", "release", "view", *nc.gh_repo(), tag, "--json", "assets", "--jq", ".assets[].name"],
+                           cwd=REPO_ROOT, env=CLEAN_ENV, capture_output=True, encoding="utf-8").stdout.split()
+    return exe_update.asset_name(tag) in names
+
+
 def checkout(sha: str) -> None:
     """Check `sha` out in the worktree SRC with nothing the commit lacks (ignored build output stays)."""
     if not (SRC / ".git").exists():
@@ -100,14 +107,6 @@ def write_notes(tag: str, sha: str) -> Path:
     return path
 
 
-def source_zip(tag: str) -> Path:
-    """`git archive` of `tag` as `<repo>-<tag>/`, VERSION expanded to the tag."""
-    name = f"{version_info.REPO.split('/')[1]}-{tag}"
-    path = WORK / f"{name}.zip"
-    git("archive", "--format=zip", f"--prefix={name}/", "-o", str(path), tag)
-    return path
-
-
 def publish(remote: str, tag: str, assets: list, notes: Path) -> None:
     """Push `tag`, then create its GitHub release with `assets` (or re-upload them to an existing one)."""
     git("push", remote, f"refs/tags/{tag}")
@@ -123,9 +122,12 @@ def publish(remote: str, tag: str, assets: list, notes: Path) -> None:
 
 
 def release(sha: str, remote: str, dry_run: bool = False) -> int:
-    """Build, tag, publish and announce `sha`; with `dry_run`, only build it and write its notes."""
+    """Build, tag and publish `sha`; with `dry_run`, only build it and write its notes."""
     fresh = next_tag()
     tag = code_tag_at(sha) or fresh
+    if tag != fresh and not dry_run and has_build(tag):
+        print(f"release: {sha[:8]} is already released as {tag} with its build; nothing to do.", flush=True)
+        return 0
     print(f"release: {sha[:8]} is {tag}; building TESRACT in {SRC}", flush=True)
     checkout(sha)
     windows = build(tag)
@@ -135,10 +137,8 @@ def release(sha: str, remote: str, dry_run: bool = False) -> int:
         return 0
     if tag == fresh:
         git("tag", "-a", tag, sha, "-F", str(notes))
-    assets = [f"{windows}#TESRACT {tag} (Windows)", f"{source_zip(tag)}#TES Auto-Convert {tag} (source zip)"]
-    publish(remote, tag, assets, notes)
+    publish(remote, tag, [f"{windows}#TESRACT {tag} (Windows)"], notes)
     print(f"release: published {tag}", flush=True)
-    discord_release_notify.announce(notes.read_text(encoding="utf-8"), tag, version_info.REPO)
     return 0
 
 

@@ -792,14 +792,16 @@ A push that moves master runs it before anything is sent:
    and kin would aim the worktree's forced checkout and clean at the real tree) and without
    `TESRACT_DATA_ROOT` (it would name this checkout).
 3. The commit is tagged with `release_notes.py`'s notes, the tag alone is pushed (its own pre-push run
-   skips: no master ref), and the GitHub release is created from the tag with `TESRACT-<tag>.zip` and the
-   `git archive` source zip `tes4skyrim-<tag>.zip`, marked latest, then announced on Discord (webhook from
-   `DISCORD_WEBHOOK_URL` or the gitignored `.discord_webhook`; none means no announcement, never a
-   failure).
+   skips: no master ref), and the GitHub release is created from the tag with its one asset,
+   `TESRACT-<tag>.zip`, marked latest. Publishing it starts `announce-release.yml`, which posts the notes
+   to Discord with the `DISCORD_WEBHOOK_URL` secret (the webhook stays in GitHub, never on the machine).
 4. Master's push then goes through; `tag-on-push.yml` finds HEAD tagged and does nothing.
 
 Any failure blocks the push. `git push --no-verify` pushes without a release, and `tag-on-push.yml` then
-tags the commit with only the source zip, as it does for a PR merged in GitHub's UI;
+tags the commit and creates a release with no asset, as it does for a PR merged in GitHub's UI (it
+announces that one itself: a release made with `GITHUB_TOKEN` starts no other workflow);
 `publish_release.py --sha <commit>` attaches the build to such a release afterwards (it reuses the tag the
-commit has and re-uploads to the existing release). `--sha HEAD --dry-run` builds and writes the notes
-without tagging or publishing.
+commit has and re-uploads to the existing release). A push of a commit whose release already carries its
+`TESRACT-<tag>.zip` (a push whose master update failed after the release went out) skips the build and
+lets master through. `--sha HEAD --dry-run` builds and writes the notes without tagging or publishing.
+`gh workflow run announce-release.yml -f tag=<tag>` posts a release to Discord by hand.

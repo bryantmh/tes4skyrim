@@ -5,8 +5,10 @@ name: Tag master
 # the pushed commit, tags it, and creates the Release with TESRACT-<tag>.zip,
 # so when that push arrives here HEAD is already tagged and this job does
 # nothing.  Only a PR merged in GitHub's UI (no local hook) is tagged here, and
-# its Release carries just the source zip: TESRACT's Update cannot install it
-# until `publish_release.py --sha <commit>` attaches the build.
+# its Release carries no build: TESRACT's Update cannot install it until
+# `publish_release.py --sha <commit>` attaches TESRACT-<tag>.zip.  The hook's
+# releases are announced on Discord by announce-release.yml; this job announces
+# its own, since a release made with GITHUB_TOKEN starts no other workflow.
 #
 # Fires for BOTH ways code reaches master: a direct push, and a merged pull
 # request.  A merged PR *is* a push to master, so `on: push` alone already
@@ -158,13 +160,9 @@ jobs:
           # So a Release per tag is not cosmetic -- without it the app has no
           # affordable way to read the checklists at all.
           #
-          # The converter itself is attached as a real asset: GitHub's own
-          # "Source code" archives have no download counter, uploaded assets
-          # do.  `git archive` honours .gitattributes exactly like GitHub's
-          # zip (VERSION export-subst expands to the tag, *.cmd stays CRLF).
-          name="${GITHUB_REPOSITORY#*/}-$TAG"
-          git archive --format=zip --prefix="$name/" -o "$RUNNER_TEMP/$name.zip" "$TAG"
-          gh release create "$TAG" "$RUNNER_TEMP/$name.zip#TES Auto-Convert $TAG (zip)" \
+          # No asset: the only one a release carries is TESRACT-<tag>.zip,
+          # which needs a Windows build (publish_release.py --sha <commit>).
+          gh release create "$TAG" \
             --title "$TAG" \
             --notes-file "$RUNNER_TEMP/release-body.txt" \
             --latest
