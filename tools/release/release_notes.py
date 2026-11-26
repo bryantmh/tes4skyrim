@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import re
 import subprocess
 import sys
@@ -22,9 +23,14 @@ import warnings
 from pathlib import Path
 
 from core.subprocess_flags import POPEN_FLAGS
+from output_layout import DATA_ROOT
 from version import STEP_KEYS
 
 SCRIPT_DIR = Path(__file__).resolve().parent.parent.parent
+#: Where git runs: this checkout, or the checkout a development TESRACT.exe (no .git of its own) reads data from.
+GIT_ROOT = SCRIPT_DIR if (SCRIPT_DIR / ".git").exists() else DATA_ROOT
+#: Holds the shared `git cat-file --batch` process once `_cat_file` starts it.
+_CAT_FILE: list = []
 
 #: Every step label in GUI run order. See: docs/commentary/version_upgrade_planning.md#one-table-not-four
 STEP_ORDER = [label for _key, label in STEP_KEYS]
@@ -130,9 +136,9 @@ MODULE_UNIT = "<module>"
 # ---------------------------------------------------------------------------
 
 def _run(args: list[str]) -> str:
-    """Stdout of `git <args>` run at the repo root, stripped."""
+    """Stdout of `git <args>` run at GIT_ROOT, stripped."""
     return subprocess.run(
-        ["git", *args], cwd=SCRIPT_DIR, check=True,
+        ["git", *args], cwd=GIT_ROOT, check=True,
         capture_output=True, encoding="utf-8", errors="replace", **POPEN_FLAGS,
     ).stdout.strip()
 
@@ -174,12 +180,37 @@ def changed_files(rev_from: str | None, rev_to: str) -> list[str]:
     return [p for p in out.splitlines() if p.strip()]
 
 
+def _cat_file() -> subprocess.Popen:
+    """The one `git cat-file --batch` process at GIT_ROOT that every file read shares (started on first use)."""
+    if not _CAT_FILE or _CAT_FILE[0].poll() is not None:
+        _CAT_FILE[:] = [subprocess.Popen(["git", "cat-file", "--batch"], cwd=GIT_ROOT, stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, **POPEN_FLAGS)]
+    return _CAT_FILE[0]
+
+
+@functools.lru_cache(maxsize=1024)
 def _source_at(rev: str, path: str) -> str | None:
     """`path`'s text at `rev`; None when it does not exist there."""
-    try:
-        return _run(["show", f"{rev}:{path}"])
-    except subprocess.CalledProcessError:
+    proc = _cat_file()
+    proc.stdin.write(f"{rev}:{path}\n".encode())
+    proc.stdin.flush()
+    header = proc.stdout.readline().split()
+    if len(header) != 3:
         return None
+    data = proc.stdout.read(int(header[2]))
+    proc.stdout.read(1)
+    return data.decode("utf-8", "replace")
+
+
+def _release_tags(tags: list[str]) -> list[str]:
+    """The MAJOR.MM / MAJOR.MMM release tags among `tags`, oldest first."""
+    return sorted((t for t in tags if re.fullmatch(r"\d+\.\d{2,3}", t)), key=_tag_key)
+
+
+def first_release_containing(sha: str) -> str | None:
+    """The oldest release tag whose commit includes `sha`; None when no release does yet."""
+    found = _release_tags(_run(["tag", "--contains", sha]).split())
+    return found[0] if found else None
 
 
 # ---------------------------------------------------------------------------
@@ -406,12 +437,16 @@ def _unmatched_lines(unmatched: list[str]) -> list[str]:
             *[f"  {p}" for p in uniq[:20]], *more]
 
 
-def build_notes(tag: str | None, rev_from: str | None, rev_to: str) -> str:
-    """The full tag message: title, commit list, step checklist, unmapped paths."""
+def _live_changes(rev_from: str | None, rev_to: str) -> tuple[list[str], list[str] | None]:
+    """(paths rev_from..rev_to really changed, the steps convert.py's change costs)."""
     paths = changed_files(rev_from, rev_to)
     inert = inert_paths(paths, rev_from, rev_to)
-    paths = [p for p in paths if p not in inert]
-    convert_steps = convert_py_steps(rev_from, rev_to)
+    return [p for p in paths if p not in inert], convert_py_steps(rev_from, rev_to)
+
+
+def build_notes(tag: str | None, rev_from: str | None, rev_to: str) -> str:
+    """The full tag message: title, commit list, step checklist, unmapped paths."""
+    paths, convert_steps = _live_changes(rev_from, rev_to)
     steps, unmatched, gui_only = steps_for_paths(paths, convert_steps)
     lines = [f"Release {tag}" if tag else "Release notes", ""]
     lines += _commit_lines(rev_from, commits_between(rev_from, rev_to))

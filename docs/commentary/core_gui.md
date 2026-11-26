@@ -695,6 +695,11 @@ TESRACT/
   export/ output/ logs/ conversion_config.json    the player's data, made on first use
 ```
 
+The new folder is assembled as `TESRACT.new` and swapped in by renaming (`build_exe.swap_in`). A TESRACT
+running from the folder stops the build first (`exe_update.is_running`: Windows refuses to open a running
+image for writing). Neither deleting nor renaming detects it: Windows lets both go ahead under a running
+program, and a build that deleted the folder first removed 59 of the running copy's 334 files.
+
 Python's DLL must sit beside the exe that loads it, so the compiled app cannot move its own 59 top-level
 entries into a subfolder; the launcher does instead. A release is that folder zipped (`--zip` writes
 `build/exe/TESRACT.zip`, entries under `TESRACT/`). Nuitka turns the Python into C, so pure-Python work
@@ -790,7 +795,11 @@ A push that moves master runs it before anything is sent:
    reading the version from git would give `<tag>+g<sha>` before the tag exists, a development build that
    offers its own release as an update forever. The build runs without git's hook variables (`GIT_DIR`
    and kin would aim the worktree's forced checkout and clean at the real tree) and without
-   `TESRACT_DATA_ROOT` (it would name this checkout).
+   `TESRACT_DATA_ROOT` (it would name this checkout). The build's folder gets `--data-root <this
+   checkout>` and is installed into the checkout's own `build/exe/TESRACT` (`exe_update.replace_program`,
+   the updater's manifest swap), so that folder stays the current build and keeps reading the checkout's
+   `export/`, `output/` and settings. Only the zip says `..`: copying a release over `build/exe/TESRACT`
+   makes it read and write inside that folder instead.
 3. The commit is tagged with `release_notes.py`'s notes, the tag alone is pushed (its own pre-push run
    skips: no master ref), and the GitHub release is created from the tag with its one asset,
    `TESRACT-<tag>.zip`, marked latest. Publishing it starts `announce-release.yml`, which posts the notes

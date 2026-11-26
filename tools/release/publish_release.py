@@ -32,6 +32,8 @@ from tools.release import release_notes
 WORK = REPO_ROOT / ".release"
 #: The worktree each released commit is checked out in; its ignored build/ keeps Nuitka's output between releases.
 SRC = WORK / "src"
+#: This checkout's own TESRACT folder (build_exe.py's default output), kept current with every release build.
+DEV_FOLDER = REPO_ROOT / "build" / "exe" / "TESRACT"
 #: The sha git's pre-push lines give a ref being deleted.
 NULL_SHA = "0" * 40
 #: Variables git exports to hooks that would point a git command in SRC at the user's own tree.
@@ -90,10 +92,22 @@ def checkout(sha: str) -> None:
 
 
 def build(tag: str) -> Path:
-    """Compile SRC with build_exe.py stamped `tag`; returns the release zip. Raises when the build fails."""
-    subprocess.run([sys.executable, "tools/release/build_exe.py", "--zip", "--version", tag], cwd=SRC,
-                   env=CLEAN_ENV, check=True)
+    """Compile SRC stamped `tag`, its folder reading this checkout's data; returns the release zip."""
+    subprocess.run([sys.executable, "tools/release/build_exe.py", "--zip", "--version", tag,
+                    "--data-root", str(REPO_ROOT)], cwd=SRC, env=CLEAN_ENV, check=True)
     return SRC / "build" / "exe" / exe_update.asset_name(tag)
+
+
+def update_dev_folder() -> None:
+    """Install the build into DEV_FOLDER, as build_exe.py run in this checkout would; a failure only warns."""
+    if exe_update.is_running(DEV_FOLDER):
+        print(f"release: WARNING: TESRACT is running from {DEV_FOLDER}; it was not updated.")
+        return
+    try:
+        exe_update.replace_program(DEV_FOLDER, SRC / "build" / "exe" / "TESRACT")
+        print(f"release: updated {DEV_FOLDER}", flush=True)
+    except OSError as exc:
+        print(f"release: WARNING: could not update {DEV_FOLDER} (is TESRACT running from it?): {exc}")
 
 
 def write_notes(tag: str, sha: str) -> Path:
@@ -131,6 +145,7 @@ def release(sha: str, remote: str, dry_run: bool = False) -> int:
     print(f"release: {sha[:8]} is {tag}; building TESRACT in {SRC}", flush=True)
     checkout(sha)
     windows = build(tag)
+    update_dev_folder()
     notes = write_notes(tag, sha)
     if dry_run:
         print(f"release: --dry-run, nothing published. Built {windows}; notes in {notes}")

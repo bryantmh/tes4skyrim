@@ -357,3 +357,19 @@ def test_steps_are_emitted_in_gui_order():
     ordered, _, _ = rn.steps_for_paths(
         ["asset_convert/lod/lod_gen.py", "tes4_export/x.py", "script_convert/y.py"])
     assert ordered == [s for s in rn.STEP_ORDER if s in ordered]
+
+
+# ---------------------------------------------------------------------------
+# Reading history for development stamps
+# ---------------------------------------------------------------------------
+
+def test_release_tags_keep_only_releases_oldest_first():
+    """Navmesh-cache tags and other names never count as releases."""
+    assert rn._release_tags(["0.692", "navmesh-cache-0.692+", "0.58", "0.689", "v1"]) == \
+        ["0.58", "0.689", "0.692"]
+
+
+def test_source_at_reads_files_and_misses_cleanly():
+    """The shared cat-file reader returns a file's text, and None for a path a revision lacks."""
+    assert "def build_notes" in rn._source_at("HEAD", "tools/release/release_notes.py")
+    assert rn._source_at("HEAD", "no/such/file.py") is None

@@ -149,6 +149,28 @@ def finish(folder: Path, pid: int, new: Path, start: bool = True) -> None:
     """Replace `folder`'s program files with `new`'s once process `pid` has exited, then (with `start`)
     start the result."""
     wait_for_exit(pid)
+    replace_program(folder, new)
+    if start:
+        subprocess.Popen([str(folder / exe_path().name)], cwd=str(folder), close_fds=True,
+                         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+
+
+def is_running(folder: Path) -> bool:
+    """True when either TESRACT.exe in `folder` is running: Windows refuses to open a running image for writing."""
+    for exe in (folder / "TESRACT.exe", folder / APP_DIR / "TESRACT.exe"):
+        try:
+            with open(exe, "r+b"):
+                pass
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
+def replace_program(folder: Path, new: Path) -> None:
+    """Swap the program files `folder`'s MANIFEST lists (and folders that leaves empty) for the program
+    folder `new`; the player's data in `folder` stays."""
     old = program_files(folder)
     for path in old:
         path.unlink(missing_ok=True)
@@ -156,9 +178,6 @@ def finish(folder: Path, pid: int, new: Path, start: bool = True) -> None:
         if path != folder.resolve() and path.is_dir() and not any(path.iterdir()):
             path.rmdir()
     shutil.copytree(new, folder, dirs_exist_ok=True)
-    if start:
-        subprocess.Popen([str(folder / exe_path().name)], cwd=str(folder), close_fds=True,
-                         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
 
 
 def clean_after_update() -> None:

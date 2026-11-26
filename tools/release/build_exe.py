@@ -114,17 +114,30 @@ def place(dist: Path, folder: Path, data_root: str) -> list:
 
     See: docs/commentary/core_gui.md#folder-build
     """
-    if folder.exists():
-        shutil.rmtree(folder)
-    app = folder / exe_update.APP_DIR
-    folder.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(dist), str(app))
+    new, old = folder.with_name(folder.name + ".new"), folder.with_name(folder.name + ".old")
+    shutil.rmtree(new, ignore_errors=True)
+    app = new / exe_update.APP_DIR
+    new.mkdir(parents=True)
+    shutil.copytree(dist, app)
     splash.write_splash_file(app / splash.SPLASH_FILE)
     (app / DATA_ROOT_FILE).write_text(data_root + "\n", encoding="utf-8")
-    subprocess.run([str(LAUNCHER_BUILD), str(folder)], check=True, shell=True)
-    files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
-    (folder / exe_update.MANIFEST).write_text("\n".join(files + [exe_update.MANIFEST]) + "\n", encoding="utf-8")
+    subprocess.run([str(LAUNCHER_BUILD), str(new)], check=True, shell=True)
+    files = sorted(p.relative_to(new).as_posix() for p in new.rglob("*") if p.is_file())
+    (new / exe_update.MANIFEST).write_text("\n".join(files + [exe_update.MANIFEST]) + "\n", encoding="utf-8")
+    swap_in(new, folder, old)
     return files
+
+
+def swap_in(new: Path, folder: Path, old: Path) -> None:
+    """Replace `folder` with `new` by renaming. A TESRACT running from `folder` stops the build first, with
+    `folder` untouched and `new` kept: Windows would let the swap delete the running copy's files."""
+    if exe_update.is_running(folder):
+        raise SystemExit(f"TESRACT is running from {folder}; close it and build again (the new build waits in {new}).")
+    shutil.rmtree(old, ignore_errors=True)
+    if folder.exists():
+        folder.rename(old)
+    new.rename(folder)
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def release_zip(folder: Path, target: Path) -> Path:

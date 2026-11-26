@@ -49,6 +49,7 @@ my_navmesh_pins/
 # to every user and make their upgrade check lie.
 .conversion_state.json
 .release_steps.json
+.commit_steps.json
 
 # Per-install settings, and the only file the running app rewrites.  Same
 # rationale: committing it ships one machine's data paths and worker count to

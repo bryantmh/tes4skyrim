@@ -68,9 +68,11 @@ an empty list would tell a user with stale output that they are current.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -85,6 +87,8 @@ VERSION_FILE = SCRIPT_DIR / "VERSION"
 STATE_FILE   = DATA_ROOT / ".conversion_state.json"
 #: See: docs/commentary/version_upgrade_planning.md#saved-table
 TABLE_FILE   = DATA_ROOT / ".release_steps.json"
+#: {"<from>..<to>": [step labels]}: development stamps' commit ranges, each worked out once.
+COMMIT_STEPS_FILE = DATA_ROOT / ".commit_steps.json"
 
 # What VERSION reads in a working checkout, where the tree sits between tags.
 DEV_VERSION = "0.0-dev"
@@ -794,25 +798,61 @@ def label_to_key(label: str) -> str | None:
     return _LABEL_TO_KEY.get(label)
 
 
-def steps_between(from_version: str, to_version: str) -> list[str] | None:
-    """Step labels owed by upgrading from_version -> to_version.
+@functools.cache
+def _commit_answers() -> dict:
+    """COMMIT_STEPS_FILE's saved answers, read once per run."""
+    return _read_json(COMMIT_STEPS_FILE)
 
-    Unions every table entry in (from, to] -- an upgrade that skips four
-    releases owes the union of all four, not just the newest one's steps.
 
-    Returns None when the table cannot answer honestly: an unreachable or
-    missing table, or a gap where some intervening version has no entry.  None
-    means "unknown", which the caller must render as "re-run everything" rather
-    than "nothing" -- a silent empty list would tell the user their stale output
-    is current.
+def _remember(key: str, work):
+    """The saved answer for `key`, else `work()` saved to COMMIT_STEPS_FILE (None is never saved)."""
+    saved = _commit_answers()
+    if key not in saved:
+        value = work()
+        if value is None:
+            return None
+        saved[key] = value
+        COMMIT_STEPS_FILE.write_text(json.dumps(saved, indent=1), encoding="utf-8")
+    return saved[key]
 
-    NETWORK CALL (via `steps_table` / `steps_for_tag`) -- never invoke this on
-    the UI thread.
 
-    Only the tags INSIDE the range have their message fetched.  Reading all of
-    them cost one request per tag and the anonymous API allows 60 an hour, so a
-    single refresh exhausted the quota and everything afterwards got a 429.
+def _read_json(path: Path) -> dict:
+    """`path`'s JSON object; {} when it is missing or unreadable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+@functools.cache
+def commit_steps(from_version: str, to_version: str) -> list[str] | None:
+    """Steps owed from development build `from_version`, judged as run at the first release holding its commit
+    (its uncommitted edits shipped there); nothing when no release holds it yet; None without git history.
+
+    Imports release_notes here: it imports this module (STEP_KEYS).
+    See: docs/commentary/version_upgrade_planning.md#development-builds
     """
+    from tools.release import release_notes as notes
+    sha = from_version.partition("+g")[2]
+    try:
+        first = _remember(f"first:{sha}", lambda: notes.first_release_containing(sha))
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    return steps_between(first, to_version) if first else []
+
+
+def steps_between(from_version: str, to_version: str) -> list[str] | None:
+    """Step labels owed by upgrading from_version -> to_version: a development stamp's by `commit_steps`,
+    else the union of every release table entry in (from, to].
+
+    None means unknown (no table, or a release in the range missing from it); callers re-run everything.
+    NETWORK CALL -- never on the UI thread.
+    See: docs/commentary/version_upgrade_planning.md#development-builds
+    """
+    exact = commit_steps(from_version, to_version) if BUILD_STAMP.fullmatch(from_version) else None
+    if exact is not None:
+        return exact
     lo, hi = version_key(from_version), version_key(to_version)
     if not lo or not hi or lo >= hi:
         return []
@@ -822,7 +862,6 @@ def steps_between(from_version: str, to_version: str) -> list[str] | None:
         return None
 
     covered = {v: k for v in table if (k := version_key(v))}
-    # Every release in the range must be present, or the union has a hole.
     in_range = {v: k for v, k in covered.items() if lo < k <= hi}
     if not in_range or max(in_range.values()) != hi:
         return None

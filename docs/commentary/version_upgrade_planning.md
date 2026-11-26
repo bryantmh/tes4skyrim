@@ -67,6 +67,39 @@ release's checklist never changes once it is cut, and an upgrade plan only asks
 about releases up to this build's. A build newer than the saved copy (or a
 development build with no release of its own) still fetches, and saves again.
 
+## <a id="development-builds"></a>Development builds count as the release that holds their commit
+
+`steps_between(from, to)` unions every release checklist in (from, to]: an
+upgrade that skips four releases owes all four. Only the releases inside the
+range are read (one request each ran the anonymous 60-an-hour limit out). A
+release missing from the table makes the answer unknown, which re-runs
+everything rather than calling stale output current.
+
+That is right for a released build, whose stamp is a bare tag. A development
+build stamps `<tag>+g<sha>`, where the tag is merely the newest one the
+checkout had fetched, so judging it by tag was wrong in both directions.
+Measured 2026-11-26: 111 steps were stamped `0.689+g0c6c217` because the
+checkout had never fetched 0.690 and 0.691; `0c6c217` is the new-GUI commit,
+part of 0.692, yet the plan charged them every step of 0.690, 0.691 and 0.692.
+
+So a development stamp counts as run at the **first release that contains its
+commit** (`commit_steps`), and owes only the releases after that one; a stamp
+no release contains yet (this development cycle) owes nothing. A development
+run happens in a working tree whose uncommitted edits become the next
+release's commits, so that release is what it ran. The lookup is one
+`git tag --contains <sha>` (`release_notes.first_release_containing`), saved in
+`.commit_steps.json` once a release holds the commit. It needs the checkout's
+history: from source the checkout itself, in a development TESRACT.exe the
+checkout its `data_root.txt` names (`release_notes.GIT_ROOT`). A sha git cannot
+read (a stamp from another machine) falls back to the stamp's tag.
+
+Tried first and reverted (2026-11-26): diffing the files between the stamp's
+commit and this build with the notes' rules. A commit cannot see uncommitted
+work, so Morrowind steps run at 22:01-22:04 on `dd3c88c`, with the rented-bed
+work still uncommitted and later committed as 0.692's `63c938e5`, were charged
+for their own changes; every Morrowind plugin read out of date though all were
+current. It also cost 27 s on the first start.
+
 ## <a id="what-a-release-owes"></a>What a release owes: `tools/release/release_notes.py`
 
 The tag-on-push workflow writes each release's "Steps to re-run in the GUI"
