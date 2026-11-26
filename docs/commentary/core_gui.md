@@ -315,8 +315,8 @@ lanes cannot disagree about where one ends.
 | | Checking textures | `Textures: N files` | DDS files, a vanilla master's MB |
 | | Book icons | `Generating book inventory-art meshes` | constant |
 | SpeedTrees | Converting SpeedTrees | step start | SPT files |
-| Creatures | Splitting creatures | step start | animations (warm: cached) |
-| | Converting creatures | `Converting N creatures` | animations, animation MB; at least 6.5 s per MB of the largest folder |
+| Creatures | Splitting creatures | step start | animations; Morrowind: own creature models (warm: cached) |
+| | Converting creatures | `Converting N creatures` | animations, animation MB; at least 6.5 s per MB of the largest folder; Morrowind: own creature models, plus a constant when there are any |
 | | Gun animations | `Retargeting N … gun clips` | WEAP records (New Vegas) |
 | Import | Loading masters | step start | masters' MB |
 | | Reading the export | `Reading exports from:` | records MB, masters' MB |
@@ -339,6 +339,19 @@ matching Morroblivion models and ground...` line, printed before `apply_hybrid`,
 copy follows files, not bytes (Tamriel_Data's 4 GB of HD textures copied in 15 s, 1.0-1.6 ms per file across
 all four plugins), and the "silent pre-pass" before Tamriel_Data's NIF batch is the Morrowind armor assembly,
 200 s single-core for 1,732 worn meshes.
+
+<a id="morrowind-creature-driver"></a>**Morrowind creatures follow models, not `.kf` files.** A Morrowind plugin
+splits one project per CREA model its own assets ship (the export's `MorrowindModel`), however many `.kf` files
+carry it: Morrowind.esm ships 97, one per creature with every group inside; Tamriel_Data ships 7,702 (697 MB),
+one per clip. Fitted on files, Tamriel_Data's 317 creatures were predicted at 1,413 s split + 2,025 s convert
+(times the learned factor, 1:11:43 on screen) and took 61 + 123 s. `content` counts the plugin's CREA models
+found in its own archive or loose tree (Morrowind 51, Tamriel_Data 317, both what the export splits; Bloodmoon 24
+of 26 and Tribunal 14 of 25, whose extracted tree holds more). The convert constant applies only when there is
+one, since a plugin without creatures runs the step in 0.1 s. Reference-machine fit against actual: convert
+Morrowind 29.0 s (26.3 cold, 27.9 warm; files gave 32.8), Tribunal 16.3 (18.0), Bloodmoon 19.7 (17.2),
+Tamriel_Data 120 (123); cold split Morrowind 23.3 (19.9; files gave 23.4). The fit takes only the convert
+sub-step from the user's Tamriel_Data run (`ONLY`): its split re-split 32 creatures and kept 286, neither cold
+nor warm. Only these three model entries were refitted; the fit script no longer reproduces the others exactly.
 
 **Fitting.** Each sub-step is fitted by non-negative least squares over its drivers (`"one"` is a constant),
 weighted by `1/sqrt(seconds)`, per format from that format's plugins when two or more ran it, else pooled with

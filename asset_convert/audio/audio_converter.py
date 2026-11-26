@@ -228,8 +228,12 @@ def build_lipgen_pool(lipgenerator: str, pool_dir, count: int) -> 'list[str]':
     return exes
 
 
+#: Seconds one LipGenerator run may take. See: docs/commentary/asset_convert_audio.md#lipgenerator-timeout
+LIP_TIMEOUT = 15
+
+
 def generate_lip(lipgenerator: str, wav_path, text: str,
-                 timeout: int = 120) -> 'bytes | None':
+                 timeout: int = LIP_TIMEOUT) -> 'bytes | None':
     """Run LipGenerator on a WAV + transcript; return the .lip bytes or None.
 
     LipGenerator resamples internally (writes tmp16khz.wav into its CWD), so

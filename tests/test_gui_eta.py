@@ -58,6 +58,22 @@ def test_a_morrowind_plugin_counts_worn_models_lands_and_grass_placements(tmp_pa
     assert grass == {b"grass_01"} and bases == {b"Grass_01": 2, b"rock": 1}
 
 
+def test_morrowind_creatures_are_counted_by_model_not_by_animation_file(tmp_path, monkeypatch):
+    """Two creatures sharing a model are one split creature; a model only a master ships is not this plugin's;
+    the many one-clip .kf files beside a model do not change the count."""
+    path = tmp_path / "C.esm"
+    path.write_bytes(_tes3([(b"TES3", b""), (b"CREA", _sub(b"NAME", b"a\0") + _sub(b"MODL", b"TR/cr/Rat.nif\0")),
+                            (b"CREA", _sub(b"NAME", b"b\0") + _sub(b"MODL", b"tr\\cr\\rat.nif\0")),
+                            (b"CREA", _sub(b"NAME", b"c\0") + _sub(b"MODL", b"r\\guar.nif\0"))]))
+    own = [("meshes\\tr\\cr\\rat.nif", 1)] + [(f"meshes\\tr\\cr\\rat\\clip{i}.kf", 1) for i in range(40)]
+    monkeypatch.setattr(eta, "plugin_path", lambda _p: path)
+    monkeypatch.setattr(eta, "asset_entries", lambda _p, _d: own)
+    found = eta.content("C.esm")
+    m = eta.measures(found)
+    assert (found[eta.OWN_CREATURES], m[eta.OWN_CREATURES], m["any_own_creatures"]) == (1, 1, 1.0)
+    assert eta.measures({})["any_own_creatures"] == 0.0
+
+
 def _tes4_record(sig: bytes, body: bytes, header: int) -> bytes:
     """One record of an Oblivion (20-byte header) or New Vegas (24-byte) plugin."""
     return sig + struct.pack("<I", len(body)) + b"\0" * (header - 8) + body

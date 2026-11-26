@@ -458,6 +458,16 @@ the contended mutex.
 subdirectory with `FonixData.cdf` hard-linked beside it, since the exe loads the
 `.cdf` relative to its own location.
 
+<a id="lipgenerator-timeout"></a>**Timeout: 15 s (`LIP_TIMEOUT`).** Some
+recordings hang LipGenerator outright, whatever the transcript: Tamriel_Data's
+`Imperial/F/mw_00cc716f_1.mp3` (a 1.57 s hit grunt) never returned with its own
+text, "Argh!" or a full sentence, while the same sentence on another line took
+0.2 s. The old 120 s limit made that one line cost every warm Sounds run two
+minutes. The longest voice lines measured (Oblivion's 20-22 s speeches) take
+about 1 s, so 15 s leaves ~15x headroom for 58 copies sharing the CPU. A worker
+takes an exe from the pool before launching it, so with the single stock exe
+(unrecognised layout) jobs queue in Python and the limit still times one run.
+
 Lip sync contracts: the SSE Creation Kit's own `LipGenerator.exe`
 (`find_lipgenerator()`, `<SSE install>/Tools/LipGen/LipGenerator/`, needs the
 sibling `FonixData.cdf`) runs as `LipGenerator <wav> "<text>"` and writes

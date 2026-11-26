@@ -51,6 +51,8 @@ COUNTED = frozenset((b"LAND", b"HAIR", b"WEAP"))
 REF_BASE = re.compile(rb"FRMR\x04\x00\x00\x00.{4}NAME.{4}([^\x00]*)", re.DOTALL)
 #: A static whose model sits under this folder is groundcover (`morrowind_grass.is_grass_model`).
 GRASS_PREFIX = GRASS_MODEL_PREFIX.encode("latin-1")
+#: The content entry counting a Morrowind plugin's creature models in its own assets: one split creature each.
+OWN_CREATURES = "own_creatures"
 #: The assets entry holding [creature folders, bytes of the largest one].
 LARGEST_CREATURE = "largest_creature"
 #: Seconds one creature folder takes per MB, the median of the six largest in Nehrim, FalloutNV and Elsweyr.
@@ -76,8 +78,12 @@ def _tes3_field(body: bytes, sig: bytes):
 
 def _tes3_body(out: Counter, kind: str, body: bytes, seen: tuple) -> None:
     """Count what one Morrowind record body adds: voiced lines, cells and their references' bases, pathgrids, worn
-    models, grass statics. `seen` is (interior names, pathgrids, reference bases, grass static ids)."""
-    interiors, grids, bases, grass = seen
+    models, grass statics, creature models. `seen` is (interior names, pathgrids, reference bases, grass static ids,
+    creature model paths)."""
+    interiors, grids, bases, grass, creatures = seen
+    model = _tes3_field(body, b"MODL") if kind in ("STAT", "CREA") else None
+    if model and kind == "CREA":
+        creatures.add(asset_key("meshes\\" + model.rstrip(b"\0").decode("latin-1")))
     out[VOICED] += kind == "INFO" and b"SNAM" in body
     out[WORN] += kind in ("ARMO", "CLOT") and _tes3_field(body, b"INDX") is not None
     flags = _tes3_field(body, b"DATA") if kind == "CELL" else None
@@ -88,15 +94,15 @@ def _tes3_body(out: Counter, kind: str, body: bytes, seen: tuple) -> None:
         bases.update(REF_BASE.findall(body))
     if kind == "PGRD":
         grids.append((_tes3_field(body, b"DATA")[:8] == bytes(8), _tes3_field(body, b"NAME")))
-    model = _tes3_field(body, b"MODL") if kind == "STAT" else None
-    if model and model.replace(b"/", b"\\").lower().startswith(GRASS_PREFIX):
+    if model and kind == "STAT" and model.replace(b"/", b"\\").lower().startswith(GRASS_PREFIX):
         grass.add(_tes3_field(body, b"NAME").rstrip(b"\0").lower())
 
 
-def _tes3_records(fh, size: int, bases: Counter, grass: set) -> Counter:
+def _tes3_records(fh, size: int, bases: Counter, grass: set, creatures: set) -> Counter:
     """{record type: bytes} for a Morrowind plugin, plus VOICED (dialogue lines naming a voice file), WORN, LAND's
     count, REFS (exterior references) and PATHGRIDS / OUTDOOR_PATHGRIDS (indoors: grid (0, 0) and NAME an interior
-    cell's, as OpenMW decides it). Fills `bases` {exterior reference base id: count} and `grass` (grass static ids)."""
+    cell's, as OpenMW decides it). Fills `bases` {exterior reference base id: count}, `grass` (grass static ids) and
+    `creatures` (CREA models, as `asset_key`s)."""
     out, pos, interiors, grids = Counter(), 0, set(), []
     while pos + TES3_HEADER <= size:
         fh.seek(pos)
@@ -105,8 +111,8 @@ def _tes3_records(fh, size: int, bases: Counter, grass: set) -> Counter:
         out[kind] += TES3_HEADER + length
         if head[:4] in COUNTED:
             out["count:" + kind] += 1
-        if kind in ("INFO", "CELL", "PGRD", "ARMO", "CLOT", "STAT"):
-            _tes3_body(out, kind, fh.read(length), (interiors, grids, bases, grass))
+        if kind in ("INFO", "CELL", "PGRD", "ARMO", "CLOT", "STAT", "CREA"):
+            _tes3_body(out, kind, fh.read(length), (interiors, grids, bases, grass, creatures))
         pos += TES3_HEADER + length
     out[PATHGRIDS] = len(grids)
     out[OUTDOOR_PATHGRIDS] = sum(1 for origin, name in grids if not (origin and name in interiors))
@@ -153,13 +159,14 @@ def plugin_format(path) -> str:
     return "fnv" if head[24:28] == b"HEDR" else "tes4"
 
 
-def records(path, bases=None, grass=None) -> Counter:
+def records(path, bases=None, grass=None, creatures=None) -> Counter:
     """{record type: bytes} in the plugin at `path`, plus the counts (lower-case keys); a Morrowind plugin also fills
-    `bases` and `grass` (`_tes3_records`)."""
+    `bases`, `grass` and `creatures` (`_tes3_records`)."""
     size, fmt = os.path.getsize(path), plugin_format(path)
     with open(path, "rb") as fh:
         if fmt == "tes3":
-            return _tes3_records(fh, size, Counter() if bases is None else bases, set() if grass is None else grass)
+            return _tes3_records(fh, size, Counter() if bases is None else bases, set() if grass is None else grass,
+                                 set() if creatures is None else creatures)
         return _tes4_records(fh, size, TES4_HEADERS[fmt == "fnv"])
 
 
@@ -204,22 +211,29 @@ def _loose_entries(root: Path) -> list:
     return out
 
 
-def assets(plugin: str, data_dir) -> dict:
-    """{kind: [files, bytes]} the plugin's conversion reads: its archives, or an added mod's loose tree.
+def asset_key(rel: str) -> str:
+    """A stored asset path compared case- and slash-blind."""
+    return rel.lower().replace("/", "\\")
 
-    LARGEST_CREATURE holds [creature folders, bytes of the largest].
-    """
+
+def asset_entries(plugin: str, data_dir) -> list:
+    """[(stored path, bytes)] the plugin's conversion reads: its archives, or an added mod's loose tree."""
     entries = []
     for bsa in get_bsa_files(data_dir, plugin) if data_dir else ():
         entries += _archive_entries(bsa)
     if source_registry.get(EXPORT_DIR, plugin):
         entries += _loose_entries(source_registry.asset_root(EXPORT_DIR, plugin))
+    return entries
+
+
+def assets(entries: list) -> dict:
+    """{kind: [files, bytes]} over `asset_entries`; LARGEST_CREATURE holds [creature folders, bytes of the largest]."""
     out, creatures = {}, Counter()
     for rel, size in entries:
         tally = out.setdefault(asset_kind(rel), [0, 0])
         tally[0] += 1
         tally[1] += size
-        parts = rel.lower().replace("/", "\\").split("\\")
+        parts = asset_key(rel).split("\\")
         if len(parts) > 3 and parts[:2] == ["meshes", "creatures"]:
             creatures[parts[2]] += size
     out[LARGEST_CREATURE] = [len(creatures), max(creatures.values(), default=0)]
@@ -267,9 +281,9 @@ def all_masters(plugin: str) -> list:
 
 
 def content(plugin: str) -> dict:
-    """{'format', 'records', 'assets', 'master_mb', 'vanilla', 'grass', 'grass_refs'} for `plugin`, or {} when its
-    file cannot be found. 'grass' holds its grass static ids; 'grass_refs' counts its exterior references to a grass
-    static of its own or a master's.
+    """{'format', 'records', 'assets', 'master_mb', 'vanilla', 'grass', 'grass_refs', OWN_CREATURES} for `plugin`, or
+    {} when its file cannot be found. 'grass' holds its grass static ids; 'grass_refs' counts its exterior references
+    to a grass static of its own or a master's; OWN_CREATURES counts its creature models that its own assets ship.
 
     Read again only when the plugin file changes.
     """
@@ -283,11 +297,12 @@ def content(plugin: str) -> dict:
 @functools.lru_cache(maxsize=256)
 def _content(plugin: str, path: str, _mtime: int, _size: int) -> dict:
     """`content` for one version of the plugin file."""
-    bases, grass, masters = Counter(), set(), all_masters(plugin)
-    found = {"format": plugin_format(path), "records": dict(records(path, bases, grass)),
-             "assets": assets(plugin, source_registry.directory_for(EXPORT_DIR, plugin)),
-             "master_mb": sum(os.path.getsize(p) for p in map(plugin_path, masters) if p) / 1e6,
-             "vanilla": plugin.lower() in VANILLA_MASTERS, "grass": frozenset(grass)}
+    bases, grass, creatures, masters = Counter(), set(), set(), all_masters(plugin)
+    entries = asset_entries(plugin, source_registry.directory_for(EXPORT_DIR, plugin))
+    found = {"format": plugin_format(path), "records": dict(records(path, bases, grass, creatures)),
+             "assets": assets(entries), "master_mb": sum(os.path.getsize(p) for p in map(plugin_path, masters) if p) / 1e6,
+             "vanilla": plugin.lower() in VANILLA_MASTERS, "grass": frozenset(grass),
+             OWN_CREATURES: len(creatures.intersection(asset_key(rel) for rel, _size in entries))}
     if bases:
         grass = grass.union(*(content(m).get("grass", ()) for m in masters))
         lowered = Counter()
@@ -393,6 +408,7 @@ def measures(found: dict, hybrid: bool = False) -> dict:
             "dds": count.get("dds", 0), "dds_mb": size.get("dds", 0), "spt": count.get("spt", 0),
             "anim": count.get("kf", 0) + count.get("creature_nif", 0), "anim_mb": size.get("kf", 0) + size.get("creature_nif", 0),
             "creature_folders": creature[0], "largest_creature_mb": creature[1] / 1e6,
+            OWN_CREATURES: found.get(OWN_CREATURES, 0), "any_own_creatures": float(bool(found.get(OWN_CREATURES))),
             "voices": rec.get(VOICED, 0) if tes3 else count.get("voice", 0),
             "sounds": count.get("sound", 0), "music": count.get("music", 0),
             "archive_mb": sum(size.values()), "archive_files": sum(count.values())}
