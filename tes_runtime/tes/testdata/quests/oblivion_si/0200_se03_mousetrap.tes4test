@@ -206,7 +206,8 @@ end
 
 # Chamber two. SE03AScript opens control room one's exit gate (SE03ControlRoom01ExitGateREF) when Grommok stands within
 # 200 of Chamber2GrommokStarts; the pad ControlRoom01Door02REF (00011EF3, beyond it) leads to control room two. The
-# player crosses SE03XedilianTriggerC2 (00073254, y 6044 between the buttons at x 2464 and 2800) from the north.
+# player crosses SE03XedilianTriggerC2 (00073254, y 6044 between the buttons at x 2464 and 2800) from the north. A walk
+# arrives within 128 of its point and the floor ends near y 6006, so it aims at y 5900 (6020 stopped at 6143, short).
 # Stage 18 = adventurers in position; SE03ManiaButton02ActiveREF (000142C5) drops the keys; Syndelius and Grommok
 # search them (SE03GrommokScript RoomTwoTalkC chain) and OrcRoom2 sets 20.
 case se03a_chamber2
@@ -221,7 +222,7 @@ wait 120
 # Crossing the chamber-2 trigger (SE03XedilianC2TriggerScript) sends Grommok and Syndelius in.
 walk 2651 6500 -672
 wait 30
-walk 2651 6020 -672
+walk 2651 5900 -672
 until 3600 SEGrommokRef.GetDistance Chamber2GrommokStarts <= 200
 until 3600 GetStage SE03A >= 18
 activate 000142C5

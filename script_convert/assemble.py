@@ -31,6 +31,7 @@ from script_convert.movie_last import movie_last
 from script_convert.redress import armor_names, redress_runs
 from script_convert.release_order import release_into_package
 from script_convert.trigger_events import trigger_events
+from script_convert.package_done import package_done_events, repeats
 from script_convert.emit import script as _script
 from script_convert.tes4 import nodes as N
 from script_convert.unequip_guard import unequip_guard
@@ -603,7 +604,7 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
     with different filters), so same-typed blocks merge into one event whose
     body is the guarded arms in source order.
     """
-    merged, order = {}, []
+    merged, order, done_guards = {}, [], []
     for block in (tree.blocks if tree else ()):
         header = BLOCK_MAP.get(block.btype.lower())
         if header is None or (skip_poll and header[0] == 'Event OnUpdate()'):
@@ -629,6 +630,7 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
             body = door_preamble(conv, extends, _names_npc_user(body)) + body + user_rethinks(extends)
         if block.btype.lower() == 'onactivate':
             body = gate_capture(conv, tree, extends) + body
+        done_guards += [g for g in [repeats(conv, block)] if g]
         if header not in merged:
             merged[header] = []
             order.append(header)
@@ -642,6 +644,8 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
         opener, closer = header
         if header == trigger:
             out += trigger_events(opener, closer, merged[header], BLOCK_MAP['ontriggerenter'] in merged)
+        elif header == BLOCK_MAP['onpackagedone']:
+            out += package_done_events(opener, closer, merged[header], done_guards, extends)
         else:
             out += [opener] + merged[header] + [closer, '']
     return out

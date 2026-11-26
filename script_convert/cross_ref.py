@@ -68,7 +68,7 @@ def _new_scan_out() -> dict:
         'gate_scripts': set(),
         'mgef_shaders': {}, 'spell_effects': {},
         'global_types': {}, 'global_values': {},
-        'pack_type': {}, 'actor_packages': {},
+        'pack_type': {}, 'once_per_day_packs': set(), 'actor_packages': {},
         'actor_speed': {}, 'move_gmsts': {},
         'record_model': {},
         # CELL geometry, for GetInCell: {formid: (is_interior, wrld_fid, x, y)}.
@@ -225,10 +225,12 @@ def _scan_actor(rec: dict, formid: str, _edid: str, out: dict) -> None:
 
 
 def _scan_pack(rec: dict, formid: str, _edid: str, out: dict) -> None:
-    """A package's procedure type."""
+    """A package's procedure type, and whether it is Once Per Day (PKDT flag 0x400)."""
     pkdt_type = _int_field(rec, 'PKDT.Type')
     if pkdt_type is not None:
         out['pack_type'][formid] = pkdt_type
+    if (_int_field(rec, 'PKDT.Flags', 0) or 0) & 0x400:
+        out['once_per_day_packs'].add(formid)
 
 
 def _scan_qust(rec: dict, _formid: str, edid: str, out: dict) -> None:
@@ -461,6 +463,8 @@ class CrossRefGraph:
         self.global_values: dict[str, float] = {}
         #: PACK FormID -> PKDT.Type, so GetCurrentAIPackage comparisons become a test over the actor's packages.
         self.pack_type: dict[str, int] = {}
+        #: PACK FormIDs flagged Once Per Day.
+        self.once_per_day_packs: set[str] = set()
         #: NPC_/CREA FormID -> [PACK FormID, ...] in AIPackage[n] order.
         self.actor_packages: dict[str, list] = {}
         #: NPC_/CREA FormID -> authored DATA.Speed attribute.
@@ -545,6 +549,7 @@ class CrossRefGraph:
         self.global_types.update(out['global_types'])
         self.global_values.update(out['global_values'])
         self.pack_type.update(out['pack_type'])
+        self.once_per_day_packs.update(out['once_per_day_packs'])
         self.actor_packages.update(out['actor_packages'])
         self.actor_speed.update(out['actor_speed'])
         self.move_gmsts.update(out['move_gmsts'])

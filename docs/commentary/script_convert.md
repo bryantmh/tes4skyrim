@@ -7002,6 +7002,34 @@ an object whose script takes the activation (the converted script blocks the def
 not reliably end, and nothing else re-picks the package. A converted OnActivate that consumes the
 activation now ends with `EvaluatePackage()` on a non-player activator.
 
+### <a id="onpackagedone-repeats-while-the-package-stays"></a>OnPackageDone repeats while the finished package stays picked
+
+**Code:** `script_convert/package_done.py`, `cross_ref.py` (`once_per_day_packs`). Found by the headless
+Shivering Isles run si_5b, 2026-11-26; NOT yet confirmed in game.
+
+Oblivion fires OnPackageDone when a package completes, then clears the completed state and picks again
+(fnv_decomp `lowprocess.cpp` around the 0x400 event, `packagelist.cpp` `GetPackageForActor`). A package
+that is still valid is picked again, and a Travel or Escort already at its goal completes again at once,
+so the block runs on every AI update while the package stays valid. Authors rely on that: 37 of the 174
+OnPackageDone blocks in Oblivion.esm test a condition that only comes true after arrival and otherwise
+`return` (Grommok waits for the room-one talk to end before he moves to chamber two; Glarthir waits until
+the player is not looking; the Kvatch captain checks his distance to a marker).
+
+Skyrim fires `OnPackageEnd` once. The finished Travel stays the current package: `evp` does not re-run
+it, and an actor pushed off the goal does not walk back. So a block that returned on that one call never
+ran again, and Grommok stood at the chamber-one exit for good.
+
+TES4 `begin OnPackageEnd` is the same completion event (0x400, xOBSE `GameAPI.h`) as OnPackageDone;
+counting both, Oblivion.esm has 307 blocks, 86 of them conditional on a package that is not Once Per Day.
+
+A block on a TES4 Travel or Escort that is not Once Per Day (which ends the package for the day in
+Oblivion) and whose body is only condition tests now runs as `TES4_OnPackageDoneBody`; `OnPackageEnd`
+calls it, then calls it again every 0.1 s while the actor is alive and still on that package. An
+unconditional body did all its work on the first run, and repeating it would only re-send work such as
+a `SetStage` (each converted SetStage re-checks the quest's aliases, where Oblivion's repeat of a done
+stage did nothing). Other package types redo their work before they complete again in Oblivion, so
+their blocks still run once.
+
 <a id="unequip-on-removal"></a>
 ### An OnUnequip block does not run when a script takes the item away
 
