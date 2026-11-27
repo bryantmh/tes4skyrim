@@ -127,6 +127,11 @@ def _borrowed() -> frozenset:
     return _BORROWED['keys']
 
 
+def active_borrowed() -> list:
+    """The active chain's borrowed keys, sorted."""
+    return sorted(_borrowed())
+
+
 def asset_namespace(rel: str) -> str:
     """The namespace authored path `rel` ships under: the shared mod's when the chain borrows it."""
     return HYBRID_NAMESPACE if asset_key(rel) in _borrowed() else current_namespace()

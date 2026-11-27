@@ -2680,3 +2680,17 @@ converters, capstone linear disassembler, jump-table decoder, rel32 xref
 scanner, function-start finder (int3-padding scan), float-constant scanner.
 Linear disassembly desyncs badly across the band — always start from a known
 prologue.
+
+## <a id="master-shipped-spt"></a>Master-shipped .spt files
+
+**Code:** `_borrow_master_spts` in `asset_convert/speedtree/spt_converter.py`
+
+A dependent plugin's TREE records can name `.spt` files that its MASTER ships: the record is authored in
+the plugin, the art is not. Searching only the plugin's own `trees/` folder left those records pointing at
+a NIF nobody wrote. Measured on TWMP_Valenwood_Elsweyr: 4 TREE records name shrubelderberry, shrubboxwood,
+shrubvinemaplesu and shrubgenericbuckthornsu, all of which live in Oblivion.esm's `trees/`. They account
+for 21,877 placements concentrated in cells X -53..-12, Y -57..-4, so a whole region of forest had no mesh
+to draw. The converter now searches the masters' `trees/` folders (first master first) for every stem the
+records name and the plugin does not ship, and indexes those masters' tree textures for the leaf lookup.
+For an imported mod, the records and masters of every member are searched together
+([one set per mod](asset_convert_stage_stamps.md#speedtrees-one-set-per-mod)).

@@ -73,6 +73,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [asset_convert_nif.md](commentary/asset_convert_nif.md) | asset_convert/nif/nif_converter.py — NIF conversion |
 | [asset_convert_shader.md](commentary/asset_convert_shader.md) | asset_convert/nif/nif_converter.py - shader values |
 | [asset_convert_speedtree.md](commentary/asset_convert_speedtree.md) | asset_convert/speedtree/spt_generator.py - SpeedTree conversion |
+| [asset_convert_stage_stamps.md](commentary/asset_convert_stage_stamps.md) | asset_convert/sources/stage_stamp.py - a mod's shared asset work runs once |
 | [asset_convert_terrain.md](commentary/asset_convert_terrain.md) | asset_convert/lod/terrain_lod.py — terrain, LOD and grass |
 | [asset_convert_texture.md](commentary/asset_convert_texture.md) | asset_convert/texture/parallax.py — textures, shaders and parallax |
 | [asset_convert_ui.md](commentary/asset_convert_ui.md) | asset_convert/ui/ui_menus.py - Oblivion UI in Skyrim |

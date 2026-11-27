@@ -16,6 +16,7 @@ from pathlib import Path
 
 from asset_convert.lod.bake_record import BAKE_RECORD_NAME
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD
+from asset_convert.sources.stage_stamp import STAMP_NAME
 
 from output_layout import FINISHED_DIR_NAME, SUMMARY_NAME, finished_dir, write_mod_zip
 
@@ -23,9 +24,10 @@ from output_layout import FINISHED_DIR_NAME, SUMMARY_NAME, finished_dir, write_m
 PLUGIN_EXTS = (".esm", ".esl", ".esp")
 #: Files beside a plugin that only the converter reads.
 SIDECAR_SUFFIXES = (".manifest.json", ".liptext.txt", ".voicemap.txt", ".voicecopies.txt")
-#: Other converter-only files (the packer's two `output_files` records, the LOD bake record), and the dev patch.
+#: Converter-only files (packer records, LOD bake record, stage stamps), and the dev patch.
 SIDECAR_NAMES = frozenset({SUMMARY_NAME.lower(), "music_tracks.json", "tesgameselect_nonehrimstart.esp",
-                           ".bsa_pack_manifest.json", ".bsa_pack_discarded.txt", BAKE_RECORD_NAME})
+                           ".bsa_pack_manifest.json", ".bsa_pack_discarded.txt", BAKE_RECORD_NAME,
+                           STAMP_NAME})
 #: Mods that install first and last; every other sits between, in name order.
 FIRST, LAST = ("TESRuntime",), ("AutoConvertLOD",)
 #: Folders in output/ that are not mods (Finished Mods, and `sibling_lod.MERGED_DIR_NAME` lowercase).

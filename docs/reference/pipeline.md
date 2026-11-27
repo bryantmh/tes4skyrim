@@ -16,7 +16,6 @@ from `conversion_config.json` on any OS (see
 python convert.py                          # full pipeline
 python convert.py -f Oblivion.esm          # single file, all stages
 python convert.py -f Oblivion.esm --export-only
-python convert.py -f Oblivion.esm --no-cache      # force re-export
 python convert.py -f Oblivion.esm --scripts-only  # Papyrus only
 python gui.py                              # GUI front-end
 ```
@@ -386,8 +385,14 @@ either way.
 
 - Export text is cached per record type in `export/<filename>/` (`ACTI.txt`,
   `NPC_.txt`, …).
-- Processing `Knights.esp` reuses the cached `Oblivion.esm` export.
-- `--no-cache` forces a re-export.
+- Processing `Knights.esp` reuses the cached `Oblivion.esm` export. A plugin's
+  own export is rewritten on every Export step (there is no flag to skip it).
+- An imported mod's shared asset work (the NIF batch, texture copy and repair,
+  SpeedTrees) runs once: each stage stamps the output folder
+  (`.stage_stamps.json`) and is skipped while its inputs, options and converter
+  code are unchanged, whichever plugin of the mod runs it and whenever. Delete
+  the file to force a rebuild. See
+  [stage stamps](../commentary/asset_convert_stage_stamps.md#what-a-stamp-covers).
 
 ### Versioned stage artifacts
 

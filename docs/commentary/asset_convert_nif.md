@@ -127,7 +127,8 @@ normal `meshes\<ns>\creatures\...` path the record already carries.
 **Code:** `_exported_members`, `_mesh_plan` in `asset_convert/asset_pipeline.py`
 
 An imported mod's plugins share one asset tree and convert into one output
-tree, and the batch reconverts every NIF on each run. The per-mesh plan --
+tree. The batch runs again only when the tree's stamp is stale
+([stage stamps](asset_convert_stage_stamps.md#what-a-stamp-covers)). The per-mesh plan --
 wearable variants, clutter mass, door and fixture models, sit travel, resting
 items -- used to come from the converting plugin's records alone, so whichever
 member ran Meshes last decided how the shared meshes came out: converting

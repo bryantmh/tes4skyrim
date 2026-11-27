@@ -125,6 +125,12 @@ def _table() -> dict:
     return _LOADED['table']
 
 
+def active_rows() -> list:
+    """The active map and its alpha cutoffs, as sorted rows."""
+    table = _table()
+    return [sorted(table.items()), sorted(_LOADED['alpha'].items())]
+
+
 def texture_key(authored_tex) -> str:
     """A texture's identity: its path below `textures\\`, lower case, no extension.
 

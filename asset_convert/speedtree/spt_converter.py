@@ -489,111 +489,108 @@ def _convert_job(args):
         return (out_name, False, f'{Path(spt_path).name}: {e}')
 
 
-def convert_spt_directory(src_dir: Path, dst_dir: Path,
-                          export_dir: Path | None = None,
-                          workers: int | None = None,
-                          master_tree_dirs=None,
-                          use_engine: bool = True) -> dict:
-    """Convert all .spt files under src_dir into NIFs in dst_dir.
+def merge_tree_manifests(manifests) -> dict:
+    """One `load_tree_manifest` table from several, each stem's entries in first-seen order, no repeats."""
+    out: dict = {}
+    for manifest in manifests:
+        for stem, entries in manifest.items():
+            have = out.setdefault(stem, [])
+            have += [e for e in entries if e not in have]
+    return out
 
-    One NIF per TREE record (named <editorid>.nif, seeded and textured from
-    the record), plus one <sptstem>.nif for unreferenced SPT files.
 
-    Conversion is CPU-bound (numpy geometry + PyFFI serialization + the
-    Havok MOPP bridge), so it runs across a ProcessPoolExecutor — threads
-    would serialize on the GIL and give no speedup.
+def _borrow_master_spts(spt_files: list, manifest: dict, master_tree_dirs) -> None:
+    """Append the master-shipped .spt each TREE record names that `spt_files` lacks, first master dir first.
 
-    Args:
-        src_dir:    e.g. export/Oblivion.esm/trees
-        dst_dir:    e.g. output/Oblivion.esm/meshes/tes4/speedtrees
-        export_dir: dir containing TREE.txt and textures/ (default: src_dir parent)
-        workers:    process count (default: cpu_count - 1)
-        master_tree_dirs: this plugin's masters' `trees/` dirs, searched for
-            .spt files its own TREE records name but its export does not ship.
-        use_engine: engine-generated branches (default True; see convert_one).
-            Falls back to the Python generator per-tree when unavailable.
+    See: docs/commentary/asset_convert_speedtree.md#master-shipped-spt
     """
-    src_dir = Path(src_dir)
-    dst_dir = Path(dst_dir)
-    export_dir = Path(export_dir) if export_dir else src_dir.parent
-    if workers is None or workers < 1:
-        workers = _WORKER_COUNT
-
-    spt_files = sorted(src_dir.rglob('*.spt'))
-    manifest = load_tree_manifest(export_dir)
-
-    # A dependent plugin's TREE records name .spt files its MASTER ships -- the
-    # record is authored here, the art is not. Globbing only this plugin's
-    # trees/ leaves those records pointing at a NIF nobody writes.
-    #
-    # Measured 2026-08-12 on TWMP_Valenwood_Elsweyr: 4 TREE records name
-    # shrubelderberry / shrubboxwood / shrubvinemaplesu /
-    # shrubgenericbuckthornsu, all of which live in Oblivion.esm's trees/.
-    # They account for 21,877 placements concentrated in cells X -53..-12,
-    # Y -57..-4 -- so a whole region of forest had no mesh to draw.
-    # (CLAUDE.md "IF THE PLUGIN HAS MASTERS, SUSPECT MASTER-EXPORT BLINDNESS".)
     have = {p.stem.lower() for p in spt_files}
     borrowed = 0
     for stem in sorted(set(manifest) - have):
-        for mdir in (master_tree_dirs or []):
-            cand = Path(mdir) / (stem + '.spt')
-            if cand.is_file():
-                spt_files.append(cand)
-                borrowed += 1
-                break
+        cand = next((Path(d) / (stem + '.spt') for d in master_tree_dirs
+                     if (Path(d) / (stem + '.spt')).is_file()), None)
+        if cand is not None:
+            spt_files.append(cand)
+            borrowed += 1
     if borrowed:
         print(f'  [SPT] {borrowed} .spt borrowed from master tree dir(s) for '
               f'TREE records this plugin authors but does not ship art for')
 
-    if not spt_files:
-        print(f'  [SPT] No .spt files found in {src_dir}')
-        return {'ok': 0, 'fail': 0, 'skip': 0}
 
+def _tree_tex_index(export_dir: Path, master_tree_dirs) -> dict:
+    """{stem: subdir} of the plugin's tree textures, then each master's for stems it lacks."""
     tex_idx = tex_index(assets_for(export_dir) / 'textures' / 'trees')
-    # A borrowed .spt's leaf texture lives in the master's tree textures too.
-    for mdir in (master_tree_dirs or []):
+    for mdir in master_tree_dirs:
         mtex = Path(mdir).parent / 'textures' / 'trees'
         if mtex.is_dir():
             for stem, sub in tex_index(mtex).items():
                 tex_idx.setdefault(stem, sub)
+    return tex_idx
 
-    # jobs for the pool: pass everything by value so workers need no globals
+
+def _tree_jobs(spt_files, manifest: dict, dst_dir: Path, tex_idx: dict, use_engine: bool) -> list:
+    """One picklable `_convert_job` tuple per TREE record (or per unreferenced .spt)."""
     jobs = []
     for p in spt_files:
         entries = manifest.get(p.stem.lower(), [])
-        if entries:
-            for edid, icon, seed in entries:
-                if edid:
-                    out_name = edid.lower()
-                    jobs.append((str(p), str(dst_dir / (out_name + '.nif')),
-                                 icon, seed, tex_idx, out_name, use_engine))
-        else:
-            out_name = p.stem.lower()
-            jobs.append((str(p), str(dst_dir / (out_name + '.nif')),
-                         '', None, tex_idx, out_name, use_engine))
-    n_records = sum(1 for j in jobs if j[3] is not None)
-    workers = max(1, min(workers, len(jobs)))
-    print(f'  [SPT] {len(spt_files)} SPT files, {len(jobs)} tree variants '
-          f'({n_records} from TREE records) with {workers} workers...')
+        named = [(edid.lower(), icon, seed) for edid, icon, seed in entries if edid]
+        if not entries:
+            named = [(p.stem.lower(), '', None)]
+        jobs += [(str(p), str(dst_dir / (name + '.nif')), icon, seed, tex_idx, name, use_engine)
+                 for name, icon, seed in named]
+    return jobs
 
-    dst_dir.mkdir(parents=True, exist_ok=True)
+
+def _run_tree_jobs(jobs: list, workers: int) -> dict:
+    """Convert every job across `workers` processes; {'ok', 'fail', 'skip'} counts."""
     counts = {'ok': 0, 'fail': 0, 'skip': 0}
-
     if workers == 1:
-        results = (_convert_job(j) for j in jobs)
+        results = map(_convert_job, jobs)
         for _name, ok, err in results:
             counts['ok' if ok else 'fail'] += 1
             if err:
                 print(f'  [SPT] ERROR {err}')
-    else:
-        with ProcessPoolExecutor(
-                max_workers=workers, initializer=set_namespace,
-                initargs=(current_namespace(),)) as pool:
-            for _name, ok, err in pool.map(_convert_job, jobs, chunksize=1):
-                counts['ok' if ok else 'fail'] += 1
-                if err:
-                    print(f'  [SPT] ERROR {err}')
+        return counts
+    with ProcessPoolExecutor(max_workers=workers, initializer=set_namespace,
+                             initargs=(current_namespace(),)) as pool:
+        for _name, ok, err in pool.map(_convert_job, jobs, chunksize=1):
+            counts['ok' if ok else 'fail'] += 1
+            if err:
+                print(f'  [SPT] ERROR {err}')
+    return counts
 
+
+def convert_spt_directory(src_dir: Path, dst_dir: Path,
+                          export_dir: Path | None = None,
+                          workers: int | None = None,
+                          master_tree_dirs=None,
+                          use_engine: bool = True,
+                          manifest: dict | None = None) -> dict:
+    """Convert all .spt files under `src_dir` into NIFs in `dst_dir`, across processes.
+
+    One NIF per TREE record (named <editorid>.nif, seeded and textured from the record), plus one
+    <sptstem>.nif for unreferenced SPT files. `export_dir` holds TREE.txt and its asset folder the
+    textures (default: `src_dir`'s parent); `manifest` replaces its TREE table. `master_tree_dirs` are
+    searched for .spt its TREE records name but it does not ship. `use_engine`: see convert_one.
+    """
+    src_dir, dst_dir = Path(src_dir), Path(dst_dir)
+    export_dir = Path(export_dir) if export_dir else src_dir.parent
+    master_tree_dirs = list(master_tree_dirs or ())
+    spt_files = sorted(src_dir.rglob('*.spt'))
+    manifest = load_tree_manifest(export_dir) if manifest is None else manifest
+    _borrow_master_spts(spt_files, manifest, master_tree_dirs)
+    if not spt_files:
+        print(f'  [SPT] No .spt files found in {src_dir}')
+        return {'ok': 0, 'fail': 0, 'skip': 0}
+
+    tex_idx = _tree_tex_index(export_dir, master_tree_dirs)
+    jobs = _tree_jobs(spt_files, manifest, dst_dir, tex_idx, use_engine)
+    workers = max(1, min(workers if workers and workers > 0 else _WORKER_COUNT, len(jobs)))
+    n_records = sum(1 for j in jobs if j[3] is not None)
+    print(f'  [SPT] {len(spt_files)} SPT files, {len(jobs)} tree variants '
+          f'({n_records} from TREE records) with {workers} workers...')
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    counts = _run_tree_jobs(jobs, workers)
     print(f"  [SPT] Done: {counts['ok']} ok, {counts['fail']} fail")
     return counts
 

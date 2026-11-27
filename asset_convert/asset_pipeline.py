@@ -20,11 +20,12 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from core.plugin_masters import masters_from_export_header
-from asset_convert.game_paths import (ascii_dest, namespace_for,
+from core.collision_options import WINDING_FIX_ENV_VAR
+from core.plugin_masters import export_root, masters_from_export_header
+from asset_convert.game_paths import (active_borrowed, ascii_dest, namespace_for,
                                        owns_namespace, remove_non_ascii,
                                        set_namespace)
-from asset_convert.sources import bsa_extract, source_registry
+from asset_convert.sources import base_plugins, bsa_extract, source_registry, stage_stamp
 from asset_convert.nif import grass_profile
 from asset_convert.nif import morroblivion_textures
 from asset_convert.character import hair_pipeline
@@ -33,6 +34,7 @@ from asset_convert.collision import mesh_scan_fragments
 from asset_convert.nif import magic_art, nif_batch
 from asset_convert.nif.shaders import master_texture_roots
 from asset_convert.speedtree import spt_converter
+from asset_convert.speedtree.spt_engine_geom import engine_available
 from asset_convert.texture import texture_prune
 from asset_convert.character.morrowind_armor import assemble_armor
 from asset_convert.character import wearable_plan
@@ -274,66 +276,109 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
     Needs extract_bsas run first. `mesh_subdirs` converts ONLY the NIFs under
     those meshes/ prefixes and skips every whole-tree pass and the texture
     copy. `parallax` ships height maps; `textures_only` ships only textures;
-    `skip_hair` skips the hair pass. Assets come from the shared group tree,
-    records from the plugin's own dump. Returns stats keyed
-    'mesh_conversion', 'textures_copied', 'other_copied'.
+    `skip_hair` skips the hair pass. The mod's shared work is skipped while its
+    stamp is current. Returns stats keyed 'mesh_conversion', 'textures_copied',
+    'other_copied'.
+    See: docs/commentary/asset_convert_stage_stamps.md#what-a-stamp-covers
     """
-    extract_dir = Path(extract_dir)
-    output_dir = Path(output_dir)
+    extract_dir, output_dir = Path(extract_dir), Path(output_dir)
     source_name = Path(source_file).name
     asset_dir = _asset_root(extract_dir, source_name)
     rec_dir = record_dir(extract_dir, source_name)
     plugin_dir = _out_root(output_dir, source_name, extract_dir)
     ns = _activate_namespace(rec_dir)
+    stats = {'mesh_conversion': {}, 'textures_copied': 0, 'other_copied': 0}
 
-    stats = {
-        'mesh_conversion': {},
-        'textures_copied': 0,
-        'other_copied': 0,
-    }
-
-    # -----------------------------------------------------------------------
-    # NIF Mesh Conversion
-    # -----------------------------------------------------------------------
-    print("\n" + "=" * 60)
-    print("NIF Mesh Conversion")
-    print("=" * 60)
-    mesh_src = asset_dir / 'meshes'
+    print("\n" + "=" * 60 + "\nNIF Mesh Conversion\n" + "=" * 60)
+    mesh_src, mesh_dst = asset_dir / 'meshes', plugin_dir / 'meshes' / ns
+    options = (mesh_subdirs, parallax, textures_only)
     plan = mesh_plan(extract_dir, source_name)
+    stamp = None if mesh_subdirs else _mesh_stamp(asset_dir, ns, textures_only, parallax)
+    shared = _claim_shared(plugin_dir, stamp)
+    stats['mesh_conversion'] = _shared_mesh_tree(shared, mesh_src, mesh_dst, asset_dir, plan, options)
     if mesh_src.exists():
-        stats['mesh_conversion'] = _convert_mesh_tree(
-            mesh_src, plugin_dir / 'meshes' / ns, asset_dir, plan,
-            mesh_subdirs, parallax, textures_only)
-        _convert_assembled(rec_dir, mesh_src, plugin_dir / 'meshes' / ns, plan,
-                           (mesh_subdirs, parallax, textures_only), stats['mesh_conversion'])
+        _convert_assembled(rec_dir, mesh_src, mesh_dst, plan, options, stats['mesh_conversion'])
         if parallax:
             _write_parallax_notice(plugin_dir)
-        _persist_mesh_manifests(stats['mesh_conversion'], asset_dir,
-                                bool(mesh_subdirs))
-    else:
-        print(f"  No meshes found at {mesh_src}")
-        stats['mesh_conversion'] = {'converted': 0, 'skipped': 0, 'errors': 0}
+        _persist_mesh_manifests(stats['mesh_conversion'], asset_dir, bool(mesh_subdirs) or not shared)
     if mesh_subdirs:
         return stats
     stats['borrowed'] = build_borrowed(rec_dir, output_dir, plugin_dir, plan, parallax, textures_only)
-
     if not textures_only:
         _profile_hair_and_grass(
             rec_dir, plugin_dir, stats, skip_hair or not mesh_src.exists(),
             _master_meshes(rec_dir, output_dir, extract_dir))
     if mesh_src.exists() and not textures_only:
-        _split_magic_art(rec_dir, mesh_src, plugin_dir / 'meshes' / ns, stats)
-
-    # -----------------------------------------------------------------------
-    # Copy Textures
-    # -----------------------------------------------------------------------
-    print("\n" + "=" * 60)
-    print("Copy Textures to Output")
-    print("=" * 60)
-
-    _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir)
-    _finish_output(rec_dir, plugin_dir, output_dir, ns, stats)
+        _split_magic_art(rec_dir, mesh_src, mesh_dst, stats)
+    _textures_and_stamp(shared, stamp, (asset_dir, rec_dir, plugin_dir, output_dir, ns), stats)
     return stats
+
+
+def _chain_roots(chain) -> list:
+    """The distinct asset folders of the record folders in `chain`, in order."""
+    roots = (_asset_root(export_root(rec), os.path.basename(rec)) for rec in chain)
+    return list(dict.fromkeys(Path(r) for r in roots))
+
+
+def _chain_stamp(stage: str, asset_dir, options: dict, subdirs: tuple) -> tuple:
+    """(stage, options, trees, files) for a stage reading `subdirs` of every asset folder its records reach.
+
+    The files are every record dump of the mod and its masters, less the texture manifests the mesh stage
+    writes there itself.
+    """
+    chain = base_plugins.record_chain_for_assets(asset_dir)
+    own = {texture_prune.MANIFEST_NAME.lower(), texture_prune.OVERLAY_MANIFEST_NAME.lower()}
+    files = sorted(os.path.join(rec, n) for rec in chain if os.path.isdir(rec)
+                   for n in os.listdir(rec) if n.lower().endswith('.txt') and n.lower() not in own)
+    trees = [root / sub for root in _chain_roots(chain) for sub in subdirs]
+    return stage, options, trees, files
+
+
+def _mesh_stamp(asset_dir, ns: str, textures_only: bool, parallax: bool) -> tuple:
+    """The stamp inputs of the mod's NIF batch and texture copy into namespace `ns`."""
+    options = {'textures_only': textures_only, 'parallax': parallax,
+               'winding_fix': os.environ.get(WINDING_FIX_ENV_VAR, ''),
+               'texture_map': stage_stamp.digest(morroblivion_textures.active_rows()),
+               'borrowed': stage_stamp.digest(active_borrowed())}
+    return _chain_stamp('meshes:' + ns, asset_dir, options, ('meshes', 'textures'))
+
+
+def _claim_shared(plugin_dir, stamp) -> bool:
+    """Whether this run must do the shared work `stamp` describes; a stale stamp is dropped first."""
+    if stamp is None:
+        return True
+    if stage_stamp.is_current(plugin_dir, *stamp):
+        return False
+    stage_stamp.forget(plugin_dir, stamp[0])
+    return True
+
+
+def _shared_mesh_tree(shared: bool, mesh_src, mesh_dst, asset_dir, plan, options) -> dict:
+    """The NIF batch's stats; zero counts when there is no tree or the mod's converted tree is current."""
+    if not mesh_src.exists():
+        print(f"  No meshes found at {mesh_src}")
+    elif shared:
+        return _convert_mesh_tree(mesh_src, mesh_dst, asset_dir, plan, *options)
+    else:
+        print("  The mod's converted meshes and textures are current: NIF batch and texture copy skipped")
+    return {'converted': 0, 'skipped': 0, 'errors': 0}
+
+
+def _textures_and_stamp(shared: bool, stamp, dirs: tuple, stats: dict) -> None:
+    """Copy and repair the textures when `shared`, finish the plugin's output, then stamp a clean shared run.
+
+    `dirs` is (asset_dir, rec_dir, plugin_dir, output_dir, ns). A skipped copy still writes the namespace
+    root's default normal.
+    """
+    asset_dir, rec_dir, plugin_dir, output_dir, ns = dirs
+    print("\n" + "=" * 60 + "\nCopy Textures to Output\n" + "=" * 60)
+    if shared:
+        _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir)
+    elif owns_namespace(rec_dir):
+        landscape_normals.write_default_normal(plugin_dir / 'textures')
+    _finish_output(rec_dir, plugin_dir, output_dir, ns, stats)
+    if shared and stamp and stats['mesh_conversion'].get('errors', 0) == 0:
+        stage_stamp.record(plugin_dir, *stamp)
 
 
 def _finish_output(rec_dir, plugin_dir, output_dir, ns, stats):
@@ -401,39 +446,45 @@ def _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir):
     repair_texture_tree(tex_dst, stats, owns_namespace(rec_dir))
 
 
+def _master_tree_dirs(extract_dir, rec_dirs: list, own_trees: Path) -> list:
+    """The `trees/` folders of every member's masters, in header order, less the mod's own."""
+    dirs = (_asset_root(extract_dir, name) / 'trees'
+            for rec in rec_dirs for name in masters_from_export_header(str(rec)))
+    return [d for d in dict.fromkeys(dirs) if d.is_dir() and d != own_trees]
+
+
 def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
                        use_engine=True):
-    """Convert SpeedTree `.spt` files into NIFs and place them under
-    `output_dir/<source_name>/meshes/tes4/speedtrees`.
+    """Convert the mod's SpeedTree `.spt` files into NIFs under `<output>/meshes/<ns>/speedtrees`.
 
-    `use_engine` (ON by default) takes branches from Oblivion's own SpeedTree
-    code via the committed native harness; the Python generator is the
-    per-tree FALLBACK when no Oblivion.exe is configured, the harness is
-    missing, or a dump fails.  See asset_convert/speedtree/spt_engine_geom.py.
+    The TREE records of every exported member of the mod together pick the NIFs, so any member writes the
+    same set, and the stage is skipped while its stamp is current. `use_engine` (ON by default) takes
+    branches from Oblivion's own SpeedTree code, falling back per tree to the Python generator.
+    See: docs/commentary/asset_convert_stage_stamps.md#speedtrees-one-set-per-mod
     """
-    extract_dir = Path(extract_dir)
-    output_dir = Path(output_dir)
+    extract_dir, output_dir = Path(extract_dir), Path(output_dir)
     source_name = Path(source_file).name
-
     plugin_dir = _out_root(output_dir, source_name, extract_dir)
-
     spt_stats = {'spt_conversion': {'ok': 0, 'fail': 0, 'skip': 0}}
     spt_src = _asset_root(extract_dir, source_name) / 'trees'
-    master_tree_dirs = [
-        d for d in (_asset_root(extract_dir, name) / 'trees'
-                    for name in masters_from_export_header(
-                        str(record_dir(extract_dir, source_name))))
-        if d.is_dir()]
-    if spt_src.exists():
-        ns = _activate_namespace(record_dir(extract_dir, source_name))
-        spt_dst = plugin_dir / 'meshes' / ns / 'speedtrees'
-        spt_stats['spt_conversion'] = spt_converter.convert_spt_directory(
-            spt_src, spt_dst,
-            export_dir=record_dir(extract_dir, source_name),
-            master_tree_dirs=master_tree_dirs, use_engine=use_engine)
-    else:
+    if not spt_src.exists():
         print(f"  No trees/ directory found at {spt_src}")
-
+        return spt_stats
+    rec_dir = record_dir(extract_dir, source_name)
+    ns = _activate_namespace(rec_dir)
+    engine = engine_available() if use_engine else False
+    stamp = _chain_stamp('speedtrees:' + ns, spt_src.parent, {'engine': engine}, ('trees', 'textures'))
+    if not _claim_shared(plugin_dir, stamp):
+        print("  The mod's converted SpeedTrees are current: skipped")
+        return spt_stats
+    rec_dirs = [record_dir(extract_dir, m) for m in _exported_members(extract_dir, source_name)]
+    spt_stats['spt_conversion'] = counts = spt_converter.convert_spt_directory(
+        spt_src, plugin_dir / 'meshes' / ns / 'speedtrees', export_dir=rec_dir,
+        master_tree_dirs=_master_tree_dirs(extract_dir, rec_dirs, spt_src),
+        use_engine=use_engine,
+        manifest=spt_converter.merge_tree_manifests(map(spt_converter.load_tree_manifest, rec_dirs)))
+    if counts['fail'] == 0:
+        stage_stamp.record(plugin_dir, *stamp)
     return spt_stats
 
 

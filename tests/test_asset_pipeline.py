@@ -69,3 +69,29 @@ def test_unfiltered_run_runs_every_pass(calls):
     """A full run still runs the hair/grass, magic art, texture and LTEX passes."""
     asset_pipeline.convert_meshes('Test.esm')
     assert calls == ['batch', *POST_PASSES, 'ltex_normals']
+
+
+def test_a_current_tree_runs_only_the_plugins_own_passes(calls):
+    """A second run over unchanged inputs skips the NIF batch and texture copy; the per-plugin passes run."""
+    asset_pipeline.convert_meshes('Test.esm')
+    calls.clear()
+    asset_pipeline.convert_meshes('Test.esm')
+    assert calls == ['_profile_hair_and_grass', '_split_magic_art', 'ltex_normals']
+
+
+def test_a_changed_source_reruns_the_shared_work(calls, tmp_path):
+    """A source mesh added since the last run makes the next run convert the tree again."""
+    asset_pipeline.convert_meshes('Test.esm')
+    (tmp_path / 'export' / 'Test.esm' / 'meshes' / 'new.nif').write_bytes(b'nif')
+    calls.clear()
+    asset_pipeline.convert_meshes('Test.esm')
+    assert calls == ['batch', *POST_PASSES, 'ltex_normals']
+
+
+def test_a_mods_trees_come_from_every_members_records():
+    """Members' TREE tables merge, each stem keeping every distinct record once."""
+    from asset_convert.speedtree.spt_converter import merge_tree_manifests
+    a = {'oak': [('OakA', 'oak.dds', 1)]}
+    b = {'oak': [('OakA', 'oak.dds', 1), ('OakB', 'oak.dds', 2)], 'pine': [('Pine', '', 3)]}
+    assert merge_tree_manifests([a, b]) == {
+        'oak': [('OakA', 'oak.dds', 1), ('OakB', 'oak.dds', 2)], 'pine': [('Pine', '', 3)]}
