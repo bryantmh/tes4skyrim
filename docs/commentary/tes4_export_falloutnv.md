@@ -796,6 +796,25 @@ Child likewise: FNV children are a 0.8-scale variant with `DATA.Flags` bit 2 and
 child head/body meshes, and Skyrim's child races carry their own skeleton and
 armor-race handling.
 
+### <a id="fallout-children"></a>Children take Skyrim's child races
+
+**Code:** `race_falloutnv.fallout_child_race`, `register_child_wear`,
+`equipment._arma_races` (ported from the ThyMrMan fork, `3f8d112c`)
+
+FO3/FNV children are a 0.8-scale race variant (`...Child`, `DATA.Flags` bit 2)
+with child meshes. The suffix was stripped with the others, so each child took
+its ethnicity's adult race and Fallout 3's birthday party (CG02: `CG02Amata`
+`HispanicChild`, `CG02Butch` `CaucasianChild`) was a room of adults. Each child
+race now takes its ethnicity's Skyrim child race: `ImperialRaceChild`
+`0002C659`, `RedguardRaceChild` `0002C65A`, `NordRaceChild` `0002C65B`,
+`BretonRaceChild` `0002C65C` (checked against `references/Skyrim.esm`).
+Skyrim's child races share the adult skeleton, so converted clothing needs no
+retarget, only a race: an ARMA lists the ten adult races, and a child wearing it
+renders nothing. `register_child_wear` records every item a child-race NPC
+carries (`KIDVaultSuitChild101`, `KIDHatPartyChild`, ...), and those ARMAs add
+the four child races. Items children get only from leveled lists are not
+covered.
+
 ## <a id="voice-files"></a>Voice files: no gender level, Ogg Vorbis
 
 **Code:** `asset_convert/audio/audio_falloutnv.py`

@@ -48,7 +48,7 @@ _TRAIT_KEYS = ('RNAM.Race', 'VTCK.Voice', 'CNAM.Class', 'ZNAM.CombatStyle',
 
 #: Inherited with Stats: level, the ACBS scaling band and the DATA attributes.
 _STAT_KEYS = ('ACBS.Level', 'ACBS.CalcMin', 'ACBS.CalcMax', 'ACBS.Fatigue',
-              'ACBS.SpeedMultiplier', 'DATA.Health', 'DATA.AttackDamage',
+              'ACBS.SpeedMultiplier', 'DATA.Health', 'DATA.BaseHealth', 'DATA.AttackDamage',
               'DATA.Strength', 'DATA.Perception', 'DATA.Endurance',
               'DATA.Charisma', 'DATA.Intelligence', 'DATA.Agility',
               'DATA.Luck')
@@ -103,6 +103,24 @@ def aggro_radius(rec: dict) -> tuple:
     if not get_int(rec, 'AIDT.AggroRadiusBehavior'):
         return 0, 0
     return 1, max(get_int(rec, 'AIDT.AggroRadius'), 0)
+
+
+#: FO3/FNV fAVDNPCHealthEnduranceMult and fAVDNPCHealthLevelMult (both games: 5.0).
+_HEALTH_PER_ENDURANCE = 5
+_HEALTH_PER_LEVEL = 5
+
+#: ACBS PC Level Mult: Level is then a multiplier of the player's.
+_PC_LEVEL_MULT = 0x80
+
+
+def npc_health(rec: dict) -> int:
+    """A FO3/FNV NPC's hit points: Base Health + Endurance x 5 + (Level - 1) x 5.
+
+    See: docs/commentary/tes5_import_falloutnv_actors.md#npc-health
+    """
+    level = 1 if get_int(rec, 'ACBS.Flags') & _PC_LEVEL_MULT else get_int(rec, 'ACBS.Level', 1)
+    return (get_int(rec, 'DATA.BaseHealth', 50) + get_int(rec, 'DATA.Endurance') * _HEALTH_PER_ENDURANCE
+            + max(level - 1, 0) * _HEALTH_PER_LEVEL)
 
 
 #: Types a TPLT chain can pass through. FO3/FNV has LVLN as well as LVLC.

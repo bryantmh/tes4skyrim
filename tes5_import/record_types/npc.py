@@ -46,6 +46,7 @@ from .common import (
     prefix_path,
 )
 from .crime import IS_GUARD_FACTION, crime_faction, is_guard_class
+from .actors_falloutnv import npc_health
 from .spell_tomes import tome_items
 from .npc_morrowind import TES5_RACE_BASE_HEALTH, is_morrowind_npc, tes3_pools
 
@@ -85,7 +86,8 @@ def _pools(rec: dict) -> tuple:
     See: docs/commentary/tes5_import_actors.md#morrowind-health-is-absolute
     """
     derived = tes3_pools(get_str(rec, 'EditorID'))
-    return (get_int(rec, 'DATA.Health', derived.get('health', 50)),
+    health = npc_health(rec) if 'DATA.BaseHealth' in rec else get_int(rec, 'DATA.Health', derived.get('health', 50))
+    return (health,
             get_int(rec, 'ACBS.SpellPoints', derived.get('magicka', 0)),
             get_int(rec, 'ACBS.Fatigue', derived.get('fatigue', 100)))
 

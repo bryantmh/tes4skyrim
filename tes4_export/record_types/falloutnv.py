@@ -401,10 +401,22 @@ def _emit_crea_deltas(lines: list, rec: Record):
 
 
 def _emit_npc_deltas(lines: list, rec: Record):
-    """FO3/FNV NPC_: the same shifted ACBS, AIDT and template pointer as CREA."""
+    """FO3/FNV NPC_: the shifted ACBS, AIDT and template pointer, and an 11-byte DATA.
+
+    DATA is Base Health (int32) then the seven S.P.E.C.I.A.L. bytes; TES4's
+    NPC_ DATA is skills, so the shared exporter emits none of it.
+    See: docs/commentary/tes5_import_falloutnv_actors.md#npc-health
+    """
     _emit_actor_acbs(lines, rec)
     _emit_actor_aidt(lines, rec)
     _emit_actor_template(lines, rec)
+    data = get_subrecord(rec, "DATA")
+    if not data or len(data.data) < 11:
+        return
+    d = data.data
+    lines.append(f"DATA.BaseHealth={struct.unpack_from('<i', d, 0)[0]}")
+    for i, name in enumerate(_CREA_ATTRIBUTES):
+        lines.append(f"DATA.{name}={d[4 + i]}")
 
 
 #: MGEF FormID -> EditorID, rebuilt per source file by export_falloutnv.
