@@ -178,6 +178,7 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
         emit_float(lines, "DNAM.ShotsPerSec", dnam, 88)
     for sig in _WEAP_FORMIDS:
         emit_formid(lines, sig, get_subrecord(rec, sig))
+    emit_string(lines, "NNAM", get_subrecord(rec, "NNAM"))
 
 
 def _emit_proj_deltas(lines: list, rec: Record):
@@ -195,7 +196,6 @@ def _emit_proj_deltas(lines: list, rec: Record):
     if data and len(data.data) >= 68:
         d = data.data
         lines.append(f"DATA.Flags={struct.unpack_from('<H', d, 0)[0]}")
-    emit_string(lines, "NNAM", get_subrecord(rec, "NNAM"))
         lines.append(f"DATA.Type={struct.unpack_from('<H', d, 2)[0]}")
         for key, off in (("Gravity", 4), ("Speed", 8), ("Range", 12),
                          ("TracerChance", 24), ("AltTriggerProximity", 28),
