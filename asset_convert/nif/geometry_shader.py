@@ -416,8 +416,9 @@ def _build_effect_shader(ts, tex_set, si, flip_ctrl, diffuse_path,
 
     pyffi defaults UV scale to (0,0), which collapses every UV onto the
     texture's top-left texel and renders the quad invisible; vanilla is offset
-    (0,0), scale (1,1).
+    (0,0), scale (1,1). Depth write is on exactly when no NiAlphaProperty blends it.
     See: docs/commentary/asset_convert_shader.md#flipbook-to-atlas
+    See: docs/commentary/asset_convert_shader.md#opaque-fx-writes-depth
     """
     frames = _flip_frames(flip_ctrl, fix_textures)
     atlas = plan_flipbook_atlas(frames, stats) if len(frames) >= 2 else None
@@ -431,7 +432,7 @@ def _build_effect_shader(ts, tex_set, si, flip_ctrl, diffuse_path,
     esf1.slsf_1_own_emit = 1
     esf1.slsf_1_z_buffer_test = 1
     esf2 = eff_shader.shader_flags_2
-    esf2.slsf_2_z_buffer_write = 0
+    esf2.slsf_2_z_buffer_write = int(si.alpha_prop is None)
     if has_double_sided:
         esf2.slsf_2_double_sided = 1
     if getattr(ts.data, 'has_vertex_colors', False):
@@ -439,7 +440,7 @@ def _build_effect_shader(ts, tex_set, si, flip_ctrl, diffuse_path,
         esf1.slsf_1_vertex_alpha = 1
     eff_shader.source_texture = effective_path
     eff_shader.texture_clamp_mode = 3
-    apply_static_uv(eff_shader, si.base_map)
+    apply_static_uv(eff_shader, si.base_map, si.clamp_mode)
 
     authored = _effect_emissive(eff_shader, si)
     if apply_fx_soft_effect(eff_shader, si.alpha_prop,
@@ -485,14 +486,14 @@ def _set_emissive(shader, sf1, r, g, b, animated):
     shader.emissive_multiple = 1.0
 
 
-def _make_refractive(shader, sf1):
-    """Convert the lighting preset into a refraction distortion surface.
+def _make_refractive(shader, sf1, strength=None):
+    """Convert the lighting preset into a refraction distortion surface, at the authored strength if any.
 
     See: docs/commentary/asset_convert_shader.md#refraction-surfaces
     """
     sf1.slsf_1_refraction = 1
     sf1.slsf_1_fire_refraction = 1
-    shader.refraction_strength = REFRACTION_STRENGTH
+    shader.refraction_strength = REFRACTION_STRENGTH if strength is None else strength
 
 
 def _build_lighting_shader(ts, tex_set, si, has_double_sided):
@@ -519,10 +520,10 @@ def _build_lighting_shader(ts, tex_set, si, has_double_sided):
     if ts.data.has_vertex_colors:
         sf2.slsf_2_vertex_colors = 1
     if si.is_refraction:
-        _make_refractive(shader, sf1)
+        _make_refractive(shader, sf1, si.refraction_strength)
 
     shader.texture_clamp_mode = 3
-    apply_static_uv(shader, si.base_map)
+    apply_static_uv(shader, si.base_map, si.clamp_mode)
     shader.texture_set = tex_set
 
     _set_emissive(shader, sf1, si.emissive_r, si.emissive_g, si.emissive_b,

@@ -674,7 +674,7 @@ class _ShaderInputs:
                  'alpha_prop', 'tex_apply_mode', 'emissive_r', 'emissive_g',
                  'emissive_b', 'material_alpha', 'emissive_animated',
                  'vertex_lighting_mode', 'flip_ctrl', 'tex_transforms',
-                 'shader_declared_unlit', 'is_refraction', 'base_map')
+                 'shader_declared_unlit', 'is_refraction', 'refraction_strength', 'base_map', 'clamp_mode')
 
     def __init__(self, tex_transforms):
         """Start from the no-properties defaults, carrying the UV transforms in."""
@@ -694,7 +694,9 @@ class _ShaderInputs:
         self.tex_transforms = tex_transforms
         self.shader_declared_unlit = False
         self.is_refraction = False
+        self.refraction_strength = None
         self.base_map = None
+        self.clamp_mode = None
 
 
 def _harvest_texturing(prop, out):
@@ -717,7 +719,22 @@ def _harvest_material(prop, out):
     out.material_alpha = prop.alpha
     out.emissive_animated = _has_emissive_animation(prop)
     name = bytes(prop.name).rstrip(b'\x00').decode('latin-1', 'replace')
-    out.is_refraction = name.lower() == REFRACTION_MATERIAL
+    out.is_refraction = out.is_refraction or name.lower() == REFRACTION_MATERIAL
+
+
+def _harvest_pp_lighting(prop, out):
+    """Fold one FO3/FNV BSShaderPPLightingProperty's texture slots and authored refraction in.
+
+    See: docs/commentary/asset_convert_shader.md#fallout-refraction
+    """
+    diffuse, normal, glow = bs_pp_texture_slots(prop)
+    out.diffuse_path = diffuse
+    out.authored_normal = normal
+    out.glow_path = glow or out.glow_path
+    out.clamp_mode = int(prop.texture_clamp_mode)
+    if prop.shader_flags.sf_refraction:
+        out.is_refraction = True
+        out.refraction_strength = float(prop.refraction_strength)
 
 
 def collect_shader_inputs(src, uv_transforms):
@@ -740,10 +757,7 @@ def collect_shader_inputs(src, uv_transforms):
             _harvest_material(prop, out)
             continue
         if isinstance(prop, NifFormat.BSShaderPPLightingProperty):
-            diffuse, normal, glow = bs_pp_texture_slots(prop)
-            out.diffuse_path = diffuse
-            out.authored_normal = normal
-            out.glow_path = glow or out.glow_path
+            _harvest_pp_lighting(prop, out)
             continue
         if isinstance(prop, NifFormat.TallGrassShaderProperty):
             out.diffuse_path = prop.file_name or out.diffuse_path
@@ -751,6 +765,7 @@ def collect_shader_inputs(src, uv_transforms):
         if isinstance(prop, NifFormat.BSShaderNoLightingProperty):
             out.diffuse_path = prop.file_name or out.diffuse_path
             out.shader_declared_unlit = True
+            out.clamp_mode = int(prop.texture_clamp_mode)
             continue
         if isinstance(prop, NifFormat.NiVertexColorProperty):
             out.vertex_lighting_mode = int(prop.lighting_mode)

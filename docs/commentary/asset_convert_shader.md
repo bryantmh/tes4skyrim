@@ -498,6 +498,44 @@ median of 0.6 is the wrong number — it is dominated by vertex-faded shapes.
 Note the shape keeps `BSLightingShaderProperty` and needs no `NiAlphaProperty`:
 vanilla's refraction shapes carry neither an effect shader nor alpha blending.
 
+### <a id="fallout-refraction"></a>FO3/FNV author refraction in the shader flags
+
+**Code:** `shaders._harvest_pp_lighting`
+
+FO3/FNV have no `refractF` material name. They set `sf_refraction` (and
+`sf_fire_refraction`) on `BSShaderPPLightingProperty` and author a
+`refraction_strength`. Mister Handy's jet (`effects\fxmrhandyjet.nif`,
+`RefractCloud04:0`: `FXWHITE.dds`, strength 0.04) was read as an ordinary lit
+surface and drew as opaque white squares around every Mister Handy. The flag now
+marks the shape refractive and its authored strength replaces the vanilla median.
+
+## <a id="fallout-shader-clamp"></a>FO3/FNV clamp mode comes from the shader property
+
+**Code:** `uv_transform.apply_static_uv` (`clamp`), `shaders.collect_shader_inputs`
+
+FO3/FNV `BSShaderPPLightingProperty` and `BSShaderNoLightingProperty` carry
+their own `texture_clamp_mode`. A shape may also keep an `NiTexturingProperty`
+(the one its texture-transform controllers animate), whose base map can say
+something else. On the Overseer's terminal (`VMonitorBank:2`,
+`VOverseerTerminal01:1`) and Mister Handy's jet plane, the shader property says
+3 (wrap) and the `NiTexturingProperty` says 0 (clamp). We copied the 0, so the
+scrolling screen texture clamped to one edge color and the screens drew flat
+pale blue. The shader property's mode now wins; Oblivion has no such property
+and keeps the base map's.
+
+## <a id="opaque-fx-writes-depth"></a>An effect shader with no alpha property writes depth
+
+**Code:** `geometry_shader._build_effect_shader`
+
+Vanilla census (500 of the 2,199 meshes in `references/Skyrim Meshes` that
+carry a `BSEffectShaderProperty`, 916 shapes): every effect-shader shape with
+no `NiAlphaProperty` has `slsf_2_z_buffer_write` on (77 of 77), and depth write
+is off only on shapes an `NiAlphaProperty` blends (631). We wrote it off on
+every effect shape, so an unblended one, such as FO3's terminal screens
+(`BSShaderNoLightingProperty` on `VOverseerTerminal01.nif`'s `VMonitorBank:2`
+and `VOverseerTerminal01:1`), drew as a see-through hole. Depth write now
+follows the alpha property.
+
 ## The emissive color, and when `own_emit` is cleared
 <a id="emissive-own-emit"></a>
 

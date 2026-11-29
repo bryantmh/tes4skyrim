@@ -16,6 +16,7 @@
 - [Constrained objects: chains, swinging traps, gates, trigger phantoms (2026-07-15)](#constrained-objects-chains-swinging-traps)
 - [Activation pick region (HUD rollover "too big" on clutter) — SOLVED 2026-07](#activation-pick-region)
 - [NIF bhkMultiSphereShape (dead in Skyrim, fixed 2026-07-05)](#nif-bhkmultisphereshape)
+- [FO3 bhkConvexListShape (no class in Skyrim)](#convex-list-shapes)
 - [Stepped stairs need the stairs material on their treads](#stairs-material)
 - [Held bodies: pieces a script releases to fall](#held-bodies)
 - [A STAT with a simulated body ships as MSTT](#stat-simulated-mstt)
@@ -825,6 +826,26 @@ Besides the non-T rotation root cause above, the "chains/traps look right but ne
 <a id="nif-bhkmultisphereshape"></a>
 - **0 of 17,216 vanilla Skyrim meshes ship bhkMultiSphereShape** (deprecated Havok path). The only Oblivion source that has one is `clutter\magesguild\apparatusalembicnovice.nif`, and shipping it converted CRASHES SSE at cell load (Anvil Mages Guild) with no crash log. Vanilla expresses the same thing as ConvexTransform+Sphere children in a list shape (`clutter\kitchen\woodenladle01.nif`).
 - `_expand_multisphere()` in collision.py expands it: each sphere → a `bhkSphereShape` (radius ×0.1) wrapped in a `bhkConvexTransformShape` (identity rotation, sphere center ×0.1 in the 4th column, 4th matrix row all zeros incl. m_44 — matches vanilla). 1 sphere → bare wrapper, N → bhkListShape. `_convert_shape`'s bhkListShape branch now FLATTENS a nested list produced by the expansion (a list shape has no transform of its own so flattening is safe; vanilla never nests list shapes).
+
+## FO3 bhkConvexListShape (no class in Skyrim)
+<a id="convex-list-shapes"></a>
+
+**Code:** `collision._convex_list_to_list`, `collision_hulls.list_shape_over` (ported from the ThyMrMan fork, `3f8d112c`)
+
+`bhkConvexListShape` has no RTTI in SkyrimSE 1.6.1170 (its `bhk*Shape` class
+names list no such class), and 0 of 17,216 vanilla meshes carry it, so the
+engine cannot construct it. A mesh that carries one fails to load, and the game
+draws its red missing-model marker in its place. Nothing converted the block,
+so it passed through unchanged. The fork counted 51 of Fallout3.esm's 11,148
+converted meshes with one, none in FalloutNV.esm: the Overseer's desk
+`VRmOverseerDesk01.nif`, the party hat `PartyHatGO.nif`, `VDoor01.nif`,
+`OperatingLight01.nif` and the Megaton walkway ramps. It holds a list of convex
+shapes, as `bhkListShape` does, so it is rebuilt as one over the same pieces,
+keeping its material. The list converter then converts each piece.
+
+`_convert_shape` looks the converter up by class name along the shape's MRO
+(`_SHAPE_CONVERTERS`), so a subclass takes its parent's converter as the old
+`isinstance` chain did.
 
 ## Constraint descriptor conversion
 <a id="constraint-descriptors"></a>

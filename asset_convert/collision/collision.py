@@ -14,7 +14,7 @@ from pyffi.formats.nif import NifFormat
 from asset_convert.collision.cms_builder import build_cms_collision
 from asset_convert.collision.collision_anim import clip_moves_node, mesh_has_sequence
 from asset_convert.collision.collision_falloutnv import fo3_layer, is_fallout_source
-from asset_convert.collision.collision_hulls import decompose_clutter_hull
+from asset_convert.collision.collision_hulls import decompose_clutter_hull, list_shape_over
 from asset_convert.collision.collision_material import (
     OB_TO_SK_MATERIAL,
     convert_materials,
@@ -39,6 +39,8 @@ _HAVOK_SCALE = 0.1
 # skeleton.hkx describe the SAME bodies and vanilla ships identical masses in
 # both (dog total 74.00 either side).  See _convert_blend_collision.
 _OB_MASS_DIV = 7.0
+#: Phantom holders; only a bhkSimpleShapePhantom body is kept, a bare AABB phantom is dropped.
+PHANTOM_COLLISION_OBJECTS = ('bhkSPCollisionObject', 'bhkPCollisionObject')
 #: Vanilla's velocity ceiling for every engine-driven keyframed door and gate.
 _KEYFRAMED_VELOCITY_CAP = 1000002.0
 NIF_FLAGS = 14  # Standard Skyrim NiAVObject flags (SelectiveUpdate bits 1-3)
@@ -791,162 +793,159 @@ def _expand_multisphere(ms):
     return ls
 
 
-def _convert_shape(shape, root_node):
-    """Recursively convert an Oblivion Havok shape to Skyrim format.
+def _scale_box(shape, _root):
+    """A box: dimensions and radius x0.1, minimum size refreshed."""
+    d = shape.dimensions
+    d.x, d.y, d.z = d.x * _HAVOK_SCALE, d.y * _HAVOK_SCALE, d.z * _HAVOK_SCALE
+    shape.radius *= _HAVOK_SCALE
+    shape.minimum_size = min(d.x, d.y, d.z)
+    return shape
 
-    Scales all geometry/dimensions by _HAVOK_SCALE (0.1).  Top-level mesh
-    collision (strips/packed/MOPP) is rebuilt in _rebuild_mesh_collision
-    before this runs; the mesh branches here only serve nested occurrences
-    (e.g. a strips shape inside a bhkListShape) and produce a bare packed
-    shape without MOPP.
-    Returns the (possibly replaced) shape.
+
+def _scale_sphere(shape, _root):
+    """A sphere: radius x0.1."""
+    shape.radius *= _HAVOK_SCALE
+    return shape
+
+
+def _scale_capsule(shape, _root):
+    """A capsule: its three radii and both end points x0.1."""
+    for name in ('radius', 'radius_1', 'radius_2'):
+        setattr(shape, name, getattr(shape, name) * _HAVOK_SCALE)
+    for p in (shape.first_point, shape.second_point):
+        p.x, p.y, p.z = p.x * _HAVOK_SCALE, p.y * _HAVOK_SCALE, p.z * _HAVOK_SCALE
+    return shape
+
+
+def _expand_multisphere_shape(shape, _root):
+    """A multisphere, which Skyrim cannot load: expanded to transformed spheres.
+
+    See: docs/commentary/asset_convert_collision.md#nif-bhkmultisphereshape
+    """
+    return _expand_multisphere(shape)
+
+
+def _unwrap_inner(shape, root_node):
+    """A sweep or MOPP wrapper Skyrim cannot use: its inner shape, converted.
+
+    See: docs/commentary/asset_convert_collision.md#degenerate-hulls-mopp-retry
+    """
+    return _convert_shape(shape.shape, root_node)
+
+
+def _scale_transform(shape, root_node):
+    """A transform wrapper: translation column x0.1, inner shape converted."""
+    t = shape.transform
+    t.m_14, t.m_24, t.m_34 = t.m_14 * _HAVOK_SCALE, t.m_24 * _HAVOK_SCALE, t.m_34 * _HAVOK_SCALE
+    shape.shape = _convert_shape(shape.shape, root_node)
+    return shape
+
+
+def _scale_convex_vertices(shape, _root):
+    """A convex hull: vertices, plane distances and radius x0.1."""
+    for v in shape.vertices:
+        v.x, v.y, v.z = v.x * _HAVOK_SCALE, v.y * _HAVOK_SCALE, v.z * _HAVOK_SCALE
+    for n in shape.normals:
+        n.w *= _HAVOK_SCALE
+    shape.radius *= _HAVOK_SCALE
+    return shape
+
+
+def _convex_list_to_list(shape, root_node):
+    """A FO3 convex list, which Skyrim cannot construct: a list shape over its pieces.
+
+    See: docs/commentary/asset_convert_collision.md#convex-list-shapes
+    """
+    return _convert_shape(list_shape_over(list(shape.sub_shapes),
+                                          get_havok_material(shape.material)), root_node)
+
+
+def _convert_list(shape, root_node):
+    """A list shape: children converted, nested lists flattened, dropped ones removed.
+
+    See: docs/commentary/asset_convert_collision.md#nif-bhkmultisphereshape
+    """
+    children = []
+    for sub in list(shape.sub_shapes):
+        c = _convert_shape(sub, root_node)
+        if isinstance(c, NifFormat.bhkListShape):
+            children.extend(list(c.sub_shapes))
+        elif c is not None:
+            children.append(c)
+    if len(children) != shape.num_sub_shapes:
+        shape.num_sub_shapes = len(children)
+        shape.sub_shapes.update_size()
+        shape.num_unknown_ints = len(children)
+        shape.unknown_ints.update_size()
+        for i in range(len(children)):
+            shape.unknown_ints[i] = 0
+    for i, c in enumerate(children):
+        shape.sub_shapes[i] = c
+    return shape
+
+
+def _strips_to_packed(shape, root_node):
+    """Nested strips: rebuilt through the packed branch, never kept as a packed shape.
+
+    See: docs/commentary/asset_convert_collision.md#bhkpackednitristripsshape-sub-shapes-moved-between
+    """
+    packed = _ni_strips_to_packed(shape)
+    return shape if packed is None else _convert_shape(packed, root_node)
+
+
+def _rebuild_packed(shape, root_node):
+    """A list child packed shape: rebuilt as MOPP+CMS, else dropped (Skyrim cannot load it).
+
+    None also when the geometry is degenerate.
+    See: docs/commentary/asset_convert_collision.md#bhkpackednitristripsshape-sub-shapes-moved-between
+    """
+    soup = _shape_tri_soup(shape)
+    finite = [] if soup is None else [t for t in soup[0]
+                                      if all(math.isfinite(c) for v in t for c in v)]
+    mopp = None
+    if finite:
+        lo = [min(v[i] for t in finite for v in t) for i in range(3)]
+        hi = [max(v[i] for t in finite for v in t) for i in range(3)]
+        if max(hi[i] - lo[i] for i in range(3)) >= _MIN_HULL_EXTENT:
+            mopp = build_cms_collision(soup[0], soup[1], NifFormat)
+    if mopp is None:
+        _DEGENERATE_HULLS_DROPPED[0] += 1
+        return None
+    mopp.shape.target = root_node
+    return mopp
+
+
+#: Shape class name -> its converter; looked up along the class's MRO, so a subclass takes its parent's.
+_SHAPE_CONVERTERS = {
+    'bhkBoxShape': _scale_box,
+    'bhkSphereShape': _scale_sphere,
+    'bhkCapsuleShape': _scale_capsule,
+    'bhkMultiSphereShape': _expand_multisphere_shape,
+    'bhkConvexSweepShape': _unwrap_inner,
+    'bhkMoppBvTreeShape': _unwrap_inner,
+    'bhkConvexTransformShape': _scale_transform,
+    'bhkTransformShape': _scale_transform,
+    'bhkConvexVerticesShape': _scale_convex_vertices,
+    'bhkConvexListShape': _convex_list_to_list,
+    'bhkListShape': _convert_list,
+    'bhkNiTriStripsShape': _strips_to_packed,
+    'bhkPackedNiTriStripsShape': _rebuild_packed,
+}
+
+
+def _convert_shape(shape, root_node):
+    """Convert a source Havok shape to Skyrim's (x0.1 scale); returns the possibly replaced shape.
+
+    Top-level mesh collision is rebuilt by _rebuild_mesh_collision first; the
+    mesh converters here serve nested occurrences only. An unknown shape is
+    returned as is.
     """
     if shape is None:
         return None
-
-    if isinstance(shape, NifFormat.bhkBoxShape):
-        shape.dimensions.x *= _HAVOK_SCALE
-        shape.dimensions.y *= _HAVOK_SCALE
-        shape.dimensions.z *= _HAVOK_SCALE
-        shape.radius *= _HAVOK_SCALE
-        shape.minimum_size = min(shape.dimensions.x, shape.dimensions.y, shape.dimensions.z)
-        return shape
-
-    if isinstance(shape, NifFormat.bhkSphereShape):
-        shape.radius *= _HAVOK_SCALE
-        return shape
-
-    if isinstance(shape, NifFormat.bhkCapsuleShape):
-        shape.radius   *= _HAVOK_SCALE
-        shape.radius_1 *= _HAVOK_SCALE
-        shape.radius_2 *= _HAVOK_SCALE
-        shape.first_point.x  *= _HAVOK_SCALE
-        shape.first_point.y  *= _HAVOK_SCALE
-        shape.first_point.z  *= _HAVOK_SCALE
-        shape.second_point.x *= _HAVOK_SCALE
-        shape.second_point.y *= _HAVOK_SCALE
-        shape.second_point.z *= _HAVOK_SCALE
-        return shape
-
-    if isinstance(shape, NifFormat.bhkMultiSphereShape):
-        return _expand_multisphere(shape)
-
-    # bhkConvexSweepShape: early-Oblivion (10.0.1.0) wrapper for a swept
-    # convex shape (handscythe01, oar01).  Skyrim never ships it — unwrap to
-    # the inner shape, which then converts normally.
-    if shape.__class__.__name__ == 'bhkConvexSweepShape':
-        return _convert_shape(shape.shape, root_node)
-
-    if isinstance(shape, (NifFormat.bhkConvexTransformShape,
-                           NifFormat.bhkTransformShape)):
-        shape.transform.m_14 *= _HAVOK_SCALE
-        shape.transform.m_24 *= _HAVOK_SCALE
-        shape.transform.m_34 *= _HAVOK_SCALE
-        shape.shape = _convert_shape(shape.shape, root_node)
-        return shape
-
-    if isinstance(shape, NifFormat.bhkConvexVerticesShape):
-        for i in range(len(shape.vertices)):
-            shape.vertices[i].x *= _HAVOK_SCALE
-            shape.vertices[i].y *= _HAVOK_SCALE
-            shape.vertices[i].z *= _HAVOK_SCALE
-        for i in range(len(shape.normals)):
-            shape.normals[i].w *= _HAVOK_SCALE
-        shape.radius *= _HAVOK_SCALE
-        return shape
-
-    if isinstance(shape, NifFormat.bhkListShape):
-        # Convert children; flatten any nested bhkListShape produced by child
-        # conversion (e.g. multisphere expansion) — a list shape carries no
-        # transform of its own so flattening is semantics-preserving, and
-        # vanilla never nests list shapes.
-        children = []
-        for i in range(len(shape.sub_shapes)):
-            c = _convert_shape(shape.sub_shapes[i], root_node)
-            if isinstance(c, NifFormat.bhkListShape):
-                children.extend(list(c.sub_shapes))
-            elif c is not None:
-                children.append(c)
-        if len(children) != shape.num_sub_shapes:
-            shape.num_sub_shapes = len(children)
-            shape.sub_shapes.update_size()
-            shape.num_unknown_ints = len(children)
-            shape.unknown_ints.update_size()
-            for i in range(len(children)):
-                shape.unknown_ints[i] = 0
-        for i, c in enumerate(children):
-            shape.sub_shapes[i] = c
-        return shape
-
-    if isinstance(shape, NifFormat.bhkNiTriStripsShape):
-        # Nested strips (inside a list shape) → triangle soup, then rebuilt as
-        # MOPP+CMS by the bhkPackedNiTriStripsShape branch below.
-        #
-        # Returning the packed shape DIRECTLY here was a load crash: Skyrim
-        # never ships bhkPackedNiTriStripsShape/hkPackedNiTriStripsData -- 0 of
-        # 17,216 vanilla meshes contain either -- so the engine mis-sizes its
-        # sub-part allocation from a shape it does not really support and then
-        # memcpys the payload with a garbage 32-bit length.  Measured live:
-        # a 2.03 GB memcpy out of a 2.25 GB tbbmalloc block, a 36 GB block in
-        # the same allocator list, 49.2 GB committed, and the resulting
-        # 0x0000000100000001 fill surfacing as an access violation in whatever
-        # allocated next (renderer, audio, tbbmalloc's own getTLS).
-        # Reproduced from the mesh the crash dump named:
-        # anequina/architecture/huts/domehut01.nif, which was
-        # the ONLY mesh of 1,837 in its plugin still carrying the shape.
-        #
-        # The rebuild succeeds for these meshes -- it was simply never
-        # attempted, because this branch returned before reaching it.
-        packed = _ni_strips_to_packed(shape)
-        if packed is None:
-            return shape
-        return _convert_shape(packed, root_node)
-
-    if isinstance(shape, NifFormat.bhkMoppBvTreeShape):
-        # Never keep the outer bhkMoppBvTreeShape with stale Oblivion MOPP
-        # data: Skyrim can't load Oblivion MOPP and will silently drop the
-        # collision, while the incompatible blob causes undefined behaviour.
-        return _convert_shape(shape.shape, root_node)
-
-    if isinstance(shape, NifFormat.bhkPackedNiTriStripsShape):
-        # Reached only as a bhkListShape child (the standalone case is rebuilt
-        # as MOPP+CMS by _rebuild_mesh_collision).  Rebuild it the same way so
-        # a list child gets real Skyrim collision; if the MOPP bridge rejects
-        # the geometry, at least migrate the sub-shape count to the field
-        # Skyrim actually reads (see _set_packed_sub_shape) — leaving the
-        # Oblivion-side count made the engine allocate zero sub-parts and then
-        # memcpy the payload over unmapped memory (crash on load).
-        soup = _shape_tri_soup(shape)
-        if soup is not None:
-            tris, materials = soup
-            finite = [t for t in tris
-                      if all(math.isfinite(c) for v in t for c in v)]
-            if finite:
-                lo = [min(v[i] for t in finite for v in t) for i in range(3)]
-                hi = [max(v[i] for t in finite for v in t) for i in range(3)]
-                if max(hi[i] - lo[i] for i in range(3)) < _MIN_HULL_EXTENT:
-                    _DEGENERATE_HULLS_DROPPED[0] += 1
-                    return None
-                mopp = build_cms_collision(tris, materials, NifFormat)
-                if mopp is not None:
-                    mopp.shape.target = root_node
-                    return mopp
-        # Could not rebuild.  Both of the old fallbacks here -- returning
-        # _packed_from_tris, or repairing the sub-shape count and returning
-        # `shape` -- kept a bhkPackedNiTriStripsShape in the output, and
-        # Skyrim does not support that shape at all (0 of 17,216 vanilla
-        # meshes carry it or hkPackedNiTriStripsData).  The engine then
-        # mis-sizes its sub-part allocation and memcpys the payload with a
-        # garbage 32-bit length: measured live at 2.03 GB out of a 2.25 GB
-        # tbbmalloc block, 49.2 GB committed, and the resulting
-        # 0x0000000100000001 fill crashing whatever allocated next.
-        #
-        # No collision is strictly better than a shape that crashes on load,
-        # so the child is dropped.
-        _DEGENERATE_HULLS_DROPPED[0] += 1
-        return None
-
-    # Unknown shape — return as-is
+    for cls in type(shape).__mro__:
+        fn = _SHAPE_CONVERTERS.get(cls.__name__)
+        if fn is not None:
+            return fn(shape, root_node)
     return shape
 
 
@@ -1180,7 +1179,7 @@ def _convert_collision(node, actual_root=None, keep_blend=False):
         else:
             node.collision_object = None
         return
-    if cls_name == 'bhkSPCollisionObject':
+    if cls_name in PHANTOM_COLLISION_OBJECTS:
         # Trigger-volume phantom (tripwire triggers, gas/fire damage zones).
         # Skyrim fully supports bhkSPCollisionObject + bhkSimpleShapePhantom —
         # vanilla ships 31 of them under meshes/traps alone (traptripwire01,
