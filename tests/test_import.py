@@ -8171,6 +8171,14 @@ class TestFalloutReferenceOnlyRecords:
         assert (flags & 1, ptype, gravity, speed) == (0, 1, 0.0, 23680.0)
         assert struct.unpack_from('<f', data, 32)[0] == 2.5
 
+    def test_projectile_is_never_a_tracer(self):
+        """FO3's 10mm round carries tracer chance 1.0; the TES5 PROJ writes 0 (a tracer hits no actor)."""
+        from tes5_import.record_types.projectile_falloutnv import convert_PROJ
+        rec = {'FormID': '0010000D', 'RecordFlags': '0', 'EditorID': 'P',
+               'DATA.Flags': '141', 'DATA.Type': '1', 'DATA.TracerChance': '1.0'}
+        data = _find_subrecord(convert_PROJ(rec), b'DATA')
+        assert struct.unpack_from('<f', data, 24)[0] == 0.0
+
     def test_impact_keeps_its_decal_when_authored(self):
         """IPCT with DODT + TXST writes both and clears No Decal Data."""
         from tes5_import.record_types.impact_falloutnv import convert_IPCT

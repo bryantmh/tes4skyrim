@@ -126,6 +126,7 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | Doc | Covers |
 |---|---|
 | [character_sheet.md](plans/character_sheet.md) | Character sheet in TESRuntime: attributes, legacy skills, Nehrim leveling takeover; converter bugs found on the way |
+| [fnv_gun_parity.md](plans/fnv_gun_parity.md) | FO3/FNV guns vs the FNV decomp's `TESObjectWEAP::Fire`: point-blank misses, iron sights, dropped WEAP data, pellets/spread, per-weapon magazine |
 | [horse_rideability.md](plans/horse_rideability.md) | Rideable Horse Conversion: Oblivion CREA → Skyrim Mountable Actor |
 | [navmesh_native_rewrite.md](plans/navmesh_native_rewrite.md) | Navmesh generator as one C++ process on a thread pool, bit-identical to the Python reference |
 | [navmesh_lattice.md](plans/navmesh_lattice.md) | Lattice navmesh generator: collision columns grown from the pathgrid (experimental, opt-in via `--navmesh-generator lattice`) |

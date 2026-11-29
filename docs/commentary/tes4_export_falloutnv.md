@@ -375,6 +375,19 @@ Hitscan and keeps the FNV speed with no gravity, so a bullet is an ordinary
 straight-flying Missile (23,680 units/s for the 9mm), which hits at range
 in game.
 
+<a id="no-tracers"></a>**A converted PROJ is never a tracer.** FO3 gives its
+10mm round tracer chance 1.0, and in Skyrim a tracer round does not hit
+actors. In ThyMrMan's shot traces (fork commit `85b0baf0`) no 10mm round hit
+Officer Kendall, Gomez, Lydia or a radroach, while the rounds stopped on the
+walls behind them. Projectile type (Arrow instead of Missile), speed (3,600),
+the Alt. Trigger flag and the model (`IronArrowFlight.nif`) were each ruled
+out by patching the built plugin; with only the tracer chance set to 0, 17 of
+19 rounds hit. Vanilla agrees: 0 of Skyrim.esm's 50 Missiles has a tracer
+chance (one Beam does). Reproduced on the headless instance at the CG02
+radroach: 10 aimed 10mm shots, none hit, while the BB gun (tracer chance 0,
+otherwise the same PROJ) hit from the same spot. The converter writes tracer
+chance 0 on every PROJ.
+
 <a id="no-muzzle-flash-light"></a>**No muzzle-flash light on a converted
 PROJ.** Keeping FNV's Muzzle Flash flag with its `MuzzleFlashLight`
 (LIGH `MuzzleFlashOrange352`) crashed on the first shot: crash log
