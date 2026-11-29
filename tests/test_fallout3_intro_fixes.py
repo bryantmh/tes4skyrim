@@ -12,7 +12,9 @@ from pyffi.formats.nif import NifFormat
 from asset_convert.nif.shaders import collect_shader_inputs
 from asset_convert.nif.uv_transform import apply_static_uv
 from tes5_import.actors import starts_dead as sd
+from tes5_import.record_types import race_falloutnv as rf
 from tes5_import.record_types.actor_common import build_aidt
+from tes5_import.record_types.actors_falloutnv import npc_health
 from tes5_import.record_types.world import convert_ACHR
 from tes5_import.record_types.world_falloutnv import register_fallout_source
 
@@ -76,3 +78,19 @@ def test_fallout_refraction_and_clamp_are_authored():
     assert int(shader.texture_clamp_mode) & 0xFF == 3
     apply_static_uv(shader, tex.base_texture)
     assert int(shader.texture_clamp_mode) & 0xFF == 0
+
+
+def test_fallout_child_race_and_its_clothing(fallout):
+    """A Fallout child race takes its ethnicity's Skyrim child race; what children carry fits them."""
+    assert rf.fallout_child_race(0x000042C4) == rf.SKYRIM_CHILD_RACES['Imperial']
+    assert rf.fallout_child_race(0x000042C2) == rf.SKYRIM_CHILD_RACES['Nord']
+    assert rf.fallout_child_race(0x000038E5) is None
+    rf.register_child_wear({'NPC_': [{'RNAM.Race': '000042C4', 'ItemCount': '1', 'Item[0].FormID': '000A1B2C'}]})
+    assert rf.child_wears({'FormID': '000A1B2C'}) and not rf.child_wears({'FormID': '000A1B2D'})
+
+
+def test_fallout_npc_health_formula():
+    """Base Health + Endurance x 5 + (Level - 1) x 5; a PC Level Mult NPC takes no level term."""
+    assert npc_health({'DATA.BaseHealth': '10', 'DATA.Endurance': '6', 'ACBS.Level': '5', 'ACBS.Flags': '0'}) == 60
+    assert npc_health({'DATA.BaseHealth': '100', 'DATA.Endurance': '4', 'ACBS.Level': '1000',
+                       'ACBS.Flags': str(0x80)}) == 120
