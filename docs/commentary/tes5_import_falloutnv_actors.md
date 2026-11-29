@@ -121,6 +121,34 @@ visibility predicates each subrecord declares in `wbDefinitionsFNV.pas:6830`
 (NPC_) — that is what the CK hides when a bit is set, so it is exactly the set
 the engine takes from the template.
 
+## <a id="aggro-radius"></a>The aggro radius carries over
+
+**Code:** `actors_falloutnv.aggro_radius`, used by `actor_common.build_aidt`.
+
+FO3/FNV's AI data has an Aggro Radius Behavior flag and one radius: an actor
+with it attacks whoever comes inside, whatever its Aggression. FO3's base
+radroach (`CrRadroach`) is Unaggressive (0) with the flag on and a 256-unit
+radius, which is how radroaches attack the player in FO3. The converter wrote
+Skyrim's flag off and its three radii 0, so Unaggressive creatures never
+started a fight with the player (radroaches in FO3, the same in FNV; reported
+2026-10-01). Skyrim's Aggro Radius Behavior (CK wiki, AI Data Tab) attacks a
+Neutral or Enemy that enters the Attack radius, after a warning in the Warn
+and Warn/Attack radii; the FO3/FNV radius now fills all three, so the actor
+attacks on entry as the source did.
+
+
+Ported from the ThyMrMan fork (`85b0baf0`), with the Assistance fix below.
+
+## <a id="assistance"></a>Assistance is already a tier
+
+**Code:** `actors_falloutnv.assistance`, used by `actor_common.build_aidt`.
+
+FO3/FNV stores Assistance in the TES5 enum: helps nobody, helps allies,
+helps friends and allies. The importer derived it from Responsibility as
+for TES4 (helps allies at 30 or more), so most Fallout NPCs helped allies
+whatever they were authored with. Allen and Gloria Mack (both 0) joined the
+security officers' fight with the player in the Atrium (2026-10-01
+
 ## <a id="aggression-is-already-a-tier"></a>Aggression is already a tier
 
 `build_aidt` in `record_types/actor_common.py` maps TES4's **0-100** scalar

@@ -25,7 +25,7 @@ from ..base.equivalents import WEAPON_ANIM_CROSSBOW
 from .bodypart_falloutnv import SIDECAR_DIR, source_file
 from .projectile_falloutnv import gun_ammo
 from .sound import get_soun_identity, sndr_editor_id
-from .common import get_float, get_formid, get_int
+from .common import get_float, get_formid, get_int, pack_string_subrecord
 from .world_falloutnv import is_fallout_source
 
 #: FO3/FNV firearm anim types: pistols 3-4, rifles 5-7, launcher 9, thrown 10-13.
@@ -35,6 +35,24 @@ _GUN_TYPES = frozenset({3, 4, 5, 6, 7, 9, 10, 11, 12, 13})
 def is_gun(rec: dict) -> bool:
     """Whether the WEAP is a FO3/FNV firearm (by its authored anim type)."""
     return get_int(rec, 'DNAM.FalloutAnimType', -1) in _GUN_TYPES
+
+
+#: DNAM Flags1 bits Skyrim's DNAM Flags keeps: ignores resistance, can't drop, embedded, non-playable.
+_KEPT_WEAPON_FLAGS = 0x01 | 0x08 | 0x20 | 0x80
+
+
+def weapon_flags(rec: dict) -> int:
+    """The FO3/FNV DNAM Flags1 bits that mean the same in Skyrim's DNAM Flags.
+
+    See: docs/commentary/tes4_export_falloutnv.md#embedded-weapons
+    """
+    return get_int(rec, 'DNAM.Flags1') & _KEPT_WEAPON_FLAGS
+
+
+def embedded_node_subs(rec: dict) -> bytes:
+    """NNAM, the actor node an embedded weapon is and fires from, or nothing."""
+    node = rec.get('NNAM')
+    return pack_string_subrecord('NNAM', node) if node else b''
 
 
 def refine_anim_type(rec: dict, anim_type: int) -> int:

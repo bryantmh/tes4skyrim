@@ -15,6 +15,7 @@ from pyffi.formats.nif import NifFormat
 
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.character.skin_bone_cap import cap_skin_bones
+from asset_convert.character.skyrim_overrides import SBP_32_BODY
 
 #: Oblivion havok -> game units; the box is written pre-rescale.
 _PILE_HAVOK_SCALE = 7.0
@@ -468,7 +469,7 @@ def merge_creature_body(part_paths, dst_path, skeleton_path=None,
                    or _part_attachment_node(src_root))
             grafted += _graft_part(src_root, root, bones, prn, hidden_nodes)
 
-    cap_skin_bones([root])
+    cap_skin_bones([root], body_part=SBP_32_BODY)
 
     out_data = datas[0][1]
     out_data.roots = [root]

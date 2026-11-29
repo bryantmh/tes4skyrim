@@ -991,8 +991,17 @@ script calls a bare `Resurrect`, is left unflagged. Nehrim has 10 such refs
 still lie unclothed until raised. A resurrect through a ref variable cannot be
 resolved statically.
 
-FO3/FNV author the flag themselves on the reference, so their refs are left as
-exported. Creatures share the rule: `creature_health_offset` pins a 0 pool at
+<a id="fallout-starts-dead"></a>**FO3/FNV mark the corpse on its base** (ported
+from the ThyMrMan fork, `01162ca0`). The note here used to say Fallout authors
+the flag on the reference, and its refs were left as exported. No FNV ACHR
+carries `0x200` (xEdit lists only Persistent, Initially Disabled and No AI
+Acquire for it); the mark is NPC_/CREA record flag bit 19 (`0x80000`, xEdit
+"Unknown 19"). The fork counted 280 such bases in FalloutNV.esm (218 named
+`...Dead...`, the rest corpses too) and 399 placements. Their placements now
+get Starts Dead, the resurrect rule above included; before, every one loaded
+alive.
+
+Creatures share the rule: `creature_health_offset` pins a 0 pool at
 −32768, and their refs get the same flag.
 
 ## <a id="hair-color"></a>Hair color: a generated CLFM per authored RGB

@@ -39,7 +39,7 @@ from .book_text import fix_book_html, plain_text
 from ..actors.disease_contact import contact_effect
 from ..actors.vampirism_morrowind import vampire_disease_effects
 from .world_falloutnv import is_fallout_source
-from .equipment_falloutnv import ammo_flags, gun_speed
+from .equipment_falloutnv import ammo_flags, embedded_node_subs, gun_speed, weapon_flags
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
 from .projectile_falloutnv import (ammo_projectile, gun_sheathe_sounds,
                                    gun_sound_subs)
@@ -467,6 +467,7 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
 
     # KSIZ/KWDA — vendor keyword (TES4 type 4 = Staff)
     subs += pack_keywords([VENDOR_KYWD['Staff' if tes4_type == 4 else 'Weapon']])
+    subs += embedded_node_subs(rec)
 
     subs += pack_formid_subrecord(
         'INAM', get_formid(rec, 'INAM')
@@ -486,7 +487,7 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     struct.pack_into('<B', dnam, 0, anim_type)
     struct.pack_into('<f', dnam, 4, gun_speed(rec, WEAPON_ANIM_MULT.get(anim_type, 1.0)))
     struct.pack_into('<f', dnam, 8, reach if reach > 0.0 else 1.0)
-    struct.pack_into('<I', dnam, 12, WEAPON_ANIM_FLAGS.get(anim_type, 0))
+    struct.pack_into('<I', dnam, 12, WEAPON_ANIM_FLAGS.get(anim_type, 0) | weapon_flags(rec))
     struct.pack_into('<B', dnam, 26, max(1, get_int(rec, 'DNAM.ProjectileCount', 1)))
     struct.pack_into('<f', dnam, 44, speed)
     skill, stagger = weapon_skill_stagger(anim_type)

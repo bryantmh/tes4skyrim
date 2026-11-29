@@ -3729,3 +3729,20 @@ track names (the compressor records each track's start in its block).
 Mount Data in the DogRace DATA template is already vanilla's (−63.479, 0, 0 /
 −50, 0, 65 / 0, −300, 0), and must stay so: the rider plays vanilla's human half,
 which starts at `NPC` (−63.5, 0, 0).
+
+### <a id="creature-partitions-are-body"></a>Every creature partition is the body slot
+
+A creature's skin ARMA claims body slot 32 alone, and Skyrim culls any skin
+partition whose slot the ARMA does not claim. `regen_skin_partition` fills a
+`BSDismemberSkinInstance` from the wearing record's slot, and a creature mesh
+has no wearing record, so it fell through to the armor geometry-name guess:
+Fallout 3's Mister Handy hull is the shape `MisterHandy:0`, which contains
+"hand" and was tagged 33 (hands). Andy at the birthday party showed only his
+brain and claws, could not be targeted to talk to, and his cake line (CG02
+stage 15, `SayTo` Amata) never finished, so stage 16 and Amata's present never
+came and the party never ended. `regen_creature_skins` and `_cap_skin_bones`
+now write 32 when no record states a slot (ported from the ThyMrMan fork, `3f8d112c`; here `cap_skin_bones(body_part=)` in `skin_bone_cap.py`). Over the converted bodies, 62 of
+242 in the two Fallout games had a visible partition off 32: every Mister
+Gutsy/Handy body and most of New Vegas's Super Mutant armor (boots 37,
+greaves 49, gauntlets 33, headgear 131).
+

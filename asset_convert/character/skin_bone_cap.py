@@ -193,11 +193,11 @@ def _rig_parents(skeleton_path) -> dict:
     return parents
 
 
-def cap_skin_bones(roots, skeleton_path=None) -> int:
+def cap_skin_bones(roots, skeleton_path=None, body_part=None) -> int:
     """Fit every skinned shape under `roots` into SSE's bone buffer and rebuild the partitions it changed.
 
     Returns how many shapes changed. A creature body part stores its skin bones flat; its folder's skeleton NIF
-    (`skeleton_path`) gives the hierarchy the merge needs.
+    (`skeleton_path`) gives the hierarchy the merge needs. `body_part` is the slot a rebuilt partition claims.
     See: docs/commentary/asset_convert_armor.md#creature-skin-render-crash-80
     """
     shapes = _oversized(roots, SSE_MAX_SKIN_BONES)
@@ -210,5 +210,5 @@ def cap_skin_bones(roots, skeleton_path=None) -> int:
             merge_oversized_skin_bones(root, rig_parents=rig)
     merged = [s for s, n in zip(shapes, before) if s.skin_instance.num_bones < n]
     for shape in merged:
-        regen_skin_partition(shape, shape.skin_instance, _node_name(shape))
+        regen_skin_partition(shape, shape.skin_instance, _node_name(shape), authored_body_part=body_part)
     return len(merged)
