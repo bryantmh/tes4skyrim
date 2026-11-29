@@ -361,7 +361,7 @@ class ChooseView:
         groups = runner.group_plugins(self.ctx.session, games.masters_first(owed, masters), masters)
         self.run.start_conversion(groups, self.game["name"], set(owed) - {r["name"] for r in self.current_rows()
                                                                             if r["status"] != "new"},
-                                  self.listed_steps())
+                                  self.listed_steps(), set(self.auto_steps()))
 
     def run_import_for(self, plugin: str) -> None:
         """Re-run only Import for `plugin` (after placing navmesh pins)."""

@@ -10,6 +10,7 @@ import slint
 
 from core.gui import checks, exe_update, install, morrowind, native
 from core.gui.window import model, paint_rail
+from source_paths import data_folder
 
 #: Setup lines whose problems keep the window opening on Setup.
 BLOCKING = frozenset({"skyrim", "skse", "addresslib"})
@@ -151,8 +152,8 @@ class SetupView:
         if not folder:
             return
         if key == "skyrim":
-            session.tes5 = folder
-            session.save("tes5DataPath", folder)
+            session.tes5 = data_folder(folder)
+            session.save("tes5DataPath", session.tes5)
         elif key == "output":
             session.set_output(folder)
             self.ctx.ui.output_path = str(session.out_root())

@@ -54,12 +54,23 @@ _SKYRIM_FORM_VERSION = 43
 _FALLOUT_HEDR = (0.94, 1.2)
 
 
+def data_folder(path: str) -> str:
+    """The Data folder for `path`, which may name either a game's install folder or its Data folder.
+
+    See: docs/reference/pipeline.md#game-data-path-detection
+    """
+    if not path or os.path.basename(os.path.normpath(path)).lower() in {n.lower() for n in _DATA_NAMES}:
+        return path
+    inside = (os.path.join(path, name) for name in _DATA_NAMES)
+    return next((p for p in inside if os.path.isdir(p)), path)
+
+
 def _configured_path(game: str, config: dict) -> str:
     """The Data path this config pins for `game`, if it names a real one."""
     if not config:
         return ""
     key = _CONFIG_PATH_KEYS.get(game)
-    configured = config.get(key, "") or "" if key else ""
+    configured = data_folder(config.get(key, "") or "" if key else "")
     return configured if configured and os.path.isdir(configured) else ""
 
 

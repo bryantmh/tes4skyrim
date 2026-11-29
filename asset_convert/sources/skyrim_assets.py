@@ -25,6 +25,7 @@ BSA-sourced files are SSE-format; read them with asset_convert.nif.sse_nif
 import os
 from pathlib import Path
 from asset_convert import paths
+from source_paths import data_folder, find_game_path, load_config
 
 _REPO = paths.REPO
 _CACHE_DIR = _REPO / 'export' / 'skyrim_assets'
@@ -45,62 +46,22 @@ def set_skyrim_data(path):
     _skyrim_data_cached = False
 
 
-def _config_tes5_path():
-    """tes5DataPath from conversion_config.json, or None.
-
-    winreg (below) is Windows-only, so off Windows this config entry is the
-    only auto-detection source. Read directly rather than importing convert.py
-    to avoid a dependency cycle; empty/absent by default, so this is a no-op
-    on a Windows machine that hasn't set it.
-    """
-    try:
-        import json
-        with open(_REPO / 'conversion_config.json', 'r', encoding='utf-8') as f:
-            cfg = json.load(f)
-        p = cfg.get('tes5DataPath', '') or ''
-        return p if p and os.path.isdir(p) else None
-    except (FileNotFoundError, OSError, ValueError):
-        return None
-
-
 def find_skyrim_data():
-    """SSE Data folder: explicit override, else conversion_config.json, else
-    the Windows registry.
+    """SSE Data folder: explicit override, else the configured or registered one (`find_game_path`).
 
-    PIPELINE USE ONLY. This returns the path to the LIVE, heavily-modded SSE
-    install. Do NOT use it to go looking at vanilla assets, to check whether a
-    build deployed, or to answer "what does vanilla do here?" -- CLAUDE.md
-    allows that folder for Papyrus logs and Skyrim.esm ONLY. For investigation
-    use `references/Skyrim Meshes`, the `references/Skyrim.esm` dump,
-    `references/nifskope` and `references/nif [version].xml`.
+    PIPELINE USE ONLY: this is the LIVE, modded install. Never use it to look at
+    vanilla assets or check a deployment; investigate with `references/` instead.
     """
     global _skyrim_data_cached, _skyrim_data
     if _skyrim_data_cached:
         return _skyrim_data
     _skyrim_data_cached = True
     _skyrim_data = None
-    if _skyrim_data_override and os.path.isdir(_skyrim_data_override):
-        _skyrim_data = _skyrim_data_override
-        return _skyrim_data
-    configured = _config_tes5_path()
-    if configured:
-        _skyrim_data = configured
-        return _skyrim_data
-    try:
-        import winreg
-        for hive_key in (r"SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition",
-                         r"SOFTWARE\Bethesda Softworks\Skyrim Special Edition"):
-            try:
-                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, hive_key) as key:
-                    path, _ = winreg.QueryValueEx(key, "Installed Path")
-                data = os.path.join(path, "Data")
-                if os.path.isdir(data):
-                    _skyrim_data = data
-                    break
-            except OSError:
-                continue
-    except ImportError:
-        pass
+    override = data_folder(_skyrim_data_override)
+    if override and os.path.isdir(override):
+        _skyrim_data = override
+    else:
+        _skyrim_data = find_game_path("skyrimse", load_config()) or None
     return _skyrim_data
 
 

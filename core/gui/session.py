@@ -23,7 +23,7 @@ from core.gui.config import (
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
 from core.worker_budget import cpu_total, worker_count
 from output_layout import configured_output, output_setting
-from source_paths import find_game_path
+from source_paths import data_folder, find_game_path
 from tools.esm.make_master import CONFIG_KEY as MASTERS_CONFIG_KEY
 
 #: conversion_config.json key: the navmesh cache download switch (navmesh_cache.DOWNLOAD_CONFIG_KEY).
@@ -82,7 +82,7 @@ class Session:
         self.cfg = load_config() if cfg is None else cfg
         cfg = self.cfg
         self.cpu_max = cpu_total()
-        self.tes5 = cfg.get("tes5DataPath", "") or find_game_path("skyrimse")
+        self.tes5 = data_folder(cfg.get("tes5DataPath", "")) or find_game_path("skyrimse")
         self.output = str(configured_output(cfg.get("outputDir", "")))
         self.workers = max(0, min(_saved_int(cfg, "workers", 0), self.cpu_max))
         self.cache_dl = cfg.get(CACHE_CONFIG_KEY) is not False

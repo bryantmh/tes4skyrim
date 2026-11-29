@@ -22,6 +22,8 @@ from preflight import RC_MISSING_DEP
 
 #: A step label without its number: "3. Meshes" -> "Meshes".
 LABELS = {key: label.split(". ", 1)[-1] for key, _f, label, *_r in STEPS}
+#: A skipped step's text, by whether the plugins still owe it.
+SKIP_TEXT = {False: "Up to date, skipped", True: "Not selected, still owed"}
 #: Seconds a lane with no estimate (a load-order action, a task) is drawn as while queued.
 UNKNOWN_SECONDS = 60
 #: The most a run's measured speed may scale its remaining estimates, either way.
@@ -264,23 +266,24 @@ class RunView:
         """True while a run is going."""
         return self.job is not None and self.code is None
 
-    def start_conversion(self, groups: list, name: str, new_plugins=frozenset(), listed=None) -> None:
+    def start_conversion(self, groups: list, name: str, new_plugins=frozenset(), listed=None,
+                         owed=frozenset()) -> None:
         """Convert each group (plugins owing the same steps) in its own convert.py; only the steps in `listed` (all
-        when None) show as skipped lanes."""
+        when None) show as skipped lanes, those in `owed` marked as still owed."""
         lanes, cmds = [], []
         for i, (plugins, steps, winding) in enumerate(groups):
             cmds.append(runner.convert_cmd(self.ctx.session, plugins, steps, winding))
             sub = ", ".join(plugins[:2]) + (f" +{len(plugins) - 2}" if len(plugins) > 2 else "")
             lanes += [Lane(LABELS[s], sub, i, s, plugins) for s in steps]
         if len(groups) == 1:
-            lanes += [Lane(LABELS[k], "Up to date", None, k, []) for k, *_ in STEPS
+            lanes += [Lane(LABELS[k], SKIP_TEXT[k in owed], None, k, []) for k, *_ in STEPS
                       if k not in groups[0][1] and (listed is None or k in listed)]
         plugins = [p for g in groups for p in g[0]]
         verb = "Converting" if set(plugins) <= set(new_plugins) else "Updating"
         self._begin(f"{verb} {', '.join(plugins[:3])}" + (f" and {len(plugins) - 3} more" if len(plugins) > 3 else ""),
                     lanes, runner.Run(cmds, {}, RC_MISSING_DEP), {"File": ", ".join(plugins), "Command": "Convert",
                      "Steps": step_names(sorted({s for g in groups for s in g[1]}, key=[k for k, *_ in STEPS].index))})
-        self.again = lambda: self.start_conversion(groups, name, new_plugins, listed)
+        self.again = lambda: self.start_conversion(groups, name, new_plugins, listed, owed)
         workers = self.ctx.session.worker_count()
         session = self.ctx.session
         self.ctx.work(lambda: estimates(lanes, workers, session), lambda found: self._estimated(lanes, found), counted=False)
@@ -526,7 +529,7 @@ class RunView:
     def _sub(lane, span) -> str:
         """The line under a lane's name."""
         if lane.cmd is None:
-            return "Up to date"
+            return lane.sub
         if lane.state == "done":
             took = runner.format_elapsed(span[1] - span[0])
             return f"{lane.sub} · {took}" if lane.sub else took

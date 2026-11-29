@@ -83,7 +83,7 @@ component Timeline {
                 if lane.state == "skip": Text {
                     x: root.name-w + 10px;
                     y: (parent.height - self.height) / 2;
-                    text: "Up to date, skipped";
+                    text: lane.sub;
                     font-size: 12px;
                     color: Theme.muted;
                 }

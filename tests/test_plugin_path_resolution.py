@@ -405,6 +405,20 @@ def test_a_plugin_name_joined_onto_a_parent_is_flagged(tmp_path):
     assert sorted(v[2] for v in found) == ['by_attr', 'by_dirname']
 
 
+def test_a_configured_game_folder_resolves_to_its_data_folder(tmp_path):
+    """Setup saves either the game folder or Data; every reader gets Data, where the BSAs are."""
+    from source_paths import find_game_path
+    from asset_convert.sources import skyrim_assets
+
+    game = tmp_path / 'Skyrim Special Edition'
+    (game / 'Data').mkdir(parents=True)
+    for cfg_path in (game, game / 'Data'):
+        assert find_game_path('skyrimse', {'tes5DataPath': str(cfg_path)}) == str(game / 'Data')
+        skyrim_assets.set_skyrim_data(cfg_path)
+        assert skyrim_assets.find_skyrim_data() == str(game / 'Data')
+    skyrim_assets.set_skyrim_data(None)
+
+
 def test_the_resolvers_agree_on_a_plugin_with_no_registry_entry(tmp_path):
     """A game-Data plugin must resolve exactly as it always did."""
     from output_layout import (asset_root, record_dir, plugin_out_root,

@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1065,7 +1066,6 @@ def _run_pipeline():
                           tes5_data=tes5_data, export_dir=export_dir,
                           output_dir=output_dir)
     step_ok, success = _run_steps(steps, order, run)
-    _record_versions(step_ok, tes4_data)
     return _report(step_ok, success)
 
 
@@ -1202,13 +1202,22 @@ def _run_steps(steps, order, run) -> tuple:
             continue
         print("=" * 54 + f"\n  {title}\n" + "=" * 54)
         for fn in targets:
-            ok = bool(runners[step](fn))
+            ok = _run_phase(runners[step], fn)
             success = success and ok
             if not (step == 'meshes' and run.args.mesh_subdirs):
-                slot = step_ok.setdefault(key, {})
-                slot[fn] = slot.get(fn, True) and ok
+                step_ok.setdefault(key, {})[fn] = ok
+                _record_version(key, fn, ok, run.tes4_data)
         print()
     return step_ok, success
+
+
+def _run_phase(runner, fn) -> bool:
+    """Run one step for one plugin; an exception fails that step, printed, instead of ending the run."""
+    try:
+        return bool(runner(fn))
+    except Exception:
+        traceback.print_exc()
+        return False
 
 
 def _create_lod(output_dir) -> bool:
@@ -1223,13 +1232,12 @@ def _create_lod(output_dir) -> bool:
     return subprocess.call(cmd, **_POPEN_FLAGS) == 0
 
 
-def _record_versions(step_ok, tes4_data) -> None:
-    """Stamp the version on every step that completed; bookkeeping never fails a run."""
+def _record_version(step_key, fn, ok, tes4_data) -> None:
+    """Stamp the version on a step the moment it completes; bookkeeping never fails a run."""
+    if not ok:
+        return
     try:
-        for step_key, per_file in step_ok.items():
-            for fn, ok in per_file.items():
-                if ok:
-                    _version.record_step_run(step_key, fn, data_path=tes4_data)
+        _version.record_step_run(step_key, fn, data_path=tes4_data)
     except Exception as exc:
         print(f"Note: could not record conversion state ({exc}).")
 

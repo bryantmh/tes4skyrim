@@ -62,12 +62,10 @@ def find_skse_source_scripts(config: dict) -> str:
     needs BOTH on the compiler's include path.
     See: docs/commentary/script_convert.md#menumode-with-a-menu-id
     """
-    data = config.get("tes5DataPath") or find_game_path("skyrimse")
+    data = find_game_path("skyrimse", config)
     if not data:
         return ""
     data_dir = Path(data)
-    if data_dir.name.lower() != "data":
-        data_dir = data_dir / "Data"
     for parts in _HEADER_DIRS:
         cand = data_dir.joinpath(*parts)
         if cand.is_dir() and (cand / "UI.psc").is_file():
@@ -109,12 +107,10 @@ def find_skyrim_source_scripts(config: dict) -> str:
     sit in a SEPARATE directory; `find_skse_source_scripts` finds those.
     See: docs/commentary/script_convert.md#vanilla-headers
     """
-    data = config.get("tes5DataPath") or find_game_path("skyrimse")
+    data = find_game_path("skyrimse", config)
     if not data:
         return ""
     data_dir = Path(data)
-    if data_dir.name.lower() != "data":
-        data_dir = data_dir / "Data"
     for parts in _HEADER_DIRS:
         cand = data_dir.joinpath(*parts)
         if _is_header_dir(cand):

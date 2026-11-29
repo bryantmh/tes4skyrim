@@ -57,6 +57,16 @@ Why each member qualifies:
 tables agree precisely because that divergence is invisible at runtime — the step
 still works, it just never stops being offered.
 
+## <a id="stamped-as-each-step-finishes"></a>A step is recorded the moment it finishes
+
+**Code:** `_run_steps`, `_run_phase`, `_record_version` in `convert.py`
+
+Each step's version is written as soon as that step succeeds for a plugin, and a step that raises is
+printed and counted as failed while the run goes on to its report. Recording used to wait until every
+step had run, so an exception in one step (the book-art template lookup at the end of Meshes) ended the
+process before anything was recorded: Export and Extract finished yet stayed owed, and each retry re-ran
+them for about 16 minutes before crashing at the same place.
+
 ## <a id="saved-table"></a>The release table is saved between starts
 
 `steps_table()` reads each release's checklist from GitHub, which took about

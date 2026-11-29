@@ -142,6 +142,12 @@ non-Windows host has no `winreg` at all, and a Windows user whose registry
 entry points at the wrong install needs a way to override it. Both keys are
 empty by default, so on a normal Windows box this changes nothing.
 
+A configured path may name the game's install folder or its `Data` folder (Setup's Change button
+picks the install folder); `data_folder` turns either into `Data`, and `find_game_path` is the one
+reader, so `skyrim_assets` and `papyrus_compile` go through it. Before, only Setup and the script compiler
+accepted the install folder; the pipeline looked for the Skyrim archives in it, found none, and a
+fresh install with no cached templates died at book inventory art ("no SSE install detected").
+
 **First start: finding every source game.** `installed_game_dirs` lists the
 install folders three launchers record: Bethesda's registry keys (only some games
 write one; Steam Morrowind does not), GOG's `GOG.com\Games` keys, and every Steam

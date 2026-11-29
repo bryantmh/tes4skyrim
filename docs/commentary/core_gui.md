@@ -260,7 +260,9 @@ often than before. A queued bar is an outline with faint, still stripes; a finis
 shown whole, else its short form ("Running", "Queued"), else not at all: each is measured by a hidden `Text`,
 never elided to "Qu…". The red now label sits right of the now line (left near the axis's end), and a tick label
 it would cover is hidden. The now line is drawn per lane, through the header and the lanes with bars only, so it
-never crosses a skipped lane's "Up to date, skipped".
+never crosses a skipped lane's text. That text is "Up to date, skipped", or "Not selected, still owed" when the
+ticked plugins still owe a step the user unticked in Advanced (`SKIP_TEXT`); it used to read "Up to date" for
+both, so an owed step looked done on this page while Advanced listed it as owed.
 
 **The log** keeps the last 500 lines on screen (`LOG_SHOWN`), each colored by its `runner.classify` tag (error,
 warning, success, heading, command) and each a read-only `TextInput`, so a line can be selected and copied;
