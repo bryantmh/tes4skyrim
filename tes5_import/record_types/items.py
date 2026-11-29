@@ -9,6 +9,7 @@ from output_layout import assets_for
 
 from ..base.constants import LOD_SIZE_THRESHOLD
 from ..base.mesh_bounds import get_mesh_physics_flags
+from .item_ui_keywords import item_keywords
 from .common import (
     VENDOR_KYWD,
     _common_header_subs,
@@ -72,9 +73,9 @@ def convert_ACTI(rec: dict) -> bytes:
 
 
 def convert_MISC(rec: dict) -> bytes:
+    """Convert MISC: the Clutter vendor keyword and SkyUI keywords, before DATA as TES5 orders them."""
     extra = b''
-    # KSIZ/KWDA before DATA per TES5 MISC order (vendor sell-list filter)
-    extra += pack_keywords([VENDOR_KYWD['Clutter']])
+    extra += pack_keywords([VENDOR_KYWD['Clutter']] + item_keywords(rec))
     value = get_int(rec, 'DATA.Value')
     weight = get_float(rec, 'DATA.Weight')
     extra += pack_subrecord('DATA', struct.pack('<If', value, weight))
@@ -82,8 +83,9 @@ def convert_MISC(rec: dict) -> bytes:
 
 
 def convert_KEYM(rec: dict) -> bytes:
+    """Convert KEYM: the Key vendor keyword and SkyUI keywords, then DATA."""
     extra = b''
-    extra += pack_keywords([VENDOR_KYWD['Key']])
+    extra += pack_keywords([VENDOR_KYWD['Key']] + item_keywords(rec))
     value = get_int(rec, 'DATA.Value')
     weight = get_float(rec, 'DATA.Weight')
     extra += pack_subrecord('DATA', struct.pack('<If', value, weight))

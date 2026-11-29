@@ -19,8 +19,11 @@ using GetVariableFn = bool (*)(void* view, GFxValue* value, const char* path);
 using SetVariableFn = void (*)(void* view, const char* path, GFxValue* value, UInt32 flags);
 using IsMenuOpenFn = bool (*)(void* manager, void** name);
 using InvokeFn = bool (*)(void* view, const char* path, GFxValue* result, GFxValue* args, UInt32 count);
+using ObjectInvokeFn = bool (*)(void* objectInterface, void* object, GFxValue* result, const char* name,
+                                GFxValue* args, UInt32 count, bool isDisplayObject);
 
 SetMemberFn g_setMember = nullptr;
+ObjectInvokeFn g_objectInvoke = nullptr;
 ReleaseManagedFn g_releaseManaged = nullptr;
 std::uintptr_t g_menuManagerSlot = 0;
 IsMenuOpenFn g_isMenuOpen = nullptr;
@@ -34,6 +37,8 @@ bool ResolveMovieCalls() {
     g_menuManagerSlot = Resolve("MenuManager singleton", ids::kMenuManagerSingleton, nullptr);
     g_isMenuOpen =
         reinterpret_cast<IsMenuOpenFn>(Resolve("MenuManager::IsMenuOpen", ids::kMenuManagerIsMenuOpen, nullptr));
+    g_objectInvoke =
+        reinterpret_cast<ObjectInvokeFn>(Resolve("GFxValue Invoke", ids::kGfxObjectInvoke, nullptr));
     return g_setMember != nullptr;
 }
 
@@ -72,11 +77,36 @@ bool AddMovieFunction(void* view, GFxValue* object, const char* name, GFxFunctio
     return set;
 }
 
-bool InvokeMovie(void* view, const char* path) {
+bool InvokeMovie(void* view, const char* path, GFxValue* args, UInt32 count) {
     GFxValue result;
-    const bool called = VCall<InvokeFn>(view, ids::kMovieViewInvokeSlot)(view, path, &result, nullptr, 0);
+    const bool called = VCall<InvokeFn>(view, ids::kMovieViewInvokeSlot)(view, path, &result, args, count);
     ReleaseValue(&result);
     return called;
+}
+
+bool InvokeMember(GFxValue* object, const char* name, GFxValue* args, UInt32 count, GFxValue* result) {
+    const bool displayObject = (object->type & ids::kGfxValueTypeMask) == ids::kGfxValueDisplayObject;
+    GFxValue ignored;
+    GFxValue* out = result ? result : &ignored;
+    const bool called = g_objectInvoke && object->objectInterface &&
+                        g_objectInvoke(object->objectInterface, object->data.object, out, name, args, count,
+                                       displayObject);
+    if (!result) ReleaseValue(&ignored);
+    return called;
+}
+
+GFxValue MovieString(const char* text) {
+    GFxValue value;
+    value.type = ids::kGfxValueString;
+    value.data.string = text;
+    return value;
+}
+
+GFxValue MovieNumber(double number) {
+    GFxValue value;
+    value.type = ids::kGfxValueNumber;
+    value.data.number = number;
+    return value;
 }
 
 bool MenuIsOpen(const char* name) {

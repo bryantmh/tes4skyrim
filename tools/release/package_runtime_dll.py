@@ -40,6 +40,9 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from asset_convert.ui.menu_art import (ICON_SETS, MENU_ICONS_KEY, MENU_STYLE_KEY,
                                        STYLES, effect_icons, menu_art, resolve)
 from asset_convert.ui.morrowind_menu_art import MissingArtError
+from asset_convert.ui.item_glyphs import glyphs
+from asset_convert.ui.item_icons import (GLYPH_MOVIE, SCRIPT_MOVIE, icon_movie,
+                                         icon_movie_path, script_movie)
 from asset_convert.ui.skyrim_skills import SKILL_TABLE, skill_table_text
 from output_layout import DATA_ROOT, write_mod_folder
 from core.chargen_source import CHARGEN_SOURCE_KEY, SHARED_CHARGEN, shared_lines
@@ -119,6 +122,15 @@ def morrowind_menus(export_root: Path, choice: tuple = (None, None), chargen=Non
     return menus + ([(SKILL_TABLE, table.encode("utf-8"))] if table else [])
 
 
+def item_icon_movies() -> list:
+    """SkyUI's item-icon hook script and our drawn armor symbols, as `[(archive path, bytes)]`.
+
+    See: docs/commentary/asset_convert_ui_item_icons.md#skyui-item-icons
+    """
+    return [(Path("Interface") / SCRIPT_MOVIE, script_movie()),
+            (Path(icon_movie_path(GLYPH_MOVIE)), icon_movie(glyphs()))]
+
+
 def package(out_root: Path, mod_name: str = MOD_NAME,
             export_root: Path = EXPORT_ROOT, choice: tuple = (None, None), chargen=None) -> int:
     """Write `mod_name`'s files as the mod folder <out_root>/<mod_name>,
@@ -158,7 +170,8 @@ def package(out_root: Path, mod_name: str = MOD_NAME,
             style, icons = resolve(str(export_root), *choice)
             print(f"  menus: {style} look, {icons or 'no'} icons")
             members += [(str(arc), data) for arc, data in menus]
-        members += [(str(arc), data) for arc, data in chargen_table(export_root, chargen)]
+        members += [(str(arc), data) for arc, data in chargen_table(export_root, chargen)
+                    + item_icon_movies()]
     folder = write_mod_folder(out_root, mod_name, members, lambda _i, arc: print(f"  + {arc}"))
 
     print()

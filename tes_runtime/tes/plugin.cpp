@@ -18,6 +18,8 @@
 //     (exit_hold.cpp, docs/commentary/tes_runtime_dialogue.md#no-exit-while-choices-are-offered);
 //   * sets a converted script's SetNoRumors on an actor, as the engine's own command does
 //     (no_rumors.cpp, docs/commentary/tes5_import_dialogue.md#no-rumors);
+//   * gives SkyUI's item menus the icons and type names of converted items
+//     (item_icons.cpp, docs/commentary/asset_convert_ui_item_icons.md#runtime-loader);
 //   * runs headless quest cases when the test harness asks for them
 //     (test_game.cpp, docs/commentary/headless_testing.md#tes4-quest-cases).
 
@@ -32,6 +34,7 @@
 #include "crime.h"
 #include "engine.h"
 #include "exit_hold.h"
+#include "item_icons.h"
 #include "journal_objectives.h"
 #include "log.h"
 #include "no_rumors.h"
@@ -44,13 +47,14 @@ using namespace tesruntime;
 
 namespace {
 
-constexpr UInt32 kPluginVersion = 6;
+constexpr UInt32 kPluginVersion = 7;
 constexpr UInt32 kSerializationId = 'TES4';
 
 bool g_engineResolved = false;
 bool g_crimeInstalled = false;
 bool g_journalInstalled = false;
 bool g_exitHoldInstalled = false;
+bool g_itemIconsInstalled = false;
 SKSEMessagingInterface* g_messaging = nullptr;
 
 bool CaptureVm(void* vm) {
@@ -70,6 +74,7 @@ void OnMessage(SKSEMessagingInterface::Message* msg) {
         }
         if (g_journalInstalled) StartJournalTick();
         if (g_exitHoldInstalled) StartExitHoldTick();
+        if (g_itemIconsInstalled) StartItemIconsTick();
         if (g_engineResolved) {
             // The bench opener first: the apparatus hooks refuse to go in
             // without it.
@@ -154,6 +159,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     const bool anim = InstallAnimPlaying();
     g_exitHoldInstalled = InstallExitHold(g_messaging);
     const bool rumors = g_engineResolved && InstallNoRumors(g_messaging);
+    g_itemIconsInstalled = InstallItemIcons();
     Log("hooks: jails %s, journal stage text %s, GameMode spin %s, IsAnimPlaying %s, choice hold %s, SetNoRumors %s",
         g_crimeInstalled ? "installed" : "NOT installed",
         g_journalInstalled ? "installed" : "NOT installed",

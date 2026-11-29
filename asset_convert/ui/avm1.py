@@ -18,6 +18,8 @@ import struct
 
 #: Bare (operand-less) AVM1 opcodes by name.
 OPCODES = {
+    'Stop': 0x07, 'Subtract': 0x0B, 'Multiply': 0x0C, 'Divide': 0x0D,
+    'NewObject': 0x40, 'Greater': 0x67,
     'Not': 0x12, 'Pop': 0x17, 'GetVariable': 0x1C, 'SetVariable': 0x1D,
     'DefineLocal': 0x3C, 'CallFunction': 0x3D, 'Return': 0x3E,
     'DefineLocal2': 0x41, 'InitObject': 0x43, 'TypeOf': 0x44, 'Add2': 0x47,
@@ -128,3 +130,48 @@ def assemble(program, terminate: bool = True) -> bytes:
     if terminate:
         out.append(ACTION_END)
     return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+#  Statement helpers: each returns an instruction list
+# ---------------------------------------------------------------------------
+
+def get(*path) -> list:
+    """Push the value at a variable, then down its members."""
+    code = [('push', path[0]), 'GetVariable']
+    for name in path[1:]:
+        code += [('push', name), 'GetMember']
+    return code
+
+
+def call(target: tuple, method: str, args: list) -> list:
+    """Call `target.method(*args)`; each arg is code pushing one value."""
+    code = []
+    for arg in reversed(args):
+        code += arg
+    return code + [('push', len(args))] + get(*target) + [('push', method), 'CallMethod']
+
+
+def set_member(target: tuple, name: str, value: list) -> list:
+    """`target.name = value`."""
+    return get(*target) + [('push', name)] + value + ['SetMember']
+
+
+def local(name: str, value: list) -> list:
+    """`var name = value` inside a function."""
+    return [('push', name)] + value + ['DefineLocal']
+
+
+def assign(name: str, value: list) -> list:
+    """`name = value`, to a local if one is defined, else the timeline."""
+    return [('push', name)] + value + ['SetVariable']
+
+
+def text(value: str) -> list:
+    """Code pushing a string literal."""
+    return [('push', value)]
+
+
+def ret() -> list:
+    """`return;`"""
+    return [('push', UNDEFINED), 'Return']

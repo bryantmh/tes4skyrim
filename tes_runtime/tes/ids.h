@@ -137,11 +137,16 @@ constexpr std::size_t kMovieViewCreateFunctionSlot = 0x0f;
 constexpr std::size_t kMovieViewSetVariableSlot = 0x10;
 constexpr std::size_t kMovieViewGetVariableSlot = 0x11;
 constexpr std::size_t kMovieViewInvokeSlot = 0x16;
+// GFxValue::ObjectInterface::Invoke(iface, object, result, name, args, count, isDisplayObject): a method called on
+// that object (fallout/ids.h kGfxInvoke). The view's Invoke by path does not bind `this` to the path's owner.
+constexpr std::uint64_t kGfxObjectInvoke = 82256;
 
 // GFxValue type at +8: masked, 3 is a number; bit 6 marks a value the movie
 // owns and must be released.
 constexpr std::uint32_t kGfxValueTypeMask = 0x8f;
 constexpr std::uint32_t kGfxValueNumber = 3;
+// An unmanaged C string (SKSE GFxValue::kType_String).
+constexpr std::uint32_t kGfxValueString = 4;
 constexpr std::uint32_t kGfxValueManaged = 0x40;
 // A movie clip or other display object (SKSE GFxValue::kType_DisplayObject): SetMember must be told so.
 constexpr std::uint32_t kGfxValueDisplayObject = 8;
@@ -256,6 +261,10 @@ constexpr std::size_t kOffEffectBaseCost = 0x6c;
 
 // The registered menu names the apparatus closes and opens.
 constexpr const char* kInventoryMenuName = "InventoryMenu";
+// The other menus SkyUI draws item lists in (item_icons.cpp).
+constexpr const char* kContainerMenuName = "ContainerMenu";
+constexpr const char* kBarterMenuName = "BarterMenu";
+constexpr const char* kGiftMenuName = "GiftMenu";
 constexpr const char* kCraftingMenuName = "Crafting Menu";
 
 // Debug.Notification(string) (0xa07340), global, the callback stored beside

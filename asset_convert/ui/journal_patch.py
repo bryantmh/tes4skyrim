@@ -21,6 +21,13 @@ See: docs/commentary/tes_runtime_journal.md#journal-stage-text
 """
 
 from asset_convert.ui.avm1 import UNDEFINED, Register, assemble
+from asset_convert.ui.avm1 import assign as _assign
+from asset_convert.ui.avm1 import call as _call
+from asset_convert.ui.avm1 import get as _get
+from asset_convert.ui.avm1 import local as _local
+from asset_convert.ui.avm1 import ret as _return
+from asset_convert.ui.avm1 import set_member as _set
+from asset_convert.ui.avm1 import text as _text
 from asset_convert.ui.swf import (TAG_DO_ACTION, TAG_DO_INIT_ACTION,
                                   TAG_SHOW_FRAME, Swf, Tag)
 
@@ -48,38 +55,6 @@ _SIGNATURES = (
 #  Instruction helpers
 # ---------------------------------------------------------------------------
 
-def _get(*path) -> list:
-    """Push the value at a variable, then down its members."""
-    code = [('push', path[0]), 'GetVariable']
-    for name in path[1:]:
-        code += [('push', name), 'GetMember']
-    return code
-
-
-def _call(target: tuple, method: str, args: list) -> list:
-    """Call `target.method(*args)`; each arg is code pushing one value."""
-    code = []
-    for arg in reversed(args):
-        code += arg
-    return code + [('push', len(args))] + _get(*target) + [
-        ('push', method), 'CallMethod']
-
-
-def _set(target: tuple, name: str, value: list) -> list:
-    """`target.name = value`."""
-    return _get(*target) + [('push', name)] + value + ['SetMember']
-
-
-def _local(name: str, value: list) -> list:
-    """`var name = value` inside a function."""
-    return [('push', name)] + value + ['DefineLocal']
-
-
-def _assign(name: str, value: list) -> list:
-    """`name = value`, to a local if one is defined, else the timeline."""
-    return [('push', name)] + value + ['SetVariable']
-
-
 def _objective_log(form_id: list, instance: list, row: list) -> list:
     """`_root.TESRT_Runtime.GetObjectiveLog(form, instance, row)`."""
     return _call(RUNTIME, 'GetObjectiveLog',
@@ -91,11 +66,6 @@ def _trace(*values: list) -> list:
     return _call(RUNTIME, 'JournalTrace', list(values)) + ['Pop']
 
 
-def _text(value: str) -> list:
-    """Code pushing a string literal."""
-    return [('push', value)]
-
-
 def _fetch_unless_shown(shown: list, row: list) -> list:
     """`var text = ""`, then fetch `row` of quest `q` unless `shown` -- what
     identifies the clicked row -- is the row already on screen."""
@@ -105,11 +75,6 @@ def _fetch_unless_shown(shown: list, row: list) -> list:
             + _assign('text', _objective_log(_get('q', 'formID'),
                                              _get('q', 'instance'), row))
             + [('label', 'fetched')])
-
-
-def _return() -> list:
-    """`return;`"""
-    return [('push', UNDEFINED), 'Return']
 
 
 # ---------------------------------------------------------------------------

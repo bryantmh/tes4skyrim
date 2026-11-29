@@ -39,6 +39,8 @@ TAG_DO_INIT_ACTION = 59
 TAG_EXPORT_ASSETS = 56
 TAG_DEFINE_SCALING_GRID = 78
 TAG_DEFINE_FONT_3 = 75
+TAG_FRAME_LABEL = 43
+TAG_REMOVE_OBJECT_2 = 28
 
 #: DefineFont3's em square: 1024 units at 20 sub-units each, so a 2048-unit face converts EXACTLY.
 FONT_EM = 1024 * 20
@@ -613,6 +615,16 @@ def define_sprite(character_id: int, tags: list) -> Tag:
 
 def do_action(block: bytes) -> Tag:
     return Tag(TAG_DO_ACTION, block)
+
+
+def frame_label(name: str) -> Tag:
+    """FrameLabel: names the frame it sits in, for `gotoAndStop(name)`."""
+    return Tag(TAG_FRAME_LABEL, name.encode('utf-8') + b'\x00')
+
+
+def remove_object2(depth: int) -> Tag:
+    """RemoveObject2: clears the character at `depth`."""
+    return Tag(TAG_REMOVE_OBJECT_2, struct.pack('<H', depth))
 
 
 #: StyleChangeRecord flag bits, by the VALUE each one carries.

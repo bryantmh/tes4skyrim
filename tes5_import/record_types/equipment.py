@@ -39,6 +39,7 @@ from .book_text import fix_book_html, plain_text
 from ..actors.disease_contact import contact_effect
 from ..actors.vampirism_morrowind import vampire_disease_effects
 from .world_falloutnv import is_fallout_source
+from .item_ui_keywords import item_keywords
 from .equipment_falloutnv import ammo_flags, embedded_node_subs, gun_speed, weapon_flags
 from .race_falloutnv import SKYRIM_CHILD_RACES, child_wears
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
@@ -466,8 +467,7 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     # BAMT — Block Material
     subs += pack_formid_subrecord('BAMT', WEAPON_ANIM_BAMT.get(anim_type, 0x000774C2))
 
-    # KSIZ/KWDA — vendor keyword (TES4 type 4 = Staff)
-    subs += pack_keywords([VENDOR_KYWD['Staff' if tes4_type == 4 else 'Weapon']])
+    subs += pack_keywords([VENDOR_KYWD['Staff' if tes4_type == 4 else 'Weapon']] + item_keywords(rec))
     subs += embedded_node_subs(rec)
 
     subs += pack_formid_subrecord(
@@ -579,7 +579,7 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
         vendor_kwd = 'Jewelry'
     else:
         vendor_kwd = 'Clothing' if is_clothing else 'Armor'
-    subs += pack_keywords([VENDOR_KYWD[vendor_kwd]])
+    subs += pack_keywords([VENDOR_KYWD[vendor_kwd]] + item_keywords(rec))
 
     # MODL[] — Armature (ARMA references): generate ARMA companion record.
     # EITHER gender's mesh is enough. Gating on the male model alone left
@@ -789,6 +789,7 @@ def _build_arrow_proj(edid: str, model_path: str, speed: float, proj_fid: int) -
 
 
 def convert_AMMO(rec: dict, writer=None) -> bytes:
+    """Convert AMMO; its vendor keyword is Arrow, which weapon vendors' lists include."""
     subs = _common_header_subs(rec, obnd_sig='AMMO')
     model = get_str(rec, 'Model.MODL')
     if model:
@@ -812,8 +813,7 @@ def convert_AMMO(rec: dict, writer=None) -> bytes:
     subs += pack_formid_subrecord('YNAM', 0x0003E7B7)
     subs += pack_formid_subrecord('ZNAM', 0x0003E877)
 
-    # KSIZ/KWDA — vendor keyword (weapon vendors' list includes Arrow)
-    subs += pack_keywords([VENDOR_KYWD['Arrow']])
+    subs += pack_keywords([VENDOR_KYWD['Arrow']] + item_keywords(rec))
 
     data = struct.pack('<IIfIf', proj_fid, ammo_flags(flags), float(damage),
                        value, weight)
@@ -865,8 +865,7 @@ def convert_BOOK(rec: dict, writer=None) -> bytes:
     if flags & 0x02:  # Can't be taken
         tes5_flags |= 0x02
 
-    # KSIZ/KWDA — vendor keyword (TES4 flag 0x01 = Scroll)
-    subs += pack_keywords([VENDOR_KYWD['Scroll' if flags & 0x01 else 'Book']])
+    subs += pack_keywords([VENDOR_KYWD['Scroll' if flags & 0x01 else 'Book']] + item_keywords(rec))
 
     # Type: always 0 (Book/Tome).  The CK lists 255 = Note/Scroll, but vanilla
     # Skyrim.esm uses 0 for every one of its 821 BOOKs including all notes, so
@@ -1000,7 +999,7 @@ def convert_ALCH(rec: dict, writer=None) -> bytes:
 
     # KSIZ/KWDA — vendor keyword (after FULL per vanilla ALCH order)
     kwd = 'Poison' if is_poison else ('Food' if is_food else 'Potion')
-    subs += pack_keywords([VENDOR_KYWD[kwd]])
+    subs += pack_keywords([VENDOR_KYWD[kwd]] + item_keywords(rec))
 
     model = get_str(rec, 'Model.MODL')
     if model:

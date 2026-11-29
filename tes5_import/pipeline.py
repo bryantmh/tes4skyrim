@@ -717,6 +717,20 @@ def _prescan_effect_families(by_type: dict, ctx, writer) -> None:
     print(f"  Magic effect families: {n_fam} keywords written")
 
 
+def _prescan_item_ui(st, export_dir: str) -> None:
+    """Item type and icon keywords for SkyUI, and a Fallout plugin's Pip-Boy icon movie.
+
+    See: docs/commentary/asset_convert_ui_item_icons.md#keywords
+    """
+    from .record_types import item_ui_keywords as ui
+
+    plugin = os.path.basename(st.output_path)
+    frames = ui.icon_frames(st.by_type, export_dir, plugin, st.writer.masters)
+    n = ui.prepare(st.by_type, st.writer, getattr(st.ctx, 'master_index', None), plugin, frames)
+    movie = ui.write_icon_movie(frames, plugin, st.plugin_out_dir)
+    print(f"  Item UI keywords: {n}" + (f"; icon movie -> {movie}" if movie else ''))
+
+
 def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
                            _scpt_master_export, _step_done, export_dir):
     """Register MGEF ids and art, the AssocItem index, AV/script variants and ENCH.
@@ -1274,6 +1288,7 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     st.xref = _prescan_cross_ref_graph(all_records, ctx, export_dir,
                                        _step_done)
     _prescan_effect_families(by_type, ctx, writer)
+    _prescan_item_ui(st, export_dir)
     plan_crime(by_type, ctx, writer, export_dir, st.plugin_out_dir,
                st.output_path, st.output_root)
     place_npc_markers(by_type, writer, st.num_tes4_masters)

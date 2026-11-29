@@ -60,7 +60,7 @@ _DISPLAY_ONLY = frozenset({SBP_57_LEFT_PAULDRON, SBP_58_RIGHT_PAULDRON})
 _FIRST_SLOT = 30
 
 
-def _wearable_kind(rec: dict):
+def wearable_kind(rec: dict):
     """(record signature, AODT/CTDT type) of a Morrowind wearable, or None."""
     kind = rec.get('MorrowindWearableType', '').strip()
     if not kind.isdigit():
@@ -70,7 +70,7 @@ def _wearable_kind(rec: dict):
 
 def sided_slot(rec: dict):
     """The Skyrim slot a one-sided Morrowind piece takes, or None."""
-    return SIDED_SLOTS.get(_wearable_kind(rec))
+    return SIDED_SLOTS.get(wearable_kind(rec))
 
 
 def part_slots(rec: dict) -> list:
@@ -83,7 +83,7 @@ def part_slots(rec: dict) -> list:
     if not count or sided_slot(rec) in _DISPLAY_ONLY:
         return []
     slots = [int(rec[f'MorrowindPart[{i}].Slot']) for i in range(count)]
-    return slots + [p for p in SLOT_RESERVED_PARTS.get(_wearable_kind(rec), ()) if p not in slots]
+    return slots + [p for p in SLOT_RESERVED_PARTS.get(wearable_kind(rec), ()) if p not in slots]
 
 
 def covered_partitions(slots) -> frozenset:

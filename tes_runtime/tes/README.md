@@ -49,6 +49,19 @@ harmful ones, and a calcinator boosts both. The best of each kind you have is
 used. Brewing itself stays Skyrim's: the same ingredients, perks, skill gains
 and potion values.
 
+### SkyUI names and pictures the pieces Skyrim doesn't have
+
+With SkyUI installed, converted items get proper types and icons in the
+inventory, container, barter and gift lists. Named by body slot as Skyrim
+names its own: Morrowind's one-sided gauntlets, bracers and gloves read Left
+Hand or Right Hand, its pauldrons Left Shoulder or Right Shoulder, and the
+greaves, pants and skirts of Oblivion and Morrowind read Legs. Each piece keeps
+its own symbol. Fallout guns read Pistol,
+Rifle or Launcher instead of Crossbow, ammo reads Ammo instead of Bolt, and
+every Fallout item shows its own Pip-Boy picture. Nothing of SkyUI's is
+replaced, so its updates and other icon add-ons keep working. Without SkyUI,
+nothing changes.
+
 ## Should I keep it enabled?
 
 Yes, whenever you play a converted game. Without it, arrests use Skyrim's
@@ -81,6 +94,11 @@ save; you just lose these behaviors.
   CraftingMenu swap and exports `TESRuntime_OpenBench` / `TESRuntime_BenchReady`,
   which MorrowindRuntime's enchanting service calls.
   [tes_runtime_alchemy.md](../../docs/commentary/tes_runtime_alchemy.md#crafting-bench)
+- **SkyUI item icons** (`item_icons.cpp`): while an item menu is open, loads
+  `Interface/TESRuntime/item_icons.swf` into any movie defining SkyUI's
+  `InventoryIconSetter` and `InventoryListEntry`; the script reads the
+  `TESRT_Type_*` / `TESRT_Icon_*` keywords the importer adds.
+  [asset_convert_ui_item_icons.md](../../docs/commentary/asset_convert_ui_item_icons.md#runtime-loader)
 
 Reads `Data\SKSE\Plugins\TESRuntime\*.crime.json` and `*.apparatus.json`.
 Co-save: owner `'TES4'`, record `'JRNL'`. Log: `TESRuntime.log`.

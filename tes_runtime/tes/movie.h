@@ -27,8 +27,16 @@ bool SetMovieMember(GFxValue* object, const char* name, GFxValue* value);
 // Puts `handler` on `object` as the method `name`.
 bool AddMovieFunction(void* view, GFxValue* object, const char* name, GFxFunctionHandler* handler);
 
-// Calls the movie's method at `path` with no arguments.
-bool InvokeMovie(void* view, const char* path);
+// Calls the movie's method at `path` with `count` arguments (none by default).
+bool InvokeMovie(void* view, const char* path, GFxValue* args = nullptr, UInt32 count = 0);
+
+// Calls `object.name(args)` with `this` bound to `object`; `result`, when given, receives the return value and
+// the caller releases it. False when the call did not resolve or the object is not a movie object.
+bool InvokeMember(GFxValue* object, const char* name, GFxValue* args, UInt32 count, GFxValue* result = nullptr);
+
+// Unmanaged argument values: a C string that must outlive the call, and a number.
+GFxValue MovieString(const char* text);
+GFxValue MovieNumber(double number);
 
 // Whether the menu registered as `name` is open; callable off the UI thread.
 bool MenuIsOpen(const char* name);
