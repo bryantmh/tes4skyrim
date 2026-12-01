@@ -20,12 +20,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-import version as version_info
 from core.gui import exe_update
 from output_layout import DATA_ROOT_ENV, REPO_ROOT
 from tools.navmesh import navmesh_cache as nc
 from tools.navmesh.navmesh_cache_hook import install_hook as install_navmesh_hook
-from tools.navmesh.navmesh_cache_hook import next_tag
+from tools.navmesh.navmesh_cache_hook import code_tag_at, next_tag
 from tools.release import release_notes
 
 #: Where releases are built: the worktree SRC and the notes beside it (gitignored).
@@ -65,11 +64,6 @@ def master_update(lines: list) -> str | None:
         if len(parts) == 4 and parts[2] == "refs/heads/master" and parts[1] != NULL_SHA:
             return parts[1]
     return None
-
-
-def code_tag_at(sha: str) -> str | None:
-    """The release tag already on `sha` (a release whose push failed after tagging), if any."""
-    return next((t for t in git("tag", "--points-at", sha).split() if version_info.version_key(t)), None)
 
 
 def has_build(tag: str) -> bool:

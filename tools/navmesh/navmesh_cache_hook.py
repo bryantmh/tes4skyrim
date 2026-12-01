@@ -59,6 +59,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+import version as version_info
 from tools.navmesh import navmesh_cache as nc
 
 #: Sources whose bytes feed the cache tag; a test asserts they match pool.
@@ -307,8 +308,22 @@ def check(verbose: bool = True) -> tuple[bool, list[str], list[str]]:
     return True, touched, stale
 
 
+def code_tag_at(sha: str) -> str | None:
+    """The release tag already on `sha` (a release whose push failed after tagging), if any."""
+    return next((t for t in git('tag', '--points-at', sha).split() if version_info.version_key(t)), None)
+
+
+def push_tag() -> str:
+    """The code tag this push ships as: the one already on HEAD (a retried push), else next_tag().
+
+    See: docs/commentary/tes5_import_navmesh.md#a-retried-push-keeps-its-tag
+    """
+    return code_tag_at('HEAD') or next_tag()
+
+
 def run_publish(tag: str | None = None, dry_run: bool = False) -> int:
-    tag = tag or next_tag()
+    """Publish every publishable cache for `tag` (default: push_tag())."""
+    tag = tag or push_tag()
     plugins = nc.discover_plugins()
     if not plugins:
         print('navmesh-cache: no caches to publish.')
@@ -543,7 +558,7 @@ def main(argv=None) -> int:
               % ', '.join(stale))
         return 1
     print('\nnavmesh-cache: caches current; push would publish for tag %s.'
-          % next_tag())
+          % push_tag())
     return 0
 
 

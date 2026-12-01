@@ -95,15 +95,25 @@ def thin(poly, keep, gap):
     return Polygon(pts)
 
 
-def densify(poly, keep):
-    """`poly` with a point every STEP along each outline edge that is not an old edge (both ends in `keep`)."""
+def plan_key(p):
+    """`p`'s plan position rounded to 0.01, the key old vertices are matched by."""
+    return round(p[0], 2), round(p[1], 2)
+
+
+def old_edges(verts, tris):
+    """Every triangle edge of the shipped mesh as a frozenset of its two plan keys."""
+    return {frozenset((plan_key(verts[t[k]]), plan_key(verts[t[(k + 1) % 3]]))) for t in tris for k in range(3)}
+
+
+def densify(poly, edges):
+    """`poly` with a point every STEP along each outline edge that is not an old edge (in `edges`)."""
     def loop(coords):
         """One closed loop, densified."""
         pts = list(coords)[:-1]
         out = []
         for a, b in zip(pts, pts[1:] + pts[:1]):
             out.append(a)
-            if {(round(a[0], 2), round(a[1], 2)), (round(b[0], 2), round(b[1], 2))} <= keep:
+            if frozenset((plan_key(a), plan_key(b))) in edges:
                 continue
             n = int(math.dist(a, b) // STEP)
             out += [(a[0] + (b[0] - a[0]) * i / (n + 1), a[1] + (b[1] - a[1]) * i / (n + 1)) for i in range(1, n + 1)]
@@ -114,11 +124,12 @@ def densify(poly, keep):
 def outline(verts, tris, removed, region, notch, gap):
     """`(removed, [hole part polygons])`: the removed triangles' union plus --extend minus --notch."""
     poly = unary_union([Polygon([verts[k][:2] for k in tris[i][:3]]) for i in removed])
-    keep = {(round(verts[k][0], 2), round(verts[k][1], 2)) for i in removed for k in tris[i][:3]}
+    keep = {plan_key(v) for v in verts}
     if region.extend is not None:
         poly = unary_union([poly, region.extend])
         poly = poly.buffer(1.0, join_style=2, mitre_limit=100).buffer(-1.0, join_style=2, mitre_limit=100)
-        poly = unary_union([densify(p, keep) for p in getattr(poly, 'geoms', [poly])])
+        edges = old_edges(verts, tris)
+        poly = unary_union([densify(p, edges) for p in getattr(poly, 'geoms', [poly])])
     elif poly.geom_type == 'MultiPolygon':
         poly = max(poly.geoms, key=lambda p: p.area)
         removed = [i for i in removed if poly.contains(Point(centre(verts, tris[i])[:2]))]
@@ -157,8 +168,9 @@ def without_near_new(ring, tol=6.0):
 
 def ring_of(verts, removed, poly, kept_edges):
     """One part's ring `[(vertex index or None, x, y)]`; refuses one that would split a kept edge."""
-    lookup = {(round(verts[k][0], 2), round(verts[k][1], 2)): k for t in removed for k in t[:3]}
-    ring = [(lookup.get((round(x, 2), round(y, 2))), x, y) for x, y in list(poly.exterior.coords)[:-1]]
+    lookup = {plan_key(v): k for k, v in enumerate(verts)}
+    lookup.update({plan_key(verts[k]): k for t in removed for k in t[:3]})
+    ring = [(lookup.get(plan_key((x, y))), x, y) for x, y in list(poly.exterior.coords)[:-1]]
     split = [((round(x), round(y)), [round(c) for c in verts[a][:3]], [round(c) for c in verts[b][:3]])
              for k, x, y in ring if k is None for a, b in kept_edges if on_segment((x, y), verts[a], verts[b])]
     if split:
@@ -292,14 +304,26 @@ def floor_of(points, k=6):
         w = 1.0 / dist ** 2
         return float((w * arr[idx, 2]).sum() / w.sum())
     floor.measured = lambda x, y: tree.query((x, y))[0] <= FLOOR_REACH
-    floor.on_floor = lambda x, y, z: any(abs(arr[i, 2] - z) <= OFF_FLOOR
-                                         for i in tree.query_ball_point((x, y), FLOOR_REACH))
+    floor.on_floor = lambda x, y, z: on_other_level(arr[tree.query_ball_point((x, y), FLOOR_REACH)], z)
     return floor
+
+
+def on_other_level(near, z):
+    """Whether height z matches one of the floor points `near` that lie on more than one level (a wall top
+    beside a floor); points on one plane (a ramp) are one surface, so z off it is off the floor."""
+    if not len(near):
+        return False
+    if len(near) >= 3:
+        design = np.c_[near[:, :2], np.ones(len(near))]
+        fit = np.linalg.lstsq(design, near[:, 2], rcond=None)[0]
+        if np.abs(design @ fit - near[:, 2]).max() <= OFF_FLOOR / 2:
+            return False
+    return bool((np.abs(near[:, 2] - z) <= OFF_FLOOR).any())
 
 
 def plan_part(verts, poly, ring, floor, points, margin):
     """Print one part's plan; `(ring, ring z, new points, triangles)`. Notch holes join the ring as new points;
-    an old ring vertex keeps its z unless it is more than OFF_FLOOR off a measured floor and on no floor point
+    an old ring vertex keeps its z unless it is more than OFF_FLOOR off a measured floor and on no other level
     within reach (a vertex on a wall's top keeps the top's height, not a blend across the wall)."""
     ring = ring + [(None, x, y) for h in poly.interiors for x, y in list(h.coords)[:-1]]
     zs = [floor(x, y) if k is None or (abs(verts[k][2] - floor(x, y)) > OFF_FLOOR and floor.measured(x, y)
@@ -354,10 +378,10 @@ def parse_polygon(text, verts, snap=8.0):
     return unary_union(polys)
 
 
-def shipped_mesh(esm, box, cell, square=None):
-    """`(verts, tris)` of the shipped NAVM (of interior `cell`, low 24 bits, when given) with the most
-    triangles centred in the box; else, for an exterior `square` (gx, gy), the most in that cell."""
-    meshes = list(navm_arrays(esm, cell).values())
+def shipped_mesh(esm, box, scope, square=None):
+    """`(verts, tris)` of the shipped NAVM in `scope` (shipped_target's) with the most triangles centred in
+    the box; else, for an exterior `square` (gx, gy), the most in that cell."""
+    meshes = list(navm_arrays(esm, **scope).values())
     best = _most_inside(meshes, box)
     if not best[1] and square is not None:
         gx, gy = square
@@ -386,12 +410,17 @@ def pin(plugin, src, verts, tris, ops):
 
 
 def shipped_target(plugin, cell, esm=None):
-    """`(cell ctx, ESM path, interior cell low 24 bits or None)`: what the shipped-mesh tools read."""
+    """`(cell ctx, ESM path, navm_arrays scope)`: what the shipped-mesh tools read. The scope names the
+    interior cell, or an exterior cell's worldspace (low 24 bits), so another world's mesh at the same
+    coordinates is never read."""
     src, why = resolve_cell(plugin, cell)
     if src is None:
         raise SystemExit(why)
-    low = None if cell_grid(src) is not None else int(src.rec['FormID'], 16) & 0xFFFFFF
-    return src, esm or str(plugin_esm('output', plugin, 'export')), low
+    if cell_grid(src) is None:
+        scope = {'cell': int(src.rec['FormID'], 16) & 0xFFFFFF}
+    else:
+        scope = {'world': int(src.rec['ParentWRLD'], 16) & 0xFFFFFF}
+    return src, esm or str(plugin_esm('output', plugin, 'export')), scope
 
 
 def args():
@@ -417,8 +446,8 @@ def args():
 def main():
     """Plan (and with --pin, save) the rebuild."""
     a = args()
-    src, esm, cell = shipped_target(a.plugin, a.cell, a.esm)
-    verts, tris = shipped_mesh(esm, a.box, cell, cell_grid(src))
+    src, esm, scope = shipped_target(a.plugin, a.cell, a.esm)
+    verts, tris = shipped_mesh(esm, a.box, scope, cell_grid(src))
     region = Region(a.box, a.band, parse_polygon(a.extend, verts),
                     route_height(read_points(a.route)) if a.route else None, a.route_band)
     if a.route and region.extend is None:

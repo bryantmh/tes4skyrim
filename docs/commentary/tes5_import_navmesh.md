@@ -2401,6 +2401,23 @@ value: `0.73` is a hundredths name even though 730 sits above the
 `_SCHEME_SWITCH_MILS` (580) boundary, so it must step to `0.72`, never `0.729`
 -- a tag that names a release which never existed and 404s the download.
 
+### <a id="a-retried-push-keeps-its-tag"></a>A retried push keeps the tag it already has
+
+**Code:** `push_tag` / `code_tag_at` in `tools/navmesh/navmesh_cache_hook.py`
+
+The pre-push hook runs the cache gate first, then `publish_release.py`, which
+tags the pushed commit and creates its GitHub release before git sends a byte.
+If the push itself then fails, the tag and release already exist, but master
+on GitHub has not moved, so the next push still carries the navmesh change and
+the gate publishes again. Calling `next_tag()` there counted the new tag and
+named the cache one version too high: on 2026-11-26 the first push published
+`navmesh-cache-0.692+` and tagged 0.692, and the retry published
+`navmesh-cache-0.693+` and closed the first to `0.692-0.692`, while CI saw HEAD
+already tagged 0.692 and created nothing. No 0.693 ever existed. `push_tag()`
+uses the release tag already on HEAD (the same `code_tag_at` the release script
+uses) and falls back to `next_tag()` only for an untagged commit; republishing
+the same version leaves the open release open.
+
 ### <a id="door-triangle-tie-break"></a>The door triangle tie-break is AREA, not index
 
 A door point lies **on** the threshold, which after constraint recovery is a
@@ -4597,6 +4614,27 @@ placement, and the flag lives on the base. The tools that rebuild the carving
 table (`probe.py`, `audit.py`, `job_trace.py`) index the scripts first;
 `cell_index.BASES` is 3, and `navmesh_index.pkl` stores its type list so a
 cache without SCPT is re-parsed.
+
+### <a id="path-point-toggles-are-obstacles"></a>A base that opens and closes its own paths is an obstacle
+
+**Code:** `base/obstacles.has_obstacle_flag`, `record_types/common._simple_object`. Found by the headless
+Shivering Isles run si_6c, 2026-11-26; NOT yet confirmed in game.
+
+Oblivion's moving blockers say so in their scripts: `RuinsGATEclosedSCRIPT` runs `disableLinkedPathPoints`
+as the gate closes and `enableLinkedPathPoints` as it opens, which takes the gate's pathgrid points out of
+pathfinding while it is shut. Both commands were dropped, so a closed gate looked open to Skyrim's AI.
+In SE03, Grommok walked unloaded into the closed waiting-room exit gate (`SE03WaitingRoomExitREF`) and stood
+inside its collision for good; set 150 units off it he walked on at once.
+
+Skyrim's own mechanism is the same Obstacle flag. Skyrim.esm sets it on 38 ACTI, including every
+portcullis (`PortGatePole01`..`06`, `ImpSmallPortGate`, `NorPortcullis`), secret doors, falling rocks, and
+also drawbridges and retractable bridges (`WRDrawBridge01`, `NorRetractableBridge01`,
+`SkyHavenRetractableBridge01`). A base whose own script calls either command with no target now carries
+the flag (Oblivion.esm: 74 scripts, 88 bases, 1,119 placements in 295 cells).
+
+These bases are NOT left out of the navmesh build the way a self-removing base is: a drawbridge or rising
+stair is a floor in one of its states, and vanilla's bridges keep their navmesh and only carry the flag.
+So the generated navmesh does not change; only the base records do.
 
 ### <a id="a-removed-obstacle-is-bridged"></a>The pathgrid is bridged across a removed obstacle
 

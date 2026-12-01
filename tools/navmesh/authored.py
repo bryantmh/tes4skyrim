@@ -45,20 +45,24 @@ def cell_editor_ids(path):
     return out
 
 
-def meshes_by_cell(path):
-    """`{cell FormID: [NavMesh]}` for every NAVM in the file."""
+def _nvnm_blobs(path):
+    """Yield `(NAVM FormID, NVNM bytes, record stack)` for every NAVM in the file."""
     with open(path, 'rb') as fh:
         data = fh.read()
     start = 24 + struct.unpack_from('<I', data, 4)[0]
-    out = {}
     for rec, stack in walk(data, span=(start, len(data))):
-        if rec.sig != b'NAVM':
-            continue
-        for tag, sdata in subrecords(rec.body):
-            if tag == b'NVNM':
-                nm = parse_nvnm(rec.form_id, sdata)
-                out.setdefault(nm.cell or stack.cell or 0, []).append(nm)
-                break
+        if rec.sig == b'NAVM':
+            blob = next((sdata for tag, sdata in subrecords(rec.body) if tag == b'NVNM'), None)
+            if blob is not None:
+                yield rec.form_id, blob, stack
+
+
+def meshes_by_cell(path):
+    """`{cell FormID: [NavMesh]}` for every NAVM in the file."""
+    out = {}
+    for fid, blob, stack in _nvnm_blobs(path):
+        nm = parse_nvnm(fid, blob)
+        out.setdefault(nm.cell or stack.cell or 0, []).append(nm)
     return out
 
 
@@ -131,15 +135,26 @@ def load_authored(path, cell_name):
     return _as_arrays(meshes)
 
 
-def navm_arrays(path, cell=None):
-    """`{NAVM FormID: (verts, tris)}` of the file's navmeshes, only those whose cell's low 24 bits are `cell`
-    when given (exterior NAVMs never match)."""
+def navm_arrays(path, cell=None, world=None):
+    """`{NAVM FormID: (verts, tris)}` of the file's navmeshes: every one, or only interior `cell`'s or only
+    exterior worldspace `world`'s (low 24 bits) when given. Others are skipped by their header, undecoded."""
     out = {}
-    for meshes in meshes_by_cell(path).values():
-        for nm in meshes:
-            if nm.tris and (cell is None or (not nm.is_exterior and nm.cell & 0xFFFFFF == cell)):
-                out[nm.formid] = _as_arrays([nm])
+    for fid, blob, _stack in _nvnm_blobs(path):
+        if in_scope(blob, cell, world):
+            nm = parse_nvnm(fid, blob)
+            if nm.tris:
+                out[fid] = _as_arrays([nm])
     return out
+
+
+def in_scope(blob, cell, world):
+    """Does the NVNM header name interior `cell` or exterior worldspace `world` (low 24 bits; both None: any)?"""
+    if cell is None and world is None:
+        return True
+    space = struct.unpack_from('<I', blob, 8)[0]
+    if cell is not None:
+        return space == 0 and struct.unpack_from('<I', blob, 12)[0] & 0xFFFFFF == cell
+    return space & 0xFFFFFF == world
 
 
 def _report(path, cell):
