@@ -218,9 +218,9 @@ def test_skipping_releases_unions_every_entry_in_range(monkeypatch):
 
 
 def test_result_is_in_run_order_not_table_order(monkeypatch):
-    _table(monkeypatch, {"0.51": ["9. Pack BSAs", "1. Export", "6. Import"]})
+    _table(monkeypatch, {"0.51": ["8. Scripts", "1. Export", "6. Import"]})
     assert v.steps_between("0.50", "0.51") == [
-        "1. Export", "6. Import", "9. Pack BSAs"]
+        "1. Export", "6. Import", "8. Scripts"]
 
 
 def test_releases_outside_the_range_are_excluded(monkeypatch):
@@ -455,14 +455,14 @@ def test_fresh_install_is_never_run_not_an_upgrade(state, monkeypatch):
 
 def test_upgrade_selects_only_the_changed_steps(state, monkeypatch):
     monkeypatch.setattr(v, "current_version", lambda: "0.58")
-    _table(monkeypatch, {"0.58": ["6. Import", "9. Pack BSAs"]})
+    _table(monkeypatch, {"0.58": ["6. Import", "8. Scripts", "9. Pack BSAs"]})
     for key, _ in v.STEP_KEYS:
         v.record_step_run(key, "Oblivion.esm", "0.57")
 
     plan = v.upgrade_plan("Oblivion.esm")
     assert plan["upgraded"] is True
     assert plan["unknown"] is False
-    assert plan["steps"] == ["import_", "pack"]
+    assert plan["steps"] == ["import_", "scripts"]
 
 
 def test_unresolvable_range_selects_everything(state, monkeypatch):
@@ -477,26 +477,35 @@ def test_unresolvable_range_selects_everything(state, monkeypatch):
     assert plan["steps"] == [k for k, _ in v.STEP_KEYS]
 
 
+def test_a_plugin_never_packed_owes_nothing_for_it(state, monkeypatch):
+    """Packing is no step: an old release listing it, or no record of it, leaves a plugin up to date."""
+    monkeypatch.setattr(v, "current_version", lambda: "0.58")
+    _table(monkeypatch, {"0.58": ["9. Pack BSAs"]})
+    for key, _ in v.STEP_KEYS:
+        v.record_step_run(key, "Oblivion.esm", "0.57")
+    assert v.upgrade_plan("Oblivion.esm")["steps"] == []
+
+
 def test_a_step_that_never_ran_is_owed_even_without_an_upgrade(state, monkeypatch):
-    """Same version, but Pack BSAs was never run -- it is still outstanding."""
+    """Same version, but Scripts was never run -- it is still outstanding."""
     monkeypatch.setattr(v, "current_version", lambda: "0.58")
     _table(monkeypatch, {})
     for key, _ in v.STEP_KEYS:
-        if key != "pack":
+        if key != "scripts":
             v.record_step_run(key, "Oblivion.esm", "0.58")
 
     plan = v.upgrade_plan("Oblivion.esm")
     assert plan["upgraded"] is False
-    assert plan["steps"] == ["pack"]
+    assert plan["steps"] == ["scripts"]
 
 
 def test_steps_are_returned_in_run_order(state, monkeypatch):
     monkeypatch.setattr(v, "current_version", lambda: "0.58")
-    _table(monkeypatch, {"0.58": ["9. Pack BSAs", "1. Export", "6. Import"]})
+    _table(monkeypatch, {"0.58": ["8. Scripts", "1. Export", "6. Import"]})
     for key, _ in v.STEP_KEYS:
         v.record_step_run(key, "Oblivion.esm", "0.57")
     assert v.upgrade_plan("Oblivion.esm")["steps"] == [
-        "export", "import_", "pack"]
+        "export", "import_", "scripts"]
 
 
 def test_a_step_already_run_at_the_current_version_is_not_reselected(
@@ -699,16 +708,16 @@ def _serve(monkeypatch, releases=None, fail=False, status=None):
 
 def test_checklist_is_read_from_the_release_body(monkeypatch):
     """The release body IS the table -- no asset, nothing committed."""
-    _serve(monkeypatch, [("0.581", _body("6. Import", "9. Pack BSAs"))])
+    _serve(monkeypatch, [("0.581", _body("6. Import", "8. Scripts", "9. Pack BSAs"))])
     table, reachable = v.steps_table()
     assert reachable is True
-    assert table == {"0.581": ["6. Import", "9. Pack BSAs"]}
+    assert table == {"0.581": ["6. Import", "8. Scripts"]}
 
 
 def test_steps_come_back_in_run_order(monkeypatch):
     """A body listing steps out of order still yields GUI run order."""
-    _serve(monkeypatch, [("0.581", _body("9. Pack BSAs", "1. Export"))])
-    assert v.steps_table()[0]["0.581"] == ["1. Export", "9. Pack BSAs"]
+    _serve(monkeypatch, [("0.581", _body("8. Scripts", "1. Export"))])
+    assert v.steps_table()[0]["0.581"] == ["1. Export", "8. Scripts"]
 
 
 def test_non_release_tags_are_ignored(monkeypatch):

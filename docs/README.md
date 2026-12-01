@@ -86,6 +86,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [core_gui.md](commentary/core_gui.md) | gui.py, core/gui/, tools/release/build_exe.py - the TESRACT window and TESRACT.exe |
 | [core_run_log.md](commentary/core_run_log.md) | core/run_log.py - per-run logs and their profiling timestamps |
 | [core_setup_check.md](commentary/core_setup_check.md) | TES Auto-Convert.cmd, core/setup_check.py - the launcher and its install checks |
+| [headless_fallout.md](commentary/headless_fallout.md) | tools/live/fallout_instance.py, game_bridge/fallout_driver/ - the original Fallout 3 and New Vegas, headless, for comparison |
 | [headless_testing.md](commentary/headless_testing.md) | tools/live/test_instance.py, game_bridge/sandbox/ - isolated, hidden, muted Skyrim for automated tests |
 | [ingame_testing.md](commentary/ingame_testing.md) | tools/dialog/ - in-game test methodology |
 | [morrowind_runtime.md](commentary/morrowind_runtime.md) | tes_runtime/morrowind/, external/openmw/ - Morrowind dialogue and MWScript in-engine |

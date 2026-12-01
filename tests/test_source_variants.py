@@ -41,6 +41,22 @@ def test_real_fallout3_install_finds_its_fallout_archives(tmp_path):
     assert names == ['Fallout - Meshes.bsa', 'Fallout - Textures.bsa']
 
 
+def test_new_vegas_owns_the_ttw_main_archive_last(tmp_path):
+    """Read after every base archive, so its files win, and never again by its own plugin."""
+    data = _install(tmp_path, 'Fallout New Vegas',
+                    ['TaleOfTwoWastelands - Main.bsa', 'Update.bsa', 'Fallout - Meshes.bsa'])
+    names = [b.name for b in bsa_extract.get_bsa_files(data, 'FalloutNV.esm')]
+    assert names == ['Fallout - Meshes.bsa', 'Update.bsa', 'TaleOfTwoWastelands - Main.bsa']
+    assert bsa_extract.get_bsa_files(data, 'TaleOfTwoWastelands.esm') == []
+
+
+def test_new_vegas_without_ttw_reads_its_own_archives(tmp_path):
+    """A plain install has no such archive and is unaffected."""
+    data = _install(tmp_path, 'Fallout New Vegas', ['Update.bsa', 'Fallout - Meshes.bsa'])
+    names = [b.name for b in bsa_extract.get_bsa_files(data, 'FalloutNV.esm')]
+    assert names == ['Fallout - Meshes.bsa', 'Update.bsa']
+
+
 def test_selected_folder_wins_over_registration_order(tmp_path):
     """The selected Data folder decides which copy converts."""
     export, nv, fo3 = _two_copies(tmp_path)

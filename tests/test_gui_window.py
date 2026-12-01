@@ -159,6 +159,35 @@ def test_a_step_banner_moves_to_its_lane_and_never_closes_the_one_it_started():
     assert [lane.state for lane in lanes] == ["done", "done", "run"]
 
 
+def test_the_pack_is_the_last_sub_step_of_each_commands_last_lane(monkeypatch):
+    """Each command's last lane times one pack per plugin, follows its lines, and learns under the pack's own key."""
+    from core.gui import eta
+    from core.gui.run_view import Lane, estimates
+
+    learned = []
+    monkeypatch.setattr(eta, "learn", lambda *args: learned.append(args[:2]))
+    monkeypatch.setattr(eta, "plugin_plan", lambda plugin, steps, workers: {steps[0]: [("Voices", 5.0)]})
+    monkeypatch.setattr(eta, "pack_seconds", lambda plugin: 7.0)
+    lanes = [Lane("Meshes", "", 0, "meshes", ["A.esm", "B.esm"]), Lane("Sounds", "", 0, "sounds", ["A.esm", "B.esm"]),
+             Lane("Extract", "", 1, "extract", ["A.esm"])]
+    plans = estimates(lanes, 4)
+    assert [[(p, name) for p, name, *_ in plan] for plan in plans] == [
+        [("A.esm", "Voices"), ("B.esm", "Voices")],
+        [("A.esm", "Voices"), ("B.esm", "Voices"), ("A.esm", "Packing BSAs"), ("B.esm", "Packing BSAs")],
+        [("A.esm", "Voices")]]
+    view, lane = _run(lanes[1:2]), lanes[1]
+    lane.plan(plans[1], 0.0)
+    lane.begin(0.0)
+    seen = []
+    for line in ("[B.esm] Converting sounds", "[A.esm] Packing BSAs...", "[A.esm] BSA pack complete: 1 written",
+                 "[B.esm] Packing BSAs..."):
+        view._substep(line)
+        seen.append((lane.current().plugin, lane.current().name))
+    assert seen == [("B.esm", "Voices"), ("A.esm", "Packing BSAs"), ("A.esm", "Packing BSAs"),
+                    ("B.esm", "Packing BSAs")]
+    assert learned == [("sounds", "Voices"), ("sounds", "Voices"), ("pack", "Packing BSAs")]
+
+
 def _meshes_lane(plugins=("T.esm",)):
     """A Meshes lane with three sub-steps per plugin, as `eta` plans them."""
     from core.gui.run_view import Lane

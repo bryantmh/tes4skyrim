@@ -201,8 +201,7 @@ buttons beside the drop line; an installer with options asks which parts to use 
 "From archives" filters the list to plugins that came from one.
 
 A plugin reads "Out of date" only when it owes a step it can and would run (`games._row`): owing only
-Scripts or SpeedTrees on a Morrowind-format plugin (that stage does not exist for it), or only the pack
-steps while packing is off, is up to date. Before this, Morrowind.esm and Tamriel_Data.esm were ticked as
+Scripts or SpeedTrees on a Morrowind-format plugin (that stage does not exist for it) is up to date. Before this, Morrowind.esm and Tamriel_Data.esm were ticked as
 out of date and then skipped by the run, so "Ticked" said 8 and the button "Update 6". A plugin that an
 added mod provides is that mod's row only, even when a copy also sits in the Data folder: the registry
 holds one entry per plugin, and the second row gave TR_Mainland, Tamriel_Data and the grass plugin two
@@ -395,6 +394,13 @@ run had a 0.3 s split that took 1 s stretch a 12 s Creatures bar to 40 s. Each f
 (`logs/step_speed.json`, keyed `step/sub-step`) halfway toward its own ratio. The Choose screen's total is
 `eta.plugin_estimate`, the same sub-steps summed.
 
+<a id="pack-estimate"></a>**The pack** is no step of its own: it ends a command, so its time is a "Packing BSAs"
+sub-step per plugin on the command's last lane (`run_view.pack_plan`), learned under `pack/Packing BSAs`. Its
+model is 2.0 s plus 0.09 ms per source asset file, set by eye on 19 logged runs at 29 workers, pack plus deleting
+the loose copies: Oblivion 10.5-24.7 s (model 14.9), FalloutNV 9.8-17.5 (15.2), Fallout3 8.9-9.3 (12.7),
+Nehrim 5.2-6.2 (6.2), Morrowind 6.0 (3.0), Bloodmoon 2.7 (2.1), Tribunal 1.9 (2.1). A cold pack of a large game, with
+nothing to reuse, takes longer than the model says.
+
 **Profiles.** `tools/validate/profile_convert.py` ran every step cold (export/ and output/ moved aside, no cache
 download) and warm (immediately again) with TESRACT.exe on a Ryzen 9 7950X3D (16 cores, 32 threads, 31 GB) at
 29 workers, while another session kept 5-10 cores busy. Totals, cold / warm: Morrowind 818 / 565 s, Tribunal
@@ -440,7 +446,10 @@ xWMAEncode.exe) and the quest journal patch, which belongs to a load-order run, 
 the Convert page as a run. A conversion asked for while a job runs says "Wait for ..." and does not start. A run
 that ends, finished or cancelled, also sets the Steps choice back to automatic: the next plan comes from the
 plugins' on-disk state, so steps that finished are no longer ticked. Pack Mod Zip is not a Convert step any more:
-zips are made by Install & play's Manual install (`convert.py --pack-zip-only` stays for the command line).
+zips are made by Install & play's Manual install (`convert.py --pack-zip-only` stays for the command line). Pack
+BSAs is not one either: every run that writes archived output packs ([archive-only
+output](asset_convert_bsa.md#archive-only-output)), so as a step it only made plugins read out of date for a pack
+that the next run does anyway. `convert.py --pack-only` stays.
 
 ## <a id="idle-steps"></a>Steps with nothing to do
 

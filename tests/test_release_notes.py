@@ -136,9 +136,11 @@ def test_new_core_module_is_never_unmatched():
 # Packaging is a consequence, never a standalone reason
 # ---------------------------------------------------------------------------
 
-def test_packaging_follows_a_producing_step():
-    """Pack BSAs follows any per-plugin step."""
-    assert set(rn.PACKAGING_STEPS) <= set(steps("tes5_import/pipeline.py"))
+def test_packing_is_no_step_and_a_packer_change_reruns_a_step_that_packs():
+    """A producing step names only itself; the packer's own files name Import, whose run ends in a pack."""
+    assert steps("tes5_import/pipeline.py") == ["6. Import"]
+    assert steps("asset_convert/sources/bsa_pack.py") == ["6. Import"]
+    assert not any("Pack BSAs" in label for label in rn.STEP_ORDER)
 
 
 def test_patch_skyrim_alone_does_not_drag_in_packaging():

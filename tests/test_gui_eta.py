@@ -200,6 +200,15 @@ def test_a_sub_step_learns_this_computers_speed_halfway(tmp_path, monkeypatch):
     assert eta.corrections() == {"meshes/Converting NIFs": 2.0}
 
 
+def test_a_plugins_estimate_includes_the_pack_only_when_a_step_brings_it(monkeypatch):
+    """Sounds ends in a pack, Extract does not."""
+    monkeypatch.setattr(eta, "plugin_plan", lambda plugin, steps, workers: {s: [("x", 1.0)] for s in steps})
+    monkeypatch.setattr(eta, "pack_seconds", lambda plugin: 7.0)
+    assert eta.plugin_estimate("A.esm", ["extract", "sounds"], 4) == {"extract": 1.0, "sounds": 1.0, "pack": 7.0}
+    assert eta.plugin_estimate("A.esm", ["extract"], 4) == {"extract": 1.0}
+    assert "import_" in eta.PACKING_STEPS and "export" not in eta.PACKING_STEPS
+
+
 #: One plugin's Import lines as convert.py printed them (run 2026-11-24, Grass_Aes_TRv25_05_mowed.esp), in order.
 IMPORT_RUN = (
     "[Grass_Aes_TRv25_05_mowed.esp] Importing...",

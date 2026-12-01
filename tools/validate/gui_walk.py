@@ -596,7 +596,7 @@ STEPS = [
     ("choose remove game kept", tap("Keep"), ("!Remove Morrowind", "Data Files")),
     ("choose clear asks", tap("Clear"), ("Keep",)),
     ("choose clear kept", tap("Keep"), ("!Keep",)),
-    ("choose steps dialog", tap("Steps and options"), ("Automatic unless changed here.", "1. Export", ". Pack BSAs", "!Pack Mod Zip")),
+    ("choose steps dialog", tap("Steps and options"), ("Automatic unless changed here.", "1. Export", ". Sounds", "!Pack BSAs", "!Pack Mod Zip")),
     ("choose steps tab meshes", tap("Meshes"), ("Parallax", "Collision fix")),
     ("choose steps tab navmesh", tap("Navmesh"), ("Generator", "Shared cache")),
     ("choose steps tab performance", tap("Performance"), ("Workers", "Run logs kept")),

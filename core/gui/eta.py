@@ -22,8 +22,10 @@ import version as version_info
 from asset_convert.sources import source_registry
 from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_directory
 from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_index
+from convert_cli import PACKED_OUTPUT_STEPS
 from core.gui.config import EXPORT_DIR, load_config
 from core.gui.eta_fit import CACHED, MODEL
+from core.phase_info import PHASE_INFO
 from core.plugin_masters import get_masters_from_binary
 from core.worldspace_names import converted_worldspace_edid
 from output_layout import DATA_ROOT
@@ -350,8 +352,12 @@ def plugin_plan(plugin: str, steps, workers: int) -> dict:
 
 
 def plugin_estimate(plugin: str, steps, workers: int) -> dict:
-    """{step: seconds} for converting `plugin` through `steps` (`plugin_plan`'s sub-steps summed)."""
-    return {step: sum(s for _n, s in subs) for step, subs in plugin_plan(plugin, steps, workers).items()}
+    """{step: seconds} for converting `plugin` through `steps` (`plugin_plan`'s sub-steps summed), and the pack's when
+    any of them brings it."""
+    out = {step: sum(s for _n, s in subs) for step, subs in plugin_plan(plugin, steps, workers).items()}
+    if PACKING_STEPS.intersection(steps):
+        out[PACK_STEP] = pack_seconds(plugin)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -363,6 +369,15 @@ LOD_STEP, LOD_SUBSTEP = "create_lod", "Creating LOD"
 
 #: Create LOD's seconds before and around its bakes, and per exterior reference (grass excepted), fitted to 7 runs.
 LOD_SECONDS, LOD_SECONDS_PER_REF = 43.4, 0.00096
+
+#: The pack that ends a run (no step of its own): its version-record key, its sub-step, the line it starts at.
+PACK_STEP, PACK_SUBSTEP, PACK_MARKER = PHASE_INFO["pack_bsa"][1], "Packing BSAs", r"\] Packing BSAs\.\.\."
+
+#: The pack's seconds per plugin and per source asset file, set on 19 logged runs.
+PACK_SECONDS, PACK_SECONDS_PER_FILE = 2.0, 0.00009
+
+#: The steps that bring the pack, by the window's step keys.
+PACKING_STEPS = frozenset(PHASE_INFO[step][1] for step in PACKED_OUTPUT_STEPS)
 
 #: step -> its sub-steps in run order: (name, regex of the log line it starts at; None: the step's own start).
 SUBSTEPS = {
@@ -495,6 +510,18 @@ def substep_seconds(step: str, found: dict, warm: bool, workers: int, machine=No
         scale = _stretch(hist, cores) / _stretch(hist, ref) if hist else 1.0
         out.append((name, speed * seconds * scale * learned.get(f"{step}/{name}", 1.0)))
     return out
+
+
+def pack_seconds(plugin: str) -> float:
+    """Seconds packing `plugin`'s archives takes at the end of a run; 0 when its file cannot be found.
+
+    See: docs/commentary/core_gui.md#pack-estimate
+    """
+    found = content(plugin)
+    if not found:
+        return 0.0
+    seconds = PACK_SECONDS + PACK_SECONDS_PER_FILE * measures(found)["archive_files"]
+    return this_machine()[0] * seconds * corrections().get(f"{PACK_STEP}/{PACK_SUBSTEP}", 1.0)
 
 
 def lod_plan(worlds, plugins) -> list:

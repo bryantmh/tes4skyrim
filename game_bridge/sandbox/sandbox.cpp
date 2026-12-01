@@ -17,8 +17,6 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <audiopolicy.h>
-#include <mmdeviceapi.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
 
@@ -29,7 +27,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
-#include <initializer_list>
+#include "session_volume.h"
 
 namespace {
 
@@ -190,73 +188,6 @@ void PatchLoadedModules() {
     CloseHandle(snap);
 }
 
-// Sets this process's audio session on the default output device: muted or
-// not, at `level` (0..1); the HRESULT.
-HRESULT MuteSession(BOOL mute, float level = 1.0f) {
-    IMMDeviceEnumerator* devices = nullptr;
-    IMMDevice* device = nullptr;
-    IAudioSessionManager* sessions = nullptr;
-    ISimpleAudioVolume* volume = nullptr;
-    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                  IID_PPV_ARGS(&devices));
-    if (SUCCEEDED(hr)) hr = devices->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-    if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioSessionManager), CLSCTX_ALL, nullptr,
-                                             reinterpret_cast<void**>(&sessions));
-    if (SUCCEEDED(hr)) hr = sessions->GetSimpleAudioVolume(nullptr, FALSE, &volume);
-    if (SUCCEEDED(hr)) hr = volume->SetMute(mute, nullptr);
-    if (SUCCEEDED(hr)) hr = volume->SetMasterVolume(level, nullptr);
-    for (IUnknown* p : {static_cast<IUnknown*>(volume), static_cast<IUnknown*>(sessions),
-                        static_cast<IUnknown*>(device), static_cast<IUnknown*>(devices)}) {
-        if (p) p->Release();
-    }
-    return hr;
-}
-
-// Keeps the game silent at the OS level whatever its own settings say: the
-// session is re-muted every 2 s, which also covers a late-opened stream or a
-// change of default output device. COM is not allowed in DllMain, hence the thread.
-DWORD WINAPI MuteThread(LPVOID) {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    HRESULT last = S_FALSE;
-    for (;;) {
-        const HRESULT hr = MuteSession(TRUE);
-        if (hr != last) Log("audio session mute: hr=0x%08lX", static_cast<unsigned long>(hr));
-        last = hr;
-        Sleep(2000);
-    }
-}
-
-// The session's level for a recorded run (TES_SANDBOX_MUTE=2): about -40 dB, so
-// next to nothing reaches the speakers; the recording raises it back (obs_record).
-constexpr float kQuietLevel = 0.01f;
-
-// Holds the session unmuted at kQuietLevel, every 2 s as MuteThread does.
-DWORD WINAPI QuietThread(LPVOID) {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    HRESULT last = S_FALSE;
-    for (;;) {
-        const HRESULT hr = MuteSession(FALSE, kQuietLevel);
-        if (hr != last) Log("audio session quiet: hr=0x%08lX", static_cast<unsigned long>(hr));
-        last = hr;
-        Sleep(2000);
-    }
-}
-
-// Clears the mute Windows remembers for this exe's session, for the first minute
-// only (the game opens its audio streams a few seconds in; after that the player's
-// own mixer choice stands).
-DWORD WINAPI UnmuteThread(LPVOID) {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    HRESULT last = S_FALSE;
-    for (int tries = 0; tries < 30; ++tries) {
-        const HRESULT hr = MuteSession(FALSE);
-        if (hr != last) Log("audio session unmute: hr=0x%08lX", static_cast<unsigned long>(hr));
-        last = hr;
-        Sleep(2000);
-    }
-    return 0;
-}
-
 bool ReadFolder(const wchar_t* variable, wchar_t* out) {
     const DWORD n = GetEnvironmentVariableW(variable, out, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) out[0] = 0;
@@ -284,11 +215,7 @@ void Install() {
     g_redirects[1] = {"SHGetFolderPathW", reinterpret_cast<void*>(&HookFolderPathW), reinterpret_cast<void*>(g_realW)};
     g_redirects[2] = {"SHGetKnownFolderPath", reinterpret_cast<void*>(&HookKnownFolderPath),
                       reinterpret_cast<void*>(g_realKnown)};
-    wchar_t mute[8] = {};
-    const LPTHREAD_START_ROUTINE threads[] = {UnmuteThread, MuteThread, QuietThread};
-    if (GetEnvironmentVariableW(L"TES_SANDBOX_MUTE", mute, 8) && mute[0] >= L'0' && mute[0] <= L'2') {
-        CloseHandle(CreateThread(nullptr, 0, threads[mute[0] - L'0'], nullptr, 0, nullptr));
-    }
+    session_volume::StartFromEnvironment(&Log);
     Log("Documents -> %ls", g_documents);
     Log("LocalAppData -> %ls", g_localAppData);
     PatchExports(shell32);

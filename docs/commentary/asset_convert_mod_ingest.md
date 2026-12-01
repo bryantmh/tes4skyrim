@@ -715,8 +715,23 @@ has none), so the first-person gun graph had no pose to build on until
 a later archive overwrites, which matches the engine's load order.
 
 Two pattern notes. FNV uses `Sound.bsa` (singular) where Oblivion and Nehrim
-use `Sounds.bsa`, so both spellings are probed. And the base is deliberately
-NOT extended to the DLC or Tale of Two Wastelands archives (`Anchorage -
-Main.bsa`, `TaleOfTwoWastelands - Main.bsa`, `TTWInteriors_Core -
-Meshes.bsa`, 41 in all): only FalloutNV.esm is being converted, so only its own
-six archives are claimed.
+use `Sounds.bsa`, so both spellings are probed. And the base is NOT extended to
+the DLC or other TTW archives (`Anchorage - Main.bsa`, `TTWInteriors_Core -
+Meshes.bsa`, ...): only FalloutNV.esm is being converted.
+
+<a id="merged-archives"></a>**Archives merged into another plugin.**
+`_MERGED_DLC_BSA_BASES` names the bases a plugin extracts after its own, and the
+claim is exclusive: the plugin those archives are named after extracts none.
+
+- GOTY `Oblivion.esm` holds every Shivering Isles record, but the assets stayed
+  in `DLCShiveringIsles - *.bsa` and `DLCShiveringIsles.esp` is an 85-byte
+  header-only stub. Without them SI records resolve to no mesh: OBND falls back
+  to the STAT default (100 units, under `LOD_SIZE_THRESHOLD`), so no SI static is
+  Visible-When-Distant and SEWorld has no distant objects. A second copy in the
+  stub would be the same 15,914 files (~1.2 GB).
+- A Tale of Two Wastelands install's `Fallout - Meshes.bsa` lacks 26 character
+  animations the shipped one has; all 26 are in `TaleOfTwoWastelands - Main.bsa`,
+  among them first-person `1hpattackright.kf`, the pistol's shot, and every `1hp`
+  aim and attack loop. Without that archive New Vegas itself refuses a pistol's
+  trigger pull ([headless_fallout.md](headless_fallout.md#ttw-archive)), so
+  `FalloutNV.esm` owns it whenever the install has it.

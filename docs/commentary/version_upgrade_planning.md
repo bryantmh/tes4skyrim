@@ -194,8 +194,10 @@ swallow it. The non-obvious entries:
   gate, parse or locate inputs; a fix there makes a failing run work but never
   changes what a working run wrote. `game_bridge/` is a live-debug tool,
   `navmesh_cache/` a README.
-- Packaging: 9./10. are added whenever a per-plugin producing step fires, Pack
-  LOD only with Create LOD; the standalone global actions pull in neither.
+- Packaging: packing BSAs is not a step (every producing run ends in one), so a
+  packer change (`bsa_pack`, `bsa_write`, `phase_pack`) owes Import, the step every
+  plugin with archives has (`REPACK_STEPS`). Old releases' checklists still list
+  "9. Pack BSAs"; an unknown label is ignored. Pack LOD comes only with Create LOD.
 
 `tests/test_release_notes.py` fails when any tracked path matches no rule, so
 a new top-level file is caught at PR time instead of surfacing as "Unmapped

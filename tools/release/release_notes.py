@@ -35,17 +35,12 @@ _CAT_FILE: list = []
 #: Every step label in GUI run order. See: docs/commentary/version_upgrade_planning.md#one-table-not-four
 STEP_ORDER = [label for _key, label in STEP_KEYS]
 
-#: Steps that only repackage the per-plugin pipeline's output; added whenever a producing step fires.
-PACKAGING_STEPS = ["9. Pack BSAs"]
+#: What a packer change re-runs: any producing step ends in a pack, and every plugin with archives has this one.
+REPACK_STEPS = ["6. Import"]
 
 #: The standalone LOD mod's packager, added only when its one producing step fires.
 LOD_PACKAGING_STEP = "Pack LOD"
 LOD_PRODUCING_STEP = "Create LOD"
-
-#: Global actions packaging their own standalone artefact, never read by 9./10.
-STANDALONE_STEPS = frozenset(
-    {"Body Slot Patch", "Package Start Mod", "Package SKSE Mod",
-     LOD_PRODUCING_STEP, LOD_PACKAGING_STEP})
 
 #: (repo-path regex, steps it stales); first match wins. See: docs/commentary/version_upgrade_planning.md#the-rules
 RULES: list[tuple[str, list[str]]] = [
@@ -70,7 +65,7 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^asset_convert/(?:\w+/)*(body_slots|mesh_cut)\.py", ["3. Meshes", "Body Slot Patch"]),
     (r"^tools/creature/patch_body_slots\.py",           ["Body Slot Patch"]),
     (r"^asset_convert/(?:\w+/)*skin_replacement\.py",   ["3. Meshes", "Body Slot Patch"]),
-    (r"^asset_convert/(?:\w+/)*(bsa_pack|bsa_write)\.py", ["9. Pack BSAs"]),
+    (r"^asset_convert/(?:\w+/)*(bsa_pack|bsa_write)\.py", REPACK_STEPS),
     (r"^asset_convert/(?:\w+/)*texture_prune\.py",      ["3. Meshes"]),
     (r"^asset_convert/(?:\w+/)*skyrim_assets\.py",
                                                ["3. Meshes", "5. Creatures",
@@ -123,7 +118,7 @@ PHASE_STEPS: dict[str, list[str]] = {
     "phase_compile":            ["8. Scripts"],
     "phase_lod":                ["Create LOD"],
     "phase_modify_body_meshes": ["Body Slot Patch"],
-    "phase_pack":               ["9. Pack BSAs"],
+    "phase_pack":               REPACK_STEPS,
     "phase_pack_zip":           [],
 }
 
@@ -365,8 +360,6 @@ def _rule_steps(mapped: list[str], convert_steps: list[str] | None) -> list[str]
 
 def _with_packaging(steps: set[str]) -> list[str]:
     """`steps` plus the packaging they imply, in GUI order."""
-    if steps - STANDALONE_STEPS:
-        steps |= set(PACKAGING_STEPS)
     if LOD_PRODUCING_STEP in steps:
         steps.add(LOD_PACKAGING_STEP)
     return [s for s in STEP_ORDER if s in steps]

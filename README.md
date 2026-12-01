@@ -439,8 +439,8 @@ These are the steps as presented (and run) by the GUI, in order:
 | 6 | **Import** | Read the text cache and write the Skyrim binary ESM/ESP — all record transformations happen here. |
 | 7 | **Sounds** | Convert voice files to XWM and copy sound files. |
 | 8 | **Scripts** | Transpile source scripts to Papyrus and compile. |
-| 9 | **Pack BSAs** | *(opt-in, off by default)* Pack the converted assets into Skyrim BSA archives. |
-| 10 | **Pack Mod Zip** | Zip the plugin(s) and BSAs into a single archive for installation. |
+
+A run that converts anything ends by packing the result into Skyrim BSA archives; that is not a step to choose.
 
 LOD is **not** in that list. LOD tiles sit on a fixed grid shared by every plugin
 that edits a worldspace, so baking them per plugin would generate each contested

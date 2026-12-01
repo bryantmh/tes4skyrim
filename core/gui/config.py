@@ -65,8 +65,6 @@ STEPS = [
      "Convert voice files to XWM and copy sounds",               True,  True),
     ("scripts",            "--scripts-only",       "8. Scripts",
      "Convert source scripts to Papyrus",        True,  True),
-    ("pack",               "--pack-only",          "9. Pack BSAs",
-     "Pack assets into BSA archives",             False, True),
 ]
 
 def step_names(keys) -> str:

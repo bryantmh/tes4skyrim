@@ -182,11 +182,21 @@ def lane_plan(lane: Lane, workers: int, session=None) -> list:
 
 
 def estimates(lanes: list, workers: int, session=None) -> list:
-    """Each lane's `lane_plan` (worker thread).
+    """Each lane's `lane_plan`, the last of each command also timing the pack (worker thread).
 
     See: docs/commentary/core_gui.md#run-estimates
     """
-    return [lane_plan(lane, workers, session) for lane in lanes]
+    last = {lane.cmd: lane for lane in lanes if lane.cmd is not None}
+    plans = [(lane, lane_plan(lane, workers, session)) for lane in lanes]
+    return [plan + pack_plan(lane) if plan and last.get(lane.cmd) is lane else plan for lane, plan in plans]
+
+
+def pack_plan(lane: Lane) -> list:
+    """The pack sub-steps [(plugin, name, seconds, marker)] ending a command whose last lane is `lane`."""
+    if lane.step not in eta.PACKING_STEPS:
+        return []
+    timed = [(plugin, eta.pack_seconds(plugin)) for plugin in lane.plugins]
+    return [(plugin, eta.PACK_SUBSTEP, seconds, eta.PACK_MARKER) for plugin, seconds in timed if seconds]
 
 
 def bar_text(lane: Lane, span: tuple) -> tuple:
@@ -393,7 +403,8 @@ class RunView:
     def _learn(lane: Lane, sub: Sub) -> None:
         """An estimated sub-step finished: this computer's correction for it learns from its time."""
         if sub.plugin is not None and sub.name:
-            eta.learn(lane.step, sub.name, sub.estimate, sub.took())
+            step = eta.PACK_STEP if sub.name == eta.PACK_SUBSTEP else lane.step
+            eta.learn(step, sub.name, sub.estimate, sub.took())
 
     def _running(self):
         """The running lane, or None."""
