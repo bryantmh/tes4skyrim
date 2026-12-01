@@ -191,6 +191,29 @@ def test_a_lane_follows_its_sub_steps_through_each_plugin(monkeypatch):
     assert lane.current().name == "Converting NIFs" and lane.current().plugin == "B.esm"
 
 
+def test_a_shared_mods_run_is_estimated_and_teaches_create_lod(monkeypatch):
+    """Create LOD's lane in a run of load-order actions asks for its estimate (not a flat minute) and learns."""
+    from core.gui import eta, runner
+
+    learned = []
+    monkeypatch.setattr(eta, "learn", lambda *args: learned.append(args))
+    monkeypatch.setattr(runner, "lod_sources", lambda _s: ({"W"}, ["F.esm"]))
+    monkeypatch.setattr(eta, "lod_plan", lambda worlds, plugins: [(eta.LOD_SUBSTEP, 900.0)])
+    view = _run([])
+    view.job, view.code, view.paint, view._log = None, None, lambda force=False: None, lambda line: None
+    view.tasks = SimpleNamespace(active=lambda: False)
+    view.sink.begin = lambda *a: None
+    view.ctx = SimpleNamespace(session=SimpleNamespace(worker_count=lambda: 4), ui=SimpleNamespace(view="loadorder"),
+                               go=lambda _v: None, work=lambda fn, done, counted: done(fn()))
+    monkeypatch.setattr(runner.Run, "start", lambda _self: None)
+    monkeypatch.setattr(runner, "run_env", lambda *a: {})
+    view.start_commands([("Create LOD", ["x"], "create_lod")], "Building the shared mods")
+    assert view.lanes[0].estimate == 900.0
+    view._advance(0)
+    view._advance(None)
+    assert [a[:3] for a in learned] == [("create_lod", eta.LOD_SUBSTEP, 900.0)]
+
+
 def test_a_running_bar_never_ends_before_now_and_queued_lanes_follow_it():
     """Running: what it has run, what its sub-step still needs (a margin past its estimate) and the later
     sub-steps; the progress rate replaces the estimate once it counts; queued lanes start at its end."""
@@ -283,13 +306,14 @@ def test_plugins_owing_the_same_steps_share_one_process():
 # ---------------------------------------------------------------------------
 
 def test_load_order_mods_default_on_or_off():
-    """Body patch, start mod and journal build unless turned off; the rest wait to be turned on."""
+    """SKSE runtime, body patch, start mod and journal build unless turned off; the rest wait to be turned on."""
     session = Session(cfg={})
-    assert [k for k in ("body", "start", "journal", "masters", "lod", "ui") if session.included(k)] == [
-        "body", "start", "journal"]
+    assert [k for k in ("runtime", "body", "start", "journal", "masters", "lod", "ui") if session.included(k)] == [
+        "runtime", "body", "start", "journal"]
     session.cfg["include.lod"] = True
     session.cfg["include.journal"] = False
-    assert session.included("lod") and not session.included("journal")
+    session.cfg["include.runtime"] = False
+    assert session.included("lod") and not session.included("journal") and not session.included("runtime")
 
 
 def test_the_runtime_reads_out_of_date_when_any_built_dll_is_newer_than_its_packaged_copy(tmp_path, monkeypatch):

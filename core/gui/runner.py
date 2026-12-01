@@ -600,14 +600,14 @@ def lod_plugins(session) -> list:
     return list(session.selection.lod_plugins or default_lod_plugins(session))
 
 
-def lod_sources(session) -> list:
-    """The plugins Create LOD reads land from: each chosen worldspace's owner and every plugin adding to one."""
+def lod_sources(session) -> tuple:
+    """(worldspaces Create LOD bakes, plugins it reads their land from: the owners and every plugin adding to one)."""
     from asset_convert.lod.sibling_lod import merge_worldspaces, owner_map, worldspaces_by_plugin
     names, out = lod_plugins(session), session.out_root()
     by_plugin = worldspaces_by_plugin(names, EXPORT_DIR, out)
     worlds = set(session.selection.lod_worldspaces or merge_worldspaces(names, by_plugin))
     owners = {owner for owner in owner_map(worlds, names, EXPORT_DIR, out).values() if owner}
-    return sorted(owners | {n for n in names if worlds & set(by_plugin.get(n, ()))})
+    return worlds, sorted(owners | {n for n in names if worlds & set(by_plugin.get(n, ()))})
 
 
 def _lod_extra(session) -> list:

@@ -403,15 +403,28 @@ creature split, the navmesh cache (Morrowind 175 -> 38 s, Nehrim 209 -> 55 s) an
 #### <a id="lod-estimate"></a>Create LOD's estimate
 
 A load-order action had no model and was drawn as a flat minute, which Create LOD overran by tens of minutes.
-Its time follows the land it bakes, so `eta.lod_plan` counts the exterior cells (the same `exterior_cells`
-measure the steps use) of every plugin it reads land from (`runner.lod_sources`: each chosen worldspace's
-owner and every selected plugin adding to one), as converted cells (a Morrowind cell is 2x2 of them), at
-`LOD_SECONDS_PER_CELL`, from the one end-to-end measurement on record: all 18 of Oblivion.esm's worldspaces,
-33,639 cells, in 10m58s ([performance](performance.md#4-terrain-lod-the-python-side-is-not-the-bottleneck)).
-Counting only the owners was tried: for WrldMorrowind (Morrowind.esm owning, TR_Mainland adding most of the
-land) it predicted 39 s against a measured 10m22s; the converted cells of all five plugins predict 6m22s. It
-is scaled by this machine's benchmark, and the run's own time trains `create_lod/Creating LOD` like any
-sub-step.
+Every run asks for its estimates where it begins (`RunView._begin`): when only `start_conversion` asked, the
+shared-mods run never did, so the flat minute stayed (Fallout 3's Wasteland read 1 minute and took 5m15s).
+Every estimated lane teaches its correction, so Create LOD's runs train `create_lod/Creating LOD`.
+
+Its time follows the references it bakes. `eta.lod_plan` counts the exterior references of the chosen worldspaces
+(the `refs:<EditorID>` records entries; a Morrowind plugin has one worldspace, its `refs` less its grass) in
+every plugin it reads land from (`runner.lod_sources`: each chosen worldspace's owner and every selected plugin
+adding to one), at `LOD_SECONDS` plus `LOD_SECONDS_PER_REF` each, scaled by this machine's benchmark. Fitted to
+seven runs at 29 workers (non-negative least squares on relative error, which put nothing on cells):
+
+| Run | References | Cells | Actual | Model | By cells alone |
+|---|---|---|---|---|---|
+| Morrowind + Tribunal | 143,148 | 5,688 | 150 s | 181 s | 82 s |
+| WrldArktwend | 116,950 | 5,332 | 231 s | 156 s | 77 s |
+| Morrowind to TR_Mainland | 581,992 | 16,668 | 622 s | 602 s | 241 s |
+| the same, hybrid | 581,992 | 16,668 | 679 s | 602 s | 241 s |
+| the same with Sky_Main | 657,214 | 17,844 | 740 s | 674 s | 258 s |
+| Fallout 3 Wasteland | 307,239 | 38,464 | 315 s | 338 s | 557 s |
+| Oblivion.esm, 18 worldspaces | 706,146 | 33,639 | 658 s | 721 s | 487 s |
+
+Cells were the driver before, at 658 s / 33,639 cells, which made Wasteland 752 s: most of its cells are empty
+wilderness. Counting only the owners' land was tried too: it misses TR_Mainland, most of WrldMorrowind.
 
 ## <a id="quiet-tasks"></a>Jobs that are not a conversion
 

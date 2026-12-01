@@ -39,7 +39,7 @@ PARALLAX_CONFIG_KEY = "parallax"
 #: conversion_config.json key prefix: whether a load-order mod is built and installed.
 INCLUDE_PREFIX = "include."
 #: Load-order mods built unless the user turns them off; the rest are off until turned on.
-INCLUDED_BY_DEFAULT = frozenset({"body", "start", "journal"})
+INCLUDED_BY_DEFAULT = frozenset({"runtime", "body", "start", "journal"})
 
 
 class Selection:

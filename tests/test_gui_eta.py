@@ -84,7 +84,8 @@ def test_oblivion_and_new_vegas_plugins_count_their_top_groups_and_pathgrids(tmp
     and the cells there, are outdoor; hair is counted."""
     for header, fmt in ((20, "tes4"), (24, "fnv")):
         indoor = _tes4_record(b"CELL", b"y" * 10, header) + _tes4_record(b"PGRD", b"p", header)
-        outdoor = _tes4_group(b"WRLD", _tes4_record(b"CELL", b"", header) + _tes4_record(b"PGRD", b"q", header),
+        outdoor = _tes4_group(b"WRLD", _tes4_record(b"WRLD", b"EDID\x08\0Tamriel\0", header)
+                              + _tes4_record(b"CELL", b"", header) + _tes4_record(b"REFR", b"", header) + _tes4_record(b"PGRD", b"q", header),
                               header)
         path = tmp_path / f"{fmt}.esp"
         path.write_bytes(_tes4_record(b"TES4", b"HEDR", header) + _tes4_group(b"CELL", indoor, header) + outdoor
@@ -94,6 +95,21 @@ def test_oblivion_and_new_vegas_plugins_count_their_top_groups_and_pathgrids(tmp
         assert eta.plugin_format(path) == fmt
         assert (found["CELL"], found["NPC_"], found["count:HAIR"]) == (header + len(indoor), 2 * header + 7, 2)
         assert (found[eta.PATHGRIDS], found[eta.OUTDOOR_PATHGRIDS], found[eta.EXTERIOR_CELLS]) == (2, 1, 1)
+        assert found["refs:tes4tamriel"] == 1
+
+
+def test_lod_is_timed_by_the_references_in_the_worldspaces_it_bakes(monkeypatch):
+    """Only the ticked worldspace's references count, not the plugin's others; a Morrowind plugin's grass does not."""
+    plugins = {"F.esm": {"format": "fnv", "records": {"refs:wasteland": 307239, "refs:small": 100}},
+               "M.esm": {"format": "tes3", "records": {eta.REFS: 500}, "grass_refs": 300}}
+    monkeypatch.setattr(eta, "content", plugins.get)
+    monkeypatch.setattr(eta, "this_machine", lambda: (1.0, 16, 32))
+    for worlds, plugin, refs in (({"Wasteland"}, "F.esm", 307239), ({"Small"}, "F.esm", 100),
+                                 ({"WrldMorrowind"}, "M.esm", 200)):
+        seconds = eta.LOD_SECONDS + refs * eta.LOD_SECONDS_PER_REF
+        assert eta.lod_plan(worlds, [plugin]) == [(eta.LOD_SUBSTEP, pytest.approx(seconds))]
+    assert eta.lod_plan({"Wasteland"}, ["F.esm"])[0][1] == pytest.approx(315, rel=0.1)
+    assert eta.lod_plan({"Elsewhere"}, ["F.esm"]) == []
 
 
 def test_assets_are_sorted_by_kind():

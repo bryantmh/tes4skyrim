@@ -629,6 +629,8 @@ STEPS = [
     ("load order lod plugins all", tap("All", 1), ()),
     ("load order lod reset", tap("Reset"), ("Lower in the list wins",)),
     ("load order lod done", tap("Done"), ("!Lower in the list wins",)),
+    ("load order include runtime off", toggle("Include SKSE runtime"), ()),
+    ("load order include runtime on", toggle("Include SKSE runtime"), ()),
     ("load order include off", toggle("Include Body patch"), ()),
     ("load order include on", toggle("Include Body patch"), ()),
     ("install open", tap("Install & play"), ("Install with", "Select all")),

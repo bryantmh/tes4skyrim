@@ -25,10 +25,10 @@ from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_i
 from core.gui.config import EXPORT_DIR, load_config
 from core.gui.eta_fit import CACHED, MODEL
 from core.plugin_masters import get_masters_from_binary
+from core.worldspace_names import converted_worldspace_edid
 from output_layout import DATA_ROOT
 from tes4_export.export_morrowind import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, VANILLA_MASTERS
 from tes4_export.morrowind_grass import GRASS_MODEL_PREFIX
-from tes4_export.morrowind_world import TES3_CELL_SIZE, TES4_CELL_SIZE
 from tools.navmesh import navmesh_cache
 
 #: Header sizes: a TES3 record, and the TES4/FNV record/group header (HEDR follows it).
@@ -39,6 +39,8 @@ VOICED = "voiced"
 PATHGRIDS = "pathgrids"
 #: The records entry counting exterior cells, each of which may be seeded a navmesh without a pathgrid.
 EXTERIOR_CELLS = "exterior_cells"
+#: Prefix of the records entries counting an Oblivion or Fallout worldspace's references, by its converted EditorID.
+WORLD_REFS = "refs:"
 #: The records entry counting outdoor pathgrids, whose navmeshes cost far more than an interior's.
 OUTDOOR_PATHGRIDS = "outdoor_pathgrids"
 #: The records entry counting Morrowind armor and clothing built from body parts: one assembled worn mesh each.
@@ -120,13 +122,21 @@ def _tes3_records(fh, size: int, bases: Counter, grass: set, creatures: set) -> 
     return out
 
 
+def _world_edid(mm, pos: int) -> str:
+    """A worldspace's EditorID as converted, from its record body at `pos` (EDID comes first)."""
+    if mm[pos:pos + 4] != b"EDID":
+        return ""
+    length = struct.unpack_from("<H", mm, pos + 4)[0]
+    return converted_worldspace_edid(mm[pos + 6:pos + 6 + length].rstrip(b"\0").decode("latin-1"))
+
+
 def _tes4_records(fh, size: int, header: int) -> Counter:
     """{top group label: bytes} for an Oblivion or New Vegas plugin, plus PATHGRIDS, OUTDOOR_PATHGRIDS (those
-    under WRLD), exterior cells and the COUNTED types' counts.
+    under WRLD), exterior cells, each worldspace's references and the COUNTED types' counts.
 
     Walks into every group, since pathgrids sit inside the cell groups.
     """
-    out, pos, top_end, label = Counter(), 0, 0, ""
+    out, pos, top_end, label, world = Counter(), 0, 0, "", ""
     with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
         while pos + header <= size:
             sig, length = mm[pos:pos + 4], struct.unpack_from("<I", mm, pos + 4)[0]
@@ -145,6 +155,10 @@ def _tes4_records(fh, size: int, header: int) -> Counter:
                 out["count:" + sig.decode("latin-1")] += 1
             out[PATHGRIDS] += sig == b"PGRD"
             out[OUTDOOR_PATHGRIDS] += sig == b"PGRD" and label == "WRLD"
+            if sig == b"WRLD":
+                world = WORLD_REFS + _world_edid(mm, pos + header).lower()
+            elif sig == b"REFR" and label == "WRLD":
+                out[world] += 1
             out[EXTERIOR_CELLS] += sig == b"CELL" and label == "WRLD"
             pos += header + length
     return out
@@ -347,8 +361,8 @@ def plugin_estimate(plugin: str, steps, workers: int) -> dict:
 #: The load-order action Create LOD and its one timed sub-step.
 LOD_STEP, LOD_SUBSTEP = "create_lod", "Creating LOD"
 
-#: Seconds per exterior cell of the plugins Create LOD reads: Oblivion.esm's 18 worldspaces (33,639 cells) took 658 s.
-LOD_SECONDS_PER_CELL = 658 / 33639
+#: Create LOD's seconds before and around its bakes, and per exterior reference (grass excepted), fitted to 7 runs.
+LOD_SECONDS, LOD_SECONDS_PER_REF = 43.4, 0.00096
 
 #: step -> its sub-steps in run order: (name, regex of the log line it starts at; None: the step's own start).
 SUBSTEPS = {
@@ -483,20 +497,22 @@ def substep_seconds(step: str, found: dict, warm: bool, workers: int, machine=No
     return out
 
 
-def lod_plan(plugins) -> list:
-    """[(sub-step, seconds)] for Create LOD reading `plugins`: their exterior cells, as converted cells.
+def lod_plan(worlds, plugins) -> list:
+    """[(sub-step, seconds)] for Create LOD baking `worlds` from `plugins`, by their references there.
 
     See: docs/commentary/core_gui.md#lod-estimate
     """
-    cells = sum(_converted_cells(content(p)) for p in plugins)
-    seconds = this_machine()[0] * cells * LOD_SECONDS_PER_CELL * corrections().get(f"{LOD_STEP}/{LOD_SUBSTEP}", 1.0)
-    return [(LOD_SUBSTEP, seconds)] if cells else []
+    refs = sum(_lod_refs(content(p), worlds) for p in plugins)
+    seconds = this_machine()[0] * (LOD_SECONDS + refs * LOD_SECONDS_PER_REF)
+    return [(LOD_SUBSTEP, seconds * corrections().get(f"{LOD_STEP}/{LOD_SUBSTEP}", 1.0))] if refs else []
 
 
-def _converted_cells(found: dict) -> float:
-    """A plugin's exterior cells as converted cells: a Morrowind cell splits into (8192 / 4096)^2 of them."""
-    cells = found.get("records", {}).get(EXTERIOR_CELLS, 0)
-    return cells * (TES3_CELL_SIZE / TES4_CELL_SIZE) ** 2 if found.get("format") == "tes3" else cells
+def _lod_refs(found: dict, worlds) -> int:
+    """A plugin's references in `worlds` that LOD may draw: a Morrowind plugin has one worldspace, and grass never is."""
+    rec = found.get("records", {})
+    if found.get("format") == "tes3":
+        return rec.get(REFS, 0) - found.get("grass_refs", 0)
+    return sum(rec.get(WORLD_REFS + world.lower(), 0) for world in worlds)
 
 
 def step_seconds(step: str, found: dict, warm: bool, workers: int, machine=None, hybrid: bool = False) -> float:

@@ -31,7 +31,7 @@ component ItemList {
                         alignment: end;
                         spacing: 10px;
                         horizontal-stretch: 0;
-                        if item.toggle: HorizontalLayout {
+                        HorizontalLayout {
                             spacing: 6px;
                             Tick { checked: item.include; label: "Include " + item.title; toggled(on) => { Ui.lo-include(item.key, on); } }
                             Text { text: "Include"; font-size: 13px; color: Theme.fg; vertical-alignment: center; }

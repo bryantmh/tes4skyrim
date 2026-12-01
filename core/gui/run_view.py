@@ -170,8 +170,8 @@ def lane_plan(lane: Lane, workers: int, session=None) -> list:
     when they hold nothing the step works on; [] when no plugin file could be read (or for any other lane). Create
     LOD's lane is timed from `session`'s LOD choice."""
     if lane.step == eta.LOD_STEP:
-        sources = runner.lod_sources(session) if session is not None else []
-        return [(lane.label, name, seconds, None) for name, seconds in eta.lod_plan(sources)]
+        worlds, plugins = runner.lod_sources(session) if session is not None else ((), ())
+        return [(lane.label, name, seconds, None) for name, seconds in eta.lod_plan(worlds, plugins)]
     subs, read = [], False
     markers = dict(eta.SUBSTEPS.get(lane.step, ()))
     for plugin in lane.plugins if lane.cmd is not None else ():
@@ -284,9 +284,6 @@ class RunView:
                     lanes, runner.Run(cmds, {}, RC_MISSING_DEP), {"File": ", ".join(plugins), "Command": "Convert",
                      "Steps": step_names(sorted({s for g in groups for s in g[1]}, key=[k for k, *_ in STEPS].index))})
         self.again = lambda: self.start_conversion(groups, name, new_plugins, listed, owed)
-        workers = self.ctx.session.worker_count()
-        session = self.ctx.session
-        self.ctx.work(lambda: estimates(lanes, workers, session), lambda found: self._estimated(lanes, found), counted=False)
 
     def _estimated(self, lanes: list, found: list) -> None:
         """Give each lane its sub-steps, if this run is still the one on screen."""
@@ -336,6 +333,8 @@ class RunView:
         self._aim_next(self.ctx.ui.view)
         self.ctx.go("convert")
         self.paint(force=True)
+        session, workers = self.ctx.session, self.ctx.session.worker_count()
+        self.ctx.work(lambda: estimates(lanes, workers, session), lambda found: self._estimated(lanes, found), counted=False)
 
     def _aim_next(self, origin: str) -> None:
         """Point the finished run's button at the rail step after `origin`; a run started here keeps its aim."""
@@ -392,8 +391,8 @@ class RunView:
 
     @staticmethod
     def _learn(lane: Lane, sub: Sub) -> None:
-        """A conversion sub-step finished: this computer's correction for it learns from its time."""
-        if lane.plugins and sub.plugin is not None and sub.name:
+        """An estimated sub-step finished: this computer's correction for it learns from its time."""
+        if sub.plugin is not None and sub.name:
             eta.learn(lane.step, sub.name, sub.estimate, sub.took())
 
     def _running(self):

@@ -13,23 +13,23 @@ from core.gui.config import LOD_DETAIL_CONFIG_KEY, lod_detail_labels
 from core.gui.session import INCLUDE_PREFIX, MASTERS_CONFIG_KEY
 from core.gui.window import Pick, model, paint_rail, pick_row
 
-#: The load-order mods: (key, actions run in order, title, detail, optional?, recommended tag, action button).
+#: The load-order mods: (key, actions run in order, title, detail, recommended tag, action button).
 ITEMS = (
     ("runtime", ("package_runtime_dll",), "SKSE runtime",
-     "TESRuntime, ArchiveLoader, CreatureRuntime, FalloutRuntime, HavokWorldSize and MorrowindRuntime", False, "", ""),
-    ("body", ("modify_body_meshes",), "Body patch", "Creates a patch for the Skyrim NPC model and all your Skyrim plugins to enable seamless pants, pauldrons, and split gauntlets. Must be last in your load order", True, "",
+     "TESRuntime, ArchiveLoader, CreatureRuntime, FalloutRuntime, HavokWorldSize and MorrowindRuntime", "", ""),
+    ("body", ("modify_body_meshes",), "Body patch", "Creates a patch for the Skyrim NPC model and all your Skyrim plugins to enable seamless pants, pauldrons, and split gauntlets. Must be last in your load order", "",
      "Plugins"),
-    ("start", ("package_start_mod",), "Start mod", "A plugin that allows choosing which converted game to start, and gives your player an Elder Scroll to allow switching between games in one save", True, "", ""),
+    ("start", ("package_start_mod",), "Start mod", "A plugin that allows choosing which converted game to start, and gives your player an Elder Scroll to allow switching between games in one save", "", ""),
     ("journal", (), "Quest journal stage text", "Click a quest objective to read the text its stage had",
-     True, "Recommended for Morrowind", ""),
+     "Recommended for Morrowind", ""),
     ("masters", ("make_master",), "Masters",
      "Flag big plugins ESM so their references load per cell; past 1,048,576 always-loaded references the game "
-     "hangs on the main menu", True, "Recommended", "Choose"),
-    ("lod", ("create_lod",), "Distant LOD", "One mod for every worldspace; builds the ticked ones", True, "",
+     "hangs on the main menu", "Recommended", "Choose"),
+    ("lod", ("create_lod",), "Distant LOD", "One mod for every worldspace; builds the ticked ones", "",
      "Order & detail"),
 )
 #: Optional extras, built only when turned on.
-EXTRAS = (("ui", ("convert_ui",), "Oblivion UI", "Message boxes and menu cursor with Oblivion's art", True, "",
+EXTRAS = (("ui", ("convert_ui",), "Oblivion UI", "Message boxes and menu cursor with Oblivion's art", "",
            "Set up"),)
 
 # ---------------------------------------------------------------------------
@@ -64,10 +64,6 @@ class LoadOrderView:
         ui.lod_set_force = lambda on: self._lod_change(setattr, self.edit, "force", on)
         ui.lod_reset = self._lod_reset
         ui.lod_accept = self._lod_accept
-
-    def included(self, key: str) -> bool:
-        """Whether a load-order mod is built and installed."""
-        return key == "runtime" or self.ctx.session.included(key)
 
     def plugins_changed(self, rows: dict) -> None:
         """New plugin statuses: reread what is up to date if they changed, else repaint (a read running paints)."""
@@ -124,7 +120,7 @@ class LoadOrderView:
 
     def ready_keys(self) -> list:
         """Included mods with work to do."""
-        return [key for key, *_r in ITEMS + EXTRAS if self.included(key) and self._wants_build(key)]
+        return [key for key, *_r in ITEMS + EXTRAS if self.ctx.session.included(key) and self._wants_build(key)]
 
     def paint(self) -> None:
         """The two lists, the worldspaces and the build button."""
@@ -171,8 +167,8 @@ class LoadOrderView:
 
     def _item(self, row) -> dict:
         """One LoadItem."""
-        key, _actions, title, detail, optional, tag, action = row
-        on = self.included(key)
+        key, _actions, title, detail, tag, action = row
+        on = self.ctx.session.included(key)
         built = self.status.get(key, False)
         status, tone = ("Up to date", "good") if built else ("Off", "idle") if not on else ("Out of date", "warn")
         if key == "lod" and on and self.ticked_worlds():
@@ -182,11 +178,11 @@ class LoadOrderView:
             chosen = self.ctx.session.selection.master_plugins
             detail = ("Flag: " + ", ".join(chosen[:4]) + (" …" if len(chosen) > 4 else "")) if chosen else detail
         return {"key": key, "title": title, "detail": detail, "status": status, "tone": tone, "include": on,
-                "toggle": optional, "tag": tag, "action": action}
+                "tag": tag, "action": action}
 
     def rail_state(self) -> tuple:
         """(state, summary) for the rail."""
-        stale = [key for key, *_r in ITEMS + EXTRAS if self.included(key) and not self.status.get(key, False)]
+        stale = [key for key, *_r in ITEMS + EXTRAS if self.ctx.session.included(key) and not self.status.get(key, False)]
         if not self.status:
             return "idle", "Reading…"
         return ("warn", f"{len(stale)} out of date") if stale else ("done", "Up to date")
