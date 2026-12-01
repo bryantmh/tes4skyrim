@@ -96,17 +96,6 @@ void AddTo(const std::string& name, int amount) {
     State().SetVar(kOwner, name, static_cast<float>(Counter(name) + amount));
 }
 
-void Credit(const Tracked& skill, int amount) {
-    const SkillDef* def = FindSkill(skill.tes3);
-    if (!def) return;
-    if (def->attribute >= 0 && def->attribute < kAttributeCount) {
-        AddTo(IncreaseKey(def->attribute), amount);
-    }
-    if (def->specialization >= 0 && def->specialization < kSpecializationCount) {
-        AddTo(SpecializationKey(def->specialization), amount);
-    }
-}
-
 // Records each skill's base, crediting what rose when `credit` is set.
 void SampleSkills(bool credit) {
     for (const Tracked& skill : kTracked) {
@@ -115,7 +104,7 @@ void SampleSkills(bool credit) {
         const std::string key = BaseKey(skill.skyrim);
         const bool known = State().HasVar(kOwner, key);
         const int rise = known ? now - Counter(key) : 0;
-        if (credit && rise > 0) Credit(skill, rise);
+        if (credit && rise > 0) CreditSkillIncrease(skill.tes3, rise);
         State().SetVar(kOwner, key, static_cast<float>(now));
     }
 }
@@ -183,6 +172,17 @@ void ApplyClassBonus() {
 }
 
 }  // namespace
+
+void CreditSkillIncrease(int tes3Skill, int amount) {
+    const SkillDef* def = FindSkill(tes3Skill);
+    if (!def) return;
+    if (def->attribute >= 0 && def->attribute < kAttributeCount) {
+        AddTo(IncreaseKey(def->attribute), amount);
+    }
+    if (def->specialization >= 0 && def->specialization < kSpecializationCount) {
+        AddTo(SpecializationKey(def->specialization), amount);
+    }
+}
 
 void SampleLeveling() {
     if (!Hooks().baseActorValue || !Hooks().playerLevel) return;

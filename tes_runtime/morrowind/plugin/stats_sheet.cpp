@@ -13,6 +13,7 @@
 #include "attribute_buffs.h"
 #include "chargen_menu.h"
 #include "conversation.h"
+#include "custom_skills.h"
 #include "dialogue_state.h"
 #include "leveling.h"
 #include "levelup_menu.h"
@@ -112,6 +113,8 @@ struct Row {
     // none), for its tooltip; rank -1 for any other row.
     int rank = -1;
     const FactionDef* faction = nullptr;
+    // The custom skill (custom_skills.h) the row shows, -1 for any other row.
+    int custom = -1;
 };
 
 std::vector<Row> g_rows;
@@ -198,11 +201,13 @@ void PushInfo() {
     }
 }
 
+// The eight attributes; blank in a game without them (only custom skills staged).
 void PushAttributes() {
+    const bool shown = SkillCount() > 0;
     for (int i = 0; i < sl::kAttributeRows; ++i) {
-        SetText(Indexed("AttrName", i, ".text"), AttributeName(i));
+        SetText(Indexed("AttrName", i, ".text"), shown ? AttributeName(i) : std::string());
         SetText(Indexed("AttrValue", i, ".text"),
-                std::to_string(static_cast<int>(ActorAttribute(kPlayer, i))));
+                shown ? std::to_string(static_cast<int>(ActorAttribute(kPlayer, i))) : std::string());
     }
 }
 
@@ -228,6 +233,14 @@ void BuildRows() {
             const float value = name && Hooks().actorValue ? Hooks().actorValue(kPlayer, name) : 0;
             skills.push_back({SkyrimSkillName(av), std::to_string(static_cast<int>(value)),
                               false, av});
+        }
+        for (int i = 0; i < kCustomSkillCount; ++i) {
+            const auto custom = static_cast<CustomSkill>(i);
+            if (!CustomSkillActive(custom) || CustomSkillGroup(custom) != spec) continue;
+            Row row{CustomSkillName(custom),
+                    std::to_string(static_cast<int>(CustomSkillValue(custom)))};
+            row.custom = i;
+            skills.push_back(row);
         }
         std::sort(skills.begin(), skills.end(),
                   [](const Row& a, const Row& b) { return a.name < b.name; });
@@ -359,7 +372,7 @@ int RowAt(double x, double y) {
 // skill or faction row; none while the thumb is dragged.
 void HoverTip(double x, double y) {
     const bool idle = !g_drag.Active();
-    const int attribute = idle ? AttributeAt(x, y) : -1;
+    const int attribute = idle && SkillCount() > 0 ? AttributeAt(x, y) : -1;
     const bool level = idle && kLevelRow.Contains(x, y);
     const int index = idle ? RowAt(x, y) : -1;
     const Row* row = index >= 0 ? &g_rows[static_cast<std::size_t>(index)] : nullptr;
@@ -369,6 +382,8 @@ void HoverTip(double x, double y) {
         Tip().HoverLevel(true, x, y);
     } else if (row && row->rank >= 0) {
         Tip().HoverFaction(index, row->faction, row->rank, x, y);
+    } else if (row && row->custom >= 0) {
+        Tip().HoverCustomSkill(row->custom, x, y);
     } else {
         Tip().HoverSkill(row ? row->skill : -1, x, y);
     }
@@ -425,10 +440,13 @@ bool InGameplay() {
 bool Sample() {
     if (--g_untilSample > 0) return false;
     g_untilSample = kSampleEvery;
-    if (SheetEnabled()) SampleLeveling();
+    // Only a game with attributes (a staged SKIL table) has a level-up step.
+    const bool attributes = SheetEnabled() && SkillCount() > 0;
+    if (attributes) SampleLeveling();
     if (Hooks().syncAttributeGlobals) Hooks().syncAttributeGlobals();
+    if (Hooks().tickCustomSkills) Hooks().tickCustomSkills();
     HoldAttributeBuffs();
-    return SheetEnabled() && PendingLevelUps() > 0;
+    return attributes && PendingLevelUps() > 0;
 }
 
 void OpenSheet(std::uint8_t depth) {

@@ -85,14 +85,7 @@ float RawBase(const char* pool) {
 // What one point past neutral is worth, as a fraction of a pick.
 float Scale(float attribute) { return attribute / 100.0f - kNeutral / 100.0f; }
 
-// Moves `value` by what its target gained or lost since the last hold.
-void Hold(const char* value, float target) {
-    const float applied = Var(Applied(value));
-    if (std::fabs(target - applied) < kHoldEpsilon) return;
-    const float base = Hooks().baseActorValue(kPlayer, value);
-    Hooks().setActorValue(kPlayer, value, base + target - applied);
-    SetVar(Applied(value), target);
-}
+void Hold(const char* value, float target) { HoldPlayerValue(kOwner, value, target); }
 
 // The pick buff's target: the bonus earned at the steps, plus the active
 // magic on its attribute for every pick of its pool.
@@ -112,6 +105,31 @@ bool CanHold() {
 }
 
 }  // namespace
+
+namespace {
+
+// What `target` moved since the last hold of `value` under `owner`, noted as held; 0 when unmoved.
+float TakeHeldDelta(const char* owner, const char* value, float target) {
+    const std::string key = Applied(value);
+    const float delta = target - State().Var(owner, key);
+    if (std::fabs(delta) < kHoldEpsilon) return 0.0f;
+    State().SetVar(owner, key, target);
+    return delta;
+}
+
+}  // namespace
+
+void HoldPlayerValue(const char* owner, const char* value, float target) {
+    if (!CanHold()) return;
+    const float delta = TakeHeldDelta(owner, value, target);
+    if (delta != 0.0f) Hooks().setActorValue(kPlayer, value, Hooks().baseActorValue(kPlayer, value) + delta);
+}
+
+void HoldPlayerModifier(const char* owner, const char* value, float target) {
+    if (!Hooks().modActorValue) return;
+    const float delta = TakeHeldDelta(owner, value, target);
+    if (delta != 0.0f) Hooks().modActorValue(kPlayer, value, delta);
+}
 
 void RecordPools() {
     if (!Hooks().baseActorValue) return;

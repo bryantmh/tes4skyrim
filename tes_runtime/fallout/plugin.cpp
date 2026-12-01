@@ -19,6 +19,7 @@
 #include "log.h"
 #include "paths.h"
 #include "skse_abi.h"
+#include "terminal.h"
 
 using namespace tesruntime;
 
@@ -27,6 +28,7 @@ namespace {
 constexpr UInt32 kPluginVersion = 1;
 
 bool g_gunsInstalled = false;
+SKSEMessagingInterface* g_messaging = nullptr;
 
 bool CaptureVm(void* vm) {
     g_api.vm = vm;
@@ -35,14 +37,16 @@ bool CaptureVm(void* vm) {
 }
 
 void OnMessage(SKSEMessagingInterface::Message* msg) {
-    if (msg && msg->type == SKSEMessagingInterface::kMessage_DataLoaded && g_gunsInstalled) {
-        ResolveGunForms();
-    }
+    if (!msg || msg->type != SKSEMessagingInterface::kMessage_DataLoaded) return;
+    if (g_gunsInstalled) ResolveGunForms();
+    Log("hooks: terminal screen %s",
+        fallout::InstallTerminals(g_messaging) ? "installed" : "NOT installed");
 }
 
 void QueryInterfaces(const SKSEInterface* skse) {
     auto* msg = static_cast<SKSEMessagingInterface*>(skse->QueryInterface(kInterface_Messaging));
     if (msg) msg->RegisterListener(skse->GetPluginHandle(), "SKSE", OnMessage);
+    g_messaging = msg;
     auto* papyrus = static_cast<SKSEPapyrusInterface*>(skse->QueryInterface(kInterface_Papyrus));
     if (papyrus) papyrus->Register(CaptureVm);
     g_api.task = static_cast<SKSETaskInterface*>(skse->QueryInterface(kInterface_Task));
@@ -98,8 +102,16 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     }
     QueryInterfaces(skse);
     g_gunsInstalled = ResolveEngine() && InstallGuns();
+    fallout::LoadTerminals();
     Log("hooks: gun routing %s", g_gunsInstalled ? "installed" : "NOT installed");
     return true;
+}
+
+// The headless test runner's `pick` for a terminal screen: TESRuntime's runner
+// finds this export and clicks the row reading `text`.
+// See: docs/commentary/headless_testing.md#tes4-quest-cases
+__declspec(dllexport) bool TESTestPick(const char* text) {
+    return fallout::TestPick(text);
 }
 
 }  // extern "C"

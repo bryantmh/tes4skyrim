@@ -13,6 +13,7 @@ from output_layout import assets_for
 from ..base.conditions import (has_speaker_audience, is_speak_as_record,
                                read_getisid_fids)
 from .barks_morrowind import bark_voice_types
+from .talking_as_falloutnv import talking_voices
 
 #: {INFO FormID low 24 bits: VTYP EditorIDs with a recording}, loaded once per import.
 _RECORDED_EDIDS: dict = {}
@@ -64,7 +65,7 @@ def info_voice_types(info_rec: dict, npc_to_vtyp: dict, topic_vtyps,
         return set()
     own_npcs = read_getisid_fids(info_rec, offset=offset, positive_only=True)
     if own_npcs or bark_voice_types(info_rec):
-        return ({npc_to_vtyp[n] for n in own_npcs if n in npc_to_vtyp}
+        return ({npc_to_vtyp[n] for n in own_npcs if n in npc_to_vtyp} | talking_voices(own_npcs)
                 or bark_voice_types(info_rec))
     recorded = recorded_vtyps(info_rec)
     if recorded:

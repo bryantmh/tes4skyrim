@@ -9,7 +9,8 @@ See: docs/commentary/morrowind_runtime.md#npc-attributes
 """
 
 from script_convert.command_rows import ACTOR_VALUE_READ_FUNCTIONS
-from tes5_import.actors.stat_factions import KEPT_SKILLS, STAT_FACTIONS
+from tes5_import.actors.stat_factions import (FALLOUT_SKILL_AVS, KEPT_SKILLS, STAT_FACTIONS,
+                                              skill_faction_edid)
 from tes5_import.base.owned_records import PLAYER_ATTRIBUTE_GLOBALS, TES4_ATTRIBUTE_NAMES
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 
@@ -23,6 +24,11 @@ _STAT_FACTIONS = {name.lower(): STAT_FACTIONS[av] for av, name
 
 #: The kept skills, lowercase.
 KEPT_SKILL_NAMES = frozenset(name.lower() for name in KEPT_SKILLS.values())
+
+#: FO3/FNV actor-value name (lowercase) -> the custom skill it reads.
+CUSTOM_SKILL_NAMES = {'bigguns': FALLOUT_SKILL_AVS[33], 'energyweapons': FALLOUT_SKILL_AVS[34],
+                      'explosives': FALLOUT_SKILL_AVS[35], 'science': FALLOUT_SKILL_AVS[40],
+                      'guns': FALLOUT_SKILL_AVS[41], 'smallguns': FALLOUT_SKILL_AVS[41]}
 
 
 def actor_subject(ref: str, extends: str) -> str:
@@ -63,6 +69,22 @@ def attribute_call(ctx, call, raw: str, modding: bool) -> 'str | None':
     if (call.ref or '').lower() in PLAYER_TOKENS:
         return _stat_expr(call, modding, '', [edid])
     return _stat_expr(call, modding, 'Actor', _subject_and_faction(ctx, call, raw) + [edid])
+
+
+def custom_skill_call(ctx, call, raw: str, modding: bool, player_only: bool) -> 'str | None':
+    """A FO3/FNV custom skill (Science, Explosives, Guns) as any actor's stat
+    faction rank, the player's included; None for any other name.
+
+    See: docs/commentary/tes_runtime_custom_skills.md#design
+    """
+    skill = CUSTOM_SKILL_NAMES.get(raw.lower())
+    if not skill:
+        return None
+    faction = skill_faction_edid(skill)
+    ctx.sc.property_refs[faction] = 'Faction'
+    subject = ('Game.GetPlayer()' if player_only else
+               actor_subject(ctx._resolve_self_ref(call.ref, call.extends, actor_func=True), call.extends))
+    return _stat_expr(call, modding, 'CustomSkill', [subject, faction])
 
 
 def kept_skill_call(ctx, call, raw: str, modding: bool, player_av: str) -> 'str | None':

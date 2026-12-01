@@ -13,9 +13,11 @@
 
 #include <string>
 
+#include "custom_menu.h"
+
 namespace tesruntime::mw {
 
-class CustomMenu;
+using ::tesruntime::CustomMenu;
 struct FactionDef;
 
 // An attribute's name by TES3 index: its GMST, else Morrowind.esm's text.
@@ -37,6 +39,8 @@ public:
     // (actor value; -1 for either: over none) at stage pixels x, y.
     void HoverAttribute(int attribute, double x, double y);
     void HoverSkill(int av, double x, double y);
+    // ... or over custom skill `skill` (custom_skills.h; -1 for none).
+    void HoverCustomSkill(int skill, double x, double y);
 
     // The pointer is over the list's `row` showing faction `def` (null when
     // the plugin has none) at 0-based `rank`; over the level row; or, -1 or
@@ -57,6 +61,7 @@ private:
     void Hover(int key, double x, double y, Fill fill);
     void FillAttribute(int attribute);
     void FillSkill(int av);
+    void FillCustomSkill(int index);
     void FillFaction(const FactionDef* def, int rank);
     void FillLevel();
     void SetText(const std::string& html);

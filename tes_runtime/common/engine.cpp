@@ -60,8 +60,19 @@ bool ResolveEngine() {
     core &= Bind(g_api.fixedStringDtor, "BSFixedString::dtor", ids::kFixedStringDtor);
     core &= Bind(g_api.getFormFromFile, "Game.GetFormFromFile", ids::kGetFormFromFile);
     Bind(g_api.lookupForm, "LookupFormByID", ids::kLookupFormByID);
+    Bind(g_api.soundPlay, "Sound.Play", ids::kSoundPlay);
+    Bind(g_api.soundStop, "Sound.StopInstance", ids::kSoundStopInstance);
     if (!core) Log("engine: fixed strings or form lookup unresolved; forms unavailable");
     return core;
+}
+
+std::int32_t PlaySoundForm(void* sound, void* source) {
+    if (!g_api.soundPlay || !g_api.vm || !sound || !source) return 0;
+    return g_api.soundPlay(g_api.vm, 0, sound, source);
+}
+
+void StopSoundInstance(std::int32_t instance) {
+    if (instance && g_api.soundStop && g_api.vm) g_api.soundStop(g_api.vm, 0, nullptr, instance);
 }
 
 void* FormFromFile(std::uint32_t local, const std::string& file) {

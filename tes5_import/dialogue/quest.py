@@ -12,6 +12,7 @@ The dependency runs one way -- dialogue reads `compute_quest_priorities`,
 See: docs/commentary/tes5_import_quest.md#quest-conversion
 """
 
+import itertools
 import re
 import struct
 
@@ -363,28 +364,53 @@ def _any_reveal_path_is_ungated(revealer_gates: list) -> bool:
     return any(len(g) == 0 for g in revealer_gates)
 
 
+def _or_chain(pairs: list) -> bytes:
+    """`pairs` packed as one OR group: the OR flag on all but the last."""
+    return b''.join(_pack_gate_pair((bytes([c[0] | CTDA_OR if i < len(pairs) - 1 else c[0] & ~CTDA_OR]) + c[1:], cis2))
+                    for i, (c, cis2) in enumerate(pairs))
+
+
+def _shared_and_rest(revealer_gates: list) -> tuple:
+    """(conditions every revealer has, [each revealer's other conditions])."""
+    shared = [p for p in revealer_gates[0] if all(p in g for g in revealer_gates[1:])]
+    return shared, [[p for p in g if p not in shared] for g in revealer_gates]
+
+
+#: Most OR groups a revealer gate may expand into; past it the first revealer's group stands.
+MAX_GATE_CLAUSES = 16
+
+
+def _or_groups(rests: list) -> list:
+    """The OR groups whose AND equals "any revealer's rest holds" (one pick per rest, absorbed)."""
+    groups = []
+    for pick in itertools.product(*rests):
+        group = tuple(dict.fromkeys(pick))
+        if not any(set(g) <= set(group) for g in groups):
+            groups = [g for g in groups if not set(group) <= set(g)] + [group]
+        if len(groups) > MAX_GATE_CLAUSES:
+            return None
+    return groups
+
+
 def bark_choice_gate_bytes(revealer_gates: list) -> bytes:
-    """Packed CTDA bytes gating a bark on its revealers, as one OR-chain.
+    """Packed CTDA bytes gating a bark on its revealers: any revealer's AND group may hold.
+
+    Written as the shared conditions, then one OR group per pick across the revealers' other
+    conditions (the exact product form). A revealer with nothing else needs only the shared ones.
 
     See: docs/commentary/tes5_import_quest.md#conditions-a-choice-target-inherits
     """
-    from ..base.conditions import CTDA_OR
-    if not revealer_gates:
+    if not revealer_gates or _any_reveal_path_is_ungated(revealer_gates):
         return b''
-    if _any_reveal_path_is_ungated(revealer_gates):
-        return b''
-    if len(revealer_gates) == 1:
-        return b''.join(_pack_gate_pair(p) for p in revealer_gates[0])
-    if all(len(g) == 1 for g in revealer_gates):
-        out = b''
-        n = len(revealer_gates)
-        for idx, g in enumerate(revealer_gates):
-            c, cis2 = g[0]
-            is_last = (idx == n - 1)
-            tb = c[0] | CTDA_OR if not is_last else c[0] & ~CTDA_OR
-            out += _pack_gate_pair((bytes([tb]) + c[1:], cis2))
+    first = b''.join(_pack_gate_pair(p) for p in revealer_gates[0])
+    if len(revealer_gates) == 1 or any(c[0] & CTDA_OR for g in revealer_gates for c, _ in g):
+        return first
+    shared, rests = _shared_and_rest(revealer_gates)
+    out = b''.join(_pack_gate_pair(p) for p in shared)
+    if not all(rests):
         return out
-    return b''.join(_pack_gate_pair(p) for p in revealer_gates[0])
+    groups = _or_groups(rests)
+    return first if groups is None else out + b''.join(_or_chain(g) for g in groups)
 
 
 _QUEST_PRIORITY_OVERRIDE: dict = {}

@@ -1,0 +1,110 @@
+# CG02 "Growing Up Fast" (Fallout 3 numbers): CG01 100 starts it. 0 moves the player to the diner, 5 plays
+# "9 years later.bik"; CG02SCRIPT's intro timer runs the "Surprise!" lines (intro 1-5) and sets 6; Dad's
+# "If only your mother..." sets 7, the Overseer's two lines 8 and 10, Dad's "Enjoy your party!" 12 (controls on).
+# 15: Old Lady Palmer's greeting (GREETING 00030A19, stage >= 10) or the cake trigger (CG02CakeTriggerScript);
+# 16: Andy's CG02AndyCutCake package (OnChange). Past 10 and under 34 the failsafe timer set at 16 sets 35
+# (the intercom beeps); presents set 20-23 -> 34, and at 34 the scene waits for Butch (30).
+case cg02_party
+until 3600 GetStage CG02 >= 12
+# At 12 Amata force-greets with three choices (the exit holds until one is answered); every answer reaches the
+# present-guess choices, and each guess's End script sets 21 (Grognak issue 14).
+hear 1800 CG02AmataREF You're so easy to fool
+ask Great party, Amata! Thanks for doing this for me.
+ask I really have no idea...
+until 900 GetStageDone CG02 21 == 1
+# Palmer's greeting offers three choices; a player answers before walking off (an open conversation also
+# refuses the checkpoint save).
+talk CG02OldLadyPalmerREF
+until 600 GetStage CG02 >= 15
+ask Yes, ma'am.
+until 1800 GetStage CG02 >= 16
+bye if open
+# Palmer's present (the sweetroll, stage 20 -> 34) lets Butch's CG02ButchFindPlayer force-greet the player
+# (GetStageDone 20, 16; not 30, 35); his sweetroll choices hold the conversation until one is answered, and a
+# conversation left open stops CG02SCRIPT's poll (no 35, no intercom) and refuses the checkpoint save.
+hear 1800 CG02ButchREF Give me that sweetroll
+ask You can have it. I don't even like sweetrolls.
+until 900 GetStageDone CG02 30 == 1
+bye if open
+# Then Amata force-greets about Butch (32) and waits on her choice.
+until 1800 GetStageDone CG02 32 == 1
+ask He wanted my sweetroll, but I told him off. <Lie.>
+bye if open
+end
+
+# 35 -> Dad's intercom talk with Jonas (36, 38), then Dad's greeting "Hey, that was Jonas on the intercom" sets 40.
+# That greeting (INFO 000319B7) is a GOODBYE line: it is spoken without a conversation, so the player activates him.
+case cg02_intercom
+until 3600 GetStage CG02 >= 38
+activate CG02DadREF
+until 900 GetStage CG02 >= 40
+end
+
+# 40: Jonas waits on the Reactor Level. His greeting (00063A9E/9F, three choices) sets 42; every answer ends it.
+case cg02_jonas
+talk CG02JonasREF
+ask Can it, Jonas. Where's my surprise present already?
+until 900 GetStage CG02 >= 42
+end
+
+# 42: Dad is moved down to the range. "What kind of surprise?" (0001F9BA) sets 44 at its end (the BB gun) and
+# offers "What do I get to kill?", whose answer "...Follow me." is a goodbye. At 44 CG02DadToInsideTargetRange
+# (a Dialogue package placed at the range marker 000304DC) walks him there and greets the player on arrival:
+# 0001F9C9 (say once, choices) sets 50 at its end.
+case cg02_bb_gun
+talk CG02DadREF
+ask What kind of surprise?
+until 900 GetStage CG02 >= 44
+ask What do I get to kill?
+follow CG02DadREF
+hear 3600 CG02DadREF Well, what do you think?
+follow
+ask Thanks, Dad.
+until 900 GetStage CG02 >= 50
+end
+
+# 50: three hits on the CG02Target activators set 55 (CG02TargetSCRIPT `begin OnHitWith`, any weapon); Skyrim's
+# Firebolt (#0001C789, kept as written) cast at each stands in for the BB-gun shots. `run` translates the targets;
+# `console` would not. A Firebolt cast from the range counter (~900 away) never reaches them, so the player goes up
+# to the targets first (one explosion there hits all three). 55 enables the Radroach; Dad's "Careful! It's a
+# Radroach." sets 60.
+# The player shoots from the near end of the range, on Dad's navmesh piece and east of where he waits, so the BB
+# shots fly away from him. The floor by the targets is its own navmesh island in Fallout 3 too (Vault101d's seven
+# NAVMs have no NVCI links but doors), so a player teleported there by `approach 000304EB` left Dad's stage-55
+# SayTo (CG02DadGreetPlayerAboutRadroach) unable to walk up; from the photo spot 1654 -12604 the shots hit Dad (fo3-54).
+case cg02_targets
+run
+player.setpos x 1900
+player.setpos y -12650
+wait 30
+run
+player.cast #0001C789 000304EB left
+wait 60
+run
+player.cast #0001C789 0007674B left
+wait 60
+run
+player.cast #0001C789 00076746 left
+until 900 GetStage CG02 >= 55
+until 900 GetStage CG02 >= 60
+end
+
+# 60: the Radroach dies (70, CG02RadroachSCRIPT OnDeath); Dad's "Good work!" (0001F9C6, goodbye) sets 80; Jonas
+# and Dad take their places (JonasReady, DadReady), and the player stands beside Dad in a CG02PlayerPictureTrigger
+# (REFR 00060C81, a 27 x 35 box at 1654 -12604) facing Jonas within 45 degrees (PlayerReady; Jonas stands west,
+# heading 251): CG02SCRIPT sets 90, Jonas's SayTo 95, the flash 98, then 100 (CG03 0).
+case cg02_radroach
+run
+CG02RadroachREF.kill player
+until 900 GetStage CG02 >= 70
+activate CG02DadREF
+until 900 GetStage CG02 >= 80
+bye if open
+until 1800 CG02.JonasReady == 1
+until 1800 CG02.DadReady == 1
+run
+player.setpos x 1654
+player.setpos y -12604
+player.setangle z 251
+until 1800 GetStage CG02 >= 100
+end

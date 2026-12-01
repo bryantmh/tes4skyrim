@@ -2041,9 +2041,22 @@ the greeting). They inherit as translated `GetVMScriptVariable` /
 "we are at or past N", the only monotonic reading available from static data.
 
 The CTDA operator is the top 3 bits of the type byte. A trailing OR flag with
-nothing after it is invalid and is cleared. Revealer gates build an OR-chain of
-one condition per revealer; mixed AND-groups across revealers use the first
-revealer's group.
+nothing after it is invalid and is cleared.
+
+Several revealers mean "any revealer's AND group holds" (`bark_choice_gate_bytes`).
+Skyrim evaluates a run of OR-flagged conditions as one group ANDed with the rest,
+so the gate is written as the conditions every revealer shares, then one OR group
+per pick of one remaining condition from each revealer (the exact product form,
+absorbed; at most `MAX_GATE_CLAUSES` 16 groups, else the first revealer's group).
+A revealer with nothing beyond the shared conditions leaves just those. Before
+(2026-11-27) mixed groups took the FIRST revealer's group: FO3's G.O.A.T. answers
+("Wow! That's what I've always wanted to be ...") are offered by 15 job greetings
+of Mr. Brotch, the first gated `skillFirst == 1`, so only a would-be chaplain could
+answer him and every other player was stuck at CG03 70 (no topic, no menu). Blast
+radius of the change: Oblivion 50 of 401 promoted choices (each read: same meaning,
+fewer duplicates, or the wider any-revealer gate, e.g. MQ13BattleReady, SE42,
+Dark19), FO3 103 of 419, Nehrim 4 of 103, FNV 70 of 1,095. Revealer gates with
+OR flags of their own keep the old rule.
 
 ### <a id="stage-log-entry-conditions"></a>Stage log entry conditions
 

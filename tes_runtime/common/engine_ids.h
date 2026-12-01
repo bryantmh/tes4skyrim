@@ -24,6 +24,24 @@ constexpr std::uint64_t kGetFormFromFile = 55465;
 // TESForm* LookupFormByID(uint32) (0x1a0b70), the body of Game.GetForm.
 constexpr std::uint64_t kLookupFormByID = 14617;
 
+// The Sound script's four natives, all registered against the class string
+// 'Sound' in one function at 0x9eaeb0 on 1.6.659. Each id was inverted from
+// the r9 pointer beside its name string and exists in all 12 shipped
+// versionlibs:
+//   int  Sound.Play(ObjectReference source)              0x9eaad0  member
+//   bool Sound.PlayAndWait(ObjectReference source)       0x9eabf0  member
+//   void Sound.StopInstance(int instance)                0x9ead70  global
+//   void Sound.SetInstanceVolume(int instance, float v)  0x9eadc0  global
+//
+// Play RETURNS the playback instance id, which is the only handle StopSound
+// and GetSoundPlaying have; without keeping it a sound can be started and
+// never stopped.
+// See: docs/commentary/morrowind_runtime.md#sound-opcodes
+constexpr std::uint64_t kSoundPlay = 56740;
+constexpr std::uint64_t kSoundPlayAndWait = 56741;
+constexpr std::uint64_t kSoundStopInstance = 56742;
+constexpr std::uint64_t kSoundSetInstanceVolume = 56743;
+
 // TESObjectREFR* LookupReferenceByHandle(uint32* handle, NiPointer<TESObjectREFR>* out)
 // (0x261e40), which holds a reference on what it hands out (ref_handle.cpp).
 constexpr std::uint64_t kLookupByHandle = 17201;

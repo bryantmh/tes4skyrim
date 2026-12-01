@@ -405,8 +405,9 @@ COMMAND_ROWS = {
     'offerhorse': Cmd(note='{f}'),
     'opencurrentcontainer': Cmd(note='{f}'),
     'pcb': Cmd(note='{f}'),
-    'playbink': Cmd('Game.PlayBink({a0}, false, {?11}, false, true)',
-                    arms=('true', 'false'), defaults={1: '0'}),
+    #: PlayBink file [skippable 0] [pause audio 1] [fade 1] [borders 1]. See: docs/commentary/script_convert.md#playbink-flags
+    'playbink': Cmd('Game.PlayBink({a0}, {?11}, {?21}, false, {?41})',
+                    arms=('true', 'false'), defaults={1: '0', 2: '1', 4: '1'}),
     'purgecellbuffers': Cmd(note='{f}'),
     'refreshtopiclist': Cmd(note='{f}'),
     'removeflames': Cmd(note='{f} has no Skyrim equivalent', flags='zero_arg'),
@@ -562,7 +563,7 @@ COMMAND_ROWS = {
     'isenabled': Cmd('IsEnabled', MAP, flags='bare_bool cmp_bool'),
     'activate': Cmd('Activate', MAP, flags='objref_self'),
     'delete': Cmd('Delete', MAP, flags='objref_self'),
-    'markfordelete': Cmd('Delete', MAP, flags='zero_arg'),
+    'markfordelete': Cmd('Delete', MAP, flags='objref_self zero_arg'),
     'placeatme': Cmd('PlaceAtMe', MAP, flags='actor_only objref_shared'),
     #: Native SetDestroyed (4300/0x10CC) has NO reader, so the polyfill mirrors every write into TES4DestroyedRefs.
 

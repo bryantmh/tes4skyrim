@@ -271,6 +271,15 @@ FORCE_GREET = Template(
            'forcegreet_distance': 3, 'target': 6, 'leash_location': 7},
 )
 
+#: Say (0001CCB6), from PlayerFollowerSayDismissPackage: say a topic to a target, then finish speaking.
+SAY = Template(
+    formid=0x0001CCB6, edid='Say', xnam=6, version=5,
+    index_list=(0, 1, 2, 3, 4, 5),
+    inputs=(T_TOPIC, T_SINGLEREF, T_BOOL, T_LOCATION, T_BOOL, T_BOOL),
+    defaults={1: (0, 0x14, 0), 2: 1, 3: (2, 0, 32), 4: 1, 5: 0},
+    slots={'topic': 0, 'target': 1, 'look_at': 2, 'location': 3},
+)
+
 # --- HoldPosition (000503D0) — 116 instances -----------------------------
 HOLD_POSITION = Template(
     formid=0x000503D0, edid='HoldPosition', xnam=8, version=5,

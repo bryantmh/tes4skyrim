@@ -52,7 +52,7 @@ constexpr Stat kSkills[Compiler::Stats::numberOfSkills] = {
     {"destruction", "Destruction"}, {"alteration", "Alteration"},
     {"illusion", "Illusion"},       {"conjuration", "Conjuration"},
     {"mysticism", "Alteration"},    {"restoration", "Restoration"},
-    {"alchemy", "Alchemy"},         {"unarmored", "LightArmor"},
+    {"alchemy", "Alchemy"},         {"unarmored", nullptr},
     {"security", "Lockpicking"},    {"sneak", "Sneak"},
     {"acrobatics", nullptr},        {"lightarmor", "LightArmor"},
     {"shortblade", "OneHanded"},    {"marksman", "Marksman"},
@@ -264,6 +264,11 @@ void SkyrimSkillsOf(int tes3Index, const char** first, const char** second) {
     const bool known = tes3Index >= 0 && tes3Index < Compiler::Stats::numberOfSkills;
     *first = known ? kSkills[tes3Index].skyrim : nullptr;
     *second = known ? kSkills[tes3Index].also : nullptr;
+}
+
+void SetActorSkill(const std::string& actor, int tes3Index, float value) {
+    if (tes3Index < 0 || tes3Index >= Compiler::Stats::numberOfSkills) return;
+    WriteStat(actor, kSkills[tes3Index], value);
 }
 
 float ActorAttribute(const std::string& actor, int tes3Index) {

@@ -224,6 +224,15 @@ struct GameHooks {
     bool (*levelProgress)(float* points, float* most) = nullptr;
     // `EnableLevelUpMenu`: fills that experience to what the next level takes.
     void (*fillLevelProgress)() = nullptr;
+    // A custom skill reached `level`: Skyrim's own skill-increase notice for
+    // `name`, and level * fXPPerSkillRank toward the next character level.
+    // See: docs/commentary/tes_runtime_custom_skills.md#engine-facts-161170
+    void (*customSkillIncreased)(const std::string& name, int level) = nullptr;
+    // The engine's float game setting `name`, or `fallback` when absent.
+    float (*gameFloat)(const char* name, float fallback) = nullptr;
+    // The custom skills' tick: the current game, the player's skill ranks,
+    // Unarmored's armor. Posts itself to the game thread.
+    void (*tickCustomSkills)() = nullptr;
     // Settles every TES4 plugin's player attribute globals with the sheet's
     // store: what a script wrote moves the base, then the attribute is
     // written back. Game thread.

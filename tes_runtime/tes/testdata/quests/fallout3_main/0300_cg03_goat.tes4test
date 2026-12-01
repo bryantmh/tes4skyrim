@@ -1,0 +1,88 @@
+# CG03 "Future Imperfect" (the G.O.A.T., age 16): CG02 100 sets CG03 0 -> 5 (the "6 years later" movie, controls
+# off). CG03DadREF's doTalk timer makes him SayTo the player CG03DadSpeech; its SayToDone sets 10 at stage 5. At 6
+# (the speech cut short) Dad force-greets instead ("Go on, now. You've got a G.O.A.T. to take.", GREETING 0001CE21),
+# and 10 comes from his GOODBYE line "Take care, son. Now, get out of here." (0001CE14 / 0001CE9E), spoken as the
+# conversation ends. He has no topics, so Skyrim opens no menu: the greeting's own end says the Goodbye
+# (tes5_import_dialogue.md#goodbye-after-a-menu-less-greeting).
+case cg03_dad
+until 3600 GetStage CG03 >= 6
+hear 1800 CG03DadREF You've got a G.O.A.T. to take
+bye if open
+hear 900 CG03DadREF Now, get out of here
+until 1800 GetStage CG03 >= 10
+end
+
+# 10: CG03AmataMoveTrigger (00057AEB, box 145 x 111 at 4354 -7791 7726) sets 15 on the player's entry, Amata walks
+# off and her own CG03AmataTeasingTrigger sets 20 (the Tunnel Snakes start teasing). Butch's bully lines and
+# Amata's greeting set 25. "If you keep messing with her, the Overseer is going to come down on your gang."
+# (0001CDEC, "Maybe you're right.") sets 30.
+case cg03_tunnel_snakes
+walk 4354 -7791 7726
+until 1800 GetStage CG03 >= 25
+talk CG03ButchREF
+ask What's going on here?
+ask If you keep messing with her, the Overseer is going to come down on your gang.
+until 1800 GetStage CG03 >= 30
+bye if open
+end
+
+# 30 / 40: CG03ClassroomTrigger (0002B799, box 336 x 256 at 4336 -8768 7736) sets 50 and 60 on the player's
+# entry; at 60 Mr. Brotch's doTalk lines set CG03Script's `question` and its GameMode shows CG03GoatQuestion01..10
+# one at a time (each answer's button sets a CG03Test skill stage). After the tenth, Brotch's "You can have the
+# rest of the day off" (00034906) sets 70, which sets 80.
+case cg03_goat
+walk 4336 -8768 7736
+hear 900 CG03MrBrotchREF All set for the G.O.A.T.
+ask Sure, I'm ready. I bet I'll ace it!
+until 600 GetStageDone CG03 42 == 1
+bye if open
+# the five classmates take five of the six desks; the player sits at the one left free
+until 1200 CG03FreddieGomezREF.GetSitting == 3
+run
+when player.GetSitting == 0: 0002B5C8.activate player
+wait 10
+run
+when player.GetSitting == 0: 0002B5C7.activate player
+wait 10
+run
+when player.GetSitting == 0: 0002B793.activate player
+wait 10
+run
+when player.GetSitting == 0: 0002B790.activate player
+wait 10
+run
+when player.GetSitting == 0: 0002B78D.activate player
+wait 10
+run
+when player.GetSitting == 0: 0002B765.activate player
+until 600 GetStageDone CG03 50 == 1
+until 1800 GetStage CG03 >= 60
+button 0
+button 0
+button 0
+button 0
+button 0
+button 0
+button 0
+button 0
+button 0
+button 0
+until 3600 GetStage CG03 >= 70
+talk CG03MrBrotchREF
+ask Wow! That's what I've always wanted to be. My dreams are finally coming true!
+until 900 GetStage CG03 >= 80
+bye if open
+end
+
+# 80: CG03FreddieBrotchTrigger (0002B797 at 4498 -8318 7696) sets 90 on the player's entry; CG03Script's timer
+# then sets 100 with the player on their feet, which starts CG04 0.
+case cg03_leave_class
+# the player gets up from the desk (a moveto stands a seated player, as in mq05_astav), then walks out past Freddie
+run
+player.moveto CG03ClassroomMarker
+wait 30
+# CG03FreddieBrotchTrigger (REFR 0002B797) is a thin box (19 x 112 half-size) at 4498 -8318: a walk arrives 128
+# short of its point, so it aims past the box on the same floor (fo3-55 stopped at x 4402, outside it)
+walk 4680 -8318 7616
+until 1800 GetStage CG03 >= 100
+end

@@ -104,14 +104,9 @@ _FIXED_ARITY = {
     'getstage': 1, 'getdisposition': 1,
 }
 
-#: Commands whose FIRST argument may be a tight negative number, so the sign
-#: starts the argument list rather than continuing it.  A leading tight sign
-#: is otherwise refused, because `x -1` on a plain variable is subtraction,
-#: not a call -- these are the only three names in the corpus where it is an
-#: argument (`PositionWorld -3328.02, 280.33, ...`), and all three take
-#: coordinates.
+#: Commands whose first argument may be a tight negative number (`PositionWorld -3328.02`, `IsLimbGone -1`).
 _NEGATIVE_FIRST_ARG = frozenset({
-    'positionworld', 'positioncell', 'emcsetmusictype',
+    'positionworld', 'positioncell', 'emcsetmusictype', 'islimbgone',
 })
 
 
@@ -445,13 +440,16 @@ class Parser:
         that, which is what makes nesting correct by construction.  An
         `elseif` left over at a block's or fragment's top level starts a new
         chain: Oblivion's `endif` cleared that level's taken flag, so the stray
-        tests its condition.
+        tests its condition. A leading `.` names the implicit subject.
 
         See: docs/commentary/script_convert.md#stray-elseif-starts-a-chain
+        See: docs/commentary/script_convert.md#leading-dot-is-the-subject
         """
         self.skip_newlines()
         if self.at_end():
             return None
+        if self.cur.is_op('.'):
+            self.advance()
         tok = self.cur
         low = tok.text.lower() if tok.kind is T.IDENT else ''
         if low and low in terminators:

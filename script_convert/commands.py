@@ -34,8 +34,9 @@ from script_convert.emit.commands import emit_row
 from script_convert.commands_falloutnv import FALLOUT_HANDLERS
 from script_convert.message_menus import PAGE_OPTIONS, parse_button_box, resolve_pipe_box
 from script_convert.poll_motion import axis_key, rate_scale
+from script_convert.say_to_done import waits_on
 from script_convert.emit import expr as _expr
-from script_convert.constants import ACTOR_SIGS, SEQUENCE_OBJECT_SIGS, typed_already
+from script_convert.constants import ACTOR_SIGS, LAST_ACTIVATOR_VAR, SEQUENCE_OBJECT_SIGS, typed_already
 from script_convert.constants_falloutnv import FALLOUT_COMMAND_ALIASES, FALLOUT_UNMAPPED_ACTOR_VALUES
 from tes5_import.base.constants import mgef_family_keyword_name
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
@@ -45,7 +46,7 @@ from tes5_import.actors.confidence import (
 from tes5_import.dialogue.say_topics import flee_key
 from tes5_import.actors.disposition import (AGGRESSION_FACTION, DISPOSITION_FACTION,
                                             HOSTILE_FACTION)
-from script_convert.stat_access import actor_subject, attribute_call, kept_skill_call
+from script_convert.stat_access import actor_subject, attribute_call, custom_skill_call, kept_skill_call
 from script_convert.misc_stats import is_script_kept, misc_stat_global
 from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 
@@ -305,23 +306,27 @@ def say(ctx, call) -> str:
     """Say / SayTo -- speak a topic.  SayTo names the TARGET first, the topic second.
 
     Say is declared on ObjectReference, so its receiver is never promoted to
-    Actor.  A speak-as site (`Say <topic> <flag> <NPC> <flag>`) speaks through
-    the importer's voiced TACT and its one-action scene; the topic rides along
-    for the length fallback unless a script local shadows its name.
+    Actor.  A poll's Say of a topic its script waits on with SayToDone asks
+    until the line begins (SayUntilBegun).  A speak-as site (`Say <topic>
+    <flag> <NPC> <flag>`) speaks through the importer's voiced TACT and its
+    one-action scene; the topic rides along for the length fallback unless a
+    script local shadows its name.
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     parts = ctx.arg_srcs()
     n = 1 if (call.name == 'sayto' and len(parts) >= 2) else 0
+    name = parts[n].strip().split()[0] if len(parts) > n else ''
     topic = 'None'
-    if len(parts) > n:
-        topic = safe_property_name(parts[n].strip().split()[0])
-        ctx._mark_topic_property(parts[n].strip().split()[0])
+    if name:
+        topic = safe_property_name(name)
+        ctx._mark_topic_property(name)
 
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
     scene = ctx._say_speak_as(call.ref, parts, call.name)
     if not scene:
+        if name and ctx._say_may_block() and waits_on(ctx._tree.blocks if ctx._tree else (), name):
+            return f'TES4Polyfill.SayUntilBegun({ref}, {topic})'
         return f'{ref}.Say({topic})'
-    name = parts[n].strip().split()[0] if len(parts) > n else ''
     if name and ctx.sc.var_types.get(name.lower()):
         topic = 'None'
     wait = ', True' if ctx._say_may_block() else ''
@@ -1292,7 +1297,9 @@ def activate(ctx, call) -> str:
     TES4's optional trailing 0/1 is the "run the activate BLOCK" flag, and
     Papyrus spells its inverse as `abDefaultProcessingOnly`.  A bare
     `X.Activate` means X activates ITSELF (quest and stage scripts opening
-    secret walls, where there is no action ref at all).
+    secret walls, where there is no action ref at all). One handed to the
+    object's last activator goes out only once there is one.
+    See: docs/commentary/script_convert.md#last-activator
     """
     parts = [p for p in ctx.arg_srcs() if p.strip()]
     run_flag = '0'
@@ -1315,9 +1322,10 @@ def activate(ctx, call) -> str:
     target = f'{ref}.' if ref else ''
     if run_flag == '1' and ref and parts:
         return f'TES4Polyfill.ActivateScripted({ref}, {activator}, {owned_formlist(ctx, SCRIPTED_USES)})'
-    if run_flag == '1':
-        return f'{target}Activate({activator})'
-    return f'{target}Activate({activator}, true)'
+    line = f'{target}Activate({activator})' if run_flag == '1' else f'{target}Activate({activator}, true)'
+    if activator == LAST_ACTIVATOR_VAR:
+        return f'If {activator}\n    {line}\n  EndIf'
+    return line
 
 
 def _flag(src: str) -> str:
@@ -1424,18 +1432,47 @@ def place_at_me(ctx, call) -> str:
     return f'{ref}.PlaceAtMe({base}, {count})'
 
 
+@command('scaonactor', 'sca', 'stopcombatalarmonactor')
+def stop_combat_alarm_on(ctx, call) -> str:
+    """`SCAOnActor Player` with no receiver acts on the actor it names (FO3 door scripts)."""
+    if call.ref or not len(call):
+        return None
+    actor = call.arg(0)
+    return f'{actor if ctx.type_of(actor) == "Actor" else f"({actor} as Actor)"}.StopCombatAlarm()'
+
+
+@command('playsound3d')
+def play_sound_3d(ctx, call) -> str:
+    """A quest has no reference to play at, so a bare `PlaySound3D` there plays at the player (FO3 MS18)."""
+    if call.ref or not len(call) or ctx._self_reference(call.extends) != 'Self' or call.extends != 'Quest':
+        return None
+    ctx.sc.property_refs[call.source(0).strip()] = 'Sound'
+    return f'{call.arg(0)}.Play(Game.GetPlayer())'
+
+
+@command('sin', 'cos', 'tan')
+def trig(ctx, call) -> str:
+    """FO3/FNV `tan x 1` is the arc function (arctangent), `tan x 0` the plain one; OBSE's take one argument."""
+    if len(call) < 2:
+        return None
+    arc = 'a' if call.source(1).strip() == '1' else ''
+    return f'Math.{arc}{call.name}({call.arg(0)})'
+
+
 @command('dispel', 'dispelspell')
 def dispel(ctx, call) -> str:
     """Dispel -- remove an active spell.
 
-    An ENCHANTMENT operand has no Skyrim Spell behind it to dispel, so it
-    neutralises rather than binding a property that could never resolve.
+    An ENCHANTMENT or POTION operand (FO3's Stealth Boy) has no Skyrim Spell
+    behind it to dispel, so it neutralises rather than binding a property
+    that could never resolve.
     """
     if not len(call):
         return None
     raw = call.source(0).strip()
-    if _record_type(ctx, raw) == 'ENCH':
-        return ctx.note(f'Dispel {raw} names an enchantment, which has no '
+    kind = _record_type(ctx, raw)
+    if kind in ('ENCH', 'ALCH'):
+        return ctx.note(f'Dispel {raw} names a {kind} record, which has no '
                         f'Skyrim Spell to dispel')
     arg = call.arg(0)
     ctx.sc.property_refs[raw] = 'Spell'
@@ -1714,6 +1751,19 @@ def _set_aggression(ctx, call, subject: str, tier: str) -> str:
             f'{_disposition_factions(ctx)})')
 
 
+def _stat_access(ctx, call, raw: str) -> 'str | None':
+    """An attribute, a FO3/FNV custom skill, or a FO3/FNV value Skyrim lacks; None otherwise."""
+    if raw.lower() in PRIMARY_STATS:
+        return _attribute_access(ctx, call, raw)
+    custom = custom_skill_call(ctx, call, raw, _AV_PAPYRUS.get(call.name) == 'ModActorValue',
+                               call.name in _AV_PLAYER_ONLY)
+    if custom:
+        return custom
+    if raw.lower() in FALLOUT_UNMAPPED_ACTOR_VALUES:
+        return _unmapped_actor_value(ctx, call, raw)
+    return None
+
+
 @command(*sorted(ACTOR_VALUE_FUNCTIONS))
 def actor_value(ctx, call) -> str:
     """Get/Set/Mod ActorValue with the AV name quoted; attributes and kept skills through
@@ -1724,10 +1774,9 @@ def actor_value(ctx, call) -> str:
     if not len(call):
         return None
     raw = call.source(0).rstrip(',').strip('"\'')
-    if raw.lower() in PRIMARY_STATS:
-        return _attribute_access(ctx, call, raw)
-    if raw.lower() in FALLOUT_UNMAPPED_ACTOR_VALUES:
-        return _unmapped_actor_value(ctx, call, raw)
+    special = _stat_access(ctx, call, raw)
+    if special:
+        return special
     av = AV_ARGUMENT_NAMES.get(raw.lower(), raw)
     if av.lower() == 'confidence' and call.name in _AV_PAPYRUS:
         return _confidence(ctx, call)

@@ -102,6 +102,9 @@ _IDENT_RE = re.compile(r'[^\W\d][\w]*', re.UNICODE)
 # swallowing the next token.
 _NUMBER_RE = re.compile(r'(?:\d+\.\d*|\.\d+|\d+)')
 
+#: Space, tab and the control characters authored sources carry stray (FO3 dialogue results hold a DEL).
+_BLANK = frozenset(' \t\x7f') | frozenset(chr(c) for c in range(32) if chr(c) != '\n')
+
 
 
 def _number_or_ident(out: list, text: str, i: int, n: int,
@@ -152,7 +155,7 @@ def tokenize(source: str) -> list[Token]:
             line_start = i
             continue
 
-        if ch in ' \t':
+        if ch in _BLANK:
             i += 1
             continue
 

@@ -440,6 +440,14 @@ FalloutNV.esm census of `GetActorValue`/`GetBaseActorValue` conditions read:
 | Melee Weapons (38), Repair (39) | 16 | Fame, Infamy |
 | Variable01-10 (62-71) | 48 | resistances, or dropped |
 
+**Science, Explosives and the gun skills are custom skills (2026-11-29).** Science
+(40), Explosives (35), Guns / Small Guns (41), Big Guns (33) and Energy Weapons (34)
+become `GetFactionRank` on the skill's stat faction (`TES4SkillScience`,
+`TES4SkillExplosives`, `TES4SkillGuns`; `stat_factions.fallout_skill_faction`)
+on any subject, the player included: MorrowindRuntime holds the player's rank at
+the skill ([custom skills](tes_runtime_custom_skills.md)). The rows below for
+those values are only the fallback when no faction exists.
+
 The table maps a value to its Skyrim counterpart where one exists. The Fallout
 skills fold where converted content makes them: Guns, Energy Weapons and Big
 Guns to Archery (guns convert to crossbows), Melee Weapons to One-Handed (and
@@ -506,6 +514,35 @@ attributes have no Skyrim equivalent and drop (fail open); skills and shared
 derived values translate through `_TES4_AV_TO_TES5`. Race parameters translate
 to the Skyrim race the converted NPCs actually use (`_map_race_param`), except
 a plugin-authored race in `GetIsRace` (below).
+
+### <a id="authored-voice-types"></a>GetIsVoiceType names the voice type the importer wrote
+
+**Code:** `owned_records.FALLOUT_VTYP_BY_SOURCE`, `_convert_params` in
+`conditions.py`, `build_npc_to_vtyp_map` in `dialogue/converter.py`
+
+A FO3/FNV plugin's VTYP records are written under FormIDs derived from their
+EditorIDs (`create_vtyp_records`), not at their source FormIDs. NPC voices
+followed that move, but `GetIsVoiceType` (Fallout 427 -> Skyrim 426) went
+through the plain load-order remap and kept pointing at the source FormID,
+where nothing exists. Every such line was dead: Fallout 3's birth stalled at
+CG00 10 because Dad's first line, "Let's see... Are you a boy or a girl?"
+(INFO 0001F387, `GetIsVoiceType MaleUniqueDad && GetStage CG00 < 20`), never
+passed, with the correct MaleUniqueDad written on the NPC. The source FormID now
+maps to the written one, through the same map the NPC voices use. Authored
+voice-type conditions: Fallout3.esm 774 on 516 INFOs and 22 quests,
+FalloutNV.esm 16,982 on 2,880 INFOs and 18 quests. The same fix was found in
+the ThyMrMan fork.
+
+An authored voice type is also the line's **audience**
+(`conditions_falloutnv.authors_voice_type`, read by `has_audience_condition`
+and `groups._build_injected_ctdas`). Without that, the identity gate injected
+the topic's GetIsID list onto every such line: CG00's Mom ("Oh... Oh James...
+We did it... A son...", `GetIsVoiceType FemaleUniqueMom`) was gated to twelve
+other NPCs, Dad among them but not her, so she never spoke and the birth
+stopped at CG00 22. Such a line gets neither the GetIsID chain nor an injected
+voice chain; its own GetIsVoiceType is the gate, as in Fallout. Oblivion and
+Nehrim are untouched (no GetIsVoiceType source; `is_fallout_source` is false).
+Also from the ThyMrMan fork.
 
 ### <a id="plugin-authored-races"></a>GetIsRace on a plugin-authored race becomes a faction test
 
@@ -604,3 +641,20 @@ target identity test, 628 test "is the player" and stay as they were. 70 HELLO
 lines name another NPC and 31 test "not the player"; these can no longer reach
 the player. Three `GetIsClass` lines are unchanged. Tests:
 `tests/test_dialog.py::TestCTDAConversion::test_player_target_identity_is_settled`.
+
+## <a id="fallout-objective-conditions"></a>FO3/FNV objective conditions read mirror globals
+
+**Code:** `tes5_import/base/objectives_falloutnv.py`, `conditions._ctda_head`,
+`script_convert/commands_falloutnv.quest_native`
+
+FO3/FNV conditions test quest objectives (GetObjectiveCompleted 420, GetObjectiveDisplayed 421).
+Skyrim's condition list has no such function (its objective reads are Papyrus-only), so the
+importer dropped these CTDAs, and a line gated on an objective passed whenever its other
+conditions did. New Vegas: at VCG01 115 Doc's farewell force greet opened with "It's important
+that you're relaxed for this next test." (GREETING 00107223, gated on objective 40 not yet
+completed) instead of "Here. These are yours." (nv-17). As the ThyMrMan fork does, each objective
+state a condition of this plugin tests gets a global `TES4Obj<Done|Shown>_<quest>_<n>`
+(derive_formid by EditorID: new records, no existing id moves); the condition becomes
+`GetGlobalValue(global)` with the same comparison, and every converted SetObjectiveCompleted /
+SetObjectiveDisplayed of that objective also writes the global. CompleteAllObjectives does not
+write them yet.

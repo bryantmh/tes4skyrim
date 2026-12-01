@@ -19,7 +19,7 @@ from gen_ctda_param_types import parse_functions
 
 
 def build(fallout_pas: str, tes5_pas: str) -> tuple:
-    """({fallout index: (tes5 index, name)} for moved names, [(index, name)] absent)."""
+    """({fallout index: (tes5 index, name)} moved, [(index, name)] absent, every Fallout function name)."""
     fallout = parse_functions(open(fallout_pas, encoding='utf-8',
                                    errors='replace').read())
     tes5 = parse_functions(open(tes5_pas, encoding='utf-8',
@@ -32,10 +32,10 @@ def build(fallout_pas: str, tes5_pas: str) -> tuple:
             absent.append((idx, name))
         elif target != idx:
             moved[idx] = (target, name)
-    return moved, absent
+    return moved, absent, {name for name, _p in fallout.values()}
 
 
-def emit(moved: dict, absent: list, sources: str) -> str:
+def emit(moved: dict, absent: list, names: set, sources: str) -> str:
     """Render the generated Python module."""
     lines = [
         '"""FO3/FNV condition-function index reconciliation (GENERATED — do not edit).',
@@ -46,6 +46,8 @@ def emit(moved: dict, absent: list, sources: str) -> str:
         'name identically but number differently. FNV_FUNC_ABSENT: Fallout',
         'indices Skyrim has no function for (a reused slot counts as absent).',
         'Same-name same-index functions are omitted: they pass through unchanged.',
+        'FNV_FUNC_NAMES: every Fallout condition function\'s name, lowercased, for',
+        'the script converter (a bare one with no Papyrus spelling is inert).',
         '"""',
         '',
         'FNV_FUNC_REMAP = {',
@@ -55,6 +57,8 @@ def emit(moved: dict, absent: list, sources: str) -> str:
     lines += ['}', '', 'FNV_FUNC_ABSENT = frozenset({']
     for idx, name in absent:
         lines.append(f'    {idx},  # {name}')
+    lines += ['})', '', 'FNV_FUNC_NAMES = frozenset({']
+    lines += [f"    '{name}'," for name in sorted({n.lower() for n in names})]
     lines += ['})', '']
     return '\n'.join(lines)
 
@@ -68,10 +72,10 @@ def main():
     ap.add_argument('tes5_pas', help='path to wbDefinitionsTES5.pas')
     ap.add_argument('-o', '--out', help='write the generated module here')
     args = ap.parse_args()
-    moved, absent = build(args.fallout_pas, args.tes5_pas)
+    moved, absent, names = build(args.fallout_pas, args.tes5_pas)
     sources = ' and '.join(p.replace(chr(92), '/')
                            for p in (args.fallout_pas, args.tes5_pas))
-    text = emit(moved, absent, sources)
+    text = emit(moved, absent, names, sources)
     if args.out:
         with open(args.out, 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(text)

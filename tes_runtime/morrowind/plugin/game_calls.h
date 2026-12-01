@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace tesruntime::mw {
 
 // Resolves the natives and fills GameHooks. A native that does not resolve
@@ -24,6 +26,10 @@ void SetSpeakerRef(const char* actorId, void* ref);
 // See: docs/commentary/morrowind_runtime.md#ownership-globals
 namespace gamecalls {
 void ResetOwnerGates();
+
+// `actor`'s level in custom skill `key` (custom_skills.h): the player's own, an
+// NPC's stat faction rank; false when it has none or the skill is not this game's.
+bool ActorCustomSkill(void* actor, const std::string& key, float* out);
 }  // namespace gamecalls
 
 }  // namespace tesruntime::mw

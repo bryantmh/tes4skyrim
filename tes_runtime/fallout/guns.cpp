@@ -15,6 +15,8 @@
 #include "ids.h"
 #include "json.h"
 #include "log.h"
+#include "mines.h"
+#include "thrown.h"
 
 namespace tesruntime {
 
@@ -41,6 +43,8 @@ struct PendingGun {
     std::vector<PendingForm> ammo;
     std::string drySound;
     float sightFov = 0.0f;
+    bool thrown = false;
+    float fuse = 0.0f;
 };
 
 // The actor's active BShkbAnimationGraph, read the way tools/live/graph_vars.py
@@ -99,6 +103,8 @@ void LoadSidecar(const std::string& name, const Json& doc) {
         g.profile.attack = kv.second["attack"].asInt(-1);
         g.profile.clipSize = kv.second["clip_size"].asInt();
         g.profile.automatic = kv.second["auto"].asInt();
+        g.thrown = kv.second["thrown"].asInt() != 0;
+        g.fuse = static_cast<float>(kv.second["fuse"].asNumber());
         if (g.profile.attack < 0) g.profile.attack = 0;
         g.drySound = kv.second["dry_sound"].asString();
         g.sightFov = static_cast<float>(kv.second["sight_fov"].asNumber());
@@ -111,6 +117,7 @@ void LoadSidecar(const std::string& name, const Json& doc) {
         g_pending.push_back(std::move(g));
         ++n;
     }
+    LoadMineSidecar(doc["mines"]);
     Log("guns: %s: %d guns", name.c_str(), n);
 }
 
@@ -170,6 +177,8 @@ bool InstallGuns() {
     }
     const int a = PatchAllCalls(handType, reinterpret_cast<void*>(&HandTypeHook), "GetHandAnimType");
     const int b = PatchAllCalls(setVar, reinterpret_cast<void*>(&SetVarHook), "SetVariableInt");
+    InstallMines();
+    InstallThrown();
     return a > 0 && b > 0 && InstallFire();
 }
 
@@ -183,10 +192,12 @@ void ResolveGunForms() {
         for (const PendingForm& a : g.ammo) {
             if (void* f = FormFromFile(a.local, a.file)) ammo.push_back(f);
         }
-        RegisterGunAmmo(form, std::move(ammo), g.drySound, g.sightFov, g.profile.clipSize);
+        RegisterGunAmmo(form, std::move(ammo), g.drySound, g.sightFov, g.profile.clipSize,
+                        g.profile.automatic != 0, g.thrown, g.fuse);
         ++n;
     }
     Log("guns: %d of %zu guns resolved", n, g_pending.size());
+    ResolveMines();
 }
 
 // Applies `set(graph, name)` to every graph of the actor; the successes.

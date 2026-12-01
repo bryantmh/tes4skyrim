@@ -1314,8 +1314,8 @@ converter had set 0x04 on every package (`DEFAULT_INTERRUPT` 0x44, force-greets
 0xFEFF), and in the finale (run 60a, 29th) Martin spectated the endless Dagon fight
 instead of running his stage-30 force-greet `MQ16MartinAskPC`; the spectator GMSTs at
 0 did not stop it (another start path), and a runtime hook that refused converted
-actors only masked this. `build_pkdt` now drops the bit for non-Fallout sources (FNV
-authors its own). Finale replays without any hook: Martin's walk and greeting pass.
+actors only masked this. `build_pkdt` now drops the bit for non-Fallout sources (a Fallout
+package authors its own: [behavior flags](#fallout-behavior-flags)). Finale replays without any hook: Martin's walk and greeting pass.
 
 The same goes for 0x08 "Greet corpse behavior". MEASURED (1.6.1170): the dead-body
 reaction check 0x70ae90 calls 0x661f50(actor, 3), which reads bit 3 of the RUNNING
@@ -1327,3 +1327,79 @@ from vanilla, did. With the escort restart removed, Baurus (run 60, sewer replay
 MQ05BaurusOpenSewerDoor (0xFFFB), went to react to a rat the player killed by the
 wheel (lying 17 above the floor), and stood on type-25 package FF000EB8 for 3600 ticks
 ("Over here!"); `evp` ended it. `build_pkdt` drops 0x08 too.
+
+## <a id="fallout-behavior-flags"></a>A Fallout package keeps its authored speech flags
+
+**Code:** `tes4_export/record_types/package_falloutnv.py` (`PKDT.Behavior`),
+`tes5_import/packages/interrupt_falloutnv.py`
+
+A FO3 / FNV PKDT is 12 bytes; its u16 at +6 is the "Fallout Behavior Flags" (xEdit
+wbDefinitionsFO3 PACK): hellos to player, random conversations, observe combat, (bit 3,
+unnamed), reaction to player actions, friendly fire comments, aggro radius, idle chatter,
+avoid radiation. Bits 0-7 are Skyrim's PKDT interrupt flags bit for bit (xEdit
+wbPKDTInterruptFlags). The exporter had dropped the field, so every Fallout package got
+the TES4 default. The converter now takes the SPEECH bits (0x01 hellos, 0x02 random
+conversations, 0x10 reactions, 0x20 friendly fire comments, 0x80 idle chatter) as
+authored for every Fallout package, force greets and "operate an object" packages
+included; the combat bits (0x04, 0x08, 0x40) keep the converter's value, because in
+Skyrim they decide whether an actor on a package breaks off to fight (see the
+`DEFAULT_INTERRUPT` comment in converter.py) and taking FO3's 0000 there was not
+measured.
+
+Why it matters (Fallout 3 CG02, run fo3-52): `CG02AmataGreetPlayerBeginning` is a force
+greet gated `GetTalkedToPC == 0` and authored with behavior 0000 (no hellos). Written
+with 0xFEFF, Amata could bark her say-once HELLO "Wow, the Pip-Boy really makes you look
+all grown up." while walking up, Skyrim's GetTalkedToPC counts any line to the player
+(CK wiki), and her own force greet stopped being valid: the party stalled at stage 12
+whenever the hello timer beat the walk. Census, Fallout3.esm: 3,266 packages, 2,205
+author 0000, the rest set per package (447 read 0xCDCD = MSVC fill, which the game reads
+as set bits; the high byte is masked). Vanilla Skyrim: 190 of 302 ForceGreet-template
+packages leave the hello bit clear, 98 use 0000, so a silent force greet is legal.
+
+## <a id="fallout-object-types"></a>Fallout object types are their own enum
+
+**Code:** `tes5_import/packages/object_types.py`, `object_types_falloutnv.py`
+
+A package target or location of type "Object Type" stores an enum value, and each game
+numbers it differently (xEdit `wbObjectTypeEnum`): Oblivion has Apparatus at 2 and Soul
+Gems at 17; FO3/FNV have neither, put Ranged / Melee / NONE weapons at 21 / 22 / 23,
+call spells Actor Effects (24-27) and add Actors: Any (29 in the FO3 definition, 28 in
+FNV's). The importer read every source through Oblivion's table, so Fallout's 11
+Furniture became Flora, 18 Food became Keys and 12 Weapons became Furniture. Values in
+use: FO3 / FNV PACKs use 0, 5, 10, 11, 12, 13, 14, 17, 18, 21, 22, 23 and (FNV, once) 28.
+
+Seen in Fallout 3's CG03: the students' "find furniture within 350" packages
+(CG03AmataSitInClass, type 11) became a sandbox, so at test pace the students hopped
+desks, one sat at the player's chosen desk, and `CG03ClassroomTriggerSCRIPT` never saw
+the player seated (stage 50).
+
+## <a id="fallout-dialogue-packages"></a>FO3/FNV Dialogue packages become a ForceGreet
+
+**Code:** `tes5_import/packages/types_falloutnv.py`, `converter._pick_dialogue`
+
+FO3/FNV add package types TES4 lacks (Sandbox 12, Patrol 13, Guard 14, Dialogue 15, Use
+Weapon 16). A Dialogue package walks the actor to its location and talks to its target;
+its PKDD names the topic (none = the quest's own greeting) and whether it is a
+Conversation or a Say To. With no handler it sandboxed at its location, so New Vegas's
+Doc Mitchell stood silent at stage 115 (VCG01DocMitchellFarewellDialogueStart: a
+Conversation with the player, radius 420, at marker 00105BCF) and the farewell never came.
+A Conversation with the player is now Skyrim's ForceGreet (as the ThyMrMan fork does):
+wait location = the package's location, force-greet distance = PTDT.Count, topic = PKDD's
+(GREETING / HELLO = the owning quest's greeting, filled like Oblivion's). A Say To and a
+Dialogue with another actor become Skyrim's Say package or a
+[scene](tes5_import_dialogue.md#fallout-conversation-scenes); Patrol, Guard and Use Weapon
+are not ported yet.
+
+<a id="placed-player-conversation"></a>A Conversation with the player whose place is a
+placed reference (PLDT type 0) triggers only there: the ForceGreet's trigger location is the package's place, its radius
+widened by PTDT.Count. Vanilla's default trigger is "within 300 of the player", which fired
+at once wherever the speaker stood. Fallout 3's `CG02DadToInsideTargetRange` (stage 44,
+place = the range marker 000304DC) then had Dad say his away-from-the-range goodbye "Come on.
+We'll show you the place." every few seconds beside the player and never walk to the range,
+where his real greeting (`0001F9C9`, `GetDistance(000304DC) < 200`, sets 50) waits (test run
+21). With the place as the trigger he travels and sandboxes there (the template's wait
+branches) and greets once the player arrives. A package placed at its own current location (type 2, e.g.
+CG02AmataGreetPlayerBeginning) keeps the default trigger: limiting it to 150 around her start
+stopped Amata's stage-12 greeting (test run 22).
+
+<a id="forcegreet-walks-up-to-300"></a>

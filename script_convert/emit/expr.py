@@ -539,17 +539,7 @@ def _binop(conv, node: N.BinOp, extends: str) -> str:
     if fixed is not None:
         return fixed
 
-    # `GetDistance Player <= Player 500` -- Oblivion's parser reads the
-    # comparand as the trailing NUMBER and ignores the leading name, so the
-    # reference token is redundant.  The tree sees it as a Call (`Player 500`),
-    # which emitted `Player(500)` and failed to compile.  Only a bare name
-    # applied to a single numeric literal; anything else is a real call.
-    if (isinstance(right, N.Call) and len(right.args) == 1
-            and right.receiver is None
-            and isinstance(right.args[0], N.Literal)
-            and not right.args[0].is_string
-            and not conv._is_known_command(right.name)):
-        right = right.args[0]
+    right = _bare_comparand(conv, op, right)
 
     if op in ('==', '!='):
         # TES4's null test.  `ref == 0` must become `ref == None`, in either
@@ -587,6 +577,24 @@ def _binop(conv, node: N.BinOp, extends: str) -> str:
     if numeric is not None:
         return numeric
     return _plain_binop(conv, left, right, op, node, extends)
+
+
+def _bare_comparand(conv, op: str, right):
+    """A comparison's right side with a redundant leading name dropped (`GetDistance Player <= Player 500`).
+
+    Oblivion's parser reads such a comparand as its trailing NUMBER; the tree
+    sees `Player 500` as a call. Only a bare unknown name applied to one numeric
+    literal, and only under a comparison: under `||` / `&&` (`IsLimbGone 0 ||
+    IsLimbGone 1`) it is a real call, which must stay inert, not become its
+    argument.
+    """
+    if (op in _MIRROR_OP and isinstance(right, N.Call) and len(right.args) == 1
+            and right.receiver is None
+            and isinstance(right.args[0], N.Literal)
+            and not right.args[0].is_string
+            and not conv._is_known_command(right.name)):
+        return right.args[0]
+    return right
 
 
 def _plain_binop(conv, left, right, op: str, node: N.BinOp, extends: str) -> str:

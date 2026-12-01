@@ -992,6 +992,17 @@ class PluginWriter:
             self._top_groups[group_sig].append(record_bytes)
             self._record_count += 1
 
+    def patch_records(self, group_sig: str, patch) -> int:
+        """Replace each top-level `group_sig` record's bytes with `patch(bytes)`; returns how many changed."""
+        changed = 0
+        with self._lock:
+            blobs = self._top_groups.get(group_sig, [])
+            for i, blob in enumerate(blobs):
+                new = patch(blob) if blob[:4] != b'GRUP' else blob
+                changed += new != blob
+                blobs[i] = new
+        return changed
+
     def records_of(self, group_sig: str) -> list:
         """The packed top-level records added so far under `group_sig`."""
         return [b for b in self._top_groups.get(group_sig, ()) if b[:4] != b'GRUP']

@@ -41,4 +41,12 @@ void RescorePickBuffs(int attribute, float delta);
 // off. Game thread, out in the world.
 void HoldAttributeBuffs();
 
+// Moves the player's Skyrim `value` by what `target` gained or lost since the
+// last hold, remembering what is held under `owner` in the co-save.
+void HoldPlayerValue(const char* owner, const char* value, float target);
+
+// The same, held on the value's permanent modifier: for DamageResist, whose
+// base a write does not keep (`setav` reads back 0, `modav` holds).
+void HoldPlayerModifier(const char* owner, const char* value, float target);
+
 }  // namespace tesruntime::mw

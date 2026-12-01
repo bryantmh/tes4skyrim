@@ -45,6 +45,9 @@ using FixedStringDtorFn = void (*)(void* self);
 using GetFormFromFileFn = void* (*)(void* vm, std::uint32_t stack, void* tag,
                                     std::int32_t formID, void* fileName);
 using LookupFormFn = void* (*)(std::uint32_t formID);
+// Sound.Play (a member: the SNDR is `self`) and the global Sound.StopInstance.
+using SoundPlayFn = std::int32_t (*)(void* vm, std::uint32_t stack, void* sound, void* source);
+using SoundStopFn = void (*)(void* vm, std::uint32_t stack, void* tag, std::int32_t instance);
 
 // A BSFixedString built and torn down by the engine's own constructor and
 // destructor, so the interned pool is never touched by hand.
@@ -61,6 +64,8 @@ struct EngineApi {
     FixedStringDtorFn fixedStringDtor = nullptr;
     GetFormFromFileFn getFormFromFile = nullptr;
     LookupFormFn      lookupForm = nullptr;
+    SoundPlayFn       soundPlay = nullptr;
+    SoundStopFn       soundStop = nullptr;
     void*             vm = nullptr;
     SKSETaskInterface* task = nullptr;
 };
@@ -73,6 +78,13 @@ bool ResolveEngine();
 
 // The form (`local`, `file`) names in the running load order, or null.
 void* FormFromFile(std::uint32_t local, const std::string& file);
+
+// Plays SNDR `sound` from `source`: the playback instance, 0 when it did not
+// start. Main thread.
+std::int32_t PlaySoundForm(void* sound, void* source);
+
+// Stops a playback instance PlaySoundForm returned; 0 is ignored.
+void StopSoundInstance(std::int32_t instance);
 
 // A ref's world translate as three floats (false when it has no 3D).
 bool RefPosition(void* ref, float* out);

@@ -12,6 +12,7 @@ import re
 from collections import defaultdict
 
 from ..base.text_reader import info_result_script
+from ..packages.scripts_falloutnv import package_texts
 from ..record_types.common import get_formid, get_str
 from .say_morrowind import say_topic_fids
 
@@ -30,6 +31,9 @@ SAY_TOPIC_DISPOSITIONS: dict = {}
 #: Disposition of a script-spoken topic the engine also fires: only identity RunOn=Target tests drop.
 ENGINE_TARGET = ('target', None)
 
+#: Disposition of a topic only FO3/FNV Dialogue packages speak: its Say package names the target, tests stay.
+PACKAGE_TARGET = ('keep', None)
+
 #: build_force_greet_slots' answer for the plugin being imported.
 FORCE_GREET_SLOTS: dict = {}
 
@@ -46,17 +50,16 @@ _FLEE_RE = re.compile(r'^\s*(?:"?\w+"?\s*\.\s*)?(?:forceflee|flee)\b'
 
 def build_say_topic_dispositions(by_type: dict,
                                  engine_fired: frozenset = frozenset()) -> dict:
-    """raw24 DIAL fid -> ('ref', fid), ('drop', None) or ENGINE_TARGET per script-driven topic.
+    """raw24 DIAL fid -> ('ref', fid), ('drop', None), ENGINE_TARGET or PACKAGE_TARGET per spoken topic.
 
-    A topic whose call sites name ONE target has its RunOn=Target conditions
-    retargeted onto that reference; mixed or unresolvable targets drop them,
-    as does a Morrowind `Say` topic, which has no target at all.  A dropping
-    topic in `engine_fired` (raw24 fids of engine barks) drops only identity
-    tests: the engine supplies its real target for the rest.
+    Script call sites naming ONE target retarget RunOn=Target tests onto it;
+    mixed or no targets drop them. A dropping engine bark (`engine_fired`)
+    drops only identity tests. A topic only Dialogue packages speak keeps them.
     See: docs/commentary/tes5_import_dialogue.md#engine-fired-say-topics
+    See: docs/commentary/tes5_import_dialogue.md#package-spoken-topics-keep-their-target
     """
-    votes = _scan_say_votes(collect_script_texts(by_type),
-                            *_index_say_targets(by_type))
+    targets = _index_say_targets(by_type)
+    votes = _scan_say_votes(collect_script_texts(by_type, dialogue=False), *targets)
     out = dict.fromkeys(say_topic_fids(by_type), ('drop', None))
     for dfid, tgts in votes.items():
         real = {t for t in tgts if t is not None}
@@ -64,13 +67,16 @@ def build_say_topic_dispositions(by_type: dict,
     for dfid in engine_fired & out.keys():
         if out[dfid][0] == 'drop':
             out[dfid] = ENGINE_TARGET
+    for dfid in _scan_say_votes(package_texts(by_type, sections=False), *targets):
+        out.setdefault(dfid, PACKAGE_TARGET)
     return out
 
 
-def collect_script_texts(by_type: dict) -> list:
-    """Every script body that can hold a call site: SCPT sources, INFO result
-    scripts, and each QUST stage log's result script, in that order."""
+def collect_script_texts(by_type: dict, dialogue: bool = True) -> list:
+    """Every script body that can hold a call site: SCPT sources, INFO result scripts, FO3/FNV package
+    sections and (with `dialogue`) Dialogue topics, and each QUST stage log's result script."""
     texts = [get_str(r, 'SCTX') or '' for r in by_type.get('SCPT', [])]
+    texts += package_texts(by_type, dialogue=dialogue)
     for r in by_type.get('INFO', []):
         texts.append(info_result_script(r))
     for r in by_type.get('QUST', []):

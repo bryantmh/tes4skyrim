@@ -38,7 +38,7 @@ from .text_reader import (get_formid_index_offset,
                           remap_formid, unescape_value)
 from .writer import (pack_record, pack_string_subrecord, pack_subrecord,
                      pack_uint32_subrecord)
-from .constants import ENGINE_GLOBAL_FORMIDS
+from .constants import ENGINE_GLOBAL_FORMIDS, FALLOUT_BASE_TYPES
 from .equivalents import (DEFAULT_RACE, RACE_MAP,
                                TES4_ITEM_FORMID_TO_SKYRIM,
                                TES4_RACE_FID_TO_EDID)
@@ -64,7 +64,7 @@ _PLAYER_BASE_FID = 0x07
 SCRIPTABLE_TYPES = {
     'ACTI', 'FLOR', 'CONT', 'DOOR', 'FURN', 'MISC', 'KEYM', 'LIGH',
     'STAT', 'BOOK', 'WEAP', 'ARMO', 'CLOT', 'AMMO', 'INGR', 'ALCH',
-    'APPA', 'SLGM', 'SGST', 'SBSP', 'NPC_', 'CREA',
+    'APPA', 'SLGM', 'SGST', 'SBSP', 'NPC_', 'CREA', 'TACT', 'TERM',
 }
 
 # Output (TES5) signatures whose xEdit record definition actually lists a VMAD
@@ -384,7 +384,7 @@ def build_object_script_plan(by_type: dict, xref, fid_to_edid: dict,
 def _vmad_signatures() -> list:
     """The SCRIPTABLE_TYPES whose Skyrim output record defines a VMAD."""
     return sorted(sig for sig in SCRIPTABLE_TYPES
-                  if TYPE_MAP.get(sig, sig) in VMAD_SUPPORTED_OUTPUT_TYPES)
+                  if (TYPE_MAP.get(sig) or FALLOUT_BASE_TYPES.get(sig, sig)) in VMAD_SUPPORTED_OUTPUT_TYPES)
 
 
 def _plan_record(sig: str, rec: dict) -> int:

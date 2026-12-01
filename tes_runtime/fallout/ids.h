@@ -77,7 +77,53 @@ constexpr std::uint64_t kPlayerSingleton = 403521;
 // each read off its registration site's function pointer
 // (docs/commentary/tes_runtime_guns.md#ammo-restriction).
 constexpr std::uint64_t kEquipItemNative = 54661;
+// Actor.UnequipItem(form, preventEquip, silent), the same shape.
+constexpr std::uint64_t kUnequipItemNative = 54774;
 constexpr std::uint64_t kGetItemCountNative = 56173;
+// Projectile::Launch(handle* out, LaunchData&) (0x7e46c0 on 1.6.1170), the call
+// TESObjectWEAP::Fire makes at +0xe60. An alt-trigger projectile counts its float
+// at +0x1a8 down each update and explodes at 0 (0x7ed986); the float there is
+// the "not counting" sentinel until something arms it.
+// See: docs/commentary/tes_runtime_guns.md#thrown
+constexpr std::uint64_t kProjectileLaunch = 44108;
+constexpr std::size_t kOffProjectileCountdown = 0x1a8;
+constexpr std::size_t kOffProjectileBeep = 0x1ac;
+// A thrown round's flight (docs/commentary/tes_runtime_guns.md#flight): Skyrim's
+// GrenadeProjectile never moves itself, so its 3D gets the sequence the engine runs
+// when an arrow drops (0x7df504..0x7df5af): 77867 (3D, true, true), SetMotionType
+// 77866 (3D, 1 dynamic, true, true, true), 77875 (3D, true, true, false) and
+// SetLinearVelocity 26008 (3D, game-unit velocity, true), after TESObjectREFR::InitHavok
+// 19718 puts the body in the cell's world; the round's velocity sits at +0x104.
+constexpr std::uint64_t kRefInitHavok = 19718;
+constexpr std::uint64_t kNodeHavokFlag = 77867;
+constexpr std::uint64_t kNodeSetMotionType = 77866;
+constexpr std::uint64_t kNodeHavokEnable = 77875;
+constexpr std::uint64_t kNodeSetLinearVelocity = 26008;
+constexpr std::size_t kOffProjectileVelocity = 0x104;
+constexpr std::uint32_t kMotionDynamic = 1;
+// The mine trigger (docs/commentary/tes_runtime_guns.md#mines): the proximity
+// check (0x7edef0) the projectile update calls, which arms +0x1a8 on an actor in
+// range; BGSProjectile proximity (+0xa4) and timer (+0xa8); the round's shooter
+// handle (+0x128); the ProcessLists singleton, high actor handles at +0x30, count +0x40.
+constexpr std::uint64_t kProjectileProximityCheck = 44217;
+constexpr std::size_t kOffProjectileProximity = 0xa4;
+constexpr std::size_t kOffProjectileTimer = 0xa8;
+constexpr std::size_t kOffProjectileShooter = 0x128;
+constexpr std::uint64_t kProcessListsSingleton = 400315;
+constexpr std::size_t kOffHighActorHandles = 0x30;
+constexpr std::size_t kOffHighActorCount = 0x40;
+// Papyrus natives the trigger calls as (vm, stack, self, ...): Actor.IsDead,
+// GetFactionReaction(other) -> 0 Neutral 1 Enemy 2 Ally 3 Friend, IsChild,
+// IsFlying, IsGhost, Cell.IsInterior.
+constexpr std::uint64_t kActorIsDeadNative = 54705;
+constexpr std::uint64_t kActorFactionReactionNative = 54687;
+constexpr std::uint64_t kActorIsChildNative = 54936;
+constexpr std::uint64_t kActorIsFlyingNative = 54940;
+constexpr std::uint64_t kActorIsGhostNative = 54942;
+constexpr std::uint64_t kCellIsInteriorNative = 56056;
+// TESObjectREFR position triple and parent cell.
+constexpr std::size_t kOffRefPosition = 0x54;
+constexpr std::size_t kOffRefCell = 0x60;
 
 // The camera FOV path the console `fov` command takes (0x32ed80):
 // PlayerCamera singleton (0x2f59608), the render camera state pointer
@@ -153,5 +199,21 @@ constexpr std::uint64_t kDismemberSkinRtti = 410521;
 constexpr std::uint64_t kPlaceAtMe = 56203;
 constexpr std::uint64_t kSetPosition = 56234;
 constexpr std::uint64_t kApplyHavokImpulse = 56147;
+
+// ---------------------------------------------------------------------------
+// The terminal screen (terminal.cpp)
+// ---------------------------------------------------------------------------
+
+// TESCondition::IsTrue(this, TESObjectREFR* subject, TESObjectREFR* target)
+// (0x49f8f0 on 1.6.1170). Message.Show's native (0xa01620) walks the message's
+// button list from +0x50 (BSSimpleList nodes {item, next}) and calls this on
+// each button's conditions at +8 with the player as subject.
+// See: docs/commentary/tes_runtime_terminals.md#conditions
+constexpr std::uint64_t kConditionIsTrue = 29888;
+constexpr std::size_t kOffMessageButtons = 0x50;
+constexpr std::size_t kOffButtonConditions = 0x8;
+
+// TESObjectREFR's base object.
+constexpr std::size_t kOffRefBase = 0x40;
 
 }  // namespace tesruntime::ids

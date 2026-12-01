@@ -238,6 +238,17 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
 - Then `tfc` frees the camera where it stands, and `player.setpos x ...` / `player.setangle z ...` put the
   player in front of it, facing it. A first-person player stays invisible in front of a `tfc` camera.
 
+### <a id="attack-button"></a>The attack button: a real click, not `player.sae`
+
+`player.sae TES4GunFire` sends a graph event and skips the input path: no action dispatcher, no
+`ActionRightRelease`, none of the hooks on them. A click bug (a release arriving early, a held button,
+a double click) cannot show that way. `python tools/live/attack_button.py --instance N [--hold s]
+[--taps n] [--gap s]` builds a `ButtonEvent` for the "Right Attack/Block" user event in game memory and
+hands it to PlayerControls' own `AttackBlockHandler::ProcessButton`: one press, a held frame every
+1/30 s while `--hold` lasts, one release. The chain and offsets are in the tool's docstring. Measured on
+Fallout 3's `MQ04Mine` (automatic): a 0.15 s tap and a 3.5 s hold each played exactly what a mouse does
+in the user's log (`ActionRightAttack`, then `ActionRightRelease`).
+
 ## <a id="mwscript-cases"></a>MWScript opcode cases
 
 ```bash
@@ -474,7 +485,12 @@ FormIDs:
   keep the low 24 bits: all 8,003 named ACHR/REFR in Oblivion.esm do;
 - quests and globals stay names, which the console resolves. A TES4 name
   that Skyrim.esm already uses carries a `TES4` prefix (`MQ00` becomes
-  `TES4MQ00`), and the harness tries both.
+  `TES4MQ00`), and the harness tries both;
+- a token written `#<token>` goes to the console as written, for a Skyrim
+  FormID the source plugin also uses (`player.cast #0001C789 0007674B`:
+  Skyrim's Firebolt at an FO3 target; Fallout3.esm has a REFR 0001C789).
+  The `console` step sends its line untranslated, so a case that names
+  converted records uses `run`.
 
 Measured against the export: every ACHR, NPC_, QUST and REFR EditorID in
 Oblivion.esm (10,875) and Nehrim.esm (6,645) resolves. Each case's line also
@@ -578,6 +594,21 @@ came up over his 9.82 s line.
   too, and a step the player takes (`ask`, `button`) puts the harness's own
   delay into it.
 
+### <a id="guarded-run-lines"></a>Guarded `run` lines: `when <condition>: <line>`
+
+A `run` line written `when <condition>: <console line>` runs only while the condition
+holds (same grammar as `until`, ` || ` included); otherwise it is logged as skipped and
+the step goes on. It is for a player choice the case cannot know in advance. Fallout 3's
+G.O.A.T. (CG03): five classmates take five of six desks through "any furniture" packages,
+and the player sits at the one left free. Activating a desk while already seated makes the
+player get up, so each try is its own `run` with a wait between:
+
+```
+run
+when player.GetSitting == 0: 0002B5C8.activate player
+wait 60
+```
+
 ### <a id="failure-snapshot"></a>Failure snapshot
 
 **Code:** `tools/live/fail_snapshot.py`, called from `test_instance.tes4_game`.
@@ -618,9 +649,38 @@ faults as the call returns to a request the harness side already gave up
 (`main thread: task faulted, code C0000005 at TESGameBridge.dll+0x8d0a`, runs
 17b, 17c) and the next request answers with an error; `ready_after_load`
 keeps asking until the game answers. The fault itself is a bridge defect that
-is still open. A bridge that never connects, or any other
+is still open.
+
+The prompt's button is the game id (6 Mojave, 7 Capital Wasteland), and
+`answer_selector` clicks it on each box that opens until `sqv TESGSGameSelect`
+reads that `ChosenGame`, then OK on the rest until 5 s pass with none open. A
+converted game's Start Game Enabled quests can open their own boxes beside the
+prompt: FalloutNV.esm's four pre-order pack quests do (`VPreorder*`, "<Pack>
+items added to inventory."). With one click on whichever box was on top, New
+Vegas runs 4, 8 and 9 put the game id on a pack box and the case's later
+`button 0` on the prompt, and Skyrim's Helgen opening started (`ChosenGame` 0,
+`HasRun` true). A wait before the click did not help (run 9, 4 s). The OK
+clicks after the choice take only one-button boxes (`box_buttons` reads the
+engine's box queue): Fallout 3's own "Boy / Girl" box comes up about 4 s into
+CG00, inside the quiet window, and was answered Boy by the harness, so the
+case's `button 0` found no box. A box with a choice ends the start-up answers. A bridge
+that never connects, or any other
 bridge error before the cases start, leaves a `nostart_*` dump in
 `temp/crash/`.
+
+### <a id="a-movie-is-not-a-hang"></a>A movie is not a hang
+
+Skyrim's `Game.PlayBink` freezes the main thread, Papyrus and the bridge until
+the movie ends (measured in the Oblivion finale run: 58 s wall clock, 0.06 s of
+`GetCurrentRealTime`). New Vegas plays `FNVIntro.bik` and two logo movies from
+`VCG00` at New Game, so the runtime log went quiet for over 60 s, no console
+line was answered, and `wait_results` called the game hung and killed it
+(`temp/crash/hang_1126_101411.txt`: main thread in Address Library id 55488 +
+0x63 = `Game.PlayBink`). Before calling a quiet game hung, `playing_movie`
+now walks only the main thread's stack (`crash_capture.main_thread_rvas`, cdb
+`-pv`, no dump) and keeps waiting while a frame lies in `Game.PlayBink`. The
+run's own `--timeout` still bounds a movie that never ends.
+
 
 ### <a id="drafting-a-case"></a>Drafting a case
 

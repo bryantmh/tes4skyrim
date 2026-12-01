@@ -23,6 +23,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
@@ -214,8 +215,16 @@ float AttributeEffect(const std::string& actor, int tes3Index) {
     return found->second[tes3Index];
 }
 
+// A hit with a weapon that trains a custom skill pays that skill instead.
+// See: docs/commentary/tes_runtime_custom_skills.md#engine-facts-161170
 void AdvanceSkillHook(void* player, std::uint32_t skill, float points, void* form,
                       std::uint32_t unk) {
+    CustomSkill custom;
+    if (WeaponTrainsSkill(form, skill, &custom) && CustomSkillActive(custom)) {
+        // Explosives trains from its blasts' hits (NoteSkillHit), so its impact pays nothing twice.
+        if (custom != CustomSkill::Explosives) UseCustomSkill(custom, points);
+        return;
+    }
     if (SkillCapped(static_cast<int>(skill))) return;
     g_advanceSkill(player, skill, points, form, unk);
 }
@@ -255,6 +264,31 @@ bool LevelProgress(float* points, float* most) {
     std::memcpy(points, data + ids::kLevelPoints, sizeof(float));
     std::memcpy(most, data + ids::kLevelPoints + sizeof(float), sizeof(float));
     return *most > 0.0f;
+}
+
+// A custom skill's point: Skyrim's notice, sSkillIncreased with its name and
+// level, then level * fXPPerSkillRank on the level bar, as
+// PlayerSkills::AdvanceSkill does for its own skills.
+void CustomSkillIncreased(const std::string& name, int level) {
+    RunOnGameThread([name, level]() {
+        const float* format = GameSettingFloat("sSkillIncreased");
+        const char* text = format ? *reinterpret_cast<const char* const*>(format) : nullptr;
+        char line[200];
+        std::snprintf(line, sizeof(line), text && *text ? text : "%s increased to %d", name.c_str(), level);
+        ShowSkillIncreased(line);
+        const float* rank = GameSettingFloat("fXPPerSkillRank");
+        auto* data = const_cast<std::uint8_t*>(SkillData());
+        if (!data || !rank) return;
+        float points = 0.0f;
+        std::memcpy(&points, data + ids::kLevelPoints, sizeof(float));
+        points += static_cast<float>(level) * *rank;
+        std::memcpy(data + ids::kLevelPoints, &points, sizeof(float));
+    });
+}
+
+float GameFloat(const char* name, float fallback) {
+    const float* value = GameSettingFloat(name);
+    return value ? *value : fallback;
 }
 
 void FillLevelProgress() {
@@ -384,7 +418,11 @@ void InstallAttributeCalls(GameHooks& hooks) {
     hooks.levelProgress = LevelProgress;
     hooks.fillLevelProgress = FillLevelProgress;
     hooks.syncAttributeGlobals = SyncAttributeGlobals;
+    hooks.customSkillIncreased = CustomSkillIncreased;
+    hooks.gameFloat = GameFloat;
+    hooks.tickCustomSkills = TickCustomSkills;
     InstallSkillCap();
+    InstallSkillCalls();
 }
 
 }  // namespace gamecalls

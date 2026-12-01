@@ -35,12 +35,13 @@ from tes5_import.base.conditions import (
     needs_origin_gate,
     order_condition_groups,
     read_getisid_fids,
+    required_speaker_ids,
     set_whole_day_global,
 )
 from tes5_import.base.owned_records import _source_counts_whole_days
 from tes5_import.dialogue.converter import DIAL_TYPE_COMBAT, DIAL_TYPE_CONVERSATION, DIAL_TYPE_DETECTION, DIAL_TYPE_MISC, DIAL_TYPE_PERSUASION, DIAL_TYPE_SERVICE, DIAL_TYPE_TOPIC, _EDID_SUBTYPE, classify_topic, convert_DIAL, convert_INFO, make_dlbr, make_dlvw, should_skip_dial
 from tes5_import.dialogue.groups import build_dialog_groups
-from tes5_import.dialogue.say_topics import ENGINE_TARGET, build_say_topic_dispositions
+from tes5_import.dialogue.say_topics import ENGINE_TARGET, PACKAGE_TARGET, build_say_topic_dispositions
 from tes5_import.dialogue.quest import (convert_QUST,
                                         set_assigned_var_names)
 from tes5_import.base.tes5_reader import records
@@ -1306,6 +1307,27 @@ class TestFalloutConditions:
     def test_short_ctda_stays_tes4_for_a_tes4_source(self):
         """Without a Fallout source a 24-byte CTDA is TES4's: 43 is no actor value there."""
         assert convert_ctda(_tes4_ctda(func=14, p1=43), offset=1) is None
+
+    def test_run_on_field_marks_a_speaker_test_as_the_targets(self):
+        """CG02 'Here we are!': GetIsID Dad on the subject, GetIsID player with Run On 1 on the target.
+
+        See: docs/commentary/tes5_import_dialogue.md#fallout-run-on-target
+        """
+        rec = {'Condition[0].Raw': '000000000000803f48000000cffd0200000000000000000000000000',
+               'Condition[1].Raw': '000000000000803f4800000007000000000000000100000000000000'}
+        assert required_speaker_ids(rec) == {0x2FDCF}
+        assert required_speaker_ids(rec, on_target=True) == {0x7}
+
+    def test_topic_only_a_dialogue_package_speaks_keeps_its_target(self):
+        """A Dialogue package's topic keeps its target tests; a script's SayTo still decides.
+
+        See: docs/commentary/tes5_import_dialogue.md#package-spoken-topics-keep-their-target
+        """
+        by_type = {'DIAL': [{'FormID': '000304E5', 'EditorID': 'CG02ButchTalk'}],
+                   'PACK': [{'PKDT.Type': '15', 'PKDD.Topic': '000304E5', 'PTDT.Target': '00000014'}]}
+        assert build_say_topic_dispositions(by_type) == {0x304E5: PACKAGE_TARGET}
+        by_type['SCPT'] = [{'SCTX': 'begin GameMode\n\tSay CG02ButchTalk\nend'}]
+        assert build_say_topic_dispositions(by_type) == {0x304E5: ('drop', None)}
 
 
 # ---------------------------------------------------------------------------
@@ -2887,3 +2909,10 @@ def test_said_once_greeting_retires_only_at_the_end_of_its_chain():
     out = _said_once_reveals(infos, dials, lambda d: False, lambda edid, kind: (None, None, None, False))
     gname = said_once_global(0x03C93C)
     assert {f for f, gs in out.items() if gname in gs} == {0x03C93C, 0x03E8F7, 0x03E8F9}
+
+
+def test_fallout_prompt_is_the_info_rnam():
+    """A FO3/FNV INFO's Prompt becomes the Skyrim INFO's RNAM; an INFO with none writes nothing."""
+    from tes5_import.dialogue import converter
+    assert converter._info_prompt({'RNAM': 'Sure, I can help.'}) == b'RNAM' + struct.pack('<H', 18) + b'Sure, I can help.\x00'
+    assert converter._info_prompt({}) == b''

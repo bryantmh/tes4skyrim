@@ -14,6 +14,7 @@ from tes5_import.base.conditions import (
     convert_ctda_list_with_strings,
     papyrus_var_name,
 )
+from tes5_import.record_types import world_falloutnv
 from tes5_import.packages.aliases import PackagePlan, build_script_var_map
 from tes5_import.packages.converter import (
     PackContext,
@@ -633,6 +634,41 @@ def test_an_armed_force_greet_drops_once_per_day():
     armed.done_latches[0x00001000] = (b'', b'CTDA')
     assert _pkdt_flags(rec, PackContext()) & 0x400
     assert not _pkdt_flags(rec, armed) & 0x400
+
+
+def _pkdt_interrupt(rec: dict) -> int:
+    """The PKDT interrupt flags convert_PACK writes for `rec`."""
+    return struct.unpack_from('<H', _first(_subrecords(convert_PACK(rec, PackContext())), 'PKDT'), 8)[0]
+
+
+def test_a_fallout_package_writes_its_authored_behavior_flags(monkeypatch):
+    """CG02AmataGreetPlayerBeginning (behavior 0000) allows no speech; combat bits and TES4 stay as before.
+
+    See: docs/commentary/tes5_import_package.md#fallout-behavior-flags
+    """
+    fields = {'PKDT.Flags': 4096, 'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 150}
+    assert _pkdt_interrupt(_pack(0, **fields)) == 0xFEF3
+    monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+    assert _pkdt_interrupt(_pack(0, **fields, **{'PKDT.Behavior': 0})) == 0xFE4C
+    assert _pkdt_interrupt(_pack(6, **{'PKDT.Behavior': 0xCD03})) == 0x47
+
+
+def _conversation_locations(ltype: int, monkeypatch) -> list:
+    """(type, place, radius) of each location input CG02DadToInsideTargetRange writes, its PLDT type set to `ltype`."""
+    monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+    rec = _pack(15, **{'PKDT.Flags': 4096, 'PLDT.Type': ltype, 'PLDT.Location': '000304DC', 'PLDT.Radius': 0,
+                       'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 150,
+                       'PKDD.Topic': '00000000', 'PKDD.Type': 'Conversation'})
+    return [struct.unpack('<iIi', d) for s, d in _subrecords(convert_PACK(rec, PackContext())) if s == 'PLDT']
+
+
+def test_a_player_conversation_placed_at_a_reference_triggers_near_it(monkeypatch):
+    """At a reference: trigger within radius + reach of it; another location type keeps the default.
+
+    See: docs/commentary/tes5_import_package.md#placed-player-conversation
+    """
+    assert _conversation_locations(0, monkeypatch)[:2] == [(0, 0x304DC, 0), (0, 0x304DC, 150)]
+    assert _conversation_locations(2, monkeypatch)[1] == (2, 0, 1000)
 
 
 def _vmad(record: bytes) -> bytes:

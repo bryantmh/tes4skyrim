@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "addresses.h"
@@ -17,6 +18,8 @@
 #include "ids.h"
 #include "log.h"
 #include "paths.h"
+#include "ref_handle.h"
+#include "thrown.h"
 #include "zoom.h"
 
 namespace tesruntime {
@@ -29,9 +32,12 @@ constexpr std::size_t kGraphHolderOffset = 0x38;  // IAnimationGraphManagerHolde
 constexpr std::size_t kActorProcess = 0xf8;       // AIProcess*
 constexpr std::size_t kVtGetCurrentAmmo = 0x4f0 / 8;
 constexpr std::size_t kVtNotifyGraph = 1;
+constexpr std::size_t kVtRemoveItem = 0x2b0 / 8;  // TESObjectREFR::RemoveItem
+constexpr std::int32_t kRemoveReasonRemove = 0;
 
 constexpr std::size_t kNodeFlags = 0xf4;          // NiAVObject::flags; bit 0 = hidden
 constexpr std::uint32_t kNodeHidden = 1;
+constexpr std::size_t kNodeName = 0x10;            // NiObjectNET::name (BSFixedString)
 constexpr std::size_t kEventTag = 0;              // BSAnimationGraphEvent::tag; holder at +8, payload +0x10
 constexpr std::size_t kActionActor = 8;           // ActorActionData::actor
 constexpr std::size_t kActionForm = 0x18;         // ActorActionData::action (BGSAction*)
@@ -48,17 +54,25 @@ using ProcessEventFn = int (*)(void* sink, void* evn, void* src);
 using NotifyGraphFn = bool (*)(void* holder, void* eventName);
 using EquipFn = void (*)(void* vm, std::uint32_t stack, void* actor, void* form, bool a, bool b);
 using CountFn = int (*)(void* vm, std::uint32_t stack, void* ref, void* form);
+using RemoveItemFn = std::uint32_t* (*)(void* ref, std::uint32_t* dropped, void* item, std::int32_t count,
+                                        std::int32_t reason, void* extra, void* moveTo, const float* at,
+                                        const float* angle);
 using ActionFn = std::int64_t (*)(void* a, void* action, std::int64_t c, std::int64_t d);
 using ObjectByNameFn = void* (*)(void* root, void** name, bool recurse);
 using FiringNodeFn = void* (*)(void* process, void** holder);
+using LaunchFn = std::uint32_t* (*)(std::uint32_t* out, void* launchData);
 
-// A resolved gun: the rounds it loads, its no-ammo sound, its sight FOV,
-// its magazine size.
+// A resolved gun: its form, the rounds it loads, its no-ammo sound, its sight
+// FOV, its magazine size, and whether it is thrown (it spends itself).
 struct Gun {
+    void* form = nullptr;
     std::vector<void*> ammo;
     std::unique_ptr<FixedString> dry;
     float sightFov = 0.0f;
     int clipSize = 0;
+    bool automatic = false;
+    bool thrown = false;
+    float fuse = 0.0f;
 };
 
 // The event as the engine hands it to a sink.
@@ -71,21 +85,29 @@ struct GraphEvent {
 FireFn         g_fire = nullptr;
 EquippedFn     g_equipped = nullptr;
 EquipFn        g_equip = nullptr;
+EquipFn        g_unequip = nullptr;
+// Every converted gun's rounds: converted as bolts, so a vanilla crossbow would load them too.
+std::unordered_set<void*> g_rounds;
 CountFn        g_count = nullptr;
 ActionFn       g_origAction = nullptr;
 ObjectByNameFn g_objectByName = nullptr;
 FiringNodeFn   g_origFiringNode = nullptr;
+LaunchFn       g_origLaunch = nullptr;
+// The handle of the projectile launched while a thrown round is being fired; 0 otherwise.
+bool           g_catchLaunch = false;
+std::uint32_t  g_caught = 0;
 ProcessEventFn g_origProcessEvent[2] = {nullptr, nullptr};
 void**         g_player = nullptr;
 std::unique_ptr<FixedString> g_shotTag, g_drawTag, g_equipTag, g_soundPlay, g_reloadEvent,
-    g_fireEvent, g_fireRelease, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
-    g_projectileNode;
+    g_fireEvent, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
+    g_projectileNode, g_weaponNode, g_attachTag;
 // Shots since each actor's last reload: the graph's iGunShots, the HUD magazine.
 std::unordered_map<void*, int> g_shots;
 
 // The actions a gun holder never hands the engine: the attack press and
 // release become the graph's own fire events, the rest is dropped.
 constexpr const char* kFireAction = "ActionRightAttack";
+constexpr int kHudTickMs = 100;
 constexpr const char* kFireReleaseAction = "ActionRightRelease";
 constexpr const char* kDroppedActions[] = {
     "ActionRightInterrupt", "ActionRightPowerAttack", "ActionLeftAttack",
@@ -131,7 +153,9 @@ bool Contains(const std::vector<void*>& list, void* form) {
 // interval: the equip lands on a later frame and raises reloadStart).
 // Null when the actor carries none; a wrong round stays in hand so the
 // engine's attack button keeps working and the dry fire answers it.
+// A thrown weapon's round is its own hidden one, while the actor has the weapon.
 void* FindRound(void* actor, const Gun& gun) {
+    if (gun.thrown) return !gun.ammo.empty() && g_count(g_api.vm, 0, actor, gun.form) > 0 ? gun.ammo[0] : nullptr;
     void* current = VCall<void* (*)(void*)>(actor, kVtGetCurrentAmmo)(actor);
     if (gun.ammo.empty() || (current && Contains(gun.ammo, current))) return current;
     for (void* ammo : gun.ammo) {
@@ -165,14 +189,107 @@ bool IsPlayer(void* actor) {
     return g_player && actor == *g_player;
 }
 
+// The rounds the actor carries for the gun: a thrown weapon's own count, else its loaded ammo's.
+int Carried(void* actor, const Gun& gun) {
+    void* item = gun.thrown ? gun.form : VCall<void* (*)(void*)>(actor, kVtGetCurrentAmmo)(actor);
+    return item ? g_count(g_api.vm, 0, actor, item) : 0;
+}
+
+// The player's counter: a thrown weapon holds the one it throws (its AmmoUse), a gun its magazine.
+void ShowMagazine(void* actor, const Gun& gun) {
+    if (IsPlayer(actor)) HudSetMagazine(true, gun.thrown ? 1 : gun.clipSize - g_shots[actor], Carried(actor, gun));
+}
+
+// What hangs under the player's WEAPON bone on one skeleton: "hidden"/"shown", then
+// each attached model's name and hidden bit. Diagnostic for the invisible-gun reports.
+std::string HandModel(void* root) {
+    void* node = root ? g_objectByName(root, const_cast<void**>(&g_weaponNode->ptr), true) : nullptr;
+    if (!node) return "none";
+    std::string out = (At<std::uint32_t>(node, kNodeFlags) & kNodeHidden) ? "hidden" : "shown";
+    void* kids = At<void*>(node, kNodeChildren);
+    const std::uint16_t count = At<std::uint16_t>(node, kNodeChildCount);
+    for (std::uint16_t i = 0; kids && i < count; ++i) {
+        void* kid = At<void*>(kids, i * sizeof(void*));
+        const char* name = kid ? At<const char*>(kid, kNodeName) : nullptr;
+        if (!kid) continue;
+        out += std::string(" ") + (name ? name : "?") + ((At<std::uint32_t>(kid, kNodeFlags) & kNodeHidden) ? "(hidden)" : "");
+    }
+    return out;
+}
+
+// Logs the player's hand models whenever they change while a gun is held.
+void NoteHandModel(void* player) {
+    static std::string last;
+    const std::string now = "3rd " + HandModel(VCall<void* (*)(void*, bool)>(player, kVtGet3DFirstPerson)(player, false)) +
+                            " | 1st " + HandModel(VCall<void* (*)(void*, bool)>(player, kVtGet3DFirstPerson)(player, true));
+    if (now == last) return;
+    last = now;
+    Log("hand: %s", now.c_str());
+}
+
+// New Vegas re-reads its ammo counter every frame (HUDMainMenu::UpdateAmmoHUD,
+// 0x007721c0), so ammo picked up or dropped shows at once.
+void HudTick() {
+    void* player = g_player ? *g_player : nullptr;
+    void* weapon = nullptr;
+    const Gun* gun = player ? GunOf(player, &weapon) : nullptr;
+    if (gun) {
+        ShowMagazine(player, *gun);
+        NoteHandModel(player);
+    } else if (player) {
+        HudSetMagazine(false, 0, 0);
+    }
+}
+
 // The actor's magazine count, into every graph of the actor and the HUD.
 void SetShots(void* actor, const Gun& gun, int shots) {
     g_shots[actor] = shots;
     SetActorGraphInt(actor, "iGunShots", shots);
-    if (IsPlayer(actor)) HudSetMagazine(true, gun.clipSize - shots, gun.clipSize);
+    ShowMagazine(actor, gun);
 }
 
+void ShowNode(void* actor, const FixedString& name, bool show);
+
+// Every Projectile::Launch; notes the handle while a thrown round is fired.
+std::uint32_t* LaunchHook(std::uint32_t* out, void* launchData) {
+    std::uint32_t* result = g_origLaunch(out, launchData);
+    if (g_catchLaunch && out) g_caught = *out;
+    return result;
+}
+
+// Fires the gun; a thrown round is then handed to Havok and gets its fuse (thrown.h).
+void FireRound(void* weapon, void* actor, void* round, const Gun& gun) {
+    g_caught = 0;
+    g_catchLaunch = gun.thrown;
+    g_fire(weapon, actor, round, nullptr, nullptr);
+    g_catchLaunch = false;
+    if (!g_caught) return;
+    Log("fire: thrown round %08X", g_caught);
+    ReleaseThrownRound(g_caught, gun.fuse);
+}
+
+// One thrown weapon leaves the thrower's inventory, on the main thread, and the
+// rest stay in hand as New Vegas keeps them: RemoveItem with no extra-data list
+// takes an unworn copy, where the Papyrus RemoveItem worker hands it the worn one
+// (0xa45225..0xa452b7) and so unequips. The hand stays hidden until the throw
+// clip's Attach key (TES4GunAttach) or a draw.
+struct SpendTask : TaskDelegate {
+    void* actor;
+    void* weapon;
+    SpendTask(void* a, void* w) : actor(a), weapon(w) {}
+    void Run() override {
+        std::uint32_t dropped = 0;
+        VCall<RemoveItemFn>(actor, kVtRemoveItem)(actor, &dropped, weapon, 1, kRemoveReasonRemove, nullptr, nullptr,
+                                                  nullptr, nullptr);
+        void* held = nullptr;
+        if (const Gun* gun = GunOf(actor, &held)) ShowMagazine(actor, *gun);
+    }
+    void Dispose() override { delete this; }
+};
+
 // The shot: false when the actor holds no gun (the event is the engine's).
+// A thrown weapon spends one of itself.
+// See: docs/commentary/tes_runtime_guns.md#thrown
 bool OnShot(void* actor) {
     void* weapon = nullptr;
     const Gun* gun = GunOf(actor, &weapon);
@@ -182,8 +299,13 @@ bool OnShot(void* actor) {
         DryFire(actor, *gun);
         return true;
     }
-    g_fire(weapon, actor, round, nullptr, nullptr);
-    if (!Throttled()) Log("fire: %p fired %p", actor, weapon);
+    FireRound(weapon, actor, round, *gun);
+    if (!Throttled()) Log("fire: %p %s %p", actor, gun->thrown ? "threw" : "fired", weapon);
+    if (gun->thrown) {
+        ShowNode(actor, *g_weaponNode, false);
+        RunOnMainThread(new SpendTask(actor, weapon));
+        return true;
+    }
     SetShots(actor, *gun, g_shots[actor] + 1);
     return true;
 }
@@ -191,13 +313,27 @@ bool OnShot(void* actor) {
 bool SendToGraph(void* actor, const FixedString& name);
 
 // The press: the fire event when a round is there, the dry fire otherwise.
+// iGunAuto holds an automatic weapon's fire only while the button is down.
+// See: docs/commentary/tes_runtime_guns.md#held-fire
 void Press(void* actor, const Gun& gun) {
     if (!FindRound(actor, gun)) {
         DryFire(actor, gun);
         return;
     }
+    SetActorGraphInt(actor, "iGunAuto", gun.automatic ? 1 : 0);
     SendToGraph(actor, *g_fireEvent);
     if (IsPlayer(actor)) ZoomNoteFiring(true);
+}
+
+// An actor without a gun cannot hold a gun round (converted as a bolt, so a vanilla
+// crossbow would load it): it is unequipped silently. True when one was.
+// See: docs/commentary/tes_runtime_guns.md#ammo-natives
+bool RefuseGunRound(void* actor) {
+    void* round = VCall<void* (*)(void*)>(actor, kVtGetCurrentAmmo)(actor);
+    if (!round || !g_unequip || !g_rounds.count(round)) return false;
+    g_unequip(g_api.vm, 0, actor, round, false, true);
+    Log("fire: %p holds no gun; gun round %p unequipped", actor, round);
+    return true;
 }
 
 int AttackState(void* actor) {
@@ -205,8 +341,7 @@ int AttackState(void* actor) {
 }
 
 // The engine's PerformAction. A gun holder's attack press becomes the
-// graph's TES4GunFire (or the dry fire), the release its
-// TES4GunFireRelease; the interrupt, the off-hand (bash/block) and the
+// graph's TES4GunFire (or the dry fire), the release clears iGunAuto; the interrupt, the off-hand (bash/block) and the
 // power attacks are dropped. None of them reaches the engine, so no
 // attack state is ever written for a gun.
 std::int64_t ActionHook(void* a, void* action, std::int64_t c, std::int64_t d) {
@@ -215,6 +350,7 @@ std::int64_t ActionHook(void* a, void* action, std::int64_t c, std::int64_t d) {
     const char* name = form ? At<const char*>(form, kActionEditorId) : nullptr;
     void* weapon = nullptr;
     const Gun* gun = actor ? GunOf(actor, &weapon) : nullptr;
+    if (!gun && name && std::strcmp(name, kFireAction) == 0 && RefuseGunRound(actor)) return 0;
     if (!gun || !name) return g_origAction(a, action, c, d);
     if (IsPlayer(actor)) Log("trace: action %s attackState %d", name, AttackState(actor));
     if (std::strcmp(name, kFireAction) == 0) {
@@ -222,7 +358,7 @@ std::int64_t ActionHook(void* a, void* action, std::int64_t c, std::int64_t d) {
         return 0;
     }
     if (std::strcmp(name, kFireReleaseAction) == 0) {
-        SendToGraph(actor, *g_fireRelease);
+        SetActorGraphInt(actor, "iGunAuto", 0);
         return 0;
     }
     for (const char* dropped : kDroppedActions) {
@@ -238,19 +374,23 @@ void NoteTag(void* actor, void* tag) {
     Log("trace: event '%s' attackState %d", static_cast<const char*>(tag), AttackState(actor));
 }
 
-// The equipped ammo hangs off the actor's QUIVER node; a gun has no
-// quiver, so the node is culled for a gun holder and shown otherwise, on
-// both the third- and the first-person skeleton.
-void ShowQuiver(void* actor, bool show) {
+// Shows or culls the actor's node `name` on both the third- and the
+// first-person skeleton.
+void ShowNode(void* actor, const FixedString& name, bool show) {
     void* roots[2] = {VCall<void* (*)(void*, bool)>(actor, kVtGet3DFirstPerson)(actor, false),
                       VCall<void* (*)(void*, bool)>(actor, kVtGet3DFirstPerson)(actor, true)};
     for (void* root : roots) {
-        void* node = root ? g_objectByName(root, &g_quiverNode->ptr, true) : nullptr;
-        if (IsPlayer(actor)) Log("quiver: %s on %p: %s", show ? "show" : "hide", root, node ? "node" : "no node");
+        void* node = root ? g_objectByName(root, const_cast<void**>(&name.ptr), true) : nullptr;
         if (!node) continue;
         std::uint32_t& flags = At<std::uint32_t>(node, kNodeFlags);
         flags = show ? (flags & ~kNodeHidden) : (flags | kNodeHidden);
     }
+}
+
+// The equipped ammo hangs off the actor's QUIVER node; a gun has no
+// quiver, so the node is culled for a gun holder and shown otherwise.
+void ShowQuiver(void* actor, bool show) {
+    ShowNode(actor, *g_quiverNode, show);
 }
 
 void OnDraw(void* actor) {
@@ -260,9 +400,10 @@ void OnDraw(void* actor) {
     if (gun) {
         FindRound(actor, *gun);
         SetShots(actor, *gun, g_shots[actor]);
-    } else if (IsPlayer(actor)) {
-        HudSetMagazine(false, 0, 0);
+        return;
     }
+    if (IsPlayer(actor)) HudSetMagazine(false, 0, 0);
+    RefuseGunRound(actor);
 }
 
 // A finished reload: the magazine is full again.
@@ -303,6 +444,7 @@ int ProcessEventHook(int which, void* sink, void* evn, void* src) {
         if (tag == g_shotTag->ptr && OnShot(actor)) return kEventNotifyContinue;
         if (tag == g_drawTag->ptr) OnDraw(actor);
         if (tag == g_reloadEndTag->ptr) OnReloadEnd(actor);
+        if (tag == g_attachTag->ptr || tag == g_drawTag->ptr) ShowNode(actor, *g_weaponNode, true);
         if (IsPlayer(actor) && (tag == g_fireEndTag->ptr || tag == g_attackEndTag->ptr ||
                                 tag == g_reloadEndTag->ptr)) {
             ZoomNoteFiring(false);
@@ -408,6 +550,7 @@ bool InstallFire() {
     const std::uintptr_t equipped = Resolve("AIProcess::GetEquippedObject", ids::kProcessEquipped, nullptr);
     const std::uintptr_t equip = Resolve("Actor.EquipItem", ids::kEquipItemNative, nullptr);
     const std::uintptr_t count = Resolve("ObjectReference.GetItemCount", ids::kGetItemCountNative, nullptr);
+    const std::uintptr_t launch = Resolve("Projectile::Launch", ids::kProjectileLaunch, nullptr);
     const std::uintptr_t action = Resolve("Actor::PerformAction", ids::kPerformAction, nullptr);
     const std::uintptr_t byName = Resolve("NiAVObject::GetObjectByName", ids::kObjectByName, nullptr);
     const std::uintptr_t firingNode = Resolve("CrossbowFiringNode", ids::kCrossbowFiringNode, nullptr);
@@ -419,17 +562,19 @@ bool InstallFire() {
     g_fire = reinterpret_cast<FireFn>(fire);
     g_equipped = reinterpret_cast<EquippedFn>(equipped);
     g_equip = reinterpret_cast<EquipFn>(equip);
+    g_unequip = reinterpret_cast<EquipFn>(Resolve("Actor.UnequipItem", ids::kUnequipItemNative, nullptr));
     g_count = reinterpret_cast<CountFn>(count);
     g_origAction = reinterpret_cast<ActionFn>(action);
     g_objectByName = reinterpret_cast<ObjectByNameFn>(byName);
     g_quiverNode.reset(new FixedString("QUIVER"));
+    g_weaponNode.reset(new FixedString("WEAPON"));
+    g_attachTag.reset(new FixedString("TES4GunAttach"));
     g_shotTag.reset(new FixedString("arrowRelease"));
     g_drawTag.reset(new FixedString("weaponDraw"));
     g_equipTag.reset(new FixedString("reloadStart"));
     g_soundPlay.reset(new FixedString("SoundPlay"));
     g_reloadEvent.reset(new FixedString("TES4GunReloadRequest"));
     g_fireEvent.reset(new FixedString("TES4GunFire"));
-    g_fireRelease.reset(new FixedString("TES4GunFireRelease"));
     g_reloadEndTag.reset(new FixedString("TES4GunReloadEnd"));
     g_fireEndTag.reset(new FixedString("TES4GunFireEnd"));
     g_attackEndTag.reset(new FixedString("TES4GunAttackEnd"));
@@ -440,13 +585,18 @@ bool InstallFire() {
         return false;
     }
     if (PatchAllCalls(action, reinterpret_cast<void*>(&ActionHook), "PerformAction") <= 0) return false;
+    g_origLaunch = reinterpret_cast<LaunchFn>(launch);
+    if (!launch || PatchAllCalls(launch, reinterpret_cast<void*>(&LaunchHook), "Projectile::Launch") <= 0) {
+        g_origLaunch = nullptr;
+        Log("fire: Projectile::Launch not hooked; grenades explode on contact");
+    }
     g_projectileNode.reset(new FixedString("ProjectileNode"));
     g_origFiringNode = reinterpret_cast<FiringNodeFn>(firingNode);
     if (!firingNode ||
         PatchAllCalls(firingNode, reinterpret_cast<void*>(&FiringNodeHook), "CrossbowFiringNode") <= 0) {
         Log("fire: firing node not patched; shots start at the hand");
     }
-    Log("fire: HUD magazine counter disabled (hud.cpp kept, not installed)");
+    if (!InstallHud() || !StartMainThreadTick(kHudTickMs, HudTick)) Log("fire: HUD magazine counter not installed");
     if (!InstallParts()) Log("fire: gun part sequences not installed");
     const std::string ini = IniPath();
     auto* keys = new Keys{IniKey(ini, "ReloadKey", kDefaultReloadKey),
@@ -463,11 +613,16 @@ float PlayerGunSightFov() {
 }
 
 void RegisterGunAmmo(void* weapon, std::vector<void*> ammo, const std::string& drySound,
-                     float sightFov, int clipSize) {
+                     float sightFov, int clipSize, bool automatic, bool thrown, float fuse) {
     Gun& gun = g_guns[weapon];
+    gun.form = weapon;
+    gun.automatic = automatic;
+    gun.thrown = thrown;
+    gun.fuse = fuse;
     gun.ammo = std::move(ammo);
     gun.sightFov = sightFov;
     gun.clipSize = clipSize;
+    g_rounds.insert(gun.ammo.begin(), gun.ammo.end());
     if (!drySound.empty()) gun.dry.reset(new FixedString(drySound.c_str()));
 }
 

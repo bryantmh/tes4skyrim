@@ -1,0 +1,49 @@
+# CG01 "Baby Steps" (Fallout 3 numbers): 0 moves the toddler (scale 0.4) into the playpen, 5 plays "1 year later.bik";
+# 10 Dad's "Come on over here ... Walk to Daddy!" frees movement. The Dad trigger (REFR 0002EA54, CG01DadTriggerSCRIPT,
+# at -2601 -5437) sets 12; Dad's CG01DadSpeech lines and his CG01DadCloseDoor package (OnPackageDone -> 18 -> 20) leave
+# the playpen gate for the player. Opening the gate (CG01PlaypenGateREF 00047803) sets 30, leaving the crib through
+# CG01ExitCribTrigger (0002EA53, box 241 x 24 at -2550 -5654) sets 40, the S.P.E.C.I.A.L. book (CG01SpecialBookREF
+# 0002ECC0) sets 50. CG01SCRIPT's timer sets 70 (Dad returns, OnPackageDone CG01DadReturn -> 72), and Dad's
+# SayToDone CG01DadSpeech at 75 sets 80 ("Follow Dad"). The end trigger (0002ECC2, CG01EndQuestTriggerSCRIPT, by the
+# apartment door) sets 90 at 80, and the timer sets 100, which stops CG01.
+
+# The Dad trigger is a SPHERE (XPRM shape 2), radius 69 round -2601 -5437, and Dad stands at -2601 -5427 inside it.
+# `walk` stops 128 short of its point, so walks to the centre or to Dad ended 72-109 away (fo3-4..6). The player is
+# placed just south of the sphere and walks on a line through it, which ends inside (about -2633 -5487). Aimed
+# farther along the line (-2560 -5350), the walk had to pass Dad to arrive: the toddler pressed against him at
+# -2645 -5473, inside the sphere, and Dad's sequence then closed the gate (fails about 1 run in 2, 11-27).
+# Dad's CG01DadCloseGate (Travel to CG01DadExitPlaypenMarker2, -2644 -5710; its OnEnd sets 16) does not start
+# while the toddler stands at his side (fo3-8: 3600 ticks; stage 20 seconds after the player was moved 270 away),
+# so the toddler steps aside to the west end of the playpen, off his line to the gate (an AI walk there never
+# starts, fo3-9/10).
+case cg01_walk_to_dad
+until 1800 GetStage CG01 >= 10
+run
+player.setpos x -2650
+player.setpos y -5520
+wait 30
+walk -2571 -5371 7424
+until 600 GetStage CG01 >= 12
+run
+player.setpos x -2760
+player.setpos y -5440
+until 3600 GetStage CG01 >= 20
+end
+
+# CG01ExitCribTrigger is a 241 x 24 box (full size: x -2670..-2429, y -5666..-5642); a walk aimed at -2645 -5720
+# veered west of its edge (fo3-11). From the playpen's neck (-2620 -5590) the walk to -2560 -5800 crosses it inside.
+case cg01_leave_playpen
+activate 00047803
+until 300 GetStage CG01 >= 30
+walk -2560 -5800 7424
+until 600 GetStage CG01 >= 40
+activate 0002ECC0
+until 300 GetStage CG01 >= 50
+end
+
+case cg01_follow_dad
+until 3600 GetStage CG01 >= 80
+walk -3212 -5771 7424
+until 900 GetStage CG01 >= 90
+until 900 GetStageDone CG01 100
+end

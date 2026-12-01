@@ -71,6 +71,25 @@ def fallout_ctda(raw: bytes) -> bytes:
     return raw
 
 
+#: GetIsVoiceType in Fallout's own numbering (Skyrim's is 426).
+_FALLOUT_GET_IS_VOICE_TYPE = 427
+
+
+def authors_voice_type(rec: dict) -> bool:
+    """True when a FO3/FNV record already gates on GetIsVoiceType, which names its speakers.
+
+    See: docs/commentary/tes5_import_conditions.md#authored-voice-types
+    """
+    if not is_fallout_source():
+        return False
+    i = 0
+    while (raw_hex := rec.get(f'Condition[{i}].Raw')) is not None:
+        i += 1
+        if len(raw_hex) >= 20 and int.from_bytes(bytes.fromhex(raw_hex[16:20]), 'little') == _FALLOUT_GET_IS_VOICE_TYPE:
+            return True
+    return False
+
+
 def fallout_function(func_idx: int) -> 'int | None':
     """The Skyrim index for a Fallout condition function, or None if it has none."""
     if func_idx in FNV_FUNC_ABSENT and func_idx != _GET_DISPOSITION:

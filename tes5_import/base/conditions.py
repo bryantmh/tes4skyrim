@@ -25,13 +25,14 @@ from .cell_family import expand_cell_families, or_groups
 from .constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
 from .ctda_bool import bool_outcomes
 from .equivalents import TES4_ITEM_FORMID_TO_SKYRIM
-from .conditions_falloutnv import (FALLOUT_AV_TO_TES5, FALLOUT_CTDA_SIZE,
+from .objectives_falloutnv import objective_ctda
+from .conditions_falloutnv import (FALLOUT_AV_TO_TES5, FALLOUT_CTDA_SIZE, authors_voice_type,
                                    fallout_ctda, fallout_function, fallout_run_on)
 from ..generated.ctda_param_types import CTDA_FORMID_PARAMS
-from .owned_records import (MGEF_FAMILY_KEYWORDS, PLAYER_ATTRIBUTE_GLOBALS,
+from .owned_records import (FALLOUT_VTYP_BY_SOURCE, MGEF_FAMILY_KEYWORDS, PLAYER_ATTRIBUTE_GLOBALS,
                             WELL_KNOWN_PROPERTIES)
 from .race_factions import race_faction
-from ..actors.stat_factions import stat_faction
+from ..actors.stat_factions import fallout_skill_faction, stat_faction
 from ..actors.disposition import disposition_faction
 from .split_skill_conditions import split_skill_ctdas
 from .text_reader import (_ENGINE_FIXED_FORMIDS, get_formid_index_offset,
@@ -492,6 +493,9 @@ def _convert_params(func_idx: int, param1: int, param2: int,
             return None
     elif func_idx == FUNC_GET_GLOBAL_VALUE:
         param1 = _remap_global(param1, offset)
+    elif func_idx == FUNC_GET_IS_VOICE_TYPE:
+        param1 = _remap_formid(param1, offset)
+        param1 = FALLOUT_VTYP_BY_SOURCE.get(param1, param1)
     elif 1 in fid_slots:
         param1 = _remap_formid(param1, offset)
     if 2 in fid_slots:
@@ -523,12 +527,16 @@ def _stat_faction_rank(raw: bytes, type_byte: int, func_idx: int, param1: int) -
     """The stat faction an NPC-subject attribute or kept-skill read becomes a
     GetFactionRank on, or 0; the player's run-on-target reads keep their own route.
 
+    A FO3/FNV custom skill is a faction rank for every subject, the player too.
+
     See: docs/commentary/morrowind_runtime.md#npc-attributes
+    See: docs/commentary/tes_runtime_custom_skills.md#design
     """
-    if (len(raw) == FALLOUT_CTDA_SIZE or func_idx not in _AV_PARAM_FUNCS
-            or type_byte & CTDA_RUN_ON_TARGET):
+    if func_idx not in _AV_PARAM_FUNCS:
         return 0
-    return stat_faction(param1)
+    if len(raw) == FALLOUT_CTDA_SIZE:
+        return fallout_skill_faction(param1)
+    return 0 if type_byte & CTDA_RUN_ON_TARGET else stat_faction(param1)
 
 
 def _faction_rank_read(raw: bytes, type_byte: int, func_idx: int, param1: int) -> int:
@@ -615,6 +623,9 @@ def _ctda_head(raw: bytes, offset: int, in_speak_as_topic: bool):
         is_target, run_on, reference = fallout_run_on(
             raw, lambda fid: _remap_formid(fid, offset))
         type_byte |= CTDA_RUN_ON_TARGET if is_target else 0
+        mirrored = objective_ctda(type_byte & ~CTDA_RUN_ON_TARGET, comp_raw, func_idx, param1, param2)
+        if mirrored:
+            return mirrored
         func_idx = fallout_function(func_idx)
         if func_idx is None:
             return None
@@ -1004,7 +1015,10 @@ _PLUGIN_SCOPED_AUDIENCE_FUNCS = frozenset({68, 71, 72, 73})
 
 
 def _condition_tests(rec: dict):
-    """Yield (func_idx, operator, comp_value, run_on_target, param1, or_next) per TES4 condition."""
+    """Yield (func_idx, operator, comp_value, run_on_target, param1, or_next) per source condition.
+
+    Run on target is TES4's type flag, or a FO3/FNV condition's Run On field.
+    """
     i = 0
     while True:
         raw_hex = rec.get(f'Condition[{i}].Raw')
@@ -1015,12 +1029,10 @@ def _condition_tests(rec: dict):
             continue
         try:
             raw = bytes.fromhex(raw_hex)
-            yield (struct.unpack_from('<H', raw, 8)[0],   # function
-                   raw[0] & 0xF0,                        # comparison operator
-                   struct.unpack_from('<f', raw, 4)[0],  # compare value
-                   bool(raw[0] & CTDA_RUN_ON_TARGET),
-                   struct.unpack_from('<I', raw, 12)[0],
-                   bool(raw[0] & CTDA_OR))
+            on_target = len(raw) >= FALLOUT_CTDA_SIZE and fallout_run_on(raw, int)[0]
+            comp_value, func_idx = struct.unpack_from('<fH', raw, 4)
+            yield (func_idx, raw[0] & 0xF0, comp_value, bool(raw[0] & CTDA_RUN_ON_TARGET) or on_target,
+                   struct.unpack_from('<I', raw, 12)[0], bool(raw[0] & CTDA_OR))
         except (ValueError, struct.error):
             continue
 
@@ -1062,6 +1074,14 @@ def needs_origin_gate(rec: dict, own_index: int = 0) -> bool:
         return False
     return not any(all(_pins_speaker(*test[:5], own_index) for test in clause)
                    for clause in _or_clauses(_condition_tests(rec)))
+
+
+def required_speaker_ids(rec: dict, on_target: bool = False) -> 'set | None':
+    """Raw FormIDs the record's all-GetIsID OR chains leave able to speak (or, on_target, be spoken to); None: any."""
+    chains = [{t[4] for t in clause} for clause in _or_clauses(_condition_tests(rec))
+              if all(t[0] == FUNC_GET_IS_ID and t[3] == on_target and _asserts_membership(t[1], t[2])
+                     for t in clause)]
+    return set.intersection(*chains) if chains else None
 
 
 def _or_clauses(tests) -> list:
@@ -1154,8 +1174,11 @@ def has_audience_condition(rec: dict) -> bool:
     An INFO gated on a cell, class, race, faction or actor has stated its own
     audience — injecting a GetIsID OR-chain harvested from its siblings on top
     would narrow it to a handful of NPCs (e.g. AnvilTopic, gated GetInCell
-    (Anvil), would stop reaching most Anvil NPCs).
+    (Anvil), would stop reaching most Anvil NPCs). A FO3/FNV voice type is one too.
+    See: docs/commentary/tes5_import_conditions.md#authored-voice-types
     """
+    if authors_voice_type(rec):
+        return True
     i = 0
     while True:
         raw_hex = rec.get(f'Condition[{i}].Raw')

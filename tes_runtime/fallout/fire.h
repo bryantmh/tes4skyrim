@@ -28,9 +28,11 @@ bool InstallFire();
 
 // After DataLoaded: the ammo forms a resolved gun may fire (empty = any),
 // the EditorID of its no-ammo sound descriptor ('' = silent), its
-// iron-sight FOV in degrees and its magazine size.
+// iron-sight FOV in degrees, its magazine size, whether it is automatic,
+// whether it is thrown (a grenade or mine: it fires its one hidden round and
+// spends itself) and a thrown round's fuse in seconds (0: none).
 void RegisterGunAmmo(void* weapon, std::vector<void*> ammo, const std::string& drySound,
-                     float sightFov, int clipSize);
+                     float sightFov, int clipSize, bool automatic, bool thrown, float fuse);
 
 // The Sight FOV of the gun the player holds; 0 without a gun.
 float PlayerGunSightFov();

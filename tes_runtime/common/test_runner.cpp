@@ -470,7 +470,7 @@ bool Answered(const TestStep& step) {
     }
     if (step.kind == Kind::kPick) {
         return Retried(g_game.menuPick && g_game.menuPick(step.text),
-                       "no open class, birthsign or level-up menu takes '" + step.text + "'");
+                       "no open class, birthsign, level-up or terminal menu takes '" + step.text + "'");
     }
     if (step.kind == Kind::kSleep) {
         const bool up = g_game.sleepFor && MenuUp(kSleepWaitMenu);

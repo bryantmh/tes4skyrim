@@ -54,8 +54,8 @@ FALLOUT_ACTOR_VALUE_MAP = {
 #: FO3/FNV actor-value names with no Skyrim value: a read is inert, a write dropped.
 FALLOUT_UNMAPPED_ACTOR_VALUES = frozenset({
     'actionpoints', 'bloodymess', 'damagethreshold', 'dehydration', 'empresist',
-    'energyresist', 'explosives', 'hunger', 'karma', 'radiationrads', 'radresist',
-    'science', 'sleepdeprevation', 'survival', 'turbo', 'xp',
+    'energyresist', 'hunger', 'karma', 'radiationrads', 'radresist',
+    'sleepdeprevation', 'survival', 'turbo', 'xp',
 })
 
 #: FO3/FNV spellings of shared handlers: alias -> the handler's TES4 name.

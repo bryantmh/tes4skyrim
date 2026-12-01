@@ -73,6 +73,7 @@ from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
                      pack_formid_subrecord, pack_obnd, pack_float_subrecord,
                      pack_uint16_subrecord, pack_uint32_subrecord)
 from .quest import quest_aliases
+from .scenes import dialogue_action, pack_scene
 from ..base.conditions import read_getisid_fids
 
 #: Marker mesh + MODT of vanilla's Night Mother TACT (Skyrim.esm 00022440).
@@ -338,32 +339,8 @@ def _pack_scene_quest(fid: int, alias_by_fid: dict, names: dict) -> bytes:
 
 def _pack_scene(fid: int, edid: str, quest_fid: int, alias_id: int,
                 topic_fid: int) -> bytes:
-    """One scene in vanilla DA11NamiraScene's exact layout.
-
-    One phase, the speaker alias as its only actor, and one dialogue action
-    that speaks the topic.
-    """
-    phase = (pack_subrecord('HNAM', b'') + pack_string_subrecord('NAM0', '')
-             + pack_subrecord('NEXT', b'') + pack_subrecord('NEXT', b'')
-             + pack_uint32_subrecord('WNAM', 200) + pack_subrecord('HNAM', b''))
-    actor = (pack_uint32_subrecord('ALID', alias_id)
-             + pack_uint32_subrecord('LNAM', 0)
-             + pack_uint32_subrecord('DNAM', 0x1A))
-    action = (pack_uint16_subrecord('ANAM', 0) + pack_string_subrecord('NAM0', '')
-              + pack_uint32_subrecord('ALID', alias_id)
-              + pack_uint32_subrecord('INAM', 1)
-              + pack_uint32_subrecord('SNAM', 0) + pack_uint32_subrecord('ENAM', 0)
-              + pack_formid_subrecord('DATA', topic_fid)
-              + pack_subrecord('HTID', struct.pack('<i', -1))
-              + pack_float_subrecord('DMAX', 10.0)
-              + pack_float_subrecord('DMIN', 1.0)
-              + pack_uint32_subrecord('DEMO', 0) + pack_uint32_subrecord('DEVA', 0)
-              + pack_subrecord('ANAM', b''))
-    subs = (pack_string_subrecord('EDID', edid) + pack_uint32_subrecord('FNAM', 4)
-            + phase + actor + action + pack_formid_subrecord('PNAM', quest_fid)
-            + pack_uint32_subrecord('INAM', 1)
-            + pack_subrecord('VNAM', struct.pack('<4I', 3, 3, 3, 3)))
-    return pack_record('SCEN', fid, 0, subs)
+    """One scene in vanilla DA11NamiraScene's layout: one phase, the speaker alias, one line of the topic."""
+    return pack_scene(fid, edid, quest_fid, [alias_id], 1, [dialogue_action(1, alias_id, 0, topic_fid)])
 
 
 def _mint_speaker(writer, emitter: str, voice: str, src: dict, npc: dict,

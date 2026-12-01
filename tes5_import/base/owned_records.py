@@ -21,7 +21,7 @@ from ..packages.escort_when_near import (ESCORT_HOLD_EDID, ESCORT_WHEN_NEAR_EDID
 from .constants import AMBIENT_GMST_OVERRIDES, ENGINE_GLOBAL_FORMIDS
 from .equivalents import (CUSTOM_VTYP_EDIDS, SPELL_EQUIP_EITHER_HAND,
                           VTYP_EDID_BY_FID, set_voice_type)
-from .text_reader import get_str
+from .text_reader import get_formid, get_str
 from .writer import (
     PluginWriter,
     pack_obnd,
@@ -104,7 +104,7 @@ def owner_row(name: str, fid: int, plugin: str, masters: list) -> str:
     return f'{name}={owner}|{fid:08X}'
 
 
-def _emit_global(writer: PluginWriter, edid: str, type_char: str, value: float = 0.0) -> int:
+def emit_global(writer: PluginWriter, edid: str, type_char: str, value: float = 0.0) -> int:
     """Write one GlobalVariable, register it by name, and return its FormID."""
     fid = writer.derive_formid('GLOB', edid)
     subs = pack_string_subrecord('EDID', edid)
@@ -128,7 +128,7 @@ def create_tes4_special_records(writer: PluginWriter):
 
     See: docs/commentary/tes5_import_dialogue.md#the-conversion-owned-globals
     """
-    made = {edid: _emit_global(writer, edid, ch, value)
+    made = {edid: emit_global(writer, edid, ch, value)
             for (edid, ch, value) in _OWNED_GLOBALS}
     hold = made[ESCORT_HOLD_EDID] = WELL_KNOWN_PROPERTIES[ESCORT_HOLD_EDID] = writer.derive_formid(
         'FACT', ESCORT_HOLD_EDID)
@@ -147,7 +147,7 @@ def create_missing_globals(writer: PluginWriter) -> int:
     """Each conversion-owned global no master supplied (one built before it existed); how many."""
     missing = [row for row in _OWNED_GLOBALS if row[0] not in WELL_KNOWN_PROPERTIES]
     for edid, ch, value in missing:
-        _emit_global(writer, edid, ch, value)
+        emit_global(writer, edid, ch, value)
     if missing:
         print(f'  Created {len(missing)} global(s) the masters lack: '
               + ', '.join(row[0] for row in missing))
@@ -458,7 +458,7 @@ def create_day_clock(writer: PluginWriter, by_type: dict, ctx=None) -> int:
             if master_index is not None else 0)
     if glob:
         return glob
-    glob = _emit_global(writer, DAY_CLOCK_GLOBAL, 's')
+    glob = emit_global(writer, DAY_CLOCK_GLOBAL, 's')
     quest = writer.derive_formid('SYNTH_QUST', DAY_CLOCK_QUEST)
     props = {'GameDaysPassed': ENGINE_GLOBAL_FORMIDS['gamedayspassed'],
              DAY_CLOCK_GLOBAL: glob}
@@ -506,6 +506,9 @@ def create_ambient_gmst_overrides(writer: PluginWriter, by_type: dict):
 #: FO3/FNV voice folder name (lowercased VTYP EditorID) -> VTYP FormID.
 FALLOUT_VTYP_BY_EDID: dict = {}
 
+#: FO3/FNV source VTYP FormID, load-order remapped as get_formid reads it -> written VTYP FormID.
+FALLOUT_VTYP_BY_SOURCE: dict = {}
+
 
 def _emit_authored_vtyps(records: list, emit) -> None:
     """Write a FO3/FNV plugin's own VTYP records under their own EditorIDs.
@@ -518,7 +521,9 @@ def _emit_authored_vtyps(records: list, emit) -> None:
         if not edid:
             continue
         gender = 'Female' if edid.lower().startswith('female') else 'Male'
-        FALLOUT_VTYP_BY_EDID[edid.lower()] = emit(edid, gender)
+        fid = emit(edid, gender)
+        FALLOUT_VTYP_BY_EDID[edid.lower()] = fid
+        FALLOUT_VTYP_BY_SOURCE[get_formid(rec, 'FormID')] = fid
     print(f"  Voice types: {len(FALLOUT_VTYP_BY_EDID)} authored VTYP records "
           f"kept under their own EditorIDs")
 

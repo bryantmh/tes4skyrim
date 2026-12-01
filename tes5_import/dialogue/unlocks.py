@@ -45,6 +45,7 @@ from collections import defaultdict
 from ..base.conditions import read_getisid_fids
 from ..base.text_reader import info_result_script
 from ..overrides.adoption import generated_formid
+from .goodbye_fallback import goodbye_fallbacks
 
 _RE_ADDTOPIC = re.compile(r'\baddtopic[\s,]+(\w+)', re.IGNORECASE)
 
@@ -488,7 +489,7 @@ def build_unlock_plan(by_type: dict, own_index: int = 0) -> dict:
     """The unlock plan of an export:
 
     gated {topic: global}; info_reveals {info: sorted globals, said-once
-    ones included}; stage_reveals {(quest_edid_lower, stage): sorted
+    ones and Goodbye topics included}; stage_reveals {(quest_edid_lower, stage): sorted
     globals}; script_added {topic} (visible, never gated); unreachable
     {topic} (never listed; own_index = first own raw index); said_once
     {info: global} (see _said_once_reveals). Keys are low-24 FormIDs.
@@ -528,7 +529,8 @@ def build_unlock_plan(by_type: dict, own_index: int = 0) -> dict:
     said_once = _said_once_reveals(infos, dial_by_fid24, should_skip_dial,
                                    classify_topic)
     return {'gated': gated,
-            'info_reveals': _merge_said_once(info_reveals, said_once),
+            'info_reveals': _merge_said_once(_merge_said_once(info_reveals, said_once),
+                                             goodbye_fallbacks(infos, dial_by_fid24)),
             'stage_reveals': stage_reveals, 'script_added': script_added,
             'unreachable': unreachable,
             'said_once': {f: said_once_global(f) for f, gs in said_once.items()

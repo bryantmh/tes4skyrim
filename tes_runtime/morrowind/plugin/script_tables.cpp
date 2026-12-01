@@ -142,6 +142,17 @@ std::vector<FormRef> g_dialogueGates;
 constexpr const char* kStatFactionPrefix = "faction.";
 LayeredTable<FormRef> g_statFactions{false};
 
+// Its `skill.<name>` rows (each custom skill's stat faction) and
+// `<kind>.<name>=Plugin|FormID` rows (each form that moves one).
+// See: docs/commentary/tes_runtime_custom_skills.md#books-and-effects
+constexpr const char* kSkillFactionPrefix = "skill.";
+constexpr const char* kSkillItemKinds[] = {"weapon", "book", "fortify", "damage"};
+LayeredTable<FormRef> g_skillFactions{false};
+std::vector<SkillItem> g_skillItems;
+// And its `name.<skill>` / `desc.<skill>` rows: the skill's own text.
+constexpr const char* kSkillTextPrefixes[] = {"name.", "desc."};
+LayeredTable<std::string> g_skillText{false};
+
 // The SNDR a TES3 sound id names, for PlaySound3D and its kin.
 // See: docs/commentary/tes5_import_sound.md#the-runtime-sound-table
 constexpr const char* kFileSounds = "SOUN.txt";
@@ -278,6 +289,7 @@ SkillDef ParseSkill(const std::string& value) {
     for (std::size_t i = 0; i < 4 && i < uses.size(); ++i) {
         out.use[i] = static_cast<float>(std::atof(uses[i].c_str()));
     }
+    if (f.size() > 3) out.description = Unescape(f[3]);
     return out;
 }
 
@@ -550,6 +562,9 @@ void ClearScriptTables() {
     g_attributeGlobals.clear();
     g_dialogueGates.clear();
     g_statFactions.clear();
+    g_skillFactions.clear();
+    g_skillItems.clear();
+    g_skillText.clear();
 }
 
 // The sidecar folder's own name, which is the plugin stem the placements in
@@ -800,6 +815,24 @@ void LoadWorldRows(int layer, const std::string& pluginDir) {
                                           ParseFormRef(value));
                        return;
                    }
+                   if (key.rfind(kSkillFactionPrefix, 0) == 0) {
+                       g_skillFactions.Add(layer, key.substr(std::strlen(kSkillFactionPrefix)),
+                                           ParseFormRef(value));
+                       return;
+                   }
+                   for (const char* prefix : kSkillTextPrefixes) {
+                       if (key.rfind(prefix, 0) != 0) continue;
+                       g_skillText.Add(layer, key, Unescape(value));
+                       return;
+                   }
+                   const std::string kind = key.substr(0, key.find('.'));
+                   for (const char* item : kSkillItemKinds) {
+                       if (kind != item || kind.size() == key.size()) continue;
+                       const std::vector<std::string> f = Split(value, '|');
+                       const float blast = f.size() > 2 ? static_cast<float>(std::atof(f[2].c_str())) : 0.0f;
+                       g_skillItems.push_back({kind, key.substr(kind.size() + 1), ParseFormRef(value), blast});
+                       return;
+                   }
                    if (key == kDialogueGateRow) g_dialogueGates.push_back(ParseFormRef(value));
                    for (int a = 0; a < 8; ++a) {
                        if (key != kAttributeNames[a]) continue;
@@ -863,6 +896,15 @@ const std::vector<AttributeGlobal>& AttributeGlobals() { return g_attributeGloba
 const std::vector<FormRef>& DialogueGateGlobals() { return g_dialogueGates; }
 
 
+
+const FormRef* SkillFaction(const std::string& skill) { return g_skillFactions.Find(skill); }
+
+const std::vector<SkillItem>& SkillItems() { return g_skillItems; }
+
+std::string SkillText(const std::string& key) {
+    const std::string* text = g_skillText.Find(key);
+    return text ? *text : std::string();
+}
 
 const FormRef* StatFaction(int attribute) {
     return g_statFactions.Find(std::to_string(attribute));

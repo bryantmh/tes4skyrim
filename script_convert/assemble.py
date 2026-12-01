@@ -17,7 +17,7 @@ from script_convert.blocks import (BLOCK_MAP, BLOCK_TYPE_GUARDS,
                                    block_filter_guard)
 from script_convert.constants import (
     CONV_WALK_VAR, HALTED_VAR, LAST_ACTIVATOR_VAR, MENU_ID_NAMES, UDF_CALLER_PARAM, UDF_RESULT_VAR,
-    POLL_BLOCKS, REF_SPECIFICITY, REMOTE_ADD_PREFIX, REMOTE_HOLD, REMOTE_RELEASE, TYPE_MAP,
+    POLL_BLOCKS, REF_SPECIFICITY, REMOTE_ADD_PREFIX, REMOTE_HOLD, REMOTE_RELEASE, SLEEP_STATE_READS, TYPE_MAP,
     is_generated_script_type,
     safe_property_name, papyrus_script_name
 )
@@ -32,6 +32,7 @@ from script_convert.redress import armor_names, redress_runs
 from script_convert.release_order import release_into_package
 from script_convert.trigger_events import trigger_events
 from script_convert.package_done import package_done_events, repeats
+from script_convert.say_to_done import block_header as say_to_done_header
 from script_convert.emit import script as _script
 from script_convert.tes4 import nodes as N
 from script_convert.unequip_guard import unequip_guard
@@ -313,9 +314,7 @@ def _load_time_facts(sc, tree, called: set, btypes: set) -> None:
 
 def _reads_sleep_state(body) -> bool:
     """Does this block body test the player's sleep state?"""
-    return any(e.called in ('getpcissleeping', 'ispcsleeping',
-                            'isplayersleeping')
-               for e in N.walk_exprs_in(body) if e.called)
+    return any(e.called in SLEEP_STATE_READS for e in N.walk_exprs_in(body) if e.called)
 
 
 # ---------------------------------------------------------------------------
@@ -606,7 +605,7 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
     """
     merged, order, done_guards = {}, [], []
     for block in (tree.blocks if tree else ()):
-        header = BLOCK_MAP.get(block.btype.lower())
+        header = say_to_done_header(block) or BLOCK_MAP.get(block.btype.lower())
         if header is None or (skip_poll and header[0] == 'Event OnUpdate()'):
             continue
         if block.btype.lower() == 'menumode':

@@ -308,6 +308,7 @@ void NoteHit(std::uint32_t target, std::uint32_t source, bool byPlayer,
     }
     if (source) g_lastHit[target] = source;
     NoteAttacked(target, attacker);
+    NoteSkillHit(target, source, byPlayer);
     if (!byPlayer) return;
     if (ObjectScript* instance = InstanceForRef(target)) {
         instance->Events().pcHitMe = true;

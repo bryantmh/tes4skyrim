@@ -309,7 +309,7 @@ bool ClickTopic(int index) {
 }
 
 // The listed topic whose text is `topic` (any case), else the one topic containing it.
-bool Ask(const std::string& topic) {
+bool AskIn(const std::string& topic) {
     const std::vector<std::string> listed = Topics();
     const std::string want = Lower(topic);
     int contains = -1, containing = 0;
@@ -322,6 +322,40 @@ bool Ask(const std::string& topic) {
         }
     }
     return containing == 1 && ClickTopic(contains);
+}
+
+// The list a click was made in, the topic clicked, and the ticks since: Skyrim keeps showing it while the answer plays.
+void** g_clickedList = nullptr;
+std::string g_clickedTopic;
+int g_staleTicks = 0;
+
+// Ticks an ask waits for the list it last clicked in to be replaced before clicking anyway.
+constexpr int kRebuildTicks = 300;
+
+// Whether the listed topics are still the ones the last click was made in (the answer still playing).
+bool ListNotRebuilt(void** head) {
+    if (!g_clickedList || head != g_clickedList) {
+        if (g_clickedList) Log("test: the topic list was rebuilt %d ticks after the click", g_staleTicks);
+        g_clickedList = nullptr;
+        return false;
+    }
+    if (++g_staleTicks < kRebuildTicks) return true;
+    Log("test: the topic list was not rebuilt within %d ticks -- asking in it", kRebuildTicks);
+    g_clickedList = nullptr;
+    return false;
+}
+
+// The listed topic whose text is `topic` (any case), else the one topic containing it. Asking the topic
+// just clicked again waits out the list that click was made in, as a player waits for the answer: the
+// old list still shows it (the psych test's repeated "No opinion."). Any other ask clicks at once.
+bool Ask(const std::string& topic) {
+    void* manager = g_c.topicManager ? *g_c.topicManager : nullptr;
+    void** head = manager ? FirstListedTopic(manager) : nullptr;
+    if (Lower(topic) == g_clickedTopic && ListNotRebuilt(head)) return false;
+    g_clickedList = nullptr;
+    const bool clicked = AskIn(topic);
+    if (clicked) g_clickedList = head, g_clickedTopic = Lower(topic), g_staleTicks = 0;
+    return clicked;
 }
 
 bool Choose(int index) { return ClickTopic(index - 1); }
@@ -530,13 +564,17 @@ bool WalkDone() {
     return false;
 }
 
-// `pick <name>`: the class and birthsign menus a converted chargen opens are
-// MorrowindRuntime's (TES4_Chargen.Ask), so the pick is its own, exported.
+// `pick <name>`: a menu of another runtime's own -- MorrowindRuntime's class and
+// birthsign menus (TES4_Chargen.Ask), FalloutRuntime's terminal screen -- is
+// picked by that runtime's TESTestPick export; the first that takes it wins.
 bool Pick(const std::string& name) {
     using PickFn = bool (*)(const char* name);
-    HMODULE runtime = GetModuleHandleA(ids::kMorrowindRuntimeDll);
-    const auto pick = runtime ? reinterpret_cast<PickFn>(GetProcAddress(runtime, "TESTestPick")) : nullptr;
-    return pick && pick(name.c_str());
+    for (const char* dll : ids::kPickRuntimeDlls) {
+        HMODULE runtime = GetModuleHandleA(dll);
+        const auto pick = runtime ? reinterpret_cast<PickFn>(GetProcAddress(runtime, "TESTestPick")) : nullptr;
+        if (pick && pick(name.c_str())) return true;
+    }
+    return false;
 }
 
 // `pace <speed>`: MorrowindRuntime's frame governor steers every converted game, so the speed is set there.

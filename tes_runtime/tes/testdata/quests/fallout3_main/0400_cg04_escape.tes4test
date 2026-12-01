@@ -1,0 +1,65 @@
+# CG04 "Escape!" (age 19): CG03 100 sets CG04 0 (the player in bed, controls off; CG04Script's timer sets 2, 3).
+# Amata's CG04AmataForceGreet (at the bedside) opens "Come on, you've got to wake up!" (0002574D, sets 4). Her
+# answers come in pairs with equal conditions and no Random flag, so Fallout plays the first: the newer 0009D23x
+# lines, which lead to the pistol. "Thanks, Amata. I'll only use it as a last resort, I promise." (00099213)
+# sets 8 (the 10mm pistol) and 10 (the escape objective, lockpicks).
+case cg04_amata
+hear 3600 CG04AmataREF Come on, you've got to wake up!
+ask Huh? What's wrong, Amata?
+ask What do you mean, my Dad is "gone"?
+ask So, Mr. Paranoid has finally gone over the edge?
+ask I need to escape the Vault. And you're going to help me.
+ask Sounds like a good plan. Let's get out of here!
+ask Thanks, Amata. I'll only use it as a last resort, I promise.
+until 900 GetStage CG04 >= 10
+bye if open
+end
+
+# 10: the Overseer's terminal (CG04OverseersTerminalREF 000506D8, locked at Very Easy) lists Security Dossiers,
+# Scouting Reports, Vault-Tec Instructions and "Open Overseer's Tunnel" (item 4: the desk 0008AA2F and the switch
+# CG04OverseerSecretDoorSwitch open). The tunnel ends in the entrance hall behind CG04SecretDoorREF (000521A3),
+# whose activate parent is the switch CG04DoorSwitchREF (00057AE9). No follower is along, so the player is placed.
+# Locked at Very Easy, it opens on the hacking puzzle (Science 15 >= 0): `pick solve` plays it as a player does
+# (bracket pairs, then only words that fit every likeness reading), and the terminal opens on the same screen once
+# the password is found (docs/commentary/tes_runtime_custom_skills.md).
+case cg04_overseer_tunnel
+player.moveto CG04OverseersTerminalREF
+wait 60
+activate CG04OverseersTerminalREF
+# The screen sits untouched a moment, as a player reads it: only the fan hum plays (a recording checks it).
+wait 120
+pick solve
+pick Open Overseer's Tunnel
+wait 30
+close FalloutTerminalMenu
+until 600 Vault101OverseerDeskREF.GetOpenState == 1
+player.moveto CG04DoorSwitchREF
+wait 60
+activate CG04DoorSwitchREF
+until 600 CG04SecretDoorREF.GetOpenState == 1
+end
+
+# The vault-door control pod (CG04ControlPanelVault01REF 0002987D) sets 140 when the player uses it; its GameMode
+# then activates its linked ref, the gear door CG04VaultGearDoorREF. CG04Script steps 141, 142 and, once the door
+# stands open, 144 (Amata's farewell force-greet, CG04AmataSayGoodbye at the door). Leaving the Vault101 cell sets
+# 200 (CG04Script: player.GetInCell Vault101 == 0).
+case cg04_vault_door
+player.moveto CG04ControlPanelVault01REF
+wait 60
+activate CG04ControlPanelVault01REF
+until 900 GetStage CG04 >= 140
+until 3600 GetStage CG04 >= 144
+end
+
+# 144: Amata's farewell force-greet at the gear door; then the player walks out through the Vault's exit door
+# (Vault101ExitDoor, to the cave), and leaving the Vault101 cell sets 200 (MQ01 starts).
+case cg04_leave_vault
+wait 300
+bye if open
+player.moveto Vault101CaveDoorInterior
+wait 60
+activate Vault101CaveDoorInterior
+button 4
+until 1800 GetStage CG04 >= 200
+until 600 GetStage MQ01 >= 10
+end

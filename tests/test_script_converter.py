@@ -601,8 +601,7 @@ class TestFalloutActorValueNames:
 
     @pytest.mark.parametrize('name, skyrim', [
         ('Repair', 'Smithing'), ('Speech', 'Speechcraft'), ('Barter', 'Speechcraft'),
-        ('Lockpick', 'Lockpicking'), ('Medicine', 'Restoration'), ('Guns', 'Marksman'),
-        ('EnergyWeapons', 'Marksman'), ('Unarmed', 'OneHanded')])
+        ('Lockpick', 'Lockpicking'), ('Medicine', 'Restoration'), ('Unarmed', 'OneHanded')])
     def test_renamed_skill_reads_skyrim_name(self, converter, name, skyrim):
         """Each renamed skill reads the Skyrim value its condition reads."""
         result = conv_expr(converter, f'player.getav {name} >= 50', 'Quest')
@@ -633,8 +632,26 @@ class TestFalloutActorValueNames:
 
     def test_unmapped_write_is_dropped(self, converter):
         """A write to a value Skyrim lacks becomes a comment."""
-        result = conv_line(converter, 'player.modav Science 10', 'Quest')
+        result = conv_line(converter, 'player.modav Karma 10', 'Quest')
         assert result.lstrip().startswith(';') and 'ModActorValue' not in result
+
+    @pytest.mark.parametrize('name, skill', [
+        ('Science', 'Science'), ('Explosives', 'Explosives'), ('Guns', 'Guns'), ('SmallGuns', 'Guns'),
+        ('BigGuns', 'Guns'), ('EnergyWeapons', 'Guns')])
+    def test_custom_skill_reads_its_stat_faction(self, converter, name, skill):
+        """Science, Explosives and the gun skills are every actor's stat faction rank, the player's too.
+
+        See: docs/commentary/tes_runtime_custom_skills.md#design
+        """
+        assert conv_expr(converter, f'player.getav {name} >= 50', 'Quest') == (
+            f'TES4_Attributes.ReadCustomSkill(Game.GetPlayer(), TES4Skill{skill}) >= 50')
+
+    def test_custom_skill_write(self, converter):
+        """A write moves the rank, which MorrowindRuntime takes as the player's new level."""
+        assert conv_line(converter, 'player.modav Science 10', 'Quest').strip() == (
+            'TES4_Attributes.ModifyCustomSkill(Game.GetPlayer(), TES4SkillScience, 10)')
+        assert conv_line(converter, 'OtherRef.SetAV Guns 40', 'Quest').strip() == (
+            'TES4_Attributes.WriteCustomSkill(OtherRef, TES4SkillGuns, 40)')
 
     def test_rename_applies_to_the_actor_value_argument_only(self, converter):
         """`lockpick` is also Fallout's bobby-pin item, which must keep its name."""
@@ -974,6 +991,24 @@ End
         assert 'lesen = 1' in read
         assert 'Activate(' not in read
         assert read.index('Utility.Wait(0.001)') < read.index('OnUpdate()')
+
+    def test_bare_activate_waits_for_a_last_activator(self, converter):
+        """A GameMode bare Activate goes to the last activator only once there is one (Protectron pods).
+
+        See: docs/commentary/script_convert.md#last-activator
+        """
+        source = """ScriptName PodScript
+Begin OnActivate
+  Activate
+End
+Begin GameMode
+  Activate
+End
+"""
+        result = converter.convert_standalone('PodScript', source, 'ObjectReference', 'PodScript')
+        poll = result.split('Event OnUpdate()', 1)[1]
+        assert 'If TES4_LastActivator\n' in poll
+        assert poll.index('If TES4_LastActivator') < poll.index('Activate(TES4_LastActivator')
 
     def test_non_book_gets_no_read_hook(self, converter):
         """Only scripts on BOOK records turn OnActivate into a read hook."""

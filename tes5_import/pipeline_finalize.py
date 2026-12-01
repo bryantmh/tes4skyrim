@@ -42,6 +42,7 @@ from .overrides.nested import (build_nested_overrides)
 from .dialogue.arrest import morrowind_arrest_topic
 from .dialogue.groups import build_dialog_groups
 from .dialogue.voice_gate import load_recordings
+from .record_types.terminal_falloutnv import build_terminals
 from .runtime_sidecars import sweep_stale_sidecars
 from .base.owned_records import (
     WELL_KNOWN_PROPERTIES,
@@ -157,7 +158,8 @@ def _patch_late_bindings(st, export_dir: str) -> None:
     """Bind everything that could only be resolved once all records existed.
 
     ForceGreet topics, the player-alias quest, actor and weather sounds, the
-    sound-descriptor slots, and the creature voice/footstep/body-part chains.
+    sound-descriptor slots, the creature voice/footstep/body-part chains, and
+    the terminals' message pages and scripts.
     Each patches already-written bytes rather than reordering a phase.
 
     See: docs/commentary/tes5_import_pipeline.md#patch-pass-runs-last
@@ -174,6 +176,10 @@ def _patch_late_bindings(st, export_dir: str) -> None:
         print(f"  ForceGreet packages bound to a greeting topic: {n_fg}")
     _patch_sounds(st, export_dir)
     _patch_creature_chains(st, export_dir)
+    n_term = build_terminals(st.by_type, st.writer, st.xref, st._script_vars, st.output_path, export_dir,
+                             getattr(st.ctx, 'master_index', None) if st.ctx else None)
+    if n_term:
+        print(f"  Terminals: {n_term} menu terminal(s) bound to their scripts")
 
 
 def _patch_creature_chains(st, export_dir: str) -> None:

@@ -1,0 +1,5 @@
+skill.guns=Test.esp|00000800
+skill.science=Test.esp|00000801
+weapon.guns=Test.esp|00000802
+name.guns=Guns
+desc.guns=Shooting things.

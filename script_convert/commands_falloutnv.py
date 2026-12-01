@@ -10,7 +10,7 @@ imports nothing from `commands` and the two cannot form a cycle.
 See: docs/commentary/script_convert.md#getfactionrelation-has-two-receivers
 """
 
-from script_convert.constants import safe_property_name, typed_already
+from script_convert.constants import TALKING_LISTS_PROPERTY, safe_property_name, typed_already
 from script_convert.message_menus import authored_site
 
 
@@ -43,6 +43,32 @@ _QUEST_NATIVES = {
 
 #: Quest EditorID (lower) -> frozenset of authored QOBJ indices, per process.
 _QUEST_OBJECTIVES: dict = {}
+
+#: (quest EditorID lower, objective index) -> {state: mirror global}, per process (objectives_falloutnv).
+_OBJECTIVE_MIRRORS: dict = {}
+
+#: Objective writer -> the mirrored state it sets.
+_MIRRORED_STATE = {'setobjectivedisplayed': 'Shown', 'setobjectivecompleted': 'Done'}
+
+
+def set_objective_mirrors(mirrors: dict) -> None:
+    """Install the objective mirror globals in this process."""
+    _OBJECTIVE_MIRRORS.clear()
+    _OBJECTIVE_MIRRORS.update(mirrors)
+
+
+def _mirror_write(ctx, call, quest_edid: str, parts: list) -> str:
+    """The `<global>.SetValue(n)` line mirroring an objective write a condition tests, or ''.
+
+    See: docs/commentary/tes5_import_conditions.md#fallout-objective-conditions
+    """
+    index = parts[1].strip()
+    state = _MIRRORED_STATE.get(call.name)
+    name = _OBJECTIVE_MIRRORS.get((quest_edid.lower(), int(index)), {}).get(state) if index.isdigit() else None
+    if not name:
+        return ''
+    ctx.sc.property_refs[name] = 'GlobalVariable'
+    return f'\n{name}.SetValue({call.arg(2) if len(parts) > 2 else 1})'
 
 
 def set_quest_objectives(index: dict) -> None:
@@ -112,7 +138,7 @@ def quest_native(ctx, call):
     if not typed_already(ctx.sc.property_refs, prop):
         ctx.sc.property_refs[prop] = 'Quest'
     args = ', '.join(call.arg(i) for i in range(1, len(parts)))
-    return f'{prop}.{native}({args})'
+    return f'{prop}.{native}({args})' + _mirror_write(ctx, call, quest_edid, parts)
 
 
 def show_message(ctx, call):
@@ -133,7 +159,21 @@ def show_message(ctx, call):
     return f'TES4_MsgButton = TES4_ShowMsg({mesg})'
 
 
+def set_talking_activator_actor(ctx, call):
+    """`[talker.]SetTalkingActivatorActor [actor]` -- the talker speaks as the actor, or as itself with no actor.
+
+    Papyrus cannot set Skyrim's talking actor, so the polyfill moves the
+    talker's base into the actor's talking-as list, which that actor's lines ask.
+    See: docs/commentary/tes5_import_dialogue.md#fallout-talking-activators
+    """
+    talker = ctx._resolve_objref_ref(call.ref, call.extends)
+    actor = ctx._cast(ctx.arg_expr(0, call.extends), 'Actor') if len(call) else 'None'
+    ctx.sc.property_refs[TALKING_LISTS_PROPERTY] = 'FormList'
+    return f'TES4Polyfill.SetTalkingActivatorActor({talker}, {actor}, {TALKING_LISTS_PROPERTY})'
+
+
 #: TES4 command name -> handler, merged into `commands.REGISTRY`.
 FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'showmessage': show_message,
+                    'settalkingactivatoractor': set_talking_activator_actor,
                     **{name: quest_native for name in _QUEST_NATIVES}}

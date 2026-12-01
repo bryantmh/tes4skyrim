@@ -1,0 +1,48 @@
+# Fallout 3's custom skills (docs/commentary/tes_runtime_custom_skills.md), from fallout3_main's Vault 101
+# checkpoint mwtest_cg04_vault_door. Each skill is a stat faction rank: an NPC's is its authored DNAM skill,
+# the player's is held at the runtime's level plus active effects.
+# Run: python -m tools.live.test_instance questtest --cases <this file> --load mwtest_cg04_vault_door --keep
+
+# Authored NPC skills: Amata (CG04Amata: Science 40, Small Guns 40, Explosives 15); the security officer
+# (CG04Vault101Security01: Small Guns 14, Big Guns 16, Energy Weapons 12) reads the highest of the three.
+case npc_skills
+expect CG04AmataREF.GetFactionRank TES4SkillScience == 40
+expect CG04AmataREF.GetFactionRank TES4SkillGuns == 40
+expect CG04AmataREF.GetFactionRank TES4SkillExplosives == 15
+expect CG04Vault101Security01REF.GetFactionRank TES4SkillGuns == 16
+expect CG04Vault101Security01REF.GetFactionRank TES4SkillScience == 29
+end
+
+# A script's write to the player's rank is taken as the new level; the All-Purpose Science Suit
+# (EnchClothingScienceLabCoat, Science +5) raises it while worn and no longer once taken off.
+case science_suit
+run
+player.setfactionrank TES4SkillScience 20
+wait 60
+expect player.GetFactionRank TES4SkillScience == 20
+run
+player.equipitem 000CB605
+wait 60
+expect player.GetFactionRank TES4SkillScience == 25
+run
+player.unequipitem 000CB605
+wait 60
+expect player.GetFactionRank TES4SkillScience == 20
+end
+
+# A Big Book of Science (BookSkillScience) read where it lies in Warrington Station: one point of Science, as
+# a Skyrim skill book. The ref is not persistent, so its cell is loaded first. Michael Masters may greet the
+# player on arrival; that conversation is left first.
+case science_book
+run
+coc WarringtonStation02
+wait 300
+approach 0004402B
+wait 60
+bye if open
+activate 0004402B
+wait 30
+close Book Menu
+wait 30
+expect player.GetFactionRank TES4SkillScience == 21
+end

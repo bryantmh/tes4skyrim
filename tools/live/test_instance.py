@@ -40,11 +40,12 @@ from output_layout import record_dir
 from core.chargen_source import candidates
 from core.subprocess_flags import POPEN_FLAGS
 from source_paths import find_game_path
+from tools.disasm import address_lib
 from tools.live import crash_capture, fail_snapshot, hidden_launch, instance_lock, obs_record, silences, tes4_cases
 from tools.live.game_bridge import Bridge, BridgeError
 from tools.navmesh import navmesh_rescue
 from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_table, configured_choice,
-                                               morrowind_menus)
+                                               fallout_menus, morrowind_menus)
 from tools.release.runtime_files import MOD_NAME, MODS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -71,11 +72,15 @@ MESSAGE_FORCE_HIDE = 4
 NEW_GAME_ID = 52118
 #: MessageBoxMenu's `buttonPress` callback (1.6.1170 0x94bbe0): runs the box's own callback.
 BUTTON_PRESS_ID = 52279
+#: The message-box queue (tes_runtime/tes/ids.h kMessageBoxQueue): array, count at +0x10; buttons at box +0x30.
+MESSAGE_BOX_QUEUE_ID = 406362
 #: Startup popups that pause the game, RTTI class -> registered menu name.
 STARTUP_POPUPS = (('MessageBoxMenu', 'MessageBoxMenu'), ('loginMenu@LoginMenu', 'Login Menu'))
 LOADING_MENU = 'LoadingMenu'
+#: The build every instance runs (unpacked or Steam exe alike).
+GAME_VERSION = '1.6.1170'
 UNPACKED_EXE = (r'C:\Program Files (x86)\Steam\steamapps\content\app_489830'
-                r'\depot_489833\SkyrimSE.1.6.1170.unpacked.exe')
+                r'\depot_489833\SkyrimSE.%s.unpacked.exe' % GAME_VERSION)
 SKSE_DLL = 'skse64_1_6_1170.dll'
 #: The SKSE release archive, extracted here: its Data\Scripts are the .pex its Papyrus functions need.
 SKSE_RELEASE = os.path.join(INSTANCE, '_skse')
@@ -318,7 +323,7 @@ def link_runtime(data: str, plugins: list) -> None:
     games = {name.lower() for name in candidates(EXPORT_ROOT)}
     chosen = next((name for name in plugins if name.lower() in games), None)
     composed = ((morrowind_menus(EXPORT_ROOT, configured_choice(), chosen) or [])
-                + chargen_table(EXPORT_ROOT, chosen))
+                + chargen_table(EXPORT_ROOT, chosen) + fallout_menus())
     for target, payload in composed:
         path = os.path.join(data, str(target))
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -523,6 +528,16 @@ def open_menus(bridge: Bridge, with_address: bool = False) -> list:
         entry = (name[4:-2], _read_u(bridge, menu + 0x1C, 4))
         menus.append(entry + (menu,) if with_address else entry)
     return menus
+
+
+def box_buttons(bridge: Bridge) -> int:
+    """How many buttons the newest queued message box has; 0 with none queued."""
+    queue = int(bridge.readmem(id=MESSAGE_BOX_QUEUE_ID, length=8)['address'])
+    count = _read_u(bridge, queue + 0x10, 4)
+    if not count:
+        return 0
+    box = _read_u(bridge, _read_u(bridge, queue, 8) + 8 * (count - 1), 8)
+    return _read_u(bridge, box + 0x30, 4) if box else 0
 
 
 def press_message_button(bridge: Bridge, button: int) -> bool:
@@ -812,6 +827,24 @@ def game_answers(bridge: Bridge) -> bool:
         return False
 
 
+#: Game.PlayBink's Address Library id: Skyrim freezes the main thread, Papyrus and the bridge until the movie ends.
+PLAYBINK_ID = 55488
+
+
+def playing_movie(pid) -> bool:
+    """True when `pid`'s main thread is inside Game.PlayBink (a movie is a wait, not a hang).
+    See: docs/commentary/headless_testing.md#a-movie-is-not-a-hang
+    """
+    if not pid:
+        return False
+    db = address_lib.load(address_lib.find_versionlib(GAME_VERSION))
+    owners = (address_lib.owning_id(db, rva) for rva in crash_capture.main_thread_rvas(pid))
+    if any(owner and owner[0] == PLAYBINK_ID for owner in owners):
+        print('a movie is playing (Game.PlayBink): waiting for its end', flush=True)
+        return True
+    return False
+
+
 def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, game) -> list:
     """The result lines in `path` once its `done` line lands, the game exits or hangs (its runtime log
     unchanged for HUNG_SECONDS and no answer to a console line), or `seconds` pass, answering the runner's requests (`game.respond`)."""
@@ -839,7 +872,7 @@ def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, g
             break
         if file_state(log_path) != log_state:
             log_state, log_moved = file_state(log_path), time.time()
-        elif time.time() - log_moved > HUNG_SECONDS and game_answers(bridge):
+        elif time.time() - log_moved > HUNG_SECONDS and (game_answers(bridge) or playing_movie(running_pid())):
             log_moved = time.time()
         elif time.time() - log_moved > HUNG_SECONDS:
             print('GAME HUNG after %d result line(s): %s unchanged for %d s' % (len(lines), game.log, HUNG_SECONDS))
@@ -955,8 +988,54 @@ def start_new_game(bridge: Bridge, settle: float, game: int) -> None:
     ready_after_load(bridge, 300)
     if not wait_message_box(bridge, 120):
         raise SystemExit('no game selector prompt after New Game; is TESGameSelect.esp linked?')
-    time.sleep(1)
-    press_message_button(bridge, game)
+    answer_selector(bridge, game)
+
+
+#: The selector quest's chosen-game variable, as `sqv TESGSGameSelect` prints it.
+_CHOSEN_GAME_RE = re.compile(r'ChosenGame_var\s*=\s*(-?\d+)')
+
+#: Seconds with no box open, once the game is chosen, before the start-up boxes count as answered.
+_BOXES_QUIET_SECONDS = 5
+
+
+def selector_choice(bridge: Bridge) -> int:
+    """The game TESGameSelect has recorded (0 = Skyrim, also before the choice, or while no console runs)."""
+    try:
+        match = _CHOSEN_GAME_RE.search(bridge.console('sqv TESGSGameSelect'))
+    except BridgeError:
+        return 0
+    return int(match.group(1)) if match else 0
+
+
+def answer_selector(bridge: Bridge, game: int) -> None:
+    """Clicks `game` on each New Game box until the selector holds it, then OK on the one-button notices, as a player does.
+
+    A converted game's Start Game Enabled quests can open boxes beside the
+    prompt (FalloutNV's four pre-order packs), and either may be on top. Once
+    the game is chosen, a box offering a choice is the game's own (Fallout 3's
+    "Boy / Girl") and is left for the cases.
+    See: docs/commentary/headless_testing.md#new-game-click
+    """
+    deadline, quiet_since, chosen = time.time() + 120, time.time(), False
+    while time.time() < deadline:
+        try:
+            boxed = wait_message_box(bridge, 1)
+            if boxed and chosen and box_buttons(bridge) > 1:
+                return
+            if boxed:
+                time.sleep(1)
+                press_message_button(bridge, 0 if chosen else game)
+                time.sleep(1)
+                quiet_since = time.time()
+        except BridgeError as error:
+            if playing_movie(running_pid()):
+                deadline = time.time() + 120
+            print('new game: box not answered yet (%s); retrying' % error, flush=True)
+            continue
+        chosen = chosen or selector_choice(bridge) == game
+        if chosen and not boxed and time.time() - quiet_since > _BOXES_QUIET_SECONDS:
+            return
+    raise SystemExit('the game selector never recorded game %d' % game)
 
 
 def save_to_load(args, cases: str) -> str:

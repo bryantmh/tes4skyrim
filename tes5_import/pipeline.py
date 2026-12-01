@@ -54,6 +54,8 @@ from .record_types.spell_tomes_morrowind import chain_tables
 from .record_types.npc_morrowind import load_tes3_tables
 from .record_types.weather_morrowind import set_weather_masters, with_weather_masters
 from .record_types.world_falloutnv import is_fallout_export
+from .base.objectives_falloutnv import create_objective_globals, objective_mirrors
+from script_convert.commands_falloutnv import set_objective_mirrors
 from .actors.combat_approach import create_combat_approach
 from .actors.combat_style import create_combat_styles
 from .actors.confidence import create_confidence_records
@@ -72,6 +74,10 @@ from .packages.stand_still import create_stand_still
 from .packages.hosts import PackageHosts, forced_lists
 from .packages.aliases import initially_disabled
 from script_convert.cross_ref import hosted_script_type, index_record_details
+from script_convert.constants import TALKING_LISTS_PROPERTY
+from .dialogue.talking_as_falloutnv import TALKING_LIST
+from .dialogue.talking_lists_falloutnv import build_talking_lists
+from .dialogue.conversation_scenes_falloutnv import plan_conversations
 from .dialogue.converter import build_npc_to_vtyp_map
 from .dialogue.force_greets import dial_index, write_force_greet_quest
 from .dialogue.morrowind_sidecar import is_tes3_export
@@ -326,7 +332,8 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
         writer, by_type, getattr(ctx, 'master_export', None),
         getattr(ctx, 'master_index', None), wanted=tes4_source))
     WELL_KNOWN_PROPERTIES.update(create_stat_factions(
-        writer, getattr(ctx, 'master_index', None), wanted=tes4_source))
+        writer, getattr(ctx, 'master_index', None), wanted=tes4_source,
+        fallout=is_fallout_export(by_type)))
     WELL_KNOWN_PROPERTIES.update(create_disposition_factions(
         writer, getattr(ctx, 'master_index', None),
         wanted=tes4_source or is_tes3_export(export_dir), tes3=is_tes3_export(export_dir)))
@@ -349,7 +356,8 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
 def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _step_done):
     """Build and register {NPC FormID -> VTYP FormID}; returns the map.
 
-    Also scans speak-as topics and builds their voiced TACT+REFR
+    Also voices FO3/FNV talking activators with their talking-as lists, and
+    scans speak-as topics and builds their voiced TACT+REFR
     stand-ins.  The MASTERS' races and actors are fed in: a dependent
     plugin's actors overwhelmingly use them, and without them voice
     routing resolves to a folder that does not exist.
@@ -365,6 +373,10 @@ def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _st
                                         ctx.master_export if ctx else None)
     from .record_types.actor_common import set_npc_voice_map
     set_npc_voice_map(npc_to_vtyp)
+    talking_lists = build_talking_lists(by_type, writer, npc_to_vtyp)
+    if talking_lists:
+        WELL_KNOWN_PROPERTIES[TALKING_LISTS_PROPERTY] = talking_lists
+    print(f"  Talking activators speaking as actors: {len(TALKING_LIST)} actor list(s)")
 
     from .dialogue.speak_as import scan_speak_as_topics
     from .base.conditions import set_speak_as_topics
@@ -978,6 +990,7 @@ def _prescan_package_plan(by_type: dict, ctx, writer, fid_to_edid: dict, _step_d
         print(f"  Hunt chains: {len(_chains)} Find-at-actor-base packages -> "
               f"{sum(len(v) for v in _chains.values())} Follow links")
     set_quest_packages(pack_plan.owner_quest.keys())
+    print(f"  Conversation scenes planned: {plan_conversations(by_type, writer, pack_plan)}")
     _step_done('package plan')
     return (pack_plan, pack_ctx, _script_vars)
 
@@ -1277,6 +1290,9 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     by_type, ctx, writer = st.by_type, st.ctx, st.writer
     _register_run_tables(by_type, ctx, writer)
     _prescan_special_records(by_type, ctx, writer, export_dir, _step_done)
+    if is_fallout_export(by_type):
+        create_objective_globals(writer, by_type)
+        set_objective_mirrors(objective_mirrors(by_type))
     st.npc_to_vtyp = _prescan_npc_voice_map(by_type, ctx, writer,
                                             num_new_masters, _step_done)
     st.unlock_plan, st.unlock_globals, _SC = _prescan_unlock_plan(
@@ -1306,6 +1322,8 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
                                   _step_done, os.path.dirname(st.plugin_out_dir))
     st.pack_plan, st.pack_ctx, st._script_vars = _prescan_package_plan(
         by_type, ctx, writer, st.fid_to_edid, _step_done, lists)
+    if st.pack_ctx:
+        st.pack_ctx.xref = st.xref
     _prescan_leveled_actors(by_type, ctx, writer, _step_done)
     _prescan_outfits_hair_skin(by_type, ctx, export_dir, writer)
 

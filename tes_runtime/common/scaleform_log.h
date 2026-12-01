@@ -7,7 +7,7 @@
 // other menu's traces reach it.
 #pragma once
 
-namespace tesruntime::mw {
+namespace tesruntime {
 
 // Installs the log on the GFx loader singleton `loader`, once. Leaves one that
 // is already there (SKSE's own) alone, and says so.
@@ -24,4 +24,4 @@ public:
 // Interface/<movie>.swf and the .gfx fallback it tries next.
 void LogMovieLookup(const char* movie);
 
-}  // namespace tesruntime::mw
+}  // namespace tesruntime

@@ -29,6 +29,10 @@ constexpr int kSpecializationCount = 3;
 // See: docs/commentary/morrowind_runtime.md#race-attributes
 void SampleLeveling();
 
+// Credits `amount` increases of TES3 skill `tes3Skill` to its SKIL row's
+// governing attribute and specialization; nothing without a row.
+void CreditSkillIncrease(int tes3Skill, int amount);
+
 // Level-ups whose attribute step has not been taken yet.
 int PendingLevelUps();
 

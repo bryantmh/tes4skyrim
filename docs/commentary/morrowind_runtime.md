@@ -1130,6 +1130,13 @@ slot 4 — `kMessage_Open` (**1**) and `kMessage_Close` (**3**) — guarded by o
 `g_open` bool so each fires once. `MenuCreator` only CONSTRUCTS (the manager
 skips it whenever it still holds an instance), and slot 0 does nothing at all.
 
+**A force-hide (`kMessage_ForceHide`, 4) is a close too.** The engine and the
+test tools' `close` post it, and the menu leaves the stack without a 3. Before
+2026-11-29 only 3 closed the window, so after a force-hide the character sheet
+still read itself as open: its `Tick` returned early, and the custom skills'
+tick, the attribute globals and the level-up check all stopped until the next
+real open and close (measured: a Guns faction write sat unadopted at 100).
+
 Measured on the frozen process through the bridge: the menu was on the render
 stack at depth 1 with `flags=00000455` and its movie still advancing, which is
 what ruled out the earlier stale-flags and occlusion theories.
@@ -4780,7 +4787,10 @@ the three groups Skyrim's own skills menu draws (warrior, mage, thief) under
 Morrowind's `sSpecializationCombat/Magic/Stealth` headings, each group by
 name, with the actor value's current value. (The first sheet copied OpenMW's
 list of Morrowind's 27 skills, against [the plan](../plans/character_sheet.md#m2-swf);
-that was wrong.) The kept legacy skills join the list when they are built.
+that was wrong.) The converted games' [custom skills](tes_runtime_custom_skills.md) join
+it, each in its group: Unarmored (now the runtime's own skill 17, no longer
+Light Armor) while a Morrowind-format game runs, Science, Explosives and Guns
+while a Fallout game runs.
 
 The names and descriptions are Skyrim's own, in the install's language:
 `package_runtime_dll.py` reads the 18 skill AVIFs from the player's Skyrim.esm

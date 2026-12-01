@@ -94,9 +94,11 @@ def _init_dispatch() -> None:
         convert_WRLD,
     )
     from .navmesh.from_pgrd import convert_PGRD
+    from .record_types.talking_activator_falloutnv import convert_TACT
 
     IMPORT_DISPATCH.update({sig: (convert_STAT if kind == 'STAT' else convert_ACTI)
                             for sig, kind in FALLOUT_BASE_TYPES.items()})
+    IMPORT_DISPATCH['TACT'] = convert_TACT
     IMPORT_DISPATCH.update({
         'MESG': convert_MESG,
         'PROJ': convert_PROJ,

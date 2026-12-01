@@ -134,6 +134,7 @@ void OpenBookHook(const EngineString* text, void* extra, void* ref, void* book, 
     if (!ref && book && IsMorrowindForm(FormIdOf(book)) && !ReadCarriedBook(FormIdOf(book))) {
         return;
     }
+    ReadSkillBook(book);
     const bool ours = text && text->data && book && IsMorrowindForm(FormIdOf(book)) &&
                       std::strchr(text->data, '%');
     if (!ours) {

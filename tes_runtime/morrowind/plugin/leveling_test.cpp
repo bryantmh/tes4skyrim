@@ -19,6 +19,9 @@
 
 using namespace tesruntime::mw;
 
+// custom_skills_test.cpp: its failures.
+int CustomSkillCases();
+
 namespace {
 
 int g_failures = 0;
@@ -318,6 +321,7 @@ int main() {
     ClassCases();
     GoverningCases();
     GlobalCases();
+    g_failures += CustomSkillCases();
     std::printf(g_failures ? "%d FAILED\n" : "all passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

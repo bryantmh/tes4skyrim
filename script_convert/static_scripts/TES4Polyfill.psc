@@ -1779,6 +1779,24 @@ Float Function SayLine(ObjectReference akSpeaker, Topic akTopic, Float afFallbac
   Return len
 EndFunction
 
+; How many more times SayUntilBegun asks for a line the engine did not begin.
+Int Function SAY_REASKS() Global
+  Return 8
+EndFunction
+
+; A bare Say whose script waits for the line's SayToDone. FO3 / FNV's Say cut
+; in on a line the actor was already speaking (an ambient hello); Skyrim drops
+; the new Say, the SayToDone never comes and the script waits for good. So the
+; line is asked for again, every half second, until it begins.
+; See: docs/commentary/script_convert.md#saytodone
+Function SayUntilBegun(ObjectReference akSpeaker, Topic akTopic) Global
+  Int asks = 0
+  While SayLine(akSpeaker, akTopic, 1.0) <= 0.0 && asks < SAY_REASKS()
+    Utility.Wait(0.5)
+    asks += 1
+  EndWhile
+EndFunction
+
 ; A poll calling a StartConversation walk stores this before the walk and 0.0
 ; after; while WalkPending, the poll's 5s insurance passes skip, so the walk is
 ; not restarted mid-conversation.  Game time, so it survives a reload; the
@@ -2510,4 +2528,34 @@ Function CloseOblivionGate(ObjectReference akGate, FormList akDestroyed) Global
   EndIf
   SetDestroyed(akGate, akDestroyed)
   TurnGateOff(akGate)
+EndFunction
+
+; FO3/FNV `[talker.]SetTalkingActivatorActor [actor]` -- the talking activator
+; speaks, and is spoken to, as the actor; with no actor, as itself.  Papyrus
+; cannot set Skyrim's talking actor, so the importer gives every actor a
+; talker speaks as a formlist holding that actor's own base (all listed in
+; akLists), and ORs IsInList(<that list>) beside each GetIsID(<actor>) on its
+; lines.  The talker's base leaves every list, then joins the one that holds
+; the actor's base (tes5_import/dialogue/talking_as_falloutnv.py).
+
+Function SetTalkingActivatorActor(ObjectReference akTalker, Actor akActor, FormList akLists) Global
+  If akTalker == None || akLists == None
+    Return
+  EndIf
+  Form talker = akTalker.GetBaseObject()
+  Form actorBase = None
+  If akActor
+    actorBase = akActor.GetActorBase()
+  EndIf
+  Int i = akLists.GetSize()
+  While i > 0
+    i -= 1
+    FormList speaking = akLists.GetAt(i) as FormList
+    If speaking
+      speaking.RemoveAddedForm(talker)
+      If actorBase && speaking.HasForm(actorBase)
+        speaking.AddForm(talker)
+      EndIf
+    EndIf
+  EndWhile
 EndFunction

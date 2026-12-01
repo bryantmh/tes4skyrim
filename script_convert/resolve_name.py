@@ -20,7 +20,7 @@ the graph.
 import re
 
 from script_convert.constants import (
-    FAME_GLOBALS, KNOWN_GLOBALS, TES4_MURDER_BOUNTY, _FORM_TYPE_TESTS,
+    FAME_GLOBALS, KNOWN_GLOBALS, SLEEP_STATE_READS, TES4_MURDER_BOUNTY, _FORM_TYPE_TESTS,
     _canonical_global, record_type_to_papyrus, safe_property_name,
     script_type_may_override
 )
@@ -29,6 +29,7 @@ from script_convert.command_rows import (
     ACTOR_VALUE_MAP_LOW, BARE_NO_EQUIV_COMMANDS
 )
 from script_convert.resolve import digit_stripped_formid
+from tes5_import.generated.ctda_fnv_remap import FNV_FUNC_NAMES
 
 #: A raw FormID operand: TES4 scripts name a form by id as readily as by
 #: EditorID (`additem 0000000f 500` is how Morrowind_ob hands out gold).  The
@@ -146,7 +147,17 @@ def resolve(conv, expr: str, extends: str) -> str:
         return f'{canonical}.GetValue()'
     if low in ACTOR_VALUE_MAP_LOW:
         return ACTOR_VALUE_MAP_LOW[low]
-    return sc.var_renames.get(low, expr)
+    return _unresolved(conv, expr, low)
+
+
+def _unresolved(conv, expr: str, low: str) -> str:
+    """A name nothing else knows: its rename, an inert 0 for a FO3/FNV function Skyrim lacks, else itself.
+
+    See: docs/commentary/script_convert.md#unknown-commands-must-be-inert
+    """
+    if low not in conv.sc.var_renames and low in FNV_FUNC_NAMES:
+        return conv.note(f'{expr} has no Skyrim equivalent')
+    return conv.sc.var_renames.get(low, expr)
 
 
 def _fixed_reading(conv, low: str, extends: str):
@@ -179,7 +190,7 @@ def _fixed_reading(conv, low: str, extends: str):
         # (and Oblivion's BellTowerScript) ring on a continuous loop.
         conv.sc.property_refs['GameHour'] = 'GlobalVariable'
         return 'GameHour.GetValue()'
-    if low in ('getpcissleeping', 'ispcsleeping', 'isplayersleeping'):
+    if low in SLEEP_STATE_READS:
         # Inside a sleep-idiom MenuMode body the read means "is this a sleep
         # frame" -- the script-managed flag.  Elsewhere Oblivion never ran
         # while sleeping, so a raw GetSleepState() read keeps the same truth.

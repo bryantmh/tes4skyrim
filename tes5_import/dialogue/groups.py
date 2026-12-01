@@ -22,6 +22,7 @@ from ..base.equivalents import (CUSTOM_VTYP_EDIDS, VOICE_TYPE_MAP,
 from ..record_types.common import (get_formid, get_int, get_str,
                                    pack_record, pack_string_subrecord,
                                    pack_subrecord)
+from ..base.conditions_falloutnv import authors_voice_type
 from ..base.conditions import (
     FUNC_GET_GLOBAL_VALUE,
     FUNC_GET_IN_FACTION,
@@ -51,9 +52,14 @@ from .converter import (DIAL_TYPE_CONVERSATION, SERVICE_MENU_SCRIPTS,
     should_skip_dial, voice_file_prefix,
     GREET_TOPIC_BY_QUEST, EMPTY_DIAL_FIDS, lip_texts, startable_quests)
 from .conversation_routes import reachable_topics
+from .goodbye_fallback import goodbye_topics
 from .say_topics import (FORCE_GREET_SLOTS, SAY_TOPIC_DISPOSITIONS,
                          build_say_topic_dispositions)
 from .speak_as import SCENE_QUEST_EDID, scene_quest_fid, speaker_subrecords
+from .conversation_scenes_falloutnv import (build_conversation_scenes, capture_line, conversation_held,
+                                            copied_by_scene, held_live_topic, scene_held)
+from .follow_ups_falloutnv import (FOLLOW_UP_TOPICS, build_follow_up_topics, capture_follow_up, lead_topic,
+                                   plan_follow_ups)
 
 
 def _scan_startable_quests(by_type: dict) -> set:
@@ -239,7 +245,8 @@ def _fill_say_dispositions(by_type: dict) -> None:
     kinds = Counter(v[0] for v in SAY_TOPIC_DISPOSITIONS.values())
     print(f"    say-driven topics: {len(SAY_TOPIC_DISPOSITIONS)} "
           f"({kinds['ref']} retargeted to a unique ref, {kinds['drop']} drop "
-          f"target-conditions, {kinds['target']} engine-fired drop identity only)")
+          f"target-conditions, {kinds['target']} engine-fired drop identity only, "
+          f"{kinds['keep']} package-spoken keep them)")
 
 
 def _conversation_choices(info_rec: dict, bark_dial_fids) -> list:
@@ -395,18 +402,7 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
     prefix} so the audio pipeline can name extracted voice files the way the
     Skyrim engine will look them up (owning quest EDID + topic EDID).
     """
-
-    # Which topics a script drives via Say/SayTo.  The IMPORT stage runs
-    # independently of the script stage (`--import-only` never invokes it), so
-    # this must be recomputed here rather than inherited: an empty set would
-    # make info_needs_fragment() drop the Begin/End fragments SayLine depends
-    # on, silently breaking every scripted conversation's timing.  Both stages
-    # derive it from the same export with the same function, so they agree.
-    from script_convert.converter import ScriptConverter
-    from script_convert.pipeline import scan_say_topic_fids
-    if not ScriptConverter.say_topics:
-        ScriptConverter.say_topics = scan_say_topic_fids(by_type)
-
+    _ensure_say_topics(by_type)
     lip_texts.clear()
     dials = by_type.get('DIAL', [])
     infos = by_type.get('INFO', [])
@@ -431,29 +427,8 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
     bark_generic_quests = {}   # source DIAL EditorID -> synthetic quest FID
 
     _fill_say_dispositions(by_type)
-
-    # --- NPC-to-NPC conversation chains ------------------------------------
-    # Quest-advancing engine-scheduled conversations (CharacterGen 26→27,
-    # MQ16, MS91, TG01/03, ...) are replayed by a generated driver quest; the
-    # registration below reparents each chain's head onto a synthesized hidden
-    # topic and spares the chain's member topics from the drop that follows.
-    # Masterless plugins only: a dependent plugin's chains live against its
-    # master's records and its driver script would collide with the master's.
-    conv_plan = None
-    conv_synth_fids = {}
-    if master_index is None:
-        from .conversations import build_conversation_plan
-        conv_plan = build_conversation_plan(
-            by_type, script_vars=script_vars, plugin_stem=plugin_stem)
-        if conv_plan['chains']:
-            register_conversation_chains(conv_plan, dials, infos, offset)
-
-    skipped_fids = {get_formid(d, 'FormID') for d in dials if should_skip_dial(d)}
-    _strip_dead_tclt(infos, skipped_fids)
-    n_conv = sum(1 for d in dials if is_npc_to_npc_conversation(d))
-    n_chains = len(conv_plan['chains']) if conv_plan else 0
-    print(f"    NPC-to-NPC conversation topics dropped: {n_conv}; "
-          f"quest-advancing chains restored: {n_chains}")
+    conv_plan, conv_synth_fids = _conversation_chains(by_type, writer, dials, infos, offset,
+                                                      master_index, script_vars, plugin_stem)
 
     sge_quest_fids = _scan_startable_quests(by_type)
 
@@ -472,23 +447,7 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
     # Fighters Guild ad greeting that reveals the join topics.
     quest_priority = compute_quest_priorities(by_type)
 
-    info_by_dial = defaultdict(list)
-    for rec in infos:
-        info_by_dial[get_formid(rec, 'ParentDIAL')].append(rec)
-
-    # Zero-INFO placeholder topics are never emitted (nor linked to via TCLT):
-    # a topic with no INFO can never be shown in Oblivion, and in Skyrim each
-    # would be a dead DIAL the CK flags as an orphaned topic. Service-menu
-    # topics are exempt — they synthesize a fallback INFO at build time.
-    EMPTY_DIAL_FIDS.clear()
-    EMPTY_DIAL_FIDS.update(
-        get_formid(d, 'FormID') for d in dials
-        if not info_by_dial.get(get_formid(d, 'FormID'))
-        and not service_menu_kind(d))
-
-    # (_SAY_TOPIC_DISPOSITIONS is built in the pre-scan above — the NPC-to-NPC
-    # drop needs it before the first should_skip_dial call.)
-
+    info_by_dial = _infos_by_topic(dials, infos)
     tclt_targets = collect_tclt_target_fids(by_type)
     bark_dial_fids, bark_choice_targets, bark_choice_gate = \
         _scan_bark_choice_links(dials, infos, offset, script_vars)
@@ -535,30 +494,90 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
     bark_content, bark_sge = _build_bark_pass(
         bark_dials, info_by_dial, writer,
         bark_generic_quests, bark_ctx)
-    all_dial_content += bark_content
+    content, branches, bark_sge = _follow_ups_and_driver(writer, bark_ctx, bark_sge, conv_plan,
+                                                         conv_synth_fids, offset, plugin_stem)
+    _write_dialogue_groups(writer, all_dial_content + bark_content + content, all_dlbr + branches,
+                           view_branches, view_topics, stats)
+    return ({generic_quest_fid} if generic_is_ours else set()) | bark_sge
 
-    # --- NPC-conversation driver quest (all topic FormIDs now known) ---
+
+def _ensure_say_topics(by_type: dict) -> None:
+    """Fill ScriptConverter.say_topics from the export when the script stage has not.
+
+    `--import-only` never runs the script stage, and an empty set would make
+    info_needs_fragment() drop the Begin/End fragments SayLine depends on; both
+    stages derive it from the same export with the same function, so they agree.
+    """
+    from script_convert.converter import ScriptConverter
+    from script_convert.pipeline import scan_say_topic_fids
+    if not ScriptConverter.say_topics:
+        ScriptConverter.say_topics = scan_say_topic_fids(by_type)
+
+
+def _conversation_chains(by_type, writer, dials, infos, offset, master_index, script_vars,
+                         plugin_stem) -> tuple:
+    """(conversation plan, synthesized topic ids): register the quest-advancing NPC conversations, plan follow-ups.
+
+    Engine-scheduled conversations are replayed by a generated driver quest;
+    registration reparents each chain's head onto a hidden topic and spares its
+    member topics from the drop. Masterless plugins only: a dependent plugin's
+    chains live against its master's records.
+    """
+    conv_plan = None
+    if master_index is None:
+        from .conversations import build_conversation_plan
+        conv_plan = build_conversation_plan(by_type, script_vars=script_vars, plugin_stem=plugin_stem)
+        if conv_plan['chains']:
+            register_conversation_chains(conv_plan, dials, infos, offset)
+    skipped_fids = {get_formid(d, 'FormID') for d in dials if should_skip_dial(d)}
+    _strip_dead_tclt(infos, skipped_fids)
+    print(f"    follow-up topics: {plan_follow_ups(by_type, writer, skipped_fids)}")
+    n_conv = sum(1 for d in dials if is_npc_to_npc_conversation(d))
+    n_chains = len(conv_plan['chains']) if conv_plan else 0
+    print(f"    NPC-to-NPC conversation topics dropped: {n_conv}; "
+          f"quest-advancing chains restored: {n_chains}")
+    return conv_plan, {}
+
+
+def _infos_by_topic(dials: list, infos: list) -> dict:
+    """{DIAL FormID: its INFOs}, and EMPTY_DIAL_FIDS refilled with the topics that have none.
+
+    A zero-INFO topic is never emitted nor linked to (Oblivion can never show
+    it; in Skyrim it is an orphan the CK flags); service-menu topics are exempt,
+    they synthesize a fallback INFO.
+    """
+    info_by_dial = defaultdict(list)
+    for rec in infos:
+        info_by_dial[get_formid(rec, 'ParentDIAL')].append(rec)
+    EMPTY_DIAL_FIDS.clear()
+    EMPTY_DIAL_FIDS.update(get_formid(d, 'FormID') for d in dials
+                           if not info_by_dial.get(get_formid(d, 'FormID')) and not service_menu_kind(d))
+    return info_by_dial
+
+
+def _follow_ups_and_driver(writer, bark_ctx: dict, bark_sge: set, conv_plan, conv_synth_fids,
+                           offset: int, plugin_stem: str) -> tuple:
+    """(DIAL bytes, DLBR bytes, start-enabled quests): the follow-up topics, then the NPC-conversation driver quest."""
+    content, branches = build_follow_up_topics(writer)
+    content += build_conversation_scenes(writer)
+    branches += b''.join(bark_ctx.get('blocking_branches', ()))
     if conv_plan and conv_plan['chains']:
-        conv_qfid = make_conversation_quest(
-            writer, conv_plan, conv_synth_fids,
-            bark_ctx.get('bark_topic_fids', {}), offset, plugin_stem)
-        bark_sge = bark_sge | {conv_qfid}
+        bark_sge = bark_sge | {make_conversation_quest(writer, conv_plan, conv_synth_fids,
+                                                       bark_ctx.get('bark_topic_fids', {}), offset, plugin_stem)}
+    return content, branches, bark_sge
 
-    # --- One DLVW per owning quest ---
+
+def _write_dialogue_groups(writer, all_dial_content: bytes, all_dlbr: bytes, view_branches: dict,
+                           view_topics: dict, stats: dict) -> None:
+    """One DLVW per owning quest, then the DIAL / DLBR / DLVW groups, then the counts line."""
     all_dlvw = b''
     for qfid, branches in view_branches.items():
         dlvw_fid = writer.derive_formid('DLVW', qfid)
-        all_dlvw += make_dlvw(dlvw_fid, f'TES4View_{qfid:08X}', qfid,
-                              branches, view_topics.get(qfid, []))
+        all_dlvw += make_dlvw(dlvw_fid, f'TES4View_{qfid:08X}', qfid, branches, view_topics.get(qfid, []))
         stats['views'] += 1
-
-    if all_dial_content:
-        writer.add_raw_group('DIAL', all_dial_content)
-    if all_dlbr:
-        writer.add_raw_group('DLBR', all_dlbr)
-    if all_dlvw:
-        writer.add_raw_group('DLVW', all_dlvw)
-
+    for sig, group in (('DIAL', all_dial_content), ('DLBR', all_dlbr), ('DLVW', all_dlvw)):
+        if group:
+            writer.add_raw_group(sig, group)
     print(f"    topics={stats['topics']} bark-topics={stats['bark_topics']} "
           f"infos={stats['infos']} "
           f"branches={stats['branches']} views={stats['views']} "
@@ -566,10 +585,6 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
           f"id-gated={stats['id_gated']} unlock-gated={stats['unlock_gated']} "
           f"revealers={stats['revealers']} quest-gated={stats['quest_gated']} "
           f"quest-cond-gated={stats['quest_cond_gated']}")
-
-    # Synthetic quests that must run from a new game (in the .seq file): the
-    # generic conversation-topic quest + the per-subtype generic bark quests.
-    return ({generic_quest_fid} if generic_is_ours else set()) | bark_sge
 
 
 def read_getisid_fids_for_topic(child_infos: list) -> set:
@@ -863,26 +878,52 @@ def _build_one_topic(dial_rec, info_by_dial, writer, offset,
         child_count += 1
         stats['infos'] += 1
 
-    dial_bytes = convert_DIAL(
-        dial_rec, info_count=child_count, dlbr_fid=dlbr_fid,
-        quest_fid=owner_qfid, category=category, subtype=subtype, snam=snam)
-    content = dial_bytes
-    if topic_children:
-        content += pack_group(7, struct.pack('<I', dial_fid), topic_children)
+    content = conversation_held(writer, dial_rec, (dial_fid, edid), owner_qfid, (category, subtype, snam),
+                                dlbr_fid, child_infos, topic_children)
+    if content is None:
+        content = convert_DIAL(
+            dial_rec, info_count=child_count, dlbr_fid=dlbr_fid,
+            quest_fid=owner_qfid, category=category, subtype=subtype, snam=snam)
+        if topic_children:
+            content += pack_group(7, struct.pack('<I', dial_fid), topic_children)
     return content, dlbr_bytes, owner_qfid, dial_fid, dlbr_fid
 
 
 def _reveal_props(info_rec, ctx):
-    """{global name: GLOB FormID} the INFO's fragment sets (VMAD properties), or None."""
+    """{property name: GLOB or Goodbye DIAL FormID} of the INFO's fragment (VMAD properties), or None."""
     reveal_names = ctx['unlock_plan']['info_reveals'].get(
         get_formid(info_rec, 'FormID') & 0xFFFFFF)
     if not reveal_names:
         return None
-    reveal_props = {n: ctx['unlock_globals'][n] for n in reveal_names
-                    if n in ctx['unlock_globals']}
+    known = {**ctx['unlock_globals'], **ctx.get('goodbye_topics', {})}
+    reveal_props = {n: known[n] for n in reveal_names if n in known}
     if reveal_props:
         ctx['stats']['revealers'] += 1
     return reveal_props or None
+
+
+def _convert_info(info_rec, owner_qfid, ctx) -> bytes:
+    """One child INFO converted with its injected gates; kept for the follow-ups and scenes that copy it."""
+    quest_gate_bytes, quest_cond_bytes, bc_gate = _info_gate_bytes(info_rec, owner_qfid, ctx)
+    injected = _build_injected_ctdas(
+        info_rec, ctx['is_bark'], ctx['npc_to_vtyp'], ctx['topic_vtyps'], ctx['topic_npc_fids'],
+        ctx['topic_gate_bytes'] + quest_gate_bytes + quest_cond_bytes + bc_gate,
+        ctx['unlock_gate_bytes'], ctx['offset'], ctx['stats'],
+        sibling_factions=ctx.get('sibling_factions'), sibling_npcs=ctx.get('sibling_npcs'),
+        shared_state_bytes=ctx.get('shared_state_bytes', b''))
+    if get_formid(info_rec, 'FormID') in ctx.get('greeting_infos', ()):
+        injected += in_dialogue_gate()
+    info_bytes = convert_INFO(
+        info_rec, injected_ctdas=injected, fid_to_edid=ctx['fid_to_edid'],
+        well_known_props=ctx['well_known_props'], xref=ctx['xref'],
+        reveal_props=_reveal_props(info_rec, ctx), service_menu=ctx['service_kind'],
+        bark_dial_fids=ctx.get('bark_dial_fids') if ctx['is_bark'] else None,
+        menu_topic_fids=ctx.get('menu_topic_fids', ()), script_vars=ctx.get('script_vars'),
+        speaker=speaker_subrecords(info_rec, ctx['offset']),
+        follow_up=FOLLOW_UP_TOPICS.get(get_formid(info_rec, 'FormID'), 0))
+    capture_follow_up(get_formid(info_rec, 'FormID'), owner_qfid, info_bytes)
+    capture_line(get_formid(info_rec, 'FormID'), info_bytes)
+    return info_bytes
 
 
 def _convert_topic_infos(child_infos, owner_qfid, ctx):
@@ -899,30 +940,7 @@ def _convert_topic_infos(child_infos, owner_qfid, ctx):
     first_gated_bytes = None
     for info_rec in child_infos:
         try:
-            quest_gate_bytes, quest_cond_bytes, bc_gate = _info_gate_bytes(
-                info_rec, owner_qfid, ctx)
-            injected = _build_injected_ctdas(
-                info_rec, ctx['is_bark'], ctx['npc_to_vtyp'],
-                ctx['topic_vtyps'], ctx['topic_npc_fids'],
-                ctx['topic_gate_bytes'] + quest_gate_bytes + quest_cond_bytes
-                + bc_gate,
-                ctx['unlock_gate_bytes'], ctx['offset'], ctx['stats'],
-                sibling_factions=ctx.get('sibling_factions'),
-                sibling_npcs=ctx.get('sibling_npcs'),
-                shared_state_bytes=ctx.get('shared_state_bytes', b''))
-            if get_formid(info_rec, 'FormID') in ctx.get('greeting_infos', ()):
-                injected += in_dialogue_gate()
-            info_bytes = convert_INFO(
-                info_rec, injected_ctdas=injected,
-                fid_to_edid=ctx['fid_to_edid'],
-                well_known_props=ctx['well_known_props'], xref=ctx['xref'],
-                reveal_props=_reveal_props(info_rec, ctx),
-                service_menu=ctx['service_kind'],
-                bark_dial_fids=(ctx.get('bark_dial_fids')
-                                if ctx['is_bark'] else None),
-                menu_topic_fids=ctx.get('menu_topic_fids', ()),
-                script_vars=ctx.get('script_vars'),
-                speaker=speaker_subrecords(info_rec, ctx['offset']))
+            info_bytes = _convert_info(info_rec, owner_qfid, ctx)
             topic_children += info_bytes
             child_count += 1
             ctx['stats']['infos'] += 1
@@ -1057,9 +1075,11 @@ def _build_bark_pass(bark_dials, info_by_dial, writer,
     groups, order, sge_extra = _group_bark_infos(
         bark_dials, info_by_dial, writer, bark_generic_quests, ctx)
     claimed = set()
-    content = b''
-    for key in order:
-        content += _emit_bark_group(writer, key, groups[key], claimed, ctx)
+    ids = {key: _bark_topic_ids(writer, key, groups[key], claimed, ctx) for key in order}
+    said = {key: (held_live_topic(writer, key) if copied_by_scene(groups[key]['infos']) else ids[key][0])
+            for key in order}
+    ctx['goodbye_topics'] = goodbye_topics(groups, said)
+    content = b''.join(_emit_bark_group(writer, key, groups[key], ids[key], ctx) for key in order)
     return content, sge_extra
 
 
@@ -1105,29 +1125,38 @@ def _bark_group_ctx(ctx, g, edid: str) -> dict:
     return group_ctx
 
 
-def _emit_bark_group(writer, key, g, claimed: set, ctx) -> bytes:
-    """One bark group's DIAL and INFOs, plus a GREETING's arrest force-greet.
+def _emit_bark_group(writer, key, g, ids: tuple, ctx) -> bytes:
+    """One bark group's DIAL and INFOs (`ids` = its DIAL FormID and EditorID), plus a GREETING's arrest force-greet.
 
-    PNAM stays at the vanilla 50.0.
+    PNAM stays at the vanilla 50.0. A group a conversation scene copies from
+    keeps its originals in a Shared Info topic and is said from copies.
+    See: docs/commentary/tes5_import_dialogue.md#fallout-conversation-scenes
     See: docs/commentary/tes5_import_dialogue.md#bark-pnam-stays-default
     See: docs/commentary/tes5_import_dialogue.md#arrest-force-greet
     """
     owner_qfid, subtype = key
-    dial_fid, edid = _bark_topic_ids(writer, key, g, claimed, ctx)
+    dial_fid, edid = ids
     children, count = _convert_topic_infos(
         g['infos'], owner_qfid, _bark_group_ctx(ctx, g, edid))
     if not count:
         return b''
-    content = convert_DIAL(
-        g['src'], info_count=count, dlbr_fid=0, quest_fid=owner_qfid,
-        category=g['cat'], subtype=subtype, snam=g['snam'],
-        edid_override=edid, formid_override=dial_fid)
-    content += pack_group(7, struct.pack('<I', dial_fid), children)
+    held = None if (g['edid'] or '').upper() == 'GREETING' else scene_held(writer, key, g, (dial_fid, edid), children)
+    if held:
+        content, ctx['bark_topic_fids'][key] = held
+    else:
+        content = convert_DIAL(
+            g['src'], info_count=count, dlbr_fid=0, quest_fid=owner_qfid,
+            category=g['cat'], subtype=subtype, snam=g['snam'],
+            edid_override=edid, formid_override=dial_fid)
+        content += pack_group(7, struct.pack('<I', dial_fid), children)
     ctx['stats']['bark_topics'] = ctx['stats'].get('bark_topics', 0) + 1
     if (g['edid'] or '').upper() == 'GREETING':
         content += force_greet_topic(
             writer, g['src'], owner_qfid,
             [(get_formid(r, 'FormID'), r) for r in g['infos']], children)
+        lead, lead_branch = lead_topic(writer, owner_qfid, edid, g['infos'], children, ctx['offset'])
+        content += lead
+        ctx.setdefault('blocking_branches', []).append(lead_branch)
     return content
 
 
@@ -1279,7 +1308,8 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
     isolated. Single-quest topics get no quest gate — quest ownership
     provides it natively.
     """
-    vtyps = info_voice_types(info_rec, npc_to_vtyp, topic_vtyps, offset)
+    vtyps = (set() if authors_voice_type(info_rec)
+             else info_voice_types(info_rec, npc_to_vtyp, topic_vtyps, offset))
     voice_bytes = b''
     if vtyps:
         voice_bytes = build_or_chain(FUNC_GET_IS_VOICE_TYPE, sorted(vtyps))

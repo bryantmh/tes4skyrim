@@ -15,6 +15,7 @@
 #include "addresses.h"
 #include "conversation.h"
 #include "cosave.h"
+#include "custom_skills.h"
 #include "dialogue_state.h"
 #include "game_calls.h"
 #include "ids_pre_ae.h"
@@ -72,9 +73,11 @@ void OnSKSEMessage(SKSEMessagingInterface::Message* msg) {
     InstallGameCalls();
     InstallActivation();
     // Only a converted game with attributes -- one whose sidecar staged its
-    // skills, Morrowind or TES4 -- has attributes to show or raise.
-    Log("sheet: %zu skill row(s) staged", SkillCount());
-    if (SkillCount()) InstallCharacterSheet();
+    // skills, Morrowind or TES4 -- has attributes to show or raise; a Fallout
+    // game's custom skills need the sheet too.
+    Log("sheet: %zu skill row(s) staged, custom skills %s", SkillCount(),
+        AnyCustomSkillDefined() ? "defined" : "none");
+    if (SkillCount() || AnyCustomSkillDefined()) InstallCharacterSheet();
     StartObjectTick();
 }
 
@@ -174,6 +177,29 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
 __declspec(dllexport) bool TESTestPick(const char* name) {
     const auto pick = tesruntime::mw::Hooks().menuPick;
     return name && pick && pick(name);
+}
+
+// Another runtime's use of custom skill `skill` (custom_skills.h, lowercase):
+// the experience is the value of the engine's game setting `setting` (Skyrim's
+// own for the nearest action, e.g. fSkillUsageLockPickHard for a hard hack).
+// False for an unknown skill. Paid on the game thread.
+// See: docs/commentary/tes_runtime_custom_skills.md#design
+__declspec(dllexport) bool TESCustomSkillUse(const char* skill, const char* setting) {
+    tesruntime::mw::CustomSkill custom;
+    if (!skill || !setting || !tesruntime::mw::CustomSkillByKey(skill, &custom)) return false;
+    const std::string name = setting;
+    return tesruntime::mw::RunOnGameThread([custom, name]() {
+        const auto gameFloat = tesruntime::mw::Hooks().gameFloat;
+        const float points = gameFloat ? gameFloat(name.c_str(), 0.0f) : 0.0f;
+        tesruntime::mw::UseCustomSkill(custom, points);
+    });
+}
+
+// `actor`'s level in custom skill `skill` (lowercase key, custom_skills.h) into
+// `out`: the player's own, an NPC's stat faction rank; false when it has none.
+// See: docs/commentary/tes_runtime_guns.md#mines
+__declspec(dllexport) bool TESCustomSkillLevel(void* actor, const char* skill, float* out) {
+    return actor && skill && out && tesruntime::mw::gamecalls::ActorCustomSkill(actor, skill, out);
 }
 
 // The engine's game clock in milliseconds, which a sped-up test game runs ahead of

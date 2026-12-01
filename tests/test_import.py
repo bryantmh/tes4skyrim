@@ -4844,17 +4844,25 @@ class TestWeatherConversion:
             def add_record(self, sig, data):
                 self.records.append((sig, data))
 
-        def sndr_gnam(flags):
+        def sndr(flags, edid='TestWind'):
+            """The SNDR converted from a test SOUN."""
             rec = {'Signature': 'SOUN', 'FormID': '00000400', 'RecordFlags': '0',
-                   'EditorID': 'TestWind', 'FNAM.Filename': 'ambient\\wind.wav',
-                   'SNDX.Flags': str(flags), 'SNDX.MinAttDist': '0',
-                   'SNDX.MaxAttDist': '0', 'SNDX.StaticAttenuation': '1586'}
-            _soun, sndr, _fid = convert_SOUN(rec, W())
-            return struct.unpack('<I', _find_subrecord(sndr, b'GNAM'))[0]
+                   'EditorID': edid, 'FNAM.Filename': 'ambient\\wind.wav',
+                   'SNDX.Flags': str(flags), 'SNDX.MinAttDist': '20',
+                   'SNDX.MaxAttDist': '6', 'SNDX.StaticAttenuation': '1586'}
+            _soun, data, _fid = convert_SOUN(rec, W())
+            return data
+
+        def sndr_gnam(flags, edid='TestWind'):
+            """The SNDR's audio category."""
+            return struct.unpack('<I', _find_subrecord(sndr(flags, edid), b'GNAM'))[0]
 
         assert sndr_gnam(0x0010 | 0x0040) == 0x0007F80B   # loop + 2D -> AMB
         assert sndr_gnam(0x0040) == 0x000172A1            # 2D one-shot -> SFX
         assert sndr_gnam(0x0010) == 0x000172A1            # 3D loop -> SFX
+        hum = sndr(0x0010, 'UIHackingFanHumLP')
+        assert struct.unpack('<I', _find_subrecord(hum, b'GNAM'))[0] == 0x00064451
+        assert struct.unpack('<I', _find_subrecord(hum, b'ONAM'))[0] == 0x000B5183
 
     def _dusk_rec(self, hdr=True):
         """Nehrim Clear's dusk Sky-Lower, fog and night in every time slot."""

@@ -1,0 +1,30 @@
+# Fallout 3 from New Game (game selector button 7, Capital Wasteland): the selector hands off to CG00 stage 0, which
+# moves Dad, Mom and Doctor Li to their marks and the newborn player to CG00PlayerStartMarker, then sets 5.
+# CG00 (the birth, Fallout 3 numbers): 5-10 timers and the birth, 10-18 Dad's first speech (CG00DadREF.doTalk), 18 ->
+# 20 the "boy or girl" box (CG00ChooseSexMessage), 22-38 Dad's second speech, 40-42 the name, 60 Doctor Li's gene
+# projection (race menu; CG00SCRIPT's MenuMode block sets 61), 62-65 Dad's face matched to the player's, 80-90 Mom's
+# cardiac arrest (CG00DadSpeech lines set 85 and 90), 100 stops CG00 and sets CG01 0.
+
+case cg00_birth
+expect GetQuestRunning CG00
+until 1800 GetStage CG00 >= 10
+until 3600 GetStage CG00 >= 20
+button 0
+until 3600 GetStage CG00 >= 40
+end
+
+# Doctor Li's gene projection: stage 60 opens the race menu; the player accepts the face.
+case cg00_gene_projection
+until 3600 GetStage CG00 >= 60
+wait 60
+close RaceSex Menu
+until 600 GetStage CG00 >= 62
+end
+
+# Mom's death and the fade: 80 -> 85 -> 90 come from Dad's CG00DadSpeech lines, 100 from the timer, and stage 100 starts
+# CG01 (Baby Steps).
+case cg00_mom
+until 3600 GetStage CG00 >= 90
+until 3600 GetStageDone CG00 100
+until 600 GetStage CG01 >= 5
+end

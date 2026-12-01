@@ -94,6 +94,7 @@ struct SkillDef {
     int   attribute = -1;
     int   specialization = 0;
     float use[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    std::string description;
 };
 
 // One RACE record's starting attributes in TES3 order, by sex: RACE.txt, keyed
@@ -493,6 +494,24 @@ const std::vector<FormRef>& DialogueGateGlobals();
 // `faction.<av>` rows of attributes_formid.txt -- or null.
 // See: docs/commentary/morrowind_runtime.md#npc-attributes
 const FormRef* StatFaction(int attribute);
+
+// A form that moves a custom skill: its kind ("weapon" trains it, "book"
+// teaches it, "fortify"/"damage" MGEFs raise or lower it), the skill's
+// lowercase name, the form and, for an exploding weapon, its blast's damage.
+struct SkillItem {
+    std::string kind;
+    std::string skill;
+    FormRef form;
+    float blast = 0.0f;
+};
+
+// A custom skill's stat faction (`skill.<name>` rows), or null, and every
+// `<kind>.<name>` item row, from attributes_formid.txt.
+// See: docs/commentary/tes_runtime_custom_skills.md#books-and-effects
+const FormRef* SkillFaction(const std::string& skill);
+const std::vector<SkillItem>& SkillItems();
+// A custom skill's own text, `name.<skill>` or `desc.<skill>`; "" for none.
+std::string SkillText(const std::string& key);
 
 // The TES3 race a player wearing Skyrim race `skyrimRace` (runtime FormID)
 // starts from, or null.

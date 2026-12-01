@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "actor_stats.h"
+#include "custom_skills.h"
 #include "dialogue_state.h"
 #include "leveling.h"
 #include "log.h"
@@ -58,6 +59,7 @@ bool IsSkill(int av) { return av >= kFirstSkill && av < kFirstSkill + kSkills; }
 
 // The level's and a faction row's hover keys, past the skills'.
 constexpr int kLevelKey = 200;
+constexpr int kCustomSkillKey = 300;
 constexpr int kFactionKey = 1000;
 
 // A Skyrim skill's actor value by its name ("OneHanded"), or -1.
@@ -215,6 +217,10 @@ void StatTip::HoverSkill(int av, double x, double y) {
     Hover(IsSkill(av) ? kSkillKey + av : -1, x, y, [this, av]() { FillSkill(av); });
 }
 
+void StatTip::HoverCustomSkill(int skill, double x, double y) {
+    Hover(skill >= 0 ? kCustomSkillKey + skill : -1, x, y, [this, skill]() { FillCustomSkill(skill); });
+}
+
 void StatTip::HoverFaction(int row, const FactionDef* def, int rank, double x, double y) {
     Hover(row >= 0 ? kFactionKey + row : -1, x, y,
           [this, def, rank]() { FillFaction(def, rank); });
@@ -311,6 +317,29 @@ void StatTip::FillSkill(int av) {
         : GmstText("sSkillProgress", "Progress towards skill increase");
     mMenu.SetText("_root.TipLabel.text", label.c_str());
     mMenu.SetText("_root.TipProgress.text", (std::to_string(std::max(0, mProgress)) + "/100").c_str());
+}
+
+// The same lines for a custom skill: its own name and description, the
+// governing attribute of its Morrowind SKIL row where it has one, its progress.
+// See: docs/commentary/tes_runtime_custom_skills.md
+void StatTip::FillCustomSkill(int index) {
+    const auto skill = static_cast<CustomSkill>(index);
+    const SkillDef* row = CustomSkillTes3(skill) >= 0 ? FindSkill(CustomSkillTes3(skill)) : nullptr;
+    const std::string governing = row ? AttributeName(row->attribute) : std::string();
+    const bool maxed = CustomSkillLevel(skill) >= kMaxed;
+    mProgress = maxed ? kMaxed
+                      : std::clamp(static_cast<int>(std::lround(CustomSkillProgress(skill) * 100.0f)), 0,
+                                   kMaxed - 1);
+    mMenu.SetText("_root.TipName.text", CustomSkillName(skill).c_str());
+    mMenu.SetText("_root.TipAttr.text",
+                  governing.empty() ? ""
+                                    : (GmstText("sGoverningAttribute", "Governing Attribute") + ": " +
+                                       governing).c_str());
+    SetText(HtmlColored(CustomSkillDescription(skill), Colors().normal));
+    mMenu.SetText("_root.TipLabel.text",
+                  (maxed ? GmstText("sSkillMaxReached", "Maximum proficiency has been reached.")
+                         : GmstText("sSkillProgress", "Progress towards skill increase")).c_str());
+    mMenu.SetText("_root.TipProgress.text", (std::to_string(mProgress) + "/100").c_str());
 }
 
 void StatTip::Tick() {

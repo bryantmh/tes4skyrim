@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "activation.h"
+#include "custom_skills.h"
 #include "addresses.h"
 #include "dialogue_state.h"
 #include "scope.h"
@@ -216,6 +217,8 @@ float ActiveMagnitude(void* actor, int tes3Index, int attribute = -1);
 // one walk of the list for a caller that needs many sums. Game thread.
 void ForEachActiveEffect(void* actor,
                          const std::function<void(const RuntimeEffect&, float)>& fn);
+// Every live active effect on `actor`: its base MGEF's FormID and magnitude. Game thread.
+void ForEachActiveMagic(void* actor, const std::function<void(std::uint32_t, float)>& fn);
 // Whether a live active effect on `actor` came from a spell whose FormID
 // `match` accepts. Game thread. game_calls_flight.cpp.
 bool AnyEffectSource(void* actor,
@@ -282,6 +285,23 @@ void ShowButtonMessage(const std::string& text,
 // The engine's modal with `buttons`, whose click goes to `result`.
 void ShowBox(const std::string& text, const std::vector<std::string>& buttons,
              void (*result)(unsigned int button));
+// The custom skills' engine side. game_calls_skills.cpp.
+// See: docs/commentary/tes_runtime_custom_skills.md#engine-facts-161170
+// Whether `weapon` (a WEAP whose own skill is actor value `av`) trains a
+// custom skill, which it then names.
+bool WeaponTrainsSkill(void* weapon, std::uint32_t av, CustomSkill* out);
+// A hit `byPlayer` with weapon `source` (runtime FormID) on `target`: an
+// explosive weapon's on an actor other than the player pays Explosives, once per blast. Main thread.
+void NoteSkillHit(std::uint32_t target, std::uint32_t source, bool byPlayer);
+// A book opening: a custom skill's book raises it by one point, once per book.
+void ReadSkillBook(void* book);
+// Skyrim's skill-increase notice with `text`.
+void ShowSkillIncreased(const std::string& text);
+// The current game, the player's skill effects, Fallout skill ranks and
+// Unarmored's armor; posts itself to the game thread.
+void TickCustomSkills();
+// Resolves the notice and hooks weapon damage and the hit's armor experience.
+void InstallSkillCalls();
 // Skyrim's corner notification, which is what OpenMW's buttonless message box
 // is: the line a refused action shows. Nothing for empty text.
 void Notify(const std::string& text);

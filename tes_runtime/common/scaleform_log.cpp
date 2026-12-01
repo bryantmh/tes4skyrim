@@ -11,11 +11,11 @@
 #include <string>
 
 #include "addresses.h"
-#include "ids.h"
+#include "menu_ids.h"
 #include "log.h"
 #include "paths.h"
 
-namespace tesruntime::mw {
+namespace tesruntime {
 
 namespace {
 
@@ -126,4 +126,4 @@ void LogMovieLookup(const char* movie) {
         OnDisk(disk) ? "yes" : "NO");
 }
 
-}  // namespace tesruntime::mw
+}  // namespace tesruntime

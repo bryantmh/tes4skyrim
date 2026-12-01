@@ -261,17 +261,17 @@ def define_edit_text(character_id: int, x: int, y: int, w: int, h: int,
     return Tag(TAG_DEFINE_EDIT_TEXT, bytes(body))
 
 
-def import_font() -> Tag:
-    """ImportAssets2 pulling the shared face in under `CHAR_FONT`.
+def import_font(name: str = FONT_NAME) -> Tag:
+    """ImportAssets2 pulling Skyrim's shared face `name` in under `CHAR_FONT`.
 
-    The PROBE's font. The real menu EMBEDS OpenMW's own face instead, so it
-    imports nothing.
+    The PROBE's font, and FalloutRuntime's terminal's. The real menu EMBEDS
+    OpenMW's own face instead, so it imports nothing.
     """
     body = bytearray()
     body += FONT_LIB.encode('ascii') + b'\x00'
     body += bytes([1, 0])
     body += struct.pack('<HH', 1, CHAR_FONT)
-    body += FONT_NAME.encode('ascii') + b'\x00'
+    body += name.encode('ascii') + b'\x00'
     return Tag(TAG_IMPORT_ASSETS2, bytes(body))
 
 

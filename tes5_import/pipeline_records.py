@@ -47,8 +47,9 @@ from .packages.done_latch import create_latch, latch_condition, latch_vmad
 from .packages.hosts import armed_gate, create_armed_faction, write_forced_lists
 from .dialogue.morrowind_sidecar import is_tes3_export, write_morrowind_sidecar
 from .actors.attribute_tables import (write_attribute_tables, write_chargen_table,
-                                      write_stats_table)
+                                      write_skill_table, write_stats_table)
 from .record_types.bodypart_falloutnv import write_falloutnv_sidecars
+from .record_types.navm_falloutnv import join_authored_navmeshes
 from .record_types.world_falloutnv import is_fallout_source
 from .record_types.sound import convert_SOUN
 from .record_types.npc_markers_morrowind import flush_npc_markers
@@ -138,8 +139,11 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
         export_dir, st.output_path, os.path.basename(st.output_path),
         writer=st.writer,
         master_index=getattr(st.ctx, 'master_index', None) if st.ctx else None)
-    if not is_tes3_export(export_dir) and not is_fallout_source():
+    tes3 = is_tes3_export(export_dir)
+    if not tes3 and not is_fallout_source():
         staged += write_attribute_tables(st.by_type, st.writer, st.output_path)
+    if tes3 or is_fallout_source():
+        staged += write_skill_table(st.by_type, st.writer, st.output_path, is_fallout_source())
     if not is_fallout_source():
         staged += write_chargen_table(st.chargen_plan, st.writer, st.output_path, export_dir)
         staged += write_stats_table(st.by_type, st.writer, st.output_path, export_dir)
@@ -341,9 +345,11 @@ def _latch_pack(st, rec: dict) -> None:
     if fid in st.pack_plan.armed:
         faction = st.pack_plan.armed_factions[fid] = create_armed_faction(st.writer, fid)
         st.pack_ctx.done_latches[fid] = armed_gate(faction, hold=forces_greet(rec))
+        st.pack_ctx.gate_props[fid] = {'TES4Armed': faction}
     elif latches_when_done(rec, st.pack_ctx):
         latch = create_latch(st.writer, fid)
         st.pack_ctx.done_latches[fid] = (latch_vmad(latch), latch_condition(latch))
+        st.pack_ctx.gate_props[fid] = {'TES4Latch': latch}
 
 
 def _convert_pack(st, export_dir: str, phase_done, skip_types) -> None:
@@ -408,6 +414,7 @@ def _phase4a_navmesh(st, export_dir: str, phase_done, skip_types) -> None:
         _without_marker_doors(st.by_type), st.writer, st.ctx, export_dir, os.path.basename(st.output_path))
     if st.ctx is not None:
         st.ctx.relinked_master_navms = relinked
+    join_authored_navmeshes(st.by_type)
 
     door_xndp = {}
     for _key, (_bytes, _meta) in st.navm_cache.items():

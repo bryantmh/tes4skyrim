@@ -87,6 +87,18 @@ def pool_package(edid: str, fid: int, alias_id: int, quest_fid: int,
     return pack_record('PACK', fid, 0, subs)
 
 
+def template_package(edid: str, fid: int, quest_fid: int, inputs: Inputs, pkdt: bytes, vmad: bytes = b'') -> bytes:
+    """A generated PACK: EDID VMAD PKDT PSDT QNAM PKCU <inputs> markers."""
+    subs = pack_string_subrecord('EDID', edid) + vmad
+    subs += pack_subrecord('PKDT', pkdt)
+    subs += pack_subrecord('PSDT', ANY_TIME_PSDT)
+    subs += pack_formid_subrecord('QNAM', quest_fid)
+    subs += pack_subrecord('PKCU', struct.pack('<III', len(inputs.t.inputs), inputs.t.formid, inputs.t.version))
+    subs += inputs.emit()
+    subs += package_markers()
+    return pack_record('PACK', fid, 0, subs)
+
+
 def _package(edid: str, fid: int, alias_id: int, quest_fid: int,
              topic: tuple) -> bytes:
     """One slot's ForceGreet PACK."""

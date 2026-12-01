@@ -239,10 +239,9 @@ void* CharController(void* actor) {
 
 void* PlayerControls() { return g_playerControls ? *g_playerControls : nullptr; }
 
-// Every active instance of a runtime-carried effect, in any of its delivery
-// copies. An effect whose conditions switched it off is skipped.
-void ForEachActiveEffect(void* actor,
-                         const std::function<void(const RuntimeEffect&, float)>& fn) {
+// Every active effect's base MGEF FormID and magnitude. An effect whose
+// conditions switched it off is skipped.
+void ForEachActiveMagic(void* actor, const std::function<void(std::uint32_t, float)>& fn) {
     if (!actor) return;
     void* target = &At<char>(actor, ActorField(ids::kOffActorMagicTarget));
     auto* node = VCall<EffectListFn>(target, ids::kActiveEffectListSlot)(target);
@@ -250,13 +249,20 @@ void ForEachActiveEffect(void* actor,
         void* effect = node[0];
         void* item = effect ? At<void*>(effect, ids::kOffActiveEffectItem) : nullptr;
         void* base = item ? At<void*>(item, ids::kOffEffectItemBase) : nullptr;
-        const RuntimeEffect row = base ? RuntimeEffectOf(FormIdOf(base)) : RuntimeEffect{};
-        if (row.index < 0 ||
-            (At<std::uint32_t>(effect, ids::kOffActiveEffectFlags) & ids::kActiveEffectInactive)) {
+        if (!base || (At<std::uint32_t>(effect, ids::kOffActiveEffectFlags) & ids::kActiveEffectInactive)) {
             continue;
         }
-        fn(row, At<float>(effect, ids::kOffActiveEffectMagnitude));
+        fn(FormIdOf(base), At<float>(effect, ids::kOffActiveEffectMagnitude));
     }
+}
+
+// Every active instance of a runtime-carried effect, in any of its delivery copies.
+void ForEachActiveEffect(void* actor,
+                         const std::function<void(const RuntimeEffect&, float)>& fn) {
+    ForEachActiveMagic(actor, [&fn](std::uint32_t base, float magnitude) {
+        const RuntimeEffect row = RuntimeEffectOf(base);
+        if (row.index >= 0) fn(row, magnitude);
+    });
 }
 
 // Whether a live active effect on `actor` came from a spell `match` accepts,

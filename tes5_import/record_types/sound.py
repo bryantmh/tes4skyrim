@@ -8,6 +8,7 @@ import os
 import struct
 
 from ..base.tes5_reader import REC_HDR, decompress, first_sub
+from .sound_falloutnv import MENU_SOUNDS
 from .common import (
     prefix_path,
     get_formid,
@@ -25,8 +26,10 @@ from .common import (
 #: TES4 SNDX/SNDD flag bits (xEdit wbDefinitionsTES4, SOUN).
 _TES4_SND_RANDOM_FREQ_SHIFT = 0x0001
 _TES4_SND_LOOP              = 0x0010
-_TES4_SND_MENU_SOUND        = 0x0020
 _TES4_SND_2D                = 0x0040
+
+#: Skyrim.esm AudioCategoryUI: menu sounds. See: docs/commentary/tes_runtime_terminals.md#sounds
+_AUDIO_CATEGORY_UI = 0x00064451
 
 
 #: SOMDialogue2D: non-attenuating, menu/2D only. See: docs/commentary/tes5_import_sound.md#sopm-defaults
@@ -216,7 +219,8 @@ def _sndr_record(rec: dict, writer, edid: str, filename: str) -> tuple:
     min_dist = (get_int(rec, f'{pfx}.MinAttDist') or 0) * 5.0
     max_dist = (get_int(rec, f'{pfx}.MaxAttDist') or 0) * 100.0
     static_atten = get_int(rec, f'{pfx}.StaticAttenuation') or 0
-    is_2d = bool(tes4_flags & _TES4_SND_2D)
+    menu = edid in MENU_SOUNDS
+    is_2d = menu or bool(tes4_flags & _TES4_SND_2D)
 
     fid = get_formid(rec, 'FormID')
     sndr_fid = writer.derive_formid('SNDR', fid)
@@ -224,7 +228,7 @@ def _sndr_record(rec: dict, writer, edid: str, filename: str) -> tuple:
 
     subs = pack_string_subrecord('EDID', sndr_editor_id(edid, fid))
     subs += pack_uint32_subrecord('CNAM', 0x1EEF540A)
-    subs += pack_formid_subrecord('GNAM', _sndr_gnam(tes4_flags, is_2d))
+    subs += pack_formid_subrecord('GNAM', _AUDIO_CATEGORY_UI if menu else _sndr_gnam(tes4_flags, is_2d))
     for anam in _sound_anam_paths(filename):
         subs += pack_string_subrecord('ANAM', anam)
     subs += pack_formid_subrecord('ONAM', _sndr_onam(writer, is_2d, min_dist, max_dist))

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 
 #include "log.h"
@@ -64,18 +65,10 @@ std::map<std::string, Span> ProjectSpans(const Lines& names, const Lines& body) 
     return spans;
 }
 
+// Each splice re-reads the spans: two appends to one project would otherwise land at stale offsets.
 void AppendAnimData(const Lines& names, Lines& body, const std::vector<const Json*>& appends) {
-    auto spans = ProjectSpans(names, body);
-    // Splice from the back so earlier spans stay valid.
-    std::vector<const Json*> order(appends);
-    std::stable_sort(order.begin(), order.end(), [&](const Json* a, const Json* b) {
-        auto sa = spans.find(Lower((*a)["project"].asString()));
-        auto sb = spans.find(Lower((*b)["project"].asString()));
-        const size_t pa = sa == spans.end() ? 0 : sa->second.start;
-        const size_t pb = sb == spans.end() ? 0 : sb->second.start;
-        return pa > pb;
-    });
-    for (const Json* e : order) {
+    for (const Json* e : appends) {
+        const auto spans = ProjectSpans(names, body);
         auto it = spans.find(Lower((*e)["project"].asString()));
         if (it == spans.end()) continue;
         const Span sp = it->second;
@@ -125,16 +118,8 @@ std::map<std::string, Span> SetDataSpans(const Lines& names, const Lines& body) 
 }
 
 void AppendAnimSetData(const Lines& names, Lines& body, const std::vector<const Json*>& appends) {
-    auto spans = SetDataSpans(names, body);
-    std::vector<const Json*> order(appends);
-    std::stable_sort(order.begin(), order.end(), [&](const Json* a, const Json* b) {
-        auto sa = spans.find(Lower((*a)["entry"].asString()));
-        auto sb = spans.find(Lower((*b)["entry"].asString()));
-        const size_t pa = sa == spans.end() ? 0 : sa->second.start;
-        const size_t pb = sb == spans.end() ? 0 : sb->second.start;
-        return pa > pb;
-    });
-    for (const Json* e : order) {
+    for (const Json* e : appends) {
+        const auto spans = SetDataSpans(names, body);
         auto it = spans.find(Lower((*e)["entry"].asString()));
         if (it == spans.end()) continue;
         const Span sp = it->second;
@@ -143,6 +128,32 @@ void AppendAnimSetData(const Lines& names, Lines& body, const std::vector<const 
         body.insert(body.begin() + sp.mid, (*e)["set_file"].asString());
         body[sp.start] = std::to_string(ToInt(body[sp.start]) + 1);
     }
+}
+
+// "defaultmale" from "DefaultMale.txt" or "DefaultMaleData\DefaultMale.txt".
+std::string Stem(const std::string& name) {
+    std::string s = Lower(name);
+    const size_t slash = s.find_last_of("\\/");
+    if (slash != std::string::npos) s = s.substr(slash + 1);
+    if (s.size() > 4 && s.compare(s.size() - 4, 4, ".txt") == 0) s.resize(s.size() - 4);
+    return s;
+}
+
+// (fragment index, project stem) whose set file an earlier fragment already appended to that project:
+// the first append wins, as the first registration of a project does (two games' gun sets on DefaultMale).
+std::set<std::pair<size_t, std::string>> RepeatedAppends(const std::vector<Json>& fragments) {
+    std::set<std::string> seen;
+    std::set<std::pair<size_t, std::string>> out;
+    for (size_t i = 0; i < fragments.size(); ++i) {
+        for (const auto& e : fragments[i]["animsetdata_append"].items()) {
+            const std::string stem = Stem(e["entry"].asString());
+            if (seen.insert(stem + "|" + Lower(e["set_file"].asString())).second) continue;
+            out.insert({i, stem});
+            Log("compose: %s appends %s to %s again; the first fragment's stays",
+                fragments[i]["source"].asString().c_str(), e["set_file"].asString().c_str(), stem.c_str());
+        }
+    }
+    return out;
 }
 
 // Names matching `pattern` under `dir` (directories or files), sorted case-insensitively.
@@ -317,7 +328,9 @@ Lines ComposeAnimationData(const Lines& base, const std::vector<Json>& fragments
     for (const auto& n : names) have[Lower(n)] = true;
     Lines newNames, newBody;
     std::vector<const Json*> appends;
-    for (const auto& frag : fragments) {
+    const auto repeated = RepeatedAppends(fragments);
+    for (size_t i = 0; i < fragments.size(); ++i) {
+        const Json& frag = fragments[i];
         for (const auto& e : frag["animdata"].items()) {
             const std::string key = Lower(e["project"].asString());
             if (have.count(key)) continue;
@@ -326,7 +339,8 @@ Lines ComposeAnimationData(const Lines& base, const std::vector<Json>& fragments
             AppendWrapped(newBody, JsonLines(e["clip_block"]));
             if (!e["motion_block"].isNull()) AppendWrapped(newBody, JsonLines(e["motion_block"]));
         }
-        for (const auto& e : frag["animdata_append"].items()) appends.push_back(&e);
+        for (const auto& e : frag["animdata_append"].items())
+            if (!repeated.count({i, Stem(e["project"].asString())})) appends.push_back(&e);
     }
     if (!appends.empty()) AppendAnimData(names, body, appends);
     Lines out;
@@ -345,7 +359,9 @@ Lines ComposeAnimationSetData(const Lines& base, const std::vector<Json>& fragme
     for (const auto& n : names) have[Lower(n)] = true;
     Lines newNames, newBody;
     std::vector<const Json*> appends;
-    for (const auto& frag : fragments) {
+    const auto repeated = RepeatedAppends(fragments);
+    for (size_t i = 0; i < fragments.size(); ++i) {
+        const Json& frag = fragments[i];
         for (const auto& e : frag["animsetdata"].items()) {
             const std::string key = Lower(e["entry"].asString());
             if (have.count(key)) continue;
@@ -354,7 +370,8 @@ Lines ComposeAnimationSetData(const Lines& base, const std::vector<Json>& fragme
             const Lines block = JsonLines(e["block"]);
             newBody.insert(newBody.end(), block.begin(), block.end());
         }
-        for (const auto& e : frag["animsetdata_append"].items()) appends.push_back(&e);
+        for (const auto& e : frag["animsetdata_append"].items())
+            if (!repeated.count({i, Stem(e["entry"].asString())})) appends.push_back(&e);
     }
     if (!appends.empty()) AppendAnimSetData(names, body, appends);
     Lines out;

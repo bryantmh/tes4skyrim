@@ -35,6 +35,10 @@ float ActorBaseAttribute(const std::string& actor, int tes3Index);
 // so every reader above sees it. An index outside 0..7 does nothing.
 void SetActorAttribute(const std::string& actor, int tes3Index, float value);
 
+// Writes a TES3 skill through the store `SetUnarmored` and its kin write. An
+// index outside 0..26 does nothing.
+void SetActorSkill(const std::string& actor, int tes3Index, float value);
+
 // What the actor's NPC_ record authors for an attribute, before any write.
 float ActorAuthoredAttribute(const std::string& actor, int tes3Index);
 // MorrowindRuntime.ini's [CharacterSheet] Enabled and SkillCap; both on until

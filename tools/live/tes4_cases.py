@@ -26,8 +26,11 @@ TARGET_STEPS = ('talk', 'activate', 'take', 'approach', 'defend', 'follow')
 COMPARE = re.compile(r'^(.*?)\s*(==|!=|>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$')
 QUEST_VAR = re.compile(r'^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$')
 TARGETED = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.(.+)$')
+#: A `run` line that runs only while its condition holds: `when <condition>: <console line>`.
+GUARDED = re.compile(r'^when\s+(.+?):\s+(.+)$', re.I)
 NUMBER = re.compile(r'(?:>>|=)\s*(-?\d+(?:\.\d+)?)')
-TOKEN = re.compile(r'\w+')
+#: A console token: a name or FormID, or `#<token>`, which goes to the game as written (a Skyrim FormID).
+TOKEN = re.compile(r'#?\w+')
 HEX_ID = re.compile(r'^[0-9A-Fa-f]{8}$')
 POINT = re.compile(r'^-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?$')
 #: The prefix a converted record carries when its TES4 EditorID is taken in Skyrim.esm (MQ00 -> TES4MQ00).
@@ -201,9 +204,11 @@ def resolved(text: str, names: Names) -> tuple:
         return ref, command
 
     def swap(match) -> str:
-        """A name's or TES4 FormID's runtime id, a quest's EditorID, else the token."""
+        """A name's or TES4 FormID's runtime id, a quest's EditorID, else the token; a short number stays one."""
         token = match.group(0)
-        if token.lower() in CONSOLE_WORDS:
+        if token.startswith('#'):
+            return token[1:]
+        if token.lower() in CONSOLE_WORDS or (token.isdigit() and not HEX_ID.match(token)):
             return token
         fid = names.runtime(token) or (names.from_tes4(token) if HEX_ID.match(token) else 0)
         return '%08X' % fid if fid else names.quest(token) or token
@@ -222,11 +227,22 @@ def console(bridge: Bridge, text: str, names: Names) -> tuple:
     return not Bridge.is_unknown_command(output.splitlines()), output.strip()
 
 
+def run_line(bridge: Bridge, line: str, names: Names) -> tuple:
+    """(ok, output) of one `run` line; `when <condition>: <line>` runs its line only while the condition holds.
+
+    See: docs/commentary/headless_testing.md#guarded-run-lines
+    """
+    guarded = GUARDED.match(line.strip())
+    if guarded and not judge(bridge, guarded.group(1), names).startswith('1 '):
+        return True, 'skipped: %s is not true' % guarded.group(1)
+    return console(bridge, guarded.group(2) if guarded else line, names)
+
+
 def run_body(bridge: Bridge, body: str, names: Names) -> str:
     """The runner's answer to a `run`: `1`, or `0 "<the failing line and output>"`."""
     for line in body.splitlines():
         if line.strip():
-            ok, output = console(bridge, line, names)
+            ok, output = run_line(bridge, line, names)
             print('run %s -> %s' % (line.strip(), output))
             if not ok:
                 return '0 "%s: %s"' % (line.strip().replace('"', "'"), output.replace('"', "'")[:200])

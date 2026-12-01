@@ -614,6 +614,9 @@ _REF_TYPES = frozenset({
 #: TES4 spellings of "the object this script runs on".
 SELF_NAMES = ('self', 'myself', 'getself')
 
+#: Reads of the player's sleep state; a bare MenuMode block with one is the sleep idiom (FO3 adds GetPCSleepHours).
+SLEEP_STATE_READS = frozenset({'getpcissleeping', 'ispcsleeping', 'isplayersleeping', 'getpcsleephours'})
+
 #: Export signatures of a PLACED reference (as opposed to its base record).
 PLACED_REF_SIGS = ('ACHR', 'ACRE', 'REFR')
 
@@ -625,6 +628,9 @@ SEQUENCE_OBJECT_SIGS = ('ACTI', 'DOOR', 'CONT', 'FLOR', 'FURN', 'LIGH', 'MISC', 
 
 #: Zero-argument commands whose result is traceable to the records the script is attached to.
 TRACEABLE_SOURCES = ('getself', 'getparentref')
+
+#: The importer's FLST of every actor's talking-as list, which SetTalkingActivatorActor's FormList property names.
+TALKING_LISTS_PROPERTY = 'TES4TalkingAsLists'
 
 #: The importer's force-greet alias quest, which StartConversation's Quest property names.
 FORCE_GREET_QUEST = 'TES4ForceGreets'

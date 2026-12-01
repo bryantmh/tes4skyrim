@@ -1,0 +1,102 @@
+# New Vegas from New Game (game selector button 6, Mojave): the selector hands off to VCG00 stage 0 (the shallow grave),
+# whose stage 100 starts VCG01 "Ain't That a Kick in the Head" in Doc Mitchell's house. Stages (FNV numbers): 0 wake,
+# 1-8 strain + Doc's intro (VCG01Intro chain of SayTo lines, each line's end script sets the next stage), 10 name,
+# 15 "Huh. Can't say...", 25 "I'm Doc Mitchell", 30 needlework, 36 the reflectron (race menu; VCG01SCRIPT's
+# MenuMode 1036 block sets 40), 45 on your feet, 55 walk to the vigor tester, 60 tester trigger, 65 tester used, 70
+# Doc's reaction, 75-80 psych test room, 85-100 tag skills, 102 traits, 105-110 farewell ("Come with me. I'll see you
+# out."), 115 exit trigger, 200 VCG01 done (VMQ01 10).
+# FalloutNV.esm starts the four pre-order pack quests (VPreorderClassic / Caravan / Mercenary / Tribal, Start Game
+# Enabled) at game start; each shows its "<Pack> items added to inventory." box once, as New Vegas does with the packs
+# installed. They open beside the selector's prompt, so the harness's New Game answer clicks OK on them
+# (test_instance.answer_selector).
+
+case vcg01_wake
+expect GetQuestRunning VCG01
+until 1800 GetStage VCG01 >= 5
+until 1800 GetStage VCG01 >= 10
+until 1800 GetStage VCG01 >= 25
+end
+
+# "How'd I do?" sets 36, which opens the race menu (the reflectron). The player accepts the face.
+case vcg01_reflectron
+until 1800 GetStage VCG01 >= 36
+wait 60
+close RaceSex Menu
+until 600 GetStage VCG01 >= 40
+end
+
+# 40-50: "Okay. No sense keeping you in bed anymore" (45), "Take it slow now" (55 frees movement). The player walks to the
+# vigor tester: its trigger (REFR 00104C16, VCG01VigorTesterTriggerSCRIPT, box 216 x 93 at 1888 1835 7460) sets 60, and
+# Doc's "Go ahead and give the vigor tester a try" shows objective 30. Using the tester (VCG01VigorTesterREF 00104C13)
+# sets 65; VCG01SCRIPT's timer picks Doc's reaction (70), whose end sets 75 -> 76 -> 79 ("Let's go into the next room").
+# The player is placed 250 short of the trigger (teleport, then walk only through the box) and walks on toward the
+# tester (00104C13 at 1883 1763).
+case vcg01_vigor_tester
+until 3600 GetStage VCG01 >= 55
+run
+player.setpos x 1888
+player.setpos y 2085
+wait 30
+walk 1888 1790 7360
+until 600 GetStage VCG01 >= 60
+until 1800 GetObjectiveDisplayed VCG01 30
+activate 00104C13
+until 600 GetStage VCG01 >= 65
+until 1800 GetStage VCG01 >= 79
+end
+
+# 80 shows objective 40 (take a seat). The player sits on the couch (DocMitchellCouchREF 00103E55); once Doc is in his
+# chair VCG01DocMitchellCouchTriggerSCRIPT sets VCG01.bGiveTest and Doc starts the conversation: the word association
+# (Dog, House, Night, Bandit, Light, Mother), five statements, three inkblots. "Last one."'s answers set 85.
+# The player walks to the couch first: activated from 592 away (full run 1) it never seats them.
+case vcg01_psych_test
+until 1800 GetStage VCG01 >= 80
+player.moveto DocMitchellCouchREF
+wait 30
+activate 00103E55
+until 1800 GetObjectiveCompleted VCG01 40
+hear 1800 DocMitchellRef I'm gonna say a word
+ask Cat.
+ask Shelter.
+ask Campfire.
+ask Bribe.
+ask Dark.
+ask Caretaker.
+ask No opinion.
+ask No opinion.
+ask No opinion.
+ask No opinion.
+ask No opinion.
+ask A broken chain.
+ask A ship at sea.
+ask A light in the darkness.
+until 1800 GetStage VCG01 >= 85
+# 85 -> 90 -> 95 run on VCG01SCRIPT's timer and 95's SayTo (VCG01DocTraitIntro, whose end sets 98) follows at
+# once: a checkpoint save there cut the SayTo off (full run nv full 2; Doc then gave his farewell greeting at 95
+# and the quest stalled). The boundary is 110, where Doc waits for the player to follow him out.
+until 3600 GetStage VCG01 >= 110
+end
+
+# 85-102: the tag skills (90) and traits (102) come on VCG01SCRIPT's timer; 105 is Doc's "Come with me. I'll see you
+# out.", whose line sets 110. The player walks out to the exit trigger (REFR 00107236, GSDocMitchellExitTriggerScript,
+# box 80 x 105 at 2303 1605 7500), which sets 115; Doc hands over the player's things ("Here. These are yours."), and
+# VGenericTimerSCRIPT sets 200: VCG01 stops, VMQ01 starts at 10. At 115 Doc's Dialogue package
+# (VCG01DocMitchellFarewellDialogueStart, a force greet) opens "Here. These are yours." (GREETING 001057E8); his
+# outro lines (Pip-Boy, vault suit) follow up from it and offer two answers; "Thanks for patching me up, Doc." is
+# answered "Don't mention it", which follows up into the Sunny Smiles line, whose end shows the Casual / Hardcore box
+# (VCG01CasualHardcoreMessageREF, button 0 = Casual) and starts VGenericTimer. The player follows Doc to the door, then walks
+# through the trigger (nv15: a placement at 2303 1850 was off the walkable mesh, and the walk never started).
+case vcg01_farewell
+until 3600 GetStage VCG01 >= 110
+follow DocMitchellREF
+until 1800 GetStage VCG01 >= 115 || DocMitchellREF.GetDistance 00107236 < 250
+follow
+walk 2303 1560 7360
+until 600 GetStage VCG01 >= 115
+hear 1800 DocMitchellREF These are yours
+ask Thanks for patching me up, Doc.
+button 0
+until 1800 GetStageDone VCG01 200
+# stage 200 stops VCG01 first, then starts VMQ01 and sets 10: wait for the rest of the fragment (nv-1)
+until 600 GetStage VMQ01 >= 10
+end

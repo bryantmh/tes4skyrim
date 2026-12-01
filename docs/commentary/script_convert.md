@@ -232,7 +232,7 @@ blocks**, of which 183 are types Oblivion never emits.
 
 | FO3/FNV block | blocks | Papyrus |
 |---|---:|---|
-| `saytodone` | 133 | none -- no dialogue-complete event |
+| `saytodone` | 133 | a function, called from the topic's INFO End fragments ([saytodone](#saytodone)) |
 | `oncombatend` | 26 | `OnCombatStateChanged`, guard `aeCombatState == 0` |
 | `ondestructionstagechange` | 11 | `OnDestructionStageChanged(int, int)` |
 | `ongrab` | 4 | `OnGrab()` |
@@ -246,8 +246,56 @@ Signatures are taken verbatim from
 invented. `oncombatend` reuses the existing `COMBAT_STATE_GUARDS` mechanism
 that already merges `onalarm` and `onstartcombat` into the one event.
 
-`saytodone` and `onfire` have no Skyrim equivalent: 136 blocks whose bodies
-still reach the script, now as an inert `;TODO:` rather than vanishing.
+`onfire` has no Skyrim equivalent: its 3 blocks still reach the script as an
+inert `;TODO:` rather than vanishing.
+
+### `begin SayToDone`: the speaker's script runs as its line ends
+<a id="saytodone"></a>
+
+**Code:** `script_convert/say_to_done.py`, `assemble.events`,
+`pipeline._info_end_fragment`, `pipeline.scan_say_topics`
+
+FO3/FNV run a `begin SayToDone <topic>` block on the speaker's own script when
+it finishes a line of that topic. Chains of NPC lines are built from it, the
+Fallout 3 tutorial most of all: Dad's `CG01DadSpeech` lines open the playpen
+gate (CG01 16) and start "Follow Dad" (CG01 80), and CG00 through CG04 hook 24
+of their topics this way. Skyrim has no such event, so these blocks did
+nothing.
+
+A block now becomes `Function TES4_SayToDone_<topic>()` on its script. Every
+INFO End fragment of the topic calls it after `LineEnded`:
+
+```
+  FALLOUT3_CG01DadSCRIPT TES4_Done0 = akSpeakerRef as FALLOUT3_CG01DadSCRIPT
+  If TES4_Done0
+    TES4_Done0.TES4_SayToDone_cg01dadspeech()
+  EndIf
+```
+
+The cast is None for any speaker without that script, which is the "on the
+speaker's own script" rule. The call comes after `LineEnded` so a follow-up
+`SayTo` in the block does not wait on the finished line. A SayToDone topic
+also counts as script-driven (`scan_say_topics`, shared with the importer's
+VMAD writer), so its lines always have an End fragment. A block with no topic
+runs after any line, so it is hooked to every topic its script names. Counts:
+Fallout3.esm 155 calls on 125 topics, FalloutNV.esm 133 on 123. Fallout 3's
+`CG04StanleyAndySCRIPT` authors `begin SayToDone HELLO`, so every HELLO line
+gets an End fragment with that one cast. Ported from the ThyMrMan fork
+(`01162ca0d`).
+
+A Say the engine drops never reaches its End, so the block waits for good.
+Skyrim drops a Say issued while the actor is still speaking (see the Say-path
+notes in TES4Polyfill.psc); FO3's Say cut in instead. Fallout 3 CG03 (run
+fo3-53): once packages kept their authored hello flags
+([tes5_import_package.md](tes5_import_package.md#fallout-behavior-flags)), Mr.
+Brotch's HELLO "Yes?" (INFO 00030449) could be playing when stage 60's
+`doTalk` reached `Say CG03BrotchSpeech`; the line was lost, `talking` stayed 1,
+`question` stayed 0 and no G.O.A.T. question box ever opened. So a bare Say in
+a poll whose script has a SayToDone block on that topic (or on none) becomes
+`TES4Polyfill.SayUntilBegun`: SayLine, then up to `SAY_REASKS` (8) more asks
+half a second apart until the line begins. Fragments and events keep the plain
+Say (they must not block). Oblivion and Nehrim have no SayToDone, so no script
+of theirs changes.
 
 ## Comparing an inert operand
 <a id="comparing-an-inert-operand"></a>
@@ -445,6 +493,50 @@ which has a Papyrus spelling. Highest-frequency, with their real equivalents:
 
 Making the fallthrough inert is what lets those rows land incrementally: the
 corpus compiles at every step instead of only once the last row is written.
+
+The same holds for a FO3/FNV function read as a bare operand (`elseif
+GetIsLockBroken == 1`): `resolve_name._unresolved` turns a name in
+`FNV_FUNC_NAMES` (every Fallout condition function, generated with the CTDA
+remap table) into an inert 0 with a `;NE:` note. The first version used only the
+237 functions Skyrim's CONDITION table lacks, so a function both tables share
+but Papyrus does not (`GetKillingBlowLimb`, `IsLimbGone`, `IsChild`) stayed an
+undefined identifier. Fallout 3's `CG04OverseerOfficeDoorSCRIPT`, on Escape!'s
+path, failed to compile on such a bare name. A name that reaches this point was
+an undefined identifier before, so only scripts that did not compile change.
+
+<a id="fallout3-compile-failures"></a>
+### Fallout 3's last compile failures (and why they broke MQ01)
+
+A script that fails to compile disables every script that names its type, and
+the chain reaches far: `MQ11LDPrimeSCRIPT` failing broke `MQ11Script`, which
+broke `MQ01SarahLyonsSCRIPT`, which broke `MQ01Script` -- so on leaving Vault
+101 CG04's `setstage MQ01 10` hit an "invalid object" and the main quest never
+started (measured on a fresh new game; a console `setstage MQ01 10` worked).
+The 15 failures and their fixes, all 15,711 Fallout 3 scripts now compiling:
+
+- Bare Fallout functions (Tenpenny, Dave, Dukov, Ted Strayer, MS13's Mesmetron,
+  RobcoRobotScript): the full name set above.
+- `IsLimbGone -1 || IsLimbGone 0 || ...`: the parser read `IsLimbGone - 1`
+  (a tight negative first argument is taken only for the names in
+  `parser._NEGATIVE_FIRST_ARG`, now including `islimbgone`), and the
+  `GetDistance Player <= Player 500` rule (`expr._bare_comparand`: drop a
+  redundant name before a comparand's number) also fired under `||`, turning
+  each later unknown call into its argument -- `If 0 || 0 || 1 || 2 ...`, always
+  true, so the robot never resurrected. The rule now applies under comparisons
+  only.
+- `tan fvar 1` (MQ11LDPrime): FO3's trig functions take an arc flag; 1 is the
+  arc function (`commands.trig` -> `Math.atan`). OBSE's take one argument.
+- `SCAOnActor Player` with no receiver (CitadelDoorToLab, TLExitDoor): the
+  authored actor is the subject, not the door.
+- `Playsound3D` in a quest script (MS18): a quest has no reference, so it plays
+  at the player.
+- `Dispel StealthBoy` (MQ04, MQ09): a potion, like an enchantment, has no Skyrim
+  Spell to dispel; inert with a note (open: the Stealth Boy's effect is not
+  ended).
+- `GetPCSleepHours > 0` in a bare MenuMode block (MS10): the sleep idiom, like
+  Oblivion's `isPCSleeping` (`constants.SLEEP_STATE_READS`).
+- Two dialogue results with a stray DEL character: the lexer treats control
+  characters as blanks.
 
 ## Silent mis-conversion — the unmarked loss
 <a id="silent-mis-conversion-unmarked-loss"></a>
@@ -2356,6 +2448,14 @@ parameter, so this emitted `Activate(None, true)` — a container opened by
 nobody. A script with an OnActivate block now records `TES4_LastActivator =
 akActionRef` first thing in OnActivate, and every event without an action-ref
 parameter reads that variable. Scripts without OnActivate keep `None`/`Self`.
+
+Before anyone has activated the object the variable is None, and a TES4 bare
+`Activate` then has nobody to hand the activation to; the converted call sits
+inside `If TES4_LastActivator`. Fallout 3's Protectrons showed why:
+`OnPackageEnd ProtectronNotActive` runs `Activate` ("to get pod to close
+behind me"), the [package-done repeat](#onpackagedone-repeats-while-the-package-stays) runs that body
+every 0.1 s, and ten Protectrons never activated by a pod logged 86,953
+"Action ref cannot be None" errors with stack dumps in one CG02 test run.
 
 ## OBSE constructs (Nehrim depends on these heavily)
 <a id="obse-constructs"></a>
@@ -4709,11 +4809,11 @@ so a value reads the same in a script and in a dialogue condition:
 |---|---|
 | Barter, Speech | `Speechcraft` |
 | Lockpick, Repair, Medicine | `Lockpicking`, `Smithing`, `Restoration` |
-| Guns, Small Guns, Big Guns, Energy Weapons | `Marksman` |
+| Science, Explosives, Guns, Small Guns, Big Guns, Energy Weapons | the [custom skill](tes_runtime_custom_skills.md): `TES4_Attributes.ReadCustomSkill` / `WriteCustomSkill` / `ModifyCustomSkill` on the stat faction rank, the player's included (`stat_access.custom_skill_call`) |
 | Melee Weapons | `OneHanded`; a current read takes the higher of One- and Two-Handed, as Blade and Blunt do |
 | Unarmed | `OneHanded` |
 | Perception, Charisma | `100.0`, write dropped, like the five S.P.E.C.I.A.L. stats that share a name with a TES4 attribute |
-| Karma, XP, Action Points, Explosives, Science, Survival, the rads, Rad/Energy/EMP resist, Turbo, Bloody Mess, Damage Threshold, the hardcore needs | inert read (`note`), write dropped |
+| Karma, XP, Action Points, Survival, the rads, Rad/Energy/EMP resist, Turbo, Bloody Mess, Damage Threshold, the hardcore needs | inert read (`note`), write dropped |
 
 An inert read folds a comparison to `false`, or drops out of its `&&`/`||`
 chain ([comparing an inert operand](#comparing-an-inert-operand)), so no karma
@@ -7113,3 +7213,96 @@ a poll that keeps calling it does nothing more.
   the old timer, and Ocato's finale greeting was lost. A top-level `Game.PlayBink` now
   moves to the end of its block (never past a `Return`; one inside an `If` stays).
   Uses: Oblivion 1 stage, Nehrim 3 scripts, FalloutNV 4 records.
+- <a id="playbink-flags"></a>**`PlayBink`'s flags are file, skippable, pause audio, fade,
+  borders** (`command_rows.py` `playbink`). FalloutNV's `Cmd_PlayBink_Execute`
+  (`references/fnv_decomp/src/fallout_shared/tesscriptfunctions.cpp`) reads them with
+  defaults 0, 1, 1, 1, and Morrowind's (UESP `Morrowind Mod:PlayBink`) has only the first,
+  "1 if you want player to be able to escape movie". The row used to pass the skippable flag
+  as Skyrim's `abMuteAudio` and always `abInterruptible = false`, so FNV's skippable
+  `PlayBink "FNVIntro.bik" 1 1 0 1` became an unskippable movie. Now skippable ->
+  `abInterruptible`, pause audio -> `abMuteAudio`, borders -> `abLetterbox`; fade has no
+  Skyrim argument and `abMuteMusic` stays false as before.
+
+## <a id="package-fragments"></a>FO3/FNV package sections become package fragments
+
+**Code:** `tes5_import/packages/scripts_falloutnv.py` (which sections run),
+`script_convert/package_fragments.py` (the `TES4_PF__<FormID>` script),
+`tes5_import/packages/converter.py` (the VMAD)
+
+Skyrim packages have OnBegin / OnEnd / OnChange fragments, the same three events
+as a FO3/FNV package's sections ([export](tes4_export_falloutnv.md#package-scripts)).
+Each section with code or a topic becomes `Fragment_<n>(Actor akActor)` in one
+fragment script per package, numbered in VMAD flag order (OnBegin 0x01, OnEnd 0x02,
+OnChange 0x04). A body converts as a TopicInfo fragment, whose implicit subject
+`akSpeakerRef` is set to the actor running the package; a topic becomes `Say <topic>`.
+`package_sections` is the one rule both the script stage and the importer read, so
+the fragments the VMAD names always exist in the `.pex`.
+
+A Once Per Day package is left as soon as it completes in FO3/FNV, which fires its
+OnChange; Skyrim keeps a finished package current, so that OnChange never comes. A
+run-once package whose OnChange sets a stage therefore runs that OnChange at the
+end of its OnEnd, then re-evaluates the actor (`folds_change`; the fork's rule).
+Ported from the ThyMrMan fork (commits 85b0baf0a, 01162ca0d).
+
+## <a id="leading-dot-is-the-subject"></a>A leading `.` is the implicit subject
+
+**Code:** `script_convert/tes4/parser.py` (`parse_statement`)
+
+Fallout 3's vault106FatherWalk1A / 1B package OnEnd scripts write `.disable` ("turn us
+off"): a dot with no reference before it, which the GECK compiled as the implicit
+subject. The parser used to keep the dot and emit `. disable`, a Papyrus parse error
+that failed the whole fragment script. The dot is now skipped at the start of a
+statement, so `.disable` converts as `disable` on the running actor.
+
+## <a id="fallout-begin-scripts"></a>A FO3/FNV line's Begin script runs when the line starts
+
+**Code:** `script_convert/pipeline.py` (`_info_parts`, `_info_fragment_psc`)
+
+A TES4 INFO has one result script, run after the line. A FO3/FNV INFO has two: Begin (run as the
+line starts) and End ([export](tes4_export_falloutnv.md#info-end-script)). Both used to land in the
+OnEnd fragment, Begin first. Fallout 3's CG01 shows the cost: Dad's "Listen, kiddo ..." Begin
+script is `set CG01DadREF.doTalk to 0`, and the gate package's end sets stage 16 (`doTalk` 1) while
+that line still plays. Run at the line's end, the 0 overwrote the 1, so Dad never said "You just stay
+here ...", that Say Once line was still unsaid at stage 72, and saying it then cleared `doTalk`
+again: CG01 stopped at 72 for good. For a FO3/FNV source (it exports TERM records) the Begin script now
+converts into the OnBegin fragment and the End script into OnEnd, as the ThyMrMan fork does.
+
+## <a id="terminals"></a>FO3/FNV terminals: FalloutRuntime's screen and a TM_ script
+
+**Code:** `script_convert/terminal_plan.py` (the page plan, shared by both sides),
+`script_convert/terminal_scripts.py` (the TM_ script),
+`script_convert/static_scripts/TES4_Terminal.psc` (the runtime),
+`tes5_import/record_types/terminal_falloutnv.py` (messages, sidecar and the VMAD); the export is
+[tes4_export_falloutnv.md#terminals](tes4_export_falloutnv.md#terminals). First ported from the
+ThyMrMan fork (commit 85b0baf0a) as message boxes; the screen replaced them
+([tes_runtime_terminals.md](tes_runtime_terminals.md#why-not-message-boxes)).
+
+A Fallout terminal is a menu of items. An item can run a result script, display a note, show
+result text, and open another TERM as a sub-menu; conditions hide items. Each TERM becomes:
+- **Message pages carrying the conditions.** One MESG per page of up to nine items
+  (`TES4Term_<EDID>_<first item>`), one button per item with the item's converted conditions.
+  FalloutRuntime's screen evaluates each item's button on the terminal reference. Result-text
+  messages (`TES4TermResult_<EDID>_<item>`) are still written so no FormID moves; the screen
+  takes its text from the sidecar.
+- **A TM_ script on its ACTI** (`<GAME>_TM__<FormID>`), appended to any object script the ACTI
+  already carries. It extends `TES4_Terminal`, opens the screen, and answers `TES4Pick(item)`
+  by running item `item`'s converted result script as a fragment on the terminal reference.
+
+Behaviors:
+- **Notes.** A displayed note shows its text on the terminal's own screen
+  ([tes_runtime_terminals.md](tes_runtime_terminals.md#notes-on-the-screen)).
+- **Locks.** A TERM without DNAM flag 0x02 (Unlocked) starts locked. Holding the password note
+  (PNAM) opens it; so does Lockpicking of at least 25 per step of hacking difficulty. Requires
+  Key (5) opens only with the password. Skyrim has no hacking game, so Lockpicking stands in. A
+  reference stays unlocked once opened.
+- **Allocated last.** The pages and result messages are written in the import's late bindings
+  (`pipeline_finalize._patch_late_bindings`), after every other generated record, and the
+  script is appended to the written ACTI (`writer.patch_records`). Hashed FormIDs resolve
+  collisions first come, first served; the fork measured that allocating them in the prescan
+  moved two existing dialogue branches.
+
+Not ported: the fork's `TES4_TwoStateActivator.DefaultActivate`, through which a terminal whose
+own object script has an OnActivate block opens its menu when that script calls `Activate`.
+Such a terminal is blocked by its script and shows no menu here (Fallout 3's
+`CG04Vault101DoorTerminal`, dark until a stage the shipped game never sets, is one; the escape
+does not use it).

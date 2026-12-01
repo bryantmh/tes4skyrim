@@ -71,6 +71,13 @@ def test_a_console_line_targets_its_reference_and_resolves_its_arguments():
     assert tes4_cases.resolved('GetStageDone Tutorial 10', names()) == (None, 'GetStageDone Tutorial 10')
 
 
+def test_a_count_stays_a_number_when_a_record_is_named_like_it():
+    """FO3 has a record whose EditorID is `1`: `additem X 1` keeps the count."""
+    index = names()
+    index.ids['1'] = 0x050B664E
+    assert tes4_cases.resolved('player.placeatme Guard 1 500 0', index) == (None, 'player.placeatme 05000606 1 500 0')
+
+
 def test_judge_reads_the_printed_value_and_compares():
     """A condition function's `>> value` is compared; a rejected command does not evaluate."""
     bridge = FakeBridge({'GetStage Tutorial': 'GetStage >> 10.00'})

@@ -123,7 +123,13 @@ no root-motion simplification; it only splices lines and rewrites counts.
    One extra name with no matching block desyncs every later project, so the
    first registration always wins and nothing is ever merged into it.
 4. `*_append` entries splice into the named existing project. Missing targets
-   are ignored.
+   are ignored. Each splice re-reads the project offsets, so several plugins
+   may append to one project. A set file a fragment appends to a project that
+   an earlier fragment already appended there (Fallout 3 and New Vegas both add
+   `TES4Guns.txt` to DefaultMale / DefaultFemale / FirstPerson) is skipped, with
+   that fragment's `animdata_append` to the same project: the first stays, as in
+   rule 3. Splicing both at stale offsets made the engine's AnimData parser read
+   a missing line (`atof(NULL)`, a fast-fail at load) with both games installed.
 5. The composed text is CRLF, latin-1 — what the vanilla files use.
 6. With no fragments present the DLL hands the engine the original stream
    untouched.

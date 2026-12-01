@@ -56,7 +56,7 @@ _HANDOFF_WRITE_RE = re.compile(
     r'(?:-?[\d.]+|[A-Za-z_]\w*)\s*(;.*)?$', re.IGNORECASE)
 
 
-def _equality_gate(raw: str):
+def equality_gate(raw: str):
     """(quest_fid24, var_index, int_value) for a `GetQuestVariable == N` CTDA.
 
     None unless the condition is that function, compares for EQUALITY, and
@@ -82,7 +82,7 @@ def _or_run(rec: dict, i: int, first) -> list:
     values = [first[2]]
     while int(rec.get(f'Condition[{i}].Raw')[:2], 16) & _OR_FLAG:
         i += 1
-        hit = _equality_gate(rec.get(f'Condition[{i}].Raw') or '')
+        hit = equality_gate(rec.get(f'Condition[{i}].Raw') or '')
         if hit is None or hit[:2] != first[:2]:
             break
         values.append(hit[2])
@@ -102,7 +102,7 @@ def seq_counter_condition(rec: dict, script_vars: dict, names: dict):
         raw = rec.get(f'Condition[{i}].Raw')
         if raw is None:
             return None
-        hit = _equality_gate(raw)
+        hit = equality_gate(raw)
         if hit is None:
             continue
         name = script_vars.get(hit[0], {}).get(hit[1])
