@@ -7,8 +7,9 @@ Usage:
 
 `items.tsv` holds one `label<TAB>nif path` per line; a path may be several
 NIFs joined by `|`, drawn together (a hair on its head), each later file's
-untextured shapes in a darker color.  Textures are matched by file stem under
-the `--textures` roots, so a NIF naming `foo.bmp` finds `foo.dds`.  Views are
+untextured shapes in a darker color.  Textures are matched by path without extension under
+the `--textures` roots, so a NIF naming `foo.bmp` finds `foo.dds`; a name with no folder
+matches by file stem anywhere.  Views are
 yaw angles in degrees; 0 looks at a Morrowind actor's face.
 A NIF that fails to read shows its error in its tile instead of stopping the sheet.
 """
@@ -16,6 +17,7 @@ A NIF that fails to read shows its error in its tile instead of stopping the she
 import argparse
 import math
 import os
+import re
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -50,22 +52,29 @@ def node_transform(node) -> np.ndarray:
 
 
 def is_drawn(node) -> bool:
-    """False for a hidden node, a RootCollisionNode, or a shadow shape: none shows in game."""
+    """False for a hidden node, a collision root, or a "Tri Shadow" shape (whole word: not Shadowmere)."""
     if getattr(node, 'flags', 0) & 1 or isinstance(node, NifFormat.RootCollisionNode):
         return False
-    return b'shadow' not in bytes(getattr(node, 'name', b'') or b'').lower()
+    return re.search(rb'\bshadow\b', bytes(getattr(node, 'name', b'') or b'').lower()) is None
+
+
+def shape_properties(shape) -> list:
+    """Every property a shape carries: its property list, Skyrim's `bs_properties` pair, and its shader/alpha slots."""
+    props = list(getattr(shape, 'properties', None) or []) + list(getattr(shape, 'bs_properties', None) or [])
+    props += [getattr(shape, 'shader_property', None), getattr(shape, 'alpha_property', None)]
+    return [p for p in props if p is not None]
 
 
 def shape_texture(shape) -> str:
     """The base texture file name a shape names, or ''."""
-    props = list(getattr(shape, 'properties', None) or [])
-    props.append(getattr(shape, 'shader_property', None))
-    for p in props:
+    for p in shape_properties(shape):
         if hasattr(p, 'has_base_texture') and base_texture_path(p):
             return bytes(base_texture_path(p)).decode('latin-1')
         tset = getattr(p, 'texture_set', None)
         if tset is not None and tset.num_textures:
             return tset.textures[0].decode('latin-1')
+        if getattr(p, 'source_texture', b''):
+            return bytes(p.source_texture).decode('latin-1')
     return ''
 
 
@@ -96,25 +105,64 @@ def _skin_bind(shape, world: dict):
     return binds[0]
 
 
+def vertex_tint(shape, data, tris: np.ndarray):
+    """Per-triangle mean vertex color (rgb 0..1) when the shape's material applies vertex colors, else None.
+
+    Skyrim shaders apply them by their vertex-colors flag; older materials unless a vertex-color property ignores them.
+    """
+    if not getattr(data, 'has_vertex_colors', False) or not len(tris):
+        return None
+    flags = [p.shader_flags_2.slsf_2_vertex_colors for p in shape_properties(shape) if hasattr(p, 'shader_flags_2')]
+    modes = [p.vertex_mode for p in shape_properties(shape) if isinstance(p, NifFormat.NiVertexColorProperty)]
+    if (flags and not any(flags)) or (modes and 0 in modes):
+        return None
+    rgb = np.array([(c.r, c.g, c.b) for c in data.vertex_colors], np.float64).clip(0.0, 1.0)
+    return rgb[tris].mean(axis=1)
+
+
 def alpha_cut(shape) -> int:
-    """Texel alpha below which the shape is cut: 128 if it alpha-tests (bit 9), 1 if it only blends, else 0."""
-    props = list(getattr(shape, 'properties', None) or [])
-    props.append(getattr(shape, 'alpha_property', None))
-    flags = [p.flags for p in props if isinstance(p, NifFormat.NiAlphaProperty)]
-    if any(f & 0x200 for f in flags):
-        return 128
-    return 1 if any(f & 1 for f in flags) else 0
+    """Texel alpha below which the shape is cut: its threshold if it alpha-tests (bit 9), 1 if it only blends, else 0."""
+    props = [p for p in shape_properties(shape) if isinstance(p, NifFormat.NiAlphaProperty)]
+    tests = [max(p.threshold, 1) for p in props if p.flags & 0x200]
+    if tests:
+        return tests[0]
+    return 1 if any(p.flags & 1 for p in props) else 0
 
 
-def collect_shapes(nif_data, rgb=UNTEXTURED[0]) -> list:
-    """[(verts, tris, uvs or None, texture name, untextured rgb, cut)] per drawn shape, in world space.
+def bone_worlds(nif_data) -> dict:
+    """{node name: world transform} of every node in the file."""
+    out = {}
 
-    `cut` is `alpha_cut`: only when nonzero does the texture's alpha cut pixels away.
+    def walk(node, xform):
+        """Record `node`'s world transform under its name, then walk its children."""
+        m = xform @ node_transform(node)
+        out.setdefault(bytes(getattr(node, 'name', b'') or b'').decode('latin-1'), m)
+        for child in getattr(node, 'children', None) or []:
+            if child is not None:
+                walk(child, m)
 
-    A skinned shape is placed through its first bone, not its own node chain.
-    Subtrees `is_drawn` rejects are skipped.
+    for root in nif_data.roots:
+        walk(root, np.eye(4))
+    return out
+
+
+def parent_bone(root) -> str:
+    """The bone an Oblivion rigid body part attaches to: its root's `Prn` string extra data, or ''."""
+    for extra in getattr(root, 'extra_data_list', None) or []:
+        if bytes(getattr(extra, 'name', b'') or b'') == b'Prn':
+            return bytes(extra.string_data).decode('latin-1')
+    return ''
+
+
+def collect_shapes(nif_data, rgb=UNTEXTURED[0], bones=None, textures=None) -> list:
+    """[(verts, tris, uvs or None, texture name, untextured rgb, cut, tint)] per drawn shape, in world space.
+
+    `cut` is `alpha_cut`, `tint` is `vertex_tint`. A skinned shape is placed through its first bone; a root's `parent_bone` found in
+    `bones` ({name: world}) places it there. `textures` ({shape name lower: texture}) replaces base textures.
+    Skipped: subtrees `is_drawn` rejects, and shapes whose base texture is a normal map (distortion effects).
     """
     world, geoms = {}, []
+    bones, textures = bones or {}, textures or {}
 
     def walk(node, xform):
         """Record `node`'s world transform and geometry, then walk its children."""
@@ -128,20 +176,22 @@ def collect_shapes(nif_data, rgb=UNTEXTURED[0]) -> list:
                 walk(child, m)
 
     for root in nif_data.roots:
-        walk(root, np.eye(4))
+        walk(root, bones.get(parent_bone(root), np.eye(4)))
     shapes = []
     for node, d, m in geoms:
         bind = _skin_bind(node, world)
         verts, tris, uvs = _shape_arrays(d, m if bind is None else bind)
-        if len(tris):
-            shapes.append((verts, tris, uvs, shape_texture(node), rgb, alpha_cut(node)))
+        name = bytes(getattr(node, 'name', b'') or b'').decode('latin-1').lower()
+        texture = textures.get(name) or shape_texture(node)
+        if len(tris) and not os.path.splitext(texture)[0].lower().endswith('_n'):
+            shapes.append((verts, tris, uvs, texture, rgb, alpha_cut(node), vertex_tint(node, d, tris)))
     return shapes
 
 
-def _texture_keys(rel: str) -> tuple:
-    """(path key, stem key) of a texture path: lowercase, no extension, path relative to `textures`."""
-    rel = os.path.splitext(rel.replace('\\', '/').lower())[0].lstrip('/')
-    rel = rel[len('textures/'):] if rel.startswith('textures/') else rel
+def texture_keys(rel: str) -> tuple:
+    """(path key, stem key) of a texture path: lowercase, no extension, relative to its `textures` folder."""
+    rel = '/' + os.path.splitext(rel.replace('\\', '/').lower())[0].lstrip('/')
+    rel = rel[rel.find('/textures/') + len('/textures/'):] if '/textures/' in rel else rel[1:]
     return rel, rel.rsplit('/', 1)[-1]
 
 
@@ -152,16 +202,16 @@ def index_textures(roots) -> None:
             for name in files:
                 if os.path.splitext(name)[1].lower() in ('.dds', '.tga', '.bmp', '.png'):
                     full = os.path.join(dirpath, name)
-                    path_key, stem = _texture_keys(os.path.relpath(full, root))
+                    path_key, stem = texture_keys(os.path.relpath(full, root))
                     TEXTURES.setdefault(path_key, full)
                     TEXTURES.setdefault(stem, full)
 
 
 @lru_cache(maxsize=256)
 def load_texture(name: str, opaque: bool = False):
-    """RGBA float array of the texture `name` names (path first, else stem), alpha 255 if `opaque`; or None."""
-    path_key, stem = _texture_keys(name)
-    path = TEXTURES.get(path_key) or TEXTURES.get(stem)
+    """RGBA float array of the texture `name` names (by path; by stem when it has no folder), alpha 255 if `opaque`."""
+    path_key, stem = texture_keys(name)
+    path = TEXTURES.get(path_key) or (TEXTURES.get(stem) if path_key == stem else None)
     if not path:
         return None
     try:
@@ -240,39 +290,64 @@ def raster_triangle(color, zbuf, p, z, shade, tex=None, uv=None, rgb=UNTEXTURED[
     color[y0:y1 + 1, x0:x1 + 1][hit] = rgb * shade
 
 
-def render(shapes, size: int = 300, yaw_deg: float = 180.0,
-           pitch_deg: float = 10.0) -> Image.Image:
-    """Z-buffered render of `collect_shapes` output from one orbit angle; a flat model is seen from above."""
+def view_pitch(shapes, pitch_deg: float = 10.0) -> float:
+    """`pitch_deg`, or 70 degrees for a model under a fifth as tall as it is wide."""
+    span = np.ptp(np.vstack([s[0] for s in shapes]), axis=0)
+    return 70.0 if span[2] < 0.2 * max(span[0], span[1]) else pitch_deg
+
+
+def camera_extent(shapes, yaw_deg: float = 180.0, pitch_deg: float = 10.0) -> float:
+    """Half the largest on-screen extent of `shapes` from this view, in model units."""
+    rot = view_rotation(yaw_deg, view_pitch(shapes, pitch_deg))
+    every = np.vstack([s[0] for s in shapes]) @ rot.T
+    return float(np.abs(every - (every.min(axis=0) + every.max(axis=0)) / 2).max())
+
+
+def render_masked(shapes, size: int = 300, yaw_deg: float = 180.0, pitch_deg: float = 10.0, extent: float = 0.0):
+    """(`render` image, boolean mask of the pixels any shape covers)."""
     color = np.empty((size, size, 3), np.float32)
     color[:] = BACKGROUND
-    if not shapes:
-        return Image.fromarray(color.astype(np.uint8))
-    span = np.ptp(np.vstack([s[0] for s in shapes]), axis=0)
-    if span[2] < 0.2 * max(span[0], span[1]):
-        pitch_deg = 70.0
     zbuf = np.full((size, size), np.inf)
+    if not shapes:
+        return Image.fromarray(color.astype(np.uint8)), np.isfinite(zbuf)
+    pitch_deg = view_pitch(shapes, pitch_deg)
     rot = view_rotation(yaw_deg, pitch_deg)
     cams = [s[0] @ rot.T for s in shapes]
     every = np.vstack(cams)
     ctr = (every.min(axis=0) + every.max(axis=0)) / 2
-    scale = size * 0.46 / (np.abs(every - ctr).max() or 1.0)
-    for (verts, tris, uvs, tex_name, rgb, cut), cam in zip(shapes, cams):
+    scale = size * 0.46 / (extent or np.abs(every - ctr).max() or 1.0)
+    for (verts, tris, uvs, tex_name, rgb, cut, tint), cam in zip(shapes, cams):
         cam = cam - ctr
         screen = np.stack([cam[:, 0] * scale + size / 2,
                            -cam[:, 2] * scale + size / 2], axis=1)
         tex = load_texture(tex_name, not cut) if uvs is not None and tex_name else None
         shades = face_shades(verts, tris)
+        shades = shades if tint is None else shades[:, None] * tint
         for tri, shade in zip(tris, shades):
             raster_triangle(color, zbuf, screen[tri], cam[tri, 1], shade,
                             tex, None if tex is None else uvs[tri], rgb, cut)
-    return Image.fromarray(color.clip(0, 255).astype(np.uint8))
+    return Image.fromarray(color.clip(0, 255).astype(np.uint8)), np.isfinite(zbuf)
 
 
-def load_shapes(nif_paths: str) -> list:
-    """`collect_shapes` of each `|`-joined NIF, the i-th file's untextured color UNTEXTURED[i]."""
+def render(shapes, size: int = 300, yaw_deg: float = 180.0,
+           pitch_deg: float = 10.0, extent: float = 0.0) -> Image.Image:
+    """Z-buffered render of `collect_shapes` from one orbit angle, fit to the frame or to half-extent `extent`."""
+    return render_masked(shapes, size, yaw_deg, pitch_deg, extent)[0]
+
+
+def load_shapes(nif_paths: str, textures=None) -> list:
+    """`collect_shapes` of each `|`-joined NIF, the i-th file's untextured color UNTEXTURED[i].
+
+    Bones come from every file, the first naming one winning, so a skeleton listed first places rigid parts.
+    """
+    datas = [read_nif(path) for path in nif_paths.split('|')]
+    bones = {}
+    for data in datas:
+        for name, m in bone_worlds(data).items():
+            bones.setdefault(name, m)
     shapes = []
-    for i, path in enumerate(nif_paths.split('|')):
-        shapes += collect_shapes(read_nif(path), UNTEXTURED[min(i, len(UNTEXTURED) - 1)])
+    for i, data in enumerate(datas):
+        shapes += collect_shapes(data, UNTEXTURED[min(i, len(UNTEXTURED) - 1)], bones, textures)
     return shapes
 
 
