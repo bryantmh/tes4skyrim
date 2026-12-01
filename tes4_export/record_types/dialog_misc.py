@@ -83,6 +83,7 @@ def export_INFO(rec: Record) -> list:
     emit_conditions(lines, rec)
     _emit_formid_list(lines, rec, "TCLT", "Choice")
     _emit_formid_list(lines, rec, "TCLF", "LinkFrom")
+    _emit_formid_list(lines, rec, "TCFU", "FollowUp")
 
     begin, end = info_result_scripts(rec)
     if begin:

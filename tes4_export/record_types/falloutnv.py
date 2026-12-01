@@ -13,7 +13,9 @@ import struct
 from ..tes4_reader import (Record, get_all_subrecords,
                            get_formid_str, get_string,
                            get_subrecord)
+from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
+from .terminal_falloutnv import emit_terminal
 from .common import (emit_float, emit_formid, emit_model, emit_raw_hex,
                      emit_script, emit_string, emit_u8, emit_u16, emit_u32)
 
@@ -103,6 +105,21 @@ def _emit_refr_deltas(lines: list, rec: Record):
     xlkr = get_subrecord(rec, "XLKR")
     if xlkr and len(xlkr.data) >= 4:
         lines.append(f"XLKR.LinkedRef={get_formid_str(struct.unpack_from('<I', xlkr.data, 0)[0])}")
+    _emit_activate_parents(lines, rec)
+
+
+def _emit_activate_parents(lines: list, rec: Record):
+    """XAPD and each XAPR: the references whose activation also activates this one, and after what delay.
+
+    See: docs/commentary/tes4_export_falloutnv.md#activate-parents
+    """
+    xapd = get_subrecord(rec, "XAPD")
+    if xapd and xapd.data:
+        lines.append(f"XAPD.ParentActivateOnly={xapd.data[0]}")
+    for i, sub in enumerate(get_all_subrecords(rec, "XAPR")):
+        if len(sub.data) >= 8:
+            ref, delay = struct.unpack_from("<If", sub.data, 0)
+            lines += [f"XAPR[{i}].Ref={get_formid_str(ref)}", f"XAPR[{i}].Delay={delay}"]
 
 
 #: FO3/FNV weapon anim type -> the equivalent TES4 DATA.Type.
@@ -161,7 +178,7 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
 
     DNAM offsets (wbDefinitionsFNV): 14 Ammo Use, 28 Sight FOV, 36
     Projectile, 42 Projectile Count, 60 Animation Attack Multiplier, 64
-    Fire Rate, 88 Attack Shots/Sec. SNAM appears twice (shoot 3D, shoot
+    Fire Rate, 88 Attack Shots/Sec, 104 Skill. SNAM appears twice (shoot 3D, shoot
     distant); the first is the shot.
     See: docs/commentary/tes4_export_falloutnv.md#projectiles
     """
@@ -176,6 +193,8 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
         emit_float(lines, "DNAM.AnimAttackMult", dnam, 60)
         emit_float(lines, "DNAM.FireRate", dnam, 64)
         emit_float(lines, "DNAM.ShotsPerSec", dnam, 88)
+    if dnam and len(dnam.data) >= 108:
+        lines.append(f"DNAM.Skill={struct.unpack_from('<i', dnam.data, 104)[0]}")
     for sig in _WEAP_FORMIDS:
         emit_formid(lines, sig, get_subrecord(rec, sig))
     emit_string(lines, "NNAM", get_subrecord(rec, "NNAM"))
@@ -187,7 +206,8 @@ def _emit_proj_deltas(lines: list, rec: Record):
     DATA offsets (wbDefinitionsFNV): 0 flags u16, 2 type u16, 4 gravity,
     8 speed, 12 range, 16 light, 20 muzzle flash light, 24 tracer chance,
     28/32 alt-trigger proximity/timer, 36 explosion, 40 sound, 44 muzzle
-    flash duration, 48 fade duration, 52 impact force, 64 default weapon.
+    flash duration, 48 fade duration, 52 impact force, 56/60 countdown and
+    disable sounds, 64 default weapon.
     See: docs/commentary/tes4_export_falloutnv.md#projectiles
     """
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
@@ -204,6 +224,7 @@ def _emit_proj_deltas(lines: list, rec: Record):
             emit_float(lines, f"DATA.{key}", data, off)
         for key, off in (("Light", 16), ("MuzzleFlashLight", 20),
                          ("Explosion", 36), ("Sound", 40),
+                         ("CountdownSound", 56), ("DisableSound", 60),
                          ("DefaultWeapon", 64)):
             fid = struct.unpack_from("<I", d, off)[0]
             lines.append(f"DATA.{key}={get_formid_str(fid)}")
@@ -417,6 +438,22 @@ def _emit_npc_deltas(lines: list, rec: Record):
     lines.append(f"DATA.BaseHealth={struct.unpack_from('<i', d, 0)[0]}")
     for i, name in enumerate(_CREA_ATTRIBUTES):
         lines.append(f"DATA.{name}={d[4 + i]}")
+    _emit_npc_skills(lines, rec)
+
+
+#: FO3/FNV NPC_ DNAM skill order (wbDefinitionsFNV); FO3's Guns slot is Small Guns.
+NPC_SKILLS = ('Barter', 'BigGuns', 'EnergyWeapons', 'Explosives', 'Lockpick', 'Medicine',
+              'MeleeWeapons', 'Repair', 'Science', 'Guns', 'Sneak', 'Speech', 'Survival', 'Unarmed')
+
+
+def _emit_npc_skills(lines: list, rec: Record):
+    """NPC_ DNAM: the 14 skill values, then their 14 offsets."""
+    dnam = get_subrecord(rec, "DNAM")
+    if not dnam or len(dnam.data) < 2 * len(NPC_SKILLS):
+        return
+    for i, name in enumerate(NPC_SKILLS):
+        lines.append(f"DNAM.Skill.{name}={dnam.data[i]}")
+        lines.append(f"DNAM.SkillOffset.{name}={dnam.data[len(NPC_SKILLS) + i]}")
 
 
 #: MGEF FormID -> EditorID, rebuilt per source file by export_falloutnv.
@@ -498,6 +535,25 @@ def _emit_idle_deltas(lines: list, rec: Record):
         lines.append(f"DATA.Flags={data.data[6]}")
 
 
+def _emit_armo_deltas(lines: list, rec: Record):
+    """ARMO DATA (Value, Health, Weight) and DNAM DR (hundredths of a percent; FNV adds DT), which TES4 lays
+    out differently (xEdit wbDefinitionsFO3/FNV ARMO)."""
+    data = get_subrecord(rec, "DATA")
+    if data and len(data.data) >= 12:
+        value, health, weight = struct.unpack_from('<iif', data.data, 0)
+        lines += [f"DATA.Value={value}", f"DATA.Health={health}", f"DATA.Weight={weight}"]
+    dnam = get_subrecord(rec, "DNAM")
+    if dnam and len(dnam.data) >= 2:
+        lines.append(f"DNAM.DR={struct.unpack_from('<h', dnam.data, 0)[0]}")
+    if dnam and len(dnam.data) >= 8:
+        lines.append(f"DNAM.DT={struct.unpack_from('<f', dnam.data, 4)[0]}")
+
+
+def _emit_info_deltas(lines: list, rec: Record):
+    """INFO RNAM, the Prompt: the line the player picks, which FO3/FNV shows in place of the topic's FULL."""
+    emit_string(lines, "RNAM", get_subrecord(rec, "RNAM"))
+
+
 #: Effect lines the TES4 emit_effects writes from a layout FO3/FNV does not use.
 SUPERSEDED_EFFECT_KEYS = ("EffectCount=", "Effect[")
 
@@ -511,6 +567,8 @@ _DELTA_DISPATCH = {
     "REFR": _emit_refr_deltas,
     "WEAP": _emit_weap_deltas,
     "AMMO": _emit_ammo_deltas,
+    "ARMO": _emit_armo_deltas,
+    "INFO": _emit_info_deltas,
     "NAVM": _emit_navm_deltas,
     "NAVI": _emit_navi_deltas,
     "WRLD": _emit_wrld_deltas,
@@ -522,6 +580,7 @@ _DELTA_DISPATCH = {
     "INGR": _emit_effect_deltas,
     "QUST": emit_quest_deltas,
     "IDLE": _emit_idle_deltas,
+    "PACK": emit_package_deltas,
 }
 
 #: Types carrying an OBND that TES4 has no field for; Skyrim reads it natively.
@@ -572,6 +631,49 @@ def export_ACTIVATOR_BASE(rec: Record) -> list:
     emit_model(lines, "Model", rec)
     emit_script(lines, rec)
     _emit_obnd(lines, rec)
+    return lines
+
+
+#: NOTE DATA types whose TNAM is a string; Voice's is a DIAL FormID (xEdit wbNOTETNAMDecide).
+_NOTE_TEXT_TYPES = (0, 1, 2)
+
+
+def export_NOTE(rec: Record) -> list:
+    """A NOTE: the activator fields plus its type, quests, texture, text (or topic) and sound (or speaker).
+
+    See: docs/commentary/tes4_export_falloutnv.md#notes
+    """
+    lines = export_ACTIVATOR_BASE(rec)
+    data = get_subrecord(rec, "DATA")
+    emit_u8(lines, "DATA.Type", data)
+    for i, sub in enumerate(get_all_subrecords(rec, "ONAM")):
+        emit_formid(lines, f"ONAM[{i}]", sub)
+    emit_string(lines, "XNAM", get_subrecord(rec, "XNAM"))
+    kind = data.data[0] if data and data.data else 1
+    tnam = get_subrecord(rec, "TNAM")
+    (emit_string if kind in _NOTE_TEXT_TYPES else emit_formid)(lines, "TNAM", tnam)
+    emit_formid(lines, "SNAM", get_subrecord(rec, "SNAM"))
+    return lines
+
+
+def export_TERMINAL(rec: Record) -> list:
+    """A TERM: the activator fields plus its welcome text, lock and menu items.
+
+    See: docs/commentary/tes4_export_falloutnv.md#terminals
+    """
+    lines = export_ACTIVATOR_BASE(rec)
+    emit_terminal(lines, rec)
+    return lines
+
+
+def export_TALKING_ACTIVATOR(rec: Record) -> list:
+    """A TACT: the activator fields plus its looping sound, voice type and (FNV) radio template.
+
+    See: docs/commentary/tes4_export_falloutnv.md#talking-activators
+    """
+    lines = export_ACTIVATOR_BASE(rec)
+    for sig in ('SNAM', 'VNAM', 'INAM'):
+        emit_formid(lines, sig, get_subrecord(rec, sig))
     return lines
 
 
@@ -795,7 +897,17 @@ def export_LEVELED_NPC(rec: Record) -> list:
     return lines
 
 
+def export_ACTOR_VALUE(rec: Record) -> list:
+    """A FO3/FNV AVIF: its name, description, icon and abbreviation."""
+    lines = []
+    for sig, key in (("EDID", "EditorID"), ("FULL", "FULL"), ("DESC", "DESC"),
+                     ("ICON", "ICON"), ("ANAM", "ANAM")):
+        emit_string(lines, key, get_subrecord(rec, sig))
+    return lines
+
+
 FALLOUT_BASE_EXPORTERS = {
+    "AVIF": export_ACTOR_VALUE,
     "LVLN": export_LEVELED_NPC,
     "MESG": export_MESSAGE,
     "PROJ": export_PROJECTILE,
@@ -816,7 +928,7 @@ FALLOUT_BASE_EXPORTERS = {
     "PWAT": export_STATIC_BASE,
     "IDLM": export_STATIC_BASE,
     "ASPC": export_STATIC_BASE,
-    "TERM": export_ACTIVATOR_BASE,
-    "NOTE": export_ACTIVATOR_BASE,
-    "TACT": export_ACTIVATOR_BASE,
+    "TERM": export_TERMINAL,
+    "NOTE": export_NOTE,
+    "TACT": export_TALKING_ACTIVATOR,
 }

@@ -508,6 +508,20 @@ navmeshes were never read. Symptom: NPCs cannot path anywhere.
 This is a **read-and-repack**, not a generation problem, so it needs none of
 the pathgrid machinery and none of the cache.
 
+### <a id="navmesh-join-on-the-real-index"></a>The repacked meshes join the cells' own index
+
+The CELL/WRLD builders read a cell's navmesh source from `by_type['PGRD']`
+(`_children_by_cell`). FO3/FNV have no PGRD, so the authored NAVM records have
+to join that list. That used to happen inside `precompute_fallout_navmeshes`,
+as `by_type.setdefault('PGRD', []).extend(navms)`; since the navmesh phase was
+handed `_without_marker_doors(st.by_type)` (a shallow copy, 2026-11-15), the
+new list lived only in the copy. Every FO3/FNV build from then on repacked
+its 4,771 (FNV) navmeshes and wrote **none**: 0 NAVM records in
+`output/FalloutNV.esm/FalloutNV.esm` and in Fallout3.esm. Found when the player's
+walk to Doc Mitchell's vigor tester never started (GSDocMitchellHouse, authored
+NAVM 00108724, 123 triangles). `join_authored_navmeshes` now adds them to the
+real `st.by_type` after the navmesh phase, explicitly.
+
 ### The format gap
 
 FO3/FNV spread the navmesh across separate subrecords; TES5 packs the whole
@@ -570,6 +584,46 @@ Two reductions cover the model-shaped ones. `export_STATIC_BASE` (MSTT, SCOL,
 PWAT, IDLM, ASPC) keeps model plus bounds; without it the 10,000+ REFRs those
 base is null and the engine faults promoting them into their location.
 `export_ACTIVATOR_BASE` (TERM, NOTE, TACT) adds a display name and the script.
+
+<a id="terminals"></a>**Terminals** (`terminal_falloutnv.py`, `export_TERMINAL`, ported from the
+ThyMrMan fork). A TERM used to be only its activator fields, so no Fallout terminal could show a
+menu, and CG04's escape through the Overseer's terminal (its "Open Overseer's Tunnel" item opens
+the secret door) could not finish. The TERM body (xEdit `wbRecord(TERM)`) is now written too:
+- the welcome text (`DESC`), the looping sound (`SNAM`) and the password note (`PNAM`);
+- `DNAM.Difficulty` (0 Very Easy to 4 Very Hard, 5 Requires Key), `DNAM.Flags` (0x02
+  Unlocked) and `DNAM.Server`;
+- one `Item[i]` run per menu item: `Text` (ITXT), `Result` (RNAM), `Flags` (ANAM: 0x01 Add
+  Note, 0x02 Force Redraw), `Note` (INAM, the note it displays), `SubMenu` (TNAM, another
+  TERM), `Script` (SCTX), `SCRO[k]` and `Condition[k].Raw`.
+
+An item opens on ITXT, or on an RNAM after an item that already has one, since ITXT is
+optional. The fork's census: Fallout3.esm 378 terminals (147 locked, 11 requiring a key, 10
+over nine items), FalloutNV.esm 344. The conversion is
+[script_convert.md#terminals](script_convert.md#terminals).
+
+<a id="notes"></a>**Notes** (`export_NOTE`). A NOTE used to be only its activator fields, so a
+terminal item that displays one (`Item[i].Note`) had nothing to show. Its body (xEdit
+`wbRecord(NOTE)`) is now written: `DATA.Type` (0 Sound, 1 Text, 2 Image, 3 Voice), `ONAM[i]` (the
+quests it belongs to), `XNAM` (an image note's texture), `TNAM` (the text; a Voice note's DIAL
+FormID instead) and `SNAM` (a Sound note's SOUN; a Voice note's speaking NPC). The terminal shows a
+text note in its own screen, as the game's terminal does
+([tes_runtime_terminals.md](tes_runtime_terminals.md#notes-on-the-screen)).
+
+<a id="activate-parents"></a>**Linked references and activate parents** (`_emit_activate_parents`,
+ported from the ThyMrMan fork). A placed reference's `XLKR.LinkedRef` (the reference `GetLinkedRef`
+reads) and its activate parents (`XAPD.ParentActivateOnly`, `XAPR[i].Ref` / `.Delay`: activating
+a parent also activates this reference after the delay) share Skyrim's layout. The linked ref was
+exported but never imported, and activate parents were not exported at all, so Fallout 3's CG04
+escape had two dead links: the control pod opens the vault door through `GetLinkedRef`, and the
+Overseer's secret door `CG04SecretDoorREF` (000521A3) opens because the wall switch 00057AE9 is
+its activate parent. The importer writes XLKR (`npc_markers_morrowind.linked_ref_subrecord`, which
+keeps the enable-parent mirror as its fallback) and XAPD/XAPR after XSCL on REFR and ACHR
+(`world_falloutnv.activate_parent_subrecords`).
+
+<a id="talking-activators"></a>`export_TALKING_ACTIVATOR` adds a TACT's own fields (xEdit
+`wbRecord(TACT)`): `SNAM` (looping sound), `VNAM` (voice type) and FNV's `INAM` (radio
+template). Without `VNAM` the importer had no voice to give an intercom
+([talking activators](tes5_import_dialogue.md#fallout-talking-activators)).
 
 ### MESG — the record a converted `ShowMessage` binds to
 <a id="mesg-export"></a>
@@ -699,6 +753,35 @@ The mesh side keeps a single 32 partition for the whole outfit
 (`wearable_plan_falloutnv.FNV_BIPED_BIT_BODY_PART`): a partition renders
 wherever the ARMA claims its slot, and letting the bone-mass resolver split
 the pants shape between 32 and 37 gains nothing.
+
+## <a id="armor-dr"></a>Armor: DR, value, weight and enchantment
+
+**Code:** `falloutnv._emit_armo_deltas`, `equipment.emit_biped_data`,
+`common.emit_enchantment` (export); `equipment_falloutnv.armor_rating` (import).
+
+Until 2026-11-29 a FO3/FNV ARMO exported only its models and flags, read
+through Oblivion's layout: no value, weight, condition, armor or enchantment
+(all 237 Fallout 3 and 380 New Vegas ARMO records converted at 0 armor and
+0 value), and the heavy flag read from the wrong byte. The layouts
+(xEdit wbDefinitionsFO3/FNV):
+
+| Field | Oblivion | FO3/FNV |
+|---|---|---|
+| Enchantment | ENAM, ANAM | EITM, EAMT (`wbEnchantment`) |
+| BMDT | u16 biped, u8 general, 1 unused | u32 biped (20 bits), u8 general, 3 unused |
+| DATA | u16 armor x100, u32 value, u32 health, f32 weight | s32 value, s32 health, f32 weight |
+| Armor | in DATA | DNAM s16 DR x100 (FNV: then f32 DT) |
+
+The enchantment fix is in the shared `emit_enchantment`, so a Fallout
+weapon's object effect (EITM) comes across too.
+
+**DR to armor rating.** Fallout takes DR percent off a hit (capped at
+fMaxArmorRating 85); Skyrim takes fArmorScalingFactor 0.12 percent per armor
+point (capped at 80). The Skyrim rating is DR / 0.12, so each piece takes the
+same share off a hit as in the source game (Fallout 3's combat armor, DR 32, becomes 267).
+Both games store the value x100, so `armor_rating` divides the raw numbers.
+New Vegas's damage threshold (DT) has no Skyrim counterpart and is exported
+but not converted.
 
 ## <a id="child-worldspaces"></a>Child worldspaces: the engine defaults PNAM to *everything*
 
@@ -1080,3 +1163,19 @@ FO3/FNV lines are now `ANAM.Parent`, `ANAM.Previous`, `DATA.AnimGroupSection`,
 TES4-layout lines are dropped for these sources. No importer read the old
 keys; `furniture_travel` walks the tree to find a sit entry's enter
 animation ([stool entries](asset_convert_falloutnv.md#stool-entries)).
+
+## <a id="package-scripts"></a>Package section scripts (POBA / POEA / POCA)
+
+**Code:** `tes4_export/record_types/package_falloutnv.py`
+
+A FO3/FNV package runs an embedded script, plays an idle and says a topic when it
+begins, ends or changes. TES4 packages have none of this, so the TES4 PACK export
+dropped all three sections. Fallout 3's tutorial depends on it: CG01DadCloseGate's
+OnEnd is `setstage CG01 16`, so without it "Baby Steps" stops at stage 14.
+Each section is a marker (POBA, POEA, POCA) followed by INAM (idle), SCHR / SCDA /
+SCTX and the SCRO list, then TNAM (topic) (xEdit wbDefinitionsFNV PACK). The
+export walks the subrecords in order and writes `OnBegin.Idle`, `OnBegin.Script`,
+`OnBegin.SCRO[i]`, `OnBegin.Topic` (and the same for OnEnd / OnChange). Fallout3.esm:
+3,266 packages; 144 / 223 / 143 OnBegin / OnEnd / OnChange scripts, 85 / 28 / 67 topics.
+Ported from the ThyMrMan fork (commit be001f2bc); its PKW3 / PLD2 / PTD2 / PKDD
+lines are not ported yet.

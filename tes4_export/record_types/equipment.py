@@ -20,6 +20,21 @@ from .common import (
 )
 
 
+#: FO3/FNV BMDT: u32 biped flags, u8 general flags, 3 unused (xEdit wbBMDT); TES4's is u16, u8, 1 unused.
+_FALLOUT_BMDT_SIZE = 8
+
+
+def emit_biped_data(lines: list, rec: Record) -> None:
+    """BMDT.BipedFlags and BMDT.GeneralFlags, read by the record's own layout (TES4 4 bytes, FO3/FNV 8)."""
+    bmdt = get_subrecord(rec, "BMDT")
+    if not bmdt or len(bmdt.data) < 4:
+        return
+    layout = '<IB' if len(bmdt.data) >= _FALLOUT_BMDT_SIZE else '<HB'
+    biped, general = struct.unpack_from(layout, bmdt.data, 0)
+    lines.append(f"BMDT.BipedFlags={biped}")
+    lines.append(f"BMDT.GeneralFlags={general}")
+
+
 def export_WEAP(rec: Record) -> list:
     lines = []
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
@@ -48,10 +63,7 @@ def export_ARMO(rec: Record) -> list:
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
     emit_script(lines, rec)
     emit_enchantment(lines, rec)
-    bmdt = get_subrecord(rec, "BMDT")
-    if bmdt and len(bmdt.data) >= 4:
-        lines.append(f"BMDT.BipedFlags={struct.unpack_from('<H', bmdt.data, 0)[0]}")
-        lines.append(f"BMDT.GeneralFlags={bmdt.data[2]}")
+    emit_biped_data(lines, rec)
     # Male biped model (MODL/MODB/MODT)
     emit_model(lines, "Male.BipedModel", rec, "MODL", "MODB", "MODT")
     # Male world model (MOD2/MO2B/MO2T)
@@ -91,10 +103,7 @@ def export_CLOT(rec: Record) -> list:
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
     emit_script(lines, rec)
     emit_enchantment(lines, rec)
-    bmdt = get_subrecord(rec, "BMDT")
-    if bmdt and len(bmdt.data) >= 4:
-        lines.append(f"BMDT.BipedFlags={struct.unpack_from('<H', bmdt.data, 0)[0]}")
-        lines.append(f"BMDT.GeneralFlags={bmdt.data[2]}")
+    emit_biped_data(lines, rec)
     emit_model(lines, "Male.BipedModel", rec, "MODL", "MODB", "MODT")
     modl2 = get_subrecord(rec, "MOD2")
     if modl2:

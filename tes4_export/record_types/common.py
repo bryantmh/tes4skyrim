@@ -93,9 +93,9 @@ def emit_script(lines: list, rec: Record):
 
 
 def emit_enchantment(lines: list, rec: Record):
-    """Emit ENAM (enchantment FormID) and ANAM (enchant points)."""
-    emit_formid(lines, "ENAM", get_subrecord(rec, "ENAM"))
-    emit_u16(lines, "ANAM", get_subrecord(rec, "ANAM"))
+    """ENAM and ANAM (enchantment, its points): TES4's ENAM/ANAM, FO3/FNV's EITM/EAMT."""
+    emit_formid(lines, "ENAM", get_subrecord(rec, "ENAM") or get_subrecord(rec, "EITM"))
+    emit_u16(lines, "ANAM", get_subrecord(rec, "ANAM") or get_subrecord(rec, "EAMT"))
 
 
 def emit_effects(lines: list, rec: Record):

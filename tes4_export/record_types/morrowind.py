@@ -458,7 +458,8 @@ def export_LTEX(rec: Tes3Record, ctx) -> list:
 
 
 def export_BOOK(rec: Tes3Record, ctx) -> list:
-    """A book or scroll; the skill it teaches is mapped onto TES4's enum."""
+    """A book or scroll; the skill it teaches is mapped onto TES4's enum (`DATA.Teaches`) and kept as TES3's
+    skill index (`DATA.Skill`) for a skill TES4 lacks."""
     lines = []
     emit_common(lines, rec)
     emit_icon(lines, rec)
@@ -468,6 +469,7 @@ def export_BOOK(rec: Tes3Record, ctx) -> list:
         weight, value, scroll, skill, enchant_points = data
         lines.append(f'DATA.Flags={int(bool(scroll))}')
         lines.append(f'DATA.Teaches={MW_SKILL_TO_TES4.get(skill, -1)}')
+        lines.append(f'DATA.Skill={skill}')
         emit_value_weight(lines, value, weight)
         lines.append(f'ANAM={enchant_points}')
     emit_ref(lines, 'ENAM', rec, 'ENAM', ctx, 'ENCH')
