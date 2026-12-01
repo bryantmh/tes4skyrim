@@ -396,7 +396,7 @@ def _list_entries(bsa_path):
             bool(version >= 104 and flags & _ARCH_EMBED_NAME), entries)
 
 
-def _out_path(base_dir, filepath) -> str:
+def out_path(base_dir, filepath) -> str:
     """Where an archive path lands under `base_dir`, one real component per backslash-separated part."""
     category, rest = split_category(filepath)
     return str(Path(base_dir, category, *rest.replace('/', '\\').split('\\')))
@@ -423,7 +423,7 @@ def _plan_archive(bsa_path, base_dir, manifest, force):
         return stats
     wanted = [e for e in listed if should_extract_file(e[0])]
     stats.update(total_files=len(listed), skipped=len(listed) - len(wanted))
-    entries = [(_out_path(base_dir, path), size, offset, comp)
+    entries = [(out_path(base_dir, path), size, offset, comp)
                for path, size, offset, comp in sorted(wanted, key=lambda e: e[2])]
     return {'stats': stats, 'path': bsa_path, 'size': bsa_size, 'codec': codec,
             'embedded': embedded, 'entries': entries, 'shadowed': 0}

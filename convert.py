@@ -107,6 +107,7 @@ from source_paths import (get_paths, is_asset_only,
                           load_config, resolve_plugin_path)
 from asset_convert.sources import hybrid_assets, source_registry
 from asset_convert.sources.source_registry import companion_name
+from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
 from convert_cli import (SCOPED_STEPS, apply_config_overrides, build_parser,
                          selected_steps, unscoped_steps)
@@ -828,6 +829,8 @@ def phase_sounds(file_name: str, config: dict, output_dir: str = None,
     extract_dir = str(DATA_ROOT / "export")
     out_dir     = output_dir or str(DATA_ROOT / "output")
 
+    filled = fill_missing_sounds(file_name, _plugin_data_dir(file_name, tes4_data, extract_dir), extract_dir)
+    print(f"[{file_name}] {filled} referenced sound(s) taken from other archives")
     print(f"[{file_name}] Converting sounds to XWM...")
     stats = convert_sounds(
         source_file=file_name,

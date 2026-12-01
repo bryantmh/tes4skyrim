@@ -12,6 +12,7 @@
 - [One archive set per imported mod](#one-archive-set-per-mod)
 - [Reading past the Windows path limit](#staging-past-the-path-limit)
 - [Finding one path by its hash](#bsa-name-hash)
+- [Sounds a plugin names from another archive](#referenced-sounds)
 - [Parallel extraction](#parallel-extraction)
 - [Archive-only output](#archive-only-output)
 - [Script sources in the archives](#archived-script-sources)
@@ -312,6 +313,26 @@ a 0x1003F-multiplier hash of the middle characters plus one of the extension. A 
 with no extension: `textures\faces\oblivion.esm` is a folder. Verified 2026-11-23 against the stored
 hashes of every folder and file in five archives (Oblivion, Shivering Isles, Fallout 3, New Vegas;
 v103 and v104): 0 mismatches over 55,000 files.
+
+
+## <a id="referenced-sounds"></a>Sounds a plugin names from another archive
+
+**Code:** `asset_convert/sources/referenced_sounds.py` (`fill_missing_sounds`), called by `convert.py`'s
+sound stage before the sounds convert.
+
+A plugin extracts only the archives named after it, but the game reads a sound path from every
+archive it loaded. In the TTW install FalloutNV.esm's SOUN records name 1,024 sound files (files or
+variant folders) that `Fallout - Sound.bsa` and its other own archives do not hold, among them every
+terminal hacking sound; the game finds them in `Fallout3 - Sound.bsa`. Fallout3.esm names 34 such
+files. So before the sounds convert, every SOUN `FNAM` with nothing under `export/<plugin>/sound/` is
+looked up in the Data folder's other archives, in name order, and only the missing files are written
+(the plugin's own copy always wins). Measured on FalloutNV.esm: 1,619 files, 1,594 from
+`Fallout3 - Sound.bsa`, 19 from `ThePitt - Sounds.bsa`, 3 from `Anchorage - Sounds.bsa`, 2 from
+`HonestHearts - Sounds.bsa`, 1 from `LonesomeRoad - Sounds.bsa`.
+
+The import must run after this stage: a folder-valued `FNAM` expands to one SNDR `ANAM` per file on
+disk ([anam-paths](tes5_import_sound.md#anam-paths)), so a folder still empty at import time writes
+a path with no file behind it.
 
 
 ## <a id="parallel-extraction"></a>Parallel extraction
