@@ -129,6 +129,19 @@ def test_location_type_and_radius_survive():
     assert value & 0x00FFFFFF == 0x0001ABCD
 
 
+def test_a_radius_zero_current_location_stays_with_the_actor():
+    """TES4 'current location' radius 0 is near self: Skyrim's type 2 anchors where the package began."""
+    b = convert_PACK(_pack(5, **{'PLDT.Type': 2, 'PLDT.Location': '00000000', 'PLDT.Radius': 0}), PackContext())
+    assert struct.unpack('<iIi', _first(_subrecords(b), 'PLDT')) == (12, 0, 0)
+
+
+def test_a_current_location_with_a_radius_keeps_type_2():
+    """Only the radius-0 hold changes; a wander radius keeps the package-start anchor."""
+    b = convert_PACK(_pack(5, **{'PLDT.Type': 2, 'PLDT.Location': '00000000', 'PLDT.Radius': 300}), PackContext())
+    ltype, _, radius = struct.unpack('<iIi', _first(_subrecords(b), 'PLDT'))
+    assert (ltype, radius) == (2, 300)
+
+
 def test_target_type_survives():
     b = convert_PACK(_pack(1, **{
         'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 0,
@@ -710,3 +723,59 @@ def test_forced_greet_pool_outranks_the_package_host():
     from tes5_import.packages import hosts
     assert force_greets.POOL_PRIORITY == 100
     assert hosts.HOST_PRIORITY < force_greets.POOL_PRIORITY
+
+
+def test_a_force_greet_no_quest_decides_opens_hello(monkeypatch):
+    """Haskill's summon force-greet (greetings in 17 quests, a spell forces it) opens Hello, not nothing."""
+    from types import SimpleNamespace
+    from tes5_import.dialogue import converter as dialogue
+    from tes5_import.dialogue.force_greets import HELLO
+    from tes5_import.packages import converter
+    blob = lambda fid: (b'PACK' + struct.pack('<4I', 14, 0, fid, 0) + b'\0' * 4
+                        + b'PDTO' + struct.pack('<H2I', 8, 0, 0))
+    writer = SimpleNamespace(_top_groups={'PACK': [blob(0x01000A01), blob(0x01000A02)]})
+    monkeypatch.setattr(converter, '_FORCEGREET_PENDING', {0x01000A01: None, 0x01000A02: 0x01000B00})
+    monkeypatch.setattr(dialogue, 'GREET_TOPIC_BY_QUEST', {0x01000B00: 0x01000C00})
+    assert converter.patch_forcegreet_topics(writer) == 2
+    undecided, decided = writer._top_groups['PACK']
+    assert struct.unpack_from('<2I', undecided, 30) == HELLO
+    assert struct.unpack_from('<2I', decided, 30) == (0, 0x01000C00)
+
+
+def test_a_force_greet_that_can_fire_again_rests_after_its_greeting():
+    """Without Once Per Day a force greet rests on its own global (SE06 Arctus); with it, or a walk, it does not.
+
+    See: docs/commentary/tes5_import_package.md#a-force-greet-rests-after-its-greeting
+    """
+    from tes5_import.packages.done_latch import latch_condition, rest_vmad, rests_after_greeting
+    greet = _pack(0, **{'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 150})
+    daily = _pack(0, **{'PKDT.Flags': 0x400, 'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 150})
+    walk = _pack(0, **{'PTDT.Type': 2, 'PTDT.Target': '00000014', 'PTDT.Count': 1})
+    assert rests_after_greeting(greet) and not rests_after_greeting(daily) and not rests_after_greeting(walk)
+    from tes5_import.base.text_reader import get_formid
+    ctx = PackContext()
+    ctx.done_latches[get_formid(greet, 'FormID')] = (rest_vmad(0x01000F10), latch_condition(0x01000F10))
+    packed = convert_PACK(greet, ctx)
+    vmad = _vmad(packed)
+    assert b'TES4_ForceGreetRest' in vmad and b'Fragment_Hold' in vmad
+    gates = [d for s, d in _subrecords(packed) if s == 'CTDA' and struct.unpack('<I', d[4:8])[0] == 0x01000F10]
+    assert len(gates) == 1
+
+
+def test_a_daily_force_greet_latches_on_completion_and_holds_its_exit(monkeypatch):
+    """CGBaurusGreetPlayer (Once Per Day, quest-gated): the latch replaces the engine flag a cut-off run spends.
+
+    See: docs/commentary/tes5_import_package.md#once-per-day-completion-latch
+    """
+    from tes5_import.base.text_reader import get_formid
+    from tes5_import.packages.done_latch import latch_condition, latch_vmad
+    from tes5_import.packages.converter import latches_when_done
+    daily = _pack(0, **{'PKDT.Flags': 0x1404, 'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 200})
+    ctx = PackContext()
+    monkeypatch.setattr(ctx, 'quest_of', lambda fid: 0x01000B00)
+    assert latches_when_done(daily, ctx)
+    ctx.done_latches[get_formid(daily, 'FormID')] = (latch_vmad(0x01000F11, hold=True), latch_condition(0x01000F11))
+    packed = convert_PACK(daily, ctx)
+    vmad = _vmad(packed)
+    assert b'TES4_PackageDone' in vmad and b'Fragment_Hold' in vmad
+    assert not _pkdt_flags(daily, ctx) & 0x400

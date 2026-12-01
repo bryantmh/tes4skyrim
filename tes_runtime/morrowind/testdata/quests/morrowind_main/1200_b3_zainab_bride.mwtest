@@ -22,7 +22,8 @@ until 600 GetPCCell "Zainab Camp, Ashkhan's Yurt" == 1
 talk kaushad
 ask Nerevarine
 expect GetJournalIndex B3_ZainabBride == 1
-persuade bribe1000
+ask Persuasion
+choose 6
 persuade bribe100
 persuade bribe100
 persuade bribe100

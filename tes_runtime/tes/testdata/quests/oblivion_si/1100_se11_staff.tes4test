@@ -1,0 +1,96 @@
+# SE11 The Staff of Sheogorath (DRAFT, never run; follows 1000 se10_report). SE10 200 sets SE11 5 (Sheogorath and
+# Haskill to their SE11 markers). Sheogorath's greeting (00014B4C) offers "What happens now?" / "But, we haven't
+# failed!" (each a ConvoVAR step) -> "What can I do?" (sets his SE11SheogorathVanish; SESheogorathScript speaks the
+# farewell lines and sets 10). Haskill's greeting at 10: "Why do you care?" -> "But I'm not a Daedric prince." ->
+# "What must I do?" -> "Lost? You said there was hope!" (20, SE11SkullKey). The skull door in Knifepoint Hollow
+# (SE11KnifepointHollowDoorScript, the key) -> 30; Dyus: "Staff of Sheogorath" (35) -> "Tell me about the first
+# item." (40) -> "Tell me about the second item." (45) -> "So, I must seek out the two parts?" (50, SE11A / SE11B 10).
+
+# Sheogorath fades.
+case se11_sheogorath
+until 600 GetStage SE11 >= 5
+run
+player.moveto SESheogorathRef
+wait 120
+approach SESheogorathRef
+talk SESheogorathRef
+ask "What happens now?"
+ask "But, we haven't failed!"
+ask "What can I do?"
+until 1800 GetStage SE11 >= 10
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# Haskill's hope: the Staff can be remade (20, the skull key).
+case se11_haskill
+approach SEHaskillREF
+talk SEHaskillREF
+ask "Why do you care?"
+ask "But I'm not a Daedric prince."
+ask "What must I do?"
+ask "Lost? You said there was hope!"
+until 300 GetStage SE11 >= 20
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# Knifepoint Hollow: the skull door (30), then Dyus names the two parts (50).
+case se11_dyus
+run
+player.moveto SE11KnifepointHollowDoorRef
+wait 60
+activate SE11KnifepointHollowDoorRef
+until 900 GetStage SE11 >= 30
+approach SEDyusRef
+talk SEDyusRef
+ask "Staff of Sheogorath"
+until 300 GetStage SE11 >= 35
+ask "Tell me about the first item."
+ask "Tell me about the second item."
+ask "So, I must seek out the two parts?"
+until 300 GetStage SE11 >= 50
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# The Eye of Ciirta: the player fights Ciirta in the Howling Halls (her OnDeath sets 140 and adds her eye), then
+# loots it (SE11CiirtasEyeScript OnAdd -> 191). RemoveAllItems stands in for looting.
+case se11_ciirta
+run
+player.moveto SECiirtaRef
+wait 60
+defend
+run
+SECiirtaRef.kill
+until 600 GetStage SE11 >= 140
+run
+SECiirtaRef.RemoveAllItems player
+until 600 GetStageDone SE11 191 == 1
+end
+
+# The Grove of Reflection: entering XPMilchar03 -> 150, near the standing stone -> 155 and the player's shadow
+# rises (12 s); killing it -> 160; the Tree of Shades gives its branch -> 190; with the eye, 195.
+case se11_grove
+run
+player.moveto SE11bStandingStoneRef
+wait 60
+until 900 GetStage SE11 >= 155
+defend
+until 3600 GetStageDone SE11 160 == 1
+activate SE11bTreeRef
+until 600 GetStageDone SE11 190 == 1
+until 900 GetStage SE11 >= 195
+end
+
+# Dyus makes the Staff (200).
+case se11_staff
+run
+player.moveto SEDyusRef
+wait 60
+approach SEDyusRef
+talk SEDyusRef
+ask "Staff of Sheogorath"
+until 900 GetStage SE11 >= 200
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end

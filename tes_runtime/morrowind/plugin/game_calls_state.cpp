@@ -118,16 +118,20 @@ int FactionRank(void* actor, void* faction) {
     return g_getFactionRank(PapyrusVm(), 0, actor, faction);
 }
 
-bool SetFactionRank(void* actor, void* faction, int rank) {
-    if (!actor || !faction || !g_setFactionRank) return false;
-    g_setFactionRank(PapyrusVm(), 0, actor, faction, rank);
-    return true;
-}
-
 void RemoveFromFaction(void* actor, void* faction) {
     if (actor && faction && g_removeFromFaction) {
         g_removeFromFaction(PapyrusVm(), 0, actor, faction);
     }
+}
+
+// 🛑 The engine's set edits only the reference's own entry, so a rank its base
+// record lists stays put; a removal first gives the reference that entry.
+// See: docs/commentary/morrowind_runtime.md#a-base-listed-faction-rank
+bool SetFactionRank(void* actor, void* faction, int rank) {
+    if (!actor || !faction || !g_setFactionRank) return false;
+    if (actor != PlayerRef()) RemoveFromFaction(actor, faction);
+    g_setFactionRank(PapyrusVm(), 0, actor, faction, rank);
+    return true;
 }
 
 // 🛑 Every sidecar's own mirror GLOB, each read through its own plugin's

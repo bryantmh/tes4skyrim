@@ -486,6 +486,9 @@ struct GameHooks {
     void (*paceFrames)(float gameSeconds, float realSeconds, float tickSeconds) = nullptr;
     // The speed paceFrames steers toward; 0 or less restores the default.
     void (*setPaceTarget)(float speed) = nullptr;
+    // A script asked for a spoken line (true) or stopped waiting for it to begin (false): a paced game
+    // runs at real speed in between, as the line starts in real time.
+    void (*holdPaceForLine)(bool asked) = nullptr;
     // Once a tick of unpaused play: re-reads the runtime-carried duration
     // effects -- Levitate, SlowFall for the physics hook, Sanctuary's ranks.
     void (*effectTick)() = nullptr;

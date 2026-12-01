@@ -1,0 +1,124 @@
+# SE08 The Fringe, Dementia chain (DRAFT, never run; follows 0700 se07a_altar). SE07A 200 sets SE08 4 -> 5 (Thadon
+# betrays; the ordered Gates of Madness open). Stage triggers: SE08TrigZoneFringeEnterSCRIPT (player, SE08 5) -> 10;
+# TrigZoneSE08PasswallBattleSCRIPT (player, SE08 10) starts the first fight and sets 20 by its timer; Grakendo Udico
+# (SE08KiskellaUdicoRef) "What can we do to stop this?" -> "What must we do?" -> "I trust your judgement." (25) ->
+# "I am satisfied. Let us begin." (26); SE08PasswallBattleControlSCRIPT sets 30 after nine knights die; her 30
+# greeting -> "How do we do that?" -> "Tell me what you are thinking." -> "So you are suggesting that I go?" (35);
+# SE08QuestScript: within 300 of SE08EntryMarker -> 45, within 500 of SE08SpireDistanceMarker -> 50, back in the
+# ordered Fringe after 70 -> 80; three Hearts of Order in SE08ObeliskMainRef -> SE08ObeliskEffectSCRIPT -> 70; her 80
+# greeting -> 100; Sheogorath's greeting -> 200.
+
+# Through the ordered Gate of Madness (Dementia side) into the conquered Fringe: the gate lands the player at
+# -31792 -1626; the walk southwest crosses the entry trigger at -32667 -2687 (SE08TrigZoneFringeEnterSCRIPT).
+case se08_fringe
+until 600 GetStage SE08 >= 5
+run
+player.moveto ShiveringIslesGatesofMadnessDementiaDoorOrderedRef
+wait 60
+activate ShiveringIslesGatesofMadnessDementiaDoorOrderedRef
+wait 60
+walk -32840 -2905 1700
+until 900 GetStage SE08 >= 10
+end
+
+# Passwall (the ordered map marker = fast travel): the marker sits inside the ring of eight battle triggers
+# (TrigZoneSE08PasswallBattleSCRIPT, OnTrigger Player), so the player walks out west through 000524A2; the first
+# fight, then Grakendo's greeting at 20.
+case se08_passwall
+run
+player.moveto SEPasswallOrderedMapMarker
+wait 30
+walk -42060 -1580 200
+defend SE08KiskellaUdicoRef
+until 3600 GetStage SE08 >= 20
+wait 90
+approach SE08KiskellaUdicoRef
+talk SE08KiskellaUdicoRef
+ask "What can we do to stop this?"
+ask "What must we do?"
+ask "I trust your judgement."
+until 300 GetStage SE08 >= 25
+ask "I am satisfied. Let us begin."
+until 300 GetStage SE08 >= 26
+end
+
+# The three waves (nine knights, PlaceAtMe'd at SE08PasswallBattleMarker01-05 by SE08PasswallBattleControlSCRIPT, each
+# wave after three deaths), then the plan: the player fights them where they appear.
+case se08_battle
+run
+player.moveto SE08PasswallBattleMarker02
+defend
+defend SE08KiskellaUdicoRef
+until 9000 GetStage SE08 >= 30
+wait 90
+approach SE08KiskellaUdicoRef
+talk SE08KiskellaUdicoRef
+ask "How do we do that?"
+ask "Tell me what you are thinking."
+ask "So you are suggesting that I go?"
+until 300 GetStage SE08 >= 35
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# Xeddefen (45) and the obelisk room (50). The Hearts of Order come from knights' bodies; the case gives them
+# (TO CHECK: whether XPXeddefen03's knights drop SEKnightHeart). Each heart is a Yes on the obelisk's box.
+case se08_xeddefen
+run
+player.moveto SE08XeddefenDoorPreCollapseRef
+wait 60
+activate SE08XeddefenDoorPreCollapseRef
+until 900 GetStage SE08 >= 45
+run
+coc XPXeddefen03
+wait 60
+player.moveto SE08SpireDistanceMarker
+until 900 GetStage SE08 >= 50
+run
+player.additem SEKnightHeart 3
+player.moveto SE08ObeliskMainRef
+wait 60
+defend
+# Each heart spawns a knight; while it spawns (respawn 2, 3) the obelisk only says "The obelisk does not respond."
+until 1800 SE08ObeliskMainRef.respawn == 0
+activate SE08ObeliskMainRef
+button 0
+until 1800 SE08ObeliskMainRef.heartCount == 1
+until 1800 SE08ObeliskMainRef.respawn == 0
+activate SE08ObeliskMainRef
+button 0
+until 1800 SE08ObeliskMainRef.heartCount == 2
+until 1800 SE08ObeliskMainRef.respawn == 0
+activate SE08ObeliskMainRef
+button 0
+until 900 GetStage SE08 >= 70
+end
+
+# The collapse: out through XPXeddefen04 and 05 to the ordered Fringe (80). TO CHECK: Haskill warns of switches
+# on the way out (INFO 00043F40); the 03 -> 04 door's far side (00010408) starts disabled.
+case se08_escape
+activate 0001090A
+wait 120
+activate 00010409
+wait 120
+activate 000181B9
+until 900 GetStage SE08 >= 80
+end
+
+# Grakendo's 80 greeting (a goodbye line, sets 100), then Sheogorath (200).
+case se08_report
+run
+player.moveto SEPasswallOrderedMapMarker
+wait 60
+approach SE08KiskellaUdicoRef
+activate SE08KiskellaUdicoRef
+until 900 GetStage SE08 >= 100
+until 600 GetGlobalValue TES4DialogueOpen == 0
+run
+player.moveto SESheogorathRef
+wait 120
+approach SESheogorathRef
+talk SESheogorathRef
+until 900 GetStage SE08 >= 200
+bye if open
+end

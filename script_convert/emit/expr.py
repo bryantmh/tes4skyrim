@@ -395,15 +395,14 @@ def _self_cast(conv, a, b, node, extends):
     change which branch runs.
     See: docs/commentary/script_convert.md#self-compared-to-a-script-typed-ref
     """
-    if not (isinstance(a, N.Ident) and a.name.lower() in _SELF_SPELLINGS):
+    if not (isinstance(a, N.Ident) and a.name.lower() in _SELF_SPELLINGS) \
+            or a.name.lower() in conv.sc.local_vars or conv._self_reference(extends) != 'Self':
         return None
     base = b.owner if isinstance(b, N.Member) else b
     if not isinstance(base, N.Ident):
         return None
     otype = conv.type_of(base.name, locals_first=False)
-    if is_generated_script_type(otype) \
-            and not isinstance(b, N.Member) \
-            and conv._self_reference(extends) == 'Self':
+    if is_generated_script_type(otype) and not isinstance(b, N.Member):
         return ('(Self as ObjectReference)',
                 f'({emit(conv, b, extends)} as ObjectReference)')
     if otype != 'Actor' and not (isinstance(b, N.Member)

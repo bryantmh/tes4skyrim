@@ -43,7 +43,7 @@ from .overrides.nested import (build_nested_overrides)
 from .dialogue.quest import compute_quest_priorities, convert_QUST, package_host
 from .packages.converter import forces_greet, latches_when_done
 from .record_types.items import is_engine_form
-from .packages.done_latch import create_latch, latch_condition, latch_vmad
+from .packages.done_latch import create_latch, latch_condition, latch_vmad, rest_vmad, rests_after_greeting
 from .packages.hosts import armed_gate, create_armed_faction, write_forced_lists
 from .dialogue.morrowind_sidecar import is_tes3_export, write_morrowind_sidecar
 from .actors.attribute_tables import (write_attribute_tables, write_chargen_table,
@@ -340,7 +340,7 @@ def _without_marker_doors(by_type: dict) -> dict:
 
 
 def _latch_pack(st, rec: dict) -> None:
-    """Gives a package its (VMAD, CTDA) completion gate: armed faction, or Once Per Day latch global."""
+    """Gives a package its (VMAD, CTDA) completion gate: armed faction, Once Per Day latch, or greeting rest."""
     fid = get_formid(rec, 'FormID')
     if fid in st.pack_plan.armed:
         faction = st.pack_plan.armed_factions[fid] = create_armed_faction(st.writer, fid)
@@ -348,7 +348,11 @@ def _latch_pack(st, rec: dict) -> None:
         st.pack_ctx.gate_props[fid] = {'TES4Armed': faction}
     elif latches_when_done(rec, st.pack_ctx):
         latch = create_latch(st.writer, fid)
-        st.pack_ctx.done_latches[fid] = (latch_vmad(latch), latch_condition(latch))
+        st.pack_ctx.done_latches[fid] = (latch_vmad(latch, hold=forces_greet(rec)), latch_condition(latch))
+        st.pack_ctx.gate_props[fid] = {'TES4Latch': latch}
+    elif rests_after_greeting(rec):
+        latch = create_latch(st.writer, fid, 'f', 'TES4GreetRest_')
+        st.pack_ctx.done_latches[fid] = (rest_vmad(latch), latch_condition(latch))
         st.pack_ctx.gate_props[fid] = {'TES4Latch': latch}
 
 

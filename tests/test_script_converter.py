@@ -854,6 +854,7 @@ End
         loop = result.split('Function TES4_CarriedPasses()', 1)[1].split('EndFunction', 1)[0]
         assert 'Utility.Wait(' in loop and 'RegisterForSingleUpdate' not in loop
         assert 'TES4_LastPass > 2 *' in loop and 'SafeGameModeGate(TES4_Holder)' in loop
+        assert 'TES4_Holder == Game.GetPlayer()' in loop.split('\n')[3]
 
     def test_plain_poll_keeps_its_body_in_onupdate(self, converter):
         """A GameMode-only item has no menu loop and no pass function."""
@@ -1734,7 +1735,7 @@ class TestArgParsing:
         assert ', ' in result
 
     def test_comma_separated(self, converter):
-        result = convert_args(converter, 'DarkBrotherhood, 2', 'setfactionrank', 'ObjectReference')
+        result = convert_args(converter, 'DarkBrotherhood, 2', 'modfactionrank', 'ObjectReference')
         assert 'DarkBrotherhood' in result
         assert '2' in result
         # Should have exactly one comma
@@ -2441,13 +2442,29 @@ class TestSingletonFixes:
             'ObjectReference')
         assert 'SrazirrRef.RemoveFromFaction(claudemaricthugfaction)' in result
 
-    def test_non_negative_setfactionrank_is_unchanged(self, converter):
-        """Rank 0 is a real rank — 374 corpus calls use it — and must not be
-        turned into a removal."""
+    def test_non_negative_setfactionrank_sets_the_rank(self, converter):
+        """Rank 0 is a real rank (374 corpus calls) and is no removal; SetRank
+        also moves a rank the base record lists.
+
+        See: docs/commentary/morrowind_runtime.md#a-base-listed-faction-rank
+        """
         result = conv_line(converter,
             'player.setfactionrank fightersguild 0', 'ObjectReference')
-        assert 'SetFactionRank(fightersguild, 0)' in result
+        assert 'TES4Polyfill.SetRank(' in result and 'fightersguild, 0)' in result
         assert 'RemoveFromFaction' not in result
+
+    def test_attribute_ranks_go_through_the_removing_set_rank(self):
+        """TES4_Attributes.SetRank and the disposition writers use the remove-then-set SetRank.
+
+        See: docs/commentary/morrowind_runtime.md#a-base-listed-faction-rank
+        """
+        poly = open('script_convert/static_scripts/TES4Polyfill.psc', encoding='utf-8').read()
+        attrs = open('script_convert/static_scripts/TES4_Attributes.psc', encoding='utf-8').read()
+        body = poly[poly.index('Function SetRank('):]
+        body = body[:body.index('EndFunction')]
+        assert 'RemoveFromFaction' in body and 'SetFactionRank' in body
+        assert body.index('RemoveFromFaction') < body.index('SetFactionRank')
+        assert 'TES4Polyfill.SetRank(' in attrs
 
     def test_variable_rank_defers_the_sign_test_to_runtime(self, converter):
         """A non-literal rank (Nehrim's `NehrimSymbolVar`) cannot be decided at
@@ -5510,6 +5527,23 @@ class TestQuestStartDoesNotClobberSeededWrites:
         tested = choice_tested_vars(infos, {0x36660: {3: 'ghostTalk'}}, {0x36660: 'MQ09'})
         assert tested == {0x36666: {'MQ09.ghostTalk'}}
 
+    def test_an_added_topic_tests_what_its_lines_test(self):
+        """Jayred's Gatekeeper answer adds SE02Gardens, whose lines need SE02.JayredGardens: that write runs at Begin.
+
+        See: docs/commentary/script_convert.md#choice-gate-writes-run-at-begin
+        """
+        from script_convert.conversation_sequence import choice_tested_vars, split_choice_writes
+        raw = struct.pack('<BxxxfHxxII', 0, 1.0, 79, 0x11F9D, 33).hex()
+        infos = [{'FormID': '0008E4C8', 'ParentDIAL': '00011F97', 'AddTopicCount': '1', 'AddTopic[0]': '0003E7CF'},
+                 {'FormID': '0008E4F7', 'ParentDIAL': '0003E7CF', 'Condition[0].Raw': raw}]
+        tested = choice_tested_vars(infos, {0x11F9D: {33: 'JayredGardens'}}, {0x11F9D: 'SE02'})
+        assert tested == {0x08E4C8: {'SE02.JayredGardens'}}
+        early, rest = split_choice_writes(['  SE02.JayredGardens = 1'], tested[0x08E4C8])
+        assert early == ['  SE02.JayredGardens = 1'] and rest == []
+        stage = struct.pack('<BxxxfHxxII', 0, 1.0, 59, 0x11F9D, 150).hex()
+        infos[1]['Condition[0].Raw'] = stage
+        assert choice_tested_vars(infos, {0x11F9D: {33: 'JayredGardens'}}, {0x11F9D: 'SE02'}) == {}
+
     def test_a_choice_tested_write_moves_to_begin(self):
         """A top-level step of a tested variable moves; one after a read or a return stays.
 
@@ -6304,6 +6338,69 @@ class TestConsoleSavesAreDropped:
     def test_autosave_still_saves(self, converter):
         """`Autosave` stays the engine's rotating autosave."""
         assert conv_line(converter, 'Autosave', 'Quest') == 'Game.RequestAutoSave()'
+
+
+def test_a_copy_of_the_player_is_frenzied_to_fight_the_player():
+    """SE11's shadow: ForceCombatNow gives an attacker of the player's own base aggression 3 against the player.
+
+    See: docs/commentary/script_convert.md#a-copy-of-the-player-is-not-the-player
+    """
+    poly = open('script_convert/static_scripts/TES4Polyfill.psc', encoding='utf-8').read()
+    body = poly[poly.index('Bool Function ForceCombatNow('):]
+    body = body[:body.index('EndFunction')]
+    rule = body.index('akAttacker.GetActorBase() == player.GetActorBase()')
+    assert 'SetActorValue("Aggression", 3)' in body[rule:] and rule < body.index('StartCombat(akTarget)')
+
+
+def test_sayto_with_a_comma_names_its_topic():
+    """SESheogorathScript's `set Timer to Sayto SESheogorathREF, SE11SheogorathFarewell1` drives that topic."""
+    from script_convert.pipeline import scan_say_topics
+    by_type = {'DIAL': [{'EditorID': 'SE11SheogorathFarewell1'}, {'EditorID': 'Hello'}],
+               'SCPT': [{'SCTX': 'begin GameMode\nset Timer to Sayto SESheogorathREF, SE11SheogorathFarewell1\n'
+                                 'Say Hello\nend'}]}
+    assert scan_say_topics(by_type) == {'se11sheogorathfarewell1', 'hello'}
+
+
+def test_a_ref_tested_against_a_marker_is_not_promoted_to_actor(converter):
+    """SEObeliskNewSCRIPT: `myActivator` holds the SEObeliskTurnOn marker too, so it stays an ObjectReference.
+
+    See: docs/commentary/script_convert.md#ref-tested-against-a-marker
+    """
+    for name, fid, sig in (('SEObeliskTurnOn', '0008D9DB', 'REFR'), ('SEKithlanRef', '00012345', 'ACHR')):
+        converter.sc.property_refs[name] = 'ObjectReference'
+        converter.xref.edid_to_formid[name.lower()] = fid
+        converter.xref.record_type[fid] = sig
+    src = ('scn O\nref myActivator\nshort active\nbegin OnActivate\nset myActivator to GetActionRef\n'
+           'if myActivator.GetInFaction SEOrderPriestFaction == 1\nmyActivator.evp\n'
+           'elseif myActivator.GetIsReference SEObeliskTurnOn == 1\nset active to 1\nendif\nend\n')
+    out = converter.convert_standalone('O', src, 'ObjectReference', 'O')
+    assert 'ObjectReference Property myActivator Auto' in out and '  myActivator = akActionRef\n' in out
+    assert 'myActivator == SEObeliskTurnOn' in out
+    assert '(myActivator as Actor).IsInFaction(' in out and '(myActivator as Actor).EvaluatePackage()' in out
+    npc = converter.convert_standalone('H', src.replace('SEObeliskTurnOn', 'SEKithlanRef'), 'ObjectReference', 'H')
+    assert 'Actor Property myActivator Auto' in npc
+
+
+class TestFrameFadesAreRates:
+    """A GameMode float step that a fade command shows is per frame: x 30 x the pass's seconds.
+
+    See docs/commentary/script_convert.md#frame-fades-are-rates.
+    """
+
+    def test_alpha_fade_steps_by_the_frames_of_the_pass(self, converter):
+        """SESheogorathScript's `alpha - .01` + SetActorAlpha fades at 30 frames a second."""
+        src = ('scn F\nfloat alpha\nbegin GameMode\nset alpha to alpha - .01\n'
+               'setactoralpha alpha\nend\n')
+        out = converter.convert_standalone('F', src, 'Actor', 'F')
+        assert 'alpha = alpha - 0.01 * 30.0 * TES4_SecondsPassed' in out.replace('(', '').replace(')', '')
+        assert 'TES4_SecondsPassed = TES4_Now - TES4_LastTick' in out
+
+    def test_a_step_no_fade_shows_stays_as_written(self, converter):
+        """A say-length padding (`sayLength + 4`) is a one-off add, not a frame step."""
+        src = ('scn S\nfloat sayLength\nbegin GameMode\nset sayLength to sayLength + 4\nend\n')
+        out = converter.convert_standalone('S', src, 'Actor', 'S')
+        assert 'sayLength = sayLength + 4' in out.replace('(', '').replace(')', '')
+        assert 'TES4_SecondsPassed' not in out
 
 
 class TestGameModeStepsAreRates:

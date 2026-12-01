@@ -17,7 +17,7 @@ from .interrupt_morrowind import HELLO_FIELD
 _WANDER, _NEAR_EDITOR_LOCATION = 5, 3
 
 #: TES5 PLDT "near self" with radius 0: wherever the actor stands.
-_STAY_PUT = struct.pack('<iIi', 12, 0, 0)
+STAY_PUT = struct.pack('<iIi', 12, 0, 0)
 
 
 def standing_wander_location(rec: dict):
@@ -26,4 +26,4 @@ def standing_wander_location(rec: dict):
         return None
     if get_int(rec, 'PLDT.Type', -1) != _NEAR_EDITOR_LOCATION or get_int(rec, 'PLDT.Radius', 0) > 0:
         return None
-    return _STAY_PUT
+    return STAY_PUT

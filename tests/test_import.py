@@ -3037,6 +3037,21 @@ class TestCKWarningFixes:
         pkdt = build_pkdt(0, SPEED_RUN, interrupt=0xFEFF)
         assert struct.unpack('<IBBBBHH', pkdt)[5] == 0xFEF3
 
+    def test_player_ambush_at_a_place_waits_and_triggers_there(self):
+        """SE07A Kithlan's warning: a player Ambush at a reference (r 400) waits and triggers at that place."""
+        from tes5_import.packages.converter import _choose, PackContext, T4_AMBUSH
+        from tes5_import.packages.templates import FORCE_GREET
+        rec = {'Signature': 'PACK', 'FormID': '0004A000', 'EditorID': 'AmbushPlayerAtPlace',
+               'PKDT.Type': str(T4_AMBUSH), 'PKDT.Flags': '4096',
+               'PLDT.Type': '0', 'PLDT.Location': '00014782', 'PLDT.Radius': '400',
+               'PTDT.Type': '0', 'PTDT.Target': '00000014', 'PTDT.Count': '100'}
+        inp = _choose(rec, PackContext(), 0x0104A000)
+        wait, trigger = FORCE_GREET.slots['wait_location'], FORCE_GREET.slots['trigger_location']
+        assert inp.t is FORCE_GREET and inp.values[wait] == inp.values[trigger]
+        loc = inp.values[wait]
+        loc = loc if isinstance(loc, tuple) else struct.unpack('<iIi', loc)
+        assert loc[1] & 0xFFFFFF == 0x014782 and loc[2] == 400
+
     def test_actor_ambush_at_a_place_waits_there(self):
         """MQ13NarinaCarvainToMartin: an Ambush on Martin at the Chapel marker (r 500) uses TES4AmbushNear."""
         from tes5_import.packages import ambush_near
@@ -3069,6 +3084,28 @@ class TestCKWarningFixes:
         rec['PTDT.Count'] = '0'
         inp = _choose(rec, PackContext(), 0x01022B0D)
         assert (inp.values[FOLLOW.slots['min_radius']], inp.values[FOLLOW.slots['max_radius']]) == (128.0, 256.0)
+
+    def test_a_follower_of_an_npc_travels_to_it_from_another_cell(self):
+        """CGBaurusFollowEmperorToF: a Follow of one actor is the ambush root placed on the leader (2048), the player
+        included; a target type with no single reference keeps plain Follow."""
+        from tes5_import.packages import ambush_near
+        from tes5_import.packages.converter import _choose, PackContext, FOLLOW_ACROSS_RADIUS
+        from tes5_import.packages.templates import FOLLOW
+        rec = {'Signature': 'PACK', 'FormID': '0002A1B2', 'EditorID': 'CGBaurusFollowEmperorToF',
+               'PKDT.Type': '1', 'PTDT.Type': '0', 'PTDT.Target': '00032A18', 'PTDT.Count': '150'}
+        ambush_near.set_ambush_template_fid(0x01ABCDEF)
+        try:
+            inp = _choose(rec, PackContext(), 0x0102A1B2)
+            assert inp.t.edid == ambush_near.AMBUSH_NEAR_EDID
+            loc = inp.values[inp.t.slots['location']]
+            assert struct.unpack('<iIi', loc[:12])[0] == 0 and struct.unpack('<iIi', loc[:12])[2] == FOLLOW_ACROSS_RADIUS
+            assert inp.values[inp.t.slots['radius']] == FOLLOW_ACROSS_RADIUS
+            rec['PTDT.Target'] = '00000014'
+            assert _choose(rec, PackContext(), 0x0102A1B2).t.edid == ambush_near.AMBUSH_NEAR_EDID
+            rec['PTDT.Type'] = '2'
+            assert _choose(rec, PackContext(), 0x0102A1B2).t is FOLLOW
+        finally:
+            ambush_near.set_ambush_template_fid(0)
 
     def test_ambush_root_record_follows_near_else_travels(self):
         """The root is a Stacked tree: Follow gated on GetWithinDistance, then a non-completing Travel."""
@@ -4237,6 +4274,13 @@ class TestLoadGatedPollStart:
         out = self._emit('scn T\nbegin gamemode\nset x to 1\nend\n')
         assert 'Event OnCellAttach()' in out
         assert 'UnregisterForUpdate()' not in out
+
+    def test_a_script_with_its_own_onload_block_arms_there(self):
+        """SEHaskillScript: summoned (MoveTo) into the player's loaded cell fires OnLoad, never OnCellAttach."""
+        out = self._emit('scn T\nbegin OnLoad\nsetghost 1\nend\nbegin gamemode\nset x to 1\nend\n')
+        assert out.count('Event OnLoad()') == 1
+        onload = out.split('Event OnLoad()', 1)[1].split('EndEvent', 1)[0]
+        assert 'RegisterForSingleUpdate' in onload and 'SetGhost' in onload
 
 
 # ---------------------------------------------------------------------------

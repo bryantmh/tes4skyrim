@@ -189,6 +189,7 @@ def script_worker_init(xref, output_dir, info_reveals, service_topics,
     # voice-line lengths (per INFO for the Begin fragments, per topic for the
     # SayLine fallback).
     ScriptConverter.say_durations = say_durations or {}
+    ScriptConverter.fallout_source = bool(begin_scripts)
     # Topics a script drives via Say/SayTo.  Windows SPAWNS workers, so this
     # must be passed in explicitly -- a set built in the parent while scanning
     # scripts does not survive into the child, and an empty set here would
@@ -1066,11 +1067,9 @@ def build_vmad_quest_fragments(quest_edid: str, stage_fragments: list[tuple[int,
     return bytes(buf)
 
 
-# `[set X to] [ref.]Say[To] [target] <TopicEDID> [flags]` in raw TES4 script
-# text.  Both forms are matched in one pass; which capture holds the topic
-# depends on whether this was SayTo (target first) or Say (topic first).
+#: `[ref.]Say[To] [target][,] <TopicEDID>`: SayTo puts the target first, and TES4 allows a comma after it.
 _TES4_SAY_RE = re.compile(
-    r'\b(?:\w+\s*\.\s*)?say(to)?\s+(\w+)(?:\s+(\w+))?', re.IGNORECASE)
+    r'\b(?:\w+\s*\.\s*)?say(to)?\s+(\w+)(?:\s*,\s*(\w+)|\s+(\w+))?', re.IGNORECASE)
 
 
 def scan_say_topic_fids(by_type: dict) -> set:
@@ -1097,7 +1096,7 @@ def _said_topics(line: str, dial_edids: set) -> set:
     """The topic EditorIDs (lowercase) one script line's Say / SayTo calls name; SayTo names the target first."""
     out = set()
     for m in _TES4_SAY_RE.finditer(line):
-        first, second = m.group(2), m.group(3)
+        first, second = m.group(2), m.group(3) or m.group(4)
         cand = next((c for c in ((second, first) if m.group(1) else (first,)) if c and c.lower() in dial_edids), '')
         if cand:
             out.add(cand.lower())

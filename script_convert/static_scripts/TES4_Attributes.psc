@@ -49,7 +49,7 @@ Function SetRank(Actor who, Faction stat, Float value) Global
   ElseIf rank > 127
     rank = 127
   EndIf
-  who.SetFactionRank(stat, rank)
+  TES4Polyfill.SetRank(who, stat, rank)
 EndFunction
 
 Bool Function IsPlayer(Actor who) Global

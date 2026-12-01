@@ -5,7 +5,10 @@
 # DRAFT from tools/live/quest_brief.py (2026-11-13): not run yet.
 
 # Narina Carvain at 10: "Battle plans" (INFO 0002771C) offers "We must recover the Amulet." (INFO 00027746), which
-# offers "Martin waits at the Chapel." (INFO 0002777A, 20).
+# offers "Martin waits at the Chapel." (INFO 0002777A, 20). She sits on her throne (BrumaThroneRef), and talking
+# to a seated NPC gives her an engine reaction package that only ends while her cell is loaded (mq_final7: the
+# player teleported away the frame the talk closed and she stood by the throne for good; back in the hall she
+# left at once). A player walks out of the hall, so the player stays until she has left the throne.
 case mq13_countess
 until 300 GetStage MQ13 >= 10
 run
@@ -18,6 +21,7 @@ ask "We must recover the Amulet."
 ask "Martin waits at the Chapel."
 until 300 GetStage MQ13 >= 20
 bye if open
+until 1800 NarinaCarvainRef.GetDistance BrumaThroneRef > 300 || NarinaCarvainRef.GetInCell BrumaCastleGreatHall == 0
 end
 
 # The war council in the Chapel of Talos: the Countess walks there from the castle (stage 20's evp); her greeting

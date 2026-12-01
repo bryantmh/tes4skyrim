@@ -21,6 +21,7 @@
 - [Verified correct — do NOT "fix" these](#section)
 - [Shop doors: Unlock Doors At Location becomes Unlock At Start](#shop-doors-unlock-at-location)
 - [Follow with a destination is FollowTo](#follow-with-a-destination-is-followto)
+- [The pathing queue cap: why test-speed NPCs freeze on a valid package](#the-pathing-queue-cap)
 
 ## PACK Conversion Plan (TES4 → TES5)
 <a id="pack-conversion-plan"></a>
@@ -374,6 +375,21 @@ tutorial rats never turned hostile no matter how long the player waited.
   moving Astav aside, Baurus reached the cellar at once. Now Max Radius = Count, Min = half
   of it (at least 64), the rule the Ambush already used (`converter.keep_within`); 0 keeps the
   template's radii.
+
+  <a id="a-follower-left-in-another-cell-travels"></a>**A follower left in another cell travels
+  to its leader.** Skyrim's Follow never moves an actor whose cell is not loaded; Oblivion's
+  follower reaches its leader anyway. Run full9 (chargen walk_marker_g): Baurus
+  (CGBaurusFollowEmperorToF, Follow of the Emperor, 150) was still in ImperialDungeon02 when the
+  player went on to marker G in ImperialDungeon03; his cell unloaded, he stood there for good, and
+  CharGenQuest waits for him in Dungeon03 before stage 58 -- a player who runs ahead through that
+  door is stuck the same way. With his cell loaded again he was through the door at once. A
+  Follow of one actor (a specific reference or a reference alias, no reachable destination) now
+  uses the TES4AmbushNear root with the leader as its place: Follow while within
+  `FOLLOW_ACROSS_RADIUS` (2048) of the leader, else Travel to the leader, which Skyrim also runs
+  for an unloaded actor. In the same cell within that radius nothing changes. The PLAYER is a
+  leader too: run full12 (se05_anya), Herdir (SE05HerdirFollowPlayer, Follow of the player, 150)
+  stood frozen in another cell after the player went on to Anya Herrick, and her line wants him
+  within 3000 of her.
 - **Accompany (7)** → `Follow`, `Accompany?=1` — Skyrim models Accompany as a
   Follow input, so this is exact, not an approximation.
 - **Escort (2)** → `TES4EscortWhenNear`, the converter's own root
@@ -890,6 +906,25 @@ act on it (non-hostile: walk up to PTDT.Count). `MQ04CyrusGreetJauffre` waits at
 MQ04CyrusWaitMarker (r 1800) and walks up to Jauffre (210); `MQ13NarinaCarvainToMartin`
 waits at MarkerMQ11ChapelNarinaCarvain in the Chapel (r 500) for Martin (180).
 
+**An Ambush on the player** is the ForceGreet template, and its place is the template's NPC Wait
+and Trigger locations (input 1 "NPC hangs out here", input 2 "Player here causes forcegreet") with the
+authored radius. We had set only the greet distance, so the trigger stayed at the template default (1000
+around wherever the package started). Run si_14g: SE07AKithlanAmbush (Ambush the player at 00052F8E,
+r 4000, SE07A 10..27) was current on Kithlan in Syl's palace, 2,497 from the player at Syl's bed, and his
+"Don't be fooled, the Ritual isn't over." (stage 25) never came. Census (temp/si/persuade/ambush_census.py):
+Oblivion 62 of 64 player ambushes have a place, Nehrim 13 of 13 (a radius-0 place keeps the default).
+
+The radius is where the actor WAITS, not where the player must stand: Oblivion's ambush wait
+(fnv_decomp `HighProcess::ProcessAmbushWait`, same lineage) waits at the location and turns on its target
+once `FindPackageTarget` (a detection search) finds it. Using the radius as the trigger broke
+MQ15MartinGreetPlayer (r 800 at MQ15MartinWaitMarker): back from Paradise the player stands 836 from the
+marker and Martin never greeted (run mq_final8b). REVERTED: widening the trigger to the larger of the
+authored radius and the template's 1000 (37 packages) broke Martin's MQ16 escort to the Temple District
+(MQ16MartinEscortPCToTempleDistrict picked but not started until an `evp`): from one checkpoint, 3 passes in
+7 runs with the widening against 17 in 18 on every plugin without it (bisect over that day's imports; the
+only other change in the window touched no MQ16 record). How the widening reaches the escort is not found;
+none of Martin's force greets is valid during it. The trigger is the place at its authored radius again.
+
 We converted an Ambush on an actor to a plain Follow of the target, dropping the
 place. Run 41a: the Countess stood still in BrumaCastleGreatHall on that Follow
 while Martin was already in the Chapel (another cell) -- the follow only moves her
@@ -1085,6 +1120,25 @@ package completes, is removed, or another is added.
   list position and its own conditions and is not armed: one PACK record cannot be gated for one
   actor and open for another. Its `AddScriptPackage` is a re-evaluation, as before.
 
+<a id="script-packages-on-a-runtime-actor"></a>
+### A forced package reaches an actor the script chose at runtime
+
+**Code:** `packages/hosts.py` `write_forced_lists`, `TES4Polyfill.AddScriptPackage`. NOT yet confirmed
+in game.
+
+The armed faction above selects nothing on an actor no alias names, and a receiver that is a
+reference variable filled at runtime cannot be resolved offline. SE05: the torture choice sets
+`SEHerdirRef.TargetRef to GetSelf` (whoever the player is talking to) and `SE05QuestScript` then runs
+`HerdirTarget.AddScriptPackage SE05TortureHoldPosition`. Ma'zaddha, tortured in his pew, was never
+held: his worship ended and he walked home during the spell (run si_9j, measured: outdoors at
+42491 16008 when the torture counter rose). Kithlan and Anya never had a schedule to leave on.
+
+So the import writes `TES4ScriptPackagePool`: 2 empty aliases per armed package, at its index in
+`TES4ScriptPackageList` x 2, each carrying that package (already gated on its faction). The
+converted call passes the pool; after arming, the polyfill fills one of the package's slots with the
+actor (`FillPoolSlot`, the force-greet pool's), so the package reaches it. A filled slot stays filled
+after the package ends; with the faction gone it selects nothing.
+
 ### What led here (history)
 
 **Code:** `tes5_import/packages/aliases.py` `_wire_script_assigned`. Found by headless runs 30c,
@@ -1200,6 +1254,26 @@ from the wheel on `MQ05BaurusOpenSewerDoor` with AI procedure -1 for 3600 ticks 
 never started. One console `evp` with it current started it at once (27c measured the same). A re-check made
 inside the end is the one that leaves it unstarted. Headless only, not confirmed in game.
 
+## A force greet rests after its greeting
+<a id="a-force-greet-rests-after-its-greeting"></a>
+
+**Code:** `packages/done_latch.py::rests_after_greeting`, `static_scripts/TES4_ForceGreetRest.psc`. Confirmed
+headless (SI si_13a-13c: the global is set at every goodbye; se06_torch PASS), not yet by the user in game.
+
+Oblivion keeps an NPC from greeting again for `fAIGreetingTimer` seconds (20.0) after a conversation ends
+(Oblivion.exe: the setting at 0xB36AE8, handed to the speaker's process at 0x59DEA6 when a conversation ends,
+stored in an actor timer at 0x62AD00 / 0x62AF79). Skyrim re-picks a completed force greet in the next frame. So
+an authored force greet whose conditions stay true after its line, with no Once Per Day, loops: Arctus's
+`SE06ArctusGreetPlayer` (an Ambush on the player, valid at SE06 190..199 until his Dementia line sets 195) greeted
+the player ~20 ticks after every goodbye on the Mania path, and the player never reached the torch (SI ledger
+si_12g-12n).
+
+Fix: such a force greet (no Once Per Day, not armed by a script) gets a float GLOB `TES4GreetRest_<fid>`,
+the first condition `GetGlobalValue(GameDaysPassed) >= <it>`, and `TES4_ForceGreetRest`: OnEnd sets the global
+to now + `fAIGreetingTimer` (Skyrim's own setting, also 20) in game days and re-evaluates; OnBegin keeps the exit
+hold of `TES4_ForceGreetHold`. The rest is per package, not per speaker: a different force greet of the same NPC
+(Baurus's 86 then 87, the Emperor's 42 then 44) is not delayed.
+
 ## Follow with a destination is FollowTo
 <a id="follow-with-a-destination-is-followto"></a>
 
@@ -1288,6 +1362,31 @@ radius 64) instead. It holds wherever the actor is when the fallback takes
 over, so it neither pulls back an actor a script `MoveTo`'d nor lets one wander.
 Other NPCs keep `DefaultMasterPackageList`. Creatures are unchanged, since their
 PKID always ends in vanilla's always-valid `DefaultMasterPackageCreature`.
+
+<a id="current-location-radius-0-is-near-self"></a>
+## A radius-0 current location is near self
+
+**Code:** `resolve_location` in `packages/converter.py` (`T4_CURRENT_LOCATION`, `STAY_PUT`)
+
+PLDT type 2 has the same number in both games but not the same meaning: TES4
+calls it "Current Location", Skyrim "Near package start location" (xEdit
+`wbLocationEnum`). Skyrim anchors it where the package started and keeps it
+there; Oblivion's follows the actor, so a script may move the actor after the
+package is picked. SE05 stage 130 runs `SEMuurineRef.EvaluatePackage` and then
+`moveto SE05MuurineCageMarker`; her `SE05MuurineHoldinCell` (Wander, current
+location, radius 0) must then hold her in the cage, where Syl's button shocks
+her. Copied as type 2, the package anchored her in the street where she stood at
+the evaluation: a console `moveto` into the cage, followed by `evp` or `resetai`,
+put her straight back (measured live, 11-28), and the execution never ran.
+
+A radius-0 TES4 current location now becomes type 12 "near self", radius 0, the
+form of vanilla's own stay-put (`DefaultBardStayAtCurrentLocation`, Skyrim.esm:
+394 type-12 locations, 341 type-2). It is the same `STAY_PUT` constant that a
+Morrowind distance-0 wander already used. A current location with a radius
+keeps type 2: near self would let a wander drift with the actor. Oblivion.esm:
+108 radius-0 current-location packages (90 converted PACKs changed, nothing
+else), 129 with a radius unchanged. Confirmed in game: se05_chamber passed
+(si_10f) after failing twice without the rule.
 
 <a id="a-completion-gate-replaces-once-per-day"></a>
 ## A completion gate replaces Once Per Day
@@ -1403,3 +1502,163 @@ CG02AmataGreetPlayerBeginning) keeps the default trigger: limiting it to 150 aro
 stopped Amata's stage-12 greeting (test run 22).
 
 <a id="forcegreet-walks-up-to-300"></a>
+## The ForceGreet template: its inputs, and the walk-up distance
+
+**Code:** `packages/templates.py` (`FORCE_GREET`), `packages/converter.py` (`force_greet_inputs`, `_pick_find`).
+
+Skyrim has no Papyrus "walk over and talk to the player" call; a forced conversation is a PACKAGE whose
+first data input is the dialogue topic to open (ANAM=Topic + PDTO -> a DIAL record). Without that input
+the actor just stands there: converting Oblivion's force-greet packages to Follow / HoldPosition produced
+exactly that (Uriel at the prison cell, walking no closer than 211 units and never entering dialogue).
+
+Slots, copied from MS05InductionForcegreet (0001703F): [0] Topic, [1] trigger location, [2] greet
+location, [3] forcegreet distance, [4, 5] Bools, [6] SingleRef = who to greet, [7] leash location, the
+rest Bools and one Float. Slot 5 ("Player must be detected?") is 1 in vanilla.
+
+Every Location default matters. An unset Location slot falls back to `_null_location()` = type 3 "near
+EDITOR location", which sends the actor walking back to where the CK placed him instead of to the player
+(Uriel turning around and going up the stairs mid force greet). Vanilla anchors slots 3 and 7 on the
+PLAYER (type 0, ref 0x14) and uses type 2 "near current location" for the greet spot.
+
+### Slot 3 is how close the actor walks; the conversation opens only within about 300
+
+The default for slot 3 is (player, 350). Measured on a frozen Ocato in the finale
+(MQ16OcatoToTempleEND, a TES4 Find of the player, Count 150, no location), four catches on kept games:
+
+- he stops 348.2 - 348.5 from the player every time, his path arbiter reading "complete": inside 350, so
+  the walk is over;
+- with the player stepped toward him, nothing happens at 340 or 320 and the greeting starts at 300;
+- clearing Must Complete on his running package does not move him; the Temple's mesh between them is
+  clean (temp/ocato/temple_walk.png).
+
+So a force-greeter that walks up to a standing player ended in the 300 - 350 band and stood there for
+good, unless it overshot (about half the runs: the "coin flip"). Vanilla census of slot 3 over Skyrim.esm's
+ForceGreet instances: 300 x85, 5000 x154 (packages whose actor stays put and greets whoever comes near),
+500 x15, 512 x7, 200 x7, 150 x6; none uses 350, and 300 is the template root's own value.
+
+TRIED AND REMOVED, 11-30: a default of (player, 300) plus the authored Find distance (PTDT.Count, 64 .. 300;
+105 PACKs). Ocato stayed silent at 148.8 with it, so the 300 - 350 band is not the cause. Without it his
+pair passed 4 of 4 from its checkpoint and failed once in a new game (340.6 from the player).
+
+<a id="the-pathing-queue-cap"></a>
+## The pathing queue cap: why test-speed NPCs freeze on a valid package
+
+**Code:** `tes_runtime/morrowind/plugin/game_calls_paths.cpp` (`RetryRefusedPaths`, called from the
+pace tick). `packages/converter.py` still writes Must Complete as authored.
+
+**Symptom.** An NPC stands still forever on the right package: package current, conditions true,
+`GetCurrentAIProcedure` -1, idle chatter only. `evp` does nothing; `moveto` itself, `resetai`, disable +
+enable or the player walking into greeting range frees it. Seen in headless `--fast` runs on Renault at
+the chargen secret wall, Baurus at Luther Broad's cellar, Ocato in the finale, Martin's walk to Cloud
+Ruler and others, roughly one new game in three; a save taken in that state reloads frozen, at any
+speed.
+
+### Mechanism (SkyrimSE 1.6.1170, measured on a frozen Renault)
+
+- Her `BGSProcedureActivate` step is ticked every frame (0x457bd0 -> 0x458470) and its exec state
+  still holds its walk request (+0x20); nothing restarts.
+- Her `MovementPathManagerArbiter` (state at +0x48, request at +0x50) reads state 0 with a request:
+  "path failed". Every other actor reads 3 (complete). States: 1 = build queued, 2 = following,
+  3 = complete, 0 = failed or cleared (`0x11b86d0` sets it and posts the path-failed message).
+- The arbiter enters 0 when `0x11d68e0` (submit a path build) returns false. With
+  `bBackgroundPathing:Pathfinding` on (the default) that is `0x11d8ea0`, whose first test is
+  `pending requests >= iMaxQueuedPathingRequests:Pathfinding` (setting value at 0x2030990, default 50):
+  past the cap the request is REFUSED, not queued.
+- A package flagged Must Complete never asks again: at 0x459805 the Activate step, seeing a failed
+  path, re-requests only when the package's Must Complete bit (TESPackage +0x20 bit 2) is clear.
+  Other packages retry on a later frame, which is why most refusals pass unseen.
+- Both interventions freed her on the spot without re-placing her: delivering the arbiter's
+  "build the path" message by hand (`0x11b8240(arbiter, 3)`), and clearing the package's Must Complete
+  bit in memory.
+- Dose test, chargen_emperor_in_cell .. chargen_secret_wall from the checkpoint: cap forced to 1 ->
+  frozen 3 of 3 with exactly that signature; cap 1000 -> the wall opened 6 of 6.
+
+### It is the test speed, not the conversion
+
+The queue is served by worker threads in real time, and requests arrive in game time. Pending
+requests on the Bruma battlefield (mwtest_mq13_to_the_field), cap lifted, 40 s each:
+
+| Run | median | p99 | max | samples at 50 or more |
+|---|---|---|---|---|
+| normal speed (60 frames/s, 1x) | 0 | 8 | 20 | 0.0 % |
+| `--fast` (about 25x) | 163 | 671 | 757 | 88.9 % |
+
+So at the speed a person plays, the busiest scene of the main quest never comes near the cap of 50,
+and at `--fast` it is past it most of the time (a quiet prison cell at `--fast`, cap 50: 5,532
+requests refused and 11,863 accepted in 30 s). Converted Oblivion adds its persistent NPCs to Skyrim's
+own and has 1,079 Must Complete packages of 7,202 (Skyrim: 141 of 5,961), which is why a refusal
+finds one so often.
+
+### The fix: the runtime asks again for a refused route
+
+ðŸ›‘ Judged a subpar workaround by the user (2026-11-30): it treats the test-speed symptom in the shipped runtime.
+Left in place; to be replaced by a conversion-side fix.
+
+In a paced game (the frame step is clamped; never in normal play) the pace tick walks the nearby
+actors. One whose path arbiter reads "failed" with its request still held, unchanged for 0.25 s of
+real time, is handed the engine's own "build the path" message (`0x11b8240(arbiter, 3)`) under the
+arbiter's lock. That is the hand intervention that freed the frozen Renault, done for every actor.
+An ask the full queue refuses again is repeated on the next tick (a first version waited for a
+half-empty queue, which a crowded city at test speed never has: Martin stood for good in mq_fix1;
+a second walked all four process lists and re-asked 500-900 far actors every 10 s, flooding the queue).
+The delay leaves ordinary packages to their own retry and doubles (to 8 s) after each ask that was
+queued and failed, so a route that truly does not exist costs little.
+The game's speed and the queue's depth are untouched.
+
+Only a plain `PathingRequest` (vtable 0x18639e8, id 204359) is asked for again. A first build re-asked
+every request class, and in the Bruma battle a path worker crashed building a combat request that
+pointed into freed combat data (new game mq_fix3, access violation at SkyrimSE+0x848723, id 47061 +
+0xd3, under 90396 / 91414): the engine never re-submits a failed combat request, and neither may we.
+Every frozen quest NPC measured held the plain class.
+
+Measured, chargen_emperor_in_cell .. chargen_secret_wall from the checkpoint:
+
+| Build | cap | wall opened |
+|---|---|---|
+| before | forced to 1 | 0 of 3 that reached it (Renault frozen, procedure -1) |
+| retry | forced to 1 | 2 of 2 that reached it (the third run lost the "I've seen you" line) |
+| retry + line hold | default 50 | 9 of 9 |
+
+The runtime logs the first ask per actor: `paths: <FormID>'s refused route is asked for again`.
+
+### What was tried and removed
+
+A `<plugin>.ini` shipped beside every converted plugin (Skyrim loads it with the plugin; measured
+live). Two settings, both taken out again the same day:
+
+- `iMaxQueuedPathingRequests=1000`. Refusals gone (0 refused, 12,565 accepted). A new game then
+  passed 82 main-quest cases in a row, every former freeze spot included, and ten more after the
+  known Bruma-battle crawl; it ended in a pathfinder deadlock right after
+  `player.moveto MQ16MartinElderCouncilMarker`. That deadlock (below) needs requests in flight when a
+  cell change cancels them, and a deeper queue holds more of them.
+- `bBackgroundPathing=0` (paths built where they are asked for: no queue, no cap, no workers). On the
+  battlefield 0 submissions failed, 9,420 accepted in 25 s. But mq04_cloud_ruler, run in one session
+  after its two preceding cases, failed 2 of 6 (and once in the full run) against 0 of 6 on default
+  settings: Jauffre stood on MQ04JauffreAccompanyMartin with a path the engine called complete, at
+  the same spot each time, 2,220 from the marker he had just been moved to. Reading: a path built in
+  the frame after a cross-cell move is built before the new area's navmesh is in. Cost, frames
+  uncapped: prison cell about 780 frames/s against 370-590, battlefield about 400 against 245.
+
+Neither is safe to ship to players for a fault they do not have at 1x. For one run, the harness's own
+`--ini "Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1000"` rules the cap in or out.
+
+### The pathfinder deadlock (one of the "job-list hang" shapes)
+
+Capture of 2026-11-29 (temp/crash/hang_1129_172017.txt), the same shape as worklog row 535:
+- One job worker is in the path manager's per-frame pass `0x11d7150 -> 0x11d91b0 -> 0x11da110`.
+  `0x11da110` takes the results lock (server +8) and, holding it, drops last frame's collected jobs;
+  a job whose count reaches zero is destroyed (`0x11db150`), and that destructor waits for the job's
+  tasklet to stop running (`0xcff440`, a `Sleep(0)` spin).
+- All six path workers stand in `0x11d7cd0 -> 0x11d8d80 -> 0x1af7d0`: `0x11d8d80` posts a result and
+  needs that same results lock.
+- So the collector waits for a worker that waits for the collector. It is Bethesda's own lock order
+  and exists at the default cap too (row 535 was at 50); what a run controls is how many requests are
+  in flight when a cell change cancels them.
+
+### Still open
+
+- The pathfinder deadlock above is not fixed. Its jobs are destroyed through a virtual call under an
+  inline lock, so there is no call site to move; seen twice (row 535, and once with the cap at 1000).
+- A slower governor was tried first (hold the step while the queue is half full): the queue stayed
+  shallow, but 93 holds in 13 cases broke a case's real-time tick budget. Removed.
+- A cell change at 1x can still burst past 50; no such refusal has been measured in normal play.

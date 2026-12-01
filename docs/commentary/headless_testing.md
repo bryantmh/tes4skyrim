@@ -780,6 +780,19 @@ Keeper's first hit 3 s after the load) while the harness was still in its menu w
 minute at test pace) before `tgm`. So `god_mode_on` now runs BEFORE the `load` as well, and once more after it
 (either answer leaves it on). Note: a console `DamageAV` lowers health even in god mode; combat damage does not.
 
+<a id="a-line-starts-in-real-time"></a>**A line starts in real time (2026-11-29).** ðŸ›‘ **INCORRECT FIX, TO BE REPLACED (user, 2026-11-30).** It breaks two recorded rules: it SLOWS the test game (the frame step is forced to its minimum on every scripted line), and it puts harness-only code in shipped scripts (the two SendModEvent calls in TES4Polyfill.SayLine do nothing for a player). Left in place only so no more time is spent; the replacement must fix the line start on the conversion side, without touching speed and without harness signalling. Its cost was never measured properly (speed log 23.4x / 22.8x mean over two full runs against a 25x target, no same-night baseline). `TES4Polyfill.SayLine`
+waits 0.4 s for the engine to begin a line before calling it refused. The engine begins a line in real
+time (measured 0.15-0.31 s at 1x: the voice file is read first), while the wait counts game time: at
+`--fast` 0.4 s is eight frames, about 16 ms. A line that was about to play then read as refused, its
+timer came back 0 and the next stage cut it: the Emperor's "You ... I've seen you" was never spoken
+("Let me see your face" logged twice), 2 of 6 section runs on 11-29 and about 5 of 17 new games. No
+Papyrus clock is unpaced (Wait and WaitMenuMode both advance by the paced frame clock, exe 0x9bfc49 /
+0x9bfc61), so the script tells the runtime instead: `TES4LineAsked` before the Say and
+`TES4LineSettled` after the wait. MorrowindRuntime (`HoldPaceForLine`, game_calls_query.cpp) sets the
+frame step to its minimum between the two, at most 0.5 s of real time, and puts the old step back; the
+pace stays at 22-25x overall. In normal play the events do nothing. After: 9 of 9 section runs spoke
+the line.
+
 ## Known limits
 
 - One instance at a time (one pipe, `\\.\pipe\tes_test_bridge`, and one

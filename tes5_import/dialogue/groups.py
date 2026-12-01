@@ -719,18 +719,20 @@ def _topic_shape(edid: str, dtype: int, dial_fid: int) -> tuple:
     return category, subtype, snam, is_bark, False
 
 
-def _topic_owner(dial_rec, generic_quest_fid: int, is_scene: bool) -> tuple:
+def _topic_owner(dial_rec, generic_quest_fid: int, is_scene: bool, child_infos=()) -> tuple:
     """(TES4 quest, owning quest) of a topic.
 
-    A single-quest topic keeps its own quest, so Skyrim evaluates its INFOs
-    only while that quest runs -- Oblivion's QSTI gating. A shared topic, or
-    one filed under a quest nothing can start (Oblivion never gated on QSTI;
-    Nehrim's MQ01Topic01 holds MQ00's completion stage), goes to the
-    always-running generic quest, and each INFO is gated on its own quest.
-    A scene topic belongs to its scenes' quest, which names its voice files.
+    A single-quest topic keeps its quest -- the one all its lines name when the
+    topic lists another -- so Skyrim evaluates its INFOs only while that quest
+    runs (Oblivion's QSTI gating). A shared topic, or one under a quest nothing
+    can start, goes to the always-running generic quest, each INFO gated on its
+    own quest. A scene topic belongs to its scenes' quest.
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     orig = get_formid(dial_rec, 'Quest[0]')
+    named = {get_formid(info, 'QSTI.Quest') for info in child_infos} - {0}
+    if len(named) == 1 and orig not in named and get_int(dial_rec, 'QuestCount') <= 1:
+        orig = next(iter(named))
     if is_scene and scene_quest_fid():
         return orig, scene_quest_fid()
     if (orig and get_int(dial_rec, 'QuestCount') <= 1
@@ -830,7 +832,7 @@ def _build_one_topic(dial_rec, info_by_dial, writer, offset,
         key=lambda r: -quest_priority.get(get_formid(r, 'QSTI.Quest'), 0))
     category, subtype, snam, is_bark, is_scene = _topic_shape(
         edid, get_int(dial_rec, 'DATA.Type'), dial_fid)
-    orig_quest_fid, owner_qfid = _topic_owner(dial_rec, generic_quest_fid, is_scene)
+    orig_quest_fid, owner_qfid = _topic_owner(dial_rec, generic_quest_fid, is_scene, child_infos)
 
     dlbr_fid, dlbr_bytes = 0, b''
     if not is_bark and not is_scene and child_infos:

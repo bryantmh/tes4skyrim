@@ -20,7 +20,7 @@ the graph.
 import re
 
 from script_convert.constants import (
-    FAME_GLOBALS, KNOWN_GLOBALS, SLEEP_STATE_READS, TES4_MURDER_BOUNTY, _FORM_TYPE_TESTS,
+    FAME_GLOBALS, KNOWN_GLOBALS, SELF_NAMES, SLEEP_STATE_READS, TES4_MURDER_BOUNTY, _FORM_TYPE_TESTS,
     _canonical_global, record_type_to_papyrus, safe_property_name,
     script_type_may_override
 )
@@ -241,6 +241,12 @@ def _fixed_reading(conv, low: str, extends: str):
         return conv.note('GetContainer has no Papyrus equivalent',
                          value='None')
     return None
+
+
+def names_self(sc, ref_name: str) -> bool:
+    """Is `ref_name` TES4's Self? A variable the script (context `sc`) declared as `Self` itself is that variable."""
+    low = (ref_name or '').lower()
+    return low in SELF_NAMES and not (low == 'self' and low in sc.local_vars)
 
 
 def _self_ref(extends: str, topic: str = 'Self') -> str:

@@ -4,8 +4,10 @@
 #include "game_calls_internal.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 
@@ -558,6 +560,47 @@ void KeepDialogueIdleRealTime() {
     if (g_dialogueIdle) *g_dialogueIdle = g_dialogueIdleVanilla * g_paceTarget;
 }
 
+// A spoken line starts in real time (its voice file is read by the IO thread), and a script waits only a
+// fraction of a game second for it before calling it refused. So from a script's ask until its wait ends, a
+// paced game runs at the smallest step, and the step it had comes back with the next frame.
+// See: docs/commentary/headless_testing.md#a-line-starts-in-real-time
+constexpr std::chrono::milliseconds kLineHoldMost{500};
+std::mutex g_lineLock;
+int g_linesAsked = 0;
+float g_lineSavedStep = 0.0f;
+std::chrono::steady_clock::time_point g_lineHoldUntil;
+
+// The lock is held. Gives the step back once no line is waited for or the hold has run its length.
+bool LineStillHeld(float& step) {
+    if (g_lineSavedStep <= 0.0f) return false;
+    if (g_linesAsked > 0 && std::chrono::steady_clock::now() < g_lineHoldUntil) return true;
+    step = g_lineSavedStep;
+    g_lineSavedStep = 0.0f;
+    g_linesAsked = 0;
+    g_paceGame = g_paceReal = 0.0f;
+    return false;
+}
+
+void HoldPaceForLine(bool asked) {
+    float& step = *reinterpret_cast<float*>(g_frameTimer + ids::kOffFrameStep);
+    std::lock_guard<std::mutex> hold(g_lineLock);
+    if (step <= 0.0f) return;
+    if (!asked) {
+        g_linesAsked = std::max(0, g_linesAsked - 1);
+        LineStillHeld(step);
+        return;
+    }
+    ++g_linesAsked;
+    g_lineHoldUntil = std::chrono::steady_clock::now() + kLineHoldMost;
+    if (g_lineSavedStep <= 0.0f) g_lineSavedStep = step;
+    step = kPaceMinStep;
+}
+
+bool PaceHeldForLine(float& step) {
+    std::lock_guard<std::mutex> hold(g_lineLock);
+    return LineStillHeld(step);
+}
+
 // Speed is frames per second times the fixed step, but a longer step also
 // costs each frame more (Arktrand: 5.6x at 33 ms, 0.8x at 100 ms), so the step
 // is steered toward g_paceTarget under a learned ceiling. An unclamped game
@@ -567,6 +610,8 @@ void PaceFrames(float gameSeconds, float realSeconds, float tickSeconds) {
     float& step = *reinterpret_cast<float*>(g_frameTimer + ids::kOffFrameStep);
     if (step <= 0.0f) return;
     KeepDialogueIdleRealTime();
+    RetryRefusedPaths();
+    if (PaceHeldForLine(step)) return;
     g_paceGame += gameSeconds;
     g_paceReal += realSeconds;
     g_paceTicks += tickSeconds;
@@ -682,6 +727,7 @@ void InstallQueryCalls(GameHooks& hooks) {
         hooks.frameClockMs = FrameClockMs;
         hooks.paceFrames = PaceFrames;
         hooks.setPaceTarget = SetPaceTarget;
+        hooks.holdPaceForLine = HoldPaceForLine;
     }
 }
 

@@ -43,6 +43,7 @@ from .equivalents import (DEFAULT_RACE, RACE_MAP,
                                TES4_ITEM_FORMID_TO_SKYRIM,
                                TES4_RACE_FID_TO_EDID)
 from .owned_records import WELL_KNOWN_PROPERTIES
+from ..actors.leveled_actors import spawned_shell
 from ..registry import TYPE_MAP
 
 # Papyrus property types that are literal-valued (not bound to a FormID).
@@ -708,7 +709,7 @@ def _bound_formid(xref, pname: str, ptype: str, offset: int, scros) -> 'int | No
         fid_hex = xref.unique_placed_ref(fid_hex) or fid_hex
     raw = int(fid_hex, 16)
     return (TES4_ITEM_FORMID_TO_SKYRIM.get(raw) or _skyrim_race_formid(raw)
-            or _remap(raw, offset))
+            or spawned_shell(_remap(raw, offset)) or _remap(raw, offset))
 
 
 def _skyrim_race_formid(raw: int) -> int:

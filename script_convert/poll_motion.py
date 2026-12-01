@@ -7,6 +7,8 @@ second, which turns the object on its own tick instead of per Papyrus pass.
 See: docs/commentary/script_convert.md#gamemode-steps-are-rates
 """
 
+from dataclasses import replace
+
 from script_convert.tes4 import nodes as N
 
 #: The frame rate a per-frame TES4 step is taken to have run at.
@@ -91,6 +93,58 @@ def _scan(body, reads: dict, steps: dict, found: dict) -> None:
         branches += [entry[1] for entry in getattr(st, 'elifs', None) or ()]
         for branch in branches:
             _scan(branch, dict(reads), dict(steps), found)
+
+
+#: Commands that show a float a fade or growth steps every frame.
+_FADE_COMMANDS = ('setactoralpha', 'saa', 'setscale')
+
+
+def _self_step(st, floats: set) -> str:
+    """The float variable `st` steps by a number (`set f to f +/- 0.01`), else ''."""
+    if not (isinstance(st, N.Assign) and isinstance(st.target, N.Ident)):
+        return ''
+    name, value = st.target.name.lower(), st.value
+    if (name in floats and isinstance(value, N.BinOp) and value.op in ('+', '-')
+            and getattr(value.left, 'name', '').lower() == name
+            and isinstance(value.right, N.Literal) and not value.right.is_string):
+        return name
+    return ''
+
+
+def _shows(st, name: str) -> bool:
+    """Does `st` hand variable `name` to a fade command?"""
+    call = getattr(st, 'expr', None)
+    return (isinstance(call, N.Call) and call.called in _FADE_COMMANDS and bool(call.args)
+            and getattr(call.args[0], 'name', '').lower() == name)
+
+
+def scale_frame_fades(blocks, floats: set) -> int:
+    """Scale each poll float step a fade command then shows to the frames its pass stood for; how many.
+
+    See: docs/commentary/script_convert.md#frame-fades-are-rates
+    """
+    return sum(_scale_body(block.body, floats) for block in blocks)
+
+
+def _scale_body(body, floats: set) -> int:
+    """Rewrite the frame-fade steps of `body` (a mutable statement list) and its branches in place."""
+    count = 0
+    for i, st in enumerate(body or ()):
+        name = _self_step(st, floats)
+        if name and any(_shows(later, name) for later in body[i + 1:]):
+            body[i] = _frame_scaled(st)
+            count += 1
+        branches = [getattr(st, 'body', None), getattr(st, 'orelse', None)]
+        branches += [entry[1] for entry in getattr(st, 'elifs', None) or ()]
+        count += sum(_scale_body(branch, floats) for branch in branches)
+    return count
+
+
+def _frame_scaled(stmt):
+    """`stmt` (a frame-fade step) with its step times the frames this pass stood for."""
+    step = stmt.value
+    frames = N.BinOp('*', N.Literal(str(TES4_FRAME_RATE)), N.Ident('TES4_SecondsPassed'))
+    return replace(stmt, value=replace(step, right=N.BinOp('*', step.right, frames)))
 
 
 def rate_scale(step) -> str:

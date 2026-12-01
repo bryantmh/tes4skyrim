@@ -1,0 +1,119 @@
+# SE09 Rebuild the Gatekeeper (DRAFT, never run; follows 0800 se08_report). SE08 200 sets SE09 5, whose result sets
+# 10 at once and moves Relmyna Verenim to XHSERelmynaVerenimWorship. Her greeting (00013565) offers the "slain"
+# answers -> the authority answers -> "My Lord demands a new Gatekeeper!" -> "Will you lend us your powerful magic?"
+# (20, her key). SE09AddItemsScript on the four Gardens activators sets 30 / 40 / 45 / 55 (Essence of Breath: one
+# activation starts the bottle, the next after its animation takes it); the last sets 60. "Body Parts" (70), one of
+# each part (SE09BodyPartActivatorScript, 75); her goodbye greeting at 75 sets 80. At the Fringe altar
+# (SE09AltarScript): within 1024 of the pool -> 85; "Ok, let's get started." (100); the pool takes the body (105),
+# then each component her lines ask for (110 -> 115 ... 140 -> 145); "Stand clear" (150), the player within 175 of
+# her -> 155; the Gatekeeper rises (160) and her last line sets 170. Sheogorath's goodbye greeting -> 200.
+
+# Relmyna's greeting and the chain that gets her magic.
+case se09_relmyna
+until 600 GetStage SE09 >= 10
+approach SERelmynaVerenimRef
+talk SERelmynaVerenimRef
+ask "No. You are mistaken."
+ask "By authority of your Lord Sheogorath!"
+ask "My Lord demands a new Gatekeeper!"
+ask "Will you lend us your powerful magic?"
+until 300 GetStage SE09 >= 20
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# The four components in the Gardens of Flesh and Bone (persistent activators in XPGardens03-05).
+case se09_components
+run
+player.moveto SE09BloodLiquorActivatorRef
+wait 60
+defend
+activate SE09BloodLiquorActivatorRef
+until 300 GetStageDone SE09 30 == 1
+run
+player.moveto SE09DermisMembraneActivatorRef
+wait 60
+activate SE09DermisMembraneActivatorRef
+until 300 GetStageDone SE09 45 == 1
+run
+player.moveto SE09OsseousMarrowActivatorRef
+wait 60
+activate SE09OsseousMarrowActivatorRef
+until 300 GetStageDone SE09 40 == 1
+run
+player.moveto SE09EssenceOfBreathActivatorRef
+wait 60
+activate SE09EssenceOfBreathActivatorRef
+until 1800 SE09EssenceOfBreathActivatorRef.breathToggle == 2
+activate SE09EssenceOfBreathActivatorRef
+until 300 GetStageDone SE09 55 == 1
+until 300 GetStage SE09 >= 60
+end
+
+# Back to Relmyna: "Body Parts" (70), one of each part in her workshop (75), her goodbye greeting (80).
+case se09_body_parts
+approach SERelmynaVerenimRef
+talk SERelmynaVerenimRef
+ask "Body Parts"
+until 300 GetStage SE09 >= 70
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+run
+player.moveto SE09Head1ActivatorRef
+wait 60
+activate SE09Head1ActivatorRef
+activate SE09Heart1ActivatorRef
+activate SE09RightArm1ActivatorRef
+activate SE09LeftArm1ActivatorRef
+activate SE09Legs1ActivatorRef
+activate SE09Torso1ActivatorRef
+until 300 GetStage SE09 >= 75
+approach SERelmynaVerenimRef
+activate SERelmynaVerenimRef
+until 900 GetStage SE09 >= 80
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# The ceremony at the Fringe altar. The player waits by the pool for Relmyna (85), starts it (100) and puts each
+# piece into the pool when her line asks for it.
+case se09_ceremony
+run
+player.moveto SE09RelmynaPerformCeremony
+wait 60
+until 900 GetStage SE09 >= 85
+until 9000 SERelmynaVerenimRef.GetDistance SE09RelmynaPerformCeremony < 2048
+approach SERelmynaVerenimRef
+talk SERelmynaVerenimRef
+ask "Ok, let's get started."
+until 300 GetStage SE09 >= 100
+until 600 GetGlobalValue TES4DialogueOpen == 0
+activate SE09PoolFXMiscAnim
+until 300 GetStage SE09 >= 105
+until 3600 GetStage SE09 >= 110
+activate SE09PoolFXMiscAnim
+until 300 GetStage SE09 >= 115
+until 3600 GetStage SE09 >= 120
+activate SE09PoolFXMiscAnim
+until 300 GetStage SE09 >= 125
+until 3600 GetStage SE09 >= 130
+activate SE09PoolFXMiscAnim
+until 300 GetStage SE09 >= 135
+until 3600 GetStage SE09 >= 140
+activate SE09PoolFXMiscAnim
+until 300 GetStage SE09 >= 145
+until 3600 GetStage SE09 >= 150
+approach SERelmynaVerenimRef
+until 600 GetStage SE09 >= 155
+until 9000 GetStage SE09 >= 170
+end
+
+# Sheogorath's goodbye greeting at 170 sets 200.
+case se09_sheogorath
+run
+player.moveto SESheogorathRef
+wait 120
+approach SESheogorathRef
+activate SESheogorathRef
+until 900 GetStage SE09 >= 200
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end

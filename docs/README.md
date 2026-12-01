@@ -139,6 +139,7 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | [in_app_update.md](plans/in_app_update.md) | In-app update: download only what changed — design plan |
 | [vanilla_creature_swap.md](plans/vanilla_creature_swap.md) | Plan — "Vanilla Creature Swap" ESP generator + GUI |
 | [vanilla_item_swap.md](plans/vanilla_item_swap.md) | Plan — "Vanilla Item Swap" (ingredients, food, clutter) + preview renderer |
+| [vanilla_swaps.md](plans/vanilla_swaps.md) | Plan — curated vanilla swaps (creatures, ingredients, harvestables, items), user decisions and the review page |
 
 ## `audits/`
 
@@ -149,6 +150,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [aggression_faction.md](audits/aggression_faction.md) | Aggression / Ally / Enemy Conversion Audit |
 | [ck_warnings.md](audits/ck_warnings.md) | CK Warnings Audit — Oblivion.esm |
 | [edit_gate_refusals.md](audits/edit_gate_refusals.md) | What agents hit at the code-rules and shell gates, the four shell holes closed, and a replay of the fix |
+| [repeated_failures_2026-11-29.md](audits/repeated_failures_2026-11-29.md) | Oblivion / SI quest-run bugs with repeated failed fixes: what is measured, every wrong attempt, what is open |
 | [diagnosis_sources.md](audits/diagnosis_sources.md) | Which sources actually solved bugs, from 46 fixes across 35 sessions — the evidence for CLAUDE.md's source order |
 | [headless_quest_runs.md](audits/headless_quest_runs.md) | Every fix from the headless Morrowind and Arktwend quest runs, by quest, and the findings left open |
 | [quest_test_coverage.md](audits/quest_test_coverage.md) | How many of each game's journal quests the headless quest cases check, and which questlines pass |

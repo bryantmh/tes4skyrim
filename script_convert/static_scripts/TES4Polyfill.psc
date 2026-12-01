@@ -197,6 +197,17 @@ EndFunction
 ; TES4: GetPos X → Papyrus: GetPositionX()
 ; ==========================================================================
 
+; TES4 SetScale's argument as Oblivion.exe applies it: clamped to 0.5..2.0.
+; See docs/commentary/script_convert.md#setscale-is-clamped
+Float Function OblivionScale(Float afScale) Global
+  If afScale < 0.5
+    Return 0.5
+  ElseIf afScale > 2.0
+    Return 2.0
+  EndIf
+  Return afScale
+EndFunction
+
 Float Function GetPos(ObjectReference akRef, String axis) Global
   If axis == "X" || axis == "x"
     Return akRef.GetPositionX()
@@ -461,6 +472,12 @@ Bool Function ForceCombatNow(Actor akAttacker, Actor akTarget, Faction akAttacke
   If akAttacker.GetActorValue("Aggression") < 1.0
     akAttacker.SetActorValue("Aggression", 1)
   EndIf
+  ; A copy of the player (TES4 CreateFullActorCopy) is never hostile to the player
+  ; by faction or relationship rank; only frenzy lets it fight them.
+  ; See docs/commentary/script_convert.md#a-copy-of-the-player-is-not-the-player
+  If akTarget == player && akAttacker.GetActorBase() == player.GetActorBase()
+    akAttacker.SetActorValue("Aggression", 3)
+  EndIf
   If !abAdd && akAttacker.IsInCombat() && akAttacker.GetCombatTarget() != akTarget
     StandDown(akAttacker)
   EndIf
@@ -627,7 +644,7 @@ Function ModDisposition(Actor akActor, Int aiDelta, Faction akDisposition, Facti
   If akActor == None || akDisposition == None || aiDelta == 0
     Return
   EndIf
-  akActor.SetFactionRank(akDisposition, ClampRank(GetDisposition(akActor, akDisposition) + aiDelta))
+  SetRank(akActor, akDisposition, ClampRank(GetDisposition(akActor, akDisposition) + aiDelta))
   ApplyAttackRule(akActor, aiDelta < 0, akDisposition, akAggression, akHostile)
 EndFunction
 
@@ -641,7 +658,7 @@ Function SetAggression(Actor akActor, Float afTier, Int aiRaw, Faction akDisposi
     Return
   EndIf
   Int before = akActor.GetFactionRank(akAggression)
-  akActor.SetFactionRank(akAggression, ClampRank(aiRaw))
+  SetRank(akActor, akAggression, ClampRank(aiRaw))
   If aiRaw != before
     ApplyAttackRule(akActor, aiRaw > before, akDisposition, akAggression, akHostile)
   EndIf
@@ -669,8 +686,8 @@ Function SetConfidence(Actor akActor, Float afValue, Faction akFaction, Faction 
   EndIf
   raw = ClampRank(raw)
   Int margin = ClampRank(akActor.GetFactionRank(akMargin) + raw - (GetConfidence(akActor, akFaction) as Int))
-  akActor.SetFactionRank(akFaction, raw)
-  akActor.SetFactionRank(akMargin, margin)
+  SetRank(akActor, akFaction, raw)
+  SetRank(akActor, akMargin, margin)
   If akFlee != None && akScale != None && margin >= 0 && margin < akScale.GetValue()
     akActor.AddSpell(akFlee, False)
   EndIf
@@ -804,8 +821,21 @@ Function SetFactionRank(Actor akActor, Faction akFaction, Int aiRank) Global
   If aiRank < 0
     akActor.RemoveFromFaction(akFaction)
   Else
-    akActor.SetFactionRank(akFaction, aiRank)
+    SetRank(akActor, akFaction, aiRank)
   EndIf
+EndFunction
+
+; Papyrus SetFactionRank leaves a rank the actor's base record lists unchanged
+; until the reference has its own entry; RemoveFromFaction makes that entry.
+; See docs/commentary/morrowind_runtime.md#a-base-listed-faction-rank
+Function SetRank(Actor akActor, Faction akFaction, Int aiRank) Global
+  If akActor == None || akFaction == None
+    Return
+  EndIf
+  If akActor != Game.GetPlayer()
+    akActor.RemoveFromFaction(akFaction)
+  EndIf
+  akActor.SetFactionRank(akFaction, aiRank)
 EndFunction
 
 ; ==========================================================================
@@ -1087,12 +1117,12 @@ EndFunction
 ; change: armed while restrained, P ended at once and disarmed itself; freed
 ; first, it walked off on its list package (MQ09's first ghost, run 60a).
 ; See docs/commentary/script_convert.md#setrestrained-is-restrained
-Function ReleaseIntoPackage(Actor akActor, Package akPackage, FormList akPackages, FormList akArmed, FormList akRestrained) Global
+Function ReleaseIntoPackage(Actor akActor, Package akPackage, FormList akPackages, FormList akArmed, Quest akPool, FormList akRestrained) Global
   If akActor == None
     Return
   EndIf
   akActor.EnableAI(False)
-  AddScriptPackage(akActor, akPackage, akPackages, akArmed)
+  AddScriptPackage(akActor, akPackage, akPackages, akArmed, akPool)
   SetRestrained(akActor, False, akRestrained)
   akActor.EnableAI(True)
   akActor.EvaluatePackage()
@@ -1444,9 +1474,12 @@ EndFunction
 ; list from this call until it completes, is removed, or another is added.
 ; A forced package no actor lists is gated on a faction of its own; akPackages
 ; and akArmed pair each such package with its faction by index.  A package
-; that is not in the list is only re-checked.
-; See docs/commentary/tes5_import_package.md#package-hosts
-Function AddScriptPackage(ObjectReference akRef, Package akPackage, FormList akPackages, FormList akArmed) Global
+; that is not in the list is only re-checked.  akPool holds 2 empty aliases
+; per listed package (at its index x 2, hosts.POOL_SLOTS); the actor
+; takes one, so the package reaches an actor no alias names (a reference the
+; script chose at runtime, as SE05's torture target).
+; See docs/commentary/tes5_import_package.md#script-packages-on-a-runtime-actor
+Function AddScriptPackage(ObjectReference akRef, Package akPackage, FormList akPackages, FormList akArmed, Quest akPool = None) Global
   Actor who = akRef as Actor
   If who == None
     Return
@@ -1458,6 +1491,10 @@ Function AddScriptPackage(ObjectReference akRef, Package akPackage, FormList akP
   EndIf
   If at >= 0
     who.AddToFaction(akArmed.GetAt(at) as Faction)
+    If akPool
+      FillPoolSlot(akPool, at * 2, 2, who)
+      Return
+    EndIf
   EndIf
   who.EvaluatePackage()
 EndFunction
@@ -1739,6 +1776,12 @@ Float Function SayLine(ObjectReference akSpeaker, Topic akTopic, Float afFallbac
   a.SetActorValue("Variable09", 0.0)
   Float t0 = Utility.GetCurrentRealTime()
   _SayTrace("SAY", 0.0)
+  ; A line starts in REAL time (its voice file is read first), and the wait
+  ; below counts game time: a sped-up test run gave up on lines that were about
+  ; to play.  The runtime runs such a game at real speed between these two
+  ; events; in normal play they do nothing.
+  ; See: docs/commentary/headless_testing.md#a-line-starts-in-real-time
+  a.SendModEvent("TES4LineAsked")
   a.Say(akTopic)
   ; The engine begins a line it ACCEPTS within 0.15-0.31s (measured
   ; 2026-08-16, n=76: med 0.15, max 0.31).  Anything still silent well past
@@ -1763,6 +1806,7 @@ Float Function SayLine(ObjectReference akSpeaker, Topic akTopic, Float afFallbac
     Utility.Wait(0.05)
     t += 0.05
   EndWhile
+  a.SendModEvent("TES4LineSettled")
   Float len = a.GetActorValue("Variable09")
   a.SetActorValue("Variable07", 0.0)
   If len <= 0.0

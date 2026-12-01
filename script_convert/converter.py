@@ -112,6 +112,8 @@ class ScriptConverter:
     force_greet_slots: dict = {}
     #: ForceFlee destination key ('cell|ref', lower) -> (first alias, count), from build_force_flee_slots.
     force_flee_slots: dict = {}
+    #: True for an FO3/FNV source, whose commands lack TES4's limits (SetScale's 0.5-2.0 clamp).
+    fallout_source: bool = False
 
     # script EditorID (lower) -> [(mesg_edid, text, buttons)], from
     # script_convert.message_menus.build_message_plan. Populated once per run
@@ -1965,7 +1967,7 @@ class ScriptConverter:
         """
         if not self.xref:
             return None
-        if ref_name and ref_name.lower() not in SELF_NAMES:
+        if ref_name and not _resolve_name.names_self(self.sc, ref_name):
             fids = [self.xref.actor_formid(ref_name)]
         else:
             fids = self.xref.script_owner_actors(self.sc.edid) if self.sc.edid else []
@@ -1981,7 +1983,7 @@ class ScriptConverter:
         """
         if not self.xref:
             return []
-        if ref_name and ref_name.lower() not in SELF_NAMES:
+        if ref_name and not _resolve_name.names_self(self.sc, ref_name):
             return self.xref.get_actor_packages_of_type(ref_name, pkg_type)
         if self.sc.edid:
             return self.xref.get_script_owner_packages_of_type(
@@ -2039,12 +2041,10 @@ class ScriptConverter:
         an actor, so the implicit subject is the alias's filled reference.
         """
         if extends == PLAYER_ALIAS_EXTENDS and (
-                not ref_name or ref_name.lower() in SELF_NAMES):
+                not ref_name or _resolve_name.names_self(self.sc, ref_name)):
             return 'GetActorReference()' if actor_func else 'GetReference()'
         if ref_name:
-            ref_low = ref_name.lower()
-            # Self in ActiveMagicEffect/TopicInfo should redirect actor functions
-            if actor_func and ref_low in SELF_NAMES:
+            if actor_func and _resolve_name.names_self(self.sc, ref_name):
                 if extends == 'ActiveMagicEffect':
                     return 'GetTargetActor()'
                 if extends == 'TopicInfo':
@@ -2052,7 +2052,7 @@ class ScriptConverter:
             # Upgrade property type to Actor when used with actor-only functions
             canon = self._convert_ref(ref_name, extends, as_receiver=True)
             if actor_func:
-                if canon == 'akSpeakerRef' or (
+                if canon == 'akSpeakerRef' or canon.lower() in self.sc.object_refs or (
                         self._current_event == 'Fragment'
                         and canon.lower() in self.sc.local_vars):
                     return f'({canon} as Actor)'
@@ -2172,7 +2172,7 @@ class ScriptConverter:
         """
         if not ref_name:
             return self._self_reference(extends)
-        if (ref_name.lower() in SELF_NAMES
+        if (_resolve_name.names_self(self.sc, ref_name)
                 and extends in ('ActiveMagicEffect', 'TopicInfo',
                                 PLAYER_ALIAS_EXTENDS)):
             return self._self_reference(extends)

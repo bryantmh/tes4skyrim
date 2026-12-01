@@ -89,7 +89,13 @@ end
 # Ma'zaddha at home (SE05 50): "I'm afraid I have no idea what you're talking about." (INFO 0008117E: stage 50,
 # MazaddhaTorture == 0, Herdir within 3000) offers the choices. His force-greet "You may continue to do your worst,
 # Inquisitor, ..." (INFO 000811CA, stages 50 .. 69) sets 55 and keeps MazaddhaTorture at 1 (needed at 70).
+# His house doors are locked (level 20, his key) and he is home outside his meals, worship (SEMazaddhaWorship10x2) and
+# evening events, so the player meets him at worship (his pew SEPewLeft1Ref): a moveto into his house was a trespass
+# (si_9g: arrested).
 case se05_mazaddha_torture
+run
+set gamehour to 10.2
+until 3600 SEMazaddhaRef.GetDistance SEPewLeft1Ref < 300
 run
 player.moveto SEMazaddhaRef
 until 3600 SEHerdirRef.GetDistance SEMazaddhaRef < 1500
@@ -104,8 +110,12 @@ end
 
 # SE05 55: Herdir clears the Nelrene/Muurine/Cutter/Bernice counts. Caldana Monrius (SECaldanaMonriusRef, her house): "Nothin'
 # in it for me, so I've nothin' to say to you." (INFO 0008ADED: stage 55, Herdir within 3000) offers the choices; her
-# force-greet "All right, all right!" (INFO 00089616, a goodbye, one torture) sets 60.
+# force-greet "All right, all right!" (INFO 00089616, a goodbye, one torture) sets 60. She is met at worship
+# (SECaldanaWorship9x2, pew SEPewLeft3Ref), not in her house (see se05_mazaddha_torture).
 case se05_caldana
+run
+set gamehour to 9.2
+until 3600 SECaldanaMonriusRef.GetDistance SEPewLeft3Ref < 300
 run
 player.moveto SECaldanaMonriusRef
 until 3600 SEHerdirRef.GetDistance SECaldanaMonriusRef < 1500
@@ -123,7 +133,9 @@ end
 # Ma'zaddha's AtMarker within 200 and sends Nelrene (EVP); with the player within 1000 and unseen, SEMazaddhaSCRIPT has Nelrene
 # StartConversation SE05Eavesdrop every 5 s (SE05Conv 1, 3, 5); the last line (INFO 00081179, "Good. I shall expect a
 # progress report soon...") sets 70. Seen (detection >= 3) it is INFO 00081183 / 00089441 "Shh! Someone is nearby!" and
-# 65 instead. The player stands at the SEDemDoor02 beside the plaza (000451EA, 43560 13658, about 980 from Ma'zaddha).
+# 65 instead. A player SNEAKS up to listen: the player comes out of the SEDemDoor02 beside the plaza (000451EA; 1,004
+# from the marker in 3D, just out of reach, full19), sneaks (`sneak`: Actor.StartSneaking) and stands on the plaza at 43300 13650
+# (floor 1452, 711 from the marker); standing there he was seen (65, 2 of 2).
 case se05_eavesdrop
 run
 set gamehour to 23.5
@@ -131,6 +143,12 @@ until 7200 SEMazaddhaRef.GetDistance SE05MazaddhaConvMarker < 200
 until 3600 SENelreneRef.GetDistance SE05NelreneMarker < 100
 run
 player.moveto 000451EA
+wait 30
+sneak
+run
+player.setpos x 43300
+player.setpos y 13650
+player.setpos z 1460
 until 3600 GetStage SE05 >= 70 || GetStage SE05 == 65
 expect GetStage SE05 >= 70
 end
@@ -140,7 +158,14 @@ end
 # Nelrene." (INFO 00080D7C's choice, topic SE05MazaddhaSawYou, INFO 00081186: "What?") -> "Who else is involved?" (INFO
 # 00081188) -> "Very well. Bring me names." (INFO 0008118A) = 80; "Meet me in my house tomorrow at midnight."
 case se05_mazaddha_confront
-wait 300
+# After the night meeting he goes home; walking into his house is trespass (Oblivion's own Trespass topic, guards):
+# confront him in public, at morning worship.
+run
+set gamehour to 10.2
+until 7200 SEMazaddhaRef.GetDistance SEPewLeft1Ref < 300
+run
+player.moveto SEMazaddhaRef
+wait 60
 approach SEMazaddhaRef
 talk SEMazaddhaRef
 ask "Conspiracy"
@@ -156,6 +181,10 @@ end
 # out of his house. When the day count passes DayCheck (SE05.MazaddhaDead 1) it unlocks his door (SEMazaddhaDoorRef).
 # The player is away and lets the night pass: `set gamehour` stands in for waiting, as in mq05_shrine_clue.
 case se05_mazaddha_home
+# SEMazaddhaSCRIPT disables him (MazaddhaClear) once he is indoors and the player is not in his cell: leave his house.
+run
+player.moveto 00012C9D
+wait 60
 run
 set gamehour to 5
 until 7200 SE05.MazaddhaClear == 1
@@ -183,6 +212,9 @@ until 300 GetStage SE05 >= 95
 run
 player.moveto SE05MazaddhaCupboardRef
 wait 60
+# the player opens the locked cupboard with his key: an unopened container has no inventory yet
+activate SE05MazaddhaCupboardRef
+close ContainerMenu
 run
 SE05MazaddhaCupboardRef.RemoveAllItems player
 until 300 player.GetItemCount SE05Shortsword >= 1

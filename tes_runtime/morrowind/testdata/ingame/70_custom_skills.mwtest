@@ -1,0 +1,44 @@
+# Unarmored, the custom skill MorrowindRuntime owns (TES3 skill 17): a book of it raises it by one point,
+# once per book, and a hit on the player where no armor covers the slot trains it. Starts anywhere an NPC
+# stands near the player (the Morrowind main quest's mwtest_a1_1_report: Caius Cosades's house).
+# Run: python -m tools.live.test_instance mwtest --cases <this file> --load mwtest_a1_1_report --keep
+# See docs/commentary/tes_runtime_custom_skills.md#books-and-effects
+
+case unarmored_book
+run
+player->SetUnarmored 20
+player->AddItem "bookskill_unarmored1" 1
+player->Equip "bookskill_unarmored1"
+wait 30
+close Book Menu
+expect player->GetUnarmored == 21
+end
+
+# A second read of the same book teaches nothing, as in Morrowind and Skyrim.
+case unarmored_book_once
+run
+player->Equip "bookskill_unarmored1"
+wait 30
+close Book Menu
+expect player->GetUnarmored == 21
+end
+
+# A mudcrab pinches the unarmored player (clothes are no armor): each landed physical hit pays Unarmored the
+# armor experience Skyrim pays Light Armor. Spells pay none (Caius, a caster, hit 98 times for nothing).
+# At 5 a point takes a few hits.
+case unarmored_hits
+run
+player->SetUnarmored 5
+player->SetHealth 5000
+PlaceAtPC "mudcrab" 1 96 1
+until 1800 player->GetUnarmored > 5
+end
+
+# Unarmored's armor rating, Morrowind's (fUnarmoredBase1 * skill) * (fUnarmoredBase2 * skill) over the
+# uncovered share, is held on the player's DamageResist: 65 at 100 with nothing worn (0.1 and 0.065).
+case unarmored_armor
+run
+player->SetUnarmored 100
+wait 120
+console player.getav damageresist
+end

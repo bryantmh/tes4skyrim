@@ -1,0 +1,54 @@
+# SE07 Ritual of Accession (DRAFT, never run). From SE06 200 / SE07 5: report to Sheogorath, hear both High Priests
+# at the Sacellum Arden-Sul, then choose a Duke. This chain takes Dementia (Syl -> SE07A).
+# Sheogorath's greeting 0001365B offers "Save you time?" -> "I can stop the Greymarch?" -> "What now?" ->
+# "Won't the Dukes be displeased?" (INFO 0001365C sets 8).
+case se07_sheogorath
+run
+player.moveto SESheogorathRef
+wait 120
+approach SESheogorathRef
+talk SESheogorathRef
+ask "Save you time?"
+ask "I can stop the Greymarch?"
+ask "What now?"
+ask "Won't the Dukes be displeased?"
+until 300 GetStage SE07 >= 8
+bye if open
+end
+
+# Each priest: "Replacing a Duke" (its answer adds "Ritual of Accession", si_13c) -> "Ritual of Accession" -> "Tell me what to do." (a Goodbye line; its result sets DementiaTold /
+# ManiaTold to 1). SE07Script then sets 10 and, with both told, 15. At worship hours both stand in the Sacellum.
+case se07_priests
+run
+set gamehour to 10.2
+player.moveto SEArctusRef
+wait 120
+approach SEArctusRef
+talk SEArctusRef
+ask "Replacing a Duke"
+ask "Ritual of Accession"
+ask "Tell me what to do."
+until 300 SE07.DementiaTold >= 1
+until 600 GetGlobalValue TES4DialogueOpen == 0
+approach SEDerveninRef
+talk SEDerveninRef
+ask "Ritual of Accession"
+ask "Tell me what to do."
+until 300 SE07.ManiaTold >= 1
+until 600 GetGlobalValue TES4DialogueOpen == 0
+until 900 GetStage SE07 >= 15
+end
+
+# Sheogorath's 15 greeting ("You're back! ... Does that mean you've made a decision?"), "Decision" offers the choices.
+case se07_choose
+run
+player.moveto SESheogorathRef
+wait 120
+approach SESheogorathRef
+talk SESheogorathRef
+ask "Decision"
+ask "I choose Syl, Duchess of Dementia."
+until 300 GetStage SE07 >= 200
+until 600 GetStage SE07A >= 5
+bye if open
+end

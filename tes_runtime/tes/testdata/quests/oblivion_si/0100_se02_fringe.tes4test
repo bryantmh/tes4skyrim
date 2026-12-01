@@ -113,7 +113,9 @@ end
 # (leash round the same marker) makes the Gatekeeper attack the player there, so the player lands on it and fights
 # beside Jayred (`defend`); with the orc scene over (10) he is no longer essential. His OnDeath sets JournalTimer 4 and 150
 # (SE02FIN starts, congratulatePlayer 1). Jayred's SE02JayredCongratulatePlayer (150 done, under 200, within 1000) force-greets
-# with INFO 00012F37 ("The Gatekeeper is slain. Congratulations. ...").
+# with INFO 00012F37 ("The Gatekeeper is slain. Congratulations. ..."). The second hop lands the player 7,000 ahead of
+# Jayred, so the player holds off (god mode) until he has caught up, as a player fighting beside him would: struck down
+# before he arrived, the Gatekeeper left him out of the greeting's 1000 and on his wander round SE14PasswallAttackMarkerREF.
 case se02_gatekeeper
 activate 00011FC2
 wait 120
@@ -123,6 +125,7 @@ player.moveto XSE02ConversationSpotA
 until 3600 SEJayredIceVeinsRef.GetDistance player < 600
 run
 player.moveto XSEGatekeeperProtectGates
+until 3600 SEJayredIceVeinsRef.GetDistance player < 600
 defend SEJayredIceVeinsRef
 until 9000 GetStage SE02 >= 150
 hear 3600 SEJayredIceVeinsRef The Gatekeeper is slain

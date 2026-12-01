@@ -1836,6 +1836,79 @@ once (the Paradise cultist, `forceflee ParadiseGrotto01, MQ15ResurrectPad3`);
 FalloutNV a handful of times. Unconfirmed in game, including whether a Flee
 package runs while its actor is in combat.
 
+## A copy of the player is not the player (2026-11-28)
+<a id="a-copy-of-the-player-is-not-the-player"></a>
+
+**Code:** `TES4Polyfill.ForceCombatNow` (row `createfullactorcopy` stays `PlaceAtMe(GetActorBase())`).
+
+TES4 `CreateFullActorCopy` makes a new actor from the caller's base; converted it is `PlaceAtMe(GetActorBase())`,
+which for the player places Skyrim's Player record (0x7) again. SE11's Grove of Reflection (SE11bStandingStoneScript)
+makes the player's shadow this way, then `startcombat player` and `moddisposition player -200`: the forced combat
+(hates-player faction, aggression 1) never takes, the shadow stands at its marker and SE11 160 never comes (runs
+si_19c, si_19d). MEASURED live on the shadow: `IsHostileToActor player` stays 0 with every faction removed and with
+relationship rank -4; it fights the player at once only with aggression 3. So the engine never makes an actor of the
+player's own base hostile to the player, and ForceCombatNow frenzies such an attacker when the target is the player.
+WRONG FIRST THEORY (reverted): taking the copy out of PlayerFaction (0x0DB1) changed nothing.
+
+## Frame fades are rates (2026-11-28)
+<a id="frame-fades-are-rates"></a>
+
+**Code:** `script_convert/poll_motion.py` `scale_frame_fades`, called from `assemble._load_time_facts`.
+
+A TES4 fade steps a float once per FRAME and shows it: `set alpha to alpha - .01` then `SetActorAlpha
+alpha` (Sheogorath leaving the Sacellum after SE07A 200), `saa fader` (SE32 ghosts), `SetScale TestScale`.
+A converted poll runs every 0.1 s at best, so the 100-frame fade (~3 s at 30 fps) took 14+ s real.
+That broke SE08: SE07A 200's fade was still running when the player reached the Fringe, SE08 10 enabled
+Sheogorath, and the fade's own `Disable` at its end disabled him again for good, so SE08 200 could
+never be reached (run si_16a: `SE07SheoMove` 4, Disabled 1 at SE08 100).
+
+The rule: a float variable stepped by a number in a GameMode / ScriptEffectUpdate body, and handed to
+`SetActorAlpha` / `saa` / `SetScale` by a later statement of the same body, steps by
+`step * 30 * TES4_SecondsPassed` (30 = `TES4_FRAME_RATE`, as SpinAxis takes a per-frame step). The fade
+command is the authored indicator: a float stepped once (a say-length padding `sayLength + 4`, a
+`timer + .1`) is not shown by one and stays as written. Oblivion.esm: 9 steps in 7 scripts
+(SESheogorathScript, SE03GnarlScript, SE13JyggylagSCRIPT, SEHaskillScript x2, SE32GhostStagingSCRIPT x2,
+TestSkeletalHoundScript, TestDeadScript).
+
+## evp picks before the script goes on (2026-11-29)
+<a id="evp-picks-before-the-script-goes-on"></a>
+
+**Code:** `script_convert/command_rows.py` rows `evp` / `evaluatepackage` (plain EvaluatePackage).
+
+Oblivion's `evp` picks the actor's package at once, and a running package is re-checked only on
+`evp`, when the actor has none, or when the game HOUR changes (fnv_decomp middlehighprocess.cpp
+`MiddleHighProcess_CheckforNewPackage`, `m_iValueB4 != (int)fGameHour`). Skyrim's Papyrus
+`Actor.EvaluatePackage` (1.6.1170 0x9e81b0) calls `Actor::EvaluatePackage(actor, 0, 0)` at 0x66ccf0,
+which only sets actor +0xE8 bit 16 for the actor's next AI update. Scripts that `evp` and then change
+the variable the picked package tests lose the pick: SE03GnarlScript evaluates the three adventurers
+at `StartMeUp == 5` and sets 6 in the same block (their race packages need 5), and SE03GrommokScript
+sets `SE03A.Keys` 1 and evaluates while Syndelius's package end sets it to 2 (Grommok's Mania package
+needs 1). Measured live: none of them ever ran the package (Go flags 0; Grommok `DoOnce2` 0).
+
+REVERTED (user, 11-29: too broad for one quest's bug). A converted `evp` was briefly
+`TES4Polyfill.EvaluateNow(ref)` (EvaluatePackage, then two `Utility.WaitMenuMode(0.0)` frames). It
+rewrote every evp in every converted script of three games to fix SE03A alone, without a count of the
+sites it changed; `evp` is plain `EvaluatePackage()` again. The pick window stays OPEN and needs a fix
+scoped to the scripts that change a picked package's condition right after evaluating.
+
+## SetScale is clamped (2026-11-29)
+<a id="setscale-is-clamped"></a>
+
+**Code:** `script_convert/command_rows.py` row `setscale`, `emit/commands.py` `scale_limit`,
+`TES4Polyfill.OblivionScale`.
+
+Oblivion.exe's SetScale command (CommandInfo 0xb0fa20, execute 0x5093b0) clamps its argument to
+0.5 .. 2.0 before it calls the reference's SetScale (`fld [0xa379b4]` = 2.0, `fld [0xa3d65c]` = 0.5);
+xOBSE's SetScaleEX exists to get past that limit. Skyrim's SetScale takes any value, and FalloutNV's
+`Cmd_SetScale_Execute` (fnv_decomp) has no clamp, so a TES4 `SetScale x` becomes
+`SetScale(TES4Polyfill.OblivionScale(x))`, and a FO3/FNV one stays plain (`ScriptConverter.fallout_source`).
+
+Found on SE03 chamber one: SE03GnarlScript grows the Gnarl with `SetScale TestScale`, TestScale running
+0.5 .. 8.5, so in Oblivion it stops at 2.0. Ours reached 8.5, taller than the room (surfaces at z
+1137-1193 over a floor at 95), sank to z -167 and held the game at 0.3-1.2x real time (25x before) with
+the job workers in Havok collision. Measured on the kept game: scale 1 / 2 / 4 / 6.5 at its floor spot
+25-28x; 8.5 sank to z 82 and 0.6x, every time; disabled 26x at once.
+
 ## GameMode steps are rates (2026-09-26, confirmed in game)
 <a id="gamemode-steps-are-rates"></a>
 
@@ -2152,6 +2225,23 @@ body at OnEnd breaks it four different ways, each fixed by one helper.
   This was first blamed for the first MQ09 ghost never greeting (run 60b); later
   runs showed MQ09's branch ran and moved it, and the real cause was the
   restraint (next entry).
+  **Frame counters** (`script_convert/remote_adds.py`). Two scripts' GameMode
+  blocks reacting to the same state add in ONE Oblivion frame; converted, they
+  are two separate polls and the owner's pass can read the value in between.
+  SE03A (run si_8a): at the Gnarl's StartMeUp 8 Lewin and Syndelius each add 1
+  to `OrcRoom1` (0 -> 2), and Grommok's talk chain later sets exactly 1, which
+  fires SE03AScript's `OrcRoom1 == 1` block (stage 15, `PackGromExit 1`) once.
+  The quest's 0.5 s pass landing between the two adds fired it early and again
+  at Grommok's 1, after his chamber-one done block had moved him, so he walked
+  back to chamber one. A variable GameMode blocks of 2+ scripts add a plain
+  number to, and that nothing counts down with `GetSecondsPassed` (a timer's
+  padding is not a count), is a frame counter: its add stamps `TES4_addedAt`
+  once per owner pass, and the owner's pass waits until 1 s after it.
+  Oblivion.esm: 7 (Arena combatantsKilled, Damalacath doorsOpen, Dark10
+  assassinsPurified, Dark11 draconisKilled, MS18 monstersKilled, SE03A
+  OrcRoom1, SE11 C2AFlameStatus); the chargen / MQ06 `convTimer` paddings are
+  left alone. si_8b: stage 18 with `PackGromExit` 0 all through.
+  `tests/test_script_frame_counters.py`.
 - <a id="setrestrained-is-restrained"></a>**`setrestrained` is Skyrim's
   `SetRestrained`, and a release hands over its package first.** Measured in
   two new-game runs with per-tick reads of MQ09's first ghost (60a, ghost
@@ -2682,7 +2772,11 @@ to spawn.
   script binds (new game, or the player is already there). OnCellAttach only
   fires when a cell *becomes* attached, so without OnLoad the poll never
   started. That kept Arielle (MG04Restore) standing still: her package waits on
-  `startconv == 1`, which only her GameMode body sets.
+  `startconv == 1`, which only her GameMode body sets. A script with its OnLoad
+  block arms inside that block's event: SEHaskillScript (own OnLoad: ghost,
+  block activation) was summoned by MoveTo into the player's loaded cell, which
+  fires OnLoad and no OnCellAttach, and its fade / send-back poll never ran
+  (run si_9c; Oblivion.esm 117 such scripts, Nehrim 69).
 - **OnInit**, behind the poll gate. OnInit alone is not enough on a placed
   reference because it runs before the 3D exists (that silenced Valen Dreth).
   The gate keeps the anti-storm property: an unconditional OnInit register made
@@ -2781,8 +2875,14 @@ item sits in an inventory. TES4 ran it every frame there.
 
 For a script attached to an inventory item type, the poll body is
 `TES4_PollPass()` and `OnContainerChanged` / `OnEquipped` end by calling
-`TES4_CarriedPasses()`: a pass every update interval while the holder is
-loaded, through `Utility.Wait`, which stands still in menus as GameMode did.
+`TES4_CarriedPasses()`: a pass every update interval while the PLAYER holds
+it, through `Utility.Wait`, which stands still in menus as GameMode did.
+**Only the player.** The first version looped for any holder, so every scripted
+item in an NPC inventory (the Blades' equipment Baurus, Glenroy and Renault carry
+through chargen) kept a stack waking every interval. That load made chargen's
+polls late and broke the main quest's timing: commit bisect 11-27, a9379495
+(which added the loop) quiet 39.2 / 44.2 / 7.0 s, the same commit with the loop
+off 2.2 / 0 / 1.4 (docs/audits/oblivion_quest_runs.md, "commit bisect").
 It calls no native on `Self`; a newer run (the next container change) ends an
 older one through a counter, and it ends when the item leaves for the world
 (no holder). It idles while `OnUpdate` has finished a pass within two
@@ -5081,6 +5181,28 @@ compare against the one the poll tail never updates — so it would never open.
 Papyrus is case-insensitive, so the duplicate declarations compiled and the fault
 would only have shown in game.
 
+<a id="a-slow-pass-keeps-its-time"></a>
+### A slow poll pass keeps its time
+
+**Code:** `script_convert/assemble.py` (`_elapsed_prologue`, `RESUME_GAP`, `_dialogue_gate`).
+
+A real-second poll measures each pass with `Utility.GetCurrentRealTime` (`TES4_SecondsPassed`).
+It used to replace any delta over 2 s with the tick interval, to skip gaps TES4 never counted. But a
+merely LATE pass lost its time too, so every counted timer ran long. Under test pacing that clock is
+the engine's frame clock (frame timer +0x20, the same clock `TESTestGameMs` stamps lines with), which
+runs ~4-25x wall time, so late passes are routine: the Emperor's 3.06 s stage-16 timer took 3, 6, 9 or
+12 passes and the greeting came 5.7, 9.2, 18.2 or 24.8 game s after his line (traced, 11-27;
+`expect quiet <= 6 since seen you` failed on the committed build too).
+
+**Tried and REVERTED (11-27): counting a late pass in full.** It fixed the silence (3/3) but the main
+quest then lost the Emperor's stage-16 line twice ("You ... I've seen you" never spoken): the stage
+fragment's 1.75 s pre-charge (`convTimer` held while `SayLine` waits for the line to begin) now drained
+on late passes, so stage 17's greeting cut the line before it started. The late passes themselves were
+the real fault: a commit bisect traced them to the carried-item loop's VM load
+([carried-gamemode-runs-in-event](#carried-gamemode-runs-in-event)), and with that fixed the 2 s clamp
+passed 3/3 (a9379495 with the loop off). The clamp stays; slow passes are a load problem to fix at its
+source, not a clock to widen.
+
 <a id="a-stage-fragment-runs-before-its-poll"></a>
 ### A stage fragment runs before its quest's poll reads the stage
 
@@ -5560,6 +5682,24 @@ and acted on the wrong actor. The set is derived from the `ref.` rows with an
 empty argument column in `docs/reference/skyrim_commands.md`, intersected with
 `FUNCTION_MAP`; `IsInCombat`'s "Integer" column there is its RETURN type, not a
 parameter.
+
+### A ref tested against a marker stays an ObjectReference
+<a id="ref-tested-against-a-marker"></a>
+
+A `ref` the body ALSO tests for identity against a placed non-actor reference (a
+REFR, not an ACHR / ACRE; `x == SomeMarker`, `x.GetIsReference SomeMarker`)
+holds non-actors by the script's own design, so it is never promoted to `Actor`,
+whatever actor calls it carries. Comparisons with NPC references do not count:
+SEHerdirScript's `TargetRef == SEKithlanRef` keeps TargetRef an Actor, which
+SE05QuestScript's `HerdirTarget = SEHerdirRef.TargetRef` needs. Those calls get the `(x as Actor)` cast at the call site, which gives
+`None` for a non-actor, as TES4's `GetInFaction` on a marker gives 0.
+SEObeliskNewSCRIPT is the case that showed it. `set myActivator to GetActionRef`
+is followed by `myActivator.GetInFaction SEOrderPriestFaction` and then
+`myActivator.GetIsReference SEObeliskTurnOn`, a marker (base 0x3B) that scripts
+pass as the activator to switch an obelisk on. Promoted, the
+`myActivator = akActionRef as Actor` gave `None` for the marker, so the turn-on
+branch never ran. SE13's second obelisk then stayed destroyed by its OnLoad, and
+activating it did nothing (si_21d).
 
 
 ## script_convert: measurements and failure modes
@@ -6700,6 +6840,14 @@ TES4 result script to run; it reveals AddTopic unlock globals; it opens a
 service (barter/training) menu; or its topic is script-driven, so SayLine needs
 the Begin/End hooks.
 
+<a id="sayto-comma"></a>**`SayTo Target, Topic` counts too (2026-11-28).** TES4 allows a comma after SayTo's
+target, and the scanner (`pipeline._TES4_SAY_RE`) only accepted a space, so such topics were not script-driven
+and their result-less lines got no hooks. SayLine then never saw them begin and returned 0. Sheogorath's three
+SE11 farewells (`set Timer to Sayto SESheogorathREF, SE11SheogorathFarewell1`) broke on this: line 1 played with
+a 0 timer, lines 2 and 3 were asked over it and refused, and line 3's result (`SE11SheogorathTransform`) never
+ran, so SE11 10 never came (run si_19a, twice). Oblivion.esm: 267 -> 276 topics, none lost (the three farewells,
+ChargenTaunt2, FGD02Insults, MS18OdiilTalk01-04).
+
 ### <a id="poll-interval"></a>The OnUpdate poll interval
 
 **Code:** `script_convert/poll_interval.py`, read by `assemble.poll`,
@@ -7124,7 +7272,11 @@ counting both, Oblivion.esm has 307 blocks, 86 of them conditional on a package 
 
 A block on a TES4 Travel or Escort that is not Once Per Day (which ends the package for the day in
 Oblivion) and whose body is only condition tests now runs as `TES4_OnPackageDoneBody`; `OnPackageEnd`
-calls it, then calls it again every 0.1 s while the actor is alive and still on that package. An
+calls it, then calls it again every 0.1 s while the actor is alive and still on that package. Only one
+such loop runs per script (`TES4_DoneLoop`): Skyrim can send `OnPackageEnd` for one package thousands of
+times (SE03 run si_7b: 3,061 queued events for Grommok's leg package), and a loop per event starved the
+VM until the Gnarl's poll ran once every 20-40 s instead of every 0.65 s. A later event for the package
+already repeating runs the body once; a loop ends when another package takes it over. An
 unconditional body did all its work on the first run, and repeating it would only re-send work such as
 a `SetStage` (each converted SetStage re-checks the quest's aliases, where Oblivion's repeat of a done
 stage did nothing). Other package types redo their work before they complete again in Oblivion, so
@@ -7183,6 +7335,16 @@ the stage's result may read what they write. Running it at Begin is Oblivion's t
 run the INFO's Begin script as the line starts, and the exporter maps TES4's one result script to that Begin script
 ([tes4_export_falloutnv.md](tes4_export_falloutnv.md#info-end-script)). Oblivion.esm: 35 fragments change (temp/run59/
 tif_diff.txt). Test: `test_a_stage_set_its_choice_tests_moves_to_begin`.
+
+**Topics the line adds count as well** (11-28, se02_jayred_lead in full runs full1 / full3b). Jayred's Gatekeeper
+answer (0008E4C8) adds "Gardens of Flesh and Bone" (Add-Topics list `AddTopic[0]` = SE02Gardens) and ends with
+`set SE02.JayredGardens to 1`. The Gardens lines need that variable (`GetQuestVariable SE02 JayredGardens == 1`) as
+well as the unlock gate. The write ran last in OnEnd, after Skyrim had filled the topic list, so the topic was
+missing; with OnEnd delayed 2 s it was missing 3 of 3 (tes5_import_dialogue.md#a-line-unlocks-at-its-start).
+An Add-Topics target's tested QUEST VARIABLES now enter the set like a choice's. Its gate still opens in OnEnd,
+so the topic is not listed while the line plays. Its stage tests do not: with them, 27 more fragments moved a
+SetStage to Begin, four of them in the verified main quest (Charactergen 74, the assassin attack at the Emperor's
+amulet line; MQ05 75; MQ06 100; MQ09 10), and no measured failure asks for that.
 
 ## <a id="essential-death-reload"></a>EssentialDeathReload is a game over
 

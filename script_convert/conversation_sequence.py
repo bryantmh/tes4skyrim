@@ -156,9 +156,9 @@ def _quest_var_tests(rec: dict, script_vars: dict, names: dict) -> set:
 
 
 def choice_tested_vars(infos: list, script_vars: dict, names: dict) -> dict:
-    """INFO fid24 -> the quest variables and stages its choices' lines test, for each INFO with choices.
+    """INFO fid24 -> what the lines of the topics it offers test: its choices' variables and stages, its Add-Topics' variables.
 
-    A choice names a topic; what it tests is what any of that topic's INFOs test.
+    A choice or an added topic names a topic; what it tests is what any of that topic's INFOs test.
     See: docs/commentary/script_convert.md#choice-gate-writes-run-at-begin
     """
     tests = {}
@@ -168,11 +168,16 @@ def choice_tested_vars(infos: list, script_vars: dict, names: dict) -> dict:
             tests.setdefault(topic, set()).update(_quest_var_tests(rec, script_vars, names))
     out = {}
     for rec in infos:
-        choices = [rec[k] for k in rec if k.startswith('Choice[') and rec[k]]
-        tested = set().union(*(tests.get(int(c, 16) & 0xFFFFFF, set()) for c in choices)) if choices else set()
+        tested = _offered_tests(rec, 'Choice[', tests) | {
+            k for k in _offered_tests(rec, 'AddTopic[', tests) if not k.startswith(_STAGE_KEY)}
         if tested:
             out[int(rec['FormID'], 16) & 0xFFFFFF] = tested
     return out
+
+
+def _offered_tests(rec: dict, prefix: str, tests: dict) -> set:
+    """What the lines of the topics `rec` names under `prefix` (`Choice[` / `AddTopic[`) test."""
+    return set().union(*(tests.get(int(rec[k], 16) & 0xFFFFFF, set()) for k in rec if k.startswith(prefix) and rec[k]))
 
 
 def _written_name(line: str, tested) -> str:

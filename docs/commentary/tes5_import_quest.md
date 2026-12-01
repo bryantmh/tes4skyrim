@@ -1982,6 +1982,11 @@ A reference-typed property naming an actor BASE means the placed instance
 it and the property reads None. The SCRO's base is rebound to its one placed
 ref, which also binds names the SCROs missed.
 
+A declared name that no SCRO names binds by its EditorID through the INFO path's
+`bind_script_properties`. `pme Z003` names an effect CODE, and the converter
+plays that effect's shader (`effectEnchantConjuration`), which is in no SCRO, so
+SE13 stage 20's and MS10's `Play()` read None (si_21d).
+
 ### <a id="quest-priority-arbitration"></a>Quest priority is the dialogue arbitrator
 
 Oblivion picks the first passing INFO in QUEST PRIORITY order (highest first),

@@ -23,6 +23,7 @@ from ..base.conditions import (CTDA_OR, CTDA_RUN_ON_TARGET,
                                 convert_ctda,
                                 convert_ctda_list_with_strings,
                                 convert_script_var_ctda)
+from .converter import bind_script_properties
 from .objective_text import short_objective
 from ..packages.hosts import host_record
 from .quest_falloutnv import authored_objectives, has_authored_objectives
@@ -635,6 +636,7 @@ def _quest_vmad_properties(rec, edid, fid_to_edid, well_known_props,
             prop_vals[name] = fid
     if xref is not None:
         _bind_placed_references(prop_vals, declared, xref)
+        _bind_unnamed(prop_vals, declared, xref, well_known_props)
     if unlock_plan and unlock_globals:
         ql = edid.lower()
         for (qkey, _stage), gnames in unlock_plan['stage_reveals'].items():
@@ -644,6 +646,16 @@ def _quest_vmad_properties(rec, edid, fid_to_edid, well_known_props,
                 if n in unlock_globals:
                     prop_vals[n] = unlock_globals[n]
     return prop_vals
+
+
+def _bind_unnamed(prop_vals: dict, declared: dict, xref, well_known_props) -> None:
+    """Bind each declared property no SCRO named (a `pme` effect's shader) by its EditorID, as INFO scripts do.
+
+    See: docs/commentary/tes5_import_quest.md#vmad-property-binding
+    """
+    have = {k.lower() for k in prop_vals}
+    missing = {n: t for n, t in declared.items() if n.lower() not in have}
+    prop_vals.update(bind_script_properties(missing, xref, well_known_props))
 
 
 def _drop_case_variants(prop_vals: dict, name: str) -> None:

@@ -59,6 +59,7 @@ from script_convert.commands_falloutnv import set_objective_mirrors
 from .actors.combat_approach import create_combat_approach
 from .actors.combat_style import create_combat_styles
 from .actors.confidence import create_confidence_records
+from .actors.leveled_actors import plan_spawned_shells
 from .actors.misc_stats import create_misc_stat_globals
 from .actors import npc_face_morrowind
 from .actors.stat_factions import create_stat_factions
@@ -1310,6 +1311,7 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     place_npc_markers(by_type, writer, st.num_tes4_masters)
     write_idle_table(st.output_path)
     lists = _prescan_forced_lists(ctx, writer) if any(by_type.get(sig) for sig in _PACKAGE_READERS) else ({}, False)
+    plan_spawned_shells(by_type, writer)
     _scpt_master_export = _prescan_script_plans(by_type, ctx, st.xref,
                                                 st.fid_to_edid, export_dir,
                                                 _step_done)

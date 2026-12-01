@@ -103,17 +103,20 @@ until 1800 GetStage SE06 >= 100
 bye if open
 end
 
-# The Saints go through the main-passage door (SE06DoorExteriorToMainPassageRef, an ExRuinsGate01 in the exterior, unlocked by
-# stage 100) into XPCylarne01. The player follows Kaneh as Baurus's escort is followed in oblivion_main, then takes the
-# door as a player does. SE06SCRIPT (stage 100, GSDeployment 0) sets SE06Battle 5 when Kaneh is in XPCylarne01 within 750 of the
-# player; SE06Battle 5 sets SE06 105 (Kaneh and Mirel evp, and Kaneh says the attack shout again; fQuestDelayTime 5).
+# The Saints go through the main-passage gate (SE06DoorExteriorToMainPassageRef, an ExRuinsGate01 with no teleport, unlocked
+# by stage 100), up the entrance ramp and through the load door SE06DoorExteriorToDespairRef (locked 100, SE06CylarneKey) into
+# XPCylarne01. The player follows Kaneh, then takes that door with the key the warden gave them. SE06SCRIPT (stage 100,
+# GSDeployment 0) sets SE06Battle 5 when Kaneh is in XPCylarne01 within 750 of the player (or SE06 70 done); SE06Battle 5
+# sets SE06 105 (Kaneh and Mirel evp, and Kaneh says the attack shout again; fQuestDelayTime 5).
 case se06_enter_passage
 defend SEKanehREF
 follow SEKanehREF
-until 3600 SEKanehREF.GetDistance SE06DoorExteriorToMainPassageRef < 500 || SEKanehREF.GetInCell XPCylarne01 == 1
-activate SE06DoorExteriorToMainPassageRef
 until 3600 SEKanehREF.GetInCell XPCylarne01 == 1
 follow
+run
+player.moveto SE06DoorExteriorToDespairRef
+wait 60
+activate SE06DoorExteriorToDespairRef
 until 3600 GetStage SE06Battle >= 5
 until 600 GetStage SE06 >= 105
 end
@@ -121,7 +124,8 @@ end
 # The Saints fight their way west. SE06TrigZoneGSEnablePathgridSCRIPT (trigger zones SE06PathgridTrigger01A, 01B, 01C) sets
 # SE06Battle 20 when a Saint is past the first ambush room. Kaneh then stops (the gate SE06NewLockedGate01REF is closed;
 # the player cannot pass either) and her greeting (INFO 00043CD1, "Those traps up ahead will cut my Aureals to pieces!", needs
-# SE06Battle 20 done, 25 and 30 not, SE06 100 .. 129; goodbye, SAYONCE: setstage 124) asks for the gate to be opened. The
+# SE06Battle 20 done, 25 and 30 not, SE06 100 .. 129; goodbye, SAYONCE: setstage 124) asks for the gate to be opened; she
+# force-greets the player with it (si_12a), so the player only comes up to her. The
 # gate opens by its linked button (RuinsButtonDementia02, 00050E19 at -1904 -688, 205 from the gate; the ref's link is not in the
 # export, so this is the button nearest to SE06NewLockedGate01REF). SE06RuinsGateClosedSCRIPT sets SE06Battle 28 when
 # SE06NewLockedGate01REF is activated by its parent with SE06Battle 5 done; 28 sets SE06 125 and SE06Battle 30 (the Saints
@@ -129,9 +133,9 @@ end
 case se06_gate
 defend SEKanehREF
 until 3600 GetStage SE06Battle >= 20
-talk SEKanehREF
-until 300 GetStage SE06 >= 124
-bye if open
+approach SEKanehREF
+until 1800 GetStage SE06 >= 124
+until 600 GetGlobalValue TES4DialogueOpen == 0
 activate 00050E19
 until 600 GetStage SE06Battle >= 28
 until 300 GetStage SE06 >= 125
@@ -141,13 +145,41 @@ end
 # The battle: the player fights beside the Saints (`defend`). SE06Battle 50 and 90 follow the Saints through SE06PathgridTrigger01B
 # and 01C, SE06TrigZoneGoldenSaintsReachAltarSCRIPT sets SE06Battle 200 when a Saint reaches the altar (the Dark Seducers
 # counterattack there). Kaneh's or Ulfri's death sets 120 (a journal line only); every Dark Seducer killed counts in
-# SE06.DeadSeducers; 140 comes at 18. Ulfri, Stela and the wardens are all among them.
+# SE06.DeadSeducers; 140 comes at 18. Ulfri, Stela and the wardens are all among them. The altar trigger is in its own cell
+# (XPCylarne01Altar) and fires only while that cell is loaded, so the player keeps with Kaneh through its door (si_12b: the
+# Saints walked there with the player 3,000 behind in XPCylarne01, and 200 never came). Her way to the altar leaves
+# XPCylarne01 by the Despair door and comes back in through the exterior (si_12d), so the player joins her once she is
+# in the altar cell (`follow` does not cross a load door), and again if she was only passing through. The 18th Dark Seducer, the archer
+# SE06DarkSeducerMissileHoldPosition05REF, holds the side passage (XPCylarne02), which the main-passage battle never
+# reaches: the player goes and kills her (si_12e: 17 of 18 dead after 200).
 case se06_battle
 defend SEKanehREF
+follow SEKanehREF
 until 9000 GetStage SE06Battle >= 90
+follow
+until 9000 SEKanehREF.GetInCell XPCylarne01Altar == 1 || GetStage SE06Battle >= 200
+approach SEKanehREF
+until 1800 GetStage SE06Battle >= 200 || SEKanehREF.GetInSameCell player == 0
+until 9000 SEKanehREF.GetInCell XPCylarne01Altar == 1 || GetStage SE06Battle >= 200
+approach SEKanehREF
 until 9000 GetStage SE06Battle >= 200
+run
+player.moveto SE06DarkSeducerMissileHoldPosition05REF
+wait 60
+run
+SE06DarkSeducerMissileHoldPosition05REF.kill
 until 9000 GetStage SE06 >= 140
 until 300 GetStage SE06Battle >= 200
+approach SEKanehREF
+until 1800 GetStage SE06 >= 150
+bye if open
+follow SEKanehREF
+until 3600 GetStage SE06 >= 160
+until 600 GetStage SE06 >= 162
+until 900 SEKanehREF.GetDead == 1
+until 1800 GetStage SE06 >= 170
+until 300 GetStage SE06 >= 180
+follow
 end
 
 # Kaneh at 140: her greeting (INFO 000131A8, "Victory is ours! I have already selected a candidate for the honor of...", needs
@@ -157,29 +189,20 @@ end
 # its OnPackageEnd (SEKanehSCRIPT) sets 160, 2.8 s later 162 (SE06FlameDespairREF.FlameOn 1), a second later she dies (kill);
 # SE06FlameDementiaScript then plays the flame animation, and 4 s of its timers later sets 170 (stage 130 not done = a Golden
 # Saint victory), which disables Kaneh and sets 180 (SE06FlameOfAgnonRef enabled, SEObelisks 55). Kaneh and the flame run only
-# while their cell is loaded, so the player follows her.
-case se06_kaneh_sacrifice
-talk SEKanehREF
-ask "What are you going to do?"
-ask "Thanks for your help."
-until 300 GetStage SE06 >= 150
-follow SEKanehREF
-until 3600 GetStage SE06 >= 160
-until 600 GetStage SE06 >= 162
-until 900 SEKanehREF.GetDead == 1
-until 1800 GetStage SE06 >= 170
-until 300 GetStage SE06 >= 180
-end
+# while their cell is loaded, so the player follows her. All of this runs without the player (her greeting sets 150 by
+# itself), so it is the END of se06_battle: a checkpoint at 140 woke up at 180 (si_12h).
 
 # The Flame of Agnon burns in the courtyard outside (SE06FlameOfAgnonRef, enabled by 180, at -38153 69912 1457). The player
 # comes out of the ruins (a moveto to the journal marker stands in for the walk through the passage and its doors) and walks
 # into the flame: SE06FlameOfAgnonSCRIPT (onTrigger player) adds the spell SE06FlameOfAgnonSpell and 4 s later sets 190 (the
 # key stops being a quest object; Sheogorath is moved to the Sacellum, ghosted).
+# The flame's trigger reaches the ground under it (the light at z 1457 sits over a 1387 tower top); `walk` arrives within
+# 128, so it walks to a ground point past the flame (si_12i: walking to the flame stopped 376 away, nothing fired).
 case se06_flame
 run
 player.moveto SE06CylarnJournalMarkerREF
 wait 120
-walk SE06FlameOfAgnonRef
+walk -38153 70000 1088
 until 900 GetStage SE06 >= 190
 end
 
@@ -188,22 +211,33 @@ end
 # "I was leaning towards Dementia..." (INFO 000400E4, a plain answer), "I'll light the Great Torch for you." (INFO 000400E3,
 # goodbye: setstage 198, SE06.SheoMove 2, SE06.maniaGateVAR 1 which plays SE06TorchGateManiaRef forward and sets 2, the player's
 # Court of Madness rank 4) and "Let me think about it." The Mania trigger (SE06TrigZoneGreatTorchMania, 00018DE7 at -746 533
-# 69) is walked into, not placed in: SE06GreatFlameManiaSCRIPT (the player has the Flame spell) enables
+# 69) fires for a player placed in it (measured live): SE06GreatFlameManiaSCRIPT (the player has the Flame spell) enables
 # SE06FlameManiaSacellumREF, takes the spell, disables controls and wakes Sheogorath if SE13 < 100, and 4 s later sets 200 (a
 # GetStage SE06 test still reads 200 after stopquest). 200 sets SE07 5.
+# The optional "I was leaning towards Dementia..." is offered only by greetings, so the importer promotes it to a top-level
+# topic and drops it from the greeting's choices (tes5_import_dialogue.md#branches-views-topic-ownership); the case takes
+# the Mania torch directly (si_12j). After 198 Arctus keeps catching the player: SE06ArctusGreetPlayer (TES4 Ambush on the
+# player, 000400E6) stays valid at 190..199 until his own stage 195, which the Mania choice never sets, and his greetings at
+# 198 are only generic (menu: Rumors; si_12l, si_12m). Converted force greets now rest fAIGreetingTimer (20 s) after their
+# conversation, as Oblivion (tes5_import_package.md#a-force-greet-rests-after-its-greeting). At test pace the walk step's
+# 30-tick camera settle alone is ~26 game s, so a walk is always caught by his next greeting (si_13a, si_13b): the player
+# leaves the conversation and is placed in the trigger, standing in for a player running there inside the 20 s.
 case se06_torch
 run
 player.moveto SEDerveninRef
 wait 120
 approach SEDerveninRef
 talk SEDerveninRef
-ask "I was leaning towards Dementia..."
 ask "I'll light the Great Torch for you."
 until 300 GetStage SE06 >= 196
 until 300 GetStage SE06 >= 198
 bye if open
 until 900 SE06.maniaGateVAR == 2
-walk 00018DE7
+hear 900 SEArctusRef disappointed in your choice
+bye if open
+wait 1
+run
+player.moveto 00018DE7
 until 900 SE06FlameManiaSacellumREF.GetDisabled == 0
 until 900 GetStage SE06 >= 200
 until 900 GetStage SE07 >= 5

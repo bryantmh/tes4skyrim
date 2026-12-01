@@ -1,0 +1,118 @@
+# SE10 Retaking the Stronghold, Dementia side = Brellach (DRAFT, never run; follows 0900 se09_sheogorath). SE09 200
+# sets SE10 3 (state 2 for SE07A, messenger SE10SaintRef enabled, controls off); SE10MessengerScript runs the
+# messenger / Sheogorath exchange in the throne room and sets 4. Sheogorath's greeting (00081A53) offers "Why hasn't
+# Jyggalag attacked himself?" -> "When will it happen?" / "Can we stop it?" (each ConvoVAR + 1) -> "What do we do
+# now?" (ConvoVAR >= 2, 5). The messenger's "Who are you?" -> 15. Issmi outside Brellach: "What kind of opposition is
+# there?" -> "Right, let's go." (25). Staada's barrier in XPBrellach02 breaks to SE10BrellachCellChimeRef
+# (SE10BarrierChimeScript at 25); her greeting offers "I am the Duke of Dementia." -> "What happened here?" -> "What
+# Wellspring? What do you mean?" (35); her death sets 45 (SEStaadaScript); the stage trigger in XPBrellach05 -> 53;
+# all four chimes ringing at once break the capstone (SE10CapstoneScript, 54, 55); her 55 greeting -> "What happens
+# now?" -> "What about Thadon?" -> "Then I shall take my leave." (200).
+
+# The messenger in the throne room, then Sheogorath's talk about the Greymarch, then the messenger's errand.
+case se10_messenger
+until 3600 GetStage SE10 >= 4
+approach SESheogorathRef
+talk SESheogorathRef
+ask "Why hasn't Jyggalag attacked himself?"
+ask "When will it happen?"
+ask "Can we stop it?"
+ask "What do we do now?"
+until 300 GetStage SE10 >= 5
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+approach SE10SaintRef
+talk SE10SaintRef
+ask "Who are you?"
+until 300 GetStage SE10 >= 15
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# Issmi waits outside Brellach.
+case se10_issmi
+run
+player.moveto SE10BrellachDoorRef
+wait 60
+approach SEIssmiRef
+talk SEIssmiRef
+ask "What kind of opposition is there?"
+ask "Where is Staada now?"
+ask "Right, let's go."
+until 300 GetStage SE10 >= 25
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# Into Brellach: ring the chime that breaks Staada's barrier, then her questions (35).
+case se10_staada
+run
+player.moveto SE10BrellachCellChimeRef
+wait 60
+defend
+activate SE10BrellachCellChimeRef
+wait 300
+approach SEStaadaRef
+talk SEStaadaRef
+ask "I am the Duke of Dementia."
+ask "What happened here?"
+ask "What Wellspring? What do you mean?"
+until 300 GetStage SE10 >= 35
+bye if open
+wait 120
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# Staada follows the player ("I will follow your lead") through Brellach02to04bREF; once she and the player are both
+# in XPBrellach04 the Order trap kills the saints (SEStaadaScript: SE10.killtime), her "No! The Wellspring!" line
+# kills her and sets 45.
+case se10_staada_falls
+run
+player.moveto Brellach02to04bREF
+wait 60
+activate Brellach02to04bREF
+until 1800 SEStaadaRef.GetInCell XPBrellach04 == 1
+approach SEStaadaRef
+wait 120
+activate SEStaadaRef
+until 900 GetStage SE10 >= 45
+end
+
+# The Wellspring: through the stage trigger (53), then all four chimes ring together (55).
+case se10_wellspring
+run
+player.moveto SE10BrellachStageTriggerRef
+wait 60
+defend
+until 900 GetStage SE10 >= 53
+activate SE10BrellachChime1Ref
+activate SE10BrellachChime2Ref
+activate SE10BrellachChime3Ref
+activate SE10BrellachChime4Ref
+until 1800 GetStage SE10 >= 54
+# 55 needs the five knights round the capstone dead (SE10LLKnightOfOrder100, SE10QuestScript KnightsDead >= 5).
+run
+0001D914.kill
+run
+0001D911.kill
+run
+0001D906.kill
+run
+0001D8FA.kill
+run
+0001D8EE.kill
+until 3600 GetStage SE10 >= 55
+end
+
+# Staada, raised again by the Wellspring, thanks the player (200).
+case se10_report
+wait 120
+approach SEStaadaRef
+talk SEStaadaRef
+ask "What happens now?"
+ask "What about Thadon?"
+ask "Then I shall take my leave."
+until 300 GetStage SE10 >= 200
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end

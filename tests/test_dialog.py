@@ -2272,6 +2272,22 @@ class TestQuestFragmentPropertiesAllBind:
         assert self._resolve(set()) == {}
         assert self._resolve(None) == {}
 
+    def test_a_declared_name_no_scro_names_binds_by_editor_id(self):
+        """`pme Z003` plays effectEnchantConjuration, which no SCRO lists; a SCRO-bound name keeps its value.
+
+        See: docs/commentary/tes5_import_quest.md#vmad-property-binding
+        """
+        from script_convert.cross_ref import CrossRefGraph
+        from tes5_import.dialogue.quest import _bind_unnamed
+        xref = CrossRefGraph()
+        xref.edid_to_formid['effectenchantconjuration'] = '0001AAAA'
+        xref.record_type['0001AAAA'] = 'EFSH'
+        props = {'SE13Obelisk2Ref': 0x01015645}
+        _bind_unnamed(props, {'effectEnchantConjuration': 'EffectShader', 'se13obelisk2ref': 'ObjectReference'},
+                      xref, {})
+        assert props['SE13Obelisk2Ref'] == 0x01015645 and 'se13obelisk2ref' not in props
+        assert props['effectEnchantConjuration'] & 0xFFFFFF == 0x01AAAA
+
 
 # ---------------------------------------------------------------------------
 # NPC-to-NPC conversation chains (npc_conversations.py)
@@ -2788,6 +2804,18 @@ class TestSpeakAsScenes:
             orig, owner = groups._topic_owner(dial, 0x01F0FFFF, True)
             assert (orig, owner) == (0x0101E641, speak_as.scene_quest_fid())
             assert groups._topic_owner(dial, 0x01F0FFFF, False)[1] == 0x0101E641
+        finally:
+            set_formid_index_offset(0)
+
+    def test_topic_whose_lines_all_name_another_quest_is_owned_by_it(self):
+        """SE04XedilianChoice lists SE04, its only line is SE04Shell's: SE04Shell owns it, SE04 never starts in time."""
+        from tes5_import.dialogue import groups
+        set_formid_index_offset(1)
+        try:
+            dial = {'FormID': '00044F50', 'Quest[0]': '00012105', 'QuestCount': '1'}
+            lines = [{'FormID': '00044F52', 'QSTI.Quest': '0004A755'}]
+            assert groups._topic_owner(dial, 0x01F0FFFF, False, lines) == (0x0104A755, 0x0104A755)
+            assert groups._topic_owner(dial, 0x01F0FFFF, False)[1] == 0x01012105
         finally:
             set_formid_index_offset(0)
 

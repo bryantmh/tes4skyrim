@@ -128,7 +128,10 @@ case mq05_gwinas
 run
 player.moveto GwinasRef
 wait 120
-approach GwinasRef
+# He walks between his meals (aaaEat* radius 2048): the player keeps up with him, stops, then talks (`talk`
+# walks up again if he moved on). A follow move while the talk opens closes it (mq_final8: menu shut after 10 ticks).
+follow GwinasRef
+follow
 talk GwinasRef
 ask "Commentaries, Volume Three"
 ask "Tell me about the Mythic Dawn cult."

@@ -703,6 +703,7 @@ never dropped a line (29t), so the trace changes the timing it would have shown.
 The same runs found the lifted stage advance guarded `GetStage() < N` where the quest already
 stood past N ([script_convert.md](script_convert.md#stage-advances-survive)).
 
+
 ---
 
 ## The NPC-to-NPC conversation scheduler
@@ -1723,6 +1724,41 @@ A choice link to a gated topic also reveals it: in Oblivion, offering a choice
 makes the target reachable regardless of its added state, and once taken it stays
 known. Speaking a line of topic T already requires T unlocked, so self-reveals
 are meaningless and would only bloat the fragment count.
+
+### <a id="a-line-unlocks-at-its-start"></a>Unlocks stay in OnEnd (moving them to OnBegin was reverted)
+
+**REVERTED, 11-28.** The move below changed 5,809 INFO fragments. It broke the
+verified main quest: mq05_phintias stopped in mq_final5 because the answer to "I
+need volumes 3 and 4." listed "Gwinas" while its three responses still played.
+The next topic, clicked mid-line, was lost, so stage 60 never came. A line's
+reveals stay in its OnEnd fragment, each `TES4Polyfill.AddTopic` in turn.
+
+**REMOVED, 11-30: setting the gates first in OnEnd** (5,812 INFO fragments). It did
+not cure the case it was built for; the variable write the topic tests did
+(script_convert.md#choice-gate-writes-run-at-begin). Without it se02_jayred_lead passed
+6 of 6, mq05_phintias .. mq05_gwinas 3 of 3, and a new-game main quest 94 of 95
+(the one stop is not a topic). What it had measured, on instance 3
+(temp/si/jayred, se02_jayred_lead from its checkpoint, Jayred's fragment traced on
+the instance only):
+
+- plain: the unlock landed 0.27, 0.94 and 0.32 s after OnEnd began, and the case
+  passed 3 of 3;
+- the same fragment with 2 s added before its unlocks: they landed 2.5, 3.6 and
+  2.6 s after, and the case failed 3 of 3, with the full run's topic list.
+
+So Skyrim fills the list once, shortly after the line, and an unlock that misses
+it is gone until the next conversation. The time went on the unlocks themselves:
+each `TES4Polyfill.AddTopic` sets its global and then sends a mod event, three in
+a row for Jayred.
+
+What the reverted change did: a line's own reveals (`TES4Polyfill.AddTopic` on
+its unlock globals) ran in its OnBegin fragment, not OnEnd. Skyrim builds the open conversation's topic list as
+the line ends, before a late OnEnd runs. With the unlocks in OnEnd, the topic a
+line adds was missing until the next conversation. Oblivion lists it at once.
+Seen at SE02: Jayred's Gatekeeper answer (INFO 0008E4C8) adds "Gardens of Flesh
+and Bone". In full run full1 the topic was not listed after both lines were
+heard, although its global read 1 a moment later. Run 51a showed the same race
+for choice-tested writes (script_convert.md#choice-gate-writes-run-at-begin).
 
 ### Bark-revealed topics are not gated
 

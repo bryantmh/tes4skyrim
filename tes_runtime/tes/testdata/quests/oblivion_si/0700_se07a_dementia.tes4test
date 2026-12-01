@@ -1,0 +1,134 @@
+# SE07A Ritual of Accession, Dementia (DRAFT, never run; follows 0600 se07_choose).
+# Stage triggers (SE07AScript): CourtTalk 1 -> 15, 2 -> 20 (each courtier's help topic adds 1); the player within 200
+# of SE07AAlasonMarker -> 22; within 512 of SE07ASylBed -> Kithlan moved to the chambers (AlasonMove 1), whose
+# greeting "Don't be fooled, the Ritual isn't over." (INFO 00013FFA) sets 25; within 300 of SE07DementiaSecretDoorRef
+# -> 28; Syl's OnDeath gives her the heart (30), the heart's OnAdd to the player -> 35; the altar (REFR 000726DA,
+# SE07AltarDementia) or Arctus's 35 greeting -> 40; Sheogorath's 45 greeting -> "If you say so." -> "And the
+# Fringe?" -> 200.
+
+# "Syl" from any Citizen of New Sheoth but Bolwing (INFO 00013A68 sets 10): Arctus at worship.
+case se07a_ask_syl
+run
+set gamehour to 10.2
+player.moveto SEArctusRef
+wait 120
+approach SEArctusRef
+talk SEArctusRef
+ask "Syl"
+until 300 GetStage SE07A >= 10
+bye if open
+end
+
+# The court: Kithlan's "Replaced" -> "Can you get me close to her?" (the Dementia key, 15), then Anya's "Replaced" ->
+# "I need to get close to her." (20; she clears the bedroom guards). "Replaced" is added by each one's "Syl" answer, and
+# its helpful answer needs GetDisposition >= 60 (Kithlan 32, Anya 40 here; si_13d): the player persuades through the
+# "Persuasion" topic (Morrowind's persuasion window over Skyrim's dialogue), as a player would -- always the
+# 1000-gold bribe: Admire can fail and makes the case flaky (user 11-28). The gold is the player's purse.
+case se07a_court
+run
+player.additem #0000000F 10000
+player.moveto SEKithlanRef
+wait 120
+approach SEKithlanRef
+talk SEKithlanRef
+ask "Persuasion"
+pick Bribe 1000 Gold
+ask "Persuasion"
+pick Bribe 1000 Gold
+ask "Persuasion"
+pick Bribe 1000 Gold
+ask "Persuasion"
+pick Bribe 1000 Gold
+until 300 SEKithlanRef.GetFactionRank TES4DispositionFaction >= 60
+ask "Syl"
+ask "Replaced"
+ask "Can you get me close to her?"
+until 300 GetStage SE07A >= 15
+until 600 GetGlobalValue TES4DialogueOpen == 0
+run
+player.moveto SEAnyaHerrickRef
+wait 120
+approach SEAnyaHerrickRef
+talk SEAnyaHerrickRef
+ask "Persuasion"
+pick Bribe 1000 Gold
+ask "Persuasion"
+pick Bribe 1000 Gold
+ask "Persuasion"
+pick Bribe 1000 Gold
+ask "Persuasion"
+pick Bribe 1000 Gold
+until 300 SEAnyaHerrickRef.GetFactionRank TES4DispositionFaction >= 60
+ask "Syl"
+ask "Replaced"
+ask "I need to get close to her."
+until 300 GetStage SE07A >= 20
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# The chambers (22), the decoy in Syl's bed and Kithlan's warning (25).
+case se07a_chambers
+run
+player.moveto SE07AAlasonMarker
+until 600 GetStage SE07A >= 22
+run
+player.moveto SE07ASylBed
+until 1800 SE07A.AlasonMove >= 1
+hear 1800 SEKithlanRef Don't be fooled
+until 600 GetStage SE07A >= 25
+bye if open
+end
+
+# The escape tunnel (28) and Syl (30, 35). The secret door's base (PalaceAlcoveBlock02) carries
+# SE07DementiaSwitchSCRIPT itself (the base SE07DementiaSwitch is never placed): from SE07A 25 the player's
+# activation slides it open, and the tunnel is the ladder door SE07AEscapeTunnelDoorRef behind it, into
+# Xirethard; Syl waits in Xirethard, Depths (SE07AWaitAtAmbush at SE07ASylMarker), through Xirethard01to02REF.
+case se07a_syl
+run
+player.moveto SE07DementiaSecretDoorRef
+until 600 GetStage SE07A >= 28
+activate SE07DementiaSecretDoorRef
+wait 120
+activate SE07AEscapeTunnelDoorRef
+until 600 player.GetInCell XPXirethard01 == 1
+run
+player.moveto Xirethard01to02REF
+wait 30
+activate Xirethard01to02REF
+until 600 player.GetInCell XPXirethard02 == 1
+approach SESylRef
+until 300 SESylRef.GetDistance player < 1500
+run
+SESylRef.kill
+until 300 SESylRef.GetDead == 1
+until 300 GetStage SE07A >= 30
+run
+SESylRef.RemoveAllItems player
+until 300 GetStage SE07A >= 35
+end
+
+# The altar (40): SE07AltarManiaRef in SENSSacellumArdenSul (SE07AltarScript; the same script's Dementia copy
+# 000726DA sits in SENSSacellumArdenSulNormalclutter, a doorless cell no player reaches), then Arctus's proclamation (40, not a goodbye: the
+# player leaves it). Sheogorath's goodbye greeting "You've done it!" sets ThadonMove 1, which starts his scene with
+# Thadon (`activate`: a goodbye greeting opens no conversation to talk in); Thadon leaving ends it (45,
+# SEThadonScript OnPackageEnd SE07AExitsSacellum), and Sheogorath's next greeting offers "If you say so." (200).
+case se07a_altar
+run
+player.moveto SE07AltarManiaRef
+wait 60
+activate SE07AltarManiaRef
+until 900 GetStage SE07A >= 40
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+approach SESheogorathRef
+activate SESheogorathRef
+until 600 SE07A.ThadonMove >= 1
+until 3600 GetStage SE07A >= 45
+until 600 GetGlobalValue TES4DialogueOpen == 0
+approach SESheogorathRef
+talk SESheogorathRef
+ask "If you say so."
+ask "And the Fringe?"
+until 600 GetStage SE07A >= 200
+bye if open
+end

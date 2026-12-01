@@ -764,11 +764,12 @@ def set_pc_faction_crime(ctx, call) -> str:
 def set_faction_rank(ctx, call) -> str:
     """SetFactionRank -- a NEGATIVE rank is REMOVAL, not a rank.
 
-    A literal negative emits `RemoveFromFaction`; a non-negative literal
-    declines so the row table renders it. A VARIABLE rank cannot be decided
-    here, so it routes through the polyfill, which branches on the sign at
-    runtime.
+    A literal negative emits `RemoveFromFaction`; a non-negative literal goes
+    through the polyfill's SetRank, which also moves a rank the base record
+    lists. A VARIABLE rank routes through the polyfill, which branches on the
+    sign at runtime.
     See: docs/commentary/script_convert.md#setfactionrank--1-is-removal
+    See: docs/commentary/morrowind_runtime.md#a-base-listed-faction-rank
     """
     if len(call) < 2:
         return None
@@ -779,7 +780,7 @@ def set_faction_rank(ctx, call) -> str:
     try:
         if float(call.source(1).strip()) < 0:
             return f'{ref}.RemoveFromFaction({faction})'
-        return None
+        return f'TES4Polyfill.SetRank({ref}, {faction}, {call.arg(1)})'
     except ValueError:
         return f'TES4Polyfill.SetFactionRank({ref}, {faction}, {call.arg(1)})'
 
@@ -890,6 +891,9 @@ def get_is_current_package(ctx, call) -> str:
 #: EditorIDs of the import's FormLists pairing each forced package with its armed faction.
 _FORCED_LISTS = ('TES4ScriptPackageList', 'TES4ScriptPackageArmed')
 
+#: EditorID of the import's quest whose slots carry a forced package to an actor no alias names.
+_FORCED_POOL = 'TES4ScriptPackagePool'
+
 
 def _forced_list_props(ctx) -> tuple:
     """Register the two forced-package FormLists as properties; their names."""
@@ -911,7 +915,9 @@ def add_script_package(ctx, call) -> str:
     safe = safe_property_name(arg)
     ctx.sc.property_refs[safe] = 'Package'
     ref = ctx._resolve_self_ref(call.ref, call.extends, actor_func=True)
-    return 'TES4Polyfill.AddScriptPackage(%s, %s, %s, %s)' % ((ref, safe) + _forced_list_props(ctx))
+    ctx.sc.property_refs[_FORCED_POOL] = 'Quest'
+    return 'TES4Polyfill.AddScriptPackage(%s, %s, %s, %s, %s)' % ((ref, safe) + _forced_list_props(ctx)
+                                                                    + (_FORCED_POOL,))
 
 
 @command('removescriptpackage')

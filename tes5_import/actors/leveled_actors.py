@@ -215,7 +215,7 @@ def build_leveled_actor_shells(by_type: dict, writer) -> int:
     """
     lvlcs = by_type.get('LVLC', [])
     refrs = by_type.get('REFR', [])
-    if not lvlcs or not refrs:
+    if not lvlcs:
         return 0
 
     lvlc_by_fid = {get_formid(r, 'FormID'): r for r in lvlcs}
@@ -224,9 +224,12 @@ def build_leveled_actor_shells(by_type: dict, writer) -> int:
 
     offset = _index_offset()
     shell_by_lvlc = {}
+    for lvlc in lvlcs:
+        lvln_fid = get_formid(lvlc, 'FormID')
+        if lvln_fid in _SPAWNED:
+            _add_shell(lvlc, _SPAWNED[lvln_fid], writer, shell_by_lvlc, crea_by_fid, npc_by_fid, lvlc_by_fid)
     keep_refrs = []
     new_achrs = []
-    n_scripted = 0
 
     for refr in refrs:
         lvlc = lvlc_by_fid.get(get_formid(refr, 'NAME'))
@@ -237,16 +240,8 @@ def build_leveled_actor_shells(by_type: dict, writer) -> int:
         lvln_fid = get_formid(lvlc, 'FormID')
         shell_fid = shell_by_lvlc.get(lvln_fid)
         if shell_fid is None:
-            shell_fid = writer.derive_formid('LVLN_SHELL', lvln_fid)
-            race = _shell_race(lvlc, crea_by_fid, npc_by_fid, lvlc_by_fid)
-            edid = (get_str(lvlc, 'EditorID') or f'LVLN{lvln_fid:08X}') + '_Lvl'
-            scripted = _attach_lvlc_script(lvlc, shell_fid,
-                                           crea_by_fid, npc_by_fid)
-            writer.add_record('NPC_', _build_shell(shell_fid, lvln_fid, race,
-                                                   edid, scripted))
-            shell_by_lvlc[lvln_fid] = shell_fid
-            if scripted:
-                n_scripted += 1
+            shell_fid = _add_shell(lvlc, writer.derive_formid('LVLN_SHELL', lvln_fid), writer,
+                                   shell_by_lvlc, crea_by_fid, npc_by_fid, lvlc_by_fid)
 
         # convert_ACHR reads NAME through get_formid(), which re-applies the
         # load-order index offset, so store the pre-offset form here.
@@ -255,15 +250,22 @@ def build_leveled_actor_shells(by_type: dict, writer) -> int:
         refr['Signature'] = 'ACHR'
         new_achrs.append(refr)
 
-    if not new_achrs:
-        return 0
-
-    by_type['REFR'] = keep_refrs
-    by_type.setdefault('ACHR', []).extend(new_achrs)
-    if n_scripted:
-        print(f"  Leveled-actor shells carrying the list's own script: "
-              f"{n_scripted}")
+    if new_achrs:
+        by_type['REFR'] = keep_refrs
+        by_type.setdefault('ACHR', []).extend(new_achrs)
     return len(new_achrs)
+
+
+def _add_shell(lvlc: dict, shell_fid: int, writer, shell_by_lvlc: dict, crea_by_fid: dict,
+               npc_by_fid: dict, lvlc_by_fid: dict) -> int:
+    """Write `shell_fid`, the shell NPC_ for `lvlc` (TPLT the list, carrying its scripts); its FormID."""
+    lvln_fid = get_formid(lvlc, 'FormID')
+    race = _shell_race(lvlc, crea_by_fid, npc_by_fid, lvlc_by_fid)
+    edid = (get_str(lvlc, 'EditorID') or f'LVLN{lvln_fid:08X}') + '_Lvl'
+    scripted = _attach_lvlc_script(lvlc, shell_fid, crea_by_fid, npc_by_fid)
+    writer.add_record('NPC_', _build_shell(shell_fid, lvln_fid, race, edid, scripted))
+    shell_by_lvlc[lvln_fid] = shell_fid
+    return shell_fid
 
 
 def _attach_lvlc_script(lvlc: dict, shell_fid: int, crea_by_fid: dict,
@@ -359,3 +361,30 @@ def is_leveled_creature_base(refr: dict) -> bool:
         return int(raw, 16) in _LEVELED_BASES
     except (TypeError, ValueError):
         return False
+
+
+#: Output LVLN FormID -> shell NPC_ FormID, for each leveled list a script of this plugin names.
+_SPAWNED: dict = {}
+
+
+def plan_spawned_shells(by_type: dict, writer) -> int:
+    """Derive a shell for each LVLC a compiled script names (SCRO); how many.
+
+    A script's PlaceAtMe of the list spawns through it, as a placed list does.
+    See: docs/commentary/tes5_import_actors.md#a-script-spawned-leveled-list
+    """
+    _SPAWNED.clear()
+    named = {int(v, 16) & 0x00FFFFFF for rec in by_type.get('SCPT', [])
+             for k, v in rec.items() if k.startswith('SCRO[') and v}
+    placed = {get_formid(refr, 'NAME') for refr in by_type.get('REFR', [])}
+    for lvlc in by_type.get('LVLC', []):
+        if int(lvlc['FormID'], 16) & 0x00FFFFFF in named:
+            lvln_fid = get_formid(lvlc, 'FormID')
+            site = 'LVLN_SHELL' if lvln_fid in placed else 'LVLN_SPAWN_SHELL'
+            _SPAWNED[lvln_fid] = writer.derive_formid(site, lvln_fid)
+    return len(_SPAWNED)
+
+
+def spawned_shell(lvln_fid: int) -> 'int | None':
+    """The shell NPC_ a script property naming this list binds to, or None."""
+    return _SPAWNED.get(lvln_fid)

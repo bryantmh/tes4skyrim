@@ -715,7 +715,8 @@ COMMAND_ROWS = {
     'getlocked': Cmd('IsLocked', MAP, flags='bare_bool cmp_bool objref_self zero_arg'),
     'getlocklevel': Cmd('GetLockLevel', MAP, flags='objref_self zero_arg'),
     'setownership': Cmd('SetActorOwner', MAP), # handled by special handler above
-    'setscale': Cmd('SetScale', MAP, flags='actor_only objref_shared'),
+    #: Oblivion.exe clamps SetScale to 0.5..2.0; FO3/FNV do not. See: docs/commentary/script_convert.md#setscale-is-clamped
+    'setscale': Cmd('{ref}.SetScale({scale_limit}({f0}))', flags='actor_only objref_shared'),
     'getscale': Cmd('GetScale', MAP, flags='actor_only objref_shared zero_arg'),
     'say': Cmd('Say', MAP, flags='actor_only objref_shared'),
     'setfactionreaction': Cmd('SetReaction', MAP, bare=True),

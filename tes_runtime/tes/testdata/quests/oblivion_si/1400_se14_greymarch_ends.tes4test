@@ -1,0 +1,15 @@
+# SE14 (DRAFT, never run; follows 1300 se13_jyggalag). SE13 195 sets SE14 5 ("Haskill will likely know how I should
+# proceed"); Haskill's greeting 0004DCBA ("You've done it! Well done, Lord Sheogorath...") sets 6.
+
+# Haskill after the Greymarch (6).
+case se14_haskill
+until 900 GetStage SE14 >= 5
+run
+player.moveto SEHaskillREF
+wait 60
+approach SEHaskillREF
+talk SEHaskillREF
+until 300 GetStage SE14 >= 6
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end

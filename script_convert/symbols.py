@@ -145,6 +145,8 @@ class VarUsage:
     #: those methods and the assignment into it needs an `as Actor` cast that
     #: only a declared Actor triggers.
     actor_usage: bool = False
+    #: Names it is tested for identity against that are declared ObjectReference (`x == M`, `x.GetIsReference M`).
+    identity_refs: set = field(default_factory=set)
     #: Narrowest Papyrus type assigned from a typed call, when there is one
     #: (`set r to GetBaseObject` makes it a Form, never an ObjectReference).
     form_type: str = ''
@@ -161,74 +163,81 @@ class VarUsage:
 
 
 def scan_var_usage(stmts, names, lookup):
-    """`{lowercase name: VarUsage}` for every name in `names`, over `stmts`.
-
-    One walk answers for ALL the variables at once; the pass this replaces
-    re-scanned the whole emitted body once per candidate variable.  Traversal
-    is `nodes.walk_expr`, not a local copy: four private copies of the
-    child-field tuple once drifted apart.
-    """
-
+    """`{lowercase name: VarUsage}` for every name in `names`, over `stmts`, in one walk."""
     usage = {n.lower(): VarUsage() for n in names}
-
-    def note_ref_usage(node):
-        """Mark every name this expression uses AS a reference."""
-        if isinstance(node, N.Member):
-            # `x.foo` -- x is a receiver, so it is a reference.
-            owner = _bare(node.owner).lower()
-            if owner in usage:
-                usage[owner].ref_usage = True
-                if _needs_actor(node.name):
-                    usage[owner].actor_usage = True
-        elif isinstance(node, N.Call):
-            if node.receiver is not None:
-                recv = _bare(node.receiver).lower()
-                if recv in usage:
-                    usage[recv].ref_usage = True
-                    if _needs_actor(node.name):
-                        usage[recv].actor_usage = True
-            actor_arg = node.name.lower() in ACTOR_ARG_FUNCTIONS
-            for a in node.args:
-                if isinstance(a, N.Ident) and a.name.lower() in usage:
-                    usage[a.name.lower()].ref_usage = True
-                    if actor_arg:
-                        usage[a.name.lower()].actor_usage = True
-        elif isinstance(node, N.BinOp):
-            # `x == None` / `x != None` tests a reference.
-            if node.op in ('==', '!='):
-                for side, other in ((node.left, node.right),
-                                    (node.right, node.left)):
-                    if (isinstance(side, N.Ident)
-                            and side.name.lower() in usage
-                            and isinstance(other, N.Ident)
-                            and other.name.lower() in ('none', 'player')):
-                        usage[side.name.lower()].ref_usage = True
-
-    def note_all(node):
-        """Note every reference use in this expression and its children."""
-        for sub in N.walk_expr(node):
-            note_ref_usage(sub)
-
-    def walk(body):
-        for st in body:
-            if isinstance(st, N.Assign):
-                tgt = _bare(st.target).lower()
-                u = usage.get(tgt)
-                if u is not None:
-                    _classify_assignment(u, st.value, lookup)
-                # The TARGET is not a use, but everything in the VALUE is.
-                note_all(st.value)
-            else:
-                for attr in ('expr', 'cond', 'value'):
-                    note_all(getattr(st, attr, None))
-            for attr in ('body', 'orelse'):
-                walk(getattr(st, attr, None) or [])
-            for entry in getattr(st, 'elifs', None) or []:
-                note_all(entry[0])
-                walk(entry[1])
-
-    walk(stmts)
+    _walk_usage(usage, stmts, lookup)
     return usage
+
+
+def _walk_usage(usage, body, lookup) -> None:
+    """Note every reference use and assignment in `body`, recursing into nested blocks."""
+    for st in body:
+        if isinstance(st, N.Assign):
+            u = usage.get(_bare(st.target).lower())
+            if u is not None:
+                _classify_assignment(u, st.value, lookup)
+            _note_all(usage, st.value, lookup)
+        else:
+            for attr in ('expr', 'cond', 'value'):
+                _note_all(usage, getattr(st, attr, None), lookup)
+        for attr in ('body', 'orelse'):
+            _walk_usage(usage, getattr(st, attr, None) or [], lookup)
+        for entry in getattr(st, 'elifs', None) or []:
+            _note_all(usage, entry[0], lookup)
+            _walk_usage(usage, entry[1], lookup)
+
+
+def _note_all(usage, node, lookup) -> None:
+    """Note every reference use in this expression and its children."""
+    for sub in N.walk_expr(node):
+        _note_ref_usage(usage, sub)
+        _note_identity(usage, sub, lookup)
+
+
+def _note_use(usage, node, needs_actor: bool) -> None:
+    """Mark the scanned name `node` spells as used as a reference (and as an Actor when `needs_actor`)."""
+    use = usage.get(_bare(node).lower()) if node is not None else None
+    if use is not None:
+        use.ref_usage = True
+        use.actor_usage = use.actor_usage or needs_actor
+
+
+def _note_ref_usage(usage, node) -> None:
+    """Mark every name this expression uses AS a reference: receivers, arguments, `== None` / `== Player` tests."""
+    if isinstance(node, N.Member):
+        _note_use(usage, node.owner, _needs_actor(node.name))
+    elif isinstance(node, N.Call):
+        _note_use(usage, node.receiver, _needs_actor(node.name))
+        actor_arg = node.name.lower() in ACTOR_ARG_FUNCTIONS
+        for a in node.args:
+            if isinstance(a, N.Ident):
+                _note_use(usage, a, actor_arg)
+    elif isinstance(node, N.BinOp) and node.op in ('==', '!='):
+        _note_null_test(usage, node)
+
+
+def _note_null_test(usage, node) -> None:
+    """`x == None` / `x != Player`: the scanned side is used as a reference."""
+    for side, other in ((node.left, node.right), (node.right, node.left)):
+        if isinstance(side, N.Ident) and isinstance(other, N.Ident) and other.name.lower() in ('none', 'player'):
+            _note_use(usage, side, False)
+
+
+def _note_identity(usage, node, lookup) -> None:
+    """Note each declared ObjectReference a scanned `ref` is tested for identity against.
+
+    See: docs/commentary/script_convert.md#ref-tested-against-a-marker
+    """
+    if isinstance(node, N.BinOp) and node.op in ('==', '!='):
+        pairs = ((node.left, node.right), (node.right, node.left))
+    elif isinstance(node, N.Call) and node.name.lower() == 'getisreference' and node.args:
+        pairs = ((node.receiver, node.args[0]),)
+    else:
+        return
+    for var, other in pairs:
+        use = usage.get(_bare(var).lower()) if var is not None else None
+        if use is not None and isinstance(other, N.Ident) and lookup(other.name) == 'ObjectReference':
+            use.identity_refs.add(other.name)
 
 
 def assignment_sources(usage) -> dict:

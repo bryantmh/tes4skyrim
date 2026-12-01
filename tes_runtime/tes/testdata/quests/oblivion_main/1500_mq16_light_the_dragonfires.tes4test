@@ -76,11 +76,10 @@ ask "I'll get you to the Temple."
 until 300 GetStage MQ16 >= 35
 ask "Follow me."
 bye if open
-run
-player.moveto MQ16MartinWaitInTempleMarker
-wait 120
-run
-MartinRef.moveto player
+# Martin follows the player into the Temple (MQ16MartinFollowPCIntoTemple, 25..39): the player walks to its door
+# with him along and goes in; never move him.
+walk 0004A921
+activate 0004A921
 until 1800 GetStage MQ16 >= 40
 end
 
@@ -98,6 +97,8 @@ end
 case mq16_dragonfires
 defend JauffreRef
 until 3600 GetStage MQ16 >= 45
+# MQ16MartinWaitInTemple is an Ambush: he waits at his marker for the player, then greets (46); walk up to him
+walk MartinRef
 until 1800 GetStageDone MQ16 46
 until 3600 GetStage MQ16 >= 50
 until 7200 GetStage MQ16 >= 60

@@ -68,7 +68,7 @@ from .interrupt_morrowind import morrowind_interrupt
 from ..record_types.world_falloutnv import is_fallout_source
 from .object_types import object_type_kind, skyrim_object_type
 from .use_magic import spell_item_inputs
-from .location_morrowind import standing_wander_location
+from .location_morrowind import STAY_PUT, standing_wander_location
 from ..base.text_reader import (get_formid, get_int, get_str, remap_formid,
                           PLAYER_REF_FID, PLAYER_BASE_FID)
 
@@ -116,6 +116,9 @@ T4_USEITEMAT = 8
 T4_AMBUSH = 9
 T4_FLEE = 10
 T4_CASTMAGIC = 11
+
+#: TES4 PLDT.Type "current location"; Skyrim's type 2 is "near package start location" instead.
+T4_CURRENT_LOCATION = 2
 
 # Types whose target is a specific reference we must route through a quest
 # alias when the package is quest-owned (see resolve_target()).
@@ -413,9 +416,10 @@ def build_object_type_target(obj_type: int) -> bytes:
 
 
 def build_location(loc_type: int, value: int, radius: int) -> bytes:
-    """TES4 PLDT -> TES5 PLDT.  Location types 0..5 are the same enum in both
-    games, and vanilla Skyrim uses every one we lean on (type 1 'in cell'
-    appears 448x), so this is a copy, not an approximation.  Type 5's payload
+    """TES4 PLDT -> TES5 PLDT.  Location types 0..5 share numbers in both
+    games and vanilla Skyrim uses each (type 1 'in cell' appears 448x), so
+    this copies; type 2 differs in meaning (resolve_location holds a radius-0
+    'current location' with near self).  Type 5's payload
     is an object-TYPE enum, and THAT enum differs between the games (see
     object_types), so it is translated; the caller passes the raw
     TES4 value."""
@@ -816,7 +820,10 @@ def resolve_target(rec: dict, ctx: PackContext, pack_fid: int) -> bytes:
 
 
 def resolve_location(rec: dict, ctx: PackContext, pack_fid: int) -> bytes:
-    """The TES5 PLDT for a package's TES4 location."""
+    """The TES5 PLDT for a package's TES4 location.
+
+    See: docs/commentary/tes5_import_package.md#current-location-radius-0-is-near-self
+    """
     standing = standing_wander_location(rec)
     if standing:
         return standing
@@ -832,7 +839,8 @@ def resolve_location(rec: dict, ctx: PackContext, pack_fid: int) -> bytes:
         return ctx.search_ground(pack_fid, radius=get_int(rec, 'PLDT.Radius'))
     value = get_formid(rec, 'PLDT.Location')
     radius = get_int(rec, 'PLDT.Radius', 0)
-
+    if loc_type == T4_CURRENT_LOCATION and not radius:
+        return STAY_PUT
     if loc_type == 4 and value:
         # "Near any object of this BASE".  When the plugin places exactly one,
         # that IS the reference: say so as a type-0 location, the form
@@ -1087,8 +1095,13 @@ def _pick_follow(p: _Pick) -> Inputs:
     arrives = _follow_destination_reachable(p)
     if arrives and p.use_horse:
         return _pick_escort(p)
-    i = Inputs(FOLLOW_TO if arrives else FOLLOW)
+    across = None if arrives else _follow_across(p.tgt)
+    i = Inputs(FOLLOW_TO if arrives else across[0] if across else FOLLOW)
     i.set('target', p.tgt)
+    if across:
+        i.set('location', across[1])
+        i.set('radius', FOLLOW_ACROSS_RADIUS)
+        i.set('place_ref', place_reference(across[1]))
     keep_within(i, float(get_int(p.rec, 'PTDT.Count', 0) or 0))
     i.set('accompany', 1 if get_int(p.rec, 'PKDT.Type', -1) == T4_ACCOMPANY
           else 0)
@@ -1097,6 +1110,25 @@ def _pick_follow(p: _Pick) -> Inputs:
     elif p.use_horse:
         i.set('ride_horse', 1)
     return i
+
+
+#: Within this of its leader a follower follows; farther (another cell) it travels to the leader.
+FOLLOW_ACROSS_RADIUS = 2048.0
+
+#: PTDA target types a location can name, as PLDT types: a specific reference, a reference alias.
+_TARGET_PLACES = {0: 0, 4: 8}
+
+
+def _follow_across(target: bytes):
+    """(TES4AmbushNear, location of the leader) for a Follow of one actor; None when not installed or no single ref.
+    See: docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels
+    """
+    root = ambush_template()
+    t_type, value, _count = struct.unpack('<iIi', target[:12])
+    l_type = _TARGET_PLACES.get(t_type)
+    if root is None or l_type is None or not value:
+        return None
+    return root, _location(l_type, value, int(FOLLOW_ACROSS_RADIUS))
 
 
 def _pick_escort(p: _Pick) -> Inputs:
@@ -1119,19 +1151,23 @@ def _pick_flee(p: _Pick) -> Inputs:
     return i
 
 
-def force_greet_inputs(topic, radius: float = 0) -> Inputs:
-    """A ForceGreet on the player opening `topic`, anchored on the player at `radius`.
+def force_greet_inputs(topic, radius: float = 0, anywhere: bool = False) -> Inputs:
+    """A ForceGreet on the player opening `topic`, anchored on the player at `radius`; `anywhere`: the
+    player is sought wherever they are, not only near the package start.
 
     `topic` is a DIAL FormID or a (PDTO type, value) pair.  The forcegreet
     distance MUST be a type-0 location on ref 0x14: a type-2/type-3 location
     is not relative to the player, so the actor walks to a world spot instead
     of talking.
+    See: docs/commentary/tes5_import_package.md#find-the-player-anywhere
     """
     i = Inputs(FORCE_GREET)
     i.set('target', _target(0, PLAYER_FID, 0))
     i.set('topic', topic)
     if radius > 0:
         i.set('forcegreet_distance', _location(0, PLAYER_FID, int(radius)))
+    if anywhere:
+        i.set('trigger_location', _location(2, 0, int(NPC_NEAR_RADIUS)))
     return i
 
 
@@ -1143,11 +1179,10 @@ def _pldt_radius_f(rec: dict) -> float:
 def _pick_ambush(p: _Pick) -> Inputs:
     """Ambush: ForceGreet the player, approach an actor, else hold position.
 
-    TES4 Ambush means "wait for the target to come near, then act on it" --
-    Oblivion uses it for scripted approaches as well as literal ambushes.
-    An actor is approached to PTDT.Count, the authored talking distance;
-    with a location the actor waits there until the target is within
-    PLDT.Radius (TES4AmbushNear).
+    TES4 Ambush: wait for the target to come near, then act on it. An actor
+    is approached to PTDT.Count; with a location the actor waits there until
+    the target is within PLDT.Radius (TES4AmbushNear). A player ambush waits
+    at its place and greets once the player is inside it.
     See: docs/commentary/tes5_import_package.md#ambush-at-a-place
     """
     if not _has_target(p.rec):
@@ -1156,7 +1191,11 @@ def _pick_ambush(p: _Pick) -> Inputs:
         return i
     radius = _pldt_radius_f(p.rec)
     if _targets_player(p.rec):
-        return force_greet_inputs(p.greet_topic or 0, radius)
+        i = force_greet_inputs(p.greet_topic or 0, radius)
+        if _has_location(p.rec) and radius:
+            i.set('wait_location', p.loc)
+            i.set('trigger_location', p.loc)
+        return i
     reach = float(get_int(p.rec, 'PTDT.Count', 0) or 0) or radius
     at_place = ambush_template() if _has_location(p.rec) and (radius or reach) else None
     i = Inputs(at_place or FOLLOW)
@@ -1296,10 +1335,7 @@ def _pick_find(p: _Pick) -> Inputs:
     See: docs/commentary/tes5_import_package.md#find-the-player-anywhere
     """
     if _targets_player(p.rec):
-        i = force_greet_inputs(p.greet_topic or 0, _pldt_radius_f(p.rec))
-        if not _has_location(p.rec):
-            i.set('trigger_location', _location(2, 0, int(NPC_NEAR_RADIUS)))
-        return i
+        return force_greet_inputs(p.greet_topic or 0, _pldt_radius_f(p.rec), not _has_location(p.rec))
     if _operate_target(p.rec, p.ctx):
         i = Inputs(ACTIVATE)
         i.set('target', p.tgt)
@@ -1395,13 +1431,11 @@ def _choose(rec: dict, ctx: PackContext, pack_fid: int) -> Inputs:
 # ---------------------------------------------------------------------------
 
 def latches_when_done(rec: dict, ctx: PackContext) -> bool:
-    """True for a quest-gated Once Per Day package that is not a force greet.
+    """True for a quest-gated Once Per Day package, force greets included.
 
     See: docs/commentary/tes5_import_package.md#once-per-day-completion-latch
     """
-    if not get_int(rec, 'PKDT.Flags') & T4_ONCE_PER_DAY or ctx.quest_of(get_formid(rec, 'FormID')) is None:
-        return False
-    return not forces_greet(rec)
+    return bool(get_int(rec, 'PKDT.Flags') & T4_ONCE_PER_DAY) and ctx.quest_of(get_formid(rec, 'FormID')) is not None
 
 
 def forces_greet(rec: dict) -> bool:
@@ -1668,36 +1702,25 @@ _FORCEGREET_TOPIC_SLOT = 0
 
 
 def patch_forcegreet_topics(writer) -> int:
-    """Bind each ForceGreet package's Topic input to its quest's GREETING.
+    """Bind each ForceGreet package's Topic input (first PDTO) to its quest's GREETING, else the Hello subtype.
 
-    Skyrim opens a forced conversation by naming a DIAL in the package's Topic
-    data input (PDTO). Those topics are built per quest in Phase 5, after PACK
-    is written, so conversion leaves a 0 placeholder and this fills it in.
+    Those topics are built per quest in Phase 5, after PACK is written, so conversion leaves a 0 placeholder.
+    A greeting no quest decides opens Hello, which holds every quest's GREETING lines (Oblivion's pool).
+    Imports here break the dialogue -> packages import cycle.
+    See: docs/commentary/tes5_import_package.md#find-the-player-anywhere
     """
     from ..dialogue.converter import GREET_TOPIC_BY_QUEST
     from ..dialogue.follow_ups_falloutnv import lead_topic_for
-    if not _FORCEGREET_PENDING or not GREET_TOPIC_BY_QUEST:
-        return 0
+    from ..dialogue.force_greets import HELLO
     records = writer._top_groups.get('PACK') or []
     patched = 0
     for i, blob in enumerate(records):
-        if len(blob) < 24:
+        fid = struct.unpack_from('<I', blob, 12)[0] if len(blob) >= 24 else 0
+        at = blob.find(b'PDTO', 24) if fid in _FORCEGREET_PENDING else -1
+        if at < 0 or struct.unpack_from('<I', blob, at + 10)[0] != 0:
             continue
-        fid = struct.unpack_from('<I', blob, 12)[0]
-        quest = _FORCEGREET_PENDING.get(fid)
-        if quest is None:
-            continue
-        topic = lead_topic_for(fid, quest) or GREET_TOPIC_BY_QUEST.get(quest)
-        if not topic:
-            continue
-        # First PDTO in the data-input block: 6-byte header then (type, fid).
-        at = blob.find(b'PDTO', 24)
-        if at < 0:
-            continue
-        off = at + 6
-        if struct.unpack_from('<I', blob, off + 4)[0] != 0:
-            continue          # already bound
-        records[i] = (blob[:off + 4] + struct.pack('<I', topic)
-                      + blob[off + 8:])
+        quest = _FORCEGREET_PENDING[fid]
+        topic = (lead_topic_for(fid, quest) or GREET_TOPIC_BY_QUEST.get(quest)) if quest else 0
+        records[i] = blob[:at + 6] + struct.pack('<2I', *((0, topic) if topic else HELLO)) + blob[at + 14:]
         patched += 1
     return patched

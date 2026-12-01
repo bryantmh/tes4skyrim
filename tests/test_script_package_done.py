@@ -23,13 +23,21 @@ def test_a_finished_travel_reruns_the_block_while_it_stays_picked():
     out = _convert(6)
     assert 'Function TES4_OnPackageDoneBody(Package akOldPackage)' in out
     assert 'If akOldPackage == GromDone' in out
-    assert 'While Self.GetCurrentPackage() == akOldPackage' in out
+    assert 'Self.GetCurrentPackage() == akOldPackage && !Self.IsDead()' in out
     assert out.count('TES4_OnPackageDoneBody(akOldPackage)') == 2
+
+
+def test_only_one_repeat_loop_runs_per_package():
+    """A second OnPackageEnd for the package already repeating runs the body once and starts no loop."""
+    out = _convert(6)
+    assert 'Package TES4_DoneLoop' in out
+    assert 'If TES4_DoneLoop != akOldPackage && (akOldPackage == GromDone)' in out
+    assert 'While TES4_DoneLoop == akOldPackage && Self.GetCurrentPackage() == akOldPackage' in out
 
 
 def test_an_onpackageend_block_repeats_too():
     """TES4 `begin OnPackageEnd` is the same completion event (0x400) as OnPackageDone."""
-    assert 'While Self.GetCurrentPackage() == akOldPackage' in _convert(6, block='OnPackageEnd')
+    assert 'Self.GetCurrentPackage() == akOldPackage && !Self.IsDead()' in _convert(6, block='OnPackageEnd')
 
 
 def test_a_once_per_day_travel_runs_its_block_once():

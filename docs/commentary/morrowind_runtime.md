@@ -3271,6 +3271,24 @@ simpler persuasion replaces the wheel across the games, with Morrowind's own val
   (`DispositionForm`); until 11-28 only a TES3 source staged that file, so for a TES4 plugin the persuasion
   moved the runtime's number and never the rank (si_14d-14f).
 
+#### <a id="a-base-listed-faction-rank"></a>A rank the base record lists needs the reference's own entry
+
+Measured live (si_13e, si_14f): on Kithlan, `SetFactionRank` on `TES4DispositionFaction` left the rank at
+32 (set 33, 0, 50, 66, 100), while the same call worked on Arctus and the player; after `RemoveFromFaction`
+it took. The exe says why (1.6.1170):
+
+- `Actor::SetFactionRank` (0x68a930, under the native 0x9ea340): a **Unique** base (ACBS 0x20) is edited
+  in place (0x1d8040). Otherwise it merges the base's faction list with the reference's
+  `ExtraFactionChanges`; a faction found in that merge goes to 0x1803d0, which only edits an entry ALREADY
+  on the reference and ignores its own not-found result. A faction only the base lists is therefore never
+  changed. Only a faction in neither list is added (0x1802c0).
+- `Actor::GetFactionRank` (0x68a8a0) reads the reference's entry first, then the base.
+- The remove path (0x1801a0) sets the reference's entry to -1, ADDING one when there is none.
+
+So for a non-player actor every runtime rank write (`gamecalls::SetFactionRank`) removes first, then
+sets: the engine's own two steps, one frame. Kithlan and Anya are not Unique (ACBS 0x92 / 0x93). The
+same limit applies to every Papyrus `SetFactionRank` on a base-listed faction.
+
 ## <a id="barter"></a>Barter is Skyrim's own menu
 
 `Barter` is listed when the speaker's services include any item class, as
@@ -5449,6 +5467,29 @@ remote `Set ErothinBankQuest.PlayerKontostand to` form. The interest is a
 that the runtime evaluates against each quest's current stage, the u16 at
 TESQuest `+0x228` that `Quest.GetCurrentStageID` returns on 1.6.1170, 1.5.97
 and VR alike. Both labels are English.
+
+## <a id="a-spell-load-cancelled-in-flight"></a>A spell load cancelled in flight (2026-11-29)
+
+**Code:** `plugin/game_calls_preload.cpp`.
+
+One shape of the "job-list hang" (oblivion_quest_runs.md rows 822, 843, 863): one job worker at 100 %,
+the main thread waiting on the job list. The worker is in an actor update that releases a spell's
+preload (`0x14b860`, id 11306); at the last holder that cancels the queued load, a `QueuedMagicItem`,
+through the IOManager's cancel (`0xdfda30`, id 75637), which spins while the task's state (+0xC) is
+2, 3 or 4. A composite task that still has children re-queues itself and stays at 4 (`0xe030b0`), and
+in every capture the IO thread was idle: the rest of the load needs the main thread, which waits for
+this very job. An actor must ready and drop a spell inside one real-time load, which a sped-up game
+does and normal play almost never does.
+
+The one call from the release to the cancel is patched. The hook waits as the engine does, but for at
+most 1 s; after that it returns without cancelling and logs `preload: a spell's load was still in
+flight ...`. The release drops its own hold on the task either way, so the load finishes by itself
+and is freed by its last holder. Other callers of the cancel are untouched.
+
+Tested: the seven Kvatch cases pass on a build with the wait set to 0 (no cancel met a load in flight
+there). Then, in the first full main-quest run on the 1 s build (mq_fix1, 11-29), the give-up fired
+once, at 20:31:20 between MQ09 and MQ12; the game ran on for 20 more minutes and 30 more cases with
+no crash. One occurrence: where it used to be a hang, the log now has that line.
 
 ## <a id="disease-queries"></a>GetCommonDisease, GetBlightDisease and GetAttacked
 

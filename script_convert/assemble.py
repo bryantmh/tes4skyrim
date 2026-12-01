@@ -17,7 +17,7 @@ from script_convert.blocks import (BLOCK_MAP, BLOCK_TYPE_GUARDS,
                                    block_filter_guard)
 from script_convert.constants import (
     CONV_WALK_VAR, HALTED_VAR, LAST_ACTIVATOR_VAR, MENU_ID_NAMES, UDF_CALLER_PARAM, UDF_RESULT_VAR,
-    POLL_BLOCKS, REF_SPECIFICITY, REMOTE_ADD_PREFIX, REMOTE_HOLD, REMOTE_RELEASE, SLEEP_STATE_READS, TYPE_MAP,
+    POLL_BLOCKS, REF_SPECIFICITY, SLEEP_STATE_READS, TYPE_MAP,
     is_generated_script_type,
     safe_property_name, papyrus_script_name
 )
@@ -26,9 +26,11 @@ from script_convert.command_rows import (
 )
 from script_convert import symbols as _symbols
 from script_convert.conversation_sequence import hold_runs
-from script_convert.poll_motion import relative_sets
+from script_convert.poll_motion import relative_sets, scale_frame_fades
 from script_convert.movie_last import movie_last
+from script_convert.remote_adds import pass_start, pass_waits, remote_adders
 from script_convert.redress import armor_names, redress_runs
+from script_convert.resolve import resolve_property_formid
 from script_convert.release_order import release_into_package
 from script_convert.trigger_events import trigger_events
 from script_convert.package_done import package_done_events, repeats
@@ -60,7 +62,7 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
     body += menu_blocks(conv, tree, extends)
     body += trap_hit(conv, tree, extends)
     body += door_relock(conv, tree, extends)
-    body += lifecycle(conv, tree, extends)
+    body = lifecycle(conv, tree, extends, body)
     body = block_activation(conv, tree, extends, body)
     body = unequip_guard(conv, fall_damage(conv, extends, body))
     body += helpers(conv)
@@ -157,7 +159,7 @@ def _promote_actor_locals(conv, tree) -> None:
             if not actorish or called in OBJREF_SHARED_FUNCTIONS:
                 continue
             low = name.lower()
-            if sc.var_types.get(low) == 'ObjectReference':
+            if sc.var_types.get(low) == 'ObjectReference' and low not in sc.object_refs:
                 sc.var_types[low] = 'Actor'
                 sc.var_types[safe_property_name(name).lower()] = 'Actor'
 
@@ -233,14 +235,27 @@ def _narrow_ref_types(conv, tree) -> None:
     iterators = _symbols.foreach_iterators(stmts)
     sc.ref_sources = {k: v for k, v in _symbols.assignment_sources(usage).items()
                       if k not in iterators}
+    sc.object_refs = {k for k, use in usage.items()
+                      if any(_is_placed_object(conv.xref, n) for n in use.identity_refs)}
     narrowed = _symbols.resolve_ref_types(
         stmts, refs, conv.type_of, conv._base_record_type, usage)
     for low, ptype in narrowed.items():
+        if ptype == 'Actor' and low in sc.object_refs:
+            continue
         for spelling in (low, safe_property_name(low).lower()):
             sc.var_types[spelling] = ptype
         safe = safe_property_name(low)
         if safe in sc.property_refs:
             sc.property_refs[safe] = ptype
+
+
+def _is_placed_object(xref, name: str) -> bool:
+    """Is `name` a placed non-actor reference (a REFR, not an ACHR / ACRE)?
+
+    See: docs/commentary/script_convert.md#ref-tested-against-a-marker
+    """
+    fid = resolve_property_formid(xref, name) if xref else ''
+    return bool(fid) and xref.record_type.get(fid) == 'REFR'
 
 
 def _load_facts(conv, tree) -> None:
@@ -304,7 +319,9 @@ def _load_time_facts(sc, tree, called: set, btypes: set) -> None:
     sc.moves_in_poll = any(e.called in ('setpos', 'setangle', 'rotate')
                            for b in polls for e in N.walk_exprs_in(b.body))
     sc.relative_sets = relative_sets(polls) if sc.moves_in_poll else {}
-    sc.gsp_realtime = sc.moves_in_poll or bool(
+    floats = {v.name.lower() for v in (tree.variables if tree else ()) if v.vtype.lower() == 'float'}
+    fades = scale_frame_fades(polls, floats)
+    sc.gsp_realtime = sc.moves_in_poll or fades > 0 or bool(
         (called & {'getsecondspassed', 'scripteffectelapsedseconds'})
         and (btypes & {'gamemode', 'scripteffectupdate'}))
     if sc.gsp_realtime:
@@ -369,34 +386,6 @@ def variable_properties(conv, tree) -> list:
         out.append((safe, _specific(conv.sc.property_refs.get(safe),
                                     conv.sc.var_types.get(low, 'Int'))))
     return out
-
-
-def remote_adders(conv, tree, editor_id: str) -> list:
-    """An add function per variable another script adds to: the read and the write as one step."""
-    out = []
-    for safe, ptype in _remote_added(conv, tree, editor_id):
-        total = f'{safe} + amount' if ptype == 'Float' else f'({safe} + amount) as Int'
-        out += ['', f'Function {REMOTE_ADD_PREFIX}{safe}(Float amount)', f'  {safe} = {total}', 'EndFunction']
-    return out + _HOLD_PAIR if out else out
-
-
-def _remote_added(conv, tree, editor_id: str) -> list:
-    """(property name, type) of each number variable another script adds to; any of them = the hold pair."""
-    adds = conv.xref.remote_adds if conv.xref else ()
-    out = []
-    for var in (tree.variables if tree else ()):
-        safe = safe_property_name(var.name)
-        ptype = conv.sc.var_types.get(safe.lower(), 'Int')
-        if ptype in ('Int', 'Float') and ((editor_id or '').lower(), var.name.lower()) in adds:
-            out.append((safe, ptype))
-    return out
-
-
-#: One writer at a time for a run of writes from another script; a lost release frees itself after 100 waits.
-_HOLD_PAIR = ['', 'Bool TES4_held', 'Float TES4_heldAt', '', f'Function {REMOTE_HOLD}()', '  Int TES4_tries = 0',
-              '  While TES4_held && TES4_tries < 100', '    Utility.WaitMenuMode(0.01)', '    TES4_tries += 1',
-              '  EndWhile', '  TES4_held = True', '  TES4_heldAt = Utility.GetCurrentRealTime()', 'EndFunction', '',
-              f'Function {REMOTE_RELEASE}()', '  TES4_held = False', 'EndFunction']
 
 
 def properties(conv, tree) -> list:
@@ -861,6 +850,7 @@ def poll(conv, tree, extends: str) -> list:
     out = _walk_guard(sc, out)
     out, body, done = _pass_guard(out, body, passes, _pass_waits(conv, tree, extends),
                                   _arm(conv, interval, load_gated, '    '))
+    out += pass_start(conv, tree, sc.edid)
     arm = done + _arm(conv, interval, load_gated)
     if not passes:
         return out + body + ([] if _ends_in_return(body) else arm) + ['EndEvent', '']
@@ -883,7 +873,7 @@ def _pass_waits(conv, tree, extends: str) -> list:
     See: docs/commentary/script_convert.md#a-stage-fragment-runs-before-its-poll
     """
     edid = conv.sc.edid
-    waits = ['(TES4_held && TES4_passNow - TES4_heldAt < 1.0)'] if _remote_added(conv, tree, edid) else []
+    waits = pass_waits(conv, tree, edid)
     if extends == 'Quest' and conv.xref.fragment_stages_of(papyrus_script_name(edid)):
         waits.append('(TES4_settling >= 0 && TES4_passNow - TES4_settlingAt < 1.0)')
     return waits
@@ -1035,7 +1025,7 @@ def _pass_loops(conv, tree, interval: str) -> list:
 
 
 def _carried_pass_loop(interval: str) -> list:
-    """TES4_CarriedPasses: a poll pass every `interval` seconds while a loaded holder carries the item.
+    """TES4_CarriedPasses: a poll pass every `interval` seconds while the PLAYER carries the item.
 
     An item that never lay in the world has no native object in an inventory, so
     its update registration fails; TES4 ran its GameMode there every frame.
@@ -1048,7 +1038,7 @@ def _carried_pass_loop(interval: str) -> list:
             f'Function {_CARRIED_PASSES}()',
             '  TES4_CarryRun += 1',
             '  Int TES4_mine = TES4_CarryRun',
-            f'  While TES4_mine == TES4_CarryRun && {_HOLDER_VAR}',
+            f'  While TES4_mine == TES4_CarryRun && {_HOLDER_VAR} && {_HOLDER_VAR} == Game.GetPlayer()',
             f'    If Utility.GetCurrentRealTime() - {_LAST_PASS} > 2 * {interval} && '
             f'TES4Polyfill.SafeGameModeGate({_HOLDER_VAR})',
             f'      {_POLL_PASS}()',
@@ -1121,16 +1111,10 @@ def _glide_prologue(sc) -> list:
 
 
 def _elapsed_prologue(conv, interval: str) -> list:
-    """Measure the REAL time this pass took, for getSecondsPassed.
+    """The time this pass took, for getSecondsPassed: every read this pass sees it, like TES4's per-frame value.
 
-    TES4 getSecondsPassed returned the time the frame actually took.  Measuring
-    it beats assuming the tick interval: RegisterForSingleUpdate delivers late
-    under VM load, and a fixed decrement then drains every counted timer slower
-    than real time, so all conversation pacing floated with load.  Every read
-    this pass sees the same value, exactly like TES4's per-frame constant.
-
-    The clamp covers the first pass and resumption after unload, menus or a
-    save-load, where the raw delta spans a gap TES4 never counted.
+    A gap over 2 s (first pass, resumption after unload, menus or a save-load) counts as one tick interval.
+    See: docs/commentary/script_convert.md#a-slow-pass-keeps-its-time
     """
     if not conv.sc.gsp_realtime:
         return []
@@ -1142,14 +1126,14 @@ def _elapsed_prologue(conv, interval: str) -> list:
             '  TES4_LastTick = TES4_Now']
 
 
-def lifecycle(conv, tree, extends: str) -> list:
-    """The events that START the poll loop, the sleep listener and the menu
-    listeners.
+def lifecycle(conv, tree, extends: str, body: list) -> list:
+    """`body` plus the events that START the poll loop, the sleep listener and the menu listeners.
 
     All arm identically from one `start`.  An object or actor arms on
-    OnCellAttach and OnLoad unconditionally and on OnInit behind the poll
-    gate; nothing unregisters on OnCellDetach.  A script with only menu blocks
-    still needs this, since `OnMenuClose` is inert until registered for.
+    OnCellAttach and OnLoad (its own OnLoad block's event when it has one)
+    unconditionally and on OnInit behind the poll gate; nothing unregisters on
+    OnCellDetach.  A script with only menu blocks still needs this, since
+    `OnMenuClose` is inert until registered for.
 
     See: docs/commentary/script_convert.md#poll-lifecycle
     """
@@ -1160,7 +1144,7 @@ def lifecycle(conv, tree, extends: str) -> list:
                     if b.btype.lower() == 'menumode'
                     and _menumode_kind(b) == 'menu' and menu_name(b)})
     if not (sc.has_gamemode or sc.has_scripteffectupdate or sleeps or menus):
-        return []
+        return body
     interval = conv._get_update_interval()
     declared = {b.btype.lower() for b in (tree.blocks if tree else ())}
     start = ([f'  RegisterForSingleUpdate({interval})']
@@ -1170,20 +1154,19 @@ def lifecycle(conv, tree, extends: str) -> list:
     start += ['  RegisterForMenu("%s")' % m for m in menus]
 
     if extends not in ('ObjectReference', 'Actor'):
-        return [] if 'oninit' in declared else (
-            ['Event OnInit()'] + start + ['EndEvent', ''])
+        return body if 'oninit' in declared else body + ['Event OnInit()'] + start + ['EndEvent', '']
 
     out = ['Event OnCellAttach()'] + start + ['EndEvent', '']
     if sleeps:
-        out += ['Event OnCellDetach()', '  UnregisterForSleep()',
-                'EndEvent', '']
-    if 'onload' not in declared:
-        out += ['Event OnLoad()'] + start + ['EndEvent', '']
+        out += ['Event OnCellDetach()', '  UnregisterForSleep()', 'EndEvent', '']
+    own = next((i for i, line in enumerate(body) if line.strip() == 'Event OnLoad()'), None)
+    body = body + ['Event OnLoad()'] + start + ['EndEvent', ''] if own is None else (
+        body[:own + 1] + start + body[own + 1:])
     if 'oninit' not in declared:
         out += (['Event OnInit()', f'  If ({_gate(conv)})']
                 + [f'  {line}' for line in start]
                 + ['  EndIf', 'EndEvent', ''])
-    return out
+    return body + out
 
 
 # ---------------------------------------------------------------------------
@@ -1630,6 +1613,6 @@ def _promote_assigned_actors(conv, tree) -> None:
             if _call_return_type(called) != 'Actor':
                 continue
             low = name.lower()
-            if sc.var_types.get(low) == 'ObjectReference':
+            if sc.var_types.get(low) == 'ObjectReference' and low not in sc.object_refs:
                 sc.var_types[low] = 'Actor'
                 sc.var_types[safe_property_name(name).lower()] = 'Actor'

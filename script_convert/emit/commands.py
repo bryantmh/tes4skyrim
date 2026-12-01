@@ -221,6 +221,7 @@ _CONVERTER_VALUES = {
     'action_ref': lambda conv, extends: conv._get_action_ref_param(),
     'gates_shut': lambda conv, extends: _counted_stat(conv, 'closecurrentobliviongate'),
     'restrained': lambda conv, extends: owned_formlist(conv, RESTRAINED),
+    'scale_limit': lambda conv, extends: '' if conv.fallout_source else 'TES4Polyfill.OblivionScale',
 }
 
 

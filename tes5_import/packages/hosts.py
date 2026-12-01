@@ -10,6 +10,7 @@ from script_convert.pipeline import build_vmad_package_fragment, build_vmad_ques
 from ..base.owned_records import adopted_or_derived, one_rank_faction
 from ..base.writer import (pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord,
                            pack_uint32_subrecord)
+from ..dialogue.force_greets import pool_quest
 from .custom_roots import in_faction_gate
 from .greet_hold import HOLD_FRAGMENT
 
@@ -21,6 +22,9 @@ SOURCE_SLOTS = 8
 
 #: FormLists TES4Polyfill.AddScriptPackage reads: forced packages, and each one's armed faction at the same index.
 FORCED_PACKAGES, ARMED_FACTIONS = 'TES4ScriptPackageList', 'TES4ScriptPackageArmed'
+
+#: Quest of runtime-filled aliases: POOL_SLOTS per forced package, at its list index x POOL_SLOTS.
+FORCED_POOL, POOL_SLOTS = 'TES4ScriptPackagePool', 2
 
 #: The shared OnEnd fragment that disarms a forced package; its `Armed` property is the package's faction.
 DISARM_SCRIPT = 'TES4_ScriptPackageDone'
@@ -43,9 +47,9 @@ class PackageHosts:
 
 
 def forced_lists(writer, master_index) -> tuple:
-    """({EditorID: FormID}, own) of the two FormLists; a master's pair is adopted."""
-    found = {name: adopted_or_derived(writer, master_index, 'FLST', name)
-             for name in (FORCED_PACKAGES, ARMED_FACTIONS)}
+    """({EditorID: FormID}, own) of the two FormLists and the slot pool; a master's are adopted."""
+    found = {name: adopted_or_derived(writer, master_index, sig, name)
+             for name, sig in ((FORCED_PACKAGES, 'FLST'), (ARMED_FACTIONS, 'FLST'), (FORCED_POOL, 'QUST'))}
     return {name: fid for name, (fid, _) in found.items()}, all(own for _, own in found.values())
 
 
@@ -65,12 +69,18 @@ def armed_gate(faction: int, hold: bool = False) -> tuple:
 
 
 def write_forced_lists(writer, fids: dict, armed: dict) -> None:
-    """Writes the package list and the faction list, index for index (`armed`: package -> faction)."""
+    """Writes the package list and the faction list, index for index (`armed`: package -> faction), and the
+    pool whose slots carry each package to an actor no alias names (a reference chosen at runtime).
+
+    See: docs/commentary/tes5_import_package.md#script-packages-on-a-runtime-actor
+    """
     order = sorted(armed)
     for name, members in ((FORCED_PACKAGES, order), (ARMED_FACTIONS, [armed[p] for p in order])):
         subs = pack_string_subrecord('EDID', name)
         subs += b''.join(pack_formid_subrecord('LNAM', fid) for fid in members)
         writer.add_record('FLST', pack_record('FLST', fids[name], 0, subs))
+    slots = [p for p in order for _ in range(POOL_SLOTS)]
+    writer.add_record('QUST', pool_quest(fids[FORCED_POOL], FORCED_POOL, '', slots))
 
 
 def _listeners(host_fid: int, sources: list) -> dict:

@@ -32,7 +32,7 @@ _QUEST_SITE = 'FORCE_GREET_QUST'
 _PACK_SITE = 'FORCE_GREET_PACK'
 
 #: The Hello subtype that converted GREETING lines live under: StartConversation's default topic.
-_HELLO = (1, struct.unpack('<I', b'HELO')[0])
+HELLO = (1, struct.unpack('<I', b'HELO')[0])
 
 #: StartGameEnabled | StartsEnabled, as the TES4PlayerScripts quest writes.
 _SGE_FLAGS = 0x0011
@@ -59,7 +59,7 @@ def _topic_input(key: str, dials: dict) -> tuple:
     """The Topic input a pool opens: its DIAL, a bark's subtype, else Hello."""
     rec = dials.get(key)
     if rec is None or should_skip_dial(rec):
-        return _HELLO
+        return HELLO
     _cat, _sub, snam, is_bark = classify_topic(get_str(rec, 'EditorID', ''),
                                                get_int(rec, 'DATA.Type'))
     if is_bark:

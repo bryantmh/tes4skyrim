@@ -11,6 +11,7 @@ from script_convert.constants import (
 from script_convert.command_rows import (
     ACTOR_ONLY_FUNCTIONS, OBJREF_SHARED_FUNCTIONS
 )
+from script_convert.remote_adds import index_adds
 from tes5_import.base.mesh_bounds import get_mesh_physics_flags
 from tes5_import.base.text_reader import parse_export_file
 from asset_convert.game_paths import current_namespace
@@ -436,6 +437,8 @@ class CrossRefGraph:
         self.remote_writes: set[tuple[str, str]] = set()
         #: (script, variable) pairs another script adds to: the owner carries an add helper for each.
         self.remote_adds: set[tuple[str, str]] = set()
+        #: Of those, the counters GameMode blocks of two or more scripts add to (settled like one Oblivion frame).
+        self.frame_counters: set[tuple[str, str]] = set()
         #: Variable names assigned through an owner no script could be found for; these veto by name.
         self.remote_write_names: set[str] = set()
         #: Lowercased Papyrus names of this plugin's own scripts (a master's compiled copy may predate a helper).
@@ -1222,18 +1225,9 @@ class CrossRefGraph:
                     self.remote_write_names.add(var.lower())
 
     def index_remote_adds(self, texts, own: set) -> None:
-        """Record every `set Owner.var to Owner.var +/- X` whose owner is one of this plugin's `own` scripts.
-
-        Oblivion ran scripts one at a time; Papyrus does not, so that read and
-        write must happen inside the owning script. A master's script is left
-        out: its compiled copy may predate the helper.
-        """
+        """Fill remote_adds and frame_counters from `texts` (see remote_adds.index_adds)."""
         known = {e.lower() for e in self.script_formid_to_edid.values()}
-        for text in texts:
-            for owner, var in _REMOTE_ADD_RE.findall(text):
-                scripts = self._scripts_of(owner, known)
-                if scripts and scripts <= own:
-                    self.remote_adds.update((s, var.lower()) for s in scripts)
+        index_adds(texts, own, lambda owner: self._scripts_of(owner, known), self.remote_adds, self.frame_counters)
 
     def adds_remotely(self, owner: str, var_name: str) -> bool:
         """Does every script `owner` reaches carry the add helper for this variable?"""
@@ -1318,12 +1312,6 @@ def _strip_comments(text: str) -> str:
 #: `set Owner.var to` / `let Owner.var :=` (and its compound forms) at a statement start.
 _REMOTE_WRITE_RE = re.compile(
     r'^[ \t]*(?:set|let)[ \t]+(\w+)[ \t]*\.[ \t]*(\w+)[ \t]*(?:to\b|[-+*/^]?:=)',
-    re.I | re.M)
-
-#: `set Owner.var to Owner.var + X` (or `-`), and `let Owner.var += X`: a cross-script read-then-write.
-_REMOTE_ADD_RE = re.compile(
-    r'^[ \t]*(?:set|let)[ \t]+(\w+)[ \t]*\.[ \t]*(\w+)[ \t]*'
-    r'(?:(?:to\b|:=)[ \t(]*\1[ \t]*\.[ \t]*\2[ \t]*[-+]|[-+]:=)',
     re.I | re.M)
 
 

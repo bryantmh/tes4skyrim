@@ -1,0 +1,67 @@
+# SE12 Ritual of Accession / the Fountainhead (DRAFT, never run; follows 1100 se11_staff). SE11 200 sets SE12 5. The
+# palace Font (SEPalaceFontSCRIPT) refuses the Staff -> 7 -> 9 -> 10; Haskill's greeting after that (0001A78C):
+# "What's wrong with the Font?" -> "You mean Jyggalag..." -> "How do we stop him?" (20, the Fountainhead door). Killing
+# the three Order priests at the Pool of Mania (XPGloomstonePassage02) sets 150 and brings the traitor (Thadon on
+# the Dementia path) to the other pool; the three Dementia priests and Thadon (XPGloomstonePassage03) set 160 -> 180.
+# The Font then takes the Staff (200, SE13 5). The gnarl journal stages (30, 40, 50, 60) are optional.
+
+# The Font refuses the Staff; Haskill explains (20).
+case se12_font
+until 600 GetStage SE12 >= 5
+run
+player.moveto SEPalaceFontRef
+wait 60
+activate SEPalaceFontRef
+until 900 GetStage SE12 >= 7
+approach SEHaskillREF
+talk SEHaskillREF
+until 300 GetStage SE12 >= 10
+ask "What's wrong with the Font?"
+ask "You mean Jyggalag..."
+ask "How do we stop him?"
+until 300 GetStage SE12 >= 20
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# The Pool of Mania: its three priests (150).
+case se12_mania_pool
+run
+player.moveto SE12PoolManiaRef
+wait 60
+defend
+run
+000171C7.kill
+run
+000171C9.kill
+run
+000171CB.kill
+until 900 GetStage SE12 >= 150
+end
+
+# The Pool of Dementia: its three priests and the traitor Thadon (160 -> 180).
+case se12_dementia_pool
+run
+player.moveto SE12PoolDementiaRef
+wait 60
+defend
+run
+000171D1.kill
+run
+000171D2.kill
+run
+000171D3.kill
+until 900 SEThadonRef.GetDisabled == 0
+run
+SEThadonRef.kill
+until 900 GetStage SE12 >= 180
+end
+
+# The cleansed Font takes the Staff (200).
+case se12_staff
+run
+player.moveto SEPalaceFontRef
+wait 60
+activate SEPalaceFontRef
+until 900 GetStage SE12 >= 200
+end

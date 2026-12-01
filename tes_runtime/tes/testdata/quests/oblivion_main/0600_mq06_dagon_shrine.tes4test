@@ -69,16 +69,21 @@ end
 # have the Mysterium Xarxes." offers "Can the Xarxes lead us to Camoran?" (INFO 0008B619), which sets 100.
 case mq06_return_martin
 defend
+# MQ06Script sets 70 once the player is outdoors at 60: leave the caverns by their exit (0001E902, Tamriel) first;
+# at night Jauffre is indoors, and a teleport straight to him never stands the player outside.
+run
+player.moveto 0001E902
+until 900 GetStage MQ06 >= 70
 run
 player.moveto JauffreRef
-until 900 GetStage MQ06 >= 70
 approach JauffreRef
 talk JauffreRef
 until 300 GetStage MQ06 >= 80
 ask "No. Mankar Camoran escaped with it."
 ask "Maybe. I have the Mysterium Xarxes."
 hear 300 JauffreRef He'll be in the Great Hall
-bye if open
+# a Goodbye line that lists its own topic: the exit hold refuses Tab while it plays, and it closes the talk itself
+until 600 GetGlobalValue TES4DialogueOpen == 0
 run
 player.moveto MartinRef
 wait 120

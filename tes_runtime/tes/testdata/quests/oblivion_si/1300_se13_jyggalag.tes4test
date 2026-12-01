@@ -1,0 +1,95 @@
+# SE13 Symbols of Office / Jyggalag (DRAFT; follows 1200 se12_staff). SE12 200 sets SE13 5. On this path the Dark
+# Seducer messenger and captain are the ones enabled: "What does Autkendo Jansa want?" (6). The captain
+# (SE13DarkSeducerCaptainRef): "What is it, Autkendo?" -> "I will lead the attack myself." (9). SE13Script opens the
+# battle (10 .. 35) and at 38 brings the Jyggalag of the player's level (SECreatureJyggalag1-8REF, bossNumber); his
+# OnDeath sets 100, SE13JyggalagSpeechScript 195, SE13Script 200 and 255.
+
+# The messenger and the captain.
+case se13_captain
+until 600 GetStage SE13 >= 5
+approach SE13DarkSeducerMessengerREF
+talk SE13DarkSeducerMessengerREF
+ask "What does Autkendo Jansa want?"
+until 300 GetStage SE13 >= 6
+bye if open
+until 600 GetGlobalValue TES4DialogueOpen == 0
+approach SE13DarkSeducerCaptainRef
+talk SE13DarkSeducerCaptainRef
+ask "What is it, Autkendo?"
+ask "I will lead the attack myself."
+until 300 GetStage SE13 >= 9
+until 600 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# The battle in the courtyard, then Jyggalag. The player fights beside the guard; Jyggalag is struck down when he
+# comes (any of the eight level versions: only the one SE13Script enabled is in the fight).
+case se13_jyggalag
+run
+player.moveto SE13Obelisk1Marker
+wait 60
+until 900 GetStage SE13 >= 10
+defend
+until 3600 GetStage SE13 >= 20
+# Both obelisks shut down by three Hearts of Order each (SEObeliskNewSCRIPT -> 23, 24; each stage's result runs only
+# once the other is done, then 25); the hearts stand in for looting the knights. Each heart spawns a knight, and the
+# obelisk takes none while it spawns (respawn 2, 3).
+run
+player.additem SEKnightHeart 6
+player.moveto SE13Obelisk1Ref
+wait 60
+until 1800 SE13Obelisk1Ref.respawn == 0
+activate SE13Obelisk1Ref
+button 0
+until 1800 SE13Obelisk1Ref.heartCount == 1
+until 1800 SE13Obelisk1Ref.respawn == 0
+activate SE13Obelisk1Ref
+button 0
+until 1800 SE13Obelisk1Ref.heartCount == 2
+until 1800 SE13Obelisk1Ref.respawn == 0
+activate SE13Obelisk1Ref
+button 0
+until 1800 GetStageDone SE13 23 == 1
+run
+player.moveto SE13Obelisk2Ref
+wait 60
+until 1800 SE13Obelisk2Ref.respawn == 0
+activate SE13Obelisk2Ref
+button 0
+until 1800 SE13Obelisk2Ref.heartCount == 1
+until 1800 SE13Obelisk2Ref.respawn == 0
+activate SE13Obelisk2Ref
+button 0
+until 1800 SE13Obelisk2Ref.heartCount == 2
+until 1800 SE13Obelisk2Ref.respawn == 0
+activate SE13Obelisk2Ref
+button 0
+until 1800 GetStageDone SE13 25 == 1
+until 3600 GetStage SE13 >= 38
+wait 120
+run
+SECreatureJyggalag1REF.kill
+run
+SECreatureJyggalag2REF.kill
+run
+SECreatureJyggalag3REF.kill
+run
+SECreatureJyggalag4REF.kill
+run
+SECreatureJyggalag5REF.kill
+run
+SECreatureJyggalag6REF.kill
+run
+SECreatureJyggalag7REF.kill
+run
+SECreatureJyggalag8REF.kill
+until 900 GetStage SE13 >= 100
+until 9000 GetStage SE13 >= 195
+# SE13Script sets 200 once the player has left the palace grounds (SENSPalace), 255 once out of the castle too: the
+# player takes the door to Bliss that 195 enables.
+run
+player.moveto SEDoorPalaceToBliss
+wait 60
+activate SEDoorPalaceToBliss
+until 900 GetStage SE13 >= 200
+until 900 GetStage SE13 >= 255
+end
