@@ -3240,6 +3240,37 @@ SKIL use value, and Intimidate/Taunt shift the Fight and Flee settings. The
 reply is the `Admire Success` / `Bribe Fail` topic under the `s<Topic>` GMST
 title, delivered like any other topic so its result script runs.
 
+### <a id="persuasion-in-skyrims-dialogue"></a>Every converted game persuades this way (unconfirmed in game)
+
+**Code:** `plugin/skyrim_persuasion.cpp`, `plugin/conversation_modal.cpp`, `plugin/activation.cpp`
+(`NPC__persuade.txt`), `tes5_import/actors/attribute_tables.py` (`PERSUASION_GMSTS`, `persuade_lines`),
+the converter's "Persuasion" topic, `tools/generators/gen_morrowind_menu_swf.py` (`persuasion_window`).
+
+Oblivion's wheel minigame and its bribe are dropped (tes5_import_dialogue.md, persuasion topics); without
+a replacement a player cannot raise a disposition, and lines gated on one are unreachable: SE07A's Kithlan
+and Anya help only at disposition 60 (UESP) and stood at 32 and 40 (SI run si_13d). User 11-28: Morrowind's
+simpler persuasion replaces the wheel across the games, with Morrowind's own values.
+
+- **The window.** The list modal is its own menu, `MorrowindPersuasionMenu` (`morrowind_persuasion.swf`,
+  the same parts and stage position the dialogue movie used to embed), at depth 11 so it sits over the
+  Morrowind window and over Skyrim's Dialogue Menu alike and takes the input while up. Travel uses it too.
+- **The topic.** A converted actor's Skyrim dialogue offers "Persuasion"; its silent line's fragment sends
+  the mod event `TES4Persuade` from the speaker.
+- **The actor.** `NPC__persuade.txt` (`FormID=EditorID`, the NPC_.txt key) indexes the plugin's actors
+  WITHOUT setting the routing mask that `NPC__index.txt` sets, so their activation keeps Skyrim's dialogue.
+  The event's speaker is resolved through it to its id and layer, set as the speaker (`SetSpeakerRef`, so
+  gold and actor values reach the live reference), and a conversation begins from its rank in
+  `TES4DispositionFaction`, which is what converted conditions read.
+- **A choice** runs `Persuade` unchanged, shows its `s<Topic>` title as Skyrim's notice (a converted game
+  has no `Admire Success` lines), and writes the moved disposition to the rank; the conversation's end
+  (the dialogue gate releasing) folds the permanent part in, as Morrowind's goodbye.
+- **Settings.** A TES4 sidecar stages `GMST.txt` with Morrowind.esm's persuasion settings and window
+  text, copied verbatim from its GMST records.
+
+- **The rows.** The rank is read and written through `effects_formid.txt`'s `disposition` row
+  (`DispositionForm`); until 11-28 only a TES3 source staged that file, so for a TES4 plugin the persuasion
+  moved the runtime's number and never the rank (si_14d-14f).
+
 ## <a id="barter"></a>Barter is Skyrim's own menu
 
 `Barter` is listed when the speaker's services include any item class, as
@@ -3506,7 +3537,8 @@ back to the anchor and now LOGS when that does not resolve.
 
 Both are a title, the gold label, up to six rows and Cancel, so both drive
 the same SWF fields; rows past the ones in use are hidden. TES3 allows four
-destinations, which fits.
+destinations, which fits. The modal is its own menu over the window
+([persuasion-in-skyrims-dialogue](#persuasion-in-skyrims-dialogue)).
 
 ## <a id="sound-opcodes"></a>The sound commands
 
@@ -5029,9 +5061,12 @@ formats, from the plugin's own records:
 | `attributes_formid.txt` | `strength=Plugin.esm\|FormID` | the player attribute globals this plugin itself holds |
 
 **No actor index.** A TES4 sidecar must never write `NPC__index.txt`.
-That table is what routes an NPC's activation to Morrowind dialogue.
+That table is what routes an NPC's activation to Morrowind dialogue. Its
+`NPC__persuade.txt` carries the same rows for persuasion alone.
 
-**No GMST table.** Oblivion's ESM authors no `iLevelUp##Mult`; the exe
+**GMST table: persuasion only.** `GMST.txt` holds Morrowind.esm's persuasion
+settings and window text ([persuasion-in-skyrims-dialogue](#persuasion-in-skyrims-dialogue)).
+Oblivion's ESM authors no `iLevelUp##Mult`; the exe
 holds them. The runtime's fallback is Morrowind.esm's values
 (`kLevelUpMult`: 2, 2, 2, 2, 3, 3, 3, 4, 4, 5), so the step gains the same
 with or without Morrowind installed. It used to fall back to +1.

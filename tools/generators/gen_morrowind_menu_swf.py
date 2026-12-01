@@ -607,10 +607,7 @@ def dialogue_window(art) -> Swf:
     """
     window = compose_window(art)
     ox, oy = window_origin()
-    tags = [
-        Tag(TAG_FILE_ATTRIBUTES, struct.pack('<I', 0)),
-        Tag(TAG_SET_BACKGROUND_COLOR, bytes([0, 0, 0])),
-        embed_font(),
+    tags = _opening_tags() + [
         define_bits_lossless2(CHAR_WINDOW_BMP, WINDOW_W, WINDOW_H,
                               premultiplied_argb(window)),
         define_shape3_bitmap_rects(
@@ -633,9 +630,26 @@ def dialogue_window(art) -> Swf:
         tags.append(place_object2(depth=depth,
                                   character_id=field.character_id, name=name))
         depth += 1
-    tags += _modal_tags(art, depth)
-    tags += style_marker(art)
-    tags += [Tag(TAG_SHOW_FRAME, b''), Tag(TAG_END, b'')]
+    return _movie(tags + style_marker(art))
+
+
+def persuasion_window(art) -> Swf:
+    """The list modal alone, over either game's dialogue.
+
+    See: docs/commentary/morrowind_runtime.md#the-list-modal
+    """
+    return _movie(_opening_tags() + _modal_tags(art, 1) + style_marker(art))
+
+
+def _opening_tags() -> list:
+    """A movie's first tags: its attributes, background and the embedded face."""
+    return [Tag(TAG_FILE_ATTRIBUTES, struct.pack('<I', 0)),
+            Tag(TAG_SET_BACKGROUND_COLOR, bytes([0, 0, 0])), embed_font()]
+
+
+def _movie(tags: list) -> Swf:
+    """One frame of `tags` on the 1280 x 720 stage."""
+    tags = tags + [Tag(TAG_SHOW_FRAME, b''), Tag(TAG_END, b'')]
     return Swf(version=9,
                frame_size=pack_rect(0, STAGE_W * TWIP, 0, STAGE_H * TWIP),
                framerate=(24 << 8), framecount=1, tags=tags)
@@ -793,6 +807,9 @@ def main() -> None:
     data = movie.serialize(compress=not args.uncompressed)
     with open(path, 'wb') as fh:
         fh.write(data)
+    if not args.hello:
+        with open(os.path.join(args.out, 'morrowind_persuasion.swf'), 'wb') as fh:
+            fh.write(persuasion_window(art).serialize(compress=not args.uncompressed))
     if not args.hello:
         with open(args.header, 'w', encoding='ascii') as fh:
             fh.write(layout_header())

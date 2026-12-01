@@ -31,6 +31,7 @@
 #include "log.h"
 #include "main_thread.h"
 #include "menu.h"
+#include "skyrim_persuasion.h"
 #include "ui_message.h"
 
 namespace tesruntime::mw {
@@ -195,6 +196,7 @@ void DialogueGateTick() {
     if (g_gateOpen && !open) {
         Log("dialogue: conversation and menus over -- the speaker re-checks its packages");
         if (g_gateSpeaker) ReevaluatePackage(RefByRuntimeId(g_gateSpeaker));
+        EndSkyrimPersuasion();
     }
     if (!open) g_gateSpeaker = 0;
     g_gateOpen = open;

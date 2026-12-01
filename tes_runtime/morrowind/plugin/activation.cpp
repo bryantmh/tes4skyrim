@@ -32,6 +32,10 @@ namespace {
 
 // The index each sidecar writes: FormID=EditorID, one per line.
 constexpr const char* kFileActors = "NPC__index.txt";
+// The same rows for a converted game's actors that keep Skyrim's own dialogue
+// and are only persuaded through MorrowindRuntime; they never route here.
+// See: docs/commentary/morrowind_runtime.md#persuasion-in-skyrims-dialogue
+constexpr const char* kFilePersuaders = "NPC__persuade.txt";
 
 // Load-order slots belonging to converted Morrowind plugins. One bit test
 // rejects every vanilla and Oblivion-converted actor before any map lookup.
@@ -49,6 +53,9 @@ struct Speaker {
 // plugins mint the same local id for the same authored id, so the runtime
 // slot is what tells them apart.
 std::unordered_map<std::uint32_t, std::vector<Speaker>> g_speakers;
+
+// The same, for kFilePersuaders: actors persuaded in Skyrim's Dialogue Menu.
+std::unordered_map<std::uint32_t, std::vector<Speaker>> g_persuaders;
 
 bool g_installed = false;
 
@@ -136,11 +143,12 @@ bool ParseLine(const std::string& line,
     return true;
 }
 
-// The speaker a live FormID names: the sidecar whose plugin holds that slot,
-// else the first that indexed the local id.
-const Speaker* FindSpeaker(std::uint32_t formId) {
-    const auto it = g_speakers.find(formId & kLocalMask);
-    if (it == g_speakers.end() || it->second.empty()) return nullptr;
+// The actor `speakers` indexes for a live FormID: the sidecar whose plugin
+// holds that slot, else the first that indexed the local id.
+const Speaker* FindIn(const std::unordered_map<std::uint32_t, std::vector<Speaker>>& speakers,
+                      std::uint32_t formId) {
+    const auto it = speakers.find(formId & kLocalMask);
+    if (it == speakers.end() || it->second.empty()) return nullptr;
     for (const Speaker& speaker : it->second) {
         if (speaker.index == PluginIndex(formId)) return &speaker;
     }
@@ -379,11 +387,13 @@ void ResolveNatives() {
         Resolve("ContainerMenu open", ids::kOpenContainerMenu, nullptr));
 }
 
-// Reads one plugin's index as (local id, TES3 id) rows.
+const Speaker* FindSpeaker(std::uint32_t formId) { return FindIn(g_speakers, formId); }
+
+// Reads one plugin's index `file` as (local id, TES3 id) rows.
 std::vector<std::pair<std::uint32_t, std::string>> ReadOneIndex(
-    const std::string& dir) {
+    const std::string& dir, const char* file = kFileActors) {
     std::vector<std::pair<std::uint32_t, std::string>> rows;
-    const std::string text = ReadFile(dir + kFileActors);
+    const std::string text = ReadFile(dir + file);
     std::size_t start = 0;
     while (start < text.size()) {
         std::size_t end = text.find('\n', start);
@@ -445,6 +455,14 @@ bool IsMorrowindSpeaker(std::uint32_t formId) {
 const char* SpeakerId(std::uint32_t formId) {
     const Speaker* speaker = FindSpeaker(formId);
     return speaker ? speaker->id.c_str() : "";
+}
+
+bool PersuadedSpeaker(std::uint32_t formId, std::string* id, int* layer) {
+    const Speaker* speaker = FindIn(g_persuaders, formId);
+    if (!speaker) return false;
+    *id = speaker->id;
+    *layer = speaker->layer;
+    return true;
 }
 
 int SpeakerLayer(std::uint32_t formId) {
@@ -525,15 +543,28 @@ bool SidecarPluginLoaded(const std::string& root, const std::string& plugin) {
     return loaded;
 }
 
+// Indexes one plugin's persuaded actors; how many.
+std::size_t LoadPersuaders(const std::string& root, const std::string& plugin) {
+    const auto rows = ReadOneIndex(root + plugin + "\\", kFilePersuaders);
+    if (rows.empty()) return 0;
+    const std::uint8_t index = ResolveIndex(plugin, rows.front().first);
+    const int layer = AddLayer(plugin);
+    for (const auto& row : rows) g_persuaders[row.first].push_back({row.second, layer, index});
+    Log("activation:   %s -> %zu actor(s) persuaded in Skyrim's dialogue", plugin.c_str(), rows.size());
+    return rows.size();
+}
+
 std::size_t LoadActorIndexFrom(const std::string& rootIn) {
     g_pluginMask.reset();
     g_speakers.clear();
+    g_persuaders.clear();
     if (rootIn.empty()) return 0;
     if (!g_getFormFromFile) ResolveNatives();
     std::string root = rootIn;
     if (root.back() != '\\' && root.back() != '/') root.push_back('\\');
     std::size_t total = 0;
     for (const std::string& plugin : SidecarPlugins(root)) {
+        LoadPersuaders(root, plugin);
         const auto rows = ReadOneIndex(root + plugin + "\\");
         if (rows.empty()) {
             Log("activation:   %s/%s -> 0 actor(s)", plugin.c_str(),

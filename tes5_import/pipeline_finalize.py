@@ -40,6 +40,7 @@ from .base.object_scripts import write_udf_host_quests
 from .overrides.manifest import write_manifest
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.arrest import morrowind_arrest_topic
+from .dialogue.persuasion_topic import persuasion_topic
 from .dialogue.groups import build_dialog_groups
 from .dialogue.voice_gate import load_recordings
 from .record_types.terminal_falloutnv import build_terminals
@@ -239,8 +240,10 @@ def run_finalize_phases(st, export_dir: str, phase_done,
     """
     voice_map = {}
     load_recordings(export_dir, os.path.basename(st.output_path))
-    st.sge_quest_fids |= _build_dialogue(st, voice_map) | morrowind_arrest_topic(
-        st.by_type, st.writer, st.ctx.master_index if st.ctx else None)
+    master_index = st.ctx.master_index if st.ctx else None
+    st.sge_quest_fids |= (_build_dialogue(st, voice_map)
+                          | morrowind_arrest_topic(st.by_type, st.writer, master_index)
+                          | persuasion_topic(st.writer, master_index))
 
     _patch_late_bindings(st, export_dir)
 

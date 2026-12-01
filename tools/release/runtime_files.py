@@ -20,6 +20,9 @@ PLUGINS = Path("SKSE") / "Plugins"
 #: MorrowindRuntime's dialogue window, composed only when a Morrowind install is registered.
 DIALOGUE_MENU = Path("Interface") / "morrowind_dialogue.swf"
 
+#: MorrowindRuntime's persuasion and travel window, over either game's dialogue.
+PERSUASION_MENU = Path("Interface") / "morrowind_persuasion.swf"
+
 CREATURE_RUNTIME = ((DIST_DIR / "CreatureRuntime.dll", PLUGINS / "CreatureRuntime.dll"),)
 
 HAVOK_WORLD_SIZE = (

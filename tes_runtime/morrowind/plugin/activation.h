@@ -58,8 +58,12 @@ bool FixedString(void** out, const char* text);
 // plugin's CURRENT load-order index. Called from the SKSE Papyrus callback.
 void SetPapyrusVm(void* vm);
 
-// Reads every sidecar's NPC__index.txt into the mask and id map. Returns how
-// many actors were indexed.
+// The id and layer of an actor persuaded in Skyrim's own Dialogue Menu
+// (NPC__persuade.txt), by its BASE FormID; false for any other form.
+bool PersuadedSpeaker(std::uint32_t formId, std::string* id, int* layer);
+
+// Reads every sidecar's NPC__index.txt into the mask and id map, and its
+// NPC__persuade.txt into the persuaded actors. Returns how many actors route.
 std::size_t LoadActorIndex();
 
 // Resolves every staged script instance through the running load order, so an

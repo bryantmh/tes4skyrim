@@ -1109,6 +1109,9 @@ dialogue, not a general minigame. Converting them produces topics that can never
 fire. This is the one family where dropping is clearly right — and it is cheap,
 being 0.7% of INFOs.
 
+The wheel is replaced by Morrowind's persuasion, which every converted game uses:
+[morrowind_runtime.md](morrowind_runtime.md#persuasion-in-skyrims-dialogue).
+
 ## 4. Reply-only topics — 1,955 topics
 <a id="4-reply-only-topics-1955"></a>
 

@@ -558,7 +558,6 @@ void PushAll() {
     PushHistory(false);
     PushTopics();
     PushBye();
-    PushListModal();
 }
 
 void Learn(const std::vector<std::string>& topics) {
@@ -781,10 +780,7 @@ void OnHover(double x, double y) {
         DragThumb(y);
         return;
     }
-    if (ListModalOpen()) {
-        ListModalHover(x, y);
-        return;
-    }
+    if (ListModalOpen()) return;
     const int item = ItemAt(x, y);
     const bool bye = kBye.Contains(x, y);
     const int hot = HotAt(x, y);
@@ -817,10 +813,7 @@ void ClickScrollbars(double x, double y) {
 }
 
 void OnClick(double x, double y) {
-    if (ListModalOpen()) {
-        ListModalClick(x, y);
-        return;
-    }
+    if (ListModalOpen()) return;
     if (kBye.Contains(x, y)) {
         Goodbye();
         return;

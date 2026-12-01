@@ -49,8 +49,8 @@ from core.chargen_source import CHARGEN_SOURCE_KEY, SHARED_CHARGEN, shared_lines
 from tools.generators.gen_morrowind_chargen_swf import (BIRTH_MOVIE, CLASS_MOVIE,
                                                         birth_window, class_window)
 from tools.generators.gen_fallout_terminal_swf import MOVIE as TERMINAL_MOVIE, terminal_movie
-from tools.generators.gen_morrowind_menu_swf import dialogue_window
-from tools.release.runtime_files import DIALOGUE_MENU, DIST_DIR, MOD_NAME, MODS
+from tools.generators.gen_morrowind_menu_swf import dialogue_window, persuasion_window
+from tools.release.runtime_files import DIALOGUE_MENU, DIST_DIR, MOD_NAME, MODS, PERSUASION_MENU
 from tools.generators.gen_morrowind_stats_swf import (BUTTON_MOVIE,
                                                       LEVELUP_MOVIE,
                                                       STATS_MOVIE,
@@ -66,6 +66,7 @@ CONFIG_FILE = DATA_ROOT / "conversion_config.json"
 
 #: MorrowindRuntime's menus as the game loads them, each with the function that composes it.
 MENUS = ((DIALOGUE_MENU, dialogue_window),
+         (PERSUASION_MENU, persuasion_window),
          (Path("Interface") / STATS_MOVIE, stats_window),
          (Path("Interface") / LEVELUP_MOVIE, levelup_dialog),
          (Path("Interface") / BUTTON_MOVIE, perks_button),

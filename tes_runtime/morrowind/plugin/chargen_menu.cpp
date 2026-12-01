@@ -13,6 +13,7 @@
 #include "chargen_layout.h"
 #include "chargen_tables.h"
 #include "conversation.h"
+#include "conversation_modal.h"
 #include "dialogue_state.h"
 #include "ids.h"
 #include "leveling.h"
@@ -887,7 +888,7 @@ void Opened(int kind) {
 
 // The row named `name` in the open menu, then OK; false when nothing takes it.
 bool PickNow(const std::string& name) {
-    if (PickLevelUp(name)) return true;
+    if (ListModalPick(name) || PickLevelUp(name)) return true;
     if (ClassMenu().IsOpen() && RowNamed(Classes(), name) >= 0) {
         g_classes.chosen = RowNamed(Classes(), name);
         g_picks.clear();
@@ -903,11 +904,11 @@ bool PickNow(const std::string& name) {
 }
 
 // A headless run's pick, made at UI time: the runner ticks on a thread that can
-// run while the menu is drawn. False while no class, birthsign or level-up menu
-// is open; a name the open menu lacks is logged when the pick lands.
+// run while the menu is drawn. False while no class, birthsign, level-up or list
+// modal is open; a name the open menu lacks is logged when the pick lands.
 // See: docs/commentary/morrowind_runtime.md#movies-are-touched-at-ui-time
 bool PickNamed(const std::string& name) {
-    if (!LevelUpOpen() && !ClassMenu().IsOpen() && !SignMenu().IsOpen()) return false;
+    if (!ListModalOpen() && !LevelUpOpen() && !ClassMenu().IsOpen() && !SignMenu().IsOpen()) return false;
     Log("chargen: pick '%s' queued", name.c_str());
     return PostToUiThread([name]() {
         Log("chargen: pick '%s' %s", name.c_str(), PickNow(name) ? "made" : "-- nothing in the open menu has that name");

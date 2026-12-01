@@ -25,7 +25,8 @@ from asset_convert.ui.morrowind_menu_art import (BORDER, BOX_BORDER,
 from tools.generators import gen_morrowind_chargen_swf as chargen_swf
 from tools.generators import gen_morrowind_stats_swf as stats_swf
 from tools.generators import menu_preview
-from tools.generators.gen_morrowind_menu_swf import STYLE_MARKER, dialogue_window
+from tools.generators.gen_morrowind_menu_swf import (
+    SPRITE_MODAL, STYLE_MARKER, dialogue_window, persuasion_window)
 from tools.release import package_runtime_dll as pkg
 
 #: Where the pipeline keeps its exports, and so the source registry.
@@ -279,11 +280,26 @@ def test_both_styles_offer_the_same_parts():
 def test_skyrim_style_builds_every_menu_without_an_install():
     """No game art at all: every movie still builds, marked for the plugin's palette."""
     art = SkyrimArt(NoIcons())
-    for build in (dialogue_window, stats_swf.stats_window, stats_swf.levelup_dialog,
+    for build in (dialogue_window, persuasion_window, stats_swf.stats_window, stats_swf.levelup_dialog,
                   chargen_swf.class_window, chargen_swf.birth_window):
         movie = build(art)
         assert movie.serialize(compress=True)[:3] == b'CWS'
         assert any(tag.code == 26 and STYLE_MARKER.encode() in tag.data for tag in movie.tags)
+
+
+def _places(movie, name: str) -> bool:
+    """Whether the movie places an instance called `name` on its stage."""
+    return any(tag.code == 26 and name.encode() + b'\0' in tag.data for tag in movie.tags)
+
+
+def test_the_persuasion_modal_is_its_own_movie():
+    """The list modal lives in the persuasion movie only, so either game's dialogue can host it.
+
+    See: docs/commentary/morrowind_runtime.md#persuasion-in-skyrims-dialogue
+    """
+    art = SkyrimArt(NoIcons())
+    assert _places(persuasion_window(art), SPRITE_MODAL)
+    assert not _places(dialogue_window(art), SPRITE_MODAL)
 
 
 def _with_art(monkeypatch, morrowind: bool, oblivion: bool) -> None:

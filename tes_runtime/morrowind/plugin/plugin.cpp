@@ -14,8 +14,9 @@
 #include "activation.h"
 #include "addresses.h"
 #include "conversation.h"
-#include "cosave.h"
+#include "conversation_modal.h"
 #include "custom_skills.h"
+#include "cosave.h"
 #include "dialogue_state.h"
 #include "game_calls.h"
 #include "ids_pre_ae.h"
@@ -27,6 +28,7 @@
 #include "paths.h"
 #include "script_tables.h"
 #include "skse_abi.h"
+#include "skyrim_persuasion.h"
 #include "stats_sheet.h"
 #include "store.h"
 #include "topic_events.h"
@@ -67,9 +69,12 @@ void OnSKSEMessage(SKSEMessagingInterface::Message* msg) {
     // The MenuManager singleton only exists once the game is up, so the menu
     // registers here rather than at plugin load.
     Log("menu: install %s", InstallMenu() ? "ok" : "FAILED");
+    Log("menu: list modal install %s", InstallListModal() ? "ok" : "FAILED");
     InstallConversation();
     Log("topic: TES4 AddTopic listener %s",
         InstallTopicEvents(g_messaging) ? "ok" : "FAILED");
+    Log("persuasion: Skyrim-dialogue listener %s",
+        InstallSkyrimPersuasion(g_messaging) ? "ok" : "FAILED");
     InstallGameCalls();
     InstallActivation();
     // Only a converted game with attributes -- one whose sidecar staged its
