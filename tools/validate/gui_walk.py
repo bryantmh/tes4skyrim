@@ -148,6 +148,7 @@ class Window:
         pt = wintypes.POINT(x, y)
         USER.ClientToScreen(self.hwnd, ctypes.byref(pt))
         for _ in range(abs(notches)):
+            self.post(WM_MOUSEMOVE, 0, x, y)
             delta = (120 if notches > 0 else -120) & 0xFFFF
             USER.PostMessageW(self.hwnd, WM_MOUSEWHEEL, delta << 16, (pt.y << 16) | (pt.x & 0xFFFF))
             time.sleep(0.03)

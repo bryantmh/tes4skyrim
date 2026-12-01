@@ -24,9 +24,16 @@ component Stripes inherits Rectangle {
     }
 }
 
+// As tall as its lanes while they fit; past that the lanes scroll under the axis header, and the card and log keep
+// their room.
 component Timeline {
+    property <length> header-h: 28px;
+    property <length> full-h: root.header-h + rows.preferred-height;
+    min-height: min(root.full-h, 120px);
+    preferred-height: root.full-h;
+    max-height: root.full-h;
     property <length> name-w: 200px;
-    property <length> track: root.width - root.name-w;
+    property <length> track: scroll.visible-width - root.name-w;
     property <length> now-x: root.name-w + root.track * Ui.now-pos;
     // The red time label sits right of the now line, or left of it near the axis's end.
     property <bool> now-flip: root.now-x + 5px + now-m.preferred-width > root.width;
@@ -36,7 +43,7 @@ component Timeline {
     Box {
         VerticalLayout {
             Rectangle {
-                height: 28px;
+                height: root.header-h;
                 background: Theme.surface-2;
                 for t in Ui.ticks: Text {
                     x: root.name-w + root.track * t.pos + 4px;
@@ -52,82 +59,89 @@ component Timeline {
                 if Ui.running: Rectangle { x: root.now-x; width: 2px; background: Theme.bad; }
                 if Ui.running: Text { x: root.now-l; y: 4px; text: Ui.now-label; font-size: 11px; font-weight: 600; color: Theme.bad; }
             }
-            for lane[i] in Ui.lanes: Rectangle {
-                height: lane.state == "skip" ? 32px : 46px;
-                Divider { y: 0; width: parent.width; }
-                Rectangle {
-                    x: 0;
-                    width: root.name-w;
-                    background: lane.selected ? Theme.accent-soft : transparent;
-                    VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 8px;
-                        alignment: center;
-                        Text {
-                            text: (lane.done-mark ? "✓  " : "") + lane.label;
-                            font-size: 13px;
-                            font-weight: 600;
-                            color: lane.state == "skip" ? Theme.muted : Theme.fg;
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    alignment: start;
+                    for lane[i] in Ui.lanes: Rectangle {
+                        height: lane.state == "skip" ? 32px : 46px;
+                        Divider { y: 0; width: parent.width; }
+                        Rectangle {
+                            x: 0;
+                            width: root.name-w;
+                            background: lane.selected ? Theme.accent-soft : transparent;
+                            VerticalLayout {
+                                padding-left: 12px;
+                                padding-right: 8px;
+                                alignment: center;
+                                Text {
+                                    text: (lane.done-mark ? "✓  " : "") + lane.label;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: lane.state == "skip" ? Theme.muted : Theme.fg;
+                                }
+                                if lane.state != "skip": Text { text: lane.sub; font-size: 11.5px; color: lane.state == "run" ? Theme.accent : Theme.muted; overflow: elide; }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { Ui.select-lane(i); } }
                         }
-                        if lane.state != "skip": Text { text: lane.sub; font-size: 11.5px; color: lane.state == "run" ? Theme.accent : Theme.muted; overflow: elide; }
+                        Rectangle { x: root.name-w; width: 1px; background: Theme.line; }
+                        for t in Ui.ticks: Rectangle {
+                            x: root.name-w + root.track * t.pos;
+                            width: 1px;
+                            background: Theme.line;
+                            opacity: 0.6;
+                        }
+                        if lane.state == "skip": Text {
+                            x: root.name-w + 10px;
+                            y: (parent.height - self.height) / 2;
+                            text: lane.sub;
+                            font-size: 12px;
+                            color: Theme.muted;
+                        }
+                        if lane.state != "skip" && lane.end > lane.start: Rectangle {
+                            x: root.name-w + root.track * lane.start;
+                            width: max(4px, root.track * (lane.end - lane.start) - 2px);
+                            y: 9px;
+                            height: 28px;
+                            border-radius: 5px;
+                            background: lane.state == "done" ? Theme.lane-done : lane.state == "run" ? Theme.accent : transparent;
+                            clip: true;
+                            if lane.state == "run": Stripes {
+                                width: parent.width;
+                                height: parent.height;
+                                ink: Theme.accent-fg.with-alpha(0.14);
+                                phase: Ui.stripe-phase * 1px;
+                            }
+                            if lane.state == "idle": Stripes {
+                                width: parent.width;
+                                height: parent.height;
+                                ink: Theme.muted.with-alpha(0.16);
+                                phase: 0px;
+                            }
+                            Rectangle {
+                                border-radius: 5px;
+                                border-width: 1px;
+                                border-color: lane.state == "idle" ? Theme.muted.with-alpha(0.45) : Theme.line;
+                            }
+                            // The text that fits: the whole of it, the short form, or none, never a word cut short.
+                            full-m := Text { visible: false; text: lane.bar-text; font-size: 11px; }
+                            short-m := Text { visible: false; text: lane.bar-short; font-size: 11px; }
+                            Text {
+                                x: 6px;
+                                text: full-m.preferred-width + 12px <= parent.width ? lane.bar-text
+                                    : short-m.preferred-width + 12px <= parent.width ? lane.bar-short : "";
+                                font-size: 11px;
+                                color: lane.state == "run" ? Theme.accent-fg : Theme.muted;
+                                vertical-alignment: center;
+                                height: parent.height;
+                            }
+                        }
+                        if Ui.running && lane.state != "skip": Rectangle { x: root.now-x; width: 2px; background: Theme.bad; }
                     }
-                    TouchArea { mouse-cursor: pointer; clicked => { Ui.select-lane(i); } }
                 }
-                Rectangle { x: root.name-w; width: 1px; background: Theme.line; }
-                for t in Ui.ticks: Rectangle {
-                    x: root.name-w + root.track * t.pos;
-                    width: 1px;
-                    background: Theme.line;
-                    opacity: 0.6;
-                }
-                if lane.state == "skip": Text {
-                    x: root.name-w + 10px;
-                    y: (parent.height - self.height) / 2;
-                    text: lane.sub;
-                    font-size: 12px;
-                    color: Theme.muted;
-                }
-                if lane.state != "skip" && lane.end > lane.start: Rectangle {
-                    x: root.name-w + root.track * lane.start;
-                    width: max(4px, root.track * (lane.end - lane.start) - 2px);
-                    y: 9px;
-                    height: 28px;
-                    border-radius: 5px;
-                    background: lane.state == "done" ? Theme.lane-done : lane.state == "run" ? Theme.accent : transparent;
-                    clip: true;
-                    if lane.state == "run": Stripes {
-                        width: parent.width;
-                        height: parent.height;
-                        ink: Theme.accent-fg.with-alpha(0.14);
-                        phase: Ui.stripe-phase * 1px;
-                    }
-                    if lane.state == "idle": Stripes {
-                        width: parent.width;
-                        height: parent.height;
-                        ink: Theme.muted.with-alpha(0.16);
-                        phase: 0px;
-                    }
-                    Rectangle {
-                        border-radius: 5px;
-                        border-width: 1px;
-                        border-color: lane.state == "idle" ? Theme.muted.with-alpha(0.45) : Theme.line;
-                    }
-                    // The text that fits: the whole of it, the short form, or none, never a word cut short.
-                    full-m := Text { visible: false; text: lane.bar-text; font-size: 11px; }
-                    short-m := Text { visible: false; text: lane.bar-short; font-size: 11px; }
-                    Text {
-                        x: 6px;
-                        text: full-m.preferred-width + 12px <= parent.width ? lane.bar-text
-                            : short-m.preferred-width + 12px <= parent.width ? lane.bar-short : "";
-                        font-size: 11px;
-                        color: lane.state == "run" ? Theme.accent-fg : Theme.muted;
-                        vertical-alignment: center;
-                        height: parent.height;
-                    }
-                }
-                if Ui.running && lane.state != "skip": Rectangle { x: root.now-x; width: 2px; background: Theme.bad; }
             }
-            Rectangle { height: 0px; }
         }
     }
 }
@@ -217,6 +231,8 @@ export component ConvertView {
         HorizontalLayout {
             spacing: 16px;
             vertical-stretch: 1;
+            min-height: 240px;
+            preferred-height: 240px;
             if Ui.lanes.length > 0: Box {
                 width: 320px;
                 VerticalLayout {

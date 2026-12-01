@@ -253,6 +253,8 @@ The running lane reads "Running · <sub-step>" under its name and in its bar (wi
 several, and the sub-step's `done/total` count when it prints one); the selected lane's card lists every
 sub-step with its time, the running one as "time so far of ~estimate"; the rows scroll when they outgrow
 the card, and skipped (up-to-date) lanes are 32 px tall instead of 46 so the card and the log keep room.
+The timeline is as tall as its lanes while they fit; past that the lanes scroll under the fixed axis header, and
+the card and log keep at least 240 px. Before, 20 lanes ran off the window and took the log with them.
 
 **Bars.** The running bar has diagonal stripes that move two pixels each redraw (`STRIPE_STEP`, four times a
 second with `PAINT_EVERY`), drawn as one `Path` per stripe: no animation timer, so the window repaints no more
