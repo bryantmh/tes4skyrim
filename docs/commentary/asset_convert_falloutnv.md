@@ -461,6 +461,26 @@ The jump, sprint, shout and horse selectors key on `iRightHandEquipped` /
 (id 38821) while the weapon is drawn, so they are in `HAND_TYPE_VARS` and
 get a type-13 entry like the `iRightHandType` slots.
 
+### <a id="classes-without-gaits"></a>Fallout 3's rifles have no walk clips of their own
+
+New Vegas authors walk and run clips for every gun class in both views
+(`_male/locomotion/2hrforward.kf` and so on). Fallout 3 does only in first
+person. In third person its `_male/locomotion/` holds walk clips for `1hp` and
+the melee classes, and the `mt*` set in `male/` and `female/`, but nothing for
+`2hr`, `2ha`, `2hh` or `2hl`. Their `2hraim` and similar clips are the upper
+body; the legs come from the shared `mt` walk, composed by priority as in
+[turn clips](#turn-clips-are-overlays).
+
+`loco_machine` assumed at least one direction clip and indexed an empty list,
+which crashed the Fallout 3 creatures stage (`IndexError` in `loco_machine`)
+before any gun graph was written. A class with no gait (`has_gait`) now returns
+None, and `class_selector` gives it the vanilla slot's generator
+(`HumanoidGraph.vanilla_slot`): the crossbow's direction blend in
+`1hm_locomotion`, and the vanilla sprint for `sprint_selector`. `moving_gen`
+then always blends that class' aim pose over the vanilla legs, as Fallout 3
+layers its aim clip over `mt`. Ported from the ThyMrMan fork (commit
+`3f8d112ce`), which found it in its Fallout 3 play-test.
+
 ### <a id="accum-root-identity"></a>The accum root plays as identity; NonAccum carries the 90°
 
 **Code:** `clip_retarget.py` `_source_locals`/`retarget_clip`,

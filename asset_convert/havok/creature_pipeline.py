@@ -683,6 +683,18 @@ def _remove_stale_fragment(plugin_out: str, log=print) -> None:
         log('  Removed stale pre-split creature fragment')
 
 
+#: The `--only` name that rebuilds the plugin's guns (clips and humanoid graph) and no creature.
+GUNS_SCOPE = 'guns'
+
+
+def _scope(names) -> tuple:
+    """(creature folders to convert, None for all; whether the guns rebuild) from an `--only` list."""
+    if not names:
+        return None, True
+    rest = [n for n in names if n.lower() != GUNS_SCOPE]
+    return rest, len(rest) < len(names)
+
+
 def convert_creatures(export_dir: str, out_meshes_dir: str,
                       names: list = None, workers: int = None,
                       log=print) -> dict:
@@ -690,21 +702,23 @@ def convert_creatures(export_dir: str, out_meshes_dir: str,
 
     Writes the projects, meshes, the animation cache fragment (from ALL
     projects on disk, so a subset run keeps the rest registered, and the
-    gun appends it already holds, which only a full run rebuilds) and
-    <export_dir>/creature_projects.json. Morrowind creatures are split first,
+    gun appends it already holds, which only a full run or `GUNS_SCOPE`
+    rebuilds) and <export_dir>/creature_projects.json. Morrowind creatures are split first,
     which creates the tree for a plugin that ships no meshes.
     See: docs/reference/tes_runtime_fragments.md#the-runtime-composer
     """
     from asset_convert.havok.animation_data import write_fragment
     from tes5_import.base.artifact_schema import write_artifact
 
+    names, guns = _scope(names)
     meshes_root = str(assets_for(export_dir) / 'meshes')
-    split_creatures(export_dir, meshes_root, log, workers, names=names)
+    if names != []:
+        split_creatures(export_dir, meshes_root, log, workers, names=names)
     if not os.path.isdir(meshes_root):
         log(f'  No meshes folder at {meshes_root}')
         return {'projects': {}, 'errors': {}}
     dirs = _pick_creature_dirs(
-        _creature_folders(export_dir, meshes_root, names, log), log)
+        _creature_folders(export_dir, meshes_root, names, log), log) if names != [] else []
     namespace = _namespace_for(out_meshes_dir)
     _remove_unnamespaced_projects(out_meshes_dir, log)
     log(f'  Converting {len(dirs)} creatures '
@@ -717,14 +731,14 @@ def convert_creatures(export_dir: str, out_meshes_dir: str,
         if m.get('namespace') == namespace:
             all_manifests.setdefault(m['name'], m)
     plugin_out = os.path.dirname(os.path.normpath(out_meshes_dir))
-    appends = (_kept_appends(plugin_out) if names
-               else humanoid_appends(export_dir, out_meshes_dir, workers, log))
+    appends = (humanoid_appends(export_dir, out_meshes_dir, workers, log) if guns
+               else _kept_appends(plugin_out))
     if all_manifests or appends:
         path = write_fragment(list(all_manifests.values()), out_meshes_dir,
                               os.path.basename(plugin_out), appends, plugin_out)
         log(f'  Registered {len(all_manifests)} projects in '
             f'{os.path.relpath(path, plugin_out)}')
-    elif not names:
+    elif names is None:
         _remove_stale_fragment(plugin_out, log)
     write_artifact(os.path.join(export_dir, 'creature_projects.json'),
                    os.path.basename(os.path.normpath(export_dir)),

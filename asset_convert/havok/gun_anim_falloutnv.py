@@ -55,7 +55,7 @@ LOCO_ACTIONS = ('forward', 'backward', 'left', 'right', 'fastforward',
                 'turnright')
 
 _STEM = re.compile(r'^(?P<prefix>pasneak|sneak|pa)?'
-                   r'(?P<cls>1hp|2hr|2ha|2hh|2hl)(?P<rest>[a-z0-9]+)$')
+                   r'(?P<cls>1hp|2hr|2ha|2hh|2hl|1gt|1lm|1md)(?P<rest>[a-z0-9]+)$')
 _ACTION = re.compile(
     r'^(?P<action>aim|attack(?:left|right|loop|spin2|spin|throw[0-9]?|[0-9])'
     r'|reload|equip|unequip|holster|idle|jam|placemine[0-9]?'
@@ -152,14 +152,14 @@ def _wanted(c: dict, classes, reloads, attacks, any_default) -> bool:
     if c['prefix'].startswith('pa') or c['cls'] not in classes:
         return False
     act = c['action']
-    if c['iron'] and not (act == 'aim' or act.startswith('attack')):
+    attack = act in ATTACK_ACTIONS
+    if c['iron'] and not (act == 'aim' or attack):
         return False
     if act in SHARED_ACTIONS or act in LOCO_ACTIONS:
         return True
     if act == 'reload':
         return (c['cls'], c['letter']) in reloads
-    return (act.startswith('attack')
-            and ((c['cls'], act) in attacks or c['cls'] in any_default))
+    return attack and ((c['cls'], act) in attacks or c['cls'] in any_default)
 
 
 def select_stems(bindings: list, stems) -> list:
@@ -323,7 +323,7 @@ def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
         'duration': float(clip.duration), 'frames': len(clip.times),
         'tracks': len(clip.tracks), 'sounds': events['sounds'],
         'feet': events['feet'], 'hits': events['hits'],
-        'keys': _key_times(src_clip, {'attach', 'detach'}),
+        'keys': _key_times(src_clip, {'attach', 'detach', 'release'}),
         'parts': _part_tracks(src_clip, stem),
         'motion': None if motion is None else {
             'bone': motion['bone'], 'times': motion['times'].tolist(),

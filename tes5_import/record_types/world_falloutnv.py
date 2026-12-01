@@ -9,7 +9,10 @@ See: docs/commentary/tes4_export_falloutnv.md#marker-base-objects
 See: docs/commentary/tes4_export_falloutnv.md#child-worldspaces
 """
 
-from .common import get_float, get_int
+import struct
+
+from ..base.writer import pack_subrecord
+from .common import get_float, get_formid, get_int
 
 _XMARKER = 0x0000003B
 _XMARKER_HEADING = 0x00000034
@@ -69,6 +72,23 @@ def parent_use_flags(rec: dict):
     """
     flags = get_int(rec, 'PNAM.Flags', None)
     return None if flags is None else flags & TES5_PARENT_USE_MASK
+
+
+def activate_parent_subrecords(rec: dict) -> bytes:
+    """XAPD, then one XAPR per parent sorted by FormID; b'' for a reference with none.
+
+    FO3/FNV and Skyrim share the layout: activating a parent also activates
+    this reference after the delay (CG04's wall-panel switch opens its door).
+    See: docs/commentary/tes4_export_falloutnv.md#activate-parents
+    """
+    parents, i = [], 0
+    while rec.get(f'XAPR[{i}].Ref'):
+        parents.append((get_formid(rec, f'XAPR[{i}].Ref'), float(rec.get(f'XAPR[{i}].Delay') or 0)))
+        i += 1
+    if not parents:
+        return b''
+    out = pack_subrecord('XAPD', struct.pack('<B', int(rec.get('XAPD.ParentActivateOnly') or 0)))
+    return out + b''.join(pack_subrecord('XAPR', struct.pack('<If', fid, delay)) for fid, delay in sorted(parents))
 
 
 def world_map_offset(rec: dict) -> tuple:

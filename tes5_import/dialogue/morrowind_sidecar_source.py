@@ -21,6 +21,7 @@ import struct
 
 from asset_convert.sources import source_registry
 from core.plugin_masters import get_masters_from_binary
+from tes4_export.record_types.common import escape_value
 from tes4_export.export_morrowind import format_record
 from tes4_export.morrowind_patch import PATCH_NAME
 from tes4_export.record_types.morrowind_actors import RACE_FORMIDS
@@ -285,9 +286,10 @@ def _gmst_line(rec) -> str:
 
 
 def _skill_line(index: int, skill: dict) -> str:
-    """`index=attribute|specialization|use0,use1,use2,use3` for one SKIL."""
+    """`index=attribute|specialization|use0,use1,use2,use3|description` for one SKIL."""
     uses = ','.join(f'{value:g}' for value in skill['use'])
-    return f"{index}={skill['attribute']}|{skill['specialization']}|{uses}"
+    desc = escape_value(skill.get('desc', '')).replace('|', '/')
+    return f"{index}={skill['attribute']}|{skill['specialization']}|{uses}|{desc}"
 
 
 def skyrim_races(race_id: str) -> tuple:

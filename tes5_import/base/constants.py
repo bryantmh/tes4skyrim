@@ -232,18 +232,19 @@ TES5_SKILL_ORDER = [
 LOD_SIZE_THRESHOLD = 256
 # See: docs/commentary/ck_vs_game_missing_objects.md#no-show-in-world-map-flag
 
-def map_lock_level(tes4_level: int, leveled: bool = False) -> int:
-    """TES4 lock level -> TES5 lock level.
+#: The XLOC level that means Requires Key: Oblivion 100 (353 locks, none above), FO3/FNV 255 like Skyrim.
+TES4_KEY_LEVEL = 100
+FALLOUT_KEY_LEVEL = 255
 
-    Both games separate pickable lock tiers from "this needs a key", but
-    encode the key-required state differently: TES4 uses level 100 (UESP: a
-    level-100 lock "can only be opened with the proper key"; Oblivion.esm has
-    353 locks at exactly 100 and none above), while TES5 keeps 100 as an
-    ordinary pickable Master lock and uses 255 for Requires Key.  A LEVELED
-    lock (XLOC flag 0x4) scales with the player instead of reading its level
-    byte as a tier, so it never maps to Requires Key.
+
+def map_lock_level(tes4_level: int, leveled: bool = False, key_level: int = TES4_KEY_LEVEL) -> int:
+    """Source lock level -> TES5 lock level: `key_level` and above is Requires Key (255), the rest a pickable tier.
+
+    A LEVELED lock (XLOC flag 0x4) scales with the player, so it never needs a key.
+
+    See: docs/commentary/tes5_import_world.md#lock-levels
     """
-    if tes4_level >= 100 and not leveled:
+    if tes4_level >= key_level and not leveled:
         return 255  # Requires Key
     elif tes4_level <= 20:
         return 1   # Novice
@@ -260,7 +261,7 @@ def map_lock_level(tes4_level: int, leveled: bool = False) -> int:
 #: FO3/FNV base objects Oblivion lacks -> the Skyrim type they reduce to; a missing one nulls its refs' base.
 FALLOUT_BASE_TYPES = {
     'MSTT': 'STAT', 'SCOL': 'STAT', 'PWAT': 'STAT', 'IDLM': 'STAT',
-    'ASPC': 'STAT', 'TERM': 'ACTI', 'NOTE': 'ACTI', 'TACT': 'ACTI',
+    'ASPC': 'STAT', 'TERM': 'ACTI', 'NOTE': 'ACTI',
 }
 
 

@@ -28,6 +28,7 @@ them does.
 - [Spell merchants sell tomes](#spell-tomes)
 - [The plugin-origin marker faction](#origin-faction)
 - [It also unlocks AI barrier doors](#barrier-door-ownership)
+- [Doors a script locks get the same exemption](#scripted-locks)
 - [Open by Default: unlocked refs only](#open-by-default)
 - [FACT relations: Ally and Friend are not interchangeable](#faction-relations)
 - [Trainers](#trainers)
@@ -756,6 +757,28 @@ a root master the engine's own owner exemption, and costs nothing elsewhere
 because the faction carries no crime data. The player is not a member, so the
 lock still reads Requires Key and activation stays blocked; the OnActivate
 preamble restores the lock after each AI passage.
+
+### <a id="scripted-locks"></a>Doors a script locks get the same exemption
+
+**Code:** `tes5_import/base/scripted_locks.py`, `convert_REFR`
+
+A quest can lock a door its own NPCs still have to use. FO3 CG02 stage 42
+runs `CG02ReactorStairDoor.Lock 100`, and at 44 Dad leads the player to the
+target range. FO3's own navmesh has no other way there: with the door's
+triangles cut out, the range is unreachable from the reactor level. So FO3's
+AI walked through the locked door. In our build Dad planned a partial path to
+the platform above the range and stood there (MovementBlocked) for good.
+Unlocking the door by console sent him to the range marker within 8 s.
+
+A placed door that any script locks by EditorID, and that has no authored
+owner, is owned to the plugin-origin faction, like a barrier door. For an
+FO3/FNV source a door the script locks at Requires Key (255, or a bare `Lock`
+on a door authored at 255) is left alone: FNV's `DoorAccessData::CanUnlockDoor`
+refuses that tier without the key, so the source's AI stopped there too
+(Vault101ExitDoor, MQ08CaptureDoor). Oblivion's AI ignored every lock, so a
+TES4 source has no such exception. Ownership is
+static, so it also applies while the door is unlocked, which changes nothing
+there. While a script holds it locked, the player sees an owned lock.
 
 ### <a id="open-by-default"></a>Open by Default: unlocked refs only
 
@@ -1590,3 +1613,26 @@ Raven Camoran and every Mythic Dawn guard stood in hood and shoes (2026-11-17 re
 21:01). A census found 35 Oblivion NPCs whose only upper-body garment was dropped this way, including
 the four Black Hand speakers (DBBlackHandRobe) and five shirts (Wumeek, Edgar Vautrine, Severius Atius,
 Erissare Arenim, MS13FallenKnightF). Items covering the upper body are now resolved before the rest.
+
+## <a id="a-script-spawned-leveled-list"></a>A leveled list a script spawns gets the same shell as a placed one
+
+**Code:** `actors/leveled_actors.py` (`plan_spawned_shells`, `spawned_shell`, `_add_shell`),
+`base/object_scripts._bound_formid`, `script_convert/constants.py` (`LVLC` -> `ActorBase`).
+
+A placed leveled creature already spawns through a shell NPC_ whose TPLT is the LVLN and which carries the
+scripts of the list and of its TNAM template (the template's script is where Oblivion keeps the gameplay:
+death counters, stage gates). A script that SPAWNS a list (`Marker.PlaceAtMe SomeList`) skipped all of
+that: its property was typed `LeveledActor` and bound to the bare LVLN. Run si_15d (SE08, Passwall): the
+battle script placed nine knights from `SE08LL1KnightOfOrderBattle`, whose template
+`SE08KnightOfOrderPasswallBattleTEMPLATE` carries `SE08KnightOfOrderSCRIPT` (it counts the deaths that
+bring the next wave and stage 30); no knight ever fought or died near the markers, and SE08 stood at 26.
+
+Now every LVLC a compiled script names (its SCRO list) gets the shell before the script plans bind
+properties (`plan_spawned_shells`: a list that is also placed keeps its `derive_formid('LVLN_SHELL', list)`
+shell; a list only a script spawns derives under its own site `LVLN_SPAWN_SHELL`, because the first build
+under `LVLN_SHELL` hashed 2 of 27 new shells onto existing ids -- SNDR TES4_NPCSkeletalHoundIdle_SNDR and a
+REFR -- and moved them),
+the property is typed `ActorBase` and binds to that shell, and the shell builder writes it even when no
+REFR places the list. Census (Oblivion.esm): 82 PlaceAtMe calls on 41 lists, 33 of them with a template;
+no other script use of an LVLC; Nehrim none. Not carried yet: the template's AI packages, factions and
+AI data (a placed shell does not carry them either).

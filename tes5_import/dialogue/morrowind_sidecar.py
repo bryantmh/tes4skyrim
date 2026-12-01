@@ -65,6 +65,9 @@ EXPORT_DIALOGUE = ('MWDI.txt', 'MWIN.txt')
 #: The FormID -> TES3 id index the activation hook routes on.
 ACTOR_INDEX = 'NPC__index.txt'
 
+#: The same index for actors that keep Skyrim's dialogue and are only persuaded through the runtime.
+PERSUADE_INDEX = 'NPC__persuade.txt'
+
 #: The compiler's tables: `name=type,value`, `script=t:var,...`, `object=script`.
 GLOBALS_TABLE = 'GLOB.txt'
 SCRIPT_LOCALS_TABLE = 'SCPT_locals.txt'

@@ -251,9 +251,12 @@ def flush_npc_markers(by_type: dict) -> int:
     return count
 
 
-def linked_ref_subrecord(rec: dict) -> bytes:
-    """A placement's XLKR to its marker (no keyword), or b''."""
-    ref = get_formid(rec, 'XLKR.Reference')
+def linked_ref_subrecord(rec: dict, mirrored: int = 0) -> bytes:
+    """XLKR (no keyword) to a placement's marker or authored FO3/FNV linked reference, else `mirrored`, else b''.
+
+    See: docs/commentary/tes4_export_falloutnv.md#activate-parents
+    """
+    ref = get_formid(rec, 'XLKR.Reference') or get_formid(rec, 'XLKR.LinkedRef') or mirrored
     return pack_subrecord('XLKR', struct.pack('<II', 0, ref)) if ref else b''
 
 

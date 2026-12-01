@@ -497,22 +497,43 @@ def compose_animationdata(base_lines: list, fragments: list) -> list:
             new_body += _wrapped(e['clip_block'])
             if e.get('motion_block') is not None:
                 new_body += _wrapped(e['motion_block'])
-    appends = [e for frag in fragments
-               for e in frag.get('animdata_append', [])]
+    repeated = _repeated_appends(fragments)
+    appends = [e for i, frag in enumerate(fragments)
+               for e in frag.get('animdata_append', [])
+               if (i, _stem(e['project'])) not in repeated]
     if appends:
         body = _append_animdata(names, body, appends)
     return [str(len(names) + len(new_names))] + names + new_names \
         + body + new_body
 
 
+def _stem(name: str) -> str:
+    """'defaultmale' from 'DefaultMale.txt' or 'DefaultMaleData\\DefaultMale.txt'."""
+    base = name.lower().replace('/', '\\').rsplit('\\', 1)[-1]
+    return base[:-4] if base.endswith('.txt') else base
+
+
+def _repeated_appends(fragments: list) -> set:
+    """{(fragment index, project stem)} whose set file an earlier fragment already appended there.
+
+    The first append wins, as the first registration of a project does.
+    See: docs/reference/tes_runtime_fragments.md#composition-rules
+    """
+    seen, out = set(), set()
+    for i, frag in enumerate(fragments):
+        for e in frag.get('animsetdata_append', []):
+            key = (_stem(e['entry']), e['set_file'].lower())
+            if key in seen:
+                out.add((i, key[0]))
+            seen.add(key)
+    return out
+
+
 def _append_animdata(names: list, body: list, appends: list) -> list:
-    """Splice appended clip/motion lines into their existing project blocks."""
-    spans = _project_block_spans(names, body)
+    """Splice appended clip/motion lines into their existing project blocks, re-reading the spans each time."""
     out = list(body)
-    for e in sorted(appends, key=lambda a: spans.get(a['project'].lower(),
-                                                     (0, 0, 0))[0],
-                    reverse=True):
-        span = spans.get(e['project'].lower())
+    for e in appends:
+        span = _project_block_spans(names, out).get(e['project'].lower())
         if not span:
             continue
         start, _, end = span
@@ -545,8 +566,10 @@ def compose_animationsetdata(base_lines: list, fragments: list) -> list:
             have.add(e['entry'].lower())
             new_names.append(e['entry'])
             new_body += list(e['block'])
-    appends = [e for frag in fragments
-               for e in frag.get('animsetdata_append', [])]
+    repeated = _repeated_appends(fragments)
+    appends = [e for i, frag in enumerate(fragments)
+               for e in frag.get('animsetdata_append', [])
+               if (i, _stem(e['entry'])) not in repeated]
     if appends:
         body = _append_animsetdata(names, body, appends)
     return [str(len(names) + len(new_names))] + names + new_names \
@@ -587,13 +610,10 @@ def _setdata_spans(names: list, body: list) -> dict:
 
 
 def _append_animsetdata(names: list, body: list, appends: list) -> list:
-    """Splice appended set files into their existing project sections."""
-    spans = _setdata_spans(names, body)
+    """Splice appended set files into their existing project sections, re-reading the spans each time."""
     out = list(body)
-    for e in sorted(appends, key=lambda a: spans.get(a['entry'].lower(),
-                                                     (0, 0, 0))[0],
-                    reverse=True):
-        span = spans.get(e['entry'].lower())
+    for e in appends:
+        span = _setdata_spans(names, out).get(e['entry'].lower())
         if not span:
             continue
         start, names_end, end = span

@@ -9,9 +9,9 @@ from core import birthsign_text, chargen_source
 from script_convert import context_setup, message_menus
 from tes4_export.record_types.morrowind import MW_SKILL_TO_TES4
 from tes5_import.actors import attribute_tables as tables
-from tes5_import.actors import misc_stats, stat_factions
+from tes5_import.actors import custom_skill_items, misc_stats, stat_factions
 from tes5_import.base import conditions, owned_records
-from tes5_import.record_types import crime
+from tes5_import.record_types import crime, equipment, projectile_falloutnv, world_falloutnv
 
 
 def _race(fid: str, playable: int, male: int, female: int) -> dict:
@@ -330,3 +330,103 @@ def test_npc_attribute_condition_reads_its_stat_faction():
     func, param1 = struct.unpack_from('<H2xI', out, 8)
     assert (func, param1) == (conditions.FUNC_GET_FACTION_RANK, faction)
     stat_factions.create_stat_factions(_Writer(), None, wanted=False)
+
+
+def _fallout_ctda(func: int, av: int, run_on: int) -> bytes:
+    """A FO3/FNV CTDA: `func(av) >= 50`, run on the subject (0) or the target (1)."""
+    return struct.pack('<B3xfHHIIII', 0x60, 50.0, func, 0, av, 0, run_on, 0)
+
+
+def test_fallout_custom_skills_rank_every_npc():
+    """A FO3/FNV source makes the three custom skill factions; Guns is the highest gun skill.
+
+    See: docs/commentary/tes_runtime_custom_skills.md#design
+    """
+    made = stat_factions.create_stat_factions(_Writer(), None, wanted=False, fallout=True)
+    assert sorted(made) == ['TES4SkillExplosives', 'TES4SkillGuns', 'TES4SkillScience']
+    npc = {'DNAM.Skill.Science': '40', 'DNAM.Skill.Explosives': '12', 'DNAM.Skill.Guns': '30',
+           'DNAM.Skill.EnergyWeapons': '55', 'DNAM.Skill.BigGuns': '200'}
+    ranks = dict(stat_factions.stat_memberships(npc))
+    assert ranks[made['TES4SkillScience']] == 40 and ranks[made['TES4SkillExplosives']] == 12
+    assert ranks[made['TES4SkillGuns']] == 127
+    rows = stat_factions.faction_rows('FalloutNV.esm', [])
+    assert any(row.startswith('skill.science=FalloutNV.esm|') for row in rows)
+    assert stat_factions.fallout_skill_faction(34) == made['TES4SkillGuns']
+    stat_factions.create_stat_factions(_Writer(), None, wanted=False)
+
+
+def test_fallout_weapons_and_skill_text_rows():
+    """A gun-skill weapon trains Guns, an exploding one carries its master-owned blast's damage;
+    an AVIF names its skill, except merged Guns (description only)."""
+    weapons = [{'FormID': '00000A01', 'DNAM.Skill': '41'}, {'FormID': '00000A02', 'DNAM.Skill': '38'},
+               {'FormID': '00000A03', 'DNAM.Skill': '35', 'DNAM.Projectile': '00000B01'},
+               {'FormID': '00000A04', 'DNAM.Skill': '35', 'DNAM.Projectile': '00000B02'}]
+    master = {'1': {'Signature': 'PROJ', 'FormID': '00000B01', 'DATA.Explosion': '00000C01'},
+              '2': {'Signature': 'EXPL', 'FormID': '00000C01', 'DATA.Damage': '125.0'}}
+    projectile_falloutnv.index_gun_projectiles({'PROJ': [{'FormID': '00000B02', 'DATA.Explosion': '00000000'}]},
+                                               master)
+    assert tables.weapon_skill_rows(weapons, 'FalloutNV.esm', []) == [
+        'weapon.guns=FalloutNV.esm|00000A01', 'weapon.explosives=FalloutNV.esm|00000A03|125',
+        'weapon.explosives=FalloutNV.esm|00000A04']
+    projectile_falloutnv.index_gun_projectiles({})
+    avif = [{'FormID': '000004B8', 'FULL': 'Science', 'DESC': 'Hacking | more'},
+            {'FormID': '000004B9', 'FULL': 'Small Guns', 'DESC': 'Pistols'}]
+    assert tables.skill_text_rows(avif) == ['name.science=Science', 'desc.science=Hacking / more',
+                                            'desc.guns=Pistols']
+
+
+def test_fallout_custom_skill_condition_reads_its_faction():
+    """FO3/FNV GetActorValue Science is GetFactionRank on its faction, on the target (the player) too."""
+    stat_factions.create_stat_factions(_Writer(), None, wanted=False, fallout=True)
+    faction = stat_factions.fallout_skill_faction(40)
+    for run_on in (0, 1):
+        out = conditions.convert_ctda(_fallout_ctda(14, 40, run_on), offset=0)
+        func, param1 = struct.unpack_from('<H2xI', out, 8)
+        assert (func, param1) == (conditions.FUNC_GET_FACTION_RANK, faction)
+    stat_factions.create_stat_factions(_Writer(), None, wanted=False)
+
+
+def test_fallout_skill_books(monkeypatch):
+    """A FO3/FNV book teaches its Skyrim skill, or is a runtime row for a custom skill (Science index 8)."""
+    monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+    science = {'FormID': '00000B01', 'DATA.Teaches': '8'}
+    repair = {'FormID': '00000B02', 'DATA.Teaches': '7'}
+    assert custom_skill_items.book_custom_skill(science) == 'Science'
+    assert equipment._book_teaches(science) == -1
+    assert equipment._book_teaches(repair) == 10
+    assert custom_skill_items.custom_skill_item_rows([science, repair], 'Fallout3.esm', []) == [
+        'book.science=Fallout3.esm|00000B01']
+
+
+def test_morrowind_unarmored_book():
+    """A Morrowind book of Unarmored (TES3 skill 17) teaches through the runtime, not Light Armor."""
+    book = {'FormID': '00000C01', 'DATA.Teaches': '15', 'DATA.Skill': '17'}
+    assert custom_skill_items.book_custom_skill(book) == 'Unarmored'
+    assert equipment._book_teaches(book) == -1
+    assert equipment._book_teaches({'DATA.Teaches': '15', 'DATA.Skill': '21'}) == 12
+
+
+def test_fallout_skill_effect_rows(monkeypatch):
+    """A Fallout effect on Science is a fortify row, a Detrimental one a damage row; other values none."""
+    monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+    sources = {0x100: {'DATA.Flags': '18'}, 0x200: {'DATA.Flags': '117'}}
+    monkeypatch.setattr(custom_skill_items, 'source_record', sources.get)
+    custom_skill_items.reset_skill_effects()
+    custom_skill_items.note_skill_effect(0x101, 0x100, 40)
+    custom_skill_items.note_skill_effect(0x201, 0x200, 41)
+    custom_skill_items.note_skill_effect(0x301, 0x100, 42)
+    assert custom_skill_items.custom_skill_item_rows([], 'FalloutNV.esm', []) == [
+        'fortify.science=FalloutNV.esm|00000101', 'damage.guns=FalloutNV.esm|00000201']
+    custom_skill_items.reset_skill_effects()
+
+
+def test_fallout_effect_keeps_its_conditions(monkeypatch):
+    """Each FO3/FNV effect is followed by its own CTDAs, so a magazine applies one of its four gated variants."""
+    monkeypatch.setattr(equipment, '_slot_mgef', lambda rec, i, code, *args: 0x1031D71)
+    gated = '200000000000803FC10100009EF01000000000000000000000000000'
+    rec = {'EffectCount': '2', 'Effect[0].EFID': 'IncreaseSkillScience', 'Effect[0].Magnitude': '10',
+           'Effect[0].ConditionCount': '1', 'Effect[0].Condition[0].Raw': gated,
+           'Effect[1].EFID': 'IncreaseSkillScience', 'Effect[1].Magnitude': '20'}
+    subs = equipment._pack_effects(rec)
+    assert subs.count(b'EFID') == 2 and subs.count(b'CTDA') == 1
+    assert subs.index(b'CTDA') < subs.rindex(b'EFID')

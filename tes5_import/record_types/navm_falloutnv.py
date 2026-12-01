@@ -164,19 +164,24 @@ def convert_NAVM(rec: dict, writer=None, cell_rec: dict = None,
     return pack_navm_record(navm_fid, subs), meta
 
 
+def join_authored_navmeshes(by_type: dict) -> None:
+    """Index a FO3/FNV plugin's NAVMs with its PGRDs, where the CELL/WRLD builders find a cell's navmesh.
+
+    See: docs/commentary/tes4_export_falloutnv.md#navmesh-authored-not-generated
+    """
+    if by_type.get('NAVM'):
+        by_type['PGRD'] = by_type.get('PGRD', []) + by_type['NAVM']
+
+
 def precompute_fallout_navmeshes(by_type: dict, writer):
     """Every authored navmesh in this plugin, keyed as the generated cache is.
 
     None when the plugin ships none, which routes TES4 to the generator.
-    The records are also aliased into by_type['PGRD'], the list the CELL/WRLD
-    builders walk to find a cell's navmesh source.
-
     See: docs/commentary/tes4_export_falloutnv.md#navmesh-authored-not-generated
     """
     navms = by_type.get('NAVM', [])
     if not navms:
         return None
-    by_type.setdefault('PGRD', []).extend(navms)
 
     cell_by_fid = {get_formid(c, 'FormID'): c for c in by_type.get('CELL', [])}
     keys = {}

@@ -9,13 +9,16 @@ from ..base.constants import (
     EFSH_PARTICLES_PER_RATIO,
     MAP_MARKER_TYPE_MAP,
     MATT_MAP,
+    FALLOUT_KEY_LEVEL,
     SKYRIM_MAP_MARKER_LCRT,
+    TES4_KEY_LEVEL,
     map_lock_level,
 )
 from ..base.locations import WORLD_NAMES
+from ..base.scripted_locks import is_scripted_lock_door
 from ..base.equivalents import TES4_MARKER_FORMID_TO_SKYRIM
-from .world_falloutnv import (marker_substitute, parent_use_flags,
-                              tes5_world_flags, world_map_offset)
+from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute,
+                              parent_use_flags, tes5_world_flags, world_map_offset)
 from .world_morrowind import actor_placement_z, is_tes3_source, lock_is_exit_only, tes3_refr_flags
 from .vendor_stock_morrowind import stock_owner
 from .npc_markers_morrowind import final_base, linked_ref_subrecord
@@ -898,7 +901,8 @@ def _refr_xloc(rec: dict):
     barrier_door = False
     lock_key = get_formid(rec, 'XLOC.Key')
     lock_flags = get_int(rec, 'XLOC.Flags')
-    tes5_level = map_lock_level(lock_level, leveled=bool(lock_flags & 0x4))
+    tes5_level = map_lock_level(lock_level, leveled=bool(lock_flags & 0x4),
+                                key_level=FALLOUT_KEY_LEVEL if is_fallout_source() else TES4_KEY_LEVEL)
     if tes5_level == 255 and not lock_key:
         from ..base.object_scripts import base_is_consume_door
         barrier_door = base_is_consume_door(rec.get('NAME', ''))
@@ -1041,23 +1045,21 @@ def convert_REFR(rec: dict) -> bytes:
         subs += pack_subrecord('XESP', struct.pack('<II', xesp_ref, xesp_flags))
 
     from ..base.object_scripts import base_uses_parent_ref
-    if xesp_ref and base_uses_parent_ref(rec.get('NAME', '')):
-        subs += pack_subrecord('XLKR', struct.pack('<II', 0, xesp_ref))
+    subs += linked_ref_subrecord(rec, xesp_ref if base_uses_parent_ref(rec.get('NAME', '')) else 0)
 
     xown = (stock_owner(get_formid(rec, 'FormID'))
             or get_formid(rec, 'XOWN.Owner'))
-    if not xown and barrier_door:
+    if not xown and (barrier_door or is_scripted_lock_door(rec)):
         from .actor_common import get_origin_faction_fid, is_support_root
         xown = get_origin_faction_fid() if is_support_root() else 0
     if xown:
         subs += pack_formid_subrecord('XOWN', xown)
 
-    # Scale (XSCL)
     scale = get_float(rec, 'XSCL.Scale')
     if scale and scale != 1.0:
         subs += pack_float_subrecord('XSCL', scale)
+    subs += activate_parent_subrecords(rec)
 
-    # XTRG does NOT exist in TES5 — skip it entirely
 
     # Map Marker (XMRK + FNAM + FULL + TNAM, then XLRT).
     is_map_marker = get_str(rec, 'MapMarker') == '1'
@@ -1146,7 +1148,7 @@ def convert_ACHR(rec: dict) -> bytes:
     scale = get_float(rec, 'XSCL.Scale')
     if scale and scale != 1.0:
         subs += pack_float_subrecord('XSCL', scale)
-    subs += _achr_data(rec)
+    subs += activate_parent_subrecords(rec) + _achr_data(rec)
 
     flags = get_int(rec, 'RecordFlags')
     if starts_dead(get_str(rec, 'FormID')):

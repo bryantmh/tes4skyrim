@@ -4,6 +4,7 @@ Everything here runs on synthetic packfile XML: the vanilla SSE graphs are
 only needed by the real build (gun_patch_falloutnv), where hkxconv
 round-trips them."""
 
+import struct
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -12,10 +13,13 @@ from asset_convert.havok.gun_anim_falloutnv import (classify_stem,
                                                     gun_layout)
 from asset_convert.havok.gun_graph_falloutnv import (
     GUN_EVENTS, GUN_HAND_TYPE, GUN_VARIABLES, GunClips, GunGraphBuilder,
-    class_selector, clip_speed, fire_machine, loco_machine, ready_machine,
-    equip_gen)
+    class_selector, clip_speed, fire_machine, has_gait, loco_machine,
+    moving_gen, ready_machine, equip_gen)
 from asset_convert.havok.humanoid_graph import HumanoidGraph, param_text
-from tes5_import.record_types.equipment_falloutnv import gun_profile
+from tes5_import.record_types.equipment_falloutnv import add_thrown_ammo, gun_profile
+from tes5_import.base.tes5_reader import first_sub
+from tes5_import.record_types.projectile_falloutnv import (FUSE_PROXIMITY, convert_PROJ, index_gun_projectiles,
+                                                           mine_block)
 
 BASE_EVENTS = ['crossbowAttackStart', 'attackRelease', 'attackStop',
                'arrowAttach', 'bowDrawn', 'BowRelease', 'arrowRelease',
@@ -103,6 +107,7 @@ class TestMachines:
                  if o.get('class') == 'hkbExpressionCondition']
         assert any('iGunShots >= iGunClipSize' in c for c in conds)
         assert any('iGunAuto == 1' in c for c in conds)
+        assert 'TES4GunFireRelease' not in xml
 
     def test_reload_chain_and_end_events(self):
         """A start clip chains into its loop; every reload ends with its event."""
@@ -128,6 +133,21 @@ class TestMachines:
         xml = gb.render(sel)
         assert xml.count('hkbManualSelectorGenerator') >= 1
         assert 'BSiStateTaggingGenerator' in xml
+
+    def test_class_without_gaits_uses_the_vanilla_legs(self):
+        """Fallout 3's third-person rifles have no walk/run clips: locomotion
+        plays the vanilla slot, and moving wears the aim pose over it."""
+        m = _manifest()
+        m['clips'] = [c for c in m['clips'] if 'forward' not in c['stem']
+                      and 'fastleft' not in c['stem']]
+        clips = GunClips(m)
+        gb = _builder(clips)
+        assert not has_gait(clips, '2hr')
+        assert loco_machine(gb, '2hr') is None
+        sel = class_selector(gb, 'MSG', lambda c: loco_machine(gb, c), '#0777')
+        assert '#0777' in gb.render(sel)
+        moving = moving_gen(gb, '2hr', '#0001', '#0002')
+        assert _text_name(moving) == 'TES4Gun_2hr_MovingBlend'
 
 
 def _text_name(obj):
@@ -234,6 +254,12 @@ class TestHumanoidGraphPatch:
         p.write_text(SYNTH_GRAPH, encoding='ascii')
         return HumanoidGraph(str(p))
 
+    def test_vanilla_slot(self, graph):
+        """The last vanilla type's generator in a selector or machine slot."""
+        assert graph.vanilla_slot('TypeMSG') == '#0062'
+        assert graph.vanilla_slot('TypeMachine') == '#0062'
+        assert graph.vanilla_slot('NoSuchSlot') is None
+
     def test_tables_extend_in_place(self, graph):
         """Variables and events append once each and bump every count."""
         assert graph.add_variable('iGunClass') == 1
@@ -303,6 +329,64 @@ class TestGunProfile:
                'DNAM.Flags1': '2'}
         p = gun_profile(rec)
         assert p == {'class': 1, 'reload': 2, 'attack': 2, 'clip_size': 8,
-                     'auto': 1, 'dry_sound': '', 'sight_fov': 65.0, 'ammo': []}
+                     'auto': 1, 'thrown': 0, 'fuse': 0.0, 'dry_sound': '', 'sight_fov': 65.0, 'ammo': []}
         assert gun_profile({'DNAM.FalloutAnimType': '1'}) is None
         assert gun_profile({'DNAM.FalloutAnimType': '3'})['attack'] == -1
+
+    def test_thrown_weapon_fires_its_own_hidden_round(self):
+        """A grenade is class 1gt with its FO3 throw attack, no magazine, and one hidden AMMO naming its projectile."""
+        class Writer:
+            """Records what the converter adds."""
+            def __init__(self):
+                self.added = []
+
+            def derive_formid(self, site, key):
+                """A stable id per (site, key)."""
+                return 0x01ABC000 if site == 'THROWN_AMMO' else 0
+
+            def add_record(self, sig, data):
+                """Keep the record."""
+                self.added.append((sig, data))
+
+        rec = {'FormID': '01000801', 'EditorID': 'WeapFrag', 'DNAM.FalloutAnimType': '10',
+               'DNAM.AttackAnim': '109', 'DATA.ClipSize': '12', 'DNAM.Projectile': '01000900'}
+        writer = Writer()
+        p = gun_profile(rec, 'Fallout3.esm', writer)
+        assert (p['class'], p['attack'], p['clip_size'], p['thrown']) == (5, 12, 0, 1)
+        assert p['ammo'] == [{'id': 'ABC000', 'file': 'Fallout3.esm'}]
+        add_thrown_ammo(rec, writer)
+        (sig, data), = writer.added
+        assert sig == 'AMMO' and data[:4] == b'AMMO' and b'TES4_WeapFrag_Thrown' in data
+        assert struct.pack('<II', 0x01000900, 0x02) in data
+        add_thrown_ammo({'DNAM.FalloutAnimType': '5'}, writer)
+        assert len(writer.added) == 1
+
+    def test_a_fused_grenade_waits_and_carries_its_fuse(self):
+        """A timer-only PROJ gets a positive proximity (Skyrim then holds its explosion) and the weapon its fuse."""
+        frag = {'FormID': '01000900', 'EditorID': 'GrenadeFragProjectile', 'DATA.Flags': '6', 'DATA.Type': '2',
+                'DATA.AltTriggerProximity': '0.0', 'DATA.AltTriggerTimer': '2.5'}
+        mine = {'FormID': '01000901', 'EditorID': 'MineFragProjectile', 'DATA.Flags': '102', 'DATA.Type': '2',
+                'DATA.AltTriggerProximity': '100.0', 'DATA.AltTriggerTimer': '3.0'}
+        index_gun_projectiles({'PROJ': [frag, mine]})
+        data = first_sub(convert_PROJ(frag)[24:], b'DATA')
+        assert struct.unpack_from('<ff', data, 28) == (FUSE_PROXIMITY, 2.5)
+        data = first_sub(convert_PROJ(mine)[24:], b'DATA')
+        assert struct.unpack_from('<ff', data, 28) == (100.0, 3.0)
+        grenade = {'DNAM.FalloutAnimType': '10', 'DNAM.Projectile': '01000900'}
+        assert gun_profile(grenade)['fuse'] == 2.5
+        assert gun_profile({'DNAM.FalloutAnimType': '11', 'DNAM.Projectile': '01000901'})['fuse'] == 0.0
+
+    def test_mines_carry_new_vegas_trigger_settings(self):
+        """Only proximity PROJs are mines; the plugin's GMST beats its master's, and a missing one stays absent."""
+        frag = {'FormID': '00000900', 'DATA.Flags': '6', 'DATA.Type': '2',
+                'DATA.AltTriggerProximity': '0.0', 'DATA.AltTriggerTimer': '2.5'}
+        mine = {'FormID': '01000901', 'DATA.Flags': '102', 'DATA.Type': '2',
+                'DATA.AltTriggerProximity': '100.0', 'DATA.AltTriggerTimer': '3.0'}
+        own = {'GMST': [{'EditorID': 'fMinesDelayMin', 'DATA.Value': '0.5'}], 'PROJ': [mine]}
+        master = {'1': {'Signature': 'GMST', 'EditorID': 'fMinesDelayMin', 'DATA.Value': '0.2'},
+                  '2': {'Signature': 'GMST', 'EditorID': 'fMineExteriorRadiusMult', 'DATA.Value': '1.6'},
+                  '3': {'Signature': 'PROJ', **frag}}
+        index_gun_projectiles(own, master)
+        block = mine_block(lambda fid: 'Master.esm' if fid >> 24 == 0 else 'Plugin.esp')
+        assert block == {'fMinesDelayMin': 0.5, 'fMineExteriorRadiusMult': 1.6,
+                         'projectiles': [{'id': '000901', 'file': 'Plugin.esp'}]}

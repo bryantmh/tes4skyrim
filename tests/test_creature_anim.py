@@ -488,6 +488,27 @@ class TestAnimCacheFragments:
         assert asd[2] == '2' and asd[3:5] == ['FullCharacter.txt', '_gun.txt']
         assert asd[-8:] == frag['animsetdata_append'][0]['block']
 
+    def test_two_plugins_appending_to_one_project_stay_aligned(self):
+        """Fallout 3 and New Vegas both add TES4Guns.txt to one project: the first stays, the
+        repeat is dropped with its clips, and a third plugin's other set file lands whole."""
+        from asset_convert.havok.animation_data import (
+            compose_animationdata, compose_animationsetdata)
+
+        def frag(set_file, clip):
+            """One plugin's clip + set-file append to the wolf project."""
+            return {'animdata_append': [{'project': 'wolfproject.txt',
+                                         'clips': [clip, '0', '1', '0', '0', '0', '']}],
+                    'animsetdata_append': [{'entry': 'WolfProjectData\\WolfProject.txt',
+                                            'set_file': set_file,
+                                            'block': ['V3', '0', '1', 'iRightHandType', '10', '10', '0', '0']}]}
+        frags = [frag('TES4Guns.txt', 'FO3Gun'), frag('TES4Guns.txt', 'NVGun'), frag('_other.txt', 'Other')]
+        ad = compose_animationdata(_base_ad(), frags)
+        assert ad[2] == str(11 + 14) and 'NVGun' not in ad
+        assert ad[3 + 11:3 + 25:7] == ['FO3Gun', 'Other']
+        asd = compose_animationsetdata(_base_asd(), frags)
+        assert asd[2] == '3' and asd[3:6] == ['FullCharacter.txt', 'TES4Guns.txt', '_other.txt']
+        assert asd[-16:] == frags[0]['animsetdata_append'][0]['block'] * 2
+
     def test_singlefile_copy_adds_only_new_projects(self, tmp_path):
         """A mod's full singlefile copies, moved into a folder of their own,
         register the projects the base lacks and skip the ones it has, so

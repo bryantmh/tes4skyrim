@@ -12,6 +12,7 @@ owns it, and what it is linked to. Region decoration (REGN, LSCR, WATR) lives in
 - [ACHR VMAD — scripts relocated onto the placed reference](#achr-vmad-relocated-actor-scripts)
 - [Exclusive LCEC cell ownership](#exclusive-lcec-cell-ownership)
 - [Teleport doors bucketed by worldspace](#teleport-doors-by-worldspace)
+- [Lock levels: which value means Requires Key](#lock-levels)
 - [TES3 exit-only door locks](#tes3-exit-only-door-locks)
 - [TES3 refs ship Don't Havok Settle](#tes3-dont-havok-settle)
 - [TES3 script-named refs ship persistent](#tes3-script-named-refs-persist)
@@ -115,6 +116,21 @@ doors are persistent, and a worldspace stores every persistent ref in one dummy
 cell (Tamriel's `00023777`), so a single exterior entry hands its location to
 EVERY persistent ref in that worldspace. That was the CK's "Ref is not in its
 persistence location 'TES4SkingradWestGateLocation'" spam across the whole map.
+
+## <a id="lock-levels"></a>Lock levels: which value means Requires Key
+
+**Code:** `tes5_import/base/constants.py` `map_lock_level`
+
+Every game separates pickable lock tiers from "needs a key", but not by the same
+value. Oblivion uses 100 (UESP: a level-100 lock "can only be opened with the
+proper key"; Oblivion.esm has 353 locks at exactly 100 and none above). FO3 and
+FNV already use Skyrim's scale: 255 is Requires Key and 100 is the pickable Very
+Hard tier. The exports show it: Fallout3.esm has 100 locks at 255 and 90 at 100;
+FalloutNV.esm has 103 at 255 and 32 at 100. Read with Oblivion's rule, those
+Fallout level-100 doors became Requires Key and could not be picked. So the key
+level is 100 for a TES4 source and 255 for FO3/FNV; below it, the level maps to
+Skyrim's tiers (Novice 1, Apprentice 25, Adept 50, Expert 75, Master 100). A
+leveled lock (XLOC flag 0x4) never needs a key.
 
 ## <a id="tes3-exit-only-door-locks"></a>TES3 exit-only door locks
 

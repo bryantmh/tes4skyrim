@@ -6,7 +6,7 @@ import struct
 
 from asset_convert.game_paths import ascii_path, asset_namespace
 from ..base.mesh_bounds import get_mesh_obnd
-from ..base.obstacles import OBSTACLE_FLAG, is_obstacle
+from ..base.obstacles import OBSTACLE_FLAG, has_obstacle_flag
 from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..base.writer import (
     pack_float_subrecord,
@@ -59,7 +59,7 @@ def landscape_texture_path(icon_path: str) -> str:
     return prefix_path(icon_path)
 
 
-def _common_header_subs(rec: dict, need_obnd: bool = True, need_full: bool = True,
+def common_header_subs(rec: dict, need_obnd: bool = True, need_full: bool = True,
                         obnd_sig: str = '', obnd_override: tuple = None) -> bytes:
     """Build common leading subrecords: EDID, VMAD, OBND, FULL.
 
@@ -200,14 +200,14 @@ def _simple_object(rec: dict, sig: str, has_full: bool = True,
     Produces: EDID + OBND + FULL + MODL + extra_subs; an obstacle base gets the Obstacle flag.
     See: docs/commentary/tes5_import_navmesh.md#scripted-blockers-are-obstacles
     """
-    subs = _common_header_subs(rec, need_full=has_full, obnd_sig=sig)
+    subs = common_header_subs(rec, need_full=has_full, obnd_sig=sig)
     if has_model:
         path = get_str(rec, 'Model.MODL')
         if path:
             subs += pack_string_subrecord('MODL', prefix_path(path))
     subs += extra_subs
     flags = get_int(rec, 'RecordFlags')
-    if is_obstacle(rec, sig):
+    if has_obstacle_flag(rec, sig):
         flags |= OBSTACLE_FLAG
     return pack_record(sig, get_formid(rec, 'FormID'), flags, subs)
 

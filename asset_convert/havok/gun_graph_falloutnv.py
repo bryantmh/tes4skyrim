@@ -44,12 +44,13 @@ LOOP_SPEED_VAR = 'fGunLoopSpeed'
 #: Events the gun clips raise for their own machines.
 GUN_EVENTS = ('TES4GunFireEnd', 'TES4GunReloadStart', 'TES4GunReloadEnd',
               'TES4GunAttackEnd', 'TES4GunReloadRequest', 'reloadStart',
-              'TES4GunFire', 'TES4GunFireRelease')
-#: The attack-button events FalloutRuntime sends (press, release); the engine's attack actions never reach a gun.
+              'TES4GunFire', 'TES4GunAttach')
+#: The attack-button press FalloutRuntime sends; the engine's attack actions never reach a gun.
 FIRE_EVENT = 'TES4GunFire'
-FIRE_RELEASE = 'TES4GunFireRelease'
 #: The clip trigger FalloutRuntime fires the gun on (an engine event name, one per round).
 SHOT_EVENT = 'arrowRelease'
+#: A throw clip's Attach key: the next grenade is in hand, so FalloutRuntime shows the weapon again.
+ATTACH_EVENT = 'TES4GunAttach'
 #: The event FalloutRuntime sends for the reload key.
 RELOAD_REQUEST = 'TES4GunReloadRequest'
 #: A reload only while the magazine is not full.
@@ -473,10 +474,16 @@ def pose_gen(gb: GunGraphBuilder, cls, name, sneak_switch=True,
 
 def moving_gen(gb: GunGraphBuilder, cls, lower_bw, upper_bw):
     """1HM_Locomotion while moving and, on the zoom variable, the class'
-    iron-sight aim pose over its lower body (FNV overlays the pose).
+    iron-sight aim pose over its lower body (FNV overlays the pose). A class
+    without gaits always wears its aim pose over the vanilla legs.
     See: docs/commentary/tes_runtime_guns.md#zoom
+    See: docs/commentary/asset_convert_falloutnv.md#classes-without-gaits
     """
     loco = gb.bref(f'TES4Gun_{cls}_LocoBFR', 'Behaviors\\1HM_Locomotion.hkx')
+    if not has_gait(gb.clips, cls):
+        torso = pose_gen(gb, cls, f'TES4Gun_{cls}_MovingPose')
+        return gb.body_blend(f'TES4Gun_{cls}_MovingBlend', loco.ref, torso.ref,
+                             lower_bw, upper_bw)
     if pose_stems(gb.clips, cls, iron=True) is None:
         return loco
     legs = gb.bref(f'TES4Gun_{cls}_LocoISBFR', 'Behaviors\\1HM_Locomotion.hkx')
@@ -521,13 +528,16 @@ def ready_machine(gb: GunGraphBuilder, cls, lower_bw, upper_bw):
 
 
 def fire_triggers(entry: dict) -> list:
-    """The shot trigger at the clip's fire frame (FalloutRuntime launches the
-    round on it), and the attack window opening at FNV's `a:` key.
+    """The shot trigger at the clip's fire frame (a throw's `Release` key;
+    FalloutRuntime launches the round on it), a throw's `Attach` key (the
+    next one in hand), and the attack window opening at FNV's `a:` key.
     See: docs/commentary/tes_runtime_guns.md#the-shot
     """
-    t = (entry.get('hits') or [0.02])[0]
-    nxt = entry.get('keys', {}).get('next', max(t, entry['duration'] - 0.034))
-    return [(t, SHOT_EVENT, False),
+    keys = entry.get('keys', {})
+    t = (entry.get('hits') or [keys.get('release', 0.02)])[0]
+    nxt = keys.get('next', max(t, entry['duration'] - 0.034))
+    attach = [(keys['attach'], ATTACH_EVENT, False)] if 'release' in keys and 'attach' in keys else []
+    return attach + [(t, SHOT_EVENT, False),
             (nxt, ATTACK_WINDOW[0], False),
             (nxt, 'attackStop', False),
             (0.0, ATTACK_WINDOW[1], True),
@@ -653,8 +663,7 @@ def fire_machine(gb: GunGraphBuilder, cls, reload_entry=False):
         """
         out = [(FIRE_EVENT, other, None, 3, F_WINDOW, ATTACK_WINDOW),
                ('TES4GunFireEnd', other, 'iGunAuto == 1', 1, None),
-               ('TES4GunFireEnd', 3, None, 0, None),
-               (FIRE_RELEASE, 3, 'iGunAuto == 1', 0, None)]
+               ('TES4GunFireEnd', 3, None, 0, None)]
         if reload_gen is not None:
             out[:0] = [(RELOAD_REQUEST, 2, RELOAD_ALLOWED, 5, None),
                        (ENGINE_RELOAD, 2, RELOAD_ALLOWED, 5, None),
@@ -692,11 +701,16 @@ def attack_machine(gb: GunGraphBuilder, cls, lower_bw, upper_bw,
                          lower_bw, upper_bw)
 
 
-def class_selector(gb: GunGraphBuilder, name, build):
-    """MSG over GUN_CLASSES (iGunClass); absent classes reuse the first."""
-    present = gb.clips.present_classes()
-    built = {c: build(c).ref for c in present}
-    first = built[present[0]]
+def class_selector(gb: GunGraphBuilder, name, build, fallback=None):
+    """MSG over GUN_CLASSES (iGunClass); a class `build` returns None for
+    plays `fallback`, and absent classes (or both None) reuse the first."""
+    built = {}
+    for c in gb.clips.present_classes():
+        gen = build(c)
+        ref = fallback if gen is None else gen.ref
+        if ref is not None:
+            built[c] = ref
+    first = next(iter(built.values()))
     return gb.msg(name, [built.get(c, first) for c in GUN_CLASSES], 'iGunClass')
 
 
@@ -727,13 +741,23 @@ def _gait(gb: GunGraphBuilder, cls, direction, name):
     return gb.parametric_blend(name, plan)
 
 
+def has_gait(clips: GunClips, cls) -> bool:
+    """True when the class has a walk or run clip in any direction."""
+    return any(clips.find(cls, p + d) for d, _ in _DIRS for p in ('', 'fast'))
+
+
 def loco_machine(gb: GunGraphBuilder, cls):
-    """Direction blend of the class' walk/run clips, tagged as ranged stance."""
+    """Direction blend of the class' walk/run clips, tagged as ranged stance;
+    None for a class without any (Fallout 3's third-person rifles).
+    See: docs/commentary/asset_convert_falloutnv.md#classes-without-gaits
+    """
     kids = []
     for d, anchor in _DIRS:
         g = _gait(gb, cls, d, f'TES4Gun_{cls}_{d}')
         if g is not None:
             kids.append((g, anchor))
+    if not kids:
+        return None
     blend = (gb.eased_direction_blend(f'TES4Gun_{cls}_DirectionBlend',
                                       [(g.ref, a) for g, a in kids])
              if len(kids) > 1 else kids[0][0])

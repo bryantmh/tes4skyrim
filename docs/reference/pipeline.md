@@ -33,10 +33,11 @@ selected step the run refuses instead of silently rebuilding everything.
 
 | Stage | `--only` names | Shared output a scoped run keeps |
 |---|---|---|
-| `--creatures-only` | creature folder names (`rat`, `mudcrab`) | every other project in the animation fragment, and its gun appends |
+| `--creatures-only` | creature folder names (`rat`, `mudcrab`); `guns` rebuilds a FO3/FNV plugin's gun clips and humanoid graph | every other project in the animation fragment, and its gun appends unless `guns` is named |
 
 ```bash
 python convert.py -f Oblivion.esm --creatures-only --only rat
+python convert.py -f FalloutNV.esm --creatures-only --only guns
 ```
 
 The Morrowind creature split still runs over the whole plugin first. That is

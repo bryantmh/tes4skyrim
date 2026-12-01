@@ -59,6 +59,13 @@ class TestClipGrammar:
             '2hrattack3', '2hrattackleft', '2hrfastforward', '2hrreloada',
             '2hrreloadastart', 'sneak1hpreloadc']
 
+    def test_mine_placing_is_an_attack(self):
+        """A mine's `placemine` clip is its attack, bound or by default."""
+        bindings = [{'cls': '1lm', 'reload': 'a', 'attack': 'placemine'},
+                    {'cls': '1md', 'reload': 'a', 'attack': None}]
+        stems = ['1lmplacemine', '1lmplacemine2', '1mdplacemine', '1lmaim']
+        assert select_stems(bindings, stems) == ['1lmaim', '1lmplacemine', '1mdplacemine']
+
     def test_locomotion_stems_classify(self):
         """Walk, run and turn stems are actions of their class."""
         assert classify_stem('2hrfastleft')['action'] == 'fastleft'

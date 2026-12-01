@@ -12,8 +12,10 @@ See: docs/commentary/tes5_import_falloutnv_actors.md
 
 from output_layout import assets_for
 
+from ..base.constants import FALLOUT_KEY_LEVEL
 from ..base.master_export import values_of
 from ..base.obstacles import index_obstacles
+from ..base.scripted_locks import index_scripted_locks
 from .creature_races import build_creature_death_piles, build_creature_races
 from .starts_dead import index_starts_dead
 from ..record_types.actors_falloutnv import flatten_actor_templates
@@ -24,7 +26,7 @@ from ..record_types.sound import (load_soun_identity, reset_sound_descriptors,
 from ..record_types.projectile_falloutnv import index_gun_projectiles
 from ..record_types.reference_falloutnv import index_convertible_records
 from ..record_types.race_falloutnv import register_child_wear
-from ..record_types.world_falloutnv import register_fallout_source
+from ..record_types.world_falloutnv import is_fallout_source, register_fallout_source
 from ..record_types.world_morrowind import persist_script_named_refs, register_tes3_locks
 from ..registry import IMPORT_DISPATCH, SKIP_TYPES
 
@@ -83,6 +85,9 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
     n_obstacles = index_obstacles(by_type, master_export)
     if n_obstacles:
         print(f'  Navmesh obstacles: {n_obstacles} script(s) only ever disable their own object')
+    n_locked = index_scripted_locks(by_type, master_export, FALLOUT_KEY_LEVEL if is_fallout_source() else 0)
+    if n_locked:
+        print(f'  Scripted locks: {n_locked} door(s) a script locks stay passable to the AI')
 
     build_creature_races(by_type, writer, export_dir, master_export)
     n_piles = build_creature_death_piles(writer, out_root)

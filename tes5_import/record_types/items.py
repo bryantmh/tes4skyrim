@@ -12,7 +12,7 @@ from ..base.mesh_bounds import get_mesh_physics_flags
 from .item_ui_keywords import item_keywords
 from .common import (
     VENDOR_KYWD,
-    _common_header_subs,
+    common_header_subs,
     prefix_path,
     _resolve_obnd,
     _simple_object,
@@ -48,7 +48,7 @@ def convert_STAT(rec: dict) -> bytes:
     max_dim = max(x2 - x1, y2 - y1, z2 - z1)
     if max_dim >= LOD_SIZE_THRESHOLD:
         flags |= 0x8000       # Has Distant LOD — SSELodGen will build LOD for this object
-    subs = _common_header_subs(rec, need_full=False, obnd_override=bounds)
+    subs = common_header_subs(rec, need_full=False, obnd_override=bounds)
     path = get_str(rec, 'Model.MODL')
     if path:
         subs += pack_string_subrecord('MODL', prefix_path(path))
@@ -66,7 +66,7 @@ def convert_ACTI(rec: dict) -> bytes:
     # wants the descriptor, not the SOUN — the id here is a placeholder that
     # patch_sound_descriptor_slots resolves in Phase 3 (see _SNDR_SLOTS).
     extra = b''
-    snam_fid = get_formid(rec, 'SNAM')
+    snam_fid = get_formid(rec, 'SNAM') if rec.get('Signature') != 'NOTE' else 0
     if snam_fid:
         extra += pack_formid_subrecord('SNAM', snam_fid)
     return _simple_object(rec, 'ACTI', extra_subs=extra)

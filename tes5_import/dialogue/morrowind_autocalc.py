@@ -78,16 +78,18 @@ def parse_class(rec) -> dict:
 
 
 def parse_skill(rec) -> tuple:
-    """`(index, {'attribute', 'specialization', 'use': [4]})` from INDX and
-    SKDT, or `(None, {})` when the record lacks either."""
+    """`(index, {'attribute', 'specialization', 'use': [4], 'desc'})` from INDX,
+    SKDT and DESC, or `(None, {})` when the record lacks INDX or SKDT."""
     index = get_subrecord(rec, 'INDX')
     data = get_subrecord(rec, 'SKDT')
     if index is None or data is None or len(data.data) < 24:
         return None, {}
     values = struct.unpack_from(_SKDT_FORMAT, data.data)
+    desc = get_subrecord(rec, 'DESC')
     return (struct.unpack_from('<i', index.data)[0],
             {'attribute': values[0], 'specialization': values[1],
-             'use': list(values[2:6])})
+             'use': list(values[2:6]),
+             'desc': desc.data.split(b'\x00')[0].decode('cp1252', 'replace') if desc else ''})
 
 
 def _class_growth(index: int, clazz: dict) -> float:

@@ -142,9 +142,9 @@ and it blocks sheathing until the engine times it out). So the gun no
 longer takes part in it. The action dispatcher hook swallows, for a gun
 holder, the attack press (`crossbowAttackStart`), the release
 (`attackRelease`), the bash (`bashStart`/`bashPowerStart`) and the
-interrupt (`bowEnd`), and turns the press and release into the graph's
-own `TES4GunFire` / `TES4GunFireRelease`, sent with `NotifyAnimationGraph`
-on the main thread inside the same call. The engine's attack state is
+interrupt (`bowEnd`), and turns the press into the graph's own
+`TES4GunFire`, sent with `NotifyAnimationGraph` on the main thread inside
+the same call, and the release into `iGunAuto` = 0 ([held fire](#held-fire)). The engine's attack state is
 never written for a gun; the shot stays a clip trigger the sink hook
 consumes; `bBowDrawn`, the attack-window initiate flags and the crossbow
 attack-data entry are gone. Zoom is a variable, not an event: the DLL
@@ -177,33 +177,73 @@ ready machine now asserts `bBowDrawn = 1` every frame
 (`hkbEvaluateExpressionModifier`), the same contract the loaded crossbow
 keeps.
 
-## <a id="hud"></a>The HUD magazine
+## <a id="held-fire"></a>Held fire: `iGunAuto` is the button, not an event
 
-Skyrim's HUD shows only the spare count: `HUDMenu::ProcessMessage`
-(id 51612) answers its HUD-data message type 8 by invoking the Scaleform
-`ShowArrowCount(count, show, text)` with a number from the message's
-+0x44, a bool from +0x40 and a string from +0x18 (empty by default). The
-DLL patches that one Invoke call (found by the `lea r9, ShowArrowCount`
-preceding it). A first build filled the text argument with "rounds/size +
-spare": the movie then showed nothing at all, not even the vanilla count
-(what the movie does with a non-empty text is unknown; the Flash source is
-not shipped and the player's HUD movie may be a mod's). The arguments are
-now left as the engine made them and, after the call, while the player
-holds a gun, the counter's text field
-`_root.HUDMovieBaseInstance.ArrowInfoInstance.ArrowCountTextInstance.text`
-is overwritten through `GFxMovieView::SetVariable` (vtable 0x10, GetVariable 0x11, Invoke 0x17, checked against real callers); the view is the first field of the GFxValue ObjectInterface the engine's Invoke wrapper (id 82256) takes as its first argument, not the argument itself (a build that called the wrapper's argument as the view crashed on the first counter update); the
-first call probes that path and its parents with `GetVariable` (0x11) and
-logs `hud: <path> -> found/missing (type N)`, so a HUD movie with another
-layout shows itself in the log. Rounds are the shots since the last reload
-as the DLL counts them (the shot hook increments, `TES4GunReloadEnd` resets),
-the size the gun's DATA Clip Size. A reload changes no ammo count, so the
-fresh magazine shows at the next shot or equip: a re-send of the message
-from a main-thread task with hand-built GFxValues crashed the game on the
-first draw (crash-2026-09-09-21-37-11: Invoke id 82256 +0xe7 jumped to
-null from the DLL's task), so only the engine's own messages are touched.
-Whether the vanilla HUD renders that text argument is not known from any
-sanctioned source; the number stays the spare count so nothing regresses
-if it does not.
+An automatic weapon (`DNAM.Flags1` bit 1) keeps firing while the button is
+held, as in New Vegas (`HighProcess::SetSustainedState(IsAutomaticWeapon)`).
+The fire machine repeats at `TES4GunFireEnd` while `iGunAuto == 1`. The DLL
+writes `iGunAuto` = the weapon's flag on each press and 0 on the release, so a
+release stops the repeat whenever it arrives.
+
+The release used to be a graph event (`TES4GunFireRelease`, FireA/B → Done).
+An event is lost when it lands before the fire state starts. Fallout 3's
+`MQ04Mine` ("Frag Mine", automatic) then threw every mine in the
+inventory, one every ~3 s, in a user's game: their log shows
+`ActionRightRelease` a second before the first `arrowRelease`, then the
+clip restarting at each `AttackWinStart`. The event also cut a short tap's
+throw before the clip's `Release` key, so a tap threw nothing
+(`tools/live/attack_button.py --hold 0.15`: 0 throws). The event is gone.
+A released automatic now finishes its current clip and stops, and a tap
+throws one.
+
+## <a id="hud"></a>The HUD magazine: New Vegas's "loaded/reserve"
+
+New Vegas's ammo counter (`HUDMainMenu::UpdateAmmoHUD`, 0x007721c0) runs every
+frame while a weapon is equipped, drawn or not. A gun shows "loaded/reserve", where
+reserve is the inventory count of its ammo less the loaded rounds. A thrown or placed
+weapon (anim types 10-13) shows its `AmmoUse` (the WEAP byte at +0x102, 1 for every
+grenade and mine) over its own count less that.
+
+Skyrim's HUD (vanilla `hudmenu.swf`, read with `tools/disasm/swf_as2_disasm.py`) has
+one counter: `ShowArrowCount(count, hide, name)` writes `name + " (" + count + ")"`
+into `_root.HUDMovieBaseInstance.ArrowInfoInstance.ArrowCountInstance.ArrowNumInstance`.
+The engine calls it from one place only (`HUDMenu::ProcessMessage`, id 51612; the
+name string, id 215397, has a single reference). Its clip fades in to frame 15,
+holds, then a frame script plays it back out (`PlayReverse(); stop()`), so the vanilla
+count vanishes about 20 s after the engine's last update. The engine's hide call also
+runs `PlayReverse`, which steps the clip back a frame at a time from an
+`onEnterFrame` handler.
+
+FalloutRuntime (`hud.cpp`):
+
+- hooks that one Invoke call and, while the player holds a gun, writes the
+  text field through `GFxMovieView::SetVariable` (vtable 0x10) after the engine's own
+  update, then holds the clip up with `PlayForward(15)` (which deletes a running
+  rewind's handler) and `gotoAndStop(15)` through the movie's path Invoke (0x17).
+  Holding with `gotoAndStop` alone left the clip rewinding after the engine's hide
+  when grenades replaced the pistol: blank until the first throw;
+- re-reads the gun and carried count every 100 ms (main-thread tick) and writes from
+  a UI task (`PostToUiTask`) when they change, so shots, a reload, a pickup and an
+  equip show at once;
+- plays the clip out (`PlayReverse`) when the gun leaves the hand.
+
+Loaded is `ClipSize - shots since the last reload` (the shot hook counts,
+`TES4GunReloadEnd` resets), capped by the carried count; carried is
+`GetItemCount` of the equipped ammo (the thrown weapon itself for a grenade).
+
+An earlier version guessed `ArrowInfoInstance.ArrowCountTextInstance.text`, a
+field the movie does not have, and was disabled. Its other finding stands: an
+Invoke of hand-built arguments sent from a main-thread task crashed
+(crash-2026-09-09-21-37-11, id 82256 +0xe7). The writes here run inside the
+engine's own call or from an SKSE UI task. A HUD movie with another layout (a HUD
+mod) shows itself in the log: the first write probes each path and logs
+`hud: <path> -> found/missing`.
+
+Measured on the headless instance (Fallout3.esm, QASmoke, 10mm pistol with a 12-round
+clip): drawn with 30 carried `12/18`; three shots `9/18`; reload `12/15`; still
+`12/15` 25 s later; 20 picked up `12/35`; sheathed `12/35`; unequipped, gone;
+re-equipped `12/35`; 5 frag grenades equipped `1/4`; one thrown `1/3`. With 5 rounds:
+`5/0`, two shots `3/0`.
 
 ## <a id="quiver"></a>No quiver
 
@@ -267,6 +307,18 @@ call the name literal cross-references to (`EquipItem` 0x989160,
 1.6.659). The reload transitions in the graph carry `iGunShots > 0`, so a
 full magazine ignores the key.
 
+The reverse holds too: a weapon that is not a gun never fires a gun round.
+Every converted FO3/FNV round is a bolt (`equipment_falloutnv` AMMO flags),
+because a gun is a crossbow to the engine, so a vanilla crossbow loaded one:
+in a user's game, and on the instance, `DLC1Crossbow` with `Ammo10mm`
+equipped fired it. `RefuseGunRound` unequips a gun round (any gun's listed
+ammo, `Actor.UnequipItem` id 54774, silent) when an actor without a gun draws,
+and on that actor's attack press, where the press is also dropped. The press
+check is the one that counts: the engine raises no `reloadStart` for a vanilla
+crossbow's ammo equip, so a round equipped while drawn is caught only there.
+Measured on the instance: 10mm equipped on a drawn crossbow, click: no shot,
+the round unequipped; steel bolts then fire; the 10mm pistol reloads its 10mm.
+
 ## <a id="zoom"></a>Iron sights on the zoom key
 
 The zoom key (`[Guns] ZoomKey`, default right mouse) is polled by the key
@@ -318,3 +370,143 @@ saved values return on release. The bow-zoom perk entry route
 zooms only through the engine's bow state, which a gun never enters.
 
 Not done: spread and VATS.
+
+## <a id="thrown"></a>Grenades, mines and thrown weapons
+
+FO3/FNV anim types 10 (Grenade Throw), 11 (Land Mine), 12 (Mine Drop) and
+FNV's 13 (Thrown) are guns to this system: the weapon itself is the round.
+They take the clip classes the games ship for them, `1gt` (10 and 13),
+`1lm` and `1md`, appended to `GUN_CLASSES`, and their attacks
+(`attackthrow`..`attackthrow8`, `placemine`, `placemine2`) are appended to
+`ATTACK_ACTIONS`. FO3 and FNV number those attacks differently (FO3 97
+PlaceMine .. 133 AttackThrow5, FNV 102 .. 162; xEdit's two attack enums)
+and the ranges do not overlap, so `ATTACK_ANIMS` holds both.
+
+The shot trigger sits on the clip's authored `Release` text key (the
+grenade throw: Hold 0.57 s, Release 0.87 s, Attach 1.53 s; the mines 0.8 s
+and 1.5 s), since these clips carry no hit key.
+
+Skyrim launches an AMMO's projectile, and a grenade has no ammo: its WEAP
+names the projectile (`DNAM.Projectile`). So the import adds one hidden
+(non-playable) AMMO per thrown weapon, `TES4_<EditorID>_Thrown`, whose
+DATA names that projectile, its FormID derived from the weapon's own
+(`derive_formid('THROWN_AMMO', weapon)`), and the guns sidecar lists it as
+the weapon's only ammo with `thrown: 1` and no magazine. FalloutRuntime
+fires that round, hands it to Havok ([flight](#flight)) and takes one of the
+weapon from the thrower. A mine's projectile is a lobber with a proximity
+trigger; New Vegas's own trigger runs for it ([mines](#mines)).
+
+<a id="spend"></a>**The rest stay in hand.** The Papyrus `RemoveItem` worker
+(id 56647, 0xa44fe0) looks up the worn copy's extra-data list when the item is
+equipped (0xa45225..0xa4524c), unequips it and hands that list to
+`TESObjectREFR::RemoveItem` (vtable +0x2b0): with three grenades, one thrown
+left two in the pack and fists in hand (measured: right hand 0x00013790). The
+runtime calls `RemoveItem` itself with no list, which takes an unworn copy:
+two left, the grenade still in hand, the throw clip played to its end
+(`TES4GunAttach`, `TES4GunAttackEnd`) with no draw. Throwing the last one
+empties the hand, as in New Vegas. Re-equipping after the worker's removal was
+tried and rejected: it played the equip clip mid-throw.
+
+### <a id="grenade-fuse"></a>The fuse: Skyrim's grenade has no timer of its own
+
+A FO3/FNV hand grenade is a lobber (`DATA.Type` 2, Skyrim's `GrenadeProjectile`) with Explosion and
+Alt. Trigger set, proximity 0 and a timer (frag: 2.5 s). Converted as authored, it exploded the moment
+it left the hand. Read off SkyrimSE 1.6.1170 and measured in game:
+
+- `GrenadeProjectile` vtable slot 174 (0x7d7a30) answers "alt trigger active" only when the PROJ has
+  Alt. Trigger **and proximity > 0**; slot 180 (0x7d7a60) builds on it. With proximity 0 the grenade is
+  an impact projectile and goes off on first contact. Vanilla's only lobbers are the six runes, all
+  proximity 150, timer 0.
+- An alt-trigger projectile counts its float at +0x1a8 down each update and explodes at 0
+  (0x7ed986); +0x1ac is the beep interval. Launch leaves +0x1a8 at a "not counting" sentinel. Proximity
+  detection explodes the round at once (rune behavior): a proximity of 10,000 set in memory blew the
+  grenade up at the hand.
+- Measured on the headless instance with the frag grenade's PROJ patched in memory: proximity 0 (or
+  -1) exploded at the release; proximity 1.0 did not explode at the hand, on landing, or in the next 15 s.
+
+So a fused-only lobber (`is_fused`: lobber, Explosion and Alt. Trigger, proximity 0, timer > 0) is
+written with proximity `FUSE_PROXIMITY` (1.0, the value tested), which holds its explosion, and the
+weapon's sidecar entry carries the timer as `fuse`. FalloutRuntime hooks every call of
+`Projectile::Launch` (id 44108, called by `TESObjectWEAP::Fire` at +0xe60) to catch the handle of the
+round it fires, and on the next main-thread tick writes the fuse into +0x1a8 and +0x1ac; the engine's
+own countdown then explodes it, owned by the thrower. 6 PROJs in Fallout3.esm and 13 in FalloutNV.esm are fused
+(grenades, bombs, dynamite); thrown knives, spears and hatchets are missiles and stay as authored.
+Mines (proximity 100) keep their authored proximity ([mines](#mines)).
+
+This is the source game's own rule: the decomp's `Projectile` launch (`references/fnv_decomp`,
+`projectile.cpp`) sets the countdown to the PROJ's explosion timer whenever
+`GrenadeProjectile::IsProximityTriggered` (0x009bdf80: Detonates, or Alt. Trigger with proximity > 0) is
+false, and `UpdateDetonation` (0x009c3190) counts it down and explodes at 0.
+
+### <a id="flight"></a>Flight: the round is a Havok body, as in New Vegas
+
+New Vegas throws a grenade or mine as a rigid body that arcs, bounces, rolls and settles (the decomp's
+`GrenadeProjectile::HandleContactHit` takes Havok contacts). Skyrim's `GrenadeProjectile` never moves
+itself: its update (vtable slot 171, 0x7d6ee0) only runs the detonation, every motion-type call with
+"dynamic" sits in the Explosion and Arrow code, and `Projectile::InitHavok` (slot 102, 0x7e5380) gives
+a projectile a phantom and makes its model keyframed. Runes work because the spell finds the landing
+spot first. A thrown round therefore hung where it left the hand (measured: the same position from
+launch to explosion), with a vanilla apple model too, and with a collision layer set.
+
+`thrown.cpp` steps each thrown round on a 16 ms main-thread tick until it is gone:
+
+1. once its model is loaded, `TESObjectREFR::InitHavok` (id 19718, the base the projectile overrides)
+   puts the model's body in the cell's world, then the sequence the engine runs when an arrow drops
+   (0x7df504..0x7df55c): ids 77867, `SetMotionType` 77866 (dynamic), 77875;
+2. a tick later, `SetLinearVelocity` (id 26008) with the round's launch velocity (+0x104, game units;
+   the call scales to Havok). Set in the same tick as the body joins the world, it was ignored; passed in
+   Havok units, the grenade dropped almost straight down;
+3. every tick, the round's position (+0x54) is copied from its model, so the explosion and the mine
+   check are where the body is.
+
+Measured (FalloutNV.esm, QASmoke, normal speed): the frag grenade flew about 800 units, bounced off a
+wall, rolled and settled on the floor, and exploded there at 2.6 s, killing a paralyzed raider beside it
+(35 health to -95; the explosion deals 125). The frag mine, at its authored speed 400, landed about 250
+units ahead on the floor and settled; a raider set beside it armed it (0.65 s) and died. Testing note:
+leftover actors and paused menus from earlier runs gave false "no damage" results twice; restart the
+instance between damage measurements.
+
+### <a id="mines"></a>Mines: New Vegas's trigger, not the rune's
+
+Skyrim's proximity check (id 44217, 0x7edef0, called once from the projectile update) arms a rune
+almost at once on any actor in range. A FO3/FNV mine does more, per the decomp's
+`Projectile::CheckExplosionProximity` (FalloutNV.exe 0x009c39e0) and `IsFightReactionAllowed`
+(0x009c3930):
+
+- The radius is the PROJ's proximity, times `fMineExteriorRadiusMult` outside (authored 1.6 in both
+  games).
+- It looks over the high-process actors and the player, skipping fliers, child-sized actors, ghosts and
+  the dead. The shooter counts only while `iProjectileMineShooterCanTrigger` > 0 (authored 1), and the
+  shooter's reaction to the actor must be Neutral or Enemy, so the placer (Ally to themself) and their
+  friends walk past.
+- An actor found arms the countdown: `fMinesDelayMin` (authored 0.2 s) plus the PROJ timer times the
+  actor's Explosives / 100 for a character; `fMinesDelayMin` alone for a creature. A skilled character
+  has longer to get clear.
+
+The import lists every mine PROJ (`is_mine`: Explosion and Alt. Trigger with proximity > 0, the
+plugin's and its masters'; 7 in FalloutNV.esm, 5 in Fallout3.esm) and the three settings (the plugin's
+GMST over its masters') in the guns sidecar's `mines` block. FalloutRuntime (`mines.cpp`) patches every
+call of the proximity check: a listed mine runs the rule above and writes the countdown into +0x1a8;
+anything else runs Skyrim's check. Explosives comes from MorrowindRuntime's `TESCustomSkillLevel`
+export (the player's skill, an NPC's skill faction rank; none for a creature).
+
+Not ported: the player's perk-entry chance roll (no converted perk sets it), the owner-faction exclusion
+of a placed, owned mine.
+
+Measured on the headless instance (FalloutNV.esm, QASmoke, normal speed, frag mine): the placing clip
+`1lmplacemine` plays and the round lands; the placer stood 11 units from their own mine for 6 s without
+setting it off; a raider (`Raider1MeleeHM`, authored Explosives 15) set beside it armed it for 0.65 s
+(0.2 + 3.0 x 15 / 100) and the blast killed or wounded it (35 health to dead twice, to 13 once at
+~45 units). Testing note: the instance's Classic Pack message boxes pause the game, and an explosion
+placed while paused does nothing; answer them first (`press_message_button`).
+
+### <a id="two-games"></a>Fallout 3 and New Vegas installed together
+
+Both games ship the gun graph at the same paths (`meshes\actors\character\behaviors\0_master.hkx`
+and the first-person one) and both append `TES4Guns.txt` to the same humanoid projects; the
+CreatureRuntime composer keeps the first fragment's append ("appends TES4Guns.txt to defaultmale again;
+the first fragment's stays"), which is Fallout3's. With Fallout 3's fragment present and New Vegas
+played, the gun states never started (`sae TES4GunFire`: "The event was not processed by the graph").
+Not fixed: one gun graph and one append must serve both games' clip folders (`fallout3guns`,
+`falloutnvguns`).
+

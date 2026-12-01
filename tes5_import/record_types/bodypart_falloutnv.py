@@ -249,6 +249,6 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str) -> None:
               f"{os.path.relpath(side, out_dir)}")
     if by_type.get('WEAP') and is_fallout_source():
         from .equipment_falloutnv import write_gun_sidecar
-        side = write_gun_sidecar(by_type['WEAP'], out_dir, plugin)
+        side = write_gun_sidecar(by_type['WEAP'], out_dir, plugin, writer)
         if side:
             print(f"  Gun sidecar -> {os.path.relpath(side, out_dir)}")
