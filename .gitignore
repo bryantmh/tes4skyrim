@@ -16,6 +16,7 @@ temp/
 
 *_log.txt
 *.log
+.env
 
 # Patch/merge backup files. `patch` and most merge tools drop these next to
 # the source; six of them were committed once already.

@@ -81,6 +81,11 @@ constexpr float kInTheWay = 32.0f;
 // (Skyrim's pathing does, Escort and Travel alike); the player then steps back this far along its trail.
 constexpr int kBlockedTicks = 60;
 constexpr float kStepBack = 150.0f;
+// Ticks a player who stepped aside stays put, unless the NPC gets kHoldLead x slack ahead: put straight back on a
+// trail point at the NPC's feet (SE02 Jayred at the foot of a climb, a trail point on a slope the player slides off),
+// the player landed in its way again every tick and the NPC never walked on.
+constexpr int kAsideHoldTicks = 45;
+constexpr float kHoldLead = 3.0f;
 constexpr std::size_t kTrailPoints = 24;
 constexpr float kFollowBehind = 120.0f;
 // Ticks (one second) a dialogue step waits for a posted conversation to open.
@@ -133,6 +138,7 @@ struct Progress {
     int loadTicks = 0;         // ticks a talk or activate has waited for its target's 3D
     int approachMoves = 0;     // moves one `approach` has posted without landing in reach
     int talkClicks = 0;        // clicks one `talk` has made that opened nothing
+    int byeTicks = 0;          // ticks one `talk` has asked another speaker's conversation to close
     bool expectsHeld = true;
     std::string error;
     std::string expects;
@@ -142,6 +148,7 @@ struct Progress {
     std::deque<Spot> trail;      // where that NPC has stood, oldest first
     Spot followStill;            // where the followed NPC stood when it last moved
     int followStillTicks = 0;    // ticks it has stood there
+    int followHoldTicks = 0;     // ticks the player stays where a step aside put them
     int talkWait = 0;            // ticks a dialogue step has waited for the menu to open
     int boxUp = 0;               // ticks a `button` step has seen its MessageBox open
     bool defend = false;         // the player kills whatever attacks it
@@ -377,13 +384,20 @@ bool Approached(const std::string& npc) {
 
 // Activates `npc` as the player does, then waits for the conversation; true when done. A conversation already
 // open with `npc` (a force-greet) is taken as is: activating its speaker mid-greeting left later clicks
-// unanswered. One left open with someone else gets its Goodbye first, as the player clicks it. A game with
+// unanswered. One left open with someone else gets its Goodbye first, as the player clicks it, and fails the
+// step when it stays open kHeldTicks (a held line's choices). A game with
 // `talkClicks` clicks again when a click opened nothing (the engine swallows some, 60a: Martin at Cloud Ruler).
 bool Talked(const std::string& npc) {
     if (g_case.ticksLeft < 0 && TalkingToOther(npc)) {
+        if (++g_case.byeTicks > kHeldTicks) {
+            g_case.byeTicks = 0;
+            g_case.error = "talk " + npc + ": a conversation with someone else stays open (choices waiting?)";
+            return true;
+        }
         if (g_game.bye) g_game.bye();
         return false;
     }
+    g_case.byeTicks = 0;
     if (g_case.ticksLeft < 0 && !Talking()) {
         if (!Activated(npc)) return false;
         if (!g_case.error.empty()) return true;
@@ -928,6 +942,10 @@ bool Advance(const TestCase& test, const TestStep& step) {
         case Kind::kPace:
             SetPace(std::strtof(step.text.c_str(), nullptr));
             return true;
+        case Kind::kSneak:
+            if (g_game.sneak) g_game.sneak();
+            else g_case.error = "no sneak hook";
+            return true;
         case Kind::kHear:
             return Heard(step);
         case Kind::kUnsaid:
@@ -977,7 +995,8 @@ bool StepAside(const std::deque<Spot>& trail, const Spot& at, float gap, float s
 // A `fillTrail` game: the followed NPC has stood kBlockedTicks with the player within twice `slack` -- the
 // player is on its path (60a sewer stair top: Baurus stood 3600 ticks, and walked on the moment the player
 // was put behind him; with the player's collision off he still waited). The spot is kStepBack back along
-// its trail, the way it came, as a player clears the way.
+// its trail, the way it came, as a player clears the way -- and on the far side of the NPC from the player: a
+// trail that looped (SE02 Jayred circling a climb) has its newest far point ahead of him, on his way again.
 bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float slack, Spot* out) {
     if (!g_game.fillTrail) return false;
     if (Apart(g_case.followStill, at) >= 4.0f) {
@@ -987,13 +1006,18 @@ bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float sl
     }
     if (++g_case.followStillTicks < kBlockedTicks || gap >= 2.0f * slack || trail.empty()) return false;
     g_case.followStillTicks = 0;
-    *out = trail.front();
+    const Spot me{g_game.position("player", 0), g_game.position("player", 1), 0.0f};
+    const Spot* back = nullptr;
+    const Spot* away = nullptr;
     for (auto it = trail.rbegin(); it != trail.rend(); ++it) {
-        if (Apart(*it, at) >= kStepBack) {
-            *out = *it;
+        if (Apart(*it, at) < kStepBack) continue;
+        if (!back) back = &*it;
+        if ((it->x - at.x) * (me.x - at.x) + (it->y - at.y) * (me.y - at.y) < 0.0f) {
+            away = &*it;
             break;
         }
     }
+    *out = away ? *away : back ? *back : trail.front();
     return Apart(*out, at) >= kInTheWay;
 }
 
@@ -1011,6 +1035,7 @@ void KeepFollowing() {
     if (StepAside(trail, at, gap, slack, &aside)) {
         Log("follow: %s walked onto the player (%g) -- the player steps behind it", npc.c_str(), gap);
         g_game.placeHere("player", aside.x, aside.y, aside.z, std::atan2(at.x - aside.x, at.y - aside.y) * 57.29578f);
+        g_case.followHoldTicks = kAsideHoldTicks;
         return;
     }
     if (StepBack(trail, at, gap, slack, &aside)) {
@@ -1020,6 +1045,11 @@ void KeepFollowing() {
         return;
     }
     const float behind = g_game.followBehind > 0.0f ? g_game.followBehind : kFollowBehind;
+    if (g_case.followHoldTicks > 0 && gap < kHoldLead * slack) {
+        --g_case.followHoldTicks;
+        return;
+    }
+    g_case.followHoldTicks = 0;
     if (gap <= slack || gap == std::numeric_limits<float>::max()) return;
     const Spot* spot = &trail.front();
     for (const Spot& point : trail) {
@@ -1197,7 +1227,7 @@ const std::vector<std::string>& TestStepNames() {
     static const std::vector<std::string> kNames = {
         "run",  "wait",  "expect", "talk", "ask",     "choose",   "bye",   "button",   "activate",
         "until", "pick", "close",  "take", "console", "persuade", "sleep", "walk",     "follow",
-        "defend", "punch", "rest", "steer", "approach", "pace", "hear", "unsaid", "said", "unlisted"};
+        "defend", "punch", "rest", "steer", "approach", "pace", "hear", "unsaid", "said", "unlisted", "sneak"};
     return kNames;
 }
 

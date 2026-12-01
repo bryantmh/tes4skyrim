@@ -88,6 +88,7 @@ struct Calls {
     PlaceAtMeFn placeAtMe = nullptr;
     RefCallFn deleteRef = nullptr;
     MoveToFn moveTo = nullptr;
+    RefCallFn startSneaking = nullptr;
     char* boxQueue = nullptr;
 };
 
@@ -598,6 +599,13 @@ void KillAttackersOf(const std::string& ally) {
 
 void KillPlayerAttackers() { KillAttackersOf(""); }
 
+// `sneak`: the player crouches through Skyrim's own Actor.StartSneaking, as a player who eavesdrops does.
+void Sneak() {
+    void* player = Player();
+    if (player && g_c.startSneaking) g_c.startSneaking(g_api.vm, 0, player);
+    else Log("test: no sneak -- Actor.StartSneaking did not resolve");
+}
+
 // A MorrowindRuntime export, or null: it does the world's work for every converted game.
 template <typename Fn>
 Fn RuntimeCall(const char* name) {
@@ -658,6 +666,7 @@ bool ResolveCalls() {
     Bind(g_c.placeAtMe, "ObjectReference.PlaceAtMe", ids::kRefPlaceAtMe);
     Bind(g_c.deleteRef, "ObjectReference.Delete", ids::kRefDelete);
     Bind(g_c.moveTo, "ObjectReference.MoveTo", ids::kRefMoveTo);
+    Bind(g_c.startSneaking, "Actor.StartSneaking", ids::kActorStartSneaking);
     Bind(g_c.boxQueue, "message box queue", ids::kMessageBoxQueue);
     return g_c.player && g_c.parentCell && ResolveMovieCalls() && g_c.menuManager && ResolveGlide();
 }
@@ -686,6 +695,7 @@ void InstallTestRunner() {
     game.bye = Bye;
     game.menuPick = Pick;
     game.setPace = Pace;
+    game.sneak = Sneak;
     game.killPlayerAttackers = KillPlayerAttackers;
     game.killAttackersOf = KillAttackersOf;
     game.walkTo = WalkTo;

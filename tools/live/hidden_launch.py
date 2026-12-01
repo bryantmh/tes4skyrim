@@ -98,7 +98,8 @@ _G32.SelectObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
 _G32.GetBitmapBits.argtypes = (wintypes.HANDLE, ctypes.c_long, ctypes.c_void_p)
 _G32.DeleteObject.argtypes = (wintypes.HANDLE,)
 _G32.DeleteDC.argtypes = (wintypes.HANDLE,)
-DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
+_U32.GetWindowDpiAwarenessContext.restype = ctypes.c_void_p
+_U32.GetWindowDpiAwarenessContext.argtypes = (wintypes.HWND,)
 _U32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
 _U32.SetThreadDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
 
@@ -123,17 +124,19 @@ def capture(desktop: str, window_class: str):
     """An image of the `window_class` window on `desktop`, or None when there is none.
 
     The desktop stays open throughout: once this process closes its handle,
-    the window's handle stops being valid here.
+    the window's handle stops being valid here. The window is measured in its
+    own DPI mode, the size PrintWindow draws it at.
     """
     desk = _U32.OpenDesktopW(desktop, 0, False, DESKTOP_READOBJECTS_ENUMERATE)
     if not desk:
         return None
-    # Physical pixels: a DPI-unaware caller gets a scaled-down window rect on a scaled display and
-    # captures only its top-left part.
-    previous = _U32.SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+    hwnd = _find_window(desk, window_class)
+    if not hwnd:
+        _U32.CloseDesktop(desk)
+        return None
+    previous = _U32.SetThreadDpiAwarenessContext(_U32.GetWindowDpiAwarenessContext(hwnd))
     try:
-        hwnd = _find_window(desk, window_class)
-        return _capture_window(hwnd) if hwnd else None
+        return _capture_window(hwnd)
     finally:
         if previous:
             _U32.SetThreadDpiAwarenessContext(previous)

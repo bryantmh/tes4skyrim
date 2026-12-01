@@ -66,19 +66,27 @@ def config_dir() -> str:
     """OBS's own config folder."""
     return os.path.join(os.environ['APPDATA'], 'obs-studio')
 
+#: Gain on the captured game audio: the sandbox plays a recorded run at -40 dB, raised back before encoding.
+GAME_AUDIO_GAIN_DB = 30.0
+
 
 def scenes(w: int, h: int) -> dict:
-    """One scene holding a game capture of SkyrimSE.exe, fitted to w x h."""
+    """One scene holding a game capture of SkyrimSE.exe with its own audio, fitted to w x h.
+
+    See: docs/commentary/headless_testing.md#sandbox-mute
+    """
     item = {'name': 'Skyrim', 'id': 1, 'visible': True, 'locked': False, 'rot': 0.0, 'align': 5,
             'pos': {'x': 0.0, 'y': 0.0}, 'scale': {'x': 1.0, 'y': 1.0},
             'bounds_type': 2, 'bounds_align': 0, 'bounds': {'x': float(w), 'y': float(h)}}
-    capture = {'capture_mode': 'window', 'priority': 2, 'capture_cursor': False,
+    capture = {'capture_mode': 'window', 'priority': 2, 'capture_cursor': False, 'capture_audio': True,
                'window': 'Skyrim Special Edition:Skyrim Special Edition:SkyrimSE.exe'}
     return {'name': NAME, 'current_scene': 'Game', 'current_program_scene': 'Game', 'scene_order': [{'name': 'Game'}],
             'sources': [{'id': 'scene', 'versioned_id': 'scene', 'name': 'Game',
                          'settings': {'id_counter': 1, 'custom_size': False, 'items': [item]}},
                         {'id': 'game_capture', 'versioned_id': 'game_capture', 'name': 'Skyrim',
-                         'settings': capture}]}
+                         'settings': capture,
+                         'filters': [{'id': 'gain_filter', 'versioned_id': 'gain_filter', 'name': 'Gain',
+                                      'settings': {'db': GAME_AUDIO_GAIN_DB}}]}]}
 
 
 def write_config(out_dir: str, w: int, h: int) -> str:

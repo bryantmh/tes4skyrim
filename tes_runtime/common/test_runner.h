@@ -26,7 +26,7 @@ struct TestStep {
     enum class Kind {
         kRun, kWait, kExpect, kTalk, kAsk, kChoose, kBye, kButton, kActivate, kUntil, kPick, kClose,
         kTake, kConsole, kPersuade, kSleep, kWalk, kFollow, kDefend, kPunch, kRest, kSteer, kApproach,
-        kPace, kHear, kUnsaid, kSaid, kUnlisted
+        kPace, kHear, kUnsaid, kSaid, kUnlisted, kSneak
     };
     Kind kind = Kind::kRun;
     std::string text;   // the script, condition, reference or topic
@@ -116,6 +116,8 @@ struct TestBackend {
     std::string (*cell)() = nullptr;
     // `pace <speed>`: a --fast game's speed from here on; 0 is the default.
     void (*setPace)(float speed) = nullptr;
+    // `sneak`: the player crouches, as a player does to stay unseen. Null (the default): "no sneak hook".
+    void (*sneak)() = nullptr;
     // `defend` and `follow`: the player kills whatever attacks it.
     void (*killPlayerAttackers)() = nullptr;
     // `defend <ally>`: the same, and whatever attacks `ally` too (the player fights beside it).

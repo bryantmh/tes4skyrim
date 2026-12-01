@@ -72,6 +72,10 @@ MESSAGE_FORCE_HIDE = 4
 NEW_GAME_ID = 52118
 #: MessageBoxMenu's `buttonPress` callback (1.6.1170 0x94bbe0): runs the box's own callback.
 BUTTON_PRESS_ID = 52279
+#: BGSSaveLoadManager singleton (1.6.1170 0x317abf0) and its QueueSaveLoadTask (0x612d70), Game.RequestSave's pair.
+SAVE_MANAGER_ID, QUEUE_SAVE_TASK_ID = 403340, 35769
+#: The task Game.RequestSave queues (its native, 1.6.1170 0xa0d2b0): a normal save at the engine's save point.
+REQUEST_SAVE = 0xF0000080
 #: The message-box queue (tes_runtime/tes/ids.h kMessageBoxQueue): array, count at +0x10; buttons at box +0x30.
 MESSAGE_BOX_QUEUE_ID = 406362
 #: Startup popups that pause the game, RTTI class -> registered menu name.
@@ -103,6 +107,10 @@ SKYRIM_INI = (('General', 'bAlwaysActive', '1'), ('General', 'sIntroSequence', '
 PREFS_INI = (('Display', 'bFull Screen', '0'), ('Display', 'bBorderless', '1'),
              ('Display', 'iSize W', '640'), ('Display', 'iSize H', '360'),
              ('AudioMenu', 'fAudioMasterVolume', '1.0000'), ('General', 'bUpsellOwned', '1'))
+#: The sandbox's audio switch: '1' muted, '0' unmuted, SANDBOX_QUIET a recorded run's level (game_bridge/sandbox).
+SANDBOX_MUTE = 'TES_SANDBOX_MUTE'
+#: A recorded run's game audio: unmuted at about -40 dB, so OBS's capture of the game measures every sound.
+SANDBOX_QUIET = '2'
 #: The window size of a recorded run (`--record`), width then height.
 RECORD_SIZE = (('Display', 'iSize W', '2560'), ('Display', 'iSize H', '1440'))
 #: Skyrim.ini lines of a recorded run: field of view 90 (the user's choice; the game's own is ~65).
@@ -257,9 +265,9 @@ def link_mod(name: str, data: str, linked: set = None) -> list:
             if rel == '.' and not (is_plugin or file.lower().endswith('.bsa')):
                 continue
             dst = os.path.normpath(os.path.join(data, rel, file))
+            linked.add(os.path.normcase(dst))
             if rel != '.':
                 link(os.path.join(folder, file), dst)
-                linked.add(os.path.normcase(dst))
             elif is_plugin:
                 plugins.append(file)
                 copy_runtime_file(os.path.join(folder, file), dst)
@@ -357,10 +365,13 @@ def loadable(data: str, plugins: list) -> list:
     return keep
 
 
-def unlink_plugins(data: str) -> None:
-    """Removes plugin hard links an earlier build left in `data`."""
-    for path in glob.glob(os.path.join(data, '*.es[mpl]')):
-        if os.stat(path).st_nlink > 1:
+def drop_unbuilt_root_files(data: str, placed: set) -> None:
+    """Removes every plugin or archive in the root of `data` that this build did not place (normcased paths).
+
+    See: docs/commentary/headless_testing.md#parallel-instances
+    """
+    for path in glob.glob(os.path.join(data, '*')):
+        if path.lower().endswith(('.esm', '.esp', '.esl', '.bsa')) and os.path.normcase(path) not in placed:
             os.remove(path)
 
 
@@ -400,7 +411,6 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
     """Links the vanilla game, SKSE, the bridge and each converted mod, and writes the profile."""
     root = steam_dir()
     data = os.path.join(INSTANCE, 'Data')
-    unlink_plugins(data)
     enabled = list(plugins)
     linked = set()
     for mod in list(mods) + hybrid_mods(plugins_of(mods), mods):
@@ -414,6 +424,8 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
     archives = [os.path.basename(p) for p in glob.glob(os.path.join(root, 'Data', 'Skyrim - *.bsa'))]
     for name in list(DATA_FILES) + archives + list(plugins):
         link(os.path.join(root, 'Data', name), os.path.join(data, name))
+        linked.add(os.path.normcase(os.path.join(data, name)))
+    drop_unbuilt_root_files(data, linked)
     link(os.path.join(root, 'Data', ADDRESS_LIBRARY), os.path.join(data, ADDRESS_LIBRARY))
     copy_runtime_file(BRIDGE_DLL, os.path.join(data, 'SKSE', 'Plugins', 'TESGameBridge.dll'))
     link_extra_skse(data, skse_plugins)
@@ -455,7 +467,7 @@ def launch(extra_env=None, prefs=(), skyrim=()) -> None:
     apply_ini('Skyrim.ini', SKYRIM_INI + tuple(skyrim))
     apply_ini('SkyrimPrefs.ini', PREFS_INI + tuple(prefs))
     env = {'TES_BRIDGE_PIPE': PIPE,
-           'TES_SANDBOX_MUTE': '1',
+           SANDBOX_MUTE: '1',
            'TES_SANDBOX_DOCUMENTS': DOCUMENTS, 'TES_SANDBOX_LOCALAPPDATA': LOCAL_APPDATA,
            **(extra_env or {})}
     pid = hidden_launch.launch(os.path.join(INSTANCE, 'SkyrimSE.exe'), INSTANCE, DESKTOP,
@@ -741,23 +753,37 @@ def file_state(path: str) -> tuple:
     return (os.path.getmtime(path), os.path.getsize(path)) if os.path.exists(path) else (0, 0)
 
 
-def saved(bridge: Bridge, name: str, seconds: float = 15) -> bool:
-    """Saves the game as `name` in the sandbox; whether the save file was written
-    and then held still for a poll within `seconds`.
+def saves_now() -> dict:
+    """Each `.ess` in the sandbox's Saves folder -> its (size, mtime)."""
+    return {p: file_state(p) for p in glob.glob(os.path.join(MY_GAMES, 'Saves', '*.ess'))}
 
-    See: docs/commentary/headless_testing.md#quest-runs
+
+def new_save(before: dict, last: dict) -> str:
+    """The save written since `before` that held still since `last` ('' while none has)."""
+    now = saves_now()
+    fresh = [p for p, state in now.items() if state != before.get(p) and state == last.get(p)]
+    return max(fresh, key=os.path.getmtime) if fresh else ''
+
+
+def saved(bridge: Bridge, name: str, seconds: float = 15) -> bool:
+    """Saves the game as `name` in the sandbox the way Game.RequestSave does; whether it was written within `seconds`.
+
+    See: docs/commentary/headless_testing.md#checkpoint-saves-are-engine-queued
     """
-    path = os.path.join(MY_GAMES, 'Saves', name + '.ess')
-    before = file_state(path)
-    bridge.console('save %s' % name)
-    deadline = time.time() + seconds
-    last = before
+    before = saves_now()
+    manager = struct.unpack('<Q', bytes.fromhex(bridge.readmem(id=SAVE_MANAGER_ID, length=8)['hex']))[0]
+    bridge.call(id=QUEUE_SAVE_TASK_ID, args_=[manager, REQUEST_SAVE])
+    deadline, last = time.time() + seconds, before
     while time.time() < deadline:
         time.sleep(0.5)
-        now = file_state(path)
-        if now != before and now == last:
+        written = new_save(before, last)
+        if written:
+            target = os.path.join(MY_GAMES, 'Saves', name)
+            for ext in ('.ess', '.skse'):
+                if os.path.isfile(written[:-4] + ext):
+                    os.replace(written[:-4] + ext, target + ext)
             return True
-        last = now
+        last = saves_now()
     return False
 
 
@@ -1205,6 +1231,8 @@ def run_cases(args, game: CaseGame) -> int:
            game.prefix + 'RESULTS': results}
     flags = {game.prefix + 'STOP_ON_FAIL': args.stop_on_fail, game.prefix + 'CHECKPOINTS': args.checkpoints}
     env.update({name: '1' for name, on in flags.items() if on})
+    if args.record:
+        env[SANDBOX_MUTE] = SANDBOX_QUIET
     with recording(args.record):
         launch(env, RECORD_SIZE if args.record else (), RECORD_SKYRIM_INI if args.record else ())
         debugger_attach(args)

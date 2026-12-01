@@ -18,7 +18,9 @@ from pathlib import Path
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 from asset_convert.sources import output_files
+from convert import load_config
 from core.subprocess_flags import windows_cmd
+from papyrus_compile import find_skse_source_scripts, find_skyrim_source_scripts
 
 def find_compiler():
     p = _PROJECT_ROOT / 'external' / 'papyrus-compiler' / 'papyrus.exe'
@@ -35,14 +37,7 @@ def find_skyrim_headers():
     as that archive.  Off Windows, where winreg does not exist, that lookup
     resolves the install from conversion_config.json's tes5DataPath instead.
     """
-    sys.path.insert(0, str(_PROJECT_ROOT))
-    from convert import load_config
-    from papyrus_compile import find_skyrim_source_scripts
-    try:
-        cfg = load_config()
-    except (FileNotFoundError, OSError):
-        cfg = {}
-    headers = find_skyrim_source_scripts(cfg)
+    headers = find_skyrim_source_scripts(_config())
     if headers:
         return headers
     # Fallback for a non-registry (manually copied) install.
@@ -50,6 +45,19 @@ def find_skyrim_headers():
     if (p / 'Debug.psc').exists():
         return str(p)
     raise FileNotFoundError('Cannot find Skyrim papyrus headers')
+
+def find_skse_headers() -> str:
+    """SKSE's header directory by the pipeline's own lookup; '' when SKSE is not installed."""
+    return find_skse_source_scripts(_config())
+
+
+def _config() -> dict:
+    """conversion_config.json's settings, {} when there is none."""
+    try:
+        return load_config()
+    except (FileNotFoundError, OSError):
+        return {}
+
 
 def compile_one(args):
     f, compiler, out_dir, headers, polyfill_dir = args
@@ -94,10 +102,10 @@ def main():
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Use polyfill dir so scripts can import TES4Polyfill
-    polyfill_dir = str(src_dir) if (src_dir / 'TES4Polyfill.psc').exists() else None
-    if args.extra_headers:
-        polyfill_dir = f'{polyfill_dir};{args.extra_headers}' if polyfill_dir else args.extra_headers
+    dirs = [find_skse_headers()]
+    dirs.append(str(src_dir) if (src_dir / 'TES4Polyfill.psc').exists() else '')
+    dirs.append(args.extra_headers or '')
+    polyfill_dir = ';'.join(d for d in dirs if d) or None
 
     files = sorted(src_dir.glob('*.psc'))
     print(f'Compiling {len(files)} files with {args.workers} workers...')

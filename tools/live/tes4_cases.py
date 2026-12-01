@@ -11,6 +11,7 @@ See: docs/commentary/headless_testing.md#tes4-quest-cases
 import os
 import re
 import struct
+import time
 
 from tes5_import.base.tes5_reader import masters, subrecords, walk, zstr
 from tools.live.game_bridge import Bridge, BridgeError
@@ -28,6 +29,8 @@ QUEST_VAR = re.compile(r'^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$')
 TARGETED = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.(.+)$')
 #: A `run` line that runs only while its condition holds: `when <condition>: <console line>`.
 GUARDED = re.compile(r'^when\s+(.+?):\s+(.+)$', re.I)
+#: Seconds a console line refused as E_LOADING (a loading screen or a game-freezing PlayBink) is offered again.
+LOADING_RETRY_SECONDS = 150
 NUMBER = re.compile(r'(?:>>|=)\s*(-?\d+(?:\.\d+)?)')
 #: A console token: a name or FormID, or `#<token>`, which goes to the game as written (a Skyrim FormID).
 TOKEN = re.compile(r'#?\w+')
@@ -218,13 +221,23 @@ def resolved(text: str, names: Names) -> tuple:
 
 def console(bridge: Bridge, text: str, names: Names) -> tuple:
     """(ok, output) of one console line, names resolved; not ok when the
-    engine rejected the command or the bridge failed."""
-    try:
-        ref, command = resolved(text, names)
-        output = bridge.console(command, ref=None if ref is None else int(ref, 16))
-    except (BridgeError, SystemExit) as error:
-        return False, 'ERROR %s' % error
-    return not Bridge.is_unknown_command(output.splitlines()), output.strip()
+    engine rejected the command or the bridge failed. A line the game could not
+    take yet (E_LOADING: loading screen, outro movie) is offered again for up to
+    LOADING_RETRY_SECONDS.
+    See: docs/commentary/headless_testing.md#a-movie-is-not-a-hang
+    """
+    give_up = time.time() + LOADING_RETRY_SECONDS
+    while True:
+        try:
+            ref, command = resolved(text, names)
+            output = bridge.console(command, ref=None if ref is None else int(ref, 16))
+            return not Bridge.is_unknown_command(output.splitlines()), output.strip()
+        except BridgeError as error:
+            if error.code != 'E_LOADING' or time.time() > give_up:
+                return False, 'ERROR %s' % error
+            time.sleep(1.0)
+        except SystemExit as error:
+            return False, 'ERROR %s' % error
 
 
 def run_line(bridge: Bridge, line: str, names: Names) -> tuple:

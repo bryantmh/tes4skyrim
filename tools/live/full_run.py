@@ -81,6 +81,7 @@ STAGES = [
     ]),
     ('oblivion', ['Oblivion.esm', 'TESGameSelect'], [
         ('questtest', os.path.join(TES, 'oblivion_main'), ['--new-game', '1'], FAST, 7200),
+        ('questtest', os.path.join(TES, 'oblivion_si'), ['--load', 'mwtest_sewers_tutorial_ends'], FAST, 7200),
     ]),
     ('nehrim', ['Nehrim.esm', 'Translation.esp', 'TESGameSelect'], [
         ('questtest', os.path.join(TES, 'nehrim_main'), ['--new-game', '4'], FAST, 10800),
@@ -230,6 +231,7 @@ def main() -> None:
     resume = os.environ.get('RESUME', '')
     wanted = set(sys.argv[1:])
     lanes = [lane for lane in LANES if not wanted or wanted & set(lane)]
+    lanes += [(stage,) for stage in sorted(wanted - {s for lane in LANES for s in lane})]
     free = queue.Queue()
     slots = os.environ.get('INSTANCES', '1,2').split(',')
     tokens = os.environ.get('TOKENS', '').split(',')

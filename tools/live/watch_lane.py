@@ -2,7 +2,7 @@
 
     python tools/validate/safe_run.py python tools/live/watch_lane.py <run .out> <instance> [stall seconds]
 
-A stall is no new `test: PASS/FAIL` line in the instance's runtime log (Morrowind or TES4) for that long;
+A stall is no new `test: PASS/FAIL` line in the instance's runtime log (Morrowind or TES4) for 120 s (default);
 a busy log with no case progress counts. The run ends when the .out file prints its `N passed, ...` totals.
 Meant to run under Monitor, with the Monitor timeout at twice the run's expected time.
 See: docs/commentary/headless_testing.md#parallel-instances
@@ -36,9 +36,10 @@ def new_text(path: str, seen: int) -> tuple:
 
 
 def main() -> None:
-    """Poll loop; one stdout line per event."""
+    """Poll loop; one stdout line per event (a character the console cannot show is replaced)."""
+    sys.stdout.reconfigure(errors='replace')
     out, slot = sys.argv[1], int(sys.argv[2])
-    stall = float(sys.argv[3]) if len(sys.argv) > 3 else 180.0
+    stall = float(sys.argv[3]) if len(sys.argv) > 3 else 120.0
     seen = {log: os.path.getsize(log) for log in runtime_logs(slot)}
     seen[out] = 0
     progress, warned = time.time(), False

@@ -89,7 +89,11 @@ scripts stay hard links. A packed output's root **archives** are copies too
 (skipped when size and time match), and `build` removes any file in Data at a
 path those archives hold that it did not link this time: a link to a loose
 copy the pack has since deleted would override the archive
-([archive-only output](asset_convert_bsa.md#archive-only-output)). `--mod`
+([archive-only output](asset_convert_bsa.md#archive-only-output)). Because
+these copies are real disk space (~2 GB per archive), `build` also deletes every
+plugin or archive in the root of Data that it did not place this time; before,
+each instance kept full copies of every mod ever built into it (measured
+2026-11-28: 6–22 GB per instance). `--mod`
 also takes an absolute output folder, for a scratch output root.
 Instance N's `Saves` is a **junction** to
 instance 1's, so a checkpoint saved by one loads in the other. Never run the
@@ -130,7 +134,12 @@ never take focus, input or the screen.
 - **Screenshots** use `PrintWindow(PW_RENDERFULLCONTENT)`, which captures the
   D3D window on a hidden desktop. The desktop handle must stay open across
   find and capture: once this process closes it, the window handle reads as
-  invalid here (`IsWindow` 0, `PrintWindow` error 1400).
+  invalid here (`IsWindow` 0, `PrintWindow` error 1400). The window is
+  measured in its own DPI mode (`GetWindowDpiAwarenessContext`), because
+  `PrintWindow` draws it at that size. Forcing per-monitor-aware coordinates
+  on a 125% display made an 800x450 bitmap around the 640x360 game frame
+  (black bottom and right); forcing unaware coordinates cuts a DPI-aware
+  window to its top-left part.
 
 ## <a id="sandbox"></a>Profile sandbox
 
@@ -146,7 +155,22 @@ table (everything bound later: SKSE, every plugin) and the exe's import slot
 Verified: the player's `skse64.log`, `Skyrim.ini`, `SkyrimPrefs.ini` and
 `Plugins.txt` kept their timestamps across every run.
 
-<a id="sandbox-mute"></a>With `TES_SANDBOX_MUTE=1` a thread re-mutes the process's Windows audio
+<a id="sandbox-mute"></a>A recorded run (`--record`) sets `TES_SANDBOX_MUTE=2`: the session is held
+unmuted at about -40 dB (level 0.01), and OBS's game capture records the game's
+own audio (`capture_audio`). At level 0.001 (-60 dB) the track sat near -110 dBFS,
+below what its AAC encoding keeps, and a sound could not be matched in it. OBS's capture follows the session's mute and volume:
+a muted run recorded an audio track that was silent end to end (2026-11-29), NPC
+lines included. Mode 0 and mode 1 put the level back to full.
+
+At -40 dB a quiet sound still sat at the encoder's floor: a vault room tone and the terminal's
+fan hum both measured -90 to -97 dBFS and could not be told apart. So the scene's game capture
+carries an OBS Gain filter of +30 dB (`obs_record.GAME_AUDIO_GAIN_DB`), applied in OBS's float mix
+before the AAC encoder; the speakers still get -40 dB. Routing the game to an output that plays
+nowhere instead (Windows' per-app output device) was tried and dropped: the only such device on
+the development machine, Steam Streaming Speakers, is disabled, and enabling one changes the
+user's own sound setup.
+
+With `TES_SANDBOX_MUTE=1` a thread re-mutes the process's Windows audio
 session every 2 s (`hr=0` logged). Windows remembers that mute per exe path, so a later launch of the
 same exe meant to be heard sets `TES_SANDBOX_MUTE=0`: the session is unmuted for its first minute. That mute is the ONLY silencing: the game
 itself runs at `fAudioMasterVolume=1`, and never at 0. At game volume 0 the
@@ -423,6 +447,39 @@ player could not.
 
 Cases live in `tes_runtime/morrowind/testdata/quests/<quest>/`.
 
+### <a id="checkpoint-saves-are-engine-queued"></a>Checkpoint saves are engine-queued
+
+**Code:** `tools/live/test_instance.py` `saved`.
+
+The checkpoint is NOT a console `save`. The bridge runs every request through SKSE's
+AddTask, and in play SKSE drains that queue from the engine's job threads: in one
+new-game run, 147 of 160 bridge requests ran on six job threads and only the 13
+during start-up on the main thread (game thread 0). A console `save` there wrote
+the game while the AI jobs were updating actors, and the actors the save caught
+mid-package were left on their package with no movement, in the live game and in
+the save (Renault at the secret wall, Baurus at the cellar door, the walk_marker_g
+party, Herdir, Ocato, Jayred; oblivion_quest_runs.md rows 799-865). Running the
+console `save` as a UI task (main thread) instead deadlocked the frame (main loop
+waiting on job sync 2).
+
+So the harness queues the save the way `Game.RequestSave` does
+(`QueueSaveLoadTask(BGSSaveLoadManager, 0xF0000080)`, Address Library ids 35769 /
+403340), and the engine writes it at its own save point in the main loop, where F5
+writes a quicksave. The autosave-named file (and its `.skse` co-save) is then
+renamed to `mwtest_<case>`. A refused save (chargen with controls off, a
+conversation open) writes nothing and reads as NOT SAVED, as before.
+
+**Corrected 2026-11-29.** Two readings above were wrong:
+- The frozen actors were not caused by the save. They are the engine refusing a path request at its
+  queue cap, which only `--fast` reaches ([the pathing queue cap](tes5_import_package.md#the-pathing-queue-cap));
+  a save only records an actor that is already frozen. To rule the cap in or out for one run:
+  `--ini "Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1000"`.
+- A UI task is not "the main thread" either. With requests sent through AddUITask, 60 of 60 ran on
+  six worker threads and none on the process's first thread. In 1.6.1170 the frame's work, UI
+  included, runs on the job workers while the first thread waits on the job list (`0x5fc241`), so
+  "main thread waiting on the job list" is the normal state, not a symptom, and no SKSE queue puts
+  a request on a privileged thread. The bridge stays on AddTask.
+
 ## <a id="tes4-quest-cases"></a>TES4 quest cases (Oblivion, Nehrim)
 
 **Code:** `tes_runtime/common/test_runner.{h,cpp}`, `tes_runtime/tes/test_game.cpp`,
@@ -449,6 +506,7 @@ menus as a player does:
 | `take` | `AddItem(ref)` on the player |
 | `pick` | MorrowindRuntime's `TESTestPick` export, the same row pick its own cases use: a converted chargen's birthsign and class asks (`TES4_Chargen.Ask`) open that runtime's menus, and `Message.Show` is only the fallback |
 | `walk <ref \| x y z>` | the player is AI-driven (`Game.SetPlayerAIDriven`, third person) and given the path request `Actor.PathToReference` makes (id 37893), to the ref or a placed XMarker; asked again every 300 ticks, done within 128 units |
+| `sneak` | Skyrim's `Actor.StartSneaking` (id 54778) on the player, which acts only for the player (the console's `SetForceSneak` flag sneaks an NPC, never the player): a case that eavesdrops crouches as a player does (se05_eavesdrop) |
 | `hear <ticks> <speaker \| any> [text]` | `SubtitleManager::AddSubtitle` (id 52626, 6 call sites patched) queues each begun line with its speaker |
 
 Spoken lines go to the results the tick they begin
@@ -681,6 +739,12 @@ now walks only the main thread's stack (`crash_capture.main_thread_rvas`, cdb
 `-pv`, no dump) and keeps waiting while a frame lies in `Game.PlayBink`. The
 run's own `--timeout` still bounds a movie that never ends.
 
+A console line sent while the movie plays (or during a long loading screen) is refused by
+the bridge after its 5 s main-thread wait with `E_LOADING`. In the Oblivion finale the case's
+`run 000C5B42.kill` came right after MQ16 65, whose fragment ends with the outro movie, and
+the case failed on that refusal (mq_final12; also row 538's finale run). `tes4_cases.console`
+now offers an `E_LOADING` line again every second for up to `LOADING_RETRY_SECONDS` (150);
+every other error still fails the line at once.
 
 ### <a id="drafting-a-case"></a>Drafting a case
 

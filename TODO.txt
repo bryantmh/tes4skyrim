@@ -1,25 +1,20 @@
 Major Issues for V1:
-	1 - Iterate on quest and dialog conversion until everything is playable starting with Oblivion Main Quest
+	1 - Iterate on quest and dialog conversion until everything is playable
 
 	2 - Havok feels off. Items don't move like they should. Specifically, there seems to be too much inertia on small items, like I'm dragging a heavy object when it is something as small as a cup, Animated signs will get stuck in a position after swinging a bit, defying gravicty
 	
 	5 - Weather particle conversion (snow, rain) SPGD
 
-	6 - AutoUpdater
-
 Later Issues:
 	1 - Bound items like dagger not removed from inventory, only hands
-	
-	2 - Ajust zip step to pack loose files if bsas are out of date or not generated
-		Also zip should work on mod without plugin
 
-	3 - Arrows are held at an invisible location behind the arrow when nocking, and can't be picked up after shooting (maybe just scale them?)
+	2 - Arrows are held at an invisible location behind the arrow when nocking, and can't be picked up after shooting (maybe just scale them?)
 
-	4 - Restore Oblivion's remaining NPC-to-NPC conversations (see docs/commentary/tes5_import_dialogue.md)
+	3 - Restore Oblivion's remaining NPC-to-NPC conversations (see docs/commentary/tes5_import_dialogue.md)
 		DONE 2026-08-07: the 15 QUEST-ADVANCING chains are replayed by a generated driver quest
 		REMAINING: the ~240 pure-flavor chatter families are still dropped; they need SCEN synthesis with invented actor pairing.
 
-	5 - Magic and Spell Conversion
+	4 - Magic and Spell Conversion
 		Mixed-range spells: check the Self half of a Target+Self spell lands on the caster
 		pme (PlayMagicEffectVisuals) plays only the effect shader, not the hit art
 		Creature casters have no magic/hand nodes, so casting art cannot attach
@@ -29,33 +24,21 @@ Later Issues:
 		Later: spellmaking, enchanting altar (spell selling done: merchants sell spell tomes through barter)
 		Spell tomes: a dependent plugin's Spell[] override of a master's merchant does not update that merchant's tomes
 
-	6 - Weapon and armor degradation through TESRuntime, plus a Repair service for Oblivion and Morrowind merchants, always in a Skyrim-styled repair window
+	5 - Weapon and armor degradation through TESRuntime, plus a Repair service for Oblivion and Morrowind merchants, always in a Skyrim-styled repair window
 
-	7 - Make horses rideable
+	6 - Add optional skyrim creature remapping
 
-	8 - Add progress bar for navmesh step
-
-	9 - Add optional skyrim weather remapping
-
-	10 - Add optional skyrim creature remapping
-
-	11 - Refine armor conversion: rings don't properly attach
-
-	12 - Creatures with geometry baked into skeleton.nif (no body-part NIFs, no NIFZ) get no generated race and alias to a vanilla one: scrib (28 records, Morroblivion), willothewisp (5, Oblivion)
+	7 - Refine armor conversion: rings don't properly attach
 
 Minor Issues:
-	2 - Improve landscape layer blending
+	1 - Improve landscape layer blending
 	
-	4 - Harvested plants don't make a sound. Intentional?
-
-	7 - Flame atronach animated section not properly converted
+	2 - Flame atronach animated section not properly converted
 	
-	19 - Leaving a force-greet conversation can soft-lock
 
-	21 - FaceGen: Oblivion.exe statically links the FaceGen SDK (matrixVT.hpp, BSFaceGenModelMap, EGM/EGT basis load+apply). Use it like the SpeedTree engine harness to turn FGGS/FGGA coefficients into real vertex deltas
+	3 - FaceGen: Oblivion.exe statically links the FaceGen SDK (matrixVT.hpp, BSFaceGenModelMap, EGM/EGT basis load+apply). Use it like the SpeedTree engine harness to turn FGGS/FGGA coefficients into real vertex deltas
 
 Guns (FalloutNV):
-	G1 - HUD magazine readout: the counter text field path is a guess and the hook is disabled (hud.cpp, InstallHud not called); find the field in the loaded HUD movie and re-enable
 	G6 - Animated gun parts: the reload magazine swap works every reload; slide, hammer and bolt motion on fire and equip not yet checked in game
 	G8 - Ammo on a bow/melee holder: FNV rounds equipped with a non-gun still hang on QUIVER and show
 	G9 - Spare ammo, spread, VATS, weapon condition and weapon-specific reload speeds not implemented
@@ -86,5 +69,4 @@ Morrowind:
 	Tamriel_Data's banner (tr_act_banner_inn_01.nif) carries Morrowind's NCO marker. In Morrowind that means "actors walk through this", but the object can still be pointed at, because Morrowind picks with the visible mesh.
 	The converter's rule (fixture_plan.py:3-14) honors NCO on fixtures (statics, activators, lights, containers, doors) by shipping no collision body. Skyrim has no "walk-through but targetable" collision class, so the rule drops the body entirely. That's right for scenery, but an activator is meant to be pointed at, so a bodyless activator loses its name prompt and can't be activated. The same rule already makes an exception for carriable items for exactly this reason. Activators were left out.
 	Morroblivion's static banner has an ordinary bhkBoxShape, so the crosshair hits it, which is why it shows "Dwemer shop" while the animated ones show nothing.
-	This isn't from today's changes. The blowing banners were bodyless before too; you just noticed it now that they move.
 	Suggested fix: when NCO is on an activator (and on a door or container, which also need picking), keep a body the crosshair hits but actors don't block on. Before writing that, I'd count vanilla Skyrim's activator meshes to find which collision layer Bethesda uses for "targetable but walk-through", rather than guessing one. Want me to do that census and the fix? It would need a mesh rebuild of the affected Tamriel_Data and TR activators.

@@ -100,3 +100,29 @@ def test_run_body_stops_at_the_first_rejected_line():
     assert tes4_cases.run_body(bridge, 'player.moveto Cell_Door\n', names()) == '1'
     reply = tes4_cases.run_body(bridge, 'player.moveto Cell_Door\nbogus thing\n', names())
     assert reply.startswith('0 "bogus thing: Script command')
+
+
+class LoadingBridge(FakeBridge):
+    """Refuses its first `refusals` console lines with `code`, then answers from the table."""
+
+    def __init__(self, answers, refusals, code):
+        """`refusals` lines are refused with a BridgeError of `code` before any answer."""
+        super().__init__(answers)
+        self.refusals, self.code = refusals, code
+
+    def console(self, command, ref=None):
+        """Refuses while refusals remain, then the table's output."""
+        if self.refusals:
+            self.refusals -= 1
+            raise tes4_cases.BridgeError('game did not process the request in time', self.code)
+        return super().console(command, ref)
+
+
+def test_a_line_refused_during_a_movie_is_offered_again(monkeypatch):
+    """E_LOADING (loading screen, PlayBink) is retried until the game takes the line; other errors fail at once."""
+    monkeypatch.setattr(tes4_cases.time, 'sleep', lambda seconds: None)
+    bridge = LoadingBridge({'GetStage Tutorial': 'GetStage >> 65.00'}, 2, 'E_LOADING')
+    assert tes4_cases.console(bridge, 'GetStage Tutorial', names()) == (True, 'GetStage >> 65.00')
+    failing = LoadingBridge({'GetStage Tutorial': 'GetStage >> 65.00'}, 1, 'E_INTERNAL')
+    ok, output = tes4_cases.console(failing, 'GetStage Tutorial', names())
+    assert not ok and output.startswith('ERROR')

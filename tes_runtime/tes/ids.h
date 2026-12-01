@@ -416,6 +416,9 @@ constexpr std::uint64_t kRefPlaceAtMe = 56203;
 constexpr std::uint64_t kRefDelete = 56154;
 // ObjectReference.MoveTo(target, xOffset, yOffset, zOffset, matchRotation): `approach`.
 constexpr std::uint64_t kRefMoveTo = 56199;
+// Actor.StartSneaking(): `sneak`. It acts only for the player (the console's SetForceSneak flag sneaks an NPC,
+// never the player). Registration callback RVA 0x9eb800 on 1.6.1170 (papyrus_native_locate.py StartSneaking).
+constexpr std::uint64_t kActorStartSneaking = 54778;
 constexpr std::uint32_t kXMarker = 0x3B;
 
 // SetNoRumors (no_rumors.cpp), as the engine's own script command does it (1.6.1170 0x3585a0): when the value

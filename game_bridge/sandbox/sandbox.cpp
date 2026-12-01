@@ -5,7 +5,8 @@
 // log) and LocalAppData (Plugins.txt) at the folders named by
 // TES_SANDBOX_DOCUMENTS / TES_SANDBOX_LOCALAPPDATA, so a test run never reads
 // or writes the player's own profile. With TES_SANDBOX_MUTE=1 it also keeps the
-// game's audio session muted; with TES_SANDBOX_MUTE=0 it unmutes it (Windows
+// game's audio session muted, with 2 holds it unmuted at about -40 dB for a
+// recording of the game's audio; with TES_SANDBOX_MUTE=0 it unmutes it (Windows
 // remembers a session's mute per exe path, so a muted test run would otherwise
 // silence the player's next launch of the same exe).
 //
@@ -189,8 +190,9 @@ void PatchLoadedModules() {
     CloseHandle(snap);
 }
 
-// Mutes this process's audio session on the default output device; the HRESULT.
-HRESULT MuteSession(BOOL mute) {
+// Sets this process's audio session on the default output device: muted or
+// not, at `level` (0..1); the HRESULT.
+HRESULT MuteSession(BOOL mute, float level = 1.0f) {
     IMMDeviceEnumerator* devices = nullptr;
     IMMDevice* device = nullptr;
     IAudioSessionManager* sessions = nullptr;
@@ -202,6 +204,7 @@ HRESULT MuteSession(BOOL mute) {
                                              reinterpret_cast<void**>(&sessions));
     if (SUCCEEDED(hr)) hr = sessions->GetSimpleAudioVolume(nullptr, FALSE, &volume);
     if (SUCCEEDED(hr)) hr = volume->SetMute(mute, nullptr);
+    if (SUCCEEDED(hr)) hr = volume->SetMasterVolume(level, nullptr);
     for (IUnknown* p : {static_cast<IUnknown*>(volume), static_cast<IUnknown*>(sessions),
                         static_cast<IUnknown*>(device), static_cast<IUnknown*>(devices)}) {
         if (p) p->Release();
@@ -218,6 +221,22 @@ DWORD WINAPI MuteThread(LPVOID) {
     for (;;) {
         const HRESULT hr = MuteSession(TRUE);
         if (hr != last) Log("audio session mute: hr=0x%08lX", static_cast<unsigned long>(hr));
+        last = hr;
+        Sleep(2000);
+    }
+}
+
+// The session's level for a recorded run (TES_SANDBOX_MUTE=2): about -40 dB, so
+// next to nothing reaches the speakers; the recording raises it back (obs_record).
+constexpr float kQuietLevel = 0.01f;
+
+// Holds the session unmuted at kQuietLevel, every 2 s as MuteThread does.
+DWORD WINAPI QuietThread(LPVOID) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    HRESULT last = S_FALSE;
+    for (;;) {
+        const HRESULT hr = MuteSession(FALSE, kQuietLevel);
+        if (hr != last) Log("audio session quiet: hr=0x%08lX", static_cast<unsigned long>(hr));
         last = hr;
         Sleep(2000);
     }
@@ -266,8 +285,9 @@ void Install() {
     g_redirects[2] = {"SHGetKnownFolderPath", reinterpret_cast<void*>(&HookKnownFolderPath),
                       reinterpret_cast<void*>(g_realKnown)};
     wchar_t mute[8] = {};
-    if (GetEnvironmentVariableW(L"TES_SANDBOX_MUTE", mute, 8) && (mute[0] == L'1' || mute[0] == L'0')) {
-        CloseHandle(CreateThread(nullptr, 0, mute[0] == L'1' ? MuteThread : UnmuteThread, nullptr, 0, nullptr));
+    const LPTHREAD_START_ROUTINE threads[] = {UnmuteThread, MuteThread, QuietThread};
+    if (GetEnvironmentVariableW(L"TES_SANDBOX_MUTE", mute, 8) && mute[0] >= L'0' && mute[0] <= L'2') {
+        CloseHandle(CreateThread(nullptr, 0, threads[mute[0] - L'0'], nullptr, 0, nullptr));
     }
     Log("Documents -> %ls", g_documents);
     Log("LocalAppData -> %ls", g_localAppData);

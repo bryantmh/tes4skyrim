@@ -66,8 +66,9 @@ def launch_game(out_dir: str, tag: str = 'crash') -> int:
 #: Default capture directory, kept out of the source tree.
 _OUT = os.path.join('temp', 'crash')
 
-#: Commands fed to cdb over stdin: run, then describe the fault it stops on.
+#: Commands fed to cdb over stdin: run, then describe the fault it stops on (an access violation only unhandled).
 _CAPTURE = """sxn eh
+sxd av
 sxe c0000409
 sxe -c ".echo MARKER_FASTFAIL; ~*kb 40" sbo
 .echo MARKER_ARMED
