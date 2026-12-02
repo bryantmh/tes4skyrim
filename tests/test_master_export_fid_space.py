@@ -221,6 +221,20 @@ def test_shift_vmad_returns_unparsable_payload_untouched():
     assert _shift_vmad(b'', {2: 3}) == b''
 
 
+def test_shift_wrld_restates_every_formid_field():
+    """Each WRLD FormID field follows its master into the child's slot.
+
+    See: docs/commentary/tes5_import_override.md#wrld-formid-fields
+    """
+    from tes5_import.overrides.master_index import _shift_body_formids
+
+    fields = (b'WNAM', b'CNAM', b'NAM2', b'NAM3', b'ZNAM')
+    body = b''.join(s + struct.pack('<HI', 4, 0x01000100 + i) for i, s in enumerate(fields))
+    out = _shift_body_formids(body, {1: 2, 2: 1}, b'WRLD')
+    got = [struct.unpack_from('<I', out, 6 + 10 * i)[0] for i in range(len(fields))]
+    assert got == [0x02000100 + i for i in range(len(fields))]
+
+
 # ---------------------------------------------------------------------------
 # Skyrim normalizes a placed ref's angles with an UNCAPPED float32 loop
 # (SkyrimSE 1.6.1170 +0x2d8e43..+0x2d8e6f):

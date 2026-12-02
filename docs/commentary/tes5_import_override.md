@@ -523,6 +523,15 @@ NPCs.
     actually move may be rewritten — remap per byte, matching the master's own
     masters BY NAME against the child's list. A uniform +1 turned every
     Oblivion.esm reference into a Tamriel.esp one.
+  - <a id="wrld-formid-fields"></a>**Every FormID subrecord must be listed, or it ships
+    verbatim.** `_shift_body_formids` rewrites only the fields in `_FORMID_FIELDS` /
+    `_FORMID_FIELDS_BY_SIG`. WRLD listed only `CNAM`/`NAM2`, so its music `ZNAM` (and `WNAM`
+    parent, `NAM3` LOD water) kept the master's slot. `Grass_Aes_TRv25_05_mowed.esp` lists
+    `tribunal.esm` before `morrowind.esm`, and it is the last plugin to override `WrldMorrowind`.
+    Its `ZNAM` stayed `0x01060C04` (Morrowind's Explore music in the master's own numbering),
+    which in the child names a Tribunal record that does not exist, so Vvardenfell had no exterior
+    music while interiors (their own `XCMO`) still played. WRLD's list now holds every FormID
+    field xEdit defines for it: `WNAM CNAM NAM2 NAM3 ZNAM`, plus the shared `LTMP XEZN XLCN`.
 - <a id="exterior-block-order"></a>**🔴 EXTERIOR BLOCKS ASCEND BY UNSIGNED
   (X, Y), X MAJOR — AND THE TWO PASSES MUST MERGE INTO ONE RUN.**
   (found 2026-08-12, confirmed in-game)

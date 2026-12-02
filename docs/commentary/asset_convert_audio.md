@@ -325,7 +325,14 @@ real explore type reaches the player through a **region**:
 | distinct MUSC they reference | 5 (`MUSExploreMountain` ×12, `MUSExploreTundra` ×7, `MUSExploreForestPine` ×7, …) |
 | vanilla exterior CELLs with `XCMO` | 150 of 16,978 |
 
-So neither ZNAM nor per-cell XCMO carries the open world — `RDMO` does.
+So neither ZNAM nor per-cell XCMO carries the open world in vanilla — `RDMO` does.
+
+That is how vanilla *authors* it, not a limit of the engine. A converted ZNAM on its own does
+play: Morrowind.esm (authored mode, plus its Hybrid ESP) has 9 regions and none carries `RDMO`,
+yet on the headless instance (2026-12-02, `coc AshlandsRegionX2Y1`) `MUSMorrowindesmExplore`
+read status 1 (playing) at `BSIMusicType+0x48`, its current `BGSMusicSingleTrack` held a live sound
+handle, and the type moved from track 5 to track 9 and then 3 over about three minutes. It was the only
+active type apart from a finished `MUSTavernSILENCE`.
 
 TES4 authors exactly the same thing: **`REGN` → `RDAT` type 7 (Sound) →
 `RDMD`**, the identical 3-value `wbMusicEnum`. Measured on the raw plugins:
