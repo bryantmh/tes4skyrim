@@ -9,6 +9,7 @@ from output_layout import assets_for
 
 from ..base.constants import LOD_SIZE_THRESHOLD
 from ..base.mesh_bounds import get_mesh_physics_flags
+from .script_moved import is_script_moved
 from .item_ui_keywords import item_keywords
 from .common import (
     VENDOR_KYWD,
@@ -36,9 +37,10 @@ def convert_STAT(rec: dict) -> bytes:
     """Convert STAT record, deriving LOD/world-map flags from mesh bounding box size.
 
     A STAT whose converted mesh has a simulated body (a free dynamic piece or
-    a constrained island) is written as MSTT with the same FormID: Skyrim
-    never simulates a body on a STAT reference.  Never widen this to "the
-    mesh has an animation graph" -- that set crashed on save load.
+    a constrained island), or whose every placement a script moves, is
+    written as MSTT with the same FormID: Skyrim never simulates a body on a
+    STAT reference, nor moves its collision.  Never widen this to "the mesh
+    has an animation graph" -- that set crashed on save load.
     See: docs/commentary/asset_convert_collision.md#stat-simulated-mstt
     """
     flags = get_int(rec, 'RecordFlags')
@@ -53,7 +55,7 @@ def convert_STAT(rec: dict) -> bytes:
     if path:
         subs += pack_string_subrecord('MODL', prefix_path(path))
         key = prefix_path(path).lower().replace('\\', '/')
-        if get_mesh_physics_flags(key) & 1:
+        if get_mesh_physics_flags(key) & 1 or is_script_moved(rec.get('FormID', '')):
             # MSTT layout (xEdit + Skyrim.esm): EDID OBND [FULL] MODL DATA
             # [SNAM]; DATA is a REQUIRED u8 — 0 on the swinging signs.
             subs += pack_uint8_subrecord('DATA', 0)

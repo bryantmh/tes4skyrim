@@ -1457,3 +1457,32 @@ existing save loaded cleanly in-game (2026-09-26). So the 2026-08-18 crash came
 from something specific to that BGED set (its quest-referenced refs such as
 NightMotherBaseRef, or the animation graphs themselves), not from the record
 type change. Its cause is still unisolated.
+
+## <a id="script-moved-stat-mstt"></a>A STAT a script moves ships as MSTT
+
+**Code:** `tes5_import/record_types/script_moved.py`, `items.convert_STAT`.
+
+Both runtimes turn and slide a script-moved object with `TranslateTo` glides
+(`docs/commentary/morrowind_runtime.md#move-and-rotate-are-rates`). The CK
+wiki's TranslateTo page: the collision box "is properly updated for moveable
+statics" and "is not moved for other static objects". Arkngthand's gate shows
+it: the crank's `Arkn_doors` script turns `arkn_door00`/`arkn_door01` (STATs on
+`door_dwrv_main00.nif`, whose body is already keyframed) through a gap the
+player must run through, and the closed dome's collision stayed put while the
+halves turned. The settle `SetAngle` at the end of a glide only fixes the pose
+it comes to rest in.
+
+A STAT base is written as MSTT (same FormID) when EVERY placement of it is
+moved by name: `id->Rotate`/`RotateWorld`/`Move`/`MoveWorld`/`SetPos`/
+`SetAngle` (TES3, SCPT and dialogue results) or `RefId.SetPos`/`SetAngle`
+(TES4). A shared base keeps STAT, so unmoved placements never change type.
+
+| Export | Bases retyped | Placements |
+|---|---|---|
+| Morrowind.esm | 7: `arkn_door00/01`, `akula_door00/01`, `dagoth_door00/01` (`door_dwrv_main00.nif`), `in_dwrv_wall_nchuleftingth1` (`in_dwrv_wall10.nif`) | 7 |
+| Morrowind_ob.esm | 6: the same three gates' halves | 6 |
+| Oblivion, Nehrim, Knights, Tribunal, Bloodmoon, Arktwend | 0 | 0 |
+
+The every-placement rule is what keeps it narrow: counting any moved
+placement would retype Nehrim's `XMarkerHeading` (13,418 placements) and
+Oblivion's `GrommiteStatue` (64) because one named reference of each is moved.

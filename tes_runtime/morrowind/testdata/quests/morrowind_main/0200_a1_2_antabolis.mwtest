@@ -24,6 +24,21 @@ expect GetJournalIndex A1_2_AntabolisInformant == 5
 bye
 end
 
+# Arkngthand's half-sphere gate is a trick door: the crank's Arkn_doors script
+# turns its two halves through the doorway over 9 s, and it is passable only
+# while they turn. The player runs through the gap to the entrance door.
+case a1_2_gate
+pace 1
+run
+player->Position 3456 -15420 3800 180
+wait 60
+activate in_dwrv_crank_arkn
+wait 45
+steer 3456 -15760 3746
+activate 0534090A
+until 600 GetPCCell "Arkngthand, Hall of Centrifuge" == 1
+end
+
 # The cube's own script notes the find and picks it up. The wait stands in for
 # the walk over: the script claims the activation on its first run.
 case a1_2_cube
