@@ -1020,6 +1020,47 @@ class TestConverters:
         assert tes3 == 1024 | world_morrowind.REFR_DONT_HAVOK_SETTLE
         assert tes4 == 1024
 
+    def test_held_light_placement_turns_back_to_morrowind_pose(self):
+        """A held-light base's placement renders Morrowind's pose through the turned model; others keep theirs.
+
+        See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
+        """
+        import numpy as np
+        from asset_convert.character.held_light_morrowind import held_light_rotation
+        from tes5_import.navmesh.world import rot_matrix
+        rec = {'Signature': 'REFR', 'FormID': '00001000', 'RecordFlags': '0', 'NAME': '0001abcd',
+               'PosX': '0', 'PosY': '0', 'PosZ': '0', 'RotX': '0.3', 'RotY': '-0.5', 'RotZ': '2.0'}
+        before = world_morrowind.tes3_lock_state()
+        try:
+            world_morrowind.set_tes3_lock_state((True, (), {'0001ABCD'}))
+            turned = struct.unpack_from('<3f', self._get_subrecord_data(convert_REFR(rec), 'DATA'), 12)
+            other = world_morrowind.placement_angles({**rec, 'NAME': '00000001'})
+        finally:
+            world_morrowind.set_tes3_lock_state(before)
+        seen = rot_matrix(*turned) @ held_light_rotation().T
+        assert np.allclose(seen, rot_matrix(0.3, -0.5, 2.0), atol=1e-5)
+        assert other == (0.3, -0.5, 2.0)
+
+    def test_held_light_placement_carries_hold_script(self):
+        """A held light's placement carries the hold script after EDID and before NAME; other refs carry none.
+
+        See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
+        """
+        rec = {'Signature': 'REFR', 'FormID': '00001000', 'RecordFlags': '0', 'NAME': '0001abcd',
+               'EditorID': 'HungLantern', 'PosX': '0', 'PosY': '0', 'PosZ': '0',
+               'RotX': '0', 'RotY': '0', 'RotZ': '0'}
+        before = world_morrowind.tes3_lock_state()
+        try:
+            world_morrowind.set_tes3_lock_state((True, (), {'0001ABCD'}))
+            held = convert_REFR(rec)
+            other = convert_REFR({**rec, 'NAME': '00000001'})
+        finally:
+            world_morrowind.set_tes3_lock_state(before)
+        vmad = self._get_subrecord_data(held, 'VMAD')
+        assert world_morrowind.HOLD_SCRIPT.encode() in vmad and b'havokOnZKey' in vmad
+        assert held.index(b'EDID') < held.index(b'VMAD') < held.index(b'NAME')
+        assert not self._has_subrecord(other, 'VMAD')
+
     def test_refr_trigger_primitive_round_trips(self):
         """An FO3/FNV XPRM (trigger volume) is copied verbatim after NAME: the
         layout is TES5's own, and without it OnTriggerEnter never fires."""

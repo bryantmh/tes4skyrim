@@ -20,6 +20,7 @@ import numpy as np
 from asset_convert import paths
 from asset_convert.character.body_wrap import wrap_available, wrap_has_head
 from asset_convert.character.bow_rig import add_bow_rig
+from asset_convert.character.held_light_morrowind import HELD_LIGHT_PRN, held_light_rotation
 from asset_convert.character.head_gear import (fit_prn_head_blocks,
                                                remap_bone_names)
 from asset_convert.character.prn_skin import (BODY_PART_FALLBACK_PRN_BONE,
@@ -79,6 +80,7 @@ _PRN_REMAP: dict[str, str] = {
     'Weapon':      'Weapon',
     'Shield':      'SHIELD',
     'Torch':       'SHIELD',
+    HELD_LIGHT_PRN: 'SHIELD',
     'Bip01 L ForearmTwist': 'SHIELD',
     'Bip01 Head': 'NPC Head [Head]',
 }
@@ -236,6 +238,13 @@ def _prn_value(root):
     return None
 
 
+def _set_rotation(fade, rot):
+    """Write the 3x3 row-vector rotation `rot` onto the node's rotation."""
+    for r in range(3):
+        for c in range(3):
+            setattr(fade.rotation, f'm_{r + 1}{c + 1}', float(rot[r, c]))
+
+
 def _apply_shield_transform(fade):
     """Seat a shield on the forearm exactly where Oblivion had it.
 
@@ -244,9 +253,7 @@ def _apply_shield_transform(fade):
     t = shield_attach_transform()
     if t is None:
         return
-    for r in range(3):
-        for c in range(3):
-            setattr(fade.rotation, f'm_{r + 1}{c + 1}', float(t[r, c]))
+    _set_rotation(fade, t)
     fade.translation.x = float(t[3, 0])
     fade.translation.y = float(t[3, 1])
     fade.translation.z = float(t[3, 2])
@@ -287,9 +294,11 @@ def _seat_equipment(fade, prn_val, remapped):
                        WEAPON_INV_MARKER_ZOOM)
         if remapped != 'WeaponBow':
             _apply_axe_flip(fade)
-    elif remapped == 'SHIELD' and prn_val == 'Torch':
+    elif prn_val in ('Torch', HELD_LIGHT_PRN):
         add_inv_marker(fade, TORCH_INV_MARKER_ROT_X, TORCH_INV_MARKER_ROT_Y,
                        TORCH_INV_MARKER_ROT_Z, TORCH_INV_MARKER_ZOOM)
+        if prn_val == HELD_LIGHT_PRN:
+            _set_rotation(fade, held_light_rotation())
     elif remapped == 'SHIELD':
         add_inv_marker(fade, SHIELD_INV_MARKER_ROT_X,
                        SHIELD_INV_MARKER_ROT_Y, SHIELD_INV_MARKER_ROT_Z,
@@ -317,10 +326,11 @@ def name_morrowind_shield(data) -> None:
 def convert_prn(root, fade, src_path):
     """Carry the authored Prn onto the new root, remapped to a Skyrim node.
 
-    A Morrowind weapon takes the Prn its WEAP record gives it; an AMMO model
-    without one hangs on QUIVER, unseated. A torch shares the SHIELD node but
-    never the shield's attach transform.
+    A Morrowind weapon takes the Prn its WEAP record gives it, a carried
+    light `Shield Bone`; an AMMO model without one hangs on QUIVER, unseated.
+    A torch shares the SHIELD node but never the shield's attach transform.
     See: docs/commentary/asset_convert_armor.md#shield-attachment
+    See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
     See: docs/commentary/asset_convert_falloutnv.md#ammo-prn
     """
     prn_val = _prn_value(root) or mesh_weapon_prn()

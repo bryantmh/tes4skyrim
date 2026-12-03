@@ -11,9 +11,10 @@ See: docs/commentary/tes5_import_actors.md#morrowind-merchant-stock
 
 import struct
 
+from asset_convert.character.held_light_morrowind import can_carry
 from ..base.master_export import records_of
 from ..dialogue.morrowind_sidecar import is_tes3_export
-from .common import get_float, get_formid, get_int
+from .common import get_float, get_formid
 
 #: Loose-item signatures Skyrim's barter scan sells (CLOT converts to ARMO).
 _LOOSE_STOCK = frozenset({'ARMO', 'CLOT', 'BOOK', 'INGR', 'MISC', 'APPA',
@@ -21,9 +22,6 @@ _LOOSE_STOCK = frozenset({'ARMO', 'CLOT', 'BOOK', 'INGR', 'MISC', 'APPA',
 
 #: Every base signature `_is_stock` reads.
 _STOCK_BASES = _LOOSE_STOCK | {'CONT', 'LIGH'}
-
-#: LIGH DATA flag Can Be Carried (TES3 and TES4 agree); a fixed light is not stock.
-_LIGH_CARRIED = 0x2
 
 #: {remapped REFR FormID: remapped stock-faction FormID}, the owner convert_REFR writes.
 _stock_owner_by_ref: dict = {}
@@ -40,7 +38,7 @@ def _is_stock(base: dict) -> bool:
     if sig == 'CONT':
         return get_float(base, 'DATA.Weight') > 0
     if sig == 'LIGH':
-        return bool(get_int(base, 'DATA.Flags') & _LIGH_CARRIED)
+        return can_carry(base)
     return sig in _LOOSE_STOCK
 
 

@@ -19,7 +19,8 @@ from ..base.scripted_locks import is_scripted_lock_door
 from ..base.equivalents import TES4_MARKER_FORMID_TO_SKYRIM
 from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute,
                               parent_use_flags, tes5_world_flags, world_map_offset)
-from .world_morrowind import actor_placement_z, is_tes3_source, lock_is_exit_only, tes3_refr_flags
+from .world_morrowind import (actor_placement_z, held_light_vmad, is_tes3_source, lock_is_exit_only, placement_angles,
+                              tes3_refr_flags)
 from .vendor_stock_morrowind import stock_owner
 from .npc_markers_morrowind import final_base, linked_ref_subrecord
 from .items import get_base_origin_shift
@@ -973,10 +974,7 @@ def _refr_data(rec: dict, scale) -> bytes:
     px, py, pz = shifted_position(rec, scale)
     onam = pack_subrecord('ONAM', b'') if _refr_open_by_default(rec) else b''
     return onam + pack_subrecord('DATA', struct.pack(
-        '<ffffff', px, py, pz,
-        _safe_angle(get_float(rec, 'RotX')),
-        _safe_angle(get_float(rec, 'RotY')),
-        _safe_angle(get_float(rec, 'RotZ'))))
+        '<ffffff', px, py, pz, *map(_safe_angle, placement_angles(rec))))
 
 
 def _refr_head(rec: dict) -> bytes:
@@ -994,6 +992,7 @@ def _refr_head(rec: dict) -> bytes:
     edid = get_str(rec, 'EditorID')
     if edid:
         subs += pack_string_subrecord('EDID', edid)
+    subs += held_light_vmad(rec)
     name_raw = int(rec.get('NAME', '0') or '0', 16)
     name_fid = _refr_base_formid(rec, name_raw)
     if name_raw == 0x10 and get_str(rec, 'MapMarker') != '1':

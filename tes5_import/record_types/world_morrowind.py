@@ -11,16 +11,26 @@ it; each ref ships with Skyrim's Don't Havok Settle flag.
 A script reaches a named reference in any cell, so each one a script names
 ships persistent.
 
+A held light's model is turned for Skyrim's hand, so its placements turn back,
+and each placement holds still until hit or grabbed.
+
 See: docs/commentary/tes5_import_world.md#tes3-exit-only-door-locks
 See: docs/commentary/tes5_import_world.md#tes3-dont-havok-settle
 See: docs/commentary/tes5_import_world.md#tes3-script-named-refs-persist
 """
 
-from core.plugin_masters import masters_from_export_header
+import math
+from itertools import chain
+
+from asset_convert.character.held_light_morrowind import held_light_models, held_light_rotation
+from asset_convert.character.wearable_plan import norm_model_path
+from core.plugin_masters import master_dirs, masters_from_export_header
+from script_convert.pipeline import build_vmad_object_script
 from ..base.master_export import values_of
+from ..base.writer import pack_subrecord
 from ..dialogue.morrowind_placements import first_placements, script_named_ids
 from ..dialogue.morrowind_sidecar import is_tes3_export
-from .common import get_formid, get_int
+from .common import get_float, get_formid, get_int
 
 #: REFR record flag: the ref is not settled by Havok when its cell loads.
 REFR_DONT_HAVOK_SETTLE = 0x20000000
@@ -42,6 +52,12 @@ _EXIT_ONLY_LOCKS: set = set()
 
 #: True while converting a TES3 source; set once per plugin at import start.
 _IS_TES3_SOURCE: list = []
+
+#: Base FormIDs (upper-case hex) whose model is a turned held light; see register_held_lights.
+_HELD_LIGHT_BASES: set = set()
+
+#: Static script (extends vanilla defaultDisableHavokOnLoad) holding its ref at the editor pose until hit or grabbed.
+HOLD_SCRIPT = 'TES4_HoldOnLoad'
 
 
 def _scoped(by_type: dict, master_export: dict, sig: str):
@@ -132,19 +148,66 @@ def persist_script_named_refs(by_type: dict, export_dir: str, master_export: dic
     return changed
 
 
+def register_held_lights(by_type: dict, export_dir: str, master_export: dict = None) -> int:
+    """Index the bases whose model is a Morrowind held light, turned for the hand; returns the count.
+
+    CLEARS first; the models come from every TES3 export in scope, this one
+    and its masters, and a base of any type naming one qualifies.
+    See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
+    """
+    _HELD_LIGHT_BASES.clear()
+    if not is_tes3_export(export_dir):
+        return 0
+    models = held_light_models(export_dir).union(*map(held_light_models, master_dirs(export_dir)))
+    own = ((rec.get('FormID', ''), rec) for recs in by_type.values() for rec in recs)
+    for fid, rec in chain((master_export or {}).items(), own):
+        if fid and norm_model_path(rec.get('Model.MODL', '')) in models:
+            _HELD_LIGHT_BASES.add(fid.upper())
+    return len(_HELD_LIGHT_BASES)
+
+
+def placement_angles(rec: dict) -> tuple:
+    """A placement's (RotX, RotY, RotZ); a held-light base's turned back so the world sees Morrowind's pose.
+
+    The model carries `held_light_rotation` R, so the placement becomes M @ R.
+    The import is deferred: navmesh.world imports record_types.world, which imports this module.
+    See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
+    """
+    angles = tuple(get_float(rec, axis) for axis in ('RotX', 'RotY', 'RotZ'))
+    if (rec.get('NAME', '') or '').upper() not in _HELD_LIGHT_BASES:
+        return angles
+    from ..navmesh.world import rot_matrix
+    p = (rot_matrix(*angles) @ held_light_rotation()).T
+    if abs(p[2, 0]) < 1.0 - 1e-9:
+        return (math.atan2(p[2, 1], p[2, 2]), math.asin(-p[2, 0]), math.atan2(p[1, 0], p[0, 0]))
+    return 0.0, math.asin(-max(-1.0, min(1.0, p[2, 0]))), math.atan2(-p[0, 1], p[1, 1])
+
+
+def held_light_vmad(rec: dict) -> bytes:
+    """VMAD holding a held light's placement where its author hung it until hit or grabbed; b'' otherwise.
+
+    See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
+    """
+    if (rec.get('NAME', '') or '').upper() not in _HELD_LIGHT_BASES:
+        return b''
+    return pack_subrecord('VMAD', build_vmad_object_script(HOLD_SCRIPT, value_props={'havokOnZKey': ('bool', True)}))
+
+
 def tes3_lock_state() -> tuple:
-    """`(is_tes3, exit-only FormIDs)` for replay into a pool worker."""
-    return bool(_IS_TES3_SOURCE), frozenset(_EXIT_ONLY_LOCKS)
+    """`(is_tes3, exit-only FormIDs, held-light bases)` for replay into a pool worker."""
+    return bool(_IS_TES3_SOURCE), frozenset(_EXIT_ONLY_LOCKS), frozenset(_HELD_LIGHT_BASES)
 
 
 def set_tes3_lock_state(state: tuple) -> None:
-    """Replay `tes3_lock_state` in a child; without it no worker drops a lock."""
-    is_tes3, locks = state or (False, ())
+    """Replay `tes3_lock_state` in a child; without it no worker drops a lock or turns a light."""
+    is_tes3, locks, *held = state or (False, ())
     _IS_TES3_SOURCE.clear()
     if is_tes3:
         _IS_TES3_SOURCE.append(True)
     _EXIT_ONLY_LOCKS.clear()
     _EXIT_ONLY_LOCKS.update(locks)
+    _HELD_LIGHT_BASES.clear()
+    _HELD_LIGHT_BASES.update(*held)
 
 
 def is_tes3_source() -> bool:

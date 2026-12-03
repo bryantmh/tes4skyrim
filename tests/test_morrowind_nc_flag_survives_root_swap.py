@@ -75,6 +75,7 @@ def test_unrelated_extras_are_ignored():
 def test_latched_flags_outlive_the_root(monkeypatch):
     """The flag still reaches collision_source after the swap drops it."""
     monkeypatch.setattr(mw, 'mesh_is_fixture', lambda: True)
+    monkeypatch.setattr(mw, 'mesh_clutter_mass', lambda: None)
     mw.latch_root_flags(_Node([_StringExtra(b'NCO')]))
     assert mw.collision_source(_Node()) == (None, False)
 
@@ -82,6 +83,24 @@ def test_latched_flags_outlive_the_root(monkeypatch):
 def test_item_keeps_collision_despite_the_flag(monkeypatch):
     """An item needs a body: Skyrim picks up through the collision."""
     monkeypatch.setattr(mw, 'mesh_is_fixture', lambda: False)
+    mw.latch_root_flags(_Node([_StringExtra(b'NCO')]))
+    swapped = _Node()
+    assert mw.collision_source(swapped) == (swapped, True)
+
+
+def test_carriable_light_keeps_collision_despite_the_flag(monkeypatch, tmp_path):
+    """A carriable LIGH is a fixture AND an item: its NCO mesh keeps a body, as clutter.
+
+    See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
+    """
+    from asset_convert.collision.clutter_plan import build_clutter_masses
+    (tmp_path / 'LIGH.txt').write_text(
+        '---RECORD_BEGIN---\nSignature=LIGH\nModel.MODL=l\\lantern.nif\nDATA.Flags=83\nDATA.Weight=5.0\n'
+        '---RECORD_END---\n---RECORD_BEGIN---\nSignature=LIGH\nModel.MODL=l\\fixed.nif\nDATA.Flags=81\n'
+        '---RECORD_END---\n', encoding='utf-8')
+    assert build_clutter_masses(tmp_path) == {'l/lantern.nif': 5.0}
+    monkeypatch.setattr(mw, 'mesh_is_fixture', lambda: True)
+    monkeypatch.setattr(mw, 'mesh_clutter_mass', lambda: 5.0)
     mw.latch_root_flags(_Node([_StringExtra(b'NCO')]))
     swapped = _Node()
     assert mw.collision_source(swapped) == (swapped, True)

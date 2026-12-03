@@ -20,7 +20,7 @@ from pathlib import Path
 
 from asset_convert.character.wearable_plan import iter_records, norm_model_path
 
-#: Records for objects the world places and the player can never carry.
+#: Records for objects the world places; a carriable LIGH is an item too (clutter_plan) and keeps its body.
 FIXTURE_TYPES = ('STAT.txt', 'ACTI.txt', 'LIGH.txt', 'CONT.txt', 'DOOR.txt')
 
 #: Fixture sub-map key inside the wearable plan; norm_model_path never emits it.

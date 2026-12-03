@@ -27,7 +27,8 @@ from ..record_types.projectile_falloutnv import index_gun_projectiles
 from ..record_types.reference_falloutnv import index_convertible_records
 from ..record_types.race_falloutnv import register_child_wear
 from ..record_types.world_falloutnv import is_fallout_source, register_fallout_source
-from ..record_types.world_morrowind import persist_script_named_refs, register_tes3_locks
+from ..record_types.world_morrowind import (persist_script_named_refs, register_held_lights,
+                                            register_tes3_locks)
 from ..record_types.script_moved import register_script_moved_statics
 from ..registry import IMPORT_DISPATCH, SKIP_TYPES
 
@@ -46,8 +47,8 @@ def _load_sound_identity(by_type: dict, master_export: dict) -> None:
 
 
 def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) -> None:
-    """Record the source game and its per-run rules: Fallout children's items, TES3 locks, named refs and
-    script-moved statics."""
+    """Record the source game and its per-run rules: Fallout children's items, TES3 locks, named refs, held
+    lights, script-moved statics."""
     register_fallout_source(by_type)
     n_child = register_child_wear(by_type)
     if n_child:
@@ -58,6 +59,9 @@ def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) 
     n_named = persist_script_named_refs(by_type, export_dir, master_export)
     if n_named:
         print(f'  TES3 script-named refs: {n_named} placement(s) made persistent')
+    n_held = register_held_lights(by_type, export_dir, master_export)
+    if n_held:
+        print(f'  TES3 held lights: {n_held} base(s) whose placements turn back from the hand pose')
     n_moved = register_script_moved_statics(by_type, export_dir)
     if n_moved:
         print(f'  Script-moved statics: {n_moved} STAT base(s) written as MSTT')

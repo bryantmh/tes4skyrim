@@ -38,6 +38,7 @@ from asset_convert.speedtree.spt_engine_geom import engine_available
 from asset_convert.texture import texture_prune
 from asset_convert.character.morrowind_armor import assemble_armor
 from asset_convert.character import wearable_plan
+from asset_convert.character.held_light_morrowind import HELD_LIGHT_PRN, held_light_models
 from asset_convert.collision import clutter_plan
 from asset_convert.collision import resting_items_plan
 from asset_convert.nif import door_plan
@@ -184,6 +185,9 @@ def _mesh_plan(rec_dirs: list) -> dict:
     for d in rec_dirs:
         wearable_plan.merge_sibling(plan, wearable_plan.build_plan(d))
     print(f"  Wearable variant plan: {len(plan)} meshes referenced by ARMO/CLOT")
+    prns = plan.setdefault(wearable_plan.WEAPON_PRN_KEY, {})
+    for model in set().union(*map(held_light_models, rec_dirs)):
+        prns.setdefault(model, HELD_LIGHT_PRN)
     masses = {}
     for d in rec_dirs:
         for path, kg in clutter_plan.build_clutter_masses(d).items():

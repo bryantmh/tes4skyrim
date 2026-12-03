@@ -213,6 +213,11 @@ removes the caveat above: no neighbor settles to drag a flagged item along. On
 a non-havok base it does nothing. The item stays an ordinary dynamic body; per
 the CK wiki the flag only skips the settle at cell load.
 
+It does not hold an item with nothing under it: Havok still moves the body
+after load, so a hanging carriable light fell off its hook. Those placements
+also carry a hold script; see
+[held lights](asset_convert_armor.md#morrowind-held-lights).
+
 Not verified: the game-side code that reads the bit. A scan of the 1.6.1170
 exe for `test`/`bt`/`shr` of bit 29 at `TESForm+0x10` found no site, so the
 read is compiled some other way; the evidence above is the CK's and the

@@ -1265,6 +1265,77 @@ Arktwend 2 worn models, vanilla 0.
   off-limits (see CLAUDE.md); `asset_convert/sources/skyrim_assets.py` is for the
   runtime pipeline only, never for "what does vanilla do here?" debugging.
 
+## <a id="morrowind-held-lights"></a>Morrowind carried lights: Shield Bone, turned onto Skyrim's light axis
+
+**Code:** `asset_convert/character/held_light_morrowind.py`, `_seat_equipment` in
+`equipment_rig.py`, `_mesh_plan` in `asset_pipeline.py`, `_item_records` in
+`collision/clutter_plan.py`, `register_held_lights` / `placement_angles` /
+`held_light_vmad` in `tes5_import/record_types/world_morrowind.py`,
+`script_convert/static_scripts/TES4_HoldOnLoad.psc`.
+
+Three symptoms, three causes:
+
+- **Torch at the actor's feet.** A 4.0.0.2 light carries no `Prn` (its extra
+  data has no name), so the converted mesh named no attach node and Skyrim
+  parked it at the actor root. Morrowind attaches a carried light to the
+  shield's own `Shield Bone` (OpenMW `npcanimation.cpp`, `PRT_Shield` for
+  `Slot_CarriedLeft`), translated by the model's `BoneOffset` node
+  (`sceneutil/attach.cpp`). Every carriable LIGH model of a TES3 export
+  (`DATA.Flags & 0x2`; 151 in Morrowind.esm, 524 in Tamriel_Data, all
+  4.0.0.2) now takes `Prn = 'Shield Bone'` from the mesh plan, remapped to
+  `SHIELD`. An authored `Prn` still wins.
+- **Lanterns and candlesticks not pickable.** Every Morrowind light root
+  carries `NCO`, and LIGH is a fixture type, so `collision_source` honoured
+  the flag and shipped no body; Skyrim aims the crosshair at an item through
+  its collision ([fixture_plan](asset_convert_nif.md#morrowind-collision)).
+  A carriable light is now also an item (`clutter_plan`, its authored weight
+  as mass), and an item-named mesh keeps its body whatever its flags. The
+  result matches vanilla `torch.nif`: BSX 195, a dynamic body.
+- **Placed lanterns fell off their hooks.** Don't Havok Settle alone does not
+  hold a body that hangs in the air: on the headless instance all 7 Seyda Neen
+  `light_com_lantern_02` refs dropped 80-210 units with no one near. Vanilla's
+  answer is `defaultDisableHavokOnLoad` on the ref (852 Skyrim.esm REFRs carry
+  it, most also flagged Don't Havok Settle): OnLoad/OnCellAttach keyframe the
+  ref, a hit or grab releases it. Alone it still left every lantern exactly
+  47.5 units low: Havok moves the body before the event runs. The static
+  `TES4_HoldOnLoad` extends it and then calls `MoveToMyEditorLocation()`;
+  measured, all 7 then hold their authored Z to 0.01, and picking one up still
+  works. `held_light_vmad` puts it (with `havokOnZKey`) on every placement
+  of a held-light model: 2,529 refs in Morrowind.esm, all LIGH (wall torches,
+  candles, lanterns). A light dropped from the inventory is a new ref without
+  it and falls normally.
+
+**The frame.** Measured on `base_anim.nif` and the vanilla skeleton:
+
+| | Morrowind (`Shield Bone` frame) | Skyrim (`SHIELD` frame) |
+|---|---|---|
+| Model origin | `BoneOffset` lands it on `Bip01 L Finger1`'s base (-11.47, 1.27) | at `NPC L Finger20`'s base (0.23, 0.37) |
+| Light axis | +Z (torch flame at z 34) | +Y (vanilla `TorchFire` y 29; Oblivion torch02 too) |
+| Hand to elbow | +X (0.999) | (-0.899, 0.019, 0.439) |
+
+Both put the model origin at the knuckles, so no translation; the rotation
+sends +Z to +Y and +X to Skyrim's elbow direction (orthogonalised), which
+fixes the roll. The shield's anatomical hand-frame mapping does NOT work
+here: Morrowind's bind thumb is posed differently, and through those frames
+the torch came out along -Z. Converted: torch along +Y with its flame at y 34,
+the lantern hanging below the fist, the candle upright.
+
+**Placements turn back.** The one model is also the placed light, and the
+wrapper bakes the turn into an inner node that a placed ref renders too. So
+`placement_angles` rewrites the DATA rotation of every ref whose base model is
+such a light (any base type, masters included) to `M @ R`, which renders
+exactly Morrowind's pose (residual 1e-15 over 200 random angles).
+
+Blast radius in Morrowind.esm: 53 models (all under `l/`), 175 bases (151
+carriable LIGH, 23 fixed LIGH sharing a carriable model, 1 ACTI), 2,529 refs
+re-angled (2,241 carriable, 288 fixed). A fixed light sharing a carriable mesh
+also gets the dynamic body: it can be knocked, but not taken.
+
+Confirmed on the headless instance (Arrille's Tradehouse): before, the
+crosshair on an Iron Candlestick offered the bottle beside it; after, "Steal
+Iron Candlestick", still upright. The torch is held upright in the left fist,
+the Travel Lantern hangs from it.
+
 ## NIF shield conversion
 <a id="nif-shield-conversion"></a>
 - Shields use BSFadeNode root + Prn='SHIELD' (same as weapons, NOT NiNode like worn armor)

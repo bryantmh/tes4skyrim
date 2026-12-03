@@ -169,14 +169,14 @@ def collision_source(root) -> tuple:
     """(subtree, generated) naming the geometry Morrowind collides with.
 
     `subtree` is None when the mesh has no collision: an `NC`/`NCC` root
-    extra on a placed FIXTURE, or an EMPTY RootCollisionNode, which the
+    extra on a FIXTURE no item names, or an EMPTY RootCollisionNode, which the
     engine treats as camera-only. `generated` is True when the render mesh
     itself is the collision: no RootCollisionNode exists, or it is one box
     the plugin places items inside and the render mesh has collidable shapes.
     See: docs/commentary/asset_convert_nif.md#morrowind-collision
     """
     flags = source_root_flags() or root_flag_extras(root)
-    if mesh_is_fixture() and any(
+    if mesh_is_fixture() and mesh_clutter_mass() is None and any(
             s.startswith(_NO_COLLISION_PREFIX) for s in flags):
         return None, False
     node = find_collision_node(source_children_owner(root))

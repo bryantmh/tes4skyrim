@@ -5420,3 +5420,36 @@ class TestMeshSubdirFilter:
         (tmp_path / 'td' / 'Tower.NIF').write_bytes(b'')
         assert self._kept(tmp_path, ['td']) == ['td/Tower.NIF', 'td/vfx.nif']
 
+
+
+def test_morrowind_held_light_hangs_on_shield_along_skyrim_axis(tmp_path):
+    """A TES3 carriable light takes Prn SHIELD and turns its +Z light axis onto Skyrim's +Y; TES4 gets none.
+
+    See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
+    """
+    from pyffi.formats.nif import NifFormat as NF
+    from asset_convert.character.held_light_morrowind import HELD_LIGHT_PRN, held_light_models
+    from asset_convert.character.wearable_plan import WEAPON_PRN_KEY
+    lights = '---RECORD_BEGIN---\nSignature=LIGH\nModel.MODL=l\\Torch.NIF\nDATA.Flags=83\n---RECORD_END---\n'
+    for name, header in (('tes3', 'Source=TES3\n'), ('tes4', 'Flags=1\n')):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / '_HEADER.txt').write_text(header, encoding='utf-8')
+        (tmp_path / name / 'LIGH.txt').write_text(lights, encoding='utf-8')
+    assert held_light_models(tmp_path / 'tes3') == {'l/torch.nif'}
+    assert held_light_models(tmp_path / 'tes4') == set()
+    meshes = Path('export/morrowind_assets/meshes')
+    src = meshes / 'l' / 'light_com_torch_01.nif'
+    if not src.exists():
+        pytest.skip(f'{src} not found')
+    dst = tmp_path / 'torch.nif'
+    convert_nif(str(src), str(dst), src_meshes_dir=str(meshes),
+                wearable_plan={WEAPON_PRN_KEY: {'l/light_com_torch_01.nif': HELD_LIGHT_PRN}})
+    data = NF.Data()
+    with open(dst, 'rb') as f:
+        data.read(f)
+    root = data.roots[0]
+    prn = [bytes(e.string_data) for e in root.extra_data_list if bytes(e.name) == b'Prn']
+    attach = next(b for b in root.tree() if isinstance(b, NF.NiNode) and bytes(b.name) == b'AttachLight')
+    t = attach.get_transform(root)
+    assert prn == [b'SHIELD']
+    assert t.m_42 > 25 and abs(t.m_41) < 3 and abs(t.m_43) < 3

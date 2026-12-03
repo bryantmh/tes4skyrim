@@ -12,6 +12,7 @@ See: docs/commentary/asset_convert_collision.md#morrowind-dynamic-clutter
 import os
 from pathlib import Path
 
+from asset_convert.character.held_light_morrowind import can_carry
 from asset_convert.character.wearable_plan import iter_records, norm_model_path
 
 #: Item records whose one Model.MODL is both the carried and the dropped mesh.
@@ -56,18 +57,26 @@ def build_clutter_masses(export_dir) -> dict:
     reused across value tiers and the heaviest is the safest to simulate.
     """
     out: dict = {}
-    export_dir = Path(export_dir)
+    for rec, keys in _item_records(Path(export_dir)):
+        mass = _record_mass(rec)
+        for field in keys:
+            model = rec.get(field, '').strip()
+            if model:
+                key = norm_model_path(model)
+                out[key] = max(out.get(key, 0.0), mass)
+    return out
+
+
+def _item_records(export_dir: Path):
+    """(record, model fields) for every item: clutter, a wearable's world model, a carriable light."""
     for name in CLUTTER_TYPES + WEARABLE_TYPES:
         keys = (_WORLD_MODEL_KEYS if name in WEARABLE_TYPES
                 else ('Model.MODL',))
         for rec in iter_records(export_dir / name):
-            mass = _record_mass(rec)
-            for field in keys:
-                model = rec.get(field, '').strip()
-                if model:
-                    key = norm_model_path(model)
-                    out[key] = max(out.get(key, 0.0), mass)
-    return out
+            yield rec, keys
+    for rec in iter_records(export_dir / 'LIGH.txt'):
+        if can_carry(rec):
+            yield rec, ('Model.MODL',)
 
 
 def clutter_mass_for(plan: dict, src_path, meshes_root):
