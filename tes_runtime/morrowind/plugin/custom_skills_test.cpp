@@ -1,4 +1,4 @@
-// Headless gate for custom_skills.cpp: which game makes a skill active, the
+// Headless gate for custom_skills.cpp: which loaded plugins make a skill active, the
 // start at 15, Skyrim's experience curve with the model skill's AVSK, the
 // notice per point, the TES3 credit for Unarmored, and the cap at 100. Run by
 // leveling_test.exe on the same fixture (testdata/scripts).
@@ -33,25 +33,17 @@ void FakeNotice(const std::string& name, int level) { g_notices.push_back({name,
 float Threshold(float mult, float offset, float level) { return mult * std::pow(level, 1.95f) + offset; }
 
 void ActiveCases() {
-    SetCurrentGame(2);
-    Check(CustomSkillActive(CustomSkill::Unarmored), "Morrowind: Unarmored is active");
-    Check(!CustomSkillActive(CustomSkill::Guns), "Morrowind: Guns is not");
-    SetCurrentGame(6);
-    Check(CustomSkillActive(CustomSkill::Guns) && CustomSkillActive(CustomSkill::Science),
-          "New Vegas: Guns and Science are active");
+    Check(CustomSkillActive(CustomSkill::Unarmored) && CustomSkillActive(CustomSkill::Guns) &&
+              CustomSkillActive(CustomSkill::Science),
+          "every skill a loaded plugin defines is active, Morrowind's and Fallout's together");
     Check(!CustomSkillActive(CustomSkill::Explosives), "a skill no plugin defines is not");
-    Check(!CustomSkillActive(CustomSkill::Unarmored), "New Vegas: Unarmored is not");
-    Check(UseCustomSkill(CustomSkill::Unarmored, 1000.0f) == 0, "an inactive skill gains nothing");
-    SetCurrentGame(-1);
-    Check(CustomSkillActive(CustomSkill::Unarmored) && CustomSkillActive(CustomSkill::Guns),
-          "no TESGameSelect: every defined skill is active");
+    Check(UseCustomSkill(CustomSkill::Explosives, 1000.0f) == 0, "an inactive skill gains nothing");
     Check(CustomSkillName(CustomSkill::Guns) == "Guns" &&
               CustomSkillDescription(CustomSkill::Guns) == "Shooting things.",
           "a Fallout skill takes its own text");
 }
 
 void UnarmoredCases() {
-    SetCurrentGame(2);
     StartCustomSkill(CustomSkill::Unarmored);
     Check(CustomSkillLevel(CustomSkill::Unarmored) == 15.0f &&
               ActorSkill("player", 17) == 15.0f,
@@ -68,7 +60,6 @@ void UnarmoredCases() {
 }
 
 void CurveCases() {
-    SetCurrentGame(6);
     StartCustomSkill(CustomSkill::Science);
     g_notices.clear();
     const float twoPoints = Threshold(0.25f, 300.0f, 15.0f) + Threshold(0.25f, 300.0f, 16.0f);
@@ -85,7 +76,6 @@ void CurveCases() {
 }
 
 void BookAndBonusCases() {
-    SetCurrentGame(6);
     SetCustomSkillLevel(CustomSkill::Science, 20.0f);
     g_notices.clear();
     Check(TrainCustomSkill(CustomSkill::Science, 1) == 1 && g_notices.size() == 1 &&

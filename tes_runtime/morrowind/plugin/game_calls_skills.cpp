@@ -39,10 +39,6 @@ namespace gamecalls {
 
 namespace {
 
-// TESGameSelect.esp's TESGS_CurrentGame (tools/release/make_game_select_esp.py).
-constexpr const char* kGameSelect = "TESGameSelect.esp";
-constexpr std::uint32_t kCurrentGameGlobal = 0x807;
-
 constexpr CustomSkill kFalloutSkills[] = {CustomSkill::Guns, CustomSkill::Explosives,
                                           CustomSkill::Science};
 
@@ -281,12 +277,6 @@ bool InstallUnarmored() {
            PatchCall(looks[found - 1], reinterpret_cast<void*>(&SkipEntryHook), "armor tally");
 }
 
-// The game the player is in, -1 without TESGameSelect.
-int CurrentGame() {
-    const float* game = GlobalSlot(kGameSelect, kCurrentGameGlobal);
-    return game ? static_cast<int>(*game) : -1;
-}
-
 // Holds the player's rank in each active Fallout skill's faction at its
 // level; a rank a script moved is taken as the new level first.
 void SyncSkillFactions(void* player) {
@@ -395,7 +385,6 @@ void TickCustomSkills() {
     RunOnGameThread([]() {
         void* player = PlayerRef();
         if (!player) return;
-        SetCurrentGame(CurrentGame());
         HoldSkillEffects(player);
         SyncSkillFactions(player);
         HoldUnarmoredArmor(player);

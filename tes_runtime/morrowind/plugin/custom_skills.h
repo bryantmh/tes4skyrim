@@ -1,6 +1,7 @@
 // The converted games' own skills that Skyrim lacks: Guns, Explosives and
-// Science while a Fallout game runs, Unarmored while a Morrowind-format game
-// runs. Each grows by use on Skyrim's curve, with the skill's nearest Skyrim
+// Science from the Fallout games, Unarmored from the Morrowind-format games.
+// Each is on the character whenever a loaded plugin defines it, whatever game
+// the player is in. Each grows by use on Skyrim's curve, with the skill's nearest Skyrim
 // skill's use and improve values (Skyrim.esm AVSK), announces each point with
 // Skyrim's own notice, and feeds the level bar as a Skyrim skill does.
 //
@@ -18,12 +19,8 @@ namespace tesruntime::mw {
 enum class CustomSkill : int { Guns, Explosives, Science, Unarmored, Count };
 constexpr int kCustomSkillCount = static_cast<int>(CustomSkill::Count);
 
-// TESGameSelect's GAME_* id of the game the player is in; -1 when unknown
-// (no TESGameSelect), and every skill a loaded plugin defines is then active.
-void SetCurrentGame(int game);
-
-// Whether `skill` belongs to the game the player is in, and a loaded plugin
-// defines it (its stat faction, or a Morrowind SKIL row for Unarmored).
+// Whether a loaded plugin defines `skill` (its stat faction, or a Morrowind
+// SKIL row for Unarmored).
 bool CustomSkillActive(CustomSkill skill);
 
 // Whether any loaded plugin defines a custom skill at all.
@@ -72,7 +69,7 @@ float CustomSkillValue(CustomSkill skill);
 // The player's progress toward the next point, 0..1.
 float CustomSkillProgress(CustomSkill skill);
 
-// Forgets the current game, for the headless tests.
+// Clears the effect bonuses, for the headless tests.
 void ResetCustomSkillsForTest();
 
 }  // namespace tesruntime::mw

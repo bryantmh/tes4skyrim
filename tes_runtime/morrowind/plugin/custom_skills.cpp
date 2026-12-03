@@ -14,12 +14,6 @@ namespace tesruntime::mw {
 
 namespace {
 
-// TESGameSelect's GAME_* ids (TESGameSelectQuest.psc).
-constexpr unsigned kMorrowind = 1u << 2, kMorroblivion = 1u << 3, kArktwend = 1u << 5;
-constexpr unsigned kFalloutNV = 1u << 6, kFallout3 = 1u << 7;
-constexpr unsigned kFallout = kFalloutNV | kFallout3;
-constexpr unsigned kMorrowindFormat = kMorrowind | kMorroblivion | kArktwend;
-
 constexpr int kCombat = 0, kMagic = 1, kStealth = 2;
 constexpr int kTes3Unarmored = 17;
 
@@ -28,7 +22,6 @@ constexpr int kTes3Unarmored = 17;
 struct Def {
     const char* key;
     const char* name;
-    unsigned games;
     int group;
     int tes3;
     float useMult, useOffset, improveMult, improveOffset;
@@ -37,10 +30,10 @@ struct Def {
 // Guns: AVMarksman. Explosives: AVDestruction (one use per blast). Science: AVLockpicking. Unarmored: AVLightArmor.
 // See: docs/commentary/tes_runtime_custom_skills.md#which-skill-which-game-which-numbers
 constexpr Def kDefs[kCustomSkillCount] = {
-    {"guns", "Guns", kFallout, kCombat, -1, 9.3f, 0.0f, 2.0f, 0.0f},
-    {"explosives", "Explosives", kFallout, kCombat, -1, 1.35f, 0.0f, 2.0f, 0.0f},
-    {"science", "Science", kFallout, kMagic, -1, 45.0f, 10.0f, 0.25f, 300.0f},
-    {"unarmored", "Unarmored", kMorrowindFormat, kStealth, kTes3Unarmored, 4.0f, 0.0f, 2.0f, 0.0f},
+    {"guns", "Guns", kCombat, -1, 9.3f, 0.0f, 2.0f, 0.0f},
+    {"explosives", "Explosives", kCombat, -1, 1.35f, 0.0f, 2.0f, 0.0f},
+    {"science", "Science", kMagic, -1, 45.0f, 10.0f, 0.25f, 300.0f},
+    {"unarmored", "Unarmored", kStealth, kTes3Unarmored, 4.0f, 0.0f, 2.0f, 0.0f},
 };
 
 // Skyrim's base skill, where a new character's skills start.
@@ -52,8 +45,6 @@ constexpr float kSkillUseCurve = 1.95f;
 
 constexpr const char* kOwner = "customskill|player";
 constexpr const char* kPlayer = "player";
-
-int g_game = -1;
 
 // What the player's active fortify and damage effects add to each skill, set by the tick.
 float g_bonus[kCustomSkillCount] = {};
@@ -88,16 +79,7 @@ void StoreLevel(const Def& def, float level) {
 
 }  // namespace
 
-void SetCurrentGame(int game) {
-    if (game != g_game) Log("skills: current game %d", game);
-    g_game = game;
-}
-
-bool CustomSkillActive(CustomSkill skill) {
-    const Def& def = D(skill);
-    const bool inGame = g_game < 0 || (g_game < 32 && (def.games >> g_game) & 1u);
-    return inGame && Defined(def);
-}
+bool CustomSkillActive(CustomSkill skill) { return Defined(D(skill)); }
 
 bool AnyCustomSkillDefined() {
     return std::any_of(std::begin(kDefs), std::end(kDefs), [](const Def& def) { return Defined(def); });
@@ -208,7 +190,6 @@ float CustomSkillProgress(CustomSkill skill) {
 }
 
 void ResetCustomSkillsForTest() {
-    g_game = -1;
     std::fill(std::begin(g_bonus), std::end(g_bonus), 0.0f);
 }
 

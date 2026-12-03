@@ -11,8 +11,13 @@ and tooltip), `plugin.cpp` (`TESCustomSkillUse` export); `tes5_import/actors/sta
 
 **Goal.** Four skills Skyrim lacks are real skills of the converted games:
 Science, Explosives and Guns (Small Guns, Big Guns and Energy Weapons as one)
-while a Fallout game is running, Unarmored while a Morrowind-format game is
-running. Each one:
+from the Fallout games, Unarmored from the Morrowind-format games. Each one
+is on the character whenever a loaded plugin defines it, whatever game the
+player is in, so a load order with Morrowind and Fallout 3 shows all four.
+(Built first as "only while that game is the current one", from a misread of
+"when a fallout game is running in the save"; the user wanted every
+installed game's skills, so the `TESGS_CurrentGame` filter was removed.)
+Each one:
 
 - shows on the character sheet (the window over Skyrim's skills menu), not in
   Skyrim's own constellations;
@@ -28,16 +33,16 @@ Skyrim the way the attributes do ([character sheet](../plans/character_sheet.md)
 
 ## Which skill, which game, which numbers
 
-| Skill | Games (`TESGS_CurrentGame`) | Skyrim model | AVSK use mult, use offset, improve mult, improve offset | Use |
+| Skill | Source games | Skyrim model | AVSK use mult, use offset, improve mult, improve offset | Use |
 |---|---|---|---|---|
 | Guns | FNV 6, FO3 7 | Archery (`AVMarksman`) | 9.3, 0, 2, 0 | the engine's own Archery experience for a hit with a weapon whose authored skill is Guns, Small Guns, Big Guns or Energy Weapons |
 | Explosives | FNV 6, FO3 7 | Archery for damage; Destruction (`AVDestruction`) for experience | 1.35, 0, 2, 0 | once per blast that hits an actor (not the player): the authored damage of the weapon's explosion as points, as a Skyrim area spell pays once per cast ([why](#explosives-experience)) |
 | Science | FNV 6, FO3 7 | Lockpicking (`AVLockpicking`) | 45, 10, 0.25, 300 | a terminal hacked: Skyrim's lockpicking experience for the same difficulty (`fSkillUsageLockPick{VeryEasy..VeryHard}` 2, 3, 5, 8, 13) |
 | Unarmored | Morrowind 2, Morroblivion 3, Arktwend 5 | Light Armor (`AVLightArmor`) | 4, 0, 2, 0 | the hit's armor experience when the engine's slot roll lands on an uncovered slot |
 
-AVSK values are Skyrim.esm's (`references/Skyrim.esm/AVIF.txt`). Without
-TESGameSelect (no current-game global), a skill is active whenever a loaded
-sidecar defines it. A player starts each skill at 15, Skyrim's base skill.
+AVSK values are Skyrim.esm's (`references/Skyrim.esm/AVIF.txt`). A skill is
+active whenever a loaded sidecar defines it (its stat faction, or Morrowind's
+SKIL row 17 for Unarmored). A player starts each skill at 15, Skyrim's base skill.
 
 **What each does.**
 - **Guns, Explosives:** a converted weapon's damage reads the skill where it
