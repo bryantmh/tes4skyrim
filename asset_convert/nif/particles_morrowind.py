@@ -15,6 +15,7 @@ See: docs/commentary/asset_convert_nif.md#morrowind-particle-systems
 
 from pyffi.formats.nif import NifFormat
 
+from asset_convert.nif.morphs import bool_key_data
 from asset_convert.nif.nif_flags import NIF_FLAGS
 
 #: The legacy NiParticles subclasses Morrowind emits with.
@@ -25,6 +26,9 @@ _LEGACY_CTLRS = ('NiParticleSystemController', 'NiBSPArrayController')
 
 #: Active | Compute Scaled Time, the flags vanilla puts on every psys controller.
 _PSYS_CTRL_FLAGS = 0x48
+
+#: NiTimeController cycle type (loop / reverse / clamp), copied from the source controller.
+_CYCLE_TYPE_BITS = 0x6
 
 #: The update controller adds the loop bit; 0x4c on all 31 vanilla ones sampled.
 _UPDATE_CTRL_FLAGS = 0x4c
@@ -146,26 +150,42 @@ def _emitter_from(ctrl, frame):
     return emitter
 
 
+def _emit_active(lo, hi, on, off):
+    """Emitter-active interpolator: true while the cycle time is in [on, off).
+
+    See: docs/commentary/asset_convert_nif.md#morrowind-emit-window
+    """
+    active = NifFormat.NiBoolInterpolator()
+    active.bool_value = True
+    if on <= lo and off >= hi:
+        return active
+    toggles = [t for t in (on, off) if lo < t < hi]
+    active.data, first = bool_key_data(on <= lo < off, toggles)
+    active.bool_value = bool(first)
+    return active
+
+
 def _emitter_ctlr(ctrl, emitter, psys):
-    """The NiPSysEmitterCtlr that carries the authored birth rate.
+    """The NiPSysEmitterCtlr that carries the authored birth rate and cycle.
 
     `target` is NOT optional: the engine loads it unconditionally and walks
     it, so a null there is an access violation the moment the system updates.
-    See: docs/commentary/asset_convert_nif.md#morrowind-particle-systems
+    See: docs/commentary/asset_convert_nif.md#morrowind-emit-window
     """
+    shift = max(0.0, -ctrl.start_time)
     ectlr = NifFormat.NiPSysEmitterCtlr()
-    ectlr.flags = _PSYS_CTRL_FLAGS
+    ectlr.flags = _PSYS_CTRL_FLAGS | (ctrl.flags & _CYCLE_TYPE_BITS)
     ectlr.frequency = ctrl.frequency
-    ectlr.start_time = ctrl.emit_start_time
-    ectlr.stop_time = ctrl.emit_stop_time
+    ectlr.start_time = ctrl.start_time + shift
+    ectlr.stop_time = ctrl.stop_time + shift
     ectlr.modifier_name = emitter.name
     ectlr.target = psys
     interp = NifFormat.NiFloatInterpolator()
     interp.float_value = ctrl.emit_rate
     ectlr.interpolator = interp
-    visible = NifFormat.NiBoolInterpolator()
-    visible.bool_value = True
-    ectlr.visibility_interpolator = visible
+    ectlr.visibility_interpolator = _emit_active(
+        ectlr.start_time, ectlr.stop_time,
+        ctrl.emit_start_time + shift, ctrl.emit_stop_time + shift)
     return ectlr
 
 

@@ -5348,14 +5348,18 @@ class TestMorrowindParticlesRender:
     See: docs/commentary/asset_convert_nif.md#morrowind-particles-invisible
     """
 
-    def _upgraded(self, color_extra=None):
-        """The NiParticleSystem one synthetic legacy emitter upgrades to."""
+    def _upgraded(self, color_extra=None, times=(0.0, 1.0, 0.0, 1.0)):
+        """The NiParticleSystem one synthetic legacy emitter upgrades to.
+
+        `times` is (start, stop, emit_start, emit_stop) on the legacy controller.
+        """
         from asset_convert.nif.particles_morrowind import upgrade_legacy_particles
         root, frame = NifFormat.NiNode(), NifFormat.NiNode()
         legacy = NifFormat.NiRotatingParticles()
         legacy.data = NifFormat.NiRotatingParticlesData()
         ctrl = NifFormat.NiParticleSystemController()
         ctrl.frequency = 1.0
+        ctrl.start_time, ctrl.stop_time, ctrl.emit_start_time, ctrl.emit_stop_time = times
         ctrl.emitter = frame
         ctrl.particle_extra = color_extra
         legacy.controller = ctrl
@@ -5389,6 +5393,22 @@ class TestMorrowindParticlesRender:
         mods = self._upgraded(legacy).modifiers
         colors = [m for m in mods if isinstance(m, NifFormat.NiPSysColorModifier)]
         assert len(colors) == 1 and colors[0].data is curve
+
+    def test_negative_emit_start_keeps_the_positive_cycle(self):
+        """A fire's -1.33..1.33 emit window must not become a clock that idles below zero.
+
+        See: docs/commentary/asset_convert_nif.md#morrowind-emit-window
+        """
+        ectlr = self._upgraded(times=(0.0, 4 / 3, -4 / 3, 4 / 3)).controller
+        assert (ectlr.start_time, ectlr.stop_time) == (0.0, pytest.approx(4 / 3))
+        assert ectlr.visibility_interpolator.data is None
+        assert ectlr.visibility_interpolator.bool_value
+
+    def test_partial_emit_window_becomes_step_keys(self):
+        """A summon burst emitting for 1.5 of every 3 s keys emitter-active on then off."""
+        active = self._upgraded(times=(0.0, 3.0, 0.0, 1.5)).controller.visibility_interpolator
+        keys = [(k.time, k.value) for k in active.data.data.keys]
+        assert keys == [(0.0, 1), (1.5, 0)]
 
 
 class TestMeshSubdirFilter:

@@ -255,7 +255,7 @@ def _vis_controller(node):
     return ctrl
 
 
-def _bool_key_data(initially_on, toggles):
+def bool_key_data(initially_on, toggles):
     """Step-keyed NiBoolData toggling from `initially_on` at each time.
 
     Keys MUST be CONST_KEY (5).
@@ -280,7 +280,7 @@ def _bool_key_data(initially_on, toggles):
 
 def _add_vis_cb(seq, node, initially_on, toggles):
     """Append a NiVisController entry swapping wrapper `node` on and off."""
-    bd, first = _bool_key_data(initially_on, toggles)
+    bd, first = bool_key_data(initially_on, toggles)
     ip = NifFormat.NiBoolInterpolator()
     ip.bool_value = bool(first)
     ip.data = bd
