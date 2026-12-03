@@ -833,17 +833,38 @@ Each half is written as `armor\split\<model>_left_gnd.nif` / `_right_gnd.nif`
 
 **Code:** `skin_retarget.bake_geoms_to_bind_pose`.
 
-A vertex's bind pose is its stored position through the shape's node
-transform G, blended over its bones' `S @ B_i @ W_i`: S the overall skin
-transform, B_i the bone's skin transform, W_i the bone's world transform
-(NifSkope `glmesh.cpp`). S is normally inv(G), so G cancels and the RAW
-stored coordinates drive the pose; S must therefore be in the blend. A shape
-whose blend equals its stored coordinates (within 1e-3) is left
-byte-identical. A moved shape stores the skeleton-space result directly and
-its node transform is reset to identity -- pushing it back through inv(G)
-would have the renderer apply G twice, observed as a rest pose shifted by
-exactly the node translation (102.45 / 71.58 units) on meshes whose nodes sit
-off the origin. S is then identity and each B_i is inv(W_i).
+A vertex's bind pose is its stored position blended over its bones'
+`B_i @ W_i`: B_i the bone's skin transform, W_i the bone's world transform.
+A shape whose blend equals its stored coordinates (within 1e-3) and whose node
+and overall skin transforms are both identity is left byte-identical. Every
+other shape stores the skeleton-space result directly, with node transform G
+and overall skin transform S reset to identity and each B_i = inv(W_i) -- pushing
+it back through inv(G) would have the renderer apply G twice, observed as a
+rest pose shifted by exactly the node translation (102.45 / 71.58 units) on
+meshes whose nodes sit off the origin.
+
+<a id="skinned-shape-node-ignored"></a>**The engine ignores G and S on a
+skinned shape.** NifSkope (`glmesh.cpp`) draws `G @ S @ B_i @ W_i`, and the bake
+used that. Almost every shape authors S = inv(G), so the two cancel and both
+formulas agree. Where they do not, the source game shows which one it uses.
+Measured as each formula's median distance from a vertex to its dominant bone
+(and, for the sleeves, against the suit's other Pip-Boy sleeves):
+
+| Shape | G translation | `B @ W` | `G @ S @ B @ W` |
+|---|---|---:|---:|
+| FO3 `powerarmorcomplete` `Arms` | (2.3, 13.2, 9.5), S identity | 16.4 | 20.1 |
+| FO3 combat armor F `Upperbody02` | (-42, 13.8, 0) | 13.3 | 45.6 |
+| FNV `bennysuit_f` `Benny_PipBoyOff` | (16, 0, 0) | left forearm, x -47..-28 | elbow, x -31..-12 |
+| FNV `encofficerbattlearmor` `pipboyoff` | (0, 8.5, 0) | y -7.5..3.3, on the arm | 8.5 in front of it |
+
+So `B @ W` is the engine's rule: the shape's node and overall transforms are
+dead data. The old bake kept G on the power armor's `Arms` (S identity, so the
+blend equalled the stored coordinates and the shape counted as already baked).
+In game every plate sat offset by G in its bone's frame: with the arm lowered,
+the upper-arm and forearm plates stood out from the shoulders like wings and
+the bare forearm showed. Census of skinned worn and character meshes where G
+and S do not cancel: Fallout 3 32 shapes in 25 files, New Vegas 44 in 35,
+Oblivion 6 in 4 (three ground models and an amulet, offsets 0.1-4).
 
 ## <a id="morrowind-hand-weights"></a>Morrowind hands and forearms take the Skyrim skin's weights
 

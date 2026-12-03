@@ -24,6 +24,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
                                                           THROWN_TYPES)
 
 from ..base.equivalents import WEAPON_ANIM_CROSSBOW
+from ..base.master_export import records_of
 from .bodypart_falloutnv import SIDECAR_DIR, source_file
 from .projectile_falloutnv import fuse_seconds, gun_ammo, mine_block
 from .sound import get_soun_identity, sndr_editor_id
@@ -213,7 +214,7 @@ FNV_BIPED_SLOT_MAP = {
     11: 12,  # Eye Glasses -> 42-Circlet
     12: 13,  # Nose Ring -> 43-Ears
     13: 13,  # Earrings -> 43-Ears
-    14: 0,   # Mask -> 30-Head
+    14: 14,  # Mask -> 44-Unnamed: masks, glasses and open helmets show the face
     15: 5,   # Choker -> 35-Amulet
     16: 13,  # Mouth Object -> 43-Ears
     17: 17,  # Body AddOn 1 -> 47-Unnamed
@@ -222,8 +223,8 @@ FNV_BIPED_SLOT_MAP = {
 }
 
 
-#: FO3/FNV Upper Body also claims 37-Feet; each hand is its own bit, so Hands claims no right hand.
-_FNV_BODY_EXTRA = {2: [7], 3: []}
+#: FO3/FNV Upper Body is the whole body: it also claims 37-Feet and 49-LowerBody; Hands claims no right hand.
+_FNV_BODY_EXTRA = {2: [7, 19], 3: []}
 
 
 def biped_slot_tables(oblivion_map: dict, oblivion_extra: dict) -> tuple:
@@ -242,3 +243,64 @@ def armor_rating(rec: dict) -> int:
     See: docs/commentary/tes4_export_falloutnv.md#armor-dr
     """
     return round(get_int(rec, 'DNAM.DR') / _SKYRIM_PERCENT_PER_POINT)
+
+
+#: FLST FormID -> its LNAM FormIDs, and ARMA FormID -> record, in the export's FormID space; filled per run.
+_FORM_LISTS: dict = {}
+_ADDON_RECORDS: dict = {}
+
+#: BOD2 bit of slot 61, claimed by an ARMO with a BIPL list and each listed addon: above every addon's own slots.
+ADDON_SLOT = 1 << 31
+
+#: Output FormIDs of the BIPL armatures already written this run.
+_WRITTEN_ADDONS: set = set()
+
+
+def _raw_fid(value) -> int:
+    """An exported FormID string as an int, 0 when absent or malformed."""
+    try:
+        return int(value, 16)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _index_addon_record(rec: dict, fid: int) -> None:
+    """File one FLST or ARMA under `fid`; a master's list names its own records in its own space, re-keyed here."""
+    own = _raw_fid(rec.get('FormID')) >> 24
+
+    def here(raw: int) -> int:
+        return (fid & 0xFF000000) | (raw & 0xFFFFFF) if raw >> 24 == own else raw
+
+    if rec.get('Signature') == 'ARMA':
+        _ADDON_RECORDS[fid] = rec
+    else:
+        _FORM_LISTS[fid] = [here(_raw_fid(v)) for k, v in rec.items() if k.startswith('LNAM[')]
+
+
+def register_biped_addons(by_type: dict, master_export) -> None:
+    """Index the FLST and ARMA records of the plugin and its masters for `biped_addons`.
+
+    See: docs/commentary/tes4_export_falloutnv.md#biped-addons
+    """
+    _FORM_LISTS.clear()
+    _ADDON_RECORDS.clear()
+    _WRITTEN_ADDONS.clear()
+    for key, rec in records_of(master_export, 'FLST', 'ARMA'):
+        _index_addon_record(rec, int(key, 16))
+    for sig in ('FLST', 'ARMA'):
+        for rec in by_type.get(sig, []):
+            _index_addon_record(rec, _raw_fid(rec.get('FormID')))
+
+
+def biped_addons(rec: dict) -> list:
+    """(source FormID, ARMA record) of each addon the ARMO's BIPL list names, in list order."""
+    ids = _FORM_LISTS.get(_raw_fid(rec.get('BIPL')), [])
+    return [(fid, _ADDON_RECORDS[fid]) for fid in ids if fid in _ADDON_RECORDS]
+
+
+def first_addon_write(fid: int) -> bool:
+    """True the first time this run a BIPL armature's output FormID is asked for."""
+    if fid in _WRITTEN_ADDONS:
+        return False
+    _WRITTEN_ADDONS.add(fid)
+    return True

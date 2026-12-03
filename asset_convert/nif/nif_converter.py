@@ -145,7 +145,7 @@ from asset_convert.character.skyrim_overrides import (
     WEAPON_INV_MARKER_ROT_Z,
     WEAPON_INV_MARKER_ZOOM,
 )
-from asset_convert.character.dismember_falloutnv import hide_dismember_caps
+from asset_convert.character.dismember_falloutnv import hide_dismember_caps, hide_pipboy_sleeves
 from asset_convert.nif.mesh_scan_emit import record_scan_entry
 from asset_convert.collision.collision import (collision_owner,
                                                hoist_collision,
@@ -1050,7 +1050,7 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
 
     latch_source(data)
     _run_source_fixups(data, stats)
-    stats['gore_caps_hidden'] = hide_dismember_caps(data)
+    stats['gore_caps_hidden'] = hide_dismember_caps(data) + hide_pipboy_sleeves(data)
 
     nif_basename = os.path.basename(src_path).lower()
     _is_gnd = is_ground_model(nif_basename)

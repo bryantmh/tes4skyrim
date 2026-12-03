@@ -298,6 +298,15 @@ happened both loading a save there and on `chargen_hatch`'s move onto the ship.
 New Game also needs `--mod TESGameSelect`: without its prompt, Skyrim's own
 chargen opens the RaceSex menu.
 
+<a id="body-slots-patch"></a>Every build that links converted mods also links
+`output/Body Slots Patch` when it has been built (`body_patch_mods`), last in
+the load order, as a player installs it. Converted armor is made for the split
+skin it writes (torso, legs, calves and right hand as their own addons and
+slots: [body slots](asset_convert_armor.md#body-slot-layout)), so without it
+the instance shows how armor covers vanilla's unsplit body, not the player's.
+Its only master is Skyrim.esm. It is not rebuilt here: run
+`--modify-body-meshes` after a plugin's records change.
+
 `mwtest` launches with `TES_MW_TEST_CASES`/`TES_MW_TEST_RESULTS` set, `coc`s,
 and waits for the `done` line. MorrowindRuntime's test runner
 (`test_runner.cpp`) is driven by the object tick once the player is in a cell.

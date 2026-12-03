@@ -18,6 +18,7 @@ from .quest_falloutnv import emit_quest_deltas
 from .terminal_falloutnv import emit_terminal
 from .common import (emit_float, emit_formid, emit_model, emit_raw_hex,
                      emit_script, emit_string, emit_u8, emit_u16, emit_u32)
+from .equipment import export_ARMO
 
 #: HEDR.Version reported by FO3/FNV plugins; Oblivion reports 0.8 or 1.0.
 FALLOUT_HEDR_MIN = 1.2
@@ -536,8 +537,9 @@ def _emit_idle_deltas(lines: list, rec: Record):
 
 
 def _emit_armo_deltas(lines: list, rec: Record):
-    """ARMO DATA (Value, Health, Weight) and DNAM DR (hundredths of a percent; FNV adds DT), which TES4 lays
-    out differently (xEdit wbDefinitionsFO3/FNV ARMO)."""
+    """ARMO/ARMA BIPL (the addon list), DATA (Value, Health, Weight) and DNAM DR (hundredths of a percent;
+    FNV adds DT), which TES4 lays out differently (xEdit wbDefinitionsFO3/FNV ARMO)."""
+    emit_formid(lines, "BIPL", get_subrecord(rec, "BIPL"))
     data = get_subrecord(rec, "DATA")
     if data and len(data.data) >= 12:
         value, health, weight = struct.unpack_from('<iif', data.data, 0)
@@ -568,6 +570,7 @@ _DELTA_DISPATCH = {
     "WEAP": _emit_weap_deltas,
     "AMMO": _emit_ammo_deltas,
     "ARMO": _emit_armo_deltas,
+    "ARMA": _emit_armo_deltas,
     "INFO": _emit_info_deltas,
     "NAVM": _emit_navm_deltas,
     "NAVI": _emit_navi_deltas,
@@ -586,7 +589,7 @@ _DELTA_DISPATCH = {
 #: Types carrying an OBND that TES4 has no field for; Skyrim reads it natively.
 _OBND_TYPES = frozenset({
     "STAT", "DOOR", "ACTI", "CONT", "FURN", "LIGH", "MISC", "KEYM",
-    "BOOK", "TREE", "GRAS", "FLOR", "ALCH", "AMMO", "ARMO", "WEAP",
+    "BOOK", "TREE", "GRAS", "FLOR", "ALCH", "AMMO", "ARMO", "ARMA", "WEAP",
 })
 
 
@@ -907,6 +910,7 @@ def export_ACTOR_VALUE(rec: Record) -> list:
 
 
 FALLOUT_BASE_EXPORTERS = {
+    "ARMA": export_ARMO,
     "AVIF": export_ACTOR_VALUE,
     "LVLN": export_LEVELED_NPC,
     "MESG": export_MESSAGE,

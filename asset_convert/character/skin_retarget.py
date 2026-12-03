@@ -652,30 +652,28 @@ def bake_geoms_to_bind_pose(skinned_geoms, skel_root) -> int:
 
 
 def _bake_to_bind_pose(block, skel_root) -> bool:
-    """Move one skinned shape's vertices and normals onto its bind pose; False when it has none or is already there."""
+    """Move one skinned shape's vertices and normals onto its bind pose; False when it has none or is already there.
+
+    The engine skins a vertex by its bone transforms alone, so the shape's node and overall skin
+    transform are dropped from the bind and both are left identity.
+    See: docs/commentary/asset_convert_armor.md#skinned-shape-node-ignored
+    """
     skin = getattr(block, 'skin_instance', None)
     geom_data = getattr(block, 'data', None)
     if skin is None or skin.data is None or geom_data is None or not geom_data.num_vertices:
         return False
-    try:
-        node = m44_to_np(block.get_transform(skel_root))
-    except (ValueError, RuntimeError):
-        node = np.eye(4)
-    moved_node = not np.allclose(node, np.eye(4), atol=1e-6)
-    node = node if moved_node else np.eye(4)
+    framed = not (_is_identity(_node_matrix(block, skel_root)) and _is_identity(_skin_matrix(skin.data.skin_transform)))
     verts = np.array([[v.x, v.y, v.z] for v in geom_data.vertices], dtype=np.float64)
-    verts = verts @ node[:3, :3] + node[3, :3]
     blend, ok, bone_worlds = _bind_blend(skin, skel_root, geom_data.num_vertices)
     bind = verts.copy()
     bind[ok] = np.einsum('vi,vij->vj', verts[ok], blend[:, :3, :3]) + blend[:, 3, :3]
-    if not ok.any() or np.allclose(bind[ok], verts[ok], atol=1e-3):
+    if not ok.any() or (not framed and np.allclose(bind[ok], verts[ok], atol=1e-3)):
         return False
     for vert, row in zip(geom_data.vertices, bind.tolist()):
         vert.x, vert.y, vert.z = row
     if getattr(geom_data, 'has_normals', False) and geom_data.normals:
-        _bake_normals(geom_data, node, blend, ok)
-    if moved_node:
-        write_node_transform(block, np.eye(4))
+        _bake_normals(geom_data, blend, ok)
+    write_node_transform(block, np.eye(4))
     write_skin_transform(skin.data.skin_transform, np.eye(4))
     for bi, world in bone_worlds.items():
         write_skin_transform(skin.data.bone_list[bi].skin_transform, np.linalg.inv(world))
@@ -685,7 +683,6 @@ def _bake_to_bind_pose(block, skel_root) -> bool:
 def _bind_blend(skin, skel_root, num_verts) -> tuple:
     """(blended bind matrix per weighted vertex, which vertices are weighted, {bone index: bone world})."""
     skin_data = skin.data
-    overall = _skin_matrix(skin_data.skin_transform)
     acc = np.zeros((num_verts, 4, 4), dtype=np.float64)
     wsum = np.zeros(num_verts, dtype=np.float64)
     bone_worlds = {}
@@ -703,7 +700,7 @@ def _bind_blend(skin, skel_root, num_verts) -> tuple:
         wts = np.fromiter((vw.weight for vw in bone_data.vertex_weights), dtype=np.float64,
                           count=bone_data.num_vertices)
         keep = (idx >= 0) & (idx < num_verts) & (wts > 0.0)
-        matrix = overall @ _skin_matrix(bone_data.skin_transform) @ world
+        matrix = _skin_matrix(bone_data.skin_transform) @ world
         np.add.at(acc, idx[keep], wts[keep, None, None] * matrix[None, :, :])
         np.add.at(wsum, idx[keep], wts[keep])
     ok = wsum > 1e-6
@@ -719,9 +716,22 @@ def _skin_matrix(st) -> np.ndarray:
     return out
 
 
-def _bake_normals(geom_data, node, blend, ok) -> None:
-    """Carry the shape's normals through its node transform and the bind blend, renormalized."""
-    normals = np.array([[n.x, n.y, n.z] for n in geom_data.normals], dtype=np.float64) @ node[:3, :3]
+def _node_matrix(block, skel_root) -> np.ndarray:
+    """A shape's transform relative to the skeleton root, identity when it is not under it."""
+    try:
+        return m44_to_np(block.get_transform(skel_root))
+    except (ValueError, RuntimeError):
+        return np.eye(4)
+
+
+def _is_identity(matrix) -> bool:
+    """Whether a 4x4 transform is identity to within 1e-6."""
+    return np.allclose(matrix, np.eye(4), atol=1e-6)
+
+
+def _bake_normals(geom_data, blend, ok) -> None:
+    """Carry the shape's normals through the bind blend, renormalized."""
+    normals = np.array([[n.x, n.y, n.z] for n in geom_data.normals], dtype=np.float64)
     normals[ok] = np.einsum('vi,vij->vj', normals[ok], blend[:, :3, :3])
     length = np.linalg.norm(normals, axis=1, keepdims=True)
     normals /= np.where(length < 1e-6, 1.0, length)

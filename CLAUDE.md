@@ -177,9 +177,10 @@ These protect things that are hard or impossible to get back.
   - 🛑 **Morrowind.esm is always exported in authored mode, never Morroblivion
     mode.** An export whose `_HEADER.txt` lists `Morrowind_ob.esm` or the compat
     patch as masters is wrong — flag it; it is not the user's setup.
-  - Tamriel_Data and TR_Mainland are built in Morroblivion mode. Never convert
-    Tribunal.esm or Bloodmoon.esm; a TR export that demands them means the
-    wrong mode was picked.
+  - Tamriel_Data and TR_Mainland are built in hybrid mode (the configured
+    default; never pass `--morrowind-source` on a user build), whose masters
+    include Tribunal.esm and Bloodmoon.esm and their Hybrid .esp files. Test
+    runs keep the old `morroblivion` mode.
 
 ### When an idea isn't working
 

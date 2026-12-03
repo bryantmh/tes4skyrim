@@ -195,6 +195,26 @@ exactly the FO3 engine's own load state. The caps are deliberately not mapped
 to `SBP_230_HEAD`: Skyrim's beheading stump comes from the race's decapitate
 armor, and typing every limb cap 230 would reveal all of them on a beheading.
 
+## <a id="pipboy-sleeves"></a>Pip-Boy sleeves
+
+**Code:** `dismember_falloutnv.hide_pipboy_sleeves`.
+
+FO3/FNV outfits carry the left sleeve twice: `PipBoyOff*` shapes (the sleeve
+to the wrist) and `PipBoyOn*` shapes (the same stretch, cut to fit around the
+Pip-Boy), with matching extents (vault suit: both x -45.9..-30.1 on the left
+forearm). The engine keeps one: `BipedAnim::AttachBipedModel` (FNV 0x004ad4a0,
+`references/fnv_decomp/src/fallout_shared/bipedanim.cpp`) removes every child
+whose lowercased name starts with `pipboyoff` when the actor wears a Pip-Boy,
+and `pipboyon` otherwise. Converted, both rendered on top of each other.
+
+Skyrim's slot priority can hide a shape when another item is worn (a higher
+priority addon claiming its partition's slot) but never SHOW one only then, so
+the Pip-Boy case cannot be expressed in records. Every `PipBoyOn*` shape gets
+the hidden bit, which is FO3's load state for every actor without a Pip-Boy
+(all NPCs). The player's Pip-Boy then sits over the full `PipBoyOff` sleeve;
+showing the cut sleeve instead would need FalloutRuntime to swap the two on
+equip.
+
 ## <a id="multi-line-text-keys"></a>Multi-line .kf text keys
 
 FO3/FNV pack SEVERAL text keys into ONE `NiTextKeyExtraData` value separated by

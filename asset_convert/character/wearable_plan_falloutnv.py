@@ -15,8 +15,8 @@ from asset_convert.collision.collision_falloutnv import is_fallout_source
 
 #: FO3/FNV BMDT bit -> Skyrim body part; head-ward entries first so they win.
 FNV_BIPED_BIT_BODY_PART = [
-    (0, 131), (1, 131), (10, 131), (14, 131),
-    (9, 42), (11, 42),
+    (0, 131), (1, 131), (10, 131),
+    (9, 42), (11, 42), (14, 44),
     (12, 43), (13, 43), (16, 43),
     (2, 32),
     (3, 33), (4, 59),

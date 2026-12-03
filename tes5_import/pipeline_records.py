@@ -49,6 +49,7 @@ from .dialogue.morrowind_sidecar import is_tes3_export, write_morrowind_sidecar
 from .actors.attribute_tables import (write_attribute_tables, write_chargen_table,
                                       write_skill_table, write_stats_table)
 from .record_types.bodypart_falloutnv import write_falloutnv_sidecars
+from .record_types.equipment_falloutnv import register_biped_addons
 from .record_types.navm_falloutnv import join_authored_navmeshes
 from .record_types.world_falloutnv import is_fallout_source
 from .record_types.sound import convert_SOUN
@@ -167,6 +168,7 @@ def _phase1_simple_records(st, export_dir: str, phase_done, skip_types) -> None:
                   for sig in sorted(simple_types)
                   for rec in st.by_type[sig]]
     _record_climates(st)
+    register_biped_addons(st.by_type, getattr(st.ctx, 'master_export', None))
     record_default_water(st.by_type, getattr(st.ctx, 'master_export', None), st.writer,
                          find_skyrim_data())
 

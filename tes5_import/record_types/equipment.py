@@ -43,8 +43,8 @@ from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
 from .world_falloutnv import is_fallout_source
 from .item_ui_keywords import item_keywords
-from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, armor_rating, embedded_node_subs, gun_speed,
-                                  weapon_flags)
+from .equipment_falloutnv import (ADDON_SLOT, add_thrown_ammo, ammo_flags, armor_rating, biped_addons,
+                                  embedded_node_subs, first_addon_write, gun_speed, weapon_flags)
 from .race_falloutnv import SKYRIM_CHILD_RACES, child_wears
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
 from .projectile_falloutnv import (ammo_projectile, gun_sheathe_sounds,
@@ -140,7 +140,7 @@ def armo_slots(rec: dict) -> int:
     sided = sided_slot(rec)
     if sided:
         return 1 << (sided - _FIRST_SLOT)
-    return _convert_biped_flags(get_int(rec, 'BMDT.BipedFlags'))
+    return _convert_biped_flags(get_int(rec, 'BMDT.BipedFlags')) | (ADDON_SLOT if biped_addons(rec) else 0)
 
 
 def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int) -> int:
@@ -592,37 +592,8 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
         vendor_kwd = 'Clothing' if is_clothing else 'Armor'
     subs += pack_keywords([VENDOR_KYWD[vendor_kwd]] + item_keywords(rec))
 
-    # MODL[] — Armature (ARMA references): generate ARMA companion record.
-    # EITHER gender's mesh is enough. Gating on the male model alone left
-    # female-only wearables with no armature, and an ARMO with no ARMA equips
-    # but renders nothing — the actor looks naked while the slot is occupied.
-    # Vanilla census (Skyrim.esm, 766 ARMA): 4 carry MOD3 only and 0 carry
-    # neither, so a female-only armature is legal and an empty one never is.
     if writer is not None and (male_model or female_model):
-        arma_fid = writer.derive_formid('ARMA', get_formid(rec, 'FormID'))
-        # HEAD GEAR GETS ONE ARMATURE PER RACE FAMILY, as vanilla ships it
-        # (see skyrim_overrides.ARMA_BEAST_RACES).  The converted mesh is
-        # fitted to the shared HUMAN skull, so on a khajiit or argonian the
-        # same geometry sits inside the head; asset_convert writes a
-        # <name>_khajiit / <name>_argonian mesh fitted to that race's own
-        # skull and these ARMAs are what make the engine pick them.
-        # Non-head gear is unaffected: _beast_arma_races returns () and the
-        # single all-races armature below is emitted exactly as before.
-        beast = _beast_arma_races(rec)
-        arma_bytes = _build_arma(rec, arma_fid, tes5_biped, armor_type,
-                                 is_shield=is_shield,
-                                 exclude_beast_races=bool(beast))
-        writer.add_record('ARMA', arma_bytes)
-        subs += pack_formid_subrecord('MODL', arma_fid)
-        for race in beast:
-            # Keyed on (source FormID, race) so the existing human ARMA id
-            # -- derived from the bare source FormID -- never moves.
-            b_fid = writer.derive_formid(
-                'ARMA', (get_formid(rec, 'FormID'), race))
-            writer.add_record('ARMA', _build_arma(
-                rec, b_fid, tes5_biped, armor_type, is_shield=is_shield,
-                beast_race=race))
-            subs += pack_formid_subrecord('MODL', b_fid)
+        subs += _armo_armatures(rec, writer, tes5_biped, armor_type, is_shield)
 
     subs += pack_subrecord('DATA', struct.pack('<If', get_int(rec, 'DATA.Value'), get_float(rec, 'DATA.Weight')))
     subs += pack_subrecord('DNAM', struct.pack('<i', _armor_dnam(rec, is_clothing)))
@@ -684,14 +655,17 @@ _ITEM_PRIORITY = 10
 _FOOTSTEP_SETS = {0: LIGHT_ARMOR_FOOTSTEP_SET, 1: HEAVY_ARMOR_FOOTSTEP_SET, 2: CLOTHING_FOOTSTEP_SET}
 
 
-def _arma_dnam(use_slider: bool, tes5_biped: int) -> bytes:
-    """ARMA DNAM: both priorities, both weight sliders (2 = enabled), zero padding and sound.
+def _arma_priority(tes5_biped: int) -> int:
+    """An armature's draw priority: body and lower-body armor 5, so gloves win 34 and boots 38, as in vanilla.
 
-    Body and lower-body armor draw at 5 so gloves win 34 and boots 38, as in vanilla.
     See: docs/commentary/asset_convert_armor.md#biped-slot-conversion
     """
+    return _BODY_PRIORITY if tes5_biped & _BODY_SLOTS else _ITEM_PRIORITY
+
+
+def _arma_dnam(use_slider: bool, priority: int) -> bytes:
+    """ARMA DNAM: both priorities, both weight sliders (2 = enabled), zero padding and sound."""
     slider = 2 if use_slider else 0
-    priority = _BODY_PRIORITY if tes5_biped & _BODY_SLOTS else _ITEM_PRIORITY
     return pack_subrecord('DNAM', struct.pack('<BBBBHBBf', priority, priority, slider, slider,
                                               0, 0, 0, 0.0))
 
@@ -734,26 +708,67 @@ def _arma_races(beast_race, exclude_beast_races: bool, child: bool = False) -> b
     return b''.join(pack_formid_subrecord('MODL', race_fid) for race_fid in race_list)
 
 
+def _armo_armatures(rec: dict, writer, tes5_biped: int, armor_type: int, is_shield: bool) -> bytes:
+    """MODL[]: write the ARMO's armatures and name them; either gender's mesh is enough for one.
+
+    Head gear gets one more per beast race, keyed (source FormID, race) so the human id never
+    moves; a FO3/FNV `BIPL` list adds its addons.
+    See: docs/commentary/asset_convert_armor.md#arma-race-lists
+    """
+    src_fid = get_formid(rec, 'FormID')
+    tes5_biped &= ~ADDON_SLOT
+    beast = _beast_arma_races(rec)
+    fids = [writer.derive_formid('ARMA', src_fid)]
+    writer.add_record('ARMA', _build_arma(rec, fids[0], tes5_biped, armor_type, is_shield=is_shield,
+                                          exclude_beast_races=bool(beast)))
+    for race in beast:
+        fids.append(writer.derive_formid('ARMA', (src_fid, race)))
+        writer.add_record('ARMA', _build_arma(rec, fids[-1], tes5_biped, armor_type, is_shield=is_shield,
+                                              beast_race=race))
+    fids += _addon_armas(rec, writer, armor_type)
+    return b''.join(pack_formid_subrecord('MODL', fid) for fid in fids)
+
+
+def _addon_armas(rec: dict, writer, armor_type: int) -> list:
+    """FormIDs of the armatures a FO3/FNV `BIPL` list adds, each written once per run.
+
+    See: docs/commentary/tes4_export_falloutnv.md#biped-addons
+    """
+    owner_flags = get_int(rec, 'BMDT.BipedFlags')
+    fids = []
+    for src_fid, addon in biped_addons(rec):
+        fid = writer.derive_formid('ARMA_BIPL', (src_fid, owner_flags))
+        if first_addon_write(fid):
+            writer.add_record('ARMA', _build_arma(addon, fid, armo_slots(addon), armor_type,
+                                                  owner=owner_flags))
+        fids.append(fid)
+    return fids
+
+
 def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
                 is_shield: bool = False, beast_race=None,
-                exclude_beast_races: bool = False) -> bytes:
+                exclude_beast_races: bool = False, owner=None) -> bytes:
     """An ARMO's companion ARMA: EDID BOD2 RNAM DNAM MOD2-MOD5 MODL[] [SNDD].
 
-    `beast_race` builds that race's armature (its RNAM, vampire variant and
-    skull-fitted meshes); `exclude_beast_races` drops the beast races from
-    the default one's list, as vanilla does (skyrim_overrides.ARMA_BEAST_RACES).
+    `beast_race` builds that race's armature (RNAM, vampire variant, skull-fitted meshes);
+    `exclude_beast_races` drops the beast races from the default one's list, as vanilla does.
+    `owner` (the owner ARMO's biped flags) marks a `BIPL` addon: it also claims ADDON_SLOT and
+    draws one priority below an ordinary item.
     Only body, hand and foot gear is weight-morphed; boots get a footstep set.
     """
     edid = get_str(rec, 'EditorID', '')
     suffix = '_' + beast_race.capitalize() + 'AA' if beast_race else '_AA'
+    if owner is not None:
+        suffix = f'_{owner:X}' + suffix
+    bod2 = _arma_bod2(rec, tes5_biped, armor_type) | (0 if owner is None else ADDON_SLOT)
     subs = pack_string_subrecord('EDID', edid + suffix)
-    subs += pack_subrecord('BOD2', struct.pack(
-        '<II', _arma_bod2(rec, tes5_biped, armor_type), armor_type))
+    subs += pack_subrecord('BOD2', struct.pack('<II', bod2, armor_type))
     subs += pack_formid_subrecord(
         'RNAM', ARMA_BEAST_RACES[beast_race][0] if beast_race else 0x00000019)
     tes4_biped = get_int(rec, 'BMDT.BipedFlags')
     use_slider = bool(tes4_biped & _TES4_BODY_BITS)
-    subs += _arma_dnam(use_slider, tes5_biped)
+    priority = _arma_priority(tes5_biped) - (owner is not None)
+    subs += _arma_dnam(use_slider, priority)
     subs += _arma_models(rec, beast_race, use_slider)
     subs += _arma_races(beast_race, exclude_beast_races,
                         not beast_race and child_wears(rec))

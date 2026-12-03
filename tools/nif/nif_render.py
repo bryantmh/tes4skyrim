@@ -105,6 +105,11 @@ def _skin_bind(shape, world: dict):
     return binds[0]
 
 
+def _vertex_color_flag(flags2) -> bool:
+    """The vertex-colors bit of a Skyrim (slsf_2) or FO3 (sf_2) second shader flag word."""
+    return bool(getattr(flags2, 'slsf_2_vertex_colors', None) or getattr(flags2, 'sf_2_vertex_colors', 0))
+
+
 def vertex_tint(shape, data, tris: np.ndarray):
     """Per-triangle mean vertex color (rgb 0..1) when the shape's material applies vertex colors, else None.
 
@@ -112,7 +117,7 @@ def vertex_tint(shape, data, tris: np.ndarray):
     """
     if not getattr(data, 'has_vertex_colors', False) or not len(tris):
         return None
-    flags = [p.shader_flags_2.slsf_2_vertex_colors for p in shape_properties(shape) if hasattr(p, 'shader_flags_2')]
+    flags = [_vertex_color_flag(p.shader_flags_2) for p in shape_properties(shape) if hasattr(p, 'shader_flags_2')]
     modes = [p.vertex_mode for p in shape_properties(shape) if isinstance(p, NifFormat.NiVertexColorProperty)]
     if (flags and not any(flags)) or (modes and 0 in modes):
         return None

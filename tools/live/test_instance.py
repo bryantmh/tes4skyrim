@@ -36,7 +36,7 @@ import time
 from asset_convert.lod.esm_scan import plugin_masters
 from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
-from output_layout import record_dir
+from output_layout import BODY_SLOTS_PATCH, record_dir
 from core.chargen_source import candidates
 from core.subprocess_flags import POPEN_FLAGS
 from source_paths import find_game_path
@@ -407,13 +407,23 @@ def hybrid_mods(plugins, mods) -> list:
     return [HYBRID_MOD] if any(is_hybrid(record_dir(EXPORT_ROOT, p)) for p in plugins) else []
 
 
+def body_patch_mods(mods) -> list:
+    """[the body-slot patch] whenever converted mods are linked and it is built; it loads last.
+
+    See: docs/commentary/headless_testing.md#body-slots-patch
+    """
+    if not mods or BODY_SLOTS_PATCH in mods or not os.path.isdir(os.path.join(REPO, 'output', BODY_SLOTS_PATCH)):
+        return []
+    return [BODY_SLOTS_PATCH]
+
+
 def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
     """Links the vanilla game, SKSE, the bridge and each converted mod, and writes the profile."""
     root = steam_dir()
     data = os.path.join(INSTANCE, 'Data')
     enabled = list(plugins)
     linked = set()
-    for mod in list(mods) + hybrid_mods(plugins_of(mods), mods):
+    for mod in list(mods) + hybrid_mods(plugins_of(mods), mods) + body_patch_mods(mods):
         enabled += link_mod(mod, data, linked)
     if mods:
         link_runtime(data, enabled)

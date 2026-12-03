@@ -39,8 +39,11 @@ def _worn_models(rec: dict) -> list:
 
 
 def _wearables(export_dir):
-    """Every ARMO and CLOT record of the export."""
-    for name in ('ARMO.txt', 'CLOT.txt'):
+    """Every ARMO and CLOT record of the export, and every FO3/FNV ARMA (a listed addon's models).
+
+    See: docs/commentary/tes4_export_falloutnv.md#biped-addons
+    """
+    for name in ('ARMO.txt', 'CLOT.txt', 'ARMA.txt'):
         yield from iter_records(Path(export_dir) / name)
 
 
@@ -177,19 +180,15 @@ def build_biped_flags(export_dir) -> dict:
     """
     export_dir = Path(export_dir)
     flags: dict = {}
-    for name in ('ARMO.txt', 'CLOT.txt'):
-        for rec in iter_records(export_dir / name):   # noqa: plugin-path (record/manifest filename)
-            try:
-                bf = int(rec.get('BMDT.BipedFlags', '0') or 0)
-            except ValueError:
-                continue
-            if not bf:
-                continue
-            for key in ('Male.BipedModel.MODL', 'Female.BipedModel.MODL'):
-                mp = rec.get(key, '').strip()
-                if mp:
-                    k = norm_model_path(mp)
-                    flags[k] = flags.get(k, 0) | bf
+    for rec in _wearables(export_dir):
+        try:
+            bf = int(rec.get('BMDT.BipedFlags', '0') or 0)
+        except ValueError:
+            continue
+        if not bf:
+            continue
+        for k in _worn_models(rec):
+            flags[k] = flags.get(k, 0) | bf
     return flags
 
 
@@ -287,6 +286,28 @@ def merge_sibling(plan: dict, sibling: dict) -> None:
             plan[k] = plan.get(k, 0) | v
 
 
+def _want_wearable(rec: dict, want) -> None:
+    """Ask `want` for one wearable record's meshes.
+
+    Worn models get `_0`/`_1` when the slider applies, else the plain mesh, always with WORN and
+    the gender; the ground model is the plain mesh, falling back across genders to the worn one
+    exactly as `convert_ARMO` picks it.
+    """
+    male_biped = rec.get('Male.BipedModel.MODL', '').strip()
+    female_biped = rec.get('Female.BipedModel.MODL', '').strip()
+    male_world = rec.get('Male.WorldModel.MODL', '').strip()
+    female_world = rec.get('Female.WorldModel.MODL', '').strip()
+    try:
+        biped_flags = int(rec.get('BMDT.BipedFlags', '0') or 0)
+    except ValueError:
+        biped_flags = 0
+    worn_flags = WORN | ((W0 | W1) if (biped_flags & _SLIDER_BIPED_MASK) else BASE)
+    want(male_biped, worn_flags | MALE)
+    want(female_biped or male_biped, worn_flags | FEMALE)
+    want(male_world or male_biped or female_world or female_biped, BASE)
+    want(female_world, BASE)
+
+
 def build_plan(export_dir, _seen=None) -> dict:
     """Map mesh-relative NIF path -> bitmask of the variants the plugin uses.
 
@@ -324,33 +345,8 @@ def build_plan(export_dir, _seen=None) -> dict:
             key = norm_model_path(path)
             plan[key] = plan.get(key, 0) | flags
 
-    for name in ('ARMO.txt', 'CLOT.txt'):
-        for rec in iter_records(export_dir / name):   # noqa: plugin-path (record/manifest filename)
-            male_biped = rec.get('Male.BipedModel.MODL', '').strip()
-            female_biped = rec.get('Female.BipedModel.MODL', '').strip()
-            male_world = rec.get('Male.WorldModel.MODL', '').strip()
-            female_world = rec.get('Female.WorldModel.MODL', '').strip()
-            try:
-                biped_flags = int(rec.get('BMDT.BipedFlags', '0') or 0)
-            except ValueError:
-                biped_flags = 0
-
-            # ARMA worn models (MOD2/MOD3): _1 + engine-derived _0 when the
-            # slider is on, otherwise the plain mesh.  WORN rides along on every
-            # biped reference — it is what marks the mesh as body-worn gear, a
-            # fact only the plugin knows (see is_worn).
-            worn_flags = WORN | (
-                (W0 | W1) if (biped_flags & _SLIDER_BIPED_MASK) else BASE)
-            want(male_biped, worn_flags | MALE)
-            want(female_biped or male_biped, worn_flags | FEMALE)
-
-            # ARMO ground models (MOD2/MOD4): always the plain mesh, and the
-            # biped mesh stands in when the record ships no world model.
-            # A female-only wearable has no male field at all, so the fallback
-            # has to reach across genders or its dropped item has no mesh —
-            # this must track convert_ARMO's ground_model expression exactly.
-            want(male_world or male_biped or female_world or female_biped, BASE)
-            want(female_world, BASE)
+    for rec in _wearables(export_dir):
+        _want_wearable(rec, want)
 
     _want_ammo(export_dir, want)
     # Carry the authored slot data alongside, so callers that need to know what

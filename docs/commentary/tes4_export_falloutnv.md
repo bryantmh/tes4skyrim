@@ -749,10 +749,57 @@ the outfit's boots (the Caravaneer Outfit, flags 4, as do 222 of the 380 FNV
 ARMO records). `biped_slot_tables` therefore adds 37-Feet to Upper Body for a
 Fallout source, and `ARMA_BODY_COVERAGE_EXTRA` then brings in Calves.
 
+It adds 49-LowerBody too. The body-slot patch draws the skin's pelvis, thighs
+and calves as their own addon on 49 + 38
+([body slots](asset_convert_armor.md#body-slot-layout)), and an outfit
+claiming 32/34/37/38 left it drawing: with the patch loaded, the Skyrim
+body's loincloth and thighs showed over the seat of the Vault 101 jumpsuit
+(test instance, `Body Slots Patch.esp` last). FO3/FNV has no lower-body slot,
+so nothing authored conflicts with it.
+
 The mesh side keeps a single 32 partition for the whole outfit
 (`wearable_plan_falloutnv.FNV_BIPED_BIT_BODY_PART`): a partition renders
 wherever the ARMA claims its slot, and letting the bone-mass resolver split
 the pants shape between 32 and 37 gains nothing.
+
+## <a id="biped-addons"></a>Biped model lists: gauntlets, backpacks and decals
+
+**Code:** `falloutnv._emit_armo_deltas` (export), `equipment_falloutnv.register_biped_addons` /
+`biped_addons` and `equipment._addon_armas` (import), `wearable_plan._wearables` (meshes).
+
+A FO3/FNV ARMO names extra models through `BIPL` (xEdit `wbBIPL`, a FormID to a
+FLST), whose entries are ARMA records laid out like an ARMO (EDID, OBND, FULL,
+BMDT, the male/female biped and world models, ETYP, DATA, DNAM). That is how an
+outfit gets its gloves: `ArmorPower`'s list holds `PowerArmorDecalBoS` (Body
+AddOn 1), `PowerArmorRightHand` / `PowerArmorLeftHand` (the right and left hand
+bits) and `PowerArmorBackPack` (Backpack). Census: 75 of 237 Fallout 3 ARMO and
+119 of 393 New Vegas ARMO carry a `BIPL`; Fallout 3 has 92 ARMA. The exporter
+wrote neither (an ARMA exported as "Unknown record type"), so every power armor
+showed the Skyrim body's bare hands and a hole in its back where the backpack
+mounts.
+
+Each listed ARMA becomes a Skyrim ARMA on the ARMO's `MODL` list, built like
+the ARMO's own addon from the ARMA's own fields and slots. Two rules make it
+draw beside the outfit:
+
+- An addon draws only when its slots share a bit with its ARMO's
+  ([body slots](asset_convert_armor.md#body-slot-layout)), and the outfit
+  claims only 32/37/49. The ARMO and each listed addon therefore both claim
+  slot 61 (`ADDON_SLOT`). The shared slot must sit ABOVE every addon's own
+  slots, because an addon's model hangs on its lowest slot: the first build
+  shared the outfit's own slots instead, every addon's lowest slot became 32,
+  and on the test instance the whole power armor drew nothing, outfit
+  included. 61 is the only slot above the right hand (59); vanilla puts it on
+  two creature FX skins and no playable item, and no FO3/FNV bit maps to it.
+  The hands, backpack and decal slots stay off the ARMO, so a power armor
+  still equips beside the Pip-Boy glove, and an addon draws one priority
+  below an ordinary item, so a worn glove or the Pip-Boy wins the hand.
+- One record per (listed ARMA, owner's authored biped flags), keyed
+  `derive_formid('ARMA_BIPL', (addon FormID, owner flags))`; six power armors
+  share one set of gauntlets.
+
+The meshes stage reads ARMA records as wearables too, so the gauntlets get the
+weight pair and the partition of their own biped bits.
 
 ## <a id="armor-dr"></a>Armor: DR, value, weight and enchantment
 
