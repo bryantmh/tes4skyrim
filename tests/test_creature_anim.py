@@ -297,7 +297,7 @@ class TestPerPluginProjectNamespace:
                       'build_project_xml'):
             monkeypatch.setattr(hkx_behavior, build, lambda *a, **k: '')
         clip_set = types.SimpleNamespace(clips={}, clip_meta=[],
-                                         cast_release_offset=None)
+                                         cast_release_offset=None, bow_times=None)
         hkx_behavior._write_project_files(
             hkx_behavior.project_layout('rat', 'oblivion'), str(tmp_path),
             clip_set, [], {}, None, [], [])
@@ -710,6 +710,65 @@ class TestCastLane:
         stop_id = order.index('Spell_Stop')
         assert f'<hkparam name="id">{fire_id}</hkparam>' in xml
         assert f'<hkparam name="id">{stop_id}</hkparam>' in xml
+
+
+SKELETON_DIR = os.path.join(REPO, 'export', 'Oblivion.esm', 'meshes',
+                            'creatures', 'skeleton')
+
+
+@pytest.mark.skipif(not os.path.exists(os.path.join(SKELETON_DIR, 'bowattack.kf')),
+                    reason='skeleton export assets missing')
+class TestBowChain:
+    """A bow clip becomes vanilla's draw -> drawn hold -> release chain.
+
+    See: docs/commentary/asset_convert_creature.md#creature-bow-chain
+    """
+
+    def _clips(self):
+        """The skeleton's clips with its bow attack claimed as the bow."""
+        from asset_convert.havok.hkx_behavior import classify_clips
+        clips = classify_clips(SKELETON_DIR)
+        kf = next(a for a in clips['attacks'] if 'bowattack' in a.lower())
+        clips['attacks'].remove(kf)
+        clips['bow'] = kf
+        return clips
+
+    def test_split_is_anchored_on_hold_and_release_keys(self):
+        """Draw ends at the authored Hold key; the arrow leaves at the Release key."""
+        from asset_convert.havok.hkx_anim import (CAST_LOOP_SECONDS, bow_markers,
+                                                  decode_clip, split_bow_clip)
+        clip, _m = decode_clip(self._clips()['bow'], 30.0)
+        keys = bow_markers(clip.text_keys)
+        draw, drawn, release, attach, offset = split_bow_clip(clip)
+        assert abs(draw.duration - keys['hold']) < 0.05
+        assert abs(drawn.duration - CAST_LOOP_SECONDS) < 1e-6
+        assert abs(release.duration - (clip.duration - keys['hold'])) < 0.05
+        assert attach == keys['attach']
+        assert abs(keys['hold'] + offset - keys['release']) < 1e-6
+
+    def test_states_chain_draw_drawn_release(self):
+        """Draw enters on bowAttackStart and ends on bowDrawn; only Drawn loops."""
+        from asset_convert.havok.hkx_behavior import state_defs
+        bow = [(n, loop, enter, end) for n, _k, loop, enter, end in state_defs(self._clips())
+               if n.startswith('Bow_')]
+        assert bow == [('Bow_Draw', False, 'bowAttackStart', 'bowDrawn'),
+                       ('Bow_Drawn', True, None, None),
+                       ('Bow_Release', False, None, 'returnToDefault')]
+
+    def test_graph_speaks_the_engine_bow_handshake(self):
+        """Without BowDraw/BowRelease notifies the engine never leaves attack state 9."""
+        from asset_convert.havok.hkx_behavior import build_behavior_xml
+        xml = build_behavior_xml('TES4SkeletonBehavior', self._clips())
+        for evt in ('bowAttackStart', 'attackRelease', 'bowDrawn', 'BowDraw',
+                    'BowRelease', 'arrowAttach', 'arrowRelease', 'bowReset'):
+            assert evt in xml, evt
+
+
+def test_morrowind_hand_bones_attach_as_skyrim_hand_nodes():
+    """Morrowind's Weapon Bone / Shield Bone carry Skyrim's WEAPON / SHIELD attach names."""
+    from asset_convert.havok.hkx_skeleton import ATTACH_RENAMES
+    assert ATTACH_RENAMES['Weapon Bone'] == 'WEAPON'
+    assert ATTACH_RENAMES['Shield Bone'] == 'SHIELD'
 
 
 # ---------------------------------------------------------------------------

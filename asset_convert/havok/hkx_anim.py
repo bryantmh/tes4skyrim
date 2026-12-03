@@ -414,19 +414,12 @@ CAST_PRE_RELEASE = 0.25
 def split_cast_clip(clip, hit_time: float = None):
     """One Oblivion cast .kf -> (In, Loop, Out, release_offset).
 
-    Oblivion authors a cast as ONE clip; Skyrim expresses it as three states
-    (charge / hold / release): the engine enters the chain by sending
-    Spell_FireForget_LH/RH, the In charges into the hold, the Loop parks on
-    the charged pose until the engine commits (Spell_Release), and the Out
-    plays the release gesture — its MLh_SpellFire_Event trigger at
-    `release_offset` is what actually fires the spell (the exact analogue of
-    HitFrame for a melee swing; vanilla layout verbatim).
-
-    The release moment is the clip's authored 'Hit' text key — the same key
-    melee clips use for HitFrame, present in all 69 Oblivion cast clips
-    (measured) — so nothing here is a guessed fraction. The cut point sits
-    CAST_PRE_RELEASE before it (vanilla's Out opens with ~0.23s of wind-up),
-    so the Loop holds the charged pose and the Out carries the throw.
+    The In charges, the Loop holds the charged pose until the engine sends
+    Spell_Release, and the Out's spell fires `release_offset` into it. The
+    release is the clip's authored 'Hit' key (all 69 Oblivion cast clips
+    carry one); the cut sits CAST_PRE_RELEASE before it, as vanilla's Out
+    opens with a short wind-up.
+    See: docs/commentary/asset_convert_creature.md#7-spellcasting-the-magic-handshake-implemented-2026-08-21
     """
     dur = float(clip.duration)
     if hit_time is None:
@@ -438,14 +431,48 @@ def split_cast_clip(clip, hit_time: float = None):
     release_offset = hit_time - cut
 
     in_clip = slice_clip(clip, 0.0, cut, f'{clip.name}_In')
-    # hold the CHARGED pose — the last frame before the release gesture
-    loop_clip = slice_clip(clip, cut, cut + CAST_LOOP_SECONDS,
-                           f'{clip.name}_Loop', hold=True)
-    loop_clip.duration = CAST_LOOP_SECONDS
-    loop_clip.times = loop_clip.times * 0 + np.array(
-        [0.0, CAST_LOOP_SECONDS], dtype=loop_clip.times.dtype)
+    loop_clip = held_pose(clip, cut, CAST_LOOP_SECONDS, f'{clip.name}_Loop')
     out_clip = slice_clip(clip, cut, dur, f'{clip.name}_Out')
     return in_clip, loop_clip, out_clip, release_offset
+
+
+def held_pose(clip, t: float, seconds: float, name: str):
+    """A `seconds`-long clip holding `clip`'s pose at `t`."""
+    held = slice_clip(clip, t, t + seconds, name, hold=True)
+    held.duration = seconds
+    held.times = np.array([0.0, seconds], dtype=held.times.dtype)
+    return held
+
+
+#: Oblivion bow-clip text keys: the arrow nocked, the full draw, the shot.
+BOW_KEYS = ('attach', 'hold', 'release')
+
+
+def bow_markers(text_keys) -> dict:
+    """{'attach'|'hold'|'release': time} from a clip's text keys; a bow clip has hold and release."""
+    out = {}
+    for t, value in text_keys or ():
+        for key in str(value).splitlines():
+            name = key.strip().lower()
+            if name in BOW_KEYS and name not in out:
+                out[name] = float(t)
+    return out
+
+
+def split_bow_clip(clip):
+    """One bow clip -> (Draw, Drawn, Release, attach_time, release_offset).
+
+    The Draw runs to the authored Hold key, the Drawn holds that pose until
+    the engine sends attackRelease, and the Release plays on from Hold, its
+    arrow leaving `release_offset` in, at the authored Release key.
+    """
+    keys = bow_markers(clip.text_keys)
+    hold, dur = keys['hold'], float(clip.duration)
+    draw = slice_clip(clip, 0.0, hold, f'{clip.name}_draw')
+    drawn = held_pose(clip, hold, CAST_LOOP_SECONDS, f'{clip.name}_drawn')
+    release = slice_clip(clip, hold, dur, f'{clip.name}_release')
+    return (draw, drawn, release, min(keys.get('attach', 0.0), hold),
+            max(keys['release'] - hold, 0.0))
 
 
 def _resample_track(times, new_times, arr, is_quat: bool):

@@ -227,6 +227,46 @@ def _build_cast_idles(writer, base: str, dnam: str, hand: str) -> None:
           ctda=_ctda(_FN_GET_EQUIPPED_ITEM_TYPE, 9.0, src))
 
 
+#: Vanilla DraugrBowAttackRight's condition, verbatim: GetEquippedItemType(Left) == 7, a bow.
+_BOW_EQUIPPED_CTDA = bytes.fromhex(
+    '00988C000000E04055022B3200000000000000000000000000000000FFFFFFFF')
+#: Vanilla DraugrRightAttackRelease's conditions, verbatim: GetAttackState == 1 OR GetWeaponAnimType == 7.
+_BOW_RELEASE_CTDAS = [bytes.fromhex(
+    '01A58B000000803F3E02991200000000000000000000000000000000FFFFFFFF'),
+    bytes.fromhex(
+    '00A58B000000E0406C00991200000000000000000000000000000000FFFFFFFF')]
+
+#: (action, root suffix, cast leaf under that root, bow leaf, event, root DATA, leaf DATA, leaf CTDA).
+_BOW_BRANCHES = (
+    ('ActionRightAttack', 'RightAttackRoot', 'RightAttackMagic', 'BowAttack',
+     'bowAttackStart', '000000100000', '000000110000', _BOW_EQUIPPED_CTDA),
+    ('ActionRightRelease', 'RightReleaseRoot', 'RightRelease', 'BowRelease',
+     'attackRelease', '000000000000', '000000630000', _BOW_RELEASE_CTDAS),
+)
+
+
+def _build_bow_idles(writer, base: str, dnam: str, cast_right: bool) -> None:
+    """The bow action tree, routed as vanilla's draugr routes it.
+
+      ActionRightAttack  -> root -> leaf ENAM bowAttackStart (bow equipped)
+      ActionRightRelease -> root -> leaf ENAM attackRelease
+
+    A graph has one root per action, so a right-hand cast tree's roots
+    (`cast_right`) take the bow leaves as later siblings of its own.
+    """
+    for (action, root_sfx, cast_sfx, leaf_sfx, evt, root_data, leaf_data,
+         ctda) in _BOW_BRANCHES:
+        if cast_right:
+            root = writer.derive_formid('CREA_IDLE', f'{base}{root_sfx}')
+            previous = writer.derive_formid('CREA_IDLE', f'{base}{cast_sfx}')
+        else:
+            root = _idle(writer, f'{base}{root_sfx}', dnam, '',
+                         _ACTIONS[action], 0, bytes.fromhex(root_data))
+            previous = 0
+        _idle(writer, f'{base}{leaf_sfx}', dnam, evt, root, previous,
+              bytes.fromhex(leaf_data), ctda=ctda)
+
+
 def _build_block_idles(writer, base: str, dnam: str) -> None:
     """The block action tree — the ENGINE side of creature blocking, copied
     from the vanilla frost atronach (the unarmed-blocker layout):
@@ -340,6 +380,8 @@ def build_creature_idles(writer, folder: str, proj: dict) -> None:
                           'Right' if has_block else 'Left')
     if has_block:
         _build_block_idles(writer, base, dnam)
+    if proj.get('has_bow'):
+        _build_bow_idles(writer, base, dnam, has_cast and has_block)
 
     # Aware vocal: the entry point for the graph's AwareVocal state (CSDT
     # Aware slot). ActionIdleWarn fires during an aggro warning — the exact

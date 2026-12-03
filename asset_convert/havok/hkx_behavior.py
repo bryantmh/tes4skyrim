@@ -37,6 +37,7 @@ from asset_convert.game_paths import current_namespace, find_nocase
 from asset_convert.havok.behavior_clips import (
     CAST_PHASES,
     backward_blend_plan,
+    bow_anim_stems,
     build_attack_events,
     cast_anim_stems,
     cast_phase_defs,
@@ -69,6 +70,7 @@ from asset_convert.havok.behavior_vocabulary import (
 from asset_convert.havok.behavior_actions import (
     begin_cast_modifier,
     build_block,
+    build_bow,
     build_cast,
     build_swim,
     combat_idle_generator,
@@ -89,7 +91,9 @@ from asset_convert.havok.hkx_anim import (
     event_annotations,
     parse_kf_events,
     speed_bake_factor,
+    bow_markers,
     speed_bake_targets,
+    split_bow_clip,
     split_cast_clip,
     timescale_clip,
     write_clip_hkx,
@@ -278,6 +282,7 @@ def _action_layer(gb, behavior_name, clips, hit_times, speeds, movement_types,
     equip_dispatch = add_equips(gb, root, clips, hit_times)
     root.extend(*build_cast(gb, cast_defs, clips, hit_times, root.next_id))
     root.extend(*build_block(gb, clips, root.next_id))
+    root.extend(*build_bow(gb, clips, hit_times, attack_ml, root.next_id))
     add_vocal_idles(gb, root, clips, hit_times, vocal_states)
     eems = [equip_dispatch_modifier(gb, equip_dispatch),
             begin_cast_modifier(gb, cast_defs),
@@ -586,6 +591,7 @@ class _ClipSet:
         self.clip_meta, self.motions, self.failures = [], {}, []
         self.cast_stem_map = cast_anim_stems(clips)
         self.cast_release_offset = None
+        self.bow_times = None
 
     def _convert_list(self) -> list:
         """Every state's (name, kf, looping, enter, end) row plus the run gait clips."""
@@ -619,6 +625,25 @@ class _ClipSet:
             ph_stem = self.cast_stem_map.get(f'Mag_FF_{ph}')
             if ph_stem:
                 self.decoded[ph_stem] = (part, None)
+
+    def _claim_bow(self) -> None:
+        """Move the first attack clip carrying the bow's Hold and Release keys into clips['bow']."""
+        for kf in list(self.clips['attacks']):
+            src_stem = clip_state_name(kf)
+            self._decode_source(src_stem, kf)
+            clip = self.decoded.get(src_stem, (None, None))[0]
+            keys = bow_markers(clip.text_keys) if clip else {}
+            if 'hold' in keys and 'release' in keys:
+                self.clips['attacks'].remove(kf)
+                self.clips['bow'] = kf
+                return
+
+    def _split_bow(self, clip) -> None:
+        """Decode the bow Draw/Drawn/Release slices under their own stems, without root motion."""
+        *parts, attach_t, release_t = split_bow_clip(clip)
+        self.bow_times = (attach_t, release_t)
+        for stem, part in zip(bow_anim_stems(self.clips).values(), parts):
+            self.decoded[stem] = (part, None)
 
     def _meta(self, st_name: str, stem: str, clip, looping: bool, end_evt,
               is_attack: bool) -> dict:
@@ -661,10 +686,12 @@ class _ClipSet:
         own per-phase stem.  The cast Out's release trigger is mirrored into
         animationdata the way vanilla atronachflame.txt ships it.
         """
+        self._claim_bow()
         attack_kfs = set(self.clips['attacks'])
+        bow_stems = bow_anim_stems(self.clips)
         for st_name, kf, looping, _enter, end_evt in self._convert_list():
             src_stem = clip_state_name(kf)
-            stem = self.cast_stem_map.get(st_name, src_stem)
+            stem = {**self.cast_stem_map, **bow_stems}.get(st_name, src_stem)
             self._decode_source(src_stem, kf)
             if src_stem in self.decode_failed:
                 self.failures.append((kf, self.decode_failed[src_stem]))
@@ -674,11 +701,24 @@ class _ClipSet:
             clip, motion = self.decoded[src_stem]
             if st_name in self.cast_stem_map and stem not in self.decoded:
                 self._split_cast(clip)
+            if st_name in bow_stems and stem not in self.decoded:
+                self._split_bow(clip)
             if stem in self.decoded:
                 clip, motion = self.decoded[stem]
             self.clip_meta.append(self._meta(st_name, stem, clip, looping,
                                              end_evt, kf in attack_kfs))
             self._keep_motion(stem, clip, motion)
+        self._mirror_release_events()
+
+    def _mirror_release_events(self) -> None:
+        """The cast's spell-fire and the bow's arrow events, mirrored into animationdata."""
+        bow = {}
+        if self.bow_times is not None:
+            bow = {'Bow_Draw': [(self.bow_times[0], 'arrowAttach')],
+                   'Bow_Release': [(self.bow_times[1], 'arrowRelease')]}
+        for c in self.clip_meta:
+            if c['name'] in bow:
+                c['events'] = bow[c['name']]
         if self.cast_release_offset is not None:
             for c in self.clip_meta:
                 if c['name'] == 'Mag_FF_Out':
@@ -869,6 +909,8 @@ def _write_project_files(layout: dict, proj_dir: str, cs: _ClipSet,
     hit_times = {c['name']: c['hits'] for c in cs.clip_meta if c['hits']}
     if cs.cast_release_offset is not None:
         hit_times['Mag_FF_Out'] = [cs.cast_release_offset]
+    if cs.bow_times is not None:
+        hit_times['Bow_Draw'], hit_times['Bow_Release'] = ([t] for t in cs.bow_times)
     _write_and_compile(
         build_behavior_xml(behavior_name, clips, hit_times=hit_times,
                            movement_types=move_types, speeds=speeds,
@@ -920,6 +962,7 @@ def _manifest(name: str, namespace: str, layout: dict, cs: _ClipSet,
         'anim_dir': layout['anim_dir'], 'clips': cs.clip_meta,
         'attacks': [[e, s] for e, s in attack_states if s in converted],
         'has_cast': 'Mag_FF_Out' in converted,
+        'has_bow': 'Bow_Release' in converted,
         'has_block': 'Block' in converted,
         'movement_types': move_types, 'speeds': speeds,
         'has_ragdoll': bool(ragdoll),

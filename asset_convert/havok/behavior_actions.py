@@ -15,6 +15,7 @@ See: docs/commentary/asset_convert_creature.md#7c-swimming-implemented-2026-08-2
 """
 
 from asset_convert.havok.behavior_clips import (
+    bow_phase_defs,
     cast_anim_stems,
     swim_blend_plan,
 )
@@ -287,6 +288,61 @@ def build_block(gb, clips, state_id):
         states.append(_block_hit_state(gb, blk, ml, hit_id, block_id))
         wilds.append((eid['blockHitStart'], hit_id, F_WILD))
     return states, wilds
+
+
+# ---------------------------------------------------------------------------
+# Bow
+# ---------------------------------------------------------------------------
+
+def _timed_triggers(gb, timed, end_event):
+    """A clip trigger array: `(time, event)` pairs, then `end_event` at the clip's end."""
+    items = [TRIGGER_TMPL.format(time=t, event_id=gb.eid[e], rel='false')
+             for t, e in timed]
+    items.append(TRIGGER_TMPL.format(time=0.0, event_id=gb.eid[end_event],
+                                     rel='true'))
+    ta = gb.add('hkbClipTriggerArray')
+    ta.param_raw('triggers', '\n'.join(items), numelements=len(items))
+    return ta.ref
+
+
+def build_bow(gb, clips, hit_times, attack_ml, state_id):
+    """BowAttackState: the vanilla Falmer bow chain, entered on the engine's bowAttackStart.
+
+    The draw announces BowDraw, fires arrowAttach and ends on bowDrawn; the
+    drawn pose holds until attackRelease; the release announces BowRelease
+    and fires arrowRelease, which shoots. Leaving the chain sends bowReset,
+    attackStop and arrowDetach, as falmerbehavior's Bow_Attack_State does.
+    """
+    defs = {st: (kf, stem) for st, kf, _p, stem in bow_phase_defs(clips)}
+    if not defs:
+        return [], []
+    eid = gb.eid
+    attach = (hit_times.get('Bow_Draw') or [0.0])[0]
+    release = (hit_times.get('Bow_Release') or [0.0])[0]
+    draw = gb.clip('Bow_Draw', defs['Bow_Draw'][0], False,
+                   _timed_triggers(gb, [(attach, 'arrowAttach')], 'bowDrawn'),
+                   anim=defs['Bow_Draw'][1])
+    drawn = gb.clip('Bow_Drawn', defs['Bow_Drawn'][0], True,
+                    anim=defs['Bow_Drawn'][1])
+    shot = gb.clip('Bow_Release', defs['Bow_Release'][0], False,
+                   _timed_triggers(gb, [(release, 'arrowRelease')],
+                                   'returnToDefault'),
+                   anim=defs['Bow_Release'][1])
+    states = [gb.state(0, 'Bow_DrawState', draw.ref,
+                       transitions=[(eid['bowDrawn'], 1, F_LOCAL)],
+                       enter_events=['BowDraw']),
+              gb.state(1, 'Bow_DrawnState', drawn.ref),
+              gb.state(2, 'Bow_ReleaseState', shot.ref,
+                       enter_events=['BowRelease'])]
+    wild = gb.trans_array([(eid['attackRelease'], 2, F_WILD)])
+    sm = gb.state_machine('Bow_Behavior', states, start_id=0,
+                          wildcard_ref=wild.ref)
+    mg = _modifier_generator(gb, 'Bow_MG', attack_ml.ref, sm.ref)
+    state = gb.state(state_id, 'BowAttackState', mg.ref,
+                     transitions=[(eid['returnToDefault'], 0, F_LOCAL)],
+                     exit_events=['bowReset', 'attackStop', 'arrowDetach'],
+                     root=True)
+    return [state], [(eid['bowAttackStart'], state_id, F_WILD)]
 
 
 # ---------------------------------------------------------------------------

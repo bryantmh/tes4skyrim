@@ -59,7 +59,8 @@ apply_patches()
 from asset_convert.havok.ragdoll_math import (OB_TO_GAME, bone_worlds,
                                               capsule_inertia,
                                               mat_row_to_quat,
-                                              quat_to_mat_row, unit, v4)
+                                              quat_to_mat_row, unit, v4,
+                                              widen_limits)
 from asset_convert.havok.hkx_xml import fmt_vec
 from asset_convert.havok import hkx_xml
 from asset_convert.havok.ragdoll_bone_words import (AXIAL_WORDS, bone_words,
@@ -184,55 +185,6 @@ def _descriptor(constraint):
         if t == 1:
             return 'hinge', sub.hinge
     return None, None
-
-
-# --- bind-pose limit legalization ------------------------------------------
-# Oblivion authors many joints whose limit window EXCLUDES the bind pose
-_BIND_EPS = 0.009        # ~0.5 deg margin inside the widened boundary
-
-
-def _bind_twist(axis, ref_a, ref_b):
-    """Signed rotation of ref_a relative to ref_b about axis (world)."""
-    axis = np.asarray(axis, dtype=float)
-    axis = axis / (np.linalg.norm(axis) or 1.0)
-
-    def _proj(v):
-        p = v - axis * float(np.dot(v, axis))
-        n = np.linalg.norm(p)
-        return p / n if n else p
-
-    pa, pb = _proj(np.asarray(ref_a, float)), _proj(np.asarray(ref_b, float))
-    return math.atan2(float(np.dot(np.cross(pb, pa), axis)),
-                      float(np.dot(pa, pb)))
-
-
-def _world_angle(a, b):
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    a = a / (np.linalg.norm(a) or 1.0)
-    b = b / (np.linalg.norm(b) or 1.0)
-    return math.acos(max(-1.0, min(1.0, float(np.dot(a, b)))))
-
-
-def _legalize_limits(kind, info, R_cw, R_pw):
-    """Widen the constraint's limit windows so the bind pose is inside them
-    (see block comment above).  rows/limits are mutated in place."""
-    wa = [np.asarray(r, float) @ R_cw for r in info['rows_a']]
-    wb = [np.asarray(r, float) @ R_pw for r in info['rows_b']]
-    if kind == 'ragdoll':
-        cone = _world_angle(wa[0], wb[0])
-        dot = float(np.dot(wa[0] / (np.linalg.norm(wa[0]) or 1.0),
-                           wb[1] / (np.linalg.norm(wb[1]) or 1.0)))
-        plane = math.asin(max(-1.0, min(1.0, dot)))
-        twist = _bind_twist(wa[0] + wb[0], wa[1], wb[1])
-        info['cone'] = max(info['cone'], cone + _BIND_EPS)
-        info['plane_min'] = min(info['plane_min'], plane - _BIND_EPS)
-        info['plane_max'] = max(info['plane_max'], plane + _BIND_EPS)
-        info['twist_min'] = min(info['twist_min'], twist - _BIND_EPS)
-        info['twist_max'] = max(info['twist_max'], twist + _BIND_EPS)
-    else:
-        ang = _bind_twist(wa[0] + wb[0], wa[1], wb[1])
-        info['min'] = min(info['min'], ang - _BIND_EPS)
-        info['max'] = max(info['max'], ang + _BIND_EPS)
 
 
 # --- vanilla rock-joint template (atronachstorm skeleton.nif census: every
@@ -626,7 +578,7 @@ def extract_ragdoll(skeleton_nif_path: str, bones: list):
             info = swap_joint_ends(kind, _joint_info(kind, d, pid, cid, _to_bone))
         else:
             info = _joint_info(kind, d, cid, pid, _to_bone)
-        _legalize_limits(kind, info, plan['worlds'][cid][0],
+        widen_limits(kind, info, plan['worlds'][cid][0],
                          plan['worlds'][pid][0])
         parent_of[id(n)] = pnode
         con_of[id(n)] = (kind, info)

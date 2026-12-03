@@ -24,6 +24,7 @@ See: docs/commentary/asset_convert_creature.md#5-key-technical-facts-verified-fr
 
 from asset_convert.game_paths import current_namespace
 from asset_convert.havok.behavior_clips import (
+    bow_phase_defs,
     build_attack_events,
     cast_phase_defs,
 )
@@ -90,6 +91,11 @@ MAGIC_EVENTS = [
 #: Added when a guard clip exists.
 BLOCK_EVENTS = ['blockStart', 'blockStop', 'blockHitStart', 'blockHitStop']
 
+#: The engine's bow handshake: bowAttackStart and attackRelease come in, the rest go out.
+BOW_EVENTS = ['bowAttackStart', 'bowDrawn', 'attackRelease', 'arrowAttach',
+              'arrowRelease', 'BowDraw', 'BowRelease', 'bowReset',
+              'arrowDetach']
+
 
 # ---------------------------------------------------------------------------
 # Table builders
@@ -122,6 +128,8 @@ def graph_events(clips, vocal_states=None, sound_events=None, getup=False):
         events += MAGIC_EVENTS
     if clips.get('block', {}).get('idle'):
         events += BLOCK_EVENTS
+    if bow_phase_defs(clips):
+        events += BOW_EVENTS
     events += [evt for _s, evt, _a in (vocal_states or [])]
     events += [e for e in dict.fromkeys(sound_events or [])
                if e not in events]

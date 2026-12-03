@@ -38,6 +38,16 @@ def test_weapon_group_is_cut_into_equip_and_attack_clips():
     assert chop['hit'] == 2.8
 
 
+def test_bow_shoot_carries_attach_hold_and_release():
+    """The bow's shoot segment keeps Morrowind's attach, max-attack and release moments as Oblivion's bow keys."""
+    events = {'shoot start': 1.0, 'shoot attach': 1.3, 'shoot max attack': 1.8,
+              'shoot min hit': 1.85, 'shoot release': 1.9, 'shoot follow stop': 2.4}
+    plan = split._plan({'bowandarrow': events}, known_only=True)
+    span, shoot = plan['bowattackshoot']
+    assert span == (1.0, 2.4, False)
+    assert (shoot['attach'], shoot['hold'], shoot['release']) == (1.3, 1.8, 1.9)
+
+
 def test_spellcast_segments_hit_at_release():
     """Each spellcast delivery becomes a cast clip hitting at its release."""
     events = {'target start': 5.0, 'target release': 5.9, 'target stop': 7.0,

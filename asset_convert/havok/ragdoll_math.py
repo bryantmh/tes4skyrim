@@ -20,13 +20,14 @@ OB_TO_GAME = 7.0
 
 
 def quat_to_mat_row(q):
-    """xyzw quat -> row-convention 3x3 (inverse of mat33_to_quat_xyzw)."""
-    x, y, z, w = q
-    return np.array([
+    """xyzw quat -> row-convention 3x3 (inverse of mat33_to_quat_xyzw); (..., 4) gives (..., 3, 3)."""
+    x, y, z, w = np.moveaxis(np.asarray(q, dtype=float), -1, 0)
+    m = np.array([
         [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)],
         [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)],
         [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)],
     ])
+    return np.moveaxis(m, (0, 1), (-2, -1))
 
 
 def mat_row_to_quat(m):
@@ -78,6 +79,54 @@ def bone_worlds(bones):
             Rp, tp = worlds[b.parent]
             worlds.append((R @ Rp, t @ Rp + tp))
     return worlds
+
+
+#: Margin (about 0.5 deg) a widened limit window keeps beyond the pose it must contain.
+LIMIT_EPS = 0.009
+
+
+def _signed_twist(axis, ref_a, ref_b):
+    """Per-row signed rotation of ref_a from ref_b about axis; (N, 3) arrays in."""
+    axis = axis / np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-12)
+
+    def _proj(v):
+        """`v` projected off `axis` and normalized, row by row."""
+        p = v - axis * np.sum(v * axis, axis=1, keepdims=True)
+        return p / np.maximum(np.linalg.norm(p, axis=1, keepdims=True), 1e-12)
+
+    pa, pb = _proj(ref_a), _proj(ref_b)
+    return np.arctan2(np.sum(np.cross(pb, pa) * axis, axis=1),
+                      np.sum(pa * pb, axis=1))
+
+
+def widen_limits(kind, info, R_cw, R_pw):
+    """Widen a joint's limit windows (never shift them) to contain every pose given.
+
+    `info` holds bone-space `rows_a`/`rows_b` (twist, plane, cross) and the
+    limits, mutated in place. `R_cw`/`R_pw` are the child and parent bone
+    world rotations, one 3x3 or a (N, 3, 3) stack of poses.
+    See: docs/commentary/asset_convert_creature.md#bind-pose-limit-legalization
+    """
+    R_cw, R_pw = np.asarray(R_cw, float), np.asarray(R_pw, float)
+    if R_cw.ndim == 2:
+        R_cw, R_pw = R_cw[None], R_pw[None]
+    wa = [np.einsum('j,njk->nk', np.asarray(r, float), R_cw) for r in info['rows_a']]
+    wb = [np.einsum('j,njk->nk', np.asarray(r, float), R_pw) for r in info['rows_b']]
+    a0 = wa[0] / np.maximum(np.linalg.norm(wa[0], axis=1, keepdims=True), 1e-12)
+    twist = _signed_twist(wa[0] + wb[0], wa[1], wb[1])
+    if kind != 'ragdoll':
+        info['min'] = min(info['min'], float(twist.min()) - LIMIT_EPS)
+        info['max'] = max(info['max'], float(twist.max()) + LIMIT_EPS)
+        return
+    b0 = wb[0] / np.maximum(np.linalg.norm(wb[0], axis=1, keepdims=True), 1e-12)
+    b1 = wb[1] / np.maximum(np.linalg.norm(wb[1], axis=1, keepdims=True), 1e-12)
+    cone = np.arccos(np.clip(np.sum(a0 * b0, axis=1), -1.0, 1.0))
+    plane = np.arcsin(np.clip(np.sum(a0 * b1, axis=1), -1.0, 1.0))
+    info['cone'] = max(info['cone'], float(cone.max()) + LIMIT_EPS)
+    info['plane_min'] = min(info['plane_min'], float(plane.min()) - LIMIT_EPS)
+    info['plane_max'] = max(info['plane_max'], float(plane.max()) + LIMIT_EPS)
+    info['twist_min'] = min(info['twist_min'], float(twist.min()) - LIMIT_EPS)
+    info['twist_max'] = max(info['twist_max'], float(twist.max()) + LIMIT_EPS)
 
 
 def unit(v):

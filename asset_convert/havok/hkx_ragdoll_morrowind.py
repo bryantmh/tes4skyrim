@@ -9,6 +9,7 @@ ragdoll and the shipped skeleton.nif -- run their Oblivion path unchanged.
 See: docs/commentary/asset_convert_creature.md#morrowind-synthetic-ragdolls
 """
 
+import functools
 import glob
 import os
 
@@ -16,9 +17,11 @@ import numpy as np
 from pyffi.formats.nif import NifFormat
 
 from asset_convert.havok.hkx_skeleton import find_skeleton_root
+from asset_convert.havok.kf_decode import decode_kf
 from asset_convert.havok.ragdoll_bone_words import is_loose_bone
-from asset_convert.havok.ragdoll_math import (OB_TO_GAME, capsule_inertia,
-                                              mat_row_to_quat)
+from asset_convert.havok.ragdoll_math import (LIMIT_EPS, OB_TO_GAME,
+                                              capsule_inertia, mat_row_to_quat,
+                                              quat_to_mat_row)
 
 #: Newest NIF version that predates Havok (Morrowind's 4.0.0.2).
 _PRE_HAVOK_VERSION = 0x04000002
@@ -29,14 +32,21 @@ _RADIUS_MIN_OF_RIG = 0.0084
 _RADIUS_MAX_OF_RIG = 0.047
 #: Source mass per cubic game unit: authored Morroblivion median.
 _DENSITY = 0.0066
-#: Lightest body as a fraction of the mean, keeping joint mass ratios solvable.
-_MASS_MIN_OF_MEAN = 0.1
+#: Mass kept per joint away from the root, and heaviest over lightest body: authored Morroblivion medians, 5 rigs.
+_MASS_DECAY = 0.76
+_MASS_RATIO_MAX = 20.0
 #: Total SOURCE mass band: vanilla wolf 29 .. dragon 4852, times OB_TO_GAME.
 _MASS_TOTAL_BAND = (29.0 * OB_TO_GAME, 4852.0 * OB_TO_GAME)
 #: Joint limits in radians: authored Morroblivion medians over 117 joints.
 _JOINT_CONE = 0.262
 _JOINT_PLANE = 0.407
 _JOINT_TWIST = 0.017
+#: Off-axis spread (second over first singular value) below which the clips turn a joint as a hinge.
+_HINGE_SPREAD = 0.01
+#: Widest hinge half-range, radians.
+_HINGE_MAX = np.radians(150.0)
+#: Longest chain of bodies that counts as a digit when three or more fan out of one body.
+_DIGIT_CHAIN = 2
 #: bhkRigidBody fields every authored Morroblivion ragdoll body carries.
 _AUTHORED_BODY = (
     ('collision_response', 1), ('process_contact_callback_delay', 65535),
@@ -77,9 +87,7 @@ def _walk(root) -> list:
 
     def visit(node, parent, R_p, t_p):
         """Record `node`'s world transform, then recurse into NiNode children."""
-        m = node.rotation
-        R = np.array([[m.m_11, m.m_12, m.m_13], [m.m_21, m.m_22, m.m_23],
-                      [m.m_31, m.m_32, m.m_33]], dtype=float) @ R_p
+        R = _local_rotation(node) @ R_p
         t = np.array([node.translation.x, node.translation.y,
                       node.translation.z], dtype=float) @ R_p + t_p
         index = len(out)
@@ -119,6 +127,38 @@ def _body_bones(walked: list, skinned: set) -> set:
     return {trunk} | fleshy
 
 
+def _drop_digits(walked: list, keep: set) -> set:
+    """`keep` without digits: where three or more short chains fan out of a limb's end, only the first chain's first body stays.
+
+    Authored rigs give a hand or foot at most one finger or toe body. A
+    limb's end is two or more joints from the root, so legs fanning out of a
+    trunk stay.
+    See: docs/commentary/asset_convert_creature.md#morrowind-synthetic-ragdolls
+    """
+    kids, up = {}, {}
+    for i in sorted(keep):
+        parent = walked[i][1]
+        while parent >= 0 and parent not in keep:
+            parent = walked[parent][1]
+        up[i] = parent
+        kids.setdefault(parent, []).append(i)
+
+    def chain(i):
+        """The bodies of the unbranched chain from `i` down, or None when it branches."""
+        out = [i]
+        while len(kids.get(out[-1], ())) == 1:
+            out.append(kids[out[-1]][0])
+        return None if kids.get(out[-1]) else out
+
+    drop = set()
+    for parent, members in kids.items():
+        chains = [chain(c) for c in members]
+        limb_end = parent >= 0 and up[parent] >= 0 and up[up[parent]] >= 0
+        if limb_end and len(members) >= 3 and all(c and len(c) <= _DIGIT_CHAIN for c in chains):
+            drop.update(i for c in chains for i in c if i != members[0])
+    return keep - drop
+
+
 def _segments(walked: list, keep: set) -> dict:
     """{index: bone-local segment end} toward the mean of its body children."""
     ends = {}
@@ -130,13 +170,81 @@ def _segments(walked: list, keep: set) -> dict:
             for i, v in ends.items()}
 
 
-def _make_body(node, R, t, end, extent: float):
-    """A bhkBlendCollisionObject on `node`, in Oblivion's authored conventions."""
+def _capsule(end, extent: float) -> tuple:
+    """(bone-local segment end, radius) of one body's capsule, from its segment toward its body children."""
     r_min, r_max = _RADIUS_MIN_OF_RIG * extent, _RADIUS_MAX_OF_RIG * extent
     length = float(np.linalg.norm(end)) if end is not None else 0.0
     if length < 2.0 * r_min:
         end, length = np.array([0.0, 0.0, 2.0 * r_min]), 2.0 * r_min
-    radius = float(np.clip(length * _RADIUS_OF_LENGTH, r_min, r_max))
+    return end, float(np.clip(length * _RADIUS_OF_LENGTH, r_min, r_max))
+
+
+def _plan_capsules(walked: list, keep: set, extent: float) -> dict:
+    """{index: (end, radius)} for the bodies that survive separation.
+
+    Bodies the ragdoll lets collide must not overlap at rest, as no authored
+    rig's do: a resting overlap pushes the pair apart for as long as the
+    corpse simulates. Each such pair is thinned until it clears; a body that
+    would fall below half the rig's minimum radius is dropped instead, and
+    its children join the next body up.
+    See: docs/commentary/asset_convert_creature.md#morrowind-synthetic-ragdolls
+    """
+    keep = set(keep)
+    while True:
+        ends = _segments(walked, keep)
+        caps = {i: _capsule(ends.get(i), extent) for i in keep}
+        drop = _separate(walked, caps, 0.5 * _RADIUS_MIN_OF_RIG * extent)
+        if drop is None:
+            return caps
+        keep.discard(drop)
+
+
+def _separate(walked: list, caps: dict, floor: float):
+    """Thin overlapping colliding capsules in place; the index to drop when thinning cannot clear one, else None."""
+    order = sorted(caps)
+    joined = {(i, _joint_parent(walked, set(order[:k]), i))
+              for k, i in enumerate(order)}
+    segs = {i: (walked[i][3], end @ walked[i][2] + walked[i][3])
+            for i, (end, _r) in caps.items()}
+    for a, b in ((a, b) for k, a in enumerate(order) for b in order[k + 1:]):
+        if (b, a) in joined:
+            continue
+        reach = _segment_distance(*segs[a], *segs[b])
+        if caps[a][1] + caps[b][1] <= reach:
+            continue
+        scale = 0.95 * reach / (caps[a][1] + caps[b][1])
+        if min(caps[a][1], caps[b][1]) * scale < floor:
+            droppable = [i for i in (a, b) if i != order[0]]
+            return min(droppable, key=lambda i: _volume(*caps[i]))
+        caps[a] = (caps[a][0], caps[a][1] * scale)
+        caps[b] = (caps[b][0], caps[b][1] * scale)
+    return None
+
+
+def _volume(end, radius: float) -> float:
+    """A capsule's volume."""
+    return np.pi * radius * radius * (float(np.linalg.norm(end)) + 4.0 * radius / 3.0)
+
+
+def _segment_distance(p1, q1, p2, q2) -> float:
+    """Closest distance between segments p1-q1 and p2-q2."""
+    d1, d2, r = q1 - p1, q2 - p2, p1 - p2
+    a, e, f, c, b = d1 @ d1, d2 @ d2, d2 @ r, d1 @ r, d1 @ d2
+    if a < 1e-12:
+        s, t = 0.0, (float(np.clip(f / e, 0.0, 1.0)) if e >= 1e-12 else 0.0)
+    elif e < 1e-12:
+        s, t = float(np.clip(-c / a, 0.0, 1.0)), 0.0
+    else:
+        denom = a * e - b * b
+        s = float(np.clip((b * f - c * e) / denom, 0.0, 1.0)) if denom > 1e-12 else 0.0
+        t = float(np.clip((b * s + f) / e, 0.0, 1.0))
+        s = float(np.clip((b * t - c) / a, 0.0, 1.0))
+    return float(np.linalg.norm(p1 + d1 * s - p2 - d2 * t))
+
+
+def _make_body(node, R, t, end, radius: float):
+    """A bhkBlendCollisionObject on `node`, in Oblivion's authored conventions."""
+    length = float(np.linalg.norm(end))
 
     shape = NifFormat.bhkCapsuleShape()
     shape.radius = shape.radius_1 = shape.radius_2 = radius / OB_TO_GAME
@@ -170,40 +278,119 @@ def _set_vec(vec, values) -> None:
     vec.x, vec.y, vec.z = (float(v) for v in values)
 
 
-def _make_joint(child_body, parent_body, child, parent):
-    """A bhkRagdollConstraint on `child_body`, pivoting at the child's joint.
+def _make_joint(child_body, parent_body, child, parent, hinge=None):
+    """A constraint on `child_body`, pivoting at the child's joint.
 
-    `child` / `parent` are their `_walk` rows.  The twist axis runs down the
-    child's own capsule and both frames coincide at bind, so the limits open
-    symmetrically around the rig's rest pose.
+    `child` / `parent` are their `_walk` rows. With `hinge` (child-frame
+    axis, half-range) it is a bhkLimitedHingeConstraint, else a
+    bhkRagdollConstraint twisting down the child's capsule. Both frames
+    coincide at bind, so every window opens symmetrically around the rest pose.
     """
     _node, _p, R_c, t_c = child
     _node, _p, R_p, t_p = parent
-    seg = child_body.shape.second_point
-    twist = np.array([seg.x, seg.y, seg.z], dtype=float)
-    twist /= np.linalg.norm(twist)
-    plane = np.cross(twist, np.eye(3)[int(np.argmin(np.abs(twist)))])
-    plane /= np.linalg.norm(plane)
     to_parent = R_c @ R_p.T
-
-    con = NifFormat.bhkRagdollConstraint()
+    if hinge is None:
+        con = NifFormat.bhkRagdollConstraint()
+        d = con.ragdoll
+        seg = child_body.shape.second_point
+        twist = _unit([seg.x, seg.y, seg.z])
+        for a_side, b_side, axis in (('twist_a', 'twist_b', twist), ('plane_a', 'plane_b', _perpendicular(twist))):
+            _set_vec(getattr(d, a_side), axis)
+            _set_vec(getattr(d, b_side), axis @ to_parent)
+        d.cone_max_angle = _JOINT_CONE
+        d.plane_min_angle, d.plane_max_angle = -_JOINT_PLANE, _JOINT_PLANE
+        d.twist_min_angle, d.twist_max_angle = -_JOINT_TWIST, _JOINT_TWIST
+    else:
+        con = NifFormat.bhkLimitedHingeConstraint()
+        d = con.limited_hinge
+        axle, span = hinge
+        perp = _perpendicular(axle)
+        _set_vec(d.axle_a, axle)
+        _set_vec(d.perp_2_axle_in_a_1, perp)
+        _set_vec(d.perp_2_axle_in_a_2, np.cross(axle, perp))
+        _set_vec(d.axle_b, axle @ to_parent)
+        _set_vec(d.perp_2_axle_in_b_2, np.cross(axle, perp) @ to_parent)
+        d.min_angle, d.max_angle = -span, span
     con.num_entities = 2
     con.entities.update_size()
     con.entities[0], con.entities[1] = child_body, parent_body
     con.priority = 1
-    d = con.ragdoll
-    _set_vec(d.twist_a, twist)
-    _set_vec(d.plane_a, plane)
-    _set_vec(d.twist_b, twist @ to_parent)
-    _set_vec(d.plane_b, plane @ to_parent)
     _set_vec(d.pivot_b, (t_c - t_p) @ R_p.T / OB_TO_GAME)
-    d.cone_max_angle = _JOINT_CONE
-    d.plane_min_angle, d.plane_max_angle = -_JOINT_PLANE, _JOINT_PLANE
-    d.twist_min_angle, d.twist_max_angle = -_JOINT_TWIST, _JOINT_TWIST
     child_body.num_constraints = 1
     child_body.constraints.update_size()
     child_body.constraints[0] = con
     return con
+
+
+def _unit(v) -> np.ndarray:
+    """`v` as a unit float vector."""
+    v = np.asarray(v, dtype=float)
+    return v / np.linalg.norm(v)
+
+
+def _perpendicular(v: np.ndarray) -> np.ndarray:
+    """A unit vector perpendicular to unit `v`."""
+    return _unit(np.cross(v, np.eye(3)[int(np.argmin(np.abs(v)))]))
+
+
+def _clip_poses(walked: list, folder: str) -> np.ndarray:
+    """(F, nodes, 3, 3) world rotations: the bind pose, then every frame of every .kf in `folder`.
+
+    A node a clip does not animate holds its bind rotation.
+    """
+    names = {_name(node): i for i, (node, _p, _R, _t) in enumerate(walked)}
+    bind = np.stack([_local_rotation(node) for node, _p, _R, _t in walked])
+    poses = [np.stack([R for _n, _p, R, _t in walked])[None]]
+    for clip in _folder_clips(folder):
+        local = np.repeat(bind[None], len(clip.times), axis=0)
+        for track in clip.tracks:
+            if track.rotations is not None and track.bone in names:
+                local[:, names[track.bone]] = quat_to_mat_row(
+                    track.rotations[:, [1, 2, 3, 0]])
+        world = np.empty_like(local)
+        for i, (_node, parent, _R, _t) in enumerate(walked):
+            world[:, i] = (local[:, i] if parent < 0 else
+                           local[:, i] @ world[:, parent])
+        poses.append(world)
+    return np.concatenate(poses)
+
+
+@functools.lru_cache(maxsize=4)
+def _folder_clips(folder: str) -> tuple:
+    """Every clip of every .kf in `folder`, decoded once per process."""
+    return tuple(clip for path in sorted(glob.glob(os.path.join(folder, '*.kf')))
+                 for clip in decode_kf(path))
+
+
+def _local_rotation(node) -> np.ndarray:
+    """A node's own rotation, row convention."""
+    m = node.rotation
+    return np.array([[m.m_11, m.m_12, m.m_13], [m.m_21, m.m_22, m.m_23],
+                     [m.m_31, m.m_32, m.m_33]], dtype=float)
+
+
+def _hinge(poses: np.ndarray, child: int, parent: int):
+    """(child-frame axis, half-range) when the clips bend the joint past the cone about one axis only, else None.
+
+    Morrowind animators lock elbows and knees to a single axis; authored
+    rigs make exactly those hinges. A joint that barely moves keeps the cone.
+    See: docs/commentary/asset_convert_creature.md#morrowind-synthetic-ragdolls
+    """
+    rel = np.einsum('nij,nkj->nik', poses[:, child], poses[:, parent])
+    turn = _rotation_vectors(np.einsum('nij,kj->nik', rel, rel[0]))
+    _u, spread, axes = np.linalg.svd(turn, full_matrices=False)
+    span = float(np.linalg.norm(turn, axis=1).max()) + LIMIT_EPS
+    if span <= _JOINT_CONE or spread[1] > _HINGE_SPREAD * spread[0]:
+        return None
+    return _unit(axes[0]), min(span, _HINGE_MAX)
+
+
+def _rotation_vectors(D: np.ndarray) -> np.ndarray:
+    """(N, 3) axis * angle of (N, 3, 3) rotations."""
+    angle = np.arccos(np.clip((np.trace(D, axis1=1, axis2=2) - 1.0) / 2.0, -1.0, 1.0))
+    axis = np.stack([D[:, 1, 2] - D[:, 2, 1], D[:, 2, 0] - D[:, 0, 2],
+                     D[:, 0, 1] - D[:, 1, 0]], axis=1)
+    return axis / np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-12) * angle[:, None]
 
 
 def _joint_parent(walked: list, body_of: dict, index: int) -> int:
@@ -246,35 +433,41 @@ def attach_synthetic_bodies(data, skeleton_nif_path: str) -> int:
     keep = _body_bones(walked, _skinned_bone_names(skeleton_nif_path))
     if not keep:
         return 0
+    keep = _drop_digits(walked, keep)
 
     worlds = np.asarray([walked[i][3] for i in keep])
     extent = max(1.0, float(np.linalg.norm(worlds.max(0) - worlds.min(0))))
-    ends = _segments(walked, keep)
-    body_of = {}
-    for i in sorted(keep):
+    caps = _plan_capsules(walked, keep, extent)
+    poses = _clip_poses(walked, os.path.dirname(skeleton_nif_path))
+    body_of, depth = {}, {}
+    for i in sorted(caps):
         node, _parent, R, t = walked[i]
-        blocks = _make_body(node, R, t, ends.get(i), extent)
+        blocks = _make_body(node, R, t, *caps[i])
         parent = _joint_parent(walked, body_of, i)
         body_of[i] = blocks[1]
+        depth[i] = depth[parent] + 1 if parent >= 0 else 0
         if parent >= 0:
-            blocks.append(_make_joint(blocks[1], body_of[parent],
-                                      walked[i], walked[parent]))
+            blocks.append(_make_joint(blocks[1], body_of[parent], walked[i],
+                                      walked[parent], _hinge(poses, i, parent)))
         data.blocks.extend(blocks)
-    _normalize_mass(list(body_of.values()))
+    _normalize_mass(list(body_of.values()), [depth[i] for i in body_of])
     return len(body_of)
 
 
-def _normalize_mass(bodies: list) -> None:
-    """Clamp the total into the vanilla band, floor each body, set inertia.
+def _normalize_mass(bodies: list, depths: list) -> None:
+    """Spread the creature's mass down its joint tree, then set inertia.
 
-    Volume follows authoring scale cubed and these rigs are authored at
-    scales spanning 400x, so the raw total says nothing about creature size.
+    The total is the capsules' volume clamped into the vanilla band: volume
+    follows authoring scale cubed and these rigs are authored at scales
+    spanning 400x. Each body's share falls off per joint from the root, as
+    authored rigs' do, and the lightest keeps a solvable fraction of the heaviest.
+    See: docs/commentary/asset_convert_creature.md#morrowind-synthetic-ragdolls
     """
-    total = sum(float(b.mass) for b in bodies)
-    factor = float(np.clip(total, *_MASS_TOTAL_BAND)) / total
-    floor = _MASS_MIN_OF_MEAN * factor * total / len(bodies)
-    for body in bodies:
-        body.mass = max(float(body.mass) * factor, floor)
+    total = float(np.clip(sum(float(b.mass) for b in bodies), *_MASS_TOTAL_BAND))
+    share = _MASS_DECAY ** np.asarray(depths, dtype=float)
+    share = np.maximum(share, share.max() / _MASS_RATIO_MAX)
+    for body, mass in zip(bodies, total * share / share.sum()):
+        body.mass = float(mass)
         shape = body.shape
         end = (shape.second_point.x, shape.second_point.y,
                shape.second_point.z)

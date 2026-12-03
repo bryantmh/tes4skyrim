@@ -201,7 +201,7 @@ The whole chain is implemented and wired as pipeline **Phase 4b: Creatures**
   - `unmappedBones` are indices **in skeleton B**: they belong on the
     ragdoll→anim mapper (anim bones with no ragdoll part) — putting them
     on the anim→ragdoll mapper indexes past the ragdoll skeleton;
-  - **bind-pose limit legalization**: Oblivion authors joints whose limit
+  - <a id="bind-pose-limit-legalization"></a>**bind-pose limit legalization**: Oblivion authors joints whose limit
     window excludes the bind pose (dog head hinge [23.8°,32.6°], bind 0;
     deer thigh cone axis 35° off bind, cone 15°) — Skyrim's solver yanks
     those limbs to the boundary at death (mangled corpse). Vanilla keeps
@@ -2595,6 +2595,47 @@ What ships:
   routing. A creature with BOTH lanes (goblin) blocks on the left-hand
   actions and casts on the right — the wisp split.
 
+### <a id="creature-bow-chain"></a>7d-ii. Bow attacks: vanilla's draw, hold, release chain (2026-12-02)
+
+**Code:** `hkx_anim.split_bow_clip`, `behavior_clips.bow_phase_defs`,
+`behavior_actions.build_bow`, `tes5_import/actors/creature_idles._build_bow_idles`
+
+**Symptom:** a Morrowind skeleton archer didn't work while holding a bow: it
+never fired an arrow.
+
+**Cause:** a bow attack in Skyrim is a handshake, not a single swing clip. The
+engine starts it from an IDLE under `ActionRightAttack` (event
+`bowAttackStart`, gated on `GetEquippedItemType == 7`). It then waits in
+attack state 9 (arrow attached) for the graph to report the draw, and releases
+through an IDLE under `ActionRightRelease` (event `attackRelease`). We shipped
+the bow clip as an ordinary attack, so none of those idles or events existed.
+
+**Fix:**
+- `_claim_bow` takes the first attack clip whose text keys carry `Hold` and
+  `Release` (Oblivion's bow vocabulary: `Attach`, `Hold`, `Release`) as the
+  bow. The Morrowind split maps `shoot attach` / `shoot max attack` /
+  `shoot release` onto those keys (`creature_split_morrowind._MARKERS`).
+- `split_bow_clip` cuts it into `Bow_Draw` (start to Hold), `Bow_Drawn` (the
+  Hold pose held, looping) and `Bow_Release` (Hold to end). Draw fires
+  `arrowAttach` at the Attach key and ends on `bowDrawn`; Release fires
+  `arrowRelease` at the Release key and ends on `returnToDefault`.
+- `build_bow` wraps the three in `BowAttackState`. It is entered on
+  `bowAttackStart`, any state goes to Release on `attackRelease`, and it
+  notifies `BowDraw` on entering Draw, `BowRelease` on entering Release, and
+  `bowReset` / `attackStop` / `arrowDetach` on exit, as vanilla's Falmer
+  graph does. **Without the BowDraw/BowRelease notifies the engine stuck at
+  attack state 9.** With them it cycles 8 → 12 and the arrows hit.
+- The IDLEs copy `DraugrBowAttackRight` / `DraugrRightAttackRelease`'s
+  conditions verbatim. When the creature's cast tree already owns the
+  right-hand attack and release roots, the bow idles hang under those roots.
+- Morrowind names the hand attach nodes `Weapon Bone` / `Shield Bone`;
+  `hkx_skeleton.ATTACH_RENAMES` maps them to Skyrim's `WEAPON` / `SHIELD`,
+  without which the bow was not drawn in the hand.
+
+Confirmed on the headless instance: the archer draws, holds, fires, and the
+player's health drops. NPC archers don't use up arrows in Skyrim, so the
+health drop is the measure, not the archer's arrow count.
+
 ### 7e. Still unwired (measured 2026-08-21, unchanged)
 
 Remaining classes of authored-but-unused clips, by cost:
@@ -3030,7 +3071,11 @@ pelvis, `WeaponBack`/`Bow`/`QUIVER` after the left pauldron on the upper spine,
 `WEAPON` under the right hand, `SHIELD` under the left.
 
 Oblivion rigs have only three attachment points — Weapon, Torch, Quiver — which
-the `BONE_RENAMES` pass turns into WEAPON/SHIELD/QUIVER. The per-type SHEATH
+the `BONE_RENAMES` pass turns into WEAPON/SHIELD/QUIVER (`hkx_skeleton.ATTACH_RENAMES`).
+They already sit where Skyrim wants them (Weapon under the right hand, Torch under
+the left, Quiver on the spine), so renaming in place keeps parenting and bind
+transforms. The torch goes on SHIELD because Skyrim carries a torch on the
+off-hand node, the same remap the weapon and torch meshes' `Prn` gets. The per-type SHEATH
 nodes have no Oblivion counterpart, so the converted rig simply lacked them: a
 converted weapon carries `Prn=WeaponMace`, the engine found no node by that
 name, and the mesh fell back to the actor root — the weapon visibly slid around
@@ -3040,17 +3085,40 @@ Each entry names the anchor to hang under (first that exists on this rig wins)
 and the node whose LOCAL transform is copied, so the new node lands somewhere
 sensible for a rig of any size rather than at a hardcoded human offset.
 
-**The nodes are empty by design.** Oblivion creatures do not sheathe: all 41
-armed creature folders ship equip/unequip clips whose text keys are
-`attach`/`detach` (the AnimObject mechanism) — the weapon is created in the hand
-and destroyed, never parked on the body — and 38 of those 41 rigs carry no
-Quiver/Shield/BackWeapon node at all. The SHEATH nodes therefore exist only to
-give the engine a node of the name it looks up. An earlier pass synthesised
-"proportionate" offsets from vanilla Skyrim ratios; that was wrong twice over —
-the placements disagreed with vanilla anyway (axe and mace hang on the RIGHT hip
-in Skyrim, the guessed offset put them on the left) and no Oblivion creature has
-anything to place there. The node is created at the anchor's origin, which is
-what a node nothing renders at should be.
+**A synthesized sheath node is HIDDEN (fixed 2026-12-02).** Oblivion creatures
+do not sheathe: all 41 armed creature folders ship equip/unequip clips whose
+text keys are `attach`/`detach` (the AnimObject mechanism). The weapon is
+created in the hand and destroyed, never parked on the body, and 38 of those 41
+rigs carry no Quiver/Shield/BackWeapon node at all. Morrowind creatures never
+sheathe either. An earlier version left the node visible at the anchor's
+origin, assuming nothing renders there, but Skyrim draws a sheathed weapon on
+its sheath node, and the user reported creatures showing a sheath in the wrong
+place. `add_creature_equip_nodes` now sets the NIF hidden flag on every sheath
+node the rig has no authored counterpart for: the sheathed weapon is invisible,
+as in the source game, and drawing still moves it to `WEAPON`. It runs after
+the node walk (`nif_converter._finish_creature`), because `_walk_ninode`
+resets every node's flags to `NIF_FLAGS`; the first build of this fix ran
+before the walk and shipped every sheath node visible.
+
+**Not confirmed in game.** On the headless instance, `GoblinCook` (club
+equipped, sheathed) looked the same with the shipped skeleton and with a copy
+whose sheath nodes were un-hidden: no club shows in either, so the club at the
+pelvis origin sits inside the body or is not drawn. The report has not been
+reproduced; a back-mounted weapon (`WeaponBack`, spine origin) is the next case
+to try.
+
+An even earlier pass synthesised "proportionate" offsets from vanilla Skyrim
+ratios. That was wrong twice over: the placements disagreed with vanilla anyway
+(axe and mace hang on the RIGHT hip in Skyrim, the guessed offset put them on the
+left), and no Oblivion creature has anything to place there.
+
+**A rig that authors its own sheaths keeps them, visible.** Nehrim's Ivellon
+skeleton paladin and standard skeleton (17 creatures) carry `SideWeapon` and
+`BackWeapon`. `hkx_skeleton.SHEATH_RENAMES` renames them to `WeaponSword` /
+`WeaponBack`. It is the same table the weapon meshes' `Prn` remap uses
+(`equipment_rig._PRN_REMAP`), which was a separate copy before. The per-type
+nodes (`WeaponDagger`/`Axe`/`Mace` beside `WeaponSword`, `WeaponBow`/`Staff`
+beside `WeaponBack`) copy that authored placement.
 
 ### <a id="dead-bone-controllers"></a>Oblivion's runtime bone controllers are stripped
 
@@ -3478,8 +3546,9 @@ character controller still under it, so it is never activatable — the
 The fix synthesizes the bodies rather than special-casing the death state,
 because everything downstream of "a body with a capsule and a mass" already
 works: joint templates, `capsule_inertia`, the DFS ordering, and the engine
-attach contract. With no authored constraint anywhere, every joint takes the
-case-3 synthetic vanilla-template branch at `_SYNTH_FRICTION = 0.0`.
+attach contract. The synthesizer also writes each body's constraint itself
+(ragdoll or limited hinge, below), so `plan_ragdoll_tree` treats them as
+authored joints. The 50° vanilla rock template is not used for them.
 
 **The bodies go into BOTH files.** The engine attaches a ragdoll by pairing
 each hkx body with the same-named collision body in the shipped
@@ -3516,10 +3585,63 @@ rigs of the same creatures (`temp/probe_capsule_ratios.py`), in game units:
 radius/length median 0.30, radius/extent p10 0.0084 and p90 0.047, source mass
 per cubic unit median 0.0066. The total is clamped into the vanilla band
 (wolf 29 .. dragon 4852) because these rigs are authored at scales spanning
-400x, and each body is floored at 10% of the mean to keep joint mass ratios
-solvable.
+400x.
 
-NOT yet confirmed in game.
+**Death spasm (fixed 2026-12-02, confirmed on the headless instance).** The
+first synthesis thrashed on death: the skeleton archer, nix-hound and others
+jittered on the floor indefinitely. Four rules learned from Morroblivion's
+hand-built ragdolls of the same creatures (alit, cliff racer, dreugh,
+nix-hound, plus its ice troll) fixed it. Morroblivion is a reference only: the
+converter reads nothing of it, and every rule works from the Morrowind rig and
+clips alone. The census and probes are one-offs in `temp/mw_bow_death/`
+(`mb_census.json`, `hinge_probe.py`).
+
+- **No resting overlaps.** Bodies the ragdoll lets collide (all but a joint's
+  two ends) overlapped at bind: 34 pairs on the skeleton, 14 on the guar,
+  against 0 on every authored rig. `_plan_capsules` thins each such pair
+  until it clears, and drops a body that would fall under half the rig's
+  minimum radius.
+- **No digit bodies.** The authored rigs give a hand or foot at most one
+  finger or toe; ours gave every skinned finger and toe segment a body
+  (nix-hound 46 against 26). `_drop_digits`: where three or more chains of
+  at most two bodies fan out of a limb's end, only the first chain's first
+  body stays. A limb's end is a body two or more joints from the root. A first
+  version without that condition stripped the dwarven centurion spider's
+  legs (they fan out of its trunk), leaving it 4 bodies instead of 15. A
+  second version required the hand to be its forearm's only body child, but
+  the Morrowind skeleton's forearm also carries decorative bones, so its
+  fingers came back. Across the 51 rigs the rule drops 0 to 26 bodies a rig.
+- **Mass falls off down the joint tree, not by volume.** Authored masses
+  shrink per joint from the root (fitted factor per level: 0.70, 0.86, 0.59,
+  0.88, 0.76; median 0.76), and the heaviest body is 5 to 40x the lightest
+  (median 20). Volume-based masses gave 43 to 111x (cliff racer: a 174 tail
+  segment beside 1.5 wing segments). `_normalize_mass` keeps the clamped
+  volume total and spreads it as `0.76 ** depth`, floored at 1/20 of the
+  heaviest.
+- **Elbows and knees are hinges.** In Morrowind's own clips every forearm and
+  calf turns about exactly one axis (off-axis spread 0.000), and the
+  authors made those joints hinges. `_hinge` makes a joint a
+  bhkLimitedHingeConstraint when its clip rotations have spread below 1% and
+  bend past the ragdoll cone. The window is symmetric, ± the widest clip
+  bend (capped at 150°). The authors' other hinges (nix-hound spine, cliff
+  racer wing roots) don't follow from the clips, so they stay ragdoll joints.
+  The hinge angle's sign convention could not be checked against the
+  authored rigs (their bind frames differ from Morrowind's), which is why the
+  window is symmetric.
+
+Every other joint keeps the authored medians (cone 15°, plane ±23°, twist
+±1°) around the rest pose. **Failed attempts:** fitting the ragdoll cones to
+every pose the clips reach, first symmetric, then centered on the clips'
+mean direction. Either way the thrashing only moved between creatures
+(skeleton calm and nix-hound thrashing, or the reverse). The authored rigs'
+small windows don't contain their clips' poses either, and those creatures
+don't thrash.
+
+Measured after the fix (mean frame-to-frame change of the screen around the
+corpse, 0-255, seconds 4-9 after the kill): skeleton archer 0.44 on the
+first build and 0.28 with clip-fitted cones, now 0.02-0.05. Nix-hound,
+guar, cliff racer, kwama worker and alit all lie at 0.01-0.04, the same as an
+empty scene.
 
 ### <a id="ragdoll-less-creatures"></a>Ragdoll-less creatures keep their death animation
 

@@ -108,6 +108,7 @@ from asset_convert.nif.particles import (convert_particle_system,
                                         wrap_in_billboard)
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.character.equipment_rig import (add_bow_bend_rig,
+                                                   add_creature_equip_nodes,
                                                    add_inv_marker,
                                                    convert_prn,
                                                    convert_root_collision,
@@ -948,6 +949,16 @@ def _upgrade_version(data, stats=None) -> bool:
     return was_morrowind
 
 
+def _finish_creature(data, has_skin, authored_bp, authored_allowed) -> None:
+    """After the walk (it resets node flags): sheath and magic nodes, then skins.
+
+    See: docs/commentary/asset_convert_creature.md#equip-node-synthesis
+    """
+    add_creature_equip_nodes(data)
+    if has_skin:
+        regen_creature_skins(data, authored_bp, authored_allowed)
+
+
 def _prepare_rig(data, creature, is_gnd, in_armor_dir, is_shield,
                  authored_bp) -> bool:
     """Ready the skin and rig before the version upgrade; is the mesh skinned?
@@ -1066,8 +1077,8 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
                    nif_basename, has_skin, _is_worn_armor,
                    _is_gnd and _in_armor_dir, was_morrowind)
 
-    if creature and has_skin:
-        regen_creature_skins(data, _authored_bp, _authored_allowed)
+    if creature:
+        _finish_creature(data, has_skin, _authored_bp, _authored_allowed)
 
     if not creature and not _is_gnd and _in_armor_dir and has_skin:
         _slot_for_offset, _body_nibs_to_splice = retarget_worn_armor(

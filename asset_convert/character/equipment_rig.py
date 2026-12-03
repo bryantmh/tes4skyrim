@@ -57,10 +57,10 @@ from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.collision.collision_constraints import (
     enforce_ragdoll_tree, scale_constraint_pivots,
     strip_marker_collision_bodies)
-from asset_convert.havok.hkx_skeleton import BONE_RENAMES
+from asset_convert.havok.hkx_skeleton import BONE_RENAMES, SHEATH_RENAMES
 from asset_convert.nif.inv_marker import compute_inv_rotation
 from asset_convert.nif.nif_converter_morrowind import is_morrowind
-from asset_convert.nif.nif_flags import NIF_FLAGS
+from asset_convert.nif.nif_flags import NIF_FLAG_HIDDEN, NIF_FLAGS
 from asset_convert.nif.nif_passes import add_bsx_flags
 
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
@@ -74,8 +74,7 @@ from pyffi.formats.nif import NifFormat
 
 #: Oblivion Prn -> Skyrim skeleton node; see the doc, none of it is derivable.
 _PRN_REMAP: dict[str, str] = {
-    'BackWeapon':  'WeaponBack',
-    'SideWeapon':  'WeaponSword',
+    **SHEATH_RENAMES,
     'Quiver':      'QUIVER',
     'Weapon':      'Weapon',
     'Shield':      'SHIELD',
@@ -338,18 +337,18 @@ def convert_prn(root, fade, src_path):
 # Creature rigs
 # ---------------------------------------------------------------------------
 
-#: (name, anchors, transform source). See: docs/commentary/asset_convert_creature.md#equip-node-synthesis
-_CREATURE_EQUIP_NODES = (
-    ('WeaponSword',  ('Bip01 Pelvis', 'Bip01 Spine'),           'WEAPON'),
-    ('WeaponDagger', ('Bip01 Pelvis', 'Bip01 Spine'),           'WEAPON'),
-    ('WeaponAxe',    ('Bip01 Pelvis', 'Bip01 Spine'),           'WEAPON'),
-    ('WeaponMace',   ('Bip01 Pelvis', 'Bip01 Spine'),           'WEAPON'),
+#: (name, anchors, the rig's sheath it sits beside). See: docs/commentary/asset_convert_creature.md#equip-node-synthesis
+_CREATURE_SHEATH_NODES = (
+    ('WeaponSword',  ('Bip01 Pelvis', 'Bip01 Spine'),           'WeaponSword'),
+    ('WeaponDagger', ('Bip01 Pelvis', 'Bip01 Spine'),           'WeaponSword'),
+    ('WeaponAxe',    ('Bip01 Pelvis', 'Bip01 Spine'),           'WeaponSword'),
+    ('WeaponMace',   ('Bip01 Pelvis', 'Bip01 Spine'),           'WeaponSword'),
     ('WeaponBack',   ('Bip01 Spine2', 'Bip01 Spine1',
-                      'Bip01 Spine'),                           'QUIVER'),
+                      'Bip01 Spine'),                           'WeaponBack'),
     ('WeaponBow',    ('Bip01 Spine2', 'Bip01 Spine1',
-                      'Bip01 Spine'),                           'QUIVER'),
+                      'Bip01 Spine'),                           'WeaponBack'),
     ('WeaponStaff',  ('Bip01 Spine2', 'Bip01 Spine1',
-                      'Bip01 Spine'),                           'QUIVER'),
+                      'Bip01 Spine'),                           'WeaponBack'),
 )
 
 #: Spell-cast attach points: one per hand plus a body-center node, as vanilla rigs carry.
@@ -361,12 +360,15 @@ _CREATURE_MAGIC_NODES = (
 
 
 def add_creature_equip_nodes(data):
-    """Give a converted creature rig the equip/sheath nodes Skyrim expects.
+    """Give a converted creature rig the sheath and magic nodes Skyrim expects; returns the count added.
 
-    Returns the number of nodes added.  Runs AFTER the BONE_RENAMES pass so the
-    renamed WEAPON/SHIELD/QUIVER nodes are available as transform sources, and
-    is a no-op for any node the rig already has (so re-running is safe and a rig
-    that legitimately ships one keeps its own).
+    Runs AFTER the BONE_RENAMES pass and the node walk, which resets every
+    node's flags, and keeps any node the rig already has.
+    A sheath beside one the rig authors (Nehrim's SideWeapon/BackWeapon) takes
+    its placement. One with no authored sheath is HIDDEN: Oblivion and
+    Morrowind creatures never show a sheathed weapon, they create it in the
+    hand on draw.
+    See: docs/commentary/asset_convert_creature.md#equip-node-synthesis
     """
     added = 0
     for root in data.roots:
@@ -382,28 +384,39 @@ def add_creature_equip_nodes(data):
             for child in block.children or []:
                 if isinstance(child, NifFormat.NiNode):
                     parent_of[id(child)] = block
-
-        for name, anchors, source in (_CREATURE_EQUIP_NODES
-                                      + _CREATURE_MAGIC_NODES):
-            if name in by_name:
-                continue
-            parent = next((by_name[a] for a in anchors if a in by_name), None)
-            if parent is None:
-                continue
-            node = NifFormat.NiNode()
-            node.name = name.encode('latin-1')
+        authored = dict(by_name)
+        for name, anchors, sheath in _CREATURE_SHEATH_NODES:
+            own = authored.get(sheath)
+            parent = parent_of.get(id(own)) if own is not None else _first(by_name, anchors)
+            added += _add_rig_node(by_name, name, parent, own, own is None)
+        for name, anchors, source in _CREATURE_MAGIC_NODES:
+            parent = _first(by_name, anchors)
             src = by_name.get(source) if source else None
-            if src is not None and parent_of.get(id(src)) is parent:
-                node.translation.x = src.translation.x
-                node.translation.y = src.translation.y
-                node.translation.z = src.translation.z
-                node.rotation = src.rotation
-            node.scale = 1.0
-            node.flags = parent.flags
-            parent.add_child(node)
-            by_name[name] = node
-            added += 1
+            same = src is not None and parent_of.get(id(src)) is parent
+            added += _add_rig_node(by_name, name, parent, src if same else None, False)
     return added
+
+
+def _first(by_name: dict, anchors) -> object:
+    """The first of `anchors` the rig has, else None."""
+    return next((by_name[a] for a in anchors if a in by_name), None)
+
+
+def _add_rig_node(by_name: dict, name: str, parent, src, hidden: bool) -> int:
+    """Add node `name` under `parent`, at `src`'s local transform when given; 1 if added."""
+    if name in by_name or parent is None:
+        return 0
+    node = NifFormat.NiNode()
+    node.name = name.encode('latin-1')
+    if src is not None:
+        node.translation.x, node.translation.y, node.translation.z = (
+            src.translation.x, src.translation.y, src.translation.z)
+        node.rotation = src.rotation
+    node.scale = 1.0
+    node.flags = parent.flags | (NIF_FLAG_HIDDEN if hidden else 0)
+    parent.add_child(node)
+    by_name[name] = node
+    return 1
 
 
 def _is_dead_controller(ctrl) -> bool:
@@ -455,7 +468,7 @@ def strip_creature_bone_controllers(data):
 
 
 def prepare_creature_rig(data):
-    """Rename the rig to Skyrim's contract and add the equip nodes.
+    """Rename the rig to Skyrim's contract; `add_creature_equip_nodes` follows the node walk.
 
     The rig root MUST be 'NPC Root [Root]': the engine binds the graph to the
     actor through that name, so a 'Bip01' root spawns an invisible actor. The
@@ -476,7 +489,6 @@ def prepare_creature_rig(data):
             key = bytes(nm).rstrip(b'\x00')
             if key in renames:
                 block.name = renames[key]
-    add_creature_equip_nodes(data)
 
 
 def rigid_skin_creature_parts(data):

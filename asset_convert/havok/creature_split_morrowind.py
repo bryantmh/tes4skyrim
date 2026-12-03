@@ -68,12 +68,16 @@ _SEGMENTS = {
     'unequip': ('unequip start', 'unequip stop', None),
     **{a: (f'{a} start', f'{a} large follow stop', f'{a} hit')
        for a in ('chop', 'slash', 'thrust')},
-    'shoot': ('shoot start', 'shoot follow stop', 'shoot release'),
+    'shoot': ('shoot start', 'shoot follow stop', None),
     **{d: (f'{d} start', f'{d} stop', f'{d} release')
        for d in ('self', 'target', 'touch')},
     'blockidle': (None, 'block hit', None),
     'blockhit': ('block hit', 'block stop', None),
 }
+
+#: Segment -> {group event: clip event} for the bow's draw, hold and release moments.
+_MARKERS = {'shoot': {'shoot attach': 'attach', 'shoot max attack': 'hold',
+                      'shoot release': 'release'}}
 
 #: The shared humanoid animation a bipedal creature plays under its own.
 BASE_ANIM = 'xbase_anim.kf'
@@ -84,8 +88,8 @@ _BIPEDAL = 0x01
 #: `SoundGen:` cue -> the Oblivion footfall text key.
 _FOOTFALLS = {'left': 'Enum: Left', 'right': 'Enum: Right'}
 
-#: Group events that survive as Oblivion text keys.
-_EVENTS = {'hit': 'hit'}
+#: Group events that survive as Oblivion text keys; the bow's are Oblivion's bow-clip vocabulary.
+_EVENTS = {'hit': 'hit', 'attach': 'Attach', 'hold': 'Hold', 'release': 'Release'}
 
 #: The record line naming the source creature NIF.
 SOURCE_KEY = 'MorrowindModel'
@@ -140,13 +144,16 @@ def _segment_stem(group: str, segment: str) -> str:
     return prefix + 'attack' + segment
 
 
-def _segment_events(events: dict, start, stop: str, hit) -> dict:
-    """A segment's events renamed to the start/stop/hit a single-action group carries."""
+def _segment_events(events: dict, segment: str) -> dict:
+    """A segment's events renamed to the start/stop/hit (and bow markers) a single-action group carries."""
+    start, stop, hit = _SEGMENTS[segment]
     end = events[stop]
     out = {'start': end - 1.0 / DEFAULT_FPS if start is None else events[start],
            'stop': end}
     if hit in events:
         out['hit'] = events[hit]
+    out.update({name: events[key] for key, name in _MARKERS.get(segment, {}).items()
+                if key in events})
     return out
 
 
@@ -162,10 +169,10 @@ def _plan(groups: dict, known_only: bool) -> dict:
         stem = GROUP_STEMS.get(group) or (
             '' if known_only else ''.join(ch for ch in group if ch.isalnum()))
         found = [(stem, events)] if stem else []
-        for segment, (start, stop, hit) in _SEGMENTS.items():
+        for segment, (start, stop, _hit) in _SEGMENTS.items():
             seg_stem = _segment_stem(group, segment)
             if seg_stem and stop in events and (start is None or start in events):
-                found.append((seg_stem, _segment_events(events, start, stop, hit)))
+                found.append((seg_stem, _segment_events(events, segment)))
         for clip_stem, clip_events in found:
             span = clip_range(clip_events) or _held_idle_span(clip_stem, clip_events)
             if span is not None:

@@ -26,6 +26,7 @@ import os
 import sys
 from dataclasses import dataclass
 
+from asset_convert.character.skyrim_overrides import MORROWIND_SKIN_BONE_MAP
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from asset_convert.havok.hkx_xml import (HkxPackfile, compile_hkx, decompile_hkx,
@@ -41,26 +42,16 @@ ROOT_BONE_NAME = 'NPC Root [Root]'
 BONE_RENAMES = {'Bip01': ROOT_BONE_NAME, 'Bip02': ROOT_BONE_NAME,
                 'Root Bone': ROOT_BONE_NAME}
 
-# Equipment attachment nodes.  The engine finds an actor's equip points by
-# HARD-CODED NODE NAME (strings in SkyrimSE.exe: 'WEAPON', 'SHIELD', 'QUIVER',
-# 'WeaponBack', 'WeaponSword', ...) and Oblivion spells them differently, so a
-# converted creature rig had no node the engine recognised: armed creatures
-# (goblins, dremora, skeletons) carried weapons they could never draw.
-#
-# Oblivion's rig already has the right STRUCTURE — 'Weapon' parented to the
-# right hand, 'Torch' to the left, 'Quiver' to the spine (goblin skeleton.nif)
-# — so renaming in place preserves parenting and bind transforms; only the
-# label the engine looks up changes.
-#
-# Skyrim carries the torch on the off-hand SHIELD node (the same remap
-# nif_converter._PRN_REMAP already applies to Oblivion torch/shield meshes, so
-# the mesh's Prn and the skeleton node agree).  Humanoid NPCs are unaffected:
-# they are retargeted onto Skyrim's own skeleton, which already has these nodes.
+#: Oblivion sheath node -> Skyrim's; rig nodes and weapon-mesh Prns share it so the two cannot drift.
+SHEATH_RENAMES = {'BackWeapon': 'WeaponBack', 'SideWeapon': 'WeaponSword'}
+#: Authored attach node -> Skyrim's hard-coded name. See: docs/commentary/asset_convert_creature.md#equip-node-synthesis
 ATTACH_RENAMES = {
     'Weapon': 'WEAPON',
     'Torch': 'SHIELD',
     'Quiver': 'QUIVER',
     'Shield': 'SHIELD',
+    **SHEATH_RENAMES,
+    **{bone: MORROWIND_SKIN_BONE_MAP[bone] for bone in ('Weapon Bone', 'Shield Bone')},
 }
 BONE_RENAMES.update(ATTACH_RENAMES)
 

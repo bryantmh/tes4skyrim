@@ -407,7 +407,7 @@ def classify_clips(creature_dir: str) -> dict:
 
     out = {'idle': None, 'locomotion': {}, 'attacks': [], 'single': {},
            'extra': [], 'run': None, 'equip': {}, 'cast': {}, 'swim': {},
-           'block': {}, 'combat_idle': None, 'run_back': None}
+           'block': {}, 'combat_idle': None, 'run_back': None, 'bow': None}
     used = set()
     _claim_gaits(out, kfs, used)
     _claim_single_play(out, kfs, used)
@@ -578,6 +578,25 @@ def cast_phase_defs(clips: dict) -> list:
             for phase in CAST_PHASES]
 
 
+#: The bow attack's phases: the draw, the drawn hold, the release.
+BOW_PHASES = ('Draw', 'Drawn', 'Release')
+
+
+def bow_phase_defs(clips: dict) -> list:
+    """(state_name, kf_path, phase, anim_stem) per bow STATE, cut from the one bow clip."""
+    kf = clips.get('bow')
+    if not kf:
+        return []
+    stem_base = clip_state_name(kf)
+    return [(f'Bow_{phase}', kf, phase, f'{stem_base}_{phase.lower()}')
+            for phase in BOW_PHASES]
+
+
+def bow_anim_stems(clips: dict) -> dict:
+    """{state_name: animation stem} for the bow states."""
+    return {st: stem for st, _kf, _p, stem in bow_phase_defs(clips)}
+
+
 def state_defs(clips: dict) -> list:
     """The graph's clip-generator list, shared by the behavior XML and the
     animationdata manifest: (state_name, kf_path, looping, enter_evt,
@@ -607,7 +626,17 @@ def state_defs(clips: dict) -> list:
     _append_swim_states(defs, clips)
     _append_block_states(defs, clips)
     _append_cast_states(defs, clips)
+    _append_bow_states(defs, clips)
     return defs
+
+
+def _append_bow_states(defs: list, clips: dict) -> None:
+    """Add the bow phases: the draw ends on bowDrawn, the hold loops, the release returns to default."""
+    for st, kf, phase, _stem in bow_phase_defs(clips):
+        enter = 'bowAttackStart' if phase == 'Draw' else None
+        end_evt = {'Draw': 'bowDrawn', 'Drawn': None,
+                   'Release': 'returnToDefault'}[phase]
+        defs.append((st, kf, phase == 'Drawn', enter, end_evt))
 
 
 def _append_equip_states(defs: list, clips: dict) -> None:
