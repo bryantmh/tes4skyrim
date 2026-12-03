@@ -10,6 +10,7 @@ from asset_convert.nif.tex_paths import full_res_twin
 from asset_convert.sources import source_registry
 from tes4_export import morroblivion_companion as companion
 from tes4_export.morroblivion_ground import MorroblivionGround, match_ground, write_pairs
+from tes4_export.morroblivion_markers import copied_markers, read_markers
 from tes4_export.morroblivion_weather import copy_weathers
 from asset_convert import game_paths
 from asset_convert.sources import hybrid_assets
@@ -330,3 +331,25 @@ def test_a_hybrid_root_copies_the_weathers_with_morrowinds_own_sounds(tmp_path):
     assert out['REGN'][0][1] == ['RegionData[0].Weather[0].FormID=00000D02']
     assert out['WRLD'][0][1] == ['CNAM.Climate=00000D03']
     assert skies == ['Sky/Clear.dds']
+
+
+def test_a_hybrid_master_copies_the_morroblivion_markers_on_its_own_land(tmp_path):
+    """Only markers in Morroblivion's Morrowind world, and only those on a cell the plugin adds, are copied.
+
+    See: docs/commentary/tes4_export_morrowind.md#hybrid-map-markers
+    """
+    marker = {'Signature': 'REFR', 'RecordFlags': '1024', 'ParentCELL': '01380001', 'NAME': '00000010',
+              'MapMarker': '1', 'MapMarker.Flags': '2', 'MapMarker.Type': '6', 'PosY': '100.0', 'PosZ': '5.0'}
+    _export(tmp_path / 'Morrowind_ob.esm', 'Master[0]=Oblivion.esm\n', {
+        'WRLD': [{'FormID': '01380000', 'EditorID': 'WrldMorrowind'}, {'FormID': '01380010', 'EditorID': 'Other'}],
+        'REFR': [{**marker, 'FormID': '01000001', 'ParentWRLD': '01380000', 'MapMarker.FULL': 'Mine', 'PosX': '10.0'},
+                 {**marker, 'FormID': '01000002', 'ParentWRLD': '01380000', 'MapMarker.FULL': 'Far', 'PosX': '9000.0'},
+                 {**marker, 'FormID': '01000003', 'ParentWRLD': '01380010', 'MapMarker.FULL': 'Else', 'PosX': '10.0'}]})
+    found = read_markers(str(tmp_path), ['Morrowind_ob.esm'])
+    assert [r['MapMarker.FULL'] for r in found] == ['Mine', 'Far']
+    ctx = SimpleNamespace(known_grids={(0, 0), (2, 0)}, derive=lambda key: key,
+                          index=SimpleNamespace(lookup_exterior=lambda grid: '00ABCDEF' if grid == (2, 0) else None))
+    (form_id, lines), = copied_markers(found, ctx, '00000P01')
+    assert form_id == 'morroblivionmarker:01000001'
+    assert 'MapMarker.FULL=Mine' in lines and 'MapMarker.Flags=2' in lines and lines[-1] == 'ParentCELL=00000P01'
+    assert not any(l.startswith(('FormID=', 'ParentWRLD=', 'Signature=')) for l in lines)

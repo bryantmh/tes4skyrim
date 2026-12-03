@@ -2027,6 +2027,25 @@ Known weakness: Landmark absorbs 51% of TR's markers as the fallback. Most are
 genuine tombs and shipwrecks -- Morroblivion's largest category was also
 Landmark, 130 of 486 -- but it has not been checked on a map in game.
 
+### <a id="hybrid-map-markers"></a>Hybrid vanilla masters copy Morroblivion's markers
+
+**Code:** `tes4_export/morroblivion_markers.py`
+
+Morroblivion's 486 markers were placed, named and typed by hand over the same
+world and in the same coordinates (Abaelun Mine: ours `(-576, 29024)`, theirs
+`(-98, 29206)`), so a hybrid export of Morrowind.esm, Tribunal.esm or
+Bloodmoon.esm synthesizes none and copies Morroblivion's instead: every
+map-marker REFR in its `WrldMorrowind` (a later Morroblivion export's override
+wins), verbatim -- name, icon, discovery flags (296 ship "can travel", 190
+not), EditorID where authored, position and rotation -- re-parented to the
+plugin's persistent cell and keyed `morroblivionmarker:<Morroblivion FormID>`.
+
+Each plugin takes the markers standing in an exterior cell it adds and no
+master holds, so Morrowind.esm takes Vvardenfell's and Bloodmoon.esm
+Solstheim's. Tribunal adds no exterior land and takes none. Every other plugin
+keeps the synthesized markers in hybrid mode too: Morroblivion has no markers
+for places it does not contain.
+
 ## <a id="sounds"></a>Sounds
 
 `SOUN` carries a filename relative to `Sound\` and three bytes: volume, minimum

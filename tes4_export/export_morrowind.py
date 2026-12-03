@@ -24,7 +24,8 @@ from core.plugin_masters import masters_from_export_header
 from .morroblivion import (MORROBLIVION_PREFIX, MorroblivionModels,
                            remap_vanilla_models)
 from .morrowind_patch import PATCH_NAME, blacklisted_bases
-from .morroblivion_hybrid import apply_hybrid, owner_roots, remove_copies
+from .morroblivion_hybrid import VANILLA_PLUGINS, apply_hybrid, owner_roots, remove_copies
+from .morroblivion_markers import copied_markers, read_markers
 from .morroblivion_origin import OriginShifts
 from .morrowind_armor import add_body_models, master_records
 from .morrowind_cell import (FLAG_HAS_WATER, FLAG_INTERIOR,
@@ -143,6 +144,7 @@ class MorrowindContext:
         self.ltex_by_index = {}
         self.interior_names = set()
         self.markers = MarkerBuilder()
+        self.morroblivion_markers = None
         self.known_grids = set()
         self.region_cells = {}
         self._master_weat = None
@@ -621,6 +623,8 @@ def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = 
         export_dir, masters, source_path, own_meshes)
     ctx.origin_shifts = OriginShifts(
         export_dir, [own_meshes] + _master_mesh_roots(export_dir, masters))
+    if hybrid and plugin.lower() in VANILLA_PLUGINS:
+        ctx.morroblivion_markers = read_markers(export_dir, morroblivion_exports(export_dir))
     out = convert_plugin(records, ctx)
     for sig, rows in quiz_records(source_path, header.page.codec, ctx).items():
         known = {form_id for form_id, _lines in out.get(sig, [])}
@@ -799,17 +803,21 @@ def map_marker_records(ctx: MorrowindContext) -> list:
     """Every map marker this plugin's interiors imply, as (FormID, lines).
 
     Markers are persistent references, so they live in the worldspace's dummy
-    cell rather than in the grid square they stand on.
+    cell rather than in the grid square they stand on. A hybrid vanilla
+    master copies Morroblivion's instead of synthesizing any.
     See: docs/commentary/tes4_export_morrowind.md#map-markers
     """
     parent = ctx.persistent_cell_id()
-    out = []
-    for name, icon, pos in ctx.markers.markers():
-        form_id = ctx.derive(f'mapmarker:{name.lower()}')
-        out.append((form_id, marker_lines(name, icon, pos, parent)))
+    if ctx.morroblivion_markers is not None:
+        out = copied_markers(ctx.morroblivion_markers, ctx, parent)
+        verb = "Copied Morroblivion's"
+    else:
+        out = [(ctx.derive(f'mapmarker:{name.lower()}'), marker_lines(name, icon, pos, parent))
+               for name, icon, pos in ctx.markers.markers()]
+        verb = 'Synthesized'
     if out:
         ctx.rehomed_persistent += len(out)
-        print(f"  Synthesized {len(out)} map markers")
+        print(f'  {verb} {len(out)} map markers')
     return out
 
 
