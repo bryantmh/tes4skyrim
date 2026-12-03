@@ -8,7 +8,8 @@ every vanilla skin addon wearing them at the split meshes -- torso / legs,
 left / right hand, first person included -- and adds the split-off section as
 a new addon on the same skins. Every other slot-32 item also claims 49 and
 every slot-33 item also claims 59, so Skyrim armor hides exactly what it hid;
-every race drawing slot 33 in first person draws 59 there too.
+every race drawing slot 33 in first person draws 59 and the pauldrons' 57/58
+there too.
 
 All input plugins merge into ONE patch, each a master, FormIDs remapped into
 the merged master list and unreferenced masters dropped; each record is its
@@ -53,14 +54,17 @@ CONVERTER_AUTHOR = 'TES4-to-TES5 Converter'
 #: BOD2 bits of slots 32, 33, 38, 49 and 59.
 _SLOT_32, _SLOT_33, _SLOT_38, _SLOT_49, _SLOT_59 = (1 << 2, 1 << 3, 1 << 8, 1 << 19, 1 << 29)
 
+#: BOD2 bits of the pauldron slots 57 and 58.
+_PAULDRONS = (1 << 27) | (1 << 28)
+
 #: Split file suffix -> (the slot its new addon claims and its skin ARMO gains, EditorID suffix).
 _ADDON_SPLITS = {'legs': (_SLOT_49, 'Legs'), 'calves': (_SLOT_38, 'Calves'), 'right': (_SLOT_59, 'RightHand')}
 
 #: (slot an item claims, the slot it then also claims).
 _ITEM_EXTRAS = ((_SLOT_32, _SLOT_49), (_SLOT_33, _SLOT_59))
 
-#: Record type -> its extras; a race's slots are the ones it draws in first person, so it gains 59 alone.
-_EXTRAS = {'ARMO': _ITEM_EXTRAS, 'ARMA': _ITEM_EXTRAS, 'RACE': ((_SLOT_33, _SLOT_59),)}
+#: Record type -> its extras; a race's slots are the ones it draws in first person, so it gains 59 and 57/58.
+EXTRAS = {'ARMO': _ITEM_EXTRAS, 'ARMA': _ITEM_EXTRAS, 'RACE': ((_SLOT_33, _SLOT_59 | _PAULDRONS),)}
 
 #: Record flag of a zlib-compressed record; the patch writes every record uncompressed.
 _FLAG_COMPRESSED = 0x00040000
@@ -245,7 +249,7 @@ def _arma_subs(rec, flags: int, suffix: str, edid=None) -> bytes:
                     if (data := _arma_sub_data(sub, flags, suffix, edid)) is not None)
 
 
-def _extended(flags: int, extras=_ITEM_EXTRAS) -> int:
+def extended(flags: int, extras=_ITEM_EXTRAS) -> int:
     """Slot flags with each (claimed, extra) pair's extra added."""
     for have, extra in extras:
         flags |= extra if flags & have else 0
@@ -353,7 +357,7 @@ def _resolve(plugins: list, merged: list, language: str) -> tuple:
         to_merged[len(own)] = merged.index(os.path.basename(path))
         tables = _load_string_tables(path, language) if localized else {}
         for rec in records:
-            if rec.type in _EXTRAS:
+            if rec.type in EXTRAS:
                 resolved[_merged(rec.form_id, to_merged)] = _Source(
                     rec, os.path.basename(path), to_merged, tables, localized)
             skins.update(_merged(struct.unpack_from('<I', s.data)[0], to_merged)
@@ -434,7 +438,7 @@ class _Patch:
             flags, bod = _biped_flags(src.rec)
             if not refs or flags is None:
                 continue
-            flags = _extended(flags)
+            flags = extended(flags)
             for _new_id, skin_bit in refs:
                 flags |= skin_bit
             last = [s for s in src.rec.subrecords if s.type == 'MODL'][-1]
@@ -450,14 +454,14 @@ class _Patch:
         return patched
 
     def extend_items(self, skip: set) -> int:
-        """Give every record its `_EXTRAS`, skins aside; how many changed.
+        """Give every record its `EXTRAS`, skins aside; how many changed.
 
         See: docs/commentary/asset_convert_armor.md#body-slot-layout
         """
         changed = 0
         for fid, src in self.resolved.items():
             flags, bod = _biped_flags(src.rec)
-            new = flags if fid in skip or flags is None else _extended(flags, _EXTRAS[src.rec.type])
+            new = flags if fid in skip or flags is None else extended(flags, EXTRAS[src.rec.type])
             if new == flags:
                 continue
             subs = b''.join(pack_subrecord(s.type, _with_biped_flags(s, new) if s is bod else d)

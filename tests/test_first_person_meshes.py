@@ -1,4 +1,4 @@
-"""First-person copies of worn meshes keep only the geometry on the forearms and hands.
+"""First-person copies of worn meshes keep only the geometry on the arms, shoulders and hands.
 
 See: docs/commentary/asset_convert_armor.md#first-person-meshes
 """
@@ -92,6 +92,17 @@ def test_skinned_shapes_keep_only_forearm_triangles():
     _skin(torso, root, {spine: [0, 1, 2]})
     _children(root, [forearm, spine, sleeve, torso])
     assert _shapes(first_person_copy(_nif_bytes(root))) == {'Sleeve': 1}
+
+
+def test_skinned_shapes_keep_upper_arm_and_clavicle_triangles():
+    """A cuirass keeps its upper arm and shoulder, which a weapon draw swings into view."""
+    root = _node('Scene Root')
+    bones = [_node(n) for n in ('NPC R Clavicle [RClv]', 'NPC R UpperArm [RUar]',
+                                'NPC R UpperarmTwist1 [RUt1]', SPINE)]
+    arm = _shape('Arm', [(0, 1, 2), (1, 2, 3), (2, 3, 4)], 5)
+    _skin(arm, root, {bones[0]: [0], bones[1]: [1, 3], bones[2]: [2], bones[3]: [4]})
+    _children(root, bones + [arm])
+    assert _shapes(first_person_copy(_nif_bytes(root))) == {'Arm': 2}
 
 
 def test_rigid_shapes_stay_only_on_a_shown_attach_node():

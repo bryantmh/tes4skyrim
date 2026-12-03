@@ -1,4 +1,4 @@
-"""First-person copies of worn meshes: only the geometry on the forearms and hands.
+"""First-person copies of worn meshes: only the geometry on the arms, shoulders and hands.
 
 See: docs/commentary/asset_convert_armor.md#first-person-meshes
 """
@@ -14,8 +14,8 @@ from asset_convert.character.skin_retarget import regen_skin_partition
 #: File-name prefix of a first-person mesh, as vanilla names them (1stPersontorsom_1.nif).
 FIRST_PERSON_PREFIX = '1stPerson'
 
-#: Bone-name words that put geometry on the forearms or hands; the shield node hangs on the forearm.
-_SHOWN_BONE_WORDS = ('forearm', 'hand', 'finger', 'shield')
+#: Bone-name words that put geometry on the arms, shoulders or hands; the shield node hangs on the forearm.
+_SHOWN_BONE_WORDS = ('clavicle', 'upperarm', 'forearm', 'hand', 'finger', 'shield')
 
 
 def first_person_path(path: str) -> str:
@@ -69,7 +69,7 @@ def _prn(data) -> str:
 def first_person_copy(nif_bytes: bytes):
     """A copy of the worn mesh `nif_bytes` holding only what first person shows.
 
-    Skinned shapes keep the triangles on forearm and hand bones; a rigid shape
+    Skinned shapes keep the triangles on clavicle, arm and hand bones; a rigid shape
     stays only when the mesh's Prn hangs it there. Empty shapes are removed.
     """
     data = NifFormat.Data()

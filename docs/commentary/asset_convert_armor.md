@@ -381,7 +381,7 @@ still gets the pair its ARMA asks for.
 A beast-race head variant is a copy of ONE mesh, never a weight pair: head gear
 has the slider off, and `_0`/`_1` would collide with the race suffix.
 
-## <a id="first-person-meshes"></a>First-person meshes: only what hangs on the forearms and hands
+## <a id="first-person-meshes"></a>First-person meshes: only what hangs on the arms, shoulders and hands
 
 **Code:** `asset_convert/character/first_person.py`, `_write_first_person` in
 `asset_convert/nif/wearable_variants.py`, `_arma_models` in
@@ -402,17 +402,28 @@ first-person model is a separate `1stPerson<name>` file beside the worn one
 (`Clothes\FarmClothes01\1stPersontorsom_1.nif`, its weight pair derived as
 for MOD2).
 
-**The rule: first person shows only geometry on the forearms and hands.** The
+**The rule: first person shows only geometry on the arms, shoulders and hands.** The
 mesh stage writes `1stPerson<name>` beside every worn variant it writes (`_0`
 and `_1`, or the plain mesh). A skinned shape keeps the triangles whose three
-vertices are weighted most heavily to a bone named `Forearm`, `Hand`, `Finger`
-or `Shield`; a rigid shape stays only when the mesh's `Prn` names such a node
-(a shield's `SHIELD`, which hangs on the forearm). An emptied shape is removed,
-so a shirt or helmet ships an empty first-person file and draws nothing. The
+vertices are weighted most heavily to a bone named `Clavicle`, `UpperArm`
+(and its twists), `Forearm`, `Hand`, `Finger` or `Shield`; a rigid shape stays
+only when the mesh's `Prn` names such a node (a shield's `SHIELD`, which hangs
+on the forearm). An emptied shape is removed, so a shirt or helmet ships an empty first-person file and draws nothing. The
 partition is rebuilt with the shape's original body part. Measured: the common
 shirt keeps 182 of its 471 skin triangles (the bare forearms) and none of its
 994 cloth ones; a gauntlet, a shield and a cuirass's `Arms` keep what they wear
 on the arm.
+
+The upper arms and clavicles were first left out, and a cuirass worn without
+pauldrons showed no upper arm while drawing or sheathing a weapon (the draw
+swings the upper arm into view; the cuirass hides the body skin and carries the
+upper-arm skin itself). Every vanilla first-person torso keeps them:
+`1stpersonmalebody_1.nif` and the bandit `1stpersonbody1m_1.nif` weight
+vertices to Spine2, both clavicles, upper arms and upper-arm twists;
+`clothes/farmclothes01/1stpersontorsom_1.nif` likewise. Spine2 stays out,
+since the shirt strip came from the chest. Pauldrons gained their upper-arm
+geometry the same way, but draw in first person only once the races list
+slots 57/58 ([race slots](#body-slot-layout)).
 
 The importer names the copies as MOD4/MOD5 on every armature it writes; beast
 armatures share the human copy, since head gear has nothing to keep.
@@ -732,7 +743,11 @@ InitWornArmorAddon`, 0x2775d0) tests `race + 0x60` (its
 `BGSBipedObjectForm`) per slot for the first-person biped only. Every
 playable race lists 32/33/34/36/39/61, so slot 59 -- skin, gauntlet or
 glove -- never drew in first person. The patch gives every race listing 33
-slot 59 too, and nothing else: an addon with no first-person model falls
+slot 59 too, and the pauldron slots 57/58: Morrowind pauldrons carry a
+first-person model, yet never drew there (confirmed on the headless
+instance: bonemold pauldrons absent during a sheathe, present after the
+patch). Vanilla Skyrim, Dawnguard and Dragonborn put no ARMO or ARMA in
+57/58. Nothing else is added: an addon with no first-person model falls
 back to its third-person one, so adding 49 would put greaves in the
 first-person view. A race override is only as late as the patch: a mod
 overriding the races later in the load order takes 59 away again, so the
