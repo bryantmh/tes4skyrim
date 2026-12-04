@@ -27,8 +27,8 @@ ground-model fallback changes there, change it here too.
 import os
 from pathlib import Path
 
-from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, hidden_skin,
-                                                        part_slots, sided_slot)
+from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, head_slots,
+                                                        hidden_skin, part_slots, sided_slot)
 from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts
 
 
@@ -61,7 +61,8 @@ def build_skin_fill(export_dir) -> dict:
         if not slots:
             continue
         sided = sided_slot(rec)
-        own = {sided} if sided else body_parts_for_flags(int(rec.get('BMDT.BipedFlags', '0') or 0))
+        flags = int(rec.get('BMDT.BipedFlags', '0') or 0)
+        own = {sided} if sided else set(body_parts_for_flags(flags)) | head_slots(flags)
         hidden = hidden_skin(covered_partitions(slots) | frozenset(own))
         for model in _worn_models(rec) if hidden else ():
             out[model] = SkinFill(hidden, frozenset(slots))

@@ -1028,11 +1028,11 @@ def _convert_roots(data, stats, fix_textures, src_path, creature,
         strip_spinning_doors(data, stats)
 
 
-def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset) -> None:
+def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset, race=None) -> None:
     """Splice Skyrim body skin into a retargeted worn piece.
 
     `body_nibs` is None when the piece was not retargeted. The embedded skin it
-    names wins; otherwise the plan's skin fill fills whole partitions.
+    names wins; otherwise the plan's skin fill, of `race`, fills whole partitions.
     See: docs/commentary/asset_convert_armor.md#body-splice-fill-partition
     See: docs/commentary/asset_convert_armor.md#morrowind-skin-fill
     """
@@ -1042,7 +1042,7 @@ def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset) -> None:
     if body_nibs or fill:
         fill_bp = (cls['authored_bp'] if cls['single_slot'] else slot_for_offset) or 32
         splice_body_geometry(data, body_nibs, fill_body_part=fill_bp, fill=fill,
-                             female=mesh_is_female(src_path))
+                             female=mesh_is_female(src_path), race=race)
 
 
 def _convert_nif(data, fix_textures=True, src_path='', weight=0,
@@ -1109,7 +1109,7 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
             _authored_bp, _authored_allowed, _single_slot, _slot_for_offset,
             morrowind=was_morrowind)
 
-    _splice_worn_body(data, src_path, _body_nibs_to_splice, _cls, _slot_for_offset)
+    _splice_worn_body(data, src_path, _body_nibs_to_splice, _cls, _slot_for_offset, race)
 
     if _is_bow_weapon:
         add_bow_bend_rig(data, stats, _bow_string_masks)

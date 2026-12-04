@@ -8,7 +8,7 @@ Verifies that:
 2. Skyrim body mesh sections are loaded from reference NIFs
 3. Bone-based clipping correctly filters body geometry
 4. Bbox computation from bone positions works in correct coordinate space
-5. Underwear filter only removes actual underwear overlays, not the body mesh
+5. Only vanilla skin shapes (skin-tinted) splice, never underwear or cloth
 6. End-to-end splice produces expected geometry in armor NIFs
 7. Spliced vertices are exact copies from vanilla body NIF (no transforms applied)
 8. Bind matrices preserve M@B@W identity (skinning invariant)
@@ -38,9 +38,11 @@ from asset_convert.character.skin_replacement import (
     collect_skin_info,
     load_body_geom,
     clip_body_geom,
-    is_underwear_only,
     is_torso_skin,
 )
+from asset_convert.character.body_slots import HEAD_NECKS, is_skin_shape, skin_bytes
+from asset_convert.character.fill_weight import carry_to_weight1
+from asset_convert.character.wrap_mesh import block_name, geom_world, iter_skinned_geoms, read_nif
 from asset_convert.character.head_gear import remap_bone_names
 from asset_convert.character.prn_skin import upgrade_skin_instances
 from asset_convert.nif.nif_converter import (
@@ -165,23 +167,36 @@ def _run_to_skin_collect_stage(nif_path: str, src_path: str):
 
 
 # ===========================================================================
-# 1. Underwear filter
+# 1. Vanilla skin shapes
 # ===========================================================================
-class TestUnderwearFilter:
-    def test_underwear_only_detected(self):
-        assert is_underwear_only(b"MaleUnderwear_1") is True
-        assert is_underwear_only(b"FemaleUnderwear_1") is True
-        assert is_underwear_only(b"maleunderwear_0") is True
+def _skin_names(name: str) -> dict:
+    """{shape name: is_skin_shape} of a vanilla skin source, skipping without the SSE install."""
+    raw = skin_bytes(name)
+    if raw is None:
+        pytest.skip("needs the vanilla Skyrim meshes")
+    return {block_name(b): is_skin_shape(b) for b, _r in iter_skinned_geoms(read_nif(raw))}
 
-    def test_body_mesh_not_filtered(self):
-        assert is_underwear_only(b"MaleUnderwearBody:0") is False
-        assert is_underwear_only(b"FemaleUnderwearBody:0") is False
 
-    def test_other_names_not_filtered(self):
-        assert is_underwear_only(b"FootMale_Big") is False
-        assert is_underwear_only(b"HandMaleBig3rd") is False
-        assert is_underwear_only(b"Arms:0") is False
-        assert is_underwear_only(b"") is False
+class TestSkinShape:
+    def test_body_skin_kept_underwear_dropped(self):
+        """The skin-tinted body is skin; the underwear overlay beside it is not."""
+        assert _skin_names("malebody_0.nif") == {"MaleUnderwear_1": False, "MaleUnderwearBody:0": True}
+
+    def test_hood_neck_is_skin_hood_cloth_is_not(self):
+        """Vanilla's head-hiding hood ships its neck as skin and its cloth as armor."""
+        names = _skin_names(HEAD_NECKS[(False, None)] + "_0.nif")
+        assert names == {"ExecutionHood": False, "ExecutionHoodNeck": True}
+
+    @pytest.mark.parametrize("stem", ["malebody", HEAD_NECKS[(False, None)]])
+    def test_weight1_puts_skin_on_the_heavy_skin(self, stem):
+        """Every skin vertex of a _0 file lands exactly on its _1 twin, off a surface edge or not."""
+        _skin_names(stem + "_0.nif")
+        pairs = [[geom_world(b, r)[0] for b, r in iter_skinned_geoms(read_nif(skin_bytes(f"{stem}_{w}.nif")))
+                  if is_skin_shape(b)] for w in (0, 1)]
+        for zero, one in zip(*pairs):
+            on, places = carry_to_weight1(zero, female=False)
+            assert on.all()
+            assert np.abs(places - one).max() < 1e-3
 
 
 # ===========================================================================
@@ -405,7 +420,7 @@ class TestClipBodyGeom:
     def test_no_section_verts_keeps_all_verts(self):
         """With no section_verts, clip_body_geom must keep every vertex."""
         for ss in load_body_geom("malebody_0.nif"):
-            if is_underwear_only(ss.shape.name if ss.shape.name else b""):
+            if not is_skin_shape(ss.shape):
                 continue
             verts, _, _, tris, _, _ = clip_body_geom(ss, section_verts=None)
             assert len(verts) == len(ss.arrays['verts'])
@@ -413,7 +428,7 @@ class TestClipBodyGeom:
 
     def test_section_verts_clips_spatially(self):
         ss = next(s for s in load_body_geom("malebody_0.nif")
-                  if not is_underwear_only(s.shape.name if s.shape.name else b""))
+                  if is_skin_shape(s.shape))
         full = clip_body_geom(ss, section_verts=None)
         t = ss.shape.translation
         tight = clip_body_geom(ss, section_verts=[[(t.x, t.y, t.z + 120.0)]],
@@ -423,7 +438,7 @@ class TestClipBodyGeom:
     def test_field_cuts_exactly(self):
         """A field cut keeps only the negative side, with new vertices on its zero line."""
         ss = next(s for s in load_body_geom("malebody_0.nif")
-                  if not is_underwear_only(s.shape.name if s.shape.name else b""))
+                  if is_skin_shape(s.shape))
         t = ss.shape.translation
         level = float(np.median(ss.arrays['verts'][:, 2] + t.z))
         verts = clip_body_geom(ss, field=lambda pts: pts[:, 2] - level)[0]
@@ -599,7 +614,7 @@ def _load_vanilla_body_shapes():
                 if not isinstance(block, NifFormat.NiTriShape):
                     continue
                 name = bytes(block.name).rstrip(b"\x00").decode("latin-1", errors="replace")
-                if is_underwear_only(block.name if block.name else b""):
+                if not is_skin_shape(block):
                     continue
                 shapes[name] = block
     return shapes
@@ -877,7 +892,7 @@ def _get_full_body_vert_count(body_nif_name: str) -> int:
     """Return total vertex count of non-underwear geometry in a Skyrim body NIF."""
     total = 0
     for ss in load_body_geom(body_nif_name):
-        if not is_underwear_only(ss.shape.name if ss.shape.name else b""):
+        if is_skin_shape(ss.shape):
             total += len(ss.arrays['verts'])
     return total
 
@@ -1212,7 +1227,7 @@ def _compute_vanilla_body_rest_pose(body_nif_name):
             if not isinstance(blk, NifFormat.NiTriShape):
                 continue
             name = bytes(blk.name).rstrip(b'\x00').decode('latin-1', errors='replace')
-            if is_underwear_only(blk.name if blk.name else b''):
+            if not is_skin_shape(blk):
                 continue
             skin = getattr(blk, 'skin_instance', None)
             if skin is None or skin.data is None:

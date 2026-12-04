@@ -32,7 +32,15 @@ from asset_convert.character.skyrim_overrides import (SBP_32_BODY, SBP_33_HANDS,
                                                       SBP_59_RIGHT_HAND)
 from asset_convert.character.wrap_mesh import (block_name, geom_triangles, geom_world,
                                                iter_skinned_geoms, read_nif, weld_groups)
-from asset_convert.sources.skyrim_assets import get_body_nif_bytes
+from asset_convert.nif.sse_nif import NifFormat
+from asset_convert.sources.skyrim_assets import get_asset_bytes, get_body_nif_bytes
+
+#: BSLightingShaderProperty type of vanilla skin shapes (Skin Tint).
+SHADER_TYPE_SKIN_TINT = 5
+
+#: (female, beast race or None) -> stem of vanilla's neck skin for a head-hiding item: the execution hood's.
+HEAD_NECKS = {(female, race): chr(92).join(('clothes', 'executionhood', 'executionhood' + (race or '') + tag))
+              for female, tag in ((False, ''), (True, 'f')) for race in (None, 'khajiit', 'argonian')}
 
 #: Vanilla skin mesh stem -> the kind of file it is split as.
 SPLIT_STEMS = {'malebody': 'body', 'femalebody': 'body', 'malehands': 'hands',
@@ -233,6 +241,19 @@ def write_hand_side(source, target, right: bool) -> bool:
     return True
 
 
+def skin_bytes(name: str):
+    """A vanilla skin mesh's bytes, or None: `name` under character assets, or meshes-relative when it has folders."""
+    if chr(92) in name:
+        return get_asset_bytes(chr(92).join(('meshes', name)))
+    return get_body_nif_bytes(name)
+
+
+def is_skin_shape(shape) -> bool:
+    """Whether a vanilla shape is skin: skin-tinted, never an underwear or cloth shape."""
+    return any(isinstance(p, NifFormat.BSLightingShaderProperty) and p.skyrim_shader_type == SHADER_TYPE_SKIN_TINT
+               for p in getattr(shape, 'bs_properties', ()))
+
+
 def _stem(basename: str) -> str:
     """`<stem>` of `<stem>_<weight>.nif`."""
     head, _, tail = os.path.splitext(basename.lower())[0].rpartition('_')
@@ -244,7 +265,7 @@ def _slotted(basename: str) -> tuple:
 
     A body whose waist field is unavailable keeps its vanilla partitions.
     """
-    raw = get_body_nif_bytes(basename)
+    raw = skin_bytes(basename)
     if raw is None:
         return None, ()
     data = read_nif(raw)

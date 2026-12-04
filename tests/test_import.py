@@ -16,7 +16,8 @@ from tes5_import.record_types.items import (convert_LVLC, convert_LVLI)
 from tes5_import.record_types.npc import convert_NPC_
 from tes5_import.record_types.common import _convert_biped_flags
 from tes5_import.record_types.equipment import armo_slots
-from asset_convert.character.morrowind_coverage import part_slots
+from asset_convert.character.morrowind_coverage import (NECK_PART, SkinFill, coverage_bits, covered_partitions,
+                                                        head_slots, hidden_skin, part_slots)
 from tes5_import.record_types.equipment import (
     convert_ARMO,
     convert_BOOK,
@@ -379,6 +380,16 @@ class TestConverters:
         assert part_slots(piece('CLOT', 4, (3,))) == [3, 4, 5, 11, 12, 13, 14, 19, 20, 21, 22]
         assert part_slots(piece('CLOT', 7, (5,))) == [5, 4, 21, 22]
         assert part_slots(piece('CLOT', 4)) == []
+
+    def test_morrowind_skin_fill_reaches_waist_and_neck(self):
+        """A chest cuirass fills the torso file's groin strip; a closed helm shows the neck; neither claims more."""
+        cuirass = (3, 11, 12, 13, 14, 23, 24)
+        shown = SkinFill(hidden_skin(covered_partitions(cuirass)), frozenset(cuirass)).shown()
+        assert {4, 21, 22} <= set(shown)
+        assert coverage_bits((4, 21, 22)) & (1 << 2) == 0
+        assert SkinFill(hidden_skin(head_slots(0x3)), frozenset({0})).shown() == [NECK_PART]
+        assert not head_slots(0x2)
+        assert SkinFill(hidden_skin(head_slots(0x3)), frozenset({0, NECK_PART})).shown() == []
 
     def test_armo_armor_type_enum(self):
         """ArmorType: 0=Light, 1=Heavy, 2=Clothing per wbArmorTypeEnum."""

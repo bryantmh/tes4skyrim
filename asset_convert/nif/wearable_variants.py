@@ -5,6 +5,7 @@ import os
 
 from asset_convert.character import wearable_plan as wp
 from asset_convert.character.body_wrap import morph_converted_to_weight1
+from asset_convert.character.fill_weight import put_places, skin_places
 from asset_convert.character.first_person import first_person_copy, first_person_path
 from asset_convert.character.head_gear import is_ground_model
 from asset_convert.character.wearable_plan import mesh_is_female
@@ -64,10 +65,13 @@ def write_weight_variants(data, buf, src_path, dst_path, src_meshes_dir,
 
 
 def _write_weight1(data, buf, src_path, root, ext) -> bytes:
-    """Write <name>_1 (the weight-0 mesh body-morphed) and return its bytes."""
+    """Write <name>_1 (the weight-0 mesh body-morphed, skin fill on the _1 body) and return its bytes."""
     w1_bytes = None
+    female = mesh_is_female(src_path)
     try:
-        if morph_converted_to_weight1(data, mesh_is_female(src_path)):
+        on_skin = skin_places(data, female)
+        if morph_converted_to_weight1(data, female):
+            put_places(on_skin)
             buf1 = io.BytesIO()
             data.write(buf1)
             w1_bytes = buf1.getvalue()

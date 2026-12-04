@@ -3,6 +3,7 @@
 Fills exposed body gaps in armor meshes by splicing clipped Skyrim body geometry.
 Also generates _1 weight variants for body-weight interpolation."""
 
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -11,10 +12,12 @@ import numpy as np
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from asset_convert import paths
-from asset_convert.character.body_slots import slot_shapes
+from asset_convert.character.body_slots import HEAD_NECKS, is_skin_shape, slot_shapes
 from asset_convert.character.mesh_cut import cut
+from asset_convert.character.morrowind_coverage import NECK_PART
 from asset_convert.character.morrowind_fill import seat, skin_field
 from asset_convert.character.skin_retarget import load_skeleton, regen_skin_partition
+from asset_convert.character.skyrim_overrides import SBP_30_HEAD
 
 try:
     from pyffi.formats.nif import NifFormat
@@ -228,22 +231,26 @@ def load_body_geom(nif_basename: str) -> tuple:
     return shapes
 
 
-def partition_skin_info(fill, female: bool) -> dict:
+def partition_skin_info(fill, female: bool, race=None) -> dict:
     """Splice input for a Morrowind piece's SkinFill, or {} without one.
 
     Shaped like `collect_skin_info`'s result, with no proximity cloud: the
     hidden partitions to draw from and the field the fill is cut along, which
-    leaves only skin the actor's own uncovered body parts would show.
+    leaves only skin the actor's own uncovered body parts would show. The
+    head's skin is vanilla's neck for a head-hiding item, of `race`, kept
+    whole when the Neck shows: it is all neck, and the field ends at the body.
     See: docs/commentary/asset_convert_armor.md#morrowind-skin-fill
     """
-    out = {}
-    for male_nif, female_nif, held in (_BODY_NIF_PARTITIONS if fill else ()):
-        if held & fill.partitions:
-            out[female_nif if female else male_nif] = {
-                'bones': set(), 'sections': [], 'section_verts': [],
-                'partitions': held & fill.partitions,
-                'field': lambda pts, fill=fill: skin_field(fill, pts, female)}
-    return out
+    if not fill:
+        return {}
+    field = partial(skin_field, fill, female=female)
+    sources = [(female_nif if female else male_nif, held, field)
+               for male_nif, female_nif, held in _BODY_NIF_PARTITIONS]
+    if NECK_PART in fill.shown():
+        sources.append((HEAD_NECKS[(female, race)] + '_0.nif', frozenset({SBP_30_HEAD}), None))
+    return {nif_name: {'bones': set(), 'sections': [], 'section_verts': [],
+                       'partitions': held & fill.partitions, 'field': cut_field}
+            for nif_name, held, cut_field in sources if held & fill.partitions}
 
 
 #: Cloud points compared per chunk in the proximity clip, bounding its memory.
@@ -588,13 +595,6 @@ def build_clipped_geom(src_geom, clip_result, armor_root, bone_map: dict, geom_n
     return new_geom
 
 
-# Names that are actual underwear overlays (NOT the body mesh itself).
-# MaleUnderwearBody:0 / FemaleUnderwearBody:0 ARE the main body and must be kept.
-_UNDERWEAR_ONLY_NAMES = frozenset([
-    b'maleunderwear', b'femaleunderwear',
-])
-
-
 def apply_armor_offset(data, cfg, only_block_ids: set | None = None,
                        exclude_block_ids: set | None = None) -> None:
     """Shift, scale, and optionally tilt all skinned armor geometry vertices.
@@ -754,15 +754,6 @@ def apply_armor_offset(data, cfg, only_block_ids: set | None = None,
         manual_update_bind_position(block, skin, skel_root)
 
 
-def is_underwear_only(geom_name: bytes) -> bool:
-    """Return True if this is an underwear-only overlay, not the body mesh."""
-    low = geom_name.lower().rstrip(b'\x00')
-    # Strip trailing digits and underscores: "MaleUnderwear_1" -> "maleunderwear"
-    # But "MaleUnderwearBody:0" -> "maleunderwearbody" (not in the set -> kept)
-    base = low.split(b':')[0].split(b'_')[0]
-    return base in _UNDERWEAR_ONLY_NAMES
-
-
 def _recompute_body_binds(geom, armor_root):
     """Recompute NiSkinData transforms for spliced body geometry.
 
@@ -831,11 +822,11 @@ def _skyrim_skeletons() -> tuple:
 
 
 def _spliceable(src_geom) -> bool:
-    """A dismember-skinned body shape with data that is not an underwear overlay."""
+    """A dismember-skinned skin shape (`is_skin_shape`) with data."""
     skin = getattr(src_geom, 'skin_instance', None)
     if not isinstance(skin, NifFormat.BSDismemberSkinInstance) or src_geom.data is None:
         return False
-    return not is_underwear_only(bytes(src_geom.name) if src_geom.name else b'')
+    return is_skin_shape(src_geom)
 
 
 def _attach_fill(new_geom, armor_root, fill_body_part: int) -> None:
@@ -885,19 +876,19 @@ def _splice_nif(nif_name: str, info: dict, armor, sk_skel, fill_body_part) -> li
 
 
 def splice_body_geometry(data, skin_info: dict, fill_body_part: int = 32,
-                         fill=None, female: bool = False) -> int:
+                         fill=None, female: bool = False, race=None) -> int:
     """Attach clipped Skyrim body geometry into an armor NIF after retarget+rename.
 
     skin_info: `collect_skin_info`'s result. Without one, `fill` is a Morrowind
-    piece's SkinFill (`partition_skin_info`, gendered by `female`).
-    fill_body_part: the body part every fill partition takes; it MUST be a
-    slot the item's ARMA claims or the engine culls the fill. A SkinFill then
-    seats the piece's skinned armor outside the skin it added.
+    piece's SkinFill (`partition_skin_info` for `female`, `race`).
+    fill_body_part: every fill partition's body part; it MUST be a slot the
+    item's ARMA claims or the engine culls the fill. A SkinFill then seats
+    the piece's skinned armor outside the skin it added.
     See: docs/commentary/asset_convert_armor.md#body-splice-fill-partition
     See: docs/commentary/asset_convert_armor.md#morrowind-skin-fill
     """
     morrowind_fill = not skin_info and fill
-    skin_info = skin_info or partition_skin_info(fill, female)
+    skin_info = skin_info or partition_skin_info(fill, female, race)
     if not skin_info or not _PYFFI:
         return 0
     armor_root, bone_map = _armor_bone_map(data)
@@ -909,7 +900,7 @@ def splice_body_geometry(data, skin_info: dict, fill_body_part: int = 32,
     sk_skel_m, sk_skel_f = _skyrim_skeletons()
     spliced = []
     for nif_name, info in sorted(skin_info.items()):
-        sk_skel = sk_skel_f if nif_name.lower().startswith('female') else sk_skel_m
+        sk_skel = sk_skel_f if (female if morrowind_fill else nif_name.lower().startswith('female')) else sk_skel_m
         spliced += _splice_nif(nif_name, info, armor, sk_skel, fill_body_part)
     if morrowind_fill:
         seat(armor_shapes, spliced)

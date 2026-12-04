@@ -19,7 +19,7 @@ See: docs/commentary/asset_convert_armor.md#body-slot-layout
 
 from typing import NamedTuple
 
-from asset_convert.character.skyrim_overrides import (SBP_32_BODY, SBP_33_HANDS, SBP_34_FOREARMS,
+from asset_convert.character.skyrim_overrides import (SBP_30_HEAD, SBP_32_BODY, SBP_33_HANDS, SBP_34_FOREARMS,
                                                       SBP_37_FEET, SBP_38_CALVES,
                                                       SBP_49_LOWER_BODY, SBP_57_LEFT_PAULDRON,
                                                       SBP_58_RIGHT_PAULDRON, SBP_59_RIGHT_HAND)
@@ -34,14 +34,17 @@ PART_PARTITIONS = {2: (SBP_32_BODY,), 3: (SBP_32_BODY,), 4: (SBP_49_LOWER_BODY,)
                    19: (SBP_38_CALVES,), 20: (SBP_38_CALVES,), 21: (SBP_49_LOWER_BODY,),
                    22: (SBP_49_LOWER_BODY,), 23: (SBP_32_BODY,), 24: (SBP_32_BODY,)}
 
+#: Fill-only reach: groin and upper legs start above the torso file's Oblivion waist cut; the neck runs up the head.
+FILL_REACH = {2: (SBP_30_HEAD,), 4: (SBP_32_BODY,), 21: (SBP_32_BODY,), 22: (SBP_32_BODY,)}
+
 #: Every Skyrim body partition a part can overlap.
 BODY_PARTITIONS = frozenset(p for parts in PART_PARTITIONS.values() for p in parts)
 
-#: (the slot its skin addon claims, the partitions it holds) per split skin file: torso, legs, calves, hands, feet.
+#: (the slot hiding it, the partitions it holds) per skin file: torso, legs, calves, hands, feet, head.
 SKIN_FILES = ((SBP_32_BODY, frozenset({SBP_32_BODY, SBP_34_FOREARMS})),
               (SBP_49_LOWER_BODY, frozenset({SBP_49_LOWER_BODY})), (SBP_38_CALVES, frozenset({SBP_38_CALVES})),
               (SBP_33_HANDS, frozenset({SBP_33_HANDS})), (SBP_59_RIGHT_HAND, frozenset({SBP_59_RIGHT_HAND})),
-              (SBP_37_FEET, frozenset({SBP_37_FEET})))
+              (SBP_37_FEET, frozenset({SBP_37_FEET})), (SBP_30_HEAD, frozenset({SBP_30_HEAD})))
 
 #: (record signature, AODT/CTDT type) -> the Skyrim slot of a one-sided piece.
 SIDED_SLOTS = {('ARMO', 2): SBP_57_LEFT_PAULDRON, ('ARMO', 3): SBP_58_RIGHT_PAULDRON,
@@ -55,6 +58,12 @@ SLOT_RESERVED_PARTS = {('CLOT', 4): (3, 4, 5, 11, 12, 13, 14, 19, 20, 21, 22),
 
 #: Sided slots that hide no body section.
 _DISPLAY_ONLY = frozenset({SBP_57_LEFT_PAULDRON, SBP_58_RIGHT_PAULDRON})
+
+#: INDX slot of the neck: the skin a head-hiding Morrowind helm leaves showing.
+NECK_PART = 2
+
+#: TES4 BMDT Head bit; it converts to Skyrim slot 30 (BIPED_SLOT_MAP).
+_TES4_HEAD_BIT = 0x1
 
 #: Biped slot of BOD2 bit 0.
 _FIRST_SLOT = 30
@@ -86,6 +95,11 @@ def part_slots(rec: dict) -> list:
     return slots + [p for p in SLOT_RESERVED_PARTS.get(wearable_kind(rec), ()) if p not in slots]
 
 
+def head_slots(biped_flags: int) -> frozenset:
+    """{slot 30} when TES4 BMDT flags claim the Head, which the ARMA then hides; else empty."""
+    return frozenset({SBP_30_HEAD}) if biped_flags & _TES4_HEAD_BIT else frozenset()
+
+
 def covered_partitions(slots) -> frozenset:
     """The Skyrim body partitions the parts in `slots` overlap."""
     return frozenset(p for slot in slots for p in PART_PARTITIONS.get(slot, ()))
@@ -115,6 +129,7 @@ class SkinFill(NamedTuple):
     covered: frozenset
 
     def shown(self) -> list:
-        """The INDX parts whose skin shows inside the hidden partitions under this piece."""
+        """The INDX parts whose skin shows in the hidden partitions, `FILL_REACH` counted."""
         return [slot for slot, parts in PART_PARTITIONS.items()
-                if slot not in self.covered and self.partitions.intersection(parts)]
+                if slot not in self.covered
+                and self.partitions.intersection(parts + FILL_REACH.get(slot, ()))]

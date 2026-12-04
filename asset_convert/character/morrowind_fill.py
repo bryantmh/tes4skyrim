@@ -79,11 +79,20 @@ def _seat_offsets(points, surface) -> np.ndarray:
     return normal * ((_SEAT_MARGIN - signed) * sunk)[:, None]
 
 
-def seat(armor_shapes, fill_shapes) -> int:
+def sunk(armor_shapes, fill_shapes) -> np.ndarray:
+    """Per armor vertex (shapes stacked): whether it lies sunk behind the skin fill."""
+    if not armor_shapes or not fill_shapes:
+        return np.zeros(sum(s.data.num_vertices for s in armor_shapes), bool)
+    points = np.vstack([_vertices(s) for s in armor_shapes])
+    return np.linalg.norm(_seat_offsets(points, _surface(fill_shapes)), axis=1) > 0
+
+
+def seat(armor_shapes, fill_shapes, fixed=None) -> int:
     """Push armor vertices sunk behind the skin fill back out over it; how many moved.
 
     The fill is only skin the actor really shows, so armor under it at a
-    seam is clipping; seam twins move alike.
+    seam is clipping; seam twins move alike. `fixed` (per stacked armor
+    vertex) marks vertices left where they are, with their twins.
     """
     if not armor_shapes or not fill_shapes:
         return 0
@@ -91,6 +100,8 @@ def seat(armor_shapes, fill_shapes) -> int:
     push = _seat_offsets(points, _surface(fill_shapes))
     wg = weld_groups(points)
     push = group_mean(push, wg, int(wg.max()) + 1)[wg]
+    if fixed is not None:
+        push[np.bincount(wg, weights=fixed, minlength=int(wg.max()) + 1)[wg] > 0] = 0.0
     offset = 0
     for shape in armor_shapes:
         n = shape.data.num_vertices

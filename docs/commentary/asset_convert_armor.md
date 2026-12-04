@@ -376,6 +376,20 @@ finished weight-0 mesh post-morphed by the fitted `_0`→`_1` Skyrim body morph
 there is no morph to apply — a PRN-only piece — the `_1` file is an identical
 copy, so the ARMA's path always resolves.
 
+**Spliced skin lands on the real `_1` skin** (`fill_weight.py`). The fitted
+morph is smooth, not exact on the body's own surface: it left the netch
+leather cuirass's fill ~0.5 units off `malebody_1` (iron cuirass: up to 1.28),
+which opened a 2-unit slit at the hip where the fill met the naked legs at
+weight 100. Vanilla `_0`/`_1` skin meshes share topology, so every vertex
+lying on a `_0` skin triangle (within 0.001) takes the same barycentric point
+on the `_1` triangle: the body, hands and feet, and the hood necks
+([Morrowind skin fill](#morrowind-skin-fill)). Armor that the fill now covers is
+seated over it as at `_0` (`morrowind_fill.seat`), but only where it was clear
+of the fill at `_0`: Oblivion's splice does not seat, and seating its 7 iron-cuirass
+arm vertices tucked under the fill at `_0` would have made the pair disagree.
+Measured: netch cuirass `_1` slit 0 of 360 rays (was 11 per height at z
+76–77.5), sunk armor 0; iron cuirass `_1` moves only its fill.
+
 **Which variants exist is the plugin's call, not the path's.** Gear without the
 slider (helmets, shields, rings) is referenced as the plain mesh and gains
 nothing from a pair, while slider gear never uses the plain mesh unless it also
@@ -679,6 +693,38 @@ to 49, the lower-body section [the body slots](#body-slot-layout) cut from
 32. A one-sided piece (gauntlet, bracer, glove, pauldron) takes its own slot
 from its armor/clothing type (`MorrowindWearableType`), and a pauldron lists
 no coverage, so it hides nothing and carries no fill.
+
+**Fill-only reach (`FILL_REACH`).** A part's skin can lie inside a skin file
+its `PART_PARTITIONS` entry does not name; the fill counts that file, the ARMA
+claim never does:
+
+- **Groin and upper legs reach the torso file.** The torso/legs cut is
+  Oblivion's waist ([body slots](#body-slot-layout)), lower than Morrowind's
+  chest border, so a chest-only cuirass hid a strip of torso-file skin that
+  the Morrowind reference labels Groin (front) and Upper Leg (hip sides), and
+  nothing drew it. Measured on the netch leather cuirass, rays from the body
+  axis: with Morroblivion's netch greaves 15–17 of 36 directions saw through at
+  z 78–79 (the screenshot's waist hole), with bare legs 9–19 at z 76–79; after,
+  0 at both weights. Most hybrid-mode greaves are Morroblivion meshes that
+  start at Oblivion's waist, so they never covered it; Morrowind greaves did.
+  Groin stays 49-only in the ARMA claim, or greaves would hide the torso.
+- **The neck reaches the head.** A closed helm (the Head bit kept) claims slot
+  30, and Skyrim hides the whole head mesh, which carries the neck down to the
+  collar; Morrowind hides only the head and still draws the actor's Neck part.
+  So the head is a skin file (slot 30, `SKIN_FILES`), the plan counts it hidden
+  from the Head bit (`head_slots`; the mesh-partition map sends Head to 131),
+  and when the Neck shows, its skin is vanilla's own for a head-hiding item:
+  the execution hood's `ExecutionHoodNeck`, the head mesh's vertices from z
+  109 to 118, skin-tinted with the race's head texture, per gender and race
+  (`body_slots.HEAD_NECKS`; the beast-variant pass passes its race). It is
+  spliced whole: the Morrowind reference body ends at the Skyrim body's neck
+  stub, so its field kept 5 of 106 neck vertices. The helm's occlusion trim
+  removes what the helm covers. Steel helm with netch cuirass, rays from the
+  neck axis: 27–35 of 72 directions open at z 113–114 before, 0 after.
+
+Vanilla skin is told from underwear and cloth by its shader: every skin shape
+of the body, hands, feet and hood files is Skin Tint (type 5), the underwear
+overlays and the hood cloth are not (`body_slots.is_skin_shape`).
 
 Helmets: an open helm fills only the Hair part (18 of 58 vanilla helmets), so
 the exporter drops the Head bit and the ARMA stops hiding the face
