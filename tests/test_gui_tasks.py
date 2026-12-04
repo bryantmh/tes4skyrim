@@ -6,7 +6,17 @@ See: docs/commentary/core_gui.md#quiet-tasks
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from core.gui.tasks import Tasks
+from core.run_log import LOGS_DIR_ENV_VAR
+
+
+@pytest.fixture(autouse=True)
+def _logs(tmp_path, monkeypatch):
+    """Every job's run log goes to a temporary folder, never the real logs."""
+    monkeypatch.setenv(LOGS_DIR_ENV_VAR, str(tmp_path))
+    return tmp_path
 
 
 class _Ui:
@@ -92,6 +102,16 @@ def test_a_failed_job_shows_its_error():
     tasks.submit("Installing", lambda log: 1 / 0)
     _drain(tasks)
     assert ctx.infos and "division" in ctx.infos[0][1]
+
+
+def test_a_job_writes_its_own_run_log(_logs):
+    """An install's lines and its outcome land in a run log file, like a conversion's."""
+    tasks = Tasks(_Ctx(), _Run(False))
+    tasks.submit("Installing with Mod Organizer 2", lambda log: log("Installing Oblivion.esm: 19 files"))
+    _drain(tasks)
+    text = "".join(p.read_text(encoding="utf-8") for p in _logs.rglob("*.log"))
+    assert "Installing with Mod Organizer 2" in text and "Installing Oblivion.esm: 19 files" in text
+    assert "EXIT: OK" in text
 
 
 def test_a_task_never_takes_over_the_convert_page():

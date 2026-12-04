@@ -308,22 +308,26 @@ def _lines(path: Path) -> list:
         return []
 
 
-def _write_modlist(profile: Path, names: list) -> None:
-    """Put `names` enabled at the top of modlist.txt, last name highest."""
+def _write_modlist(profile: Path, names: list, enable: set) -> None:
+    """Put `names` at the top of modlist.txt, last name highest: those in `enable` on, the rest as the user left them."""
     path = profile / "modlist.txt"
     ours = {n.lower() for n in names}
+    was_on = {ln[1:].strip().lower() for ln in _lines(path) if ln.startswith("+")}
     lines = [ln for ln in _lines(path) if ln[1:].strip().lower() not in ours]
     head = [ln for ln in lines if ln.startswith("#")]
     rest = [ln for ln in lines if not ln.startswith("#")]
-    path.write_text("\n".join(head + [f"+{n}" for n in reversed(names)] + rest) + "\n", encoding="utf-8")
+    listed = ["+" + n if n in enable or n.lower() in was_on else "-" + n for n in reversed(names)]
+    path.write_text("\n".join(head + listed + rest) + "\n", encoding="utf-8")
 
 
-def _write_plugins(profile: Path, plugins: list) -> None:
-    """Enable `plugins` at the end of plugins.txt and loadorder.txt, in order."""
+def _write_plugins(profile: Path, plugins: list, enable: set) -> None:
+    """Put `plugins` at the end of plugins.txt and loadorder.txt, in order: those in `enable` on, the rest as left."""
     ours = {p.lower() for p in plugins}
     path = profile / "plugins.txt"
+    was_on = {ln[1:].strip().lower() for ln in _lines(path) if ln.startswith("*")}
     kept = [ln for ln in _lines(path) if ln.lstrip("*").strip().lower() not in ours]
-    path.write_text("\n".join(kept + [f"*{p}" for p in plugins]) + "\n", encoding="utf-8")
+    listed = [f"*{p}" if p in enable or p.lower() in was_on else p for p in plugins]
+    path.write_text("\n".join(kept + listed) + "\n", encoding="utf-8")
     order = profile / "loadorder.txt"
     if order.exists():
         kept = [ln for ln in _lines(order) if ln.strip().lower() not in ours]
@@ -334,17 +338,18 @@ def mo2_install(mo2: Mo2, wanted: list, order: list, out_root, log) -> None:
     """Install `wanted` (mod, entries) pairs in MO2 and list every mod of ours in install order.
 
     `order` is every mod in install order: the profile lists all of ours, so a later partial install
-    keeps LOD above the rest. Raises when MO2 is open.
+    keeps LOD above the rest. Only the installed mods and their plugins are switched on; the others keep
+    the user's choice. Raises when MO2 is open.
     """
     if mo2_running():
         raise RuntimeError("Close Mod Organizer first: it rewrites its mod list when it exits.")
-    install_all(mo2.mods, wanted, out_root, log)
+    installed = install_all(mo2.mods, wanted, out_root, log)
     ours = [m.name for m in order if read_marker(mo2.mods, m.name)]
     plugins = [p for name in ours for p in mods.plugins(read_marker(mo2.mods, name).get("files", ()))]
     profile = mo2.profile_dir()
     profile.mkdir(parents=True, exist_ok=True)
-    _write_modlist(profile, ours)
-    _write_plugins(profile, plugins)
+    _write_modlist(profile, ours, set(installed))
+    _write_plugins(profile, plugins, {p for names in installed.values() for p in names})
 
 
 def mo2_uninstall(mo2: Mo2, names: list, log) -> None:

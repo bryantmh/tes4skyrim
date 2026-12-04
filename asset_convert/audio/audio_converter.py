@@ -66,6 +66,8 @@ _WORKER_COUNT = worker_count()
 # mostly-idle wait), so the CPU-bound ffmpeg/xWMAEncode stages of other jobs
 # fill the gaps.
 _LIP_WORKER_COUNT = max(_WORKER_COUNT, min(64, _WORKER_COUNT * 2))
+#: Voice files between "done/total" progress lines (the GUI's progress bar reads them).
+VOICE_PROGRESS_EVERY = 500
 
 # ---------------------------------------------------------------------------
 # Tool detection + single-file conversion
@@ -817,9 +819,11 @@ def _run_conversion_jobs(conversion_jobs, stats, tools, copy):
             futures = {pool.submit(_convert_one, job, ffmpeg, xwmaencode,
                                    lipgenerator, lip_pool, copy): job
                        for job in conversion_jobs}
-            for fut in as_completed(futures):
+            for done, fut in enumerate(as_completed(futures), 1):
                 result = fut.result()
                 stats['organized' if result == 'ok' else 'errors'] += 1
+                if done % VOICE_PROGRESS_EVERY == 0:
+                    print(f'    {done}/{len(futures)} voice files', flush=True)
                 if result != 'ok' and stats['errors'] <= 5:
                     detail = (result[10:] if result.startswith('exception:')
                               else f'ffmpeg failed on {futures[fut][0].name}')

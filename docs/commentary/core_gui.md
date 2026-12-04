@@ -438,7 +438,8 @@ wilderness. Counting only the owners' land was tried too: it misses TR_Mainland,
 
 Clearing a plugin's output, installing, uninstalling and adding a mod run beside the pages (`core/gui/tasks.py`):
 they never take over the Convert page. Progress shows in the status bar and a toast, and a failure shows in a
-dialog. A job asked for while a conversion or another job runs waits its turn, says so, and starts when that one
+dialog. Each job writes its own run log (`logs/run-<time>-global.log`), like a conversion: before 0.694 an
+install left no log, so a failed install was known only by its last line. A job asked for while a conversion or another job runs waits its turn, says so, and starts when that one
 ends.
 
 A job is `RunView.start_task(title, fn, done)`; only a download the user watches (updating TESRACT, getting
@@ -547,7 +548,7 @@ Three ways, saved as `modManager` (a saved `vortex_downloads` falls back to Mod 
 
 | Way | What it does |
 |---|---|
-| Mod Organizer 2 | Hardlinks each ticked mod's files from `output/` into the instance's mods folder, lists every mod of ours (not only the ticked ones, so a later partial install keeps LOD on top) enabled at the top of the profile's `modlist.txt` in install order (the last wins), and enables their plugins, masters first, in `plugins.txt` and `loadorder.txt`. MO2 must be closed: it rewrites those files when it exits. "Play through MO2" starts `moshortcut://<instance>:SKSE`. |
+| Mod Organizer 2 | Hardlinks each ticked mod's files from `output/` into the instance's mods folder, lists every mod of ours (not only the ticked ones, so a later partial install keeps LOD on top) at the top of the profile's `modlist.txt` in install order (the last wins), and their plugins, masters first, in `plugins.txt` and `loadorder.txt`. Only the mods just installed and their plugins are switched on; the rest keep whatever the user set in MO2 (before 0.694 every mod of ours was re-enabled on each install). MO2 must be closed: it rewrites those files when it exits. "Play through MO2" starts `moshortcut://<instance>:SKSE`. |
 | Vortex | Hardlinks into Vortex's staging folder for Skyrim SE, then registers each mod in Vortex's state with its own command line (see [vortex-staging](#vortex-staging)). Vortex must be closed. |
 | Manual install | Makes zips in `Finished Mods` for the ticked mods whose zip is missing, older than their newest file, or lists different files than the folder (the converter's pack-zip leaves loose meshes out, so its zips read as old). Every mod, the load-order ones included, is zipped from its folder the same way. |
 

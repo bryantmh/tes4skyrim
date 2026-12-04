@@ -8,6 +8,9 @@ See: docs/commentary/core_gui.md#quiet-tasks
 import queue
 import threading
 
+from core.gui.runner import RunLogSink
+from output_layout import DATA_ROOT
+
 #: The screens that reread what a finished job may have changed.
 REFRESHED = ("choose", "loadorder", "install")
 
@@ -57,6 +60,7 @@ class Tasks:
         self.title = ""
         self.done = None
         self.last = ""
+        self.sink = RunLogSink()
 
     def active(self) -> bool:
         """True while a job runs."""
@@ -77,9 +81,10 @@ class Tasks:
             self._start()
 
     def _start(self) -> None:
-        """Start the first waiting job."""
+        """Start the first waiting job, with its own run log."""
         title, fn, self.done = self.waiting.pop(0)
         self.title, self.last, self.task = title, "", Task(fn)
+        self.sink.begin({"Command": title}, DATA_ROOT / "logs")
         self.task.start()
         self._status(f"{title}…")
 
@@ -94,6 +99,7 @@ class Tasks:
             kind, value = self.task.events.get_nowait()
             if kind == "line":
                 self.last = value
+                self.sink.write(value)
                 self._status(f"{self.title} · {value}")
             elif kind == "end":
                 self._end(value)
@@ -102,6 +108,7 @@ class Tasks:
         """The job ended: its follow-up or its error, a notice, the other screens reread, the next job."""
         task, done, title = self.task, self.done, self.title
         self.task = self.done = None
+        self.sink.end(f"EXIT: {'OK' if code == 0 else 'FAILED'}")
         self._status("Ready")
         if code == 0:
             if done is not None:

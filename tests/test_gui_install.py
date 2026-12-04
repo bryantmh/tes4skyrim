@@ -384,6 +384,25 @@ def test_a_later_partial_install_keeps_lod_on_top(tmp_path, monkeypatch):
     assert modlist[1:4] == ["+AutoConvertLOD", "+Nehrim.esm", "+SkyUI"]
 
 
+def test_a_partial_install_leaves_the_users_disabled_mods_off(tmp_path, monkeypatch):
+    """Switching Nehrim off in MO2 survives installing another mod; the installed one is switched on."""
+    monkeypatch.setattr(install, "mo2_running", lambda: False)
+    out = _output(tmp_path)
+    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    every, by = mods.list_mods(out), _by_name(out)
+    install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
+    profile = mo2.profile_dir()
+    for name, old, new in (("modlist.txt", "+Nehrim.esm", "-Nehrim.esm"), ("plugins.txt", "*Nehrim.esm", "Nehrim.esm"),
+                           ("modlist.txt", "+TESGameSelect", "-TESGameSelect")):
+        path = profile / name
+        path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+    install.mo2_install(mo2, [(by["TESGameSelect"], mods.files(by["TESGameSelect"]))], every, out, lambda _line: None)
+    modlist = (profile / "modlist.txt").read_text(encoding="utf-8").splitlines()
+    plugins = (profile / "plugins.txt").read_text(encoding="utf-8").splitlines()
+    assert "-Nehrim.esm" in modlist and "+TESGameSelect" in modlist and "+TESRuntime" in modlist
+    assert "Nehrim.esm" in plugins and "*TESGameSelect.esp" in plugins
+
+
 def test_mo2_uninstall_of_one_mod_removes_only_its_folder_and_lines(tmp_path, monkeypatch):
     """Uninstalling Tamriel Rebuilt drops its folder, its modlist line and both its plugins' lines; the rest stay."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
