@@ -14,6 +14,8 @@ import struct
 
 from asset_convert.nif.shaders import (ALPHA_BLEND_ENABLED, ALPHA_DST_ONE,
                                        ALPHA_DST_SHIFT, APPLY_HILIGHT2,
+                                       BLEND_BITS, CUTOUT_THRESHOLD, SOURCE_ALPHA_BLEND,
+                                       TEST_FUNC_BITS, TEST_GREATER,
                                        DEFAULT_DIFFUSE_TEXTURE,
                                        DEFAULT_GLOSSINESS,
                                        default_normal_texture,
@@ -23,7 +25,7 @@ from asset_convert.nif.shaders import (ALPHA_BLEND_ENABLED, ALPHA_DST_ONE,
                                        apply_parallax,
                                        attach_tex_transform_ctrls,
                                        collect_shader_inputs, collect_uv_ctrls,
-                                       has_spec_mask, plan_flipbook_atlas,
+                                       has_spec_mask, is_cutout_mask, MORROWIND_SOURCE, plan_flipbook_atlas,
                                        resolve_texture, resolve_normal_for)
 from asset_convert.collision.collision_original import current_mesh
 from asset_convert.nif.morroblivion_textures import ALPHA_TEST_ENABLE, substitute, twin_cutoff
@@ -566,9 +568,12 @@ def _build_lighting_shader(ts, tex_set, si, has_double_sided):
 def _apply_glow_or_parallax(ts, shader, tex_set, si, stats):
     """Bind the glow map, else the parallax height map; they are exclusive.
 
+    Only an Oblivion-made diffuse (any non-Morrowind source, or a Morroblivion twin) derives a `_g` glow map.
+
     See: docs/commentary/asset_convert_shader.md#glow-shader
     """
-    if not apply_glow(shader, tex_set, si.glow_path, stats):
+    derive = stats is None or not stats.get(MORROWIND_SOURCE) or substitute(si.diffuse_path) is not None
+    if not apply_glow(shader, tex_set, si.glow_path, stats, derive):
         apply_parallax(ts, shader, tex_set, si.tex_apply_mode, stats)
     elif si.tex_apply_mode == APPLY_HILIGHT2 and stats is not None:
         stats['parallax_skipped_glow'] = \
@@ -591,6 +596,17 @@ def _record_overlay(tex_set, tex_apply_mode, stats, norm_tex_ref):
         stats.setdefault('overlay_diffuses', set()).add(key)
 
 
+def _tested(alpha_prop, flags, threshold, stats, stat):
+    """A new NiAlphaProperty: `alpha_prop`'s controller with `flags` and `threshold`; counts `stat`."""
+    tested = NifFormat.NiAlphaProperty()
+    tested.flags = flags
+    tested.threshold = threshold
+    tested.controller = alpha_prop.controller
+    if stats is not None:
+        stats[stat] = stats.get(stat, 0) + 1
+    return tested
+
+
 def _twin_alpha(alpha_prop, diffuse_path, stats):
     """A blend-only `alpha_prop` given the alpha test Morroblivion authored with this diffuse's twin.
 
@@ -600,12 +616,24 @@ def _twin_alpha(alpha_prop, diffuse_path, stats):
     if cutoff is None or alpha_prop is None or int(alpha_prop.flags) & ALPHA_TEST_ENABLE:
         return alpha_prop
     bits, threshold = cutoff
-    tested = NifFormat.NiAlphaProperty()
-    tested.flags = int(alpha_prop.flags) | bits
-    tested.threshold = threshold
-    if stats is not None:
-        stats['mw_twin_alpha_test'] = stats.get('mw_twin_alpha_test', 0) + 1
-    return tested
+    return _tested(alpha_prop, int(alpha_prop.flags) | bits, threshold, stats, 'mw_twin_alpha_test')
+
+
+def cut_mask_cards(alpha_prop, shader, is_mask, stats):
+    """A lit shape blending a cut-out mask (`is_mask()`) without an effective test, given vanilla's plant cut.
+
+    It becomes test-only GREATER `CUTOUT_THRESHOLD`; any other alpha stays as authored.
+    See: docs/commentary/asset_convert_shader.md#blend-only-depth
+    """
+    if alpha_prop is None or not isinstance(shader, NifFormat.BSLightingShaderProperty):
+        return alpha_prop
+    flags = int(alpha_prop.flags)
+    if flags & BLEND_BITS != SOURCE_ALPHA_BLEND or flags & TEST_FUNC_BITS not in (0, TEST_GREATER):
+        return alpha_prop
+    if flags & ALPHA_TEST_ENABLE and int(alpha_prop.threshold) > 0 or not is_mask():
+        return alpha_prop
+    cut = (flags & ~ALPHA_BLEND_ENABLED) | ALPHA_TEST_ENABLE | TEST_GREATER
+    return _tested(alpha_prop, cut, CUTOUT_THRESHOLD, stats, 'mask_blend_cut')
 
 
 def _carry_alpha(ts, tex_set, si, stats):
@@ -613,7 +641,9 @@ def _carry_alpha(ts, tex_set, si, stats):
 
     See: docs/commentary/asset_convert_shader.md#hilight2-alpha-dropped
     """
-    alpha_prop = _twin_alpha(si.alpha_prop, si.diffuse_path, stats)
+    diffuse = tex_set.textures[0] if tex_set.textures else None
+    alpha_prop = cut_mask_cards(_twin_alpha(si.alpha_prop, si.diffuse_path, stats), ts.bs_properties[0],
+                                lambda: is_cutout_mask(path_text(diffuse) if diffuse else '', stats), stats)
     if alpha_prop is None:
         return
     if si.tex_apply_mode == APPLY_HILIGHT2 and (int(alpha_prop.flags) & 0x0001):
@@ -621,7 +651,6 @@ def _carry_alpha(ts, tex_set, si, stats):
             stats.get('hilight2_alpha_dropped', 0) + 1
         return
     ts.bs_properties[1] = alpha_prop
-    diffuse = tex_set.textures[0] if tex_set.textures else None
     if diffuse and stats is not None:
         stats.setdefault('_alpha_opacity_diffuse', set()).add(
             path_text(diffuse).replace('/', '\\').lower())

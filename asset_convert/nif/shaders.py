@@ -47,6 +47,27 @@ ALPHA_DST_SHIFT = 5
 #: Destination blend GL_ONE, i.e. additive. See: docs/commentary/asset_convert_shader.md#fx-shader-discriminator
 ALPHA_DST_ONE = 0
 
+#: NiAlphaProperty.flags bits 0-8: blend enable and its source and destination factors.
+BLEND_BITS = 0x01FF
+
+#: Blending on, source SRC_ALPHA (6), destination INV_SRC_ALPHA (7): a texel at alpha 0 adds nothing.
+SOURCE_ALPHA_BLEND = 0x00ED
+
+#: NiAlphaProperty.flags bits 10-12: the alpha test's comparison function.
+TEST_FUNC_BITS = 0x1C00
+
+#: The GREATER test function every vanilla Skyrim alpha test uses.
+TEST_GREATER = 0x1000
+
+#: Vanilla's plant cut-out test threshold, as our SpeedTree leaves and LOD billboards use.
+CUTOUT_THRESHOLD = 128
+
+#: `parallax.classify_alpha` verdicts for a cut-out mask: hard-edged or soft-edged.
+_MASK_KINDS = ('binary', 'bimodal')
+
+#: Per-mesh stats key: the source is a Morrowind NIF, whose engine never derives a `<diffuse>_g` glow map.
+MORROWIND_SOURCE = '_morrowind_source'
+
 #: Depth over which a soft FX quad fades. See: docs/commentary/asset_convert_shader.md#soft-particle-fade
 _SOFT_FALLOFF_DEPTH = 100.0
 
@@ -131,17 +152,14 @@ def resolve_source_texture(tex_rel, src_nif_path, fallback_roots=()):
 
     Maps textures\\tes4\\fire\\x\\y.dds back to
     export/<esm>/textures/fire/x/y.dds beside the source mesh tree, falling
-    back to the master's roots. Each tree is tried exactly, then ignoring case.
+    back to the master's roots. Each tree is tried exactly, then ignoring case. A mesh outside any
+    `meshes` tree (worn armor assembled in a temp folder) has no own tree and uses the fallback roots.
     See: docs/commentary/asset_convert_shader.md#texture-fallback-roots
     """
     if not src_nif_path:
         return None
     norm = src_nif_path.replace('/', os.sep).replace('\\', os.sep)
-    key = os.sep + 'meshes' + os.sep
-    i = norm.lower().rfind(key)
-    if i < 0:
-        return None
-    tex_root = norm[:i] + os.sep + 'textures' + os.sep
+    i = norm.lower().rfind(os.sep + 'meshes' + os.sep)
     rel = tex_rel.replace('/', '\\')
     low = rel.lower()
     for prefix in ('textures\\' + current_namespace() + '\\',
@@ -149,17 +167,12 @@ def resolve_source_texture(tex_rel, src_nif_path, fallback_roots=()):
         if low.startswith(prefix):
             rel = rel[len(prefix):]
             break
-    cand = tex_root + rel.replace('\\', os.sep)
-    if os.path.isfile(cand):
-        return cand
-    cand = find_nocase(norm[:i + 1], 'textures', rel, listing=_source_listing)
-    if cand:
-        return str(cand)
-    for root in (fallback_roots or ()):
-        cand = os.path.join(root, rel.replace('\\', os.sep))
+    trees = [(norm[:i + 1], 'textures')] if i >= 0 else []
+    for base, *parts in trees + [(root,) for root in fallback_roots or ()]:
+        cand = os.path.join(base, *parts, rel.replace('\\', os.sep))
         if os.path.isfile(cand):
             return cand
-        cand = find_nocase(root, rel, listing=_source_listing)
+        cand = find_nocase(base, *parts, rel, listing=_source_listing)
         if cand:
             return str(cand)
     return None
@@ -396,6 +409,17 @@ def _classify_alpha(src):
     return info
 
 
+def is_cutout_mask(diffuse_rel, stats) -> bool:
+    """Whether the diffuse's source alpha is a cut-out mask; False when it cannot be found or read.
+
+    See: docs/commentary/asset_convert_shader.md#blend-only-depth
+    """
+    if not diffuse_rel or stats is None:
+        return False
+    src = resolve_source_texture(diffuse_rel, stats.get('_src_path', ''), stats.get('_tex_fallback', ()))
+    return src is not None and _classify_alpha(src).kind in _MASK_KINDS
+
+
 def _plan_parallax(diffuse_rel, stats):
     """The height map's texture path for this diffuse, or None.
 
@@ -509,10 +533,11 @@ def _is_lod_tier_mesh(src_path) -> bool:
     return stem.endswith(_LOD_TIER_SUFFIXES)
 
 
-def _glow_map_for(glow_path, tex_set, stats):
-    """The glow texture for a shape: the authored path, else the derived one.
+def _glow_map_for(glow_path, tex_set, stats, derive):
+    """The glow texture for a shape: the authored path, else (when `derive`) the `<diffuse>_g` one.
 
     Counts a derivation, and counts an authored path that resolves nowhere.
+    See: docs/commentary/asset_convert_shader.md#glow-shader
     """
     if glow_path:
         named = resolve_texture(rewrite_tex_path(glow_path), stats)
@@ -520,7 +545,7 @@ def _glow_map_for(glow_path, tex_set, stats):
             return named
     diffuse = path_text(tex_set.textures[0])
     rel = None
-    if diffuse and diffuse != path_text(DEFAULT_DIFFUSE_TEXTURE):
+    if derive and diffuse and diffuse != path_text(DEFAULT_DIFFUSE_TEXTURE):
         rel = _resolve_map_for(diffuse, '_g', stats)
     if rel is not None and not glow_path:
         stats['glow_derived'] = stats.get('glow_derived', 0) + 1
@@ -529,15 +554,15 @@ def _glow_map_for(glow_path, tex_set, stats):
     return rel
 
 
-def apply_glow(shader, tex_set, glow_path, stats):
-    """Give a shape Skyrim's GLOW shader when Oblivion had a glow map for it.
+def apply_glow(shader, tex_set, glow_path, stats, derive=True):
+    """Give a shape Skyrim's GLOW shader when its source had a glow map; `derive` allows the `_g` name rule.
 
     True when the shape became a glow shape, which BLOCKS parallax.
     See: docs/commentary/asset_convert_shader.md#glow-shader
     """
     if stats is None:
         return False
-    rel = _glow_map_for(glow_path, tex_set, stats)
+    rel = _glow_map_for(glow_path, tex_set, stats, derive)
     if rel is None:
         return False
 

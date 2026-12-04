@@ -506,6 +506,12 @@ class TestGlowIsDerivedNotOnlyNamed:
         assert int(shader.skyrim_shader_type) == shaders.SHADER_TYPE_GLOWMAP
         assert stats['glow_derived'] == 1
 
+    def test_a_morrowind_diffuse_never_derives_its_glow(self, tmp_path):
+        """Morrowind's TX_A_chitin_G is the gauntlet texture, not chitin's glow map; derive=False skips the rule."""
+        mod = _tree(tmp_path, 'Mod.esp', textures=['tx_a_chitin.dds', 'tx_a_chitin_g.dds'])
+        shader, ts = self._shader_and_set(r'Textures\tes4\tx_a_chitin.dds')
+        assert shaders.apply_glow(shader, ts, b'', self._stats(mod), derive=False) is False
+
     def test_no_glow_texture_means_no_glow_shader(self, tmp_path):
         """The other shape in the same mesh must stay a plain lit surface."""
         mod = _tree(tmp_path, 'Mod.esp', textures=['r/plain.dds'])

@@ -36,6 +36,7 @@ from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies
 from asset_convert.nif.nif_materials_morrowind import (
     havok_material, sample_materials)
 from asset_convert.nif.nif_passes import add_bsx_flags
+from asset_convert.nif.shaders import MORROWIND_SOURCE
 from asset_convert.nif.object_anim_morrowind import (animate_timeline,
                                                      drop_unplayed_keyframes)
 from asset_convert.nif.particles_morrowind import upgrade_legacy_particles
@@ -679,7 +680,9 @@ def opaque_unblended_shapes(data, stats=None) -> int:
 
 
 def run_morrowind_fixups(data, stats=None) -> None:
-    """Apply the Morrowind-only repairs that must precede the version upgrade."""
+    """Apply the Morrowind-only repairs that must precede the version upgrade; marks `stats` MORROWIND_SOURCE."""
+    if stats is not None:
+        stats[MORROWIND_SOURCE] = True
     discard_root_transform(data)
     raise_triangle_flags(data, stats)
     sample_materials(data, stats)

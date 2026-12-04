@@ -1222,7 +1222,9 @@ inventory icons) and the other slots still name the vanilla files.
 A twin's alpha channel is authored for the alpha setting Morroblivion put on
 its own shape, not for the vanilla one. Morrowind's Bitter Coast leaves
 (`tx_bc_leaves_02`, `flora_bc_tree_0*`) only blend (flags `0x00ED`, threshold
-0), which works on vanilla's hard-edged alpha. Morroblivion's twin
+0). That alone is wrong in Skyrim even with vanilla's hard-edged alpha: a
+blend-only lit shape writes depth over its clear texels
+([blend-only-depth](asset_convert_shader.md#blend-only-depth)). Morroblivion's twin
 `txubculeavesu02.dds` leaves 4.1% of its texels at alpha 1-31 in the "empty"
 part of the card, and Morroblivion's `floraubcutreeu02.nif` cuts them with an
 alpha test (`0x12ED`, threshold 32). Swapping the texture but keeping the

@@ -261,6 +261,12 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
   (result 1); the camera switches.
 - Then `tfc` frees the camera where it stands, and `player.setpos x ...` / `player.setangle z ...` put the
   player in front of it, facing it. A first-person player stays invisible in front of a `tfc` camera.
+- **Equip every item before `tfc`.** An item equipped while `tfc` is on never draws: the body it covers
+  is hidden and the item itself is missing, so the actor shows a see-through hole where the clothing
+  should be. Measured on hybrid Morrowind: `expensive_shirt_01_a` equipped under `tfc` was invisible
+  (so was `common_shirt_02` re-equipped there, and so was the common shirt's own mesh copied to the
+  expensive shirt's path), while the same shirts swapped in plain third person drew correctly.
+  For a second outfit, relaunch (or leave `tfc`, swap, and frame the shot again).
 
 ### <a id="attack-button"></a>The attack button: a real click, not `player.sae`
 

@@ -417,6 +417,13 @@ tree's case-blind pass comes before the first fallback root, so a mod's own
 copy under another spelling is found before its master's, as on a filesystem
 that ignores case.
 
+A mesh outside any `meshes` tree has no own tree and goes straight to the
+fallback roots. Morrowind's worn armor and clothing are assembled in a temp
+folder (`assembled_armor_*`) before conversion; the resolver used to give up on
+them at once, so those 268 meshes never found a source texture. That hid, for
+one, the cut-out mask on `TX_C_Shirt_Expensive_1_a_UA`
+([blend-only-depth](#blend-only-depth)).
+
 The resolver runs about three times for every textured shape, so the folder
 listings behind that second pass are remembered (`_source_listing`), each with
 its folder's modification time, change time and inode. When any of the three
@@ -552,6 +559,56 @@ every effect shape, so an unblended one, such as FO3's terminal screens
 (`BSShaderNoLightingProperty` on `VOverseerTerminal01.nif`'s `VMonitorBank:2`
 and `VOverseerTerminal01:1`), drew as a see-through hole. Depth write now
 follows the alpha property.
+
+## <a id="blend-only-depth"></a>A lit shape blending a cut-out mask gets vanilla's plant cut
+
+**Code:** `geometry_shader.cut_mask_cards`, `shaders.is_cutout_mask`
+
+Morrowind authors its foliage blend-only (`0x00ED`: blend SRC_ALPHA /
+INV_SRC_ALPHA, no test); its own engine and OpenMW draw blended objects sorted
+back to front last. In Skyrim a blend-only lit shape draws its leaf cards as
+hard-edged dark or pale triangles over whatever lies behind them. Reproduced on
+the headless instance on the High preset (the Low preset hides it) with
+`flora_bush_01` (vanilla `Tx_leaves_03`, clean alpha) in the Ascadian Isles.
+
+Vanilla census (`references/Skyrim Meshes`, `plants`, `landscape/trees`,
+`landscape/grass`; 259 meshes): every plant cut-out is test-only, GREATER,
+never blended; thresholds 112 (97 shapes), 128 (91), 127 (67), the rest
+scattered from 10 to 160. Over `plants`, `landscape`, `clutter` and
+`architecture` (5,246 meshes) blend-only lit shapes exist only on genuinely
+see-through surfaces (glass, honey, a forge); the one blend-only landscape
+shape is a stump.
+
+So a lit shape whose blend is SRC_ALPHA / INV_SRC_ALPHA, with no test or a test
+at threshold 0, and whose diffuse alpha `parallax.classify_alpha` calls a
+cut-out mask (`binary` or `bimodal`, the TES4AutoParallaxer limits) becomes
+test-only GREATER 128, the cut our SpeedTree leaves and LOD billboards already
+use. Every other alpha stays as authored. The textures this touches split
+cleanly: the masks (leaves, lichens, thatch, banners, hair) hold at most ~32%
+texels between 1 and 254; glass, window panes, water, lava and glows hold
+44-100% there, and the glass has no fully clear texel at all, so it keeps its
+blend. Other blend modes (additive and the rest) are left alone, and effect
+shaders already turn depth write off when they blend
+([above](#opaque-fx-writes-depth)). Authored tests above 0 (Morroblivion's
+twin cuts at 32 and 64) are kept.
+
+Measured A/B on the same bush (loose override, same scene):
+
+- blend-only `0x00ED`: the card triangles.
+- blend + GREATER 1 (the first version of this fix, meant to cut only fully
+  clear texels): no triangles from the side, but a black blocky outline round
+  every leaf and black card-shaped patches seen from above. The test also
+  stops Skyrim blending the shape, so the same rule would have turned glass,
+  panes and glows solid.
+- blend + GREATER 128 and test-only GREATER 128: clean.
+
+Hybrid Morrowind.esm after the rule: test-only lit shapes went from 629 to
+1,561. Of the 299 lit shapes still blending without an effective test, no
+diffuse is a mask: 67 are flat-alpha glass, panes, water and lava (`empty`), 105
+have no alpha channel, 103 are soft or see-through (`quantised`/`height`: glows,
+clouds, smoke, the Bitter Coast pod plant, one moss), and 53 name a texture
+Morrowind never shipped. The shared Morroblivion Hybrid Assets mod: 29 left,
+none a mask.
 
 ## The emissive color, and when `own_emit` is cleared
 <a id="emissive-own-emit"></a>
@@ -1070,6 +1127,16 @@ glow and does not is far more noticeable than one that is merely flat.
 
 A named glow path that resolves nowhere is counted and dropped, never invented —
 absence of glow is the neutral state.
+
+**Only an Oblivion-made diffuse derives.** Morrowind's engine reads glow from the
+NiTexturingProperty glow slot alone (OpenMW's `nifloader.cpp` walks the slots and
+never derives a name), and Morrowind's own `_G` files are gauntlet and greave
+textures: `TX_A_chitin_G`, `TX_A_netch_G`, `TX_C_pantscommon_3b_G`. Deriving them
+made **609** shapes in Morrowind.esm glow-shaded, most of them armor and clothing
+lit up by their own greave texture. So a Morrowind source (`MORROWIND_SOURCE`, set
+by `run_morrowind_fixups` from the NIF version) derives only when its diffuse is a
+Morroblivion twin, whose `_g` Morroblivion authored as a real Oblivion glow map
+(`txuwuwaraxeuglassu00_g` on the glass weapons).
 
 ## Shader float controllers: the flags Oblivion does not set
 <a id="shader-float-controller-flags"></a>
