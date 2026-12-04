@@ -109,6 +109,14 @@ constexpr std::uint64_t kProjectileProximityCheck = 44217;
 constexpr std::size_t kOffProjectileProximity = 0xa4;
 constexpr std::size_t kOffProjectileTimer = 0xa8;
 constexpr std::size_t kOffProjectileShooter = 0x128;
+// A beam's fade (docs/commentary/tes_runtime_guns.md#beams): BeamProjectile's vtable
+// (0x18bf090 on 1.6.1170); its slot 192 (0x7cba10), run once the 3D loads, sets the
+// fade flag (bit 5 of +0x1d4) only for a spell (+0x160) cast fire-and-forget.
+constexpr std::uint64_t kBeamProjectileVtable = 209914;
+constexpr std::size_t kBeamOnLoadedSlot = 192;
+constexpr std::size_t kOffProjectileFlags = 0x1d4;
+constexpr std::uint32_t kProjectileFading = 0x20;
+constexpr std::size_t kOffProjectileSpell = 0x160;
 constexpr std::uint64_t kProcessListsSingleton = 400315;
 constexpr std::size_t kOffHighActorHandles = 0x30;
 constexpr std::size_t kOffHighActorCount = 0x40;

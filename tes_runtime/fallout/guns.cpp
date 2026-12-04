@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "addresses.h"
+#include "beam.h"
 #include "engine.h"
 #include "fire.h"
 #include "hook.h"
@@ -179,6 +180,7 @@ bool InstallGuns() {
     const int b = PatchAllCalls(setVar, reinterpret_cast<void*>(&SetVarHook), "SetVariableInt");
     InstallMines();
     InstallThrown();
+    InstallBeams();
     return a > 0 && b > 0 && InstallFire();
 }
 

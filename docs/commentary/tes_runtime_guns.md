@@ -510,3 +510,30 @@ played, the gun states never started (`sae TES4GunFire`: "The event was not proc
 Not fixed: one gun graph and one append must serve both games' clip folders (`fallout3guns`,
 `falloutnvguns`).
 
+## <a id="beams"></a>Laser beams fade like Fallout's
+
+**Code:** `tes_runtime/fallout/beam.cpp`.
+
+FO3/FNV lasers fire Beam projectiles (FO3 `BeamLaserProjectile`: type 4, Fade Duration 0.14 s; 5
+beam PROJs in Fallout3.esm, 14 in FalloutNV.esm). Converted, the beam hung in the air at full
+brightness for over 2 s and was gone only by ~5 s, staying put while the gun moved on. Fallout draws it
+and fades it over Fade Duration.
+
+Skyrim fades a projectile only while bit 5 (0x20) of its flags at +0x1d4 is set: `Projectile::Update`
+(0x7e5a7d, SkyrimSE 1.6.1170) then lowers its alpha by dt / Fade Duration (BGSProjectile +0xc4) and
+removes it at 0. A beam gets that bit in one place for a single shot: BeamProjectile's vtable slot 192
+(0x7cba10, id 43758), which the 3D-load step (0x7ee7ac) calls for every beam, sets it only when the
+beam's spell (+0x160) has casting type 1, fire-and-forget (`MagicItem` vtable slot 85). A concentration
+beam gets it from the beam update (0x7cb4ac) after twice its relaunch interval. A beam a weapon
+launches has no spell, so it never fades. Vanilla never launches one: none of Skyrim.esm's AMMO or WEAP
+records names any of its 12 Beam PROJs.
+
+FalloutRuntime wraps slot 192 on BeamProjectile's vtable (id 209914): the engine's code runs, then a
+beam with no spell gets the fade bit a fire-and-forget spell beam gets. Spell beams are unchanged.
+
+Ruled out on the headless instance (Fallout3.esm, Megaton01, a side view, the laser rifle), each by
+patching a scratch copy of the built plugin: clearing Alt. Trigger (0x04, set on FO3's lasers and on no
+vanilla beam); `ShockBoltAim`'s range, collision radius, Lifetime (0.35) and relaunch interval with
+flags 0; and the vanilla `lightningbolt02.nif` as the beam model. All lingered the same. With the
+hook, the beam shows for ~0.12 s and is gone by +0.15 s.
+
