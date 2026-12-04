@@ -1094,6 +1094,22 @@ cannot be translated — a `NiBlendFloatInterpolator` is driven by a
 `NiControllerManager` sequence rather than inline keys (**46/127** in Nehrim, all
 on skull/fireball meshes), and a single key is a constant, not an animation.
 
+## <a id="skinned-effect-shapes"></a>Skinned effect shapes carry SLSF1_Skinned too
+
+**Code:** `_mark_skinned` in `asset_convert/nif/geometry_shader.py`
+
+The renderer applies bone deforms only to a shape whose shader sets
+`SLSF1_Skinned`; without it a skinned shape draws frozen in its bind pose.
+The flag was set only on `BSLightingShaderProperty`, so a skinned shape
+converted to `BSEffectShaderProperty` (a flip-book or unlit FX surface) stood
+in bind pose while the lit body beside it animated: the Oblivion flame
+atronach's fire layer (`Flame Atronach:0`) held its arms straight out over a
+walking body. Every skinned effect shape in vanilla's actor meshes sets the
+flag (`atronachflame.nif`, `fxatronachstormskinlightning.nif`,
+`wolffire.nif`, ...; none leave it clear), so both shader classes now get it.
+Confirmed on the headless instance: the same shipped mesh with only this bit
+set animates its fire with the body.
+
 ## The Oblivion property enums the converter keys off
 <a id="ob-enums"></a>
 

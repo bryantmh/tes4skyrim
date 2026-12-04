@@ -597,11 +597,11 @@ def _carry_alpha(ts, tex_set, si, stats):
 
 
 def _mark_skinned(ts):
-    """Set slsf_1_skinned when the shape carries a skin instance."""
+    """Set slsf_1_skinned when the shape carries a skin instance, as all 77 vanilla skinned effect shapes do."""
     if getattr(ts, 'skin_instance', None) is None:
         return
     active = ts.bs_properties[0]
-    if isinstance(active, NifFormat.BSLightingShaderProperty):
+    if isinstance(active, (NifFormat.BSLightingShaderProperty, NifFormat.BSEffectShaderProperty)):
         active.shader_flags_1.slsf_1_skinned = 1
 
 
