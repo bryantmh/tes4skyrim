@@ -3007,6 +3007,18 @@ read out of that run's log:
   natives were called thirty times a second per script, 90,760 log lines in
   eight minutes, and the player saw the tavern's NPCs pop in slowly. That the
   native calls caused the slow loading is inferred from the timing, not proven.
+- **The requested state is forgotten once the engine call runs**
+  (`game_calls.cpp` `ForgetAskedEnabled`). `SetEnabled` notes the state asked
+  for, so `GetDisabled` answers it on the same frame, before the posted native
+  runs. That note used to be dropped only when someone next asked about the
+  reference. A reference that disables itself once is never asked about again,
+  so its note outlived a save load: Azura's ring (`ringAzuraScript`: `if (
+  CellChanged == 1 ) Disable`) was hidden on the first entry into "Dagoth Ur,
+  Facility Cavern". After a reload in the same session, the next `Disable` read
+  "already disabled" and was skipped. Measured on the headless instance: the
+  engine's `GetDisabled` stayed 0 for 20 s while the angle spun 1904° → 21735°,
+  and a fresh first entry read 1. The engine's flag is the answer from the
+  moment the native has run.
 
 Two things the sweep must carry that a click already had:
 

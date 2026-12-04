@@ -425,6 +425,22 @@ void RemoveItem(const std::string& owner, const std::string& item, int count) {
     });
 }
 
+// Drops the note once the engine call has run, unless a later request replaced
+// it: from then on the engine's own flag is the answer.
+//
+// 🛑 A note left behind outlives a save load. Nothing asks after a reference
+// that disables itself once, so its note stayed, and after a reload restored
+// the reference the next `Disable` read "already disabled" and was skipped:
+// Azura's ring floated in the Facility Cavern long before the ending.
+// See: docs/commentary/morrowind_runtime.md#a-disabled-reference-is-still-in-the-world
+void ForgetAskedEnabled(std::uint32_t formId, bool enabled) {
+    const std::lock_guard<std::mutex> lock(g_askedEnabledMutex);
+    const auto asked = g_askedEnabled.find(formId);
+    if (asked != g_askedEnabled.end() && asked->second == enabled) {
+        g_askedEnabled.erase(asked);
+    }
+}
+
 // 🛑 Posted, like combat: enabling a reference moves it in and out of the
 // world, which is not safe from the menu's own thread. TES3 fades nothing,
 // so both pass false.
@@ -436,13 +452,15 @@ void RemoveItem(const std::string& owner, const std::string& item, int count) {
 void SetEnabled(const std::string& id, bool enabled) {
     void* ref = OwnerRef(id);
     if (!ref) return;
+    const std::uint32_t formId = FormIdOf(ref);
     {
         const std::lock_guard<std::mutex> lock(g_askedEnabledMutex);
-        g_askedEnabled[FormIdOf(ref)] = enabled;
+        g_askedEnabled[formId] = enabled;
     }
-    RunOnGameThread([ref, enabled]() {
+    RunOnGameThread([ref, formId, enabled]() {
         SetEnabledFn call = enabled ? g_enable : g_disable;
         if (call) call(PapyrusVm(), 0, ref, false);
+        ForgetAskedEnabled(formId, enabled);
     });
 }
 
