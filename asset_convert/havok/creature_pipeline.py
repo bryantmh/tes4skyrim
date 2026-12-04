@@ -42,7 +42,7 @@ from asset_convert.sources import output_files
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 
-from core.worker_budget import memory_workers, worker_count
+from core.worker_budget import memory_batches, worker_count
 from output_layout import assets_for
 
 _WORKERS = worker_count()
@@ -599,30 +599,37 @@ def _convert_pool(dirs, export_dir, out_meshes_dir, workers, namespace,
     sound_chances = {f: {t: c for t, (_e, c) in s.items()}
                      for f, s in sound_data.items()}
     speed_attrs = _speed_attr_by_folder(export_dir)
-    projects, errors = {}, {}
-    with ProcessPoolExecutor(max_workers=memory_workers(workers or _WORKERS, CREATURE_WORKER_MB)) as pool:
-        futs = {pool.submit(_convert_creature, cdir, name, out_meshes_dir,
-                            part_sets.get(name.lower()), 30.0,
-                            sound_slots.get(name.lower()),
-                            sound_chances.get(name.lower()),
-                            speed_attrs.get(name.lower(), 0),
-                            namespace):
-                name for cdir, name in dirs}
-        for done, fut in enumerate(as_completed(futs), 1):
-            name = futs[fut]
-            try:
-                manifest = fut.result()
-            except Exception as e:
-                errors[name] = f'{type(e).__name__}: {e}'
-                log(f'  {done}/{len(futs)} [FAIL] {name}: {errors[name]}')
-                continue
-            projects[name] = manifest
-            _seat_saddle(out_meshes_dir, manifest)
-            n_fail = len(manifest['failures']) + len(manifest['nif_failures'])
-            log(f'  {done}/{len(futs)} [ok] {name}: {len(manifest["clips"])} clips, '
-                f'{len(manifest["bodies"])} body nifs'
-                + (f', {n_fail} failures' if n_fail else ''))
+    projects, errors, done = {}, {}, 0
+    for size, batch in memory_batches(dirs, workers or _WORKERS, CREATURE_WORKER_MB):
+        with ProcessPoolExecutor(max_workers=size) as pool:
+            futs = {pool.submit(_convert_creature, cdir, name, out_meshes_dir,
+                                part_sets.get(name.lower()), 30.0,
+                                sound_slots.get(name.lower()),
+                                sound_chances.get(name.lower()),
+                                speed_attrs.get(name.lower(), 0),
+                                namespace):
+                    name for cdir, name in batch}
+            for fut in as_completed(futs):
+                done += 1
+                _record_creature(futs[fut], fut, (projects, errors), out_meshes_dir,
+                                 lambda msg, d=done: log(f'  {d}/{len(dirs)} {msg}'))
     return projects, errors
+
+
+def _record_creature(name, fut, results, out_meshes_dir, log) -> None:
+    """File one creature's manifest or error in `results` (projects, errors) and log it."""
+    projects, errors = results
+    try:
+        manifest = fut.result()
+    except Exception as e:
+        errors[name] = f'{type(e).__name__}: {e}'
+        log(f'[FAIL] {name}: {errors[name]}')
+        return
+    projects[name] = manifest
+    _seat_saddle(out_meshes_dir, manifest)
+    n_fail = len(manifest['failures']) + len(manifest['nif_failures'])
+    log(f'[ok] {name}: {len(manifest["clips"])} clips, {len(manifest["bodies"])} body nifs'
+        + (f', {n_fail} failures' if n_fail else ''))
 
 
 def _project_summary(all_manifests) -> dict:

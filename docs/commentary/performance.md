@@ -651,6 +651,22 @@ byte-identical (ESMs and every sidecar table).
   spawner bypasses the stub only when the executable IS `sys.executable`, by
   launching `sys._base_executable` with `__PYVENV_LAUNCHER__` set, so
   `subprocess_flags._worker_executable` does the same for the console-less one.
+- <a id="stall-capture"></a>**A stalled build is evidence; capture it before anything stops it.**
+  A Fallout 3 `--import-only` sat 40 minutes at "Converting 40256 LAND records across 29
+  processes..." holding the heavy-job lock, so every queued build waited; it was killed
+  before anything recorded why. `tools/validate/stall_capture.py <log> <match>` watches a
+  build's log and, once it stops growing (`--quiet`, 300 s), writes free commit, the log
+  tail, and every process of the build's tree with its CPU, memory and `py-spy dump`
+  stack, then exits without killing anything.
+  What that stall left behind: the lock holder was the step supervisor (2.45 s of CPU, no
+  live child), and the supervisor read its step child's output until the PIPE closed,
+  never checking the child itself (`process_job._pump`). A child that dies while its own
+  children (pool workers) still hold the inherited pipe leaves that read waiting as long
+  as they live: measured 40.1 s for a grandchild sleeping 40 s, forever for a stuck one.
+  `_pump` now also ends `EXIT_DRAIN` (2 s) of silence after the child exits, logs that
+  the pipe was still open, and returns the child's exit code, so the step fails instead
+  of hanging (`tests/test_process_job_orphan_pipe.py`). Why the import child itself died
+  during its LAND pool is not known: it was killed before anything was captured.
 - <a id="memory-gate"></a>**Pools size to free commit, and feed tasks through a memory gate.**
   The real failure is commit exhaustion (WinError 1450, see
   [blas-threads-commit](#blas-threads-commit)), not physical RAM: Windows pages long
@@ -669,8 +685,14 @@ byte-identical (ESMs and every sidecar table).
   is commit) as `(private - largest process) / (processes - 2)`, the maximum over rows
   inside the meshes / creatures section with 8 or more processes, at 29 workers:
   meshes 231-262 MB (Tribunal, Nehrim, FNV; Morrowind 390, Bloodmoon 283),
-  creatures 145-175 MB. `MESH_WORKER_MB` is 260 (gated) and `CREATURE_WORKER_MB` 170
-  (sized at start: it submits every folder at once). The 31 GB / 61 GB-commit-limit
+  creatures 145-175 MB. `MESH_WORKER_MB` is 260 (gated) and `CREATURE_WORKER_MB` 170.
+  **The cap is measured again, never fixed for the run** (`memory_batches`): at full
+  size every task goes to one pool; while commit caps it, the pool runs only
+  `REGROW_TASKS_PER_WORKER` (20) tasks per worker, then commit is measured again and a
+  new pool of the new size takes the next batch. Sized once at start, a Fallout 3
+  meshes run that began while other sessions' builds and a test game held the commit
+  (0.9 GB free) stayed at 1 of 29 workers for all 10,649 meshes, still 74% done
+  after 25 minutes; with the test game closed, commit free was back at 17 GB. The 31 GB / 61 GB-commit-limit
   dev machine has 28 GB commit free idle, so 29 mesh workers (7.5 GB) never trip it.
   Navmesh and sound workers stay small (about 10 MB each), but ElsweyrAnequina's
   import parent held 12.6 GB for Oblivion.esm's export.

@@ -74,7 +74,7 @@ MAX_STRING_SITES = 30
 _DECL = re.compile(r'constexpr\s+std::uint64_t\s+(\w+)\s*=\s*(\d+)\s*;')
 _ROW = re.compile(r'\{"(\w+)",\s*(\d+),\s*(\d+)\}')
 _NATIVE = re.compile(r'Native<\w+>\(\s*"(\w+)\.(\w+)",\s*ids::(\w+)\)')
-_USE = re.compile(r'(?:Resolve\([^;]*?|Native<[^>]+>\([^;]*?)ids::(\w+)', re.S)
+_USE = re.compile(r'(?:Resolve\([^;]*?|Bind\([^;]*?|Native<[^>]+>\([^;]*?)ids::(\w+)', re.S)
 _LEA_MOV = re.compile(rb'[\x48\x4c][\x8d\x8b\x89][\x05\x0d\x15\x1d\x25\x2d\x35\x3d]', re.S)
 _PRINTABLE = re.compile(rb'[\x20-\x7e]{4,}\0')
 

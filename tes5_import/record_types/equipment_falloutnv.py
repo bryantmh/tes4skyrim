@@ -188,15 +188,42 @@ def write_gun_sidecar(records: list, plugin_out_dir: str,
         guns[f'{fid & 0xFFFFFF:06X}'] = prof
     if not guns:
         return ''
-    doc = {'version': 1, 'source': os.path.basename(plugin_name), 'guns': guns,
-           'mines': mine_block(lambda fid: source_file(fid, plugin_name))}
+    return _write_sidecar(plugin_out_dir, plugin_name, 'guns', {
+        'guns': guns, 'mines': mine_block(lambda fid: source_file(fid, plugin_name))})
+
+
+def _write_sidecar(plugin_out_dir: str, plugin_name: str, kind: str, body: dict) -> str:
+    """Write `<plugin>.<kind>.json` (version 1, its source plugin, then `body`) for FalloutRuntime; the path."""
+    doc = {'version': 1, 'source': os.path.basename(plugin_name), **body}
     stem = os.path.splitext(os.path.basename(plugin_name))[0]
     out_dir = os.path.join(plugin_out_dir, SIDECAR_DIR)
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f'{stem}.guns.json')
+    path = os.path.join(out_dir, f'{stem}.{kind}.json')
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(doc, f, indent=1)
     return path
+
+
+#: FO3/FNV BMDT biped bit of the Pip-Boy.
+_PIPBOY_BIT = 1 << 6
+
+
+def write_armor_sidecar(records: list, plugin_out_dir: str, plugin_name: str, unclaimed) -> str:
+    """Write the ARMOs FalloutRuntime handles: Pip-Boys and outfits drawing addons on slots they do not claim.
+
+    `unclaimed(rec)` is the BOD2 mask of an ARMO's addon slots it leaves unclaimed. The path ('' if none).
+    See: docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves
+    See: docs/commentary/tes4_export_falloutnv.md#biped-addons
+    """
+    def entry(rec, **extra):
+        fid = get_formid(rec, 'FormID')
+        return {'id': f'{fid & 0xFFFFFF:06X}', 'file': source_file(fid, plugin_name), **extra}
+
+    pipboys = [entry(r) for r in records if get_int(r, 'BMDT.BipedFlags') & _PIPBOY_BIT]
+    addons = [entry(r, slots=mask) for r, mask in ((r, unclaimed(r)) for r in records) if mask]
+    if not pipboys and not addons:
+        return ''
+    return _write_sidecar(plugin_out_dir, plugin_name, 'armor', {'pipboys': pipboys, 'addon_slots': addons})
 
 
 #: FO3/FNV biped bit -> Skyrim BOD2 bit; Weapon(5) has no slot and is dropped.
@@ -248,9 +275,6 @@ def armor_rating(rec: dict) -> int:
 #: FLST FormID -> its LNAM FormIDs, and ARMA FormID -> record, in the export's FormID space; filled per run.
 _FORM_LISTS: dict = {}
 _ADDON_RECORDS: dict = {}
-
-#: BOD2 bit of slot 61, claimed by an ARMO with a BIPL list and each listed addon: above every addon's own slots.
-ADDON_SLOT = 1 << 31
 
 #: Output FormIDs of the BIPL armatures already written this run.
 _WRITTEN_ADDONS: set = set()

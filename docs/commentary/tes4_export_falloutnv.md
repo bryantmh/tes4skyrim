@@ -794,18 +794,28 @@ Each listed ARMA becomes a Skyrim ARMA on the ARMO's `MODL` list, built like
 the ARMO's own addon from the ARMA's own fields and slots. Two rules make it
 draw beside the outfit:
 
-- An addon draws only when its slots share a bit with its ARMO's
-  ([body slots](asset_convert_armor.md#body-slot-layout)), and the outfit
-  claims only 32/37/49. The ARMO and each listed addon therefore both claim
-  slot 61 (`ADDON_SLOT`). The shared slot must sit ABOVE every addon's own
-  slots, because an addon's model hangs on its lowest slot: the first build
-  shared the outfit's own slots instead, every addon's lowest slot became 32,
-  and on the test instance the whole power armor drew nothing, outfit
-  included. 61 is the only slot above the right hand (59); vanilla puts it on
-  two creature FX skins and no playable item, and no FO3/FNV bit maps to it.
-  The hands, backpack and decal slots stay off the ARMO, so a power armor
-  still equips beside the Pip-Boy glove, and an addon draws one priority
-  below an ordinary item, so a worn glove or the Pip-Boy wins the hand.
+- Each addon keeps its own slots and the ordinary item priority: a power
+  armor's gauntlets are 33/59 gauntlets of the
+  [shared layout](asset_convert_armor.md#body-slot-layout), its backpack and
+  decal take 46 and 47. The ARMO claims its own slots and its addons'
+  (`armo_slots`) EXCEPT the left hand, 33: that is the Pip-Boy glove's slot,
+  and claiming it made every left gauntlet (the Pip-Boy glove, a Morrowind
+  gauntlet) take the whole power armor off.
+- An addon on a slot its ARMO does not claim is filed under the bare addon:
+  the placement (Biped 15677, 0x213210 on 1.6.1170) asks the ARMO's
+  `BGSBipedObjectForm` whether it has the slot and on "no" stores the ARMA,
+  not the ARMO, as the entry's form, as for skin. FalloutRuntime hooks that one
+  call ([pipboy.h](../../tes_runtime/fallout/pipboy.h)): an outfit the
+  `<plugin>.armor.json` sidecar lists answers "yes" for its unclaimed addon
+  slots (`unclaimed_addon_slots`), so the left gauntlet draws as the outfit's
+  gear and a worn left gauntlet still takes the hand on priority. The call is
+  found by its bytes, unique in every build (1.5.97 0x1c6e7e, 1.6.659
+  0x1d3ded, 1.6.1170 0x2134cd, 1.7.104 0x218d9d, VR 0x1d732c).
+  Three attempts failed first: addons sharing the outfit's own slots (every
+  addon's lowest slot became 32; the whole power armor drew nothing), all of
+  them sharing slot 61 (the outfit drew, but no gauntlet), and the ARMO
+  claiming every addon slot including 33 (drew, but any left gauntlet took the
+  armor off).
 - One record per (listed ARMA, owner's authored biped flags), keyed
   `derive_formid('ARMA_BIPL', (addon FormID, owner flags))`; six power armors
   share one set of gauntlets.

@@ -985,6 +985,41 @@ def _collect_skin_targets(data):
     return skel_root, bone_nodes, skinned_geoms
 
 
+def _transform_geometry(geom_data, m) -> None:
+    """Apply a row-vector 4x4 to a shape's vertices and its rotation to the normals."""
+    verts = np.array([[v.x, v.y, v.z] for v in geom_data.vertices], dtype=np.float64) @ m[:3, :3] + m[3, :3]
+    for v, row in zip(geom_data.vertices, verts.tolist()):
+        v.x, v.y, v.z = row
+    if getattr(geom_data, 'has_normals', False) and geom_data.normals:
+        normals = np.array([[n.x, n.y, n.z] for n in geom_data.normals], dtype=np.float64) @ m[:3, :3]
+        for n, row in zip(geom_data.normals, normals.tolist()):
+            n.x, n.y, n.z = row
+
+
+def bake_bone_local_shape(block, W_sk, skel_root, frame) -> None:
+    """Turn a Prn shape authored in its bone's own frame into upright offsets from the Skyrim bone.
+
+    `frame` is where that source bone sits on Skyrim's rig. The shape's chain up to the piece root
+    and `frame` go into the verts, less the bone position, which its node then holds alone, as
+    `_bake_shape_into_bone_frame` leaves a shape. A shape under a child node moves up to the root:
+    the engine attaches only the root's own skinned children.
+    See: docs/commentary/asset_convert_armor.md#prn-bone-local-frame
+    """
+    if block.data is None:
+        return
+    placed = m44_to_np(block.get_transform(skel_root)) @ frame
+    placed[3, :3] -= W_sk[3, :3]
+    _transform_geometry(block.data, placed)
+    parent = next((n for n in skel_root.tree() if any(c is block for c in getattr(n, 'children', None) or [])),
+                  skel_root)
+    if parent is not skel_root:
+        parent.remove_child(block)
+        skel_root.add_child(block)
+    pivot = np.eye(4)
+    pivot[3, :3] = W_sk[3, :3]
+    write_node_transform(block, pivot)
+
+
 def _bake_shape_into_bone_frame(block, W_sk):
     """Move one shape of a PRN piece onto the Skyrim bone frame.
 
@@ -1080,26 +1115,53 @@ def _place_bones(skinned_geoms, bone_nodes, skel_root, sk_skel, src_map) -> None
         _place_bone(bone, parent_map, skel_root, sk_skel, src_map)
 
 
-def _bind(block, prn_bone_name, skel_root, targets) -> None:
+def _bind(block, prn_bone_name, skel_root, targets, frames=None) -> None:
     """Phase C for one shape: a Prn shape into its placed bone's frame, then binds from the moved
-    bones. `targets` is (destination skeleton, source bone map)."""
+    bones. `targets` is (destination skeleton, source bone map); `frames` ({Skyrim bone: where its
+    source bone sits on Skyrim's rig}) marks Prn pieces authored in their bone's own frame."""
     if prn_bone_name:
         sk_name, W_sk = _resolve_sk_target(prn_bone_name, *targets)
-        if sk_name is not None:
+        if sk_name is not None and frames is not None:
+            bake_bone_local_shape(block, W_sk, skel_root, frames.get(sk_name, W_sk))
+        elif sk_name is not None:
             _bake_shape_into_bone_frame(block, W_sk)
     manual_update_bind_position(block, block.skin_instance, skel_root)
+    if prn_bone_name and frames is not None:
+        _fit_bone_spheres(block)
+
+
+def _fit_bone_spheres(block) -> None:
+    """Refit each bone's bounding sphere around its weighted verts in bone space: the engine culls a skinned
+    shape by these."""
+    skin_data = block.skin_instance.data
+    verts = np.array([[v.x, v.y, v.z, 1.0] for v in block.data.vertices], dtype=np.float64)
+    for entry in skin_data.bone_list:
+        idx = [w.index for w in entry.vertex_weights if w.weight > 1e-4]
+        if not idx:
+            continue
+        vb = (verts[idx] @ _skin_matrix(entry.skin_transform))[:, :3]
+        c = (vb.min(0) + vb.max(0)) * 0.5
+        entry.bounding_sphere_offset.x, entry.bounding_sphere_offset.y, entry.bounding_sphere_offset.z = c.tolist()
+        entry.bounding_sphere_radius = float(np.linalg.norm(vb - c, axis=1).max())
+
+
+def _posed_source_frames(src_skel, src_map) -> dict:
+    """{Skyrim bone: its source bone's rest frame posed onto Skyrim's rig}, for each posed source bone."""
+    deltas = load_animation_deltas(src_skel) or {}
+    return {src_map[name]: src_skel[name] @ delta for name, delta in deltas.items()
+            if name in src_skel and src_map.get(name)}
 
 
 def _rebind(skinned_geoms, skel_root, targets, prn_out, authored) -> int:
     """Phase C+D: bind matrices from the moved bones, then fresh partitions; how many shapes.
 
     `targets` is (Skyrim skeleton, source bone map); `authored` is
-    (authored body part, allowed body parts).
+    (authored body part, allowed body parts, `_bind`'s Prn frames or None).
     """
     for block, is_prn, prn_bone_name in skinned_geoms:
         if is_prn and prn_out is not None:
             prn_out.add(id(block))
-        _bind(block, prn_bone_name if is_prn else None, skel_root, targets)
+        _bind(block, prn_bone_name if is_prn else None, skel_root, targets, authored[2])
         regen_skin_partition(block, block.skin_instance, get_block_name(block), bone_name=prn_bone_name,
                              authored_body_part=authored[0], authored_allowed=authored[1])
     return len(skinned_geoms)
@@ -1162,8 +1224,9 @@ def retarget_skin_to_skyrim(data, src_path: str = '', prn_out: set | None = None
     _place_bones(skinned_geoms, bone_nodes, skel_root, sk_skel, src_map)
     if morrowind:
         _reweight_morrowind_arms(skinned_geoms, skel_root, sk_skel, (female, weight), authored_body_part)
+    frames = None if morrowind else _posed_source_frames(ob_skel, src_map)
     return _rebind(skinned_geoms, skel_root, (sk_skel, src_map), prn_out,
-                   (authored_body_part, authored_allowed))
+                   (authored_body_part, authored_allowed, frames))
 
 
 def retarget_skin(data, destination: Destination, female: bool = False, wrap: bool = True) -> int:

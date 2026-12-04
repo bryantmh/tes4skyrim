@@ -224,4 +224,19 @@ constexpr std::size_t kOffButtonConditions = 0x8;
 // TESObjectREFR's base object.
 constexpr std::size_t kOffRefBase = 0x40;
 
+// ---------------------------------------------------------------------------
+// Pip-Boy sleeves (pipboy.cpp, docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves)
+// ---------------------------------------------------------------------------
+
+// void Biped::Update(Biped*, float, bool) (0x213580 on 1.6.1170): walks the 42
+// entries, attaches each worn model and refreshes its partitions (the call
+// to 0x218120 at +0x1ea passes the entry's model at entry +0x20). Two
+// callers (0x3be272, 0x3be46d), both patched.
+constexpr std::uint64_t kBipedUpdate = 15678;
+
+// Biped::AttachObject(Biped*, NiAVObject* model, part, int slot) (0x2166c0):
+// a queued model load's completion (0x18d290, id 13001) attaches each of the
+// 42 slots whose file has loaded through it. One caller, patched.
+constexpr std::uint64_t kBipedAttachObject = 15701;
+
 }  // namespace tesruntime::ids

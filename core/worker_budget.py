@@ -26,7 +26,8 @@ import threading
 import time
 from ctypes import wintypes
 
-__all__ = ["worker_count", "cpu_total", "WORKERS_ENV_VAR", "MemoryGate", "free_commit_mb", "free_memory_mb", "memory_workers"]
+__all__ = ["worker_count", "cpu_total", "WORKERS_ENV_VAR", "MemoryGate", "free_commit_mb", "free_memory_mb",
+           "memory_workers", "memory_batches"]
 
 WORKERS_ENV_VAR = "TESCONV_WORKERS"
 
@@ -100,6 +101,25 @@ def memory_workers(workers: int, per_worker_mb: float) -> int:
     if capped < workers:
         print(f"  Memory: {capped} of {workers} workers (commit free {free / 1024:.1f} GB)")
     return capped
+
+
+#: Tasks per worker a pool capped by memory runs before free commit is measured again.
+REGROW_TASKS_PER_WORKER = 20
+
+
+def memory_batches(tasks, workers: int, per_worker_mb: float):
+    """Yield (pool size, task list): all at once at full size; while free commit caps the pool, a short batch at
+    the capped size, measured again before the next, so the pool climbs back as commit frees.
+
+    See: docs/commentary/performance.md#memory-gate
+    """
+    pending = list(tasks)
+    start = 0
+    while start < len(pending):
+        size = memory_workers(workers, per_worker_mb)
+        end = len(pending) if size >= workers else start + size * REGROW_TASKS_PER_WORKER
+        yield size, pending[start:end]
+        start = end
 
 
 class MemoryGate:

@@ -1,0 +1,20 @@
+# The ids FalloutRuntime may resolve on the pre-AE builds (SE 1.5.97, VR 1.4.15).
+# Every struct offset and vtable slot these paths read was checked on both builds;
+# an id not listed stays unresolved there, so a feature whose layout was never
+# checked can never run on a wrong offset.
+# See: docs/reference/address_library_formats.md#pre-ae-tables
+
+# The shared engine services every feature resolves its sidecar forms through
+# (tes_runtime/common/engine.cpp ResolveEngine).
+kFixedStringCtor
+kFixedStringDtor
+kGetFormFromFile
+kLookupFormByID
+
+# Armor: the biped attach the Pip-Boy sleeves follow (pipboy.cpp). The biped
+# layout (42 entries of 0x78 from +0x10, form +0, model +0x20, handle +0x2770)
+# is the same on both builds; VR's node flags and children are read at its own
+# offsets. The addon slot test is found by its byte pattern on every build.
+# See: docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves
+kBipedUpdate
+kBipedAttachObject

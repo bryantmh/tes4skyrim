@@ -54,6 +54,13 @@ tied a vanilla gauntlet for ForeArms(34) and won it, hiding the gauntlet's
 forearm; body and lower-body armor (slots 32, 49) are now written at 5, so
 gloves win 34 and boots win Calves(38).
 
+A piece whose OWN slot is ForeArms(34) without Hands(33), the FO3/FNV Pip-Boy,
+is written at 11. Every glove and gauntlet claims 34 as coverage at 10, and on
+a tie the addon equipped later holds the slot: power armor put on over the
+Pip-Boy took 34 with its left gauntlet, so the device was not drawn at all
+and FalloutRuntime saw no Pip-Boy worn
+([Pip-Boy sleeves](asset_convert_falloutnv.md#pipboy-sleeves)).
+
 Oblivion hands claim both hands (33 and the right hand, 59) as an equip
 conflict, so a glove hides both split hand files
 ([body slots](#body-slot-layout)).
@@ -1668,6 +1675,58 @@ Correct: bake each shape's own transform into its verts (`bake_block_transform`)
 then give every shape the identical bone frame. Rigid skinning ignores node
 transforms at render time anyway, and the identity bind `_add_prn_skin` writes
 needs the verts to carry the offset.
+
+### <a id="prn-bone-local-frame"></a>An authored Prn piece sits in its bone's own frame
+
+**Code:** `bake_bone_local_shape` in `asset_convert/character/skin_retarget.py`.
+
+The bind above reads a Prn shape's verts as UPRIGHT offsets from the bone's
+pivot (world axes), the form Morrowind's assembly writes on purpose
+(`morrowind_armor._adopt_rigid`). An authored `Prn` attaches the model as a
+child of the bone, so Oblivion and FO3/FNV store their verts, and every
+node offset inside the piece, in the bone's OWN rotated frame. On the head
+the two coincide (Skyrim's `NPC Head [Head]` bind rotation is identity to
+0.01), which is why helmets came out right. On a rotated bone they do not:
+the FO3 Pip-Boy (`pipboy3000\pipboyarm.nif`, `Prn` = `Bip01 L ForeTwist`)
+landed 11 units off the forearm toward the hip, its centre at bone position +
+the raw local offset ((-15.6, -1.1, 79.0) against the bone at (-26.5, -0.8,
+77.6)).
+
+Turning the verts by the Skyrim bone alone is not enough either: the bones
+sit at different places along the limb. FO3's `Bip01 L ForeTwist` shares the
+elbow with `Bip01 L Forearm` (the Pip-Boy authored 10.75 units down an
+18-unit forearm), while Skyrim's `NPC L ForearmTwist1` sits 63% of the way
+to the wrist, so the device landed over the hand. The anchor is where the
+SOURCE bone sits once posed onto Skyrim's rig (`_posed_source_frames`, the
+same animation deltas that place the skinned sleeve beside it): FO3's posed
+ForeTwist lands at (-22.4, -4.4, 88.3), 2.6 units from Skyrim's elbow; the
+twist roll differs by 3 degrees. A bone with no pose delta (the head) keeps
+the Skyrim bone's own frame, so helmets moved 0.05 units.
+
+So for a non-Morrowind source each Prn shape gets its whole chain up to the
+piece root and that posed frame baked into its verts, less the Skyrim bone
+position, which turns them into the same upright offsets, and its node keeps
+only the bone position.
+
+Two more things the Pip-Boy showed, both by a loose test copy on the
+headless instance:
+
+- **A skinned shape under a child node is never drawn.** Hiding
+  `PipBoyArm:0` left nothing at all where the screen, glare, buttons and
+  knobs should be: all of them hang under their own NiNodes
+  (`pipboyscreen`, `PipBoyButton01`...), and Skyrim's biped attach walks only
+  the model root's own children (Biped 15712 loops `root+0x118`, as FNV's
+  `AttachBipedModel` does). Vanilla agrees: 1,733 of the 1,744 skinned shapes
+  under `meshes\armor` are direct root children, and the 11 that are not are
+  amulet ground models (`*amuletgo.nif`), never worn. So each baked shape moves
+  up to the root.
+- **The bone's bounding sphere is refit after the bind** (`_fit_bone_spheres`).
+  `rigid_skin_data` measured it before the shape's own offset was baked in,
+  which left the buttons' spheres at the bone pivot with the verts 5 units
+  away. Prn census of worn gear: Oblivion armor 34 on `Bip01 Head` and 34
+shields on `Bip01 L ForearmTwist` (`prepare_worn_armor` never rigid-skins a
+shield), clothes 33 rings on `Bip01 R Finger1`; FO3 armor 37 on `Bip01 Head`,
+plus the Pip-Boy on the forearm.
 
 
 ## Closing the last ~10% cuirass-edge gap — 17 ideas, 11 measured failures

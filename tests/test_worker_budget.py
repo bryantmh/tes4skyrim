@@ -50,3 +50,13 @@ def test_cap_never_below_one(monkeypatch):
     """Even with no commit left a pool gets one worker."""
     _commit(monkeypatch, 10)
     assert worker_budget.memory_workers(29, 100) == 1
+
+
+def test_capped_pool_climbs_back_when_commit_frees(monkeypatch):
+    """A pool capped at start runs a short batch, then regrows to full once commit frees; full runs all at once."""
+    frees = iter([worker_budget.RESERVE_MB + 100, worker_budget.RESERVE_MB + 10_000])
+    monkeypatch.setattr(worker_budget, "free_commit_mb", lambda: next(frees))
+    batches = list(worker_budget.memory_batches(range(100), 29, 100))
+    assert [size for size, _ in batches] == [1, 29]
+    assert len(batches[0][1]) == worker_budget.REGROW_TASKS_PER_WORKER
+    assert sum(len(b) for _, b in batches) == 100

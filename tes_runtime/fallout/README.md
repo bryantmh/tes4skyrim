@@ -19,6 +19,8 @@ automatic weapons.
   and aim down its sights.
 - **Moving parts.** Slides, bolts and magazines move when the gun fires and
   reloads.
+- **Pip-Boy sleeves.** Outfits show their cut-away left sleeve under the
+  Pip-Boy and their full sleeve without it, as in Fallout.
 
 ### Changing the keys
 
@@ -50,6 +52,13 @@ switched on yet.
 - **The shot, reload key and ammo** (`fire.cpp`), **iron sights** (`zoom.cpp`)
   and **gun parts** (`parts.cpp`) ride on the routing.
   [tes_runtime_guns.md](../../docs/commentary/tes_runtime_guns.md)
+- **Pip-Boy sleeves and unclaimed addons** (`pipboy.cpp`): after the biped
+  attaches worn models, an actor wearing a Pip-Boy ARMO that
+  `<plugin>.armor.json` lists gets its `PipBoyOn*` shapes shown and
+  `PipBoyOff*` hidden; an outfit's addon in a slot the ARMO does not claim
+  (power armor's left gauntlet) draws like skin, so a left glove can replace
+  it without unequipping the outfit.
+  [asset_convert_falloutnv.md](../../docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves)
 - **HUD ammo counter** (`hud.cpp`): compiled; `InstallHud` is not called
   anywhere yet.
 - **Limb severing** (`sever.cpp`): 🛑 **dormant**. It has never worked in game,

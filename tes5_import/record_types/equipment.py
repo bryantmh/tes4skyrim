@@ -43,7 +43,7 @@ from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
 from .world_falloutnv import is_fallout_source
 from .item_ui_keywords import item_keywords
-from .equipment_falloutnv import (ADDON_SLOT, add_thrown_ammo, ammo_flags, armor_rating, biped_addons,
+from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, armor_rating, biped_addons,
                                   embedded_node_subs, first_addon_write, gun_speed, weapon_flags)
 from .race_falloutnv import SKYRIM_CHILD_RACES, child_wears
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
@@ -132,15 +132,40 @@ def _resolve_book_inventory_art(writer, model: str) -> int:
 # Shared record helpers
 # ---------------------------------------------------------------------------
 
-def armo_slots(rec: dict) -> int:
-    """The ARMO's BOD2 slots: a one-sided Morrowind piece's own, else the converted flags.
+def _own_slots(rec: dict) -> int:
+    """A wearable's own BOD2 slots: a one-sided Morrowind piece's own, else the converted flags.
 
     See: docs/commentary/asset_convert_armor.md#body-slot-layout
     """
     sided = sided_slot(rec)
     if sided:
         return 1 << (sided - _FIRST_SLOT)
-    return _convert_biped_flags(get_int(rec, 'BMDT.BipedFlags')) | (ADDON_SLOT if biped_addons(rec) else 0)
+    return _convert_biped_flags(get_int(rec, 'BMDT.BipedFlags'))
+
+
+#: BOD2 bit of slot 33, the left hand: the Pip-Boy glove's, so an outfit's own left gauntlet never claims it.
+_LEFT_HAND = 1 << 3
+
+
+def addon_slots(rec: dict) -> int:
+    """Every slot the FO3/FNV `BIPL` addons of an ARMO wear."""
+    slots = 0
+    for _, addon in biped_addons(rec):
+        slots |= _own_slots(addon)
+    return slots
+
+
+def unclaimed_addon_slots(rec: dict) -> int:
+    """The slots an ARMO's `BIPL` addons wear that the ARMO itself does not claim (FalloutRuntime draws them)."""
+    return addon_slots(rec) & ~armo_slots(rec)
+
+
+def armo_slots(rec: dict) -> int:
+    """The ARMO's BOD2 slots: its own and its `BIPL` addons', less the left hand, which FalloutRuntime draws.
+
+    See: docs/commentary/tes4_export_falloutnv.md#biped-addons
+    """
+    return _own_slots(rec) | (addon_slots(rec) & ~_LEFT_HAND)
 
 
 def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int) -> int:
@@ -651,16 +676,21 @@ _BODY_PRIORITY = 5
 #: ARMA DNAM priority of every other armor addon (vanilla gauntlets, boots, helmets).
 _ITEM_PRIORITY = 10
 
+#: BOD2 bits of slots 33 (hands) and 34 (forearms), which every glove's armature also covers.
+_HANDS, _FOREARMS = 1 << 3, 1 << 4
+
 #: Armor type (0 light, 1 heavy, 2 clothing) -> the footstep set its boots use.
 _FOOTSTEP_SETS = {0: LIGHT_ARMOR_FOOTSTEP_SET, 1: HEAVY_ARMOR_FOOTSTEP_SET, 2: CLOTHING_FOOTSTEP_SET}
 
 
-def _arma_priority(tes5_biped: int) -> int:
-    """An armature's draw priority: body and lower-body armor 5, so gloves win 34 and boots 38, as in vanilla.
+def arma_priority(tes5_biped: int) -> int:
+    """Draw priority: body 5, other items 10, a piece worn on the forearms alone 11.
 
     See: docs/commentary/asset_convert_armor.md#biped-slot-conversion
     """
-    return _BODY_PRIORITY if tes5_biped & _BODY_SLOTS else _ITEM_PRIORITY
+    if tes5_biped & _BODY_SLOTS:
+        return _BODY_PRIORITY
+    return _ITEM_PRIORITY + (tes5_biped & (_HANDS | _FOREARMS) == _FOREARMS)
 
 
 def _arma_dnam(use_slider: bool, priority: int) -> bytes:
@@ -716,7 +746,7 @@ def _armo_armatures(rec: dict, writer, tes5_biped: int, armor_type: int, is_shie
     See: docs/commentary/asset_convert_armor.md#arma-race-lists
     """
     src_fid = get_formid(rec, 'FormID')
-    tes5_biped &= ~ADDON_SLOT
+    tes5_biped &= _own_slots(rec)
     beast = _beast_arma_races(rec)
     fids = [writer.derive_formid('ARMA', src_fid)]
     writer.add_record('ARMA', _build_arma(rec, fids[0], tes5_biped, armor_type, is_shield=is_shield,
@@ -739,7 +769,7 @@ def _addon_armas(rec: dict, writer, armor_type: int) -> list:
     for src_fid, addon in biped_addons(rec):
         fid = writer.derive_formid('ARMA_BIPL', (src_fid, owner_flags))
         if first_addon_write(fid):
-            writer.add_record('ARMA', _build_arma(addon, fid, armo_slots(addon), armor_type,
+            writer.add_record('ARMA', _build_arma(addon, fid, _own_slots(addon), armor_type,
                                                   owner=owner_flags))
         fids.append(fid)
     return fids
@@ -752,22 +782,21 @@ def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
 
     `beast_race` builds that race's armature (RNAM, vampire variant, skull-fitted meshes);
     `exclude_beast_races` drops the beast races from the default one's list, as vanilla does.
-    `owner` (the owner ARMO's biped flags) marks a `BIPL` addon: it also claims ADDON_SLOT and
-    draws one priority below an ordinary item.
+    `owner` (the owner ARMO's biped flags) marks a `BIPL` addon, named after its owner.
     Only body, hand and foot gear is weight-morphed; boots get a footstep set.
     """
     edid = get_str(rec, 'EditorID', '')
     suffix = '_' + beast_race.capitalize() + 'AA' if beast_race else '_AA'
     if owner is not None:
         suffix = f'_{owner:X}' + suffix
-    bod2 = _arma_bod2(rec, tes5_biped, armor_type) | (0 if owner is None else ADDON_SLOT)
+    bod2 = _arma_bod2(rec, tes5_biped, armor_type)
     subs = pack_string_subrecord('EDID', edid + suffix)
     subs += pack_subrecord('BOD2', struct.pack('<II', bod2, armor_type))
     subs += pack_formid_subrecord(
         'RNAM', ARMA_BEAST_RACES[beast_race][0] if beast_race else 0x00000019)
     tes4_biped = get_int(rec, 'BMDT.BipedFlags')
     use_slider = bool(tes4_biped & _TES4_BODY_BITS)
-    priority = _arma_priority(tes5_biped) - (owner is not None)
+    priority = arma_priority(tes5_biped)
     subs += _arma_dnam(use_slider, priority)
     subs += _arma_models(rec, beast_race, use_slider)
     subs += _arma_races(beast_race, exclude_beast_races,

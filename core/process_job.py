@@ -56,6 +56,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 
 from core.subprocess_flags import POPEN_FLAGS
 
@@ -371,13 +372,18 @@ def _pipe_reader(out, line_q) -> None:
         line_q.put(None)
 
 
-def _pump(line_q, log_cb, cancel_event, proc) -> bool:
-    """Feed queued lines to `log_cb` until the pipe closes; True if cancelled.
+#: Seconds of silence after the child exits before its pipe, which an orphaned grandchild may hold open, is dropped.
+EXIT_DRAIN = 2.0
 
-    Polls on a short interval so a cancel takes effect even while the child is
-    silent or blocked deep inside a long step -- a blocking pipe read must
-    never be what stands between the cancel and the process dying.
+
+def _pump(line_q, log_cb, cancel_event, proc) -> bool:
+    """Feed queued lines to `log_cb` until the pipe closes, or the child has exited and gone quiet; True if cancelled.
+
+    Polls on a short interval so a cancel takes effect even while the child is silent or blocked deep inside a
+    long step, and so a child that died while its own children still hold its pipe ends the step.
+    See: docs/commentary/performance.md#stall-capture
     """
+    quiet_since = None
     while True:
         if cancel_event is not None and cancel_event.is_set():
             kill_process_tree(proc.pid)
@@ -385,9 +391,16 @@ def _pump(line_q, log_cb, cancel_event, proc) -> bool:
         try:
             item = line_q.get(timeout=0.1)
         except queue.Empty:
+            if proc.poll() is None:
+                continue
+            quiet_since = quiet_since or time.monotonic()
+            if time.monotonic() - quiet_since > EXIT_DRAIN:
+                log_cb(f"Child process {proc.pid} exited ({proc.returncode}); its output pipe was still open.")
+                return False
             continue
         if item is None:
             return False
+        quiet_since = None
         log_cb(item)
 
 

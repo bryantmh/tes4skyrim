@@ -23,7 +23,7 @@ from asset_convert.game_paths import ascii_dest, borrowed_roots, current_namespa
 from asset_convert.nif.shaders import (default_normal_texture, SPEC_STRENGTH,
                                        master_texture_roots)
 from core.process_job import join_pool_job
-from core.worker_budget import MemoryGate, memory_workers, worker_count
+from core.worker_budget import MemoryGate, memory_batches, worker_count
 
 #: Path segments (case-insensitive) whose NIFs batch conversion never touches.
 SKIP_PATHS = frozenset({
@@ -249,23 +249,26 @@ def _run_batch(work_args, stats, skipped_list, mesh_path, workers,
         if done % every == 0 or done == total:
             _progress(stats, mesh_path, nif_str, done, total)
 
-    ns = current_namespace()
     every = max(1, total // PROGRESS_LINES)
-    workers = memory_workers(workers, MESH_WORKER_MB)
-    if workers > 1:
-        gate = MemoryGate(work_args)
-        with mp.Pool(processes=workers,
-                     initializer=pyffi_capture_init,
-                     initargs=(ns, scan_dir)) as pool:
-            for done, (status, nif_str, payload) in enumerate(
-                    pool.imap_unordered(_batch_worker, gate), 1):
-                gate.done()
-                handle(done, status, nif_str, payload, every)
+    done = 0
+    for size, batch in memory_batches(work_args, workers, MESH_WORKER_MB):
+        for status, nif_str, payload in _batch_results(batch, size, scan_dir):
+            done += 1
+            handle(done, status, nif_str, payload, every)
+
+
+def _batch_results(batch, size, scan_dir):
+    """Each (status, nif, payload) of one batch: from a gated pool of `size`, or serially when `size` is 1."""
+    ns = current_namespace()
+    if size <= 1:
+        pyffi_capture_init(ns, scan_dir)
+        yield from map(_batch_worker, batch)
         return
-    pyffi_capture_init(ns, scan_dir)
-    for done, args in enumerate(work_args, 1):
-        status, nif_str, payload = _batch_worker(args)
-        handle(done, status, nif_str, payload, every)
+    gate = MemoryGate(batch)
+    with mp.Pool(processes=size, initializer=pyffi_capture_init, initargs=(ns, scan_dir)) as pool:
+        for result in pool.imap_unordered(_batch_worker, gate):
+            gate.done()
+            yield result
 
 
 def _report_warnings(stats):

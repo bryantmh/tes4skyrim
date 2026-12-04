@@ -197,7 +197,8 @@ armor, and typing every limb cap 230 would reveal all of them on a beheading.
 
 ## <a id="pipboy-sleeves"></a>Pip-Boy sleeves
 
-**Code:** `dismember_falloutnv.hide_pipboy_sleeves`.
+**Code:** `dismember_falloutnv.hide_pipboy_sleeves` (meshes),
+`equipment_falloutnv.write_armor_sidecar` (import), `tes_runtime/fallout/pipboy.cpp` (runtime).
 
 FO3/FNV outfits carry the left sleeve twice: `PipBoyOff*` shapes (the sleeve
 to the wrist) and `PipBoyOn*` shapes (the same stretch, cut to fit around the
@@ -211,9 +212,25 @@ Skyrim's slot priority can hide a shape when another item is worn (a higher
 priority addon claiming its partition's slot) but never SHOW one only then, so
 the Pip-Boy case cannot be expressed in records. Every `PipBoyOn*` shape gets
 the hidden bit, which is FO3's load state for every actor without a Pip-Boy
-(all NPCs). The player's Pip-Boy then sits over the full `PipBoyOff` sleeve;
-showing the cut sleeve instead would need FalloutRuntime to swap the two on
-equip.
+(all NPCs), and FalloutRuntime swaps the two for an actor that wears one.
+
+The importer lists every ARMO on the FO3/FNV PipBoy bit (6) in
+`<plugin>.armor.json` under `pipboys` (Fallout 3: `PipBoy` and `PipBoyNPC`). The runtime hooks
+the two places the biped attaches worn models: `Biped::Update` (id 15678,
+0x213580 on 1.6.1170; both callers patched), which attaches every slot and
+refreshes the partitions of the unchanged ones, and `Biped::AttachObject`
+(id 15701, 0x2166c0), through which a queued model load attaches each loaded
+slot (one caller, 0x18d290). After either, an actor whose biped holds a listed
+ARMO in any of its 42 entries (form at entry +0, model at +0x20, entries of
+0x78 from +0x10) gets its `PipBoyOn*` shapes shown and `PipBoyOff*` hidden
+under every attached model, and the reverse when it holds none. Shape walks
+only, no per-frame work.
+
+Verified on the headless instance: the vault suit's long leather `PipBoyOff`
+cuff gives way to the short `PipBoyOn` sleeve under the device, and comes back
+when the Pip-Boy is unequipped; power armor's forearm plating switches the same
+way once the device holds slot 34
+([priority 11](asset_convert_armor.md#biped-slot-conversion)).
 
 ## <a id="multi-line-text-keys"></a>Multi-line .kf text keys
 

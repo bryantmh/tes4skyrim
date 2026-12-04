@@ -232,7 +232,8 @@ def write_sidecar(records: list, plugin_out_dir: str, plugin_name: str,
 def write_falloutnv_sidecars(by_type: dict, writer, output_path: str) -> None:
     """FO3/FNV limb and gun data the TES5 records cannot hold, for FalloutRuntime.
 
-    Mints one MSTT per gore model so a severed limb has something to place.
+    Mints one MSTT per gore model so a severed limb has something to place. The gun and
+    armor writers import late: equipment_falloutnv imports this module, equipment imports it.
     See: docs/commentary/asset_convert_falloutnv.md#dismemberment
     """
     out_dir = os.path.dirname(output_path)
@@ -247,8 +248,11 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str) -> None:
         print(f"  Body part sidecar: {len(by_type['BPTD'])} records, "
               f"{len(limb_forms)} limb statics -> "
               f"{os.path.relpath(side, out_dir)}")
-    if by_type.get('WEAP') and is_fallout_source():
-        from .equipment_falloutnv import write_gun_sidecar
-        side = write_gun_sidecar(by_type['WEAP'], out_dir, plugin, writer)
+    if not is_fallout_source():
+        return
+    from .equipment import unclaimed_addon_slots
+    from .equipment_falloutnv import write_armor_sidecar, write_gun_sidecar
+    for side in (write_gun_sidecar(by_type.get('WEAP', []), out_dir, plugin, writer),
+                 write_armor_sidecar(by_type.get('ARMO', []), out_dir, plugin, unclaimed_addon_slots)):
         if side:
-            print(f"  Gun sidecar -> {os.path.relpath(side, out_dir)}")
+            print(f"  FalloutRuntime sidecar -> {os.path.relpath(side, out_dir)}")

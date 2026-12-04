@@ -11,13 +11,16 @@
 
 #include <windows.h>
 
+#include <iterator>
 #include <type_traits>
 
 #include "addresses.h"
 #include "engine.h"
 #include "guns.h"
+#include "ids_pre_ae.h"
 #include "log.h"
 #include "paths.h"
+#include "pipboy.h"
 #include "skse_abi.h"
 #include "terminal.h"
 
@@ -28,6 +31,7 @@ namespace {
 constexpr UInt32 kPluginVersion = 1;
 
 bool g_gunsInstalled = false;
+bool g_sleevesInstalled = false;
 SKSEMessagingInterface* g_messaging = nullptr;
 
 bool CaptureVm(void* vm) {
@@ -39,6 +43,7 @@ bool CaptureVm(void* vm) {
 void OnMessage(SKSEMessagingInterface::Message* msg) {
     if (!msg || msg->type != SKSEMessagingInterface::kMessage_DataLoaded) return;
     if (g_gunsInstalled) ResolveGunForms();
+    if (g_sleevesInstalled) ResolvePipBoyForms();
     Log("hooks: terminal screen %s",
         fallout::InstallTerminals(g_messaging) ? "installed" : "NOT installed");
 }
@@ -93,17 +98,21 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     OpenLog();
     Log("FalloutRuntime %u loading (runtime %08X, SKSE %08X)", kPluginVersion,
         skse->runtimeVersion, skse->skseVersion);
-    if (!g_versionDb.Load(skse->runtimeVersion)) {
-        Log("addresses: no Address Library database for this runtime; "
+    if (!g_versionDb.Load(skse->runtimeVersion) &&
+        !g_versionDb.LoadPreAe(skse->runtimeVersion, pre_ae::kTables, std::size(pre_ae::kTables))) {
+        Log("addresses: no Address Library database or pre-AE table for this runtime; "
             "falling back to signature scans only");
     } else {
         Log("addresses: loaded %s (%zu entries)", g_versionDb.path().c_str(),
             g_versionDb.count());
     }
     QueryInterfaces(skse);
-    g_gunsInstalled = ResolveEngine() && InstallGuns();
+    const bool engine = ResolveEngine();
+    g_gunsInstalled = engine && InstallGuns();
+    g_sleevesInstalled = engine && InstallPipBoySleeves();
     fallout::LoadTerminals();
-    Log("hooks: gun routing %s", g_gunsInstalled ? "installed" : "NOT installed");
+    Log("hooks: gun routing %s, Pip-Boy sleeves %s", g_gunsInstalled ? "installed" : "NOT installed",
+        g_sleevesInstalled ? "installed" : "NOT installed");
     return true;
 }
 
