@@ -63,14 +63,25 @@ def convert_STAT(rec: dict) -> bytes:
     return pack_record('STAT', get_formid(rec, 'FormID'), flags, subs)
 
 
+#: Marker color on 58 of Skyrim.esm's 62 water activators.
+WATER_MARKER_COLOR = 0x00334CCC
+
+
 def convert_ACTI(rec: dict) -> bytes:
-    # SNAM is the activator's looping sound (the Dwemer steam machines).  TES5
-    # wants the descriptor, not the SOUN — the id here is a placeholder that
-    # patch_sound_descriptor_slots resolves in Phase 3 (see _SNDR_SLOTS).
-    extra = b''
+    """Convert an activator: PNAM SNAM WNAM FNAM in TES5 order, the water fields only on placeable water.
+
+    SNAM is a SOUN placeholder that patch_sound_descriptor_slots resolves to
+    its descriptor in Phase 3 (see _SNDR_SLOTS).
+    See: docs/commentary/tes4_export_falloutnv.md#placeable-water
+    """
+    water_fid = get_formid(rec, 'DNAM.Water')
+    extra = pack_uint32_subrecord('PNAM', WATER_MARKER_COLOR) if water_fid else b''
     snam_fid = get_formid(rec, 'SNAM') if rec.get('Signature') != 'NOTE' else 0
     if snam_fid:
         extra += pack_formid_subrecord('SNAM', snam_fid)
+    if water_fid:
+        extra += pack_formid_subrecord('WNAM', water_fid)
+        extra += pack_subrecord('FNAM', struct.pack('<H', 0))
     return _simple_object(rec, 'ACTI', extra_subs=extra)
 
 

@@ -674,7 +674,8 @@ class _ShaderInputs:
                  'alpha_prop', 'tex_apply_mode', 'emissive_r', 'emissive_g',
                  'emissive_b', 'material_alpha', 'emissive_animated',
                  'vertex_lighting_mode', 'flip_ctrl', 'tex_transforms',
-                 'shader_declared_unlit', 'is_refraction', 'refraction_strength', 'base_map', 'clamp_mode')
+                 'shader_declared_unlit', 'is_refraction', 'refraction_strength', 'base_map', 'clamp_mode',
+                 'is_water')
 
     def __init__(self, tex_transforms):
         """Start from the no-properties defaults, carrying the UV transforms in."""
@@ -697,6 +698,7 @@ class _ShaderInputs:
         self.refraction_strength = None
         self.base_map = None
         self.clamp_mode = None
+        self.is_water = False
 
 
 def _harvest_texturing(prop, out):
@@ -766,6 +768,9 @@ def collect_shader_inputs(src, uv_transforms):
             out.diffuse_path = prop.file_name or out.diffuse_path
             out.shader_declared_unlit = True
             out.clamp_mode = int(prop.texture_clamp_mode)
+            continue
+        if isinstance(prop, NifFormat.WaterShaderProperty):
+            out.is_water = True
             continue
         if isinstance(prop, NifFormat.NiVertexColorProperty):
             out.vertex_lighting_mode = int(prop.lighting_mode)

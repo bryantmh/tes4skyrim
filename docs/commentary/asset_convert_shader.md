@@ -41,6 +41,23 @@ through the sky shader they lost their alpha, z-buffer and double-sided
 properties and showed through walls; they take the ordinary FX path instead
 (effect shader, z-test on, z-write off, double-sided).
 
+## <a id="placeable-water"></a>FO3/FNV water geometry takes the water shader
+
+**Code:** `_build_water_shader` in `asset_convert/nif/geometry_shader.py`; `collect_shader_inputs`
+sets `is_water` in `asset_convert/nif/shaders.py`.
+
+FO3/FNV mark a water surface with `WaterShaderProperty`, a block with no texture: 8 FNV meshes,
+all under `water_placeable\`, and 26 FO3 meshes (25 there plus `architecture\urban\tenpenwater01.nif`).
+Every placed one is a PWAT model (13 of the FO3 meshes are named by no record). The converter used to ignore it, so the quad fell through to the
+lit path with the `white.dds` fallback and rendered as a flat white sheet. It now gets
+`BSWaterShaderProperty` with the values every vanilla flat plane (`Water512x512`, `Water1024`,
+`Water2048`, `Water2048x1024`) writes: SLSF1 `Z_Buffer_Test`, SLSF2 `ZBuffer_Write`, UV scale
+(1,1), water flags `Enabled | Highlight_Layer_Toggle | Water_Toggle`, water direction 0 (pyffi
+defaults it to 3). A mesh with vertex colors also gets `Vertex_Alpha`/`Vertex_Colors`, as
+`WaterPuddle01` does. The surface's color and reflections come from the ACTI's `WNAM`, see
+[placeable water](tes4_export_falloutnv.md#placeable-water). The collision (a water-material
+phantom box) already converted to vanilla's form.
+
 ## Lit or unlit: choosing the Effect shader
 <a id="fx-shader-discriminator"></a>
 

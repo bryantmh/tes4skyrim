@@ -620,6 +620,19 @@ def export_STATIC_BASE(rec: Record) -> list:
     return lines
 
 
+def export_PLACEABLE_WATER(rec: Record) -> list:
+    """A PWAT: the static fields plus DNAM's reflection flags and the WATR it renders as.
+
+    See: docs/commentary/tes4_export_falloutnv.md#placeable-water
+    """
+    lines = export_STATIC_BASE(rec)
+    dnam = get_subrecord(rec, "DNAM")
+    emit_u32(lines, "DNAM.Flags", dnam)
+    if dnam and len(dnam.data) >= 8:
+        lines.append(f"DNAM.Water={get_formid_str(struct.unpack_from('<I', dnam.data, 4)[0])}")
+    return lines
+
+
 def export_ACTIVATOR_BASE(rec: Record) -> list:
     """A named, scriptable FO3/FNV base object, converted as a Skyrim ACTI.
 
@@ -929,7 +942,7 @@ FALLOUT_BASE_EXPORTERS = {
     "NAVI": export_NAVMESH,
     "MSTT": export_STATIC_BASE,
     "SCOL": export_STATIC_BASE,
-    "PWAT": export_STATIC_BASE,
+    "PWAT": export_PLACEABLE_WATER,
     "IDLM": export_STATIC_BASE,
     "ASPC": export_STATIC_BASE,
     "TERM": export_TERMINAL,

@@ -176,7 +176,7 @@ deliberate Skyrim.esm marker references (`XMarker`, `XMarkerHeading`,
 | `NOTE` note | 51 | 54 | ACTI |
 | `ASPC` acoustic space | 32 | 49 | STAT |
 | `TACT` talking activator | 31 | 43 | ACTI |
-| `PWAT` placeable water | 28 | 102 | STAT |
+| `PWAT` placeable water | 28 | 102 | ACTI with `WNAM` ([placeable water](#placeable-water)) |
 
 Every one carries `MODL` and `OBND`, which is all a Skyrim STAT needs; the
 named, scriptable ones (`TERM`, `NOTE`, `TACT`) additionally carry `FULL`
@@ -584,6 +584,18 @@ Two reductions cover the model-shaped ones. `export_STATIC_BASE` (MSTT, SCOL,
 PWAT, IDLM, ASPC) keeps model plus bounds; without it the 10,000+ REFRs those
 base is null and the engine faults promoting them into their location.
 `export_ACTIVATOR_BASE` (TERM, NOTE, TACT) adds a display name and the script.
+
+<a id="placeable-water"></a>**Placeable water** (`export_PLACEABLE_WATER`, `convert_ACTI`). A
+PWAT is a model plus `DNAM` (u32 reflect/refract flags, then the WATR FormID; xEdit
+`wbRecord(PWAT)`). Its mesh has no texture of its own: the quad carries FO3/FNV's
+`WaterShaderProperty` and the look comes from the WATR. Written as a STAT, every PWAT (29 in
+FalloutNV.esm, 56 in Fallout3.esm) rendered as a flat lit white sheet. Skyrim does the same thing
+with an ACTI: 62 Skyrim.esm activators carry `WNAM` (Water Type), over meshes such as
+`Water\Water1024.nif` that carry `BSWaterShaderProperty`. So a PWAT imports as ACTI with the vanilla fields in TES5 order,
+`PNAM` `00334CCC` (58 of the 62), `WNAM` the remapped WATR, `FNAM` 0 (every flat
+`Water\Water*.nif` plane; 1 is "No Displacement", used on puddles and streams). The DNAM
+reflection flags have no ACTI field and are only exported. The FormID is unchanged, so no save drift.
+The mesh side is in [asset_convert_shader.md](asset_convert_shader.md#placeable-water).
 
 <a id="terminals"></a>**Terminals** (`terminal_falloutnv.py`, `export_TERMINAL`, ported from the
 ThyMrMan fork). A TERM used to be only its activator fields, so no Fallout terminal could show a

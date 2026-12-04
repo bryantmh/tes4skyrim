@@ -312,6 +312,37 @@ def _build_sky_shader(ts, tex_set, diffuse_path, sky_type, stats):
 
 
 # ---------------------------------------------------------------------------
+# Water shader
+# ---------------------------------------------------------------------------
+
+def _build_water_shader(ts, stats):
+    """Give FO3/FNV WaterShaderProperty geometry Skyrim's water shader; return the shape.
+
+    The surface's look comes from the placing record's WATR, so the shader
+    carries only the values every vanilla Water*.nif plane writes.
+    See: docs/commentary/asset_convert_shader.md#placeable-water
+    """
+    water = NifFormat.BSWaterShaderProperty()
+    water.shader_flags_1.slsf_1_z_buffer_test = 1
+    water.shader_flags_2.slsf_2_z_buffer_write = 1
+    if getattr(ts.data, 'has_vertex_colors', False):
+        water.shader_flags_1.slsf_1_vertex_alpha = 1
+        water.shader_flags_2.slsf_2_vertex_colors = 1
+    water.uv_scale.u = 1.0
+    water.uv_scale.v = 1.0
+    wsf = water.water_shader_flags
+    wsf.swsf_1_enabled = 1
+    wsf.swsf_1_highlight_layer_toggle = 1
+    wsf.swsf_1_water_toggle = 1
+    water.water_direction = 0
+    ts.bs_properties[0] = water
+    ts.bs_properties[1] = None
+    if stats is not None:
+        stats['water_shaders'] = stats.get('water_shaders', 0) + 1
+    return ts
+
+
+# ---------------------------------------------------------------------------
 # Effect shader
 # ---------------------------------------------------------------------------
 
@@ -630,6 +661,8 @@ def process_geometry(strips_or_shape, fix_textures, stats=None, sky_type=None,
     has_spec_mask(tex_set.textures[1], stats)
     if sky_type is not None:
         return _build_sky_shader(ts, tex_set, si.diffuse_path, sky_type, stats)
+    if si.is_water:
+        return _build_water_shader(ts, stats)
 
     shader = _build_lighting_shader(ts, tex_set, si, si.has_double_sided)
     is_static_fx = (si.flip_ctrl is None and si.diffuse_path
