@@ -47,7 +47,7 @@ from asset_convert.nif.nif_converter_morrowind import (
     opaque_unblended_shapes,
     run_morrowind_fixups, source_root_flags, strip_collision_nodes,
     strip_spinning_doors)
-from asset_convert.nif.tex_paths import path_text, rewrite_tex_path
+from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path
 from asset_convert.nif.shaders import (ALPHA_BLEND_ENABLED,
                                        ALPHA_DST_ONE, ALPHA_DST_SHIFT,
                                        APPLY_HILIGHT2,
@@ -298,17 +298,40 @@ def _harvest_textures(data, out):
             add(getattr(block, 'file_name', None))
 
 
-def _harvest_texture_bytes(raw: bytes, out):
-    """Scrape texture paths out of a NIF we copied through without parsing.
+def _namespace_slot(raw):
+    """A texture slot's namespaced output path; a non-texture value unchanged."""
+    return path_bytes(rewrite_tex_path(raw)) if _norm_tex_ref(raw) else raw
 
-    Uses texture_prune's scanner rather than a local regex: the equivalent
-    `[A-Za-z0-9_\\\\/ .()&+-]{3,200}?\\.dds` pattern opens with a lazy star, so
-    it retried at every offset of every mesh (22.8x slower, measured).
+
+def _namespace_textures(data):
+    """Point every texture slot of a parsed NIF at the namespaced path its texture ships under."""
+    blocks = {id(b): b for root in data.roots if root is not None for b in root.tree()}
+    for block in blocks.values():
+        if isinstance(block, NifFormat.BSShaderTextureSet):
+            for i, raw in enumerate(block.textures):
+                block.textures[i] = _namespace_slot(raw)
+        for attr in ('source_texture', 'greyscale_texture', 'file_name'):
+            if getattr(block, attr, None):
+                setattr(block, attr, _namespace_slot(getattr(block, attr)))
+
+
+def _copy_skyrim_nif(src_path, dst_path, textures):
+    """Ship an already-Skyrim NIF unchanged except its texture paths, which get the namespace.
+
+    See: docs/commentary/asset_convert_texture.md#already-skyrim-meshes
     """
-    for match in texture_refs_in(raw):
-        p = _norm_tex_ref(match)
-        if p:
-            out.add(p)
+    os.makedirs(os.path.dirname(dst_path) or '.', exist_ok=True)
+    with open(src_path, 'rb') as f:
+        raw = f.read()
+    if not texture_refs_in(raw):
+        shutil.copy2(src_path, dst_path)
+        return
+    data = NifFormat.Data()
+    data.read(_io.BytesIO(raw))
+    _namespace_textures(data)
+    _harvest_textures(data, textures)
+    with open(dst_path, 'wb') as f:
+        data.write(f)
 
 
 def _has_skin(data):
@@ -1121,13 +1144,11 @@ def _read_source(src_path, dst_path, result):
         result['error'] = 'RD'
         return None
     if (data.version, data.user_version_2) in _SKYRIM_VERSIONS:
-        dst_dir = os.path.dirname(dst_path)
-        if dst_dir:
-            os.makedirs(dst_dir, exist_ok=True)
-        shutil.copy2(src_path, dst_path)
-        with open(src_path, 'rb') as f:
-            _harvest_texture_bytes(f.read(), result['textures'])
-        result['copied'] = True
+        try:
+            _copy_skyrim_nif(src_path, dst_path, result['textures'])
+            result['copied'] = True
+        except Exception:
+            result['error'] = 'RD'
         return None
     if data.version not in _SUPPORTED_VERSIONS:
         result['error'] = 'VER'

@@ -14,8 +14,6 @@ so an output-only check reports false purples.
   python tools/audit/lod_texture_resolve.py --show 40
 """
 import argparse
-import os
-import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -24,12 +22,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from core.worker_budget import worker_count
-
-#: A texture path is a WHOLE NUL-delimited run, never a slice of one.
-_TEX_RE = re.compile(rb'\A[\w\\/][\w\\/. -]{2,180}\.dds\Z', re.IGNORECASE)
-
-#: Bethesda strings sit between NULs; runs are split on this.
-_NUL = bytes([0])
+from asset_convert.lod.lod_gen import textures_root
+from asset_convert.sources import output_files
+from asset_convert.texture.texture_prune import texture_refs_in
 
 #: Read tiles in chunks: a whole .bto is large enough to exhaust memory.
 _CHUNK = 4 << 20
@@ -37,13 +32,9 @@ _OVERLAP = 512
 
 
 def tile_textures(path: Path) -> set:
-    """Every .dds path named by one baked tile.
+    """Every .dds path named by one baked tile, each read backwards from its `.dds`.
 
-    Each candidate must be a COMPLETE NUL-delimited run. Matching a substring
-    of the raw buffer instead lets a match begin inside binary float data and
-    run forward into a following string, inventing refs nothing ever named --
-    `JEYE.Dds` and `default.dds` were both float bytes glued to a real path's
-    tail, and both were reported as purple.
+    See: docs/commentary/asset_convert_terrain.md#the-purple-test
     """
     out, tail = set(), b''
     with open(path, 'rb') as fh:
@@ -51,9 +42,7 @@ def tile_textures(path: Path) -> set:
             buf = fh.read(_CHUNK)
             if not buf:
                 break
-            for run in (tail + buf).split(_NUL):
-                if _TEX_RE.match(run):
-                    out.add(run.decode('ascii', 'replace').lower())
+            out.update(r.decode('ascii', 'replace').lower() for r in texture_refs_in(tail + buf))
             tail = buf[-_OVERLAP:]
     return out
 
@@ -73,17 +62,10 @@ def norm_ref(rel: str) -> str:
 
 
 def output_textures(out_root: Path) -> set:
-    """Every texture path our own build ships, relative to a textures root."""
+    """Every texture path our own build ships, loose or archived, relative to a textures root."""
     have = set()
     for plugin in sorted(p for p in out_root.iterdir() if p.is_dir()):
-        tex = plugin / 'textures'
-        if not tex.is_dir():
-            continue
-        for dirpath, _d, files in os.walk(tex):
-            rel = Path(dirpath).relative_to(tex)
-            for f in files:
-                if f.lower().endswith('.dds'):
-                    have.add(norm_ref(str(rel / f)))
+        have.update(norm_ref(k) for k in output_files.files_under(textures_root(plugin), '.dds'))
     return have
 
 

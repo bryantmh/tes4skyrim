@@ -788,6 +788,21 @@ and those records named `meshes\Nehrim\x.nif` while the copy wrote
 `ZahnradGrobLoch01.nif`) and their OBND fell back to the type default. Textures
 authored under `Textures\Nehrim\` (578 files) broke the same way.
 
+### <a id="already-skyrim-meshes"></a>An already-Skyrim mesh still takes the namespace
+
+**Code:** `_copy_skyrim_nif`, `_namespace_textures` in `asset_convert/nif/nif_converter.py`
+
+A source mesh already in Skyrim's format (20.2.0.7, user version 12, BS 83) is
+not converted, but its textures are copied under the namespace like every
+other texture. Copying the mesh byte for byte left its paths un-namespaced, so
+it named a file nothing ships: purple. The New Vegas install carries 9 such
+meshes, all DynDOLOD resources (`landscape\nv_rocks\nvn_rockcanyon{01-06,08-10}_lod.nif`,
+naming `textures\dyndolod\nv_rockformations_01lod_d.dds`); FalloutNV holds no
+other already-Skyrim mesh. Their LOD rocks rendered purple at a distance
+(ref `10A7EF`, `nvn_rockcanyon08.nif`) and textured up close. The mesh is now
+parsed and only its texture slots rewritten (`rewrite_tex_path`); one that
+names no texture is still copied as-is.
+
 ### A master is resolved by `record_dir`, never by joining its name
 <a id="master-resolved-by-record-dir"></a>
 

@@ -1677,10 +1677,25 @@ Two scanner bugs each invented purples that did not exist:
   into a following `.dds`. It invented `JEYE.Dds` (float bytes at offset
   359,278 glued to a real path's tail) and `default.dds` (from
   `EyeDefault.dds`). Zero NUL-delimited runs in all 1,760 tiles equal either
-  name. A texture path is a COMPLETE NUL-delimited run, never a slice of one.
+  name.
 
-Both `jeye.dds` and `default.dds` appear in earlier purple counts and are
-artifacts, not defects. `default_land_texture()` is correctly namespaced
+The fix for that was wrong in its own way. A tile stores each path with a
+uint32 length before it, so a path is often followed by the NEXT path's
+length, not a NUL: `...rockcanyon01nv.dds` then `4\x00\x00\x00` (52). Requiring
+a whole NUL-delimited run dropped every such diffuse, and the scan reported
+"NO PURPLE" over 4,541 refs on WastelandNV while 9,140 were named, purple DynDOLOD
+rocks included ([already-Skyrim meshes](asset_convert_texture.md#already-skyrim-meshes)).
+The scan now walks back from each `.dds` (`texture_refs_in`), which stops at
+the length's zero bytes. It also counts archived output (`output_files`), not
+only loose files. After the DynDOLOD fix WastelandNV reports two: `jeye.dds` is
+still float bytes (`...JEYE.D"...EYE.Dds;E`), but `default.dds` is REAL: 59
+tiles name `Data\Textures\Default.dds`, which vanilla does not ship. LODGen
+writes that placeholder for a shape it finds no texture set on
+(`ShapeDesc.cs` in `references/xLODGen-master`); which models do it is not yet
+traced.
+
+`jeye.dds` is an artifact; `default.dds` is one on the FNV bake above but a real
+LODGen placeholder on WastelandNV. `default_land_texture()` is correctly namespaced
 (`<game>\landscape\default.dds`) and is a read path for baking, not a name
 written into a tile.
 
