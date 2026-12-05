@@ -68,10 +68,9 @@ FNAM VNAM) and a real dump (references/Skyrim.esm/TACT.txt).  PNAM/FNAM are
 import re
 import struct
 
-from ..base.text_reader import get_formid, get_str
+from ..base.text_reader import get_formid, get_int, get_str
 from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
-                     pack_formid_subrecord, pack_obnd, pack_float_subrecord,
-                     pack_uint16_subrecord, pack_uint32_subrecord)
+                     pack_formid_subrecord, pack_obnd, pack_uint32_subrecord)
 from .quest import quest_aliases
 from .scenes import dialogue_action, pack_scene
 from ..base.conditions import read_getisid_fids
@@ -146,12 +145,36 @@ def scan_speak_as_topics(by_type: dict) -> set:
         fid = get_formid(rec, "FormID") & 0x00FFFFFF
         if edid and fid:
             edid_to_dial[edid] = fid
-    found = set()
+    found = {topic_fid & 0x00FFFFFF for _n, _t, topic_fid, _s in holotapes(by_type)}
     for _emitter, _voice, topic, _in_head in scan_speak_as_calls(by_type):
         fid = edid_to_dial.get(topic)
         if fid:
             found.add(fid)
     return found
+
+
+def holotapes(by_type: dict) -> list:
+    """[(note, topic EditorID lower, topic, speaker)] FormIDs of each FO3/FNV voice note that plays.
+
+    A note plays with both a topic and a speaker (SNAM), as Fallout's Pip-Boy does,
+    and only when no line of the topic names any other speaker.
+    See: docs/commentary/tes5_import_notes_falloutnv.md#holotapes
+    """
+    notes = [rec for rec in by_type.get('NOTE', ())
+             if get_int(rec, 'DATA.Type') == VOICE_NOTE and get_formid(rec, 'SNAM')]
+    topics = {get_formid(rec, 'TNAM') for rec in notes}
+    dials = {get_formid(d, 'FormID'): (get_str(d, 'EditorID') or '').lower()
+             for d in by_type.get('DIAL', ()) if get_formid(d, 'FormID') in topics}
+    named = {}
+    for info in by_type.get('INFO', ()):
+        if get_formid(info, 'ParentDIAL') in dials:
+            named.setdefault(get_formid(info, 'ParentDIAL'), set()).update(read_getisid_fids(info))
+    out = []
+    for rec in notes:
+        topic, speaker = get_formid(rec, 'TNAM'), get_formid(rec, 'SNAM')
+        if topic in named and named[topic] <= {speaker}:
+            out.append((get_formid(rec, 'FormID'), dials[topic], topic, speaker))
+    return out
 
 _TACT_MODL = 'Markers\\Marker_LinkMarker.nif'
 _TACT_MODT = bytes.fromhex('020000000000000000000000')
@@ -181,6 +204,18 @@ _TOPIC_VOICES = {}
 #: Skyrim.esm SOMDialogue2D: dialogue heard at full volume wherever the player stands.
 _SOM_DIALOGUE_2D = 0x000B5183
 
+#: FO3/FNV NOTE DATA type Voice: its TNAM names the topic the holotape plays.
+VOICE_NOTE = 3
+
+#: The alias of `SCENE_QUEST_EDID` a playing holotape's speaker is forced into.
+HOLOTAPE_ALIAS = 'TES4Holotape'
+
+#: Alias flags Optional: the most common of Skyrim.esm's 1,213 unfilled reference aliases (262).
+_EMPTY_ALIAS_FLAGS = 0x2
+
+#: Voice note FormID -> (SCEN, alias id, speaker TACT) that plays it.
+_HOLOTAPES = {}
+
 
 def reset() -> None:
     """Clear per-run state (the importer may build several plugins)."""
@@ -188,6 +223,12 @@ def reset() -> None:
     _SCENES.clear()
     _TOPIC_VOICES.clear()
     _SCENE_QUEST.clear()
+    _HOLOTAPES.clear()
+
+
+def holotape_player(note_fid: int) -> 'tuple | None':
+    """(SCEN, alias id, speaker TACT) that plays voice note `note_fid`, or None."""
+    return _HOLOTAPES.get(note_fid)
 
 
 def scene_quest_fid() -> int:
@@ -266,74 +307,95 @@ def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict,
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     calls = scan_speak_as_calls(by_type)
-    pairs = sorted({(e, v) for e, v, _t, _h in calls})
-    if not pairs:
-        return 0
-
-    refr_by_edid = {}
-    for rec in by_type.get('REFR', []):
-        e = (get_str(rec, 'EditorID') or '').lower()
-        if e:
-            refr_by_edid.setdefault(e, rec)
     npc_by_edid = {}
     for sig in ('NPC_', 'CREA'):
         for rec in by_type.get(sig, []):
             e = (get_str(rec, 'EditorID') or '').lower()
             if e:
                 npc_by_edid.setdefault(e, rec)
-
-    new_refrs = []
-    for emitter, voice in pairs:
-        src = refr_by_edid.get(emitter)
-        npc = npc_by_edid.get(voice)
-        if src is None or npc is None:
-            continue
-        vtyp = npc_to_vtyp.get(get_formid(npc, 'FormID'))
-        if not vtyp:
-            continue
-        clone = _mint_speaker(writer, emitter, voice, src, npc, vtyp, offset)
-        new_refrs.append(clone)
-
+    new_refrs = _mint_speakers(by_type, writer, calls, npc_by_edid, npc_to_vtyp, offset)
     if new_refrs:
         by_type.setdefault('REFR', []).extend(new_refrs)
     _record_topic_voices(calls, npc_by_edid, _dial_fids(by_type))
-    _build_scenes(by_type, writer, calls)
+    tapes = [tape + (npc_to_vtyp[tape[3]],) for tape in holotapes(by_type) if npc_to_vtyp.get(tape[3])]
+    for _note, _edid, topic, speaker, _vtyp in tapes:
+        voices, _flag = _TOPIC_VOICES.get(topic & 0x00FFFFFF, (set(), True))
+        _TOPIC_VOICES[topic & 0x00FFFFFF] = (voices | {speaker}, True)
+    _build_scenes(by_type, writer, calls, tapes)
     return len(new_refrs)
 
 
-def _build_scenes(by_type: dict, writer, calls: list) -> int:
-    """`TES4SpeakAs` and one scene per call site whose speaker was minted.
+def _mint_speakers(by_type: dict, writer, calls: list, npc_by_edid: dict, npc_to_vtyp: dict,
+                   offset: int) -> list:
+    """The speaker REFR clones of every (emitter, voice) pair whose emitter and voice type resolve."""
+    refr_by_edid = {}
+    for rec in by_type.get('REFR', []):
+        e = (get_str(rec, 'EditorID') or '').lower()
+        if e:
+            refr_by_edid.setdefault(e, rec)
+    new_refrs = []
+    for emitter, voice in sorted({(e, v) for e, v, _t, _h in calls}):
+        src = refr_by_edid.get(emitter)
+        npc = npc_by_edid.get(voice)
+        vtyp = npc_to_vtyp.get(get_formid(npc, 'FormID')) if npc is not None else 0
+        if src is not None and vtyp:
+            new_refrs.append(_mint_speaker(writer, emitter, voice, src, npc, vtyp, offset))
+    return new_refrs
+
+
+def _build_scenes(by_type: dict, writer, calls: list, tapes: list) -> int:
+    """`TES4SpeakAs`, one scene per call site whose speaker was minted, and the holotapes' scenes.
 
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     dial_fids = _dial_fids(by_type)
     sites = sorted({(e, v, t) for e, v, t, _h in calls
                     if (e, v) in _SPEAKER_REFS and t in dial_fids})
-    if not sites:
+    if not sites and not tapes:
         return 0
     names = {fid: f'TES4VoiceRef_{e}_{v}' for (e, v), fid in _SPEAKER_REFS.items()}
     speakers = sorted({_SPEAKER_REFS[(e, v)] for e, v, _t in sites})
     alias_by_fid = {fid: i for i, fid in enumerate(speakers)}
+    tape_alias = len(alias_by_fid) if tapes else None
     quest_fid = writer.derive_formid('SYNTH_QUST', SCENE_QUEST_EDID)
     _SCENE_QUEST[:] = [quest_fid]
-    writer.add_record('QUST', _pack_scene_quest(quest_fid, alias_by_fid, names))
+    writer.add_record('QUST', _pack_scene_quest(quest_fid, alias_by_fid, names, tape_alias))
     for e, v, t in sites:
         fid = writer.derive_formid('SPEAK_AS_SCEN', f'{e}|{v}|{t}')
         writer.add_record('SCEN', _pack_scene(
             fid, f'TES4SpeakAs_{e}_{v}_{t}', quest_fid,
             alias_by_fid[_SPEAKER_REFS[(e, v)]], dial_fids[t]))
         _SCENES[(e, v, t)] = fid
+    _build_holotapes(writer, tapes, quest_fid, tape_alias)
     return len(sites)
 
 
-def _pack_scene_quest(fid: int, alias_by_fid: dict, names: dict) -> bytes:
-    """The start-game quest owning the scenes: one forced-reference alias per speaker."""
+def _build_holotapes(writer, tapes: list, quest_fid: int, alias_id: int) -> None:
+    """One speaker TACT and one scene per holotape topic, said through the holotape alias.
+
+    See: docs/commentary/tes5_import_notes_falloutnv.md#holotapes
+    """
+    for note, edid, topic, _speaker, vtyp in tapes:
+        scene = writer.derive_formid('HOLOTAPE_SCEN', edid)
+        tact = writer.derive_formid('HOLOTAPE_TACT', edid)
+        if not any(entry[0] == scene for entry in _HOLOTAPES.values()):
+            writer.add_record('TACT', _pack_tact(tact, f'TES4HolotapeVoice_{edid}', vtyp, ''))
+            writer.add_record('SCEN', _pack_scene(scene, f'TES4Holotape_{edid}', quest_fid, alias_id, topic))
+        _HOLOTAPES[note] = (scene, alias_id, tact)
+
+
+def _pack_scene_quest(fid: int, alias_by_fid: dict, names: dict, tape_alias: 'int | None') -> bytes:
+    """The start-game quest owning the scenes: one forced-reference alias per speaker, then the holotape's."""
     q = pack_string_subrecord('EDID', SCENE_QUEST_EDID)
     q += pack_string_subrecord('FULL', 'TES4 Speak-As Scenes')
     q += pack_subrecord('DNAM', struct.pack('<HBBII', 0x0011, 0, 0, 0, 0))
     q += pack_subrecord('NEXT', b'')
-    q += pack_uint32_subrecord('ANAM', len(alias_by_fid))
+    q += pack_uint32_subrecord('ANAM', len(alias_by_fid) + (tape_alias is not None))
     q += quest_aliases(alias_by_fid, {}, names)
+    if tape_alias is not None:
+        q += pack_uint32_subrecord('ALST', tape_alias) + pack_string_subrecord('ALID', HOLOTAPE_ALIAS)
+        q += pack_uint32_subrecord('FNAM', _EMPTY_ALIAS_FLAGS)
+        q += pack_formid_subrecord('VTCK', 0) + pack_subrecord('ALED', b'')
     return pack_record('QUST', fid, 0, q)
 
 

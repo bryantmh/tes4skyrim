@@ -29,7 +29,7 @@ from pyffi.formats.nif import NifFormat
 from asset_convert import paths
 from asset_convert.character.body_wrap import field_path
 from asset_convert.character.morrowind_arm_fit import rotation_between, stretch_along
-from asset_convert.character.morrowind_weights import bone_share, limb_centre, skin_reference
+from asset_convert.character.arm_weights import bone_share, limb_centre, skin_reference
 from asset_convert.character.prn_skin import (rigid_skin_data,
                                               rigid_skin_instance)
 from asset_convert.character.skin_retarget import (

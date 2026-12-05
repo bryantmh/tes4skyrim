@@ -28,13 +28,14 @@ from asset_convert.nif.sse_nif import NifFormat, read_nif
 from asset_convert.nif.tex_paths import as_dds, texture_rel_path
 from asset_convert.sources import source_registry
 from asset_convert.lod.lod_gen import LOD_SUFFIXES
-from asset_convert.sources.hybrid_assets import LODS, MANIFEST, SPLIT_OWNER, SPLITS, write_borrowed
+from asset_convert.sources.hybrid_assets import CREATURES, LODS, MANIFEST, SPLIT_OWNER, SPLITS, write_borrowed
 from asset_convert.sources.morrowind_assets import find_archived_file, source_meshes
 from asset_convert.texture.texture_prune import write_manifest
 from output_layout import asset_root, assets_for, record_dir
 from tes5_import.base.text_reader import parse_export_file
 
 from .morroblivion import MorroblivionModels, archive_path, body_parts, fix_placements
+from .morroblivion_hybrid_creatures import swap_creatures
 from .morroblivion_ground import GROUND_NAME, MorroblivionGround, icon_stem, match_ground, twin_stem, write_pairs
 from .morroblivion_origin import OriginShifts
 from .morroblivion_pairs import right_ids
@@ -145,7 +146,7 @@ class HybridModels:
         self.items = _items(export_root, exports)
         self.owners = list(reversed(patch_masters(export_root, exports)))
         self.roots = owner_roots(export_root, exports)
-        self.named, self.split_items = set(), []
+        self.named, self.split_items, self.creature_dirs = set(), [], {}
         self._furniture, self._halves, self._vanilla, self._split_dir = {}, {}, None, None
 
     def mesh_roots(self) -> list:
@@ -176,9 +177,14 @@ class HybridModels:
     def world_model(self, path: str) -> str:
         """The approved replacement for vanilla mesh `path`, or ''; furniture is always approved."""
         rel = archive_path(path)
-        if not self.vanilla and self.models.owns(rel) and not self.ships_vanilla(MESH_PREFIX + rel):
+        if self.keeps_own(rel):
             return ''
         return self.world[rel] if rel in self.world else self._furniture_model(rel)
+
+    def keeps_own(self, path: str) -> bool:
+        """Whether a plugin outside the vanilla ESMs ships its own file at vanilla mesh `path`, which never swaps."""
+        rel = archive_path(path)
+        return not self.vanilla and self.models.owns(rel) and not self.ships_vanilla(MESH_PREFIX + rel)
 
     def ships_vanilla(self, stored: str) -> bool:
         """Whether the plugin's own file at archive path `stored` is vanilla's, byte for byte."""
@@ -262,8 +268,8 @@ def _swap_worn(lines: list, rec, hybrid: HybridModels) -> int:
     has_female = any(l.startswith(WEARABLE_KEYS[1] + '=') for l in lines)
     for key in WEARABLE_KEYS:
         model = models.get(key)
-        if key == WEARABLE_KEYS[1]:
-            model = (model or models.get(WEARABLE_KEYS[0])) if has_female else None
+        if key == WEARABLE_KEYS[1] and has_female:
+            model = model or models.get(WEARABLE_KEYS[0])
         if model:
             _set_line(lines, key, model)
             hybrid.named.add(archive_path(model))
@@ -410,7 +416,7 @@ def apply_hybrid(out: dict, records, ctx, plugin: str, source_path: str, masters
     try:
         master_meshes = [assets_for(path) / 'meshes' for _name, path in masters]
         ctx.origin_shifts = origin_shifts(hybrid, master_meshes)
-        counts = remap_models(out, records, ctx, hybrid)
+        counts = remap_models(out, records, ctx, hybrid) + swap_creatures(out, records, ctx, hybrid)
         corrected = correct_placements(out, [path for _name, path in masters], hybrid)
         ground = MorroblivionGround(root, exports)
         pairs = match_ground(out, ctx, ground, hybrid.vanilla)
@@ -419,12 +425,17 @@ def apply_hybrid(out: dict, records, ctx, plugin: str, source_path: str, masters
         if not map_is_current(root, exports):
             prove_map(root, exports, vanilla_esm(root), hybrid.index, progress)
         twins = map_twins(hybrid)
-        skies = {archive_path(t).lower() for t in copy_weathers(out, ctx, source_path, exports)}
-        meshes, textures = borrow_assets(hybrid, master_meshes, twins | land_textures | skies, progress)
+        sky_textures, sky_models = copy_weathers(out, ctx, source_path, exports)
+        skies = {archive_path(t).lower() for t in sky_textures}
+        hybrid.named |= {archive_path(m) for m in sky_models}
+        borrowed = twins | land_textures | skies | creature_textures(hybrid, progress)
+        meshes, textures = borrow_assets(hybrid, master_meshes, borrowed, progress)
     finally:
         hybrid.forget_halves()
     progress(f"  Morroblivion (hybrid): {counts['world']} world and {counts['worn']} worn "
-             f"models swapped, {lands} land textures, {corrected} ref corrections; borrows "
+             f"models swapped, {counts['morroblivion']} creatures on Morroblivion's rigs "
+             f"({len(hybrid.creature_dirs)} folders converted here), {counts['skyrim']} on Skyrim's, "
+             f"{lands} land textures, {corrected} ref corrections; borrows "
              f'{meshes} meshes and {textures} textures ({len(twins)} map texture files)'
              + (f'; copied the Morroblivion weathers ({len(skies)} sky textures)' if skies else ''))
 
@@ -478,8 +489,20 @@ def borrow_assets(hybrid: HybridModels, master_roots, twins=(), log=print) -> tu
         found = None if find_under(own_textures, rel) else hybrid.owner_of('textures', rel)
         if found:
             rows[_posix('textures', rel)] = found[0]
-    write_borrowed(record_dir(hybrid.export_root, hybrid.plugin), rows, hybrid.split_items, lods)
+    creatures = {rel: owner for rel, (owner, _parts) in hybrid.creature_dirs.items()}
+    write_borrowed(record_dir(hybrid.export_root, hybrid.plugin), rows, hybrid.split_items, lods, creatures)
     return meshes + len(lods), len(rows) - meshes
+
+
+def creature_textures(hybrid: HybridModels, log=print) -> set:
+    """Every texture the listed creature folders' skeletons and parts name, with their maps."""
+    textures = set()
+    for rel, (owner, parts) in sorted(hybrid.creature_dirs.items()):
+        folder = asset_root(hybrid.export_root, owner) / 'meshes' / rel.replace(chr(92), '/')
+        for name in sorted(parts | {'skeleton.nif'}):
+            path = find_under([folder], name)
+            textures |= _textures_of(path, rel + chr(92) + name, log) if path else set()
+    return textures
 
 
 def lod_of(hybrid: HybridModels, rel: str):
@@ -555,7 +578,7 @@ def remove_copies(export_root: str, plugin: str, sources) -> tuple:
             deleted += 1
         elif target.is_file():
             kept += 1
-    for name in (MANIFEST_NAME, SPLITS_NAME, LODS, KEEP_NAME, GROUND_NAME):
+    for name in (MANIFEST_NAME, SPLITS_NAME, LODS, CREATURES, KEEP_NAME, GROUND_NAME):
         (folder / name).unlink(missing_ok=True)
     return deleted, kept
 

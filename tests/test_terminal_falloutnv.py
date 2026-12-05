@@ -9,7 +9,6 @@ from script_convert.terminal_plan import MAX_BUTTONS, menu_pages, page_edid, pla
 from tes4_export.record_types.falloutnv import export_deltas, export_NOTE, export_TALKING_ACTIVATOR, export_TERMINAL
 from tes4_export.tes4_reader import Record, Subrecord
 from tes5_import.base.text_reader import set_formid_index_offset
-from tes5_import.record_types.items import convert_ACTI
 from tes5_import.record_types.npc_markers_morrowind import linked_ref_subrecord
 from tes5_import.record_types import terminal_hacking_falloutnv
 from tes5_import.record_types.terminal_falloutnv import terminal_entry
@@ -114,13 +113,6 @@ def test_the_screen_sidecar_names_each_items_page_button_sub_menu_note_and_scrip
     assert dossiers['sub'] == 1 and tunnel['script'] == 2 and tunnel['result'] == 'Opening...'
     assert [i['button'] for i in first['items']] == [0, 1, 2]
     assert tunnel['page'] == {'id': '800000', 'file': 'Fallout3.esm'}
-
-
-def test_a_notes_sound_is_not_an_activator_loop():
-    """A NOTE converts as an ACTI, but its SNAM (a recording or a speaker) is no looping sound."""
-    rec = {'Signature': 'NOTE', 'FormID': '00052394', 'EditorID': 'SuitHolo', 'SNAM': '000824AB'}
-    assert b'SNAM' not in convert_ACTI(rec)
-    assert b'SNAM' in convert_ACTI(dict(rec, Signature='ACTI'))
 
 
 class _Masters:

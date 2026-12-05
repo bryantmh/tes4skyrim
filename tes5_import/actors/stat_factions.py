@@ -19,6 +19,7 @@ See: docs/commentary/tes_runtime_custom_skills.md#design
 from ..base.owned_records import (TES4_ATTRIBUTE_NAMES, adopt_or_write, hidden_faction,
                                   owner_row)
 from ..base.text_reader import get_int
+from .karma_falloutnv import karma_memberships
 
 #: The kept skills by TES4 actor value, as NPC_ DATA names them.
 KEPT_SKILLS = {13: 'Athletics', 17: 'HandToHand', 26: 'Acrobatics'}
@@ -89,14 +90,15 @@ def _fallout_memberships(rec: dict) -> list:
 
 
 def stat_memberships(rec: dict, creature: bool = False) -> list:
-    """[(faction, rank)] for an NPC_'s or creature's authored attributes and, for
-    an NPC_, its kept or custom skills; a creature's skills are its specialization's."""
+    """[(faction, rank)] for an NPC_'s or creature's authored attributes and FO3/FNV
+    karma and, for an NPC_, its kept or custom skills; a creature's skills are its
+    specialization's."""
     names = dict(enumerate(TES4_ATTRIBUTE_NAMES))
     if not creature:
         names.update(KEPT_SKILLS)
     ranks = [(_factions[av], max(0, min(get_int(rec, f'DATA.{name}'), RANK_MAX)))
              for av, name in names.items() if av in _factions]
-    return ranks + ([] if creature else _fallout_memberships(rec))
+    return ranks + ([] if creature else _fallout_memberships(rec)) + karma_memberships(rec)
 
 
 def faction_rows(plugin: str, masters: list) -> list:

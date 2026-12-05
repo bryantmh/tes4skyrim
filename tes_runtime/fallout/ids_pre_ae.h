@@ -11,6 +11,7 @@ namespace tesruntime::pre_ae {
 
 constexpr IdRva kBuild1597[] = {
     {14617, 0x194230},  // kLookupFormByID
+    {15677, 0x1c6c50},  // kBipedPlaceAddon
     {15678, 0x1c6f90},  // kBipedUpdate
     {15701, 0x1c9e20},  // kBipedAttachObject
     {55465, 0x972e10},  // kGetFormFromFile
@@ -20,6 +21,7 @@ constexpr IdRva kBuild1597[] = {
 
 constexpr IdRva kBuildVR[] = {
     {14617, 0x1a3f60},  // kLookupFormByID
+    {15677, 0x1d70b0},  // kBipedPlaceAddon
     {15678, 0x1d7450},  // kBipedUpdate
     {15701, 0x1da590},  // kBipedAttachObject
     {55465, 0x9acca0},  // kGetFormFromFile

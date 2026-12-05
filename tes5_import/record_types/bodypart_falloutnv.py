@@ -20,6 +20,7 @@ import struct
 
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
 from asset_convert.havok.hkx_skeleton import BONE_RENAMES
+from core.runtime_paths import SIDECAR_DIR
 
 from ..base.text_reader import get_formid, get_int, get_str, remap_formid
 from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
@@ -50,9 +51,6 @@ _MODT = bytes.fromhex('020000000000000000000000')
 #: (offset, reference type) of every FormID inside BPND.
 _BPND_FORMIDS = ((12, 'DEBR'), (16, 'EXPL'), (32, 'DEBR'), (36, 'EXPL'),
                  (68, 'IPDS'), (72, 'IPDS'))
-
-#: Where the SKSE plugin reads a plugin's limb data, under the plugin output.
-SIDECAR_DIR = os.path.join('SKSE', 'Plugins', 'FalloutRuntime')
 
 
 def translate_bpnd(raw: bytes, converted_types) -> bytes:

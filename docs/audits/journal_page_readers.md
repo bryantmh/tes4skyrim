@@ -48,3 +48,10 @@ are real: their gates sit at other indexes only.
 
 Not measured: readers inside result-script `if` blocks, how many reader NPCs
 are placed more than once, and which of several readers is the real next step.
+
+**Outcome (2026-12-03).** A reader is not a completion signal: many readers
+are reminder lines ("meet me in the back" repeats while you have not). Two
+rules built on the page writers were measured and dropped: hiding what the
+next step does not prove, and keeping a page open while its own next step is
+ahead. The runtime still completes every earlier objective
+([objective-completion](../commentary/morrowind_runtime.md#objective-completion)).

@@ -9,13 +9,24 @@
 
 #pragma once
 
+#include <cstdint>
+#include <string>
+
 #include "skse_abi.h"
 
 namespace tesruntime::mw {
 
-// Registers the save, load and revert callbacks. Once, at plugin load.
-void InstallCoSave(SKSESerializationInterface* serialization,
-                   PluginHandle plugin);
+// Writes the state's record.
+void SaveState(SKSESerializationInterface* intfc);
+
+// Takes the state's record; false for a record of another type, or of a
+// version this build does not know.
+bool LoadStateRecord(SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
+                     const std::string& body);
+
+// After a load's every record: a save that carried no state starts clean;
+// either way the startup scripts start.
+void FinishStateLoad(bool found);
 
 // Clears every per-game state and starts the startup scripts again. SKSE's
 // revert callback does NOT fire for a new game chosen from the main menu, so

@@ -4,6 +4,9 @@
 # 20 the "boy or girl" box (CG00ChooseSexMessage), 22-38 Dad's second speech, 40-42 the name, 60 Doctor Li's gene
 # projection (race menu; CG00SCRIPT's MenuMode block sets 61), 62-65 Dad's face matched to the player's, 80-90 Mom's
 # cardiac arrest (CG00DadSpeech lines set 85 and 90), 100 stops CG00 and sets CG01 0.
+# Nothing outside the vault may run at the start: Red, in her Big Town clinic, must not finish MS01RedToBigTown
+# (its OnPackageDone sets MS01 80, the "Big Trouble in Big Town" notice). Skyrim's own MS01 shadows the name, so the
+# converted quest is TES4MS01.
 
 case cg00_birth
 expect GetQuestRunning CG00
@@ -11,6 +14,7 @@ until 1800 GetStage CG00 >= 10
 until 3600 GetStage CG00 >= 20
 button 0
 until 3600 GetStage CG00 >= 40
+expect GetStageDone TES4MS01 80 == 0
 end
 
 # Doctor Li's gene projection: stage 60 opens the race menu; the player accepts the face.

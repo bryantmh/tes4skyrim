@@ -36,8 +36,9 @@ import time
 from asset_convert.lod.esm_scan import plugin_masters
 from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
-from output_layout import BODY_SLOTS_PATCH, record_dir
+from output_layout import BODY_SLOTS_PATCH, GAME_SELECT, record_dir
 from core.chargen_source import candidates
+from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from source_paths import find_game_path
 from tools.disasm import address_lib
@@ -89,6 +90,9 @@ SKSE_DLL = 'skse64_1_6_1170.dll'
 #: The SKSE release archive, extracted here: its Data\Scripts are the .pex its Papyrus functions need.
 SKSE_RELEASE = os.path.join(INSTANCE, '_skse')
 ADDRESS_LIBRARY = os.path.join('SKSE', 'Plugins', 'versionlib-1-6-1170-0.bin')
+
+#: The log LegacyRuntime writes under the profile's SKSE folder; both case tools read it.
+RUNTIME_LOG = RUNTIME_NAME + '.log'
 SANDBOX_DLL = os.path.join(REPO, 'game_bridge', 'sandbox', 'TESSandbox.dll')
 BRIDGE_DLL = os.path.join(REPO, 'game_bridge', 'TESGameBridge.dll')
 #: Game-root files the vanilla game and SKSE need; the CK, mod loaders and ENB stay out.
@@ -323,7 +327,12 @@ def copy_runtime_file(src: str, dst: str) -> None:
 
 def link_runtime(data: str, plugins: list) -> None:
     """Copies the runtime DLLs and their INIs, and writes the menus and tables the package composes,
-    with the chargen of the first of `plugins` that has one (else the config's)."""
+    with the chargen of the first of `plugins` that has one (else the config's). An earlier build's copy of a DLL
+    LegacyRuntime replaced is deleted: while one is there LegacyRuntime stays off."""
+    for name in OLD_RUNTIMES:
+        old = os.path.join(data, 'SKSE', 'Plugins', name + '.dll')
+        if os.path.exists(old):
+            os.remove(old)
     required, optional = MODS[MOD_NAME]
     for source, target in required + optional:
         if os.path.isfile(source):
@@ -407,6 +416,16 @@ def hybrid_mods(plugins, mods) -> list:
     return [HYBRID_MOD] if any(is_hybrid(record_dir(EXPORT_ROOT, p)) for p in plugins) else []
 
 
+def game_select_mods(mods) -> list:
+    """[the game selector] whenever converted mods are linked without it, as every player has it.
+
+    See: docs/commentary/headless_testing.md#game-selector-always
+    """
+    if not mods or GAME_SELECT in mods or not os.path.isdir(os.path.join(REPO, 'output', GAME_SELECT)):
+        return []
+    return [GAME_SELECT]
+
+
 def body_patch_mods(mods) -> list:
     """[the body-slot patch] whenever converted mods are linked and it is built; it loads last.
 
@@ -423,7 +442,7 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
     data = os.path.join(INSTANCE, 'Data')
     enabled = list(plugins)
     linked = set()
-    for mod in list(mods) + hybrid_mods(plugins_of(mods), mods) + body_patch_mods(mods):
+    for mod in list(mods) + hybrid_mods(plugins_of(mods), mods) + game_select_mods(mods) + body_patch_mods(mods):
         enabled += link_mod(mod, data, linked)
     if mods:
         link_runtime(data, enabled)
@@ -600,22 +619,23 @@ def close_menu(bridge: Bridge, name: str) -> None:
 
 
 def dismiss_popups(bridge: Bridge) -> list:
-    """Force-hides each open startup popup; the registered names it closed.
+    """Answers each open message box with its first button, force-hides the rest; the registered names closed.
 
-    The Bethesda.net login box still appears on some launches despite the INIs.
     See: docs/commentary/headless_testing.md#startup-popups
     """
     open_now = {name for name, flags in open_menus(bridge) if flags & 1}
     closed = [menu for rtti, menu in STARTUP_POPUPS if rtti in open_now]
     for menu in closed:
-        close_menu(bridge, menu)
+        if menu != 'MessageBoxMenu' or not press_message_button(bridge, 0):
+            close_menu(bridge, menu)
     return closed
 
 
 def close_named(name: str) -> None:
-    """Closes menu `name` in the running instance and prints the menus left open."""
+    """Closes menu `name` in the running instance (a message box by its first button); prints the menus left open."""
     with Bridge(pipe=PIPE, timeout=10) as bridge:
-        close_menu(bridge, name)
+        if name != 'MessageBoxMenu' or not press_message_button(bridge, 0):
+            close_menu(bridge, name)
         print_menus(bridge)
 
 
@@ -1166,7 +1186,7 @@ def mw_respond(_bridge: Bridge):
 
 
 #: MorrowindRuntime runs MWScript itself; the harness runs console lines and answers stalled walks.
-MW_GAME = CaseGame('TES_MW_TEST_', '.mwtest', 'MorrowindRuntime.log', 0.5, mw_respond)
+MW_GAME = CaseGame('TES_MW_TEST_', '.mwtest', RUNTIME_LOG, 0.5, mw_respond)
 
 
 def print_failure(bridge: Bridge, line: dict, names) -> None:
@@ -1214,7 +1234,7 @@ def tes4_game() -> CaseGame:
         return reply
 
     prepared = os.path.join(PROFILE, 'cases_prepared.tes4test')
-    return CaseGame('TES_TEST_', '.tes4test', 'TESRuntime.log', 0.1, respond,
+    return CaseGame('TES_TEST_', '.tes4test', RUNTIME_LOG, 0.1, respond,
                     lambda cases: tes4_cases.prepare(cases, names, prepared), tes4_cases.GAME_ENCODING)
 
 

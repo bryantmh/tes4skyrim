@@ -54,7 +54,8 @@ HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kControlMapAllowTextInput': {SE_VERSION: 0xc11f30, 'VR': 0xc4e8d0},
                'kControlMapSingleton': {SE_VERSION: 0x2ec5bd0, 'VR': 0x2f8aaa0},
                'kMenuManagerIsMenuOpen': {SE_VERSION: 0xebe150, 'VR': 0xf1a3b0},
-               'kGfxReleaseManaged': {SE_VERSION: 0xecb0e0}}
+               'kGfxReleaseManaged': {SE_VERSION: 0xecb0e0},
+               'kBipedPlaceAddon': {SE_VERSION: 0x1c6c50, 'VR': 0x1d70b0}}
 
 #: SKSE's packed runtime version of each pre-AE build: major<<24 | minor<<16 | build<<4.
 RUNTIMES = {SE_VERSION: 0x01050610, 'VR': 0x010400F0}
@@ -555,7 +556,7 @@ def main() -> int:
     print('indexed; %d ids to map' % len(wanted), flush=True)
     se, se_how = map_build(images[AE_VERSION], images[SE_VERSION], wanted, natives)
     vr, vr_how = map_build(images[SE_VERSION], images['VR'], se, natives)
-    for name, rows in HAND_PROVEN.items():
+    for name, rows in ((n, r) for n, r in HAND_PROVEN.items() if n in ids):
         for build, found, how in ((SE_VERSION, se, se_how), ('VR', vr, vr_how)):
             if name not in found and build in rows:
                 found[name], how[name] = rows[build], 'by hand'

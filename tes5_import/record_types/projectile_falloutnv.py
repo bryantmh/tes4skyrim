@@ -34,6 +34,8 @@ _FORMLISTS = {}
 _FUSES = {}
 #: PROJ FormID (low 24 bits) -> its explosion's DATA.Damage, for every exploding projectile; built per run.
 _BLASTS = {}
+#: PROJ FormIDs (low 24 bits) of every lobber, which Skyrim never moves itself; built per run.
+_LOBBERS = set()
 
 #: PROJ FormIDs of every mine (plugin and masters): New Vegas's proximity trigger governs them; built per run.
 _MINES = []
@@ -82,6 +84,9 @@ def index_gun_projectiles(by_type: dict, master_export: dict = None) -> int:
     _index_blasts(projectiles, _records(by_type, master_export, 'EXPL'))
     _FUSES.update({get_formid(r, 'FormID') & 0xFFFFFF: get_float(r, 'DATA.AltTriggerTimer')
                    for r in projectiles if is_fused(r)})
+    _LOBBERS.clear()
+    _LOBBERS.update(get_formid(r, 'FormID') & 0xFFFFFF for r in projectiles
+                    if get_int(r, 'DATA.Type') == _FNV_TYPE_LOBBER)
     _MINES[:] = [get_formid(r, 'FormID') for r in projectiles if is_mine(r)]
     _MINE_SETTINGS.clear()
     for rec in reversed(list(_records(by_type, master_export, 'GMST'))):
@@ -132,6 +137,11 @@ def mine_block(file_of) -> dict:
     """
     return {**_MINE_SETTINGS,
             'projectiles': [{'id': f'{fid & 0xFFFFFF:06X}', 'file': file_of(fid)} for fid in _MINES]}
+
+
+def is_lobber(proj: int) -> bool:
+    """Whether a PROJ (plugin or master) is a lobber: Skyrim's grenade, which flies only as a Havok body."""
+    return proj & 0xFFFFFF in _LOBBERS
 
 
 def fuse_seconds(proj: int) -> float:

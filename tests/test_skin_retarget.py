@@ -1236,3 +1236,37 @@ class TestLocalForWorld:
             local = local_for_world(target, world)
             world = local @ world
             np.testing.assert_allclose(world, target, atol=1e-9)
+
+
+def test_bind_pose_bake_applies_a_bones_skin_scale():
+    """A bone skin transform's scale moves the vertex; the overall skin scale does not.
+
+    See: docs/commentary/asset_convert_armor.md#skin-bind-scale
+    """
+    from asset_convert.character.skin_retarget import bake_geoms_to_bind_pose
+    root, bone = NifFormat.NiNode(), NifFormat.NiNode()
+    bone.name, bone.translation.z = b'Bip01 Pelvis', 10.0
+    root.add_child(bone)
+    shape, geom = NifFormat.NiTriShape(), NifFormat.NiTriShapeData()
+    geom.num_vertices, geom.has_vertices = 1, True
+    geom.vertices.update_size()
+    geom.vertices[0].x = 1.0
+    shape.data = geom
+    root.add_child(shape)
+    skin, skin_data = NifFormat.NiSkinInstance(), NifFormat.NiSkinData()
+    skin.data, skin.skeleton_root, skin.num_bones = skin_data, root, 1
+    skin.bones.update_size()
+    skin.bones[0] = bone
+    skin_data.num_bones = 1
+    skin_data.bone_list.update_size()
+    skin_data.skin_transform.scale = 0.5
+    entry = skin_data.bone_list[0]
+    entry.skin_transform.scale, entry.skin_transform.translation.x = 2.0, 1.0
+    entry.num_vertices = 1
+    entry.vertex_weights.update_size()
+    entry.vertex_weights[0].index, entry.vertex_weights[0].weight = 0, 1.0
+    shape.skin_instance = skin
+
+    assert bake_geoms_to_bind_pose([(shape, False, None)], root) == 1
+    vert = geom.vertices[0]
+    assert (vert.x, vert.y, vert.z) == pytest.approx((3.0, 0.0, 10.0))

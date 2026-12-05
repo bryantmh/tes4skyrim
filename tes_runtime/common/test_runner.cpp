@@ -1221,7 +1221,7 @@ void ResetTestRunner() {
     g_heardFrom = 0;
 }
 
-bool TestCasesRequested() { return !Env("TES_TEST_CASES").empty(); }
+bool TestCasesRequested(const char* prefix) { return !Env(std::string(prefix) + "CASES").empty(); }
 
 const std::vector<std::string>& TestStepNames() {
     static const std::vector<std::string> kNames = {

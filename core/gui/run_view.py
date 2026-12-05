@@ -281,8 +281,8 @@ class RunView:
         """Convert each group (plugins owing the same steps) in its own convert.py; only the steps in `listed` (all
         when None) show as skipped lanes, those in `owed` marked as still owed."""
         lanes, cmds = [], []
-        for i, (plugins, steps, winding) in enumerate(groups):
-            cmds.append(runner.convert_cmd(self.ctx.session, plugins, steps, winding))
+        for i, (plugins, steps, two_sided) in enumerate(groups):
+            cmds.append(runner.convert_cmd(self.ctx.session, plugins, steps, two_sided))
             sub = ", ".join(plugins[:2]) + (f" +{len(plugins) - 2}" if len(plugins) > 2 else "")
             lanes += [Lane(LABELS[s], sub, i, s, plugins) for s in steps]
         if len(groups) == 1:

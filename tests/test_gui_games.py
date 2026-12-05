@@ -54,11 +54,23 @@ def test_forget_plugin_drops_only_that_plugins_records(tmp_path, monkeypatch):
     assert not version.forget_plugin("Knights.esp")
 
 
+def test_forget_step_owes_one_step_and_keeps_the_rest(tmp_path, monkeypatch):
+    """A forgotten step reads as owed for the named plugins only; their other steps and other plugins stay."""
+    monkeypatch.setattr(version, "STATE_FILE", tmp_path / "state.json")
+    for plugin in ("Morrowind.esm", "Tribunal.esm"):
+        version.record_step_run("creatures", plugin, "0.55")
+        version.record_step_run("meshes", plugin, "0.55")
+    assert version.forget_step("creatures", ["MORROWIND.ESM", "Missing.esp"]) == 1
+    assert version.steps_run_at("Morrowind.esm") == {"meshes": "0.55"}
+    assert version.steps_run_at("Tribunal.esm") == {"creatures": "0.55", "meshes": "0.55"}
+    assert version.forget_step("creatures", ["Morrowind.esm"]) == 0
+
+
 class _Session:
     """The one session call group_plugins makes."""
 
-    def winding_on(self, _plugin):
-        """No collision winding fix for any plugin."""
+    def two_sided_on(self, _plugin):
+        """No two-sided collision for any plugin."""
         return False
 
 
@@ -85,6 +97,17 @@ def test_base_game_is_the_official_list_not_masterless():
     assert "bettermenucontrols.esp" not in games.BASE_PLUGINS
     assert {"knights.esp", "dlcvilelair.esp", "tribunal.esm", "tribalpack.esm", "zeta.esm",
             "translation.esp"} <= games.BASE_PLUGINS
+
+
+def test_only_uncleared_unofficial_data_folder_plugins_risk_missing_loose_files():
+    """Official plugins, added mods and plugins the user cleared get no loose-file warning."""
+    def row(name, base=False, mod=None):
+        """A minimal plugin row."""
+        return {"name": name, "base": base, "mod": mod}
+    assert games.loose_risk(row("MyMod.esp"), set())
+    assert not games.loose_risk(row("MyMod.esp"), {"mymod.esp"})
+    assert not games.loose_risk(row("Knights.esp", base=True), set())
+    assert not games.loose_risk(row("MyMod.esp", mod={"id": "x"}), set())
 
 
 def test_each_folder_has_its_own_root():

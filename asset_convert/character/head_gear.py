@@ -16,7 +16,8 @@ from pyffi.formats.nif import NifFormat
 
 from asset_convert.character import head_fit
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
-from asset_convert.character.wearable_plan import mesh_is_female
+from asset_convert.character.source_head import fit_race
+from asset_convert.character.wearable_plan import mesh_is_female, mesh_source_head
 
 
 def is_ground_model(nif_basename: str) -> bool:
@@ -85,8 +86,8 @@ def fit_prn_head_blocks(data, prn_block_ids, src_path, race=None) -> set:
     """Fit head-attached Prn blocks onto the Skyrim head; the ids fitted.
 
     Runs AFTER retarget, solving all head blocks as ONE system so multi-shape
-    helmets keep their seams. `race` selects a beast head pack; None fits the
-    shared human head. Empty when the fit data is unavailable -- callers then
+    helmets keep their seams, from the head the plugin's races author. `race`
+    selects a beast head pack; None fits the shared human head. Empty when the fit data is unavailable -- callers then
     fall back to the legacy constants.
     See: docs/commentary/asset_convert_armor.md#head-gear-fit
     """
@@ -112,6 +113,7 @@ def fit_prn_head_blocks(data, prn_block_ids, src_path, race=None) -> set:
             tris = np.zeros((0, 3), dtype=np.int64)
         shapes.append((verts, tris))
 
+    race, _group = fit_race(female, mesh_source_head(female), race)
     fitted = head_fit.fit_head_gear(shapes, female, race=race)
     if fitted is None:
         return set()

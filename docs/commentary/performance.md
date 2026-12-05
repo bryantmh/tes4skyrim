@@ -667,6 +667,18 @@ byte-identical (ESMs and every sidecar table).
   the pipe was still open, and returns the child's exit code, so the step fails instead
   of hanging (`tests/test_process_job_orphan_pipe.py`). Why the import child itself died
   during its LAND pool is not known: it was killed before anything was captured.
+- <a id="spawn-guard"></a>**A worker that dies at start fails its pool; the spawn never waits on it.**
+  A Morrowind `--meshes-only` sat 17 minutes in "Generating book inventory-art meshes" (2026-12-04):
+  `py-spy` showed the main thread in `ProcessPoolExecutor.map` → `popen_spawn_win32.Popen.__init__`
+  → `reduction.dump`, no child process alive, CPU flat, 17 GB physical free, and no crash in the
+  event log. CPython's Windows spawn keeps its own copy of the pipe's read end open (the child
+  duplicates it), so a worker that dies before reading its preparation data leaves that write
+  blocked forever. `core/spawn_guard.py`, installed by `configure_multiprocessing`, watches the
+  worker's process handle during each spawn write; when the worker exits, `CancelSynchronousIo`
+  aborts the write and the spawn raises `WorkerDiedAtStart` with the worker's exit code, which
+  breaks the pool and fails the build (`tests/test_spawn_guard.py` reproduces the hang unguarded).
+  Why that worker died is not known: `pythonw` workers have no stderr, and it died before running
+  any converter code. The error's exit code is the evidence the next occurrence will carry.
 - <a id="memory-gate"></a>**Pools size to free commit, and feed tasks through a memory gate.**
   The real failure is commit exhaustion (WinError 1450, see
   [blas-threads-commit](#blas-threads-commit)), not physical RAM: Windows pages long

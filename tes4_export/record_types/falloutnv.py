@@ -15,6 +15,7 @@ from ..tes4_reader import (Record, get_all_subrecords,
                            get_subrecord)
 from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
+from .recipe_falloutnv import export_RCCT, export_RCPE
 from .terminal_falloutnv import emit_terminal
 from .common import (emit_float, emit_formid, emit_model, emit_raw_hex,
                      emit_script, emit_string, emit_u8, emit_u16, emit_u32)
@@ -586,10 +587,28 @@ _DELTA_DISPATCH = {
     "PACK": emit_package_deltas,
 }
 
+#: FNV's own inventory item types, exported as MISC: caravan money and cards, casino chips, weapon mods.
+ITEM_ALIASES = dict.fromkeys(("CMNY", "CCRD", "CHIP", "IMOD"), "MISC")
+
+
+def export_CARRIED_ITEM(rec: Record) -> list:
+    """One of ITEM_ALIASES as a MISC: names, model, script, value and weight (CHIP has neither number)."""
+    lines = []
+    emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
+    emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
+    emit_model(lines, "Model", rec)
+    emit_script(lines, rec)
+    values = [sub for sub in rec.subrecords if sub.type == "DATA"]
+    if values:
+        emit_u32(lines, "DATA.Value", values[-1])
+        emit_float(lines, "DATA.Weight", values[-1], 4)
+    return lines
+
+
 #: Types carrying an OBND that TES4 has no field for; Skyrim reads it natively.
 _OBND_TYPES = frozenset({
     "STAT", "DOOR", "ACTI", "CONT", "FURN", "LIGH", "MISC", "KEYM",
-    "BOOK", "TREE", "GRAS", "FLOR", "ALCH", "AMMO", "ARMO", "ARMA", "WEAP",
+    "BOOK", "TREE", "GRAS", "FLOR", "ALCH", "AMMO", "ARMO", "ARMA", "WEAP", *ITEM_ALIASES,
 })
 
 
@@ -948,4 +967,7 @@ FALLOUT_BASE_EXPORTERS = {
     "TERM": export_TERMINAL,
     "NOTE": export_NOTE,
     "TACT": export_TALKING_ACTIVATOR,
+    **dict.fromkeys(ITEM_ALIASES, export_CARRIED_ITEM),
+    "RCCT": export_RCCT,
+    "RCPE": export_RCPE,
 }

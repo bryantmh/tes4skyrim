@@ -27,8 +27,10 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_ACTIONS,
                                                           LOOP_ACTION,
                                                           RELOAD_LETTERS)
 
-#: The hand type FalloutRuntime writes for a gun (vanilla stops at 12, crossbow).
+#: The hand type FalloutRuntime writes for a gun (vanilla stops at 12, crossbow); a manifest may name another.
 GUN_HAND_TYPE = 13
+#: What keeps every gun hand type (13 and up) off a vanilla crossbow transition.
+VANILLA_TYPES_ONLY = f'iRightHandType < {GUN_HAND_TYPE}'
 
 #: Variables the DLL sets per equipped gun, plus the graph's own counters.
 GUN_VARIABLES = ('iGunClass', 'iGunReload', 'iGunAttack', 'iGunClipSize',
@@ -131,6 +133,9 @@ class GunClips:
         self.anim_dir = manifest['anim_dir']
         self.classes = manifest['classes']
         self.camera_bone = manifest.get('camera_bone')
+        self.hand_type = manifest.get('hand_type', GUN_HAND_TYPE)
+        self.state_prefix = manifest.get('state_prefix', 'TES4Gun')
+        self.set_file = manifest.get('set_file', 'TES4Guns.txt')
         self.by_key = {}
         for stem, c in self.classes.items():
             if stem in self.entries:
@@ -196,7 +201,14 @@ class GunGraphBuilder(GraphBuilder):
             'FLAG_IGNORE_FROM_WORLD_FROM_MODEL')
 
     def unique(self, name: str) -> str:
-        """A generator name no other clip in the project uses."""
+        """A generator name no other clip in the project uses, under the clips' own prefix.
+
+        The animation cache keys a project's clips by name, and two kinds of
+        gun (New Vegas's, Morrowind's thrown) register clips in the same projects.
+        See: docs/commentary/tes_runtime_guns.md#morrowind-thrown
+        """
+        if name.startswith('TES4Gun_'):
+            name = f'{self.clips.state_prefix}_' + name[len('TES4Gun_'):]
         base, n = name, 1
         while name in self._names:
             n += 1
@@ -219,13 +231,13 @@ class GunGraphBuilder(GraphBuilder):
              anim=None, triggers=(), speed_var=None):
         """A clip generator playing manifest clip `stem`; `speed_var` binds
         its playbackSpeed to that graph variable. A clip that animates gun
-        parts raises its own stem at frame 0, the weapon mesh's sequence.
+        parts raises its `part_event` at frame 0, the weapon mesh's sequence.
         See: docs/commentary/asset_convert_falloutnv.md#gun-parts
         """
         entry = self.clips.entries[stem]
         name = self.unique(name)
         if entry.get('parts'):
-            triggers = [*triggers, (0.0, stem, False)]
+            triggers = [*triggers, (0.0, entry['part_event'], False)]
         if triggers:
             triggers_ref = self.trig(triggers)
         c = self.add('hkbClipGenerator')
@@ -703,13 +715,16 @@ def attack_machine(gb: GunGraphBuilder, cls, lower_bw, upper_bw,
 
 def class_selector(gb: GunGraphBuilder, name, build, fallback=None):
     """MSG over GUN_CLASSES (iGunClass); a class `build` returns None for
-    plays `fallback`, and absent classes (or both None) reuse the first."""
+    plays `fallback`, and absent classes (or both None) reuse the first.
+    None when no class builds one and there is no fallback."""
     built = {}
     for c in gb.clips.present_classes():
         gen = build(c)
         ref = fallback if gen is None else gen.ref
         if ref is not None:
             built[c] = ref
+    if not built:
+        return None
     first = next(iter(built.values()))
     return gb.msg(name, [built.get(c, first) for c in GUN_CLASSES], 'iGunClass')
 

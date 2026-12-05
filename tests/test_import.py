@@ -7701,7 +7701,7 @@ class TestParentRefBecomesLinkedRef:
 class TestPlayerFormIDIsReferenceOnly:
     """A record's OWN id must never take the engine-fixed passthrough.
 
-    _ENGINE_FIXED_FORMIDS pins REFERENCES to the player (NPC_ 0x07 / ACHR 0x14)
+    ENGINE_FIXED_FORMIDS pins REFERENCES to the player (NPC_ 0x07 / ACHR 0x14)
     so they resolve to Skyrim.esm's real player rather than our converted copy.
     Oblivion.esm, however, defines its own record AT 0x07 (EditorID=Player,
     FULL="Bendu Olo"). Passing that record's own id through unshifted writes it

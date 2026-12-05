@@ -9,8 +9,8 @@ A converted wearable can exist on disk in three forms:
 but the plugin never references all three for the same mesh, so writing all
 three always wastes space:
 
-  * ARMA sets the weight slider ONLY for gear covering body/hands/feet
-    (tes5_import.record_types.equipment._build_arma).  With the slider on it
+  * ARMA sets the weight slider ONLY for the gear `uses_weight_slider` names
+    (body, hands, feet; FO3/FNV body, hands, Pip-Boy), as `_build_arma` does.  With the slider on it
     references <name>_1.nif and the engine derives its partner _0 — the plain
     <name>.nif is dead.  With the slider off it references the plain
     <name>.nif — both _0 and _1 are dead.
@@ -29,7 +29,7 @@ from pathlib import Path
 
 from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, head_slots,
                                                         hidden_skin, part_slots, sided_slot)
-from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts
+from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, uses_weight_slider
 
 
 def _worn_models(rec: dict) -> list:
@@ -81,10 +81,6 @@ def build_sided_slots(export_dir) -> dict:
             out[model] = slot
     return out
 
-# TES4 BMDT biped bits 2=UpperBody 3=LowerBody 4=Hand 5=Foot — the gear the
-# vanilla weight slider applies to.  Mirrors _build_arma's `use_slider`.
-_SLIDER_BIPED_MASK = 0b111100
-
 # Variant flags
 BASE = 1        # <name>.nif
 W0 = 2          # <name>_0.nif
@@ -95,11 +91,15 @@ MALE = 32
 #: Named as an AMMO model: hangs on the QUIVER node when its NIF carries no Prn.
 QUIVER = 64
 
-#: Morrowind WPDT type -> Prn, Oblivion's vocabulary. See: docs/commentary/asset_convert_armor.md#morrowind-weapons
+#: Morrowind WPDT type -> Prn (Oblivion's vocabulary). See: docs/commentary/asset_convert_armor.md#morrowind-weapons
 MORROWIND_WEAPON_PRN = {0: 'WeaponDagger', 1: 'WeaponSword', 2: 'BackWeapon',
                         3: 'WeaponMace', 4: 'BackWeapon', 5: 'BackWeapon',
                         6: 'BackWeapon', 7: 'WeaponAxe', 8: 'BackWeapon',
-                        9: 'BackWeapon', 10: 'BackWeapon', 11: 'WeaponDagger'}
+                        9: 'BackWeapon', 10: 'BackWeapon', 11: 'Weapon'}
+#: The Prn of a thrown weapon: held on the hand's weapon bone in Morrowind's own frame.
+HELD_PRN = MORROWIND_WEAPON_PRN[11]
+#: The WPDT type of a thrown weapon, whose Prn never displaces another weapon's on a shared model.
+_THROWN_KIND = '11'
 
 # TES4 BMDT biped bit -> the Skyrim body part the geometry belongs in.  This is
 # the plugin's OWN statement of what the item is, so it replaces guessing the
@@ -205,6 +205,9 @@ SKIN_FILL_KEY = '*skin_fill*'
 #: Sided-slot sub-map key: a Morrowind one-sided piece's worn mesh -> its Skyrim slot.
 SIDED_SLOT_KEY = '*sided_slot*'
 
+#: Source-head key: {female: the head mesh the plugin's races author, or None for the shipped fit's own}.
+SOURCE_HEAD_KEY = '*source_head*'
+
 #: Sub-maps a base's plan merges into instead of replacing.
 _NESTED_KEYS = (BIPED_FLAGS_KEY, WEAPON_PRN_KEY, SKIN_FILL_KEY, SIDED_SLOT_KEY)
 
@@ -246,7 +249,8 @@ def build_weapon_prns(export_dir) -> dict:
     """Mesh-relative NIF path -> the Prn a Morrowind weapon record gives it.
 
     A 4.0.0.2 weapon carries no Prn; the WPDT type is the authored answer, and
-    a staff is the one keyword Oblivion's own refinement keeps.
+    a staff is the one keyword Oblivion's own refinement keeps. A model a
+    thrown weapon shares with another weapon keeps the other's sheath.
     See: docs/commentary/asset_convert_armor.md#morrowind-weapons
     """
     out = {}
@@ -258,7 +262,7 @@ def build_weapon_prns(export_dir) -> dict:
         prn = MORROWIND_WEAPON_PRN.get(int(kind))
         if prn and 'staff' in os.path.basename(norm_model_path(model)):
             prn = 'WeaponStaff'
-        if prn:
+        if prn and not (kind == _THROWN_KIND and norm_model_path(model) in out):
             out[norm_model_path(model)] = prn
     return out
 
@@ -298,11 +302,7 @@ def _want_wearable(rec: dict, want) -> None:
     female_biped = rec.get('Female.BipedModel.MODL', '').strip()
     male_world = rec.get('Male.WorldModel.MODL', '').strip()
     female_world = rec.get('Female.WorldModel.MODL', '').strip()
-    try:
-        biped_flags = int(rec.get('BMDT.BipedFlags', '0') or 0)
-    except ValueError:
-        biped_flags = 0
-    worn_flags = WORN | ((W0 | W1) if (biped_flags & _SLIDER_BIPED_MASK) else BASE)
+    worn_flags = WORN | ((W0 | W1) if uses_weight_slider(rec) else BASE)
     want(male_biped, worn_flags | MALE)
     want(female_biped or male_biped, worn_flags | FEMALE)
     want(male_world or male_biped or female_world or female_biped, BASE)
@@ -375,15 +375,16 @@ def variants_for(plan: dict, src_path, meshes_root) -> int:
     return plan.get(norm_model_path(rel), BASE)
 
 
-_LATCH = [0, None, None, None]
+_LATCH = [0, None, None, None, {}]
 
 
 def latch_variants(plan: dict, src_path, meshes_root):
-    """Latch the plugin's variants, weapon Prn, skin fill and sided slot for the NIF to convert."""
+    """Latch the plugin's variants, weapon Prn, skin fill, sided slot and source heads for the NIF to convert."""
     _LATCH[0] = variants_for(plan, src_path, meshes_root) if plan else 0
     _LATCH[1] = weapon_prn_for(plan, src_path, meshes_root) if plan else None
     _LATCH[2] = _sub_map_entry(plan, SKIN_FILL_KEY, src_path, meshes_root, None)
     _LATCH[3] = _sub_map_entry(plan, SIDED_SLOT_KEY, src_path, meshes_root, None)
+    _LATCH[4] = (plan or {}).get(SOURCE_HEAD_KEY, {})
 
 
 def _sub_map_entry(plan, key: str, src_path, meshes_root, default):
@@ -398,6 +399,11 @@ def _sub_map_entry(plan, key: str, src_path, meshes_root, default):
 def mesh_skin_fill() -> SkinFill:
     """Body partitions to fill with skin in the NIF being converted."""
     return _LATCH[2]
+
+
+def mesh_source_head(female: bool):
+    """The head mesh the gear being converted was authored on, or None for the shipped fit's own head."""
+    return _LATCH[4].get(female)
 
 
 def mesh_sided_slot():

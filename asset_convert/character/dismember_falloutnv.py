@@ -11,14 +11,15 @@ See: docs/commentary/asset_convert_falloutnv.md#dismemberment-gore-caps
 
 from pyffi.formats.nif import NifFormat
 
+from asset_convert.character.skyrim_overrides import SBP_34_FOREARMS
 from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.nif.nif_flags import NIF_FLAG_HIDDEN
 
 #: BSDismemberBodyPartType values FO3/FNV hide until that limb is severed.
 _CAP_RANGE = range(100, 1000)
 
-#: Shape-name prefix FO3/FNV drop from a worn model when the actor has no Pip-Boy.
-_PIPBOY_ON = b'pipboyon'
+#: Shape-name prefixes of the cut sleeve FO3/FNV show under a Pip-Boy and the full sleeve it shows without one.
+_PIPBOY_ON, _PIPBOY_OFF = b'pipboyon', b'pipboyoff'
 
 
 def hide_pipboy_sleeves(data) -> int:
@@ -35,6 +36,26 @@ def hide_pipboy_sleeves(data) -> int:
                 block.flags = int(block.flags) | NIF_FLAG_HIDDEN
                 hidden += 1
     return hidden
+
+
+def forearm_pipboy_sleeves(data) -> int:
+    """Put every `PipBoyOff*` shape of a FO3/FNV model in the forearm partition (34); the number moved.
+
+    Anything that wins slot 34 over the outfit (the Pip-Boy, a gauntlet) then hides the full sleeve.
+    See: docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves
+    """
+    if not is_fallout_source():
+        return 0
+    moved = 0
+    for root in filter(None, data.roots):
+        for block in root.tree():
+            skin = getattr(block, 'skin_instance', None)
+            if (isinstance(skin, NifFormat.BSDismemberSkinInstance)
+                    and bytes(block.name).lower().startswith(_PIPBOY_OFF)):
+                for part in skin.partitions:
+                    part.body_part = SBP_34_FOREARMS
+                moved += 1
+    return moved
 
 
 def _cap_triangle_share(skin) -> float:

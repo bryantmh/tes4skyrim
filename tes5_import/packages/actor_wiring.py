@@ -91,6 +91,27 @@ def set_quest_packages(pack_fids) -> None:
     _QUEST_PACKAGES.update(pack_fids)
 
 
+#: quest package fid -> its unowned own-list copy (own_copies.plan_own_copies).
+_OWN_COPIES = {}
+
+
+def set_own_copies(copies: dict) -> None:
+    """Register this run's own-list copies of quest packages."""
+    _OWN_COPIES.clear()
+    _OWN_COPIES.update(copies)
+
+
+def own_copy(pack_fid: int) -> int:
+    """The own-list copy of quest package `pack_fid`, or 0."""
+    return _OWN_COPIES.get(pack_fid, 0)
+
+
+def own_list(pack_fids) -> list:
+    """`pack_fids` for an actor's PKID: a quest package as its own-list copy, dropped without one."""
+    return [own_copy(f) if f in _QUEST_PACKAGES else f for f in pack_fids
+            if f not in _QUEST_PACKAGES or own_copy(f)]
+
+
 def is_quest_package(pack_fid: int) -> bool:
     """True if this package reaches its actor through a QUST alias (ALPC).
 
@@ -136,16 +157,15 @@ def default_package_list(pack_fids, standing_list: int) -> int:
 def npc_packages(pack_fids) -> list:
     """The PKID list for a converted NPC: its own packages, in TES4 order.
 
-    Quest packages are filtered out — they reach the actor through the quest's
-    reference alias (ALPC).  Leaving them here as well would let a quest package
-    run outside its quest.
-
-    Compared on the full remapped FormID: masking to the low 24 bits made a
-    MASTER-owned package collide with a same-low-24 plugin quest package and be
-    dropped from the actor's schedule entirely.
+    A quest package reaches the actor through the quest's alias (ALPC); here it
+    is its unowned own-list copy, when it has one, in the same place. Compared on
+    the full remapped FormID (low 24 bits collided with a master's package).
+    See: docs/commentary/tes5_import_package.md#own-list-copies
     """
     out = []
     for f in pack_fids:
+        if f in _QUEST_PACKAGES and own_copy(f):
+            out.append(own_copy(f))
         if not f or f in _QUEST_PACKAGES:
             continue
         out.extend(c for c in _PACKAGE_CHAINS.get(f, ()) if c not in

@@ -104,13 +104,18 @@ def owner_row(name: str, fid: int, plugin: str, masters: list) -> str:
     return f'{name}={owner}|{fid:08X}'
 
 
-def emit_global(writer: PluginWriter, edid: str, type_char: str, value: float = 0.0) -> int:
-    """Write one GlobalVariable, register it by name, and return its FormID."""
-    fid = writer.derive_formid('GLOB', edid)
+def global_record(fid: int, edid: str, type_char: str, value: float = 0.0) -> bytes:
+    """One GLOB record: its EditorID, FNAM type char and starting value."""
     subs = pack_string_subrecord('EDID', edid)
     subs += pack_subrecord('FNAM', struct.pack('<B', ord(type_char)))
     subs += pack_subrecord('FLTV', struct.pack('<f', value))
-    writer.add_record('GLOB', pack_record('GLOB', fid, 0, subs))
+    return pack_record('GLOB', fid, 0, subs)
+
+
+def emit_global(writer: PluginWriter, edid: str, type_char: str, value: float = 0.0) -> int:
+    """Write one GlobalVariable, register it by name, and return its FormID."""
+    fid = writer.derive_formid('GLOB', edid)
+    writer.add_record('GLOB', global_record(fid, edid, type_char, value))
     WELL_KNOWN_PROPERTIES[edid] = fid
     return fid
 
@@ -250,6 +255,20 @@ def create_dialogue_open_global(writer: PluginWriter, master_index=None) -> dict
     fid, _ = adopt_or_write(writer, master_index, 'GLOB', DIALOGUE_OPEN_GLOBAL,
                             lambda fid: _short_global(fid, DIALOGUE_OPEN_GLOBAL))
     return {DIALOGUE_OPEN_GLOBAL: fid}
+
+
+#: The hidden faction LegacyRuntime adds a speaker to when a conversation with the player ends: TES4 GetTalkedToPC.
+TALKED_TO_PC_FACTION = 'TES4TalkedToPC'
+
+
+def create_talked_to_pc_faction(writer: PluginWriter, master_index=None) -> dict:
+    """The talked-to-player faction by name; a master's is adopted.
+
+    See: docs/commentary/tes_runtime_dialogue.md#talked-to-the-player
+    """
+    fid, _ = adopt_or_write(writer, master_index, 'FACT', TALKED_TO_PC_FACTION,
+                            lambda fid: one_rank_faction(fid, TALKED_TO_PC_FACTION, 'Talked'))
+    return {TALKED_TO_PC_FACTION: fid}
 
 
 #: The ForceCombat faction pair's EditorIDs: (attackers, victims).

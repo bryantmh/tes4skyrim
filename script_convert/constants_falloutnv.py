@@ -54,7 +54,7 @@ FALLOUT_ACTOR_VALUE_MAP = {
 #: FO3/FNV actor-value names with no Skyrim value: a read is inert, a write dropped.
 FALLOUT_UNMAPPED_ACTOR_VALUES = frozenset({
     'actionpoints', 'bloodymess', 'damagethreshold', 'dehydration', 'empresist',
-    'energyresist', 'hunger', 'karma', 'radiationrads', 'radresist',
+    'energyresist', 'hunger', 'radiationrads', 'radresist',
     'sleepdeprevation', 'survival', 'turbo', 'xp',
 })
 
@@ -140,7 +140,6 @@ FALLOUT_COMMAND_ROWS = {
     'hasloaded3d': dict(emit='{ref}.Is3DLoaded()', subj='OBJREF', flags='zero_arg cmp_bool'),
     'getownerlasttarget': dict(emit='None', note='{f} - magic-effect owner target is not exposed (read as None)',
                                flags='zero_arg'),
-    'gethasnote': dict(emit='0', note='{f} {a} - Pip-Boy notes have no Skyrim equivalent (read as 0)'),
     'restoreav': dict(emit='RestoreActorValue', subj='MAP', flags='actor_only av'),
     'restoreactorvalue': dict(emit='RestoreActorValue', subj='MAP', flags='actor_only av'),
     'damageav': dict(emit='DamageActorValue', subj='MAP', flags='actor_only av'),
@@ -150,7 +149,6 @@ FALLOUT_COMMAND_ROWS = {
     'getplayerteammate': dict(emit='{ref}.IsPlayerTeammate()', subj='ACTOR',
                               flags='actor_only zero_arg cmp_bool'),
     'rewardxp': dict(note='{f} {a} - Skyrim has no experience points'),
-    'addnote': dict(note='{f} {a} - Pip-Boy notes have no Skyrim equivalent'),
     'setreputation': dict(note='{f} {a} - Skyrim has no reputation'),
     'addreputation': dict(note='{f} {a} - Skyrim has no reputation'),
     'removereputation': dict(note='{f} {a} - Skyrim has no reputation'),

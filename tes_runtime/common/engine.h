@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <set>
 #include <string>
 
 #include "addresses.h"
@@ -89,24 +90,19 @@ void StopSoundInstance(std::int32_t instance);
 // A ref's world translate as three floats (false when it has no 3D).
 bool RefPosition(void* ref, float* out);
 
-// Every *.<suffix> sidecar under SidecarDir(), parsed (unreadable ones are
-// logged and skipped). `suffix` is e.g. "guns.json".
+// Every *.<suffix> sidecar under SidecarDir(), then (DEPRECATED) each one
+// only an old runtime's folder holds, parsed (unreadable ones are logged and
+// skipped). `suffix` is e.g. "guns.json".
+// See: docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths
 void ForEachSidecar(const char* suffix,
                     void (*visit)(const std::string& name, const class Json& doc));
 
-// The same, for any folder (trailing separator required). With `unlessIn`, a
-// file that folder also holds is skipped and each one read is logged as
-// deprecated.
+// The same, for one folder (trailing separator required). A name `seen`
+// holds is skipped, and every one read is added to it; with `movedTo`, each
+// one read is logged as deprecated.
 void ForEachSidecarIn(const std::string& dir, const char* suffix,
                       void (*visit)(const std::string& name, const class Json& doc),
-                      const std::string& unlessIn = "");
-
-// DEPRECATED, to be removed: the same, under Data\SKSE\Plugins\<folder>\, where
-// a build from before the runtime split put it. A file the current folder
-// also holds is skipped; each one read is logged as deprecated.
-// See: docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths
-void ForEachLegacySidecar(const char* folder, const char* suffix,
-                          void (*visit)(const std::string& name, const class Json& doc));
+                      std::set<std::string>* seen = nullptr, const std::string& movedTo = "");
 
 // Drops a heap TaskDelegate onto the game's main-thread task queue.
 void RunOnMainThread(TaskDelegate* task);

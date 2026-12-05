@@ -76,7 +76,7 @@ def convert_ACTI(rec: dict) -> bytes:
     """
     water_fid = get_formid(rec, 'DNAM.Water')
     extra = pack_uint32_subrecord('PNAM', WATER_MARKER_COLOR) if water_fid else b''
-    snam_fid = get_formid(rec, 'SNAM') if rec.get('Signature') != 'NOTE' else 0
+    snam_fid = get_formid(rec, 'SNAM')
     if snam_fid:
         extra += pack_formid_subrecord('SNAM', snam_fid)
     if water_fid:

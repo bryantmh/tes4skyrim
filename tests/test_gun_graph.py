@@ -41,7 +41,7 @@ def _entry(stem, duration=1.0, hits=(), motion=None, keys=None):
             'motion': motion}
 
 
-def _manifest():
+def rifle_manifest():
     """A rifle-only manifest covering every machine's clip roles."""
     stems = {
         '2hraim': _entry('2hraim'), '2hraimup': _entry('2hraimup'),
@@ -77,7 +77,7 @@ def _builder(clips, events=BASE_EVENTS, variables=BASE_VARS):
 class TestMachines:
     def test_clip_lookup_and_speed(self):
         """Clips resolve by (class, action, letter, pitch); speed from motion."""
-        clips = GunClips(_manifest())
+        clips = GunClips(rifle_manifest())
         assert clips.find('2hr', 'aim', pitch='up') == '2hraimup'
         assert clips.find('2hr', 'reload', letter='x', start=True) == '2hrreloadxstart'
         assert clips.present_classes() == ['2hr']
@@ -87,7 +87,7 @@ class TestMachines:
     def test_fire_machine_shape(self):
         """The fire machine raises the engine's shot events and reload/auto
         conditions, and every trigger time is non-negative."""
-        gb = _builder(GunClips(_manifest()))
+        gb = _builder(GunClips(rifle_manifest()))
         sm = fire_machine(gb, '2hr')
         xml = gb.render(sm)
         root = ET.fromstring(xml)
@@ -111,7 +111,7 @@ class TestMachines:
 
     def test_reload_chain_and_end_events(self):
         """A start clip chains into its loop; every reload ends with its event."""
-        gb = _builder(GunClips(_manifest()))
+        gb = _builder(GunClips(rifle_manifest()))
         fire_machine(gb, '2hr')
         by_stem = {g['stem']: g for g in gb.generators}
         assert any(e == 'TES4GunReloadStart' for _t, e in by_stem['2hrreloadxstart']['events'])
@@ -121,7 +121,7 @@ class TestMachines:
     def test_ready_locomotion_and_equip(self):
         """Ready, locomotion and equip nodes build; the draw fires weaponDraw
         at the clip's Attach key and the equip-out pair at its end."""
-        gb = _builder(GunClips(_manifest()))
+        gb = _builder(GunClips(rifle_manifest()))
         ready_machine(gb, '2hr', '#0001', '#0002')
         loco_machine(gb, '2hr')
         eq = equip_gen(gb, '2hr')
@@ -137,7 +137,7 @@ class TestMachines:
     def test_class_without_gaits_uses_the_vanilla_legs(self):
         """Fallout 3's third-person rifles have no walk/run clips: locomotion
         plays the vanilla slot, and moving wears the aim pose over it."""
-        m = _manifest()
+        m = rifle_manifest()
         m['clips'] = [c for c in m['clips'] if 'forward' not in c['stem']
                       and 'fastleft' not in c['stem']]
         clips = GunClips(m)
@@ -298,11 +298,11 @@ class TestHumanoidGraphPatch:
         cond = graph.obj('#0060')
         assert param_text(cond, 'expression') == '((iRightHandType == 12) || (iRightHandType == 13))'
         st = graph.state_of(graph.find('TypeMachine'), 0)
-        graph.add_transition(st, 'crossbowAttackStart', 99,
+        graph.add_transition(st, 'crossbowAttackStart', 13,
                              condition='iRightHandType == 13', priority=1, first=True)
         arr = graph.obj(param_text(st, 'transitions'))
         rows = arr.find("hkparam[@name='transitions']").findall('hkobject')
-        assert len(rows) == 2 and param_text(rows[0], 'toStateId') == '99'
+        assert len(rows) == 2 and param_text(rows[0], 'toStateId') == '13'
         assert param_text(rows[0], 'priority') == '1'
         assert param_text(graph.obj(param_text(rows[0], 'condition')), 'expression') == 'iRightHandType == 13'
 
@@ -313,7 +313,7 @@ class TestHumanoidGraphPatch:
         for e in GUN_EVENTS:
             graph.add_event(e)
         gb = GunGraphBuilder(graph.events, graph.variables, graph.next_id(),
-                             GunClips(_manifest()))
+                             GunClips(rifle_manifest()))
         eq = equip_gen(gb, '2hr')
         before = len(graph.objs)
         graph.splice(gb.render(eq))
@@ -323,13 +323,16 @@ class TestHumanoidGraphPatch:
 
 class TestGunProfile:
     def test_profile_from_the_authored_binding(self):
-        """Class/reload/attack indices and clip size come off the WEAP DNAM."""
+        """Class/reload/attack indices, clip size and the gun's own projectile come off the WEAP DNAM."""
         rec ={'DNAM.FalloutAnimType': '5', 'DNAM.ReloadAnim': '2',
                'DNAM.AttackAnim': '38', 'DATA.ClipSize': '8',
                'DNAM.Flags1': '2'}
         p = gun_profile(rec)
         assert p == {'class': 1, 'reload': 2, 'attack': 2, 'clip_size': 8,
-                     'auto': 1, 'thrown': 0, 'fuse': 0.0, 'dry_sound': '', 'sight_fov': 65.0, 'ammo': []}
+                     'auto': 1, 'thrown': 0, 'flight': 0, 'fuse': 0.0, 'dry_sound': '', 'sight_fov': 65.0,
+                     'projectile': None, 'ammo': []}
+        plasma = gun_profile({**rec, 'DNAM.Projectile': '01035EDA'}, 'FalloutNV.esm')
+        assert plasma['projectile'] == {'id': '035EDA', 'file': 'FalloutNV.esm'}
         assert gun_profile({'DNAM.FalloutAnimType': '1'}) is None
         assert gun_profile({'DNAM.FalloutAnimType': '3'})['attack'] == -1
 
@@ -375,6 +378,15 @@ class TestGunProfile:
         grenade = {'DNAM.FalloutAnimType': '10', 'DNAM.Projectile': '01000900'}
         assert gun_profile(grenade)['fuse'] == 2.5
         assert gun_profile({'DNAM.FalloutAnimType': '11', 'DNAM.Projectile': '01000901'})['fuse'] == 0.0
+
+    def test_only_a_lobber_flies_as_a_havok_body(self):
+        """A grenade's round is a lobber, so it flies as a body; a throwing knife's missile flies on its own."""
+        frag = {'FormID': '01000900', 'DATA.Flags': '6', 'DATA.Type': '2'}
+        knife = {'FormID': '01000902', 'DATA.Flags': '2884', 'DATA.Type': '1'}
+        index_gun_projectiles({'PROJ': [frag, knife]})
+        assert gun_profile({'DNAM.FalloutAnimType': '10', 'DNAM.Projectile': '01000900'})['flight'] == 1
+        assert gun_profile({'DNAM.FalloutAnimType': '13', 'DNAM.Projectile': '01000902'})['flight'] == 0
+        assert gun_profile({'DNAM.FalloutAnimType': '5', 'DNAM.Projectile': '01000900'})['flight'] == 0
 
     def test_mines_carry_new_vegas_trigger_settings(self):
         """Only proximity PROJs are mines; the plugin's GMST beats its master's, and a missing one stays absent."""

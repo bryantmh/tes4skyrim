@@ -15,7 +15,7 @@ from tes4_export.morroblivion_weather import copy_weathers
 from asset_convert import game_paths
 from asset_convert.sources import hybrid_assets
 from tes4_export import morroblivion_hybrid as hybrid_mod
-from tes4_export.morroblivion_hybrid import (MANIFEST_NAME, _swap_world, load_whitelist, remove_copies, swap_ground,
+from tes4_export.morroblivion_hybrid import (MANIFEST_NAME, _swap_worn, _swap_world, load_whitelist, remove_copies, swap_ground,
                                              with_maps)
 
 
@@ -46,6 +46,16 @@ def test_world_swap_rewrites_model_and_records_it():
     assert lines[1] == 'Model.MODL=morro\\\\f\\\\a.nif' and hybrid.named == {'morro\\f\\a.nif'}
     other = ['Model.MODL=f\\\\b.nif']
     assert _swap_world(other, hybrid, ctx) == 0 and other == ['Model.MODL=f\\\\b.nif']
+
+
+def test_worn_swap_brings_morroblivions_female_model():
+    """A record with only male parts still takes Morroblivion's female worn model."""
+    models = {'Male.BipedModel.MODL': 'robe_male.nif', 'Female.BipedModel.MODL': 'robe_female.nif'}
+    hybrid = SimpleNamespace(vanilla=True, named=set(), worn_models=lambda rec: models)
+    lines = ['EditorID=robe', 'Male.BipedModel.MODL=robe.nif']
+    assert _swap_worn(lines, None, hybrid) == 1
+    assert lines[1:] == ['Male.BipedModel.MODL=robe_male.nif', 'Female.BipedModel.MODL=robe_female.nif']
+    assert hybrid.named == {'robe_male.nif', 'robe_female.nif'}
 
 
 def test_assembler_writes_only_its_own_folder():
@@ -244,7 +254,7 @@ def test_a_split_items_textures_are_borrowed_with_its_halves(tmp_path, monkeypat
         return ('Morrowind_ob.esm', found) if found else None
     hybrid = SimpleNamespace(named={'armor\\split\\g_left_0.nif'}, halves=lambda: {'armor\\split\\g_left_0.nif'},
                              owner_of=owner_of, dest=tmp_path / 'P.esm', export_root=str(tmp_path), plugin='P.esm',
-                             split_items=[{'models': {'Male.BipedModel.MODL': 'armor\\g.nif'}, 'owners': []}],
+                             creature_dirs={}, split_items=[{'models': {'Male.BipedModel.MODL': 'armor\\g.nif'}, 'owners': []}],
                              models=SimpleNamespace(owners={}))
     assert hybrid_mod.borrow_assets(hybrid, []) == (1, 1)
     assert hybrid_assets.read_borrowed(tmp_path / 'P.esm')['textures/armor/g.dds'] == 'Morrowind_ob.esm'
@@ -272,7 +282,7 @@ def test_hand_made_lods_are_borrowed_for_swapped_and_kept_meshes(tmp_path, monke
     models = SimpleNamespace(owners=dict.fromkeys(pairs, ['id']), owns=lambda rel: rel != 'x\\rock.nif',
                              replacement=lambda rel, index: pairs[rel])
     hybrid = SimpleNamespace(named={'morro\\ruin.nif'}, halves=set, owner_of=owner_of, dest=plugin,
-                             export_root=str(tmp_path), plugin='Morrowind.esm', split_items=[], models=models,
+                             export_root=str(tmp_path), plugin='Morrowind.esm', split_items=[], creature_dirs={}, models=models,
                              index=None, vanilla=True, find=lambda rel: hybrid_mod.find_under([owner / 'meshes'], rel),
                              world_model=lambda rel: 'morro\\ruin.nif' if rel == 'x\\ruin.nif' else '')
     assert hybrid_mod.borrow_assets(hybrid, []) == (3, 1)
@@ -308,7 +318,7 @@ def test_a_hybrid_root_copies_the_weathers_with_morrowinds_own_sounds(tmp_path):
     _export(tmp_path / 'Morrowind_ob.esm', 'Master[0]=Oblivion.esm\n', {
         'WTHR': [{'FormID': '01000001', 'EditorID': 'mwClear', 'DNAM.UpperCloudLayer': 'Sky/Clear.dds'},
                  {'FormID': '01000002', 'EditorID': 'mwRain', 'SoundCount': '1', 'Sound[0].FormID': '00086579',
-                  'Sound[0].Type': '1'}],
+                  'Sound[0].Type': '1', 'Model.MODL': 'Sky/RainLight.NIF'}],
         'CLMT': [{'FormID': '01000003', 'EditorID': 'mwMorrowindClimate', 'WeatherCount': '2',
                   'Weather[0].FormID': '01000001', 'Weather[0].Chance': '60',
                   'Weather[1].FormID': '01000002', 'Weather[1].Chance': '40'}]})
@@ -323,14 +333,14 @@ def test_a_hybrid_root_copies_the_weathers_with_morrowinds_own_sounds(tmp_path):
                           index=SimpleNamespace(lookup_editor_id=lambda _e: None),
                           derive=lambda key: {'morroblivionweather:mwclear': '00000D01',
                                               'morroblivionweather:mwrain': '00000D02'}.get(key.lower(), '00000D03'))
-    skies = copy_weathers(out, ctx, str(data / 'Morrowind.esm'), ['Morrowind_ob.esm'])
+    skies, models = copy_weathers(out, ctx, str(data / 'Morrowind.esm'), ['Morrowind_ob.esm'])
     rain = dict(l.split('=', 1) for l in dict(out['WTHR'])['00000D02'])
     assert rain['SoundCount'] == '1' and rain['Sound[0].FormID'] == '00000A01' and rain['Sound[0].Type'] == '1'
     climate = out['CLMT'][0][1]
     assert 'Weather[0].FormID=00000D01' in climate and 'Weather[1].FormID=00000D02' in climate
     assert out['REGN'][0][1] == ['RegionData[0].Weather[0].FormID=00000D02']
     assert out['WRLD'][0][1] == ['CNAM.Climate=00000D03']
-    assert skies == ['Sky/Clear.dds']
+    assert skies == ['Sky/Clear.dds'] and models == ['Sky/RainLight.NIF']
 
 
 def test_a_hybrid_master_copies_the_morroblivion_markers_on_its_own_land(tmp_path):

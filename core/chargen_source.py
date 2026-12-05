@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 
 from asset_convert.sources import source_registry
+from core.runtime_paths import SIDECAR_DIR
 from core.birthsign_text import (WORDS, icon_key, sign_lines, tes3_spell, tes3_tables,
                                  tes3_words, tes4_spell)
 from output_layout import record_dir
@@ -29,7 +30,7 @@ from tes5_import.record_types.world_falloutnv import FALLOUT_ONLY_SIGS
 CHARGEN_SOURCE_KEY = 'chargenSource'
 
 #: Where the shared table sits in the packaged runtime.
-SHARED_CHARGEN = Path('SKSE') / 'Plugins' / 'MorrowindRuntime' / 'chargen.txt'
+SHARED_CHARGEN = Path(SIDECAR_DIR) / 'chargen.txt'
 
 #: The plugin file extensions an export folder can be named for.
 _PLUGIN_EXTS = ('.esm', '.esp')

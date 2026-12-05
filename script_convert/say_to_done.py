@@ -65,8 +65,13 @@ def say_to_done_topics(scpt_records: list, dial_edids: set) -> set:
             if topic in dial_edids}
 
 
-def say_to_done_hooks(by_type: dict) -> dict:
-    """{DIAL FormID (upper hex, as INFO.ParentDIAL): [(script name, function)]}."""
+def say_to_done_hooks(by_type: dict, said_fids: set) -> dict:
+    """{DIAL FormID (upper hex, as INFO.ParentDIAL): [(script name, function)]}.
+
+    A block naming no topic is also hooked to every script-driven topic in
+    `said_fids`: the engine runs it after any SayTo, wherever the call is written.
+    See: docs/commentary/script_convert.md#saytodone
+    """
     dial_fid = {(r.get('EditorID') or '').strip().lower(): (r.get('FormID') or '').upper()
                 for r in by_type.get('DIAL', ())}
     dial_fid.pop('', None)
@@ -75,9 +80,13 @@ def say_to_done_hooks(by_type: dict) -> dict:
     for rec in by_type.get('SCPT', ()):
         name = papyrus_script_name(sanitize_name(
             rec.get('EditorID') or f'Script_{rec.get("FormID", "")}'))
-        for topic, func in _hooked_topics(rec.get('SCTX') or '', dial_edids).items():
-            if topic in dial_fid:
-                hooks.setdefault(dial_fid[topic], []).append((name, func))
+        text = rec.get('SCTX') or ''
+        hooked = {dial_fid[topic]: func for topic, func in
+                  _hooked_topics(text, dial_edids).items() if topic in dial_fid}
+        if '' in _BEGIN_RE.findall(text):
+            hooked = {fid: function_name('') for fid in said_fids} | hooked
+        for fid, func in sorted(hooked.items()):
+            hooks.setdefault(fid, []).append((name, func))
     return hooks
 
 

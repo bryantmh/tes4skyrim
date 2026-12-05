@@ -9,6 +9,7 @@ See: docs/commentary/morrowind_runtime.md#npc-attributes
 """
 
 from script_convert.command_rows import ACTOR_VALUE_READ_FUNCTIONS
+from tes5_import.actors.karma_falloutnv import KARMA_FACTION, KARMA_FLOOR, KARMA_GLOBAL, KARMA_STEP
 from tes5_import.actors.stat_factions import (FALLOUT_SKILL_AVS, KEPT_SKILLS, STAT_FACTIONS,
                                               skill_faction_edid)
 from tes5_import.base.owned_records import PLAYER_ATTRIBUTE_GLOBALS, TES4_ATTRIBUTE_NAMES
@@ -85,6 +86,31 @@ def custom_skill_call(ctx, call, raw: str, modding: bool, player_only: bool) -> 
     subject = ('Game.GetPlayer()' if player_only else
                actor_subject(ctx._resolve_self_ref(call.ref, call.extends, actor_func=True), call.extends))
     return _stat_expr(call, modding, 'CustomSkill', [subject, faction])
+
+
+def karma_call(ctx, call, raw: str, modding: bool, player_only: bool) -> 'str | None':
+    """FO3/FNV Karma: the player's TES4Karma global, any other actor's TES4KarmaRank
+    rank scaled back to karma; None for any other name or a write with no value.
+
+    See: docs/commentary/tes_runtime_karma.md#scripts
+    """
+    if raw.lower() != 'karma':
+        return None
+    read = call.name in ACTOR_VALUE_READ_FUNCTIONS
+    if not read and len(call) < 2:
+        return None
+    if player_only or (call.ref or '').lower() in PLAYER_TOKENS:
+        ctx.sc.property_refs[KARMA_GLOBAL] = 'GlobalVariable'
+        if read:
+            return f'{KARMA_GLOBAL}.GetValue()'
+        return f'{KARMA_GLOBAL}.{"Mod" if modding else "SetValue"}({call.arg(1)})'
+    ctx.sc.property_refs[KARMA_FACTION] = 'Faction'
+    subject = actor_subject(ctx._resolve_self_ref(call.ref, call.extends, actor_func=True), call.extends)
+    if read:
+        return f'(TES4_Attributes.ReadCustomSkill({subject}, {KARMA_FACTION}) * {KARMA_STEP} - {-KARMA_FLOOR})'
+    value = (f'({call.arg(1)}) / {KARMA_STEP}' if modding
+             else f'(({call.arg(1)}) + {-KARMA_FLOOR}) / {KARMA_STEP}')
+    return f'TES4_Attributes.{"Modify" if modding else "Write"}CustomSkill({subject}, {KARMA_FACTION}, {value})'
 
 
 def kept_skill_call(ctx, call, raw: str, modding: bool, player_av: str) -> 'str | None':

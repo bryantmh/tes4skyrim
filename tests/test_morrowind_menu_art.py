@@ -127,14 +127,14 @@ def test_packaging_without_an_install_ships_the_skyrim_style(tmp_path):
     See: docs/commentary/morrowind_runtime.md#menu-styles
     """
     names = _packaged(tmp_path)
-    assert 'SKSE/Plugins/TESRuntime.dll' in names
+    assert 'SKSE/Plugins/LegacyRuntime.dll' in names
     assert all(arc.as_posix() in names for arc in _menu_paths())
 
 
 def test_a_forced_morrowind_style_without_an_install_skips_the_menus(tmp_path):
     """Morrowind's look asked for with no install: everything else still packages."""
     names = _packaged(tmp_path, (STYLE_MORROWIND, None))
-    assert 'SKSE/Plugins/TESRuntime.dll' in names
+    assert 'SKSE/Plugins/LegacyRuntime.dll' in names
     assert not any(arc.as_posix() in names for arc in _menu_paths())
 
 
@@ -149,8 +149,8 @@ def test_packaging_adds_every_composed_menu(tmp_path, monkeypatch):
 
 
 def test_the_character_sheet_ships_turned_on(tmp_path):
-    """The TESRuntime mod carries MorrowindRuntime.ini: the sheet and its skill cap on, on C."""
-    arc = 'SKSE/Plugins/MorrowindRuntime/MorrowindRuntime.ini'
+    """The TESRuntime mod carries LegacyRuntime.ini: the sheet and its skill cap on, on C."""
+    arc = 'SKSE/Plugins/LegacyRuntime/LegacyRuntime.ini'
     assert arc in _packaged(tmp_path)
     lines = (tmp_path / 'TESRuntime' / arc).read_text(encoding='ascii').splitlines()
     assert '[CharacterSheet]' in lines and 'Hotkey=67' in lines

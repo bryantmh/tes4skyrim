@@ -2302,7 +2302,7 @@ class TestCollisionTargetPointsToRoot:
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
         from pyffi.formats.nif import NifFormat as NF
-        from asset_convert.collision.cms import decode_cms
+        from asset_convert.collision.cms import decode_cms_authored
 
         src = EXPORT_MESHES / rel_path
         if not src.exists():
@@ -2388,7 +2388,7 @@ class TestCollisionTargetPointsToRoot:
             if isinstance(block, NF.bhkCompressedMeshShapeData):
                 cms = block
         assert cms is not None, 'converted NIF lost its bhkCompressedMeshShapeData'
-        decoded = decode_cms(cms)
+        decoded = decode_cms_authored(cms)
         assert len(decoded) == len(expected_centroids), \
             f'CMS has {len(decoded)} tris, source has {len(expected_centroids)}'
         for _key, tri in decoded:
@@ -4709,196 +4709,6 @@ class TestGraphMeshesShipNoEmptyTextKeys:
         assert b'start' in keys and b'end' in keys
         sound = [k for k in keys if k.startswith(b'sound:')]
         assert sound, 'the sound: key is the plant audio -- it must survive'
-
-
-class TestCollisionWindingRepair:
-    """Step 0 (the authored normal) must run WITHOUT the toggle, and the
-    inferred steps must stay behind it.
-
-    The split exists because the two halves have different risk: step 0 reads
-    a fact the NIF states about itself, while steps 1-3 infer one.  Inference
-    inverted a whole vanilla tower once already (leyawiincastle02: 274 of 284
-    triangles, 806 walkable cells), so it may only run where the authored
-    normals were destroyed.
-    """
-
-    def _repair(self, tris, normals, enabled, visual=None, groups=None):
-        import os as _os
-        from asset_convert.collision import collision_winding as W
-        prev = _os.environ.get("TESCONV_COLLISION_WINDING_FIX")
-        _os.environ["TESCONV_COLLISION_WINDING_FIX"] = "1" if enabled else "0"
-        try:
-            return W.repair_inverted_floors(tris, visual, groups, normals)
-        finally:
-            if prev is None:
-                _os.environ.pop("TESCONV_COLLISION_WINDING_FIX", None)
-            else:
-                _os.environ["TESCONV_COLLISION_WINDING_FIX"] = prev
-
-    # One up-facing quad, wound counter-clockwise (normal = +Z).
-    _UP = [((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-           ((1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0))]
-
-    def _reversed(self):
-        return [(a, c, b) for a, b, c in self._UP]
-
-    def test_reversed_winding_is_repaired_with_the_toggle_OFF(self):
-        """The whole point: vanilla Oblivion gets fixed without opting in."""
-        tris = self._reversed()
-        normals = [(0.0, 0.0, 1.0)] * len(tris)   # authored: faces UP
-        out, n = self._repair(tris, normals, enabled=False)
-        assert n == len(tris), 'authored-normal repair must run ungated'
-        from asset_convert.collision import collision_winding as W
-        assert all(W.face_normal(t)[2] > 0 for t in out)
-
-    def test_correct_winding_is_left_alone(self):
-        """Zero false positives on a mesh that already agrees with itself."""
-        normals = [(0.0, 0.0, 1.0)] * len(self._UP)
-        out, n = self._repair(list(self._UP), normals, enabled=False)
-        assert n == 0
-        assert out == self._UP
-
-    def test_self_consistent_corruption_is_NOT_touched_ungated(self):
-        """Morroblivion's case: normals rewritten to match the bad winding.
-
-        Both sources agree while both are wrong, so step 0 has nothing to
-        detect and must not guess -- that is what the toggle is for.
-        """
-        tris = self._reversed()
-        normals = [(0.0, 0.0, -1.0)] * len(tris)  # authored to match, i.e. DOWN
-        _out, n = self._repair(tris, normals, enabled=False)
-        assert n == 0
-
-    def test_missing_normals_are_never_guessed_at(self):
-        tris = self._reversed()
-        _out, n = self._repair(tris, [None] * len(tris), enabled=False)
-        assert n == 0
-        _out, n = self._repair(tris, None, enabled=False)
-        assert n == 0
-
-    def test_smoothed_vertex_normals_are_rejected(self):
-        """A per-vertex average that did not survive the length test is None.
-
-        Averaging three normals across a smoothed edge yields a short vector
-        pointing at none of them (mageguilddesk01: |n| = 0.31); trusting it
-        rewound 9 correct faces.
-        """
-        from asset_convert.collision import collision as C
-        assert C._AUTHORED_NORMAL_MIN_LEN > 0.9
-
-    def test_normals_track_shape_tri_soup_ordering(self):
-        """_shape_tri_normals must align 1:1 with _shape_tri_soup or normals
-        bind to the wrong triangles."""
-        from asset_convert.collision import collision as C
-        from pyffi.formats.nif import NifFormat
-        src = EXPORT_MESHES / 'rocks' / 'seisland' / 'seisland.nif'
-        if not src.exists():
-            pytest.skip('seisland.nif not exported')
-        data = NifFormat.Data()
-        with open(src, 'rb') as fh:
-            data.read(fh)
-        checked = 0
-        for root in data.roots:
-            for node in root.tree():
-                shape = getattr(node, 'shape', None)
-                if shape is None:
-                    continue
-                inner = (shape.shape
-                         if isinstance(shape, NifFormat.bhkMoppBvTreeShape)
-                         else shape)
-                soup = C._shape_tri_soup(inner)
-                if soup is None:
-                    continue
-                normals = C._shape_tri_normals(inner)
-                if normals is None:
-                    continue
-                assert len(normals) == len(soup[0]) == len(soup[1])
-                checked += 1
-        assert checked, 'expected a mesh collision shape in seisland.nif'
-
-
-class TestWindingRepairNeverRemovesFloor:
-    r"""A mesh solid at source must stay solid: the repair may add standable
-    surface, never take it away.
-
-    User report (2026-09-20): "I just fell through 0inuaru08".  The arch
-    raycasts 0 fall-through at source and 152 after conversion, because the
-    rule could not ABSTAIN -- its two nearest render candidates sat within one
-    unit of each other pointing opposite ways, and it guessed 30 times.  Only
-    3 of the mesh's 48 horizontal faces are decidable at all.
-    See: docs/commentary/asset_convert_collision.md#round-4b-the-rule-must-abstain
-    """
-
-    MORRO = Path('export/Morrowind_ob.esm/meshes/morro/i')
-
-    def _standable(self, tris, n=12):
-        """Cells with an UP-facing face under them; down-faces pass through."""
-        from asset_convert.collision import collision_winding as W
-        xs = [v[0] for t in tris for v in t]
-        ys = [v[1] for t in tris for v in t]
-        out = set()
-        for i in range(n):
-            for j in range(n):
-                ox = min(xs) + (max(xs) - min(xs)) * (i + 0.5) / n
-                oy = min(ys) + (max(ys) - min(ys)) * (j + 0.5) / n
-                for t in tris:
-                    if W.face_normal(t)[2] <= 0:
-                        continue
-                    (ax, ay, _az), (bx, by, _bz), (cx, cy, _cz) = t
-                    d1 = (bx-ax)*(oy-ay) - (by-ay)*(ox-ax)
-                    d2 = (cx-bx)*(oy-by) - (cy-by)*(ox-bx)
-                    d3 = (ax-cx)*(oy-cy) - (ay-cy)*(ox-cx)
-                    neg = d1 < -1e-9 or d2 < -1e-9 or d3 < -1e-9
-                    pos = d1 > 1e-9 or d2 > 1e-9 or d3 > 1e-9
-                    if not (neg and pos):
-                        out.add((i, j))
-                        break
-        return out
-
-    def _soups(self, path):
-        """`(collision, render)` triangles, both in Oblivion havok units."""
-        from asset_convert.nif import sse_nif
-        data = sse_nif.read_nif(str(path))
-        root = data.blocks[0] if data.blocks else None
-        coll, vis = [], []
-        for b in data.blocks:
-            if b.__class__.__name__ == 'hkPackedNiTriStripsData':
-                v = [(x.x, x.y, x.z) for x in b.vertices]
-                coll += [(v[t.triangle.v_1], v[t.triangle.v_2],
-                          v[t.triangle.v_3]) for t in b.triangles]
-        for b in data.blocks:
-            if b.__class__.__name__ != 'NiTriShape':
-                continue
-            d = getattr(b, 'data', None)
-            if d is None:
-                continue
-            m = b.get_transform(root)
-            v = [((p.x*m.m_11 + p.y*m.m_21 + p.z*m.m_31 + m.m_41) / 7.0,
-                  (p.x*m.m_12 + p.y*m.m_22 + p.z*m.m_32 + m.m_42) / 7.0,
-                  (p.x*m.m_13 + p.y*m.m_23 + p.z*m.m_33 + m.m_43) / 7.0)
-                 for p in d.vertices]
-            vis += [(v[t.v_1], v[t.v_2], v[t.v_3]) for t in d.triangles]
-        return coll, vis
-
-    @pytest.mark.parametrize('name', ['inuaru03', 'inuaru04', 'inuaru05',
-                                      'inuaru07', 'inuaru08', 'inuaru09',
-                                      'inuaru10'])
-    def test_solid_source_stays_solid(self, name, monkeypatch):
-        """No cell standable at source may lose its surface to the repair."""
-        from asset_convert.collision import collision_winding as W
-        src = self.MORRO / f'{name}.nif'
-        if not src.exists():
-            pytest.skip(f'{name}.nif not exported')
-        monkeypatch.setenv('TESCONV_COLLISION_WINDING_FIX', '1')
-        coll, vis = self._soups(src)
-        assert coll and vis, 'fixture must have both collision and render'
-        before = self._standable(coll)
-        repaired, _n = W.repair_inverted_floors(list(coll), vis, None, None)
-        after = self._standable(repaired)
-        lost = before - after
-        assert not lost, (
-            f'{name}: repair removed {len(lost)} standable cells of '
-            f'{len(before)} -- a hole in a floor that was solid at source')
 
 
 class TestLuminanceGlowMapsBecomeRGB:

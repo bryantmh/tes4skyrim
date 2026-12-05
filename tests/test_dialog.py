@@ -594,6 +594,13 @@ class TestCTDAConversion:
         assert out is not None
         assert struct.unpack_from('<H', out, 8)[0] == 50
 
+    def test_gettalkedtopc_reads_the_talked_to_faction(self, monkeypatch):
+        """With the plugin's TES4TalkedToPC faction, GetTalkedToPC == 0 becomes GetInFaction on it, comparison kept."""
+        from tes5_import.base import owned_records
+        monkeypatch.setitem(owned_records.WELL_KNOWN_PROPERTIES, 'TES4TalkedToPC', 0x01000C01)
+        out = convert_ctda(_tes4_ctda(type_byte=0x00, comp=0, func=50), offset=1)
+        assert (out[0], struct.unpack_from('<IHxxI', out, 4)) == (0x00, (0, 71, 0x01000C01))
+
     def test_or_chain_repaired_after_drop(self):
         """Dropping the last member of an OR chain must clear the dangling
         OR flag on the new last condition."""
@@ -1812,7 +1819,7 @@ class TestAddTopicUnlocks:
             set_formid_index_offset(0)
 
     def test_a_greeting_line_plays_only_when_talked_to(self):
-        """A TES4 GREETING line (activation only in Oblivion) tests IsInDialogueWithPlayer == 1; a HELLO line does not.
+        """A TES4 GREETING line (activation only) tests IsInDialogueWithPlayer == 1; a HELLO bark tests == 0.
 
         See: docs/commentary/tes5_import_dialogue.md#problem-1-greeting-lines-are
         """
@@ -1832,10 +1839,10 @@ class TestAddTopicUnlocks:
                            dict(info, FormID='000C0002', ParentDIAL='000B0002')]}
             writer = _FakeWriter()
             build_dialog_groups(bt, writer, npc_to_vtyp={})
-            funcs = {fid: {struct.unpack_from('<H', c, 8)[0] for c in _find_all_subrecords(rb, b'CTDA')}
+            gates = {fid: [struct.unpack_from('<f', c, 4)[0] for c in _find_all_subrecords(rb, b'CTDA')
+                           if struct.unpack_from('<H', c, 8)[0] == FUNC_IS_IN_DIALOGUE_WITH_PLAYER]
                      for sig, fid, rb in _walk_records(writer.groups['DIAL']) if sig == 'INFO'}
-            assert FUNC_IS_IN_DIALOGUE_WITH_PLAYER in funcs[0x010C0001]
-            assert FUNC_IS_IN_DIALOGUE_WITH_PLAYER not in funcs[0x010C0002]
+            assert gates == {0x010C0001: [1.0], 0x010C0002: [0.0]}
         finally:
             set_formid_index_offset(0)
 

@@ -294,8 +294,11 @@ have been on that channel. Do not attempt to fix this by writing GMSTs.
 condition: of its 5,287 HELO INFOs, **267 test `IsInDialogueWithPlayer == 1`** (11 test `== 0`; census
 temp/run59/helo_census.py), so they play only when the speaker is in dialogue with the player -- activation or a
 force-greet. Every INFO the converter takes from a TES4 `GREETING` topic now gets that condition
-(`converter.in_dialogue_gate`, `groups._group_bark_infos` marks them, `_convert_topic_infos` adds it); `HELLO` lines,
-Oblivion's real ambient channel, are untouched. Found by Baurus repeating his stage-86 greeting "We've failed..."
+(`converter.in_dialogue_gate`, `groups._group_bark_infos` marks them, `_convert_topic_infos` adds it). `HELLO` lines,
+Oblivion's and Fallout's real ambient channel, get the opposite, `IsInDialogueWithPlayer == 0` (2026-12-04): sharing
+the Hello channel, a bark could otherwise OPEN a conversation, which the source games never do -- Fallout 3's Gob
+answered activation with his bark "S'matter? Never seen a Ghoul before?" instead of his first-meeting greeting
+(fallout_quest_runs.md fo3-62). Lines changed: Oblivion 1,893, Fallout 3 2,338, New Vegas 1,074. Found by Baurus repeating his stage-86 greeting "We've failed..."
 seven times aloud (a choice greeting has reset 0 since 39e), while the harness waited for him to stop speaking.
 Test: `test_a_greeting_line_plays_only_when_talked_to`. What follows is the original analysis.
 

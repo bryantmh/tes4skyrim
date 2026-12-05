@@ -67,6 +67,18 @@ Reply MakeReply(const std::string& topic, const Info* info,
 
 }  // namespace
 
+std::vector<int> JournalPages(const std::string& quest) {
+    std::vector<int> pages;
+    const auto found = Topics().find(Lower(quest));
+    if (found == Topics().end() || found->second.type != DialType::Journal) {
+        return pages;
+    }
+    for (const Info& info : found->second.infos) pages.push_back(info.journalIndex);
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    return pages;
+}
+
 std::vector<TopicEntry> OfferedTopics(const ActorView& actor,
                                       const std::vector<std::string>& known) {
     std::vector<TopicEntry> out;

@@ -34,16 +34,22 @@ from asset_convert.havok.creature_sounds import sound_data_by_folder
 from asset_convert.havok.mount import add_saddle_node
 from asset_convert.havok.creature_split_morrowind import (source_dirs,
                                                           split_creatures)
+from asset_convert.havok.behavior_patch import reset_patches
+from asset_convert.havok.gun_patch_falloutnv import build_gun_graphs
+from asset_convert.havok.gun_patch_falloutnv import vanilla_targets as gun_targets
 from asset_convert.havok.npc_anim_morrowind import convert_npc_anims
 from asset_convert.havok.npc_graph_morrowind import (build_npc_graphs,
                                                      remove_npc_graphs)
+from asset_convert.havok.npc_graph_morrowind import vanilla_targets as npc_targets
 from asset_convert.paths import EXPORT
 from asset_convert.sources import output_files
+from asset_convert.sources.hybrid_assets import read_creatures
+from core.plugin_masters import export_root
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 
 from core.worker_budget import memory_batches, worker_count
-from output_layout import assets_for
+from output_layout import asset_root, assets_for
 
 _WORKERS = worker_count()
 #: A creature worker's private (commit) MB at 29 workers, measured: 145-175 across Tribunal, Nehrim, FNV, Morrowind.
@@ -479,7 +485,6 @@ def convert_guns(export_dir: str, out_meshes_dir: str, workers: int = None,
     """
     from asset_convert import paths
     from asset_convert.havok.gun_anim_falloutnv import convert_gun_clips
-    from asset_convert.havok.gun_patch_falloutnv import build_gun_graphs
 
     manifest = convert_gun_clips(export_dir, out_meshes_dir, workers=workers,
                                  log=log)
@@ -497,13 +502,22 @@ def humanoid_appends(export_dir: str, out_meshes_dir: str, workers: int = None,
                      log=print) -> dict:
     """The fragment appends of what a plugin adds to the humanoid project.
 
-    FO3/FNV guns, else (with `NPC_ANIMS`) the animation files a Morrowind
-    plugin's NPCs name; {} for a plugin with neither.
-    See: docs/commentary/asset_convert_animation.md#morrowind-npc-animation-files
+    FO3/FNV guns, else a Morrowind plugin's thrown weapons, else (with
+    `NPC_ANIMS`) the animation files its NPCs name; {} for none of them.
+    The plugin's behavior patches are rewritten from scratch. thrown_morrowind
+    is imported here: it reaches gun_anim_falloutnv, which imports this module.
+    See: docs/commentary/tes_runtime_guns.md#morrowind-thrown
     """
+    from asset_convert.havok.thrown_morrowind import convert_thrown_clips
+
+    reset_patches(out_meshes_dir, gun_targets() + npc_targets())
     guns = convert_guns(export_dir, out_meshes_dir, workers, log)
     if guns:
         return guns
+    work = os.path.join(str(EXPORT), 'skyrim_assets', 'humanoid_graph')
+    thrown = convert_thrown_clips(export_dir, out_meshes_dir, os.path.join(work, 'thrown_rig'), log)
+    if thrown:
+        return build_gun_graphs(thrown, out_meshes_dir, work, log)
     if not NPC_ANIMS:
         remove_npc_graphs(out_meshes_dir, log)
         return {}
@@ -543,6 +557,21 @@ def _creature_folders(export_dir: str, meshes_root: str, names, log) -> list:
             continue
         candidates.append((cdir, name, rel in referenced))
     return candidates
+
+
+def _borrowed_creatures(export_dir: str, names) -> list:
+    """(folder, leaf name, True) for each Morroblivion creature folder a hybrid export converts, in its owner's tree.
+
+    See: docs/commentary/tes4_export_morrowind.md#hybrid-creatures
+    """
+    wanted = {n.lower() for n in names} if names else None
+    root, out = export_root(export_dir), []
+    for rel, owner in sorted(read_creatures(export_dir).items()):
+        cdir = os.path.join(str(asset_root(root, owner)), 'meshes', rel)
+        name = os.path.basename(rel)
+        if os.path.isdir(cdir) and (wanted is None or name.lower() in wanted):
+            out.append((cdir, name, True))
+    return out
 
 
 def _pick_creature_dirs(candidates, log) -> list:
@@ -725,8 +754,8 @@ def convert_creatures(export_dir: str, out_meshes_dir: str,
     if not os.path.isdir(meshes_root):
         log(f'  No meshes folder at {meshes_root}')
         return {'projects': {}, 'errors': {}}
-    dirs = _pick_creature_dirs(
-        _creature_folders(export_dir, meshes_root, names, log), log) if names != [] else []
+    dirs = _pick_creature_dirs(_creature_folders(export_dir, meshes_root, names, log)
+                               + _borrowed_creatures(export_dir, names), log) if names != [] else []
     namespace = _namespace_for(out_meshes_dir)
     _remove_unnamespaced_projects(out_meshes_dir, log)
     log(f'  Converting {len(dirs)} creatures '

@@ -63,7 +63,7 @@ class ChooseView:
         ui.toggle_plugin = self._toggle
         ui.tick_shown = self._tick_shown
         ui.add_archive = lambda: self.add_mod(ctx.pick_file("Add a mod archive", ARCHIVES))
-        ui.add_folder = lambda: self.add_mod(ctx.pick_folder("Add a mod folder"))
+        ui.add_folder = self._add_folder
         ui.manage_mods = self._manage
         ui.plugin_parts = self._parts
         ui.clear_plugin = self._clear
@@ -132,6 +132,7 @@ class ChooseView:
                                  and (r["status"] == "out" or (r["root"] and r["status"] == "new"))}
         self.pending -= wanted
         self.ctx.ui.pending_mode = morrowind.mode_index(morrowind.saved_mode(self.ctx.session.cfg))
+        self.ctx.ui.pending_throw = morrowind.throw_index(self.ctx.session.cfg)
         if not self.filter_chosen:
             self.ctx.ui.filter = "out" if wanted or any(r["status"] == "out" for r in rows) else "all"
         self.ctx.ui.query = ""
@@ -168,6 +169,7 @@ class ChooseView:
                          if g["tes3"] and not self.ctx.screens["setup"].morrowind_ok else "")
         ui.ask_mode = g["tes3"] and not morrowind.mode_asked(self.ctx.session.cfg)
         ui.mode_options = model(morrowind.mode_options())
+        ui.throw_options = model(morrowind.throw_options())
         ui.mode_note = "Changeable later; converted Morrowind plugins then convert again."
         self.paint_list()
         paint_rail(self.ctx)
@@ -235,8 +237,10 @@ class ChooseView:
     def _plugin_row(self, r: dict) -> dict:
         """One PluginRow for the list; a plugin the Morrowind mode never converts is locked and unticked."""
         locked = self._skipped(r)
+        loose = not locked and games.loose_risk(r, self._loose_ok())
         return {"name": r["name"], "origin": "Replaced by the compatibility patch in Morroblivion mode" if locked
-                else r["origin"], "archive": r["archive"], "base": r["base"],
+                else r["origin"] + (" · loose files not read" if loose else ""), "loose": loose,
+                "archive": r["archive"], "base": r["base"],
                 "parts": r["parts"], "status": STATUS[r["status"]][0], "tone": STATUS[r["status"]][1],
                 "checked": r["name"] in self.ticked and not locked, "locked": locked,
                 "clearable": r["status"] != "new" and r["mod"] is None}
@@ -351,11 +355,42 @@ class ChooseView:
         count = len([n for n in self.owed() if n])
         return ("done" if count else "idle"), f"{self.game['name']} · {count} plugin{'s' if count != 1 else ''}"
 
+    def _loose_ok(self) -> set:
+        """The Data-folder plugins (lowercased) the user confirmed need no loose files."""
+        return set(self.ctx.session.cfg.get(games.LOOSE_OK_KEY) or [])
+
     def start(self) -> None:
-        """Start converting the ticked plugins."""
-        owed = {p: s for p, s in self.owed().items() if s}
+        """Start converting the ticked plugins, first warning about Data-folder plugins whose loose files are not read.
+
+        See: docs/commentary/core_gui.md#loose-files
+        """
+        owed = [p for p, s in self.owed().items() if s]
         if not owed or self._blocker() or self.run.busy():
             return
+        rows = {r["name"]: r for r in self.current_rows()}
+        risky = [p for p in owed if games.loose_risk(rows[p], self._loose_ok())]
+        if not risky:
+            self._convert()
+            return
+        names = ", ".join(risky[:6]) + (f" and {len(risky) - 6} more" if len(risky) > 6 else "")
+        self.ctx.confirm(
+            "Loose files are not read from the Data folder",
+            "The Data folder mixes the loose files of the game and every mod installed into it, so the converter "
+            "can't tell which belong to which plugin. It reads only each plugin's own archives (.bsa).\n\n"
+            f"Not official game files: {names}\n\n"
+            "A plugin with no meshes, textures or sounds of its own is fine. If a mod ships any loose files, "
+            "add it from its download as a folder or archive instead, so its files come with it.",
+            "Convert anyway", "Cancel", lambda: self._convert_cleared(risky), "Add mod folder", self._add_folder)
+
+    def _convert_cleared(self, risky: list) -> None:
+        """Remember `risky` as needing no loose files, then convert."""
+        self.ctx.session.save(games.LOOSE_OK_KEY, sorted(self._loose_ok() | {p.lower() for p in risky}))
+        self.paint_list()
+        self._convert()
+
+    def _convert(self) -> None:
+        """Convert the ticked plugins, masters first."""
+        owed = {p: s for p, s in self.owed().items() if s}
         rows = {r["name"]: r for r in self.current_rows()}
         masters = {p: mods.plugin_masters(rows[p]["path"]) for p in owed}
         groups = runner.group_plugins(self.ctx.session, games.masters_first(owed, masters), masters)
@@ -366,7 +401,7 @@ class ChooseView:
     def run_import_for(self, plugin: str) -> None:
         """Re-run only Import for `plugin` (after placing navmesh pins)."""
         if plugin and not self.run.busy():
-            self.run.start_conversion(runner.group_plugins(self.ctx.session, {plugin: ["import_"]}), plugin, set())
+            self.run.start_conversion(runner.group_plugins({plugin: ["import_"]}), plugin, set())
 
     def run_finished(self) -> None:
         """A run ended: statuses may have changed."""
@@ -397,21 +432,26 @@ class ChooseView:
 
 
     def _use_mode(self, index: int) -> None:
-        """The first answer to the mode question."""
+        """The first answer to the mode and thrown-weapon questions."""
+        if morrowind.save_throw(self.ctx.session, self.ctx.ui.pending_throw):
+            self.reload()
         self._apply_mode(morrowind.MODES[index][0], rebuild=False)
 
     def open_mode_dialog(self) -> None:
         """The change-mode dialog."""
         ui = self.ctx.ui
         ui.mode_choice = morrowind.mode_index(morrowind.saved_mode(self.ctx.session.cfg))
+        ui.throw_choice = morrowind.throw_index(self.ctx.session.cfg)
         ui.patch_state = ("(already built)" if morrowind.patch_built() else "")
         ui.patch_rebuild = False
         ui.dialog = "mode"
 
     def _switch_mode(self) -> None:
-        """The change-mode dialog's Switch button."""
+        """The Morrowind dialog's Save button: the mode, and the thrown weapons' animations."""
         ui = self.ctx.ui
         ui.dialog = ""
+        if morrowind.save_throw(self.ctx.session, ui.throw_choice):
+            self.reload()
         self._apply_mode(morrowind.MODES[ui.mode_choice][0], rebuild=ui.patch_rebuild)
 
     def _apply_mode(self, key: str, rebuild: bool) -> None:
@@ -435,6 +475,10 @@ class ChooseView:
         self.run.start_commands([("Morroblivion patch", morrowind.patch_cmd(self.ctx.session, data_dir))],
                                 "Morroblivion compatibility patch")
 
+
+    def _add_folder(self) -> None:
+        """Ask for a mod folder, then add it."""
+        self.add_mod(self.ctx.pick_folder("Add a mod folder"))
 
     def add_mod(self, path: str) -> None:
         """Read an archive or folder, then ask what to take from it."""

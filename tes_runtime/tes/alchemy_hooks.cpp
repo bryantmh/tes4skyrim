@@ -256,6 +256,14 @@ std::string ReadText(const std::string& path) {
     return text.str();
 }
 
+// Whether `stem`.apparatus.json is in SidecarDir() or the old TESRuntime folder beside it.
+bool HasApparatusSidecar(const std::string& stem) {
+    const std::string name = stem + ".apparatus.json";
+    const std::string old = OldFolderBeside(SidecarDir(), "TESRuntime");
+    return GetFileAttributesA((SidecarDir() + name).c_str()) != INVALID_FILE_ATTRIBUTES ||
+           (!old.empty() && GetFileAttributesA((old + name).c_str()) != INVALID_FILE_ATTRIBUTES);
+}
+
 // DEPRECATED, to be removed: each pre-split MorrowindRuntime\<plugin>\ folder
 // with an APPA.txt, when that plugin has no apparatus.json.
 // See: docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths
@@ -269,8 +277,7 @@ void LoadLegacySidecars() {
         const std::string dir = root + stem + "\\";
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || stem[0] == '.' ||
             GetFileAttributesA((dir + "APPA.txt").c_str()) == INVALID_FILE_ATTRIBUTES ||
-            GetFileAttributesA((SidecarDir() + stem + ".apparatus.json").c_str()) !=
-                INVALID_FILE_ATTRIBUTES) {
+            HasApparatusSidecar(stem)) {
             continue;
         }
         const std::size_t before = g_rows.size();

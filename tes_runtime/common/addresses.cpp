@@ -43,6 +43,9 @@ bool TextRange(std::uintptr_t& begin, std::uintptr_t& end) {
 
 namespace {
 
+// path() while the built-in pre-AE tables answer.
+constexpr const char* kPreAePath = "built-in pre-AE table";
+
 class Reader {
 public:
     Reader(const std::uint8_t* d, size_t n) : d_(d), n_(n) {}
@@ -154,12 +157,12 @@ bool VersionDb::LoadPreAe(std::uint32_t runtimeVersion, const PreAeTable* tables
     runtime_ = runtimeVersion;
     for (std::size_t t = 0; t < count; ++t) {
         if (tables[t].runtime != runtimeVersion) continue;
-        map_.clear();
+        if (path_ != kPreAePath) map_.clear();
         for (std::size_t i = 0; i < tables[t].count; ++i) {
             map_[tables[t].rows[i].id] = tables[t].rows[i].rva;
         }
         loaded_ = true;
-        path_ = "built-in pre-AE table";
+        path_ = kPreAePath;
         return true;
     }
     return false;

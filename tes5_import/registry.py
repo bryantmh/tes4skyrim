@@ -95,10 +95,12 @@ def _init_dispatch() -> None:
     )
     from .navmesh.from_pgrd import convert_PGRD
     from .record_types.talking_activator_falloutnv import convert_TACT
+    from .record_types.note_falloutnv import convert_NOTE
 
     IMPORT_DISPATCH.update({sig: (convert_STAT if kind == 'STAT' else convert_ACTI)
                             for sig, kind in FALLOUT_BASE_TYPES.items()})
     IMPORT_DISPATCH['TACT'] = convert_TACT
+    IMPORT_DISPATCH['NOTE'] = convert_NOTE
     IMPORT_DISPATCH.update({
         'MESG': convert_MESG,
         'PROJ': convert_PROJ,
@@ -177,6 +179,7 @@ def _init_dispatch() -> None:
         'APPA': 'MISC',
         'SBSP': 'STAT',
         'ACRE': 'ACHR',
+        'NOTE': 'BOOK',
     })
 
     SKIP_TYPES.update({

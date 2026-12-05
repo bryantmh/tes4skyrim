@@ -453,7 +453,8 @@ skills fold where converted content makes them: Guns, Energy Weapons and Big
 Guns to Archery (guns convert to crossbows), Melee Weapons to One-Handed (and
 Two-Handed, [split](../plans/character_sheet.md#bug-blade-blunt)), Unarmed to
 One-Handed like TES4 Hand to Hand, Barter and Speech to Speech, Lockpick to
-Lockpicking, Repair to Smithing, Medicine to Restoration. SPECIAL, Karma,
+Lockpicking, Repair to Smithing, Medicine to Restoration. Karma reads its own global or
+faction rank ([karma](tes_runtime_karma.md#conditions)). SPECIAL,
 Action Points, XP, limb condition, rads, Explosives, Science and Survival have
 none and drop (fail open), for the reason TES4 attributes do (below).
 `Variable01`-`10` keep their names, as the converted FNV scripts do.

@@ -263,7 +263,7 @@ class Advanced:
         ui.adv_mesh_folders = lambda: self.owner.open_mesh_folders()
         ui.set_parallax = self._parallax
         ui.set_tex_only = lambda on: self._show_and_set("tex_only", on)
-        ui.set_winding = lambda i: self._pick("winding", i, ("auto", "on", "off")[i], "collisionWindingFix")
+        ui.set_two_sided = lambda i: self._pick("two_sided", i, ("auto", "on", "off")[i], "twoSidedCollision")
         ui.set_navgen = lambda i: self._pick("navgen", i, ("corridor", "lattice")[i], "navmeshGenerator")
         ui.set_nav_cache = lambda on: self._show_and_save("nav_cache", "cache_dl", on, "navmeshCacheDownload")
         ui.set_workers = lambda i: self._save("workers", i, "workers")
@@ -276,7 +276,7 @@ class Advanced:
         ui.parallax = int(s.parallax)
         ui.parallax_note = "Only with Community Shaders or an ENB; without one, surfaces swim as you move"
         ui.tex_only = s.tex_only
-        ui.winding = ("auto", "on", "off").index(s.winding)
+        ui.two_sided = ("auto", "on", "off").index(s.two_sided)
         ui.navgen = ("corridor", "lattice").index(s.navgen) if s.navgen in ("corridor", "lattice") else 0
         ui.nav_cache = s.cache_dl
         ui.worker_options = model([f"Automatic ({s.worker_count()} of {s.cpu_max})"]

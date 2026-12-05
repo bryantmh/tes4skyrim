@@ -234,6 +234,13 @@ constexpr std::size_t kOffRefBase = 0x40;
 // callers (0x3be272, 0x3be46d), both patched.
 constexpr std::uint64_t kBipedUpdate = 15678;
 
+// void Biped::PlaceAddon(Biped*, TESObjectARMO*, TESObjectARMA*, TESModel*,
+// BGSTextureSet* skin) (0x213210 on 1.6.1170): files one armature into the
+// entries of its slots. An ARMO claiming a slot itself evicts another ARMO there;
+// an armature overwrites an ARMO-filed entry whatever its priority. One caller
+// (0x277791), patched. (docs/commentary/asset_convert_falloutnv.md#worn-item-wins)
+constexpr std::uint64_t kBipedPlaceAddon = 15677;
+
 // Biped::AttachObject(Biped*, NiAVObject* model, part, int slot) (0x2166c0):
 // a queued model load's completion (0x18d290, id 13001) attaches each of the
 // 42 slots whose file has loaded through it. One caller, patched.

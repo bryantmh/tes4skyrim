@@ -20,7 +20,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from core.collision_options import WINDING_FIX_ENV_VAR
+from core.collision_options import TWO_SIDED_ENV_VAR
 from core.plugin_masters import export_root, masters_from_export_header
 from asset_convert.game_paths import (active_borrowed, ascii_dest, namespace_for,
                                        owns_namespace, remove_non_ascii,
@@ -38,6 +38,7 @@ from asset_convert.speedtree.spt_engine_geom import engine_available
 from asset_convert.texture import texture_prune
 from asset_convert.character.morrowind_armor import assemble_armor
 from asset_convert.character import wearable_plan
+from asset_convert.character.hair_plan import plugin_source_heads
 from asset_convert.character.held_light_morrowind import HELD_LIGHT_PRN, held_light_models
 from asset_convert.collision import clutter_plan
 from asset_convert.collision import resting_items_plan
@@ -188,6 +189,8 @@ def _mesh_plan(rec_dirs: list) -> dict:
     prns = plan.setdefault(wearable_plan.WEAPON_PRN_KEY, {})
     for model in set().union(*map(held_light_models, rec_dirs)):
         prns.setdefault(model, HELD_LIGHT_PRN)
+    heads = [plugin_source_heads(d) for d in rec_dirs]
+    plan[wearable_plan.SOURCE_HEAD_KEY] = {f: next(filter(None, (h[f] for h in heads)), None) for f in (False, True)}
     masses = {}
     for d in rec_dirs:
         for path, kg in clutter_plan.build_clutter_masses(d).items():
@@ -341,7 +344,7 @@ def _chain_stamp(stage: str, asset_dir, options: dict, subdirs: tuple) -> tuple:
 def _mesh_stamp(asset_dir, ns: str, textures_only: bool, parallax: bool) -> tuple:
     """The stamp inputs of the mod's NIF batch and texture copy into namespace `ns`."""
     options = {'textures_only': textures_only, 'parallax': parallax,
-               'winding_fix': os.environ.get(WINDING_FIX_ENV_VAR, ''),
+               'two_sided': os.environ.get(TWO_SIDED_ENV_VAR, ''),
                'texture_map': stage_stamp.digest(morroblivion_textures.active_rows()),
                'borrowed': stage_stamp.digest(active_borrowed())}
     return _chain_stamp('meshes:' + ns, asset_dir, options, ('meshes', 'textures'))

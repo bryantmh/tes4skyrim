@@ -14,11 +14,11 @@ from asset_convert.game_paths import current_namespace
 import io
 import os
 from concurrent.futures import ProcessPoolExecutor
-from functools import lru_cache
 
 import numpy as np
 
 from asset_convert.character import head_fit
+from asset_convert.character.source_head import fit_race
 from asset_convert.character.facegen_tri import TriFile, TriError, build_skyrim_hair_tri
 from asset_convert.character.hair_plan import (FIT_ARGS, build_plan, bucket_weight,
                                                mesh_family, mesh_name_family,
@@ -120,18 +120,6 @@ def _block_arrays(blocks) -> list:
             for b in blocks]
 
 
-@lru_cache(maxsize=None)
-def _source_head(path: str):
-    """(verts, tris) of a source head mesh in its own face space, read once per process."""
-    data = NifFormat.Data()
-    with open(path, 'rb') as fh:
-        data.read(fh)
-    parts = _block_arrays(_morphed_blocks(data, None, 0.0))
-    offs = np.cumsum([0] + [len(v) for v, _t in parts])
-    return (np.vstack([v for v, _t in parts]),
-            np.vstack([t + offs[i] for i, (_v, t) in enumerate(parts)]))
-
-
 def _fit_blocks_to_head(blocks, female: bool, race=None, group=None,
                         source_head=None) -> bool:
     """Fit hair blocks onto the Skyrim head as one system; whether the fit ran.
@@ -139,17 +127,12 @@ def _fit_blocks_to_head(blocks, female: bool, race=None, group=None,
     Hair is authored in face space and glued rigidly to Skyrim's head bone,
     so unfitted the SOURCE skull's shape survives around the Skyrim one.
     `source_head` is another game's head mesh the hair was authored on
-    (head_fit.register_source_pack); without fit data the geometry passes
+    (source_head.fit_race); without fit data the geometry passes
     through untouched.
     """
     if not blocks or not head_fit.fit_available(female):
         return False
-    if source_head:
-        sv, st = _source_head(source_head)
-        race = head_fit.register_source_pack(
-            female, '%s|%s|%s' % (source_head, race, group), sv, st,
-            race=race, group=group)
-        group = None
+    race, group = fit_race(female, source_head, race, group)
     fitted = head_fit.fit_head_gear(_block_arrays(blocks), female, race=race,
                                     group=group, cover_ears=True, hug=True)
     if fitted is None:

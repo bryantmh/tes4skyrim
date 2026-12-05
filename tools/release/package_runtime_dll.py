@@ -48,6 +48,7 @@ from output_layout import DATA_ROOT, write_mod_folder
 from core.chargen_source import CHARGEN_SOURCE_KEY, SHARED_CHARGEN, shared_lines
 from tools.generators.gen_morrowind_chargen_swf import (BIRTH_MOVIE, CLASS_MOVIE,
                                                         birth_window, class_window)
+from tools.generators.gen_fallout_karma_swf import MOVIE as KARMA_MOVIE, karma_images, karma_notice_movie
 from tools.generators.gen_fallout_terminal_swf import MOVIE as TERMINAL_MOVIE, terminal_movie
 from tools.generators.gen_morrowind_menu_swf import dialogue_window, persuasion_window
 from tools.release.runtime_files import DIALOGUE_MENU, DIST_DIR, MOD_NAME, MODS, PERSUASION_MENU
@@ -124,12 +125,19 @@ def morrowind_menus(export_root: Path, choice: tuple = (None, None), chargen=Non
     return menus + ([(SKILL_TABLE, table.encode("utf-8"))] if table else [])
 
 
-def fallout_menus() -> list:
-    """FalloutRuntime's terminal screen as `[(archive path, bytes)]`; it holds no game art.
+def fallout_menus(export_root: Path = EXPORT_ROOT) -> list:
+    """The Fallout part's movies as `[(archive path, bytes)]`: the terminal screen (no game art), and the karma
+    notice composed from the Fallout install's icons when an exported game names them and its install has them.
 
     See: docs/commentary/tes_runtime_terminals.md#what-the-screen-does
+    See: docs/commentary/tes_runtime_karma.md#notice
     """
-    return [(Path("Interface") / TERMINAL_MOVIE, terminal_movie().serialize(compress=True))]
+    menus = [(Path("Interface") / TERMINAL_MOVIE, terminal_movie().serialize(compress=True))]
+    icons = karma_images(export_root)
+    print(f"  karma notice: {'composed' if icons else 'no Fallout install with its icons, skipped'}")
+    if icons:
+        menus.append((Path("Interface") / KARMA_MOVIE, karma_notice_movie(icons).serialize(compress=True)))
+    return menus
 
 
 def item_icon_movies() -> list:
@@ -180,7 +188,7 @@ def package(out_root: Path, mod_name: str = MOD_NAME,
             style, icons = resolve(str(export_root), *choice)
             print(f"  menus: {style} look, {icons or 'no'} icons")
             members += [(str(arc), data) for arc, data in menus]
-        members += [(str(arc), data) for arc, data in chargen_table(export_root, chargen) + fallout_menus()
+        members += [(str(arc), data) for arc, data in chargen_table(export_root, chargen) + fallout_menus(export_root)
                     + item_icon_movies()]
     folder = write_mod_folder(out_root, mod_name, members, lambda _i, arc: print(f"  + {arc}"))
 

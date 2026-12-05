@@ -307,7 +307,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
                 build_force_greet_slots(by_type),
                 build_force_flee_slots(by_type),
                 choice_tested_vars(by_type.get('INFO', []), quest_script_vars, quest_edids),
-                say_to_done_hooks(by_type),
+                say_to_done_hooks(by_type, say_topics),
                 is_fallout_export(by_type),
                 objective_mirrors(by_type))
     stats['written'] = _drain_written()
@@ -1255,19 +1255,13 @@ def build_vmad_package_fragment(script_name: str, value_props: dict = None, obje
 
 #: VMAD property type codes (objectFormat 2): Object, Int32, Float, Bool, Object array.
 _VMAD_PROP_OBJECT, _VMAD_PROP_INT, _VMAD_PROP_FLOAT, _VMAD_PROP_BOOL, _VMAD_PROP_OBJECT_ARRAY = 1, 3, 4, 5, 11
+_VMAD_PROP_INT_ARRAY = 13
 
 
 def build_vmad_object_script(script_name: str,
                              object_props: dict = None,
                              value_props: dict = None) -> bytes:
-    """Build VMAD binary attaching a single Papyrus script to an object record.
-
-    Unlike QUST/INFO VMADs this has NO fragment section -- plain object scripts
-    run their own event handlers directly. `object_props` maps a property to a
-    record FormID; `value_props` maps one to (kind, value), kind 'int',
-    'float', 'bool' or 'objects' (a list of FormIDs, a Papyrus Form array).
-    Returns VMAD binary data (version 5, objectFormat 2).
-    """
+    """Object VMAD: one script, `object_props` and typed `value_props`."""
     return struct.pack('<HHH', 5, 2, 1) + _script_entry(script_name, object_props, value_props)
 
 
@@ -1310,6 +1304,8 @@ def _property_value(kind: str, value) -> bytes:
     if kind == 'objects':
         return (struct.pack('<BBI', _VMAD_PROP_OBJECT_ARRAY, 1, len(value))
                 + b''.join(struct.pack('<HhI', 0, -1, fid) for fid in value))
+    if kind == 'ints':
+        return struct.pack(f'<BBI{len(value)}i', _VMAD_PROP_INT_ARRAY, 1, len(value), *value)
     return struct.pack('<BBi', _VMAD_PROP_INT, 1, int(value))
 
 

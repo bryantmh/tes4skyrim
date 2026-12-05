@@ -1,4 +1,8 @@
-# TESRuntime
+# LegacyRuntime: the shared part
+
+This folder is the part of [LegacyRuntime](../README.md) every converted game
+uses. It was its own DLL, TESRuntime, until the runtimes merged; the text below
+still calls it that.
 
 **The one every converted game needs.** It makes crime, the quest journal and
 alchemy equipment behave the way they did in the game you converted, and it
@@ -91,8 +95,8 @@ save; you just lose these behaviors.
   sidecars `tes5_import/record_types/apparatus.py` writes.
   [tes_runtime_alchemy.md](../../docs/commentary/tes_runtime_alchemy.md#alchemy-apparatus)
 - **Crafting bench** (`crafting.cpp`, API in `../common/crafting.h`): owns the
-  CraftingMenu swap and exports `TESRuntime_OpenBench` / `TESRuntime_BenchReady`,
-  which MorrowindRuntime's enchanting service calls.
+  CraftingMenu swap and opens a bench for every part, the Morrowind part's
+  enchanting service included.
   [tes_runtime_alchemy.md](../../docs/commentary/tes_runtime_alchemy.md#crafting-bench)
 - **SkyUI item icons** (`item_icons.cpp`): while an item menu is open, loads
   `Interface/TESRuntime/item_icons.swf` into any movie defining SkyUI's
@@ -100,12 +104,15 @@ save; you just lose these behaviors.
   `TESRT_Type_*` / `TESRT_Icon_*` keywords the importer adds.
   [asset_convert_ui_item_icons.md](../../docs/commentary/asset_convert_ui_item_icons.md#runtime-loader)
 
-Reads `Data\SKSE\Plugins\TESRuntime\*.crime.json` and `*.apparatus.json`.
-Co-save: owner `'TES4'`, record `'JRNL'`. Log: `TESRuntime.log`.
+Reads `Data\SKSE\Plugins\LegacyRuntime\*.crime.json` and `*.apparatus.json`.
+Co-save record `'JRNL'`, under LegacyRuntime's `'MWRT'`; TESRuntime saved it
+under `'TES4'`, which is [read back from old saves](../../docs/reference/tes_runtime_fragments.md#old-co-saves).
+Log: `LegacyRuntime.log`. Entry: `tes_part.cpp`.
 
 Licensing: `alchemy.cpp` ports OpenMW's `applyTools` line for line, so the
 binary is **GPL-3.0**; the rest of this folder is MIT.
 
-`build.bat` → `..\dist\TESRuntime.dll` and two headless tests, each printing
+`..\legacy\build.bat` builds it into `..\dist\LegacyRuntime.dll`;
+`..\legacy\build.bat test` builds its headless tests here, each printing
 `OK`: `journal_log_test.exe` (the journal record store and the journal's row
 rules) and `alchemy_test.exe` (the apparatus ratio and the sidecar reader).

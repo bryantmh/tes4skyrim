@@ -1392,7 +1392,8 @@ id 23933). A hook on `Quest.SetObjectiveDisplayed` (id 56682) recorded zero
 hits while that command changed the state. States, from the console
 handlers: 0 dormant, 1 displayed, 2/3 completed (3 = was displayed),
 4/5 failed. The previous step is COMPLETED, never hidden: a Morrowind journal
-is a running log the player reads back.
+is a running log the player reads back
+([objective-completion](#objective-completion)).
 
 **3. Stage and objective wait for the start to FINISH.** Both are filed under
 the quest's current instance (`TESQuest+0x50`), and so is the stage's log
@@ -3114,6 +3115,91 @@ still a new page.
 masters' included, into the plugin being imported. Two TES3 plugins sharing a
 master would each mint that master's quests.
 
+### <a id="objective-completion"></a>A newer page completes every earlier objective; nothing in the data says otherwise
+
+**Code:** `game_calls.cpp` (`ShowObjective`), `session.cpp` (`JournalPages`).
+
+TES3 has no objectives. Ours are curated imperatives of each page, and when a
+page arrives the runtime COMPLETES every other objective of that journal still
+displayed. The states are read off the quest's own objectives, so a loaded save
+completes the same ones. The old runtime remembered the shown objective in
+memory only, so after a load it completed nothing and two objectives stayed
+displayed.
+
+This ticks some errands nobody did: `A1_10_MehraMilo` 30 ("Find a copy of
+'Progress of Truth'") is ticked when her `watched by Ordinators` topic writes
+40. Completing is kept because no generic signal in the data says an objective
+is NOT done. Two attempts were measured and dropped (one-off census:
+`temp/journal_readers/writer_proof.py`, `pending_census.py`; MW+Tribunal+
+Bloodmoon, 2,599 adjacent page transitions):
+
+- **Hide unless the step proves the page.** The step that writes page `m`
+  proves page `k` when the filter, asked again with the journal assumed below
+  `k`, would not have picked the same line. Only 13.9% of transitions are
+  proven by every writer (3.8% by some, 60.4% by none, 21.9% of pages have no
+  writer; scripts write 49 of 3,351 pages). Hiding the rest took done
+  objectives off the list: Mehra 10 ("meet her in the back") is done, but
+  the line after it checks her script variable `travelDone`, not the journal.
+  A proven page is completed anyway, so a proof changes nothing.
+- **Keep `k` open while its own next step is ahead.** That means a dialogue
+  writer of a later page, gated so it cannot fire below `k`, able to fire at
+  `k` and now, by another speaker in another topic than the step that wrote
+  `m`. This matched 39 transitions, and many were wrong: an alternative branch
+  ("Pay 5 gold" / "Pay 5000 gold", victory / defeat in `IL_Courtesy`), or a
+  done errand ("Recruit or kill Movis Darys" followed by "Tell Eno Hlaalu that
+  Movis Darys will join"). The order of authored steps does not tell done
+  from not done.
+
+Cross-journal steps prove even less: Mehra Milo's topics are gated only on
+`A1_V_VivecInformants >= 1`, which holds after the first of four informants.
+
+### <a id="quest-markers"></a>Quest markers point at the NPC whose line a page opens up and that moves the journal on
+
+**Code:** `tools/release/build_quest_markers.py`; GUI: Shared mods, optional extra "Quest markers".
+
+An optional shared mod, `output/Quest Markers/`, with one `Quest Markers.esp` that masters every converted
+plugin with TES3 dialogue (and their masters). A journal page's objective gets a target on each NPC with an INFO
+that
+- has an `Actor`;
+- has a journal condition on that journal that holds at the page and fails at the page before
+  (or at 0 for the first page), so the page opens the line up;
+- has a result script that writes a later page of the same journal (comments skipped).
+
+Every part is authored data, and the target is the NPC who takes the quest on. Measured over the
+whole build (MW, Tribunal, Bloodmoon, Arktwend, Sky_Main, TR, the Morroblivion patch): 3,450 of
+13,151 pages get a marker, 2,991 of them on one NPC. Two rules were measured and dropped:
+- **Any line the page opens up** marked 9,154 pages, up to 6+ NPCs each. These were mostly
+  reminders: "Speak with Sul-Matuul" pointed at Caius and Huleeya.
+- **Cross-journal steps** were not used, for the reason in
+  [objective-completion](#objective-completion).
+
+Pages that no step is gated on get no marker. That covers every Mehra Milo page: her lines are
+gated on `A1_V_VivecInformants` or on her script variable `travelDone`.
+
+**Layout.** The plugin overrides each marked journal QUST, copied from the last plugin that loads the
+journal's owner and writes it, as vanilla lays it out:
+- per objective, a `QSTA` (alias index, then 0) right after its `NNAM`;
+- `ANAM` set to the alias count;
+- one forced-reference alias per NPC: `ALST ALID FNAM ALFR VTCK(0) ALED`, vanilla's commonest
+  order (2,113 of Skyrim.esm's forced aliases).
+
+`FNAM` is Optional (0x2), so a reference that cannot fill never stops the journal quest starting.
+The reference is the one the runtime already commands by id (`refs_formid.txt`). Converted NPC
+references are persistent (flag 0x400), so the marker finds them in unloaded cells.
+
+A journal's markers are read over every plugin that loads its owner, so an expansion's lines count
+toward its master's journals. Being one shared plugin, it needs every plugin it masters installed, so it covers only the plugins
+ticked in its Plugins dialog (`--plugins`): Morrowind, Tribunal, Bloodmoon, Tamriel_Data, TR_Mainland
+and Sky_Main mark 1,312 quests with 7 masters, against 1,343 and 12 for every plugin in the output
+(Arktwend and the Morroblivion patch add Dragonborn, Oblivion.esm and Morrowind_ob.esm). The patch
+belongs to Morroblivion mode only: it carries Tribunal's journals under its own name, so building it
+beside the vanilla masters took all 59 of Tribunal's journals away from Tribunal. The GUI reads
+it as out of date when its built masters are not the ticked plugins, or when any plugin it reads, or its staged
+dialogue, is newer than the built mod.
+
+Aliases fill when a quest starts. A quest already running in a save before the mod was installed
+starts with no aliases, so its markers appear only once the quest restarts.
+
 ### <a id="quest-names"></a>A journal with no QSTN takes its name from UESP
 
 **Code:** `quest_morrowind.py:quest_name`, `tools/generators/gen_morrowind_quest_names.py`
@@ -3199,7 +3285,7 @@ so a save never carries it.
 ## <a id="npc-stats"></a>The speaker's stats: `NPC_.txt` carries what OpenMW derives
 
 **Code:** `tes5_import/dialogue/morrowind_autocalc.py`,
-`morrowind_sidecar_source.py`, `plugin/script_tables.cpp`
+`morrowind_sidecar_source.py`, `tes_runtime/legacy/script_tables.cpp`
 
 Persuasion reads the speaker's Personality, Luck, Speechcraft, Mercantile,
 level, reputation and fatigue; barter needs its service flags. The 52-byte
@@ -4449,7 +4535,7 @@ behavior graphs, not Morrowind animation groups.
 
 ## <a id="crime-is-the-engines"></a>Crime is the engine's: bounty, fines, jail, arrest
 
-**Code:** `plugin/game_calls_crime.cpp`, `plugin/script_runner.cpp`
+**Code:** `tes_runtime/legacy/game_calls_crime.cpp`, `plugin/script_runner.cpp`
 (`OpSetPCCrimeLevel`, `OpPayFine`, `OpGoToJail`), `plugin/object_tick.cpp`.
 Not yet confirmed in game.
 
@@ -5070,7 +5156,7 @@ blocks the skill forever, so it holds only when all of these are true:
 ### <a id="tes4-tables"></a>Every converted game with attributes (2026-10-02, unconfirmed in game)
 
 **Code:** `tes5_import/actors/attribute_tables.py`,
-`plugin/script_tables.cpp` (`AttributeGlobals`, `SkillCount`),
+`tes_runtime/legacy/script_tables.cpp` (`AttributeGlobals`, `SkillCount`),
 `plugin/game_calls_attributes.cpp` (`SyncAttributeGlobals`),
 `plugin/leveling.cpp` (`SettleAttributeGlobal`)
 

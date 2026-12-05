@@ -13,6 +13,7 @@ See: docs/commentary/tes4_export_morrowind.md#creatures
 
 import os
 import re
+import shutil
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from asset_convert.nif.timeline_morrowind import (chain, clip_range, groups,
                                                    text_keys)
 from asset_convert.nif.sse_nif import read_nif
 from asset_convert.sources import base_plugins
+from asset_convert.sources.hybrid_assets import is_hybrid
 from asset_convert.sources.morrowind_assets import resolve_mesh
 from core.worker_budget import worker_count
 from tes5_import.base.text_reader import parse_export_file
@@ -89,7 +91,7 @@ _BIPEDAL = 0x01
 _FOOTFALLS = {'left': 'Enum: Left', 'right': 'Enum: Right'}
 
 #: Group events that survive as Oblivion text keys; the bow's are Oblivion's bow-clip vocabulary.
-_EVENTS = {'hit': 'hit', 'attach': 'Attach', 'hold': 'Hold', 'release': 'Release'}
+_EVENTS = {'hit': 'hit', 'attach': 'Attach', 'detach': 'Detach', 'hold': 'Hold', 'release': 'Release'}
 
 #: The record line naming the source creature NIF.
 SOURCE_KEY = 'MorrowindModel'
@@ -407,6 +409,31 @@ def group_clips(kf_path, root_name: str, wanted, unless: str = '',
     return out
 
 
+def segment_clips(kf_path, root_name: str, group: str, stems: dict, markers: dict,
+                  fps: float = DEFAULT_FPS) -> dict:
+    """{stem: DecodedClip} for the segments of one multi-action group; `stems` maps segment -> stem.
+
+    Each clip is cut as a bipedal creature's would be; `markers` adds
+    {segment: {group event: clip event}} text keys beyond the shared ones.
+    See: docs/commentary/tes_runtime_guns.md#morrowind-thrown
+    """
+    anim = read_nif(str(kf_path))
+    found, cues = groups(text_keys(anim))
+    events, tracks = found.get(group, {}), _tracks(anim, root_name)
+    out = {}
+    for segment, stem in stems.items():
+        start, stop, _hit = _SEGMENTS[segment]
+        if not tracks or stop not in events or (start is not None and start not in events):
+            continue
+        clip_events = _segment_events(events, segment)
+        clip_events.update({name: events[key] for key, name in markers.get(segment, {}).items()
+                            if key in events})
+        span = clip_range(clip_events)
+        if span is not None:
+            out[stem] = _clip(stem, span, tracks, clip_events, cues, fps)
+    return out
+
+
 def split_creature(model_path, out_dir: str, body_name: str, base_anim=None,
                    fps: float = DEFAULT_FPS) -> list:
     """Write skeleton.nif, the body NIF and one .kf per clip; the stems written.
@@ -489,6 +516,26 @@ def source_dirs(rec_dir) -> set:
             for s in _sources(rec_dir)}
 
 
+def remove_stale_splits(rec_dir, meshes_root, live: set, log=print) -> int:
+    """Delete the split folders an earlier hybrid build left that no CREA in `live` names now; how many went.
+
+    A split folder sits beside its source model, `r/guar/` beside `r/guar.nif`.
+    See: docs/commentary/tes4_export_morrowind.md#hybrid-creatures
+    """
+    root = Path(meshes_root)
+    if not is_hybrid(rec_dir) or not root.is_dir():
+        return 0
+    gone = 0
+    for model in sorted(root.rglob('*.nif')):
+        folder = model.with_suffix('')
+        if folder.relative_to(root).as_posix().lower() not in live and (folder / SKELETON_NIF).is_file():
+            shutil.rmtree(folder)
+            gone += 1
+    if gone:
+        log(f'  Morrowind creatures: removed {gone} split folders no record names any more')
+    return gone
+
+
 def _up_to_date(model_path: Path, out_dir: str, base_anim) -> bool:
     """Whether the folder's skeleton postdates the source model, its animations and the code that writes the folder."""
     skeleton = os.path.join(out_dir, SKELETON_NIF)
@@ -529,6 +576,8 @@ def split_creatures(rec_dir, meshes_root, log=print, workers: int = None,
     running converter wrote a newer skeleton after the code was updated.
     """
     sources = _sources(rec_dir)
+    if names is None:
+        remove_stale_splits(rec_dir, meshes_root, {f.lower() for f, _b, _p in sources.values()}, log)
     if names is not None:
         wanted = {n.lower() for n in names}
         sources = {src: row for src, row in sources.items()

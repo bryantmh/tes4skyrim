@@ -270,17 +270,21 @@ x0.6 (TES4 max -> vanilla p90).
 
 `LNAM` (max cloud layers, vanilla is 29 / `0x1D`; 0 allocates none), `MNAM`
 (precipitation SPGD) and `NNAM` (visual effect RFCT) are `.SetRequired` in
-xEdit. NNAM stays NULL (82 of 84 vanilla weathers ship NULL). The SSE-only
+xEdit. NNAM is NULL unless the weather's precipitation model becomes its
+[visual effect](#precipitation-models) (82 of 84 vanilla weathers ship NULL). The SSE-only
 volumetric-lighting `HNAM` is omitted entirely — 0 of 84 records in the
 Skyrim.esm dump carry it (form version 40), so its absence is vanilla-legal.
 
 ### MNAM precipitation — NULL means a rainstorm with no rain
 
-Oblivion draws rain/snow through hardcoded `Sky\` meshes picked off the
-weather's classification bits; Skyrim draws them through the SPGD named in
-MNAM (18 of 84 vanilla weathers). So the classification is the authored
-source, mapped onto the vanilla Skyrim.esm particle systems
-(`_wthr_precipitation`):
+Oblivion draws a weather's precipitation from the particle NIF its own
+`Model.MODL` names (vanilla's rain and snow weathers name `Sky\RainLight.NIF`,
+`Sky\RainHeavy.NIF` and `Sky\Snow.NIF`); Skyrim draws rain and snow through
+the SPGD named in MNAM (18 of 84 vanilla weathers). A model of mesh particles,
+or no readable model, keeps the shader, chosen off the classification bits and
+mapped onto the vanilla Skyrim.esm particle systems (`_wthr_precipitation`);
+any other model is the weather's [visual effect](#precipitation-models) and
+writes MNAM NULL:
 
 | authored TES4 data | SPGD |
 |---|---|
@@ -292,6 +296,42 @@ source, mapped onto the vanilla Skyrim.esm particle systems
 ThunderFrequency is inverted in both games (255 = never), and the rainy bit
 only exists when DATA was authored, so frequency 0 there is authored
 "constant thunder", not a missing field.
+
+### <a id="precipitation-models"></a>Precipitation models become a camera-attached visual effect
+
+**Code:** `tes5_import/record_types/weather_effect.py`; borrowing in `tes4_export/morroblivion_weather.py`.
+
+Skyrim has the engine counterpart of Oblivion's camera-attached precipitation
+NIF: WTHR `NNAM` names an RFCT (Visual Effect) whose ARTO plays a particle NIF
+on the camera. Vanilla uses it three times, each an `Effects\FXCameraAttach*.nif`
+(Dragonborn's `DLC02VolcanicAshStorm01` pairs `FXCameraAttachBlowingFog` with
+its ash SPGD). That mesh has the same shape as an Oblivion precipitation model:
+an emitter node offset in front of the camera, a world-space `NiParticleSystem`
+and a box emitter. The converter writes, once per model:
+
+- ARTO: `MODL` = the model through `prefix_path`, `DNAM` 1 and OBND the whole
+  int16 range, as vanilla's `FXCameraAttachBlowingFogObject` writes;
+- RFCT: `DATA` = (ARTO, no shader, flags 6 = Attach to Camera | Inherit
+  Rotation), as all three vanilla weather effects write;
+- the WTHR: `NNAM` = the RFCT, `MNAM` NULL, and DATA bytes 15-16 (Visual
+  Effect Begin/End) = the authored precipitation fade in/out. Vanilla writes
+  0/0 there and the CK wiki leaves the fields undocumented; Oblivion applies
+  the precipitation fade to this same model, so the authored timing is carried.
+
+The rule reads the source NIF, not its name or the classification: a model
+holding `NiMeshParticleSystem` (Oblivion's and Nehrim's rain, raindrop meshes
+the converted billboards cannot draw as streaks) keeps the shader rain. The
+classification was the wrong indicator: Elsweyr Anequina's two sandstorms are
+classified Rainy and showed Skyrim rain instead of their dust; Morroblivion's
+three ash and blight storms are Cloudy and showed nothing; Nehrim's `Blizzard`
+(an FX barrier model) showed plain snow. Snow weathers now show Oblivion's own
+`Sky\Snow.NIF` flakes rather than `SnowParticlesMed`. The source NIF is found
+under the plugin's, its direct masters' and its hybrid owners' mesh trees.
+
+A hybrid export copies Morroblivion's weathers, so their models
+(`Morroblivion\Sky\Ashstorm.nif`, Oblivion's `Sky\` models) are borrowed into
+the [shared mod](tes4_export_morrowind.md#hybrid-shared-assets) with their
+textures, as their cloud textures are.
 
 ### IMSP / HDR tone mapping — the records differ, not just the fields
 

@@ -100,6 +100,22 @@ label when the mod ships plugins, and names the plugins to use instead
 (`source_registry.mod_plugins`). `python convert.py --list-mods` lists every
 mod with its plugins.
 
+### <a id="fallout3-data-dir"></a>🛑 Fallout 3 builds name the Fallout 3 Data folder
+
+The developer's configured `tes4DataPath` is the New Vegas install, a Tale of
+Two Wastelands install that ships its own `Fallout3.esm`. A bare
+`-f Fallout3.esm` converts that copy into `export/Fallout3.esm (Fallout New Vegas)/`
+and `output/Fallout3.esm (Fallout New Vegas)/`
+([same-named plugins](../commentary/asset_convert_mod_ingest.md#same-named-plugins)),
+and a stage that needs the export prints "No export directory". Fallout 3 itself
+always builds with:
+
+```bash
+python convert.py -f Fallout3.esm <stage> --data-dir "C:/Program Files (x86)/Steam/steamapps/common/Fallout 3 goty/Data"
+```
+
+The run's `Files:` line must read `Fallout 3 goty/Data -> export/Fallout3.esm`.
+
 ### <a id="plugin-source-resolution"></a>Where a plugin's binary comes from
 
 **Code:** `convert.py` `resolve_plugin_path`
@@ -236,7 +252,7 @@ Linux/Mac than on Windows.
 
 `conversion_config.json` is the only file the running application mutates: the
 GUI writes it whenever a setting changes (data paths, output directory, worker
-count, navmesh-cache toggle, collision winding, navmesh generator, LOD detail,
+count, navmesh-cache toggle, two-sided collision, navmesh generator, LOD detail,
 Morrowind source).
 It is therefore **gitignored** — committing it would ship one machine's paths to
 every user, and any updater that overwrote it would wipe the real ones.
@@ -585,7 +601,7 @@ TESConversion/
     worker_budget.py      # parallel worker count
     subprocess_flags.py   # POPEN_FLAGS, windows_cmd, run_streamed
     process_job.py        # Win32 Job Object containment
-    collision_options.py  # collision winding-repair toggle
+    collision_options.py  # two-sided collision toggle
     navmesh_options.py    # navmesh generator (--navmesh-generator), user pin folder (--navmesh-pins)
     plugin_masters.py     # master lists from binary headers
 

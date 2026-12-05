@@ -58,7 +58,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-from tools.live.game_bridge import Bridge
+from tools.live import test_instance
+from tools.live.game_bridge import PIPE_NAME, Bridge
 
 LOOKUP_BY_ID = 14617           # TESForm::LookupByID stable id
 #: TESObjectREFR vtable slot of Get3D(bool firstPerson).
@@ -67,6 +68,13 @@ NO_VALUE = -3.4028234663852886e+38
 STATES = {0: 'INACTIVE', 1: 'ANIMATING', 2: 'EASEIN', 3: 'EASEOUT',
           4: 'TRANSSOURCE', 5: 'TRANSDEST', 6: 'MORPHSOURCE'}
 CYCLES = {0: 'LOOP', 1: 'REVERSE', 2: 'CLAMP'}
+#: The bridge pipe: the live game's, or a test instance's after `--instance`.
+_PIPE = [PIPE_NAME]
+
+
+def _bridge() -> Bridge:
+    """A bridge to the game this run reads."""
+    return Bridge(_PIPE[0])
 
 
 class Live:
@@ -128,6 +136,11 @@ class Live:
     def av_flags(self, node):
         """NiAVObject flags (+0xF4); bit 0 is APP_CULLED (hidden)."""
         return struct.unpack('<I', self.rd(node + 0xF4, 4))[0]
+
+    def world(self, node):
+        """(world rotation 3x3 row-major, world translation) at +0x7C and +0xA0."""
+        d = self.rd(node + 0x7C, 0x30)
+        return struct.unpack_from('<9f', d, 0), struct.unpack_from('<3f', d, 0x24)
 
     def world_translate(self, node):
         return struct.unpack_from('<3f', self.rd(node + 0xA0, 12), 0)
@@ -215,7 +228,7 @@ def _fmt_rot(rot):
 
 
 def cmd_tree(a):
-    with Bridge() as b:
+    with _bridge() as b:
         L = Live(b)
         root = L.root_3d(int(a.ref, 16), a.first_person)
         for node, nm, depth, _ in L.walk(root, max_depth=a.depth):
@@ -226,9 +239,19 @@ def cmd_tree(a):
     return 0
 
 
+def _node_text(L, node, nm, world):
+    """One node's sample: its local transform, or with `world` its world position, +Y axis and hidden flag."""
+    if not world:
+        rot, tr, _sc = L.local(node)
+        return f"{nm}: t=({tr[0]:.2f},{tr[1]:.2f},{tr[2]:.2f}) {_fmt_rot(rot)}"
+    rot, tr = L.world(node)
+    return (f"{nm}: world=({tr[0]:.1f},{tr[1]:.1f},{tr[2]:.1f}) +Y=({rot[1]:.2f},{rot[4]:.2f},{rot[7]:.2f}) "
+            f"hidden={L.av_flags(node) & 1}")
+
+
 def cmd_nodes(a):
     names = [n.strip() for n in a.names.split(',') if n.strip()]
-    with Bridge() as b:
+    with _bridge() as b:
         L = Live(b)
         root = L.root_3d(int(a.ref, 16), a.first_person)
         found = L.find_nodes(root, names)
@@ -240,8 +263,7 @@ def cmd_nodes(a):
             for nm in names:
                 if nm not in found:
                     continue
-                rot, tr, sc = L.local(found[nm])
-                parts.append(f"{nm}: t=({tr[0]:.2f},{tr[1]:.2f},{tr[2]:.2f}) {_fmt_rot(rot)}")
+                parts.append(_node_text(L, found[nm], nm, a.world))
             print(f'[{i}] ' + ' | '.join(parts), flush=True)
             if i + 1 < a.samples:
                 time.sleep(a.interval)
@@ -249,7 +271,7 @@ def cmd_nodes(a):
 
 
 def cmd_sequences(a):
-    with Bridge() as b:
+    with _bridge() as b:
         L = Live(b)
         root = L.root_3d(int(a.ref, 16))
         mgr = L.manager(root)
@@ -303,7 +325,7 @@ def cmd_particles(a):
     runtime field, since NiPSysData's in-memory layout is not the file layout.
     """
     names = [n.strip() for n in a.names.split(',')] if a.names else None
-    with Bridge() as b:
+    with _bridge() as b:
         L = Live(b)
         root = L.root_3d(int(a.ref, 16))
         systems = []
@@ -423,7 +445,7 @@ def _find_seq(L, root, name):
 
 
 def cmd_set_cycle(a):
-    with Bridge() as b:
+    with _bridge() as b:
         L = Live(b)
         root = L.root_3d(int(a.ref, 16))
         i = _find_seq(L, root, a.sequence)
@@ -434,7 +456,7 @@ def cmd_set_cycle(a):
 
 
 def cmd_set_pose(a):
-    with Bridge() as b:
+    with _bridge() as b:
         L = Live(b)
         root = L.root_3d(int(a.ref, 16))
         i = _find_seq(L, root, a.sequence)
@@ -456,7 +478,7 @@ def cmd_set_pose(a):
 
 
 def cmd_sae(a):
-    with Bridge() as b:
+    with _bridge() as b:
         out = b.console(f'sae {a.event}', ref=int(a.ref, 16))
         print(out if out else '(accepted: empty reply)')
     return 0
@@ -482,10 +504,12 @@ def _sampled(s, samples, interval=0.25):
 def _parser():
     """The command-line parser."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--instance', type=int, help='read headless test instance N instead of the live game')
     sub = p.add_subparsers(dest='cmd', required=True)
     _ref_parser(sub, 'tree', cmd_tree, True).add_argument('--depth', type=int, default=4)
     s = _ref_parser(sub, 'nodes', cmd_nodes, True)
     s.add_argument('--names', required=True)
+    s.add_argument('--world', action='store_true', help='world position, +Y axis and hidden flag instead of locals')
     _sampled(s, 1, 0.4)
     s = _ref_parser(sub, 'sequences', cmd_sequences)
     s.add_argument('--blocks', action='store_true')
@@ -514,6 +538,9 @@ def _parser():
 def main(argv=None):
     """Run the subcommand named on the command line; its exit code."""
     a = _parser().parse_args(argv)
+    if a.instance:
+        test_instance.use_instance(a.instance)
+        _PIPE[0] = test_instance.PIPE
     return a.fn(a)
 
 

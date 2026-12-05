@@ -30,6 +30,17 @@ constexpr std::uint64_t kAnimSetDataParser = 32624;
 // returns 0 on success with *out holding a refcounted stream.
 constexpr std::uint64_t kResourceOpen = 69839;
 
+// The behavior database's packfile load from an opened stream (0xba7dd0 on
+// 1.6.1170, 0xae63f0 on 1.5.97, 0xb20ef0 on VR):
+//   Load(Stream** stream, const char* path, ...)
+// Every caller passes the file's path in rdx; the function itself ignores
+// it. Every call to it is a hook site (3 on AE, 2 on SE and VR). See
+// docs/commentary/tes_runtime_behavior_patches.md#engine-hook.
+constexpr std::uint64_t kHkxLoad = 63447;
+constexpr const char* kSigHkxLoad =
+    "40 56 57 41 54 41 56 41 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 60 "
+    "48 89 6C 24 68 4D 8B F9 49 8B F0 48 8B E9 8B 15 ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00";
+
 // Signature fallbacks, '|'-separated alternates tried in order. Each occurs
 // EXACTLY ONCE in .text of the build it was taken from and never in the
 // other: first the GOG 1.6.659 prologue, then Skyrim VR 1.4.15's

@@ -708,10 +708,14 @@ def _bind_blend(skin, skel_root, num_verts) -> tuple:
 
 
 def _skin_matrix(st) -> np.ndarray:
-    """A NiSkinData transform as a row-vector 4x4."""
+    """A NiSkinData transform as a row-vector 4x4, its scale included.
+
+    See: docs/commentary/asset_convert_armor.md#skin-bind-scale
+    """
     r = st.rotation
     out = np.eye(4, dtype=np.float64)
-    out[:3, :3] = [[r.m_11, r.m_12, r.m_13], [r.m_21, r.m_22, r.m_23], [r.m_31, r.m_32, r.m_33]]
+    out[:3, :3] = np.array([[r.m_11, r.m_12, r.m_13], [r.m_21, r.m_22, r.m_23],
+                            [r.m_31, r.m_32, r.m_33]]) * st.scale
     out[3, :3] = [st.translation.x, st.translation.y, st.translation.z]
     return out
 
@@ -1173,12 +1177,19 @@ def _morrowind_arm_fit():
     return morrowind_arm_fit
 
 
-def _reweight_morrowind_arms(skinned_geoms, skel_root, sk_skel, rig, body_part) -> None:
-    """Phase B2, morrowind_weights and morrowind_pauldron; `rig` is (female, weight). Imported late:
-    both import this module."""
-    from asset_convert.character.morrowind_weights import reweight_arms
+def _reweight_arms(skinned_geoms, skel_root, sk_skel, rig, source) -> None:
+    """Phase B2: the Skyrim skin's arm weights (arm_weights), then morrowind_pauldron for a Morrowind
+    piece. `rig` is (female, weight); `source` is (Morrowind?, source bone map, authored body part).
+    Imported late: both import this module.
+    See: docs/commentary/asset_convert_armor.md#forearm-skin-weights
+    """
+    from asset_convert.character.arm_weights import is_forearm, reweight_arms
     from asset_convert.character.morrowind_pauldron import fit_pauldron
-    reweight_arms(skinned_geoms, skel_root, sk_skel, *rig)
+    morrowind, src_map, body_part = source
+    if not morrowind:
+        reweight_arms(skinned_geoms, skel_root, sk_skel, rig, (is_forearm, src_map))
+        return
+    reweight_arms(skinned_geoms, skel_root, sk_skel, rig)
     fit_pauldron(skinned_geoms, skel_root, sk_skel, rig, body_part)
 
 
@@ -1222,8 +1233,7 @@ def retarget_skin_to_skyrim(data, src_path: str = '', prn_out: set | None = None
         _morrowind_arm_fit().seat_arms(skinned_geoms, skel_root, bind, (ob_skel, sk_skel),
                                        load_animation_deltas(ob_skel))
     _place_bones(skinned_geoms, bone_nodes, skel_root, sk_skel, src_map)
-    if morrowind:
-        _reweight_morrowind_arms(skinned_geoms, skel_root, sk_skel, (female, weight), authored_body_part)
+    _reweight_arms(skinned_geoms, skel_root, sk_skel, (female, weight), (morrowind, src_map, authored_body_part))
     frames = None if morrowind else _posed_source_frames(ob_skel, src_map)
     return _rebind(skinned_geoms, skel_root, (sk_skel, src_map), prn_out,
                    (authored_body_part, authored_allowed, frames))

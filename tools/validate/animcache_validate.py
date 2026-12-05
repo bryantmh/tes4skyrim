@@ -193,7 +193,12 @@ def compose_for_plugins(plugins, base_dir=None, write_dir=None,
     import tempfile
     from asset_convert.havok.animation_data import (
         FRAGMENT_DIR, VANILLA_SINGLEFILES, compose_singlefiles,
-        get_vanilla_singlefiles, read_fragments, write_composed)
+        get_vanilla_singlefiles, read_fragments, resolve_anim_tokens,
+        write_composed)
+    from asset_convert.havok.behavior_patch import (PATCH_DIR,
+                                                    patched_animation_names,
+                                                    read_patches)
+    from asset_convert.havok.humanoid_graph import vanilla_animation_names
     from asset_convert import paths
     from output_layout import plugin_out_root
     if base_dir:
@@ -205,10 +210,14 @@ def compose_for_plugins(plugins, base_dir=None, write_dir=None,
             find_skyrim_data(),
             os.path.join(str(paths.EXPORT), plugins[0], 'animdata_base'))
     root = out_root or str(paths.OUTPUT)
-    fragments = []
+    fragments, patches = [], []
     for plug in plugins:
-        fragments += read_fragments(os.path.join(
-            plugin_out_root(root, plug, paths.EXPORT), FRAGMENT_DIR))
+        plugin_root = plugin_out_root(root, plug, paths.EXPORT)
+        fragments += read_fragments(os.path.join(plugin_root, FRAGMENT_DIR))
+        patches += read_patches(os.path.join(plugin_root, PATCH_DIR))
+    work = tempfile.mkdtemp(prefix='animcache_names_')
+    fragments = resolve_anim_tokens(fragments, lambda key: patched_animation_names(
+        key, vanilla_animation_names(key, work), patches))
     out_dir = write_dir or tempfile.mkdtemp(prefix='animcache_')
     write_composed(compose_singlefiles(base, fragments), out_dir)
     print(f'composed {len(fragments)} fragment(s) from {plugins} -> {out_dir}')

@@ -23,6 +23,7 @@ from .common import (
 )
 from .sound import _SNDR_FOR_SOUN, get_soun_identity
 from .weather_falloutnv import NAM0_SLOTS, TES4_TIMES, to_four_times
+from .weather_effect import visual_effect
 
 
 _DEFAULT_IMGS = 0x00000161
@@ -923,6 +924,29 @@ def _wthr_fnam(rec: dict) -> bytes:
                        _WTHR_FOG_MAX, _WTHR_FOG_MAX)
 
 
+def _wthr_data(rec: dict, effect: int) -> bytes:
+    """The 19-byte TES5 DATA; a visual effect fades in and out on the precipitation's authored timing."""
+    precip = (get_int(rec, 'DATA.PrecipBeginFadeIn'), get_int(rec, 'DATA.PrecipEndFadeOut'))
+    return struct.pack(
+        '<B2xBBBBBBBBBBBBBBBB',
+        get_int(rec, 'DATA.WindSpeed'),
+        round(get_int(rec, 'DATA.TransDelta') * 125 / 255),
+        get_int(rec, 'DATA.SunGlare'),
+        get_int(rec, 'DATA.SunDamage'),
+        *precip,
+        get_int(rec, 'DATA.ThunderBeginFadeIn'),
+        get_int(rec, 'DATA.ThunderEndFadeOut'),
+        get_int(rec, 'DATA.ThunderFrequency'),
+        _wthr_flags(rec),
+        get_int(rec, 'DATA.LightningR'),
+        get_int(rec, 'DATA.LightningG'),
+        get_int(rec, 'DATA.LightningB'),
+        *(precip if effect else (0, 0)),
+        0,
+        0,
+    )
+
+
 def convert_WTHR(rec: dict, writer=None) -> tuple:
     """WTHR — Weather conversion.  Returns (wthr_bytes, [imgs_bytes, ...]).
 
@@ -959,8 +983,9 @@ def convert_WTHR(rec: dict, writer=None) -> tuple:
         'LNAM', max(_WTHR_LNAM_MIN, (max(used_layers) + 1) if used_layers
                     else _WTHR_LNAM_MIN))
 
-    subs += pack_formid_subrecord('MNAM', _wthr_precipitation(rec))
-    subs += pack_formid_subrecord('NNAM', 0)
+    effect = visual_effect(rec, writer)
+    subs += pack_formid_subrecord('MNAM', 0 if effect else _wthr_precipitation(rec))
+    subs += pack_formid_subrecord('NNAM', effect)
 
     subs += _wthr_cloud_arrays(rec, layer_plan)
 
@@ -968,27 +993,7 @@ def convert_WTHR(rec: dict, writer=None) -> tuple:
 
     subs += pack_subrecord('FNAM', _wthr_fnam(rec))
 
-    data = struct.pack(
-        '<B2xBBBBBBBBBBBBBBBB',
-        get_int(rec, 'DATA.WindSpeed'),
-        round(get_int(rec, 'DATA.TransDelta') * 125 / 255),
-        get_int(rec, 'DATA.SunGlare'),
-        get_int(rec, 'DATA.SunDamage'),
-        get_int(rec, 'DATA.PrecipBeginFadeIn'),
-        get_int(rec, 'DATA.PrecipEndFadeOut'),
-        get_int(rec, 'DATA.ThunderBeginFadeIn'),
-        get_int(rec, 'DATA.ThunderEndFadeOut'),
-        get_int(rec, 'DATA.ThunderFrequency'),
-        _wthr_flags(rec),
-        get_int(rec, 'DATA.LightningR'),
-        get_int(rec, 'DATA.LightningG'),
-        get_int(rec, 'DATA.LightningB'),
-        0,
-        0,
-        0,
-        0,
-    )
-    subs += pack_subrecord('DATA', data)
+    subs += pack_subrecord('DATA', _wthr_data(rec, effect))
 
     disabled = 0xFFFFFFFF
     for layer in used_layers:

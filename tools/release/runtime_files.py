@@ -6,8 +6,11 @@ generators that packaging needs.
 
 from pathlib import Path
 
+from core.runtime_paths import RUNTIME_NAME, SIDECAR_DIR
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
+#: The mod every runtime DLL ships in; its old name, so a reinstall replaces the DLLs LegacyRuntime replaced.
 MOD_NAME = "TESRuntime"
 
 SRC_DIR = REPO_ROOT / "tes_runtime"
@@ -17,10 +20,10 @@ DIST_DIR = SRC_DIR / "dist"
 
 PLUGINS = Path("SKSE") / "Plugins"
 
-#: MorrowindRuntime's dialogue window, composed only when a Morrowind install is registered.
+#: The Morrowind dialogue window, composed only when a Morrowind install is registered.
 DIALOGUE_MENU = Path("Interface") / "morrowind_dialogue.swf"
 
-#: MorrowindRuntime's persuasion and travel window, over either game's dialogue.
+#: The Morrowind persuasion and travel window, over either game's dialogue.
 PERSUASION_MENU = Path("Interface") / "morrowind_persuasion.swf"
 
 CREATURE_RUNTIME = ((DIST_DIR / "CreatureRuntime.dll", PLUGINS / "CreatureRuntime.dll"),)
@@ -34,14 +37,10 @@ HAVOK_WORLD_SIZE = (
 #: Mod name -> (required files, optional files), each file a (source, archive path) pair.
 MODS = {
     MOD_NAME: (
-        ((DIST_DIR / "TESRuntime.dll", PLUGINS / "TESRuntime.dll"),
-         (DIST_DIR / "ArchiveLoader.dll", PLUGINS / "ArchiveLoader.dll")),
-        (*CREATURE_RUNTIME,
-         (DIST_DIR / "FalloutRuntime.dll", PLUGINS / "FalloutRuntime.dll"),
-         *HAVOK_WORLD_SIZE,
-         (DIST_DIR / "MorrowindRuntime.dll", PLUGINS / "MorrowindRuntime.dll"),
-         (SRC_DIR / "morrowind" / "MorrowindRuntime.ini",
-          PLUGINS / "MorrowindRuntime" / "MorrowindRuntime.ini")),
+        ((DIST_DIR / f"{RUNTIME_NAME}.dll", PLUGINS / f"{RUNTIME_NAME}.dll"),
+         (DIST_DIR / "ArchiveLoader.dll", PLUGINS / "ArchiveLoader.dll"),
+         (SRC_DIR / "legacy" / f"{RUNTIME_NAME}.ini", Path(SIDECAR_DIR) / f"{RUNTIME_NAME}.ini")),
+        (*CREATURE_RUNTIME, *HAVOK_WORLD_SIZE),
     ),
     "CreatureRuntime": (CREATURE_RUNTIME, ()),
     "HavokWorldSize": (HAVOK_WORLD_SIZE, ()),

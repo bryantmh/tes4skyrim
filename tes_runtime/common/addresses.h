@@ -31,7 +31,9 @@ public:
     bool Load(std::uint32_t runtimeVersion);
     // On a pre-AE build (SE 1.5.97, VR 1.4.15), loads the generated table
     // for EXACTLY that runtime, keyed by AE id, so every AE id the plugin
-    // asks for resolves or stays absent. False on any other runtime.
+    // asks for resolves or stays absent. A second call adds its table to the
+    // first's (each part of LegacyRuntime has its own). False on any other
+    // runtime.
     bool LoadPreAe(std::uint32_t runtimeVersion, const PreAeTable* tables, std::size_t count);
     bool LoadFile(const std::string& path);
     std::uintptr_t Get(std::uint64_t id) const;

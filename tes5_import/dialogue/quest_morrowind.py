@@ -190,7 +190,7 @@ def as_record(quest: dict, formid: int) -> bytes:
     return pack_record('QUST', formid, 0, subs)
 
 
-def _owned_quests(masters: list) -> dict:
+def owned_quests(masters: list) -> dict:
     """`{lower journal id: (owner plugin, local FormID)}` from the masters'
     quest tables, the most-master owner winning."""
     owners = {}
@@ -240,7 +240,7 @@ def write_journal_quests(writer, side_dir: str, plugin_name: str,
     See: docs/plans/morrowind_object_scripts.md#cumulative-gather-must-go
     """
     quests = journal_quests(side_dir)
-    owners = _owned_quests(masters)
+    owners = owned_quests(masters)
     chains = None
     lines, written = [], 0
     for key in sorted(quests):

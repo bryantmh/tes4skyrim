@@ -17,6 +17,9 @@ namespace {
 // the -1 it is primed with survives only a probe that did not run.
 constexpr const char* kVerdictGlobal = "TestResult";
 
+// The environment variables naming this backend's cases and results (TES_MW_TEST_CASES, ...).
+constexpr const char* kEnvPrefix = "TES_MW_TEST_";
+
 TestConversation g_talk;
 bool g_held = false;
 std::vector<std::string> g_unportedBefore;
@@ -89,7 +92,7 @@ void AddConversation(test::TestBackend& b) {
 test::TestBackend Backend() {
     const GameHooks& h = Hooks();
     test::TestBackend b;
-    b.envPrefix = "TES_MW_TEST_";
+    b.envPrefix = kEnvPrefix;
     b.start = Start;
     b.run = RunAs;
     b.judge = Judge;
@@ -131,6 +134,7 @@ test::TestBackend Backend() {
 void SetTestConversation(const TestConversation& conversation) { g_talk = conversation; }
 
 void TickTestRunner(bool held) {
+    if (!test::TestCasesRequested(kEnvPrefix)) return;
     g_held = held;
     test::SetTestBackend(Backend());
     test::TickTestRunner();

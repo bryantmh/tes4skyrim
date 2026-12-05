@@ -32,7 +32,7 @@ from asset_convert.character.prn_skin import (BODY_PART_FALLBACK_PRN_BONE,
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                       collect_skin_info,
                                                       strip_body_skin_geometry)
-from asset_convert.character.wearable_plan import mesh_is_ammo, mesh_weapon_prn
+from asset_convert.character.wearable_plan import HELD_PRN, mesh_is_ammo, mesh_weapon_prn
 from asset_convert.character.skin_retarget import (dominant_body_part,
                                                    regen_skin_partition,
                                                    retarget_skin_to_skyrim)
@@ -286,13 +286,13 @@ def add_inv_marker(node, rot_x, rot_y, rot_z, zoom):
     node.extra_data_list[node.num_extra_data_list - 1] = marker
 
 
-def _seat_equipment(fade, prn_val, remapped):
-    """Add the inventory marker and attach transform this gear type needs."""
+def _seat_equipment(fade, prn_val, remapped, held=False):
+    """Add the inventory marker and attach transform this gear type needs; a `held` mesh keeps its frame."""
     if prn_val in _WEAPON_PRN_VALUES:
         add_inv_marker(fade, WEAPON_INV_MARKER_ROT_X,
                        WEAPON_INV_MARKER_ROT_Y, WEAPON_INV_MARKER_ROT_Z,
                        WEAPON_INV_MARKER_ZOOM)
-        if remapped != 'WeaponBow':
+        if remapped != 'WeaponBow' and not held:
             _apply_axe_flip(fade)
     elif prn_val in ('Torch', HELD_LIGHT_PRN):
         add_inv_marker(fade, TORCH_INV_MARKER_ROT_X, TORCH_INV_MARKER_ROT_Y,
@@ -326,8 +326,9 @@ def name_morrowind_shield(data) -> None:
 def convert_prn(root, fade, src_path):
     """Carry the authored Prn onto the new root, remapped to a Skyrim node.
 
-    A Morrowind weapon takes the Prn its WEAP record gives it, a carried
-    light `Shield Bone`; an AMMO model without one hangs on QUIVER, unseated.
+    A Morrowind weapon takes the Prn its WEAP record gives it (a thrown one
+    keeps Morrowind's frame, its clips hold it there), a carried light
+    `Shield Bone`; an AMMO model without one hangs on QUIVER, unseated.
     A torch shares the SHIELD node but never the shield's attach transform.
     See: docs/commentary/asset_convert_armor.md#shield-attachment
     See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
@@ -339,7 +340,7 @@ def convert_prn(root, fade, src_path):
             _add_prn(fade, 'QUIVER')
         return
     remapped = _remap_prn(prn_val, os.path.basename(src_path))
-    _seat_equipment(fade, prn_val, remapped)
+    _seat_equipment(fade, prn_val, remapped, _prn_value(root) is None and prn_val == HELD_PRN)
     _add_prn(fade, remapped)
 
 

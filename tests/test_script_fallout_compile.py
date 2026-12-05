@@ -4,6 +4,7 @@ import pytest
 from script_convert.converter import ScriptConverter
 from script_convert.cross_ref import CrossRefGraph
 from script_convert.emit import script as _S
+from script_convert.say_to_done import say_to_done_hooks
 from script_convert.tes4 import nodes as N
 from script_convert.tes4.lexer import tokenize
 from script_convert.tes4.parser import Mode, parse
@@ -80,3 +81,34 @@ def test_a_say_its_script_waits_on_asks_until_it_begins(converter):
     plain = converter.convert_standalone('T', body, 'Actor', 'T')
     assert 'TES4Polyfill.SayUntilBegun(Self, CG03BrotchSpeech)' in waits
     assert 'Self.Say(CG03BrotchSpeech)' in plain and 'SayUntilBegun' not in plain
+
+
+def test_a_topicless_say_to_done_hooks_topics_said_outside_its_script():
+    """LucasSimmsScript: a package's `sayTo player MS11LucasSimmsSayToPlayer` still runs his topic-less block.
+
+    See: docs/commentary/script_convert.md#saytodone
+    """
+    by_type = {'DIAL': [{'EditorID': 'HelloTopic', 'FormID': '0003DBCD'},
+                        {'EditorID': 'OwnTopic', 'FormID': '00000AAA'}],
+               'SCPT': [{'EditorID': 'LucasSimmsScript',
+                         'SCTX': 'scn LucasSimmsScript\nbegin SayToDone\nset talking to 0\nend\n'},
+                        {'EditorID': 'NamedOnly',
+                         'SCTX': 'scn NamedOnly\nbegin SayToDone OwnTopic\nset t to 0\nend\n'}]}
+    hooks = say_to_done_hooks(by_type, {'0003DBCD'})
+    assert hooks['0003DBCD'] == [('TES4_LucasSimmsScript', 'TES4_SayToDone')]
+    assert hooks['00000AAA'] == [('TES4_NamedOnly', 'TES4_SayToDone_owntopic')]
+
+
+def test_karma_reads_and_writes_the_global_or_the_rank(converter):
+    """RewardKarma (a loss too) and the player's karma use TES4Karma; another actor's, TES4KarmaRank scaled.
+
+    See: docs/commentary/tes_runtime_karma.md#scripts
+    """
+    body = ('scn T\nfloat k\nref who\nbegin GameMode\nRewardKarma 50\nplayer.RewardKarma -100\n'
+            'set k to player.GetAV Karma\nmodactorvalue karma -15\nset k to who.GetAV Karma\nend\n')
+    out = converter.convert_standalone('T', body, 'Actor', 'T')
+    assert 'GlobalVariable Property TES4Karma Auto' in out and 'Faction Property TES4KarmaRank Auto' in out
+    assert 'TES4Karma.Mod(50)' in out and 'TES4Karma.Mod(-100)' in out
+    assert 'k = TES4Karma.GetValue()' in out
+    assert 'TES4_Attributes.ModifyCustomSkill(Self, TES4KarmaRank, (-15) / 20.0)' in out
+    assert 'k = (TES4_Attributes.ReadCustomSkill(who, TES4KarmaRank) * 20.0 - 1000.0)' in out

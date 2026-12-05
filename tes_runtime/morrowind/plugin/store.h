@@ -99,7 +99,7 @@ struct StoreStats {
     std::size_t scripts = 0;
 };
 
-// Reads every sidecar under Data\SKSE\Plugins\MorrowindRuntime. Safe to call
+// Reads every sidecar under Data\SKSE\Plugins\LegacyRuntime. Safe to call
 // again; the previous contents are dropped first.
 StoreStats LoadStore();
 
@@ -123,10 +123,19 @@ std::string Unescape(const std::string& text);
 std::vector<std::unordered_map<std::string, std::string>> ParseExport(
     const std::string& text);
 
+// The old runtime folder whose per-plugin sidecars a build before
+// LegacyRuntime staged, read when `root` has no folder of the same name.
+// See: docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths
+constexpr const char* kOldSidecarRoot = "MorrowindRuntime";
+
 // The per-plugin subfolder names under `root`, which is where each plugin's
-// own dialogue and actor index live. A folder the loaded-check rejects is left
-// out.
+// own dialogue and actor index live, then (DEPRECATED) those only the
+// kOldSidecarRoot folder beside it has. A folder the loaded-check rejects is
+// left out.
 std::vector<std::string> SidecarPlugins(const std::string& root);
+
+// `plugin`'s folder from SidecarPlugins(root), with a trailing backslash.
+std::string PluginDir(const std::string& root, const std::string& plugin);
 
 // Whether the sidecar folder `plugin` under `root` belongs to a plugin in this
 // load order. With none set (the headless tests) every folder counts.

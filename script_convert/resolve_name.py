@@ -63,7 +63,7 @@ BARE_READINGS = {
 BARE_INERT = frozenset({
     'getisalerted', 'israining', 'menumode', 'istimepassing',
     'getcurrentaiprocedure', 'getcurrentaipackage',
-    'getiscurrentpackage', 'isidleplaying', 'getbookread', 'gettalkedtopc',
+    'getiscurrentpackage', 'isidleplaying', 'getbookread',
     'getcrimeknown', 'getstartingpos', 'getisplayerbirthsign',
     'hasbeenpickedup', 'getgameloaded', 'hasvariable', 'getownership',
     'isonguard', 'isindangerouswater', 'getarmorrating', 'isspelltarget',

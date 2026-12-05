@@ -14,9 +14,10 @@ import shutil
 from types import SimpleNamespace
 
 from asset_convert.havok.behavior_nodes import F_GLOBAL
+from asset_convert.havok.behavior_patch import patch_root
 from asset_convert.havok.gun_graph_falloutnv import GunGraphBuilder
-from asset_convert.havok.humanoid_graph import (THIRD_PERSON, HumanoidGraph,
-                                                load_vanilla, param_text,
+from asset_convert.havok.humanoid_graph import (TARGET_DIR, THIRD_PERSON,
+                                                HumanoidGraph, load_vanilla,
                                                 register_clips)
 from asset_convert.havok.npc_anim_morrowind import anim_layout
 
@@ -33,8 +34,8 @@ ENGINE_STOP = 'IdleStop'
 STOP_EVENT = 'TES3AnimStop'
 
 
-def patch_master(graph: HumanoidGraph, clips: list, out_path: str) -> list:
-    """Add the clip machine as a new root state and compile; the clip generators created."""
+def patch_master(graph: HumanoidGraph, clips: list, patch_dir: str) -> list:
+    """Add the clip machine as a new root state and write the patch; the clip generators created."""
     for name in [STOP_EVENT] + [c['event'] for c in clips]:
         graph.add_event(name)
     entries = SimpleNamespace(entries={c['stem']: c for c in clips})
@@ -48,12 +49,10 @@ def patch_master(graph: HumanoidGraph, clips: list, out_path: str) -> list:
     machine = builder.state_machine(MACHINE_NAME, states, wildcard_ref=wild)
     graph.splice(builder.render(machine))
     root = graph.find(ROOT_MACHINE, 'hkbStateMachine')
-    state_id = max(int(param_text(graph.obj(r), 'stateId'))
-                   for r in graph.ref_list(root, 'states')) + 1
-    graph.add_state(root, state_id, STATE_NAME, machine.ref)
+    state = graph.obj(graph.add_state(root, None, STATE_NAME, machine.ref))
     for event in (ENGINE_STOP, STOP_EVENT):
-        graph.add_transition(graph.state_of(root, state_id), event, 0)
-    graph.write(out_path)
+        graph.add_transition(state, event, 0)
+    graph.write(patch_dir)
     return builder.generators
 
 
@@ -66,34 +65,29 @@ def build_npc_graphs(manifest: dict, out_meshes_dir: str, work_dir: str,
     clips = manifest.get('clips') or []
     if not clips:
         return {}
-    char_out = os.path.join(out_meshes_dir, 'actors', 'character')
+    patch_dir = patch_root(out_meshes_dir)
     graph = load_vanilla(MASTER, work_dir, '0_master')
     if graph is None:
         raise FileNotFoundError(f'vanilla {MASTER} is not available')
-    generators = patch_master(
-        graph, clips, os.path.join(char_out, *MASTER.split('\\')))
+    generators = patch_master(graph, clips, patch_dir)
     animdata = register_clips({c['stem']: c for c in clips}, generators,
-                              char_out, work_dir)
+                              patch_dir, work_dir)
     log(f'  NPC animation graph: {len(generators)} clips in {MASTER}, '
         f'registered in {len(animdata)} projects')
     return {'animdata_append': animdata}
 
 
-def remove_npc_graphs(out_meshes_dir: str, log=print) -> None:
-    """Delete the clips and humanoid graph patch an earlier build shipped.
+def vanilla_targets() -> list:
+    """Every humanoid file (under meshes\\) the NPC animation patch may change."""
+    return [TARGET_DIR + rel for rel in [MASTER] + [rel for rel, _project in THIRD_PERSON]]
 
-    Only for a plugin without guns: the gun patch ships the same humanoid files.
+
+def remove_npc_graphs(out_meshes_dir: str, log=print) -> None:
+    """Delete the clips an earlier build shipped (its patches go with every rebuild's reset).
+
     The runtime table stays: the import stage writes it (npc_anim_table).
     """
-    char_out = os.path.join(out_meshes_dir, 'actors', 'character')
-    patched = [os.path.join(char_out, *rel.split('\\'))
-               for rel in [MASTER] + [rel for rel, _project in THIRD_PERSON]]
-    stale = [p for p in patched if os.path.isfile(p)]
-    for path in stale:
-        os.remove(path)
     clips = anim_layout(out_meshes_dir)['dir']
     if os.path.isdir(clips):
         shutil.rmtree(clips)
-        stale.append(clips)
-    if stale:
-        log(f'  Removed {len(stale)} stale NPC animation outputs (conversion is off)')
+        log('  Removed the stale NPC animation clips (conversion is off)')

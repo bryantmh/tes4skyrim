@@ -145,7 +145,8 @@ from asset_convert.character.skyrim_overrides import (
     WEAPON_INV_MARKER_ROT_Z,
     WEAPON_INV_MARKER_ZOOM,
 )
-from asset_convert.character.dismember_falloutnv import hide_dismember_caps, hide_pipboy_sleeves
+from asset_convert.character.dismember_falloutnv import (forearm_pipboy_sleeves, hide_dismember_caps,
+                                                         hide_pipboy_sleeves)
 from asset_convert.nif.mesh_scan_emit import record_scan_entry
 from asset_convert.collision.collision import (collision_owner,
                                                hoist_collision,
@@ -1116,13 +1117,19 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
     if has_skin and not creature:
         stats['skin_bones_capped'] = cap_skin_bones(
             data.roots, os.path.join(os.path.dirname(src_path), 'skeleton.nif'))
-    destripify_skin_partitions(data, stats)
+    _finish_partitions(data, stats)
     if not creature:
         finalise_inv_markers(data, stats, _has_skin)
 
     stats['tangents_injected'] = stats['properties_converted']
 
     return stats
+
+
+def _finish_partitions(data, stats) -> None:
+    """Last partition pass: strip partitions become triangles, then FO3/FNV full sleeves take the forearm slot."""
+    destripify_skin_partitions(data, stats)
+    stats['pipboy_sleeves_on_forearm'] = forearm_pipboy_sleeves(data)
 
 
 # ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@ TESRACT - the launcher, and TESRACT.exe's entry point.
 The window itself lives in `core/gui/`; this module only starts it, forwards
 to convert.py when asked for the headless path, or (inside TESRACT.exe) runs
 the module another TESRACT process asked for (`core.python_cmd`). It re-exports the step tables
-and the winding settings for callers that import `gui` directly.
+and the two-sided collision settings for callers that import `gui` directly.
 
 Usage:
   python gui.py          # open GUI
@@ -20,17 +20,16 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
 
-from core.collision_options import WINDING_FIX_DEFAULT_PLUGINS
 from core.gui.config import (
     GLOBAL_ACTIONS,
     STEPS,
-    WINDING_AUTO,
-    WINDING_MODES,
-    WINDING_OFF,
-    WINDING_ON,
+    TWO_SIDED_AUTO,
+    TWO_SIDED_MODES,
+    TWO_SIDED_OFF,
+    TWO_SIDED_ON,
     scan_converted,
     scan_plugins,
-    winding_enabled_for,
+    two_sided_enabled_for,
 )
 from core.gui.native import set_app_id
 from core.gui.splash import Splash
@@ -42,9 +41,8 @@ from core.subprocess_flags import ensure_std_handles
 #: Re-exported for callers that import `gui` directly.
 __all__ = [
     "GLOBAL_ACTIONS", "STEPS",
-    "WINDING_AUTO", "WINDING_FIX_DEFAULT_PLUGINS", "WINDING_MODES",
-    "WINDING_OFF", "WINDING_ON", "gui_main", "main",
-    "scan_converted", "scan_plugins", "winding_enabled_for",
+    "TWO_SIDED_AUTO", "TWO_SIDED_MODES", "TWO_SIDED_OFF", "TWO_SIDED_ON",
+    "gui_main", "main", "scan_converted", "scan_plugins", "two_sided_enabled_for",
 ]
 
 

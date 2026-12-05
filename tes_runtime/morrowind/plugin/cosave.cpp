@@ -17,26 +17,6 @@ namespace {
 constexpr UInt32 kRecordState = 'MWST';
 constexpr UInt32 kRecordVersion = 1;
 
-bool WriteRecord(SKSESerializationInterface* intfc, UInt32 type,
-                 UInt32 version, const std::string& body) {
-    return intfc->OpenRecord(type, version) &&
-           intfc->WriteRecordData(body.data(), static_cast<UInt32>(body.size()));
-}
-
-std::string ReadRecord(SKSESerializationInterface* intfc, UInt32 length) {
-    std::string body(length, '\0');
-    const UInt32 read = length ? intfc->ReadRecordData(body.data(), length) : 0;
-    body.resize(read);
-    return body;
-}
-
-void OnSave(SKSESerializationInterface* intfc) {
-    const std::string text = State().Serialize();
-    const bool ok = WriteRecord(intfc, kRecordState, kRecordVersion, text);
-    Log("cosave: saved %zu byte(s) of state -- %s", text.size(),
-        ok ? "ok" : "WRITE FAILED");
-}
-
 // Mark's cell or worldspace is saved as a runtime FormID, so it follows its
 // plugin to wherever the load order put it now, or is forgotten with it.
 void ResolveMark(SKSESerializationInterface* intfc) {
@@ -51,28 +31,7 @@ void ResolveMark(SKSESerializationInterface* intfc) {
     mark.place = 0;
 }
 
-void OnLoad(SKSESerializationInterface* intfc) {
-    UInt32 type = 0, version = 0, length = 0;
-    bool found = false;
-    while (intfc->GetNextRecordInfo(&type, &version, &length)) {
-        if (type != kRecordState || version > kRecordVersion) {
-            Log("cosave: skipped record %08X v%u (%u bytes)", type, version,
-                length);
-            continue;
-        }
-        const std::string text = ReadRecord(intfc, length);
-        const std::size_t taken = State().Deserialize(text);
-        ResolveMark(intfc);
-        Log("cosave: loaded %zu byte(s), %zu record(s) of state", text.size(),
-            taken);
-        found = true;
-    }
-    if (!found) {
-        State().Reset();
-        Log("cosave: this save carries no Morrowind state -- starting clean");
-    }
-    State().StartStartupScripts();
-}
+}  // namespace
 
 // A new game or a load about to happen: nothing from the last game survives.
 //
@@ -82,10 +41,6 @@ void OnLoad(SKSESerializationInterface* intfc) {
 // creature killed in one save could never raise `OnDeath` again in another,
 // which softlocked any quest that turns on killing it.
 // See: docs/commentary/morrowind_runtime.md#a-load-resets-the-instances
-void OnRevert(SKSESerializationInterface*) { RevertState(); }
-
-}  // namespace
-
 void RevertState() {
     State().Reset();
     ClearInstances();
@@ -95,17 +50,28 @@ void RevertState() {
     Log("cosave: state reverted");
 }
 
-void InstallCoSave(SKSESerializationInterface* serialization,
-                   PluginHandle plugin) {
-    if (!serialization) {
-        Log("cosave: NOT installed -- no serialization interface, so journal "
-            "and disposition will not survive a save");
-        return;
+void SaveState(SKSESerializationInterface* intfc) {
+    const std::string text = State().Serialize();
+    const bool ok = intfc->OpenRecord(kRecordState, kRecordVersion) &&
+                    intfc->WriteRecordData(text.data(), static_cast<UInt32>(text.size()));
+    Log("cosave: saved %zu byte(s) of state -- %s", text.size(), ok ? "ok" : "WRITE FAILED");
+}
+
+bool LoadStateRecord(SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
+                     const std::string& body) {
+    if (type != kRecordState || version > kRecordVersion) return false;
+    const std::size_t taken = State().Deserialize(body);
+    ResolveMark(intfc);
+    Log("cosave: loaded %zu byte(s), %zu record(s) of state", body.size(), taken);
+    return true;
+}
+
+void FinishStateLoad(bool found) {
+    if (!found) {
+        State().Reset();
+        Log("cosave: this save carries no Morrowind state -- starting clean");
     }
-    serialization->SetRevertCallback(plugin, OnRevert);
-    serialization->SetSaveCallback(plugin, OnSave);
-    serialization->SetLoadCallback(plugin, OnLoad);
-    Log("cosave: installed");
+    State().StartStartupScripts();
 }
 
 }  // namespace tesruntime::mw

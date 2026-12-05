@@ -115,28 +115,33 @@ def placements(export_dir: str, bindings: dict) -> list:
 _RIG = {}
 
 
-def _rig(skeleton_nif: str) -> dict:
+#: The generated Skyrim hkx rigs a Morrowind clip retargets onto: third person, first person.
+SKYRIM_RIGS = ('skeleton_hkx_skyrim_male.json', 'skeleton_hkx_skyrim_1stperson.json')
+
+
+def morrowind_rig(skeleton_nif: str, target: str = SKYRIM_RIGS[0]) -> dict:
     """Source and target skeletons, bone map and pose deltas, once per process.
 
     The pose deltas were mined against the T-posed bind skeleton, so that is
     the source's reference pose, not the animation rig's own rest.
     See: docs/commentary/asset_convert_animation.md#morrowind-npc-animation-files
     """
-    if skeleton_nif not in _RIG:
+    key = (skeleton_nif, target)
+    if key not in _RIG:
         src = Skeleton.from_nif(skeleton_nif)
         with open(SKEL_MORROWIND[False], encoding='utf-8') as handle:
             bind = json.load(handle)
         for name in set(bind) & set(src.index):
             src.world[src.index[name]] = np.array(bind[name], dtype=np.float64)
         generated = paths.REPO / 'asset_convert' / 'generated'
-        dst = Skeleton.from_hkx_json(str(generated / 'skeleton_hkx_skyrim_male.json'))
+        dst = Skeleton.from_hkx_json(str(generated / target))
         hkx_name = {n.lower(): n for n in dst.names}
-        _RIG[skeleton_nif] = {
+        _RIG[key] = {
             'src': src, 'dst': dst, 'dst_bones': dst.bones(),
             'bone_map': {s: hkx_name.get(d.lower(), d)
                          for s, d in OBLIVION_TO_SKYRIM_BONE_MAP.items()},
             'deltas': load_pose_deltas(str(generated / _POSE_DELTAS))}
-    return _RIG[skeleton_nif]
+    return _RIG[key]
 
 
 def anim_prefix() -> str:
@@ -147,7 +152,7 @@ def anim_prefix() -> str:
 def convert_one(kf_path: str, skeleton_nif: str, root_name: str, out_dir: str,
                 slug: str, prefix: str) -> list:
     """Retarget one animation file's idle groups to 64-bit hkx; a manifest entry per group."""
-    rig = _rig(skeleton_nif)
+    rig = morrowind_rig(skeleton_nif)
     entries = []
     clips = group_clips(kf_path, root_name, IDLE_GROUPS, LOCOMOTION_GROUP)
     for group, clip in clips.items():

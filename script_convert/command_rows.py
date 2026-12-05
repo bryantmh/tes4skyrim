@@ -14,6 +14,7 @@ from script_convert.constants import ACTOR_VALUE_MAP
 from script_convert.constants_falloutnv import (FALLOUT_COMMAND_ALIASES,
                                                 FALLOUT_COMMAND_ROWS,
                                                 FALLOUT_HANDLED_COMMANDS)
+from tes5_import.base.owned_records import TALKED_TO_PC_FACTION
 
 # --------------------------------------------------------------------------
 # The row type and its lookups
@@ -372,7 +373,9 @@ COMMAND_ROWS = {
     'getplayerhaslastriddenhorse': Cmd(note='{f} has no Skyrim equivalent', flags='bare_bool zero_arg'),
     'getrestrained': Cmd(note='GetRestrained', flags='zero_arg'),
     'getstartingpos': Cmd(note='{f}'),
-    'gettalkedtopc': Cmd(note='GetTalkedToPC', flags='cmp_bool zero_arg'),
+    #: See: docs/commentary/tes_runtime_dialogue.md#talked-to-the-player
+    'gettalkedtopc': Cmd(f'{{ref}}.IsInFaction({TALKED_TO_PC_FACTION})', ACTOR,
+                         self_type=(TALKED_TO_PC_FACTION, 'Faction'), flags='actor_only bare_bool cmp_bool zero_arg'),
     'gettalkedtopcp': Cmd(note='GetTalkedToPC'),
     'gettype': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     'getweaponskilltype': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),

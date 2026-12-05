@@ -10,15 +10,15 @@ See: docs/commentary/morrowind_runtime.md#npc-animation-files
 import math
 import os
 
-#: Where MorrowindRuntime reads a plugin's animation table, beside its sidecar folder.
-RUNTIME_DIR = os.path.join('SKSE', 'Plugins', 'MorrowindRuntime')
+from core.runtime_paths import SIDECAR_DIR
+
 RUNTIME_SUFFIX = '.anims.txt'
 
 
 def table_path(plugin_out: str, plugin_name: str) -> str:
     """The table's path for one plugin under its output folder."""
     stem = os.path.splitext(os.path.basename(plugin_name))[0]
-    return os.path.join(plugin_out, RUNTIME_DIR, stem + RUNTIME_SUFFIX)
+    return os.path.join(plugin_out, SIDECAR_DIR, stem + RUNTIME_SUFFIX)
 
 
 def placement_pose(rec: dict) -> str:

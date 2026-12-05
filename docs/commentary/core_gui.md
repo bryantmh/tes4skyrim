@@ -185,7 +185,11 @@ converted game) is a dropdown: a segmented row does not wrap and ran off the win
 
 A game card per data folder and per standalone added mod. Picking a Morrowind game asks for its mode
 (vanilla, Morroblivion, hybrid) before anything else; every Morrowind mod follows the root's mode, and
-changing it later offers to rebuild the Morroblivion patch. The plugin list shows each plugin's status
+changing it later offers to rebuild the Morroblivion patch. The same card asks whose animations the
+thrown weapons play (`morrowindThrowAnims`: New Vegas's, offered only when a registered install has them,
+or Morrowind's; [tes_runtime_guns.md](tes_runtime_guns.md#new-vegas-throw)); an install answered before
+the question existed is asked again, preselected. Changing it later drops the Creatures step's record
+(`version.forget_step`) for every plugin with thrown weapons, so they show as out of date. The plugin list shows each plugin's status
 from `version.upgrade_plan` (new, out of date, up to date). Every out-of-date plugin starts ticked; of the
 plugins never converted, only the folder's root plugin does (`games.roots`, below), so base-game DLCs and
 mods are the user's choice. A plugin no longer wanted is cleared (below) and stops being out of date.
@@ -199,6 +203,21 @@ overrides the steps.
 Mod archives (`.7z`, `.zip`, `.rar`) and folders are added by dropping them on the window or with the
 buttons beside the drop line; an installer with options asks which parts to use (`mods.ImportPick`).
 "From archives" filters the list to plugins that came from one.
+
+### <a id="loose-files"></a>Loose files in the Data folder are never read
+
+A game's Data folder mixes the loose files of the game and of every mod installed into it, so no loose
+file there can be traced to the plugin that owns it. On purpose, a Data-folder plugin converts from its
+own archives only (`bsa_extract.extract_assets_for_file`); the one exception is the loose `Music`
+folder, which goes to the folder's masterless plugin. A mod that ships loose files is added as a folder
+or archive instead, which gives every file an owner.
+
+The Choose screen says so in three places. The drop line under the list states it. A Data-folder plugin
+that is not official (`games.loose_risk`: not in `games.OFFICIAL`, not an added mod) reads "Data folder ·
+loose files not read" in the warning color. Pressing Convert with such a plugin ticked asks first:
+Convert anyway, Cancel, or Add mod folder. Many mods are a lone plugin with no files of their own, so
+this is a warning, not a block, and Convert anyway remembers those plugins (`looseOk` in
+`conversion_config.json`) so neither the label nor the question comes back for them.
 
 A plugin reads "Out of date" only when it owes a step it can and would run (`games._row`): owing only
 Scripts or SpeedTrees on a Morrowind-format plugin (that stage does not exist for it) is up to date. Before this, Morrowind.esm and Tamriel_Data.esm were ticked as
@@ -471,7 +490,19 @@ empty.
 ## <a id="load-order"></a>Step 4, Shared mods
 
 The mods built once for every converted game: SKSE runtime, body slot patch, start mod, quest journal
-stage text, masters, distant LOD and the Oblivion UI. Each is up to date while its stamp
+stage text, masters, distant LOD, and the optional extras: the Oblivion UI and
+[quest markers](morrowind_runtime.md#quest-markers). The quest marker mod is read back off disk: it is
+out of date while any Morrowind-format plugin it reads was converted after it was built, or while its
+plugin masters other plugins than the ticked ones and the masters they pull in. Its Plugins dialog is Distant LOD's plugin list
+(`loadorder.PluginOrder`, Slint `PluginOrder`): tick, reorder, All, None, Reset, Done, a master's
+dependents greyed while it is off, saved as `markerChoice` the way `lodChoice` is. It lists only plugins the Morrowind mode loads
+(`morrowind.mode_loads`: the compatibility patch in Morroblivion mode only, where it replaces Morrowind,
+Tribunal and Bloodmoon) that own a journal with a marker (`build_quest_markers.quest_plugins`). Working that out reads every
+plugin's dialogue, about 3 s, so the screen's background read does it once and keeps the answer for the
+session, keyed to the plugin and dialogue files' size and time; the dialog then opens in 0.3 s and
+closes in 0.1 s (measured in the GUI walk), where each had taken several seconds.
+A master left off the list, such as Tamriel_Data (three one-page `t_rules_*` journals, no marker), is
+still read and mastered when a ticked plugin needs it. Each is up to date while its stamp
 (`runner.global_is_current`) matches what it was built from. "Build ready" builds every included mod
 that is out of date, one after another, the journal patch last (in-process, `journal.build_journal_mod`).
 

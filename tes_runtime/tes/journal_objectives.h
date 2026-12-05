@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <cstdint>
+#include <string>
+
 #include "skse_abi.h"
 
 namespace tesruntime {
@@ -22,11 +25,14 @@ bool InstallJournal();
 // After DataLoaded: starts the poll on the game's main thread.
 void StartJournalTick();
 
-// SKSE serialization callbacks for the recorded objectives. A revert also
-// forgets which objectives have been seen, so the first poll after a load
-// takes the loaded save's objectives as already known instead of new.
+// The recorded objectives in the co-save: written, taken back from a record
+// (false for a record of another type, or a version this build does not
+// know), and forgotten. A revert also forgets which objectives have been
+// seen, so the first poll after a load takes the loaded save's objectives as
+// already known instead of new.
 void JournalSave(SKSESerializationInterface* intfc);
-void JournalLoad(SKSESerializationInterface* intfc);
-void JournalRevert(SKSESerializationInterface* intfc);
+bool JournalLoadRecord(SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
+                       const std::string& body);
+void JournalRevert();
 
 }  // namespace tesruntime

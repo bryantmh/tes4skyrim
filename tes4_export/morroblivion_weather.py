@@ -43,17 +43,20 @@ _DROPPED = ('FormID', 'Signature', 'SoundCount', 'Sound[')
 #: The texture and model lines of a copied weather or climate.
 TEXTURE_KEYS = ('CNAM.LowerCloudLayer', 'DNAM.UpperCloudLayer', 'FNAM.SunTexture', 'GNAM.GlareTexture')
 
+#: A copied weather's precipitation model, a particle NIF.
+MODEL_KEY = 'Model.MODL'
 
-def copy_weathers(out: dict, ctx, source_path: str, exports) -> list:
-    """Copy the weathers and climate into a masterless plugin's `out`; the texture paths they borrow.
+
+def copy_weathers(out: dict, ctx, source_path: str, exports) -> tuple:
+    """Copy the weathers and climate into a masterless plugin's `out`; (textures, precipitation models) they borrow.
 
     Regions naming a bare TES3 type and the worldspace's climate are pointed at the copies.
     """
     if ctx.master_names or ctx.index.lookup_editor_id(CLIMATE_EDID):
-        return []
+        return [], []
     found = _morroblivion_records(ctx.export_root, exports)
     if CLIMATE_EDID not in found:
-        return []
+        return [], []
     ini = _ini_sounds(ini_path(source_path))
     sounds = _own_editor_ids(out, 'SOUN')
     ids = {edid: ctx.derive('morroblivionweather:' + edid) for edid in found}
@@ -64,7 +67,8 @@ def copy_weathers(out: dict, ctx, source_path: str, exports) -> list:
     out.setdefault('CLMT', []).append((ids[CLIMATE_EDID], _climate_lines(found[CLIMATE_EDID], by_old)))
     _point_regions(out, ids)
     _point_world(out, ids[CLIMATE_EDID])
-    return sorted({rec[k] for rec in found.values() for k in TEXTURE_KEYS if rec.get(k)})
+    return (sorted({rec[k] for rec in found.values() for k in TEXTURE_KEYS if rec.get(k)}),
+            sorted({rec[MODEL_KEY] for rec in found.values() if rec.get(MODEL_KEY)}))
 
 
 def _morroblivion_records(export_root: str, exports) -> dict:

@@ -56,9 +56,32 @@ FALLOUT_AV_TO_TES5 = {
     67: 73, 68: 74, 69: 75, 70: 76, 71: 77,   # Variable06-10
 }
 
+#: GetHasNote in Skyrim's numbering (Fallout's 382), which a note's flag global answers.
+GET_HAS_NOTE = 381
+
+#: This run's {note FormID: the global that is 1 once the player has it}.
+_NOTE_FLAGS: dict = {}
+
+
+def has_note_global(edid: str) -> str:
+    """EditorID of the global that is 1 once the player has note `edid`."""
+    return f'TES4HasNote{edid}'
+
+
+def set_note_flags(flags: dict) -> None:
+    """Install this run's {note FormID: flag global}."""
+    _NOTE_FLAGS.clear()
+    _NOTE_FLAGS.update(flags)
+
+
+def note_flag(note_fid: int) -> int:
+    """The flag global of note `note_fid` this run, or 0."""
+    return _NOTE_FLAGS.get(note_fid, 0)
+
+
 #: Fallout Run On values: Subject, Target, Reference, Combat Target, Linked Ref.
 _RUN_ON_TARGET = 1
-_RUN_ON_REFERENCE = 2
+RUN_ON_REFERENCE = 2
 
 
 def fallout_ctda(raw: bytes) -> bytes:
@@ -107,6 +130,6 @@ def fallout_run_on(raw: bytes, remap) -> tuple:
     run_on, reference = struct.unpack_from('<II', raw, 20)
     if run_on == _RUN_ON_TARGET:
         return True, 0, 0
-    if run_on == _RUN_ON_REFERENCE:
+    if run_on == RUN_ON_REFERENCE:
         reference = remap(reference)
     return False, run_on, reference

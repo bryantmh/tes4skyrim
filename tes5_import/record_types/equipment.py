@@ -43,10 +43,13 @@ from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
 from .world_falloutnv import is_fallout_source
 from .item_ui_keywords import item_keywords
-from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, armor_rating, biped_addons,
+from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, arma_coverage_table, armor_rating, biped_addons,
                                   embedded_node_subs, first_addon_write, gun_speed, weapon_flags)
+from asset_convert.character.wearable_plan_falloutnv import uses_weight_slider
 from .race_falloutnv import SKYRIM_CHILD_RACES, child_wears
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
+from .thrown_morrowind import add_thrown_round, arrow_projectile
+from .thrown_morrowind import refine_anim_type as refine_thrown_anim_type
 from .projectile_falloutnv import (ammo_projectile, gun_sheathe_sounds,
                                    gun_sound_subs)
 from .common import (
@@ -181,7 +184,7 @@ def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int) -> int:
     is_clothing = (armor_type == 2)
     is_boot = ('boot' in (get_str(rec, 'Male.BipedModel.MODL', '')
                           or get_str(rec, 'Female.BipedModel.MODL', '')).lower())
-    for bit, extras in ARMA_BODY_COVERAGE_EXTRA.items():
+    for bit, extras in arma_coverage_table(ARMA_BODY_COVERAGE_EXTRA).items():
         if not arma_biped & (1 << bit):
             continue
         for extra_bit in extras:
@@ -441,7 +444,7 @@ def _weapon_anim_type(rec: dict, tes4_type: int, model: str) -> int:
     elif tes4_type == 0 and anim_type == 1:
         if 'dagger' in path.rsplit('/', 1)[-1]:
             anim_type = 2
-    return refine_fallout_anim_type(rec, anim_type)
+    return refine_thrown_anim_type(rec, refine_fallout_anim_type(rec, anim_type))
 
 
 def _weapon_model_and_sounds(rec: dict, writer, anim_type: int,
@@ -508,7 +511,7 @@ def _weapon_dnam(rec: dict, anim_type: int, speed: float, reach: float) -> bytes
 
 
 def convert_WEAP(rec: dict, writer=None) -> bytes:
-    """Convert WEAP; a thrown FO3/FNV weapon also adds its hidden round (add_thrown_ammo).
+    """Convert WEAP; a thrown weapon also adds its hidden round (add_thrown_ammo, add_thrown_round).
 
     TES5 order: EDID OBND FULL MODL EITM EAMT ETYP BIDS BAMT INAM WNAM SNAM XNAM
     NAM7 TNAM UNAM NAM9 NAM8 DATA DNAM CRDT VNAM. ETYP (the EQUP: which hand),
@@ -538,6 +541,7 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     subs += pack_subrecord('CRDT', bytes(24))
     subs += pack_subrecord('VNAM', struct.pack('<I', WEAPON_ANIM_VNAM.get(anim_type, 1)))
     add_thrown_ammo(rec, writer)
+    add_thrown_round(rec, writer)
     return pack_record('WEAP', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 
 
@@ -667,8 +671,8 @@ def _beast_arma_races(rec: dict) -> tuple:
 #: BOD2 bits of slots 32 and 49, the body and lower body.
 _BODY_SLOTS = (1 << 2) | (1 << 19)
 
-#: TES4 biped bits of the body, hand and foot slots, whose gear is weight-morphed; bit 5 is the foot.
-_TES4_BODY_BITS, _TES4_FOOT = 0b111100, 1 << 5
+#: TES4 biped bit of the foot slot.
+_TES4_FOOT = 1 << 5
 
 #: ARMA DNAM priority of body and lower-body armor. See: docs/commentary/asset_convert_armor.md#biped-slot-conversion
 _BODY_PRIORITY = 5
@@ -783,7 +787,7 @@ def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
     `beast_race` builds that race's armature (RNAM, vampire variant, skull-fitted meshes);
     `exclude_beast_races` drops the beast races from the default one's list, as vanilla does.
     `owner` (the owner ARMO's biped flags) marks a `BIPL` addon, named after its owner.
-    Only body, hand and foot gear is weight-morphed; boots get a footstep set.
+    Weight-slider gear is morphed; boots get a footstep set.
     """
     edid = get_str(rec, 'EditorID', '')
     suffix = '_' + beast_race.capitalize() + 'AA' if beast_race else '_AA'
@@ -795,7 +799,7 @@ def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
     subs += pack_formid_subrecord(
         'RNAM', ARMA_BEAST_RACES[beast_race][0] if beast_race else 0x00000019)
     tes4_biped = get_int(rec, 'BMDT.BipedFlags')
-    use_slider = bool(tes4_biped & _TES4_BODY_BITS)
+    use_slider = uses_weight_slider(rec)
     priority = arma_priority(tes5_biped)
     subs += _arma_dnam(use_slider, priority)
     subs += _arma_models(rec, beast_race, use_slider)
@@ -809,39 +813,6 @@ def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
 def convert_CLOT(rec: dict, writer=None) -> bytes:
     """CLOT → ARMO with armor type = Clothing."""
     return convert_ARMO(rec, is_clothing=True, writer=writer)
-
-
-def _build_arrow_proj(edid: str, model_path: str, speed: float, proj_fid: int) -> bytes:
-    """Build a minimal PROJ record for a converted arrow.
-
-    Order EDID OBND FULL MODL DATA NAM1 VNAM; DATA is 92 bytes whose offsets,
-    Arrow's BIT type 0x40 and the speed scaling are all in the offset map.
-    See: docs/reference/record_mapping.md#proj-data-layout
-    """
-    subs = b''
-    subs += pack_string_subrecord('EDID', edid + 'Projectile')
-    subs += pack_obnd()
-    subs += pack_string_subrecord('MODL', model_path)
-
-    tes5_speed = max(500.0, speed * 3600.0)
-
-    data = bytearray(92)
-    struct.pack_into('<H', data, 0, 0x00C0)          # Flags: CanBePickedUp|Supersonic
-    struct.pack_into('<H', data, 2, 0x40)            # Type: Arrow
-    struct.pack_into('<f', data, 4, 0.35)            # Gravity
-    struct.pack_into('<f', data, 8, tes5_speed)      # Speed
-    struct.pack_into('<f', data, 12, 60000.0)        # Range
-    struct.pack_into('<I', data, 40, 0x0003F2B4)     # Sound: WPNBowProjectileSD
-    struct.pack_into('<f', data, 48, 5.0)            # Fade Duration
-    struct.pack_into('<f', data, 52, 1.0)            # Impact Force
-    struct.pack_into('<f', data, 72, 0.5)            # Collision Radius
-    struct.pack_into('<f', data, 80, 0.25)           # Relaunch Interval
-    subs += pack_subrecord('DATA', bytes(data))
-    # NAM1 — muzzle flash model filename (empty)
-    subs += pack_string_subrecord('NAM1', '')
-    # VNAM — sound level (1 = normal)
-    subs += pack_subrecord('VNAM', struct.pack('<I', 1))
-    return pack_record('PROJ', proj_fid, 0, subs)
 
 
 def convert_AMMO(rec: dict, writer=None) -> bytes:
@@ -862,7 +833,7 @@ def convert_AMMO(rec: dict, writer=None) -> bytes:
         edid = get_str(rec, 'EditorID', '')
         proj_fid = writer.derive_formid('PROJ', get_formid(rec, 'FormID'))
         proj_model = prefix_path(model) if model else prefix_path('Weapons\\Iron\\Arrow.NIF')
-        proj_bytes = _build_arrow_proj(edid, proj_model, speed, proj_fid)
+        proj_bytes = arrow_projectile(edid, proj_model, speed, proj_fid)
         writer.add_record('PROJ', proj_bytes)
 
     # YNAM/ZNAM — pickup/putdown sounds (as vanilla arrows: ITMGenericWeaponUp/Down)

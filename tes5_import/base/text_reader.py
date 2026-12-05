@@ -354,7 +354,7 @@ def get_float(record: dict, key: str, default: float = 0.0) -> float:
 # at), while REFERENCES to 0x07/0x14 resolve to Skyrim.esm's real player.
 PLAYER_REF_FID = 0x14    # ACHR PlayerRef
 PLAYER_BASE_FID = 0x07   # NPC_ Player
-_ENGINE_FIXED_FORMIDS = frozenset({PLAYER_REF_FID, PLAYER_BASE_FID})
+ENGINE_FIXED_FORMIDS = frozenset({PLAYER_REF_FID, PLAYER_BASE_FID})
 
 
 # INJECTED FormIDs: raw TES4 FormID -> the id it must take in our own space.
@@ -393,17 +393,17 @@ def remap_formid(fid: int, offset: int = None,
     redirected into our own space instead of dangling in the master's.
 
     `is_own_id` marks a record's OWN FormID rather than a reference to another
-    record. Own ids skip the _ENGINE_FIXED_FORMIDS passthrough: that table
+    record. Own ids skip the ENGINE_FIXED_FORMIDS passthrough: that table
     exists so a REFERENCE to the player lands on Skyrim.esm's copy, but
     Oblivion.esm defines its own record at 0x07, and writing it unshifted makes
-    it an override of the real Player. See _ENGINE_FIXED_FORMIDS.
+    it an override of the real Player. See ENGINE_FIXED_FORMIDS.
     """
     if offset is None:
         offset = _formid_index_offset
     redirect = _injected_formids.get(fid)
     if redirect is not None:
         return redirect
-    if fid and offset and (is_own_id or fid not in _ENGINE_FIXED_FORMIDS):
+    if fid and offset and (is_own_id or fid not in ENGINE_FIXED_FORMIDS):
         high = (fid >> 24) & 0xFF
         return ((high + offset) << 24) | (fid & 0x00FFFFFF)
     return fid

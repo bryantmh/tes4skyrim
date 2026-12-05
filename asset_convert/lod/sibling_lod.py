@@ -259,8 +259,8 @@ def master_chain(name: str, export_root: Path, known: list[str]) -> set[str]:
     return seen
 
 
-def converted_plugins(out_root: Path) -> list[str]:
-    """Every plugin with a converted ESM in `out_root`, in name order.
+def converted_plugin_files(out_root: Path) -> dict:
+    """`{plugin name: its converted file}` for every plugin in `out_root`.
 
     A plugin converted on its own lives in a folder named after it
     (`output/Oblivion.esm/Oblivion.esm`); plugins beside it (a hybrid
@@ -272,18 +272,22 @@ def converted_plugins(out_root: Path) -> list[str]:
     else the pipeline drops at the root.
     """
     if not out_root.is_dir():
-        return []
-    names = []
+        return {}
+    files = {}
     for p in sorted(out_root.iterdir()):
         if not p.is_dir() or p.name in (LOD_DIR_NAME, MERGED_DIR_NAME):
             continue
-        if (p / p.name).is_file():
-            names.append(p.name)
-        for man in sorted(p.glob('*.manifest.json')):
-            plugin = man.name[:-len('.manifest.json')]
+        names = [p.name] + [man.name[:-len('.manifest.json')]
+                            for man in sorted(p.glob('*.manifest.json'))]
+        for plugin in names:
             if (p / plugin).is_file():
-                names.append(plugin)
-    return sorted(set(names), key=str.lower)
+                files.setdefault(plugin, p / plugin)
+    return files
+
+
+def converted_plugins(out_root: Path) -> list[str]:
+    """Every plugin with a converted ESM in `out_root`, in name order."""
+    return sorted(converted_plugin_files(out_root), key=str.lower)
 
 
 def plugins_txt_order() -> list[str]:

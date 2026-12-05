@@ -1,5 +1,6 @@
 """The Morrowind switches, with no toolkit: the mode every Morrowind plugin converts in, the
-Morroblivion compatibility patch that mode needs, and the menus every converted game shares.
+Morroblivion compatibility patch that mode needs, whose animations the thrown weapons play, and the
+menus every converted game shares.
 
 The export stage reads the mode from `conversion_config.json`. Morroblivion and the hybrid both
 need Morrowind_ob.esm converted first; Morroblivion also needs its compatibility patch, built
@@ -7,8 +8,9 @@ from the converted Morroblivion and the Morrowind Data Files.
 See: docs/commentary/tes4_export_morrowind.md#masters
 """
 
-import sys
-
+from asset_convert.havok.thrown_source import (THROW_ANIMS_KEY, THROW_MORROWIND, THROW_NEW_VEGAS,
+                                               has_thrown_weapons, new_vegas_archive)
+from asset_convert.sources import source_registry
 from asset_convert.ui.menu_art import (ICONS_MORROWIND, ICONS_OBLIVION, MENU_ICONS_KEY, MENU_STYLE_KEY,
                                        STYLE_MORROWIND, STYLE_SKYRIM, available, resolve)
 from core.chargen_source import CHARGEN_SOURCE_KEY, candidates, chosen_source
@@ -16,6 +18,7 @@ from core.python_cmd import python_cmd
 from core.gui.config import EXPORT_DIR, REPO_ROOT
 from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION,
                                           SOURCE_VANILLA, morroblivion_exports)
+from version import forget_step
 from tes4_export.morrowind_patch import PATCH_NAME, PATCH_SOURCES, patch_exists, source_dir, source_paths
 
 #: The modes in the order offered: (key, name, what it converts, what it needs).
@@ -55,8 +58,8 @@ def saved_mode(cfg: dict):
 
 
 def mode_asked(cfg: dict) -> bool:
-    """True once the mode question was answered here; a mode saved by the old GUI still asks, preselected."""
-    return bool(cfg.get(MODE_ASKED_KEY)) and saved_mode(cfg) is not None
+    """True once the mode and thrown-weapon questions were answered here; older answers ask, preselected."""
+    return bool(cfg.get(MODE_ASKED_KEY)) and saved_mode(cfg) is not None and saved_throw(cfg) is not None
 
 
 def mode_index(key) -> int:
@@ -84,11 +87,68 @@ def mode_skips(key, plugin: str) -> bool:
     return needs_patch(key) and plugin.lower() in {p.lower() for p in PATCH_SOURCES}
 
 
+def mode_loads(key, plugin: str) -> bool:
+    """Whether mode `key` loads `plugin`; the compatibility patch is Morroblivion mode's only."""
+    if plugin.lower() == PATCH_NAME.lower():
+        return needs_patch(key)
+    return not mode_skips(key, plugin)
+
+
 def mode_options() -> list:
     """Each mode as a ModeOpt row; a mode is usable once what it needs is converted."""
     converted = morroblivion_converted()
     return [{"key": k, "name": n, "lines": lines, "need": need, "ok": converted or not needs_morroblivion(k),
              "tag": "Recommended" if k == RECOMMENDED else ""} for k, n, lines, need in MODES]
+
+
+# ---------------------------------------------------------------------------
+#  Thrown weapons' animations
+# ---------------------------------------------------------------------------
+
+#: The thrown-weapon choices in the order offered: (config value, name, what it plays).
+THROWS = (
+    (THROW_NEW_VEGAS, "New Vegas",
+     "Darts, throwing stars and throwing knives use New Vegas's throwing-knife animations, in first and "
+     "third person, standing, moving and sneaking."),
+    (THROW_MORROWIND, "Morrowind",
+     "Darts, throwing stars and throwing knives use Morrowind's own throw."),
+)
+#: The step that converts the thrown weapons' animations, owed again when the choice changes.
+THROW_STEP = "creatures"
+
+
+def saved_throw(cfg: dict):
+    """The thrown-weapon choice the user made, or None when they have never been asked."""
+    value = str(cfg.get(THROW_ANIMS_KEY, "")).strip().lower()
+    return value if value in {t[0] for t in THROWS} else None
+
+
+def throw_index(cfg: dict) -> int:
+    """The choice's position in THROWS; unanswered, New Vegas when installed, else Morrowind."""
+    key = saved_throw(cfg) or (THROW_NEW_VEGAS if new_vegas_archive(str(EXPORT_DIR)) else THROW_MORROWIND)
+    return [t[0] for t in THROWS].index(key)
+
+
+def throw_options() -> list:
+    """Each thrown-weapon choice as a ModeOpt row; New Vegas's is usable once a New Vegas install is added."""
+    found = new_vegas_archive(str(EXPORT_DIR)) is not None
+    need = {THROW_NEW_VEGAS: ("Uses your Fallout: New Vegas install" if found else
+                              "Needs Fallout: New Vegas installed and added as a game"),
+            THROW_MORROWIND: "Needs nothing else"}
+    return [{"key": k, "name": n, "lines": lines, "need": need[k], "ok": found or k != THROW_NEW_VEGAS,
+             "tag": "Recommended" if k == THROW_NEW_VEGAS and found else ""} for k, n, lines in THROWS]
+
+
+def save_throw(session, index: int) -> int:
+    """Save the choice; when it changed, converted plugins with thrown weapons owe their creatures step
+    again. How many do."""
+    key = THROWS[index][0]
+    if saved_throw(session.cfg) == key:
+        return 0
+    session.save(THROW_ANIMS_KEY, key)
+    plugins = [p for p in source_registry.plugins(str(EXPORT_DIR))
+               if has_thrown_weapons(str(source_registry.record_dir(str(EXPORT_DIR), p)))]
+    return forget_step(THROW_STEP, plugins)
 
 
 def morroblivion_converted() -> bool:

@@ -6,7 +6,8 @@ of each of its variables as the save recorded them.  Answers "what state did
 the game actually leave this script in" without launching the game.
 
 SSE layout, measured on real saves (UESP documents the LE one): the string
-count is u32 and string references widen to u32 once it exceeds 0xFFFF;
+count is u32 and string references are u16 or u32 (a 62,872-string save used
+u32), so the narrow read is tried first and the wide one on failure;
 object ids (instances, ref variables) are u64 handles.  The tables between the
 instance list and the per-instance data do not match the documented LE layout,
 so each instance's data record is found by its id and checked against the
@@ -147,8 +148,12 @@ def dump(path, needle):
     cur = _Cursor(body, papyrus_offset(body, shot_end) + 2)
     count = cur.take('<I')
     strings = [cur.wstring() for _ in range(count)]
-    cur.wide = count > 0xFFFF
-    members = read_scripts(cur, strings)
+    table = cur.pos
+    try:
+        members = read_scripts(cur, strings)
+    except IndexError:
+        cur.pos, cur.wide = table, True
+        members = read_scripts(cur, strings)
     found = read_instances(cur, strings, needle, formid_array(body, shot_end))
     print(f'=== {os.path.basename(path)}: {len(found)} instance(s)')
     for sid, name, form in found:

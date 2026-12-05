@@ -78,4 +78,7 @@ std::vector<std::string> ChargenTopics();
 // actually contains them before standing in for that conversation.
 const char* ChargenActor();
 
+// The authored page indices of a journal, every sidecar's, ascending.
+std::vector<int> JournalPages(const std::string& quest);
+
 }  // namespace tesruntime::mw

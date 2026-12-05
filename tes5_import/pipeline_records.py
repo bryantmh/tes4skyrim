@@ -54,6 +54,7 @@ from .record_types.navm_falloutnv import join_authored_navmeshes
 from .record_types.world_falloutnv import is_fallout_source
 from .record_types.sound import convert_SOUN
 from .record_types.npc_markers_morrowind import flush_npc_markers
+from .record_types.thrown_morrowind import write_thrown_sidecar
 from .base.owned_records import (
     WELL_KNOWN_PROPERTIES,
 )
@@ -89,7 +90,11 @@ from .base.text_reader import (
 from .base.writer import PluginWriter, pack_group
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from output_layout import asset_cache_chain
+from output_layout import asset_cache_chain, assets_for
+from asset_convert.game_paths import borrowed_roots
+from core.plugin_masters import master_dirs
+from .record_types import weather_effect
+from .packages.own_copies import own_copy_records
 
 
 
@@ -119,7 +124,7 @@ _SEPARATE_TYPES = frozenset({'CELL', 'WRLD', 'DIAL', 'INFO', 'REFR', 'ACHR', 'AC
 #: Record types whose converter takes the plugin writer.
 _WRITER_TYPES = frozenset({'ARMO', 'CLOT', 'WEAP', 'AMMO', 'NPC_', 'CREA', 'BOOK',
                            'ENCH', 'SPEL', 'SGST', 'ALCH', 'INGR', 'HAIR', 'PROJ', 'IPCT',
-                           'IPDS', 'EXPL', 'ADDN', 'MUSC'})
+                           'IPDS', 'EXPL', 'ADDN', 'MUSC', 'NOTE'})
 
 
 def _record_climates(st) -> None:
@@ -133,10 +138,12 @@ def _record_climates(st) -> None:
 
 
 def _stage_runtime_sidecars(st, export_dir: str) -> None:
-    """The runtime DLLs' sidecars: FO3/FNV limbs and guns, Morrowind's tables,
+    """The runtime DLLs' sidecars: FO3/FNV limbs and guns, Morrowind's tables and thrown weapons,
     a TES4 source's character-sheet tables, and the chargen menus' table."""
     write_falloutnv_sidecars(st.by_type, st.writer, st.output_path)
-    staged = write_morrowind_sidecar(
+    staged = int(bool(write_thrown_sidecar(st.by_type.get('WEAP', []), os.path.dirname(st.output_path),
+                                           os.path.basename(st.output_path), st.writer)))
+    staged += write_morrowind_sidecar(
         export_dir, st.output_path, os.path.basename(st.output_path),
         writer=st.writer,
         master_index=getattr(st.ctx, 'master_index', None) if st.ctx else None)
@@ -144,7 +151,8 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
     if not tes3 and not is_fallout_source():
         staged += write_attribute_tables(st.by_type, st.writer, st.output_path)
     if tes3 or is_fallout_source():
-        staged += write_skill_table(st.by_type, st.writer, st.output_path, is_fallout_source())
+        staged += write_skill_table(st.by_type, st.writer, st.output_path, is_fallout_source(),
+                                    getattr(st.ctx, 'master_export', None))
     if not is_fallout_source():
         staged += write_chargen_table(st.chargen_plan, st.writer, st.output_path, export_dir)
         staged += write_stats_table(st.by_type, st.writer, st.output_path, export_dir)
@@ -221,27 +229,32 @@ def _convert_ltex(st, export_dir: str, phase_done, skip_types) -> None:
                 print(f"  ERROR converting LTEX '{get_str(rec, 'EditorID', '?')}': {e}")
                 st.errors += 1
 
+
+def _convert_wthr(st, export_dir: str) -> None:
+    """WTHR, creating its IMGS and its precipitation's visual effect."""
     from .record_types.weather import convert_WTHR
     wthr_records = st.by_type.get('WTHR', [])
-    if wthr_records:
-        print(f"  Converting {len(wthr_records)} WTHR records (with IMGS creation)...")
-        for rec in wthr_records:
-            try:
-                ov = st.ctx.build(rec, 'WTHR') if st.ctx else None
-                if ov is not None:
-                    if ov.record_bytes:
-                        st.writer.add_record('WTHR', ov.record_bytes)
-                        st.converted += 1
-                    continue
-                wthr_bytes, imgs_list = convert_WTHR(rec, st.writer)
-                for imgs_bytes in imgs_list:
-                    st.writer.add_record('IMGS', imgs_bytes)
-                st.writer.add_record('WTHR', wthr_bytes)
-                st.converted += 1
-            except Exception as e:
-                print(f"  ERROR converting WTHR '{get_str(rec, 'EditorID', '?')}': {e}")
-                st.errors += 1
-
+    if not wthr_records:
+        return
+    weather_effect.begin([assets_for(d) / 'meshes' for d in [export_dir] + master_dirs(export_dir)]
+                         + borrowed_roots('meshes'))
+    print(f"  Converting {len(wthr_records)} WTHR records (with IMGS creation)...")
+    for rec in wthr_records:
+        try:
+            ov = st.ctx.build(rec, 'WTHR') if st.ctx else None
+            if ov is not None:
+                if ov.record_bytes:
+                    st.writer.add_record('WTHR', ov.record_bytes)
+                    st.converted += 1
+                continue
+            wthr_bytes, imgs_list = convert_WTHR(rec, st.writer)
+            for imgs_bytes in imgs_list:
+                st.writer.add_record('IMGS', imgs_bytes)
+            st.writer.add_record('WTHR', wthr_bytes)
+            st.converted += 1
+        except Exception as e:
+            print(f"  ERROR converting WTHR '{get_str(rec, 'EditorID', '?')}': {e}")
+            st.errors += 1
 
 
 def _record_master_sndr(st, rec):
@@ -373,7 +386,7 @@ def _convert_pack(st, export_dir: str, phase_done, skip_types) -> None:
                         st.converted += 1
                     continue
                 _latch_pack(st, rec)
-                for _pack_bytes in convert_PACK_records(rec, st.pack_ctx):
+                for _pack_bytes in convert_PACK_records(rec, st.pack_ctx) + own_copy_records(rec, st.pack_ctx):
                     st.writer.add_record('PACK', _pack_bytes)
                 st.converted += 1
             except Exception as e:
@@ -388,6 +401,7 @@ def _phases23_records(st, export_dir: str, phase_done,
                       skip_types) -> None:
     """Phases 2-3: LTEX, SOUN, QUST and PACK, then the runtime sidecars (they list converted packages)."""
     _convert_ltex(st, export_dir, phase_done, skip_types)
+    _convert_wthr(st, export_dir)
     _convert_soun(st, export_dir, phase_done, skip_types)
     _convert_qust(st, export_dir, phase_done, skip_types)
     _write_package_hosts(st)

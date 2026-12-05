@@ -99,6 +99,15 @@ bool Active(void* seq) {
     return seq && At<std::uint32_t>(seq, kSeqState) != 0;
 }
 
+void StopAll(void* manager) {
+    if (!manager) return;
+    void** seqs = At<void**>(manager, kManagerSequences);
+    const std::uint16_t count = At<std::uint16_t>(manager, kManagerSequenceCount);
+    for (std::uint16_t i = 0; seqs && i < count; ++i) {
+        if (Active(seqs[i])) Stop(seqs[i]);
+    }
+}
+
 bool AnyPlaying(void* manager) {
     if (!manager) return false;
     void** seqs = At<void**>(manager, kManagerSequences);

@@ -53,7 +53,7 @@ MORROBLIVION_CREATURES = {
     'r\\bonelord.nif': '0BoneLord', 'r\\bonewalker.nif': '0BoneWalker',
     'r\\greatbonewalker.nif': '0BoneWalkerGreater',
     'r\\cavemudcrab.nif': '0MudCrab',
-    'r\\clannfear.nif': '0Clanfear', 'r\\clannfear_daddy.nif': '0Clanfear',
+    'r\\clannfear.nif': '0Clanfear', 'r\\clannfear_daddy.nif': '0Ogrim',
     'r\\cliffracer.nif': '0CliffRacer',
     'r\\cr_draugr.nif': 'fbmwBMCreatureDraugr',
     'r\\draugrlord.nif': 'fbmwBMCreatureDraugr',

@@ -1,6 +1,6 @@
 # FalloutRuntime: the gun shot
 
-**Code:** `tes_runtime/fallout/fire.cpp`, `tes_runtime/fallout/guns.cpp`,
+**Code:** `tes_runtime/legacy/fire.cpp`, `tes_runtime/legacy/guns.cpp`,
 `asset_convert/havok/gun_graph_falloutnv.py` (`fire_triggers`,
 `fire_machine`), `asset_convert/havok/gun_patch_falloutnv.py` (`patch_1hm`),
 `tes5_import/record_types/equipment_falloutnv.py` (`gun_profile`).
@@ -71,6 +71,21 @@ otherwise. FNV gun meshes carry that node at the barrel tip (the 10mm SMG:
 vanilla weapon meshes has one, so bows and crossbows are unchanged.
 Confirmed in game: the flash sits at the muzzle.
 
+## <a id="gun-projectile"></a>The gun's own projectile, not the ammo's
+
+`TESObjectWEAP::Fire` launches the ammo's projectile (`TESAmmo` +0x110,
+SKSE64 `AmmoSettings.projectile`); New Vegas names the projectile on the
+weapon (`DNAM.Projectile`) and the AMMO's is usually null. The importer
+points each AMMO at the projectile its guns fire most
+([projectiles](tes4_export_falloutnv.md#projectiles)), so a round several
+guns share fired the majority's: the Microfusion Cell feeds the laser rifle
+and the plasma rifle (`PlasmaProjectile`, 035EDA), and the plasma rifle
+fired the laser beam (screenshot 258). The guns sidecar now carries each
+gun's `projectile` (none for a thrown weapon, whose hidden round already
+holds its own), and `FireRound` puts it on the round for the length of the
+`Fire` call, under a lock, then puts the ammo's back. The launch happens
+inside that call (the thrown-round catch relies on the same).
+
 ## <a id="ammo-restriction"></a>Ammo restriction and reload key
 
 The gun sidecar carries each gun's ammo list (`NAM0` resolved through its
@@ -125,8 +140,13 @@ included) played the crossbow reload. The root now enters a second gun
 state, the attack machine started at Reload, on `reloadStart` and on
 `TES4GunReloadRequest` (hand type 13, magazine not full), and
 `gate_transitions` gives the vanilla `reloadStart` transitions
-`iRightHandType != 13`, since with a full magazine the gun transition
-declines and the unconditioned vanilla one would still fire.
+`iRightHandType < 13`, since with a full magazine the gun transition
+declines and the unconditioned vanilla one would still fire. The gate
+excludes every hand type from 13 up, not just 13: a gate only conditions a
+transition that has none, so a second gun hand type (Morrowind's thrown
+weapons, 14) patched on top would find these already conditioned and could
+not add itself ([behavior patches](tes_runtime_behavior_patches.md)). A
+sidecar gun may name its hand type (`"hand_type"`, default 13).
 
 The widening also wrote `\&\&` into every `!= 12` condition it touched
 (`re.sub` keeps an unknown `\&` escape literally), leaving the player's
@@ -160,6 +180,40 @@ console `fov` command does (GOG 0x32ed80): `PlayerCamera` (id 400802)
 (id 105655), plus the two cached defaults (ids 388785 / 388788), with the
 gun's FOV multiplier on the values saved at zoom start and restored at
 stop.
+
+## <a id="hand-type-write"></a>The hand type reaches the graph on every gun action
+
+**Symptom:** a gun shown in another weapon's pose (fists raised, crossbow
+hold, the gun off the hands) after drawing it or swapping to it.
+
+The engine does not write a new weapon's `iLeftHandType`/`iRightHandType`
+at the draw or the equip directly. `ActorProcess` 0x6e0070 (1.6.1170)
+computes both through `GetHandAnimType` (hooked, so 13), compares them with
+the cache at `MiddleHighProcess`+0x1f8, and on a change queues an action
+carrying the two variables (`0x70c9c0` -> `0x7c52b0`, the draw action 0x43
+sheathed, 0x51 drawn) behind a load task (`0x721760`, slot +0x1b8 -> +0x40).
+Only when that load reports progress does `0x6e0320` apply the queued
+variables and reset the cache to -1. Measured on the instance: a vanilla
+crossbow's change completes at once (cache -1, both types 12); a gun's stayed
+queued forever (cache 13, the graph keeping 0 or 12), on equip, on the
+draw and on a swap while drawn. Morrowind's darts (14) completed in the same
+game.
+
+The queue stalled on a broken animation set (next paragraph). Two fixes:
+
+- CreatureRuntime drops a fragment's animation sets for a project whose clip
+  data it leaves out ([fragments](../reference/tes_runtime_fragments.md#behavior-patches)).
+  An old `Fallout3.json` whose behavior patch was not installed kept its
+  hand-type-13 set naming clips no character registered; with it present the
+  New Vegas pistol's change never applied (swap from drawn fists: 0 of 3
+  correct), with it removed 3 of 3, and with the fix and the fragment back
+  3 of 3.
+- `fire.cpp`'s action hook calls `ApplyGunHand` (`guns.cpp`) before every
+  action of a gun holder reaches the engine: both hand types and the five
+  `iGun*` values on every graph of the actor. A normal draw after a crossbow
+  then gives the pistol's pose with nothing forced (types 13, first person
+  matches New Vegas's hold). It does not cover a swap while drawn, which
+  performs no action of the gun holder's; that path is the engine queue above.
 
 ## <a id="bow-drawn"></a>The button release: bBowDrawn (superseded)
 
@@ -392,8 +446,8 @@ names the projectile (`DNAM.Projectile`). So the import adds one hidden
 DATA names that projectile, its FormID derived from the weapon's own
 (`derive_formid('THROWN_AMMO', weapon)`), and the guns sidecar lists it as
 the weapon's only ammo with `thrown: 1` and no magazine. FalloutRuntime
-fires that round, hands it to Havok ([flight](#flight)) and takes one of the
-weapon from the thrower. A mine's projectile is a lobber with a proximity
+fires that round, hands a lobber's to Havok ([flight](#flight)) and takes one of
+the weapon from the thrower. A mine's projectile is a lobber with a proximity
 trigger; New Vegas's own trigger runs for it ([mines](#mines)).
 
 <a id="spend"></a>**The rest stay in hand.** The Papyrus `RemoveItem` worker
@@ -406,6 +460,126 @@ two left, the grenade still in hand, the throw clip played to its end
 (`TES4GunAttach`, `TES4GunAttackEnd`) with no draw. Throwing the last one
 empties the hand, as in New Vegas. Re-equipping after the worker's removal was
 tried and rejected: it played the equip clip mid-throw.
+
+**The thrown copy leaves the hand at the release.** `ShowHeld` culls the held
+model at the shot and shows it again on `TES4GunAttach` or a draw. It used to
+cull the `WEAPON` node itself, which never showed: the engine clears that
+node's hidden flag again within half a second in both views (measured: the
+bit written through the bridge read back 0 every 0.5 s), so the thrown weapon
+stayed in the hand. The node's children (the attached model) keep the flag
+(read back 1 for 4 s), so those are what is culled, on both skeletons.
+
+### <a id="one-press"></a>One press fires once
+
+The runtime swallows a gun holder's `ActionRightAttack`, so the engine never writes an attack state, and
+while the button is held it performs the action again (measured with `attack_button.py`, 0.15 s press:
+two `ActionRightAttack` per press). Each one became `TES4GunFire`; the third-person thrown graph took the
+second as a queued attack and threw again once the first ended (Morrowind darts: 8 spent for 4 presses).
+`Hold` in `fire.cpp` lets a press fire once: a later attack action counts only after the press's
+`ActionRightRelease`, or after `TES4GunAttackEnd` (an NPC may never send a release). An automatic gun
+keeps firing through `iGunAuto`, which never needed repeated presses.
+
+### <a id="morrowind-thrown"></a>Morrowind thrown weapons ride the same path
+
+**Code:** `asset_convert/havok/thrown_morrowind.py`, `creature_split_morrowind.segment_clips`.
+
+A Morrowind dart or throwing star (WPDT type 11) is a gun to FalloutRuntime
+with its own hand type, 14, so its graph patch and New Vegas's (13) fill
+different slots of the same humanoid files and both apply
+([behavior patches](tes_runtime_behavior_patches.md)). Morrowind holds a
+thrown weapon as a one-handed one (OpenMW's `1t` groups fall back to `1h`;
+`xbase_anim.kf` has no `1t` group), so its clips are the four New Vegas's
+thrown class (`1gt`) plays: `aim` from `Idle1h`, and `equip`, `unequip` and
+`attackthrow` from the ThrowWeapon group's segments, cut as a bipedal
+creature's are. The throw's `Shoot Release` key (0.333 s into the 0.867 s
+throw on `xbase_anim.kf`, after the 0.2 s `Shoot Max Attack` hold) is the
+fire frame, `Shoot Follow Attach` the next dart in hand, `Equip Attach` and
+`Unequip Detach` the draw and sheathe. Both views exist in Morrowind
+(`xbase_anim.kf`, `xbase_anim.1st.kf`). Damage is Skyrim's: the hidden round
+carries none, so a throw deals the weapon's own damage through the Archery
+scaling a crossbow-type weapon gets.
+
+The thrown weapon is held as Morrowind holds it. Morrowind animates its
+`Weapon Bone` (under the right hand) through the throw, pointing the
+weapon's long axis (+Y) up at rest, back over the shoulder at the wind-up and
+exactly forward at `Shoot Release`. The thrown clips map that bone onto
+Skyrim's `Weapon` bone, which the retarget copies verbatim (as New Vegas's
+gun bone, [asset_convert_falloutnv.md](asset_convert_falloutnv.md#weapon-bone-verbatim)),
+and the thrown mesh keeps Morrowind's frame (no sword seating flip,
+[asset_convert_armor.md](asset_convert_armor.md#morrowind-weapons)). Without
+the bone mapped (the animation map had none), Skyrim's `Weapon` bone stayed at
+its rest and the dart was held point-up like a sword hilt for the whole throw.
+Measured: the weapon axis matches Morrowind's within 0.0 degrees over the whole
+throw in both views offline, and in game at the release hold it is
+(-0.98, -0.18, 0.0), the player's own forward at heading 260.
+
+The record side (`tes5_import/record_types/thrown_morrowind.py`): the WEAP
+becomes a Crossbow (Archery, BothHands, crossbow sounds); `add_thrown_round`
+adds a PROJ (`derive_formid('THROWN_PROJ', weapon)`) and the shared hidden AMMO
+(`add_hidden_round`, the same `THROWN_AMMO` site as New Vegas's). The PROJ is
+built by `arrow_projectile`, the builder every converted arrow uses, with the
+weapon's own model and WPDT speed, so a dart flies exactly as a Morrowind arrow
+does. It drops Can Be Picked Up: a picked-up projectile gives its AMMO, which
+here is the hidden round, not the dart. The plugin's `<plugin>.guns.json`
+lists each thrown weapon as class `1gt`, attack `attackthrow`, `hand_type` 14,
+`thrown` 1 and `flight` 0. Morrowind lets the throw's speed grow with how long
+the attack is held (`fThrownWeaponMinSpeed`..`MaxSpeed`, OpenMW
+`weaponanimation.cpp`); Skyrim's crossbow has no charge, so the speed is fixed.
+
+<a id="morrowind-first-person"></a>**First person is retargeted from the camera.** Morrowind's first-person
+rig (`base_anim.1st.nif`) carries a `Camera` node under `Bip01 Head`, and OpenMW follows that node's
+POSITION only (`camera.cpp`: `getNode("Camera")`, else `Head`); the view's direction is the player's.
+Skyrim's first-person view is `Camera1st [Cam1]`, a child of `NPC Root`. The third-person retarget maps
+`Bip01` onto `NPC Root`, so the first-person clips turned the camera with Morrowind's body: measured
+offline (`thrown_morrowind` clips, largest `Camera1st` turn from rest) 87.5 degrees in `1gtaim` and
+`1gtattackthrow`, 90 in `1gtequip`/`1gtunequip`; in game the view faced a wall 60-90 degrees off the
+player's heading and only a forearm showed. The first-person view now leaves `Bip01` unmapped (the root
+stays at rest, and the camera with it), shifts the whole source each frame so `Camera` keeps its
+reference position (`retarget_clip(camera=...)`), and bends both arms with New Vegas's two-bone IK
+anchored camera to camera (`FIRST_PERSON_ARMS`). Measured on the same four clips: camera turn 0.0, hand
+error against Morrowind's camera-relative hand positions 0.0-0.4 (right) and 0.0-1.5 (left) units, down
+from 9.2-14.7 and 8.0-11.5.
+
+<a id="new-vegas-throw"></a>**New Vegas's throw, when New Vegas is installed.** **Code:**
+`asset_convert/havok/thrown_source.py`, `thrown_morrowind._new_vegas_sections`. `morrowindThrowAnims` in
+conversion_config.json (`newvegas` or `morrowind`, asked in the GUI with the Morrowind mode; unset means
+New Vegas when found) picks New Vegas's thrown class instead of Morrowind's ThrowWeapon. The clips come
+from the first registered install whose archive holds `characters\_male\1gtattackthrow8.kf`, the throwing
+knife's throw (`WeapNVThrowingKnife`, AttackAnim 162); every file is read from that one archive, so two
+games' clips never mix, and nothing of Bethesda's ships with the converter. The class's other throws
+(`attackthrow`..`attackthrow7` are grenades, dynamite, hatchet and spear) are left out and the knife's is
+stored as `attackthrow`, the attack the record side writes, so the sidecar is the same for both sources.
+The clip plan is New Vegas's own for a knife-like gun (`convert_gun_view`): aim, equip, unequip, holster,
+sneak, the class's fast and turning locomotion, and the base `mt` walk as its stand-in. Fallout 3 was
+looked at and left out: its thrown clips (`attackthrow`, `3`, `5`) are all grenade throws, and a knife is
+not thrown like a grenade.
+
+The weapon sits in the fist where Morrowind holds it. New Vegas pinches its knife by the blade's point,
+pommel up, and its throw leads with that point; Morrowind holds a dart by its tail, tip out of the top of
+the fist. `morrowind_grip` measures Morrowind's held weapon (`Weapon Bone`, its attach node in OpenMW's
+`weapontype.cpp`) in a fist frame (knuckles' mean; index to pinky; wrist to knuckles) at the ready pose of
+its first-person rig, the one with four fingers, and `new_vegas_hold` seats it on the `Weapon` bone in
+the Skyrim fist of each view's retargeted, gripped aim (`hold_track`). Measured on the converted clips: in
+both views' aim, and through first person's equip, the dart sits in the fist 0.00 units and 0.0 degrees
+from Morrowind's grip. During the throw New Vegas turns its weapon in the fingers (31 degrees in first
+person, 56 in third, against the aim), so the dart turns with it, and at New Vegas's release it points
+back, as Morrowind's own dart does in its wind-up; the projectile then flies point first.
+
+Two dead ends, both measured against the headless New Vegas (`fallout_instance`): a fixed half turn that
+put the dart's tip on the knife's far end held the dart in the wrong place, because the knife's frame was
+read with its model's `##Throwingkinfe` rest transform, which New Vegas never shows: the aim and equip
+clips key that node (priority 0) to near identity, and with it the offline replay lands exactly on the
+game's screenshot (55 degree first-person FOV, 69.5 horizontal at 16:9). Matching Morrowind's release
+angle instead held it 3.9 degrees off the knife in third person and 20.8 in first.
+
+The fingers are the knife's own. New Vegas's thrown class aim (`1gtaim`) is the grenade hold, fingers
+spread; each weapon lays its DNAM Grip Animation (byte 13; the knife's is 230, `HandGrip1`, the hatchet's
+231, the spear's 232) over the class clips as a separate sequence, and the engine plays whichever track
+has the higher controlled-block priority. `1gthandgrip1.kf` keys the right hand's fingers at 56 over the
+aim's 30 (third person) or 45 (first); the throw's own fingers are 60, so they win during the throw.
+Without it the dart sat in an open hand in first person (measured in game). `lay_over` replays that rule
+on every clip, by the priorities `kf_decode` now keeps per track. Converted New Vegas guns do not apply
+their grips yet: the exporter does not write DNAM byte 13, and a class's clips are shared by all its guns.
 
 ### <a id="grenade-fuse"></a>The fuse: Skyrim's grenade has no timer of its own
 
@@ -458,6 +632,12 @@ launch to explosion), with a vanilla apple model too, and with a collision layer
    Havok units, the grenade dropped almost straight down;
 3. every tick, the round's position (+0x54) is copied from its model, so the explosion and the mine
    check are where the body is.
+
+Only a lobber flies this way: the sidecar's `flight` is 1 when the weapon's PROJ is a lobber
+(`is_lobber`), and an older sidecar without the key keeps the old rule (every thrown round). Skyrim's
+missile and arrow projectiles move and hit on their own, so New Vegas's throwing knife, spear and
+hatchet (FNV PROJ type 1, missile) and Morrowind's darts keep the engine's own flight and impact
+damage. The Havok flight was built and measured for grenades and mines only.
 
 Measured (FalloutNV.esm, QASmoke, normal speed): the frag grenade flew about 800 units, bounced off a
 wall, rolled and settled on the floor, and exploded there at 2.6 s, killing a paralyzed raider beside it

@@ -1,7 +1,7 @@
 @echo off
-REM Build every runtime DLL into dist\: TESRuntime, ArchiveLoader, CreatureRuntime,
-REM FalloutRuntime, HavokWorldSize and MorrowindRuntime. Each project also
-REM builds alone with its own build.bat.
+REM Build every runtime DLL into dist\: LegacyRuntime, ArchiveLoader,
+REM CreatureRuntime and HavokWorldSize. Each project also builds alone with its
+REM own build.bat.
 REM
 REM A failed project does not stop the others; the exit code is 1 when any
 REM failed, and the failures are listed at the end.
@@ -12,7 +12,7 @@ if errorlevel 1 exit /b 1
 if not exist "%~dp0dist" mkdir "%~dp0dist"
 
 set FAILED=
-for %%P in (tes archive_loader creature fallout havok_world_size morrowind) do (
+for %%P in (legacy archive_loader creature havok_world_size) do (
     echo.
     echo [build] ==== %%P ====
     call "%~dp0%%P\build.bat"

@@ -683,12 +683,12 @@ def _info_vmad(rec: dict, reveal_props, service_menu: str, xref,
 _CTDA_LESS = 0x80
 
 
-def in_dialogue_gate() -> bytes:
-    """`IsInDialogueWithPlayer == 1`: the line plays only when talked to.
+def in_dialogue_gate(talked: float = 1.0) -> bytes:
+    """`IsInDialogueWithPlayer == talked`: 1 = only when talked to (a greeting), 0 = never then (a hello bark).
 
     See: docs/commentary/tes5_import_dialogue.md#problem-1-greeting-lines-are
     """
-    return pack_subrecord('CTDA', build_ctda(FUNC_IS_IN_DIALOGUE_WITH_PLAYER, comp_value=1.0))
+    return pack_subrecord('CTDA', build_ctda(FUNC_IS_IN_DIALOGUE_WITH_PLAYER, comp_value=talked))
 
 
 def no_rumors_gate(dial_rec: dict) -> bytes:

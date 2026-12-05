@@ -92,7 +92,7 @@ see the `oblivion-to-skyrim-dialog` skill.
 
 #### <a id="proj-data-layout"></a>PROJ DATA (92 bytes) offset map
 
-Per `wbDefinitionsTES5.pas`; built by `equipment._build_arrow_proj`, values
+Per `wbDefinitionsTES5.pas`; built by `thrown_morrowind.arrow_projectile`, values
 matched to vanilla `ArrowIronProjectile` (0x0003BE11). Subrecord order is
 `EDID OBND FULL MODL DATA NAM1 VNAM`.
 

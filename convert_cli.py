@@ -5,7 +5,7 @@ Split out of convert.py.  Nothing here runs a phase.
 
 import argparse
 
-from core.collision_options import WINDING_FIX_DEFAULT_PLUGINS
+from core.collision_options import TWO_SIDED_DEFAULT_PLUGINS
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
 from tes4_export import text_encoding
 from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID,
@@ -231,9 +231,9 @@ def _add_mod_args(parser) -> None:
 
 
 def _add_mesh_args(parser) -> None:
-    """Mesh-stage options: subfolder filter, collision winding, parallax.
+    """Mesh-stage options: subfolder filter, two-sided collision, parallax.
 
-    Winding is tri-state: unspecified defers to the per-plugin default in
+    Two-sided collision is tri-state: unspecified defers to the per-plugin default in
     collision_options.  Parallax is opt-in because a correct parallax shape
     renders wrong under vanilla SSE.
     """
@@ -242,20 +242,16 @@ def _add_mesh_args(parser) -> None:
                              "under meshes/ (e.g. architecture tr/l). Default: all.")
     parser.add_argument("--skip-hair", action="store_true",
                         help="Skip the hair baking pass after mesh conversion.")
-    winding = parser.add_mutually_exclusive_group()
-    winding.add_argument("--collision-winding-fix", dest="collision_winding_fix",
-                         action="store_true", default=None,
-                         help="Also INFER collision winding from adjacency, "
-                              "enclosed volume and the render mesh, on top of "
-                              "the always-on authored-normal repair. Guesses, "
-                              "so it can invert correct geometry -- only for "
-                              "plugins whose exporter destroyed the normals. "
-                              "Default: on only for "
-                              + ", ".join(sorted(WINDING_FIX_DEFAULT_PLUGINS)))
-    winding.add_argument("--no-collision-winding-fix", dest="collision_winding_fix",
-                         action="store_false", default=None,
-                         help="Disable the inferred winding steps (the "
-                              "authored-normal repair still runs).")
+    two_sided = parser.add_mutually_exclusive_group()
+    two_sided.add_argument("--two-sided-collision", dest="two_sided_collision",
+                           action="store_true", default=None,
+                           help="Build mesh collision two-sided: every triangle "
+                                "written both ways, welding NONE, as FNV and "
+                                "Oblivion collide mesh triangles. Default: on only for "
+                                + ", ".join(sorted(TWO_SIDED_DEFAULT_PLUGINS)))
+    two_sided.add_argument("--no-two-sided-collision", dest="two_sided_collision",
+                           action="store_false", default=None,
+                           help="Build mesh collision one-sided, as the source wound it.")
     parser.add_argument("--parallax", action="store_true",
                         help="Carry Oblivion's parallax across as Skyrim "
                              "height maps. REQUIRES Community Shaders or ENB "

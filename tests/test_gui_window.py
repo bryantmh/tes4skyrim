@@ -58,19 +58,22 @@ def test_no_interface_callback_returns_a_value():
 
 
 def test_a_finished_lod_rescan_never_reopens_a_closed_dialog():
-    """Reset rescans on a worker; pressing Done before it ends must not bring the dialog back."""
+    """Reset rescans on a worker; pressing Done before it ends, or opening another list, must not show it."""
     from types import SimpleNamespace
 
     from core.gui.loadorder_view import LoadOrderView
 
     painted = []
+    lod, markers = SimpleNamespace(dialog="lod"), SimpleNamespace(dialog="markers")
     view = SimpleNamespace(ctx=SimpleNamespace(ui=SimpleNamespace(dialog="")), edit="old",
                            _paint_lod=lambda: painted.append(True))
-    LoadOrderView._reset_read(view, "new")
+    LoadOrderView._reset_read(view, lod)
     assert (view.ctx.ui.dialog, view.edit, painted) == ("", "old", [])
-    view.ctx.ui.dialog = "lod"
-    LoadOrderView._reset_read(view, "new")
-    assert (view.edit, painted) == ("new", [True])
+    view.ctx.ui.dialog = "markers"
+    LoadOrderView._reset_read(view, lod)
+    assert (view.edit, painted) == ("old", [])
+    LoadOrderView._reset_read(view, markers)
+    assert (view.edit, painted) == (markers, [True])
 
 
 def test_a_plugin_unticked_in_the_lod_dialog_stays_unticked_when_reread(monkeypatch):
@@ -92,6 +95,37 @@ def test_a_plugin_unticked_in_the_lod_dialog_stays_unticked_when_reread(monkeypa
     sel = session.selection
     launched = Session(cfg={"lodChoice": {"order": sel.lod_order, "off": sel.lod_off, "force": True}})
     assert loadorder.LodPick(launched).checked() == ["Oblivion.esm", "New.esp"] and launched.selection.lod_force
+
+
+def test_only_morroblivion_mode_loads_the_compatibility_patch_in_place_of_morrowinds_masters():
+    """The patch is no plugin of the vanilla or hybrid game; in Morroblivion mode it replaces Morrowind's masters."""
+    from core.gui.morrowind import PATCH_NAME, mode_loads
+
+    assert [mode_loads(mode, PATCH_NAME) for mode in ("vanilla", "hybrid", "morroblivion")] == [False, False, True]
+    assert [mode_loads(mode, "Tribunal.esm") for mode in ("vanilla", "hybrid", "morroblivion")] == [True, True, False]
+    assert mode_loads("hybrid", "TR_Mainland.esm") and mode_loads("morroblivion", "TR_Mainland.esm")
+
+
+def test_quest_markers_choose_plugins_as_lod_does(monkeypatch):
+    """Unticking a master greys out its dependents; Done builds only the rest, and the choice survives a launch."""
+    from core.gui import loadorder
+
+    names = ["Morrowind.esm", "Tribunal.esm", "Arktwend_English.esm"]
+    monkeypatch.setattr(loadorder, "tes3_plugin_files",
+                        lambda out: [(n, None, None) for n in names + ["Tamriel_Data.esm"]])
+    monkeypatch.setattr(loadorder, "quest_plugins", lambda out, plugins: [n for n in plugins if n in names])
+    monkeypatch.setattr(loadorder, "create_lod_order", lambda plugins, export: list(plugins))
+    monkeypatch.setattr(loadorder, "_dependents", lambda n: {"Morrowind.esm": {"Tribunal.esm"}})
+    monkeypatch.setattr(loadorder, "masters_first", lambda plugins, masters_of: list(plugins))
+    session = Session(cfg={})
+    pick = loadorder.MarkerPick(session)
+    pick.toggle_plugin(0, False)
+    assert pick.plugin_rows() == [("Morrowind.esm", False, True), ("Tribunal.esm", False, False),
+                                  ("Arktwend_English.esm", True, True)]
+    assert pick.confirm(session) == "" and session.selection.marker_plugins == ["Arktwend_English.esm"]
+    sel = session.selection
+    launched = Session(cfg={"markerChoice": {"order": sel.marker_order, "off": sel.marker_off}})
+    assert loadorder.MarkerPick(launched).checked() == ["Arktwend_English.esm"]
 
 
 def _lod_view(rows, plugin_status):
@@ -326,7 +360,7 @@ def test_plugins_owing_the_same_steps_share_one_process():
     session = Session(cfg={})
     groups = runner.group_plugins(session, {"A.esp": ["scripts", "export"], "B.esp": ["export", "scripts"],
                                             "C.esp": ["meshes"], "D.esp": []})
-    assert [(plugins, steps) for plugins, steps, _winding in groups] == [
+    assert [(plugins, steps) for plugins, steps, _two_sided in groups] == [
         (["A.esp", "B.esp"], ["export", "scripts"]), (["C.esp"], ["meshes"])]
 
 

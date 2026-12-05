@@ -25,7 +25,13 @@ constexpr std::size_t kBipedEntries = 42;
 constexpr std::size_t kBipedFirst = 0x10;
 constexpr std::size_t kBipedStride = 0x78;
 constexpr std::size_t kEntryItem = 0x00;
+constexpr std::size_t kEntryAddon = 0x08;
 constexpr std::size_t kEntryObject = 0x20;
+
+// The body slots an armature can be placed in (the placement loops over 32),
+// and how far into the placement its armature slot test is searched for.
+constexpr std::size_t kBodySlots = 32;
+constexpr std::size_t kPlaceScan = 0x400;
 
 // NiAVObject / NiNode fields: VR's NiAVObject is larger, so its flags and a
 // node's children sit further on (read off each build's own code: the bit-0
@@ -37,8 +43,15 @@ constexpr std::size_t kChildCountSe = 0x122, kChildCountVr = 0x14a;
 constexpr std::uint32_t kNodeHidden = 1;
 constexpr int kMaxDepth = 8;
 
-// TESObjectARMO's BGSBipedObjectForm, the `this` of the slot test hooked below.
+// TESObjectARMO's BGSBipedObjectForm, the `this` of the slot test hooked below,
+// and the slot mask it holds (SKSE BGSBipedObjectForm::Data::parts).
+constexpr std::uint8_t kFormTypeArmor = 0x1a;
 constexpr std::size_t kArmoBipedObject = 0x1b0;
+constexpr std::size_t kBipedObjectSlots = 0x08;
+
+// TESObjectARMA's BGSBipedObjectForm and its draw priorities (a byte per sex).
+constexpr std::size_t kArmaBipedObject = 0x30;
+constexpr std::size_t kArmaPriority = 0x40;
 
 // The one call in the addon placement (Biped 15677, 0x213210 on 1.6.1170) that
 // asks whether the ARMO itself claims the slot an addon fills: on "no" the
@@ -52,11 +65,13 @@ constexpr std::size_t kAddonSlotCallOffset = 4;
 using UpdateFn = void (*)(void* biped, float scale, bool reset);
 using AttachFn = std::uintptr_t (*)(void* biped, void* model, void* part, int slot);
 using HasSlotFn = bool (*)(void* bipedObject, int slot);
+using PlaceFn = void (*)(void* biped, void* armo, void* arma, void* model, void* skin);
 using AsNodeFn = void* (*)(void* self);
 
 UpdateFn g_origUpdate = nullptr;
 AttachFn g_origAttach = nullptr;
 HasSlotFn g_origHasSlot = nullptr;
+PlaceFn g_origPlace = nullptr;
 std::size_t g_flags = kFlagsSe, g_children = kChildrenSe, g_childCount = kChildCountSe;
 
 struct PendingForm {
@@ -99,6 +114,53 @@ bool HasSlotHook(void* bipedObject, int slot) {
 
 void* Entry(void* biped, std::size_t slot) {
     return static_cast<char*>(biped) + kBipedFirst + slot * kBipedStride;
+}
+
+// Whether `form` is an ARMO that claims `slot` itself (not through an addon).
+bool OwnsSlot(void* form, std::size_t slot) {
+    return form && At<std::uint8_t>(form, kFormType) == kFormTypeArmor &&
+           (At<std::uint32_t>(form, kArmoBipedObject + kBipedObjectSlots) >> slot & 1u);
+}
+
+// The biped and ARMO the engine is placing on this thread, for ArmaSlotHook.
+thread_local void* t_placeBiped = nullptr;
+thread_local void* t_placeArmo = nullptr;
+
+// Biped::PlaceAddon (id 15677): records which biped and ARMO it places for the
+// armature slot test below.
+void PlaceHook(void* biped, void* armo, void* arma, void* model, void* skin) {
+    void* const biped0 = t_placeBiped;
+    void* const armo0 = t_placeArmo;
+    t_placeBiped = biped;
+    t_placeArmo = armo;
+    g_origPlace(biped, armo, arma, model, skin);
+    t_placeBiped = biped0;
+    t_placeArmo = armo0;
+}
+
+// Whether armature `held` draws at least as high as `incoming` for both sexes
+// (TESObjectARMA priorities: a byte per sex at +0x40, read so by the placement).
+bool Outranks(void* held, void* incoming) {
+    return held && At<std::uint8_t>(held, kArmaPriority) >= At<std::uint8_t>(incoming, kArmaPriority) &&
+           At<std::uint8_t>(held, kArmaPriority + 1) >= At<std::uint8_t>(incoming, kArmaPriority + 1);
+}
+
+// The placement's per-slot test of the armature. The engine compares priorities
+// only against an entry holding a bare armature (coverage); an entry an ARMO
+// holds by its own slot it overwrites whatever the priorities, so whichever went
+// on last won (power armor's forearm coverage took slot 34 from the Pip-Boy, its
+// left gauntlet took 33 from a glove). As in New Vegas a worn piece keeps its own
+// slot over an outfit's addon or coverage that does not outrank it: such a slot
+// reads as not the armature's, so the engine leaves the entry alone.
+bool ArmaSlotHook(void* bipedObject, int slot) {
+    const bool has = g_origHasSlot(bipedObject, slot);
+    if (!has || !t_placeBiped || slot < 0 || static_cast<std::size_t>(slot) >= kBodySlots) return has;
+    const std::size_t s = static_cast<std::size_t>(slot);
+    void* entry = Entry(t_placeBiped, s);
+    void* held = At<void*>(entry, kEntryItem);
+    void* incoming = static_cast<char*>(bipedObject) - kArmaBipedObject;
+    return !(held && held != t_placeArmo && OwnsSlot(held, s) && !OwnsSlot(t_placeArmo, s) &&
+             Outranks(At<void*>(entry, kEntryAddon), incoming));
 }
 
 bool WearsPipBoy(void* biped) {
@@ -157,15 +219,54 @@ std::uintptr_t AttachHook(void* biped, void* model, void* part, int slot) {
     return r;
 }
 
-bool InstallAddonSlots() {
+// The placement's first `lea rcx, [reg+0x30]` (the armature's slot form)
+// followed by a call to the slot test: the per-slot armature test (1.6.1170
+// 0x213437, 1.5.97 0x1c6de6, VR 0x1d728c, 1.6.659 0x1d3d57, 1.7.104 0x218d07).
+std::uintptr_t FindArmaSlotCall(std::uintptr_t place, std::uintptr_t hasSlot) {
+    const auto* code = reinterpret_cast<const std::uint8_t*>(place);
+    for (std::size_t i = 0; i + 9 < kPlaceScan; ++i) {
+        if ((code[i] & 0xfe) != 0x48 || code[i + 1] != 0x8d || (code[i + 2] & 0xf8) != 0x48 ||
+            code[i + 3] != 0x30 || code[i + 4] != 0xe8) continue;
+        const std::uintptr_t call = place + i + 4;
+        if (call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1) == hasSlot) return call;
+    }
+    return 0;
+}
+
+// The placement's ARMO slot test call, found by its bytes; it also names the
+// slot test itself (g_origHasSlot). 0 when this build lacks it.
+std::uintptr_t FindAddonSlotCall() {
     const std::uintptr_t match = ScanSignature(kAddonSlotCall);
-    if (!match) {
+    if (!match) return 0;
+    const std::uintptr_t call = match + kAddonSlotCallOffset;
+    g_origHasSlot = reinterpret_cast<HasSlotFn>(call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1));
+    return call;
+}
+
+bool InstallAddonSlots() {
+    const std::uintptr_t call = FindAddonSlotCall();
+    if (!call) {
         Log("armor: the addon slot test is not in this build; addon slots not installed");
         return false;
     }
-    const std::uintptr_t call = match + kAddonSlotCallOffset;
-    g_origHasSlot = reinterpret_cast<HasSlotFn>(call + 5 + *reinterpret_cast<const std::int32_t*>(call + 1));
     return PatchCall(call, reinterpret_cast<void*>(&HasSlotHook), "addon slot test");
+}
+
+bool InstallWornItemRule() {
+    const std::uintptr_t place = Resolve("Biped::PlaceAddon", ids::kBipedPlaceAddon, nullptr);
+    if (!g_origHasSlot) FindAddonSlotCall();
+    const std::uintptr_t call = place && g_origHasSlot
+        ? FindArmaSlotCall(place, reinterpret_cast<std::uintptr_t>(g_origHasSlot)) : 0;
+    if (!call) {
+        Log("armor: the placement's armature slot test was not found; worn items do not outrank outfit parts");
+        return false;
+    }
+    g_origPlace = reinterpret_cast<PlaceFn>(place);
+    const int n = PatchAllCalls(place, reinterpret_cast<void*>(&PlaceHook), "Biped::PlaceAddon");
+    const bool test = PatchCall(call, reinterpret_cast<void*>(&ArmaSlotHook), "armature slot test");
+    Log("armor: patched %d Biped::PlaceAddon calls and the armature slot test at +0x%zx", n,
+        static_cast<std::size_t>(call - place));
+    return n > 0 && test;
 }
 
 bool InstallSleeves() {
@@ -209,9 +310,10 @@ bool InstallPipBoySleeves() {
     }
     const bool addons = g_pendingAddons.empty() || InstallAddonSlots();
     const bool sleeves = g_pendingPipBoys.empty() || InstallSleeves();
-    Log("armor: addon slots %s, Pip-Boy sleeves %s", addons ? "installed" : "NOT installed",
-        sleeves ? "installed" : "NOT installed");
-    return addons || sleeves;
+    const bool worn = InstallWornItemRule();
+    Log("armor: addon slots %s, Pip-Boy sleeves %s, worn-item rule %s", addons ? "installed" : "NOT installed",
+        sleeves ? "installed" : "NOT installed", worn ? "installed" : "NOT installed");
+    return addons || sleeves || worn;
 }
 
 void ResolvePipBoyForms() {

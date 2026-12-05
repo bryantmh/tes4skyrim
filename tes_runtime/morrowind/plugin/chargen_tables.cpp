@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "paths.h"
 #include "scope.h"
 #include "store.h"
 
@@ -213,7 +214,7 @@ void LoadChargenTable(const std::string& pluginDir, int layer) {
 void LoadSharedChargen(const std::string& rootDir) {
     g_classes.clear();
     g_signs.clear();
-    ForEachTableRow(rootDir + kFileChargen, TakeShared);
+    ForEachTableRow(FindSidecar(rootDir, kFileChargen, kOldSidecarRoot), TakeShared);
 }
 
 const std::vector<ChargenTable>& ChargenTables() { return g_tables; }

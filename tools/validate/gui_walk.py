@@ -252,12 +252,14 @@ def errors_shown(win: Window) -> list:
 
 
 def run_step(win: Window, out: Path, index: int, step: tuple) -> bool:
-    """Do one (name, action, expected labels) step, capture the window, and print its verdict."""
+    """Do one (name, action, expected labels) step, capture the window, and print its verdict and time."""
     name, action, expect = step
     problems = []
+    started = time.perf_counter()
     if action(win) is False:
         problems.append("its action failed (a control missing, or a check false)")
     missing = wait_for(win, expect) if win.alive() else list(expect)
+    took = time.perf_counter() - started
     if missing:
         problems.append(f"missing {missing}")
     if not win.alive():
@@ -266,8 +268,8 @@ def run_step(win: Window, out: Path, index: int, step: tuple) -> bool:
         problems += [f"error shown: {e!r}" for e in errors_shown(win)]
         problems += [f"app error: {e}" for e in win.new_errors()]
         win.capture(out / f"{index:02}_{name.replace(' ', '_')}.png")
-    print(f"{'FAIL' if problems else 'ok  '} {index:02} {name}" + (f"  -- {'; '.join(problems)}" if problems else ""),
-          flush=True)
+    print(f"{'FAIL' if problems else 'ok  '} {index:02} {name} ({took:.1f}s)"
+          + (f"  -- {'; '.join(problems)}" if problems else ""), flush=True)
     return not problems
 
 
@@ -630,6 +632,15 @@ STEPS = [
     ("load order lod plugins all", tap("All", 1), ()),
     ("load order lod reset", tap("Reset"), ("Lower in the list wins",)),
     ("load order lod done", tap("Done"), ("!Lower in the list wins",)),
+    ("load order lod off shows the extras", toggle("Include Distant LOD"), ("!Worldspaces to build", "Quest markers")),
+    ("load order markers dialog", tap("Plugins", 1), ("change the same quest", "Morrowind.esm", "Reset")),
+    ("load order markers move down", tap("↓"), ()),
+    ("load order markers move up", tap("↑", 1), ()),
+    ("load order markers plugin off", toggle("Morrowind.esm", by_text=True), ()),
+    ("load order markers plugin on", toggle("Morrowind.esm", by_text=True), ()),
+    ("load order markers reset", tap("Reset"), ("change the same quest",)),
+    ("load order markers done", tap("Done"), ("!change the same quest",)),
+    ("load order lod back on", toggle("Include Distant LOD"), ("Worldspaces to build",)),
     ("load order include runtime off", toggle("Include SKSE runtime"), ()),
     ("load order include runtime on", toggle("Include SKSE runtime"), ()),
     ("load order include off", toggle("Include Body patch"), ()),
@@ -675,8 +686,8 @@ STEPS = [
     ("footer advanced textures only on", toggle("Textures only"), ()),
     ("footer advanced textures only off", toggle("Textures only"), ()),
     ("footer advanced parallax off", tap("Off"), ()),
-    ("footer advanced winding on", tap("Always on"), ()),
-    ("footer advanced winding automatic", tap("Automatic"), ()),
+    ("footer advanced two-sided on", tap("Always on"), ()),
+    ("footer advanced two-sided automatic", tap("Automatic"), ()),
     ("footer advanced navmesh", tap("Navmesh"), ("Generator",)),
     ("footer advanced lattice", tap("Lattice"), ()),
     ("footer advanced corridor", tap("Corridor"), ()),

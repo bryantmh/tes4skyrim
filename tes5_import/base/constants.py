@@ -261,7 +261,7 @@ def map_lock_level(tes4_level: int, leveled: bool = False, key_level: int = TES4
 #: FO3/FNV base objects Oblivion lacks -> the Skyrim type they reduce to; a missing one nulls its refs' base.
 FALLOUT_BASE_TYPES = {
     'MSTT': 'STAT', 'SCOL': 'STAT', 'PWAT': 'ACTI', 'IDLM': 'STAT',
-    'ASPC': 'STAT', 'TERM': 'ACTI', 'NOTE': 'ACTI',
+    'ASPC': 'STAT', 'TERM': 'ACTI',
 }
 
 

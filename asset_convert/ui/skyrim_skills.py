@@ -17,11 +17,12 @@ import struct
 from pathlib import Path
 
 from asset_convert.sources.skyrim_assets import find_skyrim_data, get_asset_bytes
+from core.runtime_paths import SIDECAR_DIR
 from core.skyrim_language import language
 from tes5_import.base.tes5_reader import records
 
-#: Where the runtime reads the table, inside TESRuntime.zip.
-SKILL_TABLE = Path('SKSE') / 'Plugins' / 'MorrowindRuntime' / 'skyrim_skills.txt'
+#: Where the runtime reads the table, inside the packaged runtime.
+SKILL_TABLE = Path(SIDECAR_DIR) / 'skyrim_skills.txt'
 
 #: The first skill's actor value and AVIF FormID; the 18 skills run on in both.
 FIRST_SKILL = 6

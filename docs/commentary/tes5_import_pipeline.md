@@ -886,9 +886,12 @@ Each exporter writes the real flag:
 **Code:** `tes5_import/runtime_sidecars.py`; the creature fragment in
 `asset_convert/havok/creature_pipeline.py` (`_remove_stale_fragment`).
 
-A plugin's runtime sidecars are its `SKSE/Plugins/MorrowindRuntime/<plugin>/`
-folder and its `<plugin>.<kind>.json` files under `TESRuntime/` and
-`FalloutRuntime/`. Several writers skip a table they have no rows for (guns,
+A plugin's runtime sidecars are its `SKSE/Plugins/LegacyRuntime/<plugin>/`
+folder and its `<plugin>.<kind>.json` files beside it. The same under
+`TESRuntime/`, `FalloutRuntime/` and `MorrowindRuntime/`, where a build before
+the runtimes merged wrote them, are never written again, so the sweep always
+deletes them ([old paths](../reference/tes_runtime_fragments.md#legacy-sidecar-paths)).
+Several writers skip a table they have no rows for (guns,
 body parts, the sound table, copied dialogue), so a table an earlier build
 wrote would otherwise outlive the data it came from and keep driving the
 runtime.

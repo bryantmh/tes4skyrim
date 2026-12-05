@@ -22,14 +22,13 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from tools.live.test_instance import my_games
+from tools.live.test_instance import RUNTIME_LOG, my_games
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT_DIR = os.path.join(REPO, 'temp', 'full_run')
 MW = os.path.join(REPO, 'tes_runtime', 'morrowind', 'testdata')
 TES = os.path.join(REPO, 'tes_runtime', 'tes', 'testdata', 'quests')
 FAST = ['--fast', '--checkpoints', '--stop-on-fail']
-RUNTIME_LOGS = {'mwtest': 'MorrowindRuntime.log', 'questtest': 'TESRuntime.log'}
 
 MW_BASE = ['Morrowind.esm', 'TESGameSelect']
 MW_BM = ['Morrowind.esm', 'Bloodmoon.esm', 'TESGameSelect']
@@ -121,9 +120,8 @@ def instance(args: list, out_name: str) -> tuple:
 
 def keep_runtime_log(slot: int, tool: str, out_name: str) -> None:
     """Copies the instance's runtime log beside the run's output (`<out_name>.log`), for case runs."""
-    name = RUNTIME_LOGS.get(tool)
-    path = os.path.join(my_games(slot), 'SKSE', name or '')
-    if name and os.path.isfile(path):
+    path = os.path.join(my_games(slot), 'SKSE', RUNTIME_LOG)
+    if tool in ('mwtest', 'questtest') and os.path.isfile(path):
         shutil.copyfile(path, os.path.join(OUT_DIR, os.path.splitext(out_name)[0] + '.log'))
 
 

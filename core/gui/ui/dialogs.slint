@@ -2,7 +2,7 @@
 
 import { ListView, ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Ui, PickRow } from "state.slint";
+import { Ui, PickRow, ModeOpt } from "state.slint";
 import { Btn, Box, Divider, Muted, Pill, Tick, Seg } from "widgets.slint";
 
 component Sheet {
@@ -125,6 +125,22 @@ component PickDialog inherits Sheet {
     }
 }
 
+// The plugin list Distant LOD and Quest markers share: tick, drag to reorder, All, None, Reset, Done.
+component PluginOrder inherits VerticalLayout {
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: "Plugins"; font-weight: 600; color: Theme.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+        Btn { text: "All"; small: true; clicked => { Ui.lod-all-plugins(true); } }
+        Btn { text: "None"; small: true; clicked => { Ui.lod-all-plugins(false); } }
+    }
+    PickList { rows: Ui.lod-plugins; reorder: true; toggled(i, on) => { Ui.lod-toggle-plugin(i, on); } moved(a, b) => { Ui.lod-move(a, b); } }
+    Footer {
+        Btn { text: "Reset"; clicked => { Ui.lod-reset(); } }
+        Btn { text: "Done"; kind: "primary"; clicked => { Ui.lod-accept(); } }
+    }
+}
+
 component LodDialog inherits Sheet {
     title: "Distant LOD";
     blurb: "Lower in the list wins where two plugins change the same land.";
@@ -139,17 +155,14 @@ component LodDialog inherits Sheet {
         detail: "Also offer worldspaces the plugins never gave distant LOD";
         Tick { checked: Ui.lod-force; label: "Worldspaces without distant land"; toggled(on) => { Ui.lod-set-force(on); } }
     }
-    HorizontalLayout {
-        spacing: 6px;
-        Text { text: "Plugins"; font-weight: 600; color: Theme.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
-        Btn { text: "All"; small: true; clicked => { Ui.lod-all-plugins(true); } }
-        Btn { text: "None"; small: true; clicked => { Ui.lod-all-plugins(false); } }
-    }
-    PickList { rows: Ui.lod-plugins; reorder: true; toggled(i, on) => { Ui.lod-toggle-plugin(i, on); } moved(a, b) => { Ui.lod-move(a, b); } }
-    Footer {
-        Btn { text: "Reset"; clicked => { Ui.lod-reset(); } }
-        Btn { text: "Done"; kind: "primary"; clicked => { Ui.lod-accept(); } }
-    }
+    PluginOrder { }
+}
+
+component MarkerDialog inherits Sheet {
+    title: "Quest markers";
+    blurb: "Lower in the list wins where two plugins change the same quest. The marker plugin needs every ticked plugin installed.";
+    sheet-width: 640px;
+    PluginOrder { }
 }
 
 component ImportDialog inherits Sheet {
@@ -189,42 +202,50 @@ component ImportDialog inherits Sheet {
     }
 }
 
+// One radio choice: its dot, name, tag, what it does and what it needs; one that is not ok cannot be picked.
+component RadioRow {
+    in property <ModeOpt> opt;
+    in property <bool> picked;
+    callback pick();
+    Rectangle {
+        opacity: root.opt.ok ? 1 : 0.5;
+        HorizontalLayout {
+            padding: 10px;
+            padding-left: 12px;
+            spacing: 10px;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                y: 4px;
+                border-radius: 8px;
+                border-width: 1.5px;
+                border-color: root.picked ? Theme.accent : Theme.muted;
+                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.picked ? Theme.accent : transparent; }
+            }
+            VerticalLayout {
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: root.opt.name; font-weight: 600; color: Theme.fg; vertical-alignment: center; }
+                    if root.opt.tag != "": Pill { text: root.opt.tag; tone: "good"; }
+                    Rectangle { }
+                }
+                Text { text: root.opt.lines; font-size: 12.5px; color: Theme.muted; wrap: word-wrap; }
+                Text { text: root.opt.need; font-size: 12px; color: root.opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
+            }
+        }
+        TouchArea { enabled: root.opt.ok; mouse-cursor: root.opt.ok ? pointer : default; clicked => { root.pick(); } }
+    }
+}
+
 component ModeDialog inherits Sheet {
-    title: "Morrowind mode";
+    title: "Morrowind conversion";
     blurb: "Every Morrowind plugin converts in the same mode. Converted ones convert again.";
     Box {
         VerticalLayout {
             for opt[i] in Ui.mode-options: VerticalLayout {
                 if i > 0: Divider { }
-                Rectangle {
-                    opacity: opt.ok ? 1 : 0.5;
-                    HorizontalLayout {
-                        padding: 10px;
-                        padding-left: 12px;
-                        spacing: 10px;
-                        Rectangle {
-                            width: 16px;
-                            height: 16px;
-                            y: 4px;
-                            border-radius: 8px;
-                            border-width: 1.5px;
-                            border-color: i == Ui.mode-choice ? Theme.accent : Theme.muted;
-                            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: i == Ui.mode-choice ? Theme.accent : transparent; }
-                        }
-                        VerticalLayout {
-                            spacing: 2px;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: opt.name; font-weight: 600; color: Theme.fg; vertical-alignment: center; }
-                                if opt.tag != "": Pill { text: opt.tag; tone: "good"; }
-                                Rectangle { }
-                            }
-                            Text { text: opt.lines; font-size: 12.5px; color: Theme.muted; wrap: word-wrap; }
-                            Text { text: opt.need; font-size: 12px; color: opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
-                        }
-                    }
-                    TouchArea { enabled: opt.ok; mouse-cursor: opt.ok ? pointer : default; clicked => { Ui.mode-choice = i; } }
-                }
+                RadioRow { opt: opt; picked: i == Ui.mode-choice; pick => { Ui.mode-choice = i; } }
                 // The patch belongs to Morroblivion mode alone, so its rebuild box sits in that card.
                 if opt.key == "morroblivion" && Ui.patch-state != "": HorizontalLayout {
                     padding-left: 38px;
@@ -249,12 +270,23 @@ component ModeDialog inherits Sheet {
             }
         }
     }
+    Text { text: "Thrown weapons"; font-weight: 600; font-size: 15px; color: Theme.fg; }
+    Muted { text: "A change converts the creatures and animations of the plugins with thrown weapons again."; }
+    Box {
+        VerticalLayout {
+            for opt[i] in Ui.throw-options: VerticalLayout {
+                if i > 0: Divider { }
+                RadioRow { opt: opt; picked: i == Ui.throw-choice; pick => { Ui.throw-choice = i; } }
+            }
+        }
+    }
     Footer {
         Btn { text: "Cancel"; clicked => { Ui.close-dialog(); } }
         Btn {
-            text: "Switch mode";
+            text: "Save";
             kind: "primary";
-            enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.mode-choice].ok;
+            enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.mode-choice].ok
+                && Ui.throw-options.length > 0 && Ui.throw-options[Ui.throw-choice].ok;
             clicked => { Ui.mode-switch(); }
         }
     }
@@ -295,9 +327,9 @@ component AdvancedDialog inherits Sheet {
             }
             Divider { }
             Option {
-                title: "Collision fix";
+                title: "Two-sided collision";
                 detail: "Automatic: on for plugins known to need it";
-                Seg { options: ["Automatic", "Always on", "Always off"]; current: Ui.winding; selected(i) => { Ui.set-winding(i); } }
+                Seg { options: ["Automatic", "Always on", "Always off"]; current: Ui.two-sided; selected(i) => { Ui.set-two-sided(i); } }
             }
         }
         if Ui.adv-tab == 2: VerticalLayout {
@@ -437,6 +469,7 @@ export component Dialogs {
     if Ui.dialog == "confirm": ConfirmDialog { width: root.width; height: root.height; }
     if Ui.dialog == "pick": PickDialog { width: root.width; height: root.height; }
     if Ui.dialog == "lod": LodDialog { width: root.width; height: root.height; }
+    if Ui.dialog == "markers": MarkerDialog { width: root.width; height: root.height; }
     if Ui.dialog == "import": ImportDialog { width: root.width; height: root.height; }
     if Ui.dialog == "mode": ModeDialog { width: root.width; height: root.height; }
     if Ui.dialog == "advanced": AdvancedDialog { width: root.width; height: root.height; }

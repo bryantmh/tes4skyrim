@@ -14,6 +14,7 @@
 #include "hook.h"
 #include "ids.h"
 #include "log.h"
+#include "peers.h"
 #include "ref_handle.h"
 
 namespace tesruntime {
@@ -23,7 +24,6 @@ namespace {
 using CheckFn = bool (*)(void* projectile);
 using ActorQueryFn = bool (*)(void* vm, std::uint32_t stack, void* actor);
 using ReactionFn = std::int32_t (*)(void* vm, std::uint32_t stack, void* actor, void* other);
-using SkillLevelFn = bool (*)(void* actor, const char* skill, float* out);
 
 // FIGHT_REACTION values IsFightReactionAllowed (0x009c3930) accepts: Neutral, Enemy.
 constexpr std::int32_t kReactionNeutral = 0;
@@ -91,9 +91,7 @@ void* FindTrigger(void* round, float radiusSq, void* shooter) {
 // The countdown a trigger starts: fMinesDelayMin, plus the round's timer times
 // the actor's Explosives over 100 for a character (the 0x009c39e0 tail).
 float Countdown(void* actor, float timer) {
-    using Fn = SkillLevelFn;
-    HMODULE mw = GetModuleHandleA("MorrowindRuntime.dll");
-    const auto level = mw ? reinterpret_cast<Fn>(GetProcAddress(mw, "TESCustomSkillLevel")) : nullptr;
+    const auto level = PeerCalls().customSkillLevel;
     float explosives = 0.0f;
     if (level && level(actor, "explosives", &explosives)) return g_settings.delay + timer * explosives / 100.0f;
     return g_settings.delay;

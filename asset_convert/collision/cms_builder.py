@@ -23,6 +23,9 @@ Layout conventions (verified field-by-field against vanilla Skyrim meshes):
     (float verts, key = big-tri index)
   - welding u16 per triangle stored at the triangle's first index slot in
     the chunk welding array (indices_2), matching the key offset
+  - a two-sided mesh (two_sided_mesh) stores every triangle twice: each
+    chunk's (and the big-tri list's) first half authored, second reversed,
+    with welding type NONE (6) and a zero welding array
   - one chunk material per distinct material; a chunk and a big tri each
     carry an index into that list
 
@@ -40,7 +43,10 @@ import os
 import subprocess
 import uuid
 
-from asset_convert.collision.cms import chunk_vertex, decode_cms, f32
+from asset_convert.collision.cms import WELD_NONE, chunk_vertex, decode_cms, f32
+from asset_convert.collision.collision_falloutnv import is_fallout_source
+from asset_convert.collision.collision_original import is_morroblivion_mesh
+from core.collision_options import two_sided_enabled
 from asset_convert.collision.collision_stairs import stairs_materials
 from asset_convert.collision.mopp import walk_mopp
 
@@ -363,6 +369,37 @@ def _run_bridge_with_retry(vertices, triangles, shape_keys):
     return None
 
 
+def two_sided_mesh() -> bool:
+    """Whether the converting mesh collides two-sided: toggled on, FO3/FNV, or Morroblivion's own.
+
+    See: docs/commentary/asset_convert_collision.md#two-sided-collision
+    """
+    return two_sided_enabled() or is_fallout_source() or is_morroblivion_mesh()
+
+
+def _add_reverse_faces(data):
+    """Append each chunk's and the big-tri list's triples reversed, and mark welding NONE.
+
+    Each part's first half keeps the authored facing (decode_cms_authored).
+    See: docs/commentary/asset_convert_collision.md#two-sided-collision
+    """
+    rows = [(bt.triangle_1, bt.triangle_2, bt.triangle_3, bt.unknown_int_1) for bt in data.big_tris]
+    data.num_big_tris = 2 * len(rows)
+    data.big_tris.update_size()
+    for bt, (a, b, c, mi) in zip(data.big_tris, rows + [(a, c, b, mi) for a, b, c, mi in rows]):
+        bt.triangle_1, bt.triangle_2, bt.triangle_3 = a, b, c
+        bt.unknown_int_1, bt.unknown_short_1 = mi, 0
+    for ch in data.chunks:
+        idx = list(ch.indices)
+        idx += [idx[k + d] for k in range(0, len(idx), 3) for d in (0, 2, 1)]
+        ch.num_indices = ch.num_indices_2 = len(idx)
+        ch.indices.update_size()
+        ch.indices_2.update_size()
+        for i, ix in enumerate(idx):
+            ch.indices[i], ch.indices_2[i] = ix, 0
+    data.unknown_byte_1 = WELD_NONE
+
+
 def _apply_welding(data, shape_keys, welding):
     """Store the bridge's per-triangle welding at each key's slot."""
     if len(welding) != len(shape_keys):
@@ -411,11 +448,10 @@ def build_cms_collision(tris, materials, NifFormat):
     """Build a complete bhkMoppBvTreeShape+CMS from a triangle soup.
 
     tris: [((x,y,z), (x,y,z), (x,y,z)), ...] in Skyrim havok units, final
-    shape frame (identity rigid body), walkable faces wound up.  materials:
-    Skyrim material CRC per triangle; stepped flights' treads take their
-    stairs variant.  Returns the bhkMoppBvTreeShape (caller sets the CMS
-    target node), or None on failure.  The MOPP is verified: a clean walk
-    whose terminal keys equal the CMS key set.
+    shape frame, authored facing.  materials: Skyrim material CRC per triangle.
+    A two_sided_mesh() is built with every face both ways and welding NONE.
+    Returns the bhkMoppBvTreeShape (caller sets the CMS target), or None.
+    See: docs/commentary/asset_convert_collision.md#two-sided-collision
     """
     kept = [(t, m) for t, m in zip(tris, materials)
             if all(math.isfinite(c) for v in t for c in v)
@@ -433,6 +469,9 @@ def build_cms_collision(tris, materials, NifFormat):
     data = _new_data(NifFormat, palette)
     _add_big_tris(data, big)
     _add_chunks(data, small)
+    two_sided = two_sided_mesh()
+    if two_sided:
+        _add_reverse_faces(data)
     keyed = decode_cms(data)
     if not keyed:
         return None
@@ -448,5 +487,6 @@ def build_cms_collision(tris, materials, NifFormat):
     walked = walk_mopp(code, len(code))
     if walked['errors'] or walked['tris'] != set(shape_keys):
         return None
-    _apply_welding(data, shape_keys, report.get('welding_info') or [])
+    if not two_sided:
+        _apply_welding(data, shape_keys, report.get('welding_info') or [])
     return _wrap_shapes(NifFormat, data, report, code)

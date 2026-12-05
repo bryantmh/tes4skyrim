@@ -63,6 +63,8 @@ Cache: two-phase, mirroring mesh_bounds.
 
 from asset_convert.game_paths import alias_borrowed, ascii_path, borrowed_roots, current_namespace
 from output_layout import assets_for
+from asset_convert.collision.cms import decode_cms_authored
+from asset_convert.collision.collision_winding import wound_to
 import hashlib
 import io
 import json
@@ -153,22 +155,6 @@ def _facing(tri):
     return (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
 
 
-def _wound_to(tri, normal):
-    """`tri`, rewound when its winding faces against `normal` (None: as it is).
-
-    The same test as collision_winding's step 0: the normal must oppose the face by AUTHORED_NORMAL_DOT."""
-    from asset_convert.collision.collision_winding import AUTHORED_NORMAL_DOT
-    if normal is None:
-        return tri
-    f = _facing(tri)
-    fl = math.sqrt(f[0] ** 2 + f[1] ** 2 + f[2] ** 2)
-    nl = math.sqrt(normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2)
-    if fl < 1e-12 or nl < 1e-6:
-        return tri
-    dot = (f[0] * normal[0] + f[1] * normal[1] + f[2] * normal[2]) / (fl * nl)
-    return (tri[0], tri[2], tri[1]) if dot < AUTHORED_NORMAL_DOT else tri
-
-
 def _strip_normal(normals, tri):
     """The authored normal of a strips triangle: its corners' normals averaged, None when the average is
     too short to be this face's (a smoothed edge; collision._AUTHORED_NORMAL_MIN_LEN)."""
@@ -202,7 +188,7 @@ def _mesh_shape_tris(shape, s):
             n = getattr(t, 'normal', None)
             # A normal turns by the inverse of the shape's scale.
             n = None if n is None else tuple(c / k for c, k in zip((n.x, n.y, n.z), f))
-            out.append(_wound_to(tuple(pts[i] for i in tri), n))
+            out.append(wound_to(tuple(pts[i] for i in tri), n))
         return out
     k = s / TES4_HAVOK_TO_GAME
     out = []
@@ -210,7 +196,7 @@ def _mesh_shape_tris(shape, s):
         pts = [(v.x * k, v.y * k, v.z * k) for v in sd.vertices]
         normals = ([(n.x, n.y, n.z) for n in sd.normals]
                    if getattr(sd, 'has_normals', False) and sd.normals else None)
-        out.extend(_wound_to(tuple(pts[i] for i in tri), _strip_normal(normals, tri))
+        out.extend(wound_to(tuple(pts[i] for i in tri), _strip_normal(normals, tri))
                    for tri in sd.get_triangles() if max(tri) < len(pts))
     return out
 
@@ -573,8 +559,6 @@ def _body_tris(body, havok_to_game: float = PRIM_TO_GAME):
     Non-pathing layers (clutter, biped ragdolls, triggers) are dropped
     wholesale, and bhkMoppBvTreeShape nesting is unwrapped to the real shape.
     """
-    from asset_convert.collision.cms import decode_cms
-
     try:
         layer = int(body.havok_col_filter.layer)
     except AttributeError:
@@ -597,7 +581,7 @@ def _body_tris(body, havok_to_game: float = PRIM_TO_GAME):
         return []
     try:
         return [tuple(tuple(v * CMS_TO_GAME for v in p) for p in tri)
-                for (_key, tri) in decode_cms(cms_data)]
+                for (_key, tri) in decode_cms_authored(cms_data)]
     except Exception:
         return []
 
@@ -648,15 +632,13 @@ def body_points(body, havok_to_game: float = PRIM_TO_GAME) -> list:
     (placed by a bhkRigidBodyT's own transform), whatever its layer: the
     corners of a body that a skeletal mesh's physics asset hangs on that
     node's bone. [] for a body with no readable shape."""
-    from asset_convert.collision.cms import decode_cms
-
     shape = getattr(body, 'shape', None)
     while shape is not None and type(shape).__name__ == 'bhkMoppBvTreeShape':
         shape = getattr(shape, 'shape', None)
     if shape is not None and type(shape).__name__ == 'bhkCompressedMeshShape':
         try:
             tris = [tuple(tuple(v * CMS_TO_GAME for v in p) for p in tri)
-                    for (_key, tri) in decode_cms(shape.data)]
+                    for (_key, tri) in decode_cms_authored(shape.data)]
         except Exception:
             tris = []
     else:

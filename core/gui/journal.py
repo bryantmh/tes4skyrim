@@ -31,7 +31,7 @@ TIP = ("Make quest objectives clickable in Skyrim's journal: clicking one shows 
        "the journal text its stage had, clicking it again the current text. "
        "Patches the journal your game loads (vanilla, SkyUI or Quest Journal "
        f"Overhaul) into output/{MOD_NAME}; install it after "
-       "that UI mod. Needs TESRuntime.dll")
+       "that UI mod. Needs LegacyRuntime.dll")
 
 #: What happened to one movie, which picks the dialog's headline.
 PATCHED, SKIPPED, FAILED = 'patched', 'skipped', 'failed'
@@ -137,5 +137,5 @@ def report_body(results: list, folder) -> str:
     return (body + f'\n\nWrote {folder}\n\nInstall it on Install & play '
             'and load it after your UI mod (SkyUI or Quest Journal Overhaul). '
             'Clicking an objective then shows the journal text its stage had; '
-            'click it again for the current text. Needs TESRuntime.dll, '
+            'click it again for the current text. Needs LegacyRuntime.dll, '
             'and works for objectives shown after it was installed.')

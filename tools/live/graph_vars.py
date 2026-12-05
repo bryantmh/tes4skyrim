@@ -85,14 +85,13 @@ def actor_ptr(b: Bridge, formid: int) -> int:
     return int(b.call(id=LOOKUP_BY_ID, args_=[formid])['result'])
 
 
-def behavior_graph(b: Bridge, m: Mem, actor: int) -> int:
-    # NO engine call: Actor::GetAnimationGraphManager (stable id 38046,
-    # disassembled from the GOG exe) is `[holder+0xC0]` = AIProcess ->
-    # `[+0x8]` = MiddleHighProcess -> `[+0x1A8]` = BSAnimationGraphManager.
-    # The earlier version CALLED it from the bridge thread ~100 times per
-    # session and the game crashed (2026-08-26, CommunityShaders
-    # GrassCollision on the render thread, the sampled scamp in RBX);
-    # never proven related, but a read-only chain removes the question.
+def behavior_graph(b: Bridge, m: Mem, actor: int, index: int = 0) -> int:
+    """The actor's `index`th hkbBehaviorGraph (the player: 0 third person, 1 first), read by memory alone.
+
+    Chain: holder+0xC0 AIProcess -> +0x8 MiddleHighProcess -> +0x1A8
+    BSAnimationGraphManager -> its BSTSmallArray of graphs at +0x40.
+    See: docs/reference/python_tools.md#live-graph-variables
+    """
     holder = actor + 0x38
     process = m.u64(holder + 0xC0)
     if not process:
@@ -103,15 +102,12 @@ def behavior_graph(b: Bridge, m: Mem, actor: int) -> int:
     mgr = m.u64(middle_high + 0x1A8)
     if not mgr:
         raise BridgeError('no BSAnimationGraphManager on this actor')
-    # BSTSmallArray<BSTSmartPointer<BShkbAnimationGraph>, 1> at +0x40:
-    # capacity|0x80000000 (LOCAL flag) @+0x40, the element INLINE @+0x48
-    # when local, else a heap pointer there; size @+0x50 (read live).
     cap = m.i32(mgr + 0x40) & 0xFFFFFFFF
     n = m.i32(mgr + 0x50)
-    if n < 1:
-        raise BridgeError('animation graph manager holds no graphs')
+    if n <= index:
+        raise BridgeError(f'animation graph manager holds {n} graph(s), not #{index}')
     slot = m.u64(mgr + 0x48)
-    bsgraph = slot if cap & 0x80000000 else m.u64(slot)
+    bsgraph = slot if cap & 0x80000000 else m.u64(slot + 8 * index)
     hkb = m.u64(bsgraph + 0x208)
     if not hkb:
         raise BridgeError('BShkbAnimationGraph+0x208 is null (layout?)')
@@ -171,11 +167,12 @@ def value_set(m: Mem, hkb: int, n: int) -> int:
     return best[1]
 
 
-def snapshot(b: Bridge, m: Mem, formid: int, names: list, only=None) -> dict:
+def snapshot(b: Bridge, m: Mem, formid: int, names: list, only=None, graph: int = 0) -> dict:
+    """{actor, graph, values: {name: (int, float)}} read from the actor's `graph`th behavior graph."""
     actor = actor_ptr(b, formid)
     if not actor:
         raise BridgeError(f'{formid:08X}: LookupByID returned null')
-    hkb = behavior_graph(b, m, actor)
+    hkb = behavior_graph(b, m, actor, graph)
     vs = value_set(m, hkb, len(names))
     words, _n = hkarray(m, vs + 0x10)
     raw = m.read(words, 4 * len(names))
@@ -216,10 +213,10 @@ def _names(ap, a) -> list[str]:
 
 
 def _sample(b: Bridge, m: Mem, fid: int, names, only, changes: bool,
-            last: dict, k: int, t0: float) -> None:
+            last: dict, k: int, t0: float, graph: int = 0) -> None:
     """Take and print one snapshot of one actor (or only its changes)."""
     try:
-        s = snapshot(b, m, fid, names, only)
+        s = snapshot(b, m, fid, names, only, graph)
     except BridgeError as e:
         print(f'{fid:08X}: ERROR {e}')
         return
@@ -249,6 +246,8 @@ def main(argv=None) -> int:
     ap.add_argument('--creature',
                     help='EXPORT creature folder, e.g. '
                          'export/Oblivion.esm/meshes/creatures/scamp')
+    ap.add_argument('--graph', type=int, default=0,
+                    help="which of the actor's graphs (the player: 0 third person, 1 first person)")
     ap.add_argument('--graph-xml',
                     help='decompiled root graph XML to take variable names '
                          'from instead (humanoids: the patched 0_master.xml)')
@@ -263,7 +262,7 @@ def main(argv=None) -> int:
         m = Mem(b)
         for k in range(a.watch):
             for fid in ids:
-                _sample(b, m, fid, names, only, a.changes, last, k, t0)
+                _sample(b, m, fid, names, only, a.changes, last, k, t0, a.graph)
             if k + 1 < a.watch:
                 time.sleep(a.interval)
     return 0

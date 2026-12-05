@@ -128,6 +128,60 @@ Oblivion's there and a separate field would fit the same shape twice. The
 arms are where the two rests differ, and that is a POSE difference the deltas
 own, not a shape difference for the field.
 
+### <a id="fnv-push-clearance"></a>Sleeves: authored clearance from the posed arm
+
+**Code:** `body_wrap._authored_clearance`, `_arm_fraction`.
+
+The wrap's last step pushes each vertex out to its authored clearance (plus
+`CLEAR_MARGIN`) from the fitted Skyrim body, fading out past `CLEAR_PROX`. The
+authored clearance was measured against Oblivion's body at Oblivion's rest, and
+an FNV forearm at FNV's lower rest sits nowhere near Oblivion's forearm: the
+vault suit's forearm read 6-14 units clear, so enforcement faded to 0-0.4 and
+the sleeve stayed where the field put it, up to 2-3 units inside the Skyrim
+arm (20-40% of each forearm band). FNV clothing ARMAs claim no forearm (34) and
+Skyrim draws its own forearm under the sleeve, so the skin showed through the
+cuff in game.
+
+For a source rig whose rest is not the field's (`FOREIGN_REST`: an FO3/FNV
+skeleton), each vertex's authored clearance blends, by its share of skin
+weight on arm and hand bones, toward the clearance of the FK-posed vertex from
+the field's FK-posed Oblivion body (`fkp`), floored at zero. The floor is
+needed because the posed Oblivion forearm sits up to 3.5 units off the Skyrim
+forearm, so a negative reading there is the two bodies differing, not the
+piece's authoring. The torso and legs (arm share 0) keep the rest measurement,
+since the two rests agree there.
+
+Visible verts beyond |x| 18 inside the real Skyrim body+hands (male, weight 1,
+built output), before / after: vault suit 156/557 -> 0/557, Merc Outfit
+(`wastelandclothing01`) 47/767 -> 0/763, T-45d 42/2218 -> 0/2158; leather
+70 -> 60 and combat 85 -> 83, which are armor and hide the Skyrim forearm (34)
+anyway. Vault suit torso and leg verts moved median 0.00 (p90 0.01), forearm
+verts median 0.88. Using the posed clearance without the floor left the deep
+verts inside; flooring it everywhere pushed 574 chest, waist and thigh verts of
+the vault suit out by over a unit.
+
+That left a notch of skin through the left cuff in game. The push corrects
+`prox x rel` of each deficit per round (rel ~0.6 on the forearm, though the
+fitted forearm matches the real skin to 0.06 units) and diffuses it, so single
+verts ended 0.02-0.3 units clear and the idle pose pushed skin through them.
+`_raw_floor` gives each arm vertex of a foreign-rest piece its whole gap as its
+own floor under the diffused deficit (hand triangles, rel 0, excluded); the
+diffused part is unchanged, so neighbours are not inflated. Visible vault suit
+cuff verts now clear the real skin by at least 0.31 (p10 0.6-1.6 per band);
+the 0.02 vertex is at 1.52. Raising the whole push to full strength instead
+cleared the skin too but stood the cuff ~2.5 units off the arm.
+
+In game the player's third-person skeleton has no `ForearmTwist` or finger
+nodes (their child slots are empty; the first-person skeleton keeps them; same
+with only the bridge DLL loaded), so skin bones naming them are null for the
+Skyrim body and the sleeve alike. Matching weights therefore matter more than
+the bone names.
+
+Headless instance, idle pose, six angles (front, 45 degrees each side, both
+sides, back): no skin through either vault suit cuff; the Pip-Boy (with and
+without the Pip-Boy Glove, and over T-45d) draws in place with its cut sleeve
+flush under it; merc and T-45d look the same.
+
 ### The raw-vertex trap
 
 FNV body meshes look wildly out of range at first: `upperbody.nif` stores
@@ -232,6 +286,50 @@ when the Pip-Boy is unequipped; power armor's forearm plating switches the same
 way once the device holds slot 34
 ([priority 11](asset_convert_armor.md#biped-slot-conversion)).
 
+**A glove or gauntlet hides the full sleeve too, in records alone.** The converter
+gives every `PipBoyOff*` shape the forearm partition, 34 (`forearm_pipboy_sleeves`,
+after the last partition pass), where they were 32 like the rest of the outfit.
+Whatever wins slot 34 over the outfit's body armature (priority 5) then hides them in
+the engine: the Pip-Boy at 11, any glove or gauntlet that covers the forearm at 10.
+The runtime swap above still shows the cut `PipBoyOn` sleeve for the Pip-Boy alone.
+
+<a id="worn-item-wins"></a>**A worn piece outranks the outfit's parts, in any order, as in New Vegas.**
+The engine's armature placement (`Biped::PlaceAddon`, id 15677: AE `0x213210`, SE
+`0x1c6c50`, VR `0x1d70b0`) runs two loops per armature. The first evicts any ARMO filed in a
+slot the incoming ARMO claims itself. The second writes the armature into each of its slots
+and compares priorities only when the entry holds a bare armature (`0x66`, coverage); an
+entry holding an ARMO is overwritten whatever the priorities. So the last item placed won:
+on a fresh equip the Pip-Boy (placed after power armor) held slot 34, but after a save was
+reloaded power armor's forearm coverage (priority 5) overwrote it and the Pip-Boy was not
+drawn; power armor's left gauntlet, filed as the outfit by the slot hook above, overwrote a
+glove the same way. FalloutRuntime wraps the placement's one caller to note the biped and
+incoming ARMO, and patches the second loop's slot test (the first `lea rcx,[reg+0x30]`
+followed by a call to `HasSlot`, AE `+0x227`): it answers "no" for a slot whose entry holds
+another ARMO that claims the slot itself, when the incoming ARMO does not and the held
+armature's priority is at least the incoming one's. The skin (priority 0) still loses its
+hand to a glove. Verified on the headless instance with fresh launches and a save/reload
+after each: power armor + Pip-Boy, glove then power armor then Pip-Boy, the vault suit with
+Pip-Boy and glove, and power armor alone all keep the same pieces after the reload.
+Tried and dropped: detaching and re-placing the stolen slots after the call; detaching
+tears down the shared attached node and power armor vanished whole.
+
+**A Fallout hand piece covers no forearm.** Every converted glove's ARMA also claimed
+34 as coverage (`ARMA_BODY_COVERAGE_EXTRA`), and with the Pip-Boy Glove worn the
+Pip-Boy was not drawn at all, in either equip order, even at priority 11. In FO3/FNV
+the forearm is the Pip-Boy's own slot and a hand piece ends at the wrist, so
+`arma_coverage_table` drops the hands' forearm coverage for those sources. Verified on
+the headless instance: power armor, Pip-Boy and Pip-Boy Glove, and the vault suit with
+both, all draw the device, the glove and the cut sleeve. (A long session of repeated
+`unequipall`/`equipitem` cycles on the test instance stopped drawing the Pip-Boy on
+the vault suit with both runtimes; a fresh launch drew it. Test each outfit on a fresh
+launch.)
+
+Tried and dropped: making the Pip-Boy ARMO claim the left hand (33) so a gauntlet
+cannot be worn beside it. The engine then stopped drawing whatever else filled 33:
+power armor's left gauntlet vanished under the Pip-Boy, and the Pip-Boy itself vanished
+once the Pip-Boy Glove was equipped. Also reverted: swapping the sleeve for gloves in
+FalloutRuntime; the forearm partition does it without runtime code.
+
 ## <a id="multi-line-text-keys"></a>Multi-line .kf text keys
 
 FO3/FNV pack SEVERAL text keys into ONE `NiTextKeyExtraData` value separated by
@@ -317,29 +415,20 @@ NiNode. The Oblivion weapon flip itself is skipped for FO3/FNV sources
 ([why](#weapon-track-rename)): it briefly shipped on FNV guns and only
 looked right because the weapon track was not playing.
 
-### <a id="two-sided-welding"></a>Random winding, repaired from the render mesh
+### <a id="two-sided-welding"></a>Two-sided collision, as FNV collides it
+
+**Code:** `cms_builder.two_sided_mesh`, `cms_builder._add_reverse_faces`
 
 FO3's `hkPackedNiTriStripsData` (20.2.0.7) has no per-triangle normal and its
-winding is random: the render-skin oracle (`collision_winding_truth.py`)
-scores 133 of 267 horizontal road faces inverted, 295 of 652 in nv_rocks;
-the stock detector flags 265 of 290 office-kit meshes. FNV plays on these
-files, so its Havok collides both sides. Skyrim's CMS carries a welding type
-(`hkpWeldingUtility::WeldingType`: ANTICLOCKWISE 0, CLOCKWISE 4, TWO_SIDED 5,
-NONE 6) and vanilla writes 0 in all 346 sampled blocks. Writing TWO_SIDED (5)
-was tried first and the player still fell through roads and floors, so the
-engine does not honour the byte; it is back to 0. FO3/FNV sources instead
-always run the winding repair (`repair_inverted_floors`), which is otherwise
-gated per plugin; the render mesh is the authored surface. Scored offline:
-roads 133 inverted to 0, nv_rocks 295 to 0, office/hallsmall 2 to 0.
-
-**Round 4 rebased this onto the twin/nearest rule** that replaced steps 1-3
-([why](asset_convert_collision.md#morroblivion-collision-is-copied-render)).
-The principle is the one this section already relied on — the render mesh is
-the authored surface — so the rebase is a change of matching method, not of
-evidence, and it matters more here than anywhere: FO3 packed data carries no
-per-triangle normal, so step 0 is structurally inert and the render mesh is
-the ONLY signal. Re-scored on 44 architecture meshes: **815 inverted -> 0**,
-no residual on any mesh.
+winding is random (133 of 267 horizontal road faces face down, 295 of 652 in
+nv_rocks). FNV never cared: its packed shape builds every triangle with welding
+type NONE and no welding info, so each one collides from both sides. Skyrim
+has no such setting, so every FO3/FNV mesh-collision triangle ships twice, once
+each way, with FNV's own welding values, and FO3/FNV meshes never run a winding
+repair. The decomp addresses, the drop-test measurements (megatondecksupportmed
+3 of 25 points falling through as shipped before, 0 after; megatoncommonhouse 5
+upper-surface fall-throughs fixed) and the layout the navmesh reads are in
+[two-sided collision](asset_convert_collision.md#two-sided-collision).
 
 ### <a id="static-collection-parts"></a>Static-collection parts
 
@@ -758,6 +847,23 @@ applies only to names the skeleton lacks. The flip is skipped for FO3/FNV
 sources: FNV attaches the weapon NIF to `Weapon` with identity, and the
 barrel is the mesh's +X, which is the bone's X.
 
+<a id="held-weapon-bone"></a>**A clip without a weapon track holds the draw's
+grip, not the skeleton rest.** FNV never resets a bone no playing clip keys:
+it keeps the last clip's value. Many clips carry no `Weapon` track (census of
+the export: third person, every `2hh` aim at every pitch and stance,
+`2hlaimdown`/`up`, the `2hr` and `2ha` iron-sight pitches, `1hpaim`, `1lmaim`;
+first person, `2hhaim`), so in FNV the gun stays where `<class>equip` left
+it. The retarget filled them with the skeleton's rest instead, and for `2hh`
+the rest is 35° off the held grip (hand-relative barrel (0.99, −0.05, −0.12)
+at rest against (0.88, −0.02, 0.47) at the end of `2hhequip` and the first
+frame of every `2hh` attack): the flamer pointed at the floor and its left
+hand sat 19 units off the handle, and in first person the drawn flamer was
+below the view (headless New Vegas shows it at the bottom center, level).
+`held_kf` names the stance's equip clip (else the standing one), and
+`retarget_gun_clip` fills a still-missing weapon bone from its last frame,
+after the aim fills. After: `2hhaim` level, the left hand on the handle at
+the attack clips' place (27.2, −5.0, −15.7 in the weapon frame).
+
 **A declared reload letter need not exist for the class.** All 12 `2hh`
 handle weapons (minigun, flamer, gatling laser, plasma caster) declare
 `ReloadA`, but the authored `2hh` corpus runs `b`..`g` — there is no
@@ -857,6 +963,24 @@ the sight follow. Measured after: hands, `Weapon` and `##SightingNode` at
 0.13 s to a 91-frame clip. The third-person rig has no camera anchor and
 keeps the rotation-only retarget.
 
+<a id="support-hand-on-the-gun"></a>**The support hand sits on the gun, not
+on FNV's camera or arm angles.** The gun hangs on the right hand (`Weapon`
+keeps FNV's world rotation and its offset from the hand), so where the left
+hand lands on it depends on the arms. Measured in the weapon's own frame,
+frame 0, FNV rig vs our clip: third person (rotation-only) put the left
+wrist 3.9 units off in `2hraim` and 5.0-5.4 in `2haaim` (the hand floating
+off or sinking into the forend), first person (camera-anchored IK) about 2.
+A clip whose name says the left hand holds the gun (a `2h*` class, or an
+iron-sight `is` clip) now gives the left arm an IK chain against the
+`Weapon` bone (`SUPPORT_ARM`, `arm_chains`): its target is our `Weapon`
+position plus FNV's weapon-to-left-hand offset, solved after the other arm
+so the gun is already in place (`retarget_clip`'s second IK pass). After:
+both wrists 0.00 units from FNV's place on the gun in `2hraim`, `2haaim`,
+`2hraimis` and `1hpaimis`, both views. What is left is 1.3 (third person)
+and 2.1-2.2 (first person) units at the finger joints, the same on both
+hands: Skyrim's longer fingers. A one-handed clip's free left hand keeps the
+old chains.
+
 An iron-sight clip is composed over its own stance first (`_fill_clips`:
 iron aim, then hip aim), as is a synthesized iron aim; the hip-only fill
 dropped `1hpattack3is`'s left forearm and hand (no tracks) 41 units below
@@ -915,6 +1039,39 @@ player it broke the actor's own graph: T-pose in third person, invisible
 arms in first, no gun animation at all. The sequence plays at 1.0 while a
 fire clip plays at `weaponSpeedMult`; reload and equip clips play at 1.0,
 so only the slide of an automatic can drift.
+
+<a id="gun-part-aim"></a>**The aim clip poses the parts too.** A drawn FNV weapon's parts are where
+its class's aim clip keys them, not at the mesh's rest: the throwing knife's whole body is the part
+`##Throwingkinfe`, whose rest lies 10.6 units and 63.8 degrees away from where `1gtaim` holds it, so an
+offline replay of the aim (skeleton, clip, mesh, 55 degree first-person FOV) missed the headless New
+Vegas screenshot until the part track was applied, and then landed on it exactly. Measured over New
+Vegas's weapon meshes against their own class's level aim (`temp` census by WEAP model and anim type):
+24 of the 273 meshes with `##` nodes have a part off its rest by more than 0.5 units or 2 degrees,
+17 by more than 3 units and 17 by more than 20 degrees (the knife, the dynamite's lighter at 170 degrees,
+the binoculars, cocked hammers, the BB gun's carton, triggers and shotgun shells). The aim clips were
+left out because their frame-0 trigger restarts the mesh sequence every cycle; a static pose restarted
+looks the same, so they now raise it like every other clip.
+
+<a id="gun-part-views"></a>**Each view's weapon model plays its own view's part tracks.** The mesh
+sequences were built from the `_male` clips only, and both weapon models (the third-person one and the
+first-person one) played them, so a part the hand carries followed the third-person hand while the
+first-person hand moved elsewhere. The tracks differ most exactly there: per frame, `_male` against
+`_1stperson`, the Fat Man's `##NifRound` in `2hlreloada` is up to 55.5 units apart, the 9mm's `##Clip`
+in `1hpreloada` 58.3, the rifle's `##HRClip` in `2hrreloada` 47.0, while fixed parts (bolts, triggers,
+shuttles) agree within 1.5. In first person the mini nuke stayed out of view and the sniper's magazine
+hung away from the hand (screenshots 257, 260). Each mesh now also holds the first-person clips'
+sequences, named `<stem>_1st` (`FIRST_PERSON_PART_SUFFIX`); a first-person clip raises that name
+(`part_event` in the manifest), and FalloutRuntime plays a `_1st` name on the first-person weapon model
+only and any other on the third-person one only.
+
+**Starting a part sequence stops the others.** The sequences are CLAMP: one that has ended stays active
+on its last key, and Gamebryo blends every active sequence of a manager by weight. So each clip played
+since the draw kept pulling on the parts. Measured on the live first-person Fat Man (bridge probe of
+`##NifRound`'s local translation): at rest after a shot it sat at (−1.3, −19.8, −11.2), the exact
+mean of the fire clip's last key (−1.0, −46.3, −11.2) and the reload's rest (−1.6, 6.7, −11.2), and
+through the reload it never reached the hand. `parts.cpp` now stops every playing sequence of the
+manager before starting the next (`sequence::StopAll`); a stopped sequence leaves its nodes where it
+last set them.
 
 ## <a id="dismemberment"></a>Limb dismemberment at runtime
 

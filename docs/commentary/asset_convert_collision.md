@@ -11,6 +11,7 @@
 - [MO_SYS_FIXED (7) statics simulated as clutter — "floating / spinning / on its side" (SOLVED 2026-07-28)](#mosysfixed-statics-simulated-as-clutter)
 - [Skyrim APPLIES rotation/translation on non-T bhkRigidBody (THE fundamental havok bug, found 2026-07-15)](#skyrim-applies-rotationtranslation-non-t)
 - [Hoisted collision dropped the child node's ROTATION (SOLVED 2026-08-27)](#hoisted-collision-dropped-child-nodes)
+- [Two-sided collision (FO3/FNV, Morroblivion, or the toggle)](#two-sided-collision)
 - [Inverted collision winding — "I fall through the floor" (SOLVED 2026-07-20; **rewritten 2026-08-20, see round 3 below**)](#inverted-collision-winding-i-fall)
 - [bhkPackedNiTriStripsShape sub-shapes MOVED between formats — load CTD (SOLVED 2026-07-28)](#bhkpackednitristripsshape-sub-shapes-moved-between)
 - [Constrained objects: chains, swinging traps, gates, trigger phantoms (2026-07-15)](#constrained-objects-chains-swinging-traps)
@@ -241,7 +242,70 @@ The `wrapped` gate in `nif_converter.py` still skips hoisting — not because
 rotation is unsupported any more, but because that case would have to compose the
 WRAPPER's transform too.
 
+## <a id="two-sided-collision"></a>Two-sided collision (FO3/FNV, Morroblivion, or the toggle)
+
+**Code:** `cms_builder.two_sided_mesh`, `cms_builder._add_reverse_faces`, `cms.decode_cms_authored`,
+`collision_winding.authored_facing`, `core/collision_options.py`
+
+**How the source engines collide a mesh triangle.**
+
+- **FNV** (decomp): `hkPackedNiTriStripsShape_getChildShape` (0x00ca3c40) builds each triangle with the
+  constructor at 0x00ca39a0, which sets welding info 0 and welding type 6 (NONE). The file's welding
+  words are never read, and welding (0x00d203f0) returns at once for NONE, so every triangle collides
+  from both sides.
+- **Oblivion** (`Oblivion.exe`): the packed shape's child builder (vtable slot 10, 0x8c4ad0) builds an
+  `hkNormalTriangleShape` carrying the stored normal. The Havok 3 triangle has no welding fields at all.
+  The class overrides only the ray cast (0x9154e0), which drops rays arriving from behind the stored
+  normal. Contacts use the plain triangle, so they are two-sided; rays are one-sided by the stored normal.
+- **Morrowind/OpenMW**: static collision is a Bullet `btBvhTriangleMeshShape`
+  (`nifbullet/bulletnifloader.cpp`), which collides both sides.
+
+**Skyrim has no setting for it.** Its collision is one-sided by winding whatever the CMS welding byte
+says. Measured with a drop test on the headless instance (megatondecksupportmed spawned in mid-air,
+the player dropped from 60 units onto a 5x5 grid over its closed slab):
+
+| Collision | Fall-throughs of 25 |
+|---|---:|
+| raw source winding, welding type 0 | 5 |
+| raw source winding, welding type 6 + zero welding words | the same 5 |
+| the old render-mesh repair | 3, two through both skins |
+| every flat face wound outward | 0 |
+| two-sided (shipped) | 0 |
+
+**So the data carries it.** For a two-sided mesh every triangle is written twice: each chunk's (and the
+big-tri list's) first half in the authored facing, the second half reversed, with welding type NONE and
+zero welding words, FNV's own values. A face Skyrim meets from behind lets the actor through without
+pushing, so the reverse copy only adds the missing side. Measured on megatoncommonhouse too: 5 of 25
+points that dropped through an upper surface hold with it, and none lands lower.
+
+**Morroblivion, measured against the shipped repaired build** (6 meshes: inuhlaaluuroomuside,
+inuaru08, exubmutombu03, exudeuship, exuvudocku01, exudeushacku01). No
+floor that held before fails two-sided. inuhlaaluuroomuside's roof became solid from above (the
+repaired build dropped the player through it onto the floor, 18 of 25 points), as Morrowind's
+two-sided collision has it. Grid points that disagreed between the two builds (an arch rim, a dock
+end) land identically on a fresh drop: `setpos` keeps the player's fall speed, so a grid point after
+a long fall can tunnel; recheck any single-point difference from rest before calling it a regression.
+
+**Which meshes.** FO3/FNV sources (`is_fallout_source`) and Morroblivion's own meshes
+(`is_morroblivion_mesh`, wherever a hybrid build copied them) always; any other plugin only when the
+toggle is on (`--two-sided-collision`, the GUI's "Two-sided collision", default on for Morrowind_ob).
+Oblivion and Morrowind-format output is unchanged by default: no fall-through has been reported there.
+
+**The navmesh still reads one facing.** Its inside-an-object test (`native/src/navgrow/world.cpp`,
+a generalized winding number) is zero everywhere on a shell stored both ways, so
+`collision_extract` reads `decode_cms_authored`: the first half of each part when welding type is 6,
+the whole shape otherwise (vanilla writes 0). The authored facing is the stored per-triangle normal
+(`authored_facing`, the old step 0), so Oblivion and Nehrim navmesh input is unchanged.
+
+**The render-mesh winding repair is deleted** (rounds 2-4c below), with its Morrowind-original lookup,
+its audit tools (`tools/nif/collision_winding*.py`) and its toggle. It guessed a facing from the
+render mesh; on megatondecksupportmed it matched the down-facing plank underside 10 units below the
+deck top instead of the top skin. Two-sided collision makes the guess unnecessary. The sections below
+are kept as the record of why it existed.
+
 ## Inverted collision winding — "I fall through the floor" (SOLVED 2026-07-20; **rewritten 2026-08-20, see round 3 below**)
+
+> **Superseded 2026-12-04.** Only step 0 (the authored normal, `collision_winding.authored_facing`) still ships; the render-mesh repair this section describes was deleted in favor of [two-sided collision](#two-sided-collision).
 ### <a id="packed-shape-vertex-scale"></a>A packed shape stores verts at 1/7 scale
 
 `_offset_collision_shape_verts` must handle BOTH mesh shape types, and they

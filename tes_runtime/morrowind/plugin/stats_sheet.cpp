@@ -14,6 +14,7 @@
 #include "chargen_menu.h"
 #include "conversation.h"
 #include "custom_skills.h"
+#include "karma.h"
 #include "dialogue_state.h"
 #include "leveling.h"
 #include "levelup_menu.h"
@@ -38,12 +39,11 @@ namespace {
 
 namespace sl = stats_layout;
 
-// MorrowindRuntime.ini's [CharacterSheet]: Enabled and SkillCap are on unless
+// LegacyRuntime.ini's [CharacterSheet]: Enabled and SkillCap are on unless
 // set to 0, and Hotkey is a virtual-key code in decimal. C by default: the
 // sheet opens from the perks menu, where Skyrim's controlmap.txt leaves C free
 // (it binds it only in gameplay, Auto-Move, and the item menus, Item Zoom).
 // See: docs/commentary/morrowind_runtime.md#character-sheet
-constexpr const char* kIniName = "MorrowindRuntime.ini";
 constexpr const char* kIniSection = "CharacterSheet";
 constexpr int kDefaultHotkey = 'C';
 constexpr int kDefaultOn = 1;
@@ -248,6 +248,12 @@ void BuildRows() {
         g_rows.push_back({Gmst(kSpecializationGmst[spec]), "", true});
         g_rows.insert(g_rows.end(), skills.begin(), skills.end());
     }
+    if (KarmaActive()) {
+        const std::string name = KarmaText("name");
+        g_rows.push_back({});
+        g_rows.push_back({name.empty() ? "Karma" : name,
+                          std::to_string(static_cast<int>(std::lround(KarmaValue())))});
+    }
     bool first = true;
     for (const auto& [key, membership] : State().Factions()) {
         if (membership.rank < 0 || membership.expelled) continue;
@@ -445,6 +451,7 @@ bool Sample() {
     if (attributes) SampleLeveling();
     if (Hooks().syncAttributeGlobals) Hooks().syncAttributeGlobals();
     if (Hooks().tickCustomSkills) Hooks().tickCustomSkills();
+    if (Hooks().syncKarma) Hooks().syncKarma();
     HoldAttributeBuffs();
     return attributes && PendingLevelUps() > 0;
 }
@@ -484,24 +491,19 @@ void Tick() {
     if (pressed && !EngineMenusQueryable()) OpenSheet(0);
 }
 
-int IniInt(const char* key, int fallback) {
-    const std::string ini = SidecarDir() + kIniName;
-    return static_cast<int>(GetPrivateProfileIntA(kIniSection, key, fallback, ini.c_str()));
-}
-
 }  // namespace
 
 void InstallCharacterSheet() {
-    SetSheetEnabled(IniInt("Enabled", kDefaultOn) != 0);
+    SetSheetEnabled(IniInt(kIniSection, "Enabled", kDefaultOn) != 0);
     if (!SheetEnabled()) {
         // Still ticking: a save made with the sheet on holds buffs to hand back.
         const bool ticking = CanPostToMainThread() && StartTick(PostToMainThread, kTickMs, Tick);
-        Log("sheet: off (%s [%s] Enabled=0); attributes read 100, buffs %s", kIniName,
+        Log("sheet: off (LegacyRuntime.ini [%s] Enabled=0); attributes read 100, buffs %s",
             kIniSection, ticking ? "released" : "NOT released");
         return;
     }
-    g_hotkey = IniInt("Hotkey", kDefaultHotkey);
-    LoadSkyrimSkills(SidecarDir() + kSkillTable);
+    g_hotkey = IniInt(kIniSection, "Hotkey", kDefaultHotkey);
+    LoadSkyrimSkills(SidecarFile(kSkillTable));
     const bool stats = Menu().Install();
     const bool levelUp = InstallLevelUpMenu();
     g_chargen = InstallChargenMenus();
@@ -519,7 +521,7 @@ void InstallCharacterSheet() {
     const bool ticking = stats && levelUp && CanPostToMainThread() &&
                          StartTick(PostToUiThread, kTickMs, Tick);
     // Only a working level-up step can raise the attribute that caps a skill.
-    SetSkillCapEnabled(ticking && IniInt("SkillCap", kDefaultOn) != 0);
+    SetSkillCapEnabled(ticking && IniInt(kIniSection, "SkillCap", kDefaultOn) != 0);
     Log("sheet: stats window %s, level-up %s, perks button %s, hotkey %d %s, skill cap %s",
         stats ? "ok" : "FAILED", levelUp ? "ok" : "FAILED",
         !button ? "FAILED" : EngineMenusQueryable() ? "ok" : "unavailable (hotkey opens in the world)",

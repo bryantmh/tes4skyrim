@@ -46,7 +46,7 @@ from tes5_import.actors.confidence import (
 from tes5_import.dialogue.say_topics import flee_key
 from tes5_import.actors.disposition import (AGGRESSION_FACTION, DISPOSITION_FACTION,
                                             HOSTILE_FACTION)
-from script_convert.stat_access import actor_subject, attribute_call, custom_skill_call, kept_skill_call
+from script_convert.stat_access import actor_subject, attribute_call, custom_skill_call, karma_call, kept_skill_call
 from script_convert.misc_stats import is_script_kept, misc_stat_global
 from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 
@@ -1761,8 +1761,9 @@ def _stat_access(ctx, call, raw: str) -> 'str | None':
     """An attribute, a FO3/FNV custom skill, or a FO3/FNV value Skyrim lacks; None otherwise."""
     if raw.lower() in PRIMARY_STATS:
         return _attribute_access(ctx, call, raw)
-    custom = custom_skill_call(ctx, call, raw, _AV_PAPYRUS.get(call.name) == 'ModActorValue',
-                               call.name in _AV_PLAYER_ONLY)
+    modding = _AV_PAPYRUS.get(call.name) == 'ModActorValue'
+    custom = (custom_skill_call(ctx, call, raw, modding, call.name in _AV_PLAYER_ONLY)
+              or karma_call(ctx, call, raw, modding, call.name in _AV_PLAYER_ONLY))
     if custom:
         return custom
     if raw.lower() in FALLOUT_UNMAPPED_ACTOR_VALUES:

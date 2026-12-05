@@ -7,7 +7,7 @@
 
 namespace tesruntime {
 
-// Names the plugin ("TESRuntime", "MorrowindRuntime", ...). The log file and
+// Names the plugin ("LegacyRuntime", "CreatureRuntime", ...). The log file and
 // the sidecar folder both take it, so it is set first thing in
 // SKSEPlugin_Load, before OpenLog.
 void SetPluginName(const char* name);
@@ -22,6 +22,30 @@ std::string SidecarDir();
 // merges mods only under the game's Data folder.
 // See: docs/commentary/morrowind_runtime.md#sidecar
 std::string PluginsDir();
+
+// The runtimes LegacyRuntime replaced, newest sidecars first. Each had its own
+// DLL and its own folder under Data\SKSE\Plugins, where an older build of the
+// converter still has sidecars and an old install may still have the DLL.
+// See: docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths
+constexpr const char* kOldRuntimes[] = {"FalloutRuntime", "MorrowindRuntime", "TESRuntime"};
+
+// `relative` (a file, or a folder with no trailing backslash) under `root`,
+// a folder in Data\SKSE\Plugins\. When root lacks it, the same path in the
+// old runtime folder `old` beside root -- every one of kOldRuntimes when
+// `old` is null -- logged as DEPRECATED. root + relative when none has it.
+std::string FindSidecar(const std::string& root, const std::string& relative,
+                        const char* old = nullptr);
+
+// FindSidecar under SidecarDir().
+std::string SidecarFile(const std::string& name);
+
+// The old runtime folder `old` beside `root` (trailing backslash), or "" when
+// root is that folder or has no parent.
+std::string OldFolderBeside(const std::string& root, const char* old);
+
+// An integer setting from <plugin name>.ini in SidecarDir(), else
+// (DEPRECATED) from the old runtimes' own ini files, else `fallback`.
+int IniInt(const char* section, const char* key, int fallback);
 
 // The SKSE log folder with a trailing backslash, or "" when Documents is
 // unknown; every file a plugin writes for a human goes here.

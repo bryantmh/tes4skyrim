@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, __file__.rsplit('tools', 1)[0])
 from tools.esm.tes5_esm_reader import read_tes5_file
+from tools.live import test_instance
 from tools.live.game_bridge import Bridge, BridgeError
 from tools.live.quest_labtest import detect_index, editorid_index, runtime_formid
 from tools.live.quest_multi_record import snapshot
@@ -198,8 +199,11 @@ def main() -> int:
     ap.add_argument('--seconds', type=float, default=900)
     ap.add_argument('--interval', type=float, default=0.5)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--instance', type=int, default=0, help='headless test instance to record (default: the live game)')
     args = ap.parse_args()
-    bridge = Bridge()
+    if args.instance:
+        test_instance.use_instance(args.instance)
+    bridge = Bridge(pipe=test_instance.PIPE) if args.instance else Bridge()
     if not args.index:
         probe = editorid_index(args.plugin, ('QUST',)).get((args.quests or [''])[0].lower(), '')
         args.index = (detect_index(bridge, probe) if probe else None) or '01'

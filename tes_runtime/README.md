@@ -7,35 +7,58 @@ animation sets, Fallout's guns. These small SKSE plugins fill those gaps. They
 run quietly in the background, touch nothing in your save that removing them
 would break, and only do anything when the plugin they serve is installed.
 
-All six come in one mod, `TESRuntime`. Install it like any other
+All four come in one mod, `TESRuntime`. Install it like any other
 mod (it needs [SKSE](https://skse.silverlock.org/) and the
 [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444)),
 and keep it enabled for as long as you play any converted game.
 
 | Plugin | In one line | Keep it if you play… |
 |---|---|---|
-| [TESRuntime](tes/README.md) | Jails, quest journals and alchemy apparatus that behave like the original games | any converted game |
+| LegacyRuntime | Everything the converted games need from the engine: jails, quest journals and alchemy apparatus that behave like the original games ([shared part](tes/README.md)); Fallout 3 / New Vegas guns, terminals and Pip-Boy armor ([Fallout part](fallout/README.md)); Morrowind's own dialogue, scripts and services, and the character sheet ([Morrowind part](morrowind/README.md)) | any converted game |
 | [ArchiveLoader](archive_loader/README.md) | Loads a big converted game's extra "Part" archives | any converted game that ships Part archives |
 | [CreatureRuntime](creature/README.md) | Lets converted creatures move and fight with their own animations | anything with converted creatures (Oblivion, Nehrim, Morrowind, Fallout) |
-| [FalloutRuntime](fallout/README.md) | Makes Fallout 3 / New Vegas guns shoot, reload and aim like guns | Fallout 3 or New Vegas |
 | [HavokWorldSize](havok_world_size/README.md) | Keeps physics working in huge worldspaces | big worlds such as Tamriel Rebuilt — or any large mod world |
-| [MorrowindRuntime](morrowind/README.md) | Brings back Morrowind's own dialogue, scripts and services | Morrowind or Tamriel Rebuilt |
 
-Each plugin is independent: if one ever misbehaves it cannot take the others
-down with it, and you can disable any one of them without touching the rest.
-Each writes a log to `Documents\My Games\Skyrim Special Edition\SKSE\<name>.log`,
+LegacyRuntime replaced three older plugins: `TESRuntime.dll`,
+`FalloutRuntime.dll` and `MorrowindRuntime.dll`. Reinstalling the `TESRuntime`
+mod removes them. If one is still in `Data\SKSE\Plugins` (say, from a manual
+install), LegacyRuntime stays off and says so in its log until you delete it.
+Saves made with the old plugins load with everything they kept.
+
+Each plugin writes a log to `Documents\My Games\Skyrim Special Edition\SKSE\<name>.log`,
 which is the first thing to attach to a bug report.
 
 ---
 
-## For developers
+## <a id="for-developers"></a>For developers
 
-Each plugin is its own DLL built from its own folder; [common/](common/README.md)
-holds the MIT source they all compile in (SKSE ABI, Address Library
-resolution, call patching, logging, paths, JSON, shared engine services, menu
-messages, the crafting-bench API). It is not a DLL. MorrowindRuntime and
-TESRuntime are GPL-3.0 binaries (OpenMW code and an OpenMW-ported formula);
-the other three are MIT.
+Each plugin is its own DLL. LegacyRuntime is built by
+[legacy/build.bat](legacy/build.bat) from [legacy/](legacy/) and the three
+folders of the runtimes it replaced:
+
+| Folder | Holds |
+|---|---|
+| [legacy/](legacy/) | the entry point, and **every new file**: karma and its notice so far |
+| [tes/](tes/README.md) | the shared part: what more than one game uses |
+| [fallout/](fallout/README.md) | the Fallout 3 / New Vegas part |
+| [morrowind/plugin/](morrowind/README.md) | the Morrowind part (it still holds the character sheet and the custom skills, which serve other games too) |
+
+The three old folders take no new files, and a file of theirs that a change
+modifies moves to `legacy/` in that change, its build lines with it, so they
+empty out as work goes on.
+
+[legacy/plugin.cpp](legacy/plugin.cpp) is the one SKSE entry point: SKSE
+gives a plugin one message listener and one set of co-save callbacks, so it
+owns both and hands each part its share through `common/part.h`. A part never
+includes another part's headers (each has its own `ids.h`); a call one part
+offers another goes through the table in `common/peers.h`, null while that
+part is off. Each part installs only what a loaded plugin's sidecars ask for.
+
+[common/](common/README.md) holds the MIT source every DLL compiles in (SKSE
+ABI, Address Library resolution, call patching, logging, paths, JSON, shared
+engine services, menu messages, the crafting bench). It is not a DLL.
+LegacyRuntime is a GPL-3.0 binary (it links OpenMW code); the other three are
+MIT.
 
 ### Data folders
 
@@ -44,16 +67,19 @@ there by the converter for each converted plugin:
 
 | Folder | Holds |
 |---|---|
-| `SKSE\Plugins\TESRuntime\` | `<plugin>.crime.json`, `<plugin>.apparatus.json` |
+| `SKSE\Plugins\LegacyRuntime\` | `<plugin>.crime.json`, `.apparatus.json`, `.guns.json`, `.armor.json`, `.terminals.json`; each Morrowind plugin's `<plugin>\` folder of dialogue and script tables; `chargen.txt`, `skyrim_skills.txt` and the shipped `LegacyRuntime.ini` |
 | `SKSE\Plugins\CreatureRuntime\animation\` | `<plugin>.json` animation cache fragments |
-| `SKSE\Plugins\FalloutRuntime\` | `<plugin>.guns.json`, `<plugin>.bodyparts.json`, optional `FalloutRuntime.ini` |
-| `SKSE\Plugins\MorrowindRuntime\` | each Morrowind plugin's dialogue and script tables, and the shipped `MorrowindRuntime.ini` |
+
+What an older converter wrote under `TESRuntime\`, `FalloutRuntime\` or
+`MorrowindRuntime\` is still read until that plugin is rebuilt
+([old sidecar paths](../docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths)).
 
 ### Building
 
 `build.bat` builds every project into [dist/](dist/) and lists any that failed;
-each project's own `build.bat` builds it alone. MSVC x64 only (Build Tools 18),
-no SKSE source tree, no CMake: everything from the game is resolved at runtime
+each project's own `build.bat` builds it alone (`legacy\build.bat test` builds
+LegacyRuntime's headless tests). MSVC x64 only (Build Tools 18), no SKSE
+source tree, no CMake: everything from the game is resolved at runtime
 through the Address Library. `dist/` holds only the finished DLLs and is
 committed.
 
@@ -65,9 +91,10 @@ Address Library id against every installed build with
 ### Packaging
 
 `python tools/release/package_runtime_dll.py` (GUI: Build > Package SKSE Mod)
-writes every DLL in `dist/` and `havok_world_size/HavokWorldSize.ini` into the
-mod folder `output/TESRuntime/`, rooted at the Data folder. It also
-composes MorrowindRuntime's dialogue menu (`Interface/morrowind_dialogue.swf`)
-from the Morrowind install registered on this machine and adds it to the
-archive; the menu holds Bethesda's art, so the repo never carries a built copy,
-and without a registered install it is skipped.
+writes every DLL in `dist/`, `legacy/LegacyRuntime.ini` and
+`havok_world_size/HavokWorldSize.ini` into the mod folder `output/TESRuntime/`,
+rooted at the Data folder. It also composes the Morrowind dialogue menu
+(`Interface/morrowind_dialogue.swf`) from the Morrowind install registered on
+this machine and adds it to the archive; the menu holds Bethesda's art, so the
+repo never carries a built copy, and without a registered install it is
+skipped.

@@ -755,7 +755,9 @@ mesh swaps by default.
   `BSFurnitureMarker` is taken without review, for its markers.
 - **Wearables swap as a whole.** The whitelist approves Morroblivion's worn
   model; the item then takes Morroblivion's worn AND ground models (ground
-  models were never reviewed apart). A left or right piece pairs through the
+  models were never reviewed apart). Morroblivion's female worn model comes
+  too, even when the Morrowind record has no female part (Morrowind's robes
+  list only male parts, so women otherwise wore the male mesh). A left or right piece pairs through the
   right's id, as [split pairs](#split-pairs) do, and wears its half of the
   two-handed item (`split_models`). Outside the three vanilla ESMs an item swaps
   only when its body parts are the vanilla record's of the same id.
@@ -805,6 +807,77 @@ mesh swaps by default.
   them.
 - The worn-armor assembler writes only models under `armor\morrowind\`, so a
   swapped worn model is never overwritten by the vanilla assembly.
+- **Creatures** follow [hybrid creatures](#hybrid-creatures).
+
+### <a id="hybrid-creatures"></a>Hybrid creatures: Morroblivion's own rigs, Skyrim's skeleton
+
+**Code:** `tes4_export/morroblivion_hybrid_creatures.py`; `remove_stale_splits`
+(`creature_split_morrowind.py`); the creature stage's
+`_borrowed_creatures` (`creature_pipeline.py`); `VANILLA_SWAP` in
+`tes5_import/actors/vanilla_creature_swap.py`.
+
+Morroblivion's animations are already one clip per animation group, the path
+every Oblivion creature takes, and many of its skeletons carry hand-made Havok
+bodies and joints, where Morrowind's carry none and
+[ours are synthesized](asset_convert_creature.md#morrowind-synthetic-ragdolls).
+So a CREA on a vanilla mesh `MORROBLIVION_CREATURES` pairs takes that
+Morroblivion creature's model and parts (user, 2026-12-04), except:
+
+- **Where the Morroblivion rig would need a synthesized ragdoll**, Morrowind's
+  stays (`keeps_its_corpse`): the rig must author a ragdoll
+  (`plan_ragdoll_tree`) or dissolve on death (`detect_dissolve`, the ghosts
+  and the ascended sleeper). 22 of Morroblivion's rigs carry 0 or 1 Havok
+  body; measured over the 63 paired meshes on Morroblivion rigs, 38 swap and
+  25 keep Morrowind's: the wolves, the blond and Hircine bears, draugr,
+  horkers, frost giant, raven, udyrfrykte, netches, shalk, kwama forager and
+  queen, the centurions and the fabricants.
+
+- **Where Morroblivion only reuses an Oblivion creature**, Morrowind's stays.
+  The test is authored: the paired skeleton and its `.kf` files must sit in a
+  Morroblivion tree. 16 of the 79 meshes fail it: mudcrab, rust rat, pack rat,
+  scamp, the three goblins, the three atronachs, both slaughterfish, daedroth,
+  hunger, the Bloodmoon boar and the skeleton.
+- **Morrowind's skeleton (`r\skeleton.nif`) becomes Skyrim's skeleton
+  creature** (`SkeletonRace`, its own skin): the rig is virtually identical and
+  much better made. The export writes `VanillaSwap=skeleton`; the importer maps
+  the CREA to that race and builds no race chain for it, and its health offset
+  is solved against `SkeletonRace`'s starting health (20, not the generated
+  races' 50).
+- **A variant Morroblivion dresses exactly like its base** keeps Morrowind's
+  (`SAME_AS_BASE`): the pack guar, collared durzog, larger horker, sphere
+  archer, draugr lord and lich king pair with Morroblivion records whose model,
+  body parts, scale and inventory equal their base creature's (measured), so
+  swapping them would drop the pack, the collar, the size, the bow arm and the
+  look. Morroblivion ships no pack-guar mesh at all.
+- **A Morroblivion record naming no body parts** keeps Morrowind's: all four
+  Morroblivion scribs keep their rigid body inside `skeleton.nif` (43 strips,
+  no NIFZ), which the creature stage does not extract, so the converted project
+  has no body. Morroblivion mode's own scrib has the same hole; the only other
+  creature built that way is the will-o'-wisp.
+- **The unpaired humanoids** (dremora, Almalexia, Vivec, Dagoth Ur, Hircine,
+  Yagrum Bagarn, the Heart, the white guar, the werewolf) keep Morrowind's own
+  creatures for now. Morroblivion's stand-ins for most of them are NPC_
+  records, not creatures.
+
+As for every creature, only the plugin whose own tree ships the vanilla mesh
+converts it ([who converts a creature mesh](#morroblivion-creatures)): its
+export lists the Morroblivion folder in `morroblivion_hybrid_creatures.txt`,
+its creature stage converts that folder under the plugin's own namespace, and
+a dependent inherits the project by folder name. A Morroblivion folder wins a
+leaf-name tie with the plugin's old Morrowind split (`r\guar` against
+`Guar`), and a full creature run of a hybrid export deletes the split folders
+an earlier build left that no record names any more
+(`remove_stale_splits`); before that, Morrowind.esm reconverted 21 of them.
+
+A swapped creature's generated chain (race, skin, body parts, voice, idles,
+movement types, impact and footstep sets) is keyed on its new folder and body,
+so the swap gave those records new FormIDs; no CREA moved. The user accepted
+that drift (2026-12-04). The textures the folder's
+NIFs name are borrowed into `Morroblivion Hybrid Assets` like any other.
+Text-key sounds are the one gap: three Morroblivion creatures (Golden Saint,
+the liches, durzog) name Oblivion.esm sounds in their `.kf` text keys, which a
+hybrid plugin does not have, so those few events stay silent. Their CSDT
+sounds are Morrowind's own, as before.
 
 Any Morrowind-format plugin may use it, masterless ones included: Arktwend
 takes Morroblivion's meshes wherever it names a vanilla mesh it does not ship.
@@ -1592,19 +1665,21 @@ referenced by a Tamriel Data CREA, so the owner always has a project.
 
 In Morroblivion mode the vanilla meshes are Morroblivion's creatures, already
 converted under `Morrowind_ob.esm`. Morroblivion renames its records freely,
-so the record index pairs only 20 of the 58 (and pairs `clannfear_daddy` with
-the Ogrim); `MORROBLIVION_CREATURES` is the authored pairing, vanilla mesh to
+so the record index pairs only 20 of the 58; `MORROBLIVION_CREATURES` is the authored pairing, vanilla mesh to
 Morroblivion CREA EditorID (79 entries, each checked against the archive and
-Morroblivion's export), and the export copies that record's `Model.MODL` and
+Morroblivion's export; `clannfear_daddy.nif` is Morrowind's Ogrim and pairs
+with Morroblivion's own `0Ogrim` rig, not `0Clanfear` as it once did, which
+turned every Ogrim into a clannfear), and the export copies that record's `Model.MODL` and
 `NIFZ` so the leaf-name lookup lands on the inherited project. The same
 naming gap made the patch treat 352 vanilla CREA records as gaps, so it
 converted 82 creatures Morroblivion already ships; `collect_gap_records` now
 skips any creature the table pairs, leaving 19 records on 9 meshes
 (Almalexia, Vivec, Dagoth Ur, Hircine, the Heart, dremora, `skinnpc`) that
-Morroblivion has no creature for. Those are real gaps: the patch extracts
-each one's `x<name>.nif`/`.kf` pair beside the model and runs the creature
-stage, so it owns those projects once and every dependent plugin inherits
-them.
+the table does not pair yet. **Morroblivion has a creature for every vanilla
+creature mesh** (user, 2026-12-04), so these are missing table rows, not
+gaps. Until they are added, the patch extracts each one's
+`x<name>.nif`/`.kf` pair beside the model and runs the creature stage, so it
+owns those projects once and every dependent plugin inherits them.
 
 ### <a id="creature-particle-emitters"></a>The split must upgrade particle emitters before it strips controllers
 
@@ -2753,7 +2828,9 @@ dependent's regions find them through the master's EditorID index, as they
 found Morrowind_ob's.
 
 The sky (colors, fog, clouds, HDR) is Morroblivion's, and its cloud, sun and
-glare textures are borrowed into the [shared mod](#hybrid-shared-assets). The
+glare textures and its precipitation models (with their textures; see
+[precipitation models](tes5_import_weather.md#precipitation-models)) are
+borrowed into the [shared mod](#hybrid-shared-assets). The
 sounds are not: Morroblivion's name Oblivion's SOUN records, which a hybrid game
 does not have. Each weather instead takes the sounds `Morrowind.ini` names for
 its `[Weather ...]` section (`Rain Loop Sound ID=Rain`, `Thunder Sound ID 0..3`,

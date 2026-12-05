@@ -13,8 +13,13 @@ ANIM_TYPE_CLASS = {3: '1hp', 4: '1hp', 5: '2hr', 6: '2ha', 7: '2hr',
 #: The anim types whose weapon is itself the round: each throw spends one of it.
 THROWN_TYPES = frozenset({10, 11, 12, 13})
 
+#: Morrowind's WPDT type of a thrown weapon (MarksmanThrown), and the hand type FalloutRuntime gives it (guns: 13).
+MORROWIND_THROWN_TYPE, MORROWIND_THROWN_HAND_TYPE = 11, 14
+
 #: The prefix FNV gives weapon nodes its actor clips animate (##Clip, ##Slide).
 PART_PREFIX = '##'
+#: Appended to a first-person clip's part sequence and event; FalloutRuntime's parts.cpp spells it too.
+FIRST_PERSON_PART_SUFFIX = '_1st'
 #: The classes in graph order: iGunClass is an index into this tuple.
 GUN_CLASSES = ('1hp', '2hr', '2ha', '2hh', '2hl', '1gt', '1lm', '1md')
 

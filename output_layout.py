@@ -39,6 +39,8 @@ SUMMARY_NAME = ".tesract_summary.json"
 
 #: The Skyrim body-slot patch: its plugin, and the zip shipping it with the split skin meshes.
 BODY_SLOTS_PATCH = "Body Slots Patch"
+#: The new-game game selector's output folder.
+GAME_SELECT = "TESGameSelect"
 
 # Marks the export ROOT. Used to tell `export/<mod>/<plugin>/`
 # (records nested inside a mod) from a plain `export/<plugin>/`.

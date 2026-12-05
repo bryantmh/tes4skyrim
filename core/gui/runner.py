@@ -314,10 +314,10 @@ def _with_out(cmd: list, out_dir: str) -> list:
     return cmd + (["--output-dir", out_dir] if out_dir else [])
 
 
-def mesh_flags(session, winding: bool) -> list:
-    """The flags the Meshes step reads: folders, winding fix, parallax."""
+def mesh_flags(session, two_sided: bool) -> list:
+    """The flags the Meshes step reads: folders, two-sided collision, parallax."""
     flags = ["--mesh-subdirs"] + list(session.selection.mesh_subdirs) if session.selection.mesh_subdirs else []
-    flags.append("--collision-winding-fix" if winding else "--no-collision-winding-fix")
+    flags.append("--two-sided-collision" if two_sided else "--no-two-sided-collision")
     if session.parallax:
         flags.append("--parallax")
         if session.tex_only:
@@ -325,20 +325,20 @@ def mesh_flags(session, winding: bool) -> list:
     return flags
 
 
-def convert_cmd(session, plugins: list, steps: list, winding: bool) -> list:
+def convert_cmd(session, plugins: list, steps: list, two_sided: bool) -> list:
     """One convert.py command converting `plugins` through `steps`, in pipeline order."""
     cmd = _tool("convert.py") + ["-f"] + list(plugins)
     cmd += [STEP_FLAGS[key] for key, *_ in STEPS if key in set(steps)]
     cmd += ["--navmesh-generator", session.navgen, "--navmesh-pins", navmesh_pins_dir()]
     if "meshes" in steps:
-        cmd += mesh_flags(session, winding)
+        cmd += mesh_flags(session, two_sided)
     else:
-        cmd.append("--collision-winding-fix" if winding else "--no-collision-winding-fix")
+        cmd.append("--two-sided-collision" if two_sided else "--no-two-sided-collision")
     return _with_out(cmd, session.output)
 
 
 def group_plugins(session, owed: dict, masters=None) -> list:
-    """[(plugins, steps, winding)], in run order: plugins owing the same steps and fix setting share one
+    """[(plugins, steps, two_sided)], in run order: plugins owing the same steps and setting share one
     convert.py, but never one that runs before a group holding one of their masters.
 
     `owed` is {plugin: [step keys]}, masters first (`games.masters_first`); `masters` is {plugin: [masters]}.
@@ -347,7 +347,7 @@ def group_plugins(session, owed: dict, masters=None) -> list:
     for plugin, steps in owed.items():
         if not steps:
             continue
-        key = (tuple(k for k, *_ in STEPS if k in set(steps)), session.winding_on(plugin))
+        key = (tuple(k for k, *_ in STEPS if k in set(steps)), session.two_sided_on(plugin))
         floor = max((group_of.get(m.lower(), -1) for m in (masters or {}).get(plugin, ())), default=-1)
         at = next((i for i in range(len(groups) - 1, floor - 1, -1) if i >= 0 and groups[i][0] == key), None)
         if at is None:
@@ -355,7 +355,7 @@ def group_plugins(session, owed: dict, masters=None) -> list:
             at = len(groups) - 1
         groups[at][1].append(plugin)
         group_of[plugin.lower()] = at
-    return [(plugins, list(steps), winding) for (steps, winding), plugins in groups]
+    return [(plugins, list(steps), two_sided) for (steps, two_sided), plugins in groups]
 
 
 def _cmd_start_mod(session) -> list:
@@ -366,6 +366,13 @@ def _cmd_start_mod(session) -> list:
 def _cmd_runtime_dll(session) -> list:
     """Write the built runtime DLLs as one SKSE mod folder."""
     return _with_out(_tool("tools", "release", "package_runtime_dll.py"), session.output)
+
+
+def _cmd_quest_markers(session) -> list:
+    """Build the optional shared quest marker plugin over the chosen Morrowind-format plugins."""
+    cmd = _with_out(_tool("tools", "release", "build_quest_markers.py"), session.output)
+    chosen = session.selection.marker_plugins
+    return cmd + ["--plugins"] + list(chosen) if chosen else cmd
 
 
 def _cmd_pack_lod(session) -> list:
@@ -414,6 +421,7 @@ def _cmd_body_patch(session) -> list:
 _CMD_FNS = {
     "package_start_mod": _cmd_start_mod,
     "package_runtime_dll": _cmd_runtime_dll,
+    "build_quest_markers": _cmd_quest_markers,
     "pack_lod": _cmd_pack_lod,
     "convert_ui": _cmd_convert_ui,
     "make_master": _cmd_make_master,
@@ -454,6 +462,7 @@ def _artifact_pack_lod():
 _ARTIFACTS = {
     "package_start_mod": lambda: "TESGameSelect",
     "package_runtime_dll": lambda: MOD_NAME,
+    "build_quest_markers": lambda: "Quest Markers",
     "convert_ui": _artifact_convert_ui,
     "pack_lod": _artifact_pack_lod,
     "modify_body_meshes": lambda: BODY_SLOTS_PATCH,
@@ -478,7 +487,7 @@ def _all_flags_done(stamp: str) -> bool:
 
 
 #: Actions whose result is read back off disk each time: their stamp's parts are `name:flag`.
-_READ_BACK = ("make_master", "package_runtime_dll")
+_READ_BACK = ("make_master", "package_runtime_dll", "build_quest_markers")
 
 
 def global_is_current(session, key: str, last_stamp: dict) -> bool:
@@ -535,6 +544,14 @@ def _stamp_runtime_dll(session) -> str:
     morrowind = bool(source_registry.directory_for(EXPORT_DIR, "Morrowind.esm"))
     parts = [f"{arc}:{int(same)}" for arc, same in packaged_state(folder)]
     return SEP.join(parts + [f"menus:{int(not morrowind or (folder / DIALOGUE_MENU).is_file())}"])
+
+
+def _stamp_quest_markers(session) -> str:
+    """Whether the marker mod was built after each chosen plugin was converted, and over that choice."""
+    from tools.release.build_quest_markers import built_state
+
+    rows = built_state(Path(session.out_root()), session.selection.marker_plugins or None)
+    return SEP.join(f"{name}:{int(done)}" for name, done in rows)
 
 
 def _convert_ui_wanted(ui, cur, ob_dir, sk_dir) -> list:
@@ -640,6 +657,7 @@ def _stamp_converted_set(session, key: str) -> str:
 _STAMP_FNS = {
     "package_start_mod": _stamp_start_mod,
     "package_runtime_dll": _stamp_runtime_dll,
+    "build_quest_markers": _stamp_quest_markers,
     "convert_ui": _stamp_convert_ui,
     "pack_lod": _stamp_pack_lod,
     "make_master": _stamp_make_master,

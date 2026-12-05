@@ -26,7 +26,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
 from ..base.equivalents import WEAPON_ANIM_CROSSBOW
 from ..base.master_export import records_of
 from .bodypart_falloutnv import SIDECAR_DIR, source_file
-from .projectile_falloutnv import fuse_seconds, gun_ammo, mine_block
+from .projectile_falloutnv import fuse_seconds, gun_ammo, is_lobber, mine_block
 from .sound import get_soun_identity, sndr_editor_id
 from .common import (get_float, get_formid, get_int, get_str, pack_obnd, pack_record, pack_string_subrecord,
                      pack_subrecord)
@@ -118,18 +118,20 @@ def thrown_ammo_id(rec: dict, writer) -> int:
     return writer.derive_formid('THROWN_AMMO', get_formid(rec, 'FormID'))
 
 
-def add_thrown_ammo(rec: dict, writer) -> None:
-    """Add the hidden AMMO that carries a thrown weapon's projectile; nothing for any other WEAP.
+def add_hidden_round(rec: dict, writer, projectile: int) -> None:
+    """Add the hidden, damageless AMMO carrying `projectile` that FalloutRuntime throws.
 
-    FalloutRuntime fires it at the throw's Release key and takes one of the weapon.
     See: docs/commentary/tes_runtime_guns.md#thrown
     """
-    if writer is None or not is_thrown(rec):
-        return
     subs = pack_string_subrecord('EDID', f"TES4_{get_str(rec, 'EditorID')}_Thrown") + pack_obnd()
-    subs += pack_subrecord('DATA', struct.pack('<IIfIf', get_formid(rec, 'DNAM.Projectile'),
-                                               _AMMO_NON_PLAYABLE, 0.0, 0, 0.0))
+    subs += pack_subrecord('DATA', struct.pack('<IIfIf', projectile, _AMMO_NON_PLAYABLE, 0.0, 0, 0.0))
     writer.add_record('AMMO', pack_record('AMMO', thrown_ammo_id(rec, writer), 0, subs))
+
+
+def add_thrown_ammo(rec: dict, writer) -> None:
+    """Add a FO3/FNV thrown weapon's hidden round, with its own projectile; nothing for any other WEAP."""
+    if writer is not None and is_thrown(rec):
+        add_hidden_round(rec, writer, get_formid(rec, 'DNAM.Projectile'))
 
 
 def _ammo_entries(rec: dict, plugin: str, writer) -> list:
@@ -140,12 +142,13 @@ def _ammo_entries(rec: dict, plugin: str, writer) -> list:
 
 def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
     """The graph variables FalloutRuntime sets for a gun WEAP, the ammo it
-    loads (as (local id, file) pairs) and its dry-fire sound, or None.
+    loads, the projectile it fires and its dry-fire sound, or None.
 
     Indices follow gun_graph_falloutnv: class into GUN_CLASSES, reload into
     RELOAD_LETTERS, attack into ATTACK_ACTIONS (-1 = the class default). A
-    thrown weapon has no magazine and fires its own hidden round; `fuse` is
-    its projectile's timer when nothing else sets it off.
+    thrown weapon has no magazine and fires its own hidden round; `flight`
+    marks a lobber's, which flies as a Havok body; `fuse` is its timer when
+    nothing else sets it off.
     See: docs/commentary/tes_runtime_guns.md#ammo-restriction
     """
     cls = ANIM_TYPE_CLASS.get(get_int(rec, 'DNAM.FalloutAnimType', -1))
@@ -154,6 +157,7 @@ def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
     reload = get_int(rec, 'DNAM.ReloadAnim', 0)
     attack = ATTACK_ANIMS.get(get_int(rec, 'DNAM.AttackAnim', 255))
     thrown = is_thrown(rec)
+    proj = get_formid(rec, 'DNAM.Projectile')
     return {'class': GUN_CLASSES.index(cls),
             'reload': reload if 0 <= reload < len(RELOAD_LETTERS) else 0,
             'attack': (ATTACK_ACTIONS.index(attack)
@@ -161,9 +165,12 @@ def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
             'clip_size': 0 if thrown else get_int(rec, 'DATA.ClipSize', 0),
             'auto': 1 if get_int(rec, 'DNAM.Flags1', 0) & 0x02 else 0,
             'thrown': int(thrown),
-            'fuse': fuse_seconds(get_formid(rec, 'DNAM.Projectile')) if thrown else 0.0,
+            'flight': int(thrown and is_lobber(proj)),
+            'fuse': fuse_seconds(proj) if thrown else 0.0,
             'dry_sound': dry_fire_sound(rec),
             'sight_fov': get_float(rec, 'DNAM.SightFOV', 0.0) or DEFAULT_SIGHT_FOV,
+            'projectile': ({'id': f'{proj & 0xFFFFFF:06X}', 'file': source_file(proj, plugin)}
+                           if proj and not thrown else None),
             'ammo': _ammo_entries(rec, plugin, writer)}
 
 
@@ -188,11 +195,11 @@ def write_gun_sidecar(records: list, plugin_out_dir: str,
         guns[f'{fid & 0xFFFFFF:06X}'] = prof
     if not guns:
         return ''
-    return _write_sidecar(plugin_out_dir, plugin_name, 'guns', {
+    return write_runtime_sidecar(plugin_out_dir, plugin_name, 'guns', {
         'guns': guns, 'mines': mine_block(lambda fid: source_file(fid, plugin_name))})
 
 
-def _write_sidecar(plugin_out_dir: str, plugin_name: str, kind: str, body: dict) -> str:
+def write_runtime_sidecar(plugin_out_dir: str, plugin_name: str, kind: str, body: dict) -> str:
     """Write `<plugin>.<kind>.json` (version 1, its source plugin, then `body`) for FalloutRuntime; the path."""
     doc = {'version': 1, 'source': os.path.basename(plugin_name), **body}
     stem = os.path.splitext(os.path.basename(plugin_name))[0]
@@ -223,7 +230,7 @@ def write_armor_sidecar(records: list, plugin_out_dir: str, plugin_name: str, un
     addons = [entry(r, slots=mask) for r, mask in ((r, unclaimed(r)) for r in records) if mask]
     if not pipboys and not addons:
         return ''
-    return _write_sidecar(plugin_out_dir, plugin_name, 'armor', {'pipboys': pipboys, 'addon_slots': addons})
+    return write_runtime_sidecar(plugin_out_dir, plugin_name, 'armor', {'pipboys': pipboys, 'addon_slots': addons})
 
 
 #: FO3/FNV biped bit -> Skyrim BOD2 bit; Weapon(5) has no slot and is dropped.
@@ -262,6 +269,18 @@ def biped_slot_tables(oblivion_map: dict, oblivion_extra: dict) -> tuple:
     if not is_fallout_source():
         return oblivion_map, oblivion_extra
     return FNV_BIPED_SLOT_MAP, {**oblivion_extra, **_FNV_BODY_EXTRA}
+
+
+#: FO3/FNV ARMA coverage: a hand piece ends at the wrist, since the forearm is the Pip-Boy's slot.
+_FNV_COVERAGE_EXTRA = {3: []}
+
+
+def arma_coverage_table(oblivion_coverage: dict) -> dict:
+    """The ARMA body-coverage extras for the source game.
+
+    See: docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves
+    """
+    return {**oblivion_coverage, **_FNV_COVERAGE_EXTRA} if is_fallout_source() else oblivion_coverage
 
 
 def armor_rating(rec: dict) -> int:

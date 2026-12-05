@@ -47,6 +47,8 @@ class BoneTrack:
     translations: Optional[np.ndarray] = None   # (S, 3)
     rotations: Optional[np.ndarray] = None      # (S, 4) w,x,y,z unit quats
     scales: Optional[np.ndarray] = None         # (S,)
+    #: The controlled block's blend priority: where two sequences drive one node, the higher plays.
+    priority: int = 0
 
 
 @dataclass
@@ -596,7 +598,7 @@ def _decode_sequence(seq, fps: float) -> DecodedClip:
             clip.skipped_blocks.append((bone, 'all channels empty (rest pose)'))
             continue
         clip.tracks.append(BoneTrack(bone=bone, translations=trans,
-                                     rotations=rots, scales=scales))
+                                     rotations=rots, scales=scales, priority=getattr(cb, 'priority', 0)))
     return clip
 
 

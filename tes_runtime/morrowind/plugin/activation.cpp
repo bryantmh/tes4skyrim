@@ -534,7 +534,7 @@ bool SidecarPluginLoaded(const std::string& root, const std::string& plugin) {
     if (it != known.end()) return it->second;
     if (!g_getFormFromFile) ResolveNatives();
     if (!g_vm || !g_getFormFromFile || !g_fixedString) return true;
-    const bool loaded = ProvesLoaded(root + plugin + "\\", plugin);
+    const bool loaded = ProvesLoaded(PluginDir(root, plugin), plugin);
     if (!loaded) {
         Log("store:   %s is staged for a plugin NOT in this load order -- "
             "skipped", plugin.c_str());
@@ -545,7 +545,7 @@ bool SidecarPluginLoaded(const std::string& root, const std::string& plugin) {
 
 // Indexes one plugin's persuaded actors; how many.
 std::size_t LoadPersuaders(const std::string& root, const std::string& plugin) {
-    const auto rows = ReadOneIndex(root + plugin + "\\", kFilePersuaders);
+    const auto rows = ReadOneIndex(PluginDir(root, plugin), kFilePersuaders);
     if (rows.empty()) return 0;
     const std::uint8_t index = ResolveIndex(plugin, rows.front().first);
     const int layer = AddLayer(plugin);
@@ -565,7 +565,7 @@ std::size_t LoadActorIndexFrom(const std::string& rootIn) {
     std::size_t total = 0;
     for (const std::string& plugin : SidecarPlugins(root)) {
         LoadPersuaders(root, plugin);
-        const auto rows = ReadOneIndex(root + plugin + "\\");
+        const auto rows = ReadOneIndex(PluginDir(root, plugin));
         if (rows.empty()) {
             Log("activation:   %s/%s -> 0 actor(s)", plugin.c_str(),
                 kFileActors);

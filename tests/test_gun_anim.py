@@ -78,14 +78,14 @@ class TestRetarget:
     """The matched pose maps onto the Skyrim rest exactly, and a real clip
     lands its hands on the Skyrim body, not on FNV's lower-armed rest."""
 
-    def _rig(self):
+    def gun_rig(self):
         """The cached source/target rig of the FNV male skeleton."""
-        from asset_convert.havok.gun_anim_falloutnv import _rig
-        return _rig(os.path.join(FNV_MALE, 'skeleton.nif'))
+        from asset_convert.havok.gun_anim_falloutnv import gun_rig
+        return gun_rig(os.path.join(FNV_MALE, 'skeleton.nif'))
 
     def test_every_map_target_is_a_havok_bone(self):
         """The NIF spelling `WEAPON` resolves to the hkx bone `Weapon`."""
-        rig = self._rig()
+        rig = self.gun_rig()
         assert rig['bone_map']['Weapon'] == 'Weapon'
         assert not [d for s, d in rig['bone_map'].items()
                     if s in rig['src'].index and d not in rig['dst'].index]
@@ -95,7 +95,7 @@ class TestRetarget:
         from asset_convert.havok.clip_retarget import (
             VERBATIM_BONES, posed_world, retarget_clip, mat_to_quat_wxyz)
         from asset_convert.havok.kf_decode import BoneTrack, DecodedClip
-        rig = self._rig()
+        rig = self.gun_rig()
         src, dst = rig['src'], rig['dst']
         pose = posed_world(src, rig['deltas'])
         tracks = []
@@ -127,7 +127,7 @@ class TestRetarget:
         from asset_convert.havok.clip_retarget import retarget_error
         from asset_convert.havok.gun_anim_falloutnv import (
             CHECK_BONES, retarget_gun_clip)
-        rig = self._rig()
+        rig = self.gun_rig()
         src_clip, clip, _motion, ann, _ev = retarget_gun_clip(
             os.path.join(FNV_MALE, stem + '.kf'),
             os.path.join(FNV_MALE, 'skeleton.nif'))
@@ -156,11 +156,11 @@ class TestFirstPersonHands:
         2-8 units."""
         from asset_convert.havok.clip_retarget import world_positions
         from asset_convert.havok.gun_anim_falloutnv import (
-            _rig, retarget_gun_clip)
+            gun_rig, retarget_gun_clip)
         skel = os.path.join(FNV_FIRST, 'skeleton.nif')
         src_clip, clip, *_ = retarget_gun_clip(
             os.path.join(FNV_FIRST, stem + '.kf'), skel)
-        rig = _rig(skel)
+        rig = gun_rig(skel)
         s, d = rig['src'], rig['dst']
         sw, dw = (world_positions(src_clip, s, 0),
                   world_positions(clip, d, 0))
@@ -171,6 +171,23 @@ class TestFirstPersonHands:
             b = (dw[d.index[rig['bone_map'][src_bone]]]
                  @ np.linalg.inv(dcam))[3, :3]
             assert np.linalg.norm(a - b) < 0.05, (src_bone, a, b)
+
+    @pytest.mark.parametrize('folder', [FNV_MALE, FNV_FIRST])
+    @pytest.mark.parametrize('stem', ['2hraim', '2haaim', '1hpaimis'])
+    def test_support_hand_sits_on_the_gun(self, folder, stem):
+        """A two-handed hold puts the left wrist at FNV's place on the gun, in either view (it was 4-5 units off
+        in third person)."""
+        from asset_convert.havok.clip_retarget import world_positions
+        from asset_convert.havok.gun_anim_falloutnv import (
+            gun_rig, retarget_gun_clip)
+        skel = os.path.join(folder, 'skeleton.nif')
+        src_clip, clip, *_ = retarget_gun_clip(os.path.join(folder, stem + '.kf'), skel)
+        rig = gun_rig(skel)
+        s, d = rig['src'], rig['dst']
+        sw, dw = world_positions(src_clip, s, 0), world_positions(clip, d, 0)
+        a = (sw[s.index['Bip01 L Hand']] @ np.linalg.inv(sw[s.index['Weapon']]))[3, :3]
+        b = (dw[d.index[rig['bone_map']['Bip01 L Hand']]] @ np.linalg.inv(dw[d.index['Weapon']]))[3, :3]
+        assert np.linalg.norm(a - b) < 0.05, (a, b)
 
     def test_iron_clip_fills_from_the_iron_aim_first(self):
         """An iron-sight fire clip is composed over the iron aim, then the

@@ -106,6 +106,8 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes5_import_navmesh.md](commentary/tes5_import_navmesh.md) | tes5_import/navmesh/ - PGRD to NAVM, LAND and worldspace |
 | [tes5_import_override.md](commentary/tes5_import_override.md) | tes5_import/overrides/nested.py - plugins with masters |
 | [tes5_import_pipeline.md](commentary/tes5_import_pipeline.md) | tes5_import/pipeline*.py - phase ordering and the finalize pass |
+| [tes5_import_notes_falloutnv.md](commentary/tes5_import_notes_falloutnv.md) | tes5_import/record_types/note_falloutnv.py - FO3/FNV notes as books, their has-note flags, holotape playback |
+| [tes5_import_recipes_falloutnv.md](commentary/tes5_import_recipes_falloutnv.md) | tes5_import/record_types/recipe_falloutnv.py - FNV crafting recipes and benches |
 | [tes5_import_package.md](commentary/tes5_import_package.md) | tes5_import/packages/converter.py - AI packages |
 | [tes5_import_quest.md](commentary/tes5_import_quest.md) | tes5_import/base/object_scripts.py - quests and quest scripts |
 | [tes5_import_sound.md](commentary/tes5_import_sound.md) | tes5_import/record_types/sound.py - SOUN, SNDR and SOPM |
@@ -115,10 +117,12 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes_runtime_alchemy.md](commentary/tes_runtime_alchemy.md) | tes_runtime/tes/alchemy*.cpp, tes_runtime/tes/crafting.cpp, tes5_import/record_types/apparatus.py - alchemy apparatus open Skyrim's menu and scale the potion; the shared crafting bench |
 | [tes_runtime_anim.md](commentary/tes_runtime_anim.md) | tes_runtime/tes/anim_playing.cpp - TES4 IsAnimPlaying answered from an object's own NIF sequences |
 | [tes_runtime_archives.md](commentary/tes_runtime_archives.md) | tes_runtime/archive_loader/ (ArchiveLoader.dll) - mounts each active plugin's "<stem> - Part N.bsa" archives in the engine's own per-plugin mount |
+| [tes_runtime_behavior_patches.md](commentary/tes_runtime_behavior_patches.md) | tes_runtime/creature/behavior_patch.cpp, asset_convert/havok/behavior_patch.py - every plugin's humanoid graph changes merged at load onto whatever copy the game opens |
 | [tes_runtime_crime.md](commentary/tes_runtime_crime.md) | tes_runtime/tes/crime.cpp, tes5_import/record_types/crime.py - bounty realms, jails and the arrest |
 | [tes_runtime_dialogue.md](commentary/tes_runtime_dialogue.md) | tes_runtime/tes/exit_hold.cpp - a converted conversation cannot be left while a line's choices are offered |
+| [tes_runtime_karma.md](commentary/tes_runtime_karma.md) | tes_runtime/morrowind/plugin/karma.cpp, tes5_import/actors/karma_falloutnv.py - Fallout karma: the player's global, actors' faction ranks, conditions, RewardKarma, notices, sheet row |
 | [tes_runtime_custom_skills.md](commentary/tes_runtime_custom_skills.md) | tes_runtime/morrowind/plugin/custom_skills.cpp, game_calls_skills.cpp - Science, Explosives, Guns and Unarmored as real skills: sheet rows, use experience, Skyrim's notice, level progress, conditions, gun damage |
-| [tes_runtime_guns.md](commentary/tes_runtime_guns.md) | tes_runtime/fallout/fire.cpp - the gun shot, reload key and ammo restriction in FalloutRuntime |
+| [tes_runtime_guns.md](commentary/tes_runtime_guns.md) | tes_runtime/legacy/fire.cpp - the gun shot, reload key and ammo restriction in FalloutRuntime |
 | [tes_runtime_terminals.md](commentary/tes_runtime_terminals.md) | tes_runtime/fallout/terminal.cpp, tes_runtime/common/custom_menu.cpp - FO3/FNV terminals on Fallout's terminal screen, per the decompiled ComputersMenu |
 | [tes_runtime_journal.md](commentary/tes_runtime_journal.md) | tes_runtime/tes/journal_objectives.cpp, asset_convert/ui/journal_patch.py - a clicked quest objective shows its stage's text |
 | [version_upgrade_planning.md](commentary/version_upgrade_planning.md) | version.py - which steps a new release owes |

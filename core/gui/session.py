@@ -12,13 +12,14 @@ from pathlib import Path
 from core.gui.config import (
     LOD_CHOICE_CONFIG_KEY,
     LOD_DETAIL_CONFIG_KEY,
+    MARKER_CHOICE_CONFIG_KEY,
     NAVMESH_GENERATOR_CONFIG_KEY,
-    WINDING_AUTO,
-    WINDING_CONFIG_KEY,
-    WINDING_MODES,
+    TWO_SIDED_AUTO,
+    TWO_SIDED_CONFIG_KEY,
+    TWO_SIDED_MODES,
     load_config,
     save_config,
-    winding_enabled_for,
+    two_sided_enabled_for,
 )
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
 from core.worker_budget import cpu_total, worker_count
@@ -46,7 +47,8 @@ class Selection:
     """What the dialogs confirmed for this session; empty means "use the computed default"."""
 
     __slots__ = ("lod_plugins", "lod_order", "lod_off", "lod_worldspaces", "lod_force", "master_plugins",
-                 "convert_ui", "patch_plugins", "mesh_subdirs", "steps")
+                 "marker_plugins", "marker_order", "marker_off", "convert_ui", "patch_plugins", "mesh_subdirs",
+                 "steps")
 
     def __init__(self):
         """Nothing confirmed yet."""
@@ -56,6 +58,9 @@ class Selection:
         self.lod_worldspaces = []
         self.lod_force = False
         self.master_plugins = []
+        self.marker_plugins = []
+        self.marker_order = []
+        self.marker_off = []
         self.convert_ui = {"messagebox": True, "cursor": False}
         self.patch_plugins = []
         self.mesh_subdirs = []
@@ -73,7 +78,7 @@ def _saved_int(cfg: dict, key: str, default: int) -> int:
 class Session:
     """Paths, saved settings and this session's dialog choices."""
 
-    __slots__ = ("cfg", "tes5", "output", "workers", "cache_dl", "winding",
+    __slots__ = ("cfg", "tes5", "output", "workers", "cache_dl", "two_sided",
                  "navgen", "lod_detail", "parallax", "tex_only", "theme", "manager", "selection",
                  "cpu_max")
 
@@ -86,8 +91,8 @@ class Session:
         self.output = str(configured_output(cfg.get("outputDir", "")))
         self.workers = max(0, min(_saved_int(cfg, "workers", 0), self.cpu_max))
         self.cache_dl = cfg.get(CACHE_CONFIG_KEY) is not False
-        mode = str(cfg.get(WINDING_CONFIG_KEY, "")).strip().lower()
-        self.winding = mode if mode in WINDING_MODES else WINDING_AUTO
+        mode = str(cfg.get(TWO_SIDED_CONFIG_KEY, "")).strip().lower()
+        self.two_sided = mode if mode in TWO_SIDED_MODES else TWO_SIDED_AUTO
         gen = cfg.get(NAVMESH_GENERATOR_CONFIG_KEY)
         self.navgen = gen if gen in GENERATORS else DEFAULT_GENERATOR
         self.lod_detail = _saved_int(cfg, LOD_DETAIL_CONFIG_KEY, -1)
@@ -98,13 +103,19 @@ class Session:
         self.selection = Selection()
         self.selection.master_plugins = list(cfg.get(MASTERS_CONFIG_KEY) or [])
         self.load_lod_choice()
+        self._load_order(MARKER_CHOICE_CONFIG_KEY, self.selection.marker_order, self.selection.marker_off)
+
+    def _load_order(self, key: str, order: list, off: list) -> dict:
+        """Fill `order` and `off` from the saved plugin choice `key`; the saved dict, {} when none."""
+        saved = self.cfg.get(key)
+        saved = saved if isinstance(saved, dict) else {}
+        order[:] = [str(n) for n in saved.get("order") or []]
+        off[:] = [str(n) for n in saved.get("off") or []]
+        return saved
 
     def load_lod_choice(self) -> None:
         """The saved LOD order, unticked plugins and Force; nothing saved leaves the computed default."""
-        saved = self.cfg.get(LOD_CHOICE_CONFIG_KEY)
-        saved = saved if isinstance(saved, dict) else {}
-        self.selection.lod_order[:] = [str(n) for n in saved.get("order") or []]
-        self.selection.lod_off[:] = [str(n) for n in saved.get("off") or []]
+        saved = self._load_order(LOD_CHOICE_CONFIG_KEY, self.selection.lod_order, self.selection.lod_off)
         self.selection.lod_force = saved.get("force") is True
 
     def save_lod_choice(self) -> None:
@@ -112,6 +123,12 @@ class Session:
         sel = self.selection
         choice = {"order": list(sel.lod_order), "off": list(sel.lod_off), "force": sel.lod_force}
         self.save(LOD_CHOICE_CONFIG_KEY, choice if sel.lod_order else None)
+
+    def save_marker_choice(self) -> None:
+        """Write the quest marker plugin order and unticked plugins to the config (empty: forget them)."""
+        sel = self.selection
+        self.save(MARKER_CHOICE_CONFIG_KEY,
+                  {"order": list(sel.marker_order), "off": list(sel.marker_off)} if sel.marker_order else None)
 
     def save(self, key: str, value) -> None:
         """Remember one setting and write it to the config file now."""
@@ -133,9 +150,9 @@ class Session:
         """Workers for a run: the saved choice, else the pipeline's own default."""
         return max(1, min(self.workers or worker_count(), self.cpu_max))
 
-    def winding_on(self, plugin: str) -> bool:
-        """Whether the collision winding fix runs for `plugin`."""
-        return winding_enabled_for(self.winding, plugin)
+    def two_sided_on(self, plugin: str) -> bool:
+        """Whether two-sided collision is built for `plugin`."""
+        return two_sided_enabled_for(self.two_sided, plugin)
 
     def included(self, key: str) -> bool:
         """Whether the load-order mod `key` is built and installed."""

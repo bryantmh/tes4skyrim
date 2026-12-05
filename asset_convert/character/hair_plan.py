@@ -335,6 +335,12 @@ def _plan(export_dir: str) -> Plan:
     return Plan(hairs, source_heads(races))
 
 
+def plugin_source_heads(export_dir) -> dict:
+    """`source_heads` of the races the plugin exported at `export_dir` and its masters define."""
+    d = os.path.normcase(os.path.abspath(str(export_dir)))
+    return source_heads(race_table(master_dirs(d) + [d]))
+
+
 def build_plan(export_dir) -> Plan:
     """The hair plan of the plugin exported at `export_dir` (see _plan)."""
     return _plan(os.path.normcase(os.path.abspath(str(export_dir))))

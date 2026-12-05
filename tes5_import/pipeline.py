@@ -60,9 +60,13 @@ from .actors.combat_approach import create_combat_approach
 from .actors.combat_style import create_combat_styles
 from .actors.confidence import create_confidence_records
 from .actors.leveled_actors import plan_spawned_shells
+from .packages.own_copies import plan_own_copies
 from .actors.misc_stats import create_misc_stat_globals
 from .actors import npc_face_morrowind
+from .actors.karma_falloutnv import create_karma_records
 from .actors.stat_factions import create_stat_factions
+from .record_types.recipe_falloutnv import create_recipe_benches, create_recipes
+from .record_types.note_falloutnv import create_note_records
 from .actors.brawl import create_brawl_ability
 from .actors.disease_contact import load_contact_settings
 from .actors.vampirism_morrowind import create_vampirism
@@ -96,6 +100,7 @@ from .base.owned_records import (
     create_destroyed_formlist,
     create_runtime_formlists,
     create_dialogue_open_global,
+    create_talked_to_pc_faction,
     create_fall_damage_spell,
     create_force_combat_factions,
     create_message_menu_records,
@@ -246,7 +251,7 @@ def master_export_dirs(ctx) -> list:
 
 #: Types converted outside IMPORT_DISPATCH, reported as CONVERT.
 _SPECIAL_TYPES = frozenset({'LTEX', 'SOUN', 'WTHR', 'CELL', 'WRLD', 'REFR',
-                            'ACHR', 'ACRE', 'LAND', 'DIAL', 'INFO'})
+                            'ACHR', 'ACRE', 'LAND', 'DIAL', 'INFO', 'RCPE', 'RCCT'})
 
 
 def _read_export(export_dir: str, ctx, all_skip) -> tuple:
@@ -335,6 +340,13 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
     WELL_KNOWN_PROPERTIES.update(create_stat_factions(
         writer, getattr(ctx, 'master_index', None), wanted=tes4_source,
         fallout=is_fallout_export(by_type)))
+    WELL_KNOWN_PROPERTIES.update(create_karma_records(
+        writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None),
+        fallout=is_fallout_export(by_type)))
+    WELL_KNOWN_PROPERTIES.update(create_recipe_benches(
+        writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None)))
+    WELL_KNOWN_PROPERTIES.update(create_note_records(
+        writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None)))
     WELL_KNOWN_PROPERTIES.update(create_disposition_factions(
         writer, getattr(ctx, 'master_index', None),
         wanted=tes4_source or is_tes3_export(export_dir), tes3=is_tes3_export(export_dir)))
@@ -479,6 +491,8 @@ def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: st
     WELL_KNOWN_PROPERTIES.update(create_destroyed_formlist(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_runtime_formlists(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_dialogue_open_global(writer, master_index))
+    if not is_tes3_export(export_dir):
+        WELL_KNOWN_PROPERTIES.update(create_talked_to_pc_faction(writer, master_index))
     _step_done('chargen menu MESGs')
     return chargen_plan
 
@@ -985,12 +999,12 @@ def _prescan_package_plan(by_type: dict, ctx, writer, fid_to_edid: dict, _step_d
     pack_ctx.hunt_chains = _chains
     pack_plan.expand_packages({k: [c for c, _ in v]
                                for k, v in _chains.items()})
-    from .packages.actor_wiring import set_quest_packages, set_package_chains
+    from .packages.actor_wiring import set_package_chains
     set_package_chains({k: [c for c, _ in v] for k, v in _chains.items()})
     if _chains:
         print(f"  Hunt chains: {len(_chains)} Find-at-actor-base packages -> "
               f"{sum(len(v) for v in _chains.values())} Follow links")
-    set_quest_packages(pack_plan.owner_quest.keys())
+    plan_own_copies(by_type, writer, pack_plan.owner_quest.keys())
     print(f"  Conversation scenes planned: {plan_conversations(by_type, writer, pack_plan)}")
     _step_done('package plan')
     return (pack_plan, pack_ctx, _script_vars)
@@ -1302,8 +1316,7 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     st.chargen_plan = _prescan_menu_records(by_type, writer, _SC, _step_done, export_dir,
                                             getattr(ctx, 'master_index', None))
     st.fid_to_edid = _prescan_fid_to_edid(all_records, ctx, _step_done)
-    st.xref = _prescan_cross_ref_graph(all_records, ctx, export_dir,
-                                       _step_done)
+    st.xref = _prescan_cross_ref_graph(all_records, ctx, export_dir, _step_done)
     _prescan_effect_families(by_type, ctx, writer)
     _prescan_item_ui(st, export_dir)
     plan_crime(by_type, ctx, writer, export_dir, st.plugin_out_dir,
@@ -1320,8 +1333,8 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     _prescan_vendor_trainer(by_type, ctx, writer, export_dir,
                             os.path.basename(st.output_path), _step_done)
     _prescan_mesh_caches(export_dir, st.plugin_out_dir, _step_done)
-    _prescan_furniture_and_actors(by_type, ctx, writer, export_dir,
-                                  _step_done, os.path.dirname(st.plugin_out_dir))
+    create_recipes(writer, by_type, getattr(ctx, 'master_export', None))
+    _prescan_furniture_and_actors(by_type, ctx, writer, export_dir, _step_done, os.path.dirname(st.plugin_out_dir))
     st.pack_plan, st.pack_ctx, st._script_vars = _prescan_package_plan(
         by_type, ctx, writer, st.fid_to_edid, _step_done, lists)
     if st.pack_ctx:

@@ -623,6 +623,42 @@ def _append_animsetdata(names: list, body: list, appends: list) -> list:
     return out
 
 
+def _resolved(lines: list, names: list):
+    """`lines` with each `${anim:<name>}` line made `name`'s index in `names`; None when one is absent."""
+    lower = [n.lower() for n in names]
+    out = []
+    for line in lines:
+        if line.startswith('${anim:') and line.endswith('}'):
+            name = line[len('${anim:'):-1].lower()
+            if name not in lower:
+                return None
+            line = str(lower.index(name))
+        out.append(line)
+    return out
+
+
+def resolve_anim_tokens(fragments: list, names_of) -> list:
+    """The fragments with every `animdata_append` entry that names a `character`
+    resolved against `names_of(character)`: its patched animation names.
+    An entry naming an animation the file does not register is dropped,
+    as CreatureRuntime's ResolveAnimTokens does.
+    See: docs/reference/tes_runtime_fragments.md#behavior-patches
+    """
+    out = []
+    for frag in fragments:
+        appends = []
+        for e in frag.get('animdata_append', []):
+            if not e.get('character'):
+                appends.append(e)
+                continue
+            names = names_of(e['character'])
+            clips, motions = _resolved(e['clips'], names), _resolved(e.get('motions') or [], names)
+            if clips is not None and motions is not None:
+                appends.append(dict(e, clips=clips, motions=motions))
+        out.append(dict(frag, animdata_append=appends))
+    return out
+
+
 def compose_singlefiles(base: dict, fragments: list) -> dict:
     """{filename: composed lines} for both singlefiles."""
     return {'animationdatasinglefile.txt': compose_animationdata(

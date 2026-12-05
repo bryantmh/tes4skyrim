@@ -45,7 +45,7 @@ SHIPPED = ("TESGameSelect/scripts/source/", "asset_convert/generated/", "core/gu
            "docs/assets/favicon.ico", "external/", "native/dist/", "navmesh_pins/", "script_convert/data/",
            "script_convert/papyrus_reserved.txt", "script_convert/static_scripts/", "tes4_export/",
            "tes5_import/generated/", "tes_runtime/dist/", "tes_runtime/havok_world_size/HavokWorldSize.ini",
-           "tes_runtime/morrowind/MorrowindRuntime.ini", "tools/cellview/static/")
+           "tes_runtime/legacy/LegacyRuntime.ini", "tools/cellview/static/")
 #: Inside SHIPPED folders, what is still not needed: vendored library source compiled into native/dist.
 NOT_SHIPPED = ("external/mimalloc/src/",)
 #: Source and project files, never data.

@@ -23,7 +23,7 @@ from asset_convert.character.body_slots import write_weights
 from asset_convert.character.body_wrap import CLEAR_K, blended_clearance
 from asset_convert.character.mesh_rays import ray_distance, ray_hits
 from asset_convert.character.morrowind_armor import reference_arm
-from asset_convert.character.morrowind_weights import (add_bones, blended_weights, bone_node, bone_share,
+from asset_convert.character.arm_weights import (add_bones, blended_weights, bone_node, bone_share,
                                                        limb_centre, pruned, skin_reference)
 from asset_convert.character.skin_retarget import (bake_block_transform, get_block_name, m44_to_np,
                                                    write_node_transform)

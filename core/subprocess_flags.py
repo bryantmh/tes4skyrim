@@ -48,7 +48,9 @@ import subprocess
 import sys
 from ctypes import wintypes
 
-__all__ = ["POPEN_FLAGS", "configure_multiprocessing", "windows_cmd",
+from core import spawn_guard
+
+__all__ =["POPEN_FLAGS", "configure_multiprocessing", "windows_cmd",
           "run_streamed", "to_wine_path", "ensure_std_handles"]
 
 #: GetStdHandle's codes for standard input, output and error (as DWORDs).
@@ -114,6 +116,7 @@ def configure_multiprocessing() -> None:
         multiprocessing.set_executable(_worker_executable())
     except (RuntimeError, OSError):
         pass
+    spawn_guard.install()
 
     _mp_configured = True
 

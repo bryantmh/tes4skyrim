@@ -1,4 +1,4 @@
-"""The choices behind the load-order mods, with no toolkit: masters, distant LOD, the body patch.
+"""The choices behind the load-order mods, with no toolkit: masters, distant LOD, quest markers, the body patch.
 
 Masters: ticking a plugin ticks the masters it depends on, because the tool refuses a batch that
 would leave an ESM mastering a plain ESP. LOD: plugin ORDER is conflict resolution (the last
@@ -15,6 +15,8 @@ from core.gui.config import EXPORT_DIR, scan_skyrim_load_order
 from core.plugin_masters import masters_first, masters_from_export_header
 from output_layout import plugin_esm, record_dir
 from tools.esm.make_master import FLAG_ESM, read_header, resolve
+from core.gui.morrowind import mode_loads, saved_mode
+from tools.release.build_quest_markers import quest_plugins, tes3_plugin_files
 
 # ---------------------------------------------------------------------------
 #  Converted plugins
@@ -137,31 +139,22 @@ class MasterPick:
 
 
 # ---------------------------------------------------------------------------
-#  Distant LOD
+#  An ordered plugin choice (Distant LOD, quest markers)
 # ---------------------------------------------------------------------------
 
-class LodPick:
-    """The LOD choice: an ordered, tickable plugin list, and Force (offer worldspaces with no shipped LOD)."""
+class PluginOrder:
+    """An ordered, tickable plugin list; unticking a plugin greys out every plugin resting on it."""
 
-    def __init__(self, session):
-        """Seed from the confirmed selection and scan the exports once."""
-        names = default_lod_plugins(session)
-        kept = session.selection.lod_order
+    #: The dialog (`Ui.dialog`) that shows it.
+    dialog = ""
+    #: Distant LOD's Force tick; no other list has one.
+    force = False
+
+    def __init__(self, names: list, kept: list, off: list, deps: dict):
+        """The saved order `kept` first, plugins new since appended ticked; `off` unticked."""
         self.order = [n for n in kept if n in names] + [n for n in names if n not in kept]
-        self.wanted = set(names) - set(session.selection.lod_off)
-        self.session, self.names = session, names
-        self.deps, self.ws_by, self.ws_why = _scan_lod(session, names)
-        self.force = session.selection.lod_force
-        self.defined_by = None
-
-    def defined(self) -> dict:
-        """Every worldspace each plugin's converted ESM defines; read on first use, since only Force needs it."""
-        if self.defined_by is None:
-            try:
-                self.defined_by = defined_worldspaces_by_plugin(self.names, EXPORT_DIR, self.session.out_root())
-            except Exception:
-                self.defined_by = {}
-        return self.defined_by
+        self.wanted = set(names) - set(off)
+        self.names, self.deps = names, deps
 
     def disabled(self) -> set:
         """Plugins resting on a master the user turned off (deps are already transitive)."""
@@ -186,6 +179,59 @@ class LodPick:
         if 0 <= dst < len(self.order):
             self.order.insert(dst, self.order.pop(src))
 
+    def all_plugins(self, on: bool) -> None:
+        """Tick or untick every plugin."""
+        self.wanted = set(self.order) if on else set()
+
+    def plugin_rows(self) -> list:
+        """(name, ticked, enabled) per plugin, in order."""
+        off = self.disabled()
+        on = set(self.checked())
+        return [(n, n in on, n not in off) for n in self.order]
+
+    def store(self, order: list, plugins: list, off: list) -> None:
+        """Write the choice into a selection's lists, masters first as the build applies it."""
+        chosen = self.checked()
+        order[:] = masters_first(self.order, lambda n: masters_from_export_header(str(record_dir(EXPORT_DIR, n))))
+        plugins[:] = [n for n in order if n in chosen]
+        off[:] = [n for n in order if n not in self.wanted]
+
+
+def _dependents(names: list) -> dict:
+    """Each plugin's dependents among `names`; none when the exports cannot be read."""
+    try:
+        return dependents_of(names, EXPORT_DIR)
+    except Exception:
+        return {n: set() for n in names}
+
+
+# ---------------------------------------------------------------------------
+#  Distant LOD
+# ---------------------------------------------------------------------------
+
+class LodPick(PluginOrder):
+    """The LOD choice: an ordered, tickable plugin list, and Force (offer worldspaces with no shipped LOD)."""
+
+    dialog = "lod"
+
+    def __init__(self, session):
+        """Seed from the confirmed selection and scan the exports once."""
+        names = default_lod_plugins(session)
+        deps, self.ws_by, self.ws_why = _scan_lod(session, names)
+        super().__init__(names, session.selection.lod_order, session.selection.lod_off, deps)
+        self.session = session
+        self.force = session.selection.lod_force
+        self.defined_by = None
+
+    def defined(self) -> dict:
+        """Every worldspace each plugin's converted ESM defines; read on first use, since only Force needs it."""
+        if self.defined_by is None:
+            try:
+                self.defined_by = defined_worldspaces_by_plugin(self.names, EXPORT_DIR, self.session.out_root())
+            except Exception:
+                self.defined_by = {}
+        return self.defined_by
+
     def worlds(self) -> list:
         """The worldspaces the ticked plugins offer, in order."""
         names = self.checked()
@@ -200,10 +246,6 @@ class LodPick:
         shipped = [n for n in names if world in self.ws_by.get(n, ())]
         return shipped or [n for n in names if world in self.defined().get(n, ())]
 
-    def all_plugins(self, on: bool) -> None:
-        """Tick or untick every plugin."""
-        self.wanted = set(self.order) if on else set()
-
     def why_empty(self) -> str:
         """Why no worldspace is offered, per plugin."""
         why = [self.ws_why[n] for n in self.checked() if n in self.ws_why]
@@ -212,23 +254,68 @@ class LodPick:
             return "No ticked plugin has worldspace terrain to generate LOD from."
         return "\n\n".join(why[:6]) + (f"\n\n(+{len(why) - 6} more)" if len(why) > 6 else "")
 
-    def plugin_rows(self) -> list:
-        """(name, ticked, enabled) per plugin, in order."""
-        off = self.disabled()
-        on = set(self.checked())
-        return [(n, n in on, n not in off) for n in self.order]
-
     def confirm(self, session) -> str:
         """Store the choice, masters first as Create LOD applies it; returns why it can't be used, or ""."""
-        plugins = self.checked()
-        if not plugins:
+        if not self.checked():
             return "Tick at least one plugin to generate LOD for."
-        order = masters_first(self.order, lambda n: masters_from_export_header(str(record_dir(EXPORT_DIR, n))))
-        session.selection.lod_order[:] = order
-        session.selection.lod_plugins[:] = [n for n in order if n in plugins]
-        session.selection.lod_off[:] = [n for n in order if n not in self.wanted]
-        session.selection.lod_force = self.force
+        sel = session.selection
+        self.store(sel.lod_order, sel.lod_plugins, sel.lod_off)
+        sel.lod_force = self.force
         return ""
+
+    @staticmethod
+    def forget(session) -> None:
+        """Back to the computed order, every plugin and no Force."""
+        sel = session.selection
+        for kept in (sel.lod_plugins, sel.lod_off, sel.lod_order):
+            kept.clear()
+        sel.lod_force = False
+
+    @staticmethod
+    def save(session) -> None:
+        """Keep the confirmed choice for the next launch."""
+        session.save_lod_choice()
+
+
+# ---------------------------------------------------------------------------
+#  Quest markers
+# ---------------------------------------------------------------------------
+
+class MarkerPick(PluginOrder):
+    """The quest marker choice: which converted Morrowind-format plugins the one marker plugin covers."""
+
+    dialog = "markers"
+
+    def __init__(self, session):
+        """The plugins the Morrowind mode loads that own a journal with a marker, in plugins.txt order."""
+        mode, out = saved_mode(session.cfg), session.out_root()
+        try:
+            loaded = [n for n, *_r in tes3_plugin_files(out) if mode_loads(mode, n)]
+            names = create_lod_order(quest_plugins(out, loaded), EXPORT_DIR)
+        except Exception:
+            names = []
+        sel = session.selection
+        super().__init__(names, sel.marker_order, sel.marker_off, _dependents(names))
+
+    def confirm(self, session) -> str:
+        """Store the choice; returns why it can't be used, or ""."""
+        if not self.checked():
+            return "Tick at least one plugin to mark the quests of."
+        sel = session.selection
+        self.store(sel.marker_order, sel.marker_plugins, sel.marker_off)
+        return ""
+
+    @staticmethod
+    def forget(session) -> None:
+        """Back to every plugin in the computed order."""
+        sel = session.selection
+        for kept in (sel.marker_plugins, sel.marker_off, sel.marker_order):
+            kept.clear()
+
+    @staticmethod
+    def save(session) -> None:
+        """Keep the confirmed choice for the next launch."""
+        session.save_marker_choice()
 
 
 def _scan_lod(session, names: list) -> tuple:

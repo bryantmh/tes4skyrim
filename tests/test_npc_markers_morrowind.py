@@ -53,7 +53,7 @@ def test_sweeper_is_held_by_the_runtime_table(tmp_path):
     assert by_type['PACK'][0][MARKER_KEY] == 'idle'
     assert 'XLKR.Reference' not in by_type['ACHR'][0]
     assert write_idle_table(str(tmp_path / 'Test.esm')) == 1
-    table = tmp_path / 'SKSE' / 'Plugins' / 'MorrowindRuntime' / 'Test.anims.txt'
+    table = tmp_path / 'SKSE' / 'Plugins' / 'LegacyRuntime' / 'Test.anims.txt'
     assert table.read_text(encoding='utf-8').splitlines() == [
         'clip.idleloosesweepingstart.idle=idleLooseSweepingStart|0.000',
         'actor.Sweeper=idleloosesweepingstart||0',

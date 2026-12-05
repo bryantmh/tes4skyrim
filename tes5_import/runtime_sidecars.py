@@ -1,10 +1,11 @@
 """The runtime sidecars an import writes for one plugin: whatever the run did
 not rewrite is deleted once it has written everything.
 
-A plugin's sidecars are its `SKSE/Plugins/MorrowindRuntime/<plugin>/` folder
-and its `<plugin>.<kind>.json` files under `TESRuntime/` and
-`FalloutRuntime/`. They are swept after the write rather than cleared first,
-so an import that fails partway deletes nothing.
+A plugin's sidecars are its `SKSE/Plugins/LegacyRuntime/<plugin>/` folder and
+its `<plugin>.<kind>.json` files beside it; the same under the folders of the
+runtimes LegacyRuntime replaced, which a rebuild never writes, so they always
+go. They are swept after the write rather than cleared first, so an import
+that fails partway deletes nothing.
 
 See: docs/commentary/tes5_import_pipeline.md#stale-runtime-sidecars
 """
@@ -12,9 +13,8 @@ See: docs/commentary/tes5_import_pipeline.md#stale-runtime-sidecars
 import os
 import time
 
-from .dialogue.morrowind_sidecar import sidecar_dir
-from .record_types.bodypart_falloutnv import SIDECAR_DIR as FALLOUT_DIR
-from .record_types.crime import SIDECAR_DIR as TES_DIR
+from core.runtime_paths import OLD_SIDECAR_DIRS, SIDECAR_DIR
+from .dialogue.morrowind_sidecar import plugin_stem
 
 #: Output ESM path -> when its import began; a sidecar older than that was not rewritten.
 _RUNS = {}
@@ -28,16 +28,21 @@ def begin_sidecar_run(output_path: str) -> None:
     _RUNS[os.path.abspath(output_path)] = time.time()
 
 
+def _plugin_folders(output_path: str) -> list:
+    """The plugin's sidecar folder under LegacyRuntime's folder and each old runtime's."""
+    root = os.path.dirname(output_path)
+    stem = plugin_stem(os.path.basename(output_path))
+    return [os.path.join(root, folder, stem) for folder in (SIDECAR_DIR, *OLD_SIDECAR_DIRS)]
+
+
 def owned_sidecars(output_path: str) -> list:
     """Every runtime sidecar file belonging to the plugin at `output_path`."""
-    plugin = os.path.basename(output_path)
-    stem = os.path.splitext(plugin)[0]
-    root = os.path.dirname(output_path)
-    files = [os.path.join(folder, name)
-             for folder, _dirs, names in os.walk(sidecar_dir(output_path, plugin))
-             for name in names]
-    for runtime in (TES_DIR, FALLOUT_DIR):
-        folder = os.path.join(root, runtime)
+    stem = os.path.splitext(os.path.basename(output_path))[0]
+    files = []
+    for plugin_folder in _plugin_folders(output_path):
+        files += [os.path.join(folder, name) for folder, _dirs, names in os.walk(plugin_folder)
+                  for name in names]
+        folder = os.path.dirname(plugin_folder)
         names = os.listdir(folder) if os.path.isdir(folder) else []
         files += [os.path.join(folder, name) for name in names
                   if name.startswith(stem + '.') and name.endswith('.json')
@@ -56,8 +61,8 @@ def sweep_stale_sidecars(output_path: str) -> int:
              if os.path.getmtime(path) < start - _SLACK]
     for path in stale:
         os.remove(path)
-    folder = sidecar_dir(output_path, os.path.basename(output_path))
-    for path in (folder, os.path.dirname(folder)):
-        if os.path.isdir(path) and not os.listdir(path):
-            os.rmdir(path)
+    for folder in _plugin_folders(output_path):
+        for path in (folder, os.path.dirname(folder)):
+            if os.path.isdir(path) and not os.listdir(path):
+                os.rmdir(path)
     return len(stale)

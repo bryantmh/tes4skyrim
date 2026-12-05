@@ -9,7 +9,7 @@ from core import birthsign_text, chargen_source
 from script_convert import context_setup, message_menus
 from tes4_export.record_types.morrowind import MW_SKILL_TO_TES4
 from tes5_import.actors import attribute_tables as tables
-from tes5_import.actors import custom_skill_items, misc_stats, stat_factions
+from tes5_import.actors import custom_skill_items, karma_falloutnv, misc_stats, stat_factions
 from tes5_import.base import conditions, owned_records
 from tes5_import.record_types import crime, equipment, projectile_falloutnv, world_falloutnv
 
@@ -430,3 +430,60 @@ def test_fallout_effect_keeps_its_conditions(monkeypatch):
     subs = equipment._pack_effects(rec)
     assert subs.count(b'EFID') == 2 and subs.count(b'CTDA') == 1
     assert subs.index(b'CTDA') < subs.rindex(b'EFID')
+
+
+#: A FO3 export's karma pieces: the KarmaEvil global, a notice GMST and the Karma AVIF.
+_KARMA_EXPORT = {'GLOB': [{'FormID': '00041E80', 'EditorID': 'KarmaEvil', 'FLTV.Value': '-250.0'}],
+                 'GMST': [{'EditorID': 'sKarmaMinorGained', 'DATA.Value': "You've gained Karma!"}],
+                 'AVIF': [{'FormID': '00000457', 'EditorID': 'AVKarma', 'FULL': 'Karma'}]}
+
+
+def test_fallout_karma_records_ranks_and_rows():
+    """A FO3/FNV source makes the karma global and faction; an actor's karma is a 0..100 rank.
+
+    See: docs/commentary/tes_runtime_karma.md#design
+    """
+    made = karma_falloutnv.create_karma_records(_Writer(), None, _KARMA_EXPORT, None, fallout=True)
+    assert sorted(made) == ['TES4Karma', 'TES4KarmaRank']
+    ranks = dict(stat_factions.stat_memberships({'ACBS.Karma': '-500.0'}, creature=True))
+    assert ranks[made['TES4KarmaRank']] == 25
+    assert karma_falloutnv.karma_rank(900.0) == 95 and karma_falloutnv.karma_rank(0.0) == 50
+    rows = karma_falloutnv.karma_rows(_KARMA_EXPORT, None, 'Fallout3.esm', [], message_menus.table_field)
+    assert f"karma.global=Fallout3.esm|{made['TES4Karma']:08X}" in rows
+    assert 'karma.ikarmamin=-1000' in rows and 'karma.ikarmachangethreshold=250' in rows
+    assert "karma.skarmaminorgained=You've gained Karma!" in rows and 'karma.name=Karma' in rows
+    assert karma_falloutnv.create_karma_records(_Writer(), None, {}, None, fallout=False) == {}
+    assert karma_falloutnv.karma_rows({}, None, 'Oblivion.esm', [], message_menus.table_field) == []
+
+
+def _karma_ctda(value: float, run_on: int, reference: int = 0, on_global: bool = False) -> bytes:
+    """A FO3/FNV CTDA `GetActorValue Karma >= value`; `on_global` makes `value` a GLOB FormID."""
+    comp = struct.pack('<I', int(value)) if on_global else struct.pack('<f', value)
+    return (struct.pack('<B3x', 0x64 if on_global else 0x60) + comp
+            + struct.pack('<HHIIII', 14, 0, 23, 0, run_on, reference))
+
+
+def test_fallout_karma_conditions_read_the_global_or_the_rank():
+    """The player's karma (target, or PlayerRef by reference) reads TES4Karma with its comparand;
+    the speaker's reads TES4KarmaRank against the comparand on the rank's scale, a global's too.
+
+    See: docs/commentary/tes_runtime_karma.md#conditions
+    """
+    made = karma_falloutnv.create_karma_records(_Writer(), None, _KARMA_EXPORT, None, fallout=True)
+    for raw in (_karma_ctda(250.0, 1), _karma_ctda(250.0, 2, 0x14)):
+        out = conditions.convert_ctda(raw, offset=0)
+        func, param1, run_on = struct.unpack_from('<H2xI4xI', out, 8)
+        assert (func, param1, run_on) == (conditions.FUNC_GET_GLOBAL_VALUE, made['TES4Karma'], 0)
+        assert struct.unpack_from('<f', out, 4)[0] == 250.0
+    for raw, rank in ((_karma_ctda(250.0, 0), 62.5), (_karma_ctda(0x41E80, 0, on_global=True), 37.5)):
+        out = conditions.convert_ctda(raw, offset=0)
+        assert struct.unpack_from('<H2xI', out, 8) == (conditions.FUNC_GET_FACTION_RANK, made['TES4KarmaRank'])
+        assert struct.unpack_from('<f', out, 4)[0] == rank and not out[0] & conditions.CTDA_USE_GLOBAL
+    karma_falloutnv.create_karma_records(_Writer(), None, {}, None, fallout=False)
+
+
+def test_talked_rows_name_only_the_plugins_own_faction(monkeypatch):
+    """`talkedtopc` names the faction a plugin holds; a plugin adopting its master's writes none."""
+    monkeypatch.setitem(owned_records.WELL_KNOWN_PROPERTIES, 'TES4TalkedToPC', 0x00000C01)
+    assert tables.talked_rows('Oblivion.esm', []) == ['talkedtopc=Oblivion.esm|00000C01']
+    assert tables.talked_rows('Knights.esp', ['Oblivion.esm']) == []

@@ -89,6 +89,7 @@ class Skeleton:
     """Bone names, parents and rest transforms in one bone order."""
 
     def __init__(self, names, parents, local):
+        """Index the names and compute the rest world matrices."""
         self.names = list(names)
         self.parents = list(parents)
         self.local = np.asarray(local, dtype=np.float64)
@@ -123,6 +124,7 @@ class Skeleton:
         names, parents, local = [], [], []
 
         def visit(node, parent):
+            """Append `node` and its NiNode subtree under `parent`."""
             idx = len(names)
             r = node.rotation
             rot = [[r.m_11, r.m_12, r.m_13], [r.m_21, r.m_22, r.m_23],
@@ -171,7 +173,7 @@ def posed_world(skel: Skeleton, deltas: dict) -> np.ndarray:
     return world
 
 
-def _source_locals(clip: DecodedClip, src: Skeleton, frame: int) -> np.ndarray:
+def source_locals(clip: DecodedClip, src: Skeleton, frame: int) -> np.ndarray:
     """Per-bone local matrices at `frame`, rest where a channel is absent.
 
     The root plays as identity: the accumulation child (`Bip01 NonAccum`)
@@ -197,16 +199,14 @@ def _source_locals(clip: DecodedClip, src: Skeleton, frame: int) -> np.ndarray:
     return local
 
 
-#: Target bones that take the source's WORLD translation deviation (the
-#: accumulation bone carrying body height); every other bone keeps its rest
-#: offset, and the root stays at the origin like the source's.
+#: Target bones taking the source's world translation deviation (body height); the rest keep their rest offset.
 TRANSLATED_BONES = ('NPC COM [COM ]',)
 #: Bones whose mesh is authored in the SOURCE frame. See: docs/commentary/asset_convert_falloutnv.md#weapon-bone-verbatim
 VERBATIM_BONES = ('Weapon',)
 
 
-def fill_missing_tracks(clip: DecodedClip, base: DecodedClip) -> int:
-    """Add `base`'s first-frame pose for every bone `clip` has no track for.
+def fill_missing_tracks(clip: DecodedClip, base: DecodedClip, frame: int = 0, bones=None) -> int:
+    """Add `base`'s pose at `frame` for every bone `clip` has no track for (only `bones`, when given).
 
     A partial FNV clip is an overlay: the bones it leaves out hold the
     higher-priority clip (the aim pose), where a Havok clip would play the
@@ -217,16 +217,30 @@ def fill_missing_tracks(clip: DecodedClip, base: DecodedClip) -> int:
     n = len(clip.times)
     added = 0
     for tr in base.tracks:
-        if tr.bone in have:
+        if tr.bone in have or (bones is not None and tr.bone not in bones):
             continue
         clip.tracks.append(BoneTrack(
-            bone=tr.bone,
+            bone=tr.bone, priority=tr.priority,
             translations=(None if tr.translations is None
-                          else np.tile(tr.translations[0], (n, 1))),
+                          else np.tile(tr.translations[frame], (n, 1))),
             rotations=(None if tr.rotations is None
-                       else np.tile(tr.rotations[0], (n, 1)))))
+                       else np.tile(tr.rotations[frame], (n, 1)))))
         added += 1
     return added
+
+
+def lay_over(clip: DecodedClip, top: DecodedClip) -> int:
+    """Hold `top`'s first-frame pose on every bone where `top` outranks `clip`'s own track (or it has none), as a
+    higher-priority sequence plays over a lower one; how many tracks it took."""
+    own = {t.bone: t for t in clip.tracks}
+    taken = [t for t in top.tracks if t.bone not in own or own[t.bone].priority < t.priority]
+    clip.tracks = [t for t in clip.tracks if t.bone not in {o.bone for o in taken}]
+    n = len(clip.times)
+    clip.tracks += [BoneTrack(bone=t.bone, priority=t.priority,
+                              translations=None if t.translations is None else np.tile(t.translations[0], (n, 1)),
+                              rotations=None if t.rotations is None else np.tile(t.rotations[0], (n, 1)))
+                    for t in taken]
+    return len(taken)
 
 
 def first_frame_pose(clip: DecodedClip, fps: float = 30.0) -> DecodedClip:
@@ -247,7 +261,7 @@ def first_frame_pose(clip: DecodedClip, fps: float = 30.0) -> DecodedClip:
 
 def world_positions(clip: DecodedClip, skel: Skeleton, frame: int) -> np.ndarray:
     """World matrices of `skel` posed by `clip` (its own bone names)."""
-    return skel.fk(_source_locals(clip, skel, frame))
+    return skel.fk(source_locals(clip, skel, frame))
 
 
 def retarget_error(src_clip, dst_clip, src: Skeleton, dst: Skeleton,
@@ -328,16 +342,18 @@ def _pose_frame(rig: dict, src_world, rots, trans, f: int,
 
 def _ik_setup(src: Skeleton, dst: Skeleton, mapped: dict, verbatim: set,
               bone_map: dict, chains) -> list:
-    """Per arm chain (source upper arm, forearm, hand): the source and target
-    indices and the mapped target bones each IK segment rotates.
+    """Per arm chain (source upper arm, forearm, hand[, reference bone]): the
+    source and target indices, the mapped target bones each IK segment
+    rotates, and the reference pair (None without one).
 
     A segment owns the mapped, non-verbatim bones whose nearest chain
     ancestor is its joint; bones under the hand keep their own rotation.
     """
     out = []
-    for names in chains:
+    for chain in chains:
+        names, ref = chain[:3], chain[3] if len(chain) > 3 else None
         if not all(n in src.index and bone_map.get(n) in dst.index
-                   for n in names):
+                   for n in (*names, *([ref] if ref else []))):
             continue
         s = [src.index[n] for n in names]
         d = [dst.index[bone_map[n]] for n in names]
@@ -348,7 +364,8 @@ def _ik_setup(src: Skeleton, dst: Skeleton, mapped: dict, verbatim: set,
                 a = dst.parents[a]
             if a in d[:2] and di in mapped and di not in verbatim:
                 owner[di] = d.index(a)
-        out.append({'src': s, 'dst': d, 'owner': owner})
+        out.append({'src': s, 'dst': d, 'owner': owner,
+                    'ref': (src.index[ref], dst.index[bone_map[ref]]) if ref else None})
     return out
 
 
@@ -360,7 +377,8 @@ def _perp(v, axis) -> np.ndarray:
 
 def _chain_fix(chain: dict, src_world, dst_world, offset) -> tuple:
     """(upper arm, forearm) world corrections putting the hand on the
-    source hand's position (+ `offset`), elbow on the source elbow's side.
+    source hand's position (+ `offset`), or with a reference bone at the
+    source hand's offset from it, elbow on the source elbow's side.
 
     Two-bone IK over the target's own segment lengths: bend the elbow to
     the reach, swing the chain onto the target, roll it about the
@@ -369,7 +387,11 @@ def _chain_fix(chain: dict, src_world, dst_world, offset) -> tuple:
     """
     (su, sf, sh), (du, df, dh) = chain['src'], chain['dst']
     S, E, H = (dst_world[i][3, :3] for i in (du, df, dh))
-    target = src_world[sh][3, :3] + offset - S
+    if chain['ref']:
+        sr, dr = chain['ref']
+        target = dst_world[dr][3, :3] + src_world[sh][3, :3] - src_world[sr][3, :3] - S
+    else:
+        target = src_world[sh][3, :3] + offset - S
     a, b = E - S, H - E
     la, lb = np.linalg.norm(a), np.linalg.norm(b)
     reach = np.clip(np.linalg.norm(target), abs(la - lb) + 1e-4,
@@ -392,27 +414,51 @@ def _chain_fix(chain: dict, src_world, dst_world, offset) -> tuple:
     return swing @ roll, bend @ swing @ roll
 
 
-def _arm_fix(rig: dict, src_world, dst_world) -> dict:
-    """{target bone: world correction} for every IK chain's segments."""
+def _arm_fix(rig: dict, src_world, dst_world, referenced: bool = False) -> dict:
+    """{target bone: world correction} for the segments of every IK chain with (or without) a reference bone."""
     fix = {}
     for chain in rig['ik']:
+        if bool(chain['ref']) != referenced:
+            continue
         seg = _chain_fix(chain, src_world, dst_world, rig['ik_offset'])
         for di, k in chain['owner'].items():
             fix[di] = seg[k]
     return fix
 
 
+def _one_hemisphere(q) -> np.ndarray:
+    """`q` (frames x wxyz) with each quaternion flipped to its predecessor's hemisphere."""
+    for k in range(1, len(q)):
+        if np.dot(q[k], q[k - 1]) < 0:
+            q[k] = -q[k]
+    return q
+
+
+def hold_track(clip: DecodedClip, bone: str, hold, rest_translation) -> None:
+    """Pre-multiplies `bone`'s keys by the 4x4 row-vector `hold`, so what hangs on the bone sits at `hold` in the
+    bone's old frame; a track without translations starts from `rest_translation`."""
+    hold = np.asarray(hold, dtype=np.float64)
+    for tr in clip.tracks:
+        if tr.bone != bone or tr.rotations is None:
+            continue
+        rots = [quat_wxyz_to_mat(q) for q in tr.rotations]
+        trans = tr.translations if tr.translations is not None else np.tile(rest_translation, (len(rots), 1))
+        tr.translations = np.array([hold[3, :3] @ r + t for r, t in zip(rots, trans)])
+        tr.rotations = _one_hemisphere(np.array([mat_to_quat_wxyz(hold[:3, :3] @ r) for r in rots]))
+
+
 def retarget_clip(clip: DecodedClip, src: Skeleton, dst: Skeleton,
                   bone_map: dict, deltas: dict = None, name: str = None,
                   translated=TRANSLATED_BONES, anchor=None,
-                  ik_chains=()) -> DecodedClip:
+                  ik_chains=(), camera=None) -> DecodedClip:
     """`clip` (source names, root motion split off) over `dst`'s bones.
 
     bone_map: source -> target bone; unmapped bones and the root keep their
     rest local. `translated` bones take the source's world translation
     deviation, anchor-relative with `anchor` (source bone, target bone).
-    `ik_chains` (source upper arm, forearm, hand) bend each arm so the hand
-    reaches the source hand, anchor-relative likewise.
+    `ik_chains` (upper arm, forearm, hand) bend each arm so the hand reaches
+    the source hand, likewise. Each frame shifts the whole source so the
+    `camera` source bone keeps its reference position.
     See: docs/commentary/asset_convert_falloutnv.md#accum-root-identity
     """
     pairs = [(src.index[s], dst.index[d]) for s, d in bone_map.items()
@@ -436,20 +482,22 @@ def retarget_clip(clip: DecodedClip, src: Skeleton, dst: Skeleton,
            'ik_offset': (np.zeros(3) if anchor is None else
                          dst.world[dst.index[anchor[1]]][3, :3]
                          - src.world[src.index[anchor[0]]][3, :3])}
+    cam = src.index.get(camera)
     for f in range(n_frames):
-        src_world = src.fk(_source_locals(clip, src, f))
+        src_world = src.fk(source_locals(clip, src, f))
+        if cam is not None:
+            src_world[:, 3, :3] += src_pose[cam][3, :3] - src_world[cam][3, :3]
         world = _pose_frame(rig, src_world, rots, trans, f)
         if rig['ik']:
-            _pose_frame(rig, src_world, rots, trans, f,
-                        _arm_fix(rig, src_world, world))
+            fix = _arm_fix(rig, src_world, world)
+            world = _pose_frame(rig, src_world, rots, trans, f, fix)
+            if any(c['ref'] for c in rig['ik']):
+                fix.update(_arm_fix(rig, src_world, world, True))
+                _pose_frame(rig, src_world, rots, trans, f, fix)
 
     tracks = []
     for di in sorted(mapped):
-        q = rots[di]
-        for k in range(1, n_frames):          # keep one hemisphere
-            if np.dot(q[k], q[k - 1]) < 0:
-                q[k] = -q[k]
-        tracks.append(BoneTrack(bone=dst.names[di], rotations=q,
+        tracks.append(BoneTrack(bone=dst.names[di], rotations=_one_hemisphere(rots[di]),
                                 translations=trans.get(di)))
     return DecodedClip(name=name or clip.name, duration=clip.duration,
                        cycle_type=clip.cycle_type, frequency=clip.frequency,

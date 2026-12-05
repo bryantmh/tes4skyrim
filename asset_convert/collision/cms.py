@@ -36,6 +36,9 @@ def f32(value):
 #: The CMS `error` field (one 0.001 hu quantization step) as the float32 the engine multiplies by.
 ERROR_F32 = f32(0.001)
 
+#: hkpWeldingUtility NONE: every source engine's mesh welding; marks a two-sided CMS of two facing halves.
+WELD_NONE = 6
+
 
 def chunk_vertex(base, quant):
     """A chunk vertex as Havok decodes it: float32(q) * error + base, in float32."""
@@ -85,6 +88,20 @@ def decode_cms(cms_data, engine=False):
     return out
 
 
+def decode_cms_authored(cms_data):
+    """decode_cms() of the authored facing: the first half of each part of a two-sided CMS.
+
+    See: docs/commentary/asset_convert_collision.md#two-sided-collision
+    """
+    keyed = decode_cms(cms_data)
+    if int(cms_data.unknown_byte_1) != WELD_NONE:
+        return keyed
+    parts = {}
+    for key, tri in keyed:
+        parts.setdefault(key >> cms_data.bits_per_w_index, []).append((key, tri))
+    return [kt for part in parts.values() for kt in part[:len(part) // 2]]
+
+
 def _chunk_verts(ch, t, engine):
     """A chunk's vertices in havok units, moved by its transform `t`."""
     t_rot = (t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w)
@@ -118,11 +135,11 @@ def _chunk_triples(ch, bpi):
 
 
 def decode_cms_materials(cms_data):
-    """(triangle, material CRC) per triangle, in `decode_cms` order."""
+    """(triangle, material CRC) per authored triangle, in `decode_cms_authored` order."""
     palette = [m.material for m in cms_data.chunk_materials]
     bpw = cms_data.bits_per_w_index
     out = []
-    for key, tri in decode_cms(cms_data):
+    for key, tri in decode_cms_authored(cms_data):
         chunk = key >> bpw
         idx = (cms_data.big_tris[key].unknown_int_1 if chunk == 0
                else cms_data.chunks[chunk - 1].material_index)

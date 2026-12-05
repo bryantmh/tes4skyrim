@@ -12,7 +12,7 @@ from asset_convert.character import wearable_plan
 from asset_convert.character.morrowind_armor import PART_ATTACH_NODES, rest_skeletons
 from asset_convert.character.morrowind_pauldron import (PAULDRON_MARGIN, clearance, outward, push_group,
                                                         side_reference, skin_surface)
-from asset_convert.character.morrowind_weights import skin_reference
+from asset_convert.character.arm_weights import skin_reference
 from asset_convert.character.wrap_mesh import block_name, geom_world, iter_skinned_geoms
 from asset_convert.nif.nif_converter import convert_nif
 from asset_convert.nif.sse_nif import read_nif

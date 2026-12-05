@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "actor_stats.h"
+#include "karma.h"
 #include "engine_ids.h"
 #include "hook.h"
 #include "ids.h"
@@ -418,6 +419,8 @@ void InstallAttributeCalls(GameHooks& hooks) {
     hooks.levelProgress = LevelProgress;
     hooks.fillLevelProgress = FillLevelProgress;
     hooks.syncAttributeGlobals = SyncAttributeGlobals;
+    hooks.syncKarma = SyncKarma;
+    hooks.notify = Notify;
     hooks.customSkillIncreased = CustomSkillIncreased;
     hooks.gameFloat = GameFloat;
     hooks.tickCustomSkills = TickCustomSkills;

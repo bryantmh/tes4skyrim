@@ -31,7 +31,7 @@ import os
 from pathlib import Path
 
 from core import process_job
-from core.collision_options import default_for_plugin as _winding_default
+from core.collision_options import default_for_plugin as _two_sided_default
 from core.run_log import DEFAULT_RUNS_KEPT
 from core.subprocess_flags import configure_multiprocessing
 from output_layout import DATA_ROOT, asset_root
@@ -73,15 +73,17 @@ def step_names(keys) -> str:
     return ', '.join(labels.get(k, k) for k in keys)
 
 
-#: conversion_config.json key for the inferred-collision-winding tri-state.
-WINDING_CONFIG_KEY = "collisionWindingFix"
-WINDING_AUTO, WINDING_ON, WINDING_OFF = "auto", "on", "off"
-WINDING_MODES = (WINDING_AUTO, WINDING_ON, WINDING_OFF)
+#: conversion_config.json key for the two-sided collision tri-state.
+TWO_SIDED_CONFIG_KEY = "twoSidedCollision"
+TWO_SIDED_AUTO, TWO_SIDED_ON, TWO_SIDED_OFF = "auto", "on", "off"
+TWO_SIDED_MODES = (TWO_SIDED_AUTO, TWO_SIDED_ON, TWO_SIDED_OFF)
 
 #: conversion_config.json key for the object-LOD detail preset index.
 LOD_DETAIL_CONFIG_KEY = "lodDetail"
 #: conversion_config.json key for the LOD plugin choice: {"order": [...], "off": [...], "force": bool}.
 LOD_CHOICE_CONFIG_KEY = "lodChoice"
+#: conversion_config.json key for the quest marker plugin choice: {"order": [...], "off": [...]}.
+MARKER_CHOICE_CONFIG_KEY = "markerChoice"
 
 #: conversion_config.json key for the navmesh generator (core.navmesh_options.GENERATORS).
 NAVMESH_GENERATOR_CONFIG_KEY = "navmeshGenerator"
@@ -147,10 +149,14 @@ GLOBAL_ACTIONS = [
      "Build the ARMA slot-44 body patch for your Skyrim load order",
      "Body Slot Patch", 2),
     ("package_runtime_dll", "Package SKSE Mod",
-     "Write the built runtime DLLs (TESRuntime, ArchiveLoader, CreatureRuntime, FalloutRuntime, "
-     "HavokWorldSize and MorrowindRuntime, from tes_runtime/dist) as the mod folder "
+     "Write the built runtime DLLs (LegacyRuntime, ArchiveLoader, CreatureRuntime and "
+     "HavokWorldSize, from tes_runtime/dist) as the mod folder "
      "output/TESRuntime, ready to install like any converted plugin",
      "Pack SKSE Mod", 2),
+    ("build_quest_markers", "Build Quest Markers",
+     "Build output/Quest Markers: one optional plugin per converted Morrowind-format plugin, putting a "
+     "compass marker on the NPC each journal objective sends you to",
+     "Quest Markers", None),
     ("convert_ui", "Convert Oblivion UI",
      "Build the standalone Oblivion UI mod: Skyrim's message boxes and menu "
      "cursor reskinned with Oblivion's own art, read from your Oblivion "
@@ -160,13 +166,13 @@ GLOBAL_ACTIONS = [
 ]
 
 
-def winding_enabled_for(mode: str, plugin: str) -> bool:
-    """Whether the winding repair runs, given the setting and the plugin."""
-    if mode == WINDING_ON:
+def two_sided_enabled_for(mode: str, plugin: str) -> bool:
+    """Whether two-sided collision is built, given the setting and the plugin."""
+    if mode == TWO_SIDED_ON:
         return True
-    if mode == WINDING_OFF:
+    if mode == TWO_SIDED_OFF:
         return False
-    return _winding_default(plugin)
+    return _two_sided_default(plugin)
 
 
 # ---------------------------------------------------------------------------

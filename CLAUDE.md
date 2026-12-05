@@ -148,8 +148,13 @@ These protect things that are hard or impossible to get back.
 - Never classify by filename; never touch or blame `unknown_*` NIF/Havok fields.
 - Never store state on a vanilla actor value. A ported mechanic keeps Skyrim's own
   notices and UI.
-- Ask before adding a runtime-DLL requirement to a feature (MorrowindRuntime
-  excepted).
+- Ask before adding a runtime-DLL requirement to a feature. The exception is a
+  Morrowind or Fallout feature Skyrim has no native support for (Morrowind's
+  dialogue, Fallout's guns); it never covers an Oblivion feature. All of it is
+  LegacyRuntime ([parts](tes_runtime/README.md#for-developers)). Every new
+  runtime file goes in `tes_runtime/legacy/`, never `tes/`, `fallout/` or
+  `morrowind/plugin/`; a file of those three you modify moves to `legacy/` in
+  the same change (with its build lines), so they empty out as work goes on.
 - If you don't see the described problem, the test data is not stale — there is
   always a real problem to find.
 - **Look for the authored indicator.** Everything in the original plugin works for
@@ -364,6 +369,12 @@ comes from what actually solved 46 recent bugs
   builds a phantom plugin whose sidecar breaks the real one in game
   ([pipeline.md](docs/reference/pipeline.md#-f-takes-the-plugin)).
   `--list-mods` shows each mod's plugins.
+- 🛑 **Fallout 3 builds always pass
+  `--data-dir "C:/Program Files (x86)/Steam/steamapps/common/Fallout 3 goty/Data"`.**
+  The configured Data folder is New Vegas (TTW), whose own `Fallout3.esm` builds into
+  `Fallout3.esm (Fallout New Vegas)/` instead
+  ([same-named plugins](docs/commentary/asset_convert_mod_ingest.md#same-named-plugins)).
+  Confirm the "Files:" line names `Fallout 3 goty`.
 - An asset-only mod (no ESP/ESM) is the one exception and is still a `-f` target: `--import-mod` registers
   a pseudo-plugin, so its asset stages run normally (`python convert.py -f
   "Tamriel Landscape Pack" --speedtrees-only`); only record stages are skipped.

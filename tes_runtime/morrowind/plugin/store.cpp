@@ -353,18 +353,36 @@ void SetSidecarLoadedCheck(SidecarLoadedFn check) { g_sidecarLoaded = check; }
 
 std::vector<std::string> SidecarPlugins(const std::string& root) {
     std::vector<std::string> plugins;
-    WIN32_FIND_DATAA find;
-    HANDLE handle = FindFirstFileA((root + "*").c_str(), &find);
-    if (handle == INVALID_HANDLE_VALUE) return plugins;
-    do {
-        if (!(find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-        const std::string name = find.cFileName;
-        if (name == "." || name == "..") continue;
-        if (g_sidecarLoaded && !g_sidecarLoaded(root, name)) continue;
-        plugins.push_back(name);
-    } while (FindNextFileA(handle, &find));
-    FindClose(handle);
+    const std::string old = OldFolderBeside(root, kOldSidecarRoot);
+    for (const std::string& folder : {root, old}) {
+        if (folder.empty()) continue;
+        WIN32_FIND_DATAA find;
+        HANDLE handle = FindFirstFileA((folder + "*").c_str(), &find);
+        if (handle == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (!(find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            const std::string name = find.cFileName;
+            if (name == "." || name == ".." ||
+                std::find(plugins.begin(), plugins.end(), name) != plugins.end()) {
+                continue;
+            }
+            if (g_sidecarLoaded && !g_sidecarLoaded(root, name)) continue;
+            if (folder == old) {
+                Log("store: DEPRECATED -- %s read from %s; rebuild it to move it to %s", name.c_str(),
+                    old.c_str(), root.c_str());
+            }
+            plugins.push_back(name);
+        } while (FindNextFileA(handle, &find));
+        FindClose(handle);
+    }
     return plugins;
+}
+
+std::string PluginDir(const std::string& root, const std::string& plugin) {
+    const std::string current = root + plugin + "\\";
+    const std::string old = OldFolderBeside(root, kOldSidecarRoot);
+    if (old.empty() || GetFileAttributesA(current.c_str()) != INVALID_FILE_ATTRIBUTES) return current;
+    return GetFileAttributesA((old + plugin).c_str()) != INVALID_FILE_ATTRIBUTES ? old + plugin + "\\" : current;
 }
 
 StoreStats LoadStore() { return LoadStoreFrom(SidecarDir()); }
@@ -387,8 +405,7 @@ StoreStats LoadStoreFrom(const std::string& rootIn) {
 
     // DIAL first for every plugin: an INFO is dropped unless its topic exists.
     for (const std::string& plugin : plugins) {
-        const std::string dir = root + plugin + "\\";
-        const bool ok = LoadOne(LayerIndex(plugin), dir, kFileTopics, stats);
+        const bool ok = LoadOne(LayerIndex(plugin), PluginDir(root, plugin), kFileTopics, stats);
         Log("store:   %s/%s %s", plugin.c_str(), kFileTopics,
             ok ? "loaded" : "MISSING or empty");
         if (ok) ++stats.files;
@@ -397,9 +414,10 @@ StoreStats LoadStoreFrom(const std::string& rootIn) {
     ClearChargenTables();
     LoadSharedChargen(root);
     for (const std::string& plugin : plugins) {
-        LoadScriptTables(root + plugin + "\\");
-        LoadChargenTable(root + plugin + "\\", LayerIndex(plugin));
-        LoadStatsTable(root + plugin + "\\", LayerIndex(plugin));
+        const std::string dir = PluginDir(root, plugin);
+        LoadScriptTables(dir);
+        LoadChargenTable(dir, LayerIndex(plugin));
+        LoadStatsTable(dir, LayerIndex(plugin));
     }
     // Load order, masters first, as OpenMW reads its content files.
     std::vector<std::string> byDepth = plugins;
@@ -409,7 +427,7 @@ StoreStats LoadStoreFrom(const std::string& rootIn) {
                                 LayerDepth(LayerIndex(b));
                      });
     for (const std::string& plugin : byDepth) {
-        LoadOne(LayerIndex(plugin), root + plugin + "\\", kFileInfos, stats);
+        LoadOne(LayerIndex(plugin), PluginDir(root, plugin), kFileInfos, stats);
     }
     BuildViews();
     for (auto& entry : g_topics) OrderTopic(entry.second);

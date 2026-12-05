@@ -205,6 +205,15 @@ movie as an argument (`0x94505b`), so the race is inside the movie.
 after the `coc`. Message 3 (kHide) leaves a `MessageBoxMenu` open. The
 registered name of `LoginMenu::loginMenu` is `Login Menu`.
 
+A `MessageBoxMenu` is answered with its first button (`press_message_button`),
+not force-hidden: a box opened by a script's `Message.Show` waits for that
+answer, and a force-hidden box never sends one. The script's stack stays
+suspended forever, and a converted per-frame script whose guard expires after
+60 s runs again and reopens the box. New Vegas's `VPreorderClassicSCRIPT`
+("Classic Pack items added") did exactly this, pausing the game every minute
+and never setting `VDLCPackQuest.bClassicItemsGiven`; pressing OK set it to 1
+and the box stopped. The same holds for `test_instance close MessageBoxMenu`.
+
 ## <a id="console-without-a-keystroke"></a>Console without a keystroke
 
 The bridge used to need one real, typed console command per session to
@@ -301,8 +310,11 @@ borrowed Morroblivion meshes under `meshes\morroblivion\`, which only the loose
 a placed `ex_de_railing_02` had no 3D, and the engine's queued reference task
 (ID 13023 calling ID 19116, `SkyrimSE+0x2bff03`) read through the null. That
 happened both loading a save there and on `chargen_hatch`'s move onto the ship.
-New Game also needs `--mod TESGameSelect`: without its prompt, Skyrim's own
-chargen opens the RaceSex menu.
+<a id="game-selector-always"></a>Every build that links converted mods also links
+`output/TESGameSelect` (`game_select_mods`), as every player has it. Without its
+prompt, New Game runs Skyrim's own cart opening with the converted world loaded:
+Skyrim's chargen opens the RaceSex menu, and actor positions read then are
+Skyrim's opening, not the chosen game's start.
 
 <a id="body-slots-patch"></a>Every build that links converted mods also links
 `output/Body Slots Patch` when it has been built (`body_patch_mods`), last in

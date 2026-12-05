@@ -439,17 +439,35 @@ def _save_state(state: dict) -> None:
             pass
 
 
-def forget_plugin(plugin: str) -> bool:
-    """Drop `plugin`'s step and source records, so it reads as never converted; True when it had any.
-
-    Reads the file as written (not `_load_state`, which lifts global steps in memory), so nothing but
-    this plugin's two entries changes.
-    """
+def _raw_state() -> dict:
+    """The state file as written (not `_load_state`, which lifts global steps in memory); {} when unreadable."""
     try:
         with open(STATE_FILE, encoding="utf-8") as fh:
             state = json.load(fh)
     except (OSError, ValueError):
-        return False
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def forget_step(step_key: str, plugins) -> int:
+    """Drop `step_key`'s record for each of `plugins`, so the step reads as owed; how many records it dropped."""
+    state = _raw_state()
+    steps = state.get("steps")
+    if not isinstance(steps, dict):
+        return 0
+    keys = {(_group_key(p) if step_key in GROUP_STEPS else None) or _plugin_key(p) for p in plugins}
+    dropped = sum(1 for k in keys if isinstance(steps.get(k), dict) and steps[k].pop(step_key, None) is not None)
+    if dropped:
+        _save_state(state)
+    return dropped
+
+
+def forget_plugin(plugin: str) -> bool:
+    """Drop `plugin`'s step and source records, so it reads as never converted; True when it had any.
+
+    Only this plugin's two entries change.
+    """
+    state = _raw_state()
     key = _plugin_key(plugin)
     found = [section.pop(key) for section in (state.get("steps"), state.get("sources"))
              if isinstance(section, dict) and key in section]

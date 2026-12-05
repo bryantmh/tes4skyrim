@@ -30,12 +30,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+from scipy.spatial import Delaunay, QhullError
 
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from asset_convert import paths
 from asset_convert.character.skyrim_overrides_falloutnv import oblivion_alias_map
-from asset_convert.character.wearable_plan import mesh_is_female
+from asset_convert.character.wearable_plan import mesh_is_female, mesh_source_head
 
 try:
     from pyffi.formats.nif import NifFormat
@@ -132,9 +133,12 @@ DELTA_SMOOTH_PASSES = 12
 _FIELD_CACHE: dict = {}
 _EXACT_CACHE: dict = {}
 
+#: Source bone-name words of the arm and hand chains, in Oblivion's and FO3/FNV's spellings.
+ARM_WORDS = ('UpperArm', 'UpArm', 'Forearm', 'ForeTwist', 'Hand', 'Finger', 'Thumb')
+
 
 from asset_convert.character.wrap_mesh import (
-    build_adjacency as _build_adjacency, closest_point_on_triangles,
+    block_name, build_adjacency as _build_adjacency, clamped_barycentric, closest_point_on_triangles,
     geom_bone_weights as _geom_bone_weights, geom_triangles,
     group_mean as _group_mean, smooth_group_field as _smooth_group_field,
     weld_groups)
@@ -142,6 +146,7 @@ from asset_convert.character.skin_retarget import (
     SKEL_OBLIVION, SKYRIM, deform_vertices_animation_fk, load_animation_deltas, load_skeleton,
     m44_to_np)
 from asset_convert.character import head_fit
+from asset_convert.character.source_head import fit_race
 
 
 # ---------------------------------------------------------------------------
@@ -300,54 +305,21 @@ def wrap_has_head(src_path: str) -> bool:
 def _field_corrections(field, pts, abc, weight=0):
     """Blended correction vectors for points (P,3) in FK-posed space.
 
-    For each point: K nearest body triangles, per-candidate correction =
-    barycentric interpolation of vertex deltas at the closest surface point,
-    Gaussian-blended by (surface distance, bone-centroid distance) with a
-    wrong-side penalty.  Normalized blending extrapolates the regional
-    correction as a constant for far-away points.
-
-    CHUNKED for memory, exactly like blended_clearance."""
+    Per point: the deltas at its closest point on each of K nearest body triangles, Gaussian-blended by
+    surface and bone-centroid distance with a wrong-side penalty (all filtered out: the plain nearest).
+    Far points take the regional correction. Chunked for memory, like blended_clearance.
+    """
     pts = np.asarray(pts, dtype=np.float64)
     if len(pts) > _WRAP_CHUNK:
         return np.concatenate([
             _field_corrections(field, pts[i:i + _WRAP_CHUNK],
                                abc[i:i + _WRAP_CHUNK], weight)
             for i in range(0, len(pts), _WRAP_CHUNK)])
-    k = min(K_CAND, len(field.tris))
-    _, tri = field.tree.query(pts, k=k)
-    if k == 1:
-        tri = tri[:, None]
-
-    t = field.tris[tri]                                          # (P,K,3)
-    a = field.fkp[t[..., 0]]
-    b = field.fkp[t[..., 1]]
-    c = field.fkp[t[..., 2]]
-    cp = closest_point_on_triangles(pts[:, None, :], a, b, c)
+    tri, t, cp = _closest_on_body(field, field.fkp, field.tree, pts)
     off = pts[:, None, :] - cp
-    d = np.linalg.norm(off, axis=2)                              # (P,K)
+    d = np.linalg.norm(off, axis=2)
     gamma = np.einsum('pki,pki->pk', off, field.tri_n[tri])
-
-    # barycentric coordinates of cp (degenerate-safe: fall back to vert 0)
-    ab = b - a
-    ac = c - a
-    d00 = np.einsum('pki,pki->pk', ab, ab)
-    d01 = np.einsum('pki,pki->pk', ab, ac)
-    d11 = np.einsum('pki,pki->pk', ac, ac)
-    cpa = cp - a
-    d20 = np.einsum('pki,pki->pk', cpa, ab)
-    d21 = np.einsum('pki,pki->pk', cpa, ac)
-    den = d00 * d11 - d01 * d01
-    den = np.where(np.abs(den) < 1e-12, 1.0, den)
-    bv = np.clip((d11 * d20 - d01 * d21) / den, 0.0, 1.0)
-    bw = np.clip((d00 * d21 - d01 * d20) / den, 0.0, 1.0)
-    bu = np.clip(1.0 - bv - bw, 0.0, 1.0)
-    tot = np.maximum(bu + bv + bw, 1e-12)
-    bu, bv, bw = bu / tot, bv / tot, bw / tot
-
-    delta = field.delta[weight]
-    delta_cp = (bu[..., None] * delta[t[..., 0]]
-                + bv[..., None] * delta[t[..., 1]]
-                + bw[..., None] * delta[t[..., 2]])              # (P,K,3)
+    delta_cp = _at_closest(field.delta[weight], t, cp, field.fkp)
 
     d_best = d.min(axis=1)
     sig_d = 0.8 + 0.30 * d_best
@@ -357,7 +329,7 @@ def _field_corrections(field, pts, abc, weight=0):
     w *= np.where(gamma > SIDE_GAMMA, 1.0, SIDE_PENALTY)
     wsum = w.sum(axis=1)
     dead = wsum < 1e-12
-    if dead.any():                       # extreme filter kill: plain nearest
+    if dead.any():
         w[dead] = 0.0
         w[dead, np.argmin(d[dead], axis=1)] = 1.0
         wsum = w.sum(axis=1)
@@ -366,6 +338,23 @@ def _field_corrections(field, pts, abc, weight=0):
 
 
 _WRAP_CHUNK = 4096         # max pts per closest-point solve (memory)
+
+
+def _closest_on_body(field, surface, tree, pts, k=K_CAND) -> tuple:
+    """(candidate triangle ids (P,K), their corner ids (P,K,3), closest points (P,K,3)) on `surface`."""
+    k = min(k, len(field.tris))
+    _, tri = tree.query(pts, k=k)
+    if k == 1:
+        tri = tri[:, None]
+    t = field.tris[tri]
+    corners = [surface[t[..., i]] for i in range(3)]
+    return tri, t, closest_point_on_triangles(pts[:, None, :], *corners)
+
+
+def _at_closest(values, t, cp, surface) -> np.ndarray:
+    """(P,K,3) per-vertex `values` interpolated at closest points `cp` on the corners `t` of `surface`."""
+    bary = clamped_barycentric(cp, *(surface[t[..., i]] for i in range(3)))
+    return (bary[..., None] * values[t]).sum(axis=-2)
 
 
 def blended_clearance(field, pts, verts_surf, tri_normals, tree, tri_rel=None, k=12):
@@ -468,13 +457,26 @@ def _head_weights(bones_w, nv, ob_skel, vw):
     return abc, head_w / np.maximum(tot_w, 1e-6), is_head
 
 
+def _arm_fraction(bones_w, nv) -> np.ndarray:
+    """Per vertex, the share of its skin weight on an arm or hand bone (`ARM_WORDS`)."""
+    arm_w, tot_w = np.zeros(nv), np.zeros(nv)
+    for bone, (idx, w) in bones_w.items():
+        valid = (idx < nv) & (w > 1e-6)
+        np.add.at(tot_w, idx[valid], w[valid])
+        if any(word in bone for word in ARM_WORDS):
+            np.add.at(arm_w, idx[valid], w[valid])
+    return arm_w / np.maximum(tot_w, 1e-6)
+
+
 def _shape_parts(block, skel_root, v0, alias, gate):
-    """One shape's rows: (world verts, authored verts, anchors, head gate, head fraction, head-gear flag)."""
+    """One shape's rows: (world verts, authored verts, anchors, head gate, head fraction, head-gear flag,
+    arm fraction)."""
     nv = len(v0)
     vw = _world_verts(block, skel_root)
-    abc, hwf, is_head = _head_weights(_geom_bone_weights(block, alias), nv,
-                                      load_skeleton(SKEL_OBLIVION), vw)
-    return (vw, v0, abc, np.full(nv, float(is_head and gate)), hwf, np.full(nv, float(is_head)))
+    bones_w = _geom_bone_weights(block, alias)
+    abc, hwf, is_head = _head_weights(bones_w, nv, load_skeleton(SKEL_OBLIVION), vw)
+    return (vw, v0, abc, np.full(nv, float(is_head and gate)), hwf, np.full(nv, float(is_head)),
+            _arm_fraction(bones_w, nv))
 
 
 def _gather(skinned_geoms, skel_root, pre_fk, alias, field):
@@ -482,7 +484,7 @@ def _gather(skinned_geoms, skel_root, pre_fk, alias, field):
 
     The namespace holds `metas` [(shape, start, nv)] and the stacked rows VW (posed world
     verts), PRE (authored), ABC (anchors), HF (head gate), HW (head fraction), HG (head
-    gear) and TRIS. Head gear is gated only when `field` has no head surface.
+    gear), ARM (arm fraction) and TRIS. Head gear is gated only when `field` has no head surface.
     See: docs/commentary/asset_convert_armor.md#body-wrap-armor-fitting
     """
     gate = not getattr(field, 'has_head', False)
@@ -500,7 +502,7 @@ def _gather(skinned_geoms, skel_root, pre_fk, alias, field):
         return None
     cols = [np.vstack(c) if c[0].ndim == 2 else np.concatenate(c) for c in zip(*rows)]
     return SimpleNamespace(metas=metas, VW=cols[0], PRE=cols[1], ABC=cols[2], HF=cols[3],
-                           HW=cols[4], HG=cols[5], TRIS=np.vstack(tris))
+                           HW=cols[4], HG=cols[5], ARM=cols[6], TRIS=np.vstack(tris))
 
 
 def _weld(s) -> None:
@@ -525,12 +527,26 @@ def head_origin(src_skel, default):
     return default
 
 
+def authored_head(skinned_geoms, skel_root):
+    """World position of the head bone node the shapes are skinned to, or None.
+
+    The verts were baked onto these same nodes, so it is the origin they were authored about.
+    See: docs/commentary/asset_convert_armor.md#head-gear-fit
+    """
+    for block, _is_prn, _pb in skinned_geoms:
+        for bone in block.skin_instance.bones:
+            if bone is not None and block_name(bone) in HEAD_BONES:
+                return m44_to_np(bone.get_transform(skel_root))[3, :3]
+    return None
+
+
 def _fit_head_gear(s, new_w, female, race, src_skel, destination=None):
     """`new_w` with head gear's head-weighted verts mapped through head_fit's scalp field onto
     `destination`'s head (Skyrim's by default).
 
-    Verts are taken head-local about the SOURCE rig's head bone and blended by head-weight
-    fraction; fitted verts are exempted from the clearance push (HF raised).
+    Verts are taken head-local about the mesh's own head bone (`s.HEAD`, else the source rig's), fitted
+    from the head the plugin's races author, and blended by head-weight fraction; fitted verts are
+    exempted from the clearance push (HF raised).
     See: docs/commentary/asset_convert_armor.md#head-gear-fit
     """
     m_head = (s.HW > 1e-3) & (s.HG > 0.5)
@@ -538,7 +554,9 @@ def _fit_head_gear(s, new_w, female, race, src_skel, destination=None):
     hfit = head_fit._get(female, field) if m_head.any() else None
     if hfit is None:
         return new_w
-    o_src = head_origin(src_skel, hfit.o_ob)
+    if field is None:
+        race, _group = fit_race(female, mesh_source_head(female), race)
+    o_src = s.HEAD if s.HEAD is not None else head_origin(src_skel, hfit.o_ob)
     delta = head_fit.field_deltas(s.PRE[m_head] - o_src, female, race=race, field=field)
     if delta is None:
         return new_w
@@ -570,6 +588,30 @@ def _exact_target(destination, female: bool, weight: int) -> tuple:
     return _EXACT_CACHE[key]
 
 
+def _authored_clearance(s, field) -> np.ndarray:
+    """Each vertex's clearance from the field's source body, measured against its rest. A source rig
+    whose rest holds the arms elsewhere (`s.FOREIGN_REST`) blends in, by arm fraction, both posed onto
+    the destination rig and never below zero.
+    See: docs/commentary/asset_convert_falloutnv.md#fnv-push-clearance
+    """
+    rest = blended_clearance(field, s.PRE, field.src, field.src_tri_n, field.src_tree, k=CLEAR_K)[0]
+    if not s.FOREIGN_REST:
+        return rest
+    posed = np.maximum(blended_clearance(field, s.VW, field.fkp, field.tri_n, field.tree, k=CLEAR_K)[0], 0.0)
+    return rest + s.ARM * (posed - rest)
+
+
+def _raw_floor(s, raw, gap, rel) -> np.ndarray:
+    """Each vertex's own deficit kept under the diffused one: PUSH_RAW_KEEP of `raw`, raised by arm
+    fraction toward the whole `gap` on a `FOREIGN_REST` piece wherever the body triangle is trusted.
+    See: docs/commentary/asset_convert_falloutnv.md#fnv-push-clearance
+    """
+    floor = PUSH_RAW_KEEP * raw
+    if s.FOREIGN_REST:
+        floor = np.where(rel > 0, floor + s.ARM * (gap * (1.0 - s.HF) - floor), floor)
+    return floor
+
+
 def _push_clear(s, new_w, field, target, keep_depth=True):
     """`new_w` pushed out to the authored clearance plus margin from the `target` body surface.
 
@@ -578,8 +620,7 @@ def _push_clear(s, new_w, field, target, keep_depth=True):
     vertex authored inside the source body counts as touching it.
     See: docs/commentary/asset_convert_armor.md#body-wrap-armor-fitting
     """
-    c0, _n0, _r0 = blended_clearance(field, s.PRE, field.src, field.src_tri_n,
-                                      field.src_tree, k=CLEAR_K)
+    c0 = _authored_clearance(s, field)
     c0 = c0 if keep_depth else np.maximum(c0, 0.0)
     margin = CLEAR_MARGIN * np.exp(-(np.maximum(c0, 0.0) / CLEAR_MARGIN_RANGE) ** 2) * np.exp(
         -(np.minimum(c0, 0.0) / CLEAR_INNER_FADE) ** 2)
@@ -588,11 +629,12 @@ def _push_clear(s, new_w, field, target, keep_depth=True):
     for _ in range(PUSH_ITERS):
         owner, verts, normals, tree, reliability = target
         c1, n1, rel1 = blended_clearance(owner, new_w, verts, normals, tree, reliability, k=CLEAR_K)
-        deficit = raw = ((c0 + margin) - c1) * prox * rel1 * (1.0 - s.HF)
+        gap = (c0 + margin) - c1
+        deficit = raw = gap * prox * rel1 * (1.0 - s.HF)
         if adj is not None:
             smooth = _smooth_group_field(_group_mean(raw[:, None], s.wg, s.n_g), adj[0], adj[1],
                                          PUSH_SMOOTH_PASSES)
-            deficit = np.maximum(smooth[s.wg][:, 0], PUSH_RAW_KEEP * raw)
+            deficit = np.maximum(smooth[s.wg][:, 0], _raw_floor(s, raw, gap, rel1))
         new_w = new_w + n1 * np.clip(deficit, 0.0, PUSH_CAP)[:, None]
     return new_w
 
@@ -627,6 +669,8 @@ def deform_geoms_wrap(skinned_geoms, skel_root, field, female: bool, weight: int
     s = _gather(skinned_geoms, skel_root, pre_fk, alias, field)
     if s is None:
         return 0
+    s.FOREIGN_REST = bool(alias)
+    s.HEAD = authored_head(skinned_geoms, skel_root)
     _weld(s)
     new_w = s.VW + _field_corrections(field, s.VW, s.ABC, weight) * (1.0 - s.HF)[:, None]
     if 'head' in destination.groups:
@@ -638,94 +682,116 @@ def deform_geoms_wrap(skinned_geoms, skel_root, field, female: bool, weight: int
 
 
 def morph_converted_to_weight1(data, female: bool) -> int:
-    """Morph a CONVERTED (weight-0) wearable NIF into its _1 variant in place.
+    """Morph a converted weight-0 wearable NIF into its _1 variant in place; how many shapes moved.
 
-    The engine lerps the _0/_1 pair per-vertex by actor weight, which
-    requires IDENTICAL topology — so the _1 mesh must never come from a
-    second independent conversion (the body splice clips differently and
-    the pair explodes at intermediate slider values).  Instead the finished
-    _0 mesh gets the body morph applied: each skinned vertex receives
-    dst1 - dst0 (the fitted _0->_1 Skyrim body morph, built from the
-    REFERENCE body meshes) interpolated from the nearest fitted-body
-    triangles.  Spliced body fill lies ON the _0 surface so it receives the
-    exact body morph; armor receives the same smooth field, which is how
-    vanilla _1 armor relates to _0.  Rigid PRN pieces (helmets, shields)
-    are never morphed.  Returns the number of geometries morphed."""
+    The engine lerps the pair per vertex, so `_1` is always this finished `_0` moved, never a second
+    conversion. A skinned shape takes the fitted _0->_1 Skyrim body morph at its nearest body surface;
+    a Prn piece placed at its bone grows with the limb it encloses (`_grow_with_limb`); one bound in
+    skeleton space stays put.
+    See: docs/commentary/asset_convert_armor.md#weight-slider-variants
+    """
     field = get_field(female)
     if field is None or not _PYFFI:
         return 0
-    diff = field.dst[1] - field.dst[0]      # per body vertex, SK space
-    dst0 = field.dst[0]
-    tree = field.dst_tree[0]
-
-    count = 0
-    for root in data.roots:
-        if root is None:
+    rigid, count = {}, 0
+    for block, root in _skinned_shapes(data):
+        kind = _rigid_kind(block)
+        if kind:
+            if kind == _ON_BONE:
+                rigid.setdefault(block_name(block.skin_instance.bones[0]), []).append((block, root))
             continue
-        for block in root.tree():
-            if not isinstance(block, (NifFormat.NiTriShape,
-                                      NifFormat.NiTriStrips)):
-                continue
-            skin = getattr(block, 'skin_instance', None)
-            if skin is None or skin.data is None:
-                continue
-            if block.data is None or block.data.num_vertices == 0:
-                continue
-            # rigid PRN pieces: single bone with identity bind — no morph
-            if skin.num_bones == 1 and skin.data.num_bones >= 1:
-                st = skin.data.bone_list[0].skin_transform
-                if (abs(st.rotation.m_11 - 1.0) < 0.001
-                        and abs(st.translation.x) < 0.001
-                        and abs(st.translation.y) < 0.001
-                        and abs(st.translation.z) < 0.001):
-                    continue
-            nv = block.data.num_vertices
-            v = np.array([[p.x, p.y, p.z] for p in block.data.vertices],
-                         dtype=np.float64)
-
-            k = min(CLEAR_K, len(field.tris))
-            _, tri = tree.query(v, k=k)
-            if k == 1:
-                tri = tri[:, None]
-            t = field.tris[tri]
-            a, b, c = dst0[t[..., 0]], dst0[t[..., 1]], dst0[t[..., 2]]
-            cp = closest_point_on_triangles(v[:, None, :], a, b, c)
-            d = np.linalg.norm(v[:, None, :] - cp, axis=2)
-            # barycentric interpolation of the morph at each closest point
-            ab = b - a
-            ac = c - a
-            d00 = np.einsum('pki,pki->pk', ab, ab)
-            d01 = np.einsum('pki,pki->pk', ab, ac)
-            d11 = np.einsum('pki,pki->pk', ac, ac)
-            cpa = cp - a
-            d20 = np.einsum('pki,pki->pk', cpa, ab)
-            d21 = np.einsum('pki,pki->pk', cpa, ac)
-            den = d00 * d11 - d01 * d01
-            den = np.where(np.abs(den) < 1e-12, 1.0, den)
-            bv = np.clip((d11 * d20 - d01 * d21) / den, 0.0, 1.0)
-            bw = np.clip((d00 * d21 - d01 * d20) / den, 0.0, 1.0)
-            bu = np.clip(1.0 - bv - bw, 0.0, 1.0)
-            tot = np.maximum(bu + bv + bw, 1e-12)
-            bu, bv, bw = bu / tot, bv / tot, bw / tot
-            m_cp = (bu[..., None] * diff[t[..., 0]]
-                    + bv[..., None] * diff[t[..., 1]]
-                    + bw[..., None] * diff[t[..., 2]])
-            d_best = d.min(axis=1)
-            sig = 1.5 + 0.5 * d_best
-            w = np.exp(-((d - d_best[:, None]) ** 2) / (2.0 * sig[:, None] ** 2))
-            w /= w.sum(axis=1, keepdims=True)
-            morph = (w[:, :, None] * m_cp).sum(axis=1)
-
-            # weld so coincident seam twins morph identically
-            wg = weld_groups(v)
-            morph = _group_mean(morph, wg, int(wg.max()) + 1)[wg]
-
-            out = v + morph
-            gd = block.data
-            for vi in range(nv):
-                gd.vertices[vi].x = float(out[vi, 0])
-                gd.vertices[vi].y = float(out[vi, 1])
-                gd.vertices[vi].z = float(out[vi, 2])
-            count += 1
+        verts = np.array([[p.x, p.y, p.z] for p in block.data.vertices], dtype=np.float64)
+        _set_verts(block, verts + _body_morph(field, verts))
+        count += 1
+    skeleton = load_skeleton(SKYRIM.skeletons[female])
+    for bone, shapes in rigid.items():
+        count += _grow_with_limb(field, shapes, skeleton.get(bone))
     return count
+
+
+def _skinned_shapes(data):
+    """(shape, its root) for every skinned NiTriShape/Strips with vertices."""
+    for root in data.roots:
+        for block in root.tree() if root is not None else ():
+            skin = getattr(block, 'skin_instance', None)
+            if (isinstance(block, (NifFormat.NiTriShape, NifFormat.NiTriStrips)) and skin is not None
+                    and skin.data is not None and block.data is not None and block.data.num_vertices):
+                yield block, root
+
+
+#: `_rigid_kind` results: a Prn piece placed at its bone (it grows), one bound in skeleton space (left alone).
+_ON_BONE, _IDENTITY_BOUND = 'on_bone', 'identity_bound'
+
+
+def _rigid_kind(block):
+    """How a single-bone shape is rigid: `_ON_BONE` (its node sits at the bone), `_IDENTITY_BOUND`, else None."""
+    skin = block.skin_instance
+    if skin.num_bones != 1 or skin.data.num_bones < 1:
+        return None
+    t = block.translation
+    if abs(t.x) + abs(t.y) + abs(t.z) > 1e-3:
+        return _ON_BONE
+    st = skin.data.bone_list[0].skin_transform
+    tr = st.translation
+    identity = abs(st.rotation.m_11 - 1.0) < 0.001 and max(abs(tr.x), abs(tr.y), abs(tr.z)) < 0.001
+    return _IDENTITY_BOUND if identity else None
+
+
+def _set_verts(block, verts) -> None:
+    """Write (N,3) `verts` into the shape's vertex list."""
+    for vert, (x, y, z) in zip(block.data.vertices, verts):
+        vert.x, vert.y, vert.z = float(x), float(y), float(z)
+
+
+def _body_morph(field, verts) -> np.ndarray:
+    """(N,3) fitted _0->_1 body morph at each vertex's closest points, Gaussian-blended; seam twins move as one."""
+    _, t, cp = _closest_on_body(field, field.dst[0], field.dst_tree[0], verts, k=CLEAR_K)
+    m_cp = _at_closest(field.dst[1] - field.dst[0], t, cp, field.dst[0])
+    d = np.linalg.norm(verts[:, None, :] - cp, axis=2)
+    d_best = d.min(axis=1)
+    sig = 1.5 + 0.5 * d_best
+    w = np.exp(-((d - d_best[:, None]) ** 2) / (2.0 * sig[:, None] ** 2))
+    w /= w.sum(axis=1, keepdims=True)
+    morph = (w[:, :, None] * m_cp).sum(axis=1)
+    wg = weld_groups(verts)
+    return _group_mean(morph, wg, int(wg.max()) + 1)[wg]
+
+
+def _grow_with_limb(field, shapes, bone_world) -> int:
+    """Grow a rigid piece's shapes (all on one bone) with the limb they enclose; how many moved.
+
+    About the bone's axis (its first row) through the enclosed limb's centre, each vertex keeps its place
+    along the limb and scales out by the Skyrim body's _1/_0 limb radius there, following the limb's
+    centre. Nothing moves when the bone is unknown or the piece encloses no body.
+    See: docs/commentary/asset_convert_armor.md#rigid-piece-weight
+    """
+    if bone_world is None:
+        return 0
+    axis = bone_world[0, :3] / np.linalg.norm(bone_world[0, :3])
+    worlds = [_world_verts(block, root) for block, root in shapes]
+    inside = _enclosed(field.dst[0], np.vstack(worlds))
+    if inside.sum() < 3:
+        return 0
+    c0, c1 = field.dst[0][inside].mean(axis=0), field.dst[1][inside].mean(axis=0)
+    scale = _limb_radius(field.dst[1][inside], c1, axis) / _limb_radius(field.dst[0][inside], c0, axis)
+    for (block, root), verts in zip(shapes, worlds):
+        rel = verts - c0
+        along = np.outer(rel @ axis, axis)
+        world, _ = _shape_world(block, root)
+        _set_verts(block, (c1 + along + (rel - along) * scale - world[3, :3]) @ np.linalg.inv(world[:3, :3]))
+    return len(shapes)
+
+
+def _enclosed(body, piece) -> np.ndarray:
+    """Mask of `body` verts inside the convex hull of `piece` (none for a flat piece)."""
+    try:
+        return Delaunay(piece).find_simplex(body) >= 0
+    except QhullError:
+        return np.zeros(len(body), dtype=bool)
+
+
+def _limb_radius(ring, centre, axis) -> float:
+    """Mean distance of `ring` from the line through `centre` along `axis`."""
+    rel = ring - centre
+    return float(np.linalg.norm(rel - np.outer(rel @ axis, axis), axis=1).mean())
 

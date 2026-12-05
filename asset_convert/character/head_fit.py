@@ -1239,15 +1239,22 @@ def _target_surfaces(fit, race, group):
     return fit.sk_v, real, fit.sk_t
 
 
+def _nose_tip(v):
+    """The front-most (+y) head-local vertex within half a unit of the center line."""
+    mid = v[np.abs(v[:, 0]) < 0.5]
+    return mid[np.argmax(mid[:, 1])]
+
+
 def register_source_pack(female: bool, key: str, src_v, src_t, race=None,
                          group=None):
     """Fit from another source head; returns the `race` key to fit with, or None.
 
     `src_v`/`src_t` are that head in its own face space; the target is the
-    Skyrim head `race`/`group` selects.  Built once per process, then fitted
+    Skyrim head `race`/`group` selects.  The source is first raised or lowered
+    so its nose tip meets the target's.  Built once per process, then fitted
     through exactly like a beast race pack.
 
-    See: docs/commentary/asset_convert_armor.md#hair-source-head
+    See: docs/commentary/asset_convert_armor.md#source-head-nose-shift
     """
     fit = _get(female)
     if fit is None:
@@ -1255,9 +1262,10 @@ def register_source_pack(female: bool, key: str, src_v, src_t, race=None,
     if key not in fit.races:
         flat, real, tris = _target_surfaces(fit, race, group)
         src_w = np.asarray(src_v, dtype=np.float64) + fit.o_ob
-        field_tris, dv = relaxed_deltas(src_w, np.asarray(src_t, dtype=np.int64),
+        shift = np.array([0.0, 0.0, _nose_tip(flat)[2] - _nose_tip(src_w - fit.o_ob)[2]])
+        field_tris, dv = relaxed_deltas(src_w + shift, np.asarray(src_t, dtype=np.int64),
                                         flat + fit.o_sk, tris, fit.o_ob, fit.o_sk)
-        fit.races[key] = _SurfPack(src_w, field_tris, dv, fit.o_ob)
+        fit.races[key] = _SurfPack(src_w, field_tris, dv + shift, fit.o_ob)
         fit.races_sk[key] = (flat, tris)
         fit.races_full[key] = (real, tris)
     return key

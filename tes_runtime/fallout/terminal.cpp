@@ -21,6 +21,7 @@
 #include "json.h"
 #include "log.h"
 #include "mod_event.h"
+#include "peers.h"
 #include "terminal_hack.h"
 #include "terminal_layout.h"
 #include "terminal_sound.h"
@@ -616,11 +617,9 @@ void OnOpened() {
     OpenTerminal();
 }
 
-// Science's experience for a hack, through MorrowindRuntime's export; nothing without it.
+// Science's experience for a hack, through the custom skills; nothing while they are off.
 void PayScience() {
-    using SkillUseFn = bool (*)(const char* skill, const char* setting);
-    HMODULE mw = GetModuleHandleA("MorrowindRuntime.dll");
-    const auto use = mw ? reinterpret_cast<SkillUseFn>(GetProcAddress(mw, "TESCustomSkillUse")) : nullptr;
+    const auto use = PeerCalls().customSkillUse;
     const char* setting = kHackExperience[std::clamp(g_level, 0, 4)];
     Log("terminal: hacked; Science %s (%s)", use && use("science", setting) ? "paid" : "NOT paid", setting);
 }

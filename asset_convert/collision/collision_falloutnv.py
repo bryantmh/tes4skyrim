@@ -1,7 +1,6 @@
 """FO3/FNV collision rules that differ from Oblivion's.
 
-FO3/FNV ignores a NIF root's rotation as Skyrim does, its packed triangle
-winding is random so the render mesh decides it, its collision layers are
+FO3/FNV ignores a NIF root's rotation as Skyrim does, its collision layers are
 Skyrim's own below 29, and a static collection hangs one fixed body per
 part off scaled child nodes.
 See: docs/commentary/asset_convert_falloutnv.md#collision-rules

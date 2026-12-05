@@ -1,6 +1,6 @@
 // CreatureRuntime -- SKSE plugin entry point.
 //
-// One job: composes meshes\animationdatasinglefile.txt and
+// Two jobs. It composes meshes\animationdatasinglefile.txt and
 // meshes\animationsetdatasinglefile.txt in memory, at the moment the engine
 // parses them, from the vanilla base plus every fragment under
 // Data\SKSE\Plugins\CreatureRuntime\animation\*.json, and, deprecated, the
@@ -9,7 +9,11 @@
 //
 // Both parsers open their file through one shared helper; the hook replaces
 // that single call in each parser. Everything else is the engine's own code.
-// It resolves three addresses and touches no form, native or co-save.
+// It also applies every plugin's behavior patches to a humanoid behavior or
+// character packfile as the behavior database loads it
+// (docs/commentary/tes_runtime_behavior_patches.md): every call to the
+// database's load-from-stream function is repointed. It resolves four
+// addresses and touches no form, native or co-save.
 
 #define _CRT_SECURE_NO_WARNINGS
 
@@ -18,6 +22,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -25,6 +30,7 @@
 #include <vector>
 
 #include "addresses.h"
+#include "behavior_patch.h"
 #include "compose.h"
 #include "hook.h"
 #include "ids.h"
@@ -41,10 +47,18 @@ constexpr UInt32 kPluginVersion = 1;
 
 using OpenFn = int (*)(const char* path, EngineStream** out, std::uint8_t flag, void* r9);
 
+using HkxLoadFn = void* (*)(EngineStream** stream, const char* path, void* r8, void* r9, void* fifth);
+
 OpenFn      g_originalOpen = nullptr;
 std::mutex  g_mutex;
 bool        g_fragmentsLoaded = false;
 std::vector<Json> g_fragments;
+
+HkxLoadFn   g_hkxLoad = nullptr;
+std::mutex  g_patchMutex;
+bool        g_patchesLoaded = false;
+std::vector<BehaviorPatch> g_patches;
+std::set<std::string> g_patchTargets;
 
 enum class Which { None, AnimData, AnimSetData };
 
@@ -93,13 +107,125 @@ void AddLegacyFragments() {
               [](const Json& a, const Json& b) { return SourceKey(a) < SourceKey(b); });
 }
 
+void EnsurePatches() {
+    std::lock_guard<std::mutex> lk(g_patchMutex);
+    if (g_patchesLoaded) return;
+    g_patchesLoaded = true;
+    const std::string dir = SidecarDir() + "behavior";
+    g_patches = LoadBehaviorPatches(dir);
+    for (const BehaviorPatch& p : g_patches) g_patchTargets.insert(p.target);
+    Log("behavior: %zu patch(es) for %zu file(s) under %s", g_patches.size(), g_patchTargets.size(), dir.c_str());
+}
+
+// The animation names character file `key` will hold once patched: the
+// copy the game opens, plus every patch's names.
+std::vector<std::string> PatchedCharacterNames(const std::string& key) {
+    EngineStream* s = nullptr;
+    const std::string path = "meshes\\" + key;
+    std::vector<std::string> base;
+    if (g_originalOpen(path.c_str(), &s, 0, nullptr) == 0 && s) {
+        std::string bytes;
+        if (ReadEngineStream(s, bytes)) base = CharacterAnimationNames(bytes);
+        ReleaseEngineStream(s);
+    }
+    if (base.empty()) Log("compose: could not read the animation names of %s", path.c_str());
+    return PatchedAnimationNames(key, base, g_patches);
+}
+
+// `lines` with every ${anim:<name>} line replaced by the name's index in
+// `names`; false when a name is absent.
+bool ResolveLines(const Json& lines, const std::vector<std::string>& names, Json& out) {
+    out = Json::Array();
+    for (const Json& l : lines.items()) {
+        std::string s = l.asString();
+        if (s.rfind("${anim:", 0) == 0 && s.size() > 8 && s.back() == '}') {
+            const std::string name = s.substr(7, s.size() - 8);
+            auto it = std::find_if(names.begin(), names.end(), [&](const std::string& n) {
+                return _stricmp(n.c_str(), name.c_str()) == 0;
+            });
+            if (it == names.end()) return false;
+            s = std::to_string(it - names.begin());
+        }
+        out.push(Json(s));
+    }
+    return true;
+}
+
+// The fragment's animsetdata_append without the entries of the projects in `dropped`.
+Json WithoutSets(const Json& sets, const std::vector<std::string>& dropped) {
+    Json kept = Json::Array();
+    for (const Json& s : sets.items()) {
+        const std::string entry = s["entry"].asString();
+        const bool gone = std::any_of(dropped.begin(), dropped.end(), [&](const std::string& project) {
+            const std::string tail = "\\" + project;
+            return entry.size() >= tail.size() &&
+                   _stricmp(entry.c_str() + entry.size() - tail.size(), tail.c_str()) == 0;
+        });
+        if (!gone) kept.push(s);
+    }
+    return kept;
+}
+
+// Rewrites each fragment's animdata_append entries that name a `character`:
+// their animation tokens become indices into the patched character file.
+// An entry whose names cannot all be resolved is dropped, and with it the
+// fragment's animation sets for that project: a set naming clips the
+// character never registers leaves the engine's hand-type change for its
+// weapons queued forever.
+// See: docs/reference/tes_runtime_fragments.md#behavior-patches
+void ResolveAnimTokens() {
+    std::map<std::string, std::vector<std::string>> names;
+    for (Json& frag : g_fragments) {
+        Json appends = Json::Array();
+        std::vector<std::string> dropped;
+        bool changed = false;
+        for (const Json& e : frag["animdata_append"].items()) {
+            const std::string key = BehaviorKey(e["character"].asString());
+            if (key.empty()) { appends.push(e); continue; }
+            changed = true;
+            if (!names.count(key)) { EnsurePatches(); names[key] = PatchedCharacterNames(key); }
+            Json clips, motions;
+            if (!ResolveLines(e["clips"], names[key], clips) || !ResolveLines(e["motions"], names[key], motions)) {
+                Log("compose: %s's clips and sets for %s name animations %s does not register; left out",
+                    frag["source"].asString().c_str(), e["project"].asString().c_str(), key.c_str());
+                dropped.push_back(e["project"].asString());
+                continue;
+            }
+            Json fixed = Json::Object();
+            for (const auto& [k, v] : e.fields()) fixed.set(k, v);
+            fixed.set("clips", clips);
+            fixed.set("motions", motions);
+            appends.push(fixed);
+        }
+        if (changed) frag.set("animdata_append", appends);
+        if (!dropped.empty()) frag.set("animsetdata_append", WithoutSets(frag["animsetdata_append"], dropped));
+    }
+}
+
 void EnsureFragments() {
     if (g_fragmentsLoaded) return;
     g_fragmentsLoaded = true;
     const std::string dir = SidecarDir() + "animation";
     g_fragments = LoadFragments(dir);
     AddLegacyFragments();
+    ResolveAnimTokens();
     Log("compose: %zu fragment(s) under %s", g_fragments.size(), dir.c_str());
+}
+
+// The replacement for the behavior database's load-from-stream function:
+// a patched file's stream is swapped for a memory stream over the merge.
+void* HkxLoadHook(EngineStream** stream, const char* path, void* r8, void* r9, void* fifth) {
+    if (path && stream && *stream) {
+        EnsurePatches();
+        const std::string key = BehaviorKey(path);
+        std::string base, merged;
+        if (g_patchTargets.count(key) && ReadEngineStream(*stream, base)) {
+            ReleaseEngineStream(*stream);
+            ApplyBehaviorPatches(key, base, g_patches, merged);
+            *stream = NewMemoryStream(merged.empty() ? std::move(base) : std::move(merged));
+        }
+    }
+    return g_hkxLoad(stream, path, r8, r9, fifth);
 }
 
 // The replacement for the resource-open helper, reached only from the two
@@ -159,6 +285,18 @@ bool InstallHooks() {
     return ok1 && ok2;
 }
 
+bool InstallBehaviorHook() {
+    const std::uintptr_t load = Resolve("HkxLoad", ids::kHkxLoad, ids::kSigHkxLoad);
+    if (!load) {
+        Log("hooks: the behavior load is unresolved; behavior patches will NOT apply");
+        return false;
+    }
+    g_hkxLoad = reinterpret_cast<HkxLoadFn>(load);
+    const int n = PatchAllCalls(load, reinterpret_cast<void*>(&HkxLoadHook), "HkxLoad");
+    Log("hooks: %d call(s) to the behavior load repointed", n);
+    return n > 0;
+}
+
 }  // namespace
 
 extern "C" {
@@ -208,6 +346,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     // The parsers run lazily, well after plugin load, so the call sites can
     // be patched here without waiting for any SKSE message.
     Log("hooks: animation cache %s", InstallHooks() ? "installed" : "NOT installed");
+    Log("hooks: behavior patches %s", InstallBehaviorHook() ? "installed" : "NOT installed");
     return true;
 }
 

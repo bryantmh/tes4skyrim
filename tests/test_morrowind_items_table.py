@@ -1,4 +1,4 @@
-"""The items table MorrowindRuntime resolves AddItem and GetItemCount ids through.
+"""The items table LegacyRuntime's Morrowind part resolves AddItem and GetItemCount ids through.
 
 See: docs/commentary/morrowind_runtime.md#soul-gems
 """
@@ -27,7 +27,7 @@ def _items(tmp_path, exports):
     out = tmp_path / 'output' / 'Plugin.esm'
     out.mkdir(parents=True)
     write_morrowind_sidecar(str(folder), str(out / 'Plugin.esm'), 'Plugin.esm')
-    path = os.path.join(str(out), 'SKSE', 'Plugins', 'MorrowindRuntime', 'Plugin', 'items_formid.txt')
+    path = os.path.join(str(out), 'SKSE', 'Plugins', 'LegacyRuntime', 'Plugin', 'items_formid.txt')
     with open(path, encoding='utf-8') as handle:
         return handle.read().splitlines()
 

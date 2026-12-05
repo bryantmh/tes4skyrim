@@ -33,11 +33,13 @@ bye if open
 end
 
 # 35 -> Dad's intercom talk with Jonas (36, 38), then Dad's greeting "Hey, that was Jonas on the intercom" sets 40.
-# That greeting (INFO 000319B7) is a GOODBYE line: it is spoken without a conversation, so the player activates him.
+# That greeting (INFO 000319B7, a GOODBYE line) is delivered by his own Dialogue package CG02DadTellPlayerTimeToGo (a
+# force greet from 36): he walks up and says it. (Before hello barks were kept out of conversations, fo3-63, his walk-up
+# could open on a bark, and the case activated him instead.) It can come in the load gap after a checkpoint, so
+# the case waits for its stage, not its words.
 case cg02_intercom
 until 3600 GetStage CG02 >= 38
-activate CG02DadREF
-until 900 GetStage CG02 >= 40
+until 1800 GetStage CG02 >= 40
 end
 
 # 40: Jonas waits on the Reactor Level. His greeting (00063A9E/9F, three choices) sets 42; every answer ends it.

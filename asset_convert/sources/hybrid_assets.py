@@ -29,6 +29,9 @@ MOD_NAME = 'Morroblivion Hybrid Assets'
 #: Morroblivion LOD meshes a kept vanilla mesh takes, `<plugin rel>\t<owner>\t<owner rel>` per line.
 LODS = 'morroblivion_hybrid_lods.txt'
 
+#: The Morroblivion creature folders a hybrid export converts, `<meshes rel>\t<owner plugin>` per line.
+CREATURES = 'morroblivion_hybrid_creatures.txt'
+
 #: The owner a split half lists: no tree holds it, the shared mod generates it.
 SPLIT_OWNER = '*split'
 
@@ -39,22 +42,35 @@ NAMESPACE = 'morroblivion'
 _IMAGE_EXTS = ('.tga', '.bmp', '.dds')
 
 
-def write_borrowed(record_dir, rows: dict, splits: list, lods=None) -> None:
-    """Write {rel under the owner's asset root: owner plugin}, the split items and the kept meshes' LODs.
+def write_borrowed(record_dir, rows: dict, splits: list, lods=None, creatures=None) -> None:
+    """Write {rel under the owner's asset root: owner plugin}, the split items, the kept meshes' LODs and the creatures.
 
-    `lods` is {plugin meshes rel: (owner plugin, owner meshes rel)}.
+    `lods` is {plugin meshes rel: (owner plugin, owner meshes rel)};
+    `creatures` is {meshes rel of a creature folder: owner plugin}.
     """
     folder = Path(record_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    text = ''.join(f'{rel}\t{owner}\n' for rel, owner in sorted(rows.items()))
-    (folder / MANIFEST).write_text(text, encoding='utf-8')
-    for name in (SPLITS, LODS):
+    (folder / MANIFEST).write_text(_pair_lines(rows), encoding='utf-8')
+    for name in (SPLITS, LODS, CREATURES):
         (folder / name).unlink(missing_ok=True)
     if splits:
         (folder / SPLITS).write_text(json.dumps(splits, indent=1, sort_keys=True), encoding='utf-8')
     if lods:
         text = ''.join(f'{rel}\t{owner}\t{src}\n' for rel, (owner, src) in sorted(lods.items()))
         (folder / LODS).write_text(text, encoding='utf-8')
+    if creatures:
+        (folder / CREATURES).write_text(_pair_lines(creatures), encoding='utf-8')
+
+
+def _pair_lines(pairs: dict) -> str:
+    """`{rel: owner}` as sorted `<rel>\t<owner>` lines."""
+    return ''.join(f'{rel}\t{owner}\n' for rel, owner in sorted(pairs.items()))
+
+
+def _read_pairs(path: Path) -> dict:
+    """The `{rel: owner}` a `_pair_lines` file holds; {} when there is none."""
+    rows = path.read_text(encoding='utf-8').splitlines() if path.is_file() else ()
+    return dict(line.split('\t', 1) for line in rows if '\t' in line)
 
 
 def read_lods(record_dir) -> dict:
@@ -64,11 +80,14 @@ def read_lods(record_dir) -> dict:
     return {r[0]: (r[1], r[2]) for r in (line.split('\t') for line in rows) if len(r) == 3}
 
 
+def read_creatures(record_dir) -> dict:
+    """{meshes rel of a Morroblivion creature folder: owner plugin} a hybrid export converts in its creature stage."""
+    return _read_pairs(Path(record_dir) / CREATURES)
+
+
 def read_borrowed(record_dir) -> dict:
     """{rel: owner plugin} a hybrid export borrows; {} when it borrows nothing (an old copy list reads empty)."""
-    path = Path(record_dir) / MANIFEST
-    rows = path.read_text(encoding='utf-8').splitlines() if path.is_file() else ()
-    return dict(line.split('\t', 1) for line in rows if '\t' in line)
+    return _read_pairs(Path(record_dir) / MANIFEST)
 
 
 def read_splits(record_dir) -> list:

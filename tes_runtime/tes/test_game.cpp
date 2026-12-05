@@ -23,6 +23,7 @@
 #include "ids.h"
 #include "log.h"
 #include "movie.h"
+#include "peers.h"
 #include "test_runner.h"
 #include "ui_message.h"
 
@@ -384,13 +385,9 @@ std::string HexId(void* form) {
     return hex;
 }
 
-// The game clock in milliseconds, which MorrowindRuntime keeps for every converted game; 0 without it.
+// The game clock in milliseconds, which the Morrowind part keeps for every converted game; 0 without it.
 unsigned GameMs() {
-    using ClockFn = std::uint32_t (*)();
-    static const auto clock = [] {
-        HMODULE runtime = GetModuleHandleA(ids::kMorrowindRuntimeDll);
-        return runtime ? reinterpret_cast<ClockFn>(GetProcAddress(runtime, "TESTestGameMs")) : nullptr;
-    }();
+    const auto clock = PeerCalls().gameMs;
     return clock ? clock() : 0;
 }
 
@@ -565,36 +562,27 @@ bool WalkDone() {
     return false;
 }
 
-// `pick <name>`: a menu of another runtime's own -- MorrowindRuntime's class and
-// birthsign menus (TES4_Chargen.Ask), FalloutRuntime's terminal screen -- is
-// picked by that runtime's TESTestPick export; the first that takes it wins.
+// `pick <name>`: a menu of another part's own -- the Morrowind part's class and birthsign menus
+// (TES4_Chargen.Ask), the Fallout part's terminal screen -- is picked by that part; the first that takes it wins.
 bool Pick(const std::string& name) {
-    using PickFn = bool (*)(const char* name);
-    for (const char* dll : ids::kPickRuntimeDlls) {
-        HMODULE runtime = GetModuleHandleA(dll);
-        const auto pick = runtime ? reinterpret_cast<PickFn>(GetProcAddress(runtime, "TESTestPick")) : nullptr;
+    for (const auto pick : {PeerCalls().pickMenu, PeerCalls().pickTerminal}) {
         if (pick && pick(name.c_str())) return true;
     }
     return false;
 }
 
-// `pace <speed>`: MorrowindRuntime's frame governor steers every converted game, so the speed is set there.
+// `pace <speed>`: the Morrowind part's frame governor steers every converted game, so the speed is set there.
 void Pace(float speed) {
-    using PaceFn = bool (*)(float speed);
-    HMODULE runtime = GetModuleHandleA(ids::kMorrowindRuntimeDll);
-    const auto pace = runtime ? reinterpret_cast<PaceFn>(GetProcAddress(runtime, "TESTestPace")) : nullptr;
-    if (!pace || !pace(speed)) Log("test: no pace -- MorrowindRuntime's governor is not loaded");
+    const auto pace = PeerCalls().setPace;
+    if (!pace || !pace(speed)) Log("test: no pace -- the Morrowind part's governor is off");
 }
 
-// `defend`: MorrowindRuntime walks the actors for every converted game and has the player kill its attackers.
+// `defend`: the Morrowind part walks the actors for every converted game and has the player kill its attackers.
 // `ally` is the runtime FormID in hex of an actor the player fights beside, or empty.
 void KillAttackersOf(const std::string& ally) {
-    using KillFn = bool (*)(std::uint32_t ally);
-    HMODULE runtime = GetModuleHandleA(ids::kMorrowindRuntimeDll);
-    const auto kill =
-        runtime ? reinterpret_cast<KillFn>(GetProcAddress(runtime, "TESTestKillPlayerAttackers")) : nullptr;
+    const auto kill = PeerCalls().killPlayerAttackers;
     const auto id = static_cast<std::uint32_t>(std::strtoul(ally.c_str(), nullptr, 16));
-    if (!kill || !kill(id)) Log("test: no defend -- MorrowindRuntime is not loaded");
+    if (!kill || !kill(id)) Log("test: no defend -- the Morrowind part is off");
 }
 
 void KillPlayerAttackers() { KillAttackersOf(""); }
@@ -606,31 +594,24 @@ void Sneak() {
     else Log("test: no sneak -- Actor.StartSneaking did not resolve");
 }
 
-// A MorrowindRuntime export, or null: it does the world's work for every converted game.
-template <typename Fn>
-Fn RuntimeCall(const char* name) {
-    HMODULE runtime = GetModuleHandleA(ids::kMorrowindRuntimeDll);
-    return runtime ? reinterpret_cast<Fn>(GetProcAddress(runtime, name)) : nullptr;
-}
-
-// A step's reference for MorrowindRuntime: its runtime FormID, 0 for the player.
+// A step's reference for the Morrowind part: its runtime FormID, 0 for the player.
 std::uint32_t RuntimeId(const std::string& id) {
     return Lower(id) == "player" ? 0 : static_cast<std::uint32_t>(std::strtoul(id.c_str(), nullptr, 16));
 }
 
-// `follow`: MorrowindRuntime's own position, distance and placement calls, as its cases use.
+// `follow`: the Morrowind part's own position, distance and placement calls, as its cases use.
 float Position(const std::string& ref, int axis) {
-    const auto position = RuntimeCall<float (*)(std::uint32_t, int)>("TESTestPosition");
+    const auto position = PeerCalls().position;
     return position ? position(RuntimeId(ref), axis) : 0.0f;
 }
 
 float Distance(const std::string& from, const std::string& to) {
-    const auto distance = RuntimeCall<float (*)(std::uint32_t, std::uint32_t)>("TESTestDistance");
+    const auto distance = PeerCalls().distance;
     return distance ? distance(RuntimeId(from), RuntimeId(to)) : 0.0f;
 }
 
 void PlaceHere(const std::string& ref, float x, float y, float z, float zRot) {
-    const auto place = RuntimeCall<void (*)(std::uint32_t, float, float, float, float)>("TESTestPlaceHere");
+    const auto place = PeerCalls().placeHere;
     if (place) place(RuntimeId(ref), x, y, z, zRot);
 }
 

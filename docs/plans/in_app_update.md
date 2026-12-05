@@ -162,7 +162,7 @@ not the primary design.**
 `conversion_config.json` is **tracked** (`git ls-files` confirms) and is the
 **only tracked file the running application mutates**. The GUI writes it at four
 sites ([gui.py:337](../../gui.py#L337) `save_config`, from lines 997, 1011, 1033,
-2100 — navmesh-cache toggle, packing default, collision-winding mode, and the
+2100 — navmesh-cache toggle, packing default, two-sided collision mode, and the
 data/output paths + worker count). `preflight.py` reads it too
 ([preflight.py:249](../../preflight.py#L249)) for `tes4DataPath` / `tes5DataPath` /
 `bsarchPath`.

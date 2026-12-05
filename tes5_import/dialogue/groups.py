@@ -61,6 +61,9 @@ from .conversation_scenes_falloutnv import (build_conversation_scenes, capture_l
 from .follow_ups_falloutnv import (FOLLOW_UP_TOPICS, build_follow_up_topics, capture_follow_up, lead_topic,
                                    plan_follow_ups)
 
+#: Source topic -> IsInDialogueWithPlayer its lines need: a GREETING opens a conversation, a HELLO never does.
+IN_DIALOGUE = {'GREETING': 1.0, 'HELLO': 0.0}
+
 
 def _scan_startable_quests(by_type: dict) -> set:
     """Fill `startable_quests`; return start-game-enabled quest FormIDs.
@@ -913,8 +916,9 @@ def _convert_info(info_rec, owner_qfid, ctx) -> bytes:
         ctx['unlock_gate_bytes'], ctx['offset'], ctx['stats'],
         sibling_factions=ctx.get('sibling_factions'), sibling_npcs=ctx.get('sibling_npcs'),
         shared_state_bytes=ctx.get('shared_state_bytes', b''))
-    if get_formid(info_rec, 'FormID') in ctx.get('greeting_infos', ()):
-        injected += in_dialogue_gate()
+    talked = ctx.get('greeting_infos', {}).get(get_formid(info_rec, 'FormID'))
+    if talked is not None:
+        injected += in_dialogue_gate(talked)
     info_bytes = convert_INFO(
         info_rec, injected_ctdas=injected, fid_to_edid=ctx['fid_to_edid'],
         well_known_props=ctx['well_known_props'], xref=ctx['xref'],
@@ -1050,8 +1054,8 @@ def _group_bark_infos(bark_dials, info_by_dial, writer, bark_generic_quests,
                                'snam': snam, 'edid': edid, 'src_fid': dial_fid}
                 order.append(key)
             groups[key]['infos'].append(info_rec)
-            if edid.upper() == 'GREETING':
-                ctx.setdefault('greeting_infos', set()).add(get_formid(info_rec, 'FormID'))
+            if edid.upper() in IN_DIALOGUE:
+                ctx.setdefault('greeting_infos', {})[get_formid(info_rec, 'FormID')] = IN_DIALOGUE[edid.upper()]
     return groups, order, sge_extra
 
 

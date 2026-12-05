@@ -12,6 +12,11 @@
 //   attaches worn models, an actor wearing a listed Pip-Boy shows the On
 //   shapes and hides the Off ones, and the reverse.
 //   (docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves)
+// - Worn items over outfit parts: the engine lets whichever armature was
+//   placed last take a slot another ARMO claims itself; the patched slot test
+//   refuses an outfit's addon or coverage a slot a worn piece (Pip-Boy, glove)
+//   claims, unless the outfit's armature has the higher priority.
+//   (docs/commentary/asset_convert_falloutnv.md#worn-item-wins)
 
 #pragma once
 

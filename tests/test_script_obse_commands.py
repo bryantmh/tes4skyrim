@@ -81,3 +81,12 @@ def test_leading_digit_owner_takes_its_script_class():
     assert 'd1FlightQuest.Summoned = 0' in out
     assert 'If false' in out
     assert ';d1FlightQuest.Other = 0' in out
+
+
+def test_gettalkedtopc_reads_the_talked_to_faction():
+    """GetTalkedToPC, on a ref or bare, asks the actor's TES4TalkedToPC faction, which the runtime fills."""
+    on_ref = _convert('if actr.GetTalkedToPC == 0\nset n to 1\nendif')
+    assert 'Faction Property TES4TalkedToPC Auto' in on_ref
+    assert 'If !(actr.IsInFaction(TES4TalkedToPC))' in on_ref
+    assert 'If n == 0 && !(Self.IsInFaction(TES4TalkedToPC))' in _convert(
+        'if n == 0 && GetTalkedToPC == 0\nset n to 1\nendif', 'Actor')

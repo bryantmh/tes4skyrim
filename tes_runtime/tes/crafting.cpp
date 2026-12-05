@@ -141,20 +141,3 @@ void InstallCrafting() {
 bool CraftingInstalled() { return g_original != nullptr; }
 
 }  // namespace tesruntime
-
-extern "C" {
-
-__declspec(dllexport) bool TESRuntime_OpenBench(int bench, void (*opened)(),
-                                                void (*closed)()) {
-    if (bench < 0 || bench > static_cast<int>(tesruntime::Bench::kAlchemy)) {
-        return false;
-    }
-    return tesruntime::OpenBench(static_cast<tesruntime::Bench>(bench),
-                                 {opened, closed});
-}
-
-__declspec(dllexport) bool TESRuntime_BenchReady() {
-    return tesruntime::CraftingInstalled();
-}
-
-}  // extern "C"

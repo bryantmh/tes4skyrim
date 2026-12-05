@@ -241,6 +241,12 @@ struct GameHooks {
     // The value of the GLOB at `formId` in `plugin`, read and written in
     // place; null when it does not resolve. Game thread.
     float* (*globalSlot)(const std::string& plugin, std::uint32_t formId) = nullptr;
+    // Skyrim's own HUD notice (Debug.Notification) of `text`. Game thread.
+    void (*notify)(const std::string& text) = nullptr;
+    // Plays the SNDR at `formId` in `plugin` on the player. Game thread.
+    void (*playSoundForm)(const std::string& plugin, std::uint32_t formId) = nullptr;
+    // Settles the player's Fallout karma (karma.h). Game thread.
+    void (*syncKarma)() = nullptr;
     // `EnableClassMenu` (1) / `EnableBirthMenu` (2): the runtime's own menu.
     // See: docs/commentary/morrowind_runtime.md#chargen-menus
     void (*showChargenMenu)(int kind) = nullptr;

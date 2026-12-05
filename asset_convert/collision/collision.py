@@ -2,7 +2,7 @@ import math
 import sys
 from bisect import bisect_right
 from collections import deque
-from itertools import accumulate, groupby
+from itertools import accumulate
 from pathlib import Path
 
 # Apply all PyFFI patches (time.clock fix, nif.xml condition fixes) before import
@@ -21,13 +21,7 @@ from asset_convert.collision.collision_material import (
     get_havok_material,
     set_havok_material,
 )
-from asset_convert.collision.collision_winding import (
-    INVERTED_FLOOR_FLIPS,
-    repair_inverted_floors,
-)
-from asset_convert.collision.collision_original import (
-    original_tris,
-)
+from asset_convert.collision.collision_winding import authored_facing
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -190,32 +184,6 @@ def _ni_strips_to_packed(bhk_strips):
 # Mesh collision rebuild (strips/packed → vanilla-style MOPP + CMS)
 # ---------------------------------------------------------------------------
 
-def shape_tri_groups(shape):
-    """Triangle-count of each independent geometry group inside `shape`.
-
-    A mesh shape can hold several self-contained pieces — one NiTriStripsData
-    block per piece, or one packed sub-shape per piece — that happen to touch
-    in space without being one surface.  _shape_tri_soup concatenates them in
-    this order, so these counts partition its output.
-
-    repair_inverted_floors needs the partition: it discovers surfaces by
-    welding coincident vertices, and welding ACROSS a group boundary fuses
-    two independent pieces into one component.  A single orientation is then
-    forced on both, which is how the sign step inverted half of vanilla's
-    SI bridges (dementiabridge01: 2 sub-shapes, 130/258 triangles flipped).
-    """
-    if isinstance(shape, NifFormat.bhkNiTriStripsShape):
-        return [len(list(_triangulate_strips(sd)))
-                for sd in shape.strips_data if sd is not None]
-
-    if (isinstance(shape, NifFormat.bhkPackedNiTriStripsShape)
-            and getattr(shape, 'data', None) is not None
-            and len(getattr(shape, 'sub_shapes', None) or []) >= 2):
-        return [len(list(run)) for _owner, run in groupby(_packed_tri_owners(shape))]
-
-    return []
-
-
 def _packed_tri_owners(shape):
     """Sub-shape index owning each non-degenerate triangle of a
     bhkPackedNiTriStripsShape, in _shape_tri_soup order.  Sub-shapes
@@ -360,140 +328,6 @@ def _shape_tri_normals(shape):
     return None
 
 
-# Minimum vertex count for the bulk path.  MEASURED, not assumed: there is no
-# crossover -- numpy wins at every size tried, including n=4 (16 us vs 135 us,
-# 8x), because the scalar loop pays three Python calls and several Vector3
-# allocations PER VERTEX while the array round trip is paid once.  Kept at 2
-# only so a degenerate 0/1-vertex shape takes the trivial path.
-_VECTOR_XFORM_MIN = 2
-
-_NUMPY = None
-
-
-def _numpy():
-    """numpy module, or None.  Imported lazily and cached (incl. failure).
-
-    TESCONV_NO_FAST_VERT_XFORM=1 forces the scalar path, for A/B measurement.
-    """
-    global _NUMPY
-    if _NUMPY is None:
-        import os
-        if os.environ.get('TESCONV_NO_FAST_VERT_XFORM'):
-            _NUMPY = False
-            return None
-        try:
-            import numpy
-        except ImportError:
-            _NUMPY = False
-        else:
-            _NUMPY = numpy
-    return _NUMPY or None
-
-
-def _transform_verts(vertices, m, scale):
-    """[(x, y, z), ...] for `vertices` through Matrix44 `m`, times `scale`.
-
-    Reproduces PyFFI's ``v * m`` exactly, in bulk.  That operator is
-    ``v * m.get_matrix_33() + m.get_translation()`` -- a row-vector affine
-    transform -- but PyFFI evaluates it one vertex at a time through
-    ``Vector3.__mul__``, which recurses and allocates several Vector3 objects
-    per vertex.  Measured on a 20-mesh sample it was 3.42 s of 18.27 s
-    (18.7%) in 24,887 calls, ALL of them from _visual_tri_soup: the single
-    largest item left in mesh conversion after Patch 12.
-
-    The result is BIT-EXACT with that loop -- verified 52,159 of 52,159
-    vertices across 168 real shapes, worst diff 0.  That is the contract, not
-    a nicety: this soup is the oracle for repair_inverted_floors' nearest-face
-    search, which compares against a trust radius, so a 1e-7 drift can flip a
-    DIFFERENT triangle and change the collision we ship.
-
-    Falls back to the scalar loop if numpy is unavailable or the vertex list
-    is too short to be worth the array round trip.
-    """
-    n = len(vertices)
-    if n >= _VECTOR_XFORM_MIN:
-        np = _numpy()
-        if np is not None:
-            flat = np.fromiter(
-                (c for vert in vertices for c in (vert.x, vert.y, vert.z)),
-                dtype=np.float64, count=n * 3)
-            vx = flat[0::3]
-            vy = flat[1::3]
-            vz = flat[2::3]
-            # float64, NOT float32: PyFFI's Float holds a plain Python float,
-            # so ``v * m`` is evaluated in double precision -- only the on-disk
-            # representation is 32-bit.  Computing this in float32 left just
-            # 0.47% of 52,159 sample vertices bit-exact (worst 9.5e-07).
-            #
-            # Row-vector convention, matching Vector3.__mul__(Matrix33):
-            #   x' = v.x*m_11 + v.y*m_21 + v.z*m_31   (+ m_41 from translation)
-            #
-            # Written as explicit per-component mul/add in PyFFI's own
-            # evaluation order rather than a matmul, so every intermediate
-            # rounds exactly where the scalar loop rounds it.
-            out_v = []
-            for (c1, c2, c3, t) in ((m.m_11, m.m_21, m.m_31, m.m_41),
-                                    (m.m_12, m.m_22, m.m_32, m.m_42),
-                                    (m.m_13, m.m_23, m.m_33, m.m_43)):
-                acc = vx * c1
-                acc += vy * c2
-                acc += vz * c3
-                acc += t
-                acc *= scale
-                out_v.append(acc.tolist())
-            return list(zip(*out_v))
-    verts = []
-    for vert in vertices:
-        w = vert * m
-        verts.append((w.x * scale, w.y * scale, w.z * scale))
-    return verts
-
-
-def _visual_tri_soup(root, max_tris=20000):
-    """Render-mesh triangles under `root`, in Havok units to match collision.
-
-    Used as the orientation oracle by repair_inverted_floors: the artist's
-    visual winding is correct by construction, so a collision face pointing
-    opposite a co-located visual face is reversed.  Returns [] when the node
-    has no render geometry (collision-only markers), which makes the repair
-    fall back to Signal A alone.
-
-    The scale MUST match _shape_tri_soup's output or the oracle silently does
-    nothing: render vertices are in game units, while the triangle soup is in
-    Skyrim havok units built from data already at 1/7 game-unit scale — hence
-    _HAVOK_SCALE / 7, not _HAVOK_SCALE.  (Getting this wrong put the visual
-    geometry 7× too large, so no face ever fell inside the trust radius and
-    every mesh came through unrepaired.)
-
-    Capped at max_tris because the oracle is a nearest-face search: highly
-    tessellated meshes would dominate conversion time for no extra accuracy.
-    """
-    scale = _HAVOK_SCALE / 7.0
-    if root is None:
-        return []
-    out = []
-    try:
-        for blk in root.tree():
-            if not isinstance(blk, NifFormat.NiTriBasedGeom):
-                continue
-            data = blk.data
-            if data is None:
-                continue
-            try:
-                m = blk.get_transform(root)
-                verts = _transform_verts(data.vertices, m, scale)
-                for (a, b, c) in data.get_triangles():
-                    if a != b and b != c and a != c:
-                        out.append((verts[a], verts[b], verts[c]))
-            except Exception:
-                continue
-            if len(out) > max_tris:
-                return []
-    except Exception:
-        return []
-    return out
-
-
 def _bake_body_transform_into_tris(rb, tris):
     """Fold a bhkRigidBodyT transform into the triangle soup (Skyrim hu).
 
@@ -570,19 +404,14 @@ def _rebuild_mesh_collision(rb, target_node):
     soup = _finite_soup(inner)
     if soup is None:
         return False
-    tris, materials, groups, authored_normals = soup
+    tris, materials, authored_normals = soup
     lo = [min(v[i] for t in tris for v in t) for i in range(3)]
     hi = [max(v[i] for t in tris for v in t) for i in range(3)]
     if max(hi[i] - lo[i] for i in range(3)) < _MIN_HULL_EXTENT:
         _DEGENERATE_HULLS_DROPPED[0] += 1
         return 'drop'
     authored_normals = _normals_in_body_frame(rb, authored_normals)
-    tris = _bake_body_transform_into_tris(rb, tris)
-    tris, n_flipped = repair_inverted_floors(
-        tris, _visual_tri_soup(target_node), groups, authored_normals,
-        original_tris(_visual_tri_soup))
-    if n_flipped:
-        INVERTED_FLOOR_FLIPS[0] += n_flipped
+    tris = authored_facing(_bake_body_transform_into_tris(rb, tris), authored_normals)
     mopp = build_cms_collision(tris, materials, NifFormat)
     if mopp is not None:
         mopp.shape.target = target_node
@@ -593,27 +422,23 @@ def _rebuild_mesh_collision(rb, target_node):
 
 
 def _finite_soup(inner):
-    """(tris, materials, groups, authored_normals) of mesh shape `inner` with
-    every non-finite triangle removed and the parallel lists cut to match;
-    None when it is not a mesh shape or nothing finite is left.  `groups`
-    and `authored_normals` are [] / None when they do not line up with the soup."""
+    """(tris, materials, authored_normals) of mesh shape `inner` with every
+    non-finite triangle removed and the parallel lists cut to match; None
+    when it is not a mesh shape or nothing finite is left.
+    `authored_normals` is None when it does not line up with the soup."""
     soup = _shape_tri_soup(inner)
     if soup is None:
         return None
     tris, materials = soup
-    groups = shape_tri_groups(inner)
     authored_normals = _shape_tri_normals(inner)
     if authored_normals is not None and len(authored_normals) != len(tris):
         authored_normals = None
     keep = [all(math.isfinite(c) for v in t for c in v) for t in tris]
-    if groups and sum(groups) == len(tris) and not all(keep):
-        bounds = [0, *accumulate(groups)]
-        groups = [sum(keep[bounds[g]:bounds[g + 1]]) for g in range(len(groups))]
     if authored_normals is not None:
         authored_normals = [n for n, k in zip(authored_normals, keep) if k]
     tris = [t for t, k in zip(tris, keep) if k]
     materials = [m for m, k in zip(materials, keep) if k]
-    return (tris, materials, groups, authored_normals) if tris else None
+    return (tris, materials, authored_normals) if tris else None
 
 
 def _normals_in_body_frame(rb, authored_normals):

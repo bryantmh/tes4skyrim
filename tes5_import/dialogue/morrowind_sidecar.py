@@ -23,6 +23,7 @@ import struct
 
 from asset_convert.sources import source_registry
 from output_layout import plugin_esm
+from core.runtime_paths import SIDECAR_DIR
 from core.skyrim_language import text_codec
 from core.plugin_masters import (export_root, export_source,
                                  get_masters_from_binary,
@@ -52,9 +53,6 @@ from .morrowind_travel import (CELL_REGIONS_TABLE, EXTERIOR_NAMES_TABLE, TRAVEL_
                                cell_region_lines, exterior_name_lines,
                                marker_index, shown_exterior_names, travel_lines)
 from .say_morrowind import SAY_TABLE, say_rows
-
-#: Where the runtime looks, relative to a plugin's output root.
-SIDECAR_DIR = os.path.join('SKSE', 'Plugins', 'MorrowindRuntime')
 
 #: The dialogue as the SIDECAR names it; topics first, a response needs one.
 DIALOGUE_FILES = ('DIAL.txt', 'INFO.txt')

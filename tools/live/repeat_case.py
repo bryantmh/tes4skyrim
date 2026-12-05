@@ -17,8 +17,6 @@ import sys
 from core.subprocess_flags import POPEN_FLAGS
 from tools.live import test_instance
 
-#: Runtime log each case tool writes under the profile's SKSE folder.
-RUNTIME_LOG = {'mwtest': 'MorrowindRuntime.log', 'questtest': 'TESRuntime.log'}
 
 
 def parse_args():
@@ -31,7 +29,7 @@ def parse_args():
     p.add_argument('--times', type=int, default=3)
     p.add_argument('--instance', type=int, default=1)
     p.add_argument('--token', required=True, help="the instance's lease token from `test_instance checkout`")
-    p.add_argument('--tool', choices=sorted(RUNTIME_LOG), default='mwtest')
+    p.add_argument('--tool', choices=('mwtest', 'questtest'), default='mwtest')
     p.add_argument('--timeout', type=float, default=3600)
     p.add_argument('--out', default=os.path.join(test_instance.REPO, 'temp', 'repeat_case'))
     p.add_argument('--label', help='file prefix; the case name by default')
@@ -59,7 +57,7 @@ def one_run(args, n: int, label: str) -> bool:
     with open(out + '.out', 'w', encoding='utf-8') as f:
         code = subprocess.run(command(args), cwd=test_instance.REPO, stdout=f, stderr=subprocess.STDOUT,
                               **POPEN_FLAGS).returncode
-    log = os.path.join(test_instance.MY_GAMES, 'SKSE', RUNTIME_LOG[args.tool])
+    log = os.path.join(test_instance.MY_GAMES, 'SKSE', test_instance.RUNTIME_LOG)
     if os.path.isfile(log):
         shutil.copyfile(log, out + '.log')
     with open(out + '.out', encoding='utf-8', errors='replace') as f:

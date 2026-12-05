@@ -1,5 +1,6 @@
 """FO3/FNV gun parts: the `##` node tracks of the actor clips become
-NiControllerSequences inside the weapon mesh, one per clip stem.
+NiControllerSequences inside the weapon mesh, one per clip stem and view
+(a first-person clip's named with FIRST_PERSON_PART_SUFFIX).
 
 See: docs/commentary/asset_convert_falloutnv.md#gun-parts
 """
@@ -11,7 +12,7 @@ import re
 import numpy as np
 
 from asset_convert.havok.gun_anim_falloutnv import classify_stem
-from asset_convert.havok.gun_vocabulary_falloutnv import PART_PREFIX
+from asset_convert.havok.gun_vocabulary_falloutnv import FIRST_PERSON_PART_SUFFIX, PART_PREFIX
 from asset_convert.havok.kf_decode import decode_kf
 from asset_convert.havok.kf_writer import KEY_LINEAR, KEY_QUADRATIC
 from asset_convert.nif.morphs import object_palette
@@ -23,19 +24,21 @@ from pyffi.formats.nif import NifFormat
 #: NiControllerSequence cycle type CLAMP.
 CYCLE_CLAMP = 2
 _NODE_NAME_RE = re.compile(rb'##[A-Za-z0-9_:.]{1,40}')
-#: `_male` clip folder -> {part node: {clip stems animating it}}, built once per process.
+#: (clip folder under characters, sequence name suffix): third person, then first person.
+PART_VIEWS = (('_male', ''), ('_1stperson', FIRST_PERSON_PART_SUFFIX))
+#: clip folder -> {part node: {clip stems animating it}}, built once per process.
 _PART_INDEX = {}
 #: kf path -> DecodedClip, per process.
 _DECODED = {}
 
 
-def clip_dir_for(src_path: str) -> str:
-    """The FNV `_male` clip folder beside a source mesh path, '' if none."""
+def clip_dir_for(src_path: str, folder: str = '_male') -> str:
+    """The FNV clip folder (`_male`, `_1stperson`) beside a source mesh path, '' if none."""
     norm = src_path.replace('\\', '/')
     i = norm.lower().rfind('/meshes/')
     if i < 0:
         return ''
-    d = os.path.join(norm[:i], 'meshes', 'characters', '_male')
+    d = os.path.join(norm[:i], 'meshes', 'characters', folder)
     return d if os.path.isdir(d) else ''
 
 
@@ -144,32 +147,38 @@ def _manager(root, nodes: dict):
     return transform_manager(root, palette, list(nodes.values()))
 
 
+def _view_sequences(clip_dir: str, suffix: str, nodes: dict) -> list:
+    """[(sequence name, clip, tracks)] for one view's clips that animate the mesh's part nodes."""
+    index = _part_index(clip_dir)
+    out = []
+    for stem in sorted(set().union(*(index.get(n, set()) for n in nodes))):
+        clip = _decoded(os.path.join(clip_dir, stem + '.kf'))
+        tracks = [t for t in (clip.tracks if clip else []) if t.bone in nodes]
+        if tracks:
+            out.append((stem + suffix, clip, tracks))
+    return out
+
+
 def add_gun_part_sequences(data, src_path: str) -> list:
-    """Give a FNV weapon mesh one sequence per actor clip that animates its
-    `##` nodes; the sequence carries the clip's stem as its name, which the
-    actor clip raises as an event. Returns the names of the sequences added.
+    """Give a FNV weapon mesh one sequence per actor clip and view that animates its `##` nodes, named as the
+    actor clip's part event (the stem, plus the first-person suffix). Returns the names added.
+
+    The two views move a carried part differently (the Fat Man's round 55 units apart), and each view's
+    weapon model plays its own. See: docs/commentary/asset_convert_falloutnv.md#gun-parts
     """
-    clip_dir = clip_dir_for(src_path)
-    if not clip_dir or '/weapons/' not in src_path.replace('\\', '/').lower():
+    if '/weapons/' not in src_path.replace('\\', '/').lower():
         return []
     added = []
-    index = _part_index(clip_dir)
     for root in data.roots:
-        if not isinstance(root, NifFormat.NiNode):
-            continue
-        nodes = _part_nodes(root)
-        stems = set().union(*(index.get(n, set()) for n in nodes))
-        if not stems:
+        nodes = _part_nodes(root) if isinstance(root, NifFormat.NiNode) else {}
+        seqs = [s for folder, suffix in PART_VIEWS if (d := clip_dir_for(src_path, folder))
+                for s in _view_sequences(d, suffix, nodes)] if nodes else []
+        if not seqs:
             continue
         mgr, ctrl = _manager(root, nodes)
-        for stem in sorted(stems):
-            clip = _decoded(os.path.join(clip_dir, stem + '.kf'))
-            tracks = [t for t in (clip.tracks if clip else []) if t.bone in nodes]
-            if not tracks:
-                continue
-            seq = _sequence(stem, clip, tracks, root, mgr, ctrl)
+        for name, clip, tracks in seqs:
             mgr.num_controller_sequences += 1
             mgr.controller_sequences.update_size()
-            mgr.controller_sequences[-1] = seq
-            added.append(stem)
+            mgr.controller_sequences[-1] = _sequence(name, clip, tracks, root, mgr, ctrl)
+            added.append(name)
     return added

@@ -42,9 +42,12 @@ verified against the dump.
 
 ---
 
-## 0. Intended use: a vanilla-creature swap option
+## <a id="0-intended-use-a-vanilla-creature-swap-option"></a>0. Intended use: a vanilla-creature swap option
 
-**Status: reference data only. Nothing in the pipeline reads this yet.**
+**Status: one row is live.** Hybrid mode turns Morrowind's skeletons into
+Skyrim's `skeleton` row (`VANILLA_SWAP`, see
+[hybrid creatures](../commentary/tes4_export_morrowind.md#hybrid-creatures));
+every other row is reference data for the option below.
 
 The table exists to back a future converter option that uses a vanilla Skyrim
 creature in place of the converted Oblivion one, wherever Skyrim already ships

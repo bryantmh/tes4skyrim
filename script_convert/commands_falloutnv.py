@@ -12,6 +12,8 @@ See: docs/commentary/script_convert.md#getfactionrelation-has-two-receivers
 
 from script_convert.constants import TALKING_LISTS_PROPERTY, safe_property_name, typed_already
 from script_convert.message_menus import authored_site
+from tes5_import.actors.karma_falloutnv import KARMA_GLOBAL
+from tes5_import.base.conditions_falloutnv import has_note_global
 
 
 def faction_relation(ctx, call):
@@ -172,8 +174,65 @@ def set_talking_activator_actor(ctx, call):
     return f'TES4Polyfill.SetTalkingActivatorActor({talker}, {actor}, {TALKING_LISTS_PROPERTY})'
 
 
+def reward_karma(ctx, call):
+    """`RewardKarma <n>` -- the player's karma moves by n; MorrowindRuntime clamps it and shows the notice.
+
+    See: docs/commentary/tes_runtime_karma.md#scripts
+    """
+    if not len(call):
+        return None
+    ctx.sc.property_refs[KARMA_GLOBAL] = 'GlobalVariable'
+    return f'{KARMA_GLOBAL}.Mod({call.arg(0)})'
+
+
+def show_recipe_menu(ctx, call):
+    """`ShowRecipeMenu <category>` -- Skyrim's crafting menu on that category's bench.
+
+    See: docs/commentary/tes5_import_recipes_falloutnv.md#benches
+    """
+    if not len(call):
+        return None
+    bench = safe_property_name(f'TES4Bench{call.source(0).strip()}')
+    ctx.sc.property_refs[bench] = 'Furniture'
+    return f'TES4_Recipes.ShowRecipeMenu({bench})'
+
+
+def _note_properties(ctx, call) -> 'tuple | None':
+    """(book property, flag property) of the note a call names, typed on this script; None without one."""
+    if not len(call):
+        return None
+    edid = call.source(0).strip()
+    book, flag = safe_property_name(edid), safe_property_name(has_note_global(edid))
+    if not typed_already(ctx.sc.property_refs, book):
+        ctx.sc.property_refs[book] = 'Book'
+    ctx.sc.property_refs[flag] = 'GlobalVariable'
+    return book, flag
+
+
+def add_note(ctx, call):
+    """`AddNote <note>` -- the player gets the note's book unless they have had it before.
+
+    See: docs/commentary/tes5_import_notes_falloutnv.md#design
+    """
+    note = _note_properties(ctx, call)
+    return f'TES4_Notes.Add({note[0]}, {note[1]})' if note else None
+
+
+def get_has_note(ctx, call):
+    """`GetHasNote <note>` -- 1 once the player has had the note, dropped or not.
+
+    See: docs/commentary/tes5_import_notes_falloutnv.md#design
+    """
+    note = _note_properties(ctx, call)
+    return f'({note[1]}.GetValue() as Int)' if note else None
+
+
 #: TES4 command name -> handler, merged into `commands.REGISTRY`.
 FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
+                    'addnote': add_note,
+                    'gethasnote': get_has_note,
+                    'rewardkarma': reward_karma,
+                    'showrecipemenu': show_recipe_menu,
                     'showmessage': show_message,
                     'settalkingactivatoractor': set_talking_activator_actor,
                     **{name: quest_native for name in _QUEST_NATIVES}}

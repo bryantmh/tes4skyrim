@@ -1,0 +1,175 @@
+// LegacyRuntime's Morrowind part: Morrowind's dialogue, topics, journal and
+// scripts in Skyrim, and the character sheet, custom skills and karma it
+// still holds for the other converted games.
+// See: docs/commentary/morrowind_runtime.md#licensing
+
+#include <iterator>
+#include <string>
+
+#include "activation.h"
+#include "addresses.h"
+#include "conversation.h"
+#include "conversation_modal.h"
+#include "cosave.h"
+#include "custom_skills.h"
+#include "dialogue_state.h"
+#include "game_calls.h"
+#include "ids_pre_ae.h"
+#include "log.h"
+#include "main_thread.h"
+#include "menu.h"
+#include "npc_anim.h"
+#include "object_tick.h"
+#include "part.h"
+#include "paths.h"
+#include "peers.h"
+#include "script_tables.h"
+#include "skyrim_persuasion.h"
+#include "stats_sheet.h"
+#include "store.h"
+#include "topic_events.h"
+
+namespace tesruntime::mw {
+
+namespace {
+
+SKSEMessagingInterface* g_messaging = nullptr;
+
+// The sidecars are only readable once the engine knows its own data path, so
+// the store loads on kMessage_DataLoaded rather than at plugin load.
+void OnDataLoaded() {
+    SetSidecarLoadedCheck(SidecarPluginLoaded);
+    const StoreStats stats = LoadStore();
+    Log("store: %zu topics, %zu responses, %zu scripts from %zu sidecar(s)",
+        stats.topics, stats.infos, stats.scripts, stats.files);
+    if (!stats.files) {
+        Log("store: no sidecar found -- no Morrowind dialogue will be offered, "
+            "and every activation falls through to vanilla");
+    }
+    const std::size_t actors = LoadActorIndex();
+    Log("activation: %zu actor(s) indexed", actors);
+    LoadNpcAnims(SidecarDir());
+    // After the actor index, which is what resolves each plugin's live slot.
+    BindInstances();
+    // The MenuManager singleton only exists once the game is up, so the menu
+    // registers here rather than at plugin load.
+    Log("menu: install %s", InstallMenu() ? "ok" : "FAILED");
+    Log("menu: list modal install %s", InstallListModal() ? "ok" : "FAILED");
+    InstallConversation();
+    Log("topic: TES4 AddTopic listener %s",
+        InstallTopicEvents(g_messaging) ? "ok" : "FAILED");
+    Log("persuasion: Skyrim-dialogue listener %s",
+        InstallSkyrimPersuasion(g_messaging) ? "ok" : "FAILED");
+    InstallGameCalls();
+    InstallActivation();
+    // Only a converted game with attributes -- one whose sidecar staged its
+    // skills, Morrowind or TES4 -- has attributes to show or raise; a Fallout
+    // game's custom skills need the sheet too.
+    Log("sheet: %zu skill row(s) staged, custom skills %s", SkillCount(),
+        AnyCustomSkillDefined() ? "defined" : "none");
+    if (SkillCount() || AnyCustomSkillDefined()) InstallCharacterSheet();
+    StartObjectTick();
+}
+
+void OnMessage(SKSEMessagingInterface::Message* msg) {
+    if (msg->type == SKSEMessagingInterface::kMessage_NewGame) {
+        RevertState();
+    } else if (msg->type == SKSEMessagingInterface::kMessage_DataLoaded) {
+        OnDataLoaded();
+    }
+}
+
+// SKSE hands the Papyrus VM over before kMessage_DataLoaded, which is what
+// lets the actor index resolve each plugin's live load-order position.
+void CaptureVm(void* vm) { SetPapyrusVm(vm); }
+
+void AddPreAe(std::uint32_t runtime) {
+    g_versionDb.LoadPreAe(runtime, pre_ae::kTables, std::size(pre_ae::kTables));
+}
+
+// A use of custom skill `skill`: the experience is the engine game setting
+// `setting`'s value (Skyrim's own for the nearest action, e.g.
+// fSkillUsageLockPickHard for a hard hack). Paid on the game thread.
+// See: docs/commentary/tes_runtime_custom_skills.md#design
+bool CustomSkillUse(const char* skill, const char* setting) {
+    CustomSkill custom;
+    if (!skill || !setting || !CustomSkillByKey(skill, &custom)) return false;
+    const std::string name = setting;
+    return RunOnGameThread([custom, name]() {
+        const auto gameFloat = Hooks().gameFloat;
+        UseCustomSkill(custom, gameFloat ? gameFloat(name.c_str(), 0.0f) : 0.0f);
+    });
+}
+
+// What the other parts call here (peers.h), each read from Hooks() when
+// called, since the hooks install on kMessage_DataLoaded.
+void FillPeers() {
+    Peers& peers = PeerCalls();
+    peers.pickMenu = [](const char* name) {
+        const auto pick = Hooks().menuPick;
+        return name && pick && pick(name);
+    };
+    peers.customSkillUse = CustomSkillUse;
+    peers.customSkillLevel = [](void* actor, const char* skill, float* out) {
+        return actor && skill && out && gamecalls::ActorCustomSkill(actor, skill, out);
+    };
+    peers.gameMs = [] {
+        const auto clock = Hooks().frameClockMs;
+        return clock ? clock() : 0u;
+    };
+    peers.setPace = [](float speed) {
+        const auto pace = Hooks().setPaceTarget;
+        if (pace) pace(speed);
+        return pace != nullptr;
+    };
+    peers.killPlayerAttackers = [](std::uint32_t ally) {
+        const auto kill = Hooks().killAttackersOf;
+        if (kill) kill(ally);
+        return kill != nullptr;
+    };
+    peers.position = [](std::uint32_t ref, int axis) {
+        const auto position = Hooks().testPosition;
+        return position ? position(ref, axis) : 0.0f;
+    };
+    peers.distance = [](std::uint32_t from, std::uint32_t to) {
+        const auto distance = Hooks().testDistance;
+        return distance ? distance(from, to) : 0.0f;
+    };
+    peers.placeHere = [](std::uint32_t ref, float x, float y, float z, float zRot) {
+        const auto place = Hooks().testPlaceHere;
+        if (place) place(ref, x, y, z, zRot);
+    };
+}
+
+void Load(const PartStart& start) {
+    g_messaging = start.messaging;
+    auto* task = static_cast<SKSETaskInterface*>(start.skse->QueryInterface(kInterface_Task));
+    SetTaskInterface(task);
+    FillPeers();
+    Log("morrowind: task interface %s", task ? "ok" : "MISSING");
+}
+
+}  // namespace
+
+}  // namespace tesruntime::mw
+
+namespace tesruntime {
+
+const Part& MorrowindPart() {
+    static const Part part = [] {
+        Part p;
+        p.name = "Morrowind";
+        p.addPreAe = mw::AddPreAe;
+        p.load = mw::Load;
+        p.message = mw::OnMessage;
+        p.vm = mw::CaptureVm;
+        p.save = mw::SaveState;
+        p.loadRecord = mw::LoadStateRecord;
+        p.loaded = mw::FinishStateLoad;
+        p.revert = mw::RevertState;
+        return p;
+    }();
+    return part;
+}
+
+}  // namespace tesruntime

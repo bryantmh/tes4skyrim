@@ -1,8 +1,8 @@
 """Splice the gun machines into the SSE humanoid graphs and register them.
 
 Reads the vanilla behavior/character packfiles (skyrim_assets), patches
-them (humanoid_graph) with the gun_graph_falloutnv machines and writes the
-patched copies under the plugin's `meshes\\actors\\character\\`, once for
+them (humanoid_graph) with the gun_graph_falloutnv machines and writes each
+file's changes as a CreatureRuntime behavior patch (behavior_patch), once for
 the third-person project and once for `_1stperson` over its own clip set.
 Every other humanoid graph keyed on a hand type gets the crossbow slot
 copied for type 13, so no selector or machine is ever short of an entry.
@@ -16,18 +16,20 @@ See: docs/commentary/asset_convert_falloutnv.md#gun-graph
 import os
 
 from asset_convert.havok.animation_data import crc_triple_lines
+from asset_convert.havok.behavior_patch import patch_root
 from asset_convert.havok.gun_graph_falloutnv import (
-    BASH_EVENTS, CROSSBOW_ATTACK, ENGINE_RELOAD, FIRE_EVENT, GUN_EVENTS, GUN_HAND_TYPE,
-    GUN_VARIABLES,
-    LOOP_SPEED_VAR, RELOAD_ALLOWED, RELOAD_REQUEST, ZOOM_BLEND_VAR, GunClips, GunGraphBuilder,
+    BASH_EVENTS, CROSSBOW_ATTACK, ENGINE_RELOAD, FIRE_EVENT, GUN_EVENTS, GUN_VARIABLES,
+    LOOP_SPEED_VAR, RELOAD_ALLOWED, RELOAD_REQUEST, VANILLA_TYPES_ONLY, ZOOM_BLEND_VAR, GunClips,
+    GunGraphBuilder,
     attack_machine, class_selector, equip_gen, loco_machine, ready_machine,
     unequip_gen)
 from asset_convert.havok.gun_moves_falloutnv import (SPRINT_SELECTORS,
                                                      jump_replacements,
                                                      sprint_selector)
 from asset_convert.havok.humanoid_graph import (LAST_VANILLA_TYPE,
-                                                THIRD_PERSON, HumanoidGraph,
-                                                load_vanilla, param_text)
+                                                TARGET_DIR, THIRD_PERSON,
+                                                HumanoidGraph, load_vanilla,
+                                                param_text)
 from asset_convert.havok.humanoid_graph import register_clips as register_animations
 
 #: The five graphs that get real gun nodes.
@@ -47,7 +49,6 @@ VIEWS = (('', '', THIRD_PERSON, 'clips'),
 #: The swap events the vanilla CrossBow set file lists (animationsetdata V3).
 SET_SWAP_EVENTS = ('MagicWeap_ForceEquip', 'swimForceEquip', 'WeapEquip',
                    'WeapOutRightReplaceForceEquip')
-SET_FILE = 'TES4Guns.txt'
 
 
 # ---------------------------------------------------------------------------
@@ -60,7 +61,7 @@ def _prepare(g: HumanoidGraph, clips: GunClips) -> GunGraphBuilder:
         g.add_variable(v)
     g.add_variable(LOOP_SPEED_VAR, 1.0, real=True)
     g.add_variable(ZOOM_BLEND_VAR, 0.0, real=True)
-    parts = [s for s, e in clips.entries.items() if e.get('parts')]
+    parts = [e['part_event'] for e in clips.entries.values() if e.get('parts')]
     for e in (*GUN_EVENTS, *parts):
         if e not in g.events:
             g.add_event(e)
@@ -68,12 +69,15 @@ def _prepare(g: HumanoidGraph, clips: GunClips) -> GunGraphBuilder:
 
 
 def _finish(g: HumanoidGraph, gb: GunGraphBuilder, top, replacements: dict,
-            out_path: str) -> list:
-    """Splice, fill every hand-type slot, widen conditions, compile."""
-    g.splice(gb.render(top))
-    g.extend_type_slots(GUN_HAND_TYPE, replacements)
-    g.widen_type_conditions(LAST_VANILLA_TYPE, GUN_HAND_TYPE)
-    g.write(out_path)
+            patch_dir: str) -> list:
+    """Splice `top` (None: nothing of the guns' own), fill every hand-type slot, widen conditions, compile."""
+    if top is None:
+        replacements = {}
+    else:
+        g.splice(gb.render(top))
+    g.extend_type_slots(gb.clips.hand_type, replacements)
+    g.widen_type_conditions(LAST_VANILLA_TYPE, gb.clips.hand_type)
+    g.write(patch_dir)
     return gb.generators
 
 
@@ -98,7 +102,7 @@ def _camera_on_upper(g: HumanoidGraph, gb: GunGraphBuilder, lower_bw, upper_bw) 
     return tuple(out)
 
 
-def patch_1hm(g: HumanoidGraph, clips: GunClips, out_path: str) -> list:
+def patch_1hm(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
     """The readied slot and the attack state, entered on FalloutRuntime's
     TES4GunFire: the engine's own attack actions are swallowed for a gun
     holder, so nothing of the crossbow's attack path reaches the graph.
@@ -118,52 +122,52 @@ def patch_1hm(g: HumanoidGraph, clips: GunClips, out_path: str) -> list:
         gb, 'TES4Gun_ReloadEntry_MSG',
         lambda c: attack_machine(gb, c, *fire_bw, True))
     g.splice(gb.render(ready))
-    _gun_root_states(g, attack.ref, reload.ref)
-    g.extend_type_slots(GUN_HAND_TYPE,
+    _gun_root_states(g, clips, attack.ref, reload.ref)
+    g.extend_type_slots(clips.hand_type,
                         {'1HM_Readied_BehaviorGraph': ready.ref})
-    g.widen_type_conditions(LAST_VANILLA_TYPE, GUN_HAND_TYPE, BASH_EVENTS)
-    g.write(out_path)
+    g.widen_type_conditions(LAST_VANILLA_TYPE, clips.hand_type, BASH_EVENTS)
+    g.write(patch_dir)
     return gb.generators
 
 
-def _gun_root_states(g: HumanoidGraph, attack_ref: str, reload_ref: str):
+def _gun_root_states(g: HumanoidGraph, clips: GunClips, attack_ref: str, reload_ref: str):
     """Two root states: the attack entered on TES4GunFire, and the
     same machine started at Reload, entered on the reload request and on
     the engine's own reloadStart (ammo equipped) while the magazine is not
     full; both leave on TES4GunAttackEnd. The vanilla crossbow transitions
-    on reloadStart and crossbowAttackStart are gated to non-gun hand types.
+    on reloadStart and crossbowAttackStart are gated to the vanilla hand types,
+    so a second gun hand type finds them gated already.
     See: docs/commentary/tes_runtime_guns.md#bash-and-reload-events
     """
     root = g.find('1HM_Behavior', 'hkbStateMachine')
-    sid = max(int(param_text(g.obj(r), 'stateId'))
-              for r in g.ref_list(root, 'states')) + 1
-    g.add_state(root, sid, 'TES4Gun_AttackState', attack_ref)
-    g.add_state(root, sid + 1, 'TES4Gun_ReloadState', reload_ref)
-    for s in (sid, sid + 1):
+    attack, reload = [int(param_text(g.obj(g.add_state(root, None, name, ref)), 'stateId'))
+                      for name, ref in ((f'{clips.state_prefix}_AttackState', attack_ref),
+                                        (f'{clips.state_prefix}_ReloadState', reload_ref))]
+    for s in (attack, reload):
         g.add_transition(g.state_of(root, s), 'TES4GunAttackEnd', 0)
-    gun = f'iRightHandType == {GUN_HAND_TYPE}'
+    gun = f'iRightHandType == {clips.hand_type}'
     for event in (ENGINE_RELOAD, CROSSBOW_ATTACK):
-        g.gate_transitions(event, f'iRightHandType != {GUN_HAND_TYPE}')
+        g.gate_transitions(event, VANILLA_TYPES_ONLY)
     reload_cond = f'({gun}) && ({RELOAD_ALLOWED})'
     for entry in (0, 1, 2):
-        for event, to, cond in ((FIRE_EVENT, sid, gun),
-                                (RELOAD_REQUEST, sid + 1, reload_cond),
-                                (ENGINE_RELOAD, sid + 1, reload_cond)):
+        for event, to, cond in ((FIRE_EVENT, attack, gun),
+                                (RELOAD_REQUEST, reload, reload_cond),
+                                (ENGINE_RELOAD, reload, reload_cond)):
             g.add_transition(g.state_of(root, entry), event, to,
                              condition=cond, priority=1, first=True)
 
 
-def patch_weapequip(g: HumanoidGraph, clips: GunClips, out_path: str) -> list:
+def patch_weapequip(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
     """Every equip selector keyed on the right hand gets the gun draw clip."""
     gb = _prepare(g, clips)
     equip = class_selector(gb, 'TES4Gun_Equip_MSG', lambda c: equip_gen(gb, c))
     names = [param_text(el, 'name') for el, kind in g.hand_type_slots()
              if kind == 'msg' and 'equip' in param_text(el, 'name').lower()
              and g.bound_variable(el, 'selectedGeneratorIndex') == 'iRightHandType']
-    return _finish(g, gb, equip, {n: equip.ref for n in names}, out_path)
+    return _finish(g, gb, equip, {n: equip.ref for n in names}, patch_dir)
 
 
-def patch_master(g: HumanoidGraph, clips: GunClips, out_path: str) -> list:
+def patch_master(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
     """The sheathe slot and the six jump selectors of 0_master; everything
     else keyed on a type copies."""
     gb = _prepare(g, clips)
@@ -171,34 +175,34 @@ def patch_master(g: HumanoidGraph, clips: GunClips, out_path: str) -> list:
                              lambda c: unequip_gen(gb, c))
     replacements = {'WeapUnequipTypeBehavior': unequip.ref}
     replacements.update(jump_replacements(g, gb))
-    return _finish(g, gb, unequip, replacements, out_path)
+    return _finish(g, gb, unequip, replacements, patch_dir)
 
 
-def patch_sprint(g: HumanoidGraph, clips: GunClips, out_path: str) -> list:
+def patch_sprint(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
     """Both sprint side selectors play the class' run clip."""
     gb = _prepare(g, clips)
     sprint = sprint_selector(gb, g.vanilla_slot(SPRINT_SELECTORS[0]))
-    return _finish(g, gb, sprint, {n: sprint.ref for n in SPRINT_SELECTORS},
-                   out_path)
+    return _finish(g, gb, sprint, {n: sprint and sprint.ref for n in SPRINT_SELECTORS},
+                   patch_dir)
 
 
-def patch_locomotion(g: HumanoidGraph, clips: GunClips, out_path: str) -> list:
+def patch_locomotion(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
     """The drawn-gun direction blend as the type-13 locomotion state; a class
     without gaits keeps the vanilla direction blend."""
     gb = _prepare(g, clips)
     loco = class_selector(gb, 'TES4Gun_Loco_MSG', lambda c: loco_machine(gb, c),
                           g.vanilla_slot('Melee_Direction_Behavior'))
-    return _finish(g, gb, loco, {'Melee_Direction_Behavior': loco.ref},
-                   out_path)
+    return _finish(g, gb, loco, {'Melee_Direction_Behavior': loco and loco.ref},
+                   patch_dir)
 
 
-def clone_slots(g: HumanoidGraph, out_path: str) -> bool:
-    """Copy the last vanilla type's slots for type 13; False when untouched."""
+def clone_slots(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> bool:
+    """Copy the last vanilla type's slots for the clips' hand type; False when untouched."""
     if not g.hand_type_slots():
         return False
-    g.extend_type_slots(GUN_HAND_TYPE, {})
-    g.widen_type_conditions(LAST_VANILLA_TYPE, GUN_HAND_TYPE)
-    g.write(out_path)
+    g.extend_type_slots(clips.hand_type, {})
+    g.widen_type_conditions(LAST_VANILLA_TYPE, clips.hand_type)
+    g.write(patch_dir)
     return True
 
 
@@ -211,51 +215,61 @@ _PATCHERS = {'0_master': patch_master, '1hm_behavior': patch_1hm,
              'sprintbehavior': patch_sprint}
 
 
-def patch_behaviors(clips: GunClips, char_out: str, work_dir: str,
+def _behaviors_dir(view) -> str:
+    """The view's behaviors folder under the humanoid project."""
+    return f'{view[0]}\\behaviors' if view[0] else 'behaviors'
+
+
+def vanilla_targets() -> list:
+    """Every humanoid file (under meshes\\) the gun patch may change, in both views."""
+    out = []
+    for view in VIEWS:
+        out += [f'{TARGET_DIR}{_behaviors_dir(view)}\\{s}.hkx' for s in PATCHED + CLONED]
+        out += [TARGET_DIR + rel for rel, _project in view[2]]
+    return out
+
+
+def patch_behaviors(clips: GunClips, patch_dir: str, work_dir: str,
                     view=VIEWS[0], log=print) -> list:
     """Patch one view's humanoid graphs; the clip generators created."""
-    sub, prefix = view[0], view[1]
-    rel_dir = f'{sub}\\behaviors' if sub else 'behaviors'
-    out_dir = os.path.join(char_out, *rel_dir.split('\\'))
+    prefix, rel_dir = view[1], _behaviors_dir(view)
     generators = []
     for stem in PATCHED:
         g = load_vanilla(f'{rel_dir}\\{stem}.hkx', work_dir, prefix + stem)
         if g is None:
             raise FileNotFoundError(f'vanilla {rel_dir}\\{stem}.hkx is not '
                                     'available')
-        generators += _PATCHERS[stem](g, clips,
-                                      os.path.join(out_dir, f'{stem}.hkx'))
+        generators += _PATCHERS[stem](g, clips, patch_dir)
     cloned = 0
     for stem in CLONED:
         g = load_vanilla(f'{rel_dir}\\{stem}.hkx', work_dir, prefix + stem)
-        if g is not None and clone_slots(g, os.path.join(out_dir,
-                                                         f'{stem}.hkx')):
+        if g is not None and clone_slots(g, clips, patch_dir):
             cloned += 1
     log(f'  Gun graph: patched {len(PATCHED)} {rel_dir} files '
         f'({len(generators)} clip generators), {cloned} cloned')
     return generators
 
 
-def register_clips(clips: GunClips, generators: list, char_out: str,
+def register_clips(clips: GunClips, generators: list, patch_dir: str,
                    work_dir: str, view=VIEWS[0]) -> dict:
-    """Append the clips to the view's character files; the fragment appends."""
-    animdata = register_animations(clips.entries, generators, char_out,
+    """Patch the view's character files to register the clips; the fragment appends."""
+    animdata = register_animations(clips.entries, generators, patch_dir,
                                    work_dir, view[2])
     animsetdata = []
     for _rel, project in view[2]:
         stem = os.path.splitext(project)[0]
         animsetdata.append({'entry': f'{stem}Data\\{project}',
-                            'set_file': SET_FILE,
+                            'set_file': clips.set_file,
                             'block': _set_block(clips, generators)})
     return {'animdata_append': animdata, 'animsetdata_append': animsetdata}
 
 
 def _set_block(clips: GunClips, generators: list) -> list:
-    """The V3 set file: hand types 13, the fire clips as the attack data."""
+    """The V3 set file: the clips' hand type, the fire clips as the attack data."""
     fires = [g['name'] for g in generators if 'attack' in g['stem']]
     lines = ['V3', str(len(SET_SWAP_EVENTS)), *SET_SWAP_EVENTS, '3',
-             'iLeftHandType', str(GUN_HAND_TYPE), str(GUN_HAND_TYPE),
-             'iRightHandType', str(GUN_HAND_TYPE), str(GUN_HAND_TYPE),
+             'iLeftHandType', str(clips.hand_type), str(clips.hand_type),
+             'iRightHandType', str(clips.hand_type), str(clips.hand_type),
              'iWantMountedWeaponAnims', '0', '0',
              '1', FIRE_EVENT, '0', str(len(fires)), *fires]
     lines += crc_triple_lines(clips.anim_dir, clips.entries)
@@ -270,7 +284,7 @@ def build_gun_graphs(manifest: dict, out_meshes_dir: str, work_dir: str,
     See: docs/commentary/asset_convert_falloutnv.md#first-person-rig
     """
     appends = {'animdata_append': [], 'animsetdata_append': []}
-    char_out = os.path.join(out_meshes_dir, 'actors', 'character')
+    patch_dir = patch_root(out_meshes_dir)
     for view in VIEWS:
         section = manifest if view[3] == 'clips' else manifest.get(view[3])
         if not section or not section.get('clips'):
@@ -278,8 +292,8 @@ def build_gun_graphs(manifest: dict, out_meshes_dir: str, work_dir: str,
         clips = GunClips(section)
         if not clips.present_classes():
             continue
-        generators = patch_behaviors(clips, char_out, work_dir, view, log)
-        got = register_clips(clips, generators, char_out, work_dir, view)
+        generators = patch_behaviors(clips, patch_dir, work_dir, view, log)
+        got = register_clips(clips, generators, patch_dir, work_dir, view)
         for k in appends:
             appends[k] += got[k]
         log(f'  Gun graph: {len(generators)} {view[0] or "3rd-person"} clips '

@@ -120,14 +120,28 @@ through anything that covered it in Oblivion. Converted hair is fitted upstream
 in `hair_pipeline.bake_hair_variant` and must not be touched again.
 
 Skinned head gear is fitted inside the body wrap (`body_wrap._fit_head_gear`),
-head-local about the **source rig's own `Bip01 Head`** (`body_wrap.head_origin`),
-not a fixed Oblivion head. The field was built about Oblivion's head (z 112.44),
-which is what Oblivion's rig reports, so Oblivion output is byte-identical
-(town guard helmet and beast variants, Arch-Mage hood, iron cuirass checked).
+head-local about the **mesh's own `Bip01 Head` node** (`body_wrap.authored_head`),
+falling back to the source rig's head (`body_wrap.head_origin`). The verts were
+just baked onto those same nodes (`bake_geoms_to_bind_pose`), so the node is
+exactly the origin they were authored about: posed on Oblivion's real skeleton
+with the bind matrices, the node origin reproduces the in-game head-local
+position to 0.000 units, where the skeleton's head was 1.504 off on the
+Shivering Isles hood and helmet and 0.253 off on the Daedric helmet.
+
+The rig itself is chosen by Fallout-only bone names (`_source_skeleton`), which a
+piece bound to `Bip01 Head` alone does not have: FO3's surgical mask was taken
+about Oblivion's head (0, -1.19, 112.44) instead of its own (0, 0.29, 112.84).
 Morrowind's head sits at z 118.98: measured about Oblivion's, every Morrowind
-helmet landed ~6.5 units high and floated above the head in game. FNV's head
-is at z 112.82, y 0.40, so FNV head gear moves up to ~1.6 units (not checked
-in game). Regression: `tests/test_armor_source_rigs.py`.
+helmet landed ~6.5 units high and floated above the head in game.
+
+135 of Oblivion's 227 armor/clothes meshes with a `Bip01 Head` node store it off
+the skeleton's head (every Shivering Isles piece by 1.512), so their head gear
+moved: verts more than 0.5 inside the Skyrim head went 37 -> 27 (Zealot hood)
+and 28 -> 12 (Order helmet); the Daedric helmet kept 12. Meshes whose node is
+on the skeleton (amber, Blades helmets) stay byte-identical. Fallout head gear
+is also fitted from the plugin's own head (see
+[the nose shift](#source-head-nose-shift)). Regression:
+`tests/test_armor_source_rigs.py`.
 
 Everything else keeps the previous rules: skinned geometry is exact under the
 wrap (offsets suppressed), non-head Prn pieces such as shields keep their
@@ -217,6 +231,41 @@ onto the Skyrim target (`relaxed_deltas`, the same steps the shipped field and
 the beast race packs use) and fits through it exactly like a race pack; it
 builds in 0.25 s, once per worker. Nehrim's Halb-Aeterna heads (`Ren_Head001/2`)
 match Oblivion's within 0.07 over the scalp, so Nehrim keeps the shipped field.
+
+Head gear uses the same source head (`source_head.fit_race`, shared with the
+hair bake): the mesh plan carries it per gender (`wearable_plan.SOURCE_HEAD_KEY`,
+filled by `hair_plan.plugin_source_heads`), and both the skinned path
+(`body_wrap._fit_head_gear`) and the rigid Prn path
+(`head_gear.fit_prn_head_blocks`) fit through it when the destination is Skyrim.
+
+### The source head is shifted to meet the target's nose first
+<a id="source-head-nose-shift"></a>
+
+**Code:** `register_source_pack`, `_nose_tip` in `head_fit.py`
+
+The field starts from nearest points, which recovers a vertical offset on the
+crown (a near-horizontal surface) but not on the face (a near-vertical one):
+there the nearest point only moves sideways. Over its head bone the whole FO3
+head sits 3.57 units higher than Skyrim's (crown 15.08 vs 11.51, neck -7.44 vs
+-11.01; nose tip z 4.99 vs 1.46), so the unshifted field mapped FO3's nose tip
+to (y 9.88, z 5.0), Skyrim's brow. Dad's surgical mask then covered the Skyrim
+eyes and nose and left the mouth bare; FO3 hair sat ~3.5 units high, with
+sideburns and napes bare.
+
+`register_source_pack` therefore raises or lowers the source by the z
+difference of the two nose tips (the front-most vertex within half a unit of the
+center line) before building the field, and adds that shift back into the
+deltas. Measured: FO3 male nose -> (11.50, 1.43) against Skyrim's (11.58, 1.46);
+female -> (11.02, 0.83) against (11.23, 0.43); both crowns still land on
+Skyrim's (11.39 / 11.32 vs 11.51 / 11.35). A crown-top or bounding-box shift was
+rejected: the female crown-to-nose distance differs by 1.35 between the games,
+and Skyrim's target carries the neck column (z down to -16.84).
+
+Effect on FO3 head gear (verts more than 0.5 inside the Skyrim male head, old
+-> new): surgical mask 1 -> 0, hockey mask 64 -> 0, goggles 529 -> 0, ghoul
+mask 351 -> 44, combat helmet 3 -> 1, power armor helmet 59 -> 61. Hair keeps
+its skin clearance (near-skin median 0.20-0.29 before and after). A head whose
+nose already meets Skyrim's gets a zero shift.
 
 The generated field npz carries an `hf_v4` marker; the loader refuses a field
 without it, so a stale npz never feeds the runtime.
@@ -365,8 +414,10 @@ backwards, with the curve facing the archer.
 **Code:** `write_weight_variants` in `asset_convert/nif/wearable_variants.py`
 
 Biped wearables get vanilla-style `_0` / `_1` variants: the ARMA records for
-body, hands and feet gear reference `<name>_1.nif` with the weight slider
-enabled, and the engine lerps the pair per-vertex.
+body, hands and feet gear (FO3/FNV: body, hands and the Pip-Boy; their bit 5 is the
+weapon) reference `<name>_1.nif` with the weight slider enabled, and the engine lerps
+the pair per-vertex. One rule decides it for the plan and the ARMA
+(`uses_weight_slider`; a FO3/FNV record is told by its `DNAM.DR`).
 
 **That lerp REQUIRES identical topology, so the `_1` file is never a second
 independent conversion.** Converting twice makes the body splice clip
@@ -921,7 +972,7 @@ Oblivion 6 in 4 (three ground models and an amulet, offsets 0.1-4).
 
 ## <a id="morrowind-hand-weights"></a>Morrowind hands and forearms take the Skyrim skin's weights
 
-**Code:** `asset_convert/character/morrowind_weights.py`.
+**Code:** `asset_convert/character/arm_weights.py`.
 
 Morrowind's hand has three finger chains (`Finger0/01`, `Finger1/11`,
 `Finger2/21`) rooted inside the palm, and its forearm has no twist bones.
@@ -944,6 +995,40 @@ Skyrim fingers under it (the common glove's `Finger21` lies across index,
 middle and ring: 14/14/12 vertices) plus one smoothing pass looked worse
 than the plain closest-point weights. The glove itself sits 0.2-0.6 units
 off the Skyrim hand, so the fit is not what mangles the fingers.
+
+## <a id="forearm-skin-weights"></a>Every source's forearms and hands take the Skyrim skin's weights
+
+**Code:** `arm_weights.reweight_arms` with `is_forearm`, from `skin_retarget._reweight_arms`.
+
+Oblivion's `Bip01 L/R ForearmTwist` and FO3/FNV's `Bip01 L/R ForeTwist` are
+renamed onto `NPC L/R ForearmTwist1`, but the Skyrim skin a sleeve end covers
+rides mostly `ForearmTwist2`. Nearest Skyrim skin vertex vs the converted
+sleeve's wrist ring, male, weight 1:
+
+| Piece | Sleeve end | Skyrim skin under it |
+|---|---|---|
+| FNV vault suit (`Arms`, `PipBoyOff`) | Twist1 0.76, Hand 0.19 | Twist2 0.69, Twist1 0.28 |
+| Oblivion upper-class shirt 01 (`Arms`) | Forearm 0.34, Twist1 0.33, Hand 0.33 | Twist2 0.69, Twist1 0.26, Forearm 0.05 |
+
+In the source game the sleeve and the body under it follow the same bones, so
+they turn together. Converted, the body is Skyrim's own skin, so the two come
+apart whenever the forearm rolls or the wrist bends. (The vault suit's skin
+showing through its cuffs in the idle pose was a separate defect, the sleeve
+sitting inside the arm: [FNV sleeve push](asset_convert_falloutnv.md#fnv-push-clearance).
+Reweighting alone left that unchanged in game.) Every non-Morrowind piece now gets the Morrowind treatment
+([above](#morrowind-hand-weights)) on the forearm, its twists and the hand only:
+each vertex's share on those bones becomes the weights at its closest point on
+the Skyrim body and hands. Bones are matched by the Skyrim bone each source
+bone is renamed onto, so FNV's `ForeTwist` counts as `ForearmTwist1`. The
+upper arm and fingers keep their authored weights. Rigid Prn pieces (the
+Pip-Boy device) are not touched.
+
+After: the vault suit's wrist ring weighs Twist1 0.47 / Twist2 0.30 / Hand 0.21
+against the skin's 0.48 / 0.31 / 0.18 (body and hands, nearest vertex).
+Same-tree A/B on Oblivion's iron and leather sets and upper-class outfit 01
+(26 meshes): no vertex moves; weights change only on the 10 cuirasses,
+gauntlets and shirts. Headless instance, before/after: Oblivion shirt, iron
+and leather cuirass with gauntlets show no visible change in the idle pose.
 
 ## <a id="morrowind-pauldron-fit"></a>Morrowind pauldrons are pushed out evenly and skinned like the shoulder
 
@@ -997,7 +1082,7 @@ The fit keeps each part's shape and never follows the skin's bumps:
   Brotherhood upper arm, 3.4 units deep in the arm unfitted) joins the same
   push and keeps its own weights.
 - **Weights.** Each rigid piece's vertex takes the weights at its closest
-  point on the Skyrim skin (`morrowind_weights.blended_weights`), smoothed
+  point on the Skyrim skin (`arm_weights.blended_weights`), smoothed
   `WEIGHT_PASSES` (16) times over the parts' welded mesh, keeping 4 influences.
 
 Measured on six right pauldrons (chitin, iron, bonemold Gah-Julan, steel,
@@ -1084,7 +1169,7 @@ Robes and skirts also cover their equip slot's fixed parts (OpenMW
 `npcanimation.cpp`: a robe reserves groin, skirt, legs, knees, upper arms,
 forearms and cuirass; a skirt groin and legs), so no skin fill is baked under
 the sleeves; the record's part list alone left Skyrim arm skin poking through.
-The weight copy in `morrowind_weights.py` now covers the upper arm too, so a
+The weight copy in `arm_weights.py` now covers the upper arm too, so a
 sleeve spreads over Skyrim's upper-arm twist bones as vanilla robes do.
 
 ## <a id="morrowind-pose-cache"></a>Morrowind rest skeleton and pose cache
@@ -1165,13 +1250,26 @@ Measured on the iron longsword, iron dagger and long bow: Morrowind authors
 weapons in Oblivion's frame (grip at the origin, blade along +Y, a bow's
 string at -X), so a Morrowind weapon converts exactly like an Oblivion one
 once it carries the `Prn` a 4.0.0.2 NIF cannot. The WEAP record's WPDT type is
-the authored answer (`MorrowindWeaponType` in the export): short blades and
-thrown weapons hang on `WeaponDagger`, long blades on `WeaponSword`, one-hand
+the authored answer (`MorrowindWeaponType` in the export): short blades
+hang on `WeaponDagger`, long blades on `WeaponSword`, one-hand
 blunt on `WeaponMace`, one-hand axes on `WeaponAxe`, and every two-hander and
 bow on Oblivion's `BackWeapon`, so the existing remap, axe flip, inventory
 marker and bow bend rig apply unchanged; a staff keeps `WeaponStaff` by
 name, as Oblivion's own refinement does. The wearable plan carries the Prn
 per mesh and `convert_prn` uses it only when the source root names none.
+
+A thrown weapon (type 11) takes `Weapon`, the hand node, as New Vegas's grenades and
+throwing knives do, and keeps Morrowind's own frame (no axe flip): its clips
+hold it on the hand's weapon bone exactly as Morrowind's `Weapon Bone` does
+([Morrowind thrown](tes_runtime_guns.md#morrowind-thrown)). It is a Crossbow to the engine
+([Morrowind thrown](tes_runtime_guns.md#morrowind-thrown)), and a crossbow's draw
+(`weaponDraw`, sent by the equip clip) never moves a model off `WeaponDagger`.
+Measured on the iron throwing knife: the equip clip sent `weaponDraw` at 0.2 s
+(graph trace), and the model stayed on `WeaponDagger` with the hand's `WEAPON`
+node empty (`nif_live.py tree`). Where a thrown weapon shares its model with
+another weapon (Morrowind.esm's steel and chitin throwing knives use the Morroblivion
+daggers' meshes, and Tamriel Data's silver throwing spear the silver spear's),
+the other weapon keeps its sheath and the thrown one is not drawn in hand.
 
 ## Contents
 
@@ -1774,6 +1872,32 @@ shields on `Bip01 L ForearmTwist` (`prepare_worn_armor` never rigid-skins a
 shield), clothes 33 rings on `Bip01 R Finger1`; FO3 armor 37 on `Bip01 Head`,
 plus the Pip-Boy on the forearm.
 
+### <a id="rigid-piece-weight"></a>A rigid piece's `_1` grows with its limb
+
+**Code:** `_grow_with_limb` in `asset_convert/character/body_wrap.py`.
+
+A Prn piece is baked as offsets from its bone with the bone position on its node
+([bone-local frame](#prn-bone-local-frame)). The `_1` morph skipped rigid pieces only when
+their bind was identity at the origin, which these are not, so it fed their bone-relative
+offsets to the body morph as world positions and moved them by whatever the body did near
+the origin. Measured as vertices more than 0.2 under the matching Skyrim body: the FO3
+Pip-Boy (2,783 verts) 121 at `_0`, 531 at `_1`; Morrowind's common shirt 2 sleeves 123 at
+`_0`, 217 at `_1`.
+
+Now a single-bone shape whose node sits at its bone keeps its place along the bone's axis
+(its first row) and scales out from the enclosed limb's centre by the Skyrim body's `_1`
+radius over its `_0` radius there, following that centre. The limb is the body vertices
+inside the piece's hull (`dst` of the wrap field, which shares the two bodies' topology).
+After: Pip-Boy 112 at `_1`; shirt sleeves 188 (common shirt 1: 270 to 216). Every
+multi-bone shape and the identity-bound pieces come out byte-identical (power armor and
+the vault suit `_1` matched the shipped files exactly).
+
+Placement itself needs no change: measured in the device's own frame against FO3's body,
+the converted Pip-Boy sits on the Skyrim `_0` forearm where it sat on FO3's (0 of 36 skin
+verts outside it, seat 0.25 off). Skyrim's forearm there is 11% (`_0`) and 39% (`_1`)
+thicker than FO3's (radius 2.75 and 3.45 against 2.48), which is what poked through the
+heavy body. Tried and dropped: moving the piece by the wrap field's mean correction at it
+(39 to 61% of the skin then poked out; the field's source arm is Oblivion's, radius 2.89).
 
 ## Closing the last ~10% cuirass-edge gap — 17 ideas, 11 measured failures
 <a id="cuirass-edge-gap-ideas"></a>
@@ -1816,6 +1940,15 @@ touch the mesh globally trades a small edge-length win for large distortion
 elsewhere. Idea 9 is the only one that ever improved the number, and it
 shipped disabled because the artifact it introduced was worse than the metric
 it fixed.
+
+<a id="skin-bind-scale"></a>**A bone's skin transform carries a scale, and the
+bake applies it.** Some Morroblivion clothing binds each bone with scale 1.75
+and offsets it with an overall skin scale of 0.571 (12 of 247 skinned
+clothing meshes: the `common02` robes, the male `expensive02a` robe, and 9
+amulets and rings). The bake once read only rotation and translation, so
+those shapes came out at 0.571 of their size: on `expensive02a\male.nif` the
+skirt sat at z -13..27 instead of 6..76 and the sleeves shrank to the elbows,
+leaving the midriff and upper arms empty in game.
 
 ## `retarget_skin_to_skyrim` — the four phases, and why the order is fixed
 <a id="retarget-phase-order"></a>

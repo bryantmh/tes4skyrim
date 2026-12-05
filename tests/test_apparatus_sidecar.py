@@ -1,4 +1,4 @@
-"""The apparatus sidecar TESRuntime's alchemy hooks read.
+"""The apparatus sidecar LegacyRuntime's alchemy hooks read.
 
 See: docs/commentary/tes_runtime_alchemy.md#alchemy-apparatus
 """
@@ -34,9 +34,9 @@ def _output(tmp_path):
 
 
 def _sidecar(output_path):
-    """TESRuntime's sidecar path for Plugin.esm."""
+    """LegacyRuntime's sidecar path for Plugin.esm."""
     return os.path.join(os.path.dirname(output_path), 'SKSE', 'Plugins',
-                        'TESRuntime', 'Plugin.apparatus.json')
+                        'LegacyRuntime', 'Plugin.apparatus.json')
 
 
 def _read(output_path):
@@ -66,8 +66,8 @@ def test_quality_between_and_past_the_grades_is_straight_line():
 
 
 def test_a_tes4_plugin_stages_only_its_apparatus_sidecar(tmp_path):
-    """A TES4 plugin writes TESRuntime's sidecar alone, its own rows, on
-    TES3's scale, and nothing for MorrowindRuntime."""
+    """A TES4 plugin writes the apparatus sidecar alone, its own rows, on
+    TES3's scale, and no Morrowind dialogue folder."""
     export = _export(tmp_path, [
         {'FormID': '000105E3', 'EditorID': 'MortarPestle01',
          'DATA.Type': '0', 'DATA.Quality': '10.0'},
@@ -82,7 +82,7 @@ def test_a_tes4_plugin_stages_only_its_apparatus_sidecar(tmp_path):
                                  'type': 0, 'quality': pytest.approx(0.15)}]
     assert 'settings' not in doc
     assert not os.path.isdir(os.path.join(os.path.dirname(output), 'SKSE',
-                                          'Plugins', 'MorrowindRuntime'))
+                                          'Plugins', 'LegacyRuntime', 'Plugin'))
 
 
 def test_a_tes3_plugin_keeps_its_authored_quality(tmp_path):

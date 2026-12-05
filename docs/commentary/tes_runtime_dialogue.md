@@ -118,3 +118,40 @@ and again during the first answer.
 re-offer of [said-once-retires-at-the-chain-end](tes5_import_dialogue.md#said-once-retires-at-the-chain-end),
 which restarts at the greeting. A force greet that keeps Skyrim's Once Per Day does not greet again after its
 conversation closes early ([package_ai_contracts](../reference/package_ai_contracts.md#a-force-greet-must-be-able-to-retire)).
+
+## Talked to the player
+<a id="talked-to-the-player"></a>
+
+**Code:** `tes5_import/base/owned_records.py` (`create_talked_to_pc_faction`), `tes5_import/base/conditions.py`
+(`_owned_read`), `tes5_import/actors/attribute_tables.py` (`talked_rows`), `script_convert/command_rows.py`
+(`gettalkedtopc`), `tes_runtime/legacy/game_calls_crime.cpp` (`DialogueGateTick`).
+
+**The source games' rule.** In Oblivion, Fallout 3 and New Vegas an actor's "talked to the player" flag is set
+when a conversation with the player ends; a bark (HELLO, idle chatter) never sets it. Measured on the exports:
+
+| | GREETING lines gated `GetTalkedToPC == 0` | of their named speakers, also with HELLO barks | HELLO lines gated `== 0` |
+|---|---|---|---|
+| Fallout 3 | 147 | 86 of 93 | 9 |
+| Oblivion | 489 | 110 of 436 | 19 |
+| New Vegas | 54 | -- | 2 |
+
+If a bark set the flag, a speaker with both would never reach its first-meeting greeting, and a HELLO line gated
+`== 0` could be said at most once. The FNV decomp's condition reads form flag 0x40 (`TESForm` slot 0x26, set by
+slot 0x34); the dialogue menu's open only marks the speaker altered for the save.
+
+**Skyrim.** Its own GetTalkedToPC is set by any line the actor says to the player, barks included. On converted
+content that skipped first-meeting greetings at random: Fallout 3's Gob says "Looking for a drink?" as the player
+walks in, and his "Hey smoothskin" greeting (with its karma reward) never came; Oblivion's SE06 warden offers
+"Stand aside. Sheogorath sent me." only under her first-meeting greeting. Whether the bark came first decided it.
+
+**Conversion.** Every TES4-format plugin (not TES3) owns a hidden one-rank faction `TES4TalkedToPC` (a master's
+is adopted). A GetTalkedToPC condition becomes GetInFaction on it, with the same comparison and run-on (dialogue
+lines, and package conditions too: 27 Oblivion packages read it, among them the force greets
+PriorMaborelMQ02GreetPlayer8x16, BrotherPinerMQ02GreetPlayer0x8 and MS48TierraGreetPlayer); the
+script command becomes `<actor>.IsInFaction(TES4TalkedToPC)` (before, a constant false). The plugin's runtime
+attributes table names the faction in a `talkedtopc=` row.
+
+**Runtime.** LegacyRuntime's dialogue gate already watches Skyrim's Dialogue Menu and the speaker the topic
+manager names. When the menu closes, every speaker seen while it was open is put in each `talkedtopc` faction at
+rank 0 (Actor.SetFactionRank), which the save keeps. A first conversation still sees the flag as 0 throughout,
+as in the source games.

@@ -23,6 +23,7 @@ from collections import Counter
 
 from core.plugin_masters import (master_dir, master_index_map,
                                  masters_from_export_header)
+from core.runtime_paths import SIDECAR_DIR
 from core.worldspace_names import (converted_worldspace_edid,
                                    converted_worldspace_name, renames_for)
 from output_layout import paths
@@ -31,9 +32,6 @@ from ..base.owned_records import WELL_KNOWN_PROPERTIES, owner_row
 from ..base.text_reader import get_int, get_str, remap_formid
 from ..base.writer import (pack_formid_subrecord, pack_record,
                            pack_string_subrecord, pack_subrecord)
-
-#: Where TESRuntime reads its sidecars, under a plugin's output folder.
-SIDECAR_DIR = os.path.join('SKSE', 'Plugins', 'TESRuntime')
 
 #: The TES4 prison marker base; the TES3 export writes the same id.
 _PRISON_MARKER = 0x00000004

@@ -1,0 +1,38 @@
+# Megaton's sheriff greets a newcomer. Walking in through the main gate (MegatonMainGateDoorRef 00003B2C), the
+# player crosses MS11LucasGreetTriggerRef (0003DA28): its script sets LucasSimmsRef.greet 1 and evp. Lucas then runs
+# MS11LucasSayHelloTravel (to the player, radius 150), whose OnBegin sets talking 1, greet 2 and says
+# MS11LucasSimmsSayToPlayer ("I'll be damned ..."). His script's topic-less SayToDone block clears talking and evp,
+# so MS11LucasForceGreet (greet 2, talking <= 0, player in MegatonWorld) opens the conversation on his GREETING
+# "Name's Lucas Simms ..." with no activation by the player. The greeting offers three replies (MS11LucasGreet1a-c),
+# his answer three more (MS11LucasGreet3a-c), and Goodbye waits until both are answered. A new character's karma is 0,
+# so his greeting is the neutral one: the "weird look" variant is gated on Karma <= -200 (TES4Karma).
+case ms11_lucas_greet
+bye if open
+player.moveto MegatonMainGateDoorRef
+wait 60
+walk -3069 -22320 13010
+hear 1800 LucasSimmsRef I'll be damned
+hear 1800 LucasSimmsRef Name's Lucas Simms
+unsaid weird look about you
+ask Nice town you got here, sheriff.
+ask Right. Message received.
+bye if open
+end
+
+# Gob (GobRef 00003B3D, Moriarty's Saloon) greets a first-time customer with MegGobGreeting1 "Gah! Fuck! What are
+# you?" offered (GREETING 0008726D, GetTalkedToPC 0). "No. What's a ghoul?" -> "You know, it's not so bad."
+# (MegGobGreeting1a1) runs `RewardKarma 50`: TES4Karma goes 0 -> 50 and MorrowindRuntime shows "You've gained Karma!".
+# A full run reaches him with karma from the Vault already (210 in fo3-63), so the case hears his answer to the
+# karma line rather than checking a starting value.
+case ms11_gob_karma
+player.moveto GobRef
+wait 60
+activate GobRef
+hear 900 GobRef smoothskin
+ask Gah! Fuck! What are you?
+ask No. What's a ghoul?
+ask You know, it's not so bad.
+hear 600 GobRef Nice of you to say so
+until 600 GetGlobalValue TES4Karma >= 50
+bye if open
+end

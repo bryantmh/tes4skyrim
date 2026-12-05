@@ -18,7 +18,7 @@ from tes4_export.record_types.morrowind_quiz import QUIZ_SIG
 
 from ..base.equivalents import RACE_MAP, SKYRIM_VAMPIRE_RACES
 from ..base.owned_records import (CHARGEN_REQUEST_GLOBAL, DIALOGUE_OPEN_GLOBAL, PLAYER_ATTRIBUTE_GLOBALS,
-                                  TES4_ATTRIBUTE_NAMES, WELL_KNOWN_PROPERTIES, owner_row)
+                                  TALKED_TO_PC_FACTION, TES4_ATTRIBUTE_NAMES, WELL_KNOWN_PROPERTIES, owner_row)
 from ..base.race_lookup import tes4_race_edid
 from ..base.text_reader import get_float, get_formid, get_int, get_str, parse_export_file
 from ..dialogue.morrowind_sidecar import (ACTORS_TABLE, GMST_TABLE, PERSUADE_INDEX, RACES_TABLE, SIDECAR_DIR,
@@ -28,6 +28,7 @@ from ..record_types.crime import bounty_rows
 from ..record_types.projectile_falloutnv import blast_damage
 from .custom_skill_items import custom_skill_item_rows, reset_skill_effects
 from .disposition import disposition_rows
+from .karma_falloutnv import karma_rows
 from .misc_stats import stat_lines
 from .stat_factions import FALLOUT_SKILL_AVS, faction_rows
 
@@ -157,7 +158,13 @@ def global_lines(plugin: str, masters: list) -> list:
         fid = WELL_KNOWN_PROPERTIES.get(edid, 0)
         if fid and fid >> 24 == len(masters):
             rows.append(f'{name}={plugin}|{fid:08X}')
-    return rows
+    return rows + talked_rows(plugin, masters)
+
+
+def talked_rows(plugin: str, masters: list) -> list:
+    """The `talkedtopc` row for the talked-to-player faction this plugin itself holds."""
+    fid = WELL_KNOWN_PROPERTIES.get(TALKED_TO_PC_FACTION, 0)
+    return [f'talkedtopc={plugin}|{fid:08X}'] if fid and fid >> 24 == len(masters) else []
 
 
 def chargen_lines(plan: dict, plugin: str, masters: list) -> list:
@@ -266,18 +273,21 @@ def skill_text_rows(avifs: list) -> list:
     return rows
 
 
-def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool) -> int:
+def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, master_export=None) -> int:
     """Stage a plugin's custom skill rows for MorrowindRuntime: a FO3/FNV
-    plugin's skill factions, training weapons and names, and any plugin's
+    plugin's skill factions, training weapons, names and karma, and any plugin's
     skill books and skill effects; 1 if written.
 
     See: docs/commentary/tes_runtime_custom_skills.md#design
+    See: docs/commentary/tes_runtime_karma.md#design
     """
     plugin = os.path.basename(output_path)
     out_dir = os.path.join(os.path.dirname(output_path), SIDECAR_DIR, plugin_stem(plugin))
     lines = (faction_rows(plugin, writer.masters)
              + weapon_skill_rows(by_type.get('WEAP', []), plugin, writer.masters)
-             + skill_text_rows(by_type.get('AVIF', [])) if fallout else [])
+             + skill_text_rows(by_type.get('AVIF', []))
+             + karma_rows(by_type, master_export, plugin, writer.masters, table_field)
+             + talked_rows(plugin, writer.masters) if fallout else [])
     lines += custom_skill_item_rows(by_type.get('BOOK', []), plugin, writer.masters)
     reset_skill_effects()
     if lines:

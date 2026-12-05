@@ -24,6 +24,9 @@ import xml.etree.ElementTree as ET
 from asset_convert import paths
 from asset_convert.havok.animation_data import (clip_block_lines,
                                                 motion_entry_lines)
+from asset_convert.havok.behavior_patch import (VARIABLE_TYPES, Anchors,
+                                                flags_value, objects_xml,
+                                                refs_in, write_patch)
 from asset_convert.sources.skyrim_assets import get_asset_bytes
 from core.subprocess_flags import POPEN_FLAGS
 
@@ -31,6 +34,8 @@ HKXCONV = str(paths.HKXCONV)
 
 #: The humanoid project folder, relative to Data.
 CHARACTER = 'meshes\\actors\\character\\'
+#: The same folder as a behavior patch names it: relative to meshes\.
+TARGET_DIR = CHARACTER.split('\\', 1)[1]
 #: The third-person (character hkx, animation cache project) pairs.
 THIRD_PERSON = (('characters\\defaultmale.hkx', 'DefaultMale.txt'),
                 ('characters female\\defaultfemale.hkx', 'DefaultFemale.txt'))
@@ -81,6 +86,12 @@ class HumanoidGraph:
         self.section = self.tree.getroot().find('hksection')
         self.objs = {o.get('name'): o for o in self.section.findall('hkobject')}
         self._next = max((int(n[1:]) for n in self.objs), default=0) + 1
+        self.rel = None
+        self.loaded = set(self.objs)
+        self.anchors = Anchors(self.objs)
+        self.spliced = []
+        self.ops = []
+        self._quiet = 0
 
     @classmethod
     def from_hkx(cls, hkx_bytes: bytes, work_dir: str, stem: str):
@@ -93,12 +104,60 @@ class HumanoidGraph:
         hkxconv('toxml', hkx, xml)
         return cls(xml)
 
-    def write(self, out_hkx: str) -> None:
-        """Serialize the XML and compile it to a 64-bit packfile."""
-        os.makedirs(os.path.dirname(os.path.abspath(out_hkx)), exist_ok=True)
+    def write(self, patch_dir: str) -> str:
+        """Save the patched XML over the work copy and write this file's patch under `patch_dir`; its path.
+
+        See: docs/reference/tes_runtime_fragments.md#behavior-patches
+        """
         self.tree.write(self.xml_path, encoding='us-ascii',
                         xml_declaration=True)
-        hkxconv('tohkx', self.xml_path, out_hkx)
+        new = set(self.spliced)
+        stubs = {t: self.refspec(t) for ref in self.spliced
+                 for t in refs_in(self.objs[ref]) if t not in new}
+        spec = dict(self._tables(), stubs=stubs, ops=self.ops)
+        objects = objects_xml(self.objs, self.spliced, list(stubs)) if self.spliced else ''
+        return write_patch(spec, objects, patch_dir, self.rel,
+                           lambda x, h: hkxconv('tohkx', x, h))
+
+    def _tables(self) -> dict:
+        """The event, variable and character property tables a patch carries."""
+        gdata = self.of_class('hkbBehaviorGraphData')[0]
+        values = self.obj(param_text(gdata, 'variableInitialValues'))
+        rows = zip(self.variables, _sub(gdata, 'variableInfos').findall('hkobject'),
+                   _sub(values, 'wordVariableValues').findall('hkobject'))
+        variables = [[n, VARIABLE_TYPES[param_text(i, 'type')], int(param_text(v, 'value'))]
+                     for n, i, v in rows]
+        props = [s.text or '' for s in
+                 _sub(self.string_data, 'characterPropertyNames').findall('hkcstring')]
+        return {'events': self.events, 'variables': variables, 'properties': props}
+
+    # -----------------------------------------------------------------------
+    # The patch record
+    # -----------------------------------------------------------------------
+
+    def refspec(self, ref: str):
+        """How a patch names `ref`: None, its `#id` when spliced, else an anchor."""
+        if ref in (None, '', 'null'):
+            return None
+        if ref in self.spliced:
+            return ref
+        if ref not in self.loaded:
+            raise ValueError(f'{ref} was neither loaded nor spliced')
+        anchor = self.anchors.anchor(ref)
+        if anchor is None:
+            raise ValueError(f'no anchor reaches {ref} ({self.obj(ref).get("class")})')
+        return anchor
+
+    def _record(self, op: dict) -> None:
+        """Append one patch operation, unless a recorded operation is running."""
+        if not self._quiet:
+            self.ops.append(op)
+
+    def machine_of(self, state):
+        """The state machine whose states include `state`."""
+        ref = self.ref(state)
+        return next(m for m in self.of_class('hkbStateMachine')
+                    if ref in self.ref_list(m, 'states'))
 
     # -----------------------------------------------------------------------
     # Lookups
@@ -250,6 +309,7 @@ class HumanoidGraph:
                 raise ValueError(f'object id collision {o.get("name")}')
             self.section.append(o)
             self.objs[o.get('name')] = o
+            self.spliced.append(o.get('name'))
             self._next = max(self._next, n + 1)
 
     # -----------------------------------------------------------------------
@@ -266,15 +326,19 @@ class HumanoidGraph:
         p.text = ' '.join(refs)
         p.set('numelements', str(len(refs)))
 
-    def add_state(self, machine, state_id: int, name: str, generator_ref: str,
-                  transitions_ref: str = 'null') -> str:
-        """A new stateInfo on `machine`; the state's ref."""
+    def add_state(self, machine, state_id, name: str, generator_ref: str) -> str:
+        """A new stateInfo on `machine` (`state_id` None: the next free id); the state's ref."""
+        self._record({'op': 'state', 'machine': self.refspec(self.ref(machine)), 'name': name,
+                      'id': state_id, 'generator': self.refspec(generator_ref)})
+        if state_id is None:
+            state_id = max(int(param_text(self.obj(r), 'stateId'))
+                           for r in self.ref_list(machine, 'states')) + 1
         st = self.new_object('hkbStateMachineStateInfo', '0x0ed7f9d0')
         for k, v in (('variableBindingSet', 'null'), ):
             ET.SubElement(st, 'hkparam', name=k).text = v
         ET.SubElement(st, 'hkparam', name='listeners', numelements='0')
         for k, v in (('enterNotifyEvents', 'null'), ('exitNotifyEvents', 'null'),
-                     ('transitions', transitions_ref),
+                     ('transitions', 'null'),
                      ('generator', generator_ref), ('name', name),
                      ('stateId', str(state_id)), ('probability', '1.000000'),
                      ('enable', 'true')):
@@ -293,18 +357,22 @@ class HumanoidGraph:
 
     def add_generator(self, selector, generator_ref: str) -> None:
         """Append a child to an hkbManualSelectorGenerator."""
+        self._record({'op': 'generator', 'selector': self.refspec(self.ref(selector)),
+                      'generator': self.refspec(generator_ref)})
         self.set_ref_list(selector, 'generators',
                           self.ref_list(selector, 'generators')
                           + [generator_ref])
 
-    def _template_transition(self, array):
-        """A deep copy of the array's first transition, or a fresh one."""
-        if array is not None:
-            first = _sub(array, 'transitions').find('hkobject')
-            if first is not None:
-                return copy.deepcopy(first)
-        for arr in self.of_class(_TRANS_ARRAY_CLASS):
-            first = _sub(arr, 'transitions').find('hkobject')
+    def _template_transition(self, array, machine):
+        """A deep copy of the first transition of `array`, else of `machine`
+        (wildcards, then each state in order), else of the file.
+        See: docs/reference/tes_runtime_fragments.md#behavior-patches
+        """
+        arrays = [array, self.obj(param_text(machine, 'wildcardTransitions'))]
+        arrays += [self.obj(param_text(self.obj(r), 'transitions'))
+                   for r in self.ref_list(machine, 'states')]
+        for arr in arrays + self.of_class(_TRANS_ARRAY_CLASS):
+            first = None if arr is None else _sub(arr, 'transitions').find('hkobject')
             if first is not None:
                 return copy.deepcopy(first)
         raise ValueError('no transition to copy the layout from')
@@ -320,9 +388,13 @@ class HumanoidGraph:
         placed `first` with a higher `priority` beats the vanilla one on the
         same event.
         """
+        flags = flags or ('0' if condition else 'FLAG_DISABLE_CONDITION')
+        self._record_transition(holder, wildcard, event, to_state,
+                                {'condition': condition, 'priority': priority,
+                                 'flags': flags_value(flags), 'first': first})
         param = 'wildcardTransitions' if wildcard else 'transitions'
         array = self.obj(param_text(holder, param))
-        t = self._template_transition(array)
+        t = self._template_transition(array, holder if wildcard else self.machine_of(holder))
         if array is None:
             array = self.new_object(_TRANS_ARRAY_CLASS, '0xe397b11e')
             ET.SubElement(array, 'hkparam', name='transitions',
@@ -338,11 +410,25 @@ class HumanoidGraph:
         _sub(t, 'priority').text = str(priority)
         _sub(t, 'condition').text = (self.expression_condition(condition)
                                      if condition else 'null')
-        _sub(t, 'flags').text = flags or ('0' if condition
-                                          else 'FLAG_DISABLE_CONDITION')
+        _sub(t, 'flags').text = flags
         arr = _sub(array, 'transitions')
         arr.insert(0, t) if first else arr.append(t)
         self._bump(arr)
+
+    def _record_transition(self, holder, wildcard: bool, event: str, to_state: int,
+                           fields: dict) -> None:
+        """Record an add_transition: the holder and target by name."""
+        machine = holder if wildcard else self.machine_of(holder)
+        target = self.state_of(machine, to_state)
+        if target is None:
+            raise ValueError(f'{param_text(machine, "name")} has no state {to_state}')
+        op = {'op': 'transition', 'event': event, 'to': param_text(target, 'name'), **fields}
+        if wildcard:
+            op['wildcard'] = self.refspec(self.ref(holder))
+        else:
+            op['state'] = {'machine': self.refspec(self.ref(machine)),
+                           'state': param_text(holder, 'name')}
+        self._record(op)
 
     # -----------------------------------------------------------------------
     # The weapon-type slot rule
@@ -386,6 +472,16 @@ class HumanoidGraph:
         are returned.
         See: docs/commentary/asset_convert_falloutnv.md#stale-slot-13
         """
+        self._record({'op': 'slots', 'type': new_type, 'last': LAST_VANILLA_TYPE,
+                      'replace': {n: self.refspec(r) for n, r in replacements.items()}})
+        self._quiet += 1
+        try:
+            return self._extend_type_slots(new_type, replacements)
+        finally:
+            self._quiet -= 1
+
+    def _extend_type_slots(self, new_type: int, replacements: dict) -> list:
+        """extend_type_slots' edit, unrecorded."""
         done = []
         for el, kind in self.hand_type_slots():
             name = param_text(el, 'name')
@@ -431,6 +527,7 @@ class HumanoidGraph:
         Returns the number gated.
         See: docs/commentary/tes_runtime_guns.md#bash-and-reload-events
         """
+        self._record({'op': 'gate', 'event': event, 'condition': condition})
         n = 0
         eid = str(self.events.index(event))
         for arr in self.of_class(_TRANS_ARRAY_CLASS):
@@ -454,6 +551,7 @@ class HumanoidGraph:
         exclude `old`. Returns the number of conditions rewritten.
         See: docs/commentary/tes_runtime_guns.md#bash-and-reload-events
         """
+        self._record({'op': 'widen', 'old': old_type, 'new': new_type, 'skip': list(skip_events)})
         n = 0
         skip = self.conditions_of_events(skip_events)
         for el in self.of_class('hkbExpressionCondition'):
@@ -483,6 +581,8 @@ class CharacterFile:
         section = self.tree.getroot().find('hksection')
         self.strings = next(o for o in section.findall('hkobject')
                             if o.get('class') == 'hkbCharacterStringData')
+        self.rel = None
+        self.ops = []
 
     @classmethod
     def from_hkx(cls, hkx_bytes: bytes, work_dir: str, stem: str):
@@ -503,6 +603,7 @@ class CharacterFile:
 
     def append_animations(self, names: list) -> dict:
         """Register animation files (idempotent); {name: index}."""
+        self.ops.append({'op': 'animations', 'names': list(names)})
         arr = _sub(self.strings, 'animationNames')
         have = {n.lower(): i for i, n in enumerate(self.animation_names)}
         for n in names:
@@ -512,12 +613,12 @@ class CharacterFile:
         arr.set('numelements', str(len(have)))
         return {n: have[n.lower()] for n in names}
 
-    def write(self, out_hkx: str) -> None:
-        """Serialize the XML and compile it to a 64-bit packfile."""
-        os.makedirs(os.path.dirname(os.path.abspath(out_hkx)), exist_ok=True)
+    def write(self, patch_dir: str) -> str:
+        """Save the patched XML over the work copy and write this file's patch under `patch_dir`; its path."""
         self.tree.write(self.xml_path, encoding='us-ascii',
                         xml_declaration=True)
-        hkxconv('tohkx', self.xml_path, out_hkx)
+        spec = {'events': [], 'variables': [], 'properties': [], 'stubs': {}, 'ops': self.ops}
+        return write_patch(spec, '', patch_dir, self.rel, None)
 
 
 # ---------------------------------------------------------------------------
@@ -529,16 +630,31 @@ def load_vanilla(rel: str, work_dir: str, stem: str, cls=HumanoidGraph):
     raw = get_asset_bytes(CHARACTER + rel)
     if raw is None:
         return None
-    return cls.from_hkx(raw, work_dir, stem)
+    graph = cls.from_hkx(raw, work_dir, stem)
+    graph.rel = (TARGET_DIR + rel).lower()
+    return graph
 
 
-def register_clips(entries: dict, generators: list, char_out: str,
+def vanilla_animation_names(target: str, work_dir: str) -> list:
+    """The animation names of vanilla character file `target` (a path under meshes\\); [] when absent."""
+    rel = target.lower()[len(TARGET_DIR):]
+    cf = load_vanilla(rel, work_dir, 'names_' + os.path.splitext(os.path.basename(rel))[0], CharacterFile)
+    return cf.animation_names if cf is not None else []
+
+
+def anim_token(name: str) -> str:
+    """The animdata line CreatureRuntime replaces with `name`'s index in the patched character file."""
+    return '${anim:' + name + '}'
+
+
+def register_clips(entries: dict, generators: list, patch_dir: str,
                    work_dir: str, characters=THIRD_PERSON) -> list:
-    """Append the generators' animation files to each character file; the animdata appends.
+    """Patch each character file to register the generators' animation files; the animdata appends.
 
     `entries` maps a manifest stem to its clip entry (`anim`, `duration`,
     optional `sounds`, `feet`, `motion`); each generator names its `stem`.
-    See: docs/commentary/asset_convert_falloutnv.md#gun-graph
+    An append's animation indices are tokens its `character` resolves.
+    See: docs/reference/tes_runtime_fragments.md#behavior-patches
     """
     anims = list(dict.fromkeys(entries[g['stem']]['anim'] for g in generators))
     by_anim = {e['anim']: e for e in entries.values()}
@@ -549,16 +665,17 @@ def register_clips(entries: dict, generators: list, char_out: str,
         if cf is None:
             raise FileNotFoundError(f'vanilla {rel} is not available')
         index = cf.append_animations(anims)
-        cf.write(os.path.join(char_out, *rel.split('\\')))
+        cf.write(patch_dir)
         clips, motions = [], []
         for g in generators:
             e = entries[g['stem']]
             clips += clip_block_lines(
                 {'name': g['name'], 'rate': g['rate'], 'sounds': e.get('sounds', []),
                  'feet': e.get('feet', []), 'events': g['events'],
-                 'duration': e['duration']}, index[e['anim']])
-        for anim, uid in sorted(index.items(), key=lambda kv: kv[1]):
-            motions += motion_entry_lines(uid, by_anim[anim]['duration'],
+                 'duration': e['duration']}, anim_token(e['anim']))
+        for anim in sorted(index, key=index.get):
+            motions += motion_entry_lines(anim_token(anim), by_anim[anim]['duration'],
                                           by_anim[anim].get('motion'))
-        out.append({'project': project, 'clips': clips, 'motions': motions})
+        out.append({'project': project, 'character': cf.rel, 'clips': clips,
+                    'motions': motions})
     return out

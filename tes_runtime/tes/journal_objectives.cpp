@@ -364,24 +364,17 @@ void JournalSave(SKSESerializationInterface* intfc) {
     Log("journal: saved %zu record(s) -- %s", g_journal.size(), ok ? "ok" : "WRITE FAILED");
 }
 
-void JournalLoad(SKSESerializationInterface* intfc) {
-    UInt32 type = 0, version = 0, length = 0;
-    while (intfc->GetNextRecordInfo(&type, &version, &length)) {
-        if (type != kRecordJournal || version > kJournalVersion) {
-            Log("journal: skipped co-save record %08X v%u (%u bytes)", type, version, length);
-            continue;
-        }
-        std::string body(length, '\0');
-        body.resize(length ? intfc->ReadRecordData(body.data(), length) : 0);
-        const std::size_t kept = g_journal.Deserialize(
-            body, [intfc](std::uint32_t saved, std::uint32_t* now) {
-                return intfc->ResolveFormId(saved, now);
-            });
-        Log("journal: loaded %zu record(s)", kept);
-    }
+bool JournalLoadRecord(SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
+                       const std::string& body) {
+    if (type != kRecordJournal || version > kJournalVersion) return false;
+    const std::size_t kept = g_journal.Deserialize(body, [intfc](std::uint32_t saved, std::uint32_t* now) {
+        return intfc->ResolveFormId(saved, now);
+    });
+    Log("journal: loaded %zu record(s)", kept);
+    return true;
 }
 
-void JournalRevert(SKSESerializationInterface*) {
+void JournalRevert() {
     g_journal.Reset();
     ResetJournalPoll();
 }

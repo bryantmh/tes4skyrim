@@ -2,7 +2,7 @@
 
 import { ListView, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Ui } from "state.slint";
+import { Ui, ModeOpt } from "state.slint";
 import { Btn, Box, Divider, SectionLabel, Heading, Muted, Pill, Tick, Chip, TrashBtn } from "widgets.slint";
 
 component GameCard {
@@ -30,6 +30,37 @@ component GameCard {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// A row of option cards, the current one outlined; an option that is not ok cannot be picked.
+component ChoiceCards {
+    in property <[ModeOpt]> options;
+    in-out property <int> current;
+    HorizontalLayout {
+        spacing: 12px;
+        for opt[i] in root.options: Rectangle {
+            border-radius: Theme.r-md;
+            border-width: i == root.current ? 2px : 1px;
+            border-color: i == root.current ? Theme.accent : Theme.line;
+            background: Theme.surface;
+            opacity: opt.ok ? 1 : 0.5;
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: opt.name; font-weight: 600; font-size: 15px; color: Theme.fg; vertical-alignment: center; }
+                    if opt.tag != "": Pill { text: opt.tag; tone: "good"; }
+                    Rectangle { }
+                }
+                Text { text: opt.lines; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+                Text { text: opt.need; font-size: 12.5px; color: opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
+            }
+            TouchArea { enabled: opt.ok; mouse-cursor: opt.ok ? pointer : default; clicked => { root.current = i; } }
+        }
+    }
+}
+
 component ModeAsk {
     Rectangle {
         border-radius: Theme.r-lg;
@@ -42,37 +73,17 @@ component ModeAsk {
         spacing: 14px;
         Text { text: "How should Morrowind be converted?"; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
         Muted { text: "Applies to Morrowind.esm, Tribunal, Bloodmoon and every Morrowind mod."; }
-        HorizontalLayout {
-            spacing: 12px;
-            for opt[i] in Ui.mode-options: Rectangle {
-                border-radius: Theme.r-md;
-                border-width: i == Ui.pending-mode ? 2px : 1px;
-                border-color: i == Ui.pending-mode ? Theme.accent : Theme.line;
-                background: Theme.surface;
-                opacity: opt.ok ? 1 : 0.5;
-                horizontal-stretch: 1;
-                preferred-width: 0px;
-                VerticalLayout {
-                    padding: 14px;
-                    spacing: 6px;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Text { text: opt.name; font-weight: 600; font-size: 15px; color: Theme.fg; vertical-alignment: center; }
-                        if opt.tag != "": Pill { text: opt.tag; tone: "good"; }
-                        Rectangle { }
-                    }
-                    Text { text: opt.lines; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
-                    Text { text: opt.need; font-size: 12.5px; color: opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
-                }
-                TouchArea { enabled: opt.ok; mouse-cursor: opt.ok ? pointer : default; clicked => { Ui.pending-mode = i; } }
-            }
-        }
+        ChoiceCards { options: Ui.mode-options; current <=> Ui.pending-mode; }
+        Text { text: "Thrown weapons"; font-weight: 600; font-size: 16px; color: Theme.fg; }
+        Muted { text: "Which animations darts, throwing stars and throwing knives play. New Vegas's are read from your own install."; }
+        ChoiceCards { options: Ui.throw-options; current <=> Ui.pending-throw; }
         HorizontalLayout {
             spacing: 12px;
             Btn {
                 text: Ui.mode-options.length > 0 ? "Use " + Ui.mode-options[Ui.pending-mode].name : "Use";
                 kind: "primary";
-                enabled: Ui.game-error == "" && Ui.mode-options.length > 0 && Ui.mode-options[Ui.pending-mode].ok;
+                enabled: Ui.game-error == "" && Ui.mode-options.length > 0 && Ui.mode-options[Ui.pending-mode].ok
+                    && Ui.throw-options.length > 0 && Ui.throw-options[Ui.pending-throw].ok;
                 clicked => { Ui.use-mode(Ui.pending-mode); }
             }
             Muted { text: Ui.mode-note; vertical-alignment: center; }
@@ -143,7 +154,7 @@ component PluginList {
                                 border-color: Theme.line;
                                 arch-tag := Text { text: "archive"; font-size: 11px; color: Theme.muted; }
                             }
-                            Text { text: row.origin; font-size: 12.5px; color: Theme.muted; vertical-alignment: center; overflow: elide; }
+                            Text { text: row.origin; font-size: 12.5px; color: row.loose ? Theme.warn : Theme.muted; vertical-alignment: center; overflow: elide; }
                             if row.parts: Btn { text: "Parts"; kind: "link"; small: true; clicked => { Ui.plugin-parts(i); } }
                         }
                         VerticalLayout { width: 130px; alignment: center; HorizontalLayout { alignment: start; Pill { text: row.status; tone: row.tone; } } }
@@ -300,7 +311,7 @@ export component ChooseView {
                         padding: 12px;
                         padding-left: 16px;
                         spacing: 12px;
-                        Muted { text: "Drop a .7z, .zip, .rar or a mod folder here to add it to " + Ui.game-name + ". Installers with options ask which parts to use."; vertical-alignment: center; }
+                        Muted { text: "Drop a .7z, .zip, .rar or a mod folder here to add it to " + Ui.game-name + ". Installers with options ask which parts to use. Loose files in the game's Data folder are never read, so add any mod that has some this way."; vertical-alignment: center; }
                         Btn { text: "Add mod archive"; small: true; clicked => { Ui.add-archive(); } }
                         Btn { text: "Add mod folder"; small: true; clicked => { Ui.add-folder(); } }
                         Btn { text: "Manage added mods"; kind: "link"; small: true; clicked => { Ui.manage-mods(); } }

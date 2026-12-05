@@ -22,6 +22,7 @@
 - [Shop doors: Unlock Doors At Location becomes Unlock At Start](#shop-doors-unlock-at-location)
 - [Follow with a destination is FollowTo](#follow-with-a-destination-is-followto)
 - [The pathing queue cap: why test-speed NPCs freeze on a valid package](#the-pathing-queue-cap)
+- [Own-list copies: load-time placement sees the authored package list](#own-list-copies)
 
 ## PACK Conversion Plan (TES4 → TES5)
 <a id="pack-conversion-plan"></a>
@@ -1662,3 +1663,82 @@ Capture of 2026-11-29 (temp/crash/hang_1129_172017.txt), the same shape as workl
 - A slower governor was tried first (hold the step while the queue is half full): the queue stayed
   shallow, but 93 holds in 13 cases broke a case's real-time tick budget. Removed.
 - A cell change at 1x can still burst past 50; no such refusal has been measured in normal play.
+
+## <a id="own-list-copies"></a>Own-list copies: load-time placement sees the authored package list
+
+**Code:** `tes5_import/packages/own_copies.py`; `actor_wiring.npc_packages` / `own_list` put each copy on
+the actor's PKID; `pipeline_records` emits it beside its original. Test: `tests/test_own_copies.py`.
+
+**What both engines do at load (measured).** An off-screen actor starts where the first package on its OWN
+list that holds at load would put it. Real Fallout 3 on the headless Fallout instance, fresh load, AI frozen at
+once (`tai`): Red stands exactly on `xMS01RedLockedUp` (1312.00, 1240.74) in Germantown Police HQ, not in her
+Big Town clinic where she is placed; the AntAgonizer and the Mechanist stand on their `MS02...Battle` markers.
+Skyrim does the same with its PKID: with Red's PKID holding only her Big Town schedule, at the game-select prompt
+she already stood exactly on the `BigTownTownHall` spot of `BigTownRedEat8x2` (the first entry that held at 8:00).
+The FO3 decomp's `LowProcess::SetMobileObjectState` is NOT this: it replays MISSED Must Complete packages
+(`PackageList::CollectEligiblePackages` collects only those), and `MS01RedLockedUp` has no Must Complete.
+
+**Why our conversion diverged.** A package whose conditions read a quest or a quest-owned script variable is
+quest-owned: it reaches the actor only through a `TES4Packages` alias and may never sit on an NPC's PKID (the
+engine wedges at the main menu). Red's PKID kept only her schedule, Skyrim started her at her meal, her alias
+jail Travel walked her out through Big Town, and within 5000 of `xMS01BigTown` the higher `MS01RedToBigTown`
+took over; its OnPackageDone set MS01 80, so every new game announced "Big Trouble in Big Town".
+
+**The fix.** Each quest-owned package an actor lists gets an unowned copy (`<EditorID>OwnList`, FormID
+`derive_formid('PACK', (source FormID, 'OwnList'))`) in the same place of the actor's PKID: the one PACK converter
+with ownership hidden (direct references for alias inputs, no QNAM, Once Per Day cleared as on the quest-gated
+original). Converter-added gates (done latch, dialogue gate, conversation guards) are shared state, so a copy holds
+exactly when its original does, and in play the alias stack, which outranks the PKID, runs the original. A force
+greet is not copied (its Topic is patched after conversion by the original's FormID). A copy of a type other than
+Find, Follow, Eat, Sleep, Wander or Travel (0, 1, 3, 4, 5, 6) is a hold: the original's conditions and schedule on a
+Travel to the editor location, radius 0. Measured on the 29 actors where the two forms disagree, each from a fresh
+FO3 load: the hold matched 16 (Uncle Roe and the Canterbury residents in Roe's house, Mabel, Martha, Butch, two
+caravan brahmin), the full copy 6, both 2, neither 5. For a plugin with masters the owner is the real quest; when
+it is not running the copy runs where the alias does not, as the package did in the source game.
+
+**Blast radius.** No FormID moved (copies are new PACKs; only PKID lists change). Each game was started on the
+Skyrim test instance through TESGameSelect, as a player starts it, and every persistent actor's position read
+once the game had begun: for a build without copies, then twice for the build with them. Moves the two runs of
+the same build disagree on are noise (actors mid-door, sandbox picks); a move counts only when both runs agree.
+
+| Plugin | Copies | Actors | Noise | Real moves (with copies) | Start clock |
+|---|---|---|---|---|---|
+| Fallout3.esm | 1,139 | 1,835 | 19 | 25 (22) | 8:02 |
+| Oblivion.esm | 1,757 | 1,977 | 42 | 43 (38) | 8:01 |
+| FalloutNV.esm | 739 | 3,681 | 60 | 51 (5) | 23:02 |
+| Nehrim.esm | 517 | 2,451 | 3 | 4 (3) | 8:02 |
+
+- Fallout 3, against real FO3 on the headless Fallout instance: of the 22 copy moves, 18 now stand where real
+  FO3 has them (Red in her cell, Machete, Dominic, Uncle Roe and Joe Porter in Roe's house, the Mechanist and
+  the AntAgonizer, Princess, Zip, Sticky, Sammy, Forty, Mr. Brotch, Scribe Rothchild, Jericho, ...); Janet
+  Rockwell, Diego and one protectron are in the right room but not on the spot (closer than before); Doctor Li is
+  509 units off inside his 1,024-unit lab sandbox. The birth case (`fallout3_main` `cg00_birth`, MS01 80 not
+  done) passes 3/3 from a new game.
+- New Vegas, against real FNV at the same clock (23:02, Sunday): Ruby Nash (Vikki and Vance) and Marie Pappas
+  (asleep at home) stand where the new build puts them; Carlitos is 500 units off in the same Vault 21 room; Manny
+  Vargas is mid-patrol in both. Easy Pete starts on his porch chair (`EasyPeteChairRef`).
+- Oblivion and Nehrim have no headless source-game instance. Every Oblivion move read follows its own authored
+  package at 8:00: the Imperial Trading Company workers at work, Itius Hayn on his gate rounds, the Cloud Ruler
+  Blades in the great hall, Dairihill at the steward's audience, Bruma's priests at morning worship, Jeelius in
+  `MQ06JeeliusPrisoner`'s cell, the Fringe border guards at their wander center. Nehrim's 3 are within their own
+  patrol or work areas (up to 1,353 units).
+- Tested Oblivion quests: the full run on the 17:56 build with copies (main 94 of 95, the stop
+  `mq16_to_temple_district` = the escort walk class seen since run 53b). SE06's open stops were A/B'd from their
+  checkpoints against a scratch import of the same converter with copies switched off: `se06_kaneh_plans` (no
+  conversation; Kaneh on her own `aaaCreatureExterior1500`) and `se06_enter_passage` (Kaneh never reaches
+  XPCylarne01) fail identically on both, so neither comes from the copies.
+
+<a id="measure-through-the-selector"></a>An earlier measurement without TESGameSelect in the instance read every
+position during Skyrim's own cart opening (New Game had no game to start) and reported regressions such as Easy
+Pete indoors that do not happen when the game is chosen; `test_instance build` now always links the selector.
+
+<a id="start-clock"></a>**Compare start positions at the same clock.** Most actors start where their schedule
+puts them, so a comparison is only valid when both games start at the same hour and weekday. A converted game
+starts on Skyrim's clock (8:00, `GetDayOfWeek` 0), because `convert_GLOB` drops the engine globals; Fallout3.esm
+starts on its own (`GameHour` 12, `GameDaysPassed` 5, so a Friday). For the matched-clock measurement, a
+two-record FO3 `.esp` (GLOB `0x38` = 8.02, `0x39` = 7.33) was added to the headless Fallout instance. Placement
+happens at load, so the hour must be the load hour: at 7.95, Father Clifford took his 6-8 Eat package.
+
+**Tried and removed:** writing the start placement into the ESM (each actor re-placed at the end of its opening
+Travel, judged offline). Skyrim's own load-time placement overrides the ACHR position, so Red still started at her
+meal.

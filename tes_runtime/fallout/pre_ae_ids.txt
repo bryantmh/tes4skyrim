@@ -18,3 +18,4 @@ kLookupFormByID
 # See: docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves
 kBipedUpdate
 kBipedAttachObject
+kBipedPlaceAddon

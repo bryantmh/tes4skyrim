@@ -106,7 +106,7 @@ _FIXED_ARITY = {
 
 #: Commands whose first argument may be a tight negative number (`PositionWorld -3328.02`, `IsLimbGone -1`).
 _NEGATIVE_FIRST_ARG = frozenset({
-    'positionworld', 'positioncell', 'emcsetmusictype', 'islimbgone',
+    'positionworld', 'positioncell', 'emcsetmusictype', 'islimbgone', 'rewardkarma',
 })
 
 

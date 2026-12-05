@@ -142,7 +142,7 @@ class Sampler(threading.Thread):
 def command(args) -> list:
     """The convert argv for the plugins and steps asked for."""
     head = [args.exe, "--tesract-run", "convert"] if args.exe else [sys.executable, "-u", str(ROOT / "convert.py")]
-    return head + ["-f", *args.files] + [FLAGS[s] for s in args.steps] + ["--no-collision-winding-fix"]
+    return head + ["-f", *args.files] + [FLAGS[s] for s in args.steps] + ["--no-two-sided-collision"]
 
 
 def is_section(line: str, prev: str) -> bool:

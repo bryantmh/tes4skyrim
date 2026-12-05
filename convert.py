@@ -87,7 +87,7 @@ from core.subprocess_flags import (POPEN_FLAGS as _POPEN_FLAGS,
                               configure_multiprocessing)
 from core.process_job import create_pool_job, describe_limit
 from core.heavy_lock import SUPERVISED_ENV_VAR, hold_heavy_lock
-from core.collision_options import WINDING_FIX_ENV_VAR, default_for_plugin
+from core.collision_options import TWO_SIDED_ENV_VAR, default_for_plugin
 from core.navmesh_options import set_navmesh_generator, set_navmesh_pins_dir
 from tools.esm.make_master import reflag_if_chosen
 
@@ -597,13 +597,13 @@ def _use_plugin_namespace(file_name: str) -> str:
 # ===========================================================================
 
 def phase_assets(file_name: str, config: dict, output_dir: str = None,
-                 mesh_subdirs=None, winding_fix=None, parallax=False,
+                 mesh_subdirs=None, two_sided=None, parallax=False,
                  textures_only=False, skip_hair=False):
     """Convert extracted NIF assets and copy textures to output (meshes only).
 
-    `winding_fix` tri-states the collision winding repair: True/False force it,
-    None takes the per-plugin default for `file_name`.  The decision is pinned
-    into the environment because the repair runs inside multiprocessing mesh
+    `two_sided` tri-states two-sided mesh collision: True/False force it, None
+    takes the per-plugin default for `file_name`.  The decision is pinned into
+    the environment because collision is built inside multiprocessing mesh
     workers, which inherit the environment but not this call's arguments.
     """
     _use_plugin_namespace(file_name)
@@ -612,14 +612,14 @@ def phase_assets(file_name: str, config: dict, output_dir: str = None,
     extract_dir = str(DATA_ROOT / "export")
     out_dir     = output_dir or str(DATA_ROOT / "output")
 
-    if winding_fix is None:
-        winding_fix = default_for_plugin(file_name)
+    if two_sided is None:
+        two_sided = default_for_plugin(file_name)
         origin = "plugin default"
     else:
         origin = "requested"
-    os.environ[WINDING_FIX_ENV_VAR] = "1" if winding_fix else "0"
-    print(f"[{file_name}] Collision winding fix: "
-          f"{'on' if winding_fix else 'off'} ({origin})")
+    os.environ[TWO_SIDED_ENV_VAR] = "1" if two_sided else "0"
+    print(f"[{file_name}] Two-sided collision: "
+          f"{'on' if two_sided else 'off'} ({origin})")
 
     print(f"[{file_name}] Converting meshes (NIFs + textures)...")
     stats = convert_meshes(
@@ -1126,7 +1126,7 @@ def _phase_runners(run) -> dict:
         'extract': lambda fn: phase_extract(fn, run.tes4_data, cfg),
         'meshes': lambda fn: phase_assets(
             fn, cfg, output_dir=out, mesh_subdirs=a.mesh_subdirs,
-            winding_fix=a.collision_winding_fix, parallax=a.parallax,
+            two_sided=a.two_sided_collision, parallax=a.parallax,
             textures_only=a.textures_only, skip_hair=a.skip_hair),
         'speedtrees': lambda fn: phase_speedtrees(fn, cfg, output_dir=out),
         'creatures': lambda fn: phase_creatures(fn, run.tes5_data, cfg,
@@ -1166,7 +1166,7 @@ def _work(steps, order, run) -> dict:
     return {'plugins': list(order), 'steps': list(steps), 'masters': masters,
             'scope': {'only': a.only, 'mesh_subdirs': a.mesh_subdirs},
             'same': [run.output_dir, run.tes4_data, a.config, a.textures_only,
-                     a.parallax, a.skip_hair, a.collision_winding_fix,
+                     a.parallax, a.skip_hair, a.two_sided_collision,
                      a.no_engine_branches, a.patch_plugins]}
 
 

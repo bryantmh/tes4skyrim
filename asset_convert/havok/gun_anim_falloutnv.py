@@ -25,16 +25,17 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from asset_convert import paths
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
-from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, Skeleton,
+from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, VERBATIM_BONES, Skeleton,
                                                fill_missing_tracks,
                                                first_frame_pose,
                                                load_pose_deltas,
                                                retarget_clip,
-                                               retarget_error)
+                                               hold_track, lay_over, retarget_error)
 from asset_convert.havok.creature_pipeline import foot_enum_map
 from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
                                                           ATTACK_ACTIONS,
                                                           ATTACK_ANIMS,
+                                                          FIRST_PERSON_PART_SUFFIX,
                                                           LOOP_ACTION,
                                                           PART_PREFIX,
                                                           RELOAD_LETTERS)
@@ -86,6 +87,8 @@ FIRST_PERSON_CAMERA = 'Camera1st'
 #: Arms whose hands reach FNV's camera-relative hand positions (IK).
 FIRST_PERSON_ARMS = tuple((f'Bip01 {s} UpperArm', f'Bip01 {s} Forearm',
                            f'Bip01 {s} Hand') for s in 'RL')
+#: The left arm reaching FNV's left-hand place on the held weapon (IK against the Weapon bone).
+SUPPORT_ARM = ('Bip01 L UpperArm', 'Bip01 L Forearm', 'Bip01 L Hand', 'Weapon')
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +226,7 @@ def clip_corpus(kf_dir: str) -> dict:
 _RIG = {}
 
 
-def _rig(skeleton_nif: str) -> dict:
+def gun_rig(skeleton_nif: str) -> dict:
     """Source/target skeletons, bone map, deltas and translation rule, once.
 
     The first-person skeleton (`Bip01 Looking`) targets the first-person
@@ -256,27 +259,59 @@ def _rig(skeleton_nif: str) -> dict:
 
 
 def retarget_gun_clip(kf_path: str, skeleton_nif: str, fps: float = 30.0,
-                      fills=(), pose: bool = False):
+                      fills=(), pose: bool = False, grip: str = None):
     """(source clip, retargeted clip, motion, annotations, events) for one .kf.
 
     Hit keys are the FIRE frame of a gun clip, not a melee damage window:
     they reach the graph as arrowRelease triggers, never as HitFrame. The
     accum bone keeps its authored facing; bones the clip leaves out take
-    the first frame of the first of `fills` (aim pose kfs) that has them.
-    `pose` keeps only the clip's first frame, as a looping pose.
+    frame 0 of the first `fills` kf that has them, else (weapon) `held_kf`.
+    `pose` keeps only the first frame, looping; `grip` (a hand-grip kf) holds
+    the fingers where it outranks the clip.
     See: docs/commentary/asset_convert_falloutnv.md#accum-root-identity
     """
-    rig = _rig(skeleton_nif)
+    rig = gun_rig(skeleton_nif)
     clip, motion = decode_clip(kf_path, fps)
     if pose:
         clip, motion = first_frame_pose(clip, fps), None
     for kf in fills:
         fill_missing_tracks(clip, decode_clip(kf, fps)[0])
+    held = held_kf(kf_path)
+    if held:
+        fill_missing_tracks(clip, decode_clip(held, fps)[0], -1, VERBATIM_BONES)
+    if grip:
+        lay_over(clip, decode_clip(grip, fps)[0])
     events = parse_kf_events(clip.text_keys, foot_enum_map({0: '', 1: ''}))
     out = retarget_clip(clip, rig['src'], rig['dst'], rig['bone_map'],
                         rig['deltas'], translated=rig['translated'],
-                        anchor=rig['anchor'], ik_chains=rig['ik'])
+                        anchor=rig['anchor'], ik_chains=arm_chains(rig, kf_path))
     return clip, out, motion, event_annotations(events, False), events
+
+
+def held_kf(kf_path: str):
+    """The draw clip beside a gun clip (its stance's `equip`, else the standing one), or None.
+
+    FNV leaves a bone no clip keys where the last clip put it, so a drawn gun holds the draw's last frame.
+    See: docs/commentary/asset_convert_falloutnv.md#held-weapon-bone
+    """
+    c = classify_stem(os.path.splitext(os.path.basename(kf_path))[0])
+    if c is None:
+        return None
+    folder = os.path.dirname(kf_path)
+    return next((p for p in (os.path.join(folder, f'{pre}{c["cls"]}equip.kf') for pre in (c['prefix'], ''))
+                 if os.path.isfile(p)), None)
+
+
+def arm_chains(rig: dict, kf_path: str) -> tuple:
+    """The rig's IK chains for one clip: the left arm on the weapon when the clip holds it two-handed
+    (a two-handed class, or iron sights).
+
+    See: docs/commentary/asset_convert_falloutnv.md#support-hand-on-the-gun
+    """
+    c = classify_stem(os.path.splitext(os.path.basename(kf_path))[0])
+    if not c or not (c['cls'].startswith('2h') or c['iron']):
+        return rig['ik']
+    return (*(arm for arm in rig['ik'] if arm[0] != SUPPORT_ARM[0]), SUPPORT_ARM)
 
 
 #: The bones the offline check measures: where a gun's motion lives.
@@ -298,12 +333,11 @@ def _key_times(clip, names) -> dict:
 
 
 def _part_tracks(src_clip, stem: str) -> list:
-    """The weapon-part nodes a clip animates; none for a looping aim pose,
-    whose frame-0 trigger would restart the mesh sequence every cycle.
-    See: docs/commentary/asset_convert_falloutnv.md#gun-parts
+    """The weapon-part nodes a clip animates, the aim's included: a drawn gun's
+    parts take the aim pose, never their mesh rest.
+    See: docs/commentary/asset_convert_falloutnv.md#gun-part-aim
     """
-    c = classify_stem(stem)
-    if c is None or c['action'] == 'aim':
+    if classify_stem(stem) is None:
         return []
     return sorted(t.bone for t in src_clip.tracks if t.bone.startswith(PART_PREFIX))
 
@@ -311,11 +345,15 @@ def _part_tracks(src_clip, stem: str) -> list:
 def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
                 verify: bool = False, fps: float = 30.0,
                 fills=(), stem: str = None,
-                pose: bool = False) -> dict:
-    """Retarget one clip to a 64-bit hkx; the manifest entry for it."""
-    rig = _rig(skeleton_nif)
+                pose: bool = False, hold=None, grip: str = None) -> dict:
+    """Retarget one clip to a 64-bit hkx; the manifest entry for it. `hold` (4x4) seats the held model on the
+    weapon bone, `grip` (a hand-grip kf) holds the fingers."""
+    rig = gun_rig(skeleton_nif)
     src_clip, clip, motion, annotations, events = retarget_gun_clip(
-        kf_path, skeleton_nif, fps, fills, pose)
+        kf_path, skeleton_nif, fps, fills, pose, grip)
+    if hold is not None:
+        weapon = rig['dst'].index[VERBATIM_BONES[0]]
+        hold_track(clip, VERBATIM_BONES[0], hold, rig['dst'].local[weapon][3, :3])
     stem = stem or os.path.splitext(os.path.basename(kf_path))[0].lower()
     write_clip_hkx(clip, rig['dst_bones'], out_hkx, annotations)
     entry = {
@@ -325,6 +363,7 @@ def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
         'feet': events['feet'], 'hits': events['hits'],
         'keys': _key_times(src_clip, {'attach', 'detach', 'release'}),
         'parts': _part_tracks(src_clip, stem),
+        'part_event': stem + (FIRST_PERSON_PART_SUFFIX if rig['anchor'] else ''),
         'motion': None if motion is None else {
             'bone': motion['bone'], 'times': motion['times'].tolist(),
             'translations': (motion['translations'].tolist()
@@ -456,15 +495,18 @@ def _plan_view(bindings, corpus: dict, names) -> list:
     return plan
 
 
-def _convert_view(bindings, chars_dir: str, out_meshes_dir: str, view,
-                  names, workers, verify, log) -> dict:
-    """Retarget one view's clips; its manifest section (None without clips)."""
+def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
+                     names, workers, verify, log, hold=None, grip: str = None) -> dict:
+    """Retarget one view's clips, the held model seated by `hold` and the fingers held by the view's `grip`
+    clip (a stem); its manifest section (None without clips)."""
     folder, sub, _ = view
     kf_dir = os.path.join(chars_dir, folder)
     skeleton = os.path.join(kf_dir, 'skeleton.nif')
     if not os.path.isfile(skeleton):
         return None
-    plan = _plan_view(bindings, clip_corpus(kf_dir), names)
+    corpus = clip_corpus(kf_dir)
+    plan = _plan_view(bindings, corpus, names)
+    grip = corpus.get(grip) if grip else None
     layout = gun_layout(out_meshes_dir, sub)
     os.makedirs(layout['dir'], exist_ok=True)
     log(f'  Retargeting {len(plan)} {folder} gun clips for '
@@ -473,7 +515,7 @@ def _convert_view(bindings, chars_dir: str, out_meshes_dir: str, view,
     with ProcessPoolExecutor(max_workers=workers or worker_count()) as pool:
         futs = {pool.submit(convert_one, kf,
                             os.path.join(layout['dir'], s + '.hkx'),
-                            skeleton, verify, 30.0, fill, s, pose): s
+                            skeleton, verify, 30.0, fill, s, pose, hold, grip): s
                 for s, kf, fill, pose in plan}
         for fut in as_completed(futs):
             stem = futs[fut]
@@ -485,7 +527,7 @@ def _convert_view(bindings, chars_dir: str, out_meshes_dir: str, view,
     clips.sort(key=lambda c: c['stem'])
     log(f'  Gun clips: {len(clips)} written, {len(failures)} failed -> '
         f'{layout["anim_dir"]}')
-    rig = _rig(skeleton)
+    rig = gun_rig(skeleton)
     camera = rig['bone_map'].get(FIRST_PERSON_CAMERA)
     return {'anim_dir': layout['anim_dir'], 'clips': clips,
             'classes': {c['stem']: classify_stem(c['stem']) for c in clips},
@@ -510,7 +552,7 @@ def convert_gun_clips(export_dir: str, out_meshes_dir: str, names=None,
         return {}
     manifest = {'weapons': bindings}
     for view in VIEWS:
-        section = _convert_view(bindings, chars_dir, out_meshes_dir, view,
+        section = convert_gun_view(bindings, chars_dir, out_meshes_dir, view,
                                 names, workers, verify, log)
         if section is None:
             continue

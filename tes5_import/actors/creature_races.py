@@ -47,6 +47,7 @@ from .creature_projects import (bodies_of, folder_of,
 from .creature_speakers import talking_creatures
 from .creature_unarmed import build_unarmed_abilities, race_unarmed_damage
 from .creature_unarmed import reset as reset_unarmed_abilities
+from .vanilla_creature_swap import BY_FOLDER, START_HEALTH, VANILLA_SWAP
 
 # GMST fNPCHealthLevelBonus (Skyrim.esm) — health the engine grants per level
 # above 1. Defined here rather than imported from record_types.actors because
@@ -619,6 +620,12 @@ def creature_race_health(rec: dict) -> float:
     return CREATURE_RACE_BASE_HEALTH
 
 
+def _start_health(rec: dict) -> float:
+    """The starting health of the race a CREA wears: a vanilla race's own, else the generated base."""
+    entry = _CREA_RACE_MAP.get(get_formid(rec, 'FormID') & 0x00FFFFFF)
+    return START_HEALTH.get(entry[0], CREATURE_RACE_BASE_HEALTH) if entry else CREATURE_RACE_BASE_HEALTH
+
+
 def creature_health_offset(rec: dict) -> int:
     """ACBS.HealthOffset for a CREA — carries the creature's whole TES4 pool.
 
@@ -634,7 +641,7 @@ def creature_health_offset(rec: dict) -> int:
     health = get_int(rec, 'DATA.Health', 50)
     if health <= 0:
         return -32768
-    base = CREATURE_RACE_BASE_HEALTH
+    base = _start_health(rec)
     if get_int(rec, 'ACBS.Flags') & 0x80:
         # PC Level Mult: the level term is a runtime multiplier, not authored.
         return max(-32768, min(int(health - base), 32767))
@@ -655,7 +662,7 @@ def creature_capped_level(rec: dict) -> int:
     if get_int(rec, 'ACBS.Flags') & 0x80:
         return 1000
     health = get_int(rec, 'DATA.Health', 50)
-    surplus = health - CREATURE_RACE_BASE_HEALTH
+    surplus = health - _start_health(rec)
     # Lower bound: the offset must be able to cancel the level term.
     max_level = int((surplus + 32768) // TES5_HEALTH_LEVEL_BONUS) + 1
     level = max(1, min(level, max_level))
@@ -1182,8 +1189,7 @@ def _race_groups(creatures: list) -> dict:
     """
     race_recs = {}
     for rec in creatures:
-        folder = folder_of(rec)
-        proj = _PROJECTS.get(folder)
+        folder, proj = _project_of(rec)
         if proj is None:
             continue
         bodies = bodies_of(rec, proj)
@@ -1249,6 +1255,23 @@ def _index_crea_folders(by_type: dict) -> None:
             _CREA_FOLDER_MAP[get_formid(rec, 'FormID') & 0x00FFFFFF] = folder
 
 
+def _map_vanilla_swaps(by_type: dict) -> None:
+    """Map each CREA the export marks with `VANILLA_SWAP` to that vanilla creature's race.
+
+    See: docs/commentary/tes4_export_morrowind.md#hybrid-creatures
+    """
+    for rec in by_type.get('CREA', []):
+        swap = BY_FOLDER.get(get_str(rec, VANILLA_SWAP) or '')
+        if swap is not None:
+            _CREA_RACE_MAP[get_formid(rec, 'FormID') & 0x00FFFFFF] = (swap.race, '')
+
+
+def _project_of(rec) -> tuple:
+    """(folder, the project a CREA's race is generated from, or None: none, or a vanilla race)."""
+    folder = folder_of(rec)
+    return folder, None if get_str(rec, VANILLA_SWAP) else _PROJECTS.get(folder)
+
+
 def _reset_tables() -> None:
     """Forget the previous plugin's creature race, folder, ARMA and ability tables."""
     _CREA_RACE_MAP.clear()
@@ -1267,6 +1290,7 @@ def build_creature_races(by_type: dict, writer, export_dir: str,
     load_creature_item_index(by_type, master_export)
     _load_magicka_return(by_type, master_export)
     _index_crea_folders(by_type)
+    _map_vanilla_swaps(by_type)
 
     _PROJECTS, owner_slot = load_projects(export_dir)
     if not _PROJECTS:
@@ -1298,8 +1322,7 @@ def _build_all_races(writer, by_type: dict, race_recs: dict, talkers: set,
     """
     made = {}
     for rec in by_type.get('CREA', []):
-        folder = folder_of(rec)
-        proj = _PROJECTS.get(folder)
+        folder, proj = _project_of(rec)
         if proj is None:
             continue
         fid = get_formid(rec, 'FormID') & 0x00FFFFFF

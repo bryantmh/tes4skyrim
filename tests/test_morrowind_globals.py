@@ -1,4 +1,4 @@
-"""The GLOB table MorrowindRuntime reads, valued as OpenMW reads each FLTV.
+"""The GLOB table LegacyRuntime's Morrowind part reads, valued as OpenMW reads each FLTV.
 
 See: docs/commentary/tes4_export_morrowind.md#globals-are-always-filled
 """
@@ -19,7 +19,7 @@ def _globals(tmp_path, records):
     out = tmp_path / 'output' / 'Plugin.esm'
     out.mkdir(parents=True)
     write_morrowind_sidecar(str(folder), str(out / 'Plugin.esm'), 'Plugin.esm')
-    path = os.path.join(str(out), 'SKSE', 'Plugins', 'MorrowindRuntime', 'Plugin', 'GLOB.txt')
+    path = os.path.join(str(out), 'SKSE', 'Plugins', 'LegacyRuntime', 'Plugin', 'GLOB.txt')
     with open(path, encoding='utf-8') as handle:
         return {line.split('=')[0]: line.split('=')[1].split(',')[1]
                 for line in handle.read().splitlines() if '=' in line}

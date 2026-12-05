@@ -434,10 +434,4 @@ constexpr std::uint32_t kActorBaseNoRumors = 0x2000;
 constexpr std::size_t kVtAddChange = 10;
 constexpr std::uint32_t kChangeNoRumors = 0x80000000;
 
-// The runtime whose class and birthsign menus a converted chargen asks for
-// (TES4_Chargen.Ask), and which exports `TESTestPick` for the runner.
-constexpr const char* kMorrowindRuntimeDll = "MorrowindRuntime.dll";
-// The runtimes whose own menus the test runner's `pick` may click (TESTestPick).
-constexpr const char* kPickRuntimeDlls[] = {kMorrowindRuntimeDll, "FalloutRuntime.dll"};
-
 }  // namespace tesruntime::ids

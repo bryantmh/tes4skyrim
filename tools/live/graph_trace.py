@@ -26,15 +26,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from asset_convert.havok.humanoid_graph import hkxconv
 from tools.hkx.behavior_dump import parse, string_table, text
-from tools.live.game_bridge import Bridge, BridgeError
+from tools.live import test_instance
+from tools.live.attack_button import Button
+from tools.live.game_bridge import PIPE_NAME, Bridge, BridgeError
 from tools.live.graph_vars import Mem, actor_ptr, behavior_graph, value_set
 
+#: The bridge pipe: the live game's, or a test instance's after `--instance`.
+_PIPE = [PIPE_NAME]
 #: Hook targets in SkyrimSE 1.6.1170: rva -> (label, captured arg, bytes captured).
 HOOKS = {0xBA4260: ('graph_notify', 2, 8),
          0x69F450: ('graph_event', 2, 0x18),
          0x6CD0D0: ('perform_action', 2, 0x60)}
 #: Prologue bytes at each hook rva in the 1.6.1170 exe; a mismatch means another build.
 PROLOGUES = {0xBA4260: '4056574156', 0x69F450: '40574883ec60', 0x6CD0D0: '40574883ec30'}
+#: Address Library id of the Papyrus native Actor.DrawWeapon (vm, stack, actor).
+ACTOR_DRAW_WEAPON_ID = 54779
 #: MovementControllerNPC primary vtable rva (1.6.1170); its +0x1C0 is the motion mode.
 MOVEMENT_CONTROLLER_VTABLE = 0x18B1388
 #: Bytes captured from each active node: vtable, name (+0x38), state id (+0x80), clip time.
@@ -209,7 +215,7 @@ def find_actor_auto(live: Live, model: dict, labels: dict, seconds: float) -> in
 def record(args) -> int:
     """Discover, hook, sample for --seconds, stop; the file decodes on its own."""
     model = graph_model(args.behavior)
-    with Bridge() as b:
+    with Bridge(_PIPE[0]) as b:
         live = Live(b)
         hooks = install_hooks(live)
         actor = (actor_ptr(b, int(args.ref, 16)) if args.ref
@@ -231,6 +237,12 @@ def record(args) -> int:
             time.sleep(1)
             if args.console and second == args.console_at:
                 print('console:', args.console, '->', b.console(args.console, args.ref), flush=True)
+            if second == args.tap_at:
+                Button(b).tap(0.15)
+                print('attack button tapped', flush=True)
+            if second == args.draw_at:
+                b.call(id=ACTOR_DRAW_WEAPON_ID, args_=[0, 0, actor])
+                print('Actor.DrawWeapon called', flush=True)
             print(b.request('trace', action='status'), flush=True)
         print(b.request('trace', action='stop'))
         decode_file(live, out, model, args.all)
@@ -381,7 +393,7 @@ def decode_file(live: Live, path: str, model: dict, show_all: bool) -> None:
 def decode(args) -> int:
     """Decode a recorded file (needs the bridge for string and RTTI lookups)."""
     model = graph_model(args.behavior)
-    with Bridge() as b:
+    with Bridge(_PIPE[0]) as b:
         decode_file(Live(b), args.file, model, args.all)
     return 0
 
@@ -389,6 +401,7 @@ def decode(args) -> int:
 def main(argv=None) -> int:
     """Parse the sub-command and run it."""
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--instance', type=int, help='trace headless test instance N instead of the live game')
     sub = ap.add_subparsers(dest='cmd', required=True)
     rec = sub.add_parser('record')
     rec.add_argument('--ref', help='actor reference FormID (hex); default: find the '
@@ -400,11 +413,18 @@ def main(argv=None) -> int:
     rec.add_argument('--all', action='store_true', help='print every sample')
     rec.add_argument('--console', help='console command to run on --ref mid-recording (e.g. kill)')
     rec.add_argument('--console-at', type=int, default=2, help='seconds into the recording')
+    rec.add_argument('--tap-at', type=int, default=-1,
+                     help="press the player's attack button this many seconds in (attack_button.py)")
+    rec.add_argument('--draw-at', type=int, default=-1,
+                     help="call Actor.DrawWeapon on the traced actor this many seconds in")
     dec = sub.add_parser('decode')
     dec.add_argument('file')
     dec.add_argument('--behavior', required=True)
     dec.add_argument('--all', action='store_true')
     a = ap.parse_args(argv)
+    if a.instance:
+        test_instance.use_instance(a.instance)
+        _PIPE[0] = test_instance.PIPE
     return record(a) if a.cmd == 'record' else decode(a)
 
 

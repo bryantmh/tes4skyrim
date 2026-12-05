@@ -22,6 +22,7 @@
 #include "log.h"
 #include "main_thread.h"
 #include "object_tick.h"
+#include "paths.h"
 #include "script_tables.h"
 #include "store.h"
 
@@ -478,7 +479,7 @@ void LoadNpcAnims(const std::string& rootIn) {
     std::string root = rootIn;
     if (root.back() != '\\' && root.back() != '/') root.push_back('\\');
     for (const std::string& plugin : SidecarPlugins(root)) {
-        ForEachTableRow(root + plugin + kFileSuffix,
+        ForEachTableRow(FindSidecar(root, plugin + kFileSuffix, kOldSidecarRoot),
                         [](const std::string& key, const std::string& value) {
                             std::string rest;
                             if (StartsWith(key, kClipPrefix, &rest)) {

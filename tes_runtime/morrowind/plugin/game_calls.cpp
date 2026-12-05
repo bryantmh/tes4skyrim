@@ -28,6 +28,7 @@
 #include "object_script.h"
 #include "object_tick.h"
 #include "script_tables.h"
+#include "session.h"
 
 namespace tesruntime::mw {
 
@@ -224,10 +225,6 @@ RefSayFn         g_refSay = nullptr;
 std::string   g_speakerId;
 std::uint32_t g_speakerFormId = 0;
 
-// The objective each quest is currently showing, so the previous one can be
-// hidden when the quest moves on.
-std::map<std::string, int> g_shownObjective;
-
 // Ids already reported as unresolvable, so the log names each once.
 std::set<std::string> g_reported;
 
@@ -324,14 +321,23 @@ bool SetStage(void* form, int stage, bool justStarted) {
     return g_setStage(form, index);
 }
 
-// Displays the objective for a stage, completing the previous one.
+// Displays the objective for a stage, completing every other page's
+// objective still on show. The states are read off the quest, so a loaded
+// save completes the same ones.
+// See: docs/commentary/morrowind_runtime.md#objective-completion
 void ShowObjective(void* form, const std::string& quest, int stage) {
-    const auto previous = g_shownObjective.find(Lower(quest));
-    if (previous != g_shownObjective.end() && previous->second != stage) {
-        SetObjectiveState(form, previous->second, kObjectiveCompleted);
+    for (int page : JournalPages(quest)) {
+        void* objective = g_getObjective ? g_getObjective(
+                              form, static_cast<std::uint32_t>(page)) : nullptr;
+        if (page == stage || !objective ||
+            *(static_cast<std::uint8_t*>(objective) + kOffObjectiveState) !=
+                kObjectiveDisplayed) {
+            continue;
+        }
+        SetObjectiveState(form, page, kObjectiveCompleted);
+        Log("game: objective %d for %s -> COMPLETED", page, quest.c_str());
     }
     const bool shown = SetObjectiveState(form, stage, kObjectiveDisplayed);
-    g_shownObjective[Lower(quest)] = stage;
     Log("game: objective %d for %s -> %s", stage, quest.c_str(),
         shown ? "DISPLAYED" : "NOT displayed (state did not take)");
 }
@@ -1042,6 +1048,15 @@ int PlaySoundAt(const std::string& ref, const std::string& sound, bool loop,
     return instance;
 }
 
+// The SNDR at `formId` in `plugin` on the player: Fallout's karma sounds.
+// See: docs/commentary/tes_runtime_karma.md#settings
+void PlayFormSound(const std::string& plugin, std::uint32_t formId) {
+    const FormRef ref{plugin, formId};
+    void* form = Form(&ref);
+    void* player = PlayerRef();
+    if (form && player && g_soundPlay) g_soundPlay(PapyrusVm(), 0, form, player);
+}
+
 // When each speaker's current line is expected to end. Keyed by the reference
 // because that is what `SayDone` names, and cleared as each one is read.
 std::map<void*, double> g_saying;
@@ -1421,6 +1436,7 @@ void InstallGameCalls() {
     hooks.say = SayLine;
     hooks.sayDone = SayFinished;
     hooks.playSound = PlaySoundAt;
+    hooks.playSoundForm = PlayFormSound;
     hooks.stopSound = StopSoundInstance;
     hooks.goldCount = GoldCount;
     hooks.moveGold = MoveGold;

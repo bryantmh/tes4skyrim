@@ -43,6 +43,9 @@ void Play(void* seq);
 // Stops `seq`; its nodes keep the pose it last set.
 void Stop(void* seq);
 
+// Stops every playing sequence of `manager`; their nodes keep the pose last set.
+void StopAll(void* manager);
+
 // Whether `seq` is playing (any state but inactive).
 bool Active(void* seq);
 

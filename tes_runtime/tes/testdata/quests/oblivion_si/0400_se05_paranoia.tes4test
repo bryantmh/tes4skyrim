@@ -151,6 +151,9 @@ player.setpos y 13650
 player.setpos z 1460
 until 3600 GetStage SE05 >= 70 || GetStage SE05 == 65
 expect GetStage SE05 >= 70
+# Then the player stands up (StartSneaking again cancels sneaking): a sneaking player's activation of an NPC is a
+# pickpocket, which opened Ma'zaddha's ContainerMenu in se05_mazaddha_confront (rows 884, 887, talked-to run).
+sneak
 end
 
 # SE05 70: Ma'zaddha, still at the marker, answers "Conspiracy" with "I've told you, I don't know anything. You can't

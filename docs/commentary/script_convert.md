@@ -277,8 +277,18 @@ speaker's own script" rule. The call comes after `LineEnded` so a follow-up
 `SayTo` in the block does not wait on the finished line. A SayToDone topic
 also counts as script-driven (`scan_say_topics`, shared with the importer's
 VMAD writer), so its lines always have an End fragment. A block with no topic
-runs after any line, so it is hooked to every topic its script names. Counts:
-Fallout3.esm 155 calls on 125 topics, FalloutNV.esm 133 on 123. Fallout 3's
+runs after any SayTo (`Script::OnSayToDoneFunction`, FNV 0x005ca950: a null
+form matches every topic), wherever the call is written, so it is hooked to
+every script-driven topic (`scan_say_topic_fids`), not just the ones its own
+script names. Fallout 3's Lucas Simms shows why: his hello line is said by the
+`MS11LucasSayHelloTravel` package's OnBegin, his script's topic-less block
+clears `talking` and runs `evp`, and `MS11LucasForceGreet` waits on
+`talking <= 0`. Hooked only to the topics his script named, the block never
+ran, so he said hello and never opened the conversation. Topic-less blocks:
+Fallout3.esm 9 scripts, FalloutNV.esm 1, and every one only clears a
+`talking` flag (Lucas's also runs `evp`), except FNV `L38Alarmwoman`, which re-says its
+own topic as before. Counts: Fallout3.esm 3,095 calls on 331 topics (was 155
+on 125), FalloutNV.esm 737 on 605 (was 133 on 123). Fallout 3's
 `CG04StanleyAndySCRIPT` authors `begin SayToDone HELLO`, so every HELLO line
 gets an End fragment with that one cast. Ported from the ThyMrMan fork
 (`01162ca0d`).
@@ -4913,7 +4923,8 @@ so a value reads the same in a script and in a dialogue condition:
 | Melee Weapons | `OneHanded`; a current read takes the higher of One- and Two-Handed, as Blade and Blunt do |
 | Unarmed | `OneHanded` |
 | Perception, Charisma | `100.0`, write dropped, like the five S.P.E.C.I.A.L. stats that share a name with a TES4 attribute |
-| Karma, XP, Action Points, Survival, the rads, Rad/Energy/EMP resist, Turbo, Bloody Mess, Damage Threshold, the hardcore needs | inert read (`note`), write dropped |
+| Karma | the player's `TES4Karma` global, any other actor's `TES4KarmaRank` rank ([karma](tes_runtime_karma.md#scripts)) |
+| XP, Action Points, Survival, the rads, Rad/Energy/EMP resist, Turbo, Bloody Mess, Damage Threshold, the hardcore needs | inert read (`note`), write dropped |
 
 An inert read folds a comparison to `false`, or drops out of its `&&`/`||`
 chain ([comparing an inert operand](#comparing-an-inert-operand)), so no karma

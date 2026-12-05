@@ -50,6 +50,8 @@ OFFICIAL = (
 BASE_PLUGINS = frozenset(name.lower() for game in OFFICIAL for name in game)
 #: conversion_config.json key: True once the user has chosen which game folders to keep.
 GAMES_ASKED_KEY = "gamesAsked"
+#: conversion_config.json key: Data-folder plugins (lowercased) the user confirmed need no loose files.
+LOOSE_OK_KEY = "looseOk"
 
 # ---------------------------------------------------------------------------
 #  Games
@@ -287,6 +289,14 @@ def _row(name: str, path, origin: str, mod, base: bool, root: bool, tes3: bool,
         status = "ok"
     return {"name": name, "path": path, "origin": origin, "archive": mod is not None, "base": base, "root": root,
             "parts": parts, "status": status, "owed": owed, "available": available, "mod": mod}
+
+
+def loose_risk(row: dict, cleared) -> bool:
+    """True for a Data-folder plugin that is not official and the user has not cleared (`cleared`, lowercased).
+
+    See: docs/commentary/core_gui.md#loose-files
+    """
+    return row["mod"] is None and not row["base"] and row["name"].lower() not in cleared
 
 
 def _unowned_stem_folder(plugin: str, out_root) -> list:

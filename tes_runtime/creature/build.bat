@@ -18,7 +18,7 @@ del /q obj\*.obj 2>nul
 
 echo [build] compiling CreatureRuntime...
 cl /nologo /c /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG /I..\common ^
-   plugin.cpp compose.cpp stream.cpp ^
+   plugin.cpp compose.cpp stream.cpp behavior_patch.cpp packfile.cpp hkx_layout.cpp ^
    ..\common\addresses.cpp ..\common\hook.cpp ..\common\json.cpp ^
    ..\common\log.cpp ..\common\paths.cpp ^
    /Fo:obj\
@@ -43,5 +43,16 @@ if errorlevel 1 (
     exit /b 1
 )
 echo [build] OK -^> %~dp0compose_test.exe
+
+echo [build] compiling behavior_patch_test...
+cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG /I..\common ^
+   behavior_patch_test.cpp behavior_patch.cpp packfile.cpp hkx_layout.cpp ^
+   ..\common\json.cpp ..\common\log.cpp ..\common\paths.cpp ^
+   /Fo:objt\ /Fe:behavior_patch_test.exe /link shell32.lib ole32.lib
+if errorlevel 1 (
+    echo [build] ERROR: behavior_patch_test failed
+    exit /b 1
+)
+echo [build] OK -^> %~dp0behavior_patch_test.exe
 
 endlocal

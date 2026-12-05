@@ -484,7 +484,7 @@ def swap_joint_ends(kind, info):
     return out
 
 
-def _read_rig(skeleton_nif_path: str):
+def read_rig(skeleton_nif_path: str):
     """The parsed skeleton.nif, with ragdoll bodies synthesized when the rig
     authors none -- a Morrowind (NIF 4.0.0.2) skeleton carries no Havok at all.
 
@@ -505,7 +505,7 @@ def extract_ragdoll(skeleton_nif_path: str, bones: list):
     constrained tree; unconstrained bodies (atronach rocks, detached
     skeleton-creature clusters) get synthetic vanilla-template joints to
     their nearest body-carrying ancestor (see plan_ragdoll_tree)."""
-    plan = plan_ragdoll_tree(_read_rig(skeleton_nif_path))
+    plan = plan_ragdoll_tree(read_rig(skeleton_nif_path))
     if plan is None:
         return None
 

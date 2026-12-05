@@ -146,8 +146,9 @@ struct TestBackend {
 
 void SetTestBackend(const TestBackend& backend);
 
-// Whether TES_TEST_CASES names a case file: the runner has work in this game.
-bool TestCasesRequested();
+// Whether <prefix>CASES names a case file: the runner has work in this game
+// for the backend whose envPrefix that is.
+bool TestCasesRequested(const char* prefix = "TES_TEST_");
 
 // The cases in a case file:
 //   case <name> / actor <id> / run, then script lines / wait <ticks> /
