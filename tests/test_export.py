@@ -695,6 +695,15 @@ class TestFalloutActorAcbs:
         """A 16-byte ACBS is TES4's, so this emitter must not touch it."""
         assert self._lines(('ACBS', self.RAW[:16])) == {}
 
+    def test_a_creature_names_its_voice_type(self):
+        """FO3's MQ03 robobrain speaks as RobotRoboBrain; without VTCK its lines fell to an Imperial voice.
+
+        See: docs/commentary/tes5_import_actors.md#fallout-creature-voices
+        """
+        from tes4_export.record_types.actors import export_CREA
+        lines = export_CREA(self._rec(('VTCK', (0x0002B3B8).to_bytes(4, 'little'))))
+        assert 'VTCK.Voice=0002B3B8' in lines
+
 
 class TestFalloutSkillsExport:
     """FO3/FNV NPC_ DNAM skill values and the WEAP DNAM skill (custom skills' sources).

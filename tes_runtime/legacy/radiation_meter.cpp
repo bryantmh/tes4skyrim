@@ -18,8 +18,8 @@ namespace {
 constexpr float kFullRads = 1000.0f;
 constexpr double kPointerFrom = 15.0;
 constexpr double kPointerTravel = 300.0;
-// How long the meter stays after the last rads taken. New Vegas holds it for a constant
-// FalloutNV.exe carries (DAT_01073490, unreadable here); this is the 2.0 s its radiation notices last.
+// How long the meter stays after the last rads taken: UpdateHUDRadiation adds DAT_01073490 to the
+// millisecond clock, the double __real@409f400000000000 (fnv_decomp build/units.json) = 2000.
 constexpr ULONGLONG kHoldMs = 2000;
 // UpdateRadMeter's fade in and out: 0.25 s.
 constexpr ULONGLONG kFadeMs = 250;

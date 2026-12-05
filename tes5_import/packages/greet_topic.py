@@ -125,6 +125,17 @@ class GreetTopics:
         self.scripts = _forcing_script_quests(by_type, master_export)
         self.base_of = {get_formid(r, 'FormID') & _LOW: get_formid(r, 'NAME') & _LOW
                         for sig in ('ACHR', 'ACRE') for r in _records(by_type, master_export, sig)}
+        self.priority = {get_formid(r, 'FormID') & _LOW: get_int(r, 'DATA.Priority')
+                         for r in _records(by_type, master_export, 'QUST')}
+
+    def outranked(self, quest: int, actors) -> bool:
+        """Does another quest owning the speakers' GREETING lines outrank `quest`?
+
+        See: docs/commentary/tes5_import_package.md#a-force-greet-opens-the-greeting-pool
+        """
+        owners = {q & _LOW for a in actors for q, _ in self.lines.get(self.base_of.get(a & _LOW, a & _LOW), ())}
+        mine = self.priority.get(quest & _LOW, 0)
+        return any(self.priority.get(q, 0) > mine for q in owners - {quest & _LOW})
 
     def quest_of(self, edid: str, actors, named) -> int:
         """The converted quest FormID whose GREETING the speakers say (`named`: the package's quests), else 0."""

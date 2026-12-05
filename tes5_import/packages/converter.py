@@ -772,6 +772,10 @@ class PackContext:
         """The quest whose GREETING the force-greet opens, else None."""
         return self.plan.greet_quest(pack_fid, edid, gated) if self.plan else gated or None
 
+    def greet_pooled(self, pack_fid: int, quest: int) -> bool:
+        """Does the force-greet open the GREETING pool (Hello) rather than `quest`'s own topic?"""
+        return bool(self.plan) and self.plan.greet_pooled(pack_fid, quest)
+
     def starts_disabled(self, ref_fid: int) -> bool:
         """Does the placed reference start the game disabled?"""
         return bool(self.plan) and ref_fid & 0x00FFFFFF in self.plan.starts_disabled
@@ -1493,7 +1497,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
     subs += package_markers()
 
     if inputs.t is FORCE_GREET:
-        _FORCEGREET_PENDING[pack_fid] = ctx.greet_quest(pack_fid, get_str(rec, 'EditorID'), _condition_quest(rec))
+        _queue_force_greet(pack_fid, rec, ctx)
 
     return pack_record('PACK', pack_fid, get_int(rec, 'RecordFlags'), subs)
 
@@ -1506,9 +1510,19 @@ def _conversation_guards(pack_fid: int, ctx: PackContext) -> bytes:
     return conversation_guard(pack_fid) + _source_conditions(count_guard(pack_fid) or {}, ctx)
 
 
-# pack fid -> owning quest fid, for packages whose ForceGreet Topic input still
-# holds the 0 placeholder. Drained by patch_forcegreet_topics.
+#: Pack fid -> owning quest fid while its ForceGreet Topic input holds the 0 placeholder (patch_forcegreet_topics).
 _FORCEGREET_PENDING: dict = {}
+
+#: Pending force greets that open the GREETING pool (Hello) rather than their quest's own topic.
+_FORCEGREET_POOLED: set = set()
+
+
+def _queue_force_greet(pack_fid: int, rec: dict, ctx) -> None:
+    """Note the quest whose GREETING force-greet `pack_fid` opens, and whether it opens the pool instead."""
+    quest = ctx.greet_quest(pack_fid, get_str(rec, 'EditorID'), _condition_quest(rec))
+    _FORCEGREET_PENDING[pack_fid] = quest
+    if ctx.greet_pooled(pack_fid, quest):
+        _FORCEGREET_POOLED.add(pack_fid)
 
 
 # --- Hunt = Find at an actor BASE with several placements ------------------
@@ -1720,7 +1734,8 @@ def patch_forcegreet_topics(writer) -> int:
         if at < 0 or struct.unpack_from('<I', blob, at + 10)[0] != 0:
             continue
         quest = _FORCEGREET_PENDING[fid]
-        topic = (lead_topic_for(fid, quest) or GREET_TOPIC_BY_QUEST.get(quest)) if quest else 0
+        own = 0 if fid in _FORCEGREET_POOLED else GREET_TOPIC_BY_QUEST.get(quest)
+        topic = (lead_topic_for(fid, quest) or own) if quest else 0
         records[i] = blob[:at + 6] + struct.pack('<2I', *((0, topic) if topic else HELLO)) + blob[at + 14:]
         patched += 1
     return patched

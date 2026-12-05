@@ -19,6 +19,7 @@ from .arrest import force_greet_topic
 from .voice_gate import bind_recordings, info_voice_types
 from ..base.equivalents import (CUSTOM_VTYP_EDIDS, VOICE_TYPE_MAP,
                                 VTYP_EDID_BY_FID)
+from ..record_types.world_falloutnv import is_fallout_export
 from ..record_types.common import (get_formid, get_int, get_str,
                                    pack_record, pack_string_subrecord,
                                    pack_subrecord)
@@ -167,7 +168,7 @@ def _branch_is_linked(dial_rec, dial_fid, tclt_targets, bark_choice_targets,
     """
     fid24 = dial_fid & 0xFFFFFF
     never_added = (fid24 not in unlock_plan['gated']
-                   and fid24 not in unlock_plan.get('script_added', ()))
+                   and fid24 not in unlock_plan.get('listed', ()))
     forced = get_str(dial_rec, 'EditorID', '').lower() in FORCE_GREET_SLOTS
     return ((never_added and (forced or (dial_fid in tclt_targets
                                          and dial_fid not in bark_choice_targets)))
@@ -269,6 +270,7 @@ def _scan_bark_choice_links(dials, infos, offset, script_vars):
     list per revealer; any live revealer suffices.
 
     See: docs/commentary/tes5_import_dialogue.md#branches-views-topic-ownership
+    See: docs/commentary/tes5_import_dialogue.md#fallout-greeting-choices
     """
     bark_dial_fids = _bark_dial_fids(dials)
 
@@ -453,7 +455,7 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
     info_by_dial = _infos_by_topic(dials, infos)
     tclt_targets = collect_tclt_target_fids(by_type)
     bark_dial_fids, bark_choice_targets, bark_choice_gate = \
-        _scan_bark_choice_links(dials, infos, offset, script_vars)
+        _scan_bark_choice_links(dials, [] if is_fallout_export(by_type) else infos, offset, script_vars)
     unlock_plan = unlock_plan or {'gated': {}, 'info_reveals': {},
                                   'stage_reveals': {}}
     unlock_globals = unlock_globals or {}

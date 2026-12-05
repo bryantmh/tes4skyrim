@@ -1728,6 +1728,22 @@ makes the target reachable regardless of its added state, and once taken it stay
 known. Speaking a line of topic T already requires T unlocked, so self-reveals
 are meaningless and would only bloat the fragment count.
 
+### <a id="fallout-top-level-topics"></a>Fallout Top-level topics are listed by their own conditions
+
+Fallout 3 and New Vegas do not use Oblivion's AddTopic model for most topics: DIAL DATA has a second
+byte, Flags (xEdit `wbDefinitionsFO3.pas`: bit 0 Rumors, bit 1 Top-level), and a Top-level topic is in
+the menu whenever one of its lines' conditions passes. Fallout3.esm: 844 of 4,285 Type-0 topics and 2 of
+1,070 Conversation topics are Top-level. The exporter dropped the byte, so the import treated them as
+Oblivion topics: a Top-level topic that is also some line's choice (MegTownFatherChoice "I'm looking for
+my father ...") became a choice-only branch, and one in an AddTopic list got an unlock gate. Run
+fo3 r1: Jericho said his greeting and no Dialogue Menu opened, because he had no top-level topic at all.
+
+The exporter now writes `DATA.Flags` for a two-byte DIAL DATA (Oblivion's is one byte, so its export is
+unchanged). `is_authored_top_level` puts such a topic in the plan's `listed` set (with script AddTopic
+targets): never gated, never unreachable, always a top-level branch. Measured on Fallout3.esm: 0 FormIDs
+moved, 0 records added, 13 unlock globals gone, 677 DLBRs changed. In game (fo3 r3): Walter's menu now lists
+the Megaton topics ("What do you do around here?" ...), which it did not before.
+
 ### <a id="a-line-unlocks-at-its-start"></a>Unlocks stay in OnEnd (moving them to OnBegin was reverted)
 
 **REVERTED, 11-28.** The move below changed 5,809 INFO fragments. It broke the
@@ -2006,6 +2022,27 @@ player cannot answer).
 
 Choices into a zero-INFO topic are dropped as well. Those topics are never
 emitted (`EMPTY_DIAL_FIDS`) and Oblivion never showed them either.
+
+<a id="fallout-greeting-choices"></a>
+**Fallout greetings keep their choices.** A Fallout line's choices replace the topic list, as a Skyrim TCLT
+does (Moira Brown's first greeting lists only her three replies, in FO3 and converted). So a Fallout source
+promotes no greeting choice (`_scan_bark_choice_links` is given no INFOs): the choice stays a TCLT on the
+greeting and its topic a Normal branch. Promoted, a choice inherited the greeting's timing gate, which the
+greeting's own Begin script can close at once: Sarah Lyons's MQ01 greeting (000228A0, `GetStage MQ01 < 60`, Begin
+`setstage MQ01 60`) listed none of her three replies (headless fo3 r10-r13).
+
+That alone was not enough (r14: the TCLT was on her line, the menu still showed only her top-level topics).
+Skyrim rechecks the said line's own conditions when it lists the line's choices, and Sarah's Begin script had
+already made `GetStage MQ01 < 60` false. A scratch copy of the plugin with only that one condition loosened
+listed the replies (fo3 r16), so the write now waits for the line's End
+([own-gate writes](script_convert.md#own-gate-writes-wait-for-the-end)).
+
+Reverted: a Fallout greeting with choices also made the quest's Blocking lead topic for its force greets (as
+a Follow Up does), on the theory that a Hello line said by a force greet drops its choices. The theory was
+wrong. A Hello force greet keeps its choices: Amata's CG02 party greeting and Lucas Simms's MS11 welcome both
+list theirs. And the lead topic broke CG02. Amata's and Butch's force greets opened a conversation in which no
+line was ever spoken (fo3 v1/v3). The same plugin, with only their packages pointed back at the Hello topic,
+spoke them (v2). The code was removed.
 
 **A bark keeps a choice only into a topic with no top-level branch**
 (`_menu_topic_fids` in `groups.py`). A Skyrim TCLT *replaces* the topic list:

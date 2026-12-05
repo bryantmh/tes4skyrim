@@ -37,6 +37,7 @@ import os
 import struct
 
 from ..base.master_export import records_of, values_of
+from ..base.owned_records import FALLOUT_VTYP_BY_SOURCE
 from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
                      pack_formid_subrecord, pack_obnd)
 from ..base.text_reader import get_float, get_formid, get_int, get_str
@@ -536,16 +537,12 @@ def patch_creature_bptd(writer) -> int:
 
 
 def patch_creature_voices(writer) -> int:
-    """Point every converted creature's VTCK at its generated creature voice.
+    """Point every converted creature's VTCK at its generated creature voice; returns how many records changed.
 
-    Creature NPC_ records carry a 4-byte VTCK and the generated RACE an 8-byte
-    male+female pair; both were written with the humanoid fallback voice before
-    the creature VTYPs existed (build_creature_voice_types runs last so it
-    cannot disturb any other FormID). This rewrites those slots in the packed
-    bytes — the same placeholder-then-patch approach used for actor sounds and
-    ForceGreet topics.
-
-    Returns the number of records patched.
+    Creature NPC_ records and generated RACEs were written with the humanoid fallback voice before the creature
+    VTYPs existed (they are made last so no FormID moves). A creature already on its own FO3/FNV voice type
+    (the robobrain's RobotRoboBrain) keeps it: its dialogue is gated and voiced on that type.
+    See: docs/commentary/tes5_import_actors.md#fallout-creature-voices
     """
     if not _CREA_VOICE_MAP:
         return 0
@@ -563,6 +560,7 @@ def patch_creature_voices(writer) -> int:
         if voice:
             race_voice[race_fid] = voice
 
+    authored = set(FALLOUT_VTYP_BY_SOURCE.values())
     patched = 0
     for sig, table, size in (('NPC_', actor_voice, 4), ('RACE', race_voice, 8)):
         records = writer._top_groups.get(sig) or []
@@ -574,7 +572,8 @@ def patch_creature_voices(writer) -> int:
             if not voice:
                 continue
             at = blob.find(b'VTCK', 24)
-            if at < 0 or struct.unpack_from('<H', blob, at + 4)[0] != size:
+            if at < 0 or struct.unpack_from('<H', blob, at + 4)[0] != size or (
+                    sig == 'NPC_' and struct.unpack_from('<I', blob, at + 6)[0] in authored):
                 continue
             off = at + 6
             new = (struct.pack('<I', voice) if size == 4

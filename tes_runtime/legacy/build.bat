@@ -66,9 +66,9 @@ for %%D in (morrowind tes fallout common legacy) do del /q obj\%%D\*.obj 2>nul
 
 echo [build] compiling the shared part...
 pushd "%RT%\tes"
-cl %FLAGS% ^
+cl %FLAGS% /I"%RT%\tes" /I"%RT%\legacy" ^
    tes_part.cpp crime.cpp journal_objectives.cpp journal_log.cpp ^
-   crafting.cpp alchemy.cpp alchemy_hooks.cpp spin.cpp test_game.cpp anim_playing.cpp exit_hold.cpp movie.cpp ^
+   crafting.cpp alchemy.cpp alchemy_hooks.cpp spin.cpp test_game.cpp "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
    no_rumors.cpp item_icons.cpp /Fo:"%~dp0obj\tes\\"
 set ERR=%errorlevel%
 popd
@@ -80,7 +80,7 @@ if not "%ERR%"=="0" (
 echo [build] compiling the Fallout part...
 pushd "%RT%\fallout"
 cl %FLAGS% /I"%RT%\fallout" /I"%RT%\legacy" ^
-   fallout_part.cpp "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\held_collision.cpp" sever.cpp ^
+   fallout_part.cpp "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" sever.cpp ^
    terminal.cpp terminal_hack.cpp terminal_sound.cpp mines.cpp thrown.cpp beam.cpp pipboy.cpp ^
    /Fo:"%~dp0obj\fallout\\"
 set ERR=%errorlevel%
@@ -142,7 +142,8 @@ if errorlevel 1 (
 REM Its own step: one more file on the list above passes cmd's 8191-character line limit.
 echo [build] compiling radiation...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" /Fo:obj\morrowind\
+   "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
+   "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: radiation failed to compile
     exit /b 1

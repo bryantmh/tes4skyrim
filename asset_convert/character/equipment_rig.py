@@ -20,6 +20,7 @@ import numpy as np
 from asset_convert import paths
 from asset_convert.character.body_wrap import wrap_available, wrap_has_head
 from asset_convert.character.bow_rig import add_bow_rig
+from asset_convert.character.fist_weapon_falloutnv import fist_seat
 from asset_convert.character.held_light_morrowind import HELD_LIGHT_PRN, held_light_rotation
 from asset_convert.character.head_gear import (fit_prn_head_blocks,
                                                remap_bone_names)
@@ -32,7 +33,7 @@ from asset_convert.character.prn_skin import (BODY_PART_FALLBACK_PRN_BONE,
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                       collect_skin_info,
                                                       strip_body_skin_geometry)
-from asset_convert.character.wearable_plan import HELD_PRN, mesh_is_ammo, mesh_weapon_prn
+from asset_convert.character.wearable_plan import HELD_PRN, mesh_is_ammo, mesh_is_fist_weapon, mesh_weapon_prn
 from asset_convert.character.skin_retarget import (dominant_body_part,
                                                    regen_skin_partition,
                                                    retarget_skin_to_skyrim)
@@ -250,13 +251,15 @@ def _apply_shield_transform(fade):
 
     See: docs/commentary/asset_convert_armor.md#shield-attachment
     """
-    t = shield_attach_transform()
+    _set_transform(fade, shield_attach_transform())
+
+
+def _set_transform(fade, t):
+    """Write the 4x4 row-vector transform `t` onto the node; None leaves it alone."""
     if t is None:
         return
     _set_rotation(fade, t)
-    fade.translation.x = float(t[3, 0])
-    fade.translation.y = float(t[3, 1])
-    fade.translation.z = float(t[3, 2])
+    fade.translation.x, fade.translation.y, fade.translation.z = (float(v) for v in t[3, :3])
 
 
 def _apply_axe_flip(fade):
@@ -341,6 +344,8 @@ def convert_prn(root, fade, src_path):
         return
     remapped = _remap_prn(prn_val, os.path.basename(src_path))
     _seat_equipment(fade, prn_val, remapped, _prn_value(root) is None and prn_val == HELD_PRN)
+    if mesh_is_fist_weapon():
+        _set_transform(fade, fist_seat(src_path))
     _add_prn(fade, remapped)
 
 

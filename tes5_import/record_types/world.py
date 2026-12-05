@@ -504,6 +504,11 @@ def cell_water_height(rec: dict, wrld_rec: dict = None) -> float:
     return get_float(wrld_rec or {}, 'DNAM.DefaultWaterHeight', _TES4_DEFAULT_WATER_HEIGHT)
 
 
+def cell_water_type(rec: dict, world_water: dict) -> int:
+    """A cell's WATR: its own XCWT, else its worldspace's (`world_water`: {WRLD: WATR}); 0 for none."""
+    return get_formid(rec, 'XCWT.Water') or world_water.get(get_formid(rec, 'ParentWRLD'), 0)
+
+
 def build_wrld_mnam(rec: dict):
     """TES5 WRLD MNAM payload (28 bytes) from a TES4 WRLD record, or None.
 

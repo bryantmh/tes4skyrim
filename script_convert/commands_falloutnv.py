@@ -13,6 +13,8 @@ See: docs/commentary/script_convert.md#getfactionrelation-has-two-receivers
 from script_convert.constants import TALKING_LISTS_PROPERTY, safe_property_name, typed_already
 from script_convert.message_menus import authored_site
 from tes5_import.actors.karma_falloutnv import KARMA_GLOBAL
+from tes5_import.actors.radiation_falloutnv import EXPOSURE_GLOBAL
+from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.base.conditions_falloutnv import has_note_global
 
 
@@ -227,10 +229,22 @@ def get_has_note(ctx, call):
     return f'({note[1]}.GetValue() as Int)' if note else None
 
 
+def get_radiation_level(ctx, call):
+    """`[player.]GetRadiationLevel` -- the player's exposure, rads per second; None for another actor's.
+
+    See: docs/commentary/tes_runtime_radiation.md#scripts-and-conditions
+    """
+    if call.ref and call.ref.lower() not in PLAYER_TOKENS:
+        return None
+    ctx.sc.property_refs[EXPOSURE_GLOBAL] = 'GlobalVariable'
+    return f'{EXPOSURE_GLOBAL}.GetValue()'
+
+
 #: TES4 command name -> handler, merged into `commands.REGISTRY`.
 FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'addnote': add_note,
                     'gethasnote': get_has_note,
+                    'getradiationlevel': get_radiation_level,
                     'rewardkarma': reward_karma,
                     'showrecipemenu': show_recipe_menu,
                     'showmessage': show_message,

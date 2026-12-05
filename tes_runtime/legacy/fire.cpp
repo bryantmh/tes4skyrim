@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "addresses.h"
+#include "attack_loop.h"
 #include "engine.h"
 #include "guns.h"
 #include "hook.h"
@@ -320,6 +321,7 @@ bool OnShot(void* actor) {
     if (!gun) return false;
     void* round = FindRound(actor, *gun);
     if (!round) {
+        StopAttackLoop(actor);
         DryFire(actor, *gun);
         return true;
     }
@@ -348,6 +350,7 @@ void Press(void* actor, const Gun& gun) {
         return;
     }
     SetActorGraphInt(actor, "iGunAuto", gun.automatic ? 1 : 0);
+    if (gun.automatic) StartAttackLoop(actor, gun.form);
     SendToGraph(actor, *g_fireEvent);
     if (IsPlayer(actor)) ZoomNoteFiring(true);
 }
@@ -396,6 +399,7 @@ std::int64_t ActionHook(void* a, void* action, std::int64_t c, std::int64_t d) {
     if (std::strcmp(name, kFireReleaseAction) == 0) {
         Hold(actor, false);
         SetActorGraphInt(actor, "iGunAuto", 0);
+        StopAttackLoop(actor);
         return 0;
     }
     for (const char* dropped : kDroppedActions) {
@@ -502,7 +506,10 @@ int ProcessEventHook(int which, void* sink, void* evn, void* src) {
         if (tag == g_drawTag->ptr) OnDraw(actor);
         if (tag == g_reloadEndTag->ptr) OnReloadEnd(actor);
         if (tag == g_attachTag->ptr || tag == g_drawTag->ptr) ShowHeld(actor, true);
-        if (tag == g_attackEndTag->ptr) Hold(actor, false);
+        if (tag == g_attackEndTag->ptr) {
+            Hold(actor, false);
+            StopAttackLoop(actor);
+        }
         if (IsPlayer(actor) && (tag == g_fireEndTag->ptr || tag == g_attackEndTag->ptr ||
                                 tag == g_reloadEndTag->ptr)) {
             ZoomNoteFiring(false);

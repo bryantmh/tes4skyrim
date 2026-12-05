@@ -1,0 +1,164 @@
+# MQ05 The Waters of Life. MQ04 200 runs `SetStage MQ05 10` ("Go to the Rivet City Science Lab"). The player goes
+# ahead to the lab (ScienceLabMarker 0001F00E); Dad (MQDadRef 00019D09) follows on MQ05DadToScienceLabMarker-
+# PlayerAlreadyThere and plays his scene with Doctor Li (MQ05DadLiStage10, which counts MQ05.DadLiConv up to 17).
+# Then his greeting "We need to get back to Project Purity." (00019F93: stage 10, DadLiConv 17) -> "All right.
+# Let's get going." (MQ05TravelPPComing: 20, "Join the scientists at Project Purity").
+case mq05_rivet_city
+bye if open
+until 600 GetStage MQ05 >= 10
+player.moveto ScienceLabMarker
+until 7200 MQ05.DadLiConv >= 17
+talk MQDadRef
+hear 600 MQDadRef We need to get back to Project Purity
+ask All right. Let's get going.
+until 600 GetStage MQ05 >= 20
+bye if open
+end
+
+# Project Purity. With fewer than 14 of the facility's mutants dead (MQ03.bodyCount), Dad waits outside with the
+# scientists (MQ05ScientistExteriorWaitMarker 00072A0B; MQ05Script moves them to MQ05ScientistCatchUpMarker once the
+# player is near) and asks the player to clear it: "We can't accomplish anything until we can get inside ..."
+# (00098F35: Dad within 1000 of the marker, bodyCount < 14, stage 20; sets 25) -> "No problem. I'll make sure it's
+# safe."
+case mq05_purity_arrival
+bye if open
+until 600 GetStage MQ05 >= 20
+player.moveto MQ05ScientistExteriorWaitMarker
+until 7200 MQDadRef.GetDistance MQ05ScientistExteriorWaitMarker < 1000
+talk MQDadRef
+hear 600 MQDadRef We can't accomplish anything
+ask No problem. I'll make sure it's safe.
+until 600 GetStage MQ05 >= 25
+bye if open
+end
+
+# Clearing the facility: its 14 super mutants (MQ03Mutant01-14, MQ03purityMutantsSCRIPT: each death adds 1 to
+# MQ03.bodyCount) stand in PPurity01 (2), PPurity02 (6) and PPurity03 (6). The player fights through each room; `kill`
+# stands in for the player's shots, in the room the player is in. At 14, MQ05Script sets 26 ("Tell Dad it's safe").
+case mq05_clear_purity
+bye if open
+player.moveto MQ03Mutant01
+wait 60
+run
+MQ03Mutant01.kill
+MQ03Mutant02.kill
+player.moveto MQ03Mutant03
+wait 60
+run
+MQ03Mutant03.kill
+MQ03Mutant04.kill
+MQ03Mutant05.kill
+MQ03Mutant06.kill
+MQ03Mutant07.kill
+MQ03Mutant08.kill
+player.moveto MQ03Mutant09
+wait 60
+run
+MQ03Mutant09.kill
+MQ03Mutant10.kill
+MQ03Mutant11.kill
+MQ03Mutant12.kill
+MQ03Mutant13.kill
+MQ03Mutant14.kill
+until 1200 MQ03.bodyCount >= 14
+until 600 GetStage MQ05 >= 26
+end
+
+# Back outside, Dad asks "Are you all right? Is it safe in there?" (00098F34: stage >= 25, the player out of the
+# facility) -> "Everything in there is dead." (00098F32: 27, the scientists go in).
+case mq05_all_clear
+bye if open
+player.moveto MQ05ScientistExteriorWaitMarker
+wait 60
+talk MQDadRef
+hear 600 MQDadRef Is it safe in there?
+ask Everything in there is dead.
+until 600 GetStage MQ05 >= 27
+bye if open
+end
+
+# Inside, at the control room (MQ05ControlRoomMarker 0001ECC0): "What do we need to do right now?" (0001A003) ->
+# "Okay. Where do I need to go?" (0001A160: 30, "Turn on the Flood Control Pump Power").
+case mq05_where_to
+bye if open
+until 600 GetStage MQ05 >= 27
+player.moveto MQ05ControlRoomMarker
+until 7200 MQDadRef.GetDistance MQ05ControlRoomMarker < 1500
+talk MQDadRef
+ask What do we need to do right now?
+ask Okay. Where do I need to go?
+until 600 GetStage MQ05 >= 30
+bye if open
+end
+
+# The flood control pumps (MQ05FloodControlPumpRef, MQ05FloodControlPumpScript: at 30 it starts the spray and has the
+# pump intercom MQ05IntercomPumpRef greet the player): Dad's "Great work on the pumps. Hurry back and I'll give you
+# the fuses you'll need." (0001E859: 40).
+case mq05_pumps
+bye if open
+until 600 GetStage MQ05 >= 30
+player.moveto MQ05FloodControlPumpRef
+wait 60
+activate MQ05FloodControlPumpRef
+hear 1800 any Great work on the pumps
+until 600 GetStage MQ05 >= 40
+bye if open
+end
+
+# Back in the control room Dad hands over the fuses: "So the pumps are working, and some of the doors are opened."
+# (0001A162: 50, three MQ05Fuse).
+case mq05_fuses
+bye if open
+player.moveto MQ05ControlRoomMarker
+wait 60
+talk MQDadRef
+hear 600 MQDadRef So the pumps are working
+until 600 GetStage MQ05 >= 50
+expect player.GetItemCount MQ05Fuse >= 1
+bye if open
+end
+
+# The fuse box (MQ05FuseBoxRef, MQ05FuseBoxScript: at 50 with a fuse it takes them and has MQ05IntercomFuseRef greet):
+# "With the fuses in place, you should be able to access the mainframe." (0001FC67: 60).
+case mq05_fusebox
+bye if open
+player.moveto MQ05FuseBoxRef
+wait 60
+activate MQ05FuseBoxRef
+hear 1800 any With the fuses in place
+until 600 GetStage MQ05 >= 60
+bye if open
+end
+
+# The mainframe (MQ05MainframeControlPanelRef, MQ05MainframeControlScript: at 60 it boots and its intercom greets):
+# "Well, you've done it. ... Use the intercom so I can tell you where to go next." (0001FC66: 65).
+case mq05_mainframe
+bye if open
+player.moveto MQ05MainframeControlPanelRef
+wait 60
+activate MQ05MainframeControlPanelRef
+hear 1800 any Well, you've done it
+until 600 GetStage MQ05 >= 65
+bye if open
+end
+
+# The intercom (MQ05Intercom1, MQ05IntercomScript: answers between 30 and 75): Dad sends the player to the intake
+# pipe, "Get to the museum level and use the intercom there." (0001FC65: 70, "Drain the intake pipes").
+case mq05_intercom
+bye if open
+player.moveto MQ05Intercom1
+wait 60
+activate MQ05Intercom1
+until 900 GetStage MQ05 >= 70
+bye if open
+end
+
+# The intake pipe's control panel (MQ05PipeControlPanelRef, MQ05PipeControlScript: at 70 it cycles the pipe, locks the
+# way back and arms MQ05EnclaveSceneDummyREF, whose MQ05EnclaveSceneSCRIPT sets 75 -- the Enclave arrive).
+case mq05_intake
+bye if open
+player.moveto MQ05PipeControlPanelRef
+wait 60
+activate MQ05PipeControlPanelRef
+until 1800 GetStage MQ05 >= 75
+end

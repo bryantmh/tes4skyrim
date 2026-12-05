@@ -302,6 +302,21 @@ def test_script_var_map_covers_every_scriptable_base():
     assert vars_by_ref[0x301] == {2: 'totemHeld'}
 
 
+def test_script_var_map_covers_a_fallout_terminal():
+    """A Fallout terminal's ref resolves: Vault 112's failsafe item tests its own ProgramInfo (GetScriptVariable)."""
+    by_type = {
+        'SCPT': [{'FormID': '00000100', 'VariableCount': '1',
+                  'Variable[0].Index': '2', 'Variable[0].Name': 'ProgramInfo'}],
+        'TERM': [{'FormID': '00000200', 'SCRI': '00000100'}],
+        'TACT': [{'FormID': '00000201', 'SCRI': '00000100'}],
+        'REFR': [{'FormID': '00000300', 'NAME': '00000200'},
+                 {'FormID': '00000301', 'NAME': '00000201'}],
+    }
+    vars_by_ref = build_script_var_map(by_type)
+    assert vars_by_ref[0x300] == {2: 'ProgramInfo'}
+    assert vars_by_ref[0x301] == {2: 'ProgramInfo'}
+
+
 def test_alias_location_uses_reference_alias_type_8():
     """A quest package's location alias must be PLDT type 8 'Alias (reference)'.
 
@@ -740,6 +755,29 @@ def test_a_force_greet_no_quest_decides_opens_hello(monkeypatch):
     undecided, decided = writer._top_groups['PACK']
     assert struct.unpack_from('<2I', undecided, 30) == HELLO
     assert struct.unpack_from('<2I', decided, 30) == (0, 0x01000C00)
+
+
+def test_a_force_greet_outranked_by_another_greeting_quest_opens_the_pool(monkeypatch):
+    """Harkness (FO3): his greet is gated on DialogueRivetCity (25), and MQ03 (60) owns his gangplank greeting.
+
+    See: docs/commentary/tes5_import_package.md#a-force-greet-opens-the-greeting-pool
+    """
+    from types import SimpleNamespace
+    from tes5_import.dialogue import converter as dialogue
+    from tes5_import.dialogue.force_greets import HELLO
+    from tes5_import.packages import converter
+    from tes5_import.packages.greet_topic import GreetTopics
+    topics = GreetTopics.__new__(GreetTopics)
+    topics.lines = {0x156AA: [(0x1D572, []), (0x14E89, [])]}
+    topics.base_of, topics.priority = {}, {0x1D572: 25, 0x14E89: 60}
+    assert topics.outranked(0x1D572, [0x156AA]) and not topics.outranked(0x14E89, [0x156AA])
+    blob = (b'PACK' + struct.pack('<4I', 14, 0, 0x01000A01, 0) + b'\0' * 4 + b'PDTO' + struct.pack('<H2I', 8, 0, 0))
+    writer = SimpleNamespace(_top_groups={'PACK': [blob]})
+    monkeypatch.setattr(converter, '_FORCEGREET_PENDING', {0x01000A01: 0x0101D572})
+    monkeypatch.setattr(converter, '_FORCEGREET_POOLED', {0x01000A01})
+    monkeypatch.setattr(dialogue, 'GREET_TOPIC_BY_QUEST', {0x0101D572: 0x01000C00})
+    assert converter.patch_forcegreet_topics(writer) == 1
+    assert struct.unpack_from('<2I', writer._top_groups['PACK'][0], 30) == HELLO
 
 
 def test_a_force_greet_that_can_fire_again_rests_after_its_greeting():

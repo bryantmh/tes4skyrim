@@ -1,0 +1,53 @@
+# MQ02 Galaxy News Radio. Three Dog's "You've got yourself a deal." (mq01_three_dog) sets 10 ("Find the Museum of
+# Technology"). MQ02QuestScript sets 20 ("Retrieve the Virgo II Communications Dish") when the player comes within
+# 400 of MQ02MuseumMarker (0002393B, MuseumTech01NEW).
+case mq02_museum
+bye if open
+player.moveto MQ02MuseumMarker
+until 900 GetStage MQ02 >= 20
+end
+
+# The Virgo II lander (MQ02DishRef 0004D189, MuseumTech02NEW). Activating it shows MQ02DishMessage; its first button
+# (MQ02VirgoIIDishScript: GetButtonPressed == 0) disables the dish, gives MQ02VirgoIIDish and sets 30 ("Find the
+# Washington Monument").
+case mq02_dish
+player.moveto MQ02DishRef
+wait 60
+activate MQ02DishRef
+button 0
+until 600 GetStage MQ02 >= 30
+expect player.GetItemCount MQ02VirgoIIDish == 1
+end
+
+# The Washington Monument. MQ02QuestScript sets 40 ("Repair the damaged radio relay") once the player is in
+# WashingtonMonument01. At the top, the relay (MQ02RelayWithoutDish 0002864C) shows MQ02RelayBeforeMessage; its first
+# button (MQ02RelayBeforeScript) takes the dish, plays the relay's animation, gives 200 karma and sets 50 ("Return
+# to the Galaxy News Radio station and speak with Three Dog").
+case mq02_relay
+console coc WashingtonMonument01
+until 900 GetStage MQ02 >= 40
+player.moveto MQ02RelayWithoutDish
+wait 60
+activate MQ02RelayWithoutDish
+button 0
+until 600 GetStage MQ02 >= 50
+expect player.GetItemCount MQ02VirgoIIDish == 0
+until 600 GetGlobalValue GNRDishDone == 1
+end
+
+# Back at GNR. Three Dog's return greeting "Hey, all right! The Hero of the Wasteland returns!" (00024469) ->
+# "Thanks, Three Dog. I was just glad to help with the Good Fight." (000BC712) -> "Well, yeah! Where's my Dad gone?"
+# -> "Then Rivet City is where I'm headed. Goodbye, Three Dog." (0002445C: AddNote MQ02LiPhotoNote, SetStage MQ02 200,
+# which completes the quest and starts MQ03).
+case mq02_three_dog
+bye if open
+player.moveto ThreeDogRef
+wait 60
+talk ThreeDogRef
+hear 900 ThreeDogRef Hero of the Wasteland
+ask Thanks, Three Dog.
+ask Well, yeah! Where's my Dad gone?
+ask Then Rivet City is where I'm headed.
+until 900 GetStage MQ02 >= 200
+bye if open
+end

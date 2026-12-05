@@ -2340,7 +2340,7 @@ class TestServiceConversion:
                              'INFO': [greet_info, rumor_info]},
                             writer, npc_to_vtyp={},
                             unlock_plan={'gated': {}, 'info_reveals': {},
-                                         'stage_reveals': {}, 'script_added': {0xD7}})
+                                         'stage_reveals': {}, 'listed': {0xD7}})
         dial_group = b''.join(writer._top_groups.get('DIAL', []))
         greet_rec = self._find_record(dial_group, b'INFO', 0x000617C3)
         assert greet_rec is not None, 'greeting INFO missing'
@@ -2439,6 +2439,40 @@ class TestServiceConversion:
                  for c in self._subrecords(resp).get('CTDA', [])]
         assert 58 in funcs, \
             'response topic must inherit the greeting GetStage(58) timing gate'
+
+    def test_fallout_greeting_keeps_its_choices(self):
+        """A Fallout greeting's choices replace the topic list as a Skyrim TCLT does, so they stay a TCLT and the
+        reply is a Normal branch with no inherited gate (Sarah Lyons, FO3 MQ01: her own Begin script closed it)."""
+        from tes5_import.dialogue.groups import build_dialog_groups
+        from tes5_import.base.text_reader import set_formid_index_offset
+        set_formid_index_offset(0)
+        writer = PluginWriter(masters=['Skyrim.esm'])
+        line = {'Signature': 'INFO', 'RecordFlags': '0', 'DATA.Flags': '0', 'QSTI.Quest': '00014E87',
+                'ResponseCount': '1', 'Response[0].EmotionType': '0', 'Response[0].EmotionValue': '50',
+                'Response[0].ResponseNumber': '1'}
+        greet = dict(line, FormID='000228A0', ParentDIAL='000000C8', ConditionCount='1', ChoiceCount='1',
+                     **{'Response[0].ResponseText': "You don't belong here.", 'Choice[0]': '000A6D41',
+                        'Condition[0].Raw': '80000000000070423a000000874e01000000000000000000',
+                        'ResultScript': 'setstage MQ01 60'})
+        reply = dict(line, FormID='000A6D43', ParentDIAL='000A6D41', **{'Response[0].ResponseText': 'A rock?'})
+        by_type = {'QUST': [{'Signature': 'QUST', 'FormID': '00014E87', 'EditorID': 'MQ01', 'DATA.Flags': '1',
+                             'DATA.Priority': '30', 'StageCount': '0'}],
+                   'DIAL': [{'Signature': 'DIAL', 'FormID': '000000C8', 'EditorID': 'GREETING', 'FULL': 'GREETING',
+                             'DATA.Type': '0', 'QuestCount': '1', 'Quest[0]': '00014E87'},
+                            {'Signature': 'DIAL', 'FormID': '000A6D41', 'EditorID': 'MQ01SarahTalk01',
+                             'FULL': 'Thanks for the assist.', 'DATA.Type': '0', 'DATA.Flags': '0',
+                             'QuestCount': '1', 'Quest[0]': '00014E87'}],
+                   'INFO': [greet, reply], 'TERM': [{'Signature': 'TERM', 'FormID': '00000001'}]}
+        build_dialog_groups(by_type, writer, npc_to_vtyp={})
+        dial_group = b''.join(writer._top_groups.get('DIAL', []))
+        tclts = {struct.unpack('<I', d[:4])[0]
+                 for d in self._subrecords(self._find_record(dial_group, b'INFO', 0x000228A0)).get('TCLT', [])}
+        assert tclts == {0x000A6D41}
+        branch = self._find_record(b''.join(writer._top_groups.get('DLBR', [])), b'DLBR', None, snam=0x000A6D41)
+        assert struct.unpack('<I', self._subrecords(branch)['DNAM'][0][:4])[0] == 0
+        funcs = [struct.unpack_from('<H', c, 8)[0]
+                 for c in self._subrecords(self._find_record(dial_group, b'INFO', 0x000A6D43)).get('CTDA', [])]
+        assert 58 not in funcs
 
     def test_bark_prose_mention_does_not_ungate_topic(self):
         """A gated topic whose FULL name merely appears in a GREETING's prose

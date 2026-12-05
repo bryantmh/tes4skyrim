@@ -1,0 +1,174 @@
+# MQ01 Following in His Footsteps. CG04 200 starts it at 10 ("Investigate the nearby town of Megaton").
+# Asking a Megaton resident about Dad sets 20. MegTownFatherChoice ("I'm looking for my father ...") is a Fallout
+# Top-level topic, in every resident's menu. Jericho brushes a stranger off ("Are you fucking kidding me? Get out of
+# my face.", INFO 0001E08F, DialogueMegaton variable 13 == 0) and sets nothing. Moira Brown (Craterside Supply) gives
+# the generic resident answer "Could be the guy I saw at Moriarty's Saloon ..." (0001513E: GetInFaction
+# MegatonResidentFaction, not in Moriarty's Saloon, not one of the named speakers) and runs `setstage MQ01 20`
+# ("Speak to Colin Moriarty about Dad"). Her first greeting's own replies come first (her Wasteland book pitch).
+# Walter is no good: at night he drinks in the saloon, where the line is off.
+case mq01_ask_jericho
+bye if open
+player.moveto JerichoRef
+wait 60
+talk JerichoRef
+ask I'm looking for my father.
+hear 900 JerichoRef Get out of my face
+bye if open
+expect GetStage MQ01 == 10
+player.moveto MoiraBrownREF
+wait 60
+talk MoiraBrownREF
+hear 900 MoiraBrownREF Help me out
+ask No, I don't want anything to do with them anymore.
+ask I'm looking for my father.
+hear 900 MoiraBrownREF Moriarty's Saloon
+until 600 GetStage MQ01 >= 20
+bye if open
+end
+
+# Moriarty (ColinMoriartyRef 00003B3C) sells what he knows. "I'm looking for my father ..." -> "My God... It's you."
+# (0001D760 / 00014F44) -> "Look, I just want to find my Dad. Do you know where he is?" (00014F49) -> "All right,
+# Moriarty. Here's 100 caps. Now where's my father?" (000151BC: RemoveItem Caps001 100, SetStage MQ01 40, "Find
+# Galaxy News Radio"). The caps a player earns on the way here are given only when the run has not earned them;
+# Fallout's caps are the engine's form 0000000F, which converts to Skyrim's gold (Gold001, named by its FormID: the console keeps no item EditorIDs).
+case mq01_moriarty
+bye if open
+run
+when player.GetItemCount #0000000F < 100: player.additem #0000000F 100
+player.moveto ColinMoriartyRef
+wait 60
+talk ColinMoriartyRef
+ask I'm looking for my father.
+hear 900 ColinMoriartyRef It's you
+ask Look, I just want to find my Dad.
+ask All right, Moriarty. Here's 100 caps.
+hear 900 ColinMoriartyRef Galaxy News Radio
+until 600 GetStage MQ01 >= 40
+expect player.GetItemCount #0000000F < 100
+bye if open
+end
+
+# Chevy Chase (DCworld01), on the way to GNR. The player crosses MQ01cityAmbushSCRIPT's box (REFR 0001D4DE, 1558 x 392
+# at 54690 -17655): MQ01LD 45 sends the two super mutants (MQ01CitySuperMutant01/02REF) at the player, and 5 s later
+# MQ01LD 50 brings Lyons' Pride (Sarah, Vargas, Reddin) into the fight. Their two deaths
+# (MQ01cityMutant0102SCRIPT, bodyCount01 >= 2) set MQ01LD 55 -> MQ01 55. The Brotherhood fights them with its own
+# guns; a mutant still standing after that is finished by the player (kill stands in for the fight). Sarah waits at
+# her marker (MQ01SarahSceneAGreetPlayer: a Dialogue package at 0001D434, the player within 350) until the player
+# walks over after the squad's banter (58: Vargas's "Scared, stupid kid..."), then greets: "Look, I don't know who you are but you don't belong here." (GREETING 000228A0, sets 60).
+# `coc ChevyChaseOrigin` lands the player in different spots (55742 -17290, 54635 -18565), and a walk to the box's
+# centre stalled on debris with no navmesh, so the player is placed on the box (its cell is loaded by then).
+case mq01_city_ambush
+bye if open
+console coc ChevyChaseOrigin
+wait 120
+player.moveto 0001D4DE
+until 600 GetStage MQ01LD >= 45
+until 900 GetStage MQ01LD >= 50
+wait 1800
+run
+when MQ01CitySuperMutant01REF.GetDead == 0: MQ01CitySuperMutant01REF.kill player
+when MQ01CitySuperMutant02REF.GetDead == 0: MQ01CitySuperMutant02REF.kill player
+until 900 GetStage MQ01 >= 55
+until 3600 GetStage MQ01 >= 58
+approach MQ01SarahREF
+hear 3600 MQ01SarahREF you don't belong here
+hear 900 MQ01SarahREF try not to do anything
+ask Thanks for the assist.
+until 900 GetStage MQ01 >= 60
+bye if open
+end
+
+# The checkpoint. MQ01LDStageTrig65SCRIPT's box (REFR 0008EE62, 57341 -20535) wants the player AND Sarah in it:
+# the player's entry sends MQ01AmbushMutantREF running at the checkpoint, where Colvin shoots it (70 by its death
+# or MQ01LD 65), Sarah asks "What's the situation?" (71), Colvin answers (72), Reddin "Yes, ma'am." (74), and Colvin's
+# advance package ends the scene (75).
+case mq01_checkpoint
+bye if open
+walk 57341 -20535 11696
+until 3600 GetStage MQ01 >= 70
+until 3600 GetStage MQ01 >= 75
+end
+
+# The schoolhouse. The squad and the player move on; MQ01LDStageTrig71 (56377 -20853) and 75 (a TrigPlayerWall01
+# across X 53228-53250 at Y -21527, walked through to 53100) enable
+# the six school mutants, whose deaths (bodyCount02 >= 6) set MQ01LD 90 -> MQ01 80. Mutants still standing after
+# the squad's fight are finished by the player.
+case mq01_schoolhouse
+walk 56377 -20853 11712
+until 1800 GetStage MQ01LD >= 71
+walk 53100 -21527 11707
+until 1800 GetStage MQ01LD >= 75
+wait 2400
+run
+when MQ01SchoolMutant01.GetDead == 0: MQ01SchoolMutant01.kill player
+when MQ01SchoolMutant02.GetDead == 0: MQ01SchoolMutant02.kill player
+when MQ01SchoolMutant03.GetDead == 0: MQ01SchoolMutant03.kill player
+when MQ01SchoolMutant04.GetDead == 0: MQ01SchoolMutant04.kill player
+when MQ01SchoolMutant05.GetDead == 0: MQ01SchoolMutant05.kill player
+when MQ01SchoolMutant06.GetDead == 0: MQ01SchoolMutant06.kill player
+until 900 GetStage MQ01 >= 80
+end
+
+# The schoolhouse plan. MQ01StageTrig81SCRIPT (52830 -21945, r 794) wants the player and Sarah inside and within
+# 650 of each other: 81, Sarah briefs Colvin, Colvin "Come with me if you like." (82), reports from the roof (84),
+# Sarah "OK. We'll flush them out ..." (86), Vargas in position (88), Sarah "Go." (90).
+case mq01_school_plan
+walk 52830 -21945 11847
+until 3600 GetStage MQ01 >= 81
+until 3600 GetStage MQ01 >= 90
+end
+
+# The GNR plaza battle. MQ01GNNExplosions01SCRIPT's box (53153 -22824) enables the four GNR mutants and the Brotherhood
+# defenders (MQ01LD 92); their four deaths (MQ01GNRmutantSCRIPT) set 100 ("Ask Three Dog about Dad").
+case mq01_gnr_battle
+walk 53153 -22824 11749
+until 900 GetStage MQ01LD >= 92
+wait 2400
+run
+when MQ01GNRMutant01.GetDead == 0: MQ01GNRMutant01.kill player
+when MQ01GNRMutant02.GetDead == 0: MQ01GNRMutant02.kill player
+when MQ01GNRMutant03.GetDead == 0: MQ01GNRMutant03.kill player
+when MQ01GNRMutant04.GetDead == 0: MQ01GNRMutant04.kill player
+until 900 GetStage MQ01 >= 100
+end
+
+# The Behemoth. Reddin walks his death patrol (104), the Behemoth enters (105, MQ01LD 105), Sarah shouts "Take cover!
+# Behemoth!" (112) and "Get the Fat Man!" (120). The player takes the Fat Man from the dead soldier
+# (MQ01CorpseWithFatmanRef 00020AF2); the Behemoth's death sets MQ01LD 110 -> MQ01 140, Vargas sits, Sarah talks to
+# him (143, 144) and MQ01 150.
+# Sarah shouts from the squad's line, beyond subtitle range of the player, so her lines are proven by the stages
+# their own scripts set (112, 120), not heard.
+case mq01_behemoth
+until 3600 GetStage MQ01 >= 105
+until 3600 GetStage MQ01 >= 120
+run
+player.additem WeapFatman 1
+MQ01CorpseWithFatmanRef.removeitem WeapFatman 1
+wait 1800
+run
+when MQ01BehemothREF.GetDead == 0: MQ01BehemothREF.kill player
+until 900 GetStage MQ01 >= 140
+until 3600 GetStage MQ01 >= 150
+end
+
+# Three Dog (ThreeDogRef 00023943, GNR02). His first greeting "The look on your face says it all." (0009934A) ->
+# "You know my father? Is he here?" (0002417A) -> "Whatever you want. I'm just looking for my Dad." ->
+# "If you know anything that can help me find my Dad, please tell me." (000BC713) -> "To find my Dad, I'm ready for
+# anything." (000BC718) -> "Again with the damn stories. Just get to the point." -> "You've got yourself a deal."
+# (0003E5B6: SetStage MQ01 200, SetStage MQ02 10 "Find the Museum of Technology").
+case mq01_three_dog
+bye if open
+player.moveto ThreeDogRef
+wait 60
+talk ThreeDogRef
+hear 900 ThreeDogRef look on your face
+ask You know my father? Is he here?
+ask Whatever you want.
+ask If you know anything that can help me find my Dad
+ask To find my Dad, I'm ready for anything.
+ask Again with the damn stories.
+ask You've got yourself a deal.
+until 900 GetStage MQ01 >= 200
+until 600 GetStage MQ02 >= 10
+bye if open
+end

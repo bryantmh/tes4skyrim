@@ -65,6 +65,7 @@ from .actors.misc_stats import create_misc_stat_globals
 from .actors import npc_face_morrowind
 from .actors.karma_falloutnv import create_karma_records
 from .actors.radiation_falloutnv import create_radiation_records
+from .actors.water_source_falloutnv import attach_water_sources
 from .actors.stat_factions import create_stat_factions
 from .record_types.recipe_falloutnv import create_recipe_benches, create_recipes
 from .record_types.note_falloutnv import create_note_records
@@ -1332,6 +1333,8 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     _scpt_master_export = _prescan_script_plans(by_type, ctx, st.xref,
                                                 st.fid_to_edid, export_dir,
                                                 _step_done)
+    if is_fallout_export(by_type):
+        attach_water_sources(by_type, getattr(ctx, 'master_export', None))
     _prescan_magic_effects(by_type, ctx, writer, st.xref, st.fid_to_edid,
                            _scpt_master_export, _step_done, export_dir)
     _prescan_vendor_trainer(by_type, ctx, writer, export_dir,

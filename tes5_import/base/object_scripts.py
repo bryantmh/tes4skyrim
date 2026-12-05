@@ -182,6 +182,12 @@ def attach_scripts_to_record(record_fid: int, scris) -> int:
     return n
 
 
+def add_object_script(record_fid: int, script: str, object_props: dict) -> None:
+    """Adds `script` to the record's script list; run after build_object_script_plan."""
+    existing = _OBJECT_VMAD.get(record_fid, b'')[6:]
+    _OBJECT_VMAD[record_fid] = pack_subrecord('VMAD', append_vmad_object_script(existing, script, object_props))
+
+
 def get_quest_script(record_fid: int):
     """(script_name, props) for a QUST's converted TES4 quest script, or None."""
     return _QUEST_SCRIPT.get(record_fid)

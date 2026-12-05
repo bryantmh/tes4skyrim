@@ -39,7 +39,7 @@ from asset_convert.game_paths import current_namespace
 from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
                      pack_subrecord)
-from ..record_types.world import cell_water_height
+from ..record_types.world import cell_water_height, cell_water_type
 
 def lava_mesh_rel() -> str:
     """The generated lava plane, under the ACTIVE game namespace."""
@@ -158,11 +158,7 @@ class LavaPlanner:
         """True when the cell's water, its own or its worldspace's, is lava."""
         if not self.enabled:
             return False
-        own = get_formid(cell_rec, 'XCWT.Water')
-        if own:
-            return own in self.lava_fids
-        world = get_formid(cell_rec, 'ParentWRLD')
-        return self._world_water.get(world) in self.lava_fids
+        return cell_water_type(cell_rec, self._world_water) in self.lava_fids
 
     def refr_for(self, cell_rec: dict):
         """The lava REFR bytes for this cell, or None when it has no lava.

@@ -2195,6 +2195,11 @@ class TestAnimAndPackage:
                                          'ObjectReference')
         assert 'DoorRef.GetAnimationVariableBool("TES4IsAnimPlaying")' in result
 
+    def test_isanimplaying_names_its_group(self, converter):
+        """Fallout's group argument asks about that sequence only, not the mesh's looping idle."""
+        result = conv_line(converter, 'if ( IsAnimPlaying backward == 0 )', 'ObjectReference')
+        assert 'GetAnimationVariableBool("TES4IsAnimPlayingbackward")' in result
+
     def test_getiscurrentpackage(self, xref_magic):
         conv = ScriptConverter(xref_magic)
         result = conv_line(conv, 'if GetIsCurrentPackage TestWanderPkg',
@@ -5574,6 +5579,28 @@ class TestQuestStartDoesNotClobberSeededWrites:
         assert split_choice_writes(['  Foo()', stage], tested) == ([], ['  Foo()', stage])
         other = '  TES4_MQ11Script.TES4SetStage(MQ11 as TES4_MQ11Script, 30)'
         assert split_choice_writes([other], tested) == ([], [other])
+
+    def test_a_begin_write_of_its_own_gate_waits_for_the_end(self):
+        """Sarah (FO3 MQ01): the greeting, gated GetStage MQ01 < 60, sets 60 in its Begin script and offers three
+        replies; Skyrim rechecks the line's conditions when it lists them, so the set waits for the End.
+
+        See: docs/commentary/script_convert.md#own-gate-writes-wait-for-the-end
+        """
+        from script_convert.conversation_sequence import order_writes
+        gate = struct.pack('<BxxxfHxxII', 0x80, 60.0, 58, 0x14E87, 0).hex()
+        greeting = {'FormID': '000228A0', 'ParentDIAL': '000000C8', 'Choice[0]': '000A6D41',
+                    'Condition[0].Raw': gate}
+        stage = '  TES4_MQ01Script.TES4SetStage(MQ01 as TES4_MQ01Script, 60)'
+        names = {0x14E87: 'MQ01'}
+        assert order_writes([stage], ['  Foo()'], set(), greeting, {}, names) == ([], [stage, '  Foo()'])
+        assert order_writes([stage], [], {'stage:mq01'}, greeting, {}, names) == ([stage], [])
+        plain = {k: v for k, v in greeting.items() if k != 'Choice[0]'}
+        assert order_writes([stage], [], set(), plain, {}, names) == ([stage], [])
+        open_gate = dict(greeting, **{'Condition[0].Raw': struct.pack('<BxxxfHxxII', 0x80, 40.0, 58, 0x14E87, 0).hex()})
+        early = '  TES4_MQ01Script.TES4SetStage(MQ01 as TES4_MQ01Script, 36)'
+        assert order_writes([early], [], set(), open_gate, {}, names) == ([early], []), 'a write leaving it open stays'
+        done = dict(greeting, **{'Condition[0].Raw': struct.pack('<BxxxfHxxII', 0, 0.0, 59, 0x14E87, 60).hex()})
+        assert order_writes([stage], [], set(), done, {}, names) == ([], [stage])
 
     def test_object_script_has_no_restart(self, converter):
         """Only a quest script is restarted, so only it carries TES4Start."""

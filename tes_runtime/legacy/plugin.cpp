@@ -217,7 +217,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
         Log("part: %s", part->name);
         part->load(start);
     }
-    mw::StartRadiation();
+    mw::StartRadiation(start.messaging);
     return true;
 }
 

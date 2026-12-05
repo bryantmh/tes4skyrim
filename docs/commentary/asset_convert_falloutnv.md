@@ -385,7 +385,29 @@ FO3 collision layers match Skyrim's numbering below 29 and are renumbered from
 
 Three FO3/FNV behaviours differ from Oblivion's and were each producing an
 in-game symptom. The source game is latched once per NIF from the header
-(`user_version_2 == 34`) before the Skyrim version is stamped over it.
+(`fallout_header`: 20.2.0.7 with BSVER at most 34) before the Skyrim version is stamped over it.
+
+<a id="addon-model-roots"></a>**An ADDN model's root is a BSMasterParticleSystem** (`addon_roots_falloutnv.py`).
+All 89 vanilla ADDN models have that root. FO3's FireSmall01 (index 1, `Effects\ExplosionFireSmall01.NIF`,
+FNV the same) is a BSFadeNode. The engine treats an attached add-on's root as a master particle system and
+writes the add-on index past the end of the smaller node. That put 20001 (0x4e21) into the low dword of the
+next heap object's vtable: a Museum of Technology sconce or rubble pile (MuseumTech02NEW, whose Virgo II lander
+`vehicles\rocketship.nif` carries AddOnNodes 0-2). The game crashed on the next visit to that 3D (fo3 r20 on
+leaving for the Washington Monument; r24 while loading a save inside the museum). A/B on loose copies of the
+lander: indices 0-2 (vanilla add-ons) and 30000-30002 (no add-on) pass, and the converted 20000-20002 crash.
+Such a model now gets a BSMasterParticleSystem root over its own (which becomes a NiNode) with vanilla's
+values: 20 emitters, flags 14, and every NiParticleSystem listed. The ADDN records name the models.
+
+<a id="early-bsver-meshes"></a>**Early meshes carry a lower BSVER.** 10,961 of FO3's 10,989 `.nif`
+files say BSVER 34, but 28 are older: the 18 `triggers\` meshes (`trigplayerwall01`, `trigactorbox01`,
+`spelltarget`... BSVER 21), 8 `interface\` meshes (14), `terminalinterfacer01` (26) and an Oblivion-format
+`collisionboxstatic` (20.0.0.4); FNV ships the same 28. nif.xml gives the Fallout variants of `HavokMaterial`
+and `HavokFilter` to every 20.2.0.7 file with BSVER ≤ 34, but our PyFFI patch gated them on `== 34`, so a
+BSVER-21 file read neither variant and every Havok shape after it landed 4 bytes early. A trigger's
+`bhkBoxShape` came out as (−431602080, 29.66, 1.64) instead of (29.66, 1.64, 20.09). Times 7 that is the
+wall's OBND, 207 × 11 × 140 half-extents. So `MQ01LDstageTrig75`, a mesh trigger with no XPRM, never fired
+(FO3 MQ01, headless run fo3 r18: the player walked through it at stage 71). The gates now follow nif.xml:
+Oblivion is anything before 20.2.0.7, and Fallout is 20.2.0.7 with BSVER ≤ 34.
 
 ### <a id="root-rotation-ignored"></a>Root rotation is ignored, as in Skyrim
 
@@ -750,7 +772,9 @@ every loop-clip length; then the loop clip at the class' loop speed (the gun's r
 shot per pass, repeating while `iGunAuto` is 1 and the magazine lasts; then the spin clip from `Loop` to its
 end, which opens the next pull's window and ends the shot (`TES4GunFireEnd`). The wind-up spaces its shots
 by the loop clip's length, not the gun's rate (5 a second for the flamer against its 8), since the graph is
-per class.
+per class. The wind clips play at authored speed, not `weaponSpeedMult`: an automatic's WEAP speed is its
+shots per second (`gun_speed`), so once the heavy guns converted as guns the flamer's one-second wind-up
+ran in an eighth of one. Every automatic spin gun in both games authors `AnimAttackMult` 1.0.
 
 <a id="reload-on-the-window"></a>**The empty-magazine check sits on the
 re-attack window too.** The reload transition was only on
@@ -1102,6 +1126,45 @@ manager before starting the next (`sequence::StopAll`); a stopped sequence leave
 last set them. The attack machine's standing lower body is the class' aim pose, whose clip raised its own
 part event every loop; with the stop in place that froze the reload's round mid-way (frame 41 of 91,
 probe), so that pose raises none (`pose_gen(parts=False)`).
+
+<a id="euler-keys"></a>**XYZ Euler keys turn the way the FNV decomp turns them.** A KF track may key its
+rotation as three float curves (`rotation_type` 4) instead of quaternions: 171 of the 437 first-person and
+698 of the 2,055 third-person FNV clips do, on gun parts (hammers, levers, cylinders, `##PLRHarness`) and
+on `Bip01 Rotate`, `Weapon`, `HeadAnims` and the pauldrons. Gamebryo builds the matrix in
+`NiMatrix3::FromEulerAnglesXYZ` (X·Y·Z, each axis `[[1,0,0],[0,c,s],[0,-s,c]]`, the transpose of the
+right-handed one) and turns it into a quaternion with `NiQuaternion::FromRotationMatrix` (x = (m21 − m12)/4w).
+`kf_decode` wrote the conjugate, so every Euler-keyed part turned the wrong way: the plasma rifle's harness
+swings −90° about X to drop its microfusion cell under the gun, and ours swung +90°, carrying the cell up
+into the left hand (live: the harness local rotation read back `[[1,0,0],[0,0,1],[0,-1,0]]`, the
+decomp's matrix transposed). `euler_xyz_to_quat` now follows the decomp, matched to 1e-6 against the
+matrix path for random angles. It applies only to a file whose header says FO3/FNV (`is_fallout_nif`, the
+Bethesda stream version 34); Oblivion and Morrowind keep the old sign until their own engines are read.
+
+The flip exposed a retarget collision: the skin map hangs `Bip01 L/RPauldron` on `NPC L/R Clavicle`, and
+the retarget keeps the last source mapped to a target, so the pauldron track had been driving the clavicle in
+every third-person clip. With the true pauldron rotation the left wrist landed 20 units off in `1hpreloada`
+and `2hraimis`. The gun rig maps the pauldrons onto Skyrim's own `NPC L/R Pauldron` (`ANIM_BONE_MAP`); the
+skin map is unchanged.
+
+## <a id="fist-weapons"></a>Hand-to-hand weapons: worn on the fist
+
+**Code:** `asset_convert/character/fist_weapon_falloutnv.py`, `wearable_plan.build_fist_weapons`,
+`equipment_rig.convert_prn`, `tes5_import/record_types/equipment_falloutnv.py` (`refine_anim_type`).
+
+FNV's hand-to-hand weapons (anim type 0: power fist, ballistic fist, boxing gloves, zap and displacer gloves)
+hang a rigid mesh on the `Weapon` bone, and every hand-to-hand clip moves that bone onto the fist: `h2haim`,
+`h2hequip` and `h2hattack3_a` all key it at (29.29, 0, −6.5) from the right hand, unrotated, against its rest
+of (6.17, 1.99, 0.76) and a near-90° turn. The one-handed melee aim keeps it at its rest (`1hmaim`
+(6.96, 2.26, 1.43)), which is why only the fists were wrong. The exporter wrote anim type 0 as TES4 blade, so
+the importer made every fist a OneHandSword: held in the grip like a sword, in the sword stance. A fist is now
+Skyrim's HandToHand (the mapping table above always said so), and its mesh root takes `h2haim`'s `Weapon`
+pose retargeted onto Skyrim's hand exactly as a gun clip carries `Weapon` (`retarget_gun_clip`, verbatim
+bone), times the inverse of Skyrim's own `WEAPON` rest. Measured on the power fist's shell: its centroid sits
+10.4 units from the hand bone and 2.8 from the middle knuckle, against New Vegas's 10.4 and 3.6 (live on the
+test instance before this, 5.4 and 7.9). A first seat taken relative to FNV's own `Weapon` rest, the frame the
+other FNV melee meshes ride in, left the shell 5 units back over the palm: that rest and Skyrim's `WEAPON`
+differ on the hand. A mesh counts only when every WEAP using it is hand-to-hand (`dlc04shovel.nif` is also the
+two-handed `WeapShovel`).
 
 ## <a id="dismemberment"></a>Limb dismemberment at runtime
 

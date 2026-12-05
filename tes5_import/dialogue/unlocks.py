@@ -51,6 +51,16 @@ _RE_ADDTOPIC = re.compile(r'\baddtopic[\s,]+(\w+)', re.IGNORECASE)
 
 #: EditorID prefix of the per-INFO said-once completion globals (see _said_once_reveals).
 SAID_ONCE_PREFIX = 'TES4SaidOnce_'
+#: Fallout DIAL DATA flags bit: the topic is in the menu whenever its conditions pass.
+TOP_LEVEL_FLAG = 2
+
+
+def is_authored_top_level(dial: dict) -> bool:
+    """True for a Fallout topic flagged Top-level (Oblivion's DIAL has no flags byte).
+
+    See: docs/commentary/tes5_import_dialogue.md#fallout-top-level-topics
+    """
+    return bool(int(dial.get('DATA.Flags', 0) or 0) & TOP_LEVEL_FLAG)
 
 
 def _low24(fid_str: str) -> int:
@@ -203,14 +213,14 @@ def _build_gate_set(explicit_targets: set, dial_by_fid24: dict,
                     should_skip_dial, classify_topic) -> dict:
     """{topic fid24 -> global name} for every gateable explicit target.
 
-    Skipped and bark topics are excluded.
+    Skipped, bark and authored Top-level topics are excluded.
 
     See: docs/commentary/tes5_import_dialogue.md#addtopic-unlock-gates
     """
     gated, taken = {}, set()
     for fid24 in sorted(explicit_targets):
         d = dial_by_fid24.get(fid24)
-        if d is None or should_skip_dial(d):
+        if d is None or should_skip_dial(d) or is_authored_top_level(d):
             continue
         if _is_bark_topic(d, classify_topic):
             continue
@@ -490,9 +500,10 @@ def build_unlock_plan(by_type: dict, own_index: int = 0) -> dict:
 
     gated {topic: global}; info_reveals {info: sorted globals, said-once
     ones and Goodbye topics included}; stage_reveals {(quest_edid_lower, stage): sorted
-    globals}; script_added {topic} (visible, never gated); unreachable
-    {topic} (never listed; own_index = first own raw index); said_once
-    {info: global} (see _said_once_reveals). Keys are low-24 FormIDs.
+    globals}; listed {topic} (visible, never gated: a script's AddTopic
+    target or an authored Top-level topic); unreachable {topic} (never
+    listed; own_index = first own raw index); said_once {info: global}
+    (see _said_once_reveals). Keys are low-24 FormIDs.
     """
     from .converter import should_skip_dial, classify_topic
     from .quest import quest_stage_fragments
@@ -505,7 +516,8 @@ def build_unlock_plan(by_type: dict, own_index: int = 0) -> dict:
     stage_targets, stage_addtopics = _quest_stage_addtopics(qusts,
                                                             edid_to_fid24)
     explicit |= stage_targets
-    script_added = _scpt_addtopics(by_type.get('SCPT', []), edid_to_fid24)
+    listed = _scpt_addtopics(by_type.get('SCPT', []), edid_to_fid24) | {
+        fid24 for fid24, d in dial_by_fid24.items() if is_authored_top_level(d)}
 
     gated = _build_gate_set(explicit, dial_by_fid24, should_skip_dial,
                             classify_topic)
@@ -524,14 +536,14 @@ def build_unlock_plan(by_type: dict, own_index: int = 0) -> dict:
                                          info_reveals, quest_stage_fragments)
     gated = _drop_orphan_gates(gated, info_reveals, stage_reveals)
     unreachable = _unreachable_topics(
-        by_type.get('DIAL', []), explicit | script_added | _choice_targets(infos),
+        by_type.get('DIAL', []), explicit | listed | _choice_targets(infos),
         infos, own_index, classify_topic)
     said_once = _said_once_reveals(infos, dial_by_fid24, should_skip_dial,
                                    classify_topic)
     return {'gated': gated,
             'info_reveals': _merge_said_once(_merge_said_once(info_reveals, said_once),
                                              goodbye_fallbacks(infos, dial_by_fid24)),
-            'stage_reveals': stage_reveals, 'script_added': script_added,
+            'stage_reveals': stage_reveals, 'listed': listed,
             'unreachable': unreachable,
             'said_once': {f: said_once_global(f) for f, gs in said_once.items()
                           if said_once_global(f) in gs}}

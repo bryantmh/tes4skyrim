@@ -1255,6 +1255,22 @@ from the wheel on `MQ05BaurusOpenSewerDoor` with AI procedure -1 for 3600 ticks 
 never started. One console `evp` with it current started it at once (27c measured the same). A re-check made
 inside the end is the one that leaves it unstarted. Headless only, not confirmed in game.
 
+## A force greet opens the GREETING pool when another quest outranks its own
+<a id="a-force-greet-opens-the-greeting-pool"></a>
+
+**Code:** `packages/greet_topic.py` `GreetTopics.outranked`, `packages/aliases.py` `PackagePlan.greet_pooled`,
+`packages/converter.py` `patch_forcegreet_topics`.
+
+A TES4 or Fallout force greet that names GREETING speaks from every quest's GREETING lines, the highest-priority
+quest's passing line first. Skyrim's ForceGreet takes one topic, so the import gives it the quest its conditions
+name (or the quest its speakers' lines point to). That quest's own topic only holds that quest's lines. FO3
+MQ03: Harkness's gangplank greet `HarknessGreetPlayer` is gated on `DialogueRivetCity.SafeEntry == 0`, so it opened
+DialogueRivetCity's greeting (priority 25), "Is there a problem?". It should have opened MQ03's (priority 60) "Hold it
+right there." with "I'm looking for a Doctor Li." (headless fo3 r27). When a quest owning the speaker's GREETING
+lines outranks the chosen quest, the force greet opens the Hello subtype instead, which pools every quest's
+GREETING lines as the engine did ([Haskill's fix](../audits/oblivion_quest_runs.md)). A Fallout lead topic still
+wins ([fallout follow-ups](tes5_import_dialogue.md#fallout-follow-ups)).
+
 ## A force greet rests after its greeting
 <a id="a-force-greet-rests-after-its-greeting"></a>
 

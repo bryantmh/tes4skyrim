@@ -1,7 +1,8 @@
 ScriptName TES4_RadiationEffect extends ActiveMagicEffect Hidden
 {A FO3/FNV effect on Rad Level or Rad Resistance. On the player it moves Value
-(TES4Rads or TES4RadResist) by its magnitude times Sign: once, or every second
-of its duration for a non-Recover effect that lasts. A Recover effect gives its
+(TES4Rads or TES4RadResist) by its magnitude times Sign: at once, then each
+further second of its duration (the importer makes every one last at least a
+second, so the magnitude is still readable). A Recover effect moves it once and gives its
 change back when it ends; a Resisted one is scaled down by the player's rad
 resistance, capped at MaxResistance. LegacyRuntime keeps TES4Rads at 0 or more.
 See docs/commentary/tes_runtime_radiation.md#effects}
@@ -14,6 +15,7 @@ Bool Property Resisted = False Auto
 Float Property MaxResistance = 85.0 Auto
 
 Float applied = 0.0
+Int ticks = 0
 
 Float Function Amount()
   Float amount = GetMagnitude() * Sign
@@ -33,18 +35,26 @@ Event OnEffectStart(Actor akTarget, Actor akCaster)
   If akTarget != Game.GetPlayer()
     Return
   EndIf
-  If Recover || GetDuration() <= 0.0
+  If Recover
     applied = Amount()
     Value.Mod(applied)
   Else
-    RegisterForSingleUpdate(1.0)
+    ticks = GetDuration() as Int
+    Tick()
   EndIf
 EndEvent
 
 Event OnUpdate()
-  Value.Mod(Amount())
-  RegisterForSingleUpdate(1.0)
+  Tick()
 EndEvent
+
+Function Tick()
+  Value.Mod(Amount())
+  ticks -= 1
+  If ticks > 0
+    RegisterForSingleUpdate(1.0)
+  EndIf
+EndFunction
 
 Event OnEffectFinish(Actor akTarget, Actor akCaster)
   If Recover && applied != 0.0

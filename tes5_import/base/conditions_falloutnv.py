@@ -10,7 +10,7 @@ See: docs/commentary/tes5_import_conditions.md#fallout-ctda
 
 import struct
 
-from ..actors.radiation_falloutnv import radiation_global
+from ..actors.radiation_falloutnv import exposure_global, radiation_global
 from ..generated.ctda_fnv_remap import FNV_FUNC_ABSENT, FNV_FUNC_REMAP
 from ..record_types.world_falloutnv import is_fallout_source
 
@@ -80,12 +80,19 @@ def note_flag(note_fid: int) -> int:
     return _NOTE_FLAGS.get(note_fid, 0)
 
 
+#: FO3/FNV GetRadiationLevel, and the index it carries past the remap (outside Skyrim's 16-bit range).
+_FALLOUT_GET_RADIATION_LEVEL, GET_RADIATION_LEVEL = 503, 0x10000 + 503
+
+
 def fallout_global(func_idx: int, param1: int, note_fid: int, reads_av: bool) -> int:
-    """The global a GetHasNote or Rad Level / Rad Resistance read becomes, whoever the subject is, or 0.
+    """The global a GetHasNote, GetRadiationLevel or Rad Level / Rad Resistance read becomes, whoever the
+    subject is, or 0.
     See: docs/commentary/tes_runtime_radiation.md#scripts-and-conditions
     """
     if func_idx == GET_HAS_NOTE:
         return note_flag(note_fid)
+    if func_idx == GET_RADIATION_LEVEL:
+        return exposure_global()
     return radiation_global(param1) if reads_av and is_fallout_source() else 0
 
 
@@ -125,6 +132,8 @@ def authors_voice_type(rec: dict) -> bool:
 
 def fallout_function(func_idx: int) -> 'int | None':
     """The Skyrim index for a Fallout condition function, or None if it has none."""
+    if func_idx == _FALLOUT_GET_RADIATION_LEVEL:
+        return GET_RADIATION_LEVEL if exposure_global() else None
     if func_idx in FNV_FUNC_ABSENT and func_idx != _GET_DISPOSITION:
         return None
     return FNV_FUNC_REMAP.get(func_idx, func_idx)

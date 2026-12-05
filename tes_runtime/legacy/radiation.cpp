@@ -14,7 +14,9 @@
 #include "engine.h"
 #include "json.h"
 #include "log.h"
+#include "radiation_burst.h"
 #include "radiation_meter.h"
+#include "radiation_water.h"
 #include "script_tables.h"
 
 namespace tesruntime::mw {
@@ -58,7 +60,7 @@ struct Marker {
 };
 
 struct Config {
-    std::vector<FormRef> rads, resist;
+    std::vector<FormRef> rads, resist, exposure;
     std::vector<Stage> stages;
     std::vector<Marker> markers;
     std::map<std::string, std::string> texts;
@@ -73,8 +75,9 @@ std::int32_t g_geiger = 0;
 // What the tick hands the UI task: max health without temporary modifiers (GetActorValuePercentage's
 // divisor, so Survival's cold cut is not in it) and the stage's cut. Written on the game thread.
 float g_maxHealth = 0.0f, g_radPenalty = 0.0f;
-// Survival's own penalty percent, as its last call to the HUD's setter gave it. UI thread.
-double g_survival = 0.0;
+// Survival's own penalty percent, as its last call to the HUD's setter gave it, and the percent
+// this last put on the meter. UI thread.
+double g_survival = 0.0, g_shown = -1.0;
 
 FormRef Form(const Json& entry) {
     FormRef ref;
@@ -89,6 +92,8 @@ void Visit(const std::string& name, const Json& doc) {
     const bool first = g_config.rads.empty();
     g_config.rads.push_back(Form(doc["rads"]));
     g_config.resist.push_back(Form(doc["resist"]));
+    if (doc["exposure"].isObject()) g_config.exposure.push_back(Form(doc["exposure"]));
+    AddRadiationWater(doc["water"], Form);
     for (const Json& m : doc["markers"].items()) {
         g_config.markers.push_back({Form(m), static_cast<float>(m["level"].asNumber()),
                                     static_cast<float>(m["radius"].asNumber())});
@@ -131,8 +136,9 @@ float SumOf(const std::vector<FormRef>& globals) {
     return sum;
 }
 
-// The strongest placed source reaching the player, resistance applied.
-float Exposure() {
+// The strongest placed source or explosion's burst reaching the player over `step` seconds,
+// resistance applied.
+float Exposure(float step) {
     float player[6] = {};
     if (!Hooks().refPose || !Hooks().loadedRef || !Hooks().refPose(0x14, player)) return 0.0f;
     float best = 0.0f;
@@ -144,6 +150,7 @@ float Exposure() {
                                   (at[2] - player[2]) * (at[2] - player[2]));
         best = std::max(best, SourceExposure(m.level, m.radius, d));
     }
+    best = std::max(best, BurstExposure(player, step));
     return best * ResistanceMultiplier(SumOf(g_config.resist), g_config.maxResist);
 }
 
@@ -223,6 +230,7 @@ double Wanted(double survival) {
 void SetPenalty(void* view, double percent, double instant) {
     const double args[2] = {percent, instant};
     if (!MovieInvokeMethod(view, kHudObject, kPenaltyKept, args, 2)) return;
+    g_shown = percent;
     const bool ours = std::fabs(percent - g_survival) >= 0.01;
     if (instant != 0.0 && ours) MovieInvokeMethod(view, kHealthMeter, kPenaltyTarget, args, 1);
     static double s_logged = -1.0;
@@ -247,7 +255,9 @@ public:
 ColdPenaltySetter g_setter;
 
 // Keeps the health bar's penalty on the stage's cut and Survival's together. When the setter goes in,
-// the penalty already on the meter is Survival's: nothing else wrote it yet. UI time.
+// the penalty already on the meter is Survival's: nothing else wrote it yet. A value on the meter that
+// is not the one this wrote came from something that set the meter directly, and is Survival's too.
+// UI time.
 void Penalty() {
     void* view = nullptr;
     if (!EngineMenuObject(kHudMenu, &view) || !view) return;
@@ -260,7 +270,9 @@ void Penalty() {
         g_survival = readable ? shown : 0.0;
         Log("radiation: the HUD's cold penalty setter now adds the stage's cut (Survival at %.1f%%)", g_survival);
     }
-    if (readable && std::fabs(shown - Wanted(g_survival)) >= 0.01) SetPenalty(view, Wanted(g_survival), 1.0);
+    if (!readable || std::fabs(shown - Wanted(g_survival)) < 0.01) return;
+    if (g_shown >= 0.0 && std::fabs(shown - g_shown) >= 0.01) g_survival = shown;
+    SetPenalty(view, Wanted(g_survival), 1.0);
 }
 
 void Tick() {
@@ -273,9 +285,14 @@ void Tick() {
         ForEachSidecar("radiation.json", Visit);
     }
     if (g_config.rads.empty() || (Hooks().gamePaused && Hooks().gamePaused())) return;
-    const float exposure = Exposure();
+    const float sources = Exposure(step);
+    const float water = WaterRadiation() * ResistanceMultiplier(SumOf(g_config.resist), g_config.maxResist);
+    const float exposure = sources + water;
+    for (const FormRef& g : g_config.exposure) {
+        if (float* slot = Hooks().globalSlot(g.plugin, g.formId)) *slot = exposure;
+    }
     float rads = 0.0f;
-    const float gained = RadsGained(exposure, g_config.accumulation, g_config.decay, step);
+    const float gained = RadsGained(sources, g_config.accumulation, g_config.decay, step) + water * step;
     const float change = Settle(gained, &rads) + gained;
     UpdateStage(rads);
     Geiger(exposure > 0.0f);
@@ -290,8 +307,9 @@ void Tick() {
 
 }  // namespace
 
-void StartRadiation() {
+void StartRadiation(SKSEMessagingInterface* messaging) {
     if (!StartMainThreadTick(kTickMs, Tick)) Log("radiation: no task interface, radiation is off");
+    if (!InstallRadiationBursts(messaging)) Log("radiation: no mod events, explosions leave no radiation");
 }
 
 }  // namespace tesruntime::mw

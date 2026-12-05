@@ -30,6 +30,7 @@ from pathlib import Path
 from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, head_slots,
                                                         hidden_skin, part_slots, sided_slot)
 from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, uses_weight_slider
+from asset_convert.havok.gun_vocabulary_falloutnv import HAND_TO_HAND_TYPE
 
 
 def _worn_models(rec: dict) -> list:
@@ -199,6 +200,9 @@ BIPED_FLAGS_KEY = '*biped_flags*'
 #: Weapon Prn sub-map key; norm_model_path can never emit it either.
 WEAPON_PRN_KEY = '*weapon_prn*'
 
+#: Fist-weapon sub-map key: a FO3/FNV hand-to-hand weapon's mesh -> True.
+FIST_WEAPON_KEY = '*fist_weapon*'
+
 #: Skin-fill sub-map key: a Morrowind worn mesh -> the body partitions its ARMA hides.
 SKIN_FILL_KEY = '*skin_fill*'
 
@@ -209,7 +213,7 @@ SIDED_SLOT_KEY = '*sided_slot*'
 SOURCE_HEAD_KEY = '*source_head*'
 
 #: Sub-maps a base's plan merges into instead of replacing.
-_NESTED_KEYS = (BIPED_FLAGS_KEY, WEAPON_PRN_KEY, SKIN_FILL_KEY, SIDED_SLOT_KEY)
+_NESTED_KEYS = (BIPED_FLAGS_KEY, WEAPON_PRN_KEY, FIST_WEAPON_KEY, SKIN_FILL_KEY, SIDED_SLOT_KEY)
 
 
 def biped_flags_for(plan: dict, src_path, meshes_root) -> int:
@@ -243,6 +247,21 @@ def body_parts_for_flags(biped_flags: int) -> list:
         if biped_flags & (1 << bit) and bp not in out:
             out.append(bp)
     return out
+
+
+def build_fist_weapons(export_dir) -> dict:
+    """Mesh-relative NIF path -> True when every WEAP using it has the FO3/FNV hand-to-hand anim type.
+
+    See: docs/commentary/asset_convert_falloutnv.md#fist-weapons
+    """
+    fist = {}
+    for rec in iter_records(Path(export_dir) / 'WEAP.txt'):
+        model = rec.get('Model.MODL', '').strip()
+        if model:
+            key = norm_model_path(model)
+            is_fist = rec.get('DNAM.FalloutAnimType', '').strip() == str(HAND_TO_HAND_TYPE)
+            fist[key] = fist.get(key, True) and is_fist
+    return {k: True for k, v in fist.items() if v}
 
 
 def build_weapon_prns(export_dir) -> dict:
@@ -357,6 +376,7 @@ def build_plan(export_dir, _seen=None) -> dict:
     # per entry rather than replacing the map wholesale.
     plan.setdefault(BIPED_FLAGS_KEY, {}).update(build_biped_flags(export_dir))
     plan.setdefault(WEAPON_PRN_KEY, {}).update(build_weapon_prns(export_dir))
+    plan.setdefault(FIST_WEAPON_KEY, {}).update(build_fist_weapons(export_dir))
     plan.setdefault(SKIN_FILL_KEY, {}).update(build_skin_fill(export_dir))
     plan.setdefault(SIDED_SLOT_KEY, {}).update(build_sided_slots(export_dir))
     return plan
@@ -375,7 +395,7 @@ def variants_for(plan: dict, src_path, meshes_root) -> int:
     return plan.get(norm_model_path(rel), BASE)
 
 
-_LATCH = [0, None, None, None, {}]
+_LATCH = [0, None, None, None, {}, False]
 
 
 def latch_variants(plan: dict, src_path, meshes_root):
@@ -385,6 +405,7 @@ def latch_variants(plan: dict, src_path, meshes_root):
     _LATCH[2] = _sub_map_entry(plan, SKIN_FILL_KEY, src_path, meshes_root, None)
     _LATCH[3] = _sub_map_entry(plan, SIDED_SLOT_KEY, src_path, meshes_root, None)
     _LATCH[4] = (plan or {}).get(SOURCE_HEAD_KEY, {})
+    _LATCH[5] = _sub_map_entry(plan, FIST_WEAPON_KEY, src_path, meshes_root, False)
 
 
 def _sub_map_entry(plan, key: str, src_path, meshes_root, default):
@@ -423,6 +444,11 @@ def weapon_prn_for(plan: dict, src_path, meshes_root):
 def mesh_weapon_prn():
     """The Prn the plugin's WEAP record gives the NIF being converted, or None."""
     return _LATCH[1]
+
+
+def mesh_is_fist_weapon() -> bool:
+    """True if the NIF being converted is a FO3/FNV hand-to-hand weapon's model."""
+    return bool(_LATCH[5])
 
 
 def mesh_is_female(src_path) -> bool:

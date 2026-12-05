@@ -102,6 +102,7 @@ from asset_convert.nif.wearable_variants import output_root, write_weight_varian
 from asset_convert.havok.hkx_animobject import (VANILLA_AUTOPLAY_BGED,
                                                 generate_animobject_project)
 from asset_convert.nif.addon_nodes_falloutnv import remap_addon_nodes
+from asset_convert.nif.addon_roots_falloutnv import wrap_addon_root
 from asset_convert.nif.gun_parts_falloutnv import add_gun_part_sequences
 from asset_convert.nif.particles import (convert_particle_system,
                                         skyrimize_billboard,
@@ -1403,6 +1404,7 @@ def _run_post_passes(data, stats, result, src_path, dst_path, textures_only):
     _build_height_maps(stats, dst_path)
     if is_fallout_source():
         stats['addon_nodes'] = remap_addon_nodes(data)
+        stats['addon_root'] = wrap_addon_root(data, src_path)
     if not textures_only:
         parts = add_gun_part_sequences(data, src_path) if is_fallout_source() else []
         if parts:

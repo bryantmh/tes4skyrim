@@ -28,6 +28,8 @@ from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from pyffi.formats.nif import NifFormat
 
+from asset_convert.collision.collision_falloutnv import FALLOUT_USER_VERSION_2
+
 SENTINEL = -3.0e38          # NIF "no static value" marker (-FLT_MAX)
 SPLINE_DEGREE = 3
 DEFAULT_FPS = 30.0
@@ -207,8 +209,9 @@ def _lerp_channel(key_times: np.ndarray, key_vals: np.ndarray,
     return out
 
 
-def _sample_transform_data(interp, times: np.ndarray):
-    """Sample a NiTransformInterpolator's NiTransformData at the given times.
+def _sample_transform_data(interp, times: np.ndarray, fallout: bool = False):
+    """Sample a NiTransformInterpolator's NiTransformData at the given times; `fallout` reads XYZ Euler keys
+    the way FO3/FNV's Gamebryo does (`euler_xyz_to_quat`).
 
     Keys are interpolated linearly (quadratic tangents ignored — negligible at
     30 fps sampling density). Quaternions use lerp+normalize with hemisphere
@@ -218,27 +221,7 @@ def _sample_transform_data(interp, times: np.ndarray):
     trans = rots = scales = None
 
     if td is not None:
-        # rotations: quaternion keys or XYZ euler channels
-        if td.rotation_type == 4:
-            xyz = td.xyz_rotations
-            comps = []
-            ok = True
-            for axis in range(3):
-                kg = xyz[axis]
-                if kg.num_keys == 0:
-                    comps.append(None)
-                    continue
-                kt = np.array([k.time for k in kg.keys], dtype=np.float64)
-                kv = np.array([k.value for k in kg.keys], dtype=np.float64)
-                comps.append(np.interp(times, kt, kv))
-            if ok:
-                e = [c if c is not None else np.zeros(len(times)) for c in comps]
-                rots = _euler_xyz_to_quat(e[0], e[1], e[2])
-        elif td.num_rotation_keys > 0:
-            kt = np.array([k.time for k in td.quaternion_keys], dtype=np.float64)
-            kv = np.array([[k.value.w, k.value.x, k.value.y, k.value.z]
-                           for k in td.quaternion_keys], dtype=np.float64)
-            rots = _normalize_quats(_lerp_channel(kt, _hemisphere_align(kv), times))
+        rots = sample_key_rotations(td, times, fallout)
 
         if td.translations.num_keys > 0:
             kt = np.array([k.time for k in td.translations.keys], dtype=np.float64)
@@ -270,6 +253,22 @@ def _sample_transform_data(interp, times: np.ndarray):
             scales = np.full(len(times), s)
 
     return trans, rots, scales
+
+
+def sample_key_rotations(td, times: np.ndarray, fallout: bool):
+    """A NiTransformData's rotation keys sampled at `times` (w,x,y,z rows), or None without keys."""
+    if td.rotation_type == 4:
+        axes = [np.interp(times, [k.time for k in g.keys], [k.value for k in g.keys]) if g.num_keys
+                else np.zeros(len(times)) for g in td.xyz_rotations]
+        rots = euler_xyz_to_quat(*axes)
+        if not fallout:
+            rots[:, 1:] *= -1.0
+        return rots
+    if td.num_rotation_keys == 0:
+        return None
+    kt = np.array([k.time for k in td.quaternion_keys], dtype=np.float64)
+    kv = np.array([[k.value.w, k.value.x, k.value.y, k.value.z] for k in td.quaternion_keys], dtype=np.float64)
+    return _normalize_quats(_lerp_channel(kt, _hemisphere_align(kv), times))
 
 
 def _static_bspline_pose(interp, times: np.ndarray):
@@ -390,17 +389,20 @@ def _matrix_to_quat(m: np.ndarray) -> np.ndarray:
     return q
 
 
-def _euler_xyz_to_quat(rx, ry, rz) -> np.ndarray:
-    """Vectorized XYZ-order euler → quaternion (w,x,y,z), Gamebryo convention
-    (R = Rz @ Ry @ Rx applied to row vectors, i.e. X then Y then Z)."""
+def euler_xyz_to_quat(rx, ry, rz) -> np.ndarray:
+    """Vectorized XYZ Euler keys → quaternion (w,x,y,z) as Gamebryo builds it: `NiMatrix3::FromEulerAnglesXYZ`
+    (X·Y·Z, each axis matrix the transpose of the right-handed one) then `NiQuaternion::FromRotationMatrix`.
+
+    See: docs/commentary/asset_convert_falloutnv.md#euler-keys
+    """
     hx, hy, hz = rx * 0.5, ry * 0.5, rz * 0.5
     cx, sx = np.cos(hx), np.sin(hx)
     cy, sy = np.cos(hy), np.sin(hy)
     cz, sz = np.cos(hz), np.sin(hz)
     w = cx * cy * cz + sx * sy * sz
-    x = sx * cy * cz - cx * sy * sz
-    y = cx * sy * cz + sx * cy * sz
-    z = cx * cy * sz - sx * sy * cz
+    x = cx * sy * sz - sx * cy * cz
+    y = -(cx * sy * cz + sx * cy * sz)
+    z = sx * sy * cz - cx * cy * sz
     return np.stack([w, x, y, z], axis=1)
 
 
@@ -496,19 +498,25 @@ def decode_kf(kf_path: str, fps: float = DEFAULT_FPS) -> list:
     for root in data.roots:
         if not isinstance(root, NifFormat.NiControllerSequence):
             continue
-        clips.append(_decode_sequence(root, fps))
+        clips.append(_decode_sequence(root, fps, is_fallout_nif(data)))
     return clips
+
+
+def is_fallout_nif(data) -> bool:
+    """True when NIF/KF `data` was authored for FO3/FNV (its Bethesda stream version)."""
+    return int(getattr(data, 'user_version_2', 0)) == FALLOUT_USER_VERSION_2
 
 
 def decode_sequences(data, fps: float = DEFAULT_FPS) -> list:
     """Decode every NiControllerSequence of already-read NIF data, one
     DecodedClip each: a .kf's roots, or the sequences a NIF embeds under its
     NiControllerManager (an animated door's Open and Close, a lamp's Idle)."""
-    return [_decode_sequence(block, fps) for block in data.blocks
+    return [_decode_sequence(block, fps, is_fallout_nif(data)) for block in data.blocks
             if isinstance(block, NifFormat.NiControllerSequence)]
 
 
-def _decode_sequence(seq, fps: float) -> DecodedClip:
+def _decode_sequence(seq, fps: float, fallout: bool = False) -> DecodedClip:
+    """One sequence as a DecodedClip sampled at `fps`; `fallout` as in `_sample_transform_data`."""
     start = float(seq.start_time)
     stop = float(seq.stop_time)
     duration = max(stop - start, 0.0)
@@ -531,75 +539,63 @@ def _decode_sequence(seq, fps: float) -> DecodedClip:
                                    bytes(tk.value).decode('latin-1')))
 
     for cb in seq.controlled_blocks:
-        bone = controlled_block_target(cb)
-        if not bone:
-            clip.skipped_blocks.append(('?', 'unresolvable target name'))
-            continue
-        interp = cb.interpolator
-        if interp is None:
-            clip.skipped_blocks.append((bone, 'no interpolator'))
-            continue
-
-        if isinstance(interp, NifFormat.NiBSplineTransformInterpolator):
-            if interp.basis_data is None or interp.spline_data is None:
-                trans, rots, scales = _static_bspline_pose(interp, times)
-            else:
-                trans, rots, scales = _sample_bspline(interp, times)
-        elif isinstance(interp, NifFormat.NiTransformInterpolator):
-            trans, rots, scales = _sample_transform_data(interp, times)
-        elif isinstance(interp, NifFormat.NiPathInterpolator):
-            # A node moved along a curve (circling birds): place, and with Follow the heading.
-            trans, rots = _sample_path(interp, times)
-            scales = None
-        elif (isinstance(interp, NifFormat.NiBoolInterpolator)
-              and _controlled_block_ctrl_type(cb)
-              == 'NiVisController'):
-            # NODE VISIBILITY.  A Havok clip carries bone transforms only, so
-            # a NiVisController has no direct destination -- but hiding a node
-            # and collapsing it to zero scale look identical, and SCALE is a
-            # channel hkx_anim already writes per bone.  Oblivion's ghost and
-            # wraith deaths are built entirely out of these: the death.kf
-            # hides SkinAttachment / AttachmentsBip / AttachmentsHead / the
-            # hand attachments while REVEALING AttachmentsShrink, whose
-            # shrink.nif morphs Base->Shrunk and fades out (the ectoplasm
-            # collapse).  Dropping the channel left the body fully visible at
-            # standing height for ever -- the hovering-ghost bug.
-            #
-            # A hidden node's CHILDREN are hidden too in Gamebryo, and a zero
-            # scale likewise collapses the whole subtree, so the semantics
-            # carry.  Emitted as scale only: translation/rotation stay None so
-            # the consumer holds the skeleton rest pose for those channels.
-            vis = _sample_vis_bool(interp, times)
-            if vis is None:
-                clip.skipped_blocks.append((bone, 'NiVisController (no keys)'))
-                continue
-            if float(vis.min()) == float(vis.max()):
-                # constant channel: nothing animates, let the rest pose stand
-                clip.skipped_blocks.append(
-                    (bone, 'NiVisController (constant)'))
-                continue
-            clip.vis_tracks.append((bone, vis))
-            clip.skipped_blocks.append((bone, 'NiVisController'))
-            continue
-        elif isinstance(interp, (NifFormat.NiFloatInterpolator,
-                                 NifFormat.NiBSplineFloatInterpolator,
-                                 NifFormat.NiBoolInterpolator)):
-            # float/bool channels drive bhkBlendControllers, morph weights,
-            # material alpha and particle emitters -- none of which a Havok
-            # clip can carry (Skyrim has no morph-controller class at all).
-            # Visibility is the one exception, handled above.
-            clip.skipped_blocks.append((bone, type(interp).__name__))
-            continue
-        else:
-            clip.skipped_blocks.append((bone, type(interp).__name__))
-            continue
-
-        if trans is None and rots is None and scales is None:
-            clip.skipped_blocks.append((bone, 'all channels empty (rest pose)'))
-            continue
-        clip.tracks.append(BoneTrack(bone=bone, translations=trans,
-                                     rotations=rots, scales=scales, priority=getattr(cb, 'priority', 0)))
+        _decode_block(clip, cb, times, fallout)
     return clip
+
+
+def _decode_block(clip: DecodedClip, cb, times: np.ndarray, fallout: bool) -> None:
+    """Add one controlled block to `clip`: a bone track, a visibility curve, or a skipped-block note."""
+    bone = controlled_block_target(cb)
+    interp = cb.interpolator if bone else None
+    if not bone or interp is None:
+        clip.skipped_blocks.append((bone or '?', 'no interpolator' if bone else 'unresolvable target name'))
+        return
+    if isinstance(interp, NifFormat.NiBoolInterpolator) and _controlled_block_ctrl_type(cb) == 'NiVisController':
+        _decode_vis(clip, bone, interp, times)
+        return
+    channels = _transform_channels(interp, times, fallout)
+    if channels is None:
+        clip.skipped_blocks.append((bone, type(interp).__name__))
+        return
+    trans, rots, scales = channels
+    if trans is None and rots is None and scales is None:
+        clip.skipped_blocks.append((bone, 'all channels empty (rest pose)'))
+        return
+    clip.tracks.append(BoneTrack(bone=bone, translations=trans, rotations=rots, scales=scales,
+                                 priority=getattr(cb, 'priority', 0)))
+
+
+def _transform_channels(interp, times: np.ndarray, fallout: bool):
+    """(translations, rotations, scales) a transform interpolator samples to, or None for any other kind.
+
+    Float and bool channels (blend controllers, morph weights, alpha, emitters) have no Havok clip channel.
+    A path interpolator (circling birds) gives place and, with Follow, heading.
+    """
+    if isinstance(interp, NifFormat.NiBSplineTransformInterpolator):
+        if interp.basis_data is None or interp.spline_data is None:
+            return _static_bspline_pose(interp, times)
+        return _sample_bspline(interp, times)
+    if isinstance(interp, NifFormat.NiTransformInterpolator):
+        return _sample_transform_data(interp, times, fallout)
+    if isinstance(interp, NifFormat.NiPathInterpolator):
+        return (*_sample_path(interp, times), None)
+    return None
+
+
+def _decode_vis(clip: DecodedClip, bone: str, interp, times: np.ndarray) -> None:
+    """Keep a NiVisController's show/hide curve in `clip.vis_tracks`, never as a bone track.
+
+    Oblivion's ghost and wraith deaths hide their attachments and reveal AttachmentsShrink; a hidden node
+    hides its subtree as a zero scale would. A curve with no keys or one value is a note only.
+    """
+    vis = _sample_vis_bool(interp, times)
+    if vis is None:
+        clip.skipped_blocks.append((bone, 'NiVisController (no keys)'))
+    elif float(vis.min()) == float(vis.max()):
+        clip.skipped_blocks.append((bone, 'NiVisController (constant)'))
+    else:
+        clip.vis_tracks.append((bone, vis))
+        clip.skipped_blocks.append((bone, 'NiVisController'))
 
 
 #: Accum-bone spans below these are no motion: game units, radians of yaw.

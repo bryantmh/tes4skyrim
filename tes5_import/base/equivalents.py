@@ -830,6 +830,8 @@ WEAPON_ANIM_EQUP: dict[int, int] = {
 
 #: DNAM anim type of a crossbow (wbWeaponAnimTypeEnum: 7 Bow, 8 Staff, 9 Crossbow).
 WEAPON_ANIM_CROSSBOW = 9
+#: DNAM anim type of an unarmed weapon (wbWeaponAnimTypeEnum 0, HandToHandMelee): the actor fights with its fists.
+WEAPON_ANIM_HAND_TO_HAND = 0
 
 # ---------------------------------------------------------------------------
 # Per-anim-type weapon defaults — sourced from vanilla Skyrim iron/steel weapons

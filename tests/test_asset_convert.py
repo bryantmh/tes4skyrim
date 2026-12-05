@@ -5061,6 +5061,43 @@ class TestFalloutBoneAliases:
         assert oblivion_alias_map(None) == {}
 
 
+def test_an_early_fallout_mesh_reads_the_fallout_havok_fields():
+    """FO3's BSVER-21 trigger meshes are Fallout: the Havok material and filter read their Fallout variant.
+
+    See: docs/commentary/asset_convert_falloutnv.md#early-bsver-meshes
+    """
+    from types import SimpleNamespace
+    early = SimpleNamespace(version=0x14020007, user_version=11, user_version_2=21)
+    assert collision_falloutnv.fallout_header(early)
+    assert not collision_falloutnv.fallout_header(SimpleNamespace(version=0x14020007, user_version_2=83))
+    assert not collision_falloutnv.fallout_header(SimpleNamespace(version=0x14000005, user_version_2=11))
+    for cls, field in ((NifFormat.HavokMaterial, 'material'), (NifFormat.HavokColFilter, 'layer')):
+        variants = [a for a in cls._attrs if a.name == field]
+        assert [a.vercond.eval(early) for a in variants] == [False, True, False]
+
+
+def test_an_addon_model_gets_a_master_particle_root(tmp_path):
+    """FO3 FireSmall01's model (a BSFadeNode root) gets vanilla's BSMasterParticleSystem root; other meshes don't.
+
+    See: docs/commentary/asset_convert_falloutnv.md#addon-model-roots
+    """
+    from asset_convert.nif.addon_roots_falloutnv import wrap_addon_root
+    (tmp_path / 'ADDN.txt').write_text('Model.MODL=Effects\\\\ExplosionFireSmall01.NIF\n')
+    data = NifFormat.Data()
+    root, system = NifFormat.BSFadeNode(), NifFormat.NiParticleSystem()
+    root.num_children = 1
+    root.children.update_size()
+    root.children[0] = system
+    data.roots = [root]
+    data.blocks = [root, system]
+    meshes = tmp_path / 'meshes'
+    assert not wrap_addon_root(data, str(meshes / 'effects' / 'other.nif'))
+    assert wrap_addon_root(data, str(meshes / 'Effects' / 'ExplosionFireSmall01.nif'))
+    master = data.roots[0]
+    assert isinstance(master, NifFormat.BSMasterParticleSystem) and type(master.children[0]) is NifFormat.NiNode
+    assert (master.flags, master.max_emitter_objects, list(master.particle_systems)) == (14, 20, [system])
+
+
 class TestFalloutMeshSideSlots:
     """The converter reads FNV bits through its own table, and FNV bones rename.
 

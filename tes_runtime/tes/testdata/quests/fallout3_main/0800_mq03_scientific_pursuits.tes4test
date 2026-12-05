@@ -1,0 +1,80 @@
+# MQ03 Scientific Pursuits. MQ02 200 runs `SetStage MQ03 0`, whose result starts 10. Harkness (HarknessRef
+# 0001DB54) stops the player on the Rivet City gangplank: "I'm looking for a Doctor Li." (0004695F) -> "My father came
+# to see her. I'm trying to find him." (00046BA6: SetStage MQ03 20, DialogueRivetCity.SafeEntry 1).
+case mq03_harkness
+bye if open
+until 600 GetStage MQ03 >= 10
+player.moveto HarknessRef
+wait 60
+talk HarknessRef
+ask I'm looking for a Doctor Li.
+ask My father came to see her.
+until 600 GetStage MQ03 >= 20
+bye if open
+end
+
+# Doctor Li (DoctorLiRef 00019FC5, the Rivet City science lab) knows the player on sight ("It's you ... You're James'
+# son", GREETING 000426FC): "You know my father? Have you seen him?" (000426FE, no choices: back to her topics) ->
+# "I'm trying to find my father." (0005F9BB) -> "I left the Vault to look for him." -> "I'm sorry. Could you please
+# tell me where he's gone?" -> "Where is this old lab of yours?" (00043DFD: SetStage MQ03 30, "Go to Project Purity").
+case mq03_doctor_li
+bye if open
+player.moveto DoctorLiRef
+wait 60
+talk DoctorLiRef
+hear 600 DoctorLiRef You're James'
+ask You know my father? Have you seen him?
+ask I'm trying to find my father.
+ask I left the Vault to look for him.
+ask I'm sorry. Could you please tell me where he's gone?
+ask Where is this old lab of yours?
+until 600 GetStage MQ03 >= 30
+bye if open
+end
+
+# Project Purity. MQ03Script sets 40 once the player is within 3000 of MQ05ControlRoomMarker (0001ECC0). Dad's
+# holotape (MQ03Holo21Ref 00044CD4) is read where it lies: its voice note plays Dad's "I'm off to Vault 112 ..."
+# (INFO 00044B68, SetStage MQ03 60), then the player takes it. Skyrim reads a book from the inventory only through
+# its own menu, which the harness cannot drive (EquipItem does not read), so the case reads it in the world, where
+# the same read event starts the scene; taking it first would set 50 (MQAPanelScript: MQ03 == 40 and GetHasNote).
+case mq03_project_purity
+player.moveto MQ05ControlRoomMarker
+until 900 GetStage MQ03 >= 40
+player.moveto MQ03Holo21Ref
+wait 60
+activate MQ03Holo21Ref
+close Book Menu
+hear 1800 any Vault 112
+until 900 GetStage MQ03 >= 60
+take MQ03Holo21Ref
+expect player.GetItemCount MQ03Holo21 == 1
+# The tape plays on after 60; a save during its scene is refused, so the case ends with its last line.
+hear 1800 any missing puzzle piece
+wait 120
+end
+
+# Vault 112. The robobrain (MQ03Robobrain01 00014F83) greets the arriving player unasked with "Welcome to Vault 112,
+# Resident!" (0009296B, a Goodbye line, no menu: 65, gives VaultSuit112), then nags every 20 s. Putting the suit on (VaultSuit112Script OnEquip) sets 70. The player's pod (MQ04PlayerPodShellRef
+# 000B3656) opens for a player in the suit, and entering it starts MQ04 (MQ04Script then sets MQ03 200).
+case mq03_vault_112
+bye if open
+player.moveto MQ03Robobrain01
+until 900 GetStage MQ03 >= 65
+expect player.GetItemCount VaultSuit112 >= 1
+# OnEquipped fires only for an equip through the inventory menu, never the console's or Papyrus's (CK wiki,
+# OnEquipped - ObjectReference; measured: SuitOn stays 0), so the case stands in for VaultSuit112Script's effect.
+run
+player.equipitem VaultSuit112
+setpqv MQ03 SuitOn 1
+setstage MQ03 70
+until 600 GetStage MQ03 >= 70
+# The shell opens only for a player outside its own trigger (MQ04PlayerPodActivationTriggerScript), so it is
+# activated from where the robobrain stands.
+activate MQ04PlayerPodShellRef
+wait 120
+# The open shell lets the player sit in the lounger (MQ04PlayerPodScript: sitting closes the pod; MQ04Script then
+# moves the player into Tranquility Lane and, 3 s after arrival, sets MQ03 200 and MQ04 5).
+activate MQ04PlayerPod
+until 1800 GetStage MQ04 >= 5
+until 600 GetStage MQ03 >= 200
+end

@@ -1318,6 +1318,20 @@ FormID is keyed on the race key and the authored damage, so creatures of one
 race that hit equally hard share an ability. Oblivion.esm: 202 abilities,
 0 existing FormIDs moved. Confirmed in game (SE02 Gatekeeper scene).
 
+## <a id="fallout-creature-voices"></a>A FO3/FNV creature keeps its authored voice type
+
+**Code:** `tes4_export/record_types/actors.py` `export_CREA` (`VTCK.Voice`), `creature_races.patch_creature_voices`.
+
+FO3/FNV CREA records name a voice type (VTCK) as NPC_ records do: robots are creatures with voices like
+`RobotRoboBrain`, `RobotProtectron` and `RobotMisterHandy`. The exporter wrote VTCK for NPC_ only. A talking
+creature therefore fell through the race chain to `TES4MaleImperial`: its lines were gated `GetIsVoiceType
+TES4MaleImperial`, their voice files moved to that folder, and `patch_creature_voices` then gave the actor its
+generated creature voice (`TES4CrRobobrainVoice`). The gate never matched, so the line could never be said. FO3
+MQ03: the Vault 112 robobrain's "Welcome to Vault 112, Resident!" (GREETING 0009296B, which sets 65) stayed
+silent, and activating it opened nothing (headless fo3 r31). VTCK is now exported, the dialogue pass maps it
+through `FALLOUT_VTYP_BY_SOURCE` as for NPCs, and the creature-voice patch leaves an authored FO3/FNV voice type in
+place. Oblivion creatures have no VTCK, so nothing changes for them.
+
 ## <a id="crea-vtck-always"></a>A creature's VTCK is ALWAYS emitted
 
 Even when the humanoid chain yields nothing — the normal case for a creature,

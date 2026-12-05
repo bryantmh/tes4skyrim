@@ -198,3 +198,44 @@ class TestFirstPersonHands:
         assert _fill_clips(corpus, '1hpattack3is') == ('leftis.kf', 'aim.kf')
         assert _fill_clips(corpus, '1hpaimis') == ('leftis.kf', 'aim.kf')
         assert _fill_clips(corpus, '1hpaim') == ()
+
+
+def _gamebryo_quat(x: float, y: float, z: float) -> np.ndarray:
+    """The decomp's path: NiMatrix3::FromEulerAnglesXYZ, then NiQuaternion::FromRotationMatrix (w > 0 branch)."""
+    def axis(a, i, j):
+        """Gamebryo's single-axis matrix in the (i, j) plane."""
+        m = np.eye(3)
+        m[i, i] = m[j, j] = np.cos(a)
+        m[i, j], m[j, i] = np.sin(a), -np.sin(a)
+        return m
+    m = axis(x, 1, 2) @ axis(y, 2, 0) @ axis(z, 0, 1)
+    w = np.sqrt(1.0 + np.trace(m)) / 2
+    return np.array([w, (m[2, 1] - m[1, 2]) / (4 * w), (m[0, 2] - m[2, 0]) / (4 * w), (m[1, 0] - m[0, 1]) / (4 * w)])
+
+
+class TestEulerKeys:
+    def test_fallout_euler_keys_follow_the_decomp(self):
+        """XYZ Euler keys become the quaternion FNV's Gamebryo builds from them (plasma harness: -1.584 about X)."""
+        from asset_convert.havok.kf_decode import euler_xyz_to_quat
+        for angles in ((-1.584, 0.0, 0.0), (0.3, -0.7, 0.5), (-0.9, 0.2, -0.4)):
+            q = euler_xyz_to_quat(*(np.array([a]) for a in angles))[0]
+            assert np.allclose(q, _gamebryo_quat(*angles), atol=1e-9), angles
+
+    def test_only_fallout_files_take_the_decomp_sign(self):
+        """A FO3/FNV header (stream version 34) reads Euler keys the decomp's way; any other keeps the old sign."""
+        from types import SimpleNamespace
+        from asset_convert.havok.kf_decode import sample_key_rotations, is_fallout_nif
+        assert is_fallout_nif(SimpleNamespace(user_version_2=34))
+        assert not is_fallout_nif(SimpleNamespace(user_version_2=11))
+        keys = SimpleNamespace(num_keys=1, keys=[SimpleNamespace(time=0.0, value=-1.584)])
+        none = SimpleNamespace(num_keys=0, keys=[])
+        td = SimpleNamespace(rotation_type=4, xyz_rotations=[keys, none, none])
+        times = np.array([0.0])
+        fallout, other = sample_key_rotations(td, times, True)[0], sample_key_rotations(td, times, False)[0]
+        assert np.allclose(fallout, _gamebryo_quat(-1.584, 0, 0))
+        assert np.allclose(other, fallout * [1, -1, -1, -1])
+
+    def test_pauldrons_drive_their_own_bones(self):
+        """The skin map's pauldron-on-clavicle never reaches a gun clip: each pauldron has Skyrim's own bone."""
+        from asset_convert.havok.gun_anim_falloutnv import ANIM_BONE_MAP
+        assert ANIM_BONE_MAP == {'Bip01 LPauldron': 'NPC L Pauldron', 'Bip01 RPauldron': 'NPC R Pauldron'}

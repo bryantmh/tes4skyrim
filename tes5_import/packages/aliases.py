@@ -75,13 +75,11 @@ QUEST_PARAM_FUNCS = frozenset({
 REF_TARGET_TYPES = frozenset({0, 1, 2, 7, 8, 9, 11})
 
 
-# Every TES4 record type that carries SCRI (the 21 records in xEdit
-# wbDefinitionsTES4 that include wbSCRI).  A GetScriptVariable condition may
-# name a REFR of any of them.
+#: Every base type with SCRI (xEdit's 21 TES4 types, Fallout's TACT and TERM); a script var may name a REFR of any.
 SCRIPTABLE_BASE_SIGS = (
     'ACTI', 'ALCH', 'APPA', 'ARMO', 'BOOK', 'CLOT', 'CONT', 'CREA', 'DOOR',
     'FLOR', 'FURN', 'INGR', 'KEYM', 'LIGH', 'LVLC', 'MISC', 'NPC_', 'QUST',
-    'SGST', 'SLGM', 'WEAP',
+    'SGST', 'SLGM', 'TACT', 'TERM', 'WEAP',
 )
 
 
@@ -610,9 +608,16 @@ class PackagePlan:
         own = self.source_quest.get(pack_fid) or gated or None
         if self.greet_topics is None:
             return own
+        return self.greet_topics.quest_of(edid, self._speakers(pack_fid), [own]) or own
+
+    def greet_pooled(self, pack_fid: int, quest: int) -> bool:
+        """Should force-greet `pack_fid` open the GREETING pool rather than `quest`'s own topic?"""
+        return bool(quest and self.greet_topics) and self.greet_topics.outranked(quest, self._speakers(pack_fid))
+
+    def _speakers(self, pack_fid: int) -> list:
+        """The actors that run `pack_fid`: those listing it, then those a script forces it on."""
         actors = [a for a, plist in self.actor_packages.items() if pack_fid in plist]
-        actors += sorted(self.forced_on.get(pack_fid, ()))
-        return self.greet_topics.quest_of(edid, actors, [own]) or own
+        return actors + sorted(self.forced_on.get(pack_fid, ()))
 
     def _read_actor_lists(self, by_type: dict, master_export: dict) -> None:
         """Fill `actor_packages` from every actor's authored list; an override's list wins."""

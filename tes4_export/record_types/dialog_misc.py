@@ -35,6 +35,7 @@ def _emit_formid_list(lines: list, rec: Record, sig: str, name: str):
 
 
 def export_DIAL(rec: Record) -> list:
+    """A topic: EditorID, quests, name, type, and Fallout's second DATA byte (Rumors 1, Top-level 2)."""
     lines = []
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     _emit_formid_list(lines, rec, "QSTI", "Quest")
@@ -42,6 +43,8 @@ def export_DIAL(rec: Record) -> list:
     data = get_subrecord(rec, "DATA")
     if data and len(data.data) >= 1:
         lines.append(f"DATA.Type={data.data[0]}")
+    if data and len(data.data) >= 2:
+        lines.append(f"DATA.Flags={data.data[1]}")
     return lines
 
 

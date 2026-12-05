@@ -15,7 +15,8 @@ from ..tes4_reader import (Record, get_all_subrecords,
                            get_subrecord)
 from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
-from .radiation_falloutnv import emit_mgef_deltas, emit_radiation, export_RADIATION_STAGE
+from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_radiation, emit_water_deltas,
+                                  export_RADIATION_STAGE)
 from .recipe_falloutnv import export_RCCT, export_RCPE
 from .terminal_falloutnv import emit_terminal
 from .common import (emit_float, emit_formid, emit_model, emit_raw_hex,
@@ -590,6 +591,8 @@ _DELTA_DISPATCH = {
     "IDLE": _emit_idle_deltas,
     "PACK": emit_package_deltas,
     "MGEF": emit_mgef_deltas,
+    "WATR": emit_water_deltas,
+    "ACTI": emit_activator_deltas,
 }
 
 #: FNV's own inventory item types, exported as MISC: caravan money and cards, casino chips, weapon mods.
@@ -871,13 +874,15 @@ def export_IMPACTSET(rec: Record) -> list:
 EXPLOSION_FIELDS = (("Force", 0, "f"), ("Damage", 4, "f"), ("Radius", 8, "f"),
                     ("Light", 12, "id"), ("Sound1", 16, "id"), ("Flags", 20, "u"),
                     ("ISRadius", 24, "f"), ("ImpactDataSet", 28, "id"),
-                    ("Sound2", 32, "id"), ("SoundLevel", 48, "u"))
+                    ("Sound2", 32, "id"), ("RadiationLevel", 36, "f"),
+                    ("RadiationDissipation", 40, "f"), ("RadiationRadius", 44, "f"),
+                    ("SoundLevel", 48, "u"))
 
 
 def export_EXPLOSION(rec: Record) -> list:
     """An EXPL: bounds, name, model, enchantment (`EITM`), image-space
     modifier (`MNAM`), the DATA fields TES5 shares and the placed impact
-    object (`INAM`). FNV's radiation block has no TES5 field.
+    object (`INAM`). The radiation block becomes a placed burst object at import.
     See: docs/commentary/tes4_export_falloutnv.md#explosions
     """
     lines = []

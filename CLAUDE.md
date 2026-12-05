@@ -77,7 +77,8 @@ These protect things that are hard or impossible to get back.
 - 🛑 **After a compaction or resume, `.claude/hooks/worklog_gate.py` blocks every
   tool until the whole run worklog that session was using has been Read** (it tracks the lines covered):
   [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) for Morrowind-format runs,
-  [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) for TES4 runs. A session that never read or
+  [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) for TES4 runs,
+  [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) for Fallout runs. A session that never read or
   edited a worklog is not locked. Update a quest's entry in place. **Past ~1200
   lines, compact it before adding more:** one ledger line per run, ~10 lines per
   quest entry (status, proven cause, fix, failed attempts); move superseded detail

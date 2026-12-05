@@ -38,6 +38,7 @@ from .magic_variants import (DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER, RANGE_DELIVE
 from .book_text import fix_book_html, plain_text
 from ..actors.custom_skill_items import FALLOUT_SKILL_AV_BASE, book_custom_skill, note_skill_effect
 from ..actors.disease_contact import contact_effect
+from ..actors.radiation_falloutnv import effect_duration
 from ..base.conditions import convert_ctda_list
 from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
@@ -377,7 +378,7 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
         if mgef_fid:
             effects.append((mgef_fid, float(get_int(rec, f'Effect[{i}].Magnitude')),
                             get_int(rec, f'Effect[{i}].Area'),
-                            get_int(rec, f'Effect[{i}].Duration'),
+                            effect_duration(code, get_int(rec, f'Effect[{i}].Duration'), owner[0]),
                             b''.join(pack_subrecord('CTDA', ctda)
                                      for ctda in convert_ctda_list(rec, prefix=f'Effect[{i}].'))))
 

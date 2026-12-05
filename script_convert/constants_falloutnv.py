@@ -37,7 +37,7 @@ FALLOUT_BLOCK_FILTER_PARAM = {
 #: FO3/FNV names only commands_falloutnv handles, so the parser reads them AS commands.
 FALLOUT_HANDLED_COMMANDS = frozenset({
     'setobjectivedisplayed', 'setobjectivecompleted', 'setobjectivefailed',
-    'setquestdelay',
+    'setquestdelay', 'getradiationlevel',
 })
 
 #: S.P.E.C.I.A.L. stats TES4_ATTRIBUTES lacks; read and written as TES4's attributes are.

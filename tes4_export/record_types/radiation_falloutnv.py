@@ -2,7 +2,8 @@
 
 A RADS names the rad level its stage starts at and the spell the player carries in it. An MGEF's archetype
 and actor value say whether it moves Rad Level (54) or Rad Resistance (20). A reference's XRAD is the rads
-per second it gives off at its centre, falling to nothing at its XRDS radius.
+per second it gives off at its centre, falling to nothing at its XRDS radius. A water's actor effect (WATR
+XNAM) is what irradiates whoever wades or swims in it, and an activator can be water (ACTI WNAM).
 
 See: docs/commentary/tes_runtime_radiation.md#authored-data
 """
@@ -10,7 +11,7 @@ See: docs/commentary/tes_runtime_radiation.md#authored-data
 import struct
 
 from ..tes4_reader import Record, get_formid_str, get_subrecord
-from .common import emit_string
+from .common import emit_formid, emit_string
 
 #: FNV MGEF DATA: archetype and actor value sit after the 64 bytes TES4 shares (wbDefinitionsFNV).
 _MGEF_ARCHETYPE_OFFSET = 64
@@ -40,3 +41,13 @@ def emit_radiation(lines: list, rec: Record) -> None:
     xrad = get_subrecord(rec, "XRAD")
     if xrad and len(xrad.data) >= 4:
         lines.append(f"XRAD.Radiation={struct.unpack_from('<f', xrad.data, 0)[0]}")
+
+
+def emit_water_deltas(lines: list, rec: Record) -> None:
+    """A water's actor effect (XNAM), the SPEL that irradiates or harms whoever is in it."""
+    emit_formid(lines, "XNAM.ActorEffect", get_subrecord(rec, "XNAM"))
+
+
+def emit_activator_deltas(lines: list, rec: Record) -> None:
+    """An activator's water type (WNAM): the activator is a volume of that water."""
+    emit_formid(lines, "WNAM.WaterType", get_subrecord(rec, "WNAM"))

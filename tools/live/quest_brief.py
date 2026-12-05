@@ -16,8 +16,8 @@ import re
 from tools.dialog.quest_runtime_trace import parse_raw_ctda, read_export_type
 
 #: TES4 condition functions worth naming in a brief.
-FUNCTIONS = {58: 'GetStage', 59: 'GetStageDone', 72: 'GetIsID', 79: 'GetQuestVariable', 71: 'GetInCell',
-             1: 'GetDistance'}
+FUNCTIONS = {58: 'GetStage', 59: 'GetStageDone', 72: 'GetIsID', 79: 'GetQuestVariable', 67: 'GetInCell',
+             71: 'GetInFaction', 1: 'GetDistance'}
 BEGIN = re.compile(r'^\s*begin\b(.*)$', re.IGNORECASE)
 
 
@@ -79,10 +79,27 @@ def info_setters(export: str, setter, names: dict) -> dict:
     offered = offered_under(infos, topics)
     found = {}
     for info in infos:
-        for stage in setter.findall(info.get('ResultScript', '')):
+        for stage in setter.findall(result_scripts(info)):
             under = sorted(offered.get(info.get('ParentDIAL', ''), ()))
             found.setdefault(int(stage), []).append(
                 info_text(info, topics, names) + (' {a choice under: %s}' % ' | '.join(under) if under else ''))
+    return found
+
+
+def result_scripts(info: dict) -> str:
+    """A line's result scripts: Oblivion's one `ResultScript`, Fallout's Begin and End."""
+    return '\n'.join(value for key, value in info.items() if key.startswith('ResultScript'))
+
+
+def terminal_setters(export: str, setter) -> dict:
+    """{stage: ['terminal EDID, item TEXT']} for every Fallout terminal menu item that sets a stage."""
+    found = {}
+    for record in read_export_type(export, 'TERM'):
+        for key, value in record.items():
+            item = re.match(r'(Item\[\d+\])\.Script$', key)
+            for stage in setter.findall(value) if item else ():
+                found.setdefault(int(stage), []).append('terminal %s, item "%s"' % (
+                    record.get('EditorID', '?'), record.get(item.group(1) + '.Text', '')[:60]))
     return found
 
 
@@ -116,8 +133,9 @@ def brief(export: str, quest_id: str, skeleton: bool) -> list:
     setter = re.compile(r'setstage\s+%s\s*,?\s*(\d+)' % re.escape(quest['EditorID']), re.IGNORECASE)
     names = editor_ids(export)
     setters = script_setters(export, setter)
-    for stage, texts in info_setters(export, setter, names).items():
-        setters.setdefault(stage, []).extend(texts)
+    for found in (info_setters(export, setter, names), terminal_setters(export, setter)):
+        for stage, texts in found.items():
+            setters.setdefault(stage, []).extend(texts)
     for other in quests.values():
         for index, _text, result in stages(other):
             for stage in setter.findall(result):

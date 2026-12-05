@@ -11,6 +11,8 @@
 
 #include <cstddef>
 
+struct SKSEMessagingInterface;
+
 namespace tesruntime::mw {
 
 // What one placed source gives off at `distance`: MemoryLevelManager::
@@ -37,8 +39,8 @@ int StageFor(float rads, const float* thresholds, std::size_t count);
 // Mode put on the meter (0 .. 100), a temporary cut of that same permanent max.
 float CombinedPenaltyPercent(float maxPermanent, float survivalPercent, float radPenalty);
 
-// Starts the radiation tick on the game's main thread; nothing runs until a
-// loaded sidecar defines radiation.
-void StartRadiation();
+// Starts the radiation tick on the game's main thread, and the listener for
+// explosions' radiation; nothing runs until a loaded sidecar defines radiation.
+void StartRadiation(SKSEMessagingInterface* messaging);
 
 }  // namespace tesruntime::mw

@@ -585,7 +585,8 @@ def _pitched(gb: GunGraphBuilder, cls, action, iron):
 def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron):
     """A spin attack as FNV plays it, or None without a `Loop` key or a loop clip: the wind-up to the
     `Loop` key firing from the `Fire` key, the class' loop clip at the gun's rate while the button is held
-    and the magazine lasts, then the wind-down from `Loop` to the end, which ends the shot.
+    and the magazine lasts, then the wind-down from `Loop` to the end, which ends the shot. The wind clips
+    play at authored speed: an automatic's weaponSpeedMult is its fire rate.
     See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
     """
     entry = gb.clips.entries[gb.clips.timing_stem(cls, action, iron)]
@@ -598,14 +599,14 @@ def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron):
     shots = [(fire + k * period, SHOT_EVENT, False) for k in range(int((turn - fire) / period) + 1)]
     stems = _pitched(gb, cls, action, iron)
     up = gb.pitch_blend(f'{name}_Up', stems, [*shots, (turn - 0.01, 'TES4GunSpinLoop', False)],
-                        looping=False, speed_var='weaponSpeedMult', crop=(0.0, dur - turn))
+                        looping=False, crop=(0.0, dur - turn))
     loop_trig = [(0.02, SHOT_EVENT, False), (0.0, 'TES4GunLoopEnd', True)]
     loops = [gb.pitch_blend(f'{name}_Loop{x}', _pitched(gb, cls, LOOP_ACTION, iron), loop_trig,
                             looping=False, speed_var=LOOP_SPEED_VAR) for x in 'AB']
     down = gb.pitch_blend(f'{name}_Down', stems,
                           [(turn + 0.01, ATTACK_WINDOW[0], False), (turn + 0.01, 'attackStop', False),
                            (dur - 0.02, ATTACK_WINDOW[1], False), (dur - 0.02, 'TES4GunFireEnd', False)],
-                          looping=False, speed_var='weaponSpeedMult', crop=(turn, 0.0))
+                          looping=False, crop=(turn, 0.0))
     more = f'(iGunAuto == 1) && !({RELOAD_COND})'
     return gb.sm(f'{name}_Spin', [
         gb.state_c(0, 'WindUp', up.ref, [('TES4GunSpinLoop', 1, None, 0, None)], True),

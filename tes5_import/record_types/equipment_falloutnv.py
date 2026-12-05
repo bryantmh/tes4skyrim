@@ -20,10 +20,11 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
                                                           ATTACK_ACTIONS,
                                                           ATTACK_ANIMS,
                                                           GUN_CLASSES,
+                                                          HAND_TO_HAND_TYPE,
                                                           RELOAD_LETTERS,
                                                           THROWN_TYPES)
 
-from ..base.equivalents import WEAPON_ANIM_CROSSBOW
+from ..base.equivalents import WEAPON_ANIM_CROSSBOW, WEAPON_ANIM_HAND_TO_HAND
 from ..base.master_export import records_of
 from .bodypart_falloutnv import SIDECAR_DIR, source_file
 from .projectile_falloutnv import fuse_seconds, gun_ammo, is_lobber, mine_block
@@ -63,8 +64,15 @@ def embedded_node_subs(rec: dict) -> bytes:
 
 
 def refine_anim_type(rec: dict, anim_type: int) -> int:
-    """Crossbow for a FO3/FNV firearm, else the given type unchanged."""
-    return WEAPON_ANIM_CROSSBOW if is_gun(rec) else anim_type
+    """Crossbow for a FO3/FNV firearm, HandToHand for its hand-to-hand weapon, else the given type unchanged.
+
+    See: docs/commentary/tes4_export_falloutnv.md#the-animation-mapping
+    """
+    if is_gun(rec):
+        return WEAPON_ANIM_CROSSBOW
+    if get_int(rec, 'DNAM.FalloutAnimType', -1) == HAND_TO_HAND_TYPE:
+        return WEAPON_ANIM_HAND_TO_HAND
+    return anim_type
 
 
 def gun_speed(rec: dict, speed: float) -> float:

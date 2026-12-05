@@ -13,6 +13,7 @@ import struct
 
 from asset_convert.nif.addon_nodes_falloutnv import addon_index
 
+from ..actors.radiation_burst_falloutnv import burst_object
 from ..base.text_reader import get_hex_bytes
 from ..base.writer import (pack_formid_subrecord, pack_obnd, pack_record,
                            pack_string_subrecord, pack_subrecord)
@@ -79,8 +80,9 @@ def convert_EXPL(rec: dict, writer=None) -> bytes:
     TES5 DATA (52 bytes, the size 136 of Skyrim.esm's 143 use): light,
     sound 1, sound 2 (SNDRs), impact set, placed object, spawn projectile
     (none), force, damage, radius, IS radius, vertical offset (0, as in
-    116), flags, sound level. FNV's radiation block has no TES5 field; a
-    link to a record type this run does not write is nulled.
+    116), flags, sound level. FNV's radiation block becomes the placed
+    object when the blast places none (`burst_object`); a link to a record
+    type this run does not write is nulled.
     See: docs/commentary/tes4_export_falloutnv.md#explosions
     """
     subs = pack_string_subrecord('EDID', get_str(rec, 'EditorID'))
@@ -98,7 +100,7 @@ def convert_EXPL(rec: dict, writer=None) -> bytes:
         '<6I5f2I', _link(rec, 'DATA.Light'),
         sndr_of(writer, get_formid(rec, 'DATA.Sound1')),
         sndr_of(writer, get_formid(rec, 'DATA.Sound2')),
-        _link(rec, 'DATA.ImpactDataSet'), _link(rec, 'INAM'), 0,
+        _link(rec, 'DATA.ImpactDataSet'), _link(rec, 'INAM') or burst_object(writer, rec), 0,
         get_float(rec, 'DATA.Force'), get_float(rec, 'DATA.Damage'),
         get_float(rec, 'DATA.Radius'), get_float(rec, 'DATA.ISRadius'), 0.0,
         get_int(rec, 'DATA.Flags'), get_int(rec, 'DATA.SoundLevel', 1)))

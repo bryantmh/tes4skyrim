@@ -70,6 +70,8 @@ GUN_MANIFEST = 'guns_manifest.json'
 #: (source clip folder under characters, project subfolder, manifest key).
 VIEWS = (('_male', '', 'clips'), ('_1stperson', '_1stperson', 'first_person'))
 
+#: Animated bones the skin map hangs on another Skyrim bone (a pauldron on its clavicle); each drives its own.
+ANIM_BONE_MAP = {'Bip01 LPauldron': 'NPC L Pauldron', 'Bip01 RPauldron': 'NPC R Pauldron'}
 #: The bone only the FNV first-person skeleton has; it selects the rig below.
 FIRST_PERSON_MARKER = 'Bip01 Looking'
 #: First-person map on top of the body map; None drops a body-map entry.
@@ -251,7 +253,7 @@ def gun_rig(skeleton_nif: str) -> dict:
         dst = Skeleton.from_hkx_json(str(gen / (
             'skeleton_hkx_skyrim_1stperson.json' if first
             else 'skeleton_hkx_skyrim_male.json')))
-        bone_map = bone_map_for({n: None for n in src.names})
+        bone_map = {**bone_map_for({n: None for n in src.names}), **ANIM_BONE_MAP}
         if first:
             bone_map = {**bone_map, **FIRST_PERSON_BONE_MAP}
         hkx_name = {n.lower(): n for n in dst.names}

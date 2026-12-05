@@ -18,10 +18,13 @@ from ..base.writer import pack_obnd, pack_formid_subrecord, pack_record, pack_st
 from ..packages.aliases import master_records
 from ..record_types.sound import get_sndr_for_soun
 from .combat_style import game_settings
+from .radiation_water_falloutnv import WATER_SETTINGS, water_sidecar
 
 #: The player's rads and rad resistance, float globals.
 RADS_GLOBAL = 'TES4Rads'
 RESIST_GLOBAL = 'TES4RadResist'
+#: The player's radiation exposure, rads per second (GetRadiationLevel), written by LegacyRuntime.
+EXPOSURE_GLOBAL = 'TES4RadExposure'
 
 #: FO3/FNV actor values: Rad Resistance, Rad Level, Endurance, Health.
 AV_RAD_RESIST, AV_RAD_LEVEL, AV_ENDURANCE, AV_HEALTH = 20, 54, 7, 16
@@ -73,7 +76,7 @@ def radiation_av(rec: dict) -> int:
 
 
 def effect_vmad(rec: dict) -> bytes:
-    """`TES4_RadiationEffect` for a Rad Level or Rad Resistance MGEF; b'' for any other or with no globals.
+    """The VMAD subrecord of `TES4_RadiationEffect` for a Rad Level or Rad Resistance MGEF; b'' for any other.
 
     Detrimental adds rads or takes resistance away; Recover gives it back when the effect ends; an
     effect resisted by Rad Resistance is scaled by it. Imported in-function: script_convert.pipeline
@@ -88,10 +91,11 @@ def effect_vmad(rec: dict) -> bytes:
     harmful = bool(flags & _DETRIMENTAL)
     sign = 1.0 if harmful == (av == AV_RAD_LEVEL) else -1.0
     target = _state['rads'] if av == AV_RAD_LEVEL else _state['resist']
-    return build_vmad_object_script(EFFECT_SCRIPT, {'Value': target, 'Resistance': _state['resist']}, {
+    return pack_subrecord('VMAD', build_vmad_object_script(EFFECT_SCRIPT, {
+        'Value': target, 'Resistance': _state['resist']}, {
         'Sign': ('float', sign), 'Recover': ('bool', flags & _RECOVER),
         'Resisted': ('bool', get_int(rec, 'DATA.ResistValue', -1) == AV_RAD_RESIST),
-        'MaxResistance': ('float', _state['settings']['fPlayerMaxResistance'])})
+        'MaxResistance': ('float', _state['settings']['fPlayerMaxResistance'])}))
 
 
 # ---------------------------------------------------------------------------
@@ -188,21 +192,26 @@ def _texts(by_type: dict, master_export) -> dict:
 
 
 def create_radiation_records(writer, master_index, by_type: dict, master_export, fallout: bool) -> dict:
-    """{EditorID: FormID} of the rads and resistance globals, a master's adopted; each sickness stage's
+    """{EditorID: FormID} of the rads, resistance and exposure globals, a master's adopted; each sickness stage's
     ability is written too. {} for any other source."""
     _state.clear()
     if not fallout:
         return {}
     rads, _ = adopt_or_write(writer, master_index, 'GLOB', RADS_GLOBAL, lambda f: global_record(f, RADS_GLOBAL, 'f'))
-    settings = game_settings(by_type, master_export, ENGINE_SETTINGS)[0]
+    settings = game_settings(by_type, master_export, {**ENGINE_SETTINGS, **WATER_SETTINGS})[0]
     base = base_resistance(by_type, master_export, settings)
     resist, _ = adopt_or_write(writer, master_index, 'GLOB', RESIST_GLOBAL,
                                lambda f: global_record(f, RESIST_GLOBAL, 'f', base))
-    _state.update(rads=rads, resist=resist, settings=settings, texts=_texts(by_type, master_export))
+    exposure, _ = adopt_or_write(writer, master_index, 'GLOB', EXPOSURE_GLOBAL,
+                                 lambda f: global_record(f, EXPOSURE_GLOBAL, 'f'))
+    _state.update(rads=rads, resist=resist, exposure=exposure, settings=settings, master=master_export,
+                  texts=_texts(by_type, master_export),
+                  effects={get_str(r, 'EditorID') for _, r in _source(by_type, master_export, 'MGEF')
+                           if radiation_av(r) >= 0})
     stages = [_write_stage(writer, master_index, stage, settings['fAVDHealthEnduranceMult'])
               for stage in _stage_rows(by_type, master_export)]
     _state['stages'] = [s for s in stages if s]
-    return {RADS_GLOBAL: rads, RESIST_GLOBAL: resist}
+    return {RADS_GLOBAL: rads, RESIST_GLOBAL: resist, EXPOSURE_GLOBAL: exposure}
 
 
 def base_resistance(by_type: dict, master_export: dict, settings: dict) -> float:
@@ -214,6 +223,19 @@ def base_resistance(by_type: dict, master_export: dict, settings: dict) -> float
         return 0.0
     endurance = get_float(player, 'DATA.Endurance')
     return max(0.0, (endurance + settings['fAVDRadResistEnduranceOffset']) * settings['fAVDRadResistEnduranceMult'])
+
+
+def exposure_global() -> int:
+    """The player's exposure global this run (GetRadiationLevel), 0 when the run made none."""
+    return _state.get('exposure', 0)
+
+
+def effect_duration(code: str, duration: int, cast: int) -> int:
+    """An entry's seconds: at least 1 for a non-Constant (`cast` 0) rad effect.
+
+    See: docs/commentary/tes_runtime_radiation.md#effects
+    """
+    return max(duration, 1) if cast and code in _state.get('effects', ()) else duration
 
 
 def radiation_global(actor_value: int) -> int:
@@ -236,8 +258,8 @@ def _geiger(by_type: dict) -> int:
 
 
 def radiation_sidecar(by_type: dict, form) -> dict:
-    """The `radiation` sidecar's body: globals, settings, stages, placed radiation, texts and the Geiger
-    loop, each form as `form(fid)`; {} when this run made no radiation records.
+    """The `radiation` sidecar's body: globals, settings, stages, placed radiation, radioactive water, texts
+    and the Geiger loop, each form as `form(fid)`; {} when this run made no radiation records.
 
     See: docs/commentary/tes_runtime_radiation.md#sidecar
     """
@@ -245,9 +267,10 @@ def radiation_sidecar(by_type: dict, form) -> dict:
         return {}
     s = _state['settings']
     geiger = _geiger(by_type)
-    return {'rads': form(_state['rads']), 'resist': form(_state['resist']),
+    return {'rads': form(_state['rads']), 'resist': form(_state['resist']), 'exposure': form(_state['exposure']),
             'accumulation': s['fRadiationAccumulationRate'], 'decay': s['fRadiationDecayRate'],
             'max_resist': s['fPlayerMaxResistance'], 'texts': _state['texts'],
             'stages': [{**st, 'spell': form(st['spell'])} for st in _state['stages']],
             'markers': [{**form(fid), 'level': level, 'radius': radius} for fid, level, radius in _markers(by_type)],
-            'geiger': form(geiger) if geiger else None}
+            'geiger': form(geiger) if geiger else None,
+            'water': water_sidecar(by_type, _state['master'], s, form)}

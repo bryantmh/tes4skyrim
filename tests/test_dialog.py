@@ -1744,6 +1744,29 @@ class TestAddTopicUnlocks:
         finally:
             set_formid_index_offset(0)
 
+    def test_fallout_top_level_topic_is_listed_and_never_gated(self):
+        """A Fallout topic flagged Top-level (DIAL DATA.Flags 2) is in the menu by its own conditions:
+        a choice-only target becomes a top-level branch, an AddTopic target gets no gate (Jericho's
+        "I'm looking for my father", fo3 MQ01)."""
+        from tes5_import.dialogue.unlocks import build_unlock_plan, create_unlock_globals
+        set_formid_index_offset(1)
+        try:
+            bt = self._by_type()
+            for dial in bt['DIAL']:
+                if dial['EditorID'] in ('choiceTopic', 'ratsTOPIC'):
+                    dial.update({'DATA.Type': '0', 'DATA.Flags': '2'})
+            plan = build_unlock_plan(bt)
+            assert 0x0B0002 not in plan['gated'] and {0x0B0002, 0x0B0003} <= plan['listed']
+            writer = _FakeWriter()
+            build_dialog_groups(bt, writer, npc_to_vtyp={}, unlock_plan=plan,
+                                unlock_globals=create_unlock_globals(writer, plan))
+            dnam = {struct.unpack('<I', _find_subrecord(rb, b'SNAM'))[0]:
+                    struct.unpack('<I', _find_subrecord(rb, b'DNAM'))[0]
+                    for _sig, _fid, rb in _walk_records(writer.groups['DLBR'])}
+            assert dnam[0x010B0003] == 1, "an authored Top-level choice target is a top-level branch"
+        finally:
+            set_formid_index_offset(0)
+
     def test_never_added_topic_is_unreachable(self):
         """A regular topic nothing adds, links to or names never lists in
         Oblivion (Nehrim's SayTo-only NQ00Soldat01); a master's topic is

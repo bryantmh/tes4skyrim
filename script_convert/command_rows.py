@@ -90,9 +90,9 @@ class Cmd:
 
 #: See: docs/commentary/script_convert.md#command-rows
 COMMAND_ROWS = {
-    #: Int for TES4's 0/1 tests; TESRuntime answers the variable from the mesh's own animation sequences.
+    #: Int for TES4's 0/1 tests; TESRuntime answers from the mesh's sequences, only the named group's when given.
     'isanimplaying': Cmd(
-        '({ref}.GetAnimationVariableBool("TES4IsAnimPlaying") as Int)', OBJREF),
+        '({ref}.GetAnimationVariableBool("TES4IsAnimPlaying{s0}") as Int)', OBJREF, defaults={0: ''}),
 
     #: GetArmorRating -> DamageResist actor value (what armor rating feeds).
     'getarmorrating': Cmd('{ref}.GetActorValue("DamageResist")', ACTOR, flags='actor_only'),

@@ -22,8 +22,8 @@ from script_convert.constants import (sanitize_name, papyrus_script_name,
                                      is_generated_script_type, script_prefix)
 from script_convert.conversation_sequence import (
     choice_tested_vars,
+    order_writes,
     sequence_gate,
-    split_choice_writes,
     split_counter_step,
     split_stage_advances,
     split_turn_handoff,
@@ -869,8 +869,8 @@ def _info_fragment_psc(rec: dict, xref: CrossRefGraph, reveals: list,
     seq_gate = sequence_gate(rec, _WORKER_CTX.get('quest_script_vars') or {},
                              _WORKER_CTX.get('quest_edid_by_fid') or {})
     tested = (_WORKER_CTX.get('choice_tests') or {}).get(int(formid, 16) & 0xFFFFFF, ())
-    early, body_lines = split_choice_writes(body_lines, tested)
-    early = begun + early
+    early, body_lines = order_writes(begun, body_lines, tested, rec, _WORKER_CTX.get('quest_script_vars') or {},
+                                     _WORKER_CTX.get('quest_edid_by_fid') or {})
     own = said_once_global(int(formid, 16) & 0xFFFFFF)
     once = own in reveals and not seq_gate and bool(early or body_lines)
     if once:

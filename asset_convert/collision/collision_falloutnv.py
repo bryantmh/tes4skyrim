@@ -8,8 +8,11 @@ See: docs/commentary/asset_convert_falloutnv.md#collision-rules
 
 from pyffi.formats.nif import NifFormat
 
-#: user_version_2 stamped on every FO3/FNV NIF.
+#: user_version_2 (BSVER) of a shipping FO3/FNV NIF; a few early ones carry less.
 FALLOUT_USER_VERSION_2 = 34
+
+#: NIF version of every FO3/FNV mesh (20.2.0.7).
+_FALLOUT_NIF_VERSION = 0x14020007
 
 #: FO3 hkMotionType for a static element of the scene.
 _MO_SYS_FIXED = 7
@@ -39,9 +42,18 @@ _FO3_TO_SKY_LAYER = {
 }
 
 
+def fallout_header(data) -> bool:
+    """True when `data`'s header is FO3/FNV's: 20.2.0.7 with BSVER at most 34 (early meshes carry 14-33).
+
+    See: docs/commentary/asset_convert_falloutnv.md#early-bsver-meshes
+    """
+    return getattr(data, 'version', 0) == _FALLOUT_NIF_VERSION and \
+        int(getattr(data, 'user_version_2', 0)) <= FALLOUT_USER_VERSION_2
+
+
 def latch_source(data):
     """Record the source game of `data` before the Skyrim version is stamped."""
-    _SOURCE[0] = int(getattr(data, 'user_version_2', 0)) == FALLOUT_USER_VERSION_2
+    _SOURCE[0] = fallout_header(data)
 
 
 def is_fallout_source() -> bool:

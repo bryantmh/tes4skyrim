@@ -97,23 +97,12 @@ def _emit_appearance(lines: list, rec) -> None:
 
 
 def export_NPC_(rec: Record) -> list:
+    """An NPC_'s KEY=VALUE lines."""
     lines = []
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
     emit_model(lines, "Model", rec)
-
-    # ACBS - base stats
-    acbs = get_subrecord(rec, "ACBS")
-    if acbs and len(acbs.data) >= 16:
-        d = acbs.data
-        lines.append(f"ACBS.Flags={struct.unpack_from('<I', d, 0)[0]}")
-        lines.append(f"ACBS.SpellPoints={struct.unpack_from('<H', d, 4)[0]}")
-        lines.append(f"ACBS.Fatigue={struct.unpack_from('<H', d, 6)[0]}")
-        lines.append(f"ACBS.BarterGold={struct.unpack_from('<H', d, 8)[0]}")
-        lines.append(f"ACBS.Level={struct.unpack_from('<h', d, 10)[0]}")
-        lines.append(f"ACBS.CalcMin={struct.unpack_from('<H', d, 12)[0]}")
-        lines.append(f"ACBS.CalcMax={struct.unpack_from('<H', d, 14)[0]}")
-
+    _emit_acbs(lines, rec)
     _emit_factions(lines, rec)
     emit_formid(lines, "INAM.DeathItem", get_subrecord(rec, "INAM"))
     emit_formid(lines, "RNAM.Race", get_subrecord(rec, "RNAM"))
@@ -148,15 +137,50 @@ def export_NPC_(rec: Record) -> list:
     return lines
 
 
+#: Creature DATA (20 bytes): (key, offset, struct format or None for a byte).
+_CREA_DATA_FIELDS = (
+    ("Type", 0, None), ("CombatSkill", 1, None), ("MagicSkill", 2, None), ("StealthSkill", 3, None),
+    ("Soul", 4, '<H'), ("Health", 6, '<H'), ("AttackDamage", 10, '<H'), ("Strength", 12, None),
+    ("Intelligence", 13, None), ("Willpower", 14, None), ("Agility", 15, None), ("Speed", 16, None),
+    ("Endurance", 17, None), ("Personality", 18, None), ("Luck", 19, None))
+
+
 def export_CREA(rec: Record) -> list:
+    """A CREA's KEY=VALUE lines; FO3/FNV creatures also name their voice type (VTCK)."""
     lines = []
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
     emit_model(lines, "Model", rec)
     _emit_items(lines, rec)
     _emit_spells(lines, rec)
+    _emit_acbs(lines, rec)
+    _emit_factions(lines, rec)
+    emit_formid(lines, "INAM.DeathItem", get_subrecord(rec, "INAM"))
+    emit_formid(lines, "VTCK.Voice", get_subrecord(rec, "VTCK"))
+    emit_script(lines, rec)
+    _emit_aidt(lines, rec)
+    _emit_ai_packages(lines, rec)
+    data = get_subrecord(rec, "DATA")
+    if data and len(data.data) >= 20:
+        lines += [f"DATA.{key}={struct.unpack_from(fmt, data.data, at)[0] if fmt else data.data[at]}"
+                  for key, at, fmt in _CREA_DATA_FIELDS]
+    emit_u8(lines, "RNAM.AttackReach", get_subrecord(rec, "RNAM"))
+    emit_formid(lines, "ZNAM.CombatStyle", get_subrecord(rec, "ZNAM"))
+    emit_float(lines, "TNAM.TurningSpeed", get_subrecord(rec, "TNAM"))
+    emit_float(lines, "BNAM.BaseScale", get_subrecord(rec, "BNAM"))
+    emit_float(lines, "WNAM.FootWeight", get_subrecord(rec, "WNAM"))
+    emit_formid(lines, "CSCR.InheritSound", get_subrecord(rec, "CSCR"))
+    nift = get_subrecord(rec, "NIFT")
+    if nift:
+        lines.append(f"NIFT.Size={len(nift.data)}")
+    _emit_name_list(lines, rec, "NIFZ")
+    _emit_name_list(lines, rec, "KFFZ")
+    _emit_crea_sounds(lines, rec)
+    return lines
 
-    # ACBS
+
+def _emit_acbs(lines: list, rec: Record) -> None:
+    """The ACBS base stats an NPC_ or CREA carries (flags, spell points, fatigue, gold, level, calc min/max)."""
     acbs = get_subrecord(rec, "ACBS")
     if acbs and len(acbs.data) >= 16:
         d = acbs.data
@@ -168,65 +192,23 @@ def export_CREA(rec: Record) -> list:
         lines.append(f"ACBS.CalcMin={struct.unpack_from('<H', d, 12)[0]}")
         lines.append(f"ACBS.CalcMax={struct.unpack_from('<H', d, 14)[0]}")
 
-    _emit_factions(lines, rec)
-    emit_formid(lines, "INAM.DeathItem", get_subrecord(rec, "INAM"))
-    emit_script(lines, rec)
-    _emit_aidt(lines, rec)
-    _emit_ai_packages(lines, rec)
 
-    # DATA - Creature stats (20 bytes)
-    data = get_subrecord(rec, "DATA")
-    if data and len(data.data) >= 20:
-        d = data.data
-        lines.append(f"DATA.Type={d[0]}")
-        lines.append(f"DATA.CombatSkill={d[1]}")
-        lines.append(f"DATA.MagicSkill={d[2]}")
-        lines.append(f"DATA.StealthSkill={d[3]}")
-        lines.append(f"DATA.Soul={struct.unpack_from('<H', d, 4)[0]}")
-        lines.append(f"DATA.Health={struct.unpack_from('<H', d, 6)[0]}")
-        lines.append(f"DATA.AttackDamage={struct.unpack_from('<H', d, 10)[0]}")
-        lines.append(f"DATA.Strength={d[12]}")
-        lines.append(f"DATA.Intelligence={d[13]}")
-        lines.append(f"DATA.Willpower={d[14]}")
-        lines.append(f"DATA.Agility={d[15]}")
-        lines.append(f"DATA.Speed={d[16]}")
-        lines.append(f"DATA.Endurance={d[17]}")
-        lines.append(f"DATA.Personality={d[18]}")
-        lines.append(f"DATA.Luck={d[19]}")
+def _emit_name_list(lines: list, rec: Record, sig: str) -> None:
+    """A null-separated file list (NIFZ body parts, KFFZ animations) as `<sig>Count` and `<sig>[i]` lines."""
+    sub = get_subrecord(rec, sig)
+    if sub:
+        parts = [decode(p) for p in sub.data.split(b"\x00") if p]
+        lines.append(f"{sig}Count={len(parts)}")
+        lines += [f"{sig}[{i}]={escape_value(p)}" for i, p in enumerate(parts)]
 
-    emit_u8(lines, "RNAM.AttackReach", get_subrecord(rec, "RNAM"))
-    emit_formid(lines, "ZNAM.CombatStyle", get_subrecord(rec, "ZNAM"))
-    emit_float(lines, "TNAM.TurningSpeed", get_subrecord(rec, "TNAM"))
-    emit_float(lines, "BNAM.BaseScale", get_subrecord(rec, "BNAM"))
-    emit_float(lines, "WNAM.FootWeight", get_subrecord(rec, "WNAM"))
-    emit_formid(lines, "CSCR.InheritSound", get_subrecord(rec, "CSCR"))
 
-    # Creature models
-    nift = get_subrecord(rec, "NIFT")
-    if nift:
-        lines.append(f"NIFT.Size={len(nift.data)}")
+def _emit_crea_sounds(lines: list, rec: Record) -> None:
+    """Each CSDT sound type with the CSDI sounds and CSDC chances that follow it in stream order.
 
-    # NIFZ - body part model file list (null-separated string block)
-    nifz = get_subrecord(rec, "NIFZ")
-    if nifz:
-        parts = [decode(p) for p in nifz.data.split(b"\x00") if p]
-        lines.append(f"NIFZCount={len(parts)}")
-        for i, p in enumerate(parts):
-            lines.append(f"NIFZ[{i}]={escape_value(p)}")
-
-    # KFFZ - animation .kf file list (null-separated string block)
-    kffz = get_subrecord(rec, "KFFZ")
-    if kffz:
-        parts = [decode(p) for p in kffz.data.split(b"\x00") if p]
-        lines.append(f"KFFZCount={len(parts)}")
-        for i, p in enumerate(parts):
-            lines.append(f"KFFZ[{i}]={escape_value(p)}")
-
-    # Sound entries: each CSDT (type) is followed IN STREAM ORDER by its
-    # CSDI/CSDC (sound + chance) pairs — a type may list several sounds, so
-    # positional zipping of the flat CSDT/CSDI lists mispairs them. CSDC is
-    # the authored play chance (wbSoundTypeSounds, shared TES4/TES5 struct).
-    entries = []                    # (type, [[sound_fid, chance], ...])
+    A type may list several sounds, so the pairs are read in order rather than zipped; the first sound of a
+    type keeps the un-indexed key `SoundType[i].Sound`.
+    """
+    entries = []
     cur = pending = None
     for sub in rec.subrecords:
         if sub.type == "CSDT" and len(sub.data) >= 4:
@@ -241,17 +223,13 @@ def export_CREA(rec: Record) -> list:
             pending = None
     if entries:
         lines.append(f"SoundTypeCount={len(entries)}")
-        for i, (stype, sounds) in enumerate(entries):
-            lines.append(f"SoundType[{i}].Type={stype}")
-            for j, (fid, chance) in enumerate(sounds):
-                # first pair keeps the historical un-indexed names
-                key = (f"SoundType[{i}].Sound" if j == 0
-                       else f"SoundType[{i}].Sound[{j}]")
-                lines.append(f"{key}={get_formid_str(fid)}")
-                if chance is not None:
-                    lines.append(f"{key}.Chance={chance}")
-
-    return lines
+    for i, (stype, sounds) in enumerate(entries):
+        lines.append(f"SoundType[{i}].Type={stype}")
+        for j, (fid, chance) in enumerate(sounds):
+            key = f"SoundType[{i}].Sound" if j == 0 else f"SoundType[{i}].Sound[{j}]"
+            lines.append(f"{key}={get_formid_str(fid)}")
+            if chance is not None:
+                lines.append(f"{key}.Chance={chance}")
 
 
 def export_CONT(rec: Record) -> list:

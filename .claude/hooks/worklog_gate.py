@@ -16,7 +16,7 @@ SESSIONS = os.path.join(STATE_DIR, 'sessions.json')
 DEFAULT_LIMIT = 2000
 #: The run worklogs, one per test lane family.
 WORKLOGS = tuple(os.path.join(ROOT, 'docs', 'audits', name)
-                 for name in ('mwscript_full_runs.md', 'oblivion_quest_runs.md'))
+                 for name in ('mwscript_full_runs.md', 'oblivion_quest_runs.md', 'fallout_quest_runs.md'))
 
 
 def same_file(a, b):

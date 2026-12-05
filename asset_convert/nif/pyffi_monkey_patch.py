@@ -169,18 +169,18 @@ _SSE_VARIANT_FIELDS = (
     ('HavokMaterial', 'material'),
 )
 
-#: One vercond per variant, in nif.xml order: Oblivion, FO3/FNV, Skyrim+.
-_SSE_VARIANT_CONDS = ('user_version_2 < 16', 'user_version_2 == 34',
-                      'user_version_2 >= 83')
+#: One vercond per variant, in nif.xml order: Oblivion (before 20.2.0.7), FO3/FNV (20.2.0.7, BSVER <= 34), Skyrim+.
+_SSE_VARIANT_CONDS = ('version < 335675399', '(version >= 335675399) && (user_version_2 <= 34)',
+                      'user_version_2 > 34')
 
 
 def _install_sse_havok_layouts(NifFormat):
     """Make PyFFI's Havok structs read Skyrim SE (BSVER 100) meshes.
 
-    Rewrites the enumerated `== 83` variant gates of `_SSE_VARIANT_FIELDS` as
-    bounds, and gates `bhkRigidBody`'s two unconditional Body Flags widths.
-    Every vercond must stay a SINGLE comparison: PyFFI's `Expression`
-    silently evaluates a multi-term one as False.
+    Rewrites the enumerated variant gates of `_SSE_VARIANT_FIELDS` as nif.xml's
+    ranges, and gates `bhkRigidBody`'s two unconditional Body Flags widths.
+    PyFFI's `Expression` evaluates an unparenthesized multi-term vercond as
+    False: parenthesize every term.
 
     See: docs/commentary/asset_convert_nif.md#patch-16-sse-havok-layouts
     """

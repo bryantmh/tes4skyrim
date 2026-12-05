@@ -114,6 +114,13 @@ and button whose conditions decide whether it shows. The conditions stay on the 
 the importer already writes (no FormID moves); the DLL evaluates them with the engine's own
 `TESCondition::IsTrue`.
 
+An item condition that reads the terminal's own script variable (`GetScriptVariable <terminal ref>
+<var>`, Vault 112's "Initiate 'Chinese Invasion' Failsafe": `ProgramInfo == 1` and its `== 0`
+twin) needs the reference's base listed among the scriptable types, or the variable name is lost
+and the condition reads the `::TES4NoSuchVariable_var` sentinel (0) whatever the script set:
+the failsafe then offered only the "Review Documentation Before Proceeding" row (fo3 r49). TERM
+and TACT are in `SCRIPTABLE_BASE_SIGS` (`tes5_import/packages/aliases.py`) for that.
+
 ## <a id="hacking"></a>Hacking (HackingMenu, from the FNV decomp)
 
 **Code:** `tes_runtime/fallout/terminal_hack.cpp`; `TES4_Terminal.psc` (`TES4Unlock`);

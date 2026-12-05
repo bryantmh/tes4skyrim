@@ -52,7 +52,7 @@ from .record_types.bodypart_falloutnv import write_falloutnv_sidecars
 from .record_types.equipment_falloutnv import register_biped_addons
 from .record_types.navm_falloutnv import join_authored_navmeshes
 from .record_types.world_falloutnv import is_fallout_source
-from .record_types.sound import convert_SOUN
+from .record_types.sound import convert_SOUN, note_attack_loops
 from .record_types.npc_markers_morrowind import flush_npc_markers
 from .record_types.thrown_morrowind import write_thrown_sidecar
 from .base.owned_records import (
@@ -273,6 +273,7 @@ def _record_master_sndr(st, rec):
 def _convert_soun(st, export_dir: str, phase_done, skip_types) -> None:
     """Phase 3: SOUN, creating an SNDR descriptor for each."""
     soun_records = st.by_type.get('SOUN', [])
+    note_attack_loops(st.by_type.get('WEAP', []))
     if soun_records:
         print(f"  Converting {len(soun_records)} SOUN records (with SNDR creation)...")
         for rec in soun_records:

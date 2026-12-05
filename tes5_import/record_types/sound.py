@@ -98,6 +98,19 @@ def set_sound_source_dir(asset_root: str) -> None:
 _SNDR_FOR_SOUN = {}
 
 
+#: SOUN FormIDs (low 24 bits) a WEAP names as its attack loop (NAM7), which FO3/FNV loops whatever its own flags.
+_ATTACK_LOOPS = set()
+
+
+def note_attack_loops(weapons) -> None:
+    """Record the SOUNs `weapons` play as their attack loop (NAM7), so their SNDRs loop.
+
+    See: docs/commentary/tes_runtime_guns.md#attack-loop-sound
+    """
+    _ATTACK_LOOPS.clear()
+    _ATTACK_LOOPS.update(get_formid(w, 'NAM7') & 0x00FFFFFF for w in weapons if get_formid(w, 'NAM7'))
+
+
 def reset_sound_descriptors() -> None:
     """Clear the SOUN→SNDR map at the start of an import run."""
     _SNDR_FOR_SOUN.clear()
@@ -232,7 +245,8 @@ def _sndr_record(rec: dict, writer, edid: str, filename: str) -> tuple:
     for anam in _sound_anam_paths(filename):
         subs += pack_string_subrecord('ANAM', anam)
     subs += pack_formid_subrecord('ONAM', _sndr_onam(writer, is_2d, min_dist, max_dist))
-    lnam_value = 0x00000800 if (tes4_flags & _TES4_SND_LOOP) else 0
+    looped = bool(tes4_flags & _TES4_SND_LOOP) or (fid & 0x00FFFFFF) in _ATTACK_LOOPS
+    lnam_value = 0x00000800 if looped else 0
     subs += pack_subrecord('LNAM', struct.pack('<I', lnam_value))
     freq_adj = get_int(rec, f'{pfx}.FreqAdj') or 0
     freq_var = 0 if not (tes4_flags & _TES4_SND_RANDOM_FREQ_SHIFT) else 10

@@ -1,6 +1,6 @@
 # TESRuntime: TES4 IsAnimPlaying
 
-**Code:** `tes_runtime/tes/anim_playing.cpp`, `tes_runtime/common/gamebryo_sequence.cpp` (`AnyPlaying`),
+**Code:** `tes_runtime/legacy/anim_playing.cpp`, `tes_runtime/common/gamebryo_sequence.cpp` (`AnyPlaying`, `Running`),
 `script_convert/command_rows.py` (`isanimplaying`).
 
 ## Is anim playing
@@ -34,3 +34,16 @@ Measured on the headless instance (1.6.1170): the hook installs ("IsAnimPlaying 
 and mq05_sewer_plan (sewer gates and wheel) pass with 0 "cannot fetch variable" lines; an Ayleid well's looping
 glow reads 1; RFSwitch01 (REFR 000A51B1, WarehouseFortRuinsHALLrooms) activated by the harness ends with
 `OPEN` 1, `busy` back to 0 and its timer run down.
+
+## A named group
+<a id="named-group"></a>
+
+Fallout's `IsAnimPlaying` takes an optional animation group (FNV `Cmd_IsAnimPlaying_Execute`, 0x005c14a0): with
+one, it asks only whether that group's sequence is playing, looked up by name in the mesh's NiControllerManager;
+without one, whether any is. The converter used to drop the group, so a mesh with a looping `Idle` always read
+as playing. Vault 112's pod (`MQ04PlayerPodShellScript`, mesh `furniture/tlpodplayer01.nif`: `Forward` and
+`Backward` clamped, `Idle` looping) tests `IsAnimPlaying backward == 0` before it opens, so it never opened and
+MQ04 could not start. The converter now appends the authored group to the variable name
+(`"TES4IsAnimPlayingbackward"`), and the hook reads the text after `TES4IsAnimPlaying` as the sequence name
+(Skyrim's string pool is case-insensitive) and answers `Running` for that sequence alone. Census of grouped calls:
+Fallout3.esm 60 in 44 scripts, FalloutNV.esm 52 in 20, Oblivion.esm and Nehrim.esm 0 (Oblivion's takes no group).

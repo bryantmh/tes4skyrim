@@ -56,6 +56,8 @@ FalloutNV.exe is not available, and FalloutNV.esm overrides what it changes:
 | `fRadiationDecayRate` | 1.0 | 0.01 | taken off per second while exposed |
 | `fAVDHealthEnduranceMult` | 5.0 | 20.0 | health per Endurance point |
 | `fPlayerMaxResistance` | 85 | — | resistance cap |
+| `fAVDRadResistEnduranceOffset`, `fAVDRadResistEnduranceMult` | -1, 2.0 | — | base Rad Resistance `(Endurance + offset) x mult` (`AiFormulas_AVDeriveResistance`): the `TES4RadResist` global starts there, from the player's own NPC_ Endurance (5 in both games, so 8) |
+| `fSwimRadiationDamageMult`, `fWadeRadiationDamageMult` | 0.5, 0.1 | — | radioactive water ([water](#water)) |
 | `sRadiationIncrease` .. `sRadiationNotSick`, `sHUDRads` | exe text | — | notices, meter label |
 
 The decomp's `originalRuntimeFloatSetting1045/1046` and `g_011d1314` are `fRadiationReevaluationRate`,
@@ -68,7 +70,22 @@ A FO3/FNV MGEF with archetype 0 on AV 54 or 20 becomes archetype Script carrying
 (`magic.mgef_parts`). Detrimental on Rad Level adds rads (Damage Rads, food, water), not detrimental removes them
 (RadAway); on Rad Resistance the sign flips (Rad-X raises, Damage/Reduce lower). Recover gives the change back when
 the effect ends; a non-Recover effect with a duration applies every second (the engine's `SetRadsSec(magnitude)`,
-FNV 0x0082c000). An effect whose ResistValue is 20 is scaled by `1 - resist/100`.
+FNV 0x0082c000), the first at once, so a 3-second Coyote Meat gives 3 ticks. An effect whose ResistValue is 20 is
+scaled by `1 - resist/100`.
+
+**Instant effects last one second.** Food, water and RadAway's first slot author duration 0 (91 of
+FalloutNV.esm's 95 ALCH rad entries). Skyrim ends a 0-second script effect before its `OnEffectStart` reads `GetMagnitude()`, so it read 0:
+measured in game, Dirty Water, a cast of `WaterHeal3Average` and RadAway's instant 50 all moved nothing while
+3-second Coyote Meat worked. The importer writes every rad-effect entry with a duration of at least 1
+(`radiation_falloutnv.effect_duration`, used by `equipment._pack_effects`), and the script applies once at the
+start, then once per remaining second. Constant effects (the Radiation Suit's enchantment, Rad Resistance perk
+abilities) keep 0, as every vanilla constant effect does; they last while worn or held.
+
+The MGEF's VMAD must be a packed `VMAD` subrecord (`pack_subrecord`). A bare payload made every rad MGEF malformed,
+and no rad effect ran at all.
+
+**Testing note:** `tgm` blocks hostile effects, and Damage Rads is Hostile|Detrimental. Test rad gain with god mode
+off.
 
 ## <a id="scripts-and-conditions"></a>Scripts and conditions
 
@@ -76,7 +93,13 @@ FNV 0x0082c000). An effect whose ResistValue is 20 is scaled by `1 - resist/100`
   away, `DamageAV`/`ModAV` add, `SetAV`/`ForceAV` set; another actor's stays inert. FNV: 9 sites (CGTutorial's
   200-rad check, Doc Mitchell's and the DLC cures).
 - A condition `GetActorValue` 54 or 20 is `GetGlobalValue` of the global whoever the subject is (FNV: 6, the
-  MS03PerkMutation limb-healing perk at 400 rads). `GetRadiationLevel` (exposure, 2 on ghouls) is not ported.
+  MS03PerkMutation limb-healing perk at 400 rads).
+- `GetRadiationLevel` (function 503: the sum of the actor's three exposure slots, FNV
+  `Script_GetRadiationLevelConditionFunction`) reads `TES4RadExposure`, which LegacyRuntime writes each tick with
+  the player's exposure (placed sources, bursts and water, after resistance). Skyrim has no such function, so
+  `fallout_function` carries 503 past the remap as `0x10000 + 503` until `fallout_global` replaces it. A script's
+  `[player.]GetRadiationLevel` reads the same global; another actor's stays inert. Neither game uses it (0
+  conditions, 0 scripts in FalloutNV.esm and Fallout3.esm); a plugin may.
 
 ## <a id="sidecar"></a>The runtime sidecar
 
@@ -108,8 +131,8 @@ nothing while unexposed. The Geiger loop plays while exposed (`UpdateRadiationHU
   Packaging reads the textures from the first exported game with a `RADS` export, loose files before archives (a
   UI replacer's art wins); the art is Bethesda's, so no built copy is committed and with no install the meter is
   skipped. It shows while exposed or after rads were taken and fades out over 0.25 s (the engine's fade). The hold
-  after the last rads is 2 s, the time New Vegas's radiation notices last: the real hold is a FalloutNV.exe
-  constant (`DAT_01073490`) not readable here.
+  after the last rads is 2,000 ms: `UpdateHUDRadiation` adds `DAT_01073490` to the millisecond clock, and
+  fnv_decomp's `build/units.json` names that address `__real@409f400000000000`, the double 2000.0.
 - **Health bar**: Skyrim's `hudmenu.swf` draws Survival's cold penalty through
   `HUDMovieBaseInstance.SetColdPenaltyMeter(percent 0 .. 100, instant)` (fed by `ShowSurvivalElements` from the
   exe). It is a class method that writes `this.HealthPenaltyPercent`, so the runtime calls it on the object through
@@ -134,10 +157,64 @@ nothing while unexposed. The Geiger loop plays while exposed (`UpdateRadiationHU
   the meter shows. The live check: Survival switched on outdoors (its gate is `MQ101` completed, or fighting
   controls on and the player outside), its cold penalty arriving through the wrapper mid-radiation.
 
-## Not ported yet
+## <a id="water"></a>Water
 
-- **Explosions' radiation** (24 EXPLs, nukes and Glowing Ones): the engine makes a timed radiation source at the
-  blast; Skyrim gives the runtime no hook on an explosion without new Address Library work on every exe.
-- **Water**: swimming or wading in water whose actor effect adds rads (78 waters; magnitude × `fSwim/Wade
-  RadiationDamageMult`; `TESWaterForm`'s load caches the magnitude). Needs the player's water type and immersion.
-- `GetRadiationLevel` (exposure) in conditions; base rad resistance from Endurance (`fAVDRadResistEnduranceMult`).
+**Code:** `tes5_import/actors/radiation_water_falloutnv.py`, `tes_runtime/legacy/radiation_water.cpp`.
+
+A water irradiates through its actor effect (WATR `XNAM`, exported as `XNAM.ActorEffect`): the sum of the
+spell's detrimental Rad Level (AV 54) magnitudes, which `TESWaterForm` caches when it loads
+(`m_iRadiationMagnitude`). FalloutNV.esm: most of its waters carry one, magnitudes 4 to 20 (even the Colorado's
+`NVCleanWater02` is 10); used by 77 cells, 13 worldspace defaults and 18 placeable waters (PWAT `DNAM`, 63 placed),
+and by the water sources ([drinking](#drinking)). The sidecar lists 13 worldspaces, 715 cells and 63 volumes.
+
+Where the player is in it, each sidecar lists:
+
+- **worlds**: a worldspace whose default water (`NAM2`) irradiates, at its default height (`DNAM`);
+- **cells**: a cell whose water is its own: an interior with Has Water (DATA 0x2), or an exterior with its own
+  `XCWT` or a real `XCLW` (FLT_MAX and -2147483648 mean "the worldspace's"). A safe own water over a radioactive
+  worldspace is kept at 0 rads. The type is `world.cell_water_type`, the height `world.cell_water_height`, the
+  rules the cell and lava import use. The water module imports them inside `_water_rules`, because
+  `world` -> `world_morrowind` -> `script_convert.pipeline` -> `context_setup` -> `dialogue.converter` ->
+  `base.conditions` -> `conditions_falloutnv` -> `radiation_falloutnv` -> the water module is a cycle;
+- **volumes**: a placed placeable water (PWAT) whose water irradiates, its object bounds times its scale. A water
+  activator's `WNAM` (sinks, toilets, fountains) is the water drunk from it, not a volume, so it is left out. The player is in it when inside the box, turned by the reference's Z angle.
+
+Each tick the runtime takes the volume the player stands in, else the player's cell's own water, else the
+cell's worldspace's, and counts the player in it below the water's surface: swimming (actor state 0x400) at
+`fSwimRadiationDamageMult`, otherwise wading at `fWadeRadiationDamageMult` (both ESMs author 0.1 for each; the
+exe's own swim default is 0.5). The rads per second,
+times the resistance multiplier, go straight onto the player's rads and into the exposure (the meter, the Geiger
+loop, `GetRadiationLevel`). Not traced: where FalloutNV.exe reads the cached magnitude per second. Applying it
+through `fRadiationAccumulationRate` would give Fallout 3 (0.01) a hundredth of a rad a second in a hot pool, so
+the rate goes on directly.
+
+## <a id="drinking"></a>Drinking
+
+**Code:** `tes5_import/actors/water_source_falloutnv.py`, `object_scripts.add_object_script`,
+`script_convert/static_scripts/TES4_WaterSource.psc`.
+
+An FO3/FNV activator with a water type (ACTI `WNAM`, exported as `WNAM.WaterType`) is a water source: sinks,
+toilets, urinals, fountains, hydrants, pipes (31 in FalloutNV.esm, every one naming a water with an actor effect).
+Activating one drinks: the water's actor effect applies (the HUD's crosshair shows its effects on these two base
+types, `hudmainmenu.cpp`), e.g. `WaterHeal3Average` +6 rads and +5 health, `WaterHeal1Purified` health only. It is
+not a volume to stand in. Each source gets `TES4_WaterSource` (after any script of its own, so both run), whose
+`OnActivate` by the player casts the water's spell on the player; the rads go through `TES4_RadiationEffect` like
+any other rad effect. Not ported: `fDrinkRepeatRate` (1 s between drinks while the key is held) and a "Drink"
+prompt (`sTargetTypeDrink` is not readable from Fallout3.exe); Skyrim's own activate prompt shows.
+
+## <a id="explosions"></a>Explosions
+
+**Code:** `tes4_export` `EXPLOSION_FIELDS`, `tes5_import/actors/radiation_burst_falloutnv.py`,
+`impact_falloutnv.convert_EXPL`, `script_convert/static_scripts/TES4_RadiationBurst.psc`,
+`tes_runtime/legacy/radiation_burst.cpp`.
+
+An FO3/FNV EXPL carries a radiation block in DATA (offsets 36, 40, 44: level, dissipation time, radius). The
+blast is then a radiation source: `Explosion_UpdateRadiation` (FNV 0x009b13a0, staging) sets the explosion's
+radiation to `level x (1 - elapsed / dissipation)` each update, and the placed-source pass measures it like any
+`XRAD` reference (falloff over the radius, resistance, accumulation).
+
+Skyrim's EXPL places one object (DATA "Placed Object"); no FNV EXPL authors one (`INAM`, 0 of 154). A blast with
+radiation places a model-less activator `TES4RadBurst<EDID>` (526 of Skyrim.esm's 1870 ACTIs have no model) whose
+`TES4_RadiationBurst` script sends the mod event `TES4RadiationBurst` with `level|dissipation|radius` on init and
+deletes the object once the dissipation time has passed. LegacyRuntime keeps each burst by its sender, ages it by
+the tick's own seconds (not while paused) and takes the strongest of it and the placed sources.

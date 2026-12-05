@@ -71,6 +71,20 @@ otherwise. FNV gun meshes carry that node at the barrel tip (the 10mm SMG:
 vanilla weapon meshes has one, so bows and crossbows are unchanged.
 Confirmed in game: the flash sits at the muzzle.
 
+## <a id="attack-loop-sound"></a>The attack loop sound: the flamer's and the minigun's only fire sound
+
+**Code:** `tes_runtime/legacy/attack_loop.cpp` (from `Press`, the release, `TES4GunAttackEnd` and a dry
+shot), `tes5_import/record_types/sound.py` `note_attack_loops`.
+
+The FNV flamer and minigun author no shot sound (SNAM/XNAM), only `NAM7`, the attack loop
+(`WPNFlamerFire3DLPM`, `WPNMinigunSpinLPM`); the SMG and the plasma rifle author SNAM and XNAM. Neither
+loop SOUN sets the Loop flag (SNDD flags 0x1200, 0x1280): New Vegas loops what sits in that slot. Our
+shot path never plays `NAM7`, so both guns fired silently. The SNDR of every SOUN a WEAP names as
+`NAM7` is now written looping, and the DLL plays the weapon's `attackLoopSound` (TESObjectWEAP +0x1d0,
+SKSE64) at the shooter when an automatic's press fires and stops it on the release, at
+`TES4GunAttackEnd`, or when a shot finds no round. Not at `TES4GunFireEnd`: an ordinary automatic raises
+it every pass of its loop.
+
 ## <a id="held-bodies"></a>A held gun's other bodies take the root's collision filter
 
 **Code:** `tes_runtime/legacy/held_collision.cpp`, called from `OnShot`.

@@ -87,6 +87,22 @@ fixed it; port the fix when it is a good decision, else write our own.
 temp/fallout_notes/holotape_line_on_screen.png -- under `--fast` a line's subtitle lasts ~0.5 s real time, so a
 one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES: a non-persistent placed ref (InternmentOrders 000C9414, outdoors) cannot be reached by `take`/`moveto` from another cell -> the flag case uses the persistent MS12LoveLetter (000291EB), the holotape case `coc`s to its cell first; a book menu pauses the game, so `close Book Menu` comes before `hear` |
 | fo3-60 (12-04) | ms11_lucas_greet x3 from cg04_leave_vault | **3/3** | 🟢 hello -> force greet -> CASE answers both reply sets (MS11LucasGreet1a, 3a) -> "is there something I can help you with?" -> Goodbye |
+| fo3 r1-r9 (12-05) | MQ01 cases (new: 0600_mq01_following) from ms11 | 1-2 | CONVERSION: Jericho and Walter listed no topics. Fallout's DIAL Top-level flag was not exported, so their topics were gated as unreachable (fix below). CASES: Jericho refuses as authored, so the case asks Moira; the caps base is `#0000000F`; the ambush trigger is reached by placement |
+| fo3 r10-r15 (12-05) | mq01_city_ambush | 0 | Sarah Lyons's greeting (000228A0) plays but lists only her top-level topics. Theories tried and dropped: replies promoted to top-level topics (now not promoted, kept: it also mattered); a Begin write moved to End while still promoted (r11, r13); a Hello force greet drops choices, so a Blocking lead copy (r14, r15; REVERTED, it broke CG02 below) |
+| fo3 r16 (12-05) | mq01_city_ambush, scratch copy of the plugin | **1** | 🟢 CAUSE measured: with ONLY her line's own `GetStage MQ01 < 60` loosened, the replies list. Skyrim rechecks the said line's conditions when it lists its choices, and her Begin script `setstage MQ01 60` had made them false. FIX: such a write waits for the line's End (below) |
+| fo3 r17-r19 (12-05) | mq01 from the ambush | 2, 0, 3 | 🟢 ambush, checkpoint PASS. Schoolhouse: MQ01LD 75's trigger (MQ01LDstageTrig75, a TrigPlayerWall01 MESH, no XPRM) never fired: its box read as (-431602080, 29.66, 1.64) -- CONVERSION: early-BSVER Fallout meshes (below); after the mesh fix, schoolhouse, school plan, GNR battle PASS |
+| fo3 v1-v4 (12-05) | cg02_party .. cg02_jonas, cg04_amata on instance 1 | 0, 0, 0, **4/4** | Regression check of the write move: cg02_party FAILED, Amata's force greet opened a silent conversation. A/B v2 (only her two packages pointed back at the plain Hello topic): she speaks. The Blocking lead copy for Fallout greetings with choices (r14) was the cause -> reverted. v4: all PASS |
+| fo3 r20 (12-05) | mq01_city_ambush onward, reverted build | **9** | 🟢 **MQ01 COMPLETE** in one session (ambush .. three_dog, 150 -> MQ02), mq02_museum, mq02_dish PASS. CASE: Sarah's behemoth shouts are out of subtitle range; their own stages (112, 120) prove them. Stop mq02_relay: GAME EXITED after `player.moveto MQ02RelayWithoutDish` at the top of the Monument (no crash log) |
+| fo3 r21-r26 (12-05) | mq02_relay, crash capture + A/Bs | 0, 0, -, 0, **1**, **1** | 🟢 CAUSE (conversion), measured: an access violation through a vtable whose low dword was 0x00004e21 (20001). It hit a MuseumTech02NEW sconce (r21, on leaving) and a rubble pile (r24, loading a save in the museum), the only such object in memory each time. The museum's Virgo II lander carries AddOnNodes 20000-20002. A/B on loose lander copies: 0-2 PASS (r25), 30000-30002 PASS (r26), 20000-20002 crash. Old trigger meshes (r22): still crash. FireSmall01 (index 1) is the one ADDN model with a BSFadeNode root; all 89 vanilla ones are BSMasterParticleSystem. FIX below |
+| fo3 r27 (12-05) | mq02_relay onward, add-on root fix | 2 | 🟢 mq02_relay, mq02_three_dog PASS: **MQ02 COMPLETE**, no crash after the museum. Stop mq03_harkness: his gangplank force greet said "Is there a problem?" (DialogueRivetCity) instead of "Hold it right there." (MQ03) -> CONVERSION: greeting pool (below) |
+| fo3 r28-r31 (12-05) | MQ03 | 1, 0, 1, 1 | 🟢 mq03_harkness (pool), mq03_doctor_li, mq03_project_purity PASS. CASES: Doctor Li knows the player on sight and offers her own replies; "You know my father?" has no choices, so the path goes back through her topics. The holotape is read in the world (Skyrim reads an inventory book only through its menu; EquipItem does not), then taken. Stop mq03_vault_112: the robobrain says nothing and activation opens nothing -> CONVERSION: creature voices (below) |
+| fo3 r32-r36 (12-05) | mq03_vault_112, creature-voice build | 0 | 🟢 the robobrain greets ("Welcome to Vault 112, Resident!", 65) and gives the suit. CASE: OnEquipped never fires for a console or Papyrus equip (CK wiki), so the case stands in for VaultSuit112Script (SuitOn 1, 70). Stop: the pod shell never opens; OpenState stays 0 with every gate true (stage 70, suit equipped, PlayerPodTrigger 0) -> CONVERSION: IsAnimPlaying group (below). The mq03_project_purity checkpoint is NOT SAVED every run (the tape's scene still runs at the save) |
+| fo3 r37 (12-05) | from mq03_project_purity, IsAnimPlaying-group build (scripts + LegacyRuntime) | 2 | 🟢 **mq03_vault_112 PASS: MQ03 COMPLETE** (pod opens, the player sits, MQ04Script moves them into Tranquility Lane: MQ03 200, MQ04 5). Stop mq04_enter: no resident walks up unasked in 3,600 ticks -> CASE: the player talks to George Neusbaum |
+| fo3 r38-r45 (12-05) | MQ04 from the vault checkpoint | 0, 0, 0, 0, 0, 0, **1**, 0 | CASES: George's force greet fires once the player stands near him; a click while he walks up opens nothing (r40), so the case stands and waits, then hears and answers his follow-on greeting (open item: a Goodbye force-greet line). mq04_enter PASS (r44). Stop mq04_betty_game: Betty takes no conversation (open bug; `pace 1` tried in r45, wrong) |
+| fo3 p1-p11 (12-05) | probes from mq04_enter on scratch copies | -- | Betty/Timmy diagnosis, see the open item: Harkness and Dithers talk; Betty, Timmy and George (plain talk) do not; race, voice type, voice flags, package flags ruled out by A/B |
+| fo3 r46-r49 (12-05) | MQ04 failsafe route | 1, 0, 0, 0 | 🟢 mq04_dithers PASS. CASES: the failsafe objects are not persistent (`coc TLAbandonedHouse` first); the "terminal enabled" box is clicked by the harness itself; the documentation note fills the screen, so the player logs out and in. Stop: "Initiate" ran the script-less row -> CONVERSION: terminal script variables (below) |
+| fo3 r50-r54 (12-05) | MQ04 failsafe onward, terminal-variable build | 2, 2, 1, 2, 1 | 🟢 mq04_failsafe (70), mq04_exit (Dad: "I came here to find you." .. "Okay, let's head for Rivet City."): **MQ04 COMPLETE**. mq05_rivet_city (Dad and Li's scene, 20), mq05_purity_arrival (25), mq05_clear_purity (bodyCount 14, 26), mq05_all_clear (27), mq05_where_to (30) PASS. CASE: the 14 Purity mutants are alive (the MQ03 case teleported past them), so the player clears them room by room (`kill` as the player's shots) |
+| fo3 r55 (12-05) | mq05_pumps | 0 | The pump runs (DoOnce 2) and its intercom's `Say(Greeting)` fires, but "Great work on the pumps" (0001E859) is never said -> CONVERSION, open item "Scripted Say(GREETING)" |
 
 ## Conversion fixes (this worklog's)
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the
@@ -182,8 +198,78 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   own script names ([script_convert.md](../commentary/script_convert.md#saytodone)). FO3 9 scripts (3,095 calls on
   331 topics, was 155 on 125), FNV 1 (737 on 605); every block only clears `talking` (Lucas's also `evp`). Scripts
   stage only: no record changes. Confirmed fo3-59.
+- **Fallout Top-level topics** (own): the DIAL DATA Top-level flag is exported, and a Top-level topic is listed and
+  never gated as unreachable ([tes5_import_dialogue.md](../commentary/tes5_import_dialogue.md#fallout-top-level-topics)).
+  Confirmed fo3 r9 (Megaton).
+- **Fallout greetings do not promote their choices** (own): the choice stays a TCLT on the greeting
+  ([tes5_import_dialogue.md](../commentary/tes5_import_dialogue.md#fallout-greeting-choices)).
+- **A Begin write that closes the line's own gate waits for its End** (own): Skyrim rechecks the said line's
+  conditions when it lists its choices ([script_convert.md](../commentary/script_convert.md#own-gate-writes-wait-for-the-end)).
+  FO3 5 stage sets + 29 variable writes. Confirmed fo3 r16 (A/B), r17, r20; CG02/CG04 unchanged (v4).
+- **ADDN models get a master particle root** (own): an add-on model whose root is not a BSMasterParticleSystem
+  gets one over it, so attaching it no longer corrupts the heap
+  ([asset_convert_falloutnv.md](../commentary/asset_convert_falloutnv.md#addon-model-roots)). FO3 1 mesh, FNV 1
+  (`effects/explosionfiresmall01.nif`, used by no other record).
+- **A force greet opens the GREETING pool when another quest outranks its own** (own)
+  ([tes5_import_package.md](../commentary/tes5_import_package.md#a-force-greet-opens-the-greeting-pool)). FO3: 8
+  of 4,518 packages with a topic change (HarknessGreetPlayer, Charon's Underworld scene, FFEU17 Sydney, MS01 Red and
+  Sticky, FollowersFawkesGreetPlayer, FollowersDogmeatFindRETURN, FFEU56). Confirmed fo3 r28. Oblivion, Nehrim and
+  FNV change on their next import (not yet measured).
+- **FO3/FNV creatures keep their authored voice type** (own): CREA VTCK exported; robot lines were gated on
+  TES4MaleImperial and never said ([tes5_import_actors.md](../commentary/tes5_import_actors.md#fallout-creature-voices)).
+- **Early-BSVER Fallout meshes** (own): 20.2.0.7 files with BSVER 14-33 (FO3/FNV: 28 each, the trigger meshes among
+  them) read neither Havok variant and misaligned by 4 bytes
+  ([asset_convert_falloutnv.md](../commentary/asset_convert_falloutnv.md#early-bsver-meshes)). Confirmed fo3 r19
+  (MQ01LD 75's wall trigger fires).
+- **`IsAnimPlaying <group>` asks only that group** (own): the converter dropped Fallout's group argument, so a mesh
+  with a looping Idle always read as playing and Vault 112's pod never opened
+  ([tes_runtime_anim.md](../commentary/tes_runtime_anim.md#named-group)). FO3 60 calls / 44 scripts, FNV 52 / 20,
+  Oblivion and Nehrim 0. Confirmed fo3 r37.
+- **Terminal and talking-activator refs resolve their script variables** (own): TERM and TACT were missing from
+  the scriptable base types, so `GetScriptVariable` on such a ref lost its variable name and read 0
+  ([tes_runtime_terminals.md](../commentary/tes_runtime_terminals.md#sidecar)).
 
 ## Open
+- 🛑 **Scripted `Say(GREETING)` finds no line** (fo3 r55, MQ05's intercoms). The scripts' `GREETING` property is bound
+  to the source topic's FormID (010000C8), which after the per-quest split is one quest's share (GREETING_010A0C29,
+  5 lines); Skyrim's Say picks only within that topic, so MQ05's intercom greetings (topic 01C4C980) are never
+  candidates. Fallout's `Say Greeting` searches every quest's greetings for the speaker. The hello gate
+  (`IsInDialogueWithPlayer == 1` on GREETING lines) would block a scripted Say as well. Callers: FO3 12 (MQ05
+  intercoms x3, MS01 Megaton kids x6, CG02 Andy, RR03 soldier, MS09 Ewers' door), FNV 12 (Lucky 38 elevators,
+  securitrons, VMS49, ...). Proposed (not built): bind each script's GREETING property to the greeting topic of
+  the quest that owns the speaker's lines, and give lines reached by a scripted Say a gate the Say passes.
+- FalloutNV.esm and Fallout3.esm lose topic-unlock globals with the Top-level topic fix (FNV 41, FO3 13, all
+  `TES4Unlock_*`): those topics are now top-level and need no unlock. No FormID moves; the records are gone.
+  Put to the user before shipping.
+- A force greet whose line is a Goodbye line does not end the conversation (fo3 r38-r41, George Neusbaum's
+  MQ04GeorgeForceGreetPlayer, topic = the GREETING pool 018B4C1C): he says response 1 of "Hey there, sport!"
+  (00025739, Goodbye, two responses) as he walks up, response 2 ("Say, you should go talk to Betty ...") is never
+  said, and the Dialogue Menu then opens on a fresh greeting from the pool, "What can I do for you, sport?"
+  (0002582F, three replies, which the exit hold keeps open). Fallout ends the conversation after a Goodbye line.
+  Not diagnosed: how Skyrim treats a Goodbye line as a force greet's opening line.
+- Tranquility Lane: `SetPCYoung 1` / `player.AgeRace -1` (MQ04Script) leave the player adult-sized.
+- 🛑 **Betty and Timmy take no conversation** (fo3 r44, r45, probes p2-p11 from the mq04_enter save): the harness
+  `talk` and a console `activate player` open nothing and nothing is said; Dithers (same pool topic, same
+  condition shape, also a greeting with choices) talks from the same save, and so does Harkness. Betty's greeting
+  0102582E passes every condition when evaluated on her live (voice type, GetIsID, TalkedToPC faction 0; MQ04 running
+  at 10). Ruled out by A/B on scratch copies of the plugin: the child race (Harkness on NordRaceChild talks, also
+  with aggression 0), her voice type (Betty on Harkness's voice type with her greetings repointed: still nothing),
+  the voice type's Allow Default Dialog flag, her sandbox package's interrupt flags, `pace 1` (the whistle theory:
+  the whistle is 2.7 s). Read live through the bridge: the engine's can-talk check (1.6.1170 0x673cb0:
+  ExtraCanTalkToPlayer, else the race's Allow PC Dialogue) is 1 and the underwater refusal (0x673170, >= 0.875) is
+  0 for all four. Different on the actors that refuse: bit 31 of actor+0x204 (set on Betty, Timmy, George; clear on
+  Dithers). George, already greeted, refuses plain talk too, but his only remaining greeting may be gated on the
+  player's sex (not checked). Next: follow TESNPC::Activate (0x3b9500) past 0x3b9d22 into the greeting pick.
+  The MQ04 cases take the failsafe route meanwhile.
+- cg02_bb_gun fails on today's builds and on the pre-session plugin alike (A/B fo3 vault_ab_before/_dll): Dad walks
+  back to CG02DadWaitOutsideDinerMarker. His force greet CG02DadGreetPlayerAtTargetRange (304E1) waits on
+  TES4DialogueOpen == 0 while Jonas's conversation is open, and the next package takes over. Not diagnosed further.
+- An NPC froze mid-fight with its gun out once in r7 (not repeated; another session says it is not theirs).
+- `kf_decode.is_fallout_nif` still reads BSVER == 34 only. 700 FO3 KF files carry BSVER 21-33, so their Euler
+  keys take Oblivion's sign. It is a separate copy of `collision_falloutnv.fallout_header`'s rule, left alone
+  because that file has another session's uncommitted work in it.
+- FalloutNV.esm was rebuilt for today's changes (export, import, scripts 19,352/19,352, sounds, the 28 meshes) but no
+  FNV case was run on it.
 - Karma is ported (fo3-61, [tes_runtime_karma.md](../commentary/tes_runtime_karma.md)); still missing: the engine's own
   karma for kills, theft and owned locks, and karma titles.
 - Terminal screen (tes_runtime_terminals.md): the hacking minigame is not built (a locked terminal still opens by

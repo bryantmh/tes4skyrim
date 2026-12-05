@@ -7321,6 +7321,37 @@ the door and 27 never came. When the block reads its activator for anything but 
 `Activate`, the bypass is left out and the block runs for every activator. Not settled: whether the bypass is right for
 the other door scripts (it rests on "an NPC opening a door does not run the door script", which this script contradicts).
 
+<a id="own-gate-writes-wait-for-the-end"></a>
+### A Begin write that makes the line's own conditions false waits for its End (Fallout)
+
+**Code:** `conversation_sequence.py` `order_writes`, `_closed_gates`. Test:
+`test_a_begin_write_of_its_own_gate_waits_for_the_end`.
+
+Skyrim rechecks the said line's own conditions when it lists the line's choices (its TCLT). If they fail, it
+shows the speaker's top-level topics instead. A Fallout Begin script runs as the line starts
+([fallout-begin-scripts](#fallout-begin-scripts)), so a line whose Begin script makes its own conditions
+false loses its choices. Sarah Lyons's MQ01 greeting (000228A0, `GetStage MQ01 < 60`, Begin `setstage MQ01 60`)
+listed only "Who did you say you were again?" and her other top-level topics (headless fo3 r15). A scratch copy
+of the plugin with that one condition loosened to `< 1000` listed "Thanks for the assist..." (r16). Fallout
+lists a line's choices whatever its script did.
+
+So for a line that offers choices, a top-level Begin write whose literal makes one of the line's own
+`GetStage`/`GetStageDone`/`GetQuestVariable` conditions false runs at the line's End instead. Skyrim builds the
+choice list without waiting for an OnEnd fragment ([below](#choice-gate-writes-run-at-begin)), so the stage
+still moves once the line is done (r17: MQ01 60, the replies listed and answered). A write the line's choices
+test keeps [moving to Begin](#choice-gate-writes-run-at-begin). TES4 sources have no Begin script, so
+Oblivion and Nehrim are unchanged.
+
+Blast radius in Fallout3.esm: 5 lines move a stage set (Sarah's greeting; MQ05 0001D270 and 0001D278;
+FreeformMegaton 0003896C and 0003896D) and 29 move a variable write. Of the 29, 14 are Vault 101 PA
+announcements (`RadioVault101PA.lastInfoPlayed`), 7 are CG02 `BlameButch` lines, 4 are CG04 `AskVaultDoor`
+lines, plus MS03 (2), MS09 (1) and MS16 (1). These counts come from the source scripts, before the moves
+that a choice's own test keeps at Begin.
+
+An earlier try of this move (r11, r13) failed only because the replies were also being promoted to top-level
+topics that inherited the greeting's gate. Fallout greetings no longer promote their choices
+([tes5_import_dialogue.md](tes5_import_dialogue.md#fallout-greeting-choices)).
+
 <a id="choice-gate-writes-run-at-begin"></a>
 ### A write that a line's choices test runs when the line begins
 
