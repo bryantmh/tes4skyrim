@@ -25,6 +25,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from asset_convert import paths
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
+from asset_convert.sources import output_files
 from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, VERBATIM_BONES, Skeleton,
                                                fill_missing_tracks,
                                                first_frame_pose,
@@ -98,6 +99,14 @@ SUPPORT_ARM = ('Bip01 L UpperArm', 'Bip01 L Forearm', 'Bip01 L Hand', 'Weapon')
 def anim_prefix() -> str:
     """Clip folder relative to the PROJECT folder (clip generators)."""
     return 'Animations\\' + current_namespace().upper() + 'Guns\\'
+
+
+def clip_file(stem: str) -> str:
+    """A clip's file name, game first: Skyrim binds animations by file name alone.
+
+    See: docs/commentary/asset_convert_falloutnv.md#clip-file-names
+    """
+    return f'{current_namespace().lower()}_{stem}'
 
 
 def classify_stem(stem: str) -> dict:
@@ -357,11 +366,11 @@ def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
     stem = stem or os.path.splitext(os.path.basename(kf_path))[0].lower()
     write_clip_hkx(clip, rig['dst_bones'], out_hkx, annotations)
     entry = {
-        'stem': stem, 'anim': f'{anim_prefix()}{stem}.hkx',
+        'stem': stem, 'file': clip_file(stem), 'anim': f'{anim_prefix()}{clip_file(stem)}.hkx',
         'duration': float(clip.duration), 'frames': len(clip.times),
         'tracks': len(clip.tracks), 'sounds': events['sounds'],
         'feet': events['feet'], 'hits': events['hits'],
-        'keys': _key_times(src_clip, {'attach', 'detach', 'release'}),
+        'keys': _key_times(src_clip, {'attach', 'detach', 'release', 'fire', 'loop'}),
         'parts': _part_tracks(src_clip, stem),
         'part_event': stem + (FIRST_PERSON_PART_SUFFIX if rig['anchor'] else ''),
         'motion': None if motion is None else {
@@ -383,6 +392,14 @@ def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
 # ---------------------------------------------------------------------------
 # Driver
 # ---------------------------------------------------------------------------
+
+def drop_stale_clips(folder: str, stems) -> int:
+    """Remove the folder's `.hkx` clips, loose or archived, this run does not write (an older build's names)."""
+    keep = {clip_file(s).lower() + '.hkx' for s in stems}
+    stale = [os.path.join(folder, k) for k in output_files.files_under(folder, '.hkx')
+             if '\\' not in k and k not in keep]
+    return sum(output_files.discard(p) for p in stale)
+
 
 def gun_layout(out_meshes_dir: str, sub: str = '') -> dict:
     """Output dir plus the data-relative animation folder (plugin-independent).
@@ -473,7 +490,8 @@ def _plan_view(bindings, corpus: dict, names) -> list:
     """[(stem, kf, fill kf, pose only)] to convert: the selected clips, the
     level aims synthesized from an attack clip, and the base `mt`
     locomotion standing in for a class that has none of its own (FNV
-    overlays it on the class aim, so it is filled with that aim).
+    overlays it on the class aim, so it is filled with that aim). A stem
+    planned twice keeps its first source: each stem is one output file.
     See: docs/commentary/asset_convert_falloutnv.md#first-person-rig
     """
     wanted = ([s.lower() for s in names] if names
@@ -492,7 +510,7 @@ def _plan_view(bindings, corpus: dict, names) -> list:
             continue
         plan += [(f'{cls}{d}', corpus[f'mt{d}'], (aim,), False)
                  for d in LOCO_ACTIONS if f'mt{d}' in corpus]
-    return plan
+    return list({s: (s, kf, fill, pose) for s, kf, fill, pose in reversed(plan)}.values())[::-1]
 
 
 def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
@@ -512,9 +530,11 @@ def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
     log(f'  Retargeting {len(plan)} {folder} gun clips for '
         f'{len(bindings)} guns ({workers or worker_count()} workers)...')
     clips, failures = [], []
+    if not names:
+        drop_stale_clips(layout['dir'], [s for s, *_ in plan])
     with ProcessPoolExecutor(max_workers=workers or worker_count()) as pool:
         futs = {pool.submit(convert_one, kf,
-                            os.path.join(layout['dir'], s + '.hkx'),
+                            os.path.join(layout['dir'], clip_file(s) + '.hkx'),
                             skeleton, verify, 30.0, fill, s, pose, hold, grip): s
                 for s, kf, fill, pose in plan}
         for fut in as_completed(futs):

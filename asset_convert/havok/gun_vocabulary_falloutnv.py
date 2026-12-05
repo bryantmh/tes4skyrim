@@ -18,6 +18,8 @@ MORROWIND_THROWN_TYPE, MORROWIND_THROWN_HAND_TYPE = 11, 14
 
 #: The prefix FNV gives weapon nodes its actor clips animate (##Clip, ##Slide).
 PART_PREFIX = '##'
+#: Which game's gun set wins when two installed plugins ship one (CreatureRuntime keeps the highest; New Vegas's).
+GUN_SET_PRECEDENCE = {'falloutnv': 2, 'fallout3': 1}
 #: Appended to a first-person clip's part sequence and event; FalloutRuntime's parts.cpp spells it too.
 FIRST_PERSON_PART_SUFFIX = '_1st'
 #: The classes in graph order: iGunClass is an index into this tuple.

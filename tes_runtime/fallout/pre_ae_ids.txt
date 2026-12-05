@@ -19,3 +19,16 @@ kLookupFormByID
 kBipedUpdate
 kBipedAttachObject
 kBipedPlaceAddon
+
+# Papyrus natives, each proven by its own registration block in both builds
+# (Actor.GetEquippedItemType and ObjectReference.ApplyHavokImpulse read off
+# theirs by hand: SE 0x94aed0/0x993370, VR 0x985190/0x9cde90). The mines and
+# guns that call them stay off until their engine hooks are proven.
+kActorFactionReactionNative
+kActorIsChildNative
+kActorIsDeadNative
+kActorIsFlyingNative
+kActorIsGhostNative
+kCellIsInteriorNative
+kEquippedItemTypeNative
+kApplyHavokImpulse

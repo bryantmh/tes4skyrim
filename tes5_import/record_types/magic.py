@@ -30,6 +30,7 @@ from tes4_export.record_types.morrowind import MW_ENCHANT_SKILL
 
 from . import magic_art, magic_art_morrowind
 from .common import pack_keywords
+from ..actors.radiation_falloutnv import effect_vmad
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from ..base.constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
 from ..base.conditions import (FUNC_GET_GLOBAL_VALUE, FUNC_HAS_KEYWORD,
@@ -985,13 +986,14 @@ def mgef_parts(rec: dict) -> tuple:
     from ..base.object_scripts import get_object_vmad
 
     code = get_str(rec, 'EditorID')
-    head = get_object_vmad(get_formid(rec, 'FormID'))
+    radiation = effect_vmad(rec)
+    head = radiation or get_object_vmad(get_formid(rec, 'FormID'))
     full = get_str(rec, 'FULL')
     if full:
         head += pack_string_subrecord('FULL', full)
-    data = build_data(rec, code, get_archetype(code, rec),
-                       _base_actor_value(code, rec),
-                       len(_counter_effect_fids(rec)))
+    data = build_data(rec, code, A_SCRIPT if radiation else get_archetype(code, rec),
+                      AV_NONE if radiation else _base_actor_value(code, rec),
+                      len(_counter_effect_fids(rec)))
     head += pack_formid_subrecord('MDOB', menu_display_object(data))
     return code, head, data, mgef_tail(rec)
 

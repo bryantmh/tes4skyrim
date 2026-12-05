@@ -35,6 +35,9 @@ bool InstallFire();
 void RegisterGunAmmo(void* weapon, std::vector<void*> ammo, void* projectile, const std::string& drySound,
                      float sightFov, int clipSize, bool automatic, bool thrown, bool flight, float fuse);
 
+// The gun the player holds; null without one.
+void* PlayerGun();
+
 // The Sight FOV of the gun the player holds; 0 without a gun.
 float PlayerGunSightFov();
 

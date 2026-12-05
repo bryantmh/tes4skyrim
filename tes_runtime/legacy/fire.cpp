@@ -21,6 +21,7 @@
 #include "paths.h"
 #include "ref_handle.h"
 #include "thrown.h"
+#include "held_collision.h"
 #include "zoom.h"
 
 namespace tesruntime {
@@ -36,8 +37,6 @@ constexpr std::size_t kVtNotifyGraph = 1;
 constexpr std::size_t kVtRemoveItem = 0x2b0 / 8;  // TESObjectREFR::RemoveItem
 constexpr std::int32_t kRemoveReasonRemove = 0;
 
-constexpr std::size_t kNodeFlags = 0xf4;          // NiAVObject::flags; bit 0 = hidden
-constexpr std::uint32_t kNodeHidden = 1;
 // NiNode's child array: its data pointer, then the u16 count of used slots.
 constexpr std::size_t kNodeChildData = 0x118;
 constexpr std::size_t kNodeChildUsed = 0x122;
@@ -215,14 +214,14 @@ void ShowMagazine(void* actor, const Gun& gun) {
 std::string HandModel(void* root) {
     void* node = root ? g_objectByName(root, const_cast<void**>(&g_weaponNode->ptr), true) : nullptr;
     if (!node) return "none";
-    std::string out = (At<std::uint32_t>(node, kNodeFlags) & kNodeHidden) ? "hidden" : "shown";
+    std::string out = NodeHidden(node) ? "hidden" : "shown";
     void* kids = At<void*>(node, kNodeChildren);
     const std::uint16_t count = At<std::uint16_t>(node, kNodeChildCount);
     for (std::uint16_t i = 0; kids && i < count; ++i) {
         void* kid = At<void*>(kids, i * sizeof(void*));
         const char* name = kid ? At<const char*>(kid, kNodeName) : nullptr;
         if (!kid) continue;
-        out += std::string(" ") + (name ? name : "?") + ((At<std::uint32_t>(kid, kNodeFlags) & kNodeHidden) ? "(hidden)" : "");
+        out += std::string(" ") + (name ? name : "?") + (NodeHidden(kid) ? "(hidden)" : "");
     }
     return out;
 }
@@ -259,6 +258,7 @@ void SetShots(void* actor, const Gun& gun, int shots) {
 }
 
 void ShowNode(void* actor, const FixedString& name, bool show);
+void ViewNodes(void* actor, const FixedString& name, void* (&out)[2]);
 void ShowHeld(void* actor, bool show);
 
 // Every Projectile::Launch; notes the handle while a flying round is fired.
@@ -323,6 +323,9 @@ bool OnShot(void* actor) {
         DryFire(actor, *gun);
         return true;
     }
+    void* bones[2];
+    ViewNodes(actor, *g_weaponNode, bones);
+    MatchHeldBodies(bones[0]);
     FireRound(weapon, actor, round, *gun);
     if (!Throttled()) Log("fire: %p %s %p", actor, gun->thrown ? "threw" : "fired", weapon);
     if (gun->thrown) {
@@ -408,11 +411,6 @@ void NoteTag(void* actor, void* tag) {
     Log("trace: event '%s' attackState %d", static_cast<const char*>(tag), AttackState(actor));
 }
 
-void SetShown(void* node, bool show) {
-    std::uint32_t& flags = At<std::uint32_t>(node, kNodeFlags);
-    flags = show ? (flags & ~kNodeHidden) : (flags | kNodeHidden);
-}
-
 // The actor's node `name` on the third- and on the first-person skeleton (null where absent).
 void ViewNodes(void* actor, const FixedString& name, void* (&out)[2]) {
     for (int first = 0; first < 2; ++first) {
@@ -427,7 +425,7 @@ void ShowNode(void* actor, const FixedString& name, bool show) {
     void* nodes[2];
     ViewNodes(actor, name, nodes);
     for (void* node : nodes) {
-        if (node) SetShown(node, show);
+        if (node) SetNodeHidden(node, !show);
     }
 }
 
@@ -441,7 +439,7 @@ void ShowHeld(void* actor, bool show) {
         void** children = node ? At<void**>(node, kNodeChildData) : nullptr;
         const std::uint16_t used = node ? At<std::uint16_t>(node, kNodeChildUsed) : 0;
         for (std::uint16_t i = 0; children && i < used; ++i) {
-            if (children[i]) SetShown(children[i], show);
+            if (children[i]) SetNodeHidden(children[i], !show);
         }
     }
 }
@@ -645,6 +643,11 @@ bool InstallFire() {
     CreateThread(nullptr, 0, KeyThread, keys, 0, nullptr);
     Log("fire: shot hook installed; reload key 0x%02x, zoom key 0x%02x", keys->reload, keys->zoom);
     return true;
+}
+
+void* PlayerGun() {
+    void* weapon = nullptr;
+    return g_player && *g_player && GunOf(*g_player, &weapon) ? weapon : nullptr;
 }
 
 float PlayerGunSightFov() {

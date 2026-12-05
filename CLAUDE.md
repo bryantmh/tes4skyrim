@@ -155,6 +155,14 @@ These protect things that are hard or impossible to get back.
   runtime file goes in `tes_runtime/legacy/`, never `tes/`, `fallout/` or
   `morrowind/plugin/`; a file of those three you modify moves to `legacy/` in
   the same change (with its build lines), so they empty out as work goes on.
+- 🛑 **An engine address added to a runtime ships for every build in the same
+  change** (AE 1.6/1.7, SE 1.5.97, VR 1.4.15): map it with
+  `python -m tools.disasm.pre_ae_map --plugin <part> --listed`, check every
+  offset and slot its path reads on SE and VR (`tools.disasm.pre_ae_fields`;
+  player fields and slots go through `PlayerField`/`PlayerSlot`), list it in the part's
+  `pre_ae_ids.txt`, and `--write` the table
+  ([pre-AE tables](docs/reference/address_library_formats.md#pre-ae-tables)).
+  An id no anchor proves goes in `HAND_PROVEN` with its disassembly proof.
 - If you don't see the described problem, the test data is not stale — there is
   always a real problem to find.
 - **Look for the authored indicator.** Everything in the original plugin works for

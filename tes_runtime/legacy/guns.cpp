@@ -12,6 +12,7 @@
 #include "beam.h"
 #include "engine.h"
 #include "fire.h"
+#include "gun_scope.h"
 #include "hook.h"
 #include "ids.h"
 #include "json.h"
@@ -48,6 +49,7 @@ struct PendingGun {
     std::vector<PendingForm> ammo;
     PendingForm projectile;
     std::string drySound;
+    std::string scope;
     float sightFov = 0.0f;
     bool thrown = false;
     bool flight = false;
@@ -90,10 +92,14 @@ bool WantsVanillaType(std::uintptr_t ret) {
     return false;
 }
 
+// The gun's graph values the hand-type write carries. Not iGunAuto: that is
+// the button, which only the press and the release write; every action
+// rewrites these, and a release followed by any action restarted the fire.
+// See: docs/commentary/tes_runtime_guns.md#held-fire
+constexpr int kVarCount = 4;
 // Interned once; the graph setter takes the BSFixedString by reference.
-std::unique_ptr<FixedString> g_varNames[5];
-const char* const kVarNames[5] = {"iGunClass", "iGunReload", "iGunAttack",
-                                  "iGunClipSize", "iGunAuto"};
+std::unique_ptr<FixedString> g_varNames[kVarCount];
+const char* const kVarNames[kVarCount] = {"iGunClass", "iGunReload", "iGunAttack", "iGunClipSize"};
 
 // A sidecar form reference: {"id": local hex FormID, "file": owning plugin}.
 PendingForm ParseForm(const Json& j) {
@@ -125,6 +131,7 @@ void LoadSidecar(const std::string& name, const Json& doc) {
         if (g.profile.attack < 0) g.profile.attack = 0;
         g.drySound = kv.second["dry_sound"].asString();
         g.sightFov = static_cast<float>(kv.second["sight_fov"].asNumber());
+        g.scope = kv.second["scope"].asString();
         for (const Json& a : kv.second["ammo"].items()) g.ammo.push_back(ParseForm(a));
         if (kv.second["projectile"].isObject()) g.projectile = ParseForm(kv.second["projectile"]);
         g_pending.push_back(std::move(g));
@@ -145,10 +152,10 @@ int HandTypeHook(void* form) {
     return it->second.handType;
 }
 
-// The gun's five graph values in kVarNames order.
-void GunValues(const GunProfile& p, int (&out)[5]) {
-    const int values[5] = {p.cls, p.reload, p.attack, p.clipSize, p.automatic};
-    for (int i = 0; i < 5; ++i) out[i] = values[i];
+// The gun's graph values in kVarNames order.
+void GunValues(const GunProfile& p, int (&out)[kVarCount]) {
+    const int values[kVarCount] = {p.cls, p.reload, p.attack, p.clipSize};
+    for (int i = 0; i < kVarCount; ++i) out[i] = values[i];
 }
 
 bool SetVarHook(void* graph, void* name, int value) {
@@ -158,9 +165,9 @@ bool SetVarHook(void* graph, void* name, int value) {
     if (it == g_guns.end() || value != it->second.handType) return r;
     void* table = g_table();
     if (!table || At<void*>(name, 0) != At<void*>(table, kTableRightHandType)) return r;
-    int values[5];
+    int values[kVarCount];
     GunValues(it->second, values);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < kVarCount; ++i) {
         if (!g_varNames[i]) g_varNames[i].reset(new FixedString(kVarNames[i]));
         g_origSetVar(graph, &g_varNames[i]->ptr, values[i]);
     }
@@ -214,9 +221,11 @@ void ResolveGunForms() {
         void* projectile = g.projectile.local ? FormFromFile(g.projectile.local, g.projectile.file) : nullptr;
         RegisterGunAmmo(form, std::move(ammo), projectile, g.drySound, g.sightFov, g.profile.clipSize,
                         g.profile.automatic != 0, g.thrown, g.flight, g.fuse);
+        if (!g.scope.empty()) RegisterGunScope(form, g.scope);
         ++n;
     }
     Log("guns: %d of %zu guns resolved", n, g_pending.size());
+    InstallGunScope();
     ResolveMines();
 }
 
@@ -256,9 +265,9 @@ bool ApplyGunHand(void* actor, void* weapon) {
     if (!actor || it == g_guns.end()) return false;
     SetActorGraphInt(actor, "iRightHandType", it->second.handType);
     SetActorGraphInt(actor, "iLeftHandType", it->second.handType);
-    int values[5];
+    int values[kVarCount];
     GunValues(it->second, values);
-    for (int i = 0; i < 5; ++i) SetActorGraphInt(actor, kVarNames[i], values[i]);
+    for (int i = 0; i < kVarCount; ++i) SetActorGraphInt(actor, kVarNames[i], values[i]);
     return true;
 }
 

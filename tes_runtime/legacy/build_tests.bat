@@ -86,8 +86,15 @@ if errorlevel 1 (
     echo [build] ERROR: old_cosave_test failed
     exit /b 1
 )
+echo [build] compiling the radiation math's test...
+cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG radiation_math.cpp radiation_test.cpp /Fo:objt\ /Fe:radiation_test.exe
+if errorlevel 1 (
+    popd
+    echo [build] ERROR: radiation_test failed
+    exit /b 1
+)
 popd
-echo [build] OK -^> old_cosave_test.exe
+echo [build] OK -^> old_cosave_test.exe, radiation_test.exe
 exit /b 0
 
 :tesfail

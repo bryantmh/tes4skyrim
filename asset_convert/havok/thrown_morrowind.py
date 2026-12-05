@@ -23,8 +23,8 @@ from asset_convert.havok.creature_split_morrowind import (group_clips,
                                                           segment_clips,
                                                           write_skeleton)
 from asset_convert.havok.gun_anim_falloutnv import (FIRST_PERSON_ARMS, LOCO_ACTIONS, anim_prefix,
-                                                    classify_stem, convert_gun_view, gun_layout, gun_rig,
-                                                    retarget_gun_clip)
+                                                    classify_stem, clip_file, convert_gun_view,
+                                                    drop_stale_clips, gun_layout, gun_rig, retarget_gun_clip)
 from asset_convert.havok.gun_anim_falloutnv import VIEWS as FALLOUT_VIEWS
 from asset_convert.havok.gun_vocabulary_falloutnv import MORROWIND_THROWN_HAND_TYPE
 from asset_convert.havok.hkx_anim import write_clip_hkx
@@ -80,7 +80,8 @@ def _entry(stem: str, clip, out_hkx: str, rig: dict, first: bool) -> dict:
     keys = {text.lower(): float(t) for t, text in clip.text_keys if text.lower() in _KEYS}
     write_clip_hkx(retarget_view(clip, rig, first), rig['dst_bones'], out_hkx)
     convert_hkx_to_amd64(out_hkx)
-    return {'stem': stem, 'anim': f'{anim_prefix()}{stem}.hkx', 'duration': float(clip.duration),
+    return {'stem': stem, 'file': clip_file(stem), 'anim': f'{anim_prefix()}{clip_file(stem)}.hkx',
+            'duration': float(clip.duration),
             'frames': len(clip.times), 'tracks': len(clip.tracks), 'sounds': [], 'feet': [],
             'hits': [], 'keys': keys, 'parts': [], 'motion': None}
 
@@ -97,7 +98,8 @@ def convert_view(roots: list, out_meshes_dir: str, work_dir: str, view) -> dict:
     clips.update({AIM_STEM: c for c in group_clips(kf, root_name, (AIM_GROUP,)).values()})
     layout = gun_layout(out_meshes_dir, sub)
     os.makedirs(layout['dir'], exist_ok=True)
-    entries = [_entry(stem, clip, os.path.join(layout['dir'], stem + '.hkx'), rig, bool(sub))
+    drop_stale_clips(layout['dir'], clips)
+    entries = [_entry(stem, clip, os.path.join(layout['dir'], clip_file(stem) + '.hkx'), rig, bool(sub))
                for stem, clip in sorted(clips.items())]
     return {'anim_dir': layout['anim_dir'], 'clips': entries,
             'classes': {e['stem']: classify_stem(e['stem']) for e in entries},

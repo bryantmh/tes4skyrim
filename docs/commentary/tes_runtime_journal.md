@@ -68,6 +68,15 @@ proves ids exist on every build, so it cannot catch a field that moved.
 through `PlayerField()`, and checks the shift against the unpacked exes when
 they are present.
 
+The pre-AE builds move them too. SE 1.5.97 reads each 8 *earlier*
+(`0x580`/`0x590`, `0x718`, `0xbdd`), as every Actor field there sits 8 lower.
+VR 1.4.15 has no single shift (`0xb70`/`0xb80`, `0xd10`, `0x12d5`; its
+PlayerSkills is `+0x6f8` away, not `+0x5f0`), so `PlayerField()` holds VR's
+proven value per field and gives 0 for any other. Read off the objective
+builder's array helpers (count at array `+0x10`, 16-byte entries) and
+ServeTime/PayCrimeGold in each exe; VR's ServeTime and PayCrimeGold are
+slots 188 and 189 (`PlayerSlot()`).
+
 ### Recording
 
 TESRuntime polls the player's array every 33 ms on the game's main thread

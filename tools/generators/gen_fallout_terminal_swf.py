@@ -120,7 +120,7 @@ def _field(char: int, y: int, h: int, align: int = ALIGN_LEFT, html: bool = Fals
                             rgb=GREEN, height=FONT_HEIGHT, align=align, html=html)
 
 
-def _fill(bitmap: int, shape: int, rect: tuple, rgba: tuple) -> list:
+def fill_rect(bitmap: int, shape: int, rect: tuple, rgba: tuple) -> list:
     """A rectangle in one color: a small bitmap of it, stretched by a shape."""
     swatch = premultiplied_argb(Image.new('RGBA', (SWATCH, SWATCH), rgba))
     return [define_bits_lossless2(bitmap, SWATCH, SWATCH, swatch),
@@ -156,9 +156,9 @@ def _hack_defs() -> list:
     return [_hack_field(CHAR_HACK_CELL, HACK_CELL_W, ALIGN_CENTER, html=True),
             _hack_field(CHAR_HACK_ADDR, HACK_ADDR_W), _hack_field(CHAR_HACK_LOG, HACK_LOG_W),
             _hack_field(CHAR_HACK_HEAD, TEXT_W), _hack_field(CHAR_HACK_LOCKED, TEXT_W, ALIGN_CENTER),
-            *_fill(CHAR_HACK_BAR_BMP, CHAR_HACK_BAR_SHAPE, (0, 0, HACK_CELL_W, LINE_H), GREEN + (255,)),
+            *fill_rect(CHAR_HACK_BAR_BMP, CHAR_HACK_BAR_SHAPE, (0, 0, HACK_CELL_W, LINE_H), GREEN + (255,)),
             define_sprite(CHAR_HACK_BAR, [place_object2(depth=1, character_id=CHAR_HACK_BAR_SHAPE)]),
-            *_fill(CHAR_HACK_BLOCK_BMP, CHAR_HACK_BLOCK_SHAPE, (0, 0, HACK_BLOCK_W, HACK_BLOCK_H), GREEN + (255,)),
+            *fill_rect(CHAR_HACK_BLOCK_BMP, CHAR_HACK_BLOCK_SHAPE, (0, 0, HACK_BLOCK_W, HACK_BLOCK_H), GREEN + (255,)),
             define_sprite(CHAR_HACK_BLOCK, [place_object2(depth=1, character_id=CHAR_HACK_BLOCK_SHAPE)])]
 
 
@@ -185,9 +185,9 @@ def terminal_movie() -> Swf:
     tags = [Tag(TAG_FILE_ATTRIBUTES, struct.pack('<I', 0)),
             Tag(TAG_SET_BACKGROUND_COLOR, bytes(SCREEN_RGBA[:3])),
             import_font(FONT),
-            *_fill(CHAR_SCREEN_BMP, CHAR_SCREEN, (0, 0, STAGE_W, STAGE_H), SCREEN_RGBA),
+            *fill_rect(CHAR_SCREEN_BMP, CHAR_SCREEN, (0, 0, STAGE_W, STAGE_H), SCREEN_RGBA),
             place_object2(depth=1, character_id=CHAR_SCREEN, name='Screen'),
-            *_fill(CHAR_BAR_BMP, CHAR_BAR_SHAPE, (0, 0, TEXT_W, LINE_H), GREEN + (255,)),
+            *fill_rect(CHAR_BAR_BMP, CHAR_BAR_SHAPE, (0, 0, TEXT_W, LINE_H), GREEN + (255,)),
             define_sprite(CHAR_BAR, [place_object2(depth=1, character_id=CHAR_BAR_SHAPE)])]
     tags += [place_object2(depth=10 + i, character_id=CHAR_BAR, name=f'{SPRITE_BAR}{i}',
                            translate=(TEXT_X, BODY_Y + BODY_H + i * LINE_H)) for i in range(ITEM_ROWS)]

@@ -250,9 +250,21 @@ and fires a projectile flat, where a bow is drawn and arced.
 | 2 | Melee 2 Hand | TwoHandSword (5) |
 | 3, 4 | Pistol — Ballistic / Energy | Crossbow (9) |
 | 5, 6, 7 | Rifle — Ballistic / Automatic / Energy | Crossbow (9) |
-| 8 | Handle (2 Hand) | TwoHandSword (5) |
+| 8 | Handle (2 Hand) | Crossbow (9) |
 | 9 | Launcher (2 Hand) | Crossbow (9) |
 | 10–13 | Grenade / mine / thrown | Crossbow (9) |
+
+A gun is a WEAP whose anim type has a gun class (`ANIM_TYPE_CLASS`, the map
+FalloutRuntime's sidecar routes by), so the record and the runtime cannot
+disagree. They did: Handle (2 Hand) was missing from the importer's own list
+and became TwoHandSword while the sidecar routed it as a `2hh` gun. All 21
+of them are heavy guns (FNV's flamer, minigun, Gatling laser, plasma caster,
+incinerators, grenade machinegun; FO3's flamer, minigun, Gatling laser,
+Rock-It Launcher and uniques). The engine's `TESObjectWEAP::Fire` on a sword
+unhooks the model from the hand: on the first shot the model left both
+WEAPON bones (parent null, reference count 2 to 1, still equipped and drawn),
+so every heavy gun vanished when it fired, and it took the sword's speed
+instead of its shots per second.
 
 Types 10–13 have no Skyrim equivalent at all — a thrown grenade is not an
 animation the engine has. They take Crossbow so they remain usable ranged

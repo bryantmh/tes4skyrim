@@ -230,6 +230,24 @@ same fragment's `animsetdata_append` entries for that project: a set naming
 unregistered clips stalls the engine's hand-type change for every weapon of
 that hand type ([hand-type write](../commentary/tes_runtime_guns.md#hand-type-write)).
 
+### <a id="claims"></a>Claims: one plugin's set when two ship the same
+
+Two games' conversions can add the same thing: Fallout 3 and New Vegas both patch the humanoid graphs with the
+same gun states, generator names and hand type, and append the same set file (`TES4Guns.txt`). Applied
+together, the states never started. A patch, an `animdata_append` entry or an `animsetdata_append` entry may
+carry
+
+```json
+"claim": {"set": "TES4Guns.txt", "precedence": 2}
+```
+
+Before anything is applied, CreatureRuntime keeps, per `set`, only the claims of the highest `precedence`
+(ties all stay) and drops the rest, logging `claim: <set> from <plugin> dropped; <winner> ships it`. Entries
+without a claim are untouched. The converter's precedence table is `GUN_SET_PRECEDENCE`
+(`gun_vocabulary_falloutnv.py`): New Vegas 2, Fallout 3 1, so with both installed every gun, Fallout 3's
+included, plays New Vegas's clips through New Vegas's graph. Morrowind's thrown weapons claim their own set
+(`TES3Throw.txt`).
+
 ## <a id="legacy-sidecar-paths"></a>Old sidecar paths (deprecated, to be removed)
 
 Users install new runtime DLLs over converted output of any age, so every

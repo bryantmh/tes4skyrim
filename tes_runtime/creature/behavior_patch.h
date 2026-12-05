@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,16 @@ bool ApplyBehaviorPatches(const std::string& key, const std::string& base,
 // resolve against. See: docs/reference/tes_runtime_fragments.md#behavior-patches
 std::vector<std::string> PatchedAnimationNames(const std::string& key, std::vector<std::string> base,
                                                const std::vector<BehaviorPatch>& patches);
+
+// An item's claim: the set it serves and its precedence, or false when it carries none.
+// See: docs/reference/tes_runtime_fragments.md#claims
+bool ClaimOf(const Json& item, std::string& set, int& precedence);
+
+// Whether `item` loses its claim to `best` (set -> highest precedence claimed).
+bool LosesClaim(const Json& item, const std::map<std::string, int>& best);
+
+// Raises `best` with `item`'s claim, if it carries one.
+void NoteClaim(const Json& item, std::map<std::string, int>& best);
 
 // The animationNames list of a character packfile (empty when it is not one).
 std::vector<std::string> CharacterAnimationNames(const std::string& packfile);

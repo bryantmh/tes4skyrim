@@ -320,7 +320,7 @@ _RECORD_TYPE_PAPYRUS = {
     'MESG': 'Message', 'MSTT': 'Static',
     'FLST': 'FormList', 'KYWD': 'Keyword', 'LVLI': 'LeveledItem',
     'LVLN': 'LeveledActor', 'LVSP': 'LeveledSpell',
-    'WEAP': 'Weapon', 'ARMO': 'Armor', 'BOOK': 'Book',
+    'WEAP': 'Weapon', 'ARMO': 'Armor', 'BOOK': 'Book', 'NOTE': 'Book',
     'ALCH': 'Potion', 'INGR': 'Ingredient', 'LIGH': 'Light',
     'MISC': 'MiscObject', 'KEYM': 'Key', 'AMMO': 'Ammo',
     # TES4-only item types, typed by what the IMPORTER writes them as (measured

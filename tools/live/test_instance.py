@@ -436,6 +436,15 @@ def body_patch_mods(mods) -> list:
     return [BODY_SLOTS_PATCH]
 
 
+def plugin_archives(data: str, plugins) -> list:
+    """The archives the game loads for each of `plugins` from `data`: `<name>.bsa` and `<name> - *.bsa`."""
+    found = []
+    for plugin in plugins:
+        stem = os.path.join(data, glob.escape(os.path.splitext(plugin)[0]))
+        found += [os.path.basename(p) for p in glob.glob(stem + '.bsa') + glob.glob(stem + ' - *.bsa')]
+    return found
+
+
 def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
     """Links the vanilla game, SKSE, the bridge and each converted mod, and writes the profile."""
     root = steam_dir()
@@ -451,6 +460,7 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
     for name in ROOT_FILES:
         link(os.path.join(root, name), os.path.join(INSTANCE, name))
     archives = [os.path.basename(p) for p in glob.glob(os.path.join(root, 'Data', 'Skyrim - *.bsa'))]
+    archives += plugin_archives(os.path.join(root, 'Data'), plugins)
     for name in list(DATA_FILES) + archives + list(plugins):
         link(os.path.join(root, 'Data', name), os.path.join(data, name))
         linked.add(os.path.normcase(os.path.join(data, name)))
@@ -554,21 +564,33 @@ def open_menus(bridge: Bridge, with_address: bool = False) -> list:
 
     Layout: MenuManager singleton id 400327, IMenu* array at +0x110 and count
     at +0x120 (tes_runtime/tes/ids.h); IMenu flags at +0x1C, bit 0 pauses the game.
-    The RTTI offsets are relative to the module defining the class -- a plugin's
-    menu lives in its DLL -- and the locator's own offset at +0x14 gives that base.
     """
     manager = _read_u(bridge, int(bridge.readmem(id=MENU_MANAGER_ID, length=8)['address']), 8)
     stack = _read_u(bridge, manager + 0x110, 8)
     menus = []
     for i in range(_read_u(bridge, manager + 0x120, 4)):
         menu = _read_u(bridge, stack + 8 * i, 8)
+        entry = (_menu_class(bridge, menu), _read_u(bridge, menu + 0x1C, 4))
+        menus.append(entry + (menu,) if with_address else entry)
+    return menus
+
+
+#: The class `open_menus` reports for a menu whose vtable carries no RTTI.
+NO_RTTI_MENU = '(no RTTI)'
+
+
+def _menu_class(bridge: Bridge, menu: int) -> str:
+    """The RTTI class of the IMenu at `menu`; NO_RTTI_MENU for LegacyRuntime's own menus, whose
+    hand-built vtable (common/custom_menu.cpp) has none. RTTI offsets are relative to the defining
+    module, whose base the locator's own offset at +0x14 gives.
+    """
+    try:
         locator = _read_u(bridge, _read_u(bridge, menu, 8) - 8, 8)
         base = locator - _read_u(bridge, locator + 0x14, 4)
         type_name = base + _read_u(bridge, locator + 12, 4) + 16
-        name = bridge.readmem(address=type_name, length=96, as_string=True)['string']
-        entry = (name[4:-2], _read_u(bridge, menu + 0x1C, 4))
-        menus.append(entry + (menu,) if with_address else entry)
-    return menus
+        return bridge.readmem(address=type_name, length=96, as_string=True)['string'][4:-2]
+    except BridgeError:
+        return NO_RTTI_MENU
 
 
 def box_buttons(bridge: Bridge) -> int:

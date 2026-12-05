@@ -8,6 +8,7 @@
 #include "addresses.h"
 #include "engine.h"
 #include "fire.h"
+#include "gun_scope.h"
 #include "guns.h"
 #include "ids.h"
 #include "log.h"
@@ -124,6 +125,7 @@ void MeasureSights(void* player) {
 }
 
 void Stop(void* player) {
+    GunScopeShow(player, nullptr);
     ApplyFov(g_camera.savedWorld, g_camera.savedFirst);
     if (player) SetActorGraphFloat(player, "fGunZoom", 0.0f);
     g_zoom.blend = 0.0f;
@@ -166,6 +168,7 @@ void ZoomTick() {
         }
         const float scale = 1.0f + (sightFov / kFnvDefaultFov - 1.0f) * g_zoom.blend;
         ApplyFov(g_camera.savedWorld * scale, g_camera.savedFirst * scale);
+        GunScopeShow(player, g_zoom.target && g_zoom.blend >= 1.0f ? PlayerGun() : nullptr);
         MeasureSights(player);
     }
 }

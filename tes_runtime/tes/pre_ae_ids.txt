@@ -1,0 +1,79 @@
+# The ids TESRuntime may resolve on the pre-AE builds (SE 1.5.97, VR 1.4.15).
+# Every struct offset and vtable slot these paths read was checked on both builds;
+# an id not listed stays unresolved there, so a feature whose layout was never
+# checked can never run on a wrong offset.
+# See: docs/reference/address_library_formats.md#pre-ae-tables
+
+# The shared engine services every feature resolves its sidecar forms through
+# (tes_runtime/common/engine.cpp ResolveEngine).
+kFixedStringCtor
+kFixedStringDtor
+kGetFormFromFile
+kLookupFormByID
+# PluginLoaded: the handler singleton is only read and handed to LookupModByName; the TESFile it returns has its
+# compile index at +0x478 on SE 1.5.97 (0x17c670) and VR (0x18c470) as on AE.
+kDataHandler
+kLookupModByName
+
+# The mod-event sink the spin and SetNoRumors requests arrive through
+# (common/mod_event.cpp): the event source's lock at +0x48, its dispatching
+# flag at +0x50, and the sink arrays at +0 and +0x18.
+kAddEventSink
+
+# GameMode spin (spin.cpp, common/glide.cpp): Papyrus natives called with
+# (vm, stack, ref, ...), and the reference's angle at +0x48/+0x4c/+0x50.
+kRefGetPositionX
+kRefGetPositionY
+kRefGetPositionZ
+kRefSetPosition
+kRefSetAngle
+kRefTranslateTo
+
+# SetNoRumors (no_rumors.cpp): the extra-list setters, the reference's base
+# form at +0x40 and extra list at +0x70, TESNPC's flags at +0x38, and
+# TESForm::AddChange at vtable slot 10.
+kSetHasNoRumors
+kRemoveHasNoRumors
+
+# IsAnimPlaying on a reference with no behavior graph (anim_playing.cpp,
+# common/gamebryo_sequence.cpp): the graph holder's vtable (slot 18, the holder
+# at +0x38 of the reference), Get3D at reference slot 0x70, and the Gamebryo
+# controller manager and sequence calls and fields.
+kRefGraphHolderVtable
+kFixedStringHash
+kSequenceActivate
+kSequenceDeactivate
+kControllerManagerVtable
+
+# Jails (crime.cpp): the natives the tick reads the player's place with, and
+# the player's vtable, whose ServeTime and PayCrimeGold are slots 186 and 187
+# (188 and 189 on VR, PlayerSlot). TESFaction's jail, wait, stolen-goods and
+# inventory markers sit at +0x60..+0x78 on every build (TESFaction::InitItem);
+# the jail faction and serve flags go through PlayerField (SE 0x718/0xbdd,
+# VR 0xd10/0x12d5, read off ServeTime, which tests the same bit 0x10).
+kGetPlayer
+kRefGetParentCell
+kRefGetWorldSpace
+kRefIsDisabled
+kCellIsInterior
+kPlayerVtable
+
+# Papyrus natives, each proven by its own registration block in both builds;
+# the quest-case harness that calls most of them stays off without the
+# Address Library database.
+kActorStartSneaking
+kGameForceThirdPerson
+kGameSetPlayerAIDriven
+kRefActivate
+kRefAddItem
+kRefDelete
+kRefIs3DLoaded
+kRefMoveTo
+kRefPlaceAtMe
+kSoundPlay
+kSoundStopInstance
+
+# The PlayerCharacter singleton pointer: the global the journal's objective
+# builder loads the player from on every build (SE 0x2f26ef8, VR 0x2feb9f0).
+# The journal stays off there until its stage-text builder is proven.
+kPlayerSingleton

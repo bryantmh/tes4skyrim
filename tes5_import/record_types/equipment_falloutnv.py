@@ -27,6 +27,7 @@ from ..base.equivalents import WEAPON_ANIM_CROSSBOW
 from ..base.master_export import records_of
 from .bodypart_falloutnv import SIDECAR_DIR, source_file
 from .projectile_falloutnv import fuse_seconds, gun_ammo, is_lobber, mine_block
+from .scope_falloutnv import scope_model
 from .sound import get_soun_identity, sndr_editor_id
 from .common import (get_float, get_formid, get_int, get_str, pack_obnd, pack_record, pack_string_subrecord,
                      pack_subrecord)
@@ -35,13 +36,12 @@ from .world_falloutnv import is_fallout_source
 #: Skyrim.esm fArmorScalingFactor: the percent of a hit each armor point takes off (capped at fMaxArmorRating 80).
 _SKYRIM_PERCENT_PER_POINT = 0.12
 
-#: FO3/FNV firearm anim types: pistols 3-4, rifles 5-7, launcher 9, thrown 10-13.
-_GUN_TYPES = frozenset({3, 4, 5, 6, 7, 9, 10, 11, 12, 13})
-
-
 def is_gun(rec: dict) -> bool:
-    """Whether the WEAP is a FO3/FNV firearm (by its authored anim type)."""
-    return get_int(rec, 'DNAM.FalloutAnimType', -1) in _GUN_TYPES
+    """Whether the WEAP is a FO3/FNV firearm: its authored anim type has a gun class (FalloutRuntime routes it).
+
+    See: docs/commentary/tes4_export_falloutnv.md#weapons-guns-become-crossbows
+    """
+    return get_int(rec, 'DNAM.FalloutAnimType', -1) in ANIM_TYPE_CLASS
 
 
 #: DNAM Flags1 bits Skyrim's DNAM Flags keeps: ignores resistance, can't drop, embedded, non-playable.
@@ -179,11 +179,12 @@ DEFAULT_SIGHT_FOV = 65.0
 
 
 def write_gun_sidecar(records: list, plugin_out_dir: str,
-                      plugin_name: str, writer=None) -> str:
+                      plugin_name: str, writer=None, scopes=None) -> str:
     """Write every gun WEAP's profile for FalloutRuntime; the path ('' if none).
 
     Keyed by the plugin-local FormID with its owning file, resolved through
-    the engine's load order at DataLoaded; `mines` carries the mine trigger's data.
+    the engine's load order at DataLoaded; `mines` carries the mine trigger's data,
+    `scope` the scope picture `scopes` ({Scope Model: movie}) drew for the gun.
     """
     guns = {}
     for rec in records:
@@ -192,6 +193,7 @@ def write_gun_sidecar(records: list, plugin_out_dir: str,
             continue
         fid = get_formid(rec, 'FormID')
         prof['file'] = source_file(fid, plugin_name)
+        prof['scope'] = (scopes or {}).get(scope_model(rec), '')
         guns[f'{fid & 0xFFFFFF:06X}'] = prof
     if not guns:
         return ''

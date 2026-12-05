@@ -23,11 +23,15 @@
 //   * runs headless quest cases when the test harness asks for them
 //     (test_game.cpp, docs/commentary/headless_testing.md#tes4-quest-cases).
 
+#include <iterator>
+
+#include "addresses.h"
 #include "alchemy.h"
 #include "anim_playing.h"
 #include "crafting.h"
 #include "crime.h"
 #include "exit_hold.h"
+#include "ids_pre_ae.h"
 #include "item_icons.h"
 #include "journal_objectives.h"
 #include "log.h"
@@ -46,15 +50,20 @@ bool g_journalInstalled = false;
 bool g_exitHoldInstalled = false;
 bool g_itemIconsInstalled = false;
 
+void AddPreAe(std::uint32_t runtime) {
+    g_versionDb.LoadPreAe(runtime, pre_ae::kTables, std::size(pre_ae::kTables));
+}
+
 void Load(const PartStart& start) {
-    // Built without pre-AE tables: on SE 1.5.97 and VR its engine-bound features stay off, as before.
+    // Jails, spin, SetNoRumors and IsAnimPlaying have pre-AE tables (pre_ae_ids.txt); the rest stays off on
+    // SE 1.5.97 and VR until its ids and offsets are checked there.
     g_engineResolved = start.engine && start.addressLibrary;
-    g_crimeInstalled = g_engineResolved && LoadCrimeSidecars();
+    g_crimeInstalled = start.engine && LoadCrimeSidecars();
     g_journalInstalled = InstallJournal();
-    const bool spin = g_engineResolved && InstallSpin(start.messaging);
+    const bool spin = start.engine && InstallSpin(start.messaging);
     const bool anim = InstallAnimPlaying();
     g_exitHoldInstalled = InstallExitHold(start.messaging);
-    const bool rumors = g_engineResolved && InstallNoRumors(start.messaging);
+    const bool rumors = start.engine && InstallNoRumors(start.messaging);
     g_itemIconsInstalled = InstallItemIcons();
     Log("hooks: jails %s, journal stage text %s, GameMode spin %s, IsAnimPlaying %s, choice hold %s, SetNoRumors %s",
         g_crimeInstalled ? "installed" : "NOT installed",
@@ -91,6 +100,7 @@ const Part& TesPart() {
     static const Part part = [] {
         Part p;
         p.name = "TES";
+        p.addPreAe = AddPreAe;
         p.load = Load;
         p.message = OnMessage;
         p.save = JournalSave;

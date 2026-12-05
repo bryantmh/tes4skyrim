@@ -91,6 +91,7 @@ class HumanoidGraph:
         self.anchors = Anchors(self.objs)
         self.spliced = []
         self.ops = []
+        self.claim = None
         self._quiet = 0
 
     @classmethod
@@ -114,7 +115,7 @@ class HumanoidGraph:
         new = set(self.spliced)
         stubs = {t: self.refspec(t) for ref in self.spliced
                  for t in refs_in(self.objs[ref]) if t not in new}
-        spec = dict(self._tables(), stubs=stubs, ops=self.ops)
+        spec = dict(self._tables(), stubs=stubs, ops=self.ops, **claim_field(self.claim))
         objects = objects_xml(self.objs, self.spliced, list(stubs)) if self.spliced else ''
         return write_patch(spec, objects, patch_dir, self.rel,
                            lambda x, h: hkxconv('tohkx', x, h))
@@ -583,6 +584,7 @@ class CharacterFile:
                             if o.get('class') == 'hkbCharacterStringData')
         self.rel = None
         self.ops = []
+        self.claim = None
 
     @classmethod
     def from_hkx(cls, hkx_bytes: bytes, work_dir: str, stem: str):
@@ -617,7 +619,8 @@ class CharacterFile:
         """Save the patched XML over the work copy and write this file's patch under `patch_dir`; its path."""
         self.tree.write(self.xml_path, encoding='us-ascii',
                         xml_declaration=True)
-        spec = {'events': [], 'variables': [], 'properties': [], 'stubs': {}, 'ops': self.ops}
+        spec = {'events': [], 'variables': [], 'properties': [], 'stubs': {}, 'ops': self.ops,
+                **claim_field(self.claim)}
         return write_patch(spec, '', patch_dir, self.rel, None)
 
 
@@ -647,13 +650,21 @@ def anim_token(name: str) -> str:
     return '${anim:' + name + '}'
 
 
+def claim_field(claim) -> dict:
+    """The `claim` a patch or append carries ({} when none): the set it serves and its precedence.
+
+    See: docs/reference/tes_runtime_fragments.md#claims
+    """
+    return {'claim': claim} if claim else {}
+
+
 def register_clips(entries: dict, generators: list, patch_dir: str,
-                   work_dir: str, characters=THIRD_PERSON) -> list:
+                   work_dir: str, characters=THIRD_PERSON, claim=None) -> list:
     """Patch each character file to register the generators' animation files; the animdata appends.
 
     `entries` maps a manifest stem to its clip entry (`anim`, `duration`,
     optional `sounds`, `feet`, `motion`); each generator names its `stem`.
-    An append's animation indices are tokens its `character` resolves.
+    An append's animation indices are tokens its `character` resolves; `claim` marks both.
     See: docs/reference/tes_runtime_fragments.md#behavior-patches
     """
     anims = list(dict.fromkeys(entries[g['stem']]['anim'] for g in generators))
@@ -665,6 +676,7 @@ def register_clips(entries: dict, generators: list, patch_dir: str,
         if cf is None:
             raise FileNotFoundError(f'vanilla {rel} is not available')
         index = cf.append_animations(anims)
+        cf.claim = claim
         cf.write(patch_dir)
         clips, motions = [], []
         for g in generators:
@@ -677,5 +689,5 @@ def register_clips(entries: dict, generators: list, patch_dir: str,
             motions += motion_entry_lines(anim_token(anim), by_anim[anim]['duration'],
                                           by_anim[anim].get('motion'))
         out.append({'project': project, 'character': cf.rel, 'clips': clips,
-                    'motions': motions})
+                    'motions': motions, **claim_field(claim)})
     return out

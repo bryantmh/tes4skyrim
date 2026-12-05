@@ -10,36 +10,144 @@
 namespace tesruntime::pre_ae {
 
 constexpr IdRva kBuild1597[] = {
+    {11306, 0x1010e0},  // kMagicItemReleasePreload
     {13631, 0x1652d0},  // kUIAddMessage
+    {14617, 0x194230},  // kLookupFormByID
+    {15695, 0x1c9840},  // kBipedSkipEntry
+    {26410, 0x3bdf20},  // kWeaponDamage
+    {27284, 0x3e5250},  // kWeaponSkillValue
+    {35182, 0x56b600},  // kAddEventSink
+    {35293, 0x570660},  // kGetSpeaker
+    {40443, 0x69d2c0},  // kPlayerCanSleepHere
     {40488, 0x6a2540},  // kPlayerAdvanceSkill
     {51740, 0x886a40},  // kGfxSetString
     {52518, 0x8c0b80},  // kPerksCanProcess
     {52662, 0x8ce590},  // kTrainingMenuTrainCaller
     {52667, 0x8ce8e0},  // kTrainingMenuTrain
     {53978, 0x927620},  // kVmMagicEffectApplyProcess
+    {54647, 0x949db0},  // kActorRemoveSpell
+    {54648, 0x949e10},  // kActorDispelSpell
+    {54649, 0x949e70},  // kActorHasMagicEffect
+    {54652, 0x949f40},  // kActorAddSpell
+    {54653, 0x94a030},  // kActorHasSpell
+    {54660, 0x94a4c0},  // kActorDamageValue
+    {54661, 0x94a5d0},  // kActorEquipItem
+    {54672, 0x94a970},  // kActorEvaluatePackage
     {54675, 0x94aa70},  // kActorGetValue
+    {54677, 0x94abb0},  // kActorGetValuePercent
     {54678, 0x94ac20},  // kActorGetBaseValue
+    {54679, 0x94aca0},  // kActorCombatState
+    {54680, 0x94acb0},  // kActorCombatTarget
+    {54681, 0x94ad20},  // kActorCurrentPackage
+    {54683, 0x94adf0},  // kActorEquippedSpell
     {54686, 0x94af60},  // kActorGetFactionRank
+    {54705, 0x94b450},  // kActorIsDead
+    {54706, 0x94b470},  // kActorIsDetectedBy
+    {54710, 0x94b670},  // kActorGetRelationshipRank
+    {54720, 0x94b790},  // kActorKill
+    {54721, 0x94b7c0},  // kActorModValue
+    {54736, 0x94c090},  // kActorResurrect
+    {54737, 0x94c1d0},  // kActorRestoreValue
     {54743, 0x94c360},  // kActorSetValue
     {54750, 0x94c9c0},  // kActorSetFactionRank
+    {54758, 0x94cd30},  // kActorSetRace
+    {54765, 0x94d1c0},  // kActorShowBarterMenu
+    {54770, 0x94d7b0},  // kActorStopCombat
+    {54774, 0x94d890},  // kActorUnequipItem
+    {54779, 0x94de90},  // kActorDrawWeapon
+    {54921, 0x9582f0},  // kActorGetCrimeFaction
+    {54924, 0x958320},  // kActorGetEquippedWeapon
     {54927, 0x958350},  // kActorGetLevel
     {54930, 0x958390},  // kActorGetRace
+    {54945, 0x958480},  // kActorIsInCombat
+    {54952, 0x9584f0},  // kActorIsRunning
+    {54953, 0x958500},  // kActorIsSneaking
+    {54957, 0x9585b0},  // kActorWeaponDrawn
+    {54958, 0x9585d0},  // kActorRemoveFromFaction
+    {55286, 0x969f60},  // kAliasClear
+    {55287, 0x969fb0},  // kAliasGetReference
+    {55288, 0x96a030},  // kAliasForceRefTo
     {55377, 0x96ddb0},  // kDebugNotification
+    {55380, 0x96de60},  // kDebugSendAnimationEvent
+    {55449, 0x9721c0},  // kGameAdvanceSkill
+    {55454, 0x972380},  // kGameDisableControls
+    {55455, 0x972450},  // kGameEnableControls
     {55465, 0x972e10},  // kGetFormFromFile
     {55469, 0x9731b0},  // kGameGetPlayer
     {55488, 0x9736a0},  // kGamePlayBink
+    {55564, 0x979490},  // kGameForceFirstPerson
+    {55565, 0x9794a0},  // kGameForceThirdPerson
     {55566, 0x9794b0},  // kGameGetForm
+    {55573, 0x979520},  // kGameServeTime
+    {55577, 0x9795a0},  // kGameSetPlayerAIDriven
+    {55580, 0x9795d0},  // kGameShowRaceMenu
+    {55582, 0x9795f0},  // kGameShowTrainingMenu
+    {55747, 0x980930},  // kSpellCast
+    {55794, 0x982840},  // kFactionGetCrimeGold
+    {55805, 0x9829a0},  // kFactionPlayerPayCrimeGold
+    {55807, 0x982ab0},  // kFactionSendPlayerToJail
+    {55809, 0x982c50},  // kFactionSetCrimeGold
+    {55810, 0x982c70},  // kFactionSetCrimeGoldViolent
+    {55843, 0x984fb0},  // kFactionSetPlayerExpelled
+    {55987, 0x98adb0},  // kActorBaseDeadCount
+    {56055, 0x98ef10},  // kCellIsAttached
+    {56056, 0x98ef20},  // kCellIsInterior
+    {56139, 0x992c30},  // kRefActivate
+    {56145, 0x993100},  // kRefAddItem
+    {56154, 0x993860},  // kRefDelete
+    {56155, 0x993a00},  // kRefDisable
+    {56157, 0x993a60},  // kRefDropObject
+    {56158, 0x993be0},  // kRefEnable
+    {56170, 0x994010},  // kRefGetDistance
+    {56173, 0x994170},  // kRefGetItemCount
+    {56178, 0x994240},  // kRefGetPositionX
+    {56179, 0x994250},  // kRefGetPositionY
+    {56180, 0x994260},  // kRefGetPositionZ
+    {56188, 0x9944f0},  // kRefIs3DLoaded
+    {56196, 0x9946f0},  // kRefIsLocked
+    {56198, 0x994790},  // kRefLock
+    {56199, 0x994840},  // kRefMoveTo
+    {56203, 0x9951f0},  // kRefPlaceAtMe
+    {56220, 0x996950},  // kRefSay
+    {56223, 0x996da0},  // kRefSetActorOwner
+    {56224, 0x996dd0},  // kRefSetAngle
+    {56228, 0x997210},  // kRefSetFactionOwner
+    {56229, 0x997240},  // kRefSetLockLevel
+    {56234, 0x997760},  // kRefSetPosition
+    {56237, 0x997a50},  // kRefTranslateTo
+    {56240, 0x997e80},  // kRefSetScale
     {56632, 0x9ae930},  // kRefGetParentCell
+    {56636, 0x9ae970},  // kRefGetWorldSpace
+    {56639, 0x9ae9a0},  // kRefIsDisabled
+    {56723, 0x9b44d0},  // kQuestGetAlias
+    {56727, 0x9b4510},  // kQuestIsRunning
+    {56740, 0x9b4620},  // kSoundPlay
+    {56742, 0x9b48c0},  // kSoundStopInstance
+    {56743, 0x9b4910},  // kSoundSetInstanceVolume
+    {56773, 0x9b5c60},  // kWeatherForceActive
+    {56774, 0x9b5c80},  // kWeatherSetActive
+    {56775, 0x9b5cc0},  // kWeatherClassification
+    {56803, 0x9b7160},  // kWeatherCurrent
+    {56807, 0x9b71e0},  // kWeatherReleaseOverride
+    {68221, 0xc06570},  // kFixedStringHash
+    {68234, 0xc07350},  // kSpinLockLock
+    {68240, 0xc075a0},  // kSpinLockUnlock
     {68552, 0xc11f30},  // kControlMapAllowTextInput
     {69161, 0xc28bf0},  // kBSFixedStringCtor
     {69161, 0xc28bf0},  // kFixedStringCtor
+    {72463, 0xcc7cb0},  // kSequenceActivate
+    {72464, 0xcc7df0},  // kSequenceDeactivate
+    {77926, 0xdab010},  // kWorldLockRead
+    {77927, 0xdab030},  // kWorldUnlockRead
     {82074, 0xebe150},  // kMenuManagerIsMenuOpen
     {82086, 0xebf9c0},  // kMenuManagerRegister
+    {82256, 0xeca860},  // kGfxObjectInvoke
     {82270, 0xecb0e0},  // kGfxReleaseManaged
     {82325, 0xece790},  // kGFxLoaderLoadMovie
     {208040, 0x16635e0},  // kPlayerVtable
     {215975, 0x16bc168},  // kPerksHandlerVtable
     {217097, 0x16cdfd0},  // kVmMagicEffectApplySink
+    {237541, 0x176fdd0},  // kControllerManagerVtable
     {400327, 0x1ebeb20},  // kMenuManagerSingleton
     {400445, 0x1ec0a70},  // kUIManagerSingleton
     {400863, 0x2ec5bd0},  // kControlMapSingleton
@@ -48,33 +156,141 @@ constexpr IdRva kBuild1597[] = {
 };
 
 constexpr IdRva kBuildVR[] = {
+    {11306, 0x111690},  // kMagicItemReleasePreload
     {13631, 0x175a10},  // kUIAddMessage
+    {14617, 0x1a3f60},  // kLookupFormByID
+    {15695, 0x1d9fb0},  // kBipedSkipEntry
+    {26410, 0x3cd7a0},  // kWeaponDamage
+    {27284, 0x3f4da0},  // kWeaponSkillValue
+    {35182, 0x571c00},  // kAddEventSink
+    {35293, 0x576c00},  // kGetSpeaker
+    {40443, 0x6bd770},  // kPlayerCanSleepHere
     {40488, 0x6c30b0},  // kPlayerAdvanceSkill
     {51740, 0x53afd0},  // kGfxSetString
     {52662, 0x8fb660},  // kTrainingMenuTrainCaller
     {52667, 0x8fb9c0},  // kTrainingMenuTrain
     {53978, 0x962070},  // kVmMagicEffectApplyProcess
+    {54647, 0x9841a0},  // kActorRemoveSpell
+    {54648, 0x984200},  // kActorDispelSpell
+    {54649, 0x984260},  // kActorHasMagicEffect
+    {54652, 0x984330},  // kActorAddSpell
+    {54653, 0x984420},  // kActorHasSpell
+    {54660, 0x9848b0},  // kActorDamageValue
+    {54661, 0x9849c0},  // kActorEquipItem
+    {54672, 0x984d60},  // kActorEvaluatePackage
     {54675, 0x984e60},  // kActorGetValue
+    {54677, 0x984ef0},  // kActorGetValuePercent
     {54678, 0x984f60},  // kActorGetBaseValue
+    {54679, 0x984fe0},  // kActorCombatState
+    {54680, 0x984ff0},  // kActorCombatTarget
+    {54681, 0x985060},  // kActorCurrentPackage
+    {54683, 0x985130},  // kActorEquippedSpell
     {54686, 0x985220},  // kActorGetFactionRank
+    {54705, 0x985700},  // kActorIsDead
+    {54706, 0x985720},  // kActorIsDetectedBy
+    {54710, 0x985920},  // kActorGetRelationshipRank
+    {54720, 0x985a40},  // kActorKill
+    {54721, 0x985a70},  // kActorModValue
+    {54736, 0x986340},  // kActorResurrect
+    {54737, 0x986480},  // kActorRestoreValue
     {54743, 0x9865d0},  // kActorSetValue
     {54750, 0x986c30},  // kActorSetFactionRank
+    {54758, 0x986fa0},  // kActorSetRace
+    {54765, 0x987430},  // kActorShowBarterMenu
+    {54770, 0x987a10},  // kActorStopCombat
+    {54774, 0x987af0},  // kActorUnequipItem
+    {54779, 0x9880f0},  // kActorDrawWeapon
+    {54921, 0x992270},  // kActorGetCrimeFaction
+    {54924, 0x9922a0},  // kActorGetEquippedWeapon
     {54927, 0x9922d0},  // kActorGetLevel
     {54930, 0x992310},  // kActorGetRace
+    {54945, 0x992400},  // kActorIsInCombat
+    {54952, 0x992460},  // kActorIsRunning
+    {54953, 0x992470},  // kActorIsSneaking
+    {54957, 0x992520},  // kActorWeaponDrawn
+    {54958, 0x992540},  // kActorRemoveFromFaction
+    {55286, 0x9a3d10},  // kAliasClear
+    {55287, 0x9a3d60},  // kAliasGetReference
+    {55288, 0x9a3de0},  // kAliasForceRefTo
     {55377, 0x9a7e90},  // kDebugNotification
+    {55380, 0x9a7f40},  // kDebugSendAnimationEvent
+    {55449, 0x9abfd0},  // kGameAdvanceSkill
+    {55454, 0x9ac190},  // kGameDisableControls
+    {55455, 0x9ac260},  // kGameEnableControls
     {55465, 0x9acca0},  // kGetFormFromFile
     {55469, 0x9ad050},  // kGameGetPlayer
     {55488, 0x9ad540},  // kGamePlayBink
+    {55564, 0x9b3b60},  // kGameForceFirstPerson
+    {55565, 0x9b3b70},  // kGameForceThirdPerson
     {55566, 0x9b3b80},  // kGameGetForm
+    {55573, 0x9b3cc0},  // kGameServeTime
+    {55577, 0x9b3d40},  // kGameSetPlayerAIDriven
+    {55580, 0x9b3d70},  // kGameShowRaceMenu
+    {55582, 0x9b3d90},  // kGameShowTrainingMenu
+    {55747, 0x9bb6b0},  // kSpellCast
+    {55794, 0x9bd5c0},  // kFactionGetCrimeGold
+    {55805, 0x9bd720},  // kFactionPlayerPayCrimeGold
+    {55807, 0x9bd830},  // kFactionSendPlayerToJail
+    {55809, 0x9bd9d0},  // kFactionSetCrimeGold
+    {55810, 0x9bd9f0},  // kFactionSetCrimeGoldViolent
+    {55843, 0x9bfd30},  // kFactionSetPlayerExpelled
+    {55987, 0x9c5f30},  // kActorBaseDeadCount
+    {56055, 0x9c9d60},  // kCellIsAttached
+    {56056, 0x9c9d70},  // kCellIsInterior
+    {56139, 0x9cd750},  // kRefActivate
+    {56145, 0x9cdc20},  // kRefAddItem
+    {56154, 0x9ce380},  // kRefDelete
+    {56155, 0x9ce520},  // kRefDisable
+    {56157, 0x9ce580},  // kRefDropObject
+    {56158, 0x9ce700},  // kRefEnable
+    {56170, 0x9ceb30},  // kRefGetDistance
+    {56173, 0x9cec90},  // kRefGetItemCount
+    {56178, 0x9ced60},  // kRefGetPositionX
+    {56179, 0x9ced70},  // kRefGetPositionY
+    {56180, 0x9ced80},  // kRefGetPositionZ
+    {56188, 0x9cf010},  // kRefIs3DLoaded
+    {56196, 0x9cf210},  // kRefIsLocked
+    {56198, 0x9cf2b0},  // kRefLock
+    {56199, 0x9cf360},  // kRefMoveTo
+    {56203, 0x9cfd10},  // kRefPlaceAtMe
+    {56220, 0x9d1470},  // kRefSay
+    {56223, 0x9d18c0},  // kRefSetActorOwner
+    {56224, 0x9d18f0},  // kRefSetAngle
+    {56228, 0x9d1d30},  // kRefSetFactionOwner
+    {56229, 0x9d1d60},  // kRefSetLockLevel
+    {56234, 0x9d2280},  // kRefSetPosition
+    {56237, 0x9d2570},  // kRefTranslateTo
+    {56240, 0x9d29a0},  // kRefSetScale
     {56632, 0x9e9460},  // kRefGetParentCell
+    {56636, 0x9e94a0},  // kRefGetWorldSpace
+    {56639, 0x9e94d0},  // kRefIsDisabled
+    {56723, 0x9ef000},  // kQuestGetAlias
+    {56727, 0x9ef040},  // kQuestIsRunning
+    {56740, 0x9ef150},  // kSoundPlay
+    {56742, 0x9ef3f0},  // kSoundStopInstance
+    {56743, 0x9ef440},  // kSoundSetInstanceVolume
+    {56773, 0x9f0790},  // kWeatherForceActive
+    {56774, 0x9f07b0},  // kWeatherSetActive
+    {56775, 0x9f07f0},  // kWeatherClassification
+    {56803, 0x9f1c90},  // kWeatherCurrent
+    {56807, 0x9f1d10},  // kWeatherReleaseOverride
+    {68221, 0xc413f0},  // kFixedStringHash
+    {68234, 0xc421d0},  // kSpinLockLock
+    {68240, 0xc42420},  // kSpinLockUnlock
     {68552, 0xc4e8d0},  // kControlMapAllowTextInput
     {69161, 0xc6db20},  // kBSFixedStringCtor
     {69161, 0xc6db20},  // kFixedStringCtor
+    {72463, 0xd0e800},  // kSequenceActivate
+    {72464, 0xd0e940},  // kSequenceDeactivate
+    {77926, 0xdfff90},  // kWorldLockRead
+    {77927, 0xdfffb0},  // kWorldUnlockRead
     {82074, 0xf1a3b0},  // kMenuManagerIsMenuOpen
     {82086, 0xf1be20},  // kMenuManagerRegister
+    {82256, 0xf273b0},  // kGfxObjectInvoke
     {82325, 0xf2b480},  // kGFxLoaderLoadMovie
     {208040, 0x16e2230},  // kPlayerVtable
     {217097, 0x17564b8},  // kVmMagicEffectApplySink
+    {237541, 0x17f9e08},  // kControllerManagerVtable
     {400327, 0x1f83200},  // kMenuManagerSingleton
     {400445, 0x1f850f8},  // kUIManagerSingleton
     {400863, 0x2f8aaa0},  // kControlMapSingleton

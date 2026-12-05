@@ -352,6 +352,23 @@ def read_bsa_files(bsa_path, wanted_names):
     return {path.lower(): data for path, data in iter_bsa(bsa_path, wanted)}
 
 
+def read_install_files(data_dir, plugins: list, wanted) -> dict:
+    """{lowercase backslashed path: bytes} of each wanted file: loose under `data_dir` first, then each plugin's archives."""
+    wanted = {w.lower().replace('/', '\\') for w in wanted}
+    found = {}
+    for rel in wanted:
+        loose = Path(data_dir) / rel.replace('\\', '/')
+        if loose.is_file():
+            found[rel] = loose.read_bytes()
+    for plugin in plugins:
+        for bsa in get_bsa_files(data_dir, plugin):
+            missing = wanted - set(found)
+            if not missing:
+                return found
+            found.update(read_bsa_files(bsa, missing))
+    return found
+
+
 #: Stored bytes in one pool task, and the entry count that closes one early.
 _CHUNK_BYTES = 24 * 1024 * 1024
 _CHUNK_FILES = 1500

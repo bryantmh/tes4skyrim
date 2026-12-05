@@ -14,7 +14,15 @@ constexpr IdRva kBuild1597[] = {
     {15677, 0x1c6c50},  // kBipedPlaceAddon
     {15678, 0x1c6f90},  // kBipedUpdate
     {15701, 0x1c9e20},  // kBipedAttachObject
+    {54685, 0x94aed0},  // kEquippedItemTypeNative
+    {54687, 0x94afb0},  // kActorFactionReactionNative
+    {54705, 0x94b450},  // kActorIsDeadNative
+    {54936, 0x9583f0},  // kActorIsChildNative
+    {54940, 0x958430},  // kActorIsFlyingNative
+    {54942, 0x958450},  // kActorIsGhostNative
     {55465, 0x972e10},  // kGetFormFromFile
+    {56056, 0x98ef20},  // kCellIsInteriorNative
+    {56147, 0x993370},  // kApplyHavokImpulse
     {69161, 0xc28bf0},  // kFixedStringCtor
     {69164, 0xc28d40},  // kFixedStringDtor
 };
@@ -24,7 +32,15 @@ constexpr IdRva kBuildVR[] = {
     {15677, 0x1d70b0},  // kBipedPlaceAddon
     {15678, 0x1d7450},  // kBipedUpdate
     {15701, 0x1da590},  // kBipedAttachObject
+    {54685, 0x985190},  // kEquippedItemTypeNative
+    {54687, 0x985270},  // kActorFactionReactionNative
+    {54705, 0x985700},  // kActorIsDeadNative
+    {54936, 0x992370},  // kActorIsChildNative
+    {54940, 0x9923b0},  // kActorIsFlyingNative
+    {54942, 0x9923d0},  // kActorIsGhostNative
     {55465, 0x9acca0},  // kGetFormFromFile
+    {56056, 0x9c9d70},  // kCellIsInteriorNative
+    {56147, 0x9cde90},  // kApplyHavokImpulse
     {69161, 0xc6db20},  // kFixedStringCtor
     {69164, 0xc6dc70},  // kFixedStringDtor
 };

@@ -10,6 +10,7 @@ See: docs/commentary/morrowind_runtime.md#npc-attributes
 
 from script_convert.command_rows import ACTOR_VALUE_READ_FUNCTIONS
 from tes5_import.actors.karma_falloutnv import KARMA_FACTION, KARMA_FLOOR, KARMA_GLOBAL, KARMA_STEP
+from tes5_import.actors.radiation_falloutnv import RADS_GLOBAL, RESIST_GLOBAL
 from tes5_import.actors.stat_factions import (FALLOUT_SKILL_AVS, KEPT_SKILLS, STAT_FACTIONS,
                                               skill_faction_edid)
 from tes5_import.base.owned_records import PLAYER_ATTRIBUTE_GLOBALS, TES4_ATTRIBUTE_NAMES
@@ -111,6 +112,36 @@ def karma_call(ctx, call, raw: str, modding: bool, player_only: bool) -> 'str | 
     value = (f'({call.arg(1)}) / {KARMA_STEP}' if modding
              else f'(({call.arg(1)}) + {-KARMA_FLOOR}) / {KARMA_STEP}')
     return f'TES4_Attributes.{"Modify" if modding else "Write"}CustomSkill({subject}, {KARMA_FACTION}, {value})'
+
+
+#: FO3/FNV radiation actor value (lowercase) -> the player's global holding it.
+_RADIATION_GLOBALS = {'radiationrads': RADS_GLOBAL, 'radresist': RESIST_GLOBAL}
+
+#: Papyrus actor-value write -> the sign it moves Rad Level by; Rad Resistance moves the other way on Restore/Damage.
+_RADIATION_SIGNS = {'RestoreActorValue': -1, 'DamageActorValue': 1, 'ModActorValue': 1}
+
+
+def radiation_call(ctx, call, raw: str, papyrus: str) -> 'str | None':
+    """FO3/FNV Rad Level or Rad Resistance of the player (or the script's own subject) as its global;
+    None for another actor's, any other name, or a write with no value.
+
+    See: docs/commentary/tes_runtime_radiation.md#scripts-and-conditions
+    """
+    edid = _RADIATION_GLOBALS.get(raw.lower())
+    ref = (call.ref or '').lower()
+    if not edid or (ref and ref not in PLAYER_TOKENS):
+        return None
+    ctx.sc.property_refs[edid] = 'GlobalVariable'
+    if call.name in ACTOR_VALUE_READ_FUNCTIONS:
+        return f'{edid}.GetValue()'
+    if len(call) < 2:
+        return None
+    sign = _RADIATION_SIGNS.get(papyrus)
+    if sign is None:
+        return f'{edid}.SetValue({call.arg(1)})'
+    if edid == RESIST_GLOBAL and papyrus != 'ModActorValue':
+        sign = -sign
+    return f'{edid}.Mod({"-" if sign < 0 else ""}({call.arg(1)}))'
 
 
 def kept_skill_call(ctx, call, raw: str, modding: bool, player_av: str) -> 'str | None':

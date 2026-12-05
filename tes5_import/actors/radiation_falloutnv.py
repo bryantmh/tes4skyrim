@@ -1,0 +1,253 @@
+"""FO3/FNV radiation: the player's rads and rad resistance in globals, each sickness stage an ability.
+
+Skyrim has no Rad Level or Rad Resistance. The player's are the float globals `TES4Rads` and
+`TES4RadResist`: an effect on either becomes a Script effect (`TES4_RadiationEffect`) that moves its
+global, and converted scripts and conditions read them. A sickness stage (RADS) becomes an ability
+named after the stage's spell, cutting max health by the stage's authored Endurance loss times
+fAVDHealthEnduranceMult and doing its Health damage. LegacyRuntime adds the stage's ability, applies
+placed radiation and shows the meter, from the `<plugin>.radiation.json` sidecar.
+
+See: docs/commentary/tes_runtime_radiation.md#design
+"""
+
+import struct
+
+from ..base.owned_records import adopt_or_write, global_record
+from ..base.text_reader import get_float, get_formid, get_int, get_str
+from ..base.writer import pack_obnd, pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord
+from ..packages.aliases import master_records
+from ..record_types.sound import get_sndr_for_soun
+from .combat_style import game_settings
+
+#: The player's rads and rad resistance, float globals.
+RADS_GLOBAL = 'TES4Rads'
+RESIST_GLOBAL = 'TES4RadResist'
+
+#: FO3/FNV actor values: Rad Resistance, Rad Level, Endurance, Health.
+AV_RAD_RESIST, AV_RAD_LEVEL, AV_ENDURANCE, AV_HEALTH = 20, 54, 7, 16
+
+#: The ActiveMagicEffect script every Rad Level or Rad Resistance effect carries.
+EFFECT_SCRIPT = 'TES4_RadiationEffect'
+
+#: FO3/FNV MGEF archetype Value Modifier, and its flags Recover and Detrimental.
+_VALUE_MODIFIER, _RECOVER, _DETRIMENTAL = 0, 0x02, 0x04
+
+#: Fallout3.exe's defaults of the settings radiation reads. See: docs/commentary/tes_runtime_radiation.md#settings
+ENGINE_SETTINGS = {'fRadiationAccumulationRate': 0.01, 'fRadiationDecayRate': 1.0,
+                   'fAVDHealthEnduranceMult': 5.0, 'fPlayerMaxResistance': 85.0,
+                   'fAVDRadResistEnduranceOffset': -1.0, 'fAVDRadResistEnduranceMult': 2.0}
+
+#: The player's NPC_ record in both games.
+PLAYER_NPC = 0x00000007
+
+#: Fallout3.exe's notice texts for a stage change (FNV 0x008c5350); a plugin's GMST overrides them.
+NOTICE_TEXTS = {'sRadiationIncrease': 'Your radiation level has increased',
+                'sRadiationDecrease': 'Your radiation level has decreased',
+                'sRadiationSick': 'You are now sick with',
+                'sRadiationNotSick': 'You no longer have radiation sickness',
+                'sHUDRads': 'Rads'}
+
+#: The loop the HUD plays while the player stands in radiation (FNV 0x007738c0).
+GEIGER_SOUND = 'UIPipBoyRadiationTestLP'
+
+#: Skyrim MGEF: archetype Value Modifier, AV Health, flags Recover and Detrimental.
+_TES5_VALUE_MODIFIER, _TES5_HEALTH, _TES5_RECOVER, _TES5_DETRIMENTAL = 0, 24, 0x02, 0x04
+
+#: Skyrim ETYP EitherHand, which vanilla abilities carry; SPIT type Ability, Constant, Self.
+_EITHER_HAND, _ABILITY, _CONSTANT, _SELF = 0x00013F44, 4, 0, 0
+
+#: This run's globals ('rads', 'resist'), stages, settings and the plugin's sidecar texts.
+_state: dict = {}
+
+
+# ---------------------------------------------------------------------------
+# Effects
+# ---------------------------------------------------------------------------
+
+def radiation_av(rec: dict) -> int:
+    """The Rad Level or Rad Resistance a FO3/FNV Value Modifier MGEF moves; -1 for any other effect."""
+    av = get_int(rec, 'DATA.ActorValue', -1)
+    if get_int(rec, 'DATA.Archetype', -1) != _VALUE_MODIFIER or av not in (AV_RAD_LEVEL, AV_RAD_RESIST):
+        return -1
+    return av
+
+
+def effect_vmad(rec: dict) -> bytes:
+    """`TES4_RadiationEffect` for a Rad Level or Rad Resistance MGEF; b'' for any other or with no globals.
+
+    Detrimental adds rads or takes resistance away; Recover gives it back when the effect ends; an
+    effect resisted by Rad Resistance is scaled by it. Imported in-function: script_convert.pipeline
+    imports stat_access, which imports this module.
+    See: docs/commentary/tes_runtime_radiation.md#effects
+    """
+    from script_convert.pipeline import build_vmad_object_script
+    av = radiation_av(rec)
+    if av < 0 or not _state.get('rads'):
+        return b''
+    flags = get_int(rec, 'DATA.Flags')
+    harmful = bool(flags & _DETRIMENTAL)
+    sign = 1.0 if harmful == (av == AV_RAD_LEVEL) else -1.0
+    target = _state['rads'] if av == AV_RAD_LEVEL else _state['resist']
+    return build_vmad_object_script(EFFECT_SCRIPT, {'Value': target, 'Resistance': _state['resist']}, {
+        'Sign': ('float', sign), 'Recover': ('bool', flags & _RECOVER),
+        'Resisted': ('bool', get_int(rec, 'DATA.ResistValue', -1) == AV_RAD_RESIST),
+        'MaxResistance': ('float', _state['settings']['fPlayerMaxResistance'])})
+
+
+# ---------------------------------------------------------------------------
+# Sickness stages
+# ---------------------------------------------------------------------------
+
+def _source(by_type: dict, master_export, sig: str) -> list:
+    """(FormID, record) of `sig`: the masters', then this plugin's own."""
+    return list(master_records(master_export, sig)) + [(get_formid(r, 'FormID'), r) for r in by_type.get(sig, ())]
+
+
+def _harm(spell: dict, mgef_flags: dict) -> tuple:
+    """(Endurance it takes, Health damage it does) over a stage spell's detrimental effects."""
+    endurance = damage = 0.0
+    for i in range(get_int(spell, 'EffectCount')):
+        flags = mgef_flags.get(get_str(spell, f'Effect[{i}].EFID'), 0)
+        av, mag = get_int(spell, f'Effect[{i}].ActorValue', -1), get_int(spell, f'Effect[{i}].Magnitude')
+        if not flags & _DETRIMENTAL:
+            continue
+        if av == AV_ENDURANCE:
+            endurance += mag
+        elif av == AV_HEALTH and not flags & _RECOVER:
+            damage += mag
+    return endurance, damage
+
+
+def _stage_rows(by_type: dict, master_export) -> list:
+    """Each RADS, lowest first: its threshold, EditorID, spell name and the Endurance and Health it takes."""
+    spells = dict(_source(by_type, master_export, 'SPEL'))
+    mgef_flags = {get_str(r, 'EditorID'): get_int(r, 'DATA.Flags') for _, r in _source(by_type, master_export, 'MGEF')}
+    stages = []
+    for _, rec in _source(by_type, master_export, 'RADS'):
+        spell = spells.get(get_formid(rec, 'DATA.ActorEffect'), {})
+        stages.append((get_int(rec, 'DATA.Threshold'), get_str(rec, 'EditorID'), get_str(spell, 'FULL'))
+                      + _harm(spell, mgef_flags))
+    return sorted(stages)
+
+
+def _effect_record(fid: int, edid: str, name: str, flags: int) -> bytes:
+    """A constant self Value Modifier on Health, named after its stage."""
+    data = bytearray(152)
+    struct.pack_into('<I', data, 0, flags)
+    struct.pack_into('<ii', data, 12, -1, -1)
+    struct.pack_into('<Ii', data, 64, _TES5_VALUE_MODIFIER, _TES5_HEALTH)
+    struct.pack_into('<II', data, 80, _CONSTANT, _SELF)
+    struct.pack_into('<i', data, 88, -1)
+    struct.pack_into('<f', data, 104, 1.0)
+    struct.pack_into('<f', data, 112, 1.0)
+    subs = pack_string_subrecord('EDID', edid) + pack_string_subrecord('FULL', name)
+    return pack_record('MGEF', fid, 0, subs + pack_subrecord('DATA', bytes(data)))
+
+
+def _ability(fid: int, edid: str, name: str, effects: list) -> bytes:
+    """A constant self ability carrying `effects`, (MGEF FormID, magnitude) pairs."""
+    subs = pack_string_subrecord('EDID', edid) + pack_obnd() + pack_string_subrecord('FULL', name)
+    subs += pack_subrecord('ETYP', struct.pack('<I', _EITHER_HAND))
+    subs += pack_subrecord('SPIT', struct.pack('<IIIfII12x', 0, 0, _ABILITY, 0.0, _CONSTANT, _SELF))
+    for effect, magnitude in effects:
+        subs += pack_formid_subrecord('EFID', effect) + pack_subrecord('EFIT', struct.pack('<fII', magnitude, 0, 0))
+    return pack_record('SPEL', fid, 0, subs)
+
+
+def _write_stage(writer, master_index, stage: tuple, health_per_endurance: float) -> dict:
+    """The stage's ability (adopted from a master that has it) as its sidecar entry; {} for a stage that takes nothing."""
+    threshold, edid, name, endurance, damage = stage
+    penalty = endurance * health_per_endurance
+    parts = [(f'TES4RadSickness{edid}', penalty, _TES5_RECOVER | _TES5_DETRIMENTAL),
+             (f'TES4RadDamage{edid}', damage, _TES5_DETRIMENTAL)]
+    effects = []
+    for effect_edid, magnitude, flags in parts:
+        if magnitude > 0:
+            fid, _ = adopt_or_write(writer, master_index, 'MGEF', effect_edid,
+                                    lambda f, e=effect_edid, fl=flags: _effect_record(f, e, name, fl))
+            effects.append((fid, magnitude))
+    if not effects:
+        return {}
+    spell_edid = f'TES4RadStage{edid}'
+    spell, _ = adopt_or_write(writer, master_index, 'SPEL', spell_edid,
+                              lambda f: _ability(f, spell_edid, name, effects))
+    return {'threshold': threshold, 'name': name, 'health': penalty, 'spell': spell}
+
+
+# ---------------------------------------------------------------------------
+# Records and the sidecar
+# ---------------------------------------------------------------------------
+
+def _texts(by_type: dict, master_export) -> dict:
+    """The notice and meter texts in effect: Fallout3.exe's, then the masters' GMSTs, then this plugin's."""
+    out = dict(NOTICE_TEXTS)
+    for _, rec in _source(by_type, master_export, 'GMST'):
+        if get_str(rec, 'EditorID') in out:
+            out[get_str(rec, 'EditorID')] = get_str(rec, 'DATA.Value')
+    return out
+
+
+def create_radiation_records(writer, master_index, by_type: dict, master_export, fallout: bool) -> dict:
+    """{EditorID: FormID} of the rads and resistance globals, a master's adopted; each sickness stage's
+    ability is written too. {} for any other source."""
+    _state.clear()
+    if not fallout:
+        return {}
+    rads, _ = adopt_or_write(writer, master_index, 'GLOB', RADS_GLOBAL, lambda f: global_record(f, RADS_GLOBAL, 'f'))
+    settings = game_settings(by_type, master_export, ENGINE_SETTINGS)[0]
+    base = base_resistance(by_type, master_export, settings)
+    resist, _ = adopt_or_write(writer, master_index, 'GLOB', RESIST_GLOBAL,
+                               lambda f: global_record(f, RESIST_GLOBAL, 'f', base))
+    _state.update(rads=rads, resist=resist, settings=settings, texts=_texts(by_type, master_export))
+    stages = [_write_stage(writer, master_index, stage, settings['fAVDHealthEnduranceMult'])
+              for stage in _stage_rows(by_type, master_export)]
+    _state['stages'] = [s for s in stages if s]
+    return {RADS_GLOBAL: rads, RESIST_GLOBAL: resist}
+
+
+def base_resistance(by_type: dict, master_export: dict, settings: dict) -> float:
+    """The player's Rad Resistance before any effect: `(Endurance + offset) x mult`, as
+    AiFormulas_AVDeriveResistance derives it, from the player's own NPC_ record, the plugin's before a master's."""
+    rows = list(by_type.get('NPC_', ())) + [r for _, r in master_records(master_export, 'NPC_')]
+    player = next((r for r in rows if get_formid(r, 'FormID') & 0x00FFFFFF == PLAYER_NPC), None)
+    if player is None or get_str(player, 'DATA.Endurance') == '':
+        return 0.0
+    endurance = get_float(player, 'DATA.Endurance')
+    return max(0.0, (endurance + settings['fAVDRadResistEnduranceOffset']) * settings['fAVDRadResistEnduranceMult'])
+
+
+def radiation_global(actor_value: int) -> int:
+    """The player's global for FO3/FNV Rad Level or Rad Resistance this run; 0 for any other actor value."""
+    return _state.get({AV_RAD_LEVEL: 'rads', AV_RAD_RESIST: 'resist'}.get(actor_value), 0)
+
+
+def _markers(by_type: dict) -> list:
+    """(FormID, rads per second, radius) of each placed reference giving off radiation."""
+    return [(get_formid(r, 'FormID'), get_float(r, 'XRAD.Radiation'), get_float(r, 'XRDS.Radius'))
+            for r in by_type.get('REFR', ()) if get_float(r, 'XRAD.Radiation') > 0 and get_float(r, 'XRDS.Radius') > 0]
+
+
+def _geiger(by_type: dict) -> int:
+    """The SNDR of this plugin's Geiger loop, 0 when it has none."""
+    for rec in by_type.get('SOUN', ()):
+        if get_str(rec, 'EditorID') == GEIGER_SOUND:
+            return get_sndr_for_soun(get_formid(rec, 'FormID'))
+    return 0
+
+
+def radiation_sidecar(by_type: dict, form) -> dict:
+    """The `radiation` sidecar's body: globals, settings, stages, placed radiation, texts and the Geiger
+    loop, each form as `form(fid)`; {} when this run made no radiation records.
+
+    See: docs/commentary/tes_runtime_radiation.md#sidecar
+    """
+    if not _state:
+        return {}
+    s = _state['settings']
+    geiger = _geiger(by_type)
+    return {'rads': form(_state['rads']), 'resist': form(_state['resist']),
+            'accumulation': s['fRadiationAccumulationRate'], 'decay': s['fRadiationDecayRate'],
+            'max_resist': s['fPlayerMaxResistance'], 'texts': _state['texts'],
+            'stages': [{**st, 'spell': form(st['spell'])} for st in _state['stages']],
+            'markers': [{**form(fid), 'level': level, 'radius': radius} for fid, level, radius in _markers(by_type)],
+            'geiger': form(geiger) if geiger else None}

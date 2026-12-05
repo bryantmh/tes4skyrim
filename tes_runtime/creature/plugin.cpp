@@ -202,12 +202,37 @@ void ResolveAnimTokens() {
     }
 }
 
+// Drops every animdata and animsetdata append whose set another fragment claims at a higher precedence.
+// See: docs/reference/tes_runtime_fragments.md#claims
+void KeepWinningClaims() {
+    const char* const lists[] = {"animdata_append", "animsetdata_append"};
+    std::map<std::string, int> best;
+    for (const Json& frag : g_fragments)
+        for (const char* list : lists)
+            for (const Json& e : frag[list].items()) NoteClaim(e, best);
+    for (Json& frag : g_fragments) {
+        for (const char* list : lists) {
+            Json kept = Json::Array();
+            std::size_t dropped = 0;
+            for (const Json& e : frag[list].items()) {
+                if (LosesClaim(e, best)) { ++dropped; continue; }
+                kept.push(e);
+            }
+            if (!dropped) continue;
+            Log("claim: %zu %s entr(ies) of %s dropped; a higher claim ships the set",
+                dropped, list, frag["source"].asString().c_str());
+            frag.set(list, kept);
+        }
+    }
+}
+
 void EnsureFragments() {
     if (g_fragmentsLoaded) return;
     g_fragmentsLoaded = true;
     const std::string dir = SidecarDir() + "animation";
     g_fragments = LoadFragments(dir);
     AddLegacyFragments();
+    KeepWinningClaims();
     ResolveAnimTokens();
     Log("compose: %zu fragment(s) under %s", g_fragments.size(), dir.c_str());
 }

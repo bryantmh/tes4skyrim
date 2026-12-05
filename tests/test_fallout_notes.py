@@ -9,6 +9,7 @@ import pytest
 
 from script_convert.converter import ScriptConverter
 from script_convert.cross_ref import CrossRefGraph
+from script_convert.resolve_name import papyrus_type_for
 from tes5_import.base.conditions import convert_ctda
 from tes5_import.base.conditions_falloutnv import set_note_flags
 from tes5_import.base.text_reader import set_formid_index_offset
@@ -143,3 +144,8 @@ def test_add_note_gives_the_book_once_and_get_has_note_reads_the_flag():
     assert 'Book Property LeoNotes Auto' in out and 'GlobalVariable Property TES4HasNoteLeoNotes Auto' in out
     assert '(TES4HasNoteLeoNotes.GetValue() as Int) == 0' in out
     assert 'TES4_Notes.Add(LeoNotes, TES4HasNoteLeoNotes)' in out
+
+
+def test_a_note_record_is_typed_book():
+    """A NOTE property is a Book, as it imports (FALLOUT3_QF_MS11Fin failed to compile)."""
+    assert papyrus_type_for(CrossRefGraph(), '000291EB', 'NOTE') == 'Book'

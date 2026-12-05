@@ -7,7 +7,8 @@
 // the first-person root (the alignment itself is not built yet, see
 // docs/commentary/tes_runtime_guns.md#sight-alignment). The attack selector's INT
 // `iGunZoom` follows the blend's target only while no fire clip plays,
-// since a selector change restarts the clip and its shot trigger.
+// since a selector change restarts the clip and its shot trigger. A scoped
+// gun's scope comes up once the blend is full (gun_scope.h).
 // (docs/commentary/tes_runtime_guns.md#zoom)
 
 #pragma once

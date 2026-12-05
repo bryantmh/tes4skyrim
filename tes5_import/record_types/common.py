@@ -60,11 +60,11 @@ def landscape_texture_path(icon_path: str) -> str:
 
 
 def common_header_subs(rec: dict, need_obnd: bool = True, need_full: bool = True,
-                        obnd_sig: str = '', obnd_override: tuple = None) -> bytes:
+                        obnd_sig: str = '', obnd_override: tuple = None, vmad: bytes = b'') -> bytes:
     """Build common leading subrecords: EDID, VMAD, OBND, FULL.
 
-    VMAD carries the converted TES4 object script (SCPT via SCRI) when
-    one was bound, and Skyrim orders it right after EDID.
+    VMAD carries `vmad` (packed script data) if given, else the converted TES4
+    object script (SCPT via SCRI) when one was bound; Skyrim orders it right after EDID.
 
     The `object_scripts` import stays INSIDE the body.
     See: docs/reference/tes5_import_architecture.md#object-scripts-import-is-deferred
@@ -77,7 +77,7 @@ def common_header_subs(rec: dict, need_obnd: bool = True, need_full: bool = True
     if edid:
         subs += pack_string_subrecord('EDID', edid)
     from ..base.object_scripts import get_object_vmad
-    subs += get_object_vmad(get_formid(rec, 'FormID'))
+    subs += pack_subrecord('VMAD', vmad) if vmad else get_object_vmad(get_formid(rec, 'FormID'))
     if need_obnd:
         bounds = obnd_override if obnd_override is not None else _resolve_obnd(rec, obnd_sig)
         subs += pack_obnd(*bounds)

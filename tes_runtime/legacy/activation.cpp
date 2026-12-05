@@ -13,6 +13,7 @@
 #include "addresses.h"
 #include "conversation.h"
 #include "dialogue_state.h"
+#include "engine.h"
 #include "game_actor.h"
 #include "game_calls.h"
 #include "game_calls_internal.h"
@@ -427,10 +428,7 @@ bool FixedString(void** out, const char* text) {
 }
 
 void* FormFromFile(const char* file, std::uint32_t local) {
-    void* name = nullptr;
-    if (!g_vm || !g_getFormFromFile || !FixedString(&name, file)) return nullptr;
-    return g_getFormFromFile(g_vm, 0, nullptr, static_cast<std::int32_t>(local),
-                             &name);
+    return file ? ::tesruntime::FormFromFile(local, file) : nullptr;
 }
 
 const char* DisplayName(void* npc) {

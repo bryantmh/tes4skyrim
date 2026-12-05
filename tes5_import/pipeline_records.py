@@ -140,7 +140,7 @@ def _record_climates(st) -> None:
 def _stage_runtime_sidecars(st, export_dir: str) -> None:
     """The runtime DLLs' sidecars: FO3/FNV limbs and guns, Morrowind's tables and thrown weapons,
     a TES4 source's character-sheet tables, and the chargen menus' table."""
-    write_falloutnv_sidecars(st.by_type, st.writer, st.output_path)
+    write_falloutnv_sidecars(st.by_type, st.writer, st.output_path, export_dir)
     staged = int(bool(write_thrown_sidecar(st.by_type.get('WEAP', []), os.path.dirname(st.output_path),
                                            os.path.basename(st.output_path), st.writer)))
     staged += write_morrowind_sidecar(

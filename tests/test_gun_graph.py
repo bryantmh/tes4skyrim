@@ -35,7 +35,8 @@ BASE_VARS = ['iRightHandType', 'iLeftHandType', 'AimPitchCurrent', 'bBowDrawn',
 
 def _entry(stem, duration=1.0, hits=(), motion=None, keys=None):
     """A manifest clip entry with the fields the builders read."""
-    return {'stem': stem, 'anim': f'Animations\\TES4Guns\\{stem}.hkx',
+    return {'stem': stem, 'file': f'falloutnv_{stem}', 'part_event': stem,
+            'anim': f'Animations\\TES4Guns\\falloutnv_{stem}.hkx',
             'duration': duration, 'frames': 30, 'tracks': 60, 'sounds': [],
             'feet': [], 'hits': list(hits), 'keys': keys or {},
             'motion': motion}

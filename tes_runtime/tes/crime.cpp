@@ -247,7 +247,7 @@ public:
     void Run() override {
         void* player = g_n.player(g_api.vm, 0, nullptr);
         if (!player) return;
-        VCall<PayCrimeGoldFn>(player, ids::kVtPayCrimeGold)(player, faction_, false, true);
+        VCall<PayCrimeGoldFn>(player, PlayerSlot(ids::kVtPayCrimeGold))(player, faction_, false, true);
         Log("crime: sentence served -- stolen goods kept by faction %08X", IdOf(faction_));
     }
     void Dispose() override { delete this; }
@@ -329,7 +329,7 @@ void ResolveCrimeForms() {
     if (!g_pools.empty() && !g_serveTime) {
         auto* vt = reinterpret_cast<void**>(Resolve("PlayerCharacter vtable", ids::kPlayerVtable, nullptr));
         g_serveTime = reinterpret_cast<ServeTimeFn>(PatchVtableSlot(
-            vt, ids::kVtServeTime, reinterpret_cast<void*>(&ServeTimeHook), "ServeTime"));
+            vt, PlayerSlot(ids::kVtServeTime), reinterpret_cast<void*>(&ServeTimeHook), "ServeTime"));
     }
 }
 

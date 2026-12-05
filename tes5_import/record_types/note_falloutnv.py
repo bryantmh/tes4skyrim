@@ -15,7 +15,6 @@ from asset_convert.game_paths import find_nocase
 from script_convert.pipeline import build_vmad_object_script
 
 from ..base.conditions_falloutnv import has_note_global, note_flag, set_note_flags
-from ..base.object_scripts import bind_object_vmad
 from ..base.owned_records import adopt_or_write, global_record
 from ..base.text_reader import get_formid, get_int, get_str
 from ..dialogue.speak_as import VOICE_NOTE, holotape_player
@@ -116,10 +115,9 @@ def convert_NOTE(rec: dict, writer=None) -> bytes:
     See: docs/commentary/tes5_import_notes_falloutnv.md#design
     """
     fid = get_formid(rec, 'FormID')
-    bind_object_vmad(fid, _vmad(rec, fid))
     book = {key: rec[key] for key in ('FormID', 'EditorID', 'FULL', 'RecordFlags') if key in rec}
     book['Model.MODL'] = HOLOTAPE_MODEL
     page = _page(rec, writer)
     if page:
         book['DESC'] = page
-    return convert_BOOK(book, writer)
+    return convert_BOOK(book, writer, vmad=_vmad(rec, fid))

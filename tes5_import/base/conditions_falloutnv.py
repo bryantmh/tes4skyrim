@@ -10,6 +10,7 @@ See: docs/commentary/tes5_import_conditions.md#fallout-ctda
 
 import struct
 
+from ..actors.radiation_falloutnv import radiation_global
 from ..generated.ctda_fnv_remap import FNV_FUNC_ABSENT, FNV_FUNC_REMAP
 from ..record_types.world_falloutnv import is_fallout_source
 
@@ -77,6 +78,15 @@ def set_note_flags(flags: dict) -> None:
 def note_flag(note_fid: int) -> int:
     """The flag global of note `note_fid` this run, or 0."""
     return _NOTE_FLAGS.get(note_fid, 0)
+
+
+def fallout_global(func_idx: int, param1: int, note_fid: int, reads_av: bool) -> int:
+    """The global a GetHasNote or Rad Level / Rad Resistance read becomes, whoever the subject is, or 0.
+    See: docs/commentary/tes_runtime_radiation.md#scripts-and-conditions
+    """
+    if func_idx == GET_HAS_NOTE:
+        return note_flag(note_fid)
+    return radiation_global(param1) if reads_av and is_fallout_source() else 0
 
 
 #: Fallout Run On values: Subject, Target, Reference, Combat Target, Linked Ref.

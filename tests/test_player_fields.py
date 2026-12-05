@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = ROOT / "tes_runtime"
-FIELD_RE = re.compile(r"constexpr std::size_t (k(?:Off)?Player\w+) = 0x([0-9a-fA-F]+);")
+FIELD_RE = re.compile(r"constexpr std::size_t (k(?:Off)?Player(?!Controls)\w+) = 0x([0-9a-fA-F]+);")
 
 #: The journal's objective builder, which reads the player's objective count.
 BUILDER_ID = 53171
@@ -65,3 +65,30 @@ def test_objective_count_moves_by_eight_on_17():
     declared = player_fields()["kOffPlayerObjectiveCount"]
     assert objective_count_offset("1.6.1170") == declared
     assert objective_count_offset("1.7.104") == declared + 8
+
+
+def vr_fields() -> dict:
+    """{1.6 offset: VR offset} from PlayerField()'s VR table in common/addresses.cpp."""
+    text = (RUNTIME / "common" / "addresses.cpp").read_text(encoding="utf-8")
+    return {int(a, 16): int(b, 16) for a, b in re.findall(r"\{(0x[0-9a-f]+), (0x[0-9a-f]+)\}", text)}
+
+
+def serve_time_reads(build: str, slot: int) -> set:
+    """The displacements PlayerCharacter's ServeTime (vtable `slot`) reads on `build`."""
+    pre_ae_map = pytest.importorskip("tools.disasm.pre_ae_map")
+    exe = pre_ae_map.EXES[build]
+    if not exe.is_file():
+        pytest.skip(f"no unpacked {build} exe")
+    binary = pytest.importorskip("tools.disasm.skyrim_disasm").Binary(str(exe))
+    vtable = binary.vtables_for("PlayerCharacter")[0]
+    start = binary.u64(vtable + slot * 8) - binary.base
+    return {op.mem.disp for i in binary.disasm(start, 120) for op in i.operands if op.type == 3}
+
+
+@pytest.mark.parametrize("build, slot, shift", [("1.5.97", 186, -8), ("VR", 188, None)])
+def test_pre_ae_serve_time_reads_player_field(build, slot, shift):
+    """ServeTime reads the jail faction and serve flags where PlayerField() puts them on SE and VR."""
+    fields = player_fields()
+    wanted = {fields["kPlayerJailFaction"], fields["kPlayerServeFlags"]}
+    where = {off + shift if shift is not None else vr_fields()[off] for off in wanted}
+    assert where <= serve_time_reads(build, slot)

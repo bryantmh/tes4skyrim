@@ -4,7 +4,8 @@
 // The engine computes a hand type from the equipped form (one function,
 // every caller patched) and writes it into the graph through one setter
 // (also every caller patched); the setter hook writes the gun's class,
-// reload letter, attack, clip size and automatic flag right after it.
+// reload letter, attack and clip size right after it. iGunAuto is the
+// button: only the press and the release write it.
 // Two callers keep the vanilla answer: the GetEquippedItemType condition
 // function, which the attack IDLE tree uses to pick crossbowAttackStart,
 // and the Papyrus native of the same name

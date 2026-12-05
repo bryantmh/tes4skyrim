@@ -679,6 +679,13 @@ byte-identical (ESMs and every sidecar table).
   breaks the pool and fails the build (`tests/test_spawn_guard.py` reproduces the hang unguarded).
   Why that worker died is not known: `pythonw` workers have no stderr, and it died before running
   any converter code. The error's exit code is the evidence the next occurrence will carry.
+  The first guard watched only `reduction.dump`. A Fallout 3 `--scripts-only` still sat 24 minutes
+  (2026-12-04) with 8 workers up and the 9th's spawn blocked: native stack `WriteFile` under
+  `popen_spawn_win32.py:73`, the `with` that closes the pipe. A cancelled write leaves its bytes in
+  the `BufferedWriter`, and the close retries them unwatched. Measured with a dead worker: a 2 KB
+  payload fits the pipe's own buffer and fails cleanly (`BrokenProcessPool`) even unguarded; 6 KB
+  and 20 KB hung under the old guard. The guard now pickles into memory and writes straight to the
+  raw pipe, so nothing is ever buffered for the close (`tests/test_spawn_guard.py`, 6 KB and 4 MB).
 - <a id="memory-gate"></a>**Pools size to free commit, and feed tasks through a memory gate.**
   The real failure is commit exhaustion (WinError 1450, see
   [blas-threads-commit](#blas-threads-commit)), not physical RAM: Windows pages long

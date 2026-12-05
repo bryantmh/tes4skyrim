@@ -51,7 +51,7 @@ def _image_paths(record_folder: str) -> dict:
     return {name: 'textures\\' + found[name].replace('\\\\', '\\') for name in IMAGE_SETTINGS if found.get(name)}
 
 
-def _read_textures(data_dir: Path, plugin: str, wanted: set) -> dict:
+def read_textures(data_dir: Path, plugin: str, wanted: set) -> dict:
     """{lowercase texture path: DDS bytes} of each wanted texture, loose files first, then the plugin's archives."""
     found = {}
     for rel in wanted:
@@ -74,7 +74,7 @@ def karma_images(export_root) -> list:
         data_dir = source_registry.directory_for(export_root, plugin) if len(paths) == len(IMAGE_SETTINGS) else None
         if not data_dir:
             continue
-        data = _read_textures(Path(data_dir), plugin, set(paths.values()))
+        data = read_textures(Path(data_dir), plugin, set(paths.values()))
         if all(paths[name].lower() in data for name in IMAGE_SETTINGS):
             return [to_image(data[paths[name].lower()]) for name in IMAGE_SETTINGS]
     return []

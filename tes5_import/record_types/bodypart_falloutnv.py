@@ -22,10 +22,12 @@ from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
 from asset_convert.havok.hkx_skeleton import BONE_RENAMES
 from core.runtime_paths import SIDECAR_DIR
 
+from ..actors.radiation_falloutnv import radiation_sidecar
 from ..base.text_reader import get_formid, get_int, get_str, remap_formid
 from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
                       pack_subrecord)
 from .common import prefix_path
+from .scope_falloutnv import write_scope_movies
 from .world_falloutnv import is_fallout_source
 
 #: Skyrim.esm's DefaultBodyPartData; FNV's is the same id (0x1C is the player's).
@@ -227,7 +229,7 @@ def write_sidecar(records: list, plugin_out_dir: str, plugin_name: str,
     return path
 
 
-def write_falloutnv_sidecars(by_type: dict, writer, output_path: str) -> None:
+def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir: str = '') -> None:
     """FO3/FNV limb and gun data the TES5 records cannot hold, for FalloutRuntime.
 
     Mints one MSTT per gore model so a severed limb has something to place. The gun and
@@ -249,8 +251,11 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str) -> None:
     if not is_fallout_source():
         return
     from .equipment import unclaimed_addon_slots
-    from .equipment_falloutnv import write_armor_sidecar, write_gun_sidecar
-    for side in (write_gun_sidecar(by_type.get('WEAP', []), out_dir, plugin, writer),
-                 write_armor_sidecar(by_type.get('ARMO', []), out_dir, plugin, unclaimed_addon_slots)):
+    from .equipment_falloutnv import write_armor_sidecar, write_gun_sidecar, write_runtime_sidecar
+    scopes = write_scope_movies(by_type.get('WEAP', []), export_dir, output_path, writer.masters)
+    radiation = radiation_sidecar(by_type, lambda fid: {'id': f'{fid & 0xFFFFFF:06X}', 'file': source_file(fid, plugin)})
+    for side in (write_gun_sidecar(by_type.get('WEAP', []), out_dir, plugin, writer, scopes),
+                 write_armor_sidecar(by_type.get('ARMO', []), out_dir, plugin, unclaimed_addon_slots),
+                 radiation and write_runtime_sidecar(out_dir, plugin, 'radiation', radiation)):
         if side:
             print(f"  FalloutRuntime sidecar -> {os.path.relpath(side, out_dir)}")

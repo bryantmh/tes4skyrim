@@ -23,20 +23,43 @@ Explosives 3, Medicine 1. Conditions are only `HasPerk` (17) and `GetHasNote`
 `CMNY` (NCR and Legion money), `CHIP`, `CCRD` and `IMOD` are inventory items
 with their own signatures. They are exported as `MISC`, so containers, placed
 references, scripts and recipes treat them as any item. A weapon mod is only the
-item: attaching it to a weapon is not converted. Fallout3.esm has no
+item: attaching it to a weapon is not converted. An older export wrote these
+types to their own files; the export deletes those, since the import reads every
+type file in the folder and would see the items twice. Fallout3.esm has no
 `RCPE`: its workbench is an ordinary script.
 
 ## <a id="benches"></a>Benches
 
-- **Campfire** shares Skyrim's cooking pot: its recipes carry `CraftingCookpot`
-  and it opens vanilla's `CraftingCookingPotInvisible` (user decision: campfires
-  and cooking pots are the same list).
-- **Every other category** gets its own keyword and an invisible furniture on
-  vanilla's tanning-rack marker (a standing animation with a small footprint).
-- `ShowRecipeMenu <category>` places that furniture at the player, activates it
-  and deletes it once the player stands up. The authored activators keep their
-  models, sounds and tutorial checks.
-- A sub-category has no Skyrim equivalent; the menu groups by item type.
+- **Campfire** shares Skyrim's cooking pot: its recipes carry `CraftingCookpot`,
+  so its menu is the cooking pot's list (user decision: campfires and cooking
+  pots are the same list).
+- **Every other category** gets its own keyword.
+- Every category gets an invisible furniture copied from vanilla
+  `CraftingCookingPotInvisible` (its mesh, `FNAM` 2 and `KNAM` ActorTypeNPC,
+  which all vanilla crafting furniture carries), and **one persistent placed
+  reference** of it, `TES4BenchRef<category>`. That reference copies the cell and
+  position of the category's first interior activator, 10,000 units lower so the
+  crosshair never finds it.
+- `ShowRecipeMenu <category>` activates that reference. Skyrim opens the
+  crafting menu at once, wherever the reference stands and wherever the player
+  is, with no animation, which is how FNV's menu behaves. The authored activators
+  keep their models, sounds and tutorial checks.
+- A sub-category has no Skyrim equivalent. The menu (`craftingmenu.swf`) has
+  only two item categories, `ICT_FOOD` and `ICT_MISC`: ammo, weapons and
+  breakdown tokens list under MISC.
+
+### <a id="created-furniture"></a>Why a placed reference, not one made by script
+
+Measured on the headless instance (2026-12-04). Crafting furniture made with
+`PlaceAtMe` is never usable by the player:
+- vanilla's own invisible cooking pot, created and activated by Papyrus or
+  the console, at 0, 80 or 100 units, in navmeshed and plain cells, persistent
+  or not: `Activate` returns False, or True with no menu;
+- the same pot placed by Bethesda opens the menu from 80 units;
+- a created sit marker does seat the player.
+
+A persistent placed crafting reference opens the menu when activated from
+another cell, or from 3,700 units away in its own cell.
 
 ## <a id="conditions"></a>Requirements
 

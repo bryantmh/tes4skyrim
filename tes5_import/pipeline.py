@@ -64,6 +64,7 @@ from .packages.own_copies import plan_own_copies
 from .actors.misc_stats import create_misc_stat_globals
 from .actors import npc_face_morrowind
 from .actors.karma_falloutnv import create_karma_records
+from .actors.radiation_falloutnv import create_radiation_records
 from .actors.stat_factions import create_stat_factions
 from .record_types.recipe_falloutnv import create_recipe_benches, create_recipes
 from .record_types.note_falloutnv import create_note_records
@@ -341,6 +342,9 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
         writer, getattr(ctx, 'master_index', None), wanted=tes4_source,
         fallout=is_fallout_export(by_type)))
     WELL_KNOWN_PROPERTIES.update(create_karma_records(
+        writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None),
+        fallout=is_fallout_export(by_type)))
+    WELL_KNOWN_PROPERTIES.update(create_radiation_records(
         writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None),
         fallout=is_fallout_export(by_type)))
     WELL_KNOWN_PROPERTIES.update(create_recipe_benches(

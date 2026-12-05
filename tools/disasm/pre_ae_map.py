@@ -17,6 +17,7 @@ VR is matched from the SE result: both are pre-AE code, so they differ less.
 Usage:
     python -m tools.disasm.pre_ae_map --plugin tes_runtime/morrowind/plugin
     python -m tools.disasm.pre_ae_map --plugin ... --write
+    python -m tools.disasm.pre_ae_map --plugin ... --listed   # only pre_ae_ids.txt's ids
 See: docs/reference/address_library_formats.md#pre-ae-tables
 """
 
@@ -45,8 +46,8 @@ EXES = {AE_VERSION: DEPOT / 'SkyrimSE.1.6.1170.unpacked.exe',
 #: The ids every runtime shares, declared beside the plugins.
 COMMON = Path('tes_runtime/common')
 
-#: Papyrus natives a plugin resolves through `Resolve` rather than `Native<>`.
-RESOLVED_NATIVES = {'kGetFormFromFile': ('Game', 'GetFormFromFile')}
+#: Where files a part compiles live once moved out of its own folder.
+LEGACY = Path('tes_runtime/legacy')
 
 #: Rows no anchor reaches, proven by hand. See: docs/reference/address_library_formats.md#hand-proven
 HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
@@ -55,7 +56,10 @@ HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kControlMapSingleton': {SE_VERSION: 0x2ec5bd0, 'VR': 0x2f8aaa0},
                'kMenuManagerIsMenuOpen': {SE_VERSION: 0xebe150, 'VR': 0xf1a3b0},
                'kGfxReleaseManaged': {SE_VERSION: 0xecb0e0},
-               'kBipedPlaceAddon': {SE_VERSION: 0x1c6c50, 'VR': 0x1d70b0}}
+               'kBipedPlaceAddon': {SE_VERSION: 0x1c6c50, 'VR': 0x1d70b0},
+               'kSequenceActivate': {SE_VERSION: 0xcc7cb0, 'VR': 0xd0e800},
+               'kSetHasNoRumors': {SE_VERSION: 0x1195a0, 'VR': 0x129b80},
+               'kRemoveHasNoRumors': {SE_VERSION: 0x1196e0, 'VR': 0x129cc0}}
 
 #: SKSE's packed runtime version of each pre-AE build: major<<24 | minor<<16 | build<<4.
 RUNTIMES = {SE_VERSION: 0x01050610, 'VR': 0x010400F0}
@@ -74,9 +78,11 @@ MAX_STRING_SITES = 30
 
 _DECL = re.compile(r'constexpr\s+std::uint64_t\s+(\w+)\s*=\s*(\d+)\s*;')
 _ROW = re.compile(r'\{"(\w+)",\s*(\d+),\s*(\d+)\}')
-_NATIVE = re.compile(r'Native<\w+>\(\s*"(\w+)\.(\w+)",\s*ids::(\w+)\)')
+_NATIVE = re.compile(r'"(\w+)\.(\w+)",\s*ids::(\w+)\)')
 _USE = re.compile(r'(?:Resolve\([^;]*?|Bind\([^;]*?|Native<[^>]+>\([^;]*?)ids::(\w+)', re.S)
 _LEA_MOV = re.compile(rb'[\x48\x4c][\x8d\x8b\x89][\x05\x0d\x15\x1d\x25\x2d\x35\x3d]', re.S)
+_STORE_50 = re.compile(r'qword ptr \[r\w+ \+ 0x50\], rax$')
+_RIP = re.compile(r'\[rip ([+-]) (0x[0-9a-f]+)\]')
 _PRINTABLE = re.compile(rb'[\x20-\x7e]{4,}\0')
 
 
@@ -416,24 +422,48 @@ def _first_branch(image: Image, site: int):
 
 
 def native_in(src: Image, dst: Image, start: int, script: str, name: str):
-    """The dst native: the callback loaded first after the name at `script.name`'s
-    registration, when that is what `start` is on src."""
-    src_cands = _registration(src, script, name)
-    dst_cands = _registration(dst, script, name)
-    if not src_cands or not dst_cands or src_cands[0] != start:
-        return None
-    return dst_cands[0]
+    """The dst callback of `script.name`'s registration, when src's is `start`."""
+    src_cb = registration(src, script, name)
+    return registration(dst, script, name) if src_cb == start else None
 
 
-def _registration(image: Image, script: str, name: str) -> list:
-    """Code candidates at `script`'s registration of `name`, those loaded after the
-    name first and nearest first: a window can also catch a neighbour's callback."""
+def registration(image: Image, script: str, name: str):
+    """The callback `script`'s registration of `name` hands the VM, or None."""
     for text in locate.find_strings(image.bin, name):
         for site in image.leas.get(text, ()):
             if locate.class_at(image.bin, site) == script:
-                near = [(r, t) for r, t in locate.code_leas_near(image.bin, site) if image.is_code(t)]
-                return [t for r, t in sorted(near, key=lambda rt: (rt[0] < site, abs(rt[0] - site)))]
-    return []
+                return _block_callback(image, site)
+    return None
+
+
+def _block_callback(image: Image, site: int):
+    """The one code address loaded between the call before the name's `lea` at `site` and the
+    constructor call after it, else the one loaded right after that call (stored at +0x50)."""
+    first = image.func_of(site)
+    if first is None:
+        return None
+    base = image.bin.base
+    insns = [i for i in image.bin.disasm(first, site + 0x80 - first) if i.address - base <= site + 0x80]
+    at = next((k for k, i in enumerate(insns) if i.address - base == site), None)
+    ctor = next((k for k in range(at, len(insns)) if insns[k].mnemonic == 'call'), None) if at is not None else None
+    if ctor is None:
+        return None
+    prev = max((k for k in range(at) if insns[k].mnemonic == 'call'), default=-1)
+    inside = [t for t in map(lambda i: _code_lea(image, i), insns[prev + 1:ctor]) if t is not None]
+    after = insns[ctor + 1:ctor + 8]
+    stored = [_code_lea(image, i) for i, nxt in zip(after, after[1:]) if _STORE_50.match(nxt.op_str)]
+    picks = inside or [t for t in stored if t is not None][:1]
+    return picks[0] if len(picks) == 1 else None
+
+
+def _code_lea(image: Image, insn):
+    """The code rva a rip-relative `lea` loads, or None."""
+    m = _RIP.search(insn.op_str) if insn.mnemonic == 'lea' else None
+    if not m:
+        return None
+    disp = int(m.group(2), 16) * (-1 if m.group(1) == '-' else 1)
+    target = insn.address + insn.size + disp - image.bin.base
+    return target if image.is_code(target) else None
 
 
 def vtable_in(src: Image, dst: Image, vtable: int):
@@ -477,10 +507,10 @@ def _class_name(image: Image, col: int):
 def declared(plugin: Path) -> tuple:
     """(`{constant: AE id}` of ids looked up, `{constant: (script, name)}` of natives)."""
     header = (plugin / 'ids.h').read_text(encoding='utf-8')
-    shared = (COMMON / 'engine_ids.h').read_text(encoding='utf-8')
+    shared = ''.join(h.read_text(encoding='utf-8') for h in sorted(COMMON.glob('*ids.h')))
     ids = {n: int(v) for n, v in _DECL.findall(shared + header)}
-    used, natives = set(), dict(RESOLVED_NATIVES)
-    for cpp in sorted(plugin.glob('*.cpp')) + sorted(COMMON.glob('*.cpp')):
+    used, natives = set(), {}
+    for cpp in sorted(plugin.glob('*.cpp')) + sorted(COMMON.glob('*.cpp')) + sorted(LEGACY.glob('*.cpp')):
         text = cpp.read_text(encoding='utf-8', errors='replace')
         used |= set(_USE.findall(text))
         natives.update({c: (s, f) for s, f, c in _NATIVE.findall(text)})
@@ -547,9 +577,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--plugin', required=True, help='plugin source folder holding ids.h')
     ap.add_argument('--write', action='store_true', help='write ids_pre_ae.h beside ids.h')
+    ap.add_argument('--listed', action='store_true', help="map only the ids pre_ae_ids.txt lists")
     args = ap.parse_args()
     plugin = Path(args.plugin)
     ids, natives = declared(plugin)
+    if args.listed:
+        ids = {n: v for n, v in ids.items() if n in verified(plugin)}
     table = address_lib.load(address_lib.find_versionlib(AE_VERSION))
     wanted = {n: table[v] for n, v in ids.items() if v in table}
     images = {b: Image(p) for b, p in EXES.items()}

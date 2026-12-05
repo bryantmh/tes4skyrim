@@ -50,6 +50,10 @@ constexpr std::size_t kOffMenuEntryNext = 0x18;
 // skse64's ReleaseManaged_Internal), what the engine calls on every value the
 // movie owns once it is done with it -- a string read back from a movie is one.
 constexpr std::uint64_t kGfxReleaseManaged = 82270;
+// GFxValue ObjectInterface::Invoke(iface, object, result, name, args, count,
+// isDisplayObject): calls a method with `this` bound to its object, which the
+// view's Invoke by path does not do.
+constexpr std::uint64_t kGfxObjectInvoke = 82256;
 
 // MenuManager::Register(this, const char* name, IMenu* (*creator)())
 // (0xfa5480). Found as the jmp target shared by 10 distinct menu-name call
@@ -152,7 +156,8 @@ constexpr std::uint64_t kGfxSetString = 51740;
 // against a byte offset the engine's own menus use:
 //   SetVariable  0x10 -> [vt+0x80],  IMenu::NextFrame writes "CurrentTime"
 //   GetVariable  0x11 -> [vt+0x88]
-//   Invoke       0x16 -> [vt+0xb0]   (this, name, result, args, count)
+//   Invoke       0x17 -> [vt+0xb8]   (this, name, result, args, count); MSVC
+//                lays overloads out in reverse, so 0x16 is the `fmt, ...` one
 //   Advance      0x25 -> [vt+0x128], IMenu::NextFrame(this, dt, 2)
 //   Render       0x26 -> [vt+0x130], MessageBoxMenu::Render's tail-jump
 //   HandleEvent  0x2d -> [vt+0x168], IMenu::ProcessMessage's forward
@@ -160,9 +165,11 @@ constexpr std::uint64_t kGfxSetString = 51740;
 // 🛑 These are INDICES. The first build added 0x10 to the vtable as a BYTE
 // offset, which is slot 2 -- an unrelated getter -- so SetVariable never ran
 // and every field stayed empty with nothing in the log to say so.
+// CreateFunction 0x0f (view, out value, GFxFunctionHandler*, refCon): a native function as a movie value.
+constexpr std::size_t kMovieViewCreateFunctionSlot = 0x0f;
 constexpr std::size_t kMovieViewSetVariableSlot = 0x10;
 constexpr std::size_t kMovieViewGetVariableSlot = 0x11;
-constexpr std::size_t kMovieViewInvokeSlot = 0x16;
+constexpr std::size_t kMovieViewInvokeSlot = 0x17;
 constexpr std::size_t kMovieViewAdvanceSlot = 0x25;
 // GetVisibleFrameRect 0x1F (skse64 ScaleformMovie.h, after Get/SetViewScaleMode
 // and Get/SetViewAlignment at 0x1B-0x1E): the part of the stage on screen as
@@ -177,9 +184,12 @@ constexpr std::size_t kGfxValueSize = 0x18;
 constexpr std::size_t kGfxValueTypeOffset = 0x8;
 constexpr std::size_t kGfxValueDataOffset = 0x10;
 constexpr std::uint32_t kGfxValueTypeMask = 0x8f;
+constexpr std::uint32_t kGfxValueBool = 2;
 constexpr std::uint32_t kGfxValueNumber = 3;
 // A string's data is its `const char*`, or a pointer to one when managed.
 constexpr std::uint32_t kGfxValueString = 4;
+constexpr std::uint32_t kGfxValueObject = 6;
+constexpr std::uint32_t kGfxValueDisplayObject = 8;
 constexpr std::uint32_t kGfxValueManaged = 0x40;
 
 }  // namespace tesruntime::ids

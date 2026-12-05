@@ -49,27 +49,39 @@ def _recipe(outputs: list, **extra) -> dict:
     return {**rec, **extra}
 
 
+def _placed_bench() -> dict:
+    """A workbench script, its activator and two placed copies, the exterior one first by FormID."""
+    return {'SCPT': [{'FormID': '00000020', 'SCTX': 'Begin OnActivate\\r\\n  player.ShowRecipeMenu WorkbenchRecipes'}],
+            'ACTI': [{'FormID': '00000021', 'SCRI': '00000020'}],
+            'REFR': [{'FormID': '00000030', 'NAME': '00000021', 'ParentWRLD': '0000003C', 'PosZ': '5.0'},
+                     {'FormID': '00000031', 'NAME': '00000021', 'ParentCELL': '0000003D', 'PosZ': '100.0'}]}
+
+
 def _build(recipe: dict) -> tuple:
-    """(writer, bench properties) after converting `recipe`."""
+    """(writer, bench properties, by_type) after converting `recipe`."""
     by_type = {'RCCT': [_category('00000001', 'WorkbenchRecipes'), _category('00000002', 'CampfireRecipes')],
                'RCPE': [recipe],
-               'MISC': [{'FormID': f, 'EditorID': f'M{f}'} for f in ('00000010', '00000011', '00000012')]}
+               'MISC': [{'FormID': f, 'EditorID': f'M{f}'} for f in ('00000010', '00000011', '00000012')],
+               **_placed_bench()}
     writer = _Writer()
     props = recipes.create_recipe_benches(writer, None, by_type, None)
     recipes.create_recipes(writer, by_type, None)
-    return writer, props
+    return writer, props, by_type
 
 
-def test_campfire_is_the_vanilla_cooking_pot():
-    """The campfire binds vanilla's invisible pot; the workbench gets its own furniture."""
-    writer, props = _build(_recipe([('00000011', 1)]))
-    assert props['TES4BenchCampfireRecipes'] == 0x0010BFE3
-    assert len(writer.records['FURN']) == 1 and len(writer.records['KYWD']) == 1
+def test_each_bench_is_a_persistent_reference_under_its_activator():
+    """The workbench's script binds a persistent copy of its bench placed below the interior activator."""
+    writer, props, by_type = _build(_recipe([('00000011', 1)]))
+    ref = by_type['REFR'][-1]
+    assert props == {'TES4BenchRefWorkbenchRecipes': int(ref['FormID'], 16)}
+    assert ref['ParentCELL'] == '0000003D' and float(ref['PosZ']) == 100.0 - 10000.0
+    assert int(ref['RecordFlags']) & 0x400
+    assert len(writer.records['FURN']) == 2 and len(writer.records['KYWD']) == 1
 
 
 def test_single_output_cobj():
     """Ingredients, output, bench keyword and count land in the COBJ."""
-    writer, _ = _build(_recipe([('00000011', 3)]))
+    writer, _, _ = _build(_recipe([('00000011', 3)]))
     subs = dict(_subs(writer.records['COBJ'][0]))
     assert struct.unpack('<Ii', subs['CNTO']) == (0x10, 2)
     assert struct.unpack('<I', subs['CNAM'])[0] == 0x11
@@ -79,7 +91,7 @@ def test_single_output_cobj():
 
 def test_several_outputs_make_a_bundle():
     """Two outputs create one token item whose script holds both."""
-    writer, _ = _build(_recipe([('00000011', 3), ('00000012', 5)]))
+    writer, _, _ = _build(_recipe([('00000011', 3), ('00000012', 5)]))
     token = writer.records['MISC'][0]
     cobj = dict(_subs(writer.records['COBJ'][0]))
     assert struct.unpack('<I', cobj['CNAM']) == struct.unpack_from('<I', token, 12)
@@ -90,7 +102,7 @@ def test_several_outputs_make_a_bundle():
 def test_perk_condition_reads_the_stand_in_global():
     """HasPerk becomes GetGlobalValue, keeping the operator and comparand."""
     raw = struct.pack('<B3xfH2xIIII', 0, 1.0, 449, 0x1234, 0, 0, 0)
-    writer, _ = _build(_recipe([('00000011', 1)], ConditionCount='1', **{'Condition[0].Raw': raw.hex()}))
+    writer, _, _ = _build(_recipe([('00000011', 1)], ConditionCount='1', **{'Condition[0].Raw': raw.hex()}))
     ctda = dict(_subs(writer.records['COBJ'][0]))['CTDA']
     assert struct.unpack_from('<fH', ctda, 4) == (1.0, 74)
     assert struct.unpack_from('<I', ctda, 12)[0] != 0x1234

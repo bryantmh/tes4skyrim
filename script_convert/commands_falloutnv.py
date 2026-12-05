@@ -192,8 +192,8 @@ def show_recipe_menu(ctx, call):
     """
     if not len(call):
         return None
-    bench = safe_property_name(f'TES4Bench{call.source(0).strip()}')
-    ctx.sc.property_refs[bench] = 'Furniture'
+    bench = safe_property_name(f'TES4BenchRef{call.source(0).strip()}')
+    ctx.sc.property_refs[bench] = 'ObjectReference'
     return f'TES4_Recipes.ShowRecipeMenu({bench})'
 
 

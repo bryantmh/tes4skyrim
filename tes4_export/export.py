@@ -240,9 +240,9 @@ def export_file(all_records: list, output_dir: str, type_filter: set = None,
     # Group records by type
     by_type = defaultdict(list)
     for rec in all_records:
-        if type_filter and rec.type not in type_filter:
-            continue
-        by_type[export_falloutnv.exported_signature(rec.type)].append(rec)
+        sig = export_falloutnv.exported_signature(rec.type)
+        if not type_filter or sig in type_filter:
+            by_type[sig].append(rec)
 
     # Report counts, splitting new records from overrides of a master.
     total = sum(len(recs) for recs in by_type.values())
@@ -257,6 +257,7 @@ def export_file(all_records: list, output_dir: str, type_filter: set = None,
         print(f"    {sig}: {len(recs)}{note}{skip}")
 
     os.makedirs(output_dir, exist_ok=True)
+    export_falloutnv.remove_aliased_files(output_dir)
 
     t_start = time.time()
     if source_path:

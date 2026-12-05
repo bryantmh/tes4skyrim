@@ -26,9 +26,9 @@ from .constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
 from .ctda_bool import bool_outcomes
 from .equivalents import TES4_ITEM_FORMID_TO_SKYRIM
 from .objectives_falloutnv import objective_ctda
-from .conditions_falloutnv import (FALLOUT_AV_TO_TES5, FALLOUT_CTDA_SIZE, GET_HAS_NOTE, RUN_ON_REFERENCE,
-                                   authors_voice_type, fallout_ctda, fallout_function, fallout_run_on,
-                                   note_flag)
+from .conditions_falloutnv import (FALLOUT_AV_TO_TES5, FALLOUT_CTDA_SIZE, RUN_ON_REFERENCE,
+                                   authors_voice_type, fallout_ctda, fallout_function, fallout_global,
+                                   fallout_run_on)
 from ..actors.karma_falloutnv import KARMA_AV, karma_faction, karma_global, rank_comparand
 from ..generated.ctda_param_types import CTDA_FORMID_PARAMS
 from .owned_records import (FALLOUT_VTYP_BY_SOURCE, MGEF_FAMILY_KEYWORDS, PLAYER_ATTRIBUTE_GLOBALS,
@@ -511,12 +511,13 @@ def _player_global(raw: bytes, type_byte: int, func_idx: int, param1: int, offse
 
     Only the run-on-target (player) form of a stat moves: an NPC's own Fame read
     0 in Oblivion and still does, and an NPC's attribute has no global. A
-    GetHasNote reads the note's flag whoever the subject is.
+    GetHasNote, or a FO3/FNV Rad Level or Rad Resistance read, reads its
+    global whoever the subject is.
     See: docs/plans/character_sheet.md#bug-fame
     See: docs/commentary/morrowind_runtime.md#tes4-tables
     See: docs/commentary/tes5_import_notes_falloutnv.md#design
     """
-    flag = note_flag(_remap_formid(param1, offset)) if func_idx == GET_HAS_NOTE else 0
+    flag = fallout_global(func_idx, param1, _remap_formid(param1, offset), func_idx in _AV_PARAM_FUNCS)
     if flag:
         return type_byte & ~CTDA_RUN_ON_TARGET, FUNC_GET_GLOBAL_VALUE, flag
     edid = _PLAYER_GLOBALS.get(param1)

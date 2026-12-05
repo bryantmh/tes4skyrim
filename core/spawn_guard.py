@@ -10,6 +10,7 @@ See: docs/commentary/performance.md#spawn-guard
 """
 
 import ctypes
+import io
 import sys
 import threading
 from ctypes import wintypes
@@ -42,18 +43,25 @@ def install() -> None:
 
 
 def guarded_dump(obj, file, protocol=None):
-    """`reduction.dump`, cancelled with `WorkerDiedAtStart` when the worker being spawned exits mid-write."""
+    """`reduction.dump`, cancelled with `WorkerDiedAtStart` when the worker being spawned exits mid-write.
+
+    The pickle goes straight to the raw pipe, never through `file`'s buffer: a cancelled
+    write must leave nothing buffered, or the spawn's close retries it, unwatched, forever.
+    See: docs/commentary/performance.md#spawn-guard
+    """
     dump = _ORIGINAL.get('dump', reduction.dump)
     popen = get_spawning_popen()
     handle = getattr(popen, '_handle', None)
     if handle is None:
         return dump(obj, file, protocol)
+    payload = io.BytesIO()
+    dump(obj, payload, protocol)
     done, died = threading.Event(), threading.Event()
     watcher = threading.Thread(target=_watch, args=(int(handle), threading.get_native_id(), done, died),
                                daemon=True)
     watcher.start()
     try:
-        return dump(obj, file, protocol)
+        _write_raw(file, payload.getbuffer())
     except OSError as exc:
         if died.is_set():
             raise WorkerDiedAtStart(f'pool worker {popen.pid} exited with code {_exit_code(int(handle))} '
@@ -62,6 +70,14 @@ def guarded_dump(obj, file, protocol=None):
     finally:
         done.set()
         watcher.join()
+
+
+def _write_raw(file, data) -> None:
+    """Write all of `data` to `file`'s unbuffered stream, after anything already buffered."""
+    file.flush()
+    raw, view = getattr(file, 'raw', file), memoryview(data)
+    while view:
+        view = view[raw.write(view):]
 
 
 def _watch(process: int, thread_id: int, done: threading.Event, died: threading.Event) -> None:

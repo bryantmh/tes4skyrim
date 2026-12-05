@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <utility>
 #include <vector>
 
 #include "log.h"
@@ -213,8 +214,24 @@ bool VersionDb::LoadFile(const std::string& path) {
 
 std::size_t PlayerField(std::size_t offset16) {
     constexpr std::uint32_t kRuntime17 = 0x01070000u;
-    constexpr std::size_t kShift17 = 8;
-    return g_versionDb.runtime() >= kRuntime17 ? offset16 + kShift17 : offset16;
+    constexpr std::uint32_t kRuntimeAe = 0x01060000u;
+    constexpr std::size_t kShift = 8;
+    // VR's PlayerCharacter has no single shift: each field the runtimes read, as VR's own code reads it.
+    constexpr std::pair<std::size_t, std::size_t> kVrFields[] = {
+        {0x588, 0xb70}, {0x598, 0xb80}, {0x720, 0xd10}, {0xbe5, 0x12d5}};
+    const std::uint32_t runtime = g_versionDb.runtime();
+    if (runtime >= kRuntime17) return offset16 + kShift;
+    if (runtime >= kRuntimeAe) return offset16;
+    if (!IsVr()) return offset16 - kShift;
+    for (const auto& field : kVrFields) {
+        if (field.first == offset16) return field.second;
+    }
+    return 0;
+}
+
+std::size_t PlayerSlot(std::size_t slot16) {
+    constexpr std::size_t kVrExtraSlots = 2;
+    return IsVr() ? slot16 + kVrExtraSlots : slot16;
 }
 
 std::size_t ActorField(std::size_t offset16) {

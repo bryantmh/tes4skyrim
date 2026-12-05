@@ -25,7 +25,9 @@ passes with 0, 10 and 20 s spent at the main menu first.
 `C:\Other Games\Skyrim Test`, built from **hard links** to only the vanilla
 files of the Steam install: the exe, the game-root DLLs, the five masters,
 `_ResourcePack`, `MarketplaceTextures.bsa` and the `Skyrim - *.bsa` archives,
-plus SKSE, the Address Library bin, the game bridge and any `--plugin`.
+plus SKSE, the Address Library bin, the game bridge and any `--plugin` with its
+own archives (`<name>.bsa`, `<name> - *.bsa`). Creation Club content stays out
+unless named that way: `--plugin ccqdrsse001-survivalmode.esl` adds Survival Mode.
 SKSE's Papyrus scripts come from its release archive, extracted once into
 `C:\Other Games\Skyrim Test\_skse` (`SKSE_RELEASE`): without them every
 converted script's SKSE call (`RegisterForModEvent`, `Math.LeftShift`) fails
@@ -540,7 +542,9 @@ Spoken lines go to the results the tick they begin
 (`{"speaker","text","tick","during"}`) and onto the case line's `said`.
 AddSubtitle records nothing while both subtitle settings are off, so
 `questtest` turns on `bGeneralSubtitles` and `bDialogueSubtitles`; it skips
-the player. A `hear` takes the first line not yet taken, run-wide, so a
+the player. Under `--fast` a line's subtitle stays on screen ~0.5 s of real time, so a `shot` after the case
+misses it: for a picture, capture the hidden window every 0.5 s while the run plays (a holotape line,
+fo3-64). A `hear` takes the first line not yet taken, run-wide, so a
 force-greet that the last stage of the previous case started is still heard.
 Engine text is cp1252: the harness writes the prepared cases and reads
 results in it.

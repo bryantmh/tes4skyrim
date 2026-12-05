@@ -850,8 +850,10 @@ def convert_AMMO(rec: dict, writer=None) -> bytes:
     return pack_record('AMMO', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 
 
-def convert_BOOK(rec: dict, writer=None) -> bytes:
-    """BOOK (EDID OBND FULL MODL DESC DATA INAM CNAM), or SCRL when the book carries an enchantment.
+def convert_BOOK(rec: dict, writer=None, vmad: bytes = b'') -> bytes:
+    """BOOK (EDID VMAD OBND FULL MODL DESC DATA INAM CNAM), or SCRL when the book carries an enchantment.
+
+    `vmad` (packed script data) replaces the bound TES4 object script.
 
     A TES4 book with an ENAM is a scroll (reading it casts the enchantment);
     Skyrim's BOOK has no object effect, so such a book is written as SCRL,
@@ -864,7 +866,7 @@ def convert_BOOK(rec: dict, writer=None) -> bytes:
         return pack_record('SCRL', get_formid(rec, 'FormID'),
                            get_int(rec, 'RecordFlags'), subs)
 
-    subs = common_header_subs(rec, obnd_sig='BOOK')
+    subs = common_header_subs(rec, obnd_sig='BOOK', vmad=vmad)
     model = get_str(rec, 'Model.MODL')
     if model:
         subs += pack_string_subrecord('MODL', prefix_path(model))

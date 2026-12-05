@@ -560,9 +560,43 @@ std::string BehaviorKey(const std::string& path) {
     return s;
 }
 
+bool ClaimOf(const Json& item, std::string& set, int& precedence) {
+    const Json& claim = item["claim"];
+    if (!claim.isObject()) return false;
+    set = Lower(claim["set"].asString());
+    precedence = claim["precedence"].asInt();
+    return !set.empty();
+}
+
+void NoteClaim(const Json& item, std::map<std::string, int>& best) {
+    std::string set;
+    int precedence = 0;
+    if (!ClaimOf(item, set, precedence)) return;
+    auto it = best.find(set);
+    if (it == best.end() || it->second < precedence) best[set] = precedence;
+}
+
+bool LosesClaim(const Json& item, const std::map<std::string, int>& best) {
+    std::string set;
+    int precedence = 0;
+    if (!ClaimOf(item, set, precedence)) return false;
+    auto it = best.find(set);
+    return it != best.end() && precedence < it->second;
+}
+
+// Every patch under `dir`, less those whose set another plugin claims at a higher precedence.
 std::vector<BehaviorPatch> LoadBehaviorPatches(const std::string& dir) {
-    std::vector<BehaviorPatch> out;
-    for (const std::string& source : ListDir(dir, true)) CollectPatches(dir, source, dir + "\\" + source, out);
+    std::vector<BehaviorPatch> all, out;
+    for (const std::string& source : ListDir(dir, true)) CollectPatches(dir, source, dir + "\\" + source, all);
+    std::map<std::string, int> best;
+    for (const BehaviorPatch& p : all) NoteClaim(p.spec, best);
+    for (BehaviorPatch& p : all) {
+        if (LosesClaim(p.spec, best)) {
+            Log("claim: %s from %s dropped; a higher claim ships it", p.target.c_str(), p.source.c_str());
+            continue;
+        }
+        out.push_back(std::move(p));
+    }
     return out;
 }
 

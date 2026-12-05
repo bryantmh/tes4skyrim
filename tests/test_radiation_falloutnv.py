@@ -1,0 +1,145 @@
+"""FO3/FNV radiation: the export's fields, the stage abilities, the effects, conditions, scripts and the meter movie.
+
+See: docs/commentary/tes_runtime_radiation.md
+"""
+
+import struct
+
+import pytest
+from PIL import Image
+
+from script_convert import pipeline as script_pipeline
+from script_convert.converter import ScriptConverter
+from script_convert.cross_ref import CrossRefGraph
+from tes4_export.record_types import radiation_falloutnv as export_rad
+from tes4_export.tes4_reader import Record, Subrecord
+from tes5_import.actors import radiation_falloutnv as rad
+from tes5_import.base import conditions
+from tes5_import.record_types import world_falloutnv
+from tools.generators.gen_fallout_rads_swf import rads_meter_movie
+
+
+class _Writer:
+    """Just enough PluginWriter: a fresh id per derive, and what was added."""
+
+    def __init__(self):
+        self.added = []
+
+    def derive_formid(self, sig: str, edid: str) -> int:
+        """A stand-in id per derive."""
+        return 0x01000100 + len(self.added)
+
+    def add_record(self, sig: str, data: bytes) -> None:
+        """Keep what was written, by signature."""
+        self.added.append((sig, data))
+
+
+def _effect(i: int, efid: str, mag: int, av: int) -> dict:
+    """One exported FO3/FNV effect slot."""
+    return {f'Effect[{i}].EFID': efid, f'Effect[{i}].Magnitude': str(mag), f'Effect[{i}].ActorValue': str(av)}
+
+
+#: FalloutNV.esm's radiation records, cut down: two stages, the effects they and the drinks use, a marker.
+_EXPORT = {
+    'MGEF': [{'EditorID': 'ReduceEndurance', 'DATA.Flags': '118', 'DATA.Archetype': '0', 'DATA.ActorValue': '7'},
+             {'EditorID': 'DamageHealth', 'DATA.Flags': '5', 'DATA.Archetype': '0', 'DATA.ActorValue': '16'},
+             {'EditorID': 'Regen', 'DATA.Flags': '16', 'DATA.Archetype': '0', 'DATA.ActorValue': '16'},
+             {'EditorID': 'DamageRadiationLevel', 'DATA.Flags': '16777333', 'DATA.ResistValue': '20',
+              'DATA.Archetype': '0', 'DATA.ActorValue': '54'},
+             {'EditorID': 'RestoreRadiationLevel', 'DATA.Flags': '112', 'DATA.Archetype': '0',
+              'DATA.ActorValue': '54'},
+             {'EditorID': 'IncreaseRadiationResistance', 'DATA.Flags': '114', 'DATA.Archetype': '0',
+              'DATA.ActorValue': '20'}],
+    'SPEL': [{'FormID': '00032DEE', 'FULL': 'Minor Rad Poison.', 'EffectCount': '2',
+              **_effect(0, 'ReduceEndurance', 1, 7), **_effect(1, 'Regen', 2, 16)},
+             {'FormID': '00033597', 'FULL': 'Fatal Rad Poison.', 'EffectCount': '1',
+              **_effect(0, 'DamageHealth', 10000, 16)}],
+    'RADS': [{'EditorID': 'Rad5', 'DATA.Threshold': '1000', 'DATA.ActorEffect': '00033597'},
+             {'EditorID': 'Rad1', 'DATA.Threshold': '200', 'DATA.ActorEffect': '00032DEE'}],
+    'GMST': [{'EditorID': 'fAVDHealthEnduranceMult', 'DATA.Value': '20.0'},
+             {'EditorID': 'fRadiationAccumulationRate', 'DATA.Value': '1.0'}],
+    'REFR': [{'FormID': '0001AAAA', 'XRAD.Radiation': '5.0', 'XRDS.Radius': '1000.0'},
+             {'FormID': '0001BBBB', 'XRDS.Radius': '300.0'}],
+}
+
+
+@pytest.fixture
+def made():
+    """The radiation records of `_EXPORT` as a FO3/FNV source, and the writer holding them."""
+    world_falloutnv.register_fallout_source({'TERM': [1]})
+    writer = _Writer()
+    yield rad.create_radiation_records(writer, None, _EXPORT, None, fallout=True), writer
+    rad.create_radiation_records(_Writer(), None, {}, None, fallout=False)
+    world_falloutnv.register_fallout_source({})
+
+
+def test_export_reads_stages_effects_and_placed_radiation():
+    """RADS threshold and spell, an MGEF's archetype and actor value, a reference's XRAD."""
+    stage = Record('RADS', 0, 0, 1, [Subrecord('EDID', b'Rad1\x00'), Subrecord('DATA', struct.pack('<II', 200, 0x32DEE))])
+    assert export_rad.export_RADIATION_STAGE(stage)[1:] == ['DATA.Threshold=200', 'DATA.ActorEffect=00032DEE']
+    mgef, refr = [], []
+    export_rad.emit_mgef_deltas(mgef, Record('MGEF', 0, 0, 1, [Subrecord('DATA', bytes(64) + struct.pack('<Ii', 0, 54))]))
+    export_rad.emit_radiation(refr, Record('REFR', 0, 0, 1, [Subrecord('XRAD', struct.pack('<f', 5.0))]))
+    assert mgef == ['DATA.Archetype=0', 'DATA.ActorValue=54'] and refr == ['XRAD.Radiation=5.0']
+
+
+def test_each_stage_is_an_ability_cutting_health_by_its_endurance_loss(made):
+    """Minor Rad Poison's -1 Endurance is -20 max health (fAVDHealthEnduranceMult 20); Fatal's 10000 Health damage.
+
+    See: docs/commentary/tes_runtime_radiation.md#design
+    """
+    globals_, writer = made
+    assert sorted(globals_) == ['TES4RadResist', 'TES4Rads']
+    spells = [data for sig, data in writer.added if sig == 'SPEL']
+    assert len(spells) == 2 and b'Minor Rad Poison.' in spells[0] and b'Fatal Rad Poison.' in spells[1]
+    assert struct.pack('<fII', 20.0, 0, 0) in spells[0] and struct.pack('<fII', 10000.0, 0, 0) in spells[1]
+    side = rad.radiation_sidecar(_EXPORT, lambda fid: {'id': f'{fid & 0xFFFFFF:06X}', 'file': 'FalloutNV.esm'})
+    assert [(s['threshold'], s['health']) for s in side['stages']] == [(200, 20.0), (1000, 0.0)]
+    assert side['markers'] == [{'id': '01AAAA', 'file': 'FalloutNV.esm', 'level': 5.0, 'radius': 1000.0}]
+    assert side['accumulation'] == 1.0 and side['texts']['sRadiationSick'] == 'You are now sick with'
+
+
+def test_rad_effects_move_their_global(made, monkeypatch):
+    """Damage Rads adds (resisted), RadAway takes away, Rad-X raises resistance until it ends.
+
+    See: docs/commentary/tes_runtime_radiation.md#effects
+    """
+    globals_, _ = made
+    seen = []
+    monkeypatch.setattr(script_pipeline, 'build_vmad_object_script', lambda *args: seen.append(args) or b'V')
+    for rec in _EXPORT['MGEF']:
+        rad.effect_vmad(rec)
+    got = {args[1]['Value']: [] for args in seen}
+    for name, objects, values in seen:
+        got[objects['Value']].append((values['Sign'][1], bool(values['Recover'][1]), values['Resisted'][1]))
+    assert got[globals_['TES4Rads']] == [(1.0, False, True), (-1.0, False, False)]
+    assert got[globals_['TES4RadResist']] == [(1.0, True, False)]
+
+
+def test_a_rad_level_condition_reads_the_players_global(made):
+    """`GetActorValue RadiationRads >= 400` (MS03PerkMutation) is `GetGlobalValue TES4Rads >= 400`."""
+    globals_, _ = made
+    raw = struct.pack('<B3xf', 0x60, 400.0) + struct.pack('<HHIIII', 14, 0, 54, 0, 0, 0)
+    out = conditions.convert_ctda(raw, offset=0)
+    assert struct.unpack_from('<H2xI', out, 8) == (conditions.FUNC_GET_GLOBAL_VALUE, globals_['TES4Rads'])
+    assert struct.unpack_from('<f', out, 4)[0] == 400.0
+
+
+def test_scripts_read_and_cure_the_players_rads():
+    """`player.GetAV RadiationRads` reads TES4Rads; RestoreAV takes rads away; another actor's stays inert.
+
+    See: docs/commentary/tes_runtime_radiation.md#scripts-and-conditions
+    """
+    body = ('scn T\nfloat r\nref who\nbegin GameMode\nset r to player.getav RadiationRads\n'
+            'player.RestoreAV RadiationRads 1000\nRestoreAv RadiationRads r\nset r to who.GetAV RadiationRads\nend\n')
+    out = ScriptConverter(CrossRefGraph()).convert_standalone('T', body, 'Actor', 'T')
+    assert 'GlobalVariable Property TES4Rads Auto' in out and 'r = TES4Rads.GetValue()' in out
+    assert 'TES4Rads.Mod(-(1000))' in out and 'TES4Rads.Mod(-(r))' in out
+    assert 'who.GetActorValue' not in out and out.count('TES4Rads.GetValue()') == 1
+
+
+def test_the_meter_movie_names_what_the_runtime_sets():
+    """The runtime writes Meter.Pointer._x, Meter._alpha, Meter.Label.text and Meter.Gain.text."""
+    raw = rads_meter_movie(Image.new('RGBA', (512, 128), (255, 255, 255, 255)),
+                           Image.new('RGBA', (64, 32), (255, 255, 255, 255))).serialize(compress=False)
+    assert raw[:3] == b'FWS' and all(name in raw for name in (b'Meter\x00', b'Pointer\x00', b'Gain\x00', b'Label\x00'))

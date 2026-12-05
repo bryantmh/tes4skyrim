@@ -17,6 +17,8 @@
 #include <map>
 #include <string>
 
+#include "skse_abi.h"
+
 namespace tesruntime {
 
 // What the mouse did, in STAGE pixels, and when the movie came and went.
@@ -147,10 +149,24 @@ void* EngineMenuObject(const char* name, void** view);
 bool MovieGetText(void* view, const char* path, std::string* out);
 void MovieSetText(void* view, const char* path, const char* text);
 void MovieSetNumber(void* view, const char* path, double number);
+// A number variable of any movie; false when it is missing or not a number.
+bool MovieGetNumber(void* view, const char* path, double* out);
 // Calls the ActionScript function at `path` with up to four numbers. With a
 // `result`, true only when the call answered a number; without, when it ran.
 bool MovieInvoke(void* view, const char* path, const double* args, std::size_t count,
                  double* result);
+// Calls `method` on the object at `object` with `this` bound to it (a class
+// method needs that), up to four numbers; true when it ran.
+bool MovieInvokeMethod(void* view, const char* object, const char* method, const double* args,
+                       std::size_t count);
+// Puts `handler` in place of the method `method` of the object at `object`, keeping the
+// movie's own as `keep` on the same object (MovieInvokeMethod calls it). True once it is
+// in place; false when the object has no such method. Safe to call again: a wrapped
+// method is left alone.
+bool MovieWrapMethod(void* view, const char* object, const char* method, const char* keep,
+                     GFxFunctionHandler* handler);
+// The number, or the bool as 0 or 1, in argument `index` of a native call; `fallback` otherwise.
+double MovieArgNumber(const GFxFunctionArgs* args, std::uint32_t index, double fallback);
 
 // How many OPEN menus pause the game, ours included. 0 before any Install.
 // See: docs/commentary/morrowind_runtime.md#the-tick-stops-while-the-game-is-paused

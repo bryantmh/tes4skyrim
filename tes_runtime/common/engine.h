@@ -46,6 +46,7 @@ using FixedStringDtorFn = void (*)(void* self);
 using GetFormFromFileFn = void* (*)(void* vm, std::uint32_t stack, void* tag,
                                     std::int32_t formID, void* fileName);
 using LookupFormFn = void* (*)(std::uint32_t formID);
+using LookupModFn = void* (*)(void* dataHandler, const char* name);
 // Sound.Play (a member: the SNDR is `self`) and the global Sound.StopInstance.
 using SoundPlayFn = std::int32_t (*)(void* vm, std::uint32_t stack, void* sound, void* source);
 using SoundStopFn = void (*)(void* vm, std::uint32_t stack, void* tag, std::int32_t instance);
@@ -65,6 +66,8 @@ struct EngineApi {
     FixedStringDtorFn fixedStringDtor = nullptr;
     GetFormFromFileFn getFormFromFile = nullptr;
     LookupFormFn      lookupForm = nullptr;
+    void**            dataHandler = nullptr;
+    LookupModFn       lookupMod = nullptr;
     SoundPlayFn       soundPlay = nullptr;
     SoundStopFn       soundStop = nullptr;
     void*             vm = nullptr;
@@ -77,7 +80,12 @@ extern EngineApi g_api;
 // form lookup is missing, in which case nothing that needs forms installs.
 bool ResolveEngine();
 
-// The form (`local`, `file`) names in the running load order, or null.
+// Whether plugin `file` is in the running load order, asked the engine's way
+// without the Papyrus error a miss costs; true while the engine cannot be asked.
+bool PluginLoaded(const std::string& file);
+
+// The form (`local`, `file`) names in the running load order, or null; a
+// plugin that is not loaded is never asked about.
 void* FormFromFile(std::uint32_t local, const std::string& file);
 
 // Plays SNDR `sound` from `source`: the playback instance, 0 when it did not
@@ -89,6 +97,10 @@ void StopSoundInstance(std::int32_t instance);
 
 // A ref's world translate as three floats (false when it has no 3D).
 bool RefPosition(void* ref, float* out);
+
+// A NiAVObject's hidden bit (flags at +0xf4 on SE/AE, +0x10c on VR's larger NiAVObject).
+bool NodeHidden(void* node);
+void SetNodeHidden(void* node, bool hidden);
 
 // Every *.<suffix> sidecar under SidecarDir(), then (DEPRECATED) each one
 // only an old runtime's folder holds, parsed (unreadable ones are logged and

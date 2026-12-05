@@ -13,7 +13,7 @@ from pathlib import Path
 
 from asset_convert.character.morrowind_coverage import wearable_kind
 from asset_convert.sources import source_registry
-from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_files
+from asset_convert.sources.bsa_extract import read_install_files
 from asset_convert.ui.item_icons import (GLYPH_MOVIE, icon_keyword, icon_movie,
                                          icon_movie_path, keyword_safe, type_keyword)
 from asset_convert.ui.ui_menus import to_image
@@ -151,30 +151,14 @@ def _wanted_pictures(by_type: dict) -> dict:
     return wanted
 
 
-def _read_pictures(data_dir: Path, plugins: list, wanted: set) -> dict:
-    """{texture path: DDS bytes} of each wanted picture, loose files first, then each plugin's archives."""
-    found = {}
-    for rel in wanted:
-        loose = data_dir / rel.replace('\\', '/')
-        if loose.is_file():
-            found[rel] = loose.read_bytes()
-    for plugin in plugins:
-        for bsa in get_bsa_files(data_dir, plugin):
-            missing = wanted - set(found)
-            if not missing:
-                return found
-            found.update(read_bsa_files(bsa, missing))
-    return found
-
-
 def icon_frames(by_type: dict, export_dir: str, plugin: str, masters: list) -> dict:
     """{frame: image} of the Pip-Boy pictures a Fallout plugin's items name and its install holds."""
     wanted = _wanted_pictures(by_type) if is_fallout_export(by_type) else {}
     data_dir = source_registry.directory_for(export_root(export_dir), plugin) if wanted else None
     if not data_dir:
         return {}
-    data = _read_pictures(Path(data_dir), [plugin] + list(masters), set(wanted.values()))
-    frames = {frame: to_image(data[path]) for frame, path in wanted.items() if path in data}
+    data = read_install_files(data_dir, [plugin] + list(masters), wanted.values())
+    frames = {frame: to_image(data[path.lower()]) for frame, path in wanted.items() if path.lower() in data}
     print(f"  Item icons: {len(frames)} of {len(wanted)} Pip-Boy pictures found")
     return frames
 

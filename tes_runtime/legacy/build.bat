@@ -80,7 +80,7 @@ if not "%ERR%"=="0" (
 echo [build] compiling the Fallout part...
 pushd "%RT%\fallout"
 cl %FLAGS% /I"%RT%\fallout" /I"%RT%\legacy" ^
-   fallout_part.cpp "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" zoom.cpp sever.cpp ^
+   fallout_part.cpp "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\held_collision.cpp" sever.cpp ^
    terminal.cpp terminal_hack.cpp terminal_sound.cpp mines.cpp thrown.cpp beam.cpp pipboy.cpp ^
    /Fo:"%~dp0obj\fallout\\"
 set ERR=%errorlevel%
@@ -117,7 +117,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\custom_skills.cpp" "%RT%\legacy\karma.cpp" "%MWP%\stat_tip.cpp" "%MWP%\stats_sheet.cpp" ^
    "%MWP%\stat_rows.cpp" "%MWP%\perks_button.cpp" "%MWP%\perks_skills.cpp" "%MWP%\levelup_menu.cpp" ^
    "%MWP%\chargen_menu.cpp" "%MWP%\chargen_tables.cpp" "%MWP%\topic_events.cpp" "%MWP%\skyrim_persuasion.cpp" ^
-   "%MWP%\filter.cpp" "%MWP%\session.cpp" "%MWP%\activation.cpp" "%MWP%\game_actor.cpp" ^
+   "%MWP%\filter.cpp" "%MWP%\session.cpp" "%RT%\legacy\activation.cpp" "%MWP%\game_actor.cpp" ^
    "%MWP%\conversation.cpp" "%MWP%\script_context.cpp" "%MWP%\dialogue_state.cpp" "%MWP%\script_runner.cpp" ^
    "%MWP%\script_ops_world.cpp" "%MWP%\script_ops_events.cpp" "%MWP%\script_ops_sound.cpp" ^
    "%MWP%\script_ops_move.cpp" "%MWP%\script_ops_ai.cpp" "%MWP%\script_ops_query.cpp" ^
@@ -136,6 +136,15 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\cosave.cpp" "%MWP%\main_thread.cpp" /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: the Morrowind part failed to compile
+    exit /b 1
+)
+
+REM Its own step: one more file on the list above passes cmd's 8191-character line limit.
+echo [build] compiling radiation...
+cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
+   "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" /Fo:obj\morrowind\
+if errorlevel 1 (
+    echo [build] ERROR: radiation failed to compile
     exit /b 1
 )
 

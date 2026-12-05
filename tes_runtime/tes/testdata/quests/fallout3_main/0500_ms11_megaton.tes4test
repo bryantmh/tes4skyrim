@@ -36,3 +36,43 @@ hear 600 GobRef Nice of you to say so
 until 600 GetGlobalValue TES4Karma >= 50
 bye if open
 end
+
+# A note is a book the player keeps track of. Taking the placed Love Letter (MS12LoveLetter, persistent REFR
+# 000291EB in Tenpenny Suites) gives the book and turns its flag TES4HasNoteMS12LoveLetter to 1. Dropping the book
+# keeps the flag (GetHasNote stays true, AddNote will not give it again); a second copy taken while one is held goes
+# at once, so there is never more than one (docs/commentary/tes5_import_notes_falloutnv.md#design).
+case ms11_note_flag
+player.moveto 000291EB
+wait 60
+take 000291EB
+until 600 player.GetItemCount MS12LoveLetter == 1
+until 60 GetGlobalValue TES4HasNoteMS12LoveLetter == 1
+run
+player.drop MS12LoveLetter 1
+until 120 player.GetItemCount MS12LoveLetter == 0
+expect GetGlobalValue TES4HasNoteMS12LoveLetter == 1
+run
+player.additem MS12LoveLetter 1
+until 120 player.GetItemCount MS12LoveLetter == 1
+run
+player.additem MS12LoveLetter 1
+wait 120
+expect player.GetItemCount MS12LoveLetter == 1
+end
+
+# A holotape plays when read. Jaime's Personal Journal: Entry 02 (JaimesHolo02, placed 0006A43F in the Dunwich
+# Building, not persistent: its cell is loaded first) is a voice note: topic DunwichJaimesHoloEntry02, speaker Jaime
+# (SNAM 00037F43). Reading the book starts its TES4SpeakAs scene; once the menu, which pauses the game, closes,
+# Jaime's line is heard at the player; reading it again plays it again
+# (docs/commentary/tes5_import_notes_falloutnv.md#holotapes).
+case ms11_holotape_plays
+console coc DunwichBuilding01
+wait 120
+activate 0006A43F
+close Book Menu
+hear 900 any Maybe I shouldn't have waited so damn long
+wait 300
+activate 0006A43F
+close Book Menu
+hear 900 any Maybe I shouldn't have waited so damn long
+end

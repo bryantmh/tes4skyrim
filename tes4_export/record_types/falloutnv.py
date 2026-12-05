@@ -15,6 +15,7 @@ from ..tes4_reader import (Record, get_all_subrecords,
                            get_subrecord)
 from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
+from .radiation_falloutnv import emit_mgef_deltas, emit_radiation, export_RADIATION_STAGE
 from .recipe_falloutnv import export_RCCT, export_RCPE
 from .terminal_falloutnv import emit_terminal
 from .common import (emit_float, emit_formid, emit_model, emit_raw_hex,
@@ -107,6 +108,7 @@ def _emit_refr_deltas(lines: list, rec: Record):
     xlkr = get_subrecord(rec, "XLKR")
     if xlkr and len(xlkr.data) >= 4:
         lines.append(f"XLKR.LinkedRef={get_formid_str(struct.unpack_from('<I', xlkr.data, 0)[0])}")
+    emit_radiation(lines, rec)
     _emit_activate_parents(lines, rec)
 
 
@@ -141,8 +143,8 @@ def _emit_weap_deltas(lines: list, rec: Record):
     TES4 packs both into one DATA; the keys emitted here are the TES4 ones so
     the importer needs no new vocabulary for the shared fields.
 
-    DNAM offsets (wbDefinitionsFNV): 12 Flags1, 15 Reload Animation,
-    41 Attack Animation -- the gun graph keys its clips on all three.
+    DNAM offsets (wbDefinitionsFNV): 12 Flags1, 13 Grip Animation, 15 Reload
+    Animation, 41 Attack Animation -- the gun graph keys its clips on them.
 
     See: docs/commentary/tes4_export_falloutnv.md#weapons-guns-become-crossbows
     """
@@ -155,6 +157,7 @@ def _emit_weap_deltas(lines: list, rec: Record):
         lines.append(f"DATA.Reach={struct.unpack_from('<f', dnam.data, 8)[0]}")
     if dnam and len(dnam.data) >= 16:
         lines.append(f"DNAM.Flags1={dnam.data[12]}")
+        lines.append(f"DNAM.GripAnim={dnam.data[13]}")
         lines.append(f"DNAM.ReloadAnim={dnam.data[15]}")
     if dnam and len(dnam.data) >= 42:
         lines.append(f"DNAM.AttackAnim={dnam.data[41]}")
@@ -172,7 +175,7 @@ def _emit_weap_deltas(lines: list, rec: Record):
 
 #: FO3/FNV WEAP sound and link subrecords, emitted under their own signature.
 _WEAP_FORMIDS = ("SNAM", "XNAM", "NAM7", "TNAM", "UNAM", "NAM9", "NAM8",
-                 "NAM0", "WNAM", "INAM")
+                 "NAM0", "WNAM", "INAM", "EFSD")
 
 
 def _emit_weap_fire(lines: list, rec: Record, dnam):
@@ -181,7 +184,7 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
     DNAM offsets (wbDefinitionsFNV): 14 Ammo Use, 28 Sight FOV, 36
     Projectile, 42 Projectile Count, 60 Animation Attack Multiplier, 64
     Fire Rate, 88 Attack Shots/Sec, 104 Skill. SNAM appears twice (shoot 3D, shoot
-    distant); the first is the shot.
+    distant); the first is the shot. MOD3 is the scope overlay model, EFSD its effect.
     See: docs/commentary/tes4_export_falloutnv.md#projectiles
     """
     if dnam and len(dnam.data) >= 44:
@@ -200,6 +203,7 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
     for sig in _WEAP_FORMIDS:
         emit_formid(lines, sig, get_subrecord(rec, sig))
     emit_string(lines, "NNAM", get_subrecord(rec, "NNAM"))
+    emit_string(lines, "MOD3", get_subrecord(rec, "MOD3"))
 
 
 def _emit_proj_deltas(lines: list, rec: Record):
@@ -585,6 +589,7 @@ _DELTA_DISPATCH = {
     "QUST": emit_quest_deltas,
     "IDLE": _emit_idle_deltas,
     "PACK": emit_package_deltas,
+    "MGEF": emit_mgef_deltas,
 }
 
 #: FNV's own inventory item types, exported as MISC: caravan money and cards, casino chips, weapon mods.
@@ -970,4 +975,5 @@ FALLOUT_BASE_EXPORTERS = {
     **dict.fromkeys(ITEM_ALIASES, export_CARRIED_ITEM),
     "RCCT": export_RCCT,
     "RCPE": export_RCPE,
+    "RADS": export_RADIATION_STAGE,
 }

@@ -56,3 +56,128 @@ kMenuManagerIsMenuOpen
 kPerksHandlerVtable
 kPerksCanProcess
 kGfxReleaseManaged
+
+# The radiation penalty on the HUD's health bar: a method call on
+# HUDMovieBaseInstance through the value's object interface.
+kGfxObjectInvoke
+
+# Papyrus natives, each proven by its own registration block in both builds (the
+# callback it hands the VM). A native is called as (vm, stack, self, args) on
+# every build; the paths that read raw fields beside one are gated by an
+# engine id that is not listed here, or read through ActorField/PlayerField.
+kActorAddSpell
+kActorBaseDeadCount
+kActorCombatState
+kActorCombatTarget
+kActorCurrentPackage
+kActorDamageValue
+kActorDispelSpell
+kActorDrawWeapon
+kActorEquipItem
+kActorEquippedSpell
+kActorEvaluatePackage
+kActorGetCrimeFaction
+kActorGetEquippedWeapon
+kActorGetRelationshipRank
+kActorGetValuePercent
+kActorHasMagicEffect
+kActorHasSpell
+kActorIsDead
+kActorIsDetectedBy
+kActorIsInCombat
+kActorIsRunning
+kActorIsSneaking
+kActorKill
+kActorModValue
+kActorRemoveFromFaction
+kActorRemoveSpell
+kActorRestoreValue
+kActorResurrect
+kActorSetRace
+kActorShowBarterMenu
+kActorStopCombat
+kActorUnequipItem
+kActorWeaponDrawn
+kAliasClear
+kAliasForceRefTo
+kAliasGetReference
+kCellIsAttached
+kCellIsInterior
+kDebugSendAnimationEvent
+kFactionGetCrimeGold
+kFactionPlayerPayCrimeGold
+kFactionSendPlayerToJail
+kFactionSetCrimeGold
+kFactionSetCrimeGoldViolent
+kFactionSetPlayerExpelled
+kGameAdvanceSkill
+kGameDisableControls
+kGameEnableControls
+kGameForceFirstPerson
+kGameForceThirdPerson
+kGameServeTime
+kGameSetPlayerAIDriven
+kGameShowRaceMenu
+kGameShowTrainingMenu
+kQuestGetAlias
+kQuestIsRunning
+kRefActivate
+kRefAddItem
+kRefDelete
+kRefDisable
+kRefDropObject
+kRefEnable
+kRefGetDistance
+kRefGetItemCount
+kRefGetPositionX
+kRefGetPositionY
+kRefGetPositionZ
+kRefGetWorldSpace
+kRefIs3DLoaded
+kRefIsDisabled
+kRefIsLocked
+kRefLock
+kRefMoveTo
+kRefPlaceAtMe
+kRefSay
+kRefSetActorOwner
+kRefSetAngle
+kRefSetFactionOwner
+kRefSetLockLevel
+kRefSetPosition
+kRefSetScale
+kRefTranslateTo
+kSoundPlay
+kSoundSetInstanceVolume
+kSoundStopInstance
+kSpellCast
+kWeatherClassification
+kWeatherCurrent
+kWeatherForceActive
+kWeatherReleaseOverride
+kWeatherSetActive
+
+# Engine functions whose AE, SE and VR bodies read the same fields, with the
+# paths that use them checked:
+# the weapon-skill damage hook (GetWeaponDamage reads the weapon's skill at
+# +0x190 on every build and calls the skill value getter as (owner, av), the
+# call the hook patches; owner to actor goes through ActorField), and the
+# shared engine services. The rest are listed for paths still gated by an id
+# not listed here (the topic manager, the path arbiter, the bhkWorld proxy, the
+# hit armor roll, the sleep toggle).
+kWeaponDamage
+kWeaponSkillValue
+kAddEventSink
+kLookupFormByID
+kFixedStringHash
+kSequenceActivate
+kSequenceDeactivate
+kControllerManagerVtable
+kGetSpeaker
+kMagicItemReleasePreload
+kSpinLockLock
+kSpinLockUnlock
+kWorldLockRead
+kWorldUnlockRead
+kBipedSkipEntry
+kPlayerCanSleepHere

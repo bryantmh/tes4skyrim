@@ -4924,7 +4924,8 @@ so a value reads the same in a script and in a dialogue condition:
 | Unarmed | `OneHanded` |
 | Perception, Charisma | `100.0`, write dropped, like the five S.P.E.C.I.A.L. stats that share a name with a TES4 attribute |
 | Karma | the player's `TES4Karma` global, any other actor's `TES4KarmaRank` rank ([karma](tes_runtime_karma.md#scripts)) |
-| XP, Action Points, Survival, the rads, Rad/Energy/EMP resist, Turbo, Bloody Mess, Damage Threshold, the hardcore needs | inert read (`note`), write dropped |
+| RadiationRads, RadResist (the player's, or with no reference) | the `TES4Rads` / `TES4RadResist` global ([radiation](tes_runtime_radiation.md#scripts-and-conditions)) |
+| XP, Action Points, Survival, another actor's rads, Energy/EMP resist, Turbo, Bloody Mess, Damage Threshold, the hardcore needs | inert read (`note`), write dropped |
 
 An inert read folds a comparison to `false`, or drops out of its `&&`/`||`
 chain ([comparing an inert operand](#comparing-an-inert-operand)), so no karma

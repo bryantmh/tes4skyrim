@@ -71,6 +71,26 @@ otherwise. FNV gun meshes carry that node at the barrel tip (the 10mm SMG:
 vanilla weapon meshes has one, so bows and crossbows are unchanged.
 Confirmed in game: the flash sits at the muzzle.
 
+## <a id="held-bodies"></a>A held gun's other bodies take the root's collision filter
+
+**Code:** `tes_runtime/legacy/held_collision.cpp`, called from `OnShot`.
+
+The engine moves the body on the root of the model in an actor's hand onto
+the holder's layer and group, so the holder's own shots pass through it.
+Read live off the held third-person flamer: the root `Weapon (0500432D)` body
+had filter `0x00091408` (layer 8 BIPED, group 0x9), its `Backpack` body
+`0x00090005` (layer 5 WEAPON, untouched). Twenty-three FO3/FNV weapons carry a
+second body on `Backpack` (every heavy gun and the Shishkebab), others on parts
+(`##NifRound`, clips, speedloaders). Once the heavy guns were crossbows and
+fired from their `ProjectileNode`, the flamer's flame started inside its
+backpack body and died there: no flame and no hit, where stripping that body
+gave 15 hits. Copying the root's filter onto the backpack body in memory
+brought the flame stream back. So before each shot every body under the held
+model gets its root body's filter. The first-person model carries no
+collision. A mesh census rules out doing this in the converter by shape: car
+hulks, crash planks and branch bunches match the same two-dynamic-bodies
+pattern and must break apart.
+
 ## <a id="gun-projectile"></a>The gun's own projectile, not the ammo's
 
 `TESObjectWEAP::Fire` launches the ammo's projectile (`TESAmmo` +0x110,
@@ -238,6 +258,12 @@ held, as in New Vegas (`HighProcess::SetSustainedState(IsAutomaticWeapon)`).
 The fire machine repeats at `TES4GunFireEnd` while `iGunAuto == 1`. The DLL
 writes `iGunAuto` = the weapon's flag on each press and 0 on the release, so a
 release stops the repeat whenever it arrives.
+
+Nothing else may write it. The hand-type write, which runs on every action
+the gun holder takes, also wrote `iGunAuto` = the weapon's automatic flag
+until the flamer and minigun got their spin loop (which repeats while
+`iGunAuto == 1`): any action after the release, moving included, set it
+back to 1 and the flamer kept firing with the button up.
 
 The release used to be a graph event (`TES4GunFireRelease`, FireA/B → Done).
 An event is lost when it lands before the fire state starts. Fallout 3's
@@ -424,6 +450,51 @@ saved values return on release. The bow-zoom perk entry route
 zooms only through the engine's bow state, which a gun never enters.
 
 Not done: spread and VATS.
+
+### <a id="scope-overlay"></a>Scopes: New Vegas's scope model, drawn as an overlay
+
+**Code:** `asset_convert/ui/scope_falloutnv.py`, `tes5_import/record_types/scope_falloutnv.py`,
+`tes_runtime/legacy/gun_scope.cpp`.
+
+A WEAP whose DNAM Flags1 has Has Scope (0x04) names a Scope Model in MOD3
+(xEdit `wbDefinitionsFNV`: MOD3 "Scope Model", EFSD "Scope Effect"). New
+Vegas draws that model full-screen while the player zooms, and hides the
+first-person gun and arms. The sniper rifle's `interface\hud\mildotscope.nif`
+holds four shapes, nearest first along +Y from the camera:
+
+| Shape | Draws | Blend (NiAlphaProperty) |
+|---|---|---|
+| `keepScope01` | black frame with a hole, vertex colors | none (opaque) |
+| `keepAdditive03` | `MilDot_o.dds`: black outside a soft circle, the reticle | SRCALPHA / INVSRCALPHA |
+| `Additive01` | `scope01.dds`, a faint lens glint | SRCALPHA / ONE |
+| `TintRing` | a green ring, vertex alpha up to 0.6 | SRCALPHA / ONE |
+
+Skyrim draws no NIF in screen space, so the importer rasterizes the model
+front-on, far to near, into one premultiplied bitmap and ships it as
+`Interface/TESRuntime/Scopes/<plugin>/<model>.swf`; the gun's sidecar entry
+names it as `scope`. Premultiplied output keeps the additive shapes additive:
+their color stays above their alpha, and Scaleform's premultiplied blend adds
+it to the game behind. Every factor that reads only the shape's own color and
+alpha (ONE, ZERO, SRCCOLOR, INVSRCCOLOR, SRCALPHA, INVSRCALPHA) is drawn;
+`scope01.nif`'s lens shading is ZERO / INVSRCALPHA and the Gauss rifle's
+reticle ZERO / SRCCOLOR, a multiply. A per-channel factor on the game behind
+(SRCCOLOR, INVSRCCOLOR) uses its channel mean, since one bitmap has one
+alpha: the Gauss reticle is grey to within 12/255 between channels. A factor
+that reads the destination fails the scope with the shape's name rather than
+drawing it wrong.
+
+The framing is New Vegas's own: on its screen (headless FNV, 960x540) the
+mil-dot circle is 575 px wide and 544 px tall, which puts 592 model units
+top to bottom around the model's origin (`VIEW_UNITS`), with the horizontal
+scale the same (the circle is as oval as the texture's 743x696 quad).
+
+At run time the overlay menu `TES4GunScope` shows the host movie
+`Interface/fallout_scope.swf`, whose `holder` clip loads the movie the
+runtime writes to `_root.scopeMovie`. It comes up once the zoom blend is
+full with a scoped gun in hand and goes down as the blend leaves 1; while
+it is up the first-person 3D root is hidden.
+
+Not done: the scope effect (EFSD) and scopes a weapon mod adds.
 
 ## <a id="thrown"></a>Grenades, mines and thrown weapons
 

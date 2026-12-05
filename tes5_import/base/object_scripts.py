@@ -145,11 +145,6 @@ def get_object_vmad(record_fid: int) -> bytes:
     return _OBJECT_VMAD.get(record_fid, b'')
 
 
-def bind_object_vmad(record_fid: int, vmad: bytes) -> None:
-    """Give record `record_fid` this packed object VMAD (the data, not the subrecord)."""
-    _OBJECT_VMAD[record_fid] = pack_subrecord('VMAD', vmad)
-
-
 # Context captured by build_object_script_plan so a LATER pass can attach a
 # script to a record that does not exist yet.  build_leveled_actor_shells mints
 # its shell NPC_ records long after the plan is built, and each shell has to

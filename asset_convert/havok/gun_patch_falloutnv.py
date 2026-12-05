@@ -239,10 +239,13 @@ def patch_behaviors(clips: GunClips, patch_dir: str, work_dir: str,
         if g is None:
             raise FileNotFoundError(f'vanilla {rel_dir}\\{stem}.hkx is not '
                                     'available')
+        g.claim = clips.claim
         generators += _PATCHERS[stem](g, clips, patch_dir)
     cloned = 0
     for stem in CLONED:
         g = load_vanilla(f'{rel_dir}\\{stem}.hkx', work_dir, prefix + stem)
+        if g is not None:
+            g.claim = clips.claim
         if g is not None and clone_slots(g, clips, patch_dir):
             cloned += 1
     log(f'  Gun graph: patched {len(PATCHED)} {rel_dir} files '
@@ -254,13 +257,13 @@ def register_clips(clips: GunClips, generators: list, patch_dir: str,
                    work_dir: str, view=VIEWS[0]) -> dict:
     """Patch the view's character files to register the clips; the fragment appends."""
     animdata = register_animations(clips.entries, generators, patch_dir,
-                                   work_dir, view[2])
+                                   work_dir, view[2], clips.claim)
     animsetdata = []
     for _rel, project in view[2]:
         stem = os.path.splitext(project)[0]
         animsetdata.append({'entry': f'{stem}Data\\{project}',
                             'set_file': clips.set_file,
-                            'block': _set_block(clips, generators)})
+                            'block': _set_block(clips, generators), 'claim': clips.claim})
     return {'animdata_append': animdata, 'animsetdata_append': animsetdata}
 
 
@@ -272,7 +275,7 @@ def _set_block(clips: GunClips, generators: list) -> list:
              'iRightHandType', str(clips.hand_type), str(clips.hand_type),
              'iWantMountedWeaponAnims', '0', '0',
              '1', FIRE_EVENT, '0', str(len(fires)), *fires]
-    lines += crc_triple_lines(clips.anim_dir, clips.entries)
+    lines += crc_triple_lines(clips.anim_dir, (e['file'] for e in clips.entries.values()))
     return lines
 
 

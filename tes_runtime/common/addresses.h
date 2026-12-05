@@ -76,8 +76,17 @@ void* SwapVtableSlot(const char* debugName, std::uintptr_t vtable,
 // 1.6.x. 1.7 put 8 more bytes ahead of every PlayerCharacter field the
 // runtimes read (0x588 through 0xbe5): the same engine functions read them 8
 // later on 1.7.104, while Actor's own fields (0xb8, 0xc8, 0xcc, 0xf8) stay put.
+// SE 1.5.97 reads each 8 earlier. VR has no single shift, so only the fields
+// proven there resolve (the objective array and count, the jail faction, the
+// serve flags); any other field is 0 on VR.
 // See: docs/commentary/tes_runtime_journal.md#player-fields-move-on-17
+// See: docs/reference/address_library_formats.md#pre-ae-tables
 std::size_t PlayerField(std::size_t offset16);
+
+// A PlayerCharacter virtual's slot on the running build, given its 1.6.x
+// slot: VR has two more ahead of ServeTime (186 -> 188), PayCrimeGold (187)
+// and AdvanceSkill (247), read off the code that calls each.
+std::size_t PlayerSlot(std::size_t slot16);
 
 // An Actor field's offset on the running build, given its offset on 1.6.x.
 // AE grew TESObjectREFR from 0x98 to 0xA0 bytes, so on the pre-AE builds

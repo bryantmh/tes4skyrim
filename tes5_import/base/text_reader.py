@@ -409,6 +409,11 @@ def remap_formid(fid: int, offset: int = None,
     return fid
 
 
+def export_formid(fid: int) -> str:
+    """The export text of an output-space FormID: remap_formid's inverse, for a record minted into `by_type`."""
+    return f'{((fid >> 24) - _formid_index_offset) & 0xFF:02X}{fid & 0x00FFFFFF:06X}'
+
+
 #: Engine-fixed base objects: a REFERENCE to one lands on Skyrim.esm's copy.
 from .equivalents import TES4_ITEM_FORMID_TO_SKYRIM as _ITEM_SUBSTITUTIONS
 

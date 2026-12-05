@@ -550,6 +550,23 @@ as loaded. Its staged placements each then cost a failing `GetFormFromFile`,
 which the engine reports to the Papyrus log. A folder that names no record of
 its own still counts as loaded, since nothing can rule it out.
 
+### <a id="a-plugin-not-loaded-is-asked-silently"></a>A plugin that is not loaded is asked about silently
+
+**Code:** `PluginLoaded` and `FormFromFile` in `tes_runtime/common/engine.cpp`.
+
+Each per-site guard above covered one caller; the rest kept asking
+`Game.GetFormFromFile` about plugins that are not loaded. A Fallout 3 test game
+logged `File "FalloutNV.esm" does not exist or is not currently loaded.` 601
+times within one second of every load (Morrowind.esm 49, Oblivion.esm 25,
+TR_Mainland.esm 22, and more), all with an empty stack: native callers.
+
+The native itself (1.6.1170 `0xa0c7e0`) asks two engine functions first and
+writes that error only when one of them says no: `TESDataHandler::LookupModByName`
+(id 13731) on the handler singleton (id 400269), then `TESFile::IsLoaded`
+(id 13964, `compileIndex != 0xFF`). The shared `FormFromFile` now asks the same
+two first, remembering the answer per file name, so a missing plugin costs no
+log line. The Morrowind part's own wrapper calls the shared one.
+
 ### The actor index, and why import writes it
 
 The runtime routes by **FormID** but filters dialogue by **TES3 id**, so
@@ -1085,7 +1102,7 @@ that possible, each read off the GOG build's `IMenu` vtable (`0x18a4e90`):
 
 | Fact | Evidence |
 |---|---|
-| `GFxMovieView` slots are INDICES: SetVariable `0x10`, GetVariable `0x11`, Invoke `0x16`, Advance `0x25`, Render `0x26`, HandleEvent `0x2d` | base `IMenu::NextFrame` writes `CurrentTime` through `[vt+0x80]` and advances through `[vt+0x128]`; base `ProcessMessage` forwards through `[vt+0x168]` |
+| `GFxMovieView` slots are INDICES: SetVariable `0x10`, GetVariable `0x11`, Invoke `0x17` (the argument-array overload; MSVC lays overloads out in reverse, so `0x16` is `fmt, ...`), Advance `0x25`, Render `0x26`, HandleEvent `0x2d` | base `IMenu::NextFrame` writes `CurrentTime` through `[vt+0x80]` and advances through `[vt+0x128]`; base `ProcessMessage` forwards through `[vt+0x168]` |
 | `ProcessMessage` must forward type **6** (`BSUIScaleformData`, event at `+0x10`) to `HandleEvent` | base returns 0 after forwarding, 2 otherwise |
 | `NextFrame(this, float dt, u32)` must call `Advance` | a menu that skips it never processes the events it was handed |
 | The wheel arrives as user events `Zoom In` / `Zoom Out` (type **7**, name at `+0x18`); `Cancel` is Tab/Escape | logged in game |

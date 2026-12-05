@@ -111,8 +111,12 @@ site changes. An id the tool could not prove is simply absent, which leaves
 its feature unresolved and off, never pointed at a wrong function.
 
 How a row is proven (1.6.1170 → 1.5.97, then 1.5.97 → VR):
-- **papyrus:** the native's position among the callbacks its registration
-  loads.
+- **papyrus:** the callback the native's own registration block hands the
+  VM: the one code address loaded between the call before the name's `lea`
+  and the constructor call after it (`lea r9, cb; lea r8, class; lea rdx,
+  name; call`), else the one stored to the native's `+0x50` right after that
+  call. Taking the code address *nearest* the name instead picked a
+  neighbor's callback in SE, e.g. TranslateTo's `0x997f90`; it is `0x997a50`.
 - **string:** a string literal only that function references, found in both
   builds.
 - **vtable:** the RTTI class the vtable's object locator names, at the same
@@ -144,7 +148,22 @@ skill cap and attribute magic, with
 two natives were matched by masked body bytes at similarity 1.00 (and
 GetFactionRank by its registration string too); SetFactionRank's
 registration was then read in both exes, and its callback is the address
-matched (SE `0x94c9c0`, VR `0x986c30`). What those checks found:
+matched (SE `0x94c9c0`, VR `0x986c30`). TESRuntime's list covers GameMode
+spin, SetNoRumors and IsAnimPlaying: Papyrus natives, the mod-event sink, and
+fields each read the same way by a vanilla function in all three builds
+(`GetAngleX`/`GetAngleZ`, `Is3DLoaded`, `GetAnimationVariableBool`,
+`PlayGamebryoAnimation`, the IsAnimPlaying and SetNoRumors commands). Because
+every part shares one table, those rows also switch on Morrowind's
+PlayGroup and glides, which read only those same fields. TESRuntime's jails
+add the player's ServeTime and PayCrimeGold slots and two player fields,
+which `PlayerSlot` and `PlayerField` translate per build.
+
+Every Papyrus native whose registration block proves it in both builds is
+listed: a native is called as (vm, stack, self, args) on every build, so the
+native itself needs no offset check, only the path beside it. Engine
+functions are listed when their AE, SE and VR bodies read the same fields
+and the path that calls them is checked, or is still gated by an unlisted id.
+What those checks found:
 
 | What | AE 1.6.1170 | SE 1.5.97 | VR 1.4.15 |
 |---|---|---|---|
@@ -152,12 +171,21 @@ matched (SE `0x94c9c0`, VR `0x986c30`). What those checks found:
 | MagicTarget active-effect list slot, list at `+0x58` | slot 7 | same | same |
 | ActiveEffect item `+0x48`, magnitude `+0x78`, flags `+0x7c`; item's base `+0x10` | — | same | same |
 | TESGlobal value | `+0x34` | same | same |
+| TESObjectREFR angle; base form; extra list; graph holder (slot 18 GetGraphVariableBool) | `+0x48..+0x50`; `+0x40`; `+0x70`; `+0x38` | same | same |
+| TESObjectREFR Get3D slot; TESForm AddChange slot | `0x70`; 10 | same | same |
+| NiControllerManager sequences, count; name map capacity, sentinel, buckets; NiObjectNET controllers | `+0x50`, `+0x5a`; `+0x7c`, `+0x88`, `+0x98`; `+0x18` | same | same |
+| NiControllerSequence state, offset, owner | `+0x68`, `+0x6c`, `+0x60` | same | same |
 | TESNPC sex flag | `+0x38` | same | same |
 | MenuManager pause count | `+0x160` | same | same |
 | IMenu base size; view, context, flags, depth at `+0x10/18/1c/20` | `0x30` | same | `0x40`: also sets `+0x30 = -1`, `+0x34 = 1`; MessageBox context 0xb, flags 0x40013 |
 | IMenu virtuals | 9 | 9 | 11 (slots 9 and 10 added; ours are no-ops) |
 | IMenu `ProcessMessage` / `NextFrame` / `Render` offsets (UIMessage, movie view slots) | — | same | same |
 | `PlayerCharacter::AdvanceSkill` slot, and PlayerSkills | 247, `+0x9b8` | 247, `+0x9b0` | **249**, `+0x10b0` (the hook finds the slot and reads the load) |
+| `PlayerCharacter` ServeTime, PayCrimeGold slots (`PlayerSlot`) | 186, 187 | same | **188, 189** (Game.ServeTime calls `[vt+0x5e0]`) |
+| Player objective array, count; jail faction; serve flags, bit `0x10` (`PlayerField`) | `0x588`, `0x598`; `0x720`; `0xbe5` | `0x580`, `0x590`; `0x718`; `0xbdd` | `0xb70`, `0xb80`; `0xd10`; `0x12d5` (the objective builder's array helpers, ServeTime, PayCrimeGold) |
+| TESFaction jail, wait, stolen-goods, inventory markers | `+0x60..+0x78` | same | same (TESFaction::InitItem) |
+| Actor state (sit state), scale; quest current stage | `+0xc8`, `+0x98`; `+0x228` | `-8` (`ActorField`); same | `-8`; same (GetSitState, GetScale, GetCurrentStageID) |
+| GetWeaponDamage's weapon skill, and its call of the skill value getter (owner, av) | `+0x190` | same | same |
 | TrainingMenu skill | `+0x40` | `+0x40` | `+0x50` |
 | Scaleform state-bag log | used | not checked; skipped | not checked; skipped |
 
@@ -174,6 +202,9 @@ row was read out of the disassembly:
 | `kControlMapSingleton` (400863) | `0x2ec5bd0` | `0x2f8aaa0` | The global loaded into `rcx` before the calls to that function: 18 of its call sites on SE (SE id 514705 agrees), 20 on VR |
 | `kMenuManagerIsMenuOpen` (82074) | `0xebe150` | `0xf1a3b0` | The sleep/wait toggle (AE `0x95e0d0`) calls it with the menu manager singleton in `rcx` and an interned menu name in `rdx`; the same instructions before it, `mov dword [rdi], 0x46` onward, occur twice in each build. SE and VR inline the menu-table lookup that AE calls (`0xfa7020`), with the same layout (entries `+0x150`, capacity `+0x134`), then test `byte [menu+0x1c], 0x40` as AE does |
 | `kGfxReleaseManaged` (82270) | `0xecb0e0` | — | The perks menu's skill fill (AE `0x962450`, SE `0x8c20c0`) releases each value it overwrites: AE calls `0xfac750` 19 times and SE `0xecb0e0` 18, both as `rcx=[v]`, `rdx=v`, `r8=[v+0x10]`, and the two bodies are the same 155 bytes but for displacements. Its add-ref partner is called 7 times in each. VR is not needed: its perks menu has no skill labels |
+| `kSequenceActivate` (72463) | `0xcc7cb0` | `0xd0e800` | `NiControllerSequence::Activate`, the function just before the matched Deactivate (SE `0xcc7df0`, VR `0xd0e940`) as AE's `0xd92eb0` is before `0xd93030`. Same body in all three: it refuses unless the state at `+0x68` is 0, clears the time sync at `+0x80` and takes the 6th argument for it, stores the weight (4th) at `+0x30`, and reads ease-in from the 5th |
+| `kSetHasNoRumors` (11807) | `0x1195a0` | `0x129b80` | The one function besides a constructor that references the `ExtraHasNoRumors` vtable (SE `0x152c660`, VR `0x15a39b0`): look up extra type `0x4d`, store the bool at its `+0x10`, otherwise allocate `0x18` bytes and add it. Its one caller is the SetNoRumors command (AE `0x3585a0`, SE `0x301bc0`, VR `0x3130c0`). SE and VR take the list's lock at `+0x10`, AE at `+0x18`; the caller only hands over the list |
+| `kRemoveHasNoRumors` (11808) | `0x1196e0` | `0x129cc0` | The other call in that command, on the branch where the value already matches the base's flag (AE calls `0x164060` there). The command is the same instruction for instruction in all three: reference base at `+0x40`, extra list at `+0x70`, base flags at `+0x38` bit `0x2000`, then `AddChange` through `[vt+0x50]` with `0x80000000` |
 | `kBipedPlaceAddon` (15677) | `0x1c6c50` | `0x1d70b0` | The function holding the addon slot test that `pipboy.cpp` finds by bytes (SE `0x1c6e7e`, VR `0x1d732c`), ending just before `kBipedUpdate` as AE's `0x213210` ends before `0x213580`. Same body in all three: the 32-slot loop over the ARMO's `+0x1b0` slots, the `0x66` (armature) priority test, entries of `0x78` writing the item at `-8`, the armature, the model (4th argument) at `+0x10` and the skin (5th) at `+0x18`. Its one caller in each (SE `0x227222`, VR `0x238552`, AE `0x277791`) passes the same five arguments |
 
 ## <a id="two-id-generations"></a>There are TWO id generations

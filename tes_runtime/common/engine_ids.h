@@ -21,6 +21,16 @@ constexpr std::uint64_t kFixedStringDtor = 69164;
 // resolves a plugin-local id through the running load order.
 constexpr std::uint64_t kGetFormFromFile = 55465;
 
+// What Game.GetFormFromFile asks before resolving, on 1.6.1170 (0xa0c7e0): the
+// TESDataHandler singleton POINTER (0x20f6320), TESFile* LookupModByName(
+// handler, const char*) (0x1b8180), then the file's compile index, 0xFF when
+// not loaded (+0x478 on AE, SE 1.5.97 and VR alike). A miss on either is what
+// it reports as "File ... does not exist or is not currently loaded".
+// See: docs/commentary/morrowind_runtime.md#a-plugin-not-loaded-is-asked-silently
+constexpr std::uint64_t kDataHandler = 400269;
+constexpr std::uint64_t kLookupModByName = 13731;
+constexpr std::size_t kOffFileCompileIndex = 0x478;
+
 // TESForm* LookupFormByID(uint32) (0x1a0b70), the body of Game.GetForm.
 constexpr std::uint64_t kLookupFormByID = 14617;
 

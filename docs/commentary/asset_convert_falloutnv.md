@@ -738,6 +738,20 @@ trigger trio fires 11 times a second. Non-loop attacks keep the
 `weaponSpeedMult` binding. Whether the engine's crossbow release path
 keeps up at that rate is measured in game, not assumed.
 
+<a id="spin-attacks"></a>**A spin attack winds up, loops while held, then winds down.** The flamer
+(`AttackAnim` 86, `attackspin2`) and the minigun (80, `attackspin`) are automatic, but their attack clip is a
+wind-up: `2hhattackspin2` keys `Fire` at 0.167 s and `Loop` at 1.0 s of 1.333, `2hhattackspin` `Fire` at
+0.967 and `Loop` at 1.633 of 2.5, and the class ships a separate 0.2 s `2hhattackloop` with no keys. The
+manifest kept neither key, so the whole spin clip played per pull with one shot at 0.02 s and the held
+button restarted it: the flamer fired in bursts. In headless New Vegas the held flamer streams flame without
+a gap (screenshots `temp/gun_check/fnv/fl_*.png`). A spin attack whose clip has a `Loop` key and whose class
+has a loop clip is now a small machine (`_spin_gen`): the spin clip cropped to `Loop`, firing from `Fire`
+every loop-clip length; then the loop clip at the class' loop speed (the gun's rate, as for the SMG), one
+shot per pass, repeating while `iGunAuto` is 1 and the magazine lasts; then the spin clip from `Loop` to its
+end, which opens the next pull's window and ends the shot (`TES4GunFireEnd`). The wind-up spaces its shots
+by the loop clip's length, not the gun's rate (5 a second for the flamer against its 8), since the graph is
+per class.
+
 <a id="reload-on-the-window"></a>**The empty-magazine check sits on the
 re-attack window too.** The reload transition was only on
 `TES4GunFireEnd`, but a held or spammed trigger takes the
@@ -846,6 +860,20 @@ for a skeleton bone now keeps its name (`_merged_tracks`); the rename
 applies only to names the skeleton lacks. The flip is skipped for FO3/FNV
 sources: FNV attaches the weapon NIF to `Weapon` with identity, and the
 barrel is the mesh's +X, which is the bone's X.
+
+<a id="clip-file-names"></a>**Every game's clip files carry the game's name.** Skyrim binds a clip
+generator to its animation by the file name alone, not the folder: with Morrowind's thrown weapons and New
+Vegas both installed, New Vegas's `TES4Gun_1gt_Idle_Stand` (animation `Animations\FALLOUTNVGuns\1gtaim.hkx`,
+composed index 885 in `firstperson.hkx`) was bound live to index 1082, `Animations\MORROWINDGuns\1gtaim.hkx`
+(bridge read of the clip generator's `+0x70`, its local time stuck at 0). That clip is in Morrowind's
+hand-type-14 set, not New Vegas's, so it was never loaded and the drawn throwing spear stood in the reference
+pose: no arms in first person, hanging arms in third (screenshot 261); moving looked right only because
+locomotion took over. Removing Morrowind's two sidecars from the test instance fixed it; putting them back broke
+it again; Fallout 3's sidecar alone did not (its project fragment was left out). Fallout 3 and New Vegas share
+every gun clip name (`1hpaim.hkx` ...), so the same collision hits them. `clip_file` now names each clip
+`<namespace>_<stem>.hkx` (`falloutnv_1gtaim.hkx`, `morrowind_1gtaim.hkx`), the manifest records it as `file`,
+the set's preload hashes use it, and a full rebuild discards the old names, loose or archived
+(`drop_stale_clips`).
 
 <a id="held-weapon-bone"></a>**A clip without a weapon track holds the draw's
 grip, not the skeleton rest.** FNV never resets a bone no playing clip keys:
@@ -1071,7 +1099,9 @@ since the draw kept pulling on the parts. Measured on the live first-person Fat 
 mean of the fire clip's last key (−1.0, −46.3, −11.2) and the reload's rest (−1.6, 6.7, −11.2), and
 through the reload it never reached the hand. `parts.cpp` now stops every playing sequence of the
 manager before starting the next (`sequence::StopAll`); a stopped sequence leaves its nodes where it
-last set them.
+last set them. The attack machine's standing lower body is the class' aim pose, whose clip raised its own
+part event every loop; with the stop in place that froze the reload's round mid-way (frame 41 of 91,
+probe), so that pose raises none (`pose_gen(parts=False)`).
 
 ## <a id="dismemberment"></a>Limb dismemberment at runtime
 
