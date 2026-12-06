@@ -781,13 +781,13 @@ placed while paused does nothing; answer them first (`press_message_button`).
 
 ### <a id="two-games"></a>Fallout 3 and New Vegas installed together
 
-Both games ship the gun graph at the same paths (`meshes\actors\character\behaviors\0_master.hkx`
-and the first-person one) and both append `TES4Guns.txt` to the same humanoid projects; the
-CreatureRuntime composer keeps the first fragment's append ("appends TES4Guns.txt to defaultmale again;
-the first fragment's stays"), which is Fallout3's. With Fallout 3's fragment present and New Vegas
-played, the gun states never started (`sae TES4GunFire`: "The event was not processed by the graph").
-Not fixed: one gun graph and one append must serve both games' clip folders (`fallout3guns`,
-`falloutnvguns`).
+Both games patch the same humanoid graphs (`0_master.hkx`, the first-person one, the character files)
+with the same gun states and append the same set file, `TES4Guns.txt`. Applied together, the gun states
+never started (`sae TES4GunFire`: "The event was not processed by the graph"). Every behavior patch and
+every append now carries a [claim](../reference/tes_runtime_fragments.md#claims) on `TES4Guns.txt`
+(`GUN_SET_PRECEDENCE`: New Vegas 2, Fallout 3 1). CreatureRuntime drops Fallout 3's before anything is
+applied, so with both installed every gun, Fallout 3's included, plays New Vegas's clips through New
+Vegas's graph. The composer's first-wins rule for a repeated append only decides ties.
 
 ## <a id="beams"></a>Laser beams fade like Fallout's
 

@@ -170,6 +170,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [mwscript_full_runs_archive_1.md](audits/mwscript_full_runs_archive_1.md) | Superseded detail from the mwscript worklog, 10-31 .. 11-04 |
 | [mwscript_full_runs_archive_2.md](audits/mwscript_full_runs_archive_2.md) | The mwscript worklog before its 11-11 compaction: pin coordinates, probe names, disasm chains, batch results |
 | [oblivion_quest_runs.md](audits/oblivion_quest_runs.md) | The Oblivion (.tes4test) quest-run worklog: TES4-specific lessons, launch, run ledger, every quest's status |
+| [oblivion_quest_runs_archive_1.md](audits/oblivion_quest_runs_archive_1.md) | Superseded detail moved out of the Oblivion quest-run worklog when it was compacted |
 | [fallout_quest_runs.md](audits/fallout_quest_runs.md) | The Fallout 3 / New Vegas (.tes4test) quest-run worklog: launch, run ledger, the opening quests' status, fixes ported from the ThyMrMan fork |
 | [navmesh_since_0.686.md](audits/navmesh_since_0.686.md) | Navmesh release chart: area, cracks, islands, time and memory, 0.686 against the current build on six plugins |
 | [mwscript_opcodes.md](audits/mwscript_opcodes.md) | Which of MWScript's 298 commands MorrowindRuntime implements, by call-site cost |

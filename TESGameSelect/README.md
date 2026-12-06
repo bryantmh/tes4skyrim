@@ -20,9 +20,7 @@ Supported games, in menu order:
 | Nehrim | Nehrim's `Charactergen` stage 5 + `MQ00` stage 1 | `Nehrim.esm` |
 | Arktwend | Arktwend's own opening — Melee monastery | `Arktwend_English.esm` |
 | Mojave | FalloutNV's `VCG00` stage 0 — the shallow grave | `FalloutNV.esm` |
-
-Fallout 3 (vanilla or Tale of Two Wastelands) has its place reserved after
-Mojave, for when its conversion exists.
+| Capital Wasteland | Fallout 3's `CG00` stage 0 — the birth in Vault 101 | `Fallout3.esm` (vanilla or Tale of Two Wastelands) |
 
 **The TES3 games are the odd ones out.** Every other game is started by
 setting a stage on its character-generation quest. Vanilla Morrowind and
@@ -157,6 +155,12 @@ the low 24 bits — the id *within that plugin's own file*, which is what
 | `NehrimMainQuestID` / `NehrimMainQuestStage` | `00000811` / `1` |
 | `ArktwendChargenStateID` | `006472DD` |
 | `FalloutNVChargenID` / `FalloutNVStartMarkerID` / `FalloutNVChargenStage` | `00102037` / `00103E6B` / `0` |
+| `Fallout3ChargenID` / `Fallout3StartMarkerID` / `Fallout3ChargenStage` / `Fallout3ProbeID` | `0001F388` / `00039562` / `0` / `00014E83` |
+
+Tale of Two Wastelands' `Fallout3.esm` masters `FalloutNV.esm`, and there
+`CG00` is a `FalloutNV.esm` record that `Fallout3.esm` overrides. The selector
+looks `CG00` up in `Fallout3.esm`, then in `FalloutNV.esm`, and detects Fallout 3
+by `CG01`, which `Fallout3.esm` owns in both copies.
 | `OblivionWristIronsID` / `OblivionShirtID` / `OblivionPantsID` / `OblivionShoesID` | `000BE335` / `00027319` / `00027318` / `0002731A` |
 | `MorrowindShirtID` / `MorrowindPantsID` / `MorrowindShoesID` | `007E3DE2` / `00A5FBF7` / `00C73369` |
 | `NehrimShirtID` / `NehrimPantsID` / `NehrimShoesID` | `0002ECAD` / `000229AB` / `0001C82B` |

@@ -916,6 +916,13 @@ below the view (headless New Vegas shows it at the bottom center, level).
 after the aim fills. After: `2hhaim` level, the left hand on the handle at
 the attack clips' place (27.2, −5.0, −15.7 in the weapon frame).
 
+The walk and turn clips a class borrows from the generic `locomotion/mt*.kf` (every first-person class but
+`1hp`: 7 classes, 10 clips each, in both games; third person, the turns of 7 FO3 and 3 FNV classes) have
+no class in their name, so `held_kf` found nothing for them and their Weapon bone fell back to the rest
+again: walking tipped the flamer 35° out of the left hand and below the view (live, Weapon's local rotation
+changed from the aim's the moment `2hhforward_1st` started). A borrowed clip now takes the held pose of the
+aim clips it is filled from; live, Weapon's local transform no longer moves when the player starts walking.
+
 **A declared reload letter need not exist for the class.** All 12 `2hh`
 handle weapons (minigun, flamer, gatling laser, plasma caster) declare
 `ReloadA`, but the authored `2hh` corpus runs `b`..`g` — there is no

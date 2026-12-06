@@ -189,6 +189,18 @@ class TestFirstPersonHands:
         b = (dw[d.index[rig['bone_map']['Bip01 L Hand']]] @ np.linalg.inv(dw[d.index['Weapon']]))[3, :3]
         assert np.linalg.norm(a - b) < 0.05, (a, b)
 
+    def test_borrowed_walk_holds_the_weapon_like_the_aim(self):
+        """A class walk borrowed from `mt` (no gun class in its name) holds the Weapon bone where its aim does,
+        not at the skeleton rest (the flamer tipped 35 degrees out of the left hand while walking)."""
+        from asset_convert.havok.gun_anim_falloutnv import clip_corpus, retarget_gun_clip
+        skel = os.path.join(FNV_FIRST, 'skeleton.nif')
+        corpus = clip_corpus(FNV_FIRST)
+        aim = retarget_gun_clip(corpus['2hhaim'], skel)[1]
+        walk = retarget_gun_clip(corpus['mtforward'], skel, fills=(corpus['2hhaim'],))[1]
+        held = [{t.bone: t for t in c.tracks}['Weapon'] for c in (aim, walk)]
+        assert np.allclose(held[0].rotations[0], held[1].rotations[0], atol=1e-4)
+        assert np.allclose(held[0].translations[0], held[1].translations[0], atol=1e-3)
+
     def test_iron_clip_fills_from_the_iron_aim_first(self):
         """An iron-sight fire clip is composed over the iron aim, then the
         hip aim; a hip aim is composed over nothing."""

@@ -272,6 +272,13 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
   (result 1); the camera switches.
 - Then `tfc` frees the camera where it stands, and `player.setpos x ...` / `player.setangle z ...` put the
   player in front of it, facing it. A first-person player stays invisible in front of a `tfc` camera.
+- <a id="invisible-items-are-setup"></a>🛑 **AN INVISIBLE WEAPON OR ARMOR PIECE ON THE INSTANCE:
+  CHECK THE SETUP BEFORE ANY DIAGNOSIS.** It has cost several sessions hours (Morrowind armor skin,
+  the thrown-knife cuirass, the Fat Man). **BUILD THE INSTANCE WITH THE PLUGINS THE USER'S GAME
+  LOADS** (read their `LegacyRuntime.log`: the FormIDs name the game). The user plays Fallout 3 and New
+  Vegas together, New Vegas's animations taking precedence, and each game must also work alone.
+  Measured: with both loaded, Fallout 3's Fat Man drew in first person; with Fallout 3 alone it was
+  invisible, with or without a camera switch after the equip. That is a real bug, not setup.
 - **Equip every item before `tfc`.** An item equipped while `tfc` is on never draws: the body it covers
   is hidden and the item itself is missing, so the actor shows a see-through hole where the clothing
   should be. Measured on hybrid Morrowind: `expensive_shirt_01_a` equipped under `tfc` was invisible

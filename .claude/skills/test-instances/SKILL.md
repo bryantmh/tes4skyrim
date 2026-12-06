@@ -21,6 +21,14 @@ untested fix. Quest-run rules live at the top of the worklogs
 ([mwscript_full_runs.md](../../../docs/audits/mwscript_full_runs.md),
 [oblivion_quest_runs.md](../../../docs/audits/oblivion_quest_runs.md)).
 
+## 🛑 INVISIBLE WEAPONS OR ARMOR ON THE INSTANCE = YOUR SETUP IS WRONG, NOT A BUG
+
+**BUILD THE INSTANCE WITH THE SAME PLUGINS AS THE USER'S GAME.** The user plays Fallout 3 and New
+Vegas together (New Vegas's animations take precedence), but **EACH GAME MUST ALSO WORK ALONE**, so an
+item invisible with one game loaded is a real bug, not a setup error. **CHECK THE SETUP FIRST:**
+which plugins the user's game loads (their `LegacyRuntime.log` and the FormIDs in it), and never equip
+under `tfc`. See [headless_testing.md](../../../docs/commentary/headless_testing.md#invisible-items-are-setup).
+
 ## Commands
 
 🛑 **Check out an instance first; never use one you have not checked out.**

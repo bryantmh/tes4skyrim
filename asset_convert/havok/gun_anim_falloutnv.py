@@ -274,9 +274,9 @@ def retarget_gun_clip(kf_path: str, skeleton_nif: str, fps: float = 30.0,
     """(source clip, retargeted clip, motion, annotations, events) for one .kf.
 
     Hit keys are the FIRE frame of a gun clip, not a melee damage window:
-    they reach the graph as arrowRelease triggers, never as HitFrame. The
-    accum bone keeps its authored facing; bones the clip leaves out take
-    frame 0 of the first `fills` kf that has them, else (weapon) `held_kf`.
+    they reach the graph as arrowRelease triggers, never as HitFrame. Bones
+    the clip leaves out take frame 0 of the first `fills` kf that has them,
+    else (weapon) `held_kf` of the clip or, for a borrowed `mt` clip, its fills.
     `pose` keeps only the first frame, looping; `grip` (a hand-grip kf) holds
     the fingers where it outranks the clip.
     See: docs/commentary/asset_convert_falloutnv.md#accum-root-identity
@@ -287,7 +287,7 @@ def retarget_gun_clip(kf_path: str, skeleton_nif: str, fps: float = 30.0,
         clip, motion = first_frame_pose(clip, fps), None
     for kf in fills:
         fill_missing_tracks(clip, decode_clip(kf, fps)[0])
-    held = held_kf(kf_path)
+    held = next((h for h in map(held_kf, (kf_path, *fills)) if h), None)
     if held:
         fill_missing_tracks(clip, decode_clip(held, fps)[0], -1, VERBATIM_BONES)
     if grip:

@@ -65,9 +65,14 @@ Int Property FalloutNVChargenStage  = 0          Auto
 ;            moves the parents and Doctor Li to their marks, sets itself to
 ;            stage 5 (the birth) and moves the player to CG00PlayerStartMarker
 ;            00039562.
+; Tale of Two Wastelands ships its own Fallout3.esm with FalloutNV.esm as a
+; master, and there CG00 belongs to FalloutNV.esm (Fallout3.esm only overrides
+; it), so the quest is looked up in Fallout3.esm, then FalloutNV.esm. The probe
+; is CG01 (Baby Steps), a quest Fallout3.esm owns in both copies.
 Int Property Fallout3ChargenID     = 0x0001F388 Auto
 Int Property Fallout3StartMarkerID = 0x00039562 Auto
 Int Property Fallout3ChargenStage  = 0          Auto
+Int Property Fallout3ProbeID       = 0x00014E83 Auto
 
 ; Vanilla Morrowind has NO chargen quest and NO start marker to move to: the
 ; opening is object scripts, set running by the TES3 global CharGenState. The
@@ -350,7 +355,7 @@ Function DetectInstalledGames()
   SetGate(HasFalloutNV, \
           IsPluginPresent(FalloutNVPlugin, FalloutNVChargenID), 32)
   SetGate(HasFallout3, \
-          IsPluginPresent(Fallout3Plugin, Fallout3ChargenID), 64)
+          IsPluginPresent(Fallout3Plugin, Fallout3ProbeID), 64)
 
   ; A menu that never appeared, or appeared with the wrong buttons, is ALWAYS
   ; this pass: gameCount 1 means nothing was detected.
@@ -464,6 +469,9 @@ EndFunction
 
 Bool Function BeginFallout3()
   Quest chargen = GetQuestFrom(Fallout3ChargenID, Fallout3Plugin)
+  If chargen == None
+    chargen = GetQuestFrom(Fallout3ChargenID, FalloutNVPlugin)
+  EndIf
   If chargen == None
     Return false
   EndIf

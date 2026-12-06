@@ -205,7 +205,13 @@ The button index IS the game id, in the order Skyrim, Cyrodiil, Vvardenfell
 Capital Wasteland. Fallout 3 (7) begins like New Vegas: `CG00` (`0001F388`)
 stage 0 is its whole opening, which moves the parents and Doctor Li into
 place, sets stage 5 (the birth) and moves the player to `CG00PlayerStartMarker`
-(`00039562`); Doctor Li's gene projection later shows its own race menu. Saves
+(`00039562`); Doctor Li's gene projection later shows its own race menu.
+Tale of Two Wastelands' `Fallout3.esm` (6 masters, `FalloutNV.esm` first) owns
+the start marker (`06039562`) but not `CG00`: that is FalloutNV.esm's
+`0001F388`, which FalloutNV.esm also carries in plain New Vegas. So the
+selector looks `CG00` up in `Fallout3.esm`, then `FalloutNV.esm`, and detects
+Fallout 3 by `CG01` (`00014E83`), which `Fallout3.esm` owns in both copies; the
+`CG00` probe would hide the button under TTW. Saves
 from the first numbering (Oblivion 1,
 Morroblivion 2, Nehrim 3, FalloutNV 4, Morrowind 5, Arktwend 6) store
 `ChosenGame` under it; `IdVersion` defaults to 0 on those saves and
