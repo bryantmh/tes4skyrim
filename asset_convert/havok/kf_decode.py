@@ -28,8 +28,6 @@ from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from pyffi.formats.nif import NifFormat
 
-from asset_convert.collision.collision_falloutnv import FALLOUT_USER_VERSION_2
-
 SENTINEL = -3.0e38          # NIF "no static value" marker (-FLT_MAX)
 SPLINE_DEGREE = 3
 DEFAULT_FPS = 30.0
@@ -209,9 +207,8 @@ def _lerp_channel(key_times: np.ndarray, key_vals: np.ndarray,
     return out
 
 
-def _sample_transform_data(interp, times: np.ndarray, fallout: bool = False):
-    """Sample a NiTransformInterpolator's NiTransformData at the given times; `fallout` reads XYZ Euler keys
-    the way FO3/FNV's Gamebryo does (`euler_xyz_to_quat`).
+def _sample_transform_data(interp, times: np.ndarray):
+    """Sample a NiTransformInterpolator's NiTransformData at the given times.
 
     Keys are interpolated linearly (quadratic tangents ignored — negligible at
     30 fps sampling density). Quaternions use lerp+normalize with hemisphere
@@ -221,7 +218,7 @@ def _sample_transform_data(interp, times: np.ndarray, fallout: bool = False):
     trans = rots = scales = None
 
     if td is not None:
-        rots = sample_key_rotations(td, times, fallout)
+        rots = sample_key_rotations(td, times)
 
         if td.translations.num_keys > 0:
             kt = np.array([k.time for k in td.translations.keys], dtype=np.float64)
@@ -255,15 +252,12 @@ def _sample_transform_data(interp, times: np.ndarray, fallout: bool = False):
     return trans, rots, scales
 
 
-def sample_key_rotations(td, times: np.ndarray, fallout: bool):
+def sample_key_rotations(td, times: np.ndarray):
     """A NiTransformData's rotation keys sampled at `times` (w,x,y,z rows), or None without keys."""
     if td.rotation_type == 4:
         axes = [np.interp(times, [k.time for k in g.keys], [k.value for k in g.keys]) if g.num_keys
                 else np.zeros(len(times)) for g in td.xyz_rotations]
-        rots = euler_xyz_to_quat(*axes)
-        if not fallout:
-            rots[:, 1:] *= -1.0
-        return rots
+        return euler_xyz_to_quat(*axes)
     if td.num_rotation_keys == 0:
         return None
     kt = np.array([k.time for k in td.quaternion_keys], dtype=np.float64)
@@ -390,8 +384,8 @@ def _matrix_to_quat(m: np.ndarray) -> np.ndarray:
 
 
 def euler_xyz_to_quat(rx, ry, rz) -> np.ndarray:
-    """Vectorized XYZ Euler keys → quaternion (w,x,y,z) as Gamebryo builds it: `NiMatrix3::FromEulerAnglesXYZ`
-    (X·Y·Z, each axis matrix the transpose of the right-handed one) then `NiQuaternion::FromRotationMatrix`.
+    """Vectorized XYZ Euler keys → quaternion (w,x,y,z) as Gamebryo's Euler key interpolation builds it
+    (`NiQuaternion::FromAngleAxesXYZ`, FNV decomp `@fnv 0x00a29b10`).
 
     See: docs/commentary/asset_convert_falloutnv.md#euler-keys
     """
@@ -400,9 +394,9 @@ def euler_xyz_to_quat(rx, ry, rz) -> np.ndarray:
     cy, sy = np.cos(hy), np.sin(hy)
     cz, sz = np.cos(hz), np.sin(hz)
     w = cx * cy * cz + sx * sy * sz
-    x = cx * sy * sz - sx * cy * cz
-    y = -(cx * sy * cz + sx * cy * sz)
-    z = sx * sy * cz - cx * cy * sz
+    x = sx * cy * cz - cx * sy * sz
+    y = cx * sy * cz + sx * cy * sz
+    z = cx * cy * sz - sx * sy * cz
     return np.stack([w, x, y, z], axis=1)
 
 
@@ -498,25 +492,20 @@ def decode_kf(kf_path: str, fps: float = DEFAULT_FPS) -> list:
     for root in data.roots:
         if not isinstance(root, NifFormat.NiControllerSequence):
             continue
-        clips.append(_decode_sequence(root, fps, is_fallout_nif(data)))
+        clips.append(_decode_sequence(root, fps))
     return clips
-
-
-def is_fallout_nif(data) -> bool:
-    """True when NIF/KF `data` was authored for FO3/FNV (its Bethesda stream version)."""
-    return int(getattr(data, 'user_version_2', 0)) == FALLOUT_USER_VERSION_2
 
 
 def decode_sequences(data, fps: float = DEFAULT_FPS) -> list:
     """Decode every NiControllerSequence of already-read NIF data, one
     DecodedClip each: a .kf's roots, or the sequences a NIF embeds under its
     NiControllerManager (an animated door's Open and Close, a lamp's Idle)."""
-    return [_decode_sequence(block, fps, is_fallout_nif(data)) for block in data.blocks
+    return [_decode_sequence(block, fps) for block in data.blocks
             if isinstance(block, NifFormat.NiControllerSequence)]
 
 
-def _decode_sequence(seq, fps: float, fallout: bool = False) -> DecodedClip:
-    """One sequence as a DecodedClip sampled at `fps`; `fallout` as in `_sample_transform_data`."""
+def _decode_sequence(seq, fps: float) -> DecodedClip:
+    """One sequence as a DecodedClip sampled at `fps`."""
     start = float(seq.start_time)
     stop = float(seq.stop_time)
     duration = max(stop - start, 0.0)
@@ -539,11 +528,11 @@ def _decode_sequence(seq, fps: float, fallout: bool = False) -> DecodedClip:
                                    bytes(tk.value).decode('latin-1')))
 
     for cb in seq.controlled_blocks:
-        _decode_block(clip, cb, times, fallout)
+        _decode_block(clip, cb, times)
     return clip
 
 
-def _decode_block(clip: DecodedClip, cb, times: np.ndarray, fallout: bool) -> None:
+def _decode_block(clip: DecodedClip, cb, times: np.ndarray) -> None:
     """Add one controlled block to `clip`: a bone track, a visibility curve, or a skipped-block note."""
     bone = controlled_block_target(cb)
     interp = cb.interpolator if bone else None
@@ -553,7 +542,7 @@ def _decode_block(clip: DecodedClip, cb, times: np.ndarray, fallout: bool) -> No
     if isinstance(interp, NifFormat.NiBoolInterpolator) and _controlled_block_ctrl_type(cb) == 'NiVisController':
         _decode_vis(clip, bone, interp, times)
         return
-    channels = _transform_channels(interp, times, fallout)
+    channels = _transform_channels(interp, times)
     if channels is None:
         clip.skipped_blocks.append((bone, type(interp).__name__))
         return
@@ -565,7 +554,7 @@ def _decode_block(clip: DecodedClip, cb, times: np.ndarray, fallout: bool) -> No
                                  priority=getattr(cb, 'priority', 0)))
 
 
-def _transform_channels(interp, times: np.ndarray, fallout: bool):
+def _transform_channels(interp, times: np.ndarray):
     """(translations, rotations, scales) a transform interpolator samples to, or None for any other kind.
 
     Float and bool channels (blend controllers, morph weights, alpha, emitters) have no Havok clip channel.
@@ -576,7 +565,7 @@ def _transform_channels(interp, times: np.ndarray, fallout: bool):
             return _static_bspline_pose(interp, times)
         return _sample_bspline(interp, times)
     if isinstance(interp, NifFormat.NiTransformInterpolator):
-        return _sample_transform_data(interp, times, fallout)
+        return _sample_transform_data(interp, times)
     if isinstance(interp, NifFormat.NiPathInterpolator):
         return (*_sample_path(interp, times), None)
     return None

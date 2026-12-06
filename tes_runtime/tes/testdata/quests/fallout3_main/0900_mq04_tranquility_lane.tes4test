@@ -17,45 +17,45 @@ wait 60
 bye if open
 end
 
-# PARKED (open bug, docs/audits/fallout_quest_runs.md "Betty and Timmy take no conversation"): neither Betty nor
-# Timmy can be talked to (r44, r45, probes p2-p11), so the task route waits; MQ04 goes on by the failsafe route below.
 # Betty (BettyRef 00025098, the playground) wants a game: "And you are...?" -> "A game? Okay, I guess..." ->
 # "What kind of a game is this?" (Task1 1, 15). Timmy (TimmyNeusbaumRef 00025094): "Hey, I heard your parents are
 # getting a divorce because of you." -> "Sorry, Timmy." (20). Betty again: "How do I get out of here?" -> "What else
-# do I have to do?" (25).
-#   case mq04_betty_game
-#   bye if open
-#   player.moveto BettyRef
-#   wait 60
-#   talk BettyRef
-#   ask And you are...?
-#   ask A game? Okay, I guess
-#   ask What kind of a game is this?
-#   until 600 GetStage MQ04 >= 15
-#   bye if open
-#   end
+# do I have to do?" (25). The player walks up to each (`approach`); a `moveto` onto Betty put the player inside the
+# playground slide. Both refused every conversation while Tranquility Lane was flooded (fo3 r44, r45): see
+# docs/commentary/tes5_import_world.md#cell-water-default.
+case mq04_betty_game
+bye if open
+approach 00025098
+wait 60
+talk BettyRef
+ask And you are...?
+ask A game? Okay, I guess
+ask What kind of a game is this?
+until 600 GetStage MQ04 >= 15
+bye if open
+end
 
-#   case mq04_timmy
-#   bye if open
-#   player.moveto TimmyNeusbaumRef
-#   wait 60
-#   talk TimmyNeusbaumRef
-#   ask Hey, I heard your parents are getting a divorce
-#   ask Sorry, Timmy.
-#   until 600 GetStage MQ04 >= 20
-#   bye if open
-#   end
+case mq04_timmy
+bye if open
+approach 00025094
+wait 60
+talk TimmyNeusbaumRef
+ask Hey, I heard your parents are getting a divorce
+ask Sorry, Timmy.
+until 600 GetStage MQ04 >= 20
+bye if open
+end
 
-#   case mq04_betty_rockwells
-#   bye if open
-#   player.moveto BettyRef
-#   wait 60
-#   talk BettyRef
-#   ask How do I get out of here?
-#   ask What else do I have to do?
-#   until 600 GetStage MQ04 >= 25
-#   bye if open
-#   end
+case mq04_betty_rockwells
+bye if open
+approach 00025098
+wait 60
+talk BettyRef
+ask How do I get out of here?
+ask What else do I have to do?
+until 600 GetStage MQ04 >= 25
+bye if open
+end
 
 # The failsafe. Old Lady Dithers (OldLadyDithersRef 0002508F) knows the way out: "What are you talking about?"
 # (0002916F) -> "What Failsafe?" (0002E394: MQ04.DithersInfo 1, "It's in the abandoned house").
@@ -67,6 +67,8 @@ talk OldLadyDithersRef
 ask What are you talking about?
 ask What Failsafe?
 hear 600 OldLadyDithersRef abandoned house
+# After Betty's tasks (25) her talk ends on two replies; the player takes the way out.
+ask Just leave me alone. I'm busy.
 bye if open
 end
 

@@ -15,7 +15,7 @@ import struct
 from collections import Counter
 from dataclasses import dataclass, field
 
-from ..base.conditions import CTDA_OR, FUNC_GET_IS_ID, required_speaker_ids
+from ..base.conditions import CTDA_OR, FUNC_GET_IS_ID, FUNC_GET_IS_REFERENCE, required_speaker_ids
 from ..base.tes5_reader import subrecords
 from ..base.text_reader import PLAYER_REF_FID, get_formid, get_int, get_str, remap_formid
 from ..base.writer import pack_formid_subrecord, pack_group, pack_subrecord
@@ -199,33 +199,44 @@ def _on_count(lines: list, count, again: bool) -> tuple:
 def _walk(index: dict, start: int, roles: tuple, counted: bool = False) -> list:
     """[(DIAL rec, role, [INFO recs], previous DIAL FormID, counter key part)] of the chain from `start`; [] if it branches or loops.
 
-    A step keeps the lines linked from the previous topic when it has any (GECK: a Goodbye info names the
-    topic it follows in Link From), else every line its speaker may say. `counted`: a topic that links
-    to itself steps a quest-variable counter, for a chain the plain walk cannot close.
+    A step keeps the lines linked from the previous topic when it has any, else every line its speaker
+    may say. `counted`: a topic that links to itself steps a quest-variable counter; a counted step with
+    no next topic restarts the topic from the speaker, as the still-current package does.
     See: docs/commentary/tes5_import_dialogue.md#counted-loops
+    See: docs/commentary/tes5_import_dialogue.md#conversation-runner
     """
-    steps, topic, role, prev, count = [], start, SPEAKER, None, None
+    steps, topic, role, prev, count, restart = [], start, SPEAKER, None, None, False
     while topic in index['dials'] and len(steps) < _MAX_STEPS:
         lines = [i for i in index['lines'].get(topic, []) if _speaks(i, roles[role]) and _follows(i, prev)]
-        lines = [i for i in lines if prev in _links(i, 'LinkFrom')] or lines
         if counted and any(topic in _links(i, 'Choice') for i in lines):
             count, lines = _on_count(lines, count, topic == prev)
+            lines = [i for i in lines if _counter(i)] if restart else lines
+        lines = [i for i in lines if prev in _links(i, 'LinkFrom')] or lines
         if not lines:
             break
         steps.append((index['dials'][topic], role, lines, prev or 0, f'|{count[2]}' if count else ''))
         nexts = list(dict.fromkeys(c for i in lines for c in _links(i, 'Choice')))
         if len(nexts) > 1:
             return []
-        if not all(get_int(i, 'DATA.NextSpeaker') == _NEXT_SELF for i in lines):
+        restart = bool(count) and not nexts
+        if restart:
+            nexts, role = [topic], SPEAKER
+        elif not all(get_int(i, 'DATA.NextSpeaker') == _NEXT_SELF for i in lines):
             role = TARGET - role
         prev, topic = topic, (nexts[0] if nexts else 0)
     return steps if len(steps) < _MAX_STEPS else []
 
 
 def _cast(rec: dict, pack_fid: int, plan):
-    """(quest, speaker ref) of a quest package with one runner whose target gets an alias; else None."""
+    """(quest, speaker ref) of a quest package with one runner whose target gets an alias; else None.
+
+    The package's own `GetIsReference` test picks the runner among a base's placements.
+    See: docs/commentary/tes5_import_dialogue.md#conversation-runner
+    """
     quest = plan.owner_quest.get(pack_fid)
-    runners = [ref for ref, packs in plan.quest_packages.get(quest, {}).items() if pack_fid in packs]
+    named = {remap_formid(r) for r in required_speaker_ids(rec, func=FUNC_GET_IS_REFERENCE) or ()}
+    runners = [ref for ref, packs in plan.quest_packages.get(quest, {}).items()
+               if pack_fid in packs and (not named or ref in named)]
     needed = plan.needed_aliases.get(quest, set())
     if quest is None or len(runners) != 1 or not {runners[0], get_formid(rec, 'PTDT.Target')} <= needed:
         return None

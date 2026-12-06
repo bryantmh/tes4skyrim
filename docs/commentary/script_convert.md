@@ -7511,3 +7511,23 @@ own object script has an OnActivate block opens its menu when that script calls 
 Such a terminal is blocked by its script and shows no menu here (Fallout 3's
 `CG04Vault101DoorTerminal`, dark until a stage the shipped game never sets, is one; the escape
 does not use it).
+
+## <a id="package-type-tests"></a>`GetCurrentAIPackage <type>` and conversations
+
+**Code:** `script_convert/package_tests.py`.
+
+The source returns the type of the actor's running package (`== 6`: Travel);
+Papyrus returns only the package, so the test expands over the actor's own
+packages of that type. The source's value is the runtime package object's
+(FNV decomp `Script_GetCurrentAIPackageConditionFunction`, 0x005a0b60, maps it
+onto the PTYPE enum), and a conversation gives both its speaker and its
+listener a `DialoguePackage` (`dialoguepackage.cpp`: target, speaker and
+listener). So an actor in a conversation is not running its Travel package.
+FO3's MQ05 depends on it: `ColonelAutumnScript` starts Dad's death timer once
+the interrogation has counted to 15 and `MQDadRef.GetCurrentAIPackage != 6`,
+while Dad's only other valid package, `MQ05Stage75DadHoldatMarker`, is a
+Travel package. Converted, Dad stayed on that package through the scene and
+the timer never started (fo3 r68: all 15 lines played, AutumnTrigger stuck at
+5). An actor in a scene now runs no package of its own: `!= <type>` passes and
+`== <type>` fails while `GetCurrentScene()` is set, and type 15 (Dialogue) is
+the other way round.

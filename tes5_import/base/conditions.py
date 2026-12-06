@@ -47,6 +47,7 @@ CTDA_USE_GLOBAL = 0x04    # comparison value is a GLOB FormID, not a float
 
 # --- Dialogue-critical function indices (identical in both games) --------------
 FUNC_GET_IS_ID = 72            # GetIsID(ref)
+FUNC_GET_IS_REFERENCE = 136
 FUNC_GET_RANDOM_PERCENT = 77   # GetRandomPercent(), 0-99: a constant when compared with 0
 _SOURCE_PLAYER_NPC = 0x00000007  #: the source's Player NPC_, the base of every target-run "is the player" test
 
@@ -1111,10 +1112,10 @@ def needs_origin_gate(rec: dict, own_index: int = 0) -> bool:
                    for clause in _or_clauses(_condition_tests(rec)))
 
 
-def required_speaker_ids(rec: dict, on_target: bool = False) -> 'set | None':
-    """Raw FormIDs the record's all-GetIsID OR chains leave able to speak (or, on_target, be spoken to); None: any."""
+def required_speaker_ids(rec: dict, on_target: bool = False, func: int = FUNC_GET_IS_ID) -> 'set | None':
+    """Raw FormIDs the record's all-`func` (GetIsID) OR chains leave able to speak (or, on_target, be spoken to); None: any."""
     chains = [{t[4] for t in clause} for clause in _or_clauses(_condition_tests(rec))
-              if all(t[0] == FUNC_GET_IS_ID and t[3] == on_target and _asserts_membership(t[1], t[2])
+              if all(t[0] == func and t[3] == on_target and _asserts_membership(t[1], t[2])
                      for t in clause)]
     return set.intersection(*chains) if chains else None
 

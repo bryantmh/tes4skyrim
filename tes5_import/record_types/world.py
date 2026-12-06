@@ -54,6 +54,9 @@ _TES4_DEFAULT_LAND_HEIGHT = -2048.0
 #: TES4 sea level: the default water plane for any worldspace with no DNAM.
 _TES4_DEFAULT_WATER_HEIGHT = 0.0
 
+#: Read for a cell height that is no height (get_float maps FLT_MAX here): outside build_cell_xclw's range.
+_NO_WATER_HEIGHT = -2e9
+
 #: XACT Use Default | Open | Open by Default: all 354 vanilla ONAM refs write it.
 _REFR_ACTION_OPEN_BY_DEFAULT = 0x0D
 
@@ -482,15 +485,15 @@ def build_cell_xcll(rec: dict):
 def build_cell_xclw(rec: dict):
     """TES5 XCLW payload from a TES4 CELL record, or None to omit.
 
-    TES4 stores -2147483648.0 as "use worldspace default"; writing that
-    through as a literal TES5 height puts the cell's water at -2e9 (i.e.
-    nowhere).  Omit it so the engine falls back to the worldspace default
+    TES4 stores -2147483648.0 and FO3/FNV FLT_MAX as "use worldspace default";
+    either is omitted so the engine falls back to the worldspace default
     water height (WRLD DNAM).  Shared with the override path.
+    See: docs/commentary/tes5_import_world.md#cell-water-default
     """
     wh = get_str(rec, 'XCLW.WaterHeight')
     if not wh:
         return None
-    whf = get_float(rec, 'XCLW.WaterHeight')
+    whf = get_float(rec, 'XCLW.WaterHeight', _NO_WATER_HEIGHT)
     if not (-1e9 < whf < 1e9):
         return None
     return struct.pack('<f', whf)

@@ -6,6 +6,11 @@ Fallout 3 through leaving Vault 101 (CG00 birth .. CG04 Escape!), New Vegas thro
 When a case meets a conversion bug, look first at how the ThyMrMan fork (`ThyMrMan/tes4skyrim`, branch `standalone`)
 fixed it; port the fix when it is a good decision, else write our own.
 
+## Case rules for Fallout
+- USER (12-05): a Fallout case MAY teleport the player with a follower along (`moveto` / placement instead of one
+  `walk`). The "never move with a follower" rule exists to test generated navmesh; Fallout's navmesh is authored,
+  not generated, so the walk proves nothing about our conversion.
+
 ## Launch
 - New Vegas: `test_instance build --mod FalloutNV.esm --mod TESGameSelect`, then `questtest --cases
   tes_runtime/tes/testdata/quests/falloutnv_main --new-game 6 --fast --checkpoints --stop-on-fail` (button = game id:
@@ -103,6 +108,16 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 | fo3 r46-r49 (12-05) | MQ04 failsafe route | 1, 0, 0, 0 | 🟢 mq04_dithers PASS. CASES: the failsafe objects are not persistent (`coc TLAbandonedHouse` first); the "terminal enabled" box is clicked by the harness itself; the documentation note fills the screen, so the player logs out and in. Stop: "Initiate" ran the script-less row -> CONVERSION: terminal script variables (below) |
 | fo3 r50-r54 (12-05) | MQ04 failsafe onward, terminal-variable build | 2, 2, 1, 2, 1 | 🟢 mq04_failsafe (70), mq04_exit (Dad: "I came here to find you." .. "Okay, let's head for Rivet City."): **MQ04 COMPLETE**. mq05_rivet_city (Dad and Li's scene, 20), mq05_purity_arrival (25), mq05_clear_purity (bodyCount 14, 26), mq05_all_clear (27), mq05_where_to (30) PASS. CASE: the 14 Purity mutants are alive (the MQ03 case teleported past them), so the player clears them room by room (`kill` as the player's shots) |
 | fo3 r55 (12-05) | mq05_pumps | 0 | The pump runs (DoOnce 2) and its intercom's `Say(Greeting)` fires, but "Great work on the pumps" (0001E859) is never said -> CONVERSION, open item "Scripted Say(GREETING)" |
+| fo3 r56, r57 (12-05) | mq03_vault_112 on the object-graph build (runtime group change reverted; 186 graph meshes rebuilt) | 0, 2 | r56 never started: no mwtest_mq03_project_purity save (known). r57 from mq03_project_purity: project_purity, vault_112 PASS -- the pod opens on the graph's own `TES4IsAnimPlayingBackward`, 0 Papyrus errors (temp/fo3_mq/shots/pod_graph_after_r57.png). That shot showed the player SWIMMING in Tranquility Lane (USER spotted it) |
+| fo3 r58 (12-05) | mq04_enter .. mq04_betty_rockwells, water-fix import (6,823 CELLs change, 0 FormIDs moved / added / removed) | **4** | CAUSE of "Betty and Timmy take no conversation": Tranquility Lane was flooded -- player and Betty `IsSwimming` 1 (before: temp/fo3_mq/shots/betty_full2.png, pod_graph_after_r57.png). FO3 FLT_MAX "default" cell water was written as z 0 (fix below). After: IsSwimming 0, Betty's game (15), Timmy cries (20), the Rockwells (25) (temp/fo3_mq/shots/betty_after_water_r58.png). CASE: the parked cases run, `approach` instead of `moveto` onto Betty |
+| fo3 r59-r61 (12-05) | mq04_dithers .. mq05_where_to (water-fix build) | 1; 6; 2 | r59: CASE -- after Betty's tasks Dithers' talk ends on two replies ("Where did you say the Failsafe was?" / "Just leave me alone. I'm busy.", temp/fo3_mq/shots/r59_failsafe_fail.png), so the case takes the way out. r60: dithers, failsafe, exit (**MQ04 COMPLETE by the Betty route**), rivet_city, purity_arrival, clear_purity PASS; then GAME HUNG at `player.moveto MQ05ScientistExteriorWaitMarker` (open below). r61 replay from clear_purity: all_clear, where_to PASS (30) |
+| fo3 r62-r64 (12-05) | mq05_all_clear .. on the scripted-greeting build | 3+1; 0; 3+1 | ðŸŸ¢ mq05_pumps PASS: the pump intercom says "Great work on the pumps" (40) -- the scripted Say(GREETING) fix (below). CASE: Dad's Say Once karma greeting ("I know there's a lot going on", karma >= 250) comes first, answered. HARNESS (r63): the radiation notice (+155 rads from the pump room's water, as in FO3) held the game while `talk` waited, which never dismissed a notice; `talk` now waits on a one-button notice like the other world steps (test_runner.cpp `WaitsOnMenu`). r64: fuses (50), fusebox (60), mainframe (65) PASS. Stop mq05_intercom: activating MQ05Intercom1 opened its menu with no greeting -- CONVERSION: activator greetings (below), measured on the kept game |
+| fo3 r65 (12-05) | mq05_intercom onward, activator-gate import | 2 | 🟢 intercom (70), intake (75) PASS (temp/fo3_mq/shots/r65_mq05_75.png) |
+| fo3 r66-r68 (12-05) | mq05_autumn | 0 | CONVERSION x3 (below): Autumn said his two opening lines and Dad never answered (the interrogation was planned "no cast": ColonelAutumn is placed twice); then the talk stopped after Dad's Goodbye-flagged line at ConvVar 10; then all 15 lines played and AutumnTrigger stayed 5 (Dad "Travel"-busy, `GetCurrentAIPackage != 6`) |
+| fo3 r69-r71 (12-05) | mq05_autumn | 0, 0, **1** | Dad dies (AutumnTrigger 7). CASE: Li's force greet needs to see the player, who watches behind the control-room glass (GetDetected -8) -> the player goes down to her (temp/fo3_mq/shots/r70_li_greets.png). Also PLD2 trigger import (below). mq05_autumn PASS |
+| fo3 r72-r75 (12-05) | mq05_taft_start | 0, 0, -, **1** | CASES: Li escorts the player at 80 (MQ05Stage80LiEscortPlayerToTunnel), so the case follows her and uses each door after her; her last line's choices hold the talk -> "Let's get moving. Follow me." HARNESS (r73, a 30-minute hang): `approach` of a trigger whose force greet opened a conversation with "someone else" pressed Goodbye forever against a line's choices -> the walk's own conversation ends the step; otherwise Goodbye is retried kHeldTicks and fails (test_runner.cpp `Approached`). taft_start PASS (85) |
+| fo3 r76-r80 (12-05) | mq05_garza, mq05_citadel | 0, 0, 0, 0, **2** | CASES: a walk through Garza's wall phantom stalls in debris at x 9120 -> the player is placed in the wall; the greeting offers the lines' PROMPTS ("Why would we stop now?"), not the topic names. Theory DROPPED (one round, measured wrong): Li's first Garza talk ended in her GOODBYE "The Citadel is our only chance now" -- read as GarzaScript's `DoctorLiRef.EvaluatePackage` restarting her force greet; a polyfill deferral was built and reverted after console `evp` on her open conversation changed nothing. Real cause: the case's second `player.moveto MQ05GarzaMark` landed at the Goodbye's tick and took the player out of the talk -> the player stays in the wall. **MQ05 COMPLETE (200, MQ06 5)**: temp/fo3_mq/shots/r80_mq05_200.png |
+| fo3 r81-r85 (12-05) | MQ05 regression on the final build (mq05_rivet_city ..) | 3; 0; 3; 0; 11 | CASE (r81): Zimmer's MS08GreetPlayer now triggers within its PLD2 radius (1000) and his pitch opened in the lab after Dad's talk, holding the next case's `bye`; in r82 he was busy bugging the scientists instead (a race), so the case leaves the lab at once after 20. r83, r84: GAME HUNG at the Project Purity load (open item below); r85 from mq05_all_clear: all_clear .. garza PASS (11 cases: pumps, fuses, fuse box, mainframe, intercom, intake, Autumn, Taft, Garza), then GAME HUNG at the Citadel load. With r80, every MQ05 case has passed on the final build; the Wasteland-load hang is open |
 
 ## Conversion fixes (this worklog's)
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the
@@ -224,20 +239,44 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 - **`IsAnimPlaying <group>` asks only that group** (own): the converter dropped Fallout's group argument, so a mesh
   with a looping Idle always read as playing and Vault 112's pod never opened
   ([tes_runtime_anim.md](../commentary/tes_runtime_anim.md#named-group)). FO3 60 calls / 44 scripts, FNV 52 / 20,
-  Oblivion and Nehrim 0. Confirmed fo3 r37.
+  Oblivion and Nehrim 0. r37 confirmed it with the group answered in TESRuntime; USER (12-05): wrong layer, no
+  runtime for this. Now each object graph declares `TES4IsAnimPlaying<sequence>` (BSIsActiveModifier) and the
+  engine answers it ([object graphs](../commentary/asset_convert_animation.md#is-anim-playing-variables)); the
+  runtime change is reverted. FO3: 186 graph meshes rebuilt.
+- **FO3/FNV "default" cell water** (own): a CELL's FLT_MAX XCLW (= the worldspace's DNAM water, FNV 0x005471e0)
+  was read through `get_float`, which maps FLT_MAX to 0.0, so the water sat at z 0: Tranquility Lane flooded 2,000
+  deep (Betty / Timmy took no conversation, everyone swam) and the Wasteland lost its 10,500 river level
+  ([tes5_import_world.md](../commentary/tes5_import_world.md#cell-water-default)). FO3 6,823 cells, FNV 29,680,
+  Oblivion and Nehrim 0. The p1-p11 engine probes (can-talk, submerged check, bit 31) were the wrong path: the
+  submerged probe read 0 while the actors swam. Confirmed fo3 r58.
+- **A script's `Say Greeting` says its speaker's quest's greeting** (own): it bound the source GREETING topic, ONE
+  quest's share after the per-quest split, and the lines' talked-to gate refused a scripted Say; now
+  `TES4Greeting_<Quest>` (rebound after Phase 5) through `TES4Polyfill.SayGreeting`, which holds
+  `TES4ScriptedGreeting` at 1 while the line is picked
+  ([tes5_import_dialogue.md](../commentary/tes5_import_dialogue.md#scripted-greetings)). FO3 4 rebinds / 84 INFOs /
+  +1 GLOB, FNV 25 rebinds, Oblivion 4, Nehrim 4; 0 FormIDs moved. Confirmed fo3 r62-r64 (pumps, fuse box,
+  mainframe intercoms). A line only talking activators say has no talked-to gate (same section).
 - **Terminal and talking-activator refs resolve their script variables** (own): TERM and TACT were missing from
   the scriptable base types, so `GetScriptVariable` on such a ref lost its variable name and read 0
   ([tes_runtime_terminals.md](../commentary/tes_runtime_terminals.md#sidecar)).
+- **A package's GetIsReference test names its conversation runner** (own): a base placed twice (ColonelAutumn) was
+  "no cast", so MQ05's interrogation had no scene
+  ([tes5_import_dialogue.md](../commentary/tes5_import_dialogue.md#conversation-runner)). FO3 +2 scenes, 0 FormIDs
+  moved. Confirmed fo3 r67.
+- **A counted conversation goes on past a Goodbye line** (own): the still-current package reopens its topic, so a
+  counted step with no next topic restarts it from the speaker (same section). FO3: only MQ05's two interrogation
+  scenes change (+4 steps each, guard ConvVar < 15). Confirmed fo3 r68.
+- **`GetCurrentAIPackage <type>` while in a scene** (own): the source gives both people in a conversation a Dialogue
+  package, so an actor in a scene runs no package of its own
+  ([script_convert.md](../commentary/script_convert.md#package-type-tests)). MQ05's death timer waited on Dad's
+  Travel hold. Confirmed fo3 r69 (AutumnTrigger 7, Dad dies). Blast radius (every site read; each changes only
+  while the actor is in a scene): FO3 11 sites / 3 scripts (Autumn, Forty, Bannon), Oblivion 9 / 5, Nehrim 8 / 6,
+  FNV 9 / 8 (VMS18 white gloves, Vault 21 beds, VMS49 Max). All four plugins' scripts rebuilt and compile.
+- **A Dialogue package's PLD2 is its trigger location** (own)
+  ([tes5_import_package.md](../commentary/tes5_import_package.md#placed-player-conversation)). FO3 96 PACKs change.
+  NOT separately proven in game: Li's MQ05 greeting also needed the player in her sight (r70).
 
 ## Open
-- 🛑 **Scripted `Say(GREETING)` finds no line** (fo3 r55, MQ05's intercoms). The scripts' `GREETING` property is bound
-  to the source topic's FormID (010000C8), which after the per-quest split is one quest's share (GREETING_010A0C29,
-  5 lines); Skyrim's Say picks only within that topic, so MQ05's intercom greetings (topic 01C4C980) are never
-  candidates. Fallout's `Say Greeting` searches every quest's greetings for the speaker. The hello gate
-  (`IsInDialogueWithPlayer == 1` on GREETING lines) would block a scripted Say as well. Callers: FO3 12 (MQ05
-  intercoms x3, MS01 Megaton kids x6, CG02 Andy, RR03 soldier, MS09 Ewers' door), FNV 12 (Lucky 38 elevators,
-  securitrons, VMS49, ...). Proposed (not built): bind each script's GREETING property to the greeting topic of
-  the quest that owns the speaker's lines, and give lines reached by a scripted Say a gate the Say passes.
 - FalloutNV.esm and Fallout3.esm lose topic-unlock globals with the Top-level topic fix (FNV 41, FO3 13, all
   `TES4Unlock_*`): those topics are now top-level and need no unlock. No FormID moves; the records are gone.
   Put to the user before shipping.
@@ -248,19 +287,32 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   (0002582F, three replies, which the exit hold keeps open). Fallout ends the conversation after a Goodbye line.
   Not diagnosed: how Skyrim treats a Goodbye line as a force greet's opening line.
 - Tranquility Lane: `SetPCYoung 1` / `player.AgeRace -1` (MQ04Script) leave the player adult-sized.
-- 🛑 **Betty and Timmy take no conversation** (fo3 r44, r45, probes p2-p11 from the mq04_enter save): the harness
-  `talk` and a console `activate player` open nothing and nothing is said; Dithers (same pool topic, same
-  condition shape, also a greeting with choices) talks from the same save, and so does Harkness. Betty's greeting
-  0102582E passes every condition when evaluated on her live (voice type, GetIsID, TalkedToPC faction 0; MQ04 running
-  at 10). Ruled out by A/B on scratch copies of the plugin: the child race (Harkness on NordRaceChild talks, also
-  with aggression 0), her voice type (Betty on Harkness's voice type with her greetings repointed: still nothing),
-  the voice type's Allow Default Dialog flag, her sandbox package's interrupt flags, `pace 1` (the whistle theory:
-  the whistle is 2.7 s). Read live through the bridge: the engine's can-talk check (1.6.1170 0x673cb0:
-  ExtraCanTalkToPlayer, else the race's Allow PC Dialogue) is 1 and the underwater refusal (0x673170, >= 0.875) is
-  0 for all four. Different on the actors that refuse: bit 31 of actor+0x204 (set on Betty, Timmy, George; clear on
-  Dithers). George, already greeted, refuses plain talk too, but his only remaining greeting may be gated on the
-  player's sex (not checked). Next: follow TESNPC::Activate (0x3b9500) past 0x3b9d22 into the greeting pick.
-  The MQ04 cases take the failsafe route meanwhile.
+- GAME HUNG once (fo3 r60, 1 of 2: the r61 replay passed) at `player.moveto MQ05ScientistExteriorWaitMarker`, the
+  first Wasteland load after the water fix, while another session's mesh build loaded the CPU. Main thread waits
+  on an event (SkyrimSE+0x19408c via 0x6523dd / 0x628ac7 / 0xcc3d34); two threads wait on one critical section
+  entered at 0xa8833b (via 0xad6d60 .. 0xbb0517 .. 0x94dc5f and 0xaac7d8 .. 0xbb0916 .. 0x18f35c). Dump:
+  temp/crash/hang_1205_123409.dmp (6.8 GB), stacks hang_1205_123409.txt. RECURRED in fo3 r83 at the same moveto
+  (2 of the 4 runs that reached that load; temp/crash/hang_1205_152725.*), same stacks. Measured in the dump
+  (`!locks`): a DEADLOCK on Havok's global reference lock (the critical section at +0x28 of a
+  `hkReferencedObjectLock`). The main thread OWNS it and waits on an event (AE ids 19742 -> 37308 -> 37171 -> 38281
+  .. 70209 -> 68106 -> 36093 -> 36815, wait at 0x19408c: a load path waiting on a job); a job-queue worker (13034 ->
+  32893 -> 63585 -> 63952 -> 58285 -> 57010, entering the lock at 0xa8833b) waits for it. r84 hung there again (3
+  of 5; temp/crash/hang_1205_153353.*). Objects on the two stacks (RTTI of each pointed-to vtable): the MAIN thread
+  is building character controllers (QueuedCharacter, bhkCapsuleShape, hkpCharacterStateManager, bhkWorldM) for
+  Garza (0501E764) and the leveled super mutant ACRE 0502A5B2 (LvlSupermutantAllWithCentaur) in the Wasteland cell;
+  the WORKER is attaching Dad's 3D (Character 05019D09, NPC 05019CEF: weapon 0500080A, armor 05025B83, bhkRigidBody
+  and bhkCollisionObject blocks). r85 hung the same way at `player.moveto MQ05TaftTunnelExitMarker` (the Citadel
+  exterior; temp/crash/hang_1205_154106.*): 4 hangs in 8 runs that loaded a Wasteland cell with Dad, Li or the
+  scientists. Disassembly (1.6.1170): the lock is Havok lock-all (0xa88720), taken with a recursive spin lock by
+  0xebcfc0 (AE 78664), which 0xec2750 calls before a virtual call `[rax+0x190]` on the object being cloned, here
+  the `bhkSPCollisionObject` of the skeleton's `CharacterBumper` node (vanilla skeleton structure). Inside that
+  call the main thread reaches a load and waits for it (0xcc3cb0 AE 68106 -> 0x628a03 AE 36093 -> 0x652390 AE
+  36815). The worker is `hkReferencedObject::addReference` (AE 57010: lock-all, then `++refcount`) while attaching
+  another actor's 3D. NOT PROVEN: what the main thread waits for (reading: the skeleton model the worker is still
+  loading for the other actor, i.e. two converted actors sharing a skeleton that Skyrim does not keep preloaded,
+  as it does its own). Next step: name the waited-on load from the dump (0x628a03's arguments). Only
+  temp/crash/hang_1205_153353.dmp is kept (the other three dumps showed the same lock and stacks; their .txt
+  stack files remain).
 - cg02_bb_gun fails on today's builds and on the pre-session plugin alike (A/B fo3 vault_ab_before/_dll): Dad walks
   back to CG02DadWaitOutsideDinerMarker. His force greet CG02DadGreetPlayerAtTargetRange (304E1) waits on
   TES4DialogueOpen == 0 while Jonas's conversation is open, and the next package takes over. Not diagnosed further.

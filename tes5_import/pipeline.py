@@ -83,6 +83,7 @@ from .packages.aliases import initially_disabled
 from script_convert.cross_ref import hosted_script_type, index_record_details
 from script_convert.constants import TALKING_LISTS_PROPERTY
 from .dialogue.talking_as_falloutnv import TALKING_LIST
+from .dialogue.scripted_greetings import GreetingIndex, plan_scripted_greetings
 from .dialogue.talking_lists_falloutnv import build_talking_lists
 from .dialogue.conversation_scenes_falloutnv import plan_conversations
 from .dialogue.converter import build_npc_to_vtyp_map
@@ -1322,6 +1323,9 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
                                             getattr(ctx, 'master_index', None))
     st.fid_to_edid = _prescan_fid_to_edid(all_records, ctx, _step_done)
     st.xref = _prescan_cross_ref_graph(all_records, ctx, export_dir, _step_done)
+    st.xref.greetings = GreetingIndex(by_type)
+    WELL_KNOWN_PROPERTIES.update(plan_scripted_greetings(writer, by_type, st.xref,
+                                                         getattr(ctx, 'master_index', None)))
     _prescan_effect_families(by_type, ctx, writer)
     _prescan_item_ui(st, export_dir)
     plan_crime(by_type, ctx, writer, export_dir, st.plugin_out_dir,

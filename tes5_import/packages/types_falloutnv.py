@@ -36,3 +36,15 @@ def is_player_conversation(rec: dict) -> bool:
 def says_to_player(rec: dict) -> bool:
     """A FO3/FNV Dialogue package that says its topic to the player, with no conversation."""
     return _player_dialogue(rec) and rec.get('PKDD.Type') == 'SayTo'
+
+
+def trigger_place(rec: dict):
+    """(reference, radius) of a Dialogue package's trigger location (PLD2, a placed reference), else None.
+
+    See: docs/commentary/tes5_import_package.md#placed-player-conversation
+    """
+    place = get_formid(rec, 'PLD2.Location')
+    radius = get_int(rec, 'PLD2.Radius', 0)
+    if get_int(rec, 'PLD2.Type', -1) != 0 or not place or radius <= 0:
+        return None
+    return place, radius

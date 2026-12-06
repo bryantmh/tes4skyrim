@@ -584,6 +584,15 @@ Left on Skyrim's default idles: `AM_Alchemist` (the vanilla alchemy idles need t
 
 The bridge is **`BGSGamebryoSequenceGenerator`**, whose `pSequence` names a NIF `NiControllerSequence`. Each sequence becomes one state AND one same-named event, so `PlayAnimation("Forward")` sends `Forward` and lands on the generator bound to the `Forward` sequence, plus a synthetic **`Rest`** start state. BSX bit 0 (Animated) must also be set or the graph loads and never ticks.
 
+<a id="is-anim-playing-variables"></a>
+Each sequence's generator sits under an `hkbModifierGenerator` whose `BSIsActiveModifier` binds `bIsActive0` to
+a graph bool **`TES4IsAnimPlaying<sequence>`**, true while that state is the active one (vanilla
+`0_master.hkx`: `Jump_BSIsActiveModifier` drives `bInJumpState` the same way). Fallout's
+`IsAnimPlaying <group>` asks whether one named sequence is active (FNV 0x005c14a0, `GetState()` of the sequence
+found by name), so the converted call reads that bool with `GetAnimationVariableBool`, answered by the engine
+from the graph. A state stays active after a clamped sequence ends until another event moves the machine, as a
+clamped Gamebryo sequence stays active in Fallout. The `Rest` state has no variable.
+
 ### 🛑 A NIF CANNOT BE HOT-RELOADED — the engine caches it for the whole process
 
 Skyrim parses each NIF once and keeps it in its model cache for the lifetime of

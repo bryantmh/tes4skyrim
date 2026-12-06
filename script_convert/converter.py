@@ -24,6 +24,7 @@ from script_convert.command_rows import (
 from script_convert import resolve_name as _resolve_name
 from script_convert import assemble as _assemble
 from script_convert import commands as _commands
+from script_convert import package_tests as _package_tests
 from script_convert.context import ScriptContext
 from script_convert.misc_stats import page_stat_global
 from script_convert.poll_interval import update_interval
@@ -1029,11 +1030,8 @@ class ScriptConverter:
                           extends: str):
         """`GetCurrentAIPackage <op> <PACK|type-code>`, or None if not one.
 
-        Delegates to the string path, which owns both halves of this rule --
-        the named-package equality and the numeric type-code expansion over
-        the actor's own AIPackage list.  Reproducing it here would duplicate
-        `_packages_of_type` and its actor resolution; R4 moves the whole rule
-        onto the node instead.
+        A PACK EditorID compares exactly through Actor.GetCurrentPackage(); a type
+        code expands over the actor's own packages (`package_tests`).
         """
         if op not in ('==', '!='):
             return None
@@ -1042,8 +1040,6 @@ class ScriptConverter:
         if actor == 'Self' and extends not in ('Actor',):
             actor = '(Self as Actor)'
 
-        # A PACK EditorID compares exactly: vanilla Papyrus has
-        # Actor.GetCurrentPackage(), so the test converts one-for-one.
         if self.xref and re.match(r'^[A-Za-z_]\w*$', cand)                 and not cand.isdigit():
             fid = self.xref.edid_to_formid.get(cand.lower(), '')
             if fid and self.xref.record_type.get(fid, '') == 'PACK':
@@ -1052,23 +1048,8 @@ class ScriptConverter:
                 self.sc.property_refs[prop] = 'Package'
                 return f'{actor}.GetCurrentPackage() {op} {prop}'
 
-        # A numeric TES4 package TYPE has no Papyrus counterpart -- Skyrim
-        # exposes the package, not its type -- so the test expands over the
-        # actor's OWN packages of that type: `== N` becomes an OR chain of
-        # equalities, `!= N` an AND chain of inequalities.  Resolving the list
-        # needs the actor, which is why an unresolvable one falls through to
-        # the caller's ordinary emission rather than inventing a constant.
         if cand.isdigit():
-            packs = self._packages_of_type(recv, int(cand))
-            if not packs:
-                return None
-            joiner = ' || ' if op == '==' else ' && '
-            terms = []
-            for edid in packs:
-                prop = safe_property_name(edid)
-                self.sc.property_refs[prop] = 'Package'
-                terms.append(f'{actor}.GetCurrentPackage() {op} {prop}')
-            return '(' + joiner.join(terms) + ')' if len(terms) > 1                 else terms[0]
+            return _package_tests.package_type_test(self.sc, self.xref, recv, actor, op, int(cand))
         return None
 
     def emit_string(self, text: str, extends: str) -> str:
@@ -1973,16 +1954,6 @@ class ScriptConverter:
             fids = self.xref.script_owner_actors(self.sc.edid) if self.sc.edid else []
         return self.xref.walk_speed_formula(fids)
 
-    def _packages_of_type(self, ref_name: str, pkg_type: int) -> list:
-        """PACK EditorIDs backing a `GetCurrentAIPackage == <type>` test.
-
-        A named receiver resolves through that record's own AIPackage list; a
-        bare call runs on whatever actor attaches the script being converted,
-        so it resolves through SCRI instead.  Empty when nothing resolves,
-        which leaves the caller on the pre-existing no-op path.
-        """
-        if not self.xref:
-            return []
         if ref_name and not _resolve_name.names_self(self.sc, ref_name):
             return self.xref.get_actor_packages_of_type(ref_name, pkg_type)
         if self.sc.edid:

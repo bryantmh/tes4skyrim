@@ -353,6 +353,20 @@ walked, `Get3D(false)` and `Get3D(true)`: `Get3D()` answers for the
 current camera, so a first build hid the quiver on whichever skeleton the
 player was not looking at.
 
+## <a id="loaded-round"></a>The loaded round: `##NifRound`
+
+A weapon mesh's `##NifRound` node is the round sitting in the gun (the Fat Man's mini nuke). New Vegas
+shows it while the holder has ammo equipped and hides it otherwise (`EquipProcess::UpdateEquipVisuals`,
+`@fnv 0x009231d0`, on every equip-visuals update). Skyrim kept the same rule: its `FixedStrings` table still
+interns `##NifRound` (SKSE `nifRound`), and the weapon attach in 1.6.1170 (0x70f226..0x70f25c) looks the
+node up and clears its hidden bit only when the middle-high process's ammo entry (+0x268, an
+`InventoryEntryData`) has a nonzero count (0x223590 returns +0x10), else sets it. The attach runs before
+the runtime equips the gun's round (`FindRound`, a frame later), so the round was hidden for good: live,
+on a freshly drawn Fat Man, `##NifRound` read flags 0x8088f on both skeletons while every other part
+read 0x8088e, and clearing the bit through the bridge showed the nuke in the cradle and it stayed clear.
+The runtime now applies the same rule itself (`ShowLoadedRound`) on `weaponDraw`, on every ammo equip
+(`reloadStart`) and on `TES4GunReloadEnd`, on both skeletons.
+
 ## <a id="dry-fire"></a>Every click answers: the dry fire
 
 Measured live (bridge, `player.getitemcount`, `graph_vars.py`): with a

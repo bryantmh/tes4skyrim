@@ -35,6 +35,7 @@ from script_convert.commands_falloutnv import FALLOUT_HANDLERS
 from script_convert.message_menus import PAGE_OPTIONS, parse_button_box, resolve_pipe_box
 from script_convert.poll_motion import axis_key, rate_scale
 from script_convert.say_to_done import waits_on
+from script_convert.say_greeting import say_greeting
 from script_convert.emit import expr as _expr
 from script_convert.constants import ACTOR_SIGS, LAST_ACTIVATOR_VAR, SEQUENCE_OBJECT_SIGS, typed_already
 from script_convert.constants_falloutnv import FALLOUT_COMMAND_ALIASES, FALLOUT_UNMAPPED_ACTOR_VALUES
@@ -306,12 +307,11 @@ def udf_call(ctx, call) -> str:
 def say(ctx, call) -> str:
     """Say / SayTo -- speak a topic.  SayTo names the TARGET first, the topic second.
 
-    Say is declared on ObjectReference, so its receiver is never promoted to
-    Actor.  A poll's Say of a topic its script waits on with SayToDone asks
-    until the line begins (SayUntilBegun).  A speak-as site (`Say <topic>
-    <flag> <NPC> <flag>`) speaks through the importer's voiced TACT and its
-    one-action scene; the topic rides along for the length fallback unless a
-    script local shadows its name.
+    Say is on ObjectReference, so its receiver is never promoted to Actor. A
+    poll's Say of a topic its script waits on with SayToDone asks until the
+    line begins (SayUntilBegun). A speak-as site (`Say <topic> <flag> <NPC>
+    <flag>`) speaks through the importer's voiced TACT and its one-action
+    scene. GREETING says the speaker's quest's greeting (say_greeting).
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     parts = ctx.arg_srcs()
@@ -324,6 +324,9 @@ def say(ctx, call) -> str:
 
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
     scene = ctx._say_speak_as(call.ref, parts, call.name)
+    greeting = '' if scene or name.lower() != 'greeting' else say_greeting(ctx, call, ref)
+    if greeting:
+        return greeting
     if not scene:
         if name and ctx._say_may_block() and waits_on(ctx._tree.blocks if ctx._tree else (), name):
             return f'TES4Polyfill.SayUntilBegun({ref}, {topic})'

@@ -43,12 +43,13 @@ from ..base.conditions import (
     shared_state_conditions,
 )
 
+from .scripted_greetings import greeting_gate
 from .converter import (DIAL_TYPE_CONVERSATION, SERVICE_MENU_SCRIPTS,
     CONV_KEEP_EDIDS,
     is_npc_to_npc_conversation, make_conversation_quest,
     make_generic_quest, register_conversation_chains,
     SCENE_TOPIC, classify_topic, collect_tclt_target_fids,
-    convert_DIAL, convert_INFO, in_dialogue_gate, make_dlbr, make_dlvw, no_rumors_gate, service_menu_entry,
+    convert_DIAL, convert_INFO, make_dlbr, make_dlvw, no_rumors_gate, service_menu_entry,
     service_menu_kind,
     should_skip_dial, voice_file_prefix,
     GREET_TOPIC_BY_QUEST, EMPTY_DIAL_FIDS, lip_texts, startable_quests)
@@ -920,7 +921,7 @@ def _convert_info(info_rec, owner_qfid, ctx) -> bytes:
         shared_state_bytes=ctx.get('shared_state_bytes', b''))
     talked = ctx.get('greeting_infos', {}).get(get_formid(info_rec, 'FormID'))
     if talked is not None:
-        injected += in_dialogue_gate(talked)
+        injected += greeting_gate(info_rec, ctx, talked)
     info_bytes = convert_INFO(
         info_rec, injected_ctdas=injected, fid_to_edid=ctx['fid_to_edid'],
         well_known_props=ctx['well_known_props'], xref=ctx['xref'],

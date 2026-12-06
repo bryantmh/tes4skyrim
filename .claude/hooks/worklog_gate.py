@@ -3,7 +3,8 @@
 PostToolUse on a Read/Edit/Write of a worklog remembers that worklog for the session. SessionStart
 (compact/resume) arms the lock only for a session with a remembered worklog. PreToolUse then refuses that
 session's tools except a Read of its worklog; the lock lifts once lines 1..N are all read. State is per
-session, so one session's compaction never locks another.
+session, so one session's compaction never locks another. PreToolUse also refuses an Edit/Write that
+leaves a worklog over COMPACT_AT lines larger than before: compact it first.
 """
 
 import json
@@ -14,6 +15,8 @@ ROOT = os.environ.get('CLAUDE_PROJECT_DIR', os.getcwd())
 STATE_DIR = os.path.join(ROOT, 'temp', 'worklog_gate')
 SESSIONS = os.path.join(STATE_DIR, 'sessions.json')
 DEFAULT_LIMIT = 2000
+#: A worklog longer than this must be compacted before it may grow.
+COMPACT_AT = 800
 #: The run worklogs, one per test lane family.
 WORKLOGS = tuple(os.path.join(ROOT, 'docs', 'audits', name)
                  for name in ('mwscript_full_runs.md', 'oblivion_quest_runs.md', 'fallout_quest_runs.md'))
@@ -70,16 +73,42 @@ def arm(event):
     path = read_json(SESSIONS, {}).get(event.get('session_id', ''))
     if not path or not os.path.exists(path) or event.get('source') not in ('compact', 'resume'):
         return 0
-    with open(path, encoding='utf-8', errors='replace') as f:
-        lines = sum(1 for _ in f)
+    lines = line_count(path)
     write_json(lock_path(event), {'path': path, 'lines': lines, 'read': []})
     print('WORKLOG LOCK: every tool is blocked until you Read ALL %d lines of %s (the worklog this session '
           'was using), in offset chunks. Do it now, first.' % (lines, path))
     return 0
 
 
+def line_count(path):
+    """The number of lines in `path`."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return sum(1 for _ in f)
+
+
+def grown_size(event):
+    """Line count a worklog Edit/Write grows a file to past COMPACT_AT, else 0."""
+    args = event.get('tool_input', {})
+    path = worklog_named(args.get('file_path'))
+    if not path or not os.path.exists(path):
+        return 0
+    before = line_count(path)
+    if event.get('tool_name') == 'Write':
+        after = args.get('content', '').count('\n')
+    elif event.get('tool_name') == 'Edit':
+        after = before + args.get('new_string', '').count('\n') - args.get('old_string', '').count('\n')
+    else:
+        return 0
+    return after if after > COMPACT_AT and after > before else 0
+
+
 def gate(event):
-    """PreToolUse: refuse everything but a Read of the session's worklog while armed."""
+    """PreToolUse: refuse a worklog's growth past COMPACT_AT; while armed, everything but its Read."""
+    size = grown_size(event)
+    if size:
+        sys.stderr.write('WORKLOG TOO LONG: this edit takes the worklog to %d lines (limit %d). Compact it first '
+                         '(CLAUDE.md "Working with the user"), yourself, without subagents.\n' % (size, COMPACT_AT))
+        return 2
     state = read_json(lock_path(event), None)
     if not state:
         return 0

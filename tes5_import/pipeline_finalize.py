@@ -42,6 +42,8 @@ from .overrides.nested import (build_nested_overrides)
 from .dialogue.arrest import morrowind_arrest_topic
 from .dialogue.persuasion_topic import persuasion_topic
 from .dialogue.groups import build_dialog_groups
+from .dialogue.converter import GREET_TOPIC_BY_QUEST
+from .dialogue.scripted_greetings import patch_scripted_greetings
 from .dialogue.voice_gate import load_recordings
 from .record_types.terminal_falloutnv import build_terminals
 from .runtime_sidecars import sweep_stale_sidecars
@@ -175,6 +177,9 @@ def _patch_late_bindings(st, export_dir: str) -> None:
     n_fg = patch_forcegreet_topics(st.writer)
     if n_fg:
         print(f"  ForceGreet packages bound to a greeting topic: {n_fg}")
+    n_sg, unbound = patch_scripted_greetings(st.writer, GREET_TOPIC_BY_QUEST)
+    if n_sg or unbound:
+        print(f"  Scripted greetings bound to their quest's greeting: {n_sg} ({unbound} quests had no greeting topic)")
     _patch_sounds(st, export_dir)
     _patch_creature_chains(st, export_dir)
     n_term = build_terminals(st.by_type, st.writer, st.xref, st._script_vars, st.output_path, export_dir,

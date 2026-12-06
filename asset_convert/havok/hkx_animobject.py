@@ -47,6 +47,7 @@ transitions to the generator bound to the 'Forward' NiControllerSequence.
 import os
 import struct
 
+from asset_convert.havok.behavior_nodes import BINDING_TMPL, VARIABLE_INFO_TMPL
 from asset_convert.havok.hkx_xml import HkxPackfile, compile_hkx, convert_hkx_to_amd64
 
 # The one-bone reference pose as vanilla SingleBoneSkeleton.hkx stores it:
@@ -284,210 +285,188 @@ def _character_xml(name: str, behavior_file: str, skeleton_file: str) -> str:
     return pf.render(top)
 
 
-def behavior_xml(graph_name: str, sequences: list) -> str:
-    """State machine with one BGSGamebryoSequenceGenerator per NIF sequence.
+#: Graph bool true while a sequence's state is active; a converted `IsAnimPlaying <group>` reads it.
+PLAYING_VARIABLE = 'TES4IsAnimPlaying{}'
 
-    `sequences` are the NiControllerSequence names from the converted NIF.
-    Each becomes a same-named event, so PlayAnimation("<seq>") selects it;
-    SOUND_EVENT follows them so the NIF's sound keys reach the engine.
-    """
-    pf = HkxPackfile(first_id=100)
 
-    events = list(sequences) + [SOUND_EVENT]
-    eid = {n: i for i, n in enumerate(events)}
-
-    # Field set/order/values copied from the vanilla template's
-    # "BlendingTransitionEffectGB" (flags is the integer 0, NOT a FLAG_* name).
+def _transition_effect(pf):
+    """The zero-length blend every transition uses, field for field vanilla's BlendingTransitionEffectGB."""
     fx = pf.add('hkbBlendingTransitionEffect')
     fx.param('variableBindingSet', 'null')
     fx.param('userData', 0)
     fx.param('name', 'BlendingTransitionEffectGB')
-    fx.param('selfTransitionMode',
-             'SELF_TRANSITION_MODE_CONTINUE_IF_CYCLIC_BLEND_IF_ACYCLIC')
+    fx.param('selfTransitionMode', 'SELF_TRANSITION_MODE_CONTINUE_IF_CYCLIC_BLEND_IF_ACYCLIC')
     fx.param('eventMode', 'EVENT_MODE_DEFAULT')
     fx.param('duration', f'{_BLEND_DURATION:.6f}')
     fx.param('toGeneratorStartTimeFraction', '0.000000')
     fx.param('flags', 0)
     fx.param('endMode', 'END_MODE_NONE')
     fx.param('blendCurve', 'BLEND_CURVE_SMOOTH')
+    return fx
 
-    def _transitions(exclude_state=None):
-        """Per-state array: every sequence event reachable from this state.
 
-        Transitions must live ON THE STATE, not only in the machine's
-        `wildcardTransitions` — vanilla's Gamebryo state machine sets
-        wildcardTransitions=null and gives each state its own array (State00
-        carries event 0 -> state 4).  With a null array the state is a DEAD
-        END: once the machine started in Rest, no event could leave it and the
-        wall stopped opening from both the quest and console `activate`.
-        """
-        rows = [(eid[s], j) for j, s in enumerate(sequences)
-                if j != exclude_state]
-        if not rows and exclude_state is not None:
-            # A SINGLE-sequence object (IDCrumbleWall01's only sequence is
-            # `Unequip`) has no "other" sequence to reach, so the exclusion
-            # empties the array and the state ships transitions=null -- the
-            # exact dead end this docstring warns about.  The exclusion only
-            # exists to stop a repeated event restarting the sequence mid-play;
-            # a dead end is strictly worse, because the object can then never be
-            # re-played at all (OnReset and every repeat activation were inert).
-            # Keep the self-transition in that case.
-            rows = [(eid[sequences[exclude_state]], exclude_state)]
-        if not rows:
-            return 'null'
-        arr = pf.add('hkbStateMachineTransitionInfoArray')
-        arr.param_raw('transitions', '\n'.join(
-            '<hkobject>\n'
-            f'\t<hkparam name="triggerInterval">\n{_INTERVAL}\n\t</hkparam>\n'
-            f'\t<hkparam name="initiateInterval">\n{_INTERVAL}\n\t</hkparam>\n'
-            f'\t<hkparam name="transition">{fx.ref}</hkparam>\n'
-            '\t<hkparam name="condition">null</hkparam>\n'
-            f'\t<hkparam name="eventId">{ev}</hkparam>\n'
-            f'\t<hkparam name="toStateId">{to}</hkparam>\n'
-            '\t<hkparam name="fromNestedStateId">0</hkparam>\n'
-            '\t<hkparam name="toNestedStateId">0</hkparam>\n'
-            '\t<hkparam name="priority">0</hkparam>\n'
-            f'\t<hkparam name="flags">{_TRANSITION_FLAGS}</hkparam>\n'
-            '</hkobject>'
-            for ev, to in rows), numelements=len(rows))
-        return arr.ref
-
-    states = []
-    for i, seq in enumerate(sequences):
-        gen = pf.add('BGSGamebryoSequenceGenerator')
-        gen.param('variableBindingSet', 'null')
-        gen.param('userData', 0)
-        gen.param('name', f'GamebryoSequenceGenerator{i:02d}')
-        # Exactly these three params, in this order — matches vanilla
-        # BlackPoolSecretDoor Behavior00.hkx.  The class also declares
-        # bLooping/bDelayedActivate/fTime/events, but they are
-        # SERIALIZE_IGNORED and must NOT be emitted.
-        # The whole point: name the NIF's NiControllerSequence.
-        gen.param('pSequence', seq)
-        gen.param('eBlendModeFunction', 'BMF_NONE')
-        gen.param('fPercent', '1.000000')
-
-        st = pf.add('hkbStateMachineStateInfo')
-        st.param('variableBindingSet', 'null')
-        st.param_array('listeners', [])
-        st.param('enterNotifyEvents', 'null')
-        st.param('exitNotifyEvents', 'null')
-        # Reach every OTHER sequence from here (a self-transition would restart
-        # the sequence mid-play on a repeated event).
-        st.param('transitions', _transitions(exclude_state=i))
-        st.param('generator', gen.ref)
-        st.param('name', seq)
-        st.param('stateId', i)
-        st.param('probability', '1.000000')
-        st.param('enable', 'true')
-        states.append(st)
-
-    # Rest state — the state machine STARTS here and plays nothing.
-    #
-    # Vanilla starts on an idle: BlackPoolSecretDoor's startStateId is 3 =
-    # AnimIdle01, and the motion (AnimPlay01) is only ever reached by event.
-    # Oblivion sources have no idle sequence — a converted wall has just
-    # Forward/Backward — so starting on state 0 made the engine play the OPEN
-    # animation the instant the object loaded: the secret wall swung open by
-    # itself instead of waiting for the CharacterGen switch.
-    #
-    # A generator whose pSequence names nothing holds the NIF's authored rest
-    # pose, which is exactly the "closed" state.  It is the LAST state so the
-    # event -> stateId mapping of the real sequences is untouched.
-    rest_gen = pf.add('BGSGamebryoSequenceGenerator')
-    rest_gen.param('variableBindingSet', 'null')
-    rest_gen.param('userData', 0)
-    rest_gen.param('name', 'GamebryoSequenceGeneratorRest')
-    rest_gen.param('pSequence', '')
-    rest_gen.param('eBlendModeFunction', 'BMF_NONE')
-    rest_gen.param('fPercent', '1.000000')
-
-    rest_id = len(sequences)
-    rest = pf.add('hkbStateMachineStateInfo')
-    rest.param('variableBindingSet', 'null')
-    rest.param_array('listeners', [])
-    rest.param('enterNotifyEvents', 'null')
-    rest.param('exitNotifyEvents', 'null')
-    # MUST be able to reach every sequence — this is the start state.
-    rest.param('transitions', _transitions())
-    rest.param('generator', rest_gen.ref)
-    rest.param('name', 'Rest')
-    rest.param('stateId', rest_id)
-    rest.param('probability', '1.000000')
-    rest.param('enable', 'true')
-    states.append(rest)
-
-    # Global wildcard transitions: event <seq> -> state <seq>, from anywhere.
-    # trigger/initiateInterval are NESTED hkobjects (hkbStateMachineTimeInterval),
-    # not tuple literals — param_structs renders values inline and cannot express
-    # that, so the body is built by hand to match the vanilla template exactly.
-    trans = pf.add('hkbStateMachineTransitionInfoArray')
-    trans.param_raw('transitions', '\n'.join(
+def _transition_array(pf, fx, rows) -> str:
+    """An hkbStateMachineTransitionInfoArray of (event id, to state id) rows; its ref, or 'null' when empty."""
+    if not rows:
+        return 'null'
+    arr = pf.add('hkbStateMachineTransitionInfoArray')
+    arr.param_raw('transitions', '\n'.join(
         '<hkobject>\n'
         f'\t<hkparam name="triggerInterval">\n{_INTERVAL}\n\t</hkparam>\n'
         f'\t<hkparam name="initiateInterval">\n{_INTERVAL}\n\t</hkparam>\n'
         f'\t<hkparam name="transition">{fx.ref}</hkparam>\n'
         '\t<hkparam name="condition">null</hkparam>\n'
-        f'\t<hkparam name="eventId">{eid[seq]}</hkparam>\n'
-        f'\t<hkparam name="toStateId">{i}</hkparam>\n'
+        f'\t<hkparam name="eventId">{ev}</hkparam>\n'
+        f'\t<hkparam name="toStateId">{to}</hkparam>\n'
         '\t<hkparam name="fromNestedStateId">0</hkparam>\n'
         '\t<hkparam name="toNestedStateId">0</hkparam>\n'
         '\t<hkparam name="priority">0</hkparam>\n'
         f'\t<hkparam name="flags">{_TRANSITION_FLAGS}</hkparam>\n'
         '</hkobject>'
-        for i, seq in enumerate(sequences)), numelements=len(sequences))
+        for ev, to in rows), numelements=len(rows))
+    return arr.ref
 
+
+def _state_rows(sequences: list, exclude=None) -> list:
+    """(event, state) rows reaching every sequence but `exclude`; a lone sequence keeps its self-transition.
+
+    See: docs/commentary/asset_convert_animation.md#animated-object-behaviour-graphs
+    """
+    rows = [(j, j) for j in range(len(sequences)) if j != exclude]
+    return rows or ([(exclude, exclude)] if exclude is not None else [])
+
+
+def _sequence_generator(pf, name: str, sequence: str):
+    """A BGSGamebryoSequenceGenerator playing `sequence` ('' = the authored rest pose); vanilla's three params only."""
+    gen = pf.add('BGSGamebryoSequenceGenerator')
+    gen.param('variableBindingSet', 'null')
+    gen.param('userData', 0)
+    gen.param('name', name)
+    gen.param('pSequence', sequence)
+    gen.param('eBlendModeFunction', 'BMF_NONE')
+    gen.param('fPercent', '1.000000')
+    return gen
+
+
+def _playing_generator(pf, index: int, gen):
+    """`gen` under a BSIsActiveModifier holding graph variable `index` true while it plays (vanilla bInJumpState)."""
+    binds = pf.add('hkbVariableBindingSet')
+    binds.param_raw('bindings', BINDING_TMPL.format(member='bIsActive0', var_index=index), numelements=1)
+    binds.param('indexOfBindingToEnable', -1)
+    iso = pf.add('BSIsActiveModifier')
+    iso.param('variableBindingSet', binds.ref)
+    iso.param('userData', 1)
+    iso.param('name', f'IsActiveModifier{index:02d}')
+    iso.param('enable', 'true')
+    for i in range(5):
+        iso.param(f'bIsActive{i}', 'false')
+        iso.param(f'bInvertActive{i}', 'false')
+    mg = pf.add('hkbModifierGenerator')
+    mg.param('variableBindingSet', 'null')
+    mg.param('userData', 1)
+    mg.param('name', f'PlayingGenerator{index:02d}')
+    mg.param('modifier', iso.ref)
+    mg.param('generator', gen.ref)
+    return mg
+
+
+def _state(pf, name: str, state_id: int, generator_ref: str, transitions: str):
+    """An hkbStateMachineStateInfo with its own transition array."""
+    st = pf.add('hkbStateMachineStateInfo')
+    st.param('variableBindingSet', 'null')
+    st.param_array('listeners', [])
+    st.param('enterNotifyEvents', 'null')
+    st.param('exitNotifyEvents', 'null')
+    st.param('transitions', transitions)
+    st.param('generator', generator_ref)
+    st.param('name', name)
+    st.param('stateId', state_id)
+    st.param('probability', '1.000000')
+    st.param('enable', 'true')
+    return st
+
+
+def _states(pf, fx, sequences: list) -> list:
+    """One state per sequence (event i -> state i, flagging its playing variable), then the Rest start state.
+
+    See: docs/commentary/asset_convert_animation.md#animated-object-behaviour-graphs
+    """
+    states = []
+    for i, seq in enumerate(sequences):
+        gen = _playing_generator(pf, i, _sequence_generator(pf, f'GamebryoSequenceGenerator{i:02d}', seq))
+        states.append(_state(pf, seq, i, gen.ref, _transition_array(pf, fx, _state_rows(sequences, i))))
+    rest = _sequence_generator(pf, 'GamebryoSequenceGeneratorRest', '')
+    states.append(_state(pf, 'Rest', len(sequences), rest.ref,
+                         _transition_array(pf, fx, _state_rows(sequences))))
+    return states
+
+
+def _state_machine(pf, graph_name: str, sequences: list, states: list, wildcard: str):
+    """The object's one state machine, starting on its load sequence or Rest; looping is each sequence's own.
+
+    See: docs/commentary/asset_convert_animation.md#animated-object-behaviour-graphs
+    """
     sm = pf.add('hkbStateMachine')
     sm.param('variableBindingSet', 'null')
     sm.param('userData', 0)
     sm.param('name', f'{graph_name}SM')
-    # Inline struct, NOT a pointer — a bare 'null' here fails to compile.
     sm.param_raw('eventToSendWhenStateOrTransitionChanges', (
         '<hkobject>\n\t<hkparam name="id">-1</hkparam>\n'
         '\t<hkparam name="payload">null</hkparam>\n</hkobject>'))
     sm.param('startStateChooser', 'null')
-    sm.param('startStateId', _start_state_id(sequences, rest_id))
-    sm.param('returnToPreviousStateEventId', -1)
-    sm.param('randomTransitionEventId', -1)
-    sm.param('transitionToNextHigherStateEventId', -1)
-    sm.param('transitionToNextLowerStateEventId', -1)
-    sm.param('syncVariableIndex', -1)
+    sm.param('startStateId', _start_state_id(sequences, len(sequences)))
+    for field in ('returnToPreviousStateEventId', 'randomTransitionEventId',
+                  'transitionToNextHigherStateEventId', 'transitionToNextLowerStateEventId', 'syncVariableIndex'):
+        sm.param(field, -1)
     sm.param('wrapAroundStateId', 'false')
     sm.param('maxSimultaneousTransitions', 32)
     sm.param('startStateMode', 'START_STATE_MODE_DEFAULT')
-    # Vanilla's shared AutoPlay graph (GenericBehaviors\Autoplay.hkx) decodes
-    # to selfTransitionMode=0, so this stays NO_TRANSITION.  Looping is the
-    # SEQUENCE's own cycle type, not the state machine's: an ambient sequence
-    # loops because it is CYCLE_LOOP, and FORCE_TRANSITION_TO_START_STATE
-    # (tried 2026-08-18) did not make a CLAMP sequence loop.
     sm.param('selfTransitionMode', 'SELF_TRANSITION_MODE_NO_TRANSITION')
-    sm.params.append(('states', ' '.join(s.ref for s in states),
-                      f'array:{len(states)}'))
-    sm.param('wildcardTransitions', trans.ref)
+    sm.params.append(('states', ' '.join(s.ref for s in states), f'array:{len(states)}'))
+    sm.param('wildcardTransitions', wildcard)
+    return sm
 
+
+def _graph_data(pf, events: list, variables: list):
+    """hkbBehaviorGraphData: the event names and the BOOL `variables`, all starting false."""
     strings = pf.add('hkbBehaviorGraphStringData')
     strings.param_strings('eventNames', events)
     strings.param_array('attributeNames', [])
-    strings.param_array('variableNames', [])
+    strings.param_strings('variableNames', variables)
     strings.param_array('characterPropertyNames', [])
-
     values = pf.add('hkbVariableValueSet')
-    values.param_array('wordVariableValues', [])
+    values.param_structs('wordVariableValues', [[('value', 0)] for _ in variables])
     values.param_array('quadVariableValues', [])
     values.param_array('variantVariableValues', [])
-
     gdata = pf.add('hkbBehaviorGraphData')
     gdata.param_array('attributeDefaults', [])
-    gdata.param_array('variableInfos', [])
+    gdata.param_raw('variableInfos', '\n'.join(VARIABLE_INFO_TMPL.format(vtype='BOOL') for _ in variables),
+                    numelements=len(variables))
     gdata.param_structs('characterPropertyInfos', [])
     gdata.param_structs('eventInfos', [[('flags', 0)] for _ in events])
-    # hkxcmd's class definition orders these between eventInfos and
-    # variableInitialValues; omitting them fails the compile silently.
     gdata.param_array('wordMinVariableValues', [])
     gdata.param_array('wordMaxVariableValues', [])
     gdata.param('variableInitialValues', values.ref)
     gdata.param('stringData', strings.ref)
+    return gdata
 
+
+def behavior_xml(graph_name: str, sequences: list) -> str:
+    """State machine with one BGSGamebryoSequenceGenerator per NIF sequence.
+
+    `sequences` are the NiControllerSequence names from the converted NIF. Each
+    becomes a same-named event, so PlayAnimation("<seq>") selects it, and a bool
+    `TES4IsAnimPlaying<seq>` true while it is the active state; SOUND_EVENT
+    follows the events so the NIF's sound keys reach the engine.
+    See: docs/commentary/asset_convert_animation.md#animated-object-behaviour-graphs
+    """
+    pf = HkxPackfile(first_id=100)
+    events = list(sequences) + [SOUND_EVENT]
+    fx = _transition_effect(pf)
+    states = _states(pf, fx, sequences)
+    wildcard = _transition_array(pf, fx, [(i, i) for i in range(len(sequences))])
+    sm = _state_machine(pf, graph_name, sequences, states, wildcard)
+    gdata = _graph_data(pf, events, [PLAYING_VARIABLE.format(seq) for seq in sequences])
     graph = pf.add('hkbBehaviorGraph')
     graph.param('variableBindingSet', 'null')
     graph.param('userData', 0)
@@ -495,11 +474,9 @@ def behavior_xml(graph_name: str, sequences: list) -> str:
     graph.param('variableMode', 'VARIABLE_MODE_DISCARD_WHEN_INACTIVE')
     graph.param('rootGenerator', sm.ref)
     graph.param('data', gdata.ref)
-
     top = pf.add('hkRootLevelContainer')
     top.param_structs('namedVariants', [
-        [('name', graph_name), ('className', 'hkbBehaviorGraph'),
-         ('variant', graph.ref)]])
+        [('name', graph_name), ('className', 'hkbBehaviorGraph'), ('variant', graph.ref)]])
     return pf.render(top)
 
 

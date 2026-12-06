@@ -79,8 +79,9 @@ These protect things that are hard or impossible to get back.
   [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) for Morrowind-format runs,
   [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) for TES4 runs,
   [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) for Fallout runs. A session that never read or
-  edited a worklog is not locked. Update a quest's entry in place. **Past ~1200
-  lines, compact it before adding more:** one ledger line per run, ~10 lines per
+  edited a worklog is not locked. Update a quest's entry in place. **Past 800
+  lines, compact it before adding more** (the hook refuses an edit that grows it
+  past that), yourself, never with subagents: one ledger line per run, ~10 lines per
   quest entry (status, proven cause, fix, failed attempts); move superseded detail
   to the next `docs/audits/<worklog>_archive_<n>.md`, never delete it.
 

@@ -362,9 +362,21 @@ bool Approached(const std::string& npc) {
     }
     if (MoveLanding()) return false;
     if (TalkingToOther(npc)) {
+        // A conversation the walk itself started (a trigger's force greet) is where the step ends; one open before
+        // it gets its Goodbye, and fails the step held kHeldTicks (a line's choices wait for an answer).
+        if (g_case.approachMoves > 0) {
+            g_case.approachMoves = 0;
+            return true;
+        }
+        if (++g_case.byeTicks > kHeldTicks) {
+            g_case.byeTicks = 0;
+            g_case.error = "approach " + npc + ": a conversation with someone else stays open (choices waiting?)";
+            return true;
+        }
         if (g_game.bye) g_game.bye();
         return false;
     }
+    g_case.byeTicks = 0;
     if (Talking() || MenuStillOpening()) return true;
     const int moved = g_game.approach(npc);
     if (moved > 0) {
@@ -1159,8 +1171,7 @@ bool WaitsOnMenu(const TestCase& test, const TestStep& step, int* verdict, std::
     const bool sent = step.kind == Kind::kRun && g_case.asked;
     const bool needsWorld = (step.kind == Kind::kRun && !sent) || step.kind == Kind::kActivate ||
                             step.kind == Kind::kUntil ||
-                            step.kind == Kind::kWalk || step.kind == Kind::kSteer ||
-                            (step.kind == Kind::kTalk && g_case.ticksLeft < 0);
+                            step.kind == Kind::kWalk || step.kind == Kind::kSteer || step.kind == Kind::kTalk;
     if (!needsWorld) return false;
     if (step.kind == Kind::kUntil) *verdict = Judge(test.actor, step.text, g_game.judge ? nullptr : left);
     return *verdict != 1;

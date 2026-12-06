@@ -3998,6 +3998,17 @@ class TestAnimObjectBehaviorGraph:
             assert f'name="{dead}"' not in xml, \
                 f'{dead} is SERIALIZE_IGNORED and breaks the compile'
 
+    def test_each_sequence_flags_a_playing_variable(self):
+        """A grouped IsAnimPlaying reads TES4IsAnimPlaying<seq>, held by a BSIsActiveModifier on that state."""
+        from asset_convert.havok.hkx_animobject import behavior_xml
+
+        xml = behavior_xml('pod', ['Forward', 'Backward'])
+        for seq in ('Forward', 'Backward'):
+            assert f'<hkcstring>TES4IsAnimPlaying{seq}</hkcstring>' in xml
+        assert xml.count('class="BSIsActiveModifier"') == 2
+        assert xml.count('VARIABLE_TYPE_BOOL') == 2
+        assert '<hkparam name="memberPath">bIsActive0</hkparam>' in xml
+
     def test_no_sequences_means_no_graph(self, tmp_path):
         """A static mesh must not get a BGED pointing at a nonexistent graph."""
         from asset_convert.havok.hkx_animobject import generate_animobject_project

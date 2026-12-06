@@ -1833,6 +1833,21 @@ EndFunction
 ; the new Say, the SayToDone never comes and the script waits for good. So the
 ; line is asked for again, every half second, until it begins.
 ; See: docs/commentary/script_convert.md#saytodone
+; A script's `Say Greeting`: akTopic is the greeting of the quest owning the
+; speaker's lines. Those lines speak only when talked to (a greeting never
+; plays as a passing hello) unless akScripted is 1, so it is held at 1 while
+; the engine picks the line.
+; See: docs/commentary/tes5_import_dialogue.md#scripted-greetings
+Function SayGreeting(ObjectReference akSpeaker, Topic akTopic, GlobalVariable akScripted) Global
+  If akSpeaker == None || akTopic == None
+    Return
+  EndIf
+  akScripted.SetValue(1.0)
+  akSpeaker.Say(akTopic)
+  Utility.Wait(0.5)
+  akScripted.SetValue(0.0)
+EndFunction
+
 Function SayUntilBegun(ObjectReference akSpeaker, Topic akTopic) Global
   Int asks = 0
   While SayLine(akSpeaker, akTopic, 1.0) <= 0.0 && asks < SAY_REASKS()

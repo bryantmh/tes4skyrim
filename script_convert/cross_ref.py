@@ -474,6 +474,8 @@ class CrossRefGraph:
         self.actor_speed: dict[str, int] = {}
         #: Walk-speed GMST (lower EditorID) -> value, for the TES4 speed formula.
         self.move_gmsts: dict[str, float] = {}
+        #: The GREETING lines' speakers by quest (dialogue.scripted_greetings.GreetingIndex), set by each graph builder.
+        self.greetings = None
 
     def load_from_export(self, export_dir: str, workers: int = None):
         """Load cross-reference data from all export .txt files.

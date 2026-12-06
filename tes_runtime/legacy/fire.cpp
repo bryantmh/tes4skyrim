@@ -110,7 +110,7 @@ ProcessEventFn g_origProcessEvent[2] = {nullptr, nullptr};
 void**         g_player = nullptr;
 std::unique_ptr<FixedString> g_shotTag, g_drawTag, g_equipTag, g_soundPlay, g_reloadEvent,
     g_fireEvent, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
-    g_projectileNode, g_weaponNode, g_attachTag;
+    g_projectileNode, g_weaponNode, g_attachTag, g_loadedRoundNode;
 // Shots since each actor's last reload: the graph's iGunShots, the HUD magazine.
 std::unordered_map<void*, int> g_shots;
 
@@ -454,12 +454,19 @@ void ShowQuiver(void* actor, bool show) {
     ShowNode(actor, *g_quiverNode, show);
 }
 
+// The loaded round on the gun model (`##NifRound`) shows while the gun has a round, as New Vegas
+// and Skyrim's own weapon attach decide it; the attach runs before the runtime equips the round.
+// See: docs/commentary/tes_runtime_guns.md#loaded-round
+void ShowLoadedRound(void* actor, const Gun& gun) {
+    ShowNode(actor, *g_loadedRoundNode, FindRound(actor, gun) != nullptr);
+}
+
 void OnDraw(void* actor) {
     void* weapon = nullptr;
     const Gun* gun = GunOf(actor, &weapon);
     ShowQuiver(actor, gun == nullptr);
     if (gun) {
-        FindRound(actor, *gun);
+        ShowLoadedRound(actor, *gun);
         SetShots(actor, *gun, g_shots[actor]);
         return;
     }
@@ -471,7 +478,9 @@ void OnDraw(void* actor) {
 void OnReloadEnd(void* actor) {
     void* weapon = nullptr;
     const Gun* gun = GunOf(actor, &weapon);
-    if (gun) SetShots(actor, *gun, 0);
+    if (!gun) return;
+    SetShots(actor, *gun, 0);
+    ShowLoadedRound(actor, *gun);
 }
 
 // The ammo check a frame after the engine's reloadStart (ammo equipped):
@@ -614,6 +623,7 @@ bool InstallFire() {
     g_origAction = reinterpret_cast<ActionFn>(action);
     g_objectByName = reinterpret_cast<ObjectByNameFn>(byName);
     g_quiverNode.reset(new FixedString("QUIVER"));
+    g_loadedRoundNode.reset(new FixedString("##NifRound"));
     g_weaponNode.reset(new FixedString("WEAPON"));
     g_attachTag.reset(new FixedString("TES4GunAttach"));
     g_shotTag.reset(new FixedString("arrowRelease"));

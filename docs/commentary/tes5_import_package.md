@@ -1518,6 +1518,19 @@ branches) and greets once the player arrives. A package placed at its own curren
 CG02AmataGreetPlayerBeginning) keeps the default trigger: limiting it to 150 around her start
 stopped Amata's stage-12 greeting (test run 22).
 
+The Dialogue package authors its trigger itself: `PLD2` (xEdit "Location 2",
+after `PKDD`), the place the player must be near, with its own radius, which
+Skyrim's ForceGreet template takes as its trigger location. CG02's package
+has PLD2 = the range marker, radius 150, the same as its PTDT.Count, so the
+rule above matched it by coincidence. FO3 MQ05's
+`MQ05Stage75DoctorLiGreetPlayer` (Doctor Li after Dad's death: "James... he's
+gone...") has PLD2 = `MQ05DoctorLiStage75Marker`, radius 1000, and Count
+150; converted, she stood at her marker with the player 639 away and never
+spoke (fo3 r69). A PLD2 near a placed reference with a radius now is the
+trigger; otherwise the rule above. Census of the Dialogue-with-the-player
+packages: FO3 170, 141 with PLD2, 96 of them near a reference with a radius;
+FNV 277, 91, 29.
+
 <a id="forcegreet-walks-up-to-300"></a>
 ## The ForceGreet template: its inputs, and the walk-up distance
 

@@ -9,12 +9,10 @@ import glob
 import os
 import re
 
-import numpy as np
-
 from asset_convert.havok.gun_anim_falloutnv import classify_stem
 from asset_convert.havok.gun_vocabulary_falloutnv import FIRST_PERSON_PART_SUFFIX, PART_PREFIX
 from asset_convert.havok.kf_decode import decode_kf
-from asset_convert.havok.kf_writer import KEY_LINEAR, KEY_QUADRATIC
+from asset_convert.havok.kf_writer import transform_interpolator
 from asset_convert.nif.morphs import object_palette
 from asset_convert.nif.sequences import transform_manager
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
@@ -76,43 +74,7 @@ def _part_nodes(root) -> dict:
             and b.name.startswith(PART_PREFIX.encode())}
 
 
-def _interpolator(track, times):
-    """A NiTransformInterpolator holding the track's sampled keys."""
-    interp = NifFormat.NiTransformInterpolator()
-    td = NifFormat.NiTransformData()
-    interp.data = td
-    interp.scale = float(track.scales[0]) if track.scales is not None else 1.0
-    if track.translations is not None:
-        interp.translation.x, interp.translation.y, interp.translation.z = (
-            float(v) for v in track.translations[0])
-        td.translations.interpolation = KEY_LINEAR
-        td.translations.num_keys = len(times)
-        td.translations.keys.update_size()
-        for k, (t, v) in enumerate(zip(times, track.translations)):
-            key = td.translations.keys[k]
-            key.time = float(t)
-            key.value.x, key.value.y, key.value.z = (float(c) for c in v)
-    if track.rotations is not None:
-        (interp.rotation.w, interp.rotation.x, interp.rotation.y,
-         interp.rotation.z) = (float(v) for v in track.rotations[0])
-        td.rotation_type = KEY_QUADRATIC
-        td.num_rotation_keys = len(times)
-        td.quaternion_keys.update_size()
-        for k, (t, q) in enumerate(zip(times, track.rotations)):
-            qk = td.quaternion_keys[k]
-            qk.time = float(t)
-            qk.value.w, qk.value.x, qk.value.y, qk.value.z = (float(v) for v in q)
-    if track.scales is not None and np.ptp(track.scales) > 1e-6:
-        td.scales.interpolation = KEY_LINEAR
-        td.scales.num_keys = len(times)
-        td.scales.keys.update_size()
-        for k, (t, s) in enumerate(zip(times, track.scales)):
-            td.scales.keys[k].time = float(t)
-            td.scales.keys[k].value = float(s)
-    return interp
-
-
-def _sequence(stem: str, clip, tracks: list, root, manager, controller):
+def part_sequence(stem: str, clip, tracks: list, root, manager, controller):
     """One NiControllerSequence named `stem` over the given part tracks."""
     seq = NifFormat.NiControllerSequence()
     seq.name = stem.encode('latin-1')
@@ -137,7 +99,7 @@ def _sequence(stem: str, clip, tracks: list, root, manager, controller):
         cb.controller_type = b'NiTransformController'
         cb.priority = 0
         cb.controller = controller
-        cb.interpolator = _interpolator(tr, clip.times)
+        cb.interpolator = transform_interpolator(tr, clip.times)
     return seq
 
 
@@ -179,6 +141,6 @@ def add_gun_part_sequences(data, src_path: str) -> list:
         for name, clip, tracks in seqs:
             mgr.num_controller_sequences += 1
             mgr.controller_sequences.update_size()
-            mgr.controller_sequences[-1] = _sequence(name, clip, tracks, root, mgr, ctrl)
+            mgr.controller_sequences[-1] = part_sequence(name, clip, tracks, root, mgr, ctrl)
             added.append(name)
     return added

@@ -499,6 +499,17 @@ null WATR pointer and CTD as soon as a `.btr` contains a WATER
 `BSMultiBoundNode`.
 
 
+## <a id="cell-water-default"></a>A cell's "use the default" water height is omitted
+
+A CELL's `XCLW` names "use the worldspace's default water" with a sentinel: TES4 writes -2147483648.0, FO3/FNV
+write FLT_MAX (3.4028235e38). `build_cell_xclw` omits XCLW for either, so the engine falls back to the WRLD
+`DNAM` default. It read the height through `get_float`, which maps FLT_MAX to its default (0.0, against
+poisoned plugin floats), so every FO3/FNV cell with the FLT_MAX sentinel got its water at z = 0. Tranquility
+Lane (ground about -1980, default water -5000; all 101 cells HasWater + FLT_MAX) was flooded 2,000 units deep:
+the player and every resident read `IsSwimming` 1 and swam, and Betty and Timmy took no conversation
+(fo3 r44-r45, p1-p11; found from a screenshot of the player in a swimming pose). The read now passes a default
+outside the accepted range, so FLT_MAX is omitted like the TES4 sentinel.
+
 ## <a id="every-interior-gets-an-xcll"></a>Every interior CELL gets an XCLL
 
 **Code:** `build_cell_xcll` in `tes5_import/record_types/world.py`

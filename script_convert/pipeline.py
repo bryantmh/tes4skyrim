@@ -32,6 +32,7 @@ from script_convert.conversation_sequence import (
 )
 from core.plugin_masters import masters_from_export_header
 from script_convert.cross_ref import CrossRefGraph
+from tes5_import.dialogue.scripted_greetings import GreetingIndex
 from script_convert.converter import ScriptConverter
 from script_convert.context_setup import (
     build_xref, chargen_menu_plan, deploy_static_scripts, load_bounds_cache,
@@ -266,6 +267,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
     xref = build_xref(export_dir)
     by_type = load_records(export_dir, ('DIAL', 'INFO', 'QUST', 'SCPT', 'NPC_',
                                         'MESG', 'PACK', 'TERM'))
+    xref.greetings = GreetingIndex(by_type)
     unlock_plan = build_unlock_plan(by_type)
     print(f'    AddTopic unlocks: {len(unlock_plan["gated"])} gated topics, '
           f'{len(unlock_plan["info_reveals"])} revealer INFOs')

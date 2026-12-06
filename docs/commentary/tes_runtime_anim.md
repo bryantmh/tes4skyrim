@@ -44,6 +44,10 @@ without one, whether any is. The converter used to drop the group, so a mesh wit
 as playing. Vault 112's pod (`MQ04PlayerPodShellScript`, mesh `furniture/tlpodplayer01.nif`: `Forward` and
 `Backward` clamped, `Idle` looping) tests `IsAnimPlaying backward == 0` before it opens, so it never opened and
 MQ04 could not start. The converter now appends the authored group to the variable name
-(`"TES4IsAnimPlayingbackward"`), and the hook reads the text after `TES4IsAnimPlaying` as the sequence name
-(Skyrim's string pool is case-insensitive) and answers `Running` for that sequence alone. Census of grouped calls:
-Fallout3.esm 60 in 44 scripts, FalloutNV.esm 52 in 20, Oblivion.esm and Nehrim.esm 0 (Oblivion's takes no group).
+(`"TES4IsAnimPlayingbackward"`). TESRuntime answers only the bare name; a grouped name goes to the
+object's own behavior graph, which declares a bool `TES4IsAnimPlaying<sequence>` per sequence, held true by a
+`BSIsActiveModifier` while that sequence's state is active (vanilla's `bInJumpState` pattern), so the engine
+answers it natively ([object graphs](asset_convert_animation.md#is-anim-playing-variables)). An earlier
+version answered the grouped name in TESRuntime; that was the wrong layer and was reverted. Census of grouped
+calls: Fallout3.esm 60 in 44 scripts, FalloutNV.esm 52 in 20, Oblivion.esm and Nehrim.esm 0 (Oblivion's takes
+no group).

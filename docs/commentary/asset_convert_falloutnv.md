@@ -1127,23 +1127,30 @@ last set them. The attack machine's standing lower body is the class' aim pose, 
 part event every loop; with the stop in place that froze the reload's round mid-way (frame 41 of 91,
 probe), so that pose raises none (`pose_gen(parts=False)`).
 
-<a id="euler-keys"></a>**XYZ Euler keys turn the way the FNV decomp turns them.** A KF track may key its
-rotation as three float curves (`rotation_type` 4) instead of quaternions: 171 of the 437 first-person and
-698 of the 2,055 third-person FNV clips do, on gun parts (hammers, levers, cylinders, `##PLRHarness`) and
-on `Bip01 Rotate`, `Weapon`, `HeadAnims` and the pauldrons. Gamebryo builds the matrix in
-`NiMatrix3::FromEulerAnglesXYZ` (X·Y·Z, each axis `[[1,0,0],[0,c,s],[0,-s,c]]`, the transpose of the
-right-handed one) and turns it into a quaternion with `NiQuaternion::FromRotationMatrix` (x = (m21 − m12)/4w).
-`kf_decode` wrote the conjugate, so every Euler-keyed part turned the wrong way: the plasma rifle's harness
-swings −90° about X to drop its microfusion cell under the gun, and ours swung +90°, carrying the cell up
-into the left hand (live: the harness local rotation read back `[[1,0,0],[0,0,1],[0,-1,0]]`, the
-decomp's matrix transposed). `euler_xyz_to_quat` now follows the decomp, matched to 1e-6 against the
-matrix path for random angles. It applies only to a file whose header says FO3/FNV (`is_fallout_nif`, the
-Bethesda stream version 34); Oblivion and Morrowind keep the old sign until their own engines are read.
+<a id="part-missing-channels"></a>**A channel a part track does not key leaves the node alone.** FNV keys
+many parts with only some channels: the plasma rifle's `##PLRHarness` rotation only (its rest translation is
+(11.7, −2.0, 0.2)), the Fat Man's `##NifRound` translation only in `2hlattackleft` and the sneak fire clips
+(its rest rotation is 90°). The part sequences once built their interpolators with their own copy, which
+wrote a missing translation as zero and a missing rotation as the identity, so the harness sat at the
+gun's origin with the cell buried in the body (live: harness 0.0 from `WEAPON`, now 11.7 as in New Vegas)
+and a shot turned the nuke 90° out of its cradle. They now use `kf_writer.transform_interpolator`, which
+marks a missing channel with Gamebryo's −FLT_MAX "no value", as the actor clips always did.
 
-The flip exposed a retarget collision: the skin map hangs `Bip01 L/RPauldron` on `NPC L/R Clavicle`, and
+<a id="euler-keys"></a>**XYZ Euler keys turn the way the FNV decomp's key interpolation turns them.** A KF
+track may key its rotation as three float curves (`rotation_type` 4) instead of quaternions: 171 of the 437
+first-person and 698 of the 2,055 third-person FNV clips do, on gun parts (hammers, levers, cylinders,
+`##PLRHarness`) and on `Bip01 Rotate`, `Weapon`, `HeadAnims` and the pauldrons. The Euler key interpolation
+(`@fnv 0x00a29b10`) samples the three curves and builds the quaternion with `FromAngleAxesXYZ` (w = cx·cz·cy
++ sx·sz·sy, x = sx·cz·cy − cx·sz·sy, ...; the plasma harness's −1.584 about X gives x = −0.712), and
+`euler_xyz_to_quat` is that formula, the same for every game. A build that took the matrix path instead
+(`NiMatrix3::FromEulerAnglesXYZ`, which no key reaches) flipped every Fallout Euler key: the plasma harness
+swung its cell out to the gun's right, beside the right hand, where New Vegas hangs it on the far side
+under the gun.
+
+A retarget collision showed up while that flip was live: the skin map hangs `Bip01 L/RPauldron` on `NPC L/R Clavicle`, and
 the retarget keeps the last source mapped to a target, so the pauldron track had been driving the clavicle in
-every third-person clip. With the true pauldron rotation the left wrist landed 20 units off in `1hpreloada`
-and `2hraimis`. The gun rig maps the pauldrons onto Skyrim's own `NPC L/R Pauldron` (`ANIM_BONE_MAP`); the
+every third-person clip (with the flipped pauldron rotation the left wrist landed 20 units off in
+`1hpreloada` and `2hraimis`). The gun rig maps the pauldrons onto Skyrim's own `NPC L/R Pauldron` (`ANIM_BONE_MAP`); the
 skin map is unchanged.
 
 ## <a id="fist-weapons"></a>Hand-to-hand weapons: worn on the fist

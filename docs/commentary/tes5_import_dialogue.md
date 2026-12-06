@@ -1911,6 +1911,35 @@ the "reveals unlock globals?" and "opens a service menu?" questions that
 `info_needs_fragment` otherwise looks up in its maps, so they are handed over as
 single-entry maps rather than recomputed.
 
+## <a id="scripted-greetings"></a>A script's `Say Greeting` says its speaker's quest's greeting
+
+**Code:** `tes5_import/dialogue/scripted_greetings.py`, `script_convert/say_greeting.py`,
+`TES4Polyfill.SayGreeting`, `pipeline_finalize._patch_late_bindings`
+
+`Say Greeting` / `SayTo <target> Greeting` speaks the speaker's best GREETING line from any quest. Converted,
+GREETING is one topic per quest ([bark split](#bark-topic-ids)), and the scripts' `GREETING` property bound the
+source topic's FormID, which is ONE quest's share: FO3's MQ05 intercoms (`MQ05IntercomPumpRef.SayTo Player
+Greeting`, speaker base `MQ05Intercom01`) said from quest 010A0C29's 5 lines, never MQ05's "Great work on the
+pumps" (0001E859, GetIsID the intercom, MQ05 30), and MQ05 stopped at 30 (fo3 r55). The lines' talked-to gate
+(`IsInDialogueWithPlayer == 1`, [problem 1](#problem-1-greeting-lines-are)) would have refused them as well.
+
+Now the call says `TES4Greeting_<Quest>`: the GREETING topic of the quest owning the speaker's GetIsID lines,
+the calling script's own quest when it owns some, else the highest-priority one (`GreetingIndex.quest_for`).
+That topic exists only after Phase 5, so the property holds the quest's own FormID until
+`patch_scripted_greetings` rebinds it in the written records. The speaker's lines take `IsInDialogueWithPlayer
+== 1 OR TES4ScriptedGreeting == 1`, and `SayGreeting` holds that global at 1 for half a second around its Say.
+FO3 callers: MQ05 x3 (intercoms, all MQ05), MS01QuestScript x8 (the Megaton kids, MS01 / MS01Fin /
+DialogueBigtown, MS01 its own); import: 4 rebinds, +1 GLOB, 84 INFOs gated, 0 FormIDs moved. FNV: 25 rebinds,
+placed refs in CELL groups included (Lucky 38 elevator ACHRs). Limit: only the plugin's own lines are indexed (a
+master's speaker is not).
+
+A line only talking activators say gets no talked-to gate at all (`greeting_gate`). Measured on the kept fo3 r64
+game: activating MQ05Intercom1 at MQ05 65 opened the Dialogue Menu on its top-level topics with no greeting
+said, while `IsInDialogueWithPlayer` read 1 once the menu was open and every other condition of its stage-65
+line (0007C250, sets 70) passed; with `TES4ScriptedGreeting` set to 1 the same activation said the line and set
+70. The engine picks an activator's greeting before the activator counts as in dialogue, and an activator never
+barks a hello, so the gate only refused it.
+
 ## <a id="goodbye-after-a-menu-less-greeting"></a>A greeting with no menu ends in its quest's Goodbye line
 
 **Code:** `tes5_import/dialogue/goodbye_fallback.py`, `groups._build_bark_pass`, `script_convert/pipeline._info_fragment_psc`
@@ -2344,6 +2373,27 @@ its first step starts at the lowest gated value, each repeat of the topic
 adds one, a step keeps only the lines gated on the current value, and the
 chain ends when none is. A counted step's topic key adds the value, so the
 seven steps get seven topics while earlier scenes keep their FormIDs.
+
+### <a id="conversation-runner"></a>A package's GetIsReference test names its runner
+
+A conversation package lives on a base actor's list, so every placement of the
+base runs it, and the plan needs exactly one runner. FO3 places ColonelAutumn
+twice (`ColonelAutumnRef`, `MQ05ColonelAutumnRef`); his MQ05 interrogation
+packages (`MQ05AutumnInterrogateDad`, `...Dad2`) were skipped as "no cast"
+and fell back to Autumn saying the topic alone: in game (fo3 r66) he said the
+two opening lines (ConvVar 0, 1), Dad never answered (ConvVar 2), and the
+Enclave scene, Dad's death and the rest of MQ05 never came. Both packages name
+their runner themselves, `GetIsReference MQ05ColonelAutumnRef == 1` run on
+the subject, so `_cast` keeps only the placements such a test names.
+
+With the scene built (fo3 r67), the talk ran through Janice's execution to
+Dad's "Colonel, I assure you ..." (ConvVar 10) and stopped: that line is a
+Goodbye with no Choice, so the counted walk ended there and the package's
+counter guard became `ConvVar < 11`. In FO3 the conversation package stays
+current (AutumnTrigger 5) and opens its topic again, and the counter goes on
+to lines 11-14, the last of which, ConvVar 15, starts Dad's death timer. A
+counted step with no next topic now restarts the same topic, the package's
+speaker first; the walk ends when no line is gated on the next value.
 
 A scene's cast aliases are also filled by its start fragment when empty
 (`TES4_ConversationStart.TES4Cast`, from the alias IDs and references the

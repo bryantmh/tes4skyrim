@@ -108,17 +108,15 @@ void StopAll(void* manager) {
     }
 }
 
-bool Running(void* seq) {
-    if (!seq || !Active(seq)) return false;
-    return Cycle(seq) != kCycleClamp || At<float>(seq, kSeqWeightedTime) < At<float>(seq, kSeqEndKey);
-}
-
 bool AnyPlaying(void* manager) {
     if (!manager) return false;
     void** seqs = At<void**>(manager, kManagerSequences);
     const std::uint16_t count = At<std::uint16_t>(manager, kManagerSequenceCount);
     for (std::uint16_t i = 0; seqs && i < count; ++i) {
-        if (Running(seqs[i])) return true;
+        void* seq = seqs[i];
+        if (!Active(seq)) continue;
+        const bool done = Cycle(seq) == kCycleClamp && At<float>(seq, kSeqWeightedTime) >= At<float>(seq, kSeqEndKey);
+        if (!done) return true;
     }
     return false;
 }

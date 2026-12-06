@@ -33,7 +33,7 @@ from .fragments_falloutnv import package_vmad
 from .conversations_falloutnv import (CONVERSATION_SCENE, HOLD_HERE, conversation_flags, conversation_guard,
                                       conversation_vmad, count_guard)
 from .greet_hold import hold_vmad
-from .types_falloutnv import FNV_DIALOGUE, dialogue_topic, is_player_conversation, says_to_player
+from .types_falloutnv import FNV_DIALOGUE, dialogue_topic, is_player_conversation, says_to_player, trigger_place
 from .escort_when_near import NPC_NEAR_RADIUS, NPC_WAIT, escort_template
 from .templates import (
     ACQUIRE,
@@ -1375,7 +1375,10 @@ def _pick_dialogue(p: _Pick) -> Inputs:
         i = force_greet_inputs(dialogue_topic(p.rec), reach)
         i.set('wait_location', p.loc)
         ltype, place, radius = struct.unpack('<iIi', p.loc)
-        if get_int(p.rec, 'PLDT.Type', -1) == 0 and place and radius + reach > 0:
+        trigger = trigger_place(p.rec)
+        if trigger:
+            i.set('trigger_location', _location(0, *trigger))
+        elif get_int(p.rec, 'PLDT.Type', -1) == 0 and place and radius + reach > 0:
             i.set('trigger_location', _location(ltype, place, radius + reach))
         return i
     if p.pack_fid in CONVERSATION_SCENE:

@@ -337,7 +337,7 @@ A case is a list of steps, run in file order:
 | `run` + MWScript lines | runs the body as `actor` through the OpenMW interpreter |
 | `wait <ticks>` | lets that many ticks pass |
 | `expect <condition>` | wraps it as `if ( cond ) set TestResult to 1 else ... 0`; -1 means the probe did not compile or run |
-| `talk <npc>` | activates the NPC as the player does, then waits up to 90 ticks for the conversation to open; a conversation already open with `npc` is taken as is, one left open with someone else gets its Goodbye first (MW backend; `approach` likewise) |
+| `talk <npc>` | activates the NPC as the player does, then waits up to 90 ticks for the conversation to open; a conversation already open with `npc` is taken as is, one left open with someone else gets its Goodbye first (MW backend; `approach` likewise, except that a conversation the approach walk itself started -- a trigger's force greet -- ends the step, and a Goodbye a line's choices refuse fails it after kHeldTicks: FO3 r73 pressed Goodbye against Li's Taft greeting for 30 minutes) |
 | `ask <topic>` | clicks a topic the list shows; fails naming the listed topics when it is not there |
 | `unlisted <topic>` | a check, at once: the open conversation does not list the topic (whole text, any case); fails naming the listed topics. Baurus's `unlisted "Rumors"` (`0040_chargen_baurus`) guards the No Rumors flag |
 | `choose <n>` | answers pending choice `n`; fails naming the pending choices |
@@ -350,9 +350,10 @@ A case is a list of steps, run in file order:
 An action with no `wait` after it settles for 2 ticks. An action that fails
 ends its case; a failed `expect` does not. The clicks are the window's own calls (`ConversationAsk` and the
 rest, handed to the runner through `SetTestConversation`). While a menu other
-than the conversation holds the game, a `run`, `activate`, `until` or a new
-`talk` waits for it to close, and every other step goes on: a `button` has to
-click the MessageBox that holds the game. After 300 held ticks the case fails
+than the conversation holds the game, a `run`, `activate`, `until`, `walk`, `steer` or `talk` (also one
+already waiting for its conversation) waits for it to close, and every other step goes on: a `button` has to
+click the MessageBox that holds the game. A one-button notice held 30 ticks is clicked (`DismissNotice`); a
+`talk` waiting for its conversation used to ignore one, and Fallout 3's radiation notice ended mq05_fuses (r63). After 300 held ticks the case fails
 with "a menu holds the game" rather than the run hanging; the sleep/wait menu
 gets 20 times that (`kSleepHeldFactor`), because a 24-hour sleep runs in real
 time at 1x and outlasts 300 ticks (Raven Rock's `co_brawl`). A `follow` step
