@@ -1,0 +1,43 @@
+# MQ08 Finding the Garden of Eden. MQ06 200 runs `SetStage MQ08 15` ("Retrieve the G.E.C.K."). The G.E.C.K. sits in
+# Vault87a's flooded radiation chamber: walking in for it reached Fatal Rad Poison (1000 rads) and killed the player
+# (health -987 at the next checkpoint, fo3 m9_1). The authored safe way is Fawkes. The Fire Control console
+# (MQ08CellConsoleRef 00015798, MQ08CellConsoleScript) asks MQ08FireControlConsoleMessage; its first button opens every
+# observation cell, makes Fawkes a teammate and sets 20 ("Rescue Fawkes"). Fawkes, often fighting the guards first,
+# waits for the player outside his cell (MQ08FawkesWaitsOutsideofCell, a conversation at 00046928) and thanks them
+# ("Finally... freedom!", 0002D9C5: Escort 1); the player meets him there (from where he stood at 20, he walked off
+# 1,800 away: fo3 m8_3). He escorts the player to the chamber door ("Okay. You stay here.", Escort 3), fetches the G.E.C.K.
+# and walks back to MQ08FawkesStops (Escort 5). The player trails him 250 back: his escort waits for a player
+# past ~600 and walks on within 300 (measured), and a player put at his heels stopped him for good (fo3 m9_2..m9_4).
+# Nothing force-greets there: the hand-over is his GREETING, so the
+# player talks to him: "As promised, here's the G.E.C.K." (00070CD3: Player.AddItem MQ08GECK, SetStage MQ08 30).
+case mq08_geck
+bye if open
+until 600 GetStage MQ08 >= 15
+approach 00015798
+wait 60
+activate 00015798
+button 0
+until 600 GetStage MQ08 >= 20
+wait 600
+approach 00046928
+until 1800 MQ08.Escort >= 1
+bye if open
+follow MQ08FawkesRef 250
+until 7200 MQ08.Escort >= 3
+follow
+bye if open
+until 7200 MQ08.Escort >= 5
+talk MQ08FawkesRef
+until 600 GetStage MQ08 >= 30
+bye if open
+end
+
+# The way out: MQ08Trigger (00022FC1, MQ08PlayerCaptured: MQ08CapturedScript) at MQ08 >= 30 throws the flash
+# grenade, moves the player to MQ08PlayerCaptureMarker and brings Colonel Autumn; his exit package
+# MQ08ColonelAutumnExits ends with `SetStage MQ09 1` (Raven Rock).
+case mq08_captured
+bye if open
+until 600 GetStage MQ08 >= 30
+approach 00022FC1
+until 7200 GetStage MQ09 >= 1
+end

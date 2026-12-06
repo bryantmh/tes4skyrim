@@ -2,14 +2,17 @@
 or one interior alone (nothing outside an interior changes it).
 
 cellview never builds a navmesh itself: it shows each cell from this build, so it cannot differ from
-the plugin.  The build runs in its own process (it rewrites module state cellview's index relies on)
-and is saved in `cellview_builds/` beside the navmesh geometry cache, rebuilt only when its key changes: the generator's
-code tag, the plugin's export, or the pins that reach a cell's edge (only those change a neighbour).
-Every other pin is applied on top of its own cell, as the build does.  Interiors are built by one
-worker per plugin that loads the plugin once and stays up while its key holds.
+the plugin.  The mesh build reads every cell the import already generated from the navmesh geometry
+cache.  The flood build keeps each cell's flood graph, which the cache does not hold, so it generates
+every cell; it runs only when the page asks for the flood.  Each build runs in its own process (it
+rewrites module state cellview's index relies on) and is saved in `cellview_builds/` beside the
+geometry cache, rebuilt only when its key changes: the generator's code tag, the plugin's export, or
+the pins that reach a cell's edge (only those change a neighbour).  Every other pin is applied on top
+of its own cell, as the build does.  Interiors are built by one worker per plugin and build kind that
+loads the plugin once and stays up while its key holds.
 
-    python tools/cellview/world.py <plugin> <out.pkl> <key>     # the whole plugin
-    python tools/cellview/world.py --serve <plugin>             # the interior worker
+    python tools/cellview/world.py <plugin> <out.pkl> <key> [--flood]     # the whole plugin
+    python tools/cellview/world.py --serve <plugin> [--flood]             # the interior worker
 
 See: docs/commentary/tes5_import_navmesh.md#seeded-cells
 """
@@ -29,9 +32,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from core.python_cmd import python_cmd
 from core.navmesh_options import set_edge_pins_only, set_keep_flood
 from core.subprocess_flags import POPEN_FLAGS
+from output_layout import DEFAULT_OUTPUT
 from tes5_import.base.navmesh_pins import PARTS, build_pins, hand_edits_for, load
 from tes5_import.base.text_reader import get_formid
 from tes5_import.navmesh import pool
+from tes5_import.navmesh.cache_audit import VERIFY_ENV_VAR
 from tes5_import.navmesh.edge_links import NavMeshView, extract_nvnm
 from tes5_import.navmesh.phase import build_navmeshes
 from tes5_import.overrides.nested import open_masters
@@ -42,15 +47,18 @@ from tools.navmesh.job_trace import load_records
 OFFSET = 1
 
 #: Folder holding the converted masters a child plugin's build reads.
-OUTPUT_ROOT = 'output'
+OUTPUT_ROOT = str(DEFAULT_OUTPUT)
 
-#: (saved-build key, interior or '') -> {cell export FormID: [(verts, tris, door points, ledges)]}, this session.
+#: (saved-build key, interior or '') -> that saved build's (path, data start, cell index), this session.
 _BUILT = {}
 
 #: Layout of a saved build; a change rebuilds every saved one.
-SAVE_FORMAT = 5
+SAVE_FORMAT = 6
 
-#: plugin -> (saved-build key, worker process) building that plugin's interiors.
+#: The command-line flag, and saved-build file suffix, of the build that keeps each cell's flood graph.
+FLOOD = '--flood'
+
+#: (plugin, flood build) -> (saved-build key, worker process) building that plugin's interiors.
 _WORKERS = {}
 
 #: One request at a time per worker; the page's threaded server can ask for two cells at once.
@@ -107,11 +115,14 @@ def _by_cell(cache, by_type):
     return out
 
 
-def _records(plugin):
-    """(export dir, records by type, override context) of one plugin, loaded once for its builds."""
+def _records(plugin, flood):
+    """(export dir, records by type, override context) of one plugin, loaded once for its builds; `flood`
+    keeps each cell's flood graph, which bypasses the geometry cache.  The build never verifies the cache:
+    that check is the import's, and a failed one unstamps the import's cache."""
     export = plugins.export_dir(plugin)
     set_edge_pins_only(True)
-    set_keep_flood(True)
+    set_keep_flood(flood)
+    os.environ[VERIFY_ENV_VAR] = '0'
     by_type, _masters = load_records(export, OFFSET)
     return export, by_type, open_masters(export, [], OUTPUT_ROOT)[2]
 
@@ -153,10 +164,10 @@ def _folder(export, geom):
     return folder
 
 
-def _key(plugin, export, grid_of):
-    """(folder, key) of a saved build: the generator's code tag, the export's files, the edge pins."""
+def _key(plugin, export, grid_of, flood):
+    """(folder, key) of a saved build: its kind, the generator's code tag, the export's files, the edge pins."""
     geom = pool.navmesh_geom_cache(pool.collision_cache_chain(export)[-1])
-    h = hashlib.sha1(repr((SAVE_FORMAT, geom[1] if geom else '')).encode())
+    h = hashlib.sha1(repr((SAVE_FORMAT, flood, geom[1] if geom else '')).encode())
     h.update(_edge_pins(plugin, grid_of).encode())
     for entry in sorted(os.scandir(export), key=lambda e: e.name):
         if entry.name.endswith('.txt'):
@@ -166,19 +177,41 @@ def _key(plugin, export, grid_of):
 
 
 def _saved(path, key):
-    """The build saved at `path` under `key`, or None; a stale build's meshes are never read."""
+    """`(path, data start, {cell: (offset, size)})` of the build saved at `path` under `key`, or None; only
+    the key and the cell index are read, so a stale or huge build costs nothing to open."""
     try:
         with open(path, 'rb') as fh:
-            return pickle.load(fh) if pickle.load(fh) == key else None
+            if pickle.load(fh) != key:
+                return None
+            index = pickle.load(fh)
+            return path, fh.tell(), index
     except (OSError, EOFError, pickle.UnpicklingError, AttributeError, ImportError):
         return None
 
 
+def _cell(saved, cell):
+    """The `[(verts, tris, door points, ledges, flood)]` one saved build holds for `cell`, read alone."""
+    path, start, index = saved
+    if cell not in index:
+        return []
+    offset, size = index[cell]
+    with open(path, 'rb') as fh:
+        fh.seek(start + offset)
+        return pickle.loads(fh.read(size))
+
+
 def _save(path, key, meshes):
-    """Write one build to `path`, its key first, atomically."""
+    """Write one build to `path` atomically: its key, its cell index, then each cell's meshes on their own."""
+    blobs = {cell: pickle.dumps(meshes[cell], pickle.HIGHEST_PROTOCOL) for cell in sorted(meshes)}
+    index, at = {}, 0
+    for cell, blob in blobs.items():
+        index[cell] = (at, len(blob))
+        at += len(blob)
     with open(path + '.tmp', 'wb') as fh:
         pickle.dump(key, fh, pickle.HIGHEST_PROTOCOL)
-        pickle.dump(meshes, fh, pickle.HIGHEST_PROTOCOL)
+        pickle.dump(index, fh, pickle.HIGHEST_PROTOCOL)
+        for blob in blobs.values():
+            fh.write(blob)
     os.replace(path + '.tmp', path)
 
 
@@ -200,17 +233,22 @@ def _run_build(cmd) -> None:
         time.sleep(RESOURCE_WAIT)
 
 
-def _worker(plugin, key):
-    """The running interior worker for `plugin` at `key`; a stale or dead one is replaced."""
-    got = _WORKERS.get(plugin)
+def _flags(flood):
+    """This script's extra arguments for the build that keeps flood graphs (`flood`), else none."""
+    return [FLOOD] if flood else []
+
+
+def _worker(plugin, key, flood):
+    """The running interior worker for `plugin` at `key` of this build kind; a stale or dead one is replaced."""
+    got = _WORKERS.get((plugin, flood))
     if got and got[0] == key and got[1].poll() is None:
         return got[1]
     if got:
         got[1].kill()
-    proc = subprocess.Popen(python_cmd(os.path.abspath(__file__), '--serve', plugin),
+    proc = subprocess.Popen(python_cmd(os.path.abspath(__file__), '--serve', plugin, *_flags(flood)),
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, errors='replace', **POPEN_FLAGS)
-    _WORKERS[plugin] = (key, proc)
+    _WORKERS[(plugin, flood)] = (key, proc)
     return proc
 
 
@@ -226,57 +264,63 @@ def _ask(proc, cell, path, key):
     raise RuntimeError('navmesh build failed:\n' + ''.join(tail))
 
 
-def _make(plugin, path, key, cell):
+def _make(plugin, path, key, cell, flood):
     """Build into `path`: an interior in the plugin's worker, the whole plugin in a process of its own."""
     if not cell:
-        _run_build(python_cmd(os.path.abspath(__file__), plugin, path, key))
+        _run_build(python_cmd(os.path.abspath(__file__), plugin, path, key, *_flags(flood)))
         return
     with _WORKER_LOCK:
-        _ask(_worker(plugin, key), cell, path, key)
+        _ask(_worker(plugin, key, flood), cell, path, key)
 
 
-def _serve(plugin):
+def _serve(plugin, flood):
     """Load `plugin` once, then build each interior asked for on stdin as `cell<TAB>path<TAB>key`."""
-    state = _records(plugin)
+    state = _records(plugin, flood)
     for line in sys.stdin:
         cell, path, key = line.rstrip('\n').split('\t')
         _save(path, key, _build(plugin, state, cell))
         print(DONE, flush=True)
 
 
-def _load(folder, plugin, key, cell):
-    """One build (`cell` '' for the whole plugin): this session's, else the saved one, else built in its
-    own process."""
+def _path(folder, plugin, cell, flood):
+    """Where one build is saved (`cell` '' for the whole plugin)."""
+    return os.path.join(folder, 'cellview_%s%s%s.pkl' % (plugin, cell and '_' + cell, FLOOD[1:] if flood else ''))
+
+
+def _load(folder, plugin, key, cell, flood):
+    """One saved build (`cell` '' for the whole plugin), as `_saved` gives it: this session's, else the
+    saved one, else built in its own process first."""
     if (key, cell) not in _BUILT:
-        path = os.path.join(folder, 'cellview_%s%s.pkl' % (plugin, cell and '_' + cell))
-        meshes = _saved(path, key)
-        if meshes is None:
-            _make(plugin, path, key, cell)
-            meshes = _saved(path, key)
-        _BUILT[(key, cell)] = meshes or {}
+        path = _path(folder, plugin, cell, flood)
+        saved = _saved(path, key)
+        if saved is None:
+            _make(plugin, path, key, cell, flood)
+            saved = _saved(path, key)
+        _BUILT[(key, cell)] = saved or ('', 0, {})
     return _BUILT[(key, cell)]
 
 
-def plugin_meshes(plugin, grid_of, interior=''):
-    """{cell export FormID: [(verts, tris)]}: the plugin's build, with the pins that reach a cell's edge:
-    the page's pinned box only applies or skips each cell's other pins on top, so it never starts a build.
-    `interior` (export FormID text) builds that cell alone unless the whole build is current, since no
-    other cell changes an interior.  `grid_of(pin key)` gives an exterior cell's grid, None for an interior."""
-    folder, key = _key(plugin, plugins.export_dir(plugin), grid_of)
+def cell_entries(plugin, grid_of, cell_fid, interior, flood=False):
+    """`[(verts, tris, door points, ledges, flood)]` of one cell (export FormID text) from the plugin's
+    build, with the pins that reach a cell's edge: the page's pinned box only applies or skips each cell's
+    other pins on top, so it never starts a build.  An `interior` is built alone unless the whole build is
+    current, since no other cell changes it.  `grid_of(pin key)` gives an exterior cell's grid, None for an
+    interior.  `flood` asks for the build that keeps flood graphs."""
+    folder, key = _key(plugin, plugins.export_dir(plugin), grid_of, flood)
+    cell = cell_fid.upper()
     if interior and (key, '') not in _BUILT:
-        whole = _saved(os.path.join(folder, 'cellview_%s.pkl' % plugin), key)
+        whole = _saved(_path(folder, plugin, '', flood), key)
         if whole is None:
-            return _load(folder, plugin, key, interior.upper())
+            return _cell(_load(folder, plugin, key, cell, flood), cell)
         _BUILT[(key, '')] = whole
-    return _load(folder, plugin, key, '')
+    return _cell(_load(folder, plugin, key, '', flood), cell)
 
 
 def cell_mesh(plugin, cell_fid, grid_of, interior):
     """`(verts, tris, door points, ledges)` of every mesh the build made for one cell (export FormID text),
     joined; a ledge is (upper tri, lower tri, drop)."""
     verts, tris, doors, ledges = [], [], [], []
-    meshes = plugin_meshes(plugin, grid_of, cell_fid if interior else '')
-    for v, t, d, lk, _flood in meshes.get(cell_fid.upper(), ()):
+    for v, t, d, lk, _flood in cell_entries(plugin, grid_of, cell_fid, interior):
         base = len(tris)
         tris += [tuple(int(i) + len(verts) for i in row) for row in t]
         verts += [tuple(float(c) for c in p) for p in v]
@@ -286,20 +330,22 @@ def cell_mesh(plugin, cell_fid, grid_of, interior):
 
 
 def cell_flood(plugin, cell_fid, grid_of, interior):
-    """`(points, edges)` of the graph the build generated for one cell (gap flood or seeding), or None."""
-    for *_mesh, flood in plugin_meshes(plugin, grid_of, cell_fid if interior else '').get(cell_fid.upper(), ()):
+    """`(points, edges)` of the graph the flood build generated for one cell (gap flood or seeding), or None."""
+    for *_mesh, flood in cell_entries(plugin, grid_of, cell_fid, interior, flood=True):
         if flood:
             return flood
     return None
 
 
 def main():
-    """Run the interior worker (`--serve`), or build a whole plugin and save it."""
-    if sys.argv[1] == '--serve':
-        _serve(sys.argv[2])
+    """Run the interior worker (`--serve`), or build a whole plugin and save it; `--flood` keeps flood graphs."""
+    args = [a for a in sys.argv[1:] if a != FLOOD]
+    flood = FLOOD in sys.argv[1:]
+    if args[0] == '--serve':
+        _serve(args[1], flood)
         return 0
-    plugin, path, key = sys.argv[1:4]
-    _save(path, key, _build(plugin, _records(plugin), ''))
+    plugin, path, key = args[:3]
+    _save(path, key, _build(plugin, _records(plugin, flood), ''))
     return 0
 
 

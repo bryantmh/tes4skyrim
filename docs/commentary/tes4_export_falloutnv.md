@@ -490,6 +490,12 @@ record is otherwise the same in both games (model, sound as SNDR, `DNAM`
 particle cap u16 + flags u16); FNV's one flags-0 record (`FireSmall01`)
 becomes 1, since all 89 vanilla ADDNs carry 1 or 3.
 
+A node's name keeps whatever follows its index (`AddOnNode27@#0`, the second node of
+that index in `effects/fxartillerystrike01.nif`, becomes `AddOnNode20027@#0`), and a
+sequence entry naming a renamed node is renamed with it: the name used to collapse to
+`AddOnNode20027`, so the shell's `Forward` entry for its second smoke trail named a
+node that no longer existed.
+
 Where the flash sits: the projectile's muzzle-flash setup (id 44056,
 0x7e0b40) takes the flash 3D the projectile loaded from `NAM1` and attaches
 it to the firing weapon's `ProjectileNode` (the static-init string at
@@ -1260,3 +1266,25 @@ export walks the subrecords in order and writes `OnBegin.Idle`, `OnBegin.Script`
 3,266 packages; 144 / 223 / 143 OnBegin / OnEnd / OnChange scripts, 85 / 28 / 67 topics.
 Ported from the ThyMrMan fork (commit be001f2bc); its PKW3 / PLD2 / PTD2 / PKDD
 lines are not ported yet.
+
+## <a id="destruction-data"></a>Destruction data (DEST)
+
+**Code:** `tes4_export/record_types/destruction_falloutnv.py`, `tes5_import/record_types/destruction.py`.
+
+FO3/FNV and Skyrim share one destruction layout: DEST (Health s32, stage count u8, VATS
+targetable u8, 2 unused), then per stage DSTD (Health % u8, Index u8, Model Damage Stage
+u8, Flags u8, Self Damage per Second s32, Explosion, Debris, Debris Count s32), an
+optional DMDL/DMDT model and the DSTF end marker (xEdit `wbDEST` in both games'
+definitions). The exporter dropped it, so nothing converted was destructible: MQ11's
+Enclave vertibirds (ACTI `MQ11vertibirdPartyBus`, script `OnDestructionStageChange`)
+could never be shot down, and Liberty Prime stood at stage MQ11LD 20.
+
+Every FO3/FNV record with DEST exports `DEST.Health`, `DEST.Count`, `DEST.Flags` and
+`DEST.Stage[i].{Health, Index, DamageStage, Flags, SelfDamage, Explosion, Debris,
+DebrisCount, Model}`. The importer inserts the block into the converted record after the
+subrecords its Skyrim type puts first (ACTI, TACT, DOOR, MSTT, PROJ, FURN after the
+model; CONT after its items; MISC / WEAP after icon and enchantment; LIGH before FULL;
+NPC_ after its spells). Debris is nulled: DEBR records are not converted.
+
+Census of records carrying DEST: Fallout3.esm ACTI 29, MSTT 28, CREA 25, PROJ 12, TACT 1,
+DOOR 1, WEAP 1; FalloutNV.esm CREA 55, ACTI 34, PROJ 25, MSTT 21, CONT 12, NPC_ 7, WEAP 3.

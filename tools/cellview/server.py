@@ -46,7 +46,7 @@ DEFAULT_PLUGIN = 'Oblivion.esm'
 FEATURES = {'transplant': False}
 
 #: Page preferences; server-side because the GUI's port, and so browser storage, changes each launch.
-PREFS_FILE = os.path.join(plugins.ROOT, plugins.EXPORT_ROOT, 'cellview_prefs.json')
+PREFS_FILE = os.path.join(plugins.EXPORT_ROOT, 'cellview_prefs.json')
 
 
 def features():
@@ -135,7 +135,8 @@ def mesh_job(params):
         out = mesh_bake(params.get('plugin', DEFAULT_PLUGIN),
                         params.get('cell', ''), job=job,
                         pinned=pinned_of(params),
-                        lattice=lattice_of(params))
+                        lattice=lattice_of(params),
+                        flood=params.get('flood', '0') == '1')
         error = out.get('error', '')
         return out
     finally:

@@ -16,10 +16,10 @@ from asset_convert.collision.collision_anim import clip_moves_node, mesh_has_seq
 from asset_convert.collision.collision_falloutnv import fo3_layer, is_fallout_source
 from asset_convert.collision.collision_hulls import decompose_clutter_hull, list_shape_over
 from asset_convert.collision.collision_material import (
-    OB_TO_SK_MATERIAL,
     convert_materials,
     get_havok_material,
     set_havok_material,
+    skyrim_material,
 )
 from asset_convert.collision.collision_winding import authored_facing
 
@@ -184,12 +184,21 @@ def _ni_strips_to_packed(bhk_strips):
 # Mesh collision rebuild (strips/packed → vanilla-style MOPP + CMS)
 # ---------------------------------------------------------------------------
 
+def _packed_sub_shapes(shape) -> list:
+    """A bhkPackedNiTriStripsShape's sub-shapes: on the shape (TES4) or on its data (FO3/FNV).
+
+    See: docs/commentary/asset_convert_falloutnv.md#materials--128-values-32-bases
+    """
+    subs = list(getattr(shape, 'sub_shapes', None) or [])
+    return subs or list(getattr(getattr(shape, 'data', None), 'sub_shapes', None) or [])
+
+
 def _packed_tri_owners(shape):
     """Sub-shape index owning each non-degenerate triangle of a
     bhkPackedNiTriStripsShape, in _shape_tri_soup order.  Sub-shapes
     partition the VERTEX array; a triangle belongs to the sub-shape owning
     its first vertex (the last one past the end, 0 when there are none)."""
-    bounds = list(accumulate(s.num_vertices for s in getattr(shape, 'sub_shapes', None) or []))
+    bounds = list(accumulate(s.num_vertices for s in _packed_sub_shapes(shape)))
     last = max(len(bounds) - 1, 0)
     return [min(bisect_right(bounds, t.triangle.v_1), last)
             for t in shape.data.triangles
@@ -197,9 +206,8 @@ def _packed_tri_owners(shape):
 
 
 def _sk_material(hm):
-    """Skyrim material CRC of HavokMaterial `hm`, mapping a TES4 enum index (<= 31)."""
-    cur = get_havok_material(hm)
-    return OB_TO_SK_MATERIAL.get(cur, 3741512247) if 0 <= cur <= 31 else cur
+    """Skyrim material CRC of HavokMaterial `hm`, mapping a source enum index."""
+    return skyrim_material(get_havok_material(hm))
 
 
 def _shape_tri_soup(shape):
@@ -240,7 +248,7 @@ def _shape_tri_soup(shape):
             tris.append((verts[a], verts[b], verts[c]))
         if not tris:
             return None
-        materials = [_sk_material(s.material) for s in shape.sub_shapes] or [3741512247]
+        materials = [_sk_material(s.material) for s in _packed_sub_shapes(shape)] or [3741512247]
         return tris, [materials[o] for o in _packed_tri_owners(shape)]
 
     return None

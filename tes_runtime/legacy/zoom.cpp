@@ -10,6 +10,7 @@
 #include "fire.h"
 #include "gun_scope.h"
 #include "guns.h"
+#include "hook.h"
 #include "ids.h"
 #include "log.h"
 
@@ -32,6 +33,7 @@ constexpr unsigned long kLogIntervalMs = 1000;
 using SetFovFn = void (*)(void* state, float fov, bool force, void* camera, bool);
 using RecomputeFovFn = void (*)(float fov);
 using ObjectByNameFn = void* (*)(void* root, void** name, bool recurse);
+using CameraUpdateFn = void (*)(void* camera);
 
 // The camera the console's `fov` command writes: the two PlayerCamera
 // fields, the render state, the two cached defaults.
@@ -43,6 +45,8 @@ struct Camera {
     float* defaultWorld = nullptr;
     float* defaultFirst = nullptr;
     float savedWorld = 0.0f, savedFirst = 0.0f;
+    float world = 0.0f, first = 0.0f;   // what the zoom last asked for, 0 when idle
+    CameraUpdateFn update = nullptr;    // PlayerCamera::Update
 };
 
 // The blend and what it has written.
@@ -63,6 +67,8 @@ void**         g_player = nullptr;
 std::unique_ptr<FixedString> g_sightNode;
 
 void ApplyFov(float world, float first) {
+    g_camera.world = world;
+    g_camera.first = first;
     void* cam = *g_camera.player;
     g_camera.set(*g_camera.renderState, world, false, nullptr, false);
     g_camera.recompute(world);
@@ -124,9 +130,18 @@ void MeasureSights(void* player) {
         found ? "" : "missing ", found ? off[0] : 0.0f, found ? off[1] : 0.0f, found ? off[2] : 0.0f);
 }
 
+// PlayerCamera::Update, then the zoom's FOV again: a camera mod that sets its
+// own FOV inside the update (FirstPersonFOV) would undo the zoom every frame.
+// See: docs/commentary/tes_runtime_guns.md#zoom-camera-mods
+void CameraUpdateHook(void* camera) {
+    g_camera.update(camera);
+    if (g_zoom.ticking && g_camera.world > 0.0f) ApplyFov(g_camera.world, g_camera.first);
+}
+
 void Stop(void* player) {
     GunScopeShow(player, nullptr);
     ApplyFov(g_camera.savedWorld, g_camera.savedFirst);
+    g_camera.world = g_camera.first = 0.0f;
     if (player) SetActorGraphFloat(player, "fGunZoom", 0.0f);
     g_zoom.blend = 0.0f;
     g_zoom.ticking = false;
@@ -187,6 +202,12 @@ bool InstallZoom() {
         return false;
     }
     g_sightNode.reset(new FixedString("##SightingNode"));
+    g_camera.update = reinterpret_cast<CameraUpdateFn>(Resolve("PlayerCamera::Update", ids::kPlayerCameraUpdate, nullptr));
+    if (!g_camera.update || PatchAllCalls(reinterpret_cast<std::uintptr_t>(g_camera.update),
+                                          reinterpret_cast<void*>(&CameraUpdateHook), "PlayerCamera::Update") <= 0) {
+        g_camera.update = nullptr;
+        Log("zoom: PlayerCamera::Update not hooked; a camera mod's FOV wins over the zoom");
+    }
     return true;
 }
 

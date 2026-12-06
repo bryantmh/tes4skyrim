@@ -19,15 +19,15 @@ from asset_convert.sources import source_registry
 from core.python_cmd import python_cmd
 from core.plugin_masters import masters_from_export_header
 from core.subprocess_flags import POPEN_FLAGS
-from output_layout import assets_for, record_dir
+from output_layout import DATA_ROOT, DEFAULT_EXPORT, assets_for, record_dir
 from tools.navmesh.audit import cell_index, index_path
 from tools.navmesh.index import NavIndex
 
 #: The repository root every relative path here resolves against.
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-#: Where every export's record dump lives (the server runs from ROOT).
-EXPORT_ROOT = 'export'
+#: Where every export's record dump lives: the install's data folder, the same one convert.py uses.
+EXPORT_ROOT = str(DEFAULT_EXPORT)
 
 #: The tool that scans converted meshes into an export's collision cache.
 RESCAN = os.path.join(ROOT, 'tools', 'navmesh', 'rescan_mesh_caches.py')
@@ -114,7 +114,7 @@ def build_collision(plugin):
     success, else why the cache is still missing.
     """
     names = masters_from_export_header(export_dir(plugin)) + [plugin]
-    run = subprocess.run(python_cmd(RESCAN, *names), cwd=ROOT,
+    run = subprocess.run(python_cmd(RESCAN, *names), cwd=DATA_ROOT,
                          capture_output=True, text=True, errors='replace',
                          **POPEN_FLAGS)
     NavIndex.disarm()

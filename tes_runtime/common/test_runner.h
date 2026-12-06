@@ -2,7 +2,7 @@
 // testing. The one step loop every runtime shares: the case grammar, the steps,
 // the results file and the harness handshake. Each runtime hands over its game
 // side as a TestBackend (MorrowindRuntime: plugin/test_backend.cpp; TESRuntime:
-// tes/test_game.cpp), so a `.mwtest` and a `.tes4test` are the same language.
+// legacy/test_game.cpp), so a `.mwtest` and a `.tes4test` are the same language.
 //
 // Off unless `<envPrefix>CASES` names a case file. Once the player is in the
 // world, every TickTestRunner call gives the runner one step. One JSON line per
@@ -158,7 +158,8 @@ bool TestCasesRequested(const char* prefix = "TES_TEST_");
 //   sign> / close <menu> / take <ref> / console <Skyrim console command> /
 //   persuade <admire|intimidate|taunt|bribe10|bribe100|bribe1000> [until <condition>] /
 //   sleep <hours> / walk <x y z | ref> / steer <x y z> [walk] /
-//   follow <npc> (keeps the player on the NPC's trail; a bare `follow` stops) /
+//   follow <npc> [distance] (keeps the player on the NPC's trail, `distance` back if given; a bare
+//   `follow` stops) /
 //   defend (the player kills whatever attacks it, as `follow` also does, for
 //   the rest of the case) / punch <n> <npc> (up to n bare-fisted punches; a
 //   greeting ends it) / rest <max> <bed | -> <condition> / approach <npc> (the

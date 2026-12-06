@@ -29,11 +29,12 @@ import struct
 
 from .ambush_near import ambush_template, place_reference
 from .sit_at import sit_at_template
-from .fragments_falloutnv import package_vmad
+from .fragments_falloutnv import package_vmad, stash_scene_vmad
 from .conversations_falloutnv import (CONVERSATION_SCENE, HOLD_HERE, conversation_flags, conversation_guard,
                                       conversation_vmad, count_guard)
 from .greet_hold import hold_vmad
 from .types_falloutnv import FNV_DIALOGUE, dialogue_topic, is_player_conversation, says_to_player, trigger_place
+from .use_weapon_falloutnv import FNV_USE_WEAPON, OBJECT_ID, target_two, use_weapon_inputs
 from .escort_when_near import NPC_NEAR_RADIUS, NPC_WAIT, escort_template
 from .templates import (
     ACQUIRE,
@@ -646,6 +647,8 @@ class PackContext:
         # hunt_chain_targets + writer.derive_formid).
         self.hunt_chains = {}
         self.done_latches = {}
+        #: Low-24 PACK FormIDs written Must Complete (evp_window.held_picks).
+        self.held_picks = set()
         self.gate_props = {}
         self.xref = None
         self.script_vars = script_vars or {}
@@ -1395,6 +1398,18 @@ def _pick_dialogue(p: _Pick) -> Inputs:
     return i
 
 
+def _pick_use_weapon(p: _Pick) -> Inputs:
+    """FO3/FNV Use Weapon: Skyrim's UseWeapon, the creature one when only creatures run it.
+
+    See: docs/commentary/tes5_import_package.md#fallout-use-weapon
+    """
+    runners = p.ctx.pack_runner_refs.get(p.pack_fid & 0x00FFFFFF) or ()
+    creature = bool(runners) and all(p.ctx.base_sig_of(ref) == 'CREA' for ref in runners)
+    weapon = get_formid(p.rec, 'PTDT.Target') if get_int(p.rec, "PTDT.Type", -1) == OBJECT_ID else 0
+    return use_weapon_inputs(p.rec, p.loc, resolve_target(target_two(p.rec), p.ctx, p.pack_fid), Inputs, creature,
+                             weapon)
+
+
 #: TES4 PKDT.Type -> the handler that builds that template's inputs.
 _PICK_BY_TYPE = {
     T4_TRAVEL: _pick_travel,
@@ -1410,6 +1425,7 @@ _PICK_BY_TYPE = {
     T4_USEITEMAT: _pick_use_item,
     T4_FIND: _pick_find,
     FNV_DIALOGUE: _pick_dialogue,
+    FNV_USE_WEAPON: _pick_use_weapon,
 }
 
 
@@ -1470,12 +1486,13 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
     is_forcegreet = forces_greet(rec)
     subs += (conversation_vmad(pack_fid) or package_vmad(rec, ctx.xref, ctx.gate_props.get(pack_fid), is_forcegreet)
              or done_vmad or (hold_vmad() if is_forcegreet else b''))
+    stash_scene_vmad(rec, pack_fid, ctx.xref)
 
     ptype = get_int(rec, 'PKDT.Type', -1)
     hostile = not (is_forcegreet or _approaches_ref(rec, ptype))
     flags, speed = convert_flags(get_int(rec, 'PKDT.Flags'), ptype, hostile,
                                  quest_gated=ctx.quest_of(pack_fid) is not None or bool(done_gate))
-    flags = conversation_flags(pack_fid, flags, T5_MUST_COMPLETE)
+    flags = _held_pick(pack_fid, conversation_flags(pack_fid, flags, T5_MUST_COMPLETE), ctx)
     is_activate = _operate_target(rec, ctx)
     if is_forcegreet:
         flags, speed, interrupt = _forcegreet_flags(rec, flags, bool(done_gate)), SPEED_RUN, FORCEGREET_INTERRUPT
@@ -1503,6 +1520,14 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
         _queue_force_greet(pack_fid, rec, ctx)
 
     return pack_record('PACK', pack_fid, get_int(rec, 'RecordFlags'), subs)
+
+
+def _held_pick(pack_fid: int, flags: int, ctx: PackContext) -> int:
+    """`flags`, Must Complete when an evp picks the package just before its block flips what it tests.
+
+    See: docs/commentary/script_convert.md#evp-picks-before-the-script-goes-on
+    """
+    return flags | T5_MUST_COMPLETE if pack_fid & 0xFFFFFF in ctx.held_picks else flags
 
 
 def _conversation_guards(pack_fid: int, ctx: PackContext) -> bytes:

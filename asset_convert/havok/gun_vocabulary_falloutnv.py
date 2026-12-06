@@ -28,6 +28,20 @@ GUN_SET_PRECEDENCE = {'falloutnv': 2, 'fallout3': 1}
 FIRST_PERSON_PART_SUFFIX = '_1st'
 #: The classes in graph order: iGunClass is an index into this tuple.
 GUN_CLASSES = ('1hp', '2hr', '2ha', '2hh', '2hl', '1gt', '1lm', '1md')
+#: The hand type FalloutRuntime writes for a gun (vanilla stops at 12, crossbow).
+GUN_HAND_TYPE = 13
+#: A creature graph's equip stance for that hand type (its `<class>equip` / `<class>unequip` clips).
+GUN_STANCE = 'Gun'
+#: The variable FalloutRuntime writes on every graph of a gun holder: an index into GUN_CLASSES.
+GUN_CLASS_VAR = 'iGunClass'
+#: The attack-button press FalloutRuntime sends; the engine's attack actions never reach a gun.
+FIRE_EVENT = 'TES4GunFire'
+#: The clip trigger FalloutRuntime fires the gun on (an engine event name, one per round).
+SHOT_EVENT = 'arrowRelease'
+#: The graph event that releases a held press in FalloutRuntime (fire.cpp), so the next press fires.
+ATTACK_END_EVENT = 'TES4GunAttackEnd'
+#: Events a creature graph with shot clips adds.
+GUN_FIRE_EVENTS = (FIRE_EVENT, SHOT_EVENT, ATTACK_END_EVENT)
 
 #: wbReloadAnimEnum order: ReloadA..ReloadS, then W, X, Y, Z.
 RELOAD_LETTERS = 'abcdefghijklmnopqrswxyz'

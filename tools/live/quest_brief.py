@@ -154,16 +154,35 @@ def brief(export: str, quest_id: str, skeleton: bool) -> list:
     return out
 
 
+def npc_lines(export: str, npc: str, quest_id: str) -> list:
+    """Every line of quest `quest_id` ('*': any quest) whose GetIsID names `npc`, one info_text each."""
+    names = editor_ids(export)
+    quest = '*' if quest_id == '*' else next(
+        r['FormID'] for r in read_export_type(export, 'QUST') if r.get('EditorID', '').lower() == quest_id.lower())
+    topics = {r['FormID']: (r.get('EditorID', ''), r.get('FULL', '')) for r in read_export_type(export, 'DIAL')}
+    want = 'GetIsID %s ' % npc
+    out = []
+    for info in read_export_type(export, 'INFO'):
+        conditions = [condition_text(info['Condition[%d].Raw' % i], names)
+                      for i in range(int(info.get('ConditionCount', 0) or 0))]
+        if quest in ('*', info.get('QSTI.Quest')) and any(c.lower().startswith(want.lower()) for c in conditions):
+            script = result_scripts(info).replace('\\r\\n', '; ')
+            out.append(info_text(info, topics, names) + (' -> %s' % script[:160] if script else ''))
+    return out
+
+
 def main():
-    """Prints the brief."""
+    """Prints the brief, or with --npc the NPC's lines in the quest."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--export', required=True, help='TES4 export folder (export/<plugin>)')
     parser.add_argument('--quest', required=True, help='quest EditorID')
     parser.add_argument('--skeleton', action='store_true', help='add a draft case per stage')
+    parser.add_argument('--npc', help="list instead every line of the quest's this base EditorID says")
     args = parser.parse_args()
     if not os.path.isdir(args.export):
         parser.error('no export folder %s' % args.export)
-    print('\n'.join(brief(args.export, args.quest, args.skeleton)))
+    lines = npc_lines(args.export, args.npc, args.quest) if args.npc else brief(args.export, args.quest, args.skeleton)
+    print('\n'.join(lines))
 
 
 if __name__ == '__main__':

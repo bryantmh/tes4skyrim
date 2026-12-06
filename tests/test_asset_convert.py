@@ -3746,6 +3746,23 @@ class TestShaderControllerTargetSamples:
             assert type(c.target).__name__ == want, \
                 f'{type(c).__name__} bound to {type(c.target).__name__}'
 
+    @pytest.mark.skipif(not Path('export/Fallout3.esm/meshes/effects/fxartillerystrike01.nif').exists(),
+                        reason='Fallout 3 export meshes not available')
+    def test_suffix_entry_on_an_effect_shader_is_an_effect_controller(self, tmp_path):
+        """`TailFlame:0` UV entries on an Effect shader convert to one Effect entry each, never a Lighting one.
+
+        See: docs/commentary/asset_convert_nif.md#geometry-suffix-entries
+        """
+        dst = tmp_path / 'out.nif'
+        convert_nif('export/Fallout3.esm/meshes/effects/fxartillerystrike01.nif', str(dst))
+        dst_data = _read_nif_data(dst)
+        entries = [(bytes(cb.node_name), bytes(cb.controller_type), bytes(cb.variable_1))
+                   for seq in _sequences(dst_data) for cb in seq.controlled_blocks]
+        assert len(entries) == len(set(entries)), f'duplicate sequence entries: {entries}'
+        assert not [c for c in self._shader_ctrls(dst_data)
+                    if type(c).__name__.startswith('BSLightingShaderProperty')], 'Lighting controller on an Effect mesh'
+        _assert_entries_name_nodes(dst_data)
+
 
 class TestUVSetClamp:
     """Skyrim reads ONE UV set; a second one overruns the engine's vertex buffer.

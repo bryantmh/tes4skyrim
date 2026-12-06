@@ -463,8 +463,25 @@ def test_vortex_registration_escapes_dots_and_writes_json_values():
     assert install.vortex_del_args(["A.b"]) == ["--del", r"persistent.mods.skyrimse.A\.b"]
 
 
-def test_vortex_cli_refuses_while_vortex_runs_and_batches(tmp_path, monkeypatch):
-    """Closed Vortex gets the arguments in batches (without ELECTRON_RUN_AS_NODE); an open one is refused."""
+def test_vortex_registers_one_mod_per_start_and_checks_it(monkeypatch):
+    """Each mod's fields go in one Vortex start, never split; a mod Vortex did not save raises."""
+    calls, saved = [], {"a", "b.c"}
+    monkeypatch.setattr(install, "running", lambda _image: False)
+    monkeypatch.setattr(install, "vortex_cli", lambda _exe, args, _log: calls.append(args))
+    monkeypatch.setattr(install.vortex_state, "read_setting", lambda key: key.split("###")[3] in saved and
+                        key.split("###")[3])
+    install.vortex_register("V.exe", ["a", "b.c"], lambda _line: None)
+    assert [len(c) for c in calls] == [14, 14]
+    assert all(".skyrimse.a." in a for a in calls[0][1::2]) and all(r"b\.c." in a for a in calls[1][1::2])
+    try:
+        install.vortex_register("V.exe", ["missing"], lambda _line: None)
+        raise AssertionError("an unsaved mod must raise")
+    except RuntimeError as exc:
+        assert "missing" in str(exc)
+
+
+def test_vortex_cli_refuses_while_vortex_runs(tmp_path, monkeypatch):
+    """Closed Vortex gets the arguments in one start (without ELECTRON_RUN_AS_NODE); an open one is refused."""
     calls = []
 
     class _Done:
@@ -481,11 +498,10 @@ def test_vortex_cli_refuses_while_vortex_runs_and_batches(tmp_path, monkeypatch)
         assert "Close Vortex" in str(exc)
     assert not calls
     monkeypatch.setattr(install, "running", lambda _image: False)
-    args = install.vortex_set_args([f"m{i}" for i in range(20)])
+    args = install.vortex_set_args(["m"])
     install.vortex_cli("V.exe", args, lambda _line: None)
-    batches = -(-len(args) // (2 * install.VORTEX_PAIRS))
-    assert len(calls) == batches > 1 and [a for cmd, _ in calls for a in cmd[1:]] == args
-    assert all("ELECTRON_RUN_AS_NODE" not in kw["env"] for _cmd, kw in calls)
+    assert [cmd for cmd, _kw in calls] == [["V.exe", *args]]
+    assert "ELECTRON_RUN_AS_NODE" not in calls[0][1]["env"]
 
 
 def test_vortex_owns_only_its_own_staging_folder(monkeypatch):

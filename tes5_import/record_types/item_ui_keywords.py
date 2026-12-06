@@ -33,7 +33,7 @@ MORROWIND_TYPES = {
 }
 
 #: FO3/FNV gun anim type (DNAM.FalloutAnimType) -> type key.
-GUN_TYPES = {3: 'Pistol', 4: 'Pistol', 5: 'Rifle', 6: 'AutomaticRifle', 7: 'Rifle',
+GUN_TYPES = {3: 'Pistol', 4: 'Pistol', 5: 'Rifle', 6: 'AutomaticRifle', 7: 'Rifle', 8: 'BigGun',
              9: 'Launcher', 10: 'Thrown', 11: 'Mine', 12: 'Mine', 13: 'Thrown'}
 
 #: Oblivion biped bits: upper body, lower body.

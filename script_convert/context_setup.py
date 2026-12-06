@@ -13,7 +13,7 @@ import shutil
 
 from asset_convert.collision.collision_extract import bounds_cache_is_current
 from asset_convert.sources import output_files
-from core.plugin_masters import master_dir, masters_from_export_header
+from core.plugin_masters import master_chain, master_dir, masters_from_export_header
 from output_layout import assets_for
 from script_convert.cross_ref import CrossRefGraph
 from script_convert.message_menus import build_chargen_menus
@@ -137,6 +137,17 @@ def load_records(export_dir: str, sigs: tuple) -> dict:
     for sig in sigs:
         path = os.path.join(export_dir, f'{sig}.txt')
         out[sig] = parse_export_file(path) if os.path.exists(path) else []
+    return out
+
+
+def load_chain_records(export_dir: str, sig: str) -> list:
+    """The `sig` records of `export_dir`'s masters, deepest first, then its own."""
+    dirs = [master_dir(export_dir, name) for name in master_chain(export_dir)] + [export_dir]
+    out = []
+    for d in dirs:
+        path = os.path.join(d, f'{sig}.txt')
+        if os.path.isfile(path):
+            out.extend(parse_export_file(path))
     return out
 
 

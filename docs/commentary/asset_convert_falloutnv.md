@@ -350,7 +350,8 @@ shipped singlefile. `_classify_key` now takes one already-split key and
 
 ## <a id="fo3-havok-enums"></a>FO3/FNV Havok enums
 
-**Code:** `asset_convert/collision/collision_material_falloutnv.py`
+**Code:** `asset_convert/collision/collision_material.py` (`skyrim_material`), `collision_falloutnv.py`
+(`is_fallout_source`, `fo3_layer`), `collision.py` (`_packed_sub_shapes`).
 
 FO3/FNV share Oblivion's material enum only for indices 0-13 and diverge
 completely above it, so an FO3 value routed through the Oblivion table is
@@ -370,8 +371,19 @@ routes every later material and layer lookup in that NIF to the FO3 tables.
 FO3 material values run 0-127: bits 0-4 pick the base material, bit 5 marks
 the platform variant and bit 6 the stairs variant of the same base, so a
 32-row base table plus a stairs table covers every authored value.
-`fo3_material()` returns the Skyrim material CRC; stairs variants map to the
+`skyrim_material()` returns the Skyrim material CRC; stairs variants map to the
 stairs CRC of their base, defaulting to stone stairs.
+
+This section was written 12-04 for a `collision_material_falloutnv.py` that was
+never committed: until 12-05 every FO3/FNV material went through the TES4 table
+(15-29 read as TES4 stairs, so Hollow Metal shipped as wood stairs and Broken
+Concrete as stone stairs; 32-127 shipped as raw, invalid values). And a FO3/FNV
+`bhkPackedNiTriStripsShape` keeps its sub-shapes on its `hkPackedNiTriStripsData`,
+not on the shape as TES4 does, so every triangle took one material: Vault 87's
+cell-block stair (`vhallsmstairsr01`: stone 0, metal 5, metal stairs 69) shipped
+all stone. Census of the dungeon meshes (temp/fo3_mq/doors/material_census.py):
+FO3 1,451 of 3,051 change, FNV 1,320 of 2,780 (multi-material 1,210 / 1,155;
+code 16 479 / 386, 19 415 / 330, stairs codes 64-80 in about 150 / 40).
 
 ### <a id="layers--diverge-from-19"></a>Layers: diverge from 19
 
@@ -807,6 +819,43 @@ engine clamps. Iron-sight variants are skipped — no zoom variable exists in
 the graphs to blend them — and first person keeps the cloned crossbow entries,
 since no FNV first-person clips are converted.
 
+## <a id="creature-guns"></a>Creature guns: a shot clip per gun class
+
+**Code:** `hkx_behavior_falloutnv.claim_gun_clips`, `behavior_gun_falloutnv.build_gun`.
+
+A FO3/FNV creature plays the attack set of its equipped weapon's animation type, so its clip names carry the
+class: Liberty Prime `1hpattackright` (the laser) and `1gtattackthrow` (the bomb), the protectron
+`specialanims/1hpattackright` (hand laser) and `2hlattackright` (head laser). The creature graph used to claim
+every `*attack*` clip as a melee swing (weaponSwing / preHitFrame / HitFrame at RNAM reach), and `specialanims/`
+was never read, so no FO3 gun creature fired a round: the converted protectron punched with the unarmed form, and
+Prime, whose race reach is 32, never reached a target (fo3 m11_8). Census of the FO3 creature graphs before the
+fix: eyebot, mistergutsy, protectron, robobrain, sentrybot, sentryturret, minisentryturret and libertyprime carried
+HitFrame only.
+
+Now the `<class>attack*` clips of the shot classes (`1hp`, `2hr`, `2ha`, `2hh`, `2hl`) leave the melee set. Each
+class keeps one shot clip (its `attackright`, else its first), and the graph's `GunFireState`, entered on the
+`TES4GunFire` that FalloutRuntime sends a gun holder for the AI's or the player's attack press
+([own the click](../commentary/tes_runtime_guns.md#own-the-click)), selects the clip by `iGunClass` (the runtime
+writes it on every graph of the actor) and raises `arrowRelease` at the clip's hit key (40% in without one), the
+trigger the runtime fires the gun on. The clip's animationdata carries the same `arrowRelease` instead of a melee
+hit window. Throw classes (`1gt`) keep the bow path.
+
+A creature also needs what the humanoid gun graphs got from FalloutRuntime's hand type 13
+([gun-graph](#gun-graph)): (1) a draw, the `Gun` equip stance (`<class>equip` / `<class>unequip` of the first
+shot class), which the equip dispatch plays for `iRightHandType == 13` and which replies `weaponDraw`; and (2) an
+attack route, an `ActionRightAttack` IDLE leaf on `GetEquippedItemType == 12` (the crossbow the runtime answers
+for a gun) sending `TES4GunFire`, beside the bow leaf (`creature_idles._build_bow_idles`). Measured on Prime and a
+protectron before (fo3 m11_14): the laser drawn by console stayed out, but the AI never attempted an attack
+(graph_trace: ActionIdle only), and an armed protectron refused combat; unarmed it punched at once.
+
+The AI's attack is that leaf only once the race may equip the gun: the race VNAM bit is the weapon's
+converted animation type ([race weapon bits](tes5_import_actors.md#race-weapon-bits)). Then (fo3 m11_16) Prime
+drew the laser in combat and fired ONE round, and the trace showed `ActionRightAttack` refused on every frame
+after it: FalloutRuntime fires once per press and releases the press only on the graph event
+`TES4GunAttackEnd` ([one press](tes_runtime_guns.md#one-press)), which the humanoid gun graphs raise and the
+creature shot clip did not, and the AI never sends `ActionRightRelease`. The shot clip now raises
+`TES4GunAttackEnd` at its end beside `returnToDefault`.
+
 ## <a id="gun-animations"></a>Gun clip selection
 
 **Code:** `asset_convert/havok/gun_anim_falloutnv.py` (`select_stems`,
@@ -1159,6 +1208,53 @@ the retarget keeps the last source mapped to a target, so the pauldron track had
 every third-person clip (with the flipped pauldron rotation the left wrist landed 20 units off in
 `1hpreloada` and `2hraimis`). The gun rig maps the pauldrons onto Skyrim's own `NPC L/R Pauldron` (`ANIM_BONE_MAP`); the
 skin map is unchanged.
+
+## <a id="weapon-prn"></a>A weapon mesh with no `Prn` is invisible in hand
+
+**Code:** `asset_convert/character/wearable_plan.py` (`fallout_weapon_prns`), `equipment_rig.convert_prn`.
+
+Fallout attaches every weapon model to its `Weapon` bone whether or not the mesh says so, and most FO3/FNV
+weapon meshes author `Prn = "Weapon"` anyway. Skyrim does not: a held weapon whose root names no `Prn` drew
+nothing at all, the hand closed on air. Measured on the headless instance with Fallout 3 alone: the Alien
+Blaster (`weapons\1handpistol\alienblaster.nif`, also the Firelance's) was invisible in first person while
+the 10mm pistol (`Prn = "Weapon"` authored) drew; the same Alien Blaster mesh with only `Prn = "Weapon"`
+added drew in hand. Census of the source meshes WEAP records name (world model and the `WNAM` first-person
+STAT's model): 4 of 61 in Fallout 3 author no `Prn` (the Alien Blaster, the brass and spiked knuckles, the
+trap baseball), 10 of 171 in New Vegas (C4, the shock baton, the boxing gloves and tape, Lily's gauntlet, the
+dog-tag fist, the alien power cell, the Rorschach test). Every FO3/FNV WEAP model now gets `Weapon` through
+the same weapon-Prn map Morrowind weapons use; an authored `Prn` still wins. This was hidden while the test
+instance carried New Vegas's leftover graph ([stale mod files](headless_testing.md#stale-mod-files)), which
+drew no first-person arms or gun at all.
+
+## <a id="material-alpha-blend"></a>A fade with no NiAlphaProperty still blends
+
+**Code:** `asset_convert/nif/material_alpha_falloutnv.py` (`blend_faded_shapes`, from `_run_source_fixups`).
+
+The Fat Man's explosion (`effects\explosionlarge01.nif`, EXPL `FatManNukeExplosion`) turned into a
+black, hard-edged mushroom for about four seconds after the fireball. That was `SmokeGeo:0`: a billboard of
+`FXNukeCloud02.dds` with grey vertex colors whose `NiMaterialProperty` alpha an `NiAlphaController` fades
+(0 to 0.99 at 1.8 s, back to 0 at 4.9 s), and no `NiAlphaProperty` on it or any parent. Skyrim draws a shape
+without an alpha property opaque, so the fade did nothing and the smoke's dark texels drew solid. Fallout's
+renderer blends it anyway: `BSShader` (@fnv `bsshader.cpp` 1361) turns blending on whenever the shader
+alpha (the material alpha) is below 1, even with no alpha property, and then uses SRC_ALPHA / INV_SRC_ALPHA
+(6/7). So every FO3/FNV shape with no `NiAlphaProperty` whose material alpha is below 1 or is animated by an
+`NiAlphaController` gets an `NiAlphaProperty` with that blend (flags `0x00ED`) before conversion. Morrowind
+is the opposite case ([morrowind material alpha](asset_convert_nif.md#morrowind-material-alpha)): it blends
+nothing without the property. Confirmed on the headless instance (Fallout 3 alone, `TestQANavMesh`): before,
+a dark mushroom until ~6 s; after, grey smoke that thins out.
+
+## <a id="weapon-biped-models"></a>Open: weapons drawn as worn armor (`BIPL` on a WEAP)
+
+The Deathclaw Gauntlet is invisible in hand because nothing converts how Fallout draws it. Its WEAP
+(`WeapDeathclawGauntlet`, 0000432B) has no `MODL` at all: only `MOD4` (xEdit "World Model",
+`DeathClawGauntletWorldObject.NIF`, the dropped item) and `BIPL` (xEdit `wbBIPL`, "Biped Model List"), a
+FormList (`WeaponDeathClawGauntlet`, 0003729C) holding the ARMA `ARMADeathClawGauntlet` (biped flags 16,
+the right hand; `Weapons\Hand2Hand\DeathClawGauntlet.NIF`). Fallout wears that addon on the hand while the
+weapon is equipped. The exporter writes neither field for a WEAP (the export has no model for it at all).
+A raw scan of Fallout3.esm: 9 WEAPs carry `BIPL` (the power fists, the knuckles, the Shocker, the
+Shishkebab); 3 have no `MODL` and draw only through it (the Deathclaw Gauntlet, the brass knuckles, the
+spiked knuckles). Skyrim has no weapon that wears an armor addon, so converting it is a design decision
+(an equipped stand-in ARMO driven by the runtime, or the addon's mesh as the weapon model); not built yet.
 
 ## <a id="fist-weapons"></a>Hand-to-hand weapons: worn on the fist
 

@@ -405,14 +405,15 @@ def attach_morrowind_collision(root, stats=None) -> bool:
 
 
 def strip_spinning_doors(data, stats=None) -> int:
-    """Drop any authored swing whose panel has no hinge; how many.
+    """Drop any authored swing a Morrowind-placed door's panel has no hinge for; how many.
 
     Morroblivion baked a 92 degree rotation onto Morrowind's centred load
-    doors, which spins them through their own frame. A Morrowind-placed door
-    left without a swing gains the reach Skyrim's activation pick needs.
+    doors, which spins them through their own frame; such a door left without
+    a swing gains the reach Skyrim's activation pick needs. Other plugins'
+    door meshes keep their authored animation.
     See: docs/commentary/asset_convert_nif.md#a-door-turns-about-its-edge
     """
-    if not mesh_is_door():
+    if not door_needs_reach():
         return 0
     stripped = widened = 0
     for root in data.roots:
@@ -420,7 +421,7 @@ def strip_spinning_doors(data, stats=None) -> int:
             continue
         if strip_hingeless_swing(root):
             stripped += 1
-        if door_needs_reach() and widen_load_door(root):
+        if widen_load_door(root):
             widened += 1
     _count(stats, 'mw_doors_unspun', stripped)
     _count(stats, 'mw_load_doors_widened', widened)

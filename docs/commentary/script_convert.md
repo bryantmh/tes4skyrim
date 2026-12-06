@@ -965,6 +965,17 @@ through the 19.7 one (pace log 22-25x), so the Charactergen poll that ends the p
 late; it was not a machine stall. The wake is removed (`watched_reads.py` deleted); the Gnarl's
 race is open again.
 
+**Back, narrower (12-06), `script_convert/poll_wake.py`.** The chargen silence blamed above was
+proven on 12-05 to be a late pass draining the stage-16 Say pre-charge (fixed by
+[a-say-holds-its-timer](#a-say-holds-its-timer)), and the poll clock now counts real elapsed time capped
+by game time, so an extra pass no longer speeds a timer. The wake now covers only a reader run by ONE
+named placed reference (no quests), reading `Ref.var` / `Quest.var` in GameMode where the owner's
+script declares `var`; each write of that variable outside the writer's own OnUpdate is followed by
+`(Carrier as ReaderScript).RegisterForSingleUpdate(0.0)`. Oblivion.esm: 38 wakes in 19 scripts, none in
+chargen; the only main-quest one is CPLog01Script (MQ15's rolling rock). Measured first: with the evp
+window fixed, se03a_chamber1 still failed 1 of 3 at stage 12 with Grommok and Lewin at Go 2 and
+Syndelius already on her Mania03 leg.
+
 ### Physical-trap damage: TES4's ENGINE read the script's variables (2026-08-09, in-game confirmed)
 
 A converted swinging mace, swinging log, falling log or cave-in fired, swung
@@ -1846,6 +1857,35 @@ once (the Paradise cultist, `forceflee ParadiseGrotto01, MQ15ResurrectPad3`);
 FalloutNV a handful of times. Unconfirmed in game, including whether a Flee
 package runs while its actor is in combat.
 
+## UseWeapon is a package
+<a id="useweapon-is-a-package"></a>
+
+**Code:** `commands_falloutnv.use_weapon`, `tes5_import/packages/use_weapon_command.py`,
+`TES4Polyfill.UseWeapon`.
+
+FO3/FNV `<actor>.UseWeapon <weapon> <source> <target> [rounds] [volley] [always hit]
+[no damage] [crouch]` makes the engine build a Use Weapon package on the spot and
+apply it (FNV decomp `Cmd_UseWeapon_Execute` 0x005d7a30 ->
+`Actor_InitiateUseWeaponPackage` 0x008bbf40): the actor stands at the source
+reference and fires the weapon at the target. The arguments after the target
+default to 0, 1, 1, 0, 0 (ExtractArgs). The call sites agree with that order:
+Prime's `useWeapon libertyPrimeLaser MQ11LDPrimeREF MQ11Partybus01 3 0 0 1` fires a
+no-damage volley at a vertibird whose destruction a trigger's `DamageObject`
+does. Converted, every site was a `;NE: TODO` (FO3 45 lines: Amata at the
+security officer in CG04, Reddin at GNR, Millicent, Prime's lasers and bombs).
+
+Papyrus cannot build a package, so the call works like ForceFlee: the
+`TES4UseWeapons` quest owns one pool per call shape (`shooter|rounds|volley|
+always hit|no damage|crouch`). A slot is three aliases, the shooter (carrying
+the package), the spot and the target; the package is Skyrim's UseWeapon
+(UseWeaponCreature for a placed creature, as for Use Weapon packages), with its
+location and target read from the spot and target aliases (PLDT type 8, PTDA
+type 4), shots = rounds, one barrage, never-ending off, and PKDT flags and
+interrupts 0 as vanilla's quest-handed MGRArniel04UseWeaponPackage writes them.
+`TES4Polyfill.UseWeapon` fills the three aliases, equips the weapon when the
+actor carries it, and re-evaluates the actor; the package's OnEnd fragment
+(`TES4_ForceGreetDone`) empties the shooter's alias.
+
 ## A copy of the player is not the player (2026-11-28)
 <a id="a-copy-of-the-player-is-not-the-player"></a>
 
@@ -1883,7 +1923,8 @@ TestSkeletalHoundScript, TestDeadScript).
 ## evp picks before the script goes on (2026-11-29)
 <a id="evp-picks-before-the-script-goes-on"></a>
 
-**Code:** `script_convert/command_rows.py` rows `evp` / `evaluatepackage` (plain EvaluatePackage).
+**Code:** `script_convert/command_rows.py` rows `evp` / `evaluatepackage` (plain EvaluatePackage);
+`script_convert/evp_window.py` (`pick_before_flip`), `TES4Polyfill.EvaluateNow`.
 
 Oblivion's `evp` picks the actor's package at once, and a running package is re-checked only on
 `evp`, when the actor has none, or when the game HOUR changes (fnv_decomp middlehighprocess.cpp
@@ -1898,8 +1939,28 @@ needs 1). Measured live: none of them ever ran the package (Go flags 0; Grommok 
 REVERTED (user, 11-29: too broad for one quest's bug). A converted `evp` was briefly
 `TES4Polyfill.EvaluateNow(ref)` (EvaluatePackage, then two `Utility.WaitMenuMode(0.0)` frames). It
 rewrote every evp in every converted script of three games to fix SE03A alone, without a count of the
-sites it changed; `evp` is plain `EvaluatePackage()` again. The pick window stays OPEN and needs a fix
-scoped to the scripts that change a picked package's condition right after evaluating.
+sites it changed; `evp` is plain `EvaluatePackage()` again.
+
+**Scoped fix (12-06), `script_convert/evp_window.py`.** An `evp` on a named actor becomes
+`TES4Polyfill.EvaluateNow` only when a later line of the SAME block writes a variable of the same
+script that one of that actor's packages tests (a GetScriptVariable / GetQuestVariable CTDA, owner
+resolved ref -> base -> SCRI, index -> name from the SCPT). `package_tests` reads the PACK and SCPT
+records of the plugin and its masters once per run and rides on the cross-ref graph. Oblivion.esm: 21
+sites in 12 scripts (SE03GnarlScript x4, SE07BScript x2, SEThadonScript x2, SE10QuestScript x2,
+MG09Script x3, MS49Script x2, Dark08Whodunit, Dark05Assassinated, MS11, MS31Selene, MG12,
+RallusOdiil), each an evp followed by the write its package tests; every other evp is unchanged. The
+SE03GrommokScript shape (another script changes the variable later) is not covered.
+
+**The pick must also last (12-06).** A trace (script_debug, GnarlTrace) showed each adventurer's
+Mania01 ending the moment StartMeUp turned 6: Skyrim drops a running package whose condition turns
+false, while Oblivion re-checks a running package only on evp, on no package, or on the hour, so
+Mania01 ran to its retreat marker first. The legs Bethesda timed were never the legs run, and the
+Gnarl's `all three Go == 2` moment sometimes never came. `held_picks` (same module; the importer's
+`_held_picks` -> `converter._held_pick`) writes those packages Must Complete, which the CK documents as
+"will not terminate until it completes, regardless of conditions changing". Travels only: they complete
+on arrival, where a Follow or Wander picked this way would hold its actor for good (the first import
+flagged 31, including MS49FollowPlayer and MotierreFollow). Oblivion.esm: 13 Travels (the three SE03
+Mania01, SE07/SE07B death spots, MG09, MG12, MS31, XXXRallusOdiilExplore3).
 
 ## SetScale is clamped (2026-11-29)
 <a id="setscale-is-clamped"></a>
@@ -3438,6 +3499,25 @@ tick. It never made the Gatekeeper invincible, never put him in
 `TES4_<Script>.TES4SetStage(<quest> as TES4_<Script>, N)`. That Global sits beside
 `TES4Start`, routes a stopped quest through `TES4Start`, then calls `SetStage`.
 `conversation_sequence` recognizes both call shapes.
+
+**The write-back keeps a value a stage set meanwhile** (`_restore_if_reset` in
+`assemble.py`). Two callers can start a quest together: SE05's stage 200 and
+SE04Shell's stage 200 both `SetStage SE06 5`. The second finds SE06 not yet
+running, starts it too, and its `SetStage(5)` fragment (`TotalSaints 8`,
+`TotalSeducers 15`) can run while the first caller is still writing its copies
+back, so the copies (all 0) overwrote both totals. With `TotalSeducers` 0,
+`SE06DarkSeducerSCRIPT` set 140 ("all Dark Seducers dead") on the first kill,
+Kaneh went for the altar at 150 with Seducers still alive, and `se06_battle`
+stopped there 4 times of 4 on 12-04. Scratch diagnostic from the
+`mwtest_se05_report` checkpoint (`setstage SE05 200`, then read the totals),
+traced with `tools/script/script_debug.py`: the totals read 0, 15, 0 within
+one second, 1 run of 2 lost them. A claim that made the second caller wait until
+`IsRunning()` still lost them 2 of 3: the quest is running before the first
+caller's write-back ends. Now each copy is written back only while the variable
+still holds its reset value (0, 0.0, False, "" or None): 6 of 6. A fresh quest's
+copies are all 0, so nothing is written back at all. Left open: a fragment that
+deliberately sets a variable to 0 during the restart of a stopped quest whose
+older value is still being written back.
 
 ## SetStage re-evaluates alias packages
 <a id="setstage-re-evaluates-alias-packages"></a>
@@ -5196,7 +5276,8 @@ would only have shown in game.
 <a id="a-slow-pass-keeps-its-time"></a>
 ### A slow poll pass keeps its time
 
-**Code:** `script_convert/assemble.py` (`_elapsed_prologue`, `RESUME_GAP`, `_dialogue_gate`).
+**Code:** `script_convert/assemble.py` (`_elapsed_prologue`, `_menu_clock_hold`, `_stopped_quest_skip`,
+`_clock_restart`, `RESUME_GAP`, `_dialogue_gate`), `TES4Polyfill.psc` (`WorldSeconds`).
 
 A real-second poll measures each pass with `Utility.GetCurrentRealTime` (`TES4_SecondsPassed`).
 It used to replace any delta over 2 s with the tick interval, to skip gaps TES4 never counted. But a
@@ -5212,8 +5293,81 @@ fragment's 1.75 s pre-charge (`convTimer` held while `SayLine` waits for the lin
 on late passes, so stage 17's greeting cut the line before it started. The late passes themselves were
 the real fault: a commit bisect traced them to the carried-item loop's VM load
 ([carried-gamemode-runs-in-event](#carried-gamemode-runs-in-event)), and with that fixed the 2 s clamp
-passed 3/3 (a9379495 with the loop off). The clamp stays; slow passes are a load problem to fix at its
-source, not a clock to widen.
+passed 3/3 (a9379495 with the loop off). The clamp stayed, until 12-05.
+
+**Shipped (12-05): a late pass counts its time, capped by the game clock.** The clamp broke Bruma.
+Under load, MQ13Script's `gateTimer` crawled: each pass over 2 s late counted as one interval, and
+`mq13_battle` stalled at 45 -> 46 in long sessions (`pace 5` for the case did not help: 0 of 3). Now
+`_elapsed_prologue` keeps the real delta up to 1 s. A longer one goes through
+`TES4Polyfill.WorldSeconds(real, gameDays, interval)`, which counts the game seconds that passed
+(`TES4_LastGameTick`). So a pass held up by load keeps its time, and a gap the world did not live
+through counts as the game clock says: a load screen or wait does not, and a game-time jump backward
+counts one interval. Three things restart the clock (`TES4_LastTick = 0`), so the next pass counts
+one interval:
+- a stopped quest's skipped pass (`_stopped_quest_skip`);
+- the quest's start (`_clock_restart` in `lifecycle`);
+- every pass skipped while the Dialogue Menu is open (`_menu_clock_hold`).
+
+TES4 did not run GameMode under a menu, so time spent talking counts for nothing. A first version
+restarted the clock on every dialogue-gate skip; that delayed chargen lines and was narrowed to the
+menu. Results: `mq13_battle` 3/3 and 5/5 from its checkpoint, and 1/1 after MQ08..MQ12 in one
+session. Chargen at 1x (`temp/flakes/line_gaps.py` over the runs' line logs): every timer-paced
+Emperor line kept its gap within ~0.1 s. Lines that follow NPC movement vary from run to run on one
+build: "Stay put, prisoner." (ends a Travel package) came 4.68 s and -1.83 s after the line before it
+in two runs.
+
+The 11-27 failure came back once with this clock, at `--fast` (new game, 12-05). The pre-charge is
+now a hold that outlasts any SayLine call ([a-say-holds-its-timer](#a-say-holds-its-timer)).
+
+<a id="a-quest-script-keeps-its-delay"></a>
+### A quest script runs at its own fQuestDelayTime
+
+**Code:** `script_convert/poll_interval.py` (`rearm_interval`), `script_convert/assemble.py` (`poll`),
+`script_convert/converter.py` (`_quest_delay_set`), `TES4Polyfill.psc` (`QuestDelay`).
+
+Oblivion runs a quest script when a counter set to its `fQuestDelayTime` runs out (OBSE `Script.h`:
+`questDelayTimeCounter`, "init'd to fQuestDelayTime, decremented by frametime each frame"). A delay of 0
+means the default, every 5 s. The converter polled every TES4 quest script at 0.1-0.5 s, picked from the
+body. `set Q.fQuestDelayTime to N` only started one early pass and never stored N.
+
+Running a quest script ten times as often as Oblivion opens races that Oblivion's cadence closed. In SE05
+the torture choice writes Herdir's `TargetRef` and `CastSpell`, and Herdir's own script casts on its next
+pass. `SE05QuestScript` clears `TargetRef` when `HerdirTarget`, still holding the previous victim, is in
+another cell. In Oblivion it ran every 5 s (SE05 sets no delay before stage 60), so Herdir cast first.
+Converted, the quest polled every 0.5 s: in the 12-06 full run Anya said "Please, no!" and walked off
+untortured. That is the "victim walks off" failure also seen at normal speed (11-30).
+
+Now a TES4 quest poll with no authored delay re-arms at `TES4Polyfill.QuestDelay(fQuestDelayTime)`: 5 s
+while it is 0, never under 0.1 s. A quest script that does not declare the variable re-arms every 5 s.
+`set Q.fQuestDelayTime to N` stores N and starts Q's next pass at that delay. An authored delay (FO3/FNV
+`DATA.Delay`) still wins. Oblivion.esm: 255 scripted quests, 90 of which set their delay somewhere.
+CharacterGen sets 0.001 at stage 5, so chargen keeps its 0.1 s cadence.
+
+<a id="a-say-holds-its-timer"></a>
+### A Say's timer holds until SayLine returns
+
+**Code:** `script_convert/converter.py` (`_emit_say_line`, `_held_say`, `SAY_TIMER_HOLD`),
+`TES4Polyfill.psc` (`SAY_HOLD`, `SayLine`).
+
+TES4 `set T to Say topic` returned the line's length at once. SayLine blocks until the engine begins
+the line, so the converter first sets T to a hold and then to SayLine's result. While SayLine
+blocks, the poll that counts T down must not see `T <= 0`. Charactergen stage 16 sets `convTimer`
+and Says the Emperor's "You ... I've seen you ..."; the quest's poll sets stage 17 at
+`stage == 16 && convTimer <= 0`. Once 17 is set the line's `GetStage == 16` condition fails, and
+nothing is spoken.
+
+The hold was 1.75 s (`SAY_START_WAIT` + 0.25), sized for the start timeout alone. But SayLine also
+waits up to 600 s for its own speaker, and one late poll pass longer than 1.75 s drained the hold.
+That pass lost the line on 11-27 and once on 12-05 (new game at `--fast`; heard 4 of 4 at 1x). Now the
+hold is `SAY_TIMER_HOLD` = `SAY_HOLD` (600) + `SAY_START_WAIT`, longer than any SayLine call. SayLine's
+return always replaces it, so the hold never shows once the call ends. The no-wait variants return at
+once and are unchanged. Oblivion.esm: 399 hold sites in 94 scripts (236 SayLine, 141 SpeakAsLine, 22
+no-wait).
+
+Measured (12-05): a new game at `--fast` passed 22/22 to the end of the tutorial with the line heard.
+At 1x, the 11-12 s silence that the clock change had put before Glenroy's "What's this prisoner
+doing here?" went back to 0.88 s and 2.07 s (0.80 s before the clock change). The Emperor's
+timer-paced lines kept their gaps.
 
 <a id="a-stage-fragment-runs-before-its-poll"></a>
 ### A stage fragment runs before its quest's poll reads the stage
@@ -7471,6 +7625,33 @@ that line still plays. Run at the line's end, the 0 overwrote the 1, so Dad neve
 here ...", that Say Once line was still unsaid at stage 72, and saying it then cleared `doTalk`
 again: CG01 stopped at 72 for good. For a FO3/FNV source (it exports TERM records) the Begin script now
 converts into the OnBegin fragment and the End script into OnEnd, as the ThyMrMan fork does.
+
+## <a id="a-talking-activator-starts-a-conversation"></a>A talking activator's StartConversation is the player activating it
+
+**Code:** `script_convert/commands.py` (`_talker_opens`)
+
+FO3/FNV `StartConversation Player` can run on a talking activator (TACT), not only an actor: Raven Rock's
+`MQ09EdenForcegreetTriggerScript` runs `MQ09EdenRef.StartConversation Player` on President Eden's ZAX
+console. The converted call cast the receiver `as Actor`, which is None on an activator, so
+`TES4Polyfill.ForceGreet` got no speaker and Eden never said "Ah, face to face at last." (fo3 m9_8;
+MQ09 stopped at 30). In Skyrim a player activating a TACT opens its dialogue (the MQ05 intercoms
+already rely on it), so the call is now `<ref>.Activate(Game.GetPlayer())`. Census of the calls whose
+receiver's base is a TACT: FO3 3 (Eden's trigger and FEV panel, MS09's Schenzy door talker), FNV 5
+(Hidden Valley intercom x2, VHD control panel, two NCR radio speakers), all aimed at the player.
+Oblivion and Nehrim have no TACT records.
+
+## <a id="the-dialogue-procedure"></a>`GetCurrentAIProcedure == 4` is "in a conversation"
+
+**Code:** `script_convert/emit/expr.py` (`_dialogue_procedure_test`)
+
+Papyrus cannot read an actor's AI procedure, so `GetCurrentAIProcedure` was an inert read, and a
+comparison on an inert read folds to `false` ([an inert read must never fire](#an-inert-read-must-never-fire)).
+Fallout 3's `ElderLyonsScript` force-greets the player after the lab argument only once
+`ElderLyonsRef.GetCurrentAIProcedure != 4`; folded to `false`, Lyons never greeted and MQ11 stopped
+at 1 (fo3 m11_1). Procedure 4 is Dialogue in both Oblivion's and FO3/FNV's procedure lists, so a
+comparison with 4 now converts to `(<actor>.GetCurrentScene() != None || <actor>.IsInDialogueWithPlayer())`,
+negated for `!=`; any other procedure number stays inert. Census of `GetCurrentAIProcedure == / != 4`:
+FO3 7 (5 `!=`, 2 `==`), Oblivion 3 (`!=`), FNV and Nehrim 0.
 
 ## <a id="terminals"></a>FO3/FNV terminals: FalloutRuntime's screen and a TM_ script
 

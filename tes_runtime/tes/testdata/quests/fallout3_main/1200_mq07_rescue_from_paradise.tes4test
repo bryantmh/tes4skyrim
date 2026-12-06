@@ -1,0 +1,80 @@
+# MQ07 Rescue from Paradise, on its peaceful route: MacCready's "You'd do that?" (MQ06 50) runs `SetStage MQ07 0`
+# -> 10 ("Rescue the kids from Paradise Falls"). The player buys the kids from Eulogy Jones.
+#
+# The gate: Grouse (GrouseRef, outside the Paradise Falls door 0006A820 in the Wasteland) lets in only slaver business.
+# Talked to again: "Why can't I go up there?" (MS13Hook00b) -> "Everyone has a price. What's yours?" (0008C74E, a speech
+# challenge: MS13.bribe 1, "I think 500 caps should cover it.") -> "Here's
+# your 500 caps. I can go in now, right?" (0008C754: needs 500 caps; MS13 100, which sets
+# DialogueParadiseFalls.PlayerPassedCheckpoint). The caps stand in for what the player earned on the way.
+case mq07_paradise_gate
+bye if open
+until 600 GetStage MQ07 >= 10
+run
+when player.GetItemCount #0000000F < 2600: player.additem #0000000F 2600
+approach GrouseRef
+talk GrouseRef
+hear 600 GrouseRef Hold it right there
+ask So, can I head on up?
+bye if open
+talk GrouseRef
+ask Why can't I go up there?
+ask Everyone has a price. What's yours?
+ask Here's your 500 caps. I can go in now, right?
+until 600 GetStageDone MS13 100 == 1
+bye if open
+end
+
+# Inside: MQ07Script sets 15 once the player is in the ParadiseFalls worldspace (door 0006A820).
+case mq07_enter
+bye if open
+until 600 GetStageDone MS13 100 == 1
+approach 0006A820
+wait 60
+activate 0006A820
+until 1200 GetStage MQ07 >= 15
+end
+
+# Eulogy Jones (EulogyJonesRef, in his pad through 0002F53E): "I was thinking about buying some slaves." -> "The kids, I
+# think. There are three of them, right?" -> "Great, let's talk price." -> "That sounds like a good deal. I'll take
+# it." (000314A3/A4: MQ07 90, 2000 caps; MQ07Script moves the three kids to the gate marks and takes their collars).
+case mq07_eulogy
+bye if open
+until 600 GetStage MQ07 >= 15
+approach 0002F53E
+wait 60
+activate 0002F53E
+wait 300
+approach EulogyJonesRef
+talk EulogyJonesRef
+ask I was thinking about buying some slaves.
+ask The kids, I think. There are three of them, right?
+ask Great, let's talk price.
+ask That sounds like a good deal. I'll take it.
+until 600 GetStage MQ07 >= 90
+bye if open
+end
+
+# The kids, by the gate: Sammy "What the hell, mister? We're not going anywhere with you!" (00031744, MQ07 90) -> "MacCready
+# sent me. I'm here to rescue you." (00031741: MQ07.90Follow 1, the three follow the player). The player walks out of
+# Paradise Falls (0002F53F) with them; outside, Sammy walks up unasked: "Well, I guess that's it. Thanks for getting us out of there,
+# mungo." (000C2598: MQ07 >= 80 and < 200) -> 200 (MQ07 COMPLETE).
+case mq07_kids
+bye if open
+until 600 GetStage MQ07 >= 90
+approach 00024DF1
+wait 60
+activate 00024DF1
+wait 300
+approach SammyRef
+talk SammyRef
+hear 600 SammyRef We're not going anywhere with you
+ask MacCready sent me. I'm here to rescue you.
+wait 120
+bye if open
+walk 0002F53F
+activate 0002F53F
+wait 300
+hear 3600 SammyRef Thanks for getting us out of there
+until 600 GetStage MQ07 >= 200
+bye if open
+end

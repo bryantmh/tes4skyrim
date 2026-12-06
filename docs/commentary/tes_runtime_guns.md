@@ -367,6 +367,22 @@ read 0x8088e, and clearing the bit through the bridge showed the nuke in the cra
 The runtime now applies the same rule itself (`ShowLoadedRound`) on `weaponDraw`, on every ammo equip
 (`reloadStart`) and on `TES4GunReloadEnd`, on both skeletons.
 
+<a id="reload-round-fo3-alone"></a>**Open: with Fallout 3 alone the Fat Man's reload shows no mini nuke.**
+Measured 2026-12-05 on the headless instance built with Fallout3.esm only (every graph "patched by
+Fallout3", see [stale mod files](headless_testing.md#stale-mod-files)) against headless Fallout 3 in the
+same cell: Fallout 3's left hand carries the nuke over the cradle 1.2 to 1.5 s after the shot (frames
+`temp/fo3_alone_guns/fo3ref_fm_*.png`); ours shows the hand over the cradle empty and the cradle empty,
+about 3 s after the shot. The mesh's `2hlreloada_1st` part track is intact (91 keys; the round leaves the
+cradle at 0.8 s, swings low until 1.5 s, sits 23 units behind its rest until 2.3 s, slides home by 3.0 s),
+the runtime raises `2hlreloada_1st` in the same second as the shot, and one live read of the round's
+local translation matched that track ~0.93 s in at the first sample after the press. Two later reads of
+the node `Get3D(true)` names `##NifRound` stayed at rest with the hidden bit clear while a reload played,
+so those reads were of a node that is not the one drawn; the hand's world position read constant while
+the arm moved. Not yet decided: whether the drawn round is hidden, or the arm's reload runs late against
+the part track. The missile launcher's reload showed its missile in hand late in the reload, and its
+empty-handed reach matches Fallout 3's own (`fo3ref_ml_*.png`). Next step: one `graph_trace` timeline of
+the first-person graph (clip start times against the part event), then the drawn node's flag.
+
 ## <a id="dry-fire"></a>Every click answers: the dry fire
 
 Measured live (bridge, `player.getitemcount`, `graph_vars.py`): with a
@@ -476,6 +492,19 @@ Sight FOV over FNV's default 75 (`DNAM.SightFOV`, 65 when unset); the
 saved values return on release. The bow-zoom perk entry route
 (`BowZoomStartHandler`, perk entry point 0x14) was tried and dropped: it
 zooms only through the engine's bow state, which a gun never enters.
+
+<a id="zoom-camera-mods"></a>**A camera mod's FOV must not win over the zoom.** In the user's game the sniper's
+scope came up (`scope: up`, `zoom: blend 1.00`, `sight fov 25` in the log) but the view never narrowed. That
+game runs FirstPersonFOV ("FOV Override Enabled: true, World FOV: 110"), whose log names its patch at
+0x7FF627332B46; with the session's image base (BSFixedString::ctor 0x7FF62773C5D0 minus its RVA 0xcec5d0)
+that is RVA 0x8e2b46, the call to `TESCamera::Update` (id 33025) inside `PlayerCamera::Update` (id 50784,
+0x8e29a0). So the mod sets its own FOV inside the camera update, every frame, after the zoom's task wrote
+the zoomed one. The zoom now also wraps the four direct calls to `PlayerCamera::Update` (the fifth caller,
+a tail `jmp` in id 44299, is conditional) and writes its FOV again after the whole update while a zoom
+ticks, so a mod that writes inside the update is overwritten whichever of the two hooks loaded first.
+**Untested with the mod itself:** the headless instance does not load it. Without it the zoom behaves
+as before. Like the rest of the zoom this is AE only: `pre_ae_map` finds one of the zoom's six camera
+ids on SE 1.5.97 / VR 1.4.15 (`kFovRecompute`, similarity 0.65), so none is listed for those builds.
 
 Not done: spread and VATS.
 
@@ -809,6 +838,24 @@ records names any of its 12 Beam PROJs.
 
 FalloutRuntime wraps slot 192 on BeamProjectile's vtable (id 209914): the engine's code runs, then a
 beam with no spell gets the fade bit a fire-and-forget spell beam gets. Spell beams are unchanged.
+
+<a id="beam-impact-force"></a>**A weapon's beam with an impact force draws nothing.** The Gatling laser
+(`BeamLaserAutoProjectile`, Impact Force 2.0; every other Fallout 3 beam has 0) fired, spent its cells
+and hit, but no beam ever showed, even at `sgtm 0.1` where the laser rifle's beam stays on screen for a
+second. Measured on the headless instance with Fallout 3 alone, each change on a scratch copy of the
+built plugin: the supersonic flag the laser beams carry changed nothing; pointing the gun at the laser
+pistol's beam drew beams; the Gatling's own beam with only Impact Force set to 0 drew beams from the
+barrel. Vanilla beams carry impact force (11 of Skyrim.esm's 12) but only spells launch them; no vanilla
+weapon fires a beam. Where Skyrim drops a weapon beam with a force was not found: the three readers of
+`BGSProjectile` +0xC8 in the projectile code are the cone projectile's push (id 43802), the hit impulse
+on a dynamic body (id 44215) and an actor push (id 43854). So a Beam PROJ is written with Impact Force 0
+(`projectile_falloutnv.convert_PROJ`). **Open:** the push a beam gave in Fallout is lost (in New Vegas the
+Tesla cannon's 18.0 and the Gatling laser's 2.0).
+
+The Gatling laser's barrel node is `##ProjectileNode`, an animated part, where the other guns name it
+`ProjectileNode`; Fallout looks for the second when the first is missing (`TESObjectWEAP::GetFireNode`,
+@fnv 0x00525700), and so does the [firing node](#firing-node) hook now. Census: only `lasergatling.nif`
+in Fallout 3; in New Vegas the Gatling laser's four meshes and the plasma caster's two.
 
 Ruled out on the headless instance (Fallout3.esm, Megaton01, a side view, the laser rifle), each by
 patching a scratch copy of the built plugin: clearing Alt. Trigger (0x04, set on FO3's lasers and on no

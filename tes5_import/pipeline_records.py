@@ -49,6 +49,7 @@ from .dialogue.morrowind_sidecar import is_tes3_export, write_morrowind_sidecar
 from .actors.attribute_tables import (write_attribute_tables, write_chargen_table,
                                       write_skill_table, write_stats_table)
 from .record_types.bodypart_falloutnv import write_falloutnv_sidecars
+from .record_types.destruction import with_destruction
 from .record_types.equipment_falloutnv import register_biped_addons
 from .record_types.navm_falloutnv import join_authored_navmeshes
 from .record_types.world_falloutnv import is_fallout_source
@@ -197,6 +198,7 @@ def _phase1_simple_records(st, export_dir: str, phase_done, skip_types) -> None:
                     record_bytes = converter(rec)
             if not record_bytes:
                 continue
+            record_bytes = with_destruction(rec, record_bytes)
             st.writer.add_record(record_bytes[:4].decode('ascii', 'replace'),
                               record_bytes)
             st.converted += 1

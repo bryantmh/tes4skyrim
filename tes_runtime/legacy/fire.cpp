@@ -110,7 +110,7 @@ ProcessEventFn g_origProcessEvent[2] = {nullptr, nullptr};
 void**         g_player = nullptr;
 std::unique_ptr<FixedString> g_shotTag, g_drawTag, g_equipTag, g_soundPlay, g_reloadEvent,
     g_fireEvent, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
-    g_projectileNode, g_weaponNode, g_attachTag, g_loadedRoundNode;
+    g_projectileNode, g_partProjectileNode, g_weaponNode, g_attachTag, g_loadedRoundNode;
 // Shots since each actor's last reload: the graph's iGunShots, the HUD magazine.
 std::unordered_map<void*, int> g_shots;
 
@@ -494,13 +494,17 @@ struct EquipCheckTask : TaskDelegate {
 };
 
 // The engine's crossbow firing node ("NPC R MagicNode [RMag]"), except
-// under a gun: the gun mesh's ProjectileNode, so the shot, the muzzle flash
-// and the aim start at the barrel. No vanilla weapon mesh has that node.
+// under a gun: the gun mesh's ProjectileNode, else its animated part
+// "##ProjectileNode" (TESObjectWEAP::GetFireNode, @fnv 0x00525700), so the
+// shot, the muzzle flash and the aim start at the barrel. No vanilla weapon
+// mesh has either node.
+// See docs/commentary/tes_runtime_guns.md#firing-node
 void* FiringNodeHook(void* process, void** holder) {
     void* node = g_origFiringNode(process, holder);
     void* loaded = (node && holder) ? *holder : nullptr;
     void* root = loaded ? At<void*>(loaded, 8) : nullptr;
     void* barrel = root ? g_objectByName(root, &g_projectileNode->ptr, true) : nullptr;
+    if (root && !barrel) barrel = g_objectByName(root, &g_partProjectileNode->ptr, true);
     return barrel ? barrel : node;
 }
 
@@ -648,6 +652,7 @@ bool InstallFire() {
         Log("fire: Projectile::Launch not hooked; grenades explode on contact");
     }
     g_projectileNode.reset(new FixedString("ProjectileNode"));
+    g_partProjectileNode.reset(new FixedString("##ProjectileNode"));
     g_origFiringNode = reinterpret_cast<FiringNodeFn>(firingNode);
     if (!firingNode ||
         PatchAllCalls(firingNode, reinterpret_cast<void*>(&FiringNodeHook), "CrossbowFiringNode") <= 0) {

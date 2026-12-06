@@ -68,7 +68,7 @@ echo [build] compiling the shared part...
 pushd "%RT%\tes"
 cl %FLAGS% /I"%RT%\tes" /I"%RT%\legacy" ^
    tes_part.cpp crime.cpp journal_objectives.cpp journal_log.cpp ^
-   crafting.cpp alchemy.cpp alchemy_hooks.cpp spin.cpp test_game.cpp "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
+   crafting.cpp alchemy.cpp alchemy_hooks.cpp spin.cpp "%RT%\legacy\test_game.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
    no_rumors.cpp item_icons.cpp /Fo:"%~dp0obj\tes\\"
 set ERR=%errorlevel%
 popd

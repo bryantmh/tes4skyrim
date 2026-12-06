@@ -9,10 +9,7 @@ See: docs/commentary/asset_convert_collision.md#stairs-material
 import math
 from collections import defaultdict
 
-from asset_convert.collision.collision_material import OB_TO_SK_MATERIAL
-
-#: Skyrim plain material -> its stairs variant, from TES4's paired enums (i and i + 15).
-STAIRS_OF = {OB_TO_SK_MATERIAL[i]: OB_TO_SK_MATERIAL[i + 15] for i in range(15)}
+from asset_convert.collision.collision_material import STAIRS_OF
 
 #: A tread tilts less than this many degrees from level.
 _TREAD_TILT_DEG = 10.0

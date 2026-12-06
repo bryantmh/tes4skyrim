@@ -73,13 +73,16 @@ from .actors.brawl import create_brawl_ability
 from .actors.disease_contact import load_contact_settings
 from .actors.vampirism_morrowind import create_vampirism
 from .actors.disposition import create_disposition_factions
-from script_convert.constants import FORCE_FLEE_QUEST, FORCE_GREET_QUEST
+from script_convert.constants import FORCE_FLEE_QUEST, FORCE_GREET_QUEST, USE_WEAPON_QUEST
 from script_convert.context_setup import topic_reveals
 from .packages.force_flee import write_force_flee_quest
+from .packages.use_weapon_calls import build_use_weapon_slots
+from .packages.use_weapon_command import write_use_weapon_quest
 from .packages.actor_wiring import set_stand_still_list
 from .packages.stand_still import create_stand_still
 from .packages.hosts import PackageHosts, forced_lists
-from .packages.aliases import initially_disabled
+from .packages.aliases import initially_disabled, masters_then_own
+from script_convert.evp_window import held_picks
 from script_convert.cross_ref import hosted_script_type, index_record_details
 from script_convert.constants import TALKING_LISTS_PROPERTY
 from .dialogue.talking_as_falloutnv import TALKING_LIST
@@ -446,7 +449,7 @@ def _prescan_unlock_plan(by_type: dict, writer, num_tes4_masters: int,
 
 
 def _prescan_force_greets(by_type: dict, ctx, writer, _SC) -> None:
-    """Mint the StartConversation force-greet and ForceFlee quests and share their alias pools.
+    """Mint the StartConversation force-greet, ForceFlee and UseWeapon quests and share their alias pools.
 
     Before any script VMAD, so the converted call's Quest property binds.
     """
@@ -468,6 +471,11 @@ def _prescan_force_greets(by_type: dict, ctx, writer, _SC) -> None:
         WELL_KNOWN_PROPERTIES[FORCE_FLEE_QUEST] = flee_fid
     print(f"  ForceFlee pools: {len(flee_slots)} destinations, "
           f"{sum(n for _f, n in flee_slots.values())} alias slots")
+    weapon_slots = build_use_weapon_slots(by_type)
+    _SC.use_weapon_slots = weapon_slots
+    weapon_fid = write_use_weapon_quest(writer, weapon_slots, by_type, ctx.master_export if ctx else None)
+    if weapon_fid:
+        WELL_KNOWN_PROPERTIES[USE_WEAPON_QUEST] = weapon_fid
 
 
 def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: str,
@@ -709,6 +717,25 @@ def _prescan_cross_ref_graph(all_records: list, ctx, export_dir: str, _step_done
           f"{len(xref.quest_edids)} quests, {len(xref.script_formid_to_edid)} scripts")
     _step_done('cross-ref graph')
     return xref
+
+
+def _attach_pack_xref(st, by_type: dict, ctx) -> None:
+    """Give the package context the cross-ref graph and the packages written Must Complete."""
+    if st.pack_ctx:
+        st.pack_ctx.xref = st.xref
+        st.pack_ctx.held_picks = _held_picks(by_type, ctx, st.xref)
+
+
+def _held_picks(by_type: dict, ctx, xref) -> set:
+    """Low-24 PACK FormIDs an evp picks just before its block flips a variable they test, masters included.
+
+    See: docs/commentary/script_convert.md#evp-picks-before-the-script-goes-on
+    """
+    masters = getattr(ctx, 'master_export', None)
+    held = held_picks(list(masters_then_own(by_type, masters, 'PACK')),
+                      list(masters_then_own(by_type, masters, 'SCPT')), xref)
+    print(f"  Packages an evp picks before a flip (Must Complete): {len(held)}")
+    return held
 
 
 def _prescan_script_plans(by_type: dict, ctx, xref, fid_to_edid: dict,
@@ -1348,8 +1375,7 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     _prescan_furniture_and_actors(by_type, ctx, writer, export_dir, _step_done, os.path.dirname(st.plugin_out_dir))
     st.pack_plan, st.pack_ctx, st._script_vars = _prescan_package_plan(
         by_type, ctx, writer, st.fid_to_edid, _step_done, lists)
-    if st.pack_ctx:
-        st.pack_ctx.xref = st.xref
+    _attach_pack_xref(st, by_type, ctx)
     _prescan_leveled_actors(by_type, ctx, writer, _step_done)
     _prescan_outfits_hair_skin(by_type, ctx, export_dir, writer)
 

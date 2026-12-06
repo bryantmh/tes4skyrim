@@ -3,13 +3,15 @@
 See: docs/commentary/script_convert.md#package-fragments
 """
 
-from script_convert.package_fragments import package_fragment_name, package_property_refs
-from script_convert.pipeline import build_vmad_package_fragment
+from script_convert.package_fragments import (package_fragment_name, package_property_refs, scene_fragment_name,
+                                              scene_property_refs)
+from script_convert.pipeline import build_vmad_package_fragment, build_vmad_scene_fragment
 
 from ..base.owned_records import WELL_KNOWN_PROPERTIES
 from ..base.text_reader import get_str
 from ..base.writer import pack_subrecord
 from ..dialogue.converter import bind_script_properties
+from .conversations_falloutnv import CONVERSATION_SCENE, CONVERSATION_SPEAKER, SCENE_VMAD
 from .scripts_falloutnv import FRAGMENT_NAMES, package_sections
 
 
@@ -31,3 +33,17 @@ def package_vmad(rec: dict, xref, gate_props: dict = None, hold: bool = False) -
         package_fragment_name(get_str(rec, 'FormID')), object_props={**props, **gate_props},
         value_props={'TES4HoldExit': ('bool', True)} if hold else None,
         on_begin=names['OnBegin'], on_end=names['OnEnd'], on_change=names['OnChange']))
+
+
+def stash_scene_vmad(rec: dict, pack_fid: int, xref) -> None:
+    """File the VMAD running a scene-played conversation package's sections from its scene (SCENE_VMAD).
+
+    See: docs/commentary/tes5_import_dialogue.md#conversation-package-scripts
+    """
+    scene = CONVERSATION_SCENE.get(pack_fid)
+    if not scene or not package_sections(rec) or xref is None:
+        return
+    props = bind_script_properties(scene_property_refs(rec, xref), xref, WELL_KNOWN_PROPERTIES)
+    speaker = CONVERSATION_SPEAKER[pack_fid]
+    SCENE_VMAD[scene] = pack_subrecord('VMAD', build_vmad_scene_fragment(
+        scene_fragment_name(get_str(rec, 'FormID')), object_props={**props, 'TES4Speaker': speaker}))

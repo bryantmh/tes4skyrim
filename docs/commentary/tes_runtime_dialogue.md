@@ -1,7 +1,7 @@
 # TESRuntime: leaving a converted conversation
 
 **Code:** `tes_runtime/tes/exit_hold.cpp`, `tes_runtime/tes/movie.cpp` (Scaleform helpers shared with the journal),
-`tes_runtime/tes/test_game.cpp` (`Bye`), `tes_runtime/common/test_runner.cpp` (`bye locked`);
+`tes_runtime/legacy/test_game.cpp` (`Bye`), `tes_runtime/common/test_runner.cpp` (`bye locked`);
 `tes5_import/packages/greet_hold.py`, `script_convert/static_scripts/TES4Polyfill.psc` (`HoldExitUntilAnswered`),
 `TES4_ForceGreetHold.psc`, and `Fragment_Hold` in `TES4_ForceGreetDone.psc` / `TES4_ScriptPackageDone.psc`.
 

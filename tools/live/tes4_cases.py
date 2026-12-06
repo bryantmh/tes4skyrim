@@ -185,6 +185,9 @@ def prepared_line(line: str, names: Names) -> str:
     a `hear` speaker that is not `any`."""
     word, _, rest = line.strip().partition(' ')
     word, rest = word.lower(), rest.strip()
+    if word == 'follow' and len(rest.split()) == 2:
+        target, gap = rest.split()
+        return 'follow %s %s\n' % (names.target(target.strip('"')), gap)
     if word in TARGET_STEPS and rest:
         return '%s %s\n' % (word, names.target(rest.strip('"')))
     if word == 'walk' and rest and not POINT.match(rest):

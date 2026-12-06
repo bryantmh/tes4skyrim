@@ -685,6 +685,7 @@ def _project_summary(all_manifests) -> dict:
         'has_cast': m.get('has_cast', False),
         'has_block': m.get('has_block', False),
         'has_bow': m.get('has_bow', False),
+        'has_gun': m.get('has_gun', False),
         'clips': [c['name'] for c in m.get('clips', [])],
         'bones': m.get('bones', []),
         'ragdoll_bones': m.get('ragdoll_bones', []),

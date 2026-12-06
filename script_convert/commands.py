@@ -348,8 +348,11 @@ def start_conversation(ctx, call) -> str:
     the GREETING -- a real resolvable topic rather than "nothing to say";
     dropping those silenced 64 call sites, all the standard walk-up beat.
     """
-    ref = ctx._resolve_self_ref(call.ref, call.extends, actor_func=True)
     parts = ctx.arg_srcs()
+    talker = _talker_opens(ctx, call, parts)
+    if talker:
+        return talker
+    ref = ctx._resolve_self_ref(call.ref, call.extends, actor_func=True)
     greet = _force_greet(ctx, ref, parts)
     if greet:
         return greet
@@ -362,6 +365,18 @@ def start_conversation(ctx, call) -> str:
         return f'{ref}.Say({call.arg(1)})'
     ctx.sc.property_refs['GREETING'] = 'Topic'
     return f'{ref}.Say(GREETING)'
+
+
+def _talker_opens(ctx, call, parts: list) -> str:
+    """`<talking activator>.StartConversation Player`: the player activates it, which opens its dialogue.
+
+    '' for an actor, an unknown receiver or another listener.
+    See: docs/commentary/script_convert.md#a-talking-activator-starts-a-conversation
+    """
+    sig = ctx.xref.get_base_signature(call.ref) if call.ref and ctx.xref else ''
+    if sig != 'TACT' or not parts or parts[0].strip().lower() not in PLAYER_TOKENS:
+        return ''
+    return f'{ctx._resolve_objref_ref(call.ref, call.extends)}.Activate(Game.GetPlayer())'
 
 
 def _walk(ctx, call, route: str) -> str:

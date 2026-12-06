@@ -99,6 +99,8 @@ MORROWIND_WEAPON_PRN = {0: 'WeaponDagger', 1: 'WeaponSword', 2: 'BackWeapon',
                         9: 'BackWeapon', 10: 'BackWeapon', 11: 'Weapon'}
 #: The Prn of a thrown weapon: held on the hand's weapon bone in Morrowind's own frame.
 HELD_PRN = MORROWIND_WEAPON_PRN[11]
+#: The bone every FO3/FNV weapon model hangs on; a model that authors no Prn takes it.
+FALLOUT_WEAPON_PRN = HELD_PRN
 #: The WPDT type of a thrown weapon, whose Prn never displaces another weapon's on a shared model.
 _THROWN_KIND = '11'
 
@@ -264,15 +266,29 @@ def build_fist_weapons(export_dir) -> dict:
     return {k: True for k, v in fist.items() if v}
 
 
+def fallout_weapon_prns(export_dir) -> dict:
+    """Mesh-relative NIF path -> `Weapon` for each FO3/FNV WEAP's world and first-person model.
+
+    See: docs/commentary/asset_convert_falloutnv.md#weapon-prn
+    """
+    export_dir = Path(export_dir)
+    weapons = [r for r in iter_records(export_dir / 'WEAP.txt') if 'DNAM.FalloutAnimType' in r]
+    if not weapons:
+        return {}
+    statics = {r.get('FormID'): r.get('Model.MODL', '') for r in iter_records(export_dir / 'STAT.txt')}
+    models = [m for r in weapons for m in (r.get('Model.MODL', ''), statics.get(r.get('WNAM', ''), ''))]
+    return {norm_model_path(m): FALLOUT_WEAPON_PRN for m in models if m.strip()}
+
+
 def build_weapon_prns(export_dir) -> dict:
-    """Mesh-relative NIF path -> the Prn a Morrowind weapon record gives it.
+    """Mesh-relative NIF path -> the Prn a Morrowind or FO3/FNV weapon record gives it.
 
     A 4.0.0.2 weapon carries no Prn; the WPDT type is the authored answer, and
     a staff is the one keyword Oblivion's own refinement keeps. A model a
     thrown weapon shares with another weapon keeps the other's sheath.
     See: docs/commentary/asset_convert_armor.md#morrowind-weapons
     """
-    out = {}
+    out = fallout_weapon_prns(export_dir)
     for rec in iter_records(Path(export_dir) / 'WEAP.txt'):
         model = rec.get('Model.MODL', '').strip()
         kind = rec.get('MorrowindWeaponType', '').strip()

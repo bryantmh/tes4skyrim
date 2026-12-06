@@ -14,6 +14,7 @@ from core.python_cmd import python_cmd
 from core.gui.config import REPO_ROOT, navmesh_pins_dir
 from core.process_job import kill_process_tree
 from core.subprocess_flags import POPEN_FLAGS
+from output_layout import DATA_ROOT
 
 #: The editor's server script.
 SERVER = REPO_ROOT / "tools" / "cellview" / "server.py"
@@ -39,7 +40,7 @@ class EditorServer:
         self.url, self.last = "", "starting…"
         self.proc = subprocess.Popen(
             python_cmd(SERVER, "--port", "0", "--no-browser", "--pins", navmesh_pins_dir()),
-            cwd=str(REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=str(DATA_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             errors="replace", **POPEN_FLAGS)
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 

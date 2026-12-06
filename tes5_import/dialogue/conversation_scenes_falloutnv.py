@@ -20,16 +20,16 @@ from ..base.tes5_reader import subrecords
 from ..base.text_reader import PLAYER_REF_FID, get_formid, get_int, get_str, remap_formid
 from ..base.writer import pack_formid_subrecord, pack_group, pack_subrecord
 from ..packages.conversations_falloutnv import (CONVERSATION_CAST, CONVERSATION_COUNT, CONVERSATION_DONE,
-                                                CONVERSATION_SCENE, LINE_SCENES)
+                                                CONVERSATION_SCENE, CONVERSATION_SPEAKER, HOLD_HERE, LINE_SCENES,
+                                                SCENE_VMAD)
 from ..packages.converter import SPEED_WALK, Inputs, build_pkdt, sit_inputs
-from ..packages.scripts_falloutnv import package_flags
-from ..packages.templates import TRAVEL
-from ..packages.types_falloutnv import FNV_DIALOGUE, dialogue_topic
+from ..packages.templates import HOLD_POSITION, TRAVEL
+from ..packages.types_falloutnv import FNV_DIALOGUE, dialogue_topic, trigger_place
 from script_convert.conversation_sequence import equality_gate
 from .arrest import info_records, shared_copy
 from .converter import SCENE_TOPIC, convert_DIAL
 from .force_greets import template_package
-from .scenes import FACE_TARGET, dialogue_action, pack_scene, package_action, released, target_near
+from .scenes import FACE_TARGET, dialogue_action, pack_scene, package_action, player_near, released, target_near
 from .talking_lists_falloutnv import scan_pairs
 
 #: Vanilla's Shared Info topic shape: category Misc, subtype 84, SNAM IDAT.
@@ -103,6 +103,8 @@ class Conversation:
     steps: list = field(default_factory=list)
     place: int = 0
     seat: bool = False
+    actor_target: bool = False
+    trigger: tuple = None
 
 
 #: Written PACK FormID -> its planned conversation.
@@ -151,6 +153,7 @@ def _index(by_type: dict) -> dict:
     return {'base': {get_formid(r, 'FormID'): get_formid(r, 'NAME')
                      for s in ('REFR', 'ACHR', 'ACRE') for r in by_type.get(s, [])},
             'talking': talking, 'lines': lines,
+            'actors': {get_formid(r, 'FormID') for s in ('ACHR', 'ACRE') for r in by_type.get(s, [])},
             'dials': {get_formid(d, 'FormID'): d for d in by_type.get('DIAL', [])},
             'seats': {get_formid(r, 'FormID') for r in by_type.get('FURN', [])}}
 
@@ -244,10 +247,13 @@ def _cast(rec: dict, pack_fid: int, plan):
 
 
 def _plan_one(rec: dict, index: dict, plan, writer):
-    """The Conversation a candidate package plays, else why not: 'has scripts', 'no cast' or 'no chain'."""
+    """The Conversation a candidate package plays, else why not: 'no cast' or 'no chain'.
+
+    A package's own scripts run from its scene (`fragments_falloutnv.stash_scene_vmad`).
+    """
     cast = _cast(rec, get_formid(rec, 'FormID'), plan)
-    if package_flags(rec) or cast is None:
-        return 'has scripts' if package_flags(rec) else 'no cast'
+    if cast is None:
+        return 'no cast'
     quest, speaker = cast
     target = get_formid(rec, 'PTDT.Target')
     talking = index['talking'].get(index['base'].get(target), set())
@@ -259,7 +265,8 @@ def _plan_one(rec: dict, index: dict, plan, writer):
     return Conversation(rec['FormID'].upper(), get_str(rec, 'EditorID'), quest, speaker, target,
                         get_int(rec, 'PTDT.Count', 0) or _DEFAULT_REACH,
                         writer.derive_formid('CONV_SCENE', rec['FormID'].upper()), talking, steps,
-                        place, index['base'].get(place) in index['seats'])
+                        place, index['base'].get(place) in index['seats'], target in index['actors'],
+                        trigger_place(rec))
 
 
 def plan_conversations(by_type: dict, writer, plan) -> dict:
@@ -269,7 +276,7 @@ def plan_conversations(by_type: dict, writer, plan) -> dict:
     See: docs/commentary/tes5_import_dialogue.md#fallout-conversation-scenes
     """
     for table in (_CONVERSATIONS, _CAPTURED, _LINES, CONVERSATION_SCENE, LINE_SCENES, CONVERSATION_DONE,
-                  CONVERSATION_CAST, CONVERSATION_COUNT):
+                  CONVERSATION_CAST, CONVERSATION_COUNT, SCENE_VMAD, CONVERSATION_SPEAKER):
         table.clear()
     _PLAN[:] = [plan]
     index, outcomes = _index(by_type), Counter()
@@ -289,6 +296,7 @@ def _record(pack_fid: int, conv, quests: dict) -> None:
     """File a planned conversation: its scene, its lines, the stages its last stage-setting step sets, its counter's end."""
     _CONVERSATIONS[pack_fid] = conv
     CONVERSATION_SCENE[pack_fid] = conv.scene
+    CONVERSATION_SPEAKER[pack_fid] = conv.speaker
     for _d, _r, lines, _p, _c in conv.steps:
         for line in lines:
             _LINES.add(get_formid(line, 'FormID'))
@@ -367,10 +375,24 @@ def _stand_package(writer, conv: Conversation) -> int:
     return fid
 
 
-def _build(writer, conv: Conversation) -> bytes:
-    """Add one conversation's SCEN and stand PACK; return its scene topics (DIAL bytes), b'' without a cast.
+def _listen_package(writer, conv: Conversation) -> int:
+    """Add the scene's listener package, HoldPosition where it stands, and return its FormID.
 
-    The stand package holds the speaker through every line and ends in a closing phase that releases it.
+    See: docs/commentary/tes5_import_dialogue.md#conversation-listener-holds
+    """
+    fid = writer.derive_formid('CONV_LISTEN_PACK', conv.pack)
+    inputs = Inputs(HOLD_POSITION)
+    inputs.set('location', HOLD_HERE)
+    writer.add_record('PACK', template_package(f'{conv.edid}Listen', fid, conv.quest, inputs,
+                                               build_pkdt(0, SPEED_WALK, _ALL_INTERRUPTS)))
+    return fid
+
+
+def _build(writer, conv: Conversation) -> bytes:
+    """Add one conversation's SCEN, stand and listen PACKs; return its scene topics (DIAL bytes), b'' without a cast.
+
+    The stand package holds the speaker through every line, the listen package an actor target from the first
+    line; both end in a closing phase that releases them.
     See: docs/commentary/tes5_import_dialogue.md#conversation-scene-ends-after-its-last-line
     """
     plan = _PLAN[0]
@@ -381,16 +403,20 @@ def _build(writer, conv: Conversation) -> bytes:
     stand = _stand_package(writer, conv)
     last = len(conv.steps)
     actions = [package_action(1, cast[SPEAKER], 0, 0, stand), package_action(2, cast[SPEAKER], 1, last + 1, stand)]
+    if conv.actor_target:
+        actions.append(package_action(3, cast[TARGET], 1, last + 1, _listen_package(writer, conv)))
     content = b''
     for n, (dial, role, lines, prev, counted) in enumerate(conv.steps, 1):
         topic = writer.derive_formid('CONV_TOPIC', f'{conv.pack}|{prev:08X}|{dial["FormID"].upper()}|{role}{counted}')
         content += topic_record(dial, topic, f'{conv.edid}_{n}', conv.quest, SCENE_TOPIC,
                                 _copies(writer, conv, role, lines))
         actions.append(dialogue_action(len(actions) + 1, cast[role], n, topic, cast[TARGET - role], FACE_TARGET))
-    waits = {0: target_near(cast[SPEAKER], conv.target, conv.reach)} if conv.place else {}
+    waits = {0: target_near(cast[SPEAKER], conv.target, conv.reach)} if conv.place or conv.trigger else {}
+    if conv.trigger:
+        waits[0] += player_near(*conv.trigger)
     waits[last + 1] = released(cast[SPEAKER], conv.target)
     writer.add_record('SCEN', pack_scene(conv.scene, f'{conv.edid}Scene', conv.quest, list(cast), last + 2, actions,
-                                         waits))
+                                         waits, SCENE_VMAD.get(conv.scene, b'')))
     return content
 
 

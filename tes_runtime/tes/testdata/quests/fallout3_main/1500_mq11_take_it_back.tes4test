@@ -1,0 +1,96 @@
+# MQ11 Take it Back! Leaving Raven Rock (MQ09 60) starts MQ11 at 1 ("Return to the Citadel"). In the Citadel lab Elder
+# Lyons, Sarah and Rothchild argue (MQ09ElderSarahConv, started by the player within 800), then Lyons force-greets
+# the player: "So, you're back." (0003BE0B) -> "Well, sort of. I found the G.E.C.K." -> "The Enclave took the G.E.C.K. ..."
+# -> "Eden wanted me to sabotage ..." -> "I have it here. Take it." (0003BE03, the FEV vial) sets StartConv2 and
+# the second talk plans the assault (MQ11ElderSarahConv: "Then it's decided. Sarah, you take the Pride ...").
+# Sarah then briefs the player: "Before we get started, ..." (0002E2B3, MQ11 <= 10) -> "I'll take the Power Armor." ->
+# "Of course I can." -> "I'm all ready." (0002E2B0: 25, SarahSpeech 1).
+case mq11_war_room
+bye if open
+until 600 GetStage MQ11 >= 1
+approach ElderLyonsRef
+hear 3600 ElderLyonsRef So, you're back
+ask Well, sort of. I found the G.E.C.K.
+ask The Enclave took the G.E.C.K. They're installing it now.
+ask Eden wanted me to sabotage the project with some kind of virus.
+ask I have it here. Take it.
+bye if open
+hear 3600 ElderLyonsRef Then it's decided
+approach MQ01SarahRef
+talk MQ01SarahRef
+hear 600 MQ01SarahRef Before we get started
+ask I'll take the Power Armor.
+ask Of course I can.
+ask I'm all ready.
+until 600 GetStage MQ11 >= 25
+bye if open
+end
+
+# Liberty Prime: Sarah's speech to the Pride in the bailey (MQ11.SarahSpeech), then MQ11LaunchLibertyPrimeScript sets
+# PrimeActivate and MQ11Script, 25 seconds later, sets 30 (MQ11LD 1, 10: the march). Prime walks to Project Purity and
+# breaks the Enclave gates (MQ11Gate01-03DummySCRIPT: MQ11LD 20, 30, 40); MQ11EndGateSCRIPT's 50 sets MQ11 40.
+# Prime guards himself while the player is away (MQ11PrimeGuardSelfWhenPCisAway, MQ11LD var 13), so the player goes
+# out to him (Fallout rule: the player may be moved; a walk out of the Citadel is not what this case tests) and
+# trails him at 800, clear of his feet (fo3 m11_3: left in the Citadel, he stood at the first gate). The march
+# starts only when Vargas, walking out from the bailey, comes within 700 of Prime's marker (MQ01PaladinVargasScript:
+# MQ11.LDSequenceStart), and his script runs only while he is loaded: the player trails him to the bailey marker
+# (MQ11VargasTravel, which sends him out), then goes out to Prime, where Vargas arrives loaded (fo3 m11_21: moved
+# out early, Vargas stayed in the bailey; m11_22: trailed past the bailey, the player stopped at the door and Vargas
+# reached Prime unloaded). Prime marches at pace 5: at full
+# test speed he caught on the river-bank boulders under Key Bridge (m11_16 .. m11_18; m11_19 passed at pace 5).
+case mq11_prime
+bye if open
+until 600 GetStage MQ11 >= 25
+until 7200 GetStage MQ11 >= 30
+bye if open
+follow MQ01VargasREF 400
+until 7200 MQ01VargasREF.MQ11VargasTravel == 1
+follow
+player.moveto MQ11LDPrimeREF
+wait 120
+until 7200 MQ11.LDSequenceStart == 1
+pace 5
+follow MQ11LDPrimeREF 800
+until 20000 GetStage MQ11 >= 40
+follow
+bye if open
+end
+
+# Inside Project Purity: Colonel Autumn waits in the rotunda (MQ11AutumnMarker): "You again." (0002FB06: 50). The
+# player picks the fight ("I'm going to enjoy killing you.": MQ11Combat 1, StartCombat), and `kill` stands in for it.
+case mq11_autumn
+bye if open
+until 600 GetStage MQ11 >= 40
+approach ColonelAutumnRef
+hear 3600 ColonelAutumnRef You again
+ask I'm going to enjoy killing you.
+until 600 GetStage MQ11 >= 50
+bye if open
+run
+when ColonelAutumnRef.GetDead == 0: ColonelAutumnRef.kill player
+until 600 ColonelAutumnRef.GetDead == 1
+end
+
+# The end: in the control room Sarah turns to the player once Li's intercom warning is through ("Well, so much for
+# celebrating.", 000381B6, MQ11.IntercomConv >= 5) -> "I'll do it. I'll start the purifier." (60). The player keys
+# 2-1-6 (PPurityKeypad02Ref 000A6B2F, 01Ref 000A6B2E, 06Ref 000A6ADD) and presses Enter (PPurityKeypadEnterRef
+# 000A6ADE, MQ11PPurityControlPanelScript); its 38-second timer sets 200 (EndingBinks).
+case mq11_purifier
+bye if open
+until 600 GetStage MQ11 >= 50
+approach MQ01SarahRef
+hear 7200 MQ01SarahRef so much for celebrating
+ask I'll do it. I'll start the purifier.
+until 600 GetStage MQ11 >= 60
+bye if open
+approach 000A6ADE
+wait 60
+activate 000A6B2F
+wait 30
+activate 000A6B2E
+wait 30
+activate 000A6ADD
+wait 30
+activate 000A6ADE
+until 3600 GetStage MQ11 >= 200
+end

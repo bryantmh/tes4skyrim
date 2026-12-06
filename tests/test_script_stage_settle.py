@@ -5,6 +5,7 @@ from script_convert.quest_fragments import quest_fragment_psc
 
 QUEST_SCRIPT = """Scriptname MQXScript
 float timer
+float fQuestDelayTime
 begin gamemode
 if getstage MQX == 65 && timer <= 0
     setstage MQX 80

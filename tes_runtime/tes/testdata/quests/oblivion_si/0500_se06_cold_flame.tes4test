@@ -105,14 +105,14 @@ end
 
 # The Saints go through the main-passage gate (SE06DoorExteriorToMainPassageRef, an ExRuinsGate01 with no teleport, unlocked
 # by stage 100), up the entrance ramp and through the load door SE06DoorExteriorToDespairRef (locked 100, SE06CylarneKey) into
-# XPCylarne01. The player follows Kaneh, then takes that door with the key the warden gave them. SE06SCRIPT (stage 100,
-# GSDeployment 0) sets SE06Battle 5 when Kaneh is in XPCylarne01 within 750 of the player (or SE06 70 done); SE06Battle 5
-# sets SE06 105 (Kaneh and Mirel evp, and Kaneh says the attack shout again; fQuestDelayTime 5).
+# XPCylarne01. SE06SCRIPT (stage 100, GSDeployment 0) sets SE06Battle 5 when Kaneh is in XPCylarne01 within 750 of the
+# player (or SE06 70 done); SE06Battle 5 sets SE06 105 (Kaneh and Mirel evp, and Kaneh says the attack shout again;
+# fQuestDelayTime 5). Kaneh's SE06GSToMainPassageStaging travels to SE06MarkerGSMainPassageStaging (r 500), 192 from the
+# door's inside landing, so the player goes ahead with the warden's key and waits there, as a player running ahead
+# would. Following her up the exterior ramp froze her at the cell border (si_11, 12-04 full run: package current,
+# procedure -1, the test-speed path queue); with the exterior unloaded the engine moves its traveller itself.
 case se06_enter_passage
 defend SEKanehREF
-follow SEKanehREF
-until 3600 SEKanehREF.GetInCell XPCylarne01 == 1
-follow
 run
 player.moveto SE06DoorExteriorToDespairRef
 wait 60
@@ -125,7 +125,9 @@ end
 # SE06Battle 20 when a Saint is past the first ambush room. Kaneh then stops (the gate SE06NewLockedGate01REF is closed;
 # the player cannot pass either) and her greeting (INFO 00043CD1, "Those traps up ahead will cut my Aureals to pieces!", needs
 # SE06Battle 20 done, 25 and 30 not, SE06 100 .. 129; goodbye, SAYONCE: setstage 124) asks for the gate to be opened; she
-# force-greets the player with it (si_12a), so the player only comes up to her. The
+# force-greets the player with it (si_12a), so the player only comes up to her. Her force greet
+# (SE06GSMainPassageRoomAKanehGreetPlayer) keeps her within 800 of SE06GSMarkerWaitRoomA, so the player comes up to her
+# once she is there: met on her way, she walked on and waited 1,600-1,900 from the player (2 of 3, 12-05). The
 # gate opens by its linked button (RuinsButtonDementia02, 00050E19 at -1904 -688, 205 from the gate; the ref's link is not in the
 # export, so this is the button nearest to SE06NewLockedGate01REF). SE06RuinsGateClosedSCRIPT sets SE06Battle 28 when
 # SE06NewLockedGate01REF is activated by its parent with SE06Battle 5 done; 28 sets SE06 125 and SE06Battle 30 (the Saints
@@ -133,9 +135,12 @@ end
 case se06_gate
 defend SEKanehREF
 until 3600 GetStage SE06Battle >= 20
+until 3600 SEKanehREF.GetDistance SE06GSMarkerWaitRoomA < 800
 approach SEKanehREF
 until 1800 GetStage SE06 >= 124
-until 600 GetGlobalValue TES4DialogueOpen == 0
+# Her force greet stays valid until the gate opens (no record sets SE06Battle 25), so she greets again ("We can't
+# advance until you get that gate open!", 12-06 full run): the player says goodbye and presses the button.
+bye if open
 activate 00050E19
 until 600 GetStage SE06Battle >= 28
 until 300 GetStage SE06 >= 125
@@ -233,6 +238,9 @@ until 300 GetStage SE06 >= 196
 until 300 GetStage SE06 >= 198
 bye if open
 until 900 SE06.maniaGateVAR == 2
+# His greet (SE06ArctusGreetPlayer) waits within 300 of his spot and greets a player who comes near; left at Dervenin,
+# 788 away, the player was never greeted (12-06 full run). The player walks up to him.
+approach SEArctusRef
 hear 900 SEArctusRef disappointed in your choice
 bye if open
 wait 1

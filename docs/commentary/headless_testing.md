@@ -279,6 +279,19 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
   Vegas together, New Vegas's animations taking precedence, and each game must also work alone.
   Measured: with both loaded, Fallout 3's Fat Man drew in first person; with Fallout 3 alone it was
   invisible, with or without a camera switch after the equip. That is a real bug, not setup.
+- <a id="stale-mod-files"></a>🛑 **A "Fallout 3 only" instance once still ran New Vegas's gun graph, and
+  the first person had NO ARMS AND NO GUN AT ALL.** `build` linked each mod's loose files but never
+  removed what an earlier build had linked from a mod it now left out: after a New Vegas build, `build
+  --mod Fallout3.esm` kept `CreatureRuntime/animation/FalloutNV.json`, `LegacyRuntime/FalloutNV.guns.json`
+  and 311 other New Vegas files. CreatureRuntime then applied New Vegas's higher
+  [claim](tes_runtime_guns.md#two-games) ("claim: ... from Fallout3 dropped") and ran New Vegas's graph
+  against clips that are only in New Vegas's archives, so even the 10mm pistol showed no hands. The user's
+  game (Fallout 3 alone) logs every graph "patched by Fallout3", so every earlier "Fallout 3 only" proof had
+  tested a different game. `build` now records every file it links in `_profile/linked_files.txt` and
+  removes the ones the previous build linked that this build does not (`drop_unlinked_mod_files`; an
+  instance without the record has everything under `Data/SKSE` swept once, before the runtime DLLs,
+  bridge and address library are placed again). **Check after every build:** `CreatureRuntime.log` must
+  show `patched by <the game under test>` and no `claim: ... dropped` for a game you did not load.
 - **Equip every item before `tfc`.** An item equipped while `tfc` is on never draws: the body it covers
   is hidden and the item itself is missing, so the actor shows a see-through hole where the clothing
   should be. Measured on hybrid Morrowind: `expensive_shirt_01_a` equipped under `tfc` was invisible
@@ -458,6 +471,20 @@ magicka and fatigue that regenerate, an angle read across ticks, and a fight
 expected to end within 30 ticks. Not engine faults; they want ranges or
 `until`.
 
+### <a id="default-heap-exhaustion"></a>Default-heap exhaustion: the cell-load deadlock
+
+The Fallout 3 "GAME HUNG at a Wasteland load" (4 of 8 loads in fo3 r60-r85,
+[fallout_quest_runs.md](../audits/fallout_quest_runs.md)) is the engine's default heap running out, measured in
+`temp/crash/hang_1205_153353.dmp`: the main thread, holding Havok's lock-all while it clones a character
+controller, asked `MemoryManager::Allocate` (1.6.1170 0xcc414f) for 0x1800 bytes; every heap refused, so it ran
+the out-of-memory handler (0xcc3cb0 -> 0x6289b0), which waits for a job on a loader thread, and that thread
+waits for the Havok lock the main thread holds. The default heap (MemoryManager+0x28) had reserved 2 GB, grown to
+all of it, and handed out 0x7fffff90 bytes. The process itself had 6.8 GB committed: Windows memory was not short.
+
+The instances run without SSE Engine Fixes, whose memory patch replaces this allocator (the user's game has it:
+the tbbmalloc owner in [asset_convert_nif.md](asset_convert_nif.md#bhkpackednitristripsshape-reaching-output-2-gb)).
+`python -m tools.live.heap_watch --instance N` prints the heap's use during a run.
+
 ## <a id="quest-runs"></a>Quest runs
 
 ```bash
@@ -519,7 +546,7 @@ conversation open) writes nothing and reads as NOT SAVED, as before.
 
 ## <a id="tes4-quest-cases"></a>TES4 quest cases (Oblivion, Nehrim)
 
-**Code:** `tes_runtime/common/test_runner.{h,cpp}`, `tes_runtime/tes/test_game.cpp`,
+**Code:** `tes_runtime/common/test_runner.{h,cpp}`, `tes_runtime/legacy/test_game.cpp`,
 `tools/live/tes4_cases.py`, `tools/live/test_instance.py` (`questtest`)
 
 ```bash
@@ -605,10 +632,24 @@ fails naming it. `persuade` needs the in-game judge.
 TESRuntime's `talk` / `activate` on an ACTOR walks the player up to it again
 when it has left talking reach since `approach`. At test pace a wandering NPC
 crosses a room, or goes out a door, between two steps: run 47a met Jauffre on
-his once-a-day patrols at 17:30, and the talk opened nothing from 523 away. It
-does not turn a player who is already in reach. A SetAngle that lands as the
-conversation opens closes it (47d, 47e: every conversation closed after 10
-ticks with no line). It also waits while the engine's topic manager still names
+his once-a-day patrols at 17:30, and the talk opened nothing from 523 away. A
+SetAngle that lands as the conversation opens closes it (47d, 47e: every
+conversation closed after 10 ticks with no line), so the player is never turned
+on the click's tick.
+
+<a id="talk-faces-the-actor"></a>The player is turned to an actor it has its back
+to, and clicks on a later tick. The engine fades an actor right behind the
+camera, and a click on it opens nothing. A walk-up move leaves the player facing
+the way the NPC faces, so the NPC ends up behind it. In SE06 (12-05) Kaneh stood
+81 behind the player on the Cylarne fountain rim. `talk` failed after every
+`se06_mirel` checkpoint (in session or loaded, 0 of 4), and three clicks opened
+nothing. On the same spot a console click with the player's back turned opened
+nothing; turned toward her, it opened. Runs without that save passed, because
+Kaneh happened to stand elsewhere. With the turn, 3 of 3 from that save and
+SE05..SE06 10 of 10 with checkpoints. Any heading within 90 degrees of the actor
+counts as facing it.
+
+It also waits while the engine's topic manager still names
 a speaker (+0x68). A scene spoken at the player without a menu holds one until
 its last line, and the engine opens no new conversation until then. Run 48a's
 talk with Martin opened nothing during Savlian's chapel speech.

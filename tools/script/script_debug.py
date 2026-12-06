@@ -57,6 +57,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from asset_convert.sources import output_files
 from core.subprocess_flags import windows_cmd
+from tools.script.compile_papyrus import find_skse_headers, find_skyrim_headers
 
 MARKER = 'tools/script/script_debug.py'
 
@@ -67,6 +68,10 @@ String _dbgLast = ""
 String _dbgPkg = ""
 '''
 
+
+# ---------------------------------------------------------------------------
+# Paths and probe state
+# ---------------------------------------------------------------------------
 
 def src_dir(plugin):
     return os.path.join('output', plugin, 'scripts', 'source')
@@ -95,7 +100,9 @@ def _add_state(src, marker=MARKER):
     return re.sub(r'(ScriptName[^\n]*\n(?:\{[^}]*\}\n)?)', r'\1' + decl, src, count=1)
 
 
-# --- Quest scripts ---------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Quest scripts
+# ---------------------------------------------------------------------------
 
 def _conditional_props(src):
     """The script's Conditional properties — its actual state machine.
@@ -156,7 +163,9 @@ def instrument_quest_fragments(path, log):
     return True
 
 
-# --- Actor / object scripts ------------------------------------------------
+# ---------------------------------------------------------------------------
+# Actor / object scripts
+# ---------------------------------------------------------------------------
 
 def _actor_block(log, tag):
     """Actor runtime state — the inputs that decide whether Say() can play.
@@ -289,56 +298,52 @@ def instrument_object(path, log, tag):
     return True
 
 
-# --- Say() call sites ------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Say() call sites
+# ---------------------------------------------------------------------------
 
-# `(x as Actor).Say(Topic)` / `x.Say(Topic)` as emitted by script_convert.
+#: `(x as Actor).Say(Topic)` / `x.Say(Topic)` as emitted by script_convert.
 _SAY_RE = re.compile(
     r'^(?P<indent>\s*)(?P<call>\(?(?P<obj>[\w.]+)(?: as Actor\))?'
     r'\.Say\((?P<topic>\w+)[^)]*\))\s*$', re.M)
 
 
+def _say_probe(m, log, tag, n):
+    """Trace lines before Say call `m` (the `n`th in its script): the speaker's 3D, base, race, death, dialogue state.
+
+    Base and race are what an INFO's GetIsID / GetIsPlayableRace compare; a None is a dead gate. Each
+    call site's variables are numbered, so two calls in one function do not redeclare them.
+    """
+    obj, topic, ind = m.group('obj'), m.group('topic'), m.group('indent')
+    sa, sb = f'_sa{n}', f'_sb{n}'
+    return (f'{ind}Actor {sa} = {obj} as Actor\n'
+            f'{ind}ActorBase {sb} = None\n'
+            f'{ind}If {sa}\n'
+            f'{ind}  {sb} = {sa}.GetActorBase()\n'
+            f'{ind}EndIf\n'
+            f'{ind}Debug.TraceUser("{log}", "SAY {tag} {topic}'
+            f' spk={obj} 3d=" + (({obj} as ObjectReference).Is3DLoaded())'
+            f' + " base=" + {sb} + " race=" + {sb}.GetRace()'
+            f' + " dead=" + {sa}.IsDead()'
+            f' + " indlg=" + {sa}.IsInDialogueWithPlayer())\n')
+
+
 def instrument_say_calls(path, log, tag):
     """Log every Say() with its topic and whether the speaker was loaded.
 
-    This is the probe that distinguishes the two ways a line goes missing:
-    the call never happened (no SAY line at all) versus the call happened but
-    the engine selected no INFO (SAY line present, no matching FRAG line).
-
-    Deliberately NOT marker-guarded: this runs as part of the same pass that
-    adds the tick probes, so the marker is normally already present. Its own
-    idempotence comes from the SAY-trace check below.
+    SAY with no matching FRAG line means the call ran but the engine selected no INFO; no SAY line
+    means the call site was never reached. Not marker-guarded (it runs in the same pass as the tick
+    probes); idempotent through the SAY-trace check.
     """
     src = open(path, encoding='utf-8').read()
     if f'"SAY {tag} ' in src:
         return False
-
     hits = []
 
     def repl(m):
-        obj = m.group('obj')
-        topic = m.group('topic')
-        hits.append(topic)
-        ind = m.group('indent')
-        # Dump the SPEAKER's runtime identity alongside the call. The injected
-        # INFO gates are evaluated against these exact values, so a gate that
-        # cannot pass is visible here rather than guessed at:
-        #   base -> what GetIsID(base) compares against
-        #   race -> what GetIsPlayableRace reads
-        # A None in either is a dead gate. (Voice type has no Papyrus
-        # accessor — GetVoiceType does not exist on Actor or ActorBase — so
-        # GetIsVoiceType has to be inferred from the actor's VTCK in the ESM.)
-        probe = (
-            f'{ind}Actor _sa = {obj} as Actor\n'
-            f'{ind}ActorBase _sb = None\n'
-            f'{ind}If _sa\n'
-            f'{ind}  _sb = _sa.GetActorBase()\n'
-            f'{ind}EndIf\n'
-            f'{ind}Debug.TraceUser("{log}", "SAY {tag} {topic}'
-            f' spk={obj} 3d=" + (({obj} as ObjectReference).Is3DLoaded())'
-            f' + " base=" + _sb + " race=" + _sb.GetRace()'
-            f' + " dead=" + _sa.IsDead()'
-            f' + " indlg=" + _sa.IsInDialogueWithPlayer())\n')
-        return probe + m.group(0)
+        """The probe, then the original call."""
+        hits.append(m.group('topic'))
+        return _say_probe(m, log, tag, len(hits)) + m.group(0)
 
     new = _SAY_RE.sub(repl, src)
     if not hits:
@@ -383,7 +388,9 @@ def instrument_place_calls(path, log, tag):
     return True
 
 
-# --- INFO fragments --------------------------------------------------------
+# ---------------------------------------------------------------------------
+# INFO fragments
+# ---------------------------------------------------------------------------
 
 def instrument_fragment(path, log, fid):
     """Log an INFO's End fragment — proof the line actually PLAYED.
@@ -425,7 +432,9 @@ def instrument_all_fragments(path, log, tag):
     return True
 
 
-# --- Discovery -------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Discovery
+# ---------------------------------------------------------------------------
 
 def quest_scripts(plugin, quest_edid):
     """(quest script, QF fragment script) stems for a quest, if present.
@@ -573,19 +582,26 @@ def quest_info_fragments(plugin, quest_edid, esm_path=None):
     return stems
 
 
-# --- Compile ---------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Compile
+# ---------------------------------------------------------------------------
 
-def find_headers():
-    p = (r'C:\Program Files (x86)\Steam\steamapps\common'
-         r'\Skyrim Special Edition\Data\Source\Scripts')
-    return p if os.path.isdir(p) else ''
+def find_headers() -> list:
+    """The vanilla and SKSE header directories by the pipeline's own lookups; [] without vanilla's."""
+    try:
+        vanilla = find_skyrim_headers()
+    except FileNotFoundError:
+        return []
+    return [vanilla] + [d for d in (find_skse_headers(),) if d]
 
 
 def compile_one(plugin, stem, headers):
+    """Compiles one instrumented script against `headers` and the plugin's own sources; whether it built."""
     exe = os.path.join('external', 'papyrus-compiler', 'papyrus.exe')
     cmd = [exe, 'compile', '-nocache',
-           '-i', os.path.join(src_dir(plugin), stem + '.psc'),
-           '-o', out_dir(plugin), '-h', headers, '-h', src_dir(plugin)]
+           '-i', os.path.join(src_dir(plugin), stem + '.psc'), '-o', out_dir(plugin)]
+    for folder in headers + [src_dir(plugin)]:
+        cmd += ['-h', folder]
     r = subprocess.run(windows_cmd(cmd), capture_output=True, text=True)
     out = r.stdout + r.stderr
     ok = r.returncode == 0 and 'error' not in out.lower()

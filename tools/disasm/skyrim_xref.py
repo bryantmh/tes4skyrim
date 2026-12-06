@@ -11,7 +11,7 @@ decodes only a few thousand instructions out of ~5.7 million).
 Read-only interoperability analysis: never patches or redistributes anything.
 
 Usage:
-    # who references these RVAs (data addresses)?
+    # who references these RVAs (data addresses, or functions via call/jmp)?
     python tools/disasm/skyrim_xref.py --exe <exe> --xref 0x1e64fc8 0x1e64fe0
 
     # find a Setting object by INI name, print its default value
@@ -40,9 +40,16 @@ except ImportError:
     sys.exit('pefile required: pip install pefile')
 try:
     from capstone import Cs, CS_ARCH_X86, CS_MODE_64
-    from capstone.x86 import X86_OP_MEM, X86_REG_RIP
+    from capstone.x86 import X86_OP_IMM, X86_OP_MEM, X86_REG_RIP
 except ImportError:
     sys.exit('capstone required: pip install capstone')
+
+# ---------------------------------------------------------------------------
+# Image and instruction index
+# ---------------------------------------------------------------------------
+
+#: Direct branches whose immediate target is indexed, so a function's callers can be listed.
+BRANCHES = frozenset(('call', 'jmp'))
 
 
 class Image:
@@ -94,13 +101,21 @@ class Image:
         raise RuntimeError('no .text')
 
 
+def operand_targets(insn):
+    """Absolute addresses an instruction references: RIP-relative operands and branch targets."""
+    for op in insn.operands:
+        if op.type == X86_OP_MEM and op.mem.base == X86_REG_RIP:
+            yield insn.address + insn.size + op.mem.disp
+        elif op.type == X86_OP_IMM and insn.mnemonic in BRANCHES:
+            yield op.imm
+
+
 def build_index(img, cache_dir):
     """Disassemble .text with resync, return {target_rva: [(rva, mnem, ops)]}
-    for every RIP-relative memory operand. Direct call and jump targets are
-    immediates, not memory operands, so a function's callers are NOT indexed."""
+    for every RIP-relative memory operand and every direct call/jmp target."""
     tva, tve, tpr = img.text()
     size = tve - tva
-    key = '%s-%d-%x' % (os.path.basename(img.path),
+    key = 'v2-%s-%d-%x' % (os.path.basename(img.path),
                         os.path.getsize(img.path), size)
     cache = os.path.join(cache_dir, 'xref-%s.pkl' % key)
     if os.path.exists(cache):
@@ -119,11 +134,9 @@ def build_index(img, cache_dir):
         for insn in md.disasm(tdata[pos:], base_va + pos):
             progressed = True
             count += 1
-            for op in insn.operands:
-                if op.type == X86_OP_MEM and op.mem.base == X86_REG_RIP:
-                    tgt = insn.address + insn.size + op.mem.disp - img.base
-                    xrefs.setdefault(tgt, []).append(
-                        (insn.address - img.base, insn.mnemonic, insn.op_str))
+            for tgt in operand_targets(insn):
+                xrefs.setdefault(tgt - img.base, []).append(
+                    (insn.address - img.base, insn.mnemonic, insn.op_str))
             pos = insn.address + insn.size - base_va
         if not progressed:
             pos += 1

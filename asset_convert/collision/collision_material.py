@@ -1,10 +1,14 @@
-"""Oblivion havok material enums -> Skyrim CRC material values.
+"""Oblivion and Fallout havok material enums -> Skyrim CRC material values.
 
-Split out of collision.py.  Oblivion stores a material as a small enum index;
-Skyrim stores a CRC of the material's name.  Values <= 31 are Oblivion
-indices and anything larger is already a Skyrim CRC, which makes the
-conversion idempotent -- safe to call on a partially converted tree.
+Split out of collision.py.  Oblivion and FO3/FNV store a material as a small
+enum index; Skyrim stores a CRC of the material's name.  A source index (TES4
+<= 31, Fallout < 128) is converted and anything larger is already a Skyrim
+CRC, which makes the conversion idempotent -- safe to call on a partially
+converted tree.
+See: docs/commentary/asset_convert_falloutnv.md#materials--128-values-32-bases
 """
+
+from asset_convert.collision.collision_falloutnv import is_fallout_source
 
 OB_TO_SK_MATERIAL = {
     0:  3741512247,  # Stone            → SKY_HAV_MAT_STONE
@@ -41,6 +45,48 @@ OB_TO_SK_MATERIAL = {
     31: 2974920155,  # Rubber           → SKY_HAV_MAT_ORGANIC
 }
 
+#: Skyrim plain material -> its stairs variant: TES4's paired enums (i, i + 15), and broken stone.
+STAIRS_OF = {**{OB_TO_SK_MATERIAL[i]: OB_TO_SK_MATERIAL[i + 15] for i in range(15)}, 131151687: 2892392795}
+
+#: SKY_HAV_MAT_STAIRS_STONE, the stairs variant of a plain material with no stairs pair.
+_STAIRS_STONE = 899511101
+
+#: FO3/FNV plain materials 14-31 (nif.xml Fallout3HavokMaterial); 0-13 mean what TES4's do.
+_FO_PLAIN = {
+    14: 3589100606,  # Bottlecap        → SKY_HAV_MAT_MATERIAL_COIN
+    15: 1288358971,  # Elevator         → SKY_HAV_MAT_SOLID_METAL
+    16: 1288358971,  # Hollow Metal     → SKY_HAV_MAT_SOLID_METAL
+    17: 1288358971,  # Sheet Metal      → SKY_HAV_MAT_SOLID_METAL
+    18: 2168343821,  # Sand             → SKY_HAV_MAT_SAND
+    19: 131151687,   # Broken Concrete  → SKY_HAV_MAT_BROKEN_STONE
+    20: 2229413539,  # Vehicle Body     → SKY_HAV_MAT_HEAVY_METAL
+    21: 1288358971,  # Vehicle Solid    → SKY_HAV_MAT_SOLID_METAL
+    22: 1288358971,  # Vehicle Hollow   → SKY_HAV_MAT_SOLID_METAL
+    23: 732141076,   # Barrel           → SKY_HAV_MAT_BARREL
+    24: 493553910,   # Bottle           → SKY_HAV_MAT_BOTTLE
+    25: 1288358971,  # Soda Can         → SKY_HAV_MAT_SOLID_METAL
+    26: 1288358971,  # Pistol           → SKY_HAV_MAT_SOLID_METAL
+    27: 1288358971,  # Rifle            → SKY_HAV_MAT_SOLID_METAL
+    28: 1288358971,  # Shopping Cart    → SKY_HAV_MAT_SOLID_METAL
+    29: 1288358971,  # Lunchbox         → SKY_HAV_MAT_SOLID_METAL
+    30: 2974920155,  # Baby Rattle      → SKY_HAV_MAT_ORGANIC
+    31: 2974920155,  # Rubber Ball      → SKY_HAV_MAT_ORGANIC
+}
+
+
+def skyrim_material(value: int) -> int:
+    """The Skyrim CRC of a source material value; a value already a CRC is returned as is.
+
+    FO3/FNV: the low five bits name the material, +32 marks a platform, +64 stairs.
+    See: docs/commentary/asset_convert_falloutnv.md#materials--128-values-32-bases
+    """
+    if is_fallout_source() and 0 <= value < 128:
+        plain = _FO_PLAIN.get(value & 31) or OB_TO_SK_MATERIAL[value & 31]
+        return STAIRS_OF.get(plain, _STAIRS_STONE) if value & 64 else plain
+    if 0 <= value <= 31:
+        return OB_TO_SK_MATERIAL[value]
+    return value
+
 
 def set_havok_material(hm, value):
     """Write `value` raw into every material item of a HavokMaterial.
@@ -61,9 +107,9 @@ def get_havok_material(hm):
 
 
 def convert_materials(shape, _seen=None):
-    """Recursively map Oblivion material enums to Skyrim CRC values.
+    """Recursively map Oblivion / Fallout material enums to Skyrim CRC values.
 
-    Idempotent: a value over 31 is already a CRC and is left alone.
+    Idempotent: a value that is already a CRC is left alone.
     See: docs/commentary/asset_convert_collision.md#havok-material-crc
     """
     if shape is None:
@@ -76,9 +122,7 @@ def convert_materials(shape, _seen=None):
 
     hm = getattr(shape, 'material', None)
     if hm is not None and hasattr(hm, '_items'):
-        cur = get_havok_material(hm)
-        if 0 <= cur <= 31:
-            set_havok_material(hm, OB_TO_SK_MATERIAL.get(cur, 3741512247))
+        set_havok_material(hm, skyrim_material(get_havok_material(hm)))
 
     for attr in ('shape',):
         convert_materials(getattr(shape, attr, None), _seen)

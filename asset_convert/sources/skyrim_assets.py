@@ -27,8 +27,7 @@ from pathlib import Path
 from asset_convert import paths
 from source_paths import data_folder, find_game_path, load_config
 
-_REPO = paths.REPO
-_CACHE_DIR = _REPO / 'export' / 'skyrim_assets'
+_CACHE_DIR = paths.EXPORT / 'skyrim_assets'
 
 _skyrim_data_override = None
 _skyrim_data_cached = False

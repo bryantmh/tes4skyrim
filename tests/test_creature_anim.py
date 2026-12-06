@@ -2071,3 +2071,47 @@ def test_path_interpolator_without_follow_keeps_rotation():
     trans, rots = _sample_path(_path_interp([(0, 0, 0), (10, 0, 0)], [(10, 0, 0), (10, 0, 0)], 0x10 | 0x2),
                                np.linspace(0.0, 4.0, 5))
     assert rots is None and trans[0] == pytest.approx([0, 0, 0]) and trans[-1] == pytest.approx([10, 0, 0])
+
+
+def test_a_creature_shot_clip_ends_the_attack_for_the_next_press():
+    """The shot clip raises TES4GunAttackEnd at its end: FalloutRuntime releases a held press only on it, so
+    without it a creature fired once and never again (fo3 m11_16, Liberty Prime).
+
+    See: docs/commentary/asset_convert_falloutnv.md#creature-guns
+    """
+    from asset_convert.havok.behavior_gun_falloutnv import build_gun
+    from asset_convert.havok.behavior_nodes import GraphBuilder
+    from asset_convert.havok.gun_vocabulary_falloutnv import GUN_CLASS_VAR, GUN_FIRE_EVENTS
+    gb = GraphBuilder(['returnToDefault', 'attackStop', *GUN_FIRE_EVENTS], [(GUN_CLASS_VAR, 'INT32', 0)])
+    attack_ml = gb.add('hkbModifierList')
+    states, _wild = build_gun(gb, {'gun': {'1hp': 'x/1hpattackright.kf'}}, {}, attack_ml, 7)
+    xml = gb.render(states[0])
+    arrays = xml.split('hkbClipTriggerArray')[1:]
+    assert arrays and all(f'<hkparam name="id">{gb.eid["TES4GunAttackEnd"]}</hkparam>' in a for a in arrays)
+
+
+def test_a_fallout_gun_attack_is_a_shot_clip_not_a_melee_swing(tmp_path):
+    """`1hpattack*` / `specialanims/2hlattack*` leave the melee set; each class keeps its attackright clip; the
+    first class's equip pair is the gun draw.
+
+    See: docs/commentary/asset_convert_falloutnv.md#creature-guns
+    """
+    from asset_convert.havok.behavior_clips import state_defs
+    from asset_convert.havok.hkx_behavior_falloutnv import claim_gun_clips
+    for rel in ('1hpattackright.kf', '1hpattackrightdown.kf', 'h2hattackleft_chop.kf',
+                os.path.join('specialanims', '2hlattackright.kf'), os.path.join('specialanims', '1hpequip.kf'),
+                os.path.join('specialanims', '1hpunequip.kf')):
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_bytes(b'')
+    kfs = {'1hpattackright': str(tmp_path / '1hpattackright.kf'),
+           '1hpattackrightdown': str(tmp_path / '1hpattackrightdown.kf'),
+           'h2hattackleft_chop': str(tmp_path / 'h2hattackleft_chop.kf')}
+    used = set()
+    guns, equip = claim_gun_clips(str(tmp_path), kfs, used)
+    assert guns == {'1hp': kfs['1hpattackright'], '2hl': str(tmp_path / 'specialanims' / '2hlattackright.kf')}
+    assert equip == (str(tmp_path / 'specialanims' / '1hpequip.kf'), str(tmp_path / 'specialanims' / '1hpunequip.kf'))
+    assert {'1hpattackright', '1hpattackrightdown', '2hlattackright', '1hpequip'} <= used
+    assert 'h2hattackleft_chop' not in used
+    clips = {'idle': None, 'locomotion': {}, 'single': {}, 'attacks': [], 'equip': {}, 'swim': {}, 'block': {},
+             'cast': {}, 'bow': None, 'combat_idle': None, 'gun': guns}
+    assert [d[0] for d in state_defs(clips)] == ['Gun_1hp', 'Gun_2hl']

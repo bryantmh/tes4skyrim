@@ -159,13 +159,17 @@ def test_a_door_refrs_xndp_is_re_aimed_in_place():
 
 def test_each_piece_goes_back_to_the_record_it_lies_over():
     """Components vote by their triangles' nearest old record."""
-    assert records_of([0, 0, 1, 1], 2, [1, 1, 0, 0], 2) == [1, 0]
+    assert records_of([0, 0, 1, 1], 2, [1, 1, 0, 0]) == ([1, 0], [{1}, {0}])
 
 
-def test_a_merge_or_extra_piece_is_refused():
-    """Two components over one record, or one over two, cannot keep the FormIDs."""
-    assert records_of([0, 0, 1, 1], 2, [0, 0, 0, 0], 2) is None
-    assert records_of([0, 0, 0, 0], 1, [0, 0, 1, 1], 2) is None
+def test_a_merge_keeps_the_record_it_mostly_covers():
+    """One component over two records keeps the larger one; the other is deleted (a pin joining a split cell)."""
+    assert records_of([0, 0, 0, 0, 0], 1, [0, 0, 1, 1, 1]) == ([1], [{0, 1}])
+
+
+def test_one_record_cut_in_two_is_refused():
+    """Two components over one record would need a new FormID."""
+    assert records_of([0, 0, 1, 1], 2, [0, 0, 0, 0]) is None
 
 
 # ---------------------------------------------------------------------------

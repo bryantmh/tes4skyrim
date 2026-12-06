@@ -118,6 +118,23 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 | fo3 r72-r75 (12-05) | mq05_taft_start | 0, 0, -, **1** | CASES: Li escorts the player at 80 (MQ05Stage80LiEscortPlayerToTunnel), so the case follows her and uses each door after her; her last line's choices hold the talk -> "Let's get moving. Follow me." HARNESS (r73, a 30-minute hang): `approach` of a trigger whose force greet opened a conversation with "someone else" pressed Goodbye forever against a line's choices -> the walk's own conversation ends the step; otherwise Goodbye is retried kHeldTicks and fails (test_runner.cpp `Approached`). taft_start PASS (85) |
 | fo3 r76-r80 (12-05) | mq05_garza, mq05_citadel | 0, 0, 0, 0, **2** | CASES: a walk through Garza's wall phantom stalls in debris at x 9120 -> the player is placed in the wall; the greeting offers the lines' PROMPTS ("Why would we stop now?"), not the topic names. Theory DROPPED (one round, measured wrong): Li's first Garza talk ended in her GOODBYE "The Citadel is our only chance now" -- read as GarzaScript's `DoctorLiRef.EvaluatePackage` restarting her force greet; a polyfill deferral was built and reverted after console `evp` on her open conversation changed nothing. Real cause: the case's second `player.moveto MQ05GarzaMark` landed at the Goodbye's tick and took the player out of the talk -> the player stays in the wall. **MQ05 COMPLETE (200, MQ06 5)**: temp/fo3_mq/shots/r80_mq05_200.png |
 | fo3 r81-r85 (12-05) | MQ05 regression on the final build (mq05_rivet_city ..) | 3; 0; 3; 0; 11 | CASE (r81): Zimmer's MS08GreetPlayer now triggers within its PLD2 radius (1000) and his pitch opened in the lab after Dad's talk, holding the next case's `bye`; in r82 he was busy bugging the scientists instead (a race), so the case leaves the lab at once after 20. r83, r84: GAME HUNG at the Project Purity load (open item below); r85 from mq05_all_clear: all_clear .. garza PASS (11 cases: pumps, fuses, fuse box, mainframe, intercom, intake, Autumn, Taft, Garza), then GAME HUNG at the Citadel load. With r80, every MQ05 case has passed on the final build; the Wasteland-load hang is open |
+| fo3 h1 (12-05) | mq05_all_clear onward, heap watch (instance 3) | 1 | HANG CAUSE found (open item below, now fixed): the 2 GB default heap went 140 MB -> 2,027 MB within 20 s of loading the save; Fallout3.esm read whole six times. Stop mq05_where_to: Dad gave only hellos, no conversation (heap at 99%; not seen again) |
+| fo3 m6_1..m6_9 (12-05) | MQ06 drafts (mq06_citadel ..) | 0-1 | CASE: mq05_citadel moved the player out of Taft Tunnel without Li, so her Citadel arrival (LiEnd) never began -> the case moves her along (the Fallout follower rule) and uses the exit; a walk to the thin Citadel trigger stopped 93 short -> walk past it. CONVERSION x3 (below): Elder Lyons's talk with Li played only its first line (a conversation package with scripts was never a scene), started before the player arrived (PLD2 unread), and Li walked off mid-talk (listener not held) |
+
+| fo3 m8_1..m8_9 (12-05) | mq08_geck, Fawkes route (the chamber route died of Fatal Rad Poison, m9_1) | 0 | m8_1: harness default `--timeout` 60 s. CASE: the player meets Fawkes at his MQ08FawkesWaitsOutsideofCell marker 00046928 (m8_3: from where he stood at 20 he walked 1,800 away). OPEN x3 below: the force greet misses a player already inside its trigger; Fawkes's escort stalls; the G.E.C.K. platform mesh ships without its animation |
+| fo3 m8_10..m8_15 (12-06) | mq08_geck (pedestal + material meshes rebuilt) | 0, then **2** | Size theory dropped (open item 2). m8_14 from the checkpoint, untouched: force greet (Escort 1), the whole escort to the chamber door (Escort 3, "Okay. You stay here."), Fawkes fetched the G.E.C.K. off the rebuilt pedestal and walked back to MQ08FawkesStops (Escort 5); stop at 20 -- CASE: the hand-over "As promised, here's the G.E.C.K." is his GREETING (no package force-greets it) -> `talk MQ08FawkesRef` at Escort 5. m8_15 from a save there: hand-over (30), capture scene, MQ09 1 PASS |
+| fo3 m9_2 (12-06) | mq08_geck onward | 0 | Escort stalled at the top of the west hall stair (VHallSmStairsR01, Fawkes at -4060 -544 z 8255, path "following" to a point 50 ahead). HARNESS: `follow`'s StepBack put the player 214 back down his trail, and the very next look pulled the player back in to the "closer" spot 60 from his centre (inside his 42-radius body, at the stair lip, sliding to 81) -- every 3 s, so he stood waiting for the player to clear his way. Measured on the kept game: player put 150 behind him -> he walks on at once. FIX (test_runner.cpp): a StepBack holds the player like a StepAside, the hold reaching kHoldLead x slack + kStepBack |
+| fo3 m9_3..m9_5 (12-06) | mq08_geck onward | 0, 0, **4** | m9_3/m9_4: still stalls (west hall, -3031 -1902): the escort leads ~130 ahead of the player and walks on within ~300 / waits past ~600 (kept game: player put 300 behind -> he walks 425), but a player put at his heels (TES4 follow: slack 60, behind 1) made him turn back onto them and stand for good (`evp` frees him). HARNESS: `follow <npc> <distance>` (test_runner.cpp, tes4_cases.py); the case trails Fawkes at 250. m9_5: 🟢 **MQ08 COMPLETE** (escort, fetch, hand-over, capture), mq09_holding_cell, mq09_gear PASS. Stop mq09_eden: CASE, the holding-cell door (0001E1DB, unlocked, closed) stood between the player's walk and the next door -> opened first |
+| fo3 m9_6..m9_8 (12-06) | mq09_eden | 0 | CASE x2: the walk to RavenRockDoor03ato02aREF strayed to a lower floor (approach gave up) -> moved to each door (Fallout rule); `approach` stopped outside Eden's 130 x 78 force-greet trigger -> moved into it. Then no "face to face at last": CONVERSION, Eden is a talking activator and `MQ09EdenRef.StartConversation Player` cast him `as Actor` (None) -> the player activates the TACT (script_convert.md#a-talking-activator-starts-a-conversation; FO3 3 sites, FNV 5) |
+| fo3 m9_9 (12-06) | mq09_eden onward, TACT build (FO3 scripts 15,741 / 15,741) | **3** | 🟢 "Ah, face to face at last." and the whole Eden talk (40), vial (50), escape (60): **MQ09 COMPLETE**. Stop mq11_war_room: CASE (draft) -- the planning talk needs StartConv2 from Lyons's own talk with the player |
+| fo3 m11_1..m11_3 (12-06) | mq11_war_room, mq11_prime | 0, 0, **1** | CONVERSION: Lyons never force-greeted after the lab argument: `ElderLyonsRef.GetCurrentAIProcedure != 4` was an inert read folded to `false` -> procedure 4 (Dialogue) is "in a scene or in dialogue with the player" (script_convert.md#the-dialogue-procedure; FO3 7 sites, Oblivion 3). CASE: "So, you're back." -> "Well, sort of ..." -> "The Enclave took ..." -> "Eden wanted me ..." -> "I have it here. Take it." (StartConv2). 🟢 mq11_war_room PASS ("Then it's decided", Sarah's briefing, 25). Stop mq11_prime at 30: Prime stood at the first gate, the player still in the Citadel (MQ11PrimeGuardSelfWhenPCisAway) -> CASE: the player goes out to him. Also: the procedure test's new `ElderLyonsREF` property is filled only by an import ("GetCurrentScene() on a None object") -> FO3 re-imported |
+| fo3 m11_4, m11_5 (12-06) | mq11_prime, import with the procedure properties (esm_diff: 5 records changed, 0 added / removed) | 0, 0 | The player out with Prime: he marches (the trail follows him through the first gates), then m11_4 GAME EXITED with no crash log and m11_5 (cdb attached) GAME HUNG. Dump temp/crash/hang_m11_5.*: heap only 34% used (heap_watch), thread 22 spinning inside the allocator (0xcd219e, best-fit walk `rdx = [rdx+0x18]`) under its lock, threads 24/25/186 waiting on it; the free block 0x2073985b190 links to ITSELF = freed twice. It held a NiBlendFloatInterpolator item array (56 NiFloatInterpolators); one of those interpolators belongs to a `BSLightingShaderPropertyFloatController` whose target is the BSValueNode `AddOnNode20027`. CONVERSION: `effects/fxartillerystrike01.nif` (the Enclave artillery shell) shipped two Lighting float controllers for its Effect-shaded `TailFlame` (`TailFlame:0` suffix entries never re-stamped) plus duplicate entries, and its second add-on node lost its `@#0` suffix. FIX: asset_convert_nif.md#geometry-suffix-entries, tes4_export_falloutnv.md#addon-nodes |
+| fo3 m11_8 (12-06) | mq11_prime, DEST + UseWeaponCreature + DamageObject build (esm_diff: 0 added / removed; DEST on ACTI 32, MSTT 14, NPC_ 26, PROJ 12; 5 PACKs) | 0 | Prime marched ~3,000 further than m11_7, then stood at (42223, -43350) on MQ11PrimeToGatePKG02bus01 (GetIsCurrentPackage 1; host alias TES4Target1121 = AttackBus01Marker, inside its 1500 radius; procedure reads -1 even while he walks). Bus 01 intact. CAUSE (conversion), measured on the kept game: Prime never shoots. Console StartCombat (player or a soldier): no weapon out; `sae attackStart_TES4_1hpattackright`: no shot. His graph builds the laser clip `1hpattackright` as a MELEE swing (weaponSwing / preHitFrame / HitFrame, reach 32); only a `_draw/_drawn/_release` throw (his bomb) gets the bow path's `arrowRelease`, the trigger FalloutRuntime fires a gun on. Census of FO3 creature graphs: eyebot, mistergutsy, protectron, robobrain, sentrybot, sentryturret, minisentryturret, libertyprime: HitFrame only, no shot. `SetStage MQ11LD 21` by console: he walks on to bus 02's Use Weapon spot and stands again. Converted, the laser at the DestroyTrig is what destroys the vertibird (FO3's projectile in the trigger, or its damage on the DEST bus) |
+| fo3 m11_9, m11_10 (12-06) | mq11_autumn, mq11_purifier from STAND-IN checkpoints (console `SetStage MQ11 40` for Prime's march; then Sarah moved to the player) | 1, 0 | 🟢 mq11_autumn PASS ("You again." .. "I'm going to enjoy killing you." -> 50, Autumn dead). The purifier case cannot be judged without the real march: Sarah marches to Purity with Prime, and `approach` places the player by her editor location (the Citadel A Ring). Seen on the way: Sarah shoots the Tesla goons dead (NPC guns fire) |
+| fo3 m11_11..m11_13 (12-06) | mq11_prime on creature-gun builds (14 FO3 creature graphs rebuilt; UseWeapon command pool +40 PACK +1 QUST, 0 FormIDs moved; Weapon input) | 0 | 🟢 GRAPH HALF CONFIRMED: with the laser equipped by console, `sae TES4GunFire` fired a round (`fire: ... fired`). Prime still stops at MQ11LD 20 with nothing equipped. MEASURED: UseWeaponCreature's Weapon default is object type 18 = "Weapons: None" (the laser was off 46 s after a console equip, "holds no gun") -> Weapon input = PTDT weapon; still no draw. graph_trace on the bus package: ActionIdle only, 1,448 frames = the tree sits in its Wait, i.e. the UseWeapon step ends at once. A race UNES theory (every armed vanilla race EitherHand/BothHands, ours RightHand) changed nothing measurable -> reverted. 🟢 Console `SetStage MQ11LD 21`: Prime walked through MQ11Partybus01/02DestroyTrig, `do 1000` destroyed both buses (destruction stage 4, OnDestructionStageChange -> 22): DEST port + DamageObject confirmed in game |
+| fo3 m11_14, m11_15 (12-06) | mq11_prime, creature gun draw (`Gun` equip stance for hand type 13) + gun attack IDLE leaf (`GetEquippedItemType == 12` -> TES4GunFire) | 0 | USER (12-06): guns are a LegacyRuntime feature creatures had no support for. Creature equip dispatch knew hand types 0-8 only, so a gun's 13 had no draw. 🟢 With the draw built, a console-equipped laser now STAYS equipped and drawn in combat (weapon out 2; before it came off within 50 s). Still no attack: graph_trace on the bus package and in combat shows ActionIdle only, and an armed protectron (hand laser + cells by console) refuses combat while unarmed it punches. Still open: why the AI never attempts the attack with a gun drawn, and why the package/AI never equips the gun by itself. A probe hang (bridge `GetIsID` scan over FF00xxxx refs, thread 21 in SkyrimSE+0xcc9123) was mine, not the conversion's |
+| fo3 m11_16..m11_20 (12-06) | mq11_prime, race VNAM = the gun's anim type (bit 9), then scratch A/Bs | 0 | 🟢 VNAM: Prime now equips the laser himself and fires in combat (one round, then `ActionRightAttack` refused forever). March stalls on the Key Bridge river bank (3 of 3, old VNAM too: not the race); disabling two boulders + `resetai` freed him. Rock collision = source (bhkRigidBodyT offset baked in). At the bus the tree sat in its first Travel, no UseWeapon exec state (read live, temp/fo3_mq/nav/exec_state.py): the template's trigger gate (below). My bridge hook on the UseWeapon tick (0x48a250) killed the m11_19 game |
+| fo3 m11_21..m11_28 (12-06) | trigger-gate import (96 PACKs, 0 FormIDs moved), shot-clip attack end (14 creature graphs), harness follow fixes | 0 | CASE: the march starts only when Vargas (script runs only loaded) sets MQ11.LDSequenceStart near Prime -> the player trails Vargas until `MQ01VargasREF.MQ11VargasTravel == 1`, then goes to Prime. HARNESS (test_runner.cpp StepBack): a follow step-back is at least the case's follow distance, and with no trail it backs off along the player's line: the player had been put 150-190 from Prime, inside his 164 pathing radius (the rock "stalls" of m11_16..25), m11_27 marched to bus 01 with the player 860 back. 🟢 UseWeapon now draws and fires (3 rounds = the authored 3 bursts, one press each; they missed, fired on arrival), then sits in state 5. FO3 aims bus 01 at `MQ11Partybus01DestroyTrig`, a box BETWEEN Prime and the bus: Skyrim's UseWeapon needs a clear shot at a solid target (0x6ed080: aim point, turn, line-of-fire check) and never fires at a box. With the bus as target (scratch), one console `sae TES4GunFire` destroyed it (DEST 750 < laser 1000): MQ11LD 21 |
 
 ## Conversion fixes (this worklog's)
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the
@@ -275,8 +292,92 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 - **A Dialogue package's PLD2 is its trigger location** (own)
   ([tes5_import_package.md](../commentary/tes5_import_package.md#placed-player-conversation)). FO3 96 PACKs change.
   NOT separately proven in game: Li's MQ05 greeting also needed the player in her sight (r70).
+- **Every plugin ships `<plugin>.ini` putting it on `[Archive] sEsmToLoadInMemoryList`** (own): a thread's
+  `TESFile::Duplicate` of any other plugin read the whole file into the 2 GB default heap, six times for
+  Fallout3.esm, which deadlocked cell loads ([pipeline](../commentary/tes5_import_pipeline.md#plugin-ini-in-memory)).
+  Heap in Riverwood: Fallout3.esm 1,750 -> 704 MB; Oblivion.esm's opening went to 1,926 MB without it. Every
+  plugin gets the file on its next import (only Fallout3.esm rebuilt so far).
+- **Conversation scenes: package scripts, trigger place, held listener** (own, [dialogue](../commentary/tes5_import_dialogue.md#conversation-package-scripts)):
+  a conversation package with scripts is now a scene whose `TES4_SF__` fragment runs the package's OnBegin /
+  OnEnd (FO3: 6 more scenes, 42 planned; MQ06ElderTalktoLi, MS06 Hamlin x2, MS08 Harkness/Zimmer, MS11
+  Burke/Tenpenny, Charon); a PLD2 place makes phase 0 wait for the player (3 scenes: CG02 guard, CG03 Dad/Jonas,
+  CG04 guards); an actor listener holds position through the lines (34 + 6 scenes). 0 FormIDs moved. Confirmed
+  fo3 m6_12 (Lyons's whole talk with Li, MQ06 10).
+
+- **Door swing kept on FO3 doors / pedestals** (own): `strip_spinning_doors` runs only on a door Morrowind content
+  places ([nif](../commentary/asset_convert_nif.md#a-door-turns-about-its-edge)). FO3 2 meshes (G.E.C.K. pedestal,
+  Burger Boy arm). Confirmed fo3 m8_14 (Fawkes takes the G.E.C.K.).
+- **FO3/FNV collision materials** (own): their own 32-base enum (+32 platform, +64 stairs) and sub-shapes on the
+  packed data ([falloutnv](../commentary/asset_convert_falloutnv.md#materials--128-values-32-bases)). Census FO3
+  dungeons 1,451 of 3,051 meshes, FNV 1,320 of 2,780; only the Vault 87 stair rebuilt so far.
+- **A talking activator's StartConversation** (own): the player activates it
+  ([script_convert](../commentary/script_convert.md#a-talking-activator-starts-a-conversation)). FO3 3, FNV 5.
+  Confirmed fo3 m9_9 (Eden).
+- **`GetCurrentAIProcedure == 4`** (own): "in a scene or in dialogue with the player"
+  ([script_convert](../commentary/script_convert.md#the-dialogue-procedure)). FO3 7, Oblivion 3. Confirmed fo3 m11_2.
+- **Suffix shader entries re-stamped; add-on node suffixes kept** (own)
+  ([nif](../commentary/asset_convert_nif.md#geometry-suffix-entries),
+  [addon nodes](../commentary/tes4_export_falloutnv.md#addon-nodes)): Lighting controllers on Effect shaders corrupted
+  the heap in MQ11. FO3 14 meshes rebuilt (artillery shell, Purity fog, MQ11 vertibirds, radio tower ...).
+- **FO3/FNV Use Weapon packages** (own): Skyrim's UseWeapon, PKW3 / PTD2 exported
+  ([package](../commentary/tes5_import_package.md#fallout-use-weapon)). FO3 56 PACKs, 0 FormIDs moved.
+- **`follow <npc> <distance>`** (harness): a big NPC is trailed from further back (fo3 m9_5).
+- **FO3/FNV destruction data** (own): DEST / DSTD / DMDL were never exported, so nothing was destructible (MQ11's
+  party-bus vertibirds, `OnDestructionStageChange`) ([export](../commentary/tes4_export_falloutnv.md#destruction-data)).
+  FO3 97 records, FNV 157; Debris nulled (DEBR not converted). Also for Prime's bus stage: Use Weapon packages of
+  creatures take UseWeaponCreature, and `do` / `DamageObject` convert to `DamageObject`.
+- **Race weapon bits = the converted weapon's animation type** (own): the engine's ranged-item check tests
+  `bt [race+0x428], animType` ([actors](../commentary/tes5_import_actors.md#race-weapon-bits)). Prime equips and fires.
+- **Use Weapon trigger gate** (own): Trigger Ref = the target, Trigger Radius = the template's own
+  ([package](../commentary/tes5_import_package.md#use-weapon-trigger-gate)). FO3 96 PACKs, 0 FormIDs moved.
+- **Creature shot clips end the attack** (own): `TES4GunAttackEnd` at the clip's end releases FalloutRuntime's held
+  press ([falloutnv](../commentary/asset_convert_falloutnv.md#creature-guns)). FO3 14 creature graphs rebuilt.
 
 ## Open
+- 🛑 MQ11 bus 01: Use Weapon at a trigger box. Gun creatures now equip, draw and fire (race bits, trigger gate,
+  shot-clip attack end; fixes above). Still open: FO3's `MQ11PrimeToGatePKG02bus01` aims at
+  `MQ11Partybus01DestroyTrig`, a 368 x 1,492 x 597 box between Prime and the vertibird; in FO3 the beam crosses it
+  and the box's script (MQ11LDMasterTriggerSCRIPT, `isActionRef MQ11LDPrimeREF`) runs `MQ11Partybus01.do 1000`.
+  Skyrim's UseWeapon fires only with a clear shot at a solid target (state 5 at 0x6ed080), so it never fires at the
+  box (m11_24, m11_27). Aimed at the bus (scratch, m11_28) it fired its authored 3 bursts on arrival, all missed,
+  then held; one later shot destroyed the bus. Also open: FO3/FNV combat styles are not converted (every FO3
+  creature fights as csWolf), and FO3 CREA `DATA.Type` is not exported.
+- MQ08 Fawkes route (fo3 m8_*). RESOLVED for the case by m9_5 (pedestal mesh fix + `follow MQ08FawkesRef 250`):
+  the stalls of 2 were the harness keeping the player at his heels. Still open: 1 (not seen since m8_5), and
+  whether a real player at his heels freezes the escort the way the harness did (only `evp` freed him):
+  1. Force greet `MQ08FawkesWaitsOutsideofCell` (trigger alias 669 = marker 00046928, radius 300; current, every
+     condition true, Fawkes detects the player) never fires when the player is already inside the trigger as Fawkes
+     ends his fight with the guards (m8_3, m8_5: 1,800 ticks of hello barks). Moving the player onto the marker
+     fires it at once. Without a fight (m8_4) it fires 6 ticks after his "Free!" bark.
+  2. His `MQ08FawkesHeadstoGECK` escort stalls in Vault87a: at sliding doors 0004F1FB (m8_2) and 00036A4F (m8_3,
+     m8_4; open, panels in the open pose) and at the foot of the cell-block stair, (-1314, -1319, z 7743) (m8_5;
+     m8_9, with the player walked ahead to his goal, so not the follow step). The offline predictor stops a human
+     body at that stair's top, "collision ahead" at (-1337, -1774, z 8000) (temp/fo3_mq/nav/
+     Vault87a_cellblock_stair.png). `setscale 0.75` then disable/enable freed him at the stair and 0004F1FB (m8_9
+     kept game), but that reading is CONFOUNDED: a move alone frees an actor frozen by the test-speed
+     [pathing queue cap](../commentary/tes5_import_package.md#the-pathing-queue-cap), whose signature (package
+     current, procedure -1, idle chatter, `evp` no help, `moveto` frees) matches every stall here and the missed
+     force greet in 1. Bounds compared, not out of line: Skyrim troll +-40 x +-36 x 128, draugr 144 tall.
+     Ruling the cap in or out: m8_11 with `--ini Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1000`.
+     Measured, not the cause: a human (the
+     player's AI walk) walks the whole route; the predictor finds it; scale 0.7 does not free him; his race can open
+     doors; FO3 sizes him the same (CREA OBND +-41 x +-43 = skeleton BSBound; FNV's pathing radius is half the
+     wider side, constant 0.5 read from FalloutNV.exe). Stuck, his graph reads Speed 61.7, Direction 1, no turn,
+     and he does not move. From the west corridor, with the player kept on him, he walks the whole loop.
+     SIZE RULED OUT (12-06, kept game, temp/fo3_mq/nav/capsule.py, scale_try.py): his live controller capsule is
+     r 42.1 x 152.8 (= the bound); a super mutant's PathingRequest carries r 41.2 / h 152.8. Set back at the stair
+     foot with the player beside him he climbs to the top at scales 1.0 (2 of 2), 0.99, 0.98, 0.95, 0.75; without a
+     move, disable/enable at 0.75 or 1.0 leaves him standing. The m8_9 "0.75 frees him" came from the move. With the
+     player ahead (m8_9) the escort turns back for the player, so that walk proved nothing.
+  3. FIXED, not yet seen in game: the G.E.C.K. pedestal (`clutter/questitems/mq08geckplatform.nif`, a DOOR)
+     shipped with no sequences and static collision, so Fawkes never reached MQ08FawkesGECK beside it (with the
+     platform disabled he took the G.E.C.K. at once: FawkesGotIt 1, Escort 5). Cause: `strip_spinning_doors`
+     (meant for Morroblivion's spun load doors) stripped every non-Morrowind door that turns a part about its
+     centre; now only a door Morrowind content places
+     ([nif](../commentary/asset_convert_nif.md#a-door-turns-about-its-edge)). FO3 2 meshes rebuilt (pedestal,
+     Burger Boy arm); Oblivion, Nehrim, FNV had none.
+  - Case: `until <ref>.IsInCombat == 0` never holds (the console answers in words); GetCombatState never held
+    either (m8_8, value unread). The case waits 600 ticks for Fawkes's fight instead.
 - FalloutNV.esm and Fallout3.esm lose topic-unlock globals with the Top-level topic fix (FNV 41, FO3 13, all
   `TES4Unlock_*`): those topics are now top-level and need no unlock. No FormID moves; the records are gone.
   Put to the user before shipping.
@@ -287,32 +388,19 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   (0002582F, three replies, which the exit hold keeps open). Fallout ends the conversation after a Goodbye line.
   Not diagnosed: how Skyrim treats a Goodbye line as a force greet's opening line.
 - Tranquility Lane: `SetPCYoung 1` / `player.AgeRace -1` (MQ04Script) leave the player adult-sized.
-- GAME HUNG once (fo3 r60, 1 of 2: the r61 replay passed) at `player.moveto MQ05ScientistExteriorWaitMarker`, the
-  first Wasteland load after the water fix, while another session's mesh build loaded the CPU. Main thread waits
-  on an event (SkyrimSE+0x19408c via 0x6523dd / 0x628ac7 / 0xcc3d34); two threads wait on one critical section
-  entered at 0xa8833b (via 0xad6d60 .. 0xbb0517 .. 0x94dc5f and 0xaac7d8 .. 0xbb0916 .. 0x18f35c). Dump:
-  temp/crash/hang_1205_123409.dmp (6.8 GB), stacks hang_1205_123409.txt. RECURRED in fo3 r83 at the same moveto
-  (2 of the 4 runs that reached that load; temp/crash/hang_1205_152725.*), same stacks. Measured in the dump
-  (`!locks`): a DEADLOCK on Havok's global reference lock (the critical section at +0x28 of a
-  `hkReferencedObjectLock`). The main thread OWNS it and waits on an event (AE ids 19742 -> 37308 -> 37171 -> 38281
-  .. 70209 -> 68106 -> 36093 -> 36815, wait at 0x19408c: a load path waiting on a job); a job-queue worker (13034 ->
-  32893 -> 63585 -> 63952 -> 58285 -> 57010, entering the lock at 0xa8833b) waits for it. r84 hung there again (3
-  of 5; temp/crash/hang_1205_153353.*). Objects on the two stacks (RTTI of each pointed-to vtable): the MAIN thread
-  is building character controllers (QueuedCharacter, bhkCapsuleShape, hkpCharacterStateManager, bhkWorldM) for
-  Garza (0501E764) and the leveled super mutant ACRE 0502A5B2 (LvlSupermutantAllWithCentaur) in the Wasteland cell;
-  the WORKER is attaching Dad's 3D (Character 05019D09, NPC 05019CEF: weapon 0500080A, armor 05025B83, bhkRigidBody
-  and bhkCollisionObject blocks). r85 hung the same way at `player.moveto MQ05TaftTunnelExitMarker` (the Citadel
-  exterior; temp/crash/hang_1205_154106.*): 4 hangs in 8 runs that loaded a Wasteland cell with Dad, Li or the
-  scientists. Disassembly (1.6.1170): the lock is Havok lock-all (0xa88720), taken with a recursive spin lock by
-  0xebcfc0 (AE 78664), which 0xec2750 calls before a virtual call `[rax+0x190]` on the object being cloned, here
-  the `bhkSPCollisionObject` of the skeleton's `CharacterBumper` node (vanilla skeleton structure). Inside that
-  call the main thread reaches a load and waits for it (0xcc3cb0 AE 68106 -> 0x628a03 AE 36093 -> 0x652390 AE
-  36815). The worker is `hkReferencedObject::addReference` (AE 57010: lock-all, then `++refcount`) while attaching
-  another actor's 3D. NOT PROVEN: what the main thread waits for (reading: the skeleton model the worker is still
-  loading for the other actor, i.e. two converted actors sharing a skeleton that Skyrim does not keep preloaded,
-  as it does its own). Next step: name the waited-on load from the dump (0x628a03's arguments). Only
-  temp/crash/hang_1205_153353.dmp is kept (the other three dumps showed the same lock and stacks; their .txt
-  stack files remain).
+- GAME HUNG at Wasteland loads (fo3 r60, r83, r84, r85: 4 of 8 such loads): a deadlock on Havok's lock-all.
+  ðŸŸ¢ CAUSE (12-05, measured): the engine's 2 GB default heap was FULL. In temp/crash/hang_1205_153353.dmp the main
+  thread, holding lock-all while cloning a character controller, asked MemoryManager::Allocate (0xcc414f) for
+  0x1800 bytes; every heap refused, the out-of-memory handler (0xcc3cb0) waits on a loader thread, and that thread
+  waits for lock-all. The heap held SIX whole copies of Fallout3.esm (320 MB each): a thread reading a record gets
+  its own `TESFile::Duplicate`, and a copy of a plugin outside `[Archive] sEsmToLoadInMemoryList` gets a whole-file
+  read buffer (0x1ca4f6). Script `Say` reads the line from the plugin on each script thread. Heap
+  (`tools/live/heap_watch.py`): vanilla in Riverwood 205 MB, Oblivion.esm 241 MB, Fallout3.esm 1,750 MB (and 2,035
+  MB, 99%, at the MQ05 loads); LegacyRuntime/CreatureRuntime off: still 1,750 MB. FIX: every plugin ships
+  `<plugin>.ini` putting it on that list ([pipeline](../commentary/tes5_import_pipeline.md#plugin-ini-in-memory));
+  Fallout3.esm then uses 704 MB for the same load. Detail:
+  [headless_testing.md](../commentary/headless_testing.md#default-heap-exhaustion). Dump and stacks kept:
+  temp/crash/hang_1205_153353.*. Earlier stack readings: [archive 1](fallout_quest_runs_archive_1.md).
 - cg02_bb_gun fails on today's builds and on the pre-session plugin alike (A/B fo3 vault_ab_before/_dll): Dad walks
   back to CG02DadWaitOutsideDinerMarker. His force greet CG02DadGreetPlayerAtTargetRange (304E1) waits on
   TES4DialogueOpen == 0 while Jonas's conversation is open, and the next package takes over. Not diagnosed further.

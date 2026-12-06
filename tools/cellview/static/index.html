@@ -103,7 +103,7 @@
       <label class="chk"><input type="checkbox" id="cWall" checked>walls</label>
       <label class="chk"><input type="checkbox" id="cFloor" checked>floor</label>
       <label class="chk"><input type="checkbox" id="cPath" checked>pathgrid</label>
-      <label class="chk" title="The graph the import GENERATED for this cell (gap flood, or seeding in a pathgrid-less cell)"><input type="checkbox" id="cFlood" checked>flood</label>
+      <label class="chk" title="The graph the import GENERATED for this cell (gap flood, or seeding in a pathgrid-less cell). The navmesh cache does not keep it, so turning this on regenerates the plugin's navmesh once"><input type="checkbox" id="cFlood">flood</label>
       <label class="chk"><input type="checkbox" id="cTri" checked>navmesh</label>
       <label class="chk"><input type="checkbox" id="cSeam" checked>edge links</label>
       <label class="chk"><input type="checkbox" id="cNbr" checked>adjacent cells</label>
@@ -980,9 +980,11 @@ async function loadMesh(plugin, cell, keepCamera) {
     d = await (await fetch('/mesh?plugin=' + encodeURIComponent(plugin) +
                            '&cell=' + encodeURIComponent(cell) +
                            genQ() +
+                           '&flood=' + ($('cFlood').checked ? '1' : '0') +
                            '&job=' + encodeURIComponent(job))).json();
   } finally { stopPoll(); }
   if (d.error) { showError(d.error); return; }
+  d.floodAsked = $('cFlood').checked;
   /* "Current mesh" is the GENERATOR'S OUTPUT and nothing else: a saved
      correction is never replayed onto it, or the page shows a fix the build
      does not have and every A/B against it reads as "no change".  The
@@ -2046,6 +2048,11 @@ $('cell').onchange = e => { if (e.target.value) loadCell(e.target.value, false);
 for (const id of ['cWall', 'cFloor', 'cNav', 'cGen', 'cPath', 'cFlood', 'cTri', 'cSeam',
                   'cNbr'])
   $(id).onchange = applyVisibility;
+/* The flood graph comes from its own build (the navmesh cache does not keep it), fetched only when shown. */
+$('cFlood').onchange = () => {
+  applyVisibility();
+  if ($('cFlood').checked && mode === 'tri' && M && !M.floodAsked) loadMesh(M.plugin, M.cell, true);
+};
 
 /* Mesh-mode keys, returning true when the event was consumed there. */
 function meshKey(e) {

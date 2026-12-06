@@ -36,18 +36,20 @@ from tes5_import.dialogue.scripted_greetings import GreetingIndex
 from script_convert.converter import ScriptConverter
 from script_convert.context_setup import (
     build_xref, chargen_menu_plan, deploy_static_scripts, load_bounds_cache,
-    load_records, prepare_output_dir, quest_edids_by_fid,
+    load_chain_records, load_records, prepare_output_dir, quest_edids_by_fid,
     service_menu_topics, topic_reveals, add_topic_call)
 from script_convert.ownership import departed_owners, owner_key, write_owned
 from script_convert.message_menus import build_message_plan
 from script_convert.movie_last import movie_last
+from script_convert.evp_window import package_tests
+from script_convert.poll_wake import watched_reads
 from script_convert.commands_falloutnv import (quest_objective_indices,
                                                set_objective_mirrors,
                                                set_quest_objectives)
 from script_convert.poll_interval import quest_script_delays
 from script_convert.redress import armor_names, redress_runs
 from script_convert.say_to_done import fragment_calls, say_to_done_hooks, say_to_done_topics
-from script_convert.package_fragments import package_fragment_name, package_psc
+from script_convert.package_fragments import package_fragment_name, package_psc, scene_fragment_name, scene_psc
 from tes5_import.packages.scripts_falloutnv import package_sections, package_texts
 from script_convert.terminal_plan import item_count, reachable_menus
 from script_convert.terminal_scripts import terminal_psc, terminal_script_name
@@ -70,6 +72,7 @@ from tes5_import.dialogue.conversations import (build_conversation_plan,
                                                 generate_driver_psc)
 from tes5_import.dialogue.say_topics import build_force_greet_slots
 from tes5_import.dialogue.say_topics import build_force_flee_slots
+from tes5_import.packages.use_weapon_calls import build_use_weapon_slots
 from tes5_import.dialogue.unlocks import (SAID_ONCE_PREFIX, build_unlock_plan,
                                           said_once_global)
 from tes5_import.dialogue.goodbye_fallback import GOODBYE_PREFIX, goodbye_says, property_type
@@ -154,7 +157,7 @@ def script_worker_init(xref, output_dir, info_reveals, service_topics,
                         quest_delays=None, quest_objectives=None,
                         conversation_starts=None, force_greet_slots=None,
                         force_flee_slots=None, choice_tests=None, say_to_done=None,
-                        begin_scripts=False, objective_mirrors=None):
+                        begin_scripts=False, objective_mirrors=None, use_weapon_slots=None):
     """Seed one worker with the parent state that spawning does not carry.
 
     `namespace` is installed FIRST: the generated-script prefix derives from
@@ -200,6 +203,7 @@ def script_worker_init(xref, output_dir, info_reveals, service_topics,
     ScriptConverter.conversation_starts = conversation_starts or {}
     ScriptConverter.force_greet_slots = force_greet_slots or {}
     ScriptConverter.force_flee_slots = force_flee_slots or {}
+    ScriptConverter.use_weapon_slots = use_weapon_slots or {}
     # script EditorID -> button-MessageBox MESG plan; the importer writes the
     # records this makes the converter reference (message_menus.py).
     ScriptConverter.message_menus = message_menus or {}
@@ -268,6 +272,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
     by_type = load_records(export_dir, ('DIAL', 'INFO', 'QUST', 'SCPT', 'NPC_',
                                         'MESG', 'PACK', 'TERM'))
     xref.greetings = GreetingIndex(by_type)
+    _index_script_reads(export_dir, xref)
     unlock_plan = build_unlock_plan(by_type)
     print(f'    AddTopic unlocks: {len(unlock_plan["gated"])} gated topics, '
           f'{len(unlock_plan["info_reveals"])} revealer INFOs')
@@ -311,11 +316,19 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
                 choice_tested_vars(by_type.get('INFO', []), quest_script_vars, quest_edids),
                 say_to_done_hooks(by_type, say_topics),
                 is_fallout_export(by_type),
-                objective_mirrors(by_type))
+                objective_mirrors(by_type),
+                build_use_weapon_slots(by_type))
     stats['written'] = _drain_written()
     return {'initargs': initargs, 'scpt_work': scpt_work,
             'info_work': info_work, 'qust_work': qust_work, 'pack_work': pack_work, 'term_work': term_work, 'stats': stats,
             'owner': owner, 'shared': shared}
+
+
+def _index_script_reads(export_dir: str, xref) -> None:
+    """Give `xref` the variables each package tests and the variables each GameMode poll reads from other scripts."""
+    scripts = load_chain_records(export_dir, 'SCPT')
+    xref.package_tests = package_tests(load_chain_records(export_dir, 'PACK'), scripts, xref)
+    xref.watched_reads = watched_reads(scripts, xref)
 
 
 def _write_conversation_driver(export_dir: str, output_dir: str,
@@ -903,13 +916,15 @@ def _info_fragment_psc(rec: dict, xref: CrossRefGraph, reveals: list,
 
 
 def _pack_batch(records: list, output_dir: str, xref: CrossRefGraph, stats: dict):
-    """Write the fragment script of every FO3/FNV package with a section to run.
+    """Write the fragment script of every FO3/FNV package with a section to run, and a conversation's scene script.
 
     See: docs/commentary/script_convert.md#package-fragments
     """
     for rec in records:
         try:
             write_psc(output_dir, package_fragment_name(rec['FormID']), package_psc(rec, xref))
+            if rec.get('PKDD.Type') == 'Conversation':
+                write_psc(output_dir, scene_fragment_name(rec['FormID']), scene_psc(rec, xref))
             stats['pack_ok'] += 1
         except Exception as e:
             stats['pack_err'] += 1
@@ -1253,6 +1268,22 @@ def build_vmad_package_fragment(script_name: str, value_props: dict = None, obje
     for name in fragments:
         buf += struct.pack('<B', 1) + _pack_wstring(script_name) + _pack_wstring(name)
     return buf
+
+
+def build_vmad_scene_fragment(script_name: str, object_props: dict = None, on_begin: str = 'Fragment_0',
+                              on_end: str = 'Fragment_1') -> bytes:
+    """VMAD attaching `script_name` to a SCEN: its OnBegin and OnEnd functions, no phase fragments.
+
+    xEdit wbVMADFragmentedSCEN: the script block, then bind version 2, flags (bit0 OnBegin, bit1 OnEnd),
+    FileName, one entry per set flag in that order, and a u16 count of phase fragments.
+    """
+    fragments = [name for name in (on_begin, on_end) if name]
+    flags = (0x01 if on_begin else 0) | (0x02 if on_end else 0)
+    buf = build_vmad_object_script(script_name, object_props)
+    buf += struct.pack('<bB', 2, flags) + _pack_wstring(script_name)
+    for name in fragments:
+        buf += struct.pack('<B', 1) + _pack_wstring(script_name) + _pack_wstring(name)
+    return buf + struct.pack('<H', 0)
 
 
 #: VMAD property type codes (objectFormat 2): Object, Int32, Float, Bool, Object array.

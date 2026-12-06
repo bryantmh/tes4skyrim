@@ -280,31 +280,56 @@ def _number(text: str) -> str:
 #: WHOLE, because a numeric comparand is a package TYPE code that has to be
 #: expanded into one equality per package of that type.
 _PACKAGE_READS = frozenset({'getcurrentaipackage', 'getcurrentpackage'})
+#: The running AI procedure read; only its Dialogue value converts.
+_PROCEDURE_READS = frozenset({'getcurrentaiprocedure'})
+#: The Dialogue procedure's number in Oblivion's and FO3/FNV's procedure lists.
+_DIALOGUE_PROCEDURE = '4'
+
+
+def _read_receiver(conv, lhs: N.Expr, names: frozenset):
+    """(True, receiver or None) when `lhs` is a zero-argument read named in `names`, else (False, None)."""
+    if isinstance(lhs, N.Member) and lhs.name.lower() in names:
+        return True, emit_bare(conv, lhs.owner)
+    if isinstance(lhs, N.Ident) and lhs.name.lower() in names:
+        return True, None
+    if isinstance(lhs, N.Call) and lhs.name.lower() in names and not lhs.args:
+        return True, emit_bare(conv, lhs.receiver) if lhs.receiver else None
+    return False, None
 
 
 def _package_comparison(conv, node: N.BinOp, extends: str):
-    """`GetCurrentAIPackage == <PACK|type>` -> Papyrus, or None.
+    """`GetCurrentAIPackage == <PACK|type>` (or `GetCurrentAIProcedure == 4`) -> Papyrus, or None.
 
     Skyrim exposes no way to read a Package's TYPE from Papyrus, but the set
     of packages an actor can be running is fixed at conversion time by its own
     AIPackage list -- so `!= 5` becomes "is none of this actor's Wander
     packages".  Emitting the number instead produced the constant `If 0 != 5`
     and the whole test, plus its Package properties, vanished.
+    See: docs/commentary/script_convert.md#the-dialogue-procedure
     """
     if node.op not in ('==', '!='):
         return None
-    lhs = node.left
-    if isinstance(lhs, N.Member) and lhs.name.lower() in _PACKAGE_READS:
-        recv = emit_bare(conv, lhs.owner)
-    elif isinstance(lhs, N.Ident) and lhs.name.lower() in _PACKAGE_READS:
-        recv = None
-    elif isinstance(lhs, N.Call) and lhs.name.lower() in _PACKAGE_READS \
-            and not lhs.args:
-        recv = emit_bare(conv, lhs.receiver) if lhs.receiver else None
-    else:
+    procedure, recv = _read_receiver(conv, node.left, _PROCEDURE_READS)
+    if procedure:
+        return _dialogue_procedure_test(conv, recv, node, extends)
+    package, recv = _read_receiver(conv, node.left, _PACKAGE_READS)
+    if not package:
         return None
     return conv.emit_package_test(recv, node.op, emit_source(node.right),
                                   extends)
+
+
+def _dialogue_procedure_test(conv, recv, node: N.BinOp, extends: str):
+    """`GetCurrentAIProcedure ==/!= 4` (Dialogue): the actor is in a scene or a conversation with the player.
+
+    None for any other procedure, which stays an inert read.
+    See: docs/commentary/script_convert.md#the-dialogue-procedure
+    """
+    if not isinstance(node.right, N.Literal) or node.right.text.strip() != _DIALOGUE_PROCEDURE:
+        return None
+    actor = conv._resolve_self_ref(recv, extends, actor_func=True)
+    talking = f'({actor}.GetCurrentScene() != None || {actor}.IsInDialogueWithPlayer())'
+    return talking if node.op == '==' else f'!{talking}'
 
 
 def _form_typed(conv, node: N.Expr) -> bool:

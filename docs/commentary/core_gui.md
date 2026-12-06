@@ -675,8 +675,20 @@ staging is ignored. Writing LevelDB ourselves is not an option, so `install.vort
 own command line (`Vortex.exe -s <path>=<json>`, read from its `main.cjs`: it opens the state, sets the
 keys and quits), one leaf per field (`id`, `installationPath`, `state` = installed, `type`,
 `attributes.name`, `attributes.logicalFileName`, `attributes.installTime`), mod-name dots escaped as `\.`
-because its path parser splits on dots, `ELECTRON_RUN_AS_NODE` removed from the environment, a hundred
-arguments per start. Uninstall uses `--del`. Vortex must be closed (it holds the database). Registration
+because its path parser splits on dots, `ELECTRON_RUN_AS_NODE` removed from the environment, one start per
+mod. Uninstall uses `--del`.
+
+Registering once ran 24 fields per start, so a mod's 7 fields could straddle two starts. Vortex's own log
+(`%APPDATA%\Vortex\vortex*.log`, `[elevation-trace] main entry` lines carry each start's argv) shows that from
+2026-11-25 on, no 24-pair start ever reached Vortex's entry point, while every tail start did. The loss stayed
+hidden for mods already registered, until Quest Markers (new, its `id`, `installationPath` and `state` in the
+lost start) was left with only `type` and `attributes`. Vortex's start-up check (`persistent.mods` verifier in
+`mod_management/reducers/mods.ts`: `installationPath` required) then showed "Application state is invalid"
+on every start. Why the long start never ran is unknown (Vortex was open when this was found, so it was not
+retried). The 7-field start has run dozens of times in that log. Each mod now gets its own start, and
+`vortex_register` reads `persistent###mods###skyrimse###<name>###installationPath` back afterwards. A mod
+Vortex did not save raises instead of being left half-written. Vortex's "Repair" button fills a missing
+`installationPath` from the mod's id. Reinstalling the mod with Vortex closed writes all seven fields. Vortex must be closed (it holds the database). Registration
 happens only when the staging folder is the one Vortex itself uses; a folder picked in Setup just receives
 the files. Unverified against a live Vortex: the argument shapes are unit-tested, but no run was made
 against a real state (a test run against a temporary user-data folder opened Vortex on the real profile, so
@@ -793,6 +805,11 @@ entries into a subfolder; the launcher does instead. A release is that folder zi
   `__compiled__.containing_dir`, which in a standalone build is the folder ABOVE the program folder (a
   build once wrote its data there). The first process puts the folder in `TESRACT_DATA_ROOT`, which the
   processes it starts inherit. From source, `DATA_ROOT` is the checkout.
+  Every data path comes from `DATA_ROOT` (`DEFAULT_EXPORT`, `DEFAULT_OUTPUT`, `asset_convert.paths.EXPORT`),
+  never `REPO_ROOT`/`paths.REPO`, `__file__` or a cwd-relative `'export'`: in the exe those name the program
+  folder. The navmesh editor's cellview once listed no plugins and no pins that way (it searched
+  `app/export/`), and the Skyrim asset cache and MOPP temp files landed in `app/`. Child processes start
+  with `cwd=DATA_ROOT`.
 - **Testing the build on the checkout's folders**: a development build's `data_root.txt` names the
   checkout (`--data-root`, default the checkout), so `build/exe/TESRACT/TESRACT.exe` shares `export/`,
   `output/`, `logs/`, `conversion_config.json` and `.conversion_state.json` with `python gui.py`. The

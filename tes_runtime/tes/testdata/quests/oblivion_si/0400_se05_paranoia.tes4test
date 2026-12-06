@@ -57,7 +57,7 @@ end
 case se05_kithlan
 run
 player.moveto SEKithlanRef
-until 3600 SEHerdirRef.GetDistance SEKithlanRef < 1500
+until 3600 SEHerdirRef.GetDistance SEKithlanRef < 400
 approach SEKithlanRef
 talk SEKithlanRef
 ask "Conspiracy"
@@ -75,7 +75,7 @@ end
 case se05_anya
 run
 player.moveto SEAnyaHerrickRef
-until 3600 SEHerdirRef.GetDistance SEAnyaHerrickRef < 1500
+until 3600 SEHerdirRef.GetDistance SEAnyaHerrickRef < 400
 approach SEAnyaHerrickRef
 talk SEAnyaHerrickRef
 ask "Conspiracy"
@@ -98,7 +98,7 @@ set gamehour to 10.2
 until 3600 SEMazaddhaRef.GetDistance SEPewLeft1Ref < 300
 run
 player.moveto SEMazaddhaRef
-until 3600 SEHerdirRef.GetDistance SEMazaddhaRef < 1500
+until 3600 SEHerdirRef.GetDistance SEMazaddhaRef < 400
 approach SEMazaddhaRef
 talk SEMazaddhaRef
 ask "Conspiracy"
@@ -111,14 +111,16 @@ end
 # SE05 55: Herdir clears the Nelrene/Muurine/Cutter/Bernice counts. Caldana Monrius (SECaldanaMonriusRef, her house): "Nothin'
 # in it for me, so I've nothin' to say to you." (INFO 0008ADED: stage 55, Herdir within 3000) offers the choices; her
 # force-greet "All right, all right!" (INFO 00089616, a goodbye, one torture) sets 60. She is met at worship
-# (SECaldanaWorship9x2, pew SEPewLeft3Ref), not in her house (see se05_mazaddha_torture).
+# (SECaldanaWorship9x2, pew SEPewLeft3Ref), not in her house (see se05_mazaddha_torture). Every torture case waits for
+# Herdir to catch up (his follow keeps 150): cast from 1,500 away across the full pews, the spell hit SEGloorolrosRef
+# twice and never Caldana (12-06 full run).
 case se05_caldana
 run
 set gamehour to 9.2
 until 3600 SECaldanaMonriusRef.GetDistance SEPewLeft3Ref < 300
 run
 player.moveto SECaldanaMonriusRef
-until 3600 SEHerdirRef.GetDistance SECaldanaMonriusRef < 1500
+until 3600 SEHerdirRef.GetDistance SECaldanaMonriusRef < 400
 approach SECaldanaMonriusRef
 talk SECaldanaMonriusRef
 ask "Conspiracy"

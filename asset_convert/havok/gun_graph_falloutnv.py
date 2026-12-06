@@ -24,13 +24,14 @@ from asset_convert.havok.behavior_nodes import (F_LOCAL, GraphBuilder,
                                                 TRIGGER_TMPL)
 from asset_convert.game_paths import current_namespace
 from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_ACTIONS,
+                                                          FIRE_EVENT,
+                                                          GUN_HAND_TYPE,
+                                                          SHOT_EVENT,
                                                           GUN_CLASSES,
                                                           GUN_SET_PRECEDENCE,
                                                           LOOP_ACTION,
                                                           RELOAD_LETTERS)
 
-#: The hand type FalloutRuntime writes for a gun (vanilla stops at 12, crossbow); a manifest may name another.
-GUN_HAND_TYPE = 13
 #: What keeps every gun hand type (13 and up) off a vanilla crossbow transition.
 VANILLA_TYPES_ONLY = f'iRightHandType < {GUN_HAND_TYPE}'
 
@@ -51,10 +52,6 @@ GUN_EVENTS = ('TES4GunFireEnd', 'TES4GunReloadStart', 'TES4GunReloadEnd',
               'TES4GunFire', 'TES4GunAttach', 'TES4GunSpinLoop', 'TES4GunLoopEnd')
 #: The attacks that wind up to a `Loop` key, hand over to the class' loop clip while held, then wind down.
 SPIN_ACTIONS = ('attackspin', 'attackspin2')
-#: The attack-button press FalloutRuntime sends; the engine's attack actions never reach a gun.
-FIRE_EVENT = 'TES4GunFire'
-#: The clip trigger FalloutRuntime fires the gun on (an engine event name, one per round).
-SHOT_EVENT = 'arrowRelease'
 #: A throw clip's Attach key: the next grenade is in hand, so FalloutRuntime shows the weapon again.
 ATTACH_EVENT = 'TES4GunAttach'
 #: The event FalloutRuntime sends for the reload key.

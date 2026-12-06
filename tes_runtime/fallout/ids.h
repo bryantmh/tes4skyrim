@@ -145,6 +145,10 @@ constexpr std::uint64_t kRenderSetFov = 106461;
 constexpr std::uint64_t kFovRecompute = 105655;
 constexpr std::uint64_t kCachedWorldFov = 388785;
 constexpr std::uint64_t kCachedFirstFov = 388788;
+// PlayerCamera::Update (0x8e29a0, four callers): its TESCamera::Update call
+// (0x8e2b46) is where a camera mod rewrites the FOV each frame, so the zoom
+// writes its own after the whole update (docs/commentary/tes_runtime_guns.md#zoom-camera-mods).
+constexpr std::uint64_t kPlayerCameraUpdate = 50784;
 
 // Actor::PerformAction (0x674eb0): resolves a BGSAction (ActorActionData:
 // actor +8, BGSAction* +0x18 whose formEditorID sits at +0x20) through the

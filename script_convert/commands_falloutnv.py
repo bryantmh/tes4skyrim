@@ -10,12 +10,13 @@ imports nothing from `commands` and the two cannot form a cycle.
 See: docs/commentary/script_convert.md#getfactionrelation-has-two-receivers
 """
 
-from script_convert.constants import TALKING_LISTS_PROPERTY, safe_property_name, typed_already
+from script_convert.constants import TALKING_LISTS_PROPERTY, USE_WEAPON_QUEST, safe_property_name, typed_already
 from script_convert.message_menus import authored_site
 from tes5_import.actors.karma_falloutnv import KARMA_GLOBAL
 from tes5_import.actors.radiation_falloutnv import EXPOSURE_GLOBAL
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.base.conditions_falloutnv import has_note_global
+from tes5_import.packages.use_weapon_calls import use_weapon_key
 
 
 def faction_relation(ctx, call):
@@ -241,6 +242,23 @@ def get_radiation_level(ctx, call):
 
 
 #: TES4 command name -> handler, merged into `commands.REGISTRY`.
+
+def use_weapon(ctx, call):
+    """UseWeapon <weapon> <source> <target> ...: fill a slot of the call shape's UseWeapon pool.
+
+    See: docs/commentary/script_convert.md#useweapon-is-a-package
+    """
+    slot = ctx.use_weapon_slots.get(use_weapon_key(call.ref or '', ctx.arg_srcs()))
+    if not slot or len(call) < 3:
+        return ctx.note(f'NE: {call.raw_name} - no UseWeapon pool for this call')
+    shooter = ctx._resolve_self_ref(call.ref, call.extends, actor_func=True)
+    if shooter == 'Self' and call.extends != 'Actor':
+        shooter = '(Self as Actor)'
+    ctx.sc.property_refs[USE_WEAPON_QUEST] = 'Quest'
+    return (f'TES4Polyfill.UseWeapon({USE_WEAPON_QUEST}, {slot[0]}, {slot[1]}, {shooter}, '
+            f'{call.arg(0)}, {call.arg(1)}, {call.arg(2)})')
+
+
 FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'addnote': add_note,
                     'gethasnote': get_has_note,
@@ -249,4 +267,5 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'showrecipemenu': show_recipe_menu,
                     'showmessage': show_message,
                     'settalkingactivatoractor': set_talking_activator_actor,
+                    'useweapon': use_weapon,
                     **{name: quest_native for name in _QUEST_NATIVES}}

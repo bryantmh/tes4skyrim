@@ -243,12 +243,25 @@ until 600 GetStage MQ05 >= 100
 bye if open
 end
 
-# Out of the tunnel at the Citadel: MQ05CitadelUpdateTrigger (0005AE3F) sets 200 once MQ05 is at 85 or later.
+# Out of the tunnel at the Citadel: MQ05CitadelUpdateTrigger (0005AE3F) sets 200 once MQ05 is at 85 or later. The
+# player leaves by the tunnel's own exit (0001B625 in TaftTunnel01 -> TaftExitRef), so Li (following, LiFollow 1)
+# comes out with them: her Citadel arrival (DoctorLiScript: LiEnd 2 once she is within 700 of MQ05LiEndMarker and
+# the player within 800) opens the gate MQ06 needs. A moveto, or an `approach` placement, of the player alone left
+# her inside (LiEnd stayed 0), and a `walk` from Garza's wall stalls in the debris at the stairs (as in mq05_garza),
+# so the player is moved to the exit with her (the Fallout rule: a teleport with the follower along) and uses it.
 case mq05_citadel
 bye if open
 until 600 GetStage MQ05 >= 100
-player.moveto MQ05TaftTunnelExitMarker
+approach 0001B625
+run
+DoctorLiRef.moveto player
 wait 120
+activate 0001B625
+wait 300
+# Her arrival needs the player within 800 of MQ05LiEndMarker too, so the player waits at the exit for it.
+until 3600 MQ05.LiEnd >= 2
+# The trigger is a thin box (56 half-depth across y = -52182) in front of the closed gate: a walk to its centre
+# stopped 93 short (fo3 m6_9) and one past it ran into the gate (m6_10), so the player is placed in it.
 approach 0005AE3F
 until 900 GetStage MQ05 >= 200
 end

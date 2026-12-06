@@ -1016,21 +1016,17 @@ def _bind_shader_ctrl_target(ctrl, shader):
     ctrl.target = shader
 
 
-def _shader_class_index(root):
-    """({node name: shader class name}, {node name: shader block})."""
-    shader_of, shader_block_of = {}, {}
+def _shader_block_index(root):
+    """{node name: its shader property block}."""
+    shader_block_of = {}
     for blk in root.tree():
         nm = getattr(blk, 'name', None)
         if not nm:
             continue
         for pr in getattr(blk, 'bs_properties', []) or []:
-            if pr is None:
-                continue
-            cn = pr.__class__.__name__
-            if cn in _SHADER_CLASSES:
-                shader_of[bytes(nm)] = cn
+            if pr is not None and pr.__class__.__name__ in _SHADER_CLASSES:
                 shader_block_of[bytes(nm)] = pr
-    return shader_of, shader_block_of
+    return shader_block_of
 
 
 def _copy_ctrl_timing(dst, src):
@@ -1064,20 +1060,17 @@ def _effect_variant_of(ctrl):
     return eff
 
 
-def _restamp_entry(cb, name, shader_of, shader_block_of):
-    """Re-stamp one entry onto the Effect shader when its node ended up there."""
-    ctrl = cb.controller
-    shader = shader_block_of.get(name)
-    if shader_of.get(name) != 'BSEffectShaderProperty':
-        _bind_shader_ctrl_target(ctrl, shader)
-        return
-    eff = _effect_variant_of(ctrl)
-    if eff is None:
-        _bind_shader_ctrl_target(ctrl, shader)
-        return
-    cb.controller = eff
-    cb.controller_type = eff.__class__.__name__.encode('ascii')
-    _bind_shader_ctrl_target(eff, shader)
+def _restamp_entry(cb, shader):
+    """Bind one entry to `shader`, first re-stamped as its Effect variant when `shader` is an Effect shader.
+
+    See: docs/commentary/asset_convert_nif.md#geometry-suffix-entries
+    """
+    eff = (_effect_variant_of(cb.controller)
+           if isinstance(shader, NifFormat.BSEffectShaderProperty) else None)
+    if eff is not None:
+        cb.controller = eff
+        cb.controller_type = eff.__class__.__name__.encode('ascii')
+    _bind_shader_ctrl_target(cb.controller, shader)
 
 
 def match_seq_shader_types(root):
@@ -1086,7 +1079,7 @@ def match_seq_shader_types(root):
     Must run AFTER the geometry walk, which is what decides Lighting vs Effect.
     See: docs/commentary/asset_convert_nif.md#controlled-block-id-strings
     """
-    shader_of, shader_block_of = _shader_class_index(root)
+    shader_block_of = _shader_block_index(root)
     for blk in root.tree():
         if not isinstance(blk, NifFormat.NiControllerSequence):
             continue
@@ -1097,10 +1090,13 @@ def match_seq_shader_types(root):
             name = bytes(getattr(cb, 'node_name', b'') or b'')
             if not name:
                 name = palette_lookup(raw, getattr(cb, 'node_name_offset', None))
-            _restamp_entry(cb, name, shader_of, shader_block_of)
+            _restamp_entry(cb, shader_block_of.get(name))
 
-    _normalize_shader_cb_strings(root)
     _retarget_geometry_suffix_entries(root)
+    for blk in root.tree():
+        if isinstance(blk, NifFormat.NiControllerSequence):
+            _drop_duplicate_entries(blk)
+    _normalize_shader_cb_strings(root)
 
 
 def _normalize_shader_cb_strings(root):
@@ -1128,6 +1124,28 @@ def _normalize_shader_cb_strings(root):
                           getattr(ctrl, 'type_of_controlled_color', None))
             cb.variable_1 = (b'' if var is None else str(int(var)).encode('ascii'))
             cb.variable_2 = b''
+def _drop_duplicate_entries(seq):
+    """Keep the first of several entries driving the same (node, controller class, variable).
+
+    A `<node>:<index>` entry renamed onto its geometry can repeat a fanned-out sibling entry.
+    See: docs/commentary/asset_convert_nif.md#geometry-suffix-entries
+    """
+    seen, kept = set(), []
+    for cb in seq.controlled_blocks:
+        shader = cb.controller is not None and 'ShaderProperty' in cb.controller.__class__.__name__
+        sig = _entry_signature(cb) if shader else None
+        if sig is None or sig not in seen:
+            kept.append({m: getattr(cb, m) for m in cb._get_names()})
+        seen.add(sig)
+    if len(kept) == seq.num_controlled_blocks:
+        return
+    seq.num_controlled_blocks = len(kept)
+    seq.controlled_blocks.update_size()
+    for cb, values in zip(seq.controlled_blocks, kept):
+        for m, v in values.items():
+            setattr(cb, m, v)
+
+
 def _retarget_geometry_suffix_entries(root):
     """Bind sequence entries that name geometry as "<node>:<index>".
 
@@ -1150,7 +1168,7 @@ def _retarget_geometry_suffix_entries(root):
             shader = _resolve_geometry_suffix(root, name)
             if shader is None:
                 continue
-            _bind_shader_ctrl_target(ctrl, shader)
+            _restamp_entry(cb, shader)
             owner = getattr(shader, '_owner_name', None)
             if owner:
                 cb.node_name = owner

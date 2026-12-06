@@ -44,12 +44,15 @@ from asset_convert.havok.behavior_clips import (
     classify_clips,
     clip_state_name,
     direction_plans,
+    gun_state_name,
     run_blend_plan,
     speed_blend_plan,
     state_defs,
     swim_blend_plan,
 )
 
+from asset_convert.havok.gun_vocabulary_falloutnv import SHOT_EVENT
+from asset_convert.havok.behavior_gun_falloutnv import build_gun
 
 from asset_convert.havok.behavior_attacks import (
     RootStates,
@@ -283,6 +286,7 @@ def _action_layer(gb, behavior_name, clips, hit_times, speeds, movement_types,
     root.extend(*build_cast(gb, cast_defs, clips, hit_times, root.next_id))
     root.extend(*build_block(gb, clips, root.next_id))
     root.extend(*build_bow(gb, clips, hit_times, attack_ml, root.next_id))
+    root.extend(*build_gun(gb, clips, hit_times, attack_ml, root.next_id))
     add_vocal_idles(gb, root, clips, hit_times, vocal_states)
     eems = [equip_dispatch_modifier(gb, equip_dispatch),
             begin_cast_modifier(gb, cast_defs),
@@ -687,7 +691,7 @@ class _ClipSet:
         animationdata the way vanilla atronachflame.txt ships it.
         """
         self._claim_bow()
-        attack_kfs = set(self.clips['attacks'])
+        attack_kfs = set(self.clips['attacks']) | set(self.clips.get('gun', {}).values())
         bow_stems = bow_anim_stems(self.clips)
         for st_name, kf, looping, _enter, end_evt in self._convert_list():
             src_stem = clip_state_name(kf)
@@ -711,14 +715,17 @@ class _ClipSet:
         self._mirror_release_events()
 
     def _mirror_release_events(self) -> None:
-        """The cast's spell-fire and the bow's arrow events, mirrored into animationdata."""
+        """The cast's spell-fire, the bow's arrow and the gun clips' shot events, mirrored into animationdata."""
         bow = {}
         if self.bow_times is not None:
             bow = {'Bow_Draw': [(self.bow_times[0], 'arrowAttach')],
                    'Bow_Release': [(self.bow_times[1], 'arrowRelease')]}
+        shots = {gun_state_name(cls) for cls in self.clips.get('gun', {})}
         for c in self.clip_meta:
             if c['name'] in bow:
                 c['events'] = bow[c['name']]
+            if c['name'] in shots:
+                c['events'], c['shots'], c['hits'] = [(t, SHOT_EVENT) for t in c['hits']], c['hits'], []
         if self.cast_release_offset is not None:
             for c in self.clip_meta:
                 if c['name'] == 'Mag_FF_Out':
@@ -906,7 +913,7 @@ def _write_project_files(layout: dict, proj_dir: str, cs: _ClipSet,
                            for c in cs.clip_meta
                            for _t, edid in c.get('sounds', []) if edid})
     surviving = {c['name'] for c in cs.clip_meta}
-    hit_times = {c['name']: c['hits'] for c in cs.clip_meta if c['hits']}
+    hit_times = {c['name']: c['hits'] or c.get('shots') for c in cs.clip_meta if c['hits'] or c.get('shots')}
     if cs.cast_release_offset is not None:
         hit_times['Mag_FF_Out'] = [cs.cast_release_offset]
     if cs.bow_times is not None:
@@ -963,6 +970,7 @@ def _manifest(name: str, namespace: str, layout: dict, cs: _ClipSet,
         'attacks': [[e, s] for e, s in attack_states if s in converted],
         'has_cast': 'Mag_FF_Out' in converted,
         'has_bow': 'Bow_Release' in converted,
+        'has_gun': any(n.startswith('Gun_') for n in converted),
         'has_block': 'Block' in converted,
         'movement_types': move_types, 'speeds': speeds,
         'has_ragdoll': bool(ragdoll),

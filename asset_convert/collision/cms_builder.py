@@ -77,7 +77,7 @@ def run_mopp_bridge(vertices, triangles, shape_keys, timeout=300):
     """
     if not os.path.exists(_MOPP_BRIDGE):
         return None
-    temp_dir = str(paths.REPO / 'temp')
+    temp_dir = str(paths.DATA_ROOT / 'temp')
     os.makedirs(temp_dir, exist_ok=True)
     uid = uuid.uuid4().hex
     tmp_in = os.path.join(temp_dir, f'moppbridge_{uid}.json')

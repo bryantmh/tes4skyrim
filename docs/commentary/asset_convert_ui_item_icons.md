@@ -95,7 +95,10 @@ and greaves, pants and skirts Legs. That also covers Morroblivion's 20 skirts,
 which are in Oblivion's format, where nothing tells a skirt from pants. The
 symbols still differ per piece, as SkyUI's own icons separate armored hands
 from cloth gloves. Fallout guns keep a weapon name (Pistol, Rifle, ...): they
-replace a wrong weapon type, not a slot.
+replace a wrong weapon type, not a slot. Anim type 8 (Two Hand Handle: the minigun, the Gatling laser,
+the flamers, the Rock-It Launcher, New Vegas's CZ57 Avenger, plasma caster and incinerators; 9 records in
+Fallout 3, 12 in New Vegas) reads Big Gun, Fallout 3's own name for their skill; without a type it read
+SkyUI's Crossbow, the engine weapon type every gun carries.
 
 The type names live in the script movie (`TYPE_LABELS`), not in translation
 files: SKSE reads `Interface\Translations\<plugin>_<LANG>.txt` only for

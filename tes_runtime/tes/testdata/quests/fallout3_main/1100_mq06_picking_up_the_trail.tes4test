@@ -1,0 +1,103 @@
+# MQ06 Picking Up the Trail. MQ05 200 runs `SetStage MQ06 5` ("Escort Doctor Li inside the Citadel"). Li escorts the
+# player (MQ06LiToCitadelBailey, to MQ05ElderLyonsMarker 000BB21A in CitadelWorld): from the Wasteland through the
+# Citadel gate (000155F5 -> 0001560D). There Elder Lyons talks to her (MQ06ElderTalktoLi, a conversation with the
+# player within 500 of the marker; its last line sets MQ06.LiConv -1, its OnEnd DoctorLiRef.CitadelForceGreet 1),
+# and Li then turns to the player: "I... I need to rest." (000239A3: sets 10, "Ask Scribe Rothchild").
+case mq06_citadel
+bye if open
+until 600 GetStage MQ06 >= 5
+until 3600 MQ05.GateOpen == 1
+approach 000155F5
+wait 60
+activate 000155F5
+wait 300
+follow DoctorLiRef
+until 7200 DoctorLiRef.GetDistance MQ05ElderLyonsMarker < 400
+follow
+until 7200 MQ06.LiConv == -1
+hear 3600 DoctorLiRef I need to rest
+until 600 GetStage MQ06 >= 10
+bye if open
+end
+
+# Scribe Rothchild (ScribeRothchildRef, in the Citadel lab) opens on his condolences: "Thanks for your sympathy." ->
+# "My father was looking for something called a
+# G.E.C.K. Do you have one?" -> "So you know how to find one?" -> "Thanks for the help." (000209D7: 20, "Use the
+# Vault-Tec computer in the Citadel Archives").
+case mq06_rothchild
+bye if open
+until 600 GetStage MQ06 >= 10
+approach ScribeRothchildRef
+talk ScribeRothchildRef
+ask Thanks for your sympathy.
+ask My father was looking for something called a G.E.C.K.
+ask So you know how to find one?
+ask Thanks for the help.
+until 600 GetStage MQ06 >= 20
+bye if open
+end
+
+# The Vault-Tec terminal in the Archives (MQ06VTTerminalRef 00020841, cell Citadel02): DC Area Vault Listings ->
+# Vault 87 -> Equipment Issuances (item script `SetStage MQ06 30`, "Ask Scribe Rothchild about Vault 87").
+case mq06_terminal
+bye if open
+until 600 GetStage MQ06 >= 20
+approach 00020841
+wait 60
+activate 00020841
+wait 60
+pick DC Area Vault Listings
+pick Vault 87
+pick Equipment Issuances
+wait 30
+close FalloutTerminalMenu
+until 600 GetStage MQ06 >= 30
+end
+
+# Back to Rothchild: "Vault 87 has a G.E.C.K., but I don't know where it is." (000209FD: Rothmap 1, he walks to his map,
+# MQ06RothchildMapMarker) -> at the map "This map shows the locations of all known Vaults ..." (00023B3E) -> "I can handle
+# it." -> "There's got to be another way." -> "Don't you know?" -> "Thanks for your help." (00020ED4: 40, "Search
+# Lamplight Caverns").
+case mq06_vault87_map
+bye if open
+until 600 GetStage MQ06 >= 30
+approach ScribeRothchildRef
+talk ScribeRothchildRef
+ask Vault 87 has a G.E.C.K.
+bye if open
+until 3600 ScribeRothchildRef.GetDistance MQ06RothchildMapMarker < 100
+approach ScribeRothchildRef
+talk ScribeRothchildRef
+hear 600 ScribeRothchildRef This map shows the locations
+ask I can handle it.
+ask There's got to be another way.
+ask Don't you know?
+ask Thanks for your help.
+until 600 GetStage MQ06 >= 40
+bye if open
+end
+
+# Lamplight Caverns (LL 00020F91, from the Wasteland door 0006A17B). Mayor MacCready (MayorMacCreadyRef) stops the
+# player at the gate: "Hold it right there, mister!" (000031C2) -> "Whoa, hold on there. I'm a friend." -> ... "Can I come
+# in?" -> "How can I get you to trust me?" -> "Why, what happened to Sammy and Squirrel?" -> "What if I go and help
+# Sammy and the others? Then will you trust me?" (the same topic's line 000031C0, its own prompt) -> "You'd do that?"
+# (MQ06 50, MQ07 starts, "Rescue from Paradise").
+case mq06_lamplight_gate
+bye if open
+until 600 GetStage MQ06 >= 40
+approach 0006A17B
+wait 60
+activate 0006A17B
+wait 300
+# His force greet fires as the player nears the gate (from the cave mouth, 2,300 away, nothing came: fo3 m6_13).
+approach MayorMacCreadyRef
+hear 3600 MayorMacCreadyRef Hold it right there
+ask Whoa, hold on there. I'm a friend.
+ask Can I come in?
+ask How can I get you to trust me?
+ask Why, what happened to Sammy and Squirrel?
+ask What if I go and help Sammy and the others? Then will you trust me?
+until 600 GetStage MQ06 >= 50
+until 600 GetStage MQ07 >= 10
+bye if open
+end

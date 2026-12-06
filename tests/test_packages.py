@@ -27,6 +27,7 @@ from tes5_import.packages.converter import (
     convert_PACK,
     convert_flags,
 )
+from tes5_import.packages.use_weapon_command import write_use_weapon_quest
 from tes5_import.packages.templates import (
     ESCORT,
     FOLLOW,
@@ -681,6 +682,64 @@ def test_a_fallout_package_writes_its_authored_behavior_flags(monkeypatch):
     assert _pkdt_interrupt(_pack(6, **{'PKDT.Behavior': 0xCD03})) == 0x47
 
 
+def test_a_fallout_use_weapon_package_fires_at_its_target_two(monkeypatch):
+    """MQ11PrimeToGatePKG02bus01: UseWeapon at its place, the PTD2 reference as target, PKW3's bursts.
+
+    See: docs/commentary/tes5_import_package.md#fallout-use-weapon
+    """
+    monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+    rec = _pack(16, **{'PLDT.Type': 0, 'PLDT.Location': '000AE23D', 'PLDT.Radius': 1500,
+                       'PTDT.Type': 1, 'PTDT.Target': '00033FE2', 'PTDT.Count': 0,
+                       'PTD2.Type': 0, 'PTD2.Target': '0007902E', 'PTD2.Count': 0,
+                       'PKW3.Flags': 0, 'PKW3.FireRate': 0, 'PKW3.FireCount': 0, 'PKW3.Bursts': 3,
+                       'PKW3.ShotsMin': 1, 'PKW3.ShotsMax': 6, 'PKW3.PauseMin': 1.0, 'PKW3.PauseMax': 2.0})
+    subs = _subrecords(convert_PACK(rec, PackContext()))
+    assert struct.unpack_from('<I', _first(subs, 'PKCU'), 4)[0] == 0x0001C338
+    targets = [struct.unpack('<iIi', d) for s, d in subs if s == 'PTDA']
+    assert targets[1][:2] == (0, 0x7902E) and targets[2][:2] == (0, 0x7902E)
+    assert [struct.unpack('<iIi', d) for s, d in subs if s == 'PLDT'][1] == (0, 0xAE23D, 1500)
+    prime = PackContext(pack_runner_refs={0x1000: {0x5FD25}}, ref_base_sig={0x5FD25: 'CREA'})
+    subs = _subrecords(convert_PACK(rec, prime))
+    assert struct.unpack_from('<I', _first(subs, 'PKCU'), 4)[0] == 0x0004F750
+    ptda = [struct.unpack('<iIi', d) for s, d in subs if s == 'PTDA']
+    assert ptda[0][0] == 1 and ptda[0][1] & 0xFFFFFF == 0x33FE2 and ptda[1][:2] == (0, 0x7902E)
+
+
+class _PoolWriter:
+    """Just enough PluginWriter for a generated pool: one id per derive, every record kept."""
+
+    def __init__(self):
+        self.records = []
+
+    def derive_formid(self, site: str, key) -> int:
+        """A stand-in id per derive."""
+        return 0x01000100 + len(self.records)
+
+    def add_record(self, sig: str, data: bytes) -> None:
+        """Keep the record."""
+        self.records.append((sig, data))
+
+
+def test_a_scripted_use_weapon_slot_shoots_from_its_spot_alias_at_its_target_alias(monkeypatch):
+    """Prime's `useWeapon ... 3 0 0 1`: UseWeaponCreature at alias 1, firing at alias 2; three aliases per slot.
+
+    See: docs/commentary/script_convert.md#useweapon-is-a-package
+    """
+    monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+    writer = _PoolWriter()
+    write_use_weapon_quest(writer, {'mq11ldprimeref|libertyprimelaser|3|0|0|1|0': (0, 1)},
+                           {'ACRE': [{'EditorID': 'MQ11LDPrimeREF'}],
+                            'WEAP': [{'EditorID': 'LibertyPrimeLaser', 'FormID': '00033FE2'}]})
+    (pack_sig, pack), (quest_sig, quest) = writer.records
+    assert (pack_sig, quest_sig) == ('PACK', 'QUST')
+    subs = _subrecords(pack)
+    assert struct.unpack_from('<I', _first(subs, 'PKCU'), 4)[0] == 0x0004F750
+    assert [struct.unpack('<iIi', d) for s, d in subs if s == 'PLDT'] == [(8, 1, 0)]
+    ptda = [struct.unpack('<iIi', d) for s, d in subs if s == 'PTDA']
+    assert ptda[0][::2] == (1, 0) and ptda[0][1] & 0xFFFFFF == 0x33FE2 and ptda[1] == (4, 2, 0)
+    assert [s for s, _ in _subrecords(quest)].count('ALST') == 3
+
+
 def _conversation_locations(ltype: int, monkeypatch) -> list:
     """(type, place, radius) of each location input CG02DadToInsideTargetRange writes, its PLDT type set to `ltype`."""
     monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
@@ -817,3 +876,19 @@ def test_a_daily_force_greet_latches_on_completion_and_holds_its_exit(monkeypatc
     vmad = _vmad(packed)
     assert b'TES4_PackageDone' in vmad and b'Fragment_Hold' in vmad
     assert not _pkdt_flags(daily, ctx) & 0x400
+
+
+def test_a_gun_creature_routes_its_attack_press_to_the_gun_leaf():
+    """A gun creature's ActionRightAttack tree ends in a TES4GunFire leaf on GetEquippedItemType == 12 (a gun).
+
+    See: docs/commentary/asset_convert_falloutnv.md#creature-guns
+    """
+    from tes5_import.actors.creature_idles import build_creature_idles
+    writer = _PoolWriter()
+    build_creature_idles(writer, 'libertyprime', {'behavior_hkx': 'Actors/x/Behaviors/b.hkx', 'has_gun': True,
+                                                  'has_ragdoll': True})
+    leaves = [_subrecords(d) for _sig, d in writer.records]
+    gun = [subs for subs in leaves if ('ENAM', b'TES4GunFire\0') in subs]
+    assert len(gun) == 1
+    assert struct.unpack_from('<f', _first(gun[0], 'CTDA'), 4)[0] == 12.0
+    assert not [subs for subs in leaves if ('ENAM', b'bowAttackStart\0') in subs]

@@ -2358,6 +2358,36 @@ are not planned here).
   now ends in one extra closing phase whose completion test already holds
   (`scenes.released`, `GetDistance(listener) >= 0` on the speaker): the speaker is
   held through every line and released right after the last.
+- <a id="conversation-listener-holds"></a>**An actor listener is held too.** In Fallout
+  both people in a conversation are in dialogue until it ends, so neither runs a
+  package; a Skyrim scene actor with only dialogue actions keeps running its own.
+  In FO3 MQ06 (fo3 m6_7, 2026-12-05) Elder Lyons's `MQ06ElderTalktoLi` started
+  (LiConv 1), which ended Li's escort (`LiConv == 0`); her next package walked her
+  into the lab and the talk stopped after its first line. The target now gets a
+  HoldPosition package where it stands (`HOLD_HERE`, vanilla's
+  DefaultHoldPositionCurrentLoc64 shape) from the first line through the closing
+  phase, as FreeformKarthwastenAScene gives each of its actors a stand package. Only
+  a placed actor (ACHR/ACRE) is held: a talking activator target runs no package.
+- <a id="conversation-waits-for-the-player"></a>**A conversation with a trigger place waits
+  for the player.** A Dialogue package's PLD2 is where the player must be for it to
+  fire ([placed player conversation](tes5_import_package.md#placed-player-conversation)).
+  `MQ06ElderTalktoLi` names `MQ05ElderLyonsMarker`, radius 500, so Lyons questions Li
+  in the courtyard while the player watches. Its scene started as soon as Li walked
+  through the Citadel gate ahead of the player (LiConv 1 in the fo3 m6_8 checkpoint,
+  the player still outside). Phase 0 now also asks `GetDistance(PLD2 place) <= radius`
+  run on the player (`scenes.player_near`), beside the speaker reaching the target.
+- <a id="conversation-package-scripts"></a>**A conversation package's scripts run from its
+  scene.** A Fallout conversation package's OnEnd runs when the conversation ends. The
+  13 FO3 conversations whose packages have scripts were not planned at all ("has
+  scripts"), so the package fell back to saying its topic once: `MQ06ElderTalktoLi`
+  (OnEnd `Set DoctorLiRef.CitadelForceGreet to 1`) said Lyons's first line (LiConv 1)
+  and stopped, and Li's "I... I need to rest" (MQ06 10) never came. Converted, the
+  package drops Must Complete and its conditions fail once the first line counts
+  (`LiConv == 0`), so a package OnEnd would fire after line one. The sections now go to
+  the scene: `TES4_SF__<package>` (`script_convert.package_fragments.scene_psc`, extends
+  Scene) runs OnBegin from the scene's OnBegin and OnEnd (with a folded OnChange) from
+  its OnEnd, the speaker (`TES4Speaker`) their subject; the package keeps
+  `TES4_ConversationStart`.
 
 ### <a id="counted-loops"></a>A conversation topic that links to itself steps a counter 
 

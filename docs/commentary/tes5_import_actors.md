@@ -1358,6 +1358,31 @@ whatever the behavior graph offered them.
 Order is RNAM → SPCT → SPLO[] → COCT → CNTO, verified against both the xEdit
 TES5 definition (`wbDefinitionsTES5.pas`) and a real Skyrim.esm dump.
 
+## <a id="race-weapon-bits"></a>A race's weapon bits are its weapons' animation types
+
+**Code:** `tes5_import/actors/creature_races.py` `_item_vnam_bits`, `equipment.weapon_anim_type`.
+
+RACE VNAM ("Equipment Flags") is a hard gate in front of a creature's inventory. The
+template value, DogRace's hand-to-hand only, once left armed goblins, dremora and
+skeletons fighting bare-handed with their weapons in CNTO. Bits 13 and up are set in
+every vanilla race (`FFFFE…`); the low bits vary (FalmerRace `FFFFEE8B`,
+DraugrRace / SkeletonRace `FFFFE6FF`, NordRace `FFFFFFFF`).
+
+The engine tests the bit numbered by the weapon's own AnimationType, and it reads the
+weapon's raw type, so FalloutRuntime's hand type 13 does not apply: in SkyrimSE
+1.6.1170 the ranged combat item's factory (0x812910, which builds
+`CombatInventoryItemRanged`) first calls 0x678190, and that function returns false
+for a flagged weapon (+0x198 bit 0), else takes the anim-type byte (+0x19d) and asks
+the race at 0x3e11f0, `bt dword [race+0x428], animType`. So a crossbow (type 9)
+needs bit 9, which xEdit labels "Spell" (and bit 12 "Crossbow"). The converter
+used to map the TES4 weapon type to bits after xEdit's names, and read FO3/FNV
+WEAPs through the TES4 enum: Liberty Prime's laser (FO3 type 5) counted as an
+Oblivion bow, bits 7 and 12. A gun converts to type 9, the race lacked bit 9, and
+no converted creature could use a gun: the AI never built a ranged item, never
+equipped it, and never attacked (fo3 m11_8 .. m11_15). Each carried weapon now
+sets `1 << weapon_anim_type(rec)`, the same function the WEAP converter writes
+DNAM from, so race and weapon cannot disagree.
+
 ## <a id="caster-race-needs-a-castable-spell"></a>A creature race is a caster only for a castable spell
 
 **Code:** `tes5_import/actors/creature_races.py` `_creature_equip_flags`.

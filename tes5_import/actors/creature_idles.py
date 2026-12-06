@@ -236,6 +236,9 @@ _BOW_RELEASE_CTDAS = [bytes.fromhex(
     bytes.fromhex(
     '00A58B000000E0406C00991200000000000000000000000000000000FFFFFFFF')]
 
+#: A gun's attack leaf: GetEquippedItemType == 12, the crossbow FalloutRuntime answers for a gun (hand type 13).
+_GUN_EQUIPPED_CTDA = _BOW_EQUIPPED_CTDA[:4] + bytes.fromhex('00004041') + _BOW_EQUIPPED_CTDA[8:]
+
 #: (action, root suffix, cast leaf under that root, bow leaf, event, root DATA, leaf DATA, leaf CTDA).
 _BOW_BRANCHES = (
     ('ActionRightAttack', 'RightAttackRoot', 'RightAttackMagic', 'BowAttack',
@@ -244,15 +247,19 @@ _BOW_BRANCHES = (
      'attackRelease', '000000000000', '000000630000', _BOW_RELEASE_CTDAS),
 )
 
+#: The gun leaf under the attack root: TES4GunFire, which FalloutRuntime also sends for a gun holder's press.
+_GUN_LEAF = ('GunAttack', 'TES4GunFire', '000000110000', _GUN_EQUIPPED_CTDA)
 
-def _build_bow_idles(writer, base: str, dnam: str, cast_right: bool) -> None:
-    """The bow action tree, routed as vanilla's draugr routes it.
 
-      ActionRightAttack  -> root -> leaf ENAM bowAttackStart (bow equipped)
+def _build_bow_idles(writer, base: str, dnam: str, cast_right: bool, bow: bool = True, gun: bool = False) -> None:
+    """The ranged action tree, routed as vanilla's draugr routes the bow.
+
+      ActionRightAttack  -> root -> leaf ENAM bowAttackStart (bow equipped), then a gun leaf ENAM TES4GunFire
       ActionRightRelease -> root -> leaf ENAM attackRelease
 
     A graph has one root per action, so a right-hand cast tree's roots
-    (`cast_right`) take the bow leaves as later siblings of its own.
+    (`cast_right`) take these leaves as later siblings of its own.
+    See: docs/commentary/asset_convert_falloutnv.md#creature-guns
     """
     for (action, root_sfx, cast_sfx, leaf_sfx, evt, root_data, leaf_data,
          ctda) in _BOW_BRANCHES:
@@ -263,8 +270,12 @@ def _build_bow_idles(writer, base: str, dnam: str, cast_right: bool) -> None:
             root = _idle(writer, f'{base}{root_sfx}', dnam, '',
                          _ACTIONS[action], 0, bytes.fromhex(root_data))
             previous = 0
-        _idle(writer, f'{base}{leaf_sfx}', dnam, evt, root, previous,
-              bytes.fromhex(leaf_data), ctda=ctda)
+        if bow or action == 'ActionRightRelease':
+            previous = _idle(writer, f'{base}{leaf_sfx}', dnam, evt, root, previous,
+                             bytes.fromhex(leaf_data), ctda=ctda)
+        if gun and action == 'ActionRightAttack':
+            g_sfx, g_evt, g_data, g_ctda = _GUN_LEAF
+            _idle(writer, f'{base}{g_sfx}', dnam, g_evt, root, previous, bytes.fromhex(g_data), ctda=g_ctda)
 
 
 def _build_block_idles(writer, base: str, dnam: str) -> None:
@@ -380,8 +391,9 @@ def build_creature_idles(writer, folder: str, proj: dict) -> None:
                           'Right' if has_block else 'Left')
     if has_block:
         _build_block_idles(writer, base, dnam)
-    if proj.get('has_bow'):
-        _build_bow_idles(writer, base, dnam, has_cast and has_block)
+    if proj.get('has_bow') or proj.get('has_gun'):
+        _build_bow_idles(writer, base, dnam, has_cast and has_block, bool(proj.get('has_bow')),
+                         bool(proj.get('has_gun')))
 
     # Aware vocal: the entry point for the graph's AwareVocal state (CSDT
     # Aware slot). ActionIdleWarn fires during an aggro warning — the exact

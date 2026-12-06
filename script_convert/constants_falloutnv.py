@@ -61,6 +61,9 @@ FALLOUT_UNMAPPED_ACTOR_VALUES = frozenset({
 #: FO3/FNV spellings of shared handlers: alias -> the handler's TES4 name.
 FALLOUT_COMMAND_ALIASES = {'cios': 'cast', 'castimmediateonself': 'cast'}
 
+#: DamageObject's row, shared by its long and short names.
+_DAMAGE_OBJECT = dict(emit='{ref}.DamageObject({f0})', subj='OBJREF')
+
 #: FO3/FNV commands as COMMAND_ROWS specs (Cmd keyword arguments); 'MAP'/'ACTOR' name constants.MAP/ACTOR.
 FALLOUT_COMMAND_ROWS = {
     'setenemy': dict(emit='{p0}.SetEnemy({p1}, {b2}, {b3})',
@@ -86,6 +89,9 @@ FALLOUT_COMMAND_ROWS = {
         flags='actor_only zero_arg'),
     'getdestructionstage': dict(emit='{ref}.GetCurrentDestructionStage()',
                                 subj='OBJREF', flags='zero_arg'),
+    'damageobject': _DAMAGE_OBJECT,
+    #: DamageObject's short name (MQ11's party buses: `MQ11Partybus01.do 1000`).
+    'do': _DAMAGE_OBJECT,
     'getcontainerinventorycount': dict(
         emit='0', note='{f} - GetNumItems is SKSE-only, not vanilla (read as 0)',
         flags='zero_arg'),

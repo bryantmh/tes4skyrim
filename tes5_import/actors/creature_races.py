@@ -42,7 +42,7 @@ from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
                      pack_formid_subrecord, pack_obnd)
 from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..overrides.adoption import generated_formid
-from ..record_types.equipment import attack_spell
+from ..record_types.equipment import attack_spell, weapon_anim_type
 from .creature_projects import (bodies_of, folder_of,
                                 folders_built_by_master, load_projects)
 from .creature_speakers import talking_creatures
@@ -136,42 +136,13 @@ _NAM4_IMPACT_MAT = 0x0005A28F
 _NAM5_IMPACT_SET = 0x000A956F
 _ONAM_OPEN_SND = 0x000A5013
 _LNAM_CLOSE_SND = 0x000A5014
-# RACE VNAM 'Equipment Flags' — which weapon classes this race may EQUIP.
-# Bit 0 Hand To Hand, 1 1H Sword, 2 1H Dagger, 3 1H Axe, 4 1H Mace,
-# 5 2H Sword, 6 2H Axe, 7 Bow, 8 Staff, 9 Spell, 10 Shield, 11 Torch,
-# 12 Crossbow (wbDefinitionsTES5.pas:9510).  The engine refuses to equip a
-# class whose bit is clear, so this is a hard gate in front of the actor's
-# inventory — not a hint.
-#
-# The template value below is DogRace's: hand-to-hand ONLY.  Every generated
-# creature race inherited it, which is why armed creatures (goblins, dremora,
-# skeletons) carried their weapons but fought bare-handed — the weapon was in
-# CNTO and combat AI wanted it, but the race forbade the equip.  Weapon-using
-# vanilla creature races set the bits they need instead: FalmerRace FFFFEE8B,
-# DraugrRace/SkeletonRace FFFFE6FF, NordRace FFFFFFFF.
-#
-# Bits 13+ are set in every vanilla race (the high FFFFE… pattern is universal,
-# including DogRace), so they carry over unchanged and only the low 13 vary.
-_VNAM_BASE = 0xFFFFE000          # the always-set high bits, no weapon class
+#: VNAM bits every vanilla race sets (docs/commentary/tes5_import_actors.md#race-weapon-bits).
+_VNAM_BASE = 0xFFFFE000
 _VNAM_HAND_TO_HAND = 1 << 0
 _VNAM_SPELL = 1 << 9
 _VNAM_SHIELD = 1 << 10
 _VNAM_TORCH = 1 << 11
 
-# TES4 WEAP DATA.Type → the VNAM bit that lets the race equip it.
-# (wbDefinitionsTES4 WEAP: 0 Blade1H, 1 Blade2H, 2 Blunt1H, 3 Blunt2H,
-# 4 Staff, 5 Bow.)  Oblivion has no separate dagger/axe/mace class, so a 1H
-# blade opens Sword+Dagger and 1H blunt opens Axe+Mace — the converted WEAP
-# records pick one of those Skyrim types per weapon, and the race must permit
-# whichever the converter chose or that weapon alone stays unequipped.
-_TES4_WEAP_TYPE_VNAM = {
-    0: (1 << 1) | (1 << 2),      # Blade 1H  → 1H Sword + 1H Dagger
-    1: (1 << 5) | (1 << 6),      # Blade 2H  → 2H Sword + 2H Axe
-    2: (1 << 3) | (1 << 4),      # Blunt 1H  → 1H Axe + 1H Mace
-    3: (1 << 5) | (1 << 6),      # Blunt 2H  → 2H Sword + 2H Axe
-    4: 1 << 8,                   # Staff
-    5: (1 << 7) | (1 << 12),     # Bow       → Bow + Crossbow
-}
 
 # EQUP equip slots (Skyrim.esm EQUP dump).  A race lists the slots it can fill;
 # DogRace names only RightHand, so even with the VNAM bits set an armed
@@ -681,11 +652,8 @@ def creature_capped_level(rec: dict) -> int:
     return int(level)
 
 
-# Built by build_creature_races from this plugin (+ its masters'): the item
-# graph a CREA inventory can reach.  Phase 0f runs BEFORE outfits.load_item_index
-# (Phase 0i), so the race builder cannot use that index and keeps its own —
-# it only needs weapon/armor types, not the outfit slot machinery.
-_WEAP_TYPE = {}      # fid_low24 → TES4 WEAP DATA.Type
+#: fid_low24 -> the converted weapon's TES5 AnimationType (build_creature_races' own item index, before outfits').
+_WEAP_TYPE = {}
 _ARMOR_FIDS = set()  # fid_low24 of ARMO records (shield detection)
 _SHIELD_FIDS = set() # fid_low24 of ARMO records occupying the shield slot
 _LVLI_REC = {}       # fid_low24 → LVLI record dict
@@ -727,7 +695,7 @@ def load_creature_item_index(by_type: dict, master_export: dict = None) -> None:
         except (ValueError, TypeError):
             return
         if sig == 'WEAP':
-            _WEAP_TYPE[fid] = get_int(rec, 'DATA.Type')
+            _WEAP_TYPE[fid] = weapon_anim_type(rec)
         elif sig == 'ARMO':
             _ARMOR_FIDS.add(fid)
             if get_int(rec, 'BMDT.BipedFlags') & (_TES4_BIPED_SHIELD
@@ -758,9 +726,9 @@ def _item_vnam_bits(fid: int, depth: int = 0, path=()) -> int:
     fid &= 0x00FFFFFF
     if fid in path or depth > _MAX_LVLI_DEPTH:
         return 0
-    wtype = _WEAP_TYPE.get(fid)
-    if wtype is not None:
-        return _TES4_WEAP_TYPE_VNAM.get(wtype, 0)
+    anim_type = _WEAP_TYPE.get(fid)
+    if anim_type is not None:
+        return 1 << anim_type
     if fid in _SHIELD_FIDS:
         return _VNAM_SHIELD
     if fid in _ARMOR_FIDS:

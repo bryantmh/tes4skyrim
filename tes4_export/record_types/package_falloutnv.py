@@ -22,6 +22,9 @@ _DIALOGUE_TYPES = {0: 'Conversation', 1: 'SayTo'}
 #: PLDT types whose value is a FormID: near reference, in cell, object ID.
 _REFERENCE_LOCATIONS = (0, 1, 4)
 
+#: PTDT / PTD2 type whose value is an enum, not a FormID: Object Type.
+_OBJECT_TYPE_TARGET = 2
+
 #: A section's FormID subrecords -> field name; SCRO is numbered in order instead.
 _FORMID_FIELDS = {'INAM': 'Idle', 'TNAM': 'Topic', 'SCRO': ''}
 
@@ -41,7 +44,27 @@ def emit_package_deltas(lines: list, rec: Record) -> None:
         ltype, value, radius = struct.unpack_from('<iIi', pld2.data, 0)
         shown = get_formid_str(value) if ltype in _REFERENCE_LOCATIONS else str(value)
         lines += [f'PLD2.Type={ltype}', f'PLD2.Location={shown}', f'PLD2.Radius={radius}']
+    _emit_use_weapon(lines, rec)
     _emit_sections(lines, rec)
+
+
+def _emit_use_weapon(lines: list, rec: Record) -> None:
+    """A Use Weapon package's PKW3 fire settings and PTD2 target (xEdit wbDefinitionsFO3 PACK).
+
+    See: docs/commentary/tes5_import_package.md#fallout-use-weapon
+    """
+    pkw3 = get_subrecord(rec, 'PKW3')
+    if pkw3 and len(pkw3.data) >= 20:
+        flags, rate, count, bursts, shots_min, shots_max, pause_min, pause_max = struct.unpack_from(
+            '<IBBHHHff', pkw3.data, 0)
+        lines += [f'PKW3.Flags={flags}', f'PKW3.FireRate={rate}', f'PKW3.FireCount={count}',
+                  f'PKW3.Bursts={bursts}', f'PKW3.ShotsMin={shots_min}', f'PKW3.ShotsMax={shots_max}',
+                  f'PKW3.PauseMin={pause_min}', f'PKW3.PauseMax={pause_max}']
+    ptd2 = get_subrecord(rec, 'PTD2')
+    if ptd2 and len(ptd2.data) >= 12:
+        ttype, target, count = struct.unpack_from('<iIi', ptd2.data, 0)
+        shown = str(target) if ttype == _OBJECT_TYPE_TARGET else get_formid_str(target)
+        lines += [f'PTD2.Type={ttype}', f'PTD2.Target={shown}', f'PTD2.Count={count}']
 
 
 def _emit_sections(lines: list, rec: Record) -> None:

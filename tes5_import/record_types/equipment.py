@@ -427,8 +427,8 @@ def _build_weapon_1stperson_stat(edid: str, model_path: str, stat_fid: int) -> b
 # Weapon converters
 # ---------------------------------------------------------------------------
 
-def _weapon_anim_type(rec: dict, tes4_type: int, model: str) -> int:
-    """The TES5 AnimationType this weapon should carry.
+def weapon_anim_type(rec: dict) -> int:
+    """The TES5 AnimationType this weapon should carry, which is also the race VNAM bit that lets an actor use it.
 
     Skyrim's behaviour graph drives equip/draw from the animation type, and it
     must agree with the NIF's Prn node or the weapon is invisible when drawn:
@@ -437,8 +437,9 @@ def _weapon_anim_type(rec: dict, tes4_type: int, model: str) -> int:
 
     See: docs/commentary/tes4_export_falloutnv.md#weapons-guns-become-crossbows
     """
+    tes4_type = get_int(rec, 'DATA.Type')
     anim_type = WEAPON_TYPE_MAP.get(tes4_type, 1)
-    path = model.lower().replace('\\', '/')
+    path = get_str(rec, 'Model.MODL').lower().replace('\\', '/')
     if tes4_type == 2 and anim_type == 4:
         if 'waraxe' in path or '/axe' in path or '_axe' in path:
             anim_type = 3
@@ -525,7 +526,7 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
         subs += pack_string_subrecord('MODL', prefix_path(model))
     subs += _enchantment_subs(rec)
     tes4_type = get_int(rec, 'DATA.Type')
-    anim_type = _weapon_anim_type(rec, tes4_type, model)
+    anim_type = weapon_anim_type(rec)
     subs += pack_formid_subrecord('ETYP', WEAPON_ANIM_EQUP.get(anim_type, 0x00013F42))
     subs += pack_formid_subrecord('BIDS', WEAPON_ANIM_BIDS.get(anim_type, 0x000183FF))
     subs += pack_formid_subrecord('BAMT', WEAPON_ANIM_BAMT.get(anim_type, 0x000774C2))

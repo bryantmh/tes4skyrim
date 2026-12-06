@@ -57,11 +57,12 @@ _ACTOR_ONLY_ANY_RE = re.compile(
 
 # See: docs/commentary/script_convert.md#say-line-fallback-duration
 SAY_LINE_SECONDS = 3.0
-# SayLine's start timeout: how long it waits for the engine's OnBegin fragment
-# before declaring the line dropped.  Mirrors SAY_START_WAIT in
-# TES4Polyfill.psc and bounds how long a SayLine call can block, which is what
-# the say-timer pre-charge has to outlast.
+#: SayLine's start timeout for the engine's OnBegin fragment; mirrors SAY_START_WAIT in TES4Polyfill.psc.
 SAY_START_WAIT = 1.5
+#: SayLine's longest wait for its own speaker; mirrors SAY_HOLD in TES4Polyfill.psc.
+SAY_HOLD = 600.0
+#: What a Say's timer holds while SayLine blocks: longer than any SayLine call, so only its return reopens the guard.
+SAY_TIMER_HOLD = SAY_HOLD + SAY_START_WAIT
 
 # The names the expression path treats as COMMANDS even though they are
 # absent from COMMAND_ROWS -- each has a dedicated handler in
@@ -113,6 +114,8 @@ class ScriptConverter:
     force_greet_slots: dict = {}
     #: ForceFlee destination key ('cell|ref', lower) -> (first alias, count), from build_force_flee_slots.
     force_flee_slots: dict = {}
+    #: UseWeapon key -> (first alias, slot count), from use_weapon_command.build_use_weapon_slots.
+    use_weapon_slots: dict = {}
     #: True for an FO3/FNV source, whose commands lack TES4's limits (SetScale's 0.5-2.0 clamp).
     fallout_source: bool = False
 
@@ -222,10 +225,9 @@ class ScriptConverter:
         drains it, and any beat an End result adds lands on top, exactly as
         in Oblivion.
 
-        The pre-charge closes this poll's own `T <= 0` guard for the ~2s a
-        SayLine can take (a Say nothing qualifies for waits out its start
-        timeout), so a second poll tick cannot start a duplicate; SayLine also
-        keeps one waiter per speaker.
+        T holds SAY_TIMER_HOLD until SayLine returns, so the `T <= 0` guard of
+        the poll counting T down stays closed however late its passes come.
+        See: docs/commentary/script_convert.md#a-say-holds-its-timer
         """
         m = self._SAY_CALL_RE.match(say_call or '')
         ms = self._SPEAK_AS_CALL_RE.match(say_call or '')
@@ -234,39 +236,22 @@ class ScriptConverter:
             return (f'{target} = {SAY_LINE_SECONDS:g}{delay}\n'
                     f'  {say_call}')
         fallback = self._say_fallback_seconds(say_call)
+        blocks = self._say_may_block()
         if ms:
-            # A speak-as site (see _say_speak_as): the measuring variant waits
-            # for the INFO's Begin fragment the same way SayLine does and
-            # returns the same measured length.
-            pre = SAY_START_WAIT + 0.25
-            fn = 'SpeakAsLine' if self._say_may_block() else 'SpeakAsLineNoWait'
+            fn = 'SpeakAsLine' if blocks else 'SpeakAsLineNoWait'
             call = (f'TES4Polyfill.{fn}({fallback:g}, '
                     f'{ms.group("topic").strip()}, {ms.group("scene").strip()})')
-            if self.sc.var_types.get(target.lower().split('.')[-1]) == 'Int':
-                return (f'{target} = {int(pre + 0.999)}  ; TES4 Say: closed until the line is under way\n'
-                        f'  {target} = Math.Ceiling({call}){delay}')
-            return (f'{target} = {pre:g}  ; TES4 Say: closed until the line is under way\n'
-                    f'  {target} = {call}{delay}')
-        speaker = m.group('recv').strip()
-        topic = m.group('topic').strip()
-        # The pre-charge closes this poll's own `T <= 0` guard for as long as
-        # SayLine can still be BLOCKED, so a second tick cannot re-enter.
-        #
-        # The bound is SayLine's own start timeout (SAY_START_WAIT, 1.5s), NOT
-        # the line length: on a line the engine ACCEPTS it returns after the
-        # measured 0.18s median / 0.84s max (, 76 lines), and on a
-        # DROPPED line it waits the full timeout and returns 0.0.  The old
-        # `min(fallback + 1.0, 2.0)` scaled with the line instead, so a long
-        # line charged 2.0s of closed guard even though SayLine had already
-        # returned -- dead air on the timer of every line in the topic.
-        pre = SAY_START_WAIT + 0.25
-        call_fn = 'SayLine' if self._say_may_block() else 'SayLineNoWait'
-        call = f'TES4Polyfill.{call_fn}({speaker}, {topic}, {fallback:g})'
+        else:
+            fn = 'SayLine' if blocks else 'SayLineNoWait'
+            call = f'TES4Polyfill.{fn}({m.group("recv").strip()}, {m.group("topic").strip()}, {fallback:g})'
+        return self._held_say(target, call, delay)
+
+    def _held_say(self, target: str, call: str, delay: str) -> str:
+        """T set to SAY_TIMER_HOLD, then to `call`'s line length (rounded up for a TES4 `short`)."""
         if self.sc.var_types.get(target.lower().split('.')[-1]) == 'Int':
-            # A TES4 `short` holding a Say length: round UP so the tail survives.
-            return (f'{target} = {int(pre + 0.999)}  ; TES4 Say: closed until the line is under way\n'
+            return (f'{target} = {int(SAY_TIMER_HOLD + 0.999)}  ; TES4 Say: closed until the line is under way\n'
                     f'  {target} = Math.Ceiling({call}){delay}')
-        return (f'{target} = {pre:g}  ; TES4 Say: closed until the line is under way\n'
+        return (f'{target} = {SAY_TIMER_HOLD:g}  ; TES4 Say: closed until the line is under way\n'
                 f'  {target} = {call}{delay}')
 
     def _owning_scripts(self, ref_name: str, *, converted_only: bool = True,
@@ -881,26 +866,20 @@ class ScriptConverter:
             todo = '  ;TODO' + value.split(';TODO', 1)[1] if ';TODO' in value else ''
             return f'{target}.SetValue({clean}){todo}'
 
-        # `set X.fQuestDelayTime to N` kicks the OWNING quest script's poll.
-        # NEVER RegisterForUpdate here: that is a REPEATING zero-interval
-        # registration -- OnUpdate every frame until something unregisters it
-        # -- and it shipped in 45 scripts.  A single update is the TES4
-        # semantics anyway: the converted OnUpdate re-arms itself, and per the
-        # TES4 CS a delay of 0 means "revert to the DEFAULT 5s cadence".
         if target.endswith('.fQuestDelayTime'):
-            quest_ref = target.rsplit('.', 1)[0]
-            try:
-                fval = float(value.strip())
-            except ValueError:
-                return (f'{quest_ref}.RegisterForSingleUpdate({value.strip()})'
-                        f'  ;fQuestDelayTime')
-            if fval <= 0:
-                return (f'{quest_ref}.RegisterForSingleUpdate(5.0)'
-                        f'  ;fQuestDelayTime = 0 (TES4 default cadence)')
-            return (f'{quest_ref}.RegisterForSingleUpdate({fval:g})'
-                    f'  ;fQuestDelayTime')
-
+            return self._quest_delay_set(target, value, value_node, extends)
         return self._typed_assign(target, value, value_node, extends)
+
+    def _quest_delay_set(self, target: str, value: str, value_node, extends: str) -> str:
+        """`set X.fQuestDelayTime to N`: store N, which X's poll re-arms at, and start X's next pass at that delay.
+
+        A single update, never RegisterForUpdate (a repeating registration).
+        See: docs/commentary/script_convert.md#a-quest-script-keeps-its-delay
+        """
+        quest_ref = target.rsplit('.', 1)[0]
+        kick = f'TES4Polyfill.QuestDelay({value.strip()})'
+        return (self._typed_assign(target, value, value_node, extends)
+                + f'\n  {quest_ref}.RegisterForSingleUpdate({kick})')
 
     def _typed_assign(self, target: str, value: str, value_node,
                       extends: str) -> str:

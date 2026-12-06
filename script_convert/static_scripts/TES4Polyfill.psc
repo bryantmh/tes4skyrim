@@ -1009,6 +1009,46 @@ Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Glo
   akActor.EvaluatePackage()
 EndFunction
 
+; FO3/FNV `UseWeapon <weapon> <source> <target>`: a slot of `akPool` (TES4UseWeapons) is
+; three aliases from aiFirst + 3 * i: the shooter, whose UseWeapon package stands at the
+; spot alias and fires at the target alias.  The package's OnEnd fragment
+; (TES4_ForceGreetDone) empties the shooter's alias.  With every slot busy, the first
+; is taken over.  See docs/commentary/script_convert.md#useweapon-is-a-package
+Function UseWeapon(Quest akPool, Int aiFirst, Int aiCount, Actor akShooter, Form akWeapon, ObjectReference akSpot, ObjectReference akTarget) Global
+  If !akPool || !akShooter || !akTarget
+    Return
+  EndIf
+  If !akPool.IsRunning()
+    akPool.Start()
+  EndIf
+  Int slot = -1
+  Int i = 0
+  While i < aiCount
+    ObjectReference held = (akPool.GetAlias(aiFirst + 3 * i) as ReferenceAlias).GetReference()
+    If held == akShooter
+      slot = aiFirst + 3 * i
+      i = aiCount
+    ElseIf !held && slot < 0
+      slot = aiFirst + 3 * i
+    EndIf
+    i += 1
+  EndWhile
+  If slot < 0
+    slot = aiFirst
+  EndIf
+  If !akSpot
+    akSpot = akShooter
+  EndIf
+  (akPool.GetAlias(slot + 1) as ReferenceAlias).ForceRefTo(akSpot)
+  (akPool.GetAlias(slot + 2) as ReferenceAlias).ForceRefTo(akTarget)
+  Weapon gun = akWeapon as Weapon
+  If gun && akShooter.GetItemCount(gun) > 0
+    akShooter.EquipItem(gun, False, True)
+  EndIf
+  (akPool.GetAlias(slot) as ReferenceAlias).ForceRefTo(akShooter)
+  akShooter.EvaluatePackage()
+EndFunction
+
 ; ==========================================================================
 ; Container
 ; ==========================================================================
@@ -1110,6 +1150,23 @@ Function SetRestrained(Actor akActor, Bool abRestrained, FormList akRestrained) 
   ElseIf akRestrained
     akRestrained.RemoveAddedForm(akActor)
   EndIf
+EndFunction
+
+; TES4 `evp` picked at once; Skyrim's flags the next AI update.  Used only where
+; the same block then changes a variable the actor's packages test: waits until
+; the package changes (at most 30 frames, at least 2).
+; See docs/commentary/script_convert.md#evp-picks-before-the-script-goes-on
+Function EvaluateNow(Actor akActor) Global
+  If akActor == None
+    Return
+  EndIf
+  Package before = akActor.GetCurrentPackage()
+  akActor.EvaluatePackage()
+  Int frames = 0
+  While frames < 2 || (frames < 30 && akActor.GetCurrentPackage() == before)
+    Utility.WaitMenuMode(0.0)
+    frames += 1
+  EndWhile
 EndFunction
 
 ; TES4 `setrestrained 0` then `addscriptpackage P` on one actor ran in one frame,
@@ -1604,8 +1661,8 @@ EndFunction
 ; line's overhead into a per-speaker running average (Variable04) and a
 ; global one on the player.
 ; How long SayLine waits for the engine's OnBegin fragment before declaring
-; the line dropped.  This BOUNDS how long a SayLine call can block, so the
-; say-timer pre-charge the converter emits must outlast it -- converter.py
+; the line dropped.  With SAY_HOLD it BOUNDS how long a SayLine call can block,
+; so the say-timer hold the converter emits must outlast both -- converter.py
 ; keeps SAY_START_WAIT in step.  Nominal: the engine begins a line it accepts
 ; within ~0.15-0.26s (measured), and each iteration is a VM turn, so under
 ; load the real wait stretches with everything else.
@@ -1636,6 +1693,15 @@ EndFunction
 
 Float Function SAY_START_WAIT() Global
   Return 1.5
+EndFunction
+
+; How long SayLine waits for its own speaker to be free (a line of its own, a
+; conversation with the player).  With SAY_START_WAIT it bounds how long a
+; SayLine call can block, which the converter's say-timer hold must outlast:
+; converter.py keeps SAY_HOLD in step.
+; See docs/commentary/script_convert.md#a-say-holds-its-timer
+Float Function SAY_HOLD() Global
+  Return 600.0
 EndFunction
 
 ; How long to wait for the engine to BEGIN a line before treating it as
@@ -1765,7 +1831,7 @@ Float Function SayLine(ObjectReference akSpeaker, Topic akTopic, Float afFallbac
   ; and so one unrelated ambient line cannot hold up a whole conversation.
   Float otherCap = SAY_ACCEPT_WAIT()
   Float waited = 0.0
-  While waited < 600.0 && (a.IsInDialogueWithPlayer() || _IsSpeaking(a) \
+  While waited < SAY_HOLD() && (a.IsInDialogueWithPlayer() || _IsSpeaking(a) \
                            || (waited < otherCap && _OtherLineInProgress()))
     Utility.Wait(0.05)
     waited += 0.05
@@ -2196,6 +2262,35 @@ Float Function _GameDays(Float afSeconds) Global
     scale = ts.GetValue()
   EndIf
   Return afSeconds * scale / 86400.0
+EndFunction
+
+; A TES4 quest script's cadence: its fQuestDelayTime, the 5 s default while that
+; is 0, never under the converter's 0.1 s poll floor.
+; See docs/commentary/script_convert.md#a-quest-script-keeps-its-delay
+Float Function QuestDelay(Float afDelay) Global
+  If afDelay <= 0.0
+    Return 5.0
+  ElseIf afDelay < 0.1
+    Return 0.1
+  EndIf
+  Return afDelay
+EndFunction
+
+; The part of a late poll pass's afReal seconds that game time also saw
+; (afGameDays), for getSecondsPassed.  TES4 counted only frames the world ran:
+; a save-load restores game time and a paused menu stops it, while the real
+; clock runs on.  A pass the VM delivered late keeps all of its time.  The 1 s
+; margin absorbs game-time float rounding (0.26 s per pass past day 512).
+; See docs/commentary/script_convert.md#a-slow-pass-keeps-its-time
+Float Function WorldSeconds(Float afReal, Float afGameDays, Float afInterval) Global
+  If afGameDays < 0.0
+    Return afInterval
+  EndIf
+  Float world = afGameDays / _GameDays(1.0)
+  If afReal > world + 1.0
+    Return world
+  EndIf
+  Return afReal
 EndFunction
 
 ; ======================================================== reset interior ==

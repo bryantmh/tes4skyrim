@@ -17,7 +17,7 @@ STAGES = {
               ('writing index', 0.18)),
     'mesh': (('loading export index', 0.49),
              ('resolving cell + collision', 0.36),
-             ('generating navmesh', 0.15)),
+             ("loading the plugin's navmesh", 0.15)),
     'seams': (('generating neighbour cells', 1.0),),
     'collision': (('scanning mesh collision (waits for any running build)', 1.0),),
 }

@@ -900,6 +900,20 @@ which the engine also dereferences (vanilla ships no manager with 0 sequences).
 The entry is rewritten to name the real block, or the engine cannot re-bind it at
 run time.
 
+The rewrite also gives the entry its shader's controller class. The Lighting-or-Effect
+re-stamp (`_restamp_entry`) looks the entry up by name, and `TailFlame:0` names no
+block, so a suffix entry kept its provisional Lighting controller; the suffix pass then
+refused to bind it to the geometry's `BSEffectShaderProperty` but still renamed it.
+Fallout 3's `effects/fxartillerystrike01.nif` (the Enclave artillery shell MQ11's
+battle spawns) shipped two `BSLightingShaderPropertyFloatController`s that the engine
+bound to an `AddOnNode` by name, and the run's heap broke within minutes: a
+`NiBlendFloatInterpolator` item array freed twice, its free block linked to itself, the
+allocator looping on it under its lock (fo3 m11_4 exit, m11_5 hang,
+`temp/crash/hang_m11_5.*`). The suffix pass now re-stamps through `_restamp_entry` once
+it knows the shader, runs before the controlled-block strings are stamped, and drops an
+entry that then repeats another's (node, controller class, variable): the shared-property
+fan-out had already given the geometry that entry under its real name.
+
 ## The three flags that select a conversion path
 <a id="convert-nif-path-flags"></a>
 
@@ -2583,7 +2597,15 @@ half the mesh's width, so dropping it took the measured total from 195.4 to
 the tree is unstable while passes add and remove siblings.
 
 `strip_spinning_doors` runs only on the non-Morrowind branch, so it can never
-remove the swing synthesis has just built.
+remove the swing synthesis has just built, and only for a door Morrowind content
+places (`door_needs_reach`: a TES3 or Morroblivion plugin). Fallout 3 does ship
+door records that turn a part about its own centre: the G.E.C.K. pedestal
+(`clutter/questitems/mq08geckplatform.nif`, its helix turns as it opens) and the
+Paradise Falls Burger Boy arm. Stripped, the pedestal shipped with no sequences and
+static collision, its open state never moved it, and Fawkes never reached the
+G.E.C.K. beside it (fo3 m8_4). Census of door models whose source has sequences and
+whose shipped copy had none: Fallout3.esm 2 of 93, Oblivion 0 of 109, Nehrim 0 of
+100, FalloutNV 0 of 74; after the gate, Fallout3.esm 0 of 93.
 
 Measured across the corpus at a 0.25 cutoff, **every door that swings is
 hinged, with no exception**: 8/8 Morrowind, 18/18 Morroblivion, 66/66 Oblivion.

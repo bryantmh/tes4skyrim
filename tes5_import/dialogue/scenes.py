@@ -21,8 +21,9 @@ _SCENE_FLAGS = 4
 #: Action types: a line of dialogue, a package.
 _DIALOGUE, _PACKAGE = 0, 1
 
-#: TES5 GetDistance; CTDA "<=" and ">=" operator bits; run on Quest Alias.
+#: TES5 GetDistance; CTDA "<=" and ">=" operator bits; run on Quest Alias, on a Reference; the player.
 _FUNC_GET_DISTANCE, _OP_AT_MOST, _OP_AT_LEAST, _RUN_ON_ALIAS = 1, 0xA0, 0x60, 5
+_RUN_ON_REFERENCE, _PLAYER = 2, 0x14
 
 #: Dialogue action FNAM of FreeformKarthwastenAScene's lines: face the head-tracked actor.
 FACE_TARGET = 0x8000
@@ -44,6 +45,12 @@ def _distance_test(op: int, value: float, alias: int, target: int) -> bytes:
 def target_near(alias: int, target: int, reach: int) -> bytes:
     """`GetDistance(target) <= reach` on quest alias `alias`."""
     return _distance_test(_OP_AT_MOST, reach, alias, target)
+
+
+def player_near(place: int, radius: int) -> bytes:
+    """`GetDistance(place) <= radius` run on the player."""
+    return pack_subrecord('CTDA', struct.pack('<B3xfHHIIIIi', _OP_AT_MOST, float(radius), _FUNC_GET_DISTANCE, 0,
+                                              place, 0, _RUN_ON_REFERENCE, _PLAYER, -1))
 
 
 def released(alias: int, target: int) -> bytes:
@@ -75,12 +82,12 @@ def package_action(index: int, alias: int, start: int, end: int, package: int) -
 
 
 def pack_scene(fid: int, edid: str, quest_fid: int, aliases: list, phases: int, actions: list,
-               done: dict = None) -> bytes:
+               done: dict = None, vmad: bytes = b'') -> bytes:
     """A scene of `phases` phases casting `aliases`; `actions` are packed actions numbered 1..n.
 
-    `done` maps a phase to its packed completion conditions.
+    `done` maps a phase to its packed completion conditions; `vmad` is its fragment script's VMAD subrecord.
     """
-    subs = pack_string_subrecord('EDID', edid) + pack_uint32_subrecord('FNAM', _SCENE_FLAGS)
+    subs = pack_string_subrecord('EDID', edid) + vmad + pack_uint32_subrecord('FNAM', _SCENE_FLAGS)
     subs += b''.join(_phase((done or {}).get(n, b'')) for n in range(phases))
     subs += b''.join(pack_uint32_subrecord('ALID', a) + pack_uint32_subrecord('LNAM', 0)
                      + pack_uint32_subrecord('DNAM', ACTOR_BEHAVIOR) for a in aliases)

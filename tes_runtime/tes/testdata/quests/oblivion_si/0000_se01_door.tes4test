@@ -36,8 +36,10 @@ ask "What happened to them?"
 ask "I'm going in."
 until 300 GetStage SE01Door >= 20
 bye if open
-hear 1800 any Really, do come in
+# The speech's last line can also come before the force-greet (12-06 full run: all four lines, then Gaius), so it is
+# checked over the whole case.
 until 1800 SE01Door.gatespeechVAR == 4
+said Really, do come in
 end
 
 # The door (SE01Door1REF) takes the player to the waiting room in the Isles. Haskill asks the player to sit

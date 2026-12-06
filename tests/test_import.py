@@ -744,6 +744,22 @@ class TestConverters:
         finally:
             cr.load_creature_item_index({})
 
+    def test_a_carried_weapon_opens_the_bit_of_its_converted_anim_type(self):
+        """The engine tests VNAM bit <weapon AnimationType>: an Oblivion bow opens bit 7 only.
+
+        See: docs/commentary/tes5_import_actors.md#race-weapon-bits
+        """
+        from tes5_import.actors import creature_races as cr
+        from tes5_import.record_types.equipment import weapon_anim_type
+        bow = {'Signature': 'WEAP', 'FormID': '00012345', 'DATA.Type': '5', 'Model.MODL': 'Weapons\\Bow.nif'}
+        cr.load_creature_item_index({'WEAP': [bow]})
+        try:
+            archer = {'Signature': 'CREA', 'ItemCount': '1', 'Item[0].FormID': '00012345'}
+            bits = cr._creature_equip_flags([archer]) & ~cr._VNAM_BASE
+            assert bits == 1 | (1 << weapon_anim_type(bow)) == 1 | (1 << 7)
+        finally:
+            cr.load_creature_item_index({})
+
     def test_shared_race_keeps_each_creatures_attack_reach(self):
         """A race shared by creatures of different authored reach keeps the
         founder's; each other reach gets a variant race (same skin, listed as
@@ -8298,6 +8314,21 @@ class TestFalloutReferenceOnlyRecords:
         assert (node.name, node.value) == (b'AddOnNode20022', addon_index(22))
         assert remap_addon_nodes(SimpleNamespace(blocks=[node])) == 0
 
+    def test_addon_node_suffix_and_sequence_entry_follow_the_index(self):
+        """`AddOnNode27@#0` keeps its suffix, and the sequence entry naming it is renamed with it.
+
+        See: docs/commentary/tes4_export_falloutnv.md#addon-nodes
+        """
+        from types import SimpleNamespace
+        from asset_convert.nif.addon_nodes_falloutnv import remap_addon_nodes
+        node = type('BSValueNode', (), {})()
+        node.name, node.value = b'AddOnNode27@#0', 27
+        entry = SimpleNamespace(node_name=b'AddOnNode27@#0')
+        seq = type('NiControllerSequence', (), {})()
+        seq.controlled_blocks = [entry]
+        assert remap_addon_nodes(SimpleNamespace(blocks=[node, seq])) == 1
+        assert node.name == entry.node_name == b'AddOnNode20027@#0'
+
     def test_bullet_drops_hitscan_and_flies_straight(self):
         """A hitscan FNV bullet is a plain Missile: no Hitscan, no gravity."""
         from tes5_import.record_types.projectile_falloutnv import convert_PROJ
@@ -8316,6 +8347,15 @@ class TestFalloutReferenceOnlyRecords:
                'DATA.Flags': '141', 'DATA.Type': '1', 'DATA.TracerChance': '1.0'}
         data = _find_subrecord(convert_PROJ(rec), b'DATA')
         assert struct.unpack_from('<f', data, 24)[0] == 0.0
+
+    def test_beam_drops_its_impact_force(self):
+        """FO3's Gatling laser beam (Impact Force 2.0) writes 0, or Skyrim draws no beam; a missile keeps its force."""
+        from tes5_import.record_types.projectile_falloutnv import convert_PROJ
+        rec = {'FormID': '0003BF08', 'RecordFlags': '0', 'EditorID': 'BeamLaserAutoProjectile',
+               'DATA.Flags': '12', 'DATA.Type': '4', 'DATA.ImpactForce': '2.0'}
+        assert struct.unpack_from('<f', _find_subrecord(convert_PROJ(rec), b'DATA'), 52)[0] == 0.0
+        missile = _find_subrecord(convert_PROJ({**rec, 'DATA.Type': '1'}), b'DATA')
+        assert struct.unpack_from('<f', missile, 52)[0] == 2.0
 
     def test_impact_keeps_its_decal_when_authored(self):
         """IPCT with DODT + TXST writes both and clears No Decal Data."""

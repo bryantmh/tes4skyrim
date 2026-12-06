@@ -81,10 +81,12 @@ constexpr float kInTheWay = 32.0f;
 // (Skyrim's pathing does, Escort and Travel alike); the player then steps back this far along its trail.
 constexpr int kBlockedTicks = 60;
 constexpr float kStepBack = 150.0f;
-// Ticks a player who stepped aside stays put, unless the NPC gets kHoldLead x slack ahead: put straight back on a
-// trail point at the NPC's feet (SE02 Jayred at the foot of a climb, a trail point on a slope the player slides off),
-// the player landed in its way again every tick and the NPC never walked on.
+// Ticks a player who stepped aside or back stays put, unless the NPC gets kHoldLead x slack (+ kStepBack) ahead: put
+// straight back on a trail point at the NPC's feet (SE02 Jayred at the foot of a climb; FO3 Fawkes at a stair top,
+// fo3 m9_2), the player landed in its way again every tick and the NPC never walked on.
 constexpr int kAsideHoldTicks = 45;
+// Ticks a player who stepped back waits for the NPC to walk off (FO3 Fawkes restarted only after the hold above).
+constexpr int kBackHoldTicks = 600;
 constexpr float kHoldLead = 3.0f;
 constexpr std::size_t kTrailPoints = 24;
 constexpr float kFollowBehind = 120.0f;
@@ -145,6 +147,7 @@ struct Progress {
     std::string said;
     std::size_t heardStart = 0;  // the first line begun since the case started
     std::string follow;          // the NPC `follow` keeps the player behind, or empty
+    float followGap = 0.0f;      // `follow <npc> <distance>`: how far behind it the player trails; 0 = the game's
     std::deque<Spot> trail;      // where that NPC has stood, oldest first
     Spot followStill;            // where the followed NPC stood when it last moved
     int followStillTicks = 0;    // ticks it has stood there
@@ -909,7 +912,13 @@ bool Switched(const TestStep& step) {
         if (!step.text.empty() && !g_game.killAttackersOf) g_case.error = "no defend-an-ally hook";
         return true;
     }
-    g_case.follow = step.text;
+    // `follow <npc> <distance>`: a trailing number is how far back the player keeps.
+    const std::size_t space = step.text.find_last_of(' ');
+    char* end = nullptr;
+    const float gap = space == std::string::npos ? 0.0f : std::strtof(step.text.c_str() + space + 1, &end);
+    const bool hasGap = gap > 0.0f && end && *end == 0;
+    g_case.follow = hasGap ? step.text.substr(0, space) : step.text;
+    g_case.followGap = hasGap ? gap : 0.0f;
     g_case.trail.clear();
     if (!step.text.empty() && !(g_game.position && g_game.distance && g_game.placeHere)) {
         g_case.error = "no follow hooks";
@@ -1009,6 +1018,9 @@ bool StepAside(const std::deque<Spot>& trail, const Spot& at, float gap, float s
 // was put behind him; with the player's collision off he still waited). The spot is kStepBack back along
 // its trail, the way it came, as a player clears the way -- and on the far side of the NPC from the player: a
 // trail that looped (SE02 Jayred circling a climb) has its newest far point ahead of him, on his way again.
+// A case's own follow distance is the least step back: Liberty Prime's pathing radius is 164, so a player put
+// kStepBack behind him stood inside it and held him for good (fo3 m11_16 .. m11_25). With no trail that far
+// back (he had not moved since the player was put beside him, m11_26), the player backs off along their own line.
 bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float slack, Spot* out) {
     if (!g_game.fillTrail) return false;
     if (Apart(g_case.followStill, at) >= 4.0f) {
@@ -1019,15 +1031,21 @@ bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float sl
     if (++g_case.followStillTicks < kBlockedTicks || gap >= 2.0f * slack || trail.empty()) return false;
     g_case.followStillTicks = 0;
     const Spot me{g_game.position("player", 0), g_game.position("player", 1), 0.0f};
+    const float least = (std::max)(kStepBack, g_case.followGap);
     const Spot* back = nullptr;
     const Spot* away = nullptr;
     for (auto it = trail.rbegin(); it != trail.rend(); ++it) {
-        if (Apart(*it, at) < kStepBack) continue;
+        if (Apart(*it, at) < least) continue;
         if (!back) back = &*it;
         if ((it->x - at.x) * (me.x - at.x) + (it->y - at.y) * (me.y - at.y) < 0.0f) {
             away = &*it;
             break;
         }
+    }
+    if (!back && g_case.followGap > 0.0f) {
+        const float from = (std::max)(Apart(me, at), 1.0f);
+        *out = {at.x + (me.x - at.x) / from * least, at.y + (me.y - at.y) / from * least, at.z};
+        return true;
     }
     *out = away ? *away : back ? *back : trail.front();
     return Apart(*out, at) >= kInTheWay;
@@ -1042,7 +1060,8 @@ void KeepFollowing() {
     if (trail.empty() || Apart(trail.back(), at) >= kTrailStep) trail.push_back(at);
     while (trail.size() > kTrailPoints) trail.pop_front();
     const float gap = g_game.distance("player", npc);
-    const float slack = g_game.followSlack > 0.0f ? g_game.followSlack : kFollowSlack;
+    const float gameSlack = g_game.followSlack > 0.0f ? g_game.followSlack : kFollowSlack;
+    const float slack = g_case.followGap > 0.0f ? g_case.followGap : gameSlack;
     Spot aside;
     if (StepAside(trail, at, gap, slack, &aside)) {
         Log("follow: %s walked onto the player (%g) -- the player steps behind it", npc.c_str(), gap);
@@ -1054,10 +1073,12 @@ void KeepFollowing() {
         Log("follow: %s has stood still with the player %g from it -- the player steps back out of its way",
             npc.c_str(), gap);
         g_game.placeHere("player", aside.x, aside.y, aside.z, std::atan2(at.x - aside.x, at.y - aside.y) * 57.29578f);
+        g_case.followHoldTicks = kBackHoldTicks;
         return;
     }
-    const float behind = g_game.followBehind > 0.0f ? g_game.followBehind : kFollowBehind;
-    if (g_case.followHoldTicks > 0 && gap < kHoldLead * slack) {
+    const float gameBehind = g_game.followBehind > 0.0f ? g_game.followBehind : kFollowBehind;
+    const float behind = g_case.followGap > 0.0f ? g_case.followGap : gameBehind;
+    if (g_case.followHoldTicks > 0 && gap < kHoldLead * slack + kStepBack) {
         --g_case.followHoldTicks;
         return;
     }

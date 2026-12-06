@@ -120,7 +120,7 @@ subcommands compare the two pickles.
 3. **Every health trait** on the changed cells: `build --cells all` (or the cells
    the change can touch) on each side, then `compare`, plus
    `tools/navmesh/engine_check.py`.
-4. **One plugin build**, cellview's own (`world.plugin_meshes`), for the plugin the
+4. **One plugin build**, cellview's own (`world.cell_entries`), for the plugin the
    user will look at; copy the saved cellview pickle first as the baseline.
 5. Report per plugin, interiors and exteriors apart: changed cells, merges/splits,
    pathgrid nodes covered/uncovered, OFF/ON timing, protected and pinned cells by

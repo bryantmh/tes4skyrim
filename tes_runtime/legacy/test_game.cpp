@@ -226,6 +226,11 @@ bool BetweenSeatAndFeet(void* actor) {
 int Approach(const std::string& id);
 bool CanTalkFrom(void* npc, void* player, const std::string& id);
 bool MoveLanding();
+bool PlayerFaces(void* target);
+void FacePlayerTo(void* target);
+
+// How far off the player may look from an actor it clicks: a quarter turn either side keeps the actor in view.
+constexpr float kFacingSlack = 90.0f;
 
 // Activates `id` as the player does. Talking to an actor waits, as a player does, while someone is still speaking
 // to the player (run 48a: a talk at the camp opened nothing during Savlian's chapel speech). An actor that has
@@ -233,8 +238,11 @@ bool MoveLanding();
 // is walked up to again first: false while it is out of reach, as the runner retries (a "walked off" answer posts
 // no move, and the next try makes a fresh one: Martin hopping seats at the camp, 60a). A move is let land first:
 // asked again the next tick, Approach took the unlanded front move for a missed one and put the player inside
-// the ghost of Rielus, where no click opens anything (60a, mq09_first_blade). One in reach is not turned
-// to: turning the player as the conversation opens closes it. The re-approach comes before the 3D test: an actor
+// the ghost of Rielus, where no click opens anything (60a, mq09_first_blade). One the player has its back to is
+// turned to first and clicked the next tick: the engine fades an actor behind the camera and a click on it opens
+// nothing (se06_kaneh_plans: Kaneh behind the player on a fountain rim, 3 clicks; turned, it opened). The turn
+// never shares the click's tick: turning the player as the conversation opens closes it. The re-approach comes
+// before the 3D test: an actor
 // that has gone through a door is unloaded, and the player must follow it (run 53a, Martin at Cloud Ruler). One
 // sitting down or getting up is waited for, as the engine ignores the click then (run 57f: Martin seat-hopping
 // at the camp). An actor whose conversation with the player is already open has nothing left to click: its own
@@ -252,6 +260,10 @@ bool Activate(const std::string& id) {
         return false;
     }
     if (actor && BetweenSeatAndFeet(ref)) return false;
+    if (actor && !PlayerFaces(ref)) {
+        FacePlayerTo(ref);
+        return false;
+    }
     if (!g_c.is3DLoaded(g_api.vm, 0, ref)) return false;
     g_c.activate(g_api.vm, 0, ref, player, false);
     return true;
@@ -414,14 +426,25 @@ float Apart(void* a, void* b) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
+// The heading, in degrees, from the player to `target`.
+float BearingFromPlayer(void* target) {
+    void* player = Player();
+    const float dx = RefPositionAxis(g_api.vm, target, 0) - RefPositionAxis(g_api.vm, player, 0);
+    const float dy = RefPositionAxis(g_api.vm, target, 1) - RefPositionAxis(g_api.vm, player, 1);
+    return std::atan2(dx, dy) * kDegreesPerRadian;
+}
+
 // Turns the player to look at `target`. A player left facing away has the
 // third-person camera sitting on whoever stands behind them; the engine fades
 // an actor that close to the camera out, and opens no dialogue with one.
 void FacePlayerTo(void* target) {
-    void* player = Player();
-    const float dx = RefPositionAxis(g_api.vm, target, 0) - RefPositionAxis(g_api.vm, player, 0);
-    const float dy = RefPositionAxis(g_api.vm, target, 1) - RefPositionAxis(g_api.vm, player, 1);
-    SetRefAngle(g_api.vm, player, 0.0f, 0.0f, std::atan2(dx, dy) * kDegreesPerRadian);
+    SetRefAngle(g_api.vm, Player(), 0.0f, 0.0f, BearingFromPlayer(target));
+}
+
+// Whether the player looks within kFacingSlack degrees of `target`.
+bool PlayerFaces(void* target) {
+    const float off = std::remainder(BearingFromPlayer(target) - RefAngleDegrees(Player(), 2), 360.0f);
+    return std::fabs(off) <= kFacingSlack;
 }
 
 // `approach`: puts the player in front of `id`, wherever it stands, unless

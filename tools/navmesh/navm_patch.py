@@ -10,7 +10,8 @@ and ONAM so NAVI, XNDP and the neighbours' edge links stay valid.
     python tools/navmesh/navm_patch.py --plugin Nehrim.esm --cell "wrldnehrim 3 -5"
 
 A cell the importer split into several NAVM records is re-split onto those
-same records; an edit that changes how the pieces connect is refused.
+same records; a record an edit joins to another is deleted, and an edit that
+cuts one record in two is refused.
 
 See: docs/commentary/tes5_import_navmesh.md#patching-a-navmesh-into-a-built-esm
 """
@@ -284,35 +285,39 @@ def piece_of(found, verts, tris):
     return [owner[int(i)] for i in near]
 
 
-def records_of(comp, ncomp, piece, nrec):
-    """`[record index per component]` by majority vote, or None unless one-to-one."""
+def records_of(comp, ncomp, piece):
+    """`(record index per component, records each component covers)` by majority vote.
+
+    None when two components claim one record: that split needs a new record.
+    """
     votes = [Counter() for _ in range(ncomp)]
     for ti, c in enumerate(comp):
         votes[c][piece[ti]] += 1
     out = [v.most_common(1)[0][0] for v in votes]
-    return out if sorted(out) == list(range(nrec)) else None
+    return (out, [set(v) for v in votes]) if len(set(out)) == ncomp else None
 
 
-def same_neighbours(rec, door_refs, link_fids):
-    """True when a re-cut piece keeps its record's doors and sibling links."""
-    old_links = {lk[1] for lk in rec.nv.links} - {rec.fid}
-    return (door_refs == sorted({fid for (_t, fid) in rec.nv.doors})
-            and set(link_fids) - {rec.fid} == old_links)
+def same_neighbours(recs, door_refs, link_fids):
+    """True when a re-cut piece keeps the doors and outside links of the records it replaces."""
+    mine = {r.fid for r in recs}
+    old_links = {lk[1] for r in recs for lk in r.nv.links} - mine
+    old_doors = sorted({fid for r in recs for (_t, fid) in r.nv.doors})
+    return door_refs == old_doors and set(link_fids) - mine == old_links
 
 
 def split_edits(found, verts, tris, ledges):
-    """`(edits, {door: (NAVM, triangle)})` re-cutting a split cell, or an error string.
+    """`(edits, {door: (NAVM, triangle)}, deleted NAVM FormIDs)` re-cutting a split cell, or an error string.
 
-    Each component of the corrected mesh replaces the record it lies over, so
-    FormIDs, EDIDs, ONAMs and NAVI stay valid.
+    Each component of the corrected mesh replaces the record it mostly lies over, so FormIDs, EDIDs, ONAMs and
+    NAVI stay valid; a record a component merged into another is deleted.
     See: docs/commentary/tes5_import_navmesh.md#patching-a-navmesh-into-a-built-esm
     """
     nv = whole_mesh(found, verts, tris, ledges)
     comp, ncomp = components(nv.tris)
-    rec_of = records_of(comp, ncomp, piece_of(found, verts, tris), len(found))
-    if rec_of is None:
-        return ('the edit left %d separate pieces where the build has %d NAVM '
-                'records' % (ncomp, len(found)))
+    got = records_of(comp, ncomp, piece_of(found, verts, tris))
+    if got is None:
+        return ('the edit cut one of the %d NAVM records into separate pieces' % len(found))
+    rec_of, covers = got
     fid_of_tri = [found[rec_of[c]].fid for c in comp]
     members = [[] for _ in range(ncomp)]
     for ti, c in enumerate(comp):
@@ -323,13 +328,15 @@ def split_edits(found, verts, tris, ledges):
         rec = found[rec_of[c]]
         blob, _center, links, refs, door_local = pack_component_nvnm(
             nv, m, tri_local, fid_of_tri, found[0].fid)
-        if not same_neighbours(rec, refs, links):
+        if not same_neighbours([found[r] for r in covers[c]], refs, links):
             return ('the edit moved a door or drop-down link between NAVM %08X '
                     'and its siblings' % rec.fid)
         placed.update((fid, (rec.fid, ti)) for fid, ti in door_local.items())
         subs = rec.prefix + pack_subrecord('NVNM', blob) + rec.suffix
         edits.append((rec.offset, rec.end, pack_navm_record(rec.fid, subs)))
-    return edits, placed
+    gone = [n for r, n in enumerate(found) if r not in rec_of]
+    edits += [(n.offset, n.end, b'') for n in gone]
+    return edits, placed, {n.fid for n in gone}
 
 
 def xndp_at(raw, rec):
@@ -381,14 +388,16 @@ def nvmi_relinked(data, reach):
     return data[:24] + struct.pack('<I%dI' % len(links), len(links), *links) + data[28 + 4 * n:]
 
 
-def navi_edits(raw, reach):
+def navi_edits(raw, reach, gone=frozenset()):
     """`(offset, end, bytes)` rewriting the NAVI's NVMI Edge Links of the meshes in `reach` (vanilla rule:
-    Edge Links = the distinct meshes the NVNM edge links reach). The record is written uncompressed.
+    Edge Links = the distinct meshes the NVNM edge links reach), dropping the NVMI of each deleted mesh in
+    `gone`. The record is written uncompressed.
     """
     out = []
     for rec, _stack in walk(raw, b'NAVI'):
         body = b''.join(pack_subrecord(tag.decode('latin1'), nvmi_relinked(data, reach) if tag == b'NVMI' else data)
-                        for tag, data in subrecords(rec.body))
+                        for tag, data in subrecords(rec.body)
+                        if tag != b'NVMI' or struct.unpack_from('<I', data, 0)[0] not in gone)
         head = bytearray(raw[rec.offset:rec.offset + REC_HDR])
         struct.pack_into('<II', head, 4, len(body), rec.flags & ~FLAG_COMPRESSED)
         out.append((rec.offset, rec.end, bytes(head) + body))
@@ -418,13 +427,12 @@ def patch(plugin, cell_fid, cell_name, result, export=None,
     ledges = [(int(a), int(b), 0.0) for (a, b) in result.get('links') or ()]
     got = cell_edits(raw, found, verts, tris, ledges)
     if isinstance(got, str):
-        return {'error': '%s: %s -- only python convert.py -f %s --import-only '
-                         'can re-split it' % (cell_name, got, plugin)}
-    edits, placed = got
+        return {'error': '%s: %s' % (cell_name, got)}
+    edits, placed, gone = got
     doors = xndp_edits(raw, placed)
     patched = splice(raw, edits + doors)
-    rewritten = {struct.unpack_from('<I', raw, start + 12)[0] for start, _end, _blob in edits}
-    patched = splice(patched, navi_edits(patched, reached_meshes(patched, rewritten)))
+    rewritten = {struct.unpack_from('<I', raw, start + 12)[0] for start, _end, _blob in edits} - gone
+    patched = splice(patched, navi_edits(patched, reached_meshes(patched, rewritten), gone))
     with open(esm, 'wb') as fh:
         fh.write(patched)
     return {'esm': esm, 'navm': ', '.join('%08X' % n.fid for n in found),
@@ -433,12 +441,12 @@ def patch(plugin, cell_fid, cell_name, result, export=None,
 
 
 def cell_edits(raw, found, verts, tris, ledges):
-    """`(edits, {door: (NAVM, triangle)})` for one cell's NAVM records, or an error string."""
+    """`(edits, {door: (NAVM, triangle)}, deleted NAVM FormIDs)` for one cell's NAVM records, or an error string."""
     if len(found) > 1:
         return split_edits(found, verts, tris, ledges)
     target = found[0]
     neighbours = exterior_navms(raw, target.wrld) if target.grid else {}
-    return edits_for(target, verts, tris, ledges, neighbours)
+    return edits_for(target, verts, tris, ledges, neighbours) + (set(),)
 
 
 def main():

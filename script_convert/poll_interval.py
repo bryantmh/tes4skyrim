@@ -23,6 +23,22 @@ def update_interval(sc) -> str:
     return '0.5'
 
 
+def rearm_interval(sc, extends: str) -> str:
+    """The expression a poll re-arms at: a TES4 quest without an authored delay follows its own fQuestDelayTime.
+
+    See: docs/commentary/script_convert.md#a-quest-script-keeps-its-delay
+    """
+    if extends != 'Quest' or sc.quest_delay > 0:
+        return update_interval(sc)
+    if 'fquestdelaytime' in sc.var_types:
+        return 'TES4Polyfill.QuestDelay(fQuestDelayTime)'
+    return float_literal(DEFAULT_QUEST_DELAY)
+
+
+#: TES4's quest-script cadence while fQuestDelayTime is 0 or undeclared, in seconds.
+DEFAULT_QUEST_DELAY = 5.0
+
+
 def float_literal(value: float) -> str:
     """A Papyrus Float literal: never an integer spelling, which the checker rejects."""
     text = f'{value:g}'

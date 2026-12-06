@@ -637,6 +637,9 @@ CONV_WALK_VAR = 'TES4_WalkUntil'
 #: The importer's flee alias quest, which ForceFlee's Quest property names.
 FORCE_FLEE_QUEST = 'TES4ForceFlees'
 
+#: The importer's UseWeapon alias quest, which UseWeapon's Quest property names.
+USE_WEAPON_QUEST = 'TES4UseWeapons'
+
 #: The importer's combat-approach alias quest, which StartCombat and StopCombat's Quest property names.
 COMBAT_APPROACH_QUEST = 'TES4CombatApproaches'
 

@@ -15,7 +15,7 @@ waiting for an NPC, SetDisposition for persuasion, generic fixes only, no docs/t
   🛑 User, 11-13 ("again"): a step Morrowind's cases have (`follow`, `defend`, ...) must work in every game's
   cases through the SAME code -- it is base Skyrim functionality. Never write a second implementation or a
   case-side stand-in (repeated `player.moveto`, a new hook): expose MorrowindRuntime's own call (an export taking
-  runtime FormIDs, as `defend` / `pace` / `follow` do) and bind it in tes/test_game.cpp.
+  runtime FormIDs, as `defend` / `pace` / `follow` do) and bind it in legacy/test_game.cpp.
 - **Never place the player INSIDE a trigger box.** A moveto/setpos into one throws the player elsewhere in the
   cell (chargen cell trigger: landed on CGMarkerAmbushAGlenroy / Renote's marker, 2,600 away). Walk in, as the
   Morroblivion dock case does.
@@ -203,6 +203,24 @@ waiting for an NPC, SetDisposition for persuasion, generic fixes only, no docs/t
 | line gaps cause (11-20) | chargen_emperor_in_cell pace 1 | 5.0 s silence before, 0.03 s after | 🟢 USER's "timer runs twice": skipped poll re-armed only 5 s insurance. FIX assemble.py `_pass_guard` re-arms poll's own interval |
 | line cut (11-20) | chargen_emperor_in_cell without --fast x5 | cut 2/5 before, 0/5 after | 🟢 USER: Emperor's line cut early. FIX assemble.py `_settle_pair`: TES4StageRan restarts TES4_LastTick. 🛑 HARNESS: under --fast even pace 1 is not real timing |
 | walkf (11-21) | walk_marker_f checkpoint, NEW GAME x4 | 0; 14, 5, 14, 16 of 16 | checkpoint miss not a regression (load gap). Runs 1/3: CASE must ask all three choice questions (Goodbye locked). 🛑 OPEN intermittent (1 of 4): Emperor's stage-16 line never heard, SayLine gave up (not measured) |
+| flakes (12-05) | se02_gatekeeper repeats | 10/10 | CASE: the player stood on the platform (XSEGatekeeperProtectGates is only his wander center); every Gatekeeper spawn is in the courtyard -> `player.moveto SE02Gatekeeper1Ref` |
+| flakes (12-05) | mq13_battle | `pace 5` 0/3 (removed); clock 3/3 + 5/5 | 🟢 CAUSE gateTimer crawl: `_elapsed_prologue` counted a pass > 2 s late as one interval. FIX: real elapsed, capped by game time (TES4Polyfill.WorldSeconds); the clock stops while the Dialogue Menu is open (`_menu_clock_hold`) and restarts when the quest stops or starts. Chargen A/B at 1x: timer lines unchanged; "Stay put" ~3 s earlier (movement-driven, unexplained) |
+| flakes (12-05) | SE06 start diagnostic | totals 0 x3 before, 6/6 after | 🟢 CAUSE: two TES4SetStage(SE06, 5) callers; TES4Start's restore wrote back pre-Start values over the stage's totals. FIX quest_restart `_restore_if_reset`: restore only a variable Start() reset. A claim-based fix lost 2 of 3, removed (script_convert.md#setstage-start-keeps-variables) |
+| flakes (12-05) | se06_kaneh_plans | 0 of 4 after the se06_mirel save; 3/3 after | 🟢 HARNESS, not the hello gate (pre-gate and current ESM both pass in one session): walk-up left Kaneh 81 behind the player; a click on an actor behind the camera opens nothing. FIX legacy/test_game.cpp Activate turns the player first, clicks next tick (moved from tes/; headless_testing.md#talk-faces-the-actor) |
+| flakes (12-05) | SE05 report .. SE06 flame, checkpoints | 10/10 | redesigned se06_enter_passage (player goes ahead with the key, no `follow`) PASS first run |
+| flakes (12-05) | NEW GAME .. ms48_chapel_martin (facing fix) | 5 + 29/29 | stop chargen_emperor_in_cell: the stage-16 "I've seen you" drop again (walkf row; at 1x heard in 4/4 this session). OPEN |
+| flakes (12-05) | MQ08 .. mq13_battle in one session | 18 + 6/6 | stop mq12_council: Blades "To arms!" on the `coc` arrival, the Jauffre/Martin exchange never began (stage 26 never); retry PASS. OPEN intermittent (29p-29v shape). mq13_battle PASS in session |
+| flakes (12-05) | chargen after the stage-16 drop | `--fast` 22/22; 1x 13/13 + 6/6 | 🟢 CAUSE: a late pass drained the stage-16 fragment's 1.75 s Say pre-charge; stage 17 then failed the line's `GetStage == 16`. FIX converter `_held_say`: T holds SAY_TIMER_HOLD (601.5) until SayLine returns (399 sites; script_convert.md#a-say-holds-its-timer). The clock's 11-12 s silence before "What's this prisoner" back to 0.9-2.1 s |
+| flakes (12-06) | se06_gate repeats | 1 of 3 before, 5/5 after | CASE: Kaneh's force greet (SE06GSMainPassageRoomAKanehGreetPlayer) keeps her within 800 of SE06GSMarkerWaitRoomA; met on her way she walked on and waited 1,600-1,900 from the player -> `until SEKanehREF.GetDistance SE06GSMarkerWaitRoomA < 800` before `approach` |
+| flakes (12-06) | se06_battle repeats | 1 + 1 fail (chain save) + 1 fail (fresh save) | (a) the chain's mwtest_se06_gate read TotalSaints/TotalSeducers 0 (8/15 at se06_enter_passage; a fresh gate save reads 8/18, the gate stage adds 3) = lost once, not reproduced, OPEN. (b) 🛑 OPEN conversion (11-28 route): Kaneh and the Saints reached SE06GSDefendAltarMarker05 without crossing SE06TrigZoneGoldenSaintsReachAltar (-519 2868, at the main-passage entrance); Kaneh stopped ~1,100 from it, SE06Battle stayed 90 |
+| altar pin (12-06) | se06_battle x3 | 3/3 | 🟢 CAUSE: XPCylarne01Altar shipped as 2 NAVM pieces split on the main-passage stair (PG_SPLIT 22 828 -152), so the Saints routed in by the XPCylarne02 side door and never crossed the trigger. FIX: my pin on the stair (pin_region, 0/0/0/0); saved to the ESM after navm_patch learned to merge records (deletes NAVM 01B310AF + its NVMI). engine_check: 1 component, 0 split. 🛑 USER: a pin is SAVED TO ESM, never imported |
+| flakes (12-05) | se05_chamber from its checkpoint | 0/1 old scripts, 0/1 new | the save loads with the Royal Guards hitting the player; in-session 4/4. OPEN (checkpoint) |
+| gnarl (12-06) | se03a_chamber1 repeats, SI full x4 | 3/3, 9 straight, then in-chain fails | conv (built, all 4 plugins): evp_window `pick_before_flip` (evp then a flip its package tests -> TES4Polyfill.EvaluateNow, waits for the package to change; 21 sites/12 scripts); poll_wake (an event write wakes the one ref poll that reads it, `TES4_Wake` reruns a pass it lands in; 38 wakes/19 scripts, none in chargen). Probe at a failure: Lewin 3, Syndel 3, Grommok 2. Trace (script_debug GnarlTrace): Mania01 ENDS the moment StartMeUp turns 6 (Skyrim drops a package whose condition fails; Oblivion runs it to completion), so the legs Bethesda timed are not the legs run. Fix built but NOT IMPORTED: `held_picks` -> Must Complete on the packages an evp picks before a flip (CK: "will not terminate until it completes, regardless of conditions changing"); the `--import-only` was refused by the auto-mode classifier -- needs the user |
+| caldana (12-06) | SI full, then se05 torture cases | 4/4 + 3/3 | CASE: Herdir cast from 1,500 across the worship pews hit SEGloorolrosRef twice; every torture case now waits `SEHerdirRef.GetDistance <victim> < 400` (his follow keeps 150) |
+| full SI (12-06) | sewer save | 18, 36, 18 of 92 | stops: se03a_chamber1, se05_caldana (fixed), se03a_chamber1 |
+| held picks (12-06) | import | 13 Travels Must Complete | first import flagged 31 incl. Follow/Wander (MS49FollowPlayer, MotierreFollow) -> Travel-only; altar cell 1 navm / 1 component straight from the import. Wake only through a reference the writer's source names (unbound SEGrommokRef wakes hit None). Lewin's two "stuck" chamber1 failures stood at the same point behind the east wall (-3838 4558), off-mesh: OPEN |
+| full_run 1 (12-06) | NEW GAME + sewer save | main 94/95, SI 89/92 | main: mq16_dragonfires (Ocato, as 11-30). SI: se03a_chamber2 (Keys shape, OPEN), se05_anya (post-torture line, OPEN), se07a_chambers (Alason line, OPEN). Baseline SI 85-87 |
+| full_run 2 (12-06) | NEW GAME + sewer save | main 94/95, SI 90/92 | main: mq05_astav (Baurus cellar landing, OPEN). SI: se05_anya (Herdir in another cell from Anya, 3.4e38: follow across cells, OPEN), se07a_chambers. se03a_chamber1 and chamber2 PASS in chain. se07a_chambers both runs: SE07A already at stage 30 when the case runs (Syl's death sets 30 early, OPEN since 12-05), Kithlan's ambush needs < 28 |
 
 ---
 
@@ -212,7 +230,7 @@ Full detail for every entry: [oblivion_quest_runs_archive_1.md](oblivion_quest_r
 
 ## ONE runner (merged 11-12, user: "use mwtest syntax and code")
 - common/test_runner.cpp is the only step loop (MW steps/rules plus the TES4 parts: harness run/judge, hear, ask waits
-  for its topic). MorrowindRuntime plugin/test_backend.cpp = in-game MWScript judge; TESRuntime tes/test_game.cpp = its
+  for its topic). MorrowindRuntime plugin/test_backend.cpp = in-game MWScript judge; TESRuntime legacy/test_game.cpp = its
   game calls. .tes4test == .mwtest grammar. MW ingame 187/187 on the merged runner; all MW test exes pass.
 - TES4 hooks present: approach (MoveTo 80 in front, reach 200, 30-tick landing guard), pace (MorrowindRuntime export
   TESTestPace -> governor; the setgs stand-in for fAIInDialogueModewithPlayerTimer was redundant and removed).
@@ -364,7 +382,8 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
   through the floor and slowed the game to 0.3x.
 - HELLO lines get IsInDialogueWithPlayer == 0 (1,883 DIAL; tes5_import_dialogue.md#problem-1-greeting-lines-are). GetTalkedToPC =
   GetInFaction TES4TalkedToPC (520 INFOs + 27 PACKs; LegacyRuntime adds the speaker on Dialogue Menu close).
-- Poll elapsed clamp (`_elapsed_prologue`, 2 s): slow-pass change REVERTED (drained the 1.75 s SayLine pre-charge).
+- Poll elapsed clamp (`_elapsed_prologue`): the 2 s clamp is REPLACED (12-05): real elapsed capped by game time (TES4Polyfill.WorldSeconds),
+  clock held while the Dialogue Menu is open; mq13_battle 8/8 (ledger "flakes"). An earlier slow-pass change was REVERTED (drained the 1.75 s pre-charge).
 
 ## Navmesh pins (mine; protected/pinned boxes 0/0/0/0; backups in temp/si/*)
 - XPXedilian01 entry ramp fold (pin_region on_other_level tool fix); XPXedilian02 balcony hall; SENSCrucible stair (island of 52
@@ -408,15 +427,16 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
 - Gnarl race (se03a_chamber1, ~1 in 2 early): Grommok shoved off marker / navmesh ramps; pick window (package needs StartMeUp == 5 for a
   moment; Papyrus EvaluatePackage is deferred, 0x9e81b0 -> 0x66ccf0 immediate 0); creature speed gap (shipped clip speed vs Oblivion formula).
 - SE05 torture race (SE05QuestScript clears TargetRef between fragment write and Herdir's pass); se05_anya / caldana post-torture lines (victim
-  in another cell); se05_mazaddha_confront ContainerMenu (suspect: player still sneaking); se06_battle (DeadSeducers count off by one;
-  Kaneh 1,734 away); se06_torch / se06_kaneh_plans / se06_gate (not the HELLO gate); se02_gatekeeper (Jayred hellos only).
+  in another cell); se05_mazaddha_confront ContainerMenu (suspect: player still sneaking); se06_torch; se06_battle (DeadSeducers off by one,
+  Kaneh 1,734 away; suspect the totals race, 1/1 since its fix). FIXED 12-05: se06 totals race (quest_restart),
+  se06_kaneh_plans (harness facing), se06_enter_passage redesign; SE05..SE06 10/10. se02_gatekeeper case placement 10/10.
 - Engine job-list hangs (24i, 31b, 60a 31st, mq_final, mq_final10, mq_daily_c; QueuedMagicItem stuck at IOManager, 7 occurrences) and one graphics-device null crash
-  (full3): recorded, dumps deleted. mq13_battle MQ13 gateTimer crawl under load. walkf (11-21) "I've seen you" line drop (~1 in 5, SayLine 0.4 s
+  (full3): recorded, dumps deleted. mq13_battle gateTimer crawl FIXED 12-05. walkf (11-21) "I've seen you" line drop (~1 in 5, SayLine 0.4 s
   accept window under pace; static script). Ma'zaddha eavesdrop needs sneak; detection level fidelity gap withdrawn.
 - Main-quest `mq16_to_temple_district` Martin escort (procedure -1; 1x test 0 of 2); mq05_astav Baurus cellar landing (deterministic from the
   save that caught him mid-door).
 - Last full runs 11-30: main 94 of 95 (stop mq16_dragonfires, Ocato); SI 87 of 92 (removal build); 12-04 hello-gate run main 94 of 95, SI 26 + stops
-  (se06_kaneh_plans 0/1 on current AND pre-gate ESM = not the gate). New Vegas new game 5/5 on the gate.
+  (se06_kaneh_plans: the harness facing, not the gate; ledger "flakes"). New Vegas new game 5/5 on the gate.
 
 ---------------------------------------------------------------------------------------------------------
 # QUESTS -- MORROBLIVION GUILDS (tes_runtime/tes/testdata/quests/morroblivion_guilds)

@@ -452,9 +452,11 @@ def frozen_indices(verts, tris, frozen):
     return [i for i, t in enumerate(tris) if inside(centroid([verts[k] for k in t]))]
 
 
-def flood_json(plugin, src, lattice):
-    """`{'nodes', 'edges'}` of the graph the import generated for this cell (gap flood or seeding), else None."""
-    got = None if lattice else world.cell_flood(plugin, src.fid, pin_grids(plugin), cell_grid(src) is None)
+def flood_json(plugin, src, lattice, flood):
+    """`{'nodes', 'edges'}` of the graph the import generated for this cell (gap flood or seeding) when the
+    page asks for it (`flood`), else None."""
+    got = None if lattice or not flood else world.cell_flood(plugin, src.fid, pin_grids(plugin),
+                                                               cell_grid(src) is None)
     if not got:
         return None
     points, edges = got
@@ -462,21 +464,21 @@ def flood_json(plugin, src, lattice):
             'edges': [[int(a), int(b)] for a, b in edges]}
 
 
-def mesh_bake(plugin, cell, job='', pinned=True, lattice=False):
+def mesh_bake(plugin, cell, job='', pinned=True, lattice=False, flood=False):
     """Our mesh, its collision and any saved correction, in the CELL's frame.
 
     Refuses a plugin whose collision cache is missing: the cell would open
     with a pathgrid and no walls at all, which reads as a generation bug.
     `pinned` false rebuilds WITHOUT the committed corrections, which is how
     the page shows what they actually changed.  `lattice` builds with the
-    prototype lattice generator.
+    prototype lattice generator.  `flood` adds the generated flood graph.
 
     See: docs/commentary/tes5_import_navmesh.md#pinned-navmesh-floor
     """
     why = plugins.preconditions(plugin)
     if why:
         return {'error': why}
-    ck = ('mesh', plugin, cell, bool(pinned), bool(lattice))
+    ck = ('mesh', plugin, cell, bool(pinned), bool(lattice), bool(flood))
     if ck in CACHE:
         return CACHE[ck]
     progress.step(job, 0)
@@ -507,7 +509,7 @@ def mesh_bake(plugin, cell, job='', pinned=True, lattice=False):
         'block_src': source_names(src, block),
         'nodes': [[round(float(c), 1) for c in p] for p in src.nodes],
         'edges': [list(e) for e in src.edges],
-        'flood': flood_json(plugin, src, lattice),
+        'flood': flood_json(plugin, src, lattice, flood),
         'edge_pins_kept': not pinned and not lattice and reaches_edge(edits, cell_grid(src)),
         'pin_nodes': [list(p) for p in edits.get('nodes', ())],
         'ops': (fix or {}).get('ops', []),
@@ -550,10 +552,9 @@ def mesh_save(plugin, cell, payload, lattice=False, pinned=True):
 
 
 def _forget(plugin, cell):
-    """Drop every cached bake of this cell, pinned or not, from either generator."""
-    for pinned in (True, False):
-        for lattice in (True, False):
-            CACHE.pop(('mesh', plugin, cell, pinned, lattice), None)
+    """Drop every cached bake of this cell, pinned or not, from either generator, with or without flood."""
+    for ck in [k for k in CACHE if k[:3] == ('mesh', plugin, cell)]:
+        CACHE.pop(ck)
 
 
 def mesh_to_esm(plugin, cell, payload, lattice=False, pinned=True):

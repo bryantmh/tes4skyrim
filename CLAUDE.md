@@ -107,7 +107,7 @@ These protect things that are hard or impossible to get back.
   records". Cost is never a reason, only correctness. If it truly cannot work,
   prove it with a measurement and say so.
 - Build the implementation idea the user describes, not your own preconception
-  of it.
+  of it. NEVER silently swap an approved design for your own
 - **Do the task asked, at the size asked.** Size the work by the request, never by
   what you don't know: a UI change is a UI change, not an investigation of the
   subsystem behind it. Feeling a task is too big is the signal you've inflated it.
@@ -579,7 +579,7 @@ ordinary fixes the edit gate is enough.
   proven by the walk, and shipped via `tools.cellview.bake.mesh_to_esm`, never a
   reimport.
 - **Be mindful of whole-plugin navmesh rebuilds:** run one when the work needs
-  it, never several in a row. The one build is cellview's (`world.plugin_meshes`).
+  it, never several in a row. The one build is cellview's (`world.cell_entries`).
 - A navmesh regression gets the smallest fix in the step that regressed.
 - Navmesh logic is C++ only (`native/src/navgrow/`), in the per-cell build
   cellview runs. Changes touch only the cells that need them and keep speed.

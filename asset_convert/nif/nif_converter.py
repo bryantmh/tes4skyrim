@@ -104,6 +104,7 @@ from asset_convert.havok.hkx_animobject import (VANILLA_AUTOPLAY_BGED,
 from asset_convert.nif.addon_nodes_falloutnv import remap_addon_nodes
 from asset_convert.nif.addon_roots_falloutnv import wrap_addon_root
 from asset_convert.nif.gun_parts_falloutnv import add_gun_part_sequences
+from asset_convert.nif.material_alpha_falloutnv import blend_faded_shapes
 from asset_convert.nif.particles import (convert_particle_system,
                                         skyrimize_billboard,
                                         wrap_in_billboard)
@@ -763,6 +764,10 @@ def _run_source_fixups(data, stats=None):
     sanitize_geometry_data(data)
     if is_morrowind(data):
         run_morrowind_fixups(data, stats)
+    elif is_fallout_source():
+        blended = blend_faded_shapes(data)
+        if stats is not None:
+            stats['faded_shapes_blended'] = blended
 
 
 def _classify_wearable(src_path, nif_basename, worn, biped_flags):

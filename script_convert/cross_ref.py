@@ -476,6 +476,10 @@ class CrossRefGraph:
         self.move_gmsts: dict[str, float] = {}
         #: The GREETING lines' speakers by quest (dialogue.scripted_greetings.GreetingIndex), set by each graph builder.
         self.greetings = None
+        #: PACK FormID -> {(script EditorID, variable)} its conditions read (evp_window.package_tests).
+        self.package_tests: dict[str, set] = {}
+        #: (script, variable) -> {(carrier ref EditorID, reader script)} whose GameMode reads it (poll_wake.watched_reads).
+        self.watched_reads: dict[tuple, set] = {}
 
     def load_from_export(self, export_dir: str, workers: int = None):
         """Load cross-reference data from all export .txt files.

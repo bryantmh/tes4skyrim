@@ -69,7 +69,16 @@ activate SE09Legs1ActivatorRef
 activate SE09Torso1ActivatorRef
 until 300 GetStage SE09 >= 75
 approach SERelmynaVerenimRef
+# Her stage-75 greeting (INFO 00014AC3, goodbye: SE09 80) answers a click and closes itself at once. A click made while
+# she speaks a torture line opens nothing (12-06 full run), so the player clicks again while 80 has not come (`talk`
+# fails there: the goodbye is over before it looks, and a second click finds nothing left to say).
 activate SERelmynaVerenimRef
+wait 60
+run
+when GetStage SE09 < 80: SERelmynaVerenimRef.activate player
+wait 60
+run
+when GetStage SE09 < 80: SERelmynaVerenimRef.activate player
 until 900 GetStage SE09 >= 80
 until 600 GetGlobalValue TES4DialogueOpen == 0
 end

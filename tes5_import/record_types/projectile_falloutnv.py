@@ -19,6 +19,8 @@ from .common import get_float, get_formid, get_int, get_str, prefix_path
 
 #: FNV PROJ DATA type Continuous Beam, which TES5 lacks -> TES5 Beam (0x04).
 _FNV_TYPE_CONTINUOUS_BEAM = 0x10
+#: TES5 PROJ type Beam.
+_BEAM = 0x04
 #: PROJ flags kept, never Hitscan. See: docs/commentary/tes4_export_falloutnv.md#no-hitscan
 _SHARED_FLAGS = 0x02 | 0x04 | 0x08 | 0x20 | 0x40 | 0x80 | 0x100 | 0x200
 #: FNV PROJ DATA flag bit 0: the shot is instant, so it flies straight (no gravity).
@@ -186,13 +188,13 @@ def gun_sheathe_sounds(rec: dict, writer) -> tuple:
 def convert_PROJ(rec: dict, writer=None) -> bytes:
     """A FNV PROJ as a TES5 PROJ of the same type, flags and flight data.
 
-    TES5 DATA (92 bytes, wbDefinitionsTES5): 0 flags u16, 2 type u16,
-    4 gravity, 8 speed, 12 range, 16 light, 20 muzzle flash light, 24 tracer
-    chance (always 0: a tracer hits no actor), 28/32 alt-trigger proximity
-    (FUSE_PROXIMITY if fused)/timer, 36 explosion, 40 sound, 44 flash time,
-    48 fade, 52 impact force, 56/60 countdown/disable sound, 72 collision
-    radius, 80 relaunch interval.
+    TES5 DATA (92 bytes, wbDefinitionsTES5): 0 flags, 2 type, 4 gravity,
+    8 speed, 12 range, 16 light, 20 flash light, 24 tracer chance (0),
+    28/32 alt-trigger proximity (FUSE_PROXIMITY if fused)/timer,
+    36 explosion, 40 sound, 44 flash time, 48 fade, 52 impact force (0 on a
+    beam), 56/60 countdown/disable sound, 72 collision radius, 80 relaunch.
     See: docs/commentary/tes4_export_falloutnv.md#no-tracers
+    See: docs/commentary/tes_runtime_guns.md#beam-impact-force
     """
     subs = pack_string_subrecord('EDID', get_str(rec, 'EditorID'))
     subs += pack_obnd(*(get_int(rec, f'OBND.{k}') for k in
@@ -207,7 +209,7 @@ def convert_PROJ(rec: dict, writer=None) -> bytes:
                else get_float(rec, 'DATA.Gravity'))
     ptype = get_int(rec, 'DATA.Type', 1)
     if ptype == _FNV_TYPE_CONTINUOUS_BEAM:
-        ptype = 0x04
+        ptype = _BEAM
     data = bytearray(92)
     struct.pack_into('<HH', data, 0, fnv_flags & _SHARED_FLAGS, ptype)
     struct.pack_into('<fff', data, 4, gravity,
@@ -222,7 +224,7 @@ def convert_PROJ(rec: dict, writer=None) -> bytes:
     struct.pack_into('<fff', data, 44,
                      get_float(rec, 'DATA.MuzzleFlashDuration'),
                      get_float(rec, 'DATA.FadeDuration', 0.5),
-                     get_float(rec, 'DATA.ImpactForce', 1.0))
+                     0.0 if ptype == _BEAM else get_float(rec, 'DATA.ImpactForce', 1.0))
     struct.pack_into('<II', data, 56, sndr_of(writer, get_formid(rec, 'DATA.CountdownSound')),
                      sndr_of(writer, get_formid(rec, 'DATA.DisableSound')))
     struct.pack_into('<f', data, 72, 0.5)

@@ -32,8 +32,8 @@ SKSE_TITLE = "SKSE"
 VORTEX_GAME = "skyrimse"
 #: Files between progress lines while placing a big mod.
 LOG_EVERY = 5000
-#: `-s`/`--del` pairs per Vortex start: 24 worked on a real Vortex, 100 exited -1 with nothing changed.
-VORTEX_PAIRS = 24
+#: Vortex's state key of a mod's staging folder, the field its start-up check requires.
+VORTEX_MOD_PATH = "persistent###mods###{game}###{name}###installationPath"
 #: Vortex's state key of the folder it found a game in.
 VORTEX_GAME_PATH = "settings###gameMode###discovered###{game}###path"
 #: Vortex's state path of a game's "deployment needed" flag.
@@ -432,17 +432,21 @@ def vortex_cli(exe: str, args: list, log) -> None:
     if running("Vortex.exe"):
         raise RuntimeError("Close Vortex first: it holds its mod list open and rewrites it when it exits.")
     env = {k: v for k, v in os.environ.items() if k != "ELECTRON_RUN_AS_NODE"}
-    for i in range(0, len(args), VORTEX_PAIRS * 2):
-        done = subprocess.run([exe, *args[i:i + VORTEX_PAIRS * 2]], capture_output=True, text=True, timeout=120,
-                              env=env, **POPEN_FLAGS)
-        if done.returncode:
-            log(f"Vortex exited with {done.returncode}: {done.stderr.strip()[-300:]}")
+    done = subprocess.run([exe, *args], capture_output=True, text=True, timeout=120, env=env, **POPEN_FLAGS)
+    if done.returncode:
+        log(f"Vortex exited with {done.returncode}: {done.stderr.strip()[-300:]}")
 
 
 def vortex_register(exe: str, names: list, log) -> None:
-    """List the installed mods in Vortex, so it shows them on its next start."""
+    """List the installed mods in Vortex, one start per mod, and check each was saved.
+
+    See: docs/commentary/core_gui.md#vortex-staging
+    """
     log("Registering the mods with Vortex")
-    vortex_cli(exe, vortex_set_args(names), log)
+    for name in names:
+        vortex_cli(exe, vortex_set_args([name]), log)
+        if vortex_state.read_setting(VORTEX_MOD_PATH.format(game=VORTEX_GAME, name=name)) != name:
+            raise RuntimeError(f"Vortex did not save {name}: close Vortex and install it again.")
 
 
 def vortex_unregister(exe: str, names: list, log) -> None:

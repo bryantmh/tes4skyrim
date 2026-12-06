@@ -41,7 +41,7 @@ TYPE_LABELS = {
     'LeftGauntlet': 'Left Hand', 'RightGauntlet': 'Right Hand',
     'LeftBracer': 'Left Hand', 'RightBracer': 'Right Hand',
     'LeftGlove': 'Left Hand', 'RightGlove': 'Right Hand',
-    'Pistol': 'Pistol', 'Rifle': 'Rifle', 'AutomaticRifle': 'Automatic Rifle',
+    'Pistol': 'Pistol', 'Rifle': 'Rifle', 'AutomaticRifle': 'Automatic Rifle', 'BigGun': 'Big Gun',
     'Launcher': 'Launcher', 'Thrown': 'Thrown', 'Mine': 'Mine', 'Ammo': 'Ammo',
 }
 

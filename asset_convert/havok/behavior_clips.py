@@ -14,7 +14,8 @@ import os
 import re
 import struct
 
-from asset_convert.havok.hkx_behavior_falloutnv import alias_clips
+from asset_convert.havok.gun_vocabulary_falloutnv import GUN_HAND_TYPE, GUN_STANCE
+from asset_convert.havok.hkx_behavior_falloutnv import alias_clips, claim_gun_clips
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +79,7 @@ EQUIP_STANCES = {
               ['bowunequip', 'bowattackunequip'], (7,)),
     'Staff': (['staffequip', 'staffattackequip'],
               ['staffunequip', 'staffattackunequip'], (8,)),
+    GUN_STANCE: ([], [], (GUN_HAND_TYPE,)),
 }
 
 #: Combat idles, most-armed stance first. See: docs/commentary/asset_convert_creature.md#combat-idle-clips
@@ -409,6 +411,9 @@ def classify_clips(creature_dir: str) -> dict:
            'extra': [], 'run': None, 'equip': {}, 'cast': {}, 'swim': {},
            'block': {}, 'combat_idle': None, 'run_back': None, 'bow': None}
     used = set()
+    out['gun'], gun_equip = claim_gun_clips(creature_dir, kfs, used)
+    if gun_equip:
+        out['equip'][GUN_STANCE] = gun_equip
     _claim_gaits(out, kfs, used)
     _claim_single_play(out, kfs, used)
     _claim_equip(out, kfs, used)
@@ -627,7 +632,14 @@ def state_defs(clips: dict) -> list:
     _append_block_states(defs, clips)
     _append_cast_states(defs, clips)
     _append_bow_states(defs, clips)
+    defs += [(gun_state_name(cls), kf, False, None, 'returnToDefault')
+             for cls, kf in clips.get('gun', {}).items()]
     return defs
+
+
+def gun_state_name(cls: str) -> str:
+    """The graph state that fires gun class `cls`'s shot clip."""
+    return f'Gun_{cls}'
 
 
 def _append_bow_states(defs: list, clips: dict) -> None:

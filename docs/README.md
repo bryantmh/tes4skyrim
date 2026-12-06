@@ -172,6 +172,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [oblivion_quest_runs.md](audits/oblivion_quest_runs.md) | The Oblivion (.tes4test) quest-run worklog: TES4-specific lessons, launch, run ledger, every quest's status |
 | [oblivion_quest_runs_archive_1.md](audits/oblivion_quest_runs_archive_1.md) | Superseded detail moved out of the Oblivion quest-run worklog when it was compacted |
 | [fallout_quest_runs.md](audits/fallout_quest_runs.md) | The Fallout 3 / New Vegas (.tes4test) quest-run worklog: launch, run ledger, the opening quests' status, fixes ported from the ThyMrMan fork |
+| [fallout_quest_runs_archive_1.md](audits/fallout_quest_runs_archive_1.md) | Superseded detail moved out of the Fallout quest-run worklog when it was compacted |
 | [navmesh_since_0.686.md](audits/navmesh_since_0.686.md) | Navmesh release chart: area, cracks, islands, time and memory, 0.686 against the current build on six plugins |
 | [mwscript_opcodes.md](audits/mwscript_opcodes.md) | Which of MWScript's 298 commands MorrowindRuntime implements, by call-site cost |
 | [wiring.md](audits/wiring.md) | Script-to-record wiring in converted plugins: unbound/dangling/mistyped properties, hosts, conditions, coverage, verified findings |

@@ -29,6 +29,7 @@ from asset_convert.havok.behavior_clips import (
     cast_phase_defs,
 )
 from asset_convert.havok.behavior_getup import GETUP_EVENTS
+from asset_convert.havok.gun_vocabulary_falloutnv import GUN_CLASS_VAR, GUN_FIRE_EVENTS
 
 #: Engine-set/read variables every creature declares: (name, type, init).
 ENGINE_VARIABLES = [
@@ -130,6 +131,8 @@ def graph_events(clips, vocal_states=None, sound_events=None, getup=False):
         events += BLOCK_EVENTS
     if bow_phase_defs(clips):
         events += BOW_EVENTS
+    if clips.get('gun'):
+        events += [e for e in GUN_FIRE_EVENTS if e not in events]
     events += [evt for _s, evt, _a in (vocal_states or [])]
     events += [e for e in dict.fromkeys(sound_events or [])
                if e not in events]
@@ -170,6 +173,8 @@ def graph_variables(clips: dict, movement_types: list) -> list:
         variables += MAGIC_VARIABLES
     if clips.get('block', {}).get('idle'):
         variables += BLOCK_VARIABLES
+    if clips.get('gun'):
+        variables.append((GUN_CLASS_VAR, 'INT32', 0))
     if any(mt.endswith('Swim') for mt in movement_types):
         variables.append(('isSwimming', 'BOOL', 0))
     variables += [(f'iState_{mt}', 'INT32', 30 + i)

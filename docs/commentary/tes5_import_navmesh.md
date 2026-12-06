@@ -4969,12 +4969,16 @@ more, ImperialDungeon01 among them). Cellview edits the whole cell, so the
 patch packs the corrected mesh once, finds its components with the import's
 own `components`, and packs each one with `pack_component_nvnm`. Each
 component then goes to the record whose old triangles most of its own lie
-nearest, so FormIDs, EDIDs, ONAMs and NAVI's NVMI entries stay valid. The patch
-is refused, pointing at `--import-only`, when that is impossible:
-* the pieces no longer match the records one-to-one (an edit joined two pieces
-  or cut one in two), or
+nearest, so FormIDs, EDIDs, ONAMs and NAVI's NVMI entries stay valid. A record
+whose piece an edit joined to another is deleted along with its NVMI. The merged
+piece keeps the doors and outside links of every record it covers, and its doors'
+XNDP are re-aimed. Split cells are interiors only, so no other cell links to the
+deleted record. A pin is saved this way, never by an import. Example (12-06):
+the stair pin in XPCylarne01Altar joined its two records. The save deleted NAVM
+01B310AF, rewrote 01C39B30 and re-aimed 4 doors, the same records an import
+changed apart from 4 unrelated exterior NAVMs. The patch is refused when:
+* one record's triangles end up in two pieces (that needs a new FormID), or
 * a piece's doors or sibling ledge links changed, because NVMI lists both.
-Re-splitting then would mean new FormIDs, which only a real import mints.
 Fed ImperialDungeon01's own geometry back (847 + 28 + 27 triangles, 11 doors,
 one cross-piece ledge pair), all three NVNMs come back byte-identical.
 

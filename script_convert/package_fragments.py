@@ -67,3 +67,43 @@ def package_psc(rec: dict, xref) -> str:
 def package_property_refs(rec: dict, xref) -> dict:
     """{property: Papyrus type} the package's converted sections declare."""
     return dict(_convert_package(rec, xref)[0].sc.property_refs)
+
+
+# ---------------------------------------------------------------------------
+# A conversation package's sections, run by the scene that plays it
+# ---------------------------------------------------------------------------
+
+#: Scene fragment functions: (section, function) for the scene's OnBegin and OnEnd.
+SCENE_FRAGMENTS = (('OnBegin', 'Fragment_0'), ('OnEnd', 'Fragment_1'))
+
+
+def scene_fragment_name(formid: str) -> str:
+    """The scene fragment script name of the conversation package with source FormID `formid`."""
+    return f'{script_prefix("_SF__")}{formid.upper()}'
+
+
+def _convert_scene(rec: dict, xref) -> tuple:
+    """(converter, function lines): the package's OnBegin and OnEnd as scene functions, the speaker their subject."""
+    conv = ScriptConverter(xref)
+    bodies = []
+    for section, name in SCENE_FRAGMENTS:
+        bodies += [f'Function {name}()', '  Actor akActor = TES4Speaker', '  ObjectReference akSpeakerRef = akActor']
+        bodies += _section_body(conv, rec, section, xref) + ['EndFunction', '']
+    return conv, bodies
+
+
+def scene_psc(rec: dict, xref) -> str:
+    """The Papyrus of the scene fragment script of a conversation package.
+
+    See: docs/commentary/tes5_import_dialogue.md#conversation-package-scripts
+    """
+    conv, bodies = _convert_scene(rec, xref)
+    head = [f'ScriptName {scene_fragment_name(rec["FormID"])} extends Scene Hidden', '',
+            'Actor Property TES4Speaker Auto']
+    props = property_declarations(dict(conv.sc.property_refs), set())
+    return '\n'.join(head + props + [''] + bodies + conv.get_cell_family_helpers())
+
+
+def scene_property_refs(rec: dict, xref) -> dict:
+    """{property: Papyrus type} the scene fragment script declares, the speaker aside."""
+    return dict(_convert_scene(rec, xref)[0].sc.property_refs)

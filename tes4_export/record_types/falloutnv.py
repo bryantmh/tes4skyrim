@@ -13,6 +13,7 @@ import struct
 from ..tes4_reader import (Record, get_all_subrecords,
                            get_formid_str, get_string,
                            get_subrecord)
+from .destruction_falloutnv import emit_destruction
 from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
 from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_radiation, emit_water_deltas,
@@ -628,6 +629,7 @@ def export_deltas(rec: Record) -> list:
     handler = _DELTA_DISPATCH.get(rec.type)
     if handler:
         handler(lines, rec)
+    emit_destruction(lines, rec)
     return lines
 
 

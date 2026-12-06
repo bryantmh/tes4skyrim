@@ -32,8 +32,11 @@ from script_convert.remote_adds import pass_start, pass_waits, remote_adders
 from script_convert.redress import armor_names, redress_runs
 from script_convert.resolve import resolve_property_formid
 from script_convert.release_order import release_into_package
+from script_convert.evp_window import pick_before_flip
+from script_convert.poll_wake import wake_parts, wake_readers
 from script_convert.trigger_events import trigger_events
 from script_convert.package_done import package_done_events, repeats
+from script_convert.poll_interval import rearm_interval
 from script_convert.say_to_done import block_header as say_to_done_header
 from script_convert.emit import script as _script
 from script_convert.tes4 import nodes as N
@@ -73,7 +76,8 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
     body = movie_last(release_into_package('\n'.join(body).split('\n')))
     body = redress_runs(body, armor_names(conv.sc.property_refs))
     if conv.xref:
-        body = hold_runs(body, conv.xref.holds)
+        body = wake_readers(pick_before_flip(hold_runs(body, conv.xref.holds), conv.xref, conv.sc.edid),
+                            conv, extends)
     body += remote_adders(conv, tree, editor_id)
 
     out = list(header(conv, name, extends, editor_id))
@@ -432,7 +436,7 @@ def quest_restart(conv, tree, extends: str, name: str) -> list:
     out = ['', f'Function TES4Start({script} akQuest) Global']
     out += [f'  {ptype} v{i} = akQuest.{prop}' for i, (prop, ptype) in enumerate(kept)]
     out.append('  akQuest.Start()')
-    out += [f'  akQuest.{prop} = v{i}' for i, (prop, _t) in enumerate(kept)]
+    out += [line for i, (prop, ptype) in enumerate(kept) for line in _restore_if_reset(prop, ptype, i)]
     out += ['EndFunction', '',
             f'Bool Function TES4SetStage({script} akQuest, Int aiStage) Global',
             '  If !akQuest.IsRunning()']
@@ -441,6 +445,19 @@ def quest_restart(conv, tree, extends: str, name: str) -> list:
                                                      '    EndIf']
     out += ['    TES4Start(akQuest)', '  EndIf'] + _settling(conv, script)
     return out + ['EndFunction'] + (_settle_pair(conv.sc.gsp_realtime) if conv.xref.fragment_stages_of(script) else [])
+
+
+#: The value Start() resets a variable of each Papyrus type to; an object type resets to None.
+_RESET_VALUES = {'Int': '0', 'Float': '0.0', 'Bool': 'False', 'String': '""'}
+
+
+def _restore_if_reset(prop: str, ptype: str, index: int) -> list:
+    """TES4Start's write-back of copy `v<index>`, only while `prop` still holds its reset value.
+
+    See: docs/commentary/script_convert.md#setstage-start-keeps-variables
+    """
+    reset = _RESET_VALUES.get(ptype, 'None')
+    return [f'  If akQuest.{prop} == {reset}', f'    akQuest.{prop} = v{index}', '  EndIf']
 
 
 def _settle_pair(clocked: bool) -> list:
@@ -813,13 +830,7 @@ def poll(conv, tree, extends: str) -> list:
     conv._current_event = 'Event OnUpdate()'
     load_gated = extends in ('ObjectReference', 'Actor')
 
-    out = []
-    if sc.gsp_realtime:
-        # Backing state for TES4_SecondsPassed: plain script variables, not
-        # properties -- nothing outside this script reads them and they must
-        # not appear in the VMAD.
-        out += [f'Float TES4_SecondsPassed = {interval}',
-                'Float TES4_LastTick = 0.0', '']
+    out = _clock_state(sc, interval)
     out.append('Event OnUpdate()')
 
     # Arm the poll TWICE: an insurance arm at the TOP and the real re-arm at
@@ -843,21 +854,23 @@ def poll(conv, tree, extends: str) -> list:
     out += _arm(conv, _INSURANCE_SECS, load_gated)
 
     passes = _menu_passes(conv, tree) or _carried_passes(conv)
-    sc.poll_return_prefix = _return_arm(conv, interval, load_gated, passes)
+    rearm = rearm_interval(sc, extends)
+    sc.poll_return_prefix = _return_arm(conv, rearm, load_gated, passes)
     body = _poll_body(conv, tree, extends, interval, load_gated)
     sc.poll_return_prefix = ''
     sc.glide_secs = ''
     out = _walk_guard(sc, out)
     out, body, done = _pass_guard(out, body, passes, _pass_waits(conv, tree, extends),
-                                  _arm(conv, interval, load_gated, '    '))
-    out += pass_start(conv, tree, sc.edid)
-    arm = done + _arm(conv, interval, load_gated)
+                                  _arm(conv, rearm, load_gated, '    '))
+    woke, again, wake = wake_parts(conv)
+    out += pass_start(conv, tree, sc.edid) + woke
+    arm = done + _arm(conv, rearm, load_gated) + again
     if not passes:
-        return out + body + ([] if _ends_in_return(body) else arm) + ['EndEvent', '']
+        return out + body + ([] if _ends_in_return(body) else arm) + ['EndEvent', ''] + wake
     noted = [f'  {_LAST_PASS} = Utility.GetCurrentRealTime()'] if _carried_passes(conv) else []
     return (out + [f'  {_POLL_PASS}()'] + noted + arm
             + ['EndEvent', '', f'Function {_POLL_PASS}()'] + body + ['EndFunction', '']
-            + _pass_loops(conv, tree, interval))
+            + _pass_loops(conv, tree, interval) + wake)
 
 
 #: When the pass now running started (real seconds), 0 between passes.
@@ -940,12 +953,7 @@ def _return_arm(conv, interval: str, load_gated: bool, passes: bool) -> str:
 def _poll_body(conv, tree, extends: str, interval: str, load_gated: bool) -> list:
     """One poll pass: the quest and dialogue gates, the prologues, every polled block, then the stage latches."""
     sc = conv.sc
-    out = []
-    if extends == 'Quest':
-        # Not running: skip the body, but the poll keeps ticking so the loop
-        # resumes once the quest is started.
-        out += ['  If (!IsRunning())', '    Return', '  EndIf']
-
+    out = _stopped_quest_skip(sc) if extends == 'Quest' else []
     out += _dialogue_gate(conv, extends, load_gated)
     out += _elapsed_prologue(conv, interval)
     out += _glide_prologue(sc)
@@ -1092,7 +1100,7 @@ def _dialogue_gate(conv, extends: str, load_gated: bool) -> list:
     return ([f'  If {test}  '
              '; TES4 GameMode did not run while a menu was open']
             + _arm(conv, '0.5', load_gated, indent='    ')
-            + ['    Return', '  EndIf'])
+            + _menu_clock_hold(sc) + ['    Return', '  EndIf'])
 
 
 def _glide_prologue(sc) -> list:
@@ -1110,20 +1118,54 @@ def _glide_prologue(sc) -> list:
             '  Float[] TES4_GlideGoals = new Float[96]']
 
 
+def _clock_state(sc, interval: str) -> list:
+    """TES4_SecondsPassed's backing state: plain script variables, never VMAD properties."""
+    if not sc.gsp_realtime:
+        return []
+    return [f'Float TES4_SecondsPassed = {interval}', 'Float TES4_LastTick = 0.0', 'Float TES4_LastGameTick = 0.0', '']
+
+
+def _stopped_quest_skip(sc) -> list:
+    """A stopped quest's pass skips the body; the poll keeps ticking so it resumes once the quest starts."""
+    return ['  If (!IsRunning())'] + _clock_restart(sc, '    ') + ['    Return', '  EndIf']
+
+
+def _menu_clock_hold(sc) -> list:
+    """A dialogue-skipped pass holds the clock only while the Dialogue Menu is open (TES4 counted none of it).
+
+    See: docs/commentary/script_convert.md#a-slow-pass-keeps-its-time
+    """
+    if not sc.gsp_realtime:
+        return []
+    return ['    If UI.IsMenuOpen("Dialogue Menu")', '      TES4_LastTick = Utility.GetCurrentRealTime()', '    EndIf']
+
+
+def _clock_restart(sc, indent: str) -> list:
+    """The line that marks a gap TES4 never counted: the next pass counts one tick interval."""
+    return [f'{indent}TES4_LastTick = 0.0'] if sc.gsp_realtime else []
+
+
 def _elapsed_prologue(conv, interval: str) -> list:
     """The time this pass took, for getSecondsPassed: every read this pass sees it, like TES4's per-frame value.
 
-    A gap over 2 s (first pass, resumption after unload, menus or a save-load) counts as one tick interval.
+    A late pass counts in full. Gaps TES4 never counted are marked where they happen (`_clock_restart`:
+    first pass, a menu or stopped-quest skip, a poll re-armed on load); of a pass over 1 s late,
+    TES4Polyfill.WorldSeconds keeps only what game time also saw (not a save-load or a paused menu).
     See: docs/commentary/script_convert.md#a-slow-pass-keeps-its-time
     """
     if not conv.sc.gsp_realtime:
         return []
     return ['  Float TES4_Now = Utility.GetCurrentRealTime()',
+            '  Float TES4_GameNow = Utility.GetCurrentGameTime()',
             '  TES4_SecondsPassed = TES4_Now - TES4_LastTick',
-            '  If TES4_SecondsPassed < 0.0 || TES4_SecondsPassed > 2.0',
+            '  If TES4_LastTick <= 0.0 || TES4_SecondsPassed < 0.0',
             f'    TES4_SecondsPassed = {interval}',
+            '  ElseIf TES4_SecondsPassed > 1.0',
+            '    TES4_SecondsPassed = TES4Polyfill.WorldSeconds(TES4_SecondsPassed, '
+            f'TES4_GameNow - TES4_LastGameTick, {interval})',
             '  EndIf',
-            '  TES4_LastTick = TES4_Now']
+            '  TES4_LastTick = TES4_Now',
+            '  TES4_LastGameTick = TES4_GameNow']
 
 
 def lifecycle(conv, tree, extends: str, body: list) -> list:
@@ -1147,7 +1189,7 @@ def lifecycle(conv, tree, extends: str, body: list) -> list:
         return body
     interval = conv._get_update_interval()
     declared = {b.btype.lower() for b in (tree.blocks if tree else ())}
-    start = ([f'  RegisterForSingleUpdate({interval})']
+    start = (_clock_restart(sc, '  ') + [f'  RegisterForSingleUpdate({interval})']
              if (sc.has_gamemode or sc.has_scripteffectupdate) else [])
     if sleeps:
         start.append('  RegisterForSleep()')

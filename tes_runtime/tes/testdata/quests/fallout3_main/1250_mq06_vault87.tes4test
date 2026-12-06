@@ -1,0 +1,51 @@
+# MQ06, after MQ07: back at the Lamplight gate, "I got your friends back. Can I come in now?" (00039F65: MQ07 200,
+# MQ06 50; MacCready opens the front gate, MQ06 60 "Enter Vault 87").
+case mq06_lamplight_in
+bye if open
+until 600 GetStage MQ07 >= 200
+approach 0006A17B
+wait 60
+activate 0006A17B
+wait 300
+approach MayorMacCreadyRef
+talk MayorMacCreadyRef
+ask I got your friends back. Can I come in now?
+until 600 GetStage MQ06 >= 60
+bye if open
+end
+
+# Murder Pass. Inside, MacCready first greets "Okay, so you get in, but I got my eye on you." -> "I'm not planning on
+# starting any trouble." Then "I really need to get to Vault 87. Do you know the way?" -> "So you know the way to get
+# there?" (00003190: Murder Pass) -> "Thanks." (000039FD: MPInfo 1), which offers "I want to use Murder Pass to reach
+# Vault 87." -> "Yeah, I'm sure." (00003A0F: BackDoorVar 1; MacCready and
+# Princess pull the pulleys, LLLMayorMacCreadyScript opens LamplightBackGateRef). Through it (00045267) into Murder
+# Pass, and through MurderPasstoVault87cREF (00020FD9) into Vault87c: MQ06Script sets 200 (MQ08 15).
+case mq06_murder_pass
+bye if open
+until 600 GetStage MQ06 >= 60
+approach MayorMacCreadyRef
+talk MayorMacCreadyRef
+ask I'm not planning on starting any trouble.
+bye if open
+talk MayorMacCreadyRef
+ask I really need to get to Vault 87. Do you know the way?
+ask So you know the way to get there?
+ask Thanks.
+bye if open
+talk MayorMacCreadyRef
+ask I want to use Murder Pass to reach Vault 87.
+ask Yeah, I'm sure.
+bye if open
+until 3600 LamplightBackGateRef.GetOpenState == 1
+# The walks to these doors did not arrive (fo3 m6_16); with no follower along, the player is placed at each.
+run
+player.moveto 00045267
+wait 60
+activate 00045267
+wait 300
+run
+player.moveto 00020FD9
+wait 60
+activate 00020FD9
+until 1200 GetStage MQ06 >= 200
+end

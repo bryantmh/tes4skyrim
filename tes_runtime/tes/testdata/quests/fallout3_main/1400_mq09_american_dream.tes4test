@@ -1,0 +1,94 @@
+# MQ09 The American Dream. Colonel Autumn's exit package at the end of MQ08 runs `SetStage MQ09 1`: the player wakes
+# in Raven Rock's holding cell (RavenRock03, MQ09PlayerStartMark). Autumn questions the player: "So, you're awake."
+# (0003C081) -> "I'll tell you whatever you want. Please just don't hurt me." -> "The code is 7-0-4." (00036F59:
+# CodeGiven 2). His intercom check and President Eden's call (MQ09HoldingCellPresIntercomScript: MQ09PresConv1 said
+# six times, SayToDone driven) end in `SetStage MQ09 20` ("Meet with President Eden"), dropping the stasis field.
+# Autumn's talk is already open as the case starts (no `bye`: its choices hold it).
+case mq09_holding_cell
+until 3600 GetStage MQ09 >= 1
+hear 3600 ColonelAutumnRef So, you're awake
+ask I'll tell you whatever you want. Please just don't hurt me.
+ask The code is 7-0-4.
+bye if open
+until 7200 GetStage MQ09 >= 20
+bye if open
+end
+
+# The player's gear: MQ09PlayerContainerRef1 (000918B0, MQ09PlayerContainerScript) sets 30 on its first activation at
+# MQ09 >= 20 and opens; the player takes it back and closes the container.
+case mq09_gear
+bye if open
+until 600 GetStage MQ09 >= 20
+approach 000918B0
+wait 60
+activate 000918B0
+wait 60
+close ContainerMenu
+until 600 GetStage MQ09 >= 30
+end
+
+# Eden: out of the holding cell (MQ09HoldingCellDoorRef 0001E1DB, unlocked once the gear container was opened; the
+# walk does not open it, fo3 m9_5), RavenRock03 -> 02 (moved to each door: the walk to it strayed to a lower
+# floor, fo3 m9_6; Fallout's navmesh is authored) (RavenRockDoor03ato02aREF 0001E339) -> 04 (RavenRockDoor02to04REF 0001E337). His force-greet
+# trigger (MQ09EdenForcegreetTriggerRef 000BCE47, a 130 x 78 box: `approach` stopped outside it, so the player is
+# moved in) opens "Ah, face to face at last." (0003BE93) -> "What do you want
+# with me?" -> "I'm listening." -> "Can you explain what you mean?" -> "Say whatever it is you have to say." -> "My
+# father's work? How is that relevant?" -> "How exactly would I go about doing this?" (0003A8F6: 40, the FEV panel
+# opens) -> "I'll give it some thought."
+case mq09_eden
+bye if open
+until 600 GetStage MQ09 >= 30
+approach 0001E1DB
+wait 60
+activate 0001E1DB
+wait 120
+player.moveto RavenRockDoor03ato02aREF
+wait 60
+activate 0001E339
+wait 300
+player.moveto RavenRockDoor02to04REF
+wait 60
+activate 0001E337
+wait 300
+player.moveto MQ09EdenForcegreetTriggerRef
+hear 1800 MQ09EdenRef face to face at last
+ask What do you want with me?
+ask I'm listening.
+ask Can you explain what you mean?
+ask Say whatever it is you have to say.
+ask My father's work? How is that relevant?
+ask How exactly would I go about doing this?
+until 600 GetStage MQ09 >= 40
+ask I'll give it some thought.
+bye if open
+end
+
+# The vial: at 40 the FEV panel (RRFEVPanelRef 000BB7C4, MQ09RRFEVPanelScript) opens; activated once open it gives
+# MQ09FEVVial, and MQ09EdenScript sets 50 ("Escape Raven Rock"), unlocking RavenRockDoor04to01REF.
+case mq09_vial
+bye if open
+until 600 GetStage MQ09 >= 40
+approach 000BB7C4
+wait 300
+activate 000BB7C4
+until 600 GetStage MQ09 >= 50
+end
+
+# Out: RavenRock04 -> 01 (RavenRockDoor04to01REF 000AEB62) -> the exterior (RavenRockDoor01toExteriorREF 0001E351).
+# Leaving RRExteriorStage1TriggerREF (000BB9BE, enabled at 50) sets 60 (MQ09 -> MQ11 1, "Return to the Citadel").
+case mq09_escape
+bye if open
+until 600 GetStage MQ09 >= 50
+approach 000AEB62
+wait 60
+activate 000AEB62
+wait 300
+approach 0001E351
+wait 60
+activate 0001E351
+wait 300
+approach 000BB9BE
+wait 60
+player.moveto RavenRockMapMarkerREF
+until 1800 GetStage MQ09 >= 60
+end

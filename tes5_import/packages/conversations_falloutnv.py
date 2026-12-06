@@ -31,6 +31,12 @@ LINE_SCENES: dict = {}
 #: Written PACK FormID -> {(quest FormID, stage)} its conversation's last stage-setting step sets.
 CONVERSATION_DONE: dict = {}
 
+#: SCEN FormID -> the VMAD subrecord running its conversation package's sections (OnBegin, OnEnd).
+SCENE_VMAD: dict = {}
+
+#: Written PACK FormID -> the reference that speaks its conversation (the package's one runner).
+CONVERSATION_SPEAKER: dict = {}
+
 #: TES5 GetStageDone; source GetQuestVariable; the CTDA "<" operator bits.
 _FUNC_GET_STAGE_DONE = 59
 _FUNC_GET_QUEST_VARIABLE, _OP_LESS = 79, 0x80

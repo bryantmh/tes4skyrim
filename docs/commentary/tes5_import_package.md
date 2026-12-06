@@ -1489,6 +1489,55 @@ Seen in Fallout 3's CG03: the students' "find furniture within 350" packages
 desks, one sat at the player's chosen desk, and `CG03ClassroomTriggerSCRIPT` never saw
 the player seated (stage 50).
 
+## <a id="fallout-use-weapon"></a>FO3/FNV Use Weapon packages become Skyrim's UseWeapon
+
+**Code:** `tes5_import/packages/use_weapon_falloutnv.py`, `converter._pick_use_weapon`;
+export `tes4_export/record_types/package_falloutnv.py` (`_emit_use_weapon`).
+
+A Use Weapon package (PKDT type 16) stands its actor at the package location and fires at
+a target: PTDT names the WEAPON (an Object ID), PTD2 the thing to shoot, and PKW3 the fire
+settings (xEdit wbDefinitionsFO3: flags Always Hit / Do No Damage / Crouch To Reload / Hold
+Fire When Blocked, Fire Rate Auto / Volley, Fire Count Number of Bursts / Repeat Fire, the
+burst count, shots per volley min / max, pause between volleys min / max). Neither PKW3 nor
+PTD2 was exported and type 16 had no handler, so it sandboxed. Fallout 3's
+`MQ11PrimeToGatePKG02bus01` (Liberty Prime blasting the Enclave vertibird before the second
+gate: PTD2 = `MQ11Partybus01DestroyTrig`, 3 bursts of 1-6 shots, 1-2 s apart) left Prime
+standing at MQ11LD 20 (fo3 m11_6).
+
+It is now Skyrim's `UseWeapon` template (0001C338), input order copied from its vanilla
+instance `MGRArniel04UseWeaponPackage`: Use Weapon Location = the package location, Target
+to Attack (and its private copy, UNAM 28) = PTD2 through the same target resolver as PTDT,
+the four flags, Never End = Repeat Fire, End after N Barrages = the burst count, Pause
+between Barrages = Volley Fire, min / max pause and attacks per barrage from PKW3. The rest
+keep the instance's values (Use Inventory Weapons on, the weapon type selector). FO3: 56
+type-16 packages; FNV: 82.
+
+UseWeapon first finds and acquires a weapon item (Travel -> Find -> Wander -> Acquire),
+which a creature such as Prime never does: in fo3 m11_7 he wandered 3,850 from his firing
+place. A package run only by creatures (every runner's base a CREA) is vanilla's
+`UseWeaponCreature` (0004F750, Travel -> UseWeapon -> Wait; its root's input order, as the
+Faldar's Tooth wolf and dog instances), the same settings in its slots.
+
+The Weapon input is the PTDT weapon (Object ID), in both templates. UseWeaponCreature's own
+default is the object-type selector 18, which is Skyrim's "Weapons: None" (xEdit
+`wbObjectTypeEnum`): with it the procedure takes the creature's gun off, and Prime, laser
+equipped by console, was holding nothing 46 s later ("holds no gun", fo3 m11_11).
+
+<a id="use-weapon-trigger-gate"></a>**The trigger gate.** In both templates the UseWeapon step
+sits under its own condition: `GetWithinDistance(Trigger Ref, Trigger Radius) == 1`, run on
+the Target to Attack (package data 20 and 22 in UseWeaponCreature, 28 and 30 in UseWeapon;
+CTDA function 639 with the Use Packdata flag). We wrote Trigger Ref = Self and Trigger
+Radius 0, so the bus was never within 0 of Prime and the step never began: at MQ11LD 20,
+package current and laser equipped, his tree sat in its first Travel and no UseWeapon exec
+state existed (read live, fo3 m11_20). Vanilla points the Trigger Ref at the target itself
+(Arniel radius 350, Gormlaith 1500; template defaults 350 and 500), which holds always. FO3's
+own `HighProcess::ProcessUseWeapon` (FNV decomp, 0x008f7730) has no such gate: it fires once
+the actor is within the package radius; its only distance check is to the player
+(`fUseWeaponMaxDistance`). So both templates now take the target as Trigger Ref and keep the
+template's own radius. FO3: 96 PACKs change (56 type-16 + the 40 `useWeapon` pool packages),
+0 FormIDs moved. Aiming the package at the bus instead of its trigger box changed nothing
+(m11_19): the target's 3D is not a requirement.
+
 ## <a id="fallout-dialogue-packages"></a>FO3/FNV Dialogue packages become a ForceGreet
 
 **Code:** `tes5_import/packages/types_falloutnv.py`, `converter._pick_dialogue`
