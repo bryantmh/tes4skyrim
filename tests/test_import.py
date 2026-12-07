@@ -3055,6 +3055,25 @@ class TestOutfitSplit:
             'a chance-none anywhere on the path breaks the guarantee'
         assert carried == []
 
+    def test_use_all_bundle_is_unpacked(self):
+        """A sure Use All list gives every entry, so its armor is worn and its weapon carried.
+
+        See: docs/commentary/tes5_import_actors.md#outfit-use-all
+        """
+        from tes5_import.actors.outfits import split_inventory
+        bundle = dict(self._lvli('00000003', 'NoHelmet', ['00000001', '00000002']),
+                      **{'LVLF.Flags': '4', 'Entry[1].Count': '2'})
+        chance = dict(self._lvli('00000005', 'Maybe', ['00000001', '00000002'], chance_none=50),
+                      **{'LVLF.Flags': '4'})
+        self._index(ARMO=[self._armo('00000001', 'SecurityArmor', self.BODY)],
+                    WEAP=[{'Signature': 'WEAP', 'FormID': '00000002', 'EditorID': 'Baton'}],
+                    LVLI=[bundle, chance])
+        outfit, carried = split_inventory([(3, 3)])
+        assert outfit == [1]
+        assert carried == [(2, 6)], 'entry count scales by the list count'
+        outfit, carried = split_inventory([(5, 1)])
+        assert outfit == [] and carried == [(5, 1)], 'a chance list may give nothing; keep it whole'
+
     def test_nothing_is_lost(self):
         """Every source item must reach the actor via exactly one channel."""
         from tes5_import.actors.outfits import split_inventory

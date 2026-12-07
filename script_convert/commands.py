@@ -1947,9 +1947,27 @@ def player_controls(ctx, call) -> str:
     """
     disabling = call.name == 'disableplayercontrols'
     verb = 'Disable' if disabling else 'Enable'
+    args = _fallout_control_args(call, disabling) if ctx.fallout_source else ''
     ctx.sc.property_refs['TES4ControlsDisabled'] = 'GlobalVariable'
-    return (f'Game.{verb}PlayerControls()\n'
+    return (f'Game.{verb}PlayerControls({args})\n'
             f'TES4ControlsDisabled.SetValue({1 if disabling else 0})')
+
+
+#: FO3 flag index feeding each Skyrim parameter, in Skyrim's order (movement .. activate).
+_FALLOUT_CONTROL_SLOTS = (0, 2, 3, 4, 6, 1, 5)
+
+
+def _fallout_control_args(call, disabling: bool) -> str:
+    """FO3's seven control flags as Skyrim's arguments, FO3's defaults kept.
+
+    See: docs/commentary/script_convert.md#fallout-player-control-flags
+    """
+    defaults = '1110000' if disabling else '1111111'
+    texts = []
+    for i in _FALLOUT_CONTROL_SLOTS:
+        flag = call.source(i, defaults[i]).strip()
+        texts.append({'0': 'false', '1': 'true'}.get(flag, f'({call.arg(i)}) as Bool'))
+    return ', '.join(texts)
 
 #: FO3/FNV spellings of shared handlers, bound once every handler is registered.
 REGISTRY.update({alias: REGISTRY[name]

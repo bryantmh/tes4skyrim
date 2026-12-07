@@ -2974,3 +2974,16 @@ def test_fallout_prompt_is_the_info_rnam():
     from tes5_import.dialogue import converter
     assert converter._info_prompt({'RNAM': 'Sure, I can help.'}) == b'RNAM' + struct.pack('<H', 18) + b'Sure, I can help.\x00'
     assert converter._info_prompt({}) == b''
+
+
+def test_fallout_stage_log_text_is_not_journal_text(monkeypatch):
+    """A FO3/FNV stage log note (CG03Test's) lists no quest, writes no CNAM, mints no objective."""
+    from tes5_import.dialogue import quest
+    rec = {'FormID': '00038AEF', 'EditorID': 'CG03Test', 'FULL': 'G.O.A.T. script quest',
+           'StageCount': '1', 'Stage[0].Index': '1', 'Stage[0].LogCount': '1',
+           'Stage[0].Log[0].Flags': '0', 'Stage[0].Log[0].Text': 'Check if barter skill'}
+    assert struct.unpack_from('<I', quest._quest_dnam(rec), 8)[0] == 8
+    monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+    assert struct.unpack_from('<I', quest._quest_dnam(rec), 8)[0] == 0
+    assert b'CNAM' not in quest._quest_stages(rec, 1)
+    assert quest.quest_objectives(rec, []) == b''

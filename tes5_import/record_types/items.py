@@ -1,7 +1,7 @@
 """Item/object converters: STAT, ACTI, MISC, KEYM, DOOR, FLOR, FURN, GRAS, TREE, LIGH, SLGM, ANIO, CONT."""
 
 from asset_convert.game_paths import borrowed_dirs, current_namespace
-from asset_convert.nif.furniture_markers import ENTRY_BEHIND
+from asset_convert.nif.furniture_markers import ANIM_SIT, ENTRY_BEHIND
 import os
 import struct
 
@@ -528,6 +528,9 @@ IS_BAR_STOOL_KYWD = 0x00074EC7
 #: Skyrim.esm IsTable: behind entries of a multi-seat bench work, as on vanilla CommonTableTwoBenches.
 IS_TABLE_KYWD = 0x0009B9A9
 
+#: Vanilla CounterLeanMarker's keywords: FurnitureSpecial, FurnitureCounterLeanMarker, RaceToScale.
+COUNTER_LEAN_KEYWORDS = [0x0006E9C7, 0x00088106, 0x000FD0E1]
+
 #: FURN MNAM "Must Exit to Talk"; every vanilla bed sets it.
 MUST_EXIT_TO_TALK = 0x08000000
 
@@ -536,13 +539,14 @@ _PLAIN_WBDT = struct.pack('<Bb', 0, -1)
 
 
 def _behind_only(seat, tes4_flags: int) -> bool:
-    """A sit seat the record leaves open on the behind side alone."""
-    return not seat['sleep'] and _seat_entries(seat, tes4_flags) == ENTRY_BEHIND
+    """A chair-like sit seat the record leaves open on the behind side alone."""
+    return seat['anim'] == ANIM_SIT and not seat['counter_lean'] and _seat_entries(seat, tes4_flags) == ENTRY_BEHIND
 
 
 def furn_keywords(seats, tes4_flags: int = 0) -> list:
-    """The keyword a behind entry needs: [isBarStool] for a walk-in seat or one behind-only seat, [IsTable]
-    when a behind-only seat is one of several open seats (vanilla benches), else [].
+    """Vanilla CounterLeanMarker's keywords for a work station; else the keyword a behind entry needs:
+    [isBarStool] for a walk-in seat or one behind-only seat, [IsTable] when a behind-only seat is one of
+    several open seats (vanilla benches), else [].
 
     See: docs/commentary/asset_convert_falloutnv.md#bar-stool-keyword
     """
@@ -550,6 +554,8 @@ def furn_keywords(seats, tes4_flags: int = 0) -> list:
         return []
     bits = _open_seats(seats, tes4_flags)
     open_seats = [s for i, s in enumerate(seats) if bits >> i & 1]
+    if any(s['counter_lean'] for s in open_seats):
+        return COUNTER_LEAN_KEYWORDS
     if any(s.get('authored_entry') for s in open_seats):
         return [IS_BAR_STOOL_KYWD]
     if not any(_behind_only(s, tes4_flags) for s in open_seats):
@@ -605,7 +611,7 @@ def furn_markers(seats, tes4_flags: int) -> bytes:
     else:
         mnam = _open_seats(seats, tes4_flags) | keep
         mnam |= MUST_EXIT_TO_TALK if any(s['sleep'] for s in seats) else 0
-        fnpr = [(2 if s['sleep'] else 1, s['entry_flags']) for s in seats]
+        fnpr = [(s['anim'], s['entry_flags']) for s in seats]
         off = _disabled_entries(seats, tes4_flags)
     out = pack_uint32_subrecord('MNAM', mnam) + pack_subrecord('WBDT', _PLAIN_WBDT) + off
     return out + b''.join(pack_subrecord('FNPR', struct.pack('<HH', t, e)) for t, e in fnpr)

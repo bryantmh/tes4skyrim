@@ -112,10 +112,7 @@ def _trace_actor(a: dict) -> None:
               f'{_slot_str(slots):24s} prio={prio}')
 
     outfit_fids, carried = outfits.split_inventory(items)
-    outfit_set = set(f & 0x00FFFFFF for f in outfit_fids)
-    src_wearable = {f & 0x00FFFFFF for f, _ in items
-                    if outfits.is_outfit_eligible(f)}
-    demoted = src_wearable - outfit_set
+    demoted = {f & 0x00FFFFFF for f, _ in carried if outfits.is_outfit_eligible(f)}
 
     print(f'\n  OUTFIT ({len(outfit_fids)}):')
     for fid in outfit_fids:

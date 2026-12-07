@@ -30,6 +30,8 @@ WORD = re.compile(r'[A-Za-z0-9_]+')
 JOURNAL_LINE = re.compile(r'journal: (.+?) = (-?\d+)')
 #: Every (full_run stage, journal id) a run has advanced, kept across runs since temp/ logs get cleared.
 REACHED_FILE = os.path.join('docs', 'audits', 'quest_test_coverage_reached.txt')
+#: Case-folder prefixes full_run has no stage for, with the export folders their cases run on.
+EXTRA_STAGES = (('fallout3', ('Fallout3.esm',)), ('falloutnv', ('FalloutNV.esm',)))
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +70,7 @@ def own_journal_ids(record_dir: str, memo: dict) -> set:
 def case_folders() -> dict:
     """{folder path: stage name} for every quest case folder, mapped through full_run's stages."""
     listed = {os.path.normpath(f): stage for stage, _, runs in STAGES for _, f, *_ in runs}
-    names = [s for s, _, _ in STAGES]
+    names = [s for s, _, _ in STAGES] + [s for s, _ in EXTRA_STAGES]
     out = {}
     for root in (os.path.join(MW, 'quests'), TES):
         for name in sorted(os.listdir(root)):
@@ -94,7 +96,7 @@ def folder_words(folder: str) -> tuple:
 
 def stage_record_dirs(export: str, stage: str) -> list:
     """The record folders of every plugin a full_run stage loads."""
-    mods = next(m for s, m, _ in STAGES if s == stage)
+    mods = next(m for s, m, *_ in STAGES + list(EXTRA_STAGES) if s == stage)
     dirs = []
     for mod in mods:
         path = os.path.join(export, mod)
@@ -180,6 +182,8 @@ GAMES = (
     ('Arktwend', 'Arktwend_English.esm', '', (('Main quest', 'a_'),), 'high'),
     ('Morroblivion', 'Morrowind_ob.esm', '', MB_LINES, 'medium'),
     ('Tamriel Rebuilt', 'Tamriel Rebuilt 25.08.12', '', TR_LINES, 'high'),
+    ('Fallout 3', 'Fallout3.esm', '', (('Main quest', r'(mq|cg)\d'),), 'medium'),
+    ('Fallout: New Vegas', 'FalloutNV.esm', '', (('Main quest', r'v(mq|cg)\d'),), 'low'),
 )
 #: (game, questline) with its own case folder run complete and clean.
 DONE = (('Oblivion', 'Main quest'), ('Morrowind', 'Main quest'), ('Morrowind', 'Great House Hlaalu'),
@@ -226,7 +230,6 @@ def readme_block(plugins: dict) -> str:
         out.append(f'**{game}** {bar(tested, total)} {tested} / {total:,} ({100 * tested / total:.0f}%), '
                    f'confidence: **{confidence}**')
         out += [line for _, line in rows] + ['']
-    out.append(f'**Fallout 3, Fallout: New Vegas** {bar(0, 1)} none yet\n')
     out.append(f'**All games** {bar(all_hit, all_total)} {all_hit:,} / {all_total:,} '
                f'({100 * all_hit / all_total:.0f}%)')
     return '\n'.join(out)

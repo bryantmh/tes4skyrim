@@ -30,6 +30,7 @@ from ..packages.hosts import host_record
 from .quest_falloutnv import authored_objectives, has_authored_objectives
 from ..base.text_reader import get_formid_index_offset, remap_formid
 from ..base.vanilla_quests import engine_quest_edid
+from ..record_types.world_falloutnv import is_fallout_source
 from ..record_types.common import (
     get_formid,
     get_int,
@@ -173,17 +174,21 @@ def quest_stage_fragments(rec: dict) -> list:
     return frags
 
 
+def stage_log_texts(rec: dict, i: int) -> list:
+    """Stage `i`'s log texts in record order; all '' for an FO3/FNV source.
+
+    See: docs/commentary/tes5_import_quest.md#fallout-stage-log-text
+    """
+    texts = [get_str(rec, f'Stage[{i}].Log[{j}].Text')
+             for j in range(get_int(rec, f'Stage[{i}].LogCount'))]
+    return [''] * len(texts) if is_fallout_source() else texts
+
+
 def _quest_has_journal(rec: dict) -> bool:
     """True if any stage carries journal log text (the quest is a real,
     player-visible quest rather than a dialogue/control quest)."""
-    stage_count = get_int(rec, 'StageCount')
-    for i in range(stage_count):
-        log_count = get_int(rec, f'Stage[{i}].LogCount')
-        if log_count > 0:
-            for j in range(log_count):
-                if get_str(rec, f'Stage[{i}].Log[{j}].Text'):
-                    return True
-        elif get_str(rec, f'Stage[{i}].LogEntry'):
+    for i in range(get_int(rec, 'StageCount')):
+        if any(stage_log_texts(rec, i)) or get_str(rec, f'Stage[{i}].LogEntry'):
             return True
     return False
 
@@ -574,8 +579,7 @@ def stage_objective_text(rec: dict, i: int, script_vars: dict = None) -> str:
     log_count = get_int(rec, f'Stage[{i}].LogCount')
     if log_count <= 0:
         return get_str(rec, f'Stage[{i}].LogEntry')
-    texts = pc_stage_texts([get_str(rec, f'Stage[{i}].Log[{j}].Text')
-                            for j in range(log_count)])
+    texts = pc_stage_texts(stage_log_texts(rec, i))
     for j, text in enumerate(texts):
         if text and not _gate_cannot_pass(rec, i, j, script_vars or {}):
             return text
@@ -725,9 +729,7 @@ def _quest_stages(rec: dict, stage_count: int,
             '<HBB', get_int(rec, f'Stage[{i}].Index'), 0, 0))
         log_count = get_int(rec, f'Stage[{i}].LogCount')
         if log_count > 0:
-            stage_texts = pc_stage_texts(
-                [get_str(rec, f'Stage[{i}].Log[{j}].Text')
-                 for j in range(log_count)])
+            stage_texts = pc_stage_texts(stage_log_texts(rec, i))
             for j in range(log_count):
                 subs += _stage_log_entry(rec, i, j, stage_texts[j],
                                          script_vars or {})

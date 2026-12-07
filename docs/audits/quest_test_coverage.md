@@ -22,10 +22,12 @@ How much of each game the headless quest cases exercise, and which questlines pa
   `*Kill` / `B8_Failed_Nerevarine` paths, the six `B8_BackDoor*` routes, `CX_BackPath`).
 - **Confidence** (`GAMES` in the tool) is a judgment of how likely an untested quest works: high where
   long clean runs prove the shared dialogue, script and AI conversion (the Morrowind-format games), medium
-  for Oblivion / Shivering Isles / Morroblivion, low for Nehrim (no clean run yet).
+  for Oblivion / Shivering Isles / Morroblivion / Fallout 3 (main quest through MQ09), low for Nehrim (no
+  clean run yet) and New Vegas (chargen only).
 - **Folder to plugin:** `tools/live/full_run.py` `STAGES` (the plugins each lane loads). A folder missing
   from there (`oblivion_si`, `oblivion_conversations`, `morroblivion_guilds`, `morrowind_chargen_quiz`)
-  takes the stage its name starts with. `ingame` (the MWScript opcode sweep) is not a quest folder.
+  takes the stage its name starts with. `fallout3_*` / `falloutnv_*` have no full_run lane; the tool's
+  `EXTRA_STAGES` maps them to `Fallout3.esm` / `FalloutNV.esm`. `ingame` (the MWScript opcode sweep) is not a quest folder.
 - **Questlines (README view, `--readme`):** each journal id goes to a questline by its authored prefix
   (`MQ`, `FG`, `HH_`, `tr_m1_HT_`, Morroblivion's `fbmw` + the Morrowind id); ids no questline claims
   are Misc. Shivering Isles is Oblivion.esm's `SE*` ids, its main quest `SE01`-`SE14`. ✅ marks the

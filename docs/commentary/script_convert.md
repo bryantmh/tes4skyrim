@@ -5022,6 +5022,28 @@ Explosives 26, Perception 23, Guns 9, RadiationRads 9, Melee Weapons 8,
 Charisma 6, Energy Weapons 6, Lockpick 5, Speech 5, Karma 4, Unarmed 4,
 Barter 3.
 
+### <a id="fallout-player-control-flags"></a>FO3/FNV player-control flags
+
+**Code:** `commands.py` `player_controls`, `_fallout_control_args`.
+
+Oblivion's `DisablePlayerControls`/`EnablePlayerControls` take no arguments;
+FO3/FNV's take seven flags: movement, Pip-Boy, fighting, POV, looking,
+rollover text, sneaking. `DisablePlayerControls` turns off only the flagged
+controls and leaves the rest alone; its defaults are `1 1 1 0 0 0 0`.
+`EnablePlayerControls` defaults to all seven (FNV decomp
+`Cmd_DisablePlayerControls_Execute` 0x005cae30,
+`Cmd_EnablePlayerControls_Execute` 0x005cad20).
+
+The handler used to drop the arguments, so every call became Skyrim's bare
+`Game.DisablePlayerControls()` (movement, fighting, menus and activation).
+Fallout 3's G.O.A.T. section runs `DisablePlayerControls 0 0 1` ("no more
+fighting") at CG03 stages 9 and 12; converted bare it froze the player in
+place before they could walk to a desk and sit, and only stage 15 (after the
+test) enables controls again: a softlock. Each FO3 flag now feeds
+its Skyrim parameter: movement → `abMovement`, Pip-Boy → `abMenu`, fighting →
+`abFighting`, POV → `abCamSwitch`, looking → `abLooking`, rollover text →
+`abActivate`, sneaking → `abSneaking`.
+
 ### <a id="negative-comparand"></a>A negative comparand is still a number
 
 **Code:** `emit/expr.py` `_numeric_cmp`, `_is_number`.

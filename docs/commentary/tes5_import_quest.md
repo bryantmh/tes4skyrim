@@ -2240,3 +2240,16 @@ matter how many objectives its scripts display.
 Target conditions go through `convert_ctda_list_with_strings` so a
 `GetQuestVariable` gate (160 of FNV's 1,229 target conditions) becomes the
 `GetVMQuestVariable` read with its CIS2 name, rather than a dropped marker.
+
+### <a id="fallout-stage-log-text"></a>Fallout stage log text is a developer note
+
+**Code:** `stage_log_texts` in `tes5_import/dialogue/quest.py`.
+
+FO3/FNV never show a stage's log text: the Pip-Boy lists only quests with
+displayed objectives, and the GECK's "Log Entry" box holds notes like
+`CG03Test`'s "Check if barter skill (skill 1) is now one of the 3 highest
+skills?". Treating it as journal text made such helper quests list as side
+quests (the G.O.A.T. tally quest appeared after the exam) and wrote the note as
+a journal entry. For a Fallout source the text reads as empty everywhere: no
+`CNAM`, no derived objective, and journal type 8 comes only from authored
+`Objective[]` blocks. The stage's result script and conditions are untouched.

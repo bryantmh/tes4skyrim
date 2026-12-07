@@ -4528,6 +4528,21 @@ class TestPlayerControlsShadow:
                  if ln.startswith('Game.DisablePlayerControls()'))
         assert lines[i + 1].startswith('TES4ControlsDisabled.SetValue(1)')
 
+    @pytest.mark.parametrize('line, call', [
+        ('DisablePlayerControls 0 0 1',
+         'Game.DisablePlayerControls(false, true, false, false, false, false, false)'),
+        ('DisablePlayerControls',
+         'Game.DisablePlayerControls(true, true, false, false, false, true, false)'),
+        ('EnablePlayerControls 1 1 0',
+         'Game.EnablePlayerControls(true, false, true, true, true, true, true)'),
+    ])
+    def test_fallout_flags_pick_the_controls(self, converter, monkeypatch, line, call):
+        """FO3 `0 0 1` disables fighting only; it froze the player before the G.O.A.T."""
+        monkeypatch.setattr(ScriptConverter, 'fallout_source', True)
+        out = converter.convert_standalone(
+            'T', f'scn T\nbegin gamemode\n{line}\nend', 'Quest', 'T')
+        assert call in out
+
 
 # ===========================================================================
 # Runtime game-setting writes (OBSE SetNumericGameSetting) and fall damage

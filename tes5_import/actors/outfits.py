@@ -10,6 +10,7 @@ See: docs/commentary/tes5_import_actors.md#outfit-split
 from ..base.master_export import values_of
 from ..base.text_reader import get_int
 from ..record_types.equipment import armo_slots
+from ..record_types.items import leveled_entries
 
 #: Record types an outfit takes directly. See: docs/commentary/tes5_import_actors.md#outfit-no-weapons
 _WEARABLE_SIGS = frozenset({'ARMO', 'CLOT'})
@@ -28,6 +29,9 @@ _MAX_LVLI_DEPTH = 8
 
 #: Skyrim amulet (35) and ring (36) bits: jewelry never contends, so every piece is kept.
 _JEWELRY_BITS = 0b110_0000
+
+#: FO3/FNV LVLF Use All: one ChanceNone roll, then every entry regardless of level.
+_USE_ALL = 0x04
 
 #: Skyrim Body (slot 32), where TES4's upper body lands.
 _BODY_BIT = 0x4
@@ -217,6 +221,19 @@ def _slot_winners(wearable: list) -> set:
     return winners
 
 
+def _unbundle(fid: int, count: int, depth: int = 0) -> list:
+    """[(fid, count)] this entry gives: a sure Use All list's entries, else the entry itself.
+
+    See: docs/commentary/tes5_import_actors.md#outfit-use-all
+    """
+    rec = _ITEM_REC.get(fid & 0x00FFFFFF)
+    if (depth > _MAX_LVLI_DEPTH or rec is None or rec.get('Signature') != 'LVLI'
+            or get_int(rec, 'LVLD.ChanceNone') or not get_int(rec, 'LVLF.Flags') & _USE_ALL):
+        return [(fid, count)]
+    return [part for _level, entry, n in leveled_entries(rec)
+            for part in _unbundle(entry, count * n, depth + 1)]
+
+
 def split_inventory(items: list) -> tuple:
     """Split [(fid, count)] into (outfit_fids, carried_items), disjoint.
 
@@ -224,7 +241,7 @@ def split_inventory(items: list) -> tuple:
     an outranked wearable, is carried.
     """
     wearable, carried = [], []
-    for fid, count in items:
+    for fid, count in [part for item in items for part in _unbundle(*item)]:
         if is_outfit_eligible(fid):
             wearable.append(fid)
         else:

@@ -251,7 +251,7 @@ def _convert_furniture_markers(markers, root):
         dst.offset.y = seat['y']
         dst.offset.z = seat['z'] + shift
         dst.heading = seat['heading']
-        dst.animation_type = 2 if seat['sleep'] else 1
+        dst.animation_type = seat['anim']
         ep = dst.entry_properties
         ep.front = 1 if seat['entry_flags'] & _ENTRY_FRONT else 0
         ep.behind = 1 if seat['entry_flags'] & _ENTRY_BEHIND else 0

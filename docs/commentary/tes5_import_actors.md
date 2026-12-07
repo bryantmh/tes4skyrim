@@ -1632,6 +1632,15 @@ rest stays in CNTO, and the two are disjoint. Nothing is dropped: an outranked w
   (TESTVampireMage). Cycle detection tracks ancestors only.
 - <a id="outfit-lvli-slots"></a>**A leveled list claims the union of its leaves' slots.** Treating
   lists as slotless put Azzan in LL0NPCClothingShirt/Pants/ShoesMiddle over his steel set.
+- <a id="outfit-use-all"></a>**A sure Use All list is a bundle, unpacked before the split.** FO3/FNV
+  LVLF bit 0x04 (xEdit `wbDefinitionsFO3.pas` "Use All"; Oblivion has it only on LVSP) makes the
+  engine roll ChanceNone once and then give EVERY entry, level ignored, each count scaled by the list's
+  own (FNV decomp `tesleveledlist.cpp`, `PopulateContainerWithLeveledItems`). Fallout 3's Escape!
+  guards carry only `CG04SecurityInventoryWithHelmet` → `CG04SecurityInventoryNoHelmet` (baton,
+  security armor, both Pip-Boy pieces): the baton made the list non-wearable, so all of it was carried
+  and every CG04 guard stood in underwear with the armor in his pockets. With ChanceNone 0 the entries
+  are split one by one (weapon carried, armor worn); a list with any ChanceNone stays one entry, since
+  its contents may not arrive.
 - <a id="outfit-guaranteed"></a>**Only a guaranteed winner closes a slot.** A plain ARMO/CLOT, or an
   LVLI with ChanceNone 0 down to every slot-filling leaf. Bandits carry chance armor
   (LL0NPCArmorLightGreaves25, ChanceNone 75; the `NN` in the name is the equip odds) over a guaranteed

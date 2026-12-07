@@ -70,13 +70,33 @@ def test_a_record_leaving_only_the_behind_entry_is_a_bar_stool():
 def test_a_bench_with_a_behind_only_seat_is_a_table_and_closes_seats_the_record_leaves_out():
     """Oblivion LCBench01BmidR (MNAM markers 1 and 3 of lowerclassbench01.nif's three seats): seat 0 is off,
     seat 1 opens right, seat 2 behind only, so the bench takes IsTable as vanilla benches do."""
-    seats = [{'sleep': False, 'entry_flags': 0xB, 'members': [(0, 8), (4, 2), (7, 1)]},
-             {'sleep': False, 'entry_flags': 0x7, 'members': [(1, 4), (2, 2), (6, 1)]},
-             {'sleep': False, 'entry_flags': 0x3, 'members': [(3, 2), (5, 1)]}]
+    sit = {'sleep': False, 'anim': 1, 'counter_lean': False}
+    seats = [{**sit, 'entry_flags': 0xB, 'members': [(0, 8), (4, 2), (7, 1)]},
+             {**sit, 'entry_flags': 0x7, 'members': [(1, 4), (2, 2), (6, 1)]},
+             {**sit, 'entry_flags': 0x3, 'members': [(3, 2), (5, 1)]}]
     assert furn_keywords(seats, 0x4000000A) == [IS_TABLE_KYWD] == [0x0009B9A9]
     mnam = struct.unpack('<I', furn_markers(seats, 0x4000000A)[6:10])[0]
     assert mnam == 0x40000006
     assert struct.unpack('<I', furn_markers(seats, 0x40000000)[6:10])[0] == 0x40000007
+
+
+def test_wall_marker_is_a_lean_on_its_entry():
+    """FO3 wallmarker.nif (one ref-19 entry at the origin, facing the wall): vanilla WallLeanMarker's lean,
+    turned to put the wall behind, front entry, floor."""
+    (seat,), _shift = marker_seats([_marker(0.0, 0.0, 0, 19)], lambda: (0.0, 0.0))
+    assert (seat['x'], seat['y'], seat['z'], round(seat['heading'], 3)) == (0.0, 0.0, 0.0, round(math.pi, 3))
+    assert (seat['anim'], seat['entry_flags'], seat['sleep']) == (4, 1, False)
+    assert furn_keywords([seat]) == []
+    assert furn_markers([seat], 0)[-4:] == struct.pack('<HH', 4, 1)
+
+
+def test_work_station_is_a_counter_lean():
+    """FO3 workbenchmarker.nif (one ref-22 entry): vanilla CounterLeanMarker's sit at z 32, behind, its keywords."""
+    (seat,), _shift = marker_seats([_marker(0.0, 0.0, 0, 22)], lambda: (0.0, 0.0))
+    assert (seat['x'], seat['y'], seat['z'], seat['heading']) == (0.0, 0.0, 32.0, 0.0)
+    assert (seat['anim'], seat['entry_flags'], seat['counter_lean']) == (1, 2, True)
+    assert furn_keywords([seat]) == [0x0006E9C7, 0x00088106, 0x000FD0E1]
+    assert furn_markers([seat], 0)[-4:] == struct.pack('<HH', 1, 2)
 
 
 def test_fnv_stool_travel_is_read_from_the_idle_tree_and_kf():

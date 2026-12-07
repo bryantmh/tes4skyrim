@@ -560,6 +560,41 @@ entries get the same authored offset. The tree is read from the plugin's own
 export, then its masters'; it needs the FO3/FNV IDLE `ANAM.Parent` the
 exporter now writes ([idle-anam-data-swapped](tes4_export_falloutnv.md#idle-anam-data-swapped)).
 
+## <a id="work-stations"></a>Wall leans and work stations stand on their entry
+
+**Code:** `asset_convert/nif/furniture_markers.py` (`LEAN_REF`, `STATION_REF`,
+`_seat_kind`), the seat's `anim` written by `nif_converter._convert_furniture_markers`
+and `items.furn_markers` (FNPR), `items.COUNTER_LEAN_KEYWORDS`. Ported from
+ThyMrMan's fork (commit `363c2af3`).
+
+FO3/FNV number furniture markers their own way; the idles that pick on
+`GetFurnitureMarkerID` say what each is: 1-6 beds, 11-14 chair sides, 15 stool,
+16 pod, 17 floor sit, 18 restrained sit, **19 wall lean**, 20 child bar, **22
+work station**. Oblivion's NIFs use only 1-4 and 11-14, so no TES4 seat changes.
+Read as chair entries, 19 and 22 put a seat 55 units ahead at chair height: Butch
+sat inside the wall in Vault 101 (`wallmarker.nif`), and Moira sat at her
+workbench in Craterside Supply (`workbenchmarker.nif`, picked by her sandbox
+`MegMoiraOfferServices8x12`). Neither id has an authored enter animation
+([stool-entries](#stool-entries)); `wallmarker.nif`, `workbenchmarker.nif` and
+`barkeep.nif` each hold one entry at the origin, where the actor stands.
+
+| FO3/FNV id | Skyrim seat | Vanilla model it copies |
+|---|---|---|
+| 19 wall lean | on the entry, floor height, FNPR type 4 (lean), front entry | `WallLeanMarker`: marker at the origin, z 0, type 4, front, `FNPR 00010004` |
+| 22 work station | on the entry, z 32, type 1 (sit), behind entry, keywords FurnitureSpecial, FurnitureCounterLeanMarker, RaceToScale | `CounterLeanMarker`: marker at z 32, type 1, behind, `FNPR 00020001`, those 3 keywords |
+
+A work station's sitter faces the marker's own orientation (heading offset 0),
+as the FO3 stool's does; a wall-lean marker points AT the wall, so the leaner
+turns round (+π, the default offset). Measured on the headless instance: with
+offset 0 on both, Moriarty leaned on his balcony rail correctly (`CounterLean`,
+`MegMoriartyBalcony8x2`), but Butch (`CG03ButchLeanMarker`, Vault 101) leaned
+face-first into the wall; with +π his back is to it. Fallout 3 meshes with id 19: `wallmarker.nif`,
+`benchsuburban02clean.nif`, `furnituremarker19.nif`; with id 22: 13, among them
+`barkeep.nif` (`CounterLean`), `workbenchmarker.nif`, `blackboardmarker.nif`,
+`anvil01.nif`, `microscope01.nif`, `pushupsmarker.nif`, `cookingstove.nif`.
+New Vegas adds the Pitt welding markers (19) and 20 meshes with 22. Skyrim has
+no per-station idles, so every work station becomes the counter lean.
+
 ## <a id="gun-graph"></a>Guns are hand type 13, not crossbows
 
 **Code:** `asset_convert/havok/gun_anim_falloutnv.py`,
