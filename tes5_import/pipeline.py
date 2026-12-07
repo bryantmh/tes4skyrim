@@ -81,6 +81,7 @@ from .packages.use_weapon_command import write_use_weapon_quest
 from .packages.actor_wiring import set_stand_still_list
 from .packages.stand_still import create_stand_still
 from .packages.hosts import PackageHosts, forced_lists
+from .packages.continue_in_combat_falloutnv import load_continue_in_combat
 from .packages.aliases import initially_disabled, masters_then_own
 from script_convert.evp_window import held_picks
 from script_convert.cross_ref import hosted_script_type, index_record_details
@@ -1360,6 +1361,8 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     place_npc_markers(by_type, writer, st.num_tes4_masters)
     write_idle_table(st.output_path)
     lists = _prescan_forced_lists(ctx, writer) if any(by_type.get(sig) for sig in _PACKAGE_READERS) else ({}, False)
+    print(f"  Packages that continue during combat: "
+          f"{load_continue_in_combat(writer, masters_then_own(by_type, getattr(ctx, 'master_export', None), 'PACK'))}")
     plan_spawned_shells(by_type, writer)
     _scpt_master_export = _prescan_script_plans(by_type, ctx, st.xref,
                                                 st.fid_to_edid, export_dir,

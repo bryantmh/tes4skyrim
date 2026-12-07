@@ -11,6 +11,7 @@ from ..base.constants import TES5_SKILL_ORDER
 from ..actors.creature_races import (creature_capped_level, creature_health_offset, race_attacks,
                                      spell_record)
 from ..actors.disease_contact import actor_diseases, attack_subs
+from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors.combat_style import actor_combat_style
 from ..actors.confidence import flee_memberships, flee_spells
 from ..actors.stat_factions import stat_memberships
@@ -541,6 +542,7 @@ def convert_CREA(rec: dict, writer=None) -> bytes:
     subs += pack_formid_subrecord('RNAM', crea_race_fid)
 
     subs += _crea_spell_subs(rec, crea_race_fid)
+    subs += ecor_subrecord(get_formid(rec, 'FormID'), npc_packages(authored_packages(rec)))
 
     full = get_str(rec, 'FULL')
     outfit_fids, carried = split_inventory(read_items(rec))

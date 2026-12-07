@@ -51,6 +51,8 @@ wait 120
 until 7200 MQ11.LDSequenceStart == 1
 pace 5
 follow MQ11LDPrimeREF 800
+until 20000 GetStage MQ11LD >= 20
+until 3000 GetStage MQ11LD >= 21
 until 20000 GetStage MQ11 >= 40
 follow
 bye if open

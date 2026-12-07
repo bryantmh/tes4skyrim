@@ -25,6 +25,7 @@ from ..base.conditions import (CTDA_OR, CTDA_RUN_ON_TARGET,
                                 convert_script_var_ctda)
 from .converter import bind_script_properties
 from .objective_text import short_objective
+from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..packages.hosts import host_record
 from .quest_falloutnv import authored_objectives, has_authored_objectives
 from ..base.text_reader import get_formid_index_offset, remap_formid
@@ -836,9 +837,10 @@ def _quest_alias_packages(pack_plan, qfid: int, alias_by_fid: dict) -> dict:
 
 
 def quest_aliases(alias_by_fid: dict, alias_packages: dict,
-                   fid_to_edid: dict) -> bytes:
-    """Forced-reference aliases: ALST ALID FNAM ALFR [ALPC...] VTCK ALED.
+                   fid_to_edid: dict, qfid: int = 0) -> bytes:
+    """Forced-reference aliases: ALST ALID FNAM ALFR [ECOR] [ALPC...] VTCK ALED.
 
+    `qfid` keys an alias's combat override list (continue_in_combat_falloutnv).
     See: docs/commentary/tes5_import_quest.md#forced-reference-alias-layout
     """
     subs = b''
@@ -848,6 +850,7 @@ def quest_aliases(alias_by_fid: dict, alias_packages: dict,
                                                           fid_to_edid))
         subs += pack_uint32_subrecord('FNAM', 0x00000292)
         subs += pack_formid_subrecord('ALFR', tfid)
+        subs += ecor_subrecord((qfid, tfid), alias_packages.get(alias_id, ()))
         for pfid in alias_packages.get(alias_id, ()):
             subs += pack_formid_subrecord('ALPC', pfid)
         subs += pack_formid_subrecord('VTCK', 0)
@@ -866,7 +869,7 @@ def package_host(pack_plan, fid_to_edid: dict) -> bytes:
     sources = {alias_id: sorted({pack_plan.source_quest[p] for p in pkgs if p in pack_plan.source_quest})
                for alias_id, pkgs in alias_packages.items()}
     return host_record(host_fid, sources, len(alias_by_fid),
-                       quest_aliases(alias_by_fid, alias_packages, fid_to_edid))
+                       quest_aliases(alias_by_fid, alias_packages, fid_to_edid, host_fid))
 
 
 def convert_QUST(rec: dict, fid_to_edid: dict = None,
@@ -905,7 +908,7 @@ def convert_QUST(rec: dict, fid_to_edid: dict = None,
     subs += _quest_stages(rec, get_int(rec, 'StageCount'), script_vars)
     subs += objectives
     subs += pack_uint32_subrecord('ANAM', len(alias_by_fid))
-    subs += quest_aliases(alias_by_fid, alias_packages, fid_to_edid)
+    subs += quest_aliases(alias_by_fid, alias_packages, fid_to_edid, qfid)
     return pack_record('QUST', qfid, get_int(rec, 'RecordFlags'), subs)
 
 

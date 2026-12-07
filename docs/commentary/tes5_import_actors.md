@@ -1383,6 +1383,15 @@ equipped it, and never attacked (fo3 m11_8 .. m11_15). Each carried weapon now
 sets `1 << weapon_anim_type(rec)`, the same function the WEAP converter writes
 DNAM from, so race and weapon cannot disagree.
 
+
+## <a id="ranged-races-do-not-tilt"></a>Race tilt does not set the aim pitch (theory dropped)
+
+Tried and reverted (fo3 m11_37 .. m11_39): clearing DogRace's Tilt Front/Back on races that carry a ranged
+weapon, read as the source of Liberty Prime's body pitch (angle X 8.72) at bus 01. With the bit cleared his
+angle X still read 8.24: the engine pitches an aiming actor toward its target from 0.75 of its bound height.
+The working fix places an embedded gun's `WEAPON` node there:
+[embedded gun origin](asset_convert_falloutnv.md#embedded-gun-origin).
+
 ## <a id="caster-race-needs-a-castable-spell"></a>A creature race is a caster only for a castable spell
 
 **Code:** `tes5_import/actors/creature_races.py` `_creature_equip_flags`.

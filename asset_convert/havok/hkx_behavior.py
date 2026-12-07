@@ -53,6 +53,7 @@ from asset_convert.havok.behavior_clips import (
 
 from asset_convert.havok.gun_vocabulary_falloutnv import SHOT_EVENT
 from asset_convert.havok.behavior_gun_falloutnv import build_gun
+from asset_convert.havok.weapon_node_falloutnv import aim_weapon, bound_top
 
 from asset_convert.havok.behavior_attacks import (
     RootStates,
@@ -1010,14 +1011,13 @@ def _add_paired_clips(cs: '_ClipSet', mount: dict, bones: list,
     return True
 
 
-def _saddle_entry(bones: list, mount) -> dict:
-    """The manifest's saddle node for the skeleton.nif, None without a mount."""
-    if not mount:
+def _node_entry(bones: list, bone) -> dict:
+    """The manifest node an added bone writes into the skeleton.nif, None without one."""
+    if bone is None:
         return None
-    saddle = mount['saddle']
-    return {'parent': bones[saddle.parent].name,
-            'translation': list(saddle.translation),
-            'quat_xyzw': list(saddle.quat_xyzw)}
+    return {'parent': bones[bone.parent].name,
+            'translation': list(bone.translation),
+            'quat_xyzw': list(bone.quat_xyzw)}
 
 
 def _skeleton_nif(creature_dir: str) -> str:
@@ -1031,14 +1031,14 @@ def generate_creature_project(creature_dir: str, name: str, out_root: str,
                               fps: float = 30.0, sound_slots: dict = None,
                               sound_chances: dict = None,
                               attr_speed: int = 0,
-                              namespace: str = '') -> dict:
+                              namespace: str = '', gun_node: str = None) -> dict:
     """Full project generation for one creature; returns and writes its manifest.
 
     The manifest is the contract animation_data and tes5_import read.
     `namespace`: the owning plugin's tag.  `sound_slots` {CSDT: SOUN EDID}
     become clip triggers or the Aware vocal state; `sound_chances` are the
     CSDC chances; `attr_speed` (max TES4 Speed) is baked into the gaits.  A
-    creature that authors mounting gets the mount layer (mount module).
+    mount gets the mount layer; an embedded gun (`gun_node`) an aim-height WEAPON.
     See: docs/commentary/asset_convert_creature.md#8-ground-speed-baked-not
     """
     layout = project_layout(name, namespace)
@@ -1052,6 +1052,7 @@ def generate_creature_project(creature_dir: str, name: str, out_root: str,
     skeleton_nif = _skeleton_nif(creature_dir)
     bones = load_skeleton_bones(skeleton_nif)
     mount = _plan_mount(creature_dir, bones, fps)
+    bones, weapon = aim_weapon(bones, gun_node, bound_top(skeleton_nif)) if gun_node else (bones, None)
     bones = generate_skeleton_hkx(
         skeleton_nif, os.path.join(proj_dir, 'character assets',
                                    'skeleton.hkx'),
@@ -1074,7 +1075,8 @@ def generate_creature_project(creature_dir: str, name: str, out_root: str,
                          vocal_events, move_types, bones)
     manifest['mountable'] = rideable
     manifest['shared_anims'] = mount_clips.shared_preload() if rideable else []
-    manifest['saddle_bone'] = _saddle_entry(bones, mount)
+    manifest['saddle_bone'] = _node_entry(bones, (mount or {}).get('saddle'))
+    manifest['weapon_bone'] = weapon
     with open(os.path.join(proj_dir, 'project_manifest.json'), 'w',
               encoding='utf-8') as f:
         json.dump(manifest, f)

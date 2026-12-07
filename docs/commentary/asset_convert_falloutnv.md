@@ -856,6 +856,62 @@ after it: FalloutRuntime fires once per press and releases the press only on the
 creature shot clip did not, and the AI never sends `ActionRightRelease`. The shot clip now raises
 `TES4GunAttackEnd` at its end beside `returnToDefault`.
 
+## <a id="creature-aim"></a>Creature aim: a graph aim modifier was the wrong fix (reverted)
+
+Liberty Prime drew the laser at bus 01 and UseWeapon sat in state 5 because the aim check read his body
+pitch, set from 0.75 of his height while the check measured from his hand. The fix is the
+[embedded gun origin](#embedded-gun-origin).
+
+Tried first and reverted (fo3 m11_31 .. m11_37): declaring `bAimActive`, `AimPitchCurrent`,
+`AimHeadingCurrent` on gun-creature graphs with a BSDirectAtModifier, as 0_master's dragon-rider modifiers do.
+The check (0x69b190) takes the actor's heading MINUS `AimHeadingCurrent` with no `bAimActive` test, so any
+non-zero report turns the aim away from a target the body already faces. Measured: from the `WEAPON` bone,
+heading 90 (the limit); from an actor-frame bone, 90 with `targetLocation` bound to the engine's world-space
+`TargetLocation` (read as model space; vanilla never binds it, `directAtTarget` takes the target from the
+engine), then 70 unbound. Vanilla humans run no aim modifier on foot: `bAimActive` stays off and the check
+reads the actor's own pitch.
+
+## <a id="embedded-gun-origin"></a>An embedded gun fires from Skyrim's aim height
+
+**Code:** `asset_convert/havok/weapon_node_falloutnv.py`; `hkx_behavior.generate_creature_project` (`gun_node`),
+`creature_pipeline._seat_nodes`, `hkx_anim._merged_tracks` (tracks follow a bone's authored `source`).
+
+Skyrim's UseWeapon (SkyrimSE 1.6.1170 0x6ed080) takes its start point from the `WEAPON` node (0x286b70),
+turns the actor toward the aim point (0x693fa0, a movement-controller look-at), and fires only when the
+heading and pitch from `WEAPON` agree within 5 degrees (0x852f10; `fAIUseWeaponToleranceDegrees` 10 x 0.5,
+which Skyrim.esm does not override). The look-at pitches the actor from 0.75 of its bound height: Liberty
+Prime (BSBound top 709) read angle X 8.72 at 1,376 and 8.24 at 1,406 from his bus-01 trigger, both an
+origin of 532 (0.75 x 709 = 531.8; his nearest node, `Bip01 Spine3`, at 552 would read 9.0). His `WEAPON`
+node was FO3's `Weapon` hand bone at 297, where the trigger sits 1.3 degrees up: the check failed by about
+9.5 degrees, UseWeapon sat in state 5, and the shots it did fire (along angle X from the hand) went into the
+ground (m11_28). For a human the hand and 0.75 of the height nearly coincide.
+
+FO3 fires an embedded weapon (WEAP DNAM Flags1 0x20, no model in a hand) from its NNAM projectile node
+(Prime: `ProjectileNode_Laser`, his head, +673) and has no aim gate (FNV decomp `ProcessUseWeapon`
+0x008f7730). So a creature folder whose CREA carry an embedded gun gets a `WEAPON` bone under the root, in
+the actor's frame, on that node's x / y at 0.75 of the skeleton's BSBound top, written into both the
+skeleton.hkx and the converted skeleton.nif. The authored hand keeps its animation as `TES4WeaponHand`
+(Skyrim's names are case-blind, so `Weapon` would clash). FO3: 13 creature folders (Prime, protectron,
+Mister Gutsy, robobrain, eyebot, sentry bot, both turrets, giant ant, queen ant, mirelurk king, bloatfly,
+centaur); none skins a vertex to `Weapon`.
+
+## <a id="creature-shot-attack-state"></a>A creature shot walks the engine's bow handshake
+
+**Code:** `behavior_gun_falloutnv.build_gun` (GunFireState's enter / exit events),
+`gun_vocabulary_falloutnv.SHOT_ENTER_EVENTS` / `SHOT_EXIT_EVENTS`.
+
+Skyrim's UseWeapon counts a shot from the actor's attack state (bits 28-31 of the actor flags at +0xC8;
+SkyrimSE 1.6.1170 UseWeapon tick 0x48a470): after its attack press (exec state 0x11) it waits for attack state
+2, 4 or 12 (bow released), then counts the shot when the state comes back as 0, 3, 5, 13 or 14 (exec 0x12 ->
+0x0a, `inc word [exec+0x36]`). Otherwise it drops to exec state 0x0b and presses again. A gun creature's shot
+clip raised only `arrowRelease` and `attackStop`, which leave the attack state at 0: Liberty Prime fired MQ11's
+scripted `UseWeapon libertyPrimeLaser ... MQ11Partybus02 3 0 0` (one burst of three) 69 times and more at a bus
+already destroyed, exec state 0x0b, actor flags 0x41, and never went on to bus 03 (fo3 m11_42, MQ11LD 23).
+
+GunFireState now raises vanilla's bow handshake as the Falmer bow chain does: `BowDraw`, `arrowAttach`,
+`bowDrawn`, `BowRelease` on entry (attack states 8 -> 11), `arrowRelease` at the shot (12), `bowReset` and
+`attackStop` on exit (13, then 0).
+
 ## <a id="gun-animations"></a>Gun clip selection
 
 **Code:** `asset_convert/havok/gun_anim_falloutnv.py` (`select_stems`,

@@ -283,6 +283,41 @@ def generate_skeleton_hkx(skeleton_nif_path: str, out_hkx_path: str,
     return bones
 
 
+def add_skeleton_node(skeleton_nif: str, name: str, entry: dict, renames: dict = None) -> bool:
+    """Insert NiNode `name` into a converted skeleton.nif, after renaming nodes per `renames`; False without its parent.
+
+    `entry` is a manifest node: {'parent', 'translation', 'quat_xyzw'}.
+    """
+    from asset_convert.nif.nif_flags import NIF_FLAGS
+    data = NifFormat.Data()
+    with open(skeleton_nif, 'rb') as f:
+        data.read(f)
+    nodes = {bytes(b.name).rstrip(b'\x00').decode('latin-1'): b
+             for root in data.roots if root is not None
+             for b in root.tree() if isinstance(b, NifFormat.NiNode)}
+    for old, new in (renames or {}).items():
+        if old in nodes:
+            nodes[old].name = new.encode('latin-1')
+            nodes[new] = nodes.pop(old)
+    parent = nodes.get(entry['parent'])
+    if parent is None:
+        return False
+    node = nodes.get(name)
+    if node is None:
+        node = NifFormat.NiNode()
+        node.name = name.encode('latin-1')
+        node.flags = NIF_FLAGS
+        parent.add_child(node)
+    for i, row in enumerate(quat_xyzw_to_mat33(entry['quat_xyzw']), 1):
+        for j, v in enumerate(row, 1):
+            setattr(node.rotation, f'm_{i}{j}', float(v))
+    node.translation.x, node.translation.y, node.translation.z = entry['translation']
+    node.scale = 1.0
+    with open(skeleton_nif, 'wb') as f:
+        data.write(f)
+    return True
+
+
 if __name__ == '__main__':
     import argparse
     ap = argparse.ArgumentParser(

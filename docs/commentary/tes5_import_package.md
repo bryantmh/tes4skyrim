@@ -1538,6 +1538,31 @@ template's own radius. FO3: 96 PACKs change (56 type-16 + the 40 `useWeapon` poo
 0 FormIDs moved. Aiming the package at the bus instead of its trigger box changed nothing
 (m11_19): the target's 3D is not a requirement.
 
+
+## <a id="continue-during-combat"></a>FO3/FNV "Continue During Combat" is a combat override list
+
+**Code:** `tes5_import/packages/continue_in_combat_falloutnv.py`; `dialogue/quest.quest_aliases`,
+`record_types/npc.py` and `creature.py` call `ecor_subrecord`.
+
+FO3/FNV PKDT General Flags bit 26, "Continue During Combat" (`wbPackageFlags`; Oblivion and Skyrim leave the bit
+unused), keeps an actor on its package through a fight. The converter dropped it, so a fight replaced the
+package outright. Liberty Prime's whole MQ11 march carries it (all 12 of his packages). With his laser able to
+fire, he stopped on the river
+bank to fight `MQ11Fodder01a`, an Enclave soldier on the bridge deck above whom neither could see
+(`GetLineOfSight` false both ways), fired 150+ rounds into the bridge, and never marched on (fo3 m11_38,
+MQ11LD 10, procedure -1, combat state 1).
+
+Mapping it onto Skyrim's "Ignore Combat" (bit 20) would be wrong: FO3 sets it on guards holding a post (135
+Guard packages), followers (33) and patrols (20) that DO fight, and Ignore Combat takes the actor out of combat
+altogether. Skyrim's own mechanism is the Combat Override Package List (ECOR, a FormList on the NPC_ or on a
+quest alias): in combat the engine runs the first listed package whose conditions hold. Census, Skyrim.esm: 140
+ECOR lists, mostly hold-position packages (Civil War defenders hold their markers and fight), some travel ones
+(`C00TrainerGetBackToTrainingSpotPackage`, `dunFrostmereCrypt_EisaFleesIgnoreCombat`).
+
+So a carrier of flagged packages gets an ECOR whose FormList holds exactly those packages, in its own package
+order: a quest alias for its ALPC packages (key: quest FormID, alias reference), an actor for its own PKID list
+(key: the actor's FormID). FO3: 366 of 3,266 packages carry the bit; FNV: 399 of 4,163.
+
 ## <a id="fallout-dialogue-packages"></a>FO3/FNV Dialogue packages become a ForceGreet
 
 **Code:** `tes5_import/packages/types_falloutnv.py`, `converter._pick_dialogue`

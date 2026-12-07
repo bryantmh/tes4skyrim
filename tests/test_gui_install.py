@@ -480,6 +480,14 @@ def test_vortex_registers_one_mod_per_start_and_checks_it(monkeypatch):
         assert "missing" in str(exc)
 
 
+def test_vortex_half_saved_finds_a_name_without_installation_path(monkeypatch):
+    """Only a mod Vortex names but has no installationPath for is half-saved; whole or absent ones are not."""
+    state = {"whole": {"name", "installationPath"}, "half": {"name"}}
+    monkeypatch.setattr(install.vortex_state, "read_setting", lambda key: key.split("###")[3] if
+                        key.split("###")[-1] in state.get(key.split("###")[3], ()) else None)
+    assert install.vortex_half_saved(["whole", "half", "absent"]) == ["half"]
+
+
 def test_vortex_cli_refuses_while_vortex_runs(tmp_path, monkeypatch):
     """Closed Vortex gets the arguments in one start (without ELECTRON_RUN_AS_NODE); an open one is refused."""
     calls = []

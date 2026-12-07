@@ -31,7 +31,9 @@ import re
 import shutil
 
 from asset_convert.havok.creature_sounds import sound_data_by_folder
-from asset_convert.havok.mount import add_saddle_node
+from asset_convert.havok.hkx_skeleton import add_skeleton_node
+from asset_convert.havok.mount import SADDLE_BONE
+from asset_convert.havok.weapon_node_falloutnv import HAND_BONE, WEAPON_BONE, embedded_gun_nodes
 from asset_convert.havok.creature_split_morrowind import (source_dirs,
                                                           split_creatures)
 from asset_convert.havok.behavior_patch import reset_patches
@@ -142,7 +144,7 @@ def _convert_creature(creature_dir: str, name: str, out_meshes_dir: str,
                       sound_slots: dict = None,
                       sound_chances: dict = None,
                       attr_speed: int = 0,
-                      namespace: str = '') -> dict:
+                      namespace: str = '', gun_node: str = None) -> dict:
     """Full conversion of one creature folder. Returns its manifest
     (with added 'skeleton_nif'/'bodies' keys) or raises.
 
@@ -163,7 +165,7 @@ def _convert_creature(creature_dir: str, name: str, out_meshes_dir: str,
                                          fps=fps, sound_slots=sound_slots,
                                          sound_chances=sound_chances,
                                          attr_speed=attr_speed,
-                                         namespace=namespace)
+                                         namespace=namespace, gun_node=gun_node)
     proj_dir = os.path.join(out_meshes_dir, manifest['dir'])
     tex_fallback = master_texture_roots(creature_dir)
 
@@ -597,20 +599,19 @@ def _pick_creature_dirs(candidates, log) -> list:
     return dirs
 
 
-def _seat_saddle(out_meshes_dir: str, manifest: dict) -> None:
-    """Give a mount's converted skeleton.nif the SaddleBone its skeleton.hkx carries.
+def _seat_nodes(out_meshes_dir: str, manifest: dict) -> None:
+    """Give a converted skeleton.nif the bones its skeleton.hkx adds: a mount's SaddleBone, an embedded gun's WEAPON.
 
     A failure is recorded in the manifest's nif_failures.
     See: docs/commentary/asset_convert_creature.md#rideable-mounts
     """
-    saddle = manifest.get('saddle_bone')
-    if not saddle:
-        return
     skeleton = os.path.join(out_meshes_dir, manifest['dir'], 'character assets',
                             'skeleton.nif')
-    if not add_saddle_node(skeleton, saddle):
-        manifest['nif_failures'].append(
-            ('skeleton.nif', f"no {saddle['parent']} node for SaddleBone"))
+    for key, name, renames in (('saddle_bone', SADDLE_BONE, None),
+                               ('weapon_bone', WEAPON_BONE, {WEAPON_BONE: HAND_BONE})):
+        entry = manifest.get(key)
+        if entry and not add_skeleton_node(skeleton, name, entry, renames):
+            manifest['nif_failures'].append(('skeleton.nif', f"no {entry['parent']} node for {name}"))
 
 
 def _convert_pool(dirs, export_dir, out_meshes_dir, workers, namespace,
@@ -628,6 +629,7 @@ def _convert_pool(dirs, export_dir, out_meshes_dir, workers, namespace,
     sound_chances = {f: {t: c for t, (_e, c) in s.items()}
                      for f, s in sound_data.items()}
     speed_attrs = _speed_attr_by_folder(export_dir)
+    gun_nodes = embedded_gun_nodes(export_dir)
     projects, errors, done = {}, {}, 0
     for size, batch in memory_batches(dirs, workers or _WORKERS, CREATURE_WORKER_MB):
         with ProcessPoolExecutor(max_workers=size) as pool:
@@ -636,7 +638,7 @@ def _convert_pool(dirs, export_dir, out_meshes_dir, workers, namespace,
                                 sound_slots.get(name.lower()),
                                 sound_chances.get(name.lower()),
                                 speed_attrs.get(name.lower(), 0),
-                                namespace):
+                                namespace, gun_nodes.get(name.lower())):
                     name for cdir, name in batch}
             for fut in as_completed(futs):
                 done += 1
@@ -655,7 +657,7 @@ def _record_creature(name, fut, results, out_meshes_dir, log) -> None:
         log(f'[FAIL] {name}: {errors[name]}')
         return
     projects[name] = manifest
-    _seat_saddle(out_meshes_dir, manifest)
+    _seat_nodes(out_meshes_dir, manifest)
     n_fail = len(manifest['failures']) + len(manifest['nif_failures'])
     log(f'[ok] {name}: {len(manifest["clips"])} clips, {len(manifest["bodies"])} body nifs'
         + (f', {n_fail} failures' if n_fail else ''))

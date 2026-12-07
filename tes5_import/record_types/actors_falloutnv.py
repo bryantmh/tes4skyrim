@@ -139,41 +139,27 @@ def _index_actors(by_type: dict, master_export: dict) -> dict:
     return index
 
 
-def _chain(rec: dict, index: dict):
-    """Every actor down this record's template chain, nearest first.
+def _donor(rec: dict, index: dict, bit: int, owns) -> dict:
+    """The actor ``rec`` takes category ``bit`` from, or None.
 
-    A leveled-list link resolves through its entries, which is how FNV points
-    a stub at an actor: stub -> LVLC/LVLN -> CREA/NPC_. ``rec`` is not yielded.
+    One path down the template chain: a leveled list stands for its FIRST entry,
+    the same one for every category, so a stub never mixes two creatures. The
+    first actor that ``owns`` the data donates it; an actor that does not itself
+    inherit ``bit`` owns that category even empty, and the walk ends there.
+
+    See: docs/commentary/tes5_import_falloutnv_actors.md#one-entry-for-every-category
     """
-    seen = set()
-    queue = [(rec, 0)]
-    while queue:
-        node, depth = queue.pop(0)
-        fid = get_formid(node, 'FormID')
-        if depth > _MAX_DEPTH or fid in seen:
-            continue
-        seen.add(fid)
-        if node is not rec:
-            yield node
-        nxt = [get_formid(node, 'TPLT.Template')]
-        nxt += [get_formid(node, f'Entry[{i}].FormID')
-                for i in range(get_int(node, 'EntryCount', 0))]
-        queue += [(index[f], depth + 1) for f in nxt if f and f in index]
-
-
-def _first_owning(rec: dict, index: dict, key: str) -> dict:
-    """The nearest actor down the chain that owns ``key``, or None."""
-    for node in _chain(rec, index):
-        if get_str(node, key):
-            return node
-    return None
-
-
-def _first_owning_array(rec: dict, index: dict, count_key: str) -> dict:
-    """The nearest actor down the chain with a non-empty ``count_key``."""
-    for node in _chain(rec, index):
-        if get_int(node, count_key, 0) > 0:
-            return node
+    node = rec
+    for _depth in range(_MAX_DEPTH):
+        if node is not rec and get_str(node, 'Signature') in ('CREA', 'NPC_'):
+            if owns(node):
+                return node
+            if not get_int(node, 'ACBS.TemplateFlags') & bit:
+                return None
+        nxt = get_formid(node, 'TPLT.Template') or get_formid(node, 'Entry[0].FormID')
+        if nxt not in index:
+            return None
+        node = index[nxt]
     return None
 
 
@@ -209,7 +195,7 @@ def _flatten_one(rec: dict, index: dict) -> bool:
     for bit, keys in _CATEGORIES:
         if not flags & bit or get_str(rec, keys[0]):
             continue
-        donor = _first_owning(rec, index, keys[0])
+        donor = _donor(rec, index, bit, lambda n, k=keys[0]: get_str(n, k))
         if donor is None:
             continue
         for key in keys:
@@ -222,7 +208,7 @@ def _flatten_one(rec: dict, index: dict) -> bool:
     for bit, count_key, templates in _ARRAY_CATEGORIES:
         if not flags & bit or get_int(rec, count_key, 0) > 0:
             continue
-        donor = _first_owning_array(rec, index, count_key)
+        donor = _donor(rec, index, bit, lambda n, k=count_key: get_int(n, k, 0) > 0)
         if donor is not None and _copy_array(rec, donor, count_key, templates):
             filled = True
     return filled

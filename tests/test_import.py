@@ -8062,6 +8062,9 @@ class TestFalloutActorTemplates:
     """
 
     USE_MODEL = 1 << 6
+    USE_AI_DATA = 1 << 4
+    USE_BASE_DATA = 1 << 7
+    USE_INVENTORY = 1 << 8
 
     def _chain(self):
         """The radscorpion chain: stub -> LVLC -> CREA -> CREA with the model."""
@@ -8122,6 +8125,7 @@ class TestFalloutActorTemplates:
         from tes5_import.record_types.actors_falloutnv import (
             flatten_actor_templates)
         stub, by_type = self._chain()
+        by_type['CREA'][1]['ACBS.TemplateFlags'] = str(self.USE_MODEL | self.USE_BASE_DATA | self.USE_AI_DATA)
         root = by_type['CREA'][-1]
         root['FULL'] = 'Giant Radscorpion'
         root['AIDT.Aggression'] = '2'
@@ -8141,6 +8145,24 @@ class TestFalloutActorTemplates:
         flatten_actor_templates(by_type)
         assert stub['FULL'] == 'Its Own Name'
 
+    def test_a_leveled_stub_takes_every_category_from_one_entry(self):
+        """FO3's LvlWastelandDog lists a dog first and a robot list later: the dog owns no items, so the stub
+        has none, not the Protectron's lasers two lists away.
+
+        See: docs/commentary/tes5_import_falloutnv_actors.md#one-entry-for-every-category
+        """
+        from tes5_import.record_types.actors_falloutnv import flatten_actor_templates
+        stub = {'Signature': 'CREA', 'FormID': '000C48F0', 'ACBS.TemplateFlags': str(0x3FF),
+                'TPLT.Template': '000C48ED'}
+        enc = {'Signature': 'LVLC', 'FormID': '000C48ED', 'EntryCount': '2',
+               'Entry[0].FormID': '0001CFA3', 'Entry[1].FormID': '0001CF8F'}
+        dog = {'Signature': 'CREA', 'FormID': '0001CFA3', 'Model.MODL': r'Creatures\Dog\Skeleton.nif',
+               'ItemCount': '0'}
+        robot = {'Signature': 'CREA', 'FormID': '0001CF8F', 'Model.MODL': r'Creatures\Protectron\Skeleton.nif',
+                 'ItemCount': '1', 'Item[0].FormID': '0004AB3C', 'Item[0].Count': '1'}
+        flatten_actor_templates({'CREA': [stub, dog, robot], 'LVLC': [enc]})
+        assert stub['Model.MODL'] == dog['Model.MODL'] and not int(stub.get('ItemCount', 0))
+
     def test_the_chain_resolves_through_an_lvln(self):
         """FO3/FNV points spawn stubs at LVLN as often as at LVLC."""
         from tes5_import.record_types.actors_falloutnv import (
@@ -8155,6 +8177,45 @@ class TestFalloutActorTemplates:
                 'FULL': 'Wastelander'}
         flatten_actor_templates({'NPC_': [stub, root], 'LVLN': [lvln]})
         assert stub['FULL'] == 'Wastelander'
+
+
+class TestContinueInCombat:
+    """FO3/FNV "Continue During Combat" (PKDT bit 26) becomes a combat override list on the carrier.
+
+    See: docs/commentary/tes5_import_package.md#continue-during-combat
+    """
+
+    def test_an_alias_lists_its_flagged_packages_in_order(self):
+        """Liberty Prime's march packages all carry the bit; an unflagged one stays out of the list, and the
+        same alias key reuses its one FormList."""
+        from tes5_import.dialogue.quest import quest_aliases
+        from tes5_import.packages import continue_in_combat_falloutnv as cic
+        packs = [{'FormID': '0008EFC9', 'PKDT.Flags': str(0xC801000)},
+                 {'FormID': '0005FD33', 'PKDT.Flags': str(0xC001002)},
+                 {'FormID': '00012345', 'PKDT.Flags': str(0x1002)}]
+        writer = _DerivingWriter()
+        try:
+            assert cic.load_continue_in_combat(writer, packs) == 2
+            subs = quest_aliases({0x0005FD25: 0}, {0: [0x0008EFC9, 0x00012345, 0x0005FD33]}, {}, 0x00014E91)
+            order = [s for s, _v in self._iter_subrecords(subs)]
+            assert order.index(b'ECOR') == order.index(b'ALFR') + 1 < order.index(b'ALPC')
+            flst = [d for t, d in writer.records if t == 'FLST']
+            assert len(flst) == 1
+            members = [struct.unpack('<I', v)[0] for s, v in self._iter_subrecords(flst[0][24:]) if s == b'LNAM']
+            assert members == [0x0008EFC9, 0x0005FD33]
+            assert cic.ecor_subrecord((0x00014E91, 0x0005FD25), [0x0008EFC9]) and len(writer.records) == 1
+            assert cic.ecor_subrecord(1, [0x00012345]) == b''
+        finally:
+            cic.load_continue_in_combat(None, [])
+
+    @staticmethod
+    def _iter_subrecords(data):
+        """(signature, payload) for each subrecord of a record body."""
+        pos = 0
+        while pos + 6 <= len(data):
+            sig, size = data[pos:pos + 4], struct.unpack_from('<H', data, pos + 4)[0]
+            yield sig, data[pos + 6:pos + 6 + size]
+            pos += 6 + size
 
 
 class TestFalloutAidtTiers:

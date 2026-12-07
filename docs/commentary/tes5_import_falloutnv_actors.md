@@ -23,6 +23,21 @@ Base Data, Inventory). Its mesh is two links away:
 So the chain passes through a leveled list, which is why the resolver follows
 `Entry[i].FormID` as well as `TPLT.Template`.
 
+## <a id="one-entry-for-every-category"></a>One entry for every category
+
+A leveled list in the chain stands for its FIRST entry, and every category comes from that one actor. FO3
+spawns one entry and takes everything from it, so mixing entries builds a creature that never exists:
+`Fallout3.esm` `LvlWastelandDog` (000C48F0, TemplateFlags 0x3FF) templates onto `EncWastelandDog` (000C48ED),
+whose entries are a dog, a robot-army list, radscorpions, a yao guai and a "tough" list. The dog
+(`CrDogVicious`, TemplateFlags 0) owns no items, and the old breadth-first walk, skipping every actor whose
+array was empty, gave the stub a Protectron's hand and head lasers from two lists down, so the dog race's
+equipment bits named a gun.
+
+So the walk is one path: the first actor that has the data donates it, and an actor that does not itself
+inherit the category owns it even when it is empty, which ends the walk with nothing. An actor that inherits
+a category but authors it anyway (FNV `0014F401` carries its own FULL and MODL with Use Model set) still
+donates what it holds.
+
 ## Why this became a Skyrim giant
 
 `convert_CREA` picks a race in two steps: `get_creature_race(fid)` for a

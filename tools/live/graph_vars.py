@@ -140,12 +140,21 @@ def variable_names_xml(xml_path: str) -> list[str]:
     return names
 
 
+def _is_id_map(m: Mem, data: int, size: int) -> bool:
+    """True when the int32 array holds exactly 0 .. size-1 (a symbol id map), or cannot be read."""
+    try:
+        return list(struct.unpack(f'<{size}i', m.read(data, 4 * size))) == list(range(size))
+    except BridgeError:
+        return True
+
+
 def value_set(m: Mem, hkb: int, n: int) -> int:
     """Find the hkbVariableValueSet by signature: a pointer inside the
     hkbBehaviorGraph whose target is (refobj 0x10) + hkArray<int32> of at
     least n words @+0x10 (exactly n for a standalone graph; a root graph
     linking referenced behaviors appends their variables after its own),
-    then two more hkArrays (quad @+0x20, variant @+0x30) that are small."""
+    then two more hkArrays (quad @+0x20, variant @+0x30) that are small.
+    A word array holding 0, 1, 2 ... is an hkbSymbolIdMap, never the values."""
     best = None
     for off in range(0x40, 0x180, 8):
         try:
@@ -157,7 +166,7 @@ def value_set(m: Mem, hkb: int, n: int) -> int:
             _v, vn = hkarray(m, p + 0x30)
         except BridgeError:
             continue
-        if size >= n and data > 0x10000 and 0 <= qn < 64 and 0 <= vn < 64:
+        if size >= n and data > 0x10000 and 0 <= qn < 64 and 0 <= vn < 64 and not _is_id_map(m, data, size):
             if size == n:
                 return p
             if best is None or size < best[0]:

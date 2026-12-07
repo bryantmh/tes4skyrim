@@ -18,6 +18,7 @@ from ..actors.stat_factions import stat_memberships
 from ..base.constants import TES5_SKILL_ORDER
 from ..actors.creature_races import TES5_HEALTH_LEVEL_BONUS, spell_record
 from ..actors.disease_contact import HUMANOID_ATTACKS, actor_diseases, attack_subs
+from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors import npc_face_morrowind as morrowind_faces
 from ..actors.npc_face_mapper import build_face_tail_subs, build_pnam_subs
 from ..actors.outfits import split_inventory
@@ -311,6 +312,7 @@ def _identity_subs(rec: dict, skyrim_race: int, gender: str, carried: list,
     subs += _spell_subs(rec)
     subs += attack_subs(skyrim_race, HUMANOID_ATTACKS,
                         carrier_bloods(rec) + actor_diseases(rec, spell_record))
+    subs += ecor_subrecord(get_formid(rec, 'FormID'), npc_packages(authored_packages(rec)))
     subs += _inventory_subs(carried,
                             get_int(rec, 'ACBS.BarterGold') if vendor_fid else 0)
     subs += pack_subrecord('AIDT', build_aidt(rec))

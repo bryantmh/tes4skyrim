@@ -117,6 +117,11 @@ the same folder; the step table in headless_testing.md covers the first ten.
 
 ## Stopping a batch
 
+🛑 **To PROBE a running game, kill only the runner, never its tree.** SkyrimSE.exe is a child of the
+`test_instance` python process, so `taskkill //T` on it (or on every `instance N` match) kills the game too.
+Free the bridge with `taskkill //F //PID <that python's pid>` (no `//T`), after checking in `find_procs` that
+the PID is the runner. The `//T` recipe below is only for ending a run for good.
+
 Stopping a background task kills only the top shell; its children keep the game
 and `mwtest.jsonl` open (the next run fails with WinError 32). After stopping:
 

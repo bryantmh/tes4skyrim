@@ -6,7 +6,7 @@ from asset_convert.havok.behavior_actions import modifier_generator, timed_trigg
 from asset_convert.havok.behavior_clips import clip_state_name, gun_state_name
 from asset_convert.havok.behavior_nodes import F_LOCAL, F_WILD
 from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_END_EVENT, FIRE_EVENT, GUN_CLASS_VAR, GUN_CLASSES,
-                                                         SHOT_EVENT)
+                                                         SHOT_ENTER_EVENTS, SHOT_EVENT, SHOT_EXIT_EVENTS)
 
 
 def _shot_clip(gb, cls, kf, hit_times):
@@ -24,7 +24,9 @@ def _shot_clip(gb, cls, kf, hit_times):
 def build_gun(gb, clips, hit_times, attack_ml, state_id):
     """GunFireState and its TES4GunFire wildcard, or ([], []) for a creature without shot clips.
 
-    A class the creature has no clip for plays its first shot clip.
+    A class the creature has no clip for plays its first shot clip. Entering and leaving it walks the engine's
+    bow handshake, so the attack state reports each shot (UseWeapon counts them).
+    See: docs/commentary/asset_convert_falloutnv.md#creature-shot-attack-state
     """
     guns = clips.get('gun') or {}
     if not guns:
@@ -41,5 +43,5 @@ def build_gun(gb, clips, hit_times, attack_ml, state_id):
     mg = modifier_generator(gb, 'GunFire_MG', attack_ml.ref, msg.ref)
     state = gb.state(state_id, 'GunFireState', mg.ref,
                      transitions=[(gb.eid['returnToDefault'], 0, F_LOCAL)],
-                     exit_events=['attackStop'], root=True)
+                     enter_events=list(SHOT_ENTER_EVENTS), exit_events=list(SHOT_EXIT_EVENTS), root=True)
     return [state], [(gb.eid[FIRE_EVENT], state_id, F_WILD)]

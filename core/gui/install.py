@@ -34,6 +34,8 @@ VORTEX_GAME = "skyrimse"
 LOG_EVERY = 5000
 #: Vortex's state key of a mod's staging folder, the field its start-up check requires.
 VORTEX_MOD_PATH = "persistent###mods###{game}###{name}###installationPath"
+#: Vortex's state key of a mod's display name.
+VORTEX_MOD_NAME = "persistent###mods###{game}###{name}###attributes###name"
 #: Vortex's state key of the folder it found a game in.
 VORTEX_GAME_PATH = "settings###gameMode###discovered###{game}###path"
 #: Vortex's state path of a game's "deployment needed" flag.
@@ -447,6 +449,17 @@ def vortex_register(exe: str, names: list, log) -> None:
         vortex_cli(exe, vortex_set_args([name]), log)
         if vortex_state.read_setting(VORTEX_MOD_PATH.format(game=VORTEX_GAME, name=name)) != name:
             raise RuntimeError(f"Vortex did not save {name}: close Vortex and install it again.")
+
+
+def vortex_half_saved(names: list) -> list:
+    """The mods of `names` Vortex has a name for but no `installationPath` (a start-up "state is invalid").
+
+    See: docs/commentary/core_gui.md#vortex-staging
+    """
+    def field(key, name):
+        """One of the mod's saved fields."""
+        return vortex_state.read_setting(key.format(game=VORTEX_GAME, name=name))
+    return [n for n in names if field(VORTEX_MOD_NAME, n) == n and field(VORTEX_MOD_PATH, n) != n]
 
 
 def vortex_unregister(exe: str, names: list, log) -> None:

@@ -135,6 +135,7 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 | fo3 m11_14, m11_15 (12-06) | mq11_prime, creature gun draw (`Gun` equip stance for hand type 13) + gun attack IDLE leaf (`GetEquippedItemType == 12` -> TES4GunFire) | 0 | USER (12-06): guns are a LegacyRuntime feature creatures had no support for. Creature equip dispatch knew hand types 0-8 only, so a gun's 13 had no draw. 🟢 With the draw built, a console-equipped laser now STAYS equipped and drawn in combat (weapon out 2; before it came off within 50 s). Still no attack: graph_trace on the bus package and in combat shows ActionIdle only, and an armed protectron (hand laser + cells by console) refuses combat while unarmed it punches. Still open: why the AI never attempts the attack with a gun drawn, and why the package/AI never equips the gun by itself. A probe hang (bridge `GetIsID` scan over FF00xxxx refs, thread 21 in SkyrimSE+0xcc9123) was mine, not the conversion's |
 | fo3 m11_16..m11_20 (12-06) | mq11_prime, race VNAM = the gun's anim type (bit 9), then scratch A/Bs | 0 | 🟢 VNAM: Prime now equips the laser himself and fires in combat (one round, then `ActionRightAttack` refused forever). March stalls on the Key Bridge river bank (3 of 3, old VNAM too: not the race); disabling two boulders + `resetai` freed him. Rock collision = source (bhkRigidBodyT offset baked in). At the bus the tree sat in its first Travel, no UseWeapon exec state (read live, temp/fo3_mq/nav/exec_state.py): the template's trigger gate (below). My bridge hook on the UseWeapon tick (0x48a250) killed the m11_19 game |
 | fo3 m11_21..m11_28 (12-06) | trigger-gate import (96 PACKs, 0 FormIDs moved), shot-clip attack end (14 creature graphs), harness follow fixes | 0 | CASE: the march starts only when Vargas (script runs only loaded) sets MQ11.LDSequenceStart near Prime -> the player trails Vargas until `MQ01VargasREF.MQ11VargasTravel == 1`, then goes to Prime. HARNESS (test_runner.cpp StepBack): a follow step-back is at least the case's follow distance, and with no trail it backs off along the player's line: the player had been put 150-190 from Prime, inside his 164 pathing radius (the rock "stalls" of m11_16..25), m11_27 marched to bus 01 with the player 860 back. 🟢 UseWeapon now draws and fires (3 rounds = the authored 3 bursts, one press each; they missed, fired on arrival), then sits in state 5. FO3 aims bus 01 at `MQ11Partybus01DestroyTrig`, a box BETWEEN Prime and the bus: Skyrim's UseWeapon needs a clear shot at a solid target (0x6ed080: aim point, turn, line-of-fire check) and never fires at a box. With the bus as target (scratch), one console `sae TES4GunFire` destroyed it (DEST 750 < laser 1000): MQ11LD 21 |
+| fo3 m11_29..m11_38 (12-06) | mq11_prime, aim A/Bs on kept games | 0 | Graph aim modifier (BSDirectAtModifier, aim variables, an actor-frame aim bone) tried and REVERTED: UseWeapon's check takes heading minus `AimHeadingCurrent` (0x69b190), so any report turned the aim off a target Prime faced (heading 90, then 70; asset_convert_falloutnv.md#creature-aim). 🟢 CAUSE (conversion), m11_37 at bus 01: Prime faced the trigger exactly (0.00) with it 1 degree above his weapon, but his angle X was 8.72: DogRace's Tilt Front/Back writes the actor's pitch -> ranged races do not tilt (below). m11_38: he now fires, but stopped mid-march fighting `MQ11Fodder01a` on the bridge deck above (no line of sight either way, 150+ rounds): every Prime package carries FO3's Continue During Combat, which was dropped -> combat override lists (below). Also found: FO3 template flattening mixed creatures (dog stubs held a Protectron's lasers) -> one entry per stub (below). CASE: mq11_prime checks MQ11LD 20 / 21 (bus 01 reached / destroyed). TOOL: graph_vars picked a symbol id map for a graph without vector variables (fixed). |
 
 ## Conversion fixes (this worklog's)
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the
@@ -332,16 +333,25 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   ([package](../commentary/tes5_import_package.md#use-weapon-trigger-gate)). FO3 96 PACKs, 0 FormIDs moved.
 - **Creature shot clips end the attack** (own): `TES4GunAttackEnd` at the clip's end releases FalloutRuntime's held
   press ([falloutnv](../commentary/asset_convert_falloutnv.md#creature-guns)). FO3 14 creature graphs rebuilt.
+- **Ranged creature races do not tilt** (own): DogRace's Tilt Front/Back writes the actor's angle X, which
+  UseWeapon's ranged aim check reads; a race whose CREA carry a weapon of anim type 7-9 drops it
+  ([actors](../commentary/tes5_import_actors.md#ranged-races-do-not-tilt)). FO3 64 races change (only that bit).
+- **One template entry per FO3/FNV stub** (own): a leveled list in a TPLT chain stands for its first entry for
+  every category; an actor that does not inherit a category owns it even empty
+  ([actors](../commentary/tes5_import_falloutnv_actors.md#one-entry-for-every-category)). FO3: 14 inventories, 12
+  names, 4 models; FNV: 30 inventories, 176 scripts, 11 models. USER (12-06) approved the drift: FO3 RACE
+  01D10341 -> 01C7D189, SPEL 01E608DF / 01AAEA01 removed, 01D693B4 added.
+- **Continue During Combat** (own): FO3/FNV PKDT bit 26 becomes a combat override list (ECOR) on the alias or
+  actor running those packages ([package](../commentary/tes5_import_package.md#continue-during-combat)). FO3 366
+  packages, FNV 399.
 
 ## Open
-- 🛑 MQ11 bus 01: Use Weapon at a trigger box. Gun creatures now equip, draw and fire (race bits, trigger gate,
-  shot-clip attack end; fixes above). Still open: FO3's `MQ11PrimeToGatePKG02bus01` aims at
-  `MQ11Partybus01DestroyTrig`, a 368 x 1,492 x 597 box between Prime and the vertibird; in FO3 the beam crosses it
-  and the box's script (MQ11LDMasterTriggerSCRIPT, `isActionRef MQ11LDPrimeREF`) runs `MQ11Partybus01.do 1000`.
-  Skyrim's UseWeapon fires only with a clear shot at a solid target (state 5 at 0x6ed080), so it never fires at the
-  box (m11_24, m11_27). Aimed at the bus (scratch, m11_28) it fired its authored 3 bursts on arrival, all missed,
-  then held; one later shot destroyed the bus. Also open: FO3/FNV combat styles are not converted (every FO3
-  creature fights as csWolf), and FO3 CREA `DATA.Type` is not exported.
+- 🛑 MQ11 Prime's march and bus stages: race tilt, template and continue-during-combat fixes built (m11_39).
+  Still open: FO3/FNV combat styles are not converted (every FO3 creature fights as csWolf), and FO3 CREA
+  `DATA.Type` is not exported.
+- Player gun pitch (USER 12-06: can't aim up/down as in FO3): the player gun graph blends its aim clips on
+  `AimPitchCurrent`, which nothing writes for the player (0_master binds it only for the dragon rider). Not yet
+  measured in game.
 - MQ08 Fawkes route (fo3 m8_*). RESOLVED for the case by m9_5 (pedestal mesh fix + `follow MQ08FawkesRef 250`):
   the stalls of 2 were the harness keeping the player at his heels. Still open: 1 (not seen since m8_5), and
   whether a real player at his heels freezes the escort the way the harness did (only `evp` freed him):

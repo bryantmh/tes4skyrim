@@ -688,7 +688,10 @@ on every start. Why the long start never ran is unknown (Vortex was open when th
 retried). The 7-field start has run dozens of times in that log. Each mod now gets its own start, and
 `vortex_register` reads `persistent###mods###skyrimse###<name>###installationPath` back afterwards. A mod
 Vortex did not save raises instead of being left half-written. Vortex's "Repair" button fills a missing
-`installationPath` from the mod's id. Reinstalling the mod with Vortex closed writes all seven fields. Vortex must be closed (it holds the database). Registration
+`installationPath` from the mod's id. Reinstalling the mod with Vortex closed writes all seven fields.
+One-per-start alone did not heal the record an older build had already broken: Vortex kept showing the error
+until Quest Markers itself was installed again. So every Vortex install also re-registers any of our mods
+that `install.vortex_half_saved` finds with an `attributes.name` but no `installationPath`. Vortex must be closed (it holds the database). Registration
 happens only when the staging folder is the one Vortex itself uses; a folder picked in Setup just receives
 the files. Unverified against a live Vortex: the argument shapes are unit-tested, but no run was made
 against a real state (a test run against a temporary user-data folder opened Vortex on the real profile, so

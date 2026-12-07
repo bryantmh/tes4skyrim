@@ -257,10 +257,12 @@ class InstallView:
                                 if mods.zip_state(m, e) != "ready"]
 
         def _vortex(log):
-            """Place the files, then list them in Vortex when this is Vortex's own staging folder."""
+            """Place the files, then list them (and any of ours Vortex holds half-saved) in Vortex's own staging."""
             install.install_all(target, wanted, out_root, log)
             if exe and install.vortex_owns(target):
-                install.vortex_register(exe, [m.name for m, _e in wanted], log)
+                names = [m.name for m, _e in wanted]
+                broken = install.vortex_half_saved([m.name for m in everything if m.name not in names])
+                install.vortex_register(exe, names + broken, log)
         return _vortex
 
     def _install(self) -> None:

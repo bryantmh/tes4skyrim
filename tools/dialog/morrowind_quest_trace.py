@@ -25,6 +25,7 @@ See: docs/commentary/morrowind_runtime.md#quest-trace
 """
 
 import argparse
+import functools
 import io
 import os
 import re
@@ -42,6 +43,7 @@ from tools.script import mwscript_opcode_audit as opcode_audit
 _BUILTINS = frozenset(('messagebox',))
 
 
+@functools.cache
 def implemented_commands():
     """Every command with a real opcode, read from the runtime's own source.
 
@@ -72,9 +74,6 @@ COMMAND = re.compile(
 NOT_A_COMMAND = frozenset((
     'begin', 'end', 'if', 'elseif', 'else', 'endif', 'while', 'endwhile',
     'short', 'long', 'float', 'set', 'to', 'return', 'player'))
-
-#: Every command the runtime really implements, read from its source.
-IMPLEMENTED = implemented_commands()
 
 #: Worst-first, so a quest reports the weakest link in its chain.
 SEVERITY = {'OK': 0, 'DEGRADED': 1, 'BLOCKED': 2, 'UNREACHABLE': 3}
@@ -210,7 +209,7 @@ def verdict(stage_setters):
         return 'UNREACHABLE', 'nothing sets this stage'
     missing = set()
     for setter in stage_setters:
-        missing |= {c for c in setter['commands'] if c not in IMPLEMENTED}
+        missing |= {c for c in setter['commands'] if c not in implemented_commands()}
     sources = {s['source'] for s in stage_setters}
     how = ' and '.join(sorted(sources))
     if missing:
@@ -278,7 +277,7 @@ def tally_stage(mark, sets, scripts, missing):
         if mark != 'DEGRADED' or setter['source'] != 'dialogue':
             continue
         for name in setter['commands']:
-            if name not in IMPLEMENTED:
+            if name not in implemented_commands():
                 missing[name] = missing.get(name, 0) + 1
 
 

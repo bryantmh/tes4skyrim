@@ -47,7 +47,7 @@ def _rekeyed(table: dict, remap: dict) -> dict:
     return out
 
 
-def _folder(rec: dict) -> str:
+def crea_folder(rec: dict) -> str:
     """The mesh folder a CREA's model sits in, lowercased; '' without one."""
     model = (rec.get('Model.MODL') or '').replace('/', chr(92))
     parts = [p for p in model.lower().split(chr(92)) if p]
@@ -117,7 +117,7 @@ def _load(export_dir: str, seen: dict) -> _Sounds:
     for rec in records:
         slots = _creature_slots(rec, by_fid, view)
         view.slots[(rec.get('FormID') or '').upper()] = slots
-        folder = _folder(rec)
+        folder = crea_folder(rec)
         if folder and len(slots) > len(own_folders.get(folder, {})):
             own_folders[folder] = slots
     view.folders.update(own_folders)

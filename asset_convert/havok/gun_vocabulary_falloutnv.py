@@ -40,8 +40,12 @@ FIRE_EVENT = 'TES4GunFire'
 SHOT_EVENT = 'arrowRelease'
 #: The graph event that releases a held press in FalloutRuntime (fire.cpp), so the next press fires.
 ATTACK_END_EVENT = 'TES4GunAttackEnd'
+#: The engine's bow handshake a shot walks through (attack states 8 -> 12), as vanilla's Falmer bow chain raises it.
+SHOT_ENTER_EVENTS = ('BowDraw', 'arrowAttach', 'bowDrawn', 'BowRelease')
+#: Raised when a shot ends: bow next attack, then no attack (UseWeapon counts the shot on either).
+SHOT_EXIT_EVENTS = ('bowReset', 'attackStop')
 #: Events a creature graph with shot clips adds.
-GUN_FIRE_EVENTS = (FIRE_EVENT, SHOT_EVENT, ATTACK_END_EVENT)
+GUN_FIRE_EVENTS = (FIRE_EVENT, SHOT_EVENT, ATTACK_END_EVENT, *SHOT_ENTER_EVENTS, *SHOT_EXIT_EVENTS)
 
 #: wbReloadAnimEnum order: ReloadA..ReloadS, then W, X, Y, Z.
 RELOAD_LETTERS = 'abcdefghijklmnopqrswxyz'

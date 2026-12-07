@@ -66,11 +66,12 @@ def _bone_track(tr, n_frames, ref) -> TrackData:
     return td
 
 
-def _merged_tracks(clip: DecodedClip, bone_names: list) -> dict:
+def _merged_tracks(clip: DecodedClip, bone_names: list, sources: dict = None) -> dict:
     """{skeleton bone: merged BoneTrack copy} for the clip's tracks.
 
     A track already named for a skeleton bone keeps its name; any other is
-    an Oblivion name and goes through BONE_RENAMES. Tracks targeting one
+    an authored name: the bone whose `source` it is (`sources`), else
+    BONE_RENAMES. Tracks targeting one
     bone merge channel-wise (a NiVisController scale beside a transform),
     into copies, so the caller's clip is untouched.
     See: docs/commentary/asset_convert_falloutnv.md#weapon-track-rename
@@ -78,7 +79,7 @@ def _merged_tracks(clip: DecodedClip, bone_names: list) -> dict:
     known = set(bone_names)
     track_map = {}
     for t in clip.tracks:
-        name = t.bone if t.bone in known else BONE_RENAMES.get(t.bone, t.bone)
+        name = t.bone if t.bone in known else (sources or {}).get(t.bone) or BONE_RENAMES.get(t.bone, t.bone)
         prev = track_map.get(name)
         if prev is None:
             track_map[name] = BoneTrack(
@@ -93,7 +94,7 @@ def _merged_tracks(clip: DecodedClip, bone_names: list) -> dict:
 
 def clip_to_animation_data(clip: DecodedClip, bone_names: list,
                            reference_pose=None,
-                           annotations=None) -> AnimationData:
+                           annotations=None, sources: dict = None) -> AnimationData:
     """Build a pynifly AnimationData with one track per skeleton bone.
 
     bone_names: skeleton bone order (hkx_skeleton.load_skeleton_bones).
@@ -101,10 +102,11 @@ def clip_to_animation_data(clip: DecodedClip, bone_names: list,
     clip omits, else identity. An omitted accum root is ALWAYS identity:
     NonAccum already carries the bind pose the NIF stores on `Bip01`.
     annotations: [(time, text)] engine events (parse_kf_events first).
+    sources: {authored node: bone} for bones renamed from their source.
     See: docs/commentary/asset_convert_falloutnv.md#accum-root-identity
     """
     n_frames = len(clip.times)
-    track_map = _merged_tracks(clip, bone_names)
+    track_map = _merged_tracks(clip, bone_names, sources)
     anim = AnimationData()
     anim.duration = float(clip.duration)
     anim.num_frames = n_frames
@@ -608,7 +610,7 @@ def write_clip_hkx(clip: DecodedClip, bones, out_hkx: str,
     bone_names = [b.name for b in bones]
     anim = clip_to_animation_data(clip, bone_names,
                                   reference_pose_from_bones(bones),
-                                  annotations)
+                                  annotations, {b.source: b.name for b in bones if b.source})
     if is_attack:
         ensure_weapon_swing(anim, clip)
     xml = build_animation_xml(anim, skeleton_root=bone_names[0])

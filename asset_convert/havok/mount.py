@@ -20,20 +20,15 @@ import os
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
-
 from asset_convert.havok.hkx_anim import (build_animation_xml,
                                           clip_to_animation_data, decode_clip,
                                           reference_pose_from_bones,
                                           retime_clip)
 from asset_convert.havok.hkx_skeleton import (BONE_RENAMES, ROOT_BONE_NAME,
-                                              Bone, quat_xyzw_to_mat33)
+                                              Bone)
 from asset_convert.havok.hkx_xml import compile_hkx
 from asset_convert.havok.ragdoll_math import (bone_worlds, mat_row_to_quat,
                                               quat_to_mat_row)
-from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.sources.skyrim_assets import get_asset_bytes
 from external.pynifly_hkx.anim_fo4 import AnimationData
 from external.pynifly_hkx.anim_skyrim import parse_skyrim_animation
@@ -164,37 +159,6 @@ def saddle_bone(bones, mount_clip) -> Bone:
     local_t = (seat + SEAT_TO_SADDLE - worlds[parent][1]) @ inv
     return Bone(SADDLE_BONE, parent, tuple(float(v) for v in local_t),
                 mat_row_to_quat(root_world[0] @ inv), 1.0, SADDLE_BONE)
-
-
-def add_saddle_node(skeleton_nif: str, saddle: dict) -> bool:
-    """Insert the SaddleBone NiNode into a converted skeleton.nif; False without its parent.
-
-    `saddle` is the manifest's {'parent', 'translation', 'quat_xyzw'}.
-    """
-    data = NifFormat.Data()
-    with open(skeleton_nif, 'rb') as f:
-        data.read(f)
-    nodes = {bytes(b.name).rstrip(b'\x00').decode('latin-1'): b
-             for root in data.roots if root is not None
-             for b in root.tree() if isinstance(b, NifFormat.NiNode)}
-    parent = nodes.get(saddle['parent'])
-    if parent is None:
-        return False
-    node = nodes.get(SADDLE_BONE)
-    if node is None:
-        node = NifFormat.NiNode()
-        node.name = SADDLE_BONE.encode('latin-1')
-        node.flags = NIF_FLAGS
-        parent.add_child(node)
-    rows = quat_xyzw_to_mat33(saddle['quat_xyzw'])
-    for i, row in enumerate(rows, 1):
-        for j, v in enumerate(row, 1):
-            setattr(node.rotation, f'm_{i}{j}', float(v))
-    node.translation.x, node.translation.y, node.translation.z = saddle['translation']
-    node.scale = 1.0
-    with open(skeleton_nif, 'wb') as f:
-        data.write(f)
-    return True
 
 
 # ---------------------------------------------------------------------------

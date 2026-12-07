@@ -7,6 +7,7 @@ they are absent.
 """
 
 import math
+import re
 import os
 import subprocess
 import sys
@@ -2073,6 +2074,34 @@ def test_path_interpolator_without_follow_keeps_rotation():
     assert rots is None and trans[0] == pytest.approx([0, 0, 0]) and trans[-1] == pytest.approx([10, 0, 0])
 
 
+def test_an_embedded_gun_fires_from_the_aim_height_on_its_projectile_node():
+    """WEAPON becomes a skeleton.nif node under the root bone (the engine looks it up there) at the projectile
+    node's x / y and 0.75 of the bound top in the actor's frame, which the root plays at (offset from the root's
+    bind pose it sat at 153, fo3 m11_40); the authored hand keeps its tracks as TES4WeaponHand.
+
+    See: docs/commentary/asset_convert_falloutnv.md#embedded-gun-origin
+    """
+    from asset_convert.havok.hkx_anim import _merged_tracks
+    from asset_convert.havok.hkx_skeleton import Bone
+    from asset_convert.havok.ragdoll_math import bone_worlds
+    from asset_convert.havok.weapon_node_falloutnv import HAND_BONE, WEAPON_BONE, aim_weapon
+    turn = (0.0, 0.0, 0.7071068, 0.7071068)
+    bones = [Bone('NPC Root [Root]', -1, (0.0, 0.0, 378.0), turn, 1.0, 'Bip01'),
+             Bone('WEAPON', 0, (100.0, 0.0, -81.0), (0.5, 0.5, 0.5, 0.5), 1.0, 'Weapon'),
+             Bone('ProjectileNode_Laser', 0, (63.0, 0.0, 295.0), (0.0, 0.0, 0.0, 1.0), 1.0, 'ProjectileNode_Laser')]
+    renamed, node = aim_weapon(bones, 'ProjectileNode_Laser', 709.0)
+    laser = bone_worlds(bones)[2][1]
+    assert node['parent'] == 'NPC Root [Root]' and node['quat_xyzw'] == [0.0, 0.0, 0.0, 1.0]
+    assert np.allclose(node['translation'], (laser[0], laser[1], 531.75), atol=1e-3)
+    assert renamed[1].name == HAND_BONE and renamed[1].source == 'Weapon'
+    assert WEAPON_BONE not in [b.name for b in renamed]
+    clip = type('Clip', (), {'tracks': [type('T', (), {'bone': 'Weapon', 'translations': [1], 'rotations': None,
+                                                      'scales': None})()]})()
+    tracks = _merged_tracks(clip, [b.name for b in renamed], {b.source: b.name for b in renamed})
+    assert list(tracks) == [HAND_BONE]
+    assert aim_weapon(bones, 'ProjectileNode_Laser', 0.0) == (bones, None)
+
+
 def test_a_creature_shot_clip_ends_the_attack_for_the_next_press():
     """The shot clip raises TES4GunAttackEnd at its end: FalloutRuntime releases a held press only on it, so
     without it a creature fired once and never again (fo3 m11_16, Liberty Prime).
@@ -2082,12 +2111,30 @@ def test_a_creature_shot_clip_ends_the_attack_for_the_next_press():
     from asset_convert.havok.behavior_gun_falloutnv import build_gun
     from asset_convert.havok.behavior_nodes import GraphBuilder
     from asset_convert.havok.gun_vocabulary_falloutnv import GUN_CLASS_VAR, GUN_FIRE_EVENTS
-    gb = GraphBuilder(['returnToDefault', 'attackStop', *GUN_FIRE_EVENTS], [(GUN_CLASS_VAR, 'INT32', 0)])
+    gb = GraphBuilder(['returnToDefault', *GUN_FIRE_EVENTS], [(GUN_CLASS_VAR, 'INT32', 0)])
     attack_ml = gb.add('hkbModifierList')
     states, _wild = build_gun(gb, {'gun': {'1hp': 'x/1hpattackright.kf'}}, {}, attack_ml, 7)
     xml = gb.render(states[0])
     arrays = xml.split('hkbClipTriggerArray')[1:]
     assert arrays and all(f'<hkparam name="id">{gb.eid["TES4GunAttackEnd"]}</hkparam>' in a for a in arrays)
+
+
+def test_a_creature_shot_walks_the_bow_handshake():
+    """GunFireState raises BowDraw .. BowRelease on entry and bowReset, attackStop on exit, so the attack state
+    reports the shot and UseWeapon counts it (fo3 m11_42: 69 presses of a 3-round burst, attack state 0).
+
+    See: docs/commentary/asset_convert_falloutnv.md#creature-shot-attack-state
+    """
+    from asset_convert.havok.behavior_gun_falloutnv import build_gun
+    from asset_convert.havok.behavior_nodes import GraphBuilder
+    from asset_convert.havok.gun_vocabulary_falloutnv import (GUN_CLASS_VAR, GUN_FIRE_EVENTS, SHOT_ENTER_EVENTS,
+                                                             SHOT_EXIT_EVENTS)
+    gb = GraphBuilder(['returnToDefault', *GUN_FIRE_EVENTS], [(GUN_CLASS_VAR, 'INT32', 0)])
+    states, _wild = build_gun(gb, {'gun': {'1hp': 'x/1hpattackright.kf'}}, {}, gb.add('hkbModifierList'), 7)
+    xml = gb.render(states[0])
+    ids = [int(i) for i in re.findall(r'<hkparam name="id">(\d+)</hkparam>', xml.split('hkbStateMachineStateInfo')[0])]
+    assert [gb.eid[e] for e in SHOT_ENTER_EVENTS + SHOT_EXIT_EVENTS] == [i for i in ids if i in
+                                                                      {gb.eid[e] for e in SHOT_ENTER_EVENTS + SHOT_EXIT_EVENTS}]
 
 
 def test_a_fallout_gun_attack_is_a_shot_clip_not_a_melee_swing(tmp_path):
