@@ -168,6 +168,12 @@ constexpr std::uint64_t kObjectByName = 76207;
 // (docs/commentary/tes_runtime_guns.md#firing-node).
 constexpr std::uint64_t kCrossbowFiringNode = 39834;
 
+// NiAVObject* BowNockNode(AIProcess*, holder** 3D) (0x70e8c0): the "WEAPON"
+// node a bow's arrow is nocked in, which the arrow detach (38541) empties
+// when the current ammo is an arrow; under a gun it is the gun's firing node
+// (docs/commentary/tes_runtime_guns.md#arrow-detach).
+constexpr std::uint64_t kBowNockNode = 39828;
+
 // Gun parts play their in-mesh sequence through common/gamebryo_sequence.*,
 // whose ids are in common/engine_ids.h
 // (docs/commentary/asset_convert_falloutnv.md#gun-parts).

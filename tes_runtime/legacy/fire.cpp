@@ -102,6 +102,7 @@ CountFn        g_count = nullptr;
 ActionFn       g_origAction = nullptr;
 ObjectByNameFn g_objectByName = nullptr;
 FiringNodeFn   g_origFiringNode = nullptr;
+FiringNodeFn   g_origBowNockNode = nullptr;
 LaunchFn       g_origLaunch = nullptr;
 // The handle of the projectile launched while a flying round is being fired; 0 otherwise.
 bool           g_catchLaunch = false;
@@ -134,13 +135,17 @@ bool Throttled() {
     return false;
 }
 
-void* EquippedWeapon(void* actor) {
-    void* process = At<void*>(actor, kActorProcess);
+// The weapon in the right hand of the actor `process` runs, or null.
+void* ProcessWeapon(void* process) {
     if (!process) return nullptr;
     void* entry = g_equipped(process, false);
     void* form = entry ? At<void*>(entry, 0) : nullptr;
     if (!form || At<std::uint8_t>(form, kFormType) != kFormTypeWeapon) return nullptr;
     return form;
+}
+
+void* EquippedWeapon(void* actor) {
+    return ProcessWeapon(At<void*>(actor, kActorProcess));
 }
 
 // The equipped gun, or null when the actor holds none.
@@ -508,6 +513,17 @@ void* FiringNodeHook(void* process, void** holder) {
     return barrel ? barrel : node;
 }
 
+// The engine's bow nock node ("WEAPON", where a bow's arrow hangs), except under a
+// gun: a gun is a crossbow and hangs on WEAPON itself, so it answers with the
+// gun's firing node. With an arrow as the current ammo, the arrow detach empties
+// this node, and WEAPON emptied took the gun out of the hand until a re-equip.
+// See docs/commentary/tes_runtime_guns.md#arrow-detach
+void* BowNockNodeHook(void* process, void** holder) {
+    auto it = g_guns.find(ProcessWeapon(process));
+    if (it == g_guns.end()) return g_origBowNockNode(process, holder);
+    return FiringNodeHook(process, holder);
+}
+
 int ProcessEventHook(int which, void* sink, void* evn, void* src) {
     if (evn && sink) {
         void* tag = At<void*>(evn, kEventTag);
@@ -657,6 +673,11 @@ bool InstallFire() {
     if (!firingNode ||
         PatchAllCalls(firingNode, reinterpret_cast<void*>(&FiringNodeHook), "CrossbowFiringNode") <= 0) {
         Log("fire: firing node not patched; shots start at the hand");
+    }
+    const std::uintptr_t nockNode = Resolve("BowNockNode", ids::kBowNockNode, nullptr);
+    g_origBowNockNode = reinterpret_cast<FiringNodeFn>(nockNode);
+    if (!nockNode || PatchAllCalls(nockNode, reinterpret_cast<void*>(&BowNockNodeHook), "BowNockNode") <= 0) {
+        Log("fire: bow nock node not patched; an arrow detach can empty a gun holder's hand");
     }
     if (!InstallHud() || !StartMainThreadTick(kHudTickMs, HudTick)) Log("fire: HUD magazine counter not installed");
     if (!InstallParts()) Log("fire: gun part sequences not installed");

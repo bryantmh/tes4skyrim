@@ -71,6 +71,31 @@ otherwise. FNV gun meshes carry that node at the barrel tip (the 10mm SMG:
 vanilla weapon meshes has one, so bows and crossbows are unchanged.
 Confirmed in game: the flash sits at the muzzle.
 
+### <a id="arrow-detach"></a>An arrow as the current ammo emptied the gun hand
+
+The report: sometimes a drawn gun (the 10mm pistol) was gone from the hand, the hand still closed in its
+grip; holstering did not bring it back, re-equipping did. The model had left the `WEAPON` bone in both
+views (0 children, read off the live nodes), so a holster and draw had nothing to move.
+
+The engine's arrow detach (id 38541, 0x6b5a40; PlayerCharacter's vtable `+0x670` runs it for both views)
+picks the node to empty by the actor's current ammo: a bolt (AMMO flag 0x4 clear) takes the crossbow firing
+node 0x70eb00, an arrow (0x4 set) the bow's nock node 0x70e8c0 (id 39828), which is `WEAPON`, the bone a bow's
+arrow is nocked on (a bow hangs on `SHIELD`). It then runs `NiNode::RemoveAllChildren` (id 70295) on it, or
+queues it (task 0x3e, 0x655120). A gun is a crossbow that hangs on `WEAPON` itself, so with an arrow current
+the detach took the gun. Its callers: the weapon-slot clear (id 37311, Bow and Crossbow slots) and the
+handler id 42858 (attack state 9 or more, or a bow with an arrow, or a crossbow with a bolt). Converted gun
+rounds are bolts (flag 0, [ammo-is-a-bolt](tes4_export_falloutnv.md#ammo-is-a-bolt)); a Skyrim or Morrowind
+arrow becomes the current ammo while a gun is held (the user's log shows another round current at every gun
+draw before the runtime loads the gun's own), and is the trigger.
+
+FalloutRuntime repoints all 22 calls to 0x70e8c0 to a hook that, when the process's right hand holds a gun,
+answers as the [firing node](#firing-node) hook does (the gun's `ProjectileNode`), and leaves every other
+weapon to the engine. Measured on the headless instance (Fallout 3 alone, QASmoke, 10mm drawn, iron arrows
+current, the `+0x670` detach called): before, `WEAPON` went from 1 child to 0 in both views and stayed empty
+through a holster and draw, back only on re-equip; after, the gun stays (1, 1) through the detach and a
+holster and draw. A vanilla long bow still loses its nocked `Arrow:0` from `WEAPON` on the same call, and the
+10mm still fires.
+
 ## <a id="attack-loop-sound"></a>The attack loop sound: the flamer's and the minigun's only fire sound
 
 **Code:** `tes_runtime/legacy/attack_loop.cpp` (from `Press`, the release, `TES4GunAttackEnd` and a dry
