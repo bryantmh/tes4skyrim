@@ -32,3 +32,13 @@ kActorIsGhostNative
 kCellIsInteriorNative
 kEquippedItemTypeNative
 kApplyHavokImpulse
+
+# A locked terminal's lock on the HUD (terminal_lock.cpp): the activator's and the
+# door's activate text, slot 76 of their vtables on every build; the door's never
+# reads its `this` and tests the lock flags byte at +0x10, as GetLock returns it
+# (checked with tools.disasm.pre_ae_fields on 1.5.97 and VR).
+kActivatorVtable
+kActivatorActivateText
+kDoorVtable
+kDoorActivateText
+kRefGetLock

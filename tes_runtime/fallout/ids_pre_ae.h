@@ -14,6 +14,9 @@ constexpr IdRva kBuild1597[] = {
     {15677, 0x1c6c50},  // kBipedPlaceAddon
     {15678, 0x1c6f90},  // kBipedUpdate
     {15701, 0x1c9e20},  // kBipedAttachObject
+    {17703, 0x224720},  // kActivatorActivateText
+    {17923, 0x22d1d0},  // kDoorActivateText
+    {20223, 0x2a74c0},  // kRefGetLock
     {54685, 0x94aed0},  // kEquippedItemTypeNative
     {54687, 0x94afb0},  // kActorFactionReactionNative
     {54705, 0x94b450},  // kActorIsDeadNative
@@ -25,6 +28,8 @@ constexpr IdRva kBuild1597[] = {
     {56147, 0x993370},  // kApplyHavokImpulse
     {69161, 0xc28bf0},  // kFixedStringCtor
     {69164, 0xc28d40},  // kFixedStringDtor
+    {189485, 0x15576f0},  // kActivatorVtable
+    {189666, 0x155a620},  // kDoorVtable
 };
 
 constexpr IdRva kBuildVR[] = {
@@ -32,6 +37,9 @@ constexpr IdRva kBuildVR[] = {
     {15677, 0x1d70b0},  // kBipedPlaceAddon
     {15678, 0x1d7450},  // kBipedUpdate
     {15701, 0x1da590},  // kBipedAttachObject
+    {17703, 0x235a50},  // kActivatorActivateText
+    {17923, 0x23e530},  // kDoorActivateText
+    {20223, 0x2b8c30},  // kRefGetLock
     {54685, 0x985190},  // kEquippedItemTypeNative
     {54687, 0x985270},  // kActorFactionReactionNative
     {54705, 0x985700},  // kActorIsDeadNative
@@ -43,6 +51,8 @@ constexpr IdRva kBuildVR[] = {
     {56147, 0x9cde90},  // kApplyHavokImpulse
     {69161, 0xc6db20},  // kFixedStringCtor
     {69164, 0xc6dc70},  // kFixedStringDtor
+    {189485, 0x15cf2c0},  // kActivatorVtable
+    {189666, 0x15d21f0},  // kDoorVtable
 };
 
 constexpr PreAeTable kTables[] = {

@@ -117,6 +117,8 @@ PREFS_INI = (('Display', 'bFull Screen', '0'), ('Display', 'bBorderless', '1'),
 SANDBOX_MUTE = 'TES_SANDBOX_MUTE'
 #: A recorded run's game audio: unmuted at about -40 dB, so OBS's capture of the game measures every sound.
 SANDBOX_QUIET = '2'
+#: The running block's `--ini` settings as (file, (section, key, value)), which `launch` applies last.
+_RUN_INI = []
 #: The window size of a recorded run (`--record`), width then height.
 RECORD_SIZE = (('Display', 'iSize W', '2560'), ('Display', 'iSize H', '1440'))
 #: Skyrim.ini lines of a recorded run: field of view 90 (the user's choice; the game's own is ~65).
@@ -538,6 +540,8 @@ def launch(extra_env=None, prefs=(), skyrim=()) -> None:
         sys.exit('test instance already running (pid %d)' % running_pid())
     apply_ini('Skyrim.ini', SKYRIM_INI + tuple(skyrim))
     apply_ini('SkyrimPrefs.ini', PREFS_INI + tuple(prefs))
+    for name, setting in _RUN_INI:
+        apply_ini(name, [setting])
     env = {'TES_BRIDGE_PIPE': PIPE,
            SANDBOX_MUTE: '1',
            'TES_SANDBOX_DOCUMENTS': DOCUMENTS, 'TES_SANDBOX_LOCALAPPDATA': LOCAL_APPDATA,
@@ -776,7 +780,8 @@ def frame_deltas(bridge: Bridge) -> dict:
 @contextlib.contextmanager
 def ini_overrides(settings: list):
     """Sets each `File.ini:Section:key=value` in the profile's INI of that name for
-    the block, then restores each file, so one run's settings never outlive it."""
+    the block, then restores each file, so one run's settings never outlive it;
+    `launch` re-applies them over its own, so one can set the window size."""
     saved = {}
     for setting in settings:
         name, section, entry = setting.split(':', 2)
@@ -786,9 +791,11 @@ def ini_overrides(settings: list):
             with open(path, encoding='utf-8', errors='replace') as f:
                 saved[name] = f.read()
         apply_ini(name, [(section, key, value)])
+        _RUN_INI.append((name, (section, key, value)))
     try:
         yield
     finally:
+        _RUN_INI.clear()
         for name, text in saved.items():
             with open(os.path.join(MY_GAMES, name), 'w', encoding='utf-8') as f:
                 f.write(text)

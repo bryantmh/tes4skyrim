@@ -234,6 +234,24 @@ constexpr std::size_t kOffButtonConditions = 0x8;
 // TESObjectREFR's base object.
 constexpr std::size_t kOffRefBase = 0x40;
 
+// A locked terminal's crosshair text (terminal_lock.cpp,
+// docs/commentary/tes_runtime_terminals.md#lock-on-the-hud). Slot 76 of a base
+// form's vtable is bool GetActivateText(base, TESObjectREFR*, BSString&):
+// the activator's (0x274b60 on 1.6.1170) reads no lock; the door's (0x27e0d0)
+// never uses its `this` and words a locked placement as "Unlock", its name and
+// the lock level (sLockLevelName*), the same shape on 1.5.97 and VR.
+constexpr std::uint64_t kActivatorVtable = 189485;
+constexpr std::uint64_t kActivatorActivateText = 17703;
+constexpr std::uint64_t kDoorVtable = 189666;
+constexpr std::uint64_t kDoorActivateText = 17923;
+constexpr std::size_t kActivateTextSlot = 76 * sizeof(void*);
+
+// REFR_LOCK* TESObjectREFR::GetLock(ref) (0x2fad60): the placement's own lock,
+// whose flags byte at +0x10 has 0x01 while locked (the door's text tests it).
+constexpr std::uint64_t kRefGetLock = 20223;
+constexpr std::size_t kOffLockFlags = 0x10;
+constexpr std::uint8_t kLockLocked = 0x01;
+
 // ---------------------------------------------------------------------------
 // Pip-Boy sleeves (pipboy.cpp, docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves)
 // ---------------------------------------------------------------------------

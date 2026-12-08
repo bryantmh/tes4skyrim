@@ -81,7 +81,7 @@ echo [build] compiling the Fallout part...
 pushd "%RT%\fallout"
 cl %FLAGS% /I"%RT%\fallout" /I"%RT%\legacy" ^
    fallout_part.cpp "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" sever.cpp ^
-   terminal.cpp terminal_hack.cpp terminal_sound.cpp mines.cpp thrown.cpp beam.cpp pipboy.cpp ^
+   "%RT%\legacy\terminal.cpp" "%RT%\legacy\terminal_hack.cpp" "%RT%\legacy\terminal_lock.cpp" terminal_sound.cpp mines.cpp thrown.cpp beam.cpp pipboy.cpp ^
    /Fo:"%~dp0obj\fallout\\"
 set ERR=%errorlevel%
 popd

@@ -24,6 +24,7 @@
 #include "peers.h"
 #include "terminal_hack.h"
 #include "terminal_layout.h"
+#include "terminal_lock.h"
 #include "terminal_sound.h"
 
 namespace tesruntime::fallout {
@@ -39,10 +40,12 @@ constexpr const char* kEventName = "FalloutTerminal";
 constexpr const char* kPickPath = "_root.Pick";
 constexpr const char* kRanPath = "_root.Ran";
 
-// A hack's result for the script: 1 hacked, -1 locked out, 0 neither (yet).
+// A hack's result for the script: opening * kHackSerial + 1 hacked, + 2 locked out, + 0 neither (yet).
 constexpr const char* kHackedPath = "_root.Hacked";
+constexpr int kHackSerial = 4, kHackNone = 0, kHackHacked = 1, kHackLockedOut = 2;
 
 // The mod event's string: the terminal's screen, its puzzle at a lock level, or its locked display.
+// A BSFixedString, interned without case: "locked" can arrive as another string's "Locked".
 constexpr const char* kHackArg = "hack";
 constexpr const char* kLockedArg = "locked";
 
@@ -227,6 +230,9 @@ ScreenState g_s;
 
 // Never reset, so a pick never repeats one an earlier opening left in the movie.
 int g_ticket = 0;
+
+// Counts openings, so a hack result never repeats one an earlier opening left in the movie.
+int g_opening = 0;
 
 // The open request a mod event leaves for the menu's open, which runs on the UI thread.
 std::mutex g_requestMutex;
@@ -592,6 +598,8 @@ void OpenTerminal() {
     g_s.lastTick = GetTickCount64();
 }
 
+void ReportHack(int code) { Screen().SetNumber(kHackedPath, g_opening * kHackSerial + code); }
+
 void OnOpened() {
     float science = 0;
     {
@@ -603,7 +611,8 @@ void OnOpened() {
         g_level = g_requestLevel;
         science = g_requestScience;
     }
-    Screen().SetNumber(kHackedPath, 0);
+    ++g_opening;
+    ReportHack(kHackNone);
     if (!g_s.term) {
         Screen().Close();
         return;
@@ -624,16 +633,18 @@ void PayScience() {
     Log("terminal: hacked; Science %s (%s)", use && use("science", setting) ? "paid" : "NOT paid", setting);
 }
 
-// The puzzle's turn: on success the terminal opens on the same screen.
+// The puzzle's turn: its outcome goes to the script at once; on success the
+// terminal opens on the same screen once the message has shown.
 void TickHack(ULONGLONG now) {
     const HackOutcome outcome = HackTick(now);
-    if (outcome == HackOutcome::Granted) {
-        EndHack();
-        Screen().SetNumber(kHackedPath, 1);
+    if (outcome == HackOutcome::Hacked) {
+        ReportHack(kHackHacked);
         PayScience();
+    } else if (outcome == HackOutcome::Granted) {
+        EndHack();
         OpenTerminal();
     } else if (outcome == HackOutcome::LockedOut) {
-        Screen().SetNumber(kHackedPath, -1);
+        ReportHack(kHackLockedOut);
         Log("terminal: locked out");
     }
 }
@@ -685,13 +696,14 @@ public:
             return 0;
         }
         const std::string arg = event->strArg ? event->strArg : "";
+        Log("terminal: opening with '%s'", arg.c_str());
         {
             const std::lock_guard<std::mutex> lock(g_requestMutex);
             g_requestRef = ref;
             g_requestTerm = &it->second;
-            g_requestMode = arg.rfind(kHackArg, 0) == 0 ? Mode::Hack
-                            : arg == kLockedArg          ? Mode::Locked
-                                                         : Mode::Terminal;
+            g_requestMode = _strnicmp(arg.c_str(), kHackArg, std::strlen(kHackArg)) == 0 ? Mode::Hack
+                            : _stricmp(arg.c_str(), kLockedArg) == 0                    ? Mode::Locked
+                                                                                        : Mode::Terminal;
             g_requestLevel = g_requestMode == Mode::Hack ? std::atoi(arg.c_str() + std::strlen(kHackArg)) : 0;
             g_requestScience = event->numArg;
         }
@@ -705,8 +717,17 @@ TerminalSink g_sink;
 }  // namespace
 
 // `pick solve` plays the hacking puzzle a move per try; it is answered once the
-// terminal itself is up.
+// terminal itself is up. `pick fail` guesses wrong words until TERMINAL LOCKED shows.
 bool TestPick(const char* text) {
+    if (text && _stricmp(text, "fail") == 0) {
+        const ULONGLONG now = GetTickCount64();
+        static ULONGLONG last = 0;
+        if (HackActive() && now - last > kPickDebounceMs) {
+            last = now;
+            PostToUiTask([]() { HackFailStep(); });
+        }
+        return HackLockedDisplay();
+    }
     if (text && _stricmp(text, "solve") == 0) {
         const ULONGLONG now = GetTickCount64();
         static ULONGLONG last = 0;
@@ -761,7 +782,10 @@ bool InstallTerminals(SKSEMessagingInterface* messaging) {
     input.closed = OnClosed;
     input.tick = OnTick;
     Screen().SetInput(input);
+    InstallTerminalLocks();
     return Screen().Install() && AddModEventSink(messaging, &g_sink, "terminal");
 }
+
+bool IsTerminal(void* base) { return g_terminals.count(base) != 0; }
 
 }  // namespace tesruntime::fallout

@@ -16,8 +16,9 @@ namespace tesruntime::fallout {
 // How a puzzle stands after a tick.
 enum class HackOutcome {
     Playing,    // still guessing, or showing a result
-    Granted,    // the password was found and its message shown: open the terminal
-    LockedOut,  // the last attempt failed: the terminal is locked out
+    Hacked,     // the password was just picked: the terminal is hacked (SuccessRef, H:3478)
+    Granted,    // the password's message has been shown: open the terminal
+    LockedOut,  // the last attempt just failed: the terminal is locked out (FailRef, H:3523)
 };
 
 // A sidecar's `hacking` block: its settings, and its words when no earlier
@@ -38,13 +39,21 @@ bool HackActive();
 void HackHover(double x, double y);
 void HackClick(double x, double y);
 
-// The puzzle's clock; each outcome other than Playing is reported once.
+// The puzzle's clock; each outcome other than Playing is reported once, Hacked
+// and LockedOut on the tick after the pick that decided them.
 HackOutcome HackTick(std::uint64_t nowMs);
 
 // The test runner's player, one move: an unused bracket pair while more than
 // one word fits, else the fitting word whose worst answer leaves the fewest.
 // False when there is nothing to do.
 bool HackSolveStep();
+
+// The test runner's failing player, one move: a word that is not the password.
+// False when there is nothing to do.
+bool HackFailStep();
+
+// Whether the screen shows TERMINAL LOCKED.
+bool HackLockedDisplay();
 
 // Blanks the hacking layer.
 void EndHack();

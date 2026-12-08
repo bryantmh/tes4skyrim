@@ -41,6 +41,9 @@ FONT = '$ConsoleFont'
 GREEN = (14, 132, 64)
 SCREEN_RGBA = (1, 3, 2, 255)
 
+#: Where the stage-sized dark screen is placed again beside the stage, for screens past 16:9 (wide-screens doc).
+SCREEN_OFFSETS = (2 - STAGE_W, STAGE_W - 2)
+
 #: The text column, and the pixel height of one text line.
 TEXT_X, TEXT_W = 150, 980
 LINE_H = 26
@@ -101,7 +104,7 @@ CHAR_HACK_CELL, CHAR_HACK_ADDR, CHAR_HACK_LOG, CHAR_HACK_HEAD, CHAR_HACK_LOCKED 
 CHAR_HACK_BAR_BMP, CHAR_HACK_BAR_SHAPE, CHAR_HACK_BAR = 205, 206, 207
 FIELD_HACK_CELL, FIELD_HACK_ADDR, FIELD_HACK_LOG = 'HackCell', 'HackAddr', 'HackLog'
 FIELD_HACK_HEAD, FIELD_HACK_LOCKED, SPRITE_HACK_BAR = 'HackHead', 'HackLocked', 'HackBar'
-#: Where a hidden bar waits, off the stage.
+#: Where a hidden bar waits, off the stage and past the screen's bleed.
 HACK_BAR_PARKED_X = -2000
 #: The attempt blocks after the attempts line (the face has no block glyph): most shown, size, pitch.
 HACK_BLOCKS, HACK_BLOCK_W, HACK_BLOCK_H, HACK_BLOCK_PITCH = 10, 12, 18, 20
@@ -187,6 +190,8 @@ def terminal_movie() -> Swf:
             import_font(FONT),
             *fill_rect(CHAR_SCREEN_BMP, CHAR_SCREEN, (0, 0, STAGE_W, STAGE_H), SCREEN_RGBA),
             place_object2(depth=1, character_id=CHAR_SCREEN, name='Screen'),
+            *[place_object2(depth=2 + n, character_id=CHAR_SCREEN, translate=(x, 0))
+              for n, x in enumerate(SCREEN_OFFSETS)],
             *fill_rect(CHAR_BAR_BMP, CHAR_BAR_SHAPE, (0, 0, TEXT_W, LINE_H), GREEN + (255,)),
             define_sprite(CHAR_BAR, [place_object2(depth=1, character_id=CHAR_BAR_SHAPE)])]
     tags += [place_object2(depth=10 + i, character_id=CHAR_BAR, name=f'{SPRITE_BAR}{i}',

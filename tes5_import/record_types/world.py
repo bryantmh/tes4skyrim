@@ -17,7 +17,7 @@ from ..base.constants import (
 from ..base.locations import WORLD_NAMES
 from ..base.scripted_locks import is_scripted_lock_door
 from ..base.equivalents import TES4_MARKER_FORMID_TO_SKYRIM
-from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute,
+from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute, terminal_lock_level,
                               parent_use_flags, tes5_world_flags, world_map_offset)
 from .world_morrowind import (actor_placement_z, held_light_vmad, is_tes3_source, lock_is_exit_only, placement_angles,
                               tes3_refr_flags)
@@ -894,17 +894,19 @@ def _refr_xtel(rec: dict) -> bytes:
 def _refr_xloc(rec: dict):
     """The XLOC lock subrecord and whether this is a keyless barrier door.
 
-    Returns (bytes, barrier_door).  XLOC is 20 bytes in TES5 and the lock is
-    transferred faithfully -- TES4 level 100 becomes Requires Key (255).  AI
-    passes a locked barrier door by OWNERSHIP, never a weakened lock.  A TES3
-    lock sealing only the way out is dropped: TES5 locks the doorway.
+    Returns (bytes, barrier_door).  The lock transfers faithfully -- TES4 level
+    100 becomes Requires Key (255).  AI passes a locked barrier door by
+    OWNERSHIP.  A TES3 lock sealing only the way out is dropped.  A locked
+    FO3/FNV terminal placement takes its base's lock.
 
     See: docs/commentary/tes5_import_actors.md#barrier-door-ownership
     See: docs/commentary/tes5_import_world.md#tes3-exit-only-door-locks
+    See: docs/commentary/tes_runtime_terminals.md#lock-on-the-hud
     """
     lock_level = get_int(rec, 'XLOC.Level', -1)
     if lock_level < 0:
-        return b'', False
+        terminal_level = terminal_lock_level(rec.get('NAME', ''))
+        return (_pack_xloc(terminal_level, 0, 0) if terminal_level >= 0 else b''), False
     if is_tes3_source() and lock_is_exit_only(rec):
         return b'', False
     barrier_door = False
@@ -915,8 +917,12 @@ def _refr_xloc(rec: dict):
     if tes5_level == 255 and not lock_key:
         from ..base.object_scripts import base_is_consume_door
         barrier_door = base_is_consume_door(rec.get('NAME', ''))
-    return pack_subrecord('XLOC', struct.pack(
-        '<BxxxIBxxx8x', tes5_level, lock_key, lock_flags)), barrier_door
+    return _pack_xloc(tes5_level, lock_key, lock_flags), barrier_door
+
+
+def _pack_xloc(level: int, key: int, flags: int) -> bytes:
+    """TES5's 20-byte XLOC: level, key, flags."""
+    return pack_subrecord('XLOC', struct.pack('<BxxxIBxxx8x', level, key, flags))
 
 
 def _refr_map_marker(rec: dict) -> bytes:

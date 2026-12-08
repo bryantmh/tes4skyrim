@@ -10,6 +10,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "log.h"
@@ -73,6 +74,7 @@ struct Puzzle {
     std::vector<std::uint8_t> lit;       // per cell: drawn highlighted
     std::uint64_t stageAt = 0;
     unsigned letterMs = 0;               // the terminal's typing time per letter
+    HackOutcome decided = HackOutcome::Playing;  // a pick's outcome, until HackTick reports it
 };
 
 Puzzle g_p;
@@ -428,6 +430,7 @@ void PickWord(const std::string& word, std::uint64_t now) {
                 ">" + Setting("sHackingAccessing2"), ">" + Setting("sHackingAccessing3")});
         g_p.stage = Stage::Granted;
         g_p.stageAt = now;
+        g_p.decided = HackOutcome::Hacked;
         PlayTerminalSound(TermSound::Good);
         return;
     }
@@ -442,6 +445,7 @@ void PickWord(const std::string& word, std::uint64_t now) {
     AddLog({">" + word, ">" + Setting("sHackingDenied"), ">" + Setting("sHackingLockout1"), Setting("sHackingLockout2")});
     g_p.stage = Stage::Lockout;
     g_p.stageAt = now;
+    g_p.decided = HackOutcome::LockedOut;
 }
 
 void ShowLocked() {
@@ -529,6 +533,18 @@ bool HackSolveStep() {
     return true;
 }
 
+bool HackFailStep() {
+    if (g_p.stage != Stage::Playing) return false;
+    for (const Word& w : g_p.words) {
+        if (w.removed || w.text == g_p.password) continue;
+        ClickCell(w.offset);
+        return true;
+    }
+    return false;
+}
+
+bool HackLockedDisplay() { return g_p.stage == Stage::Locked; }
+
 void LoadHacking(const Json& block) {
     for (const auto& [name, value] : block.fields()) {
         if (name == "words") continue;
@@ -594,15 +610,13 @@ void HackClick(double x, double y) {
 }
 
 HackOutcome HackTick(std::uint64_t now) {
+    if (g_p.decided != HackOutcome::Playing) return std::exchange(g_p.decided, HackOutcome::Playing);
     if (g_p.stage == Stage::Playing) PaintHead(now);
     if (g_p.stage == Stage::Granted && now - g_p.stageAt >= kAccessMs && !g_p.reported) {
         g_p.reported = true;
         return HackOutcome::Granted;
     }
-    if (g_p.stage == Stage::Lockout && now - g_p.stageAt >= kLockoutMs) {
-        ShowLocked();
-        return HackOutcome::LockedOut;
-    }
+    if (g_p.stage == Stage::Lockout && now - g_p.stageAt >= kLockoutMs) ShowLocked();
     return HackOutcome::Playing;
 }
 

@@ -5,13 +5,14 @@ this script runs a picked item's converted result script when the screen asks
 for it through the movie's Pick / Ran variables. A locked terminal opens with
 its password note or once hacked; with Science at 25 per step of difficulty the
 screen opens on FNV's hacking puzzle, whose last failed attempt locks the
-terminal out for good.
+terminal out for good. The lock is the reference's own, so the HUD shows it as
+a door's and a script's Lock, Unlock and SetLockLevel change it.
 See: docs/commentary/tes_runtime_terminals.md#how-papyrus-and-the-dll-talk
 See: docs/commentary/tes_runtime_terminals.md#hacking}
 
 Book Property TES4Password Auto          ; the note that unlocks it (PNAM)
 Int Property TES4Difficulty Auto         ; 0 Very Easy to 4 Very Hard; 5 opens only with the password
-Bool Property TES4Locked Auto            ; the source terminal starts locked
+Bool Property TES4Locked Auto            ; the source terminal starts locked (a reference with no lock of its own)
 Faction Property TES4Science Auto        ; the Science stat faction (TES4_Attributes.ReadCustomSkill)
 
 Bool TES4Opened                          ; this reference was hacked in play
@@ -34,22 +35,54 @@ Function TES4Open(ObjectReference akActionRef)
   If akActionRef != player
     Return
   EndIf
-  Float science = TES4_Attributes.ReadCustomSkill(player, TES4Science)
-  If !TES4Locked || TES4Opened || (TES4Password && player.GetItemCount(TES4Password) > 0)
-    TES4Run("", science)
-  ElseIf TES4Failures > 0 || TES4Difficulty >= 5
-    TES4Run("locked", science)
-  ElseIf science >= TES4Difficulty * 25
-    TES4Run("hack " + TES4Difficulty, science)
-  Else
-    Debug.Notification("A Science skill of " + TES4Difficulty * 25 + " is required to hack this terminal.")
+  If TES4Opened && IsLocked()
+    Lock(false) ; hacked on a save from before the lock was the reference's
   EndIf
+  Float science = TES4_Attributes.ReadCustomSkill(player, TES4Science)
+  Int difficulty = TES4Level()
+  If TES4Opened || !TES4IsLocked() || (TES4Password && player.GetItemCount(TES4Password) > 0)
+    TES4Run("", science)
+  ElseIf TES4Failures > 0 || difficulty >= 5
+    TES4Run("locked", science)
+  ElseIf science >= difficulty * 25
+    TES4Run("hack " + difficulty, science)
+  Else
+    Debug.Notification("A Science skill of " + difficulty * 25 + " is required to hack this terminal.")
+  EndIf
+EndFunction
+
+; Locked by the reference's own lock; a reference with none (placed in play) by its base.
+Bool Function TES4IsLocked()
+  If IsLocked()
+    Return true
+  EndIf
+  Return GetLockLevel() == 0 && TES4Locked
+EndFunction
+
+; The lock's level as the terminal's difficulty (GetLockLevel's bands), else the base's.
+Int Function TES4Level()
+  Int level = GetLockLevel()
+  If level == 0
+    Return TES4Difficulty
+  ElseIf level >= 255
+    Return 5
+  ElseIf level > 75
+    Return 4
+  ElseIf level > 50
+    Return 3
+  ElseIf level > 25
+    Return 2
+  ElseIf level > 1
+    Return 1
+  EndIf
+  Return 0
 EndFunction
 
 ; Open the screen (`mode` "hack <level>" or "locked" for the hacking screen), then
 ; run each item the player picks until it closes. A pick is ticket * 1024 + item + 1,
-; new for every pick, and is answered by writing it to Ran. Hacked reads 1 once the
-; puzzle is solved and -1 once it locked the terminal out.
+; new for every pick, and is answered by writing it to Ran. Hacked is opening * 4
+; + 1 the moment the password is picked and + 2 the moment the last attempt fails;
+; the movie outlives an opening, so only a value this opening wrote counts.
 Function TES4Run(String mode, Float science)
   String menu = TES4Screen()
   SendModEvent("FalloutTerminal", mode, science)
@@ -59,14 +92,17 @@ Function TES4Run(String mode, Float science)
     waited += 1
   EndWhile
   Int done = UI.GetInt(menu, "_root.Pick")
-  Bool failed = false
+  Int seen = UI.GetInt(menu, "_root.Hacked")
   While UI.IsMenuOpen(menu)
     Int hacked = UI.GetInt(menu, "_root.Hacked")
-    If hacked > 0
-      TES4Opened = true
-    ElseIf hacked < 0 && !failed
-      failed = true
-      TES4Failures += 1
+    If hacked != seen
+      seen = hacked
+      If hacked % 4 == 1
+        TES4Opened = true
+        Lock(false)
+      ElseIf hacked % 4 == 2
+        TES4Failures += 1
+      EndIf
     EndIf
     Int pick = UI.GetInt(menu, "_root.Pick")
     If pick > 0 && pick != done

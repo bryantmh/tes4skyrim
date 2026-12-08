@@ -12,7 +12,8 @@ from tes5_import.base.text_reader import set_formid_index_offset
 from tes5_import.record_types.npc_markers_morrowind import linked_ref_subrecord
 from tes5_import.record_types import terminal_hacking_falloutnv
 from tes5_import.record_types.terminal_falloutnv import terminal_entry
-from tes5_import.record_types.world_falloutnv import activate_parent_subrecords
+from tes5_import.record_types.world_falloutnv import (activate_parent_subrecords, register_terminal_locks,
+                                                      terminal_lock_level)
 
 
 def _overseer():
@@ -113,6 +114,16 @@ def test_the_screen_sidecar_names_each_items_page_button_sub_menu_note_and_scrip
     assert dossiers['sub'] == 1 and tunnel['script'] == 2 and tunnel['result'] == 'Opening...'
     assert [i['button'] for i in first['items']] == [0, 1, 2]
     assert tunnel['page'] == {'id': '800000', 'file': 'Fallout3.esm'}
+
+
+def test_a_locked_menu_terminal_locks_its_placements_at_skyrims_level_for_its_difficulty():
+    """Average locks at Skyrim's 50 and password-only at Requires Key; unlocked or menu-less terminals stay bare."""
+    average, password = _term('0000000A', 1), _term('0000000B', 1)
+    average['DNAM.Difficulty'], password['DNAM.Difficulty'] = '2', '5'
+    unlocked, bare = _term('0000000C', 1), _term('0000000D', 0)
+    unlocked['DNAM.Flags'] = '2'
+    assert register_terminal_locks([average, password, unlocked, bare]) == 2
+    assert [terminal_lock_level(f) for f in ('0000000a', '0000000B', '0000000C', '0000000D', '')] == [50, 255, -1, -1, -1]
 
 
 class _Masters:

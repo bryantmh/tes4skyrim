@@ -33,6 +33,33 @@ FALLOUT_ONLY_SIGS = ('NAVM', 'TERM', 'MSTT', 'IDLM', 'PWAT', 'CCRD', 'REPU')
 #: True while converting an FO3/FNV source; set once per plugin at import start.
 _IS_FALLOUT_SOURCE = []
 
+#: Skyrim's lock level per TERM difficulty: Very Easy..Very Hard (GetLockLevel's bands), then 5 Requires Key.
+_TERMINAL_LOCK_LEVELS = (1, 25, 50, 75, 100, 255)
+
+#: TERM DNAM flag Unlocked.
+_TERMINAL_UNLOCKED = 0x02
+
+#: Locked menu TERM FormID (export text) -> the Skyrim lock level its placements start at; set per plugin.
+_TERMINAL_LOCKS = {}
+
+
+def register_terminal_locks(records) -> int:
+    """Index every locked TERM with a menu, masters' included, by FormID; the count.
+
+    See: docs/commentary/tes_runtime_terminals.md#lock-on-the-hud
+    """
+    _TERMINAL_LOCKS.clear()
+    for rec in records:
+        if get_int(rec, 'ItemCount') and not get_int(rec, 'DNAM.Flags') & _TERMINAL_UNLOCKED:
+            difficulty = min(max(get_int(rec, 'DNAM.Difficulty'), 0), len(_TERMINAL_LOCK_LEVELS) - 1)
+            _TERMINAL_LOCKS[rec['FormID'].upper()] = _TERMINAL_LOCK_LEVELS[difficulty]
+    return len(_TERMINAL_LOCKS)
+
+
+def terminal_lock_level(base_fid: str) -> int:
+    """The Skyrim lock level a placement of this base starts locked at; -1 when it is no locked terminal."""
+    return _TERMINAL_LOCKS.get((base_fid or '').upper(), -1)
+
 
 def is_fallout_export(by_type: dict) -> bool:
     """True when these exported records came from FO3/FNV."""

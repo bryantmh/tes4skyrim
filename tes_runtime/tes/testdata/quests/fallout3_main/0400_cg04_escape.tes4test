@@ -39,6 +39,34 @@ activate CG04DoorSwitchREF
 until 600 CG04SecretDoorREF.GetOpenState == 1
 end
 
+# The hack opened the Overseer's terminal's own lock; Vault 101b's twin (000B5719, the same Very Easy base,
+# never hacked) is still locked. Opened right after that hack and left unsolved, the twin keeps its lock and
+# opens on its puzzle again. Then every wrong guess locks it out, and opened again it shows TERMINAL LOCKED
+# (the last `pick fail` passes only on that display), which a kept run leaves on screen. It once opened on
+# its unlocked menu there (docs/commentary/tes_runtime_terminals.md#locked-mode-case).
+case cg04_terminal_locks
+expect CG04OverseersTerminalREF.GetLocked == 0
+expect 000B5719.GetLocked == 1
+player.moveto 000B5719
+wait 60
+activate 000B5719
+wait 120
+close FalloutTerminalMenu
+wait 30
+expect 000B5719.GetLocked == 1
+activate 000B5719
+wait 60
+pick fail
+wait 60
+close FalloutTerminalMenu
+wait 30
+expect 000B5719.GetLocked == 1
+activate 000B5719
+wait 60
+pick fail
+wait 60
+end
+
 # The vault-door control pod (CG04ControlPanelVault01REF 0002987D) sets 140 when the player uses it; its GameMode
 # then activates its linked ref, the gear door CG04VaultGearDoorREF. CG04Script steps 141, 142 and, once the door
 # stands open, 144 (Amata's farewell force-greet, CG04AmataSayGoodbye at the door). Leaving the Vault101 cell sets

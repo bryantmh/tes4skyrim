@@ -26,7 +26,8 @@ from ..record_types.sound import (load_soun_identity, reset_sound_descriptors,
 from ..record_types.projectile_falloutnv import index_gun_projectiles
 from ..record_types.reference_falloutnv import index_convertible_records
 from ..record_types.race_falloutnv import register_child_wear
-from ..record_types.world_falloutnv import is_fallout_source, register_fallout_source
+from ..packages.aliases import masters_then_own
+from ..record_types.world_falloutnv import is_fallout_source, register_fallout_source, register_terminal_locks
 from ..record_types.world_morrowind import (persist_script_named_refs, register_held_lights,
                                             register_tes3_locks)
 from ..record_types.script_moved import register_script_moved_statics
@@ -50,6 +51,9 @@ def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) 
     """Record the source game and its per-run rules: Fallout children's items, TES3 locks, named refs, held
     lights, script-moved statics."""
     register_fallout_source(by_type)
+    n_terminals = register_terminal_locks(masters_then_own(by_type, master_export, 'TERM'))
+    if n_terminals:
+        print(f'  FO3/FNV terminals: {n_terminals} locked base(s) lock their placements')
     n_child = register_child_wear(by_type)
     if n_child:
         print(f'  FO3/FNV children: {n_child} carried item(s) fit the child races')

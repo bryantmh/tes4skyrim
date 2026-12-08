@@ -19,6 +19,9 @@ void LoadTerminals();
 // the mod event; at DataLoaded. False, logged, when any part is missing.
 bool InstallTerminals(SKSEMessagingInterface* messaging);
 
+// Whether `base` is a converted terminal's base form; after InstallTerminals.
+bool IsTerminal(void* base);
+
 // The test runner's `pick <text>`: clicks the screen's row reading `text`
 // (without its "> "), once the screen has finished typing. False while there
 // is no such row, so the runner tries again.

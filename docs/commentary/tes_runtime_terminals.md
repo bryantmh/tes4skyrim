@@ -1,6 +1,6 @@
 # Fallout terminals: FalloutRuntime's terminal screen
 
-**Code:** `tes_runtime/fallout/terminal.cpp` (the screen), `tes_runtime/common/custom_menu.cpp` (the
+**Code:** `tes_runtime/legacy/terminal.cpp` (the screen), `tes_runtime/common/custom_menu.cpp` (the
 menu plumbing it shares with MorrowindRuntime), `tools/generators/gen_fallout_terminal_swf.py` (the
 movie), `tes5_import/record_types/terminal_falloutnv.py` (the sidecar),
 `script_convert/static_scripts/TES4_Terminal.psc` and `script_convert/terminal_scripts.py` (the
@@ -90,6 +90,18 @@ call as this menu. So the movie authors the colors measured to land on the targe
 (14, 132, 64) draws (37, 234, 118), within 4 of the terminal green, and (1, 3, 2) draws
 (3, 10, 7). Measured indoors only (Vault 101, QASmoke); an outdoor image-space was not checked.
 
+## <a id="wide-screens"></a>Wide screens
+
+The movie is a 1280x720 stage shown in Show All, which on a screen wider than 16:9 leaves bars at
+the sides that draw whatever the movie has outside its stage. The stage-sized dark screen is placed
+twice more, one stage width to each side (`SCREEN_OFFSETS`), so the game behind stays covered to
+48:9 while 16:9 is unchanged; nothing else moves. Each copy overlaps the stage by 2 pixels: butted
+edge to edge, the shapes' antialiased edges let a 1-pixel line of the game show through at each
+join (measured at 2560x720). One 3840-wide shape instead crashed the game the
+moment the screen opened (an access violation inside the renderer's heap, 1.6.1170 0x103dd0e, two
+runs of 2; the old 1280-wide movie passed the same cases). Hidden hacking bars park at x -2000,
+past the copies.
+
 ## <a id="settings"></a>The game settings
 
 The header lines, server names, the Back line and the typing and result timings are Fallout's own
@@ -123,7 +135,7 @@ and TACT are in `SCRIPTABLE_BASE_SIGS` (`tes5_import/packages/aliases.py`) for t
 
 ## <a id="hacking"></a>Hacking (HackingMenu, from the FNV decomp)
 
-**Code:** `tes_runtime/fallout/terminal_hack.cpp`; `TES4_Terminal.psc` (`TES4Unlock`);
+**Code:** `tes_runtime/legacy/terminal_hack.cpp`; `TES4_Terminal.psc` (`TES4Open`);
 `tes5_import/record_types/terminal_hacking_falloutnv.py`; the hacking layer of
 `tools/generators/gen_fallout_terminal_swf.py`. Source: `references/fnv_decomp`
 `src/fallout/interface/menus/hackingmenu.cpp` (H), `src/fallout_shared/bgsterminal.cpp` (T),
@@ -156,7 +168,19 @@ Science is the player's [custom skill](tes_runtime_custom_skills.md), read as it
   between makes a pair. Clicking one removes a dud (75%) or, once per puzzle, replenishes the
   attempts (25%); with only the password left it is `>Entry denied`. Each pair works once (H:3418).
 - Success: `>Exact match!`, `>Please wait` / `>while system` / `>is accessed.`, then after 3 s the
-  terminal opens on the same screen. The terminal stays hacked (TES4_Terminal's `TES4Opened`).
+  terminal opens on the same screen. The terminal stays hacked (TES4_Terminal's `TES4Opened`) and
+  its reference's lock opens.
+- **The outcome is recorded on the pick**, as the game's `SuccessRef` (H:3478) and `FailRef`
+  (H:3523) do, not when its message has finished: reported only after the 3 s (success) or
+  1.5 s (lockout) wait, a player who left during it lost the result. And the movie outlives an
+  opening, so `_root.Hacked` is `opening * 4 + code` (1 hacked, 2 locked out) and the script
+  counts only a value that changed during its own opening.
+- <a id="locked-mode-case"></a>**The mode string is matched without case.** A mod event's string
+  is a `BSFixedString`, which the engine interns case-insensitively: the script sends `locked`
+  and the runtime receives `Locked` (logged as `terminal: opening with 'Locked'`), an existing
+  string of that spelling. Compared case-sensitively it matched nothing, so a locked-out terminal
+  opened on its own unlocked menu, every time, from a fresh load as well. The script's state was
+  right all along (`TES4Failures = 1`, `TES4Opened = False`, the reference still locked).
   Science gains Skyrim's lockpicking experience for the same difficulty
   (`fSkillUsageLockPick{VeryEasy..VeryHard}` 2, 3, 5, 8, 13), through MorrowindRuntime's
   `TESCustomSkillUse` export.
@@ -168,6 +192,33 @@ not fixed, so a pointer could not be resolved to a character inside one row fiel
 
 **Not ported:** the Leveled flag's `fHackLevelMult` (its default is not in the decomp), the intro
 text crawl, and the Computer Whiz and Hacking Science Bonus perks.
+
+## <a id="lock-on-the-hud"></a>The lock on the HUD
+
+**Code:** `tes_runtime/legacy/terminal_lock.cpp`; `world_falloutnv.register_terminal_locks` and
+`world._refr_xloc` (the placements' XLOC); `TES4_Terminal.psc` (`TES4IsLocked`, `TES4Level`).
+
+Fallout's HUD shows a terminal's lock as `[Lock - Average]` (`HUDMainMenu`, hudmainmenu.cpp:2176-2216,
+from the terminal's difficulty). Skyrim's lock line is not HUD code: the door's own
+`GetActivateText` (slot 76; 1.6.1170 0x27e0d0, SE 0x22d1d0, VR 0x23e530) writes
+`sUnlock \n name \n sLockLevelName*` when the placement's lock (`GetLock`, flags +0x10 bit 1) is
+locked. The activator's (0x274b60) never reads a lock, so a terminal showed none.
+
+- **The lock is the placement's own**, so the HUD and Papyrus read the same thing and a save keeps
+  it. No source terminal placement has XLOC (0 of 372 in Fallout3.esm, 0 of 219 in FalloutNV.esm);
+  the lock is TERM data (`DNAM` difficulty, flag 0x02 Unlocked). The import writes XLOC on every
+  placement of a locked TERM that has a menu: difficulty 0-4 as Skyrim's 1, 25, 50, 75, 100, 5
+  (password only) as 255 Requires Key. Vanilla places no locked activator, but the engine's extra
+  data loader (1.6.1170 0x155c78) makes the lock (extra type 0x2A) for any reference.
+- **The script reads it back:** locked is `IsLocked()`; a reference with no lock (`GetLockLevel()`
+  0, i.e. placed in play) uses the base's `TES4Locked`. The difficulty is the lock level's band.
+  A hack calls `Lock(false)`; a save hacked before this keeps `TES4Opened` and is unlocked on its
+  next activation. A converted script's `Lock`, `Unlock` and `SetLockLevel` on a terminal now
+  change what the terminal asks for, as `BGSTerminal_SetUnlocked`/`SetRawDifficulty` do in the
+  game (bgsterminal.cpp:385, 468).
+- **The HUD:** the runtime swaps the activator's slot 76. A converted terminal's placement that is
+  locked gets the door's routine, which never reads its `this` (its first instruction overwrites
+  rcx), so the line is Skyrim's door's, word for word; every other activator keeps its own.
 
 ## <a id="sounds"></a>Sounds
 
