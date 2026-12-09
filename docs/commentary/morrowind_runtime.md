@@ -1092,7 +1092,7 @@ extended by another.
 ## <a id="the-conversation"></a>The window's behaviour lives in C++
 
 **Code:** `plugin/menu.cpp`, `plugin/conversation.cpp`,
-`tools/generators/gen_morrowind_menu_swf.py` (writes `plugin/menu_layout.h`)
+`tools/generators/gen_morrowind_menu_swf.py` (writes `legacy/menu_layout.h`)
 
 The movie carries **no ActionScript**. The generator writes every hit rect, the
 path of every field and sprite, the ini colors and the font's advances into
@@ -4639,8 +4639,8 @@ files stay MIT in the source tree. What must never happen is the reverse, a
 ## <a id="character-sheet"></a>The character sheet: stats window and level-up dialog (2026-09-29, unconfirmed in game)
 
 **Code:** `plugin/stats_sheet.cpp`, `plugin/levelup_menu.cpp`,
-`plugin/leveling.cpp`, `plugin/menu.cpp` (`CustomMenu`),
-`plugin/menu_widgets.cpp`; the movies and `plugin/stats_layout.h` from
+`legacy/leveling.cpp`, `plugin/menu.cpp` (`CustomMenu`),
+`legacy/menu_widgets.cpp`; the movies and `legacy/stats_layout.h` from
 `tools/generators/gen_morrowind_stats_swf.py`. The Morrowind-only first step of
 [the character sheet plan](../plans/character_sheet.md).
 
@@ -5010,7 +5010,7 @@ in the same box as the attribute and skill tooltips, with no icon.
 
 ### <a id="race-attributes"></a>Race starting attributes, retroactive (2026-10-02, unconfirmed in game)
 
-**Code:** `plugin/leveling.cpp` `ApplyRaceStart`; `attribute_buffs.cpp`
+**Code:** `legacy/leveling.cpp` `ApplyRaceStart`; `attribute_buffs.cpp`
 `RescorePickBuffs`; `morrowind_sidecar_source.race_lines` → `RACE.txt`.
 
 The player starts from the race's own attributes (TES3 `RADT`, by sex), as in
@@ -5035,7 +5035,7 @@ These are the only retroactive changes: a level-up or a script's
 
 **Code:** `asset_convert/ui/menu_art.py`, `morrowind_menu_art.MorrowindArt`,
 `skyrim_menu_art.SkyrimArt`; the three generators take the art object;
-`plugin/menu_widgets.cpp` `Colors`.
+`legacy/menu_widgets.cpp` `Colors`.
 
 Every menu movie (dialogue, stats, level-up) is built from ONE art object, and
 the two objects have the same members: `compose_frame`, `compose_box`,
@@ -5058,7 +5058,40 @@ Menu style:
   portraits on a transparent 512 px square are cropped to the painted part
   and fitted whole into the 2:1 picture box). Each Skyrim skill shows its
   nearest picture (Two-handed as Axe or Blunt, Pickpocket as Sneak,
-  Enchanting as Enchant or Mysticism).
+  Enchanting as Enchant or Mysticism). Fallout's pictures are one-color
+  (white on transparent), so `menu_art.icon_tint` colors them for the look
+  they sit in: a Fallout look's own green, amber or white, Morrowind's normal
+  text gold, Oblivion's normal text brown, Skyrim's white.
+
+The Oblivion look draws its meters with `all_fill_bars.dds` (`fill_bar.xml`)
+at full strength; an earlier build blended them 45% toward the paper so the
+brown numbers read, which left them visibly dimmer than Oblivion's own.
+
+<a id="bar-numbers"></a>**Numbers over a bar.** One text field has one color, and a bar is
+partly fill and partly empty track, so no single color reads on both. A look
+may carry `bar_text = (text rgb, outline rgba)`; the stats window's
+`BarValue0-2` and the tooltip's `TipProgress` are then drawn in that color
+and placed with PlaceObject3 and a DropShadowFilter at distance 0 (an
+outline). Vanilla Skyrim places its own text that way: `hudmenu.swf` has 15
+filtered PlaceObject3 tags, all DropShadow (black, 1-2 px blur, strength
+1-1.5, flags 0x21/0x22). Only the Oblivion look sets it: paper-colored text
+with a dark brown outline. A look without it keeps PlaceObject2 and its
+normal color.
+
+Scaleform sizes a filter in SCREEN pixels, not with the movie, and the movie
+cannot learn the screen size: `Stage.width/height`,
+`System.capabilities.screenResolutionX/Y` and `Stage.visibleRect` all read
+1280x720 at every resolution, under noScale too (probed on the test instance;
+[headless_testing.md](headless_testing.md#runtime-input) opens the sheet). So
+`CustomMenu::PushScreenScale` sets `_root.screenScale` (the game window's
+client size over the stage, the smaller ratio) on every open, and the movie's
+`gen_morrowind_stats_swf.outline_script` onEnterFrame rebuilds the filters
+whenever that scale changes: blur `BAR_OUTLINE` (1 stage px) x scale,
+strength 6. Scaleform's blur value is a RADIUS (the dark halo reached 2 stage
+px with blur 2 at both 640x360 and 2560x1440), so the preview's `shadow_of`
+blurs `blur` px each way. Measured halo after the change: 1.5 stage px in game
+at 1440p, 1.25 in the preview; at 640x360 it is the one screen pixel the
+screen can show.
 
 **Where the art comes from: the installs, by content.** Every registered game
 install (`source_registry.directories`, never an imported mod) is indexed once
@@ -5099,7 +5132,15 @@ bitmap- and solid-rect shapes, sprites, placements, text fields) -- so a
 preview cannot drift from what ships. What the plugin would set at runtime
 (texts, row positions, covers, which class image shows, where a tooltip sits)
 is a sample STATE per instance name; the tooltip's state follows
-`StatTip::Place`. Text is drawn in the same MysticCards face the movie embeds.
+`StatTip::Place`. Text is drawn in the face the movie embeds (`menu_preview.face`):
+MysticCards, or a look's own glyphs such as Fallout's Monofonto, filled from the
+DefineFont2 contours at 4x and reduced (`asset_convert/ui/text_faces.py`). The
+GUI's interactive preview builds on the same renderer
+([core_gui.md](core_gui.md#menu-preview)). The sample states follow the
+plugin's own pushes: the topic list as `PushTopics` lays it (a separator is an
+18 px item and `TopicLine` sits at its bottom, so the rule falls under the
+service rows), and the level-up box with Fallout's pictures shows only the
+`AttrPic` of the attribute the most coins ride on, as `PushClassImage` does.
 
 ### <a id="sheet-off"></a>The sheet off
 
@@ -5111,7 +5152,7 @@ authored attributes either way.
 
 ### <a id="attribute-effects"></a>Attribute effects (2026-10-02, unconfirmed in game)
 
-**Code:** `plugin/game_calls_attributes.cpp`; import
+**Code:** `legacy/game_calls_attributes.cpp`; import
 `magic_morrowind.MW_ATTRIBUTE_EFFECTS`, `magic_variants.build_av_variants`,
 `morrowind_teleport.teleport_lines`.
 
@@ -5174,8 +5215,8 @@ blocks the skill forever, so it holds only when all of these are true:
 
 **Code:** `tes5_import/actors/attribute_tables.py`,
 `tes_runtime/legacy/script_tables.cpp` (`AttributeGlobals`, `SkillCount`),
-`plugin/game_calls_attributes.cpp` (`SyncAttributeGlobals`),
-`plugin/leveling.cpp` (`SettleAttributeGlobal`)
+`legacy/game_calls_attributes.cpp` (`SyncAttributeGlobals`),
+`legacy/leveling.cpp` (`SettleAttributeGlobal`)
 
 The sheet installs whenever any loaded sidecar staged a SKIL table, not
 only when a Morrowind sidecar staged dialogue. Every game uses the same
@@ -5287,7 +5328,7 @@ working in VR yet.
 ### <a id="npc-attributes"></a>NPC attributes are faction ranks (2026-10-02, unconfirmed in game)
 
 **Code:** `tes5_import/actors/stat_factions.py`; `TES4_Attributes.psc`;
-`conditions._stat_faction_rank`; `plugin/game_calls_attributes.cpp`.
+`conditions._stat_faction_rank`; `legacy/game_calls_attributes.cpp`.
 
 Skyrim has no attribute actor values, so each TES4 attribute, and each kept
 skill (Athletics, Hand-to-Hand, Acrobatics), is a hidden conversion-owned
@@ -5323,8 +5364,8 @@ Oblivion, Nehrim and Morroblivion creatures are authored above it (up to
 
 ### <a id="chargen-menus"></a>Class and birthsign menus (2026-10-02, unconfirmed in game)
 
-**Code:** `plugin/chargen_menu.cpp`, `plugin/chargen_tables.cpp`;
-`core/chargen_source.py`, `script_convert/context_setup.chargen_records`,
+**Code:** `legacy/chargen_menu.cpp`, `plugin/chargen_tables.cpp`;
+`core/chargen_source.py`, `script_convert/chargen_plan.chargen_records`,
 `message_menus.build_chargen_menus`; `tes5_import/actors/attribute_tables.chargen_lines`;
 `tools/release/package_runtime_dll.chargen_table`; `core/gui/morrowind.menu_choices`;
 `tools/generators/gen_morrowind_chargen_swf.py`.

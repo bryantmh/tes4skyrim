@@ -52,6 +52,109 @@ them yet.
 | New-game options | Attribute rules (Standard or Strict), plus a Nehrim-only "slowed skill growth" option |
 | Nehrim's journal settings page | Dropped |
 | Enderal's system | Not ported. Kept as a reference (`ScriptsEnderal.zip` in the Enderal SE install) |
+| Fallout SPECIAL | Replaced by the eight attributes; Fallout's checks read them ×10 ([SPECIAL](#special)). Perception is cut |
+
+### <a id="special"></a>Fallout SPECIAL in the shared attributes (decided 2026-12-07)
+
+SPECIAL is replaced, not kept. One character moves between games, and the
+sheet shows only Morrowind's eight attributes, in every game.
+
+- **A Morrowind or Oblivion start** takes its attributes from race and class, as
+  today. A Morrowind start totals **330**: every race 310 over the eight
+  (the runtime's `RACE.txt`), plus +10 on each of the class's two favored
+  attributes (OpenMW `mechanicsmanagerimp.cpp`).
+- **A Fallout start** opens an attribute screen where the SPECIAL book opened.
+  Every attribute starts at 40 with 10 free points, so 330 too, never more than
+  a Morrowind start. The player may lower one attribute to raise another, each
+  between 10 and 100: Fallout's own 1 to 10 per stat
+  (`specialbookmenu.cpp` `HandleSpecialBookKey`).
+- **Fallout content reads ×10:** SPECIAL 1-10 is attribute 0-100, so the scales
+  meet at both ends. A check of n becomes n × 10; a script's +1 becomes +10; an
+  NPC's authored SPECIAL × 10 is its attribute faction rank. A new character
+  (about 41 each) starts about 1.5 SPECIAL below vanilla's 5.7 in Fallout's
+  checks, and the gap closes with leveling.
+- **Names:** Strength, Endurance, Intelligence, Agility and Luck are their
+  namesakes; Charisma is Personality.
+- **Perception is cut.** Its checks read Agility (21 conditions in
+  FalloutNV.esm and Fallout3.esm, 23 FNV script reads).
+- **Leveling** is the shared one: the same level-up step, buffs and skill cap.
+- **Governing attributes** are Fallout's own: FalloutNV.exe's skill table at
+  0x0119B144 (the same values in Fallout3.exe), read through the cut (Lockpick
+  and Explosives, Perception's, read Agility).
+
+**Built 2026-12-07; run headless 2026-12-08** (`fallout3_main` cg01_leave_playpen at
+the SPECIAL book and `falloutnv_main` vcg01_vigor_tester: the screen opens at 40s
+with 10 points, the cases' `pick <Attribute>` / `pick -<Attribute>` / `pick OK`
+place them, and the attribute globals read the choice; not yet played by hand). Import: `actors/special_falloutnv.py`
+(the mapping, Fallout's SKIL and `govern.` rows), the attribute factions for
+Fallout sources (`stat_factions`), `conditions._special_ctda`, and a Fallout
+sidecar's player row at 40, SKIL table and request row
+(`attribute_tables._fallout_start_tables`). Scripts: `stat_access.special_call`;
+`SetSPECIALPoints`, `ShowLoveTesterMenuParams` and `ssbmp` become
+`TES4_Chargen.AskAttributes` (request kind 3). Runtime:
+`legacy/attribute_screen.cpp` (the level-up dialog's movie: click a name to
+raise it, the `-` beside it to lower it, or the wheel), `leveling.ChooseAttributes`
+(after it the race worn no longer moves the start), custom skills crediting
+their `govern.` attribute. A request first drops the scripts' unsettled
+attribute writes (FNV's VCG04 resets every SPECIAL to 5 before its book); a
+character whose class another game chose skips the screen.
+`AddSPECIALPoints` stays a note: only Intense Training's perk stages call it,
+and perks are not converted.
+
+Measured on the 2026-12-08 builds: FormID drift 0 in both games (9 new records
+each: the 8 attribute factions and `TES4ChargenRequest`). SPECIAL conditions
+converted: FNV 130 player-global and 6 faction-rank reads, FO3 119 and 6 (all
+125 of FO3's). 92 of FO3's compare against the Constant globals
+`SpeechSpecialHigh`/`Medium`/`Low` and are inlined × 10. Scripts: FNV 2 screen
+calls (VCG01 Vigor Tester, VCG04), 24 SPECIAL reads, 40 × 10 writes; FO3 2
+(CG01 SPECIAL book, Vault101Exit), 13 reads, 13 writes.
+
+### <a id="icon-sets"></a>Icon sets: every set has every icon (decided 2026-12-08)
+
+The sheet's tooltips show an icon for each of the 8 attributes, the 18 Skyrim
+skills and the 4 custom skills (Guns, Explosives, Science, Unarmored), and the
+level-up shows a coin: 31 per set. Every icon set carries all 31. Today the
+custom-skill tooltip shows no icon in any set (`StatTip::FillCustomSkill` sets
+none). A picture no source game has is made in that game's style.
+
+**Missing from the source data** (checked against the installed archives):
+Morrowind lacks Pickpocket (Sneak's is reused), Guns, Explosives and Science;
+Oblivion lacks Pickpocket, Enchanting (Mysticism stood in), Unarmored, Guns,
+Explosives and Science. Trial drawings of all ten were approved; they are
+generated from the installed games' art (Morrowind's stone grounds rebuilt from
+its own icons, Oblivion's painted edge and motifs) with glyphs traced from
+reference pictures, so they contain Bethesda art and cannot be committed as
+files: how they ship is open.
+
+**Fallout set** (chosen by the user; every picture is in both Fallout 3's
+`Fallout - Textures.bsa` and New Vegas's `Fallout - Textures2.bsa`, under
+`textures\interface\icons\`): Fallout has art for its own stats only, so the
+rest are Vault Boy pictures from perks, weapons, apparel and items.
+
+| Icon | Picture |
+|---|---|
+| Strength, Intelligence, Agility, Endurance, Luck | `pipboyimages\s.p.e.c.i.a.l\special_<name>` |
+| Personality | `special_charisma` |
+| Willpower | `pipboyimages\perks\perk_intense training` |
+| Speed | `pipboyimages\derived statistics\actions_points` |
+| One-Handed | `stats\skills_melee_weapons` |
+| Two-Handed | `pipboyimages\weapons\weapons_sledge_hammer` |
+| Archery | `pipboyimages\weapons\weapons_dart_gun` |
+| Block | `pipboyimages\perks\perk_paralyzing palm` |
+| Smithing | `stats\skills_repair` |
+| Heavy Armor | `pipboyimages\apparel\power_armor` |
+| Light Armor | `pipboyimages\apparel\appearal_leather_armor` |
+| Sneak, Lockpicking, Speech, Restoration | `stats\skills_sneak`, `skills_lockpick`, `skills_speech`, `skills_medicine` |
+| Pickpocket | `pipboyimages\perks\perk_thief` |
+| Alchemy | `pipboyimages\perks\perk_chemist` |
+| Alteration | `pipboyimages\perks\perk_ms03_mutation` |
+| Conjuration | `pipboyimages\perks\perk_animal friend` |
+| Destruction | `pipboyimages\perks\perk_pyromaniac` |
+| Illusion | `pipboyimages\weapons\weapons_mesmatron` |
+| Enchanting | `pipboyimages\weapons\weapons_shishkebab` |
+| Guns, Explosives, Science | `stats\skills_small_guns`, `skills_explosives`, `skills_science` |
+| Unarmored | `pipboyimages\apparel\vault_suit` |
+| Coin | `pipboyimages\items\items_nuka_cola_cap` |
 
 ---
 

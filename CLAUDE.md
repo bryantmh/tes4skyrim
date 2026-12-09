@@ -2,20 +2,6 @@
 
 Convert TES4 (Oblivion) master/plugin files to TES5 (Skyrim) format.
 
-| Stage | Package | Responsibility |
-|---|---|---|
-| Export | `tes4_export` | Reads TES4 binary, dumps every record to KEY=VALUE text. **Pure dump — no transformations.** |
-| Import | `tes5_import` | Reads the text, writes a binary TES5 ESM/ESP. **All TES4→TES5 transformations live here.** |
-| Assets | `asset_convert` | Meshes, textures, SpeedTree, collision, sound, LOD, BSA packing |
-| Scripts | `script_convert` | TES4 script → Papyrus |
-
-`convert.py` orchestrates all stages. Quick start:
-
-```bash
-python convert.py -f Oblivion.esm      # full pipeline for one file
-python -m pytest tests/test_import.py -v
-```
-
 See [docs/reference/pipeline.md](docs/reference/pipeline.md) for all commands,
 caching, skipped record types, the export text format, and the directory layout.
 
@@ -35,13 +21,11 @@ These protect things that are hard or impossible to get back.
   gitignored so nothing restores them. Order: `os.rmdir()` each link, verify each
   target still has its files, then remove. `is_junction()` misses them — track
   links as you create them.
-- 🛑 **Never overwrite an artifact to set up an A/B or comparison.** Work on
+- **Never overwrite an artifact to set up an A/B or comparison.** Work on
   scratchpad copies and point the tool at them — regenerating wastes the user's
   time and destroys the baseline. Copy the whole `.esm`, not hashes.
-- 🛑 <a id="formid-drift"></a>**Never ship FormID drift without asking first.**
-  Moving even one existing id breaks the user's saves. Measure the count, stop, and
-  ask. FormIDs are hashed, not counted — `derive_formid(site, key)` — so allocation
-  order is irrelevant and generators can go anywhere, but:
+- <a id="formid-drift"></a>**Avoid FormID drift**
+  Moving existing ids break the user's saves.
   - `key` must be **authored** data (source FormID, EditorID, TES4 model path),
     never a value we compute.
   - Changing the hash input, region, or `FORMID_SCHEME_VERSION` renumbers
@@ -74,7 +58,7 @@ These protect things that are hard or impossible to get back.
 
 ## Working with the user
 
-- 🛑 **After a compaction or resume, `.claude/hooks/worklog_gate.py` blocks every
+- **After a compaction or resume, `.claude/hooks/worklog_gate.py` blocks every
   tool until the whole run worklog that session was using has been Read** (it tracks the lines covered):
   [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) for Morrowind-format runs,
   [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) for TES4 runs,
@@ -84,72 +68,35 @@ These protect things that are hard or impossible to get back.
   past that), yourself, never with subagents: one ledger line per run, ~10 lines per
   quest entry (status, proven cause, fix, failed attempts); move superseded detail
   to the next `docs/audits/<worklog>_archive_<n>.md`, never delete it.
-
 - Spawn subagents only when it clearly saves cost: focused or repetitive work a
   smaller model can do from a complete prompt. Rarely more than 3. Haiku for
   mechanical work (search, reading files, simple bulk edits), Sonnet for anything
   needing judgment; always medium effort, never inheriting the parent model.
-
-- 🛑 **A question asked mid-task: answer it directly, then end the turn.**
 - **"Diagnose" means report the cause and proposed fix, then wait.** Propose
   unapproved design changes first; test-harness steps need no approval.
-- **Otherwise finish the whole task without stopping** — no option menus, "go
-  ahead?" or interim reports; never revert your own work unprompted.
-- The prompt is complete as written. A design question asked twice: stop and let
-  the user choose. An approved plan is a contract. "I need X anyway" = do X too.
-  An obvious gameplay bug found while testing gets fixed, not listed.
-- Read a file the user names before writing it.
-- **A fact the user states is ground truth — don't search to confirm it.** Search
-  only for what they didn't tell you. If the code later contradicts it, say so in
-  the final report.
-- **A mechanism the user names is the lead — build it to completion.** Never swap
-  in a cheaper substitute, and never drop it because it is "invasive" or "needs new
-  records". Cost is never a reason, only correctness. If it truly cannot work,
-  prove it with a measurement and say so.
-- Build the implementation idea the user describes, not your own preconception
-  of it. NEVER silently swap an approved design for your own
+- **A mechanism the user names is the lead — build it to completion, as they
+  describe it.** Never swap in a cheaper substitute or your own design; cost is
+  never a reason, only correctness. If it truly cannot work, prove it with a
+  measurement and say so. State any reservations up front.
 - **Do the task asked, at the size asked.** Size the work by the request, never by
   what you don't know: a UI change is a UI change, not an investigation of the
-  subsystem behind it. Feeling a task is too big is the signal you've inflated it.
-- If the user gives multiple constraints for a bug, the fix must satisfy all of
-  them. Work in the order the prompt presents.
-- Measure the invariant the user asked for, not a proxy for it.
-- **Trust the user's in-game results.** Never question whether they tested
-  something or rebut a result with file timestamps. Reading Papyrus logs to
-  diagnose is encouraged; using them to dispute the user's report is not. A crash
-  they call yours is yours: diff your artifact against the last good one.
-- **A user report is about their build, not yours.** Diagnose from the log they
-  gave plus the source (`tes_runtime/`, `tes5_import/`, `external/`) — "absent
-  from my `export/`/`output/`" says nothing about their bug.
-- **Never ask the user to leave the game running, reproduce a bug, or replay
-  something.** Their game time is the [last resort](#attach-to-the-live-game). If
-  they offer the game with the bug already onscreen, use it right away.
-- **Report honestly.** Say what is untested or skipped and why. Never describe an
-  unverified change as working.
-- **Reply in plain, ordinary words** — "I keep my own list", not "the queue is
-  DLL-owned state". American spelling ("color", "center"). Say whitelist and
-  blacklist, not allowlist/blocklist. Reports stand alone (goal, status, changes,
-  open items); every image must actually open for the user: a markdown link
+  subsystem behind it. Do not inflate the given task.
+- No newspeak. For example whitelist and blacklist and not allowlist or blocklist.   We are American. Always spell words correctly, for example "center" and not centre. Use proper grammar. "They" is not a singular pronoun.
+- Every image must actually open for the user: a markdown link
   with a workspace-relative path to a file INSIDE the repo (copy scratchpad or
   instance images into `temp/<task>/` first; AppData or absolute paths do not
-  open), or send the file itself. Use proper grammar. "They" is not a singular pronoun.
+  open), or send the file itself. 
 - Other sessions' transcripts are files on disk — you can read them.
+- 🛑 **Proof is required!** It is NEVER optional. Before stating that you have fixed a bug, you MUST be able to prove to the user that that is the case. In most cases with a before/after screenshot ingame.
 
 ## Approaching a bug
 
-- **Fix one bug at a time**, edits included, before moving on. A second bug found
-  while fixing gets fixed too.
 - **All fixes must be generic.** Oblivion and Nehrim are only test files — we
   never know what plugin this runs on. Never patch for a single record or file.
   Never scope a fix to one game.
 - **The goal is complete conversion.** Don't strip something out because
   converting it is complicated, and never fix a crash by deleting data.
-- Find a quest, NPC or package the user names by reading `export/`, never from
-  memory of the game.
 - **Never guess a value**; copy it verbatim from source or say it's unavailable.
-- Never classify by filename; never touch or blame `unknown_*` NIF/Havok fields.
-- Never store state on a vanilla actor value. A ported mechanic keeps Skyrim's own
-  notices and UI.
 - Ask before adding a runtime-DLL requirement to a feature. The exception is a
   Morrowind or Fallout feature Skyrim has no native support for (Morrowind's
   dialogue, Fallout's guns); it never covers an Oblivion feature. All of it is
@@ -165,21 +112,12 @@ These protect things that are hard or impossible to get back.
   `pre_ae_ids.txt`, and `--write` the table
   ([pre-AE tables](docs/reference/address_library_formats.md#pre-ae-tables)).
   An id no anchor proves goes in `HAND_PROVEN` with its disassembly proof.
-- If you don't see the described problem, the test data is not stale — there is
-  always a real problem to find.
 - **Look for the authored indicator.** Everything in the original plugin works for
-  a reason; needing a heuristic usually means the approach is wrong.
-- **Census vanilla before calling something wrong.** If Skyrim.esm or the DLCs do
-  the same thing at scale, it is legal — several docs record "verified
-  vanilla-legal, don't fix this". Conversely, "all 3,740 vanilla records write 0
-  here" is the strongest evidence for what to write.
+  a reason; resorting to a heuristic means the approach is wrong.
 - **Prefer the engine's own mechanism over a Papyrus approximation** (force greet
   is a package; `SetAlert` is native, not `DrawWeapon()`). The wikis
   under-document both games, so check for a real equivalent before declaring one
   absent.
-- **A symptom's cause is often several layers away.** Frozen NPCs have traced to
-  navmesh, condition params, package data, and behavior graphs in turn. A
-  plausible story is not a diagnosis — confirm the mechanism before fixing.
 - <a id="master-blindness"></a>**If the plugin has masters, suspect master-export
   blindness first.** Morrowind_ob and the ESPs depend on Oblivion.esm (Nehrim and
   Oblivion are standalone). The recurring defect: an import phase indexes only
@@ -189,16 +127,13 @@ These protect things that are hard or impossible to get back.
 - **Morrowind has two modes, and both must be tested:** authored masters
   (Morrowind, Tribunal, Bloodmoon), and Morroblivion (Morrowind_ob.esm plus the
   Morroblivion-Morrowind compat patch). The full OpenMW source is in `references/`.
-  - 🛑 **Morrowind.esm is always exported in authored mode, never Morroblivion
+  - **Morrowind.esm is always exported in authored mode, never Morroblivion
     mode.** An export whose `_HEADER.txt` lists `Morrowind_ob.esm` or the compat
     patch as masters is wrong — flag it; it is not the user's setup.
   - Tamriel_Data and TR_Mainland are built in hybrid mode (the configured
     default; never pass `--morrowind-source` on a user build), whose masters
     include Tribunal.esm and Bloodmoon.esm and their Hybrid .esp files. Test
     runs keep the old `morroblivion` mode.
-
-### When an idea isn't working
-
 - **Two failed attempts on one theory means the theory is probably wrong.** Don't
   re-apply a variant without new evidence. Go back to the sources below, find a
   different mechanism, and say plainly that the earlier explanation was wrong.
@@ -206,33 +141,18 @@ These protect things that are hard or impossible to get back.
   wrong** — it will not reach the goal with more iteration. Drop it and find
   another one.
 - **While iterating on a repeated in-game failure, write no tests or docs** until
-  the fix is confirmed in game. Each round trip costs them a full
-  build-and-play cycle, and tests written against an unconfirmed theory encode the
-  wrong theory. Confirmed means the user's game OR your own before/after pass on
-  the headless test instance; either way, add the regression test and the doc
-  note at once, without waiting for the user.
-  Don't then delete prose written for a wrong theory; do revert regressing code.
-- A theory must predict what the user saw; a census deviation is not a diagnosis.
-- Never trade working behavior for an unproven fix of a lesser defect.
-- Settle it offline before asking the user for an in-game test; at most one
-  instrumented run per bug.
+  the fix is confirmed in game. Tests written against an unconfirmed theory are just a waste of tokens. It's okay to wait and do nothing while waiting for the result.
+- Never blame a mesh bug on LE-vs-SSE mesh format differences
+- 🛑 **Reproduce an in-game bug on the headless test instance, rerun after the
+  fix, and show before/after screenshots as links.** Untested = say so. Load
+  the `test-instances` skill first and use its tools (`questtest --fast` with a
+  `.tes4test`/`.mwtest` case, `shot`). Check out an instance first
+  (`test_instance checkout`) and check it back in when done.
+- Verify the blast radius of your fix and ensure it doesn't cause regressions in another area
+- **The user's live game:** probe at once when offered; for steps they must do,
+  end the turn and start on their "go". Never freeze it (no cdb sampling, `help`
+  or FormID scans, `GetGraphVariable*`, hot-function hooks) or steal focus.
 
-### <a id="regression-read-the-commits"></a>Regressions: read the commits
-
-"This used to work" means the cause is on a `+` line in a recent diff.
-
-```bash
-git log --oneline --since=3.days                 # candidates
-git show <sha> -- script_convert/ tes5_import/   # read the + lines
-```
-
-Read every candidate diff before rebuilding at an old commit, writing a probe, or
-re-examining the same record. "Nothing changed in this window" means the tool is
-broken, not that nothing changed. Generated `.psc`/`.pex` are artifacts too:
-`--import-only` does not regenerate scripts, so a behavioral regression means
-reading `script_convert/` diffs and running `--scripts-only`. Still unfound:
-`git log -S'<symbol>'`, then byte-diff one asset built in a detached worktree at
-`<sha>^`. Changing a call's emitted shape: grep post-pass regexes for the old one.
 
 ## <a id="verifying-your-work"></a>Verifying your work
 
@@ -247,7 +167,7 @@ comes from what actually solved 46 recent bugs
    solved more bugs than any other source.
 2. **The user's logs and words.** Papyrus, crash and runtime logs from their run,
    and what they saw; their observations cracked as many bugs as disassembly.
-   For "this used to work", [read the commits](#regression-read-the-commits).
+   For "this used to work", read the recent commits' diffs first.
 3. **Code that has already done the work.**
    - `references/skse64-master`: engine class layouts and addresses.
    - `references/openmw`: how Morrowind behaves.
@@ -300,19 +220,6 @@ comes from what actually solved 46 recent bugs
    running build; recipe: [REFR angle hang](docs/commentary/tes5_import_world.md#refr-angle-normalize-hang). Added logging
    costs the user a full build-and-play cycle, so do it rarely and thoroughly.
 
-- Never blame a bug on LE-vs-SSE mesh format differences — verify engine theories
-  externally first.
-- **A clean audit is not an alibi.** If every check passes and the symptom is
-  real, suspect a value the engine chokes on, not a structure it rejects.
-- 🛑 **Reproduce an in-game bug on the headless test instance, rerun after the
-  fix, and show before/after screenshots as links.** Untested = say so. Load
-  the `test-instances` skill first and use its tools (`questtest --fast` with a
-  `.tes4test`/`.mwtest` case, `shot`). Check out an instance first
-  (`test_instance checkout`) and check it back in when done.
-- Verify every case a change touches, not one; never fit a constant to one cell.
-- **The user's live game:** probe at once when offered; for steps they must do,
-  end the turn and start on their "go". Never freeze it (no cdb sampling, `help`
-  or FormID scans, `GetGraphVariable*`, hot-function hooks) or steal focus.
 
 ## Testing and building
 
@@ -322,10 +229,15 @@ comes from what actually solved 46 recent bugs
   too); never set a long
   timeout. Narrow the scope instead: one cell, 2–3 NIFs, one record type (most
   tools take `--cell` / `--max N` / `--workers`). If something can't be scoped
-  down, say so. Test scripts print as they go and write each result as computed;
-  on timeout, use what was written — never re-run the same sweep smaller. This
-  limit does not apply to real pipeline runs.
-- 🛑 **Never start a test run or long background job without a fallback timer**
+  down, say so. This limit does not apply to real pipeline runs.
+- 🛑 <a id="save-as-you-go"></a>**Save as you go; after a timeout run ONLY the
+  remainder.** Broken repeatedly. Before EVERY run, not just the first: each
+  item's full result hits disk the moment it is computed, a rerun skips saved
+  items, and the answer is read from the saved files. Expensive shared setup is
+  saved once and reloaded, never rebuilt per attempt. pytest counts: one file per
+  command or results to a file, and after a timeout rerun only the files with no
+  result. Never rerun finished work, never rerun the same sweep smaller. If you didn't follow these instructions and you lost work after the 120 second timeout, TOO BAD, DO NOT RERUN THE SAME COMMAND and doubly waste my time
+- **Never start a test run or long background job without a fallback timer**
   (a Monitor or wakeup at ~2x its expected time, plus `--stop-on-fail` for case
   runs) that checks progress and stops a stalled run. Never sit waiting on one.
   How: the **test-instances** skill.
@@ -361,7 +273,7 @@ comes from what actually solved 46 recent bugs
   | sound conversion | `--sounds-only` |
   | LOD | `tools/release/create_lod.py --worldspaces <EDID>` |
 
-  🛑 <a id="static-scripts-rebuild-all"></a>**A change to
+  <a id="static-scripts-rebuild-all"></a>**A change to
   `script_convert/static_scripts/` rebuilds `--scripts-only` for EVERY
   masterless plugin with an `output/` folder (Oblivion.esm, Nehrim.esm,
   FalloutNV.esm)**
@@ -374,12 +286,12 @@ comes from what actually solved 46 recent bugs
 - <a id="blast-radius"></a>**After the build, measure the change's blast radius
   and read it for regressions before reporting.** Count every site the change
   touches in at least the file you are working on (or its master if examples are few) and read each one that now behaves differently. A fix that is right for the bug's script is often wrong elsewhere. Report the counts and any regression, and fix it.
-- 🛑 **`-f` takes the plugin's filename, never the mod or folder name:**
+- **`-f` takes the plugin's filename, never the mod or folder name:**
   `-f TR_Mainland.esm`, not `-f "Tamriel Rebuilt 25.08.12"`. A wrong name
   builds a phantom plugin whose sidecar breaks the real one in game
   ([pipeline.md](docs/reference/pipeline.md#-f-takes-the-plugin)).
   `--list-mods` shows each mod's plugins.
-- 🛑 **Fallout 3 builds always pass
+- **Fallout 3 builds always pass
   `--data-dir "C:/Program Files (x86)/Steam/steamapps/common/Fallout 3 goty/Data"`.**
   The configured Data folder is New Vegas (TTW), whose own `Fallout3.esm` builds into
   `Fallout3.esm (Fallout New Vegas)/` instead
@@ -438,9 +350,8 @@ comes from what actually solved 46 recent bugs
   needed. Judge speed by a cold build: end users convert any mod, with no cache.
 - FO3/FNV-specific code goes in its own `<stage>_<game>.py` beside the stage
   (e.g. `tes4_export/export_falloutnv.py`); the main file stays a call site.
-- Keep files under ~1200 lines; split by responsibility when one grows.
 - <a id="tools-first"></a>**Check `tools/` before building anything bespoke.**
-  ~147 tools exist — catalogue in
+  The catalogue is
   [docs/reference/python_tools.md](docs/reference/python_tools.md). Folders:
   `generators` (code imports their output — never delete blind), `release`,
   `validate`, `audit`, `live`, `disasm`, `nif`, `creature`, `dialog`, `script`,
@@ -474,7 +385,7 @@ comes from what actually solved 46 recent bugs
 - Loose assets in a shared Data folder belong to the masterless plugin only — gate
   on `_is_masterless`, or every expansion re-copies and re-transcodes its master's
   tree.
-- 🛑 **Never limit workers** (`cpu_count() - 1`); on WinError 1450/ENOMEM, wait
+- **Never limit workers** (`cpu_count() - 1`); on WinError 1450/ENOMEM, wait
   and retry alone at full count. Never put a pool over the ~2.1 GB export index
   (each worker copies it): run single-process or use the project's runners.
 - Probe scripts with a pool need a `__main__` guard; probe subprocesses pass
@@ -531,14 +442,6 @@ refactoring.
   regex or doc text through `cat <<'EOF'` / `python - <<'EOF'` — use the Write
   tool, and build paths with `chr(92)` or forward slashes.
 
-### Scripts
-
-When restructuring `script_convert/` (new modules, moving logic between layers),
-run the decision procedure in
-[script_convert_architecture.md](docs/reference/script_convert_architecture.md) §3
-and score it with `python tools/script/arch_fitness.py --fail-on-regression`. For
-ordinary fixes the edit gate is enough.
-
 ## Assets and references
 
 - **`references/` is for comparison only — the pipeline must never resolve
@@ -574,8 +477,7 @@ ordinary fixes the edit gate is enough.
   `ImperialDungeon*` and Nehrim `SchattenrufMine*`, nothing else (Morrowind has
   none). Check them on every change (`tools/navmesh/navmesh_ab.py build` +
   `protected`); one differs → stop and ask.
-- 🛑 **Pinned cells are a separate by-name check, not protected cells.** Never edit
-  the user's pins. Your own pins must be clean (no overlaps, holes, slivers),
+- 🛑 **Pinned cells are a separate by-name check, not protected cells.** Your own pins must be clean (no overlaps, holes, slivers),
   proven by the walk, and shipped via `tools.cellview.bake.mesh_to_esm`, never a
   reimport.
 - **Be mindful of whole-plugin navmesh rebuilds:** run one when the work needs
@@ -621,8 +523,7 @@ Rationale and contracts:
 ## Documentation
 
 - **Findings go in `docs/`, not just memory** — memory is per-machine; a doc is
-  the only copy another computer sees. Record new learnings once confirmed (see
-  [When an idea isn't working](#when-an-idea-isnt-working) for in-game fixes).
+  the only copy another computer sees. Record new learnings once confirmed.
 - **Before writing a memory, search memory for the topic** and strengthen the
   existing file instead of adding a copy.
 - Keep this file short: each rule in one place, with at most a one-clause reason.

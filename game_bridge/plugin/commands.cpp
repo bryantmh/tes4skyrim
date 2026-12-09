@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "addresses.h"
+#include "frame_capture.h"
 #include "game.h"
 #include "generic_hook.h"
 #include "json.h"
@@ -861,6 +862,17 @@ Json CmdWaitReady(const Json& args) {
     return Ok(std::move(r));
 }
 
+// Saves the game's next frame (its own back buffer) as a BMP at args.path.
+Json CmdFrame(const Json& args) {
+    const std::string path = args["path"].asString();
+    if (path.empty()) return Err("E_ARGS", "frame needs a path");
+    std::string error;
+    if (!CaptureFrame(path, 5000, &error)) return Err("E_FRAME", error);
+    Json r = Json::Object();
+    r.set("path", Json(path));
+    return Ok(r);
+}
+
 Json CmdStatus(const Json&) {
     if (!IsGameLoaded()) {
         Json r = Json::Object();
@@ -929,6 +941,7 @@ std::string HandleRequest(const std::string& line) {
     else if (cmd == "cleanup")      resp = CmdCleanup(args);
     else if (cmd == "moveref")      resp = CmdMoveRef(args);
     else if (cmd == "wait_ready")   resp = CmdWaitReady(args);
+    else if (cmd == "frame")        resp = CmdFrame(args);
     // Distinct from E_UNSUPPORTED (a command this runtime cannot resolve):
     // this plugin build simply does not have the command, so a newer client can
     // fall back to a console-based path instead of reporting a hard failure.

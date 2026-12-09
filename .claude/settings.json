@@ -4,6 +4,7 @@
       "Bash(python tools/validate/safe_run.py:*)"
     ]
   },
+  "autoContinueAtUsageLimit" : true,
   "hooks": {
     "SessionStart": [
       {

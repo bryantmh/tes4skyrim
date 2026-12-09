@@ -146,7 +146,7 @@ class HybridModels:
         self.items = _items(export_root, exports)
         self.owners = list(reversed(patch_masters(export_root, exports)))
         self.roots = owner_roots(export_root, exports)
-        self.named, self.split_items, self.creature_dirs = set(), [], {}
+        self.named, self.split_items, self.creature_dirs, self.shifts = set(), [], {}, None
         self._furniture, self._halves, self._vanilla, self._split_dir = {}, {}, None, None
 
     def mesh_roots(self) -> list:
@@ -415,7 +415,7 @@ def apply_hybrid(out: dict, records, ctx, plugin: str, source_path: str, masters
     hybrid = HybridModels(root, exports, source_path, plugin)
     try:
         master_meshes = [assets_for(path) / 'meshes' for _name, path in masters]
-        ctx.origin_shifts = origin_shifts(hybrid, master_meshes)
+        ctx.origin_shifts = hybrid.shifts = origin_shifts(hybrid, master_meshes)
         counts = remap_models(out, records, ctx, hybrid) + swap_creatures(out, records, ctx, hybrid)
         corrected = correct_placements(out, [path for _name, path in masters], hybrid)
         ground = MorroblivionGround(root, exports)
@@ -519,18 +519,24 @@ def kept_lods(hybrid: HybridModels) -> dict:
     """{plugin meshes rel: (owner, Morroblivion meshes rel)}: the paired LOD of each vanilla mesh the plugin keeps.
 
     Only a mesh the plugin ships as vanilla's file, unswapped and with no LOD
-    of its own, takes one; its references keep the vanilla placement.
+    of its own, takes one; its references keep the vanilla placement, so a
+    pair on another origin (`hybrid.shifts`) keeps its generated LOD.
     See: docs/commentary/tes4_export_morrowind.md#hybrid-lod-meshes
     """
     out = {}
     for rel in sorted(hybrid.models.owners):
         model = archive_path(hybrid.models.replacement(rel, hybrid.index))
         lod = lod_of(hybrid, model) if model else None
-        if lod and _keeps_vanilla(hybrid, rel):
+        if lod and _keeps_vanilla(hybrid, rel) and not _shifted(hybrid, rel, model):
             dest = rel[:-4] + lod[0][len(model) - 4:]
             if not find_under([hybrid.dest / 'meshes'], dest):
                 out[dest] = (lod[1][0], lod[0])
     return out
+
+
+def _shifted(hybrid: HybridModels, rel: str, model: str) -> bool:
+    """Whether Morroblivion's `model` sits on another origin than vanilla `rel`, so its LOD would draw offset."""
+    return bool(hybrid.shifts and hybrid.shifts.shift_for(rel, model))
 
 
 def _keeps_vanilla(hybrid: HybridModels, rel: str) -> bool:

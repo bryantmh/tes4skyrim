@@ -25,7 +25,7 @@ import argparse
 import struct
 import time
 
-from tools.live import test_instance
+from tools.live import runtime_input, test_instance
 from tools.live.game_bridge import Bridge, BridgeError
 
 PLAYER_CONTROLS_ID = 400864
@@ -72,7 +72,7 @@ class Button:
         self.event = bridge.alloc(0x40)
         name = bridge.alloc(16)
         bridge.writemem(name, bytes(16))
-        bridge.call(id=test_instance.FIXED_STRING_CTOR_ID, args_=[name, bridge.put_string(USER_EVENT)])
+        bridge.call(id=runtime_input.FIXED_STRING_CTOR_ID, args_=[name, bridge.put_string(USER_EVENT)])
         bridge.writemem(self.event, struct.pack('<QIIQQI4xff', base + BUTTON_EVENT_VTABLE_RVA, DEVICE_MOUSE, 0, 0,
                                                 read_u64(bridge, name), LEFT_MOUSE, 0.0, 0.0))
 

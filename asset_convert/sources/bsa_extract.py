@@ -28,6 +28,10 @@ from asset_convert.sources.bsa_extract_morrowind_sounds import (
     extract_loose_audio)
 from core.worker_budget import worker_count
 
+# ---------------------------------------------------------------------------
+# Which archives a plugin claims
+# ---------------------------------------------------------------------------
+
 
 #: Extra archive bases per stem, in probe order. See: docs/commentary/asset_convert_mod_ingest.md#update-bsa
 _EXTRA_BSA_BASES = {
@@ -85,6 +89,7 @@ def get_bsa_files(data_path, source_file):
             f"{base} - Main.bsa",  # Fallout 3 DLC (Anchorage - Main.bsa)
             f"{base} - Meshes.bsa",
             f"{base} - Meshes2.bsa",
+            f"{base} - Distant Objects.bsa",
             f"{base} - Textures - Compressed.bsa",
             f"{base} - Textures.bsa",
             f"{base} - Textures1.bsa",  # Nehrim splits textures across two BSAs
@@ -246,6 +251,56 @@ def read_bsa_directory(fh):
         for (folder, size, offset), name in zip(records, names)]
 
 
+class BsaHashIndex:
+    """An open TES4/FO3/Skyrim BSA's directory, found by the engine's name hashes: only the folder table is read
+    up front, and a folder's file records are unpacked the first time a file in it is asked for.
+
+    `version`, `flags`, `folders` (`{folder hash: (records at, first file ordinal, file count)}`) and `names`
+    (`(offset, length)` of the file-name block, for `bsa_names`).
+    See: docs/commentary/asset_convert_bsa.md#bsa-name-hash
+    """
+
+    def __init__(self, fh):
+        """Read the header, the folder table and the raw file-record block of `fh`."""
+        head = fh.read(36)
+        if head[:4] != b'BSA\x00':
+            raise ValueError(f'Not a BSA file: {fh.name}')
+        self.version, dir_offset, self.flags, folder_count, file_count, _, names_len, _ = \
+            struct.unpack_from('<8I', head, 4)
+        fh.seek(dir_offset)
+        record_size = 24 if self.version >= 105 else 16
+        table = fh.read(record_size * folder_count)
+        self.block = fh.read(file_count * 16 + folder_count * 256)
+        self.folders, self.loaded, at, ordinal = {}, {}, 0, 0
+        for i in range(folder_count):
+            folder_hash, count = struct.unpack_from('<QI', table, i * record_size)
+            at += 1 + self.block[at]
+            self.folders[folder_hash] = (at, ordinal, count)
+            at += 16 * count
+            ordinal += count
+        self.names = (dir_offset + record_size * folder_count + at, names_len)
+
+    def file(self, folder_hash: int, file_hash: int):
+        """`(size, offset, compressed, ordinal)` of one file, or None."""
+        records = self.loaded.get(folder_hash)
+        if records is None:
+            hit = self.folders.get(folder_hash)
+            if hit is None:
+                return None
+            at, ordinal, count = hit
+            default = bool(self.flags & _ARCH_COMPRESS)
+            records = {h: (size & ~_FILE_COMPRESS, offset, default ^ bool(size & _FILE_COMPRESS), ordinal + j)
+                       for j, (h, size, offset) in enumerate(struct.iter_unpack('<QII', self.block[at:at + 16 * count]))}
+            self.loaded[folder_hash] = records
+        return records.get(file_hash)
+
+
+def bsa_names(fh, names: tuple) -> list:
+    """Every file name of an open BSA, in ordinal order, from its name block `(offset, length)`."""
+    fh.seek(names[0])
+    return fh.read(names[1]).decode('latin-1').split('\x00')
+
+
 def read_bsa_folders(fh) -> list:
     """The folder names of an open TES4/FO3/Skyrim LE/SE BSA, skipping every file record and name.
 
@@ -329,21 +384,29 @@ def iter_bsa(bsa_path, wanted=None):
     """
     with open(bsa_path, 'rb') as fh:
         version, flags, entries = read_bsa_directory(fh)
-        embedded = version >= 104 and flags & _ARCH_EMBED_NAME
-        decompress = lz4.frame.decompress if version >= 105 else zlib.decompress
         for path, size, offset, compressed in entries:
             if wanted is not None and path.lower() not in wanted:
                 continue
-            fh.seek(offset)
-            if embedded:
-                name_len = fh.read(1)[0]
-                fh.seek(name_len, 1)
-                size -= 1 + name_len
-            data = fh.read(size)
-            try:
-                yield path, decompress(data[4:]) if compressed else data
-            except (zlib.error, RuntimeError):
-                continue
+            data = read_bsa_entry(fh, version, flags, (path, size, offset, compressed))
+            if data is not None:
+                yield path, data
+
+
+def read_bsa_entry(fh, version: int, flags: int, entry: tuple):
+    """One directory `entry` (path, size, offset, compressed) of the open archive `fh`, unpacked; None when
+    its payload is corrupt."""
+    _path, size, offset, compressed = entry
+    fh.seek(offset)
+    if version >= 104 and flags & _ARCH_EMBED_NAME:
+        name_len = fh.read(1)[0]
+        fh.seek(name_len, 1)
+        size -= 1 + name_len
+    data = fh.read(size)
+    decompress = lz4.frame.decompress if version >= 105 else zlib.decompress
+    try:
+        return decompress(data[4:]) if compressed else data
+    except (zlib.error, RuntimeError):
+        return None
 
 
 def read_bsa_files(bsa_path, wanted_names):

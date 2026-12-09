@@ -208,14 +208,14 @@ def _short_global(fid: int, edid: str) -> bytes:
     return pack_record('GLOB', fid, 0, subs)
 
 
-def create_chargen_menu_records(writer: PluginWriter, plan: dict) -> dict:
+def create_chargen_menu_records(writer: PluginWriter, plan: dict, request: bool = False) -> dict:
     """MESG pages for the TES4 chargen menus (ShowBirthsignMenu/ShowClassMenu),
-    their choice globals, and this plugin's own request global.
+    their choice globals, and this plugin's own request global (also with
+    `request`: a FO3/FNV attribute screen).
 
-    Allocates FIXED ids from a reserved window, not derive_formid(): the pages
-    are a contiguous, order-significant block.  A page or global a master
-    already defines keeps the master's FormID, and is not written again for a
-    menu built only from the masters' records (`own` false).
+    The pages and choice globals take FIXED ids from a reserved window: they are
+    a contiguous, order-significant block. A master's page or global keeps its
+    FormID, and is not rewritten for a menu of only the masters' records.
 
     See: docs/commentary/tes5_import_dialogue.md#synthesized-menus-factions-and-formlists
     """
@@ -239,7 +239,7 @@ def create_chargen_menu_records(writer: PluginWriter, plan: dict) -> dict:
         name_to_fid[gname] = adopted or writer.chargen_fid_base + slot
         if not adopted or menu.get('own', True):
             writer.add_record('GLOB', _short_global(name_to_fid[gname], gname))
-    if plan:
+    if plan or request:
         fid = writer.derive_formid('GLOB', CHARGEN_REQUEST_GLOBAL)
         writer.add_record('GLOB', _short_global(fid, CHARGEN_REQUEST_GLOBAL))
         name_to_fid[CHARGEN_REQUEST_GLOBAL] = fid

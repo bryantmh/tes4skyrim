@@ -531,8 +531,9 @@ def run_export(file_name: str, source: str, export_dir: str,
               'Settings > Morrowind source > Vanilla.')
         return False
     if mode == SOURCE_HYBRID and not morroblivion_exports(export_dir):
-        print(f'[{file_name}] ERROR: hybrid mode takes its meshes from Morroblivion; '
-              'convert Morrowind_ob.esm first (python convert.py -f Morrowind_ob.esm).')
+        print(f'[{file_name}] ERROR: hybrid mode takes its meshes from Morroblivion; export '
+              'Morrowind_ob.esm first (python convert.py -f Morrowind_ob.esm --export-only --extract-only), '
+              'or choose Hybrid in the Morrowind settings, which does it for you.')
         return False
     masters, missing = converted_master_dirs(export_dir, file_name, source, mode)
     if missing:

@@ -11,14 +11,17 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from asset_convert.ui import morrowind_font as mwfont
-from asset_convert.ui.menu_art import (ICONS_MORROWIND, ICONS_OBLIVION, STYLE_MORROWIND,
+from asset_convert.ui.menu_art import (ICONS_FALLOUT, ICONS_MORROWIND, ICONS_OBLIVION, STYLE_MORROWIND,
                                        STYLE_SKYRIM, NoIcons, art_sources, resolve)
 from asset_convert.ui import menu_art
 from asset_convert.ui.skyrim_menu_art import SkyrimArt
+from asset_convert.ui.menu_art_fallout import FalloutArt
+from asset_convert.ui.oblivion_menu_art import OblivionArt
 from asset_convert.ui.morrowind_menu_art import (BORDER, BOX_BORDER,
-                                                 HEAD_HEIGHT, MorrowindArt,
+                                                 HEAD_HEIGHT, MissingArtError, MorrowindArt,
                                                  compose_bar, compose_box,
                                                  compose_button, compose_frame,
                                                  compose_head, compose_stat_bar)
@@ -26,7 +29,7 @@ from tools.generators import gen_morrowind_chargen_swf as chargen_swf
 from tools.generators import gen_morrowind_stats_swf as stats_swf
 from tools.generators import menu_preview
 from tools.generators.gen_morrowind_menu_swf import (
-    SPRITE_MODAL, STYLE_MARKER, dialogue_window, persuasion_window)
+    SPRITE_MODAL, STYLE_MARKERS, dialogue_window, persuasion_window)
 from tools.release import package_runtime_dll as pkg
 
 #: Where the pipeline keeps its exports, and so the source registry.
@@ -277,14 +280,53 @@ def test_both_styles_offer_the_same_parts():
     assert set(MorrowindArt.colors) == set(SkyrimArt.colors)
 
 
-def test_skyrim_style_builds_every_menu_without_an_install():
-    """No game art at all: every movie still builds, marked for the plugin's palette."""
-    art = SkyrimArt(NoIcons())
+@pytest.mark.parametrize('art', [SkyrimArt(NoIcons()), FalloutArt('green', NoIcons()),
+                                 FalloutArt('amber', NoIcons()), FalloutArt('white', NoIcons())],
+                         ids=lambda art: art.style)
+def test_drawn_styles_build_every_menu_without_an_install(art):
+    """No game art at all: every movie still builds in a drawn look, marked for the plugin's palette."""
+    marker = STYLE_MARKERS[art.style].encode()
     for build in (dialogue_window, persuasion_window, stats_swf.stats_window, stats_swf.levelup_dialog,
                   chargen_swf.class_window, chargen_swf.birth_window):
         movie = build(art)
         assert movie.serialize(compress=True)[:3] == b'CWS'
-        assert any(tag.code == 26 and STYLE_MARKER.encode() in tag.data for tag in movie.tags)
+        assert any(tag.code == 26 and marker in tag.data for tag in movie.tags)
+
+
+#: The real Oblivion textures' sizes, for the synthetic stand-ins.
+OB_SIZES = {'shared_paper_no_tabs': (512, 512), 'all_shared_border_horizontal': (1024, 32),
+            'all_shared_border_vertical': (16, 1024), 'shared_border_horizontal_1': (1024, 8),
+            'shared_border_vertical_1': (8, 1024), 'shared_button_long_off': (256, 64),
+            'all_general_scrollbar': (64, 128), 'all_fill_bars': (512, 256)}
+
+
+class _SyntheticOblivion(OblivionArt):
+    """Oblivion's look over made-up textures of the real ones' sizes, so no game art is needed."""
+
+    def _texture(self, name: str, crop=None):
+        """A flat brown texture of `name`'s real size, cropped like the real one."""
+        image = Image.new('RGBA', OB_SIZES[name], (120, 80, 40, 255))
+        return image.crop(crop or image.getbbox())
+
+
+def test_oblivion_builds_every_menu_and_offers_every_part():
+    """Oblivion's look has every member Morrowind's has and builds every movie, marked for its palette.
+
+    See: docs/commentary/morrowind_runtime.md#menu-styles
+    """
+    art = _SyntheticOblivion(None, NoIcons())
+    assert {n for n in dir(MorrowindArt) if n.startswith('compose_')} <= set(dir(art))
+    assert set(art.colors) == set(MorrowindArt.colors)
+    marker = STYLE_MARKERS[art.style].encode()
+    for build in (dialogue_window, persuasion_window, stats_swf.stats_window, stats_swf.levelup_dialog,
+                  chargen_swf.class_window, chargen_swf.birth_window):
+        assert any(tag.code == 26 and marker in tag.data for tag in build(art).tags)
+
+
+def test_oblivion_without_an_install_says_so():
+    """No Oblivion install: the first texture raises MissingArtError naming Oblivion."""
+    with pytest.raises(MissingArtError, match='Oblivion'):
+        OblivionArt(None, NoIcons()).compose_button(80, 24)
 
 
 def _places(movie, name: str) -> bool:
@@ -302,10 +344,10 @@ def test_the_persuasion_modal_is_its_own_movie():
     assert not _places(dialogue_window(art), SPRITE_MODAL)
 
 
-def _with_art(monkeypatch, morrowind: bool, oblivion: bool) -> None:
+def _with_art(monkeypatch, morrowind: bool, oblivion: bool, fallout: bool = False) -> None:
     """Pretend the registered installs hold only the named games' menu art."""
     monkeypatch.setattr(menu_art, 'available', lambda _root: {
-        ICONS_MORROWIND: morrowind, ICONS_OBLIVION: oblivion})
+        ICONS_MORROWIND: morrowind, ICONS_OBLIVION: oblivion, ICONS_FALLOUT: fallout})
 
 
 def test_unset_choices_follow_the_installed_art(monkeypatch):
@@ -317,6 +359,8 @@ def test_unset_choices_follow_the_installed_art(monkeypatch):
     assert resolve(EXPORT_ROOT) == (STYLE_MORROWIND, ICONS_MORROWIND)
     _with_art(monkeypatch, False, True)
     assert resolve(EXPORT_ROOT) == (STYLE_SKYRIM, ICONS_OBLIVION)
+    _with_art(monkeypatch, False, False, True)
+    assert resolve(EXPORT_ROOT) == (STYLE_SKYRIM, ICONS_FALLOUT)
     _with_art(monkeypatch, False, False)
     assert resolve(EXPORT_ROOT) == (STYLE_SKYRIM, None)
 

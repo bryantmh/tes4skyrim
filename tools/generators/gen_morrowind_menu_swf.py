@@ -30,8 +30,9 @@ import functools
 import os
 import struct
 
-from asset_convert.ui import skyrim_menu_art, ttf_glyphs
+from asset_convert.ui import oblivion_menu_art, skyrim_menu_art, ttf_glyphs
 from asset_convert.ui.menu_art import ICON_SETS, STYLES, menu_art
+from asset_convert.ui.menu_art_fallout import FalloutArt
 from asset_convert.ui.morrowind_menu_art import (BOX_BORDER, FONT_COLORS,
                                                  SCROLL_END, SCROLL_TRACK,
                                                  SCROLL_W)
@@ -88,10 +89,16 @@ PANEL_RGBA = (38, 30, 22, 235)
 BORDER_RGBA = (120, 100, 66, 255)
 TEXT_RGB = (220, 208, 180)
 
-#: The empty sprite a Skyrim-style movie carries, which the plugin picks its text colors by.
-STYLE_MARKER = 'SkyrimStyle'
+#: The empty sprite each non-Morrowind look's movies carry, which the plugin picks its text colors by.
+STYLE_MARKERS = {'skyrim': 'SkyrimStyle', 'oblivion': 'OblivionStyle', 'fallout_green': 'FalloutGreenStyle',
+                 'fallout_amber': 'FalloutAmberStyle', 'fallout_white': 'FalloutWhiteStyle'}
 CHAR_STYLE_MARKER = 990
 DEPTH_STYLE_MARKER = 16000
+
+#: The hidden field carrying the movie's own face's advances when it is not MysticCards; the plugin measures with it.
+FONT_METRICS = 'FontMetrics'
+CHAR_FONT_METRICS = 991
+DEPTH_FONT_METRICS = 16001
 
 #: The dialogue window, at `openmw_dialogue_window.layout`'s authored size.
 WINDOW_W = 588
@@ -208,11 +215,15 @@ SPRITE_TOPIC_SCROLL = 'TopicScroll'
 SPRITE_TOPIC_THUMB = 'TopicThumb'
 SPRITE_TOPIC_LINE = 'TopicLine'
 
-#: OpenMW's default UI face, vendored beside its OFL license.
-MW_FONT_PATH = 'external/openmw/files/data/fonts/MysticCards.ttf'
+#: OpenMW's default UI face, vendored beside its OFL license; absolute, so any working folder finds it.
+MW_FONT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                            'external', 'openmw', 'files', 'data', 'fonts', 'MysticCards.ttf')
 
 #: The name the embedded font registers under.
 MW_FONT_NAME = 'MysticCards'
+
+#: Built DefineFont2 tags this run, by face identity: `{id(face): (face, tag)}`.
+_FONT_TAGS = {}
 
 #: OpenMW's `font size = 16` (settings-default.cfg), in pixels and twips.
 FONT_PX = 16
@@ -225,7 +236,7 @@ TEXT_GUTTER = 2
 ALIGN_LEFT, ALIGN_RIGHT, ALIGN_CENTER = 0, 1, 2
 
 #: Where the plugin's copy of the layout is written.
-HEADER_PATH = 'tes_runtime/morrowind/plugin/menu_layout.h'
+HEADER_PATH = 'tes_runtime/legacy/menu_layout.h'
 
 
 def _layout(align: int) -> bytes:
@@ -546,15 +557,30 @@ def _cover(char_id: int, name: str, rect: tuple, depth: int,
 
 
 def style_marker(art) -> list:
-    """The empty `SkyrimStyle` sprite a Skyrim-style movie carries, else nothing.
+    """The empty marker sprite of the movie's look (`SkyrimStyle`, `FalloutGreenStyle`...); nothing for Morrowind's.
 
     See: docs/commentary/morrowind_runtime.md#menu-styles
     """
-    if art.style != skyrim_menu_art.SkyrimArt.style:
+    name = STYLE_MARKERS.get(art.style)
+    if not name:
         return []
     return [define_sprite(CHAR_STYLE_MARKER, []),
-            place_object2(depth=DEPTH_STYLE_MARKER, character_id=CHAR_STYLE_MARKER,
-                          name=STYLE_MARKER)]
+            place_object2(depth=DEPTH_STYLE_MARKER, character_id=CHAR_STYLE_MARKER, name=name)] + font_metrics_field(art)
+
+
+def font_metrics_field(art) -> list:
+    """The hidden `FontMetrics` field when `art`'s look carries its own face, else nothing: `em ascent descent
+    leading|code:advance,...` in FONT_EM units, which the plugin measures text with instead of MysticCards'.
+
+    See: docs/commentary/morrowind_runtime.md#dynamic-text
+    """
+    font = getattr(art, 'font', None)
+    if not font:
+        return []
+    glyphs, ascent, descent, leading = font
+    text = f'{ttf_glyphs.FONT_EM} {ascent} {descent} {leading}|' + ','.join(f'{c}:{a}' for c, a, _g in glyphs)
+    return [define_edit_text(CHAR_FONT_METRICS, -10, -10, 1, 1, '', text, font_id=CHAR_MW_FONT),
+            place_object2(depth=DEPTH_FONT_METRICS, character_id=CHAR_FONT_METRICS, name=FONT_METRICS)]
 
 
 def _sprites(art) -> list:
@@ -588,14 +614,24 @@ def font_metrics() -> tuple:
     return ttf_glyphs.load(MW_FONT_PATH)
 
 
-def embed_font() -> Tag:
-    """The vendored MysticCards face as a real DefineFont2.
+def art_font(art=None) -> tuple:
+    """`(glyphs, ascent, descent, leading)` of the face `art`'s look carries (Fallout's Monofonto), else MysticCards."""
+    return getattr(art, 'font', None) or font_metrics()
+
+
+def embed_font(art=None) -> Tag:
+    """The face of `art`'s look (MysticCards unless the look carries its own) as a real DefineFont2.
 
     See: docs/commentary/morrowind_runtime.md#dynamic-text
     """
-    glyphs, ascent, descent, leading = font_metrics()
-    return define_font2(CHAR_MW_FONT, MW_FONT_NAME, glyphs, ascent, descent,
-                        leading)
+    face = art_font(art)
+    built = _FONT_TAGS.get(id(face))
+    if built is None or built[0] is not face:
+        glyphs, ascent, descent, leading = face
+        built = (face, define_font2(CHAR_MW_FONT, MW_FONT_NAME, glyphs, ascent,
+                                    descent, leading))
+        _FONT_TAGS[id(face)] = built
+    return built[1]
 
 
 def dialogue_window(art) -> Swf:
@@ -607,7 +643,7 @@ def dialogue_window(art) -> Swf:
     """
     window = compose_window(art)
     ox, oy = window_origin()
-    tags = _opening_tags() + [
+    tags = _opening_tags(art) + [
         define_bits_lossless2(CHAR_WINDOW_BMP, WINDOW_W, WINDOW_H,
                               premultiplied_argb(window)),
         define_shape3_bitmap_rects(
@@ -638,13 +674,13 @@ def persuasion_window(art) -> Swf:
 
     See: docs/commentary/morrowind_runtime.md#the-list-modal
     """
-    return _movie(_opening_tags() + _modal_tags(art, 1) + style_marker(art))
+    return _movie(_opening_tags(art) + _modal_tags(art, 1) + style_marker(art))
 
 
-def _opening_tags() -> list:
-    """A movie's first tags: its attributes, background and the embedded face."""
+def _opening_tags(art=None) -> list:
+    """A movie's first tags: its attributes, background and `art`'s embedded face."""
     return [Tag(TAG_FILE_ATTRIBUTES, struct.pack('<I', 0)),
-            Tag(TAG_SET_BACKGROUND_COLOR, bytes([0, 0, 0])), embed_font()]
+            Tag(TAG_SET_BACKGROUND_COLOR, bytes([0, 0, 0])), embed_font(art)]
 
 
 def _movie(tags: list) -> Swf:
@@ -667,19 +703,25 @@ def _camel(key: str) -> str:
     return first + ''.join(part.capitalize() for part in rest)
 
 
+def _palette(colors: dict) -> str:
+    """One `Palette`'s initializer, its colors in FONT_COLORS' order."""
+    return '{' + ', '.join(f'0x{r:02X}{g:02X}{b:02X}' for r, g, b in (colors[key] for key in FONT_COLORS)) + '}'
+
+
 def _palette_lines() -> list:
-    """`Palette`, a member per color, and its value in each style.
+    """`Palette`, a member per color; Morrowind's, the default; and each other look's marker and palette.
 
     See: docs/commentary/morrowind_runtime.md#menu-styles
     """
     members = ' '.join(f'unsigned {_camel(key)};' for key in FONT_COLORS)
-    lines = [f'struct Palette {{ {members} }};']
-    for name, colors in (('Morrowind', FONT_COLORS),
-                         ('Skyrim', skyrim_menu_art.FONT_COLORS)):
-        values = ', '.join(f'0x{r:02X}{g:02X}{b:02X}'
-                           for r, g, b in (colors[key] for key in FONT_COLORS))
-        lines.append(f'constexpr Palette k{name}Colors{{{values}}};')
-    return lines + [f'constexpr const char* kStyleMarker = "_root.{STYLE_MARKER}._x";']
+    looks = {'skyrim': skyrim_menu_art.FONT_COLORS, 'oblivion': oblivion_menu_art.FONT_COLORS}
+    looks.update({style: FalloutArt(style.split('_', 1)[1], None).colors
+                  for style in STYLE_MARKERS if style not in looks})
+    rows = [f'    {{"_root.{STYLE_MARKERS[style]}._x", {_palette(colors)}}},' for style, colors in looks.items()]
+    return ([f'struct Palette {{ {members} }};', f'constexpr Palette kMorrowindColors{_palette(FONT_COLORS)};',
+             'struct StyleColors { const char* marker; Palette colors; };',
+             'constexpr StyleColors kStyleColors[] = {'] + rows + ['};',
+             f'constexpr const char* kFontMetricsField = "_root.{FONT_METRICS}.text";'])
 
 
 def _path_lines() -> list:

@@ -24,7 +24,7 @@ pinch), send it to the user to look at in cellview. Every time, give:
 - a clickable link to the picture below, showing the **WHOLE cell** with the spot
   marked (`--game-stop x,y,z`). The user always wants the whole cell: a zoomed
   crop tells them nothing about where the spot is. Add a zoom only as a second
-  link, never instead (user, 2026-11-13, said more than once);
+  link, never instead;
 - one plain line on what looks wrong and where (coordinates).
 
 The user opens it in cellview (`python tools/cellview/server.py`; it prints its
@@ -32,8 +32,7 @@ URL). Don't stop the rest of the work while they look.
 
 ### The picture: `tools/navmesh/route_pic.py`
 
-Use this tool. Never write another one-off renderer (several were rewritten
-across compactions before it existed).
+Use this tool. Never write another one-off renderer.
 
 ```bash
 python tools/navmesh/route_pic.py --plugin <P> --world <WRLD> "<start x,y,z>" "<target x,y,z>" temp/<task>/<cell>_walk.png \
@@ -109,7 +108,7 @@ extension elsewhere by pointing `native/build.py`'s `OUT_DIR` at a scratch
 folder and register that `.pyd` as `sys.modules['_navgrow_native']` before
 importing `tes5_import` (the loader reuses a module already registered).
 
-All three checks use `tools/navmesh/navmesh_ab.py`: `build` rebuilds cells with the
+These checks use `tools/navmesh/navmesh_ab.py`: `build` rebuilds cells with the
 current code into a pickle (run it before your change and after); the other
 subcommands compare the two pickles.
 

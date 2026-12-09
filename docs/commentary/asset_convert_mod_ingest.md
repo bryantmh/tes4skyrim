@@ -634,6 +634,7 @@ for Oblivion but not for every game:
 |---|---|
 | `Oblivion.esm` | `Oblivion - Meshes/Textures - Compressed/Sounds/Misc.bsa` |
 | `Knights.esp` | `Knights.bsa` (one archive, smaller DLCs) |
+| `Morrowind_ob.esm` | `Morrowind_ob - Meshes/Meshes2.bsa`, then `Morrowind_ob - Distant Objects.bsa` (1,157 files; claimed after the Meshes archives, so it wins the 45 paths both ship), then textures and the rest |
 | `Nehrim.esm` | `N - Meshes/Textures1/Textures2/Sounds/Misc.bsa`, `L - Voices/Misc.bsa` |
 | `FalloutNV.esm` | `Fallout - Meshes/Meshes2/Misc/Sound/Textures/Textures2/Voices1.bsa`, `Update.bsa` |
 | `Fallout3.esm` | `Fallout - Meshes/Textures/Sound/Voices/Misc/MenuVoices.bsa` (a TTW copy in the New Vegas folder also has `Fallout3 - *.bsa`) |

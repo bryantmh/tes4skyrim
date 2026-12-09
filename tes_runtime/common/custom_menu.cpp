@@ -353,6 +353,20 @@ bool ResolveEngine() {
     return true;
 }
 
+// EnumWindows step keeping the largest client area among this process's visible
+// top-level windows: the game's own window, whatever its class on SE, AE or VR.
+BOOL CALLBACK KeepLargestOwnWindow(HWND window, LPARAM kept) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    RECT client{};
+    if (process != GetCurrentProcessId() || !IsWindowVisible(window) || !GetClientRect(window, &client)) {
+        return TRUE;
+    }
+    RECT* best = reinterpret_cast<RECT*>(kept);
+    if (client.right * client.bottom > best->right * best->bottom) *best = client;
+    return TRUE;
+}
+
 }  // namespace
 
 void SetMenuOpenGate(MenuOpenGate gate) { g_openGate = gate; }
@@ -447,7 +461,23 @@ void CustomMenu::OnOpen(EngineMenu* menu) {
         mTextInput = AllowTextInput(true);
         Log("menu: '%s' text input %s", mName, mTextInput ? "raised" : "UNAVAILABLE");
     }
+    PushScreenScale();
     if (mInput.opened) mInput.opened();
+}
+
+// The stage's on-screen scale, as ShowAll fits it into the game window, as
+// `_root.screenScale`. Scaleform draws filters in screen pixels and tells the
+// movie only its stage size, so a movie sizing its own filters needs this.
+// See: docs/commentary/morrowind_runtime.md#bar-numbers
+void CustomMenu::PushScreenScale() {
+    RECT client{};
+    EnumWindows(KeepLargestOwnWindow, reinterpret_cast<LPARAM>(&client));
+    double stageW = 0, stageH = 0;
+    if (client.right <= 0 || client.bottom <= 0 || !GetNumber("Stage.width", &stageW) ||
+        !GetNumber("Stage.height", &stageH) || stageW <= 0 || stageH <= 0) {
+        return;
+    }
+    SetNumber("_root.screenScale", (std::min)(client.right / stageW, client.bottom / stageH));
 }
 
 void CustomMenu::OnClose() {
@@ -568,6 +598,10 @@ void CustomMenu::SetNumber(const char* path, double number) {
 
 bool CustomMenu::GetNumber(const char* path, double* out) {
     return MovieGetNumber(LiveView(), path, out);
+}
+
+bool CustomMenu::GetText(const char* path, std::string* out) {
+    return MovieGetText(LiveView(), path, out);
 }
 
 bool CustomMenu::InvokeNumber(const char* path, const double* args,

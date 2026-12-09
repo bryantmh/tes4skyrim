@@ -398,10 +398,12 @@ def _cmd_make_master(session) -> list:
 
 
 def _cmd_create_lod(session) -> list:
-    """Bake LOD for the whole load order; the confirmed order and filter only once confirmed."""
+    """Bake LOD for the confirmed plugins, else every one the Morrowind mode loads; the worldspace filter once
+    confirmed."""
     cmd = _with_out(_tool("tools", "release", "create_lod.py"), session.output)
-    if session.selection.lod_plugins:
-        cmd += ["--plugins"] + list(session.selection.lod_plugins)
+    plugins = lod_plugins(session)
+    if plugins:
+        cmd += ["--plugins"] + plugins
     if session.selection.lod_worldspaces:
         cmd += ["--worldspaces"] + list(session.selection.lod_worldspaces)
     return cmd

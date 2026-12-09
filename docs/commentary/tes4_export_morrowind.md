@@ -651,7 +651,7 @@ given (`register_source`), and the patch's Export step reads it back from there.
 
 ### <a id="who-owns-a-mesh"></a>Ownership is asked of the SOURCE, not the extracted tree
 
-**Code:** `source_meshes` in `asset_convert/sources/morrowind_assets.py`,
+**Code:** `plugin_meshes` in `asset_convert/sources/morrowind_assets.py`,
 `MorroblivionModels.owns`.
 
 Every routing decision below starts with "does this plugin ship this mesh
@@ -667,10 +667,21 @@ were already extracted.
 
 So ownership is read from the plugin's own SOURCE: its extracted tree when
 that exists (an imported mod's ingest writes it before any export), else the
-name tables of the archives beside the source ESM, which `read_index` reads
-without touching file data. `Morrowind.esm` sits beside `Morrowind.bsa`, so
-its creatures resolve identically on run 1 and run 2. The export prints the
-count it owns, because a silent zero is what hid this.
+name tables of the archives the plugin itself claims (`get_bsa_files`), which
+`read_index` reads without touching file data. `Morrowind.esm` claims
+`Morrowind.bsa`, so its creatures resolve identically on run 1 and run 2. The
+export prints the count it owns, because a silent zero is what hid this.
+
+The archives must be the plugin's OWN, not every archive in its folder. The
+first version read the whole Data Files folder, so all three vanilla ESMs, and
+Tamriel_Data and TR_Mainland beside them, each "owned" all 7,481 vanilla
+meshes. Per plugin it is 5,895 / 652 / 935 for Morrowind, Tribunal and
+Bloodmoon, and 0 archive meshes for the TR pair (their own come from their
+extracted tree). The over-claim pinned Bloodmoon's 17 hand-made `_far` meshes
+onto Morrowind.esm's LOD list, gave Tribunal and Bloodmoon Morrowind's whole
+list, and in `morroblivion` mode kept every TR record on its vanilla path,
+because an owned mesh never remaps. Hybrid TR was unaffected: `keeps_own` also
+requires the file to differ from vanilla's.
 
 ### <a id="morroblivion-meshes"></a>Vanilla meshes map through their records
 
@@ -942,7 +953,9 @@ to its Morroblivion source or is a generated split half, and reports the rest.
 **Code:** `lod_of`, `kept_lods` in `tes4_export/morroblivion_hybrid.py`; `_kept_lods` in
 `asset_convert/hybrid_build.py`.
 
-Morroblivion ships 97 hand-made `_far.nif` meshes. Hybrid used none of them: it borrowed only the swapped
+Morroblivion ships 97 hand-made `_far.nif` meshes in its Meshes archives, and 1,157 files in
+`Morrowind_ob - Distant Objects.bsa`, which `get_bsa_files` claims after the Meshes archives so its
+copy wins the 45 paths both ship. Hybrid used none of them: it borrowed only the swapped
 mesh and its textures, so the LOD bake decimated every model's own `_far.nif`. Architecture is mostly not
 swapped (collision problems), but its LOD mesh never collides with anything, so every vanilla mesh with
 a record-paired Morroblivion twin takes the twin's LOD:
@@ -953,15 +966,20 @@ a record-paired Morroblivion twin takes the twin's LOD:
   rel>`). The plugin's Meshes step converts it into the plugin's OWN output at the vanilla name
   (`x\ex_vivec_h_01_far.nif`), because the LOD bake reads a model's LOD from the tree holding its full
   mesh (`_far_owner_dirs`). Only a mesh the plugin ships as vanilla's file, with no LOD of its own,
-  takes one. Morrowind.esm: 96, among them the Vivec cantons, Velothi temples, Dwemer bridges, the Azura
-  statue, West Gash and Ashland rocks and the emperor parasols.
+  takes one. Each ESM pairs only the meshes its own archives ship ([ownership](#who-owns-a-mesh)):
+  Morrowind.esm 268 (the Hlaalu, Redoran and Vivec buildings, Velothi temples, Dwemer bridges, the Azura
+  statue, rocks, parasols), Bloodmoon.esm 17 (Skaal village, barrows, Karstaag), Tribunal.esm 0.
+- **A pair whose origins differ keeps no hand-made LOD** (`_shifted`): its references stay on the
+  vanilla mesh's frame, so the twin's LOD would draw offset. The bake derives one from the vanilla mesh
+  instead. 10 of Morrowind.esm's 278 pairs: the Daedric ruin and Malacath statue, the dragon statue,
+  the ship, shipwreck and longboat, `ex_redoran_building_02` and the three lava planes.
 - **Every texture a borrowed LOD names is borrowed.** All 546 name `textures\lowres\...`, which
   Morroblivion does not ship, so the full-res twin is borrowed with it and `full_res_twin` routes the
   twin through `asset_namespace`, into the shared mod.
 
-The frames match: across the 99 pairs, the hand-made LOD's render bounds sit within 1.5% of the vanilla
-mesh's for 81 and within 4.2% for all but `ex_v_vivecstatue_02` (9%) and the interior `in_lava_oval`
-(13%, no LOD indoors). Every pair but the three lava planes has no origin shift.
+The frames match: of the 278 pairs, 270 put the hand-made LOD's render bounds on the vanilla mesh's.
+Those that differ are origin shifts and are skipped above, except `ex_imp_guardtower_02`, whose own
+`_far` sits 120 units below its own full mesh as Morroblivion authored it.
 
 ### <a id="hybrid-companion"></a>The companion plugin: furniture and grass
 

@@ -113,10 +113,10 @@ REM only by `build.bat test`.
 echo [build] compiling the Morrowind part...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\morrowind_part.cpp" "%MWP%\store.cpp" "%MWP%\scope.cpp" ^
-   "%MWP%\menu.cpp" "%MWP%\menu_widgets.cpp" "%MWP%\leveling.cpp" "%MWP%\attribute_buffs.cpp" ^
-   "%MWP%\custom_skills.cpp" "%RT%\legacy\karma.cpp" "%MWP%\stat_tip.cpp" "%MWP%\stats_sheet.cpp" ^
-   "%MWP%\stat_rows.cpp" "%MWP%\perks_button.cpp" "%MWP%\perks_skills.cpp" "%MWP%\levelup_menu.cpp" ^
-   "%MWP%\chargen_menu.cpp" "%MWP%\chargen_tables.cpp" "%MWP%\topic_events.cpp" "%MWP%\skyrim_persuasion.cpp" ^
+   "%MWP%\menu.cpp" "%RT%\legacy\menu_widgets.cpp" "%MWP%\attribute_buffs.cpp" ^
+   "%RT%\legacy\karma.cpp" "%RT%\legacy\stat_tip.cpp" "%MWP%\stats_sheet.cpp" ^
+   "%MWP%\stat_rows.cpp" "%MWP%\perks_button.cpp" "%MWP%\perks_skills.cpp" "%RT%\legacy\levelup_menu.cpp" ^
+   "%MWP%\chargen_tables.cpp" "%MWP%\topic_events.cpp" "%MWP%\skyrim_persuasion.cpp" ^
    "%MWP%\filter.cpp" "%MWP%\session.cpp" "%RT%\legacy\activation.cpp" "%MWP%\game_actor.cpp" ^
    "%MWP%\conversation.cpp" "%MWP%\script_context.cpp" "%MWP%\dialogue_state.cpp" "%MWP%\script_runner.cpp" ^
    "%MWP%\script_ops_world.cpp" "%MWP%\script_ops_events.cpp" "%MWP%\script_ops_sound.cpp" ^
@@ -131,7 +131,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\game_calls_combat.cpp" "%MWP%\game_calls_teleport.cpp" "%MWP%\game_calls_flight.cpp" ^
    "%MWP%\game_calls_jump.cpp" "%MWP%\game_calls_still.cpp" "%MWP%\game_calls_paths.cpp" ^
    "%MWP%\game_calls_preload.cpp" "%MWP%\game_calls_sanctuary.cpp" "%MWP%\game_calls_anim.cpp" ^
-   "%MWP%\game_calls_owner.cpp" "%MWP%\game_calls_attributes.cpp" "%MWP%\game_calls_skills.cpp" ^
+   "%MWP%\game_calls_owner.cpp" "%MWP%\game_calls_skills.cpp" ^
    "%MWP%\game_calls_werewolf.cpp" "%MWP%\game_calls_brawl.cpp" "%MWP%\game_calls_weather.cpp" ^
    "%MWP%\cosave.cpp" "%MWP%\main_thread.cpp" /Fo:obj\morrowind\
 if errorlevel 1 (
@@ -140,12 +140,14 @@ if errorlevel 1 (
 )
 
 REM Its own step: one more file on the list above passes cmd's 8191-character line limit.
-echo [build] compiling radiation...
+echo [build] compiling radiation and the character sheet's legacy files...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
-   "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" /Fo:obj\morrowind\
+   "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" ^
+   "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
+   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" /Fo:obj\morrowind\
 if errorlevel 1 (
-    echo [build] ERROR: radiation failed to compile
+    echo [build] ERROR: radiation or the character sheet's legacy files failed to compile
     exit /b 1
 )
 

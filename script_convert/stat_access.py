@@ -11,6 +11,7 @@ See: docs/commentary/morrowind_runtime.md#npc-attributes
 from script_convert.command_rows import ACTOR_VALUE_READ_FUNCTIONS
 from tes5_import.actors.karma_falloutnv import KARMA_FACTION, KARMA_FLOOR, KARMA_GLOBAL, KARMA_STEP
 from tes5_import.actors.radiation_falloutnv import RADS_GLOBAL, RESIST_GLOBAL
+from tes5_import.actors.special_falloutnv import SPECIAL_NAMES, SPECIAL_SCALE
 from tes5_import.actors.stat_factions import (FALLOUT_SKILL_AVS, KEPT_SKILLS, STAT_FACTIONS,
                                               skill_faction_edid)
 from tes5_import.base.owned_records import PLAYER_ATTRIBUTE_GLOBALS, TES4_ATTRIBUTE_NAMES
@@ -40,14 +41,17 @@ def actor_subject(ref: str, extends: str) -> str:
     return '(Self as Actor)'
 
 
-def _stat_expr(call, modding: bool, kind: str, args: list) -> 'str | None':
-    """`TES4_Attributes.<Read|Write|Modify><kind>(args[, value])`, or None for a write with no value."""
+def _stat_expr(call, modding: bool, kind: str, args: list, scale: int = 1) -> 'str | None':
+    """`TES4_Attributes.<Read|Write|Modify><kind>(args[, value])`, or None for a write with no value;
+    with `scale`, a read is the stat over it rounded down and a written value is times it."""
     if call.name in ACTOR_VALUE_READ_FUNCTIONS:
-        return f'TES4_Attributes.Read{kind}({", ".join(args)})'
+        read = f'TES4_Attributes.Read{kind}({", ".join(args)})'
+        return read if scale == 1 else f'Math.Floor({read} / {scale}.0)'
     if len(call) < 2:
         return None
     verb = 'Modify' if modding else 'Write'
-    return f'TES4_Attributes.{verb}{kind}({", ".join(args)}, {call.arg(1)})'
+    value = call.arg(1) if scale == 1 else f'({call.arg(1)}) * {scale}'
+    return f'TES4_Attributes.{verb}{kind}({", ".join(args)}, {value})'
 
 
 def _subject_and_faction(ctx, call, raw: str) -> list:
@@ -58,9 +62,9 @@ def _subject_and_faction(ctx, call, raw: str) -> list:
     return [actor_subject(ref, call.extends), faction]
 
 
-def attribute_call(ctx, call, raw: str, modding: bool) -> 'str | None':
+def attribute_call(ctx, call, raw: str, modding: bool, scale: int = 1) -> 'str | None':
     """A TES4 attribute read or write: the player's global, any other actor's stat
-    faction rank; None for a name that is no TES4 attribute.
+    faction rank, on a scale `scale` times coarser; None for a name that is no TES4 attribute.
 
     See: docs/commentary/script_convert.md#player-attributes
     """
@@ -69,8 +73,16 @@ def attribute_call(ctx, call, raw: str, modding: bool) -> 'str | None':
         return None
     ctx.sc.property_refs[edid] = 'GlobalVariable'
     if (call.ref or '').lower() in PLAYER_TOKENS:
-        return _stat_expr(call, modding, '', [edid])
-    return _stat_expr(call, modding, 'Actor', _subject_and_faction(ctx, call, raw) + [edid])
+        return _stat_expr(call, modding, '', [edid], scale)
+    return _stat_expr(call, modding, 'Actor', _subject_and_faction(ctx, call, raw) + [edid], scale)
+
+
+def special_call(ctx, call, raw: str, modding: bool) -> 'str | None':
+    """A FO3/FNV script's SPECIAL as its attribute, on Fallout's 1-10 scale; else None.
+    See: docs/plans/character_sheet.md#special
+    """
+    name = SPECIAL_NAMES.get(raw.lower()) if ctx.fallout_source else None
+    return attribute_call(ctx, call, name, modding, SPECIAL_SCALE) if name else None
 
 
 def custom_skill_call(ctx, call, raw: str, modding: bool, player_only: bool) -> 'str | None':

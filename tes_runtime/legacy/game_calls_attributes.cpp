@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "actor_stats.h"
+#include "attribute_screen.h"
 #include "karma.h"
 #include "engine_ids.h"
 #include "hook.h"
@@ -366,9 +367,13 @@ void InstallSkillCap() {
 // and only a script's write tells them apart.
 constexpr const char* kGlobalOwner = "attrglobal|";
 
+std::string GlobalKey(const AttributeGlobal& row) {
+    return row.form.plugin + '|' + std::to_string(row.form.formId & 0x00FFFFFF);
+}
+
 void SyncAttributeGlobals() {
     for (const AttributeGlobal& row : AttributeGlobals()) {
-        const std::string key = row.form.plugin + '|' + std::to_string(row.form.formId & 0x00FFFFFF);
+        const std::string key = GlobalKey(row);
         float* slot = GlobalSlot(row.form.plugin, row.form.formId);
         if (!slot) continue;
         float& value = *slot;
@@ -376,6 +381,14 @@ void SyncAttributeGlobals() {
                                                                 : std::nanf("");
         value = SettleAttributeGlobal(row.attribute, value, written);
         State().SetVar(kGlobalOwner, key, value);
+    }
+}
+
+void DiscardGlobalWrites() {
+    for (const AttributeGlobal& row : AttributeGlobals()) {
+        const std::string key = GlobalKey(row);
+        float* slot = GlobalSlot(row.form.plugin, row.form.formId);
+        if (slot && State().HasVar(kGlobalOwner, key)) *slot = State().Var(kGlobalOwner, key);
     }
 }
 
@@ -439,5 +452,7 @@ bool SkillCapped(int skill) {
     return Hooks().baseActorValue(gamecalls::kPlayerId, name) >=
            ActorAttribute(gamecalls::kPlayerId, attribute);
 }
+
+void DiscardAttributeGlobalWrites() { gamecalls::DiscardGlobalWrites(); }
 
 }  // namespace tesruntime::mw

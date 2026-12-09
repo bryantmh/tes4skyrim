@@ -170,6 +170,13 @@ std::string AttributeName(int attribute) {
     return GmstText(kAttributeGmst[attribute][0], kAttributeGmst[attribute][1]);
 }
 
+int AttributeNamed(const std::string& name) {
+    for (int attribute = 0; attribute < kAttributes; ++attribute) {
+        if (_stricmp(AttributeName(attribute).c_str(), name.c_str()) == 0) return attribute;
+    }
+    return -1;
+}
+
 std::string SkyrimSkillName(int av) {
     if (!IsSkill(av)) return std::string();
     const std::string& name = g_skills[av - kFirstSkill].name;
@@ -203,6 +210,9 @@ void StatTip::Hide() {
     for (int i = 0; i < sl::kTipSkillIcons; ++i) {
         const std::string icon = "TipSkill" + std::to_string(sl::kTipSkillFirst + i);
         mMenu.SetNumber(Path(icon, "._visible").c_str(), 0);
+    }
+    for (int i = 0; i < sl::kTipCustomIcons; ++i) {
+        mMenu.SetNumber(Path("TipCustom" + std::to_string(i), "._visible").c_str(), 0);
     }
     mShown = -1;
     mDirty = false;
@@ -323,6 +333,7 @@ void StatTip::FillSkill(int av) {
 // governing attribute of its Morrowind SKIL row where it has one, its progress.
 // See: docs/commentary/tes_runtime_custom_skills.md
 void StatTip::FillCustomSkill(int index) {
+    mIcon = "TipCustom" + std::to_string(index);
     const auto skill = static_cast<CustomSkill>(index);
     const SkillDef* row = CustomSkillTes3(skill) >= 0 ? FindSkill(CustomSkillTes3(skill)) : nullptr;
     const std::string governing = row ? AttributeName(row->attribute) : std::string();

@@ -6,12 +6,13 @@ See: docs/commentary/morrowind_runtime.md#tes4-tables
 import struct
 
 from core import birthsign_text, chargen_source
-from script_convert import context_setup, message_menus
+from script_convert import chargen_plan, message_menus
 from tes4_export.record_types.morrowind import MW_SKILL_TO_TES4
 from tes5_import.actors import attribute_tables as tables
-from tes5_import.actors import custom_skill_items, karma_falloutnv, misc_stats, stat_factions
+from tes5_import.actors import custom_skill_items, karma_falloutnv, misc_stats, special_falloutnv, stat_factions
 from tes5_import.base import conditions, owned_records
 from tes5_import.record_types import crime, equipment, projectile_falloutnv, world_falloutnv
+from tes5_import.base.text_reader import set_formid_index_offset
 
 
 def _race(fid: str, playable: int, male: int, female: int) -> dict:
@@ -198,7 +199,7 @@ def test_chargen_records_merge_the_masters(tmp_path):
         (folder / '_HEADER.txt').write_text(header)
         (folder / 'CLAS.txt').write_text('---RECORD_BEGIN---\nSignature=CLAS\n' + body
                                          + '---RECORD_END---\n')
-    records = context_setup.chargen_records(str(plugin))
+    records = chargen_plan.chargen_records(str(plugin))
     assert [rec['FULL'] for rec in records['CLAS']] == ['New']
     assert [rec['FULL'] for rec in records['own:CLAS']] == ['New']
 
@@ -337,13 +338,79 @@ def _fallout_ctda(func: int, av: int, run_on: int) -> bytes:
     return struct.pack('<B3xfHHIIII', 0x60, 50.0, func, 0, av, 0, run_on, 0)
 
 
+def test_fallout_special_ranks_its_attributes():
+    """A FO3/FNV actor joins the attribute factions at its SPECIAL × 10; Charisma is Personality, Perception cut.
+
+    See: docs/plans/character_sheet.md#special
+    """
+    made = stat_factions.create_stat_factions(_Writer(), None, wanted=False, fallout=True)
+    assert 'TES4AttributeWillpower' in made and 'TES4SkillAthletics' not in made
+    npc = {'DATA.Strength': '6', 'DATA.Perception': '9', 'DATA.Charisma': '3', 'DATA.Agility': '7'}
+    ranks = dict(stat_factions.stat_memberships(npc, creature=True))
+    assert ranks[made['TES4AttributeStrength']] == 60 and ranks[made['TES4AttributePersonality']] == 30
+    assert ranks[made['TES4AttributeAgility']] == 70 and made['TES4AttributeWillpower'] not in ranks
+    stat_factions.create_stat_factions(_Writer(), None, wanted=False)
+
+
+def test_fallout_special_condition_reads_the_attribute(monkeypatch):
+    """GetActorValue Charisma >= 50 tests Personality against 500: the player's global, an NPC's rank."""
+    made = stat_factions.create_stat_factions(_Writer(), None, wanted=False, fallout=True)
+    monkeypatch.setitem(owned_records.WELL_KNOWN_PROPERTIES, 'TES4PlayerPersonality', 0x0A01)
+    for run_on, func, form in ((1, conditions.FUNC_GET_GLOBAL_VALUE, 0x0A01),
+                               (0, conditions.FUNC_GET_FACTION_RANK, made['TES4AttributePersonality'])):
+        out = conditions.convert_ctda(_fallout_ctda(14, 8, run_on), offset=0)
+        comp, func_out, param1 = struct.unpack_from('<4xfH2xI', out)
+        assert (comp, func_out, param1) == (500.0, func, form)
+    stat_factions.create_stat_factions(_Writer(), None, wanted=False)
+
+
+def test_fallout_special_against_a_constant_global_inlines_it_times_ten():
+    """FO3's speech checks compare against Constant globals (SpeechSpecialHigh 7): at a real build's
+    load-order offset the condition tests 70; against a global scripts may change it drops."""
+    made = stat_factions.create_stat_factions(_Writer(), None, wanted=False, fallout=True)
+    set_formid_index_offset(1)
+    special_falloutnv.index_constant_globals({'GLOB': [
+        {'FormID': '0004F4CD', 'RecordFlags': '64', 'FLTV.Value': '7.0'},
+        {'FormID': '0004F4CE', 'RecordFlags': '0', 'FLTV.Value': '7.0'}]}, None)
+    try:
+        for fid, expected in ((0x4F4CD, 70.0), (0x4F4CE, None)):
+            raw = struct.pack('<B3xIHHIIII', 0x64, fid, 14, 0, 8, 0, 0, 0)
+            out = conditions.convert_ctda(raw, offset=1)
+            if expected is None:
+                assert out is None
+                continue
+            flags, comp, param1 = out[0], struct.unpack_from('<f', out, 4)[0], struct.unpack_from('<I', out, 12)[0]
+            assert (flags & 0x04, comp, param1) == (0, expected, made['TES4AttributePersonality'])
+    finally:
+        set_formid_index_offset(0)
+        special_falloutnv.index_constant_globals({}, None)
+        stat_factions.create_stat_factions(_Writer(), None, wanted=False)
+
+
+def test_fallout_source_gets_the_request_global_without_menus():
+    """A FO3/FNV plugin has no class or birthsign menu, but its attribute screen asks through the request global."""
+    made = owned_records.create_chargen_menu_records(_Writer(), {}, request=True)
+    assert list(made) == [owned_records.CHARGEN_REQUEST_GLOBAL]
+    assert owned_records.create_chargen_menu_records(_Writer(), {}) == {}
+
+
+def test_fallout_skill_rows_carry_fallouts_governing_attributes():
+    """Fallout's governing SPECIAL (the exe's table) under the Skyrim skills its skills fold into."""
+    rows = dict(row.split('=') for row in special_falloutnv.skill_rows())
+    assert rows['5'] == '0|-1|0,0' and rows['23'] == '3|-1|0,0' and rows['25'] == '6|-1|0,0'
+    assert rows['18'] == '3|-1|0,0', 'Lockpick: Perception, cut to Agility'
+    assert special_falloutnv.custom_governing_rows() == [
+        'govern.explosives=3', 'govern.guns=3', 'govern.science=1']
+
+
 def test_fallout_custom_skills_rank_every_npc():
     """A FO3/FNV source makes the three custom skill factions; Guns is the highest gun skill.
 
     See: docs/commentary/tes_runtime_custom_skills.md#design
     """
     made = stat_factions.create_stat_factions(_Writer(), None, wanted=False, fallout=True)
-    assert sorted(made) == ['TES4SkillExplosives', 'TES4SkillGuns', 'TES4SkillScience']
+    assert sorted(edid for edid in made if edid.startswith('TES4Skill')) == [
+        'TES4SkillExplosives', 'TES4SkillGuns', 'TES4SkillScience']
     npc = {'DNAM.Skill.Science': '40', 'DNAM.Skill.Explosives': '12', 'DNAM.Skill.Guns': '30',
            'DNAM.Skill.EnergyWeapons': '55', 'DNAM.Skill.BigGuns': '200'}
     ranks = dict(stat_factions.stat_memberships(npc))

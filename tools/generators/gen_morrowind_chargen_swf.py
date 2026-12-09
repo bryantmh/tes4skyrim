@@ -27,7 +27,7 @@ from asset_convert.ui.menu_art import ICON_SETS, STYLES, effect_icons, menu_art
 from core.chargen_source import shared_lines
 from asset_convert.ui.morrowind_menu_art import SCROLL_TRACK, SCROLL_W
 from tools.generators.gen_morrowind_menu_swf import (ALIGN_CENTER, STAGE_H, STAGE_W, THUMB_H,
-                                                     THUMB_W, THUMB_X, style_marker)
+                                                     THUMB_W, THUMB_X, embed_font, style_marker)
 from asset_convert.ui.swf import place_object2
 from tools.generators.gen_morrowind_stats_swf import (BUTTON_INSET, CLASS_PIXELS, CLASSES,
                                                       chrome_tags, field, line_in, movie,
@@ -220,7 +220,7 @@ def class_window(art):
                                  CLASS_IMAGE, at, CHAR_CLASS_FIRST)
                + [sprite(CHAR_NAME_BOX, art.compose_box(*NAME_BOX[2:]), 'NameBox', NAME_BOX, at)])
     tags += place_all(sprites, class_fields(art.colors), 2)
-    return movie(tags + style_marker(art))
+    return movie(tags + style_marker(art), embed_font(art))
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +271,7 @@ def birth_window(art, icons: dict = None):
     fields = birth_fields(art.colors)
     tags += place_all(sprites, fields, 2)
     tags += icon_tags(icons or {}, at, 2 + len(sprites) + len(fields))
-    return movie(tags + style_marker(art))
+    return movie(tags + style_marker(art), embed_font(art))
 
 
 # ---------------------------------------------------------------------------

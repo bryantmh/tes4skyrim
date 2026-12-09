@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "actor_stats.h"
 #include "dialogue_state.h"
@@ -131,11 +133,17 @@ void SetCustomSkillLevel(CustomSkill skill, float level) {
     Log("skills: %s set to %.0f", def.key, StoredLevel(def));
 }
 
-// One point gained at `level`: Skyrim's notice and, for a TES3 skill, Morrowind's level progress.
+// One point gained at `level`: Skyrim's notice and Morrowind's level progress, through a
+// TES3 skill's SKIL row or a custom skill's `govern.` row.
 static void Gained(CustomSkill skill, float level) {
     if (Hooks().customSkillIncreased) Hooks().customSkillIncreased(CustomSkillName(skill),
                                                                    static_cast<int>(level));
-    if (D(skill).tes3 >= 0) CreditSkillIncrease(D(skill).tes3, 1);
+    if (D(skill).tes3 >= 0) {
+        CreditSkillIncrease(D(skill).tes3, 1);
+        return;
+    }
+    const std::string governing = SkillText(std::string("govern.") + D(skill).key);
+    if (!governing.empty()) CreditAttributeIncrease(std::atoi(governing.c_str()), 1);
 }
 
 int UseCustomSkill(CustomSkill skill, float points) {

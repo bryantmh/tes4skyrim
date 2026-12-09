@@ -515,7 +515,8 @@ struct SkillItem {
 // See: docs/commentary/tes_runtime_custom_skills.md#books-and-effects
 const FormRef* SkillFaction(const std::string& skill);
 const std::vector<SkillItem>& SkillItems();
-// A custom skill's own text, `name.<skill>` or `desc.<skill>`; "" for none.
+// A custom skill's own text, `name.<skill>` or `desc.<skill>`, or its
+// governing attribute's TES3 index, `govern.<skill>`; "" for none.
 std::string SkillText(const std::string& key);
 
 // The `karma.<key>` rows of attributes_formid.txt: every Fallout plugin's

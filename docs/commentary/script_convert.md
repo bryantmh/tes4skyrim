@@ -5002,7 +5002,7 @@ so a value reads the same in a script and in a dialogue condition:
 | Science, Explosives, Guns, Small Guns, Big Guns, Energy Weapons | the [custom skill](tes_runtime_custom_skills.md): `TES4_Attributes.ReadCustomSkill` / `WriteCustomSkill` / `ModifyCustomSkill` on the stat faction rank, the player's included (`stat_access.custom_skill_call`) |
 | Melee Weapons | `OneHanded`; a current read takes the higher of One- and Two-Handed, as Blade and Blunt do |
 | Unarmed | `OneHanded` |
-| Perception, Charisma | `100.0`, write dropped, like the five S.P.E.C.I.A.L. stats that share a name with a TES4 attribute |
+| Strength, Perception, Endurance, Charisma, Intelligence, Agility, Luck | the [shared attribute](../plans/character_sheet.md#special) on Fallout's scale (`stat_access.special_call`): a read is `Math.Floor(attribute / 10.0)`, a write or mod × 10. Charisma is Personality; Perception is cut and reads Agility. In another game's script the names keep the old stub |
 | Karma | the player's `TES4Karma` global, any other actor's `TES4KarmaRank` rank ([karma](tes_runtime_karma.md#scripts)) |
 | RadiationRads, RadResist (the player's, or with no reference) | the `TES4Rads` / `TES4RadResist` global ([radiation](tes_runtime_radiation.md#scripts-and-conditions)) |
 | XP, Action Points, Survival, another actor's rads, Energy/EMP resist, Turbo, Bloody Mess, Damage Threshold, the hardcore needs | inert read (`note`), write dropped |

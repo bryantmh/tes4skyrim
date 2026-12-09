@@ -1,6 +1,6 @@
 # Custom skills: Science, Explosives, Guns and Unarmored
 
-**Code:** `tes_runtime/morrowind/plugin/custom_skills.cpp` (definitions, experience,
+**Code:** `tes_runtime/legacy/custom_skills.cpp` (definitions, experience,
 storage), `game_calls_skills.cpp` (engine hooks), `game_calls_attributes.cpp`
 (`AdvanceSkillHook`, `CustomSkillIncreased`), `stats_sheet.cpp` / `stat_tip.cpp` (sheet rows
 and tooltip), `plugin.cpp` (`TESCustomSkillUse` export); `tes5_import/actors/stat_factions.py`,

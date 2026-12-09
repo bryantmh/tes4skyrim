@@ -294,6 +294,10 @@ class Bridge:
                 args[k] = v
         return self.request("moveref", **args)
 
+    def frame(self, path: str) -> dict:
+        """Save the game's next frame, its own back buffer, as a BMP at `path` (unaffected by Auto HDR)."""
+        return self.request("frame", path=path)
+
     def wait_ready(self, timeout_ms: int = 20000) -> dict:
         """Block until the game answers again after a load screen.
 

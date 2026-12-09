@@ -267,7 +267,7 @@ def test_hand_made_lods_are_borrowed_for_swapped_and_kept_meshes(tmp_path, monke
     """
     owner = tmp_path / 'Morrowind_ob.esm'
     for rel in ('meshes/morro/ruin.nif', 'meshes/morro/ruin_far.nif', 'meshes/morro/canton_far.nif',
-                'meshes/morro/rock_far.nif', 'textures/morro/stone.dds'):
+                'meshes/morro/rock_far.nif', 'meshes/morro/statue_far.nif', 'textures/morro/stone.dds'):
         (owner / rel).parent.mkdir(parents=True, exist_ok=True)
         (owner / rel).write_bytes(b'x')
     plugin = tmp_path / 'Morrowind.esm'
@@ -278,10 +278,12 @@ def test_hand_made_lods_are_borrowed_for_swapped_and_kept_meshes(tmp_path, monke
         """The owner's file at `part`/`rel`, if any."""
         found = hybrid_mod.find_under([owner / part], rel)
         return ('Morrowind_ob.esm', found) if found else None
-    pairs = {'x\\ruin.nif': 'morro\\ruin.nif', 'x\\canton.nif': 'morro\\canton.nif', 'x\\rock.nif': 'morro\\rock.nif'}
+    pairs = {'x\\ruin.nif': 'morro\\ruin.nif', 'x\\canton.nif': 'morro\\canton.nif', 'x\\rock.nif': 'morro\\rock.nif',
+             'x\\statue.nif': 'morro\\statue.nif'}
     models = SimpleNamespace(owners=dict.fromkeys(pairs, ['id']), owns=lambda rel: rel != 'x\\rock.nif',
                              replacement=lambda rel, index: pairs[rel])
-    hybrid = SimpleNamespace(named={'morro\\ruin.nif'}, halves=set, owner_of=owner_of, dest=plugin,
+    shifts = SimpleNamespace(shift_for=lambda rel, model: 326.9 if rel == 'x\\statue.nif' else 0.0)
+    hybrid = SimpleNamespace(named={'morro\\ruin.nif'}, halves=set, owner_of=owner_of, dest=plugin, shifts=shifts,
                              export_root=str(tmp_path), plugin='Morrowind.esm', split_items=[], creature_dirs={}, models=models,
                              index=None, vanilla=True, find=lambda rel: hybrid_mod.find_under([owner / 'meshes'], rel),
                              world_model=lambda rel: 'morro\\ruin.nif' if rel == 'x\\ruin.nif' else '')

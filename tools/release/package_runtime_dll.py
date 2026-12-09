@@ -38,7 +38,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from asset_convert.ui.menu_art import (ICON_SETS, MENU_ICONS_KEY, MENU_STYLE_KEY,
-                                       STYLES, effect_icons, menu_art, resolve)
+                                       STYLES, effect_icons, fallout_tint, menu_art, resolve)
+from asset_convert.ui.menu_art_fallout import TINTS
 from asset_convert.ui.morrowind_menu_art import MissingArtError
 from asset_convert.ui.item_glyphs import glyphs
 from asset_convert.ui.item_icons import (GLYPH_MOVIE, SCRIPT_MOVIE, icon_movie,
@@ -127,26 +128,27 @@ def morrowind_menus(export_root: Path, choice: tuple = (None, None), chargen=Non
     return menus + ([(SKILL_TABLE, table.encode("utf-8"))] if table else [])
 
 
-def fallout_menus(export_root: Path = EXPORT_ROOT) -> list:
+def fallout_menus(export_root: Path = EXPORT_ROOT, choice: tuple = (None, None)) -> list:
     """The Fallout part's movies as `[(archive path, bytes)]`: the terminal screen and the scope host (no game art),
-    and the karma notice and rad meter composed from the Fallout install's own art when an exported game's install
-    has it.
+    and the karma notice and rad meter composed from the Fallout install's own art, in the Fallout colour of the look
+    `choice` resolves to (white for a non-Fallout look), when an exported game's install has it.
 
     See: docs/commentary/tes_runtime_terminals.md#what-the-screen-does
     See: docs/commentary/tes_runtime_guns.md#scope-overlay
     See: docs/commentary/tes_runtime_karma.md#notice
     See: docs/commentary/tes_runtime_radiation.md#meter
     """
+    rgb = TINTS[fallout_tint(resolve(str(export_root), *choice)[0])]
     menus = [(Path("Interface") / TERMINAL_MOVIE, terminal_movie().serialize(compress=True)),
              (Path("Interface") / SCOPE_HOST_MOVIE, scope_host_movie())]
     icons = karma_images(export_root)
     print(f"  karma notice: {'composed' if icons else 'no Fallout install with its icons, skipped'}")
     if icons:
-        menus.append((Path("Interface") / KARMA_MOVIE, karma_notice_movie(icons).serialize(compress=True)))
+        menus.append((Path("Interface") / KARMA_MOVIE, karma_notice_movie(icons, rgb).serialize(compress=True)))
     meter = rads_art(export_root)
     print(f"  rad meter: {'composed' if meter else 'no Fallout install with its HUD art, skipped'}")
     if meter:
-        menus.append((Path("Interface") / RADS_MOVIE, rads_meter_movie(*meter).serialize(compress=True)))
+        menus.append((Path("Interface") / RADS_MOVIE, rads_meter_movie(*meter, rgb).serialize(compress=True)))
     return menus
 
 
@@ -198,8 +200,8 @@ def package(out_root: Path, mod_name: str = MOD_NAME,
             style, icons = resolve(str(export_root), *choice)
             print(f"  menus: {style} look, {icons or 'no'} icons")
             members += [(str(arc), data) for arc, data in menus]
-        members += [(str(arc), data) for arc, data in chargen_table(export_root, chargen) + fallout_menus(export_root)
-                    + item_icon_movies()]
+        members += [(str(arc), data) for arc, data in chargen_table(export_root, chargen)
+                    + fallout_menus(export_root, choice) + item_icon_movies()]
     folder = write_mod_folder(out_root, mod_name, members, lambda _i, arc: print(f"  + {arc}"))
 
     print()

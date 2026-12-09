@@ -91,6 +91,7 @@ constexpr int kTipBarTextDy = 0;
 constexpr int kTipIcons = 8;
 constexpr int kTipSkillFirst = 6;
 constexpr int kTipSkillIcons = 18;
+constexpr int kTipCustomIcons = 4;
 
 constexpr int kButtonW = 200;
 constexpr int kButtonH = 36;

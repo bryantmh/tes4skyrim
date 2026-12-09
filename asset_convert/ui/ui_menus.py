@@ -64,6 +64,7 @@ WHAT IS NOT PORTED (and why)
   pinning a minimum would mean recompiling AS2, not patching a literal.
 """
 
+import io
 import re
 import struct
 
@@ -357,10 +358,14 @@ def read_oblivion_layout(message_menu_xml: str,
 # ---------------------------------------------------------------------------
 
 def to_image(dds_bytes: bytes):
-    """A Pillow RGBA image from DDS bytes (DXT1/3/5 or uncompressed BGRA32)."""
-    from PIL import Image
+    """A Pillow RGBA image from DDS bytes: Pillow's native decoder, else ours (DXT1/3/5, BGRA32)."""
+    from PIL import Image, UnidentifiedImageError
     from asset_convert.nif.flipbook import read_dds_header, decode_dxt
 
+    try:
+        return Image.open(io.BytesIO(dds_bytes)).convert('RGBA')
+    except (UnidentifiedImageError, OSError, ValueError):
+        pass
     w, h, pf_flags, fourcc, rgb_bits = read_dds_header(dds_bytes)
     payload = dds_bytes[128:]
     if pf_flags & 0x4:

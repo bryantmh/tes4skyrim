@@ -33,6 +33,19 @@ void SampleLeveling();
 // governing attribute and specialization; nothing without a row.
 void CreditSkillIncrease(int tes3Skill, int amount);
 
+// Credits `amount` skill increases to attribute `attribute` alone, for a skill
+// with a governing attribute and no SKIL row (a FO3/FNV custom skill).
+void CreditAttributeIncrease(int attribute, int amount);
+
+// The attribute screen's choice (a FO3/FNV start): each BASE attribute becomes
+// its value, the picks it earned re-scored, and from then on the race worn no
+// longer moves the start.
+// See: docs/plans/character_sheet.md#special
+void ChooseAttributes(const std::vector<int>& values);
+
+// Whether the attribute screen has set the player's start.
+bool AttributesChosen();
+
 // Level-ups whose attribute step has not been taken yet.
 int PendingLevelUps();
 

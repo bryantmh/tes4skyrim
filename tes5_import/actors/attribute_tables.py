@@ -30,6 +30,7 @@ from .custom_skill_items import custom_skill_item_rows, reset_skill_effects
 from .disposition import disposition_rows
 from .karma_falloutnv import karma_rows
 from .misc_stats import stat_lines
+from .special_falloutnv import START_ATTRIBUTE, custom_governing_rows, skill_rows
 from .stat_factions import FALLOUT_SKILL_AVS, faction_rows
 
 #: Player attribute globals `strength=Plugin.esm|FormID`, then stat factions `faction.<TES4 av>=...`.
@@ -275,8 +276,8 @@ def skill_text_rows(avifs: list) -> list:
 
 def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, master_export=None) -> int:
     """Stage a plugin's custom skill rows for MorrowindRuntime: a FO3/FNV
-    plugin's skill factions, training weapons, names and karma, and any plugin's
-    skill books and skill effects; 1 if written.
+    plugin's stat factions, attribute globals, training weapons, names, karma and
+    start tables, and any plugin's skill books and skill effects; files written.
 
     See: docs/commentary/tes_runtime_custom_skills.md#design
     See: docs/commentary/tes_runtime_karma.md#design
@@ -287,12 +288,25 @@ def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, ma
              + weapon_skill_rows(by_type.get('WEAP', []), plugin, writer.masters)
              + skill_text_rows(by_type.get('AVIF', []))
              + karma_rows(by_type, master_export, plugin, writer.masters, table_field)
-             + talked_rows(plugin, writer.masters) if fallout else [])
+             + global_lines(plugin, writer.masters) + custom_governing_rows() if fallout else [])
     lines += custom_skill_item_rows(by_type.get('BOOK', []), plugin, writer.masters)
     reset_skill_effects()
-    if lines:
+    tables = {ATTRIBUTES_TABLE: lines, **(_fallout_start_tables(plugin, writer.masters) if fallout else {})}
+    if any(tables.values()):
         os.makedirs(out_dir, exist_ok=True)
-    return _write(os.path.join(out_dir, ATTRIBUTES_TABLE), lines)
+    return sum(_write(os.path.join(out_dir, table), rows) for table, rows in tables.items())
+
+
+def _fallout_start_tables(plugin: str, masters: list) -> dict:
+    """A FO3/FNV plugin's SKIL rows, its player's start (every attribute at the
+    shared start) and its attribute-screen request row, by table.
+    See: docs/plans/character_sheet.md#special
+    """
+    start = {'EditorID': 'Player', **{f'DATA.{name}': START_ATTRIBUTE for name in TES4_ATTRIBUTE_NAMES}}
+    request = WELL_KNOWN_PROPERTIES.get(CHARGEN_REQUEST_GLOBAL, 0)
+    return {SKILLS_TABLE: skill_rows(),
+            ACTORS_TABLE: [_actor_line(start, [0] * len(MW_SKILL_TO_TES4))],
+            CHARGEN_TABLE: [owner_row('form.request', request, plugin, masters)] if request else []}
 
 
 def write_attribute_tables(by_type: dict, writer, output_path: str) -> int:

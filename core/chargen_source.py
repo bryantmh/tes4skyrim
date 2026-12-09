@@ -16,14 +16,14 @@ import os
 from pathlib import Path
 
 from asset_convert.sources import source_registry
+from asset_convert.sources.tes3_chain import source_chain
 from core.runtime_paths import SIDECAR_DIR
 from core.birthsign_text import (WORDS, icon_key, sign_lines, tes3_spell, tes3_tables,
                                  tes3_words, tes4_spell)
 from output_layout import record_dir
-from script_convert.context_setup import chargen_menu_plan, chargen_records
+from script_convert.chargen_plan import chargen_menu_plan, chargen_records
 from script_convert.message_menus import build_chargen_menus, class_line, sign_line
 from tes5_import.base.text_reader import parse_export_file
-from tes5_import.dialogue.morrowind_sidecar_source import source_chain
 from tes5_import.record_types.world_falloutnv import FALLOUT_ONLY_SIGS
 
 #: The config key naming the game whose classes and birthsigns the menus show.

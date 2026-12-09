@@ -38,9 +38,10 @@ FALLOUT_BLOCK_FILTER_PARAM = {
 FALLOUT_HANDLED_COMMANDS = frozenset({
     'setobjectivedisplayed', 'setobjectivecompleted', 'setobjectivefailed',
     'setquestdelay', 'getradiationlevel',
+    'setspecialpoints', 'showlovetestermenuparams', 'showspecialbookmenuparams', 'ssbmp',
 })
 
-#: S.P.E.C.I.A.L. stats TES4_ATTRIBUTES lacks; read and written as TES4's attributes are.
+#: S.P.E.C.I.A.L. stats TES4_ATTRIBUTES lacks: the stub where stat_access.special_call converts nothing.
 FALLOUT_ATTRIBUTES = frozenset({'perception', 'charisma'})
 
 #: FO3/FNV actor-value name -> Skyrim's, as conditions_falloutnv.FALLOUT_AV_TO_TES5 maps the index.

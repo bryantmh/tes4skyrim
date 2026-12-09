@@ -15,7 +15,7 @@ from core.gui.config import EXPORT_DIR, scan_skyrim_load_order
 from core.plugin_masters import masters_first, masters_from_export_header
 from output_layout import plugin_esm, record_dir
 from tools.esm.make_master import FLAG_ESM, read_header, resolve
-from core.gui.morrowind import mode_loads, saved_mode
+from core.gui.morrowind import mode_decides, mode_loads, saved_mode
 from tools.release.build_quest_markers import quest_plugins, tes3_plugin_files
 
 # ---------------------------------------------------------------------------
@@ -70,12 +70,26 @@ def default_master_plugins(session) -> list:
     return ordered
 
 
-def default_lod_plugins(session) -> list:
+def all_lod_plugins(session) -> list:
     """Converted plugins in plugins.txt order, the rest appended (as `create_lod_order` applies them)."""
     try:
         return create_lod_order(converted_plugins(session.out_root()), EXPORT_DIR)
     except Exception:
         return []
+
+
+def default_lod_plugins(session) -> list:
+    """`all_lod_plugins` less those the saved Morrowind mode does not load.
+    See: docs/commentary/core_gui.md#lod-follows-the-morrowind-mode"""
+    mode = saved_mode(session.cfg)
+    return [n for n in all_lod_plugins(session) if mode_loads(mode, n)]
+
+
+def mode_lod_off(session, names: list, off: list) -> list:
+    """The unticked plugins: the user's, except that the Morrowind mode alone ticks the ones it decides."""
+    mode = saved_mode(session.cfg)
+    return ([n for n in off if not mode_decides(mode, n)]
+            + [n for n in names if mode_decides(mode, n) and not mode_loads(mode, n)])
 
 
 def refresh_patch_plugins(session) -> list:
@@ -216,9 +230,10 @@ class LodPick(PluginOrder):
 
     def __init__(self, session):
         """Seed from the confirmed selection and scan the exports once."""
-        names = default_lod_plugins(session)
+        names = all_lod_plugins(session)
         deps, self.ws_by, self.ws_why = _scan_lod(session, names)
-        super().__init__(names, session.selection.lod_order, session.selection.lod_off, deps)
+        super().__init__(names, session.selection.lod_order, mode_lod_off(session, names, session.selection.lod_off),
+                         deps)
         self.session = session
         self.force = session.selection.lod_force
         self.defined_by = None

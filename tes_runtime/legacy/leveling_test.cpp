@@ -304,6 +304,23 @@ void GlobalCases() {
 
 }  // namespace
 
+// The attribute screen's choice sets each base and holds it against a race change.
+void ChosenAttributeCases() {
+    std::printf("the attribute screen sets the start, and the race no longer moves it\n");
+    Check(!AttributesChosen(), "nothing chosen before the screen");
+    ChooseAttributes({50, 40, 30, 45, 40, 35, 40, 50});
+    Check(AttributesChosen(), "chosen after it");
+    Check(ActorBaseAttribute("player", kStrength) == 50.0f &&
+              ActorBaseAttribute("player", kLuck) == 50.0f,
+          "Strength 50, Luck 50");
+    g_race = g_race == kDarkElf ? kDarkElfVampire : kDarkElf;
+    SampleLeveling();
+    Check(ActorBaseAttribute("player", kEndurance) == 35.0f, "a new race leaves Endurance at 35");
+    const int before = AttributeIncreases(kAgility);
+    CreditAttributeIncrease(kAgility, 2);
+    Check(AttributeIncreases(kAgility) == before + 2, "a custom skill's rise credits its attribute");
+}
+
 int main() {
     ClearScriptTables();
     LoadScriptTables(FixtureDir());
@@ -322,6 +339,7 @@ int main() {
     ClassCases();
     GoverningCases();
     GlobalCases();
+    ChosenAttributeCases();
     g_failures += CustomSkillCases();
     g_failures += KarmaCases();
     std::printf(g_failures ? "%d FAILED\n" : "all passed\n", g_failures);

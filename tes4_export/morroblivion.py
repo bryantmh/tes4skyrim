@@ -14,7 +14,7 @@ See: docs/commentary/tes4_export_morrowind.md#morroblivion-meshes
 import os
 from pathlib import Path
 
-from asset_convert.sources.morrowind_assets import source_meshes
+from asset_convert.sources.morrowind_assets import plugin_meshes
 from output_layout import record_dir
 from source_paths import resolve_plugin_path
 from tes5_import.base.text_reader import parse_export_file
@@ -182,7 +182,7 @@ class MorroblivionModels:
                 and (self.own_meshes / rel.replace(chr(92), '/')).is_file():
             return True
         if self._own_archive is None:
-            self._own_archive = source_meshes(self._source_path)
+            self._own_archive = plugin_meshes(self._source_path)
         return rel in self._own_archive
 
 

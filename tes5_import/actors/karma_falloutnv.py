@@ -13,7 +13,7 @@ See: docs/commentary/tes_runtime_karma.md#design
 import struct
 
 from ..base.owned_records import adopt_or_write, global_record, hidden_faction, owner_row
-from ..base.text_reader import get_float, get_formid, get_str
+from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..packages.aliases import master_records
 from ..record_types.sound import get_sndr_for_soun
 from .combat_style import game_settings
@@ -49,7 +49,7 @@ NOTICE_SETTINGS = ('sKarmaMinorGained', 'sKarmaMajorGained', 'sKarmaMinorLost', 
 #: The sounds RewardKarma plays, by EditorID (PlayerCharacter::RewardKarma, FNV 0x0094fd30).
 SOUNDS = {'up': 'UIKarmaUp', 'down': 'UIKarmaDown'}
 
-#: This run's records ('global', 'faction') and {source GLOB FormID: authored value} ('values').
+#: This run's records ('global', 'faction') and {output GLOB FormID: authored value} ('values').
 _state: dict = {}
 
 
@@ -58,10 +58,11 @@ def karma_rank(karma: float) -> int:
     return max(0, min(100, round((karma - KARMA_FLOOR) / KARMA_STEP)))
 
 
-def _global_values(by_type: dict, master_export: dict) -> dict:
-    """{source GLOB FormID: authored value} for the masters' globals and this plugin's own."""
+def global_values(by_type: dict, master_export: dict, flags: int = 0) -> dict:
+    """{output GLOB FormID: value} for the masters' and own globals with every record flag in `flags`."""
     recs = [rec for _, rec in master_records(master_export, 'GLOB')] + list(by_type.get('GLOB', ()))
-    return {get_formid(rec, 'FormID'): get_float(rec, 'FLTV.Value') for rec in recs}
+    return {get_formid(rec, 'FormID'): get_float(rec, 'FLTV.Value') for rec in recs
+            if get_int(rec, 'RecordFlags') & flags == flags}
 
 
 def create_karma_records(writer, master_index, by_type: dict, master_export: dict, fallout: bool) -> dict:
@@ -74,7 +75,7 @@ def create_karma_records(writer, master_index, by_type: dict, master_export: dic
                              lambda fid: global_record(fid, KARMA_GLOBAL, 'f', start))
     ffid, _ = adopt_or_write(writer, master_index, 'FACT', KARMA_FACTION,
                              lambda fid: hidden_faction(fid, KARMA_FACTION))
-    _state.update(global_fid=gfid, faction=ffid, values=_global_values(by_type, master_export))
+    _state.update(global_fid=gfid, faction=ffid, values=global_values(by_type, master_export))
     return {KARMA_GLOBAL: gfid, KARMA_FACTION: ffid}
 
 

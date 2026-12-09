@@ -12,8 +12,10 @@
 
 namespace tesruntime::mw {
 
-// The text colors the plugin draws with: Skyrim's palette when the last menu
-// opened carries the movie's SkyrimStyle marker, else Morrowind's.
+// The text colors the plugin draws with: the palette of the look whose marker
+// (SkyrimStyle, FalloutGreenStyle...) the last menu opened carries, else Morrowind's.
+// It also takes the movie's FontMetrics advances, so CharWidth measures in the
+// movie's own face (a Fallout look's Monofonto) rather than MysticCards'.
 // See: docs/commentary/morrowind_runtime.md#menu-styles
 const layout::Palette& Colors();
 

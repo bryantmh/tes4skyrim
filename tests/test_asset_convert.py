@@ -344,9 +344,11 @@ class TestBsaExtract:
             (Path(tmpdir) / 'Test - Textures.bsa').write_bytes(b'BSA\x00')
             (Path(tmpdir) / 'Test.bsa').write_bytes(b'BSA\x00')
             (Path(tmpdir) / 'Other.bsa').write_bytes(b'BSA\x00')
+            (Path(tmpdir) / 'Test - Distant Objects.bsa').write_bytes(b'BSA\x00')
 
             bsas = get_bsa_files(tmpdir, 'Test.esm')
             names = [b.name for b in bsas]
+            assert names.index('Test - Distant Objects.bsa') > names.index('Test - Meshes.bsa')
             assert 'Test - Meshes.bsa' in names
             assert 'Test - Textures.bsa' in names
             assert 'Test.bsa' in names

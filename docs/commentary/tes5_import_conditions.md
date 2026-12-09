@@ -454,9 +454,15 @@ Guns to Archery (guns convert to crossbows), Melee Weapons to One-Handed (and
 Two-Handed, [split](../plans/character_sheet.md#bug-blade-blunt)), Unarmed to
 One-Handed like TES4 Hand to Hand, Barter and Speech to Speech, Lockpick to
 Lockpicking, Repair to Smithing, Medicine to Restoration. Karma reads its own global or
-faction rank ([karma](tes_runtime_karma.md#conditions)). SPECIAL,
-Action Points, XP, limb condition, rads, Explosives, Science and Survival have
-none and drop (fail open), for the reason TES4 attributes do (below).
+faction rank ([karma](tes_runtime_karma.md#conditions)). SPECIAL (5-11) reads
+the [shared attribute](../plans/character_sheet.md#special) against the
+comparand × 10: the player's `TES4Player<Attribute>` global on the target or
+the player by reference, any other actor's attribute faction rank
+(`conditions._special_ctda`); Charisma is Personality, Perception is Agility. A
+comparand global flagged Constant (0x40) is inlined at its value × 10 (FO3's
+speech checks against `SpeechSpecialHigh` 7 and its Medium and Low siblings,
+92 of FO3's 125 SPECIAL checks); any other global comparand drops. Action Points, XP, limb condition, rads and Survival
+have none and drop (fail open), for the reason TES4 attributes do (below).
 `Variable01`-`10` keep their names, as the converted FNV scripts do.
 
 ## <a id="convert-ctda-phases"></a>`convert_ctda`: the three phases and why each is shaped as it is

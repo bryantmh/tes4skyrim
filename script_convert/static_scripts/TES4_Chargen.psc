@@ -34,3 +34,12 @@ Int Function Ask(GlobalVariable request, Int kind, GlobalVariable choice) Global
   EndIf
   Return picked - 1
 EndFunction
+
+; Asks for the attribute screen (kind 3), a FO3/FNV SPECIAL screen's stand-in,
+; and returns at once: the runtime opens it at its next tick.
+; See: docs/plans/character_sheet.md#special
+Function AskAttributes(GlobalVariable request) Global
+  If request && request.GetValue() == 0
+    request.SetValue(3)
+  EndIf
+EndFunction

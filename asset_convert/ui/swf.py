@@ -34,6 +34,7 @@ TAG_DEFINE_BITS_LOSSLESS_2 = 36
 TAG_DEFINE_SHAPE_3 = 32
 TAG_DO_ACTION = 12
 TAG_PLACE_OBJECT_2 = 26
+TAG_PLACE_OBJECT_3 = 70
 TAG_DEFINE_SPRITE = 39
 TAG_DO_INIT_ACTION = 59
 TAG_EXPORT_ASSETS = 56
@@ -157,7 +158,7 @@ class Swf:
         total = 8 + len(body)
         if compress:
             return b'CWS' + bytes([self.version]) + struct.pack('<I', total) \
-                + zlib.compress(bytes(body), 9)
+                + zlib.compress(bytes(body))
         return b'FWS' + bytes([self.version]) + struct.pack('<I', total) \
             + bytes(body)
 
@@ -323,7 +324,7 @@ def define_bits_lossless2(character_id: int, width: int, height: int,
     if len(argb) != expect:
         raise ValueError(f'ARGB data is {len(argb)} bytes, expected {expect}')
     data = struct.pack('<HBHH', character_id, 5, width, height)
-    data += zlib.compress(bytes(argb), 9)
+    data += zlib.compress(bytes(argb))
     return Tag(TAG_DEFINE_BITS_LOSSLESS_2, data)
 
 
@@ -516,6 +517,21 @@ def place_object2(depth: int, character_id: int = None, name: str = None,
     if name is not None:
         out += name.encode('latin1') + b'\x00'
     return Tag(TAG_PLACE_OBJECT_2, bytes(out))
+
+
+def place_object3(depth: int, character_id: int, name: str, filters: list) -> Tag:
+    """`place_object2`'s placement with a surface filter list (each record from `drop_shadow`).
+
+    See: docs/commentary/morrowind_runtime.md#bar-numbers
+    """
+    body = place_object2(depth, character_id, name).data
+    return Tag(TAG_PLACE_OBJECT_3, bytes([body[0], 0x01]) + body[1:] + bytes([len(filters)]) + b''.join(filters))
+
+
+def drop_shadow(rgba: tuple, blur: float, strength: float, distance: float = 0.0, angle: float = 0.0) -> bytes:
+    """One single-pass DropShadowFilter record; at distance 0, an outline `blur` px wide."""
+    fixed = [round(v * 65536) for v in (blur, blur, angle, distance)]
+    return bytes([0, *rgba]) + struct.pack('<iiiih', *fixed, round(strength * 256)) + bytes([0x21])
 
 
 class BitReader:

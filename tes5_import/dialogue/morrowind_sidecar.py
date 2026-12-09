@@ -35,8 +35,9 @@ from .morrowind_placements import (PLACED_EXPORTS, SCRIPTED_EXPORTS, SCRIPTED_TY
                                    cell_place, export_records, first_placements, folder_tables,
                                    forget_folder_tables, master_scripted,
                                    placement, rebased_formid)
+from asset_convert.sources.tes3_chain import source_chain
 from .morrowind_sidecar_source import (forget_gathered, gather,
-                                       own_dialogue_blocks, source_chain,
+                                       own_dialogue_blocks,
                                        spell_kinds, weapon_kinds)
 from .morrowind_owner_gates import OWNER_GATES_TABLE, owner_gate_rows
 from .morrowind_temples import skyrim_rows

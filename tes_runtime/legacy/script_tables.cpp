@@ -153,8 +153,9 @@ constexpr const char* kSkillFactionPrefix = "skill.";
 constexpr const char* kSkillItemKinds[] = {"weapon", "book", "fortify", "damage"};
 LayeredTable<FormRef> g_skillFactions{false};
 std::vector<SkillItem> g_skillItems;
-// And its `name.<skill>` / `desc.<skill>` rows: the skill's own text.
-constexpr const char* kSkillTextPrefixes[] = {"name.", "desc."};
+// And its `name.<skill>` / `desc.<skill>` rows: the skill's own text; and
+// `govern.<skill>`: its governing attribute.
+constexpr const char* kSkillTextPrefixes[] = {"name.", "desc.", "govern."};
 LayeredTable<std::string> g_skillText{false};
 
 // Its `karma.<key>` rows: the karma globals, forms, settings and notice texts.

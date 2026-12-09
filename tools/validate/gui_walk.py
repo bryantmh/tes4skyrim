@@ -46,6 +46,8 @@ WALK_LIMIT = 900
 ERROR_LABELS = ("Something went wrong", "Traceback", "WinError", "invalid handle")
 #: Seconds a step waits for its expected labels.
 STEP_WAIT = 8.0
+#: Pixels from a dropdown's caption down to the dropdown itself.
+DROPDOWN_BELOW = 30
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL = 0x200, 0x201, 0x202, 0x20A
 USER, GDI, K32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
 
@@ -121,14 +123,15 @@ class Window:
     def find(self, label: str, nth: int = 0, exact: bool = True):
         """The client center of the `nth` label equal to (or, not `exact`, containing) `label`, or None."""
         hits = [pos for text, pos in self.labels() if (text == label if exact else label in text)]
-        return hits[nth] if len(hits) > nth else None
+        return hits[nth] if -len(hits) <= nth < len(hits) else None
 
     def post(self, msg: int, wparam: int, x: int, y: int) -> None:
         """Post one mouse message at client (x, y)."""
         USER.PostMessageW(self.hwnd, msg, wparam, (y << 16) | (x & 0xFFFF))
 
     def click_at(self, x: int, y: int) -> None:
-        """A left click at client (x, y)."""
+        """A left click at client (x, y), releasing first a button a `point` step left held."""
+        self.post(WM_LBUTTONUP, 0, x, y)
         self.post(WM_MOUSEMOVE, 0, x, y)
         time.sleep(0.03)
         self.post(WM_LBUTTONDOWN, 1, x, y)
@@ -314,6 +317,45 @@ def owned_window(win: Window, title: str):
         if w.window_text() == title:
             return w.handle
     return 0
+
+
+def dropdown(label: str, option: str, nth: int = -1):
+    """An action opening the dropdown under the `nth` label `label` (the last: a dialog's, over the screen's own)
+    and clicking `option` in its list."""
+    def _do(win):
+        """False when the label or the option is missing."""
+        pos = win.find(label, nth)
+        if pos is None:
+            return False
+        before = set(win.labels())
+        win.click_at(pos[0], pos[1] + DROPDOWN_BELOW)
+        time.sleep(0.8)
+        shown = [p for text, p in win.labels() if text == option and (text, p) not in before]
+        if not shown:
+            return False
+        win.click_at(*shown[0])
+        return True
+    return _do
+
+
+def point(label: str, dx: int, dy: int, nth: int = -1):
+    """An action holding the pointer at (`dx`, `dy`) from the `nth` label `label` until the next step's click: the
+    button stays down, so the window keeps the mouse while the real cursor is elsewhere.
+
+    See: docs/commentary/core_gui.md#menu-preview
+    """
+    def _do(win):
+        """False when the label is missing."""
+        pos = win.find(label, nth)
+        if pos is None:
+            return False
+        x, y = pos[0] + dx, pos[1] + dy
+        win.post(WM_LBUTTONUP, 0, x, y)
+        win.post(WM_LBUTTONDOWN, 1, x, y)
+        win.post(WM_MOUSEMOVE, 1, x, y)
+        time.sleep(0.5)
+        return True
+    return _do
 
 
 def picker(label: str, title: str):
@@ -566,8 +608,20 @@ STEPS = [
     ("setup versions", tap("Supported versions"), ("Supported Skyrim versions",)),
     ("setup versions close", tap("Done"), ("!Supported Skyrim versions",)),
     ("setup skyrim folder picker", picker("Change", "Browse For Folder"), ("SKYRIM",)),
-    ("setup look skyrim", tap("Skyrim", 0), ()),
-    ("setup look morrowind", tap("Morrowind", 0), ()),
+    ("setup menu preview", tap("Preview menus"), ("Menu preview", "!Drawing the menus")),
+    ("setup preview look oblivion", dropdown("Look", "Oblivion"), ("!Drawing the menus",)),
+    ("setup preview screen stats", dropdown("Screen", "Character sheet"), ("!Drawing the menus",)),
+    ("setup preview hover tab", point("Screen", -153, 154), ()),
+    ("setup preview hover skill", point("Screen", -308, 251), ()),
+    ("setup preview hover attribute", point("Screen", -572, 343), ()),
+    ("setup preview look new vegas", dropdown("Look", "New Vegas (amber)"), ("!Drawing the menus",)),
+    ("setup preview hover fallout skill", point("Screen", -308, 251), ()),
+    ("setup preview icons fallout", dropdown("Icons", "Fallout"), ("!Drawing the menus",)),
+    ("setup preview look skyrim", dropdown("Look", "Skyrim"), ("!Drawing the menus",)),
+    ("setup preview screen level up", dropdown("Screen", "Level up"), ("!Drawing the menus",)),
+    ("setup preview look morrowind", dropdown("Look", "Morrowind"), ("!Drawing the menus",)),
+    ("setup preview icons morrowind", dropdown("Icons", "Morrowind"), ("!Drawing the menus",)),
+    ("setup preview close", tap("Close"), ("!Menu preview",)),
     ("setup icons oblivion", tap("Oblivion", 0), ()),
     ("setup icons morrowind", tap("Morrowind", 1), ()),
     ("setup continue", tap("Continue"), ("PLUGIN", "STATUS")),

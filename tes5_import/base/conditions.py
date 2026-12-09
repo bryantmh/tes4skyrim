@@ -35,6 +35,7 @@ from .owned_records import (FALLOUT_VTYP_BY_SOURCE, MGEF_FAMILY_KEYWORDS, PLAYER
                             TALKED_TO_PC_FACTION, WELL_KNOWN_PROPERTIES)
 from .race_factions import race_faction
 from ..actors.stat_factions import fallout_skill_faction, stat_faction
+from ..actors.special_falloutnv import SPECIAL_AVS, SPECIAL_SCALE, constant_global
 from ..actors.disposition import disposition_faction
 from .split_skill_conditions import split_skill_ctdas
 from .text_reader import (ENGINE_FIXED_FORMIDS, PLAYER_REF_FID, get_formid_index_offset,
@@ -698,6 +699,8 @@ def convert_ctda(raw: bytes, offset: 'int | None' = None,
     if settled:
         return settled
     karma = _karma_ctda(raw, head, offset)
+    if karma is None:
+        karma = _special_ctda(raw, head, offset)
     if karma is not None:
         return karma or None
     if type_byte & CTDA_USE_GLOBAL:
@@ -747,11 +750,34 @@ def _karma_ctda(raw: bytes, head: tuple, offset: int) -> 'bytes | None':
     if type_byte & CTDA_RUN_ON_TARGET or (run_on == RUN_ON_REFERENCE and reference == PLAYER_REF_FID):
         comp = _remap_global(comp_raw, offset) if on_global else comp_raw
         return _pack_ctda(type_byte & ~CTDA_RUN_ON_TARGET, comp, FUNC_GET_GLOBAL_VALUE, karma_global(), 0, 0, 0)
-    rank = rank_comparand(comp_raw, bool(on_global))
+    rank = rank_comparand(_remap_formid(comp_raw, offset) if on_global else comp_raw, bool(on_global))
     if rank is None or not karma_faction():
         return b''
     return _pack_ctda(type_byte & ~CTDA_USE_GLOBAL, struct.unpack('<I', struct.pack('<f', rank))[0],
                       FUNC_GET_FACTION_RANK, karma_faction(), 0, run_on, reference)
+
+
+def _special_ctda(raw: bytes, head: tuple, offset: int) -> 'bytes | None':
+    """A FO3/FNV SPECIAL read as its attribute against the comparand × 10 (a Constant global's
+    value inlined): the player's global, any other actor's stat faction rank; b'' to drop it
+    (any other global comparand); None for any other condition.
+    See: docs/plans/character_sheet.md#special
+    """
+    type_byte, comp_raw, func_idx, param1, _param2, run_on, reference = head
+    if len(raw) < FALLOUT_CTDA_SIZE or func_idx not in _AV_PARAM_FUNCS or param1 not in SPECIAL_AVS:
+        return None
+    attribute = SPECIAL_AVS[param1]
+    value = (constant_global(_remap_formid(comp_raw, offset)) if type_byte & CTDA_USE_GLOBAL
+             else struct.unpack('<f', struct.pack('<I', comp_raw))[0])
+    if value is None:
+        return b''
+    type_byte &= ~CTDA_USE_GLOBAL
+    comp = struct.unpack('<I', struct.pack('<f', value * SPECIAL_SCALE))[0]
+    if type_byte & CTDA_RUN_ON_TARGET or (run_on == RUN_ON_REFERENCE and reference == PLAYER_REF_FID):
+        form = WELL_KNOWN_PROPERTIES.get(PLAYER_ATTRIBUTE_GLOBALS[attribute], 0)
+        return _pack_ctda(type_byte & ~CTDA_RUN_ON_TARGET, comp, FUNC_GET_GLOBAL_VALUE, form, 0, 0, 0) if form else b''
+    form = stat_faction(attribute)
+    return _pack_ctda(type_byte, comp, FUNC_GET_FACTION_RANK, form, 0, run_on, reference) if form else b''
 
 
 def convert_ctda_list(rec: dict, offset: 'int | None' = None,

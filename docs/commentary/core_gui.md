@@ -181,11 +181,62 @@ The shared in-game menus (look, icons, classes and birthsigns) are chosen here, 
 serves every converted game. A choice with more than three options (classes and birthsigns lists every
 converted game) is a dropdown: a segmented row does not wrap and ran off the window.
 
+### <a id="menu-preview"></a>The menu preview
+
+"Preview menus" opens a dialog (`menu_preview_view.MenuPreview`) with its own Look, Icons and Screen
+picks, so any pair can be compared before a conversion builds it. Each pair is built once per window,
+in the GUI's own process, on a worker thread: `tools/generators/menu_preview_screens.screens` makes each
+menu movie with the real generators and parses it once (`menu_preview.Renderer`). A cold pair takes
+0.5-0.9 s; the screens never touch the disk. (The old design ran `menu_preview.py` as a subprocess per
+pair, 3.3-5.5 s, and could not run inside TESRACT.exe at all: that module was not in its run list.)
+
+The dialog is interactive. The image reports the pointer as fractions of itself (`preview-hover`,
+also when the pointer enters without moving), which map back to stage pixels through the screen's crop.
+Each `Screen` hit-tests the movie's own text fields, where the sample state puts them, and redraws
+(4-21 ms) only when what is under the pointer changes, or as a tooltip follows it:
+
+- the rows, topics, tabs, picks, OK and Goodbye that the runtime lights turn `normalOver`; a pressed
+  one keeps its color, as `PushTabs` and the chargen lists do;
+- attributes (character sheet, level up) and skill rows (character sheet) show `StatTip`, placed as
+  `StatTip::Place` places it (32 px under the pointer, shifted by its share of the stage, kept on the
+  stage, flipped above it at the bottom edge). A skill tip shows Skyrim's name and description and a
+  sample progress, but no governing attribute: the runtime reads that from a loaded Morrowind plugin's
+  SKIL rows, which the preview has no plugin for.
+
+Each screen is cropped to its menu plus every tooltip it can show, so the picture never jumps. Text
+is drawn in the look's own face (`menu_preview.face`): Monofonto's glyphs for the Fallout looks,
+MysticCards otherwise. "Use these" saves the pair as the Setup choices.
+
+What made a cold pair fast: `menu_preview.py`, Morrowind look and icons, cold process, in order.
+
+| Change | Run after it |
+|---|---|
+| Before | ~5.5 s |
+| Pillow's own DDS decoder in `ui_menus.to_image`; BSA entries read directly | 3.3-4 s |
+| BSAs indexed lazily by name hash (`bsa_extract.BsaHashIndex`, 0.24 s to 0.01 s an install); the DefineFont2 built once per face, not per movie (it was 0.15 s a movie) | 2.41 s |
+| `chargen_plan` and `tes3_chain` split out of `context_setup` and the sidecar reader, whose imports pulled in pyffi and scipy (0.83 s) | 1.81 s |
+| Each menu texture decoded once per run (`morrowind_menu_art.load`; 517 decodes before) | 1.45 s |
+| zlib's default level for SWF bitmaps instead of 9: 0.37 s to 0.13 s for 1.3% more bytes | |
+
+The GUI skips the process start and the PNGs on top of this.
+
+`gui_walk`'s `point` step proves the hover in the real window. A synthetic move alone is undone at
+once: Windows sends `WM_MOUSELEAVE` because the real cursor is not over the walk's window. So `point`
+holds the left button down (the window keeps the mouse), and the next click releases it first.
+
 ## <a id="choose"></a>Step 2, Choose: games and plugins
 
 A game card per data folder and per standalone added mod. Picking a Morrowind game asks for its mode
 (vanilla, Morroblivion, hybrid) before anything else; every Morrowind mod follows the root's mode, and
-changing it later offers to rebuild the Morroblivion patch. The same card asks whose animations the
+changing it later offers to rebuild the Morroblivion patch.
+<a id="one-click-hybrid"></a>Hybrid needs `Morrowind_ob.esm` only exported and extracted, never
+converted: everything it borrows is read from Morroblivion's export tree. Until that export exists the
+Hybrid card shows "Export Morrowind_ob.esm and use Hybrid" (`ModeOpt.action`, both mode questions), which
+finds the file in a registered Data folder or asks for it (registering its folder), runs Export and Extract
+on it and on any of its masters with no export (`morrowind.hybrid_export_cmd`), and saves hybrid when that
+run succeeds (`choose_view._export_for_hybrid`). A full convert of Morroblivion is not only unneeded, it adds
+a `Morrowind_ob.esm` output whose `WrldMorrowind` shares Morrowind.esm's worldspace name
+([below](#lod-follows-the-morrowind-mode)). The same card asks whose animations the
 thrown weapons play (`morrowindThrowAnims`: New Vegas's, offered only when a registered install has them,
 or Morrowind's; [tes_runtime_guns.md](tes_runtime_guns.md#new-vegas-throw)); an install answered before
 the question existed is asked again, preselected. Changing it later drops the Creatures step's record
@@ -552,6 +603,18 @@ The LOD dialog's Reset rescans on a worker (seconds in the compiled app) and the
 dialog if it is still open (`_reset_read`). It used to reopen it: Reset followed by Done brought the
 dialog back over the screen a few seconds later, where it swallowed the next clicks (the walk caught
 it in the compiled build only, where the rescan is slow enough to lose the race).
+
+<a id="lod-follows-the-morrowind-mode"></a>**The Morrowind mode ticks its own plugins.** Morrowind.esm's
+converted worldspace and Morroblivion's are both named `WrldMorrowind`, and Create LOD merges worldspaces
+by name with the later plugin winning, so with both converted a default bake took `Morrowind_ob.esm`'s
+references (plugin 22 of 34 against Morrowind.esm's 1). Morrowind.esm's large statics, flagged Has
+Distant LOD, then got none and vanished past the loaded cells while their small windows and doors (no LOD
+flag) stayed; a user's report. `morrowind.mode_loads` therefore loads Morroblivion's plugins and the patch
+only in Morroblivion mode, and Morrowind, Tribunal and Bloodmoon only outside it. The LOD dialog ticks those
+plugins from the saved mode whatever was saved (`loadorder.mode_lod_off`, `mode_decides`; other plugins keep
+the user's ticks), and with no confirmed choice Create LOD gets `default_lod_plugins`, every converted plugin
+the mode loads, instead of no `--plugins` (which read every converted plugin). No mode chosen yet decides
+nothing.
 
 Reopening the dialog seeds it from the last confirmed choice, as the old Tk panel did. Arktwend's
 `WrldArktwend` needs no Force ([always LOD](asset_convert_terrain.md#morrowind-format-worldspaces)).

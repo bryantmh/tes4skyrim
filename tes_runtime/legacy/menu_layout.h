@@ -66,8 +66,15 @@ constexpr int kTextGutter = 2;
 
 struct Palette { unsigned normal; unsigned normalOver; unsigned normalPressed; unsigned link; unsigned linkOver; unsigned linkPressed; unsigned answer; unsigned answerOver; unsigned answerPressed; unsigned header; unsigned notify; unsigned disabled; };
 constexpr Palette kMorrowindColors{0xCAA560, 0xDFC99F, 0xF3EDDD, 0x707ECF, 0x8F9BDA, 0xAFB8E4, 0x96321E, 0xDFC99F, 0xF3EDDD, 0xDFC99F, 0xDFC99F, 0xB3A887};
-constexpr Palette kSkyrimColors{0xC8C8C8, 0xFFFFFF, 0xFFFFFF, 0x96AFD2, 0xC8D7EB, 0xE6ECF5, 0xCD785F, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0x737373};
-constexpr const char* kStyleMarker = "_root.SkyrimStyle._x";
+struct StyleColors { const char* marker; Palette colors; };
+constexpr StyleColors kStyleColors[] = {
+    {"_root.SkyrimStyle._x", {0xC8C8C8, 0xFFFFFF, 0xFFFFFF, 0x96AFD2, 0xC8D7EB, 0xE6ECF5, 0xCD785F, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0x737373}},
+    {"_root.OblivionStyle._x", {0x753B21, 0xB25100, 0x782200, 0x334F8E, 0xB25100, 0x002278, 0xB6281C, 0xB25100, 0x782200, 0x213B75, 0x782200, 0xB5937A}},
+    {"_root.FalloutGreenStyle._x", {0x16D96D, 0x6AFFAC, 0xA3FFCC, 0x53FFA0, 0x8CFFC0, 0xBAFFD9, 0xFF432A, 0xFF8575, 0xFFB4AA, 0x48FF99, 0x1AFF80, 0x0C733A}},
+    {"_root.FalloutAmberStyle._x", {0xD99B38, 0xFFD084, 0xFFE2B3, 0xFFC871, 0xFFDAA0, 0xFFE9C6, 0xFF432A, 0xFF8575, 0xFFB4AA, 0xFFC568, 0xFFB642, 0x73521E}},
+    {"_root.FalloutWhiteStyle._x", {0xD9D9D9, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFF432A, 0xFF8575, 0xFFB4AA, 0xFFFFFF, 0xFFFFFF, 0x737373}},
+};
+constexpr const char* kFontMetricsField = "_root.FontMetrics.text";
 
 constexpr const char* kFieldName = "_root.Name";
 constexpr const char* kFieldHistory = "_root.History";

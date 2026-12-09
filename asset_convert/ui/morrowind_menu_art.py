@@ -92,6 +92,9 @@ BUTTON = {
     'br': 'menu_button_frame_bottom_right_corner',
 }
 
+#: Textures decoded this run: `{(id(files), folder, name): (files, image)}`.
+_DECODED = {}
+
 
 class MissingArtError(RuntimeError):
     """No registered install has such a texture."""
@@ -103,13 +106,19 @@ class MissingArtError(RuntimeError):
 
 def load(files, name: str, folder: str = TEXTURES):
     """One UI texture as a Pillow RGBA image, by its name under `folder` (no
-    ext), read from `files` (`menu_art.FileChain`: the installs holding the art)."""
-    data = files.read(folder + chr(92) + name + '.dds') if files else None
-    if data is None:
-        raise MissingArtError(
-            f'{name}.dds not found -- register a Morrowind install, or the '
-            f'menu cannot be built')
-    return to_image(data)
+    ext), read from `files` (`menu_art.FileChain`: the installs holding the art).
+    Each texture is decoded once per run; callers get their own copy."""
+    key = (id(files), folder, name)
+    held = _DECODED.get(key)
+    if held is None or held[0] is not files:
+        data = files.read(folder + chr(92) + name + '.dds') if files else None
+        if data is None:
+            raise MissingArtError(
+                f'{name}.dds not found -- register a Morrowind install, or the '
+                f'menu cannot be built')
+        held = (files, to_image(data))
+        _DECODED[key] = held
+    return held[1].copy()
 
 
 def _edge(img, width: int, height: int):
@@ -285,6 +294,14 @@ SKILL_ICONS = {6: 'combat_longblade', 7: 'combat_axe', 8: 'stealth_marksman',
 COVER_RGBA = (0, 0, 0, 255)
 
 
+#: Skyrim skills Morrowind has no icon for, made in its style (`morrowind_made_icons`).
+MADE_SKILLS = {15: 'stealth_pickpocket'}
+
+#: Each custom skill's icon (custom_skills.cpp's keys): made in Morrowind's style, or Morrowind's own under icons\k.
+MADE_CUSTOM = {'guns': 'combat_guns', 'explosives': 'combat_explosives', 'science': 'magic_science'}
+OWN_CUSTOM = {'unarmored': 'magic_unarmored'}
+
+
 class MorrowindIcons:
     """Morrowind's attribute and skill icons, level-up class images and gold coin."""
 
@@ -295,9 +312,20 @@ class MorrowindIcons:
         """Attribute `index`'s icon (TES3 order)."""
         return load(self.root, 'k' + chr(92) + ATTRIBUTE_ICONS[index], ICONS)
 
+    def _made(self, name):
+        """The made icon `name`, or None; imported late, as morrowind_made_icons imports this module."""
+        from asset_convert.ui.morrowind_made_icons import made_icon
+        return made_icon(self.root, name) if name else None
+
     def skill(self, av: int):
-        """Skyrim skill `av`'s nearest Morrowind skill icon."""
-        return load(self.root, 'k' + chr(92) + SKILL_ICONS[av], ICONS)
+        """Skyrim skill `av`'s icon: made in Morrowind's style, else its nearest Morrowind skill's."""
+        return self._made(MADE_SKILLS.get(av)) or load(self.root, 'k' + chr(92) + SKILL_ICONS[av], ICONS)
+
+    def custom(self, key: str):
+        """Custom skill `key`'s icon: Morrowind's own, or made in its style; None for another key."""
+        if key in OWN_CUSTOM:
+            return load(self.root, 'k' + chr(92) + OWN_CUSTOM[key], ICONS)
+        return self._made(MADE_CUSTOM.get(key))
 
     def class_image(self, name: str):
         """The level-up picture for class image `name`, at its own 256x128."""

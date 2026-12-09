@@ -28,7 +28,8 @@ end
 # 40-50: "Okay. No sense keeping you in bed anymore" (45), "Take it slow now" (55 frees movement). The player walks to the
 # vigor tester: its trigger (REFR 00104C16, VCG01VigorTesterTriggerSCRIPT, box 216 x 93 at 1888 1835 7460) sets 60, and
 # Doc's "Go ahead and give the vigor tester a try" shows objective 30. Using the tester (VCG01VigorTesterREF 00104C13)
-# sets 65; VCG01SCRIPT's timer picks Doc's reaction (70), whose end sets 75 -> 76 -> 79 ("Let's go into the next room").
+# sets 65 and opens the attribute screen (the case places the 10 points and moves 3 from Luck to Agility);
+# VCG01SCRIPT's timer picks Doc's reaction (70), whose end sets 75 -> 76 -> 79 ("Let's go into the next room").
 # The player is placed 250 short of the trigger (teleport, then walk only through the box) and walks on toward the
 # tester (00104C13 at 1883 1763).
 case vcg01_vigor_tester
@@ -42,6 +43,31 @@ until 600 GetStage VCG01 >= 60
 until 1800 GetObjectiveDisplayed VCG01 30
 activate 00104C13
 until 600 GetStage VCG01 >= 65
+wait 120
+pick Strength
+pick Strength
+pick Strength
+pick Strength
+pick Strength
+pick Strength
+pick Endurance
+pick Endurance
+pick Endurance
+pick Endurance
+pick -Luck
+pick -Luck
+pick -Luck
+pick Agility
+pick Agility
+pick Agility
+wait 60
+pick OK
+wait 120
+until 300 GetGlobalValue TES4PlayerStrength == 46
+expect GetGlobalValue TES4PlayerEndurance == 44
+expect GetGlobalValue TES4PlayerAgility == 43
+expect GetGlobalValue TES4PlayerLuck == 37
+expect GetGlobalValue TES4PlayerPersonality == 40
 until 1800 GetStage VCG01 >= 79
 end
 

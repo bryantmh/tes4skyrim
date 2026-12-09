@@ -81,7 +81,7 @@ def test_a_plugin_unticked_in_the_lod_dialog_stays_unticked_when_reread(monkeypa
     from core.gui import loadorder
 
     names = ["Oblivion.esm", "Morrowind_ob.esm"]
-    monkeypatch.setattr(loadorder, "default_lod_plugins", lambda session: list(names))
+    monkeypatch.setattr(loadorder, "all_lod_plugins", lambda session: list(names))
     monkeypatch.setattr(loadorder, "_scan_lod", lambda session, n: ({x: set() for x in n}, {}, {}))
     monkeypatch.setattr(loadorder, "masters_first", lambda plugins, masters_of: list(plugins))
     session = Session(cfg={})
@@ -104,6 +104,22 @@ def test_only_morroblivion_mode_loads_the_compatibility_patch_in_place_of_morrow
     assert [mode_loads(mode, PATCH_NAME) for mode in ("vanilla", "hybrid", "morroblivion")] == [False, False, True]
     assert [mode_loads(mode, "Tribunal.esm") for mode in ("vanilla", "hybrid", "morroblivion")] == [True, True, False]
     assert mode_loads("hybrid", "TR_Mainland.esm") and mode_loads("morroblivion", "TR_Mainland.esm")
+    assert [mode_loads(mode, "Morrowind_ob.esm") for mode in (None, "vanilla", "hybrid", "morroblivion")] == [
+        True, False, False, True]
+
+
+def test_lod_ticks_follow_the_morrowind_mode(monkeypatch):
+    """Hybrid ticks Morrowind's masters and unticks Morroblivion, whatever was saved; other plugins keep the user's."""
+    from core.gui import loadorder
+
+    names = ["Morrowind.esm", "Tribunal.esm", "Oblivion.esm", "Morrowind_ob.esm", "TR_Mainland.esm"]
+    monkeypatch.setattr(loadorder, "all_lod_plugins", lambda session: list(names))
+    monkeypatch.setattr(loadorder, "_scan_lod", lambda session, n: ({x: set() for x in n}, {}, {}))
+    saved = {"order": names, "off": ["Morrowind.esm", "Oblivion.esm"], "force": False}
+    hybrid = Session(cfg={"morrowindSource": "hybrid", "lodChoice": saved})
+    assert loadorder.LodPick(hybrid).checked() == ["Morrowind.esm", "Tribunal.esm", "TR_Mainland.esm"]
+    morroblivion = Session(cfg={"morrowindSource": "morroblivion", "lodChoice": saved})
+    assert loadorder.LodPick(morroblivion).checked() == ["Morrowind_ob.esm", "TR_Mainland.esm"]
 
 
 def test_quest_markers_choose_plugins_as_lod_does(monkeypatch):

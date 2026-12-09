@@ -47,8 +47,8 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" plugin\store.cpp plugin\scop
    plugin\object_tick.cpp plugin\test_backend.cpp "%COMMON%\test_runner.cpp" plugin\main_thread.cpp "%COMMON%\main_tick.cpp" ^
    "%RT%\legacy\script_tables.cpp" plugin\persuasion.cpp ^
    plugin\travel.cpp plugin\script_test.cpp ^
-   plugin\leveling.cpp plugin\attribute_buffs.cpp plugin\leveling_test.cpp ^
-   plugin\custom_skills.cpp plugin\custom_skills_test.cpp "%RT%\legacy\karma.cpp" "%RT%\legacy\karma_test.cpp" "%COMMON%\peers.cpp" /Fo:objt\
+   "%RT%\legacy\leveling.cpp" plugin\attribute_buffs.cpp "%RT%\legacy\leveling_test.cpp" ^
+   "%RT%\legacy\custom_skills.cpp" plugin\custom_skills_test.cpp "%RT%\legacy\karma.cpp" "%RT%\legacy\karma_test.cpp" "%COMMON%\peers.cpp" /Fo:objt\
 if errorlevel 1 goto mwfail
 set BASE=objt\store.obj objt\chargen_tables.obj objt\scope.obj objt\log.obj objt\paths.obj
 set SCRIPTS=objt\game_actor.obj objt\dialogue_state.obj objt\script_context.obj ^

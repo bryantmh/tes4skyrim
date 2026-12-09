@@ -616,15 +616,33 @@ class TestFalloutActorValueNames:
         """A write renames the argument too."""
         assert 'ModActorValue("Speechcraft", 5)' in conv_line(converter, 'player.modav Speech 5', 'Quest')
 
-    @pytest.mark.parametrize('name', ['Perception', 'Charisma'])
-    def test_special_read_is_stubbed_open(self, converter, name):
-        """All seven S.P.E.C.I.A.L. stats read alike."""
-        assert conv_expr(converter, f'player.getav {name} >= 6', 'Quest') == '100.0 >= 6'
+    @pytest.mark.parametrize('name, attribute', [('Charisma', 'Personality'), ('Perception', 'Agility'),
+                                                 ('Strength', 'Strength')])
+    def test_special_reads_its_attribute_tenth(self, converter, monkeypatch, name, attribute):
+        """A Fallout SPECIAL read is its attribute on the 1-10 scale.
 
-    def test_special_write_is_dropped(self, converter):
-        """A S.P.E.C.I.A.L. write has nothing to write to."""
-        result = conv_line(converter, 'player.setav Charisma 7', 'Quest')
-        assert result.lstrip().startswith(';') and 'SetActorValue' not in result
+        See: docs/plans/character_sheet.md#special
+        """
+        monkeypatch.setattr(ScriptConverter, 'fallout_source', True)
+        assert conv_expr(converter, f'player.getav {name} >= 6', 'Quest') == (
+            f'Math.Floor(TES4_Attributes.Read(TES4Player{attribute}) / 10.0) >= 6')
+
+    def test_special_write_is_ten_attribute_points(self, converter, monkeypatch):
+        """A Fallout SPECIAL write moves its attribute ten points per point."""
+        monkeypatch.setattr(ScriptConverter, 'fallout_source', True)
+        assert conv_line(converter, 'player.modav Charisma 1', 'Quest').strip() == (
+            'TES4_Attributes.Modify(TES4PlayerPersonality, (1) * 10)')
+
+    def test_special_outside_fallout_is_stubbed_open(self, converter):
+        """Another game's script naming Charisma reads the stub, as before."""
+        assert conv_expr(converter, 'player.getav Charisma >= 6', 'Quest') == '100.0 >= 6'
+
+    @pytest.mark.parametrize('line', ['SetSPECIALPoints 40', 'ShowLoveTesterMenuParams 40', 'ssbmp 40'])
+    def test_special_screen_asks_for_the_attribute_screen(self, converter, monkeypatch, line):
+        """Fallout's SPECIAL screen asks MorrowindRuntime for the attribute screen."""
+        monkeypatch.setattr(ScriptConverter, 'fallout_source', True)
+        assert conv_line(converter, line, 'Quest').strip() == (
+            'TES4_Chargen.AskAttributes(TES4ChargenRequest)')
 
     def test_unmapped_read_is_inert(self, converter):
         """Dehydration is no Skyrim actor value: the comparison folds, even against a negative."""

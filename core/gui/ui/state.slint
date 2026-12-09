@@ -5,7 +5,7 @@ export struct RailStep { key: string, num: string, title: string, sub: string, s
 export struct CheckItem { key: string, title: string, detail: string, status: string, tone: string, action: string, action2: string, highlight: bool, mono: bool }
 export struct GameRow { key: string, name: string, sub: string, status: string, tone: string }
 export struct PluginRow { name: string, origin: string, loose: bool, archive: bool, base: bool, parts: bool, status: string, tone: string, checked: bool, locked: bool, clearable: bool }
-export struct ModeOpt { key: string, name: string, lines: string, need: string, ok: bool, tag: string }
+export struct ModeOpt { key: string, name: string, lines: string, need: string, ok: bool, tag: string, action: string }
 export struct Lane { label: string, sub: string, start: float, end: float, state: string, selected: bool, done-mark: bool, bar-text: string, bar-short: string }
 export struct LogLine { text: string, tag: string }
 export struct Tick { pos: float, label: string }
@@ -55,6 +55,19 @@ export global Ui {
     callback set-look(int);
     callback set-icons(int);
     callback set-chargen(int);
+    // The menu preview dialog: its own look, icons and screen picks, and the screen drawn in them.
+    in-out property <int> preview-look;
+    in-out property <int> preview-icons;
+    in-out property <int> preview-screen;
+    in-out property <[string]> preview-screens;
+    in-out property <image> preview-image;
+    in-out property <bool> preview-busy;
+    in-out property <string> preview-error;
+    callback open-menu-preview();
+    callback preview-pick(string, int);
+    callback preview-use();
+    // The pointer over the preview, as fractions of the drawn image (negative: away).
+    callback preview-hover(float, float);
 
     // ---- Choose
     in-out property <[GameRow]> games;
@@ -227,6 +240,8 @@ export global Ui {
     in-out property <string> patch-state;
     in-out property <bool> patch-rebuild;
     callback mode-switch();
+    // Export what a mode needs and switch to it (hybrid: Morrowind_ob.esm), from either mode question.
+    callback mode-action();
 
     // ---- Dialog: advanced
     in-out property <int> adv-tab;

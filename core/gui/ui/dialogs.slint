@@ -208,7 +208,8 @@ component RadioRow {
     in property <bool> picked;
     callback pick();
     Rectangle {
-        opacity: root.opt.ok ? 1 : 0.5;
+        opacity: root.opt.ok || root.opt.action != "" ? 1 : 0.5;
+        TouchArea { enabled: root.opt.ok; mouse-cursor: root.opt.ok ? pointer : default; clicked => { root.pick(); } }
         HorizontalLayout {
             padding: 10px;
             padding-left: 12px;
@@ -232,9 +233,13 @@ component RadioRow {
                 }
                 Text { text: root.opt.lines; font-size: 12.5px; color: Theme.muted; wrap: word-wrap; }
                 Text { text: root.opt.need; font-size: 12px; color: root.opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
+                if root.opt.action != "": HorizontalLayout {
+                    alignment: start;
+                    padding-top: 4px;
+                    Btn { text: root.opt.action; small: true; clicked => { Ui.mode-action(); } }
+                }
             }
         }
-        TouchArea { enabled: root.opt.ok; mouse-cursor: root.opt.ok ? pointer : default; clicked => { root.pick(); } }
     }
 }
 
@@ -409,6 +414,61 @@ component NavmeshDialog inherits Sheet {
     }
 }
 
+component PreviewPick inherits VerticalLayout {
+    in property <string> label;
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    spacing: 4px;
+    Text { text: root.label; color: Theme.muted; font-size: 12.5px; }
+    ComboBox {
+        model: root.options;
+        current-index: root.current;
+        selected => { root.picked(self.current-index); }
+    }
+}
+
+component MenuPreviewDialog inherits Sheet {
+    title: "Menu preview";
+    blurb: "Every shared menu, drawn as the game will show it. Pick a look and an icon set to compare them.";
+    sheet-width: 900px;
+    HorizontalLayout {
+        spacing: 12px;
+        PreviewPick { label: "Look"; options: Ui.look-options; current: Ui.preview-look; picked(i) => { Ui.preview-pick("look", i); } }
+        PreviewPick { label: "Icons"; options: Ui.icon-options; current: Ui.preview-icons; picked(i) => { Ui.preview-pick("icons", i); } }
+        PreviewPick { label: "Screen"; options: Ui.preview-screens; current: Ui.preview-screen; picked(i) => { Ui.preview-pick("screen", i); } }
+    }
+    Rectangle {
+        height: 520px;
+        border-radius: Theme.r-lg;
+        background: #26292e;
+        clip: true;
+        Image {
+            property <float> aspect: self.source.width / max(1, self.source.height);
+            width: min(parent.width, parent.height * self.aspect);
+            height: self.width / max(0.001, self.aspect);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Ui.preview-image;
+            image-fit: fill;
+            TouchArea {
+                changed mouse-x => { Ui.preview-hover(self.mouse-x / self.width, self.mouse-y / self.height); }
+                changed mouse-y => { Ui.preview-hover(self.mouse-x / self.width, self.mouse-y / self.height); }
+                changed has-hover => { Ui.preview-hover(self.has-hover ? self.mouse-x / self.width : -1, self.has-hover ? self.mouse-y / self.height : -1); }
+            }
+        }
+        if Ui.preview-busy: Rectangle {
+            background: #00000080;
+            Text { text: "Drawing the menus…"; color: white; font-size: 16px; }
+        }
+        if Ui.preview-error != "": Text { text: Ui.preview-error; color: white; wrap: word-wrap; width: parent.width - 40px; }
+    }
+    Footer {
+        Btn { text: "Close"; clicked => { Ui.close-dialog(); } }
+        Btn { text: "Use these"; kind: "primary"; clicked => { Ui.preview-use(); } }
+    }
+}
+
 component AboutDialog inherits Sheet {
     title: "";
     sheet-width: 560px;
@@ -476,4 +536,5 @@ export component Dialogs {
     if Ui.dialog == "navmesh": NavmeshDialog { width: root.width; height: root.height; }
     if Ui.dialog == "about": AboutDialog { width: root.width; height: root.height; }
     if Ui.dialog == "versions": VersionsDialog { width: root.width; height: root.height; }
+    if Ui.dialog == "menu-preview": MenuPreviewDialog { width: root.width; height: root.height; }
 }

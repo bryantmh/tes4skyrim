@@ -69,6 +69,7 @@ class ChooseView:
         ui.clear_plugin = self._clear
         ui.use_mode = self._use_mode
         ui.mode_switch = self._switch_mode
+        ui.mode_action = self._export_for_hybrid
         ui.start_run = self.start
         ui.import_toggle_sub = self._import_sub
         ui.import_toggle_plugin = self._import_plugin
@@ -344,8 +345,10 @@ class ChooseView:
         if not self.ctx.screens["setup"].morrowind_ok:
             return "Can't convert Morrowind on this Skyrim"
         mode = morrowind.saved_mode(self.ctx.session.cfg)
-        if morrowind.needs_morroblivion(mode) and not morrowind.morroblivion_converted():
+        if morrowind.needs_patch(mode) and not morrowind.morroblivion_converted():
             return "Convert Morrowind_ob.esm (Oblivion) first"
+        if morrowind.needs_morroblivion(mode) and not morrowind.morroblivion_converted():
+            return "Export Morrowind_ob.esm first: Morrowind settings, Hybrid"
         return ""
 
     def rail_state(self) -> tuple:
@@ -436,6 +439,27 @@ class ChooseView:
         if morrowind.save_throw(self.ctx.session, self.ctx.ui.pending_throw):
             self.reload()
         self._apply_mode(morrowind.MODES[index][0], rebuild=False)
+
+    def _export_for_hybrid(self) -> None:
+        """Find Morrowind_ob.esm (a registered folder, else the user picks it), export it, then use hybrid.
+
+        See: docs/commentary/core_gui.md#one-click-hybrid
+        """
+        ui, name = self.ctx.ui, morrowind.MORROBLIVION_ESM
+        data_dir = morrowind.morroblivion_dir()
+        if not data_dir:
+            picked = self.ctx.pick_file(f"Find {name} (Oblivion's Data folder)", [(name, name)])
+            if not picked:
+                return
+            data_dir = morrowind.add_morroblivion_dir(picked)
+        throw = ui.throw_choice if ui.dialog == "mode" else ui.pending_throw
+        ui.dialog = ""
+        if morrowind.save_throw(self.ctx.session, throw):
+            self.reload()
+        hybrid = morrowind.SOURCE_HYBRID
+        self.run.start_commands([(f"Export {name}", morrowind.hybrid_export_cmd(self.ctx.session, data_dir),
+                                  morrowind.HYBRID_EXPORT_STEP)], f"Export {name} for hybrid mode",
+                                {morrowind.HYBRID_EXPORT_STEP: lambda: self._apply_mode(hybrid, rebuild=False)})
 
     def open_mode_dialog(self) -> None:
         """The change-mode dialog."""

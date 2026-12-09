@@ -42,9 +42,12 @@ from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from source_paths import find_game_path
 from tools.disasm import address_lib
-from tools.live import crash_capture, fail_snapshot, hidden_launch, instance_lock, obs_record, silences, tes4_cases
+from tools.live import (crash_capture, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
+                        silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
+from PIL import Image
 from tools.navmesh import navmesh_rescue
+from asset_convert.ui.menu_art import ICON_SETS, STYLES
 from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_table, configured_choice,
                                                fallout_menus, morrowind_menus)
 from tools.release.runtime_files import MOD_NAME, MODS
@@ -63,12 +66,6 @@ PIPE = r'\\.\pipe\tes_test_bridge'
 DESKTOP = 'TESConversionTest'
 WINDOW_CLASS = 'Skyrim Special Edition'
 MENU_MANAGER_ID = 400327
-#: tes_runtime/common/engine_ids.h: BSFixedString ctor, UIManager::AddMessage, UIManager singleton.
-FIXED_STRING_CTOR_ID = 69161
-UI_ADD_MESSAGE_ID = 13631
-UI_MANAGER_ID = 400445
-#: UI message kForceHide; kHide (3) leaves a MessageBoxMenu open.
-MESSAGE_FORCE_HIDE = 4
 #: MainMenu's `StartNewGame` callback (1.6.1170 0x9426a0), what clicking New runs.
 NEW_GAME_ID = 52118
 #: MessageBoxMenu's `buttonPress` callback (1.6.1170 0x94bbe0): runs the box's own callback.
@@ -329,7 +326,7 @@ def copy_runtime_file(src: str, dst: str) -> None:
     shutil.copy2(src, dst)
 
 
-def link_runtime(data: str, plugins: list) -> None:
+def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> None:
     """Copies the runtime DLLs and their INIs, and writes the menus and tables the package composes,
     with the chargen of the first of `plugins` that has one (else the config's). An earlier build's copy of a DLL
     LegacyRuntime replaced is deleted: while one is there LegacyRuntime stays off."""
@@ -343,8 +340,9 @@ def link_runtime(data: str, plugins: list) -> None:
             copy_runtime_file(str(source), os.path.join(data, str(target)))
     games = {name.lower() for name in candidates(EXPORT_ROOT)}
     chosen = next((name for name in plugins if name.lower() in games), None)
-    composed = ((morrowind_menus(EXPORT_ROOT, configured_choice(), chosen) or [])
-                + chargen_table(EXPORT_ROOT, chosen) + fallout_menus())
+    choice = tuple(mine or configured for mine, configured in zip(choice, configured_choice()))
+    composed = ((morrowind_menus(EXPORT_ROOT, choice, chosen) or [])
+                + chargen_table(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT, choice))
     for target, payload in composed:
         path = os.path.join(data, str(target))
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -479,8 +477,9 @@ def plugin_archives(data: str, plugins) -> list:
     return found
 
 
-def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
-    """Links the vanilla game, SKSE, the bridge and each converted mod, and writes the profile."""
+def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (None, None)) -> None:
+    """Links the vanilla game, SKSE, the bridge and each converted mod, and writes the profile; `choice` is the
+    `(menuStyle, menuIcons)` the menus are composed in, the config's for either left None."""
     root = steam_dir()
     data = os.path.join(INSTANCE, 'Data')
     enabled = list(plugins)
@@ -489,7 +488,7 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
         enabled += link_mod(mod, data, linked)
     drop_unlinked_mod_files(data, linked)
     if mods:
-        link_runtime(data, enabled)
+        link_runtime(data, enabled, choice)
     link(os.path.join(root, 'SkyrimSE.exe') if steam_exe else UNPACKED_EXE,
          os.path.join(INSTANCE, 'SkyrimSE.exe'))
     for name in ROOT_FILES:
@@ -582,7 +581,20 @@ def status() -> int:
 
 
 def shot(path: str) -> None:
-    """Saves a screenshot of the hidden game window to `path`."""
+    """Saves the game's own frame (its back buffer, through the bridge) to `path`; with no bridge, a capture
+    of the hidden window, which Windows' Auto HDR brightens.
+
+    See: docs/commentary/headless_testing.md#screenshots-and-auto-hdr
+    """
+    frame = os.path.abspath(path) + '.bmp'
+    try:
+        Bridge(pipe=PIPE).frame(frame)
+        Image.open(frame).save(path)
+        os.remove(frame)
+        print('saved %s' % path)
+        return
+    except BridgeError as err:
+        print('bridge frame unavailable (%s); capturing the window, which Auto HDR brightens' % err)
     image = hidden_launch.capture(DESKTOP, WINDOW_CLASS)
     if image is None:
         sys.exit('no game window on desktop %s' % DESKTOP)
@@ -662,19 +674,19 @@ def press_message_button(bridge: Bridge, button: int) -> bool:
 
 
 def close_menu(bridge: Bridge, name: str) -> None:
-    """Posts the engine's force-hide message to menu `name`, as PostMenuMessage does.
+    """Posts the engine's force-hide message to menu `name`, as PostMenuMessage does."""
+    runtime_input.post_menu_message(bridge, name, runtime_input.MESSAGE_FORCE_HIDE)
 
-    Same calls as tes_runtime/common/ui_message.cpp: intern the name with the
-    BSFixedString constructor (AddMessage compares by pointer), then
-    UIManager::AddMessage(manager, &name, 4, null).
-    """
-    slot = bridge.alloc(16)
-    bridge.writemem(slot, bytes(16))
-    bridge.call(id=FIXED_STRING_CTOR_ID, args_=[slot, bridge.put_string(name)])
-    if not _read_u(bridge, slot, 8):
-        sys.exit('interning %r produced nothing' % name)
-    manager = _read_u(bridge, int(bridge.readmem(id=UI_MANAGER_ID, length=8)['address']), 8)
-    bridge.call(id=UI_ADD_MESSAGE_ID, args_=[manager, slot, MESSAGE_FORCE_HIDE, 0])
+
+def open_or_press(action: str, target: str) -> None:
+    """`open` menu `target`, or `press` key `target` as the runtime polls it; prints the menus open after."""
+    with Bridge(pipe=PIPE, timeout=10) as bridge:
+        if action == 'open':
+            runtime_input.post_menu_message(bridge, target, runtime_input.MESSAGE_OPEN)
+        else:
+            runtime_input.press(bridge, target, WINDOW_CLASS)
+        time.sleep(1)
+        print_menus(bridge)
 
 
 def dismiss_popups(bridge: Bridge) -> list:
@@ -1486,11 +1498,17 @@ def parse_args():
                    help='converted output/ folder (or an absolute output folder) to link, plugins enabled, with the runtime DLLs')
     b.add_argument('--skse-plugin', action='append', default=[], metavar='DLL',
                    help='third-party SKSE plugin DLL to link for this build only (e.g. a recording run)')
+    b.add_argument('--menu-style', choices=STYLES, default=None, help="menu look for this build; the config's by default")
+    b.add_argument('--menu-icons', choices=ICON_SETS, default=None, help="icon set for this build; the config's by default")
     s = sub.add_parser('shot', help='screenshot the hidden game window')
     s.add_argument('--out', help="PNG path; the instance profile's shot.png by default")
     _launched_parsers(sub)
     c = sub.add_parser('close', help="post the engine's close message to a menu")
     c.add_argument('menu', help='registered menu name, e.g. MessageBoxMenu')
+    sub.add_parser('open', help="post the engine's show message to a menu").add_argument(
+        'target', help='registered menu name, e.g. StatsMenu')
+    sub.add_parser('press', help='press a key the runtime polls (the character sheet hotkey)').add_argument(
+        'target', help='the key letter, e.g. C')
     sub.add_parser('launch').add_argument('--hd', action='store_true',
                                           help='High preset at the 1440p recording size, for proof screenshots')
     for name in ('status', 'menus', 'stop'):
@@ -1518,10 +1536,13 @@ def main() -> int:
 
 def run(args) -> int:
     """Runs the parsed subcommand; its exit code."""
-    actions = {'build': lambda: build(args.steam_exe, args.plugin, args.mod, args.skse_plugin),
+    actions = {'build': lambda: build(args.steam_exe, args.plugin, args.mod, args.skse_plugin,
+                                      (args.menu_style, args.menu_icons)),
                'launch': lambda: launch_hd() if args.hd else launch(),
                'shot': lambda: shot(args.out or os.path.join(PROFILE, 'shot.png')), 'menus': menus, 'stop': stop,
                'close': lambda: close_named(args.menu),
+               'open': lambda: open_or_press('open', args.target),
+               'press': lambda: open_or_press('press', args.target),
                'speed': lambda: speed(args.cell, args.settle, args.console, args.seconds)}
     if args.cmd == 'mwtest':
         return mwtest(args)

@@ -14,6 +14,7 @@ from script_convert.constants import TALKING_LISTS_PROPERTY, USE_WEAPON_QUEST, s
 from script_convert.message_menus import authored_site
 from tes5_import.actors.karma_falloutnv import KARMA_GLOBAL
 from tes5_import.actors.radiation_falloutnv import EXPOSURE_GLOBAL
+from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.base.conditions_falloutnv import has_note_global
 from tes5_import.packages.use_weapon_calls import use_weapon_key
@@ -188,6 +189,19 @@ def reward_karma(ctx, call):
     return f'{KARMA_GLOBAL}.Mod({call.arg(0)})'
 
 
+def attribute_screen(ctx, call):
+    """Fallout's SPECIAL screen (`SetSPECIALPoints` and kin) as the shared attribute screen.
+
+    See: docs/plans/character_sheet.md#special
+    """
+    ctx.sc.property_refs[CHARGEN_REQUEST_GLOBAL] = 'GlobalVariable'
+    return f'TES4_Chargen.AskAttributes({CHARGEN_REQUEST_GLOBAL})'
+
+
+#: Fallout's commands that open its SPECIAL screen, long and short names.
+_ATTRIBUTE_SCREENS = ('setspecialpoints', 'showlovetestermenuparams', 'showspecialbookmenuparams', 'ssbmp')
+
+
 def show_recipe_menu(ctx, call):
     """`ShowRecipeMenu <category>` -- Skyrim's crafting menu on that category's bench.
 
@@ -268,4 +282,5 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'showmessage': show_message,
                     'settalkingactivatoractor': set_talking_activator_actor,
                     'useweapon': use_weapon,
-                    **{name: quest_native for name in _QUEST_NATIVES}}
+                    **{name: quest_native for name in _QUEST_NATIVES},
+                    **{name: attribute_screen for name in _ATTRIBUTE_SCREENS}}

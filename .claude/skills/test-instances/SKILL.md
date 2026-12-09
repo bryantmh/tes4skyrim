@@ -21,13 +21,14 @@ untested fix. Quest-run rules live at the top of the worklogs
 ([mwscript_full_runs.md](../../../docs/audits/mwscript_full_runs.md),
 [oblivion_quest_runs.md](../../../docs/audits/oblivion_quest_runs.md)).
 
-## 🛑 INVISIBLE WEAPONS OR ARMOR ON THE INSTANCE = YOUR SETUP IS WRONG, NOT A BUG
+## Invisible weapons or armor on the instance: check the setup first
 
-**BUILD THE INSTANCE WITH THE SAME PLUGINS AS THE USER'S GAME.** The user plays Fallout 3 and New
-Vegas together (New Vegas's animations take precedence), but **EACH GAME MUST ALSO WORK ALONE**, so an
-item invisible with one game loaded is a real bug, not a setup error. **CHECK THE SETUP FIRST:**
-which plugins the user's game loads (their `LegacyRuntime.log` and the FormIDs in it), and never equip
-under `tfc`. See [headless_testing.md](../../../docs/commentary/headless_testing.md#invisible-items-are-setup).
+Build the instance with the same plugins as the user's game; an item that is invisible only
+because the instance loads different plugins is a setup error. The user plays Fallout 3 and
+New Vegas together (New Vegas's animations take precedence), but each game must also work
+alone, so an item invisible with only one game loaded is a real bug. Check which plugins the
+user's game loads (their `LegacyRuntime.log` and the FormIDs in it), and never equip under
+`tfc`. See [headless_testing.md](../../../docs/commentary/headless_testing.md#invisible-items-are-setup).
 
 ## Commands
 
@@ -91,8 +92,7 @@ python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --inst
   to about twice the run's expected time (cases x ~10 s; a quest folder ~5 min),
   which checks the runtime log's last `test:` line and stops the run if it has not
   moved. A run that outlives its timer is a hang or a stuck case: read the log and
-  act, never keep waiting. (A Hlaalu run sat idle 25 min on a failed case
-  because none was set.) The same goes for any long background job.
+  act, never keep waiting. The same goes for any long background job.
   Watch: `Monitor` on `python tools/validate/safe_run.py python
   tools/live/watch_lane.py <run .out> <instance>` -- it prints
   each case result, `STALLED` after 120 s (its default) with no result (a busy log counts), and

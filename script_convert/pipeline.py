@@ -35,9 +35,10 @@ from script_convert.cross_ref import CrossRefGraph
 from tes5_import.dialogue.scripted_greetings import GreetingIndex
 from script_convert.converter import ScriptConverter
 from script_convert.context_setup import (
-    build_xref, chargen_menu_plan, deploy_static_scripts, load_bounds_cache,
+    build_xref, deploy_static_scripts, load_bounds_cache,
     load_chain_records, load_records, prepare_output_dir, quest_edids_by_fid,
     service_menu_topics, topic_reveals, add_topic_call)
+from script_convert.chargen_plan import chargen_menu_plan
 from script_convert.ownership import departed_owners, owner_key, write_owned
 from script_convert.message_menus import build_message_plan
 from script_convert.movie_last import movie_last

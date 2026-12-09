@@ -67,6 +67,7 @@ from .actors.karma_falloutnv import create_karma_records
 from .actors.radiation_falloutnv import create_radiation_records
 from .actors.water_source_falloutnv import attach_water_sources
 from .actors.stat_factions import create_stat_factions
+from .actors.special_falloutnv import index_constant_globals
 from .record_types.recipe_falloutnv import create_recipe_benches, create_recipes
 from .record_types.note_falloutnv import create_note_records
 from .actors.brawl import create_brawl_ability
@@ -74,6 +75,7 @@ from .actors.disease_contact import load_contact_settings
 from .actors.vampirism_morrowind import create_vampirism
 from .actors.disposition import create_disposition_factions
 from script_convert.constants import FORCE_FLEE_QUEST, FORCE_GREET_QUEST, USE_WEAPON_QUEST
+from script_convert.chargen_plan import chargen_menu_plan
 from script_convert.context_setup import topic_reveals
 from .packages.force_flee import write_force_flee_quest
 from .packages.use_weapon_calls import build_use_weapon_slots
@@ -347,6 +349,7 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
     WELL_KNOWN_PROPERTIES.update(create_stat_factions(
         writer, getattr(ctx, 'master_index', None), wanted=tes4_source,
         fallout=is_fallout_export(by_type)))
+    index_constant_globals(by_type, getattr(ctx, 'master_export', None))
     WELL_KNOWN_PROPERTIES.update(create_karma_records(
         writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None),
         fallout=is_fallout_export(by_type)))
@@ -501,7 +504,7 @@ def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: st
           f"{len(message_plan)} scripts")
     _step_done('button menu MESGs')
 
-    chargen_plan = _chargen_menu_records(writer, _SC, export_dir)
+    chargen_plan = _chargen_menu_records(writer, _SC, export_dir, is_fallout_export(by_type))
     WELL_KNOWN_PROPERTIES.update(create_force_combat_factions(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_destroyed_formlist(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_runtime_formlists(writer, master_index))
@@ -512,20 +515,20 @@ def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: st
     return chargen_plan
 
 
-def _chargen_menu_records(writer, _SC, export_dir: str) -> dict:
-    """The chargen plan (script_convert.context_setup), its MESG pages and
-    globals, and the conditions routed through its choice globals.
+def _chargen_menu_records(writer, _SC, export_dir: str, fallout: bool) -> dict:
+    """The chargen plan (script_convert.chargen_plan), its MESG pages and
+    globals (a `fallout` source's request global too), and the conditions
+    routed through its choice globals.
 
     A TES3 source asks for no menu from Papyrus, so it writes no birthsign
     pages: they would come first and move its class pages' fixed ids.
     See: docs/commentary/morrowind_runtime.md#chargen-menus
     """
-    from script_convert.context_setup import chargen_menu_plan
     chargen_plan = chargen_menu_plan(export_dir)
     mesg_plan = {key: menu for key, menu in chargen_plan.items()
                  if not (key == 'birthsign' and is_tes3_export(export_dir))}
     _SC.chargen_menus = mesg_plan
-    chargen_mesgs = create_chargen_menu_records(writer, mesg_plan)
+    chargen_mesgs = create_chargen_menu_records(writer, mesg_plan, request=fallout)
     if chargen_mesgs:
         WELL_KNOWN_PROPERTIES.update(chargen_mesgs)
         print(f"  Chargen menus: {len(chargen_mesgs)} MESG pages+globals "

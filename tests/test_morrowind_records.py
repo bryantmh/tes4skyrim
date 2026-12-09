@@ -476,7 +476,7 @@ def test_creature_owned_from_source_archive_before_extraction(tmp_path, monkeypa
     See: docs/commentary/tes4_export_morrowind.md#who-owns-a-mesh
     """
     from tes4_export import morroblivion
-    monkeypatch.setattr(morroblivion, 'source_meshes',
+    monkeypatch.setattr(morroblivion, 'plugin_meshes',
                         lambda _p: frozenset({'r' + chr(92) + 'guar.nif'}))
     ctx = MorrowindContext()
     ctx.morroblivion = MorroblivionModels(str(tmp_path), [],

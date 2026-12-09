@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <iterator>
+#include <vector>
 
 #include <components/misc/utf8stream.hpp>
 
@@ -13,6 +15,34 @@ namespace tesruntime::mw {
 namespace {
 
 const layout::Palette* g_colors = &layout::kMorrowindColors;
+
+// The open movie's own face's advances (FONT_EM units), when it carries one
+// (a Fallout look's Monofonto); empty measures with MysticCards' compiled table.
+struct Face {
+    int em = 0;
+    std::vector<char32_t> codes;
+    std::vector<int> advances;
+};
+Face g_face;
+
+// Parses the movie's FontMetrics text, "em ascent descent leading|code:advance,...", codes ascending.
+Face ParseFace(const std::string& text) {
+    Face face;
+    const std::size_t bar = text.find('|');
+    if (bar == std::string::npos) return face;
+    face.em = std::atoi(text.c_str());
+    for (std::size_t at = bar + 1; at < text.size();) {
+        char* end = nullptr;
+        const long code = std::strtol(text.c_str() + at, &end, 10);
+        if (*end != ':') break;
+        const long advance = std::strtol(end + 1, &end, 10);
+        face.codes.push_back(static_cast<char32_t>(code));
+        face.advances.push_back(static_cast<int>(advance));
+        at = static_cast<std::size_t>(end - text.c_str()) + 1;
+    }
+    if (face.em <= 0 || face.codes.empty()) face = Face{};
+    return face;
+}
 
 int TrackLength(const Rect& bar) {
     return bar.h - layout::kScrollTrackTop - layout::kScrollTrackBottom -
@@ -31,8 +61,15 @@ const layout::Palette& Colors() { return *g_colors; }
 
 void PickColors(CustomMenu& menu) {
     double x = 0;
-    g_colors = menu.GetNumber(layout::kStyleMarker, &x) ? &layout::kSkyrimColors
-                                                        : &layout::kMorrowindColors;
+    std::string metrics;
+    g_face = menu.GetText(layout::kFontMetricsField, &metrics) ? ParseFace(metrics) : Face{};
+    g_colors = &layout::kMorrowindColors;
+    for (const auto& look : layout::kStyleColors) {
+        if (menu.GetNumber(look.marker, &x)) {
+            g_colors = &look.colors;
+            return;
+        }
+    }
 }
 
 void PushScrollbar(CustomMenu& menu, const Rect& bar, const std::string& barPath,
@@ -74,6 +111,13 @@ char32_t NextChar(const std::string& text, std::size_t& i) {
 }
 
 double CharWidth(char32_t c) {
+    if (!g_face.codes.empty()) {
+        const auto first = g_face.codes.begin(), last = g_face.codes.end();
+        auto found = std::lower_bound(first, last, c);
+        if (found == last || *found != c) found = std::lower_bound(first, last, U'?');
+        if (found == last) return 0;
+        return g_face.advances[found - first] * static_cast<double>(layout::kFontPx) / g_face.em;
+    }
     const auto* first = std::begin(layout::kGlyphCode);
     const auto* last = std::end(layout::kGlyphCode);
     const auto* found = std::lower_bound(first, last, c);

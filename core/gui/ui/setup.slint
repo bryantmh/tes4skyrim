@@ -120,6 +120,20 @@ export component SetupView {
                         current: Ui.chargen;
                         selected(i) => { Ui.set-chargen(i); }
                     }
+                    Divider { }
+                    HorizontalLayout {
+                        padding: 12px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: "Preview"; color: Theme.fg; font-weight: 600; }
+                            Text { text: "See each menu in any look and icon set before you convert"; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+                        }
+                        Btn { text: "Preview menus"; clicked => { Ui.open-menu-preview(); } }
+                    }
                 }
             }
             SectionLabel { text: "OUTPUT AND MOD MANAGER"; }

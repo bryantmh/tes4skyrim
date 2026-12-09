@@ -18,11 +18,12 @@ from core.plugin_masters import export_root
 from tes4_export.tes3_reader import (get_all_subrecords, get_string,
                                        get_subrecord)
 
+from asset_convert.sources.tes3_chain import plugin_chain
 from ..dialogue.morrowind_autocalc import parse_class, parse_race, parse_skill
 from ..dialogue.morrowind_sidecar import is_tes3_export
 from ..dialogue.morrowind_sidecar_source import (aidt_services, gather,
                                                  npc_is_autocalc, npc_services,
-                                                 npc_stats, plugin_chain)
+                                                 npc_stats)
 
 #: SPDT: type, cost, flags.
 _SPDT = '<iiI'

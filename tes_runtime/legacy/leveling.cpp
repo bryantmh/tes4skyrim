@@ -72,6 +72,8 @@ std::string StartKey(int attribute) { return "start" + std::to_string(attribute)
 constexpr const char* kChargenOwner = "chargen|player";
 constexpr const char* kFavoredVars[] = {"fav0", "fav1"};
 constexpr const char* kSpecializationVar = "spec";
+// 1 once the attribute screen set the start (a FO3/FNV character).
+constexpr const char* kChosenVar = "attributes";
 constexpr const char* kClassPrefix = "class:";
 // What the class bonus has added to each attribute so far.
 std::string BonusKey(int attribute) { return "bonus" + std::to_string(attribute); }
@@ -141,7 +143,7 @@ void MoveStart(int attribute, float delta) {
 // player record's own -- and the picks it earned are re-scored. A race no
 // sidecar describes changes nothing.
 void ApplyRaceStart(std::uint32_t race) {
-    const RaceDef* def = race ? FindRaceStart(race) : nullptr;
+    const RaceDef* def = race && !AttributesChosen() ? FindRaceStart(race) : nullptr;
     if (!def) return;
     const bool female = Hooks().female && Hooks().female(kPlayer);
     const int* start = female ? def->female : def->male;
@@ -176,13 +178,27 @@ void ApplyClassBonus() {
 void CreditSkillIncrease(int tes3Skill, int amount) {
     const SkillDef* def = FindSkill(tes3Skill);
     if (!def) return;
-    if (def->attribute >= 0 && def->attribute < kAttributeCount) {
-        AddTo(IncreaseKey(def->attribute), amount);
-    }
+    CreditAttributeIncrease(def->attribute, amount);
     if (def->specialization >= 0 && def->specialization < kSpecializationCount) {
         AddTo(SpecializationKey(def->specialization), amount);
     }
 }
+
+void CreditAttributeIncrease(int attribute, int amount) {
+    if (attribute >= 0 && attribute < kAttributeCount) AddTo(IncreaseKey(attribute), amount);
+}
+
+void ChooseAttributes(const std::vector<int>& values) {
+    State().SetVar(kChargenOwner, kChosenVar, 1.0f);
+    for (int a = 0; a < kAttributeCount && a < static_cast<int>(values.size()); ++a) {
+        State().SetVar(kOwner, StartKey(a), static_cast<float>(values[a]));
+        const float delta = static_cast<float>(values[a]) - ActorBaseAttribute(kPlayer, a);
+        if (delta != 0.0f) MoveStart(a, delta);
+    }
+    Log("leveling: the attribute screen sets the start");
+}
+
+bool AttributesChosen() { return State().Var(kChargenOwner, kChosenVar) != 0.0f; }
 
 void SampleLeveling() {
     if (!Hooks().baseActorValue || !Hooks().playerLevel) return;

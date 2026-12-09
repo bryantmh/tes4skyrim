@@ -478,6 +478,7 @@ def build():
     from core.gui.choose_view import ChooseView
     from core.gui.install_view import InstallView
     from core.gui.loadorder_view import LoadOrderView
+    from core.gui.menu_preview_view import MenuPreview
     from core.gui.run_view import RunView
     from core.gui.setup_view import SetupView
 
@@ -500,6 +501,7 @@ def build():
                        install=InstallView(ctx))
     ctx.screens["advanced"] = Advanced(ctx, choose)
     ctx.screens["navmesh"] = Navmesh(ctx, choose.run_import_for)
+    ctx.screens["menu_preview"] = MenuPreview(ctx, ctx.screens["setup"])
     ui.open_dialog = lambda name: _open_dialog(ctx, name)
     ui.reload = lambda: _reload(ctx)
     _bind_about(ctx)

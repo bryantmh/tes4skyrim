@@ -41,9 +41,10 @@ component ChoiceCards {
             border-width: i == root.current ? 2px : 1px;
             border-color: i == root.current ? Theme.accent : Theme.line;
             background: Theme.surface;
-            opacity: opt.ok ? 1 : 0.5;
+            opacity: opt.ok || opt.action != "" ? 1 : 0.5;
             horizontal-stretch: 1;
             preferred-width: 0px;
+            TouchArea { enabled: opt.ok; mouse-cursor: opt.ok ? pointer : default; clicked => { root.current = i; } }
             VerticalLayout {
                 padding: 14px;
                 spacing: 6px;
@@ -55,8 +56,11 @@ component ChoiceCards {
                 }
                 Text { text: opt.lines; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
                 Text { text: opt.need; font-size: 12.5px; color: opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
+                if opt.action != "": HorizontalLayout {
+                    alignment: start;
+                    Btn { text: opt.action; small: true; clicked => { Ui.mode-action(); } }
+                }
             }
-            TouchArea { enabled: opt.ok; mouse-cursor: opt.ok ? pointer : default; clicked => { root.current = i; } }
         }
     }
 }

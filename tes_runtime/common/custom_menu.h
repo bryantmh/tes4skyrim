@@ -71,6 +71,10 @@ public:
     void SetNumber(const char* path, double value);
     bool GetNumber(const char* path, double* out);
 
+    // Reads a text property of the live movie, e.g. a field's `.text`. False
+    // when the movie or the path is absent.
+    bool GetText(const char* path, std::string* out);
+
     // Calls a method on the live movie with numeric arguments, e.g. a field's
     // getCharIndexAtPoint. False when the movie is absent or the call failed.
     bool InvokeNumber(const char* path, const double* args, std::size_t count,
@@ -106,6 +110,7 @@ private:
     void* LiveView() const;
     void ApplyText(const char* variable, const char* text);
     bool MousePosition(double* x, double* y);
+    void PushScreenScale();
 
     const char* mName;
     const char* mMovie;

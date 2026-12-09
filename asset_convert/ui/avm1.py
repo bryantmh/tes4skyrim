@@ -19,7 +19,7 @@ import struct
 #: Bare (operand-less) AVM1 opcodes by name.
 OPCODES = {
     'Stop': 0x07, 'Subtract': 0x0B, 'Multiply': 0x0C, 'Divide': 0x0D,
-    'NewObject': 0x40, 'Greater': 0x67,
+    'NewObject': 0x40, 'InitArray': 0x42, 'NewMethod': 0x53, 'Greater': 0x67,
     'Not': 0x12, 'Pop': 0x17, 'GetVariable': 0x1C, 'SetVariable': 0x1D,
     'DefineLocal': 0x3C, 'CallFunction': 0x3D, 'Return': 0x3E,
     'DefineLocal2': 0x41, 'InitObject': 0x43, 'TypeOf': 0x44, 'Add2': 0x47,
@@ -38,6 +38,11 @@ ACTION_END = 0x00
 
 #: Byte size of an If or Jump: opcode, u16 length, s16 offset.
 BRANCH_SIZE = 5
+
+
+# ---------------------------------------------------------------------------
+#  Assembling
+# ---------------------------------------------------------------------------
 
 
 class Register(int):

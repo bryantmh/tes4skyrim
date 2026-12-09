@@ -23,6 +23,9 @@ struct FactionDef;
 // An attribute's name by TES3 index: its GMST, else Morrowind.esm's text.
 std::string AttributeName(int attribute);
 
+// The TES3 index of the attribute named `name` (any case), or -1.
+int AttributeNamed(const std::string& name);
+
 // A Skyrim skill's name by actor value (6..23): skyrim_skills.txt's, which is
 // Skyrim's own in the install's language, else English.
 // See: docs/commentary/morrowind_runtime.md#skyrim-skill-list

@@ -18,6 +18,7 @@ from pathlib import Path
 from asset_convert.sources import source_registry
 from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2, define_shape3_bitmap_rects, define_sprite,
                                   pack_rect, place_object2)
+from asset_convert.ui.menu_art_fallout import tinted
 from asset_convert.ui.ui_menus import premultiplied_argb, to_image
 from core.chargen_source import exported_plugins
 from tools.generators.gen_fallout_karma_swf import read_textures
@@ -87,18 +88,19 @@ def meter_placement() -> tuple:
     return ((width - 2 * SAFE_ZONE - METER_W - RIGHT_GAP) * scale, 2 * SAFE_ZONE * scale), scale
 
 
-def _text(char: int, rect: tuple, align: int) -> Tag:
-    """One of the meter's text fields, set by the runtime through its instance."""
-    return define_edit_text(char, *rect, '', '', font_id=CHAR_FONT, rgb=TEXT_RGB, height=TEXT_UNITS * TWIP, align=align)
+def _text(char: int, rect: tuple, align: int, rgb: tuple) -> Tag:
+    """One of the meter's text fields in `rgb`, set by the runtime through its instance."""
+    return define_edit_text(char, *rect, '', '', font_id=CHAR_FONT, rgb=rgb, height=TEXT_UNITS * TWIP, align=align)
 
 
-def rads_meter_movie(bracket, pointer) -> Swf:
-    """The meter movie: `Meter` holding the bracket, `Pointer`, `Gain` and `Label`."""
+def rads_meter_movie(bracket, pointer, rgb: tuple = TEXT_RGB) -> Swf:
+    """The meter movie in Fallout color `rgb`: `Meter` holding the bracket, `Pointer`, `Gain` and `Label`."""
     at, scale = meter_placement()
     tags = [Tag(TAG_FILE_ATTRIBUTES, struct.pack('<I', 0)), Tag(TAG_SET_BACKGROUND_COLOR, bytes([0, 0, 0])),
-            import_font(), _text(_CHAR_GAIN, GAIN_RECT, ALIGN_RIGHT), _text(_CHAR_LABEL, LABEL_RECT, ALIGN_LEFT),
-            *_picture(_CHAR_BRACKET_BMP, bracket, BRACKET_RECT),
-            *_picture(_CHAR_POINTER_BMP, pointer, POINTER_RECT),
+            import_font(), _text(_CHAR_GAIN, GAIN_RECT, ALIGN_RIGHT, rgb),
+            _text(_CHAR_LABEL, LABEL_RECT, ALIGN_LEFT, rgb),
+            *_picture(_CHAR_BRACKET_BMP, tinted(bracket, rgb), BRACKET_RECT),
+            *_picture(_CHAR_POINTER_BMP, tinted(pointer, rgb), POINTER_RECT),
             define_sprite(_CHAR_POINTER, [place_object2(depth=1, character_id=_CHAR_POINTER_SHAPE)])]
     parts = [place_object2(depth=1, character_id=_CHAR_BRACKET, translate=BRACKET_RECT[:2]),
              place_object2(depth=2, character_id=_CHAR_POINTER, name='Pointer', translate=POINTER_RECT[:2]),

@@ -30,9 +30,9 @@ class SetupView:
         ui = ctx.ui
         ui.setup_act = self._act
         ui.recheck = lambda: self.refresh()
-        ui.set_look = lambda i: self._menu("look", i)
-        ui.set_icons = lambda i: self._menu("icons", i)
-        ui.set_chargen = lambda i: self._menu("chargen", i)
+        ui.set_look = lambda i: self.choose_menu("look", i)
+        ui.set_icons = lambda i: self.choose_menu("icons", i)
+        ui.set_chargen = lambda i: self.choose_menu("chargen", i)
 
     def refresh(self, first: bool = False) -> None:
         """Check everything on a worker, then paint (and on the first run, pick the opening step)."""
@@ -81,7 +81,7 @@ class SetupView:
             return "warn", f"{self.problems} to fix"
         return "done", "All found"
 
-    def _menu(self, name: str, index: int) -> None:
+    def choose_menu(self, name: str, index: int) -> None:
         """Save one shared-menu choice."""
         values = self.menus.get(name, ([], 0, []))[2]
         if 0 <= index < len(values):

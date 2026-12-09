@@ -48,7 +48,7 @@ from tes5_import.dialogue.say_topics import flee_key
 from tes5_import.actors.disposition import (AGGRESSION_FACTION, DISPOSITION_FACTION,
                                             HOSTILE_FACTION)
 from script_convert.stat_access import (actor_subject, attribute_call, custom_skill_call, karma_call, kept_skill_call,
-                                        radiation_call)
+                                        radiation_call, special_call)
 from script_convert.misc_stats import is_script_kept, misc_stat_global
 from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 
@@ -1746,7 +1746,7 @@ _SPLIT_READS = frozenset({'GetActorValue'})
 def _attribute_access(ctx, call, raw: str) -> str:
     """A TES4 attribute: Speed through the walk formula, the player's others through
     their globals, another actor's through its stat faction; an attribute Skyrim
-    keeps nowhere (FNV's Perception) reads the stub and drops its writes.
+    keeps nowhere reads the stub and drops its writes.
 
     See: docs/commentary/script_convert.md#skyrim-has-no-attributes
     """
@@ -1777,10 +1777,13 @@ def _set_aggression(ctx, call, subject: str, tier: str) -> str:
 
 
 def _stat_access(ctx, call, raw: str) -> 'str | None':
-    """An attribute, a FO3/FNV custom skill, or a FO3/FNV value Skyrim lacks; None otherwise."""
+    """An attribute or FO3/FNV SPECIAL, a FO3/FNV custom skill, or a FO3/FNV value Skyrim lacks; None otherwise."""
+    modding = _AV_PAPYRUS.get(call.name) == 'ModActorValue'
+    special = special_call(ctx, call, raw, modding)
+    if special:
+        return special
     if raw.lower() in PRIMARY_STATS:
         return _attribute_access(ctx, call, raw)
-    modding = _AV_PAPYRUS.get(call.name) == 'ModActorValue'
     papyrus = _AV_PAPYRUS.get(call.name) or getattr(COMMAND_ROWS.get(call.name), 'emit', '')
     custom = (custom_skill_call(ctx, call, raw, modding, call.name in _AV_PLAYER_ONLY)
               or karma_call(ctx, call, raw, modding, call.name in _AV_PLAYER_ONLY)

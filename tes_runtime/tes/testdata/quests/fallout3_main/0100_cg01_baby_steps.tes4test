@@ -3,7 +3,9 @@
 # at -2601 -5437) sets 12; Dad's CG01DadSpeech lines and his CG01DadCloseDoor package (OnPackageDone -> 18 -> 20) leave
 # the playpen gate for the player. Opening the gate (CG01PlaypenGateREF 00047803) sets 30, leaving the crib through
 # CG01ExitCribTrigger (0002EA53, box 241 x 24 at -2550 -5654) sets 40, the S.P.E.C.I.A.L. book (CG01SpecialBookREF
-# 0002ECC0) sets 50. CG01SCRIPT's timer sets 70 (Dad returns, OnPackageDone CG01DadReturn -> 72), and Dad's
+# 0002ECC0) sets 50 and opens the attribute screen: every attribute at 40 and 10 points to place; the case places
+# them and moves 3 from Luck to Agility (the - beside a name lowers it), then confirms. CG01SCRIPT's timer sets 70
+# (Dad returns, OnPackageDone CG01DadReturn -> 72), and Dad's
 # SayToDone CG01DadSpeech at 75 sets 80 ("Follow Dad"). The end trigger (0002ECC2, CG01EndQuestTriggerSCRIPT, by the
 # apartment door) sets 90 at 80, and the timer sets 100, which stops CG01.
 
@@ -39,6 +41,31 @@ walk -2560 -5800 7424
 until 600 GetStage CG01 >= 40
 activate 0002ECC0
 until 300 GetStage CG01 >= 50
+wait 120
+pick Strength
+pick Strength
+pick Strength
+pick Strength
+pick Strength
+pick Strength
+pick Endurance
+pick Endurance
+pick Endurance
+pick Endurance
+pick -Luck
+pick -Luck
+pick -Luck
+pick Agility
+pick Agility
+pick Agility
+wait 60
+pick OK
+wait 120
+until 300 GetGlobalValue TES4PlayerStrength == 46
+expect GetGlobalValue TES4PlayerEndurance == 44
+expect GetGlobalValue TES4PlayerAgility == 43
+expect GetGlobalValue TES4PlayerLuck == 37
+expect GetGlobalValue TES4PlayerPersonality == 40
 end
 
 case cg01_follow_dad

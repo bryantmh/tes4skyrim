@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "attribute_screen.h"
 #include "chargen_layout.h"
 #include "chargen_tables.h"
 #include "conversation.h"
@@ -35,6 +36,7 @@ namespace cl = chargen_layout;
 
 constexpr int kClassKind = 1;
 constexpr int kSignKind = 2;
+constexpr int kAttributesKind = 3;
 constexpr const char* kPlayer = "player";
 constexpr int kFavoredCount = 2;
 // The SKIL table's rows, by TES3 skill index (a TES4 game stages its own under them).
@@ -626,12 +628,19 @@ bool HasRows(int kind) {
 }
 
 // A converted script's request: 1 or 2 asks; minus that is one already taken,
-// which after a load no menu is open for any more.
+// which after a load no menu is open for any more. 3 asks for the attribute
+// screen, which needs no answer.
 void TakeRequest() {
     for (const ChargenTable& table : ChargenTables()) {
         float* slot = Slot(table.request);
         const int value = slot ? static_cast<int>(*slot) : 0;
         const int kind = std::abs(value);
+        if (kind == kAttributesKind) {
+            *slot = 0.0f;
+            Log("chargen: %s asks for the attribute screen", table.plugin.c_str());
+            AskAttributeScreen();
+            continue;
+        }
         if (kind != kClassKind && kind != kSignKind) continue;
         const bool rows = HasRows(kind);
         *slot = rows ? static_cast<float>(-kind) : 0.0f;
@@ -888,7 +897,7 @@ void Opened(int kind) {
 
 // The row named `name` in the open menu, then OK; false when nothing takes it.
 bool PickNow(const std::string& name) {
-    if (ListModalPick(name) || PickLevelUp(name)) return true;
+    if (ListModalPick(name) || PickLevelUp(name) || PickAttributeScreen(name)) return true;
     if (ClassMenu().IsOpen() && RowNamed(Classes(), name) >= 0) {
         g_classes.chosen = RowNamed(Classes(), name);
         g_picks.clear();
@@ -904,11 +913,15 @@ bool PickNow(const std::string& name) {
 }
 
 // A headless run's pick, made at UI time: the runner ticks on a thread that can
-// run while the menu is drawn. False while no class, birthsign, level-up or list
-// modal is open; a name the open menu lacks is logged when the pick lands.
+// run while the menu is drawn. False while no class, birthsign, level-up,
+// attribute screen or list modal is open; a name the open menu lacks is logged
+// when the pick lands.
 // See: docs/commentary/morrowind_runtime.md#movies-are-touched-at-ui-time
 bool PickNamed(const std::string& name) {
-    if (!ListModalOpen() && !LevelUpOpen() && !ClassMenu().IsOpen() && !SignMenu().IsOpen()) return false;
+    if (!ListModalOpen() && !LevelUpOpen() && !AttributeScreenOpen() && !ClassMenu().IsOpen() &&
+        !SignMenu().IsOpen()) {
+        return false;
+    }
     Log("chargen: pick '%s' queued", name.c_str());
     return PostToUiThread([name]() {
         Log("chargen: pick '%s' %s", name.c_str(), PickNow(name) ? "made" : "-- nothing in the open menu has that name");
@@ -958,7 +971,7 @@ bool InstallChargenMenus() {
         g_asked = {};
     };
     SignMenu().SetInput(signInput);
-    const bool installed = ClassMenu().Install() && SignMenu().Install();
+    const bool installed = ClassMenu().Install() && SignMenu().Install() && InstallAttributeScreen();
     if (installed) Hooks().showChargenMenu = RequestFromScript;
     if (installed) Hooks().menuPick = PickNamed;
     Hooks().menuOpen = [](const std::string& name) { return EngineMenuOpen(name.c_str()); };
@@ -980,6 +993,7 @@ bool TickChargen() {
         return true;
     }
     if (!g_asked.kind) TakeRequest();
+    if (TickAttributeScreen()) return true;
     if (!g_asked.kind) return false;
     if (g_asked.open) {
         if (++g_waitTicks > kOpenTicks) Decline();
@@ -994,6 +1008,8 @@ bool TickChargen() {
     return true;
 }
 
-bool ChargenMenuOpen() { return ClassMenu().IsOpen() || SignMenu().IsOpen() || g_choice != Choice::kNone; }
+bool ChargenMenuOpen() {
+    return ClassMenu().IsOpen() || SignMenu().IsOpen() || AttributeScreenOpen() || g_choice != Choice::kNone;
+}
 
 }  // namespace tesruntime::mw

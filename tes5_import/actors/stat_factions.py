@@ -10,7 +10,7 @@ Ally because membership alone does not.
 
 A FO3/FNV source keeps its custom skills the same way (Science, Explosives,
 Guns), and the player joins them too: MorrowindRuntime holds the player's rank
-at its skill.
+at its skill. Its actors join the attribute factions at their SPECIAL × 10.
 
 See: docs/commentary/morrowind_runtime.md#npc-attributes
 See: docs/commentary/tes_runtime_custom_skills.md#design
@@ -20,6 +20,7 @@ from ..base.owned_records import (TES4_ATTRIBUTE_NAMES, adopt_or_write, hidden_f
                                   owner_row)
 from ..base.text_reader import get_int
 from .karma_falloutnv import karma_memberships
+from .special_falloutnv import attribute_ranks
 
 #: The kept skills by TES4 actor value, as NPC_ DATA names them.
 KEPT_SKILLS = {13: 'Athletics', 17: 'HandToHand', 26: 'Acrobatics'}
@@ -58,12 +59,12 @@ def _adopt(writer, master_index, edid: str) -> int:
 
 
 def create_stat_factions(writer, master_index, wanted: bool, fallout: bool = False) -> dict:
-    """{EditorID: FormID} of every stat faction, a master's adopted: the TES4
-    attributes and kept skills when `wanted`, the custom skills when `fallout`."""
+    """{EditorID: FormID} of every stat faction, a master's adopted: the attributes
+    when `wanted` or `fallout`, the kept skills when `wanted`, the custom skills when `fallout`."""
     _factions.clear()
     _skill_factions.clear()
-    if wanted:
-        for av, edid in STAT_FACTIONS.items():
+    for av, edid in STAT_FACTIONS.items():
+        if wanted or (fallout and av < len(TES4_ATTRIBUTE_NAMES)):
             _factions[av] = _adopt(writer, master_index, edid)
     if fallout:
         for skill in FALLOUT_SKILLS:
@@ -92,13 +93,16 @@ def _fallout_memberships(rec: dict) -> list:
 def stat_memberships(rec: dict, creature: bool = False) -> list:
     """[(faction, rank)] for an NPC_'s or creature's authored attributes and FO3/FNV
     karma and, for an NPC_, its kept or custom skills; a creature's skills are its
-    specialization's."""
+    specialization's. A FO3/FNV record's attributes are its SPECIAL."""
+    if _skill_factions:
+        return (attribute_ranks(rec, _factions) + ([] if creature else _fallout_memberships(rec))
+                + karma_memberships(rec))
     names = dict(enumerate(TES4_ATTRIBUTE_NAMES))
     if not creature:
         names.update(KEPT_SKILLS)
     ranks = [(_factions[av], max(0, min(get_int(rec, f'DATA.{name}'), RANK_MAX)))
              for av, name in names.items() if av in _factions]
-    return ranks + ([] if creature else _fallout_memberships(rec)) + karma_memberships(rec)
+    return ranks + karma_memberships(rec)
 
 
 def faction_rows(plugin: str, masters: list) -> list:

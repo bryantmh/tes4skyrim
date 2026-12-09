@@ -19,35 +19,35 @@ See: docs/commentary/morrowind_runtime.md#menu-styles
 """
 
 import functools
-import struct
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 from asset_convert.sources import source_registry
-from asset_convert.sources.bsa_extract import bsa_has, read_bsa_directory, read_bsa_files
-from asset_convert.sources.bsa_extract_morrowind import (is_morrowind_bsa,
-                                                         read_entry, read_index)
+from asset_convert.ui.game_files import FileChain, GameFiles, install_has
+from asset_convert.ui import morrowind_menu_art, oblivion_menu_art
+from asset_convert.ui.menu_art_fallout import (TINTS, FalloutArt, FalloutIcons, fallout_font, fallout_sources,
+                                               has_fallout_art)
 from asset_convert.ui.morrowind_menu_art import (FRAME, TEXTURES, MorrowindArt,
                                                  MorrowindIcons)
+from asset_convert.ui.oblivion_menu_art import OblivionArt
 from asset_convert.ui.skyrim_menu_art import SkyrimArt
 from asset_convert.ui.ui_menus import to_image
 from script_convert.message_menus import birthsign_key
 
 #: conversion_config.json keys for the two choices, and the values each takes.
 MENU_STYLE_KEY, MENU_ICONS_KEY = 'menuStyle', 'menuIcons'
-STYLE_MORROWIND, STYLE_SKYRIM = 'morrowind', 'skyrim'
-STYLES = (STYLE_MORROWIND, STYLE_SKYRIM)
-ICONS_MORROWIND, ICONS_OBLIVION = 'morrowind', 'oblivion'
-ICON_SETS = (ICONS_MORROWIND, ICONS_OBLIVION)
+STYLE_MORROWIND, STYLE_SKYRIM, STYLE_OBLIVION = 'morrowind', 'skyrim', 'oblivion'
+STYLE_FALLOUT_GREEN, STYLE_FALLOUT_AMBER, STYLE_FALLOUT_WHITE = 'fallout_green', 'fallout_amber', 'fallout_white'
+FALLOUT_STYLES = (STYLE_FALLOUT_GREEN, STYLE_FALLOUT_AMBER, STYLE_FALLOUT_WHITE)
+STYLES = (STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM) + FALLOUT_STYLES
+ICONS_MORROWIND, ICONS_OBLIVION, ICONS_FALLOUT = 'morrowind', 'oblivion', 'fallout'
+ICON_SETS = (ICONS_MORROWIND, ICONS_OBLIVION, ICONS_FALLOUT)
 
 #: The file that marks each game's menu art in an install.
 MORROWIND_MARK = TEXTURES + chr(92) + FRAME['top'] + '.dds'
 OBLIVION_MARK = chr(92).join(('textures', 'menus', 'level_up', 'attributes_icons',
                               'attributes_icon_strength.dds'))
-
-#: Oblivion's archive version; later ones (Fallout's, Skyrim's) hold neither game's art.
-OBLIVION_BSA = 103
 
 #: Oblivion's attribute icons (textures\menus\level_up\attributes_icons), in TES3 order.
 OB_ATTRIBUTES = ('strength', 'intelligence', 'willpower', 'agility', 'speed',
@@ -60,6 +60,13 @@ OB_SKILLS = {6: 'blade', 7: 'blunt', 8: 'marksman', 9: 'block', 10: 'armorer',
              19: 'conjuration', 20: 'destruction', 21: 'illusion',
              22: 'restoration', 23: 'mysticism'}
 
+#: The custom skills, in custom_skills.cpp's order: their tooltip icons are TipCustom0..3.
+CUSTOM_SKILLS = ('guns', 'explosives', 'science', 'unarmored')
+
+#: Oblivion-style pictures for skills Oblivion has none for; nothing in them is Oblivion's, so they ship.
+SHIPPED_OBLIVION = Path(__file__).resolve().parents[1] / 'generated' / 'skill_icons' / 'oblivion'
+OB_MADE_SKILLS = {15: 'pickpocket', 23: 'enchanting'}
+
 #: The level-up picture's own size (Morrowind's 256x128), which Oblivion's tall paintings are fitted into.
 CLASS_PIXELS = (256, 128)
 
@@ -69,92 +76,8 @@ COIN_RGBA = (214, 170, 60, 255)
 
 
 # ---------------------------------------------------------------------------
-# The installs' files
+# The installs' art
 # ---------------------------------------------------------------------------
-
-def _norm(rel: str) -> str:
-    """A stored path's archive form: lower case, backslashes."""
-    return rel.replace('/', chr(92)).strip(chr(92)).lower()
-
-
-def _oblivion_entries(bsa: Path) -> list:
-    """The paths of an Oblivion-format archive; [] for any other kind."""
-    try:
-        with open(bsa, 'rb') as fh:
-            head = fh.read(8)
-            if head[:4] != b'BSA\0' or struct.unpack_from('<I', head, 4)[0] != OBLIVION_BSA:
-                return []
-            fh.seek(0)
-            return [entry[0] for entry in read_bsa_directory(fh)[2]]
-    except (OSError, ValueError, struct.error):
-        return []
-
-
-class GameFiles:
-    """One install's files by stored path: its Morrowind- and Oblivion-format
-    archives (the shipped copy wins, as for every vanilla asset), then loose."""
-
-    def __init__(self, data_dir):
-        """Indexes every archive in `data_dir`; a later archive wins a path."""
-        self.root = Path(data_dir)
-        self.archives = {}
-        for bsa in sorted(self.root.glob('*.bsa')):
-            if is_morrowind_bsa(bsa):
-                for path, (start, size) in read_index(bsa).items():
-                    self.archives[path] = (bsa, start, size)
-                continue
-            for path in _oblivion_entries(bsa):
-                self.archives[path.lower()] = (bsa, None, None)
-
-    def has(self, rel: str) -> bool:
-        """Whether the install ships `rel`."""
-        rel = _norm(rel)
-        return rel in self.archives or (self.root / rel).is_file()
-
-    def under(self, folder: str) -> set:
-        """Every stored path directly in `folder`, archived or loose."""
-        folder = _norm(folder) + chr(92)
-        found = {p for p in self.archives if p.startswith(folder) and chr(92) not in p[len(folder):]}
-        loose = self.root / folder
-        if loose.is_dir():
-            found |= {folder + f.name.lower() for f in loose.iterdir() if f.is_file()}
-        return found
-
-    def read(self, rel: str):
-        """`rel`'s bytes, or None."""
-        rel = _norm(rel)
-        hit = self.archives.get(rel)
-        if hit is None:
-            loose = self.root / rel
-            return loose.read_bytes() if loose.is_file() else None
-        bsa, start, size = hit
-        if start is not None:
-            return read_entry(bsa, start, size)
-        return read_bsa_files(str(bsa), [rel]).get(rel)
-
-
-class FileChain:
-    """Several installs read as one: the first that has a file supplies it."""
-
-    def __init__(self, sources: list):
-        self.sources = sources
-
-    def __bool__(self) -> bool:
-        """Whether any install is in the chain."""
-        return bool(self.sources)
-
-    def under(self, folder: str) -> set:
-        """Every stored path directly in `folder` in any install."""
-        return set().union(*(source.under(folder) for source in self.sources))
-
-    def read(self, rel: str):
-        """`rel`'s bytes from the first install holding it, or None."""
-        for source in self.sources:
-            data = source.read(rel)
-            if data is not None:
-                return data
-        return None
-
 
 @functools.lru_cache(maxsize=None)
 def art_sources(export_root: str) -> tuple:
@@ -184,23 +107,6 @@ def effect_icons(export_root, paths: dict) -> dict:
     return out
 
 
-def install_has(data_dir, rel: str) -> bool:
-    """Whether the install at `data_dir` ships `rel`, loose or in any archive, without indexing them all.
-
-    See: docs/commentary/asset_convert_bsa.md#bsa-name-hash
-    """
-    root = Path(data_dir)
-    if (root / _norm(rel)).is_file():
-        return True
-    for bsa in sorted(root.glob('*.bsa')):
-        if is_morrowind_bsa(bsa):
-            if _norm(rel) in read_index(bsa):
-                return True
-        elif bsa_has(bsa, _norm(rel)):
-            return True
-    return False
-
-
 @functools.lru_cache(maxsize=None)
 def _available(export_root: str) -> tuple:
     """(Morrowind art installed, Oblivion art installed) over the registered installs. Read once per run."""
@@ -209,9 +115,9 @@ def _available(export_root: str) -> tuple:
 
 
 def available(export_root) -> dict:
-    """`{'morrowind': bool, 'oblivion': bool}`: whose menu art an install supplies."""
+    """`{'morrowind': bool, 'oblivion': bool, 'fallout': bool}`: whose menu art an install supplies."""
     morrowind, oblivion = _available(str(export_root))
-    return {ICONS_MORROWIND: morrowind, ICONS_OBLIVION: oblivion}
+    return {ICONS_MORROWIND: morrowind, ICONS_OBLIVION: oblivion, ICONS_FALLOUT: has_fallout_art(export_root)}
 
 
 # ---------------------------------------------------------------------------
@@ -226,7 +132,7 @@ def _drawn_coin():
     return image
 
 
-def _fit(image, size: tuple):
+def fit_picture(image, size: tuple):
     """`image`'s painted part, whole, centered in a transparent `size`."""
     painted = image.crop(image.getbbox() or (0, 0, *image.size))
     scale = min(size[0] / painted.width, size[1] / painted.height)
@@ -244,8 +150,14 @@ def sign_pictures(files, folder: str) -> dict:
     for path in sorted(files.under(folder)):
         data = files.read(path) if path.endswith('.dds') else None
         if data:
-            out.setdefault(birthsign_key(path), _fit(to_image(data), CLASS_PIXELS))
+            out.setdefault(birthsign_key(path), fit_picture(to_image(data), CLASS_PIXELS))
     return out
+
+
+def shipped_oblivion(name: str):
+    """The shipped Oblivion-style picture `name`, RGBA, or None."""
+    path = SHIPPED_OBLIVION / f'load_image_{name}_small.png'
+    return Image.open(path).convert('RGBA') if path.is_file() else None
 
 
 class OblivionIcons:
@@ -265,13 +177,19 @@ class OblivionIcons:
                           f'attributes_icon_{OB_ATTRIBUTES[index]}.dds')
 
     def skill(self, av: int):
-        """Skyrim skill `av`'s nearest Oblivion skill picture."""
+        """Skyrim skill `av`'s picture: a shipped one where Oblivion has none, else its nearest Oblivion skill's."""
+        if av in OB_MADE_SKILLS:
+            return shipped_oblivion(OB_MADE_SKILLS[av])
         return self._load('class', 'attributes', f'load_image_{OB_SKILLS[av]}_small.dds')
+
+    def custom(self, key: str):
+        """Custom skill `key`'s shipped picture, or None."""
+        return shipped_oblivion(key)
 
     def class_image(self, name: str):
         """The class painting for `name`, fitted whole into the level-up picture's shape."""
         image = self._load('level_up', 'class_creation', f'class_creation_{name}.dds')
-        return _fit(image, CLASS_PIXELS) if image else None
+        return fit_picture(image, CLASS_PIXELS) if image else None
 
     def coin(self):
         """The gold icon, or a drawn coin."""
@@ -290,6 +208,10 @@ class NoIcons:
         return None
 
     def skill(self, _av: int):
+        """None."""
+        return None
+
+    def custom(self, _key: str):
         """None."""
         return None
 
@@ -313,7 +235,7 @@ class NoIcons:
 def resolve(export_root, style=None, icons=None) -> tuple:
     """`(style, icons)` as built: an unset style is Morrowind's when its art is
     installed, else Skyrim's; unset or missing icons are Morrowind's, else
-    Oblivion's, else None."""
+    Oblivion's, else Fallout's, else None."""
     have = available(export_root)
     if style not in STYLES:
         style = STYLE_MORROWIND if have[ICONS_MORROWIND] else STYLE_SKYRIM
@@ -327,8 +249,30 @@ def menu_art(export_root, style=None, icons=None):
     install holding its art raises `MissingArtError` at the first texture."""
     style, icons = resolve(export_root, style, icons)
     morrowind, oblivion = art_sources(str(export_root))
+    tint = fallout_tint(style)
     icon_set = (MorrowindIcons(morrowind) if icons == ICONS_MORROWIND
-                else OblivionIcons(oblivion) if icons == ICONS_OBLIVION else NoIcons())
+                else OblivionIcons(oblivion) if icons == ICONS_OBLIVION
+                else FalloutIcons(fallout_sources(str(export_root)), icon_tint(style)) if icons == ICONS_FALLOUT
+                else NoIcons())
     if style == STYLE_MORROWIND:
         return MorrowindArt(morrowind, icon_set)
+    if style == STYLE_OBLIVION:
+        return OblivionArt(oblivion, icon_set)
+    if style in FALLOUT_STYLES:
+        return FalloutArt(tint, icon_set, fallout_font(str(export_root)))
     return SkyrimArt(icon_set)
+
+
+def icon_tint(style) -> tuple:
+    """The color Fallout's one-color pictures take in `style`: a Fallout look's own, else the look's text color
+    (Morrowind's gold, Oblivion's brown, Skyrim's white)."""
+    if style == STYLE_MORROWIND:
+        return morrowind_menu_art.FONT_COLORS['normal']
+    if style == STYLE_OBLIVION:
+        return oblivion_menu_art.FONT_COLORS['normal']
+    return TINTS[fallout_tint(style)] if style in FALLOUT_STYLES else TINTS['white']
+
+
+def fallout_tint(style) -> str:
+    """The Fallout color a look names ('green', 'amber' or 'white'); white for any other look."""
+    return style.split('_', 1)[1] if style in FALLOUT_STYLES else 'white'

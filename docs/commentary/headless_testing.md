@@ -143,6 +143,20 @@ never take focus, input or the screen.
   (black bottom and right); forcing unaware coordinates cuts a DPI-aware
   window to its top-left part.
 
+### <a id="screenshots-and-auto-hdr"></a>Screenshots and Auto HDR: the game's own frame
+
+With Windows' Auto HDR on (`AutoHDREnable=1` in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`),
+the game's SDR output is converted to HDR, and `PrintWindow` reads that converted surface without tone
+mapping it back. Measured on the instance: a gray 100 drew as 179, the whole range about 1.75x, clipped
+above about 140; Skyrim's own `messagebox.swf` with the same patch read the same 179. Dark menus hide it;
+a parchment one (Oblivion's look) comes out flat white. On the player's screen Windows shows the surface
+correctly, so nothing in game is wrong.
+
+`shot` therefore asks the bridge for `frame`: `game_bridge/plugin/frame_capture.cpp` swaps dxgi's
+`IDXGISwapChain::Present` vtable slot (found from a throwaway swap chain, so no code is relocated) and,
+on a request, copies back buffer 0 to a staging texture before the frame is shown. That is the game's
+own SDR frame. With no bridge (during a load) `shot` falls back to `PrintWindow` and says so.
+
 ## <a id="sandbox"></a>Profile sandbox
 
 The exe finds My Games (INIs, saves) and `Plugins.txt` through one import,
@@ -309,6 +323,30 @@ hands it to PlayerControls' own `AttackBlockHandler::ProcessButton`: one press, 
 1/30 s while `--hold` lasts, one release. The chain and offsets are in the tool's docstring. Measured on
 Fallout 3's `MQ04Mine` (automatic): a 0.15 s tap and a 3.5 s hold each played exactly what a mouse does
 in the user's log (`ActionRightAttack`, then `ActionRightRelease`).
+
+### <a id="runtime-input"></a>Menus and the runtime's hotkeys: `open`, `close`, `press`
+
+**Code:** `tools/live/runtime_input.py`; subcommands of `test_instance`.
+
+- `open <Menu>` / `close <Menu>` post the engine's show (1) / force-hide (4) UI
+  message to a menu by name, the calls `tes_runtime/common/ui_message.cpp`
+  makes. `open StatsMenu` shows Skyrim's perks.
+- `press <key>` presses a key the runtime polls. The character sheet's hotkey
+  reads `GetAsyncKeyState` and checks that `GetForegroundWindow` belongs to
+  the game; on a hidden desktop both say no (they answer for the user's input
+  desktop). So, for 0.5 s, LegacyRuntime.dll's own import slots for those two
+  point at stubs in the game: "the game's window is in front" (found by
+  `FindWindowA` called inside the game, which searches its own desktop) and
+  "this key is down"; then the slots are restored. System DLLs share one base
+  per session, so the tool reads `GetProcAddress` in its own process and calls
+  the same address through the bridge (`VirtualProtect`, `GetModuleHandleA`,
+  `FindWindowA`). Nothing shipped changes, and nothing is patched while no key
+  is held.
+
+The character sheet opens only over the perks (the hotkey and the perks
+button both toggle it there; in the world only on a build that cannot see the
+perks menu), so: `open StatsMenu`, then `press C`, then `shot` (with
+`launch --hd` for a 2560x1440 frame).
 
 ## <a id="mwscript-cases"></a>MWScript opcode cases
 

@@ -2,20 +2,25 @@
 Morroblivion compatibility patch that mode needs, whose animations the thrown weapons play, and the
 menus every converted game shares.
 
-The export stage reads the mode from `conversion_config.json`. Morroblivion and the hybrid both
-need Morrowind_ob.esm converted first; Morroblivion also needs its compatibility patch, built
-from the converted Morroblivion and the Morrowind Data Files.
+The export stage reads the mode from `conversion_config.json`. Morroblivion needs Morrowind_ob.esm
+converted first, and its compatibility patch, built from the converted Morroblivion and the Morrowind
+Data Files; the hybrid needs Morrowind_ob.esm only exported, which choosing it does in one click.
 See: docs/commentary/tes4_export_morrowind.md#masters
 """
+
+import os
 
 from asset_convert.havok.thrown_source import (THROW_ANIMS_KEY, THROW_MORROWIND, THROW_NEW_VEGAS,
                                                has_thrown_weapons, new_vegas_archive)
 from asset_convert.sources import source_registry
-from asset_convert.ui.menu_art import (ICONS_MORROWIND, ICONS_OBLIVION, MENU_ICONS_KEY, MENU_STYLE_KEY,
-                                       STYLE_MORROWIND, STYLE_SKYRIM, available, resolve)
+from asset_convert.ui.menu_art import (ICONS_FALLOUT, ICONS_MORROWIND, ICONS_OBLIVION, MENU_ICONS_KEY, MENU_STYLE_KEY,
+                                       STYLE_FALLOUT_AMBER, STYLE_FALLOUT_GREEN, STYLE_FALLOUT_WHITE,
+                                       STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM, available, resolve)
 from core.chargen_source import CHARGEN_SOURCE_KEY, candidates, chosen_source
 from core.python_cmd import python_cmd
 from core.gui.config import EXPORT_DIR, REPO_ROOT
+from core.plugin_masters import get_masters_from_binary
+from tes4_export.morroblivion import MORROBLIVION_PREFIX
 from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION,
                                           SOURCE_VANILLA, morroblivion_exports)
 from version import forget_step
@@ -32,17 +37,25 @@ MODES = (
      "Needs Morrowind_ob.esm converted first"),
     (SOURCE_HYBRID, "Hybrid",
      "Morrowind as authored, with a selection of Morroblivion's assets and records added.",
-     "Needs Morrowind_ob.esm converted first"),
+     "Needs Morrowind_ob.esm exported first"),
 )
+#: The plugin whose export hybrid mode borrows Morroblivion's assets from.
+MORROBLIVION_ESM = "Morrowind_ob.esm"
+#: The lane key of the run that exports Morroblivion for hybrid mode.
+HYBRID_EXPORT_STEP = "hybrid_export"
 #: The mode the menus mark as recommended.
 RECOMMENDED = SOURCE_HYBRID
 #: conversion_config.json key: True once the user answered the mode question in this GUI.
 MODE_ASKED_KEY = "morrowindModeAsked"
 
 #: Menu look choices: (config value, label, the art it needs or None).
-LOOKS = ((STYLE_MORROWIND, "Morrowind", ICONS_MORROWIND), (STYLE_SKYRIM, "Skyrim", None))
+LOOKS = ((STYLE_MORROWIND, "Morrowind", ICONS_MORROWIND), (STYLE_OBLIVION, "Oblivion", ICONS_OBLIVION),
+         (STYLE_SKYRIM, "Skyrim", None),
+         (STYLE_FALLOUT_GREEN, "Fallout 3 (green)", None), (STYLE_FALLOUT_AMBER, "New Vegas (amber)", None),
+         (STYLE_FALLOUT_WHITE, "Fallout (white)", None))
 #: Menu icon choices: (config value, label, the art it needs).
-ICONS = ((ICONS_MORROWIND, "Morrowind", ICONS_MORROWIND), (ICONS_OBLIVION, "Oblivion", ICONS_OBLIVION))
+ICONS = ((ICONS_MORROWIND, "Morrowind", ICONS_MORROWIND), (ICONS_OBLIVION, "Oblivion", ICONS_OBLIVION),
+         (ICONS_FALLOUT, "Fallout", ICONS_FALLOUT))
 #: Which config key each shared-menu choice is saved under.
 MENU_KEYS = {"look": MENU_STYLE_KEY, "icons": MENU_ICONS_KEY, "chargen": CHARGEN_SOURCE_KEY}
 
@@ -88,17 +101,31 @@ def mode_skips(key, plugin: str) -> bool:
 
 
 def mode_loads(key, plugin: str) -> bool:
-    """Whether mode `key` loads `plugin`; the compatibility patch is Morroblivion mode's only."""
-    if plugin.lower() == PATCH_NAME.lower():
+    """Whether mode `key` loads `plugin`: the compatibility patch and Morroblivion's own plugins only in
+    Morroblivion mode, where they replace Morrowind's masters (no mode chosen yet loads Morroblivion's)."""
+    name = plugin.lower()
+    if name == PATCH_NAME.lower():
         return needs_patch(key)
+    if name.startswith(MORROBLIVION_PREFIX):
+        return key is None or needs_patch(key)
     return not mode_skips(key, plugin)
 
 
+def mode_decides(key, plugin: str) -> bool:
+    """Whether mode `key` alone settles if `plugin` loads: Morrowind's masters, Morroblivion's and the patch."""
+    name = plugin.lower()
+    return key is not None and (name == PATCH_NAME.lower() or name.startswith(MORROBLIVION_PREFIX)
+                                or name in {p.lower() for p in PATCH_SOURCES})
+
+
 def mode_options() -> list:
-    """Each mode as a ModeOpt row; a mode is usable once what it needs is converted."""
+    """Each mode as a ModeOpt row; a mode is usable once what it needs is converted. Hybrid, until then,
+    offers the one-click export (`action`)."""
     converted = morroblivion_converted()
     return [{"key": k, "name": n, "lines": lines, "need": need, "ok": converted or not needs_morroblivion(k),
-             "tag": "Recommended" if k == RECOMMENDED else ""} for k, n, lines, need in MODES]
+             "tag": "Recommended" if k == RECOMMENDED else "",
+             "action": f"Export {MORROBLIVION_ESM} and use {n}" if k == SOURCE_HYBRID and not converted else ""}
+            for k, n, lines, need in MODES]
 
 
 # ---------------------------------------------------------------------------
@@ -136,7 +163,7 @@ def throw_options() -> list:
                               "Needs Fallout: New Vegas installed and added as a game"),
             THROW_MORROWIND: "Needs nothing else"}
     return [{"key": k, "name": n, "lines": lines, "need": need[k], "ok": found or k != THROW_NEW_VEGAS,
-             "tag": "Recommended" if k == THROW_NEW_VEGAS and found else ""} for k, n, lines in THROWS]
+             "tag": "Recommended" if k == THROW_NEW_VEGAS and found else "", "action": ""} for k, n, lines in THROWS]
 
 
 def save_throw(session, index: int) -> int:
@@ -152,7 +179,7 @@ def save_throw(session, index: int) -> int:
 
 
 def morroblivion_converted() -> bool:
-    """True when Morrowind_ob.esm has been converted."""
+    """True when Morrowind_ob.esm has been exported."""
     return bool(morroblivion_exports(EXPORT_DIR))
 
 
@@ -176,6 +203,27 @@ def patch_cmd(session, data_dir: str) -> list:
     """The command that builds the compatibility patch."""
     return python_cmd(REPO_ROOT / "convert.py", "--build-morrowind-patch", data_dir,
                       "--output-dir", session.out_root())
+
+
+def morroblivion_dir() -> str:
+    """The registered Data folder holding Morrowind_ob.esm (the Oblivion install's, usually), or ""."""
+    return source_registry.directory_for(str(EXPORT_DIR), MORROBLIVION_ESM) or ""
+
+
+def add_morroblivion_dir(picked: str) -> str:
+    """Register the Data folder of the Morrowind_ob.esm the user picked; that folder."""
+    folder = os.path.dirname(picked)
+    source_registry.add_directory(str(EXPORT_DIR), folder)
+    return folder
+
+
+def hybrid_export_cmd(session, data_dir: str) -> list:
+    """Export and extract Morrowind_ob.esm from `data_dir`, with its masters that have no export yet:
+    all hybrid mode borrows from. See: docs/commentary/tes4_export_morrowind.md#hybrid-mode"""
+    masters = [m for m in get_masters_from_binary(os.path.join(data_dir, MORROBLIVION_ESM))
+               if not source_registry.record_dir(str(EXPORT_DIR), m).is_dir()]
+    return python_cmd(REPO_ROOT / "convert.py", "-f", *masters, MORROBLIVION_ESM, "--export-only",
+                      "--extract-only", "--data-dir", data_dir, "--output-dir", session.out_root())
 
 
 # ---------------------------------------------------------------------------

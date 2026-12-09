@@ -17,6 +17,7 @@ from asset_convert.sources import source_registry
 from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_files
 from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2, define_shape3_bitmap_rects, define_sprite,
                                   pack_rect, place_object2)
+from asset_convert.ui.menu_art_fallout import tinted
 from asset_convert.ui.ui_menus import premultiplied_argb, to_image
 from core.chargen_source import exported_plugins
 from tes5_import.base.text_reader import parse_export_file
@@ -89,14 +90,15 @@ def _icon_tags(index: int, image) -> list:
             define_sprite(bitmap + 2, [place_object2(depth=1, character_id=bitmap + 1)])]
 
 
-def karma_notice_movie(images: list) -> Swf:
-    """The notice movie: `Notice` holding `Icon0` .. `Icon3` (one per image, in IMAGE_SETTINGS order) and `Text`."""
+def karma_notice_movie(images: list, rgb: tuple = TEXT_RGB) -> Swf:
+    """The notice movie in Fallout color `rgb`: `Notice` holding `Icon0` .. `Icon3` (one per image, in
+    IMAGE_SETTINGS order) and `Text`."""
     tags = [Tag(TAG_FILE_ATTRIBUTES, struct.pack('<I', 0)), Tag(TAG_SET_BACKGROUND_COLOR, bytes([0, 0, 0])),
             import_font(),
-            define_edit_text(_CHAR_TEXT, *TEXT_RECT, '', '', font_id=CHAR_FONT, rgb=TEXT_RGB,
+            define_edit_text(_CHAR_TEXT, *TEXT_RECT, '', '', font_id=CHAR_FONT, rgb=rgb,
                              height=TEXT_PX * TWIP, align=ALIGN_LEFT)]
     for index, image in enumerate(images):
-        tags += _icon_tags(index, image)
+        tags += _icon_tags(index, tinted(image, rgb))
     parts = [place_object2(depth=1 + i, character_id=_CHAR_ICONS + 3 * i + 2, name=f'Icon{i}')
              for i in range(len(images))]
     parts.append(place_object2(depth=10, character_id=_CHAR_TEXT, name='Text'))

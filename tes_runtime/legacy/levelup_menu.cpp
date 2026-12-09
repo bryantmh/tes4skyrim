@@ -118,6 +118,14 @@ void PushClassImage() {
         const std::string name = sl::kClassImages[i];
         SetNumber("_root.Class_" + name + "._visible", name == chosen ? 1 : 0);
     }
+    // An icon set with no class pictures (Fallout's) has AttrPic<n> instead: the attribute the most coins ride on.
+    int best = 0;
+    for (int attribute = 1; attribute < kAttributeCount; ++attribute) {
+        if (AttributeGain(attribute) > AttributeGain(best)) best = attribute;
+    }
+    for (int attribute = 0; attribute < kAttributeCount; ++attribute) {
+        SetNumber("_root.AttrPic" + std::to_string(attribute) + "._visible", attribute == best ? 1 : 0);
+    }
 }
 
 void PushAttribute(int attribute) {
@@ -223,13 +231,6 @@ bool ClickOk() {
 void OnClick(double x, double y) {
     if (ClickAttribute(AttributeAt(x, y))) return;
     if (kOk.Contains(x, y)) ClickOk();
-}
-
-int AttributeNamed(const std::string& name) {
-    for (int attribute = 0; attribute < kAttributeCount; ++attribute) {
-        if (_stricmp(AttributeName(attribute).c_str(), name.c_str()) == 0) return attribute;
-    }
-    return -1;
 }
 
 void OnHover(double x, double y) {

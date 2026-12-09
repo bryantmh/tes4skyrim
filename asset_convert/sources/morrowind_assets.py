@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 from asset_convert.sources import source_registry
+from asset_convert.sources.bsa_extract import get_bsa_files
 from asset_convert.sources.bsa_extract_morrowind import (is_morrowind_bsa,
                                                          read_entry,
                                                          read_index)
@@ -141,3 +142,19 @@ def source_meshes(source_path: str) -> frozenset:
     return frozenset(
         key[len(prefix):] for key in _archive_index(data_dir)
         if key.startswith(prefix))
+
+
+def plugin_meshes(source_path: str) -> frozenset:
+    """Mesh paths only the archives `source_path` itself claims ship (`get_bsa_files`), relative to `meshes\\`.
+
+    `source_meshes` reads every archive in the folder, so Tribunal and Bloodmoon read as owning Morrowind's.
+    See: docs/commentary/tes4_export_morrowind.md#who-owns-a-mesh
+    """
+    data_dir = os.path.dirname(str(source_path))
+    if not os.path.isdir(data_dir):
+        return frozenset()
+    prefix, out = _MESHES + chr(92), set()
+    for bsa in map(str, get_bsa_files(data_dir, os.path.basename(str(source_path)))):
+        if is_morrowind_bsa(bsa):
+            out.update(key[len(prefix):] for key in read_index(bsa) if key.startswith(prefix))
+    return frozenset(out)

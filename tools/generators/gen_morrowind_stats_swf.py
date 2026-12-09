@@ -24,12 +24,14 @@ import struct
 
 from PIL import Image, ImageDraw
 
-from asset_convert.ui.menu_art import ICON_SETS, STYLES, menu_art
+from asset_convert.ui.menu_art import CUSTOM_SKILLS, ICON_SETS, STYLES, fit_picture, menu_art
 from asset_convert.ui.morrowind_menu_art import SCROLL_TRACK, SCROLL_W
-from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2,
+from asset_convert.ui import avm1
+from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2, do_action,
                                   define_shape3_bitmap_rects,
                                   define_shape3_solid_rects, define_sprite,
-                                  pack_rect, place_object2)
+                                  drop_shadow, pack_rect, place_object2,
+                                  place_object3)
 from asset_convert.ui.ui_menus import premultiplied_argb
 from tools.generators.gen_morrowind_menu_swf import (
     ALIGN_CENTER, ALIGN_LEFT, ALIGN_RIGHT, BODY_HEIGHT_TWIPS, CAPTION_PAD,
@@ -38,7 +40,7 @@ from tools.generators.gen_morrowind_menu_swf import (
     define_edit_text, embed_font, import_font, style_marker, text_top)
 
 #: Where the plugin's copy of both layouts is written.
-HEADER_PATH = 'tes_runtime/morrowind/plugin/stats_layout.h'
+HEADER_PATH = 'tes_runtime/legacy/stats_layout.h'
 
 #: The movies, as the game loads them under Interface/.
 STATS_MOVIE = 'morrowind_stats.swf'
@@ -47,6 +49,12 @@ BUTTON_MOVIE = 'morrowind_perks_button.swf'
 
 #: `Morrowind.ini` `[FontColor]` color_health, color_magic, color_fatigue: the three bar tints.
 BAR_COLORS = ((200, 60, 30), (53, 69, 159), (0, 150, 60))
+
+#: The outline round a number drawn over a bar, for a look with `bar_text`: its width in STAGE px and its strength.
+BAR_OUTLINE, BAR_OUTLINE_STRENGTH = 1.0, 6.0
+
+#: The cover over a bar's empty part when the look names no `track` color of its own.
+BLACK = (0, 0, 0, 255)
 
 #: MW_Window at `openmw_stats_window.layout`'s size, its caption strip, client origin and inner frame.
 STATS_W = 500
@@ -135,6 +143,9 @@ CLASS_PIXELS = (256, 128)
 CHAR_DIALOG_BMP = 20
 CHAR_COIN_FIRST = 30
 CHAR_CLASS_FIRST = 60
+
+#: Each attribute's picture in the class picture's box, for an icon set with no class pictures (Fallout's).
+CHAR_ATTR_PIC_FIRST = 130
 CHAR_DIALOG_FIELD_FIRST = 200
 
 #: OpenMW's AttributeToolTip in HUD_Box_NoTransp: our width, its 8 px padding and 32 px icon.
@@ -215,10 +226,10 @@ def line_in(box: tuple) -> tuple:
 
 
 def field(char_id: int, rect: tuple, origin: tuple, colors: dict,
-          color: str = 'normal', align: int = ALIGN_LEFT, html: bool = False) -> Tag:
-    """A dynamic field in the embedded face at a window-space rect."""
+          color: str = 'normal', align: int = ALIGN_LEFT, html: bool = False, rgb: tuple = None) -> Tag:
+    """A dynamic field in the embedded face at a window-space rect, in palette `color` unless `rgb` is given."""
     return define_edit_text(char_id, *on_stage(rect, origin), '', '',
-                            font_id=CHAR_MW_FONT, rgb=colors[color],
+                            font_id=CHAR_MW_FONT, rgb=rgb or colors[color],
                             height=BODY_HEIGHT_TWIPS, align=align, html=html)
 
 
@@ -242,7 +253,7 @@ def sprite(char_id: int, image, name: str, rect: tuple, origin: tuple,
 
 
 def cover(char_id: int, name: str, rect: tuple, origin: tuple,
-          depth: int, rgba: tuple = (0, 0, 0, 255)) -> list:
+          depth: int, rgba: tuple = BLACK) -> list:
     """A 1 px wide `rgba` sprite `rect[3]` tall at a window-space rect's
     top-left; the plugin sets its `_x` and `_width`."""
     x, y, _w, h = on_stage(rect, origin)
@@ -266,23 +277,60 @@ def chrome_tags(char_bmp: int, image, origin: tuple) -> list:
 
 
 def place_all(parts: list, fields: list, depth: int) -> list:
-    """Sprites, then fields, each at the next depth from `depth`."""
+    """Sprites, then fields (`(tag, name)`, or `(tag, name, filters)`), each at the next depth from `depth`."""
     tags = []
     for bitmap, shape, clip, (char_id, name, at) in parts:
         tags += [bitmap, shape, clip,
                  place_object2(depth=depth, character_id=char_id, name=name,
                                translate=at)]
         depth += 1
-    for tag, name in fields:
-        tags += [tag, place_object2(depth=depth,
-                                    character_id=tag.character_id, name=name)]
+    for tag, name, *filters in fields:
+        place = place_object3 if filters and filters[0] else place_object2
+        tags += [tag, place(depth, tag.character_id, name, *filters)]
         depth += 1
     return tags
 
 
+def bar_number(art) -> tuple:
+    """`(rgb, filters)` for a number drawn over a bar in `art`'s look: its `bar_text` color and outline,
+    else `(None, [])` (the palette's color, no filter).
+
+    See: docs/commentary/morrowind_runtime.md#bar-numbers
+    """
+    own = getattr(art, 'bar_text', None)
+    if not own:
+        return None, []
+    return own[0], [drop_shadow(own[1], BAR_OUTLINE, BAR_OUTLINE_STRENGTH)]
+
+
+def outline_script(art, names: tuple) -> list:
+    """A DoAction keeping each of `names`' `bar_text` outline reaching BAR_OUTLINE stage px on screen: Scaleform draws
+    filters in screen pixels, so each frame, when `_root.screenScale` (the runtime's, set as the menu opens)
+    differs from the scale last applied, the filters are rebuilt at that scale. Nothing for a look without
+    `bar_text`; the placements' own filters stand until the scale arrives.
+
+    See: docs/commentary/morrowind_runtime.md#bar-numbers
+    """
+    own = getattr(art, 'bar_text', None)
+    if not own:
+        return []
+    rgba = own[1]
+    blur = [('push', BAR_OUTLINE)] + avm1.get('_root', 'outlineScale') + ['Multiply']
+    shadow = [('push', 1, BAR_OUTLINE_STRENGTH)] + blur + blur + [
+        ('push', rgba[3] / 255, (rgba[0] << 16) | (rgba[1] << 8) | rgba[2], 0, 0, 8)]
+    shadow += avm1.get('flash', 'filters') + [('push', 'DropShadowFilter'), 'NewMethod']
+    body = avm1.get('_root', 'screenScale') + avm1.get('_root', 'outlineScale') + ['Equals2', ('if', 'done')]
+    body += [('push', 0)] + avm1.get('_root', 'screenScale') + ['Less2', 'Not', ('if', 'done')]
+    body += avm1.set_member(('_root',), 'outlineScale', avm1.get('_root', 'screenScale'))
+    for name in names:
+        body += avm1.set_member(('_root', name), 'filters', shadow + [('push', 1), 'InitArray'])
+    body += [('label', 'done')]
+    return [do_action(avm1.assemble(avm1.set_member(('_root',), 'onEnterFrame', [('function', (), body)])))]
+
+
 def tip_sprites(art) -> list:
     """The tooltip box as top, a 1 px middle the plugin stretches, and bottom;
-    each attribute and skill icon a game supplies; the skill progress bar.
+    each attribute, skill and custom skill icon a game supplies; the skill progress bar.
 
     All at the stage origin: the plugin moves every piece beside the pointer.
     See: docs/commentary/morrowind_runtime.md#attribute-tooltips
@@ -293,6 +341,7 @@ def tip_sprites(art) -> list:
               (box.crop((0, TIP_TOP + 1, TIP_W, TIP_TOP + 1 + TIP_PAD)), 'TipBottom')]
     icons = [(art.icons.attribute(i), f'TipIcon{i}') for i in range(ATTRIBUTES)]
     icons += [(art.icons.skill(av), f'TipSkill{av}') for av in SKYRIM_SKILLS]
+    icons += [(art.icons.custom(key), f'TipCustom{i}') for i, key in enumerate(CUSTOM_SKILLS)]
     pieces += [(image.resize((TIP_ICON, TIP_ICON)), name) for image, name in icons if image]
     pieces.append((art.compose_stat_bar(TIP_BAR_W, TIP_BAR_H, BAR_COLORS[0]), 'TipBar'))
     return [sprite(CHAR_TIP_SPRITE_FIRST + 3 * i, image, name, (0, 0, *image.size), (0, 0))
@@ -304,7 +353,7 @@ def tip_name_x() -> int:
     return TIP_PAD + TIP_ICON + TIP_PAD
 
 
-def tip_fields(colors: dict) -> list:
+def tip_fields(colors: dict, bar: tuple = (None, [])) -> list:
     """The tooltip's name and governing attribute beside the icon, its wrapped
     text (HTML, for the faction tooltip's two colors), and the progress label
     and value, all at the origin."""
@@ -315,7 +364,8 @@ def tip_fields(colors: dict) -> list:
             ('TipLabel', inner_w, TIP_LABEL_H, ALIGN_CENTER),
             ('TipProgress', TIP_BAR_W, TIP_BAR_H, ALIGN_CENTER))
     return [(field(CHAR_TIP_FIELD_FIRST + i, (0, 0, w, h), (0, 0), colors, align=align,
-                   html=name == 'TipText'), name)
+                   html=name == 'TipText', rgb=bar[0] if name == 'TipProgress' else None), name,
+             bar[1] if name == 'TipProgress' else [])
             for i, (name, w, h, align) in enumerate(rows)]
 
 
@@ -325,8 +375,9 @@ def tip_tags(art, depth: int) -> list:
     sprites = tip_sprites(art)
     tags = place_all(sprites, [], depth)
     depth += len(sprites)
-    tags += cover(CHAR_TIP_COVER, 'TipBarCover', (0, 0, 1, TIP_BAR_H - 4), (0, 0), depth)
-    return tags + place_all([], tip_fields(art.colors), depth + 1)
+    tags += cover(CHAR_TIP_COVER, 'TipBarCover', (0, 0, 1, TIP_BAR_H - 4), (0, 0), depth,
+                  getattr(art, 'track', BLACK))
+    return tags + place_all([], tip_fields(art.colors, bar_number(art)), depth + 1)
 
 
 def movie(tags: list, font: Tag = None) -> Swf:
@@ -404,7 +455,7 @@ def paired_rows(ids, rects: list, name: str, colors: dict) -> list:
     return out
 
 
-def stats_fields(colors: dict) -> list:
+def stats_fields(colors: dict, bar: tuple = (None, [])) -> list:
     """Every stats-window field as `(tag, instance_name)`."""
     origin = stats_origin()
     ids = iter(range(CHAR_STATS_FIELD_FIRST, CHAR_STATS_FIELD_FIRST + 200))
@@ -415,7 +466,7 @@ def stats_fields(colors: dict) -> list:
         out.append((field(next(ids), line_in((x, y, BAR_LABEL_W, ROW_H)),
                           origin, colors), f'BarLabel{row}'))
         out.append((field(next(ids), line_in(bar_rect(row)), origin, colors,
-                          align=ALIGN_CENTER), f'BarValue{row}'))
+                          align=ALIGN_CENTER, rgb=bar[0]), f'BarValue{row}', bar[1]))
     out += paired_rows(ids, [row_rect(INFO_BOX, y) for y in INFO_ROWS], 'Info', colors)
     out += paired_rows(ids, [row_rect(ATTRIBUTE_BOX, BOX_PAD + r * ROW_H)
                              for r in range(ATTRIBUTE_ROWS)], 'Attr', colors)
@@ -451,12 +502,13 @@ def stats_window(art) -> Swf:
     tags += cover(CHAR_COVER, 'Cover', CAPTION, origin, 2, art.cover)
     for row in range(len(BAR_COLORS)):
         tags += cover(CHAR_BAR_COVER_FIRST + 2 * row, f'BarCover{row}',
-                      bar_fill_rect(row), origin, 3 + row)
-    sprites, fields = stats_sprites(art), stats_fields(art.colors)
+                      bar_fill_rect(row), origin, 3 + row, getattr(art, 'track', BLACK))
+    sprites, fields = stats_sprites(art), stats_fields(art.colors, bar_number(art))
     depth = 3 + len(BAR_COLORS)
     tags += place_all(sprites, fields, depth)
     tags += tip_tags(art, depth + len(sprites) + len(fields))
-    return movie(tags + style_marker(art))
+    tags += outline_script(art, tuple(f'BarValue{row}' for row in range(len(BAR_COLORS))) + ('TipProgress',))
+    return movie(tags + style_marker(art), embed_font(art))
 
 
 # ---------------------------------------------------------------------------
@@ -514,7 +566,8 @@ def dialog_fields(colors: dict) -> list:
 
 
 def dialog_sprites(art) -> list:
-    """The gold coins, then every class image the art has, each a sprite of its own."""
+    """The gold coins, then every class image the art has, each a sprite of its own; with none, each
+    attribute's picture (`AttrPic<n>`) in the box instead, which the plugin shows one of."""
     origin, coin = dialog_origin(), art.icons.coin().resize((COIN, COIN))
     out = [sprite(CHAR_COIN_FIRST + 3 * i, coin, f'Coin{i}',
                   (COIN_ROW[0], COIN_ROW[1], COIN, COIN), origin)
@@ -523,6 +576,13 @@ def dialog_sprites(art) -> list:
         image = art.icons.class_image(name)
         if image:
             out.append(sprite(CHAR_CLASS_FIRST + 3 * i, image, f'Class_{name}',
+                              IMAGE, origin, CLASS_PIXELS))
+    if len(out) > COINS:
+        return out
+    for i in range(ATTRIBUTES):
+        image = art.icons.attribute(i)
+        if image:
+            out.append(sprite(CHAR_ATTR_PIC_FIRST + 3 * i, fit_picture(image, CLASS_PIXELS), f'AttrPic{i}',
                               IMAGE, origin, CLASS_PIXELS))
     return out
 
@@ -535,8 +595,8 @@ def levelup_dialog(art) -> Swf:
     tags = chrome_tags(CHAR_DIALOG_BMP, compose_dialog(art), dialog_origin())
     sprites, fields = dialog_sprites(art), dialog_fields(art.colors)
     tags += place_all(sprites, fields, 2)
-    tags += tip_tags(art, 2 + len(sprites) + len(fields))
-    return movie(tags + style_marker(art))
+    tags += tip_tags(art, 2 + len(sprites) + len(fields)) + outline_script(art, ('TipProgress',))
+    return movie(tags + style_marker(art), embed_font(art))
 
 
 # ---------------------------------------------------------------------------
@@ -653,7 +713,8 @@ def tip_lines() -> list:
             f'constexpr int kTipBarTextDy = {text_top(0, TIP_BAR_H)};',
             f'constexpr int kTipIcons = {ATTRIBUTES};',
             f'constexpr int kTipSkillFirst = {SKYRIM_SKILLS[0]};',
-            f'constexpr int kTipSkillIcons = {len(SKYRIM_SKILLS)};']
+            f'constexpr int kTipSkillIcons = {len(SKYRIM_SKILLS)};',
+            f'constexpr int kTipCustomIcons = {len(CUSTOM_SKILLS)};']
 
 
 def button_lines() -> list:

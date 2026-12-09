@@ -4,8 +4,8 @@ menu style can be checked without the game.
 
 It reads the subset the menu generators write -- DefineBitsLossless2, the
 bitmap- and solid-rect DefineShape3, DefineSprite, PlaceObject2 and
-DefineEditText -- and draws text in the embedded face (the vendored
-MysticCards). A STATE stands in for the plugin: per instance name, `text`,
+DefineEditText -- and draws text in the look's face (`face`: MysticCards, or
+a look's own glyphs such as Fallout's Monofonto). A STATE stands in for the plugin: per instance name, `text`,
 `x`, `y`, `visible`, `width`, `height` and `color`, as the plugin sets them.
 
     python tools/generators/menu_preview.py --out DIR [--style morrowind|skyrim] [--icons morrowind|oblivion]
@@ -16,25 +16,30 @@ See: docs/commentary/morrowind_runtime.md#menu-previews
 """
 
 import argparse
+import math
 import os
 import struct
 import sys
 import zlib
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from asset_convert.ui.menu_art import ICON_SETS, STYLES, effect_icons, menu_art
+from asset_convert.ui.menu_art import CUSTOM_SKILLS, ICON_SETS, STYLES, effect_icons, menu_art
 from asset_convert.ui.skyrim_skills import skill_table_text
 from asset_convert.ui.swf import TWIPS, BitReader
+from asset_convert.ui.text_faces import GlyphFace, TtfFace
 from tools.generators import gen_morrowind_chargen_swf as cg
 from tools.generators import gen_morrowind_menu_swf as dlg
 from tools.generators import gen_morrowind_stats_swf as st
 
 #: The tags drawn; anything else (the font, the frame tags) is skipped.
 TAG_BITS, TAG_SHAPE, TAG_SPRITE, TAG_PLACE, TAG_TEXT = 36, 32, 39, 26, 37
+
+#: PlaceObject3, which also carries a filter list (read for its DropShadow, the outline round bar numbers).
+TAG_PLACE_3 = 70
 
 #: DefineEditText flags this reads: HasFont, HasTextColor (byte 1), HasLayout (byte 2).
 HAS_FONT, HAS_COLOR, HAS_LAYOUT = 0x01, 0x04, 0x20
@@ -120,10 +125,12 @@ def _text(data: bytes) -> tuple:
     return ('text', {'rect': rect, 'rgb': rgb, 'align': align, 'text': initial})
 
 
-def _place(data: bytes) -> dict:
-    """A PlaceObject2's depth, character, matrix and name."""
-    flags, depth = data[0], struct.unpack_from('<H', data, 1)[0]
-    at, char = 3, None
+def _place(data: bytes, code: int = TAG_PLACE) -> dict:
+    """A PlaceObject2's or PlaceObject3's depth, character, matrix and name, and the outline
+    (`(rgba, blur, strength, dx, dy)`, else None) its DropShadow filter draws."""
+    three = code == TAG_PLACE_3
+    flags, depth = data[0], struct.unpack_from('<H', data, 1 + three)[0]
+    at, char = 3 + three, None
     if flags & 0x02:
         char = struct.unpack_from('<H', data, at)[0]
         at += 2
@@ -133,7 +140,19 @@ def _place(data: bytes) -> dict:
         matrix = _matrix(reader)
         at = reader.offset
     name = data[at:data.index(b'\0', at)].decode('latin1') if flags & 0x20 else ''
-    return {'depth': depth, 'char': char, 'matrix': matrix, 'name': name}
+    at += len(name) + 1 if flags & 0x20 else 0
+    outline = _drop_shadow(data, at) if three and data[1] & 0x01 else None
+    return {'depth': depth, 'char': char, 'matrix': matrix, 'name': name, 'outline': outline}
+
+
+def _drop_shadow(data: bytes, at: int):
+    """A filter list's first DropShadowFilter as `(rgba, blur, strength, dx, dy)`, or None."""
+    if data[at] < 1 or data[at + 1] != 0:
+        return None
+    rgba = tuple(data[at + 2:at + 6])
+    blur, _blur_y, angle, distance = (v / 65536 for v in struct.unpack_from('<iiii', data, at + 6))
+    strength = struct.unpack_from('<h', data, at + 22)[0] / 256
+    return (rgba, blur, strength, round(distance * math.cos(angle)), round(distance * math.sin(angle)))
 
 
 def _sprite(data: bytes) -> tuple:
@@ -144,8 +163,8 @@ def _sprite(data: bytes) -> tuple:
         code, size, at = head >> 6, head & 0x3F, at + 2
         if size == 0x3F:
             size, at = struct.unpack_from('<I', data, at)[0], at + 4
-        if code == TAG_PLACE:
-            out.append(_place(data[at:at + size]))
+        if code in (TAG_PLACE, TAG_PLACE_3):
+            out.append(_place(data[at:at + size], code))
         at += size
     return ('sprite', out)
 
@@ -189,16 +208,18 @@ def text_height(font, text: str, width: float) -> float:
 class Renderer:
     """Draws one movie's root display list onto a stage-sized image."""
 
-    def __init__(self, movie, state: dict):
-        """Reads `movie`'s characters and root placements; `state` overrides them."""
+    def __init__(self, movie, state: dict, font):
+        """Reads `movie`'s characters and root placements once; `state` overrides them; text in `font`."""
         self.chars = characters(movie.tags)
-        self.roots = sorted((_place(t.data) for t in movie.tags if t.code == TAG_PLACE),
+        self.roots = sorted((_place(t.data, t.code) for t in movie.tags if t.code in (TAG_PLACE, TAG_PLACE_3)),
                             key=lambda p: p['depth'])
         self.state = state
-        self.font = ImageFont.truetype(dlg.MW_FONT_PATH, dlg.FONT_PX)
+        self.font = font
+        self.sized = {}
 
-    def render(self):
-        """The stage, every visible root instance drawn in depth order."""
+    def render(self, state: dict = None):
+        """The stage, every visible root instance drawn in depth order (with `state`, if given, from now on)."""
+        self.state = self.state if state is None else state
         canvas = Image.new('RGBA', (dlg.STAGE_W, dlg.STAGE_H), BACKDROP)
         for place in self.roots:
             self._instance(canvas, place)
@@ -211,7 +232,7 @@ class Renderer:
             return
         kind, body = self.chars.get(place['char'], (None, None))
         if kind == 'text':
-            self._text(canvas, body, state)
+            self._text(canvas, body, state, outline=place['outline'])
             return
         sx, sy, x, y = place['matrix']
         x, y = state.get('x', x), state.get('y', y)
@@ -243,7 +264,7 @@ class Renderer:
                     continue
                 csx, csy, cx, cy = child['matrix']
                 if self.chars[child['char']][0] == 'text':
-                    self._text(canvas, self.chars[child['char']][1], state, (x + cx, y + cy))
+                    self._text(canvas, self.chars[child['char']][1], state, (x + cx, y + cy), child['outline'])
                     continue
                 self._draw(canvas, child['char'], x + cx * sx, y + cy * sy, sx * csx, sy * csy)
             return
@@ -260,30 +281,50 @@ class Renderer:
         image = self.chars[fill[1]][1]
         size = (max(1, round(image.width * fill[4] * sx)),
                 max(1, round(image.height * fill[5] * sy)))
-        canvas.alpha_composite(image.resize(size, Image.LANCZOS),
-                               (round(x + fill[2] * sx), round(y + fill[3] * sy)))
+        key = (fill[1], size)
+        if key not in self.sized:
+            self.sized[key] = image if size == image.size else image.resize(size, Image.LANCZOS)
+        canvas.alpha_composite(self.sized[key], (round(x + fill[2] * sx), round(y + fill[3] * sy)))
 
-    def _text(self, canvas, field: dict, state: dict, origin: tuple = (0, 0)) -> None:
-        """A field's text, wrapped and aligned inside its rect, from `origin`."""
+    def _text(self, canvas, field: dict, state: dict, origin: tuple = (0, 0), outline=None) -> None:
+        """A field's text, wrapped and aligned inside its rect, from `origin`; over its `outline` (`_place`'s)."""
         text = state.get('text', field['text'])
         if not text:
             return
         x, y, w, _h = field['rect']
         x, y = state.get('x', x + origin[0]), state.get('y', y + origin[1])
-        draw = ImageDraw.Draw(canvas)
         rgb = state.get('color', field['rgb'])
         pitch = sum(self.font.getmetrics())
         inner = w - 2 * dlg.TEXT_GUTTER
+        layer = Image.new('RGBA', canvas.size, (0, 0, 0, 0)) if outline else canvas
         for i, line in enumerate(wrap(self.font, text, inner)):
             room = inner - self.font.getlength(line)
             dx = (0, room, room / 2)[field['align']]
-            draw.text((x + dlg.TEXT_GUTTER + dx, y + dlg.TEXT_GUTTER + i * pitch),
-                      line, font=self.font, fill=(*rgb, 255))
+            self.font.draw(layer, (x + dlg.TEXT_GUTTER + dx, y + dlg.TEXT_GUTTER + i * pitch),
+                           line, (*rgb, 255))
+        if outline:
+            canvas.alpha_composite(shadow_of(layer, *outline))
+            canvas.alpha_composite(layer)
 
 
-def render(movie, state: dict):
-    """`movie` drawn with `state` applied."""
-    return Renderer(movie, state).render()
+def shadow_of(layer, rgba: tuple, blur: float, strength: float, dx: int, dy: int):
+    """Scaleform's DropShadowFilter of `layer`: alpha box-blurred `blur` px each way, times `strength`, moved."""
+    alpha = layer.getchannel('A').filter(ImageFilter.BoxBlur(blur))
+    alpha = alpha.point(lambda v: min(255, round(v * strength * rgba[3] / 255)))
+    shadow = Image.new('RGBA', layer.size, rgba[:3] + (0,))
+    shadow.putalpha(ImageChops.offset(alpha, dx, dy))
+    return shadow
+
+
+def face(art):
+    """The face `art`'s look draws text in: its own glyphs (Fallout's Monofonto), else MysticCards."""
+    own = getattr(art, 'font', None)
+    return GlyphFace(own, dlg.FONT_PX) if own else TtfFace(dlg.MW_FONT_PATH, dlg.FONT_PX)
+
+
+def render(movie, state: dict, font):
+    """`movie` drawn with `state` applied; the 1 px FontMetrics field, which Flash clips away, is left out."""
+    return Renderer(movie, {**hidden(dlg.FONT_METRICS), **state}, font).render()
 
 
 # ---------------------------------------------------------------------------
@@ -310,6 +351,7 @@ def tip_hidden() -> dict:
              'TipProgress', 'TipBar', 'TipBarCover']
     names += [f'TipIcon{i}' for i in range(st.ATTRIBUTES)]
     names += [f'TipSkill{av}' for av in st.SKYRIM_SKILLS]
+    names += [f'TipCustom{i}' for i in range(len(CUSTOM_SKILLS))]
     return hidden(*names)
 
 
@@ -318,9 +360,7 @@ def tip_shown(tip: dict, at: tuple, font) -> dict:
 
     `tip`: `icon`, `name`, `attr` ('' for an attribute), `text`, `progress` (0..100 or None).
     """
-    text_h = text_height(font, tip['text'], st.TIP_W - 2 * st.TIP_PAD)
-    extra = 0 if tip['progress'] is None else st.TIP_GAP + st.TIP_LABEL_H + st.TIP_BAR_H
-    left, top = at[0] - at[0] / dlg.STAGE_W * st.TIP_W, at[1] + 32
+    text_h, extra, (left, top, _w, _h) = tip_box(tip, at, font)
     name_dy = dlg.text_top(st.TIP_PAD, st.TIP_LINE if tip['attr'] else st.TIP_ICON)
     state = tip_hidden()
     state.update({
@@ -336,6 +376,18 @@ def tip_shown(tip: dict, at: tuple, font) -> dict:
     if tip['progress'] is not None:
         state.update(tip_progress(left, top + st.TIP_TOP + text_h, tip['progress']))
     return state
+
+
+def tip_box(tip: dict, at: tuple, font) -> tuple:
+    """`(text height, progress rows' height, (left, top, w, h))` of `tip` for a pointer at `at`, as
+    `StatTip::Place` puts it: 32 px below, shifted left by the pointer's share of the stage, kept on
+    it, and 8 px above the pointer where it would run off the bottom."""
+    text_h = text_height(font, tip['text'], st.TIP_W - 2 * st.TIP_PAD)
+    extra = 0 if tip['progress'] is None else st.TIP_GAP + st.TIP_LABEL_H + st.TIP_BAR_H
+    h = st.TIP_TOP + text_h + extra + st.TIP_PAD
+    left = min(at[0] - at[0] / dlg.STAGE_W * st.TIP_W, dlg.STAGE_W - st.TIP_W)
+    top = at[1] + 32 if at[1] + 32 + h <= dlg.STAGE_H else at[1] - h - 8
+    return text_h, extra, (left, top, st.TIP_W, h)
 
 
 def tip_progress(left: float, top: float, progress: int) -> dict:
@@ -391,9 +443,8 @@ def skill_rows(skills: dict) -> list:
 BARS = (('Health', 85, 100), ('Magicka', 40, 90), ('Fatigue', 120, 120))
 
 
-def stats_state(art, tip: dict, skills: dict) -> dict:
+def stats_state(art, tip: dict, skills: dict, font) -> dict:
     """The stats window with a sample character and `skills`' names, and `tip` over it."""
-    font = ImageFont.truetype(dlg.MW_FONT_PATH, dlg.FONT_PX)
     origin = st.stats_origin()
     state = caption(origin, st.CAPTION, 'Nerevar', font)
     state['Title'] = {'text': 'Nerevar'}
@@ -441,6 +492,8 @@ def levelup_state(font) -> dict:
     """The level-up dialog mid-step: two coins spent, multipliers shown."""
     origin = st.dialog_origin()
     state = {f'Class_{name}': {'visible': name == 'warrior'} for name in st.CLASSES}
+    best = max(range(len(ATTRIBUTES)), key=lambda a: (GAINS.get(a, 1), -a))
+    state.update({f'AttrPic{a}': {'visible': a == best} for a in range(len(ATTRIBUTES))})
     state['LevelText'] = {'text': 'You have ascended to Level 3.'}
     state['Description'] = {'text': 'Through discipline and training your skills have grown. '
                                     'Choose three attributes to raise.'}
@@ -473,13 +526,28 @@ TOPICS = ('Barter', 'Persuasion', '', 'Blades', 'background', 'duties', 'latest 
           'specific place')
 
 
+def topic_rows(items: tuple) -> dict:
+    """The topic list as `PushTopics` lays it out: each item ('' is the separator) in its own row height,
+    the fields filled in order, the rule at the bottom of its separator, unused fields hidden."""
+    top = dlg.window_origin()[1] + dlg.client_rect(dlg.TOPICS)[1] + dlg.LIST_INSET
+    state, y, field = {}, 0, 0
+    for item in items:
+        if not item:
+            state[dlg.SPRITE_TOPIC_LINE] = {'y': top + y + dlg.SEPARATOR_H - 2}
+            y += dlg.SEPARATOR_H
+            continue
+        state[f'Topic{field}'] = {'text': item, 'y': top + y + dlg.ROW_PAD + dlg.text_top(0, dlg.ROW_H)}
+        y, field = y + dlg.ROW_H + 2 * dlg.ROW_PAD, field + 1
+    state.update(hidden(*[f'Topic{i}' for i in range(field, dlg.TOPIC_FIELDS)]))
+    return state
+
+
 def dialogue_state(font) -> dict:
     """The dialogue window mid-conversation, the persuasion modal hidden."""
     state = caption(dlg.window_origin(), dlg.CAPTION, 'Caius Cosades', font)
     state.update({'Name': {'text': 'Caius Cosades'}, 'History': {'text': HISTORY},
                   'Disposition': {'text': '62'}, 'Bye': {'text': 'Goodbye'}})
-    for row, topic in enumerate(TOPICS):
-        state[f'Topic{row}'] = {'text': topic}
+    state.update(topic_rows(TOPICS))
     state.update(hidden('Persuade', 'PersuadeTitle', 'PersuadeGold', 'PersuadeCancel',
                         *[f'PersuadeRow{i}' for i in range(dlg.MODAL_ROWS)]))
     return state
@@ -559,8 +627,8 @@ def button_state(hover: bool, back: bool) -> dict:
 def scenes(art, export_root: str) -> list:
     """`(file name, movie, state)` for every sample this writes; the birthsign
     menu's effect icon comes from whichever install holds it."""
-    font = ImageFont.truetype(dlg.MW_FONT_PATH, dlg.FONT_PX)
-    stats = st.stats_window(art)
+    font = face(art)
+    stats, classes = st.stats_window(art), cg.class_window(art)
     attr_x, attr_y, _w, _h = st.on_stage(st.row_rect(st.ATTRIBUTE_BOX, st.BOX_PAD),
                                          st.stats_origin())
     skill_x, skill_y, _w, _h = st.on_stage(st.skill_view(), st.stats_origin())
@@ -571,14 +639,18 @@ def scenes(art, export_root: str) -> list:
     skill_tip = tip_shown({'icon': 'TipSkill6', 'name': skills[6][0],
                            'attr': 'Governing Attribute: Strength', 'text': skills[6][1],
                            'progress': 64}, (skill_x + 40, skill_y + 5 * st.ROW_H + 9), font)
+    custom_tip = tip_shown({'icon': 'TipCustom0', 'name': 'Guns', 'attr': 'Governing Attribute: Agility',
+                            'text': 'The use of firearms, from pistols to rifles.',
+                            'progress': 40}, (skill_x + 40, skill_y + 5 * st.ROW_H + 9), font)
     return [('dialogue.png', dlg.dialogue_window(art), dialogue_state(font)),
-            ('stats.png', stats, stats_state(art, tip_hidden(), skills)),
-            ('stats_attribute_tip.png', stats, stats_state(art, attribute_tip, skills)),
-            ('stats_skill_tip.png', stats, stats_state(art, skill_tip, skills)),
-            ('stats_statistics.png', stats, stats_state(art, STATISTICS, skills)),
+            ('stats.png', stats, stats_state(art, tip_hidden(), skills, font)),
+            ('stats_attribute_tip.png', stats, stats_state(art, attribute_tip, skills, font)),
+            ('stats_skill_tip.png', stats, stats_state(art, skill_tip, skills, font)),
+            ('stats_custom_skill_tip.png', stats, stats_state(art, custom_tip, skills, font)),
+            ('stats_statistics.png', stats, stats_state(art, STATISTICS, skills, font)),
             ('levelup.png', st.levelup_dialog(art), levelup_state(font)),
-            ('class.png', cg.class_window(art), class_state(art, False)),
-            ('class_custom.png', cg.class_window(art), class_state(art, True)),
+            ('class.png', classes, class_state(art, False)),
+            ('class_custom.png', classes, class_state(art, True)),
             ('birthsign.png', cg.birth_window(art, effect_icons(export_root, LADY_ICONS)),
              birth_state(art)),
             ('perks_button.png', st.perks_button(art), button_state(False, False)),
@@ -595,9 +667,10 @@ def main() -> int:
     args = ap.parse_args()
     art = menu_art(args.export_root, args.style, args.icons)
     os.makedirs(args.out, exist_ok=True)
+    font = face(art)
     for name, movie, state in scenes(art, args.export_root):
         path = os.path.join(args.out, name)
-        render(movie, state).convert('RGB').save(path)
+        render(movie, state, font).convert('RGB').save(path)
         print(f'wrote {path}')
     return 0
 
