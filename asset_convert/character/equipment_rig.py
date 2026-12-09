@@ -100,9 +100,9 @@ _WEAPON_FILENAME_PRN: list[tuple[str, str]] = [
     ('hammer',    'WeaponMace'),
 ]
 
-#: Oblivion Prn values marking weapons/equipment, which also get a BSInvMarker.
+#: Source Prn values marking weapons/equipment, which also get a BSInvMarker.
 _WEAPON_PRN_VALUES = frozenset({
-    'SideWeapon', 'BackWeapon', 'Weapon', 'WeaponSword', 'WeaponBack',
+    'SideWeapon', 'BackWeapon', 'Weapon', 'WeaponSword', 'WeaponBack', 'WeaponBow',
     'WeaponMace', 'WeaponAxe', 'WeaponDagger', 'WeaponStaff', 'QUIVER',
     'Quiver',
 })
@@ -310,7 +310,11 @@ def _seat_equipment(fade, prn_val, remapped, held=False):
 
 
 def _add_prn(fade, value: str):
-    """Append the `Prn` NiStringExtraData naming the attach node."""
+    """Set the `Prn` NiStringExtraData naming the attach node, appending one when the node has none."""
+    for ed in fade.extra_data_list:
+        if isinstance(ed, NifFormat.NiStringExtraData) and bytes(ed.name).rstrip(b'\x00') == b'Prn':
+            ed.string_data = value.encode('latin-1')
+            return
     new_prn = NifFormat.NiStringExtraData()
     new_prn.name = b'Prn'
     new_prn.string_data = value.encode('latin-1')
@@ -329,15 +333,15 @@ def name_morrowind_shield(data) -> None:
 def convert_prn(root, fade, src_path):
     """Carry the authored Prn onto the new root, remapped to a Skyrim node.
 
-    A Morrowind weapon takes the Prn its WEAP record gives it (a thrown one
-    keeps Morrowind's frame, its clips hold it there), a carried light
-    `Shield Bone`; an AMMO model without one hangs on QUIVER, unseated.
-    A torch shares the SHIELD node but never the shield's attach transform.
+    A WEAP record's Prn wins over the mesh's (a thrown Morrowind one keeps
+    its frame), a carried light `Shield Bone`; an AMMO model without one
+    hangs on QUIVER, unseated. A torch never takes the shield's transform.
     See: docs/commentary/asset_convert_armor.md#shield-attachment
+    See: docs/commentary/asset_convert_falloutnv.md#weapon-prn
     See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
     See: docs/commentary/asset_convert_falloutnv.md#ammo-prn
     """
-    prn_val = _prn_value(root) or mesh_weapon_prn()
+    prn_val = mesh_weapon_prn() or _prn_value(root)
     if prn_val is None:
         if mesh_is_ammo():
             _add_prn(fade, 'QUIVER')

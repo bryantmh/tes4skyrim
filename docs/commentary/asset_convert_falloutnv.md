@@ -1312,10 +1312,30 @@ the 10mm pistol (`Prn = "Weapon"` authored) drew; the same Alien Blaster mesh wi
 added drew in hand. Census of the source meshes WEAP records name (world model and the `WNAM` first-person
 STAT's model): 4 of 61 in Fallout 3 author no `Prn` (the Alien Blaster, the brass and spiked knuckles, the
 trap baseball), 10 of 171 in New Vegas (C4, the shock baton, the boxing gloves and tape, Lily's gauntlet, the
-dog-tag fist, the alien power cell, the Rorschach test). Every FO3/FNV WEAP model now gets `Weapon` through
-the same weapon-Prn map Morrowind weapons use; an authored `Prn` still wins. This was hidden while the test
-instance carried New Vegas's leftover graph ([stale mod files](headless_testing.md#stale-mod-files)), which
-drew no first-person arms or gun at all.
+dog-tag fist, the alien power cell, the Rorschach test). Every FO3/FNV WEAP model gets a Prn through the
+same weapon-Prn map Morrowind weapons use, and the map's value replaces the mesh's own. This was hidden while
+the test instance carried New Vegas's leftover graph ([stale mod files](headless_testing.md#stale-mod-files)),
+which drew no first-person arms or gun at all.
+
+### Guns holster on the hip or back, never in the hand
+
+`Weapon` was wrong for a gun. Skyrim hangs a **sheathed** weapon on the node its `Prn` names, so an NPC that
+loaded with its gun holstered held it in the hand at Skyrim's rest pose: upside down (Lucas Simms's rifle in
+Megaton). After a real draw and sheathe the engine falls back to the crossbow's default node, `WeaponBow`, so
+the same gun "fixed itself" once the NPC drew or the player holstered. Measured live on 1.6.1170.
+
+The source's answer is the `prn:` key of each class's `<class>holster.kf` / `<class>unequip.kf`: FNV
+reparents the Weapon bone to `Bip01 Pelvis` for 1hp, 1gt, 1lm, 1md (and 1hm) and to `Bip01 Spine2` for 2hr,
+2ha, 2hl (and 2hm); 2hh stays on `Bip01 R Hand`. `HOLSTER_NODE` (`gun_vocabulary_falloutnv.py`) maps the
+pelvis classes to `WeaponMace` (right hip) and the spine classes to `WeaponBow`; heavy guns take the back too,
+since Skyrim has no holstered-in-hand pose. Melee and hand-to-hand keep `Weapon`. Creature rigs get both nodes
+([equip-node synthesis](asset_convert_creature.md#equip-node-synthesis)).
+
+The converter also used to **append** its Prn beside the mesh's own on an already-`BSFadeNode` root, so every
+FO3 gun carried two. With two, the Rock-It Launcher and Gatling Laser still went to the hand on equip; with
+one, every gun stows. Fallout 3 after the change: 21 meshes on `WeaponMace`, 16 on `WeaponBow`, none
+duplicated. No Morrowind, Tamriel Data, Oblivion or Nehrim mesh is affected (0 weapon meshes author a Prn;
+0 fade-node roots carry one).
 
 ## <a id="material-alpha-blend"></a>A fade with no NiAlphaProperty still blends
 

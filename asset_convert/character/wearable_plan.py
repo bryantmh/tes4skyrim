@@ -30,7 +30,7 @@ from pathlib import Path
 from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, head_slots,
                                                         hidden_skin, part_slots, sided_slot)
 from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, uses_weight_slider
-from asset_convert.havok.gun_vocabulary_falloutnv import HAND_TO_HAND_TYPE
+from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS, HAND_TO_HAND_TYPE, HOLSTER_NODE
 
 
 def _worn_models(rec: dict) -> list:
@@ -266,8 +266,14 @@ def build_fist_weapons(export_dir) -> dict:
     return {k: True for k, v in fist.items() if v}
 
 
+def _fallout_prn(rec: dict) -> str:
+    """A FO3/FNV WEAP's Prn: its gun class's holster node, else `Weapon`."""
+    kind = rec.get('DNAM.FalloutAnimType', '').strip()
+    return HOLSTER_NODE.get(ANIM_TYPE_CLASS.get(int(kind)) if kind.isdigit() else None, FALLOUT_WEAPON_PRN)
+
+
 def fallout_weapon_prns(export_dir) -> dict:
-    """Mesh-relative NIF path -> `Weapon` for each FO3/FNV WEAP's world and first-person model.
+    """Mesh-relative NIF path -> the Prn of each FO3/FNV WEAP's world and first-person model.
 
     See: docs/commentary/asset_convert_falloutnv.md#weapon-prn
     """
@@ -276,8 +282,8 @@ def fallout_weapon_prns(export_dir) -> dict:
     if not weapons:
         return {}
     statics = {r.get('FormID'): r.get('Model.MODL', '') for r in iter_records(export_dir / 'STAT.txt')}
-    models = [m for r in weapons for m in (r.get('Model.MODL', ''), statics.get(r.get('WNAM', ''), ''))]
-    return {norm_model_path(m): FALLOUT_WEAPON_PRN for m in models if m.strip()}
+    return {norm_model_path(m): _fallout_prn(r) for r in weapons
+            for m in (r.get('Model.MODL', ''), statics.get(r.get('WNAM', ''), '')) if m.strip()}
 
 
 def build_weapon_prns(export_dir) -> dict:

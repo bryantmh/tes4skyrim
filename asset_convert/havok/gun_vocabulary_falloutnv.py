@@ -10,6 +10,10 @@ See: docs/commentary/asset_convert_falloutnv.md#gun-animations
 ANIM_TYPE_CLASS = {3: '1hp', 4: '1hp', 5: '2hr', 6: '2ha', 7: '2hr',
                    8: '2hh', 9: '2hl', 10: '1gt', 11: '1lm', 12: '1md', 13: '1gt'}
 
+#: Gun class -> its Skyrim sheath node, hip or back. See: docs/commentary/asset_convert_falloutnv.md#weapon-prn
+HOLSTER_NODE = {'1hp': 'WeaponMace', '1gt': 'WeaponMace', '1lm': 'WeaponMace', '1md': 'WeaponMace',
+                '2hr': 'WeaponBow', '2ha': 'WeaponBow', '2hl': 'WeaponBow', '2hh': 'WeaponBow'}
+
 #: The FO3/FNV anim type of a hand-to-hand weapon (power fist, brass knuckles): worn on the fist.
 HAND_TO_HAND_TYPE = 0
 #: The clip prefix of that anim type (`h2haim`, `h2hequip`).
