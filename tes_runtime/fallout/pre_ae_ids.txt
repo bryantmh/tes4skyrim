@@ -32,6 +32,16 @@ kActorIsGhostNative
 kCellIsInteriorNative
 kEquippedItemTypeNative
 kApplyHavokImpulse
+kActorIsSneakingNative
+kActorIsRunningNative
+
+# Gun spread (gun_spread.cpp): the engine's FNV spread formula, called with the
+# actor's ActorValueOwner (ActorField), and the skill read inside it that is
+# repointed; the cone lands in Projectile::LaunchData's yaw/pitch (+0x48/+0x4c),
+# as TESObjectWEAP::Fire stores them on every build.
+# See: docs/commentary/tes_runtime_guns.md#spread
+kGunSpreadFormula
+kWeaponSkillValue
 
 # A locked terminal's lock on the HUD (terminal_lock.cpp): the activator's and the
 # door's activate text, slot 76 of their vtables on every build; the door's never
@@ -42,3 +52,11 @@ kActivatorActivateText
 kDoorVtable
 kDoorActivateText
 kRefGetLock
+
+# Gun holsters (gun_holster.cpp): the weapon draw/sheathe, hooked at its callers
+# with the same (unused, weapon, draw, root, left) arguments on every build, and
+# the anim-type sheath-name table it calls, which returns a BSFixedString*.
+# The hook reads no field of either; its arguments pass through unchanged.
+# See: docs/commentary/asset_convert_falloutnv.md#holster-draw
+kWeaponMoveModel
+kWeaponSheathName

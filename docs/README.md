@@ -161,6 +161,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [headless_quest_runs.md](audits/headless_quest_runs.md) | Every fix from the headless Morrowind and Arktwend quest runs, by quest, and the findings left open |
 | [journal_page_readers.md](audits/journal_page_readers.md) | How many TES3 journal pages have an authored reader (dialogue or script gate), for objective completion and quest markers |
 | [quest_test_coverage.md](audits/quest_test_coverage.md) | How many of each game's journal quests the headless quest cases check, and which questlines pass |
+| [fnv_decomp_vendoring.md](audits/fnv_decomp_vendoring.md) | Size of vendoring the FNV decomp's creature animation into the runtime: dependency boundary, x64 porting work, engine graph contract |
 | [fallout_nv_mesh_conversion.md](audits/fallout_nv_mesh_conversion.md) | Fallout NV / FO3 mesh conversion — what already works, and the particle-NIF defect |
 | [morroblivion_mesh_axis_rotation.md](audits/morroblivion_mesh_axis_rotation.md) | Morroblivion's hand-authored pitch and Z re-seat fixes, and which a dependent plugin must re-apply |
 | [morrowind_opcode_testplan.md](audits/morrowind_opcode_testplan.md) | The fewest TR_Mainland quests that exercise every MWScript opcode, with quest giver and `coc` target |

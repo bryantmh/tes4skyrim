@@ -87,8 +87,6 @@ SKSE_DLL = 'skse64_1_6_1170.dll'
 #: The SKSE release archive, extracted here: its Data\Scripts are the .pex its Papyrus functions need.
 SKSE_RELEASE = os.path.join(INSTANCE, '_skse')
 ADDRESS_LIBRARY = os.path.join('SKSE', 'Plugins', 'versionlib-1-6-1170-0.bin')
-#: The profile's record of every file the last build linked, so the next build can remove what it leaves out.
-LINKED_FILES = 'linked_files.txt'
 
 #: The log LegacyRuntime writes under the profile's SKSE folder; both case tools read it.
 RUNTIME_LOG = RUNTIME_NAME + '.log'
@@ -386,33 +384,38 @@ def drop_unbuilt_root_files(data: str, placed: set) -> None:
             os.remove(path)
 
 
-def skse_files(data: str) -> list:
-    """Every file under `data`/SKSE (normcased): what a build before the linked-file record may have left there."""
-    return [os.path.normcase(os.path.join(folder, f))
-            for folder, _, files in os.walk(os.path.join(data, 'SKSE')) for f in files]
+#: The one folder under Data the game writes itself; every other is the build's.
+GAME_DATA_DIRS = frozenset({'shadercache'})
+
+
+def mod_folders(data: str) -> list:
+    """Every folder in the root of `data` the build owns (all but GAME_DATA_DIRS); a folder whose real
+    path leaves the instance (a junction or link) is never one, so the sweep cannot reach outside it."""
+    inside = os.path.normcase(os.path.realpath(data)) + os.sep
+    return [p for p in glob.glob(os.path.join(data, '*'))
+            if os.path.isdir(p) and os.path.basename(p).lower() not in GAME_DATA_DIRS
+            and os.path.normcase(os.path.realpath(p)).startswith(inside)]
 
 
 def drop_unlinked_mod_files(data: str, linked: set) -> int:
-    """Removes the files an earlier build linked that this one did not, then records this build's `linked`.
+    """Removes every file in a mod folder of `data` (meshes, textures, SKSE, ...) this build did not link.
 
-    Runs before the runtime, bridge and address library are placed. A mod left
-    out of this build must not keep its runtime sidecars and graph fragments in
-    the instance. See: docs/commentary/headless_testing.md#parallel-instances
+    Runs before the runtime, bridge, scripts and address library are placed
+    again. A mod left out of this build, by this build or any earlier one, must
+    not keep its loose assets, sidecars or graph fragments in the instance.
+    See: docs/commentary/headless_testing.md#stale-mod-files
     """
-    record = os.path.join(PROFILE, LINKED_FILES)
-    if os.path.exists(record):
-        with open(record, encoding='utf-8') as f:
-            previous = f.read().splitlines()
-    else:
-        previous = skse_files(data)
-    stale = [p for p in previous if p not in linked and os.path.isfile(p)]
+    found = (os.path.join(folder, f) for top in mod_folders(data) for folder, _, files in os.walk(top) for f in files)
+    stale = [path for path in found if os.path.normcase(path) not in linked]
     for path in stale:
         os.remove(path)
-    os.makedirs(PROFILE, exist_ok=True)
-    with open(record, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(sorted(linked)))
+    for top in mod_folders(data):
+        for folder, _, _ in os.walk(top, topdown=False):
+            if not os.listdir(folder):
+                os.rmdir(folder)
     if stale:
-        print('removed %d file(s) an earlier build linked from a mod this build leaves out' % len(stale))
+        print('removed %d file(s) in Data this build did not link (its runtime and scripts are placed again)'
+              % len(stale))
     return len(stale)
 
 

@@ -23,12 +23,12 @@ untested fix. Quest-run rules live at the top of the worklogs
 
 ## Invisible weapons or armor on the instance: check the setup first
 
-Build the instance with the same plugins as the user's game; an item that is invisible only
-because the instance loads different plugins is a setup error. The user plays Fallout 3 and
-New Vegas together (New Vegas's animations take precedence), but each game must also work
-alone, so an item invisible with only one game loaded is a real bug. Check which plugins the
-user's game loads (their `LegacyRuntime.log` and the FormIDs in it), and never equip under
-`tfc`. See [headless_testing.md](../../../docs/commentary/headless_testing.md#invisible-items-are-setup).
+The known cause is stale files: sidecars and graph fragments of a mod this build did not load,
+left under `Data/SKSE` by an earlier build. After every `build`, list `Data/SKSE/Plugins`
+(`LegacyRuntime/`, `CreatureRuntime/animation/`, and the old `MorrowindRuntime/`, `TESRuntime/`,
+`FalloutRuntime/` paths the runtime still reads): nothing there may belong to a game you did not
+load. Never equip under `tfc`.
+See [headless_testing.md](../../../docs/commentary/headless_testing.md#invisible-items-are-setup).
 
 ## Commands
 

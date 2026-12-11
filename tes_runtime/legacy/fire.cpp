@@ -13,6 +13,7 @@
 #include "addresses.h"
 #include "attack_loop.h"
 #include "engine.h"
+#include "gun_spread.h"
 #include "guns.h"
 #include "hook.h"
 #include "hud.h"
@@ -49,7 +50,13 @@ constexpr std::size_t kActionEditorId = 0x20;     // BGSAction::formEditorID (BS
 constexpr int kDefaultReloadKey = 0x05;           // VK_XBUTTON1
 constexpr unsigned long kEquipSettleMs = 1500;    // one swap per actor per interval
 constexpr int kEventNotifyContinue = 0;
-constexpr std::size_t kActorFlags = 0xc8;         // ActorState flags; attack state in bits 28-31
+constexpr std::size_t kActorFlags = 0xc8;         // ActorState flags on 1.6.x (ActorField); attack state in bits 28-31
+constexpr unsigned kAttackStateShift = 28;
+constexpr std::uint32_t kAttackStateBowDrawn = 10;
+constexpr std::uint32_t kAttackStateBowReleasing = 11;
+constexpr std::uint32_t kAttackStateBowReleased = 12;  // what the engine's arrowRelease handler sets
+constexpr const char* kDrawHoldVar = "iGunDrawHold";
+constexpr unsigned long kDrawWaitMs = 2000;  // UseWeapon's wait for bowDrawn after its press (0x48b741)
 constexpr int kDefaultZoomKey = 0x02;             // VK_RBUTTON
 
 using FireFn = void (*)(void* weapon, void* shooter, void* ammo, void* poison, void* node);
@@ -98,6 +105,8 @@ std::unordered_set<void*> g_rounds;
 // repeats ActionRightAttack while the button is held, and a press fires once.
 std::unordered_set<void*> g_held;
 std::mutex g_heldLock;
+// Draw-hold actors by the tick their press was armed (under g_heldLock).
+std::unordered_map<void*, unsigned long> g_drawnSince;
 CountFn        g_count = nullptr;
 ActionFn       g_origAction = nullptr;
 ObjectByNameFn g_objectByName = nullptr;
@@ -107,10 +116,12 @@ LaunchFn       g_origLaunch = nullptr;
 // The handle of the projectile launched while a flying round is being fired; 0 otherwise.
 bool           g_catchLaunch = false;
 std::uint32_t  g_caught = 0;
+// The cone (radians) the shot being fired leaves in; 0 when none (gun_spread.h).
+float          g_shotSpread = 0.0f;
 ProcessEventFn g_origProcessEvent[2] = {nullptr, nullptr};
 void**         g_player = nullptr;
 std::unique_ptr<FixedString> g_shotTag, g_drawTag, g_equipTag, g_soundPlay, g_reloadEvent,
-    g_fireEvent, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
+    g_fireEvent, g_releaseEvent, g_drawCancelEvent, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
     g_projectileNode, g_partProjectileNode, g_weaponNode, g_attachTag, g_loadedRoundNode;
 // Shots since each actor's last reload: the graph's iGunShots, the HUD magazine.
 std::unordered_map<void*, int> g_shots;
@@ -120,6 +131,9 @@ std::unordered_map<void*, int> g_shots;
 constexpr const char* kFireAction = "ActionRightAttack";
 constexpr int kHudTickMs = 100;
 constexpr const char* kFireReleaseAction = "ActionRightRelease";
+constexpr const char* kInterruptAction = "ActionRightInterrupt";
+constexpr const char* kSheatheAction = "ActionSheath";
+constexpr const char* kMoveStartAction = "ActionMoveStart";
 constexpr const char* kDroppedActions[] = {
     "ActionRightInterrupt", "ActionRightPowerAttack", "ActionLeftAttack",
     "ActionLeftRelease", "ActionLeftInterrupt", "ActionLeftPowerAttack",
@@ -244,7 +258,10 @@ void NoteHandModel(void* player) {
 
 // New Vegas re-reads its ammo counter every frame (HUDMainMenu::UpdateAmmoHUD,
 // 0x007721c0), so ammo picked up or dropped shows at once.
+void LowerStaleDraws();
+
 void HudTick() {
+    LowerStaleDraws();
     void* player = g_player ? *g_player : nullptr;
     void* weapon = nullptr;
     const Gun* gun = player ? GunOf(player, &weapon) : nullptr;
@@ -267,8 +284,11 @@ void ShowNode(void* actor, const FixedString& name, bool show);
 void ViewNodes(void* actor, const FixedString& name, void* (&out)[2]);
 void ShowHeld(void* actor, bool show);
 
-// Every Projectile::Launch; notes the handle while a flying round is fired.
+// Every Projectile::Launch; a gun's shot rolls its spread, and the handle is
+// noted while a flying round is fired.
 std::uint32_t* LaunchHook(std::uint32_t* out, void* launchData) {
+    ApplyGunSpread(launchData, g_shotSpread);
+    g_shotSpread = 0.0f;
     std::uint32_t* result = g_origLaunch(out, launchData);
     if (g_catchLaunch && out) g_caught = *out;
     return result;
@@ -290,9 +310,11 @@ void FireRound(void* weapon, void* actor, void* round, const Gun& gun) {
     void*& launched = At<void*>(round, kAmmoProjectile);
     void* const loaded = launched;
     if (gun.projectile) launched = gun.projectile;
+    g_shotSpread = GunSpreadRadians(actor, weapon, IsPlayer(actor));
     g_fire(weapon, actor, round, nullptr, nullptr);
     launched = loaded;
     g_catchLaunch = false;
+    g_shotSpread = 0.0f;
     if (!g_caught) return;
     Log("fire: thrown round %08X", g_caught);
     ReleaseThrownRound(g_caught, gun.fuse);
@@ -317,6 +339,17 @@ struct SpendTask : TaskDelegate {
     void Dispose() override { delete this; }
 };
 
+// The engine's arrowRelease handler is skipped for a gun (it would launch a second
+// round), so its one other effect is done here for a graph that walks the bow
+// handshake (attack state "releasing"): the state becomes "bow released", the
+// state a UseWeapon package counts a shot by.
+// See: docs/commentary/tes_runtime_guns.md#released-state
+void ReportReleased(void* actor) {
+    auto& flags = At<std::uint32_t>(actor, ActorField(kActorFlags));
+    if ((flags >> kAttackStateShift) != kAttackStateBowReleasing) return;
+    flags = (flags & ~(0xFu << kAttackStateShift)) | (kAttackStateBowReleased << kAttackStateShift);
+}
+
 // The shot: false when the actor holds no gun (the event is the engine's).
 // A thrown weapon spends one of itself.
 // See: docs/commentary/tes_runtime_guns.md#thrown
@@ -334,6 +367,7 @@ bool OnShot(void* actor) {
     ViewNodes(actor, *g_weaponNode, bones);
     MatchHeldBodies(bones[0]);
     FireRound(weapon, actor, round, *gun);
+    ReportReleased(actor);
     if (!Throttled()) Log("fire: %p %s %p", actor, gun->thrown ? "threw" : "fired", weapon);
     if (gun->thrown) {
         ShowHeld(actor, false);
@@ -346,16 +380,22 @@ bool OnShot(void* actor) {
 
 bool SendToGraph(void* actor, const FixedString& name);
 
-// The press: the fire event when a round is there, the dry fire otherwise.
+// Readies a press: false, with the dry fire, when no round is there.
 // iGunAuto holds an automatic weapon's fire only while the button is down.
 // See: docs/commentary/tes_runtime_guns.md#held-fire
-void Press(void* actor, const Gun& gun) {
+bool Arm(void* actor, const Gun& gun) {
     if (!FindRound(actor, gun)) {
         DryFire(actor, gun);
-        return;
+        return false;
     }
     SetActorGraphInt(actor, "iGunAuto", gun.automatic ? 1 : 0);
     if (gun.automatic) StartAttackLoop(actor, gun.form);
+    return true;
+}
+
+// The press: the fire event when a round is there, the dry fire otherwise.
+void Press(void* actor, const Gun& gun) {
+    if (!Arm(actor, gun)) return;
     SendToGraph(actor, *g_fireEvent);
     if (IsPlayer(actor)) ZoomNoteFiring(true);
 }
@@ -372,7 +412,7 @@ bool RefuseGunRound(void* actor) {
 }
 
 int AttackState(void* actor) {
-    return static_cast<int>(At<std::uint32_t>(actor, kActorFlags) >> 28);
+    return static_cast<int>(At<std::uint32_t>(actor, ActorField(kActorFlags)) >> kAttackStateShift);
 }
 
 // Marks the actor's press held (true when it was not: the press fires) or released.
@@ -382,10 +422,63 @@ bool Hold(void* actor, bool down) {
     return down ? g_held.insert(actor).second : (g_held.erase(actor), false);
 }
 
+// A graph declaring iGunDrawHold (a creature's) holds a shot at bowDrawn until
+// attackRelease, as a bow does. The engine's own IDLE leaves send the press's
+// TES4GunFire and the release's attackRelease, so both go on to the engine once a
+// round is there (a second send is refused, and the action with it); an interrupt
+// at bowDrawn shoots, as on a loaded crossbow. The held pose cannot walk, so a
+// sheathe or a move start lowers it unfired. -1 for any other action.
+// See: docs/commentary/tes_runtime_guns.md#draw-hold
+std::int64_t DrawHoldAction(void* a, void* action, std::int64_t c, std::int64_t d, const Gun& gun) {
+    void* actor = At<void*>(action, kActionActor);
+    const char* name = At<const char*>(At<void*>(action, kActionForm), kActionEditorId);
+    if (std::strcmp(name, kFireAction) == 0) {
+        if (!Arm(actor, gun)) return 0;
+        std::lock_guard<std::mutex> hold(g_heldLock);
+        g_drawnSince[actor] = GetTickCount();
+        return g_origAction(a, action, c, d);
+    }
+    if (std::strcmp(name, kFireReleaseAction) == 0) return g_origAction(a, action, c, d);
+    const bool drawn = static_cast<std::uint32_t>(AttackState(actor)) == kAttackStateBowDrawn;
+    if (std::strcmp(name, kInterruptAction) != 0) {
+        const bool movesOn = std::strcmp(name, kSheatheAction) == 0 || std::strcmp(name, kMoveStartAction) == 0;
+        if (drawn && movesOn) SendToGraph(actor, *g_drawCancelEvent);
+        return -1;
+    }
+    if (!drawn) return 0;
+    SendToGraph(actor, *g_releaseEvent);
+    return 1;
+}
+
+// On the main thread: a draw still held past the engine's own draw wait belongs to
+// an AI that has moved on (a UseWeapon ended, combat took over), and neither will
+// press again until it is lowered; it is lowered unfired.
+// See: docs/commentary/tes_runtime_guns.md#draw-hold
+void LowerStaleDraws() {
+    std::vector<void*> stale;
+    {
+        std::lock_guard<std::mutex> hold(g_heldLock);
+        const unsigned long now = GetTickCount();
+        for (auto it = g_drawnSince.begin(); it != g_drawnSince.end();) {
+            if (now - it->second < kDrawWaitMs) {
+                ++it;
+                continue;
+            }
+            stale.push_back(it->first);
+            it = g_drawnSince.erase(it);
+        }
+    }
+    for (void* actor : stale) {
+        if (static_cast<std::uint32_t>(AttackState(actor)) == kAttackStateBowDrawn) {
+            SendToGraph(actor, *g_drawCancelEvent);
+        }
+    }
+}
+
 // The engine's PerformAction. A gun holder's attack press becomes the
 // graph's TES4GunFire (or the dry fire), the release clears iGunAuto; the interrupt, the off-hand (bash/block) and the
-// power attacks are dropped. None of them reaches the engine, so no
-// attack state is ever written for a gun. Every action of a gun holder first
+// power attacks are dropped. None of them reaches the engine; only a draw-hold
+// graph reports attack states for a gun. Every action of a gun holder first
 // writes the gun's hand type (the draw included), which the engine never does.
 std::int64_t ActionHook(void* a, void* action, std::int64_t c, std::int64_t d) {
     void* actor = action ? At<void*>(action, kActionActor) : nullptr;
@@ -397,6 +490,9 @@ std::int64_t ActionHook(void* a, void* action, std::int64_t c, std::int64_t d) {
     if (!gun || !name) return g_origAction(a, action, c, d);
     ApplyGunHand(actor, weapon);
     if (IsPlayer(actor)) Log("trace: action %s attackState %d", name, AttackState(actor));
+    const std::int64_t held = (!IsPlayer(actor) && SetActorGraphInt(actor, kDrawHoldVar, 1) > 0)
+                                  ? DrawHoldAction(a, action, c, d, *gun) : -1;
+    if (held >= 0) return held;
     if (std::strcmp(name, kFireAction) == 0) {
         if (Hold(actor, true)) Press(actor, *gun);
         return 0;
@@ -444,13 +540,7 @@ void ShowNode(void* actor, const FixedString& name, bool show) {
 void ShowHeld(void* actor, bool show) {
     void* nodes[2];
     ViewNodes(actor, *g_weaponNode, nodes);
-    for (void* node : nodes) {
-        void** children = node ? At<void**>(node, kNodeChildData) : nullptr;
-        const std::uint16_t used = node ? At<std::uint16_t>(node, kNodeChildUsed) : 0;
-        for (std::uint16_t i = 0; children && i < used; ++i) {
-            if (children[i]) SetNodeHidden(children[i], !show);
-        }
-    }
+    for (void* node : nodes) ShowChildren(node, show);
 }
 
 // The equipped ammo hangs off the actor's QUIVER node; a gun has no
@@ -504,23 +594,36 @@ struct EquipCheckTask : TaskDelegate {
 // shot, the muzzle flash and the aim start at the barrel. No vanilla weapon
 // mesh has either node.
 // See docs/commentary/tes_runtime_guns.md#firing-node
+// A gun holder's WEAPON node when nothing hangs on it: an embedded gun (a
+// creature's laser) has no model, and the converter put that node at the
+// height and on the line Skyrim aims from. Null for a held gun.
+// See docs/commentary/tes_runtime_guns.md#embedded-gun-node
+void* EmptyNock(void* process, void** holder) {
+    if (!g_guns.count(ProcessWeapon(process))) return nullptr;
+    void* nock = g_origBowNockNode(process, holder);
+    void* asNode = nock ? VCall<void* (*)(void*)>(nock, kVtAsNode)(nock) : nullptr;
+    return (asNode && At<std::uint16_t>(asNode, kNodeChildCount) == 0) ? nock : nullptr;
+}
+
 void* FiringNodeHook(void* process, void** holder) {
     void* node = g_origFiringNode(process, holder);
     void* loaded = (node && holder) ? *holder : nullptr;
     void* root = loaded ? At<void*>(loaded, 8) : nullptr;
     void* barrel = root ? g_objectByName(root, &g_projectileNode->ptr, true) : nullptr;
     if (root && !barrel) barrel = g_objectByName(root, &g_partProjectileNode->ptr, true);
+    if (!barrel && g_origBowNockNode) barrel = EmptyNock(process, holder);
     return barrel ? barrel : node;
 }
 
 // The engine's bow nock node ("WEAPON", where a bow's arrow hangs), except under a
-// gun: a gun is a crossbow and hangs on WEAPON itself, so it answers with the
+// held gun: a gun is a crossbow and hangs on WEAPON itself, so it answers with the
 // gun's firing node. With an arrow as the current ammo, the arrow detach empties
 // this node, and WEAPON emptied took the gun out of the hand until a re-equip.
+// UseWeapon's aim check also starts here, so an empty one (an embedded gun) stands.
 // See docs/commentary/tes_runtime_guns.md#arrow-detach
 void* BowNockNodeHook(void* process, void** holder) {
-    auto it = g_guns.find(ProcessWeapon(process));
-    if (it == g_guns.end()) return g_origBowNockNode(process, holder);
+    if (!g_guns.count(ProcessWeapon(process))) return g_origBowNockNode(process, holder);
+    if (void* nock = EmptyNock(process, holder)) return nock;
     return FiringNodeHook(process, holder);
 }
 
@@ -655,6 +758,8 @@ bool InstallFire() {
     g_reloadEndTag.reset(new FixedString("TES4GunReloadEnd"));
     g_fireEndTag.reset(new FixedString("TES4GunFireEnd"));
     g_attackEndTag.reset(new FixedString("TES4GunAttackEnd"));
+    g_releaseEvent.reset(new FixedString("attackRelease"));
+    g_drawCancelEvent.reset(new FixedString("returnToDefault"));
     if (!PatchSlot(0, ids::kCharacterAnimSinkVtable, "Character anim sink vtable",
                    reinterpret_cast<void*>(&CharacterProcessEvent)) ||
         !PatchSlot(1, ids::kPlayerAnimSinkVtable, "PlayerCharacter anim sink vtable",
@@ -686,6 +791,14 @@ bool InstallFire() {
     CreateThread(nullptr, 0, KeyThread, keys, 0, nullptr);
     Log("fire: shot hook installed; reload key 0x%02x, zoom key 0x%02x", keys->reload, keys->zoom);
     return true;
+}
+
+void ShowChildren(void* node, bool show) {
+    void** children = node ? At<void**>(node, kNodeChildData) : nullptr;
+    const std::uint16_t used = node ? At<std::uint16_t>(node, kNodeChildUsed) : 0;
+    for (std::uint16_t i = 0; children && i < used; ++i) {
+        if (children[i]) SetNodeHidden(children[i], !show);
+    }
 }
 
 void* PlayerGun() {

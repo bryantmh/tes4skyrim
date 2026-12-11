@@ -23,6 +23,68 @@ the cycle are dropped: the converted guns fired like crossbows no matter
 what the graph did (measured in game across three builds: a fast loop clip
 played while the SMG fired a fraction of its rate).
 
+## <a id="fallout-remnants"></a>What is left of Fallout's gun code in Skyrim
+
+Scanned in SkyrimSE 1.6.1170: every reader of each gun setting (value and object address; the
+xref index covers all of `.text`, called or not), minus its registration and teardown.
+
+- **Body gone** (no reader besides registration): jam and reload jam (`fWeaponConditionJam*`,
+  `ReloadJam*`), condition rate of fire and spread (`fWeaponConditionRateOfFire*`, `Spread*`),
+  shell ejection (`fGunShell*`), burst timing (`fAutomaticWeaponBurstFireTime`/`CooldownTime`),
+  clip and reload (`iMinClipSizeToAddReloadDelay`, `fCover*ReloadClipPercent`,
+  `fActionPointsReload`), `fGunReferenceSkill`, `fIronSightsFOVTimeChange`/`MotionBlur`,
+  `fCombatIronSights*`. No code tests `LongBursts`, `BurstShot` or `NoJamAfterReload` (+0x198).
+- **Body intact, never called:** the FNV spread formula (0x418a20, every `fGunSpread*`; no call,
+  jump or pointer); a weapon damage-rate helper (0x417950); a standalone copy of FNV
+  `HighProcess::ChangeWeapon` (FNV 0x9037e0) at 0x7077a0; the sustained-fire getter (0x714940,
+  `HighProcess+0x321`).
+- **Live but inert:** the same `ChangeWeapon` block is inlined in 0x6fd880 (ranged types, tests
+  the Automatic flag `gameData.flags2` 0x02 at +0x19e, then the attack-state helper 0x711910). It
+  ends in `PlayAttackGroup` (0x68cf00), now `return false`: Skyrim replaced animation groups with
+  behavior graphs, so the setter `SetSustainedFire` (0x714960) is never reached there, and no
+  reader of the flag is called.
+- **Live:** `TESObjectWEAP::Fire` (0x286c90; Automatic branch, `fVATSShot(Long)BurstTime`),
+  gun condition damage (0x418e90, `fDamageGunWeapCond*`), `fDamageToWeaponGunMult`,
+  `fGunParticleCameraDistance`, auto-aim and iron-sights DOF (0x764310, 0x764f10).
+
+Re-enabling held fire would mean implementing `PlayAttackGroup` on the behavior graph and a
+consumer of the sustained flag, which is what the runtime's shot trigger and `iGunAuto` already
+are. The spread formula is the one intact, unused body that could be called as it stands, and
+the runtime now calls it ([spread](#spread)).
+
+## <a id="spread"></a>Spread: the engine's own formula, called per shot
+
+**Code:** `tes_runtime/legacy/gun_spread.cpp`, `fire.cpp` (the launch hook),
+`tes5_import/record_types/equipment_falloutnv.py` (`gun_profile`).
+
+New Vegas's `TESObjectWEAP::Fire` cones each shot by `MinSpread + Spread * accuracy` degrees,
+where accuracy (0 to 1) comes from the shooter's weapon skill and stance. SkyrimSE still holds
+that accuracy function (0x418a20 on 1.6.1170, id 26440), compiled and never called. The runtime
+calls it once per gun shot and moves the shot to a random point inside the cone (a random radius
+and angle added to `LaunchData` yaw +0x48 and pitch +0x4c).
+
+- **Data.** The exporter writes `DNAM.MinSpread` (offset 16) and `DNAM.Spread` (offset 20); the
+  importer puts `min_spread`, `spread` and `skill` in each gun's `guns.json` entry. A gun with both
+  at 0 gets no cone. FalloutNV.esm: 164 of 180 guns have a cone; Fallout3.esm: 100 of 108. The
+  widest is 27 degrees.
+- **Arguments.** The shooter's `ActorValueOwner` (Actor+0xB8), the weapon, condition 1 (Skyrim
+  keeps no weapon condition), drift 0 (no aim drift), iron sights (the player's zoom key,
+  `ZoomAimed`), sneaking and running (Skyrim's `Actor.IsSneaking`/`IsRunning` natives), and
+  walking false: New Vegas's walk term is 1 whatever the flag (`fGunSpreadWalkMult` 0).
+- **Skill.** The formula reads the weapon's skill through 0x43fd00 (id 27284) at +0x70. The
+  runtime patches that one call so a Fallout custom skill (Guns, Explosives) answers with the
+  shooter's level of it; any other skill falls through to the engine's own read.
+
+Measured on the headless instance (FalloutNV.esm, a scratch DLL logging each shot's offset,
+reverted afterwards): the 10mm SMG (Min 2.2, Spread 0) put 27 shots in a 2.20 degree cone. The
+Assault Carbine (Min 1.2, Spread 4) gave 2.90 degrees standing (accuracy 0.43) and 2.22 degrees
+sneaking (accuracy 0.26). Before the change every shot left on the aim line.
+
+<a id="spread-empty-skill"></a>**Open: 16 New Vegas weapons carry a skill with no custom skill.**
+Creature flamers and spits, the Securitron missile, a broken missile launcher (skill 32) and the
+throwing spear (skill 38) fall through to the converted weapon's Skyrim skill. All but the spear
+are NPC-only.
+
 ## <a id="the-shot"></a>The shot is the DLL's
 
 The release handler's launch is one call:

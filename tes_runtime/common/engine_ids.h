@@ -142,4 +142,11 @@ constexpr std::uint64_t kFixedStringHash = 68221;
 constexpr std::uint64_t kSequenceActivate = 72463;
 constexpr std::uint64_t kSequenceDeactivate = 72464;
 
+// The weapon draw/sheathe (1.6.1170 0x69f780; three callers): moves every child
+// of the sheath node to the hand node, or back. The sheath name comes from
+// the anim-type table at 0x283020 (three callers; crossbow -> WeaponBow), the
+// hand name from 0x283190 (docs/commentary/asset_convert_falloutnv.md#holster-draw).
+constexpr std::uint64_t kWeaponMoveModel = 38000;
+constexpr std::uint64_t kWeaponSheathName = 18062;
+
 }  // namespace tesruntime::ids

@@ -17,7 +17,6 @@ per skeleton bone, identity binding) → write_skyrim_animation(ptr_size=4).
 """
 
 import os
-import sys
 
 import numpy as np
 
@@ -33,6 +32,10 @@ from asset_convert.havok.hkx_skeleton import BONE_RENAMES, ROOT_BONE_NAME
 from asset_convert.havok.hkx_xml import HkxPackfile, esc
 from asset_convert.havok.kf_decode import (BoneTrack, DecodedClip, decode_kf,
                                            split_root_motion)
+
+
+#: Havok spline rotation quantizations: THREECOMP40 (vanilla's) and THREECOMP48, about 8x finer.
+ROT_QUANT_40, ROT_QUANT_48 = 1, 2
 
 
 def _drop_unanimated_root(reference_pose, track_map):
@@ -244,8 +247,8 @@ def _annotation_tracks(anim: 'AnimationData', track_names=None) -> str:
 
 
 def build_animation_xml(anim: 'AnimationData', skeleton_root: str,
-                        track_names=None) -> str:
-    """Render the clip as hk_2010 packfile XML (vanilla walkforward layout).
+                        track_names=None, rot_quant: int = ROT_QUANT_40) -> str:
+    """Render the clip as hk_2010 packfile XML (vanilla walkforward layout), rotations at `rot_quant`.
 
     `track_names` names every track (paired clips; see _annotation_tracks)
     and adds the per-block track offsets a by-name sampler indexes into.
@@ -260,7 +263,7 @@ def build_animation_xml(anim: 'AnimationData', skeleton_root: str,
         max_fpb = anim.max_frames_per_block or 256
         anim.num_blocks = max(1, (anim.num_frames + max_fpb - 1) // max_fpb)
     track_offsets = [] if track_names else None
-    blob, block_offsets = _compress_all_blocks(anim, rot_quant=1,
+    blob, block_offsets = _compress_all_blocks(anim, rot_quant=rot_quant,
                                                track_offsets=track_offsets)
 
     frame_dur = anim.frame_duration
@@ -596,7 +599,7 @@ def retime_clip(clip, motion, duration: float, fps: float = 30.0):
 
 def write_clip_hkx(clip: DecodedClip, bones, out_hkx: str,
                    annotations=(), is_attack: bool = False,
-                   keep_xml: bool = False):
+                   keep_xml: bool = False, rot_quant: int = ROT_QUANT_40):
     """Compile a decoded clip to Skyrim LE .hkx (XML → hkxcmd serializer).
 
     bones: hkx_skeleton.Bone list of the creature's generated skeleton.
@@ -604,6 +607,8 @@ def write_clip_hkx(clip: DecodedClip, bones, out_hkx: str,
     clip_to_animation_data).
     is_attack: attack clips get the weaponSwing annotation Skyrim expects
     (see ensure_weapon_swing) unless the annotation list already has one.
+    rot_quant: ROT_QUANT_48 for clips seen next to the camera.
+    See: docs/commentary/asset_convert_falloutnv.md#rotation-precision
     """
     from asset_convert.havok.hkx_xml import compile_hkx
 
@@ -613,7 +618,7 @@ def write_clip_hkx(clip: DecodedClip, bones, out_hkx: str,
                                   annotations, {b.source: b.name for b in bones if b.source})
     if is_attack:
         ensure_weapon_swing(anim, clip)
-    xml = build_animation_xml(anim, skeleton_root=bone_names[0])
+    xml = build_animation_xml(anim, skeleton_root=bone_names[0], rot_quant=rot_quant)
     xml_path = os.path.splitext(out_hkx)[0] + '.hkx.xml'
     os.makedirs(os.path.dirname(os.path.abspath(out_hkx)), exist_ok=True)
     with open(xml_path, 'w', encoding='ascii', errors='replace',

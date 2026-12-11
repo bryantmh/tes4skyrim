@@ -32,6 +32,7 @@ from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, VERBATIM_BONES,
                                                load_pose_deltas,
                                                retarget_clip,
                                                hold_track, lay_over, retarget_error)
+from asset_convert.havok.gun_sprint_falloutnv import sprint_clip
 from asset_convert.havok.creature_pipeline import foot_enum_map
 from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
                                                           ATTACK_ACTIONS,
@@ -40,7 +41,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
                                                           LOOP_ACTION,
                                                           PART_PREFIX,
                                                           RELOAD_LETTERS)
-from asset_convert.havok.hkx_anim import (decode_clip, event_annotations,
+from asset_convert.havok.hkx_anim import (ROT_QUANT_48, decode_clip, event_annotations,
                                           parse_kf_events, verify_hkx,
                                           write_clip_hkx)
 from asset_convert.havok.hkx_xml import convert_hkx_to_amd64
@@ -62,10 +63,16 @@ _ACTION = re.compile(
     r'^(?P<action>aim|attack(?:left|right|loop|spin2|spin|throw[0-9]?|[0-9])'
     r'|reload|equip|unequip|holster|idle|jam|placemine[0-9]?'
     r'|fastforward|fastbackward|fastleft|fastright|forward|backward|left'
-    r'|right|turnleft|turnright)'
+    r'|right|turnleft|turnright|sprint)'
     r'(?P<letter>[a-z])?(?P<start>start)?$')
 
 GUN_MANIFEST = 'guns_manifest.json'
+
+#: FNV's sneaking base layer: a class without a sneak set of its own plays its clips over it.
+SNEAK_LAYER = 'sneakmtidle'
+#: The actions a sneaking stance plays: these take SNEAK_LAYER when the class has no sneak set.
+SNEAK_STANCE_ACTIONS = frozenset({'aim', 'reload', 'equip', 'unequip', 'holster', 'turnleft', 'turnright',
+                                  *ATTACK_ACTIONS})
 
 #: (source clip folder under characters, project subfolder, manifest key).
 VIEWS = (('_male', '', 'clips'), ('_1stperson', '_1stperson', 'first_person'))
@@ -270,15 +277,14 @@ def gun_rig(skeleton_nif: str) -> dict:
 
 
 def retarget_gun_clip(kf_path: str, skeleton_nif: str, fps: float = 30.0,
-                      fills=(), pose: bool = False, grip: str = None):
+                      fills=(), pose: bool = False, grip: str = None, layer: dict = None):
     """(source clip, retargeted clip, motion, annotations, events) for one .kf.
 
-    Hit keys are the FIRE frame of a gun clip, not a melee damage window:
-    they reach the graph as arrowRelease triggers, never as HitFrame. Bones
-    the clip leaves out take frame 0 of the first `fills` kf that has them,
-    else (weapon) `held_kf` of the clip or, for a borrowed `mt` clip, its fills.
+    Hit keys are the clip's FIRE frame (arrowRelease triggers, never
+    HitFrame). Bones the clip leaves out take frame 0 of the first `fills`
+    kf that has them, else (weapon) `held_kf` of the clip or its fills.
     `pose` keeps only the first frame, looping; `grip` (a hand-grip kf) holds
-    the fingers where it outranks the clip.
+    the fingers where it outranks the clip; `layer` composes a stance (see compose_layer).
     See: docs/commentary/asset_convert_falloutnv.md#accum-root-identity
     """
     rig = gun_rig(skeleton_nif)
@@ -290,6 +296,7 @@ def retarget_gun_clip(kf_path: str, skeleton_nif: str, fps: float = 30.0,
     held = next((h for h in map(held_kf, (kf_path, *fills)) if h), None)
     if held:
         fill_missing_tracks(clip, decode_clip(held, fps)[0], -1, VERBATIM_BONES)
+    compose_layer(clip, layer or {}, rig['src'], fps)
     if grip:
         lay_over(clip, decode_clip(grip, fps)[0])
     events = parse_kf_events(clip.text_keys, foot_enum_map({0: '', 1: ''}))
@@ -297,6 +304,17 @@ def retarget_gun_clip(kf_path: str, skeleton_nif: str, fps: float = 30.0,
                         rig['deltas'], translated=rig['translated'],
                         anchor=rig['anchor'], ik_chains=arm_chains(rig, kf_path))
     return clip, out, motion, event_annotations(events, False), events
+
+
+def compose_layer(clip, layer: dict, src: Skeleton, fps: float) -> None:
+    """Compose `clip` (source names) as FNV's layers do: `layer['with']`, a kf whose first frame plays beside the
+    clip by block priority (equal priorities half and half), then `layer['sprint']` makes it a sprint.
+    See: docs/commentary/asset_convert_falloutnv.md#sneak-layers
+    """
+    if layer.get('with'):
+        lay_over(clip, decode_clip(layer['with'], fps)[0], blend_ties=True)
+    if layer.get('sprint'):
+        sprint_clip(clip, src, layer.get('bob') and decode_clip(layer['bob'], fps)[0])
 
 
 def held_kf(kf_path: str):
@@ -356,17 +374,17 @@ def _part_tracks(src_clip, stem: str) -> list:
 def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
                 verify: bool = False, fps: float = 30.0,
                 fills=(), stem: str = None,
-                pose: bool = False, hold=None, grip: str = None) -> dict:
+                pose: bool = False, hold=None, grip: str = None, layer: dict = None) -> dict:
     """Retarget one clip to a 64-bit hkx; the manifest entry for it. `hold` (4x4) seats the held model on the
-    weapon bone, `grip` (a hand-grip kf) holds the fingers."""
+    weapon bone, `grip` (a hand-grip kf) holds the fingers, `layer` composes a stance (see compose_layer)."""
     rig = gun_rig(skeleton_nif)
     src_clip, clip, motion, annotations, events = retarget_gun_clip(
-        kf_path, skeleton_nif, fps, fills, pose, grip)
+        kf_path, skeleton_nif, fps, fills, pose, grip, layer)
     if hold is not None:
         weapon = rig['dst'].index[VERBATIM_BONES[0]]
         hold_track(clip, VERBATIM_BONES[0], hold, rig['dst'].local[weapon][3, :3])
     stem = stem or os.path.splitext(os.path.basename(kf_path))[0].lower()
-    write_clip_hkx(clip, rig['dst_bones'], out_hkx, annotations)
+    write_clip_hkx(clip, rig['dst_bones'], out_hkx, annotations, rot_quant=ROT_QUANT_48)
     entry = {
         'stem': stem, 'file': clip_file(stem), 'anim': f'{anim_prefix()}{clip_file(stem)}.hkx',
         'duration': float(clip.duration), 'frames': len(clip.times),
@@ -488,31 +506,83 @@ def _synthesized_loops(bindings, corpus: dict) -> list:
     return out
 
 
-def _plan_view(bindings, corpus: dict, names) -> list:
-    """[(stem, kf, fill kf, pose only)] to convert: the selected clips, the
-    level aims synthesized from an attack clip, and the base `mt`
-    locomotion standing in for a class that has none of its own (FNV
-    overlays it on the class aim, so it is filled with that aim). A stem
-    planned twice keeps its first source: each stem is one output file.
+def _mt_stand_ins(corpus: dict, classes) -> list:
+    """The base `mt` locomotion standing in for a class with none of its own (FNV overlays it on the class aim, so it
+    is filled with that aim).
     See: docs/commentary/asset_convert_falloutnv.md#first-person-rig
     """
-    wanted = ([s.lower() for s in names] if names
-              else select_stems(bindings, corpus))
-    plan = [(s, corpus[s], _fill_clips(corpus, s), False) for s in wanted
-            if s in corpus]
-    if names:
-        return plan
-    classes = sorted({b['cls'] for b in bindings})
-    plan += [(s, kf, _fill_clips(corpus, s), True)
-             for s, kf in (_synthesized_aims(corpus, classes)
-                           + _synthesized_loops(bindings, corpus))]
+    out = []
     for cls in classes:
         aim = _level_aim(corpus, '', cls)
         if f'{cls}forward' in corpus or not aim:
             continue
-        plan += [(f'{cls}{d}', corpus[f'mt{d}'], (aim,), False)
-                 for d in LOCO_ACTIONS if f'mt{d}' in corpus]
-    return list({s: (s, kf, fill, pose) for s, kf, fill, pose in reversed(plan)}.values())[::-1]
+        out += [(f'{cls}{d}', corpus[f'mt{d}'], (aim,), False, None)
+                for d in LOCO_ACTIONS if f'mt{d}' in corpus]
+    return out
+
+
+def _sneak_walks(corpus: dict, cls: str) -> list:
+    """`sneak<class><direction>` for a class without its own: `sneakmt<direction>` with the class's sneak (else
+    standing) level aim laid over it.
+    See: docs/commentary/asset_convert_falloutnv.md#sneak-layers
+    """
+    aim = _level_aim(corpus, 'sneak', cls) or _level_aim(corpus, '', cls)
+    if f'sneak{cls}forward' in corpus or not aim:
+        return []
+    return [(f'sneak{cls}{d}', corpus[f'sneakmt{d}'], (), False, {'with': aim})
+            for d in LOCO_ACTIONS if f'sneakmt{d}' in corpus]
+
+
+def _sneak_plan(corpus: dict, classes, plan) -> list:
+    """The sneak walks, and for a class with no sneak set of its own a `sneak<stem>` of each stance clip planned,
+    with SNEAK_LAYER laid under it.
+    See: docs/commentary/asset_convert_falloutnv.md#sneak-layers
+    """
+    out = []
+    for cls in classes:
+        out += _sneak_walks(corpus, cls)
+        if SNEAK_LAYER not in corpus or any(s.startswith(f'sneak{cls}aim') for s in corpus):
+            continue
+        for stem, kf, fill, pose, _ in plan:
+            c = classify_stem(stem)
+            if c and c['cls'] == cls and not c['prefix'] and c['action'] in SNEAK_STANCE_ACTIONS:
+                out.append((f'sneak{stem}', kf, fill, pose, {'with': corpus[SNEAK_LAYER]}))
+    return out
+
+
+def _sprint_plan(plan, corpus: dict, classes) -> list:
+    """`<class>sprint` from each planned standing run clip, with the first class' own run clip as the bob donor.
+    See: docs/commentary/asset_convert_falloutnv.md#sprint-clips
+    """
+    bob = next((corpus[f'{c}fastforward'] for c in classes if f'{c}fastforward' in corpus), None)
+    out = []
+    for stem, kf, fill, _pose, layer in plan:
+        c = classify_stem(stem)
+        if c and not c['prefix'] and c['action'] == 'fastforward':
+            out.append((f'{c["cls"]}sprint', kf, fill, False, {**(layer or {}), 'sprint': True, 'bob': bob}))
+    return out
+
+
+def _plan_view(bindings, corpus: dict, names) -> list:
+    """[(stem, kf, fill kfs, pose only, layer)] to convert: the selected clips, the level aims synthesized from an
+    attack clip, the `mt` locomotion stand-ins, the sneak layers and the sprints. A stem planned twice keeps its
+    first source: each stem is one output file.
+    See: docs/commentary/asset_convert_falloutnv.md#first-person-rig
+    """
+    wanted = ([s.lower() for s in names] if names
+              else select_stems(bindings, corpus))
+    plan = [(s, corpus[s], _fill_clips(corpus, s), False, None) for s in wanted
+            if s in corpus]
+    if names:
+        return plan
+    classes = sorted({b['cls'] for b in bindings})
+    plan += [(s, kf, _fill_clips(corpus, s), True, None)
+             for s, kf in (_synthesized_aims(corpus, classes)
+                           + _synthesized_loops(bindings, corpus))]
+    plan += _mt_stand_ins(corpus, classes)
+    plan += _sneak_plan(corpus, classes, plan)
+    plan += _sprint_plan(plan, corpus, classes)
+    return list({p[0]: p for p in reversed(plan)}.values())[::-1]
 
 
 def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
@@ -537,8 +607,8 @@ def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
     with ProcessPoolExecutor(max_workers=workers or worker_count()) as pool:
         futs = {pool.submit(convert_one, kf,
                             os.path.join(layout['dir'], clip_file(s) + '.hkx'),
-                            skeleton, verify, 30.0, fill, s, pose, hold, grip): s
-                for s, kf, fill, pose in plan}
+                            skeleton, verify, 30.0, fill, s, pose, hold, grip, layer): s
+                for s, kf, fill, pose, layer in plan}
         for fut in as_completed(futs):
             stem = futs[fut]
             try:

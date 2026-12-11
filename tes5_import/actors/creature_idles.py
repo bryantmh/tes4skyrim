@@ -247,15 +247,16 @@ _BOW_BRANCHES = (
      'attackRelease', '000000000000', '000000630000', _BOW_RELEASE_CTDAS),
 )
 
-#: The gun leaf under the attack root: TES4GunFire, which FalloutRuntime also sends for a gun holder's press.
-_GUN_LEAF = ('GunAttack', 'TES4GunFire', '000000110000', _GUN_EQUIPPED_CTDA)
+#: The gun leaf (suffix, event, DATA) under each root; the bow release leaf tests a bow's anim type, never a gun's.
+_GUN_LEAVES = {'ActionRightAttack': ('GunAttack', 'TES4GunFire', '000000110000'),
+               'ActionRightRelease': ('GunRelease', 'attackRelease', '000000630000')}
 
 
 def _build_bow_idles(writer, base: str, dnam: str, cast_right: bool, bow: bool = True, gun: bool = False) -> None:
     """The ranged action tree, routed as vanilla's draugr routes the bow.
 
       ActionRightAttack  -> root -> leaf ENAM bowAttackStart (bow equipped), then a gun leaf ENAM TES4GunFire
-      ActionRightRelease -> root -> leaf ENAM attackRelease
+      ActionRightRelease -> root -> leaf ENAM attackRelease, then a gun leaf ENAM attackRelease
 
     A graph has one root per action, so a right-hand cast tree's roots
     (`cast_right`) take these leaves as later siblings of its own.
@@ -273,9 +274,9 @@ def _build_bow_idles(writer, base: str, dnam: str, cast_right: bool, bow: bool =
         if bow or action == 'ActionRightRelease':
             previous = _idle(writer, f'{base}{leaf_sfx}', dnam, evt, root, previous,
                              bytes.fromhex(leaf_data), ctda=ctda)
-        if gun and action == 'ActionRightAttack':
-            g_sfx, g_evt, g_data, g_ctda = _GUN_LEAF
-            _idle(writer, f'{base}{g_sfx}', dnam, g_evt, root, previous, bytes.fromhex(g_data), ctda=g_ctda)
+        if gun:
+            g_sfx, g_evt, g_data = _GUN_LEAVES[action]
+            _idle(writer, f'{base}{g_sfx}', dnam, g_evt, root, previous, bytes.fromhex(g_data), ctda=_GUN_EQUIPPED_CTDA)
 
 
 def _build_block_idles(writer, base: str, dnam: str) -> None:

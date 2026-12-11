@@ -16,13 +16,19 @@ constexpr IdRva kBuild1597[] = {
     {15701, 0x1c9e20},  // kBipedAttachObject
     {17703, 0x224720},  // kActivatorActivateText
     {17923, 0x22d1d0},  // kDoorActivateText
+    {18062, 0x231a60},  // kWeaponSheathName
     {20223, 0x2a74c0},  // kRefGetLock
+    {26440, 0x3bf2c0},  // kGunSpreadFormula
+    {27284, 0x3e5250},  // kWeaponSkillValue
+    {38000, 0x60b7b0},  // kWeaponMoveModel
     {54685, 0x94aed0},  // kEquippedItemTypeNative
     {54687, 0x94afb0},  // kActorFactionReactionNative
     {54705, 0x94b450},  // kActorIsDeadNative
     {54936, 0x9583f0},  // kActorIsChildNative
     {54940, 0x958430},  // kActorIsFlyingNative
     {54942, 0x958450},  // kActorIsGhostNative
+    {54952, 0x9584f0},  // kActorIsRunningNative
+    {54953, 0x958500},  // kActorIsSneakingNative
     {55465, 0x972e10},  // kGetFormFromFile
     {56056, 0x98ef20},  // kCellIsInteriorNative
     {56147, 0x993370},  // kApplyHavokImpulse
@@ -39,13 +45,19 @@ constexpr IdRva kBuildVR[] = {
     {15701, 0x1da590},  // kBipedAttachObject
     {17703, 0x235a50},  // kActivatorActivateText
     {17923, 0x23e530},  // kDoorActivateText
+    {18062, 0x242dd0},  // kWeaponSheathName
     {20223, 0x2b8c30},  // kRefGetLock
+    {26440, 0x3ceb40},  // kGunSpreadFormula
+    {27284, 0x3f4da0},  // kWeaponSkillValue
+    {38000, 0x6143a0},  // kWeaponMoveModel
     {54685, 0x985190},  // kEquippedItemTypeNative
     {54687, 0x985270},  // kActorFactionReactionNative
     {54705, 0x985700},  // kActorIsDeadNative
     {54936, 0x992370},  // kActorIsChildNative
     {54940, 0x9923b0},  // kActorIsFlyingNative
     {54942, 0x9923d0},  // kActorIsGhostNative
+    {54952, 0x992460},  // kActorIsRunningNative
+    {54953, 0x992470},  // kActorIsSneakingNative
     {55465, 0x9acca0},  // kGetFormFromFile
     {56056, 0x9c9d70},  // kCellIsInteriorNative
     {56147, 0x9cde90},  // kApplyHavokImpulse

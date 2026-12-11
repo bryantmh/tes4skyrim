@@ -2119,24 +2119,6 @@ def test_a_creature_shot_clip_ends_the_attack_for_the_next_press():
     assert arrays and all(f'<hkparam name="id">{gb.eid["TES4GunAttackEnd"]}</hkparam>' in a for a in arrays)
 
 
-def test_a_creature_shot_walks_the_bow_handshake():
-    """GunFireState raises BowDraw .. BowRelease on entry and bowReset, attackStop on exit, so the attack state
-    reports the shot and UseWeapon counts it (fo3 m11_42: 69 presses of a 3-round burst, attack state 0).
-
-    See: docs/commentary/asset_convert_falloutnv.md#creature-shot-attack-state
-    """
-    from asset_convert.havok.behavior_gun_falloutnv import build_gun
-    from asset_convert.havok.behavior_nodes import GraphBuilder
-    from asset_convert.havok.gun_vocabulary_falloutnv import (GUN_CLASS_VAR, GUN_FIRE_EVENTS, SHOT_ENTER_EVENTS,
-                                                             SHOT_EXIT_EVENTS)
-    gb = GraphBuilder(['returnToDefault', *GUN_FIRE_EVENTS], [(GUN_CLASS_VAR, 'INT32', 0)])
-    states, _wild = build_gun(gb, {'gun': {'1hp': 'x/1hpattackright.kf'}}, {}, gb.add('hkbModifierList'), 7)
-    xml = gb.render(states[0])
-    ids = [int(i) for i in re.findall(r'<hkparam name="id">(\d+)</hkparam>', xml.split('hkbStateMachineStateInfo')[0])]
-    assert [gb.eid[e] for e in SHOT_ENTER_EVENTS + SHOT_EXIT_EVENTS] == [i for i in ids if i in
-                                                                      {gb.eid[e] for e in SHOT_ENTER_EVENTS + SHOT_EXIT_EVENTS}]
-
-
 def test_a_fallout_gun_attack_is_a_shot_clip_not_a_melee_swing(tmp_path):
     """`1hpattack*` / `specialanims/2hlattack*` leave the melee set; each class keeps its attackright clip; the
     first class's equip pair is the gun draw.

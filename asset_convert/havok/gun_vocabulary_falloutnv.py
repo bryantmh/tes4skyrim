@@ -44,12 +44,17 @@ FIRE_EVENT = 'TES4GunFire'
 SHOT_EVENT = 'arrowRelease'
 #: The graph event that releases a held press in FalloutRuntime (fire.cpp), so the next press fires.
 ATTACK_END_EVENT = 'TES4GunAttackEnd'
-#: The engine's bow handshake a shot walks through (attack states 8 -> 12), as vanilla's Falmer bow chain raises it.
-SHOT_ENTER_EVENTS = ('BowDraw', 'arrowAttach', 'bowDrawn', 'BowRelease')
+#: The engine's bow draw a creature's press walks (attack states 8 -> 10), as vanilla's Falmer bow chain raises it.
+DRAW_EVENTS = ('BowDraw', 'arrowAttach', 'bowDrawn')
+#: The AI's release, which FalloutRuntime sends a creature graph held drawn; the shot then announces BowRelease (11).
+RELEASE_EVENT, RELEASED_EVENT = 'attackRelease', 'BowRelease'
 #: Raised when a shot ends: bow next attack, then no attack (UseWeapon counts the shot on either).
 SHOT_EXIT_EVENTS = ('bowReset', 'attackStop')
+#: Declared by a graph that holds a shot drawn until RELEASE_EVENT; FalloutRuntime tests for it.
+DRAW_HOLD_VAR = 'iGunDrawHold'
 #: Events a creature graph with shot clips adds.
-GUN_FIRE_EVENTS = (FIRE_EVENT, SHOT_EVENT, ATTACK_END_EVENT, *SHOT_ENTER_EVENTS, *SHOT_EXIT_EVENTS)
+GUN_FIRE_EVENTS = (FIRE_EVENT, SHOT_EVENT, ATTACK_END_EVENT, *DRAW_EVENTS, RELEASE_EVENT, RELEASED_EVENT,
+                   *SHOT_EXIT_EVENTS)
 
 #: wbReloadAnimEnum order: ReloadA..ReloadS, then W, X, Y, Z.
 RELOAD_LETTERS = 'abcdefghijklmnopqrswxyz'

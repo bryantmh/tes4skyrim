@@ -129,6 +129,19 @@ constexpr std::uint64_t kActorIsChildNative = 54936;
 constexpr std::uint64_t kActorIsFlyingNative = 54940;
 constexpr std::uint64_t kActorIsGhostNative = 54942;
 constexpr std::uint64_t kCellIsInteriorNative = 56056;
+// Actor.IsSneaking and Actor.IsRunning, the same (vm, stack, self) shape: the
+// gun spread's crouch and run terms.
+constexpr std::uint64_t kActorIsSneakingNative = 54953;
+constexpr std::uint64_t kActorIsRunningNative = 54952;
+// The FNV gun spread formula Skyrim compiles and never calls (0x418a20 on
+// 1.6.1170; every fGunSpread* setting), and the skill read it makes at +0x70
+// (0x43fd00, (avOwner, av)). Projectile::LaunchData's yaw and pitch, which
+// TESObjectWEAP::Fire stores at +0x48/+0x4c before its Launch call (0x287a84).
+// See: docs/commentary/tes_runtime_guns.md#spread
+constexpr std::uint64_t kGunSpreadFormula = 26440;
+constexpr std::uint64_t kWeaponSkillValue = 27284;
+constexpr std::size_t kOffLaunchYaw = 0x48;
+constexpr std::size_t kOffLaunchPitch = 0x4c;
 // TESObjectREFR position triple and parent cell.
 constexpr std::size_t kOffRefPosition = 0x54;
 constexpr std::size_t kOffRefCell = 0x60;

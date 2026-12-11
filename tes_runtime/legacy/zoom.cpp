@@ -155,6 +155,10 @@ bool ZoomActive() {
     return g_zoom.ticking;
 }
 
+bool ZoomAimed() {
+    return g_zoom.target;
+}
+
 // One frame: the blend moves towards the key's state; a frame on which
 // the gun cannot be read (a transient during the engine's own actions)
 // changes nothing, and only a released key ends the tick.

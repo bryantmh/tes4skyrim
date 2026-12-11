@@ -229,9 +229,12 @@ def fill_missing_tracks(clip: DecodedClip, base: DecodedClip, frame: int = 0, bo
     return added
 
 
-def lay_over(clip: DecodedClip, top: DecodedClip) -> int:
+def lay_over(clip: DecodedClip, top: DecodedClip, blend_ties: bool = False) -> int:
     """Hold `top`'s first-frame pose on every bone where `top` outranks `clip`'s own track (or it has none), as a
-    higher-priority sequence plays over a lower one; how many tracks it took."""
+    higher-priority sequence plays over a lower one; how many tracks it took. `blend_ties` mixes an equal-priority
+    bone half and half, as Gamebryo normalizes equal top weights.
+    See: docs/commentary/asset_convert_falloutnv.md#sneak-layers
+    """
     own = {t.bone: t for t in clip.tracks}
     taken = [t for t in top.tracks if t.bone not in own or own[t.bone].priority < t.priority]
     clip.tracks = [t for t in clip.tracks if t.bone not in {o.bone for o in taken}]
@@ -240,7 +243,21 @@ def lay_over(clip: DecodedClip, top: DecodedClip) -> int:
                               translations=None if t.translations is None else np.tile(t.translations[0], (n, 1)),
                               rotations=None if t.rotations is None else np.tile(t.rotations[0], (n, 1)))
                     for t in taken]
+    if blend_ties:
+        for t in top.tracks:
+            if t.bone in own and own[t.bone].priority == t.priority:
+                _blend_half(own[t.bone], t)
     return len(taken)
+
+
+def _blend_half(track: BoneTrack, top: BoneTrack) -> None:
+    """Mix `top`'s first frame half into every frame of `track` (rotation nlerp, translation mean)."""
+    if track.rotations is not None and top.rotations is not None:
+        q = top.rotations[0] * np.where(track.rotations @ top.rotations[0] < 0, -1.0, 1.0)[:, None]
+        mixed = track.rotations + q
+        track.rotations = mixed / np.linalg.norm(mixed, axis=1)[:, None]
+    if track.translations is not None and top.translations is not None:
+        track.translations = (track.translations + top.translations[0]) / 2.0
 
 
 def first_frame_pose(clip: DecodedClip, fps: float = 30.0) -> DecodedClip:
@@ -248,7 +265,7 @@ def first_frame_pose(clip: DecodedClip, fps: float = 30.0) -> DecodedClip:
     See: docs/commentary/asset_convert_falloutnv.md#level-aim-from-the-fire-clip
     """
     tracks = [BoneTrack(
-        bone=tr.bone,
+        bone=tr.bone, priority=tr.priority,
         translations=(None if tr.translations is None
                       else np.tile(tr.translations[0], (2, 1))),
         rotations=(None if tr.rotations is None
@@ -330,8 +347,8 @@ def _pose_frame(rig: dict, src_world, rots, trans, f: int,
             t = parent_t + src_world[si][3, :3] - src_world[
                 rig['src_parents'][si]][3, :3]
         elif di in trans:
-            t = t + (src_world[si][3, :3] - src_pose[si][3, :3]
-                     + shift.get(di, 0.0))
+            t = dst.world[di][3, :3] + (src_world[si][3, :3] - src_pose[si][3, :3]
+                                        + shift.get(di, 0.0))
         if di in trans:
             trans[di][f] = (t - parent_t) @ np.linalg.inv(parent_rot)
         dst_world[di] = compose(t, rot)

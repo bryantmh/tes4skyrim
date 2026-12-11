@@ -24,6 +24,9 @@ void ZoomSet(bool zoomed);
 // The player's fire clip is running (true from the fire press to its end).
 void ZoomNoteFiring(bool firing);
 
+// The zoom key is held: the player aims down the sights.
+bool ZoomAimed();
+
 // One frame of the blend; the key thread posts it while ZoomActive().
 void ZoomTick();
 bool ZoomActive();

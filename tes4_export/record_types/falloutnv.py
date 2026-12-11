@@ -183,7 +183,7 @@ _WEAP_FORMIDS = ("SNAM", "XNAM", "NAM7", "TNAM", "UNAM", "NAM9", "NAM8",
 def _emit_weap_fire(lines: list, rec: Record, dnam):
     """The gun's projectile, ammo use, rate fields and sound links.
 
-    DNAM offsets (wbDefinitionsFNV): 14 Ammo Use, 28 Sight FOV, 36
+    DNAM offsets (wbDefinitionsFNV): 14 Ammo Use, 16 Min Spread, 20 Spread, 28 Sight FOV, 36
     Projectile, 42 Projectile Count, 60 Animation Attack Multiplier, 64
     Fire Rate, 88 Attack Shots/Sec, 104 Skill. SNAM appears twice (shoot 3D, shoot
     distant); the first is the shot. MOD3 is the scope overlay model, EFSD its effect.
@@ -196,6 +196,8 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
                      f"{get_formid_str(struct.unpack_from('<I', d, 36)[0])}")
         lines.append(f"DNAM.ProjectileCount={d[42]}")
     if dnam:
+        emit_float(lines, "DNAM.MinSpread", dnam, 16)
+        emit_float(lines, "DNAM.Spread", dnam, 20)
         emit_float(lines, "DNAM.SightFOV", dnam, 28)
         emit_float(lines, "DNAM.AnimAttackMult", dnam, 60)
         emit_float(lines, "DNAM.FireRate", dnam, 64)

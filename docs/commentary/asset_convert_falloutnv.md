@@ -752,6 +752,96 @@ and no sprint at all, so the overlay is the whole answer for the jump
 selectors, and sprint plays the class' `fastforward` run clip in both side
 selectors (the blend of two copies is the clip itself).
 
+### <a id="sneak-layers"></a>Sneak is a layer under the gun clips
+
+**Code:** `gun_anim_falloutnv.py` (`compose_layer`, `_sneak_plan`), `clip_retarget.lay_over` (`blend_ties`),
+`gun_graph_falloutnv.py` (`loco_machine` with the `sneak` prefix, the attack and draw sneak switches),
+`gun_patch_falloutnv.py` (`patch_locomotion`).
+
+FNV composes a sneaking stance from layers by block priority. Third person ships a sneak set per class
+(`sneak1hpaim` is a full-body crouch, `Bip01 NonAccum` at Z 24.9 against 64.4 standing), but its sneak walk is
+`sneakmt<direction>` (every block priority 30) under the class's sneak aim (legs 25, spine 30, right arm and head
+35); only `2hh` ships its own `sneak2hh<direction>`. First person ships no sneak gun clips at all: `sneakmtidle` and
+`sneakmt<direction>` drive `Bip01 NonAccum` 40 units down at priority 28, over the aim clip's 25, and every
+first-person bone (camera included) hangs under NonAccum. Equal top priorities share the weight evenly
+(`NiBlendInterpolator::ComputeNormalizedWeights` in the FNV decomp), so a tie is a half-and-half mix.
+
+The converter bakes the same layers: a class without its own sneak walk gets `sneak<class><direction>` from
+`sneakmt<direction>` with the class's sneak (else standing) aim laid over it, and a class with no sneak set of its
+own (all of first person) gets `sneak<stem>` for its aim, attack, reload and draw clips with `sneakmtidle` laid
+under them. The first-person retarget keeps the drop: translated bones follow the source's world offset from the
+anchor's rest. Before, the gun's sneak walk was the crossbow's (`SneakWeap_DirectionMSG` in `1hm_locomotion` had no
+gun entry) and the first-person view never lowered.
+
+A translated bone is placed at its own rest world position plus that offset (`clip_retarget._pose_frame`), never on
+top of a moved parent. Skyrim's first-person `NPC COM` hangs under `NPC LookNode`, and both are translated, so the
+parent-relative form counted the 40-unit sneak drop twice: the body fell 80 while the camera fell 40, and the arm
+IK could not reach the hands back. The hand landed 4 units low for `1hp` and 8 for `2hr`. The rifle's hand is only
+~13 units ahead of the camera, so 8 units pushed it out of view. In FNV's own rig the sneak clips keep the hands where
+the standing aim has them relative to the camera, and now the converted clips do too. Third person (`COM` under
+`Root` alone) and Morrowind (no `LookNode` mapping) are unchanged; a retargeted third-person clip is byte-identical.
+
+An attack, reload or draw switches stance mid-clip, in step (`sneak_switch_gen(sync=True)`: vanilla's
+`DefaultSyncBlendTransition`, `FLAG_SYNC` with `duration` bound to `blendDefault`, which vanilla's own SneakStart/
+SneakStop switches use). It used to play out in the stance it began in, but the body blend's lower half (the
+`AttackStand` pose) already followed the stance while the fire/reload half owns the camera. Standing up
+mid-reload put `LookNode` at 120.5 and `Camera1st` at 80.5 for the rest of the reload (measured on the test
+instance, `Reloadjsneak` over `AttackStand_Stand`), and the arms rose above the view. FNV plays the reload on as
+the sneak layer leaves, which the synced switch reproduces.
+
+Turns are part of the stance too. First person ships no class turn clips, only `mtturnleft`/`mtturnright`
+(`Bip01 NonAccum` at priority 1, `Bip01 Translate`/`Rotate` at 31), so a class on `mt` stand-ins (every two-handed
+gun) turns with `mtturn<side>` filled with its aim. The turn is the lower body of the ready machine's body blend, and
+the crossbow's lower-body weights own `LookNode` and the camera, so turning in place while sneaking put the rig back
+at standing height (`LookNode` and `Camera1st` 120.5, read in a live game in `TES4Gun_2hr_Turnleft` with
+`iIsInSneak` 1) under the crouched aim. The gun pops up for as long as the turn plays, which mouse-look during
+back-and-forth movement triggers often. In FNV `sneakmtidle`'s NonAccum (28) outranks the turn's (1), so the crouch
+holds. The converter bakes `sneak<class>turn<side>` like the other stance clips (`turnleft`/`turnright` are in
+`SNEAK_STANCE_ACTIONS`), and the ready machine's sneak switch plays it. That adds 14 first-person clips per game with
+`LookNode` at 80.5, like the sneak aim. Third person already had them from `sneakmtturn<side>`. `1hp` has its own
+first-person run, so it gets no stand-in turn; it turns in its idle pose, which already switches to sneak.
+
+A pose-only clip (a level aim or loop synthesized from another clip's first frame, `clip_retarget.first_frame_pose`)
+keeps each track's block priority. It used to drop them all to 0, so laying `sneakmtidle` under it handed the arms
+to the sneak layer's unarmed crouch (priority 20) over the aim's 45: the hand sat 52.5 units below the camera in
+FNV's first-person `sneak2hrattackloop`/`is` (the turrets' and sentry bot's loop) and in FO3's `sneak2haaimis` and
+`sneak2haattackloopis`, so the assault rifle vanished when aiming down sights while sneaking. Those six clips now
+match their standing versions (`2hr` hand at z -9.8). Every other pose clip in both games is byte-identical.
+
+### <a id="rotation-precision"></a>Gun clips keep 48-bit rotations
+
+**Code:** `hkx_anim.write_clip_hkx` (`rot_quant`), `gun_anim_falloutnv.convert_one`.
+
+A gun held still in first person shook visibly. FNV's `2hraim` is steady (the weapon's turn against `Camera1st` is
+0.0000° frame to frame), and so is our retarget before it is written. The jitter came from the writer: Havok's
+spline compression at THREECOMP40, vanilla's default (12 bits per quaternion component), rounds every bone of the
+arm chain on its own each frame. The written clip's weapon then zigzags about ±0.04° (mean 0.0376°, max 0.0958° per
+frame), and in game the gun's pitch and yaw hopped by ~0.06° every frame or two. The gun is long and close to the
+camera, so that reads as a fast shake. The gun clips are written at THREECOMP48 (15 bits): 0.0052° mean, 0.0104°
+max per frame, 10% larger files (`2hraim` 18,720 → 20,560 bytes). Creature clips keep THREECOMP40.
+
+### <a id="sprint-clips"></a>Generated sprint clips
+
+**Code:** `gun_sprint_falloutnv.py`, `gun_moves_falloutnv._run_clip`.
+
+FNV has no sprint, so each class's `<class>sprint` is generated from its run clip (`<class>fastforward`, or the
+first-person `mt` stand-in): the spine's swing about its mean pose times `SWAY_GAIN`, and `Bip01 Neck`, which both
+clavicles hang from, turned `LOWER_DEGREES` down about the line between the clavicles with `Bip01 Neck1` (the head)
+kept in place, so both hands stay on the gun while it drops. In first person the spine has no motion (FNV's
+`1hpfastforward` keys only `Bip01`, `Camera1st`, and `Bip01 Translate` at 0.55/0.4 units), so the sway there is
+`Bip01 Translate`'s bob times `BOB_GAIN`.
+
+The amounts come from vanilla Skyrim's crossbow, the closest gun. From `CrossBow_RunForward` to
+`CrossbowSprintForward`, the first-person hand moves only 0.8 units down relative to the camera (4.4 in third person)
+and turns about 22°, and its sway grows from (2.6, 1.1, 0.7) to (2.1, 2.5, 3.3). A 30° turn lowered our first-person
+hand 9 units, too low. At 10° it drops 3.5 units and sways (2.2, 0, 2.0).
+
+Only the one-handed classes ship a first-person run (`1hpfastforward`, `1hmfastforward`). The others run on
+`mtfastforward`, which keys `Bip01` and NonAccum alone, so their hand never moves against the camera (range 0) and
+there is no bob to amplify. A run without a `Bip01 Translate` track borrows the bob of the first gun class with its
+own run (`_sprint_plan`'s `bob`, applied in `_amplify_bob` by phase about the clip's own pose). The `2hr` sprint now
+sways (2.2, 0, 1.6). Third person has no `Bip01 Translate` and ignores the donor.
+
 ### <a id="stale-slot-13"></a>Vanilla already has a state 13
 
 `1HM_Readied_BehaviorGraph` (in `1hm_behavior` and its first-person copy)
@@ -1336,6 +1426,27 @@ FO3 gun carried two. With two, the Rock-It Launcher and Gatling Laser still went
 one, every gun stows. Fallout 3 after the change: 21 meshes on `WeaponMace`, 16 on `WeaponBow`, none
 duplicated. No Morrowind, Tamriel Data, Oblivion or Nehrim mesh is affected (0 weapon meshes author a Prn;
 0 fade-node roots carry one).
+
+#### <a id="holster-draw"></a>A hip gun never reached the hand: the draw ignores `Prn`
+
+**Code:** `tes_runtime/legacy/gun_holster.cpp`; the sidecar's `holster` from `gun_profile`
+(`tes5_import/record_types/equipment_falloutnv.py`).
+
+The `Prn` only places a weapon when it is equipped. The draw and the sheathe (id 38000, 1.6.1170
+`0x69f780`) move every child of the sheath node to the hand node `WEAPON` and back, and take the sheath
+node's **name** from a table indexed by the weapon's anim type (id 18062, `0x283020`): Sword, Dagger, Axe,
+Mace, `WeaponBack` for both two-handers, `WeaponBow` for the bow **and the crossbow**. Every gun is a
+crossbow, so a drawn gun was looked for on `WeaponBow`. A rifle (`WeaponBow`) moved back, hand, back; a
+pistol attached at `WeaponMace` was never found and stayed on the hip through any number of draws, its
+hand empty in both views: the 10mm pistol and SMG "invisible when held". Measured on the instance by
+reading the player's live 3D (`tools/live/nif_live.py tree`).
+
+The runtime hooks both: while 38000 moves a gun listed with a `holster` in its guns sidecar, 18062
+answers with that node instead of its type's. `holster` is `HOLSTER_NODE[class]`, the same table the
+model's `Prn` comes from, so the two cannot disagree. Measured on the instance (New Vegas, 10mm pistol):
+before, drawn, `WeaponMace` holds the gun and `WEAPON` is empty; after, draw puts it on `WEAPON` and
+holster back on `WeaponMace` in both views, and the pistol shows in the first-person hand. A sidecar from
+before this field holsters guns only on their type's node.
 
 ## <a id="material-alpha-blend"></a>A fade with no NiAlphaProperty still blends
 

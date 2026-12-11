@@ -58,6 +58,7 @@ These protect things that are hard or impossible to get back.
 
 ## Working with the user
 
+- 🛑 **NOTHING in CLAUDE.md is optional**. If you are trying to justify breaking a rule written here or think it doesn't apply to you. STOP. There is NO jusitfiable reason for breaking ANY of these rules.
 - **After a compaction or resume, `.claude/hooks/worklog_gate.py` blocks every
   tool until the whole run worklog that session was using has been Read** (it tracks the lines covered):
   [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) for Morrowind-format runs,
@@ -152,7 +153,17 @@ These protect things that are hard or impossible to get back.
 - **The user's live game:** probe at once when offered; for steps they must do,
   end the turn and start on their "go". Never freeze it (no cdb sampling, `help`
   or FormID scans, `GetGraphVariable*`, hot-function hooks) or steal focus.
-
+- 🛑 **Look before you theorize.** An in-game failure is diagnosed from pictures
+  first: keep the game, put the camera on the subject (`tfc`, side + top shots),
+  or `--record` the run. Coordinates, stages and memory reads confirm what a shot
+  shows; they never replace it. No theory before the first shot of the failure.
+- **Hold the one blocking question.** Name the blocker ("why does X not move in
+  combat") and spend effort only on what answers it. A side finding goes into the
+  worklog's Open list, not into an investigation or a fix.
+- **Making the case pass is not the goal; behaving like the source game is.** A
+  change that trades one divergence for another is not a fix.
+- **Check the worklog or docs before measuring.** A theory resembling a ruled-out one
+   needs new evidence before it is tested again.
 
 ## <a id="verifying-your-work"></a>Verifying your work
 
@@ -230,6 +241,8 @@ comes from what actually solved 46 recent bugs
   timeout. Narrow the scope instead: one cell, 2–3 NIFs, one record type (most
   tools take `--cell` / `--max N` / `--workers`). If something can't be scoped
   down, say so. This limit does not apply to real pipeline runs.
+- STALLED from `watch_lane` means act now: probe and
+  diagnose the kept game. "This case is just long" is never a reason to wait.
 - 🛑 <a id="save-as-you-go"></a>**Save as you go; after a timeout run ONLY the
   remainder.** Broken repeatedly. Before EVERY run, not just the first: each
   item's full result hits disk the moment it is computed, a rerun skips saved

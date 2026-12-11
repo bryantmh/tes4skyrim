@@ -287,12 +287,12 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
 - Then `tfc` frees the camera where it stands, and `player.setpos x ...` / `player.setangle z ...` put the
   player in front of it, facing it. A first-person player stays invisible in front of a `tfc` camera.
 - <a id="invisible-items-are-setup"></a>🛑 **AN INVISIBLE WEAPON OR ARMOR PIECE ON THE INSTANCE:
-  CHECK THE SETUP BEFORE ANY DIAGNOSIS.** It has cost several sessions hours (Morrowind armor skin,
-  the thrown-knife cuirass, the Fat Man). **BUILD THE INSTANCE WITH THE PLUGINS THE USER'S GAME
-  LOADS** (read their `LegacyRuntime.log`: the FormIDs name the game). The user plays Fallout 3 and New
-  Vegas together, New Vegas's animations taking precedence, and each game must also work alone.
-  Measured: with both loaded, Fallout 3's Fat Man drew in first person; with Fallout 3 alone it was
-  invisible, with or without a camera switch after the equip. That is a real bug, not setup.
+  CHECK THE INSTANCE FOR STALE FILES BEFORE ANY DIAGNOSIS.** It has cost several sessions hours
+  (Morrowind armor skin, the thrown-knife cuirass, the Fat Man, an undrawn 10mm SMG). The known cause is
+  sidecars and graph fragments of a mod the build did not load, left under `Data/SKSE` by an earlier
+  build ([below](#stale-mod-files)): list `Data/SKSE/Plugins` (`LegacyRuntime/`, `CreatureRuntime/animation/`
+  and the old `MorrowindRuntime/`, `TESRuntime/`, `FalloutRuntime/` paths the runtime still reads) and
+  rebuild if anything there belongs to another game. Each game must work alone and together.
 - <a id="stale-mod-files"></a>🛑 **A "Fallout 3 only" instance once still ran New Vegas's gun graph, and
   the first person had NO ARMS AND NO GUN AT ALL.** `build` linked each mod's loose files but never
   removed what an earlier build had linked from a mod it now left out: after a New Vegas build, `build
@@ -301,10 +301,12 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
   [claim](tes_runtime_guns.md#two-games) ("claim: ... from Fallout3 dropped") and ran New Vegas's graph
   against clips that are only in New Vegas's archives, so even the 10mm pistol showed no hands. The user's
   game (Fallout 3 alone) logs every graph "patched by Fallout3", so every earlier "Fallout 3 only" proof had
-  tested a different game. `build` now records every file it links in `_profile/linked_files.txt` and
-  removes the ones the previous build linked that this build does not (`drop_unlinked_mod_files`; an
-  instance without the record has everything under `Data/SKSE` swept once, before the runtime DLLs,
-  bridge and address library are placed again). **Check after every build:** `CreatureRuntime.log` must
+  tested a different game. A record of the previous build's links (`linked_files.txt`) did not fix it:
+  files from before the record, or from builds it never saw (on 12-09, `LegacyRuntime/Fallout3`, `Oblivion`,
+  `Nehrim`, `TR_Mainland`, `Tamriel_Data` and `MorrowindRuntime/Fallout3`, `FalloutNV`, `Morrowind` on a
+  New Vegas build, whose SMG then never drew), stayed forever. `build` now removes every file under
+  `Data/SKSE` this build did not link (`drop_unlinked_mod_files`), before the runtime DLLs, bridge and
+  address library are placed again. **Check after every build:** `CreatureRuntime.log` must
   show `patched by <the game under test>` and no `claim: ... dropped` for a game you did not load.
 - **Equip every item before `tfc`.** An item equipped while `tfc` is on never draws: the body it covers
   is hidden and the item itself is missing, so the actor shows a see-through hole where the clothing

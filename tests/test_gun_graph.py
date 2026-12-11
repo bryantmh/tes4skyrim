@@ -324,13 +324,14 @@ class TestHumanoidGraphPatch:
 
 class TestGunProfile:
     def test_profile_from_the_authored_binding(self):
-        """Class/reload/attack indices, clip size and the gun's own projectile come off the WEAP DNAM."""
+        """Class/reload/attack indices, clip size, spread, skill and the gun's own projectile come off the WEAP DNAM."""
         rec ={'DNAM.FalloutAnimType': '5', 'DNAM.ReloadAnim': '2',
                'DNAM.AttackAnim': '38', 'DATA.ClipSize': '8',
-               'DNAM.Flags1': '2'}
+               'DNAM.Flags1': '2', 'DNAM.MinSpread': '0.5', 'DNAM.Spread': '1.5', 'DNAM.Skill': '33'}
         p = gun_profile(rec)
-        assert p == {'class': 1, 'reload': 2, 'attack': 2, 'clip_size': 8,
+        assert p == {'class': 1, 'holster': 'WeaponBow', 'reload': 2, 'attack': 2, 'clip_size': 8,
                      'auto': 1, 'thrown': 0, 'flight': 0, 'fuse': 0.0, 'dry_sound': '', 'sight_fov': 65.0,
+                     'min_spread': 0.5, 'spread': 1.5, 'skill': 'guns',
                      'projectile': None, 'ammo': []}
         plasma = gun_profile({**rec, 'DNAM.Projectile': '01035EDA'}, 'FalloutNV.esm')
         assert plasma['projectile'] == {'id': '035EDA', 'file': 'FalloutNV.esm'}

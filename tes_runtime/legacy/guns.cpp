@@ -12,7 +12,9 @@
 #include "beam.h"
 #include "engine.h"
 #include "fire.h"
+#include "gun_holster.h"
 #include "gun_scope.h"
+#include "gun_spread.h"
 #include "hook.h"
 #include "ids.h"
 #include "json.h"
@@ -50,7 +52,11 @@ struct PendingGun {
     PendingForm projectile;
     std::string drySound;
     std::string scope;
+    std::string holster;
     float sightFov = 0.0f;
+    float minSpread = 0.0f;
+    float spread = 0.0f;
+    std::string skill;
     bool thrown = false;
     bool flight = false;
     float fuse = 0.0f;
@@ -131,7 +137,11 @@ void LoadSidecar(const std::string& name, const Json& doc) {
         if (g.profile.attack < 0) g.profile.attack = 0;
         g.drySound = kv.second["dry_sound"].asString();
         g.sightFov = static_cast<float>(kv.second["sight_fov"].asNumber());
+        g.minSpread = static_cast<float>(kv.second["min_spread"].asNumber());
+        g.spread = static_cast<float>(kv.second["spread"].asNumber());
+        g.skill = kv.second["skill"].asString();
         g.scope = kv.second["scope"].asString();
+        g.holster = kv.second["holster"].asString();
         for (const Json& a : kv.second["ammo"].items()) g.ammo.push_back(ParseForm(a));
         if (kv.second["projectile"].isObject()) g.projectile = ParseForm(kv.second["projectile"]);
         g_pending.push_back(std::move(g));
@@ -205,6 +215,8 @@ bool InstallGuns() {
     InstallMines();
     InstallThrown();
     InstallBeams();
+    InstallGunSpread();
+    InstallGunHolster();
     return a > 0 && b > 0 && InstallFire();
 }
 
@@ -221,7 +233,9 @@ void ResolveGunForms() {
         void* projectile = g.projectile.local ? FormFromFile(g.projectile.local, g.projectile.file) : nullptr;
         RegisterGunAmmo(form, std::move(ammo), projectile, g.drySound, g.sightFov, g.profile.clipSize,
                         g.profile.automatic != 0, g.thrown, g.flight, g.fuse);
+        RegisterGunSpread(form, g.minSpread, g.spread, g.skill);
         if (!g.scope.empty()) RegisterGunScope(form, g.scope);
+        RegisterGunHolster(form, g.holster);
         ++n;
     }
     Log("guns: %d of %zu guns resolved", n, g_pending.size());

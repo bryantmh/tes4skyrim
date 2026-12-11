@@ -21,9 +21,11 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
                                                           ATTACK_ANIMS,
                                                           GUN_CLASSES,
                                                           HAND_TO_HAND_TYPE,
+                                                          HOLSTER_NODE,
                                                           RELOAD_LETTERS,
                                                           THROWN_TYPES)
 
+from ..actors.stat_factions import FALLOUT_SKILL_AVS
 from ..base.equivalents import WEAPON_ANIM_CROSSBOW, WEAPON_ANIM_HAND_TO_HAND
 from ..base.master_export import records_of
 from .bodypart_falloutnv import SIDECAR_DIR, source_file
@@ -149,15 +151,14 @@ def _ammo_entries(rec: dict, plugin: str, writer) -> list:
 
 
 def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
-    """The graph variables FalloutRuntime sets for a gun WEAP, the ammo it
-    loads, the projectile it fires and its dry-fire sound, or None.
+    """A gun WEAP's graph variables, ammo, projectile, dry-fire sound and holster node, or None.
 
     Indices follow gun_graph_falloutnv: class into GUN_CLASSES, reload into
     RELOAD_LETTERS, attack into ATTACK_ACTIONS (-1 = the class default). A
     thrown weapon has no magazine and fires its own hidden round; `flight`
-    marks a lobber's, which flies as a Havok body; `fuse` is its timer when
-    nothing else sets it off.
+    marks a lobber's (a Havok body); `fuse` is its timer.
     See: docs/commentary/tes_runtime_guns.md#ammo-restriction
+    See: docs/commentary/asset_convert_falloutnv.md#holster-draw
     """
     cls = ANIM_TYPE_CLASS.get(get_int(rec, 'DNAM.FalloutAnimType', -1))
     if not cls:
@@ -167,6 +168,7 @@ def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
     thrown = is_thrown(rec)
     proj = get_formid(rec, 'DNAM.Projectile')
     return {'class': GUN_CLASSES.index(cls),
+            'holster': HOLSTER_NODE[cls],
             'reload': reload if 0 <= reload < len(RELOAD_LETTERS) else 0,
             'attack': (ATTACK_ACTIONS.index(attack)
                        if attack in ATTACK_ACTIONS else -1),
@@ -177,6 +179,9 @@ def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
             'fuse': fuse_seconds(proj) if thrown else 0.0,
             'dry_sound': dry_fire_sound(rec),
             'sight_fov': get_float(rec, 'DNAM.SightFOV', 0.0) or DEFAULT_SIGHT_FOV,
+            'min_spread': get_float(rec, 'DNAM.MinSpread', 0.0),
+            'spread': get_float(rec, 'DNAM.Spread', 0.0),
+            'skill': FALLOUT_SKILL_AVS.get(get_int(rec, 'DNAM.Skill', -1), '').lower(),
             'projectile': ({'id': f'{proj & 0xFFFFFF:06X}', 'file': source_file(proj, plugin)}
                            if proj and not thrown else None),
             'ammo': _ammo_entries(rec, plugin, writer)}

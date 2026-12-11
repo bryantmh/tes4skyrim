@@ -46,6 +46,8 @@ VIEWS = (('', '', THIRD_PERSON, 'clips'),
          ('_1stperson', '1st_',
           (('_1stperson\\characters\\firstperson.hkx', 'FirstPerson.txt'),),
           'first_person'))
+#: The 1hm_locomotion selector of the sneak walk per hand type.
+SNEAK_LOCO_SLOT = 'SneakWeap_DirectionMSG'
 #: The swap events the vanilla CrossBow set file lists (animationsetdata V3).
 SET_SWAP_EVENTS = ('MagicWeap_ForceEquip', 'swimForceEquip', 'WeapEquip',
                    'WeapOutRightReplaceForceEquip')
@@ -187,12 +189,19 @@ def patch_sprint(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
 
 
 def patch_locomotion(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
-    """The drawn-gun direction blend as the type-13 locomotion state; a class
-    without gaits keeps the vanilla direction blend."""
+    """The drawn-gun direction blend as the type-13 locomotion state and its
+    sneak set as the type-13 sneak walk; a class without gaits keeps the
+    vanilla slot.
+    See: docs/commentary/asset_convert_falloutnv.md#sneak-layers
+    """
     gb = _prepare(g, clips)
-    loco = class_selector(gb, 'TES4Gun_Loco_MSG', lambda c: loco_machine(gb, c),
-                          g.vanilla_slot('Melee_Direction_Behavior'))
-    return _finish(g, gb, loco, {'Melee_Direction_Behavior': loco and loco.ref},
+    out = {}
+    for slot, prefix in (('Melee_Direction_Behavior', ''), (SNEAK_LOCO_SLOT, 'sneak')):
+        gen = class_selector(gb, f'TES4Gun_{prefix}Loco_MSG', lambda c, p=prefix: loco_machine(gb, c, p),
+                             g.vanilla_slot(slot))
+        if gen is not None:
+            out[slot] = gen
+    return _finish(g, gb, next(iter(out.values()), None), {n: gen.ref for n, gen in out.items()},
                    patch_dir)
 
 

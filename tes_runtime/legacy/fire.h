@@ -35,6 +35,9 @@ bool InstallFire();
 void RegisterGunAmmo(void* weapon, std::vector<void*> ammo, void* projectile, const std::string& drySound,
                      float sightFov, int clipSize, bool automatic, bool thrown, bool flight, float fuse);
 
+// Shows or culls every model attached under `node` (null: nothing).
+void ShowChildren(void* node, bool show);
+
 // The gun the player holds; null without one.
 void* PlayerGun();
 

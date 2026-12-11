@@ -163,13 +163,13 @@ class GunClips:
         have = {c['cls'] for c in self.classes.values()}
         return [c for c in GUN_CLASSES if c in have and self.attacks_of(c)]
 
-    def timing_stem(self, cls, action, iron=False):
+    def timing_stem(self, cls, action, iron=False, prefix=''):
         """The clip an attack's triggers are timed on: its level clip, else
         its down clip when both pitched clips exist (the pitch blend's
         midpoint is the level pose), else None."""
-        level = self.find(cls, action, iron=iron)
-        down = self.find(cls, action, pitch='down', iron=iron)
-        up = self.find(cls, action, pitch='up', iron=iron)
+        level = self.find(cls, action, prefix, iron=iron)
+        down = self.find(cls, action, prefix, pitch='down', iron=iron)
+        up = self.find(cls, action, prefix, pitch='up', iron=iron)
         return level or (down if up else None)
 
     def attacks_of(self, cls) -> list:
@@ -195,6 +195,7 @@ class GunGraphBuilder(GraphBuilder):
         self.clips = clips
         self.generators = []
         self._names = set()
+        self._sync_fx = None
 
     def _blend_effect(self):
         """The 0.3s blend, in the SSE enum spelling (HKX2E rejects the LE one)."""
@@ -202,6 +203,15 @@ class GunGraphBuilder(GraphBuilder):
             'TES4GunBlend', 0.3,
             'SELF_TRANSITION_MODE_CONTINUE_IF_CYCLIC_BLEND_IF_ACYCLIC',
             'FLAG_IGNORE_FROM_WORLD_FROM_MODEL')
+
+    def sync_effect(self):
+        """Vanilla's DefaultSyncBlendTransition (`blendDefault` seconds, FLAG_SYNC), built once: the to-clip starts
+        where the from-clip is, so a clip keeps playing across a stance switch."""
+        if self._sync_fx is None:
+            self._sync_fx = self.blend_effect('TES4GunSyncBlend', 0.0,
+                                              'SELF_TRANSITION_MODE_CONTINUE_IF_CYCLIC_BLEND_IF_ACYCLIC', 'FLAG_SYNC')
+            self._sync_fx.param('variableBindingSet', self.binding_set([('duration', 'blendDefault')]).ref)
+        return self._sync_fx
 
     def unique(self, name: str) -> str:
         """A generator name no other clip in the project uses, under the clips' own prefix.
@@ -355,17 +365,17 @@ class GunGraphBuilder(GraphBuilder):
         c.param('expression', xesc(expr))
         return c.ref
 
-    def trans_c(self, items, instant=False):
+    def trans_c(self, items, instant=False, effect=None):
         """Transition array from (event, to_state, cond_expr, priority, flags
         [, window]); `window` names the (open, close) events of an initiate
-        interval. `instant` drops the blend effect: one-frame switches.
+        interval. `instant` drops the blend effect: one-frame switches; `effect` replaces it.
         See: docs/commentary/asset_convert_falloutnv.md#fire-rate
         """
         rows = []
         for event, to, cond, prio, flags, *window in items:
             win = window[0] if window else None
             rows.append(_TRANS_C_TMPL.format(
-                effect='null' if instant else self.blend_fx.ref,
+                effect='null' if instant else (effect or self.blend_fx).ref,
                 cond=self.condition(cond) if cond else 'null',
                 event_id=self.eid[event], to_state=to, priority=prio,
                 win_in=self.eid[win[0]] if win else -1,
@@ -375,10 +385,10 @@ class GunGraphBuilder(GraphBuilder):
         arr.param_raw('transitions', '\n'.join(rows), numelements=len(rows))
         return arr.ref
 
-    def state_c(self, state_id, name, gen_ref, items=(), instant=False):
+    def state_c(self, state_id, name, gen_ref, items=(), instant=False, effect=None):
         """A stateInfo with conditioned transitions (see trans_c)."""
         return self._state_info(state_id, name, gen_ref,
-                                self.trans_c(items, instant) if items
+                                self.trans_c(items, instant, effect) if items
                                 else 'null', 'null', 'null')
 
     def sm(self, name, states, start=0, bind_var=None):
@@ -467,11 +477,18 @@ def _stance(gb: GunGraphBuilder, cls, name, sneak_switch, triggers, iron, parts=
     if not sneak_switch or sneak == hip:
         return stand
     crouch = gb.pitch_blend(f'{name}_Sneak', sneak, triggers, parts=parts)
+    return sneak_switch_gen(gb, name, stand, crouch)
+
+
+def sneak_switch_gen(gb: GunGraphBuilder, name, stand, crouch, sync=False):
+    """`stand` or `crouch` on iIsInSneak at entry, switching on SneakStart/SneakStop; with `sync` (a clip that plays
+    once: an attack, a reload, a draw) the switch keeps the clip's time, as vanilla's sneak switches do.
+    See: docs/commentary/asset_convert_falloutnv.md#sneak-layers
+    """
+    fx = gb.sync_effect() if sync else None
     return gb.sm(f'{name}_SneakSwitch', [
-        gb.state_c(0, f'{name}_Standing', stand.ref,
-                   [('SneakStart', 1, None, 0, None)]),
-        gb.state_c(1, f'{name}_Sneaking', crouch.ref,
-                   [('SneakStop', 0, None, 0, None)])],
+        gb.state_c(0, f'{name}_Standing', stand.ref, [('SneakStart', 1, None, 0, None)], effect=fx),
+        gb.state_c(1, f'{name}_Sneaking', crouch.ref, [('SneakStop', 0, None, 0, None)], effect=fx)],
         bind_var='iIsInSneak')
 
 
@@ -526,6 +543,10 @@ def ready_machine(gb: GunGraphBuilder, cls, lower_bw, upper_bw):
             turn[side] = idle.ref
             continue
         legs = gb.clip(f'TES4Gun_{cls}_Turn{side}', stem, True)
+        crouch = gb.clips.find(cls, f'turn{side}', 'sneak')
+        if crouch:
+            legs = sneak_switch_gen(gb, f'TES4Gun_{cls}_Turn{side}', legs,
+                                    gb.clip(f'TES4Gun_{cls}_SneakTurn{side}', crouch, True))
         torso = pose_gen(gb, cls, f'TES4Gun_{cls}_Turn{side}Pose')
         turn[side] = gb.body_blend(f'TES4Gun_{cls}_Turn{side}Blend', legs.ref,
                                    torso.ref, lower_bw, upper_bw).ref
@@ -561,44 +582,42 @@ def fire_triggers(entry: dict) -> list:
             (0.0, 'TES4GunFireEnd', True)]
 
 
-def _attack_blend(gb: GunGraphBuilder, cls, action, name, iron):
+def _attack_blend(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
     """One attack's pitch blend at the gun's speed, every clip carrying the
     shot triggers; the loop attack plays at the class' loop speed.
     See: docs/commentary/asset_convert_falloutnv.md#automatic-fire-rate
     """
-    trig = fire_triggers(gb.clips.entries[gb.clips.timing_stem(cls, action, iron)])
-    stems = (gb.clips.find(cls, action, pitch='down', iron=iron),
-             gb.clips.find(cls, action, iron=iron),
-             gb.clips.find(cls, action, pitch='up', iron=iron))
+    trig = fire_triggers(gb.clips.entries[gb.clips.timing_stem(cls, action, iron, prefix)])
+    stems = _pitched(gb, cls, action, iron, prefix)
     speed = LOOP_SPEED_VAR if action == LOOP_ACTION else 'weaponSpeedMult'
     return gb.pitch_blend(name, stems, trig, looping=False, speed_var=speed)
 
 
-def _pitched(gb: GunGraphBuilder, cls, action, iron):
+def _pitched(gb: GunGraphBuilder, cls, action, iron, prefix=''):
     """(down, level, up) stems of one attack."""
-    return tuple(gb.clips.find(cls, action, pitch=p, iron=iron) for p in ('down', None, 'up'))
+    return tuple(gb.clips.find(cls, action, prefix, pitch=p, iron=iron) for p in ('down', None, 'up'))
 
 
-def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron):
+def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
     """A spin attack as FNV plays it, or None without a `Loop` key or a loop clip: the wind-up to the
     `Loop` key firing from the `Fire` key, the class' loop clip at the gun's rate while the button is held
     and the magazine lasts, then the wind-down from `Loop` to the end, which ends the shot. The wind clips
     play at authored speed: an automatic's weaponSpeedMult is its fire rate.
     See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
     """
-    entry = gb.clips.entries[gb.clips.timing_stem(cls, action, iron)]
-    loop_stem = gb.clips.timing_stem(cls, LOOP_ACTION, iron)
+    entry = gb.clips.entries[gb.clips.timing_stem(cls, action, iron, prefix)]
+    loop_stem = gb.clips.timing_stem(cls, LOOP_ACTION, iron, prefix)
     keys, dur = entry.get('keys', {}), entry['duration']
     if 'loop' not in keys or not loop_stem:
         return None
     fire, turn = keys.get('fire', 0.02), keys['loop']
     period = gb.clips.entries[loop_stem]['duration']
     shots = [(fire + k * period, SHOT_EVENT, False) for k in range(int((turn - fire) / period) + 1)]
-    stems = _pitched(gb, cls, action, iron)
+    stems = _pitched(gb, cls, action, iron, prefix)
     up = gb.pitch_blend(f'{name}_Up', stems, [*shots, (turn - 0.01, 'TES4GunSpinLoop', False)],
                         looping=False, crop=(0.0, dur - turn))
     loop_trig = [(0.02, SHOT_EVENT, False), (0.0, 'TES4GunLoopEnd', True)]
-    loops = [gb.pitch_blend(f'{name}_Loop{x}', _pitched(gb, cls, LOOP_ACTION, iron), loop_trig,
+    loops = [gb.pitch_blend(f'{name}_Loop{x}', _pitched(gb, cls, LOOP_ACTION, iron, prefix), loop_trig,
                             looping=False, speed_var=LOOP_SPEED_VAR) for x in 'AB']
     down = gb.pitch_blend(f'{name}_Down', stems,
                           [(turn + 0.01, ATTACK_WINDOW[0], False), (turn + 0.01, 'attackStop', False),
@@ -614,23 +633,34 @@ def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron):
         gb.state_c(3, 'WindDown', down.ref)])
 
 
-def _one_attack(gb: GunGraphBuilder, cls, action, name, iron):
+def _one_attack(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
     """A spin attack's machine when it has one, else the attack's pitch blend."""
-    spin = _spin_gen(gb, cls, action, name, iron) if action in SPIN_ACTIONS else None
-    return spin or _attack_blend(gb, cls, action, name, iron)
+    spin = _spin_gen(gb, cls, action, name, iron, prefix) if action in SPIN_ACTIONS else None
+    return spin or _attack_blend(gb, cls, action, name, iron, prefix)
+
+
+def _zoomed_attack(gb: GunGraphBuilder, cls, action, name, prefix):
+    """One stance's attack, hip or (on the zoom variable) FNV's own
+    iron-sight fire clip when it ships one.
+    See: docs/commentary/tes_runtime_guns.md#zoom
+    """
+    hip = _one_attack(gb, cls, action, name, False, prefix)
+    if not gb.clips.timing_stem(cls, action, iron=True, prefix=prefix):
+        return hip
+    iron = _one_attack(gb, cls, action, f'{name}_IS', True, prefix)
+    return gb.msg(f'{name}_ZoomMSG', [hip.ref, iron.ref], ZOOM_VAR)
 
 
 def _attack_gen(gb: GunGraphBuilder, cls, action, tag):
-    """One attack, hip or (on the zoom variable) FNV's own iron-sight fire
-    clip when it ships one.
-    See: docs/commentary/tes_runtime_guns.md#zoom
+    """One attack: the class' sneak clip while sneaking, switched in step on a stance change.
+    See: docs/commentary/asset_convert_falloutnv.md#sneak-layers
     """
     name = f'TES4Gun_{cls}_{action}{tag}'
-    hip = _one_attack(gb, cls, action, name, False)
-    if not gb.clips.timing_stem(cls, action, iron=True):
-        return hip
-    iron = _one_attack(gb, cls, action, f'{name}_IS', True)
-    return gb.msg(f'{name}_ZoomMSG', [hip.ref, iron.ref], ZOOM_VAR)
+    stand = _zoomed_attack(gb, cls, action, name, '')
+    if not gb.clips.timing_stem(cls, action, prefix='sneak'):
+        return stand
+    crouch = _zoomed_attack(gb, cls, action, f'{name}Sneak', 'sneak')
+    return sneak_switch_gen(gb, name, stand, crouch, sync=True)
 
 
 def _fire_gen(gb: GunGraphBuilder, cls, letter):
@@ -680,9 +710,7 @@ def _reload_gen(gb: GunGraphBuilder, cls, letter):
     if not gb.clips.find(cls, 'reload', 'sneak', letter=letter):
         return stand
     crouch = _reload_chain(gb, cls, letter, 'sneak')
-    return gb.sm(f'TES4Gun_{cls}_Reload{letter}_SneakSwitch', [
-        gb.state_c(0, 'Standing', stand.ref),
-        gb.state_c(1, 'Sneaking', crouch.ref)], bind_var='iIsInSneak')
+    return sneak_switch_gen(gb, f'TES4Gun_{cls}_Reload{letter}', stand, crouch, sync=True)
 
 
 def reload_msg(gb: GunGraphBuilder, cls):
@@ -714,7 +742,7 @@ def fire_machine(gb: GunGraphBuilder, cls, reload_entry=False):
     """
     fire_a = _fire_gen(gb, cls, 'A')
     fire_b = _fire_gen(gb, cls, 'B')
-    done = pose_gen(gb, cls, f'TES4Gun_{cls}_Done', sneak_switch=False,
+    done = pose_gen(gb, cls, f'TES4Gun_{cls}_Done',
                     triggers=[(0.02, 'attackStop', False),
                               (0.02, 'TES4GunAttackEnd', False)])
     reload_gen = reload_msg(gb, cls)
@@ -794,10 +822,10 @@ _EVENT_TMPL = ('<hkobject>\n\t<hkparam name="id">{eid}</hkparam>\n'
                '\t<hkparam name="payload">null</hkparam>\n</hkobject>')
 
 
-def _gait(gb: GunGraphBuilder, cls, direction, name):
+def _gait(gb: GunGraphBuilder, cls, direction, name, prefix=''):
     """Walk/run speed blend of one direction; None without any clip."""
-    walk = gb.clips.find(cls, direction)
-    run = gb.clips.find(cls, 'fast' + direction)
+    walk = gb.clips.find(cls, direction, prefix)
+    run = gb.clips.find(cls, 'fast' + direction, prefix)
     plan = []
     for stem in (walk, run):
         if stem:
@@ -815,21 +843,24 @@ def has_gait(clips: GunClips, cls) -> bool:
     return any(clips.find(cls, p + d) for d, _ in _DIRS for p in ('', 'fast'))
 
 
-def loco_machine(gb: GunGraphBuilder, cls):
+def loco_machine(gb: GunGraphBuilder, cls, prefix=''):
     """Direction blend of the class' walk/run clips, tagged as ranged stance;
-    None for a class without any (Fallout 3's third-person rifles).
+    None for a class without any (Fallout 3's third-person rifles). The
+    `sneak` set goes untagged: vanilla's sneak slot sits under its own tag.
     See: docs/commentary/asset_convert_falloutnv.md#classes-without-gaits
     """
     kids = []
     for d, anchor in _DIRS:
-        g = _gait(gb, cls, d, f'TES4Gun_{cls}_{d}')
+        g = _gait(gb, cls, d, f'TES4Gun_{cls}_{prefix}{d}', prefix)
         if g is not None:
             kids.append((g, anchor))
     if not kids:
         return None
-    blend = (gb.eased_direction_blend(f'TES4Gun_{cls}_DirectionBlend',
+    blend = (gb.eased_direction_blend(f'TES4Gun_{cls}_{prefix}DirectionBlend',
                                       [(g.ref, a) for g, a in kids])
              if len(kids) > 1 else kids[0][0])
+    if prefix:
+        return blend
     return gb.istate(f'TES4Gun_{cls}_iStateGen', blend.ref, RANGED_ISTATE,
                      RANGED_PRIORITY)
 
@@ -838,23 +869,34 @@ def loco_machine(gb: GunGraphBuilder, cls):
 # Equip and sheathe
 # ---------------------------------------------------------------------------
 
+def _draw_clip(gb: GunGraphBuilder, name, stem, key, share, events):
+    """A draw or sheathe clip: events[0] at its start, events[1] at its `key` (else `share` of it), the last two
+    at its end."""
+    entry = gb.clips.entries[stem]
+    at = entry.get('keys', {}).get(key, share * entry['duration'])
+    trig = [(0.0, events[0], False), (at, events[1], False), (0.0, events[2], True), (0.0, events[3], True)]
+    return gb.clip(name, stem, False, triggers=[t for t in trig if t[1] in gb.eid])
+
+
+def _stance_draw(gb: GunGraphBuilder, cls, name, actions, key, share, events):
+    """The class' draw or sheathe clip, its sneak clip while sneaking, switched in step on a stance change.
+    See: docs/commentary/asset_convert_falloutnv.md#sneak-layers
+    """
+    stand = _draw_clip(gb, name, _first(gb.clips, cls, actions), key, share, events)
+    crouch = _first(gb.clips, cls, actions, 'sneak')
+    if not crouch:
+        return stand
+    return sneak_switch_gen(gb, name, stand, _draw_clip(gb, f'{name}Sneak', crouch, key, share, events),
+                            sync=True)
+
+
 def equip_gen(gb: GunGraphBuilder, cls):
     """The draw clip: weaponDraw at its Attach key, the equip-out pair at end."""
-    stem = gb.clips.find(cls, 'equip')
-    entry = gb.clips.entries[stem]
-    attach = entry.get('keys', {}).get('attach', 0.4 * entry['duration'])
-    trig = [(0.0, 'BeginWeaponDraw', False), (attach, 'weaponDraw', False),
-            (0.0, 'WeapEquip_Out', True), (0.0, 'WeapEquip_OutMoving', True)]
-    return gb.clip(f'TES4Gun_{cls}_Equip', stem, False,
-                   triggers=[t for t in trig if t[1] in gb.eid])
+    return _stance_draw(gb, cls, f'TES4Gun_{cls}_Equip', ('equip',), 'attach', 0.4,
+                        ('BeginWeaponDraw', 'weaponDraw', 'WeapEquip_Out', 'WeapEquip_OutMoving'))
 
 
 def unequip_gen(gb: GunGraphBuilder, cls):
     """The sheathe clip (holster when there is no unequip)."""
-    stem = _first(gb.clips, cls, ('unequip', 'holster'))
-    entry = gb.clips.entries[stem]
-    detach = entry.get('keys', {}).get('detach', 0.5 * entry['duration'])
-    trig = [(0.0, 'BeginWeaponSheathe', False), (detach, 'weaponSheathe', False),
-            (0.0, 'Unequip_Out', True), (0.0, 'Unequip_OutMoving', True)]
-    return gb.clip(f'TES4Gun_{cls}_Unequip', stem, False,
-                   triggers=[t for t in trig if t[1] in gb.eid])
+    return _stance_draw(gb, cls, f'TES4Gun_{cls}_Unequip', ('unequip', 'holster'), 'detach', 0.5,
+                        ('BeginWeaponSheathe', 'weaponSheathe', 'Unequip_Out', 'Unequip_OutMoving'))

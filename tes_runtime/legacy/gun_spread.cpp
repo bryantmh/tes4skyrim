@@ -1,0 +1,116 @@
+#include "gun_spread.h"
+
+#include <cmath>
+#include <cstdint>
+#include <random>
+#include <unordered_map>
+
+#include "addresses.h"
+#include "hook.h"
+#include "ids.h"
+#include "log.h"
+#include "peers.h"
+#include "zoom.h"
+
+namespace tesruntime {
+
+namespace {
+
+// The formula's arguments (0x418a20 on 1.6.1170): the shooter's ActorValueOwner,
+// the weapon (its skill at +0x190; -1 returns 0), condition and drift, then
+// iron sights, sneaking, walking and running.
+using SpreadFn = float (*)(void* avOwner, void* weapon, float condition, float drift, bool ironSights,
+                           bool sneaking, bool walking, bool running);
+using SkillValueFn = float (*)(void* avOwner, std::uint32_t av);
+using ActorTestFn = bool (*)(void* vm, std::uint32_t stack, void* actor);
+
+struct GunCone {
+    float minSpread = 0.0f;
+    float spread = 0.0f;
+    std::string skill;
+};
+
+constexpr std::size_t kActorValueOwner = 0xb8;  // Actor's ActorValueOwner on 1.6.x (ActorField)
+constexpr std::size_t kFormulaScan = 0x80;       // the skill read sits at +0x70
+// Skyrim keeps no weapon condition or aim drift: a whole gun, held steady.
+constexpr float kWholeCondition = 1.0f;
+constexpr float kNoDrift = 0.0f;
+// New Vegas's walk term is 1 whatever the flag (fGunSpreadWalkMult 0).
+constexpr bool kWalking = false;
+constexpr float kDegToRad = 0.01745329238f;
+constexpr float kTwoPi = 6.28318548f;
+
+SpreadFn g_formula = nullptr;
+SkillValueFn g_skillValue = nullptr;
+ActorTestFn g_isSneaking = nullptr;
+ActorTestFn g_isRunning = nullptr;
+std::unordered_map<void*, GunCone> g_cones;
+// The custom skill the formula's skill read answers with, for the length of one call.
+thread_local const char* t_skill = nullptr;
+
+void* ActorOf(void* owner) {
+    return static_cast<char*>(owner) - ActorField(kActorValueOwner);
+}
+
+float SkillHook(void* owner, std::uint32_t av) {
+    const auto level = PeerCalls().customSkillLevel;
+    float value = 0.0f;
+    if (t_skill && owner && level && level(ActorOf(owner), t_skill, &value)) return value;
+    return g_skillValue(owner, av);
+}
+
+bool Test(ActorTestFn fn, void* actor) {
+    return fn && fn(nullptr, 0, actor);
+}
+
+std::minstd_rand& Rng() {
+    static std::minstd_rand rng(std::random_device{}());
+    return rng;
+}
+
+}  // namespace
+
+bool InstallGunSpread() {
+    const std::uintptr_t formula = Resolve("gun spread formula", ids::kGunSpreadFormula, nullptr);
+    const std::uintptr_t value = Resolve("weapon skill value", ids::kWeaponSkillValue, nullptr);
+    g_isSneaking = reinterpret_cast<ActorTestFn>(Resolve("Actor.IsSneaking", ids::kActorIsSneakingNative, nullptr));
+    g_isRunning = reinterpret_cast<ActorTestFn>(Resolve("Actor.IsRunning", ids::kActorIsRunningNative, nullptr));
+    const std::uintptr_t read = formula && value ? FindCallTo(formula, kFormulaScan, value) : 0;
+    if (!read || !PatchCall(read, reinterpret_cast<void*>(&SkillHook), "gun spread skill")) {
+        Log("spread: an address is unresolved; guns fire without spread");
+        return false;
+    }
+    g_skillValue = reinterpret_cast<SkillValueFn>(value);
+    g_formula = reinterpret_cast<SpreadFn>(formula);
+    Log("spread: installed");
+    return true;
+}
+
+void RegisterGunSpread(void* weapon, float minSpread, float spread, const std::string& skill) {
+    if (minSpread <= 0.0f && spread <= 0.0f) return;
+    g_cones[weapon] = GunCone{minSpread, spread, skill};
+}
+
+float GunSpreadRadians(void* actor, void* weapon, bool player) {
+    const auto it = g_cones.find(weapon);
+    if (!g_formula || !actor || it == g_cones.end()) return 0.0f;
+    const GunCone& cone = it->second;
+    const bool aimed = player && ZoomAimed();
+    t_skill = cone.skill.empty() ? nullptr : cone.skill.c_str();
+    const float accuracy = g_formula(static_cast<char*>(actor) + ActorField(kActorValueOwner), weapon,
+                                     kWholeCondition, kNoDrift, aimed, Test(g_isSneaking, actor), kWalking,
+                                     Test(g_isRunning, actor));
+    t_skill = nullptr;
+    return (cone.minSpread + cone.spread * accuracy) * kDegToRad;
+}
+
+void ApplyGunSpread(void* launchData, float radians) {
+    if (!launchData || radians <= 0.0f) return;
+    std::uniform_real_distribution<float> radius(0.0f, radians);
+    std::uniform_real_distribution<float> angle(0.0f, kTwoPi);
+    const float r = radius(Rng());
+    const float a = angle(Rng());
+    At<float>(launchData, ids::kOffLaunchPitch) += std::sin(a) * r;
+    At<float>(launchData, ids::kOffLaunchYaw) += std::cos(a) * r;}
+
+}  // namespace tesruntime
