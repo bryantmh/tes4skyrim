@@ -68,17 +68,17 @@ def _topic_input(key: str, dials: dict) -> tuple:
 
 
 def pool_package(edid: str, fid: int, alias_id: int, quest_fid: int,
-                 inputs: Inputs, pkdt: bytes, hold: bool = False) -> bytes:
-    """One pool slot's PACK: EDID VMAD PKDT PSDT [dialogue gate] QNAM PKCU <inputs> markers.
+                 inputs: Inputs, pkdt: bytes, hold: bool = False, gate: bytes = b'') -> bytes:
+    """One pool slot's PACK: EDID VMAD PKDT PSDT [dialogue gate] [gate] QNAM PKCU <inputs> markers.
 
-    `hold`: the conversation it forces keeps the player until a choice is answered.
+    `hold`: the conversation it forces keeps the player until a choice is answered. `gate`: packed CTDAs.
     """
     subs = pack_string_subrecord('EDID', edid)
     subs += pack_subrecord('VMAD', build_vmad_package_fragment(
         DONE_SCRIPT, {'Slot': ('int', alias_id)}, on_begin=HOLD_FRAGMENT if hold else ''))
     subs += pack_subrecord('PKDT', pkdt)
     subs += pack_subrecord('PSDT', ANY_TIME_PSDT)
-    subs += dialogue_gate(inputs.t)
+    subs += dialogue_gate(inputs.t) + gate
     subs += pack_formid_subrecord('QNAM', quest_fid)
     subs += pack_subrecord('PKCU', struct.pack(
         '<III', len(inputs.t.inputs), inputs.t.formid, inputs.t.version))

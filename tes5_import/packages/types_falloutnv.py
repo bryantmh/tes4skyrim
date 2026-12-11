@@ -48,3 +48,11 @@ def trigger_place(rec: dict):
     if get_int(rec, 'PLD2.Type', -1) != 0 or not place or radius <= 0:
         return None
     return place, radius
+
+
+def travel_goal(loc: bytes) -> bytes:
+    """A Travel's PLDT payload with no radius in a Fallout source: Fallout walks to the point itself.
+
+    See: docs/commentary/tes5_import_package.md#fallout-travel-walks-to-the-point
+    """
+    return loc[:8] + bytes(4) if is_fallout_source() and len(loc) == 12 else loc

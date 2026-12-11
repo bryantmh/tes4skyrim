@@ -71,6 +71,7 @@ from asset_convert.character.prn_skin import get_prn_bone
 from asset_convert.character.skin_bone_cap import cap_skin_bones
 from asset_convert.nif.nif_passes import (add_animobject_bged, wrap_root_transform,
                                           add_bsx_flags,
+                                          clamped_sequence_names,
                                           collect_sequence_names,
                                           graph_sound_text_keys,
                                           fade_above_rig_root,
@@ -1371,7 +1372,8 @@ def _build_animobject_graph(data, stats, result, dst_path):
     if meshes_root is None:
         return
     try:
-        bged = generate_animobject_project(meshes_root, model_rel, seq_names)
+        bged = generate_animobject_project(meshes_root, model_rel, seq_names,
+                                           clamped_sequence_names(data))
         if bged and add_animobject_bged(data, bged):
             result['animobject_graph'] = bged
             stats['animobject_sequences'] = len(seq_names)

@@ -288,6 +288,9 @@ def _character_xml(name: str, behavior_file: str, skeleton_file: str) -> str:
 #: Graph bool true while a sequence's state is active; a converted `IsAnimPlaying <group>` reads it.
 PLAYING_VARIABLE = 'TES4IsAnimPlaying{}'
 
+#: Event the engine raises from a sequence's `end` text key; vanilla Autoplay.hkx leaves AutoplayState on it.
+END_EVENT = 'End'
+
 
 def _transition_effect(pf):
     """The zero-length blend every transition uses, field for field vanilla's BlendingTransitionEffectGB."""
@@ -386,17 +389,20 @@ def _state(pf, name: str, state_id: int, generator_ref: str, transitions: str):
     return st
 
 
-def _states(pf, fx, sequences: list) -> list:
+def _states(pf, fx, sequences: list, end_event: int, clamped) -> list:
     """One state per sequence (event i -> state i, flagging its playing variable), then the Rest start state.
 
+    A sequence in `clamped` leaves for Rest on `end_event`, so its variable drops when it has played.
     See: docs/commentary/asset_convert_animation.md#animated-object-behaviour-graphs
     """
     states = []
+    rest_id = len(sequences)
     for i, seq in enumerate(sequences):
         gen = _playing_generator(pf, i, _sequence_generator(pf, f'GamebryoSequenceGenerator{i:02d}', seq))
-        states.append(_state(pf, seq, i, gen.ref, _transition_array(pf, fx, _state_rows(sequences, i))))
+        rows = _state_rows(sequences, i) + ([(end_event, rest_id)] if seq in clamped else [])
+        states.append(_state(pf, seq, i, gen.ref, _transition_array(pf, fx, rows)))
     rest = _sequence_generator(pf, 'GamebryoSequenceGeneratorRest', '')
-    states.append(_state(pf, 'Rest', len(sequences), rest.ref,
+    states.append(_state(pf, 'Rest', rest_id, rest.ref,
                          _transition_array(pf, fx, _state_rows(sequences))))
     return states
 
@@ -451,19 +457,19 @@ def _graph_data(pf, events: list, variables: list):
     return gdata
 
 
-def behavior_xml(graph_name: str, sequences: list) -> str:
+def behavior_xml(graph_name: str, sequences: list, clamped=frozenset()) -> str:
     """State machine with one BGSGamebryoSequenceGenerator per NIF sequence.
 
-    `sequences` are the NiControllerSequence names from the converted NIF. Each
-    becomes a same-named event, so PlayAnimation("<seq>") selects it, and a bool
-    `TES4IsAnimPlaying<seq>` true while it is the active state; SOUND_EVENT
-    follows the events so the NIF's sound keys reach the engine.
+    Each sequence name is an event, so PlayAnimation("<seq>") selects it, and a bool
+    `TES4IsAnimPlaying<seq>` true while its state is active; a sequence in `clamped`
+    ends its state at its `end` key (END_EVENT). SOUND_EVENT carries the NIF's sound keys.
     See: docs/commentary/asset_convert_animation.md#animated-object-behaviour-graphs
     """
     pf = HkxPackfile(first_id=100)
-    events = list(sequences) + [SOUND_EVENT]
+    clamped = frozenset(clamped) & set(sequences) if END_EVENT not in sequences else frozenset()
+    events = list(sequences) + [SOUND_EVENT] + ([END_EVENT] if clamped else [])
     fx = _transition_effect(pf)
-    states = _states(pf, fx, sequences)
+    states = _states(pf, fx, sequences, len(events) - 1, clamped)
     wildcard = _transition_array(pf, fx, [(i, i) for i in range(len(sequences))])
     sm = _state_machine(pf, graph_name, sequences, states, wildcard)
     gdata = _graph_data(pf, events, [PLAYING_VARIABLE.format(seq) for seq in sequences])
@@ -481,13 +487,14 @@ def behavior_xml(graph_name: str, sequences: list) -> str:
 
 
 def generate_animobject_project(out_root: str, model_rel: str,
-                                sequences: list) -> str:
+                                sequences: list, clamped=frozenset()) -> str:
     """Write the 4-file hkx tree for one animated object.
 
     out_root:  output meshes root (…/output/<plugin>/meshes)
     model_rel: NIF path relative to that root, e.g.
                'tes4/dungeons/chargen/prisonsecretwall01.nif'
     sequences: NiControllerSequence names in the converted NIF.
+    clamped:   the names among them that play once (CycleType CLAMP).
 
     Returns the BGED value (data-relative path of the project hkx, backslashed)
     or '' when there is nothing to animate.
@@ -534,7 +541,7 @@ def generate_animobject_project(out_root: str, model_rel: str,
         # The bone is a placeholder, NOT a node in the NIF — always the vanilla
         # dummy name (see DUMMY_BONE).
         (os.path.join(proj_dir, skel_rel), skeleton_xml(DUMMY_BONE), True),
-        (os.path.join(proj_dir, behv_rel), behavior_xml(stem, sequences), False),
+        (os.path.join(proj_dir, behv_rel), behavior_xml(stem, sequences, clamped), False),
         (os.path.join(proj_dir, char_rel),
          _character_xml(stem, behv_rel, skel_rel), False),
         (os.path.join(proj_dir, stem + '.hkx'), _project_xml(char_rel), False),

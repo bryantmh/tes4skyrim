@@ -33,7 +33,7 @@ from .fragments_falloutnv import package_vmad, stash_scene_vmad
 from .conversations_falloutnv import (CONVERSATION_SCENE, HOLD_HERE, conversation_flags, conversation_guard,
                                       conversation_vmad, count_guard)
 from .greet_hold import hold_vmad
-from .types_falloutnv import FNV_DIALOGUE, dialogue_topic, is_player_conversation, says_to_player, trigger_place
+from .types_falloutnv import FNV_DIALOGUE, dialogue_topic, is_player_conversation, says_to_player, travel_goal, trigger_place
 from .use_weapon_falloutnv import FNV_USE_WEAPON, OBJECT_ID, target_two, use_weapon_inputs
 from .escort_when_near import NPC_NEAR_RADIUS, NPC_WAIT, escort_template
 from .templates import (
@@ -1034,7 +1034,7 @@ def _pick_travel(p: _Pick) -> Inputs:
     if seat:
         return _sit_in(p, seat)
     i = Inputs(TRAVEL)
-    i.set('location', p.loc)
+    i.set('location', travel_goal(p.loc))
     if p.use_horse:
         i.set('ride_horse', 1)
     return i

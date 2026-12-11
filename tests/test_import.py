@@ -8227,6 +8227,45 @@ class TestContinueInCombat:
         finally:
             cic.load_continue_in_combat(None, [])
 
+    def test_a_list_member_is_a_combat_copy_of_an_own_package(self):
+        """A package of this plugin is listed through its copy: Interrupt Override 4, EditorID + Combat.
+
+        See: docs/commentary/tes5_import_package.md#combat-copies
+        """
+        from tes5_import.packages import continue_in_combat_falloutnv as cic
+        from tes5_import.record_types.common import pack_record, pack_string_subrecord, pack_subrecord
+        packs = [{'FormID': '0008EFC9', 'PKDT.Flags': str(0xC801000)}]
+        writer = _DerivingWriter()
+        pkdt = struct.pack('<IBBBBHH', 0, 18, 0, 2, 0, 0x44, 0)
+        record = pack_record('PACK', 0x0008EFC9, 0, pack_string_subrecord('EDID', 'March') + pack_subrecord('PKDT', pkdt))
+        try:
+            assert cic.load_continue_in_combat(writer, packs, own_fids={0x0008EFC9}) == 1
+            (copy,) = cic.combat_copy_records([record])
+            subs = dict(self._iter_subrecords(copy[24:]))
+            copy_fid = struct.unpack_from('<I', copy, 12)[0]
+            assert subs[b'EDID'] == b'MarchCombat\0' and subs[b'PKDT'][5] == 4 and subs[b'PKDT'][:5] == pkdt[:5]
+            assert copy_fid != 0x0008EFC9 and cic.combat_copy_records([copy]) == []
+            cic.ecor_subrecord(7, [0x0008EFC9])
+            flst = [d for t, d in writer.records if t == 'FLST'][0]
+            assert [struct.unpack('<I', v)[0] for s, v in self._iter_subrecords(flst[24:]) if s == b'LNAM'] == [copy_fid]
+        finally:
+            cic.load_continue_in_combat(None, [])
+
+    def test_a_fallout_travel_goes_to_the_point(self):
+        """A Fallout source drops the Travel place's radius; any other source keeps it.
+
+        See: docs/commentary/tes5_import_package.md#fallout-travel-walks-to-the-point
+        """
+        from tes5_import.packages import types_falloutnv
+        loc = struct.pack('<iIi', 8, 825, 256)
+        assert types_falloutnv.travel_goal(loc) == loc
+        real = types_falloutnv.is_fallout_source
+        types_falloutnv.is_fallout_source = lambda: True
+        try:
+            assert types_falloutnv.travel_goal(loc) == struct.pack('<iIi', 8, 825, 0)
+        finally:
+            types_falloutnv.is_fallout_source = real
+
     @staticmethod
     def _iter_subrecords(data):
         """(signature, payload) for each subrecord of a record body."""

@@ -20,7 +20,7 @@ See: docs/commentary/asset_convert_falloutnv.md#gun-graph
 
 import math
 
-from asset_convert.havok.behavior_nodes import (F_LOCAL, GraphBuilder,
+from asset_convert.havok.behavior_nodes import (F_LOCAL, F_WILD, GraphBuilder,
                                                 TRIGGER_TMPL)
 from asset_convert.game_paths import current_namespace
 from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_ACTIONS,
@@ -35,9 +35,17 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_ACTIONS,
 #: What keeps every gun hand type (13 and up) off a vanilla crossbow transition.
 VANILLA_TYPES_ONLY = f'iRightHandType < {GUN_HAND_TYPE}'
 
+#: INT variable: the Direction band (eighths clockwise from forward) the gait machine plays.
+DIRECTION_BAND_VAR = 'iTES4GunDirBand'
 #: Variables the DLL sets per equipped gun, plus the graph's own counters.
 GUN_VARIABLES = ('iGunClass', 'iGunReload', 'iGunAttack', 'iGunClipSize',
-                 'iGunAuto', 'iGunShots', 'iGunZoom')
+                 'iGunAuto', 'iGunShots', 'iGunZoom', DIRECTION_BAND_VAR)
+#: Keyboard movement steps Direction in eighths; one gait state per eighth.
+DIRECTION_BANDS = 8
+#: Raised as Direction enters band k.
+DIRECTION_BAND_EVENTS = tuple(f'TES4GunDir{k}' for k in range(DIRECTION_BANDS))
+#: FNV's fAnimationDefaultBlend (FalloutNV.exe 1.4.0.525, no ini or master overrides it).
+DEFAULT_BLEND_SECONDS = 0.2
 #: The zoom selector FalloutRuntime writes (0 hip, 1 iron sights) for the attack clips.
 ZOOM_VAR = 'iGunZoom'
 #: REAL variable: the zoom blend FalloutRuntime ramps (0 hip .. 1 iron); every aim pose crossfades on it.
@@ -49,7 +57,8 @@ LOOP_SPEED_VAR = 'fGunLoopSpeed'
 #: Events the gun clips raise for their own machines.
 GUN_EVENTS = ('TES4GunFireEnd', 'TES4GunReloadStart', 'TES4GunReloadEnd',
               'TES4GunAttackEnd', 'TES4GunReloadRequest', 'reloadStart',
-              'TES4GunFire', 'TES4GunAttach', 'TES4GunSpinLoop', 'TES4GunLoopEnd')
+              'TES4GunFire', 'TES4GunAttach', 'TES4GunSpinLoop', 'TES4GunLoopEnd',
+              *DIRECTION_BAND_EVENTS)
 #: The attacks that wind up to a `Loop` key, hand over to the class' loop clip while held, then wind down.
 SPIN_ACTIONS = ('attackspin', 'attackspin2')
 #: A throw clip's Attach key: the next grenade is in hand, so FalloutRuntime shows the weapon again.
@@ -196,6 +205,7 @@ class GunGraphBuilder(GraphBuilder):
         self.generators = []
         self._names = set()
         self._sync_fx = None
+        self._crossfades = {}
 
     def _blend_effect(self):
         """The 0.3s blend, in the SSE enum spelling (HKX2E rejects the LE one)."""
@@ -203,6 +213,23 @@ class GunGraphBuilder(GraphBuilder):
             'TES4GunBlend', 0.3,
             'SELF_TRANSITION_MODE_CONTINUE_IF_CYCLIC_BLEND_IF_ACYCLIC',
             'FLAG_IGNORE_FROM_WORLD_FROM_MODEL')
+
+    def crossfade(self, from_stems, to_stems, sync=False):
+        """FNV's crossfade between clip sets: the longest out-blend of `from_stems` and in-blend of `to_stems`,
+        else fAnimationDefaultBlend; `sync` keeps the to-clips in step. One effect per length.
+
+        See: docs/commentary/asset_convert_falloutnv.md#authored-blends
+        """
+        times = [(self.clips.entries[s].get('blend') or {}).get(side)
+                 for side, stems in (('out', from_stems), ('in', to_stems)) for s in stems]
+        seconds = max((t for t in times if t), default=DEFAULT_BLEND_SECONDS)
+        key = (round(seconds, 4), sync)
+        if key not in self._crossfades:
+            self._crossfades[key] = self.blend_effect(
+                f'TES4GunCrossfade{len(self._crossfades)}', seconds,
+                'SELF_TRANSITION_MODE_CONTINUE_IF_CYCLIC_BLEND_IF_ACYCLIC',
+                'FLAG_SYNC' if sync else 'FLAG_IGNORE_FROM_WORLD_FROM_MODEL')
+        return self._crossfades[key]
 
     def sync_effect(self):
         """Vanilla's DefaultSyncBlendTransition (`blendDefault` seconds, FLAG_SYNC), built once: the to-clip starts
@@ -309,24 +336,6 @@ class GunGraphBuilder(GraphBuilder):
         t.param('pDefaultGenerator', gen_ref)
         t.param('iStateToSetAs', istate)
         t.param('iPriority', prio)
-        return t
-
-    def eased_direction_blend(self, name, kids):
-        """The direction blend under a BSCyclicBlendTransitionGenerator on
-        `Direction`, a smooth ease between directions."""
-        blend = self._blender(f'{name}_Blend', kids, None, '0.000000', 49)
-        t = self.add('BSCyclicBlendTransitionGenerator')
-        t.param('variableBindingSet',
-                self.binding_set([('fBlendParameter', 'Direction')]).ref)
-        t.param('userData', 0)
-        t.param('name', name)
-        t.param('pBlenderGenerator', blend.ref)
-        for member, event in (('EventToFreezeBlendValue', 'CyclicFreeze'),
-                              ('EventToCrossBlend', 'CyclicCrossBlend')):
-            t.param_raw(member, _EVENT_TMPL.format(eid=self.eid.get(event, -1)))
-        t.param('fBlendParameter', '0.000000')
-        t.param('fTransitionDuration', f'{DIRECTION_EASE_SECONDS:.6f}')
-        t.param('eBlendCurve', 'BLEND_CURVE_SMOOTH')
         return t
 
     def eem_assign(self, name, items):
@@ -559,9 +568,13 @@ def ready_machine(gb: GunGraphBuilder, cls, lower_bw, upper_bw):
                    [('turnRight', 0, None, 0, None), ('turnStop', 1, None, 0, None)])],
         start=1, bind_var='iSyncTurnState')
     moving = moving_gen(gb, cls, lower_bw, upper_bw)
+    aim = [s for s in pose_stems(gb.clips, cls) or () if s]
+    gaits = _gait_stems(gb, cls)
     return gb.sm(f'TES4Gun_{cls}_Ready', [
-        gb.state_c(0, 'Standing', standing.ref, [('moveStart', 1, None, 0, None)]),
-        gb.state_c(1, 'Moving', moving.ref, [('moveStop', 0, None, 0, None)])],
+        gb.state_c(0, 'Standing', standing.ref, [('moveStart', 1, None, 0, None)],
+                   effect=gb.crossfade(aim, gaits)),
+        gb.state_c(1, 'Moving', moving.ref, [('moveStop', 0, None, 0, None)],
+                   effect=gb.crossfade(gaits, aim))],
         bind_var='iSyncIdleLocomotion')
 
 
@@ -816,10 +829,6 @@ def class_selector(gb: GunGraphBuilder, name, build, fallback=None):
 # ---------------------------------------------------------------------------
 
 _DIRS = (('forward', 0.0), ('right', 0.25), ('backward', 0.5), ('left', 0.75))
-#: fTransitionDuration of every vanilla direction BSCyclicBlendTransitionGenerator.
-DIRECTION_EASE_SECONDS = 0.2
-_EVENT_TMPL = ('<hkobject>\n\t<hkparam name="id">{eid}</hkparam>\n'
-               '\t<hkparam name="payload">null</hkparam>\n</hkobject>')
 
 
 def _gait(gb: GunGraphBuilder, cls, direction, name, prefix=''):
@@ -843,22 +852,65 @@ def has_gait(clips: GunClips, cls) -> bool:
     return any(clips.find(cls, p + d) for d, _ in _DIRS for p in ('', 'fast'))
 
 
-def loco_machine(gb: GunGraphBuilder, cls, prefix=''):
-    """Direction blend of the class' walk/run clips, tagged as ranged stance;
-    None for a class without any (Fallout 3's third-person rifles). The
-    `sneak` set goes untagged: vanilla's sneak slot sits under its own tag.
-    See: docs/commentary/asset_convert_falloutnv.md#classes-without-gaits
-    """
+def _gait_stems(gb: GunGraphBuilder, cls, prefix='') -> list:
+    """The class' walk and run clips in every direction."""
+    found = (gb.clips.find(cls, p + d, prefix) for d, _ in _DIRS for p in ('', 'fast'))
+    return [s for s in found if s]
+
+
+def _band_blend(gb: GunGraphBuilder, cls, prefix, band):
+    """Band `band`'s pose: the class' gaits blended at its direction, on clips of its own (a crossfade plays two
+    bands at once)."""
     kids = []
     for d, anchor in _DIRS:
         g = _gait(gb, cls, d, f'TES4Gun_{cls}_{prefix}{d}', prefix)
         if g is not None:
-            kids.append((g, anchor))
-    if not kids:
+            kids.append((g.ref, anchor))
+    return gb._blender(f'TES4Gun_{cls}_{prefix}Band{band}', kids, None,
+                       f'{band / DIRECTION_BANDS:.6f}', 49)
+
+
+def _band_expressions() -> list:
+    """The band of Direction (assigned) and each band's entered event, as (expression, eventMode) pairs."""
+    edges = [(2 * k + 1) / (2 * DIRECTION_BANDS) for k in range(DIRECTION_BANDS)]
+    band = ' + '.join(f'cond((Direction > {e:.4f}), 1, 0)' for e in edges[:-1])
+    band += f' - cond((Direction > {edges[-1]:.4f}), {DIRECTION_BANDS - 1}, 0)'
+    return [(xesc(f'{DIRECTION_BAND_VAR} = {band}'), 'EVENT_MODE_SEND_ONCE'),
+            *((xesc(f'{event} if ({DIRECTION_BAND_VAR} == {k})'), 'EVENT_MODE_SEND_ON_FALSE_TO_TRUE')
+              for k, event in enumerate(DIRECTION_BAND_EVENTS))]
+
+
+def direction_machine(gb: GunGraphBuilder, cls, prefix=''):
+    """The class' gaits as one state per Direction band, crossfading on a band change as FNV crossfades its
+    movement groups (Direction itself steps; Skyrim's cyclic blend switches in one frame).
+
+    See: docs/commentary/asset_convert_falloutnv.md#direction-crossfade
+    """
+    stems = _gait_stems(gb, cls, prefix)
+    states = [gb.state_c(k, f'TES4Gun_{cls}_{prefix}Band{k}State', _band_blend(gb, cls, prefix, k).ref)
+              for k in range(DIRECTION_BANDS)]
+    wild = gb.trans_c([(event, k, None, 0, F_WILD) for k, event in enumerate(DIRECTION_BAND_EVENTS)],
+                      effect=gb.crossfade(stems, stems, sync=True))
+    sm = gb.state_machine(f'TES4Gun_{cls}_{prefix}Direction', states, wildcard_ref=wild,
+                          sync_var=DIRECTION_BAND_VAR)
+    eem = gb.add('hkbEvaluateExpressionModifier')
+    eem.param('variableBindingSet', 'null')
+    eem.param('userData', 2)
+    eem.param('name', f'TES4Gun_{cls}_{prefix}DirectionBand_EEM')
+    eem.param('enable', True)
+    eem.param('expressions', gb.expression_array(_band_expressions()).ref)
+    return gb.mod_gen(f'TES4Gun_{cls}_{prefix}DirectionBand', [eem.ref], sm.ref)
+
+
+def loco_machine(gb: GunGraphBuilder, cls, prefix=''):
+    """The class' walk/run clips by direction, tagged as ranged stance;
+    None for a class without any (Fallout 3's third-person rifles). The
+    `sneak` set goes untagged: vanilla's sneak slot sits under its own tag.
+    See: docs/commentary/asset_convert_falloutnv.md#classes-without-gaits
+    """
+    if not _gait_stems(gb, cls, prefix):
         return None
-    blend = (gb.eased_direction_blend(f'TES4Gun_{cls}_{prefix}DirectionBlend',
-                                      [(g.ref, a) for g, a in kids])
-             if len(kids) > 1 else kids[0][0])
+    blend = direction_machine(gb, cls, prefix)
     if prefix:
         return blend
     return gb.istate(f'TES4Gun_{cls}_iStateGen', blend.ref, RANGED_ISTATE,

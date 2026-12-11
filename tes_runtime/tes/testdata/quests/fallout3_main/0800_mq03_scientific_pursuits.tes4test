@@ -19,6 +19,15 @@ end
 # tell me where he's gone?" -> "Where is this old lab of yours?" (00043DFD: SetStage MQ03 30, "Go to Project Purity").
 case mq03_doctor_li
 bye if open
+# Zimmer (ZimmerRef, MS08GreetPlayer: GetTalkedToPC == 0) walks up with his android pitch in the lab; its choices
+# hold the talk, so the player hears him out and turns the job down before speaking to Doctor Li.
+talk ZimmerRef
+ask That depends. What exactly are we talking about, here?
+ask Missing property? What kind of property?
+ask Interesting... But what's this got to do with me, exactly?
+ask I'll be compensated for my services, right?
+ask Sorry, I've got better things to do.
+bye if open
 player.moveto DoctorLiRef
 wait 60
 talk DoctorLiRef

@@ -271,6 +271,11 @@ int SetActorGraphFloat(void* actor, const char* name, float value) {
     return ForEachGraph(actor, name, [value](void* g, void** n) { return g_setVarFloat(g, n, value); });
 }
 
+bool IsFalloutGun(void* weapon) {
+    auto it = g_guns.find(weapon);
+    return it != g_guns.end() && it->second.handType == kGunHandType;
+}
+
 // The engine queues a new hand type behind the animation-set load and, for a
 // gun, never applies it, so the graph keeps the last weapon's pose. See:
 // docs/commentary/tes_runtime_guns.md#hand-type-write

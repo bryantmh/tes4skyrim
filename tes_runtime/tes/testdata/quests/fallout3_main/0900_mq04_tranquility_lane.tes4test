@@ -67,8 +67,7 @@ talk OldLadyDithersRef
 ask What are you talking about?
 ask What Failsafe?
 hear 600 OldLadyDithersRef abandoned house
-# After Betty's tasks (25) her talk ends on two replies; the player takes the way out.
-ask Just leave me alone. I'm busy.
+# After Betty's tasks (25) her talk ends by itself after the speech (12-10; before, on two replies).
 bye if open
 end
 

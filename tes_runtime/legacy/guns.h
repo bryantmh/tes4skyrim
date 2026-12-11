@@ -30,6 +30,9 @@ void ResolveGunForms();
 int SetActorGraphInt(void* actor, const char* name, int value);
 int SetActorGraphFloat(void* actor, const char* name, float value);
 
+// A routed gun with the Fallout hand type (not a Morrowind thrown weapon).
+bool IsFalloutGun(void* weapon);
+
 // Writes the gun's hand type on both hands and its iGun* values on every graph
 // of the actor; false when `weapon` is not a routed gun.
 bool ApplyGunHand(void* actor, void* weapon);

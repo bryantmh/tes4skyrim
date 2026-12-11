@@ -535,7 +535,8 @@ private:
         if (kind == "animations") { Animations(op); return true; }
         if (kind == "generator") {
             if (!ResolveRef(op["selector"], a) || !ResolveRef(op["generator"], b)) { why = "generator: unresolved"; return false; }
-            pf_.SetPointer(pf_.ArrayInsert(Member(a, "generators"), 8, -1, 1), b);
+            const std::string member = op["member"].asString("generators");
+            pf_.SetPointer(pf_.ArrayInsert(Member(a, member.c_str()), 8, -1, 1), b);
             return true;
         }
         why = "unknown op " + kind;

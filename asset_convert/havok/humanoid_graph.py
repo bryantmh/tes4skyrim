@@ -237,9 +237,10 @@ class HumanoidGraph:
         self._append_struct(infos, [('flags', '0')])
         return len(names)
 
-    def add_variable(self, name: str, init: float = 0, real=False) -> int:
-        """Append an INT32 (or REAL) variable (idempotent); its index.
+    def add_variable(self, name: str, init: float = 0, vtype: str = 'INT32') -> int:
+        """Append a variable of `vtype` (INT32, REAL or BOOL; idempotent); its index.
         A REAL's initial value is stored as its float bit pattern."""
+        real = vtype == 'REAL'
         names = self.variables
         if name in names:
             return names.index(name)
@@ -250,8 +251,7 @@ class HumanoidGraph:
         ro = ET.SubElement(role, 'hkobject')
         ET.SubElement(ro, 'hkparam', name='role').text = 'ROLE_DEFAULT'
         ET.SubElement(ro, 'hkparam', name='flags').text = '0'
-        ET.SubElement(info, 'hkparam', name='type').text = (
-            'VARIABLE_TYPE_REAL' if real else 'VARIABLE_TYPE_INT32')
+        ET.SubElement(info, 'hkparam', name='type').text = f'VARIABLE_TYPE_{vtype}'
         self._bump(_sub(gdata, 'variableInfos'))
         values = self.obj(param_text(gdata, 'variableInitialValues'))
         word = (struct.unpack('<i', struct.pack('<f', init))[0] if real
@@ -356,13 +356,13 @@ class HumanoidGraph:
                 return s
         return None
 
-    def add_generator(self, selector, generator_ref: str) -> None:
-        """Append a child to an hkbManualSelectorGenerator."""
-        self._record({'op': 'generator', 'selector': self.refspec(self.ref(selector)),
-                      'generator': self.refspec(generator_ref)})
-        self.set_ref_list(selector, 'generators',
-                          self.ref_list(selector, 'generators')
-                          + [generator_ref])
+    def add_generator(self, selector, generator_ref: str, member: str = 'generators') -> None:
+        """Append a reference to an array `member` of `selector` (an hkbManualSelectorGenerator's children
+        by default, an hkbModifierList's `modifiers`)."""
+        op = {'op': 'generator', 'selector': self.refspec(self.ref(selector)),
+              'generator': self.refspec(generator_ref)}
+        self._record(op if member == 'generators' else dict(op, member=member))
+        self.set_ref_list(selector, member, self.ref_list(selector, member) + [generator_ref])
 
     def _template_transition(self, array, machine):
         """A deep copy of the first transition of `array`, else of `machine`

@@ -126,6 +126,7 @@ hkx_xml.SIGNATURES.update({
     'hkbVariableBindingSet': '0x338ad4ff',
     'hkbModifierGenerator': '0x1f81fae6',
     'hkbModifierList': '0xa4180ca1',
+    'hkbTwistModifier': '0xb6b76b32',
     'BSSpeedSamplerModifier': '0xd297fda9',
     'hkbCharacterData': '0x300d6808',
     'hkbCharacterStringData': '0x655b42bc',

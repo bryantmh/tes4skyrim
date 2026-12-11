@@ -549,22 +549,27 @@ only while no fire clip runs (`ZoomNoteFiring`, from the fire press to
 sent zoom events instead; the nested machines refused them mid-clip, the
 variable is read every frame.
 
-<a id="sight-alignment"></a>**Sight alignment is not built.** FNV aligns
-the iron sights at runtime by moving the first-person model so the
-weapon's `##SightingNode` sits on the camera axis. A build shifted the
-first-person 3D root's local translation from the zoom task (SKSE task
-time, before the engine's own update): the log showed the root
-(`skeleton.nif`) has no parent, its local translation is the actor's
-world position, rewritten by the engine every frame, and the sighting node
-sits ~115 units above it (the root is at the feet, not at the camera). The
-task's write and the engine's placement alternated frames: a visible
-flicker between the two poses while the key was held. The task now only
-logs the measurement once a second (`zoom: blend .. sight (x y z)`, the
-node's offset in the root's frame). The alignment needs a hook after the
-engine places the first-person model and a node under the camera, still
-to be found. Most of the visible offset is not this step: FNV's iron-sight
-clips already center the sight side to side, and the retarget moves it
-([hands spread](asset_convert_falloutnv.md#first-person-hands-spread)).
+<a id="sight-alignment"></a>**Sight alignment.** FNV draws the first-person
+model with its own camera, placed on the skeleton's `Camera1st`; while iron
+sights are on (`Actor::SetIronSights` stores the gun's `##SightingNode`) and
+the player is neither reloading nor in VATS, that camera goes to the
+sighting node's world position instead, rotation unchanged (`main.cpp`,
+the first-person render pass). Skyrim draws the first-person model with the
+world camera, which sits on `Camera1st [Cam1]` (measured: the camera node
+and Cam1 share a world position). So the port moves the model instead: in
+the `PlayerCamera::Update` hook, after the engine placed the model, every
+world translation under the first-person root moves by Cam1 - sight, Cam1
+itself excluded, so a frame the engine did not re-place moves nothing more.
+A held zoom key and no reload clip (request to `TES4GunReloadEnd`) gate it.
+Measured on the grenade rifle and the 10mm pistol: the front post sits in
+the rear sight on the crosshair at every pitch, eight consecutive frames
+differ by under 0.6 gray levels (no flicker). An earlier build moved the
+root's local translation from an SKSE task, before the engine's update,
+which rewrote it: the two alternated frames. VR is skipped: its camera is
+the headset and the gun is aimed with the controller. The sight stays put
+across pitches only because the hand follow
+([hand follow](asset_convert_falloutnv.md#hand-follow)) turns the arms by
+the full look pitch while aiming.
 
 `SetActorGraphInt` writes the variable to every graph of the actor's
 BSAnimationGraphManager. The player has two, third and first person; a

@@ -48,6 +48,12 @@ VIEWS = (('', '', THIRD_PERSON, 'clips'),
           'first_person'))
 #: The 1hm_locomotion selector of the sneak walk per hand type.
 SNEAK_LOCO_SLOT = 'SneakWeap_DirectionMSG'
+#: Vanilla's look-node pitch twist (angle PitchOffset, the engine's 0.75 of the look pitch).
+LOOK_TWIST = 'LookNodeRotateModifierFixed'
+#: BOOL the DLL sets while the player holds a Fallout gun: New Vegas's hand follow replaces that twist.
+HAND_FOLLOW_ON = 'bTES4GunHandFollow'
+#: REAL, degrees: the arm pitch New Vegas's hand follow gives, set by the DLL each frame.
+HAND_PITCH = 'fTES4GunHandPitch'
 #: The swap events the vanilla CrossBow set file lists (animationsetdata V3).
 SET_SWAP_EVENTS = ('MagicWeap_ForceEquip', 'swimForceEquip', 'WeapEquip',
                    'WeapOutRightReplaceForceEquip')
@@ -61,8 +67,8 @@ def _prepare(g: HumanoidGraph, clips: GunClips) -> GunGraphBuilder:
     """Add the gun tables to a graph; a builder whose ids follow the file's."""
     for v in GUN_VARIABLES:
         g.add_variable(v)
-    g.add_variable(LOOP_SPEED_VAR, 1.0, real=True)
-    g.add_variable(ZOOM_BLEND_VAR, 0.0, real=True)
+    g.add_variable(LOOP_SPEED_VAR, 1.0, 'REAL')
+    g.add_variable(ZOOM_BLEND_VAR, 0.0, 'REAL')
     parts = [e['part_event'] for e in clips.entries.values() if e.get('parts')]
     for e in (*GUN_EVENTS, *parts):
         if e not in g.events:
@@ -71,12 +77,15 @@ def _prepare(g: HumanoidGraph, clips: GunClips) -> GunGraphBuilder:
 
 
 def _finish(g: HumanoidGraph, gb: GunGraphBuilder, top, replacements: dict,
-            patch_dir: str) -> list:
-    """Splice `top` (None: nothing of the guns' own), fill every hand-type slot, widen conditions, compile."""
+            patch_dir: str, appends=()) -> list:
+    """Splice `top` (None: nothing of the guns' own) and make `appends` (holder, ref, member), fill every
+    hand-type slot, widen conditions, compile."""
     if top is None:
         replacements = {}
     else:
         g.splice(gb.render(top))
+        for append in appends:
+            g.add_generator(*append)
     g.extend_type_slots(gb.clips.hand_type, replacements)
     g.widen_type_conditions(LAST_VANILLA_TYPE, gb.clips.hand_type)
     g.write(patch_dir)
@@ -102,6 +111,41 @@ def _camera_on_upper(g: HumanoidGraph, gb: GunGraphBuilder, lower_bw, upper_bw) 
         arr.param_array('boneWeights', values)
         out.append(arr.ref)
     return tuple(out)
+
+
+def _look_twist(g: HumanoidGraph, gb: GunGraphBuilder, look, name, axis, angle_var):
+    """A copy of vanilla's look twist about `axis`, its angle bound to `angle_var`."""
+    t = gb.add('hkbTwistModifier')
+    t.param('variableBindingSet', gb.binding_set([('enable', g.bound_variable(look, 'enable')),
+                                                  ('twistAngle', angle_var)]).ref)
+    t.param('userData', 1)
+    t.param('name', name)
+    t.param('enable', True)
+    t.param('axisOfRotation', axis)
+    t.param('twistAngle', '0.000000')
+    for p in ('startBoneIndex', 'endBoneIndex', 'setAngleMethod', 'rotationAxisCoordinates', 'isAdditive'):
+        t.param(p, param_text(look, p))
+    return t
+
+
+def _hand_follow(g: HumanoidGraph, gb: GunGraphBuilder, look) -> tuple:
+    """New Vegas's first-person hand follow, beside vanilla's look twist: while HAND_FOLLOW_ON is set, one twist
+    undoes vanilla's (its angle about the reversed axis) and one turns the look node by HAND_PITCH. The
+    (list, ref, member) append that hooks it under vanilla's modifier list, made once spliced.
+    See: docs/commentary/asset_convert_falloutnv.md#hand-follow
+    """
+    axis = param_text(look, 'axisOfRotation').strip('()').split()
+    reverse = '(%s %s)' % (' '.join(f'{-float(v):.6f}' for v in axis[:3]), axis[3])
+    undo = _look_twist(g, gb, look, 'TES4GunHandUndo', reverse, g.bound_variable(look, 'twistAngle'))
+    follow = _look_twist(g, gb, look, 'TES4GunHandFollow', param_text(look, 'axisOfRotation'), HAND_PITCH)
+    ml = gb.add('hkbModifierList')
+    ml.param('variableBindingSet', gb.binding_set([('enable', HAND_FOLLOW_ON)]).ref)
+    ml.param('userData', 1)
+    ml.param('name', 'TES4GunHandFollow_ML')
+    ml.param('enable', False)
+    ml.param_array('modifiers', [undo.ref, follow.ref])
+    holder = next(m for m in g.of_class('hkbModifierList') if g.ref(look) in g.ref_list(m, 'modifiers'))
+    return holder, ml.ref, 'modifiers'
 
 
 def patch_1hm(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
@@ -171,13 +215,18 @@ def patch_weapequip(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
 
 def patch_master(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
     """The sheathe slot and the six jump selectors of 0_master; everything
-    else keyed on a type copies."""
+    else keyed on a type copies; in first person, New Vegas's hand follow."""
+    look_twist = g.find(LOOK_TWIST, 'hkbTwistModifier') if clips.camera_bone is not None else None
+    if look_twist is not None:
+        g.add_variable(HAND_FOLLOW_ON, 0, 'BOOL')
+        g.add_variable(HAND_PITCH, 0.0, 'REAL')
     gb = _prepare(g, clips)
+    appends = [] if look_twist is None else [_hand_follow(g, gb, look_twist)]
     unequip = class_selector(gb, 'TES4Gun_Unequip_MSG',
                              lambda c: unequip_gen(gb, c))
     replacements = {'WeapUnequipTypeBehavior': unequip.ref}
     replacements.update(jump_replacements(g, gb))
-    return _finish(g, gb, unequip, replacements, patch_dir)
+    return _finish(g, gb, unequip, replacements, patch_dir, appends)
 
 
 def patch_sprint(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:

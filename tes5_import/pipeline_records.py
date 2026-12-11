@@ -96,6 +96,7 @@ from asset_convert.game_paths import borrowed_roots
 from core.plugin_masters import master_dirs
 from .record_types import weather_effect
 from .packages.own_copies import own_copy_records
+from .packages.continue_in_combat_falloutnv import combat_copy_records
 
 
 
@@ -389,7 +390,8 @@ def _convert_pack(st, export_dir: str, phase_done, skip_types) -> None:
                         st.converted += 1
                     continue
                 _latch_pack(st, rec)
-                for _pack_bytes in convert_PACK_records(rec, st.pack_ctx) + own_copy_records(rec, st.pack_ctx):
+                _packs = convert_PACK_records(rec, st.pack_ctx) + own_copy_records(rec, st.pack_ctx)
+                for _pack_bytes in _packs + combat_copy_records(_packs):
                     st.writer.add_record('PACK', _pack_bytes)
                 st.converted += 1
             except Exception as e:

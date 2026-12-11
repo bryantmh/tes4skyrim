@@ -108,6 +108,15 @@ bool RefPosition(void* ref, float* out) {
     return true;
 }
 
+float SecondsSince(long long* last, float cap) {
+    LARGE_INTEGER now, freq;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    const float dt = *last ? static_cast<float>(now.QuadPart - *last) / static_cast<float>(freq.QuadPart) : 0.0f;
+    *last = now.QuadPart;
+    return dt < cap ? dt : cap;
+}
+
 namespace {
 
 constexpr std::size_t kNodeFlagsSe = 0xf4, kNodeFlagsVr = 0x10c;

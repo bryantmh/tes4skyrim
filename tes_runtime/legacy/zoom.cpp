@@ -8,6 +8,7 @@
 #include "addresses.h"
 #include "engine.h"
 #include "fire.h"
+#include "gun_pitch.h"
 #include "gun_scope.h"
 #include "guns.h"
 #include "hook.h"
@@ -24,10 +25,7 @@ constexpr float kFnvDefaultFov = 75.0f;          // FNV fDefaultWorldFOV, the Si
 constexpr float kZoomSeconds = 0.2f;             // hip <-> iron ease
 constexpr float kMaxFrameSeconds = 0.1f;
 constexpr float kBlendEdge = 0.001f;             // never exactly on a blender child's anchor
-constexpr std::size_t kObjectName = 0x10;        // NiObjectNET::name
-constexpr std::size_t kNodeParent = 0x30;        // NiAVObject::parent
-constexpr std::size_t kLocalTranslate = 0x6c;    // NiAVObject::local.translate
-constexpr std::size_t kWorldRotate = 0x7c;       // NiAVObject::world.rotate, 3x3 row major
+constexpr int kMaxDepth = 64;                    // first-person skeleton plus the held gun
 constexpr unsigned long kLogIntervalMs = 1000;
 
 using SetFovFn = void (*)(void* state, float fov, bool force, void* camera, bool);
@@ -54,9 +52,10 @@ struct Zoom {
     bool target = false;      // the key
     bool ticking = false;
     bool firing = false;
+    bool reloading = false;   // a reload clip, from its request to its end tag
     float blend = 0.0f;
     int selector = 0;         // iGunZoom as last written
-    LARGE_INTEGER last = {};
+    long long last = 0;       // SecondsSince clock
     unsigned long lastLog = 0;
 };
 
@@ -64,7 +63,7 @@ Camera         g_camera;
 Zoom           g_zoom;
 ObjectByNameFn g_objectByName = nullptr;
 void**         g_player = nullptr;
-std::unique_ptr<FixedString> g_sightNode;
+std::unique_ptr<FixedString> g_sightNode, g_cameraNode;
 
 void ApplyFov(float world, float first) {
     g_camera.world = world;
@@ -78,17 +77,6 @@ void ApplyFov(float world, float first) {
     *g_camera.defaultFirst = first;
 }
 
-float Elapsed() {
-    LARGE_INTEGER now, freq;
-    QueryPerformanceCounter(&now);
-    QueryPerformanceFrequency(&freq);
-    const float dt = g_zoom.last.QuadPart
-        ? static_cast<float>(now.QuadPart - g_zoom.last.QuadPart) / static_cast<float>(freq.QuadPart)
-        : 0.0f;
-    g_zoom.last = now;
-    return dt < kMaxFrameSeconds ? dt : kMaxFrameSeconds;
-}
-
 bool LogDue() {
     const unsigned long now = GetTickCount();
     if (now - g_zoom.lastLog < kLogIntervalMs) return false;
@@ -96,45 +84,40 @@ bool LogDue() {
     return true;
 }
 
-const char* NameOf(void* object) {
-    const char* n = object ? At<const char*>(object, kObjectName) : nullptr;
-    return n ? n : "-";
+// Adds `d` to the world translation of `object` and everything under it, except `keep`.
+void Shift(void* object, void* keep, const float d[3], int depth) {
+    if (object == keep || depth > kMaxDepth) return;
+    float* w = &At<float>(object, kWorldTranslate);
+    for (int c = 0; c < 3; ++c) w[c] += d[c];
+    ForEachChild(object, [&](void* child) { Shift(child, keep, d, depth + 1); });
 }
 
-// The sighting node's offset from the first-person root, in the root's
-// own frame (x right, y forward, z up). False without the node.
-bool SightOffset(void* root, float out[3]) {
-    void* sight = g_objectByName(root, &g_sightNode->ptr, true);
-    if (!sight) return false;
-    const float* rw = &At<float>(root, kWorldTranslate);
-    const float* sw = &At<float>(sight, kWorldTranslate);
-    const float* r = &At<float>(root, kWorldRotate);
-    const float d[3] = {sw[0] - rw[0], sw[1] - rw[1], sw[2] - rw[2]};
-    for (int c = 0; c < 3; ++c) out[c] = r[c] * d[0] + r[3 + c] * d[1] + r[6 + c] * d[2];
-    return true;
-}
-
-// Measures the sighting node against the first-person root, once a second,
-// for the alignment still to build; nothing is moved.
-// See docs/commentary/tes_runtime_guns.md#sight-alignment
-void MeasureSights(void* player) {
-    if (!LogDue()) return;
+// FNV's iron-sight alignment: while aiming (not reloading) the first-person
+// model is drawn from the gun's sighting node instead of Camera1st. Here the
+// placed model moves by Camera1st - sight instead; Camera1st stays, so a frame
+// the engine did not re-place moves nothing. VR aims with the controller.
+// See: docs/commentary/tes_runtime_guns.md#sight-alignment
+void AlignSights(void* player) {
+    if (!player || !g_zoom.target || g_zoom.reloading || IsVr()) return;
     void* root = VCall<void* (*)(void*, bool)>(player, kVtGet3DFirstPerson)(player, true);
-    if (!root) return;
-    const float* local = &At<float>(root, kLocalTranslate);
-    float off[3];
-    const bool found = SightOffset(root, off);
-    Log("zoom: blend %.2f root '%s' under '%s' local (%.2f %.2f %.2f) sight %s(%.2f %.2f %.2f)",
-        g_zoom.blend, NameOf(root), NameOf(At<void*>(root, kNodeParent)),
-        local[0], local[1], local[2],
-        found ? "" : "missing ", found ? off[0] : 0.0f, found ? off[1] : 0.0f, found ? off[2] : 0.0f);
+    if (!root || NodeHidden(root)) return;
+    void* sight = g_objectByName(root, &g_sightNode->ptr, true);
+    void* eye = g_objectByName(root, &g_cameraNode->ptr, true);
+    if (!sight || !eye) return;
+    const float* s = &At<float>(sight, kWorldTranslate);
+    const float* e = &At<float>(eye, kWorldTranslate);
+    const float d[3] = {e[0] - s[0], e[1] - s[1], e[2] - s[2]};
+    Shift(root, eye, d, 0);
 }
 
-// PlayerCamera::Update, then the zoom's FOV again: a camera mod that sets its
-// own FOV inside the update (FirstPersonFOV) would undo the zoom every frame.
+// PlayerCamera::Update, then the gun hand follow's frame (gun_pitch.h), the
+// sight alignment and the zoom's FOV again: a camera mod that sets its own FOV inside the update
+// (FirstPersonFOV) would undo the zoom every frame.
 // See: docs/commentary/tes_runtime_guns.md#zoom-camera-mods
 void CameraUpdateHook(void* camera) {
     g_camera.update(camera);
+    GunPitchTick(g_player ? *g_player : nullptr);
+    AlignSights(g_player ? *g_player : nullptr);
     if (g_zoom.ticking && g_camera.world > 0.0f) ApplyFov(g_camera.world, g_camera.first);
 }
 
@@ -145,7 +128,7 @@ void Stop(void* player) {
     if (player) SetActorGraphFloat(player, "fGunZoom", 0.0f);
     g_zoom.blend = 0.0f;
     g_zoom.ticking = false;
-    g_zoom.last.QuadPart = 0;
+    g_zoom.last = 0;
     Log("zoom: stop (key %s)", g_zoom.target ? "held" : "released");
 }
 
@@ -165,7 +148,7 @@ bool ZoomAimed() {
 void ZoomTick() {
     void* player = g_player ? *g_player : nullptr;
     const float sightFov = PlayerGunSightFov();
-    const float step = Elapsed() / kZoomSeconds;
+    const float step = SecondsSince(&g_zoom.last, kMaxFrameSeconds) / kZoomSeconds;
     if (sightFov <= 0.0f && g_zoom.target) {
         if (LogDue()) Log("zoom: no gun read this frame, holding blend %.2f", g_zoom.blend);
         return;
@@ -188,7 +171,6 @@ void ZoomTick() {
         const float scale = 1.0f + (sightFov / kFnvDefaultFov - 1.0f) * g_zoom.blend;
         ApplyFov(g_camera.savedWorld * scale, g_camera.savedFirst * scale);
         GunScopeShow(player, g_zoom.target && g_zoom.blend >= 1.0f ? PlayerGun() : nullptr);
-        MeasureSights(player);
     }
 }
 
@@ -206,6 +188,7 @@ bool InstallZoom() {
         return false;
     }
     g_sightNode.reset(new FixedString("##SightingNode"));
+    g_cameraNode.reset(new FixedString("Camera1st [Cam1]"));
     g_camera.update = reinterpret_cast<CameraUpdateFn>(Resolve("PlayerCamera::Update", ids::kPlayerCameraUpdate, nullptr));
     if (!g_camera.update || PatchAllCalls(reinterpret_cast<std::uintptr_t>(g_camera.update),
                                           reinterpret_cast<void*>(&CameraUpdateHook), "PlayerCamera::Update") <= 0) {
@@ -224,6 +207,10 @@ void ZoomSet(bool zoomed) {
     g_camera.savedFirst = At<float>(cam, kCameraFirstFov);
     g_zoom.ticking = true;
     Log("zoom: start (sight fov %.0f)", PlayerGunSightFov());
+}
+
+void ZoomNoteReloading(bool reloading) {
+    g_zoom.reloading = reloading;
 }
 
 void ZoomNoteFiring(bool firing) {

@@ -112,3 +112,13 @@ def test_karma_reads_and_writes_the_global_or_the_rank(converter):
     assert 'k = TES4Karma.GetValue()' in out
     assert 'TES4_Attributes.ModifyCustomSkill(Self, TES4KarmaRank, (-15) / 20.0)' in out
     assert 'k = (TES4_Attributes.ReadCustomSkill(who, TES4KarmaRank) * 20.0 - 1000.0)' in out
+
+
+def test_a_bool_against_another_number_is_read_as_a_number(converter):
+    """`GetLocked == 2` (locked out) must not become `IsLocked() == True`; 0 and 1 keep the Bool forms.
+
+    See: docs/commentary/script_convert.md#a-bool-against-another-number
+    """
+    assert _lines(converter, 'if MyTerm.GetLocked == 2\nendif').startswith('If (MyTerm.IsLocked() as Int) == 2')
+    assert _lines(converter, 'if MyTerm.GetLocked == 1\nendif').startswith('If MyTerm.IsLocked()')
+    assert _lines(converter, 'if MyTerm.GetLocked == 0\nendif').startswith('If !(MyTerm.IsLocked())')

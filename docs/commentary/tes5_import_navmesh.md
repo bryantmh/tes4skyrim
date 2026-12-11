@@ -244,6 +244,20 @@ with the source link type, to the target's output FormID
 before any is converted). `build_edge_links` only fills border edges that
 carry no link, so it adds to them and never duplicates one.
 
+<a id="fallout-triangle-flags"></a>**FO3/FNV triangle flags are authored too**
+(`navm_falloutnv.AUTHORED_FLAGS`). The NVTR flag word is the same enum in
+both games (xEdit `wbNavmeshTriangleFlags`): bit 4 No Large Creatures, 5
+Overlapping, 6 Preferred, 9 Water. They were written 0. Fallout3.esm census
+(1,804,673 triangles): bit 4 on 1,846, bit 6 on 23,984, bit 9 on 26,375. Both
+engines keep an actor wider than `fPathingLargeActorRadius` (80.0 in
+Fallout3.exe and Skyrim alike) off bit-4 triangles (FNV navmeshsearch.cpp:640;
+Skyrim 1.6.1170 0x11ea07f sets search mask 0x10, tests at 0x4e5db1 /
+0x4e7b68 / 0x11ed19c). Without the bit, Liberty Prime (radius 163.8) took the
+underpass below the Key Bridge on his way to MQ11's gate 1: navmesh 00054C36
+flags 6 triangles there, the ceiling is lower than he is, and he stood sunk up
+to 135 units into the floor on an engine MovementBlocked package with 2-node
+partial paths (fo3 m11_65, m11_66, f1, g3).
+
 <a id="every-mesh-in-a-cell"></a>**The seam pass keys every exterior mesh, not
 every cell** (`edge_links._exterior_views`, `_stitch_seams`). It used to index
 meshes by `(worldspace, grid)`, so a cell holding several kept only the last
@@ -2349,7 +2363,7 @@ asset** so downloaders don't regenerate them. Not committed (git keeps every
 version of a churning binary forever) and not Git LFS (free tier is 1 GB
 bandwidth per *month* — about three clones).
 
-Commands are in [CLAUDE.md](../../CLAUDE.md#shared-navmesh-cache).
+Commands are in the [navmesh skill](../../.claude/skills/navmesh/SKILL.md#shared-navmesh-cache).
 
 ### <a id="geom-payload-version"></a>The `geom-vN` literal versions the PAYLOAD, not the inputs
 

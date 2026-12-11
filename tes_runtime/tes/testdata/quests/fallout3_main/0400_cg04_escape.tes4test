@@ -65,6 +65,9 @@ activate 000B5719
 wait 60
 pick fail
 wait 60
+# A player leaves the locked screen; left open it holds the game under the next case.
+close FalloutTerminalMenu
+wait 30
 end
 
 # The vault-door control pod (CG04ControlPanelVault01REF 0002987D) sets 140 when the player uses it; its GameMode
@@ -82,7 +85,11 @@ end
 # 144: Amata's farewell force-greet at the gear door; then the player walks out through the Vault's exit door
 # (Vault101ExitDoor, to the cave), and leaving the Vault101 cell sets 200 (MQ01 starts).
 case cg04_leave_vault
+# Amata's farewell (CG04AmataSayGoodbye) reaches the player and its choices hold the talk; the player answers
+# her ("... couldn't risk helping you." -> "Goodbye, Amata.") before using the door.
 wait 300
+ask I'm sorry, Amata, but I couldn't risk helping you. They would have killed me.
+ask Goodbye, Amata.
 bye if open
 player.moveto Vault101CaveDoorInterior
 wait 60

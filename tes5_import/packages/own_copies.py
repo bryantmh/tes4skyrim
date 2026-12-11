@@ -79,16 +79,26 @@ def load_time_form(rec: dict) -> dict:
     return held
 
 
-def rewrite_copy(data: bytes) -> bytes:
-    """`data`'s subrecords with the EditorID suffixed and Once Per Day cleared."""
+def rewrite_subrecords(data: bytes, edits: dict) -> bytes:
+    """`data`'s subrecords, each body passed through `edits[signature]` when one is given."""
     out, pos = b'', 0
     while pos < len(data):
         sig, size = struct.unpack_from('<4sH', data, pos)
         body = data[pos + 6:pos + 6 + size]
-        if sig == b'EDID':
-            body = body.rstrip(b'\0') + _SUFFIX.encode('ascii') + b'\0'
-        elif sig == b'PKDT':
-            body = struct.pack('<I', struct.unpack_from('<I', body)[0] & ~T5_ONCE_PER_DAY) + body[4:]
+        if sig in edits:
+            body = edits[sig](body)
         out += struct.pack('<4sH', sig, len(body)) + body
         pos += 6 + size
     return out
+
+
+def suffixed(suffix: str):
+    """An EDID edit for `rewrite_subrecords`: the EditorID with `suffix` appended."""
+    return lambda body: body.rstrip(b'\0') + suffix.encode('ascii') + b'\0'
+
+
+def rewrite_copy(data: bytes) -> bytes:
+    """`data`'s subrecords with the EditorID suffixed and Once Per Day cleared."""
+    return rewrite_subrecords(data, {
+        b'EDID': suffixed(_SUFFIX),
+        b'PKDT': lambda body: struct.pack('<I', struct.unpack_from('<I', body)[0] & ~T5_ONCE_PER_DAY) + body[4:]})

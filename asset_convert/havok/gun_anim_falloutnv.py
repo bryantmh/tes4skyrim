@@ -361,6 +361,27 @@ def _key_times(clip, names) -> dict:
     return out
 
 
+#: FNV's blend text keys count frames at this rate (Animation::BlendOut divides by 30).
+BLEND_KEY_FPS = 30.0
+
+
+def _blend_times(clip) -> dict:
+    """FNV's crossfade seconds into (`in`) and out of (`out`) a clip, from its `Blend`, `BlendIn` and `BlendOut`
+    text keys; None where it keys neither (FNV then takes fAnimationDefaultBlend).
+
+    See: docs/commentary/asset_convert_falloutnv.md#authored-blends
+    """
+    frames = {}
+    for _t, s in clip.text_keys:
+        key, _, value = s.partition(':')
+        key = key.strip().lower()
+        if key in ('blend', 'blendin', 'blendout') and value.strip():
+            frames[key] = max(frames.get(key, 0.0), float(value))
+    seconds = {side: max(frames.get('blend', 0.0), frames.get('blend' + side, 0.0)) / BLEND_KEY_FPS
+               for side in ('in', 'out')}
+    return {side: s or None for side, s in seconds.items()}
+
+
 def _part_tracks(src_clip, stem: str) -> list:
     """The weapon-part nodes a clip animates, the aim's included: a drawn gun's
     parts take the aim pose, never their mesh rest.
@@ -391,6 +412,7 @@ def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
         'tracks': len(clip.tracks), 'sounds': events['sounds'],
         'feet': events['feet'], 'hits': events['hits'],
         'keys': _key_times(src_clip, {'attach', 'detach', 'release', 'fire', 'loop'}),
+        'blend': _blend_times(src_clip),
         'parts': _part_tracks(src_clip, stem),
         'part_event': stem + (FIRST_PERSON_PART_SUFFIX if rig['anchor'] else ''),
         'motion': None if motion is None else {

@@ -307,6 +307,22 @@ half a second apart until the line begins. Fragments and events keep the plain
 Say (they must not block). Oblivion and Nehrim have no SayToDone, so no script
 of theirs changes.
 
+## A Bool against another number
+<a id="a-bool-against-another-number"></a>
+
+**Code:** `_as_number` / `_bool_literal_cmp` in `script_convert/emit/expr.py`
+
+A source function that converts to a Papyrus Bool collapses `X == 1` to `X` and `X == 0` to
+`!X`. Compared with any other number it was emitted as written, and Papyrus then casts the
+NUMBER to Bool: `IsLocked() == 2` is `IsLocked() == True`. Fallout's `GetLocked` returns 0
+open, 1 locked, 2 locked out or needing a key (`Script_GetLockedConditionFunction`, FNV
+tesconditionfunctions.cpp:4676), and CG04Script's `CG04OverseersTerminalREF.getLocked == 2`
+shows the "You are now locked out of the terminal" tutorial (CGTutorial 110). Once terminal
+locks became real it fired the moment CG04 began, and the box sat over Amata's wake-up talk
+(fo3 full2). Such a comparison now reads the Bool as its number, `(X as Int) == 2`.
+`GetLocked` itself still answers only 0 or 1: a locked-out terminal's 2 is not reported yet.
+Sites comparing `GetLocked` with 2: FO3 1, FNV 5, Oblivion 0.
+
 ## Comparing an inert operand
 <a id="comparing-an-inert-operand"></a>
 
@@ -1885,6 +1901,27 @@ interrupts 0 as vanilla's quest-handed MGRArniel04UseWeaponPackage writes them.
 `TES4Polyfill.UseWeapon` fills the three aliases, equips the weapon when the
 actor carries it, and re-evaluates the actor; the package's OnEnd fragment
 (`TES4_ForceGreetDone`) empties the shooter's alias.
+
+<a id="useweapon-in-combat"></a>**In combat.** `Actor_InitiateUseWeaponPackage` ends
+`package->CopyAllFlags(Actor_GetCurrentEditorPackage())`: the scripted package takes every
+flag of the package the actor is on, Continue During Combat among them. So a shooter whose
+base actor lists a [Continue During Combat](tes5_import_package.md#continue-during-combat)
+package gets a combat copy of each of its slots' packages (Interrupt Override = Combat,
+EditorID + `Combat`) in a combat override list on the shooter alias
+(`use_weapon_command._continuing_shooters`). The static rule is "lists any flagged
+package", where Fallout reads the package current at the call. Without it Prime, in combat
+on his Travel's combat copy, never fired at `MQ11vertibirdPartyBus05REF` (an Obstacle-flagged
+landed vertibird across the road after gate 3, ordered by `MQ11PartyBus05PrimeDestroyTrig`)
+and stood on an engine MovementBlocked package with a partial path (fo3 g2).
+
+<a id="useweapon-dead-target"></a>**A dead target.** Fallout's `HighProcess::ProcessUseWeapon`
+(@fnv highprocess.cpp:27589) fires its rounds at the target reference with no test of its
+life, then ends. Skyrim's UseWeapon never fires at a dead actor and so never ends: Colvin's
+`UseWeapon WeapLaserRifle MQ01ColvinRef MQ01AmbushMutantREF 1 0 0 1`, issued as he killed
+that mutant in ordinary combat, held him on the pool package for good, so
+`MQ01ColvinAdvanceFromCheckpoint` never ran and MQ01 stopped at 74 (fo3 full5). Each pool
+package therefore carries `GetDead == 0` run on its target alias; with the target dead the
+actor falls back to its own packages, and the slot is reused by the shooter's next call.
 
 ## A copy of the player is not the player (2026-11-28)
 <a id="a-copy-of-the-player-is-not-the-player"></a>

@@ -11,9 +11,56 @@ description: >-
 
 # Navmesh
 
-The hard rules are in CLAUDE.md ("Navmesh changes"): protected cells, pinned
-cells, being mindful of whole-plugin rebuilds (one when needed, never several
-in a row). This is the how-to.
+The hard rules come first, then the how-to.
+
+## Hard rules
+
+- 🛑 **Protected cells never change without explicit consent:** Oblivion
+  `ImperialDungeon*`, Nehrim `SchattenrufMine*` (Morrowind has none). Check them
+  on every change (`tools/navmesh/navmesh_ab.py build` + `protected`); any
+  differs → stop and ask.
+- 🛑 **Pinned cells are a separate by-name check, not protected cells.** Your own
+  pins must be clean (no overlaps, holes, slivers), proven by the walk, and
+  shipped via `tools.cellview.bake.mesh_to_esm`, never a reimport.
+- **Be mindful of whole-plugin navmesh rebuilds:** one when the work needs it,
+  never several in a row. The one build is cellview's (`world.cell_entries`).
+- A regression gets the smallest fix in the step that regressed. Navmesh logic
+  is C++ only (`native/src/navgrow/`), in the per-cell build cellview runs;
+  changes touch only the cells that need them and keep speed.
+- Every comparison reports every health trait (topology, width, connectivity,
+  coverage, height, slope, doors, `engine_check`), per plugin, interiors and
+  exteriors apart, with protected and pinned cells by name.
+- Look first (`render.py --collision`, cellview, a screenshot); a walk stall goes
+  through `pathfind_calibrate.py` first.
+
+## <a id="shared-navmesh-cache"></a>The shared navmesh cache
+
+Navmesh generation is the slowest import stage; per-cell results are cached and
+published as a GitHub Release asset.
+
+```bash
+python tools/navmesh/navmesh_cache.py verify  --plugin Oblivion.esm   # publishable?
+python tools/navmesh/navmesh_cache.py install --plugin Oblivion.esm   # get the cache
+python tools/navmesh/navmesh_cache_hook.py --install                  # gate pushes
+python tools/navmesh/navmesh_cache_hook.py --run                      # publish manually
+```
+
+- **Never ship `collision_cache.bin`**: it holds Bethesda's Havok triangles keyed
+  by asset path. Only our own `navmesh_geom_cache` pickles go in.
+- Never put mtime, absolute paths or worker counts in a cache key; they're
+  machine-local, so every downloader misses.
+- **The cache tag is a SHA-1 over the bytes of every `tes5_import/navmesh/*.py`**
+  (`navmesh/pool.py:navmesh_geom_cache`). Any edit to a top-level navmesh file,
+  whitespace included, invalidates everyone's cache: republish when you touch it.
+  The experimental `lattice/` package feeds only its own local
+  `navmesh_geom_cache_lattice/` and never gates a push.
+- `NAVMESH_PATHS`/`NAVMESH_FUNCS` in `navmesh_cache_hook.py` gate the push; a
+  function added directly below a gated one reads as a navmesh change (git's
+  `-U0` hunk header names the function above an insertion). Check with
+  `navmesh_cache_hook.py --check`.
+
+Rationale and contracts:
+[tes5_import_navmesh.md](../../../docs/commentary/tes5_import_navmesh.md#the-shared-navmesh-cache--design-rationale).
 
 ## A navmesh problem in a cell: show the user
 

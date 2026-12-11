@@ -1364,8 +1364,9 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     place_npc_markers(by_type, writer, st.num_tes4_masters)
     write_idle_table(st.output_path)
     lists = _prescan_forced_lists(ctx, writer) if any(by_type.get(sig) for sig in _PACKAGE_READERS) else ({}, False)
-    print(f"  Packages that continue during combat: "
-          f"{load_continue_in_combat(writer, masters_then_own(by_type, getattr(ctx, 'master_export', None), 'PACK'))}")
+    print(f"  Packages that continue during combat: " + str(load_continue_in_combat(
+        writer, masters_then_own(by_type, getattr(ctx, 'master_export', None), 'PACK'),
+        frozenset(get_formid(r, 'FormID') for r in by_type.get('PACK', [])), getattr(ctx, 'master_index', None))))
     plan_spawned_shells(by_type, writer)
     _scpt_master_export = _prescan_script_plans(by_type, ctx, st.xref,
                                                 st.fid_to_edid, export_dir,

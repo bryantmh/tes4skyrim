@@ -22,6 +22,9 @@ _VERTEX_SIZE = 12
 #: Bytes per NVTR triangle: 3 u16 verts, 3 s16 edges, u16 flags, u16 cover.
 _TRIANGLE_SIZE = 16
 
+#: NVTR flags carried as authored: No Large Creatures 0x10, Overlapping 0x20, Preferred 0x40, Water 0x200.
+AUTHORED_FLAGS = 0x0270
+
 #: Bytes per NVDP door link: REFR FormID, u16 triangle, 2 unused.
 _DOOR_LINK_SIZE = 8
 
@@ -36,22 +39,24 @@ def parse_vertices(raw: bytes) -> list:
 
 
 def parse_triangles(raw: bytes) -> tuple:
-    """NVTR -> ([(v0, v1, v2)], [(e01, e12, e20)], [(triangle, edge slot, NVEX index)]).
+    """NVTR -> ([(v0, v1, v2)], [(e01, e12, e20)], [(triangle, edge slot, NVEX index)], [authored flags]).
 
     FO3/FNV author the edge adjacency, so it is never recomputed. An edge whose
     triangle flag bit is set holds an index into the NVEX edge links, not a
     neighbour: it is returned as a link and left open here. An edge naming no
-    real triangle becomes -1 (43 in FalloutNV.esm).
+    real triangle becomes -1.
 
     See: docs/commentary/tes4_export_falloutnv.md#navmesh-authored-not-generated
     See: docs/commentary/tes5_import_navmesh.md#fallout-edge-links
+    See: docs/commentary/tes5_import_navmesh.md#fallout-triangle-flags
     """
     count = len(raw) // _TRIANGLE_SIZE
-    tris, adj, links = [], [], []
+    tris, adj, links, kept = [], [], [], []
     for i in range(count):
         v0, v1, v2, e01, e12, e20, flags = struct.unpack_from(
             '<3H3hH', raw, i * _TRIANGLE_SIZE)
         tris.append((v0, v1, v2))
+        kept.append(flags & AUTHORED_FLAGS)
         edges = []
         for slot, e in enumerate((e01, e12, e20)):
             if flags & (1 << slot):
@@ -59,7 +64,7 @@ def parse_triangles(raw: bytes) -> tuple:
                 e = -1
             edges.append(e if 0 <= e < count else -1)
         adj.append(tuple(edges))
-    return tris, adj, links
+    return tris, adj, links, kept
 
 
 def parse_edge_links(raw: bytes) -> list:
@@ -118,7 +123,7 @@ def convert_NAVM(rec: dict, writer=None, cell_rec: dict = None,
     maps each source navmesh to its output FormID, for the authored edge links.
     """
     verts = parse_vertices(get_hex_bytes(rec, 'NVVX'))
-    tris, adj, links = parse_triangles(get_hex_bytes(rec, 'NVTR'))
+    tris, adj, links, tri_flags = parse_triangles(get_hex_bytes(rec, 'NVTR'))
     if not verts or not tris:
         return None, None
 
@@ -133,7 +138,7 @@ def convert_NAVM(rec: dict, writer=None, cell_rec: dict = None,
             'NAVM', (cell_fid, get_formid(rec, 'FormID')))
 
     door_tris = parse_door_links(get_hex_bytes(rec, 'NVDP'))
-    nvnm = pack_nvnm(verts, tris, adj, [0] * len(tris),
+    nvnm = pack_nvnm(verts, tris, adj, tri_flags,
                      wrld_fid, cell_fid, grid_x, grid_y, is_exterior,
                      door_tris=door_tris, navm_fid=navm_fid)
     nvnm, reached = _with_authored_links(nvnm, navm_fid, links,

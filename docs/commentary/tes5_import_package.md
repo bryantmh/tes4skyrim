@@ -1559,9 +1559,45 @@ quest alias): in combat the engine runs the first listed package whose condition
 ECOR lists, mostly hold-position packages (Civil War defenders hold their markers and fight), some travel ones
 (`C00TrainerGetBackToTrainingSpotPackage`, `dunFrostmereCrypt_EisaFleesIgnoreCombat`).
 
-So a carrier of flagged packages gets an ECOR whose FormList holds exactly those packages, in its own package
-order: a quest alias for its ALPC packages (key: quest FormID, alias reference), an actor for its own PKID list
-(key: the actor's FormID). FO3: 366 of 3,266 packages carry the bit; FNV: 399 of 4,163.
+So a carrier of flagged packages gets an ECOR whose FormList stands for exactly those packages, in its own
+package order: a quest alias for its ALPC packages (key: quest FormID, alias reference), an actor for its own
+PKID list (key: the actor's FormID). FO3: 366 of 3,266 packages carry the bit; FNV: 399 of 4,163.
+
+<a id="combat-copies"></a>**A list member is a COPY of the flagged package with PKDT Interrupt Override =
+Combat** (byte 5 = 4; EditorID + `Combat`, FormID from `CONTINUE_IN_COMBAT_PACK` keyed on the source FormID,
+and on `(source FormID, 'OwnList')` for an own-list copy). Census, Skyrim.esm: 186 of 193 ECOR members are
+(type 18, override 4); none of the 5,640 other packages is. Listing the flagged packages themselves (override
+0) left Prime standing at MQ11's gate 2 in combat with a `CombatPathingRequestGeneric<...FindCover>` request
+failing in 293 of 300 samples; writing 4 to the live package's override byte (TESPackage +0x25) and `evp`
+marched him 5,000 units through the fight at once (fo3 f4). Override 4 on the ORIGINAL packages is not the
+answer either: the actor then never picks them out of combat (Prime ran engine package type 32 and never left
+the march start), so the original stays as authored and the copy fights. FO3: +556 PACK (366 flagged and their
+own-list copies), 387 lists re-pointed, no FormID moved. Confirmed fo3 g1: through gate 2 in combat on
+`MQ11PrimeToGatePKG03Combat`. A plugin's master-owned flagged package takes the master's copy by EditorID.
+The earlier reading, "a Travel in an override list preempts combat" (CK wiki), was wrong for this case.
+
+## <a id="fallout-travel-walks-to-the-point"></a>FO3/FNV Travel walks to the point, whatever its radius
+
+**Code:** `tes5_import/packages/types_falloutnv.travel_goal`, `converter._pick_travel`
+
+Fallout's Travel paths to the goal location itself. `HighProcess::ProcessTravel` (@fnv 0x008e5e90) tests
+arrival (`IsActorWithinPackageRadius`) only while `Actor::IsPathingComplete`, and asks for a path only when
+that test fails; the path is built to the goal point, the request's radius only accepts an end edge when the
+goal is off the mesh (`PathBuilder::CheckClosestEdgeToGoal` @fnv 0x006cb6a0, pathbuilder.cpp:561), and
+`DetailedActorPathHandler::fGoalRadiusSqr` is written and saved but never read. Skyrim's Travel ends the moment
+the actor is inside the location's radius. Liberty Prime's `MQ11PrimeToGatePKG03` (marker 00060A3E, radius
+256) so stopped 250.8 from the marker, about one unit short of touching `MQ11LDTrigGate03`, the trigger that
+drops the gate-3 force field; the marker lies inside that box (fo3 m11_55, m11_60, g1; entered 1 run in 3).
+
+So a Fallout Travel's place is written with radius 0, where Skyrim takes its default marker radius
+(`fAIMarkerDestinationRadius`, CK wiki "Package Templates"), as Fallout's own radius-0 Travel does
+(`TESPackage::GetPackageRadiusActorToLocation` @fnv 0x00678670: 10 or 20). FO3: 224 of 907 Travel packages
+carry a radius. Confirmed fo3 g2 (A/B on a scratch plugin: Prime walked through gate 3).
+
+Known divergence left: an actor that is ALREADY inside the authored radius when the package starts stays put
+in Fallout and now walks to the point. A procedure-tree gate cannot express it: a running procedure whose
+condition turns false becomes invalid (CK wiki), so a "farther than the radius" gate would stop the walk at
+the radius edge again.
 
 ## <a id="fallout-dialogue-packages"></a>FO3/FNV Dialogue packages become a ForceGreet
 

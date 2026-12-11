@@ -41,6 +41,18 @@ constexpr std::size_t kNodeChildren = 0x118;
 constexpr std::size_t kNodeChildCount = 0x122;
 constexpr std::size_t kWorldTranslate = 0xa0;
 
+// Calls `visit` on each child of `object` when it is a node (SE/AE layout).
+template <class Visit>
+void ForEachChild(void* object, Visit visit) {
+    using AsNodeFn = void* (*)(void*);
+    void* node = object ? VCall<AsNodeFn>(object, kVtAsNode)(object) : nullptr;
+    void** children = node ? At<void**>(node, kNodeChildren) : nullptr;
+    const std::uint16_t count = node ? At<std::uint16_t>(node, kNodeChildCount) : 0;
+    for (std::uint16_t i = 0; children && i < count; ++i) {
+        if (children[i]) visit(children[i]);
+    }
+}
+
 using FixedStringCtorFn = void* (*)(void* self, const char* text);
 using FixedStringDtorFn = void (*)(void* self);
 using GetFormFromFileFn = void* (*)(void* vm, std::uint32_t stack, void* tag,
@@ -97,6 +109,10 @@ void StopSoundInstance(std::int32_t instance);
 
 // A ref's world translate as three floats (false when it has no 3D).
 bool RefPosition(void* ref, float* out);
+
+// Seconds since `*last` (a QueryPerformanceCounter tick, 0 = never), at most
+// `cap`; `*last` becomes now. 0 on the first call.
+float SecondsSince(long long* last, float cap);
 
 // A NiAVObject's hidden bit (flags at +0xf4 on SE/AE, +0x10c on VR's larger NiAVObject).
 bool NodeHidden(void* node);

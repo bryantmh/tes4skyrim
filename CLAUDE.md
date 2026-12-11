@@ -1,573 +1,374 @@
 # TES4-to-TES5 Conversion Project — AI Context
 
-Convert TES4 (Oblivion) master/plugin files to TES5 (Skyrim) format.
+Convert old Bethesda master/plugin files to TES5 (Skyrim) format. Commands,
+caching, skipped record types, export text format, directory layout:
+[docs/reference/pipeline.md](docs/reference/pipeline.md).
 
-See [docs/reference/pipeline.md](docs/reference/pipeline.md) for all commands,
-caching, skipped record types, the export text format, and the directory layout.
-
----
+🛑 **NOTHING here is optional.** If you are justifying breaking a rule, or think it
+doesn't apply to you, STOP.
 
 ## Safety rules
 
-These protect things that are hard or impossible to get back.
-
-- 🛑 <a id="safe-run"></a>**Every shell command runs inside
-  `python tools/validate/safe_run.py`**, which gates the `.py` files it wrote.
-  The hook wraps a Bash command for you; PowerShell must name it
-  (`safe_run.py <program> [args...]`).
-- 🛑 **Unlink every junction before removing a worktree.** Linking live
-  `export/`/`output/` into a worktree is fine; `git worktree remove --force` and
-  `rmtree` both follow junctions and delete the real tree, and both dirs are
-  gitignored so nothing restores them. Order: `os.rmdir()` each link, verify each
-  target still has its files, then remove. `is_junction()` misses them — track
-  links as you create them.
-- **Never overwrite an artifact to set up an A/B or comparison.** Work on
-  scratchpad copies and point the tool at them — regenerating wastes the user's
-  time and destroys the baseline. Copy the whole `.esm`, not hashes.
-- <a id="formid-drift"></a>**Avoid FormID drift**
-  Moving existing ids break the user's saves.
-  - `key` must be **authored** data (source FormID, EditorID, TES4 model path),
-    never a value we compute.
-  - Changing the hash input, region, or `FORMID_SCHEME_VERSION` renumbers
-    everything.
-  Guarded by `tests/test_formid_determinism.py`; details:
-  [performance.md](docs/commentary/performance.md#formid-determinism--the-save-game-contract-rewritten-2026-08-17).
-- **Git: the user commits after in-game testing.** Never `git commit`, `git push`,
-  `git stash`/`stash pop`, `git add`, or `git rm` (use plain `rm`). Never
-  `git reset` — it destroys the user's own staging.
-  <a id="staging-is-single-use"></a>If the user authorizes staging, it covers that
-  one action only, not your next edit or turn. Stage hunks via
-  `git apply --cached`, never whole files (they carry the user's own work), and
-  never `git add -A` / `-u` / `.`. If unsure whether authorization still applies,
-  it does not.
-  `git mv` is fine. When staging: read each diff then and stage only your own
-  hunks (other sessions share the tree); say first if your work and theirs depend
-  on each other; never re-split the user's named set by author. A stage request
-  means confirmed in-game, so its test and doc go in the same stage. Never
-  mention staged files.
-- **Stay out of the live, heavily modded SSE install** except for its sanctioned
-  use. It is full of other mods' assets, so it tells you nothing about this
-  converter. Never inspect it to check whether your changes were deployed —
-  trust the user's deployment statements.
-
-  | Path | Use it for | Not for |
-  |---|---|---|
-  | `...\content\app_489830\depot_489833\` (unpacked exes) | exe decompilation | assets, deployment checks |
-  | Oblivion / Nehrim LE install | BSA files and NIFs | anything Skyrim-side |
-  | The modded SSE install | Papyrus logs, reading `Skyrim.esm`, and the vanilla `.psc` sources in `Data\Source\Scripts` | everything else, especially verifying deployment |
+- 🛑 **Every shell command runs inside `python tools/validate/safe_run.py`.** The
+  hook wraps Bash; PowerShell must name it (`safe_run.py <program> [args...]`).
+- 🛑 **Unlink every junction before removing a worktree.** `git worktree remove
+  --force` and `rmtree` follow junctions and delete the real (gitignored, unrecoverable)
+  `export/`/`output/`. Track links as you create them (`is_junction()` misses
+  them); `os.rmdir()` each, verify each target still has its files, then remove.
+- **Never overwrite an artifact to set up an A/B.** Point the tool at scratchpad
+  copies (the whole `.esm`, not hashes).
+- <a id="formid-drift"></a>**Avoid FormID drift** — moved ids break users' saves.
+  `key` must be **authored** data (source FormID, EditorID, TES4 model path), never
+  computed. Changing the hash input, region or `FORMID_SCHEME_VERSION` renumbers
+  everything. Guarded by `tests/test_formid_determinism.py`;
+  [details](docs/commentary/performance.md#formid-determinism--the-save-game-contract-rewritten-2026-08-17).
+- **Git: the user commits after in-game testing.** Never `git commit`, `push`,
+  `stash`/`stash pop`, `add`, `rm` (use plain `rm`) or `reset`. `git mv` is fine.
+  Staging authorization covers that one action only; if unsure, it doesn't apply.
+  When staging: `git apply --cached` hunks, never whole files or `add -A/-u/.`;
+  read each diff and stage only your own hunks (other sessions share the tree);
+  say first if your work and theirs depend on each other; never re-split the
+  user's named set by author. A stage request means confirmed in game, so its
+  test and doc go in the same stage. Never mention staged files.
+- **Stay out of the live, heavily modded SSE install** (other mods' assets tell
+  you nothing; trust the user's deployment statements). Allowed: the unpacked exes
+  under `...\content\app_489830\depot_489833\` for decompilation only; the
+  Oblivion/Nehrim install for BSAs and NIFs; the SSE install for Papyrus logs,
+  reading `Skyrim.esm`, and vanilla `.psc` in `Data\Source\Scripts`. Never to
+  check deployment.
 
 ## Working with the user
 
-- 🛑 **NOTHING in CLAUDE.md is optional**. If you are trying to justify breaking a rule written here or think it doesn't apply to you. STOP. There is NO jusitfiable reason for breaking ANY of these rules.
 - **After a compaction or resume, `.claude/hooks/worklog_gate.py` blocks every
-  tool until the whole run worklog that session was using has been Read** (it tracks the lines covered):
-  [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) for Morrowind-format runs,
-  [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) for TES4 runs,
-  [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) for Fallout runs. A session that never read or
-  edited a worklog is not locked. Update a quest's entry in place. **Past 800
-  lines, compact it before adding more** (the hook refuses an edit that grows it
-  past that), yourself, never with subagents: one ledger line per run, ~10 lines per
-  quest entry (status, proven cause, fix, failed attempts); move superseded detail
-  to the next `docs/audits/<worklog>_archive_<n>.md`, never delete it.
-- Spawn subagents only when it clearly saves cost: focused or repetitive work a
-  smaller model can do from a complete prompt. Rarely more than 3. Haiku for
-  mechanical work (search, reading files, simple bulk edits), Sonnet for anything
-  needing judgment; always medium effort, never inheriting the parent model.
-- **"Diagnose" means report the cause and proposed fix, then wait.** Propose
-  unapproved design changes first; test-harness steps need no approval.
-- **A mechanism the user names is the lead — build it to completion, as they
-  describe it.** Never swap in a cheaper substitute or your own design; cost is
-  never a reason, only correctness. If it truly cannot work, prove it with a
-  measurement and say so. State any reservations up front.
-- **Do the task asked, at the size asked.** Size the work by the request, never by
-  what you don't know: a UI change is a UI change, not an investigation of the
-  subsystem behind it. Do not inflate the given task.
-- No newspeak. For example whitelist and blacklist and not allowlist or blocklist.   We are American. Always spell words correctly, for example "center" and not centre. Use proper grammar. "They" is not a singular pronoun.
-- Every image must actually open for the user: a markdown link
-  with a workspace-relative path to a file INSIDE the repo (copy scratchpad or
-  instance images into `temp/<task>/` first; AppData or absolute paths do not
-  open), or send the file itself. 
-- Other sessions' transcripts are files on disk — you can read them.
-- 🛑 **Proof is required!** It is NEVER optional. Before stating that you have fixed a bug, you MUST be able to prove to the user that that is the case. In most cases with a before/after screenshot ingame.
+  tool until the session's whole worklog is Read:**
+  [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) (Morrowind format),
+  [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) (TES4),
+  [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) (Fallout). Update a
+  quest's entry in place. **Past 800 lines, compact it yourself (never subagents)**
+  before adding more: one ledger line per run, ~10 lines per quest (status, proven
+  cause, fix, failed attempts); superseded detail moves to
+  `docs/audits/<worklog>_archive_<n>.md`, never deleted.
+- **"Diagnose" = report cause and proposed fix, then wait.** Propose unapproved
+  design changes first; test-harness steps need no approval.
+- **A mechanism the user names is the lead:** build it completely, as described.
+  No cheaper substitute or own design; cost is never a reason, only correctness.
+  If it truly can't work, prove it with a measurement. State reservations up front.
+- **Do the task at the size asked**; don't inflate it by what you don't know (a UI
+  change is not an investigation of the subsystem behind it).
+- Language: whitelist/blacklist (no newspeak); American spelling ("center");
+  proper grammar; "they" is not a singular pronoun.
+- Images must open for the user: a workspace-relative markdown link to a file in
+  the repo (copy into `temp/<task>/` first), or send the file.
+- Other sessions' transcripts are files on disk; you can read them.
+- 🛑 **Proof is required.** Before saying a bug is fixed, prove it, usually with
+  before/after in-game screenshots.
 
 ## Approaching a bug
 
-- **All fixes must be generic.** Oblivion and Nehrim are only test files — we
-  never know what plugin this runs on. Never patch for a single record or file.
-  Never scope a fix to one game.
-- **The goal is complete conversion.** Don't strip something out because
-  converting it is complicated, and never fix a crash by deleting data.
+- **Fixes are generic.** Oblivion and Nehrim are only test files; never patch for
+  one record, file or game.
+- **Convert completely.** Never strip something because it's hard; never fix a
+  crash by deleting data.
 - **Never guess a value**; copy it verbatim from source or say it's unavailable.
-- Ask before adding a runtime-DLL requirement to a feature. The exception is a
-  Morrowind or Fallout feature Skyrim has no native support for (Morrowind's
-  dialogue, Fallout's guns); it never covers an Oblivion feature. All of it is
-  LegacyRuntime ([parts](tes_runtime/README.md#for-developers)). Every new
-  runtime file goes in `tes_runtime/legacy/`, never `tes/`, `fallout/` or
-  `morrowind/plugin/`; a file of those three you modify moves to `legacy/` in
-  the same change (with its build lines), so they empty out as work goes on.
+- **Runtime DLL:** ask before making a feature need it, except Morrowind/Fallout
+  features Skyrim lacks (Morrowind dialogue, Fallout guns), never Oblivion ones.
+  All of it is LegacyRuntime ([parts](tes_runtime/README.md#for-developers)): new
+  runtime files go in `tes_runtime/legacy/`; a file in `tes/`, `fallout/` or
+  `morrowind/plugin/` you modify moves there (with its build lines).
 - 🛑 **An engine address added to a runtime ships for every build in the same
   change** (AE 1.6/1.7, SE 1.5.97, VR 1.4.15): map it with
-  `python -m tools.disasm.pre_ae_map --plugin <part> --listed`, check every
-  offset and slot its path reads on SE and VR (`tools.disasm.pre_ae_fields`;
-  player fields and slots go through `PlayerField`/`PlayerSlot`), list it in the part's
-  `pre_ae_ids.txt`, and `--write` the table
-  ([pre-AE tables](docs/reference/address_library_formats.md#pre-ae-tables)).
-  An id no anchor proves goes in `HAND_PROVEN` with its disassembly proof.
-- **Look for the authored indicator.** Everything in the original plugin works for
-  a reason; resorting to a heuristic means the approach is wrong.
-- **Prefer the engine's own mechanism over a Papyrus approximation** (force greet
-  is a package; `SetAlert` is native, not `DrawWeapon()`). The wikis
-  under-document both games, so check for a real equivalent before declaring one
-  absent.
-- <a id="master-blindness"></a>**If the plugin has masters, suspect master-export
+  `python -m tools.disasm.pre_ae_map --plugin <part> --listed`, check every offset
+  and slot its path reads on SE and VR (`tools.disasm.pre_ae_fields`; player
+  fields/slots via `PlayerField`/`PlayerSlot`), list it in the part's
+  `pre_ae_ids.txt`, `--write` the table
+  ([pre-AE tables](docs/reference/address_library_formats.md#pre-ae-tables)). An
+  id no anchor proves goes in `HAND_PROVEN` with its disassembly proof.
+- **Find the authored indicator**; a heuristic means the approach is wrong.
+- **Prefer the engine's mechanism over a Papyrus approximation** (force greet is a
+  package; `SetAlert` is native, not `DrawWeapon()`). Wikis under-document both
+  games; look for a real equivalent before declaring one absent.
+- <a id="master-blindness"></a>**Plugin has masters? Suspect master-export
   blindness first.** Morrowind_ob and the ESPs depend on Oblivion.esm (Nehrim and
-  Oblivion are standalone). The recurring defect: an import phase indexes only
-  `by_type` — the current plugin's export — and never consults
-  `ctx.master_export`, so master-owned packages, items, scripts or refs resolve to
-  nothing and the feature silently dies.
-- **Morrowind has two modes, and both must be tested:** authored masters
-  (Morrowind, Tribunal, Bloodmoon), and Morroblivion (Morrowind_ob.esm plus the
-  Morroblivion-Morrowind compat patch). The full OpenMW source is in `references/`.
-  - **Morrowind.esm is always exported in authored mode, never Morroblivion
-    mode.** An export whose `_HEADER.txt` lists `Morrowind_ob.esm` or the compat
-    patch as masters is wrong — flag it; it is not the user's setup.
-  - Tamriel_Data and TR_Mainland are built in hybrid mode (the configured
-    default; never pass `--morrowind-source` on a user build), whose masters
-    include Tribunal.esm and Bloodmoon.esm and their Hybrid .esp files. Test
-    runs keep the old `morroblivion` mode.
-- **Two failed attempts on one theory means the theory is probably wrong.** Don't
-  re-apply a variant without new evidence. Go back to the sources below, find a
-  different mechanism, and say plainly that the earlier explanation was wrong.
-- **Marginal gains in one place with regressions in another mean the idea is
-  wrong** — it will not reach the goal with more iteration. Drop it and find
-  another one.
-- **While iterating on a repeated in-game failure, write no tests or docs** until
-  the fix is confirmed in game. Tests written against an unconfirmed theory are just a waste of tokens. It's okay to wait and do nothing while waiting for the result.
-- Never blame a mesh bug on LE-vs-SSE mesh format differences
-- 🛑 **Reproduce an in-game bug on the headless test instance, rerun after the
-  fix, and show before/after screenshots as links.** Untested = say so. Load
-  the `test-instances` skill first and use its tools (`questtest --fast` with a
-  `.tes4test`/`.mwtest` case, `shot`). Check out an instance first
-  (`test_instance checkout`) and check it back in when done.
-- Verify the blast radius of your fix and ensure it doesn't cause regressions in another area
+  Oblivion are standalone). An import phase indexes only `by_type` (this plugin's
+  export) and never `ctx.master_export`, so master-owned packages, items, scripts
+  or refs resolve to nothing and the feature silently dies.
+- **Morrowind has two modes; test both:** authored masters (Morrowind, Tribunal,
+  Bloodmoon) and Morroblivion (Morrowind_ob.esm + the compat patch). OpenMW source
+  is in `references/`. Morrowind.esm is always exported in authored mode: flag an
+  export whose `_HEADER.txt` lists `Morrowind_ob.esm` or the compat patch.
+  Tamriel_Data and TR_Mainland user builds use hybrid mode (the default; never pass
+  `--morrowind-source`), masters including Tribunal, Bloodmoon and their Hybrid
+  .esp files. Test runs keep `morroblivion` mode.
+- **Two failed attempts on one theory = the theory is wrong.** No variant without
+  new evidence; find a different mechanism and say the old explanation was wrong.
+- **Gains in one place with regressions in another = the idea is wrong.** Drop it.
+- **Making the case pass is not the goal; behaving like the source game is.**
+  Trading one divergence for another is not a fix.
+- While iterating on a repeated in-game failure, write no tests or docs until the
+  fix is confirmed in game. Waiting idle for a result is fine.
+- Never blame a mesh bug on LE-vs-SSE format differences.
+- 🛑 **Look before you theorize; reproduce on the headless instance.** Load the
+  `test-instances` skill, check out an instance, reproduce (`questtest --fast` with
+  a `.tes4test`/`.mwtest`, `shot`), rerun after the fix, show before/after
+  screenshot links, check it back in. Diagnose from pictures first: keep the game,
+  camera on the subject (`tfc`, side + top), or `--record`. Coordinates, stages and
+  memory reads confirm a shot, never replace it. No theory before the first shot.
+  Untested = say so.
+- **Hold the one blocking question** ("why does X not move in combat"); side
+  findings go in the worklog's Open list, not a fix.
+- **Check the worklog/docs before measuring**; a theory like a ruled-out one needs
+  new evidence.
+- Verify your fix's blast radius for regressions elsewhere.
 - **The user's live game:** probe at once when offered; for steps they must do,
   end the turn and start on their "go". Never freeze it (no cdb sampling, `help`
   or FormID scans, `GetGraphVariable*`, hot-function hooks) or steal focus.
-- 🛑 **Look before you theorize.** An in-game failure is diagnosed from pictures
-  first: keep the game, put the camera on the subject (`tfc`, side + top shots),
-  or `--record` the run. Coordinates, stages and memory reads confirm what a shot
-  shows; they never replace it. No theory before the first shot of the failure.
-- **Hold the one blocking question.** Name the blocker ("why does X not move in
-  combat") and spend effort only on what answers it. A side finding goes into the
-  worklog's Open list, not into an investigation or a fix.
-- **Making the case pass is not the goal; behaving like the source game is.** A
-  change that trades one divergence for another is not a fix.
-- **Check the worklog or docs before measuring.** A theory resembling a ruled-out one
-   needs new evidence before it is tested again.
 
 ## <a id="verifying-your-work"></a>Verifying your work
 
-Work down this list and confirm every finding against a second source. The order
-comes from what actually solved 46 recent bugs
-([diagnosis_sources.md](docs/audits/diagnosis_sources.md)).
+Work down this list; confirm each finding against a second source. Order is what
+solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md)).
 
-1. **The authored data against ours.** Read the source record, script or mesh in
-   `export/`, what we wrote in `output/`, and the code between them. Put a
-   working case beside the broken one and diff them: another creature, mesh or
-   record of the same kind that works, or vanilla's version of the feature. This
-   solved more bugs than any other source.
-2. **The user's logs and words.** Papyrus, crash and runtime logs from their run,
-   and what they saw; their observations cracked as many bugs as disassembly.
-   For "this used to work", read the recent commits' diffs first.
-3. **Code that has already done the work.**
-   - `references/skse64-master`: engine class layouts and addresses.
-   - `references/openmw`: how Morrowind behaves.
-   - `references/xOBSE-master`: what an Oblivion or OBSE function really does.
-   - `references/fnv_decomp`: byte-matching C++ decomp of FalloutNV.exe
-     1.4.0.525. Oblivion's engine lineage, so read it before disassembling
-     either source game (packages, conditions, script functions).
-   - `references/xEdit`: `Core/` has every record type's binary layout, so it's
-     the first stop for a layout lookup.
-   - For meshes: `references/nif*.xml` and the NifSkope source.
-   - For behavior graphs: Haviour, Pandora and `skyrim-behavior-modding-guide.txt`.
-4. **Disassembly, for why an engine does something.** A theory from disassembly
-   is still a theory; confirm it against data before building on it.
-   - **Unpacked Skyrim exes** in
-     `C:\Program Files (x86)\Steam\steamapps\content\app_489830\depot_489833`:
-     `SkyrimSE.<version>.unpacked.exe` (1.5.97, 1.6.659, 1.6.1170, 1.7.104) and
-     `SkyrimVR.exe.unpacked.exe` (1.4.15). All disassemble statically (a retail
-     Steam copy is encrypted); crash logs map across via the Address Library.
-     **Start with 1.6.1170, the build the user plays**; use the others to
-     confirm. See
-     [address_library_formats.md](docs/reference/address_library_formats.md#two-id-generations).
-   - **`Oblivion.exe`** in the Nehrim install, for how the source game really
-     behaved.
-   - <a id="ck-is-a-source"></a>**`CreationKit.exe` (Steam)**: not DRM-packed, and
-     the best source for why a record is rejected. Asserts carry file+line; it
-     keeps 1,114 Bethesda source paths, 17k diagnostic strings, and 433 record
-     editor dialogs the game strips. Tools: `tools/disasm/ck_srcpaths.py`,
-     `ck_strref.py`, `skyrim_disasm.py --exe <ck>`. Runtime behavior still comes
-     from the game exe; the CK can disagree with the game
-     ([ck_vs_game_missing_objects.md](docs/commentary/ck_vs_game_missing_objects.md)).
-     Details: [ck_exe_disassembly.md](docs/commentary/ck_exe_disassembly.md).
-5. **A vanilla census** of the Skyrim.esm dump at `references/Skyrim.esm`, the
-   real Skyrim.esm, and `references/Skyrim Meshes`. It picks the value or pattern
-   to write; it shows what, not why. **Verify binary layout against both the
-   xEdit definition and a real Skyrim.esm dump.**
+1. **Authored data vs ours** (best source): the source record/script/mesh in
+   `export/`, ours in `output/`, the code between. Diff against a working case of
+   the same kind, or vanilla's version of the feature.
+2. **The user's logs and words** (Papyrus, crash, runtime logs; what they saw).
+   For "this used to work", read recent commits' diffs first.
+3. **Code that already did the work** in `references/`: `skse64-master` (class
+   layouts, addresses), `openmw` (Morrowind behavior), `xOBSE-master` (OBSE/Oblivion
+   functions), `fnv_decomp` (byte-matching FalloutNV.exe 1.4.0.525 decomp, Oblivion's
+   lineage; read before disassembling either source game), `xEdit/Core/` (every
+   record layout; first stop), `nif*.xml` + NifSkope (meshes), Haviour, Pandora,
+   `skyrim-behavior-modding-guide.txt` (behavior graphs).
+4. **Disassembly**, for why an engine does something; still a theory until data
+   confirms it. Unpacked Skyrim exes in
+   `C:\Program Files (x86)\Steam\steamapps\content\app_489830\depot_489833`
+   (`SkyrimSE.<ver>.unpacked.exe` 1.5.97/1.6.659/1.6.1170/1.7.104,
+   `SkyrimVR.exe.unpacked.exe` 1.4.15); **start with 1.6.1170** (the user's build),
+   confirm on others; crash logs map via the Address Library
+   ([formats](docs/reference/address_library_formats.md#two-id-generations)).
+   `Oblivion.exe` in the Nehrim install for source behavior. **`CreationKit.exe`**
+   (not DRM-packed) is the best source for why a record is rejected: asserts carry
+   file+line, 1,114 source paths, 17k diagnostic strings, 433 dialogs; tools
+   `tools/disasm/ck_srcpaths.py`, `ck_strref.py`, `skyrim_disasm.py --exe <ck>`.
+   The CK can disagree with the game
+   ([ck_vs_game](docs/commentary/ck_vs_game_missing_objects.md),
+   [ck disasm](docs/commentary/ck_exe_disassembly.md)).
+5. **Vanilla census** of `references/Skyrim.esm` dump, the real Skyrim.esm and
+   `references/Skyrim Meshes`: shows what, not why. Verify binary layout against
+   both xEdit and a real Skyrim.esm dump.
 6. The Oblivion/Nehrim install at `D:\Other Games\Nehrim At Fate's Edge\Data`.
-7. **Wikis, then the web.** The offline CK wiki (`references/SkyrimCKWiki_210522`)
-   and CS wiki (`references/cs_wiki`), then UESP via
-   `python tools/misc/uesp_lookup.py`. Never WebSearch or WebFetch UESP or the CK
-   wiki (they 403); an empty result means fix the query. Wikis describe; they are
-   sometimes wrong. Last, a web search for other authoritative sources.
-8. **Project docs and memory are leads, not evidence.** In the census they were
-   wrong about twice as often as they helped. Check a claim against code or data
-   before repeating it, and fix the doc when it's wrong.
-9. <a id="attach-to-the-live-game"></a>**Last resort, only in extreme need: the
-   user's live game or added logging.** Both spend the user's own time (the
-   headless test instance does not). Use the live
-   game only when the user offers it with the bug already onscreen. The live
-   Steam process disassembles (decrypted in memory) with RVAs matching the
-   running build; recipe: [REFR angle hang](docs/commentary/tes5_import_world.md#refr-angle-normalize-hang). Added logging
-   costs the user a full build-and-play cycle, so do it rarely and thoroughly.
-
+7. **Wikis, then the web.** Offline CK wiki `references/SkyrimCKWiki_210522`
+   (a Papyrus native: `skyrim/<Func>_-_<Script>.html`; grep before describing one),
+   CS wiki `references/cs_wiki`, UESP via `python tools/misc/uesp_lookup.py`. Never
+   WebSearch/WebFetch UESP or the CK wiki (403); empty result = fix the query.
+   Wikis are sometimes wrong.
+8. **Project docs and memory are leads, not evidence** (wrong ~2x as often as
+   helpful). Check before repeating; fix the doc when wrong.
+9. **Last resort: the user's live game or added logging** (spends their time).
+   Live game only when offered with the bug onscreen; the live Steam process
+   disassembles with matching RVAs
+   ([recipe](docs/commentary/tes5_import_world.md#refr-angle-normalize-hang)).
+   Added logging costs a build-and-play cycle: rarely, thoroughly.
 
 ## Testing and building
 
-- **Targeted tests only** — the tests for files you changed, never the full suite;
-  don't re-run an unchanged result.
-- **Keep every test command or script under 120 seconds** (background steps
-  too); never set a long
-  timeout. Narrow the scope instead: one cell, 2–3 NIFs, one record type (most
-  tools take `--cell` / `--max N` / `--workers`). If something can't be scoped
-  down, say so. This limit does not apply to real pipeline runs.
-- STALLED from `watch_lane` means act now: probe and
-  diagnose the kept game. "This case is just long" is never a reason to wait.
-- 🛑 <a id="save-as-you-go"></a>**Save as you go; after a timeout run ONLY the
-  remainder.** Broken repeatedly. Before EVERY run, not just the first: each
-  item's full result hits disk the moment it is computed, a rerun skips saved
-  items, and the answer is read from the saved files. Expensive shared setup is
-  saved once and reloaded, never rebuilt per attempt. pytest counts: one file per
-  command or results to a file, and after a timeout rerun only the files with no
-  result. Never rerun finished work, never rerun the same sweep smaller. If you didn't follow these instructions and you lost work after the 120 second timeout, TOO BAD, DO NOT RERUN THE SAME COMMAND and doubly waste my time
-- **Never start a test run or long background job without a fallback timer**
-  (a Monitor or wakeup at ~2x its expected time, plus `--stop-on-fail` for case
-  runs) that checks progress and stops a stalled run. Never sit waiting on one.
-  How: the **test-instances** skill.
-- **Builds queue themselves; launch them without checking the load.** `convert.py`
-  and `create_lod.py` take a machine-wide lock
-  ([heavy_lock](docs/commentary/performance.md#one-heavy-job-at-a-time)), so a
-  build that prints "Waiting for the running heavy job" is queued, not hung.
-  Targeted tests first, then builds. While yours runs, wait for its completion
-  notification and don't fill the wait with busywork. A lock held by the same
-  plugin+stage means yours is a duplicate. An empty log is not a dead job.
-- **Build only the plugin under test**; ask, with the cost, before any build the
-  change doesn't need. Nehrim scripts also rebuild `Translation.esp`'s.
-  Morrowind-format plugins have no scripts stage. Morrowind changes are tested via
-  the compat patch, `Tamriel_Data.esm` and `TR_Mainland.esm`, always with
-  `--morrowind-source morroblivion`.
-- **Plugin outputs ship as archives** (`S.bsa`, then `S - Part 2.bsa`, `S - Part 3.bsa`, ...; script
-  sources included); the pack deletes the loose copies. Plugin-less outputs (LOD, asset-only mods, the UI) stay loose. Use `--keep-loose` when you need
-  loose files; read output through `asset_convert/sources/output_files.py`, never by assuming a loose path
-  ([archive-only output](docs/commentary/asset_convert_bsa.md#archive-only-output)).
-- **Don't start a build until you're sure the fix is correct:** edits finished,
-  targeted tests passed, your own diff re-read.
-- <a id="build-every-file"></a>**Build every stage your changes touch before
-  reporting back**, into `output/`, so the user can launch the game immediately:
+- **Targeted tests only**, for files you changed; don't re-run an unchanged result.
+- **Every test command or script under 120 s** (background too; no long
+  timeouts). Narrow scope (`--cell`, `--max N`, `--workers`, one record type);
+  if it can't be scoped, say so. Real pipeline runs are exempt.
+- 🛑 **Save as you go; after a timeout run ONLY the remainder.** Before every run:
+  each item's result hits disk when computed, reruns skip saved items, answers
+  are read from the files; expensive shared setup is saved once and reloaded.
+  pytest: one file per command or results to a file. Never rerun finished work or
+  the same sweep smaller.
+- **Every test run or long job has a fallback timer** (Monitor or wakeup at ~2x
+  expected, `--stop-on-fail` for case runs); never sit waiting. STALLED from
+  `watch_lane` means probe and diagnose the kept game now.
+- **Builds queue on a machine-wide lock** (`convert.py`, `create_lod.py`;
+  [heavy_lock](docs/commentary/performance.md#one-heavy-job-at-a-time)): "Waiting
+  for the running heavy job" is queued, not hung; an empty log isn't a dead job; a
+  lock held by the same plugin+stage means yours is a duplicate. Launch without
+  checking load; wait for the notification, no busywork.
+- **Build only the plugin under test**; ask, with the cost, before any other.
+  Nehrim scripts also rebuild `Translation.esp`'s. Morrowind-format plugins have no
+  scripts stage; test Morrowind changes via the compat patch, `Tamriel_Data.esm`
+  and `TR_Mainland.esm` with `--morrowind-source morroblivion`.
+- **Outputs ship as archives** (`S.bsa`, `S - Part 2.bsa`, ...; script sources
+  included; loose copies deleted). Plugin-less outputs (LOD, asset-only mods, UI)
+  stay loose. `--keep-loose` when needed; read output through
+  `asset_convert/sources/output_files.py`
+  ([archive-only](docs/commentary/asset_convert_bsa.md#archive-only-output)).
+- **Build only when sure:** edits done, targeted tests pass, diff re-read. Then
+  **build every stage your change touches** into `output/` before reporting
+  (targeted tests first, then builds), and report what you built and any failure
+  verbatim, or which stage couldn't run and why:
 
   | Changed | Run |
   |---|---|
   | `tes4_export/` | `python convert.py -f <plugin> --export-only` |
   | `tes5_import/` (records, navmesh, packages, dialogue) | `--import-only` |
-  | `script_convert/` | `--scripts-only` (compiles .psc → .pex) |
-  | `asset_convert/nif/nif_converter.py`, collision, skin | `--meshes-only` |
-  | `asset_convert/havok/` (creature skeleton, behavior, ragdoll, mesh) | `--creatures-only --only <folder>...` (folders under `meshes/creatures/`; drop `--only` for a change every creature or FNV gun needs) |
+  | `script_convert/` | `--scripts-only` |
+  | `nif_converter.py`, collision, skin | `--meshes-only` |
+  | `asset_convert/havok/` | `--creatures-only --only <folder>...` (under `meshes/creatures/`; no `--only` if every creature/FNV gun changes) |
   | `spt_*` | `--speedtrees-only` |
-  | sound conversion | `--sounds-only` |
+  | sound | `--sounds-only` |
   | LOD | `tools/release/create_lod.py --worldspaces <EDID>` |
 
-  <a id="static-scripts-rebuild-all"></a>**A change to
-  `script_convert/static_scripts/` rebuilds `--scripts-only` for EVERY
-  masterless plugin with an `output/` folder (Oblivion.esm, Nehrim.esm,
-  FalloutNV.esm)**
-  Each ships the same-named `TES4Polyfill.pex`; installed together, one game's
-  copy overrides the other's, so a stale copy breaks every game's newer calls.
-
-  Several areas means several stages. Other flags:
-  `--extract-only`, `--prune-textures-only`. Report what you
-  built and any failures verbatim; if a stage can't be run, say which and why.
-- <a id="blast-radius"></a>**After the build, measure the change's blast radius
-  and read it for regressions before reporting.** Count every site the change
-  touches in at least the file you are working on (or its master if examples are few) and read each one that now behaves differently. A fix that is right for the bug's script is often wrong elsewhere. Report the counts and any regression, and fix it.
-- **`-f` takes the plugin's filename, never the mod or folder name:**
-  `-f TR_Mainland.esm`, not `-f "Tamriel Rebuilt 25.08.12"`. A wrong name
-  builds a phantom plugin whose sidecar breaks the real one in game
-  ([pipeline.md](docs/reference/pipeline.md#-f-takes-the-plugin)).
-  `--list-mods` shows each mod's plugins.
+  Others: `--extract-only`, `--prune-textures-only`.
+  <a id="static-scripts-rebuild-all"></a>**A `script_convert/static_scripts/`
+  change rebuilds `--scripts-only` for EVERY masterless plugin with an `output/`
+  folder** (Oblivion.esm, Nehrim.esm, FalloutNV.esm): all ship the same
+  `TES4Polyfill.pex`, and a stale copy overrides the others.
+- **Then measure the blast radius:** count every site the change touches (at
+  least in the file worked on, or its master if few), read each that now behaves
+  differently, report counts and regressions, fix them.
+- **`-f` takes the plugin filename** (`TR_Mainland.esm`, not the mod folder);
+  a wrong name builds a phantom plugin whose sidecar breaks the real one
+  ([pipeline](docs/reference/pipeline.md#-f-takes-the-plugin)). `--list-mods`
+  shows plugins. Exception: an asset-only mod name (`--import-mod` pseudo-plugin;
+  asset stages only).
 - **Fallout 3 builds always pass
-  `--data-dir "C:/Program Files (x86)/Steam/steamapps/common/Fallout 3 goty/Data"`.**
-  The configured Data folder is New Vegas (TTW), whose own `Fallout3.esm` builds into
-  `Fallout3.esm (Fallout New Vegas)/` instead
-  ([same-named plugins](docs/commentary/asset_convert_mod_ingest.md#same-named-plugins)).
-  Confirm the "Files:" line names `Fallout 3 goty`.
-- An asset-only mod (no ESP/ESM) is the one exception and is still a `-f` target: `--import-mod` registers
-  a pseudo-plugin, so its asset stages run normally (`python convert.py -f
-  "Tamriel Landscape Pack" --speedtrees-only`); only record stages are skipped.
-  `--list-mods` shows them.
-- **A `--*-only` flag is a stage, not a scope** — `--lod-only` bakes every
-  qualifying worldspace, masters' included. Confirm the target from the first
-  output lines; a banner is not progress. Scope with `--only <names>` where a
-  stage honors it (today: `--creatures-only --only rat`); for a stage that
-  doesn't, add the scope before running the whole stage for one unit.
-- **LOD builds only via `create_lod.py --worldspaces <EDID>`, never
-  `--lod-only`.** A worldspace bakes once from its owner plus every plugin as an
-  overlay. Run `--dry-run` first; the plan names owner and overlays.
-- **A full `--meshes-only` rebuild is expensive** (~20,000 meshes, many minutes at
-  100% CPU). Rebuild only the meshes your change affects; if a change genuinely
-  touches every mesh, say so when you run the full stage.
-- **Build the mesh in the plugin the user named.** A Nehrim issue rebuilds under
-  `Nehrim.esm` even if a same-named mesh exists under `Oblivion.esm`.
-- **Never batch-test many NIFs** — test 2–3 specific to the bug. If a batch is
-  genuinely required, use `cpu_count() - 1` workers (single-threaded runs cap at 10
-  NIFs). Compare the `output/` mesh against the `export/` mesh and a few similar
-  Skyrim meshes.
-- If a change makes a cache (e.g. the collision cache) generate differently, bump
-  its version.
+  `--data-dir "C:/Program Files (x86)/Steam/steamapps/common/Fallout 3 goty/Data"`**
+  (the default Data is TTW, whose `Fallout3.esm` builds elsewhere;
+  [why](docs/commentary/asset_convert_mod_ingest.md#same-named-plugins)). Confirm
+  the "Files:" line names `Fallout 3 goty`.
+- **A `--*-only` flag is a stage, not a scope** (`--lod-only` bakes every
+  worldspace, masters' too). Confirm the target in the first output lines. Scope
+  with `--only` where honored (`--creatures-only`); otherwise add the scope first.
+- **LOD only via `create_lod.py --worldspaces <EDID>`**, never `--lod-only`; run
+  `--dry-run` first to see owner and overlays.
+- **Meshes:** a full `--meshes-only` (~20,000 meshes) is expensive; rebuild only
+  affected meshes, and say so if a change truly needs all. Build under the plugin
+  the user named (a Nehrim issue rebuilds under `Nehrim.esm`). Test 2–3 NIFs
+  specific to the bug, never batches (if unavoidable, `cpu_count() - 1` workers;
+  single-threaded caps at 10). Compare `output/` vs `export/` and similar Skyrim
+  meshes.
+- A change that alters a cache's output bumps its version.
 
 ## Writing code
 
-- **Simpler is better.** Deletion and simplification are core to the work: a
-  change that removes lines, or adds only a few, beats one that adds many. Keep
-  cyclomatic complexity low.
-- **No duplicated code.** Check whether it's already built; point to it or pull
-  it into a shared function. **De-duplicating code that can drift is a
-  priority:** when a fix touches one of several copies of the same rule (path
-  resolution, header parsing, naming), fold them into one function in the same
-  change — the unfixed copy is the next silent bug.
-- **Use the vendored OpenMW (`external/openmw`) instead of hand-rolling what it
-  already does** (e.g. `ESM::InfoOrder` for dialogue order), so our behavior
-  can't drift from OpenMW's. Hand-roll only when calling it would make the code
-  more complex; vendor a missing header from `references/openmw` first.
-- Don't preserve backwards compatibility in code — delete what is no longer used.
-  (Save-game compatibility is different: see [FormID drift](#formid-drift).)
-- <a id="end-user-state"></a>**Except what end users already have installed.**
-  This ships to users whose converted output, sidecars, patched UI movies,
-  inis and saves can come from ANY older build. When a runtime path, file or
-  name moves, the runtime keeps reading the old one (current wins, logged as
-  `DEPRECATED`, marked for removal) and the converter deletes the old copy on
-  its next rebuild. Cleaning up the developer's own `output/` by hand is a fine
-  one-off during development, but it never counts as the fix.
-  ([legacy paths](docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths))
-- **Performance matters** — this must run quickly on a modest PC. If your change
-  makes a step significantly slower, optimize: Python first, then native C++ if
-  needed. Judge speed by a cold build: end users convert any mod, with no cache.
-- FO3/FNV-specific code goes in its own `<stage>_<game>.py` beside the stage
-  (e.g. `tes4_export/export_falloutnv.py`); the main file stays a call site.
-- <a id="tools-first"></a>**Check `tools/` before building anything bespoke.**
-  The catalogue is
-  [docs/reference/python_tools.md](docs/reference/python_tools.md). Folders:
-  `generators` (code imports their output — never delete blind), `release`,
-  `validate`, `audit`, `live`, `disasm`, `nif`, `creature`, `dialog`, `script`,
-  `lod`, `esm`, `navmesh`, `misc`. Order:
-  1. Use the existing tool.
-  2. If it almost fits, extend or fix it. Never write a parallel script, and never
-     work around a broken tool while leaving it broken.
-  3. Only if nothing is close, write a new one — and add it to `python_tools.md`
-     in the same pass, or the next session will rebuild it.
-- <a id="one-off-goes-in-temp"></a>**A script that chases one bug goes in `temp/`
-  or your scratchpad, not `tools/`.** A tool re-answers its question on new input;
-  if nothing new would change its output, it's a one-off. A/B and bisect harnesses,
-  censuses whose answer ships as a constant, and anything naming one
-  plugin/mesh/creature are one-offs — finding to `docs/`, script to `temp/`.
-  `tools/` scripts take arguments and produce general output.
+- **Simpler is better**; removing lines beats adding. Low complexity.
+- **No duplicated code.** Reuse or extract. When a fix touches one copy of a
+  rule (path resolution, header parsing, naming), fold all copies into one
+  function in the same change.
+- **Use vendored OpenMW (`external/openmw`)** rather than hand-rolling (e.g.
+  `ESM::InfoOrder`); vendor a missing header from `references/openmw` first.
+  Hand-roll only when calling it is more complex.
+- No backwards compatibility in code; delete what's unused, **except end users'
+  installed state:** output, sidecars, patched UI movies, inis and saves from any
+  older build. When a runtime path/file/name moves, the runtime keeps reading the
+  old one (current wins, logged `DEPRECATED`, marked for removal) and the
+  converter deletes the old copy on rebuild. Hand-cleaning your own `output/` is
+  never the fix ([legacy paths](docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths)).
+- **Performance matters** (modest PCs, judged by a cold build with no cache). If a
+  step gets much slower, optimize: Python, then native C++.
+- FO3/FNV code goes in `<stage>_<game>.py` beside the stage
+  (`tes4_export/export_falloutnv.py`); the main file stays a call site.
+- <a id="tools-first"></a>**Check `tools/` first**
+  ([catalogue](docs/reference/python_tools.md); `generators/` output is imported:
+  never delete blind). Use it; else extend or fix it (no parallel script, no
+  working around a broken tool); else write a new one and add it to
+  `python_tools.md` in the same pass.
+- <a id="one-off-goes-in-temp"></a>**A one-bug script goes in `temp/` or the
+  scratchpad, not `tools/`.** If no new input would change its output (A/B,
+  bisect, a census shipped as a constant, anything naming one plugin/mesh/creature),
+  it's a one-off: finding to `docs/`, script to `temp/`. `tools/` take arguments
+  and produce general output.
 
 ### Performance and memory
 
-- **Do each piece of work once per run.** Read a file, parse a binary, scan
-  the masters' records or build an index once, and share the result with
-  every step that needs it; never re-derive what an earlier step already
-  computed. Keep it in memory for that run only. A cache between runs is
-  justified only by a huge win (the navmesh cache).
-  ([shared readers](docs/commentary/performance.md#import-once-per-run))
-- Multiprocessing, not threads, for pure-Python work; `ThreadPoolExecutor` only for
-  I/O and subprocesses. The output ESM must stay byte-reproducible. Rules and
-  measurements: [docs/commentary/performance.md](docs/commentary/performance.md).
-- Every `subprocess` call in the pipeline passes `**POPEN_FLAGS`
-  (`subprocess_flags.py`) — otherwise a per-file stage opens a console window per
-  file under `pythonw`.
-- Loose assets in a shared Data folder belong to the masterless plugin only — gate
-  on `_is_masterless`, or every expansion re-copies and re-transcodes its master's
-  tree.
-- **Never limit workers** (`cpu_count() - 1`); on WinError 1450/ENOMEM, wait
-  and retry alone at full count. Never put a pool over the ~2.1 GB export index
-  (each worker copies it): run single-process or use the project's runners.
-- Probe scripts with a pool need a `__main__` guard; probe subprocesses pass
-  `**POPEN_FLAGS`.
+- **Do each piece of work once per run** (read, parse, scan masters, build
+  indexes) and share it; keep it in memory for that run only. A cross-run cache
+  needs a huge win (navmesh cache)
+  ([shared readers](docs/commentary/performance.md#import-once-per-run)).
+- Multiprocessing for pure Python; `ThreadPoolExecutor` only for I/O and
+  subprocesses. Output ESM stays byte-reproducible
+  ([rules](docs/commentary/performance.md)).
+- Every pipeline `subprocess` call passes `**POPEN_FLAGS` (`subprocess_flags.py`),
+  or `pythonw` opens a console per file. Probe scripts too, and a pool needs a
+  `__main__` guard.
+- Loose assets in a shared Data folder belong to the masterless plugin only
+  (gate on `_is_masterless`).
+- **Never limit workers** (`cpu_count() - 1`); on WinError 1450/ENOMEM, wait and
+  retry alone at full count. Never put a pool over the ~2.1 GB export index; run
+  single-process or use the project's runners.
 
-### <a id="doc-rules"></a>Code rules (every `.py`) — enforced by a hook
+### Code rules (every `.py`), enforced by `.claude/hooks/doc_rules_gate.py`
 
-`.claude/hooks/doc_rules_gate.py` runs `--gate-diff` before an Edit lands and
-refuses it, charging the lines you changed plus the comments above them.
-`--gate-file` scores a whole file including old debt; use it only to audit before
-refactoring.
+The hook runs `--gate-diff` before an Edit lands, charging changed lines plus the
+comments above them. Fix a reported file and line in the next tool call. On old
+debt, fix the whole file properly (split out the right thing), no line golf.
+Before editing a big function, run `code_rules.py --gate-file <path>` and plan the
+split. `oversized-files` is a ratchet on code lines (trimming comments can't clear
+it). Unused imports/undefined names are checked at turn end.
 
-- A hook report naming a file and line: fix it in the next tool call.
-- **When the hook fires on old debt, fix it properly** — examine the whole file,
-  no line golf. If a file needs splitting, pull out the right thing, not
-  necessarily the thing you're working on.
-- **Check before you edit a big function.** Run `code_rules.py --gate-file
-  <path>` first: a function already over a limit, or a comment above the lines
-  you change, is charged to your edit. Plan the split as part of the change.
-- `oversized-files` is a ratchet: it fires only when your edit raises the count.
-  It counts code lines, so trimming comments can't clear it — remove or relocate
-  code.
-- An import and its use may land in separate edits. Unused imports and undefined
-  names are checked when the turn ends, not per edit.
-- **Prose:** only a docstring, a one-line 120-char `#:` attribute doc, or a
-  `# ----` heading. A docstring states the contract, never the story; rationale
-  and measurements go in `docs/`, cited by `See: docs/<file>.md#anchor` (the gate
-  checks path and anchor — always include the anchor).
-- **Docstring budget:** at most 480 chars, and at most **80** when the body is
-  one or two code lines; a `See:` line doesn't count. Every function over two
-  statements needs one, tests included.
-- A comment is prose wherever it sits — the scanner tokenizes, so end-of-line
-  placement hides nothing, and `# noqa`/`# pragma`/`# type:` count too. An inline
-  comment means the code can't state its intent — fix the code.
-- **Shape:** per function ≤35 statements (not lines), complexity ≤25, nesting ≤4,
-  ≤10 returns; ≤1200 lines per file; no class-level `dict`/`list`/`set`.
-- **No dead code:** no unused import or variable, no undefined name, nothing
-  unreachable. `code_rules.py --dead-code` is the whole-program sweep.
-- **Imports go at module scope.** Keep one inside a function only to break a real
-  import cycle, and name the cycle in the docstring. Never import another
-  module's `_name`; drop the underscore to make it public.
-- **A file with `# ----` section headings keeps every `def` under one.**
-- When compressing text, keep every measured count, script name and mechanism;
-  drop the narration and dates.
+- **Prose** only as a docstring, a one-line ≤120-char `#:` attribute doc, or a
+  `# ----` heading. Docstrings state the contract, never the story; rationale goes
+  in `docs/`, cited `See: docs/<file>.md#anchor` (path and anchor checked).
+  Any comment counts as prose, inline, `# noqa`, `# pragma`, `# type:` included;
+  an inline comment means the code should state its intent.
+- **Docstrings:** ≤480 chars, ≤80 when the body is 1–2 lines (`See:` excluded);
+  required on every function over two statements, tests included.
+- **Shape:** per function ≤35 statements, complexity ≤25, nesting ≤4, ≤10
+  returns; ≤1200 lines per file; no class-level `dict`/`list`/`set`. A file with
+  `# ----` headings keeps every `def` under one.
+- **No dead code** (`code_rules.py --dead-code` sweeps the program).
+- **Module-scope imports**, except to break a real cycle (named in the
+  docstring). Never import another module's `_name`; make it public.
+- Compressing text keeps every measured count, script name and mechanism.
 
-### Shell and search gotchas
+### Shell and search
 
-- **Search with the Grep tool, never `grep -r`.** It honors `.gitignore`, so it
-  skips `export/`/`output/`/`references/` (tens of GB) and covers the repo in ~1s.
-  Never grep whole data directories — scope it.
-- `grep "a\|b"` silently finds nothing (bash eats the backslash). Use
-  `grep -E "a|b"` or `-e a -e b`. Zero matches is a broken query, not evidence.
-- A bash heredoc eats backslashes (`\a`, `\1`, `\_`). Never write a Windows path,
-  regex or doc text through `cat <<'EOF'` / `python - <<'EOF'` — use the Write
-  tool, and build paths with `chr(92)` or forward slashes.
+- **Use the Grep tool, never `grep -r`** (it honors `.gitignore`, skipping tens of
+  GB). Scope any search of data directories.
+- `grep "a\|b"` finds nothing in bash; use `-E "a|b"`. Zero matches = broken query.
+- Heredocs eat backslashes: write Windows paths, regexes and docs with the Write
+  tool; build paths with `chr(92)` or forward slashes.
 
 ## Assets and references
 
-- **`references/` is for comparison only — the pipeline must never resolve
-  runtime assets through it.** Vanilla Skyrim files come via
-  `asset_convert/sources/skyrim_assets.py` (cache in `export/skyrim_assets/`, else
-  auto-extracted from the SSE BSAs via the registry-detected install).
-- `references/` holds other projects (`NIFConverter/`, `xEdit/`, `UESP/`,
-  `nifskope`, `openmw`, and more) — look before assuming a reference doesn't exist.
-- <a id="ck-wiki-offline"></a>**What a Papyrus native does:**
-  `references/SkyrimCKWiki_210522/skyrim/<Func>_-_<Script>.html`. Grep it before
-  describing one — never invent semantics. Oblivion: `references/cs_wiki/` (.txt).
-- **How vanilla scripts use it:** the game's own `.psc` sources, at
-  `<SSE>\Data\Source\Scripts` — the directory `find_skyrim_source_scripts()`
-  (`papyrus_compile.py`) resolves and the script stage compiles against. Other
-  mods' sources sit beside vanilla's there, so check a file is Bethesda's
-  before calling a pattern vanilla.
-- **LE assets are SSE-compatible** — never dig through SSE-format assets. BSA
-  meshes are SSE-format; read them with `asset_convert/nif/sse_nif.py` (`read_nif`
-  converts BSTriShape to LE NiTriShape in memory; pyffi Patch 8 supplies the SSE
-  read layouts). Output is always written LE (uv2=83), which SSE loads natively.
-- **Except `.hkx`: every hkx we ship is 64-bit.** `convert_hkx_to_amd64()` is the
-  mandatory final step.
-- Use `references/nif [version].xml` for valid Skyrim NIF behavior — newer and more
-  correct than pyffi 2.2.3's bundled version. Use pyffi with the clock monkey patch
-  when analyzing.
-- `output/Oblivion.esm` is a folder; the .esm goes in
-  `output/Oblivion.esm/Oblivion.esm`. A write failure there means you're
-  overwriting a folder with a file, not that a file is locked.
+- **`references/` is for comparison only, never for runtime assets.** Vanilla
+  Skyrim files come via `asset_convert/sources/skyrim_assets.py`. Look there before
+  assuming a reference project doesn't exist.
+- Vanilla `.psc` sources: `<SSE>\Data\Source\Scripts` (`find_skyrim_source_scripts()`
+  in `papyrus_compile.py`); other mods' sources sit beside them, so check a file is
+  Bethesda's before calling a pattern vanilla.
+- **LE assets are SSE-compatible**; never dig through SSE-format assets. Read BSA
+  meshes with `asset_convert/nif/sse_nif.py` (`read_nif`). Output is written LE
+  (uv2=83). **Except `.hkx`: every shipped hkx is 64-bit** via
+  `convert_hkx_to_amd64()`.
+- Use `references/nif [version].xml` for valid Skyrim NIFs (newer than pyffi
+  2.2.3's); analyze with pyffi plus the clock monkey patch.
+- `output/Oblivion.esm` is a folder (the file is `output/Oblivion.esm/Oblivion.esm`);
+  a write failure there means overwriting a folder, not a locked file.
 
-## <a id="navmesh-changes"></a>Navmesh changes
+## Navmesh
 
-- 🛑 **Protected cells never change without explicit consent:** Oblivion
-  `ImperialDungeon*` and Nehrim `SchattenrufMine*`, nothing else (Morrowind has
-  none). Check them on every change (`tools/navmesh/navmesh_ab.py build` +
-  `protected`); one differs → stop and ask.
-- 🛑 **Pinned cells are a separate by-name check, not protected cells.** Your own pins must be clean (no overlaps, holes, slivers),
-  proven by the walk, and shipped via `tools.cellview.bake.mesh_to_esm`, never a
-  reimport.
-- **Be mindful of whole-plugin navmesh rebuilds:** run one when the work needs
-  it, never several in a row. The one build is cellview's (`world.cell_entries`).
-- A navmesh regression gets the smallest fix in the step that regressed.
-- Navmesh logic is C++ only (`native/src/navgrow/`), in the per-cell build
-  cellview runs. Changes touch only the cells that need them and keep speed.
-- Every comparison reports every health trait (topology, width, connectivity,
-  coverage, height, slope, doors, `engine_check`), per plugin, interiors and
-  exteriors apart, with protected and pinned cells by name.
-- Look first (`render.py --collision`, cellview, a screenshot); a walk stall
-  goes through `pathfind_calibrate.py` first.
-
-## <a id="shared-navmesh-cache"></a>The shared navmesh cache
-
-Navmesh generation is the slowest import stage; per-cell results are cached and
-published as a GitHub Release asset.
-
-```bash
-python tools/navmesh/navmesh_cache.py verify  --plugin Oblivion.esm   # publishable?
-python tools/navmesh/navmesh_cache.py install --plugin Oblivion.esm   # get the cache
-python tools/navmesh/navmesh_cache_hook.py --install                  # gate pushes
-python tools/navmesh/navmesh_cache_hook.py --run                      # publish manually
-```
-
-- **Never ship `collision_cache.bin`** — it holds Bethesda's Havok triangles keyed
-  by asset path. Only our own `navmesh_geom_cache` pickles go in.
-- Never put mtime, absolute paths, or worker counts in a cache key — they're
-  machine-local, so every downloader misses.
-- **The cache tag is a SHA-1 over the bytes of every `tes5_import/navmesh/*.py`**
-  (`navmesh/pool.py:navmesh_geom_cache`). The experimental `lattice/` package
-  feeds only its own local `navmesh_geom_cache_lattice/` and never gates a push.
-  Any edit to a top-level navmesh file, whitespace included,
-  invalidates everyone's cache — republish when you touch it.
-  `NAVMESH_PATHS`/`NAVMESH_FUNCS` in `navmesh_cache_hook.py` gate the push; a
-  function added directly below a gated one reads as a navmesh change (git's `-U0`
-  hunk header names the function above an insertion). Check with
-  `navmesh_cache_hook.py --check`.
-
-Rationale and contracts:
-[tes5_import_navmesh.md](docs/commentary/tes5_import_navmesh.md#the-shared-navmesh-cache--design-rationale).
+🛑 **Load the `navmesh` skill before any navmesh work** (a change to
+`native/src/navgrow/` or `tes5_import/navmesh/`, a pin, a walk stall, the shared
+cache). Its hard rules (protected cells, pinned cells, the cache) are part of
+this file.
 
 ## Documentation
 
-- **Findings go in `docs/`, not just memory** — memory is per-machine; a doc is
-  the only copy another computer sees. Record new learnings once confirmed.
-- **Before writing a memory, search memory for the topic** and strengthen the
-  existing file instead of adding a copy.
-- Keep this file short: each rule in one place, with at most a one-clause reason.
-  Worked examples, history and measurements go in `docs/`, linked.
+- **Findings go in `docs/`, not just memory** (memory is per-machine). Record
+  learnings once confirmed. Search memory before writing one; strengthen, don't copy.
+- Keep this file short: each rule once, one-clause reasons; examples and history
+  go in `docs/`. [docs/README.md](docs/README.md) is the index: `reference/` (what
+  a format IS), `commentary/` (why shipped code is so; `<package>_<subsystem>.md`,
+  opens with `**Code:**`; the default), `plans/`, `audits/` (dated sweeps with
+  counts), `assets/` (`banner.png`/`favicon.ico` load at runtime).
 
-**[docs/README.md](docs/README.md) is the index and says where a new document goes.**
+## Code review: run the claim, don't read it
 
-| Folder | Holds |
-|---|---|
-| [reference/](docs/reference/) | What a format or contract IS — stable, no dates |
-| [commentary/](docs/commentary/) | Why the SHIPPED code is the way it is — named `<package>_<subsystem>.md` after the code it explains, opens with `**Code:**`. Measurements, engine behavior, reverted attempts. The default |
-| [plans/](docs/plans/) | Designed, not yet built |
-| [audits/](docs/audits/) | A dated sweep over a corpus, with counts |
-| [assets/](docs/assets/) | Images and icons; `banner.png`/`favicon.ico` load at runtime |
-
-## <a id="code-review"></a>Code review: run the claim, don't read it
-
-An unexecuted finding is a guess — delete it; never soften it to "possible issue".
-Ship a finding only with a reproduction, a query against real data, or a
-failing-then-passing test.
-
-- Every number is measured this session or absent.
-- Read the code; don't infer — inference produces confident nonsense.
-- Mark verified and suspected findings differently.
-- Don't nitpick: no theoretical edge cases, style, or naming.
-- **Judge whether each change is right, not whether it runs**: authored value vs
-  constant, settled decisions, and what it changes in Oblivion/Nehrim output.
-- 🛑 **Fork PRs: check the Commits and Files tabs before merging.** History was
-  rewritten on 2026-09-26 to purge Bethesda art (`morrowind_dialogue.swf`); a
-  branch older than that carries the old commits, and any merge style, squash
-  included, brings the file back. Flag a PR that contains commit `88fe78ac`,
-  shows commits already on master, or lists that `.swf`: the author must rebase
-  onto the new master. Also flag any added binary (`.swf`, `.dds`, `.nif`,
-  `.bsa`, `.dll`), since a file-type test cannot see art embedded inside one.
+- Ship a finding only with a reproduction, a real-data query, or a
+  failing-then-passing test; otherwise delete it (never "possible issue"). Every
+  number is measured this session. Read code; don't infer. Mark verified vs
+  suspected. No nitpicks (edge cases, style, naming).
+- Judge whether each change is right, not whether it runs: authored value vs
+  constant, settled decisions, effect on Oblivion/Nehrim output.
+- 🛑 **Fork PRs: check Commits and Files tabs before merging.** History was
+  rewritten 2026-09-26 to purge `morrowind_dialogue.swf`; an older branch brings it
+  back under any merge style. Flag a PR containing commit `88fe78ac`, commits
+  already on master, or that `.swf` (author must rebase), and any added binary
+  (`.swf`, `.dds`, `.nif`, `.bsa`, `.dll`).

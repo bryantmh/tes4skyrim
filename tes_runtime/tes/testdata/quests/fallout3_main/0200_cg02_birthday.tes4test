@@ -44,6 +44,12 @@ end
 
 # 40: Jonas waits on the Reactor Level. His greeting (00063A9E/9F, three choices) sets 42; every answer ends it.
 case cg02_jonas
+# From 40 Beatrice's CG02BeatriceForceGreetPlayer (GetStage CG02 >= 40) walks her up with her poem; her greeting's
+# three choices hold the conversation, so the player answers her before going down to Jonas.
+talk CG02BeatriceREF
+ask Yes. Can I have my present now?
+ask Thank you. I will treasure it always. Is that all?
+bye if open
 talk CG02JonasREF
 ask Can it, Jonas. Where's my surprise present already?
 until 900 GetStage CG02 >= 42

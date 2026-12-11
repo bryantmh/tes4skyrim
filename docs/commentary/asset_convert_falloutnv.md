@@ -820,6 +820,40 @@ frame), and in game the gun's pitch and yaw hopped by ~0.06° every frame or two
 camera, so that reads as a fast shake. The gun clips are written at THREECOMP48 (15 bits): 0.0052° mean, 0.0104°
 max per frame, 10% larger files (`2hraim` 18,720 → 20,560 bytes). Creature clips keep THREECOMP40.
 
+### <a id="hand-follow"></a>First-person hand follow
+
+**Code:** `gun_patch_falloutnv._hand_follow`, `tes_runtime/legacy/gun_pitch.cpp`.
+
+Skyrim turns the first-person arms by `PitchOffset`, which the engine keeps at `f1stPitchOffsetTarget` (0.75) of the
+look pitch: measured 45.4° at a 60° look. New Vegas (`PlayerCharacter::UpdateArmRotation`) follows by
+`fFirstPersonHandFollowMult` (0.85, through `acos(cos²θ)`), and fully while an equip, unequip, attack or reload
+group plays or in iron sights, chasing the target in `fFirstPersonHandChaseSecondsAttack` (0.05 s) up and
+`fFirstPersonHandChaseSeconds` (2 s) back. The first-person 0_master gets a modifier list beside vanilla's look
+twist, on while the DLL sets `bTES4GunHandFollow`: one twist undoes vanilla's (same angle, reversed axis), one turns
+the look node by `fTES4GunHandPitch`, New Vegas's arm angle the DLL computes each frame.
+
+### <a id="authored-blends"></a>Crossfades take each clip's authored blend
+
+**Code:** `gun_anim_falloutnv._blend_times`, `GunGraphBuilder.crossfade`.
+
+A New Vegas clip keys its crossfade in frames: `Blend: n` both ways, `BlendIn: n` and `BlendOut: n` one way (walk
+and run clips `Blend: 9`, the hip aim `Blend:3`, the iron-sight aim `Blend:6`, attacks `BlendIn:1`). On a sequence
+change (`Animation` play path in the decomp) the crossfade lasts the larger of the old clip's `max(Blend, BlendOut)`
+and the new one's `max(Blend, BlendIn)`, over 30 (the constant at 0x0101db88), divided by `fAnimationMult` (1.0);
+with neither keyed it is `fAnimationDefaultBlend`, 0.2 s (read from FalloutNV.exe at 0x0101df44; no shipped ini
+sets it). The manifest keeps each clip's `blend` seconds (`in`, `out`, None when unkeyed).
+
+### <a id="direction-crossfade"></a>Direction changes crossfade
+
+**Code:** `gun_graph_falloutnv.direction_machine`.
+
+Skyrim's `Direction` steps in eighths on a key change and its cyclic direction blend follows in one frame
+([no ease](asset_convert_animation.md#cyclic-blend-no-ease)): a 10mm strafe left to right turned the gun 0.9° in one
+30 ms sample. New Vegas crossfades movement groups. The gaits are one state per eighth of `Direction`, each a
+fixed-direction blend on clips of its own; an expression assigns the band (`iTES4GunDirBand`, also the machine's
+start state) and raises `TES4GunDir<k>` as `Direction` enters band k, and the wildcard transition crossfades,
+synced, for the gait clips' authored blend (0.3 s).
+
 ### <a id="sprint-clips"></a>Generated sprint clips
 
 **Code:** `gun_sprint_falloutnv.py`, `gun_moves_falloutnv._run_clip`.

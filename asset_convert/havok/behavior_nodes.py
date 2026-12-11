@@ -167,14 +167,15 @@ class GraphBuilder:
         return arr
 
     def binding_set(self, pairs):
-        """hkbVariableBindingSet from (memberPath, variable name) pairs."""
+        """hkbVariableBindingSet from (memberPath, variable name) pairs; an `enable` binding is the one
+        Havok copies while the node is disabled."""
         b = self.pf.add('hkbVariableBindingSet')
         b.param_raw('bindings',
                     '\n'.join(BINDING_TMPL.format(member=m,
                                                   var_index=self.vidx[v])
                               for m, v in pairs),
                     numelements=len(pairs))
-        b.param('indexOfBindingToEnable', -1)
+        b.param('indexOfBindingToEnable', next((i for i, (m, _v) in enumerate(pairs) if m == 'enable'), -1))
         return b
 
     def clip(self, name, kf_path, looping, triggers_ref='null', rate=1.0,

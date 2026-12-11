@@ -67,3 +67,17 @@ def test_links_between_two_meshes_in_one_exterior_cell_survive_the_seam_pass():
     build_edge_links(cache, verbose=False)
     a, b = cache[(0x00106185, 0xA01)], cache[(0x00106185, 0xA02)]
     assert _links_of(a) == [[0, b[1]['fid'], 0]] and _links_of(b) == [[0, a[1]['fid'], 0]]
+
+
+def test_authored_triangle_flags_are_carried():
+    """No Large Creatures (0x10) and Water (0x200) reach the output triangle; Deleted (0x8) does not.
+
+    See: docs/commentary/tes5_import_navmesh.md#fallout-triangle-flags
+    """
+    rec = _navm('00000A03')
+    rec['NVTR'] = struct.pack('<3H3hHH', 0, 1, 2, -1, -1, -1, 0x0218, 0).hex()
+    cache = precompute_fallout_navmeshes({'NAVM': [rec], 'CELL': []}, PluginWriter(masters=['Skyrim.esm']))
+    data, meta = cache[(0x00106185, 0xA03)]
+    blob, _pre, _post = extract_nvnm(data)
+    flags = NavMeshView(meta['fid'], blob).tris[0][6]
+    assert flags & 0x0210 == 0x0210 and not flags & 0x8

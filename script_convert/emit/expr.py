@@ -520,6 +520,14 @@ def _inert_note(conv, mark: int, value: str):
     return ' '.join(conv._line_comments[mark:]).replace(';NE:', ';', 1)
 
 
+def _as_number(inner: str, right) -> str:
+    """A Bool read as its 0/1 number against any other numeric literal (`GetLocked == 2`).
+
+    See: docs/commentary/script_convert.md#a-bool-against-another-number
+    """
+    return f'({inner} as Int)' if _is_number(right) and inner.strip() != '0' else inner
+
+
 def _bool_literal_cmp(conv, left, right, op: str, extends: str,
                       in_chain: bool = False) -> str:
     """`<expr> == <number>` -- TES4's bool test, its negation, and the rest.
@@ -541,9 +549,10 @@ def _bool_literal_cmp(conv, left, right, op: str, extends: str,
             return 'false'
         del conv._line_comments[mark:]
         return inert
-    if (not isinstance(right, N.Literal) or right.text.strip() not in ('0', '1')
-            or not _is_bool_valued(conv, left)):
+    if not _is_bool_valued(conv, left):
         return f'{inner} {op} {emit(conv, right, extends)}'
+    if not isinstance(right, N.Literal) or right.text.strip() not in ('0', '1'):
+        return f'{_as_number(inner, right)} {op} {emit(conv, right, extends)}'
     if (op == '==') == (right.text.strip() == '1'):
         return inner
     if inner.startswith('(') and L.unwrap_parens(inner) == inner[1:-1].strip():

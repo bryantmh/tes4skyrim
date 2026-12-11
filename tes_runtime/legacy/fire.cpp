@@ -13,6 +13,7 @@
 #include "addresses.h"
 #include "attack_loop.h"
 #include "engine.h"
+#include "gun_pitch.h"
 #include "gun_spread.h"
 #include "guns.h"
 #include "hook.h"
@@ -397,7 +398,9 @@ bool Arm(void* actor, const Gun& gun) {
 void Press(void* actor, const Gun& gun) {
     if (!Arm(actor, gun)) return;
     SendToGraph(actor, *g_fireEvent);
-    if (IsPlayer(actor)) ZoomNoteFiring(true);
+    if (!IsPlayer(actor)) return;
+    ZoomNoteFiring(true);
+    GunPitchNoteAction(true);
 }
 
 // An actor without a gun cannot hold a gun round (converted as a bolt, so a vanilla
@@ -645,8 +648,16 @@ int ProcessEventHook(int which, void* sink, void* evn, void* src) {
         if (IsPlayer(actor) && (tag == g_fireEndTag->ptr || tag == g_attackEndTag->ptr ||
                                 tag == g_reloadEndTag->ptr)) {
             ZoomNoteFiring(false);
+            ZoomNoteReloading(false);
+            GunPitchNoteAction(false);
         }
-        if (tag == g_equipTag->ptr) RunOnMainThread(new EquipCheckTask(actor));
+        if (tag == g_equipTag->ptr) {
+            if (IsPlayer(actor)) {
+                GunPitchNoteAction(true);
+                ZoomNoteReloading(true);
+            }
+            RunOnMainThread(new EquipCheckTask(actor));
+        }
     }
     return g_origProcessEvent[which](sink, evn, src);
 }
@@ -687,8 +698,12 @@ struct ReloadTask : TaskDelegate {
         if (!player) return;
         void* weapon = nullptr;
         const Gun* gun = GunOf(player, &weapon);
-        if (FindRound(player, *gun)) SendToGraph(player, *g_reloadEvent);
-        else DryFire(player, *gun);
+        if (!FindRound(player, *gun)) {
+            DryFire(player, *gun);
+        } else if (SendToGraph(player, *g_reloadEvent)) {
+            GunPitchNoteAction(true);
+            ZoomNoteReloading(true);
+        }
     }
     void Dispose() override { delete this; }
 };
