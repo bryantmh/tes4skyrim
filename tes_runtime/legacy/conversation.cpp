@@ -472,15 +472,14 @@ void AddRowIf(bool offered, Kind kind, const char* gmst, const char* fallback) {
     if (offered) g_items.push_back({kind, GmstText(gmst, fallback)});
 }
 
-// The rows: Persuasion for an NPC, then each service it offers in
-// DialogueWindow::updateTopics' order, a rule, then every topic offered.
-// Spellmaking and Repair have no row yet.
+// The rows: Persuasion for an NPC, then each service the speaker (NPC or
+// creature) offers in DialogueWindow::updateTopics' order, a rule after any
+// of them, then every topic offered. Spellmaking and Repair have no row yet.
 void RebuildItems() {
     UpdateCrimeGlobals();
     g_items.clear();
-    if (g_actor && g_actor->IsNpc()) {
-        g_items.push_back({Kind::Persuasion,
-                           GmstText("sPersuasion", layout::kPersuasion)});
+    if (g_actor) {
+        AddRowIf(g_actor->IsNpc(), Kind::Persuasion, "sPersuasion", layout::kPersuasion);
         const ActorDef* def = FindActor(g_speaker);
         const std::uint32_t services = def ? def->services : 0;
         AddRowIf(services & kAllItems, Kind::Barter, "sBarter", kBarterFallback);
@@ -490,7 +489,7 @@ void RebuildItems() {
                  "Enchanting");
         AddRowIf(services & kTraining, Kind::Training, "sServiceTrainingTitle",
                  "Training");
-        g_items.push_back({Kind::Separator, ""});
+        if (!g_items.empty()) g_items.push_back({Kind::Separator, ""});
     }
     // DialogueManager::getKeywords: what the speaker can answer AND the
     // player has heard of. DialogueWindow::updateTopics seeds its search

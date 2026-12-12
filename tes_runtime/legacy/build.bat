@@ -118,7 +118,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\stat_rows.cpp" "%MWP%\perks_button.cpp" "%MWP%\perks_skills.cpp" "%RT%\legacy\levelup_menu.cpp" ^
    "%MWP%\chargen_tables.cpp" "%MWP%\topic_events.cpp" "%MWP%\skyrim_persuasion.cpp" ^
    "%MWP%\filter.cpp" "%MWP%\session.cpp" "%RT%\legacy\activation.cpp" "%MWP%\game_actor.cpp" ^
-   "%MWP%\conversation.cpp" "%MWP%\script_context.cpp" "%MWP%\dialogue_state.cpp" "%MWP%\script_runner.cpp" ^
+   "%RT%\legacy\conversation.cpp" "%MWP%\script_context.cpp" "%MWP%\dialogue_state.cpp" "%MWP%\script_runner.cpp" ^
    "%MWP%\script_ops_world.cpp" "%MWP%\script_ops_events.cpp" "%MWP%\script_ops_sound.cpp" ^
    "%MWP%\script_ops_move.cpp" "%MWP%\script_ops_ai.cpp" "%MWP%\script_ops_query.cpp" ^
    "%MWP%\script_ops_stats.cpp" "%MWP%\script_ops_spell.cpp" "%MWP%\script_ops_control.cpp" ^

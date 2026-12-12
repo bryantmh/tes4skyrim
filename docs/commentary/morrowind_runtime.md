@@ -1091,7 +1091,7 @@ extended by another.
 
 ## <a id="the-conversation"></a>The window's behaviour lives in C++
 
-**Code:** `plugin/menu.cpp`, `plugin/conversation.cpp`,
+**Code:** `plugin/menu.cpp`, `legacy/conversation.cpp`,
 `tools/generators/gen_morrowind_menu_swf.py` (writes `legacy/menu_layout.h`)
 
 The movie carries **no ActionScript**. The generator writes every hit rect, the
@@ -3407,7 +3407,9 @@ same limit applies to every Papyrus `SetFactionRank` on a base-listed faction.
 ## <a id="barter"></a>Barter is Skyrim's own menu
 
 `Barter` is listed when the speaker's services include any item class, as
-`DialogueWindow::updateTopics` lists it. Choosing it first asks `Service
+`DialogueWindow::updateTopics` lists it. Only `Persuasion` is limited to
+NPCs; every service row reads the speaker's services, so a creature merchant
+(Creeper, the unique mudcrab) lists Barter too (GitHub #131). Choosing it first asks `Service
 Refusal` with the choice set to `Barter` (1) and the disposition test
 INVERTED, as `checkServiceRefused` does; a refusal is delivered as a reply and
 nothing opens. Otherwise the dialogue CLOSES and the `Actor.ShowBarterMenu`
