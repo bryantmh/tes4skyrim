@@ -527,6 +527,20 @@ the floor.
 The fallback is keyed off the wearing record's BMDT biped flags — the plugin's
 own statement of what the item is — never off the filename.
 
+## <a id="skyrim-bind-skeleton"></a>The Skyrim bind skeleton is the vanilla body meshes' bind
+
+**Code:** `with_body_binds` in `asset_convert/havok/extract_skeleton_bones.py`
+
+`skeleton_female.nif` scales both hands and all 30 finger bones to 0.852, but
+vanilla female meshes (`femalehands_1.nif`) bind those bones at scale 1 with the
+fingers farther out, so the engine's 0.852 shrinks every vanilla hand. Binding a
+converted wearable against the skeleton itself cancels that shrink: its hands
+render about 1.17x vanilla size (reported on Oblivion's female leather gauntlets,
+2026-12-07). The Skyrim tables therefore take every bone the vanilla body, hands
+and feet meshes skin (58 per sex) from those meshes' own binds. Measured against
+the skeletons: no male bone moves more than 0.001; of the female bones, the 32
+hand-chain bones move by up to 3.08 units and the right foot and toe by 0.002.
+
 ## Splicing body geometry into a worn piece
 <a id="body-splice-fill-partition"></a>
 

@@ -4,6 +4,8 @@ See: docs/commentary/asset_convert_armor.md#head-gear-fit
 """
 
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -16,7 +18,7 @@ from asset_convert.character.wrap_mesh import read_nif
 from asset_convert.character.skin_retarget import (SKEL_MORROWIND, SKEL_OBLIVION, SKEL_SKYRIM_FEMALE,
                                                    SKEL_SKYRIM_MALE, load_skeleton)
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
-from asset_convert.havok.extract_skeleton_bones import with_beast_tail
+from asset_convert.havok.extract_skeleton_bones import with_beast_tail, with_body_binds
 
 
 def _at(x, y, z) -> np.ndarray:
@@ -24,6 +26,14 @@ def _at(x, y, z) -> np.ndarray:
     m = np.eye(4)
     m[3, :3] = (x, y, z)
     return m
+
+
+def _skin_transform(m: np.ndarray) -> SimpleNamespace:
+    """A stand-in pyffi SkinTransform holding 4x4 `m`."""
+    r = m[:3, :3]
+    rotation = SimpleNamespace(**{f'm_{i + 1}{j + 1}': r[i, j] for i in range(3) for j in range(3)})
+    return SimpleNamespace(rotation=rotation, scale=1.0,
+                           translation=SimpleNamespace(x=m[3, 0], y=m[3, 1], z=m[3, 2]))
 
 
 def test_head_origin_reads_the_source_rig_head():
@@ -65,6 +75,29 @@ def test_skyrim_tables_carry_the_beast_tail(table):
     if not bones:
         pytest.skip('Skyrim skeleton table not generated')
     assert {'TailBone01', 'TailBone02', 'TailBone03', 'TailBone04'} <= set(bones)
+
+
+def test_body_binds_replace_the_skeleton_pose():
+    """A bone a body mesh skins takes that mesh's bind; other bones keep the skeleton's."""
+    bind = _at(1, 2, 3)
+    bind[:3, :3] *= 2.0
+    shape = SimpleNamespace(skin_instance=SimpleNamespace(data=SimpleNamespace(
+        skin_transform=_skin_transform(np.eye(4)),
+        bone_list=[SimpleNamespace(skin_transform=_skin_transform(np.linalg.inv(bind)))])))
+    with patch('asset_convert.havok.extract_skeleton_bones.slot_shapes',
+               return_value=[SimpleNamespace(shape=shape, bones=['Hand'])]):
+        out = with_body_binds({'Hand': _at(0, 0, 0), 'Head': _at(0, 0, 9)}, ['hands.nif'])
+    np.testing.assert_allclose(out['Hand'], bind, atol=1e-9)
+    assert out['Head'].tolist() == _at(0, 0, 9).tolist()
+
+
+def test_skyrim_female_hand_bones_bind_unscaled():
+    """The female table binds the hands at scale 1, as femalehands_1.nif does (the skeleton shrinks them to 0.852)."""
+    bones = load_skeleton(SKEL_SKYRIM_FEMALE)
+    if not bones:
+        pytest.skip('Skyrim skeleton table not generated')
+    for name in ('NPC R Hand [RHnd]', 'NPC L Finger12 [LF12]'):
+        assert abs(np.linalg.norm(bones[name][0, :3]) - 1.0) < 1e-3
 
 
 def test_morrowind_skin_bones_map_onto_skyrim():

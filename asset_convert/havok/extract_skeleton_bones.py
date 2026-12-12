@@ -27,7 +27,9 @@ import numpy as np
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from asset_convert import paths
+from asset_convert.character.body_slots import slot_shapes
 from asset_convert.character.morrowind_body import bind_skeleton
+from asset_convert.character.skin_retarget import skin_transform_to_np
 
 from pyffi.formats.nif import NifFormat
 
@@ -51,6 +53,11 @@ SKYRIM_BEAST_SKELETONS = {
     SKYRIM_SKELETON_MALE: 'meshes\\actors\\character\\character assets\\skeletonbeast.nif',
     SKYRIM_SKELETON_FEMALE: ('meshes\\actors\\character\\'
                              'character assets female\\skeletonbeast_female.nif'),
+}
+#: Vanilla body meshes whose skin binds are each Skyrim skeleton's bind pose.
+SKYRIM_BODY_MESHES = {
+    SKYRIM_SKELETON_MALE: ('malebody_1.nif', 'malehands_1.nif', 'malefeet_1.nif'),
+    SKYRIM_SKELETON_FEMALE: ('femalebody_1.nif', 'femalehands_1.nif', 'femalefeet_1.nif'),
 }
 #: Prefix of the beast skeleton's tail bones.
 _TAIL_PREFIX = 'TailBone'
@@ -148,12 +155,30 @@ def with_beast_tail(bones: dict, beast: dict) -> dict:
     return {**bones, **tail}
 
 
+def with_body_binds(bones: dict, meshes) -> dict:
+    """`bones` with every bone a vanilla body mesh in `meshes` skins moved to that mesh's bind.
+
+    The bind is inv(skin transform @ bone skin transform), as authored.
+    See: docs/commentary/asset_convert_armor.md#skyrim-bind-skeleton
+    """
+    out = dict(bones)
+    for mesh in meshes:
+        for ss in slot_shapes(mesh):
+            sd = ss.shape.skin_instance.data
+            skin = skin_transform_to_np(sd.skin_transform)
+            for i, name in enumerate(ss.bones):
+                bind = skin @ skin_transform_to_np(sd.bone_list[i].skin_transform)
+                out[name] = np.linalg.inv(bind).tolist()
+    return out
+
+
 def _emit(out_dir, label, source, out_name, samples=()):
-    """Extract one skeleton (with its beast tail, for Skyrim), save its JSON and print sample bones."""
+    """Extract one skeleton (Skyrim's with its beast tail and body binds), save its JSON and print sample bones."""
     print(f"{label}: {source}")
     bones = extract_skeleton(source)
     if source in SKYRIM_BEAST_SKELETONS:
         bones = with_beast_tail(bones, extract_skeleton(SKYRIM_BEAST_SKELETONS[source]))
+        bones = with_body_binds(bones, SKYRIM_BODY_MESHES[source])
     save_json(bones, os.path.join(out_dir, out_name))
     for name in samples:
         if name in bones:
