@@ -959,6 +959,16 @@ at the start of the wind-down; neither machine clip raises the whole clip's part
 on the minigun (`temp/fo3_minigun_barrel/proof/`; the old mesh stops the barrel 2.6 s into the hold): wind-up from 700 to 2,700°/s, a steady spin for
 a 6 s hold, and on release 1,362 → 586 → 158 → 0°/s, as the source clip turns it.
 
+<a id="spin-wind-down-window"></a>**The wind-down's triggers are in cropped-clip time.** The wind-down plays the
+spin clip cropped from its `Loop` key, and a clip generator's triggers count from the crop's start. They were
+written in whole-clip seconds (`Loop` + 0.01 and the clip's end − 0.02: 1.643 s and 2.48 s for
+`2hhattackspin`), past the 0.867 s cropped clip, so the re-attack window, `attackStop` and `TES4GunFireEnd` all
+fired together on the last frame. A press during the wind-down then found no window, and every later press
+started nothing: the user's minigun stopped firing for the rest of the session (the runtime log showed the four
+events in one frame, then presses with no graph events). They are now 0.01 s into the wind-down and 0.02 s
+before its end. Proof: `temp/fo3_minigun_relock/proof/` (the same burst, a press in the wind-down, then a hold:
+the old graph's last hold fires nothing, the fixed graph's fires 11 rounds).
+
 <a id="reload-on-the-window"></a>**The empty-magazine check sits on the
 re-attack window too.** The reload transition was only on
 `TES4GunFireEnd`, but a held or spammed trigger takes the

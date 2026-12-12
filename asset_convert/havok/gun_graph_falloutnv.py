@@ -648,10 +648,10 @@ def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
     loops = [gb.pitch_blend(f'{name}_Loop{x}', _pitched(gb, cls, LOOP_ACTION, iron, prefix), loop_trig,
                             looping=False, speed_var=LOOP_SPEED_VAR, parts=not phases) for x in 'AB']
     wound = [(0.0, phases['_down'], False)] if phases else []
+    end = dur - turn - 0.02
     down = gb.pitch_blend(f'{name}_Down', stems,
-                          [(turn + 0.01, ATTACK_WINDOW[0], False), (turn + 0.01, 'attackStop', False),
-                           (dur - 0.02, ATTACK_WINDOW[1], False), (dur - 0.02, 'TES4GunFireEnd', False),
-                           *wound],
+                          [(0.01, ATTACK_WINDOW[0], False), (0.01, 'attackStop', False),
+                           (end, ATTACK_WINDOW[1], False), (end, 'TES4GunFireEnd', False), *wound],
                           looping=False, crop=(turn, 0.0), parts=not phases)
     more = f'(iGunAuto == 1) && !({RELOAD_COND})'
     return gb.sm(f'{name}_Spin', [
