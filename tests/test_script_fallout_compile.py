@@ -114,11 +114,13 @@ def test_karma_reads_and_writes_the_global_or_the_rank(converter):
     assert 'k = (TES4_Attributes.ReadCustomSkill(who, TES4KarmaRank) * 20.0 - 1000.0)' in out
 
 
-def test_a_bool_against_another_number_is_read_as_a_number(converter):
-    """`GetLocked == 2` (locked out) must not become `IsLocked() == True`; 0 and 1 keep the Bool forms.
+def test_three_valued_reads_compare_as_numbers(converter):
+    """GetLocked and GetMapMarkerVisible answer 0 / 1 / 2, so `== 2` can hold; a real Bool's `== 2` cannot.
 
     See: docs/commentary/script_convert.md#a-bool-against-another-number
     """
-    assert _lines(converter, 'if MyTerm.GetLocked == 2\nendif').startswith('If (MyTerm.IsLocked() as Int) == 2')
-    assert _lines(converter, 'if MyTerm.GetLocked == 1\nendif').startswith('If MyTerm.IsLocked()')
-    assert _lines(converter, 'if MyTerm.GetLocked == 0\nendif').startswith('If !(MyTerm.IsLocked())')
+    assert _lines(converter, 'if MyTerm.GetLocked == 2\nendif').startswith('If TES4Polyfill.GetLocked(MyTerm) == 2')
+    assert _lines(converter, 'if MyTerm.GetLocked == 1\nendif').startswith('If TES4Polyfill.GetLocked(MyTerm) == 1')
+    assert _lines(converter, 'if MyMarker.GetMapMarkerVisible == 2\nendif').startswith(
+        'If TES4Polyfill.GetMapMarkerVisible(MyMarker) == 2')
+    assert _lines(converter, 'if MyRef.GetDead == 2\nendif').startswith('If (MyRef.IsDead() as Int) == 2')

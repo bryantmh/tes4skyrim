@@ -108,9 +108,8 @@ FALLOUT_COMMAND_ROWS = {
     'gethitlocation': dict(
         emit='0', note='{f} - Skyrim has no hit location (read as 0)',
         flags='zero_arg'),
-    'getmapmarkervisible': dict(emit='{ref}.IsMapMarkerVisible()',
-                                subj='OBJREF',
-                                flags='bare_bool cmp_bool zero_arg'),
+    'getmapmarkervisible': dict(emit='TES4Polyfill.GetMapMarkerVisible({ref})',
+                                subj='OBJREF', flags='zero_arg'),
     'player.gethealthpercentage': dict(
         emit='Game.GetPlayer().GetActorValuePercentage("Health")',
         flags='zero_arg'),

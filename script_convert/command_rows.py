@@ -257,24 +257,24 @@ COMMAND_ROWS = {
     'closedoor': Cmd('{ref}.SetOpen(false)', SELF),
     'getsize': Cmd('{ref}.GetScale()', SELF),
     #: ResetHealth: TES4 ResetHealth -> RestoreActorValue("Health", 9999)
-    'resethealth': Cmd('{ref}.RestoreActorValue("Health", 9999)', AV, flags='actor_only branch_only'),
+    'resethealth': Cmd('{ref}.RestoreActorValue("Health", 9999)', ACTOR, flags='actor_only branch_only'),
     #: Skyrim takes no args, so the TES4 package argument is dropped.
-    'evaluatepackage': Cmd('{ref}.EvaluatePackage()', AV, flags='actor_arg actor_only zero_arg'),
-    'evp': Cmd('{ref}.EvaluatePackage()', AV, flags='actor_arg actor_only'),
-    'addscriptpackage': Cmd('{ref}.EvaluatePackage()', AV, flags='actor_only drop_args'),
-    'removescriptpackage': Cmd('{ref}.EvaluatePackage()', AV, flags='actor_only drop_args'),
-    'stopwaiting': Cmd('{ref}.EvaluatePackage()', AV, flags='actor_only'),
+    'evaluatepackage': Cmd('{ref}.EvaluatePackage()', ACTOR, flags='actor_arg actor_only zero_arg'),
+    'evp': Cmd('{ref}.EvaluatePackage()', ACTOR, flags='actor_arg actor_only'),
+    'addscriptpackage': Cmd('{ref}.EvaluatePackage()', ACTOR, flags='actor_only drop_args'),
+    'removescriptpackage': Cmd('{ref}.EvaluatePackage()', ACTOR, flags='actor_only drop_args'),
+    'stopwaiting': Cmd('{ref}.EvaluatePackage()', ACTOR, flags='actor_only'),
     #: ClearLookAt / StopLook: Skyrim version takes no args (drop TES4 target arg)
-    'clearlookat': Cmd('{ref}.ClearLookAt()', AV, flags='actor_only'),
-    'stoplook': Cmd('{ref}.ClearLookAt()', AV, flags='actor_only zero_arg'),
-    'stoplooking': Cmd('{ref}.ClearLookAt()', AV, flags='actor_only'),
+    'clearlookat': Cmd('{ref}.ClearLookAt()', ACTOR, flags='actor_only'),
+    'stoplook': Cmd('{ref}.ClearLookAt()', ACTOR, flags='actor_only zero_arg'),
+    'stoplooking': Cmd('{ref}.ClearLookAt()', ACTOR, flags='actor_only'),
     #: GetEquippedItemType: Skyrim requires hand param (0=left, 1=right)
-    'getweaponanimtype': Cmd('{ref}.GetEquippedItemType(1)', AV, flags='actor_only zero_arg'),
+    'getweaponanimtype': Cmd('{ref}.GetEquippedItemType(1)', ACTOR, flags='actor_only zero_arg'),
     'getequippeditemtype': Cmd('{ref}.GetEquippedItemType(1)', AV, flags='branch_only'),
     #: IsRidingHorse: Actor.IsOnMount() in Skyrim
     'isridinghorse': Cmd('{ref}.IsOnMount()', AV, flags='cmp_bool'),
     #: GetRace: ref.GetRace() -> ref.GetRace()
-    'getrace': Cmd('{ref}.GetRace()', AV, flags='actor_only'),
+    'getrace': Cmd('{ref}.GetRace()', ACTOR, flags='actor_only'),
     #: IsInInterior: ref.IsInInterior -> ref.GetParentCell().IsInterior()
     'isininterior': Cmd('{ref}.GetParentCell().IsInterior()', AV, flags='bare_bool cmp_bool objref_self'),
     #: GetContainer: item.GetContainer -> item.GetContainer()
@@ -715,7 +715,8 @@ COMMAND_ROWS = {
     #: --- Misc ---
     'getparentref': Cmd('GetLinkedRef', MAP, flags='objref_self zero_arg'),
     'lock': Cmd('Lock', MAP, flags='objref_self'),
-    'getlocked': Cmd('IsLocked', MAP, flags='bare_bool cmp_bool objref_self zero_arg'),
+    #: Fallout's 0 / 1 / 2. See: docs/commentary/script_convert.md#a-bool-against-another-number
+    'getlocked': Cmd('TES4Polyfill.GetLocked({ref})', OBJREF, flags='zero_arg'),
     'getlocklevel': Cmd('GetLockLevel', MAP, flags='objref_self zero_arg'),
     'setownership': Cmd('SetActorOwner', MAP), # handled by special handler above
     #: Oblivion.exe clamps SetScale to 0.5..2.0; FO3/FNV do not. See: docs/commentary/script_convert.md#setscale-is-clamped

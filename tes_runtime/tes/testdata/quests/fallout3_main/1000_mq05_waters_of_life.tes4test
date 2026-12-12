@@ -198,6 +198,10 @@ end
 # escort waits beyond each door for the player, who uses it after her. Garza (GarzaRef 0001E764, not essential) flees
 # with her through PPurity02 (MQ05Stage80ScientistToTunnel) past the Enclave, and the player covers him: Garza's sit
 # in the tunnel (MQ05GarzaTriggerWallScript) happens only while he lives (fo3 full_e: killed in PPurity02, undefended).
+# `defend` reaches only fights near the player, and Garza still died in PPurity02 twice (12-11), so once in that room
+# the player shoots its three MQ05 Enclave troops (LvlEnclaveGunCheckPoint 000AA1BC/BD/C0, enable parent
+# MQ05EnclaveTroopsMarker; the MQ11 ones beside them are left alone). With Garza dead FO3 goes on (85 -> 200 at the
+# Citadel), but these cases follow the route a player who saves him takes.
 case mq05_taft_start
 bye if open
 until 600 GetStage MQ05 >= 80
@@ -207,6 +211,10 @@ until 3600 DoctorLiRef.GetInCell PPurity02 == 1
 follow
 activate PPSideDoor01Ref2
 wait 60
+run
+when 000AA1BC.GetDead == 0: 000AA1BC.kill player
+when 000AA1BD.GetDead == 0: 000AA1BD.kill player
+when 000AA1C0.GetDead == 0: 000AA1C0.kill player
 follow DoctorLiRef
 until 3600 DoctorLiRef.GetInCell TaftTunnel02 == 1
 follow

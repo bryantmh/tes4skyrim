@@ -729,7 +729,7 @@ def menus() -> None:
 
 
 def connect(seconds: float) -> Bridge:
-    """A bridge connection once the game answers `ping`, polling up to `seconds`."""
+    """A bridge connection once the game answers `ping`, polling up to `seconds`; fails at once if the game exits."""
     deadline = time.time() + seconds
     while True:
         try:
@@ -737,6 +737,8 @@ def connect(seconds: float) -> Bridge:
             bridge.ping()
             return bridge
         except BridgeError:
+            if not running_pid():
+                raise BridgeError('GAME EXITED before the bridge came up', 'E_EXITED')
             if time.time() > deadline:
                 raise
             time.sleep(1)
@@ -1351,7 +1353,8 @@ def run_cases(args, game: CaseGame) -> int:
                 enter_game(bridge, args, cases)
                 lines = wait_results(results, args.timeout, bridge, args.checkpoints, game)
         except BridgeError:
-            crash_capture.snapshot(running_pid(), tag='nostart_%s' % time.strftime('%m%d_%H%M%S'))
+            if running_pid():
+                crash_capture.snapshot(running_pid(), tag='nostart_%s' % time.strftime('%m%d_%H%M%S'))
             raise
         finally:
             if not args.keep:

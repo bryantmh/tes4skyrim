@@ -1062,6 +1062,32 @@ Bool Function IsInContainer(ObjectReference akRef) Global
   Return akRef.GetParentCell() == None
 EndFunction
 
+; GetLocked: 0 open, 1 locked, 2 a terminal the player cannot open (FNV
+; Script_GetLockedConditionFunction). A lock's own 2 is a lock broken by
+; forcing, which Skyrim has none of.
+; See: docs/commentary/script_convert.md#a-bool-against-another-number
+Int Function GetLocked(ObjectReference akRef) Global
+  If akRef == None
+    Return 0
+  EndIf
+  TES4_Terminal terminal = akRef as TES4_Terminal
+  If terminal
+    Return terminal.TES4GetLocked()
+  EndIf
+  Return akRef.IsLocked() as Int
+EndFunction
+
+; GetMapMarkerVisible: 0 hidden, 1 visible, 2 visible and a fast-travel target
+; (FNV Script_GetMapMarkerVisibleConditionFunction).
+Int Function GetMapMarkerVisible(ObjectReference akMarker) Global
+  If akMarker == None || !akMarker.IsMapMarkerVisible()
+    Return 0
+  ElseIf akMarker.CanFastTravelToMarker()
+    Return 2
+  EndIf
+  Return 1
+EndFunction
+
 ; ==========================================================================
 ; Magic / Actor State
 ; ==========================================================================

@@ -610,6 +610,7 @@ def primed_converter(rec: dict, xref: CrossRefGraph, source: str) -> ScriptConve
     attached = xref.attached_signatures(formid)
     conv.sc.on_book = attached == {'BOOK'}
     conv.sc.on_item = bool(attached & CARRIED_SIGNATURES)
+    conv.sc.on_object = bool(attached - {'', 'NPC_', 'CREA'})
     return conv
 
 

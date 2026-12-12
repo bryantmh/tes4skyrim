@@ -193,7 +193,9 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
   for the running heavy job" is queued, not hung; an empty log isn't a dead job; a
   lock held by the same plugin+stage means yours is a duplicate. Launch without
   checking load; wait for the notification, no busywork.
-- **Build only the plugin under test**; ask, with the cost, before any other.
+- **Build only the plugin under test**; ask, with the cost, before any other,
+  except a script rebuild: scripts are shared, so a script change rebuilds every
+  plugin unasked ([why](#static-scripts-rebuild-all)).
   Nehrim scripts also rebuild `Translation.esp`'s. Morrowind-format plugins have no
   scripts stage; test Morrowind changes via the compat patch, `Tamriel_Data.esm`
   and `TR_Mainland.esm` with `--morrowind-source morroblivion`.

@@ -75,7 +75,8 @@ end
 # Firebolt (#0001C789, kept as written) cast at each stands in for the BB-gun shots. `run` translates the targets;
 # `console` would not. A Firebolt cast from the range counter (~900 away) never reaches them, so the player goes up
 # to the targets first (one explosion there hits all three). 55 enables the Radroach; Dad's "Careful! It's a
-# Radroach." sets 60.
+# Radroach." sets 60. The later casts run only before 55: one fired after it killed the new Radroach beside the
+# targets, so cg02_radroach found it dead and Dad's stage-55 greeting (0001F9C8, choices) held the talk (12-11).
 # The player shoots from the near end of the range, on Dad's navmesh piece and east of where he waits, so the BB
 # shots fly away from him. The floor by the targets is its own navmesh island in Fallout 3 too (Vault101d's seven
 # NAVMs have no NVCI links but doors), so a player teleported there by `approach 000304EB` left Dad's stage-55
@@ -89,15 +90,18 @@ run
 player.cast #0001C789 000304EB left
 wait 60
 run
-player.cast #0001C789 0007674B left
+when GetStage CG02 < 55: player.cast #0001C789 0007674B left
 wait 60
 run
-player.cast #0001C789 00076746 left
+when GetStage CG02 < 55: player.cast #0001C789 00076746 left
 until 900 GetStage CG02 >= 55
 until 900 GetStage CG02 >= 60
 end
 
-# 60: the Radroach dies (70, CG02RadroachSCRIPT OnDeath); Dad's "Good work!" (0001F9C6, goodbye) sets 80; Jonas
+# 60: the Radroach dies (70, CG02RadroachSCRIPT OnDeath); Dad says "Good work!" (0001F9C6, goodbye) unasked and it
+# sets 80. Sometimes he then greets again, unasked, with his stage >= 55 "Having trouble with that Radroach?"
+# (0001F9C8, choices; open worklog item "A force greet whose line is a Goodbye line"), so the case always takes or
+# opens that greeting and answers it to its Goodbye "I can do it!" (12-11); Jonas
 # and Dad take their places (JonasReady, DadReady), and the player stands beside Dad in a CG02PlayerPictureTrigger
 # (REFR 00060C81, a 27 x 35 box at 1654 -12604) facing Jonas within 45 degrees (PlayerReady; Jonas stands west,
 # heading 251): CG02SCRIPT sets 90, Jonas's SayTo 95, the flash 98, then 100 (CG03 0).
@@ -105,8 +109,10 @@ case cg02_radroach
 run
 CG02RadroachREF.kill player
 until 900 GetStage CG02 >= 70
-activate CG02DadREF
 until 900 GetStage CG02 >= 80
+talk CG02DadREF
+ask How do I kill it?
+ask I can do it!
 bye if open
 until 1800 CG02.JonasReady == 1
 until 1800 CG02.DadReady == 1

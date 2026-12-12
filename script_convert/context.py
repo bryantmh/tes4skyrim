@@ -69,6 +69,8 @@ class ScriptContext:
     on_book: bool = False
     #: The script sits on an inventory item (constants.CARRIED_SIGNATURES), so its poll also runs while carried.
     on_item: bool = False
+    #: A record the script sits on is a known non-actor, so it binds only as an ObjectReference.
+    on_object: bool = False
 
     # --- Emission bookkeeping ----------------------------------------------
     #: Quest -> latch variable, for stage timers.  Per-script: a latch

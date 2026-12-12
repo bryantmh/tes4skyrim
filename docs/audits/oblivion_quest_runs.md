@@ -221,6 +221,7 @@ waiting for an NPC, SetDisposition for persuasion, generic fixes only, no docs/t
 | held picks (12-06) | import | 13 Travels Must Complete | first import flagged 31 incl. Follow/Wander (MS49FollowPlayer, MotierreFollow) -> Travel-only; altar cell 1 navm / 1 component straight from the import. Wake only through a reference the writer's source names (unbound SEGrommokRef wakes hit None). Lewin's two "stuck" chamber1 failures stood at the same point behind the east wall (-3838 4558), off-mesh: OPEN |
 | full_run 1 (12-06) | NEW GAME + sewer save | main 94/95, SI 89/92 | main: mq16_dragonfires (Ocato, as 11-30). SI: se03a_chamber2 (Keys shape, OPEN), se05_anya (post-torture line, OPEN), se07a_chambers (Alason line, OPEN). Baseline SI 85-87 |
 | full_run 2 (12-06) | NEW GAME + sewer save | main 94/95, SI 90/92 | main: mq05_astav (Baurus cellar landing, OPEN). SI: se05_anya (Herdir in another cell from Anya, 3.4e38: follow across cells, OPEN), se07a_chambers. se03a_chamber1 and chamber2 PASS in chain. se07a_chambers both runs: SE07A already at stage 30 when the case runs (Syl's death sets 30 early, OPEN since 12-05), Kithlan's ambush needs < 28 |
+| gl (12-12) | regression of the three-valued `GetLocked` scripts (27 Oblivion scripts change; every reached site a door, `GetLocked` = `IsLocked() as Int`; script_convert.md#a-bool-against-another-number) | main 17/17, SI 1 | main: ambush_b_trigger .. sewers_tutorial_ends 11/11 (CGAmbush gate, CG dungeon exit), MQ09 6/6 (Sancre Tor door). SI: se02_gates PASS, se02_jayred_lead STALLED: Jayred 881 from SE02GardenCourtyardGateRef (the changed check runs only within 512), procedure -1 = the OPEN "current, procedure -1" class; gate GetLocked 1. se02_gardens .. se03 not reached |
 
 ---
 
@@ -424,6 +425,7 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
 - The "current, procedure -1" class (Baurus cellar landing, Ocato in mq16_dragonfires 340 away, Martin escort, Jayred, Herdir landing,
   Kaneh, Glenroy party at G): `evp` never restarts, re-placement does; some from checkpoint saves taken mid-package (bridge requests ran on job
   threads; engine-queued saves fixed walk_marker_g). Writeup: repeated_failures_2026-11-29.md. Ocato force greet never reaches 0x660410.
+  Seen again 12-12 (ledger gl): Jayred in se02_jayred_lead, SE02 60, stood 881 from SE02GardenCourtyardGateRef at (-48113, 362, 1212).
 - Gnarl race (se03a_chamber1, ~1 in 2 early): Grommok shoved off marker / navmesh ramps; pick window (package needs StartMeUp == 5 for a
   moment; Papyrus EvaluatePackage is deferred, 0x9e81b0 -> 0x66ccf0 immediate 0); creature speed gap (shipped clip speed vs Oblivion formula).
 - SE05 torture race (SE05QuestScript clears TargetRef between fragment write and Herdir's pass); se05_anya / caldana post-torture lines (victim

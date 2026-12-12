@@ -59,6 +59,19 @@ Bool Function TES4IsLocked()
   Return GetLockLevel() == 0 && TES4Locked
 EndFunction
 
+; GetLocked on this terminal: 2 where GetTerminalAccessResult is 2 (locked out, or
+; difficulty 5) and the player holds no password note, else 1 while locked.
+Int Function TES4GetLocked()
+  If TES4Opened || !TES4IsLocked()
+    Return 0
+  ElseIf TES4Password && Game.GetPlayer().GetItemCount(TES4Password) > 0
+    Return 1
+  ElseIf TES4Failures > 0 || TES4Level() >= 5
+    Return 2
+  EndIf
+  Return 1
+EndFunction
+
 ; The lock's level as the terminal's difficulty (GetLockLevel's bands), else the base's.
 Int Function TES4Level()
   Int level = GetLockLevel()

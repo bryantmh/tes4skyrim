@@ -187,7 +187,7 @@ PAPYRUS_BOOL_FUNCTIONS = {
     'istrespassing', 'isavrecoverydisabled', 'isfurnitureinuse',
     'isflightblocked', 'isinterior', 'islocked',
     'isactor', 'isactorsaioff', 'isplayable', 'isplayable2',
-    'getdead', 'getdisabled', 'getlocked', 'getghost', 'getisalerted',
+    'getdead', 'getdisabled', 'getghost', 'getisalerted',
     'getincombat', 'getnobleedoutrecovery', 'getisplayablerace',
     'getcurrentweatherpercent', 'getiscurrentpackage',
     'hasspell', 'hasmagiceffect', 'hasperk', 'haseffectkeyword',

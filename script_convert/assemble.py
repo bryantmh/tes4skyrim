@@ -91,12 +91,15 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _prepare(conv, name: str, source: str, extends: str, editor_id: str):
-    """Parse the script and load the context: symbols, then facts."""
+    """Parse the script and load the context: symbols, then facts.
+
+    A script calling Actor-only functions on a bare Self becomes an Actor script, unless a record it sits on is a
+    known non-actor (`sc.on_object`), which Papyrus would then refuse to bind.
+    See: docs/commentary/script_convert.md#extends-inference
+    """
     conv.sc.edid = editor_id or name
     conv.sc.can_halt = True
-    # A script calling Actor-only functions on a bare Self is an ACTOR script,
-    # whatever the record said.
-    if extends == 'ObjectReference':
+    if extends == 'ObjectReference' and not conv.sc.on_object:
         extends = conv._infer_extends(source, extends)
     conv._script_extends = extends
 

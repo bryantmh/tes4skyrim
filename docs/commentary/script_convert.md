@@ -319,9 +319,24 @@ open, 1 locked, 2 locked out or needing a key (`Script_GetLockedConditionFunctio
 tesconditionfunctions.cpp:4676), and CG04Script's `CG04OverseersTerminalREF.getLocked == 2`
 shows the "You are now locked out of the terminal" tutorial (CGTutorial 110). Once terminal
 locks became real it fired the moment CG04 began, and the box sat over Amata's wake-up talk
-(fo3 full2). Such a comparison now reads the Bool as its number, `(X as Int) == 2`.
-`GetLocked` itself still answers only 0 or 1: a locked-out terminal's 2 is not reported yet.
-Sites comparing `GetLocked` with 2: FO3 1, FNV 5, Oblivion 0.
+(fo3 full2).
+
+A real Bool against another number now reads as its 0/1 number, `(X as Int) == 2`, which is
+false, as in the source. The first fix (12-10) applied that to `GetLocked` too, which made
+every `== 2` test dead: the box stopped only because the check could no longer pass. The
+two Fallout functions that answer 0 / 1 / 2 now convert to Int reads that report all three:
+
+- `GetLocked` -> `TES4Polyfill.GetLocked`: a terminal answers through
+  `TES4_Terminal.TES4GetLocked` in `GetTerminalAccessResult`'s order (FNV
+  playercharacter.cpp:45304): no password note held and locked out (`TES4Failures`) or
+  difficulty 5 is 2, otherwise locked is 1. A lock's own 2 is `MeetsMinimumLockLevel`,
+  a lock broken by forcing (`SetLocked(false)` clears it), which Skyrim lacks: 0 / 1 there.
+- `GetMapMarkerVisible` -> `TES4Polyfill.GetMapMarkerVisible`: 1 visible, 2 visible and
+  `CanFastTravelToMarker()` (FNV `Script_GetMapMarkerVisibleConditionFunction`, 2 =
+  `IsTravelLocation`).
+
+Sites comparing with 2: `GetLocked` FO3 1 (CG04's lockout tutorial), FNV 5;
+`GetMapMarkerVisible` FNV 5 (VMQ01's Nipton marker, NarratorScript x3, VDialogueEDE).
 
 ## Comparing an inert operand
 <a id="comparing-an-inert-operand"></a>
@@ -734,7 +749,7 @@ indexes existed only in the scan, so `TES4_MG17Script.psc` referenced six
 <script> --props` — compare the bound set against the `.psc` declarations, and
 never assume a correct-looking `.psc` means the binding happened.
 
-### `extends` must be a base type EVERY attaching record can bind (2026-07-31)
+### <a id="extends-inference"></a>`extends` must be a base type EVERY attaching record can bind (2026-07-31)
 
 The quietest failure in the pipeline so far. Papyrus binds a script to a form
 only when the declared base type matches; a mismatch is rejected outright and
@@ -765,6 +780,13 @@ quest-script audit ([quest_script_conversion.md](../audits/quest_script_conversi
   the first actor attachment, so every DOOR copy was unbound — and its empty
   `OnActivate`, which exists purely to *consume* the activation, never ran.
   The base type must now be one all attachments can bind.
+* **A genuinely Actor-only call on a script that also sits on a non-actor**
+  (2026-12-11). Fallout 3's `MQ09HoldingCellPresIntercomScript` sits on a CREA
+  and a talking activator; its bare `Look Player` made `_infer_extends` upgrade
+  it to `Actor`, and the TACT copy never bound. The pre-scan now runs only when
+  no attaching record is a known non-actor (`ScriptContext.on_object`, set in
+  `pipeline.primed_converter`); the call is then cast, `(Self as Actor)`, which
+  is None on the non-actor copy. FO3: 3 scripts change; 0 FO3 bind errors after.
 
 Rules that follow:
 

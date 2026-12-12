@@ -4363,6 +4363,25 @@ class TestInferExtendsDoesNotBreakBinding:
                     'scn X\n\nbegin gamemode\n\tsetghost 1\nend'):
             assert ScriptConverter._infer_extends(src, 'ObjectReference') == 'Actor'
 
+    def test_a_script_also_on_a_non_actor_keeps_objectreference(self):
+        """FO3 MQ09HoldingCellPresIntercomScript (CREA + TACT): `Look Player` is cast, the type stays bindable."""
+        src = 'scn X\nshort x\nBegin GameMode\n\tif x == 1\n\t\tLook Player\n\tendif\nEnd\n'
+        conv = ScriptConverter(CrossRefGraph())
+        conv.sc.on_object = True
+        out = conv.convert_standalone('X', src, 'ObjectReference', 'X')
+        assert 'extends ObjectReference' in out
+        assert '(Self as Actor).SetLookAt(Game.GetPlayer())' in out
+
+    def test_a_bare_evp_on_a_non_actor_is_cast(self):
+        """Nehrim MQ19DachScript (an ACTI): bare `EVP` must cast Self, or the script does not compile."""
+        src = 'scn X\nshort x\nBegin GameMode\n\tif x == 1\n\t\tEVP\n\t\tStopLook\n\tendif\nEnd\n'
+        conv = ScriptConverter(CrossRefGraph())
+        conv.sc.on_object = True
+        out = conv.convert_standalone('X', src, 'ObjectReference', 'X')
+        assert 'extends ObjectReference' in out
+        assert '(Self as Actor).EvaluatePackage()' in out
+        assert '(Self as Actor).ClearLookAt()' in out
+
 
 class TestBareActorCallUsesTheEventActor:
     """Inside an event that hands us the actor it is about, TES4's implicit
