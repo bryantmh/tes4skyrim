@@ -61,11 +61,16 @@ expect player->GetForceSneak == 0
 end
 
 case setpos
+# From open floor before Arrille (as 45_talk stands the player), along open floor: x 64 is inside
+# the shop's east fixtures at most y, where the engine pushes the player back out.
 run
-player->SetPos x 64
+player->PositionCell -257 -161 135 0 "Seyda Neen, Arrille's Tradehouse"
+wait 10
+run
+player->SetPos x -200
 wait 5
-expect player->GetPos x > 60
-expect player->GetPos x < 68
+expect player->GetPos x > -204
+expect player->GetPos x < -196
 end
 
 case position
@@ -87,8 +92,13 @@ arrille->SetAtStart
 end
 
 case lineofsight
-expect arrille->GetLineOfSight player >= 0
-expect arrille->GetLOS player >= 0
+# The player stands before Arrille (as 45_talk does), so he sees them: 1. The id before HasLOS,
+# HasFamilyRelationship, answered 0 here.
+run
+player->PositionCell -257 -161 135 0 "Seyda Neen, Arrille's Tradehouse"
+wait 10
+expect arrille->GetLineOfSight player == 1
+expect arrille->GetLOS player == 1
 expect arrille->GetDetected player >= 0
 end
 

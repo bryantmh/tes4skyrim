@@ -48,7 +48,6 @@ constexpr std::uint64_t kLookupFormByID = 14617;
 // never stopped.
 // See: docs/commentary/morrowind_runtime.md#sound-opcodes
 constexpr std::uint64_t kSoundPlay = 56740;
-constexpr std::uint64_t kSoundPlayAndWait = 56741;
 constexpr std::uint64_t kSoundStopInstance = 56742;
 constexpr std::uint64_t kSoundSetInstanceVolume = 56743;
 

@@ -14,7 +14,7 @@ del /q obj\*.obj 2>nul
 echo [build] compiling ArchiveLoader...
 cl /nologo /c /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG /I..\common ^
    plugin.cpp archives.cpp ^
-   ..\common\addresses.cpp ..\common\hook.cpp ..\common\log.cpp ..\common\paths.cpp /Fo:obj\
+   ..\common\addresses.cpp ..\common\version_db.cpp ..\common\hook.cpp ..\common\log.cpp ..\common\paths.cpp /Fo:obj\
 if errorlevel 1 (
     echo [build] ERROR: ArchiveLoader compilation failed
     exit /b 1

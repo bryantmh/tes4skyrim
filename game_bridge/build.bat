@@ -21,8 +21,9 @@ cd /d "%~dp0plugin"
 if not exist obj mkdir obj
 
 echo [build] compiling...
-cl /nologo /c /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG ^
-   plugin.cpp commands.cpp console_exec.cpp console_capture.cpp ^
+cl /nologo /c /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG /I"%~dp0..\tes_runtime\common" ^
+   "%~dp0..\tes_runtime\common\version_db.cpp" "%~dp0..\tes_runtime\common\hook.cpp" ^
+   "%~dp0..\tes_runtime\common\paths.cpp" plugin.cpp commands.cpp console_exec.cpp console_capture.cpp ^
    papyrus_capture.cpp detour.cpp rawmem.cpp generic_hook.cpp script_object.cpp trace.cpp ^
    game.cpp addresses.cpp pipe_server.cpp main_thread.cpp json.cpp log.cpp frame_capture.cpp ^
    /Fo:obj\

@@ -47,8 +47,9 @@ std::string OldFolderBeside(const std::string& root, const char* old);
 // (DEPRECATED) from the old runtimes' own ini files, else `fallback`.
 int IniInt(const char* section, const char* key, int fallback);
 
-// The SKSE log folder with a trailing backslash, or "" when Documents is
-// unknown; every file a plugin writes for a human goes here.
+// The SKSE log folder with a trailing backslash (My Games\Skyrim VR under
+// SkyrimVR.exe, where SKSEVR and Papyrus log, else Skyrim Special Edition), or
+// "" when Documents is unknown; every file a plugin writes for a human goes here.
 std::wstring LogDir();
 
 }  // namespace tesruntime

@@ -5,8 +5,8 @@
 #include <cstring>
 #include <vector>
 
-#include "addresses.h"
 #include "log.h"
+#include "version_db.h"
 
 namespace tesruntime {
 
@@ -86,6 +86,11 @@ int FindCallsTo(std::uintptr_t fn, std::size_t scanLen, std::uintptr_t target,
         ++found;
     }
     return found;
+}
+
+std::uintptr_t CallTargetAt(std::uintptr_t site) {
+    const auto* p = reinterpret_cast<const std::uint8_t*>(site);
+    return p[0] == 0xE8 ? CallTarget(p) : 0;
 }
 
 std::uintptr_t FindCallTo(std::uintptr_t fn, std::size_t scanLen, std::uintptr_t target) {

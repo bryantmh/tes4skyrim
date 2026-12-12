@@ -206,9 +206,10 @@ constexpr const char* kSigConsolePrint =
 //     -> CompleteObjectLocator -> vtable        (rva 0x17b5b70, id 216736)
 //     -> vtable[1] = Log                        (rva 0x945290)
 //
-// The prologue saves rdx into rdi before anything else, which is what pins the
-// message to arg2.
-constexpr std::uint64_t kPapyrusLog = 53551;   // 0x945290 -> 0x9a43d0
+// The message is arg2 (rdx) on every build. Nothing calls Log directly (0
+// xrefs on 1.6.1170, 1.5.97 and VR 1.4.15), so the hook swaps vtable slot 1.
+constexpr std::uint64_t kPapyrusLoggerVtable = 216736;  // 0x17b5b70 -> 0x190c300
+constexpr std::size_t   kPapyrusLogSlot = 1;
 
 // Script::ctor prologue:
 //   push rbx / sub rsp,20 / mov rbx,rcx / call <base ctor> / mov ecx,[rip+?]
@@ -223,5 +224,23 @@ constexpr std::uint64_t kPapyrusLog = 53551;   // 0x945290 -> 0x9a43d0
 constexpr const char* kSigScriptCtor =
     "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? "
     "48 8D 05 ?? ?? ?? ?? 48 89 03 45 33 C0 4C 89 43 60";
+
+// The ids tools/live/test_instance.py passes to `call` and `readmem` by number, declared here so the pre-AE
+// table maps them for SE and VR (pre_ae_ids.txt lists them): the menu manager, MainMenu's StartNewGame,
+// MessageBoxMenu's buttonPress and the message-box queue, the save manager and its QueueSaveLoadTask, the two
+// per-frame deltas, and PlayBink.
+constexpr std::uint64_t kToolMenuManager = 400327;
+constexpr std::uint64_t kToolNewGame = 52118;
+constexpr std::uint64_t kToolButtonPress = 52279;
+constexpr std::uint64_t kToolMessageBoxQueue = 406362;
+constexpr std::uint64_t kToolSaveManager = 403340;
+constexpr std::uint64_t kToolQueueSaveTask = 35769;
+constexpr std::uint64_t kToolGameDelta = 410199;
+constexpr std::uint64_t kToolRealDelta = 410200;
+constexpr std::uint64_t kToolPlayBink = 55488;
+
+// MenuManager::IsMenuOpen(manager, const BSFixedString& name): game.cpp's main-menu test, with
+// kToolMenuManager's singleton and kFixedStringCtor.
+constexpr std::uint64_t kMenuManagerIsMenuOpen = 82074;
 
 }  // namespace bridge::ids

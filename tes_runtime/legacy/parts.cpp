@@ -37,10 +37,10 @@ int PlayUnder(void* object, void* tag, int depth) {
         sequence::Play(seq);
         ++n;
     }
-    void* kids = At<void*>(node, kNodeChildren);
-    const std::uint16_t count = At<std::uint16_t>(node, kNodeChildCount);
+    void** kids = NodeChildren(node);
+    const std::uint16_t count = NodeChildCount(node);
     for (std::uint16_t i = 0; kids && i < count; ++i) {
-        n += PlayUnder(At<void*>(kids, i * sizeof(void*)), tag, depth + 1);
+        n += PlayUnder(kids[i], tag, depth + 1);
     }
     return n;
 }

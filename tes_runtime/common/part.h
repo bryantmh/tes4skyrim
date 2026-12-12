@@ -19,9 +19,6 @@ struct PartStart {
     SKSEMessagingInterface* messaging = nullptr;
     // ResolveEngine() succeeded: the shared engine services are bound.
     bool engine = false;
-    // The Address Library database for this runtime loaded (an AE build);
-    // false when only the parts' built-in pre-AE tables answer.
-    bool addressLibrary = false;
 };
 
 struct Part {

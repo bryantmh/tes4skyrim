@@ -81,7 +81,7 @@ echo [build] compiling the Fallout part...
 pushd "%RT%\fallout"
 cl %FLAGS% /I"%RT%\fallout" /I"%RT%\legacy" ^
    fallout_part.cpp "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\gun_spread.cpp" "%RT%\legacy\gun_holster.cpp" "%RT%\legacy\gun_pitch.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" sever.cpp ^
-   "%RT%\legacy\terminal.cpp" "%RT%\legacy\terminal_hack.cpp" "%RT%\legacy\terminal_lock.cpp" terminal_sound.cpp mines.cpp thrown.cpp beam.cpp pipboy.cpp ^
+   "%RT%\legacy\terminal.cpp" "%RT%\legacy\terminal_hack.cpp" "%RT%\legacy\terminal_lock.cpp" terminal_sound.cpp "%RT%\legacy\mines.cpp" "%RT%\legacy\thrown.cpp" "%RT%\legacy\beam.cpp" "%RT%\legacy\pipboy.cpp" ^
    /Fo:"%~dp0obj\fallout\\"
 set ERR=%errorlevel%
 popd
@@ -92,7 +92,7 @@ if not "%ERR%"=="0" (
 
 echo [build] compiling common...
 cl %FLAGS% ^
-   "%COMMON%\addresses.cpp" "%COMMON%\custom_menu.cpp" "%COMMON%\engine.cpp" "%COMMON%\gamebryo_sequence.cpp" ^
+   "%COMMON%\addresses.cpp" "%COMMON%\version_db.cpp" "%COMMON%\custom_menu.cpp" "%COMMON%\engine.cpp" "%COMMON%\gamebryo_sequence.cpp" ^
    "%COMMON%\glide.cpp" "%COMMON%\hook.cpp" "%COMMON%\json.cpp" "%COMMON%\log.cpp" "%COMMON%\main_tick.cpp" ^
    "%COMMON%\mod_event.cpp" "%COMMON%\paths.cpp" "%COMMON%\peers.cpp" "%COMMON%\ref_handle.cpp" ^
    "%COMMON%\scaleform_log.cpp" "%COMMON%\test_runner.cpp" "%COMMON%\ui_message.cpp" /Fo:obj\common\
@@ -126,12 +126,12 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\test_backend.cpp" "%RT%\legacy\script_tables.cpp" "%MWP%\persuasion.cpp" ^
    "%MWP%\conversation_persuasion.cpp" "%MWP%\conversation_modal.cpp" "%MWP%\conversation_travel.cpp" ^
    "%MWP%\travel.cpp" "%RT%\legacy\game_calls.cpp" "%MWP%\game_calls_move.cpp" "%MWP%\game_calls_ai.cpp" ^
-   "%RT%\legacy\game_calls_query.cpp" "%MWP%\game_calls_spell.cpp" "%MWP%\game_calls_message.cpp" ^
+   "%RT%\legacy\game_calls_query.cpp" "%MWP%\game_calls_spell.cpp" "%RT%\legacy\game_calls_message.cpp" ^
    "%MWP%\game_calls_control.cpp" "%MWP%\game_calls_state.cpp" "%RT%\legacy\game_calls_crime.cpp" ^
    "%MWP%\game_calls_combat.cpp" "%MWP%\game_calls_teleport.cpp" "%MWP%\game_calls_flight.cpp" ^
    "%MWP%\game_calls_jump.cpp" "%MWP%\game_calls_still.cpp" ^
    "%MWP%\game_calls_preload.cpp" "%MWP%\game_calls_sanctuary.cpp" "%MWP%\game_calls_anim.cpp" ^
-   "%MWP%\game_calls_owner.cpp" "%MWP%\game_calls_skills.cpp" ^
+   "%MWP%\game_calls_owner.cpp" "%RT%\legacy\game_calls_skills.cpp" ^
    "%MWP%\game_calls_werewolf.cpp" "%MWP%\game_calls_brawl.cpp" "%MWP%\game_calls_weather.cpp" ^
    "%MWP%\cosave.cpp" "%MWP%\main_thread.cpp" /Fo:obj\morrowind\
 if errorlevel 1 (

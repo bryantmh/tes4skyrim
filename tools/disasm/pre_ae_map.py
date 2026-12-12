@@ -59,6 +59,59 @@ HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kCraftingHelpId': {SE_VERSION: 0x8cfea0, 'VR': 0x8fcf60},
                'kInventoryItemSelect': {'VR': 0x8bb9c0},
                'kQuestInstanceText': {SE_VERSION: 0x33a7c0, 'VR': 0x34a080},
+               'kQuestEnsureStarted': {SE_VERSION: 0x370910, 'VR': 0x3802b0},
+               'kQuestObjectiveSetState': {SE_VERSION: 0x33c010, 'VR': 0x34b8d0},
+               'kRefRemoveForm': {SE_VERSION: 0x9af710, 'VR': 0x9ea240},
+               'kToggleSleepWaitMenu': {SE_VERSION: 0x8bde30, 'VR': 0x8ead70},
+               'kActorDrinkPotion': {'VR': 0x639d50},
+               'kGameSettings': {SE_VERSION: 0x2ec58b0, 'VR': 0x2f8a780},
+               'kVmHitProcess': {SE_VERSION: 0x9271e0, 'VR': 0x961c30},
+               'kVmSleepStartProcess': {SE_VERSION: 0x929580, 'VR': 0x963fd0},
+               'kVmSleepStopProcess': {SE_VERSION: 0x9296b0, 'VR': 0x964100},
+               'kActorFollowUpdate': {SE_VERSION: 0x661be0, 'VR': 0x66af30},
+               'kActorGetCharController': {SE_VERSION: 0x5d2190, 'VR': 0x5da750},
+               'kExtraListInventoryChanges': {SE_VERSION: 0x113e20, 'VR': 0x124400},
+               'kExtraListSoulLevel': {SE_VERSION: 0x113900, 'VR': 0x123ee0},
+               'kExtraListCount': {SE_VERSION: 0x1137b0, 'VR': 0x123d90},
+               'kDescriptionGet': {SE_VERSION: 0x190480, 'VR': 0x1a01b0},
+               'kIoManagerPump': {SE_VERSION: 0xd2bb80, 'VR': 0xd73e20},
+               'kMovieFileExists': {SE_VERSION: 0xec4420, 'VR': 0xf20ef0},
+               'kHandAnimType': {SE_VERSION: 0x186ef0, 'VR': 0x196c20},
+               'kGraphSetVariableInt': {SE_VERSION: 0xaf7190, 'VR': 0xb31f70},
+               'kGraphSetVariableFloat': {SE_VERSION: 0xaf7250, 'VR': 0xb32030},
+               'kShowArrowCountName': {SE_VERSION: 0x16b2e18, 'VR': 0x1737218},
+               'kNodeHavokFlag': {SE_VERSION: 0xda8280, 'VR': 0xdfd200},
+               'kNodeHavokEnable': {SE_VERSION: 0xda8780, 'VR': 0xdfd700},
+               'kReapplyDismember': {SE_VERSION: 0x5f3470, 'VR': 0x5fbba0},
+               'kDismemberSkinRtti': {SE_VERSION: 0x3013660, 'VR': 0x316be60},
+               'kHitArmorXp': {SE_VERSION: 0x628c20, 'VR': 0x631af0},
+               'kRandomInt': {SE_VERSION: 0xc081a0, 'VR': 0xc43030},
+               'kBipedBodyEntry': {SE_VERSION: 0x1c98f0, 'VR': 0x1da060},
+               'kRandomSource': {'VR': 0x1766a0},
+               'kExtraListGetByType': {SE_VERSION: 0x107480, 'VR': 0x117a70},
+               'TESObjectACTI Activate': {SE_VERSION: 0x2245a0, 'VR': 0x2358d0},
+               'TESObjectCONT Activate': {SE_VERSION: 0x22b6d0, 'VR': 0x23ca20},
+               'TESObjectWEAP Activate': {SE_VERSION: 0x235230, 'VR': 0x2465a0},
+               'TESObjectLIGH Activate': {SE_VERSION: 0x21fbb0, 'VR': 0x2314a0},
+               'TESFlora Activate': {SE_VERSION: 0x218ce0, 'VR': 0x22a5e0},
+               'kSetPlayerEnemy': {SE_VERSION: 0x355500, 'VR': 0x364dc0},
+               'kAlarmReaction': {SE_VERSION: 0x686db0, 'VR': 0x690220},
+               'kToolButtonPress': {SE_VERSION: 0x8ab9e0, 'VR': 0x8d8840},
+               'kMessageBoxButtonPress': {SE_VERSION: 0x8ab9e0, 'VR': 0x8d8840},
+               'kToolMessageBoxQueue': {SE_VERSION: 0x2f4e690, 'VR': 0x3013ac8},
+               'kMessageBoxQueue': {SE_VERSION: 0x2f4e690, 'VR': 0x3013ac8},
+               'kToolNewGame': {'VR': 0x8d0500},
+               'kToolGameDelta': {SE_VERSION: 0x2f6b948, 'VR': 0x30c3a08},
+               'kToolRealDelta': {SE_VERSION: 0x2f6b94c, 'VR': 0x30c3a0c},
+               'kConsoleExecute': {SE_VERSION: 0x2eb230, 'VR': 0x2fc730},
+               'kCompileAndRun': {SE_VERSION: 0x2edcc0, 'VR': 0x2ff1c0},
+               'kPapyrusLoggerVtable': {SE_VERSION: 0x16c73c0, 'VR': 0x174f948},
+               'kSetScale': {SE_VERSION: 0x997e80, 'VR': 0x9d29a0},
+               'kMagicTargetHasMagicEffect': {'VR': 0x557380},
+               'kPerksHandlerVtable': {'VR': 0x1741c68},
+               'kPerksCanProcess': {'VR': 0x8ed870},
+               'kCachedWorldFov': {SE_VERSION: 0x1e06f00, 'VR': 0x1ec6d40},
+               'kCachedFirstFov': {SE_VERSION: 0x1e06f18, 'VR': 0x1ec6d58},
                'kBipedPlaceAddon': {SE_VERSION: 0x1c6c50, 'VR': 0x1d70b0},
                'kSequenceActivate': {SE_VERSION: 0xcc7cb0, 'VR': 0xd0e800},
                'kSetHasNoRumors': {SE_VERSION: 0x1195a0, 'VR': 0x129b80},
@@ -282,8 +335,9 @@ class Matcher:
         return result
 
     def _decide(self, start: int, votes: dict):
-        """The one candidate the anchors agree on that passes the shape check."""
-        good = {c: k for c, k in votes.items() if same_shape(self.src, start, self.dst, c)}
+        """The one candidate the anchors agree on that passes the shape check; a native's own registration
+        needs no shape check, since it names the callback exactly."""
+        good = {c: k for c, k in votes.items() if 'papyrus' in k or same_shape(self.src, start, self.dst, c)}
         strong = {c: k for c, k in good.items() if k - {'caller'} or len(k) > 1}
         pick = strong or {c: k for c, k in good.items() if len(votes) == 1}
         if len(pick) != 1:
@@ -510,7 +564,11 @@ def _class_name(image: Image, col: int):
 
 
 def declared(plugin: Path) -> tuple:
-    """(`{constant: AE id}` of ids looked up, `{constant: (script, name)}` of natives)."""
+    """(`{constant: AE id}` of ids looked up, `{constant: (script, name)}` of natives).
+
+    An id `pre_ae_ids.txt` lists counts as looked up even when no C++ names it: the test tools pass some to the
+    bridge by number.
+    """
     header = (plugin / 'ids.h').read_text(encoding='utf-8')
     shared = ''.join(h.read_text(encoding='utf-8') for h in sorted(COMMON.glob('*ids.h')))
     ids = {n: int(v) for n, v in _DECL.findall(shared + header)}
@@ -519,6 +577,7 @@ def declared(plugin: Path) -> tuple:
         text = cpp.read_text(encoding='utf-8', errors='replace')
         used |= set(_USE.findall(text))
         natives.update({c: (s, f) for s, f, c in _NATIVE.findall(text)})
+    used |= verified(plugin)
     for name, vt, act in _ROW.findall(header):
         ids.update({'%s vtable' % name: int(vt), '%s Activate' % name: int(act)})
         used |= {'%s vtable' % name, '%s Activate' % name}

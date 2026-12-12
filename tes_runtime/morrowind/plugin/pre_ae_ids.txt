@@ -96,6 +96,10 @@ kActorResurrect
 kActorSetRace
 kActorShowBarterMenu
 kActorStopCombat
+kActorStartCombat
+kActorSetRelationshipRank
+kActorHasLos
+kActorIsEquipped
 kActorUnequipItem
 kActorWeaponDrawn
 kAliasClear
@@ -179,3 +183,185 @@ kWorldLockRead
 kWorldUnlockRead
 kBipedSkipEntry
 kPlayerCanSleepHere
+
+# Quest commands (legacy/game_calls.cpp): EnsureQuestStarted, GetStage, SetStage,
+# GetObjective and the objective's SetState read the quest's running flag at
+# +0xdc, its stage list at +0xe8 (index u16 at +0, flags at +2) on every build;
+# the event scope at +0xe0 is tested beside the running flag by the console's
+# setstage and Quest.Start (two sites in each build); the objective state is at
+# +0x1f (Quest.IsObjectiveDisplayed).
+kQuestEnsureStarted
+kQuestGetStage
+kQuestSetStage
+kQuestGetObjective
+kQuestObjectiveSetState
+
+# AddItem and RemoveItem workers: the calls AddItemFunctor and
+# RemoveItemFunctor make, with the same arguments, in every build. DrinkPotion
+# is Character's vtable slot 271 (273 on VR); the Sleep/Wait toggle is the
+# call after the bed's can-sleep-here check.
+kRefAddForm
+kRefRemoveForm
+kActorDrinkPotion
+kToggleSleepWaitMenu
+
+# The VM's event sinks (legacy/game_calls_query.cpp): each vtable's slot 1 loads
+# its event's name (sleep through a helper on SE and VR); TESContainerChangedEvent
+# +0/+4/+8 and TESDeathEvent actor +0, killer +8, state +0x10 are read the same
+# in each; TESHitEvent's target +0 likewise. The frame timer's update reads its
+# step at +0x10 and advances the ms clock at +0x20 in every build; the game
+# settings collection is the global GetGameSettingFloat loads, its map at +0x118.
+kVmSleepStartSink
+kVmSleepStartProcess
+kVmSleepStopSink
+kVmSleepStopProcess
+kVmHitSink
+kVmHitProcess
+kVmContainerSink
+kVmContainerProcess
+kVmDeathSink
+kVmDeathProcess
+kFrameTimer
+kGameSettings
+
+# Follow spacing (game_calls_ai.cpp): the spacing function's two callers, the
+# call site inside each scan window; PlayerControls hands its handlers this+0x24
+# on every build (VR at slot 6), auto-move at data +0x24, run at +0x25.
+kFollowSpacing
+kFollowProcedureUpdate
+kActorFollowUpdate
+kPlayerControlsSingleton
+
+# SwiftSwim, Levitate and SlowFall (game_calls_flight.cpp): the three state
+# simulates read the controller's stroke +0x70, step +0x88, velocity +0x90 and
+# fall start +0x240 in every build; GetCharController reads the process
+# (ActorField) then its controller at +0x250; the proxy controller's slot 2
+# reads the proxy at +0x330.
+kInAirStateVtable
+kInAirSimulate
+kOnGroundStateVtable
+kOnGroundSimulate
+kSwimmingStateVtable
+kSwimmingSimulate
+kActorGetCharController
+
+# Still actors (game_calls_still.cpp): the rigid-body controller's slot 13
+# reads the character body at +0x350 and takes the world lock through +0x340,
+# slots 39 and 40, +0x430 (through a helper on SE and VR); the no-sim bit 17 of
+# +0x218 is set and cleared in every build; ProcessLists' actor handles at
+# +0x30 and count at +0x40 are read off the singleton in every build.
+kProxyControllerVtable
+kRigidBodyControllerVtable
+kProcessListsSingleton
+
+# Activation (legacy/activation.cpp): the hello evaluator calls the approach at
+# +0x2a0 on SE and VR (+0x2bd on AE), inside the scan; the actor state goes
+# through ActorField. ContainerMenu's open takes (ref, mode) on every build.
+kHelloEvaluator
+kHelloApproach
+kOpenContainerMenu
+
+# Soul gems (game_calls_spell.cpp): the typed extra-list getters (InventoryChanges
+# 0x15, SoulLevel 0x9c, Count 0x24) look the type up under the list's own lock
+# and return the data's +0x10 on every build; GetSoulSize has the same four
+# callers; the reference's RemoveItem is vtable +0x2b0 in every RemoveForm.
+kExtraListInventoryChanges
+kExtraListSoulLevel
+kExtraListCount
+kActorGetSoulSize
+
+# Message boxes and books (legacy/game_calls_message.cpp): Debug.MessageBox
+# tail-calls ShowMessageBox with kind 4 and a fifth argument of 0xa on AE and SE,
+# 0xb on VR; OpenBookMenu has the same prologue and argument moves on every
+# build; the inventory's book open calls TESDescription::Get(book+0xa8, out, 0,
+# 'DESC') right before it on every build.
+kShowMessageBox
+kOpenBookMenu
+kDescriptionGet
+
+# Moves (game_calls_move.cpp): MoveTo_Impl has the same body on SE and VR; the
+# reference's scale is the u16 GetScale reads at +0x98 on AE and +0x90 on SE
+# and VR, through ActorField.
+kRefMoveToCell
+
+# Spell preload (game_calls_preload.cpp): the release calls the cancel within
+# +0x46 (AE) / +0x44 (SE, VR); the cancel switches on the task state at +0xc,
+# and states 2-4 call the pump on the manager's +0x40 in every build.
+kIoManagerCancel
+kIoManagerPump
+
+# Skill increase message (legacy/game_calls_skills.cpp): AdvanceSkill calls
+# ShowHUDMessage(type, text, 0, 0) with type 20 on AE and SE, 23 on VR.
+kShowHudMessage
+
+# Crime (legacy/game_calls_crime.cpp): the topic manager singleton, as the TES
+# part lists it.
+kMenuTopicManagerSingleton
+
+# Object script activation (legacy/activation.cpp): every vtable in
+# kActivateTargets and the Activate its slot 0x1b8 holds, the same slot in all
+# three builds.
+TESNPC vtable
+TESNPC Activate
+TESObjectBOOK vtable
+TESObjectBOOK Activate
+TESObjectWEAP vtable
+TESObjectWEAP Activate
+TESObjectACTI vtable
+TESObjectACTI Activate
+TESObjectCONT vtable
+TESObjectCONT Activate
+TESObjectDOOR vtable
+TESObjectDOOR Activate
+TESObjectLIGH vtable
+TESObjectLIGH Activate
+TESFlora vtable
+TESFlora Activate
+TESObjectMISC vtable
+TESObjectMISC Activate
+TESObjectARMO vtable
+TESObjectARMO Activate
+AlchemyItem vtable
+AlchemyItem Activate
+TESAmmo vtable
+TESAmmo Activate
+IngredientItem vtable
+IngredientItem Activate
+TESKey vtable
+TESKey Activate
+TESSoulGem vtable
+TESSoulGem Activate
+ScrollItem vtable
+ScrollItem Activate
+TESFurniture vtable
+TESFurniture Activate
+
+# Borrowed door locks (legacy/activation.cpp, terminal_lock.cpp): GetLock reads
+# the lock flags at +0x10 in every build; SE and VR's GetByType is held inside the
+# list's +0x10 read lock, as their own typed lock getter holds it.
+kExtraListGetByType
+kRefGetLock
+kLockForRead
+kUnlockRead
+
+# Unarmored experience (legacy/game_calls_skills.cpp): AE's hit experience rolls
+# inline over the biped's entries; SE and VR call the roll helper at +0x351 and
+# hand AdvanceSkill [rsp+0x94]. The biped getters and the generator are the
+# helper's own calls.
+kHitArmorXp
+kBipedBodyEntry
+kArmorSkill
+kRandomInt
+kRandomSource
+
+# Faction alarm (legacy/game_calls_crime.cpp): Faction.SetPlayerEnemy's native
+# tail-jumps to SetPlayerEnemy in every build; the alarm reaction is the root of
+# its three calls in one function (AE +0x385/+0x48b/+0x4fe, SE +0x394/+0x49b/
+# +0x50e, VR at the same spacing ending +0x4fa), the last on the crime faction
+# after the same getter and `mov dl, 1`.
+kSetPlayerEnemy
+kAlarmReaction
+
+# Active effects (game_calls_flight.cpp): on VR the list is lockless and walked
+# by the visitor MagicTarget::HasMagicEffect calls at +0x56 (VR 0x5440a0).
+kMagicTargetHasMagicEffect

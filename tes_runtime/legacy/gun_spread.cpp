@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "addresses.h"
+#include "engine.h"
 #include "hook.h"
 #include "ids.h"
 #include "log.h"
@@ -30,7 +31,6 @@ struct GunCone {
     std::string skill;
 };
 
-constexpr std::size_t kActorValueOwner = 0xb8;  // Actor's ActorValueOwner on 1.6.x (ActorField)
 constexpr std::size_t kFormulaScan = 0x80;       // the skill read sits at +0x70
 // Skyrim keeps no weapon condition or aim drift: a whole gun, held steady.
 constexpr float kWholeCondition = 1.0f;

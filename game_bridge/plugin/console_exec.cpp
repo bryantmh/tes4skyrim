@@ -119,9 +119,13 @@ std::uintptr_t FindConsoleDispatch(std::uintptr_t consoleExecute) {
         // pattern must be anchored on the prefix, and the int3 padding before
         // it (0xCC) is what proves this is a function start rather than a
         // coincidental byte run inside another function.
+        //
+        // SE 1.5.97 and VR 1.4.15 open the same function with `41 54  push r12`
+        // in place of `push rdi` (SE 0x2e75f0, VR 0x2f8af0); the rest matches.
         for (std::size_t back = 0x20; back < 0x120; ++back) {
             const auto* q = reinterpret_cast<const std::uint8_t*>(a - back);
-            if (q[0] == 0x40 && q[1] == 0x57 && q[2] == 0x41 && q[3] == 0x56 &&
+            const bool firstPush = (q[0] == 0x40 && q[1] == 0x57) || (q[0] == 0x41 && q[1] == 0x54);
+            if (firstPush && q[2] == 0x41 && q[3] == 0x56 &&
                 q[4] == 0x41 && q[5] == 0x57 && q[6] == 0x48 && q[7] == 0x83 &&
                 *(q - 1) == 0xCC) {
                 return a - back;

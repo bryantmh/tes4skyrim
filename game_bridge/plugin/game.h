@@ -87,7 +87,7 @@ int            ConsoleModeSigMatches();
 // Papyrus VM output capture (papyrus_capture.cpp). Hooks the logger sink every
 // Papyrus message passes through, so an injected script's output can be read
 // back exactly -- without racing the game's buffered writes to Papyrus.0.log.
-bool InstallPapyrusCapture(std::uintptr_t logAddr);
+bool InstallPapyrusCapture(std::uintptr_t loggerVtable);
 bool PapyrusCaptureInstalled();
 long PapyrusCaptureHits();
 void PapyrusCaptureArm();                                  // start a slice

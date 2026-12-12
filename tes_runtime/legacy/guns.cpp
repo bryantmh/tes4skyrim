@@ -246,7 +246,7 @@ void ResolveGunForms() {
 // Applies `set(graph, name)` to every graph of the actor; the successes.
 template <class Set>
 int ForEachGraph(void* actor, const char* name, Set set) {
-    void* process = At<void*>(actor, kActorProcessOffset);
+    void* process = At<void*>(actor, ActorField(kActorProcessOffset));
     void* middleHigh = process ? At<void*>(process, kMiddleHighOffset) : nullptr;
     void* manager = middleHigh ? At<void*>(middleHigh, kGraphManagerOffset) : nullptr;
     if (!manager) return 0;

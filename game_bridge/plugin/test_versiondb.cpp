@@ -6,7 +6,8 @@
 // known-good values produced by tools/address_lib.py before shipping.
 //
 // Build and run:
-//   cl /nologo /EHsc /std:c++17 /DBRIDGE_TEST_MAIN test_versiondb.cpp addresses.cpp log.cpp
+//   cl /nologo /EHsc /std:c++17 /DBRIDGE_TEST_MAIN /I..\..\tes_runtime\common test_versiondb.cpp addresses.cpp
+//      ..\..\tes_runtime\common\version_db.cpp log.cpp ole32.lib shell32.lib
 //   test_versiondb.exe "<path to versionlib-1-6-1170-0.bin>" <runtimeVersion>
 
 #include <cstdio>

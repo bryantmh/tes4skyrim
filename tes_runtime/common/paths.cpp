@@ -86,7 +86,11 @@ std::wstring LogDir() {
     if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs))) return L"";
     std::wstring path = docs;
     CoTaskMemFree(docs);
-    path += L"\\My Games\\Skyrim Special Edition\\SKSE\\";
+    wchar_t exe[MAX_PATH] = {0};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const wchar_t* name = wcsrchr(exe, L'\\');
+    const bool vr = _wcsicmp(name ? name + 1 : exe, L"SkyrimVR.exe") == 0;
+    path += vr ? L"\\My Games\\Skyrim VR\\SKSE\\" : L"\\My Games\\Skyrim Special Edition\\SKSE\\";
     CreateDirectoryW(path.c_str(), nullptr);
     return path;
 }

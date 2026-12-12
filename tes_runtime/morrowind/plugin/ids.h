@@ -95,7 +95,7 @@ constexpr std::size_t kOffQuestCurrentStage = 0x228;
 // the game on 2026-08-14. A vtable swap steals no bytes, so the hazard does
 // not arise.
 // See: docs/commentary/morrowind_runtime.md#activation
-constexpr std::uint64_t kNpcVtable = 195816;
+// TESNPC's row in kActivateTargets below.
 
 // The hello evaluator (0x6f16d0 on 1.6.1170, run every AI update): when an
 // actor whose package allows "Hellos to player" notices the player within
@@ -110,9 +110,8 @@ constexpr std::size_t kHelloEvaluatorScan = 0x400;
 // `mov rcx,[ref+0x40] / mov rax,[rcx] / call [rax+0x1b8]`.
 constexpr std::size_t kActivateSlot = 0x1b8;
 
-// TESNPC::Activate (0x3b9500 on 1.6.1170), the value that slot holds. Checked
+// TESNPC::Activate (0x3b9500 on 1.6.1170) is the value that slot holds, checked
 // against the running build's image so a wrong swap is caught before install.
-constexpr std::uint64_t kNpcActivate = 24715;
 
 // 🛑 Activate is OVERRIDDEN per form type, so the NPC swap above reaches only
 // actors. Read at vtable byte 0x1b8 out of the 1.6.659 image: nine DISTINCT
@@ -256,7 +255,6 @@ constexpr std::uint64_t kRefIsDisabled = 56639;
 //   void  Actor.EquipItem(Form item, bool preventRemoval, bool silent)        0x989160
 // The Sound script's natives (shared: common/engine_ids.h).
 using tesruntime::ids::kSoundPlay;
-using tesruntime::ids::kSoundPlayAndWait;
 using tesruntime::ids::kSoundStopInstance;
 using tesruntime::ids::kSoundSetInstanceVolume;
 
@@ -340,22 +338,6 @@ constexpr std::uint64_t kActorEquipItem = 54661;
 // `Equip` of a potion drinks it (OpenMW ActionEquip applies it).
 constexpr std::uint64_t kActorDrinkPotion = 38746;
 constexpr std::uint8_t kFormTypePotion = 0x2E;
-
-// ActorEquipManager::EquipObject (0x97a5e0) and UnequipObject (0x97a9e0) on
-// 1.6.1170: the chokepoint EVERY equip passes, menu and script alike, which
-// `Actor.EquipItem` itself reaches.
-//
-// 🛑 Hooked rather than POLLED because `PCSkipEquip` lets a script REFUSE an
-// equip, and 143 scripts in the corpus set it. A poll sees an equip that has
-// already happened and cannot veto one.
-//
-// 🛑 Both prologues were checked RELOCATABLE before choosing a detour: pushes
-// then an rsp-relative `sub`/`lea`, no `mov rax,rsp`, no rip-relative operand
-// and no relative jump in the stolen range. 52934 is NOT UnequipObject -- it
-// opens `cmp [rcx+0x30],1 / jnz rel8`, which a detour would have cut.
-// See: docs/commentary/morrowind_runtime.md#engine-written-locals
-constexpr std::uint64_t kEquipObject = 52933;
-constexpr std::uint64_t kUnequipObject = 52937;
 
 // The message box Debug.MessageBox is a one-button WRAPPER over
 // (0xa072f0 tail-calls it): it builds the MessageBoxData, so it takes the
@@ -523,7 +505,7 @@ constexpr std::uint64_t kActorEvaluatePackage = 54672;
 
 // The one-call world queries, each found at its registration and verified
 // present in all 12 shipped versionlibs INCLUDING 1.6.1170:
-//   bool    Actor.HasLOS(Actor other)                    0x989df0
+//   bool    Actor.HasLOS(Actor other)                    0x989e40
 //   bool    Actor.IsDetectedBy(Actor other)              0x98a010
 //   Actor   Actor.GetCombatTarget()                      0x989840
 //   bool    Actor.IsWeaponDrawn()                        0x996920
@@ -538,7 +520,8 @@ constexpr std::uint64_t kActorEvaluatePackage = 54672;
 // near-identical leaf functions -- the name locator matched one thunk for
 // both, so each was taken from its own registration site.
 // See: docs/commentary/morrowind_runtime.md#the-query-commands
-constexpr std::uint64_t kActorHasLos = 54697;
+// HasLOS is 54698; 54697, registered just before it, is Actor.HasFamilyRelationship.
+constexpr std::uint64_t kActorHasLos = 54698;
 constexpr std::uint64_t kActorIsDetectedBy = 54706;
 constexpr std::uint64_t kActorCombatTarget = 54680;
 // TEMP (follower-freeze diag): int Actor.GetCombatState() 0x9e84e0 on 1.6.1170.
@@ -588,7 +571,6 @@ constexpr std::uint64_t kActorBaseDeadCount = 55987;
 constexpr std::size_t kOffActorMoveFlags = 0xCC;
 constexpr std::uint32_t kActorFlagForceSneak = 4;
 constexpr std::uint64_t kActorIsEquipped = 54707;
-constexpr std::uint64_t kActorEquippedItemType = 54685;
 constexpr std::uint64_t kActorEquippedSpell = 54683;
 
 // The spell natives, each read off its registration site's `lea` beside the
@@ -818,9 +800,6 @@ constexpr std::uint64_t kRefRemoveForm = 56647;
 constexpr std::uint64_t kRefGetItemCount = 56173;
 constexpr std::uint64_t kGameGetPlayer = 55469;
 
-// ~BSFixedString (0xc60c30), to release an interned name.
-constexpr std::uint64_t kBSFixedStringDtor = 69164;
-
 // UIMessage ids: kMessage_Open, and kMessage_Close (2 is a legacy alias).
 constexpr std::uint32_t kMessageOpen = 1;
 constexpr std::uint32_t kMessageClose = 3;
@@ -913,14 +892,20 @@ constexpr std::uint64_t kFollowProcedureUpdate = 28644;
 constexpr std::size_t kFollowProcedureScan = 0x800;
 constexpr std::uint64_t kActorFollowUpdate = 39639;
 constexpr std::size_t kActorFollowScan = 0x700;
-// TEMP (follower-freeze diag): ExtraDataList's ExtraFollower (type 0x1D;
-// 0x15d770 on 1.6.1170): entries {handle, float} at +0x10, count at +0x20.
-constexpr std::uint64_t kExtraListFollower = 11651;
+// TEMP (follower-freeze diag): the player's ExtraFollower (type 0x1D; AE's getter 0x15d770 is
+// GetByType(list, 0x1D)): entries {handle, float} at +0x10, count at +0x20. The Follow procedure (0x4161f0)
+// spaces each follower behind the nearer ones by it.
+constexpr std::uint8_t kExtraFollower = 0x1D;
 // A door's lock. TESObjectREFR::GetLock (20223, 0x2fad60 on 1.6.1170) returns the ref's own ExtraLock
 // (type 0x2A, REFR_LOCK* at +0x10) and, when it has none, its LINKED door's (via ExtraTeleport 0x2B);
 // TESObjectDOOR::Activate (0x27da50) refuses the player while that lock's flags (+0x10) carry bit 0.
 // ExtraDataList::GetByType(list, type) (12329, 0x179250) finds the ref's own.
 constexpr std::uint64_t kExtraListGetByType = 12329;
+// SE and VR's GetByType leaves the list's read lock (+0x10) to its caller, as their typed lock getter takes
+// it with BSReadWriteLock::LockForRead (68233, 0xcc90c0) and UnlockRead (68239, 0xcc9380); AE's takes its own.
+constexpr std::uint64_t kLockForRead = 68233;
+constexpr std::uint64_t kUnlockRead = 68239;
+constexpr std::size_t kOffExtraListLockPreAe = 0x10;
 constexpr std::uint8_t kExtraLock = 0x2A;
 constexpr std::size_t kOffExtraLockData = 0x10;
 constexpr std::uint64_t kRefGetLock = 20223;
@@ -1085,6 +1070,12 @@ constexpr std::size_t kOffEffectItemBase = 0x10;
 constexpr std::size_t kOffActiveEffectMagnitude = 0x78;
 constexpr std::size_t kOffActiveEffectFlags = 0x7C;
 constexpr std::uint32_t kActiveEffectInactive = 0x8000;
+// VR's slot 7 returns a BSLocklessSimpleList<ActiveEffect*>, which other threads
+// change: MagicTarget::HasMagicEffect (AE 0x5c2b80; VR 0x557380) walks it with
+// the visitor it calls at +0x56 (VR 0x5440a0), which holds each node while its
+// std::function runs and skips unlinked nodes. AE and SE walk the list inline.
+constexpr std::uint64_t kMagicTargetHasMagicEffect = 34517;
+constexpr std::size_t kVrHasMagicEffectVisitCall = 0x56;
 
 // The spell an active effect came from, at effect+0x40 (SKSE64's `item`). The
 // engine's own GetDisease reads it: the condition handler (0x32a830) calls
@@ -1120,6 +1111,8 @@ constexpr float kHavokToGame = 69.99125f;
 // See: docs/commentary/tes_runtime_custom_skills.md#engine-facts-161170
 constexpr std::uint64_t kShowHudMessage = 51646;
 constexpr std::uint32_t kHudSkillIncreased = 20;
+// VR's AdvanceSkill passes 23 (0x70d370 on VR).
+constexpr std::uint32_t kVrHudSkillIncreased = 23;
 constexpr std::uint64_t kWeaponDamage = 26410;
 constexpr std::uint64_t kWeaponSkillValue = 27284;
 constexpr std::size_t kWeaponDamageScan = 0x300;
@@ -1128,6 +1121,11 @@ constexpr std::size_t kOffWeaponSkill = 0x190;
 constexpr std::uint8_t kFormTypeWeapon = 0x29;
 constexpr std::uint64_t kHitArmorXp = 38627;
 constexpr std::size_t kHitArmorScan = 0x560;
+// SE and VR keep the roll in a helper (SE 0x623fc0, VR 0x62cd70) that answers 12 Light, 11 Heavy or -1; the
+// hit's experience (SE 0x628c20, VR 0x631af0) calls it at +0x351, then hands AdvanceSkill
+// `movss xmm2,[rsp+0x94]`.
+constexpr std::size_t kHitArmorRollCallPreAe = 0x351;
+constexpr std::size_t kArmorRollScanPreAe = 0x80;
 constexpr std::uint64_t kBipedSkipEntry = 15695;
 constexpr std::uint64_t kBipedBodyEntry = 15696;
 constexpr std::uint64_t kArmorSkill = 17797;
@@ -1143,5 +1141,13 @@ constexpr std::uint32_t kArmorClothing = 2;
 constexpr int kAvHeavyArmor = 11;
 constexpr int kAvLightArmor = 12;
 constexpr int kArmorRollSides = 6;
+
+// TESFaction::SetPlayerEnemy (0x3ada80 on 1.6.1170): the faction-wide flag that makes every member treat the
+// player as an Enemy. The alarm reaction (0x71ab20) calls it three times; the last (+0x4FE on AE, +0x50E on SE,
+// +0x4FA on VR) is on the reacting actor's crime faction when its target is NOT the player -- no crime, no gold.
+constexpr std::uint64_t kSetPlayerEnemy = 24505;
+constexpr std::uint64_t kAlarmReaction = 40076;
+constexpr std::size_t kAlarmScan = 0x600;
+constexpr int kAlarmPlayerEnemyCalls = 3;
 
 }  // namespace tesruntime::mw::ids

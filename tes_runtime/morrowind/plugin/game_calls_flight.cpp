@@ -20,6 +20,7 @@
 
 #include "actor_stats.h"
 #include "engine_ids.h"
+#include "hook.h"
 #include "ids.h"
 #include "log.h"
 
@@ -239,21 +240,74 @@ void* CharController(void* actor) {
 
 void* PlayerControls() { return g_playerControls ? *g_playerControls : nullptr; }
 
+namespace {
+
+// What VR's list visitor calls: the slot-2 call of an MSVC std::function, reached at +0x38 of the object it is
+// given, with the node, whose first field is the effect; 1 visits the next node.
+struct VrCallable {
+    void* const* vtable;
+    const std::function<void(void*)>* fn;
+};
+
+int VrDoCall(VrCallable* self, void** node) {
+    if (node[0]) (*self->fn)(node[0]);
+    return 1;
+}
+
+int VrUnused(VrCallable*, void*) { return 0; }
+
+void* const kVrCallableVtable[] = {reinterpret_cast<void*>(&VrUnused), reinterpret_cast<void*>(&VrUnused),
+                                   reinterpret_cast<void*>(&VrDoCall), reinterpret_cast<void*>(&VrUnused),
+                                   reinterpret_cast<void*>(&VrUnused), reinterpret_cast<void*>(&VrUnused)};
+
+struct VrFunction {
+    void* space[7] = {};
+    VrCallable* impl = nullptr;
+};
+
+using VrVisitFn = void (*)(void* list, VrFunction* function);
+
+// VR's BSLocklessSimpleList visitor, which holds each node while visiting it and skips unlinked ones: the call
+// MagicTarget::HasMagicEffect makes.
+VrVisitFn VrVisit() {
+    static const VrVisitFn visit = [] {
+        const std::uintptr_t has = Resolve("MagicTarget::HasMagicEffect", ids::kMagicTargetHasMagicEffect, nullptr);
+        return reinterpret_cast<VrVisitFn>(has ? CallTargetAt(has + ids::kVrHasMagicEffectVisitCall) : 0);
+    }();
+    return visit;
+}
+
+// Calls `fn` with each ActiveEffect on `actor`. SE and AE walk the list's {effect, next} nodes; VR's list
+// changes under other threads, so the engine's visitor walks it.
+void ForEachEffect(void* actor, const std::function<void(void*)>& fn) {
+    void* target = &At<char>(actor, ActorField(ids::kOffActorMagicTarget));
+    void** list = VCall<EffectListFn>(target, ids::kActiveEffectListSlot)(target);
+    if (!list) return;
+    if (!IsVr()) {
+        for (void** node = list; node; node = static_cast<void**>(node[1])) {
+            if (node[0]) fn(node[0]);
+        }
+    } else if (VrVisit()) {
+        VrCallable callable{kVrCallableVtable, &fn};
+        VrFunction function;
+        function.impl = &callable;
+        VrVisit()(list, &function);
+    }
+}
+
+}  // namespace
+
 // Every active effect's base MGEF FormID and magnitude. An effect whose
 // conditions switched it off is skipped.
 void ForEachActiveMagic(void* actor, const std::function<void(std::uint32_t, float)>& fn) {
     if (!actor) return;
-    void* target = &At<char>(actor, ActorField(ids::kOffActorMagicTarget));
-    auto* node = VCall<EffectListFn>(target, ids::kActiveEffectListSlot)(target);
-    for (; node; node = static_cast<void**>(node[1])) {
-        void* effect = node[0];
-        void* item = effect ? At<void*>(effect, ids::kOffActiveEffectItem) : nullptr;
+    ForEachEffect(actor, [&fn](void* effect) {
+        void* item = At<void*>(effect, ids::kOffActiveEffectItem);
         void* base = item ? At<void*>(item, ids::kOffEffectItemBase) : nullptr;
-        if (!base || (At<std::uint32_t>(effect, ids::kOffActiveEffectFlags) & ids::kActiveEffectInactive)) {
-            continue;
+        if (base && !(At<std::uint32_t>(effect, ids::kOffActiveEffectFlags) & ids::kActiveEffectInactive)) {
+            fn(FormIdOf(base), At<float>(effect, ids::kOffActiveEffectMagnitude));
         }
-        fn(FormIdOf(base), At<float>(effect, ids::kOffActiveEffectMagnitude));
-    }
+    });
 }
 
 // Every active instance of a runtime-carried effect, in any of its delivery copies.
@@ -269,18 +323,13 @@ void ForEachActiveEffect(void* actor,
 // by its FormID: the walk the engine's own GetDisease makes.
 bool AnyEffectSource(void* actor, const std::function<bool(std::uint32_t)>& match) {
     if (!actor) return false;
-    void* target = &At<char>(actor, ActorField(ids::kOffActorMagicTarget));
-    auto* node = VCall<EffectListFn>(target, ids::kActiveEffectListSlot)(target);
-    for (; node; node = static_cast<void**>(node[1])) {
-        void* effect = node[0];
-        void* source = effect ? At<void*>(effect, ids::kOffActiveEffectSource) : nullptr;
-        if (!source || (At<std::uint32_t>(effect, ids::kOffActiveEffectFlags) &
-                        ids::kActiveEffectDispelled)) {
-            continue;
-        }
-        if (match(FormIdOf(source))) return true;
-    }
-    return false;
+    bool found = false;
+    ForEachEffect(actor, [&](void* effect) {
+        void* source = At<void*>(effect, ids::kOffActiveEffectSource);
+        found = found || (source && !(At<std::uint32_t>(effect, ids::kOffActiveEffectFlags) &
+                                      ids::kActiveEffectDispelled) && match(FormIdOf(source)));
+    });
+    return found;
 }
 
 // OpenMW's MagicEffects::getOrDefault: every active instance of the effect

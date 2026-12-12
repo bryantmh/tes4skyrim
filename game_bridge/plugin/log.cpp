@@ -1,7 +1,6 @@
 #include "log.h"
 
 #include <windows.h>
-#include <shlobj.h>
 
 #include <share.h>
 
@@ -9,6 +8,8 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
+
+#include "paths.h"
 
 namespace bridge {
 
@@ -21,17 +22,8 @@ void OpenLog() {
     std::lock_guard<std::mutex> lk(g_mutex);
     if (g_file) return;
 
-    PWSTR docs = nullptr;
-    std::wstring path;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs))) {
-        path = docs;
-        CoTaskMemFree(docs);
-        path += L"\\My Games\\Skyrim Special Edition\\SKSE\\";
-        CreateDirectoryW(path.c_str(), nullptr);
-        path += L"TESGameBridge.log";
-    } else {
-        path = L"TESGameBridge.log";
-    }
+    std::wstring path = tesruntime::LogDir();
+    path += L"TESGameBridge.log";
 
     // _SH_DENYNO, not _wfopen_s. _wfopen_s takes the file EXCLUSIVELY, so the
     // log could not be read while the game was running -- precisely when it is
@@ -49,21 +41,27 @@ void OpenLog() {
     }
 }
 
-void Log(const char* fmt, ...) {
+namespace {
+
+void LogV(const char* fmt, va_list args) {
     std::lock_guard<std::mutex> lk(g_mutex);
     if (!g_file) return;
 
     SYSTEMTIME st;
     GetLocalTime(&st);
     std::fprintf(g_file, "[%02d:%02d:%02d] ", st.wHour, st.wMinute, st.wSecond);
-
-    va_list args;
-    va_start(args, fmt);
     std::vfprintf(g_file, fmt, args);
-    va_end(args);
-
     std::fputc('\n', g_file);
     std::fflush(g_file);  // flush every line: a crash must not lose the tail
+}
+
+}  // namespace
+
+void Log(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    LogV(fmt, args);
+    va_end(args);
 }
 
 void CloseLog() {
@@ -75,3 +73,16 @@ void CloseLog() {
 }
 
 }  // namespace bridge
+
+// The shared tes_runtime sources the bridge links (hook.cpp) log through
+// tesruntime::Log; their lines go to the bridge log.
+namespace tesruntime {
+
+void Log(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    bridge::LogV(fmt, args);
+    va_end(args);
+}
+
+}  // namespace tesruntime

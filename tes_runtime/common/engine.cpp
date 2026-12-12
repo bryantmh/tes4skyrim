@@ -120,6 +120,8 @@ float SecondsSince(long long* last, float cap) {
 namespace {
 
 constexpr std::size_t kNodeFlagsSe = 0xf4, kNodeFlagsVr = 0x10c;
+constexpr std::size_t kNodeChildren = 0x118, kNodeChildCount = 0x122;
+constexpr std::size_t kChildrenVr = 0x140, kChildCountVr = 0x14a;
 constexpr std::uint32_t kNodeHiddenBit = 1;
 
 std::uint32_t& NodeFlags(void* node) {
@@ -127,6 +129,14 @@ std::uint32_t& NodeFlags(void* node) {
 }
 
 }  // namespace
+
+void** NodeChildren(void* node) {
+    return At<void**>(node, IsVr() ? kChildrenVr : kNodeChildren);
+}
+
+std::uint16_t NodeChildCount(void* node) {
+    return At<std::uint16_t>(node, IsVr() ? kChildCountVr : kNodeChildCount);
+}
 
 bool NodeHidden(void* node) {
     return (NodeFlags(node) & kNodeHiddenBit) != 0;

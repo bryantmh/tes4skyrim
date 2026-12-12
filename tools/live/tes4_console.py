@@ -6,7 +6,6 @@ LINE is `Name.Command args` or a bare command, with TES4 EditorIDs resolved the 
 `!cmd` sends the line raw; `@HEXREF cmd` runs it on that reference.
 """
 import argparse
-import os
 
 from tools.live import tes4_cases, test_instance
 from tools.live.game_bridge import Bridge
@@ -30,7 +29,7 @@ def main() -> None:
     parser.add_argument('lines', nargs='+', help='console lines')
     args = parser.parse_args()
     test_instance.use_instance(args.instance)
-    names = tes4_cases.build_names(os.path.join(test_instance.LOCAL_APPDATA, 'Skyrim Special Edition', 'Plugins.txt'))
+    names = tes4_cases.build_names(test_instance.plugins_txt())
     bridge = Bridge(test_instance.PIPE)
     for line in args.lines:
         print(answer(bridge, line, names), flush=True)

@@ -1,8 +1,8 @@
 """What `TES Auto-Convert.cmd` checks on every start, in plain words.
 
-Finds Skyrim Special Edition, rejects Skyrim VR and versions before 1.6, and
-looks for the Creation Kit, SKSE (loader and script files) and the Address
-Library file for the installed game version. Silent when all is in place;
+Finds Skyrim Special Edition (Skyrim VR alone cannot convert), and looks for
+the Creation Kit, SKSE (loader and script files), the Address Library file for
+the installed game version and, before 1.6, the ESL-support mod it needs. Silent when all is in place;
 otherwise lists only what is missing, offers to open those download pages, and
 waits for Enter. `--first-run` also says setup finished and offers a desktop
 shortcut.
@@ -31,8 +31,13 @@ ENGINE_FIXES_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/17230"
 
 ADDRESS_LIBRARY_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/32444"
 
-#: The oldest Skyrim Special Edition the converter's SKSE plugins support.
-MIN_VERSION = (1, 6)
+#: The first Skyrim build (1.6, AE) whose Address Library is versionlib-*.bin; older ones use version-*.
+AE_VERSION = (1, 6)
+#: Per pre-AE build (major, minor): the mod that loads 1.71-header plugins, its SKSE DLL and its page.
+ESL_SUPPORT = {(1, 5): ("Backported Extended ESL Support", "BackportedESLSupport.dll",
+                        "https://www.nexusmods.com/skyrimspecialedition/mods/106441"),
+               (1, 4): ("Skyrim VR ESL Support", "skyrimvresl.dll",
+                        "https://www.nexusmods.com/skyrimspecialedition/mods/106712")}
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -117,9 +122,17 @@ def exe_version(path) -> tuple:
 
 
 def address_library_name(version: tuple) -> str:
-    """The Address Library file SKSE plugins load for this game version."""
-    prefix = "versionlib-" if version[:2] >= MIN_VERSION else "version-"
-    return prefix + "-".join(str(n) for n in version) + ".bin"
+    """The Address Library file SKSE plugins load for this game version (VR's is a .csv)."""
+    prefix = "versionlib-" if version[:2] >= AE_VERSION else "version-"
+    return prefix + "-".join(str(n) for n in version) + (".csv" if version[:2] == (1, 4) else ".bin")
+
+
+def esl_support(version: tuple):
+    """(name, SKSE DLL, page) of the mod a pre-AE build needs to load converted plugins, or None.
+
+    See: docs/commentary/core_setup_check.md#older-skyrim
+    """
+    return ESL_SUPPORT.get(tuple(version[:2])) if version else None
 
 
 def skyrim_folders(config: dict) -> tuple:
@@ -136,15 +149,11 @@ def skyrim_folders(config: dict) -> tuple:
 def version_problem(game, config: dict, version: tuple):
     """Why this Skyrim can't be used, or None when it can."""
     if game is None and find_game_path("skyrimvr", config):
-        return ("Skyrim VR is not supported. The converter needs Skyrim Special",
-                "Edition (or Anniversary Edition) version 1.6 or newer.")
+        return ("Converting needs Skyrim Special Edition installed (its game files",
+                "and Creation Kit); the converted mods then play in Skyrim VR too.")
     if game is None:
         return ("Skyrim Special Edition was not found. Install it from Steam",
                 "and start it once, then run this again.")
-    if version and version[:2] < MIN_VERSION:
-        shown = ".".join(str(n) for n in version[:3])
-        return (f"Your Skyrim is version {shown}, which is not supported.",
-                "Update Skyrim to the latest version through Steam.")
     return None
 
 
@@ -161,11 +170,12 @@ def missing_installs(game: Path, data: Path, config: dict, version: tuple) -> li
         out.append((["SKSE's script files are missing. Copy ALL of SKSE's files,",
                      "the Data folder included, straight into your Skyrim folder."],
                     SKSE_URL))
-    supported = version[:2] >= MIN_VERSION
-    lib = data / "SKSE" / "Plugins" / address_library_name(version) if supported else None
-    if lib is not None and not lib.is_file():
+    if version and not (data / "SKSE" / "Plugins" / address_library_name(version)).is_file():
         out.append((["The Address Library for SKSE Plugins, with your mod manager:",
                      link(ADDRESS_LIBRARY_URL)], ADDRESS_LIBRARY_URL))
+    esl = esl_support(version)
+    if esl and not (data / "SKSE" / "Plugins" / esl[1]).is_file():
+        out.append(([f"{esl[0]}, which this Skyrim needs to load converted plugins:", link(esl[2])], esl[2]))
     return out
 
 

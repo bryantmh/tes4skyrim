@@ -86,7 +86,7 @@ component ModeAsk {
             Btn {
                 text: Ui.mode-options.length > 0 ? "Use " + Ui.mode-options[Ui.pending-mode].name : "Use";
                 kind: "primary";
-                enabled: Ui.game-error == "" && Ui.mode-options.length > 0 && Ui.mode-options[Ui.pending-mode].ok
+                enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.pending-mode].ok
                     && Ui.throw-options.length > 0 && Ui.throw-options[Ui.pending-throw].ok;
                 clicked => { Ui.use-mode(Ui.pending-mode); }
             }
@@ -274,19 +274,6 @@ export component ChooseView {
                     Btn { text: "Change"; small: true; clicked => { Ui.open-dialog("mode"); } }
                 }
                 Btn { text: "Remove from list"; kind: "link"; small: true; clicked => { Ui.remove-game(); } }
-            }
-            if Ui.game-error != "": Rectangle {
-                border-radius: Theme.r-md;
-                border-width: 1px;
-                border-color: Theme.bad;
-                background: Theme.bad-soft;
-                HorizontalLayout {
-                    padding: 12px;
-                    padding-left: 16px;
-                    spacing: 12px;
-                    Text { text: Ui.game-error; color: Theme.bad; font-weight: 600; wrap: word-wrap; vertical-alignment: center; }
-                    Btn { text: "Supported versions"; small: true; clicked => { Ui.open-dialog("versions"); } }
-                }
             }
             if Ui.ask-mode: ModeAsk { }
             if Ui.game >= 0 && !Ui.ask-mode: VerticalLayout {

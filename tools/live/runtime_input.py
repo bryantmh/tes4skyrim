@@ -22,8 +22,8 @@ from tools.live.game_bridge import Bridge
 
 #: tes_runtime/common/engine_ids.h: BSFixedString ctor, UIManager::AddMessage, UIManager singleton.
 FIXED_STRING_CTOR_ID, UI_ADD_MESSAGE_ID, UI_MANAGER_ID = 69161, 13631, 400445
-#: UI messages (tes_runtime/common/ui_message.h): show, and kForceHide (kHide, 3, leaves a MessageBoxMenu open).
-MESSAGE_OPEN, MESSAGE_FORCE_HIDE = 1, 4
+#: UI messages (tes_runtime/common/ui_message.h): show, kHide (leaves a MessageBoxMenu open) and kForceHide.
+MESSAGE_OPEN, MESSAGE_HIDE, MESSAGE_FORCE_HIDE = 1, 3, 4
 #: The module whose imports a press redirects, and the two functions.
 RUNTIME_DLL = 'LegacyRuntime.dll'
 FOREGROUND, KEY_STATE = b'GetForegroundWindow', b'GetAsyncKeyState'

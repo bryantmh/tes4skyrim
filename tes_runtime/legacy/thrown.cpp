@@ -23,8 +23,6 @@ using VelocityFn = void (*)(void* node, const float* velocity, bool a);
 // How often flights are stepped, and how many steps a round may wait for its 3D.
 constexpr int kTickMs = 16;
 constexpr int kMaxWaitTicks = 120;
-// NiAVObject world translation.
-constexpr std::size_t kOffNodeWorldPos = 0xa0;
 
 // What a flight does on its next step.
 enum class Stage { Load, Launch, Ride };
@@ -55,7 +53,7 @@ void Load(void* round, void* node) {
 
 // Launch: the body takes the round's launch velocity, in game units (the call scales it).
 void Launch(void* round, void* node) {
-    const float* vel = &At<float>(round, ids::kOffProjectileVelocity);
+    const float* vel = &At<float>(round, ActorField(ids::kOffProjectileVelocity));
     alignas(16) const float v[4] = {vel[0], vel[1], vel[2], 0.0f};
     g_setVelocity(node, v, true);
     Log("thrown: round %p flies at (%.0f, %.0f, %.0f)", round, vel[0], vel[1], vel[2]);
@@ -64,7 +62,7 @@ void Launch(void* round, void* node) {
 // Ride: the round stands where its body is, so its explosion and its mine check are there.
 void Ride(void* round, void* node) {
     for (int i = 0; i < 3; ++i) {
-        At<float>(round, ids::kOffRefPosition + 4 * i) = At<float>(node, kOffNodeWorldPos + 4 * i);
+        At<float>(round, ids::kOffRefPosition + 4 * i) = At<float>(node, kWorldTranslate + 4 * i);
     }
 }
 
@@ -73,8 +71,8 @@ bool Step(Flight& f) {
     void* round = RefFromHandle(f.handle);
     if (!round) return true;
     if (f.fuse > 0.0f) {
-        At<float>(round, ids::kOffProjectileCountdown) = f.fuse;
-        At<float>(round, ids::kOffProjectileBeep) = f.fuse;
+        At<float>(round, ActorField(ids::kOffProjectileCountdown)) = f.fuse;
+        At<float>(round, ActorField(ids::kOffProjectileBeep)) = f.fuse;
         Log("thrown: fuse %.2f s on round %08X", f.fuse, f.handle);
         f.fuse = 0.0f;
     }

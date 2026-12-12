@@ -1,8 +1,8 @@
 """What Setup shows: Skyrim and its version, SKSE and the Address Library, the tools each step
 needs, the output folder and the mod managers. Every check reads the disk; none runs anything.
 
-Skyrim 1.6 and 1.7 are fully supported. Older builds (1.5.97, VR) convert every game except
-Morrowind, whose runtime needs addresses only 1.6+ provides.
+Every Skyrim build is supported: 1.6 and 1.7, and SE 1.5.97 and VR 1.4.15 with the ESL-support mod
+that loads converted plugins.
 See: docs/commentary/core_gui.md#setup
 """
 
@@ -17,8 +17,8 @@ from asset_convert.sources.archive import SEVENZIP_EXE
 from core.gui import install
 from core.gui.exe_update import download
 from core.subprocess_flags import POPEN_FLAGS
-from core.setup_check import (ADDRESS_LIBRARY_URL, CK_URL, ENGINE_FIXES_URL, MIN_VERSION, SKSE_URL,
-                              address_library_name, exe_version)
+from core.setup_check import (ADDRESS_LIBRARY_URL, CK_URL, ENGINE_FIXES_URL, ESL_SUPPORT, SKSE_URL,
+                              address_library_name, esl_support, exe_version)
 from papyrus_compile import find_skse_source_scripts
 from tes4_export.export_morrowind import MORROWIND_SOURCE_KEY
 
@@ -65,11 +65,6 @@ def skyrim_version(game) -> tuple:
     return exe_version(game / "SkyrimSE.exe") or exe_version(game / "SkyrimVR.exe")
 
 
-def morrowind_allowed(version: tuple) -> bool:
-    """False for Skyrim builds older than 1.6 (unknown counts as allowed)."""
-    return not version or version[:2] >= MIN_VERSION
-
-
 def _store(game: Path) -> str:
     """Which store the install came from, judged by its folder."""
     text = str(game).lower()
@@ -94,6 +89,20 @@ def _engine_fixes_item(data: Path, mo2) -> dict:
                 "good" if found else "warn", "" if found else "Download page")
 
 
+def _esl_items(data: Path, mo2, version: tuple) -> list:
+    """The ESL-support mod line SE 1.5.97 and VR need to load converted plugins; none for 1.6+.
+
+    See: docs/commentary/core_setup_check.md#older-skyrim
+    """
+    esl = esl_support(version)
+    if not esl:
+        return []
+    found = _skse_plugin_file(data, esl[1], mo2)
+    return [item(esl[1], esl[0], "Required on this Skyrim version: lets it load converted plugins.",
+                 "Found" if found else "Missing", "good" if found else "bad", "" if found else "Download page",
+                 highlight=not found)]
+
+
 def skyrim_items(session, mo2) -> list:
     """Skyrim, its version, SKSE and the Address Library."""
     game, data = skyrim_folders(session.tes5)
@@ -103,9 +112,8 @@ def skyrim_items(session, mo2) -> list:
     version = skyrim_version(game)
     shown = ".".join(str(n) for n in version[:3]) or "unknown"
     out = [item("skyrim", "Skyrim Special Edition", str(game), "Found", "good", "Change", mono=True)]
-    full = morrowind_allowed(version)
     out.append(item("version", "Game version", " · ".join(p for p in (shown, _store(game)) if p),
-                    "Full support" if full else "No Morrowind", "good" if full else "bad", "Supported versions"))
+                    "Full support", "good", "Supported versions"))
     skse = game / "skse64_loader.exe"
     scripts = bool(find_skse_source_scripts(session.cfg))
     if not skse.is_file():
@@ -121,6 +129,7 @@ def skyrim_items(session, mo2) -> list:
         out.append(item("addresslib", "Address Library", address_library_name(version),
                         "Found" if found else "Missing", "good" if found else "bad",
                         "" if found else "Download page", highlight=not found, mono=True))
+    out += _esl_items(data, mo2, version)
     out.append(_engine_fixes_item(data, mo2))
     ck = (game / "CreationKit.exe").is_file()
     out.append(item("ck", "Creation Kit", "LipGenerator for lip sync · Papyrus script sources for Scripts",
@@ -130,7 +139,8 @@ def skyrim_items(session, mo2) -> list:
 
 
 #: Setup line key -> the page its download button opens.
-PAGES = {"skse": SKSE_URL, "addresslib": ADDRESS_LIBRARY_URL, "enginefixes": ENGINE_FIXES_URL, "ck": CK_URL}
+PAGES = {"skse": SKSE_URL, "addresslib": ADDRESS_LIBRARY_URL, "enginefixes": ENGINE_FIXES_URL, "ck": CK_URL,
+         **{dll: url for _name, dll, url in ESL_SUPPORT.values()}}
 
 
 # ---------------------------------------------------------------------------

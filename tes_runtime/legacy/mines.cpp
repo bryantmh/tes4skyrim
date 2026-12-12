@@ -104,7 +104,7 @@ bool CheckHook(void* round) {
     float radius = At<float>(base, ids::kOffProjectileProximity);
     void* cell = At<void*>(round, ids::kOffRefCell);
     if (cell && !g_isInterior(g_api.vm, 0, cell)) radius *= g_settings.exteriorRadiusMult;
-    void* shooter = RefFromHandle(At<std::uint32_t>(round, ids::kOffProjectileShooter));
+    void* shooter = RefFromHandle(At<std::uint32_t>(round, ActorField(ids::kOffProjectileShooter)));
     if (g_watched.insert(round).second) {
         Log("mines: watching %p, radius %.0f, shooter %p", round, radius, shooter);
     }
@@ -113,7 +113,7 @@ bool CheckHook(void* round) {
     if (!actor) return false;
     g_watched.erase(round);
     const float countdown = Countdown(actor, At<float>(base, ids::kOffProjectileTimer));
-    At<float>(round, ids::kOffProjectileCountdown) = countdown;
+    At<float>(round, ActorField(ids::kOffProjectileCountdown)) = countdown;
     Log("mines: %p triggered by %p; explodes in %.2f s", round, actor, countdown);
     return true;
 }

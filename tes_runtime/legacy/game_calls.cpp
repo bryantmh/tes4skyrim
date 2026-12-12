@@ -502,6 +502,24 @@ void* PlayerRef() {
     return g_getPlayer ? g_getPlayer(PapyrusVm(), 0, nullptr) : nullptr;
 }
 
+void* ExtraOfType(void* ref, std::uint8_t type) {
+    using GetByTypeFn = void* (*)(void* list, std::uint32_t type);
+    using LockFn = void (*)(void* lock);
+    static const auto getByType = reinterpret_cast<GetByTypeFn>(
+        Resolve("ExtraDataList::GetByType", ids::kExtraListGetByType, nullptr));
+    static const bool preAe = IsPreAe();
+    static const auto lock = reinterpret_cast<LockFn>(
+        preAe ? Resolve("BSReadWriteLock::LockForRead", ids::kLockForRead, nullptr) : 0);
+    static const auto unlock = reinterpret_cast<LockFn>(
+        preAe ? Resolve("BSReadWriteLock::UnlockRead", ids::kUnlockRead, nullptr) : 0);
+    if (!ref || !getByType || (preAe && (!lock || !unlock))) return nullptr;
+    char* list = static_cast<char*>(ref) + ids::kOffRefExtraList;
+    if (preAe) lock(list + ids::kOffExtraListLockPreAe);
+    void* extra = getByType(list, type);
+    if (preAe) unlock(list + ids::kOffExtraListLockPreAe);
+    return extra;
+}
+
 // World mutations are POSTED, as Enable and combat are: the menu's callbacks
 // do not run on the game thread. Reads answer at once.
 // The player activating `ref`: a script's `Activate` when `byScript`, which

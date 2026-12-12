@@ -7,6 +7,7 @@
 #include <string>
 
 #include "generic_hook.h"
+#include "hook.h"
 #include "log.h"
 
 namespace bridge {
@@ -156,6 +157,14 @@ bool InstallDetour(std::uintptr_t target,
 
     Log("detour(%s): hooked %p, trampoline %p", what,
         reinterpret_cast<void*>(target), tramp);
+    return true;
+}
+
+bool InstallHook(std::uintptr_t target, void* detour, const std::uint8_t* expected,
+                 std::size_t stolenLen, void** outOriginal, const char* what) {
+    if (InstallDetour(target, detour, expected, stolenLen, outOriginal, what)) return true;
+    if (!target || !tesruntime::PatchAllCalls(target, detour, what)) return false;
+    *outOriginal = reinterpret_cast<void*>(target);
     return true;
 }
 

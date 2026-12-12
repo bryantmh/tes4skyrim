@@ -70,6 +70,7 @@ using EntryFn = void* (*)(void* biped);
 using RandomFn = std::uint32_t (*)(void* generator, std::uint32_t range);
 using SourceFn = void* (*)();
 using ArmorSkillFn = std::int32_t (*)(void* armor);
+using ArmorRollFn = std::int32_t (*)(void* actor);
 using FormQueryFn = bool (*)(void* vm, std::uint32_t stack, void* ref, void* form);
 
 ShowHudFn g_showHud = nullptr;
@@ -80,6 +81,7 @@ EntryFn g_bodyEntry = nullptr;
 RandomFn g_random = nullptr;
 SourceFn g_randomSource = nullptr;
 ArmorSkillFn g_armorSkill = nullptr;
+ArmorRollFn g_armorRoll = nullptr;
 FormQueryFn g_isEquipped = nullptr;
 std::size_t g_pointsDisp = 0;
 
@@ -259,8 +261,33 @@ bool InstallDamage() {
     return PatchAllCalls(damage, reinterpret_cast<void*>(&WeaponDamageHook), "GetWeaponDamage") > 0;
 }
 
+// SE and VR's armor roll: the engine's own roll answers Light, Heavy, or -1 when the hit lands on an uncovered
+// slot, which pays Unarmored the points the hit's experience hands AdvanceSkill.
+std::int32_t ArmorRollHook(void* actor) {
+    const std::int32_t skill = g_armorRoll(actor);
+    if (skill < 0 && CustomSkillActive(CustomSkill::Unarmored)) {
+        const char* frame = static_cast<const char*>(_AddressOfReturnAddress()) + sizeof(void*);
+        UseCustomSkill(CustomSkill::Unarmored, *reinterpret_cast<const float*>(frame + g_pointsDisp));
+    }
+    return skill;
+}
+
+// SE and VR roll in a helper the hit's experience calls at a fixed offset; the call is checked to land on a
+// function that rolls before it is repointed.
+bool InstallUnarmoredPreAe(std::uintptr_t fn) {
+    const std::uintptr_t random = Resolve("random int", ids::kRandomInt, nullptr);
+    const std::uintptr_t site = fn + ids::kHitArmorRollCallPreAe;
+    const std::uintptr_t roll = fn ? CallTargetAt(site) : 0;
+    if (!roll || !random || !FindCallTo(roll, ids::kArmorRollScanPreAe, random)) return false;
+    g_pointsDisp = PointsDisp(site);
+    if (!g_pointsDisp) return false;
+    g_armorRoll = reinterpret_cast<ArmorRollFn>(roll);
+    return PatchCall(site, reinterpret_cast<void*>(&ArmorRollHook), "armor roll");
+}
+
 bool InstallUnarmored() {
     const std::uintptr_t fn = Resolve("hit armor experience", ids::kHitArmorXp, nullptr);
+    if (IsPreAe()) return InstallUnarmoredPreAe(fn);
     const std::uintptr_t skip = Resolve("biped skip entry", ids::kBipedSkipEntry, nullptr);
     const std::uintptr_t random = Resolve("random int", ids::kRandomInt, nullptr);
     g_bodyEntry = reinterpret_cast<EntryFn>(Resolve("biped body entry", ids::kBipedBodyEntry, nullptr));
@@ -378,7 +405,7 @@ void ReadSkillBook(void* book) {
 }
 
 void ShowSkillIncreased(const std::string& text) {
-    if (g_showHud) g_showHud(ids::kHudSkillIncreased, text.c_str(), nullptr, nullptr);
+    if (g_showHud) g_showHud(IsVr() ? ids::kVrHudSkillIncreased : ids::kHudSkillIncreased, text.c_str(), nullptr, nullptr);
 }
 
 void TickCustomSkills() {

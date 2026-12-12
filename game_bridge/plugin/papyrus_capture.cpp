@@ -19,12 +19,13 @@
 //
 // FINDING THE TARGET (RTTI, the same route as console_capture.cpp):
 //   TypeDescriptor ".?AVLogger@SkyrimScript@@"  (rva 0x1f12078 on 1.6.659)
-//     -> CompleteObjectLocator -> vtable        (rva 0x17b5b70)
+//     -> CompleteObjectLocator -> vtable        (rva 0x17b5b70, id 216736)
 //     -> vtable[1] = Log                        (rva 0x945290, id 53551)
 //
-// Signature: Log(this, const char* message) -- the prologue saves rdx (arg2,
-// the message) into rdi before touching anything else, and the message is
+// Signature: Log(this, const char* message), message in rdx on every build,
 // written to the file VERBATIM (it is not a printf template; see LogDetour).
+// Nothing calls Log directly, so swapping vtable slot 1 sees every message
+// and relocates no prologue (SE and VR's differ from AE's).
 
 #include <windows.h>
 
@@ -36,8 +37,8 @@
 #include <string>
 
 #include "addresses.h"
-#include "detour.h"
 #include "game.h"
+#include "hook.h"
 #include "ids.h"
 #include "log.h"
 
@@ -91,32 +92,17 @@ void __cdecl LogDetour(void* self, const char* text) {
     if (g_original) g_original(self, text);
 }
 
-// SkyrimScript::Logger::Log prologue, read from the disassembly:
-//   40 57              push rdi
-//   48 83 EC 40        sub  rsp,0x40
-//   48 C7 44 24 30 FE FF FF FF   mov qword [rsp+30],-2
-// = 15 bytes, all position-independent (no rip-relative operand), ending on an
-// instruction boundary. Verified on GOG 1.6.659 at 0x945290.
-constexpr std::uint8_t kExpectedPrologue[] = {
-    0x40, 0x57,
-    0x48, 0x83, 0xEC, 0x40,
-    0x48, 0xC7, 0x44, 0x24, 0x30, 0xFE, 0xFF, 0xFF, 0xFF,
-};
-
 }  // namespace
 
-bool InstallPapyrusCapture(std::uintptr_t logAddr) {
+bool InstallPapyrusCapture(std::uintptr_t loggerVtable) {
     if (g_installed) return true;
-    if (!logAddr) {
-        Log("papyrus: no Logger::Log address; VM output capture disabled");
+    if (!loggerVtable) {
+        Log("papyrus: no Logger vtable; VM output capture disabled");
         return false;
     }
-    void* orig = nullptr;
-    if (!InstallDetour(logAddr, reinterpret_cast<void*>(&LogDetour),
-                       kExpectedPrologue, sizeof(kExpectedPrologue),
-                       &orig, "Papyrus Logger::Log")) {
-        return false;
-    }
+    void* orig = tesruntime::PatchVtableSlot(reinterpret_cast<void**>(loggerVtable), ids::kPapyrusLogSlot,
+                                             reinterpret_cast<void*>(&LogDetour), "Papyrus Logger::Log");
+    if (!orig) return false;
     g_original = reinterpret_cast<LogFn>(orig);
     g_installed = true;
     return true;

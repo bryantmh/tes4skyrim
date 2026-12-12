@@ -1896,7 +1896,7 @@ Persisted in the cosave as the `N` record; guarded by
 
 ### <a id="messagebox-buttons"></a>`MessageBox` buttons and `GetButtonPressed`
 
-**Code:** `plugin/game_calls_message.cpp`, `plugin/script_ops_world.cpp:OpGetButtonPressed`
+**Code:** `tes_runtime/legacy/game_calls_message.cpp`, `plugin/script_ops_world.cpp:OpGetButtonPressed`
 
 `MessageBox` is a compiler BUILTIN (`opMessageBox`, `segment3(0, buttons)`),
 so it never appears in `extensions0.cpp` and the opcode audit cannot see it.
@@ -1968,7 +1968,7 @@ A and D move side to side".
 
 #### <a id="book-text-defines"></a>Book text fills in `%PCName`
 
-**Code:** `plugin/game_calls_message.cpp:OpenBookHook`
+**Code:** `tes_runtime/legacy/game_calls_message.cpp:OpenBookHook`
 
 10 Morrowind.esm books carry `%PCName`, `%PCRace` or `%PCClass` (33 tokens):
 the chargen papers, Caius's directions, the decoded package, the Nerevarine
@@ -2431,9 +2431,13 @@ on the stack and a mesh path where an object should be.
 🛑 **`papyrus_native_locate.py` finds a native by NAME, and names repeat across
 scripts** (`Clear`, `ForceActive`, `IsRunning`). It now prints the script each
 registration site names, and `stable_id_check.py --identity` checks every
-`Native<>("Script.Function", id)` against it: replaying the two ids above
-reports `Weather` and `LocationAlias` as the real owners, and the current
-source reports 0.
+`Native<>("Script.Function", id)` in every runtime source against the one
+callback that registration hands the VM (`pre_ae_map.registration`).
+
+🛑 **A neighbor's callback is not this native's.** The check once accepted any
+code address loaded near the name, so `kActorHasLos` (54697) passed while it
+was `Actor.HasFamilyRelationship`, registered just before HasLOS: `GetLOS`
+asked whether two actors were related. HasLOS is 54698 (1.6.1170 `0x9e8af0`).
 
 The quest is started by `StartQuest`, the same call the journal uses.
 

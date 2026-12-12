@@ -19,6 +19,7 @@ constexpr IdRva kBuild1597[] = {
     {13731, 0x16d1b0},  // kLookupModByName
     {14617, 0x194230},  // kLookupFormByID
     {14617, 0x194230},  // kLookupFormById
+    {17201, 0x2130f0},  // kLookupByHandle
     {23896, 0x33a7c0},  // kQuestInstanceText
     {25659, 0x391310},  // kInfoChoices
     {35182, 0x56b600},  // kAddEventSink
@@ -33,6 +34,7 @@ constexpr IdRva kBuild1597[] = {
     {51850, 0x88db20},  // kInventoryMenuAccept
     {51855, 0x88e1a0},  // kInventoryCloseTween
     {51856, 0x88e1f0},  // kInventoryItemSelect
+    {52279, 0x8ab9e0},  // kMessageBoxButtonPress
     {52692, 0x8cfea0},  // kCraftingHelpId
     {54778, 0x94dd60},  // kActorStartSneaking
     {54945, 0x958480},  // kActorIsInCombat
@@ -69,6 +71,7 @@ constexpr IdRva kBuild1597[] = {
     {82256, 0xeca860},  // kGfxObjectInvoke
     {82270, 0xecb0e0},  // kGfxReleaseManaged
     {82292, 0xeccba0},  // kGfxSetMember
+    {82411, 0xec4420},  // kMovieFileExists
     {82638, 0xed6a30},  // kDelegateAddHandler
     {190265, 0x1569fc8},  // kRefGraphHolderVtable
     {208040, 0x16635e0},  // kPlayerVtable
@@ -82,6 +85,7 @@ constexpr IdRva kBuild1597[] = {
     {401099, 0x2eff988},  // kMenuTopicManager
     {402638, 0x2f25250},  // kUserEventsSingleton
     {403521, 0x2f26ef8},  // kPlayerSingleton
+    {406362, 0x2f4e690},  // kMessageBoxQueue
     {412058, 0x3032c50},  // kScaleformAllocator
 };
 
@@ -95,6 +99,7 @@ constexpr IdRva kBuildVR[] = {
     {13731, 0x17dbd0},  // kLookupModByName
     {14617, 0x1a3f60},  // kLookupFormByID
     {14617, 0x1a3f60},  // kLookupFormById
+    {17201, 0x224a70},  // kLookupByHandle
     {23896, 0x34a080},  // kQuestInstanceText
     {25659, 0x3a0b90},  // kInfoChoices
     {35182, 0x571c00},  // kAddEventSink
@@ -109,6 +114,7 @@ constexpr IdRva kBuildVR[] = {
     {51850, 0x8bb2a0},  // kInventoryMenuAccept
     {51855, 0x8bb970},  // kInventoryCloseTween
     {51856, 0x8bb9c0},  // kInventoryItemSelect
+    {52279, 0x8d8840},  // kMessageBoxButtonPress
     {52692, 0x8fcf60},  // kCraftingHelpId
     {54778, 0x987fc0},  // kActorStartSneaking
     {54945, 0x992400},  // kActorIsInCombat
@@ -145,6 +151,7 @@ constexpr IdRva kBuildVR[] = {
     {82256, 0xf273b0},  // kGfxObjectInvoke
     {82270, 0xf27c30},  // kGfxReleaseManaged
     {82292, 0xf296f0},  // kGfxSetMember
+    {82411, 0xf20ef0},  // kMovieFileExists
     {82638, 0xf34250},  // kDelegateAddHandler
     {190265, 0x15e1d48},  // kRefGraphHolderVtable
     {208040, 0x16e2230},  // kPlayerVtable
@@ -158,6 +165,7 @@ constexpr IdRva kBuildVR[] = {
     {401099, 0x2fc4878},  // kMenuTopicManager
     {402638, 0x2fea140},  // kUserEventsSingleton
     {403521, 0x2feb9f0},  // kPlayerSingleton
+    {406362, 0x3013ac8},  // kMessageBoxQueue
     {412058, 0x318ce40},  // kScaleformAllocator
 };
 

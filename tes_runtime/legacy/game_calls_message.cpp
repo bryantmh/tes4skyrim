@@ -13,6 +13,7 @@
 #include <components/interpreter/defines.hpp>
 
 #include "activation.h"
+#include "addresses.h"
 #include "game_actor.h"
 #include "hook.h"
 #include "ids.h"
@@ -98,9 +99,10 @@ void OnChoice(unsigned int button) {
     if (answer) answer(static_cast<int>(button));
 }
 
-//: The constants the wrapper passes beside the text and the buttons.
+//: The constants the wrapper passes beside the text and the buttons; VR's wrapper passes 0xb.
 constexpr std::uint32_t kKind = 4;
 constexpr std::uint32_t kArg5 = 0xa;
+constexpr std::uint32_t kVrArg5 = 0xb;
 //: Both engines cap a message box at 10 buttons.
 constexpr std::size_t kMaxButtons = 10;
 
@@ -196,7 +198,7 @@ void ShowBox(const std::string& text, const std::vector<std::string>& buttons,
         for (std::size_t i = 0; i < buttons.size() && i < kMaxButtons; ++i) {
             name[i] = buttons[i].c_str();
         }
-        g_showMessageBox(text.c_str(), result, false, kKind, kArg5, name[0],
+        g_showMessageBox(text.c_str(), result, false, kKind, IsVr() ? kVrArg5 : kArg5, name[0],
                          name[1], name[2], name[3], name[4], name[5], name[6],
                          name[7], name[8], name[9], nullptr);
     });

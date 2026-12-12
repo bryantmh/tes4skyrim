@@ -18,8 +18,8 @@ OnLoadedFn g_origOnLoaded = nullptr;
 // The engine's own setup, then the fade a fire-and-forget spell beam gets for one no spell cast.
 void OnLoadedHook(void* beam) {
     g_origOnLoaded(beam);
-    if (!At<void*>(beam, ids::kOffProjectileSpell)) {
-        At<std::uint32_t>(beam, ids::kOffProjectileFlags) |= ids::kProjectileFading;
+    if (!At<void*>(beam, ActorField(ids::kOffProjectileSpell))) {
+        At<std::uint32_t>(beam, ActorField(ids::kOffProjectileFlags)) |= ids::kProjectileFading;
     }
 }
 
@@ -32,7 +32,7 @@ bool InstallBeams() {
         return false;
     }
     g_origOnLoaded = reinterpret_cast<OnLoadedFn>(
-        PatchVtableSlot(vt, ids::kBeamOnLoadedSlot, reinterpret_cast<void*>(&OnLoadedHook), "BeamProjectile on-loaded"));
+        PatchVtableSlot(vt, IsVr() ? ids::kBeamOnLoadedSlotVr : ids::kBeamOnLoadedSlot, reinterpret_cast<void*>(&OnLoadedHook), "BeamProjectile on-loaded"));
     return g_origOnLoaded != nullptr;
 }
 

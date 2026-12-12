@@ -42,7 +42,7 @@ from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from source_paths import find_game_path
 from tools.disasm import address_lib
-from tools.live import (crash_capture, engine_fixes, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
+from tools.live import (crash_capture, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
                         silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
 from PIL import Image
@@ -59,12 +59,13 @@ INSTANCE = FIRST_INSTANCE
 PROFILE = os.path.join(INSTANCE, '_profile')
 DOCUMENTS = os.path.join(PROFILE, 'Documents')
 LOCAL_APPDATA = os.path.join(PROFILE, 'LocalAppData')
-MY_GAMES = os.path.join(DOCUMENTS, 'My Games', 'Skyrim Special Edition')
+#: The build this instance runs (tools/live/exe_builds.py).
+BUILD = exe_builds.chosen(INSTANCE)
+MY_GAMES = os.path.join(DOCUMENTS, 'My Games', BUILD.my_games)
 PID_FILE = os.path.join(PROFILE, 'pid.txt')
 #: The test instance's own bridge pipe, never the player's tes_game_bridge.
 PIPE = r'\\.\pipe\tes_test_bridge'
 DESKTOP = 'TESConversionTest'
-WINDOW_CLASS = 'Skyrim Special Edition'
 MENU_MANAGER_ID = 400327
 #: MainMenu's `StartNewGame` callback (1.6.1170 0x9426a0), what clicking New runs.
 NEW_GAME_ID = 52118
@@ -79,14 +80,6 @@ MESSAGE_BOX_QUEUE_ID = 406362
 #: Startup popups that pause the game, RTTI class -> registered menu name.
 STARTUP_POPUPS = (('MessageBoxMenu', 'MessageBoxMenu'), ('loginMenu@LoginMenu', 'Login Menu'))
 LOADING_MENU = 'LoadingMenu'
-#: The build every instance runs (unpacked or Steam exe alike).
-GAME_VERSION = '1.6.1170'
-UNPACKED_EXE = (r'C:\Program Files (x86)\Steam\steamapps\content\app_489830'
-                r'\depot_489833\SkyrimSE.%s.unpacked.exe' % GAME_VERSION)
-SKSE_DLL = 'skse64_1_6_1170.dll'
-#: The SKSE release archive, extracted here: its Data\Scripts are the .pex its Papyrus functions need.
-SKSE_RELEASE = os.path.join(INSTANCE, '_skse')
-ADDRESS_LIBRARY = os.path.join('SKSE', 'Plugins', 'versionlib-1-6-1170-0.bin')
 #: SSE Engine Fixes and its preloader, fetched once for every instance (`tools.live.engine_fixes fetch`).
 ENGINE_FIXES = os.path.join(FIRST_INSTANCE, '_enginefixes')
 
@@ -97,11 +90,7 @@ BRIDGE_DLL = os.path.join(REPO, 'game_bridge', 'TESGameBridge.dll')
 #: Game-root files the vanilla game and SKSE need; the CK, mod loaders and ENB stay out.
 ROOT_FILES = ('steam_api64.dll', 'bink2w64.dll', 'd3dcompiler_46.dll', 'tbb.dll',
               'tbbmalloc.dll', 'Skyrim_Default.ini', 'Low.ini', 'Medium.ini', 'High.ini',
-              'Ultra.ini', SKSE_DLL)
-#: The vanilla masters and archives; Creation Club content is left out on purpose.
-DATA_FILES = ('Skyrim.esm', 'Update.esm', 'Dawnguard.esm', 'HearthFires.esm',
-              'Dragonborn.esm', '_ResourcePack.esl', '_ResourcePack.bsa',
-              'MarketplaceTextures.bsa')
+              'Ultra.ini')
 #: Tick unfocused, no intro, no Bethesda.net "Thanks for buying" box, no idle camera orbit around the player.
 SKYRIM_INI = (('General', 'bAlwaysActive', '1'), ('General', 'sIntroSequence', ''),
               ('Bethesda.net', 'bEnablePlatform', '0'), ('Bethesda.net', 'bAutoSkipMainMenuLogin', '1'),
@@ -129,7 +118,8 @@ def instance_folder(slot: int) -> str:
 
 def my_games(slot: int) -> str:
     """Test instance `slot`'s My Games folder (SKSE logs, Saves)."""
-    return os.path.join(instance_folder(slot), '_profile', 'Documents', 'My Games', 'Skyrim Special Edition')
+    folder = instance_folder(slot)
+    return os.path.join(folder, '_profile', 'Documents', 'My Games', exe_builds.chosen(folder).my_games)
 
 
 def use_instance(slot: int) -> None:
@@ -137,9 +127,10 @@ def use_instance(slot: int) -> None:
 
     See: docs/commentary/headless_testing.md#parallel-instances
     """
-    global INSTANCE, PROFILE, DOCUMENTS, LOCAL_APPDATA, MY_GAMES, PID_FILE, PIPE, DESKTOP
+    global INSTANCE, PROFILE, DOCUMENTS, LOCAL_APPDATA, MY_GAMES, PID_FILE, PIPE, DESKTOP, BUILD
     suffix = '' if slot == 1 else ' %d' % slot
     INSTANCE = instance_folder(slot)
+    BUILD = exe_builds.chosen(INSTANCE)
     PROFILE = os.path.join(INSTANCE, '_profile')
     DOCUMENTS = os.path.join(PROFILE, 'Documents')
     LOCAL_APPDATA = os.path.join(PROFILE, 'LocalAppData')
@@ -155,7 +146,7 @@ def share_saves() -> None:
     Never `rmtree` a profile holding it: rmtree follows the junction into instance 1's saves.
     """
     saves = os.path.join(MY_GAMES, 'Saves')
-    first = os.path.join(FIRST_INSTANCE, '_profile', 'Documents', 'My Games', 'Skyrim Special Edition', 'Saves')
+    first = os.path.join(FIRST_INSTANCE, '_profile', 'Documents', 'My Games', BUILD.my_games, 'Saves')
     if INSTANCE == FIRST_INSTANCE or os.path.exists(saves):
         return
     os.makedirs(MY_GAMES, exist_ok=True)
@@ -163,18 +154,32 @@ def share_saves() -> None:
     subprocess.run(['cmd', '/c', 'mklink', '/J', saves, first], check=True, capture_output=True, **POPEN_FLAGS)
 
 
-def steam_dir() -> str:
-    """The Steam install's game root, from the registry."""
-    data = find_game_path('skyrimse')
+def steam_dir(game: str = 'skyrimse') -> str:
+    """The `game` install's root (Skyrim SE by default), from the registry."""
+    data = find_game_path(game)
     if not data:
-        sys.exit('Skyrim SE install not found in the registry')
+        sys.exit('%s install not found in the registry' % game)
     return os.path.dirname(data)
+
+
+def same_drive(src: str) -> str:
+    """`src`, or for one on another drive than the instances its copy beside instance 1, made or refreshed once."""
+    if os.path.splitdrive(src)[0].lower() == os.path.splitdrive(INSTANCE)[0].lower():
+        return src
+    drive, rest = os.path.splitdrive(os.path.abspath(src))
+    copy = os.path.join(FIRST_INSTANCE, '_other_drive', drive.rstrip(':'), rest.lstrip(r'\/'))
+    if not os.path.isfile(copy) or os.path.getsize(copy) != os.path.getsize(src):
+        os.makedirs(os.path.dirname(copy), exist_ok=True)
+        shutil.copyfile(src, copy + '.part')
+        os.replace(copy + '.part', copy)
+    return copy
 
 
 def link(src: str, dst: str) -> None:
     """Hard-links `src` to `dst` inside the instance, replacing a stale `dst`."""
     if not os.path.isfile(src):
         sys.exit('missing source file: %s' % src)
+    src = same_drive(src)
     if os.path.exists(dst):
         if os.path.samefile(src, dst):
             return
@@ -212,9 +217,19 @@ def set_ini(text: str, settings) -> str:
     return '\n'.join(lines) + '\n'
 
 
+def ini_path(name: str) -> str:
+    """The profile's INI `name`; Skyrim.ini is the build's own name for it (VR's SkyrimVR.ini)."""
+    return os.path.join(MY_GAMES, BUILD.skyrim_ini if name == 'Skyrim.ini' else name)
+
+
+def plugins_txt() -> str:
+    """The profile's Plugins.txt."""
+    return os.path.join(LOCAL_APPDATA, BUILD.my_games, 'Plugins.txt')
+
+
 def apply_ini(name: str, settings, base: str = None) -> None:
     """Sets `settings` in the profile's INI `name`, on top of `base` or the file as it is."""
-    path = os.path.join(MY_GAMES, name)
+    path = ini_path(name)
     if base is None:
         try:
             with open(path, encoding='utf-8', errors='replace') as f:
@@ -242,9 +257,8 @@ def write_profile(root: str, plugins) -> None:
     os.makedirs(MY_GAMES, exist_ok=True)
     write_skyrim_ini(root)
     write_prefs(root, 'Low.ini')
-    plugin_dir = os.path.join(LOCAL_APPDATA, 'Skyrim Special Edition')
-    os.makedirs(plugin_dir, exist_ok=True)
-    with open(os.path.join(plugin_dir, 'Plugins.txt'), 'w', encoding='utf-8') as f:
+    os.makedirs(os.path.dirname(plugins_txt()), exist_ok=True)
+    with open(plugins_txt(), 'w', encoding='utf-8') as f:
         f.write(''.join('*%s\n' % name for name in plugins))
 
 
@@ -353,13 +367,14 @@ def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> None
     print('wrote %d composed menu and table file(s)' % len(composed))
 
 
-def link_skse_scripts(data: str) -> int:
-    """Links the SKSE release's Papyrus scripts into `data`; how many it linked."""
-    scripts = glob.glob(os.path.join(SKSE_RELEASE, '*', 'Data', 'Scripts', '*.pex'))
-    for path in scripts:
+def link_skse_scripts(data: str, overrides=()) -> int:
+    """Links the SKSE release's Papyrus scripts into `data`, then `overrides` over them; how many SKSE's had."""
+    release = os.path.join(FIRST_INSTANCE, BUILD.skse_dir)
+    scripts = glob.glob(os.path.join(release, '*', 'Data', 'Scripts', '*.pex'))
+    for path in scripts + list(overrides):
         link(path, os.path.join(data, 'Scripts', os.path.basename(path)))
     if not scripts:
-        print('no SKSE scripts under %s: extract the SKSE release archive there' % SKSE_RELEASE)
+        print('no SKSE scripts under %s: extract the SKSE release archive there' % release)
     return len(scripts)
 
 
@@ -422,7 +437,8 @@ def drop_unlinked_mod_files(data: str, linked: set) -> int:
 
 
 def link_extra_skse(data: str, dlls) -> None:
-    """Links third-party SKSE plugin `dlls` into `data`, first removing those an earlier build linked."""
+    """Links third-party SKSE plugin files `dlls` (and their csv data) into `data`, first removing those an earlier
+    build linked."""
     listed = os.path.join(PROFILE, 'extra_skse_plugins.txt')
     folder = os.path.join(data, 'SKSE', 'Plugins')
     old = open(listed, encoding='utf-8').read().split() if os.path.exists(listed) else []
@@ -482,9 +498,23 @@ def plugin_archives(data: str, plugins) -> list:
     return found
 
 
-def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (None, None)) -> None:
+def skse_dll(root: str, archive: str) -> str:
+    """The build's SKSE DLL: AE's beside the Steam exe, a pre-AE build's from its release, extracted once."""
+    if BUILD.key == 'ae':
+        return os.path.join(root, BUILD.skse_dll)
+    release = os.path.join(FIRST_INSTANCE, BUILD.skse_dir)
+    exe_builds.extract_once(archive, release, '--skse-archive')
+    found = glob.glob(os.path.join(release, '*', BUILD.skse_dll))
+    if not found:
+        sys.exit('no %s under %s' % (BUILD.skse_dll, release))
+    return found[0]
+
+
+def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (None, None),
+          skse_archive: str = None, esl_archives=()) -> None:
     """Links the vanilla game, SKSE, the bridge and each converted mod, and writes the profile; `choice` is the
-    `(menuStyle, menuIcons)` the menus are composed in, the config's for either left None."""
+    `(menuStyle, menuIcons)` the menus are composed in, the config's for either left None; `skse_archive` the
+    SKSE release and `esl_archives` the ESL-support files a pre-AE build extracts on its first build."""
     root = steam_dir()
     data = os.path.join(INSTANCE, 'Data')
     enabled = list(plugins)
@@ -494,21 +524,25 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
     drop_unlinked_mod_files(data, linked)
     if mods:
         link_runtime(data, enabled, choice)
-    link(os.path.join(root, 'SkyrimSE.exe') if steam_exe else UNPACKED_EXE,
-         os.path.join(INSTANCE, 'SkyrimSE.exe'))
-    for name in ROOT_FILES:
-        link(os.path.join(root, name), os.path.join(INSTANCE, name))
-    archives = [os.path.basename(p) for p in glob.glob(os.path.join(root, 'Data', 'Skyrim - *.bsa'))]
-    archives += plugin_archives(os.path.join(root, 'Data'), plugins)
-    for name in list(DATA_FILES) + archives + list(plugins):
-        link(os.path.join(root, 'Data', name), os.path.join(data, name))
+    for name, source in [(BUILD.exe_name, os.path.join(root, 'SkyrimSE.exe') if steam_exe else BUILD.exe),
+                         (BUILD.skse_dll, skse_dll(root, skse_archive))] + \
+            [(n, os.path.join(root, n)) for n in ROOT_FILES] + list(BUILD.root_extras):
+        link(source, os.path.join(INSTANCE, name))
+    vanilla = os.path.join(steam_dir(BUILD.game), 'Data')
+    archives = [os.path.basename(p) for p in glob.glob(os.path.join(vanilla, 'Skyrim - *.bsa'))]
+    archives += plugin_archives(vanilla, plugins)
+    for name in list(BUILD.data_files) + archives + list(plugins):
+        link(os.path.join(vanilla, name), os.path.join(data, name))
         linked.add(os.path.normcase(os.path.join(data, name)))
     drop_unbuilt_root_files(data, linked)
-    link(os.path.join(root, 'Data', ADDRESS_LIBRARY), os.path.join(data, ADDRESS_LIBRARY))
+    if BUILD.address_library:
+        link(os.path.join(root, 'Data', BUILD.address_library), os.path.join(data, BUILD.address_library))
     copy_runtime_file(BRIDGE_DLL, os.path.join(data, 'SKSE', 'Plugins', 'TESGameBridge.dll'))
-    link_extra_skse(data, skse_plugins)
-    engine_fixes.install(ENGINE_FIXES, INSTANCE, data, link)
-    link_skse_scripts(data)
+    esl_dlls, esl_scripts = exe_builds.esl_support(FIRST_INSTANCE, BUILD, esl_archives)
+    link_extra_skse(data, list(skse_plugins) + esl_dlls)
+    (engine_fixes.install(ENGINE_FIXES, INSTANCE, data, link) if BUILD.engine_fixes
+     else engine_fixes.remove(INSTANCE, data))
+    link_skse_scripts(data, esl_scripts)
     if os.path.exists(os.path.join(INSTANCE, 'steam_appid.txt')):
         os.remove(os.path.join(INSTANCE, 'steam_appid.txt'))
     enabled = loadable(data, enabled)
@@ -551,8 +585,10 @@ def launch(extra_env=None, prefs=(), skyrim=()) -> None:
            SANDBOX_MUTE: '1',
            'TES_SANDBOX_DOCUMENTS': DOCUMENTS, 'TES_SANDBOX_LOCALAPPDATA': LOCAL_APPDATA,
            **(extra_env or {})}
-    pid = hidden_launch.launch(os.path.join(INSTANCE, 'SkyrimSE.exe'), INSTANCE, DESKTOP,
-                               [SANDBOX_DLL, (os.path.join(INSTANCE, SKSE_DLL), 1)], env)
+    if BUILD.key == 'vr':
+        env.update(exe_builds.vr_env(PROFILE))
+    pid = hidden_launch.launch(os.path.join(INSTANCE, BUILD.exe_name), INSTANCE, DESKTOP,
+                               [SANDBOX_DLL, (os.path.join(INSTANCE, BUILD.skse_dll), BUILD.skse_entry)], env)
     with open(PID_FILE, 'w') as f:
         f.write(str(pid))
     print('launched pid %d on hidden desktop %s' % (pid, DESKTOP))
@@ -572,7 +608,7 @@ def status() -> int:
     pid = running_pid()
     print('process: %s' % ('pid %d' % pid if pid else 'not running'))
     for log in (os.path.join(DOCUMENTS, 'TESSandbox.log'),
-                os.path.join(MY_GAMES, 'SKSE', 'skse64.log'),
+                os.path.join(MY_GAMES, 'SKSE', BUILD.skse_dll.split('_')[0] + '.log'),
                 os.path.join(MY_GAMES, 'SKSE', 'TESGameBridge.log')):
         print('--- %s' % log)
         for line in tail(log, 8):
@@ -601,7 +637,7 @@ def shot(path: str) -> None:
         return
     except BridgeError as err:
         print('bridge frame unavailable (%s); capturing the window, which Auto HDR brightens' % err)
-    image = hidden_launch.capture(DESKTOP, WINDOW_CLASS)
+    image = hidden_launch.capture(DESKTOP, BUILD.window_class)
     if image is None:
         sys.exit('no game window on desktop %s' % DESKTOP)
     image.save(path)
@@ -690,7 +726,7 @@ def open_or_press(action: str, target: str) -> None:
         if action == 'open':
             runtime_input.post_menu_message(bridge, target, runtime_input.MESSAGE_OPEN)
         else:
-            runtime_input.press(bridge, target, WINDOW_CLASS)
+            runtime_input.press(bridge, target, BUILD.window_class)
         time.sleep(1)
         print_menus(bridge)
 
@@ -749,12 +785,38 @@ def game_hour(bridge: Bridge) -> float:
     return float(bridge.console('show GameHour').split('=')[1])
 
 
+#: VR's start menus (RTTI, registered name); see docs/commentary/headless_testing.md#pre-ae-exes.
+VR_START_MENUS = (('CalibrationOptionMenu', 'CalibrationOptionMenu'), ('MainMenu', 'Main Menu'))
+
+
+def vr_coc(bridge: Bridge, cell: str, seconds: float = 90) -> None:
+    """coc into `cell` on VR, whose start menus swallow it: hides any open one and retries until the player is in
+    `cell`; exits after `seconds`."""
+    deadline = time.time() + seconds
+    while True:
+        open_now = {name for name, _flags in open_menus(bridge)}
+        for rtti, name in VR_START_MENUS:
+            if rtti in open_now:
+                runtime_input.post_menu_message(bridge, name, runtime_input.MESSAGE_HIDE)
+        bridge.console('coc %s' % cell)
+        bridge.wait_ready(60000)
+        if '>> 1.00' in bridge.console('player.GetInCell %s' % cell):
+            return
+        if time.time() > deadline:
+            sys.exit('VR never entered %s; menus open: %s' % (cell, sorted(open_now)))
+        time.sleep(2)
+
+
 def enter_cell(bridge: Bridge, cell: str, settle: float) -> None:
-    """Waits `settle` s at the main menu, then coc into `cell`, dismissing startup popups."""
+    """Waits `settle` s at the main menu, then coc into `cell`, dismissing startup popups (and VR's start menus,
+    which ignore coc)."""
     time.sleep(settle)
     closed = dismiss_popups(bridge)
-    bridge.console('coc %s' % cell)
-    bridge.wait_ready(60000)
+    if BUILD.key == 'vr':
+        vr_coc(bridge, cell)
+    else:
+        bridge.console('coc %s' % cell)
+        bridge.wait_ready(60000)
     closed += dismiss_popups(bridge)
     if closed:
         print('dismissed startup popup(s): %s' % ', '.join(closed))
@@ -806,7 +868,7 @@ def ini_overrides(settings: list):
     for setting in settings:
         name, section, entry = setting.split(':', 2)
         key, value = entry.split('=', 1)
-        path = os.path.join(MY_GAMES, name)
+        path = ini_path(name)
         if name not in saved:
             with open(path, encoding='utf-8', errors='replace') as f:
                 saved[name] = f.read()
@@ -817,7 +879,7 @@ def ini_overrides(settings: list):
     finally:
         _RUN_INI.clear()
         for name, text in saved.items():
-            with open(os.path.join(MY_GAMES, name), 'w', encoding='utf-8') as f:
+            with open(ini_path(name), 'w', encoding='utf-8') as f:
                 f.write(text)
 
 
@@ -973,9 +1035,9 @@ def playing_movie(pid) -> bool:
     """True when `pid`'s main thread is inside Game.PlayBink (a movie is a wait, not a hang).
     See: docs/commentary/headless_testing.md#a-movie-is-not-a-hang
     """
-    if not pid:
+    if not pid or BUILD.key != 'ae':
         return False
-    db = address_lib.load(address_lib.find_versionlib(GAME_VERSION))
+    db = address_lib.load(address_lib.find_versionlib(BUILD.version))
     owners = (address_lib.owning_id(db, rva) for rva in crash_capture.main_thread_rvas(pid))
     if any(owner and owner[0] == PLAYBINK_ID for owner in owners):
         print('a movie is playing (Game.PlayBink): waiting for its end', flush=True)
@@ -1254,7 +1316,7 @@ class CaseGame:
 def mw_respond(_bridge: Bridge):
     """The line handler for one MorrowindRuntime run: answers a stalled walk's `onmesh` request.
     See: docs/commentary/headless_testing.md#quest-runs"""
-    plugins = tes4_cases.load_order(os.path.join(LOCAL_APPDATA, 'Skyrim Special Edition', 'Plugins.txt'))
+    plugins = tes4_cases.load_order(plugins_txt())
     worlds = {}
 
     def reply(line: dict):
@@ -1289,9 +1351,9 @@ def tes4_game() -> CaseGame:
     runs console lines and judges conditions, and reports each case's Papyrus errors.
     See: docs/commentary/headless_testing.md#tes4-quest-cases
     """
-    plugins_txt = os.path.join(LOCAL_APPDATA, 'Skyrim Special Edition', 'Plugins.txt')
-    names = tes4_cases.build_names(plugins_txt)
-    lengths = silences.Lengths(silences.export_dirs(plugins_txt))
+    load_order = plugins_txt()
+    names = tes4_cases.build_names(load_order)
+    lengths = silences.Lengths(silences.export_dirs(load_order))
 
     def respond(bridge: Bridge):
         """The line handler for one run; reads the Papyrus log from its start."""
@@ -1501,7 +1563,13 @@ def parse_args():
     sub.add_parser('checkouts', help='list who holds each instance')
     sub.add_parser('checkin', help='stop the instance and release its lease')
     b = sub.add_parser('build', help='link the instance and write its profile')
-    b.add_argument('--steam-exe', action='store_true', help="use Steam's exe, not the unpacked one")
+    b.add_argument('--steam-exe', action='store_true', help="use Steam's exe, not the unpacked one (AE only)")
+    b.add_argument('--exe', choices=sorted(exe_builds.BUILDS), help='the build to run from now on: ae (1.6.1170, '
+                   'the default), se (1.5.97) or vr (1.4.15); the instance keeps its last choice')
+    b.add_argument('--skse-archive', help="a pre-AE build's SKSE release .7z, extracted on its first build")
+    b.add_argument('--esl-archive', action='append', default=[],
+                   help="each archive of a pre-AE build's ESL support (se: BEES; vr: SkyrimVRESL and the VR Address "
+                   'Library), which loads 1.71-header plugins; extracted on its first build')
     b.add_argument('--plugin', action='append', default=[], help='plugin to link and enable')
     b.add_argument('--mod', action='append', default=[],
                    help='converted output/ folder (or an absolute output folder) to link, plugins enabled, with the runtime DLLs')
@@ -1533,6 +1601,8 @@ def main() -> int:
                 else instance_lock.print_leases(FIRST_INSTANCE) or 0)
     if args.cmd not in instance_lock.OPEN_COMMANDS:
         instance_lock.require(FIRST_INSTANCE, args.instance, args.token)
+    if getattr(args, 'exe', None):
+        exe_builds.choose(instance_folder(args.instance), args.exe)
     use_instance(args.instance)
     if args.cmd == 'checkin':
         stop()
@@ -1546,7 +1616,8 @@ def main() -> int:
 def run(args) -> int:
     """Runs the parsed subcommand; its exit code."""
     actions = {'build': lambda: build(args.steam_exe, args.plugin, args.mod, args.skse_plugin,
-                                      (args.menu_style, args.menu_icons)),
+                                      (args.menu_style, args.menu_icons), args.skse_archive,
+                                      args.esl_archive),
                'launch': lambda: launch_hd() if args.hd else launch(),
                'shot': lambda: shot(args.out or os.path.join(PROFILE, 'shot.png')), 'menus': menus, 'stop': stop,
                'close': lambda: close_named(args.menu),

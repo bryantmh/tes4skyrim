@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "addresses.h"
+#include "engine_ids.h"
 #include "ids.h"
-#include "game_types.h"
 #include "log.h"
 #include "main_thread.h"
 
@@ -184,11 +184,6 @@ bool          g_gameLoaded = false;   // updated from SKSE messages
 // `player.getav health` prints only when a player actually exists.
 namespace {
 
-// The ids MorrowindRuntime uses (tes_runtime/morrowind/plugin/ids.h).
-constexpr std::uint64_t kMenuManagerSlot = 400327;
-constexpr std::uint64_t kIsMenuOpen = 82074;
-constexpr std::uint64_t kFixedStringCtor = 69161;
-
 // Whether the engine has "Main Menu" open; false when the ids do not resolve.
 // The player object already exists at the main menu, so the console probe
 // alone reported a loaded game there. Main thread only.
@@ -196,9 +191,9 @@ bool MainMenuOpen() {
     using IsMenuOpenFn = bool (*)(void* manager, void** name);
     using FixedStringFn = void* (*)(void* out, const char* text);
     static void* name = nullptr;
-    const auto slot = reinterpret_cast<void**>(ResolveStableId(kMenuManagerSlot));
-    const auto isOpen = reinterpret_cast<IsMenuOpenFn>(ResolveStableId(kIsMenuOpen));
-    const auto intern = reinterpret_cast<FixedStringFn>(ResolveStableId(kFixedStringCtor));
+    const auto slot = reinterpret_cast<void**>(ResolveStableId(ids::kToolMenuManager));
+    const auto isOpen = reinterpret_cast<IsMenuOpenFn>(ResolveStableId(ids::kMenuManagerIsMenuOpen));
+    const auto intern = reinterpret_cast<FixedStringFn>(ResolveStableId(tesruntime::ids::kFixedStringCtor));
     if (!slot || !*slot || !isOpen || !intern) return false;
     if (!name) intern(&name, "Main Menu");
     return name && isOpen(*slot, &name);

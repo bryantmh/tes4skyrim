@@ -29,9 +29,10 @@ def _fake_skyrim(tmp_path, *, ck=True, loader=True, lib="versionlib-1-6-1170-0.b
     ((1, 6, 1170, 0), "versionlib-1-6-1170-0.bin"),
     ((1, 7, 104, 0), "versionlib-1-7-104-0.bin"),
     ((1, 5, 97, 0), "version-1-5-97-0.bin"),
+    ((1, 4, 15, 0), "version-1-4-15-0.csv"),
 ])
 def test_address_library_file_follows_the_game_version(version, name):
-    """1.6+ loads versionlib-*.bin, 1.5 loads version-*.bin."""
+    """1.6+ loads versionlib-*.bin, 1.5 loads version-*.bin, VR version-*.csv."""
     assert sc.address_library_name(version) == name
 
 
@@ -52,11 +53,12 @@ def test_pre_1_6_exe_reports_its_real_version():
     assert sc.exe_version(_DEPOT / "SkyrimSE.1.5.97.unpacked.exe") == (1, 5, 97, 0)
 
 
-def test_skyrim_vr_alone_is_refused(monkeypatch):
-    """No Skyrim SE but a VR install: say VR is unsupported."""
+def test_skyrim_vr_alone_asks_for_special_edition(monkeypatch):
+    """No Skyrim SE but a VR install: converting needs SE, whose mods then play in VR."""
     monkeypatch.setattr(sc, "find_game_path",
                         lambda game, config=None: "D:/SkyrimVR/Data" if game == "skyrimvr" else "")
-    assert "VR is not supported" in sc.version_problem(None, {}, ())[0]
+    lines = sc.version_problem(None, {}, ())
+    assert "needs Skyrim Special Edition" in lines[0] and "Skyrim VR" in lines[1]
 
 
 def test_no_skyrim_at_all_is_reported(monkeypatch):
@@ -65,12 +67,10 @@ def test_no_skyrim_at_all_is_reported(monkeypatch):
     assert "was not found" in sc.version_problem(None, {}, ())[0]
 
 
-@pytest.mark.parametrize("version, refused", [
-    ((1, 5, 97, 0), True), ((1, 6, 1170, 0), False), ((1, 7, 104, 0), False), ((), False),
-])
-def test_versions_before_1_6_are_refused(tmp_path, version, refused):
-    """1.5.x is unsupported; 1.6+ and an unreadable version pass."""
-    assert (sc.version_problem(tmp_path, {}, version) is not None) == refused
+@pytest.mark.parametrize("version", [(1, 5, 97, 0), (1, 4, 15, 0), (1, 6, 1170, 0), (1, 7, 104, 0), ()])
+def test_every_version_is_accepted(tmp_path, version):
+    """1.5.97 and VR are supported as well as 1.6+ and an unreadable version."""
+    assert sc.version_problem(tmp_path, {}, version) is None
 
 
 def test_complete_install_reports_nothing(tmp_path, monkeypatch):
@@ -96,11 +96,15 @@ def test_address_library_for_another_version_does_not_count(tmp_path, monkeypatc
     assert urls == [sc.ADDRESS_LIBRARY_URL]
 
 
-def test_unsupported_version_is_not_also_sent_for_an_address_library(tmp_path, monkeypatch):
-    """On 1.5 the fix is updating Skyrim; a 1.5 Address Library would not help."""
-    game, data = _fake_skyrim(tmp_path, lib=None)
+@pytest.mark.parametrize("version, dll", [((1, 5, 97, 0), "BackportedESLSupport.dll"), ((1, 4, 15, 0), "skyrimvresl.dll")])
+def test_older_builds_need_their_esl_support_mod(tmp_path, monkeypatch, version, dll):
+    """SE 1.5.97 and VR need the mod that loads 1.71-header plugins; its DLL satisfies the check."""
+    game, data = _fake_skyrim(tmp_path, lib=sc.address_library_name(version))
     monkeypatch.setattr(sc, "find_skse_source_scripts", lambda config: "x")
-    assert sc.missing_installs(game, data, {}, (1, 5, 97, 0)) == []
+    (missing,) = sc.missing_installs(game, data, {}, version)
+    assert missing[1] == sc.esl_support(version)[2]
+    (data / "SKSE" / "Plugins" / dll).write_bytes(b"")
+    assert sc.missing_installs(game, data, {}, version) == []
 
 
 def test_skse_without_its_script_files_is_reported(tmp_path, monkeypatch):

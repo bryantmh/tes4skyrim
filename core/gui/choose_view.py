@@ -148,8 +148,6 @@ class ChooseView:
             done = sum(1 for r in rows if r["status"] != "new")
             status, tone = (("Not converted", "idle") if not done else
                             (f"{out} out of date", "warn") if out else ("Up to date", "good"))
-            if g["tes3"] and not self.ctx.screens["setup"].morrowind_ok:
-                status, tone = "Needs Skyrim 1.6+", "bad"
             sub = f"{len(rows)} plugins" + (" · added mod" if g["mod"] else "")
             if g["tes3"] and morrowind.saved_mode(self.ctx.session.cfg):
                 sub += " · " + morrowind.mode_name(morrowind.saved_mode(self.ctx.session.cfg))
@@ -166,8 +164,6 @@ class ChooseView:
         ui.game_name, ui.game_path = g["name"], g["path"] or "Added mod"
         mode = morrowind.saved_mode(self.ctx.session.cfg) if g["tes3"] else None
         ui.game_mode = morrowind.mode_name(mode) if mode else ""
-        ui.game_error = ("Morrowind needs Skyrim 1.6 or later. Oblivion, Nehrim and Fallout games still work."
-                         if g["tes3"] and not self.ctx.screens["setup"].morrowind_ok else "")
         ui.ask_mode = g["tes3"] and not morrowind.mode_asked(self.ctx.session.cfg)
         ui.mode_options = model(morrowind.mode_options())
         ui.throw_options = model(morrowind.throw_options())
@@ -342,8 +338,6 @@ class ChooseView:
         g = self.game
         if g is None or not g["tes3"]:
             return ""
-        if not self.ctx.screens["setup"].morrowind_ok:
-            return "Can't convert Morrowind on this Skyrim"
         mode = morrowind.saved_mode(self.ctx.session.cfg)
         if morrowind.needs_patch(mode) and not morrowind.morroblivion_converted():
             return "Convert Morrowind_ob.esm (Oblivion) first"

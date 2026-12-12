@@ -33,14 +33,8 @@ constexpr std::size_t kEntryObject = 0x20;
 constexpr std::size_t kBodySlots = 32;
 constexpr std::size_t kPlaceScan = 0x400;
 
-// NiAVObject / NiNode fields: VR's NiAVObject is larger, so its flags and a
-// node's children sit further on (read off each build's own code: the bit-0
-// clears and the child walks of the partition refresh).
+// NiObjectNET's name; the flags and children go through engine.h, which knows VR's larger NiAVObject.
 constexpr std::size_t kNodeName = 0x10;
-constexpr std::size_t kFlagsSe = 0xf4, kFlagsVr = 0x10c;
-constexpr std::size_t kChildrenSe = 0x118, kChildrenVr = 0x140;
-constexpr std::size_t kChildCountSe = 0x122, kChildCountVr = 0x14a;
-constexpr std::uint32_t kNodeHidden = 1;
 constexpr int kMaxDepth = 8;
 
 // TESObjectARMO's BGSBipedObjectForm, the `this` of the slot test hooked below,
@@ -72,7 +66,6 @@ UpdateFn g_origUpdate = nullptr;
 AttachFn g_origAttach = nullptr;
 HasSlotFn g_origHasSlot = nullptr;
 PlaceFn g_origPlace = nullptr;
-std::size_t g_flags = kFlagsSe, g_children = kChildrenSe, g_childCount = kChildCountSe;
 
 struct PendingForm {
     std::uint32_t local = 0;
@@ -180,22 +173,17 @@ int SleeveKind(void* node) {
     return 0;
 }
 
-void SetHidden(void* node, bool hidden) {
-    std::uint32_t& flags = At<std::uint32_t>(node, g_flags);
-    flags = hidden ? (flags | kNodeHidden) : (flags & ~kNodeHidden);
-}
-
 // Shows one sleeve set and hides the other under `node`.
 void ApplySleeves(void* node, bool pipboy, int depth) {
     if (!node || depth > kMaxDepth) return;
     if (void* asNode = VCall<AsNodeFn>(node, kVtAsNode)(node)) {
-        const std::uint16_t n = At<std::uint16_t>(asNode, g_childCount);
-        void** children = At<void**>(asNode, g_children);
+        const std::uint16_t n = NodeChildCount(asNode);
+        void** children = NodeChildren(asNode);
         for (std::uint16_t i = 0; children && i < n; ++i) ApplySleeves(children[i], pipboy, depth + 1);
         return;
     }
     const int kind = SleeveKind(node);
-    if (kind) SetHidden(node, (kind == 1) != pipboy);
+    if (kind) SetNodeHidden(node, (kind == 1) != pipboy);
 }
 
 void ApplyEntry(void* biped, std::size_t slot, bool pipboy) {
@@ -302,11 +290,6 @@ bool InstallPipBoySleeves() {
     if (g_pendingPipBoys.empty() && g_pendingAddons.empty()) {
         Log("armor: no armor sidecars; Pip-Boy sleeves and addon slots not installed");
         return false;
-    }
-    if (IsVr()) {
-        g_flags = kFlagsVr;
-        g_children = kChildrenVr;
-        g_childCount = kChildCountVr;
     }
     const bool addons = g_pendingAddons.empty() || InstallAddonSlots();
     const bool sleeves = g_pendingPipBoys.empty() || InstallSleeves();

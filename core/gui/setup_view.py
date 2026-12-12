@@ -24,7 +24,6 @@ class SetupView:
         self.ctx = ctx
         self.mo2 = None
         self.vortex = ""
-        self.morrowind_ok = True
         self.problems = 0
         self.menus = {}
         ui = ctx.ui
@@ -44,19 +43,17 @@ class SetupView:
         session = self.ctx.session
         mo2 = install.find_mo2(session.cfg.get("mo2Path", ""))
         vortex = install.find_vortex()
-        game, _data = checks.skyrim_folders(session.tes5)
         staging = install.vortex_staging(session.cfg.get("vortex.staging", "")) if vortex else ""
         targets = [("Mod Organizer 2's mods folder", str(mo2.mods) if mo2 else ""), ("Vortex's staging folder", staging)]
         return {"skyrim": checks.skyrim_items(session, mo2), "tools": checks.tool_items(),
                 "places": checks.place_items(session, mo2, vortex), "mo2": mo2, "vortex": vortex,
                 "drive": install.drive_notice(session.out_root(), targets),
-                "morrowind": checks.morrowind_allowed(checks.skyrim_version(game)),
                 "menus": morrowind.menu_choices(session.cfg)}
 
     def _paint(self, found: dict, first: bool) -> None:
         """Show what was found."""
         ui = self.ctx.ui
-        self.mo2, self.vortex, self.morrowind_ok = found["mo2"], found["vortex"], found["morrowind"]
+        self.mo2, self.vortex = found["mo2"], found["vortex"]
         ui.drive_notice = found["drive"]
         ui.skyrim_checks = model(found["skyrim"])
         ui.tool_checks = model(found["tools"])

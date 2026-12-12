@@ -200,6 +200,12 @@ Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md
 1. **Install the Skyrim Special Edition Creation Kit**, free on Steam.
 2. **Install [SKSE](https://skse.silverlock.org/)** by copying its files straight into your Skyrim folder.
 3. **Install the [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)** with your mod manager.
+   - **Older Skyrim versions** (SE 1.5.97, VR 1.4.15) also need the mod that lets them load plugins saved by
+     Skyrim 1.6.1130 or later (header version 1.71), which every converted plugin is:
+     - **SE 1.5.97: [Backported Extended ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106441)**.
+     - **VR 1.4.15: [Skyrim VR ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106712)**, with
+       [SKSEVR](https://skse.silverlock.org/) and the [VR Address Library for SKSEVR](https://www.nexusmods.com/skyrimspecialedition/mods/58101) it needs
+       in place of the Address Library above.
    - **Recommended: [SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)**, both parts. A large converted game (Fallout 3, New Vegas) can fill Skyrim's built-in 2 GB memory heap and freeze on a loading screen; its memory patch removes that limit.
 4. **Download the converter:** on the latest [release](https://github.com/bryantmh/tes4skyrim/releases), under **Assets** click **TES Auto-Convert &lt;version&gt; (zip)**, then unzip it somewhere like your Documents folder (not `Program Files`).
 5. **Double-click `TES Auto-Convert.cmd`** in the unzipped folder.
@@ -264,7 +270,8 @@ for a manual install:
   [SKSE](https://skse.silverlock.org/) and the
   [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
   installed, and the game launched through SKSE (`skse64_loader.exe`, or your mod
-  manager's SKSE entry). Without them the runtime DLLs never load.
+  manager's SKSE entry). Without them the runtime DLLs never load. On SE 1.5.97 or VR 1.4.15, also install
+  the ESL-support mod from [Setting up](#setting-up).
 - `TESGameSelect`, from **Pack Start Mod**: the new-game menu (see [Starting a converted game](#starting-a-converted-game))
 - `Body Slots Patch`, from **Body Slot Patch**
 - `AutoConvertLOD`, from **Create LOD**: the distant view. Install it after the mods it covers.
@@ -314,7 +321,9 @@ cow tes4tamriel 20 20
 `TESRuntime` holds the converter's own SKSE plugins, one DLL each. They need
 [SKSE](https://skse.silverlock.org/) and the
 [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444);
-HavokWorldSize alone needs only SKSE.
+HavokWorldSize alone needs only SKSE. They run on AE (1.6, 1.7), SE 1.5.97 and VR 1.4.15
+(SKSEVR); on SE and VR they carry their own addresses, and the converted plugins need the
+ESL-support mod from [Setting up](#setting-up).
 
 - **TESRuntime.dll**, needed by every converted game: sends an arrested player to
   the nearest jail as the source games do, and lets a clicked quest objective
@@ -326,7 +335,7 @@ HavokWorldSize alone needs only SKSE.
 - **HavokWorldSize.dll** (below).
 - **MorrowindRuntime.dll**: runs Morrowind's dialogue and scripts.
 
-Each logs to `Documents\My Games\Skyrim Special Edition\SKSE\<name>.log`.
+Each logs to `Documents\My Games\Skyrim Special Edition\SKSE\<name>.log` (`Skyrim VR\SKSE` on VR).
 See [tes_runtime/README.md](tes_runtime/README.md) for the details and for
 building them yourself. Build the zip with the **Package SKSE Mod** button, or
 `python tools/release/package_runtime_dll.py`.

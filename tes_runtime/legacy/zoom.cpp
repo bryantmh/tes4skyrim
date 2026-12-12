@@ -21,6 +21,8 @@ namespace {
 
 constexpr std::size_t kCameraWorldFov = 0x13c;   // PlayerCamera world FOV
 constexpr std::size_t kCameraFirstFov = 0x140;   // PlayerCamera first-person FOV
+constexpr std::size_t kCameraWorldFovVr = 0x158;
+constexpr std::size_t kCameraFirstFovVr = 0x15c;
 constexpr float kFnvDefaultFov = 75.0f;          // FNV fDefaultWorldFOV, the Sight FOV's baseline
 constexpr float kZoomSeconds = 0.2f;             // hip <-> iron ease
 constexpr float kMaxFrameSeconds = 0.1f;
@@ -32,6 +34,7 @@ using SetFovFn = void (*)(void* state, float fov, bool force, void* camera, bool
 using RecomputeFovFn = void (*)(float fov);
 using ObjectByNameFn = void* (*)(void* root, void** name, bool recurse);
 using CameraUpdateFn = void (*)(void* camera);
+using SettingChangedFn = void (*)(void* setting);
 
 // The camera the console's `fov` command writes: the two PlayerCamera
 // fields, the render state, the two cached defaults.
@@ -45,6 +48,8 @@ struct Camera {
     float savedWorld = 0.0f, savedFirst = 0.0f;
     float world = 0.0f, first = 0.0f;   // what the zoom last asked for, 0 when idle
     CameraUpdateFn update = nullptr;    // PlayerCamera::Update
+    SettingChangedFn changed = nullptr; // VR's setting-changed dispatch, null elsewhere
+    std::size_t worldField = kCameraWorldFov, firstField = kCameraFirstFov;
 };
 
 // The blend and what it has written.
@@ -71,10 +76,29 @@ void ApplyFov(float world, float first) {
     void* cam = *g_camera.player;
     g_camera.set(*g_camera.renderState, world, false, nullptr, false);
     g_camera.recompute(world);
-    At<float>(cam, kCameraWorldFov) = world;
-    At<float>(cam, kCameraFirstFov) = first;
+    At<float>(cam, g_camera.worldField) = world;
+    At<float>(cam, g_camera.firstField) = first;
     *g_camera.defaultWorld = world;
+    if (g_camera.changed) g_camera.changed(reinterpret_cast<char*>(g_camera.defaultWorld) - ids::kOffSettingValue);
     *g_camera.defaultFirst = first;
+    if (g_camera.changed) g_camera.changed(reinterpret_cast<char*>(g_camera.defaultFirst) - ids::kOffSettingValue);
+}
+
+// VR's `fov` command reports each cached default to the setting-changed dispatch; read off its two calls,
+// which must agree. True off VR, where the command makes no such call.
+bool ResolveVrSettingChanged() {
+    if (!IsVr()) return true;
+    const std::uintptr_t command = Resolve("fov command", ids::kFovCommand, nullptr);
+    if (!command) return false;
+    const std::uintptr_t world = CallTargetAt(command + ids::kVrFovNotifyWorldCall);
+    if (!world || world != CallTargetAt(command + ids::kVrFovNotifyFirstCall)) {
+        Log("zoom: VR fov command's setting-changed calls not found");
+        return false;
+    }
+    g_camera.changed = reinterpret_cast<SettingChangedFn>(world);
+    g_camera.worldField = kCameraWorldFovVr;
+    g_camera.firstField = kCameraFirstFovVr;
+    return true;
 }
 
 bool LogDue() {
@@ -184,7 +208,7 @@ bool InstallZoom() {
     g_camera.defaultFirst = reinterpret_cast<float*>(Resolve("cached 1st-person FOV", ids::kCachedFirstFov, nullptr));
     g_objectByName = reinterpret_cast<ObjectByNameFn>(Resolve("NiAVObject::GetObjectByName", ids::kObjectByName, nullptr));
     if (!g_player || !g_camera.player || !g_camera.renderState || !g_camera.set || !g_camera.recompute ||
-        !g_camera.defaultWorld || !g_camera.defaultFirst || !g_objectByName) {
+        !g_camera.defaultWorld || !g_camera.defaultFirst || !g_objectByName || !ResolveVrSettingChanged()) {
         return false;
     }
     g_sightNode.reset(new FixedString("##SightingNode"));
@@ -203,8 +227,8 @@ void ZoomSet(bool zoomed) {
     g_zoom.target = zoomed;
     if (g_zoom.ticking || !zoomed || !*g_camera.player) return;
     void* cam = *g_camera.player;
-    g_camera.savedWorld = At<float>(cam, kCameraWorldFov);
-    g_camera.savedFirst = At<float>(cam, kCameraFirstFov);
+    g_camera.savedWorld = At<float>(cam, g_camera.worldField);
+    g_camera.savedFirst = At<float>(cam, g_camera.firstField);
     g_zoom.ticking = true;
     Log("zoom: start (sight fov %.0f)", PlayerGunSightFov());
 }

@@ -103,6 +103,7 @@ kQuestInstanceText
 # The AIProcess is at actor +0xf0 before AE (ActorField); the idle countdown
 # reads process +0x10 -> +0x340 on every build.
 kMenuTopicManager
+kLookupByHandle
 kInfoChoices
 kDialogueIdleLeft
 kDialogueIdleAdd
@@ -142,3 +143,13 @@ kEffectSetDuration
 kActorIsInCombat
 kRefGetItemCount
 kDebugNotification
+
+# Custom menus' load-failure log (common/scaleform_log.cpp): MovieFileExists has
+# the same body on every build and is called at the same two places by the
+# same two movie loaders.
+kMovieFileExists
+
+# Test runner (legacy/test_game.cpp): MessageBoxMenu's buttonPress callback and
+# the queue it reads, as the bridge lists them (proofs there).
+kMessageBoxQueue
+kMessageBoxButtonPress

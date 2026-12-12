@@ -8,6 +8,7 @@
 - [Why a .venv that reuses the user's packages](#system-site-packages)
 - [Package versions do not change the navmesh](#versions-and-navmesh)
 - [What the install check looks for](#install-check)
+- [Older Skyrim builds: SE 1.5.97 and VR 1.4.15](#older-skyrim)
 - [Batch-file traps](#batch-traps)
 
 ## <a id="each-start"></a>What each start does
@@ -57,9 +58,10 @@ caught by the tag.
 only what is missing, offers to open those pages, and waits for Enter.
 
 - **Skyrim:** the Skyrim Special Edition registry key. With only the `Skyrim VR`
-  key, it says VR is unsupported. `SkyrimSE.exe`'s file version below 1.6 is
-  refused (the exe's version resource is readable despite the Steam DRM).
-  The version comes from the `FileVersion` string: in 1.5.97 and VR 1.4.15 the
+  key, it says converting needs the Special Edition install (its game files and
+  Creation Kit), whose mods then also play in VR. Every version is accepted
+  ([older builds](#older-skyrim)); the exe's version resource is readable
+  despite the Steam DRM. The version comes from the `FileVersion` string: in 1.5.97 and VR 1.4.15 the
   numeric `VS_FIXEDFILEINFO` field is 1.0.0.0 while the string says 1.5.97.0 /
   1.4.15.0; from 1.6 both agree (checked on 1.6.659, 1.6.1170, 1.7.104).
 - **Creation Kit:** `CreationKit.exe` in the game folder. Its page is the Steam
@@ -70,13 +72,33 @@ only what is missing, offers to open those pages, and waits for Enter.
   `papyrus_compile.find_skse_source_scripts`, the compiler's own lookup.
   `preflight.py` checks the same files for the Scripts step.
 - **Address Library:** `Data\SKSE\Plugins\versionlib-<a>-<b>-<c>-<d>.bin` for
-  the installed version (`version-*.bin` before 1.6). Not checked on an
-  unsupported version, where updating Skyrim is the fix. A copy installed only
-  inside Mod Organizer 2's virtual folder is not visible here.
+  the installed version (`version-*.bin` before 1.6, `version-1-4-15-0.csv` on
+  VR). A copy installed only inside Mod Organizer 2's virtual folder is not
+  visible here.
+- **ESL support** (SE 1.5.97 and VR only): its SKSE DLL in `Data\SKSE\Plugins`
+  ([why](#older-skyrim)).
 
 The first run also offers a desktop shortcut, made through PowerShell's
 `WScript.Shell` with paths passed in environment variables so an apostrophe in
 a folder name can't break the command.
+
+## <a id="older-skyrim"></a>Older Skyrim builds: SE 1.5.97 and VR 1.4.15
+
+The runtime DLLs carry their own SE and VR addresses
+([pre-AE tables](../reference/address_library_formats.md#pre-ae-tables)), so
+every converted game runs there. Converted plugins have header version 1.71,
+the one Skyrim 1.6.1130 and later save; SE 1.5.97 and VR refuse anything above
+1.70 ("File %s is a higher version than this EXE can load.", SE `0x17b897`, VR
+`0x18b6e7`). A mod that lets them load 1.71 is therefore required, and Setup and
+the install check name it:
+
+| Build | Mod | Its SKSE DLL | It needs |
+|---|---|---|---|
+| SE 1.5.97 | [Backported Extended ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106441) | `BackportedESLSupport.dll` | SE's Address Library (`version-1-5-97-0.bin`) |
+| VR 1.4.15 | [Skyrim VR ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106712) | `skyrimvresl.dll` | SKSEVR and the [VR Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/58101) (`version-1-4-15-0.csv`) |
+
+Both show a message box and stop the game's startup when their Address Library
+file is missing (seen on the headless instance).
 
 ## <a id="batch-traps"></a>Batch-file traps
 

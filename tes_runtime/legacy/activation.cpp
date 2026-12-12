@@ -299,14 +299,10 @@ bool MuteCreature(void* ref, std::uint32_t baseId) {
 
 // The lock flags a TES3 placement reads only THROUGH its linked door, locked, else null.
 std::uint8_t* BorrowedLockFlags(void* ref) {
-    using GetByTypeFn = void* (*)(void* list, std::uint32_t type);
     using GetLockFn = void* (*)(void* ref);
-    static const auto getByType = reinterpret_cast<GetByTypeFn>(
-        Resolve("ExtraDataList::GetByType", ids::kExtraListGetByType, nullptr));
     static const auto getLock = reinterpret_cast<GetLockFn>(
         Resolve("TESObjectREFR::GetLock", ids::kRefGetLock, nullptr));
-    if (!getByType || !getLock || !IsMorrowindForm(FormIdOf(ref))) return nullptr;
-    if (getByType(static_cast<char*>(ref) + ids::kOffRefExtraList, ids::kExtraLock)) return nullptr;
+    if (!getLock || !IsMorrowindForm(FormIdOf(ref)) || gamecalls::ExtraOfType(ref, ids::kExtraLock)) return nullptr;
     void* lock = getLock(ref);
     std::uint8_t* flags = lock ? static_cast<std::uint8_t*>(lock) + ids::kOffLockFlags : nullptr;
     return flags && (*flags & ids::kLockLocked) ? flags : nullptr;

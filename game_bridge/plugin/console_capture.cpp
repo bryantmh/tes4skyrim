@@ -167,13 +167,13 @@ bool InstallConsoleCapture(std::uintptr_t printAddr) {
         return false;
     }
 
+    // SE 1.5.97 and VR 1.4.15 open the deep printer with `mov rax,rsp`, which
+    // no detour may relocate: there InstallHook repoints its calls instead.
     void* orig = nullptr;
-    if (!InstallDetour(target, reinterpret_cast<void*>(&PrintDetour),
-                       kExpectedPrologue, sizeof(kExpectedPrologue),
-                       &orig, "Console::Print")) {
+    if (!InstallHook(target, reinterpret_cast<void*>(&PrintDetour),
+                     kExpectedPrologue, sizeof(kExpectedPrologue), &orig, "Console::Print")) {
         return false;
     }
-
     g_trampoline = orig;
     g_original = reinterpret_cast<PrintFn>(orig);
     g_target = target;
@@ -261,10 +261,10 @@ bool InstallExecContextCapture(std::uintptr_t compileAndRunAddr) {
         return false;
     }
     void* orig = nullptr;
-    if (!InstallDetour(compileAndRunAddr,
-                       reinterpret_cast<void*>(&CompileAndRunDetour),
-                       kCompileAndRunPrologue, sizeof(kCompileAndRunPrologue),
-                       &orig, "CompileAndRun (context capture)")) {
+    if (!InstallHook(compileAndRunAddr,
+                     reinterpret_cast<void*>(&CompileAndRunDetour),
+                     kCompileAndRunPrologue, sizeof(kCompileAndRunPrologue),
+                     &orig, "CompileAndRun (context capture)")) {
         return false;
     }
     g_carOriginal = reinterpret_cast<CompileAndRun_t>(orig);

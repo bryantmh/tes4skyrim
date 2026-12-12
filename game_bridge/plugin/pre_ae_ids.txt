@@ -1,0 +1,45 @@
+# Pre-AE ids the bridge resolves through its table (tools/disasm/pre_ae_map.py),
+# and those tools/live/test_instance.py and runtime_input.py pass it by number.
+# ConsoleExecute, Script::ctor and Console::Print also have signatures, each
+# matching once in SE 1.5.97 and VR 1.4.15 (.text scan), so the console runs
+# even where an id is absent.
+
+# Console: the Script object (vtable, SetText), its allocator and form lookup;
+# Console::Print for output capture.
+kScriptVtable
+kScriptSetText
+kMemAlloc
+kMemoryManager
+kLookupFormByID
+kConsolePrint
+
+# Menus and messages (runtime_input.py): the BSFixedString ctor, UIManager and
+# its AddMessage; game.cpp's main-menu test (IsMenuOpen, as TES/Fallout map it).
+kFixedStringCtor
+kMenuManagerIsMenuOpen
+kUIManagerSingleton
+kUIAddMessage
+
+# test_instance.py: the menu manager (open-menu stack +0x110, count +0x120,
+# IMenu flags +0x1c on every build); MessageBoxMenu's buttonPress callback (the
+# `lea r8` after its name's registration; FxDelegateArgs handler at +0x18 in all
+# three) and the queue it reads (its count load at queue+0x10); MainMenu's
+# StartNewGame (the `lea r8` after its name); the save manager and its queue
+# task; the game and real frame deltas (the pair one matched function reads at
+# the same steps); PlayBink.
+kToolMenuManager
+kToolButtonPress
+kToolMessageBoxQueue
+kToolNewGame
+kToolSaveManager
+kToolQueueSaveTask
+kToolGameDelta
+kToolRealDelta
+kToolPlayBink
+
+# Console execution: the console executor (compiles), Script::CompileAndRun
+# (its inner step, needed for execution-context capture) and the Papyrus
+# Logger vtable, whose slot 1 (Log) the VM output capture swaps.
+kConsoleExecute
+kCompileAndRun
+kPapyrusLoggerVtable

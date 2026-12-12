@@ -114,6 +114,7 @@ constexpr std::size_t kOffProjectileShooter = 0x128;
 // fade flag (bit 5 of +0x1d4) only for a spell (+0x160) cast fire-and-forget.
 constexpr std::uint64_t kBeamProjectileVtable = 209914;
 constexpr std::size_t kBeamOnLoadedSlot = 192;
+constexpr std::size_t kBeamOnLoadedSlotVr = 193;  // VR inserts a slot before it (0x75ed50)
 constexpr std::size_t kOffProjectileFlags = 0x1d4;
 constexpr std::uint32_t kProjectileFading = 0x20;
 constexpr std::size_t kOffProjectileSpell = 0x160;
@@ -158,6 +159,13 @@ constexpr std::uint64_t kRenderSetFov = 106461;
 constexpr std::uint64_t kFovRecompute = 105655;
 constexpr std::uint64_t kCachedWorldFov = 388785;
 constexpr std::uint64_t kCachedFirstFov = 388788;
+// VR's `fov` handler (22949; VR 0x328930) writes PlayerCamera +0x158/+0x15c and, after storing each cached
+// default (the value of the fDefaultWorldFOV / fDefault1stPersonFOV:Display settings, 8 into each), hands the
+// setting to the setting-changed dispatcher (VR 0xd70210) with the calls at +0x140 and +0x154.
+constexpr std::uint64_t kFovCommand = 22949;
+constexpr std::size_t kVrFovNotifyWorldCall = 0x140;
+constexpr std::size_t kVrFovNotifyFirstCall = 0x154;
+constexpr std::size_t kOffSettingValue = 8;
 // PlayerCamera::Update (0x8e29a0, four callers): its TESCamera::Update call
 // (0x8e2b46) is where a camera mod rewrites the FOV each frame, so the zoom
 // writes its own after the whole update (docs/commentary/tes_runtime_guns.md#zoom-camera-mods).
@@ -207,6 +215,10 @@ constexpr std::uint64_t kGfxSetString = 51740;
 // void Actor::ApplyHit(Actor*, HitData*) (0x65d8c0): every melee and
 // projectile hit lands here (8 callers, all patched).
 constexpr std::uint64_t kApplyHit = 38586;
+// bool ShouldQueue3DTask() (0x6d1ee0): true on a thread that must hand 3D work
+// to the main thread; Actor::ApplyHit then queues the hit (0x655390) and returns,
+// and the queued task calls ApplyHit again with a copy.
+constexpr std::uint64_t kShouldQueue3DTask = 39033;
 
 // void ReapplyDismemberment(Actor*) (0x62be90): the engine re-applies its
 // ExtraDismemberedLimbs when an actor's 3D loads; both callers patched.
@@ -230,6 +242,16 @@ constexpr std::uint64_t kDismemberSkinRtti = 410521;
 constexpr std::uint64_t kPlaceAtMe = 56203;
 constexpr std::uint64_t kSetPosition = 56234;
 constexpr std::uint64_t kApplyHavokImpulse = 56147;
+
+// The gore effects (registered at 0xa361f7 / 0xa352fa in 1.6.1170):
+//   SetScale(VM*, stack, TESObjectREFR* self, float scale)
+//   PlayImpactEffect(VM*, stack, TESObjectREFR* self, BGSImpactDataSet*, BSFixedString* node,
+//                    float pickX, float pickY, float pickZ, float pickLength, bool applyNodeRotation,
+//                    bool useNodeLocalRotation)
+constexpr std::uint64_t kSetScale = 56240;
+constexpr std::uint64_t kPlayImpactEffect = 56208;
+// float ObjectReference.GetMass(VM*, stack, TESObjectREFR* self) (0xa2d290): the 3D's havok mass.
+constexpr std::uint64_t kGetMass = 56176;
 
 // ---------------------------------------------------------------------------
 // The terminal screen (terminal.cpp)

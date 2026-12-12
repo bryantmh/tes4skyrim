@@ -11,6 +11,9 @@
 
 namespace tesruntime {
 
+// The callee of the `E8 rel32` at `site`, or 0 when no call sits there.
+std::uintptr_t CallTargetAt(std::uintptr_t site);
+
 // The unique `E8 rel32` in [fn, fn + scanLen) whose target is `target`.
 // 0 when there is none or more than one.
 std::uintptr_t FindCallTo(std::uintptr_t fn, std::size_t scanLen, std::uintptr_t target);

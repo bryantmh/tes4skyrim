@@ -140,8 +140,8 @@ int SetPartitionVisible(void* node, int bodyPart, bool visible) {
     if (!node) return 0;
     int changed = 0;
     if (void* asNode = VCall<AsNodeFn>(node, kVtAsNode)(node)) {
-        const std::uint16_t n = At<std::uint16_t>(asNode, kNodeChildCount);
-        void** children = At<void**>(asNode, kNodeChildren);
+        const std::uint16_t n = NodeChildCount(asNode);
+        void** children = NodeChildren(asNode);
         for (std::uint16_t i = 0; i < n; ++i) {
             if (children[i]) changed += SetPartitionVisible(children[i], bodyPart, visible);
         }

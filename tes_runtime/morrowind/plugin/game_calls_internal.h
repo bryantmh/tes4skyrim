@@ -44,6 +44,9 @@ void* ItemForm(const std::string& item);
 // running the current script, or a staged placement.
 void* OwnerRef(const std::string& owner);
 void* PlayerRef();
+// The ref's own extra data of `type`, or null (also when unresolved). SE and VR's lookup takes no lock of
+// its own, so the list's read lock is held around it there.
+void* ExtraOfType(void* ref, std::uint8_t type);
 void* RefByRuntimeId(std::uint32_t runtimeFormId);
 void* TestRef(std::uint32_t id);
 // The reference a player action names: its id, or its live FormID in hex.

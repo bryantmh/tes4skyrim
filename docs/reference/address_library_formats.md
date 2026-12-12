@@ -1,7 +1,8 @@
 # Address Library database formats
 
-**Code:** `tes_runtime/morrowind/plugin/addresses.cpp`,
-`tes_runtime/common/addresses.cpp`, `game_bridge/plugin/addresses.cpp`,
+**Code:** `tes_runtime/common/version_db.cpp` (the reader every runtime and
+`game_bridge` compile), `tes_runtime/common/addresses.cpp`,
+`game_bridge/plugin/addresses.cpp`,
 `tools/disasm/address_lib.py`.
 
 The Address Library maps SKSE **stable ids** to per-build RVAs, so one id table
@@ -135,7 +136,9 @@ How a row is proven (1.6.1170 → 1.5.97, then 1.5.97 → VR):
   agreed by up to three.
 
 Every function match must also pass a shape check: size within 1.6×, and a
-similar call count. Anchors that disagree drop the id. The report adds a
+similar call count. A native's own registration is exempt: it names the
+callback exactly, and AE inlines more into some natives (`Actor.IsEquipped`,
+`StartCombat`, `SetRelationshipRank` fail the shape check against SE). Anchors that disagree drop the id. The report adds a
 mnemonic similarity score as a second check.
 
 **Only checked ids ship.** A matched id is only safe if every struct offset
@@ -170,7 +173,7 @@ What those checks found:
 | What | AE 1.6.1170 | SE 1.5.97 | VR 1.4.15 |
 |---|---|---|---|
 | Actor fields past `TESObjectREFR` (MagicTarget, actor state) | `0xa0`, `0xc0` | `-8` | `-8` (`ActorField`) |
-| MagicTarget active-effect list slot, list at `+0x58` | slot 7 | same | same |
+| MagicTarget active-effect list slot, list at `+0x58` | slot 7, the list is its first `{effect, next}` node | same | slot 7, but a `BSLocklessSimpleList` other threads change: walked only through the visitor MagicTarget::HasMagicEffect (`0x557380`) calls at `+0x56` (`0x5440a0`), which holds each node while its std::function (slot 2, given the node) runs |
 | ActiveEffect item `+0x48`, magnitude `+0x78`, flags `+0x7c`; item's base `+0x10` | — | same | same |
 | TESGlobal value | `+0x34` | same | same |
 | TESObjectREFR angle; base form; extra list; graph holder (slot 18 GetGraphVariableBool) | `+0x48..+0x50`; `+0x40`; `+0x70`; `+0x38` | same | same |
@@ -192,10 +195,26 @@ What those checks found:
 | CraftingMenu sub-menu; help ids Enchanting, Alchemy (ProcessMessage) | `+0x30`; `0xf3`, `0xf6` | same | `+0x50`; `0xfa`, `0xfd` (sizes, movie `+0x10`, delegate `+0x28`, show slot 2 the same) |
 | InventoryMenu ItemList (the item handler ItemSelect jumps to) | `+0x48` | same | `+0x70` (its fields sit `0x28` higher: ItemSelect tests `+0xa8`, not `+0x80`) |
 | Actor ActorValueOwner; AIProcess | `+0xb8`; `+0xf8` | `-8` (`ActorField`) | `-8` (GetActorValue, GetCurrentPackage, IsAlerted) |
+| ActorValueOwner GetActorValue, GetBaseActorValue slots | 1, 3 | same | same (Character's ActorValueOwner vtable: SE `0x620d60`/`0x620f30` and VR `0x629b10`/`0x629ce0` have the same bodies; AE `0x6b2230`/`0x6b2470`) |
 | UserEvents craft event (AlchemyMenu slot 5); Effect setting, flags, base cost | `+0x300`; `+0x10`, `+0x68`, `+0x6c` | same | same |
 | MenuManager open-menu stack, count; IMenu flags | `+0x110`, `+0x120`; `+0x1c` | same | same (SE's MenuManager code walks it, testing each entry's `+0x1c`) |
 | TESQuest type, instances, count; record stage, entry; objective quest, index, flags | `+0xdf`, `+0x38`, `+0x48`; `+0x38`, `+0x3a`; `+8`, `+0x1c`, `+0x20` | same | same (objective builder, instance walk, IsObjectiveDisplayed) |
 | MenuTopicManager list, skip, selected node, fallback item, speaker; item has-info, INFO, no-choices | `+0x20`, `+0xb7`, `+0x18`, `+0x38`, `+0x68`; `+0x10`, `+0x30`, `+0x48` | same | same (SelectTopic, the choice-list builder; AIProcess `+0x10` → `+0x340`) |
+| Debug.MessageBox's call of ShowMessageBox: kind, 5th argument | 4, `0xa` | same | 4, **`0xb`** |
+| AdvanceSkill's ShowHUDMessage type (skill increased) | 20 | same | **23** |
+| TESObjectREFR scale (u16, GetScale) | `+0x98` | `+0x90` | `+0x90` (`ActorField`) |
+| ExtraDataList presence bits; lock | `+0x10`; `+0x18` | `+0x8`; `+0x10` | same as SE (the untyped lookup on SE and VR does not lock; its callers take `+0x10` with `BSReadWriteLock::LockForRead`/`UnlockRead`, as the typed lock getter SE `0x112fb0` / VR `0x123590` does) |
+| IOManager task state; manager events | `+0xc`; `+0x40` | same | same (the cancel's switch) |
+| Projectile fields (shooter, spell, flags, velocity, countdown, beep) | `+0x128`, `+0x160`, `+0x1d4`, `+0x104`, `+0x1a8`, `+0x1ac` | `-8` (`ActorField`) | `-8` (the proximity check, the beam's on-loaded slot) |
+| BeamProjectile on-loaded slot; Character current-ammo slot | 192; 158 | same | **193; 159** (VR inserts a slot before each) |
+| NiNode children, count; NiAVObject flags; world translate | `+0x118`, `+0x122`; `+0xf4`; `+0xa0` | same | `+0x140`, `+0x14a`; `+0x10c`; `+0xa0` (`NodeChildren`, `NodeHidden`; one VR function tests `+0x10c` and reads `+0xa0` on the same node) |
+| BSAnimationGraphManager (process `+8`, then `+0x1a8`): graphs size, local bit, data | `+0x50`, bit 31 of `+0x40`, `+0x48` | same | same (SE `0x1f9be0`, VR `0x20b520`) |
+| PlayerCamera world, first-person FOV (SetCameraFOV handler) | `+0x13c`, `+0x140` | same | `+0x158`, `+0x15c`; then each cached default's setting goes to the setting-changed dispatch (VR `0xd70210`), read off the handler's calls at `+0x140`/`+0x154` |
+| NiAVObject GetObjectByName slot; local scale | 42; `+0x78` | same | **43** (VR inserts a slot before it; same body, children `+0x140`/`+0x14a`); `+0x78` (local, world and previous-world transforms at the same offsets: NiNode's update copies `+0x7c..+0xac` to `+0xb0..` on SE and VR alike) |
+| BSGeometry skin; BSDismemberSkinInstance partition count, array, summary | `+0x130`; `+0x88`, `+0x90`, `+0x98` | same | `+0x170`; `+0x68`, `+0x70`, `+0x78` (the partition walk, AE 37641 / SE `0x5f2da0` / VR `0x5fb4e0`, and its setter SE `0x1cdd40` / VR `0x1de820`) |
+| HitData aggressor, then the `+0x30` read (ApplyHit) | `+0x18`, `+0x30` | same | same, in the same order |
+| Hit armor experience: call of the armor roll helper; points | inlined | `+0x351`; `[rsp+0x94]` | same (helper SE `0x623fc0`, VR `0x62cd70`: 12 Light, 11 Heavy, -1 uncovered) |
+| StatsMenu MenuEventHandler base | `+0x30` | same | `+0x58` (VR's StatsMenu is a WorldSpaceMenu with two more event-sink bases) |
 | Scaleform state-bag log | used | not checked; skipped | not checked; skipped |
 
 ### <a id="hand-proven"></a>Rows proven by hand
@@ -220,6 +239,39 @@ row was read out of the disassembly:
 | `kActorIsRunningNative` (54952) | `0x9584f0` | `0x992460` | Read off the `Actor.IsRunning` registration in each build (`tools.disasm.pre_ae_fields --native`). The body is a two-instruction thunk (`mov rcx, r8; jmp Actor::IsRunning`), too small for the shape match; it sits just before `Actor.IsSneaking` (SE `0x958500`, VR `0x992470`) as AE's `0x9f5510` sits before `0x9f5520`. Its one field read moves from `0x150` to `0x148`, the pre-AE Actor shift |
 | `kBipedPlaceAddon` (15677) | `0x1c6c50` | `0x1d70b0` | The function holding the addon slot test that `pipboy.cpp` finds by bytes (SE `0x1c6e7e`, VR `0x1d732c`), ending just before `kBipedUpdate` as AE's `0x213210` ends before `0x213580`. Same body in all three: the 32-slot loop over the ARMO's `+0x1b0` slots, the `0x66` (armature) priority test, entries of `0x78` writing the item at `-8`, the armature, the model (4th argument) at `+0x10` and the skin (5th) at `+0x18`. Its one caller in each (SE `0x227222`, VR `0x238552`, AE `0x277791`) passes the same five arguments |
 | `kWeaponSheathName` (18062) | `0x231a60` | `0x242dd0` | The call after `movsx ecx, byte [r14+0x19d]` in the mapped weapon draw/sheathe (`kWeaponMoveModel`: SE `0x60b8a4`, VR `0x614494`, AE `0x69f874`). Same body in all three: the anim type in `ecx`, `cmp ebx, 0xa`, then a pointer to that type's slot of a static `BSFixedString` table (SE `0x2ec5c00`), the slot after it otherwise. AE first fills the table inline and SE/VR through a call, so the shape match rejects it |
+| `kQuestEnsureStarted` (25003) | `0x370910` | `0x3802b0` | The call the console's setstage and `Quest.Start` make after testing the quest's running flag `+0xdc` beside its event scope `+0xe0`, at two sites in each build, with the same arguments |
+| `kQuestObjectiveSetState` (23933) | `0x33c010` | `0x34b8d0` | The one call `Quest.SetObjectiveDisplayed`, `SetObjectiveCompleted` and `SetObjectiveFailed` each make, in each build (it tests the quest's running flag `+0xdc` first); it writes the objective state at `+0x1f`, the field `IsObjectiveDisplayed` reads |
+| `kRefRemoveForm` (56647) | `0x9af710` | `0x9ea240` | The call `RemoveItemFunctor`'s run function makes in each build, with the same seven arguments (as `kRefAddForm` from `AddItemFunctor`); the reference's RemoveItem is vtable `+0x2b0` in every build |
+| `kToggleSleepWaitMenu` (52490) | `0x8bde30` | `0x8ead70` | The call after `kPlayerCanSleepHere` in the bed's activation, in each build |
+| `kActorDrinkPotion` (38746) | (mapped) | `0x639d50` | `Character` vtable slot 273 on VR, where AE and SE have it at 271 (VR's two extra slots) |
+| `kGameSettings` (400782) | `0x2ec58b0` | `0x2f8a780` | AE's getter (`0x144450`) returns `[0x30fd6f0]`; SE and VR inline that load at the same callers. The settings map at `+0x118` is read alike |
+| `kVmHitProcess`, `kVmSleepStartProcess`, `kVmSleepStopProcess` (53974, 53994, 53995) | `0x9271e0`, `0x929580`, `0x9296b0` | `0x961c30`, `0x963fd0`, `0x964100` | Slot 1 of each mapped sink vtable, which loads its event's name (`OnHit`, `OnSleepStart`, `OnSleepStop`; the sleep ones through a helper on SE and VR) |
+| `kActorFollowUpdate` (39639) | `0x661be0` | `0x66af30` | The follow procedure's update calls it inside the same scan window as AE; the follow spacing's two callers place their call at `+0x6ee` and `+0x58f` in every build |
+| `kActorGetCharController` (37258) | `0x5d2190` | `0x5da750` | The thunk each flight simulate calls: the actor's process (`+0xf0` on SE and VR, `ActorField`), then its controller at `+0x250` |
+| `kExtraListInventoryChanges`, `kExtraListSoulLevel`, `kExtraListCount` (11717, 11707, 11704) | `0x113e20`, `0x113900`, `0x1137b0` | `0x124400`, `0x123ee0`, `0x123d90` | The typed getters for types `0x15`, `0x9c` and `0x24`, picked among the getters by their return type; each locks the list itself (`+0x10` on SE and VR, `+0x18` on AE) and returns the data's `+0x10` |
+| `kDescriptionGet` (14552) | `0x190480` | `0x1a01b0` | The call the inventory's book open makes right before `OpenBookMenu` (AE `0x8f1400`, SE `0x8582e0`, VR `0x882580`), with the same arguments in every build: (book `+0xa8`, out, 0, `'DESC'`) |
+| `kIoManagerPump` (75686) | `0xd2bb80` | `0xd73e20` | The call in the IOManager cancel's switch case for task states 2-4 (`lea rcx, [manager+0x40]`, `lea rdx, [local]`), the same jump table in all three builds; SE and VR bodies are the same, AE's frame differs |
+| `kHandAnimType` (14220) | `0x186ef0` | `0x196c20` | The call both GetEquippedItemType functions make (condition AE `+0x5b`, SE `+0x5f`; native `+0x35` on every build), inside the 0x100 span the hook keeps vanilla for |
+| `kGraphSetVariableInt`, `kGraphSetVariableFloat` (63609, 63608) | `0xaf7190`, `0xaf7250` | `0xb31f70`, `0xb32030` | The same instructions as AE's (`mov ebp, r8d` / `movaps xmm6, xmm2`, graph `+0x208`, `+0x200`, the hash walk). AE carries two identical copies of the int/float/bool triple; SE and VR one, in the second copy's order |
+| `kCachedWorldFov`, `kCachedFirstFov` (388785, 388788) | `0x1e06f00`, `0x1e06f18` | `0x1ec6d40`, `0x1ec6d58` | The two floats the console's SetCameraFOV handler (SE `0x317420`, VR `0x328930`) stores after writing PlayerCamera's FOVs: the values (`+8`) of the `fDefaultWorldFOV:Display` and `fDefault1stPersonFOV:Display` settings in both builds (each setting's name pointer at `+0x10`) |
+| `kPerksHandlerVtable`, `kPerksCanProcess` (215975, 52518) | (mapped) | `0x1741c68`, `0x8ed870` | StatsMenu's vtable whose RTTI locator names `MenuEventHandler` as the base at its offset (SE `+0x30`, VR `+0x58`), and its slot 1 |
+| `kReapplyDismember` (37644) | `0x5f3470` | `0x5fbba0` | The function the caller that maps by shape (AE `0x170380`, SE `0x129a40`, VR `0x13a020`) calls right after the call before it, as AE calls `0x685d60` then `0x686180`. Same body as AE's: ExtraDataList at `+0x70`, the vtable `+0x380` call, the actor's `+0x1f8`/`+0xf8` (`+0x1f0`/`+0xf0` on SE and VR). VR's differs from SE's only in rip displacements |
+| `kDismemberSkinRtti` (410521) | (mapped) | `0x316be60` | The RTTI object the partition walk (VR `0x5fb4e0`) passes to the NiRTTI cast, as SE's (`0x3013660`) does |
+| `kHitArmorXp` (38627) | `0x628c20` | `0x631af0` | The root (`.pdata` chain) of the one caller of the armor roll helper, the helper found by its body bytes (`mov rax,[rcx]; xor edx,edx; or ebx,-1; call [rax+0x3f0]`). Same entry steps as AE's `0x6ba870` with the actor's process 8 lower |
+| `kRandomInt`, `kBipedBodyEntry` (68276, 15696) | `0xc081a0`, `0x1c98f0` | `0xc43030`, `0x1da060` | The helper's calls, beside the mapped skip entry and random source, in AE's order; RandomInt reads the generator's `+0x9c8`/`+0x9c4` as AE's `0xcca350` does (AE inlines its refill) |
+| `kRandomSource` (14774) | (mapped) | `0x1766a0` | The helper's call before RandomInt on VR, as SE's `0x165f60` |
+| `kSetPlayerEnemy` (24505) | `0x355500` | `0x364dc0` | The tail-jump of the `Faction.SetPlayerEnemy` native (SE `0x984fa0`, VR `0x9bfd20`), as AE's (`0xa1dc70`) jumps to `0x3ada80` |
+| `kAlarmReaction` (40076) | `0x686db0` | `0x690220` | The `.pdata` root of the one function holding three calls of SetPlayerEnemy at AE's spacing (AE `+0x385`/`+0x48b`/`+0x4fe`; SE `+0x394`/`+0x49b`/`+0x50e`; VR ending `+0x4fa`), the last after the same crime-faction getter and `mov dl, 1`; shape score 0.99 against AE |
+| `kExtraListGetByType` (12329) | `0x107480` | `0x117a70` | The call with `edx = 0x2a` in the typed lock getter (SE `0x112fb0`, VR `0x123590`), which `GetLock` calls first; the getter holds the list's `+0x10` read lock around it |
+| `TESObjectACTI`, `TESObjectCONT`, `TESObjectWEAP`, `TESObjectLIGH`, `TESFlora` Activate | `0x2245a0`, `0x22b6d0`, `0x235230`, `0x21fbb0`, `0x218ce0` | `0x2358d0`, `0x23ca20`, `0x2465a0`, `0x2314a0`, `0x22a5e0` | Slot `0x1b8` of each mapped vtable, the slot that holds Activate in all three builds for every activation type. SE scores 1.00 against AE for the last three; ACTI and CONT reorder their prologues but run the same steps (CONT calls the mapped `GetLock`); VR scores 1.00 against SE |
+| `kShowArrowCountName` (215397) | `0x16b2e18` | `0x1737218` | The one `ShowArrowCount` string in each build, loaded into `r9` by HUDMenu::ProcessMessage right before its call of GFxMovieView::Invoke |
+| `kNodeHavokFlag`, `kNodeHavokEnable` (77867, 77875) | `0xda8280`, `0xda8780` | `0xdfd200`, `0xdfd700` | The projectile launch code (AE `0x7de3a0`, SE `0x745ae0`, VR `0x770a20`) makes the same calls in the same order with the same arguments: flag (`r8b = 1`), SetMotionType 4, flag, SetMotionType 1, enable (`r8b = 1`), SetLinearVelocity |
+| `kMovieFileExists` (82411) | `0xec4420` | `0xf20ef0` | Same 11 instructions in all three builds; its two callers (the movie loaders, AE `0xfb0110`, `0xfb0980`) map to SE and VR by string and bytes and call it at the same positions |
+| `kConsoleExecute` (21954) | `0x2eb230` | `0x2fc730` | The bridge's 34-byte prologue signature matches once in each build, and on AE at the id's own `0x3412d0`. Its callers are the console dispatcher (SE `0x2e75f0`, VR `0x2f8af0`, AE `0x33d6a0`: target in `r9`, compiler type in `r8d`, the `0x600` console-mode store after the call) |
+| `kCompileAndRun` (21964) | `0x2edcc0` | `0x2ff1c0` | ConsoleExecute's 4th direct call in all three builds (AE `+0xcb` to the id's `0x343c20`; SE, VR `+0xc8`). Same body: arguments `rcx`, `rdx` (script, null-tested), `r8`, then `byte [rdx+0x30]` read and `byte [rdx+0x32]` cleared |
+| `kPapyrusLoggerVtable` (216736) | `0x16c73c0` | `0x174f948` | The RTTI vtable of `.?AVLogger@SkyrimScript@@` (AE `0x190c300`, the id's own). Slot 1, Log, is reached only through it: 0 direct calls in each build |
+| `kSetScale` (56240) | `0x997e80` | `0x9d29a0` | The native `ObjectReference.SetScale` registers (`lea r9` before the "ObjectReference" and "SetScale" names; AE `0xa31100`, the id's own); its three bodies match instruction for instruction |
+| `kMagicTargetHasMagicEffect` (34517) | (mapped) | `0x557380` | The jump of the `Actor.HasMagicEffect` native (VR `0x984260`, after `lea rcx, [r8+0x98]`), as AE's native `0x9e76b0` jumps to `0x5c2b80`, the id's own. VR's body calls its lockless-list visitor at `+0x56` where AE walks inline, so the shape check rejects it |
 
 ## <a id="two-id-generations"></a>There are TWO id generations
 

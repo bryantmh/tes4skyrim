@@ -231,16 +231,11 @@ void CrimeTick() {
     ServeSentence();
 }
 
-// TESFaction::SetPlayerEnemy (24505, 0x3ada80 on 1.6.1170): the faction-wide flag that makes every member treat
+// TESFaction::SetPlayerEnemy (ids::kSetPlayerEnemy): the faction-wide flag that makes every member treat
 // the player as an Enemy.
 using SetPlayerEnemyFn = void (*)(void* faction, bool enemy);
 SetPlayerEnemyFn g_setPlayerEnemy = nullptr;
 
-// The alarm reaction (40076, 0x71ab20) calls SetPlayerEnemy on the reacting actor's crime faction at +0x4FE
-// when its target is NOT the player -- no crime, no gold.
-constexpr std::uint64_t kAlarmReaction = 40076;
-constexpr std::uintptr_t kAlarmPlayerEnemyCall = 0x4FE;
-constexpr std::uint64_t kSetPlayerEnemy = 24505;
 
 // Skyrim.esm, Update.esm and the three DLCs always hold load-order slots 0..4; 0xFE is light plugins.
 constexpr std::uint32_t kLastSkyrimMasterSlot = 4;
@@ -259,16 +254,16 @@ void AlarmPlayerEnemyHook(void* faction, bool enemy) {
     g_setPlayerEnemy(faction, enemy);
 }
 
-// Repoints the alarm reaction's non-player call, after checking it is `call SetPlayerEnemy`.
+// Repoints the alarm reaction's non-player call: the last of its exactly three SetPlayerEnemy calls.
 void InstallAlarmPlayerEnemy() {
-    const std::uintptr_t setter = Resolve("TESFaction::SetPlayerEnemy", kSetPlayerEnemy, nullptr);
-    const std::uintptr_t alarm = Resolve("AlarmReaction", kAlarmReaction, nullptr);
+    const std::uintptr_t setter = Resolve("TESFaction::SetPlayerEnemy", ids::kSetPlayerEnemy, nullptr);
+    const std::uintptr_t alarm = Resolve("AlarmReaction", ids::kAlarmReaction, nullptr);
     if (!setter || !alarm) return;
     g_setPlayerEnemy = reinterpret_cast<SetPlayerEnemyFn>(setter);
-    const std::uintptr_t call = alarm + kAlarmPlayerEnemyCall;
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(call);
-    const std::int32_t rel = *reinterpret_cast<const std::int32_t*>(call + 1);
-    if (bytes[0] != 0xE8 || call + 5 + rel != setter) {
+    std::uintptr_t calls[ids::kAlarmPlayerEnemyCalls + 1] = {};
+    const int found = FindCallsTo(alarm, ids::kAlarmScan, setter, calls, ids::kAlarmPlayerEnemyCalls + 1);
+    const std::uintptr_t call = calls[ids::kAlarmPlayerEnemyCalls - 1];
+    if (found != ids::kAlarmPlayerEnemyCalls) {
         Log("crime: alarm reaction's SetPlayerEnemy call not found -- converted factions keep Skyrim's alarm");
         return;
     }
@@ -292,7 +287,7 @@ void TempSetPlayerEnemyHook(void* faction, bool enemy) {
 }
 
 void TempInstallSetPlayerEnemyLog() {
-    const std::uintptr_t fn = Resolve("TESFaction::SetPlayerEnemy", kSetPlayerEnemy, nullptr);
+    const std::uintptr_t fn = Resolve("TESFaction::SetPlayerEnemy", ids::kSetPlayerEnemy, nullptr);
     if (!fn) return;
     g_setPlayerEnemy = reinterpret_cast<SetPlayerEnemyFn>(fn);
     Log("crime: TEMP %d calls of SetPlayerEnemy logged",

@@ -146,9 +146,8 @@ void QueryInterfaces(const SKSEInterface* skse) {
         papyrus ? "ok" : "MISSING", g_api.task ? "ok" : "MISSING", ser ? "ok" : "MISSING");
 }
 
-bool LoadAddresses(std::uint32_t runtime) {
-    const bool database = g_versionDb.Load(runtime);
-    if (!database) {
+void LoadAddresses(std::uint32_t runtime) {
+    if (!g_versionDb.Load(runtime)) {
         for (const Part* part : Parts()) {
             if (part->addPreAe) part->addPreAe(runtime);
         }
@@ -159,7 +158,6 @@ bool LoadAddresses(std::uint32_t runtime) {
         Log("addresses: no Address Library database or pre-AE table for this runtime; "
             "falling back to signature scans only");
     }
-    return database;
 }
 
 }  // namespace
@@ -207,7 +205,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     if (OldRuntimeInstalled()) return true;
     PartStart start;
     start.skse = skse;
-    start.addressLibrary = LoadAddresses(skse->runtimeVersion);
+    LoadAddresses(skse->runtimeVersion);
     QueryInterfaces(skse);
     start.messaging = static_cast<SKSEMessagingInterface*>(skse->QueryInterface(kInterface_Messaging));
     start.engine = ResolveEngine();

@@ -1134,10 +1134,6 @@ bool PlayerWalkStalled() {
     return !Walk().steered && Walk().settleTicks <= 0 && Walk().stillTicks >= kSteerStallTicks;
 }
 
-// TEMP (follower-freeze diag): the player's ExtraFollower list, which the
-// Follow procedure (0x4161f0) spaces each follower behind the nearer ones by.
-using FollowerListFn = void* (*)(void* extraList);
-FollowerListFn g_followerList = nullptr;
 using CombatStateFn = std::int32_t (*)(void* vm, std::uint32_t stack, void* actor);
 CombatStateFn g_combatState = nullptr;
 
@@ -1150,7 +1146,7 @@ int SwimmingFlag(void* actor) {
 
 void LogPlayerFollowList() {
     void* player = PlayerRef();
-    void* list = player && g_followerList ? g_followerList(static_cast<char*>(player) + ids::kOffRefExtraList) : nullptr;
+    void* list = ExtraOfType(player, ids::kExtraFollower);
     const std::uint32_t n = list ? At<std::uint32_t>(list, 0x20) : 0;
     char* entries = list ? At<char*>(list, 0x10) : nullptr;
     Log("ai: TEMP the player's follower list holds %u", n);
@@ -1292,8 +1288,6 @@ void InstallAiCalls(GameHooks& hooks) {
     g_combatState = Native<CombatStateFn>("Actor.GetCombatState", ids::kActorCombatState);
     g_evaluatePackage = Native<RefCallFn>("Actor.EvaluatePackage",
                                           ids::kActorEvaluatePackage);
-    g_followerList = reinterpret_cast<FollowerListFn>(Resolve(
-        "ExtraDataList::GetFollower", ids::kExtraListFollower, nullptr));
     InstallFollowSpacing();
     hooks.aiTravel = AiTravelTo;
     hooks.aiWander = AiWanderAt;

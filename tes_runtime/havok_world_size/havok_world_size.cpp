@@ -23,7 +23,12 @@
 #include <cstring>
 #include <string>
 
+#include "log.h"
+#include "paths.h"
+
 extern "C" IMAGE_DOS_HEADER __ImageBase;
+
+using tesruntime::Log;
 
 namespace {
 
@@ -44,31 +49,6 @@ struct Config {
 Config g_config;
 HMODULE g_base = nullptr;
 uint32_t g_runtime_version = 0;
-
-// ---- logging ----------------------------------------------------------
-
-FILE* g_log = nullptr;
-
-void LogOpen() {
-    char path[MAX_PATH]{};
-    // Beside SKSE's own logs, under Documents/My Games.
-    const char* home = std::getenv("USERPROFILE");
-    if (!home) return;
-    std::snprintf(path, sizeof(path),
-                  "%s\\Documents\\My Games\\Skyrim Special Edition\\SKSE"
-                  "\\HavokWorldSize.log", home);
-    fopen_s(&g_log, path, "w");
-}
-
-void Log(const char* fmt, ...) {
-    if (!g_log) return;
-    va_list args;
-    va_start(args, fmt);
-    std::vfprintf(g_log, fmt, args);
-    va_end(args);
-    std::fputc('\n', g_log);
-    std::fflush(g_log);
-}
 
 // ---- PE section walk --------------------------------------------------
 
@@ -262,7 +242,8 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Query(const SKSEInterface* skse
 }
 
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
-    LogOpen();
+    tesruntime::SetPluginName("HavokWorldSize");
+    tesruntime::OpenLog();
     Log("HavokWorldSize loading");
     if (skse) g_runtime_version = skse->runtimeVersion;
     if (g_runtime_version) {

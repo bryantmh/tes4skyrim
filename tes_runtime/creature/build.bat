@@ -19,7 +19,7 @@ del /q obj\*.obj 2>nul
 echo [build] compiling CreatureRuntime...
 cl /nologo /c /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG /I..\common ^
    plugin.cpp compose.cpp stream.cpp behavior_patch.cpp packfile.cpp hkx_layout.cpp ^
-   ..\common\addresses.cpp ..\common\hook.cpp ..\common\json.cpp ^
+   ..\common\addresses.cpp ..\common\version_db.cpp ..\common\hook.cpp ..\common\json.cpp ^
    ..\common\log.cpp ..\common\paths.cpp ^
    /Fo:obj\
 if errorlevel 1 (

@@ -32,22 +32,25 @@ constexpr std::size_t kActorValueOwner = 0xb8;
 constexpr std::size_t kVtGet3D = 0x70;             // Get3D(): the 3D of the current camera
 constexpr std::size_t kVtGet3DFirstPerson = 0x6f;  // Get3D(bool firstPerson)
 constexpr std::size_t kVtGetObjectByName = 0x2a;
+constexpr std::size_t kVtGetObjectByNameVr = 0x2b;  // VR inserts a slot before it
 constexpr int kActorValueHealth = 0x18;
 
-// NiAVObject / NiNode layout.
+// NiAVObject / NiNode layout. The world translate is +0xa0 on every build.
 constexpr std::size_t kVtAsNode = 3;
 constexpr std::size_t kVtAsGeometry = 9;
-constexpr std::size_t kNodeChildren = 0x118;
-constexpr std::size_t kNodeChildCount = 0x122;
 constexpr std::size_t kWorldTranslate = 0xa0;
 
-// Calls `visit` on each child of `object` when it is a node (SE/AE layout).
+// A NiNode's children array and their count (+0x118/+0x122 on SE/AE, +0x140/+0x14a on VR).
+void** NodeChildren(void* node);
+std::uint16_t NodeChildCount(void* node);
+
+// Calls `visit` on each child of `object` when it is a node.
 template <class Visit>
 void ForEachChild(void* object, Visit visit) {
     using AsNodeFn = void* (*)(void*);
     void* node = object ? VCall<AsNodeFn>(object, kVtAsNode)(object) : nullptr;
-    void** children = node ? At<void**>(node, kNodeChildren) : nullptr;
-    const std::uint16_t count = node ? At<std::uint16_t>(node, kNodeChildCount) : 0;
+    void** children = node ? NodeChildren(node) : nullptr;
+    const std::uint16_t count = node ? NodeChildCount(node) : 0;
     for (std::uint16_t i = 0; children && i < count; ++i) {
         if (children[i]) visit(children[i]);
     }

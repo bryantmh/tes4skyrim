@@ -143,6 +143,66 @@ never take focus, input or the screen.
   (black bottom and right); forcing unaware coordinates cuts a DPI-aware
   window to its top-left part.
 
+### <a id="pre-ae-exes"></a>SE 1.5.97 and VR 1.4.15 instances
+
+**Code:** `tools/live/exe_builds.py`, `game_bridge/old_exe_stubs/`.
+
+`build --exe se|vr` makes an instance run SE 1.5.97 or VR 1.4.15 from the
+depot's unpacked exes (`--exe ae` goes back); the instance remembers its
+choice. The first pre-AE build passes `--skse-archive <release .7z>` and
+`--esl-archive <archive>`, each extracted once beside instance 1. Data is still
+the AE install's.
+
+- Every plugin there, Bethesda's masters and ours, has header version 1.71,
+  which SE and VR refuse ([why](core_setup_check.md#older-skyrim)). Without a
+  loader for it SE reaches the main menu with none of them loaded and `coc`
+  hangs. The ESL-support mod players install is that loader: Backported
+  Extended ESL Support on SE (it logs "Emulated old header version" per file),
+  Skyrim VR ESL Support on VR, whose `Game.pex` is linked over SKSEVR's.
+
+- The pre-AE exes import the original `binkw64.dll`, which the AE install no
+  longer ships. A test-only stub exports its nine functions and answers 0; a
+  null `BinkOpen` is "no video", which the game skips.
+- They also import the old unversioned `SteamUser`/`SteamFriends`/`SteamUserStats`
+  accessors, which AE's `steam_api64.dll` no longer exports (the loader fails with
+  `0xC0000139`). A stub `steam_api64.dll` answers `SteamAPI_Init` false and every
+  accessor null: both exes keep the init result as a flag (`this+0x140`, SE
+  `0x13429a0`) and null-test the accessors' results before using them, so the
+  game runs without Steam.
+- LegacyRuntime and the bridge answer from their built-in pre-AE tables
+  ([pre-AE tables](../reference/address_library_formats.md#pre-ae-tables));
+  `VersionDb::Load` refuses every pre-AE runtime. SE still links the install's
+  `version-1-5-97-0.bin`, which BEES needs: without it BEES shows a message
+  box on the hidden desktop and SKSE's start call never returns. VR's ESL mod
+  needs `version-1-4-15-0.csv` the same way. SSE Engine Fixes is left out (its AE build only). Pre-AE SKSE (2.0.20,
+  SKSEVR) finds a plugin by its `SKSEPlugin_Query` export, not the AE version
+  struct; without one it logs "does not appear to be an SKSE plugin" and skips
+  it, so every DLL the instance loads, the bridge included, exports both.
+- VR also needs `openvr_api.dll` (SteamVR's) and a headset. With none, launch
+  points OpenVR at an instance-local `steamvr.vrsettings` (`VR_CONFIG_PATH`)
+  that forces SteamVR's null driver; the player's own SteamVR settings are not
+  touched. VR's profile is `My Games\Skyrim VR` with `SkyrimVR.ini`, its window
+  class `Skyrim VR`. SKSEVR 2.0.12 reports the runtime as `010400F1`, so the
+  tables and `IsVr()` ignore the low nibble.
+- SKSEVR exports nothing: its `DllMain` starts it, so VR's SKSE is injected with
+  a plain LoadLibrary (`skse_entry=None`). Calling ordinal 1 there, as on SE and
+  AE, called a null `GetProcAddress` result and killed the game at once.
+- VR links its vanilla masters and archives from the Skyrim VR install, not
+  SSE's: `SkyrimVR.exe` forces `SkyrimVR.esm` (`sTestFile3`), and its player
+  setup demands `Data\Meshes\questMarker.nif` (`sTargetLockModelName:VR`), found
+  only in `Skyrim_VR - Main.bsa`; without it a null model crashes the
+  loading thread. A source on another drive than the instances is copied once to
+  `<instance 1>\_other_drive` and hard-linked from there.
+- Checked 2026-12-12 on SE: smoke passes (QASmoke, no pausing menu, game time
+  advancing), an Oblivion interior renders, every hook installs and no address
+  is unresolved. VR, with the null headset: smoke passes the same way, an
+  Oblivion interior renders, nothing is unresolved. VR's start varies by launch
+  (a headset-calibration prompt whatever `bOneTimeCalibrationCompleted` says, its
+  3D main menu, or neither), and coc does nothing while either is up, so `enter_cell`
+  hides whichever is open (registered names `CalibrationOptionMenu`, `Main Menu`;
+  message 3) and retries until `GetInCell` holds. Its first-run tutorial text
+  still draws over the view.
+
 ### <a id="screenshots-and-auto-hdr"></a>Screenshots and Auto HDR: the game's own frame
 
 With Windows' Auto HDR on (`AutoHDREnable=1` in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`),

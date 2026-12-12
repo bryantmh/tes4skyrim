@@ -170,8 +170,9 @@ its `include.<key>` setting says so; body patch, start mod and journal are inclu
 Checked on every start on a worker (`checks.py`): Skyrim's folder and version, SKSE64, the Address
 Library for that exact version (also inside MO2's mods), the Creation Kit, xWMAEncode and the bundled
 tools, the output folder, MO2 and Vortex. The window opens on Setup while Skyrim, SKSE or the Address
-Library is missing, and on Choose otherwise. Skyrim 1.6 and 1.7 have full support; older builds convert
-every game but Morrowind, whose runtime needs 1.6 or later (Choose refuses a Morrowind game there).
+Library is missing, and on Choose otherwise. Every build has full support: 1.6 and 1.7, and SE 1.5.97
+and VR 1.4.15, where Setup adds a line for the ESL-support mod they need to load converted plugins
+([older builds](core_setup_check.md#older-skyrim)); a missing one is a problem, not a blocker.
 
 When the output folder is on a different drive than Mod Organizer 2's mods folder or Vortex's staging
 folder (`install.drive_notice`, from the paths found above), a notice at the top of "Output and mod

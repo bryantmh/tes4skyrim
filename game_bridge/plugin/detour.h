@@ -43,6 +43,14 @@ bool InstallDetour(std::uintptr_t target,
                    void**         outOriginal,
                    const char*    what);
 
+// InstallDetour, or where the prologue differs or cannot be moved (SE 1.5.97
+// and VR 1.4.15 compile these functions differently), every direct
+// `call target` is repointed at `detour` instead (tesruntime::PatchAllCalls)
+// and `outOriginal` receives `target` itself. Only for functions reached by
+// direct calls alone.
+bool InstallHook(std::uintptr_t target, void* detour, const std::uint8_t* expected,
+                 std::size_t stolenLen, void** outOriginal, const char* what);
+
 // Follows a `jmp rel32` at or shortly after `addr`, returning its destination.
 // Used for thunk-style entry points that tail-call the real implementation.
 // Returns 0 if no jump is found within `maxScan` bytes.

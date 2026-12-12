@@ -42,6 +42,13 @@ def install(folder: str, instance: str, data: str, link) -> None:
         link(os.path.join(folder, name), os.path.join(data, 'SKSE', 'Plugins', name))
 
 
+def remove(instance: str, data: str) -> None:
+    """Unlink Engine Fixes and its preloader from an instance whose build does not run them."""
+    for path in [os.path.join(instance, PRELOADER)] + [os.path.join(data, 'SKSE', 'Plugins', n) for n in PLUGIN_FILES]:
+        if os.path.exists(path):
+            os.remove(path)
+
+
 def _run(*cmd, cwd=None) -> None:
     """Run one fetch step, failing loudly."""
     subprocess.run(cmd, cwd=cwd, check=True)

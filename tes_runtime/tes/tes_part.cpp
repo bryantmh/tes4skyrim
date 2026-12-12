@@ -55,9 +55,7 @@ void AddPreAe(std::uint32_t runtime) {
 }
 
 void Load(const PartStart& start) {
-    // Jails, spin, SetNoRumors and IsAnimPlaying have pre-AE tables (pre_ae_ids.txt); the rest stays off on
-    // SE 1.5.97 and VR until its ids and offsets are checked there.
-    g_engineResolved = start.engine && start.addressLibrary;
+    g_engineResolved = start.engine;
     g_crimeInstalled = start.engine && LoadCrimeSidecars();
     g_journalInstalled = InstallJournal();
     const bool spin = start.engine && InstallSpin(start.messaging);

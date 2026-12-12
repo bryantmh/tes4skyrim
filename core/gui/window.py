@@ -45,8 +45,8 @@ RAIL = (("setup", "Setup"), ("choose", "Choose"), ("convert", "Convert"), ("load
         ("install", "Install & play"))
 #: Skyrim builds and what each supports, as the versions dialog shows them.
 VERSIONS = (("1.6 and 1.7", "Full support · Steam, GOG, Epic"),
-            ("1.5.97 Special Edition", "Every game but Morrowind, whose runtime needs 1.6 or later"),
-            ("VR 1.4.15", "Every game but Morrowind, whose runtime needs 1.6 or later"))
+            ("1.5.97 Special Edition", "Full support, with Backported Extended ESL Support"),
+            ("VR 1.4.15", "Full support, with Skyrim VR ESL Support"))
 
 # ---------------------------------------------------------------------------
 #  Small helpers

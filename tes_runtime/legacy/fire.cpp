@@ -36,13 +36,12 @@ constexpr std::size_t kAnimSinkOffset = 0x30;     // BSTEventSink<BSAnimationGra
 constexpr std::size_t kGraphHolderOffset = 0x38;  // IAnimationGraphManagerHolder
 constexpr std::size_t kActorProcess = 0xf8;       // AIProcess*
 constexpr std::size_t kVtGetCurrentAmmo = 0x4f0 / 8;
+constexpr std::size_t kVtGetCurrentAmmoVr = kVtGetCurrentAmmo + 1;  // VR inserts a slot before it
 constexpr std::size_t kVtNotifyGraph = 1;
 constexpr std::size_t kVtRemoveItem = 0x2b0 / 8;  // TESObjectREFR::RemoveItem
 constexpr std::int32_t kRemoveReasonRemove = 0;
 
 // NiNode's child array: its data pointer, then the u16 count of used slots.
-constexpr std::size_t kNodeChildData = 0x118;
-constexpr std::size_t kNodeChildUsed = 0x122;
 constexpr std::size_t kNodeName = 0x10;            // NiObjectNET::name (BSFixedString)
 constexpr std::size_t kEventTag = 0;              // BSAnimationGraphEvent::tag; holder at +8, payload +0x10
 constexpr std::size_t kActionActor = 8;           // ActorActionData::actor
@@ -162,6 +161,11 @@ bool Throttled() {
     return false;
 }
 
+// The ammo the actor has equipped, or null.
+void* CurrentAmmo(void* actor) {
+    return VCall<void* (*)(void*)>(actor, IsVr() ? kVtGetCurrentAmmoVr : kVtGetCurrentAmmo)(actor);
+}
+
 // The weapon in the right hand of the actor `process` runs, or null.
 void* ProcessWeapon(void* process) {
     if (!process) return nullptr;
@@ -172,7 +176,7 @@ void* ProcessWeapon(void* process) {
 }
 
 void* EquippedWeapon(void* actor) {
-    return ProcessWeapon(At<void*>(actor, kActorProcess));
+    return ProcessWeapon(At<void*>(actor, ActorField(kActorProcess)));
 }
 
 // The equipped gun, or null when the actor holds none.
@@ -198,7 +202,7 @@ bool Contains(const std::vector<void*>& list, void* form) {
 // A thrown weapon's round is its own hidden one, while the actor has the weapon.
 void* FindRound(void* actor, const Gun& gun) {
     if (gun.thrown) return !gun.ammo.empty() && g_count(g_api.vm, 0, actor, gun.form) > 0 ? gun.ammo[0] : nullptr;
-    void* current = VCall<void* (*)(void*)>(actor, kVtGetCurrentAmmo)(actor);
+    void* current = CurrentAmmo(actor);
     if (gun.ammo.empty() || (current && Contains(gun.ammo, current))) return current;
     for (void* ammo : gun.ammo) {
         if (g_count(g_api.vm, 0, actor, ammo) <= 0) continue;
@@ -233,7 +237,7 @@ bool IsPlayer(void* actor) {
 
 // The rounds the actor carries for the gun: a thrown weapon's own count, else its loaded ammo's.
 int Carried(void* actor, const Gun& gun) {
-    void* item = gun.thrown ? gun.form : VCall<void* (*)(void*)>(actor, kVtGetCurrentAmmo)(actor);
+    void* item = gun.thrown ? gun.form : CurrentAmmo(actor);
     return item ? g_count(g_api.vm, 0, actor, item) : 0;
 }
 
@@ -248,10 +252,10 @@ std::string HandModel(void* root) {
     void* node = root ? g_objectByName(root, const_cast<void**>(&g_weaponNode->ptr), true) : nullptr;
     if (!node) return "none";
     std::string out = NodeHidden(node) ? "hidden" : "shown";
-    void* kids = At<void*>(node, kNodeChildren);
-    const std::uint16_t count = At<std::uint16_t>(node, kNodeChildCount);
+    void** kids = NodeChildren(node);
+    const std::uint16_t count = NodeChildCount(node);
     for (std::uint16_t i = 0; kids && i < count; ++i) {
-        void* kid = At<void*>(kids, i * sizeof(void*));
+        void* kid = kids[i];
         const char* name = kid ? At<const char*>(kid, kNodeName) : nullptr;
         if (!kid) continue;
         out += std::string(" ") + (name ? name : "?") + (NodeHidden(kid) ? "(hidden)" : "");
@@ -438,7 +442,7 @@ void Press(void* actor, const Gun& gun) {
 // crossbow would load it): it is unequipped silently. True when one was.
 // See: docs/commentary/tes_runtime_guns.md#ammo-natives
 bool RefuseGunRound(void* actor) {
-    void* round = VCall<void* (*)(void*)>(actor, kVtGetCurrentAmmo)(actor);
+    void* round = CurrentAmmo(actor);
     if (!round || !g_unequip || !g_rounds.count(round)) return false;
     g_unequip(g_api.vm, 0, actor, round, false, true);
     Log("fire: %p holds no gun; gun round %p unequipped", actor, round);
@@ -636,7 +640,7 @@ void* EmptyNock(void* process, void** holder) {
     if (!g_guns.count(ProcessWeapon(process))) return nullptr;
     void* nock = g_origBowNockNode(process, holder);
     void* asNode = nock ? VCall<void* (*)(void*)>(nock, kVtAsNode)(nock) : nullptr;
-    return (asNode && At<std::uint16_t>(asNode, kNodeChildCount) == 0) ? nock : nullptr;
+    return (asNode && NodeChildCount(asNode) == 0) ? nock : nullptr;
 }
 
 void* FiringNodeHook(void* process, void** holder) {
@@ -793,7 +797,8 @@ bool InstallFire() {
     const std::uintptr_t byName = Resolve("NiAVObject::GetObjectByName", ids::kObjectByName, nullptr);
     const std::uintptr_t firingNode = Resolve("CrossbowFiringNode", ids::kCrossbowFiringNode, nullptr);
     g_player = reinterpret_cast<void**>(Resolve("PlayerCharacter singleton", ids::kPlayerSingleton, nullptr));
-    if (!fire || !equipped || !equip || !count || !action || !byName || !g_player || !InstallZoom()) {
+    const bool zoom = InstallZoom();
+    if (!fire || !equipped || !equip || !count || !action || !byName || !g_player || !zoom) {
         Log("fire: an address is unresolved; guns will not fire");
         return false;
     }
@@ -854,8 +859,8 @@ bool InstallFire() {
 }
 
 void ShowChildren(void* node, bool show) {
-    void** children = node ? At<void**>(node, kNodeChildData) : nullptr;
-    const std::uint16_t used = node ? At<std::uint16_t>(node, kNodeChildUsed) : 0;
+    void** children = node ? NodeChildren(node) : nullptr;
+    const std::uint16_t used = node ? NodeChildCount(node) : 0;
     for (std::uint16_t i = 0; children && i < used; ++i) {
         if (children[i]) SetNodeHidden(children[i], !show);
     }

@@ -39,6 +39,8 @@ _REGISTRY_KEYS = {
         r"SOFTWARE\Bethesda Softworks\Skyrim VR",
     ),
 }
+#: Game -> its folder under a Steam library's steamapps/common, for an install never launched (no registry key).
+_STEAM_FOLDERS = {"oblivion": "Oblivion", "skyrimse": "Skyrim Special Edition", "skyrimvr": "SkyrimVR"}
 #: Registry folders whose subkeys are installed games: (root, value naming the install folder).
 _INSTALL_ROOTS = (
     (r"SOFTWARE\WOW6432Node\Bethesda Softworks", "Installed Path"),
@@ -86,13 +88,15 @@ def _reg_value(hive, subkey: str, name: str) -> str:
 
 
 def _registry_path(game: str) -> str:
-    """The Data path Windows records for `game`; "" off Windows or if absent."""
+    """The Data path Windows records for `game`, else its Steam library folder's; "" if absent."""
     for subkey in _REGISTRY_KEYS.get(game, ()):
         path = _reg_value(winreg and winreg.HKEY_LOCAL_MACHINE, subkey, "Installed Path")
         data = os.path.join(path, "Data")
         if path and os.path.isdir(data):
             return data
-    return ""
+    folder = _STEAM_FOLDERS.get(game)
+    found = [p for p in _steam_installs() if folder and os.path.basename(p) == folder]
+    return os.path.join(found[0], "Data") if found and os.path.isdir(os.path.join(found[0], "Data")) else ""
 
 
 def _registered_installs() -> list:

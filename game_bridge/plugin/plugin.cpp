@@ -58,7 +58,7 @@ void StartBridge() {
     // The console's compile+run dispatcher. ConsoleExecute alone only compiles,
     // so without this every command is a silent no-op that reports success.
     InitConsoleDispatch();
-    InstallPapyrusCapture(g_addr.papyrusLog);
+    InstallPapyrusCapture(g_addr.papyrusLoggerVtable);
     // Watches the game's own console calls to learn the execution context that
     // ConsoleExecute's arg1 requires -- without it, commands compile but never
     // run. See game.h.
@@ -109,11 +109,9 @@ extern "C" {
 // SKSE's first check is `if (!dataVersion) return "disabled, bad version data"`.
 // The failure is silent at build time and only appears in skse64.log.
 //
-// versionIndependence: we read game structures, so we are bound to the
-// post-1.6.629 layout. Declaring it makes SKSE refuse to load us on older
-// runtimes rather than reading the same offsets and getting different fields.
 // compatibleVersions is left zeroed -- with AddressLibraryPostAE that means
-// "any post-AE runtime with an Address Library", which is the intent.
+// "any post-AE runtime with an Address Library". Pre-AE runtimes (SE 1.5.97,
+// VR 1.4.15) never read this struct: they call SKSEPlugin_Query below.
 __declspec(dllexport) SKSEPluginVersionData SKSEPlugin_Version = {
     SKSEPluginVersionData::kVersion,  // dataVersion
     kPluginVersion,                   // pluginVersion
@@ -134,6 +132,15 @@ static_assert(std::is_trivially_copyable<SKSEPluginVersionData>::value,
               "SKSEPlugin_Version must stay a POD written straight into .data: "
               "SKSE reads it via LOAD_LIBRARY_AS_IMAGE_RESOURCE and runs no "
               "initializers.");
+
+// The pre-AE discovery path: SKSE 2.0.x (runtime 1.5.97) and SKSEVR call this
+// instead of reading the version struct. Both exports coexist.
+__declspec(dllexport) bool SKSEPlugin_Query(const SKSEInterface* skse, PluginInfo* info) {
+    info->infoVersion = PluginInfo::kInfoVersion;
+    info->name = SKSEPlugin_Version.name;
+    info->version = kPluginVersion;
+    return skse && !skse->isEditor;
+}
 
 __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     OpenLog();

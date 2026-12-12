@@ -105,36 +105,6 @@ def class_at(binary, site_rva: int) -> str:
     return text.split(b'\0', 1)[0].decode('ascii', 'replace')
 
 
-def lea_sites_for(binary, targets: set) -> dict:
-    """`{target rva: [lea site rvas]}` for every target in `targets`, in ONE
-    pass over the image -- `rip_lea_sites` per target is a full scan each."""
-    data = binary.data
-    out = {target: [] for target in targets}
-    for m in re.finditer(rb'[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]', data):
-        rva = binary.off_to_rva(m.start())
-        if rva is None or m.start() + 7 > len(data):
-            continue
-        target = rva + 7 + struct.unpack_from('<i', data, m.start() + 3)[0]
-        if target in out:
-            out[target].append(rva)
-    return out
-
-
-def registrations(binary, name: str, sites_by_target: dict = None) -> list:
-    """`(script, site rva, [callback candidate rvas])` per registration of the
-    native called `name`. `sites_by_target` is a `lea_sites_for` result that
-    covers this name's strings, for a caller checking many names."""
-    out = []
-    for string_rva in find_strings(binary, name):
-        sites = (sites_by_target[string_rva] if sites_by_target is not None
-                 else rip_lea_sites(binary, string_rva))
-        for site in sites:
-            cands = sorted({t for _r, t in code_leas_near(binary, site)
-                            if t != string_rva})
-            out.append((class_at(binary, site), site, cands))
-    return out
-
-
 def dump(binary, rva: int, count: int, follow: int, seen: set, depth=0):
     if rva in seen or depth > follow:
         return

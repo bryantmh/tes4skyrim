@@ -32,17 +32,13 @@ import argparse
 import re
 from pathlib import Path
 
-from tools.disasm import address_lib
-from tools.disasm.skyrim_disasm import Binary
-from tools.script import papyrus_native_locate as locate
+from tools.disasm import address_lib, pre_ae_map
 
 #: Every runtime header that declares stable ids: each plugin's ids.h and common/engine_ids.h.
 DEFAULT_HEADERS = tuple(sorted(str(p) for p in Path('tes_runtime').rglob('*ids.h')))
 
-#: The sources whose `Native<>` calls pair a Papyrus name with an id.
-DEFAULT_SOURCES = tuple(
-    'tes_runtime/morrowind/plugin/game_calls%s.cpp' % part
-    for part in ('', '_move', '_ai', '_query', '_message'))
+#: The sources whose `Native<>` calls pair a Papyrus name with an id: every runtime source.
+DEFAULT_SOURCES = tuple(sorted(str(p) for p in Path('tes_runtime').rglob('*.cpp')))
 
 #: The unpacked build the ids were found in, and its version.
 IDENTITY_EXE = ('C:/Program Files (x86)/Steam/steamapps/content/app_489830'
@@ -91,28 +87,23 @@ def missing_by_build(ids: dict, libs: list) -> dict:
 
 def wrong_identities(sources: list, ids: dict, exe: str,
                      version: str = IDENTITY_VERSION) -> list:
-    """`(constant, claimed Script.Function, scripts that DO own the address)`
-    for every `Native<>` whose id is not that script's registration.
+    """`(constant, claimed Script.Function, the id's rva, the registration's callback)` for every
+    `Native<>` whose id is not the one callback that script's registration hands the VM.
 
     `exe` must be the unpacked binary for `version`, since the ids are read
     through that build's database.
     """
-    claims = [claim for source in sources
-              for claim in _NATIVE.findall(
-                  Path(source).read_text(encoding='utf-8', errors='replace'))]
-    binary = Binary(exe)
+    claims = sorted({claim for source in sources
+                     for claim in _NATIVE.findall(
+                         Path(source).read_text(encoding='utf-8', errors='replace'))})
+    image = pre_ae_map.Image(Path(exe))
     table = address_lib.load(address_lib.find_versionlib(version))
-    strings = {rva for _s, name, _c in claims
-               for rva in locate.find_strings(binary, name)}
-    sites = locate.lea_sites_for(binary, strings)
     wrong = []
     for script, name, constant in claims:
         rva = table.get(ids.get(constant, -1))
-        owners = [owner for owner, _site, callbacks
-                  in locate.registrations(binary, name, sites)
-                  if rva in callbacks]
-        if script not in owners:
-            wrong.append((constant, f'{script}.{name}', owners))
+        callback = pre_ae_map.registration(image, script, name)
+        if rva is None or rva != callback:
+            wrong.append((constant, f'{script}.{name}', rva, callback))
     return wrong
 
 
@@ -121,9 +112,10 @@ def report_identities(sources: list, ids: dict, exe: str,
     """Print every misidentified native; non-zero when there is one."""
     wrong = wrong_identities(sources, ids, exe, version)
     print('identity on %s (%s)' % (version, exe))
-    for constant, claimed, owners in wrong:
-        print('   WRONG FUNCTION %-26s claims %s, address belongs to %s'
-              % (constant, claimed, ', '.join(owners) or 'no registration'))
+    for constant, claimed, rva, callback in wrong:
+        print('   WRONG FUNCTION %-26s claims %s: the id is %s, the registration hands the VM %s'
+              % (constant, claimed, hex(rva) if rva is not None else 'absent',
+                 hex(callback) if callback is not None else 'nothing found'))
     print('%s: %d misidentified native(s)'
           % ('FAIL' if wrong else 'OK', len(wrong)))
     return 1 if wrong else 0

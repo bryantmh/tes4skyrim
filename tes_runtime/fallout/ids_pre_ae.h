@@ -10,20 +10,48 @@
 namespace tesruntime::pre_ae {
 
 constexpr IdRva kBuild1597[] = {
+    {11437, 0x104ad0},  // kAnimStringTable
+    {13631, 0x1652d0},  // kUIAddMessage
+    {13731, 0x16d1b0},  // kLookupModByName
+    {14220, 0x186ef0},  // kHandAnimType
     {14617, 0x194230},  // kLookupFormByID
+    {15619, 0x1c4510},  // kRttiCast
     {15677, 0x1c6c50},  // kBipedPlaceAddon
     {15678, 0x1c6f90},  // kBipedUpdate
     {15701, 0x1c9e20},  // kBipedAttachObject
+    {17201, 0x2130f0},  // kLookupByHandle
     {17703, 0x224720},  // kActivatorActivateText
     {17923, 0x22d1d0},  // kDoorActivateText
     {18062, 0x231a60},  // kWeaponSheathName
+    {18102, 0x235240},  // kWeaponFire
+    {19718, 0x28f240},  // kRefInitHavok
     {20223, 0x2a74c0},  // kRefGetLock
+    {21677, 0x2df040},  // kEquippedItemTypeCondition
+    {22949, 0x317420},  // kFovCommand
+    {26008, 0x3a5510},  // kNodeSetLinearVelocity
     {26440, 0x3bf2c0},  // kGunSpreadFormula
     {27284, 0x3e5250},  // kWeaponSkillValue
+    {29888, 0x4447a0},  // kConditionIsTrue
+    {35182, 0x56b600},  // kAddEventSink
+    {37181, 0x5cea60},  // kActorBodyPartData
+    {37644, 0x5f3470},  // kReapplyDismember
     {38000, 0x60b7b0},  // kWeaponMoveModel
+    {38586, 0x626400},  // kApplyHit
+    {39002, 0x63caa0},  // kPerformAction
+    {39033, 0x63f810},  // kShouldQueue3DTask
+    {39806, 0x67a3e0},  // kProcessEquipped
+    {39828, 0x67b170},  // kBowNockNode
+    {39834, 0x67b3b0},  // kCrossbowFiringNode
+    {44108, 0x74b170},  // kProjectileLaunch
+    {44217, 0x754330},  // kProjectileProximityCheck
+    {50784, 0x84ab90},  // kPlayerCameraUpdate
+    {51612, 0x87d580},  // kHudProcessMessage
+    {51740, 0x886a40},  // kGfxSetString
+    {54661, 0x94a5d0},  // kEquipItemNative
     {54685, 0x94aed0},  // kEquippedItemTypeNative
     {54687, 0x94afb0},  // kActorFactionReactionNative
     {54705, 0x94b450},  // kActorIsDeadNative
+    {54774, 0x94d890},  // kUnequipItemNative
     {54936, 0x9583f0},  // kActorIsChildNative
     {54940, 0x958430},  // kActorIsFlyingNative
     {54942, 0x958450},  // kActorIsGhostNative
@@ -32,27 +60,108 @@ constexpr IdRva kBuild1597[] = {
     {55465, 0x972e10},  // kGetFormFromFile
     {56056, 0x98ef20},  // kCellIsInteriorNative
     {56147, 0x993370},  // kApplyHavokImpulse
+    {56173, 0x994170},  // kGetItemCountNative
+    {56176, 0x994200},  // kGetMass
+    {56178, 0x994240},  // kRefGetPositionX
+    {56179, 0x994250},  // kRefGetPositionY
+    {56180, 0x994260},  // kRefGetPositionZ
+    {56203, 0x9951f0},  // kPlaceAtMe
+    {56208, 0x995ba0},  // kPlayImpactEffect
+    {56224, 0x996dd0},  // kRefSetAngle
+    {56234, 0x997760},  // kRefSetPosition
+    {56234, 0x997760},  // kSetPosition
+    {56237, 0x997a50},  // kRefTranslateTo
+    {56240, 0x997e80},  // kSetScale
+    {56740, 0x9b4620},  // kSoundPlay
+    {56742, 0x9b48c0},  // kSoundStopInstance
+    {56743, 0x9b4910},  // kSoundSetInstanceVolume
+    {63608, 0xaf7250},  // kGraphSetVariableFloat
+    {63609, 0xaf7190},  // kGraphSetVariableInt
+    {68221, 0xc06570},  // kFixedStringHash
+    {68552, 0xc11f30},  // kControlMapAllowTextInput
     {69161, 0xc28bf0},  // kFixedStringCtor
     {69164, 0xc28d40},  // kFixedStringDtor
+    {72463, 0xcc7cb0},  // kSequenceActivate
+    {72464, 0xcc7df0},  // kSequenceDeactivate
+    {76207, 0xd41970},  // kObjectByName
+    {77866, 0xda81e0},  // kNodeSetMotionType
+    {77867, 0xda8280},  // kNodeHavokFlag
+    {77875, 0xda8780},  // kNodeHavokEnable
+    {82074, 0xebe150},  // kMenuManagerIsMenuOpen
+    {82086, 0xebf9c0},  // kMenuManagerRegister
+    {82256, 0xeca860},  // kGfxInvoke
+    {82256, 0xeca860},  // kGfxObjectInvoke
+    {82270, 0xecb0e0},  // kGfxReleaseManaged
+    {82325, 0xece790},  // kGFxLoaderLoadMovie
+    {82411, 0xec4420},  // kMovieFileExists
+    {105655, 0x1296790},  // kFovRecompute
+    {106461, 0x12c3310},  // kRenderSetFov
     {189485, 0x15576f0},  // kActivatorVtable
     {189666, 0x155a620},  // kDoorVtable
+    {207890, 0x165e3b0},  // kCharacterAnimSinkVtable
+    {208040, 0x16635e0},  // kPlayerVtable
+    {208044, 0x1663f78},  // kPlayerAnimSinkVtable
+    {209914, 0x1677660},  // kBeamProjectileVtable
+    {215397, 0x16b2e18},  // kShowArrowCountName
+    {237541, 0x176fdd0},  // kControllerManagerVtable
+    {388785, 0x1e06f00},  // kCachedWorldFov
+    {388788, 0x1e06f18},  // kCachedFirstFov
+    {400269, 0x1ebe428},  // kDataHandler
+    {400315, 0x1ebead0},  // kProcessListsSingleton
+    {400327, 0x1ebeb20},  // kMenuManagerSingleton
+    {400445, 0x1ec0a70},  // kUIManagerSingleton
+    {400802, 0x2ec59b8},  // kPlayerCamera
+    {400863, 0x2ec5bd0},  // kControlMapSingleton
+    {402775, 0x2f257a0},  // kGFxLoaderSingleton
+    {403513, 0x2f26ec0},  // kRenderCameraState
+    {403521, 0x2f26ef8},  // kPlayerSingleton
+    {410521, 0x3013660},  // kDismemberSkinRtti
+    {412058, 0x3032c50},  // kScaleformAllocator
 };
 
 constexpr IdRva kBuildVR[] = {
+    {11437, 0x1150c0},  // kAnimStringTable
+    {13631, 0x175a10},  // kUIAddMessage
+    {13731, 0x17dbd0},  // kLookupModByName
+    {14220, 0x196c20},  // kHandAnimType
     {14617, 0x1a3f60},  // kLookupFormByID
+    {15619, 0x1d4680},  // kRttiCast
     {15677, 0x1d70b0},  // kBipedPlaceAddon
     {15678, 0x1d7450},  // kBipedUpdate
     {15701, 0x1da590},  // kBipedAttachObject
+    {17201, 0x224a70},  // kLookupByHandle
     {17703, 0x235a50},  // kActivatorActivateText
     {17923, 0x23e530},  // kDoorActivateText
     {18062, 0x242dd0},  // kWeaponSheathName
+    {18102, 0x2465b0},  // kWeaponFire
+    {19718, 0x2a0950},  // kRefInitHavok
     {20223, 0x2b8c30},  // kRefGetLock
+    {21677, 0x2f0550},  // kEquippedItemTypeCondition
+    {22949, 0x328930},  // kFovCommand
+    {26008, 0x3b5080},  // kNodeSetLinearVelocity
     {26440, 0x3ceb40},  // kGunSpreadFormula
     {27284, 0x3f4da0},  // kWeaponSkillValue
+    {29888, 0x4542f0},  // kConditionIsTrue
+    {35182, 0x571c00},  // kAddEventSink
+    {37181, 0x5d7040},  // kActorBodyPartData
+    {37644, 0x5fbba0},  // kReapplyDismember
     {38000, 0x6143a0},  // kWeaponMoveModel
+    {38586, 0x62f270},  // kApplyHit
+    {39002, 0x645b10},  // kPerformAction
+    {39033, 0x6488a0},  // kShouldQueue3DTask
+    {39806, 0x683850},  // kProcessEquipped
+    {39828, 0x6845f0},  // kBowNockNode
+    {39834, 0x684830},  // kCrossbowFiringNode
+    {44108, 0x776440},  // kProjectileLaunch
+    {44217, 0x77f650},  // kProjectileProximityCheck
+    {50784, 0x875f00},  // kPlayerCameraUpdate
+    {51612, 0x8aa8b0},  // kHudProcessMessage
+    {51740, 0x53afd0},  // kGfxSetString
+    {54661, 0x9849c0},  // kEquipItemNative
     {54685, 0x985190},  // kEquippedItemTypeNative
     {54687, 0x985270},  // kActorFactionReactionNative
     {54705, 0x985700},  // kActorIsDeadNative
+    {54774, 0x987af0},  // kUnequipItemNative
     {54936, 0x992370},  // kActorIsChildNative
     {54940, 0x9923b0},  // kActorIsFlyingNative
     {54942, 0x9923d0},  // kActorIsGhostNative
@@ -61,10 +170,63 @@ constexpr IdRva kBuildVR[] = {
     {55465, 0x9acca0},  // kGetFormFromFile
     {56056, 0x9c9d70},  // kCellIsInteriorNative
     {56147, 0x9cde90},  // kApplyHavokImpulse
+    {56173, 0x9cec90},  // kGetItemCountNative
+    {56176, 0x9ced20},  // kGetMass
+    {56178, 0x9ced60},  // kRefGetPositionX
+    {56179, 0x9ced70},  // kRefGetPositionY
+    {56180, 0x9ced80},  // kRefGetPositionZ
+    {56203, 0x9cfd10},  // kPlaceAtMe
+    {56208, 0x9d06c0},  // kPlayImpactEffect
+    {56224, 0x9d18f0},  // kRefSetAngle
+    {56234, 0x9d2280},  // kRefSetPosition
+    {56234, 0x9d2280},  // kSetPosition
+    {56237, 0x9d2570},  // kRefTranslateTo
+    {56240, 0x9d29a0},  // kSetScale
+    {56740, 0x9ef150},  // kSoundPlay
+    {56742, 0x9ef3f0},  // kSoundStopInstance
+    {56743, 0x9ef440},  // kSoundSetInstanceVolume
+    {63608, 0xb32030},  // kGraphSetVariableFloat
+    {63609, 0xb31f70},  // kGraphSetVariableInt
+    {68221, 0xc413f0},  // kFixedStringHash
+    {68552, 0xc4e8d0},  // kControlMapAllowTextInput
     {69161, 0xc6db20},  // kFixedStringCtor
     {69164, 0xc6dc70},  // kFixedStringDtor
+    {72463, 0xd0e800},  // kSequenceActivate
+    {72464, 0xd0e940},  // kSequenceDeactivate
+    {76207, 0xd8a900},  // kObjectByName
+    {77866, 0xdfd160},  // kNodeSetMotionType
+    {77867, 0xdfd200},  // kNodeHavokFlag
+    {77875, 0xdfd700},  // kNodeHavokEnable
+    {82074, 0xf1a3b0},  // kMenuManagerIsMenuOpen
+    {82086, 0xf1be20},  // kMenuManagerRegister
+    {82256, 0xf273b0},  // kGfxInvoke
+    {82256, 0xf273b0},  // kGfxObjectInvoke
+    {82270, 0xf27c30},  // kGfxReleaseManaged
+    {82325, 0xf2b480},  // kGFxLoaderLoadMovie
+    {82411, 0xf20ef0},  // kMovieFileExists
+    {105655, 0x12cf500},  // kFovRecompute
+    {106461, 0x1301500},  // kRenderSetFov
     {189485, 0x15cf2c0},  // kActivatorVtable
     {189666, 0x15d21f0},  // kDoorVtable
+    {207890, 0x16d7760},  // kCharacterAnimSinkVtable
+    {208040, 0x16e2230},  // kPlayerVtable
+    {208044, 0x16e2bd8},  // kPlayerAnimSinkVtable
+    {209914, 0x16fa700},  // kBeamProjectileVtable
+    {215397, 0x1737218},  // kShowArrowCountName
+    {237541, 0x17f9e08},  // kControllerManagerVtable
+    {388785, 0x1ec6d40},  // kCachedWorldFov
+    {388788, 0x1ec6d58},  // kCachedFirstFov
+    {400269, 0x1f82ad8},  // kDataHandler
+    {400315, 0x1f831b0},  // kProcessListsSingleton
+    {400327, 0x1f83200},  // kMenuManagerSingleton
+    {400445, 0x1f850f8},  // kUIManagerSingleton
+    {400802, 0x2f8a888},  // kPlayerCamera
+    {400863, 0x2f8aaa0},  // kControlMapSingleton
+    {402775, 0x2fea518},  // kGFxLoaderSingleton
+    {403513, 0x2feb9b8},  // kRenderCameraState
+    {403521, 0x2feb9f0},  // kPlayerSingleton
+    {410521, 0x316be60},  // kDismemberSkinRtti
+    {412058, 0x318ce40},  // kScaleformAllocator
 };
 
 constexpr PreAeTable kTables[] = {
