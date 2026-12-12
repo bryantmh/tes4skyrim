@@ -973,9 +973,11 @@ a record-paired Morroblivion twin takes the twin's LOD:
   vanilla mesh's frame, so the twin's LOD would draw offset. The bake derives one from the vanilla mesh
   instead. 10 of Morrowind.esm's 278 pairs: the Daedric ruin and Malacath statue, the dragon statue,
   the ship, shipwreck and longboat, `ex_redoran_building_02` and the three lava planes.
-- **Every texture a borrowed LOD names is borrowed.** All 546 name `textures\lowres\...`, which
+- **Every texture a borrowed LOD names is borrowed.** Most name `textures\lowres\...` that
   Morroblivion does not ship, so the full-res twin is borrowed with it and `full_res_twin` routes the
-  twin through `asset_namespace`, into the shared mod.
+  twin through `asset_namespace`, into the shared mod. Not all: 47 of Morrowind.esm's 268 kept LODs name
+  full-res paths, and 7 of those name textures Morroblivion ships only under `lowres\`; those borrow and
+  resolve to the `lowres` copy ([lowres textures](asset_convert_shader.md#lowres-textures)).
 
 The frames match: of the 278 pairs, 270 put the hand-made LOD's render bounds on the vanilla mesh's.
 Those that differ are origin shifts and are skipped above, except `ex_imp_guardtower_02`, whose own

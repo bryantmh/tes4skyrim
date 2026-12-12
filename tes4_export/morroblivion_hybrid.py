@@ -486,12 +486,27 @@ def borrow_assets(hybrid: HybridModels, master_roots, twins=(), log=print) -> tu
     meshes = len(rows)
     own_textures = [Path(r).parent / 'textures' for r in own]
     for rel in sorted(textures):
-        found = None if find_under(own_textures, rel) else hybrid.owner_of('textures', rel)
+        found = _texture_to_borrow(hybrid, own_textures, rel)
         if found:
-            rows[_posix('textures', rel)] = found[0]
+            rows[_posix('textures', found[0])] = found[1]
     creatures = {rel: owner for rel, (owner, _parts) in hybrid.creature_dirs.items()}
     write_borrowed(record_dir(hybrid.export_root, hybrid.plugin), rows, hybrid.split_items, lods, creatures)
     return meshes + len(lods), len(rows) - meshes
+
+
+def _texture_to_borrow(hybrid: HybridModels, own_textures, rel: str):
+    """(textures rel, owner) to borrow for named texture `rel`: itself, else its 'lowres' copy when only that ships.
+
+    None when the plugin or a master holds it, or no Morroblivion tree does.
+    See: docs/commentary/asset_convert_shader.md#lowres-textures
+    """
+    for cand in (rel,) if rel.startswith(LOWRES) else (rel, LOWRES + rel):
+        if find_under(own_textures, cand):
+            return None
+        found = hybrid.owner_of('textures', cand)
+        if found:
+            return cand, found[0]
+    return None
 
 
 def creature_textures(hybrid: HybridModels, log=print) -> set:

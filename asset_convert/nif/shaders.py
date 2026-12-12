@@ -22,7 +22,7 @@ from asset_convert.nif.nif_flags import (TT_SCALE_U, TT_SCALE_V,
                                          TT_TRANSLATE_V)
 from asset_convert.nif.sequences import (MATERIAL_COLOR_EMISSIVE,
                                          TEX_TRANSFORM_VARS)
-from asset_convert.nif.tex_paths import (bs_pp_texture_slots, full_res_twin,
+from asset_convert.nif.tex_paths import (bs_pp_texture_slots, full_res_twin, lowres_twin,
                                          path_bytes, path_text,
                                          rewrite_tex_path, top_level_twin)
 from asset_convert.nif.uv_transform import base_map, expand_harvested
@@ -459,7 +459,8 @@ def _normal_exists(normal_rel, stats):
 
 def resolve_texture(tex, stats):
     """The path the game finds for rewritten `tex`: itself when its source exists, else a 'lowres' texture's
-    full-res twin, else the same file name at the top of the namespace when that exists (the engine's fallback).
+    full-res twin, else a full-res texture's existing 'lowres' copy, else the same file name at the top of
+    the namespace when that exists (the engine's fallback).
 
     See: docs/commentary/asset_convert_shader.md#lowres-textures
     See: docs/commentary/asset_convert_shader.md#top-level-texture-fallback
@@ -469,8 +470,10 @@ def resolve_texture(tex, stats):
     twin = full_res_twin(tex)
     if twin is not None:
         return twin
-    top = top_level_twin(tex)
-    return top if _normal_exists(top, stats) else tex
+    for cand in (lowres_twin(tex), top_level_twin(tex)):
+        if cand and _normal_exists(cand, stats):
+            return cand
+    return tex
 
 
 def _resolve_map_for(diffuse, suffix, stats):

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from asset_convert.character.morrowind_armor import _assembled
 from asset_convert.nif import morroblivion_textures as mbt
 from asset_convert.nif.grass_profile import load_grass_model_paths
-from asset_convert.nif.tex_paths import full_res_twin
+from asset_convert.nif.tex_paths import full_res_twin, lowres_twin
 from asset_convert.sources import source_registry
 from tes4_export import morroblivion_companion as companion
 from tes4_export.morroblivion_ground import MorroblivionGround, match_ground, write_pairs
@@ -293,6 +293,34 @@ def test_hand_made_lods_are_borrowed_for_swapped_and_kept_meshes(tmp_path, monke
     assert hybrid_assets.read_lods(plugin) == {'x\\canton_far.nif': ('Morrowind_ob.esm', 'morro\\canton_far.nif')}
 
 
+def test_a_texture_shipped_only_as_lowres_borrows_that_copy(tmp_path, monkeypatch):
+    """A LOD naming a full-res texture Morroblivion ships only under lowres borrows the lowres copy.
+
+    See: docs/commentary/asset_convert_shader.md#lowres-textures
+    """
+    owner = tmp_path / 'Morrowind_ob.esm'
+    for rel in ('meshes/morro/fort_far.nif', 'textures/lowres/morro/wall.dds'):
+        (owner / rel).parent.mkdir(parents=True, exist_ok=True)
+        (owner / rel).write_bytes(b'x')
+    plugin = tmp_path / 'Morrowind.esm'
+    _export(plugin, 'Source=TES3\n', {})
+    monkeypatch.setattr(hybrid_mod, '_nif_textures', lambda path: {'morro\\wall.dds'})
+
+    def owner_of(part, rel):
+        """The owner's file at `part`/`rel`, if any."""
+        found = hybrid_mod.find_under([owner / part], rel)
+        return ('Morrowind_ob.esm', found) if found else None
+    pairs = {'x\\fort.nif': 'morro\\fort.nif'}
+    models = SimpleNamespace(owners=dict.fromkeys(pairs, ['id']), owns=lambda rel: True,
+                             replacement=lambda rel, index: pairs[rel])
+    hybrid = SimpleNamespace(named=set(), halves=set, owner_of=owner_of, dest=plugin, shifts=None,
+                             export_root=str(tmp_path), plugin='Morrowind.esm', split_items=[], creature_dirs={},
+                             models=models, index=None, vanilla=True, world_model=lambda rel: '',
+                             find=lambda rel: hybrid_mod.find_under([owner / 'meshes'], rel))
+    assert hybrid_mod.borrow_assets(hybrid, []) == (1, 1)
+    assert hybrid_assets.read_borrowed(plugin) == {'textures/lowres/morro/wall.dds': 'Morrowind_ob.esm'}
+
+
 def test_a_lowres_texture_falls_back_to_its_borrowed_twin(tmp_path, monkeypatch):
     """A `_far` mesh's missing `lowres` texture resolves to its full-res twin in the shared mod when borrowed.
 
@@ -300,13 +328,16 @@ def test_a_lowres_texture_falls_back_to_its_borrowed_twin(tmp_path, monkeypatch)
     """
     own = tmp_path / 'Morrowind.esm'
     _export(own, 'Source=TES3\n', {})
-    hybrid_assets.write_borrowed(own, {'textures/morro/stone.dds': 'Morrowind_ob.esm'}, [])
+    hybrid_assets.write_borrowed(own, {'textures/morro/stone.dds': 'Morrowind_ob.esm',
+                                       'textures/lowres/morro/wall.dds': 'Morrowind_ob.esm'}, [])
     monkeypatch.setenv(game_paths.BORROWED_ENV, '')
     game_paths.set_namespace('morrowind')
     game_paths.set_borrowed(own)
     try:
         assert full_res_twin('Textures\\morrowind\\lowres\\morro\\stone.dds') == 'Textures\\morroblivion\\morro\\stone.dds'
         assert full_res_twin('Textures\\morrowind\\lowres\\x\\own.dds') == 'Textures\\morrowind\\x\\own.dds'
+        assert lowres_twin('Textures\\morrowind\\morro\\wall.dds') == 'Textures\\morroblivion\\lowres\\morro\\wall.dds'
+        assert lowres_twin('Textures\\morrowind\\lowres\\morro\\wall.dds') is None
     finally:
         game_paths.set_borrowed('')
         game_paths.set_namespace(game_paths.DEFAULT_NAMESPACE)

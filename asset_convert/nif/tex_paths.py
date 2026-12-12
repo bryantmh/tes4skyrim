@@ -91,6 +91,18 @@ def full_res_twin(tex):
     return None
 
 
+def lowres_twin(tex):
+    """The 'lowres\\' copy of a rewritten full-resolution texture path, or None for a 'lowres' path.
+
+    See: docs/commentary/asset_convert_shader.md#lowres-textures
+    """
+    parts = tex.split('\\', 2)
+    if len(parts) < 3 or parts[2].lower().startswith('lowres\\'):
+        return None
+    rel = 'lowres\\' + parts[2]
+    return 'Textures\\' + asset_namespace(rel) + '\\' + rel
+
+
 def top_level_twin(tex):
     """The rewritten path naming `tex`'s file directly under the namespace folder.
 

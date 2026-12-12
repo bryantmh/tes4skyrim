@@ -92,6 +92,21 @@ class TestTexturePathRewriting:
         lowres.write_bytes(b'')
         assert resolve_texture(tex, stats) == tex
 
+    def test_missing_full_res_falls_back_to_lowres_copy(self, tmp_path):
+        """A full-res name shipped only under lowres\\ resolves to that copy, never a missing file."""
+        (tmp_path / 'meshes').mkdir()
+        stats = {'_src_path': str(tmp_path / 'meshes' / 'fort_far.nif')}
+        tex = rewrite_tex_path(b'textures\\morro\\x\\wall04.dds')
+        assert resolve_texture(tex, stats) == tex
+        lowres = tmp_path / 'textures' / 'lowres' / 'morro' / 'x' / 'wall04.dds'
+        lowres.parent.mkdir(parents=True)
+        lowres.write_bytes(b'')
+        assert resolve_texture(tex, stats) == 'Textures\\tes4\\lowres\\morro\\x\\wall04.dds'
+        full = tmp_path / 'textures' / 'morro' / 'x' / 'wall04.dds'
+        full.parent.mkdir(parents=True)
+        full.write_bytes(b'')
+        assert resolve_texture(tex, stats) == tex
+
     def test_textures_folder_mid_path_is_the_cut(self):
         """Relative and absolute authoring paths cut at their textures folder."""
         assert rewrite_tex_path(b'\\..\\Textures\\Tx_wood.tga') == 'Textures\\tes4\\Tx_wood.dds'

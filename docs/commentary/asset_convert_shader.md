@@ -368,6 +368,15 @@ derived `_n`/`_g` map for a `lowres` diffuse also tries the twin's. A twin a hyb
 resolves into the shared mod's namespace
 ([hybrid LOD meshes](tes4_export_morrowind.md#hybrid-lod-meshes)).
 
+**The reverse case falls back too** (`lowres_twin`): a full-res name with no source file but a `lowres`
+copy resolves to that copy. Morroblivion's hand-made `_far` meshes name `textures\morro\x\tx_daed_wall_01`
+and 12 other textures that it ships only under `textures\lowres\`. Hybrid Morrowind.esm reuses 7 of those
+meshes as its own LOD, and before this fallback their paths were written into the plugin's namespace
+(`textures\morrowind\morro\x\...`), where no file exists: 170 of 1,514 WrldMorrowind object tiles
+rendered purple. `borrow_assets` borrows the `lowres` copy on the same rule (`_texture_to_borrow`).
+Resolution order: the named file, the full-res twin of a `lowres` name, the `lowres` copy of a full-res
+name, the [top-level file](#top-level-texture-fallback).
+
 **A leading `data\` is stripped.** It is an authoring slip Oblivion tolerates (it
 resolves paths from the Data folder either way) and Skyrim does not. Measured
 across Nehrim's **12,437** source meshes: **4** distinct textures in **10** meshes,
