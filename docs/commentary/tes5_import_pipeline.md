@@ -40,7 +40,7 @@ The layer rules and the decision procedure are in
 - [Sound-slot records carry TES4 SOUN ids until patched](#sound-slot-patching)
 - [The manifest names the PLUGIN, not the export folder](#manifest-names-the-plugin)
 - [The ESM flag comes from the source header, not the extension](#the-esm-flag-comes-from-the-source-header)
-- [Every plugin ships an INI that loads it into memory once](#plugin-ini-in-memory)
+- [Plugins ship no INI](#plugin-ini-in-memory)
 
 ## <a id="speak-as-needs-a-voiced-standin"></a>Phase 0 — speak-as topics need gates dropped AND a voiced stand-in
 
@@ -908,30 +908,10 @@ tables alone by design.
 The creature stage owns `CreatureRuntime/animation/<plugin>.json`; a full run
 that registers nothing deletes it; a run limited to named creatures never does.
 
-## <a id="plugin-ini-in-memory"></a>Every plugin ships an INI that loads it into memory once
+## <a id="plugin-ini-in-memory"></a>Plugins ship no INI
 
-`pipeline_finalize._write_plugin_ini` writes `<plugin>.ini` beside the plugin. Skyrim reads an INI named after
-each active plugin from Data, and this one sets `[Archive] sEsmToLoadInMemoryList` to the game's own five masters,
-the plugin's masters and the plugin.
-
-Why (measured 2026-12-05, SkyrimSE 1.6.1170): a thread that reads a record from a plugin gets its own copy of the
-file (`TESFile::Duplicate`, 0x1c9fb0), kept for the session. A copy of a file on the in-memory list shares the
-loaded bytes (0x1ca3fc); any other copy gets a read buffer the size of the whole file (0x1ca4f6: `[+0x268] =
-[+0x30c]`, the file size), so its first read loads the whole plugin. Speaking a line from a script reads the line
-from its plugin, and Fallout 3's scripts speak on six script threads, so the 320 MB Fallout3.esm was read six
-times into the engine's 2 GB default heap: 1.75 GB used in Riverwood against 205 MB for vanilla Skyrim. A full heap
-makes the next allocation run the out-of-memory handler, which deadlocked cell loads
-([default-heap exhaustion](headless_testing.md#default-heap-exhaustion)). With Fallout3.esm on the list, the same
-load used 704 MB, whether the setting came from Skyrim.ini or from `Fallout3.ini` in Data.
-
-Oblivion.esm (596 MB) does the same: its opening cases took the heap from 182 MB to 1,926 MB (94%) within a
-minute of the first lines, three whole copies. On the list it costs one in-memory copy, about 1.7 times the file
-(Riverwood: 241 MB without the list, 1,229 MB with it; Fallout3.esm 205 -> 704 MB), and no copies follow.
-
-The list replaces the game's default (`Skyrim.esm, Update.esm, Dawnguard.esm, HearthFires.esm, Dragonborn.esm`,
-read from the exe at 0x177dcd0), so the INI repeats those five. Each plugin INI replaces the list again and the
-last one read wins, so every list also names the plugin's masters and every other plugin converted into the same
-output folder (`output/<plugin>/<plugin>`): Fallout 3 and New Vegas loaded together both stay listed. A plugin
-converted after another's INI was written is missing from that older INI until it is rebuilt. A name on the list
-whose plugin is not loaded matches nothing.
-
+`pipeline_finalize._drop_plugin_ini` deletes a `<plugin>.ini` an older build wrote beside the plugin (logged
+`DEPRECATED`). Builds from 2026-12-05 to 12-11 wrote one setting `[Archive] sEsmToLoadInMemoryList` to stop a
+Fallout 3 cell-load hang on the headless test instances. USER (12-11): changing a game INI is not a fix; a converted
+plugin must load like any other mod. The hang's cause is open
+([fallout_quest_runs.md](../audits/fallout_quest_runs.md#open)).

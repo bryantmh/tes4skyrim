@@ -201,6 +201,7 @@ Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md
 1. **Install the Skyrim Special Edition Creation Kit**, free on Steam.
 2. **Install [SKSE](https://skse.silverlock.org/)** by copying its files straight into your Skyrim folder.
 3. **Install the [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)** with your mod manager.
+   - **Recommended: [SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)**, both parts. A large converted game (Fallout 3, New Vegas) can fill Skyrim's built-in 2 GB memory heap and freeze on a loading screen; its memory patch removes that limit.
 4. **Download the converter:** on the latest [release](https://github.com/bryantmh/tes4skyrim/releases), under **Assets** click **TES Auto-Convert &lt;version&gt; (zip)**, then unzip it somewhere like your Documents folder (not `Program Files`).
 5. **Double-click `TES Auto-Convert.cmd`** in the unzipped folder.
 

@@ -1221,6 +1221,32 @@ unhoisted through the separate `has_constraints` gate, not this one.
 This was found while chasing the Bosmora Temple doorway CTD but did NOT cause
 it; the cause is [float32-collinear triangles](#float32-collinear-triangles).
 
+## <a id="animated-ancestor"></a>A body rides the clip that moves any node above it
+
+**Code:** `asset_convert/collision/collision_anim.py` (`moving_ancestor`, `node_moves_with_clip`),
+`collision._node_is_animated`, `nif_converter._hoist_root_collision`
+
+A body sits in the world at its node's WORLD transform, so a clip that moves a
+parent carries every collision object below it, in the source game and in Skyrim
+(a keyframed body follows its node each frame). Both tests asked only whether the
+owner node ITSELF had keys: the hoist moved such a body onto the static root, and
+the motion-system rule turned its keyframed body static.
+
+FO3's sliding utility door (`dungeons/utility/rooms/utldoor01.nif`) hangs a
+128 x 14 x 189 slab across the doorway on `UtlDoor01@#1`, a child of
+`IKTrainMain`, which the `Open` sequence drops 181.6 units below the floor. Hoisted
+onto the root, the slab stayed in the open doorway: Doctor Li walked into it at
+the Taft Tunnel door (MQ05) for minutes, and disabling the door freed her. Now the
+slab stays on `UtlDoor01@#1` as a keyframed body (flags 137, motion 4, like the
+panels; vanilla `farmhousejaildoor01` / `orcdoor01` keep a keyframed CMS on a child
+node the same way). In game (fo3 full_j) Li walked through to Garza.
+
+An ancestor counts only when its keys really move it (`clip_moves_node`), so
+[keyless stubs](#keyless-transform-stubs) on `NonAccum` still do not. Census over
+every source NIF (temp/fo3_end/anim_ancestor_census.py): FO3 8 meshes change, FNV 13,
+Oblivion 25, Nehrim 32, each a body under a moving parent (doors, gates,
+drawbridges, torture cages, traps, Rivet City's bridge, the Liberty Prime elevator).
+
 ## <a id="float32-collinear-triangles"></a>A triangle collinear at float32 precision crashes the crosshair pick
 
 **Code:** `asset_convert/collision/cms_builder.py` (`_float32_collinear`, called from `_quantize_bucket` and `_add_big_tris`)

@@ -17,7 +17,8 @@ from asset_convert.sources.archive import SEVENZIP_EXE
 from core.gui import install
 from core.gui.exe_update import download
 from core.subprocess_flags import POPEN_FLAGS
-from core.setup_check import ADDRESS_LIBRARY_URL, CK_URL, MIN_VERSION, SKSE_URL, address_library_name, exe_version
+from core.setup_check import (ADDRESS_LIBRARY_URL, CK_URL, ENGINE_FIXES_URL, MIN_VERSION, SKSE_URL,
+                              address_library_name, exe_version)
 from papyrus_compile import find_skse_source_scripts
 from tes4_export.export_morrowind import MORROWIND_SOURCE_KEY
 
@@ -75,12 +76,22 @@ def _store(game: Path) -> str:
     return "Steam" if "steamapps" in text else "GOG" if "gog" in text else ""
 
 
-def _address_library(data: Path, version: tuple, mo2) -> bool:
-    """True when the Address Library file for `version` is in Data or an MO2 mod."""
-    name = address_library_name(version)
-    if (data / "SKSE" / "Plugins" / name).is_file():
+def _skse_plugin_file(data: Path, pattern: str, mo2) -> bool:
+    """True when a file matching `pattern` is in SKSE/Plugins of Data or of an MO2 mod."""
+    if any((data / "SKSE" / "Plugins").glob(pattern)):
         return True
-    return mo2 is not None and mo2.mods.is_dir() and any(mo2.mods.glob(f"*/SKSE/Plugins/{name}"))
+    return mo2 is not None and mo2.mods.is_dir() and any(mo2.mods.glob(f"*/SKSE/Plugins/{pattern}"))
+
+
+def _engine_fixes_item(data: Path, mo2) -> dict:
+    """The SSE Engine Fixes line: a recommendation, never a blocker.
+
+    See: docs/commentary/core_gui.md#engine-fixes
+    """
+    found = _skse_plugin_file(data, "EngineFixes*.dll", mo2)
+    return item("enginefixes", "SSE Engine Fixes", "Recommended: without its memory patch a large converted game "
+                "(Fallout 3, New Vegas) can freeze on a loading screen.", "Found" if found else "Recommended",
+                "good" if found else "warn", "" if found else "Download page")
 
 
 def skyrim_items(session, mo2) -> list:
@@ -106,10 +117,11 @@ def skyrim_items(session, mo2) -> list:
                         "SKSE's files, the Data folder included.", "Found" if scripts else "Incomplete",
                         "good" if scripts else "warn", "" if scripts else "Download page", highlight=not scripts))
     if version:
-        found = _address_library(data, version, mo2)
+        found = _skse_plugin_file(data, address_library_name(version), mo2)
         out.append(item("addresslib", "Address Library", address_library_name(version),
                         "Found" if found else "Missing", "good" if found else "bad",
                         "" if found else "Download page", highlight=not found, mono=True))
+    out.append(_engine_fixes_item(data, mo2))
     ck = (game / "CreationKit.exe").is_file()
     out.append(item("ck", "Creation Kit", "LipGenerator for lip sync · Papyrus script sources for Scripts",
                     "Found" if ck else "Missing", "good" if ck else "warn", "" if ck else "Store page",
@@ -118,7 +130,7 @@ def skyrim_items(session, mo2) -> list:
 
 
 #: Setup line key -> the page its download button opens.
-PAGES = {"skse": SKSE_URL, "addresslib": ADDRESS_LIBRARY_URL, "ck": CK_URL}
+PAGES = {"skse": SKSE_URL, "addresslib": ADDRESS_LIBRARY_URL, "enginefixes": ENGINE_FIXES_URL, "ck": CK_URL}
 
 
 # ---------------------------------------------------------------------------

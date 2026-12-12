@@ -1683,8 +1683,7 @@ pair passed 4 of 4 from its checkpoint and failed once in a new game (340.6 from
 <a id="the-pathing-queue-cap"></a>
 ## The pathing queue cap: why test-speed NPCs freeze on a valid package
 
-**Code:** `tes_runtime/morrowind/plugin/game_calls_paths.cpp` (`RetryRefusedPaths`, called from the
-pace tick). `packages/converter.py` still writes Must Complete as authored.
+**Code:** `tools/live/test_instance.py` (`FAST_INI`). `packages/converter.py` writes Must Complete as authored.
 
 **Symptom.** An NPC stands still forever on the right package: package current, conditions true,
 `GetCurrentAIProcedure` -1, idle chatter only. `evp` does nothing; `moveto` itself, `resetai`, disable +
@@ -1729,37 +1728,15 @@ requests refused and 11,863 accepted in 30 s). Converted Oblivion adds its persi
 own and has 1,079 Must Complete packages of 7,202 (Skyrim: 141 of 5,961), which is why a refusal
 finds one so often.
 
-### The fix: the runtime asks again for a refused route
+### The fix: the harness scales the cap with its speed
 
-ðŸ›‘ Judged a subpar workaround by the user (2026-11-30): it treats the test-speed symptom in the shipped runtime.
-Left in place; to be replaced by a conversion-side fix.
+`tools/live/test_instance.py` `FAST_INI` sets `Pathfinding:iMaxQueuedPathingRequests=1250` (the default 50 x the
+25x target) for every `--fast` launch, so the queue has the headroom a 1x game has. Only the instance's own
+Skyrim.ini changes; nothing ships to players and the game's speed is untouched (USER 12-11).
 
-In a paced game (the frame step is clamped; never in normal play) the pace tick walks the nearby
-actors. One whose path arbiter reads "failed" with its request still held, unchanged for 0.25 s of
-real time, is handed the engine's own "build the path" message (`0x11b8240(arbiter, 3)`) under the
-arbiter's lock. That is the hand intervention that freed the frozen Renault, done for every actor.
-An ask the full queue refuses again is repeated on the next tick (a first version waited for a
-half-empty queue, which a crowded city at test speed never has: Martin stood for good in mq_fix1;
-a second walked all four process lists and re-asked 500-900 far actors every 10 s, flooding the queue).
-The delay leaves ordinary packages to their own retry and doubles (to 8 s) after each ask that was
-queued and failed, so a route that truly does not exist costs little.
-The game's speed and the queue's depth are untouched.
-
-Only a plain `PathingRequest` (vtable 0x18639e8, id 204359) is asked for again. A first build re-asked
-every request class, and in the Bruma battle a path worker crashed building a combat request that
-pointed into freed combat data (new game mq_fix3, access violation at SkyrimSE+0x848723, id 47061 +
-0xd3, under 90396 / 91414): the engine never re-submits a failed combat request, and neither may we.
-Every frozen quest NPC measured held the plain class.
-
-Measured, chargen_emperor_in_cell .. chargen_secret_wall from the checkpoint:
-
-| Build | cap | wall opened |
-|---|---|---|
-| before | forced to 1 | 0 of 3 that reached it (Renault frozen, procedure -1) |
-| retry | forced to 1 | 2 of 2 that reached it (the third run lost the "I've seen you" line) |
-| retry + line hold | default 50 | 9 of 9 |
-
-The runtime logs the first ask per actor: `paths: <FormID>'s refused route is asked for again`.
+The runtime used to hand a refused request the engine's "build the path" message again in paced games
+(`RetryRefusedPaths`). REMOVED 12-11 (USER): neither a player nor the engine does that, so it hid every pathing
+freeze in every test run.
 
 ### What was tried and removed
 
@@ -1779,8 +1756,8 @@ live). Two settings, both taken out again the same day:
   the frame after a cross-cell move is built before the new area's navmesh is in. Cost, frames
   uncapped: prison cell about 780 frames/s against 370-590, battlefield about 400 against 245.
 
-Neither is safe to ship to players for a fault they do not have at 1x. For one run, the harness's own
-`--ini "Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1000"` rules the cap in or out.
+Neither is safe to ship to players for a fault they do not have at 1x; the cap now lives in the harness's
+`FAST_INI` (above).
 
 ### The pathfinder deadlock (one of the "job-list hang" shapes)
 

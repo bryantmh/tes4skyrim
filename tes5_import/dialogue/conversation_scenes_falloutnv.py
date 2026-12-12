@@ -27,6 +27,7 @@ from ..packages.templates import HOLD_POSITION, TRAVEL
 from ..packages.types_falloutnv import FNV_DIALOGUE, dialogue_topic, trigger_place
 from script_convert.conversation_sequence import equality_gate
 from .arrest import info_records, shared_copy
+from .conversation_floor_falloutnv import FloorMarkers
 from .converter import SCENE_TOPIC, convert_DIAL
 from .force_greets import template_package
 from .scenes import FACE_TARGET, dialogue_action, pack_scene, package_action, player_near, released, target_near
@@ -105,6 +106,7 @@ class Conversation:
     seat: bool = False
     actor_target: bool = False
     trigger: tuple = None
+    floor: tuple = None
 
 
 #: Written PACK FormID -> its planned conversation.
@@ -170,15 +172,33 @@ def _follows(info: dict, prev: int) -> bool:
     return prev in links if links else True
 
 
-def _counter(info: dict):
-    """(quest, variable, value) of the line's `GetQuestVariable == n` test, else None."""
-    i = 0
+def _gates(info: dict) -> list:
+    """(quest, variable, value) of each of the line's `GetQuestVariable == n` tests, in order."""
+    out, i = [], 0
     while f'Condition[{i}].Raw' in info:
         gate = equality_gate(info[f'Condition[{i}].Raw'])
         if gate:
-            return gate
+            out.append(gate)
         i += 1
-    return None
+    return out
+
+
+def _counter_key(lines: list):
+    """(quest, variable) the lines count on: the first gated one whose value differs between lines, else the first.
+
+    See: docs/commentary/tes5_import_dialogue.md#counted-loops
+    """
+    values = {}
+    for line in lines:
+        for gate in _gates(line):
+            values.setdefault(gate[:2], set()).add(gate[2])
+    varying = [key for key, seen in values.items() if len(seen) > 1]
+    return (varying or list(values) or [None])[0]
+
+
+def _counter(info: dict, key):
+    """The line's (quest, variable, value) test on counter `key`, else None."""
+    return next((g for g in _gates(info) if g[:2] == key), None)
 
 
 def _on_count(lines: list, count, again: bool) -> tuple:
@@ -187,15 +207,14 @@ def _on_count(lines: list, count, again: bool) -> tuple:
     `count` is (quest, variable, value) or None. The first step of a counted
     topic starts at its lowest gated value.
     """
-    gates = [g for g in map(_counter, lines) if g]
-    if not gates:
+    key = _counter_key(lines)
+    if key is None:
         return count, lines
-    key = gates[0][:2]
     if count is None or count[:2] != key:
-        value = min(g[2] for g in gates if g[:2] == key)
+        value = min(g[2] for g in (_counter(i, key) for i in lines) if g)
     else:
         value = count[2] + (1 if again else 0)
-    picked = [i for i in lines if (_counter(i) or (key + (value,)))[:3] == key + (value,)]
+    picked = [i for i in lines if (_counter(i, key) or key + (value,))[2] == value]
     return key + (value,), picked
 
 
@@ -213,7 +232,7 @@ def _walk(index: dict, start: int, roles: tuple, counted: bool = False) -> list:
         lines = [i for i in index['lines'].get(topic, []) if _speaks(i, roles[role]) and _follows(i, prev)]
         if counted and any(topic in _links(i, 'Choice') for i in lines):
             count, lines = _on_count(lines, count, topic == prev)
-            lines = [i for i in lines if _counter(i)] if restart else lines
+            lines = [i for i in lines if _counter(i, count and count[:2])] if restart else lines
         lines = [i for i in lines if prev in _links(i, 'LinkFrom')] or lines
         if not lines:
             break
@@ -279,12 +298,14 @@ def plan_conversations(by_type: dict, writer, plan) -> dict:
                   CONVERSATION_CAST, CONVERSATION_COUNT, SCENE_VMAD, CONVERSATION_SPEAKER):
         table.clear()
     _PLAN[:] = [plan]
-    index, outcomes = _index(by_type), Counter()
+    index, outcomes, floors = _index(by_type), Counter(), FloorMarkers(by_type, writer)
     quests = {get_str(q, 'EditorID').lower(): get_formid(q, 'FormID') for q in by_type.get('QUST', [])}
     for rec in filter(_candidate, by_type.get('PACK', [])):
         conv = _plan_one(rec, index, plan, writer)
         outcomes[conv if isinstance(conv, str) else 'planned'] += 1
         if not isinstance(conv, str):
+            if not (conv.place or conv.actor_target):
+                conv.floor = floors.mint(conv.pack, conv.edid, conv.target, conv.reach)
             _record(get_formid(rec, 'FormID'), conv, quests)
             cast = tuple((plan.alias_of(conv.quest, ref), ref) for ref in (conv.speaker, conv.target))
             if all(alias is not None for alias, _ref in cast):
@@ -305,7 +326,8 @@ def _record(pack_fid: int, conv, quests: dict) -> None:
         if stages:
             CONVERSATION_DONE[pack_fid] = frozenset(stages)
     last = conv.steps[-1]
-    gate = last[4] and next(filter(None, map(_counter, last[2])), None)
+    key = _counter_key([line for step in conv.steps for line in step[2]])
+    gate = last[4] and next(filter(None, (_counter(line, key) for line in last[2])), None)
     if gate:
         CONVERSATION_COUNT[pack_fid] = gate[:2] + (gate[2] + 1,)
 
@@ -363,13 +385,14 @@ def _stand_package(writer, conv: Conversation) -> int:
     """Add the scene's speaker package and return its FormID: sit at or go to the package's place, else walk to the target.
 
     See: docs/commentary/tes5_import_dialogue.md#conversation-place
+    See: docs/commentary/tes5_import_dialogue.md#conversation-floor-marker
     """
     fid = writer.derive_formid('CONV_STAND_PACK', conv.pack)
     if conv.seat:
         inputs = sit_inputs(conv.place)
     else:
         inputs = Inputs(TRAVEL)
-        inputs.set('location', (0, conv.place, 0) if conv.place else (0, conv.target, conv.reach))
+        inputs.set('location', (0, conv.place, 0) if conv.place else (0, *(conv.floor or (conv.target, conv.reach))))
     writer.add_record('PACK', template_package(f'{conv.edid}Stand', fid, conv.quest, inputs,
                                                build_pkdt(0, SPEED_WALK, _ALL_INTERRUPTS)))
     return fid

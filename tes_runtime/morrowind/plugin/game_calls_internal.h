@@ -204,9 +204,6 @@ void* PlayerControls();
 // OnGround steps hold each still non-player controller, and the tick names
 // the nearby actors that are not Morrowind's. game_calls_still.cpp.
 void InstallStillCalls();
-// Hands the engine a path request it refused at its queue cap again; paced games only.
-void InstallPathCalls();
-void RetryRefusedPaths();
 // Bounds the wait of a spell-preload release for a load still in flight.
 void InstallPreloadCalls();
 void HoldStill(void* controller, bool isPlayer);

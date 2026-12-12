@@ -125,11 +125,11 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\script_ops_anim.cpp" "%MWP%\object_script.cpp" "%MWP%\npc_anim.cpp" "%MWP%\object_tick.cpp" ^
    "%MWP%\test_backend.cpp" "%RT%\legacy\script_tables.cpp" "%MWP%\persuasion.cpp" ^
    "%MWP%\conversation_persuasion.cpp" "%MWP%\conversation_modal.cpp" "%MWP%\conversation_travel.cpp" ^
-   "%MWP%\travel.cpp" "%MWP%\game_calls.cpp" "%MWP%\game_calls_move.cpp" "%MWP%\game_calls_ai.cpp" ^
-   "%MWP%\game_calls_query.cpp" "%MWP%\game_calls_spell.cpp" "%MWP%\game_calls_message.cpp" ^
+   "%MWP%\travel.cpp" "%RT%\legacy\game_calls.cpp" "%MWP%\game_calls_move.cpp" "%MWP%\game_calls_ai.cpp" ^
+   "%RT%\legacy\game_calls_query.cpp" "%MWP%\game_calls_spell.cpp" "%MWP%\game_calls_message.cpp" ^
    "%MWP%\game_calls_control.cpp" "%MWP%\game_calls_state.cpp" "%RT%\legacy\game_calls_crime.cpp" ^
    "%MWP%\game_calls_combat.cpp" "%MWP%\game_calls_teleport.cpp" "%MWP%\game_calls_flight.cpp" ^
-   "%MWP%\game_calls_jump.cpp" "%MWP%\game_calls_still.cpp" "%MWP%\game_calls_paths.cpp" ^
+   "%MWP%\game_calls_jump.cpp" "%MWP%\game_calls_still.cpp" ^
    "%MWP%\game_calls_preload.cpp" "%MWP%\game_calls_sanctuary.cpp" "%MWP%\game_calls_anim.cpp" ^
    "%MWP%\game_calls_owner.cpp" "%MWP%\game_calls_skills.cpp" ^
    "%MWP%\game_calls_werewolf.cpp" "%MWP%\game_calls_brawl.cpp" "%MWP%\game_calls_weather.cpp" ^

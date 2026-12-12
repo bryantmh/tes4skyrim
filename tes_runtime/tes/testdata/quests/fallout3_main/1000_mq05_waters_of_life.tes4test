@@ -195,10 +195,13 @@ end
 # force-greets: "Don't wander off. We're going to need you." (0001CDC2) -> "Where to now?" -> "You have a plan?"
 # (0001CDC9: 85), whose choices hold the conversation -> "Let's get moving. Follow me.". At 80 Li escorts the player there (MQ05Stage80LiEscortPlayerToTunnel, to MQ05TaftTunnelStartMark),
 # so the player follows her: through PPSideDoor01Ref2 into PPurity02, down TaftEntranceRef into TaftTunnel02. An
-# escort waits beyond each door for the player, who uses it after her.
+# escort waits beyond each door for the player, who uses it after her. Garza (GarzaRef 0001E764, not essential) flees
+# with her through PPurity02 (MQ05Stage80ScientistToTunnel) past the Enclave, and the player covers him: Garza's sit
+# in the tunnel (MQ05GarzaTriggerWallScript) happens only while he lives (fo3 full_e: killed in PPurity02, undefended).
 case mq05_taft_start
 bye if open
 until 600 GetStage MQ05 >= 80
+defend GarzaRef
 follow DoctorLiRef
 until 3600 DoctorLiRef.GetInCell PPurity02 == 1
 follow
@@ -226,9 +229,17 @@ end
 # x 9120, so the player is placed in the wall and stays (a second move ended the talk it started). Li stops everyone: "We can't
 # go any further." (0001D274) -> "Why would we stop now?" (the prompt of 0001E862, topic MQ05GarzaWhyStop) -> "What
 # can I do to help?" (0001D270: 90) -> "Maybe we should just leave him behind." (0001E0D4: 100, GarzaSit 30).
+#
+# First the wave room in TaftTunnel02: the player's entry into MQ05LDwaveTrigREF (0006B95E, MQ05ldEnclaveWaveSCRIPT)
+# starts a 45-second fight while Li hacks the door (MQ05LiHackingDoor, while MQ05LD.waveFlag < 9); the timer opens
+# the door, sets waveFlag 9 and resets Li's AI. The trick doors refuse the player during the fight. Skipping the room
+# left Li on her hacking package for good (fo3 full_g: GarzaSit 5, Li 787 away at the door).
 case mq05_garza
 bye if open
 until 600 GetStage MQ05 >= 85
+defend GarzaRef
+approach 0006B95E
+until 3600 MQ05LD.waveFlag >= 9
 player.moveto Taft02to03door
 wait 120
 activate Taft02to03door
@@ -252,6 +263,9 @@ end
 case mq05_citadel
 bye if open
 until 600 GetStage MQ05 >= 100
+# Li first tells Garza he stays ("I'm sorry, Garza. ...": MQ05.LiGarzaConv -1). Taken along before that, she walked
+# back to him after her Citadel arrival and MQ06's escort never began (fo3 full_h, mq06_citadel).
+until 3600 MQ05.LiGarzaConv == -1
 approach 0001B625
 run
 DoctorLiRef.moveto player

@@ -12,7 +12,7 @@ apply_patches()
 from pyffi.formats.nif import NifFormat
 
 from asset_convert.collision.cms_builder import build_cms_collision
-from asset_convert.collision.collision_anim import clip_moves_node, mesh_has_sequence
+from asset_convert.collision.collision_anim import clip_moves_node, mesh_has_sequence, moving_ancestor
 from asset_convert.collision.collision_falloutnv import fo3_layer, is_fallout_source
 from asset_convert.collision.collision_hulls import decompose_clutter_hull, list_shape_over
 from asset_convert.collision.collision_material import (
@@ -833,7 +833,7 @@ def _node_is_animated(node, actual_root):
                 _walk(c)
 
     _walk(root)
-    return _name_of(node) in names
+    return _name_of(node) in names or moving_ancestor(root, node)
 
 
 #: Oblivion OL_PROPS: dynamic clutter, the layer of breakaway planks and bricks.

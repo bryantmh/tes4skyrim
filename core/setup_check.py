@@ -26,6 +26,8 @@ from source_paths import find_game_path, load_config
 CK_URL = "https://store.steampowered.com/app/1946180/"
 
 SKSE_URL = "https://skse.silverlock.org/"
+#: SSE Engine Fixes, recommended: its memory patch lifts the 2 GB heap a large converted plugin fills.
+ENGINE_FIXES_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/17230"
 
 ADDRESS_LIBRARY_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/32444"
 

@@ -140,11 +140,26 @@ class Window:
 
     def click(self, label: str, nth: int = 0, exact: bool = True) -> bool:
         """Click a label; False when it is not on screen."""
-        pos = self.find(label, nth, exact)
+        pos = self.into_view(label, nth, exact)
         if pos is None:
             return False
         self.click_at(*pos)
         return True
+
+    def into_view(self, label: str, nth: int = 0, exact: bool = True):
+        """The label's client center, wheeling the page down while it is below the window's edge (a label there
+        is not listed at all); a label never found leaves the page where it was."""
+        rect = wintypes.RECT()
+        USER.GetClientRect(self.hwnd, ctypes.byref(rect))
+        pos, turned = self.find(label, nth, exact), 0
+        while (pos is None or pos[1] >= rect.bottom - 60) and turned < 4:
+            self.wheel(rect.right * 2 // 3, rect.bottom // 2, -3)
+            turned += 1
+            time.sleep(0.3)
+            pos = self.find(label, nth, exact)
+        if pos is None and turned:
+            self.wheel(rect.right * 2 // 3, rect.bottom // 2, 3 * turned)
+        return pos
 
     def wheel(self, x: int, y: int, notches: int) -> None:
         """Turn the wheel at client (x, y): positive scrolls up."""
@@ -623,7 +638,7 @@ STEPS = [
     ("setup preview icons morrowind", dropdown("Icons", "Morrowind"), ("!Drawing the menus",)),
     ("setup preview close", tap("Close"), ("!Menu preview",)),
     ("setup icons oblivion", tap("Oblivion", 0), ()),
-    ("setup icons morrowind", tap("Morrowind", 1), ()),
+    ("setup icons morrowind", tap("Morrowind", 0), ()),
     ("setup continue", tap("Continue"), ("PLUGIN", "STATUS")),
     ("choose open", tap("Choose"), ("PLUGIN", "FROM", "STATUS")),
     ("choose card oblivion", tap("Oblivion"), ("Steps and options",)),

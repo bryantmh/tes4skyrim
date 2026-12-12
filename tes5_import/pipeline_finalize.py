@@ -236,8 +236,7 @@ def _finalize_adoption(writer) -> None:
           f"{added} renamed copies")
 
 
-def run_finalize_phases(st, export_dir: str, phase_done,
-                        is_esm: bool, masters: list) -> tuple:
+def run_finalize_phases(st, export_dir: str, phase_done, is_esm: bool) -> tuple:
     """Phase 5 onward: dialogue, side files, and the write.
 
     Returns (converted, errors).  Terminal: nothing it binds
@@ -286,7 +285,7 @@ def run_finalize_phases(st, export_dir: str, phase_done,
     print(f"Wrote {st.output_path} ({file_size:,} bytes)")
 
     _write_seq_file(st.output_path, st.sge_quest_fids | _own_sge_quests(st.writer))
-    _write_plugin_ini(st.output_path, masters)
+    _drop_plugin_ini(st.output_path)
     stale = sweep_stale_sidecars(st.output_path)
     if stale:
         print(f"  Removed {stale} stale runtime sidecar file(s)")
@@ -392,33 +391,12 @@ def _write_seq_file(output_path: str, sge_quest_fids: set):
           f"{len(sorted_fids) * 4} bytes)")
 
 
-#: The game's own sEsmToLoadInMemoryList (SkyrimSE 1.6.1170 0x177dcd0); a plugin INI's list replaces it.
-VANILLA_IN_MEMORY = ('Skyrim.esm', 'Update.esm', 'Dawnguard.esm', 'HearthFires.esm', 'Dragonborn.esm')
-PLUGIN_EXTS = ('.esm', '.esp', '.esl')
-
-
-def converted_siblings(output_path: str) -> list:
-    """Plugin names of every `<root>/<plugin>/<plugin>` beside this plugin's folder, sorted."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(output_path)))
-    return sorted(name for name in os.listdir(root)
-                  if name.lower().endswith(PLUGIN_EXTS) and os.path.isfile(os.path.join(root, name, name)))
-
-
-def _write_plugin_ini(output_path: str, masters: list) -> None:
-    """Write `<plugin>.ini` beside the plugin: [Archive] sEsmToLoadInMemoryList names it, so the engine
-    loads it once instead of a whole copy per reading thread.
-
-    See: docs/commentary/tes5_import_pipeline.md#plugin-ini-in-memory
-    """
-    plugin = os.path.basename(output_path)
-    names = list(VANILLA_IN_MEMORY)
-    for name in list(masters) + converted_siblings(output_path) + [plugin]:
-        if name.lower() not in {n.lower() for n in names}:
-            names.append(name)
-    ini_path = os.path.join(os.path.dirname(output_path), os.path.splitext(plugin)[0] + '.ini')
-    with open(ini_path, 'w', encoding='utf-8', newline='\r\n') as f:
-        f.write('[Archive]\nsEsmToLoadInMemoryList=%s\n' % ', '.join(names))
-    print(f"  Wrote {ini_path} ({len(names)} plugins kept in memory)")
+def _drop_plugin_ini(output_path: str) -> None:
+    """Delete the `<plugin>.ini` an older build wrote beside the plugin; no build writes one now."""
+    ini_path = os.path.splitext(output_path)[0] + '.ini'
+    if os.path.isfile(ini_path):
+        os.remove(ini_path)
+        print(f"  Removed {ini_path} (DEPRECATED: plugins ship no INI)")
 
 
 def _write_lava_mesh(plugin_out_dir: str, by_type: dict) -> None:

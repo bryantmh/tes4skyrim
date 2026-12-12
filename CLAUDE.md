@@ -99,6 +99,10 @@ doesn't apply to you, STOP.
   Tamriel_Data and TR_Mainland user builds use hybrid mode (the default; never pass
   `--morrowind-source`), masters including Tribunal, Bloodmoon and their Hybrid
   .esp files. Test runs keep `morroblivion` mode.
+- 🛑 **A failed case is never resumed or rerun to "see if it repeats".** Fix the cause or harden the case so
+  it cannot fail that way again, prove it, then go on. A flake is a bug, never luck.
+- 🛑 **Never slow the test game: no `pace` step in any case, any value.** A failure only at test speed is a
+  conversion timing bug to find.
 - **Two failed attempts on one theory = the theory is wrong.** No variant without
   new evidence; find a different mechanism and say the old explanation was wrong.
 - **Gains in one place with regressions in another = the idea is wrong.** Drop it.

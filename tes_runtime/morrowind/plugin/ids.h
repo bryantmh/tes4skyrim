@@ -657,30 +657,6 @@ constexpr std::size_t kOffFrameClockMs = 0x20;
 // frame's delta to step * 0.001.
 constexpr std::size_t kOffFrameStep = 0x10;
 
-// See: docs/commentary/tes5_import_package.md#the-pathing-queue-cap
-// An actor's path arbiter: 37792 (0x692640) returns the address of the actor's
-// movement-controller pointer; the controller's vtable slot 3 looks an
-// interface up by the BSFixedString at 412236 ("IMovementQueryPathingState"),
-// which is the MovementPathManagerArbiter (vtable 245850) at its +0x20. The
-// arbiter keeps its state at +0x48 (0 failed, 1 build queued, 2 following,
-// 3 complete), its request at +0x50 and a BSSpinLock (68234 / 68240) at +0x68;
-// 90877 (0x11b8240) is its message handler, message 3 = submit the build.
-constexpr std::uint64_t kActorMovementController = 37792;
-constexpr std::uint64_t kPathingStateName = 412236;
-constexpr std::size_t kMovementInterfaceSlot = 3;
-constexpr std::uint64_t kPathArbiterVtable = 245850;
-constexpr std::size_t kOffArbiterPathingState = 0x20;
-constexpr std::size_t kOffArbiterState = 0x48;
-constexpr std::size_t kOffArbiterRequest = 0x50;
-constexpr std::size_t kOffArbiterLock = 0x68;
-constexpr std::uint32_t kArbiterFailed = 0;
-constexpr int kArbiterBuildPath = 3;
-constexpr std::uint64_t kPathArbiterMessage = 90877;
-// The vtable of the plain PathingRequest (0x18639e8); combat and other requests subclass it.
-constexpr std::uint64_t kPathingRequestVtable = 204359;
-constexpr std::uint64_t kSpinLockLock = 68234;
-constexpr std::uint64_t kSpinLockUnlock = 68240;
-
 // A spell's preload (1.6.1170): 11306 (0x14b860) releases a MagicItem's preload and, at its last holder,
 // cancels the queued load through 75637 (0xdfda30, IOManager cancel: manager, task, argument), which spins
 // while the task's state (+0xC) is 2, 3 or 4 = claimed, prepared or running on another thread, calling

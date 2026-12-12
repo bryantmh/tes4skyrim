@@ -2521,3 +2521,16 @@ Purity control), the Citadel's Liberty Prime voice, and Harold.
 - **Not covered:** a talker named only by a variable, and an actor argument
   that is not a placed reference, stay unpaired. NPC-to-talker conversations
   (CG02's Dialogue package) are [scenes](#fallout-conversation-scenes).
+
+### <a id="conversation-floor-marker"></a>A conversation with a placed object stands at a floor marker
+
+**Code:** `tes5_import/dialogue/conversation_floor_falloutnv.py` (`FloorMarkers.mint`), used by `_stand_package`.
+
+A conversation package whose target is a placed non-actor (an intercom on a wall) and that has no place of its own
+used to aim the scene's Stand package (Travel) at the target reference itself. When the speaker is off-screen as
+the package starts, Skyrim puts it straight on the package location: Sarah Lyons landed on the wall-mounted
+`MQ11IntercomRef` (z 8306, floor 8203), had no path from there and looped MovementBlocked with the scene in
+phase 0. The Stand package is now aimed at a minted persistent XMarker (`<package EDID>Floor`) on the point of the
+cell's authored navmesh nearest the target. Its radius keeps the authored reach: `sqrt(reach^2 - d^2)`, `d` the
+distance from the target to that point, so a point inside it is within `reach` of the target. No navmesh in the
+cell, or no XMarker base in the plugin: the old location stays.

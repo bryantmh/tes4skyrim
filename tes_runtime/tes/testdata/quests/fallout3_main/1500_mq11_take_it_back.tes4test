@@ -36,8 +36,7 @@ end
 # MQ11.LDSequenceStart), and his script runs only while he is loaded: the player trails him to the bailey marker
 # (MQ11VargasTravel, which sends him out), then goes out to Prime, where Vargas arrives loaded (fo3 m11_21: moved
 # out early, Vargas stayed in the bailey; m11_22: trailed past the bailey, the player stopped at the door and Vargas
-# reached Prime unloaded). Prime marches at pace 5: at full
-# test speed he caught on the river-bank boulders under Key Bridge (m11_16 .. m11_18; m11_19 passed at pace 5).
+# reached Prime unloaded).
 case mq11_prime
 bye if open
 until 600 GetStage MQ11 >= 25
@@ -49,7 +48,6 @@ follow
 player.moveto MQ11LDPrimeREF
 wait 120
 until 7200 MQ11.LDSequenceStart == 1
-pace 5
 follow MQ11LDPrimeREF 800
 until 20000 GetStage MQ11LD >= 20
 until 3000 GetStage MQ11LD >= 21
@@ -62,9 +60,15 @@ end
 
 # Inside Project Purity: Colonel Autumn waits in the rotunda (MQ11AutumnMarker): "You again." (0002FB06: 50). The
 # player picks the fight ("I'm going to enjoy killing you.": MQ11Combat 1, StartCombat), and `kill` stands in for it.
+# His two Tesla guards die in the same fight: Sarah's rotunda talk waits for MQ11.AutumnDead 3 (MQ01SarahLyonsSCRIPT).
 case mq11_autumn
 bye if open
 until 600 GetStage MQ11 >= 40
+# The player goes in through Purity's entrance: its trigger (MQ11ForceSaveTrigger, REFR 00071EF8) brings Sarah to the
+# player, and her follow inside (MQ11SarahFollowPlayerEndgame) waits on that trigger's DoOnce.
+approach 00071EF8
+until 1200 MQ01SarahRef.GetInCell PPurity02 == 1
+wait 60
 approach ColonelAutumnRef
 hear 3600 ColonelAutumnRef You again
 ask I'm going to enjoy killing you.
@@ -72,29 +76,37 @@ until 600 GetStage MQ11 >= 50
 bye if open
 run
 when ColonelAutumnRef.GetDead == 0: ColonelAutumnRef.kill player
-until 600 ColonelAutumnRef.GetDead == 1
+when MQ11TeslaGoon1Ref.GetDead == 0: MQ11TeslaGoon1Ref.kill player
+when MQ11TeslaGoon2Ref.GetDead == 0: MQ11TeslaGoon2Ref.kill player
+until 600 MQ11.AutumnDead >= 3
 end
 
 # The end: in the control room Sarah turns to the player once Li's intercom warning is through ("Well, so much for
 # celebrating.", 000381B6, MQ11.IntercomConv >= 5) -> "I'll do it. I'll start the purifier." (60). The player keys
 # 2-1-6 (PPurityKeypad02Ref 000A6B2F, 01Ref 000A6B2E, 06Ref 000A6ADD) and presses Enter (PPurityKeypadEnterRef
-# 000A6ADE, MQ11PPurityControlPanelScript); its 38-second timer sets 200 (EndingBinks).
+# 000A6ADE, MQ11PPurityControlPanelScript) before MQ11.EndTimer runs out: 180 from the end of Sarah's line, counted
+# down by both panels carrying the script (PPurityKeypadEnterRef, PPControlPanelRef), so about 90 seconds. The
+# code entered stops the timer (EndTimerInit stays 1). The panel's 38-second timer then sets
+# EndingBinks.EndDeath 1 (the player dies a hero) and starts EndingBinks, whose movies end in ExitGame: FO3 never
+# sets MQ11 200 (both SetStage lines are commented out).
 case mq11_purifier
 bye if open
 until 600 GetStage MQ11 >= 50
-approach MQ01SarahRef
+follow MQ01SarahRef
 hear 7200 MQ01SarahRef so much for celebrating
+follow
 ask I'll do it. I'll start the purifier.
 until 600 GetStage MQ11 >= 60
 bye if open
 approach 000A6ADE
-wait 60
+wait 4
 activate 000A6B2F
-wait 30
+wait 4
 activate 000A6B2E
-wait 30
+wait 4
 activate 000A6ADD
-wait 30
+wait 4
 activate 000A6ADE
-until 3600 GetStage MQ11 >= 200
+expect MQ11.EndTimerInit == 1
+until 3600 EndingBinks.EndDeath == 1
 end

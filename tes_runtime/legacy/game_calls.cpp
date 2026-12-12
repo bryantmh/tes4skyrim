@@ -1487,7 +1487,6 @@ void InstallGameCalls() {
     InstallTeleportCalls();
     InstallFlightCalls(hooks);
     InstallStillCalls();
-    InstallPathCalls();
     InstallPreloadCalls();
     InstallAttributeCalls(hooks);
     InstallBrawlCalls(hooks);

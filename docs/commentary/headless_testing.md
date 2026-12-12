@@ -497,7 +497,24 @@ frame advances the game a fixed 1/N s however long it took to draw. The
 instance draws about 60 frames a second, so the speed is about 60/N, measured
 2026-10-24 in QASmoke: N=15 4.19×, N=6 11.18×, N=3 24.5×. The cost did not
 change with it: about 1.3 cores of 32 and 2 GB at 1× and at 10×. `--fast`
-uses N=6.
+sets N=60 with vsync and the frame lock off (`FAST_INI`): uncapped frames of
+1/60 s each, 27× in QASmoke. The runtime's pace governor
+(`game_calls_query.cpp` `PaceFrames`) then steers that fixed step toward 25×
+real time.
+
+**Long steps change movement (OPEN).** An actor's character controller
+integrates once per frame with the whole frame delta (Havok substeps, `fMaxTime`
+and `uMaxNumPhysicsStepsPerUpdate` changed nothing,
+mwscript_full_runs_archive_1.md), so the governor's steps (up to 100 ms) walk
+and climb differently from play. The governor ran FO3's Project Purity at 85 ms
+frames, and Sarah Lyons stood frozen on `PPLabStairs01` at its top (fo3 p5, s1,
+s2, p11) or beside its foot off her route (fo3 p8, p10), path still
+"following". Capping the step at 33.3 ms got her up the flight but not over its
+top, and cost the speed (8.5-10x at Purity): rejected (USER 12-11). Raising the
+controller's own sub-steps (bhkCharacterController::Update, 78275: N = 1 +
+trunc(20 x delta) capped at 2, patched to rate 50 / cap 6, about 16 ms pieces)
+changed nothing at 80 ms steps (fo3 p12), so the per-frame difference is not in
+that integrate. Not yet known what it is.
 
 The runtime's own tick follows game time, not the wall clock. It still wakes
 30 times a real second, but each wake runs ONE tick covering the game time
@@ -524,6 +541,26 @@ all of it, and handed out 0x7fffff90 bytes. The process itself had 6.8 GB commit
 The instances run without SSE Engine Fixes, whose memory patch replaces this allocator (the user's game has it:
 the tbbmalloc owner in [asset_convert_nif.md](asset_convert_nif.md#bhkpackednitristripsshape-reaching-output-2-gb)).
 `python -m tools.live.heap_watch --instance N` prints the heap's use during a run.
+
+Measured 12-11 on an INI-free instance at a Wasteland load (`temp/esm_copies/scan.py`): `Fallout3.esm` (306 MiB)
+sits in memory as 7 whole-file copies, the five Bethesda masters of `sEsmToLoadInMemoryList`'s default as 1 each, a
+1.4 MiB cell-less mod as one partial buffer. It is engine behavior, not ours: Beyond Skyrim Bruma's
+`BSHeartland.esm` (46 MiB), alone with the vanilla masters, sat as 4 whole-file copies (Engine Fixes active); a
+mod that small never fills the heap. Six 306 MiB copies fit in the 2 GB heap and leave 212 MiB for everything
+else. An INI that put the plugin on the in-memory list hid the hang and was removed (USER 12-11: not a fix). Never put
+INI settings on an instance to get a run through.
+
+### <a id="engine-fixes"></a>The instances run SSE Engine Fixes
+
+**Code:** `tools/live/engine_fixes.py` (`fetch`, `install`), called by `test_instance.build`.
+
+Every `build` links SSE Engine Fixes 7.0.20 and its preloader (`d3dx9_42.dll` in the game root, an
+`EngineFixes_preload.txt` marker beside the DLL) from `C:\Other Games\Skyrim Test\_enginefixes`. Its memory patch
+replaces the 2 GB default heap, so the load no longer deadlocks: same load, still 7 copies of `Fallout3.esm`, 4,954 MB
+process memory, no hang. It does not stop the copying. A machine without the folder gets the one-time command from
+`build`: `python -m tools.live.engine_fixes fetch "<folder>"` (downloads the release from the author's GitHub and
+builds his open-source preloader; needs gh, git, 7-Zip, MSBuild). Without the preloader the DLL logs "plugin did not
+preload" and patches nothing.
 
 ## <a id="quest-runs"></a>Quest runs
 

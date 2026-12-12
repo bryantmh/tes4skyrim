@@ -610,7 +610,6 @@ void PaceFrames(float gameSeconds, float realSeconds, float tickSeconds) {
     float& step = *reinterpret_cast<float*>(g_frameTimer + ids::kOffFrameStep);
     if (step <= 0.0f) return;
     KeepDialogueIdleRealTime();
-    RetryRefusedPaths();
     if (PaceHeldForLine(step)) return;
     g_paceGame += gameSeconds;
     g_paceReal += realSeconds;

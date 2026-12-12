@@ -130,8 +130,6 @@ constexpr IdRva kBuild1597[] = {
     {56803, 0x9b7160},  // kWeatherCurrent
     {56807, 0x9b71e0},  // kWeatherReleaseOverride
     {68221, 0xc06570},  // kFixedStringHash
-    {68234, 0xc07350},  // kSpinLockLock
-    {68240, 0xc075a0},  // kSpinLockUnlock
     {68552, 0xc11f30},  // kControlMapAllowTextInput
     {69161, 0xc28bf0},  // kBSFixedStringCtor
     {69161, 0xc28bf0},  // kFixedStringCtor
@@ -275,8 +273,6 @@ constexpr IdRva kBuildVR[] = {
     {56803, 0x9f1c90},  // kWeatherCurrent
     {56807, 0x9f1d10},  // kWeatherReleaseOverride
     {68221, 0xc413f0},  // kFixedStringHash
-    {68234, 0xc421d0},  // kSpinLockLock
-    {68240, 0xc42420},  // kSpinLockUnlock
     {68552, 0xc4e8d0},  // kControlMapAllowTextInput
     {69161, 0xc6db20},  // kBSFixedStringCtor
     {69161, 0xc6db20},  // kFixedStringCtor

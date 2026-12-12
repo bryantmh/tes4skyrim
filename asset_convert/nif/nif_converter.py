@@ -155,7 +155,7 @@ from asset_convert.collision.collision import (collision_owner,
                                                hoist_collision,
                                                mesh_has_held_body,
                                                remove_empty_collision_nodes)
-from asset_convert.collision.collision_anim import node_transform_is_animated
+from asset_convert.collision.collision_anim import node_moves_with_clip
 from asset_convert.collision.collision_falloutnv import (
     is_fallout_source, latch_source, merge_static_parts)
 from asset_convert.collision.collision_constraints import (enforce_ragdoll_tree,
@@ -748,7 +748,7 @@ def _hoist_root_collision(data, root, wrapped, has_constraints, creature):
     if not hasattr(root, 'collision_object') or root.collision_object is not None:
         return
     owner = collision_owner(root)
-    if owner is not None and node_transform_is_animated(data, owner):
+    if owner is not None and node_moves_with_clip(data, root, owner):
         return
     if (is_fallout_source() and merge_static_parts(root)) or hoist_collision(root):
         remove_empty_collision_nodes(root)

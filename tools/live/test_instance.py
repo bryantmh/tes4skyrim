@@ -42,7 +42,7 @@ from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from source_paths import find_game_path
 from tools.disasm import address_lib
-from tools.live import (crash_capture, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
+from tools.live import (crash_capture, engine_fixes, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
                         silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
 from PIL import Image
@@ -87,6 +87,8 @@ SKSE_DLL = 'skse64_1_6_1170.dll'
 #: The SKSE release archive, extracted here: its Data\Scripts are the .pex its Papyrus functions need.
 SKSE_RELEASE = os.path.join(INSTANCE, '_skse')
 ADDRESS_LIBRARY = os.path.join('SKSE', 'Plugins', 'versionlib-1-6-1170-0.bin')
+#: SSE Engine Fixes and its preloader, fetched once for every instance (`tools.live.engine_fixes fetch`).
+ENGINE_FIXES = os.path.join(FIRST_INSTANCE, '_enginefixes')
 
 #: The log LegacyRuntime writes under the profile's SKSE folder; both case tools read it.
 RUNTIME_LOG = RUNTIME_NAME + '.log'
@@ -505,6 +507,7 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
     link(os.path.join(root, 'Data', ADDRESS_LIBRARY), os.path.join(data, ADDRESS_LIBRARY))
     copy_runtime_file(BRIDGE_DLL, os.path.join(data, 'SKSE', 'Plugins', 'TESGameBridge.dll'))
     link_extra_skse(data, skse_plugins)
+    engine_fixes.install(ENGINE_FIXES, INSTANCE, data, link)
     link_skse_scripts(data)
     if os.path.exists(os.path.join(INSTANCE, 'steam_appid.txt')):
         os.remove(os.path.join(INSTANCE, 'steam_appid.txt'))
@@ -843,9 +846,9 @@ def speed(cell: str, settle: float, commands: list, seconds: float) -> None:
             name, values[len(values) // 2], 1 / max(values[len(values) // 2], 1e-6), values[0], values[-1]))
 
 
-#: Settings `--fast` adds: uncapped frames of a fixed game step, which the runtime then steers to ~25x real time.
+#: Settings `--fast` adds: frames of a fixed game step steered to ~25x real time; the path queue cap x 25 (default 50).
 FAST_INI = ['Skyrim.ini:General:iFPSClamp=60', 'Skyrim.ini:Display:iVSyncPresentInterval=0',
-            'Skyrim.ini:Display:bLockFramerate=0']
+            'Skyrim.ini:Display:bLockFramerate=0', 'Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1250']
 #: Settings `questtest` adds: the Papyrus log, and subtitles, without which no spoken line is recorded.
 PAPYRUS_INI = ['Skyrim.ini:Papyrus:bEnableLogging=1', 'SkyrimPrefs.ini:Interface:bGeneralSubtitles=1',
                'SkyrimPrefs.ini:Interface:bDialogueSubtitles=1']

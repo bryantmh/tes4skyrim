@@ -1441,8 +1441,7 @@ def import_plugin(export_dir: str, output_path: str, masters: list = None,
     _prescan_music_records(by_type, writer, export_dir,
                            plugin_out_dir, output_path)
     run_record_phases(st, export_dir, _phase_done, skip_types)
-    return run_finalize_phases(st, export_dir, _phase_done, is_esm,
-                               masters)
+    return run_finalize_phases(st, export_dir, _phase_done, is_esm)
 
 
 def main():

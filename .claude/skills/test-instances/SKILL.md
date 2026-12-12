@@ -74,8 +74,8 @@ python -m tools.live.test_instance --instance 2 questtest --cases <folder> --new
 python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --instance 2 --token T --out temp/<task>/rc [--tool questtest]
 ```
 
-- `--fast` = iFPSClamp 6 + god mode. Never slow a run globally; a case may lower
-  its own speed with `pace <speed>`.
+- `--fast` = iFPSClamp 6 + god mode. 🛑 Never slow the game: no `pace` step in
+  any case (USER 12-11). A failure only at test speed is a conversion timing bug to find.
 - `--checkpoints` saves `mwtest_<case>` after each pass; `--from X` loads the save
   of the case before X; `--from X --to X` runs only X. `repeat_case` never writes
   checkpoints: refresh a stale one with `mwtest --checkpoints --from X --to X`.

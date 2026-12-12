@@ -175,8 +175,6 @@ kSequenceDeactivate
 kControllerManagerVtable
 kGetSpeaker
 kMagicItemReleasePreload
-kSpinLockLock
-kSpinLockUnlock
 kWorldLockRead
 kWorldUnlockRead
 kBipedSkipEntry
