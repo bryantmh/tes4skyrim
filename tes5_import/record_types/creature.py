@@ -528,8 +528,7 @@ def convert_CREA(rec: dict, writer=None) -> bytes:
     subs += pack_obnd(-12, -12, 0, 12, 12, 60)
     subs += pack_subrecord('ACBS', crea_acbs(rec))
 
-    crea_vendor_fids = get_vendor_faction_fids_for_actor(
-        get_formid(rec, 'FormID'), get_int(rec, 'AIDT.Services'))
+    crea_vendor_fids = get_vendor_faction_fids_for_actor(get_formid(rec, 'FormID'))
     subs += _crea_snams(rec, crea_vendor_fids)
     crea_vendor_fid = crea_vendor_fids[0] if crea_vendor_fids else 0
 

@@ -55,6 +55,7 @@ from .record_types.navm_falloutnv import join_authored_navmeshes
 from .record_types.world_falloutnv import is_fallout_source
 from .record_types.sound import convert_SOUN, note_attack_loops
 from .record_types.npc_markers_morrowind import flush_npc_markers
+from .record_types.vendor_chests import flush_vendor_chests
 from .record_types.thrown_morrowind import write_thrown_sidecar
 from .base.owned_records import (
     WELL_KNOWN_PROPERTIES,
@@ -458,6 +459,7 @@ def run_record_phases(st, export_dir: str, phase_done,
     _phases23_records(st, export_dir, phase_done, skip_types)
     _phase4a_navmesh(st, export_dir, phase_done, skip_types)
     flush_npc_markers(st.by_type)
+    flush_vendor_chests(st.by_type)
 
     land_cache = _precompute_land(st.by_type, export_dir)
     if st.ctx:

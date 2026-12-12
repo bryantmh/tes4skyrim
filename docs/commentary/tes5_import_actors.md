@@ -550,11 +550,13 @@ the item converters emit (`VENDOR_KYWD` in `record_types/common.py`).
 Training (bit 14), Recharge (bit 16) and Repair (bit 17) have no vendor keyword
 equivalent — Training is handled by CLAS, the others are TES4-only.
 
-`_vendor_faction_cache` maps a service bitmask to a shared vendor FACT, used
-for merchants with no dedicated merchant chest — they trade from their carried
-inventory only. `_merchant_faction_by_npc` holds the per-merchant factions,
-which carry a VENC (Merchant Container) pointing at the actor's own converted
-Oblivion merchant chest so the barter menu stocks its full merchandise.
+Every merchant gets its own vendor FACT, `TES4Merchant_<id>`
+(`_merchant_faction_by_npc`); merchants with the same services share only the
+keyword FLST. Its VENC (Merchant Container) is the actor's own converted
+Oblivion merchant chest when it links one, else a minted chest
+([vendor-chest](#vendor-chest)). Until 2026-12-12 chestless merchants shared
+one faction per service bitmask, which a shared chest would have turned into
+one shared stock across the map.
 
 ### <a id="vendor-faction-needs-plvd"></a>A vendor faction without PLVD is never selected
 
@@ -570,12 +572,38 @@ actor's carried inventory and gold, so its VENC chest is never read.
 So every vendor faction copies vanilla's anywhere-vendors (ServicesDBBabette,
 the caravans, the hunters — 26 factions use PLVD type 12 Near Self): VENV open
 0-24h, PLVD Near Self. Oblivion merchants barter wherever you talk to them. A
-chest-backed merchant joins ONLY its VENC faction: the selector takes the first
-match, and the chest-less shared faction used to sit ahead of it.
+merchant joins ONLY its own vendor faction: the selector takes the first match.
 
 The barter menu copies the merchant's own inventory (`0x1bcd40` → `0x237860`)
 and counts form `0xF` in it (`0x234350`), and adds the VENC chest's only when a
-vendor faction resolved. Carried gold is therefore vendor gold either way.
+vendor faction resolved. So carried gold is SHOWN as vendor gold either way,
+but it is not traded: BarterMenu's `ItemSelect` callback (1.6.1170
+`0x8eb740`) takes the merchant side from the resolved faction's VENC
+(`[actor+0x168]` → faction `+0xD0`). With a faction but no VENC that is null:
+a sale pays the player nothing and the sold item vanishes, and a purchase's
+gold goes nowhere. Measured 2026-12-12 on Morrowind.esm (GitHub #130): Arrille
+(In Cell faction, no VENC) bought an iron dagger; player gold stayed 140,
+Arrille's 800, and neither held the dagger. 144 of Skyrim.esm's 149 vendor
+factions carry a VENC. Of the five without, Update.esm gives the hunters'
+(`WEServicesHunterFaction`) one: an empty respawning `WEMerchantHunterChest`
+placed persistent in the `WEMerchantChests` cell, shared by every hunter.
+Selling a wolf pelt to a spawned `EncHunterNordF` then paid the player 3 out
+of the hunter's own carried gold (10 to 7), and the pelt went into that chest.
+So the chest only has to exist; gold stays on the merchant.
+
+### <a id="vendor-chest"></a>Every vendor faction we write has a chest
+
+**Code:** `record_types/vendor_chests.py`
+
+As Update.esm does for the hunters, each merchant's faction with no authored
+chest gets one: a persistent placed `TES4MerchantChest` (empty, Chest01,
+Respawns), 2000 units under the merchant's first own placement. The reference
+is keyed on the faction's EditorID and held back until the navmesh pass is
+done, like the NPC markers. One chest per merchant, so what is sold to one is
+never on offer at another (Update.esm's hunters share theirs). A merchant not
+placed in this plugin gets none. Measured on Morrowind.esm after the fix:
+Arrille paid 3 for a dagger (player 140 to 143, Arrille 800 to 797) and it
+went into his chest; buying it back moved 10 gold from the player into it.
 
 ### <a id="morrowind-merchant-stock"></a>A Morrowind merchant sells what it owns nearby
 
@@ -614,9 +642,8 @@ that built none lost every merchant's gold: 20/20 Tribunal, 11/11 Bloodmoon and
 none. `create_service_records` now runs for every plugin. A support root
 (`is_support_root()`: a root master, or the Morroblivion patch) creates all its
 records as before, so its FormIDs do not move. A dependent adopts each keyword
-FLST, shared vendor FACT, the merchant marker and the trainer FACT by EditorID
-from its masters and creates only what they lack — its masters' shared factions
-cover 7-12 of TR's 77 service combos — plus its own per-merchant VENC factions.
+FLST, the merchant marker and the trainer FACT by EditorID from its masters and
+creates only what they lack, plus a vendor faction for each of its merchants.
 Trainer classes are also looked up in the masters' export.
 
 ### <a id="barter-gate-ctda-limit"></a>The merchant marker faction: a CTDA ceiling

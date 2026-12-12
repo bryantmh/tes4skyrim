@@ -370,8 +370,7 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
     subs += pack_subrecord('ACBS', npc_acbs(rec))
 
     trainer_clas_fid = get_trainer_class_fid(get_formid(rec, 'FormID'))
-    vendor_fids = get_vendor_faction_fids_for_actor(
-        get_formid(rec, 'FormID'), get_int(rec, 'AIDT.Services'))
+    vendor_fids = get_vendor_faction_fids_for_actor(get_formid(rec, 'FormID'))
     subs += _npc_snams(rec, vendor_fids, trainer_clas_fid)
     vendor_fid = vendor_fids[0] if vendor_fids else 0
 

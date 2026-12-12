@@ -838,7 +838,7 @@ def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
 
 
 def _prescan_vendor_trainer(by_type: dict, ctx, writer, export_dir: str,
-                            plugin: str, _step_done):
+                            plugin: str, own_index: int, _step_done):
     """Create the vendor factions, the trainer faction + CLAS clones, and the spell tomes.
 
     The TES3 chain's tables are read only when this plugin has actors: they
@@ -848,7 +848,7 @@ def _prescan_vendor_trainer(by_type: dict, ctx, writer, export_dir: str,
     has_actors = by_type.get('NPC_') or by_type.get('CREA')
     tes3_tables = chain_tables(export_dir, plugin) if has_actors else None
     load_tes3_tables(tes3_tables)
-    create_service_records(by_type, writer, ctx, export_dir, tes3_tables)
+    create_service_records(by_type, writer, ctx, export_dir, tes3_tables, own_index)
     create_spell_tomes(by_type, writer, ctx, export_dir, tes3_tables)
     _step_done('vendor/trainer records')
 
@@ -1376,7 +1376,7 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     _prescan_magic_effects(by_type, ctx, writer, st.xref, st.fid_to_edid,
                            _scpt_master_export, _step_done, export_dir)
     _prescan_vendor_trainer(by_type, ctx, writer, export_dir,
-                            os.path.basename(st.output_path), _step_done)
+                            os.path.basename(st.output_path), st.num_tes4_masters, _step_done)
     _prescan_mesh_caches(export_dir, st.plugin_out_dir, _step_done)
     create_recipes(writer, by_type, getattr(ctx, 'master_export', None))
     _prescan_furniture_and_actors(by_type, ctx, writer, export_dir, _step_done, os.path.dirname(st.plugin_out_dir))

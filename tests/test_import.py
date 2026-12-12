@@ -2079,8 +2079,8 @@ class TestServiceConversion:
 
         marker = get_merchant_faction_fid()
         assert marker != 0
-        for fid, svc in ((0x00000501, 132227), (0x00000502, 9216)):
-            assert marker in get_vendor_faction_fids_for_actor(fid, svc)
+        for fid in (0x00000501, 0x00000502):
+            assert marker in get_vendor_faction_fids_for_actor(fid)
 
     def test_marker_faction_is_not_a_vendor_faction(self):
         """The marker is a membership tag only. Giving it the Vendor flag would
@@ -2124,7 +2124,7 @@ class TestServiceConversion:
     def test_chest_merchant_joins_only_its_near_self_chest_faction(self):
         """The engine takes the first vendor faction whose PLVD resolves, and
         skips one with no PLVD, so every vendor faction carries PLVD Near Self
-        and a chest merchant must not also sit in the chest-less shared one."""
+        and a chest merchant joins only its own, whose VENC is its chest."""
         from tes5_import.record_types.actor_common import (create_vendor_factions, get_merchant_faction_fid, get_vendor_faction_fids_for_actor)
         writer = PluginWriter(masters=['Skyrim.esm'])
         npc = self._merchant_npc(fid='00000501', services='3')
@@ -2132,7 +2132,7 @@ class TestServiceConversion:
                 'XMRC.MerchantContainer': '00000800'}
         create_vendor_factions({'NPC_': [npc], 'ACHR': [achr]}, writer)
 
-        fids = get_vendor_faction_fids_for_actor(0x00000501, 3)
+        fids = get_vendor_faction_fids_for_actor(0x00000501)
         assert len(fids) == 2 and fids[1] == get_merchant_faction_fid()
         fact = next(f for f in writer._top_groups['FACT']
                     if struct.unpack_from('<I', f, 12)[0] == fids[0])
@@ -2141,13 +2141,35 @@ class TestServiceConversion:
         assert struct.unpack('<iIi', subs['PLVD'][0]) == (12, 0, 0)
         assert struct.unpack_from('<HH', subs['VENV'][0]) == (0, 24)
 
-    def test_dependent_adopts_master_vendor_factions(self):
-        """A dependent reuses the service factions, keyword lists and marker its
-        master defines, and creates only the service combos the master lacks."""
+    def test_merchants_never_share_a_chest(self):
+        """GitHub #130: a vendor faction with no VENC pays nothing for a sale.
+        Two placed merchants with the same services each get their own faction
+        and minted chest, so stock sold to one never appears at the other."""
+        from tes5_import.record_types.actor_common import (create_vendor_factions, get_vendor_faction_fids_for_actor)
+        from tes5_import.record_types.vendor_chests import flush_vendor_chests
+        writer = PluginWriter(masters=['Skyrim.esm'])
+        npcs = [self._merchant_npc(fid=f'0000050{i}', services='3') for i in (1, 2)]
+        achrs = [{'Signature': 'ACHR', 'FormID': f'0000070{i}', 'NAME': f'0000050{i}',
+                  'ParentCELL': '00000900', 'PosZ': '100'} for i in (1, 2)]
+        by_type = {'NPC_': npcs, 'ACHR': achrs}
+        create_vendor_factions(by_type, writer, None, {}, 0)
+
+        factions = [get_vendor_faction_fids_for_actor(0x00000500 + i)[0] for i in (1, 2)]
+        vencs = [struct.unpack('<I', self._subrecords(next(
+            f for f in writer._top_groups['FACT'] if struct.unpack_from('<I', f, 12)[0] == fid))['VENC'][0])[0]
+            for fid in factions]
+        assert len(set(factions)) == 2 and len(set(vencs)) == 2
+        assert flush_vendor_chests(by_type) == 2
+        assert {int(r['FormID'], 16) & 0xFFFFFF for r in by_type['REFR']} == {v & 0xFFFFFF for v in vencs}
+        assert all(int(r['RecordFlags']) & 0x400 for r in by_type['REFR'])
+
+    def test_dependent_adopts_master_vendor_lists(self):
+        """A dependent reuses the keyword lists and marker its master defines,
+        creates only the lists the master lacks, and writes each merchant's own
+        vendor faction."""
         from types import SimpleNamespace
         from tes5_import.record_types.actor_common import (create_vendor_factions, get_merchant_faction_fid, get_vendor_faction_fids_for_actor)
-        recs = {(b'FACT', 'TES4VendorFaction_000003'): 0x01000A01,
-                (b'FLST', 'TES4VendorList_000003'): 0x01000A02,
+        recs = {(b'FLST', 'TES4VendorList_000003'): 0x01000A02,
                 (b'FACT', 'TES4MerchantFaction'): 0x01000A03}
         master = SimpleNamespace(
             find_by_edid=lambda sig, edid: recs.get((sig, edid), 0))
@@ -2158,11 +2180,13 @@ class TestServiceConversion:
         create_vendor_factions({'NPC_': [a, b]}, writer, master)
 
         assert get_merchant_faction_fid() == 0x01000A03
-        assert get_vendor_faction_fids_for_actor(0x02000501, 3)[0] == 0x01000A01
-        created = get_vendor_faction_fids_for_actor(0x02000502, 4)[0]
+        own = {get_vendor_faction_fids_for_actor(fid)[0] for fid in (0x02000501, 0x02000502)}
         written = {struct.unpack_from('<I', f, 12)[0]
                    for f in writer._top_groups['FACT']}
-        assert written == {created}
+        assert written == own and len(own) == 2
+        a_fact = next(f for f in writer._top_groups['FACT']
+                      if struct.unpack_from('<I', f, 12)[0] == get_vendor_faction_fids_for_actor(0x02000501)[0])
+        assert struct.unpack('<I', self._subrecords(a_fact)['VEND'][0])[0] == 0x01000A02
 
     def test_morrowind_merchant_owned_stock_joins_in_cell_faction(self, tmp_path):
         """A TES3 merchant sells the containers and loose items it owns: they
@@ -2189,7 +2213,7 @@ class TestServiceConversion:
         create_vendor_factions(by_type, writer, None,
                                owned_stock(by_type, {}, str(tmp_path)))
 
-        fact_fid = get_vendor_faction_fids_for_actor(0x00000501, 3)[0]
+        fact_fid = get_vendor_faction_fids_for_actor(0x00000501)[0]
         assert [stock_owner(0x00000B00 + i) for i in range(1, 6)] == [
             fact_fid, 0, fact_fid, 0, 0]
         fact = next(f for f in writer._top_groups['FACT']
