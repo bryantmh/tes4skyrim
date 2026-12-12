@@ -225,10 +225,21 @@ once more for the next frame. The root `1HM_Behavior` enters the gun
 attack state on that event as on `crossbowAttackStart` (hand type 13),
 and the fire machine's FireA/FireB take it to Reload at priority 5; the
 second send is what the freshly entered machine sees. The magazine count
-is the DLL's, per actor (`g_shots`): written into `iGunShots` on every
+is the DLL's, per actor (`g_magazines`): written into `iGunShots` on every
 graph of the actor (first and third person) on each shot, on the draw, and
 reset on `TES4GunReloadEnd`
 (docs/commentary/asset_convert_falloutnv.md#fire-transitions-are-instant).
+
+<a id="magazine"></a>**One magazine per actor, belonging to one gun.** New Vegas keeps a
+single loaded count per actor, the process's ammo entry, and `ReloadWeapon` (actor
+0x008a8420, player 0x0095d850) is the only writer: it sets the count to the carried
+rounds capped by the weapon's own `GetClipRounds`. So the count always fits the gun
+in hand, and a gun put in hand comes loaded. The DLL's count records the gun it was
+spent from; a different gun in hand reads as zero shots spent. Before this, the count
+was per actor alone: shots spent from a larger magazine carried over to a smaller
+one, the HUD showed a negative loaded count, and the graph's
+`iGunShots >= iGunClipSize` reload condition sent the new gun to Reload after its
+first shot.
 
 ## <a id="shot-event-name"></a>The shot trigger must be an engine event name
 
@@ -409,7 +420,8 @@ FalloutRuntime (`hud.cpp`):
 - plays the clip out (`PlayReverse`) when the gun leaves the hand.
 
 Loaded is `ClipSize - shots since the last reload` (the shot hook counts,
-`TES4GunReloadEnd` resets), capped by the carried count; carried is
+`TES4GunReloadEnd` resets, a different gun in hand starts full:
+[magazine](#magazine)), capped by the carried count; carried is
 `GetItemCount` of the equipped ammo (the thrown weapon itself for a grenade).
 
 An earlier version guessed `ArrowInfoInstance.ArrowCountTextInstance.text`, a

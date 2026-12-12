@@ -124,8 +124,20 @@ void**         g_player = nullptr;
 std::unique_ptr<FixedString> g_shotTag, g_drawTag, g_equipTag, g_soundPlay, g_reloadEvent,
     g_fireEvent, g_releaseEvent, g_drawCancelEvent, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
     g_projectileNode, g_partProjectileNode, g_weaponNode, g_attachTag, g_loadedRoundNode;
-// Shots since each actor's last reload: the graph's iGunShots, the HUD magazine.
-std::unordered_map<void*, int> g_shots;
+// An actor's one magazine (New Vegas's process ammo entry): the gun it was loaded for and the
+// shots since that gun's last reload, the graph's iGunShots and the HUD magazine.
+// See: docs/commentary/tes_runtime_guns.md#magazine
+struct Magazine {
+    const void* gun = nullptr;
+    int shots = 0;
+};
+std::unordered_map<void*, Magazine> g_magazines;
+
+// Shots spent from the actor's magazine of `gun`: none for a gun newly in hand, which comes loaded.
+int Shots(void* actor, const Gun& gun) {
+    const Magazine& magazine = g_magazines[actor];
+    return magazine.gun == gun.form ? magazine.shots : 0;
+}
 
 // The actions a gun holder never hands the engine: the attack press and
 // release become the graph's own fire events, the rest is dropped.
@@ -227,7 +239,7 @@ int Carried(void* actor, const Gun& gun) {
 
 // The player's counter: a thrown weapon holds the one it throws (its AmmoUse), a gun its magazine.
 void ShowMagazine(void* actor, const Gun& gun) {
-    if (IsPlayer(actor)) HudSetMagazine(true, gun.thrown ? 1 : gun.clipSize - g_shots[actor], Carried(actor, gun));
+    if (IsPlayer(actor)) HudSetMagazine(true, gun.thrown ? 1 : gun.clipSize - Shots(actor, gun), Carried(actor, gun));
 }
 
 // What hangs under the player's WEAPON bone on one skeleton: "hidden"/"shown", then
@@ -276,7 +288,7 @@ void HudTick() {
 
 // The actor's magazine count, into every graph of the actor and the HUD.
 void SetShots(void* actor, const Gun& gun, int shots) {
-    g_shots[actor] = shots;
+    g_magazines[actor] = {gun.form, shots};
     SetActorGraphInt(actor, "iGunShots", shots);
     ShowMagazine(actor, gun);
 }
@@ -375,7 +387,7 @@ bool OnShot(void* actor) {
         RunOnMainThread(new SpendTask(actor, weapon));
         return true;
     }
-    SetShots(actor, *gun, g_shots[actor] + 1);
+    SetShots(actor, *gun, Shots(actor, *gun) + 1);
     return true;
 }
 
@@ -565,7 +577,7 @@ void OnDraw(void* actor) {
     ShowQuiver(actor, gun == nullptr);
     if (gun) {
         ShowLoadedRound(actor, *gun);
-        SetShots(actor, *gun, g_shots[actor]);
+        SetShots(actor, *gun, Shots(actor, *gun));
         return;
     }
     if (IsPlayer(actor)) HudSetMagazine(false, 0, 0);
