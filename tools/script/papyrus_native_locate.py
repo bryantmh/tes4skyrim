@@ -29,11 +29,16 @@ from tools.disasm.skyrim_disasm import Binary, LiveBinary, DEFAULT_EXE
 
 
 def find_strings(binary, name: str) -> list:
-    """RVAs of NUL-terminated ASCII occurrences of `name` (exact, whole)."""
-    pat = re.compile(rb'(?<![A-Za-z0-9_])' + re.escape(name.encode()) + rb'\0')
-    out = []
-    for m in re.finditer(pat, binary.data):
-        rva = binary.off_to_rva(m.start())
+    """RVAs of NUL-terminated ASCII occurrences of `name` (exact, whole).
+
+    `bytes.find`, not a regex: a leading lookbehind stops `re` from using its literal search (40x slower).
+    """
+    needle, data, out, at = name.encode() + b'\0', binary.data, [], -1
+    while (at := data.find(needle, at + 1)) >= 0:
+        prev = data[at - 1:at]
+        if prev.isalnum() or prev == b'_':
+            continue
+        rva = binary.off_to_rva(at)
         if rva is not None:
             out.append(rva)
     return out

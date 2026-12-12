@@ -1,72 +1,50 @@
 Major Issues for V1:
 	1 - Iterate on quest and dialog conversion until everything is playable
 
-	2 - Havok feels off. Items don't move like they should. Specifically, there seems to be too much inertia on small items, like I'm dragging a heavy object when it is something as small as a cup, Animated signs will get stuck in a position after swinging a bit, defying gravicty
-	
-	5 - Weather particle conversion (snow, rain) SPGD
+	2 - Havok feels off: small items (a cup) drag with too much inertia, like heavy objects; animated signs stick in one position after swinging a bit, defying gravity
 
 Later Issues:
-	1 - Bound items like dagger not removed from inventory, only hands
+	1 - Bound items like the dagger are not removed from the inventory, only from the hands
 
-	2 - Arrows are held at an invisible location behind the arrow when nocking, and can't be picked up after shooting (maybe just scale them?)
+	2 - Arrows are held at an invisible spot behind the arrow while nocking, and can't be picked up after shooting (maybe just scale them?)
 
-	3 - Restore Oblivion's remaining NPC-to-NPC conversations (see docs/commentary/tes5_import_dialogue.md)
-		DONE 2026-08-07: the 15 QUEST-ADVANCING chains are replayed by a generated driver quest
-		REMAINING: the ~240 pure-flavor chatter families are still dropped; they need SCEN synthesis with invented actor pairing.
+	3 - Oblivion's NPC-to-NPC flavor chatter: the ~240 pure-flavor families are still dropped and need SCEN synthesis with invented actor pairing (the 15 quest-advancing chains are done; see docs/commentary/tes5_import_dialogue.md)
 
-	4 - Magic and Spell Conversion
+	4 - Magic and spell conversion
 		Mixed-range spells: check the Self half of a Target+Self spell lands on the caster
 		pme (PlayMagicEffectVisuals) plays only the effect shader, not the hit art
-		Creature casters have no magic/hand nodes, so casting art cannot attach
-		DLC ESPs: effects cloned from a master get no art (lookup reads only the plugin's own meshes)
-		Rebuild and test Nehrim (its own codes: BA01-BA10, DISE, DUMY)
+		Will-o'-the-wisp and land dreugh skeletons get no magic nodes, so casting art cannot attach (40 of 45 Oblivion creature skeletons have them)
+		Test Nehrim's own effect codes in game (BA01-BA10, DISE, DUMY; rebuilt 12-05)
 		Vanilla-effect clones and scripted bound-item clones have no name or menu art
-		Later: spellmaking, enchanting altar (spell selling done: merchants sell spell tomes through barter)
 		Spell tomes: a dependent plugin's Spell[] override of a master's merchant does not update that merchant's tomes
+		Spellmaking and the enchanting altar (spell selling is done: merchants sell spell tomes through barter)
 
-	5 - Weapon and armor degradation through TESRuntime, plus a Repair service for Oblivion and Morrowind merchants, always in a Skyrim-styled repair window
+	5 - Weapon and armor degradation through TESRuntime, plus a Repair service for Oblivion and Morrowind merchants, in a Skyrim-styled repair window
 
-	6 - Add optional skyrim creature remapping
-
-	7 - Refine armor conversion: rings don't properly attach
+	6 - Optional Skyrim creature remapping
 
 Minor Issues:
 	1 - Improve landscape layer blending
-	
-	2 - Flame atronach animated section not properly converted
-	
 
-	3 - FaceGen: Oblivion.exe statically links the FaceGen SDK (matrixVT.hpp, BSFaceGenModelMap, EGM/EGT basis load+apply). Use it like the SpeedTree engine harness to turn FGGS/FGGA coefficients into real vertex deltas
+	2 - FaceGen: Oblivion.exe statically links the FaceGen SDK (matrixVT.hpp, BSFaceGenModelMap, EGM/EGT basis load+apply). Use it like the SpeedTree engine harness to turn FGGS/FGGA coefficients into real vertex deltas
+
+Confirm in game (a fix landed after the report; not yet seen):
+	Rings don't attach properly: authored Prn pieces now sit in their bone's own frame (12-04), which covers the 33 rings on Bip01 R Finger1
+	Morrowind water missing in flagged interiors: a Has Water cell with no WHGT now gets water level 0 (09-22)
 
 Guns (FalloutNV):
-	G6 - Animated gun parts: the reload magazine swap works every reload; slide, hammer and bolt motion on fire and equip not yet checked in game
-	G8 - Ammo on a bow/melee holder: FNV rounds equipped with a non-gun still hang on QUIVER and show
-	G9 - Spare ammo, spread, VATS, weapon condition and weapon-specific reload speeds not implemented
-	G10 - NPC gun use: iGunShots is written per actor but AI never reloads or picks rounds; combat style for guns unverified
-	G11 - Automatic weapons: the loop attack / fGunLoopSpeed path untested in game
-	G12 - Zoom while sneaking: the iron stance SneakSwitch blend untested; sneak aim clips may be missing for some classes
-	G13 - fire.cpp is ~500 lines and mixes ammo, quiver, actions and keys; split the key thread and ammo logic out
-	G14 - Blend between the gun states: fire/reload/done/idle/moving transitions are instant (null transition effect); add crossfades where the poses differ, keeping the fire clips' shot triggers exact
+	G9 - Weapon condition and weapon-specific reload speeds not implemented
+	G10 - NPC gun use: NPCs now load listed rounds, but an NPC reload is unverified in game; combat style for guns unverified
 	G15 - Dual-wield 1h guns: mirror the FNV 1hp clips for the left hand (left-hand type 13 in the graph, mirrored clip set, per-hand ammo and shot counts in the DLL, left click = left gun)
 	G16 - Melee/bash key: FNV guns have their own bash (attackbash / 1hpattackbash clips); bind a key that sends a gun bash event instead of the dropped ActionLeftAttack
-	G17 - Holster/draw blend: equip and unequip clips cut to the aim pose with no crossfade
 	G18 - Shell casings: FNV ejects the WEAP's MOD2 casing model from ShellCasingNode on each shot; Skyrim has no equivalent (needs a casing projectile launched by the DLL)
-	G19 - Recoil on 1hp automatics (10mm SMG): base FNV ships no first-person 1hpattackloop (only the third-person pitched loops; GunRunnersArsenal adds the level clip), so the first-person graph falls back to another attack at weaponSpeedMult = shots/s (9x speed, violent); a still aim-pose loop now plays instead, so the first-person SMG holds still while firing. Find what FNV plays in first person for that class
-	G20 - Third-person aiming pitch: the AimPitchCurrent pitch blend exists but the torso twist toward the crosshair is unverified
-	G21 - Weapon mods (WMOD) and scoped weapons: scope zoom uses a scope overlay in FNV, not iron sights; the sight FOV path shows the mesh instead
-	G22 - Gun sounds beyond dry fire: fire sound is the engine's arrow release path; check the WEAP SNAM/XNAM per-shot and reload sounds are the FNV ones
-	G23 - NPC iron sights and hip fire: NPCs never zoom; the iGunZoom / fGunZoom variables are only written for the player
-	G24 - Strafe snap: strafing in first person shifts the whole skeleton and gun ~22 units toward the strafe direction against the render camera, almost at once (vanilla may do it slower). Not the direction blend: the clips' root/look/camera bones are static, and BSCyclicBlendTransitionGenerator never eases Direction (its duration runs only on CyclicCrossBlend). Next: record a vanilla sword vs the pistol strafing, weapon against the render camera (the WorldRoot Camera under PlayerCamera+0x20) with Direction
+	G21 - Weapon mods (WMOD): not converted, including the scopes a mod adds; the scope effect (EFSD) is not done either (the scope overlay for scoped guns is done)
+	G23 - NPC iron sights and hip fire: NPCs never zoom; iGunZoom / fGunZoom are only written for the player
 
 Morrowind:
-	1 - Water missing in interiors with it flagged
-	2 - Magic effects with no Skyrim mechanism await the MorrowindRuntime
-	3 - Enchanting service: the NPC should enchant for a fee at the NPC's skill, not the player's (fee = enchantment cost x fEnchantmentValueMult, barter-adjusted; swap the player's Enchanting for the NPC's while the menu is open; no player skill gain)
-	4 - Spellmaking service row (sSpellmakingMenuTitle) has no Skyrim menu yet
-	5 - teradimir ref xxdbbadb spawns dead and doesn't have his clothes equiped. we were supposed to have fixed this already "teloseras, vault"
-	6 - NPC dialogue risk, older than my changes: vanilla NPCs that Morroblivion replaced run Papyrus, so about 220 TR and Tamriel_Data dialogue filters give the wrong answer when one of them is the speaker. That's lost slave and vampire lines, and lore topics on NPCs who shouldn't discuss lore.
-	7 - the blowing banners have no collision at all, and Skyrim only shows an activator's name when the crosshair ray hits its collision.
-	Tamriel_Data's banner (tr_act_banner_inn_01.nif) carries Morrowind's NCO marker. In Morrowind that means "actors walk through this", but the object can still be pointed at, because Morrowind picks with the visible mesh.
-	The converter's rule (fixture_plan.py:3-14) honors NCO on fixtures (statics, activators, lights, containers, doors) by shipping no collision body. Skyrim has no "walk-through but targetable" collision class, so the rule drops the body entirely. That's right for scenery, but an activator is meant to be pointed at, so a bodyless activator loses its name prompt and can't be activated. The same rule already makes an exception for carriable items for exactly this reason. Activators were left out.
-	Morroblivion's static banner has an ordinary bhkBoxShape, so the crosshair hits it, which is why it shows "Dwemer shop" while the animated ones show nothing.
-	Suggested fix: when NCO is on an activator (and on a door or container, which also need picking), keep a body the crosshair hits but actors don't block on. Before writing that, I'd count vanilla Skyrim's activator meshes to find which collision layer Bethesda uses for "targetable but walk-through", rather than guessing one. Want me to do that census and the fix? It would need a mesh rebuild of the affected Tamriel_Data and TR activators.
+	1 - Magic effects with no Skyrim mechanism: Disintegrate Weapon/Armor, Detect Enchantment/Key and ExtraSpell are still inert; SwiftSwim reads its magnitude but swimming feels no faster; Sanctuary is untested (Mark, Recall, Interventions, Levitate and SlowFall work)
+	2 - Enchanting service: the NPC should enchant for a fee at the NPC's skill, not the player's (fee = enchantment cost x fEnchantmentValueMult, barter-adjusted; swap the player's Enchanting for the NPC's while the menu is open; no player skill gain). Today the row opens the player's own enchanting bench
+	3 - Spellmaking service row (sSpellmakingMenuTitle) has no Skyrim menu yet
+	4 - Teradimir (ref xxdbbadb, Teloseras vault) spawns dead without his clothes equipped; this was supposedly fixed already
+	5 - Dialogue filters on replaced NPCs: vanilla NPCs that Morroblivion replaced run Papyrus, so ~220 TR and Tamriel_Data dialogue filters give the wrong answer when one is the speaker (lost slave and vampire lines; lore topics on NPCs who shouldn't discuss lore)
+	6 - Animated banners can't be targeted: Tamriel_Data's tr_act_banner_inn_01.nif carries Morrowind's NCO marker ("actors walk through, still pickable" in Morrowind, which picks with the visible mesh). fixture_plan.py honors NCO on fixtures by shipping no collision body, so the activator shows no name and can't be activated (Morroblivion's static banner has a bhkBoxShape and works). Fix: for NCO activators, doors and containers, keep a body the crosshair hits but actors don't block on (like the exception carriable items already get). Census vanilla activator meshes for the layer Bethesda uses first; needs a mesh rebuild of the affected Tamriel_Data and TR activators

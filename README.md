@@ -175,20 +175,19 @@ An untested quest is not an unconverted one. Every quest in a game runs on the s
 - Blades: 0 / 6
 - Misc: 6 / 723
 
-**Fallout 3** `████░░░░░░░░░░░░░░░░` 8 / 38 (21%), confidence: **medium**
-- Main quest: 8 / 10
-- Misc: 0 / 28
+**Fallout 3** `█████████░░░░░░░░░░░` 15 / 33 (45%), confidence: **medium**
+- ✅ Main quest: 14 / 14
+- Misc: 1 / 19
 
-**Fallout: New Vegas** `░░░░░░░░░░░░░░░░░░░░` 1 / 97 (1%), confidence: **low**
-- Main quest: 1 / 8
-- Misc: 0 / 89
+**Fallout: New Vegas** `░░░░░░░░░░░░░░░░░░░░` 2 / 123 (2%), confidence: **low**
+- Main quest: 2 / 10
+- Misc: 0 / 113
 
-**All games** `██░░░░░░░░░░░░░░░░░░` 360 / 3,274 (11%)
+**All games** `██░░░░░░░░░░░░░░░░░░` 368 / 3,295 (11%)
 <!-- quest-coverage:end -->
 
 **Known blockers:**
 - **Shivering Isles:** two quests still fail in every full playthrough. *The Lady of Paranoia* stops after the torture scene, because Herdir doesn't follow the player into Anya's cell for her line. *Ritual of Dementia* stops at the ambush in the chambers, because the quest has already moved past the stage the ambush needs by the time the player gets there.
-- **Fallout 3:** the main quest is tested through *The American Dream*. The final quest, *Take It Back!*, is not playable yet because Liberty Prime's march to the Jefferson Memorial does not complete.
 
 Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md).
 

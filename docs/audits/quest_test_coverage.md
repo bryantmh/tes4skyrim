@@ -8,7 +8,7 @@ How much of each game the headless quest cases exercise, and which questlines pa
 `python tools/validate/safe_run.py python -m tools.audit.quest_coverage` prints both tables below;
 `--write-readme` regenerates the README's bars after a run.
 
-- **Journal quests:** a TES4 `QUST` with at least one stage log text, or a TES3 journal topic
+- **Journal quests:** a TES4 `QUST` with at least one stage log text (for FO3/FNV, objective text: their log text is a developer note the player never sees, as in the G.O.A.T. helper CG03Test), or a TES3 journal topic
   (`MWDI DialType=Journal`). Each counts only in the plugin that adds it (masters' ids are subtracted),
   so Tribunal's count is its own quests, not Morrowind's again.
 - **Tested:** a case line outside comments names the quest's EditorID (`GetStage MQ02`,
@@ -22,7 +22,7 @@ How much of each game the headless quest cases exercise, and which questlines pa
   `*Kill` / `B8_Failed_Nerevarine` paths, the six `B8_BackDoor*` routes, `CX_BackPath`).
 - **Confidence** (`GAMES` in the tool) is a judgment of how likely an untested quest works: high where
   long clean runs prove the shared dialogue, script and AI conversion (the Morrowind-format games), medium
-  for Oblivion / Shivering Isles / Morroblivion / Fallout 3 (main quest through MQ09), low for Nehrim (no
+  for Oblivion / Shivering Isles / Morroblivion / Fallout 3 (main quest through MQ11, every case passing 12-11), low for Nehrim (no
   clean run yet) and New Vegas (chargen only).
 - **Folder to plugin:** `tools/live/full_run.py` `STAGES` (the plugins each lane loads). A folder missing
   from there (`oblivion_si`, `oblivion_conversations`, `morroblivion_guilds`, `morrowind_chargen_quiz`)
@@ -52,7 +52,7 @@ How much of each game the headless quest cases exercise, and which questlines pa
 | Tamriel Data (HD) | 3 | 0 | 0% |
 | **All** | **3,142** | **336** | **11%** |
 
-Fallout 3 and New Vegas have no quest cases yet.
+Fallout 3 (`fallout3_main`, through MQ11) and New Vegas (`falloutnv_main`, chargen) have quest cases but no full_run lane.
 
 ## Case folders
 

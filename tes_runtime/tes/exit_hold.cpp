@@ -163,7 +163,7 @@ void Disarm() {
 // player either: it is topped back up to what it held when the hold began.
 void PauseIdle(void* manager, bool held) {
     void* speaker = held ? RefFromHandle(At<std::uint32_t>(manager, ids::kOffTopicSpeaker)) : nullptr;
-    void* process = speaker ? At<void*>(speaker, ids::kOffActorProcess) : nullptr;
+    void* process = speaker ? At<void*>(speaker, ActorField(ids::kOffActorProcess)) : nullptr;
     if (!process) {
         g_idleHeld = -1.0f;
     } else {

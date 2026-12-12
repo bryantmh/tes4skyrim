@@ -75,5 +75,70 @@ kSoundStopInstance
 
 # The PlayerCharacter singleton pointer: the global the journal's objective
 # builder loads the player from on every build (SE 0x2f26ef8, VR 0x2feb9f0).
-# The journal stays off there until its stage-text builder is proven.
 kPlayerSingleton
+
+# The movie calls the journal, the choice hold and the item icons share
+# (movie.cpp): MenuManager's open-menu stack at +0x110 with its count at
+# +0x120 (SE's MenuManager code walks it and tests each entry's IMenu flags at
+# +0x1c), the movie view at IMenu+0x10, and the Scaleform object calls.
+kMenuManagerSingleton
+kMenuManagerIsMenuOpen
+kGfxSetMember
+kGfxReleaseManaged
+kGfxObjectInvoke
+
+# Journal stage text (journal_objectives.cpp): the objective builder reads the
+# quest type at +0xdf, the objective's quest at +8 and Or flag at +0x20 on
+# every build (SE 0x8ea320, VR 0x91ef90); Quest.IsObjectiveDisplayed reads the
+# index at +0x1c; the instance walk (SE 0x378ea0, VR 0x388850) reads the array
+# at +0x38, count +0x48, instance id at record +0, then calls the text builder,
+# which reads the stage at +0x38 and entry at +0x3a.
+kLookupFormById
+kQuestInstanceText
+
+# The choice hold (exit_hold.cpp): SelectTopic (SE 0x56e5f0, VR 0x574bf0) reads
+# the topic list at +0x20, its skip flag at +0xb7 and selected node at +0x18;
+# the choice-list builder (SE 0x570150, VR 0x5766f0) the fallback item at
+# +0x38 and an item's +0x10, +0x30 and +0x48; the speaker handle is at +0x68.
+# The AIProcess is at actor +0xf0 before AE (ActorField); the idle countdown
+# reads process +0x10 -> +0x340 on every build.
+kMenuTopicManager
+kInfoChoices
+kDialogueIdleLeft
+kDialogueIdleAdd
+
+# The crafting bench (crafting.cpp): CraftingMenu's ProcessMessage builds the
+# same sub-menus (sizes 0x220 and 0x1a0, movie +0x10, delegate +0x28, show at
+# slot 2, the allocator's Alloc at +0x50) on every build; VR keeps the sub-menu
+# at +0x50 and passes help ids 0xfa and 0xfd (kVrOffCraftingSubMenu).
+kCraftingMenuVtable
+kCraftingMenuProcessMessage
+kAlchemyMenuCtor
+kEnchantMenuCtor
+kCraftingHelpId
+kDelegateAddHandler
+kScaleformAllocator
+
+# The alchemy apparatus (alchemy_hooks.cpp): InventoryMenu::Accept registers
+# the same ten callbacks through the processor's slot 1 on every build; the
+# FxDelegate args hold the menu at +0x18, which holds its ItemList at +0x48
+# (+0x70 on VR, kVrOffInventoryItemList). AlchemyMenu's slot 5 compares the
+# event with UserEvents+0x300; the effect accessors read the setting at +0x10,
+# flags +0x68, cost +0x6c; the actor value owner is ActorField(0xb8).
+kInventoryMenuVtable
+kInventoryMenuAccept
+kInventoryItemSelect
+kInventoryCloseTween
+kItemListSelected
+kAlchemyMenuVtable
+kAlchemyMenuUserEvent
+kUserEventsSingleton
+kEffectivenessVtable
+kEffectivenessApply
+kEffectGetMagnitude
+kEffectSetMagnitude
+kEffectGetDuration
+kEffectSetDuration
+kActorIsInCombat
+kRefGetItemCount
+kDebugNotification

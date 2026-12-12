@@ -181,6 +181,9 @@ constexpr std::size_t kAcceptSlot = 0x8;
 constexpr std::uint64_t kInventoryItemSelect = 51856;
 constexpr std::size_t kOffDelegateArgsHandler = 0x18;
 constexpr std::size_t kOffInventoryItemList = 0x48;
+// VR's InventoryMenu fields sit 0x28 higher: its ItemSelect (0x8bb9c0) tests +0xa8 where AE tests +0x80, and the
+// item handler it jumps to (0x8bd650) loads the ItemList from +0x70. SE 1.5.97 reads +0x48 as AE does.
+constexpr std::size_t kVrOffInventoryItemList = 0x70;
 
 // The `CloseTweenMenu` callback Accept registers (0x92d920), which the
 // inventory's own full exit calls: TweenMenu stays OPEN, hidden, under an
@@ -219,6 +222,12 @@ constexpr std::size_t kOffCraftingMovie = 0x10;
 constexpr std::size_t kOffCraftingDelegate = 0x28;
 constexpr std::size_t kOffCraftingSubMenu = 0x30;
 constexpr std::size_t kSubMenuShowSlot = 2;
+// VR's ProcessMessage (0x88e0c0 on 1.4.15) builds the same sub-menus with the same sizes, movie, delegate and show
+// slot, but keeps the sub-menu at +0x50 and passes help ids 0xfa (Enchanting) and 0xfd (Alchemy). SE 1.5.97's
+// (0x862c80) matches AE.
+constexpr std::size_t kVrOffCraftingSubMenu = 0x50;
+constexpr std::uint32_t kVrAlchemyHelp = 0xfd;
+constexpr std::uint32_t kVrEnchantHelp = 0xfa;
 
 // AlchemyMenu's vtable (0x18f5858) and slot 5 (0x90d010), its user-event
 // handler, handed a BSFixedString*. The name at UserEvents+0x300 -- what
@@ -343,8 +352,8 @@ constexpr std::size_t kOffItemHasInfo = 0x10;
 constexpr std::size_t kOffItemInfo = 0x30;
 constexpr std::size_t kOffItemNoChoices = 0x48;
 constexpr std::uint64_t kInfoChoices = 25659;
-// The in-dialogue idle countdown on an actor's AIProcess (actor +0xF8): 39301 reads it, 39302 adds to it
-// (1.6.1170 0x6e0a00 / 0x6e0a20, both on process +0x10 -> +0x340). The engine fills it from
+// The in-dialogue idle countdown on an actor's AIProcess (actor +0xF8, +0xF0 before AE: ActorField): 39301 reads
+// it, 39302 adds to it (1.6.1170 0x6e0a00 / 0x6e0a20, both on process +0x10 -> +0x340). The engine fills it from
 // fAIInDialogueModewithPlayerTimer when a conversation starts (0x66085e) and on each new topic (0x67a307), and
 // the conversation ends when it runs out.
 constexpr std::size_t kOffActorProcess = 0xf8;

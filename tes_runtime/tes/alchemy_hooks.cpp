@@ -98,7 +98,7 @@ void Notify(const std::string& text) {
 AlchemyInputs Inputs() {
     AlchemyInputs in = g_settings.inputs;
     if (void* player = Player()) {
-        void* owner = static_cast<char*>(player) + kActorValueOwner;
+        void* owner = static_cast<char*>(player) + ActorField(kActorValueOwner);
         in.skill = VCall<ActorValueFn>(owner, 1)(owner, ids::kActorValueAlchemy);
     }
     return in;
@@ -201,7 +201,8 @@ void UseApparatus(void* args) {
 // The form of the entry the inventory has highlighted, or null.
 void* SelectedForm(void* args) {
     void* menu = At<void*>(args, ids::kOffDelegateArgsHandler);
-    void* list = menu ? At<void*>(menu, ids::kOffInventoryItemList) : nullptr;
+    const std::size_t listOffset = IsVr() ? ids::kVrOffInventoryItemList : ids::kOffInventoryItemList;
+    void* list = menu ? At<void*>(menu, listOffset) : nullptr;
     void* entry = list ? g_selectedItem(list) : nullptr;
     return entry ? At<void*>(entry, 0) : nullptr;
 }

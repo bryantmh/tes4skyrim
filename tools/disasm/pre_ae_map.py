@@ -55,7 +55,10 @@ HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kControlMapAllowTextInput': {SE_VERSION: 0xc11f30, 'VR': 0xc4e8d0},
                'kControlMapSingleton': {SE_VERSION: 0x2ec5bd0, 'VR': 0x2f8aaa0},
                'kMenuManagerIsMenuOpen': {SE_VERSION: 0xebe150, 'VR': 0xf1a3b0},
-               'kGfxReleaseManaged': {SE_VERSION: 0xecb0e0},
+               'kGfxReleaseManaged': {SE_VERSION: 0xecb0e0, 'VR': 0xf27c30},
+               'kCraftingHelpId': {SE_VERSION: 0x8cfea0, 'VR': 0x8fcf60},
+               'kInventoryItemSelect': {'VR': 0x8bb9c0},
+               'kQuestInstanceText': {SE_VERSION: 0x33a7c0, 'VR': 0x34a080},
                'kBipedPlaceAddon': {SE_VERSION: 0x1c6c50, 'VR': 0x1d70b0},
                'kSequenceActivate': {SE_VERSION: 0xcc7cb0, 'VR': 0xd0e800},
                'kSetHasNoRumors': {SE_VERSION: 0x1195a0, 'VR': 0x129b80},
@@ -81,7 +84,7 @@ MAX_STRING_SITES = 30
 _DECL = re.compile(r'constexpr\s+std::uint64_t\s+(\w+)\s*=\s*(\d+)\s*;')
 _ROW = re.compile(r'\{"(\w+)",\s*(\d+),\s*(\d+)\}')
 _NATIVE = re.compile(r'"(\w+)\.(\w+)",\s*ids::(\w+)\)')
-_USE = re.compile(r'(?:Resolve\([^;]*?|Bind\([^;]*?|Native<[^>]+>\([^;]*?)ids::(\w+)', re.S)
+_USE = re.compile(r'ids::(\w+)')
 _LEA_MOV = re.compile(rb'[\x48\x4c][\x8d\x8b\x89][\x05\x0d\x15\x1d\x25\x2d\x35\x3d]', re.S)
 _STORE_50 = re.compile(r'qword ptr \[r\w+ \+ 0x50\], rax$')
 _RIP = re.compile(r'\[rip ([+-]) (0x[0-9a-f]+)\]')
@@ -502,7 +505,7 @@ def _class_name(image: Image, col: int):
     """The bare class name a complete object locator's type descriptor carries."""
     desc = image.bin.u32(col + 12)
     raw = image.bin.read(desc + 16, 160).split(b'\0', 1)[0].decode('latin1')
-    m = re.fullmatch(r'\.\?A[UV](\w+)@@', raw)
+    m = re.fullmatch(r'\.\?A[UV]([\w@]+)@@', raw)
     return m.group(1) if m else None
 
 

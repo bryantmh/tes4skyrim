@@ -10,12 +10,33 @@
 namespace tesruntime::pre_ae {
 
 constexpr IdRva kBuild1597[] = {
+    {11007, 0xf8470},  // kEffectGetMagnitude
+    {11008, 0xf8490},  // kEffectSetMagnitude
+    {11011, 0xf8530},  // kEffectGetDuration
+    {11012, 0xf8550},  // kEffectSetDuration
     {11807, 0x1195a0},  // kSetHasNoRumors
     {11808, 0x1196e0},  // kRemoveHasNoRumors
     {13731, 0x16d1b0},  // kLookupModByName
     {14617, 0x194230},  // kLookupFormByID
+    {14617, 0x194230},  // kLookupFormById
+    {23896, 0x33a7c0},  // kQuestInstanceText
+    {25659, 0x391310},  // kInfoChoices
     {35182, 0x56b600},  // kAddEventSink
+    {39301, 0x64dea0},  // kDialogueIdleLeft
+    {39302, 0x64dec0},  // kDialogueIdleAdd
+    {51018, 0x8564e0},  // kItemListSelected
+    {51200, 0x862c80},  // kCraftingMenuProcessMessage
+    {51239, 0x865aa0},  // kAlchemyMenuCtor
+    {51242, 0x866e20},  // kEnchantMenuCtor
+    {51289, 0x868ec0},  // kEffectivenessApply
+    {51377, 0x86ebb0},  // kAlchemyMenuUserEvent
+    {51850, 0x88db20},  // kInventoryMenuAccept
+    {51855, 0x88e1a0},  // kInventoryCloseTween
+    {51856, 0x88e1f0},  // kInventoryItemSelect
+    {52692, 0x8cfea0},  // kCraftingHelpId
     {54778, 0x94dd60},  // kActorStartSneaking
+    {54945, 0x958480},  // kActorIsInCombat
+    {55377, 0x96ddb0},  // kDebugNotification
     {55465, 0x972e10},  // kGetFormFromFile
     {55469, 0x9731b0},  // kGetPlayer
     {55565, 0x9794a0},  // kGameForceThirdPerson
@@ -24,6 +45,7 @@ constexpr IdRva kBuild1597[] = {
     {56139, 0x992c30},  // kRefActivate
     {56145, 0x993100},  // kRefAddItem
     {56154, 0x993860},  // kRefDelete
+    {56173, 0x994170},  // kRefGetItemCount
     {56178, 0x994240},  // kRefGetPositionX
     {56179, 0x994250},  // kRefGetPositionY
     {56180, 0x994260},  // kRefGetPositionZ
@@ -43,20 +65,54 @@ constexpr IdRva kBuild1597[] = {
     {69164, 0xc28d40},  // kFixedStringDtor
     {72463, 0xcc7cb0},  // kSequenceActivate
     {72464, 0xcc7df0},  // kSequenceDeactivate
+    {82074, 0xebe150},  // kMenuManagerIsMenuOpen
+    {82256, 0xeca860},  // kGfxObjectInvoke
+    {82270, 0xecb0e0},  // kGfxReleaseManaged
+    {82292, 0xeccba0},  // kGfxSetMember
+    {82638, 0xed6a30},  // kDelegateAddHandler
     {190265, 0x1569fc8},  // kRefGraphHolderVtable
     {208040, 0x16635e0},  // kPlayerVtable
+    {215111, 0x16af780},  // kCraftingMenuVtable
+    {215208, 0x16b00c0},  // kEffectivenessVtable
+    {215210, 0x16b00d8},  // kAlchemyMenuVtable
+    {215494, 0x16b4600},  // kInventoryMenuVtable
     {237541, 0x176fdd0},  // kControllerManagerVtable
     {400269, 0x1ebe428},  // kDataHandler
+    {400327, 0x1ebeb20},  // kMenuManagerSingleton
+    {401099, 0x2eff988},  // kMenuTopicManager
+    {402638, 0x2f25250},  // kUserEventsSingleton
     {403521, 0x2f26ef8},  // kPlayerSingleton
+    {412058, 0x3032c50},  // kScaleformAllocator
 };
 
 constexpr IdRva kBuildVR[] = {
+    {11007, 0x108a20},  // kEffectGetMagnitude
+    {11008, 0x108a40},  // kEffectSetMagnitude
+    {11011, 0x108ae0},  // kEffectGetDuration
+    {11012, 0x108b00},  // kEffectSetDuration
     {11807, 0x129b80},  // kSetHasNoRumors
     {11808, 0x129cc0},  // kRemoveHasNoRumors
     {13731, 0x17dbd0},  // kLookupModByName
     {14617, 0x1a3f60},  // kLookupFormByID
+    {14617, 0x1a3f60},  // kLookupFormById
+    {23896, 0x34a080},  // kQuestInstanceText
+    {25659, 0x3a0b90},  // kInfoChoices
     {35182, 0x571c00},  // kAddEventSink
+    {39301, 0x6571f0},  // kDialogueIdleLeft
+    {39302, 0x657210},  // kDialogueIdleAdd
+    {51018, 0x8808a0},  // kItemListSelected
+    {51200, 0x88e0c0},  // kCraftingMenuProcessMessage
+    {51239, 0x891000},  // kAlchemyMenuCtor
+    {51242, 0x8923d0},  // kEnchantMenuCtor
+    {51289, 0x894450},  // kEffectivenessApply
+    {51377, 0x89a140},  // kAlchemyMenuUserEvent
+    {51850, 0x8bb2a0},  // kInventoryMenuAccept
+    {51855, 0x8bb970},  // kInventoryCloseTween
+    {51856, 0x8bb9c0},  // kInventoryItemSelect
+    {52692, 0x8fcf60},  // kCraftingHelpId
     {54778, 0x987fc0},  // kActorStartSneaking
+    {54945, 0x992400},  // kActorIsInCombat
+    {55377, 0x9a7e90},  // kDebugNotification
     {55465, 0x9acca0},  // kGetFormFromFile
     {55469, 0x9ad050},  // kGetPlayer
     {55565, 0x9b3b70},  // kGameForceThirdPerson
@@ -65,6 +121,7 @@ constexpr IdRva kBuildVR[] = {
     {56139, 0x9cd750},  // kRefActivate
     {56145, 0x9cdc20},  // kRefAddItem
     {56154, 0x9ce380},  // kRefDelete
+    {56173, 0x9cec90},  // kRefGetItemCount
     {56178, 0x9ced60},  // kRefGetPositionX
     {56179, 0x9ced70},  // kRefGetPositionY
     {56180, 0x9ced80},  // kRefGetPositionZ
@@ -84,11 +141,24 @@ constexpr IdRva kBuildVR[] = {
     {69164, 0xc6dc70},  // kFixedStringDtor
     {72463, 0xd0e800},  // kSequenceActivate
     {72464, 0xd0e940},  // kSequenceDeactivate
+    {82074, 0xf1a3b0},  // kMenuManagerIsMenuOpen
+    {82256, 0xf273b0},  // kGfxObjectInvoke
+    {82270, 0xf27c30},  // kGfxReleaseManaged
+    {82292, 0xf296f0},  // kGfxSetMember
+    {82638, 0xf34250},  // kDelegateAddHandler
     {190265, 0x15e1d48},  // kRefGraphHolderVtable
     {208040, 0x16e2230},  // kPlayerVtable
+    {215111, 0x1732e60},  // kCraftingMenuVtable
+    {215208, 0x1733810},  // kEffectivenessVtable
+    {215210, 0x1733828},  // kAlchemyMenuVtable
+    {215494, 0x1738890},  // kInventoryMenuVtable
     {237541, 0x17f9e08},  // kControllerManagerVtable
     {400269, 0x1f82ad8},  // kDataHandler
+    {400327, 0x1f83200},  // kMenuManagerSingleton
+    {401099, 0x2fc4878},  // kMenuTopicManager
+    {402638, 0x2fea140},  // kUserEventsSingleton
     {403521, 0x2feb9f0},  // kPlayerSingleton
+    {412058, 0x318ce40},  // kScaleformAllocator
 };
 
 constexpr PreAeTable kTables[] = {

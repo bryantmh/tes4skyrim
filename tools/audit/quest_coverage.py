@@ -3,8 +3,8 @@
     python tools/validate/safe_run.py python -m tools.audit.quest_coverage [--export export]
         [--readme | --write-readme | --followers]
 
-A journal quest is a TES4 QUST with at least one stage log text, or a TES3 journal topic (MWDI
-`DialType=Journal`), counted only in the plugin that adds it (its masters' ids are left out). A quest
+A journal quest is a TES4 QUST with at least one stage log text (objective text for FO3/FNV), or a
+TES3 journal topic (MWDI `DialType=Journal`), counted only in the plugin that adds it (its masters' ids are left out). A quest
 counts as tested when a case line outside comments names its EditorID. Case folders map to plugins
 through `tools.live.full_run.STAGES`; a folder missing there takes the stage its name starts with.
 Prints a Markdown table per plugin and per case folder; `--readme` prints the README's per-game bars,
@@ -18,12 +18,15 @@ import re
 from core.plugin_masters import master_dirs
 from output_layout import record_dirs_for_assets
 from tes5_import.base.text_reader import parse_export_file, unescape_value
+from tes5_import.record_types.world_falloutnv import FALLOUT_ONLY_SIGS, is_fallout_export
 from tools.live.full_run import MW, STAGES, TES
 
 #: Case folders that are not quests (the MWScript opcode sweep).
 NOT_QUESTS = ('ingame',)
 #: The stage log text key of a TES4 QUST.
 LOG_TEXT = re.compile(r'Stage\[\d+\]\.Log\[\d+\]\.Text$')
+#: The objective text key of a FO3/FNV QUST, whose stage log text is a developer note.
+OBJECTIVE_TEXT = re.compile(r'Objective\[\d+\]\.Text$')
 #: An EditorID-shaped word in a case line.
 WORD = re.compile(r'[A-Za-z0-9_]+')
 #: MorrowindRuntime's journal update line: `journal: <id> = <index>`.
@@ -43,8 +46,11 @@ def journal_ids(record_dir: str) -> set:
     ids = set()
     qust = os.path.join(record_dir, 'QUST.txt')
     if os.path.isfile(qust):
+        fallout = is_fallout_export({s: os.path.isfile(os.path.join(record_dir, s + '.txt'))
+                                     for s in FALLOUT_ONLY_SIGS})
+        text = OBJECTIVE_TEXT if fallout else LOG_TEXT
         ids |= {r['EditorID'].lower() for r in parse_export_file(qust)
-                if r.get('EditorID') and any(LOG_TEXT.match(k) and v for k, v in r.items())}
+                if r.get('EditorID') and any(text.match(k) and v for k, v in r.items())}
     mwdi = os.path.join(record_dir, 'MWDI.txt')
     if os.path.isfile(mwdi):
         ids |= {r['EditorID'].lower() for r in parse_export_file(mwdi)
@@ -189,7 +195,8 @@ GAMES = (
 DONE = (('Oblivion', 'Main quest'), ('Morrowind', 'Main quest'), ('Morrowind', 'Great House Hlaalu'),
         ('Morrowind', 'Thieves Guild'), ('Morrowind', 'Tribunal Temple'), ('Morrowind', 'Daedric shrines'),
         ('Morrowind', 'Vampire clans'), ('Tribunal', 'Main quest'), ('Bloodmoon', 'Main quest'),
-        ('Bloodmoon', 'Raven Rock'), ('Arktwend', 'Main quest'), ('Tamriel Rebuilt', 'Great House Telvanni'))
+        ('Bloodmoon', 'Raven Rock'), ('Arktwend', 'Main quest'), ('Tamriel Rebuilt', 'Great House Telvanni'),
+        ('Fallout 3', 'Main quest'))
 #: The README comments that bracket the generated block.
 README_MARKS = ('<!-- quest-coverage:start -->', '<!-- quest-coverage:end -->')
 #: Width of a progress bar in characters.

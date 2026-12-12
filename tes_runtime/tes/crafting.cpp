@@ -30,6 +30,7 @@ struct BenchSpec {
     std::uint64_t ctorId;
     std::size_t size;
     std::uint32_t help;
+    std::uint32_t vrHelp;
     std::uint32_t workbench;
     SubMenuCtorFn ctor = nullptr;
     void* furniture = nullptr;
@@ -37,10 +38,15 @@ struct BenchSpec {
 
 BenchSpec g_benches[] = {
     {"enchanting", ids::kEnchantMenuCtor, ids::kEnchantMenuSize,
-     ids::kEnchantHelp, ids::kEnchantingWorkbench},
+     ids::kEnchantHelp, ids::kVrEnchantHelp, ids::kEnchantingWorkbench},
     {"alchemy", ids::kAlchemyMenuCtor, ids::kAlchemyMenuSize,
-     ids::kAlchemyHelp, ids::kAlchemyWorkbench},
+     ids::kAlchemyHelp, ids::kVrAlchemyHelp, ids::kAlchemyWorkbench},
 };
+
+// Where CraftingMenu keeps its open sub-menu on the running build.
+std::size_t SubMenuOffset() {
+    return IsVr() ? ids::kVrOffCraftingSubMenu : ids::kOffCraftingSubMenu;
+}
 
 ProcessMessageFn g_original = nullptr;
 void**           g_allocator = nullptr;
@@ -68,8 +74,8 @@ bool BuildSubMenu(void* menu, const BenchSpec& bench) {
     if (!memory) return false;
     void* movie = static_cast<char*>(menu) + ids::kOffCraftingMovie;
     void* sub = bench.ctor(memory, movie, bench.furniture);
-    At<void*>(menu, ids::kOffCraftingSubMenu) = sub;
-    g_help(bench.help);
+    At<void*>(menu, SubMenuOffset()) = sub;
+    g_help(IsVr() ? bench.vrHelp : bench.help);
     g_delegateAdd(At<void*>(menu, ids::kOffCraftingDelegate), sub);
     VCall<ShowFn>(sub, ids::kSubMenuShowSlot)(sub);
     return true;
@@ -91,7 +97,7 @@ std::uint32_t CraftingProcessMessage(void* menu, char* message) {
     const BenchSession session = g_pendingSession;
     g_pending = nullptr;
     g_pendingSession = {};
-    if (!wanted || At<void*>(menu, ids::kOffCraftingSubMenu)) return result;
+    if (!wanted || At<void*>(menu, SubMenuOffset())) return result;
     if (!BuildSubMenu(menu, *wanted)) return result;
     Log("crafting: %s sub-menu built", wanted->name);
     g_open = session;

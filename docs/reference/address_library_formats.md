@@ -148,8 +148,10 @@ skill cap and attribute magic, with
 two natives were matched by masked body bytes at similarity 1.00 (and
 GetFactionRank by its registration string too); SetFactionRank's
 registration was then read in both exes, and its callback is the address
-matched (SE `0x94c9c0`, VR `0x986c30`). TESRuntime's list covers GameMode
-spin, SetNoRumors and IsAnimPlaying: Papyrus natives, the mod-event sink, and
+matched (SE `0x94c9c0`, VR `0x986c30`). TESRuntime's list covers every Oblivion feature: GameMode
+spin, SetNoRumors, IsAnimPlaying, jails, the journal's stage text, the
+dialogue choice hold, the crafting bench, the alchemy apparatus and item
+icons. Spin, SetNoRumors and IsAnimPlaying use Papyrus natives, the mod-event sink, and
 fields each read the same way by a vanilla function in all three builds
 (`GetAngleX`/`GetAngleZ`, `Is3DLoaded`, `GetAnimationVariableBool`,
 `PlayGamebryoAnimation`, the IsAnimPlaying and SetNoRumors commands). Because
@@ -187,6 +189,13 @@ What those checks found:
 | Actor state (sit state), scale; quest current stage | `+0xc8`, `+0x98`; `+0x228` | `-8` (`ActorField`); same | `-8`; same (GetSitState, GetScale, GetCurrentStageID) |
 | GetWeaponDamage's weapon skill, and its call of the skill value getter (owner, av) | `+0x190` | same | same |
 | TrainingMenu skill | `+0x40` | `+0x40` | `+0x50` |
+| CraftingMenu sub-menu; help ids Enchanting, Alchemy (ProcessMessage) | `+0x30`; `0xf3`, `0xf6` | same | `+0x50`; `0xfa`, `0xfd` (sizes, movie `+0x10`, delegate `+0x28`, show slot 2 the same) |
+| InventoryMenu ItemList (the item handler ItemSelect jumps to) | `+0x48` | same | `+0x70` (its fields sit `0x28` higher: ItemSelect tests `+0xa8`, not `+0x80`) |
+| Actor ActorValueOwner; AIProcess | `+0xb8`; `+0xf8` | `-8` (`ActorField`) | `-8` (GetActorValue, GetCurrentPackage, IsAlerted) |
+| UserEvents craft event (AlchemyMenu slot 5); Effect setting, flags, base cost | `+0x300`; `+0x10`, `+0x68`, `+0x6c` | same | same |
+| MenuManager open-menu stack, count; IMenu flags | `+0x110`, `+0x120`; `+0x1c` | same | same (SE's MenuManager code walks it, testing each entry's `+0x1c`) |
+| TESQuest type, instances, count; record stage, entry; objective quest, index, flags | `+0xdf`, `+0x38`, `+0x48`; `+0x38`, `+0x3a`; `+8`, `+0x1c`, `+0x20` | same | same (objective builder, instance walk, IsObjectiveDisplayed) |
+| MenuTopicManager list, skip, selected node, fallback item, speaker; item has-info, INFO, no-choices | `+0x20`, `+0xb7`, `+0x18`, `+0x38`, `+0x68`; `+0x10`, `+0x30`, `+0x48` | same | same (SelectTopic, the choice-list builder; AIProcess `+0x10` → `+0x340`) |
 | Scaleform state-bag log | used | not checked; skipped | not checked; skipped |
 
 ### <a id="hand-proven"></a>Rows proven by hand
@@ -201,7 +210,10 @@ row was read out of the disassembly:
 | `kControlMapAllowTextInput` (68552) | `0xc11f30` | `0xc4e8d0` | The one match in each build for AE's body (`0xcd5910`: raise or lower the byte at `rcx+0x128`) with the offset left free: SE `+0x120` (its SE id 67252 agrees), VR `+0x140`. Too small for the shape match |
 | `kControlMapSingleton` (400863) | `0x2ec5bd0` | `0x2f8aaa0` | The global loaded into `rcx` before the calls to that function: 18 of its call sites on SE (SE id 514705 agrees), 20 on VR |
 | `kMenuManagerIsMenuOpen` (82074) | `0xebe150` | `0xf1a3b0` | The sleep/wait toggle (AE `0x95e0d0`) calls it with the menu manager singleton in `rcx` and an interned menu name in `rdx`; the same instructions before it, `mov dword [rdi], 0x46` onward, occur twice in each build. SE and VR inline the menu-table lookup that AE calls (`0xfa7020`), with the same layout (entries `+0x150`, capacity `+0x134`), then test `byte [menu+0x1c], 0x40` as AE does |
-| `kGfxReleaseManaged` (82270) | `0xecb0e0` | — | The perks menu's skill fill (AE `0x962450`, SE `0x8c20c0`) releases each value it overwrites: AE calls `0xfac750` 19 times and SE `0xecb0e0` 18, both as `rcx=[v]`, `rdx=v`, `r8=[v+0x10]`, and the two bodies are the same 155 bytes but for displacements. Its add-ref partner is called 7 times in each. VR is not needed: its perks menu has no skill labels |
+| `kGfxReleaseManaged` (82270) | `0xecb0e0` | `0xf27c30` | The perks menu's skill fill (AE `0x962450`, SE `0x8c20c0`) releases each value it overwrites: AE calls `0xfac750` 19 times and SE `0xecb0e0` 18, both as `rcx=[v]`, `rdx=v`, `r8=[v+0x10]`, and the two bodies are the same 155 bytes but for displacements. Its add-ref partner is called 7 times in each. VR: the matched AlchemyMenu user-event handler (AE `0x90d010`, SE `0x86ebb0`, VR `0x89a140`) makes that call at the same step with the same arguments, to `0xf27c30`, a body the same length as SE's; the objective builder's helper (SE `0x8eb320`, VR `0x91ff90`) agrees |
+| `kCraftingHelpId` (52692) | `0x8cfea0` | `0x8fcf60` | The call after `mov ecx, <help id>` in each case of the matched CraftingMenu::ProcessMessage (SE `0x862c80`, VR `0x88e0c0`), as AE's `0x900638` calls `0x96fe40`. Same body in all three: a binary search of the help table for the id. VR's ids are `0xfa`/`0xfd` where AE and SE pass `0xf3`/`0xf6` |
+| `kInventoryItemSelect` (51856) | (mapped) | `0x8bb9c0` | The callback the matched InventoryMenu::Accept (VR `0x8bb2a0`) registers beside `"ItemSelect"`, the 7th of the same ten registrations in all three builds. Same body as AE's `0x92d970` but for the menu field (`+0xa8` for `+0x80`) |
+| `kQuestInstanceText` (23896) | `0x33a7c0` | `0x34a080` | The one caller in each build of the stage-text fetch (matched by bytes: SE `0x378f10`, VR `0x3888c0`) taking (record, quest, BSString*): it reads the record's stage `+0x38`, entry `+0x3a` and instance `+0`, then fills alias names. The instance walk (SE `0x378ea0`, VR `0x388850`, same instructions as AE's `0x3d1c00`) calls it. AE builds the alias context inline, so the shape match rejects it |
 | `kSequenceActivate` (72463) | `0xcc7cb0` | `0xd0e800` | `NiControllerSequence::Activate`, the function just before the matched Deactivate (SE `0xcc7df0`, VR `0xd0e940`) as AE's `0xd92eb0` is before `0xd93030`. Same body in all three: it refuses unless the state at `+0x68` is 0, clears the time sync at `+0x80` and takes the 6th argument for it, stores the weight (4th) at `+0x30`, and reads ease-in from the 5th |
 | `kSetHasNoRumors` (11807) | `0x1195a0` | `0x129b80` | The one function besides a constructor that references the `ExtraHasNoRumors` vtable (SE `0x152c660`, VR `0x15a39b0`): look up extra type `0x4d`, store the bool at its `+0x10`, otherwise allocate `0x18` bytes and add it. Its one caller is the SetNoRumors command (AE `0x3585a0`, SE `0x301bc0`, VR `0x3130c0`). SE and VR take the list's lock at `+0x10`, AE at `+0x18`; the caller only hands over the list |
 | `kRemoveHasNoRumors` (11808) | `0x1196e0` | `0x129cc0` | The other call in that command, on the branch where the value already matches the base's flag (AE calls `0x164060` there). The command is the same instruction for instruction in all three: reference base at `+0x40`, extra list at `+0x70`, base flags at `+0x38` bit `0x2000`, then `AddChange` through `[vt+0x50]` with `0x80000000` |
