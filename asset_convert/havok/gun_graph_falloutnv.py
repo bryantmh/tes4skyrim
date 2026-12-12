@@ -30,7 +30,10 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_ACTIONS,
                                                           GUN_CLASSES,
                                                           GUN_SET_PRECEDENCE,
                                                           LOOP_ACTION,
-                                                          RELOAD_LETTERS)
+                                                          RELOAD_LETTERS,
+                                                          SPIN_ACTIONS,
+                                                          SPIN_PART_PHASES,
+                                                          spin_part_event)
 
 #: What keeps every gun hand type (13 and up) off a vanilla crossbow transition.
 VANILLA_TYPES_ONLY = f'iRightHandType < {GUN_HAND_TYPE}'
@@ -59,8 +62,6 @@ GUN_EVENTS = ('TES4GunFireEnd', 'TES4GunReloadStart', 'TES4GunReloadEnd',
               'TES4GunAttackEnd', 'TES4GunReloadRequest', 'reloadStart',
               'TES4GunFire', 'TES4GunAttach', 'TES4GunSpinLoop', 'TES4GunLoopEnd',
               *DIRECTION_BAND_EVENTS)
-#: The attacks that wind up to a `Loop` key, hand over to the class' loop clip while held, then wind down.
-SPIN_ACTIONS = ('attackspin', 'attackspin2')
 #: A throw clip's Attach key: the next grenade is in hand, so FalloutRuntime shows the weapon again.
 ATTACH_EVENT = 'TES4GunAttach'
 #: The event FalloutRuntime sends for the reload key.
@@ -166,6 +167,17 @@ class GunClips:
         """The stem of one clip, or None."""
         return self.by_key.get(self._key(prefix, cls, action, letter, start,
                                          iron, pitch))
+
+    def spin_parts(self, stem) -> dict:
+        """{phase: part event} the spin clip `stem` raises after its wind-up's own ({} unless it moves gun
+        parts and keys `Fire` and `Loop`); the weapon mesh holds a sequence of each name.
+        See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
+        """
+        entry, keys = self.entries[stem], self.entries[stem].get('keys', {})
+        spin = self.classes.get(stem, {}).get('action') in SPIN_ACTIONS
+        if not entry.get('parts') or not spin or not {'fire', 'loop'} <= keys.keys():
+            return {}
+        return {phase: spin_part_event(entry['part_event'], phase) for phase in SPIN_PART_PHASES}
 
     def present_classes(self) -> list:
         """The classes with an attack clip, in GUN_CLASSES order."""
@@ -614,11 +626,12 @@ def _pitched(gb: GunGraphBuilder, cls, action, iron, prefix=''):
 def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
     """A spin attack as FNV plays it, or None without a `Loop` key or a loop clip: the wind-up to the
     `Loop` key firing from the `Fire` key, the class' loop clip at the gun's rate while the button is held
-    and the magazine lasts, then the wind-down from `Loop` to the end, which ends the shot. The wind clips
-    play at authored speed: an automatic's weaponSpeedMult is its fire rate.
+    and the magazine lasts, then the wind-down from `Loop` to the end, which ends the shot. Wind clips play
+    at authored speed; the gun's parts loop the spin clip's `Fire`-to-`Loop` stretch while held.
     See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
     """
-    entry = gb.clips.entries[gb.clips.timing_stem(cls, action, iron, prefix)]
+    timing = gb.clips.timing_stem(cls, action, iron, prefix)
+    entry = gb.clips.entries[timing]
     loop_stem = gb.clips.timing_stem(cls, LOOP_ACTION, iron, prefix)
     keys, dur = entry.get('keys', {}), entry['duration']
     if 'loop' not in keys or not loop_stem:
@@ -626,16 +639,20 @@ def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
     fire, turn = keys.get('fire', 0.02), keys['loop']
     period = gb.clips.entries[loop_stem]['duration']
     shots = [(fire + k * period, SHOT_EVENT, False) for k in range(int((turn - fire) / period) + 1)]
+    phases = gb.clips.spin_parts(timing)
+    held = [(turn - 0.01, phases['_loop'], False)] if phases else []
     stems = _pitched(gb, cls, action, iron, prefix)
-    up = gb.pitch_blend(f'{name}_Up', stems, [*shots, (turn - 0.01, 'TES4GunSpinLoop', False)],
+    up = gb.pitch_blend(f'{name}_Up', stems, [*shots, (turn - 0.01, 'TES4GunSpinLoop', False), *held],
                         looping=False, crop=(0.0, dur - turn))
     loop_trig = [(0.02, SHOT_EVENT, False), (0.0, 'TES4GunLoopEnd', True)]
     loops = [gb.pitch_blend(f'{name}_Loop{x}', _pitched(gb, cls, LOOP_ACTION, iron, prefix), loop_trig,
-                            looping=False, speed_var=LOOP_SPEED_VAR) for x in 'AB']
+                            looping=False, speed_var=LOOP_SPEED_VAR, parts=not phases) for x in 'AB']
+    wound = [(0.0, phases['_down'], False)] if phases else []
     down = gb.pitch_blend(f'{name}_Down', stems,
                           [(turn + 0.01, ATTACK_WINDOW[0], False), (turn + 0.01, 'attackStop', False),
-                           (dur - 0.02, ATTACK_WINDOW[1], False), (dur - 0.02, 'TES4GunFireEnd', False)],
-                          looping=False, crop=(turn, 0.0))
+                           (dur - 0.02, ATTACK_WINDOW[1], False), (dur - 0.02, 'TES4GunFireEnd', False),
+                           *wound],
+                          looping=False, crop=(turn, 0.0), parts=not phases)
     more = f'(iGunAuto == 1) && !({RELOAD_COND})'
     return gb.sm(f'{name}_Spin', [
         gb.state_c(0, 'WindUp', up.ref, [('TES4GunSpinLoop', 1, None, 0, None)], True),

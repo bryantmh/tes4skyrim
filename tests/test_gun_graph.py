@@ -15,6 +15,7 @@ from asset_convert.havok.gun_graph_falloutnv import (
     GUN_EVENTS, GUN_HAND_TYPE, GUN_VARIABLES, GunClips, GunGraphBuilder,
     class_selector, clip_speed, fire_machine, has_gait, loco_machine,
     moving_gen, ready_machine, equip_gen)
+from asset_convert.havok.gun_vocabulary_falloutnv import spin_part_event
 from asset_convert.havok.humanoid_graph import HumanoidGraph, param_text
 from tes5_import.record_types.equipment_falloutnv import add_thrown_ammo, gun_profile
 from tes5_import.base.tes5_reader import first_sub
@@ -404,3 +405,9 @@ class TestGunProfile:
         block = mine_block(lambda fid: 'Master.esm' if fid >> 24 == 0 else 'Plugin.esp')
         assert block == {'fMinesDelayMin': 0.5, 'fMineExteriorRadiusMult': 1.6,
                          'projectiles': [{'id': '000901', 'file': 'Plugin.esp'}]}
+
+
+def test_spin_part_event_keeps_first_person_suffix_last():
+    """A spin phase name goes before `_1st`, so the runtime still picks the first-person model."""
+    assert spin_part_event('2hhattackspin', '_loop') == '2hhattackspin_loop'
+    assert spin_part_event('2hhattackspin_1st', '_down') == '2hhattackspin_down_1st'

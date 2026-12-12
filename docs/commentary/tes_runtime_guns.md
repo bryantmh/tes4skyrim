@@ -956,6 +956,21 @@ on a dynamic body (id 44215) and an actor push (id 43854). So a Beam PROJ is wri
 (`projectile_falloutnv.convert_PROJ`). **Open:** the push a beam gave in Fallout is lost (in New Vegas the
 Tesla cannon's 18.0 and the Gatling laser's 2.0).
 
+<a id="beam-reuse"></a>**Every shot makes its own beam.** The Gatling laser lost its beams after the first
+burst: the user's log showed 4 hits on the first press, then 0 hits from 41 shots over three presses, and
+in a fresh headless game a held trigger drew a beam only in its first two frames. `Projectile::Launch`
+(SkyrimSE 1.6.1170 0x7e46c0, SE 1.5.97 0x74b170, VR 0x776440) treats a Beam (BGSProjectile +0x80 &
+0x7f0000 == 0x40000; the same gate covers Flame, 0x80000) as a concentration spell's: when LaunchData
+byte +0x9f is 0, it looks for a live projectile with the same base (+0x40 vs LaunchData +0x20), shooter
+(+0x128 vs +0x28) and casting source (0x7ef760 over the table at 0x20fba60). If it finds one, it re-aims
+that beam instead of making a new one. A spell beam relaunches into itself; a fast gun's next shot found
+the last shot's fading beam, so the shots that followed it drew nothing and hit nothing. Launch ran once
+per shot event (47 of 47). With the gate jumped over in memory, every frame drew a beam.
+`LaunchHook` (`fire.cpp`) sets +0x9f for a Beam a gun fires (`FireRound`), so each shot makes its own beam
+as in Fallout. Spells keep the reuse. Proof (`temp/fo3_gatling_beams/proof/`): the same 3 s hold in the
+same spot draws no beam with only this store disabled, and a beam in every frame with it. About 150 clicks in first
+person, third person and zoomed all spent a charge, except during reloads.
+
 The Gatling laser's barrel node is `##ProjectileNode`, an animated part, where the other guns name it
 `ProjectileNode`; Fallout looks for the second when the first is missing (`TESObjectWEAP::GetFireNode`,
 @fnv 0x00525700), and so does the [firing node](#firing-node) hook now. Census: only `lasergatling.nif`

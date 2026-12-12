@@ -348,7 +348,7 @@ CHECK_BONES = ('Bip01 R Hand', 'Bip01 L Hand', 'Bip01 R Forearm',
                'Bip01 L Forearm', 'Bip01 Head', 'Bip01 Pelvis')
 
 
-def _key_times(clip, names) -> dict:
+def key_times(clip, names) -> dict:
     """{key name lower: first time} for the FNV text keys named; an `a:`
     key (the next attack allowed) is recorded as `next`."""
     out = {}
@@ -411,7 +411,7 @@ def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
         'duration': float(clip.duration), 'frames': len(clip.times),
         'tracks': len(clip.tracks), 'sounds': events['sounds'],
         'feet': events['feet'], 'hits': events['hits'],
-        'keys': _key_times(src_clip, {'attach', 'detach', 'release', 'fire', 'loop'}),
+        'keys': key_times(src_clip, {'attach', 'detach', 'release', 'fire', 'loop'}),
         'blend': _blend_times(src_clip),
         'parts': _part_tracks(src_clip, stem),
         'part_event': stem + (FIRST_PERSON_PART_SUFFIX if rig['anchor'] else ''),

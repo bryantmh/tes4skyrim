@@ -70,6 +70,7 @@ def _prepare(g: HumanoidGraph, clips: GunClips) -> GunGraphBuilder:
     g.add_variable(LOOP_SPEED_VAR, 1.0, 'REAL')
     g.add_variable(ZOOM_BLEND_VAR, 0.0, 'REAL')
     parts = [e['part_event'] for e in clips.entries.values() if e.get('parts')]
+    parts += [e for stem in clips.entries for e in clips.spin_parts(stem).values()]
     for e in (*GUN_EVENTS, *parts):
         if e not in g.events:
             g.add_event(e)

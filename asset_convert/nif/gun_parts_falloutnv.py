@@ -8,19 +8,20 @@ See: docs/commentary/asset_convert_falloutnv.md#gun-parts
 import glob
 import os
 import re
+from types import SimpleNamespace
 
-from asset_convert.havok.gun_anim_falloutnv import classify_stem
-from asset_convert.havok.gun_vocabulary_falloutnv import FIRST_PERSON_PART_SUFFIX, PART_PREFIX
-from asset_convert.havok.kf_decode import decode_kf
+from asset_convert.havok.gun_anim_falloutnv import classify_stem, key_times
+from asset_convert.havok.gun_vocabulary_falloutnv import (FIRST_PERSON_PART_SUFFIX, PART_PREFIX, SPIN_ACTIONS,
+                                                          spin_part_event)
+from asset_convert.havok.kf_decode import BoneTrack, decode_kf
 from asset_convert.havok.kf_writer import transform_interpolator
 from asset_convert.nif.morphs import object_palette
-from asset_convert.nif.sequences import transform_manager
+from asset_convert.nif.sequences import CYCLE_CLAMP, CYCLE_LOOP, transform_manager
+from asset_convert.nif.tread_falloutnv import tread_sequences
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from pyffi.formats.nif import NifFormat
 
-#: NiControllerSequence cycle type CLAMP.
-CYCLE_CLAMP = 2
 _NODE_NAME_RE = re.compile(rb'##[A-Za-z0-9_:.]{1,40}')
 #: (clip folder under characters, sequence name suffix): third person, then first person.
 PART_VIEWS = (('_male', ''), ('_1stperson', FIRST_PERSON_PART_SUFFIX))
@@ -74,13 +75,13 @@ def _part_nodes(root) -> dict:
             and b.name.startswith(PART_PREFIX.encode())}
 
 
-def part_sequence(stem: str, clip, tracks: list, root, manager, controller):
+def part_sequence(stem: str, clip, tracks: list, root, manager, controller, cycle=CYCLE_CLAMP):
     """One NiControllerSequence named `stem` over the given part tracks."""
     seq = NifFormat.NiControllerSequence()
     seq.name = stem.encode('latin-1')
     seq.start_time = 0.0
     seq.stop_time = float(clip.duration)
-    seq.cycle_type = CYCLE_CLAMP
+    seq.cycle_type = cycle
     seq.frequency = 1.0
     seq.weight = 1.0
     seq.manager = manager
@@ -109,15 +110,45 @@ def _manager(root, nodes: dict):
     return transform_manager(root, palette, list(nodes.values()))
 
 
+def _clip_span(clip, tracks: list, start: float, stop: float) -> tuple:
+    """(clip, tracks) of the clip's frames from `start` to `stop` seconds, rebased to start at 0: a sequence
+    plays from 0, holding its first key until a later start time."""
+    keep = (clip.times >= start - 1e-4) & (clip.times <= stop + 1e-4)
+    times = clip.times[keep] - clip.times[keep][0]
+
+    def cut(a):
+        """The kept rows of one channel."""
+        return None if a is None else a[keep]
+
+    return (SimpleNamespace(duration=float(times[-1]), times=times),
+            [BoneTrack(bone=t.bone, translations=cut(t.translations), rotations=cut(t.rotations),
+                       scales=cut(t.scales)) for t in tracks])
+
+
+def _spin_phases(stem: str, suffix: str, clip, tracks: list) -> list:
+    """A spin clip's held loop (`Fire` to `Loop` key, cycled) and wind-down (`Loop` to end) sequences,
+    named as the spin machine's part events; [] for any other clip.
+    See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
+    """
+    keys = key_times(clip, {'fire', 'loop'})
+    if classify_stem(stem)['action'] not in SPIN_ACTIONS or len(keys) < 2:
+        return []
+    event = stem + suffix
+    held = _clip_span(clip, tracks, keys['fire'], keys['loop'])
+    wound = _clip_span(clip, tracks, keys['loop'], float(clip.duration))
+    return [(spin_part_event(event, '_loop'), *held, CYCLE_LOOP), (spin_part_event(event, '_down'), *wound, CYCLE_CLAMP)]
+
+
 def _view_sequences(clip_dir: str, suffix: str, nodes: dict) -> list:
-    """[(sequence name, clip, tracks)] for one view's clips that animate the mesh's part nodes."""
+    """[(sequence name, clip, tracks, cycle)] for one view's clips that animate the mesh's part nodes."""
     index = _part_index(clip_dir)
     out = []
     for stem in sorted(set().union(*(index.get(n, set()) for n in nodes))):
         clip = _decoded(os.path.join(clip_dir, stem + '.kf'))
         tracks = [t for t in (clip.tracks if clip else []) if t.bone in nodes]
         if tracks:
-            out.append((stem + suffix, clip, tracks))
+            out.append((stem + suffix, clip, tracks, CYCLE_CLAMP))
+            out += _spin_phases(stem, suffix, clip, tracks)
     return out
 
 
@@ -134,13 +165,13 @@ def add_gun_part_sequences(data, src_path: str) -> list:
     for root in data.roots:
         nodes = _part_nodes(root) if isinstance(root, NifFormat.NiNode) else {}
         seqs = [s for folder, suffix in PART_VIEWS if (d := clip_dir_for(src_path, folder))
-                for s in _view_sequences(d, suffix, nodes)] if nodes else []
+                for s in _view_sequences(d, suffix, nodes) + tread_sequences(d, suffix, nodes)] if nodes else []
         if not seqs:
             continue
         mgr, ctrl = _manager(root, nodes)
-        for name, clip, tracks in seqs:
+        for name, clip, tracks, cycle in seqs:
             mgr.num_controller_sequences += 1
             mgr.controller_sequences.update_size()
-            mgr.controller_sequences[-1] = part_sequence(name, clip, tracks, root, mgr, ctrl)
+            mgr.controller_sequences[-1] = part_sequence(name, clip, tracks, root, mgr, ctrl, cycle)
             added.append(name)
     return added

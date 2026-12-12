@@ -123,7 +123,7 @@ ProcessEventFn g_origProcessEvent[2] = {nullptr, nullptr};
 void**         g_player = nullptr;
 std::unique_ptr<FixedString> g_shotTag, g_drawTag, g_equipTag, g_soundPlay, g_reloadEvent,
     g_fireEvent, g_releaseEvent, g_drawCancelEvent, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
-    g_projectileNode, g_partProjectileNode, g_weaponNode, g_attachTag, g_loadedRoundNode;
+    g_projectileNode, g_partProjectileNode, g_weaponNode, g_attachTag, g_loadedRoundNode, g_sheatheTag;
 // An actor's one magazine (New Vegas's process ammo entry): the gun it was loaded for and the
 // shots since that gun's last reload, the graph's iGunShots and the HUD magazine.
 // See: docs/commentary/tes_runtime_guns.md#magazine
@@ -297,9 +297,26 @@ void ShowNode(void* actor, const FixedString& name, bool show);
 void ViewNodes(void* actor, const FixedString& name, void* (&out)[2]);
 void ShowHeld(void* actor, bool show);
 
-// Every Projectile::Launch; a gun's shot rolls its spread, and the handle is
-// noted while a flying round is fired.
+// Projectile::LaunchData::projectileBase, BGSProjectile's type bits (data.flags & 0x7f0000) and their Beam
+// value, and the LaunchData byte that makes Launch create a beam rather than re-aim a live one of the same
+// projectile and shooter; the same in SE 1.5.97 (0x74b170), AE 1.6.1170 (0x7e46c0) and VR (0x776440).
+// See: docs/commentary/tes_runtime_guns.md#beam-reuse
+constexpr std::size_t kLaunchProjectile = 0x20;
+constexpr std::size_t kProjectileTypeFlags = 0x80;
+constexpr std::uint32_t kProjectileTypeMask = 0x7f0000;
+constexpr std::uint32_t kProjectileTypeBeam = 0x40000;
+constexpr std::size_t kLaunchNewBeam = 0x9f;
+// True for the length of a gun's Fire call.
+bool g_firingGun = false;
+
+// Every Projectile::Launch; a gun's shot rolls its spread, gives a beam a beam of its own, and the
+// handle is noted while a flying round is fired.
 std::uint32_t* LaunchHook(std::uint32_t* out, void* launchData) {
+    void* base = At<void*>(launchData, kLaunchProjectile);
+    if (g_firingGun && base &&
+        (At<std::uint32_t>(base, kProjectileTypeFlags) & kProjectileTypeMask) == kProjectileTypeBeam) {
+        At<std::uint8_t>(launchData, kLaunchNewBeam) = 1;
+    }
     ApplyGunSpread(launchData, g_shotSpread);
     g_shotSpread = 0.0f;
     std::uint32_t* result = g_origLaunch(out, launchData);
@@ -324,7 +341,9 @@ void FireRound(void* weapon, void* actor, void* round, const Gun& gun) {
     void* const loaded = launched;
     if (gun.projectile) launched = gun.projectile;
     g_shotSpread = GunSpreadRadians(actor, weapon, IsPlayer(actor));
+    g_firingGun = true;
     g_fire(weapon, actor, round, nullptr, nullptr);
+    g_firingGun = false;
     launched = loaded;
     g_catchLaunch = false;
     g_shotSpread = 0.0f;
@@ -642,6 +661,15 @@ void* BowNockNodeHook(void* process, void** holder) {
     return FiringNodeHook(process, holder);
 }
 
+// A drawn weapon's tread starts once the engine's draw has moved the model into the hand.
+// See: docs/commentary/asset_convert_falloutnv.md#treads
+struct TreadTask : TaskDelegate {
+    void* actor;
+    explicit TreadTask(void* a) : actor(a) {}
+    void Run() override { PlayTreadSequence(actor, true); }
+    void Dispose() override { delete this; }
+};
+
 int ProcessEventHook(int which, void* sink, void* evn, void* src) {
     if (evn && sink) {
         void* tag = At<void*>(evn, kEventTag);
@@ -649,6 +677,7 @@ int ProcessEventHook(int which, void* sink, void* evn, void* src) {
         void* weapon = nullptr;
         if (tag) NoteTag(actor, tag);
         if (tag && GunOf(actor, &weapon)) PlayPartSequence(actor, tag);
+        if (tag == g_sheatheTag->ptr) PlayTreadSequence(actor, false);
         if (tag == g_shotTag->ptr && OnShot(actor)) return kEventNotifyContinue;
         if (tag == g_drawTag->ptr) OnDraw(actor);
         if (tag == g_reloadEndTag->ptr) OnReloadEnd(actor);
@@ -670,6 +699,9 @@ int ProcessEventHook(int which, void* sink, void* evn, void* src) {
             }
             RunOnMainThread(new EquipCheckTask(actor));
         }
+    }
+    if (evn && sink && At<void*>(evn, kEventTag) == g_drawTag->ptr) {
+        RunOnMainThread(new TreadTask(static_cast<char*>(sink) - kAnimSinkOffset));
     }
     return g_origProcessEvent[which](sink, evn, src);
 }
@@ -778,6 +810,7 @@ bool InstallFire() {
     g_attachTag.reset(new FixedString("TES4GunAttach"));
     g_shotTag.reset(new FixedString("arrowRelease"));
     g_drawTag.reset(new FixedString("weaponDraw"));
+    g_sheatheTag.reset(new FixedString("weaponSheathe"));
     g_equipTag.reset(new FixedString("reloadStart"));
     g_soundPlay.reset(new FixedString("SoundPlay"));
     g_reloadEvent.reset(new FixedString("TES4GunReloadRequest"));

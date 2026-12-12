@@ -81,3 +81,17 @@ ATTACK_ACTIONS = ('attackleft', 'attackright', 'attack3', 'attack4',
                   'placemine2')
 #: The attack action that fires once per loop pass (automatic weapons).
 LOOP_ACTION = 'attackloop'
+#: The attacks that wind up to a `Loop` key, repeat from `Fire` to `Loop` while held, then wind down.
+SPIN_ACTIONS = ('attackspin', 'attackspin2')
+#: A spin attack's part phases after its wind-up: the held loop (`Fire` to `Loop` key), the wind-down (`Loop` to end).
+SPIN_PART_PHASES = ('_loop', '_down')
+
+
+def spin_part_event(event: str, phase: str) -> str:
+    """The part event of one spin phase: the clip's own with `phase` before any first-person suffix.
+
+    See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
+    """
+    if event.endswith(FIRST_PERSON_PART_SUFFIX):
+        return event[:-len(FIRST_PERSON_PART_SUFFIX)] + phase + FIRST_PERSON_PART_SUFFIX
+    return event + phase

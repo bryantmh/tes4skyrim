@@ -20,4 +20,10 @@ bool InstallParts();
 // attached to its third-person 3D. Returns the number started.
 int PlayPartSequence(void* actor, void* tag);
 
+// A drawn weapon's tread (the Ripper's chain): `drawn` starts the weaponDraw
+// sequence, else the weaponSheathe rest, on the third-person weapon and the
+// first-person one ("_1st"), whatever the weapon is. Returns the number started.
+// (docs/commentary/asset_convert_falloutnv.md#treads)
+int PlayTreadSequence(void* actor, bool drawn);
+
 }  // namespace tesruntime

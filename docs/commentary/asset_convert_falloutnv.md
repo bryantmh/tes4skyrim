@@ -947,6 +947,18 @@ per class. The wind clips play at authored speed, not `weaponSpeedMult`: an auto
 shots per second (`gun_speed`), so once the heavy guns converted as guns the flamer's one-second wind-up
 ran in an eighth of one. Every automatic spin gun in both games authors `AnimAttackMult` 1.0.
 
+The gun's own parts follow the same three phases. Fallout's spin attack (sequence type 9, decomp
+`animation.cpp` ~5964) rewinds the clip by `Loop` − `Fire` each time it passes `Loop` while the trigger
+is held, so the minigun's barrel keeps spinning at the spin clip's `Fire`→`Loop` speed, and the release
+plays `Loop`→end. The converter played the spin clip's part sequence only once per pull: the barrel wound
+up, stopped while the gun kept firing, and on release jumped. Each spin action with parts now has two
+more part sequences, `<event>_loop` (`Fire`→`Loop`, looping) and `<event>_down` (`Loop`→end, clamped),
+both rebased to start at 0 (`gun_parts_falloutnv._spin_phases`; a clamped sequence whose keys start late
+holds its first pose until then). `_spin_gen` raises `_loop` just before the wind-up's turn and `_down`
+at the start of the wind-down; neither machine clip raises the whole clip's part event again. Measured
+on the minigun (`temp/fo3_minigun_barrel/proof/`; the old mesh stops the barrel 2.6 s into the hold): wind-up from 700 to 2,700°/s, a steady spin for
+a 6 s hold, and on release 1,362 → 586 → 158 → 0°/s, as the source clip turns it.
+
 <a id="reload-on-the-window"></a>**The empty-magazine check sits on the
 re-attack window too.** The reload transition was only on
 `TES4GunFireEnd`, but a held or spammed trigger takes the
@@ -1423,6 +1435,32 @@ the retarget keeps the last source mapped to a target, so the pauldron track had
 every third-person clip (with the flipped pauldron rotation the left wrist landed 20 units off in
 `1hpreloada` and `2hraimis`). The gun rig maps the pauldrons onto Skyrim's own `NPC L/R Pauldron` (`ANIM_BONE_MAP`); the
 skin map is unchanged.
+
+### <a id="treads"></a>Treads: the Ripper's chain runs while drawn
+
+**Code:** `asset_convert/nif/tread_falloutnv.py`, `tes_runtime/legacy/parts.cpp` (`PlayTreadSequence`).
+
+The Ripper's chain did not move in Skyrim. In Fallout 3 the chain is a tread: the drawn idle `1hmidle.kf`
+(and `sneak1hmidle`, in both views) carries a `BSMultiTargetTreadTransfController` with a
+`BSTreadTransfInterpolator` over 36 `##ripperTooth` nodes. Each tooth has two transforms, its own (T1)
+and the one two teeth ahead (T2). Per the decomp, each frame sets every tooth to lerp(T1, T2, phase)
+(rotation slerped), with the phase from the interpolator's float keys accumulated and wrapped to 0..1:
+(0, 0) → (0.333, 1) linear, a 0.333 s period. The only other user is Liberty Prime's `1gtequip.kf`
+(a creature). Skyrim has no tread controller, and the actor clips carry only bones.
+
+A held weapon whose drawn idle has a tread gets two more part sequences on the gun mesh, per view:
+`weaponDraw` (each tooth T1 → T2 over the period, looping) and `weaponSheathe` (T1 held, clamped). The
+names are Skyrim's draw and sheathe animation events. FalloutRuntime starts them for any weapon:
+`weaponSheathe` straight from the event, while the weapon is still in the hand; `weaponDraw` from a
+main-thread task, because the engine's draw moves the model from the sheath to `WEAPON` after the event
+returns (started inside the event, the third-person sequence never played). A third-person name plays on
+`Get3D(false)`'s weapon, not `Get3D()`'s: `Get3D()` answers for the current camera, so a draw in first
+person started both names on the first-person weapon (the second call's StopAll ended the first) and the
+third-person chain stayed still after switching views. Measured on the headless instance
+(`temp/fo3_gun_anims/tooth_series.py`, ~150 reads a second): drawn in first person and then viewed in
+third person, `##ripperTooth01` sweeps 22.86 → 25.68 along the blade and wraps every 0.333 s in both views;
+with the old mesh it stays at 25.695. A draw with the camera in third person, and a redraw, move it too;
+after the sheathe it rests at 22.86. Proof: `temp/fo3_ripper_chain/proof/`.
 
 ## <a id="weapon-prn"></a>A weapon mesh with no `Prn` is invisible in hand
 

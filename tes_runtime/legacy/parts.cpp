@@ -18,6 +18,8 @@ using ObjectByNameFn = void* (*)(void* root, void** name, bool recurse);
 
 ObjectByNameFn g_objectByName = nullptr;
 std::unique_ptr<FixedString> g_weaponNode;
+// The tread sequences (tread_falloutnv.py TREAD_EVENTS), third- and first-person: drawn, then sheathed.
+std::unique_ptr<FixedString> g_treads[2][2];
 // The converter's FIRST_PERSON_PART_SUFFIX (gun_vocabulary_falloutnv.py): a first-person clip's part event.
 constexpr std::string_view kFirstPersonSuffix = "_1st";
 
@@ -50,7 +52,17 @@ bool InstallParts() {
     if (!sequence::Install() || !byName) return false;
     g_objectByName = reinterpret_cast<ObjectByNameFn>(byName);
     g_weaponNode.reset(new FixedString("WEAPON"));
+    g_treads[0][0].reset(new FixedString("weaponDraw"));
+    g_treads[0][1].reset(new FixedString("weaponDraw_1st"));
+    g_treads[1][0].reset(new FixedString("weaponSheathe"));
+    g_treads[1][1].reset(new FixedString("weaponSheathe_1st"));
     return true;
+}
+
+int PlayTreadSequence(void* actor, bool drawn) {
+    if (!g_treads[0][0]) return 0;
+    const auto& names = g_treads[drawn ? 0 : 1];
+    return PlayPartSequence(actor, names[0]->ptr) + PlayPartSequence(actor, names[1]->ptr);
 }
 
 int PlayPartSequence(void* actor, void* tag) {
@@ -58,8 +70,7 @@ int PlayPartSequence(void* actor, void* tag) {
     const std::string_view name(static_cast<const char*>(tag));
     const bool firstPerson = name.size() > kFirstPersonSuffix.size() &&
                              name.substr(name.size() - kFirstPersonSuffix.size()) == kFirstPersonSuffix;
-    void* root = firstPerson ? VCall<void* (*)(void*, bool)>(actor, kVtGet3DFirstPerson)(actor, true)
-                             : VCall<void* (*)(void*)>(actor, kVtGet3D)(actor);
+    void* root = VCall<void* (*)(void*, bool)>(actor, kVtGet3DFirstPerson)(actor, firstPerson);
     return root ? PlayUnder(g_objectByName(root, &g_weaponNode->ptr, true), tag, 0) : 0;
 }
 
