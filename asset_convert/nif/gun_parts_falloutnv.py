@@ -126,17 +126,27 @@ def _clip_span(clip, tracks: list, start: float, stop: float) -> tuple:
 
 
 def _spin_phases(stem: str, suffix: str, clip, tracks: list) -> list:
-    """A spin clip's held loop (`Fire` to `Loop` key, cycled) and wind-down (`Loop` to end) sequences,
-    named as the spin machine's part events; [] for any other clip.
-    See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
+    """A spin clip's held loop (`Fire` to `Loop` key, cycled) and stop (its first, resting frame, clamped)
+    sequences, named as the spin machine's part events; [] for any other clip.
+    See: docs/commentary/asset_convert_falloutnv.md#spin-release
     """
     keys = key_times(clip, {'fire', 'loop'})
     if classify_stem(stem)['action'] not in SPIN_ACTIONS or len(keys) < 2:
         return []
     event = stem + suffix
     held = _clip_span(clip, tracks, keys['fire'], keys['loop'])
-    wound = _clip_span(clip, tracks, keys['loop'], float(clip.duration))
-    return [(spin_part_event(event, '_loop'), *held, CYCLE_LOOP), (spin_part_event(event, '_down'), *wound, CYCLE_CLAMP)]
+    rest = _clip_span(clip, tracks, 0.0, float(clip.times[1]))
+    return [(spin_part_event(event, '_loop'), *held, CYCLE_LOOP),
+            (spin_part_event(event, '_stop'), *_first_frame(*rest), CYCLE_CLAMP)]
+
+
+def _first_frame(clip, tracks: list) -> tuple:
+    """(clip, tracks) holding the first frame's pose over the span's length."""
+    def held(a):
+        """Every row set to the first."""
+        return None if a is None else a[:1].repeat(len(a), axis=0)
+    return clip, [BoneTrack(bone=t.bone, translations=held(t.translations), rotations=held(t.rotations),
+                            scales=held(t.scales)) for t in tracks]
 
 
 def _view_sequences(clip_dir: str, suffix: str, nodes: dict) -> list:

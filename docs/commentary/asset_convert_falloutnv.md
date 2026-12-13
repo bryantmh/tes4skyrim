@@ -970,43 +970,55 @@ trigger trio fires 11 times a second. Non-loop attacks keep the
 `weaponSpeedMult` binding. Whether the engine's crossbow release path
 keeps up at that rate is measured in game, not assumed.
 
-<a id="spin-attacks"></a>**A spin attack winds up, loops while held, then winds down.** The flamer
+<a id="spin-attacks"></a>**A spin attack spins up, loops while held, and stops on release.** The flamer
 (`AttackAnim` 86, `attackspin2`) and the minigun (80, `attackspin`) are automatic, but their attack clip is a
-wind-up: `2hhattackspin2` keys `Fire` at 0.167 s and `Loop` at 1.0 s of 1.333, `2hhattackspin` `Fire` at
-0.967 and `Loop` at 1.633 of 2.5, and the class ships a separate 0.2 s `2hhattackloop` with no keys. The
-manifest kept neither key, so the whole spin clip played per pull with one shot at 0.02 s and the held
-button restarted it: the flamer fired in bursts. In headless New Vegas the held flamer streams flame without
-a gap (screenshots `temp/gun_check/fnv/fl_*.png`). A spin attack whose clip has a `Loop` key and whose class
-has a loop clip is now a small machine (`_spin_gen`): the spin clip cropped to `Loop`, firing from `Fire`
-every loop-clip length; then the loop clip at the class' loop speed (the gun's rate, as for the SMG), one
-shot per pass, repeating while `iGunAuto` is 1 and the magazine lasts; then the spin clip from `Loop` to its
-end, which opens the next pull's window and ends the shot (`TES4GunFireEnd`). The wind-up spaces its shots
-by the loop clip's length, not the gun's rate (5 a second for the flamer against its 8), since the graph is
-per class. The wind clips play at authored speed, not `weaponSpeedMult`: an automatic's WEAP speed is its
-shots per second (`gun_speed`), so once the heavy guns converted as guns the flamer's one-second wind-up
-ran in an eighth of one. Every automatic spin gun in both games authors `AnimAttackMult` 1.0.
+spin-up: `2hhattackspin2` keys `Fire` at 0.167 s and `Loop` at 1.0 s of 1.333, `2hhattackspin` `Fire` at
+0.967 and `Loop` at 1.633 of 2.5 (both views also key `start` and `end`; sequence type 9 reads them as actions
+0-3, decomp `tesanimgroup.cpp` ~936). The class ships a separate 0.2 s `2hhattackloop` with no keys that no
+spin gun names. A spin attack whose clip has a `Loop` key and whose class has a loop clip is a small machine
+(`_spin_gen`), three states:
 
-The gun's own parts follow the same three phases. Fallout's spin attack (sequence type 9, decomp
-`animation.cpp` ~5964) rewinds the clip by `Loop` − `Fire` each time it passes `Loop` while the trigger
-is held, so the minigun's barrel keeps spinning at the spin clip's `Fire`→`Loop` speed, and the release
-plays `Loop`→end. The converter played the spin clip's part sequence only once per pull: the barrel wound
-up, stopped while the gun kept firing, and on release jumped. Each spin action with parts now has two
-more part sequences, `<event>_loop` (`Fire`→`Loop`, looping) and `<event>_down` (`Loop`→end, clamped),
-both rebased to start at 0 (`gun_parts_falloutnv._spin_phases`; a clamped sequence whose keys start late
-holds its first pose until then). `_spin_gen` raises `_loop` just before the wind-up's turn and `_down`
-at the start of the wind-down; neither machine clip raises the whole clip's part event again. Measured
-on the minigun (`temp/fo3_minigun_barrel/proof/`; the old mesh stops the barrel 2.6 s into the hold): wind-up from 700 to 2,700°/s, a steady spin for
-a 6 s hold, and on release 1,362 → 586 → 158 → 0°/s, as the source clip turns it.
+- **SpinUp:** the spin clip cropped to `Fire`, no shot. At `Fire` (`TES4GunSpinFire`) it goes to Held while
+  the trigger is held and the magazine lasts (`SPIN_HELD`), else to Stop.
+- **Held:** see [the held phase](#spin-held-phase); leaves for Stop at the end of a pass (`TES4GunSpinPass`)
+  once `SPIN_HELD` fails.
+- **Stop:** the aim pose, entered on the clip's own blend (else `fAnimationDefaultBlend`), raising the next
+  pull's window and `TES4GunFireEnd`.
 
-<a id="spin-wind-down-window"></a>**The wind-down's triggers are in cropped-clip time.** The wind-down plays the
-spin clip cropped from its `Loop` key, and a clip generator's triggers count from the crop's start. They were
-written in whole-clip seconds (`Loop` + 0.01 and the clip's end − 0.02: 1.643 s and 2.48 s for
-`2hhattackspin`), past the 0.867 s cropped clip, so the re-attack window, `attackStop` and `TES4GunFireEnd` all
-fired together on the last frame. A press during the wind-down then found no window, and every later press
-started nothing: the user's minigun stopped firing for the rest of the session (the runtime log showed the four
-events in one frame, then presses with no graph events). They are now 0.01 s into the wind-down and 0.02 s
-before its end. Proof: `temp/fo3_minigun_relock/proof/` (the same burst, a press in the wind-down, then a hold:
-the old graph's last hold fires nothing, the fixed graph's fires 11 rounds).
+The spin clips play at authored speed, not `weaponSpeedMult`: an automatic's WEAP speed is its shots per second
+(`gun_speed`), so once the heavy guns converted as guns the flamer's one-second spin-up ran in an eighth of one.
+Every automatic spin gun in both games authors `AnimAttackMult` 1.0. A clip generator's triggers count from its
+crop's start, so every trigger time in the machine is crop-local (written in whole-clip seconds they fired
+together on the last frame, and a minigun stopped firing for the rest of a session).
+
+<a id="spin-held-phase"></a>**The held phase loops the spin clip, not the class' loop clip.** Fallout never plays
+`attackloop` for a spin gun: sequence type 9 rewinds the spin clip by `Loop` âˆ’ `Fire` each time it passes `Loop`
+while sustained fire holds (decomp `animation.cpp` 5964-5982), and shots come from a timer at
+1/(`FireRate` Ã— mult) (`AutoFireProcess::UpdateAutoFire` @fnv 0x00929df0), not from the clip. The converter played
+`2hhattackloop` while held, which has no camera track, so the minigun's first-person view rattled only during
+one `Fire`â†’`Loop` pass (`2hhattackspin` keys `Camera1st` Â±3.75 units fore-aft every frame of it) and then sat
+still. Held is now a blend (`timer_blend`) of the spin clip cropped to `Fire`â†’`Loop` and looping (body, camera)
+over the shot timer: the loop clip looping at `fGunLoopSpeed`, one shot per pass, swapped on a mid-pass check
+for the same clip without the shot once `SPIN_HELD` fails (`_shot_timer`), weighted on no bone (an all-zero
+`hkbBoneWeightArray`), so the rate is the gun's from the first shot. The timer loops rather than alternating two
+single-play states: each state switch cost a frame, so the minigun's 0.05 s pass took 4 frames at 60/s and it
+fired 62 rounds in a 5 s hold against New Vegas's 80 (now 82-83; the check lets at most one round follow the
+release). On release the spin finishes its pass; a press inside that pass resumes fire with no new spin-up. Measured on headless New Vegas (`fallout_instance`; `Camera1st` is the global at 0x11E07D0, which
+`PlayerCharacter::UpdateCamera` @fnv 0x0094ae40 copies into the view): the rattle runs from 1.0 s until 0.67 s
+after the release of a 5 s hold (`temp/fo3_minigun_shake/proof/`).
+
+<a id="spin-release"></a>**A release fires nothing more, and the spin stops at the next key.** Measured on
+headless New Vegas and Fallout 3 (two trials each, the barrel `##MinigunBarrel`'s rotation read every frame):
+a press released before `Fire` (0.3, 0.6, 0.9 s) fires no round, the spin-up runs on to `Fire` and the barrel
+stops about 0.15 s later; one released after `Fire` (1.2 s) fires only while held (4 rounds at 20/s) and the
+pass runs on to `Loop` before the barrel stops; a 3 s hold the same. Neither game plays the clip's `Loop`â†’end,
+and the barrel ends at rest (0Â°). The converter fired the spin-up's shots whatever the release (5 rounds per
+press) and played `Loop`â†’end on release (the barrel slowing for 1.4 s). The gun's own parts follow the machine:
+the spin clip's whole part sequence spins up, `<event>_loop` (`Fire`â†’`Loop`, looping) is raised just before
+`Fire`, and Stop raises `<event>_stop`, the clip's first, resting frame clamped (`gun_parts_falloutnv._spin_phases`).
+The Gatling laser (`attackloop`, 74) is no spin gun: both games fire it from the first frame of a press
+(1, 5, 11, 19 cells for 0.1-1.0 s presses in Fallout 3; 2, 8, 17, 29 in New Vegas). Proof:
+`temp/fo3_minigun_tap/proof/`.
 
 <a id="reload-on-the-window"></a>**The empty-magazine check sits on the
 re-attack window too.** The reload transition was only on

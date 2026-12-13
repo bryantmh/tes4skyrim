@@ -114,6 +114,18 @@ def _camera_on_upper(g: HumanoidGraph, gb: GunGraphBuilder, lower_bw, upper_bw) 
     return tuple(out)
 
 
+def _silent_weights(g: HumanoidGraph, gb: GunGraphBuilder, bw_ref) -> str:
+    """An hkbBoneWeightArray of zeros covering vanilla `bw_ref`'s bones and the camera bone: a blend child
+    that poses no bone."""
+    count = len(param_text(g.obj(bw_ref), 'boneWeights').split())
+    if gb.clips.camera_bone is not None:
+        count = max(count, gb.clips.camera_bone + 1)
+    arr = gb.add('hkbBoneWeightArray')
+    arr.param('variableBindingSet', 'null')
+    arr.param_array('boneWeights', ['0.000000'] * count)
+    return arr.ref
+
+
 def _look_twist(g: HumanoidGraph, gb: GunGraphBuilder, look, name, axis, angle_var):
     """A copy of vanilla's look twist about `axis`, its angle bound to `angle_var`."""
     t = gb.add('hkbTwistModifier')
@@ -162,6 +174,7 @@ def patch_1hm(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
     ready = class_selector(gb, 'TES4Gun_Ready_MSG',
                            lambda c: ready_machine(gb, c, lower_bw, upper_bw))
     fire_bw = _camera_on_upper(g, gb, lower_bw, upper_bw)
+    gb.silent_weights = _silent_weights(g, gb, upper_bw)
     attack = class_selector(
         gb, 'TES4Gun_Attack_MSG',
         lambda c: attack_machine(gb, c, *fire_bw))

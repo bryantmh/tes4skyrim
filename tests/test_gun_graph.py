@@ -410,4 +410,54 @@ class TestGunProfile:
 def test_spin_part_event_keeps_first_person_suffix_last():
     """A spin phase name goes before `_1st`, so the runtime still picks the first-person model."""
     assert spin_part_event('2hhattackspin', '_loop') == '2hhattackspin_loop'
-    assert spin_part_event('2hhattackspin_1st', '_down') == '2hhattackspin_down_1st'
+    assert spin_part_event('2hhattackspin_1st', '_stop') == '2hhattackspin_stop_1st'
+
+
+def test_spin_held_phase_loops_the_spin_clip_over_the_shot_timer():
+    """Held, a spin attack loops its own `Fire`-to-`Loop` stretch (as Fallout's rewind does); the class' loop
+    clip only times the shots, under a blend child that weighs on no bone.
+    See: docs/commentary/asset_convert_falloutnv.md#spin-held-phase
+    """
+    stems = {'2hhaim': _entry('2hhaim'),
+             '2hhattackspin': _entry('2hhattackspin', 2.5, keys={'fire': 0.967, 'loop': 1.633}),
+             '2hhattackloop': _entry('2hhattackloop', 0.2)}
+    gb = _builder(GunClips({'clips': list(stems.values()), 'anim_dir': gun_layout('OUT')['anim_dir'],
+                            'classes': {s: classify_stem(s) for s in stems}}),
+                  variables=[*BASE_VARS, 'fGunLoopSpeed'])
+    gb.silent_weights = '#0009'
+    root = ET.fromstring(gb.render(fire_machine(gb, '2hh')))
+    clips = [o for o in root.find('hksection') if o.get('class') == 'hkbClipGenerator']
+    held = next(o for o in clips if param_text(o, 'name').endswith('_Loop'))
+    assert param_text(held, 'mode') == 'MODE_LOOPING'
+    assert float(param_text(held, 'cropStartAmountLocalTime')) == pytest.approx(0.967)
+    assert float(param_text(held, 'cropEndAmountLocalTime')) == pytest.approx(2.5 - 1.633)
+    events = {g['name']: [e for _t, e in g['events']] for g in gb.generators}
+    assert events[param_text(held, 'name')] == ['TES4GunSpinPass']
+    machine = param_text(held, 'name')[:-len('_Loop')]
+    assert 'arrowRelease' in events[f'{machine}_Shoot']
+    assert 'arrowRelease' not in events[f'{machine}_ShotIdle']
+    children = [o for o in root.find('hksection') if o.get('class') == 'hkbBlenderGeneratorChild']
+    assert any(param_text(c, 'boneWeights') == '#0009' for c in children)
+
+
+def test_spin_up_fires_nothing_and_a_release_stops_without_the_clip_end():
+    """The spin-up carries no shot and ends at `Fire`; nothing plays the spin clip past its `Loop` key.
+    See: docs/commentary/asset_convert_falloutnv.md#spin-release
+    """
+    stems = {'2hhaim': _entry('2hhaim'),
+             '2hhattackspin': _entry('2hhattackspin', 2.5, keys={'fire': 0.967, 'loop': 1.633}),
+             '2hhattackloop': _entry('2hhattackloop', 0.2)}
+    gb = _builder(GunClips({'clips': list(stems.values()), 'anim_dir': gun_layout('OUT')['anim_dir'],
+                            'classes': {s: classify_stem(s) for s in stems}}),
+                  variables=[*BASE_VARS, 'fGunLoopSpeed'])
+    root = ET.fromstring(gb.render(fire_machine(gb, '2hh')))
+    spins = [o for o in root.find('hksection') if o.get('class') == 'hkbClipGenerator'
+             and param_text(o, 'animationName').endswith('2hhattackspin.hkx')]
+    events = {g['name']: [e for _t, e in g['events']] for g in gb.generators}
+    up = next(o for o in spins if param_text(o, 'name').endswith('_Up'))
+    assert float(param_text(up, 'cropEndAmountLocalTime')) == pytest.approx(2.5 - 0.967)
+    assert 'arrowRelease' not in events[param_text(up, 'name')]
+    assert 'TES4GunSpinFire' in events[param_text(up, 'name')]
+    assert all(float(param_text(o, 'cropEndAmountLocalTime')) >= 2.5 - 1.633 - 1e-6 for o in spins)
+    stop = [n for n, ev in events.items() if n.split('_Stop')[0] != n and 'TES4GunFireEnd' in ev]
+    assert stop

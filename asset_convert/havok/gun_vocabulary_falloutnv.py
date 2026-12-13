@@ -81,10 +81,10 @@ ATTACK_ACTIONS = ('attackleft', 'attackright', 'attack3', 'attack4',
                   'placemine2')
 #: The attack action that fires once per loop pass (automatic weapons).
 LOOP_ACTION = 'attackloop'
-#: The attacks that wind up to a `Loop` key, repeat from `Fire` to `Loop` while held, then wind down.
+#: The attacks that spin up to a `Fire` key, then repeat from `Fire` to `Loop` while held.
 SPIN_ACTIONS = ('attackspin', 'attackspin2')
-#: A spin attack's part phases after its wind-up: the held loop (`Fire` to `Loop` key), the wind-down (`Loop` to end).
-SPIN_PART_PHASES = ('_loop', '_down')
+#: A spin attack's part phases: the held loop (`Fire` to `Loop` key), the stop (the clip's first, resting frame).
+SPIN_PART_PHASES = ('_loop', '_stop')
 
 
 def spin_part_event(event: str, phase: str) -> str:

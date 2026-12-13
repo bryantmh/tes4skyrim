@@ -60,7 +60,7 @@ LOOP_SPEED_VAR = 'fGunLoopSpeed'
 #: Events the gun clips raise for their own machines.
 GUN_EVENTS = ('TES4GunFireEnd', 'TES4GunReloadStart', 'TES4GunReloadEnd',
               'TES4GunAttackEnd', 'TES4GunReloadRequest', 'reloadStart',
-              'TES4GunFire', 'TES4GunAttach', 'TES4GunSpinLoop', 'TES4GunLoopEnd',
+              'TES4GunFire', 'TES4GunAttach', 'TES4GunSpinFire', 'TES4GunLoopEnd', 'TES4GunSpinPass',
               *DIRECTION_BAND_EVENTS)
 #: A throw clip's Attach key: the next grenade is in hand, so FalloutRuntime shows the weapon again.
 ATTACH_EVENT = 'TES4GunAttach'
@@ -218,6 +218,8 @@ class GunGraphBuilder(GraphBuilder):
         self._names = set()
         self._sync_fx = None
         self._crossfades = {}
+        #: An all-zero hkbBoneWeightArray ref, set by the patch that knows the skeleton (timer_blend).
+        self.silent_weights = None
 
     def _blend_effect(self):
         """The 0.3s blend, in the SSE enum spelling (HKX2E rejects the LE one)."""
@@ -232,9 +234,7 @@ class GunGraphBuilder(GraphBuilder):
 
         See: docs/commentary/asset_convert_falloutnv.md#authored-blends
         """
-        times = [(self.clips.entries[s].get('blend') or {}).get(side)
-                 for side, stems in (('out', from_stems), ('in', to_stems)) for s in stems]
-        seconds = max((t for t in times if t), default=DEFAULT_BLEND_SECONDS)
+        seconds = self.blend_seconds(from_stems, to_stems)
         key = (round(seconds, 4), sync)
         if key not in self._crossfades:
             self._crossfades[key] = self.blend_effect(
@@ -242,6 +242,12 @@ class GunGraphBuilder(GraphBuilder):
                 'SELF_TRANSITION_MODE_CONTINUE_IF_CYCLIC_BLEND_IF_ACYCLIC',
                 'FLAG_SYNC' if sync else 'FLAG_IGNORE_FROM_WORLD_FROM_MODEL')
         return self._crossfades[key]
+
+    def blend_seconds(self, from_stems, to_stems) -> float:
+        """The longest authored out-blend of `from_stems` and in-blend of `to_stems`, else the default."""
+        times = [(self.clips.entries[s].get('blend') or {}).get(side)
+                 for side, stems in (('out', from_stems), ('in', to_stems)) for s in stems]
+        return max((t for t in times if t), default=DEFAULT_BLEND_SECONDS)
 
     def sync_effect(self):
         """Vanilla's DefaultSyncBlendTransition (`blendDefault` seconds, FLAG_SYNC), built once: the to-clip starts
@@ -388,15 +394,18 @@ class GunGraphBuilder(GraphBuilder):
 
     def trans_c(self, items, instant=False, effect=None):
         """Transition array from (event, to_state, cond_expr, priority, flags
-        [, window]); `window` names the (open, close) events of an initiate
-        interval. `instant` drops the blend effect: one-frame switches; `effect` replaces it.
+        [, window[, row effect]]); `window` names the (open, close) events of an initiate
+        interval. `instant` drops the blend effect: one-frame switches; `effect` replaces it; a row's own
+        effect overrides both.
         See: docs/commentary/asset_convert_falloutnv.md#fire-rate
         """
         rows = []
-        for event, to, cond, prio, flags, *window in items:
-            win = window[0] if window else None
+        for event, to, cond, prio, flags, *extra in items:
+            win = extra[0] if extra else None
+            own = extra[1] if len(extra) > 1 else None
+            fx = own or (None if instant else effect or self.blend_fx)
             rows.append(_TRANS_C_TMPL.format(
-                effect='null' if instant else (effect or self.blend_fx).ref,
+                effect=fx.ref if fx else 'null',
                 cond=self.condition(cond) if cond else 'null',
                 event_id=self.eid[event], to_state=to, priority=prio,
                 win_in=self.eid[win[0]] if win else -1,
@@ -421,9 +430,18 @@ class GunGraphBuilder(GraphBuilder):
 
     def body_blend(self, name, lower_ref, upper_ref, lower_bw, upper_bw):
         """Lower/upper body blend with the vanilla bone-weight arrays."""
+        return self.weighted_blend(name, [(lower_ref, lower_bw, 1.0), (upper_ref, upper_bw, 0.0)])
+
+    def timer_blend(self, name, pose_ref, timer_ref):
+        """`pose_ref` with `timer_ref` running under it: the timer's triggers fire, but it weighs on no bone.
+        See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
+        """
+        return self.weighted_blend(name, [(pose_ref, 'null', 1.0), (timer_ref, self.silent_weights, 0.0)])
+
+    def weighted_blend(self, name, children):
+        """A plain blender over (generator, bone weights ref, worldFromModel weight) children at weight 1."""
         refs = []
-        for gen, bw, wfm in ((lower_ref, lower_bw, 1.0),
-                             (upper_ref, upper_bw, 0.0)):
+        for gen, bw, wfm in children:
             ch = self.add('hkbBlenderGeneratorChild')
             ch.param('variableBindingSet', 'null')
             ch.param('generator', gen)
@@ -623,11 +641,25 @@ def _pitched(gb: GunGraphBuilder, cls, action, iron, prefix=''):
     return tuple(gb.clips.find(cls, action, prefix, pitch=p, iron=iron) for p in ('down', None, 'up'))
 
 
+def _shot_timer(gb: GunGraphBuilder, name, loop_stem):
+    """The held spin's shots: the class' loop clip looping at the gun's rate (LOOP_SPEED_VAR), one shot per pass;
+    a mid-pass check swaps it for the same clip without the shot once SPIN_HELD fails, and back on a press.
+    See: docs/commentary/asset_convert_falloutnv.md#spin-held-phase
+    """
+    check = (gb.clips.entries[loop_stem]['duration'] / 2, 'TES4GunLoopEnd', False)
+    shoot = gb.clip(f'{name}_Shoot', loop_stem, True, triggers=[(0.02, SHOT_EVENT, False), check],
+                    speed_var=LOOP_SPEED_VAR, parts=False)
+    idle = gb.clip(f'{name}_ShotIdle', loop_stem, True, triggers=[check], speed_var=LOOP_SPEED_VAR, parts=False)
+    return gb.sm(f'{name}_Shots', [
+        gb.state_c(0, 'Shoot', shoot.ref, [('TES4GunLoopEnd', 1, f'!({SPIN_HELD})', 0, None)], True),
+        gb.state_c(1, 'ShotIdle', idle.ref, [('TES4GunLoopEnd', 0, SPIN_HELD, 0, None)], True)])
+
+
 def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
-    """A spin attack as FNV plays it, or None without a `Loop` key or a loop clip: the wind-up to the
-    `Loop` key firing from the `Fire` key, the class' loop clip at the gun's rate while the button is held
-    and the magazine lasts, then the wind-down from `Loop` to the end, which ends the shot. Wind clips play
-    at authored speed; the gun's parts loop the spin clip's `Fire`-to-`Loop` stretch while held.
+    """A spin attack as Fallout plays it, or None without a `Loop` key or a loop clip: the spin-up to the
+    `Fire` key, firing nothing; then, while SPIN_HELD, the spin clip's `Fire`-to-`Loop` stretch looping (body,
+    camera, parts) over the shot timer; at `Fire` or at the end of a pass once not held, the stop. Spin clips
+    play at authored speed.
     See: docs/commentary/asset_convert_falloutnv.md#spin-attacks
     """
     timing = gb.clips.timing_stem(cls, action, iron, prefix)
@@ -637,30 +669,33 @@ def _spin_gen(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
     if 'loop' not in keys or not loop_stem:
         return None
     fire, turn = keys.get('fire', 0.02), keys['loop']
-    period = gb.clips.entries[loop_stem]['duration']
-    shots = [(fire + k * period, SHOT_EVENT, False) for k in range(int((turn - fire) / period) + 1)]
     phases = gb.clips.spin_parts(timing)
-    held = [(turn - 0.01, phases['_loop'], False)] if phases else []
+    held = [(fire - 0.02, phases['_loop'], False)] if phases else []
     stems = _pitched(gb, cls, action, iron, prefix)
-    up = gb.pitch_blend(f'{name}_Up', stems, [*shots, (turn - 0.01, 'TES4GunSpinLoop', False), *held],
-                        looping=False, crop=(0.0, dur - turn))
-    loop_trig = [(0.02, SHOT_EVENT, False), (0.0, 'TES4GunLoopEnd', True)]
-    loops = [gb.pitch_blend(f'{name}_Loop{x}', _pitched(gb, cls, LOOP_ACTION, iron, prefix), loop_trig,
-                            looping=False, speed_var=LOOP_SPEED_VAR, parts=not phases) for x in 'AB']
-    wound = [(0.0, phases['_down'], False)] if phases else []
-    end = dur - turn - 0.02
-    down = gb.pitch_blend(f'{name}_Down', stems,
-                          [(0.01, ATTACK_WINDOW[0], False), (0.01, 'attackStop', False),
-                           (end, ATTACK_WINDOW[1], False), (end, 'TES4GunFireEnd', False), *wound],
-                          looping=False, crop=(turn, 0.0), parts=not phases)
-    more = f'(iGunAuto == 1) && !({RELOAD_COND})'
+    up = gb.pitch_blend(f'{name}_Up', stems, [(fire - 0.01, 'TES4GunSpinFire', False), *held],
+                        looping=False, crop=(0.0, dur - fire))
+    spin = gb.pitch_blend(f'{name}_Loop', stems, [(turn - fire - 0.02, 'TES4GunSpinPass', False)],
+                          looping=True, parts=False, crop=(fire, dur - turn))
+    loop = gb.timer_blend(f'{name}_Held', spin.ref, _shot_timer(gb, name, loop_stem).ref)
+    played = [s for s in stems if s]
+    fx = gb.crossfade(played, ())
+    stop = _spin_stop(gb, cls, name, gb.blend_seconds(played, ()), phases)
     return gb.sm(f'{name}_Spin', [
-        gb.state_c(0, 'WindUp', up.ref, [('TES4GunSpinLoop', 1, None, 0, None)], True),
-        gb.state_c(1, 'LoopA', loops[0].ref, [('TES4GunLoopEnd', 2, more, 1, None),
-                                              ('TES4GunLoopEnd', 3, None, 0, None)], True),
-        gb.state_c(2, 'LoopB', loops[1].ref, [('TES4GunLoopEnd', 1, more, 1, None),
-                                              ('TES4GunLoopEnd', 3, None, 0, None)], True),
-        gb.state_c(3, 'WindDown', down.ref)])
+        gb.state_c(0, 'SpinUp', up.ref, [('TES4GunSpinFire', 1, SPIN_HELD, 1, None),
+                                         ('TES4GunSpinFire', 2, None, 0, None, None, fx)], True),
+        gb.state_c(1, 'Held', loop.ref, [('TES4GunSpinPass', 2, f'!({SPIN_HELD})', 0, None, None, fx)], True),
+        gb.state_c(2, 'Stop', stop.ref)])
+
+
+def _spin_stop(gb: GunGraphBuilder, cls, name, seconds, phases):
+    """The spin's stop: the aim pose, entered on a `seconds` crossfade, raising the parts' rest (`_stop`), the
+    next pull's window and, once the crossfade is done, TES4GunFireEnd.
+    See: docs/commentary/asset_convert_falloutnv.md#spin-release
+    """
+    rest = [(0.0, phases['_stop'], False)] if phases else []
+    return pose_gen(gb, cls, f'{name}_Stop', parts=False, triggers=[
+        *rest, (0.01, ATTACK_WINDOW[0], False), (0.01, 'attackStop', False),
+        (seconds, ATTACK_WINDOW[1], False), (seconds, 'TES4GunFireEnd', False)])
 
 
 def _one_attack(gb: GunGraphBuilder, cls, action, name, iron, prefix=''):
@@ -760,6 +795,8 @@ def reload_msg(gb: GunGraphBuilder, cls):
 
 #: Reload when the magazine the WEAP declares is spent (0 = unknown, never).
 RELOAD_COND = '(iGunClipSize > 0) && (iGunShots >= iGunClipSize)'
+#: While the trigger is held and the magazine lasts.
+SPIN_HELD = f'(iGunAuto == 1) && !({RELOAD_COND})'
 
 
 def fire_machine(gb: GunGraphBuilder, cls, reload_entry=False):
