@@ -271,6 +271,32 @@ class _Compiler:
         return ok_count, errors
 
 
+def compile_standalone(config: dict, name: str, src_dir, out_dir, extra_headers=()) -> bool:
+    """Compile one hand-written script `<src_dir>/<name>.psc` into `out_dir`, outside any plugin's
+    script stage (the project's own mods), against the vanilla, SKSE and `extra_headers` headers.
+    True on success; the reason is printed otherwise.
+    """
+    compiler = SCRIPT_DIR / "external" / "papyrus-compiler" / "papyrus.exe"
+    headers = find_skyrim_source_scripts(config)
+    if not headers or not compiler.is_file():
+        print(f"  ERROR: Skyrim Papyrus source headers (<Skyrim SE>\\Data\\Source\\Scripts) "
+              f"or the compiler ({compiler}) not found")
+        return False
+    argv = [str(compiler), "compile", "-nocache", "-i", str(Path(src_dir) / f"{name}.psc"), "-o", str(out_dir)]
+    for d in (headers, find_skse_source_scripts(config), *extra_headers, src_dir):
+        argv += ["-h", str(d)] if d else []
+    Path(out_dir).mkdir(parents=True, exist_ok=True)
+    r = subprocess.run(windows_cmd(argv), capture_output=True, text=True, timeout=90,
+                       cwd=str(SCRIPT_DIR), **_POPEN_FLAGS)
+    pex = Path(out_dir) / f"{name}.pex"
+    if r.returncode != 0 or not pex.is_file():
+        print(f"  COMPILE FAILED ({name}):")
+        print("   ", ((r.stdout or "") + (r.stderr or "")).strip().replace("\n", "\n    "))
+        return False
+    print(f"  compiled {name}.pex ({pex.stat().st_size} bytes)")
+    return True
+
+
 def _own_psc_files(file_name: str, script_src: Path) -> list:
     """The .psc files `file_name` wrote: all of them, unless the folder is shared.
 

@@ -18,6 +18,7 @@
 #include "main_thread.h"
 #include "object_script.h"
 #include "object_tick.h"
+#include "peers.h"
 
 namespace tesruntime::mw {
 namespace gamecalls {
@@ -350,6 +351,7 @@ int DeathHook(void* sink, const void* event, void* source) {
         if (state == ids::kDeathStateDying) {
             NoteEngineDeath(FormIdOf(actor));
             NoteDeathSpot(actor);
+            if (PeerCalls().actorDying) PeerCalls().actorDying(actor);
         }
     }
     return g_death(sink, event, source);

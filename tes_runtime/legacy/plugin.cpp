@@ -24,6 +24,7 @@
 #include "paths.h"
 #include "peers.h"
 #include "radiation.h"
+#include "settings.h"
 #include "skse_abi.h"
 
 namespace tesruntime {
@@ -216,6 +217,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
         part->load(start);
     }
     mw::StartRadiation(start.messaging);
+    Log("settings: MCM events %s", InstallSettingsEvents(start.messaging) ? "installed" : "NOT installed");
     return true;
 }
 

@@ -80,7 +80,7 @@ if not "%ERR%"=="0" (
 echo [build] compiling the Fallout part...
 pushd "%RT%\fallout"
 cl %FLAGS% /I"%RT%\fallout" /I"%RT%\legacy" ^
-   fallout_part.cpp "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\gun_spread.cpp" "%RT%\legacy\gun_holster.cpp" "%RT%\legacy\gun_pitch.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" sever.cpp ^
+   "%RT%\legacy\fallout_part.cpp" "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\gun_spread.cpp" "%RT%\legacy\gun_holster.cpp" "%RT%\legacy\gun_pitch.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" "%RT%\legacy\sever.cpp" "%RT%\legacy\sever_effects.cpp" "%RT%\legacy\sever_limb.cpp" ^
    "%RT%\legacy\terminal.cpp" "%RT%\legacy\terminal_hack.cpp" "%RT%\legacy\terminal_lock.cpp" terminal_sound.cpp "%RT%\legacy\mines.cpp" "%RT%\legacy\thrown.cpp" "%RT%\legacy\beam.cpp" "%RT%\legacy\pipboy.cpp" ^
    /Fo:"%~dp0obj\fallout\\"
 set ERR=%errorlevel%
@@ -114,8 +114,8 @@ echo [build] compiling the Morrowind part...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\morrowind_part.cpp" "%MWP%\store.cpp" "%MWP%\scope.cpp" ^
    "%MWP%\menu.cpp" "%RT%\legacy\menu_widgets.cpp" "%MWP%\attribute_buffs.cpp" ^
-   "%RT%\legacy\karma.cpp" "%RT%\legacy\stat_tip.cpp" "%MWP%\stats_sheet.cpp" ^
-   "%MWP%\stat_rows.cpp" "%MWP%\perks_button.cpp" "%MWP%\perks_skills.cpp" "%RT%\legacy\levelup_menu.cpp" ^
+   "%RT%\legacy\karma.cpp" "%RT%\legacy\stat_tip.cpp" "%RT%\legacy\stats_sheet.cpp" ^
+   "%MWP%\stat_rows.cpp" "%RT%\legacy\perks_button.cpp" "%MWP%\perks_skills.cpp" "%RT%\legacy\levelup_menu.cpp" ^
    "%MWP%\chargen_tables.cpp" "%MWP%\topic_events.cpp" "%MWP%\skyrim_persuasion.cpp" ^
    "%MWP%\filter.cpp" "%MWP%\session.cpp" "%RT%\legacy\activation.cpp" "%MWP%\game_actor.cpp" ^
    "%RT%\legacy\conversation.cpp" "%MWP%\script_context.cpp" "%MWP%\dialogue_state.cpp" "%MWP%\script_runner.cpp" ^
@@ -145,7 +145,8 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
    "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" ^
    "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
-   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" /Fo:obj\morrowind\
+   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" ^
+   /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: radiation or the character sheet's legacy files failed to compile
     exit /b 1

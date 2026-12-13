@@ -170,6 +170,7 @@ def export_CREA(rec: Record) -> list:
     emit_float(lines, "BNAM.BaseScale", get_subrecord(rec, "BNAM"))
     emit_float(lines, "WNAM.FootWeight", get_subrecord(rec, "WNAM"))
     emit_formid(lines, "CSCR.InheritSound", get_subrecord(rec, "CSCR"))
+    emit_formid(lines, "PNAM.BodyPartData", get_subrecord(rec, "PNAM"))
     nift = get_subrecord(rec, "NIFT")
     if nift:
         lines.append(f"NIFT.Size={len(nift.data)}")

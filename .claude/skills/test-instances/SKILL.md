@@ -133,6 +133,15 @@ python -m tools.live.test_instance --instance 2 stop
 
 ## Proof for the user
 
+The procedure and its checker are the **proof** skill (`python -m tools.live.proof`); this section
+adds the case-run rules.
+
+🛑 **Proving one case is ONE run: `--from X --to X`** from the checkpoint nearest before X
+(list `Saves/mwtest_*.ess` first). Never run earlier cases as setup, never forge a checkpoint,
+never place things by hand in the kept game. Before changing an `expect`, read the cases before
+it: the checkpoint holds the state they leave, and the case's own steps must create what it
+asserts. No checkpoint before X: say so and ask.
+
 1. Reproduce: run the case (or `smoke`/`--keep` + console placement) on the
    current build; `shot` the failure.
 2. Fix, build every touched stage, `build` the instance again.

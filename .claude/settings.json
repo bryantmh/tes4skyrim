@@ -69,6 +69,11 @@
             "type": "command",
             "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/doc_rules_gate.py\"",
             "timeout": 120
+          },
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/proof_gate.py\"",
+            "timeout": 30
           }
         ]
       }

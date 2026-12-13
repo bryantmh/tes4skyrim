@@ -24,10 +24,8 @@ damage) and 100 (unarmed reach). One race is created per unique
 folder/project but list different NIFZ parts — get separate races that
 reference the same generated behavior project.
 
-Deliberate v1 simplifications (documented in docs/commentary/asset_convert_creature.md):
-GNAM points at the vanilla canine body-part data (bone names won't match
-the Oblivion skeleton — hits still register, dismember targeting is off),
-and ARMA has no footstep SNDD yet.
+GNAM is written as the vanilla canine body part data and patched at the end
+to a generated one (creature_body_parts).
 """
 
 from asset_convert.game_paths import find_nocase
@@ -42,6 +40,7 @@ from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
                      pack_formid_subrecord, pack_obnd)
 from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..overrides.adoption import generated_formid
+from ..record_types.bodypart_falloutnv import record_formid
 from ..record_types.equipment import attack_spell, weapon_anim_type
 from .creature_projects import (bodies_of, folder_of,
                                 folders_built_by_master, load_projects)
@@ -397,114 +396,20 @@ def build_creature_voice_types(writer) -> int:
     return len(_CREA_VOICE_MAP)
 # folder → project summary (attacks etc.) for anything else that needs it
 _PROJECTS = {}
+#: The exported CREA field naming its FO3/FNV body part data (TES4 creatures have none).
+_PARTS_KEY = 'PNAM.BodyPartData'
+#: Generated race FormID -> (folder, authored BPTD FormID or 0), read by creature_body_parts.
+_RACE_BODY_PARTS = {}
 
 
-# folder → generated BPTD FormID, filled by build_creature_body_parts()
-# at the END of the import run (allocation-last contract, like the VTYPs).
-_CREA_BPTD_MAP = {}
-
-# Vanilla DogBodyPartData (0x0004FBF5) BPND payloads, verbatim. Torso is
-# part type 0, Head part type 1; everything else in the struct is the
-# vanilla default block.
-_BPND_TORSO = bytes.fromhex(
-    '0000803F000005FF640000000000000000000000000000000000803F00000000000000'
-    '00000000000000803F00000000000000000000000000000000000000000000000000000'
-    '00000000000000000000000803F')
-_BPND_HEAD = bytes.fromhex(
-    '0000803F000105FF640000000000000000000000000000000000803F00000000000000'
-    '00000000000000803F00000000000000000000000000000000000000000000000000000'
-    '00000000000000000000000803F')
-_BPTD_MODT = bytes.fromhex('020000000000000000000000')
+def creature_project(folder: str):
+    """The converted creature project for a model folder, or None."""
+    return _PROJECTS.get(folder)
 
 
-def build_creature_body_parts(writer) -> int:
-    """Phase LAST: one BPTD (body part data) per creature folder.
-
-    Every generated creature RACE was pointing its GNAM at the vanilla
-    CANINE body part data, whose part node names (Canine_Pelvis,
-    Canine_Head) exist in no converted skeleton — so the engine's
-    ragdoll/hit binding had nothing to attach to: corpses could not be
-    grabbed with havok and sank through the floor. Each folder now gets a
-    BPTD in the vanilla dog LAYOUT (Head part + Torso part) but with THIS
-    skeleton's actual ragdoll part bones as the node names.
-
-    Allocated last so no other generated FormID moves; the RACE GNAM slots
-    are byte-patched afterwards (patch_creature_bptd).
-    """
-    _CREA_BPTD_MAP.clear()
-    for folder in sorted({f for _r, f in _CREA_RACE_MAP.values()}):
-        proj = _PROJECTS.get(folder) or {}
-        part_bones = proj.get('ragdoll_bones') or []
-        if not part_bones:
-            continue
-        skel = proj['skeleton_nif']
-        base_path = f'BASE Meshes\\{skel}'
-        torso_node = part_bones[0]
-        spine = next((b for b in part_bones
-                      if 'spine' in b.lower() or 'chest' in b.lower()),
-                     torso_node)
-        # Oblivion rigs name the head bone 'Bip01 Head' OR 'Bip01 Skull';
-        # vanilla BPTDs match ('Canine_Head', cow 'Scull')
-        head = next((b for b in part_bones
-                     if 'head' in b.lower() or 'skull' in b.lower()
-                     or 'scull' in b.lower()), None)
-
-        def _part(name, node, target, bpnd):
-            s = pack_string_subrecord('BPTN', name)
-            s += pack_string_subrecord('BPNN', node)
-            s += pack_string_subrecord('BPNT', target)
-            s += pack_string_subrecord('BPNI', base_path)
-            s += pack_subrecord('BPND', bpnd)
-            # NAM1 is the Limb Replacement Model *path*. All 76 vanilla body
-            # parts write it as the empty string (a lone NUL). Writing '0'
-            # here made it a 1-character filename, so the engine took the
-            # "has a replacement mesh" branch and fed "0" into the archive
-            # path-hash lookup, faulting during load. NAM5 (wbModelInfo) is
-            # zero-length in vanilla, not a NUL-terminated empty string.
-            s += pack_string_subrecord('NAM1', '')
-            s += pack_string_subrecord('NAM4', base_path)
-            s += pack_subrecord('NAM5', b'')
-            return s
-
-        edid = f'TES4{folder.capitalize()}BodyPartData'
-        fid = generated_formid(writer, 'BPTD', edid, 'CREA_BPTD', folder)
-        subs = pack_string_subrecord('EDID', edid)
-        subs += pack_string_subrecord('MODL', skel)
-        subs += pack_subrecord('MODT', _BPTD_MODT)
-        # vanilla dog order: Head part first, Torso second
-        if head:
-            subs += _part('Head', head, head, _BPND_HEAD)
-        subs += _part('Torso', torso_node, spine, _BPND_TORSO)
-        writer.add_record('BPTD', pack_record('BPTD', fid, 0, subs))
-        _CREA_BPTD_MAP[folder] = fid
-    return len(_CREA_BPTD_MAP)
-
-
-def patch_creature_bptd(writer) -> int:
-    """Point every generated creature RACE's GNAM at its folder's BPTD
-    (same placeholder-then-patch approach as the voice types)."""
-    if not _CREA_BPTD_MAP:
-        return 0
-    race_bptd = {}
-    for _crea_fid, (race_fid, folder) in _CREA_RACE_MAP.items():
-        b = _CREA_BPTD_MAP.get(folder)
-        if b:
-            race_bptd[race_fid] = b
-    patched = 0
-    records = writer._top_groups.get('RACE') or []
-    for i, blob in enumerate(records):
-        if len(blob) < 24:
-            continue
-        fid = struct.unpack_from('<I', blob, 12)[0]
-        bptd = race_bptd.get(fid)
-        if not bptd:
-            continue
-        at = blob.find(b'GNAM', 24)
-        if at < 0 or struct.unpack_from('<H', blob, at + 4)[0] != 4:
-            continue
-        records[i] = blob[:at + 6] + struct.pack('<I', bptd) + blob[at + 10:]
-        patched += 1
-    return patched
+def race_body_parts() -> dict:
+    """{generated race FormID: (folder, authored BPTD FormID or 0)}."""
+    return _RACE_BODY_PARTS
 
 
 def patch_creature_voices(writer) -> int:
@@ -1171,16 +1076,35 @@ def _race_is_armed(vnam: int) -> bool:
     return bool(vnam & ~(_VNAM_BASE | _VNAM_HAND_TO_HAND | _VNAM_SPELL))
 
 
+def _race_shape(rec: dict) -> tuple:
+    """(attack reach, authored body part data source FormID or 0): what splits a race."""
+    return _attack_reach(rec), int(get_str(rec, _PARTS_KEY, '0'), 16)
+
+
+def _variant_suffix(shape: tuple, founder: tuple) -> str:
+    """The EDID suffix of a variant race: Reach<r> and/or Parts<source BPTD>; '' for the founder."""
+    reach = f'Reach{shape[0]}' if shape[0] != founder[0] else ''
+    return reach + (f'Parts{shape[1]:08X}' if shape[1] != founder[1] else '')
+
+
+def _variant_race(writer, edid: str, key, shape: tuple, founder: tuple) -> int:
+    """A variant race's FormID; a reach-only variant keeps its (key, reach) id."""
+    edid += _variant_suffix(shape, founder)
+    if shape[1] == founder[1]:
+        return generated_formid(writer, 'RACE', edid, 'CREA_RACE_REACH', (key, shape[0]))
+    return generated_formid(writer, 'RACE', edid, 'CREA_RACE_PARTS', (key, shape))
+
+
 def _build_race_chain(writer, rec, folder: str, bodies: list, proj: dict,
                       key, race_recs: dict, talkers: set) -> tuple:
     """Emit the RACE + skin ARMA/ARMO pair for one (folder, bodies) key.
 
-    The race takes the founding record's attack reach; every other authored
-    reach among the CREA sharing it gets a variant race, identical but for
-    that reach, keyed on (key, reach) and sharing the skin.  FormIDs derive
-    from authored data, never walk order.  Every race allows PC dialogue when
+    The race takes the founding record's shape (attack reach, authored body
+    part data); every other shape among the CREA sharing it gets a variant
+    race, identical but for that, sharing the skin.  FormIDs derive from
+    authored data, never walk order.  Every race allows PC dialogue when
     any sharing CREA is in `talkers`.  Returns
-    ``(race FormID, {reach: variant race FormID}, VNAM equipment flags)``.
+    ``(race FormID, {shape: variant race FormID}, VNAM equipment flags)``.
     See: docs/commentary/tes5_import_actors.md#reach-variant-races
     """
     edid = get_str(rec, 'EditorID') or folder
@@ -1192,16 +1116,17 @@ def _build_race_chain(writer, rec, folder: str, bodies: list, proj: dict,
     full = get_str(rec, 'FULL') or edid
     recs = race_recs.get(key, [rec])
     vnam = _creature_equip_flags(recs)
-    variants = {r: generated_formid(writer, 'RACE', f'TES4{edid_base}RaceReach{r}',
-                                    'CREA_RACE_REACH', (key, r))
-                for r in sorted({_attack_reach(x) for x in recs})
-                if r != _attack_reach(rec)}
+    founder = _race_shape(rec)
+    variants = {s: _variant_race(writer, f'TES4{edid_base}Race', key, s, founder)
+                for s in sorted({_race_shape(x) for x in recs} - {founder})}
+    parts = {_race_shape(x)[1]: record_formid(x, _PARTS_KEY) for x in recs}
     talks = any(get_formid(x, 'FormID') in talkers for x in recs)
-    for reach, fid in [(None, race_fid)] + sorted(variants.items()):
-        suffix = f'Reach{reach}' if reach else ''
+    for shape, fid in [(founder, race_fid)] + sorted(variants.items()):
         _build_race(writer, rec, folder, bodies, proj, fid, skin_fid,
-                    f'TES4{edid_base}Race{suffix}', full,
-                    vnam_flags=vnam, race_recs=recs, reach=reach, talks=talks)
+                    f'TES4{edid_base}Race{_variant_suffix(shape, founder)}', full,
+                    vnam_flags=vnam, race_recs=recs,
+                    reach=shape[0] if shape != founder else None, talks=talks)
+        _RACE_BODY_PARTS[fid] = (folder, parts[shape[1]])
     build_unarmed_abilities(writer, key, recs, f'TES4{edid_base}')
     _build_skin(writer, folder, bodies, race_fid, skin_fid,
                 edid_base, proj['body_dir'], list(variants.values()))
@@ -1243,6 +1168,7 @@ def _reset_tables() -> None:
     """Forget the previous plugin's creature race, folder, ARMA and ability tables."""
     _CREA_RACE_MAP.clear()
     _CREA_FOLDER_MAP.clear()
+    _RACE_BODY_PARTS.clear()
     _CREA_ARMA_FOLDER.clear()
     reset_unarmed_abilities()
 
@@ -1310,6 +1236,6 @@ def _build_all_races(writer, by_type: dict, race_recs: dict, talkers: set,
                                           bodies, proj, key, race_recs,
                                           talkers)
         race_fid, variants, _vnam = made[key]
-        _CREA_RACE_MAP[fid] = (variants.get(_attack_reach(rec), race_fid),
+        _CREA_RACE_MAP[fid] = (variants.get(_race_shape(rec), race_fid),
                                folder)
     return made

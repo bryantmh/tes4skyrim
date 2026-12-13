@@ -31,7 +31,7 @@ _MAX_DEPTH = 8
 #: Inherited with Model/Animation, and read by the creature race builder.
 _MODEL_KEYS = ('Model.MODL', 'Model.MODB', 'Model.MODT', 'HNAM.Hair',
                'LNAM.HairLength', 'ENAM.Eyes', 'HCLR.R', 'HCLR.G', 'HCLR.B',
-               'FGGS', 'FGGA', 'FGTS', 'NIFT.Size')
+               'FGGS', 'FGGA', 'FGTS', 'NIFT.Size', 'PNAM.BodyPartData')
 
 #: Inherited with AI Data; Aggression and Confidence drive the combat tiers.
 _AIDT_KEYS = ('AIDT.Aggression', 'AIDT.Confidence', 'AIDT.EnergyLevel',

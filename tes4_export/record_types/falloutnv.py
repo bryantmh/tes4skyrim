@@ -20,7 +20,7 @@ from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_
                                   export_RADIATION_STAGE)
 from .recipe_falloutnv import export_RCCT, export_RCPE
 from .terminal_falloutnv import emit_terminal
-from .common import (emit_float, emit_formid, emit_model, emit_raw_hex,
+from .common import (emit_float, emit_formid, emit_model, emit_raw_hex, escape_value,
                      emit_script, emit_string, emit_u8, emit_u16, emit_u32)
 from .equipment import export_ARMO
 
@@ -184,7 +184,7 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
     """The gun's projectile, ammo use, rate fields and sound links.
 
     DNAM offsets (wbDefinitionsFNV): 14 Ammo Use, 16 Min Spread, 20 Spread, 28 Sight FOV, 36
-    Projectile, 42 Projectile Count, 60 Animation Attack Multiplier, 64
+    Projectile, 42 Projectile Count, 52 On Hit, 60 Animation Attack Multiplier, 64
     Fire Rate, 88 Attack Shots/Sec, 104 Skill. SNAM appears twice (shoot 3D, shoot
     distant); the first is the shot. MOD3 is the scope overlay model, EFSD its effect.
     See: docs/commentary/tes4_export_falloutnv.md#projectiles
@@ -202,8 +202,12 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
         emit_float(lines, "DNAM.AnimAttackMult", dnam, 60)
         emit_float(lines, "DNAM.FireRate", dnam, 64)
         emit_float(lines, "DNAM.ShotsPerSec", dnam, 88)
+    if dnam and len(dnam.data) >= 56:
+        lines.append(f"DNAM.OnHit={struct.unpack_from('<I', dnam.data, 52)[0]}")
     if dnam and len(dnam.data) >= 108:
         lines.append(f"DNAM.Skill={struct.unpack_from('<i', dnam.data, 104)[0]}")
+    if dnam and len(dnam.data) >= 120:
+        emit_float(lines, "DNAM.LimbDmgMult", dnam, 116)
     for sig in _WEAP_FORMIDS:
         emit_formid(lines, sig, get_subrecord(rec, sig))
     emit_string(lines, "NNAM", get_subrecord(rec, "NNAM"))
@@ -749,6 +753,50 @@ def export_MESSAGE(rec: Record) -> list:
     return lines
 
 
+#: BPTD per-part subrecords (a part starts at its BPTN) -> the Part[i] key the importer reads.
+_BPTD_PART_KEYS = {"BPTN": "Name", "BPNN": "Node", "BPNT": "Target", "BPNI": "IKStart",
+                   "NAM1": "LimbReplacementModel", "NAM4": "GoreTargetBone"}
+
+
+def export_BODYPARTDATA(rec: Record) -> list:
+    """A BPTD: model, then each part's names, gore models and its 84-byte BPND as hex.
+
+    See: docs/commentary/asset_convert_falloutnv.md#dismemberment
+    """
+    lines = []
+    emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
+    emit_model(lines, "Model", rec)
+    count = -1
+    for sub in rec.subrecords:
+        if sub.type == "BPTN":
+            count += 1
+        if count < 0:
+            continue
+        if sub.type in _BPTD_PART_KEYS:
+            emit_string(lines, f"Part[{count}].{_BPTD_PART_KEYS[sub.type]}", sub)
+        elif sub.type == "BPND":
+            lines.append(f"Part[{count}].BPND={sub.data.hex().upper()}")
+    lines.append(f"PartCount={count + 1}")
+    return lines
+
+
+def export_DEBRIS(rec: Record) -> list:
+    """A DEBR: each DATA (percentage, model path, flags; 0x01 = has collision) as `Model[i]`.
+
+    See: docs/commentary/asset_convert_falloutnv.md#dismemberment
+    """
+    lines = []
+    emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
+    models = get_all_subrecords(rec, "DATA")
+    for i, sub in enumerate(models):
+        path, _, rest = sub.data[1:].partition(b"\0")
+        lines.append(f"Model[{i}].Percentage={sub.data[0]}")
+        lines.append(f"Model[{i}].Path={escape_value(path.decode('cp1252'))}")
+        lines.append(f"Model[{i}].Flags={rest[0] if rest else 0}")
+    lines.append(f"ModelCount={len(models)}")
+    return lines
+
+
 def export_PROJECTILE(rec: Record) -> list:
     """A PROJ base record: its EditorID plus the projectile fields."""
     lines = []
@@ -958,6 +1006,8 @@ def export_ACTOR_VALUE(rec: Record) -> list:
 FALLOUT_BASE_EXPORTERS = {
     "ARMA": export_ARMO,
     "AVIF": export_ACTOR_VALUE,
+    "BPTD": export_BODYPARTDATA,
+    "DEBR": export_DEBRIS,
     "LVLN": export_LEVELED_NPC,
     "MESG": export_MESSAGE,
     "PROJ": export_PROJECTILE,

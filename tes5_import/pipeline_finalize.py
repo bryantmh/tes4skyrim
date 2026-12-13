@@ -45,6 +45,9 @@ from .dialogue.groups import build_dialog_groups
 from .dialogue.converter import GREET_TOPIC_BY_QUEST
 from .dialogue.scripted_greetings import patch_scripted_greetings
 from .dialogue.voice_gate import load_recordings
+from .actors.creature_body_parts import (build_creature_body_parts, creature_body_part_sources,
+                                         patch_creature_bptd)
+from .record_types.bodypart_falloutnv import write_body_part_aliases
 from .record_types.terminal_falloutnv import build_terminals
 from .runtime_sidecars import sweep_stale_sidecars
 from .base.owned_records import (
@@ -217,12 +220,12 @@ def _patch_creature_chains(st, export_dir: str) -> None:
         n_fsp = patch_creature_footsteps(st.writer, get_creature_arma_folders())
         print(f"  Creature footstep sets: {n_fs} generated, "
               f"{n_fsp} ARMAs bound")
-    from .actors.creature_races import build_creature_body_parts, patch_creature_bptd
     n_bp = build_creature_body_parts(st.writer)
     if n_bp:
         n_bpp = patch_creature_bptd(st.writer)
+        n_alias = write_body_part_aliases(st.output_path, creature_body_part_sources(), st.writer.masters)
         print(f"  Creature body part data: {n_bp} generated, "
-              f"{n_bpp} races bound")
+              f"{n_bpp} races bound, {n_alias} with authored limbs")
 
 
 def _finalize_adoption(writer) -> None:

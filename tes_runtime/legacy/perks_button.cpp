@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <Xinput.h>
 
+#include <atomic>
 #include <cmath>
 #include <string>
 
@@ -43,7 +44,7 @@ bool g_hover = false;
 bool g_back = false;
 bool g_clicked = false;
 bool g_placeLogged = false;
-std::string g_keyLabel;
+std::atomic<int> g_hotkey{0};
 bool g_padConnected = false;
 bool g_padHeld = false;
 
@@ -52,8 +53,14 @@ CustomMenu& Menu() {
     return menu;
 }
 
+// The hotkey's own character, or its code when it has none.
+std::string KeyLabel(int hotkey) {
+    const UINT ch = MapVirtualKeyA(static_cast<UINT>(hotkey), MAPVK_VK_TO_CHAR) & 0x7fff;
+    return ch ? std::string(1, static_cast<char>(ch)) : std::to_string(hotkey);
+}
+
 void PushLook() {
-    Menu().SetText("_root.Button.Key.text", g_padConnected ? kPadLabel : g_keyLabel.c_str());
+    Menu().SetText("_root.Button.Key.text", g_padConnected ? kPadLabel : KeyLabel(g_hotkey).c_str());
     Menu().SetText("_root.Button.Label.text", g_back ? kBackLabel : kOpenLabel);
     Menu().SetNumber("_root.Button.Label.textColor", g_hover ? kHoverColor : sl::kButtonGray);
     Menu().SetNumber("_root.Button.Glow._visible", g_hover ? 1 : 0);
@@ -107,12 +114,6 @@ void OnOpened() {
     g_hover = false;
     Place();
     PushLook();
-}
-
-// The hotkey's own character, or its code when it has none.
-std::string KeyLabel(int hotkey) {
-    const UINT ch = MapVirtualKeyA(static_cast<UINT>(hotkey), MAPVK_VK_TO_CHAR) & 0x7fff;
-    return ch ? std::string(1, static_cast<char>(ch)) : std::to_string(hotkey);
 }
 
 // XInputGetState from the first XInput the system has; null without one.
@@ -174,12 +175,11 @@ bool GatePerksInput() {
 
 }  // namespace
 
-bool InstallPerksButton(int hotkey) {
+bool InstallPerksButton() {
     if (EngineMenusQueryable() && !GatePerksInput()) {
         Log("perks button: the perks menu's input gate did not swap -- a click on the "
             "button also reaches the perks");
     }
-    g_keyLabel = KeyLabel(hotkey);
     MenuInput input;
     input.hover = OnHover;
     input.click = OnClick;
@@ -188,10 +188,12 @@ bool InstallPerksButton(int hotkey) {
     return Menu().Install();
 }
 
+void SetPerksButtonKey(int hotkey) { g_hotkey = hotkey; }
+
 bool PerksMenuOpen() { return EngineMenuOpen(ids::kPerksMenu); }
 
-bool TickPerksButton(bool sheetOpen) {
-    const bool show = Menu().Installed() && PerksMenuOpen();
+bool TickPerksButton(bool sheetOpen, bool enabled) {
+    const bool show = enabled && Menu().Installed() && PerksMenuOpen();
     const bool fresh = show && !g_shown;
     if (show != g_shown) {
         g_shown = show;

@@ -224,6 +224,41 @@ constexpr std::uint64_t kShouldQueue3DTask = 39033;
 // ExtraDismemberedLimbs when an actor's 3D loads; both callers patched.
 constexpr std::uint64_t kReapplyDismember = 37644;
 
+// The severed-limb drop (legacy/sever_limb.cpp), each call as the engine's own
+// dismember (id 37640, AE 0x685200; FNV Actor::DismemberLimb) makes it on its
+// cloned limb. AE addresses:
+//   NiObject* NiObject::Clone(NiObject*) (0xd17e90), its own cloning process
+//   void Actor::FillBoneArray(Actor*, NiNode* limb, bool recursing) (0x684960)
+//   bool Actor::IsSkinnedToLimb(Actor*, NiAVObject* geometry, NiNode* limb) (0x684840)
+//   MemoryManager* GetSingleton() (0x11bba0), void* Allocate(mm, size, align, aligned) (0xcc40c0)
+//   NiNode::NiNode(void* memory, u16 capacity) (0xd1cf40), NiObjectNET::SetName(obj, BSFixedString*) (0xd26280)
+//   NiAVObject::Update(obj, NiUpdateData*) (0xd1bf70)
+//   bhkWorld* TESObjectCELL::GetbhkWorld(cell) (0x2b8d30)
+//   TESHavokUtilities::AddVelocity(obj, NiPoint3* game units, bool set) (0x3fdc20; kNodeSetLinearVelocity sets)
+//   collision object of (0x3fe6e0), its rigid body (0x2f3b90), the body reset (0xe94850)
+//   collision enable (0xea5980), the call with (obj, 0x20, true) (0xe8d740), kNodeSetMotionType (obj, 1 dynamic, ...)
+//   on the body's limb children: remove (child, 1, 1) (0xe87150), disable (child, 1, 1, 1) (0xe879e0)
+constexpr std::uint64_t kNiObjectClone = 70187;
+constexpr std::uint64_t kFillLimbBones = 37635;
+constexpr std::uint64_t kSkinnedToLimb = 37634;
+constexpr std::uint64_t kMemoryManager = 11141;
+constexpr std::uint64_t kMemoryAllocate = 68115;
+constexpr std::uint64_t kNiNodeCtor = 70287;
+constexpr std::uint64_t kNiSetName = 70507;
+constexpr std::uint64_t kNiUpdate = 70251;
+constexpr std::uint64_t kCellHavokWorld = 18995;
+constexpr std::uint64_t kHavokAddVelocity = 26010;
+constexpr std::uint64_t kCollisionObjectOf = 26022;
+constexpr std::uint64_t kRigidBodyOf = 20014;
+constexpr std::uint64_t kRigidBodyReset = 78105;
+constexpr std::uint64_t kCollisionEnable = 78383;
+constexpr std::uint64_t kLimbHavokSetup = 78000;
+constexpr std::uint64_t kHavokRemove = 77864;
+constexpr std::uint64_t kHavokDisable = 77878;
+// BSModelDB::Demand(path, entry**, args) (0xe03c00): loads "meshes\<path>" into the model database;
+// 0 on success, the entry's NiNode at +0x28. Borrowed gore caps (sever_limb.cpp).
+constexpr std::uint64_t kModelDemand = 75781;
+
 // BGSBodyPartData* GetBodyPartData(Actor*) (0x604e00): the race's GNAM, or
 // the default, exactly as the hit code resolves it.
 constexpr std::uint64_t kActorBodyPartData = 37181;

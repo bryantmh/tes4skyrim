@@ -26,6 +26,10 @@ DIALOGUE_MENU = Path("Interface") / "morrowind_dialogue.swf"
 #: The Morrowind persuasion and travel window, over either game's dialogue.
 PERSUASION_MENU = Path("Interface") / "morrowind_persuasion.swf"
 
+#: The MCM page's script and its source, which ships beside the compiled copy (make_runtime_mcm.py).
+MCM_SCRIPT = "LegacyRuntimeMCM"
+MCM_SOURCE = SRC_DIR / "mcm" / f"{MCM_SCRIPT}.psc"
+
 CREATURE_RUNTIME = ((DIST_DIR / "CreatureRuntime.dll", PLUGINS / "CreatureRuntime.dll"),)
 
 HAVOK_WORLD_SIZE = (
@@ -40,7 +44,7 @@ MODS = {
         ((DIST_DIR / f"{RUNTIME_NAME}.dll", PLUGINS / f"{RUNTIME_NAME}.dll"),
          (DIST_DIR / "ArchiveLoader.dll", PLUGINS / "ArchiveLoader.dll"),
          (SRC_DIR / "legacy" / f"{RUNTIME_NAME}.ini", Path(SIDECAR_DIR) / f"{RUNTIME_NAME}.ini")),
-        (*CREATURE_RUNTIME, *HAVOK_WORLD_SIZE),
+        (*CREATURE_RUNTIME, *HAVOK_WORLD_SIZE, (MCM_SOURCE, Path("Source") / "Scripts" / MCM_SOURCE.name)),
     ),
     "CreatureRuntime": (CREATURE_RUNTIME, ()),
     "HavokWorldSize": (HAVOK_WORLD_SIZE, ()),

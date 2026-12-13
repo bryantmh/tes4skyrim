@@ -5087,6 +5087,68 @@ class TestDismemberGoreCaps:
         assert hide_dismember_caps(self._data(upper)) == 0
         assert int(upper.flags) == 14
 
+    @staticmethod
+    def _skinned_caps(parts):
+        """(root, shape): a one-bone dismember-skinned shape, one triangle per partition in `parts`; keep root alive."""
+        from pyffi.formats.nif import NifFormat
+        root, bone, shape, geom = NifFormat.NiNode(), NifFormat.NiNode(), NifFormat.NiTriShape(), NifFormat.NiTriShapeData()
+        bone.name = b'NPC L UpperArm [LUar]'
+        root.add_child(bone)
+        root.add_child(shape)
+        geom.num_vertices, geom.has_vertices = 3 * len(parts), True
+        geom.vertices.update_size()
+        geom.set_triangles([(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(parts))])
+        shape.data = geom
+        skin, skin_data = NifFormat.BSDismemberSkinInstance(), NifFormat.NiSkinData()
+        skin.data, skin.skeleton_root, skin.num_bones = skin_data, root, 1
+        skin.bones.update_size()
+        skin.bones[0] = bone
+        skin_data.num_bones = 1
+        skin_data.bone_list.update_size()
+        entry = skin_data.bone_list[0]
+        entry.num_vertices = geom.num_vertices
+        entry.vertex_weights.update_size()
+        for i, weight in enumerate(entry.vertex_weights):
+            weight.index, weight.weight = i, 1.0
+        shape.skin_instance = skin
+        shape.update_skin_partition(stripify=False, triangles=geom.get_triangles(), trianglepartmap=parts)
+        return root, shape
+
+    def test_rebuild_keeps_a_cap_shapes_fo3_partitions(self):
+        """The Skyrim partition rebuild keeps each cap's FO3 number and triangles; the runtime shows one by it."""
+        from asset_convert.character.skin_retarget import regen_skin_partition
+        _root, shape = self._skinned_caps([103, 203, 203])
+        collision_falloutnv._SOURCE[0] = True
+        try:
+            regen_skin_partition(shape, shape.skin_instance, 'MeatCapLimbs:0')
+        finally:
+            collision_falloutnv._SOURCE[0] = False
+        skin = shape.skin_instance
+        tris = {int(p.body_part): int(b.num_triangles)
+                for p, b in zip(skin.partitions, skin.skin_partition.skin_partition_blocks)}
+        assert tris == {103: 1, 203: 2}
+
+    @staticmethod
+    def _race_export(folder, fallout):
+        """An export folder with one playable race whose face and body parts share the part keys."""
+        folder.mkdir()
+        (folder / 'RACE.txt').write_text(
+            '---RECORD_BEGIN---\nFormID=00000019\nDATA.Flags=1\n'
+            'MalePart[0].Model=Characters\\\\Head\\\\HeadHuman.NIF\n'
+            'MalePart[0].Model=characters\\\\_Male\\\\UpperBody.nif\n'
+            'FemalePart[0].Model=Characters\\\\_Male\\\\FemaleUpperBody.NIF\n---RECORD_END---\n', encoding='utf-8')
+        if fallout:
+            (folder / 'TERM.txt').write_text('', encoding='utf-8')
+        return folder
+
+    def test_a_fallout_plan_converts_the_cap_bodies_as_worn(self, tmp_path):
+        """A FO3/FNV export's playable race bodies are planned worn, plain-named, per sex; other games' are not."""
+        from asset_convert.character import wearable_plan as wp
+        plan = wp.build_plan(self._race_export(tmp_path / 'fnv', True))
+        assert plan['characters/_male/upperbody.nif'] == wp.WORN | wp.BASE | wp.MALE
+        assert plan['characters/_male/femaleupperbody.nif'] == wp.WORN | wp.BASE | wp.FEMALE
+        assert 'characters/_male/upperbody.nif' not in wp.build_plan(self._race_export(tmp_path / 'ob', False))
+
 
 class TestFalloutBoneAliases:
     """See docs/commentary/asset_convert_falloutnv.md#fnv-body-fitting."""

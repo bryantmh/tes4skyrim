@@ -43,8 +43,14 @@ ZoomKey=2
 Yes, if you play Fallout 3 or New Vegas. Without it, Fallout guns can't be
 fired properly. It does nothing in other games.
 
-**Still in progress:** the on-screen ammo counter and severed limbs are not
-switched on yet.
+**Still in progress:** the on-screen ammo counter is not switched on yet.
+
+**Dismemberment:** a killing blow from a Fallout weapon can sever or blow off
+a crippled limb, on humans and Fallout creatures alike. As in New Vegas, a severed
+limb drops where it was with its clothing and a bloody end, the body shows a stump,
+and explosions (a Fat Man nuke, grenades) take off the limbs nearest the blast.
+Bodies with no stumps of their own (Skyrim's, Oblivion's) borrow New Vegas's. Off by default; turn it on with `Enabled=1` under
+`[Dismemberment]` in `LegacyRuntime.ini`.
 
 ---
 
@@ -67,12 +73,18 @@ switched on yet.
   [asset_convert_falloutnv.md](../../docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves)
 - **HUD ammo counter** (`hud.cpp`): compiled; `InstallHud` is not called
   anywhere yet.
-- **Limb severing** (`sever.cpp`): 🛑 **dormant**. It has never worked in game,
-  so it is compiled but nothing installs its hooks or its co-save. The importer
-  still writes `<plugin>.bodyparts.json`.
+- **Limb severing** (`../legacy/sever.cpp`, effects in `../legacy/sever_effects.cpp`):
+  New Vegas's hit path on every hit, alive or dead: the struck part's limb condition, the
+  part's damage multiplier on ranged hits, and after a hit that leaves the body dead the
+  `CheckDismemberOrExplode` roll on a crippled limb (corpses included); the part comes off by
+  FO3 partitions or by folding its bone, with the limb, debris, explosion and impact set.
+  A sever clones the actor's own limb and its skinned shapes as a havok piece in place
+  (`../legacy/sever_limb.cpp`); a body without caps borrows the sidecar's `cap_bodies`
+  (`BSModelDB::Demand`). Explosions strike the two parts nearest the blast. Creatures resolve through the sidecar's `aliases`. Cuts and limb conditions persist in
+  the co-save (records `SEVR`, `SEVL`). `[Dismemberment] Enabled`.
   [asset_convert_falloutnv.md](../../docs/commentary/asset_convert_falloutnv.md#dismemberment)
 
 Reads `Data\SKSE\Plugins\LegacyRuntime\*.guns.json`, `*.armor.json`,
-`*.terminals.json` and `LegacyRuntime.ini`'s `[Guns]`. Log: `LegacyRuntime.log`.
+`*.terminals.json`, `*.bodyparts.json` and `LegacyRuntime.ini`'s `[Guns]` and `[Dismemberment]`. Log: `LegacyRuntime.log`.
 Entry: `fallout_part.cpp`; `..\legacy\build.bat` builds it into
 `..\dist\LegacyRuntime.dll`.

@@ -8,14 +8,18 @@
 
 namespace tesruntime::mw {
 
-// Registers the button, showing `hotkey` (a virtual-key code) on its key cap.
-bool InstallPerksButton(int hotkey);
+// Registers the button.
+bool InstallPerksButton();
+
+// The sheet's hotkey (a virtual-key code), shown on the key cap from the next time the button shows.
+void SetPerksButtonKey(int hotkey);
 
 // Whether Skyrim's perks menu is open.
 bool PerksMenuOpen();
 
-// Shows the button while the perks menu is open and hides it after, labelled
-// for going back while `sheetOpen`. True when it was clicked since the last call.
-bool TickPerksButton(bool sheetOpen);
+// Shows the button while the perks menu is open and the sheet `enabled`, and
+// hides it after, labelled for going back while `sheetOpen`. True when it was
+// clicked since the last call.
+bool TickPerksButton(bool sheetOpen, bool enabled);
 
 }  // namespace tesruntime::mw

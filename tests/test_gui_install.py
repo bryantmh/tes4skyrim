@@ -643,3 +643,45 @@ def test_the_rail_counts_what_the_button_installs_and_an_install_unticks_its_mod
     view.ctx.info = lambda *a: None
     InstallView._installed(view, "zips", ["A", "B"])
     assert view.checked == {"C"} and view.rail_state() == ("warn", "1 to install")
+
+
+def _vortex_setup(monkeypatch, listed: set, open_: bool) -> list:
+    """Vortex owning the staging, listing `listed`, open or closed; returns the registered names."""
+    registered = []
+    monkeypatch.setattr(install, "vortex_owns", lambda _staging: True)
+    monkeypatch.setattr(install, "running", lambda _image: open_)
+    monkeypatch.setattr(install.vortex_state, "read_setting",
+                        lambda key: key.split("###")[3] if key.split("###")[3] in listed else None)
+    monkeypatch.setattr(install, "vortex_register", lambda _exe, names, _log: registered.extend(names))
+    return registered
+
+
+def test_vortex_update_installs_with_vortex_open(tmp_path, monkeypatch):
+    """A mod Vortex already lists is staged with Vortex open and nothing is registered."""
+    registered = _vortex_setup(monkeypatch, {"A.esm"}, open_=True)
+    src = tmp_path / "out" / "A.esm"
+    _write(src / "A.esm")
+    mod = mods.Mod("A.esm", src, tmp_path / "A.zip")
+    new = install.vortex_install("V.exe", str(tmp_path / "stage"), [(mod, mods.files(mod))], ["A.esm"],
+                                 tmp_path / "out", lambda _line: None)
+    assert new == [] and registered == []
+    assert (tmp_path / "stage" / "A.esm" / "A.esm").is_file()
+
+
+def test_vortex_new_mod_refused_while_open_and_registered_when_closed(tmp_path, monkeypatch):
+    """A mod new to Vortex is refused before any file moves while Vortex runs; closed, it is staged and listed."""
+    src = tmp_path / "out" / "B.esm"
+    _write(src / "B.esm")
+    mod = mods.Mod("B.esm", src, tmp_path / "B.zip")
+    wanted = [(mod, mods.files(mod))]
+    _vortex_setup(monkeypatch, set(), open_=True)
+    try:
+        install.vortex_install("V.exe", str(tmp_path / "stage"), wanted, ["B.esm"], tmp_path / "out", print)
+        raise AssertionError("an open Vortex must refuse a new mod")
+    except RuntimeError as exc:
+        assert "B.esm" in str(exc)
+    assert not (tmp_path / "stage").exists()
+    registered = _vortex_setup(monkeypatch, set(), open_=False)
+    assert install.vortex_install("V.exe", str(tmp_path / "stage"), wanted, ["B.esm"], tmp_path / "out",
+                                  lambda _line: None) == ["B.esm"]
+    assert registered == ["B.esm"] and (tmp_path / "stage" / "B.esm" / "B.esm").is_file()

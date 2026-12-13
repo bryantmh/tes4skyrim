@@ -9,9 +9,9 @@
 // swapped for one the actor carries; with none the click is answered by
 // the gun's own no-ammo sound and no attack. The attack button itself is
 // taken from the engine's action dispatcher and becomes the graph's own
-// fire events. The reload and zoom keys (FalloutRuntime.ini, [Guns]
+// fire events. The reload and zoom keys (LegacyRuntime.ini, [Guns]
 // ReloadKey / ZoomKey, virtual-key codes, default mouse button 4 and
-// right mouse) send a graph event / drive the iron sights (zoom.h).
+// right mouse; settings.h) send a graph event / drive the iron sights (zoom.h).
 // (docs/commentary/tes_runtime_guns.md)
 
 #pragma once

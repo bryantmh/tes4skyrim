@@ -249,10 +249,49 @@ exactly the FO3 engine's own load state. The caps are deliberately not mapped
 to `SBP_230_HEAD`: Skyrim's beheading stump comes from the race's decapitate
 armor, and typing every limb cap 230 would reveal all of them on a beheading.
 
+A cap shape keeps its FO3 partition numbers through the Skyrim partition
+rebuild (`dismember_falloutnv.authored_cap_partitions`, passed to
+`update_skin_partition` as the triangle map). The runtime reveals one by that
+number when its limb comes off: `200 + type` on the body, `100 + type` on the
+dropped limb, as `BGSBodyPart::HideLimb`/`ShowLimb` do. Body sections keep
+their Skyrim slot numbers, because an ARMA renders only the partitions of the
+slots it claims. The body loses a limb by bone fold instead (scale 0). On
+republicanF_01 the output cap partitions and triangle counts match the
+source's exactly: 210/207/203/205 with 156/156/146/146 triangles, and
+110/107/103/105, 201 and 101 likewise.
+
+### <a id="borrowed-gore-caps"></a>Bodies without caps borrow the race's
+
+Naked FO3/FNV NPCs wear Skyrim's body
+([upper body covers the feet](../commentary/tes4_export_falloutnv.md#upper-body-covers-feet)),
+and Skyrim and Oblivion bodies have no limb caps. Census of 1,142 FNV
+armor/character/creature NIFs: 334 with sections carry caps and 300 with
+sections do not. Of those 300, 98 are hats and the rest mostly gloves; a
+single-section piece follows its limb and needs no cap. FNV's own capless
+outfits are 4 child outfits, Great Khan v2/v3, the birth skirt and the
+Nightkin/super mutant armor layers. FNV draws those layers over a capped base
+body, and the rest stay capless in FNV too.
+
+For bodies with no cap, the runtime borrows the caps of the playable race's
+upper body (`wearable_plan_falloutnv.cap_bodies`). Every playable FNV and FO3
+race names `characters\_male\upperbody.nif` / `femaleupperbody.nif`. The
+mesh stage converts those two as worn meshes (`_want_cap_bodies`), so they are
+fitted to Skyrim's skeleton and bone names like any outfit. The body
+sidecar's `cap_bodies` names their output paths.
+
+When a cut reveals no `200 + type` partition anywhere on the actor, the
+runtime loads that mesh once (`BSModelDB::Demand`, id 75781). It clones each
+cap shape (every partition 100 or over), binds it to the actor's own bones by
+name, and parents it under the actor's root as `GoreCaps`, before the limb
+is cut. From there the ordinary path applies: the body shows `200 + type` and
+the dropped limb's clone shows `100 + type`. The RACE export writes the face
+(`NAM0`) and body (`NAM1`) part lists under the same `MalePart[n]` keys, body
+last, so the body model is the key's last value.
+
 ## <a id="pipboy-sleeves"></a>Pip-Boy sleeves
 
 **Code:** `dismember_falloutnv.hide_pipboy_sleeves` (meshes),
-`equipment_falloutnv.write_armor_sidecar` (import), `tes_runtime/fallout/pipboy.cpp` (runtime).
+`equipment_falloutnv.write_armor_sidecar` (import), `tes_runtime/legacy/pipboy.cpp` (runtime).
 
 FO3/FNV outfits carry the left sleeve twice: `PipBoyOff*` shapes (the sleeve
 to the wrist) and `PipBoyOn*` shapes (the same stretch, cut to fit around the
@@ -1582,22 +1621,191 @@ two-handed `WeapShovel`).
 
 ## <a id="dismemberment"></a>Limb dismemberment at runtime
 
-**Code:** `tes5_import/record_types/bodypart_falloutnv.py`,
-`tes_runtime/fallout/sever.cpp`.
+**Code:** `tes4_export/record_types/falloutnv.py` (`export_BODYPARTDATA`, `export_DEBRIS`, `DNAM.OnHit`),
+`tes4_export/record_types/actors.py` (CREA `PNAM`), `tes5_import/record_types/bodypart_falloutnv.py`,
+`tes5_import/actors/creature_body_parts.py`, `tes5_import/actors/creature_races.py`,
+`tes_runtime/legacy/sever.cpp`, `tes_runtime/legacy/sever_effects.cpp`.
 
-TES5's BPTD cannot hold FNV's limb data: the engine keys dismemberment on six
-part types, and FO3/FNV author many more. The import therefore writes a
-sidecar (`SKSE/Plugins/FalloutRuntime/<plugin>.bodyparts.json`) beside the plugin
-and mints one **MSTT per gore model** so a severed limb has a real form to
-place — `derive_formid('BPTD_LIMB', <model path>)`, keyed on the authored
-path.
+**No BPTD record is written.** TES5's BPTD cannot hold FNV's limb data (the engine keys
+dismemberment on six part types; FO3/FNV author many more), so humans keep vanilla
+Skyrim's `DefaultBodyPartData` (0x1D) and the FNV data goes to a sidecar,
+`SKSE/Plugins/LegacyRuntime/<plugin>.bodyparts.json` (version 4). `convert_BPTD` was
+never registered after commit cae7d5d7 and was deleted with its tests; the
+"0x1D override" it described never shipped. Each sidecar record carries `is_form`:
+true only for the record keyed on a form the game has (FNV's humans, keyed on 0x1D).
 
-At runtime every melee and projectile hit lands in one routine
-(`Actor::ApplyHit`, id 38586, 8 call sites, all patched). A hit that takes
-health to zero severs the nearest severable or explodable part; a melee
-`HitData` carries no impact point, so the distance is measured from the
-attacker instead. The limb is hidden by partition, and the MSTT is dropped
-with the PlaceAtMe / SetPosition / ApplyHavokImpulse natives at the bone.
+The import mints one **MSTT per limb and debris model** so a severed piece has a form
+to place: `derive_formid('BPTD_LIMB', <model path>)`, keyed on the authored path.
+
+### Creatures
+
+A CREA's `PNAM` (body part data) is exported and inherited through the template's
+"Use Model/Animation" flag (xEdit `wbActorTemplateUseModelAnimation`; `_MODEL_KEYS`).
+Each (creature folder, authored PNAM) gets a generated BPTD
+(`creature_body_parts.py`): keyed on the folder when the folder has one PNAM, else on
+(folder, PNAM) with the EDID suffix `{pnam:08X}`. Creatures sharing a folder but not a
+PNAM get a race variant keyed on shape = (attack reach, PNAM)
+(`'CREA_RACE_PARTS'`); a reach-only variant keeps its old `'CREA_RACE_REACH'` key, and
+Oblivion/Nehrim creatures (PNAM 0) keep every key and id. The sidecar's `aliases` map
+each generated BPTD to the authored record, which the runtime resolves by file and
+local id. FalloutNV.esm: 44 generated BPTDs, 226 races bound, 68 race variants;
+runtime: "44 of 44 creature aliases".
+
+### When a limb comes off: FNV's rule
+
+The sidecar lists every WEAP's authored **On Hit** (DNAM offset 52, FO3 and FNV alike).
+FalloutNV.esm's 265 WEAPs, by DNAM animation type (xEdit `wbWeaponAnimTypeEnum`):
+
+| Type | Normal | Dismember Only | Explode Only | None |
+|---|---:|---:|---:|---:|
+| 0 Hand to hand | 26 | 1 | 0 | 6 |
+| 1 Melee (1 hand) | 4 | 17 | 6 | 3 |
+| 2 Melee (2 hand) | 6 | 2 | 9 | 5 |
+| 3-7 Pistols and rifles, ballistic and energy | 58 | 19 | 27 | 10 |
+| 8-13 Handle, launcher, grenade, mines, thrown | 20 | 5 | 5 | 36 |
+
+Machetes, knives, the cleaver, fire axe and Shishkebab sever; sledges, lead pipe and
+tire iron explode; fists, bats, the pool cue, shovel and straight razor never do.
+
+The runtime follows the decomp (`references/fnv_decomp`):
+
+Every hit on an actor with Fallout body part data, alive or dead, runs New Vegas's hit
+path (`Actor::ApplyHit` hook, id 38586):
+
+- **The struck part** (`Actor::GetClosestBone`, `Actor::GetDamageLocation`): the bone
+  nearest the hit point (each bone the segment to its child bones), within 200 units,
+  walked up to the first ancestor that is a part node. The hit point is HitData +0x00, the
+  attacker's `WEAPON` node for a melee hit without one.
+- **Health damage** (`HitData::DetermineOutcome`): a ranged weapon's hit (On Hit sidecar
+  `melee` false: DNAM animation type not 0-2, `TESObjectWEAP::IsMeleeWeapon`) is multiplied
+  by the part's BPND damage mult (offset 0; FalloutNV.esm humans: head 2.0, the rest 1.0),
+  written into HitData +0x50 (measured: health drops by exactly that field).
+- **Limb damage** (`HitData::SetTargetedLimb`): `CombatFormulas::CalcTargetedLimbDamage` =
+  health damage before that multiplier / (BPND health % x base health) x 100, times the
+  weapon's Limb Dmg Mult (DNAM 116, 0 or less read as 1.0). `Actor::HitMe` takes it off the
+  part's limb condition (BPND byte 7; starts at 100) whether the actor is alive or dead.
+  Conditions persist past death and in the co-save (record `SEVL`).
+- **The roll** (`HitData::DetermineOutcome`, `CombatFormulas::CheckDismemberOrExplode`):
+  only on a hit that kills, which every hit on a corpse does. roll = rand % 100; explode
+  when roll < (absolute ? chance : int(iCombatExplodePartChance x chance x 0.01)), chance =
+  BPND byte 9 for an explodable part; else dismember when roll < iCombatDismemberPartChance.
+  If either hit, On Hit 1 makes it a dismember, 2 an explode, 3 nothing. The GMSTs come from
+  the plugin (FalloutNV.esm: 50 and 75) into the sidecar's `settings`, else the exe defaults
+  25 and 5. A part that always explodes (explodable, flag 0x40, chance >= 100) explodes.
+- **`Actor::DismemberLimbs`** (no Bloody Mess), after any hit that leaves the actor dead
+  (`Actor::DamageHealthAndFatigue` returns `IsDead`): the struck part comes off when its
+  condition is <= 0 and the roll came up; the torso only when it always explodes.
+  `Actor::Dismember` takes every part with the same actor value not already off; an explode
+  on a part that is not explodable becomes a sever. So a corpse's limb that was not cut at
+  death can still come off under later hits, as in New Vegas.
+
+`Actor::ApplyHit` is reached twice per projectile hit: on a worker thread it only queues
+the hit (`ShouldQueue3DTask`, id 39033, true; the queue 0x655390) and the queued copy comes
+back on the main thread. The hook passes the queuing call straight on; acting on both
+counted every hit's limb damage twice (measured: two plans per bullet, the first leaving
+health unchanged) and would have squared the head multiplier.
+
+The roll uses a per-thread `std::mt19937` (`RandomBelow`): the CRT's `rand()` restarts
+from seed 1 on every thread and repeated the same roll (53) three kills running.
+
+A **killmove** kills without a damaging hit (measured: health 5 -> 5, and the bandit still
+died); a death that begins outside any hit (the shared `TESDeathEvent` sink,
+`legacy/game_calls_query.cpp`) rolls the last Fallout-weapon hit's part as a killing blow.
+
+Skill experience: New Vegas's `Actor::HitMe` gives none for a hit on a dead target, and
+neither does Skyrim's weapon-XP site (hit function id 38627, +0x2d2: `IsDead` vtable +0x4c8
+checked first). Measured 2026-12-12: corpse hits with the 10mm paid no Guns experience.
+
+The part comes off by its FO3 partitions where the worn meshes carry them; otherwise
+(every Skyrim, Oblivion and Morrowind mesh) its bone gets **local scale 0**, folding it
+and its children into the joint. The ragdoll keeps the scale.
+
+### <a id="what-a-cut-leaves-behind"></a>What a cut leaves behind
+
+**A sever drops the actor's own limb where it was** (`Actor::DismemberLimb`,
+`legacy/sever_limb.cpp`). Skyrim keeps FNV's code: its dismember (id 37640) clones a limb
+under a `DismemberedLimb<n>` node. But it is wired to Skyrim's six body part slots, so the
+runtime runs the same sequence with the same engine calls:
+
+1. The limb bone is cloned (`NiObject::Clone`) and placed at the original's world transform
+   under a new node on the 3D root.
+2. Every skinned shape bound to the limb, clothing included (`FillBoneArray` 37635,
+   `IsSkinnedToLimb` 37634), is cloned and re-bound to the cloned bones. A bone outside
+   the limb goes to a scale-0 node, so the part the body keeps folds away.
+3. The clone shows only `100 + type` of its caps (`BGSBodyPart::ShowLimb`). It is parented
+   beside the piece, as the engine parents its own: a skinned shape draws relative to its
+   skin's root.
+4. The body's own limb bodies leave the havok world. The piece's collision is enabled, set
+   up (id 78000 with `0x20`), made dynamic and added to the cell's world.
+5. The piece gets `TESHavokUtilities::AddVelocity` of (piece - body center) x
+   fCombatDismemberedLimbVelocity 10 game units/s (the FalloutNV.exe default at 0x1017b78; no
+   ESM sets it). So it falls in place.
+
+The body then hides the limb's section partitions and shows its `200 + type` cap
+(`BGSBodyPart::HideLimb`); a mesh without sections folds the bone instead. Caps come from
+the worn meshes ([gore caps](#dismemberment-gore-caps)); a body with none borrows the
+race's ([borrowed caps](#borrowed-gore-caps)).
+
+**An explode** (`Actor::ExplodeLimb`) leaves no limb. The BPND limb replacement model (meat)
+is placed at the old limb's transform and scale with the same push, and the body shows the
+cap.
+
+**An explosion** (a Fat Man nuke, a grenade) reaches the hit as HitData whose source
+(+0x20) is the explosion reference (base type 87); its position is the reference's (+0x54),
+since the hit point is zero. As `Explosion::CheckLimbTarget` / `AddLimbTarget` keep them,
+the actor's 2 parts nearest the blast are struck. Each takes limb damage = damage / (BPND
+health % x base health) x 100, with no weapon limb mult (`Actor::HitMe`'s explosion branch).
+`Actor::DismemberLimbs`' explosion branch sends each non-torso part to `Actor::Dismember`,
+which rolls the weapon's On Hit with no condition requirement. An explosion's death is
+decided after the hit returns, so the blast parts are kept with the last hit for the death
+handler.
+
+The rest comes from BPND's severable or explodable effect set (`sever_effects.cpp`):
+
+- **Debris** (`DEBR`, exported by `export_DEBRIS`): `BGSDebris::SpawnDebris` gives each model
+  percent x count / 100 pieces, at least one while fewer than count are out, at rest
+  (`NiPoint3::ZERO`) in a random orientation; models without collision are skipped.
+- **The explosion**, placed at the limb (else the first debris piece, else the actor).
+- **The impact data set** (blood), cast with `PlayImpactEffect` from the dropped piece toward
+  the body. Cast from the actor, the pick skips the actor and lands on the floor's
+  material. The piece spawns inside the body's collision, which a pick from there passes
+  through, so the cast repeats each tick as the throw carries it clear (before: 1 of 2
+  landed; after: 4 of 4).
+
+Placed pieces load their 3D some frames later, and the SKSE task queue reruns a requeued
+task in the same frame, so pieces wait on a 50 ms main-thread tick (`StartMainThreadTick`,
+up to 10 s).
+
+### Setting
+
+`LegacyRuntime.ini` `[Dismemberment] Enabled`, off (`0`) by default, switchable mid-game from the MCM
+([settings](tes_runtime_settings.md#applied-live)). The hooks install either way; off, a hit
+records nothing, no death severs, and a 3D load puts no severed part back, so bodies stay whole.
+Switched back on, the actors already loaded get their severed parts back at once.
+
+### Verified
+
+2026-12-12, headless instance (FalloutNV.esm, QASmoke), the player's 10mm (fired through
+`TESObjectWEAP::Fire`, `temp/fnv_limb/shoot.py`) at a bandit's corpse: 10 hits, 10 rolls; the
+right upper arm went at condition -144 after one 21.3-damage hit. Proof:
+`temp/fnv_corpse_limbs/proof/`. Earlier, Uthgerd with the Super Sledge
+(On Hit 2): a gecko lost its left calf, then its right upper arm (explode -> sever, neither
+explodable); vanilla bandits in Skyrim armor lost a thigh, "exploded, limb dropped, 6
+debris, explosion placed", with the impact set on the body; the armor stays on. A machete kill
+(condition -426) rolled 88 against 50 and cut nothing, as in FNV. Before: the committed DLL had no
+severing at all. Proof: `temp/fnv_creature_gore/proof/`.
+
+2026-12-12, same instance, borrowed caps: Trudy stripped (Skyrim body, no caps of her own),
+her corpse shot with the 10mm. Before: both thighs came off by bone with "0 cap partition(s)
+shown" and bare skin at both ends. After: "borrowed 4 of 4 cap shape(s) from
+falloutnv\Characters\_Male\FemaleUpperBody.NIF"; the dropped thigh carries 8 skinned shapes
+(6 before) and a bloody end, and the hip shows its stump. Proof: `temp/fnv_borrowed_caps/proof/`.
+Dressed in her own FNV outfit, she borrowed nothing and showed her outfit's 3 caps.
+
+SE 1.5.97 and VR addresses come from `tes_runtime/fallout/ids_pre_ae.h` (mapped 2026-12-12).
+VR's `NiNode::AttachChild` is vtable slot 0x1b0, one slot later than AE/SE's 0x1a8 (id 37640:
+SE `0x5f25f0`, VR `0x5fad30`); `BSModelDB::Demand` returns its entry with the model at +0x28
+on all three (Biped::Update's calls).
 
 Severed parts persist in the SKSE co-save (record `SEVR`) and are re-applied
 on the engine's own 3D-load re-apply call (`ReapplyDismemberment`, id 37644)

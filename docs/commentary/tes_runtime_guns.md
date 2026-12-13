@@ -924,7 +924,7 @@ Vegas's graph. The composer's first-wins rule for a repeated append only decides
 
 ## <a id="beams"></a>Laser beams fade like Fallout's
 
-**Code:** `tes_runtime/fallout/beam.cpp`.
+**Code:** `tes_runtime/legacy/beam.cpp`.
 
 FO3/FNV lasers fire Beam projectiles (FO3 `BeamLaserProjectile`: type 4, Fade Duration 0.14 s; 5
 beam PROJs in Fallout3.esm, 14 in FalloutNV.esm). Converted, the beam hung in the air at full

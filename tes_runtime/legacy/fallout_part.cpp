@@ -4,10 +4,8 @@
 // variables the patched humanoid graphs branch on, and the shot, reload key,
 // ammo restriction, iron sights and gun parts ride on it (fire.cpp, zoom.cpp,
 // parts.cpp). Terminals (terminal.cpp) and the Pip-Boy's armor (pipboy.cpp)
-// read their own sidecars.
-//
-// Limb severing (sever.cpp) is compiled but DORMANT: it has never worked in
-// game, so nothing here installs its hooks or its co-save.
+// read their own sidecars. Limb severing (sever.cpp) takes parts off any
+// actor a Fallout weapon kills and keeps them off in the co-save.
 // See: docs/commentary/asset_convert_falloutnv.md#dismemberment
 
 #include <iterator>
@@ -19,6 +17,7 @@
 #include "part.h"
 #include "peers.h"
 #include "pipboy.h"
+#include "sever.h"
 #include "terminal.h"
 
 namespace tesruntime {
@@ -27,6 +26,7 @@ namespace {
 
 bool g_gunsInstalled = false;
 bool g_sleevesInstalled = false;
+bool g_severInstalled = false;
 SKSEMessagingInterface* g_messaging = nullptr;
 
 void AddPreAe(std::uint32_t runtime) {
@@ -37,16 +37,23 @@ void Load(const PartStart& start) {
     g_messaging = start.messaging;
     g_gunsInstalled = start.engine && InstallGuns();
     g_sleevesInstalled = start.engine && InstallPipBoySleeves();
+    g_severInstalled = start.engine && InstallSevering();
     fallout::LoadTerminals();
     PeerCalls().pickTerminal = fallout::TestPick;
-    Log("hooks: gun routing %s, Pip-Boy sleeves %s", g_gunsInstalled ? "installed" : "NOT installed",
-        g_sleevesInstalled ? "installed" : "NOT installed");
+    Log("hooks: gun routing %s, Pip-Boy sleeves %s, limb severing %s",
+        g_gunsInstalled ? "installed" : "NOT installed", g_sleevesInstalled ? "installed" : "NOT installed",
+        g_severInstalled ? "installed" : "NOT installed");
+}
+
+void SeverLoaded(bool) {
+    if (g_severInstalled) SeverReapplyAll();
 }
 
 void OnMessage(SKSEMessagingInterface::Message* msg) {
     if (msg->type != SKSEMessagingInterface::kMessage_DataLoaded) return;
     if (g_gunsInstalled) ResolveGunForms();
     if (g_sleevesInstalled) ResolvePipBoyForms();
+    if (g_severInstalled) ResolveSeverForms();
     Log("hooks: terminal screen %s",
         fallout::InstallTerminals(g_messaging) ? "installed" : "NOT installed");
 }
@@ -60,6 +67,10 @@ const Part& FalloutPart() {
         p.addPreAe = AddPreAe;
         p.load = Load;
         p.message = OnMessage;
+        p.save = SeverSave;
+        p.loadRecord = SeverLoadRecord;
+        p.loaded = SeverLoaded;
+        p.revert = SeverRevert;
         return p;
     }();
     return part;

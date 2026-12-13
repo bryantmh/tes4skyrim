@@ -62,6 +62,7 @@ from asset_convert.character.skyrim_overrides import (
 from asset_convert.character.skyrim_overrides_falloutnv import (
     FALLOUT_SKELETON_MARKERS, bone_map_for, is_fallout_skeleton)
 from asset_convert.character.wearable_plan import mesh_is_female
+from asset_convert.character.dismember_falloutnv import authored_cap_partitions
 
 _GENERATED_DIR = paths.GENERATED
 
@@ -455,6 +456,7 @@ def regen_skin_partition(block, skin, geom_name: str, bone_name: str | None = No
     to SBP_32_BODY -- tagging helmets as torso armour.  The bone the piece is
     rigid-skinned to states the slot unambiguously, so it wins when present.
     """
+    caps = authored_cap_partitions(skin)
     skin.skin_partition = None
     try:
         block.update_skin_partition(
@@ -463,49 +465,38 @@ def regen_skin_partition(block, skin, geom_name: str, bone_name: str | None = No
             stripify=False,
             stitchstrips=False,
             padbones=False,
+            triangles=caps[0] if caps else None,
+            trianglepartmap=caps[1] if caps else None,
         )
     except Exception:
         pass
 
-    if isinstance(skin, NifFormat.BSDismemberSkinInstance):
-        new_n = (skin.skin_partition.num_skin_partition_blocks
-                 if skin.skin_partition is not None else 0)
-        n_part = max(new_n, 1)
-        # Slot precedence, all authored data first:
-        #  1. the record claims exactly ONE body slot -> that is the answer for
-        #     every shape, with nothing left to disambiguate.
-        #  2. the record claims SEVERAL (Oblivion's Knight of Order armour is
-        #     one NIF holding helmet + torso + legs + feet, flags 0x003D) ->
-        #     the record cannot say which shape is which, but the SKIN WEIGHTS
-        #     can: its Helmet shape binds to Bip01 Head alone, LowerBody to
-        #     thigh/calf/pelvis.  Restricted to the slots the record claims.
-        #  3. a rigid PRN piece hangs off one bone, which states the slot.
-        #  4. nothing authored is available (no record names this mesh) ->
-        #     fall back to the geometry-name guess.
-        body_parts = None
-        if authored_body_part is not None:
-            if authored_allowed and len(authored_allowed) > 1:
-                bp = _body_part_from_skin_bones(skin, allowed=authored_allowed)
-                if bp is not None:
-                    body_parts = [bp] * n_part
-            else:
-                body_parts = [authored_body_part] * n_part
-        # The record still outranks the PRN bone: a ring hangs off a FINGER
-        # bone, which the bone rules read as hands (33), but vanilla Skyrim
-        # partitions rings as 36 and amulets as 40.  Only consult the bone when
-        # nothing was authored.
-        if body_parts is None and authored_body_part is not None:
-            body_parts = [authored_body_part] * n_part
-        if body_parts is None and bone_name:
-            body_parts = get_body_parts_for_bone(bone_name, n_part)
-        if body_parts is None:
-            body_parts = get_body_parts_for_geometry(geom_name, n_part)
-        skin.num_partitions = new_n
-        skin.partitions.update_size()
-        for pi in range(new_n):
-            skin.partitions[pi].body_part = body_parts[pi]
-            skin.partitions[pi].part_flag.pf_editor_visible = 1
-            skin.partitions[pi].part_flag.pf_start_net_boneset = 1
+    if not isinstance(skin, NifFormat.BSDismemberSkinInstance):
+        return
+    new_n = skin.skin_partition.num_skin_partition_blocks if skin.skin_partition is not None else 0
+    body_parts = ([int(p.body_part) for p in skin.partitions] if caps else
+                  _slot_body_parts(skin, max(new_n, 1), geom_name, bone_name, authored_body_part, authored_allowed))
+    skin.num_partitions = new_n
+    skin.partitions.update_size()
+    for pi in range(new_n):
+        skin.partitions[pi].body_part = body_parts[pi]
+        skin.partitions[pi].part_flag.pf_editor_visible = 1
+        skin.partitions[pi].part_flag.pf_start_net_boneset = 1
+
+
+def _slot_body_parts(skin, n_part: int, geom_name: str, bone_name, authored_body_part, authored_allowed) -> list:
+    """Each partition's Skyrim slot, authored data first: the record's one slot; of several, the one the skin
+    weights sit in; then (nothing authored) the rigid PRN bone's slot; last the geometry-name guess. The record
+    outranks the bone: a ring hangs off a finger (hands, 33) but vanilla partitions rings 36, amulets 40.
+    """
+    if authored_body_part is not None and authored_allowed and len(authored_allowed) > 1:
+        bp = _body_part_from_skin_bones(skin, allowed=authored_allowed)
+        if bp is not None:
+            return [bp] * n_part
+    if authored_body_part is not None:
+        return [authored_body_part] * n_part
+    by_bone = get_body_parts_for_bone(bone_name, n_part) if bone_name else None
+    return by_bone or get_body_parts_for_geometry(geom_name, n_part)
 
 
 # ---------------------------------------------------------------------------

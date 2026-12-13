@@ -24,7 +24,7 @@ from output_layout import record_dir
 from script_convert.chargen_plan import chargen_menu_plan, chargen_records
 from script_convert.message_menus import build_chargen_menus, class_line, sign_line
 from tes5_import.base.text_reader import parse_export_file
-from tes5_import.record_types.world_falloutnv import FALLOUT_ONLY_SIGS
+from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 
 #: The config key naming the game whose classes and birthsigns the menus show.
 CHARGEN_SOURCE_KEY = 'chargenSource'
@@ -51,11 +51,6 @@ def exported_plugins(export_root) -> dict:
     return found
 
 
-def _is_fallout(folder: str) -> bool:
-    """Whether the export is FO3/FNV, which has no TES chargen."""
-    return any(os.path.isfile(os.path.join(folder, f'{sig}.txt')) for sig in FALLOUT_ONLY_SIGS)
-
-
 def _own_records(folder: str, sig: str) -> list:
     """The export's own records of one type."""
     path = os.path.join(folder, f'{sig}.txt')
@@ -66,7 +61,7 @@ def candidates(export_root) -> list:
     """The plugins whose OWN records hold a playable class or a birthsign, sorted."""
     out = []
     for name, folder in exported_plugins(export_root).items():
-        if not _is_fallout(folder) and build_chargen_menus(
+        if not is_fallout_export_dir(folder) and build_chargen_menus(
                 _own_records(folder, 'BSGN'), _own_records(folder, 'CLAS'), []):
             out.append(name)
     return sorted(out, key=str.lower)

@@ -32,6 +32,7 @@ import struct
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from asset_convert.lod.esm_scan import plugin_masters
 from asset_convert.sources import output_files
@@ -50,6 +51,7 @@ from tools.navmesh import navmesh_rescue
 from asset_convert.ui.menu_art import ICON_SETS, STYLES
 from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_table, configured_choice,
                                                fallout_menus, morrowind_menus)
+from tools.release.make_runtime_mcm import mcm_files
 from tools.release.runtime_files import MOD_NAME, MODS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -340,10 +342,10 @@ def copy_runtime_file(src: str, dst: str) -> None:
     shutil.copy2(src, dst)
 
 
-def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> None:
-    """Copies the runtime DLLs and their INIs, and writes the menus and tables the package composes,
+def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> list:
+    """Copies the runtime DLLs and their INIs, and writes the menus, tables and MCM page the package composes,
     with the chargen of the first of `plugins` that has one (else the config's). An earlier build's copy of a DLL
-    LegacyRuntime replaced is deleted: while one is there LegacyRuntime stays off."""
+    LegacyRuntime replaced is deleted: while one is there LegacyRuntime stays off. Returns every path written."""
     for name in OLD_RUNTIMES:
         old = os.path.join(data, 'SKSE', 'Plugins', name + '.dll')
         if os.path.exists(old):
@@ -356,15 +358,18 @@ def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> None
     chosen = next((name for name in plugins if name.lower() in games), None)
     choice = tuple(mine or configured for mine, configured in zip(choice, configured_choice()))
     composed = ((morrowind_menus(EXPORT_ROOT, choice, chosen) or [])
-                + chargen_table(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT, choice))
+                + chargen_table(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT, choice) + (mcm_files() or []))
+    written = []
     for target, payload in composed:
         path = os.path.join(data, str(target))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         if os.path.exists(path):
             os.remove(path)
         with open(path, 'wb') as f:
-            f.write(payload)
-    print('wrote %d composed menu and table file(s)' % len(composed))
+            f.write(payload if isinstance(payload, bytes) else Path(payload).read_bytes())
+        written.append(path)
+    print('wrote %d composed menu, table and MCM file(s)' % len(composed))
+    return written
 
 
 def link_skse_scripts(data: str, overrides=()) -> int:
@@ -523,7 +528,9 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
         enabled += link_mod(mod, data, linked)
     drop_unlinked_mod_files(data, linked)
     if mods:
-        link_runtime(data, enabled, choice)
+        for path in link_runtime(data, enabled, choice):
+            linked.add(os.path.normcase(path))
+            enabled += [os.path.basename(path)] if path.lower().endswith('.esp') else []
     for name, source in [(BUILD.exe_name, os.path.join(root, 'SkyrimSE.exe') if steam_exe else BUILD.exe),
                          (BUILD.skse_dll, skse_dll(root, skse_archive))] + \
             [(n, os.path.join(root, n)) for n in ROOT_FILES] + list(BUILD.root_extras):

@@ -9,6 +9,7 @@ See: docs/commentary/tes4_export_falloutnv.md#marker-base-objects
 See: docs/commentary/tes4_export_falloutnv.md#child-worldspaces
 """
 
+import os
 import struct
 
 from ..base.writer import pack_subrecord
@@ -64,6 +65,11 @@ def terminal_lock_level(base_fid: str) -> int:
 def is_fallout_export(by_type: dict) -> bool:
     """True when these exported records came from FO3/FNV."""
     return any(by_type.get(sig) for sig in FALLOUT_ONLY_SIGS)
+
+
+def is_fallout_export_dir(folder) -> bool:
+    """True when an export folder holds FO3/FNV records (a file of a type only Fallout has)."""
+    return any(os.path.isfile(os.path.join(folder, f'{sig}.txt')) for sig in FALLOUT_ONLY_SIGS)
 
 
 def register_fallout_source(by_type: dict):

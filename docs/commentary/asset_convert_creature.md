@@ -240,6 +240,9 @@ The whole chain is implemented and wired as pipeline **Phase 4b: Creatures**
   `attackStart_TES4_*` events; `convert_CREA` RNAM → the generated race
   (`resolve_creature_race` aliasing kept only as fallback). NPC_ humanoids
   keep the Skyrim race override system.
+- `tes5_import/actors/creature_body_parts.py`: one BPTD per (folder, authored FO3/FNV
+  CREA PNAM), with race variants keyed on (attack reach, PNAM); see
+  [dismemberment](asset_convert_falloutnv.md#dismemberment).
 - Death: Oblivion creatures ship NO death animations — death IS the
   ragdoll. The generated graph clones BOTH vanilla dogbehavior death states,
   and the split is load-bearing:
@@ -297,8 +300,7 @@ The whole chain is implemented and wired as pipeline **Phase 4b: Creatures**
 
 Remaining refinements: specialidle/IDLE wiring (Step 7), foot IK / look-at /
 speed-blended gait states, per-creature SNDR sound sets + ARMA footstep
-SNDD, per-creature BPTD (GNAM currently points at the vanilla canine body
-part data), equip/unequip weapon states, in-game validation pass.
+SNDD, equip/unequip weapon states, in-game validation pass.
 
 ### Step 0 — Groundwork
 0.1 **DONE** — CREA export emits `NIFZ[i]`/`NIFZCount` + `KFFZ[i]`/`KFFZCount`

@@ -207,6 +207,7 @@ Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md
        [SKSEVR](https://skse.silverlock.org/) and the [VR Address Library for SKSEVR](https://www.nexusmods.com/skyrimspecialedition/mods/58101) it needs
        in place of the Address Library above.
    - **Recommended: [SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)**, both parts. A large converted game (Fallout 3, New Vegas) can fill Skyrim's built-in 2 GB memory heap and freeze on a loading screen; its memory patch removes that limit.
+   - **Recommended: [SkyUI](https://www.nexusmods.com/skyrimspecialedition/mods/12604)**, for the in-game settings page (Mod Configuration, "Legacy Runtime"). Without it, everything still works and the settings are edited in `SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`.
 4. **Download the converter:** on the latest [release](https://github.com/bryantmh/tes4skyrim/releases), under **Assets** click **TES Auto-Convert &lt;version&gt; (zip)**, then unzip it somewhere like your Documents folder (not `Program Files`).
 5. **Double-click `TES Auto-Convert.cmd`** in the unzipped folder.
 

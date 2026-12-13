@@ -462,6 +462,31 @@ def vortex_half_saved(names: list) -> list:
     return [n for n in names if field(VORTEX_MOD_NAME, n) == n and field(VORTEX_MOD_PATH, n) != n]
 
 
+def vortex_unlisted(names: list) -> list:
+    """The mods of `names` Vortex does not list as installed (no saved `installationPath`)."""
+    return [n for n in names if vortex_state.read_setting(VORTEX_MOD_PATH.format(game=VORTEX_GAME, name=n)) != n]
+
+
+def vortex_install(exe: str, staging: str, wanted: list, everything: list, out_root, log) -> list:
+    """Stage each (mod, entries) of `wanted` in Vortex's `staging`; register the mods Vortex does not list yet.
+
+    An update to a mod Vortex lists needs only its files, so it goes ahead with Vortex open; a new mod
+    (or one Vortex holds half-saved, from `everything`'s names) needs Vortex's command line, which needs
+    Vortex closed, so that alone refuses up front. Returns the names registered.
+    See: docs/commentary/core_gui.md#vortex-staging
+    """
+    names = [m.name for m, _e in wanted]
+    owned = bool(exe) and vortex_owns(staging)
+    new = vortex_unlisted(names) + vortex_half_saved([n for n in everything if n not in names]) if owned else []
+    if new and running("Vortex.exe"):
+        raise RuntimeError(f"Close Vortex first to add new mods ({', '.join(new)}): it holds its mod list "
+                           "open. Updates to mods it already lists install with it open.")
+    install_all(staging, wanted, out_root, log)
+    if new:
+        vortex_register(exe, new, log)
+    return new
+
+
 def vortex_unregister(exe: str, names: list, log) -> None:
     """Take the uninstalled mods out of Vortex's list."""
     log("Removing the mods from Vortex")

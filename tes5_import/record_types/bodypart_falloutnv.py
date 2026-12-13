@@ -1,16 +1,11 @@
-"""FO3/FNV body part data (BPTD) as a TES5 record.
+"""FO3/FNV body part data (BPTD), weapon On Hit and debris for the dismemberment runtime.
 
-The 84-byte BPND is byte-compatible between the two games except for the
-part type: FNV's full body-location enum against TES5's six-value enum. The
-TES5 engine stores a BPTD's parts in a SIX-slot array indexed by that type
-and keys every runtime limb table on it (measured in SkyrimSE.exe), so a
-TES5 record can only carry the Torso and Head parts. Every FNV limb part,
-with its severable flag and limb replacement model, goes to the sidecar the
-SKSE plugin severs from.
-
-FNV's `DefaultBodyPartData` is FormID 0x1D — the same record every vanilla
-Skyrim race points its GNAM at — so it is written as an OVERRIDE of
-Skyrim.esm's record with its bone names mapped onto the Skyrim skeleton.
+No BPTD record is written: TES5 keeps a BPTD's parts in a six-slot array keyed by
+its own part types (measured in SkyrimSE.exe), so FNV's limbs cannot live in one.
+Every part, with its gore models, effects and chances, goes to the sidecar the
+SKSE plugin severs from. A humanoid's parts are keyed by Skyrim's own
+DefaultBodyPartData (0x1D, FNV's id too); a creature's by the BPTD its generated
+race names (creature_body_parts), as an alias of its authored record.
 See: docs/commentary/asset_convert_falloutnv.md#dismemberment
 """
 
@@ -19,13 +14,13 @@ import os
 import struct
 
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
+from asset_convert.character.wearable_plan_falloutnv import cap_bodies
 from asset_convert.havok.hkx_skeleton import BONE_RENAMES
 from core.runtime_paths import SIDECAR_DIR
 
 from ..actors.radiation_falloutnv import radiation_sidecar
-from ..base.text_reader import get_formid, get_int, get_str, remap_formid
-from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
-                      pack_subrecord)
+from ..base.text_reader import get_float, get_formid, get_int, get_str, remap_formid
+from ..base.writer import pack_obnd, pack_record, pack_string_subrecord, pack_subrecord
 from .common import prefix_path
 from .scope_falloutnv import write_scope_movies
 from .world_falloutnv import is_fallout_source
@@ -42,35 +37,13 @@ FNV_PART_TYPES = {
     13: 'Brain', 14: 'Weapon',
 }
 
-#: The two FNV part types a TES5 record can hold (its Torso and Head slots).
-RECORD_PART_TYPES = (0, 1)
+#: The sidecar layout the runtime reads (tes_runtime/legacy/sever.cpp kSidecarVersion).
+SIDECAR_VERSION = 5
 
-#: BPND flag bits (shared by both games).
-BPND_SEVERABLE, BPND_EXPLODABLE = 0x01, 0x08
+#: BPND flag bits (shared by both games); 0x40 makes the explode chance absolute.
+BPND_SEVERABLE, BPND_EXPLODABLE, BPND_EXPLODE_ABSOLUTE = 0x01, 0x08, 0x40
 
 _MODT = bytes.fromhex('020000000000000000000000')
-
-#: (offset, reference type) of every FormID inside BPND.
-_BPND_FORMIDS = ((12, 'DEBR'), (16, 'EXPL'), (32, 'DEBR'), (36, 'EXPL'),
-                 (68, 'IPDS'), (72, 'IPDS'))
-
-
-def translate_bpnd(raw: bytes, converted_types) -> bytes:
-    """FNV BPND -> TES5 BPND: FormIDs remapped or nulled, gore bits cleared.
-
-    A referenced record type this import does not convert is nulled rather
-    than left dangling. Severable/Explodable bits are cleared: the engine's
-    own gore path is keyed on its six part types and must never run on our
-    parts; the SKSE plugin reads the authored bits from the sidecar.
-    """
-    b = bytearray(raw[:84].ljust(84, b'\0'))
-    b[4] &= ~(BPND_SEVERABLE | BPND_EXPLODABLE) & 0xFF
-    for off, kind in _BPND_FORMIDS:
-        fid = struct.unpack_from('<I', b, off)[0]
-        struct.pack_into('<I', b, off,
-                         remap_formid(fid) if fid and kind in converted_types
-                         else 0)
-    return bytes(b)
 
 
 def part_node_name(name: str, humanoid: bool) -> str:
@@ -94,55 +67,11 @@ def bptd_parts(rec: dict) -> list:
     return out
 
 
-def record_formid(rec: dict) -> int:
-    """The converted FormID: Skyrim's own 0x1D for DefaultBodyPartData."""
-    raw_fid = int(rec.get('FormID', '0'), 16)
+def record_formid(rec: dict, key: str = 'FormID') -> int:
+    """A BPTD FormID field converted: Skyrim's own 0x1D for DefaultBodyPartData, 0 when absent."""
+    raw_fid = int(rec.get(key, '0'), 16)
     return (DEFAULT_BODY_PART_DATA if raw_fid == DEFAULT_BODY_PART_DATA
-            else get_formid(rec, 'FormID'))
-
-
-def convert_BPTD(rec: dict, writer=None, converted_types=None) -> bytes:
-    """FNV BPTD -> TES5 BPTD (EDID MODL MODT, then per part BPTN BPNN BPNT
-    BPNI BPND NAM1 NAM4 NAM5), Torso and Head parts only.
-
-    `converted_types` defaults to the dispatch table; BPND refs to
-    unconverted DEBR/EXPL/IPDS are nulled. NAM1 is written empty -- the
-    SKSE plugin spawns the limb from the sidecar.
-
-    Registry import is function-local, breaking the cycle equipment ->
-    equipment_falloutnv -> this -> registry -> equipment.
-    """
-    if converted_types is None:
-        from ..registry import IMPORT_DISPATCH
-        converted_types = IMPORT_DISPATCH
-    raw_fid = int(rec.get('FormID', '0'), 16)
-    humanoid = raw_fid in HUMAN_BODY_PART_DATA
-    subs = pack_string_subrecord('EDID', get_str(rec, 'EditorID')
-                                 or f'TES4BodyPart{raw_fid:06X}')
-    model = get_str(rec, 'Model.MODL')
-    if model:
-        subs += pack_string_subrecord('MODL', prefix_path(model))
-        subs += pack_subrecord('MODT', _MODT)
-    written = set()
-    for p in bptd_parts(rec):
-        fnv_type = struct.unpack_from('<b', p['BPND'], 5)[0]
-        if fnv_type not in RECORD_PART_TYPES or fnv_type in written:
-            continue
-        written.add(fnv_type)
-        subs += pack_string_subrecord('BPTN', p['Name'] or p['Node'])
-        subs += pack_string_subrecord('BPNN', part_node_name(p['Node'],
-                                                             humanoid))
-        subs += pack_string_subrecord('BPNT', part_node_name(p['Target'],
-                                                             humanoid))
-        subs += pack_string_subrecord('BPNI', part_node_name(p['IKStart'],
-                                                             humanoid))
-        subs += pack_subrecord('BPND', translate_bpnd(p['BPND'],
-                                                      converted_types))
-        subs += pack_string_subrecord('NAM1', '')
-        subs += pack_string_subrecord('NAM4', part_node_name(
-            p['GoreTargetBone'], humanoid))
-        subs += pack_subrecord('NAM5', b'')
-    return pack_record('BPTD', record_formid(rec), 0, subs)
+            else get_formid(rec, key))
 
 
 def limb_model(p: dict) -> str:
@@ -174,13 +103,48 @@ def limb_static(writer, model: str) -> tuple:
     return fid, pack_record('MSTT', fid, 0, subs)
 
 
-def source_file(fid: int, plugin_name: str) -> str:
-    """The file a converted FormID belongs to: the master for index 0."""
-    return 'Skyrim.esm' if (fid >> 24) == 0 else os.path.basename(plugin_name)
+def source_file(fid: int, plugin_name: str, masters=()) -> str:
+    """The file a converted FormID belongs to: `masters[index]`, Skyrim.esm for index 0 without them."""
+    index = fid >> 24
+    if index < len(masters):
+        return masters[index]
+    return 'Skyrim.esm' if index == 0 else os.path.basename(plugin_name)
 
 
-def bptd_sidecar(rec: dict, plugin_name: str, limb_forms: dict) -> dict:
-    """The authored gore data the SKSE plugin severs with, for one BPTD."""
+def form_ref(fid: int, plugin_name: str, masters=()) -> str:
+    """A converted FormID as the `File.esm:LLLLLL` key the runtime resolves; '' for none."""
+    return f'{source_file(fid, plugin_name, masters)}:{fid & 0xFFFFFF:06X}' if fid else ''
+
+
+def _effects(b: bytes, layout: tuple, plugin_name: str, masters) -> dict:
+    """One gore effect set of a BPND: explosion, debris (count, scale) and impact data set refs.
+
+    `layout` is the (explosion, debris, count offset and format, scale, impact) offsets.
+    """
+    expl, debris, (count_at, count_fmt), scale, impact = layout
+
+    def ref(at: int) -> str:
+        raw = struct.unpack_from('<I', b, at)[0]
+        return form_ref(remap_formid(raw), plugin_name, masters) if raw else ''
+    return {'explosion': ref(expl), 'debris': ref(debris),
+            'debris_count': struct.unpack_from(count_fmt, b, count_at)[0],
+            'debris_scale': struct.unpack_from('<f', b, scale)[0], 'impact': ref(impact)}
+
+
+#: The GMSTs CombatFormulas::CheckDismemberOrExplode rolls against -> their sidecar keys.
+_CHANCE_SETTINGS = {'iCombatDismemberPartChance': 'dismember_chance',
+                    'iCombatExplodePartChance': 'explode_chance'}
+
+#: BPND offsets of the explodable and the severable effect sets (wbBodyPartData, FNV and FO3).
+_EXPLODE_EFFECTS = (16, 12, (10, '<H'), 24, 72)
+_SEVER_EFFECTS = (36, 32, (28, '<i'), 40, 68)
+
+
+def bptd_sidecar(rec: dict, plugin_name: str, limb_forms: dict, masters=()) -> dict:
+    """The authored gore data the SKSE plugin severs with, for one BPTD.
+
+    See: docs/commentary/asset_convert_falloutnv.md#dismemberment
+    """
     raw_fid = int(rec.get('FormID', '0'), 16)
     humanoid = raw_fid in HUMAN_BODY_PART_DATA
     parts = []
@@ -195,38 +159,133 @@ def bptd_sidecar(rec: dict, plugin_name: str, limb_forms: dict) -> dict:
             'severable': bool(b[4] & BPND_SEVERABLE),
             'explodable': bool(b[4] & BPND_EXPLODABLE),
             'health_percent': b[6],
+            'damage_mult': struct.unpack_from('<f', b, 0)[0],
             'limb_model': limb_model(p),
             'limb_local': limb_forms.get(limb_model(p), 0) & 0xFFFFFF,
             'limb_scale': struct.unpack_from('<f', b, 80)[0],
             'gore_bone': part_node_name(p['GoreTargetBone'], humanoid),
             'gore_offset': list(struct.unpack_from('<6f', b, 44)),
+            'actor_value': struct.unpack_from('<b', b, 7)[0],
+            'explode_chance': b[9],
+            'explode_absolute': bool(b[4] & BPND_EXPLODE_ABSOLUTE),
+            'explode_effects': _effects(b, _EXPLODE_EFFECTS, plugin_name, masters),
+            'sever_effects': _effects(b, _SEVER_EFFECTS, plugin_name, masters),
         })
     fid = record_formid(rec)
     return {'formid': f'{fid:08X}', 'local': fid & 0xFFFFFF,
             'file': source_file(fid, plugin_name),
             'edid': get_str(rec, 'EditorID'), 'humanoid': humanoid,
-            'parts': parts}
+            'is_form': fid == DEFAULT_BODY_PART_DATA, 'parts': parts}
+
+
+#: DNAM animation types TESObjectWEAP::IsMeleeWeapon counts as melee: hand to hand, one- and two-handed melee.
+_MELEE_ANIM_TYPES = frozenset({0, 1, 2})
+
+
+def _limb_damage_mult(rec: dict) -> float:
+    """DNAM Limb Dmg Mult as TESObjectWEAP::Load keeps it: 1.0 when absent or not positive."""
+    mult = get_float(rec, 'DNAM.LimbDmgMult', 1.0)
+    return mult if mult > 0 else 1.0
+
+
+def weapon_hits(weapons: list, plugin_name: str) -> list:
+    """Every WEAP's authored On Hit (DNAM 52), Limb Dmg Mult (DNAM 116) and melee type, by local FormID and file.
+
+    See: docs/commentary/asset_convert_falloutnv.md#dismemberment
+    """
+    out = []
+    for rec in weapons:
+        fid = get_formid(rec, 'FormID')
+        out.append({'local': fid & 0xFFFFFF, 'file': source_file(fid, plugin_name),
+                    'on_hit': get_int(rec, 'DNAM.OnHit', 0),
+                    'limb_damage_mult': _limb_damage_mult(rec),
+                    'melee': get_int(rec, 'DNAM.FalloutAnimType', 0) in _MELEE_ANIM_TYPES})
+    return out
+
+
+def debris_sidecar(debris: list, limb_forms: dict, plugin_name: str, masters) -> dict:
+    """{DEBR ref: [{percent, collision, local}]}: each debris model as the MSTT minted for it.
+
+    See: docs/commentary/asset_convert_falloutnv.md#dismemberment
+    """
+    out = {}
+    for rec in debris:
+        models = [{'percent': get_int(rec, f'Model[{i}].Percentage'),
+                   'collision': bool(get_int(rec, f'Model[{i}].Flags') & 1),
+                   'local': limb_forms[prefix_path(get_str(rec, f'Model[{i}].Path'))] & 0xFFFFFF}
+                  for i in range(get_int(rec, 'ModelCount'))]
+        out[form_ref(get_formid(rec, 'FormID'), plugin_name, masters)] = models
+    return out
+
+
+def debris_models(debris: list) -> list:
+    """Every DEBR model path as the converted mesh path."""
+    return [prefix_path(get_str(rec, f'Model[{i}].Path'))
+            for rec in debris for i in range(get_int(rec, 'ModelCount'))]
+
+
+def chance_settings(gmsts: list) -> dict:
+    """The dismember and explode chance GMSTs this plugin sets, by sidecar key.
+
+    See: docs/commentary/asset_convert_falloutnv.md#dismemberment
+    """
+    return {_CHANCE_SETTINGS[get_str(r, 'EditorID')]: get_int(r, 'DATA.Value')
+            for r in gmsts if get_str(r, 'EditorID') in _CHANCE_SETTINGS}
 
 
 def write_sidecar(records: list, plugin_out_dir: str, plugin_name: str,
-                  limb_forms: dict = None) -> str:
-    """Write every BPTD's gore data for the SKSE plugin; the file path.
+                  limb_forms: dict = None, weapons: list = (), debris: list = (), masters=(),
+                  gmsts: list = (), races: list = ()) -> str:
+    """Write every BPTD's gore data, DEBR model, WEAP On Hit and cap bodies for the SKSE plugin; the file path.
 
     Records carry their plugin-local FormID and owning file; the plugin
     resolves them through the engine's own load order at DataLoaded.
-    `limb_forms` maps limb model -> the MSTT FormID limb_static minted.
+    `limb_forms` maps limb and debris model -> the MSTT FormID limb_static minted.
     """
-    stem = os.path.splitext(os.path.basename(plugin_name))[0]
-    out_dir = os.path.join(plugin_out_dir, SIDECAR_DIR)
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f'{stem}.bodyparts.json')
-    side = [bptd_sidecar(r, plugin_name, limb_forms or {}) for r in records]
-    data = {'version': 2, 'source': os.path.basename(plugin_name),
+    path = sidecar_path(plugin_out_dir, plugin_name)
+    side = [bptd_sidecar(r, plugin_name, limb_forms or {}, masters) for r in records]
+    data = {'version': SIDECAR_VERSION, 'source': os.path.basename(plugin_name),
             'limb_file': os.path.basename(plugin_name),
-            'bodyparts': {s['formid']: s for s in side}}
+            'bodyparts': {s['formid']: s for s in side},
+            'weapons': weapon_hits(weapons, plugin_name),
+            'debris': debris_sidecar(debris, limb_forms or {}, plugin_name, masters),
+            'settings': chance_settings(gmsts), 'aliases': [],
+            'cap_bodies': dict(zip(('male', 'female'), (m and prefix_path(m) for m in cap_bodies(races))))}
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=1)
     return path
+
+
+def sidecar_path(plugin_out_dir: str, plugin_name: str) -> str:
+    """`<out>/<sidecar dir>/<stem>.bodyparts.json`, its folder created."""
+    stem = os.path.splitext(os.path.basename(plugin_name))[0]
+    out_dir = os.path.join(plugin_out_dir, SIDECAR_DIR)
+    os.makedirs(out_dir, exist_ok=True)
+    return os.path.join(out_dir, f'{stem}.bodyparts.json')
+
+
+def write_body_part_aliases(output_path: str, sources: dict, masters) -> int:
+    """Add each generated creature BPTD to the sidecar as an alias of its authored one; the count.
+
+    The generated record is what a creature's race names, so the runtime looks its limbs up
+    under it. The authored record may live in a master's sidecar.
+    See: docs/commentary/asset_convert_falloutnv.md#dismemberment
+    """
+    if not sources or not is_fallout_source():
+        return 0
+    plugin = os.path.basename(output_path)
+    path = sidecar_path(os.path.dirname(output_path), plugin)
+    data = {'version': SIDECAR_VERSION, 'source': plugin, 'limb_file': plugin,
+            'bodyparts': {}, 'weapons': []}
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    data['aliases'] = [{'local': gen & 0xFFFFFF, 'file': source_file(gen, plugin, masters),
+                        'of_local': src & 0xFFFFFF, 'of_file': source_file(src, plugin, masters)}
+                       for gen, src in sorted(sources.items())]
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(data, f, indent=1)
+    return len(data['aliases'])
 
 
 def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir: str = '') -> None:
@@ -238,18 +297,19 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir
     """
     out_dir = os.path.dirname(output_path)
     plugin = os.path.basename(output_path)
-    if by_type.get('BPTD'):
+    if not is_fallout_source():
+        return
+    bptd, weapons, debris = (by_type.get(t, []) for t in ('BPTD', 'WEAP', 'DEBR'))
+    if bptd or weapons or debris:
         limb_forms = {}
-        for model in limb_models(by_type['BPTD']):
+        for model in sorted(set(limb_models(bptd) + debris_models(debris)), key=str.lower):
             fid, rec_bytes = limb_static(writer, model)
             writer.add_record('MSTT', rec_bytes)
             limb_forms[model] = fid
-        side = write_sidecar(by_type['BPTD'], out_dir, plugin, limb_forms)
-        print(f"  Body part sidecar: {len(by_type['BPTD'])} records, "
-              f"{len(limb_forms)} limb statics -> "
-              f"{os.path.relpath(side, out_dir)}")
-    if not is_fallout_source():
-        return
+        side = write_sidecar(bptd, out_dir, plugin, limb_forms, weapons, debris, writer.masters,
+                             by_type.get('GMST', []), by_type.get('RACE', []))
+        print(f"  Body part sidecar: {len(bptd)} records, {len(weapons)} weapons, {len(debris)} debris, "
+              f"{len(limb_forms)} limb and debris statics -> {os.path.relpath(side, out_dir)}")
     from .equipment import unclaimed_addon_slots
     from .equipment_falloutnv import write_armor_sidecar, write_gun_sidecar, write_runtime_sidecar
     scopes = write_scope_movies(by_type.get('WEAP', []), export_dir, output_path, writer.masters)

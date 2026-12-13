@@ -29,7 +29,8 @@ from pathlib import Path
 
 from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, head_slots,
                                                         hidden_skin, part_slots, sided_slot)
-from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, uses_weight_slider
+from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, cap_bodies, uses_weight_slider
+from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS, HAND_TO_HAND_TYPE, HOLSTER_NODE
 
 
@@ -350,6 +351,17 @@ def _want_wearable(rec: dict, want) -> None:
     want(female_world, BASE)
 
 
+def _want_cap_bodies(export_dir: Path, want) -> None:
+    """A FO3/FNV source's playable race bodies, converted as worn so the runtime can borrow their gore caps.
+
+    See: docs/commentary/asset_convert_falloutnv.md#borrowed-gore-caps
+    """
+    if is_fallout_export_dir(export_dir):
+        male, female = cap_bodies(iter_records(export_dir / 'RACE.txt'))
+        want(male, WORN | BASE | MALE)
+        want(female, WORN | BASE | FEMALE)
+
+
 def build_plan(export_dir, _seen=None) -> dict:
     """Map mesh-relative NIF path -> bitmask of the variants the plugin uses.
 
@@ -391,6 +403,7 @@ def build_plan(export_dir, _seen=None) -> dict:
         _want_wearable(rec, want)
 
     _want_ammo(export_dir, want)
+    _want_cap_bodies(export_dir, want)
     # Carry the authored slot data alongside, so callers that need to know what
     # a mesh IS (not just which variants to write) do not re-parse the export.
     # Merged, not assigned: an inherited base's flags are already in here

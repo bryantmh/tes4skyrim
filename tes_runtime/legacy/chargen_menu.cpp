@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "actor_stats.h"
 #include "attribute_screen.h"
 #include "chargen_layout.h"
 #include "chargen_tables.h"
@@ -858,7 +859,7 @@ void TickChoice() {
 }
 
 void RequestFromScript(int kind) {
-    if (g_asked.kind || g_choice != Choice::kNone) return;
+    if (g_asked.kind || g_choice != Choice::kNone || !SheetEnabled()) return;
     if (!HasRows(kind)) {
         Log("chargen: the runtime's menu table lists no %s", kind == kClassKind ? "class" : "birthsign");
         return;
@@ -992,7 +993,7 @@ bool TickChargen() {
         g_waitTicks = 0;
         return true;
     }
-    if (!g_asked.kind) TakeRequest();
+    if (!g_asked.kind && SheetEnabled()) TakeRequest();
     if (TickAttributeScreen()) return true;
     if (!g_asked.kind) return false;
     if (g_asked.open) {

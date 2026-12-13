@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <iterator>
 #include <string>
@@ -29,6 +30,7 @@
 #include "perks_skills.h"
 #include "scope.h"
 #include "script_tables.h"
+#include "settings.h"
 #include "stat_rows.h"
 #include "stat_tip.h"
 #include "stats_layout.h"
@@ -39,15 +41,18 @@ namespace {
 
 namespace sl = stats_layout;
 
-// LegacyRuntime.ini's [CharacterSheet]: Enabled and SkillCap are on unless
-// set to 0, and Hotkey is a virtual-key code in decimal. C by default: the
-// sheet opens from the perks menu, where Skyrim's controlmap.txt leaves C free
-// (it binds it only in gameplay, Auto-Move, and the item menus, Item Zoom).
+// LegacyRuntime.ini's [CharacterSheet] (settings.h), each applied as the MCM
+// changes it. The hotkey is C by default: the sheet opens from the perks menu,
+// where Skyrim's controlmap.txt leaves C free (it binds it only in gameplay,
+// Auto-Move, and the item menus, Item Zoom).
 // See: docs/commentary/morrowind_runtime.md#character-sheet
-constexpr const char* kIniSection = "CharacterSheet";
-constexpr int kDefaultHotkey = 'C';
-constexpr int kDefaultOn = 1;
-int g_hotkey = kDefaultHotkey;
+std::atomic<int> g_hotkey{kSheetHotkey.fallback};
+
+// Whether the windows installed and the tick runs: the sheet opens, and the
+// skill cap applies, only then.
+bool g_menus = false;
+bool g_watching = false;
+bool g_skillCapSet = true;
 
 // The tick's period, and how many ticks pass between reads of the skills.
 constexpr int kTickMs = 33;
@@ -447,7 +452,7 @@ bool Sample() {
     if (--g_untilSample > 0) return false;
     g_untilSample = kSampleEvery;
     // Only a game with attributes (a staged SKIL table) has a level-up step.
-    const bool attributes = SheetEnabled() && SkillCount() > 0;
+    const bool attributes = g_menus && SheetEnabled() && SkillCount() > 0;
     if (attributes) SampleLeveling();
     if (Hooks().syncAttributeGlobals) Hooks().syncAttributeGlobals();
     if (Hooks().tickCustomSkills) Hooks().tickCustomSkills();
@@ -468,13 +473,14 @@ void OpenSheet(std::uint8_t depth) {
 // anything else. Ticks at UI time: it fills and paints movies.
 // See: docs/commentary/morrowind_runtime.md#movies-are-touched-at-ui-time
 void Tick() {
+    const bool usable = g_menus && SheetEnabled();
     const bool down = HotkeyDown();
-    const bool pressed = down && !g_keyWasDown && SheetEnabled();
+    const bool pressed = down && !g_keyWasDown && usable;
     g_keyWasDown = down;
     if (g_chargen && TickChargen()) return;
-    const bool toggled = TickPerksButton(Menu().IsOpen()) || pressed;
+    const bool toggled = TickPerksButton(Menu().IsOpen(), usable) || pressed;
     if (Menu().IsOpen()) {
-        if (toggled) Menu().Close();
+        if (toggled || !usable) Menu().Close();
         return;
     }
     if (LevelUpOpen()) return;
@@ -491,23 +497,35 @@ void Tick() {
     if (pressed && !EngineMenusQueryable()) OpenSheet(0);
 }
 
+// The skill cap holds only while the level-up step that raises its attribute
+// runs (the windows installed and ticking) and the sheet is on.
+void ApplySkillCap(int on) {
+    g_skillCapSet = on != 0;
+    SetSkillCapEnabled(g_menus && g_watching && g_skillCapSet);
+}
+
+// Off, attributes read 100 and the tick hands back a save's buffs; the windows
+// stay installed so the sheet can come back on mid-game.
+void ApplyEnabled(int on) {
+    SetSheetEnabled(on != 0);
+    Log("sheet: %s", on ? "on" : "off; attributes read 100, buffs released");
+}
+
+void ApplyHotkey(int key) {
+    g_hotkey = key;
+    SetPerksButtonKey(key);
+}
+
 }  // namespace
 
 void InstallCharacterSheet() {
-    SetSheetEnabled(IniInt(kIniSection, "Enabled", kDefaultOn) != 0);
-    if (!SheetEnabled()) {
-        // Still ticking: a save made with the sheet on holds buffs to hand back.
-        const bool ticking = CanPostToMainThread() && StartTick(PostToMainThread, kTickMs, Tick);
-        Log("sheet: off (LegacyRuntime.ini [%s] Enabled=0); attributes read 100, buffs %s",
-            kIniSection, ticking ? "released" : "NOT released");
-        return;
-    }
-    g_hotkey = IniInt(kIniSection, "Hotkey", kDefaultHotkey);
+    WatchSetting(kSheetEnabled, ApplyEnabled);
+    WatchSetting(kSheetHotkey, ApplyHotkey);
     LoadSkyrimSkills(SidecarFile(kSkillTable));
     const bool stats = Menu().Install();
     const bool levelUp = InstallLevelUpMenu();
     g_chargen = InstallChargenMenus();
-    const bool button = InstallPerksButton(g_hotkey);
+    const bool button = InstallPerksButton();
     MenuInput input;
     input.click = OnClick;
     input.hover = OnHover;
@@ -518,14 +536,14 @@ void InstallCharacterSheet() {
     input.closed = []() { g_drag.End(); };
     input.tick = OnTick;
     Menu().SetInput(input);
-    const bool ticking = stats && levelUp && CanPostToMainThread() &&
-                         StartTick(PostToUiThread, kTickMs, Tick);
-    // Only a working level-up step can raise the attribute that caps a skill.
-    SetSkillCapEnabled(ticking && IniInt(kIniSection, "SkillCap", kDefaultOn) != 0);
+    g_menus = stats && levelUp;
+    // Ticking with the sheet off too: a save made with it on holds buffs to hand back.
+    g_watching = CanPostToMainThread() && StartTick(PostToUiThread, kTickMs, Tick);
+    WatchSetting(kSheetSkillCap, ApplySkillCap);
     Log("sheet: stats window %s, level-up %s, perks button %s, hotkey %d %s, skill cap %s",
         stats ? "ok" : "FAILED", levelUp ? "ok" : "FAILED",
         !button ? "FAILED" : EngineMenusQueryable() ? "ok" : "unavailable (hotkey opens in the world)",
-        g_hotkey, ticking ? "watching" : "NOT watching", SkillCapEnabled() ? "on" : "off");
+        g_hotkey.load(), g_watching ? "watching" : "NOT watching", SkillCapEnabled() ? "on" : "off");
 }
 
 bool StatsSheetOpen() { return Menu().IsOpen(); }

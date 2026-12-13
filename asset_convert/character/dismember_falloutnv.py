@@ -71,6 +71,18 @@ def _cap_triangle_share(skin) -> float:
     return caps / total if total else 0.0
 
 
+def authored_cap_partitions(skin):
+    """A FO3/FNV gore-cap shape's authored (triangles, body parts), kept through a partition rebuild; else None.
+
+    The runtime reveals one cap partition by its FO3 number when that limb comes off.
+    See: docs/commentary/asset_convert_falloutnv.md#dismemberment-gore-caps
+    """
+    if (not is_fallout_source() or not isinstance(skin, NifFormat.BSDismemberSkinInstance)
+            or skin.skin_partition is None or _cap_triangle_share(skin) < 0.5):
+        return None
+    return skin.get_dismember_partitions()
+
+
 def hide_dismember_caps(data) -> int:
     """Set the hidden bit on every gore-cap shape; the number hidden.
 

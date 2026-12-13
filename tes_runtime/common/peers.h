@@ -32,6 +32,9 @@ struct Peers {
     // false when it cannot be; and closed once its time is up.
     bool (*karmaNotice)(int kind, const char* text) = nullptr;
     void (*karmaNoticeTick)() = nullptr;
+    // The Fallout part's limb severing (legacy/sever.h), told by the shared
+    // death sink (legacy/game_calls_query.cpp) the moment an actor begins dying.
+    void (*actorDying)(void* actor) = nullptr;
 };
 
 Peers& PeerCalls();

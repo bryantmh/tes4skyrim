@@ -22,11 +22,9 @@ import argparse
 import os
 import shutil
 import struct
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from core.subprocess_flags import windows_cmd
 
 from tes5_import.base.writer import (pack_record, pack_subrecord, pack_tes4_header,
                                 pack_top_group, pack_string_subrecord,
@@ -272,6 +270,15 @@ def build_qust() -> bytes:
     return pack_record('QUST', FID_QUST, 0, subs)
 
 
+def player_alias(alias_id: int) -> bytes:
+    """A quest alias forced to the player, `ALST` through `ALED`."""
+    subs = pack_uint32_subrecord('ALST', alias_id)
+    subs += pack_string_subrecord('ALID', 'Player')
+    subs += pack_uint32_subrecord('FNAM', ALIAS_PLAYER_FLAGS)
+    subs += pack_formid_subrecord('ALFR', FID_PLAYER_REF)
+    return subs + pack_formid_subrecord('VTCK', 0) + pack_subrecord('ALED', b'')
+
+
 def travel_props() -> dict:
     """The travel quest script's Object properties."""
     return {'Selector': FID_QUST, 'MQ101': FID_MQ101, 'Menus': FID_FLST_TRAVEL,
@@ -298,11 +305,7 @@ def build_travel_quest() -> bytes:
     subs += quest_dnam(SGE_FLAGS)
     subs += pack_subrecord('NEXT', b'')
     subs += pack_uint32_subrecord('ANAM', ALIAS_SCROLL + 1)
-    subs += pack_uint32_subrecord('ALST', ALIAS_PLAYER)
-    subs += pack_string_subrecord('ALID', 'Player')
-    subs += pack_uint32_subrecord('FNAM', ALIAS_PLAYER_FLAGS)
-    subs += pack_formid_subrecord('ALFR', FID_PLAYER_REF)
-    subs += pack_formid_subrecord('VTCK', 0) + pack_subrecord('ALED', b'')
+    subs += player_alias(ALIAS_PLAYER)
     subs += pack_uint32_subrecord('ALST', ALIAS_SCROLL)
     subs += pack_string_subrecord('ALID', 'Scroll')
     subs += pack_uint32_subrecord('FNAM', ALIAS_QUEST_OBJECT)
@@ -523,40 +526,14 @@ def write_seq(outdir: str) -> str:
 def compile_scripts(outdir: str) -> bool:
     """Compile every plugin script against the Skyrim SE headers; True when all built."""
     from convert import load_config
-    from papyrus_compile import find_skyrim_source_scripts
+    from papyrus_compile import compile_standalone
     try:
         cfg = load_config()
     except (FileNotFoundError, OSError):
         cfg = {}
-    headers = find_skyrim_source_scripts(cfg)
-    compiler = os.path.join(ROOT, 'external', 'papyrus-compiler', 'papyrus.exe')
-    if not headers or not os.path.isfile(compiler):
-        print('  ERROR: Skyrim Papyrus source headers (<Skyrim SE>\\Data\\Source'
-              f'\\Scripts) or the compiler ({compiler}) not found')
-        return False
     src_dir = os.path.join(outdir, 'scripts', 'source')
     out_dir = os.path.join(outdir, 'scripts')
-    os.makedirs(out_dir, exist_ok=True)
-    return all([_compile_one(compiler, headers, src_dir, out_dir, name)
-                for name in SCRIPTS])
-
-
-def _compile_one(compiler: str, headers: str, src_dir: str, out_dir: str,
-                 name: str) -> bool:
-    """Compile one script with -nocache (the cache keys on content alone); True on success."""
-    cmd = [compiler, 'compile', '-nocache', '-i',
-           os.path.join(src_dir, name + '.psc'), '-o', out_dir,
-           '-h', headers, '-h', src_dir]
-    r = subprocess.run(windows_cmd(cmd), capture_output=True, text=True,
-                       timeout=90, cwd=ROOT)
-    pex = os.path.join(out_dir, name + '.pex')
-    if r.returncode != 0 or not os.path.isfile(pex):
-        out = (r.stdout or '') + (r.stderr or '')
-        print(f'  COMPILE FAILED ({name}):')
-        print('   ', out.strip().replace('\n', '\n    '))
-        return False
-    print(f'  compiled {name}.pex ({os.path.getsize(pex)} bytes)')
-    return True
+    return all([compile_standalone(cfg, name, src_dir, out_dir) for name in SCRIPTS])
 
 
 def resolve_skyrim_esm(explicit: str = None) -> str:

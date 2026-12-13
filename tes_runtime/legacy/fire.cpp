@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -23,6 +24,7 @@
 #include "log.h"
 #include "paths.h"
 #include "ref_handle.h"
+#include "settings.h"
 #include "thrown.h"
 #include "held_collision.h"
 #include "zoom.h"
@@ -47,7 +49,6 @@ constexpr std::size_t kEventTag = 0;              // BSAnimationGraphEvent::tag;
 constexpr std::size_t kActionActor = 8;           // ActorActionData::actor
 constexpr std::size_t kActionForm = 0x18;         // ActorActionData::action (BGSAction*)
 constexpr std::size_t kActionEditorId = 0x20;     // BGSAction::formEditorID (BSFixedString)
-constexpr int kDefaultReloadKey = 0x05;           // VK_XBUTTON1
 constexpr unsigned long kEquipSettleMs = 1500;    // one swap per actor per interval
 constexpr int kEventNotifyContinue = 0;
 constexpr std::size_t kActorFlags = 0xc8;         // ActorState flags on 1.6.x (ActorField); attack state in bits 28-31
@@ -57,7 +58,6 @@ constexpr std::uint32_t kAttackStateBowReleasing = 11;
 constexpr std::uint32_t kAttackStateBowReleased = 12;  // what the engine's arrowRelease handler sets
 constexpr const char* kDrawHoldVar = "iGunDrawHold";
 constexpr unsigned long kDrawWaitMs = 2000;  // UseWeapon's wait for bowDrawn after its press (0x48b741)
-constexpr int kDefaultZoomKey = 0x02;             // VK_RBUTTON
 
 using FireFn = void (*)(void* weapon, void* shooter, void* ammo, void* poison, void* node);
 using EquippedFn = void* (*)(void* process, bool left);
@@ -767,19 +767,18 @@ struct ZoomTask : TaskDelegate {
     void Dispose() override { delete this; }
 };
 
-struct Keys {
-    int reload, zoom;
-};
+// The [Guns] keys (settings.h), as the MCM sets them.
+std::atomic<int> g_reloadKey{kGunsReloadKey.fallback};
+std::atomic<int> g_zoomKey{kGunsZoomKey.fallback};
 
-DWORD WINAPI KeyThread(LPVOID param) {
-    std::unique_ptr<Keys> keys(static_cast<Keys*>(param));
+DWORD WINAPI KeyThread(LPVOID) {
     bool reloadDown = false, zoomDown = false;
     for (;;) {
         Sleep(16);
-        const bool r = (GetAsyncKeyState(keys->reload) & 0x8000) != 0;
+        const bool r = (GetAsyncKeyState(g_reloadKey) & 0x8000) != 0;
         if (r && !reloadDown) RunOnMainThread(new ReloadTask());
         reloadDown = r;
-        const bool z = (GetAsyncKeyState(keys->zoom) & 0x8000) != 0;
+        const bool z = (GetAsyncKeyState(g_zoomKey) & 0x8000) != 0;
         if (z != zoomDown || ZoomActive()) RunOnMainThread(new ZoomTask(z, z != zoomDown));
         zoomDown = z;
     }
@@ -851,10 +850,10 @@ bool InstallFire() {
     }
     if (!InstallHud() || !StartMainThreadTick(kHudTickMs, HudTick)) Log("fire: HUD magazine counter not installed");
     if (!InstallParts()) Log("fire: gun part sequences not installed");
-    auto* keys = new Keys{IniInt("Guns", "ReloadKey", kDefaultReloadKey),
-                          IniInt("Guns", "ZoomKey", kDefaultZoomKey)};
-    CreateThread(nullptr, 0, KeyThread, keys, 0, nullptr);
-    Log("fire: shot hook installed; reload key 0x%02x, zoom key 0x%02x", keys->reload, keys->zoom);
+    WatchSetting(kGunsReloadKey, [](int key) { g_reloadKey = key; });
+    WatchSetting(kGunsZoomKey, [](int key) { g_zoomKey = key; });
+    CreateThread(nullptr, 0, KeyThread, nullptr, 0, nullptr);
+    Log("fire: shot hook installed; reload key 0x%02x, zoom key 0x%02x", g_reloadKey.load(), g_zoomKey.load());
     return true;
 }
 

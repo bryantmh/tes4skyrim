@@ -4670,14 +4670,15 @@ store loaded a sidecar, so an Oblivion or Fallout game never sees the key or
 the level-up step.
 
 **On by default, one switch.** `[CharacterSheet]` in
-`SKSE\Plugins\MorrowindRuntime\MorrowindRuntime.ini` (source
-`tes_runtime/morrowind/MorrowindRuntime.ini`, packaged by
-`package_runtime_dll.py` as `HavokWorldSize.ini` is) ships `Enabled=1` and
+`SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini` (source
+`tes_runtime/legacy/LegacyRuntime.ini`) ships `Enabled=1` and
 `SkillCap=1`; a missing ini or key also means on. `Enabled=0` turns off the
 windows, the level-up step, the buffs and the cap together
 ([sheet off](#sheet-off)); `SkillCap=0` drops only the [cap](#skill-cap).
-`Hotkey` is a decimal virtual-key code, as `FalloutRuntime.ini`'s keys are, 67
-(C) when absent.
+`Hotkey` is a decimal virtual-key code, as the `[Guns]` keys are, 67
+(C) when absent. All three change mid-game from the MCM
+([settings](tes_runtime_settings.md#applied-live)): the windows install
+whichever way `Enabled` is set, and only open while it is on.
 
 **The default hotkey is C, and it works in the perks menu.** The sheet opens
 only from Skyrim's perks menu ([perks button](#perks-button)), so the key need
@@ -5154,7 +5155,9 @@ service rows), and the level-up box with Fallout's pictures shows only the
 one, and Personality reads Skyrim's Speech, which persuasion and barter weigh
 beside Speechcraft. The tick keeps running only to hand every held buff back,
 so a save made with the sheet on plays as vanilla Skyrim. NPCs keep their
-authored attributes either way.
+authored attributes either way. Switched off mid-game, an open sheet closes,
+the perks menu's button hides, and no script's class, birthsign or attribute
+menu request is taken.
 
 ### <a id="attribute-effects"></a>Attribute effects (2026-10-02, unconfirmed in game)
 

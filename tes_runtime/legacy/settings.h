@@ -1,0 +1,40 @@
+// LegacyRuntime.ini's settings, each applied the moment it changes. The MCM
+// page (LegacyRuntime.esp) reads and writes them through two mod events sent
+// from the setting's own GlobalVariable: the DLL fills that global with the
+// setting's value, or writes the ini, applies the new value and fills it.
+// See: docs/commentary/tes_runtime_settings.md
+
+#pragma once
+
+#include "skse_abi.h"
+
+namespace tesruntime {
+
+// One ini setting: its [section] and key, the value it has when unset, and
+// whether it is a key (a virtual-key code in the ini, a DirectInput scan code
+// in the MCM).
+struct IniSetting {
+    const char* section;
+    const char* key;
+    int fallback;
+    bool keyCode;
+};
+
+inline constexpr IniSetting kSheetEnabled{"CharacterSheet", "Enabled", 1, false};
+inline constexpr IniSetting kSheetSkillCap{"CharacterSheet", "SkillCap", 1, false};
+inline constexpr IniSetting kSheetHotkey{"CharacterSheet", "Hotkey", 'C', true};
+inline constexpr IniSetting kGunsReloadKey{"Guns", "ReloadKey", 0x05, true};  // VK_XBUTTON1
+inline constexpr IniSetting kGunsZoomKey{"Guns", "ZoomKey", 0x02, true};      // VK_RBUTTON
+inline constexpr IniSetting kDismembermentEnabled{"Dismemberment", "Enabled", 0, false};
+
+// The setting's value in the ini, its fallback when unset.
+int SettingValue(const IniSetting& setting);
+
+// Calls `apply` with the setting's value now, and again with each value the
+// MCM sets. One `apply` per setting; it runs on the Papyrus thread.
+void WatchSetting(const IniSetting& setting, void (*apply)(int value));
+
+// Registers the mod-event sink the MCM talks to. False, logged, without one.
+bool InstallSettingsEvents(SKSEMessagingInterface* messaging);
+
+}  // namespace tesruntime

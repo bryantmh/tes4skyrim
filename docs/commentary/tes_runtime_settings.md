@@ -1,0 +1,73 @@
+# LegacyRuntime settings and their MCM page
+
+**Code:** `tes_runtime/legacy/settings.{h,cpp}`, `tes_runtime/mcm/LegacyRuntimeMCM.psc`,
+`tools/release/make_runtime_mcm.py`, `tools/release/package_runtime_dll.py`.
+
+`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds six settings: `[CharacterSheet]`
+`Enabled`, `SkillCap` and `Hotkey`, `[Guns]` `ReloadKey` and `ZoomKey`, and `[Dismemberment]`
+`Enabled`. `settings.h` names each once, with the value it has when unset, and every reader goes
+through it.
+
+## <a id="mcm-page"></a>The MCM page
+
+`TESRuntime` ships `LegacyRuntime.esp` (master `Skyrim.esm`, no ESL flag, as TESGameSelect)
+with one GLOB per setting and a Start Game Enabled quest, listed in `Seq\LegacyRuntime.seq` so
+it starts on an existing save too. The quest runs `LegacyRuntimeMCM` (extends SkyUI's
+`SKI_ConfigBase`) and holds a Player alias running SkyUI's `SKI_PlayerLoadGameAlias`, the
+pattern every SkyUI MCM uses. SkyUI is recommended, not required: without it neither script
+binds, the page never appears, and the runtime runs on the ini as before.
+
+The page has no copy of any value. Papyrus cannot read the ini and the DLL registers no
+native functions, so the script talks to the DLL through SKSE mod events, which the DLL
+already receives (`mod_event.h`). `Form.SendModEvent` makes the form it is called on the
+event's sender, and SKSE dispatches it synchronously (`PapyrusForm.cpp`
+`g_modCallbackEventDispatcher.SendEvent`), so a setting's own global is the reply slot:
+
+- `LegacyRuntimeReadSetting`, string `"Section.Key"`: the DLL writes the ini's value into the
+  sending global (TESGlobal value at +0x34; form type 9 checked first);
+- `LegacyRuntimeWriteSetting`, the same string and the new value: the DLL writes the ini
+  (`WritePrivateProfileString`, so its comments stay), applies the value, then fills the
+  global as a read does.
+
+When `SendModEvent` returns, the script reads the global. The page re-reads every value each
+time it opens, so a hand-edited ini shows as it is.
+
+Keys are virtual-key codes in the ini (as documented there) and DirectInput scan codes in
+SkyUI's key-map option. The DLL converts: mouse buttons map to SkyUI's 256-260 (left, right,
+middle, then the side buttons, `VK_XBUTTON1` = 259); keyboard keys go through
+`MapVirtualKey`, an `0xE0`-prefixed scan code becoming the `0x80` bit. A gamepad button has no
+virtual-key code: the DLL refuses it and the page shows the old key again.
+
+The script compiles at packaging time against `tes_runtime/mcm/headers/SKI_ConfigBase.psc`,
+a compile-only stub declaring just the API calls the page makes with SkyUI's own signatures.
+SkyUI's repository grants no license for its headers, so they are not vendored. The stub is
+an import path only, never compiled or shipped: SkyUI's real script runs in game.
+
+## <a id="applied-live"></a>Applied the moment it changes
+
+A feature registers each setting it reads with `WatchSetting`, which applies the value at
+load and again whenever the MCM writes one, on the Papyrus thread:
+
+| Setting | Applied |
+|---|---|
+| `CharacterSheet.Enabled` | `SetSheetEnabled`; the windows install either way. Off closes an open sheet, hides the perks button and takes no chargen request ([sheet off](morrowind_runtime.md#sheet-off)) |
+| `CharacterSheet.SkillCap` | the cap, still only while the windows and the tick run |
+| `CharacterSheet.Hotkey` | the key the tick polls and the perks button's key cap (next time it shows) |
+| `Guns.ReloadKey`, `Guns.ZoomKey` | the keys the key thread polls |
+| `Dismemberment.Enabled` | the hooks install either way; off, nothing severs and a 3D load re-severs nothing; back on, loaded actors get their severed parts back ([dismemberment](asset_convert_falloutnv.md#setting)) |
+
+A setting whose feature is not installed (no Morrowind game loaded, so no sheet) still reads
+and writes the ini, and takes effect the next time the feature installs.
+
+## <a id="verified"></a>Verified (2026-12-12)
+
+Headless AE 1.6.1170, Morrowind.esm + SkyUI 5.2 SE: the page lists all six settings with the
+ini's values (C, M4, M2, toggles on); setting the sheet key to K wrote `Hotkey=75` and the perks
+button read K at once, and K opened the sheet; switching the sheet off wrote `Enabled=0` and the
+perks button was gone at once. The `[Guns]` keys and `Dismemberment` were not exercised in game
+(no Fallout plugin loaded), nor were SE 1.5.97 and VR (no new addresses; the GLOB value offset is
+the one every build already uses).
+
+Before this page the sheet installed nothing when `Enabled=0`, so script calls that only
+the chargen install wires (`menuOpen`, `boundKeyName`, `closeMenu`) were missing with the sheet off.
+They now work either way.

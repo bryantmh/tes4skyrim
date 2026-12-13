@@ -10,6 +10,7 @@
 namespace tesruntime::pre_ae {
 
 constexpr IdRva kBuild1597[] = {
+    {11141, 0xfcfe0},  // kMemoryManager
     {11437, 0x104ad0},  // kAnimStringTable
     {13631, 0x1652d0},  // kUIAddMessage
     {13731, 0x16d1b0},  // kLookupModByName
@@ -24,16 +25,22 @@ constexpr IdRva kBuild1597[] = {
     {17923, 0x22d1d0},  // kDoorActivateText
     {18062, 0x231a60},  // kWeaponSheathName
     {18102, 0x235240},  // kWeaponFire
+    {18995, 0x2654c0},  // kCellHavokWorld
     {19718, 0x28f240},  // kRefInitHavok
+    {20014, 0x1424f0},  // kRigidBodyOf
     {20223, 0x2a74c0},  // kRefGetLock
     {21677, 0x2df040},  // kEquippedItemTypeCondition
     {22949, 0x317420},  // kFovCommand
     {26008, 0x3a5510},  // kNodeSetLinearVelocity
+    {26010, 0x3a5660},  // kHavokAddVelocity
+    {26022, 0x3a6140},  // kCollisionObjectOf
     {26440, 0x3bf2c0},  // kGunSpreadFormula
     {27284, 0x3e5250},  // kWeaponSkillValue
     {29888, 0x4447a0},  // kConditionIsTrue
     {35182, 0x56b600},  // kAddEventSink
     {37181, 0x5cea60},  // kActorBodyPartData
+    {37634, 0x5f1bf0},  // kSkinnedToLimb
+    {37635, 0x5f1d20},  // kFillLimbBones
     {37644, 0x5f3470},  // kReapplyDismember
     {38000, 0x60b7b0},  // kWeaponMoveModel
     {38586, 0x626400},  // kApplyHit
@@ -77,16 +84,27 @@ constexpr IdRva kBuild1597[] = {
     {56743, 0x9b4910},  // kSoundSetInstanceVolume
     {63608, 0xaf7250},  // kGraphSetVariableFloat
     {63609, 0xaf7190},  // kGraphSetVariableInt
+    {68115, 0xc02260},  // kMemoryAllocate
     {68221, 0xc06570},  // kFixedStringHash
     {68552, 0xc11f30},  // kControlMapAllowTextInput
     {69161, 0xc28bf0},  // kFixedStringCtor
     {69164, 0xc28d40},  // kFixedStringDtor
+    {70187, 0xc52750},  // kNiObjectClone
+    {70251, 0xc56b50},  // kNiUpdate
+    {70287, 0xc57a60},  // kNiNodeCtor
+    {70507, 0xc608f0},  // kNiSetName
     {72463, 0xcc7cb0},  // kSequenceActivate
     {72464, 0xcc7df0},  // kSequenceDeactivate
+    {75781, 0xd2efe0},  // kModelDemand
     {76207, 0xd41970},  // kObjectByName
+    {77864, 0xda80b0},  // kHavokRemove
     {77866, 0xda81e0},  // kNodeSetMotionType
     {77867, 0xda8280},  // kNodeHavokFlag
     {77875, 0xda8780},  // kNodeHavokEnable
+    {77878, 0xda8960},  // kHavokDisable
+    {78000, 0xdae420},  // kLimbHavokSetup
+    {78105, 0xdb4da0},  // kRigidBodyReset
+    {78383, 0xdc5ee0},  // kCollisionEnable
     {82074, 0xebe150},  // kMenuManagerIsMenuOpen
     {82086, 0xebf9c0},  // kMenuManagerRegister
     {82256, 0xeca860},  // kGfxInvoke
@@ -120,6 +138,7 @@ constexpr IdRva kBuild1597[] = {
 };
 
 constexpr IdRva kBuildVR[] = {
+    {11141, 0x10d590},  // kMemoryManager
     {11437, 0x1150c0},  // kAnimStringTable
     {13631, 0x175a10},  // kUIAddMessage
     {13731, 0x17dbd0},  // kLookupModByName
@@ -134,16 +153,22 @@ constexpr IdRva kBuildVR[] = {
     {17923, 0x23e530},  // kDoorActivateText
     {18062, 0x242dd0},  // kWeaponSheathName
     {18102, 0x2465b0},  // kWeaponFire
+    {18995, 0x276a90},  // kCellHavokWorld
     {19718, 0x2a0950},  // kRefInitHavok
+    {20014, 0x152ee0},  // kRigidBodyOf
     {20223, 0x2b8c30},  // kRefGetLock
     {21677, 0x2f0550},  // kEquippedItemTypeCondition
     {22949, 0x328930},  // kFovCommand
     {26008, 0x3b5080},  // kNodeSetLinearVelocity
+    {26010, 0x3b51d0},  // kHavokAddVelocity
+    {26022, 0x3b5cb0},  // kCollisionObjectOf
     {26440, 0x3ceb40},  // kGunSpreadFormula
     {27284, 0x3f4da0},  // kWeaponSkillValue
     {29888, 0x4542f0},  // kConditionIsTrue
     {35182, 0x571c00},  // kAddEventSink
     {37181, 0x5d7040},  // kActorBodyPartData
+    {37634, 0x5fa330},  // kSkinnedToLimb
+    {37635, 0x5fa460},  // kFillLimbBones
     {37644, 0x5fbba0},  // kReapplyDismember
     {38000, 0x6143a0},  // kWeaponMoveModel
     {38586, 0x62f270},  // kApplyHit
@@ -187,16 +212,27 @@ constexpr IdRva kBuildVR[] = {
     {56743, 0x9ef440},  // kSoundSetInstanceVolume
     {63608, 0xb32030},  // kGraphSetVariableFloat
     {63609, 0xb31f70},  // kGraphSetVariableInt
+    {68115, 0xc3d0e0},  // kMemoryAllocate
     {68221, 0xc413f0},  // kFixedStringHash
     {68552, 0xc4e8d0},  // kControlMapAllowTextInput
     {69161, 0xc6db20},  // kFixedStringCtor
     {69164, 0xc6dc70},  // kFixedStringDtor
+    {70187, 0xc97810},  // kNiObjectClone
+    {70251, 0xc9bc10},  // kNiUpdate
+    {70287, 0xc9ccd0},  // kNiNodeCtor
+    {70507, 0xca5ea0},  // kNiSetName
     {72463, 0xd0e800},  // kSequenceActivate
     {72464, 0xd0e940},  // kSequenceDeactivate
+    {75781, 0xd773a0},  // kModelDemand
     {76207, 0xd8a900},  // kObjectByName
+    {77864, 0xdfd030},  // kHavokRemove
     {77866, 0xdfd160},  // kNodeSetMotionType
     {77867, 0xdfd200},  // kNodeHavokFlag
     {77875, 0xdfd700},  // kNodeHavokEnable
+    {77878, 0xdfd8e0},  // kHavokDisable
+    {78000, 0xe033a0},  // kLimbHavokSetup
+    {78105, 0xe09d20},  // kRigidBodyReset
+    {78383, 0xe1ae70},  // kCollisionEnable
     {82074, 0xf1a3b0},  // kMenuManagerIsMenuOpen
     {82086, 0xf1be20},  // kMenuManagerRegister
     {82256, 0xf273b0},  // kGfxInvoke

@@ -378,6 +378,16 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   packages, FNV 399.
 
 ## Open
+- 12-12 (dismemberment, not investigated): a corpse showed a long stretched brown strand from the head (likely
+  hair) before any cut; and FNV's blood spray on a sever (the part's impact model via BSTempEffectParticle on the
+  body's gore node and on the dropped limb) is not ported yet.
+- 12-12 (harness, fixed): `temp/fnv_limb/shoot.py` / `shoot_bone.py` fired the 10mm sheathed, so every bullet left
+  from the holster into the floor (hits logged on QASmoke's Dragonborn room modules 04026B8x/9x, health untouched).
+  Now they call `Actor.DrawWeapon` (54779) first. Earlier hits only landed while something else had drawn it.
+- 12-12 (seen during dismemberment tests, not investigated): on FalloutNV.esm in QASmoke, vanilla bandits killed
+  by spawned geckos (no severing logged) lie naked; `showinventory` lists Fur Armor, Hide Boots and Hide Bracers as
+  Worn. After `resurrect` they render armored, and a severing kill then keeps the armor
+  (temp/fnv_creature_gore/n_killed.png, k_cut_270.png).
 - FIXED 12-11 (scripts + import): FALLOUT3_MQ09HoldingCellPresInter_51ED did not bind on MQ09CellPresIntercomRef1
   (05037375, a TACT): the script sits on a CREA and a TACT, `get_extends_class` rightly said ObjectReference, and
   its SayToDone block's bare `Look Player` made `_infer_extends` upgrade it to `extends Actor`. Eden's lines were

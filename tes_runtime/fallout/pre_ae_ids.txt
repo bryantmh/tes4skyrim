@@ -194,6 +194,29 @@ kSetPosition
 kSetScale
 kPlayImpactEffect
 kGetMass
+# Severed-limb drop (legacy/sever_limb.cpp), each call as the engine's own
+# dismember (37640) makes it: the clone, the limb bone list and skin test, the
+# node allocation, name and update, the cell's havok world and the velocity,
+# the collision setup on the piece and the removal of the body's limb bodies.
+kNiObjectClone
+kFillLimbBones
+kSkinnedToLimb
+kMemoryManager
+kMemoryAllocate
+kNiNodeCtor
+kNiSetName
+kNiUpdate
+kCellHavokWorld
+kHavokAddVelocity
+kCollisionObjectOf
+kRigidBodyOf
+kRigidBodyReset
+kCollisionEnable
+kLimbHavokSetup
+kHavokRemove
+kHavokDisable
+# The model loader that borrowed gore caps (a capless body's) load their body mesh through.
+kModelDemand
 
 # Zoom on VR (legacy/zoom.cpp): VR's `fov` command calls the same render SetFOV
 # and recompute, writes PlayerCamera +0x158/+0x15c (+0x13c/+0x140 elsewhere),

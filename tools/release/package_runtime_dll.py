@@ -8,6 +8,9 @@ under SKSE/Plugins/FalloutRuntime, the crime sidecar under
 SKSE/Plugins/TESRuntime, and a Morrowind plugin's dialogue under
 SKSE/Plugins/MorrowindRuntime -- which these DLLs read at load.
 
+TESRuntime also carries the MCM page for LegacyRuntime.ini, LegacyRuntime.esp
+(make_runtime_mcm.py); a Skyrim without SkyUI runs on the ini alone.
+
 It is written as a mod folder, output/<name>/, rooted as a Data folder, so
 Install & play installs it exactly like any converted plugin (and zips it on
 demand for a manual install).
@@ -54,6 +57,7 @@ from tools.generators.gen_fallout_karma_swf import MOVIE as KARMA_MOVIE, karma_i
 from tools.generators.gen_fallout_rads_swf import MOVIE as RADS_MOVIE, rads_art, rads_meter_movie
 from tools.generators.gen_fallout_terminal_swf import MOVIE as TERMINAL_MOVIE, terminal_movie
 from tools.generators.gen_morrowind_menu_swf import dialogue_window, persuasion_window
+from tools.release.make_runtime_mcm import mcm_files
 from tools.release.runtime_files import DIALOGUE_MENU, DIST_DIR, MOD_NAME, MODS, PERSUASION_MENU
 from tools.generators.gen_morrowind_stats_swf import (BUTTON_MOVIE,
                                                       LEVELUP_MOVIE,
@@ -202,6 +206,9 @@ def package(out_root: Path, mod_name: str = MOD_NAME,
             members += [(str(arc), data) for arc, data in menus]
         members += [(str(arc), data) for arc, data in chargen_table(export_root, chargen)
                     + fallout_menus(export_root, choice) + item_icon_movies()]
+        mcm = mcm_files()
+        print(f"  MCM page: {'built' if mcm else 'the script did not compile, skipped'}")
+        members += [(str(arc), data) for arc, data in mcm or []]
     folder = write_mod_folder(out_root, mod_name, members, lambda _i, arc: print(f"  + {arc}"))
 
     print()

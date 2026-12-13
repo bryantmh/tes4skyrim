@@ -60,8 +60,9 @@ doesn't apply to you, STOP.
 - Images must open for the user: a workspace-relative markdown link to a file in
   the repo (copy into `temp/<task>/` first), or send the file.
 - Other sessions' transcripts are files on disk; you can read them.
-- 🛑 **Proof is required.** Before saying a bug is fixed, prove it, usually with
-  before/after in-game screenshots.
+- 🛑 **Proof is required: load the `proof` skill at the start of every bug or
+  behavior task.** Shoot the bug before any code change, the fix after; report
+  only once `tools/live/proof.py check` passes.
 
 ## Approaching a bug
 
@@ -225,6 +226,10 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
   change rebuilds `--scripts-only` for EVERY masterless plugin with an `output/`
   folder** (Oblivion.esm, Nehrim.esm, FalloutNV.esm): all ship the same
   `TES4Polyfill.pex`, and a stale copy overrides the others.
+- 🛑 **Then install every rebuilt mod into Vortex yourself, unasked** (standard
+  procedure; never a step for the user): `python -m tools.release.vortex_install
+  <mod>...` (packages a newer runtime DLL into `TESRuntime` too). Vortex being
+  open does not matter for updates; say it needs a deploy.
 - **Then measure the blast radius:** count every site the change touches (at
   least in the file worked on, or its master if few), read each that now behaves
   differently, report counts and regressions, fix them.

@@ -44,6 +44,28 @@ def uses_weight_slider(rec: dict) -> bool:
     return bool(flags & _SLIDER_BITS['DNAM.DR' in rec])
 
 
+#: FO3/FNV RACE DATA flag bit 0: playable.
+_RACE_PLAYABLE = 1
+
+
+def _body_model(rec: dict, key: str) -> str:
+    """A RACE's body part 0 model; the export writes the face (NAM0) and body (NAM1) parts under one key, body last."""
+    value = rec.get(key) or ''
+    return (value[-1] if isinstance(value, list) else value).strip()
+
+
+def cap_bodies(races) -> tuple:
+    """(male, female) upper body of the first playable FO3/FNV race, the gore caps a capless body borrows; else ('', '').
+
+    See: docs/commentary/asset_convert_falloutnv.md#borrowed-gore-caps
+    """
+    for rec in races:
+        flags = rec.get('DATA.Flags') or '0'
+        if int(flags[-1] if isinstance(flags, list) else flags) & _RACE_PLAYABLE:
+            return _body_model(rec, 'MalePart[0].Model'), _body_model(rec, 'FemalePart[0].Model')
+    return '', ''
+
+
 def biped_bit_body_parts(oblivion_table: list) -> list:
     """The source game's (biped bit, body part) table."""
     return FNV_BIPED_BIT_BODY_PART if is_fallout_source() else oblivion_table

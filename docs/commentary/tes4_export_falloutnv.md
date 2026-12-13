@@ -823,7 +823,7 @@ draw beside the outfit:
   the placement (Biped 15677, 0x213210 on 1.6.1170) asks the ARMO's
   `BGSBipedObjectForm` whether it has the slot and on "no" stores the ARMA,
   not the ARMO, as the entry's form, as for skin. FalloutRuntime hooks that one
-  call ([pipboy.h](../../tes_runtime/fallout/pipboy.h)): an outfit the
+  call ([pipboy.h](../../tes_runtime/legacy/pipboy.h)): an outfit the
   `<plugin>.armor.json` sidecar lists answers "yes" for its unclaimed addon
   slots (`unclaimed_addon_slots`), so the left gauntlet draws as the outfit's
   gear and a worn left gauntlet still takes the hand on priority. The call is

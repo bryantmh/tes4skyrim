@@ -652,7 +652,7 @@ Three ways, saved as `modManager` (a saved `vortex_downloads` falls back to Mod 
 | Way | What it does |
 |---|---|
 | Mod Organizer 2 | Hardlinks each ticked mod's files from `output/` into the instance's mods folder, lists every mod of ours (not only the ticked ones, so a later partial install keeps LOD on top) at the top of the profile's `modlist.txt` in install order (the last wins), and their plugins, masters first, in `plugins.txt` and `loadorder.txt`. Only the mods just installed and their plugins are switched on; the rest keep whatever the user set in MO2 (before 0.694 every mod of ours was re-enabled on each install). MO2 must be closed: it rewrites those files when it exits. "Play through MO2" starts `moshortcut://<instance>:SKSE`. |
-| Vortex | Hardlinks into Vortex's staging folder for Skyrim SE, then registers each mod in Vortex's state with its own command line (see [vortex-staging](#vortex-staging)). Vortex must be closed. |
+| Vortex | Hardlinks into Vortex's staging folder for Skyrim SE, then registers each mod Vortex does not list yet in Vortex's state with its own command line (see [vortex-staging](#vortex-staging)). Only that registration needs Vortex closed: an update to a mod it already lists installs with it open, and Vortex deploys it. |
 | Manual install | Makes zips in `Finished Mods` for the ticked mods whose zip is missing, older than their newest file, or lists different files than the folder (the converter's pack-zip leaves loose meshes out, so its zips read as old). Every mod, the load-order ones included, is zipped from its folder the same way. |
 
 No zip is made for MO2 or Vortex. Each file is hardlinked (`os.link`); when the target is on another
