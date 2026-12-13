@@ -128,7 +128,7 @@ order does not reach the output, but do not add a path that would.
 4. **A module that needs the REPO root must count its own depth.**
    `dirname(dirname(__file__))` reaches the repo root only from the package
    root; from `tes5_import/<pkg>/x.py` it stops at `tes5_import/`. This silently
-   made `_pile_mesh_bounds` return None and shipped a guessed death-pile OBND —
+   made `pile_mesh_bounds` return None and shipped a guessed death-pile OBND —
    caught by an ESM byte-diff, by no test.
 5. **Record insertion order is load-bearing.** Phase 1 is a serial loop because
    a thread pool made companion records (ARMA, aimed-MGEF clones) land in

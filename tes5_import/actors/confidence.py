@@ -14,7 +14,7 @@ import math
 import struct
 
 from ..base.conditions import build_ctda
-from ..base.owned_records import clamp_rank, hidden_faction
+from ..base.owned_records import clamp_rank, hidden_faction, script_effect
 from ..base.text_reader import get_int
 from ..base.writer import (PluginWriter, pack_formid_subrecord, pack_obnd,
                            pack_record, pack_string_subrecord, pack_subrecord)
@@ -53,11 +53,8 @@ _FUNC_GET_FACTION_RANK, _FUNC_GET_AV_PERCENT, _AV_HEALTH = 73, 640, 24
 #: CTDA comparison operators == and <.
 _OP_EQ, _OP_LT = 0x00, 0x80
 
-#: MGEF flags of vanilla's constant self script holders (WereFXFeedBloodHolder): Hide in UI | FX Persist | No Duration.
-_EFFECT_FLAGS = 0x9200
-
-#: MGEF archetype 1 Script; casting 0 Constant Effect; delivery 0 Self; SPIT type 4 Ability.
-_ARCHETYPE_SCRIPT, _CONSTANT, _SELF, _ABILITY = 1, 0, 0, 4
+#: Casting 0 Constant Effect; delivery 0 Self; SPIT type 4 Ability.
+_CONSTANT, _SELF, _ABILITY = 0, 0, 4
 
 #: ETYP EitherHand, which vanilla abilities carry.
 _EITHER_HAND = 0x00013F44
@@ -143,18 +140,8 @@ def _scale_global(fid: int) -> bytes:
 def _effect(fid: int) -> bytes:
     """The constant self Script effect carrying TES4_ConfidenceFlee."""
     from script_convert.pipeline import build_vmad_object_script
-    data = bytearray(152)
-    struct.pack_into('<I', data, 0, _EFFECT_FLAGS)
-    struct.pack_into('<ii', data, 12, -1, -1)
-    struct.pack_into('<Ii', data, 64, _ARCHETYPE_SCRIPT, -1)
-    struct.pack_into('<II', data, 80, _CONSTANT, _SELF)
-    struct.pack_into('<i', data, 88, -1)
-    struct.pack_into('<f', data, 104, 1.0)
-    subs = pack_string_subrecord('EDID', FLEE_EFFECT_EDID)
-    subs += pack_subrecord('VMAD', build_vmad_object_script(FLEE_SCRIPT, {
+    return script_effect(fid, FLEE_EFFECT_EDID, build_vmad_object_script(FLEE_SCRIPT, {
         MARGIN_FACTION_EDID: _FIDS[MARGIN_FACTION_EDID], SCALE_EDID: _FIDS[SCALE_EDID]}))
-    subs += pack_subrecord('DATA', bytes(data))
-    return pack_record('MGEF', fid, 0, subs)
 
 
 def _threshold_effect(effect: int, rank: int) -> bytes:

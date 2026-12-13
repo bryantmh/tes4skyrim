@@ -295,26 +295,6 @@ def crea_acbs(rec: dict) -> bytes:
                        tes5_flags, magicka_offset, 0, tes5_level,
                        min(calc_min, 65535), min(calc_max, 65535),
                        100, 0, 0, health_offset, 0)
-def _crea_vmad(rec: dict, packed: bytes) -> bytes:
-    """The creature's VMAD subrecord, plus TES4_GhostDissolve when it applies.
-
-    `packed` is a packed VMAD subrecord (or b''), unwrapped and repacked here.
-
-    See: docs/commentary/tes5_import_actors.md#ghost-dissolve
-    """
-    from ..actors.creature_races import creature_dissolve_info
-    dissolve = creature_dissolve_info(get_formid(rec, 'FormID'))
-    if dissolve is None:
-        return packed
-
-    from script_convert.pipeline import append_vmad_object_script
-    ash_pile, death_secs = dissolve
-    raw = packed[6:] if packed else b''
-    raw = append_vmad_object_script(
-        raw, 'TES4_GhostDissolve',
-        object_props={'AshPile': ash_pile},
-        value_props={'DeathAnimSeconds': ('float', death_secs or 1.2)})
-    return pack_subrecord('VMAD', raw)
 def _crea_snams(rec: dict, vendor_fids: list) -> bytes:
     """Every faction this creature joins: its own, vendor, plugin-origin, flee threshold, stats."""
     ranked = [(get_formid(rec, f'Faction[{i}].FormID'),
@@ -524,7 +504,7 @@ def convert_CREA(rec: dict, writer=None) -> bytes:
         subs += pack_string_subrecord('EDID', edid)
 
     from ..base.object_scripts import get_object_vmad
-    subs += _crea_vmad(rec, get_object_vmad(get_formid(rec, 'FormID')))
+    subs += get_object_vmad(get_formid(rec, 'FormID'))
     subs += pack_obnd(-12, -12, 0, 12, 12, 60)
     subs += pack_subrecord('ACBS', crea_acbs(rec))
 

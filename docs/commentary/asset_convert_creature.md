@@ -1030,9 +1030,10 @@ geometry lifted straight out of the creature's own `skeleton.nif`:
 clip leaves it, and the pipeline runs it through `convert_nif` (the raw
 extract is still Oblivion-format uv2=11 and SSE cannot load it -- the shipped
 piles are uv2=83 with `BSLightingShaderProperty` + `NiAlphaProperty`).
-`creature_races.build_creature_death_piles` wraps each in an ACTI (a STAT
+`creature_dissolve._build_pile` wraps each in an ACTI (a STAT
 cannot be activated — all six vanilla `DefaultAshPile*` are ACTI) that the
-CREA VMAD then binds. Skyrim's `DefaultAshPileGhost` survives only as the
+race's dissolve ability then binds
+([why a race ability](tes5_import_actors.md#ghost-dissolve)). Skyrim's `DefaultAshPileGhost` survives only as the
 fallback for a dissolving creature whose skeleton carries no pile.
 
 <a id="pile-acti-record-fields"></a>
@@ -1041,7 +1042,7 @@ engine builds the activation target from OBND, so it must match the geometry
 the player sees. A guessed symmetric box put the click target beside the
 visible pile in game ("I still can't activate the ectoplasm on the ground"),
 and no single fixed size can serve both piles: the ghost's is ~21 units
-across, the wraith's ~92. `_pile_mesh_bounds` reads the emitted NIF;
+across, the wraith's ~92. `creature_dissolve.pile_mesh_bounds` reads the emitted NIF;
 `extract_death_pile` centers the mesh on its own origin in X/Y, so the bounds
 are symmetric there and carry the real Z range. Only when the mesh cannot be
 read does the record fall back to the `(-24,-24,-4)→(24,24,16)` box.
@@ -1113,8 +1114,8 @@ ghost stays lootable for its Ectoplasm exactly as in Oblivion.
 actor's own skin holder (`SkinAttachment`) with a `NiVisController` instead of
 dropping the body; the flag rides the project manifest
 (`dissolves_on_death`, `death_duration`) into `creature_projects.json`, and
-`creature_races.creature_dissolve_info` turns it into the VMAD that
-`convert_CREA` attaches.
+`creature_dissolve.dissolve_abilities` turns it into the race ability
+that runs the script.
 
 Measured over every creature folder in all three test plugins the test fires
 on exactly the right set and nothing else — and note it correctly REJECTS

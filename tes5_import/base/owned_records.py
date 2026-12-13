@@ -408,6 +408,28 @@ def perk_effect(fid: int, edid: str, perk: int, ability: bool = False) -> bytes:
     return pack_record('MGEF', fid, 0, subs)
 
 
+#: MGEF flags of vanilla's constant self script holders (WereFXFeedBloodHolder): Hide in UI | FX Persist | No Duration.
+_SCRIPT_HOLDER_FLAGS = 0x9200
+
+#: MGEF archetype 1 Script, whose VMAD carries an ActiveMagicEffect.
+_MGEF_ARCHETYPE_SCRIPT = 1
+
+
+def script_effect(fid: int, edid: str, vmad: bytes) -> bytes:
+    """Hidden constant self Script MGEF carrying the packed `vmad` (an ActiveMagicEffect)."""
+    data = bytearray(152)
+    struct.pack_into('<I', data, 0, _SCRIPT_HOLDER_FLAGS)
+    struct.pack_into('<ii', data, 12, -1, -1)
+    struct.pack_into('<Ii', data, 64, _MGEF_ARCHETYPE_SCRIPT, -1)
+    struct.pack_into('<II', data, 80, _CONSTANT_EFFECT, _DELIVERY_SELF)
+    struct.pack_into('<i', data, 88, -1)
+    struct.pack_into('<f', data, 104, 1.0)
+    subs = pack_string_subrecord('EDID', edid)
+    subs += pack_subrecord('VMAD', vmad)
+    subs += pack_subrecord('DATA', bytes(data))
+    return pack_record('MGEF', fid, 0, subs)
+
+
 def perk_spell(fid: int, edid: str, effect: int, ability: bool = False) -> bytes:
     """Self SPEL holding `effect`: an `ability` for good, else a fire-and-forget spell for the fall window."""
     kind, casting = ((_SPELL_TYPE_ABILITY, _CONSTANT_EFFECT) if ability

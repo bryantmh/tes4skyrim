@@ -57,8 +57,8 @@ def test_mesh_cache_rescan_sees_an_archive_only_meshes_folder(out_root):
 
 def test_death_pile_bounds_from_an_archived_mesh(out_root):
     """The pile's OBND is read from the archive when no loose copy is left."""
-    from tes5_import.actors import creature_races
-    assert creature_races._pile_mesh_bounds(GHOST, 'ghostdeathpile.nif', str(out_root)) == (
+    from tes5_import.actors import creature_dissolve
+    assert creature_dissolve.pile_mesh_bounds(GHOST, 'ghostdeathpile.nif', str(out_root)) == (
         [-10, -20, 0], [10, 20, 5])
 
 

@@ -1546,17 +1546,28 @@ descriptors the engine never voices.
 
 ## <a id="ghost-dissolve"></a>TES4_GhostDissolve: death animations that hide the body
 
+**Code:** `tes5_import/actors/creature_dissolve.py`, `script_convert/static_scripts/TES4_GhostDissolve.psc`
+
 A creature whose AUTHORED death animation dissolves it — ghosts, wraiths, whose
 `death.kf` hides `SkinAttachment` via NiVisController rather than dropping the
-body — carries `TES4_GhostDissolve` alongside any converted TES4 script.
+body — gets `TES4_GhostDissolve` through its generated RACE: per mesh folder,
+the pile ACTI, a hidden constant Script MGEF carrying the script (`AshPile`,
+`DeathAnimSeconds`) and an ability SPEL the race lists in SPLO. The script
+(an ActiveMagicEffect) reproduces the effect with Skyrim's native ash pile.
+Without it the corpse stands upright in mid-air forever, because those
+visibility channels cannot survive into a Havok clip.
 
-The script reproduces the effect with Skyrim's native ash pile. Without it the
-corpse stands upright in mid-air forever, because those visibility channels
-cannot survive into a Havok clip.
-
-`_crea_vmad` takes an already-packed VMAD, so it unwraps, extends and repacks:
-`build_vmad_object_script` writes a fixed "1 attached script" count, which
-`append_vmad_object_script` bumps.
+**Why a race ability, not a script on the CREA's NPC_ (the first version).**
+Nearly every Oblivion ghost spawns from a leveled list: the placed ref's base
+is a `<LVLC>_Lvl` shell whose TPLT names the LVLN. A leveled actor never gets
+the VMAD of the NPC its list picks, even with Use Script set: the Rielle ghost
+`050A0B79` (shell `LL1UndeadEtherealLvl100_Lvl`) died with `sv` reporting "No
+papyrus scripts attached" and stood upright (Discord report, 2026-12-13), while
+a directly placed `CreatureGhost` dissolved. Skyrim.esm agrees: none of its 508
+leveled shells relies on a scripted list entry. The race does flow through the
+template (Use Traits), and vanilla uses exactly this for creatures that leave
+an ash pile: IceWraithRace `AbIceWraithFX`, WispRace `AbWisp`, DragonPriestRace
+`AbDragonPriest`.
 
 ## <a id="voice-resolution"></a>Voice type resolution
 

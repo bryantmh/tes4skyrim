@@ -10,7 +10,7 @@ affected — they keep the Skyrim playable-race override system.
 Record layouts are mirrored from a real Skyrim.esm dump of DogRace
 (000131EE) / SkinDog (0004B2C9) / NakedDogAA (0004B2CA):
 
-  RACE: EDID FULL DESC WNAM BOD2 KSIZ KWDA DATA(164) MNAM ANAM MODT FNAM
+  RACE: EDID FULL DESC [SPCT SPLO*] WNAM BOD2 KSIZ KWDA DATA(164) MNAM ANAM MODT FNAM
         ANAM MODT MTNM*5 VTCK PNAM UNAM [ATKD ATKE]* NAM1 MNAM INDX MODL
         MODT FNAM INDX MODL MODT GNAM NAM3 MNAM MODL MODT FNAM MODL MODT
         NAM4 NAM5 ONAM LNAM NAME*32 VNAM QNAM UNES
@@ -28,9 +28,7 @@ GNAM is written as the vanilla canine body part data and patched at the end
 to a generated one (creature_body_parts).
 """
 
-from asset_convert.game_paths import find_nocase
 from asset_convert.havok.behavior_vocabulary import movement_type_names
-from asset_convert.sources import output_files
 import os
 import struct
 
@@ -42,6 +40,8 @@ from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..overrides.adoption import generated_formid
 from ..record_types.bodypart_falloutnv import record_formid
 from ..record_types.equipment import attack_spell, weapon_anim_type
+from .creature_dissolve import dissolve_abilities
+from .creature_dissolve import reset as reset_dissolve_abilities
 from .creature_projects import (bodies_of, folder_of,
                                 folders_built_by_master, load_projects)
 from .creature_speakers import talking_creatures
@@ -219,163 +219,6 @@ _CREA_ARMA_FOLDER = {}
 def get_creature_arma_folders() -> dict:
     """{generated body ARMA FormID: creature folder}, for footstep wiring."""
     return _CREA_ARMA_FOLDER
-
-
-# Vanilla Skyrim ACTI DefaultAshPileGhost (Effects\\AshPileGhost01.nif) -- a
-# ghost-tinted pile of goo, which is exactly Oblivion's ectoplasm.  Vanilla
-# also ships DefaultAshPileDarkGhost (0x0010C649) and DefaultAshPileGhostBlack
-# (0x0010D6EF); the plain ghost pile is the right default for both the ghost
-# and the wraith.  Master
-# index 0, written unremapped (same convention as the AACT ids in
-# creature_idles).
-DEFAULT_ASH_PILE_GHOST = 0x00101048
-
-
-# folder -> generated pile ACTI FormID (one per dissolving creature folder)
-_CREA_PILE_ACTI = {}
-
-
-def _pile_mesh_file(proj, pile_name, out_root):
-    """The first output folder's death-pile NIF under `out_root`, loose or archived, or None.
-
-    See: docs/commentary/asset_convert_bsa.md#archive-only-output
-    """
-    if not out_root or not os.path.isdir(out_root):
-        return None
-    rel = ('meshes', proj.get('body_dir', ''), pile_name)
-    for plugin in sorted(os.listdir(out_root)):
-        folder = os.path.join(out_root, plugin)
-        path = find_nocase(folder, *rel) or os.path.join(folder, '\\'.join(rel))
-        if output_files.exists(path):
-            return path
-    return None
-
-
-def _pile_mesh_bounds(proj, pile_name, out_root):
-    """Integer OBND bounds of an emitted death-pile NIF in `out_root`, or None.
-
-    Read from the shipped mesh rather than assumed: the two piles differ by
-    4x in size, and the activation target the engine builds from OBND has to
-    cover the geometry the player is looking at.
-    """
-    path = _pile_mesh_file(proj, pile_name, out_root)
-    if path is None:
-        return None
-    try:
-        from asset_convert.nif.pyffi_monkey_patch import apply_patches
-        apply_patches()
-        from pyffi.formats.nif import NifFormat
-        data = NifFormat.Data()
-        with output_files.open_binary(path) as f:
-            data.read(f)
-    except Exception:
-        return None
-    lo = [float('inf')] * 3
-    hi = [float('-inf')] * 3
-    seen = set()
-    for r in data.roots:
-        if r is None:
-            continue
-        for blk in r.tree():
-            if not isinstance(blk, NifFormat.NiTriBasedGeom) or \
-                    id(blk) in seen:
-                continue
-            seen.add(id(blk))
-            geom = getattr(blk, 'data', None)
-            verts = getattr(geom, 'vertices', None) if geom else None
-            if not verts:
-                continue
-            s = float(getattr(blk, 'scale', 1.0) or 1.0)
-            t = blk.translation
-            base = (t.x, t.y, t.z)
-            for v in verts:
-                for i, c in enumerate((v.x, v.y, v.z)):
-                    w = c * s + base[i]
-                    if w < lo[i]:
-                        lo[i] = w
-                    if w > hi[i]:
-                        hi[i] = w
-    if lo[0] > hi[0]:
-        return None
-    import math
-    return ([int(math.floor(v)) for v in lo],
-            [int(math.ceil(v)) for v in hi])
-
-
-def build_creature_death_piles(writer, out_root: str = None) -> int:
-    """One ACTI per dissolving creature, pointing at its EXTRACTED pile mesh.
-
-    The pile an Oblivion ghost leaves is authored geometry inside its own
-    skeleton.nif, which asset_convert lifts into `<folder>deathpile.nif` next
-    to the creature project (see nif_converter.extract_death_pile).  This
-    wraps that mesh in a record `Actor.AttachAshPile` can place -- Oblivion's
-    own ectoplasm rather than Skyrim's DefaultAshPileGhost.
-
-    ACTI, NOT STAT: a static cannot be activated.  All six `DefaultAshPile*`
-    records in Skyrim.esm are ACTI.  Layout copied from DefaultAshPileGhost
-    (0x00101048): EDID OBND FULL MODL PNAM FNAM.  OBND is read from the
-    shipped mesh (`_pile_mesh_bounds`) because the ghost's pile is ~21 units
-    across and the wraith's ~92; FULL is the crosshair prompt, PNAM the
-    marker color (xEdit: SetRequired) and FNAM a zero U16 flag word.
-
-    Creatures whose skeleton carries no pile keep the vanilla fallback.
-
-    See: docs/commentary/asset_convert_creature.md#pile-acti-record-fields
-    """
-    _CREA_PILE_ACTI.clear()
-    for folder in sorted(_PROJECTS):
-        proj = _PROJECTS[folder]
-        if not proj.get('dissolves_on_death'):
-            continue
-        pile = proj.get('death_pile')
-        if not pile:
-            continue
-        edid = f'TES4Cr{folder.capitalize()}DeathPile'
-        fid = generated_formid(writer, 'ACTI', edid, 'CREA_PILE', folder)
-        subs = pack_string_subrecord('EDID', edid)
-        bounds = _pile_mesh_bounds(proj, pile, out_root)
-        if bounds is None:
-            subs += pack_obnd(-24, -24, -4, 24, 24, 16)
-        else:
-            (x1, y1, z1), (x2, y2, z2) = bounds
-            subs += pack_obnd(x1, y1, z1, x2, y2, z2)
-        subs += pack_string_subrecord('FULL', 'Ectoplasm')
-        subs += pack_string_subrecord(
-            'MODL', f"{proj['body_dir']}\\{pile}")
-        subs += pack_subrecord('PNAM', b'\x00\x00\x00\x00')
-        subs += pack_subrecord('FNAM', struct.pack('<H', 0))
-        writer.add_record('ACTI', pack_record('ACTI', fid, 0, subs))
-        _CREA_PILE_ACTI[folder] = fid
-    return len(_CREA_PILE_ACTI)
-
-
-def creature_dissolve_info(crea_fid: int):
-    """(ash pile FormID, death-clip seconds) when this CREA dissolves on death.
-
-    None for every ordinary creature.  The trigger is the AUTHORED animation,
-    never a name: asset_convert.havok.hkx_behavior.detect_dissolve marks a project
-    whose death.kf hides the actor's own skin holder (`SkinAttachment`) with a
-    NiVisController instead of dropping the body.  Measured over every creature
-    folder in all three test plugins, that fires on exactly four -- ghost and
-    wraith in Oblivion and Nehrim -- and correctly rejects willothewisp, which
-    has a `Bip01 ContainerGoo01` node but never hides its body.
-
-    Those visibility channels have no destination in a Havok clip (and ghosts
-    have no ragdoll to collapse them either), so without this the corpse stands
-    upright in mid-air for ever.  Skyrim's own mechanism for the same effect is
-    Actor.AttachAshPile -- see script_convert/static_scripts/TES4_GhostDissolve.psc.
-    """
-    folder = _CREA_FOLDER_MAP.get(crea_fid & 0x00FFFFFF)
-    if not folder:
-        return None
-    proj = _PROJECTS.get(folder)
-    if not proj or not proj.get('dissolves_on_death'):
-        return None
-    # This creature's OWN extracted ectoplasm when it has one; vanilla's
-    # ghost pile only as a fallback for a creature whose skeleton carries
-    # no authored pile.
-    pile = _CREA_PILE_ACTI.get(folder) or DEFAULT_ASH_PILE_GHOST
-    return pile, float(proj.get('death_duration') or 0.0)
 
 
 def build_creature_voice_types(writer) -> int:
@@ -853,11 +696,14 @@ def _atkd(damage_mult: float = 1.0, spell: int = 0, chance: float = 1.0,
 
 
 def _race_head_subs(rec, folder: str, proj: dict, skin_fid: int, edid: str,
-                    full: str, data: bytes) -> bytes:
-    """A creature race's EDID through MTNM: names, skin, keywords, DATA, skeleton."""
+                    full: str, data: bytes, abilities: list) -> bytes:
+    """A creature race's EDID through MTNM: names, SPLO `abilities`, skin, keywords, DATA, skeleton."""
     subs = pack_string_subrecord('EDID', edid)
     subs += pack_string_subrecord('FULL', full)
     subs += pack_subrecord('DESC', b'\x00')
+    if abilities:
+        subs += pack_subrecord('SPCT', struct.pack('<I', len(abilities)))
+        subs += b''.join(pack_formid_subrecord('SPLO', fid) for fid in abilities)
     subs += pack_formid_subrecord('WNAM', skin_fid)
     subs += pack_subrecord('BOD2', struct.pack('<II', 0, 2))
     keywords = _FOLDER_KEYWORDS.get(folder, [_KW_CREATURE])
@@ -915,7 +761,8 @@ def _build_race(writer, rec, folder: str, bodies: list, proj: dict,
                 vnam_flags: int = None, race_recs: list = None,
                 reach: int = None, talks: bool = False) -> None:
     subs = _race_head_subs(rec, folder, proj, skin_fid, edid, full,
-                           _race_data(rec, race_recs, reach, talks))
+                           _race_data(rec, race_recs, reach, talks),
+                           dissolve_abilities(writer, folder, proj))
     from ..record_types.actor_common import resolve_actor_voice
     subs += pack_subrecord('VTCK', struct.pack(
         '<II', resolve_actor_voice(rec, 'Male'),
@@ -1164,22 +1011,23 @@ def _project_of(rec) -> tuple:
     return folder, None if get_str(rec, VANILLA_SWAP) else _PROJECTS.get(folder)
 
 
-def _reset_tables() -> None:
+def _reset_tables(out_root: str = None) -> None:
     """Forget the previous plugin's creature race, folder, ARMA and ability tables."""
     _CREA_RACE_MAP.clear()
     _CREA_FOLDER_MAP.clear()
     _RACE_BODY_PARTS.clear()
     _CREA_ARMA_FOLDER.clear()
     reset_unarmed_abilities()
+    reset_dissolve_abilities(out_root)
 
 
 def build_creature_races(by_type: dict, writer, export_dir: str,
-                         master_export: dict = None) -> None:
+                         master_export: dict = None, out_root: str = None) -> None:
     """Phase 0f: one generated RACE + skin ARMO/ARMA per unique
     (creature folder, body-part set) among CREA records with a converted
     project. Populates the crea→race map used by convert_CREA."""
     global _PROJECTS
-    _reset_tables()
+    _reset_tables(out_root)
     load_creature_item_index(by_type, master_export)
     _load_magicka_return(by_type, master_export)
     _index_crea_folders(by_type)

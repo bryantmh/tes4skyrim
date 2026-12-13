@@ -966,7 +966,7 @@ own case and with backslashes:
 and the ARTO, PROJ and EXPL that name them),
 `npc_face_mapper.load_race_skin_tones` (a race's body texture and head `.egt`,
 for its [skin color](asset_convert_facegen.md#where-color-actually-lives)), and
-`creature_races._pile_mesh_bounds` (a [death pile's](asset_convert_creature.md#pile-acti-record-fields)
+`creature_dissolve.pile_mesh_bounds` (a [death pile's](asset_convert_creature.md#pile-acti-record-fields)
 converted mesh under `Actors\tes4\oblivion\ghost`).
 
 ## Converted asset paths are plain ASCII

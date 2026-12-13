@@ -321,6 +321,9 @@ Full detail for every entry: [oblivion_quest_runs_archive_1.md](oblivion_quest_r
 3. Open game items: chargen_secret_wall freeze (~12-33% of new games since the 11-20 exit hold; SI ledger "hold probe");
    Baurus 86 greeting missed once in 9; "Rumors" listed beside a greeting's forced choices (13b screenshot);
    second-level choices not covered by the said-once globals.
+   Suspected (2026-12-13, ghost-dissolve fix, untested): a `<LVLC>_Lvl` shell never gets its LVLN entry's VMAD, so
+   the 46 scripted CREA in Oblivion leveled lists (ICArena*, MS47Rat, SE04FelldewElytra1-5, SE Gnarl/Scalon/
+   AtronachFlesh variants...) likely lose their TES4 scripts when spawned leveled. See tes5_import_actors.md#ghost-dissolve.
 4. Open harness items: bridge faults returning to an abandoned request (TESGameBridge.dll+0x8d0a); kill lists in
    0010/0020/0030/0300 could become `defend` where the story does not need an NPC to die first.
 5. None of the game fixes is user-confirmed in game yet: no regression tests written.

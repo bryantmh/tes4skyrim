@@ -16,7 +16,7 @@ from ..base.constants import FALLOUT_KEY_LEVEL
 from ..base.master_export import values_of
 from ..base.obstacles import index_obstacles
 from ..base.scripted_locks import index_scripted_locks
-from .creature_races import build_creature_death_piles, build_creature_races
+from .creature_races import build_creature_races
 from .starts_dead import index_starts_dead
 from ..record_types.actors_falloutnv import flatten_actor_templates
 from ..record_types.common import reset_emitted_regions
@@ -102,9 +102,5 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
     if n_locked:
         print(f'  Scripted locks: {n_locked} door(s) a script locks stay passable to the AI')
 
-    build_creature_races(by_type, writer, export_dir, master_export)
-    n_piles = build_creature_death_piles(writer, out_root)
-    if n_piles:
-        print(f'  Creature death piles: {n_piles} ACTI '
-              f'(authored ectoplasm, replaces the vanilla ash pile)')
+    build_creature_races(by_type, writer, export_dir, master_export, out_root)
     step_done('creature races')

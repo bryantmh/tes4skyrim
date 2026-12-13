@@ -391,7 +391,7 @@ Readers converted, each because it reads another plugin's or an earlier run's ou
 
 - the importer's bounds/collision scan (`collision_extract._list_nifs`, `read_nif_data`,
   `rescan_mesh_caches`), and master caches now resolve against the run's output root, not `DEFAULT_OUTPUT`;
-- death-pile bounds (`creature_races._pile_mesh_bounds`) search the run's output root, not `<repo>/output`;
+- death-pile bounds (`creature_dissolve.pile_mesh_bounds`) search the run's output root, not `<repo>/output`;
 - master grass meshes (`grass_profile`), LTEX normals across output trees (`ensure_ltex_normals`), the
   creature fragment's project manifests (`manifests_under`);
 - up-to-date checks: sounds, voice files, music, flipbook atlases and height maps count an archived file as
