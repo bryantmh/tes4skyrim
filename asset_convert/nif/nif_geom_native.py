@@ -43,9 +43,8 @@ verify with ``python tools/nif/nif_perf.py --baseline ...``.
 """
 
 import os
-import sys
 
-from asset_convert import paths
+from core.native_ext import load_native
 
 _NATIVE = None
 _NUMPY = None
@@ -116,25 +115,7 @@ def native():
             _NATIVE = False
             return None
         try:
-            import importlib.machinery
-            import importlib.util
-            import sysconfig
-            mod = '_nifgeom_native'
-            if mod in sys.modules:
-                _NATIVE = sys.modules[mod]
-                return _NATIVE
-            dist = str(paths.NATIVE_DIST)
-            suffix = sysconfig.get_config_var('EXT_SUFFIX') or '.pyd'
-            path = os.path.join(dist, mod + suffix)
-            if not os.path.exists(path):
-                _NATIVE = False
-                return None
-            loader = importlib.machinery.ExtensionFileLoader(mod, path)
-            spec = importlib.util.spec_from_loader(mod, loader, origin=path)
-            m = importlib.util.module_from_spec(spec)
-            sys.modules[mod] = m
-            spec.loader.exec_module(m)
-            _NATIVE = m
+            _NATIVE = load_native('_nifgeom_native')
         except Exception:
             _NATIVE = False
     return _NATIVE or None

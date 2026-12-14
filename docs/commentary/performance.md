@@ -600,6 +600,52 @@ byte-identical (ESMs and every sidecar table).
   papyrus.exe, xWMAEncode). Pure-Python record conversion/parsing/formatting
   holds the GIL — threads pin one core AND (when converters allocate companion
   FormIDs) make output nondeterministic. Use ProcessPoolExecutor.
+- <a id="small-file-io-runs-on-threads"></a>**A pass over many small files runs
+  on threads** (`core.worker_budget.io_map`). On Windows the first open of a
+  file just written is slow (consistent with on-access scanning) and overlaps
+  well: reading the 128-byte header of 4,000 fresh 128 KB files took 12.12 s
+  serially and 1.14 s on 16 threads; writes went 1.42 s to 0.48 s, deletes
+  0.59 s to 0.26 s (2026-12-13,
+  [cold build profile](../audits/cold_build_profile_2026-12-13.md)). The cold
+  Oblivion texture passes reopened 20,907 just-copied DDS files one at a time
+  and ran at under one busy core for 147 s. A pass that also parses what it
+  reads holds the GIL, so it takes a process pool instead: the loose-texture
+  closure (`source_view._texture_closure`) reads every mesh source and
+  regex-scans it for texture paths, 27 s on one thread in the cold Oblivion
+  build; on Oblivion's 14,301 loose files it measured 61.8 s serial and 3.1 s
+  pooled (second run, warm file cache), same owned set.
+- <a id="initargs-pickled-once"></a>**A pool with large initializer arguments
+  pickles them once** (`core.spawn_guard.init_once_pool`). `ProcessPoolExecutor`
+  pickles `initargs` into every worker's start-up data, and on Windows the parent
+  starts workers one after another, each write waiting until that worker has
+  booted far enough to read it. The cold Oblivion build spent 59 s there
+  (scripts 34.3 s, LAND 18.3 s, book art 6.2 s): 20.2 s pickling the same
+  payload 29 times and 38.1 s blocked in the pipe write. With the payload in
+  one file, each worker gets only its path and loads the file itself, in
+  parallel with the others.
+- <a id="head-fit-native-clearance"></a>**Hair head fit: signed clearance is
+  native** (`native/src/headfit/clearance.cpp`, `_headfit_native`). The cold
+  Oblivion build spent 2,698 CPU-s in `_fit_core`, 2,441 of them in the
+  triangle pass's `_signed_clearance` (45 samples per triangle, up to 10
+  rounds): ~15 numpy temporaries of (points, 8, 3) per solve, the gather, and
+  every head triangle's normal recomputed per 4,096-point chunk. The k-d tree
+  query stays in scipy, so the candidates are unchanged; the kernel does the
+  closest point, distance, argmin and sign in one pass. It repeats numpy's
+  operation order: numpy 2.5's `einsum` over three terms sums
+  `(x0*y0 + x2*y2) + x1*y1` (two SIMD lanes, then their sum; matched 100% of
+  random cases, the in-order sum 70%), `norm` sums in order, and `clip` and
+  `argmin` keep their NaN rules. Checked bit for bit on 2,721,319 points from
+  real bakes: 0 distances and 0 nearest triangles differ. The kernel is now
+  the definition, so a numpy upgrade cannot move the hair.
+  `core.native_ext.load_native` loads it; `tes5_import/navmesh/native_loader.py`
+  keeps its own copy because any byte change to a top-level navmesh file
+  invalidates every user's shared navmesh cache.
+- <a id="largest-jobs-first"></a>**A pool takes its largest jobs first**
+  (`source_files.largest_first`, by stored source size). Queued in path order,
+  the cold Oblivion NIF batch reached `oblivion\` architecture last and ran its
+  final ~60 s on 7-14 of 32 cores; creatures ended the same way on horse and
+  grummite. A pool whose results are merged unordered (`imap_unordered`, or a
+  per-job output file) can take any order without changing its output.
 - **Worker state replay pattern**: converter functions depend on module globals
   set in Phase 0 (formid offset, cell locations, WORLD_NAMES, furniture origin
   shifts, mesh bounds). Process pools must replay them via an initializer — see

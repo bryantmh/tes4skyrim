@@ -487,9 +487,125 @@ xwm (`pack_fuz()`). Transcripts come from `dialog_converter`
 `organize_voice_files` pairs them by (fid24, response index); a line without a
 transcript stays a bare `.xwm` (audio, no mouth movement). INFO ENAM bit 0x0800
 ("No LIP File") is never set. Lip bytes are nondeterministic run to run, even
-stock: never byte-compare. FaceFXWrapper was rejected (same Fonix core, same cap,
+stock: never byte-compare (see the measurements below). FaceFXWrapper was rejected (same Fonix core, same cap,
 and its mutex string is compressed and unpatchable). Oblivion's own `.lip` files
 are an older FaceFX format and are skipped at BSA extraction.
+
+### <a id="lipgenerator-job-loop"></a>One LipGenerator process per worker, many jobs (2026-12-14)
+
+**Code:** `asset_convert/audio/lipgen.py` (`LOOP_PATCH`, `LipWorker`).
+
+Copies of the one known build (SHA-1 `bd47496c…`, the SSE CK's 785,920-byte exe)
+are patched so one process runs every job its worker gets. Any other build keeps the
+old one-launch-per-line behavior (mutex rename only).
+
+Where a stock line's time goes (3.27 s clip, serial; 0.6 s and 6 s clips cost 175 and
+197 ms, so ~7 ms per audio second on top of a fixed cost):
+
+| Part | ms | Found by |
+|---|---|---|
+| Process start + CRT | ~28 | exe with no arguments |
+| `Sleep(100)` thread join at `0x43808d` | ~70 wall, 0 CPU | main-thread EIP samples: 67% in `NtDelayExecution`, every one under `0x438094` |
+| libresample high-quality open + resample to 16 kHz (`0x4011f0`) | ~40 | 87% of running samples; a 16 kHz input skips it (`CopyFileA` at `0x4012e3`) |
+| Fonix analysis + curve build | the rest | |
+
+The join (`0x438060`) raises a stop flag, then polls `Sleep(100)` until the worker
+thread's exit flag is set, so every line paid one full 100 ms sleep. The other polls
+(`Sleep(50)` at `0x436135`, `Sleep(100)` at `0x436268`, `Sleep(10)` at `0x438023`)
+cost nothing measurable when shortened. Shortening them all to 1 ms instead (`Sleep(0)`
+in the wrapper) gave ~170 ms vs ~220 ms.
+
+`LOOP_PATCH` (eight runs):
+
+- `0x186`: clear `DYNAMIC_BASE`, so the cave's absolute addresses hold.
+- `0x228` / `0x278`: `.text` / `.data` VirtualSize to 0x8a200 / 0x1a000. The read
+  cave lives in `.text` slack; MARK/GOT/LEN/BUF (4,016 bytes) live in the `.data` tail.
+- `0x3748e`: the join polls `Sleep(1)`.
+- `0x242e`: NOP the banner call (`0x402f20`, printed only without the `Automated`
+  option), whose 160 bytes become the main cave.
+- `0x2520`: main's shutdown check (`0x403120`) jumps to the main cave.
+- The main cave writes `\n@<edi>\n` to stdout (`@0` = `.lip` saved). It then reads a
+  little-endian u32 length and `wav\0text\0` from stdin, sets the `AudioFileName` and
+  `SpokenText` options (`0x405000`, ecx = name, edx = value), resets the CRT `rand`
+  state, and re-enters the analysis at `0x40307b`. EOF or an oversized frame falls
+  through to the original shutdown.
+- **The rand reset matters:** `0x45fe70` dithers the samples with `rand()`, whose
+  per-thread state is never seeded. A fresh process starts at 1; a looping one would
+  carry the state from job to job.
+
+The first job of a process comes from argv (an argv with a missing wav exits before
+the loop). `LipWorker` sends a frame larger than `FRAME_MAX` as the argv of a fresh
+process. A stall past `LIP_TIMEOUT` kills the process; the next job restarts it.
+Strings go out in the ANSI code page, as the CRT decodes argv.
+
+Cave source (GNU as, `as --32` then `ld -m elf_i386 -Ttext=<va> --oformat binary`):
+
+```asm
+# main cave at 0x402f20
+    mov dword ptr [0x4c5030], 0x0a30400a   # "\n@0\n"
+    mov eax, edi
+    add byte ptr [0x4c5032], al            # status digit
+    push 0; push 0x4c5034; push 4; push 0x4c5030; push -11
+    call dword ptr [0x48c11c]              # GetStdHandle(STD_OUTPUT)
+    push eax
+    call dword ptr [0x48c120]              # WriteFile
+    push 4; push 0x4c5038; call read_exact
+    test eax, eax; jz done
+    mov eax, dword ptr [0x4c5038]; cmp eax, 0xfb0; ja done
+    push eax; push 0x4c5040; call read_exact
+    test eax, eax; jz done
+    mov edx, 0x4c5040; mov ecx, 0x4a43b8; call 0x405000   # AudioFileName
+    mov edi, 0x4c5040; xor eax, eax; or ecx, -1; repne scasb
+    mov edx, edi; mov ecx, 0x4a43d4; call 0x405000        # SpokenText
+    call reset_rand
+    mov edi, 1
+    jmp 0x40307b
+done:
+    cmp byte ptr [0x4bff10], 1
+    jmp 0x403127
+# read cave at 0x48b160
+read_exact:                                # stdcall (buf, n) -> eax 1 ok, 0 EOF
+    push ebx; push esi
+    mov ebx, [esp+12]; mov esi, [esp+16]
+1:  test esi, esi; jz 2f
+    push 0; push 0x4c5034; push esi; push ebx; push -10
+    call dword ptr [0x48c11c]; push eax
+    call dword ptr [0x48c0c0]              # ReadFile
+    test eax, eax; jz 3f
+    mov eax, [0x4c5034]; test eax, eax; jz 3f
+    add ebx, eax; sub esi, eax; jmp 1b
+2:  mov eax, 1; jmp 4f
+3:  xor eax, eax
+4:  pop esi; pop ebx; ret 8
+reset_rand:                                # _getptd()->_holdrand = 1
+    call 0x4693e9
+    mov dword ptr [eax+0x14], 1
+    ret
+```
+
+**Measured** (1,500 Oblivion `Voices1.bsa` lines through `_run_conversion_jobs`, 58
+workers, CPU 96-99% busy throughout):
+
+- Stage wall time: stock 22.3 / 19.2 / 25.5 / 20.2 / 21.0 s (mean 21.6), looping
+  18.8 / 18.5 / 17.9 / 17.8 / 17.3 s (mean 18.1), **16% faster**.
+- Thread time in lip calls: 625-775 s → 377-397 s.
+- The stage is CPU-bound, so time freed in lips partly moves to the concurrent ffmpeg
+  and xWMAEncode launches. In the loop, a job costs ~115 ms wall and ~100 ms CPU.
+
+**Output.** Stock lips are not reproducible: 10-20 distinct files in 40 runs of one
+line, and a stock batch taken minutes later matched 0 of 16 files from an earlier
+batch. So byte membership cannot judge a change. Per-line curve size (lip header
+field 2) over all 1,500 lines:
+
+| Comparison | Ratio median | p5 / p95 | Lines >10% off | Equal size |
+|---|---|---|---|---|
+| stock vs stock | 1.000 | 0.913 / 1.107 | 143 | 38 |
+| stock vs loop | 1.000 | 0.912 / 1.100 | 131 | 35 |
+
+Rejected: feeding LipGenerator a 16 kHz WAV from ffmpeg (skips libresample, ~38 ms
+per line). It changes the analysis input (0 of 60 outputs matched any stock output,
+against 12 of 60 for the join patch alone), and no lip decoder exists to show
+equivalence.
 
 ## Voice file naming: the Oblivion prefix cannot be trusted
 <a id="voice-file-naming-prefix"></a>

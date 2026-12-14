@@ -42,7 +42,7 @@ tools), import (34%, mostly native navmesh), meshes (23%).
 | Where | Cost | Cause |
 |---|---|---|
 | `audio_converter._run_conversion_jobs` → `shutil.rmtree(scratch)` | 185 s | deleting ~48k MP3s unpacked from the BSA only so ffmpeg can read a path |
-| `worldmap_clouds.generate_cloud_bank` → `read_nif` → `sse_to_le` | 39.5 s | the same vanilla cloud NIF read and SSE→LE converted once per worldspace (84 times) |
+| `worldmap_clouds.generate_cloud_bank` → `read_nif` → `sse_to_le` | 39.5 s | the same vanilla source cloud NIF read and SSE→LE converted once per worldspace (84 times), before each worldspace's own rescale/flatten; converting the source once and reshaping a copy per worldspace keeps every deck's shape |
 | `ProcessPoolExecutor._spawn_process` → `spawn_guard.guarded_dump` | 59 s | initializer payload pickled once per worker: scripts 34.7 s, LAND 18.8 s, book INAM 6.3 s |
 | `bsa_pack.drop_loose` | 56 s | serial unlink of 118,224 packed loose files |
 | texture repair passes (`luminance_textures.run` etc.) | ~110 s | each pass walks and reopens 20,907 just-written DDS files one at a time |
@@ -62,7 +62,10 @@ antivirus scanning on open), and it parallelizes.
 | xWMAEncode | 53 |
 
 Three process launches per line, 48,393 lines. LipGenerator's fixed start-up alone is ~2.2 CPU-hours per
-Oblivion build.
+Oblivion build. Follow-up 2026-12-14: the "fixed start-up" is ~28 ms process start, ~70 ms of a `Sleep(100)`
+thread join (wall, no CPU) and ~40 ms of libresample setup; one looping process per worker made the voice
+stage 16% faster
+([lipgenerator-job-loop](../commentary/asset_convert_audio.md#lipgenerator-job-loop)).
 
 ## Side finding, not investigated
 

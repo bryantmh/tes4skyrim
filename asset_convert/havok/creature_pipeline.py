@@ -45,6 +45,7 @@ from asset_convert.havok.npc_graph_morrowind import (build_npc_graphs,
 from asset_convert.havok.npc_graph_morrowind import vanilla_targets as npc_targets
 from asset_convert.paths import EXPORT
 from asset_convert.sources import output_files, source_files
+from asset_convert.sources.source_files import largest_first
 from asset_convert.sources.hybrid_assets import read_creatures
 from asset_convert.sources.source_view import GENERATED
 from core.plugin_masters import export_root
@@ -641,7 +642,8 @@ def _convert_pool(dirs, export_dir, out_meshes_dir, workers, namespace,
     speed_attrs = _speed_attr_by_folder(export_dir)
     gun_nodes = embedded_gun_nodes(export_dir)
     projects, errors, done = {}, {}, 0
-    for size, batch in memory_batches(dirs, workers or _WORKERS, CREATURE_WORKER_MB):
+    ordered = largest_first(dirs, key=lambda d: source_files.tree_size(d[0]))
+    for size, batch in memory_batches(ordered, workers or _WORKERS, CREATURE_WORKER_MB):
         with ProcessPoolExecutor(max_workers=size) as pool:
             futs = {pool.submit(_convert_creature, cdir, name, out_meshes_dir,
                                 part_sets.get(name.lower()), 30.0,

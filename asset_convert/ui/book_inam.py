@@ -45,7 +45,7 @@ import os
 import struct
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
+from core.spawn_guard import init_once_pool
 from multiprocessing import cpu_count
 from pathlib import Path
 
@@ -983,8 +983,7 @@ def generate_book_inams(source_file, extract_dir='export', output_dir='output',
     if n_workers <= 1:
         results = [_convert_one(m) for m in models]
     else:
-        with ProcessPoolExecutor(max_workers=n_workers, initializer=_worker_init,
-                                 initargs=init_args) as ex:
+        with init_once_pool(n_workers, _worker_init, init_args) as ex:
             results = list(ex.map(_convert_one, models))
     for model_rel, status, detail in results:
         stats[status] += 1

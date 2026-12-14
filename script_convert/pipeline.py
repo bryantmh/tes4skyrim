@@ -12,6 +12,7 @@ import os
 import re
 import struct
 
+from core.spawn_guard import init_once_pool
 from core.worker_budget import worker_count
 
 from asset_convert.game_paths import (current_namespace,
@@ -405,10 +406,7 @@ def convert_all_scripts(export_dir: str, output_dir: str, workers: int = None) -
             _merge_stats(stats, _script_worker_run(job))
         _WORKER_CTX.clear()
     else:
-        from concurrent.futures import ProcessPoolExecutor
-        with ProcessPoolExecutor(max_workers=min(workers, len(jobs)),
-                                 initializer=script_worker_init,
-                                 initargs=initargs) as ex:
+        with init_once_pool(min(workers, len(jobs)), script_worker_init, initargs) as ex:
             for part in ex.map(_script_worker_run, jobs):
                 _merge_stats(stats, part)
 

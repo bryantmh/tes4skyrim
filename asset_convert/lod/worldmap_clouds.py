@@ -216,6 +216,53 @@ def _rescale_and_flatten(data, scales, keep: float, center=(0.0, 0.0)):
     return scaled, flattened
 
 
+#: The source bank converted once per run ('data') and each sheet's reshaped fields as read ('rows').
+_SOURCE = {}
+
+
+def _sheet_fields(data) -> list:
+    """(shape, scale, x, y, vertices, uv sets) per sheet: every field `_rescale_and_flatten` changes."""
+    rows = []
+    for root in data.roots:
+        for block in root.tree():
+            if not isinstance(block, NifFormat.NiTriShape):
+                continue
+            sd = block.data
+            verts = [(v.x, v.y, v.z) for v in sd.vertices] if sd and sd.vertices else []
+            uvs = [[(uv.u, uv.v) for uv in uv_set] for uv_set in (getattr(sd, 'uv_sets', None) or [])]
+            rows.append((block, block.scale, block.translation.x, block.translation.y, verts, uvs))
+    return rows
+
+
+def _restore_sheet(block, verts, uvs) -> None:
+    """Put one sheet's vertices and UVs back to the values `_sheet_fields` read."""
+    for v, (x, y, z) in zip(block.data.vertices if verts else (), verts):
+        v.x, v.y, v.z = x, y, z
+    for uv_set, values in zip(getattr(block.data, 'uv_sets', None) or (), uvs):
+        for uv, (u, w) in zip(uv_set, values):
+            uv.u, uv.v = u, w
+
+
+def _source_graph():
+    """The source bank as read and converted, converted once per run; None when unavailable.
+
+    Each call first restores every field a previous reshape changed, so every
+    worldspace starts from the same graph a fresh read would give.
+    """
+    from asset_convert.sources.skyrim_assets import get_asset_bytes
+    from asset_convert.nif.sse_nif import read_nif
+
+    if 'data' not in _SOURCE:
+        raw = get_asset_bytes(_SOURCE_REL)
+        _SOURCE['data'] = read_nif(raw) if raw else None
+        _SOURCE['rows'] = _sheet_fields(_SOURCE['data']) if raw else []
+    for block, scale, x, y, verts, uvs in _SOURCE['rows']:
+        block.scale = scale
+        block.translation.x, block.translation.y = x, y
+        _restore_sheet(block, verts, uvs)
+    return _SOURCE['data']
+
+
 def generate_cloud_bank(editor_id: str, width: float, height: float,
                         out_root: str, flatten: float = 0.0,
                         center=(0.0, 0.0), land_rect=None,
@@ -233,14 +280,9 @@ def generate_cloud_bank(editor_id: str, width: float, height: float,
     to its own default rather than a broken model reference.
     See: docs/commentary/asset_convert_terrain.md#world-map-cloud-bank-sizing
     """
-    from asset_convert.sources.skyrim_assets import get_asset_bytes
-    from asset_convert.nif.sse_nif import read_nif
-
-    raw = get_asset_bytes(_SOURCE_REL)
-    if not raw:
+    data = _source_graph()
+    if data is None:
         return None
-
-    data = read_nif(raw)
     if land_rect:
         mnx, mny, mxx, mxy = land_rect
         reach_x = max(abs(mnx - center[0]), abs(mxx - center[0]))

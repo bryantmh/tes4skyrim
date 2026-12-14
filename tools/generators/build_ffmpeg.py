@@ -73,7 +73,7 @@ CONFIGURE_FLAGS = [
     '--enable-demuxer=mp3,ogg,wav,aiff',
     '--enable-muxer=wav',
     '--enable-parser=mpegaudio,vorbis',
-    '--enable-protocol=file',
+    '--enable-protocol=file,pipe',
     '--enable-filter=aresample,aformat,anull,atrim,volume',
     '--enable-small',
 ]

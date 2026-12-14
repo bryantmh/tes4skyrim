@@ -31,6 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODULES = {
     '_navgrow_native': os.path.join(ROOT, 'native', 'src', 'navgrow'),
     '_nifgeom_native': os.path.join(ROOT, 'native', 'src', 'nifgeom'),
+    '_headfit_native': os.path.join(ROOT, 'native', 'src', 'headfit'),
 }
 
 

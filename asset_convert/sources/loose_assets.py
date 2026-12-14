@@ -43,7 +43,7 @@ _TES3_VOICE_PREFIX = 'sound\\vo\\'
 #: Bookkeeping an older build left in an asset folder, listing the loose files it copied there.
 COPIES_NAME = '.loose_copies.json'
 
-#: A texture path inside mesh bytes; a printable length byte may lead it, so `_texture_names` trims one.
+#: A texture path inside mesh bytes; a printable length byte may lead it, so `texture_names` trims one.
 _NIF_TEXTURE = re.compile(rb'[\x21-\x7e][\x20-\x7e]{0,250}?\.(?:dds|tga|bmp)', re.I)
 
 
@@ -168,7 +168,7 @@ def owned_keys(plugin: str, index: dict, claimed: dict, masters: set, tes3: bool
     return owned
 
 
-def _texture_names(data: bytes, tes3: bool):
+def texture_names(data: bytes, tes3: bool):
     """Yield every key the texture paths inside one mesh's bytes can mean."""
     for match in _NIF_TEXTURE.finditer(data):
         raw = match.group(0).decode('cp1252', 'replace')
@@ -182,5 +182,5 @@ def texture_closure(meshes, free: set, tes3: bool) -> set:
     for data in meshes:
         if not free - found:
             break
-        found.update(k for k in _texture_names(data, tes3) if k in free)
+        found.update(k for k in texture_names(data, tes3) if k in free)
     return found

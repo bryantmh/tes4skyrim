@@ -6,6 +6,7 @@ it have no C++ compiler:
 | Artifact | Kind | Source | Used by |
 |---|---|---|---|
 | `_navgrow_native.<abi>.pyd` | Python extension (64-bit) | `../src/navgrow/grow.cpp` | `navmesh.corridor_grow` (Phase-2 width march) and `navmesh.corridor_union` (per-vertex surface levels) |
+| `_headfit_native.<abi>.pyd` | Python extension (64-bit) | `../src/headfit/clearance.cpp` | `asset_convert.character.head_fit` (hair head fit: signed clearance and the triangle pass) |
 | `spt_engine_dump.exe` | standalone program (**32-bit**) | `../src/spt_engine/` | `asset_convert.speedtree.spt_engine_geom` — the SpeedTree engine-branch path (`--engine-branches`) |
 
 Build everything with:

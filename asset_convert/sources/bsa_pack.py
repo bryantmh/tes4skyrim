@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from core.plugin_masters import masters_from_export_header
+from core.worker_budget import io_map
 from output_layout import ledger_file, record_dir
 from asset_convert import paths
 from asset_convert.game_paths import DEFAULT_NAMESPACE, HYBRID_NAMESPACE, namespace_for
@@ -447,21 +448,24 @@ def drop_loose(plugin_dir: Path) -> tuple:
     if not manifest['archives'] or len(_trusted(plugin_dir, manifest)) != len(manifest['archives']):
         return 0, 0
     gone = set(manifest.get('gone', ()))
-    doomed = [(path, sig[0]) for path, sig in manifest['files'].items() if path not in gone
-              and _stamp(Path(long_path(plugin_dir.joinpath(*path.split('\\'))))) == sig]
+    stored = [(path, sig) for path, sig in manifest['files'].items() if path not in gone]
+    current = io_map(lambda item: _stamp(Path(long_path(_loose(plugin_dir, item[0])))) == item[1], stored)
+    doomed = [(path, sig[0]) for (path, sig), same in zip(stored, current) if same]
     gone.update(path for path, _size in doomed)
     doomed += [(rel, entry.stat().st_size) for rel, entry in _entries(plugin_dir, packed_dirs(plugin_dir))
                if _unshipped(rel, entry)]
-    emptied = set()
-    for path, _size in doomed:
-        loose = plugin_dir.joinpath(*path.split('\\'))
-        os.remove(long_path(loose))
-        emptied.add(loose.parent)
+    io_map(lambda item: os.remove(long_path(_loose(plugin_dir, item[0]))), doomed)
+    emptied = {_loose(plugin_dir, path).parent for path, _size in doomed}
     count, freed = len(doomed), sum(size for _path, size in doomed)
     _remove_empty(plugin_dir, emptied | {Path(d) for d, _dirs, files in os.walk(plugin_dir) if not files})
     manifest['gone'] = sorted(gone)
     _write_manifest(plugin_dir, manifest)
     return count, freed
+
+
+def _loose(plugin_dir: Path, path: str) -> Path:
+    """The loose file under `plugin_dir` for one archive path."""
+    return plugin_dir.joinpath(*path.split('\\'))
 
 
 def _remove_empty(plugin_dir: Path, folders: set) -> None:

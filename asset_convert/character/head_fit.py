@@ -61,6 +61,7 @@ from pathlib import Path
 import numpy as np
 from asset_convert import paths
 from asset_convert.character.mesh_rays import ray_hits
+from core.native_ext import load_native
 
 try:
     from scipy.spatial import cKDTree
@@ -390,47 +391,18 @@ def _project_exact(P, V, T, tree, k=None):
 
 
 def _signed_clearance(P, V, T, tree, k=None, want_normals=False):
-    """Signed distance of each P to surface (V,T) (+ blended normal).
+    """Signed distance of each P to surface (V,T), and with `want_normals` the nearest triangle's normal.
 
-    CHUNKED: the closest-point solve expands to ~15 intermediate (P,K,3)
-    arrays at once, so querying a whole mesh's triangle-sample grid in one
-    call peaked at 118 MB for a 1.7k-vert style -- times 29 pool workers,
-    that is what raised MemoryError mid-build (2026-08-25).  Peak is now
-    bounded by _CLEAR_CHUNK regardless of how many points are asked for.
+    The `k` triangles nearest by centroid (`tree`) are the candidates; the
+    native kernel takes the first nearest of them and its normal's side.
+    See: docs/commentary/performance.md#head-fit-native-clearance
     """
-    P = np.asarray(P, dtype=np.float64)
-    if len(P) > _CLEAR_CHUNK:
-        outs = []
-        nrms = [] if want_normals else None
-        for i in range(0, len(P), _CLEAR_CHUNK):
-            r = _signed_clearance(P[i:i + _CLEAR_CHUNK], V, T, tree, k=k,
-                                  want_normals=want_normals)
-            if want_normals:
-                outs.append(r[0])
-                nrms.append(r[1])
-            else:
-                outs.append(r)
-        if want_normals:
-            return np.concatenate(outs), np.concatenate(nrms)
-        return np.concatenate(outs)
+    P = np.ascontiguousarray(P, dtype=np.float64)
     k = min(k or PROJECT_K, len(T))
     _, tri = tree.query(P, k=k)
-    if k == 1:
-        tri = tri[:, None]
     tn = _tri_normals(V, T)
-    a, b, c = V[T[tri, 0]], V[T[tri, 1]], V[T[tri, 2]]
-    cp = _closest_point_on_triangles(P[:, None, :], a, b, c)
-    d = np.linalg.norm(P[:, None, :] - cp, axis=2)
-    best = np.argmin(d, axis=1)
-    r = np.arange(len(P))
-    off = P - cp[r, best]
-    dist = np.linalg.norm(off, axis=1)
-    sgn = np.where(np.einsum('pi,pi->p', off, tn[tri[r, best]]) >= 0,
-                   1.0, -1.0)
-    if not want_normals:
-        return sgn * dist
-    n = tn[tri[r, best]]
-    return sgn * dist, n
+    dist, best = load_native('_headfit_native').signed_clearance(P, V, T, tri.reshape(len(P), k), tn)
+    return (dist, tn[best]) if want_normals else dist
 
 
 def _unit_out(V, origin):
@@ -1595,64 +1567,73 @@ def _fit_core(shapes, female, race, group, cover_ears=False, hug=False, field=No
                 gc = _smooth(gc, idx_e, ptr_e, 2)
                 out = out + gc[wg_e]
 
-            # TRIANGLE PASS.  A per-VERTEX allowance was a stand-in for what is
-            # really a per-TRIANGLE property, and the two requirements
-            # (honour the authored depth vs. keep triangles off the skin)
-            # cannot both be met through one vertex offset -- every tuning
-            # traded the front-hairline gap against crown show-through.
-            # Measure each triangle's own deepest interior point and lift
-            # only the triangles that actually fail, spreading the lift to
-            # their three corners.  Vertices whose triangles are all fine
-            # keep exactly the authored depth, so the hairline stays put.
-            tree_r = cKDTree(det_v[det_t].mean(axis=1))
-            lift_tot = np.zeros(len(out))     # cumulative, see TRI_TOTAL_CAP
-            TT = np.vstack(tris_all)
-            keep_t = cand[TT].all(axis=1)
-            TT = TT[keep_t]
-            if len(TT):
-                bw = _TRI_SAMPLES
-                for _ in range(TRI_PASS_ITERS):
-                    Pt = (out[TT[:, 0]][:, None, :] * bw[None, :, 0, None]
-                          + out[TT[:, 1]][:, None, :] * bw[None, :, 1, None]
-                          + out[TT[:, 2]][:, None, :] * bw[None, :, 2, None])
-                    ct = _signed_clearance(Pt.reshape(-1, 3), det_v,
-                                           det_t, tree_r)
-                    ct = ct.reshape(len(TT), -1).min(axis=1)
-                    need = np.clip(TRI_CLEAR_MIN - ct, 0.0, FLOOR_CAP)
-                    if need.max() < 0.005:
-                        break
-                    # AVERAGE the demand over a vertex's triangles, do not
-                    # take the MAXIMUM: with max, one bad triangle yanked a
-                    # single vertex far out of its neighbourhood -- 105
-                    # spikes up to +3.15 on style04, visible as hair
-                    # shooting off the head (in-game 2026-08-25).  A shared
-                    # dip is fixed by lifting the whole neighbourhood a
-                    # little, which averaging does and max does not.  The
-                    # per-vertex total is capped for the same reason.
-                    lift_s = np.zeros(len(out))
-                    lift_n = np.zeros(len(out))
-                    for cix in range(3):
-                        np.add.at(lift_s, TT[:, cix], need)
-                        np.add.at(lift_n, TT[:, cix], 1.0)
-                    lift = np.where(lift_n > 0, lift_s / np.maximum(lift_n, 1),
-                                    0.0)
-                    lift = np.minimum(lift, TRI_LIFT_CAP)
-                    # ...and bound the TOTAL, exactly as the vertex floor
-                    # does.  Per-iteration capping alone let 10 rounds stack
-                    # to 4.0: measured on shipped woodelfmalespiky, verts
-                    # moved 3.29 out to |x| 8.2 (the skull is ~6 wide) --
-                    # hair spiking sideways off elf heads (in-game
-                    # 2026-08-25).
-                    lift = np.minimum(lift,
-                                      np.maximum(TRI_TOTAL_CAP - lift_tot,
-                                                 0.0))
-                    lift_tot += lift
-                    _cf, nrm = _signed_clearance(out, cover_v, cover_t,
-                                                 tree_f, want_normals=True)
-                    corr = lift[:, None] * nrm
-                    gsum = np.zeros((n_ge, 3))
-                    np.add.at(gsum, wg_e, corr)
-                    gl = _smooth(gsum / gcnt[:, None], idx_e, ptr_e, 3)
-                    out = out + gl[wg_e]
+            tris = np.vstack(tris_all)
+            tris = tris[cand[tris].all(axis=1)]
+            if len(tris):
+                out = _triangle_pass(out, tris, (det_v, det_t), (cover_v, cover_t, tree_f),
+                                     (wg_e, n_ge, gcnt, idx_e, ptr_e))
 
     return [out[offs[i]:offs[i + 1]] for i in range(len(shapes))]
+
+
+def _moved(out, prev, tris):
+    """Per triangle, whether any corner's bits differ between `out` and `prev` (all, when `prev` is None)."""
+    if prev is None:
+        return np.ones(len(tris), dtype=bool)
+    changed = (np.ascontiguousarray(out).view(np.int64) != np.ascontiguousarray(prev).view(np.int64)).any(axis=1)
+    return changed[tris].any(axis=1)
+
+
+def _tri_clearance(out, tris, det_v, det_t, centroids):
+    """Each triangle's least signed clearance over its `_TRI_SAMPLES` points, as `_signed_clearance` measures them.
+
+    See: docs/commentary/performance.md#head-fit-native-clearance
+    """
+    return load_native('_headfit_native').tri_clearance(
+        np.ascontiguousarray(out, dtype=np.float64), tris, _TRI_SAMPLES, det_v, det_t, centroids,
+        _tri_normals(det_v, det_t), min(PROJECT_K, len(det_t)))
+
+
+def _tri_lift(need, tris, n, lift_tot):
+    """Per-vertex lift: the mean `need` of its triangles, capped per round and by what `lift_tot` leaves."""
+    lift_s = np.zeros(n)
+    lift_n = np.zeros(n)
+    for cix in range(3):
+        np.add.at(lift_s, tris[:, cix], need)
+        np.add.at(lift_n, tris[:, cix], 1.0)
+    lift = np.where(lift_n > 0, lift_s / np.maximum(lift_n, 1), 0.0)
+    lift = np.minimum(lift, TRI_LIFT_CAP)
+    return np.minimum(lift, np.maximum(TRI_TOTAL_CAP - lift_tot, 0.0))
+
+
+def _triangle_pass(out, tris, det, cover, weld):
+    """`out` with the triangles whose deepest sample clears the head by under TRI_CLEAR_MIN lifted off it.
+
+    `det` is the head measured against (v, t), `cover` the earless skull
+    moved along (v, t, tree), `weld` the welded-vertex graph
+    (map, groups, counts, adjacency idx, ptr).  A triangle whose corners did
+    not move keeps last round's clearance.
+    See: docs/commentary/asset_convert_armor.md#hair-triangle-pass
+    """
+    det_v, det_t = det
+    cover_v, cover_t, tree_f = cover
+    wg_e, n_ge, gcnt, idx_e, ptr_e = weld
+    centroids = np.ascontiguousarray(det_v[det_t].mean(axis=1))
+    lift_tot = np.zeros(len(out))
+    ct = np.zeros(len(tris))
+    prev = None
+    for _ in range(TRI_PASS_ITERS):
+        redo = _moved(out, prev, tris)
+        if redo.any():
+            ct[redo] = _tri_clearance(out, tris[redo], det_v, det_t, centroids)
+        need = np.clip(TRI_CLEAR_MIN - ct, 0.0, FLOOR_CAP)
+        if need.max() < 0.005:
+            break
+        lift = _tri_lift(need, tris, len(out), lift_tot)
+        lift_tot += lift
+        _cf, nrm = _signed_clearance(out, cover_v, cover_t, tree_f, want_normals=True)
+        gsum = np.zeros((n_ge, 3))
+        np.add.at(gsum, wg_e, lift[:, None] * nrm)
+        prev = out
+        out = out + _smooth(gsum / gcnt[:, None], idx_e, ptr_e, 3)[wg_e]
+    return out

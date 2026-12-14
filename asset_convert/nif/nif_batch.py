@@ -22,6 +22,7 @@ from asset_convert.nif.fixture_plan import FIXTURE_KEY
 from asset_convert.nif.nif_converter import convert_nif
 from asset_convert.game_paths import ascii_dest, borrowed_roots, current_namespace, set_namespace
 from asset_convert.sources import source_files
+from asset_convert.sources.source_files import largest_first
 from asset_convert.nif.shaders import (default_normal_texture, SPEC_STRENGTH,
                                        master_texture_roots)
 from core.process_job import join_pool_job
@@ -404,6 +405,7 @@ def batch_convert(mesh_dir, output_dir, *, fix_textures=True,
         return stats
 
     source_files.warm([mesh_path, *tex_fallback, *morroblivion_roots()])
+    nif_files = largest_first(nif_files)
     work_args = [
         (str(nif_file), str(ascii_dest(out_base, nif_file.relative_to(mesh_path))),
          fix_textures, remap_skeleton, str(mesh_path), wearable_plan,

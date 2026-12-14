@@ -16,6 +16,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from core.worker_budget import io_map
+
 #: DDS pixel-format flags.
 DDPF_ALPHAPIXELS = 0x1
 DDPF_FOURCC = 0x4
@@ -226,9 +228,8 @@ def run(textures_dir) -> dict:
     root = Path(textures_dir)
     if not root.is_dir():
         return counts
-    for path in _dds_files(root):
+    for result in io_map(repair_file, list(_dds_files(root))):
         counts['checked'] += 1
-        result = repair_file(path)
         if result:
             counts[result] += 1
     return counts

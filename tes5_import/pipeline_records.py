@@ -36,7 +36,7 @@ import struct
 import sys
 import time
 from collections import defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from core.spawn_guard import init_once_pool
 
 from .registry import IMPORT_DISPATCH, TYPE_MAP
 from .overrides.nested import (build_nested_overrides)
@@ -1095,9 +1095,7 @@ def _precompute_land(by_type: dict, export_dir: str) -> dict:
     t0 = time.time()
 
     cache: dict = {}
-    with ProcessPoolExecutor(max_workers=workers,
-                             initializer=convert_worker.init_worker,
-                             initargs=initargs) as ex:
+    with init_once_pool(workers, convert_worker.init_worker, initargs) as ex:
         for results in ex.map(convert_worker.convert_chunk, chunks):
             for (kind, fid), ok, payload in results:
                 cache[fid] = (ok, payload)

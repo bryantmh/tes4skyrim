@@ -776,14 +776,14 @@ class TestConverters:
         race, variants, _vnam = cr._build_race_chain(
             writer, founder, key[0], list(key[1]), proj, key, {key: [founder, black, twin]},
             set())
-        assert list(variants) == [42] and variants[42] != race
+        assert list(variants) == [(42, 0)] and variants[(42, 0)] != race
         reach = {struct.unpack('<I', d[12:16])[0]:
                  struct.unpack_from('<f', self._get_subrecord_data(d, 'DATA'), 100)[0]
                  for t, d in writer.records if t == 'RACE'}
-        assert reach == {race: 32.0, variants[42]: 42.0}
+        assert reach == {race: 32.0, variants[(42, 0)]: 42.0}
         arma = next(d for t, d in writer.records if t == 'ARMA')
         extra = [struct.unpack('<I', v)[0] for s, v in self._iter_subrecords(arma) if s == 'MODL']
-        assert extra == [variants[42]]
+        assert extra == [variants[(42, 0)]]
 
     def test_only_a_talking_creature_race_allows_pc_dialogue(self, tmp_path):
         """A creature named by a GREETING GetIsID or a TES3 MWIN Topic Actor talks; one named

@@ -35,6 +35,7 @@ from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa
 from asset_convert.sources.bsa_extract_worker import corrupt_entries
 from asset_convert.sources.output_files import Member, read_member
 from core.plugin_masters import masters_from_export_header
+from core.spawn_guard import init_once_pool
 from core.worker_budget import worker_count
 from output_layout import asset_root, record_dir
 from tes4_export.tes3_reader import is_tes3
@@ -249,8 +250,38 @@ def _loose_owned(plugin: str, data_dir, export_dir, archives: dict) -> set:
     if not free:
         return owned
     sources = {**archives, **{k: str(index[k]) for k in owned}}
-    blobs = (read_source(src) for k, src in sorted(sources.items()) if k.endswith('.nif'))
-    return owned | loose_assets.texture_closure(blobs, free, tes3)
+    meshes = [src for k, src in sorted(sources.items()) if k.endswith('.nif')]
+    return owned | _texture_closure(meshes, free, tes3)
+
+
+#: Meshes below which the texture closure is scanned in-process rather than by a pool.
+_POOL_MIN_MESHES = 2000
+
+#: A closure pool worker's (free keys, tes3), set by `_closure_init`.
+_CLOSURE = {}
+
+
+def _texture_closure(meshes: list, free: set, tes3: bool) -> set:
+    """`loose_assets.texture_closure` over the mesh sources `meshes`, read and scanned by a pool when there are many.
+
+    See: docs/commentary/performance.md#small-file-io-runs-on-threads
+    """
+    if len(meshes) < _POOL_MIN_MESHES or multiprocessing.current_process().daemon:
+        return loose_assets.texture_closure((read_source(src) for src in meshes), free, tes3)
+    step = len(meshes) // (worker_count() * 4) + 1
+    runs = [meshes[i:i + step] for i in range(0, len(meshes), step)]
+    with init_once_pool(worker_count(), _closure_init, (free, tes3)) as pool:
+        return set().union(*pool.map(_closure_run, runs))
+
+
+def _closure_init(free: set, tes3: bool) -> None:
+    """Keep the closure's free keys and format in this pool worker."""
+    _CLOSURE['args'] = (free, tes3)
+
+
+def _closure_run(meshes: list) -> set:
+    """The free keys the meshes at `meshes` name, read in this worker."""
+    return loose_assets.texture_closure((read_source(src) for src in meshes), *_CLOSURE['args'])
 
 
 def archives_only() -> bool:

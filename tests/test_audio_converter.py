@@ -13,10 +13,8 @@ from pathlib import Path
 import pytest
 
 from asset_convert.audio.audio_converter import (
-    FONIX_MUTEX_NAME,
     VOICE_FILENAME_RE,
     _resolve_voice_type,
-    build_lipgen_pool,
     convert_file_to_xwm,
     convert_sounds,
     find_ffmpeg,
@@ -26,6 +24,7 @@ from asset_convert.audio.audio_converter import (
     organize_voice_files,
     pack_fuz,
 )
+from asset_convert.audio.lipgen import FONIX_MUTEX_NAME, LipWorker, build_lipgen_pool
 from asset_convert.audio.voice_races import load_race_voices
 from asset_convert.game_paths import namespace_for
 from output_layout import LIPTEXT_SUFFIX, plugin_ledger_file, record_dir
@@ -262,7 +261,7 @@ def test_convert_to_fuz_with_lip(tmp_path):
     src = _make_wav(tmp_path / 'test.wav', duration_s=0.5)
     dst = tmp_path / 'test.fuz'
     ok = convert_file_to_xwm(src, dst, FFMPEG, xwmaencode=XWMAENCODE,
-                             lipgenerator=LIPGENERATOR,
+                             lipgen=LipWorker(LIPGENERATOR, looping=False),
                              lip_text='Hello there, traveler.')
     assert ok
     assert dst.is_file()
@@ -282,7 +281,7 @@ def test_convert_to_fuz_without_lipgen_falls_back_to_xwm(tmp_path):
     src = _make_wav(tmp_path / 'test.wav')
     dst = tmp_path / 'test.fuz'
     ok = convert_file_to_xwm(src, dst, FFMPEG, xwmaencode=XWMAENCODE,
-                             lipgenerator=None, lip_text='Some text')
+                             lipgen=None, lip_text='Some text')
     assert ok
     assert not dst.exists()
     assert (tmp_path / 'test.xwm').is_file()
@@ -338,9 +337,10 @@ def test_build_lipgen_pool_patches_unique_mutex_names(tmp_path):
     exe = _make_fake_lipgen(tmp_path / 'src')
     pool = build_lipgen_pool(str(exe), tmp_path / 'pool', 4)
     assert len(pool) == 4
+    assert not any(w.looping for w in pool), 'only the known build gets the job loop'
     names = set()
-    for p in pool:
-        p = Path(p)
+    for w in pool:
+        p = Path(w.exe)
         data = p.read_bytes()
         assert FONIX_MUTEX_NAME not in data
         assert len(data) == exe.stat().st_size, 'patch must not change size'
@@ -358,13 +358,13 @@ def test_build_lipgen_pool_falls_back_when_mutex_missing(tmp_path):
     exe = d / 'LipGenerator.exe'
     exe.write_bytes(b'MZ some other tool entirely')
     (d / 'FonixData.cdf').write_bytes(b'CDFDATA')
-    assert build_lipgen_pool(str(exe), tmp_path / 'pool', 4) == [str(exe)]
+    assert [w.exe for w in build_lipgen_pool(str(exe), tmp_path / 'pool', 4)] == [str(exe)]
 
 
 def test_build_lipgen_pool_falls_back_on_multiple_occurrences(tmp_path):
     """Two occurrences of the mutex string = unknown layout, no blind patch."""
     exe = _make_fake_lipgen(tmp_path / 'src', mutex_count=2)
-    assert build_lipgen_pool(str(exe), tmp_path / 'pool', 4) == [str(exe)]
+    assert [w.exe for w in build_lipgen_pool(str(exe), tmp_path / 'pool', 4)] == [str(exe)]
 
 
 @needs_lipgenerator
@@ -373,8 +373,31 @@ def test_build_lipgen_pool_real_exe(tmp_path):
     so the pool builder must produce patched copies (not fall back)."""
     pool = build_lipgen_pool(LIPGENERATOR, tmp_path / 'pool', 2)
     assert len(pool) == 2
-    assert all(Path(p).is_file() for p in pool)
-    assert all(p != LIPGENERATOR for p in pool)
+    assert all(Path(w.exe).is_file() for w in pool)
+    assert all(w.exe != LIPGENERATOR for w in pool)
+
+
+@needs_ffmpeg
+@needs_lipgenerator
+def test_looping_lipgen_runs_jobs_in_one_process(tmp_path):
+    """The known build loops: three jobs, one of them too long for a stdin frame, each give a lip.
+
+    A frame within FRAME_MAX reuses the live process; the long one restarts it from argv.
+    """
+    worker = build_lipgen_pool(LIPGENERATOR, tmp_path / 'pool', 1)[0]
+    if not worker.looping:
+        pytest.skip('installed LipGenerator.exe is not the build LOOP_PATCH targets')
+    texts = ['Hello there, traveler.', 'Leave me be.', 'word ' * 900]
+    pids = []
+    try:
+        for i, text in enumerate(texts):
+            wav = _make_wav(tmp_path / f'job{i}' / 'voice.wav', duration_s=0.5)
+            assert worker.lip(wav, text), f'job {i} gave no lip'
+            pids.append(worker._proc.pid)
+    finally:
+        worker.close()
+    assert pids[0] == pids[1], 'a short frame must reuse the live process'
+    assert pids[2] != pids[1], 'a frame past FRAME_MAX restarts the process from argv'
 
 
 # ---------------------------------------------------------------------------

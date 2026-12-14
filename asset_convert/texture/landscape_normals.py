@@ -24,7 +24,6 @@ CLI:
 from asset_convert.game_paths import (current_namespace, find_nocase,
                                       folder_names, namespace_for,
                                       set_namespace)
-import os
 import struct
 import sys
 from pathlib import Path
@@ -32,6 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from asset_convert.sources import output_files
+from core.worker_budget import io_map
 
 from tes5_import.record_types.common import landscape_texture_path
 
@@ -174,15 +174,12 @@ def run(landscape_dir, alpha=SPECULAR_ALPHA):
     See: docs/commentary/asset_convert_texture.md#landscape-normal-maps-dxt1-shiny
     """
     landscape_dir = Path(landscape_dir)
-    checked = fixed = 0
     if not landscape_dir.exists():
-        return checked, fixed
-    for path in sorted(landscape_dir.rglob('*_n.dds')):
-        checked += 1
-        if not _has_constant_alpha(path, alpha) \
-                and set_constant_alpha(path, alpha):
-            fixed += 1
-    return checked, fixed
+        return 0, 0
+    paths = sorted(landscape_dir.rglob('*_n.dds'))
+    fixed = sum(bool(done) for done in io_map(
+        lambda path: not _has_constant_alpha(path, alpha) and set_constant_alpha(path, alpha), paths))
+    return len(paths), fixed
 
 
 def _ltex_texture_rels(rec_dir):
@@ -379,31 +376,11 @@ def normalize_specular_alpha(tex_dir, alpha=DEFAULT_MASK_ALPHA, skip=()):
             return (path, 'already')
         return (path, verdict)
 
-    # Reading and decoding 5k+ DDS files dominated this stage (measured in
-    # MINUTES on Oblivion's tree, against ~2s for every other texture sweep).
-    # It is I/O plus a decode that releases the GIL, so THREADS are the right
-    # tool here -- see docs/commentary/performance.md; processes would pay pickling
-    # for every blob.  Results are collected first and applied in sorted path
-    # order, so the counters and the set of rewritten files are identical to
-    # the serial version no matter how the pool schedules.
-    workers = min(32, (os.cpu_count() or 4) * 2)
-    results = []
-    if len(paths) > 1 and workers > 1:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = [r for r in pool.map(_classify, paths) if r is not None]
-    else:
-        results = [r for r in map(_classify, paths) if r is not None]
-
-    checked = len(paths)
-    for path, verdict in results:
-        if verdict in ('mask', 'already'):
-            counts[verdict] += 1
-            continue
-        counts[verdict] += 1
-        if set_constant_alpha(path, alpha):
-            fixed += 1
-    return checked, fixed, counts
+    results = [r for r in io_map(_classify, paths) if r is not None]
+    counts.update(verdict for _path, verdict in results)
+    to_fix = [path for path, verdict in results if verdict not in ('mask', 'already')]
+    fixed = sum(bool(done) for done in io_map(lambda path: set_constant_alpha(path, alpha), to_fix))
+    return len(paths), fixed, counts
 
 
 def main(argv):

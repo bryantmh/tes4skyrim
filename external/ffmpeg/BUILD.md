@@ -19,8 +19,12 @@ The Sounds phase runs exactly one ffmpeg command
 (`asset_convert/audio/audio_converter.py`, `convert_file_to_xwm`):
 
 ```
-ffmpeg -y -i <src> -ac 1 -ar 44100 -c:a pcm_s16le <dst.wav>
+ffmpeg -y -i <src | pipe:0> -ac 1 -ar 44100 -c:a pcm_s16le <dst.wav>
 ```
+
+A source packed in a BSA is fed on stdin (`pipe:0`), so it is never written
+to disk first; a loose source is read by path. Both give byte-identical WAVs
+(200 of 200 Oblivion voice lines, 2026-12-13).
 
 So the build enables only what that needs, plus a little headroom for the
 source formats the games ship. Oblivion voice lines are MP3; **FO3/FNV voice
@@ -34,7 +38,7 @@ is LGPL, so it does not change this build's licence:
 * **Demuxers** — `mp3`, `ogg`, `wav`, `aiff` · **Muxer** — `wav`
 * **Filters** — `aresample`, `aformat`, `anull`, `atrim`, `volume`
   (`-ac`/`-ar` build an `aresample` graph internally)
-* **Protocol** — `file` only; the build is `--disable-network`
+* **Protocols** — `file` and `pipe` only; the build is `--disable-network`
 
 Anything else — video, every other audio codec, network protocols, devices —
 is compiled out. Feeding it an unexpected format fails cleanly with

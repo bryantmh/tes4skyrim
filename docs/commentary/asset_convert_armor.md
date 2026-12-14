@@ -306,6 +306,32 @@ overlap it, which measured 2.6x off ideal across the pool.
 Measured on FalloutNV, 29 workers: **251.1s -> 46.4s (5.41x)**, output
 byte-identical (2,148 files, same SHA-256).
 
+## <a id="hair-triangle-pass"></a>The hair triangle pass
+
+**Code:** `_triangle_pass` in `asset_convert/character/head_fit.py`
+
+A per-VERTEX allowance stood in for what is really a per-TRIANGLE property,
+and the two requirements (honor the authored depth vs. keep triangles off the
+skin) cannot both be met through one vertex offset: every tuning traded the
+front-hairline gap against crown show-through. So each triangle's own deepest
+interior point (45 barycentric samples, `_TRI_N` 8) is measured, and only the
+triangles that fail `TRI_CLEAR_MIN` are lifted, the lift spread to their three
+corners. Vertices whose triangles are all fine keep exactly the authored
+depth, so the hairline stays put.
+
+The demand is AVERAGED over a vertex's triangles, not maximized: with the
+maximum, one bad triangle yanked a single vertex far out of its neighborhood
+(105 spikes up to +3.15 on style04, hair shooting off the head, in game
+2026-08-25). A shared dip is fixed by lifting the whole neighborhood a little.
+The lift is capped per round (`TRI_LIFT_CAP`) and in total (`TRI_TOTAL_CAP`):
+per-round capping alone let 10 rounds stack to 4.0, and shipped
+woodelfmalespiky had vertices moved 3.29 out to |x| 8.2 on a skull ~6 wide
+(in game 2026-08-25).
+
+A triangle whose three corners kept their exact bits since the last round has
+the same samples, so its measured clearance is reused rather than solved again
+([performance](performance.md#head-fit-native-clearance)).
+
 ## Prn attachment: shields, torches and weapons
 <a id="shield-attachment"></a>
 

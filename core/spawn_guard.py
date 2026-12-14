@@ -11,8 +11,13 @@ See: docs/commentary/performance.md#spawn-guard
 
 import ctypes
 import io
+import os
+import pickle
 import sys
+import tempfile
 import threading
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from ctypes import wintypes
 from multiprocessing import reduction
 from multiprocessing.context import get_spawning_popen
@@ -92,6 +97,29 @@ def _watch(process: int, thread_id: int, done: threading.Event, died: threading.
             kernel32.CancelSynchronousIo(wintypes.HANDLE(thread))
             kernel32.CloseHandle(wintypes.HANDLE(thread))
         return
+
+
+@contextmanager
+def init_once_pool(max_workers: int, initializer, initargs):
+    """A ProcessPoolExecutor whose workers run `initializer(*initargs)`, pickled once to a file every worker loads.
+
+    See: docs/commentary/performance.md#initargs-pickled-once
+    """
+    fd, path = tempfile.mkstemp(prefix='pool_init_', suffix='.pkl')
+    with os.fdopen(fd, 'wb') as fh:
+        pickle.dump((initializer, initargs), fh, protocol=pickle.HIGHEST_PROTOCOL)
+    try:
+        with ProcessPoolExecutor(max_workers=max_workers, initializer=_init_from_file, initargs=(path,)) as pool:
+            yield pool
+    finally:
+        os.remove(path)
+
+
+def _init_from_file(path: str) -> None:
+    """Run the initializer `init_once_pool` pickled to `path`."""
+    with open(path, 'rb') as fh:
+        initializer, initargs = pickle.load(fh)
+    initializer(*initargs)
 
 
 def _exit_code(process: int) -> int:

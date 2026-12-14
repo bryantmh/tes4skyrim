@@ -21,6 +21,7 @@ from pathlib import Path
 
 from core.collision_options import TWO_SIDED_ENV_VAR
 from core.plugin_masters import export_root, masters_from_export_header
+from core.worker_budget import io_map
 from asset_convert.game_paths import (active_borrowed, ascii_dest, namespace_for,
                                        owns_namespace, remove_non_ascii,
                                        set_namespace)
@@ -481,12 +482,17 @@ def convert_sounds(source_file, extract_dir='export', output_dir='output',
 
 
 def _copy_tree(src, dst):
-    """Copy every source file under `src` (real or in the plugin's view) into `dst`, returning the count."""
-    count = 0
-    for rel, source in source_files.files_under(src).items():
-        source_files.copy_source(source, ascii_dest(dst, Path(*rel.split('\\'))))
-        count += 1
-    return count
+    """Copy every source file under `src` (real or in the plugin's view) into `dst`, returning the count.
+
+    Copies run on threads; sources sharing one destination copy only the last, as a serial copy left it.
+    """
+    files = source_files.files_under(src)
+    jobs = {}
+    for rel, source in files.items():
+        dest = ascii_dest(dst, Path(*rel.split('\\')))
+        jobs[os.path.normcase(str(dest))] = (source, dest)
+    io_map(lambda job: source_files.copy_source(*job), list(jobs.values()))
+    return len(files)
 
 
 if __name__ == '__main__':

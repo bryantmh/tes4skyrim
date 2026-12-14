@@ -24,10 +24,11 @@ import ctypes
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
 __all__ = ["worker_count", "cpu_total", "WORKERS_ENV_VAR", "MemoryGate", "free_commit_mb", "free_memory_mb",
-           "memory_workers", "memory_batches"]
+           "memory_workers", "memory_batches", "io_map"]
 
 WORKERS_ENV_VAR = "TESCONV_WORKERS"
 
@@ -55,6 +56,15 @@ def worker_count() -> int:
             return max(1, min(chosen, total))
 
     return max(1, total - 3)
+
+
+def io_map(fn, items) -> list:
+    """`[fn(item) for item in items]` on `worker_count()` threads; per-file I/O only.
+
+    See: docs/commentary/performance.md#small-file-io-runs-on-threads
+    """
+    with ThreadPoolExecutor(worker_count()) as pool:
+        return list(pool.map(fn, items))
 
 
 #: Commit a pool leaves free for everything else: below it, new tasks wait for running ones.

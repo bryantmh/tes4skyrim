@@ -150,6 +150,41 @@ def copy_to(path, dest) -> Path:
     return copy_source(src, dest)
 
 
+def _stored_size(src) -> int:
+    """Stored bytes of one source (an archived one's packed size); 0 for None."""
+    if isinstance(src, Member):
+        return src.size
+    return os.path.getsize(src) if src else 0
+
+
+def size(path) -> int:
+    """Stored bytes of `path`; 0 when absent."""
+    return _stored_size(source(path))
+
+
+def tree_size(directory) -> int:
+    """Stored bytes of every source file under `directory`."""
+    return sum(_stored_size(src) for src in files_under(directory).values())
+
+
+def largest_first(items, key=size) -> list:
+    """`items` by `key` (stored size) largest first, ties in order: a pool never ends on its biggest job.
+
+    See: docs/commentary/performance.md#largest-jobs-first
+    """
+    return sorted(items, key=key, reverse=True)
+
+
+def ffmpeg_input(path) -> tuple:
+    """(ffmpeg `-i` argument, stdin bytes or None): a real file by its path, an archived one as `pipe:0`."""
+    src = source(path)
+    if src is None:
+        raise FileNotFoundError(str(path))
+    if isinstance(src, Member):
+        return 'pipe:0', source_view.read_source(src)
+    return src, None
+
+
 def real_path(path, scratch):
     """A real file holding `path`, for a subprocess: itself, a loose source, or a copy under `scratch`.
 
