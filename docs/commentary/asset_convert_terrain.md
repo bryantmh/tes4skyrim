@@ -14,6 +14,7 @@
   - [The input file's shape, and the per-base memo](#lodgen-input-shape)
   - [The scan reads each reference's enable parent](#enable-parent-scan)
   - [Object LOD lists the new-game state](#object-lod-selection)
+  - [Blended shapes get no generated LOD](#blended-shapes-get-no-lod)
 - [Terrain LOD invents ground over cells that own no LAND](#lod-invents-terrain-over-cells-with-no-land)
 - [GENERATED `_far.nif` belong to the LOD mod](#generated-far-nif-belong-to-the-lod-mod)
   - [Why one LOD folder, not one per plugin](#one-lod-folder-not-one-per-plugin)
@@ -542,6 +543,48 @@ trees), on at new game and off once that parent is enabled. xEdit's Skyrim pass
 Disabled or Deleted, and a non-VWD reference that has any enable parent. By
 those two tests it would also skip 521 references kept here, all on at new
 game, and list 14 VWD trees left out here.
+
+### <a id="blended-shapes-get-no-lod"></a>Blended shapes get no generated LOD
+
+**Code:** `asset_convert/lod/lod_far_gen.py` (`is_blend_only`,
+`_collect_decimatable`, `_far_nif_worker`)
+
+**The rule.** A generated `_far.nif` leaves out every shape whose
+`NiAlphaProperty` blends (flags bit 0) without alpha testing (bit 9). A model
+with no shape left gets no `_far.nif`. The worker then deletes any generated
+`_far` and tiers an earlier bake left, so `_resolve_base_entry` finds no LOD
+mesh and the base gets no LODGen row. Shapes that alpha-test, with or without
+blending, are kept. Hand-made `_far`/`_lod` meshes are never touched.
+
+**Why.** Object LOD only draws opaque or alpha-tested geometry, so a blended
+shape bakes as a solid slab. Neither source game has a record flag that keeps
+an object out of distant view. Oblivion's REFR flags (xEdit
+`wbDefinitionsTES4.pas`) are Turn Off Fire, Cast Shadows, Persistent,
+Initially Disabled and Visible When Distant, and Fallout 3's STAT flag is the
+positive Visible When Distant too. Converted statics get Has Distant LOD from
+their size (`LOD_SIZE_THRESHOLD`, since Oblivion's own LOD is too sparse). The
+authored "do not draw this as solid" is the mesh's own transparency setting:
+
+| Model | Authored | Was in LOD |
+|---|---|---|
+| Knights.esp `NDCloudLayer` (the ND10 sky-battle cloud deck, z 50,064, disabled when Umaril dies) | 4 shapes, `NiAlphaProperty` 0x10ED (blend, no test), scrolling-texture controller, no collision | opaque purple disk over the Great Forest on the world map |
+| Fallout3.esm `FXGlowSimpleFillSkyline` (Megaton) | 0x100D (additive blend, no test), `BSShaderNoLightingProperty` | glow dome over Megaton |
+
+**Census (2026-12-13)**, models whose `_far` the LOD step generates, read from
+the converted full model:
+
+| World | Models | All shapes blend-only | Some shapes blend-only |
+|---|---|---|---|
+| TES4Tamriel | 1,567 | 55 (233 refs) | 33 |
+| Wasteland | 834 | 17 (75 refs) | 135 |
+
+In Wasteland the blend-only models are all effects: smoke wisps, light beams,
+glows, mist, `FakeFog01`, electric arcs. In TES4Tamriel they are the cloud deck,
+ground mist, Pale Pass ice layers (44 refs), snow overlays on cave entrances,
+35 Unique Landscapes `ufdfinvisiblecollisiontree`, about 40 blended moss/rock
+"Streifen" strips, a waterfall and the grummite totem pole. Partly blended
+models (farmhouse windows, Bravil lamp-post glows, the water sheet of FO3's
+`PoolWasteland*`) keep their solid parts and lose only the blended shapes.
 
 
 ## <a id="prescreening-the-lodgen-input"></a>Prescreening the LODGen input
