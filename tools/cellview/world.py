@@ -32,22 +32,18 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from core.python_cmd import python_cmd
 from core.navmesh_options import set_edge_pins_only, set_keep_flood
 from core.subprocess_flags import POPEN_FLAGS
-from output_layout import DEFAULT_OUTPUT
 from tes5_import.base.navmesh_pins import PARTS, build_pins, hand_edits_for, load
 from tes5_import.base.text_reader import get_formid
 from tes5_import.navmesh import pool
 from tes5_import.navmesh.cache_audit import VERIFY_ENV_VAR
 from tes5_import.navmesh.edge_links import NavMeshView, extract_nvnm
 from tes5_import.navmesh.phase import build_navmeshes
-from tes5_import.overrides.nested import open_masters
 from tools.cellview import plugins
 from tools.navmesh.job_trace import load_records
 
 #: The FormID index offset the build runs at; it numbers records, it never moves geometry.
 OFFSET = 1
 
-#: Folder holding the converted masters a child plugin's build reads.
-OUTPUT_ROOT = str(DEFAULT_OUTPUT)
 
 #: (saved-build key, interior or '') -> that saved build's (path, data start, cell index), this session.
 _BUILT = {}
@@ -123,8 +119,8 @@ def _records(plugin, flood):
     set_edge_pins_only(True)
     set_keep_flood(flood)
     os.environ[VERIFY_ENV_VAR] = '0'
-    by_type, _masters = load_records(export, OFFSET)
-    return export, by_type, open_masters(export, [], OUTPUT_ROOT)[2]
+    by_type, _masters, ctx = load_records(export, OFFSET)
+    return export, by_type, ctx
 
 
 def _build(plugin, state, cell):

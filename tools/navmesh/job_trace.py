@@ -42,7 +42,9 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 from core.navmesh_options import set_navmesh_plugin
-from output_layout import asset_cache_chain
+from output_layout import DEFAULT_OUTPUT, asset_cache_chain, assets_for
+from tes5_import.overrides.nested import open_masters
+from tes5_import.record_types.items import load_furniture_models
 from tes5_import.base.mesh_bounds import load_mesh_bounds
 from tes5_import.base.obstacles import index_obstacles
 from tes5_import.navmesh import cache_audit, pool as navm_pool
@@ -82,14 +84,16 @@ def run_on_pool(sel, workers, no_cache):
 
 
 def load_records(export_dir, offset):
-    """(by_type, master_export) for a plugin, read as the import reads them before its navmesh phase.
+    """(by_type, master_export, override context) for a plugin, read as the import reads them before its
+    navmesh phase.
 
     Every step the import performs between parsing and gathering is repeated
     here -- namespace, index offset, the runtime-only exclusion, the deleted
-    records, and the leveled placements that become ACHR.  Skip one and the
-    geometry rebuilt here silently differs from the import's.
+    records, the leveled placements that become ACHR, and the furniture
+    origin shifts.  Skip one and the geometry rebuilt here silently differs.
 
     See: docs/commentary/tes5_import_navmesh.md#leveled-placements-never-carve
+    See: docs/commentary/tes5_import_navmesh.md#tools-load-the-furniture-shift
     """
     from asset_convert.game_paths import namespace_for, set_namespace
     from tes5_import.base.text_reader import (parse_export_directory,
@@ -118,14 +122,16 @@ def load_records(export_dir, offset):
     load_mesh_bounds(asset_cache_chain(export_dir, 'mesh_bounds_cache.json'), quiet=True)
     register_tes3_locks(by_type, export_dir, master_export)
     index_obstacles(by_type, master_export)
-    return by_type, master_export
+    ctx = open_masters(export_dir, [], str(DEFAULT_OUTPUT))[2]
+    load_furniture_models(str(assets_for(export_dir) / 'meshes'), by_type, ctx, record_dir=export_dir)
+    return by_type, master_export, ctx
 
 
 def load_export(export_dir, offset):
     """(text_reader, by_type, door_fids, base_model_by_fid, jobs) for a plugin: load_records, then the
     import's gather."""
     from tes5_import.base import text_reader as im
-    by_type, master_export = load_records(export_dir, offset)
+    by_type, master_export, _ctx = load_records(export_dir, offset)
     door_fids = navm_pool.build_door_fid_set(by_type, master_export)
     base_model_by_fid = navm_pool.build_base_model_index(by_type,
                                                          master_export)

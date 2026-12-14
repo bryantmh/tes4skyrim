@@ -195,6 +195,20 @@ def pack_fuz(lip_bytes: bytes, audio_bytes: bytes) -> bytes:
             + lip_bytes + audio_bytes)
 
 
+#: LipGenerator's analysis rate. See: docs/commentary/asset_convert_audio.md#lipgenerator-job-loop
+LIP_RATE = 16000
+
+
+def _decode_wavs(ffmpeg: str, src_path, wav_path: Path, lip_wav: 'Path | None') -> bool:
+    """One ffmpeg run: mono 16-bit `wav_path` at 44.1 kHz, plus `lip_wav` at LIP_RATE when given; True when made."""
+    src_arg, src_bytes = source_files.ffmpeg_input(src_path)
+    cmd = [ffmpeg, '-y', '-i', src_arg, '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', str(wav_path)]
+    if lip_wav:
+        cmd += ['-ac', '1', '-ar', str(LIP_RATE), '-c:a', 'pcm_s16le', str(lip_wav)]
+    r = subprocess.run(cmd, input=src_bytes, capture_output=True, timeout=60, **POPEN_FLAGS)
+    return r.returncode == 0 and wav_path.is_file() and (lip_wav is None or lip_wav.is_file())
+
+
 def convert_file_to_xwm(src_path, dst_path, ffmpeg: str,
                          xwmaencode: 'str | None' = None,
                          lipgen: 'LipWorker | None' = None,
@@ -212,29 +226,14 @@ def convert_file_to_xwm(src_path, dst_path, ffmpeg: str,
         # xWMAEncode not available — cannot produce proper xWMA
         return False
 
-    # Private temp dir per job: LipGenerator writes tmp16khz.wav into its CWD.
     tmp_dir = Path(tempfile.mkdtemp(prefix='voice_'))
     wav_path = tmp_dir / 'voice.wav'
     xwm_path = tmp_dir / 'voice.xwm'
+    lip_wav = tmp_dir / 'lip.wav' if dst_path.suffix.lower() == '.fuz' and lipgen and lip_text else None
     try:
-        src_arg, src_bytes = source_files.ffmpeg_input(src_path)
-        cmd_wav = [
-            ffmpeg,
-            '-y',
-            '-i', src_arg,
-            '-ac', '1',             # mono
-            '-ar', '44100',         # 44.1 kHz
-            '-c:a', 'pcm_s16le',   # 16-bit PCM
-            str(wav_path),
-        ]
-        r1 = subprocess.run(cmd_wav, input=src_bytes, capture_output=True, timeout=60,
-                            **POPEN_FLAGS)
-        if r1.returncode != 0 or not wav_path.is_file():
+        if not _decode_wavs(ffmpeg, src_path, wav_path, lip_wav):
             return False
-
-        lip_bytes = None
-        if dst_path.suffix.lower() == '.fuz' and lipgen and lip_text:
-            lip_bytes = lipgen.lip(wav_path, lip_text)
+        lip_bytes = lipgen.lip(lip_wav, lip_text) if lip_wav else None
 
         # Stage 3: xWMAEncode → XWM
         # xWMAEncode parses its own argv and treats a leading '/' as a switch

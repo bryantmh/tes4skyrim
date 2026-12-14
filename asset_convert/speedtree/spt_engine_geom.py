@@ -37,10 +37,10 @@ buffer's tail uninitialised (NaN) -- so the reader re-indexes to the used set.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import struct
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -105,13 +105,13 @@ _REPAIR_MIN_AGREE = 0.60
 _REPAIR_MIN_COVERAGE = 0.50
 
 
-class EngineUnavailable(RuntimeError):
-    """The engine path cannot run -- caller should fall back to build_tree."""
-
-
 # ---------------------------------------------------------------------------
 # locating the configured Oblivion.exe
 # ---------------------------------------------------------------------------
+
+class EngineUnavailable(RuntimeError):
+    """The engine path cannot run -- caller should fall back to build_tree."""
+
 
 def find_oblivion_exe(tes4_data: str | os.PathLike | None = None) -> str:
     """Absolute path to the Oblivion.exe the APPLICATION is configured with.
@@ -682,6 +682,14 @@ def _dump_dir(spt_path: Path) -> Path:
     return Path(root, _DUMP_CACHE_DIR, *parts[:-1]) if root else spt_path.parent / _DUMP_CACHE_DIR
 
 
+def dump_name(spt_path: Path, seed: int) -> str:
+    """The dump's file name: stem, seed and a digest of the .spt bytes, so a changed source never reuses a dump.
+
+    See: docs/commentary/asset_convert_speedtree.md#dump-cache-keyed-by-bytes
+    """
+    return f'{spt_path.stem}_{seed}_{hashlib.sha1(source_files.read_bytes(spt_path)).hexdigest()[:12]}.bin'
+
+
 def build_tree_engine(tree, spt_path: Path, seed: int | None = None,
                       exe: str = '', cache_dir: Path | None = None,
                       with_leaves: bool = True) -> TreeGeometry:
@@ -705,7 +713,7 @@ def build_tree_engine(tree, spt_path: Path, seed: int | None = None,
                                 '(set tes4DataPath in conversion_config.json)')
     sd = 1 if seed is None else int(seed)
     cache_dir = Path(cache_dir) if cache_dir else _dump_dir(spt_path)
-    dump = cache_dir / f'{spt_path.stem}_{sd}.bin'
+    dump = cache_dir / dump_name(spt_path, sd)
     if not dump.is_file():
         run_dump(spt_path, dump, seed=sd, exe=exe)
 

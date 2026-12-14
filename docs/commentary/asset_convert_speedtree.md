@@ -228,6 +228,23 @@ the cached file. The old build repeated itself run to run; the rebuilt one
 does not. The 143 dumps with a non-zero seed are byte-identical across both
 builds.
 
+<a id="seed-0-uses-the-spt-seed"></a>**A record seed of 0 converts with the
+`.spt`'s own seed** (`load_tree_manifest` gives None; the harness gets the
+sentinel 1). Oblivion rolls a new seed each session for such a tree, so any one
+seed is faithful, and the authored one is the only reproducible choice. Fresh
+seed-0 dumps measured 2026-12-13 for `shrubvinemaplesu`: 259,360, 264,348 and
+259,868 bytes; seed 1 repeats byte for byte and equals the `.spt`'s seed
+183276. Two Oblivion records have no seed, `TestToddTree02`
+(`TreeSugarMapleForestSU`, 2,972 refs) and `TestToddTree03`
+(`ShrubVineMapleSU`, 1,220 refs). Speedtree collision enters the navmesh keys,
+so random seed-0 geometry gave every downloader cache misses around them.
+
+<a id="dump-cache-keyed-by-bytes"></a>**A dump is named
+`<stem>_<seed>_<sha1 of the .spt bytes>.bin`.** Named by stem and seed only, a
+dump made from a loose override (a Vortex mod deploys
+`Trees\ShrubVineMapleSU.SPT`, same size, different bytes) was reused for the
+archived `.spt`, so an archives-only conversion still built the mod's tree.
+
 ### 3.4 Scale — `WORLD_SCALE = 10.0` CONFIRMED
 
 ck-cmd (`references/ck-cmd-master/src/spt/sptconvert.cpp:2446`):

@@ -2561,6 +2561,20 @@ vanilla user hit them only while the old vanilla build happened to survive under
 The manifest's collision hash is the vanilla collision cache's, so `install` matches a vanilla user's.
 A user with loose overrides rebuilds only the cells that place them.
 
+Speedtrees read loose files too (a Vortex mod deploys two `Trees\*.SPT` and 47 tree textures), so when
+any `trees\` or `textures\trees\` file is loose, `prepare` also converts every speedtree from the
+archives into the overlay ([dump cache](asset_convert_speedtree.md#dump-cache-keyed-by-bytes)).
+
+<a id="published-cache-not-reproducible"></a>**What the 0.696 cache could not be matched in**
+(measured 2026-12-14, vanilla build vs the published zip): Oblivion 28,081 same / 638 differ, Nehrim
+2,589 / 1,214, Morrowind_ob 5,742 / 500. Nehrim: 1,069 of its differing cells place one of 24 TREE
+records with no seed, whose published geometry came from a random engine roll
+([seed 0](asset_convert_speedtree.md#seed-0-uses-the-spt-seed)). Oblivion: the 0.696 code itself, on
+the 0.696 extract (archived bytes for all 3,023 replaced meshes) with 0.696-converted collision and
+bounds and furniture shifts loaded, rebuilds 6 differing interior cells exactly as the vanilla build
+does and not as published. Those published builds predate their inputs: the old adoption re-keyed
+every cell after proving a sample, inputs changed or not ([adoption](#adoption-samples-only-stale-entries)).
+
 ### <a id="publishable-plugins"></a>`PUBLISHABLE_PLUGINS` — why a whitelist
 
 The only plugins we publish a shared cache for. Everything else under `export/`
@@ -4615,6 +4629,20 @@ The input is valid every time; only the buffered ring is (measured on 0100604B: 
 **A REFR placing a leveled creature is gone before the navmesh gathers** (`pool.drop_leveled_placements`). `leveled_actors.build_leveled_actor_shells` rewrites every such REFR into an ACHR aimed at a shell NPC_, and it runs in the pre-scan phase -- BEFORE phase 4a. A navmesh built from the raw REFR list therefore carves placements the import never carves.
 
 This is what made the pre-push gate refuse a cache the import had just written: `job_trace.load_export` parsed the export and gathered jobs directly, so Morroblivion cell 024C16D6 came to 48 refs in the checker against the import's 42 (**501 verts stored, 514 rebuilt**). The checker must run the same preparation as the import, so the filter lives here and BOTH paths call it; only the import also mints the shells. Every other step the import performs between parse and gather -- `exclude=RUNTIME_ONLY_TYPES`, `drop_author_deleted_records`, `set_namespace`, `set_formid_index_offset` -- is on the checker's path for the same reason.
+
+### <a id="tools-load-the-furniture-shift"></a>The tools load the furniture origin shifts too
+
+**Code:** `tools/navmesh/job_trace.load_records`, `record_types/items.load_furniture_models`,
+`record_types/world.shifted_position`.
+
+A re-origined furniture reference is placed lower by its model's origin shift (`shifted_position`),
+which the import fills in its pre-scan (`load_furniture_models`). The shift is not in a cell's key.
+`load_records` skipped it, so every tool built on it (`vanilla_cache.py`, cellview's builds,
+`job_trace.py`) placed furniture at its raw height. Oblivion's `010136FA` (Shivering Isles chairs)
+built 1,775 vertices that way against the import's 1,773 under the same key, so adoption's proof
+failed in `vanilla_cache.py` and its first run wrote wrong builds under correct keys (found
+2026-12-13). `load_records` now opens the master context and loads the shifts as the import does,
+and returns that context; `vanilla_cache.py` loads them from the archives.
 
 ## <a id="scripted-blockers-are-obstacles"></a>A base its script removes is an obstacle, not a wall
 

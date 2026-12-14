@@ -83,7 +83,10 @@ def leaf_tex_dir() -> str:
 
 
 def load_tree_manifest(export_dir: Path) -> dict:
-    """{spt_stem_lower: [(editorid, icon, seed), ...]} from TREE.txt."""
+    """{spt_stem_lower: [(editorid, icon, seed), ...]} from TREE.txt; seed None (the .spt's own) when the record has 0.
+
+    See: docs/commentary/asset_convert_speedtree.md#seed-0-uses-the-spt-seed
+    """
     out: dict = {}
     tf = Path(export_dir) / 'TREE.txt'
     if not tf.exists():
@@ -99,7 +102,7 @@ def load_tree_manifest(export_dir: Path) -> dict:
             if stem:
                 out.setdefault(stem, []).append(
                     (cur.get('EditorID', ''), cur.get('ICON', ''),
-                     int(cur.get('Seed[0]', '0') or 0)))
+                     int(cur.get('Seed[0]', '0') or 0) or None))
         elif '=' in line:
             k, v = line.split('=', 1)
             cur[k] = v
