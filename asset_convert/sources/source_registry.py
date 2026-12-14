@@ -186,7 +186,7 @@ def save(export_dir, data) -> None:
 
 def directories(export_dir) -> list:
     """Registered Data directories as [{'path', 'label'}], in added order."""
-    data = load(export_dir)
+    data = _load_raw(export_dir)
     out = []
     seen = set()
     for row in data.get('directories') or []:

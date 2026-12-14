@@ -67,7 +67,7 @@ STAGES = [
         ('mwtest', os.path.join(MW, 'quests', 'morrowind_daedric'), ['--load', 'mwtest_tt_ebonymail_done'],
          FAST, 14400),
     ]),
-    ('arktwend', ['Arktwend', 'TESGameSelect'], [
+    ('arktwend', ['Arktwend_English.esm', 'TESGameSelect'], [
         ('mwtest', os.path.join(MW, 'quests', 'arktwend_main'), ['--new-game', '5'], FAST, 21600),
         ('mwtest', os.path.join(MW, 'quests', 'arktwend_side'), ['--load', 'mwtest_storm_markus_reward'],
          FAST, 3600),

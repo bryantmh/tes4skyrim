@@ -14,6 +14,7 @@ See: docs/audits/quest_test_coverage.md#method
 import argparse
 import os
 import re
+import sys
 
 from core.plugin_masters import master_dirs
 from output_layout import record_dirs_for_assets
@@ -199,8 +200,6 @@ DONE = (('Oblivion', 'Main quest'), ('Morrowind', 'Main quest'), ('Morrowind', '
         ('Fallout 3', 'Main quest'))
 #: The README comments that bracket the generated block.
 README_MARKS = ('<!-- quest-coverage:start -->', '<!-- quest-coverage:end -->')
-#: Width of a progress bar in characters.
-BAR = 20
 
 
 def game_lines(ids: set, scope: str, lines: tuple) -> list:
@@ -214,31 +213,29 @@ def game_lines(ids: set, scope: str, lines: tuple) -> list:
     return groups + [('Misc', inside)]
 
 
-def bar(hit: int, total: int) -> str:
-    """`████░░░░` progress bar for hit / total."""
-    full = round(BAR * hit / total) if total else 0
-    return '`' + '█' * full + '░' * (BAR - full) + '`'
+def share(hit: int, total: int) -> str:
+    """`hit / total (n%)`."""
+    return f'{hit:,} / {total:,} ({100 * hit / total:.0f}%)'
 
 
-def questline_row(game: str, name: str, got: set, hit: set) -> tuple:
-    """(quests tested, README line `- [✅ ]<questline>: tested / total`)."""
-    mark = '✅ ' if (game, name) in DONE else ''
-    return len(got & hit), f'- {mark}{name}: {len(got & hit)} / {len(got)}'
+def questlines_cell(game: str, groups: list, hit: set) -> str:
+    """The questlines with a tested quest, `name tested/total`; complete ones first, marked ✅."""
+    done = [f'✅ {n} {len(g & hit)}/{len(g)}' for n, g in groups if (game, n) in DONE]
+    part = [f'{n} {len(g & hit)}/{len(g)}' for n, g in groups if g & hit and (game, n) not in DONE]
+    return ', '.join(done + part) or '-'
 
 
 def readme_block(plugins: dict) -> str:
-    """The README's per-game bars and confidence, with each questline's tested / total quests."""
-    out, all_hit, all_total = [], 0, 0
+    """The README's table: per game, quests tested, confidence, and each questline with a tested quest."""
+    out = ['| Game | Quests tested | Confidence | Questlines tested |', '|---|---:|---|---|']
+    all_hit, all_total = 0, 0
     for game, plugin, scope, lines, confidence in GAMES:
         own, hit = plugins.get(plugin, (set(), set()))
-        rows = [questline_row(game, n, g, hit) for n, g in game_lines(own, scope, lines) if g]
-        total, tested = len({i for i in own if re.match(scope, i)}), sum(n for n, _ in rows)
+        groups = [(n, g) for n, g in game_lines(own, scope, lines) if g]
+        total, tested = sum(len(g) for _, g in groups), sum(len(g & hit) for _, g in groups)
         all_hit, all_total = all_hit + tested, all_total + total
-        out.append(f'**{game}** {bar(tested, total)} {tested} / {total:,} ({100 * tested / total:.0f}%), '
-                   f'confidence: **{confidence}**')
-        out += [line for _, line in rows] + ['']
-    out.append(f'**All games** {bar(all_hit, all_total)} {all_hit:,} / {all_total:,} '
-               f'({100 * all_hit / all_total:.0f}%)')
+        out.append(f'| {game} | {share(tested, total)} | {confidence} | {questlines_cell(game, groups, hit)} |')
+    out.append(f'| **All games** | **{share(all_hit, all_total)}** | | |')
     return '\n'.join(out)
 
 
@@ -309,6 +306,7 @@ def main() -> None:
     ap.add_argument('--logs', default=os.path.join('temp', 'full_run'),
                     help='full_run output whose runtime logs add the journals a run advanced')
     args = ap.parse_args()
+    sys.stdout.reconfigure(encoding='utf-8')
     plugins, folders = coverage(args.export, merge_reached(args.logs))
     if args.followers:
         for name, jid, who in untested_followers(args.export, plugins):

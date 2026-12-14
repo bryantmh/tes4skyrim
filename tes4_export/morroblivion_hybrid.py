@@ -148,6 +148,7 @@ class HybridModels:
         self.roots = owner_roots(export_root, exports)
         self.named, self.split_items, self.creature_dirs, self.shifts = set(), [], {}, None
         self._furniture, self._halves, self._vanilla, self._split_dir = {}, {}, None, None
+        self._ships_vanilla = {}
 
     def mesh_roots(self) -> list:
         """The Morroblivion trees replacement meshes are read from."""
@@ -188,10 +189,13 @@ class HybridModels:
 
     def ships_vanilla(self, stored: str) -> bool:
         """Whether the plugin's own file at archive path `stored` is vanilla's, byte for byte."""
-        own = find_under([self.dest], stored)
-        vanilla = find_archived_file(self.export_root, stored) if own else None
-        return bool(vanilla) and source_files.signature(own)[0] == source_files.signature(vanilla)[0] \
-            and source_files.read_bytes(own) == source_files.read_bytes(vanilla)
+        if stored not in self._ships_vanilla:
+            own = find_under([self.dest], stored)
+            vanilla = find_archived_file(self.export_root, stored) if own else None
+            self._ships_vanilla[stored] = bool(vanilla) and \
+                source_files.signature(own)[0] == source_files.signature(vanilla)[0] and \
+                source_files.read_bytes(own) == source_files.read_bytes(vanilla)
+        return self._ships_vanilla[stored]
 
     def _furniture_model(self, rel: str) -> str:
         """The record-paired replacement of `rel` when it carries furniture markers, else ''."""
