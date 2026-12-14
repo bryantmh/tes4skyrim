@@ -31,9 +31,9 @@ import shutil
 import time
 from pathlib import Path
 
-from asset_convert.sources.bsa_extract_morrowind import (is_morrowind_bsa,
-                                                         read_index,
-                                                         iter_bsa)
+from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_index
+from asset_convert.sources import asset_refs, loose_assets, source_files
+from asset_convert.sources.source_view import GENERATED, add_aliases, archive_members
 from asset_convert.sources.source_registry import (add_directory, asset_root,
                                                    directory_for)
 from core.plugin_masters import masters_from_export_header
@@ -409,8 +409,9 @@ def _split_pairs(esms, index, export_dir: str, morroblivion, gaps,
     See: docs/commentary/tes4_export_morrowind.md#split-pairs
     """
     found = find_pairs(esms, index, export_dir, morroblivion, gaps)
-    pairs = split_pairs(found, asset_root(export_dir, PATCH_NAME) / 'meshes',
+    pairs = split_pairs(found, asset_root(export_dir, PATCH_NAME) / GENERATED / 'meshes',
                         progress)
+    source_files.forget()
     progress(f'  Split {len(pairs)} of {len(found)} merged left/right pairs')
     return pairs
 
@@ -442,46 +443,39 @@ def stage_pair_scripts(export_dir: str, out_root) -> int:
 
 
 def _stage_bark_voices(data_dir: str, export_dir: str, progress) -> int:
-    """Copy the recordings the patch's barks name; how many files were staged.
+    """Point at the recordings the patch's barks name, from the voice layout; how many.
 
     A bark record without its audio is a silent line with a moving mouth, so
     this runs off the INFO dump `_write_records` just produced.
     See: docs/commentary/tes4_export_morrowind.md#the-patch-owns-vanilla-barks
     """
-    from pathlib import Path
-
-    from asset_convert.audio.morrowind_voice import stage_bark_voices
+    from asset_convert.audio.morrowind_voice import bark_aliases
     from asset_convert.sources.bsa_extract_morrowind_sounds import (
         collect_bark_voices)
-    staged = stage_bark_voices(
-        collect_bark_voices(export_dir, PATCH_NAME),
-        Path(data_dir) / 'Sound', asset_root(export_dir, PATCH_NAME),
-        PATCH_NAME)
-    progress(f'  Staged {staged} bark recording(s)')
-    return staged
+    rows = bark_aliases(collect_bark_voices(export_dir, PATCH_NAME), Path(data_dir) / 'Sound', PATCH_NAME)
+    _point(export_dir, {path: (str(src), '') for path, src in rows.items()})
+    progress(f'  Pointed at {len(rows)} bark recording(s)')
+    return len(rows)
 
 def _copy_gap_sounds(records, data_dir: str, export_dir: str,
                      progress) -> int:
-    """Copy the loose sounds the gap SOUNs name; how many files were new.
+    """Point at the loose sounds the gap SOUNs name; how many.
 
     Sounds are the one asset class the BSA does not hold, so `_extract_assets`
     cannot reach them. The gap records already ARE "what Morroblivion lacks",
     so their filenames need no further subtraction.
     See: docs/commentary/tes4_export_morrowind.md#which-sounds-a-plugin-ships
     """
-    from asset_convert.sources.bsa_extract_morrowind import copy_loose_sounds
-    from asset_convert.sources.morrowind_sound_scope import normalize
+    index = loose_assets.loose_index(data_dir)
     owned = set()
     for rec in records:
-        if rec.type != 'SOUN':
-            continue
-        sub = get_subrecord(rec, 'FNAM')
+        sub = get_subrecord(rec, 'FNAM') if rec.type == 'SOUN' else None
         if sub is not None and get_string(sub).strip():
-            owned.add(normalize(get_string(sub).strip()))
-    copied = copy_loose_sounds(data_dir, asset_root(export_dir, PATCH_NAME),
-                               owned)
-    progress(f'  Copied {copied} of {len(owned)} gap sound file(s)')
-    return copied
+            owned.add('sound\\' + asset_refs.normalize(get_string(sub)))
+    found = sorted(owned & set(index))
+    _point(export_dir, {asset_refs.spell(os.path.relpath(index[k], data_dir)): (str(index[k]), '') for k in found})
+    progress(f'  Pointed at {len(found)} of {len(owned)} gap sound file(s)')
+    return len(found)
 
 
 def _patch_ownership(export_dir: str) -> MorroblivionModels:
@@ -681,42 +675,33 @@ def orphan_meshes(sources, data_dir: str) -> set:
 
 def _extract_assets(records, sources, data_dir: str, export_dir: str,
                     progress) -> int:
-    """How many files extracting the patch's assets wrote.
+    """Point at the patch's assets inside the vanilla archives; how many.
 
     The meshes the gap records name, the ownerless vanilla meshes, and EVERY
     texture: third-party content names vanilla textures from meshes and records
-    that are not gap records. All in ONE pass per archive: `iter_bsa` holds the
-    whole BSA (Morrowind.bsa is ~800 MB) in memory, so walking it twice ran out
-    of it.
+    that are not gap records. Each archive's name table is listed, never its
+    payloads; the first archive holding a path wins.
     See: docs/commentary/tes4_export_morrowind.md#morroblivion-gap-patch
     """
-    asset_dir = asset_root(export_dir, PATCH_NAME)
     wanted = gap_assets(records) | orphan_meshes(sources, data_dir)
-    progress(f'  {len(wanted)} meshes wanted; extracting those and all textures')
-    written = 0
+    progress(f'  {len(wanted)} meshes wanted; pointing at those and all textures')
+    rows = {}
     for name in PATCH_ARCHIVES:
         path = os.path.join(data_dir, name)
         if os.path.isfile(path) and is_morrowind_bsa(path):
-            written += _extract_one(path, wanted, asset_dir)
-    progress(f'  Extracted {written} files')
-    return written
+            names = {}
+            for key in archive_members(path, names):
+                if key in wanted or key.startswith('textures' + chr(92)):
+                    rows.setdefault(key, (names.get(key, key), (path, key)))
+    _point(export_dir, dict(rows.values()))
+    progress(f'  Pointed at {len(rows)} archived files')
+    return len(rows)
 
 
-def _extract_one(bsa_path: str, wanted: set, asset_dir) -> int:
-    """Write every entry of one BSA `wanted` names OR that is a texture."""
-    prefix = 'textures' + chr(92)
-    written = 0
-    for name, data in iter_bsa(bsa_path):
-        key = name.replace('/', chr(92)).strip().lower()
-        if key not in wanted and not key.startswith(prefix):
-            continue
-        dest = asset_dir / key
-        if dest.exists():
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data)
-        written += 1
-    return written
+def _point(export_dir: str, rows: dict) -> None:
+    """Add `rows` ({asset path: (file, archive entry or '')}) to the patch's pointers."""
+    add_aliases(record_dir(export_dir, PATCH_NAME), rows)
+    source_files.forget()
 
 
 def _missing_message(data_dir: str, missing: list) -> str:

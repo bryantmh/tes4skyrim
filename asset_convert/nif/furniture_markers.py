@@ -68,6 +68,8 @@ are unchanged; the REFR now sits at the floor like vanilla.
 
 import math
 
+from asset_convert.sources import source_files
+
 REF_HEADING = {
     1: -math.pi / 2, 2: math.pi / 2, 3: -math.pi / 2, 4: 0.0,  # bed (sleep)
     11: -math.pi / 2, 12: math.pi / 2, 13: 0.0, 14: math.pi,   # chair (sit)
@@ -324,7 +326,7 @@ def furniture_model_info(nif_path, travels=None):
     from pyffi.formats.nif import NifFormat
 
     data = NifFormat.Data()
-    with open(nif_path, 'rb') as fh:
+    with source_files.open_binary(nif_path) as fh:
         data.inspect(fh)
         data.read(fh)
 
@@ -341,7 +343,7 @@ def furniture_model_info(nif_path, travels=None):
 def _has_marker_header(path):
     """True if the NIF's header block-type table names BSFurnitureMarker."""
     try:
-        with open(path, 'rb') as fh:
+        with source_files.open_binary(path) as fh:
             return b'BSFurnitureMarker' in fh.read(8192)
     except OSError:
         return False
@@ -359,20 +361,16 @@ def scan_marker_nifs(meshes_dir):
     import os
     from concurrent.futures import ThreadPoolExecutor
 
-    paths = []
-    for root, _dirs, files in os.walk(meshes_dir):
-        for fname in files:
-            if fname.lower().endswith('.nif'):
-                paths.append(os.path.join(root, fname))
+    rels = [rel.replace('\\', '/') for rel in source_files.files_under(meshes_dir, '.nif')]
+    paths = [os.path.join(meshes_dir, rel) for rel in rels]
 
     found = set()
     if not paths:
         return found
     with ThreadPoolExecutor(max_workers=min(32, max(4, len(paths) // 64))) as ex:
-        for path, has_marker in zip(paths, ex.map(_has_marker_header, paths)):
+        for rel, has_marker in zip(rels, ex.map(_has_marker_header, paths)):
             if has_marker:
-                rel = os.path.relpath(path, meshes_dir)
-                found.add(rel.lower().replace('\\', '/'))
+                found.add(rel.lower())
     return found
 
 

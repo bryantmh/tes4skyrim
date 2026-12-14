@@ -191,11 +191,7 @@ component ImportDialog inherits Sheet {
     }
     if Ui.import-plugins.length > 0: PickList { rows: Ui.import-plugins; list-height: 180px; toggled(i, on) => { Ui.import-toggle-plugin(i, on); } }
     if Ui.import-warn != "": Text { text: Ui.import-warn; color: Theme.bad; font-size: 12.5px; wrap: word-wrap; }
-    if Ui.import-keep-text != "": HorizontalLayout {
-        spacing: 8px;
-        Tick { checked: Ui.import-keep; label: "Keep the archive"; toggled(on) => { Ui.import-keep = on; } }
-        Text { text: Ui.import-keep-text; font-size: 13px; color: Theme.fg; wrap: word-wrap; vertical-alignment: center; }
-    }
+    if Ui.import-note != "": Text { text: Ui.import-note; font-size: 13px; color: Theme.fg; wrap: word-wrap; }
     Footer {
         Btn { text: "Cancel"; clicked => { Ui.close-dialog(); } }
         Btn { text: "Add"; kind: "primary"; clicked => { Ui.import-go(); } }

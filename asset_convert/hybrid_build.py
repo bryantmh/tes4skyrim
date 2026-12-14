@@ -18,7 +18,7 @@ from pathlib import Path
 from asset_convert.character.first_person import first_person_path
 from asset_convert.character.hand_pairs import split_models
 from asset_convert.game_paths import ascii_dest, current_namespace, namespace_for, set_namespace
-from asset_convert.sources import output_files
+from asset_convert.sources import output_files, source_files
 from asset_convert.nif import nif_batch
 from asset_convert.sources.hybrid_assets import (MOD_NAME, NAMESPACE, SPLIT_OWNER, cache_dir, read_borrowed,
                                                  read_lods, read_splits)
@@ -74,9 +74,8 @@ def _kept_lods(rec_dir, plugin_dir: Path, cache: Path, plan: dict, parallax: boo
     rels = []
     for dest, (owner, src) in sorted(lods.items()):
         source, rel = asset_root(root, owner) / 'meshes' / src.replace(chr(92), '/'), dest.replace(chr(92), '/')
-        if source.is_file():
-            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, tree / rel)
+        if source_files.exists(source):
+            source_files.copy_to(source, tree / rel)
             rels.append(rel)
     dst = plugin_dir / 'meshes' / current_namespace()
     return _convert(tree, dst, rels, plan, parallax, None, {}) if rels else 0
@@ -127,10 +126,8 @@ def _textures(rec_dir, rows: dict, out: Path, stamps: dict, stats: dict) -> int:
         if not rel.startswith('textures/'):
             continue
         src = asset_root(root, owner) / rel
-        if src.is_file() and _stale(stamps, rel, src, {}):
-            target = ascii_dest(dst, rel[len('textures/'):])
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, target)
+        if source_files.exists(src) and _stale(stamps, rel, src, {}):
+            source_files.copy_to(src, ascii_dest(dst, rel[len('textures/'):]))
             stamps[rel] = _stamp(src, {}, rel)
             copied += 1
     if copied:
@@ -153,13 +150,13 @@ def _drop_copies(rows: dict, plugin_dir: Path, rec_dir) -> int:
 
 def _stamp(src: Path, plan: dict, rel: str) -> list:
     """What converting `src` depends on: its size, time, wearable plan entry and the converter's version."""
-    st = src.stat()
-    return [st.st_size, st.st_mtime_ns, repr(plan.get(rel.lower().replace(chr(92), '/'))), current_version()]
+    size, mtime_ns, _where = source_files.signature(src)
+    return [size, mtime_ns, repr(plan.get(rel.lower().replace(chr(92), '/'))), current_version()]
 
 
 def _stale(stamps: dict, key: str, src: Path, plan: dict) -> bool:
     """Whether `key` was never converted from `src` as it is now, under this plan."""
-    return src.is_file() and stamps.get(key) != _stamp(src, plan, key.split('/', 1)[1])
+    return source_files.exists(src) and stamps.get(key) != _stamp(src, plan, key.split('/', 1)[1])
 
 
 def _read_stamps(cache: Path) -> dict:

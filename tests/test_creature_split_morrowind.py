@@ -174,6 +174,7 @@ def test_missing_idle_fails_before_creature_project_outputs(tmp_path):
 
 
 def test_scoped_creature_split_leaves_other_sources_untouched(tmp_path):
+    """A scoped split writes only the named creature, under the output root; an explicit repair redoes it whatever the dates."""
     meshes = tmp_path / 'meshes'
     records = []
     for name in ('wanted', 'other'):
@@ -181,12 +182,11 @@ def test_scoped_creature_split_leaves_other_sources_untouched(tmp_path):
         records.append({'MorrowindModel': f'{name}.nif',
                         'Model.MODL': f'{name}/skeleton.nif', 'NIFZ[0]': 'body.nif'})
     _write_crea(tmp_path, records)
-    assert split.split_creatures(tmp_path, meshes, workers=1, names=['wanted']) == 1
-    assert (meshes / 'wanted' / 'idle.kf').is_file()
-    assert not (meshes / 'other').exists()
-    # An older process may have written a skeleton after the fix was installed.
-    # An explicit repair must reconstruct its missing idle regardless of dates.
-    (meshes / 'wanted' / 'idle.kf').unlink()
-    assert split.split_creatures(tmp_path, meshes, workers=1, names=['wanted']) == 1
-    assert (meshes / 'wanted' / 'idle.kf').is_file()
-    assert not (meshes / 'other').exists()
+    out = tmp_path / '_generated' / 'meshes'
+    assert split.split_creatures(tmp_path, meshes, out, workers=1, names=['wanted']) == 1
+    assert (out / 'wanted' / 'idle.kf').is_file()
+    assert not (out / 'other').exists() and not (meshes / 'wanted').exists()
+    (out / 'wanted' / 'idle.kf').unlink()
+    assert split.split_creatures(tmp_path, meshes, out, workers=1, names=['wanted']) == 1
+    assert (out / 'wanted' / 'idle.kf').is_file()
+    assert not (out / 'other').exists()

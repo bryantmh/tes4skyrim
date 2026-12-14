@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from output_layout import paths
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 from output_layout import assets_for
+from asset_convert.sources import source_files
 from core.plugin_masters import masters_from_export_header
 
 
@@ -36,7 +37,7 @@ def build_tex_index(export_dir: Path, export_root: Path) -> dict:
     idx = tex_index(assets_for(export_dir) / 'textures' / 'trees')
     for m in masters_from_export_header(str(export_dir)):
         mtex = paths(m, export_root=export_root).assets / 'textures' / 'trees'
-        if mtex.is_dir():
+        if source_files.is_dir(mtex):
             for stem, sub in tex_index(mtex).items():
                 idx.setdefault(stem, sub)
     return idx
@@ -44,13 +45,13 @@ def build_tex_index(export_dir: Path, export_root: Path) -> dict:
 
 def audit(export_dir: Path, export_root: Path, show_ok=False):
     trees = assets_for(export_dir) / 'trees'
-    if not trees.is_dir():
+    if not source_files.is_dir(trees):
         return 0, 0, []
     idx = build_tex_index(export_dir, export_root)
     man = load_tree_manifest(export_dir)
     ok = bad = 0
     broken = []
-    for spt in sorted(trees.rglob('*.spt')):
+    for spt in (trees / rel for rel in source_files.relative_paths(trees, '.spt')):
         try:
             t = parse_spt(spt)
         except SptParseError as e:
@@ -86,7 +87,7 @@ def main():
 
     root = Path(args.export_root)
     dirs = ([root / f for f in args.files] if args.files
-            else sorted(d for d in root.iterdir() if (d / 'trees').is_dir()))
+            else sorted(d for d in root.iterdir() if source_files.is_dir(d / 'trees')))
 
     tot_ok = tot_bad = 0
     for d in dirs:

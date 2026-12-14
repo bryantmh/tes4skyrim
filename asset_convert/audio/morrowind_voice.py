@@ -1,11 +1,12 @@
 """
-Stage Morrowind's voiced barks where the TES4 voice pipeline expects them.
+Point at Morrowind's voiced barks from where the TES4 voice pipeline expects them.
 
 Morrowind names each bark's audio outright, while `organize_voice_files`
 matches `<prefix>_<infoFID>_<n>.<ext>` under
 `sound/Voice/<plugin>/<Race>/<Gender>/`. The two differ only in the FILENAME,
-so each referenced file is copied into that layout under the name its INFO
-gives it, and the ordinary pipeline does the rest -- lip track, xWMA, fuz.
+so each referenced file is pointed at from that layout under the name its INFO
+gives it (`source_view.add_aliases`), and the ordinary pipeline does the rest --
+lip track, xWMA, fuz.
 
 The bark's own authored race and sex pick the folder, so a line keeps the
 voice it was recorded for even when the file sits elsewhere in the tree.
@@ -14,10 +15,9 @@ See: docs/commentary/asset_convert_audio.md#morrowind-barks
 """
 
 import os
-import shutil
 from pathlib import Path
 
-#: Where the staged tree goes, relative to a source's asset root.
+#: Where the voice layout sits, relative to a source's asset root.
 _VOICE_ROOT = ('sound', 'Voice')
 
 #: The audio extensions a source line may carry.
@@ -60,47 +60,32 @@ def find_sound_dir(export_dir) -> 'Path | None':
     return None
 
 
-def stage_say_sounds(named_files, sound_dir, asset_dir) -> int:
-    """Copy each mouthless `Say` line's recording under `sound/`; how many were new.
+def say_aliases(named_files, sound_dir) -> dict:
+    """{asset path: recording} for each mouthless `Say` line: the name its SOUN states, with its source's extension.
 
-    The copy keeps the SOURCE's extension under the name the SOUN states, so
-    the sound stage transcodes an `.mp3` a script called `.wav`.
+    The sound stage then transcodes an `.mp3` a script called `.wav`.
     See: docs/commentary/morrowind_runtime.md#scripted-say
     """
-    staged = 0
+    rows = {}
     for named in named_files:
         source = source_file(sound_dir, named)
-        if source is None:
-            continue
-        rel = named.replace('/', chr(92)).lstrip(chr(92)).split(chr(92))
-        dest = Path(asset_dir).joinpath('sound', *rel).with_suffix(
-            source.suffix.lower())
-        if dest.exists():
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, dest)
-        staged += 1
-    return staged
+        if source is not None:
+            rel = os.path.splitext(named.replace('/', chr(92)).lstrip(chr(92)))[0]
+            rows['sound' + chr(92) + rel + source.suffix.lower()] = source
+    return rows
 
 
-def stage_bark_voices(barks, sound_dir, asset_dir, plugin: str) -> int:
-    """Copy each bark's audio into the TES4 voice layout; how many were staged.
+def bark_aliases(barks, sound_dir, plugin: str) -> dict:
+    """{asset path in the TES4 voice layout: recording} for each bark that has one.
 
     `barks` yields `(info_fid, race_edid, sex, named_file)`. The take number is
     always 1 -- a TES3 bark names ONE file, where Oblivion holds several takes
     per line -- and the prefix is supplied by the importer's voice map.
     """
-    root = Path(asset_dir).joinpath(*_VOICE_ROOT, plugin)
-    staged = 0
+    rows = {}
     for info_fid, race, sex, named in barks:
         source = source_file(sound_dir, named)
-        if source is None or not race:
-            continue
-        folder = root / race / _SEX_FOLDER.get(str(sex), 'M')
-        dest = folder / f'mw_{info_fid & 0xFFFFFF:08x}_1{source.suffix.lower()}'
-        if dest.exists():
-            continue
-        folder.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, dest)
-        staged += 1
-    return staged
+        if source is not None and race:
+            name = f'mw_{info_fid & 0xFFFFFF:08x}_1{source.suffix.lower()}'
+            rows[chr(92).join((*_VOICE_ROOT, plugin, race, _SEX_FOLDER.get(str(sex), 'M'), name))] = source
+    return rows

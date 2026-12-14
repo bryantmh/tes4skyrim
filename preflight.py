@@ -286,9 +286,7 @@ def _skse_headers() -> 'Missing | None':
 #  Phase requirements
 
 _REQUIREMENTS = {
-    'export': [],
-
-    'extract': [
+    'export': [
         lambda: _pip('lz4', 'lz4', 'Reading LZ4-compressed Skyrim SE BSAs when '
                                    'fetching vanilla assets'),
         # Only needed to re-import a mod archive; a Data-directory plugin
@@ -387,7 +385,6 @@ _REQUIREMENTS = {
 # Human-readable phase names, matching the GUI's step labels.
 PHASE_LABELS = {
     'export':       'Export',
-    'extract':      'Extract',
     'meshes':       'Meshes',
     'speedtrees':   'SpeedTrees',
     'creatures':    'Creatures',

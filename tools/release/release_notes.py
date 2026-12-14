@@ -36,7 +36,7 @@ _CAT_FILE: list = []
 STEP_ORDER = [label for _key, label in STEP_KEYS]
 
 #: What a packer change re-runs: any producing step ends in a pack, and every plugin with archives has this one.
-REPACK_STEPS = ["6. Import"]
+REPACK_STEPS = ["5. Import"]
 
 #: The standalone LOD mod's packager, added only when its one producing step fires.
 LOD_PACKAGING_STEP = "Pack LOD"
@@ -45,39 +45,39 @@ LOD_PRODUCING_STEP = "Create LOD"
 #: (repo-path regex, steps it stales); first match wins. See: docs/commentary/version_upgrade_planning.md#the-rules
 RULES: list[tuple[str, list[str]]] = [
     (r"\.md$",                    []),
-    (r"^tes4_export/",            ["1. Export", "6. Import"]),
-    (r"^tes5_import/",            ["6. Import"]),
-    (r"^script_convert/",         ["8. Scripts"]),
-    (r"^papyrus_compile\.py$",    ["8. Scripts"]),
-    (r"^navmesh_pins/",           ["6. Import"]),
+    (r"^tes4_export/",            ["1. Export", "5. Import"]),
+    (r"^tes5_import/",            ["5. Import"]),
+    (r"^script_convert/",         ["7. Scripts"]),
+    (r"^papyrus_compile\.py$",    ["7. Scripts"]),
+    (r"^navmesh_pins/",           ["5. Import"]),
 
-    (r"^asset_convert/(?:\w+/)*bsa_extract\.py",        ["2. Extract"]),
-    (r"^asset_convert/(?:\w+/)*(spt_\w+|flipbook)\.py", ["4. SpeedTrees"]),
+    (r"^asset_convert/(?:\w+/)*bsa_extract\.py",        ["1. Export"]),
+    (r"^asset_convert/(?:\w+/)*(spt_\w+|flipbook)\.py", ["3. SpeedTrees"]),
     (r"^asset_convert/(?:\w+/)*(creature_pipeline|hkx_\w+|animation_data|"
      r"extract_skeleton_bones|kf_decode|kf_writer)\.py",
-                                               ["5. Creatures"]),
-    (r"^asset_convert/generated/",             ["5. Creatures"]),
-    (r"^asset_convert/(?:\w+/)*(audio_converter)\.py",  ["7. Sounds"]),
+                                               ["4. Creatures"]),
+    (r"^asset_convert/generated/",             ["4. Creatures"]),
+    (r"^asset_convert/(?:\w+/)*(audio_converter)\.py",  ["6. Sounds"]),
     (r"^asset_convert/(?:\w+/)*(sibling_lod|lod_gen|lod_far_gen|terrain_lod|"
      r"terrain_lod_textures|landscape_normals)\.py",
                                                ["Create LOD"]),
-    (r"^asset_convert/(?:\w+/)*worldmap_clouds\.py",    ["6. Import", "Create LOD"]),
-    (r"^asset_convert/(?:\w+/)*(body_slots|mesh_cut)\.py", ["3. Meshes", "Body Slot Patch"]),
+    (r"^asset_convert/(?:\w+/)*worldmap_clouds\.py",    ["5. Import", "Create LOD"]),
+    (r"^asset_convert/(?:\w+/)*(body_slots|mesh_cut)\.py", ["2. Meshes", "Body Slot Patch"]),
     (r"^tools/creature/patch_body_slots\.py",           ["Body Slot Patch"]),
-    (r"^asset_convert/(?:\w+/)*skin_replacement\.py",   ["3. Meshes", "Body Slot Patch"]),
+    (r"^asset_convert/(?:\w+/)*skin_replacement\.py",   ["2. Meshes", "Body Slot Patch"]),
     (r"^asset_convert/(?:\w+/)*(bsa_pack|bsa_write)\.py", REPACK_STEPS),
-    (r"^asset_convert/(?:\w+/)*texture_prune\.py",      ["3. Meshes"]),
+    (r"^asset_convert/(?:\w+/)*texture_prune\.py",      ["2. Meshes"]),
     (r"^asset_convert/(?:\w+/)*skyrim_assets\.py",
-                                               ["3. Meshes", "5. Creatures",
+                                               ["2. Meshes", "4. Creatures",
                                                 "Body Slot Patch"]),
     (r"^asset_convert/ui/(?:ui_menus|ui_cursor|swf)\.py$", ["Convert Oblivion UI"]),
-    (r"^asset_convert/(?:\w+/)*",                       ["3. Meshes"]),
+    (r"^asset_convert/(?:\w+/)*",                       ["2. Meshes"]),
 
     (r"^native/.*\.txt$|^native/src/launcher/", []),
-    (r"^native/",                 ["3. Meshes", "5. Creatures", "Create LOD"]),
+    (r"^native/",                 ["2. Meshes", "4. Creatures", "Create LOD"]),
     (r"^convert\.py$",            ["CONVERT"]),
     (r"^output_layout\.py$",      []),
-    (r"^core/collision_options\.py$",  ["3. Meshes"]),
+    (r"^core/collision_options\.py$",  ["2. Meshes"]),
     (r"^core/(?:worker_budget|subprocess_flags|process_job|run_log|plugin_masters)\.py$", []),
     (r"^gui\.py$|^gui\.pyw$|^core/gui/|^core/", ["GUI"]),
 
@@ -108,14 +108,13 @@ RULES: list[tuple[str, list[str]]] = [
 #: The step each convert.py phase function produces. See: docs/commentary/version_upgrade_planning.md#convert-py
 PHASE_STEPS: dict[str, list[str]] = {
     "phase_export":             ["1. Export"],
-    "phase_extract":            ["2. Extract"],
-    "phase_assets":             ["3. Meshes"],
-    "phase_speedtrees":         ["4. SpeedTrees"],
-    "phase_creatures":          ["5. Creatures"],
-    "phase_import":             ["6. Import"],
-    "phase_sounds":             ["7. Sounds"],
-    "phase_scripts":            ["8. Scripts"],
-    "phase_compile":            ["8. Scripts"],
+    "phase_assets":             ["2. Meshes"],
+    "phase_speedtrees":         ["3. SpeedTrees"],
+    "phase_creatures":          ["4. Creatures"],
+    "phase_import":             ["5. Import"],
+    "phase_sounds":             ["6. Sounds"],
+    "phase_scripts":            ["7. Scripts"],
+    "phase_compile":            ["7. Scripts"],
     "phase_lod":                ["Create LOD"],
     "phase_modify_body_meshes": ["Body Slot Patch"],
     "phase_pack":               REPACK_STEPS,

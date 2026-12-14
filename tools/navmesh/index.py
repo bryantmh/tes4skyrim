@@ -1,8 +1,8 @@
 """Shared loader for the audit-index navmesh tools (render/sweep/compare).
 
 Every diagnostic that regenerates a cell's navmesh in-process needs the same
-four things: the collision cache, the door-center cache, the audit index
-(`export/<plugin>/audit_index3.pkl`, built by tools/navmesh/audit.py), and a
+four things: the collision cache, the door-center cache, the cell index
+(`tools/navmesh/cell_index.py`, read straight from the export), and a
 way to turn a cell EditorID into the exact argument tuple `build_navmesh`
 receives from the real pipeline.  Keeping that in ONE place is what stops a
 diagnostic from quietly disagreeing with production about, say, whether door
@@ -32,8 +32,7 @@ from tes5_import.base.text_reader import get_formid, get_int, parse_export_file
 from tes5_import.navmesh.pool import navmesh_land_at, with_water
 from tes5_import.navmesh.world import open_water_z
 from tes5_import.record_types.items import load_furniture_models
-from tools.navmesh.audit import cell_index, master_dirs
-from tools.navmesh.cell_index import index_map, shift_fid
+from tools.navmesh.cell_index import CellIndex, index_map, master_dirs, shift_fid
 from core.plugin_masters import master_dir, masters_from_export_header
 from output_layout import assets_for
 
@@ -207,7 +206,7 @@ class NavIndex(object):
         self.export = export
         self._quiet = quiet
         self.arm()
-        self._idx = cell_index(export)
+        self._idx = CellIndex(export)
         self._lookup = None
         self._acti = None
         self._land_at = None

@@ -411,8 +411,8 @@ either way.
 - Processing `Knights.esp` reuses the cached `Oblivion.esm` export. A plugin's
   own export is rewritten on every Export step (there is no flag to skip it).
 - An imported mod's shared asset work (the NIF batch, texture copy and repair,
-  SpeedTrees) runs once: each stage stamps the output folder
-  (`.stage_stamps.json`) and is skipped while its inputs, options and converter
+  SpeedTrees) runs once: each stage stamps the output folder's ledger
+  (`export/<folder>/_output/.stage_stamps.json`) and is skipped while its inputs, options and converter
   code are unchanged, whichever plugin of the mod runs it and whenever. Delete
   the file to force a rebuild. See
   [stage stamps](../commentary/asset_convert_stage_stamps.md#what-a-stamp-covers).
@@ -488,21 +488,26 @@ If you see that class of symptom now, it is NOT id drift; look elsewhere.
    transformation, writes the binary ESM/ESP. Type mapping (CREA→NPC_,
    CLOT→ARMO, LVLC→LVLN), FormID remapping, GRUP hierarchy (CELL/WRLD/DIAL),
    companion records (TXST for LTEX, SNDR for SOUN), LAND binary data.
-3. **Assets** (`asset_convert`) — BSA extraction, NIF/texture/SpeedTree/sound
+3. **Assets** (`asset_convert`) — source preparation, NIF/texture/SpeedTree/sound
    conversion, LOD generation, BSA packing.
 
-### The extract stage has two sources
+### The Export step settles the sources; nothing is extracted
 
-`phase_extract` branches on `export/sources.json`:
+There is no Extract step. The Export step (`convert.py::phase_export`,
+`asset_convert/sources/export_sources.py`) first deletes the plugin's pointers and any
+source copy an older build left under `export/<plugin>/` (an unpacked `.7z`/`.rar`
+mod's folders excepted: they are its only copy), writes the record dump, then
+settles which loose files in the plugin's Data folder it owns (kept as
+`export/<plugin>/_LOOSE_OWNED.txt`) and points at Morrowind barks
+([loose files](../commentary/asset_convert_loose_files.md),
+[pointers](../plans/source_view.md#pointers)). An added mod has no Data folder: its
+view is its payload, read in place.
 
-- a plugin **imported from a mod archive** re-runs its ingest
-  (`asset_convert/sources/mod_ingest.py::reingest`), unpacking from the archive copy
-  retained under `export/<plugin>/_source/`;
-- **everything else** extracts the BSAs beside it in the Oblivion Data
-  directory, exactly as before.
-
-Both produce the same `export/<plugin>/{meshes,textures,sound,trees,misc}`
-tree, so no later stage knows which ran. A plugin's binary is located by
+Stages name a source by its path under `export/<plugin>/{meshes,textures,sound,music,trees,misc}`
+and read it through `asset_convert/sources/source_files.py`: a real file there
+(an imported mod's tree, or one a stage wrote) wins, else the plugin's source
+view answers from its owned loose files, claimed archives and masters
+([plan](../plans/source_view.md#source-files)), so no later stage knows which ran. A plugin's binary is located by
 `convert.py::resolve_plugin_path` — the Data directory, or the imported copy —
 and **every** path that used to be `os.path.join(tes4_data, name)` must go
 through it. With no imported mods the registry is absent and behaviour is

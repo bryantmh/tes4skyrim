@@ -29,6 +29,7 @@ from pyffi.formats.nif import NifFormat
 from asset_convert.game_paths import find_nocase
 from asset_convert.nif.nif_passes import add_animobject_bged
 from asset_convert.nif.sequences import CYCLE_CLAMP, CYCLE_LOOP, clone_sequence_as
+from asset_convert.sources import source_files
 
 PHASE_CAST = 'Cast'
 PHASE_PROJECTILE = 'Projectile'
@@ -216,13 +217,12 @@ def split_effect_meshes(rec_dir, src_meshes, dst_meshes) -> dict:
     """
     stats = {'sources': 0, 'written': 0, 'missing': 0}
     for model in effect_models(rec_dir):
-        src = find_nocase(src_meshes, model)
-        dst = src and find_nocase(dst_meshes, model.lower())
+        src = os.path.join(src_meshes, model)
+        dst = source_files.exists(src) and find_nocase(dst_meshes, model.lower())
         if not dst:
             stats['missing'] += 1
             continue
-        with open(src, 'rb') as f:
-            phases = effect_phases(f.read())
+        phases = effect_phases(source_files.read_bytes(src))
         if phases:
             stats['sources'] += 1
             stats['written'] += len(split_effect_mesh(dst, phases))

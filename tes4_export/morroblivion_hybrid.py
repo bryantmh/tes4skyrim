@@ -12,7 +12,7 @@ borrowed, and a kept vanilla mesh takes its pair's hand-made LOD.
 See: docs/commentary/tes4_export_morrowind.md#hybrid-mode
 """
 
-import filecmp
+
 import json
 import os
 import shutil
@@ -26,7 +26,7 @@ from asset_convert.character.skyrim_overrides import SBP_59_RIGHT_HAND
 from asset_convert.nif.morroblivion_textures import KEEP_NAME, map_dir, read_map, texture_key
 from asset_convert.nif.sse_nif import NifFormat, read_nif
 from asset_convert.nif.tex_paths import as_dds, texture_rel_path
-from asset_convert.sources import source_registry
+from asset_convert.sources import source_files, source_registry
 from asset_convert.lod.lod_gen import LOD_SUFFIXES
 from asset_convert.sources.hybrid_assets import CREATURES, LODS, MANIFEST, SPLIT_OWNER, SPLITS, write_borrowed
 from asset_convert.sources.morrowind_assets import find_archived_file, source_meshes
@@ -190,15 +190,15 @@ class HybridModels:
         """Whether the plugin's own file at archive path `stored` is vanilla's, byte for byte."""
         own = find_under([self.dest], stored)
         vanilla = find_archived_file(self.export_root, stored) if own else None
-        return bool(vanilla) and own.stat().st_size == vanilla.stat().st_size \
-            and own.read_bytes() == vanilla.read_bytes()
+        return bool(vanilla) and source_files.signature(own)[0] == source_files.signature(vanilla)[0] \
+            and source_files.read_bytes(own) == source_files.read_bytes(vanilla)
 
     def _furniture_model(self, rel: str) -> str:
         """The record-paired replacement of `rel` when it carries furniture markers, else ''."""
         if rel not in self._furniture:
             model = archive_path(self.models.replacement(rel, self.index))
             found = self.find(model) if model else None
-            self._furniture[rel] = model if found and FURNITURE_MARKER in found.read_bytes() else ''
+            self._furniture[rel] = model if found and FURNITURE_MARKER in source_files.read_bytes(found) else ''
         return self._furniture[rel]
 
     def worn_models(self, rec, log=print) -> dict:
@@ -347,7 +347,7 @@ def _nif_textures(path: Path) -> set:
     See: docs/commentary/asset_convert_shader.md#lowres-textures
     """
     out = set()
-    for block in read_nif(str(path)).blocks:
+    for block in read_nif(source_files.read_bytes(path)).blocks:
         names = []
         if isinstance(block, NifFormat.NiSourceTexture) and block.file_name:
             names.append(block.file_name)
@@ -453,7 +453,7 @@ def find_under(roots, rel: str):
     """The first file at `rel` under `roots`, or None."""
     for root in roots:
         path = Path(root) / archive_path(rel).replace(chr(92), '/')
-        if path.is_file():
+        if source_files.exists(path):
             return path
     return None
 
@@ -610,4 +610,4 @@ def _old_copy(target: Path, rel: str, sources) -> bool:
     if part == 'meshes' and below.lower().startswith(SPLIT_DIR.replace(chr(92), '/') + '/'):
         return True
     source = find_under([Path(r) / part for r in sources], below)
-    return bool(source) and filecmp.cmp(source, target, shallow=False)
+    return bool(source) and source_files.read_bytes(source) == target.read_bytes()

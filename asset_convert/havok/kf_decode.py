@@ -27,6 +27,7 @@ import numpy as np
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from pyffi.formats.nif import NifFormat
+from asset_convert.sources import source_files
 
 SENTINEL = -3.0e38          # NIF "no static value" marker (-FLT_MAX)
 SPLINE_DEGREE = 3
@@ -485,7 +486,7 @@ def decode_kf(kf_path: str, fps: float = DEFAULT_FPS) -> list:
     Skyrim's own ash pile rather than in the animation.
     """
     data = NifFormat.Data()
-    with open(kf_path, 'rb') as f:
+    with source_files.open_binary(kf_path) as f:
         data.read(f)
 
     clips = []

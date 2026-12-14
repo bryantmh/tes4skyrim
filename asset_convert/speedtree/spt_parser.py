@@ -33,6 +33,8 @@ from pathlib import Path
 
 import numpy as np
 
+from asset_convert.sources import source_files
+
 
 # ---------------------------------------------------------------------------
 # Bezier spline
@@ -394,8 +396,7 @@ class SptParseError(Exception):
 
 def parse_spt(path) -> SptTree:
     """Parse a .spt file into an SptTree.  Raises SptParseError on failure."""
-    path = Path(path)
-    data = path.read_bytes()
+    data = source_files.read_bytes(path)
     pos = 0
 
     def ri():

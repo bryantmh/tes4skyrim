@@ -20,6 +20,7 @@ from collections import Counter
 
 from output_layout import assets_for, record_dir
 from core.plugin_masters import masters_from_export_header
+from asset_convert.sources import asset_refs
 
 from .morroblivion import (MORROBLIVION_PREFIX, MorroblivionModels,
                            remap_vanilla_models)
@@ -532,7 +533,7 @@ def run_export(file_name: str, source: str, export_dir: str,
         return False
     if mode == SOURCE_HYBRID and not morroblivion_exports(export_dir):
         print(f'[{file_name}] ERROR: hybrid mode takes its meshes from Morroblivion; export '
-              'Morrowind_ob.esm first (python convert.py -f Morrowind_ob.esm --export-only --extract-only), '
+              'Morrowind_ob.esm first (python convert.py -f Morrowind_ob.esm --export-only), '
               'or choose Hybrid in the Morrowind settings, which does it for you.')
         return False
     masters, missing = converted_master_dirs(export_dir, file_name, source, mode)
@@ -646,6 +647,8 @@ def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = 
                      morroblivion_exports(export_dir))
     out_dir = str(record_dir(export_dir, plugin))
     counts = write_export(out, out_dir)
+    codec = header.page.codec
+    asset_refs.write(out_dir, asset_refs.collect(records, lambda data: data.decode(codec, 'replace')))
     write_header(out_dir, ctx.master_names, sum(counts.values()),
                  f'Converted from {plugin}', file_type(header) & 1,
                  codec=header.page.codec)

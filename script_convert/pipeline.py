@@ -31,6 +31,7 @@ from script_convert.conversation_sequence import (
     stepped_gate,
 )
 from core.plugin_masters import masters_from_export_header
+from output_layout import MUSIC_MANIFEST, ledger_file
 from script_convert.cross_ref import CrossRefGraph
 from tes5_import.dialogue.scripted_greetings import GreetingIndex
 from script_convert.converter import ScriptConverter
@@ -112,11 +113,9 @@ def _load_music_cues(output_dir) -> dict:
     from pathlib import Path as _P
     from .constants import music_cue_editor_id, music_type_editor_id
 
-    # The manifest sits in the plugin's OUTPUT root; scripts are written to a
-    # subfolder of it, so walk up until it turns up.
     d = _P(output_dir).resolve()
     for _ in range(4):
-        cand = d / 'music_tracks.json'
+        cand = ledger_file(d, MUSIC_MANIFEST)
         if cand.is_file():
             break
         d = d.parent

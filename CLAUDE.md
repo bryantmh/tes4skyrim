@@ -221,7 +221,7 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
   | sound | `--sounds-only` |
   | LOD | `tools/release/create_lod.py --worldspaces <EDID>` |
 
-  Others: `--extract-only`, `--prune-textures-only`.
+  Others: `--prune-textures-only`.
   <a id="static-scripts-rebuild-all"></a>**A `script_convert/static_scripts/`
   change rebuilds `--scripts-only` for EVERY masterless plugin with an `output/`
   folder** (Oblivion.esm, Nehrim.esm, FalloutNV.esm): all ship the same

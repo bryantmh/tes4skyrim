@@ -49,11 +49,12 @@ if os.environ.get('PYTHONHASHSEED') != '0':
 
 from asset_convert.nif import nif_converter as nc
 from asset_convert.nif.nif_batch import SKIP_PATHS
+from asset_convert.sources import source_files
 
 
 def collect(src_root: Path, count: int, seed: int, include_lod: bool):
     nifs = []
-    for p in src_root.rglob('*.nif'):
+    for p in (src_root / rel for rel in source_files.relative_paths(src_root, '.nif')):
         rel = [x.lower() for x in p.relative_to(src_root).parts]
         if any(s in rel for s in SKIP_PATHS):
             continue
@@ -99,12 +100,12 @@ def main():
     a = ap.parse_args()
 
     src_root = Path('export') / a.plugin / 'meshes'
-    if not src_root.is_dir():
+    if not source_files.is_dir(src_root):
         print(f"no mesh tree at {src_root}", file=sys.stderr)
         return 2
 
     sample = collect(src_root, a.count, a.seed, a.include_lod)
-    total_kb = sum(p.stat().st_size for p in sample) / 1024
+    total_kb = sum(source_files.signature(p)[0] for p in sample) / 1024
     print(f"{len(sample)} NIFs, {total_kb:,.0f} KB "
           f"(plugin={a.plugin} seed={a.seed})")
 

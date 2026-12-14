@@ -2,7 +2,6 @@
 
 See: docs/commentary/asset_convert_mod_ingest.md#same-named-plugins
 """
-import json
 import sys
 from pathlib import Path
 
@@ -55,6 +54,18 @@ def test_new_vegas_without_ttw_reads_its_own_archives(tmp_path):
     data = _install(tmp_path, 'Fallout New Vegas', ['Update.bsa', 'Fallout - Meshes.bsa'])
     names = [b.name for b in bsa_extract.get_bsa_files(data, 'FalloutNV.esm')]
     assert names == ['Fallout - Meshes.bsa', 'Update.bsa']
+
+
+def test_archive_tables_match_any_case_of_the_plugin_name(tmp_path):
+    """Every table key is in the lowercase form the lookup uses, so no row is dead.
+
+    See: docs/plans/source_view.md#case-and-linux
+    """
+    tables = (bsa_extract._EXTRA_BSA_BASES, bsa_extract._MERGED_DLC_BSA_BASES)
+    assert all(key == key.lower() for table in tables for key in table)
+    data = _install(tmp_path, 'Arktwend', ['Morrowind.bsa', 'Tribunal.bsa'])
+    names = [b.name for b in bsa_extract.get_bsa_files(data, 'Arktwend_English.esm')]
+    assert names == ['Morrowind.bsa', 'Tribunal.bsa']
 
 
 def test_selected_folder_wins_over_registration_order(tmp_path):
@@ -129,7 +140,7 @@ def test_copies_lists_every_folder_home_first(tmp_path):
 
 def test_same_named_archive_from_another_folder_re_extracts(tmp_path, monkeypatch):
     """A cached archive is only reused when it came from the same path."""
-    monkeypatch.setattr(bsa_extract, '_list_entries',
+    monkeypatch.setattr(bsa_extract, 'list_entries',
                         lambda _path: ('zlib', False, [('meshes\\a.nif', 1, 0, False)]))
     first = _install(tmp_path, 'A', ['Fallout - Meshes.bsa']) / 'Fallout - Meshes.bsa'
     second = _install(tmp_path, 'B', ['Fallout - Meshes.bsa']) / 'Fallout - Meshes.bsa'
@@ -137,20 +148,6 @@ def test_same_named_archive_from_another_folder_re_extracts(tmp_path, monkeypatc
     assert not bsa_extract.extract_bsa(first, out, source_name='P.esm')['skipped_cached']
     assert bsa_extract.extract_bsa(first, out, source_name='P.esm')['skipped_cached']
     assert not bsa_extract.extract_bsa(second, out, source_name='P.esm')['skipped_cached']
-
-
-def test_mixed_sources_are_named(tmp_path):
-    """Archives from another folder, or from an unrecorded one, are reported."""
-    base = tmp_path / 'export' / 'Fallout3.esm'
-    base.mkdir(parents=True)
-    (base / bsa_extract.MANIFEST_NAME).write_text(json.dumps({'extracted_bsas': {
-        'Fallout3 - Meshes.bsa': {'size': 1, 'file_count': 1},
-        'Fallout - Sound.bsa': {'path': 'C:/NV/Data/Fallout - Sound.bsa', 'size': 1},
-        'Fallout - Meshes.bsa': {'path': 'C:/FO3/Data/Fallout - Meshes.bsa', 'size': 1},
-    }}), encoding='utf-8')
-    got = bsa_extract.extracted_from(base, [Path('C:/FO3/Data/Fallout - Meshes.bsa')])
-    assert got == [str(Path('C:/NV/Data')),
-                   'Fallout3 - Meshes.bsa (folder not recorded)']
 
 
 def test_selected_steps():

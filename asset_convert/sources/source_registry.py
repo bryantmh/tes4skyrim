@@ -681,24 +681,12 @@ def removed_from_folder(export_dir, plugin: str) -> bool:
 
 
 def retained_archive(export_dir, plugin: str):
-    """The archive copy kept for re-import, or None if not retained/missing.
+    """The archive copy an older build kept in the mod's `_source/` (`archive_retained`), or None when gone.
 
-    One archive can register several plugins, but only ONE copy of it is kept
-    (under the primary plugin's _source/). Every plugin in the group records
-    the same path, so a secondary plugin resolves it just as well as the
-    primary -- otherwise re-running a secondary would report the archive gone
-    while it sits on disk beside its sibling.
+    See: docs/commentary/asset_convert_mod_ingest.md#read-in-place
     """
-    entry = get(export_dir, plugin)
-    if not entry:
+    val = (get(export_dir, plugin) or {}).get('archive_retained')
+    if not val:
         return None
-    for field in ('archive_retained', 'archive_original'):
-        val = entry.get(field)
-        if not val:
-            continue
-        cand = Path(val)
-        if not cand.is_absolute():
-            cand = Path(export_dir).parent / val
-        if cand.is_file():
-            return cand
-    return None
+    cand = Path(val) if Path(val).is_absolute() else Path(export_dir).parent / val
+    return cand if cand.is_file() else None

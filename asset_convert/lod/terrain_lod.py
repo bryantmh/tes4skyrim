@@ -31,6 +31,7 @@ from core.worker_budget import worker_count
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from asset_convert.lod.terrain_lod_falloutnv import edid_keyed_lod_tiles, resolve_edid_keyed
+from asset_convert.sources import source_files
 from asset_convert.lod.terrain_nif import (CELL_SIZE, PYFFI_AVAILABLE,
                                            build_terrain_nif, tile_solid_mask)
 from output_layout import assets_for
@@ -334,10 +335,10 @@ def lod_capable_worldspaces(export_dir: Path, out_root: Path = None,
     _assets = assets_for(export_dir)
     lod_dirs = [_assets / 'meshes' / 'landscape' / 'lod',
                 _assets / 'textures' / 'landscapelod' / 'generated']
-    if not any(d.is_dir() for d in lod_dirs):
+    if not any(source_files.is_dir(d) for d in lod_dirs):
         return [], (f"{name}: the export has no landscape-LOD folders. If you "
-                    f"deleted them, re-run the Extract stage "
-                    f"(convert.py -f {name} --extract-only); otherwise this "
+                    f"deleted them, re-run the Export step "
+                    f"(convert.py -f {name} --export-only); otherwise this "
                     f"plugin simply ships no distant LOD of its own.")
     return [], (f"{name}: ships no distant LOD of its own — its worldspaces "
                 f"are covered by whichever plugin does (a city world renders "
@@ -410,11 +411,8 @@ def shipped_lod_worldspaces(export_dir: Path):
     from collections import Counter
     counts = Counter()
     for sub in ('meshes/landscape/lod', 'textures/landscapelod/generated'):
-        d = export_dir / sub
-        if not d.is_dir():
-            continue
-        for f in d.iterdir():
-            head = f.name.split('.', 1)[0]
+        for name in source_files.listdir(export_dir / sub):
+            head = name.split('.', 1)[0]
             if head.isdigit():
                 counts[int(head)] += 1
     by_edid = edid_keyed_lod_tiles(export_dir)

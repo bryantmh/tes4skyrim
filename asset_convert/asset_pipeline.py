@@ -2,8 +2,8 @@
 
 Three separate callable steps:
 
-  extract_bsas(source_file, data_path, extract_dir, force)
-      Pull all assets from BSA archives into extract_dir/<source_name>./
+  prepare_sources(source_file, data_path, extract_dir)
+      Settle which loose and archived source files the plugin owns.
 
   convert_meshes(source_file, extract_dir, output_dir)
       Convert NIFs and copy textures into output/<source_name>/.
@@ -14,9 +14,8 @@ Three separate callable steps:
 
   convert_sounds(source_file, extract_dir, output_dir)
       Convert sound files from extracted BSA into XWM and move into output_dir/<source_name>/sound/tes4/.
-      Assumes extract_bsas has already been run."""
+      Assumes prepare_sources has already been run."""
 import os
-import shutil
 import tempfile
 from pathlib import Path
 
@@ -25,7 +24,7 @@ from core.plugin_masters import export_root, masters_from_export_header
 from asset_convert.game_paths import (active_borrowed, ascii_dest, namespace_for,
                                        owns_namespace, remove_non_ascii,
                                        set_namespace)
-from asset_convert.sources import base_plugins, bsa_extract, source_registry, stage_stamp
+from asset_convert.sources import base_plugins, source_files, source_registry, stage_stamp
 from asset_convert.nif import grass_profile
 from asset_convert.nif import morroblivion_textures
 from asset_convert.character import hair_pipeline
@@ -50,41 +49,19 @@ from asset_convert.sources.hybrid_assets import MOD_NAME, is_hybrid
 from asset_convert.texture.texture_repair import repair_texture_tree
 
 
-# Shared-folder resolution lives in output_layout (one module, three
-# resolvers, importable without the pipeline). An imported mod's plugins share
-# ONE asset payload but keep their own record dumps; for a plugin that is not
-# an imported mod both collapse to `export/<plugin>/`, the layout this module
-# has always used.
 from output_layout import (asset_root as _asset_root,
                            record_dir as record_dir,
                            plugin_out_root as _plugin_out_root)
 
 
+# ---------------------------------------------------------------------------
+# Output roots, extraction and the parallax notice
+# ---------------------------------------------------------------------------
+
 def _out_root(output_dir, source_name, extract_dir=None):
     """Folder in output/ receiving this plugin's converted artefacts."""
     return _plugin_out_root(output_dir, source_name,
                             str(extract_dir) if extract_dir else None)
-
-
-def extract_bsas(source_file, data_path, extract_dir='export', force=False):
-    """Extract BSA archives for a plugin into extract_dir/<source_name>/.
-
-    Args:
-        source_file: Plugin filename (e.g. 'Oblivion.esm').
-        data_path: Path to Oblivion Data directory.
-        extract_dir: Root extraction directory (default: export).
-        force: Force re-extraction even if already cached.
-
-    Returns:
-        dict from bsa_extract.extract_assets_for_file.
-    """
-    print("=" * 60)
-    print("BSA Extraction")
-    print("=" * 60)
-    result = bsa_extract.extract_assets_for_file(
-        source_file, data_path, Path(extract_dir), force=force
-    )
-    return result
 
 
 _PARALLAX_NOTICE = """\
@@ -133,7 +110,7 @@ def _write_parallax_notice(plugin_dir):
 # Asset namespace
 # ---------------------------------------------------------------------------
 
-def _activate_namespace(rec_dir) -> str:
+def activate_namespace(rec_dir) -> str:
     """Install this plugin's asset namespace before any path is rewritten.
 
     The Morroblivion texture map is armed here too: it rewrites the same paths,
@@ -280,7 +257,7 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
                    skip_hair=False):
     """Convert extracted NIFs and copy textures into `output_dir/<source_name>/`.
 
-    Needs extract_bsas run first. `mesh_subdirs` converts ONLY the NIFs under
+    Needs prepare_sources run first. `mesh_subdirs` converts ONLY the NIFs under
     those meshes/ prefixes and skips every whole-tree pass and the texture
     copy. `parallax` ships height maps; `textures_only` ships only textures;
     `skip_hair` skips the hair pass. The mod's shared work is skipped while its
@@ -293,7 +270,7 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
     asset_dir = _asset_root(extract_dir, source_name)
     rec_dir = record_dir(extract_dir, source_name)
     plugin_dir = _out_root(output_dir, source_name, extract_dir)
-    ns = _activate_namespace(rec_dir)
+    ns = activate_namespace(rec_dir)
     stats = {'mesh_conversion': {}, 'textures_copied': 0, 'other_copied': 0}
 
     print("\n" + "=" * 60 + "\nNIF Mesh Conversion\n" + "=" * 60)
@@ -303,7 +280,7 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
     stamp = None if mesh_subdirs else _mesh_stamp(asset_dir, ns, textures_only, parallax)
     shared = _claim_shared(plugin_dir, stamp)
     stats['mesh_conversion'] = _shared_mesh_tree(shared, mesh_src, mesh_dst, asset_dir, plan, options)
-    if mesh_src.exists():
+    if source_files.is_dir(mesh_src):
         _convert_assembled(rec_dir, mesh_src, mesh_dst, plan, options, stats['mesh_conversion'])
         if parallax:
             _write_parallax_notice(plugin_dir)
@@ -313,9 +290,9 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
     stats['borrowed'] = build_borrowed(rec_dir, output_dir, plugin_dir, plan, parallax, textures_only)
     if not textures_only:
         _profile_hair_and_grass(
-            rec_dir, plugin_dir, stats, skip_hair or not mesh_src.exists(),
+            rec_dir, plugin_dir, stats, skip_hair or not source_files.is_dir(mesh_src),
             _master_meshes(rec_dir, output_dir, extract_dir))
-    if mesh_src.exists() and not textures_only:
+    if source_files.is_dir(mesh_src) and not textures_only:
         _split_magic_art(rec_dir, mesh_src, mesh_dst, stats)
     _textures_and_stamp(shared, stamp, (asset_dir, rec_dir, plugin_dir, output_dir, ns), stats)
     return stats
@@ -362,7 +339,7 @@ def _claim_shared(plugin_dir, stamp) -> bool:
 
 def _shared_mesh_tree(shared: bool, mesh_src, mesh_dst, asset_dir, plan, options) -> dict:
     """The NIF batch's stats; zero counts when there is no tree or the mod's converted tree is current."""
-    if not mesh_src.exists():
+    if not source_files.is_dir(mesh_src):
         print(f"  No meshes found at {mesh_src}")
     elif shared:
         return _convert_mesh_tree(mesh_src, mesh_dst, asset_dir, plan, *options)
@@ -444,7 +421,7 @@ def _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir):
     See: docs/commentary/asset_convert_texture.md#landscape-normal-maps-dxt1-shiny
     """
     tex_src = asset_dir / 'textures'
-    if not tex_src.exists():
+    if not source_files.is_dir(tex_src):
         return
     tex_dst = plugin_dir / 'textures' / ns
     stats['textures_copied'] = _copy_tree(tex_src, tex_dst)
@@ -457,7 +434,7 @@ def _master_tree_dirs(extract_dir, rec_dirs: list, own_trees: Path) -> list:
     """The `trees/` folders of every member's masters, in header order, less the mod's own."""
     dirs = (_asset_root(extract_dir, name) / 'trees'
             for rec in rec_dirs for name in masters_from_export_header(str(rec)))
-    return [d for d in dict.fromkeys(dirs) if d.is_dir() and d != own_trees]
+    return [d for d in dict.fromkeys(dirs) if source_files.is_dir(d) and d != own_trees]
 
 
 def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
@@ -474,11 +451,11 @@ def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
     plugin_dir = _out_root(output_dir, source_name, extract_dir)
     spt_stats = {'spt_conversion': {'ok': 0, 'fail': 0, 'skip': 0}}
     spt_src = _asset_root(extract_dir, source_name) / 'trees'
-    if not spt_src.exists():
+    if not source_files.is_dir(spt_src):
         print(f"  No trees/ directory found at {spt_src}")
         return spt_stats
     rec_dir = record_dir(extract_dir, source_name)
-    ns = _activate_namespace(rec_dir)
+    ns = activate_namespace(rec_dir)
     engine = engine_available() if use_engine else False
     stamp = _chain_stamp('speedtrees:' + ns, spt_src.parent, {'engine': engine}, ('trees', 'textures'))
     if not _claim_shared(plugin_dir, stamp):
@@ -497,46 +474,26 @@ def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
 
 def convert_sounds(source_file, extract_dir='export', output_dir='output',
                    ffmpeg_path='ffmpeg'):
-    """Convert extracted sound files to XWM format.  Delegates to audio_converter.
-
-    Args:
-        source_file: Plugin filename (e.g. 'Oblivion.esm').
-        extract_dir: Root extraction directory (default: export).
-        output_dir:  Final output root.
-        ffmpeg_path: Path to ffmpeg executable (default: 'ffmpeg' from PATH).
-
-    Returns:
-        dict with keys: converted, copied, failed, total.
-    """
+    """`audio_converter.convert_sounds` for the plugin; counts converted, copied, failed, total."""
     from asset_convert.audio.audio_converter import convert_sounds as _ac_convert
     return _ac_convert(source_file, extract_dir=extract_dir,
                        output_dir=output_dir, ffmpeg_path=ffmpeg_path)
 
 
 def _copy_tree(src, dst):
-    """Copy a directory tree, returning file count."""
+    """Copy every source file under `src` (real or in the plugin's view) into `dst`, returning the count."""
     count = 0
-    for root, _dirs, files in os.walk(src):
-        for fname in files:
-            src_file = Path(root) / fname
-            dst_file = ascii_dest(dst, src_file.relative_to(src))
-            os.makedirs(dst_file.parent, exist_ok=True)
-            shutil.copy2(str(src_file), str(dst_file))
-            count += 1
+    for rel, source in source_files.files_under(src).items():
+        source_files.copy_source(source, ascii_dest(dst, Path(*rel.split('\\'))))
+        count += 1
     return count
 
 
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(
-        description='Asset pipeline: extract BSAs and/or convert assets')
+        description="Asset pipeline: convert a plugin's assets")
     sub = parser.add_subparsers(dest='cmd')
-
-    p_extract = sub.add_parser('extract', help='Extract BSA archives only')
-    p_extract.add_argument('source_file')
-    p_extract.add_argument('--data-path', required=True)
-    p_extract.add_argument('--extract-dir', default='export')
-    p_extract.add_argument('--force', action='store_true')
 
     p_convert = sub.add_parser('convert', help='Convert extracted assets (meshes + speedtrees)')
     p_convert.add_argument('source_file')
@@ -549,10 +506,7 @@ if __name__ == '__main__':
     p_sounds.add_argument('--output-dir', default='output')
 
     args = parser.parse_args()
-    if args.cmd == 'extract':
-        extract_bsas(args.source_file, args.data_path,
-                     extract_dir=args.extract_dir, force=args.force)
-    elif args.cmd == 'convert':
+    if args.cmd == 'convert':
         convert_meshes(args.source_file,
                        extract_dir=args.extract_dir, output_dir=args.output_dir)
         convert_speedtrees(args.source_file,

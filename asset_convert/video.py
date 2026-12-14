@@ -9,9 +9,9 @@ those. A name found in no source folder is reported, never invented.
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 
+from asset_convert.sources import source_files
 from core.plugin_masters import export_root, master_chain, master_export_dir
 from output_layout import asset_root, plugin_out_root, record_dir
 
@@ -50,14 +50,15 @@ def _masters_videos(rec_dir) -> set:
 
 def _listing(folder: Path) -> dict:
     """`{lowercased file name: path}` for one folder, empty when it is absent."""
-    if not folder.is_dir():
+    if not source_files.is_dir(folder):
         return {}
-    return {p.name.lower(): p for p in folder.iterdir() if p.is_file()}
+    return {n.lower(): folder / n for n in source_files.listdir(folder)
+            if source_files.exists(folder / n)}
 
 
 def _is_bink(path: Path) -> bool:
     """Whether the file starts with a Bink 1 or Bink 2 header."""
-    with open(path, 'rb') as fh:
+    with source_files.open_binary(path) as fh:
         return fh.read(3) in BINK_MAGICS
 
 
@@ -66,12 +67,12 @@ def _copy(src: Path, dst: Path) -> bool:
 
     The old file is unlinked first: output/ may be hard-linked into a game.
     """
-    if dst.is_file() and dst.stat().st_size == src.stat().st_size:
+    if dst.is_file() and dst.stat().st_size == source_files.signature(src)[0]:
         return False
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
         dst.unlink()
-    shutil.copy2(src, dst)
+    source_files.copy_to(src, dst)
     return True
 
 

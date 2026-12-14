@@ -34,10 +34,12 @@ import sys
 import time
 import zlib
 from collections import defaultdict
+from pathlib import Path
 
 from .base.tes5_reader import subrecords
 from .base.object_scripts import write_udf_host_quests
 from .overrides.manifest import write_manifest
+from output_layout import LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, plugin_ledger_file
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.arrest import morrowind_arrest_topic
 from .dialogue.persuasion_topic import persuasion_topic
@@ -298,8 +300,16 @@ def run_finalize_phases(st, export_dir: str, phase_done, is_esm: bool) -> tuple:
     return st.converted, st.errors
 
 
+def _ledger_path(output_path: str, suffix: str):
+    """The ESM's ledger file `<esm><suffix>`, its folder made; an older build's voice copy list goes."""
+    Path(output_path + '.voicecopies.txt').unlink(missing_ok=True)
+    path = plugin_ledger_file(output_path, suffix)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def _write_voice_map(output_path: str, voice_map: dict):
-    """Write the INFO FormID -> voice filename prefix map next to the ESM.
+    """Write the INFO FormID -> voice filename prefix map to the ESM's ledger.
 
     The audio pipeline (organize_voice_files) uses it to name extracted voice
     files the way the Skyrim engine resolves them at runtime: the prefix is
@@ -308,7 +318,7 @@ def _write_voice_map(output_path: str, voice_map: dict):
     """
     if not voice_map:
         return
-    map_path = output_path + '.voicemap.txt'
+    map_path = _ledger_path(output_path, VOICEMAP_SUFFIX)
     with open(map_path, 'w', encoding='utf-8') as f:
         f.write('# InfoFormID(low24,hex)=prefix[\\tVTYP1,VTYP2] '
                 '(questEDID_topicEDID; optional tab-separated target voice-type '
@@ -320,7 +330,7 @@ def _write_voice_map(output_path: str, voice_map: dict):
 
 
 def _write_lip_text(output_path: str, lip_texts: dict):
-    """Write the {(info_fid24, resp_num): spoken text} map next to the ESM.
+    """Write the {(info_fid24, resp_num): spoken text} map to the ESM's ledger.
 
     The audio pipeline pairs each voice WAV with its transcript and runs the
     Creation Kit's LipGenerator to produce the .lip sync track, packing both
@@ -331,7 +341,7 @@ def _write_lip_text(output_path: str, lip_texts: dict):
     """
     if not lip_texts:
         return
-    map_path = output_path + '.liptext.txt'
+    map_path = _ledger_path(output_path, LIPTEXT_SUFFIX)
     with open(map_path, 'w', encoding='utf-8') as f:
         f.write('# InfoFormID(low24,hex)_ResponseNumber=spoken text '
                 '(for .lip generation; escapes: \\\\ \\n \\r \\t)\n')

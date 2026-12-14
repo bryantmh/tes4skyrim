@@ -19,6 +19,9 @@ from .dialogue.morrowind_sidecar import plugin_stem
 #: Output ESM path -> when its import began; a sidecar older than that was not rewritten.
 _RUNS = {}
 
+#: Extensions of a plugin's `<plugin>.<kind><ext>` table beside its sidecar folder.
+_TABLE_EXTS = ('.json', '.txt')
+
 #: Seconds of slack for the filesystem's timestamp granularity.
 _SLACK = 2.0
 
@@ -45,8 +48,8 @@ def owned_sidecars(output_path: str) -> list:
         folder = os.path.dirname(plugin_folder)
         names = os.listdir(folder) if os.path.isdir(folder) else []
         files += [os.path.join(folder, name) for name in names
-                  if name.startswith(stem + '.') and name.endswith('.json')
-                  and '.' not in name[len(stem) + 1:-len('.json')]]
+                  if name.startswith(stem + '.') and os.path.splitext(name)[1] in _TABLE_EXTS
+                  and '.' not in os.path.splitext(name)[0][len(stem) + 1:]]
     return files
 
 

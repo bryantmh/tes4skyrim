@@ -19,6 +19,7 @@ from pathlib import Path
 import lz4.frame
 
 from asset_convert.sources import bsa_extract
+from output_layout import ledger_file
 
 # ---------------------------------------------------------------------------
 # Names shared with the packer
@@ -34,6 +35,9 @@ _EMBED_NAMES = 0x0100
 
 #: One stored file: the archive, where its payload starts, its stored length, how it is stored.
 Member = namedtuple('Member', 'bsa offset size compressed embedded version')
+
+#: The `Member.version` of a zip entry (`archive.zip_members`): `bsa` is the zip, a compressed payload raw deflate.
+ZIP_VERSION = -1
 
 
 def rel_key(rel) -> str:
@@ -58,7 +62,7 @@ class _Folder:
         for rel in discarded(root):
             self.members.pop(rel, None)
         try:
-            with open(os.path.join(root, MANIFEST_NAME), encoding='utf-8') as fh:
+            with open(ledger_file(root, MANIFEST_NAME), encoding='utf-8') as fh:
                 self.sigs = json.load(fh).get('files', {})
         except (OSError, ValueError):
             self.sigs = {}
@@ -91,7 +95,7 @@ def _folder(root: str):
     """The cached `_Folder` at `root`, or None when it holds no manifest."""
     key = _norm(root)
     if key not in _FOLDERS:
-        packed = os.path.isfile(os.path.join(root, MANIFEST_NAME))
+        packed = ledger_file(root, MANIFEST_NAME).is_file()
         _FOLDERS[key] = _Folder(os.path.abspath(root)) if packed else None
     return _FOLDERS[key]
 
@@ -134,6 +138,8 @@ def read_member(m: Member) -> bytes:
         data = fh.read(size)
     if not m.compressed:
         return data
+    if m.version == ZIP_VERSION:
+        return zlib.decompress(data, -15)
     return lz4.frame.decompress(data[4:]) if m.version >= 105 else zlib.decompress(data[4:])
 
 
@@ -297,7 +303,9 @@ def discard_archived(paths) -> int:
             del folder.members[rel]
             marks.setdefault(folder.root, []).append(rel)
     for root, rels in marks.items():
-        with open(os.path.join(root, DISCARDED_NAME), 'a', encoding='utf-8') as fh:
+        path = ledger_file(root, DISCARDED_NAME)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'a', encoding='utf-8') as fh:
             fh.write(''.join(rel + '\n' for rel in rels))
     return sum(len(rels) for rels in marks.values())
 
@@ -305,7 +313,7 @@ def discard_archived(paths) -> int:
 def discarded(root) -> set:
     """The archive paths `discard` marked in the folder at `root`."""
     try:
-        with open(os.path.join(str(root), DISCARDED_NAME), encoding='utf-8') as fh:
+        with open(ledger_file(root, DISCARDED_NAME), encoding='utf-8') as fh:
             return {line.strip() for line in fh if line.strip()}
     except OSError:
         return set()

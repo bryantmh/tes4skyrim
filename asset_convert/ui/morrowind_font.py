@@ -13,6 +13,7 @@ See: docs/commentary/morrowind_runtime.md#the-font
 
 import struct
 
+from asset_convert.sources import source_files
 from asset_convert.sources.morrowind_assets import find_archived_file
 
 #: `float fontSize` + `int 1` + `int 1` + `char[284]`.
@@ -102,7 +103,7 @@ def load(export_root, name: str = UI_FONT) -> BitmapFont:
     if metrics is None:
         raise FileNotFoundError(f'{name}.fnt not found in the Morrowind '
                                 f'install')
-    raw = metrics.read_bytes()
+    raw = source_files.read_bytes(metrics)
     size = struct.unpack_from('<f', raw, 0)[0]
     atlas_name = raw[12:HEADER].split(b'\x00')[0].decode('latin1')
 
@@ -110,7 +111,7 @@ def load(export_root, name: str = UI_FONT) -> BitmapFont:
                                  _FONT_DIR + chr(92) + atlas_name + '.tex')
     if texture is None:
         raise FileNotFoundError(f'{atlas_name}.tex not found beside {name}')
-    blob = texture.read_bytes()
+    blob = source_files.read_bytes(texture)
     width, height = struct.unpack_from('<II', blob, 0)
     image = Image.frombytes('RGBA', (width, height),
                             blob[8:8 + width * height * 4])

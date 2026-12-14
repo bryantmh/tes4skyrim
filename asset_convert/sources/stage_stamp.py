@@ -11,6 +11,8 @@ import os
 import sys
 from pathlib import Path
 
+from asset_convert.sources import source_files
+from output_layout import ledger_file
 from version import SCRIPT_DIR, current_version
 
 #: The stamps of one output folder, by stage; converter-only, so never packed or installed.
@@ -53,18 +55,9 @@ def _file_row(path: str, old):
 
 
 def tree_digest(root) -> str:
-    """A digest of every file name, size and time under `root`; 'absent' when it is not a folder."""
+    """A digest of every file under `root`, real or in the source view; 'absent' when it is not a folder."""
     root = str(root)
-    if not os.path.isdir(root):
-        return 'absent'
-    h = hashlib.sha1()
-    for folder, dirs, files in os.walk(root):
-        dirs.sort()
-        rel = os.path.relpath(folder, root).lower()
-        for name in sorted(files):
-            st = os.stat(os.path.join(folder, name))
-            h.update(f'{rel}|{name.lower()}|{st.st_size}|{st.st_mtime_ns}\n'.encode('utf-8', 'surrogatepass'))
-    return h.hexdigest()
+    return source_files.digest(root) if source_files.is_dir(root) else 'absent'
 
 
 def code_files() -> list:
@@ -99,7 +92,7 @@ def _canon(options: dict):
 def _read(out_dir) -> dict:
     """{stage: stamp} of `out_dir`; {} when it has none or it is unreadable."""
     try:
-        got = json.loads(Path(out_dir, STAMP_NAME).read_text(encoding='utf-8'))
+        got = json.loads(ledger_file(out_dir, STAMP_NAME).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return {}
     return got if isinstance(got, dict) else {}
@@ -107,10 +100,11 @@ def _read(out_dir) -> dict:
 
 def _write(out_dir, stamps: dict) -> None:
     """Replace `out_dir`'s stamps with `stamps`."""
-    Path(out_dir).mkdir(parents=True, exist_ok=True)
-    tmp = Path(out_dir, STAMP_NAME + '.tmp')
+    path = ledger_file(out_dir, STAMP_NAME)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(STAMP_NAME + '.tmp')
     tmp.write_text(json.dumps(stamps, indent=1, sort_keys=True), encoding='utf-8')
-    os.replace(tmp, Path(out_dir, STAMP_NAME))
+    os.replace(tmp, path)
 
 
 def _rows(paths, old: dict):

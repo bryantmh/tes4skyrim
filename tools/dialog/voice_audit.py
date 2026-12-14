@@ -46,6 +46,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from tools.esm.tes5_esm_reader import (read_tes5_file, _get, _all, _zstring,
                                    master_edids)
+from asset_convert.sources import source_files
+from output_layout import VOICEMAP_SUFFIX, plugin_ledger_file
 from tes5_import.dialogue.converter import voice_file_prefix
 
 FUNC_GET_IS_VOICE_TYPE = 426
@@ -146,11 +148,9 @@ def scan_voice_dir(voice_dir: Path):
 def scan_source_dir(source_dir: Path):
     """{fid24: set of (race, gender, resp_idx)} from the Oblivion extraction."""
     src = defaultdict(set)
-    if not source_dir or not source_dir.exists():
+    if not source_dir or not source_files.is_dir(source_dir):
         return src
-    for f in source_dir.rglob('*'):
-        if not f.is_file():
-            continue
+    for f in (source_dir / rel for rel in source_files.relative_paths(source_dir)):
         m = _DISK_RE.match(f.name)
         if not m or m.group(4).lower() == 'lip':
             continue
@@ -196,7 +196,7 @@ def main():
     voice_dir = Path(args.voice_dir)
     source_dir = Path(args.source_dir) if args.source_dir else None
     vm_path = Path(args.voicemap) if args.voicemap else \
-        esm_path.with_name(esm_path.name + '.voicemap.txt')
+        plugin_ledger_file(esm_path, VOICEMAP_SUFFIX)
 
     print(f'Parsing ESM: {esm_path}')
     infos, dial_by_fid, qust_edid, vtyp_edid = parse_esm(esm_path)

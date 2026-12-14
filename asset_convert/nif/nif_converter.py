@@ -31,14 +31,13 @@ import io as _io
 import logging as _logging
 import os
 import re
-import shutil
 import struct
 from pathlib import Path
 
 import numpy as np
 
 from asset_convert import paths
-from asset_convert.sources import output_files
+from asset_convert.sources import output_files, source_files
 from asset_convert.nif.geometry_sanitize import sanitize_geometry_data
 from asset_convert.nif.nif_materials_morrowind import carry_havok_material
 from asset_convert.nif.nif_converter_morrowind import (
@@ -325,10 +324,9 @@ def _copy_skyrim_nif(src_path, dst_path, textures):
     See: docs/commentary/asset_convert_texture.md#already-skyrim-meshes
     """
     os.makedirs(os.path.dirname(dst_path) or '.', exist_ok=True)
-    with open(src_path, 'rb') as f:
-        raw = f.read()
+    raw = source_files.read_bytes(src_path)
     if not texture_refs_in(raw):
-        shutil.copy2(src_path, dst_path)
+        source_files.copy_to(src_path, dst_path)
         return
     data = NifFormat.Data()
     data.read(_io.BytesIO(raw))
@@ -1147,13 +1145,17 @@ def _read_source(src_path, dst_path, result):
     """Read a source NIF, or None with result['error'] / ['copied'] set.
 
     Already-Skyrim versions are copied to dst_path unchanged with their texture
-    bytes harvested; unsupported versions and scene-less animation files
-    (creatures/*/idleanims/*.nif hold only a NiControllerSequence) are skipped.
+    bytes harvested. An empty file, a version no supported game writes
+    (`skip_reason`) and a scene-less animation file (creatures/*/idleanims/*.nif
+    hold only a NiControllerSequence) are skipped.
     """
-    data = NifFormat.Data()
     try:
-        with open(src_path, 'rb') as f:
-            data.inspect(f)
+        raw = source_files.read_bytes(src_path)
+        if not raw:
+            result['skip_reason'] = 'EMPTY'
+            return None
+        data = NifFormat.Data()
+        data.inspect(_io.BytesIO(raw))
     except Exception:
         result['error'] = 'RD'
         return None
@@ -1165,13 +1167,13 @@ def _read_source(src_path, dst_path, result):
             result['error'] = 'RD'
         return None
     if data.version not in _SUPPORTED_VERSIONS:
-        result['error'] = 'VER'
+        result['skip_reason'] = 'VER ' + '.'.join(str(b) for b in data.version.to_bytes(4, 'big'))
         return None
     data = NifFormat.Data()
     try:
-        with open(src_path, 'rb') as f:
-            data.inspect(f)
-            data.read(f)
+        f = _io.BytesIO(raw)
+        data.inspect(f)
+        data.read(f)
     except Exception:
         result['error'] = 'RD'
         return None
@@ -1243,7 +1245,7 @@ def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
         'converted': False,
         'skipped': False,
         'copied': False,           # already-Skyrim, copied as-is
-        'skip_reason': None,       # VER | RD | WR
+        'skip_reason': None,
         'error': None,
         'strips_fixed': False,
         'properties_converted': False,

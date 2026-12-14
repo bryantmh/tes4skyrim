@@ -21,6 +21,8 @@ See: docs/commentary/tes4_export_falloutnv.md#voice-files
 import re
 from pathlib import Path
 
+from asset_convert.sources import source_files
+
 #: FO3/FNV ships Ogg Vorbis where Oblivion ships MP3; ffmpeg reads both.
 FALLOUT_VOICE_EXT = 'ogg'
 
@@ -28,18 +30,9 @@ _FEMALE_PREFIX = re.compile(r'^(female|playervoicefemale)', re.IGNORECASE)
 
 
 def is_fallout_voice_root(plugin_dir) -> bool:
-    """True when this plugin's voice tree has no gender level.
-
-    Decided by looking for a real file one level under a voice folder, which is
-    where FO3/FNV puts its recordings and where Oblivion has only directories.
-    """
-    for race_dir in plugin_dir.iterdir():
-        if not race_dir.is_dir():
-            continue
-        for entry in race_dir.iterdir():
-            if entry.is_file() and entry.suffix.lower() == '.' + FALLOUT_VOICE_EXT:
-                return True
-    return False
+    """True when an .ogg sits one level under a voice folder (FO3/FNV; Oblivion has only folders there)."""
+    found = source_files.files_under(plugin_dir, '.' + FALLOUT_VOICE_EXT)
+    return any(rel.count('\\') == 1 for rel in found)
 
 
 def folder_gender(folder: str) -> str:

@@ -18,6 +18,7 @@ import os
 import wave
 
 from asset_convert.audio.mp3_length import mp3_duration
+from asset_convert.sources import source_files
 from output_layout import assets_for
 
 from ..base.text_reader import parse_export_file
@@ -45,7 +46,7 @@ def say_topic_fids(by_type: dict) -> list:
 def _wav_seconds(path: str) -> float:
     """A PCM wav's length, or 0.0 for a compressed one `wave` cannot read."""
     try:
-        with wave.open(path, 'rb') as clip:
+        with source_files.open_binary(path) as handle, wave.open(handle, 'rb') as clip:
             return clip.getnframes() / float(clip.getframerate() or 1)
     except (wave.Error, OSError, EOFError):
         return 0.0
@@ -53,8 +54,8 @@ def _wav_seconds(path: str) -> float:
 
 def _staged_files(voice_root: str) -> dict:
     """{lowercased file stem: path} over the voice tree the extract stage staged."""
-    return {os.path.splitext(name)[0].lower(): os.path.join(folder, name)
-            for folder, _dirs, names in os.walk(voice_root) for name in names}
+    return {os.path.splitext(rel.rpartition(chr(92))[2])[0].lower(): os.path.join(voice_root, *rel.split(chr(92)))
+            for rel in source_files.files_under(voice_root)}
 
 
 def _seconds(path: str) -> float:
@@ -96,7 +97,7 @@ def _staged_sound(assets: str, named: str) -> str:
     stem = os.path.splitext(os.path.join(
         assets, 'sound', *named.replace('/', chr(92)).split(chr(92))))[0]
     return next((stem + ext for ext in ('.wav', '.mp3')
-                 if os.path.isfile(stem + ext)), '')
+                 if source_files.exists(stem + ext)), '')
 
 
 def say_rows(export_dir: str, plugin: str) -> list:

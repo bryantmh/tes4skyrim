@@ -25,10 +25,12 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from asset_convert.nif.sse_nif import read_nif
+from asset_convert.sources import source_files
 from asset_convert.sources.bsa_extract import read_bsa_files
 from asset_convert.sources.skyrim_assets import find_skyrim_data, get_asset_bytes
 from asset_convert.ui.skyrim_skills import parse_strings
 from core.skyrim_language import language
+from output_layout import asset_root, record_dir
 from tes5_import.actors.vanilla_creature_swap import resolve as table_swap
 from tes5_import.base.text_reader import parse_export_file
 from tools.audit.vanilla_swap_records import all_values, card, first, global_id, header_masters, text
@@ -139,7 +141,7 @@ def by_sig(vanilla: dict, *sigs) -> list:
 
 def load_source(plugin: str) -> dict:
     """{signature: [record]} of the plugin's export for the types candidates come from."""
-    export = ROOT / 'export' / plugin
+    export = record_dir(ROOT / 'export', plugin)
     out = {}
     for sig in ('INGR', 'ALCH', 'MISC', 'SLGM', 'FLOR', 'CONT', 'CREA', 'LVLI', 'STAT', 'LIGH'):
         path = export / f'{sig}.txt'
@@ -151,15 +153,16 @@ def load_source(plugin: str) -> dict:
 def source_roots(plugin: str) -> list:
     """Export folders a model resolves under: the plugin's, then every other one with meshes (hybrid borrows)."""
     export = ROOT / 'export'
-    return [export / plugin] + sorted(p for p in export.iterdir() if p.name != plugin and (p / 'meshes').is_dir())
+    own = Path(asset_root(export, plugin))
+    return [own] + sorted(p for p in export.iterdir() if p != own and source_files.is_dir(p / 'meshes'))
 
 
 def find_file(rel: str, roots: list, top: str) -> str:
-    """The first `roots/<top>/rel` that exists, as a string, or ''."""
+    """The first `roots/<top>/rel` that exists (a real file or its source), as a string, or ''."""
     rel = rel.replace('\\', '/').lstrip('/')
     for root in roots:
         path = root / top / rel
-        if path.is_file():
+        if source_files.exists(path):
             return str(path)
     return ''
 

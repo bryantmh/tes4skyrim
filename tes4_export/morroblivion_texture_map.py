@@ -25,6 +25,7 @@ from asset_convert.nif.morroblivion_textures import (ALPHA_NAME, ALPHA_TEST_BITS
                                                      texture_key, write_alpha, write_map)
 from asset_convert.nif.sse_nif import NifFormat, read_nif
 from asset_convert.nif.tex_paths import as_dds, texture_rel_path
+from asset_convert.sources import source_files
 from asset_convert.sources.morrowind_assets import find_archived_mesh
 from asset_convert.sources.source_registry import asset_root, record_dir
 from core.process_job import join_pool_job
@@ -129,7 +130,7 @@ def _worker_init() -> None:
 
 
 def _proven_twins_task(job) -> tuple:
-    """Pool task: (ok, mesh key, twins, worn) for one (vanilla mesh key, vanilla bytes, Morroblivion path) job."""
+    """Pool task: (ok, mesh key, twins, worn) for one (vanilla mesh key, vanilla bytes, Morroblivion bytes) job."""
     mesh, vanilla, morroblivion = job
     try:
         return (True, mesh, *twins_and_worn(vanilla, morroblivion))
@@ -155,7 +156,7 @@ def paired_meshes(models: MorroblivionModels, roots, index) -> dict:
         model = model[len(MESH_PREFIX):] if model.startswith(MESH_PREFIX) \
             else model
         found = next((r / model.replace('\\', '/') for r in roots
-                      if (r / model.replace('\\', '/')).is_file()), None)
+                      if source_files.exists(r / model.replace('\\', '/'))), None)
         if found is not None:
             out[MESH_PREFIX + rel] = found
     return out
@@ -165,13 +166,13 @@ def _shipped(tex: str, roots) -> Path:
     """The Morroblivion texture file `tex` names, or None when none ships."""
     rel = as_dds(texture_rel_path(tex)).replace('\\', '/')
     return next((r / 'textures' / rel for r in roots
-                 if (r / 'textures' / rel).is_file()), None)
+                 if source_files.exists(r / 'textures' / rel)), None)
 
 
 def _pixels(path: Path) -> int:
     """Width times height of a DDS file; 0 when its header cannot be read."""
     try:
-        with open(path, 'rb') as handle:
+        with source_files.open_binary(path) as handle:
             width, height = read_dds_header(handle.read(128))[:2]
     except (OSError, ValueError):
         return 0
@@ -229,7 +230,8 @@ def build_map(meshes: dict, twins: dict, export_dir: str, morroblivion,
 
     `meshes` holds the archived vanilla bytes of each key in `twins`.
     """
-    jobs = [(mesh_key(key[len(MESH_PREFIX):]), meshes[key], str(twins[key])) for key in sorted(meshes)]
+    jobs = [(mesh_key(key[len(MESH_PREFIX):]), meshes[key], source_files.read_bytes(twins[key]))
+            for key in sorted(meshes)]
     found, cutoffs, unreadable = _prove_all(jobs)
     roots = [asset_root(export_dir, name) for name in morroblivion]
     table = {key: _choose(texs, roots) for key, texs in found.items()}
@@ -254,7 +256,7 @@ def prove_map(export_dir: str, morroblivion, vanilla_esm: str, index, progress=p
     for key in twins:
         found = find_archived_mesh(export_dir, key[len(MESH_PREFIX):])
         if found is not None:
-            meshes[key] = found.read_bytes()
+            meshes[key] = source_files.read_bytes(found)
     table, alpha = build_map(meshes, {k: twins[k] for k in meshes}, export_dir, morroblivion, progress)
     write_map(map_dir(export_dir), table)
     write_alpha(map_dir(export_dir), alpha)

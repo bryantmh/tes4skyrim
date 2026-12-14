@@ -219,7 +219,7 @@ def test_the_pack_is_the_last_sub_step_of_each_commands_last_lane(monkeypatch):
     monkeypatch.setattr(eta, "plugin_plan", lambda plugin, steps, workers: {steps[0]: [("Voices", 5.0)]})
     monkeypatch.setattr(eta, "pack_seconds", lambda plugin: 7.0)
     lanes = [Lane("Meshes", "", 0, "meshes", ["A.esm", "B.esm"]), Lane("Sounds", "", 0, "sounds", ["A.esm", "B.esm"]),
-             Lane("Extract", "", 1, "extract", ["A.esm"])]
+             Lane("Export", "", 1, "export", ["A.esm"])]
     plans = estimates(lanes, 4)
     assert [[(p, name) for p, name, *_ in plan] for plan in plans] == [
         [("A.esm", "Voices"), ("B.esm", "Voices")],

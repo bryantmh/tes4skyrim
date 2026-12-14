@@ -11,7 +11,7 @@ Usage:
     python tools/live/graph_vars.py 12033475 --creature export/Oblivion.esm/meshes/creatures/scamp
     python tools/live/graph_vars.py 12033475 120d3aeb --creature ... --watch 5
     python tools/live/graph_vars.py 12033475 --creature ... --only Direction,Speed,IsCasting
-    python tools/live/graph_vars.py 14 --graph-xml export/skyrim_assets/humanoid_graph/0_master.xml --only iGunShots
+    python tools/live/graph_vars.py 14 --graph-xml export/humanoid_graph/0_master.xml --only iGunShots
 
 Chain (verified live 2026-08-23 for the project DB; extended here to values):
     TESForm::LookupByID(formid)            -> Actor*         (stable id 14617)

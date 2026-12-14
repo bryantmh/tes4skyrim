@@ -27,6 +27,7 @@ from asset_convert.havok.hkx_anim import (build_animation_xml,
 from asset_convert.havok.hkx_skeleton import (BONE_RENAMES, ROOT_BONE_NAME,
                                               Bone)
 from asset_convert.havok.hkx_xml import compile_hkx
+from asset_convert.sources import source_files
 from asset_convert.havok.ragdoll_math import (bone_worlds, mat_row_to_quat,
                                               quat_to_mat_row)
 from asset_convert.sources.skyrim_assets import get_asset_bytes
@@ -72,10 +73,8 @@ def _rider_root(clip, sources):
 
 def _kf_files(creature_dir):
     """Every .kf under the creature's folder, idle subfolders included."""
-    for dirpath, _dirs, files in sorted(os.walk(creature_dir)):
-        for fn in sorted(files):
-            if fn.lower().endswith('.kf'):
-                yield os.path.join(dirpath, fn)
+    for rel in sorted(source_files.files_under(creature_dir, '.kf'), key=lambda r: r.rpartition('\\')[::2]):
+        yield os.path.join(creature_dir, *rel.split('\\'))
 
 
 def find_mount_clips(creature_dir, bones, fps=30.0) -> dict:

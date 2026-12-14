@@ -13,8 +13,8 @@ one can have a lip track.
 The only difference from the Oblivion layout is the FILENAME. Morrowind names
 its audio outright (`Vo\d\m\Hlo_DM008.mp3`) while `organize_voice_files` matches
 `<prefix>_<infoFID>_<n>.<ext>` under `sound/Voice/<plugin>/<Race>/<Gender>/`. So
-`morrowind_voice.stage_bark_voices` copies each referenced file into that layout
-under its INFO FormID, and the ordinary pipeline supplies lip, xWMA and fuz
+`morrowind_voice.bark_aliases` points each referenced file into that layout
+under its INFO FormID (a `_ALIASES.txt` row; nothing is copied), and the ordinary pipeline supplies lip, xWMA and fuz
 unchanged.
 
 A bark names its file by STEM, not extension: a record or script may say `.wav`
@@ -24,8 +24,8 @@ ignored, none are missing.
 
 A scripted `Say` line names no race, so it is staged in a neutral bucket
 (`Imperial/M`) and the importer's voicemap sends it to the voice-type folder of
-each authored speaker. A line spoken by something with no mouth is copied under
-`sound/` by `stage_say_sounds`, keeping the SOURCE's extension under the name
+each authored speaker. A line spoken by something with no mouth is pointed at under
+`sound/` by `say_aliases`, keeping the SOURCE's extension under the name
 the script wrote, so the sound stage transcodes an `.mp3` a script called
 `.wav`. See [scripted Say](morrowind_runtime.md#scripted-say).
 
@@ -430,10 +430,10 @@ in `CATEGORY_SPECS`. Every other category is a direct folder mapping.
 Counts match the source census exactly (Oblivion 1104 Dungeon + 767 Public =
 1871; Nehrim 386 + 227 = 613, and 18 + 5 = 23 worldspaces).
 
-## Running the extract stage for a standalone conversion
+## Reading a standalone conversion's Data folder
 <a id="running-extract-stage-standalone-conversion"></a>
 
-`phase_extract` reads the single global `tes4DataPath`, and `find_game_path`
+The Export step reads the single global `tes4DataPath`, and `find_game_path`
 checks that config value BEFORE falling back to registry detection. So a
 standalone total conversion (Nehrim ships its own game folder on another drive)
 works by pointing `tes4DataPath` at that install — which is what the GUI's data

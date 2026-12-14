@@ -64,16 +64,16 @@ def test_every_tracked_path_has_a_rule():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("path,expected", [
-    ("tes5_import/record_types/actors.py", "6. Import"),
-    ("script_convert/converter.py",        "8. Scripts"),
-    ("papyrus_compile.py",                 "8. Scripts"),
-    ("navmesh_pins/Oblivion.esm.json",     "6. Import"),
-    ("asset_convert/nif/nif_converter.py",     "3. Meshes"),
-    ("asset_convert/audio/audio_converter.py",   "7. Sounds"),
+    ("tes5_import/record_types/actors.py", "5. Import"),
+    ("script_convert/converter.py",        "7. Scripts"),
+    ("papyrus_compile.py",                 "7. Scripts"),
+    ("navmesh_pins/Oblivion.esm.json",     "5. Import"),
+    ("asset_convert/nif/nif_converter.py",     "2. Meshes"),
+    ("asset_convert/audio/audio_converter.py",   "6. Sounds"),
     ("asset_convert/lod/lod_gen.py",           "Create LOD"),
-    ("asset_convert/sources/bsa_extract.py",       "2. Extract"),
-    ("asset_convert/spt_reader.py",        "4. SpeedTrees"),
-    ("asset_convert/hkx_convert.py",       "5. Creatures"),
+    ("asset_convert/sources/bsa_extract.py",       "1. Export"),
+    ("asset_convert/spt_reader.py",        "3. SpeedTrees"),
+    ("asset_convert/hkx_convert.py",       "4. Creatures"),
 ])
 def test_stage_paths_are_narrow(path, expected):
     """A stage module selects its own step and not everything."""
@@ -84,7 +84,7 @@ def test_stage_paths_are_narrow(path, expected):
 
 def test_export_also_implies_import():
     """The text cache Export writes is Import's only input."""
-    assert steps("tes4_export/record_types/actors.py")[:2] == ["1. Export", "6. Import"]
+    assert steps("tes4_export/record_types/actors.py")[:2] == ["1. Export", "5. Import"]
 
 
 # ---------------------------------------------------------------------------
@@ -138,8 +138,8 @@ def test_new_core_module_is_never_unmatched():
 
 def test_packing_is_no_step_and_a_packer_change_reruns_a_step_that_packs():
     """A producing step names only itself; the packer's own files name Import, whose run ends in a pack."""
-    assert steps("tes5_import/pipeline.py") == ["6. Import"]
-    assert steps("asset_convert/sources/bsa_pack.py") == ["6. Import"]
+    assert steps("tes5_import/pipeline.py") == ["5. Import"]
+    assert steps("asset_convert/sources/bsa_pack.py") == ["5. Import"]
     assert not any("Pack BSAs" in label for label in rn.STEP_ORDER)
 
 
@@ -194,7 +194,7 @@ def test_notes_name_what_forced_every_step():
 @pytest.mark.parametrize("path", ["native/build.py", "native/dist/navmesh.pyd"])
 def test_native_code_implies_the_asset_steps(path):
     """The native extension feeds meshes, creatures and LOD."""
-    assert "3. Meshes" in steps(path)
+    assert "2. Meshes" in steps(path)
 
 
 @pytest.mark.parametrize("path", ["native/dist/README.md", "native/notes.txt"])
@@ -311,7 +311,7 @@ def test_every_phase_function_in_convert_py_is_mapped():
 
 @pytest.mark.parametrize("old,new,expected", [
     ("return f\n", "return f + 1\n", ["Create LOD"]),
-    ("return x\n", "return x * 2\n", ["6. Import"]),
+    ("return x\n", "return x * 2\n", ["5. Import"]),
     ("return phase_import(OUT)", "return phase_import(OUT + '/x')", []),
     ("return _run_pipeline()", "return _run_pipeline() or 0", []),
     ("import sys\n", "import sys\nimport os\n", []),

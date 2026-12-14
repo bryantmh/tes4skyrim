@@ -12,6 +12,7 @@ import html
 import struct
 
 from asset_convert.game_paths import find_nocase
+from asset_convert.sources import source_files
 from script_convert.pipeline import build_vmad_object_script
 
 from ..base.conditions_falloutnv import has_note_global, note_flag, set_note_flags
@@ -70,9 +71,9 @@ def _texture_size(path: str, roots) -> 'tuple | None':
     """(width, height) of the source DDS `path` under Textures in the first root holding it."""
     parts = path.replace('/', chr(92)).strip(chr(92)).split(chr(92))
     for root in roots or ():
-        found = find_nocase(root, 'textures', *parts)
+        found = find_nocase(root, 'textures', *parts, kind=source_files.exists)
         if found:
-            with open(found, 'rb') as f:
+            with source_files.open_binary(found) as f:
                 height, width = struct.unpack_from('<II', f.read(20), 12)
             return width, height
     return None

@@ -1,21 +1,12 @@
-"""Extract assets from BSA archives with caching support.
+"""Read BSA archives of every generation, say which a plugin claims, and extract them.
 
-Extracts meshes, textures, and sounds from BSA files into the export directory,
-organized by source file. Uses a manifest file to track what has already been
-extracted, preventing redundant re-extraction on reruns.
-
+A game Data plugin reads its archives in place (`source_view`); extraction
+remains for an imported mod's archives (`mod_ingest`), cached by a manifest.
 Reads TES4, FO3 and Skyrim LE/SE archives natively; Morrowind's are read by
 bsa_extract_morrowind.
-
-Voice file organization:
-  TES4 voice path: Sound\\Voice\\<plugin>\\<Race>\\<Gender>\\<quest>_<topic>_<infoFID>_<resp>.mp3
-  TES5 voice path: Sound\\Voice\\<plugin>\\<VoiceType>\\<quest>_<topic>_<infoFID>_<resp>.xwm
-  Use organize_voice_files() to rename/move extracted voice files to TES5 layout.
-  Note: audio format conversion (MP3 → XWM) is handled by ffmpeg (wmav2 96kbps mono).
 """
 import json
 import os
-import shutil
 import struct
 import zlib
 from concurrent.futures import Future, ProcessPoolExecutor
@@ -24,8 +15,6 @@ import lz4.frame
 from asset_convert.sources.bsa_extract_morrowind import (
     is_morrowind_bsa, read_table as read_morrowind_table)
 from asset_convert.sources.bsa_extract_worker import extract_chunk
-from asset_convert.sources.bsa_extract_morrowind_sounds import (
-    extract_loose_audio)
 from core.worker_budget import worker_count
 
 # ---------------------------------------------------------------------------
@@ -38,8 +27,8 @@ _EXTRA_BSA_BASES = {
     "nehrim": ["N", "L"],
     "falloutnv": ["Fallout", "Update"],
     "fallout3": ["Fallout"],
-    "Arktwend_English": ["Morrowind", "Bloodmoon", "Tribunal"],
-    "Arktwend 2.0.0 (DE)": ["Morrowind", "Bloodmoon", "Tribunal"]
+    "arktwend_english": ["Morrowind", "Bloodmoon", "Tribunal"],
+    "arktwend 2.0.0 (de)": ["Morrowind", "Bloodmoon", "Tribunal"]
 }
 
 #: Plugin stem -> bases it alone extracts, last. See: docs/commentary/asset_convert_mod_ingest.md#merged-archives
@@ -56,6 +45,11 @@ _SUPPRESSED_BSA_BASES = {
 }
 
 
+def is_suppressed(source_file) -> bool:
+    """Whether `source_file`'s archives belong to the plugin they were merged into (`_MERGED_DLC_BSA_BASES`)."""
+    return Path(source_file).stem.lower() in _SUPPRESSED_BSA_BASES
+
+
 def get_bsa_files(data_path, source_file):
     """Every BSA a source plugin claims, by name, in the game's Data folder.
 
@@ -67,7 +61,7 @@ def get_bsa_files(data_path, source_file):
     data_dir = Path(data_path)
     stem = Path(source_file).stem  # e.g. "Oblivion", "Knights", "Nehrim"
 
-    if stem.lower() in _SUPPRESSED_BSA_BASES:
+    if is_suppressed(source_file):
         return []
 
     bases = ([stem] + _EXTRA_BSA_BASES.get(stem.lower(), [])
@@ -182,31 +176,6 @@ def save_manifest(extract_dir, manifest):
     os.makedirs(extract_dir, exist_ok=True)
     with open(manifest_path, 'w') as f:
         json.dump(manifest, f, indent=2)
-
-
-def extracted_from(base_dir, bsa_files) -> list:
-    """Where `base_dir`'s earlier archives came from, when not among `bsa_files`.
-
-    An entry written before paths were recorded is named by its archive alone.
-    """
-    current = {os.path.normcase(str(b)) for b in bsa_files}
-    names = {Path(b).name for b in bsa_files}
-    out = set()
-    for name, row in load_manifest(base_dir)['extracted_bsas'].items():
-        path = row.get('path')
-        if path and os.path.normcase(path) not in current:
-            out.add(str(Path(path).parent))
-        elif not path and name not in names:
-            out.add(f'{name} (folder not recorded)')
-    return sorted(out)
-
-
-def _warn_mixed_sources(base_dir, data_path, bsa_files) -> None:
-    """Say where extraction reads from, and warn when `base_dir` already holds other archives' files."""
-    print(f"Extracting from {data_path} into {base_dir}")
-    for other in extracted_from(base_dir, bsa_files):
-        print(f"  WARNING: {base_dir} also holds files extracted from {other}; "
-              f"clear it for a clean extraction from {data_path}")
 
 
 # ---------------------------------------------------------------------------
@@ -440,7 +409,7 @@ _CHUNK_FILES = 1500
 _POOL_MIN_BYTES = 16 * 1024 * 1024
 
 
-def _list_entries(bsa_path):
+def list_entries(bsa_path):
     """(codec, embedded names, [(path, size, offset, compressed)]) for a BSA of any generation."""
     if is_morrowind_bsa(bsa_path):
         table = read_morrowind_table(bsa_path)
@@ -472,7 +441,7 @@ def _plan_archive(bsa_path, base_dir, manifest, force):
     print(f"  Extracting {bsa_key} ({bsa_size / 1024 / 1024:.1f} MB)...")
     stats = {'total_files': 0, 'extracted': 0, 'skipped': 0, 'errors': 0, 'skipped_cached': False}
     try:
-        codec, embedded, listed = _list_entries(bsa_path)
+        codec, embedded, listed = list_entries(bsa_path)
     except Exception as e:
         print(f"    ERROR opening BSA {bsa_key}: {e}")
         return stats
@@ -576,140 +545,6 @@ def extract_bsa(bsa_path, extract_dir, force=False, source_name=None):
     return extract_archives([bsa_path], extract_dir, force, source_name)[0]
 
 
-def extract_assets_for_file(source_file, data_path, extract_dir, force=False):
-    """Extract all BSA assets needed by a given plugin file.
-
-    Args:
-        source_file: Plugin filename (e.g. 'Oblivion.esm').
-        data_path: Path to Oblivion Data directory.
-        extract_dir: Root directory for extracted assets.
-        force: Force re-extraction.
-
-    Returns:
-        dict with overall stats.
-    """
-    # Distinguish "another plugin owns these BSAs" from "we found nothing" —
-    # the former is the intended outcome, not a missing-asset warning.
-    if Path(source_file).stem.lower() in _SUPPRESSED_BSA_BASES:
-        print(f"Skipping BSA extraction for {source_file}: its archives are "
-              f"extracted by the plugin they were merged into "
-              f"(see _MERGED_DLC_BSA_BASES)")
-        return {'bsas_found': 0, 'suppressed': True}
-
-    bsa_files = get_bsa_files(data_path, source_file)
-
-    if not bsa_files:
-        print(f"No BSA files found for {source_file} in {data_path}")
-        return {'bsas_found': 0}
-
-    print(f"Found {len(bsa_files)} BSA(s) for {source_file} in {data_path}:")
-    for b in bsa_files:
-        print(f"  {b.name} ({b.stat().st_size / 1024 / 1024:.1f} MB)")
-
-    totals = {'bsas_found': len(bsa_files), 'bsas_extracted': 0,
-              'bsas_cached': 0, 'total_extracted': 0, 'total_errors': 0}
-
-    # Where this plugin's assets live. For a game-Data plugin that is a folder
-    # named after it; an imported mod's plugins share their MOD's folder. Ask
-    # the resolver rather than assuming (see output_layout).
-    try:
-        from output_layout import asset_root
-        asset_dir_name = asset_root(extract_dir, source_file).name
-    except ImportError:
-        asset_dir_name = source_file
-    _warn_mixed_sources(Path(extract_dir) / asset_dir_name, data_path, bsa_files)
-
-    for stats in extract_archives(bsa_files, extract_dir, force=force, source_name=asset_dir_name):
-        if stats.get('skipped_cached'):
-            totals['bsas_cached'] += 1
-        else:
-            totals['bsas_extracted'] += 1
-            totals['total_extracted'] += stats['extracted']
-            totals['total_errors'] += stats['errors']
-
-    print(f"\nBSA extraction complete: {totals['bsas_extracted']} extracted, "
-          f"{totals['bsas_cached']} cached, "
-          f"{totals['total_extracted']} files written")
-
-    totals['music'] = extract_loose_music(source_file, data_path, extract_dir,
-                                          asset_dir_name, force=force)
-    if any(is_morrowind_bsa(b) for b in bsa_files):
-        totals.update(extract_loose_audio(data_path, extract_dir,
-                                          asset_dir_name, source_file))
-    return totals
-
-
-# ---------------------------------------------------------------------------
-# Loose music
-# ---------------------------------------------------------------------------
-
-# Music is the one asset class no record names a file for: the TES4 engine
-# scans the Data/Music/<Category>/ folder and shuffles whatever it finds, so
-# XCMT/SNAM carry only the 3-value {Default, Public, Dungeon} enum.  Measured:
-# Oblivion.esm references ZERO music paths and Nehrim.esm references 35 (all
-# from SCPT/SOUN) while 76 files sit on disk -- so an "only take what the plugin
-# references" filter would ship nothing for Oblivion and 36% for Nehrim,
-# silencing every town and every fight.  The whole folder comes across.
-MUSIC_EXTS = ('.mp3', '.wav', '.xwm')
-
-
-def _is_masterless(extract_dir, source_file) -> bool:
-    """True when this plugin declares no TES4 masters.
-
-    Music lives loose in a SHARED Data folder: Nehrim's holds five plugins
-    (Nehrim.esm, ORN.esp, Translation.esp, ...) beside one Music folder.  Only
-    the game's own masterless plugin owns it -- attributing it to every plugin
-    in the folder would re-ship 329 MB per dependent ESP.
-    """
-    try:
-        from output_layout import record_dir
-        from core.plugin_masters import masters_from_export_header
-        return not masters_from_export_header(
-            str(record_dir(str(extract_dir), source_file)))
-    except Exception:
-        return False
-
-
-def extract_loose_music(source_file, data_path, extract_dir, asset_dir_name,
-                        force=False) -> dict:
-    """Copy loose Data/Music into extract_dir/<plugin>/music/.
-
-    Loose-only by design: the BSA pass already routes a music entry here via
-    ASSET_CATEGORIES, and Nehrim/Oblivion both ship music as loose files that no
-    BSA contains.  Files already present are left alone so a re-run is cheap.
-    """
-    stats = {'copied': 0, 'cached': 0, 'bytes': 0, 'skipped_reason': None}
-
-    if not _is_masterless(extract_dir, source_file):
-        stats['skipped_reason'] = 'has masters'
-        return stats
-
-    src_root = Path(data_path) / 'Music'
-    if not src_root.is_dir():
-        stats['skipped_reason'] = 'no loose Music folder'
-        return stats
-
-    dst_root = Path(extract_dir) / asset_dir_name / 'music'
-    for root, _dirs, files in os.walk(src_root):
-        for fname in files:
-            src = Path(root) / fname
-            if src.suffix.lower() not in MUSIC_EXTS:
-                continue
-            dst = dst_root / src.relative_to(src_root)
-            if dst.is_file() and not force and dst.stat().st_size:
-                stats['cached'] += 1
-                continue
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-            stats['copied'] += 1
-            stats['bytes'] += src.stat().st_size
-
-    if stats['copied'] or stats['cached']:
-        print(f"Loose music: {stats['copied']} copied, {stats['cached']} cached "
-              f"({stats['bytes'] / 1024 / 1024:.1f} MB)")
-    return stats
-
-
 # ---------------------------------------------------------------------------
 # Asset utilities
 # ---------------------------------------------------------------------------
@@ -720,37 +555,3 @@ def get_asset_category(asset_path: str) -> str:
     parts = asset_path.replace('\\', '/').split('/')
     return parts[0].lower() if parts else ''
 
-
-if __name__ == '__main__':
-    import argparse
-    parser = argparse.ArgumentParser(description='Extract Oblivion BSA assets and organize voice files')
-    parser.add_argument('source_file', help='Plugin filename (e.g. Oblivion.esm)')
-    parser.add_argument('--data-path', required=True,
-                        help='Path to Oblivion Data directory')
-    parser.add_argument('--extract-dir', default='export',
-                        help='Output directory for extracted assets (default: export)')
-    parser.add_argument('--force', action='store_true',
-                        help='Force re-extraction of already-extracted BSAs')
-    parser.add_argument('--organize-voice', metavar='OUTPUT_DIR',
-                        help='After extraction, organize voice files to TES5 layout in OUTPUT_DIR')
-    parser.add_argument('--no-convert-audio', action='store_true',
-                        help='Skip MP3→XWM conversion (copy MP3 files as-is)')
-    parser.add_argument('--ffmpeg', default='ffmpeg', metavar='PATH',
-                        help='Path to ffmpeg executable (default: ffmpeg from PATH)')
-    parser.add_argument('--formid-index', type=int, default=1, metavar='N',
-                        help='TES5 load-order index byte for the plugin own records '
-                             '(default 1 = one master Skyrim.esm precedes the plugin)')
-    args = parser.parse_args()
-
-    extract_assets_for_file(args.source_file, args.data_path,
-                           args.extract_dir, force=args.force)
-
-    if args.organize_voice:
-        from asset_convert.audio.audio_converter import find_voice_map, organize_voice_files
-        source_dir = Path(args.extract_dir) / args.source_file
-        dest_dir = Path(args.organize_voice)
-        organize_voice_files(source_dir, dest_dir, args.source_file,
-                             convert_audio=not args.no_convert_audio,
-                             ffmpeg_path=args.ffmpeg,
-                             formid_index=args.formid_index,
-                             voice_map=find_voice_map('output', args.source_file))

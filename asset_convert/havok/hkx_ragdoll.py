@@ -67,6 +67,7 @@ from asset_convert.havok.ragdoll_bone_words import (AXIAL_WORDS, bone_words,
                                                     is_loose_bone)
 from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies
 from pyffi.formats.nif import NifFormat
+from asset_convert.sources import source_files
 
 hkx_xml.SIGNATURES.update({
     'hkaSkeletonMapper': '0x12df42a5',
@@ -491,7 +492,7 @@ def read_rig(skeleton_nif_path: str):
     See: docs/commentary/asset_convert_creature.md#morrowind-synthetic-ragdolls
     """
     data = NifFormat.Data()
-    with open(skeleton_nif_path, 'rb') as f:
+    with source_files.open_binary(skeleton_nif_path) as f:
         data.read(f)
     attach_synthetic_bodies(data, skeleton_nif_path)
     return data

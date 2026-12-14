@@ -30,7 +30,7 @@ DXSDK_MEMBER = r"DXSDK\Utilities\bin\x86\xWMAEncode.exe"
 #: Where a located xWMAEncode.exe is copied, so every step finds it.
 XWMA_TARGET = XWMAENCODE
 #: The phases whose tools Setup reports, in run order.
-PHASES = ("export", "extract", "meshes", "speedtrees", "creatures", "import", "sounds", "scripts", "lod",
+PHASES = ("export", "meshes", "speedtrees", "creatures", "import", "sounds", "scripts", "lod",
           "pack_bsa", "pack_zip")
 
 

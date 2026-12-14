@@ -41,6 +41,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -51,6 +52,7 @@ from source_paths import find_game_path, load_config
 from asset_convert.speedtree.spt_generator import (TreeGeometry, WORLD_SCALE, COLLISION_MIN_RADIUS,
                             build_tree)
 from asset_convert import paths
+from asset_convert.sources import source_files
 
 #: Committed build artifact from native/src/spt_engine/; absent = use the Python fallback.
 HARNESS = paths.SPT_ENGINE_DUMP
@@ -151,11 +153,12 @@ def run_dump(spt_path: Path, out_bin: Path, seed: int = 1,
         raise EngineUnavailable('no configured Oblivion.exe '
                                 '(set tes4DataPath in conversion_config.json)')
     out_bin.parent.mkdir(parents=True, exist_ok=True)
-    cmd = windows_cmd([str(HARNESS), str(exe), str(spt_path), str(out_bin),
-                       str(int(seed))])
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True,
-                           timeout=timeout, **POPEN_FLAGS)
+        with tempfile.TemporaryDirectory() as scratch:
+            cmd = windows_cmd([str(HARNESS), str(exe), str(source_files.real_path(spt_path, scratch)),
+                               str(out_bin), str(int(seed))])
+            p = subprocess.run(cmd, capture_output=True, text=True,
+                               timeout=timeout, **POPEN_FLAGS)
     except subprocess.TimeoutExpired as e:
         raise EngineUnavailable(f'{spt_path.name}: engine dump timed out') from e
     if p.returncode != 0 or not out_bin.is_file():
@@ -673,6 +676,12 @@ def _leaf_groups_from_centers(tree, centers: np.ndarray, seed: int | None):
     return out, len(verts)
 
 
+def _dump_dir(spt_path: Path) -> Path:
+    """The dump cache folder for `spt_path`: beside the export's source folders, never inside one."""
+    root, parts = source_files.split_asset_path(spt_path)
+    return Path(root, _DUMP_CACHE_DIR, *parts[:-1]) if root else spt_path.parent / _DUMP_CACHE_DIR
+
+
 def build_tree_engine(tree, spt_path: Path, seed: int | None = None,
                       exe: str = '', cache_dir: Path | None = None,
                       with_leaves: bool = True) -> TreeGeometry:
@@ -695,7 +704,7 @@ def build_tree_engine(tree, spt_path: Path, seed: int | None = None,
         raise EngineUnavailable('no configured Oblivion.exe '
                                 '(set tes4DataPath in conversion_config.json)')
     sd = 1 if seed is None else int(seed)
-    cache_dir = Path(cache_dir) if cache_dir else spt_path.parent / _DUMP_CACHE_DIR
+    cache_dir = Path(cache_dir) if cache_dir else _dump_dir(spt_path)
     dump = cache_dir / f'{spt_path.stem}_{sd}.bin'
     if not dump.is_file():
         run_dump(spt_path, dump, seed=sd, exe=exe)

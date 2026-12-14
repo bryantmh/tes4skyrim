@@ -112,6 +112,7 @@ from .tes4_reader import (
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.worker_budget import worker_count
+from asset_convert.sources import asset_refs
 
 EXPORT_DISPATCH = {
     # Items / Objects
@@ -261,9 +262,11 @@ def export_file(all_records: list, output_dir: str, type_filter: set = None,
 
     t_start = time.time()
     if source_path:
-        _export_per_type_parallel(by_type, output_dir, source_path)
+        refs = _export_per_type_parallel(by_type, output_dir, source_path)
     else:
-        _export_per_type_serial(by_type, output_dir, _source_header_size(source_path))
+        refs = _export_per_type_serial(by_type, output_dir, _source_header_size(source_path))
+    asset_refs.write(output_dir, refs)
+    print(f"  Asset paths named: {len(refs)}")
 
     t_end = time.time()
     print(f"  Export formatting/write took {t_end-t_start:.2f}s")
@@ -287,13 +290,16 @@ def _source_header_size(source_path: str) -> int:
 
 
 def _export_per_type_serial(by_type: dict, output_dir: str,
-                            hdr_size: int = RECORD_HEADER_SIZE):
-    """Format fully-parsed records in-process (fallback / test path)."""
+                            hdr_size: int = RECORD_HEADER_SIZE) -> set:
+    """Format fully-parsed records in-process (fallback / test path); return the asset paths they name."""
+    refs = set()
     for sig, records in by_type.items():
         filepath = _type_filepath(sig, output_dir)
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(export_records_for_type(records, hdr_size))
         print(f"    Wrote {filepath} ({len(records)} records)")
+        refs |= asset_refs.collect(records, text_encoding.decode)
+    return refs
 
 
 # --- Parallel formatting -----------------------------------------------------
@@ -308,8 +314,8 @@ _FORMAT_CHUNK_RECORDS = 4000
 _worker_mm = None
 _worker_path = None
 
-def _format_chunk_worker(args: tuple) -> str:
-    """Format one chunk of records; returns the joined text blocks.
+def _format_chunk_worker(args: tuple) -> tuple:
+    """Format one chunk of records; returns (joined text blocks, asset paths they name).
 
     args = (source_path, code page, entries) with entries a list of
     (offset, parent_wrld, parent_cell, parent_dial, is_vwd).
@@ -331,6 +337,7 @@ def _format_chunk_worker(args: tuple) -> str:
         export_falloutnv.prepare_source(mm, n, hdr_size, source_path)
 
     blocks = []
+    refs = set()
     for off, pw, pc, pd, vwd in entries:
         rec = _read_record(mm, off, n, hdr_size=hdr_size)
         rec.parent_wrld = pw
@@ -338,11 +345,12 @@ def _format_chunk_worker(args: tuple) -> str:
         rec.parent_dial = pd
         rec.is_vwd = vwd
         blocks.append(format_record(rec, hdr_size))
-    return "\n\n".join(blocks)
+        refs |= asset_refs.record_keys(rec, text_encoding.decode)
+    return "\n\n".join(blocks), refs
 
 
-def _export_per_type_parallel(by_type: dict, output_dir: str, source_path: str):
-    """Write per-type files, formatting across a process pool.
+def _export_per_type_parallel(by_type: dict, output_dir: str, source_path: str) -> set:
+    """Write per-type files, formatting across a process pool; return the asset paths the records name.
 
     Jobs are emitted in per-type order and ProcessPoolExecutor.map preserves
     that order, so each output file's record order matches the serial path
@@ -370,17 +378,14 @@ def _export_per_type_parallel(by_type: dict, output_dir: str, source_path: str):
 
     workers = min(_WORKER_COUNT, max(1, len(jobs)))
     if workers <= 1:
-        results = map(_format_chunk_worker, jobs)
-        _write_format_results(by_type, output_dir, job_sigs, results)
-    else:
-        with ProcessPoolExecutor(max_workers=workers) as ex:
-            results = ex.map(_format_chunk_worker, jobs)
-            _write_format_results(by_type, output_dir, job_sigs, results)
+        return _write_format_results(by_type, output_dir, job_sigs, map(_format_chunk_worker, jobs))
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        return _write_format_results(by_type, output_dir, job_sigs, ex.map(_format_chunk_worker, jobs))
 
 
 def _write_format_results(by_type: dict, output_dir: str, job_sigs: list,
-                          results):
-    """Stream ordered chunk texts into per-type files."""
+                          results) -> set:
+    """Stream ordered chunk texts into per-type files; return the union of their asset paths."""
     cur_sig = None
     cur_file = None
     first_chunk = True
@@ -392,7 +397,9 @@ def _write_format_results(by_type: dict, output_dir: str, job_sigs: list,
             print(f"    Wrote {_type_filepath(cur_sig, output_dir)} "
                   f"({len(by_type[cur_sig])} records)")
 
-    for sig, text in zip(job_sigs, results):
+    refs = set()
+    for sig, (text, chunk_refs) in zip(job_sigs, results):
+        refs |= chunk_refs
         if sig != cur_sig:
             _close_current()
             cur_sig = sig
@@ -404,6 +411,7 @@ def _write_format_results(by_type: dict, output_dir: str, job_sigs: list,
         cur_file.write(text)
         first_chunk = False
     _close_current()
+    return refs
 
 
 def use_source_codec(source_path: str, records: list) -> str:

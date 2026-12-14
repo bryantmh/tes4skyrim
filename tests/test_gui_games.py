@@ -99,17 +99,6 @@ def test_base_game_is_the_official_list_not_masterless():
             "translation.esp"} <= games.BASE_PLUGINS
 
 
-def test_only_uncleared_unofficial_data_folder_plugins_risk_missing_loose_files():
-    """Official plugins, added mods and plugins the user cleared get no loose-file warning."""
-    def row(name, base=False, mod=None):
-        """A minimal plugin row."""
-        return {"name": name, "base": base, "mod": mod}
-    assert games.loose_risk(row("MyMod.esp"), set())
-    assert not games.loose_risk(row("MyMod.esp"), {"mymod.esp"})
-    assert not games.loose_risk(row("Knights.esp", base=True), set())
-    assert not games.loose_risk(row("MyMod.esp", mod={"id": "x"}), set())
-
-
 def test_each_folder_has_its_own_root():
     """Oblivion, standalone Fallout 3, and a Tale of Two Wastelands New Vegas folder each start with one root."""
     assert games.roots(["Oblivion.esm", "Knights.esp", "BetterMenuControls.esp"]) == {"oblivion.esm"}

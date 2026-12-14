@@ -16,6 +16,7 @@ import os
 import shutil
 import time
 
+from asset_convert.sources import source_files
 from asset_convert.sources.source_registry import companion_name
 from core.plugin_masters import masters_from_export_header
 from output_layout import assets_for, record_dir
@@ -113,7 +114,7 @@ def _marker_meshes(masters, borrowed):
         rel = archive_path(model)
         if rel not in seen:
             found = find_under(roots, rel)
-            seen[rel] = bool(found) and FURNITURE_MARKER in found.read_bytes()
+            seen[rel] = bool(found) and FURNITURE_MARKER in source_files.read_bytes(found)
         return seen[rel]
     return is_marker
 

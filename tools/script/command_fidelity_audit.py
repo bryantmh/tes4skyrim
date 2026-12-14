@@ -26,7 +26,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from asset_convert.game_paths import namespace_for, set_namespace
-from output_layout import plugin_out_root
+from output_layout import MUSIC_MANIFEST, ledger_file, plugin_out_root
 from script_convert import pipeline
 from script_convert.command_rows import KNOWN_COMMANDS
 from script_convert.constants import sanitize_name
@@ -304,11 +304,12 @@ def pipeline_context(export_dir: str, scratch: str) -> dict:
     """
     plugin = os.path.basename(os.path.normpath(export_dir))
     set_namespace(namespace_for(export_dir))
-    manifest = plugin_out_root(os.path.join(ROOT, 'output'), plugin,
-                               export_dir) / 'music_tracks.json'
+    manifest = ledger_file(plugin_out_root(os.path.join(ROOT, 'output'), plugin, export_dir), MUSIC_MANIFEST)
     os.makedirs(os.path.join(scratch, plugin), exist_ok=True)
     if manifest.is_file():
-        shutil.copy(manifest, os.path.join(scratch, plugin, 'music_tracks.json'))
+        copy = ledger_file(os.path.join(scratch, plugin), MUSIC_MANIFEST)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(manifest, copy)
     ctx = pipeline.build_script_context(
         export_dir, os.path.join(scratch, plugin, 'Scripts', 'Source'))
     pipeline.script_worker_init(*ctx['initargs'])

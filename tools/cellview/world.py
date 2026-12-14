@@ -71,7 +71,7 @@ DONE = 'cellview-worker: done'
 TAIL_LINES = 60
 
 
-class _Ids:
+class Ids:
     """The writer calls the navmesh phase makes; the ids only label results here."""
 
     def derive_formid(self, _sig, key):
@@ -134,7 +134,7 @@ def _build(plugin, state, cell):
     t0 = time.time()
     cells = {get_formid(c, 'FormID') for c in by_type.get('CELL', [])
              if (c.get('FormID') or '').upper() == cell} if cell else None
-    cache = build_navmeshes(by_type, _Ids(), ctx, export, plugin, cells)[0]
+    cache = build_navmeshes(by_type, Ids(), ctx, export, plugin, cells)[0]
     out = _by_cell(cache, by_type)
     print('cellview: built %d cells of %s in %.0fs' % (len(out), plugin, time.time() - t0), flush=True)
     return out

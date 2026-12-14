@@ -158,7 +158,7 @@ component PluginList {
                                 border-color: Theme.line;
                                 arch-tag := Text { text: "archive"; font-size: 11px; color: Theme.muted; }
                             }
-                            Text { text: row.origin; font-size: 12.5px; color: row.loose ? Theme.warn : Theme.muted; vertical-alignment: center; overflow: elide; }
+                            Text { text: row.origin; font-size: 12.5px; color: Theme.muted; vertical-alignment: center; overflow: elide; }
                             if row.parts: Btn { text: "Parts"; kind: "link"; small: true; clicked => { Ui.plugin-parts(i); } }
                         }
                         VerticalLayout { width: 130px; alignment: center; HorizontalLayout { alignment: start; Pill { text: row.status; tone: row.tone; } } }
@@ -302,7 +302,7 @@ export component ChooseView {
                         padding: 12px;
                         padding-left: 16px;
                         spacing: 12px;
-                        Muted { text: "Drop a .7z, .zip, .rar or a mod folder here to add it to " + Ui.game-name + ". Installers with options ask which parts to use. Loose files in the game's Data folder are never read, so add any mod that has some this way."; vertical-alignment: center; }
+                        Muted { text: "Drop a .7z, .zip, .rar or a mod folder here to add it to " + Ui.game-name + ". Installers with options ask which parts to use."; vertical-alignment: center; }
                         Btn { text: "Add mod archive"; small: true; clicked => { Ui.add-archive(); } }
                         Btn { text: "Add mod folder"; small: true; clicked => { Ui.add-folder(); } }
                         Btn { text: "Manage added mods"; kind: "link"; small: true; clicked => { Ui.manage-mods(); } }

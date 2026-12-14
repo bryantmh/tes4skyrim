@@ -125,8 +125,7 @@ def adopt(plugin: str, sample: int = SAMPLE_DEFAULT,
         print('  --dry-run: nothing written.')
         return ADOPT_OK
 
-    done, skipped = navm_verify.rekey_cache(jobs, geom_cache,
-                                            _stamped_tag(cache_dir))
+    done, skipped = navm_verify.rekey_cache(jobs, geom_cache)
     with open(os.path.join(cache_dir, 'CACHE_TAG'), 'w') as fh:
         fh.write(want)
     print('  re-keyed %d entries (%d skipped); stamped %s'

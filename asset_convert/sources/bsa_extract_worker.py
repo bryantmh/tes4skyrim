@@ -1,4 +1,4 @@
-"""Process-pool worker for BSA extraction: reads, decompresses and writes one chunk of entries.
+"""Process-pool worker for BSA archives: decompresses one chunk of entries, to extract or to check them.
 
 Kept apart from bsa_extract so a spawned worker imports only zlib and lz4, not the audio stack.
 
@@ -22,18 +22,12 @@ def _write_unlinked(out_path, data) -> None:
         fh.write(data)
 
 
-def extract_chunk(bsa_path, codec, embedded, entries):
-    """Extract `entries` [(out_path, size, offset, compressed)] from one archive.
-
-    `codec` is 'zlib' or 'lz4'; `embedded` says each payload starts with its own
-    bstring path. Returns (extracted, corrupt, errors, messages): an entry whose
-    compressed payload is corrupt counts as `corrupt` and writes nothing.
-    """
+def _payloads(bsa_path, codec, embedded, entries):
+    """(entry, its decompressed bytes, or None when the payload is corrupt) for `entries` [(name, size, offset, compressed)]."""
     decompress = lz4.frame.decompress if codec == 'lz4' else zlib.decompress
-    extracted = corrupt = errors = 0
-    messages = []
     with open(bsa_path, 'rb') as fh:
-        for out_path, size, offset, compressed in entries:
+        for entry in entries:
+            _name, size, offset, compressed = entry
             fh.seek(offset)
             if embedded:
                 name_len = fh.read(1)[0]
@@ -41,16 +35,34 @@ def extract_chunk(bsa_path, codec, embedded, entries):
                 size -= 1 + name_len
             data = fh.read(size)
             try:
-                if compressed:
-                    data = decompress(data[4:])
+                yield entry, decompress(data[4:]) if compressed else data
             except (zlib.error, RuntimeError):
-                corrupt += 1
-                continue
-            try:
-                _write_unlinked(out_path, data)
-                extracted += 1
-            except Exception as exc:
-                errors += 1
-                if len(messages) < _MAX_MESSAGES:
-                    messages.append(f'{out_path}: {exc}')
+                yield entry, None
+
+
+def extract_chunk(bsa_path, codec, embedded, entries):
+    """Extract `entries` [(out_path, size, offset, compressed)] from one archive.
+
+    `codec` is 'zlib' or 'lz4'; `embedded` says each payload starts with its own
+    bstring path. Returns (extracted, corrupt, errors, messages): an entry whose
+    compressed payload is corrupt counts as `corrupt` and writes nothing.
+    """
+    extracted = corrupt = errors = 0
+    messages = []
+    for (out_path, *_rest), data in _payloads(bsa_path, codec, embedded, entries):
+        if data is None:
+            corrupt += 1
+            continue
+        try:
+            _write_unlinked(out_path, data)
+            extracted += 1
+        except Exception as exc:
+            errors += 1
+            if len(messages) < _MAX_MESSAGES:
+                messages.append(f'{out_path}: {exc}')
     return extracted, corrupt, errors, messages
+
+
+def corrupt_entries(bsa_path, codec, embedded, entries) -> list:
+    """The names among `entries` [(name, size, offset, compressed)] whose compressed payload does not decompress."""
+    return [entry[0] for entry, data in _payloads(bsa_path, codec, embedded, entries) if data is None]

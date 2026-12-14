@@ -24,13 +24,13 @@ def _run_with(monkeypatch, runners):
 
 
 def test_a_raising_step_fails_alone_and_earlier_steps_stay_stamped(monkeypatch):
-    """Export and Extract are stamped even though Meshes raises after them."""
+    """Export and SpeedTrees are stamped even though Meshes raises between them."""
     def boom(_fn):
         """Stand in for the book-art crash."""
         raise FileNotFoundError("book INAM template not found")
-    runners = {"export": lambda fn: True, "extract": lambda fn: True, "meshes": boom, "speedtrees": lambda fn: True}
+    runners = {"export": lambda fn: True, "meshes": boom, "speedtrees": lambda fn: True}
     stamped, step_ok, success = _run_with(monkeypatch, runners)
-    assert stamped == ["export", "extract", "speedtrees"]
+    assert stamped == ["export", "speedtrees"]
     assert step_ok["meshes"] == {"A.esp": False}
     assert success is False
 

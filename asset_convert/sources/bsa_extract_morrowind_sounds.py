@@ -1,23 +1,18 @@
 """
-The sounds and bark recordings a Morrowind plugin ships.
+The bark and `Say` recordings a Morrowind plugin ships.
 
-Morrowind keeps neither in its BSA: sound effects sit loose under `Data
-Files\\Sound\\` and the voice recordings under `Sound\\Vo\\`, so the ordinary
-archive walk reaches none of them. Both are therefore copied by name, and both
-are scoped to what THIS plugin owns -- a plugin ships a file when one of its
-own records names it and no master already does -- so an expansion never
-re-copies its master's tree.
+Morrowind keeps voice recordings loose under `Sound\\Vo\\` and finds them by
+race and sex folder, not by a record path, so each speaker's line is pointed at
+from the TES4 voice layout here (`source_view.add_aliases`); nothing is copied. Sound effects are loose files like any other and
+come across through `loose_assets`.
 
 See: docs/commentary/asset_convert_audio.md#morrowind-barks
-See: docs/commentary/tes4_export_morrowind.md#which-sounds-a-plugin-ships
 """
 
 import os
-from pathlib import Path
 
-from asset_convert.audio.morrowind_voice import (stage_bark_voices,
-                                                 stage_say_sounds)
-from asset_convert.sources.bsa_extract_morrowind import copy_loose_sounds
+from asset_convert.audio.morrowind_voice import bark_aliases, say_aliases
+from asset_convert.sources.source_view import add_aliases
 
 #: The staging bucket of a scripted `Say` line; the importer's voicemap names its real folders.
 _SAY_VOICE_FOLDER = 'Imperial'
@@ -62,46 +57,13 @@ def collect_say_sounds(extract_dir, source_file) -> list:
             if rec.get('MorrowindSay') and rec.get('FNAM.Filename')]
 
 
-def stage_voices(extract_dir, source_file, sound_dir, asset_dir) -> int:
-    """Stage every bark and `Say` recording this plugin's export names.
+def stage_voices(extract_dir, source_file, sound_dir) -> int:
+    """Point at every bark and `Say` recording this plugin's export names, from the voice layout; how many.
 
     See: docs/commentary/asset_convert_audio.md#morrowind-barks
     """
-    return (stage_bark_voices(collect_bark_voices(extract_dir, source_file),
-                              sound_dir, asset_dir,
-                              os.path.basename(source_file))
-            + stage_say_sounds(collect_say_sounds(extract_dir, source_file),
-                               sound_dir, asset_dir))
-
-
-def owned_sounds(extract_dir, source_file) -> set:
-    """The loose sounds this plugin ships: what it names, less what a master names.
-
-    Replaces the masterless gate loose music still uses: music is folder-scanned
-    by the engine and has no per-file owner, but every sound is named by a SOUN,
-    so an expansion ships exactly the files it adds.
-    See: docs/commentary/tes4_export_morrowind.md#which-sounds-a-plugin-ships
-    """
-    from asset_convert.sources.morrowind_sound_scope import owned_files
-    from core.plugin_masters import master_dir, masters_from_export_header
     from output_layout import record_dir
-    own = str(record_dir(str(extract_dir), source_file))
-    return owned_files(own, [master_dir(own, name)
-                             for name in masters_from_export_header(own)])
-
-
-def extract_loose_audio(data_path, extract_dir, asset_dir_name,
-                        source_file) -> dict:
-    """Copy this plugin's loose sounds and stage its bark voices.
-
-    See: docs/commentary/asset_convert_audio.md#morrowind-barks
-    """
-    asset_dir = Path(extract_dir) / asset_dir_name
-    owned = owned_sounds(extract_dir, source_file)
-    sounds = copy_loose_sounds(data_path, asset_dir, owned)
-    print(f"Loose Morrowind sounds: {sounds} of {len(owned)} "
-          f"owned files copied")
-    voices = stage_voices(extract_dir, source_file,
-                          Path(data_path) / 'Sound', asset_dir)
-    print(f"Morrowind bark voices staged: {voices}")
-    return {'sounds': sounds, 'voices': voices}
+    rows = {**bark_aliases(collect_bark_voices(extract_dir, source_file), sound_dir, os.path.basename(source_file)),
+            **say_aliases(collect_say_sounds(extract_dir, source_file), sound_dir)}
+    add_aliases(record_dir(str(extract_dir), source_file), {path: (src, '') for path, src in rows.items()})
+    return len(rows)

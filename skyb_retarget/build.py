@@ -23,6 +23,7 @@ import sys
 import numpy as np
 
 from asset_convert.havok.clip_retarget import Skeleton
+from asset_convert.sources import source_files
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import (DEFAULT_EXPORT, DEFAULT_OUTPUT, REPO_ROOT,
                            asset_root, plugin_out_root, tree_members,
@@ -71,20 +72,20 @@ def _weighted_bones() -> set:
 def stage_creature(creature_dir: str, out_dir: str, rig: dict) -> dict:
     """Copy the creature folder with a fitted skeleton.nif and retargeted .kf files."""
     shutil.rmtree(out_dir, ignore_errors=True)
-    shutil.copytree(creature_dir, out_dir)
+    for rel, src in source_files.files_under(creature_dir).items():
+        source_files.copy_source(src, os.path.join(out_dir, *rel.split('\\')))
     report = write_fitted_skeleton(
         os.path.join(creature_dir, 'skeleton.nif'),
         os.path.join(out_dir, 'skeleton.nif'), rig['new_world'],
         dreugh_map.SWING, _weighted_bones())
     report['clips'] = {}
-    for dirpath, _dirs, files in os.walk(creature_dir):
-        for fn in sorted(f for f in files if f.lower().endswith('.kf')):
-            src_kf = os.path.join(dirpath, fn)
-            rel = os.path.relpath(src_kf, creature_dir)
-            report['clips'][rel] = rewrite_kf(
-                src_kf, os.path.join(out_dir, rel), rig['src'], rig['dst'],
-                rig["limbs"])
-            print(f'  retargeted {rel}: {report["clips"][rel]} tracks', flush=True)
+    for key in sorted(source_files.files_under(creature_dir, '.kf')):
+        rel = os.path.join(*key.split('\\'))
+        src_kf = os.path.join(creature_dir, rel)
+        report['clips'][rel] = rewrite_kf(
+            src_kf, os.path.join(out_dir, rel), rig['src'], rig['dst'],
+            rig["limbs"])
+        print(f'  retargeted {rel}: {report["clips"][rel]} tracks', flush=True)
     return report
 
 

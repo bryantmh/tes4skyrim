@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from asset_convert.speedtree.spt_parser import parse_spt
 from asset_convert.speedtree.spt_generator import build_tree
 from asset_convert.nif.flipbook import decode_dds
+from asset_convert.sources import source_files
 
 _TEX_CACHE = {}
 
@@ -59,11 +60,9 @@ def _find_texture(basename: str, tex_root: Path) -> Path | None:
     stem = Path(basename.replace('\\', '/')).stem.lower()
     for sub in ('leaves', 'branches', ''):
         d = tex_root / sub if sub else tex_root
-        if not d.is_dir():
-            continue
-        for p in d.iterdir():
-            if p.suffix.lower() == '.dds' and p.stem.lower() == stem:
-                return p
+        for name in source_files.listdir(d):
+            if Path(name).suffix.lower() == '.dds' and Path(name).stem.lower() == stem:
+                return d / name
     return None
 
 
@@ -265,7 +264,7 @@ def render_tree(spt_path: Path, tex_root: Path, views=(0.0,), size=800,
 
     # Oblivion's own billboard render (ground truth), if available
     bb = tex_root / 'billboards' / (Path(spt_path).stem.lower() + '.dds')
-    if bb.exists():
+    if source_files.exists(bb):
         try:
             w, h, bgra = decode_dds(bb)
             bbimg = Image.frombytes('RGBA', (w, h), bytes(bgra), 'raw', 'BGRA')
@@ -317,7 +316,7 @@ def main():
     files = []
     for p in args.paths:
         p = Path(p)
-        files.extend(sorted(p.rglob('*.spt')) if p.is_dir() else [p])
+        files.extend([p / rel for rel in source_files.relative_paths(p, '.spt')] if source_files.is_dir(p) else [p])
     if args.max:
         files = files[:args.max]
     views = [float(v) for v in args.views.split(',')]

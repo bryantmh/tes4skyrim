@@ -32,6 +32,7 @@ apply_patches()
 from asset_convert.havok.hkx_xml import (HkxPackfile, compile_hkx, decompile_hkx,
                                    fmt_vec)
 from pyffi.formats.nif import NifFormat
+from asset_convert.sources import source_files
 
 UNLOCKED_BONES = {'Bip01', 'Bip01 NonAccum', 'Root Bone NonAccum'}
 
@@ -171,7 +172,7 @@ def collect_bones(root_node) -> list:
 
 def load_skeleton_bones(skeleton_nif_path: str) -> list:
     data = NifFormat.Data()
-    with open(skeleton_nif_path, 'rb') as f:
+    with source_files.open_binary(skeleton_nif_path) as f:
         data.read(f)
     return collect_bones(find_skeleton_root(data))
 
@@ -290,7 +291,7 @@ def add_skeleton_node(skeleton_nif: str, name: str, entry: dict, renames: dict =
     """
     from asset_convert.nif.nif_flags import NIF_FLAGS
     data = NifFormat.Data()
-    with open(skeleton_nif, 'rb') as f:
+    with source_files.open_binary(skeleton_nif) as f:
         data.read(f)
     nodes = {bytes(b.name).rstrip(b'\x00').decode('latin-1'): b
              for root in data.roots if root is not None

@@ -1,14 +1,11 @@
-"""Vanilla Skyrim asset lookup with automatic BSA extraction.
+"""Vanilla Skyrim asset lookup, read straight from the game's archives.
 
 THIS MODULE IS FOR THE RUNTIME PIPELINE ONLY -- i.e. code that must ship a
 vanilla Skyrim file into the converted output (body/hands/feet meshes for skin
 splicing, the book reading templates, ...).  Such code must never resolve
 through references/, because references/ is a comparison tree that is not
-guaranteed to be present.  For those callers the search order is:
-
-    1. export/skyrim_assets/<rel>           (cache of prior BSA extractions)
-    2. the game's own SSE BSA archives      (auto-detected via registry),
-       extracted on demand and cached in 1.
+guaranteed to be present.  Those callers read the game's own SSE BSA
+archives (auto-detected via registry); no copy is kept in export/.
 
 DO NOT USE THIS MODULE TO ANSWER "what does vanilla do here?" WHILE DEBUGGING.
 That is the exact opposite rule: CLAUDE.md forbids reading the live SSE install
@@ -22,12 +19,18 @@ BSA-sourced files are SSE-format; read them with asset_convert.nif.sse_nif
 (pyffi Patch 8 + BSTriShape->NiTriShape conversion).
 """
 
+import functools
 import os
+import shutil
 from pathlib import Path
-from asset_convert import paths
+
+from asset_convert.sources import asset_refs
+from asset_convert.sources.output_files import read_member
+from asset_convert.sources.source_view import archive_members
 from source_paths import data_folder, find_game_path, load_config
 
-_CACHE_DIR = paths.EXPORT / 'skyrim_assets'
+#: Folder under the export root where older builds cached extracted vanilla files.
+LEGACY_CACHE = 'skyrim_assets'
 
 _skyrim_data_override = None
 _skyrim_data_cached = False
@@ -106,39 +109,29 @@ def get_asset_bytes(rel):
     answer for NIF structure questions, and `tools/` was never checked first.
 
     rel: data-relative path, e.g. r'meshes\\actors\\character\\character
-    assets\\malebody_0.nif'.  Search order: extraction cache, then game BSAs
-    (SSE format; extracted + cached).
+    assets\\malebody_0.nif', looked up in the game's BSAs (SSE format).
     """
-    rel = rel.replace('/', '\\').lstrip('\\')
-
-    cached = _CACHE_DIR / Path(*rel.split('\\'))
-    if cached.is_file():
-        return cached.read_bytes()
-
     data_dir = find_skyrim_data()
     if not data_dir:
         return None
-    from asset_convert.sources.bsa_extract import read_bsa_files
-    candidates = []
-    for pattern in _bsa_globs_for(rel):
-        candidates.extend(sorted(Path(data_dir).glob(pattern)))
-    for bsa in candidates:
-        found = read_bsa_files(str(bsa), [rel])
-        raw = found.get(rel.lower())
-        if raw is not None:
-            # Cache atomically: pool workers may race on the same file.
-            cached.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cached.with_suffix(cached.suffix + '.tmp%d' % os.getpid())
-            tmp.write_bytes(raw)
-            try:
-                os.replace(tmp, cached)
-            except OSError:
-                try:
-                    tmp.unlink()
-                except OSError:
-                    pass
-            return raw
+    key = asset_refs.normalize(rel)
+    for pattern in _bsa_globs_for(key):
+        for bsa in sorted(Path(data_dir).glob(pattern)):
+            member = _members(str(bsa)).get(key)
+            if member is not None:
+                return read_member(member)
     return None
+
+
+@functools.lru_cache(maxsize=None)
+def _members(bsa: str) -> dict:
+    """{key: Member} of one game archive, listed once per process."""
+    return archive_members(bsa)
+
+
+def drop_legacy_cache(export_dir) -> None:
+    """Delete the vanilla files older builds extracted into `export/skyrim_assets`."""
+    shutil.rmtree(Path(export_dir, LEGACY_CACHE), ignore_errors=True)
 
 
 def get_body_nif_bytes(basename):

@@ -109,16 +109,6 @@ def test_skin_and_weight(measured):
     assert faces.face_morphs(_rec(), 0xDEADBEEF, False) is None
 
 
-def test_archive_cache_write_is_atomic(tmp_path, monkeypatch):
-    """An extracted archive entry lands whole under its name, with no temp file left."""
-    from asset_convert.sources import morrowind_assets
-    monkeypatch.setattr(morrowind_assets, 'read_entry', lambda *entry: b'payload')
-    target = tmp_path / 'textures' / 'tx_head.dds'
-    assert morrowind_assets._cache_entry(target, ('a.bsa', 0, 7)) == target
-    assert target.read_bytes() == b'payload'
-    assert [p.name for p in target.parent.iterdir()] == ['tx_head.dds']
-
-
 def test_export_writes_head_and_hair_parts():
     """export_NPC_'s head-part lines name each BODY id and its mesh."""
     def sub(sig, text):

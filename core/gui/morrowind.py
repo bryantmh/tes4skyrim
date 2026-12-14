@@ -218,12 +218,12 @@ def add_morroblivion_dir(picked: str) -> str:
 
 
 def hybrid_export_cmd(session, data_dir: str) -> list:
-    """Export and extract Morrowind_ob.esm from `data_dir`, with its masters that have no export yet:
+    """Export Morrowind_ob.esm from `data_dir`, with its masters that have no export yet:
     all hybrid mode borrows from. See: docs/commentary/tes4_export_morrowind.md#hybrid-mode"""
     masters = [m for m in get_masters_from_binary(os.path.join(data_dir, MORROBLIVION_ESM))
                if not source_registry.record_dir(str(EXPORT_DIR), m).is_dir()]
     return python_cmd(REPO_ROOT / "convert.py", "-f", *masters, MORROBLIVION_ESM, "--export-only",
-                      "--extract-only", "--data-dir", data_dir, "--output-dir", session.out_root())
+                      "--data-dir", data_dir, "--output-dir", session.out_root())
 
 
 # ---------------------------------------------------------------------------

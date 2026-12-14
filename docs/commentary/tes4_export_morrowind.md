@@ -2416,11 +2416,10 @@ mods. Copying the tree wholesale would make every plugin re-ship its neighbours'
 audio.
 
 A plugin therefore ships a file when **it names the file and no master of it
-does**. `SOUN.FNAM` is the only record-side path -- DOOR, LIGH and ACTI name a
-SOUN by ID, which resolves to that SOUN's own file -- so the reference set is
-one scan of `SOUN.txt` per plugin, minus the same scan over each converted
-master. An unconverted master contributes nothing, which keeps a standalone
-plugin self-sufficient.
+does**. An unconverted master contributes nothing, which keeps a standalone
+plugin self-sufficient. This rule now covers every loose file of every game,
+not only Morrowind sounds, and reads the names from the source binary:
+[asset_convert_loose_files.md](asset_convert_loose_files.md).
 
 The `vo` tree is excluded and NOT yet converted: Morrowind has no voice-type
 record, and resolves NPC voice purely by path convention

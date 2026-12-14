@@ -5,6 +5,7 @@ import os
 import pytest
 
 from asset_convert.sources import stage_stamp
+from output_layout import ledger_file
 
 
 @pytest.fixture
@@ -60,7 +61,7 @@ def test_another_option_is_stale(stage):
 
 def test_changed_code_is_stale(stage):
     """A converter source whose content changed makes the stage stale."""
-    path = stage[0] / stage_stamp.STAMP_NAME
+    path = ledger_file(stage[0], stage_stamp.STAMP_NAME)
     stamps = json.loads(path.read_text(encoding='utf-8'))
     code = stamps['meshes:tes4']['code']
     code[next(iter(code))] = [0, 0, 'old']

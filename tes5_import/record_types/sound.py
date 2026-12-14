@@ -7,6 +7,8 @@ no dialogue at all.
 import os
 import struct
 
+from asset_convert.sources import source_files
+
 from ..base.tes5_reader import REC_HDR, decompress, first_sub
 from .sound_falloutnv import MENU_SOUNDS
 from .common import (
@@ -205,11 +207,7 @@ def _sound_anam_paths(filename: str) -> list:
 
     rel = filename.replace('/', '\\').strip('\\')
     src = os.path.join(_SOUND_SOURCE_DIR, 'sound', *rel.split('\\'))
-    try:
-        entries = sorted(os.listdir(src))
-    except OSError:
-        return literal
-
+    entries = source_files.listdir(src)
     variants = [_sound_path(f'{rel}\\{e}') for e in entries
                 if e.lower().endswith(_AUDIO_EXTS)]
     return variants or literal

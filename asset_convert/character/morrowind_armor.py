@@ -40,7 +40,7 @@ from asset_convert.character.skyrim_overrides import OBLIVION_TO_SKYRIM_BONE_MAP
 from asset_convert.character.wearable_plan import iter_records
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.sse_nif import read_nif
-from asset_convert.sources import base_plugins
+from asset_convert.sources import base_plugins, source_files
 from asset_convert.sources.morrowind_assets import resolve_mesh
 from tes4_export.morrowind_armor import WORN_DIR
 
@@ -141,7 +141,7 @@ def _full_transform(node, part_root) -> np.ndarray:
 
 def bind_worlds(path) -> dict:
     """{Bip01 bone: 4x4} of a part file's bind skeleton, root transform included."""
-    root = read_nif(str(path)).roots[0]
+    root = read_nif(source_files.read_bytes(path)).roots[0]
     return {get_block_name(n): _full_transform(n, root) for n in root.tree()
             if isinstance(n, NifFormat.NiNode) and get_block_name(n).startswith(_BONE_PREFIX)}
 
@@ -312,7 +312,7 @@ class RestSkeleton:
 
     def __init__(self, path, skyrim: dict, bind: dict = None, female: bool = False):
         """Index `path` against the Skyrim skeleton `skyrim` and the bind skeleton `bind`."""
-        data = read_nif(str(path))
+        data = read_nif(source_files.read_bytes(path))
         old_root = data.roots[0]
         self.skyrim, self.bind, self.female, self._corrections = skyrim, bind or {}, female, None
         self._centrings = None
@@ -714,7 +714,7 @@ def assemble(skel: RestSkeleton, parts, roots, out_name: str,
         node_name = PART_ATTACH_NODES.get(slot)
         if node_name not in skel.attach:
             raise ValueError(f'slot {slot} has no attach node in the skeleton')
-        loaded.append((slot, node_name, read_nif(str(path)).roots[0]))
+        loaded.append((slot, node_name, read_nif(source_files.read_bytes(path)).roots[0]))
     skinned = rigid_world or any(
         slot != _SHIELD_SLOT and shape.skin_instance is not None
         for slot, _node, part_root in loaded for shape in _geometries(part_root))

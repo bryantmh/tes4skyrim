@@ -10,7 +10,10 @@ See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geom
 """
 
 import os
+import pickle
 from collections import defaultdict
+
+from .geom_cache import builds, entry_geometry, geom_cache_path, write
 
 #: Cells re-built and compared against the cache on every import, by default.
 VERIFY_DEFAULT = 40
@@ -144,30 +147,34 @@ def report_verification(cache: dict, geom_cache) -> bool:
     return True
 
 
-def _stored_hash(geom_cache, key) -> str:
-    """The hash one cell's cache entry was stored under, or '' when it has none."""
-    import pickle
-    from .from_pgrd import geom_cache_path
+def _stored(geom_cache, key) -> tuple:
+    """({hash: build} one cell's cache file holds, the cache tag it was written under); ({}, '') without one."""
     try:
         with open(geom_cache_path(geom_cache, *key), 'rb') as fh:
-            return pickle.load(fh).get('hash') or ''
+            blob = pickle.load(fh)
+        return builds(blob), blob.get('tag') or ''
     except Exception:
+        return {}, ''
+
+
+def _stale_by_code(job: dict, geom_cache) -> str:
+    """The hash of the cell's stored build older code made from today's inputs, else ''.
+
+    It is this job's key under the file's own tag: the same inputs (meshes,
+    references, pins) built by older code. Any build the file holds counts. A
+    cell whose inputs changed is not adoptable; it regenerates on its own.
+    See: docs/commentary/tes5_import_navmesh.md#adoption-samples-only-stale-entries
+    """
+    held, old = _stored(geom_cache, job['key'])
+    if not held or not old or old == geom_cache[1]:
         return ''
+    was = _job_key(job, (geom_cache[0], old))
+    return was if was in held else ''
 
 
 def _stale_jobs(jobs: list, geom_cache) -> list:
-    """Jobs whose cache entry was stored by OTHER code, the only ones adoption can prove.
-
-    An entry already keyed to the current code matches it by construction, so a
-    sample drawn from those proves nothing about the rest.
-    See: docs/commentary/tes5_import_navmesh.md#adoption-samples-only-stale-entries
-    """
-    out = []
-    for job in jobs:
-        was = _stored_hash(geom_cache, job['key'])
-        if was and was != _job_key(job, geom_cache):
-            out.append(job)
-    return out
+    """Jobs whose entry older code built from today's inputs: the only ones adoption can prove."""
+    return [job for job in jobs if _stale_by_code(job, geom_cache)]
 
 
 def _sampled_with_entries(jobs: list, geom_cache, sample: int) -> tuple:
@@ -176,15 +183,14 @@ def _sampled_with_entries(jobs: list, geom_cache, sample: int) -> tuple:
     Reading the stored payload first keeps un-cached cells out of the rebuild
     entirely: there is nothing to compare them against.
     """
-    from .from_pgrd import cached_geometry
     picked = [dict(j) for j in _stale_jobs(jobs, geom_cache)]
     mark_jobs(picked, sample)
     todo, stored = [], []
     for job in [j for j in picked if j.get('verify')]:
-        got = cached_geometry(geom_cache, *job['key'])
-        if got is not None:
+        build = _stored(geom_cache, job['key'])[0].get(_stale_by_code(job, geom_cache))
+        if build is not None:
             todo.append(dict(job, prove=True))
-            stored.append(got)
+            stored.append(entry_geometry(build))
     return todo, stored
 
 
@@ -236,72 +242,40 @@ def _job_key(job: dict, geom_cache) -> str:
                          job.get('extra_door_refrs'), job.get('spawns'))
 
 
-def _pins_since(job: dict, geom_cache, old_tag: str) -> str:
-    """The hash a pinned cell's entry must carry for its pins to be unchanged; '' if unpinned.
-
-    A re-key proves only that the CODE did not move the geometry, so a pinned
-    cell keeps its entry only when the old tag with today's pins reproduces
-    the stored hash.  See: docs/commentary/tes5_import_navmesh.md#adopt-and-pins
-    """
-    from .from_pgrd import cell_pins
-    if not cell_pins(job['pgrd_rec'], job['cell_rec'])[1]:
-        return ''
-    return _job_key(job, (geom_cache[0], old_tag)) if old_tag else '-'
-
-
 def rekey_entry(path: str, want: str, was: str = '', tag: str = '') -> bool:
-    """Rewrite one entry's stored hash (and cache `tag`) in place.  True when it changed.
+    """Make one file's build `was` (its top-level one when empty) its only build, under hash `want` and
+    cache `tag`.  True when it changed.
 
-    A non-empty `was` must equal the stored hash, else the entry is left stale.  The file's other
-    builds are dropped (their hashes carry the old tag), and so is its open lattice: adoption proves
-    the geometry, not the first mesh the mask came from.
+    The file's other builds are dropped (their hashes carry the old tag), and so is the build's open
+    lattice: adoption proves the geometry, not the first mesh the mask came from.
     """
-    import pickle
     try:
         with open(path, 'rb') as fh:
             blob = pickle.load(fh)
-        if blob.get('hash') == want or (was and blob.get('hash') != was):
+        build = builds(blob).get(was or blob.get('hash'))
+        if build is None or blob.get('hash') == want:
             return False
-        blob['hash'] = want
-        blob['tag'] = tag
-        blob.pop('more', None)
-        blob.pop('open', None)
-        tmp = '%s.tmp%d' % (path, os.getpid())
-        with open(tmp, 'wb') as fh:
-            pickle.dump(blob, fh, pickle.HIGHEST_PROTOCOL)
-        os.replace(tmp, path)
+        write(path, want, {k: v for k, v in build.items() if k != 'open'}, tag)
         return True
     except Exception:
         return False
 
 
-def rekey_cache(jobs: list, geom_cache, old_tag: str = '') -> tuple:
-    """Re-key every entry that has a job to the CURRENT tag.  (done, skipped).
+def rekey_cache(jobs: list, geom_cache) -> tuple:
+    """Re-key each entry only the navmesh code made stale to the CURRENT tag.  (done, skipped).
 
-    Hashes come from `cell_geom_key`, so no geometry is built.  A pinned cell
-    is re-keyed only when its pins are what `old_tag`'s build applied.
+    Hashes come from `cell_geom_key`, so no geometry is built. An entry whose
+    inputs changed is skipped and regenerates.
+    See: docs/commentary/tes5_import_navmesh.md#adopt-and-pins
     """
-    cache_dir = geom_cache[0]
-    by_key = {j['key']: j for j in jobs}
     done = skipped = 0
-    for name in sorted(os.listdir(cache_dir)):
-        if not name.endswith('.pkl'):
-            continue
-        try:
-            key = tuple(int(x, 16) for x in name[:-4].split('_'))
-        except ValueError:
-            skipped += 1
-            continue
-        job = by_key.get(key)
-        if job is None:
-            skipped += 1
-            continue
-        fresh = _job_key(job, geom_cache)
-        if not fresh:
-            skipped += 1
-        elif rekey_entry(os.path.join(cache_dir, name), fresh,
-                         _pins_since(job, geom_cache, old_tag), geom_cache[1]):
+    for job in jobs:
+        was = _stale_by_code(job, geom_cache)
+        if was and rekey_entry(geom_cache_path(geom_cache, *job['key']),
+                               _job_key(job, geom_cache), was, geom_cache[1]):
             done += 1
+        else:
+            skipped += 1
     return done, skipped
 
 
@@ -344,7 +318,7 @@ def adopt_if_unchanged(jobs: list, geom_cache, sample: int = None,
         print('    cell %08X differs after %d compared -- a real geometry '
               'change; regenerating.' % (bad[0][0], checked), flush=True)
         return False
-    done, _skipped = rekey_cache(jobs, geom_cache, old_tag)
+    done, _skipped = rekey_cache(jobs, geom_cache)
     try:
         with open(os.path.join(cache_dir, 'CACHE_TAG'), 'w') as fh:
             fh.write(tag)

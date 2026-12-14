@@ -27,6 +27,7 @@ from asset_convert.nif.tex_paths import (bs_pp_texture_slots, full_res_twin, low
                                          rewrite_tex_path, top_level_twin)
 from asset_convert.nif.uv_transform import base_map, expand_harvested
 from asset_convert.sources import base_plugins as _base_plugins
+from asset_convert.sources import source_files
 from asset_convert.texture import landscape_normals, parallax, spec_mask
 
 #: Written by convert.py, read by the census tools.
@@ -170,7 +171,7 @@ def resolve_source_texture(tex_rel, src_nif_path, fallback_roots=()):
     trees = [(norm[:i + 1], 'textures')] if i >= 0 else []
     for base, *parts in trees + [(root,) for root in fallback_roots or ()]:
         cand = os.path.join(base, *parts, rel.replace('\\', os.sep))
-        if os.path.isfile(cand):
+        if source_files.exists(cand):
             return cand
         cand = find_nocase(base, *parts, rel, listing=_source_listing)
         if cand:
@@ -400,11 +401,10 @@ def _classify_alpha(src):
     info = _PARALLAX_ALPHA_CACHE.get(key)
     if info is None:
         try:
-            with open(src, 'rb') as f:
-                raw = f.read()
+            raw = source_files.read_bytes(src)
         except OSError:
             raw = b''
-        info = parallax.classify_alpha(raw)
+        info =parallax.classify_alpha(raw)
         _PARALLAX_ALPHA_CACHE[key] = info
     return info
 
@@ -520,11 +520,10 @@ def has_spec_mask(normal_rel, stats):
     kind = _SPEC_MASK_CACHE.get(key)
     if kind is None:
         try:
-            with open(src, 'rb') as f:
-                raw = f.read()
+            raw = source_files.read_bytes(src)
         except OSError:
             raw = b''
-        kind = spec_mask.classify_bytes(raw)
+        kind =spec_mask.classify_bytes(raw)
         _SPEC_MASK_CACHE[key] = kind
     stats[f'spec_{kind}'] = stats.get(f'spec_{kind}', 0) + 1
     return kind == 'mask'

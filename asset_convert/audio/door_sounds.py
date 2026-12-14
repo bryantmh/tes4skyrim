@@ -30,8 +30,11 @@ its sequence.  Sequence names are Oblivion's engine-fixed animation groups, so
 the mapping is exact, not a guess.
 """
 
+import io
 import os
 import re
+
+from asset_convert.sources import source_files
 
 # Text key form Oblivion uses: `sound: <SOUN EditorID>`.  Matched
 # case-insensitively with optional whitespace, exactly as
@@ -80,8 +83,8 @@ def _sequence_sound_keys(data):
     return found
 
 
-def door_sounds_from_nif(nif_path):
-    """{'open'/'close'/'loop': SOUN EditorID} authored in a door NIF.
+def door_sounds_from_nif(blob):
+    """{'open'/'close'/'loop': SOUN EditorID} authored in a door NIF's bytes.
 
     Empty dict when the model animates without sound keys (or does not
     animate at all); raises on read errors, which the caller reports.
@@ -92,35 +95,24 @@ def door_sounds_from_nif(nif_path):
     from pyffi.formats.nif import NifFormat
 
     data = NifFormat.Data()
-    with open(nif_path, 'rb') as fh:
-        data.inspect(fh)
-        data.read(fh)
+    fh = io.BytesIO(blob)
+    data.inspect(fh)
+    data.read(fh)
     return _sequence_sound_keys(data)
 
 
 def door_sounds_job(args):
-    """(key, sounds, error) for one NIF — module level so it pickles for a
+    """(key, sounds, error) for one NIF's (key, bytes) — module level so it pickles for a
     ProcessPoolExecutor (PyFFI parsing is CPU-bound pure Python)."""
-    key, nif_path = args
+    key, blob = args
     try:
-        return key, door_sounds_from_nif(nif_path), None
+        return key, door_sounds_from_nif(blob), None
     except Exception as exc:
         return key, None, f'{type(exc).__name__}: {exc}'
 
 
-def has_sound_key(path):
-    """True if the file contains a `sound:` text key anywhere.
-
-    Text-key VALUES are plaintext in the NIF body, so this cheap substring
-    test rejects the great majority of door models without a PyFFI parse.
-    Only a candidate that passes is parsed properly (a match here says
-    nothing about WHICH sequence owns the key).
-    """
-    try:
-        with open(path, 'rb') as fh:
-            blob = fh.read()
-    except OSError:
-        return False
+def has_sound_key(blob):
+    """True if the NIF bytes hold a `sound:` text key anywhere (a cheap pre-filter, not an owner check)."""
     return b'sound:' in blob.lower()
 
 
@@ -134,8 +126,12 @@ def scan_door_models(meshes_dir, model_keys):
     jobs = []
     for key in sorted(model_keys):
         path = os.path.join(meshes_dir, key.replace('/', os.sep))
-        if os.path.isfile(path) and has_sound_key(path):
-            jobs.append((key, path))
+        try:
+            blob = source_files.read_bytes(path)
+        except OSError:
+            continue
+        if has_sound_key(blob):
+            jobs.append((key, blob))
 
     out = {}
     errors = []

@@ -34,6 +34,7 @@ TARGET = {'skeleton': None, 'bone_map': None, 'out': None, 'aim': False}
 
 sys.path.insert(0, str(PROJECT_ROOT))
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
+from asset_convert.sources import source_files
 from scipy.optimize import minimize as sp_minimize
 from tools.generators.kf_morrowind import (is_morrowind_kf, morrowind_sources,
                                            parse_morrowind_kf, pose_to_bind)
@@ -60,8 +61,7 @@ def _source_files():
     """(skeleton NIF, .kf clips) this run reads."""
     if SOURCE['morrowind']:
         return morrowind_sources(PROJECT_ROOT / 'export', SOURCE['female'])
-    return (_character_dir() / 'skeleton.nif',
-            sorted(Path(_character_dir()).rglob('*.kf')))
+    return (_character_dir() / 'skeleton.nif', _kf_files(_character_dir()))
 
 
 def _source_hierarchy(skel_path) -> dict:
@@ -137,6 +137,11 @@ def _source_skeleton_json():
     return gen / ('skeleton_bones_%s.json' % _plugin_slug())
 
 
+def _kf_files(folder) -> list:
+    """Every .kf under `folder`, wherever its source keeps it (`source_files`), sorted."""
+    return [Path(folder) / rel for rel in source_files.relative_paths(folder, '.kf')]
+
+
 def _character_dir():
     """Exported human character folder holding the skeleton and .kf clips."""
     return (PROJECT_ROOT / 'export' / PLUGIN[0] / 'meshes'
@@ -177,7 +182,7 @@ def _quat_to_mat3(w, x, y, z):
 
 def load_skeleton_hierarchy(skel_path):
     """Load Oblivion skeleton.nif, return dict of bone_name -> {local_transform, parent, children, world_transform}."""
-    with open(skel_path, 'rb') as f:
+    with source_files.open_binary(skel_path) as f:
         data = NifFormat.Data()
         data.read(f)
     
@@ -226,7 +231,7 @@ def parse_kf_file(kf_path):
     Returns dict: {bone_name: {time: (translation, rotation_quat)}}
     where translation is (x,y,z) and rotation_quat is (w,x,y,z)
     """
-    with open(kf_path, 'rb') as f:
+    with source_files.open_binary(kf_path) as f:
         data = NifFormat.Data()
         data.read(f)
     
@@ -444,7 +449,7 @@ def find_best_pose(skeleton_bones, kf_dir, ob_positions, sk_positions):
     
     Returns the best per-bone transform dict and score.
     """
-    kf_files = sorted(Path(kf_dir).rglob('*.kf'))
+    kf_files = _kf_files(kf_dir)
     print(f"Scanning {len(kf_files)} .kf files...")
     
     mapped_bones = {}
@@ -551,15 +556,9 @@ def dump_skeleton(args):
 
 def scan_kf(args):
     kf_dir = _character_dir()
-    kf_files = sorted(kf_dir.glob('*.kf'))
-    print(f"Found {len(kf_files)} .kf files in _male/")
-    
-    # Also check idleanims subdirectory
-    idle_dir = kf_dir / 'idleanims'
-    if idle_dir.exists():
-        idle_kfs = sorted(idle_dir.glob('*.kf'))
-        print(f"Found {len(idle_kfs)} .kf files in _male/idleanims/")
-        kf_files.extend(idle_kfs)
+    kf_files = [p for p in _kf_files(kf_dir)
+                if [x.lower() for x in p.relative_to(kf_dir).parts[:-1]] in ([], ['idleanims'])]
+    print(f"Found {len(kf_files)} .kf files in _male/ and _male/idleanims/")
     
     for kf_file in kf_files[:5]:  # just first 5 for exploration
         print(f"\n{'=' * 60}")

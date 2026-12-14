@@ -6,6 +6,8 @@ carry ID3 tags and stray bytes between frames, and ship no Xing/Info count.
 See: docs/commentary/script_convert.md#polled-conversations
 """
 
+from asset_convert.sources import source_files
+
 #: Layer III bitrates in kbps by header index, for MPEG-1 and for MPEG-2/2.5; 0 marks an invalid index.
 _BITRATES_V1_L3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224,
                    256, 320, 0]
@@ -51,8 +53,7 @@ def _frame(data: bytes, p: int) -> tuple:
 def mp3_duration(path: str) -> float:
     """Duration in seconds by summing MPEG frame durations; 0.0 if unreadable."""
     try:
-        with open(path, 'rb') as handle:
-            data = handle.read()
+        data = source_files.read_bytes(path)
     except OSError:
         return 0.0
     p = _id3_size(data)

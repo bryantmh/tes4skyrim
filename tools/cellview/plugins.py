@@ -1,8 +1,7 @@
 """Which exports cellview can open, and what they still need.
 
-A plugin used to appear only if its ~2 GB `audit_index3.pkl` already existed.
-This lists every export with a `CELL.txt` instead, builds the index on demand,
-and refuses a cell whose collision cache is missing rather than drawing a
+This lists every export with a `CELL.txt`, indexes its cells on demand when the
+Export step's cell index is missing, and refuses a cell whose collision cache is missing rather than drawing a
 pathgrid floating in an empty room.
 
 See: docs/commentary/tes5_import_navmesh.md#cellview-index-on-demand
@@ -20,7 +19,7 @@ from core.python_cmd import python_cmd
 from core.plugin_masters import masters_from_export_header
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import DATA_ROOT, DEFAULT_EXPORT, assets_for, record_dir
-from tools.navmesh.audit import cell_index, index_path
+from tes5_import.base import cell_spans
 from tools.navmesh.index import NavIndex
 
 #: The repository root every relative path here resolves against.
@@ -84,7 +83,7 @@ def candidates():
         if not _has_records(export):
             continue
         out.append({'name': name,
-                    'indexed': os.path.isfile(index_path(export)),
+                    'indexed': os.path.isfile(os.path.join(export, cell_spans.NAME)),
                     'collision': _has_collision(export)})
     return out
 
@@ -127,10 +126,10 @@ def build_collision(plugin):
 
 
 def ensure_index(plugin):
-    """Build `plugin`'s index if absent (~78s once); returns its path.
+    """Build `plugin`'s cell index if absent or stale; returns its path.
 
     See: docs/commentary/tes5_import_navmesh.md#cellview-cell-index
     """
     export = export_dir(plugin)
-    cell_index(export).close()
-    return index_path(export)
+    cell_spans.load(export)
+    return os.path.join(export, cell_spans.NAME)

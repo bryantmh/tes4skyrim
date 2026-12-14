@@ -18,7 +18,7 @@ from asset_convert.lod.bake_record import BAKE_RECORD_NAME
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD
 from asset_convert.sources.stage_stamp import STAMP_NAME
 
-from output_layout import FINISHED_DIR_NAME, SUMMARY_NAME, finished_dir, write_mod_zip
+from output_layout import FINISHED_DIR_NAME, SUMMARY_NAME, finished_dir, ledger_file, write_mod_zip
 
 #: Plugin file extensions, masters first when a mod's plugins are listed.
 PLUGIN_EXTS = (".esm", ".esl", ".esp")
@@ -133,7 +133,7 @@ def summary(mod: Mod) -> dict:
 
     See: docs/commentary/core_gui.md#install-summaries
     """
-    saved = mod.folder / SUMMARY_NAME
+    saved = ledger_file(mod.folder, SUMMARY_NAME)
     try:
         found = json.loads(saved.read_text(encoding="utf-8"))
         if set(found) == {"count", "size", "mtime", "digest"} and not _plugin_newer(mod.folder, saved):
@@ -147,7 +147,9 @@ def save_summary(mod: Mod, entries: list) -> dict:
     """Summarize `entries` (the mod's files, freshly read) and save that as the mod's summary; returns it."""
     found = summarize(entries)
     try:
-        (mod.folder / SUMMARY_NAME).write_text(json.dumps(found), encoding="utf-8")
+        path = ledger_file(mod.folder, SUMMARY_NAME)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(found), encoding="utf-8")
     except OSError:
         pass
     return found

@@ -46,6 +46,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from tools.esm.tes5_esm_reader import (read_tes5_file, _get, _all, _zstring,
                                    master_edids)
+from asset_convert.sources import source_files
 from tools.dialog.voice_audit import voice_file_prefix
 
 FUNC_GET_IS_ID = 72
@@ -96,17 +97,15 @@ def check_file(path: Path):
 def scan_source(source_dir: Path):
     """{fid24: {resp: max_size}} over the extracted Oblivion voice tree."""
     src = defaultdict(dict)
-    if not source_dir or not source_dir.exists():
+    if not source_dir or not source_files.is_dir(source_dir):
         return src
-    for f in source_dir.rglob('*'):
-        if not f.is_file():
-            continue
+    for f in (source_dir / rel for rel in source_files.relative_paths(source_dir)):
         m = _SRC_RE.search(f.name)
         if not m:
             continue
         fid24 = int(m.group(1), 16) & 0xFFFFFF
         resp = int(m.group(2))
-        src[fid24][resp] = max(src[fid24].get(resp, 0), f.stat().st_size)
+        src[fid24][resp] = max(src[fid24].get(resp, 0), source_files.signature(f)[0])
     return src
 
 

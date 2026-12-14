@@ -26,6 +26,7 @@ from asset_convert.character.hair_plan import (FIT_ARGS, build_plan, bucket_weig
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from asset_convert.nif.tex_paths import path_bytes, path_text
+from asset_convert.sources import source_files
 from pyffi.formats.nif import NifFormat
 
 from core.worker_budget import worker_count
@@ -207,7 +208,7 @@ def _texture_bias(dds_path):
     except ImportError:
         return None
     try:
-        im = Image.open(dds_path)
+        im = Image.open(io.BytesIO(source_files.read_bytes(dds_path)))
         im.load()
         arr = np.asarray(im.convert('RGBA')).astype(float)
     except Exception:
@@ -339,16 +340,14 @@ def morph_applies(src_nif_path, src_tri_path) -> bool:
     import io
 
     try:
-        with open(src_tri_path, 'rb') as fh:
-            deltas = TriFile.from_bytes(fh.read()).hair_morph()
+        deltas = TriFile.from_bytes(source_files.read_bytes(src_tri_path)).hair_morph()
     except (TriError, OSError):
         return False
     if deltas is None:
         return False
     try:
         data = NifFormat.Data()
-        with open(src_nif_path, 'rb') as fh:
-            data.read(io.BytesIO(fh.read()))
+        data.read(io.BytesIO(source_files.read_bytes(src_nif_path)))
     except Exception:
         return False
     for root in data.roots:
@@ -386,12 +385,8 @@ def _bake_one(job):
     # queue up front, on top of 29 spawned interpreters.  The worker reads
     # the file itself instead; the OS page cache makes the re-read free.
     try:
-        with open(src_nif_path, 'rb') as fh:
-            nif_bytes = fh.read()
-        tri_bytes = None
-        if src_tri_path:
-            with open(src_tri_path, 'rb') as fh:
-                tri_bytes = fh.read()
+        nif_bytes = source_files.read_bytes(src_nif_path)
+        tri_bytes = source_files.read_bytes(src_tri_path) if src_tri_path else None
     except OSError as exc:
         return out_stem, 0, 0, 'source unreadable: %s' % exc
 
@@ -460,10 +455,8 @@ def _emit_variant(baked_nif, baked_tri, rel, out_stems, out_dir, src_root,
 
 def _job_cost(src_nif) -> int:
     """Source size, a free monotone proxy for a mesh's bake cost."""
-    try:
-        return os.path.getsize(src_nif)
-    except OSError:
-        return 0
+    sig = source_files.signature(src_nif)
+    return sig[0] if sig else 0
 
 
 def _entry_sources(entry: dict) -> tuple:
@@ -516,7 +509,7 @@ def _plan_jobs(plan, out_dir, stats, verbose: bool) -> list:
         if not entry['variants'] or not entry['model']:
             continue
         src = _entry_sources(entry)
-        if not os.path.isfile(src[0]):
+        if not source_files.exists(src[0]):
             stats['missing'] += 1
             if verbose:
                 print('    hair: missing source mesh %s' % src[0])
@@ -648,7 +641,7 @@ def resolve_hair_texture(rel: str, textures_root):
     if norm.startswith(ns):
         norm = norm[len(ns):]
 
-    if textures_root and os.path.isfile(
+    if textures_root and source_files.exists(
             os.path.join(str(textures_root), *norm.split('/'))):
         return None                      # resolves already
 
@@ -659,7 +652,7 @@ def resolve_hair_texture(rel: str, textures_root):
             fixed = '%s/%s' % (_HAIR_TEX_DIR, norm)
         else:
             return None
-    if textures_root and not os.path.isfile(
+    if textures_root and not source_files.exists(
             os.path.join(str(textures_root), *fixed.split('/'))):
         return None                      # the repair target is missing too
     return current_namespace() + _BS + fixed.replace('/', _BS)
@@ -685,7 +678,7 @@ def _spec_strength_for_normal(path):
     try:
         from PIL import Image
         import numpy as np
-        a = np.array(Image.open(path).convert('RGBA'))[:, :, 3]
+        a = np.array(Image.open(io.BytesIO(source_files.read_bytes(path))).convert('RGBA'))[:, :, 3]
         mean = max(float(a.mean()), 1.0)
         strength = float(min(_SPEC_STRENGTH_BASE, max(
             0.05, _SPEC_STRENGTH_BASE * _VANILLA_SPEC_MASK_MEAN / mean)))
@@ -724,11 +717,11 @@ def _fix_hair_textures(data, textures_root):
         if norm.startswith(prefix):
             norm = norm[len(prefix):]
     path = os.path.join(str(textures_root), *norm.split('/'))
-    if not os.path.isfile(path):
+    if not source_files.exists(path):
         return None, _SPEC_STRENGTH_BASE
     spec = _SPEC_STRENGTH_BASE
     npath = os.path.splitext(path)[0] + '_n.dds'
-    if os.path.isfile(npath):
+    if source_files.exists(npath):
         spec = _spec_strength_for_normal(npath)
     return hair_tint_for_texture(path), spec
 

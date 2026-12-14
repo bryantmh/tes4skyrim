@@ -41,6 +41,7 @@ from core.plugin_masters import export_source
 from core.worldspace_names import converted_worldspace_edid
 from core.plugin_masters import masters_first
 from core.plugin_masters import masters_from_export_header as master_names
+from output_layout import MANIFEST_SUFFIX, ledger_files
 from tes5_import.base.tes5_reader import FLAG_PERSISTENT, records, walk
 
 #: A CELL dump's parent worldspace line, read as bytes in one pass.
@@ -277,8 +278,7 @@ def converted_plugin_files(out_root: Path) -> dict:
     for p in sorted(out_root.iterdir()):
         if not p.is_dir() or p.name in (LOD_DIR_NAME, MERGED_DIR_NAME):
             continue
-        names = [p.name] + [man.name[:-len('.manifest.json')]
-                            for man in sorted(p.glob('*.manifest.json'))]
+        names = [p.name] + [man.name[:-len(MANIFEST_SUFFIX)] for man in ledger_files(p, MANIFEST_SUFFIX)]
         for plugin in names:
             if (p / plugin).is_file():
                 files.setdefault(plugin, p / plugin)

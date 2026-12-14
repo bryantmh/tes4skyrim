@@ -9,7 +9,6 @@ sheathe.
 See: docs/commentary/asset_convert_falloutnv.md#treads
 """
 
-import glob
 import os
 from types import SimpleNamespace
 
@@ -18,6 +17,7 @@ import numpy as np
 from asset_convert.havok.kf_decode import BoneTrack
 from asset_convert.nif.sequences import CYCLE_CLAMP, CYCLE_LOOP
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
+from asset_convert.sources import source_files
 apply_patches()
 from pyffi.formats.nif import NifFormat
 
@@ -45,7 +45,7 @@ def _period(float_data) -> float:
 def _read_treads(kf: str) -> tuple:
     """([(node, transform 1, transform 2)], period) of every tread in one clip; ([], 0.0) for none."""
     data = NifFormat.Data()
-    with open(kf, 'rb') as f:
+    with source_files.open_binary(kf) as f:
         data.read(f)
     links, period = [], 0.0
     for block in data.blocks:
@@ -60,13 +60,13 @@ def _folder_treads(clip_dir: str) -> tuple:
     """The treads of a clip folder's drawn idles (cached)."""
     if clip_dir not in _TREADS:
         links, period = [], 0.0
-        for kf in sorted(glob.glob(os.path.join(clip_dir, '*' + DRAWN_IDLE_SUFFIX))):
-            stem = os.path.basename(kf)[:-len(DRAWN_IDLE_SUFFIX)]
-            if not stem.isalnum() or stem.startswith('sneak'):
+        for name in source_files.listdir(clip_dir):
+            stem = name[:-len(DRAWN_IDLE_SUFFIX)]
+            if not name.lower().endswith(DRAWN_IDLE_SUFFIX) or not stem.isalnum() or stem.startswith('sneak'):
                 continue
-            with open(kf, 'rb') as f:
-                if b'BSTreadTransfInterpolator' not in f.read():
-                    continue
+            kf = os.path.join(clip_dir, name)
+            if b'BSTreadTransfInterpolator' not in source_files.read_bytes(kf):
+                continue
             found, p = _read_treads(kf)
             links, period = links + found, period or p
         _TREADS[clip_dir] = (links, period)

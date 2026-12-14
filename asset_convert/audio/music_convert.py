@@ -27,23 +27,22 @@ xWMAEncode's legal and native bitrate sets, the measured SNR ladder behind
 docs/commentary/asset_convert_audio.md#bitrate-native-rates-only-scaled.
 """
 from asset_convert.game_paths import current_namespace
+import collections
 import json
-import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd, to_wine_path
 from core.worker_budget import worker_count
-from output_layout import asset_root as _asset_root, plugin_out_root
+from output_layout import MUSIC_MANIFEST, asset_root as _asset_root, ledger_file, plugin_out_root
 
 from asset_convert.audio.audio_converter import find_ffmpeg, find_xwmaencode
 from asset_convert import paths
-from asset_convert.sources import output_files
+from asset_convert.sources import output_files, source_files
 
 _DEFAULT_EXPORT = paths.EXPORT
 
@@ -90,7 +89,7 @@ def pick_bitrate(src_kbps, channels: int = 2) -> int:
         target = next(t for cap, t in BITRATE_LADDER if src_kbps <= cap)
     return target if target in allowed else max(allowed)
 
-MANIFEST_NAME = 'music_tracks.json'
+MANIFEST_NAME = MUSIC_MANIFEST
 
 
 def _out_root(output_dir, source_name, extract_dir=None):
@@ -221,21 +220,16 @@ def track_entry(rel, source_name, duration=0.0, src_kbps=0, bitrate=0):
 
 def _music_sources(src_root):
     """Every convertible source under `src_root`, relative to it, sorted."""
-    rels = []
-    for root, _dirs, files in os.walk(src_root):
-        for fname in sorted(files):
-            src = Path(root) / fname
-            if src.suffix.lower() in MUSIC_SRC_EXTS:
-                rels.append(src.relative_to(src_root))
-    return rels
+    return [rel for rel in source_files.relative_paths(src_root) if rel.suffix.lower() in MUSIC_SRC_EXTS]
 
 
 def write_music_manifest(out_root, source_name, tracks) -> int:
     """Write music_tracks.json for `tracks`; returns the track count."""
     tracks.sort(key=lambda t: t['source_rel'])
-    Path(out_root).mkdir(parents=True, exist_ok=True)
+    path = ledger_file(out_root, MANIFEST_NAME)
+    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {'plugin': source_name, 'tracks': tracks}
-    with open(Path(out_root) / MANIFEST_NAME, 'w', encoding='utf-8') as f:
+    with open(path, 'w', encoding='utf-8') as f:
         json.dump(payload, f, indent=1, sort_keys=True)
     return len(tracks)
 
@@ -259,7 +253,7 @@ def scan_music(
     source_name = _asset_root(extract_dir, source_file).name
     src_root = Path(_asset_root(extract_dir, source_file)) / 'music'
     out_root = Path(_out_root(output_dir, source_file, extract_dir))
-    if not src_root.is_dir():
+    if not source_files.is_dir(src_root):
         return 0
     rels = _music_sources(src_root)
     if not rels:
@@ -279,8 +273,13 @@ def scan_music(
     if needs_duration:
         ffmpeg = find_ffmpeg(None)
         if ffmpeg:
-            for r in needs_duration:
-                durations[r] = probe_audio(ffmpeg, src_root / r)['duration']
+            scratch = tempfile.mkdtemp(prefix='music_src_')
+            try:
+                for r in needs_duration:
+                    path = source_files.real_path(src_root / r, scratch)
+                    durations[r] = probe_audio(ffmpeg, path)['duration']
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
         else:
             print('  WARNING: ffmpeg not found; silent and combat music '
                   'tracks will get no duration (run --sounds-only to write '
@@ -289,6 +288,30 @@ def scan_music(
     tracks = [track_entry(rel, source_name, duration=durations.get(rel, 0.0))
               for rel in rels]
     return write_music_manifest(out_root, source_name, tracks)
+
+
+def _encode_track(job, ffmpeg, xwmaencode, force):
+    """Probe and encode one (src, dst, rel) job; (src, dst, rel, ok, cached, duration, rate, kbps).
+
+    One probe per file picks the encode rate; an archived source is unpacked to a scratch folder first.
+    """
+    src, dst, rel = job
+    with tempfile.TemporaryDirectory(prefix='music_src_') as scratch:
+        real = source_files.real_path(src, scratch)
+        info = probe_audio(ffmpeg, real)
+        rate = pick_bitrate(info['kbps'], info['channels'])
+        cached = (output_files.signature(dst) or [0])[0] > 0 and not force
+        ok = True if cached else convert_music_file(real, dst, ffmpeg,
+                                                    xwmaencode, rate)
+    return src, dst, rel, ok, cached, info['duration'], rate, info['kbps']
+
+
+def _print_bitrates(tracks) -> None:
+    """Print how many tracks took each target bitrate."""
+    spread = collections.Counter(t['bitrate'] // 1000 for t in tracks)
+    if spread:
+        print('    bitrates: ' + ', '.join(
+            '%d kbps x%d' % (k, n) for k, n in sorted(spread.items())))
 
 
 def convert_music(
@@ -311,7 +334,7 @@ def convert_music(
     dst_root = out_root / music_rel_dir(source_name)
 
     stats = {'converted': 0, 'cached': 0, 'failed': 0, 'tracks': 0}
-    if not src_root.is_dir():
+    if not source_files.is_dir(src_root):
         print('  No extracted music for this plugin.')
         return stats
 
@@ -333,20 +356,10 @@ def convert_music(
     print('  Converting %d music files to xWMA '
           '(stereo 44.1 kHz, bitrate scaled to each source)...' % len(jobs))
 
-    def _one(job):
-        src, dst, rel = job
-        # One probe per file: the bitrate/channels choose the encode rate, and
-        # the duration is recorded for diagnostics (no record reads it).
-        info = probe_audio(ffmpeg, src)
-        rate = pick_bitrate(info['kbps'], info['channels'])
-        cached = (output_files.signature(dst) or [0])[0] > 0 and not force
-        ok = True if cached else convert_music_file(src, dst, ffmpeg,
-                                                    xwmaencode, rate)
-        return src, dst, rel, ok, cached, info['duration'], rate, info['kbps']
-
     tracks = []
     with ThreadPoolExecutor(max_workers=worker_count()) as pool:
-        futs = [pool.submit(_one, j) for j in jobs]
+        futs = [pool.submit(_encode_track, j, ffmpeg, xwmaencode, force)
+                for j in jobs]
         for fut in as_completed(futs):
             src, dst, rel, ok, cached, dur, rate, src_kbps = fut.result()
             if not ok:
@@ -358,10 +371,5 @@ def convert_music(
                                        src_kbps=src_kbps, bitrate=rate))
 
     stats['tracks'] = write_music_manifest(out_root, source_name, tracks)
-
-    import collections
-    spread = collections.Counter(t['bitrate'] // 1000 for t in tracks)
-    if spread:
-        print('    bitrates: ' + ', '.join(
-            '%d kbps x%d' % (k, n) for k, n in sorted(spread.items())))
+    _print_bitrates(tracks)
     return stats

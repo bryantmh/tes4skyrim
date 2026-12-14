@@ -10,13 +10,12 @@ articulation; splitting the shape instead froze the game.
 See: docs/commentary/asset_convert_armor.md#creature-skin-render-crash-80
 """
 
-import os
-
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from pyffi.formats.nif import NifFormat
 
 from asset_convert.character.skin_retarget import regen_skin_partition
+from asset_convert.sources import source_files
 
 #: Skin bones one shape may carry before SSE's matrix buffer overflows.
 SSE_MAX_SKIN_BONES = 80
@@ -181,10 +180,10 @@ def _oversized(roots, max_bones) -> list:
 
 def _rig_parents(skeleton_path) -> dict:
     """{bone name: parent name} of the skeleton NIF at `skeleton_path`, empty when there is none."""
-    if not skeleton_path or not os.path.isfile(skeleton_path):
+    if not skeleton_path or not source_files.exists(skeleton_path):
         return {}
     data = NifFormat.Data()
-    with open(skeleton_path, 'rb') as stream:
+    with source_files.open_binary(skeleton_path) as stream:
         data.read(stream)
     parents = {}
     for root in data.roots:

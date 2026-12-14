@@ -19,7 +19,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 import version as version_info
-from asset_convert.sources import source_registry
+from asset_convert.sources import source_files, source_registry
 from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_directory
 from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_index
 from convert_cli import PACKED_OUTPUT_STEPS
@@ -217,13 +217,13 @@ def _archive_entries(bsa) -> list:
         return [(path, size) for path, size, _o, _c in read_bsa_directory(fh)[2]]
 
 
-def _loose_entries(root: Path) -> list:
-    """[(path under `root`, bytes)] for every file in an added mod's asset tree."""
+def _mod_entries(root: Path) -> list:
+    """[(path under `root`, stored bytes)] for every file an added mod's asset root holds, unpacked or read in place."""
     out = []
     for sub in ("meshes", "textures", "sound", "music", "trees"):
-        for folder, _dirs, files in os.walk(root / sub):
-            out += [(os.path.relpath(os.path.join(folder, f), root), os.path.getsize(os.path.join(folder, f)))
-                    for f in files]
+        found = source_files.files_under(root / sub)
+        out += [(f"{sub}\\{rel}", os.path.getsize(src) if isinstance(src, str) else src.size)
+                for rel, src in found.items()]
     return out
 
 
@@ -233,12 +233,12 @@ def asset_key(rel: str) -> str:
 
 
 def asset_entries(plugin: str, data_dir) -> list:
-    """[(stored path, bytes)] the plugin's conversion reads: its archives, or an added mod's loose tree."""
+    """[(stored path, bytes)] the plugin's conversion reads: its archives, or an added mod's files."""
     entries = []
     for bsa in get_bsa_files(data_dir, plugin) if data_dir else ():
         entries += _archive_entries(bsa)
     if source_registry.get(EXPORT_DIR, plugin):
-        entries += _loose_entries(source_registry.asset_root(EXPORT_DIR, plugin))
+        entries += _mod_entries(source_registry.asset_root(EXPORT_DIR, plugin))
     return entries
 
 
@@ -385,7 +385,6 @@ SUBSTEPS = {
                ("Matching Morroblivion models", r"^  Creatures: \d+ of|^  Hybrid: matching Morroblivion"),
                ("Listing Morroblivion assets", r"^  Morroblivion ground:"),
                ("Writing records", r"^  Morroblivion \(hybrid\):|^  Text code page:")),
-    "extract": (("Unpacking archives", None),),
     "meshes": (("Planning", None),
                ("Converting NIFs", r"^Found \d+ NIF files"),
                ("Assembling Morrowind armor", r"^  Morrowind armor: \d+ worn"),

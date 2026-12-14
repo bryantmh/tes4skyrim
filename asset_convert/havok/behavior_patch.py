@@ -223,13 +223,14 @@ def write_patch(spec: dict, objects: str, out_dir: str, target: str, compile_xml
     os.makedirs(os.path.dirname(path), exist_ok=True)
     spec = dict(spec, version=PATCH_VERSION, target=target)
     if objects:
-        name = os.path.basename(path)[:-len('.json')] + '.objects.hkx'
-        xml_path = os.path.join(os.path.dirname(path), name + '.xml')
+        hkx_name = os.path.basename(path)[:-len('.json')] + '.objects.hkx'
+        hkx_path = os.path.join(os.path.dirname(path), hkx_name)
+        xml_path = hkx_path + '.xml'
         with open(xml_path, 'w', encoding='us-ascii') as f:
             f.write(objects)
-        compile_xml(xml_path, os.path.join(os.path.dirname(path), name))
+        compile_xml(xml_path, hkx_path)
         os.remove(xml_path)
-        spec['objects'] = name
+        spec['objects'] = hkx_name
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(spec, f, indent=1)
     return path

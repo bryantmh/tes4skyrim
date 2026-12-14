@@ -17,6 +17,7 @@ from PIL import Image
 from asset_convert.character.skin_retarget import m44_to_np
 from asset_convert.nif.shaders import base_texture_path
 from asset_convert.nif.sse_nif import read_nif
+from asset_convert.sources import source_files
 from asset_convert.sources.morrowind_assets import find_archived_file, resolve_mesh
 
 #: Feature names, in the order `head_features` returns them.
@@ -34,9 +35,9 @@ _TEXTURE_EXTS = ('.dds', '.tga', '.bmp')
 _OPAQUE = 128
 
 
-def part_geometry(nif_path: str):
-    """(vertices (n, 3) in the part's root frame, base texture name) of a body-part NIF."""
-    data = read_nif(nif_path)
+def part_geometry(nif):
+    """(vertices (n, 3) in the part's root frame, base texture name) of a body-part NIF (path or bytes)."""
+    data = read_nif(nif)
     root = data.roots[0]
     verts, texture = [], ''
     for block in data.blocks:
@@ -101,7 +102,7 @@ def resolve_texture(roots, name: str, export_root):
     for ext in _TEXTURE_EXTS:
         for root in roots:
             path = Path(root) / (stem + ext)
-            if path.is_file():
+            if source_files.exists(path):
                 return path
         path = find_archived_file(export_root, 'textures' + chr(92) + stem + ext)
         if path:
@@ -112,7 +113,7 @@ def resolve_texture(roots, name: str, export_root):
 def texture_color(path):
     """The per-channel median (r, g, b) of a texture's opaque texels, or None."""
     try:
-        with Image.open(path) as img:
+        with source_files.open_binary(path) as fh, Image.open(fh) as img:
             px = np.asarray(img.convert('RGBA').resize((64, 64)), np.float64).reshape(-1, 4)
     except (OSError, ValueError):
         return None
@@ -131,7 +132,7 @@ def measure_part(mesh: str, mesh_roots, tex_roots, export_root, is_head: bool):
     if path is None:
         return None, None
     try:
-        verts, texture = part_geometry(str(path))
+        verts, texture = part_geometry(source_files.read_bytes(path))
     except Exception:
         return None, None
     tex = resolve_texture(tex_roots, texture, export_root) if texture else None

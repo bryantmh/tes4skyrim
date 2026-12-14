@@ -31,6 +31,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
+from asset_convert.sources import source_files
+
 try:
     from PIL import Image
 except ImportError:                              # pragma: no cover
@@ -38,7 +40,7 @@ except ImportError:                              # pragma: no cover
 
 
 def convert(src: Path, dst: Path, bg=(110, 110, 115)) -> tuple:
-    im = Image.open(src).convert('RGBA')
+    im = Image.open(source_files.open_binary(src)).convert('RGBA')
     plate = Image.new('RGBA', im.size, bg + (255,))
     Image.alpha_composite(plate, im).convert('RGB').save(dst)
     return im.size
@@ -55,7 +57,7 @@ def main() -> int:
     a = ap.parse_args()
 
     root = Path('export') / a.plugin / 'textures' / 'trees' / 'billboards'
-    if not root.is_dir():
+    if not source_files.is_dir(root):
         print(f'no billboards dir: {root}')
         return 1
     a.out.mkdir(parents=True, exist_ok=True)
@@ -63,12 +65,12 @@ def main() -> int:
     if a.trees:
         stems = [s.lower().replace('.dds', '') for s in a.trees]
     else:
-        stems = sorted(p.stem for p in root.glob('*.dds'))
+        stems = sorted(Path(n).stem.lower() for n in source_files.listdir(root) if n.lower().endswith('.dds'))
 
     n = 0
     for stem in stems:
         src = root / f'{stem}.dds'
-        if not src.is_file():
+        if not source_files.exists(src):
             print(f'  {stem:28s} (no billboard shipped)')
             continue
         dst = a.out / f'{stem}_billboard.png'

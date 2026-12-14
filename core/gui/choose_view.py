@@ -234,9 +234,8 @@ class ChooseView:
     def _plugin_row(self, r: dict) -> dict:
         """One PluginRow for the list; a plugin the Morrowind mode never converts is locked and unticked."""
         locked = self._skipped(r)
-        loose = not locked and games.loose_risk(r, self._loose_ok())
         return {"name": r["name"], "origin": "Replaced by the compatibility patch in Morroblivion mode" if locked
-                else r["origin"] + (" · loose files not read" if loose else ""), "loose": loose,
+                else r["origin"],
                 "archive": r["archive"], "base": r["base"],
                 "parts": r["parts"], "status": STATUS[r["status"]][0], "tone": STATUS[r["status"]][1],
                 "checked": r["name"] in self.ticked and not locked, "locked": locked,
@@ -352,38 +351,10 @@ class ChooseView:
         count = len([n for n in self.owed() if n])
         return ("done" if count else "idle"), f"{self.game['name']} · {count} plugin{'s' if count != 1 else ''}"
 
-    def _loose_ok(self) -> set:
-        """The Data-folder plugins (lowercased) the user confirmed need no loose files."""
-        return set(self.ctx.session.cfg.get(games.LOOSE_OK_KEY) or [])
-
     def start(self) -> None:
-        """Start converting the ticked plugins, first warning about Data-folder plugins whose loose files are not read.
-
-        See: docs/commentary/core_gui.md#loose-files
-        """
-        owed = [p for p, s in self.owed().items() if s]
-        if not owed or self._blocker() or self.run.busy():
-            return
-        rows = {r["name"]: r for r in self.current_rows()}
-        risky = [p for p in owed if games.loose_risk(rows[p], self._loose_ok())]
-        if not risky:
+        """Start converting the ticked plugins, unless nothing is owed, something blocks it or a run is going."""
+        if any(s for s in self.owed().values()) and not self._blocker() and not self.run.busy():
             self._convert()
-            return
-        names = ", ".join(risky[:6]) + (f" and {len(risky) - 6} more" if len(risky) > 6 else "")
-        self.ctx.confirm(
-            "Loose files are not read from the Data folder",
-            "The Data folder mixes the loose files of the game and every mod installed into it, so the converter "
-            "can't tell which belong to which plugin. It reads only each plugin's own archives (.bsa).\n\n"
-            f"Not official game files: {names}\n\n"
-            "A plugin with no meshes, textures or sounds of its own is fine. If a mod ships any loose files, "
-            "add it from its download as a folder or archive instead, so its files come with it.",
-            "Convert anyway", "Cancel", lambda: self._convert_cleared(risky), "Add mod folder", self._add_folder)
-
-    def _convert_cleared(self, risky: list) -> None:
-        """Remember `risky` as needing no loose files, then convert."""
-        self.ctx.session.save(games.LOOSE_OK_KEY, sorted(self._loose_ok() | {p.lower() for p in risky}))
-        self.paint_list()
-        self._convert()
 
     def _convert(self) -> None:
         """Convert the ticked plugins, masters first."""
@@ -530,8 +501,7 @@ class ChooseView:
         ui.import_summary = mods.summary(manifest)
         ui.import_target = (f"Adds to {game['name']}" if game else "") + (
             " (it needs " + ", ".join(sorted(self.import_pick.masters())[:3]) + ")" if target else "")
-        ui.import_keep = True
-        ui.import_keep_text = self.import_pick.keep_text()
+        ui.import_note = self.import_pick.note_text()
         self._paint_import()
         ui.dialog = "import"
 
@@ -566,7 +536,6 @@ class ChooseView:
         pick = self.import_pick
         if pick.problem():
             return
-        pick.keep = self.ctx.ui.import_keep
         self.ctx.ui.dialog = ""
         self.run.start_task(f"Adding {pick.manifest.path.name}", pick.ingest, lambda results: self._added(pick, results))
 

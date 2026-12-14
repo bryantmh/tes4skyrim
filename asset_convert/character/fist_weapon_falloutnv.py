@@ -16,6 +16,7 @@ from asset_convert.havok.clip_retarget import VERBATIM_BONES, source_locals
 from asset_convert.havok.gun_anim_falloutnv import gun_rig, retarget_gun_clip
 from asset_convert.havok.gun_vocabulary_falloutnv import HAND_TO_HAND_CLASS
 from asset_convert.nif.gun_parts_falloutnv import clip_dir_for
+from asset_convert.sources import source_files
 
 #: clip folder -> the fist seat (4x4, row vectors) or None, per process.
 _SEATS = {}
@@ -33,7 +34,7 @@ def _measure_seat(clip_dir: str):
     """The retargeted aim's `Weapon` local times the inverse of Skyrim's rest local, or None without the files."""
     skel_path = os.path.join(clip_dir, 'skeleton.nif')
     aim_path = os.path.join(clip_dir, f'{HAND_TO_HAND_CLASS}aim.kf')
-    if not (os.path.isfile(skel_path) and os.path.isfile(aim_path)):
+    if not (source_files.exists(skel_path) and source_files.exists(aim_path)):
         return None
     dst = gun_rig(skel_path)['dst']
     i = dst.index[VERBATIM_BONES[0]]

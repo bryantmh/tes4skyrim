@@ -20,7 +20,7 @@ FILES = {
 }
 
 
-def _build_v104(path, files, compress):
+def build_v104(path, files, compress):
     """Write a minimal v104 BSA holding `files`, zlib-compressed when `compress`."""
     folders = {}
     for name, data in files.items():
@@ -60,7 +60,7 @@ def test_matches_serial_reader(tmp_path, monkeypatch, compress, pooled):
     """Every non-lip entry lands under its category with the reader's bytes, pool or not."""
     monkeypatch.setattr(bsa_extract, '_POOL_MIN_BYTES', 0 if pooled else 1 << 40)
     bsa = tmp_path / 'T.bsa'
-    _build_v104(bsa, FILES, compress)
+    build_v104(bsa, FILES, compress)
     stats = extract_archives([bsa], tmp_path / 'out', source_name='P')[0]
     want = {'/'.join(bsa_extract.categorize(p).split('/')).lower(): d
             for p, d in iter_bsa(bsa) if not p.endswith('.lip')}
@@ -73,8 +73,8 @@ def test_later_archive_wins_a_path_clash(tmp_path, monkeypatch):
     """Two archives holding one path leave the later archive's bytes, whatever the worker order."""
     monkeypatch.setattr(bsa_extract, '_POOL_MIN_BYTES', 0)
     first, second = tmp_path / 'A.bsa', tmp_path / 'B.bsa'
-    _build_v104(first, {'meshes\\x.nif': b'first'}, True)
-    _build_v104(second, {'meshes\\x.nif': b'second'}, True)
+    build_v104(first, {'meshes\\x.nif': b'first'}, True)
+    build_v104(second, {'meshes\\x.nif': b'second'}, True)
     stats = extract_archives([first, second], tmp_path / 'out', source_name='P')
     assert (tmp_path / 'out' / 'P' / 'meshes' / 'x.nif').read_bytes() == b'second'
     assert [s['extracted'] for s in stats] == [1, 1]
@@ -83,6 +83,6 @@ def test_later_archive_wins_a_path_clash(tmp_path, monkeypatch):
 def test_second_run_is_cached(tmp_path):
     """A recorded archive of the same size and path is skipped."""
     bsa = tmp_path / 'T.bsa'
-    _build_v104(bsa, FILES, False)
+    build_v104(bsa, FILES, False)
     extract_archives([bsa], tmp_path / 'out', source_name='P')
     assert extract_archives([bsa], tmp_path / 'out', source_name='P')[0]['skipped_cached']

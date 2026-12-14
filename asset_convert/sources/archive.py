@@ -21,12 +21,14 @@ RAR at all. See ``external/7zip/BUILD.md``.
 import os
 import re
 import shutil
+import struct
 import subprocess
 import zipfile
 from pathlib import Path
 
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd
 from asset_convert import paths
+from asset_convert.sources import output_files
 
 SCRIPT_DIR = paths.REPO
 SEVENZIP_EXE = SCRIPT_DIR / 'external' / '7zip' / '7z.exe'
@@ -338,6 +340,31 @@ def extract_one(path, member_path, dest_file):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return dest_file
+
+
+def zip_members(path):
+    """{safe member path: `output_files.Member`} for every file of a zip, read in place.
+
+    None when an entry is encrypted or uses a codec other than store or
+    deflate, which only extraction reads.
+    """
+    out = {}
+    with open(path, 'rb') as fh, zipfile.ZipFile(fh) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            if info.flag_bits & 1 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                return None
+            try:
+                rel = safe_relpath(info.filename)
+            except UnsafeMemberError:
+                continue
+            fh.seek(info.header_offset + 26)
+            name_len, extra_len = struct.unpack('<HH', fh.read(4))
+            out[rel] = output_files.Member(str(path), info.header_offset + 30 + name_len + extra_len,
+                                           info.compress_size, info.compress_type == zipfile.ZIP_DEFLATED,
+                                           False, output_files.ZIP_VERSION)
+    return out
 
 
 def _zip_real_name(zf, rel):

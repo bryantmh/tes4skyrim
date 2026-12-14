@@ -44,8 +44,9 @@ from asset_convert.havok.npc_graph_morrowind import (build_npc_graphs,
                                                      remove_npc_graphs)
 from asset_convert.havok.npc_graph_morrowind import vanilla_targets as npc_targets
 from asset_convert.paths import EXPORT
-from asset_convert.sources import output_files
+from asset_convert.sources import output_files, source_files
 from asset_convert.sources.hybrid_assets import read_creatures
+from asset_convert.sources.source_view import GENERATED
 from core.plugin_masters import export_root
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -118,7 +119,7 @@ def _convert_parts(creature_dir, proj_dir, parts_dir, tex_fallback,
     from asset_convert.nif.nif_converter import convert_nif
     from asset_convert.havok.creature_mesh import source_attachment_node
 
-    for fn in sorted(os.listdir(creature_dir)):
+    for fn in source_files.listdir(creature_dir):
         if not fn.lower().endswith('.nif'):
             continue
         src = os.path.join(creature_dir, fn)
@@ -184,7 +185,7 @@ def _convert_creature(creature_dir: str, name: str, out_meshes_dir: str,
     # merge re-applies the bit to the shapes hanging off them.
     src_skel = next(
         (os.path.join(creature_dir, f)
-         for f in sorted(os.listdir(creature_dir))
+         for f in source_files.listdir(creature_dir)
          if f.lower().startswith('skeleton')
          and f.lower().endswith('.nif')), None)
     hidden_nodes = (source_hidden_attachment_nodes(src_skel)
@@ -492,7 +493,7 @@ def convert_guns(export_dir: str, out_meshes_dir: str, workers: int = None,
                                  log=log)
     if not manifest:
         return {}
-    work = os.path.join(str(paths.EXPORT), 'skyrim_assets', 'humanoid_graph')
+    work = os.path.join(str(paths.EXPORT), 'humanoid_graph')
     return build_gun_graphs(manifest, out_meshes_dir, work, log)
 
 
@@ -516,16 +517,26 @@ def humanoid_appends(export_dir: str, out_meshes_dir: str, workers: int = None,
     guns = convert_guns(export_dir, out_meshes_dir, workers, log)
     if guns:
         return guns
-    work = os.path.join(str(EXPORT), 'skyrim_assets', 'humanoid_graph')
+    work = os.path.join(str(EXPORT), 'humanoid_graph')
     thrown = convert_thrown_clips(export_dir, out_meshes_dir, os.path.join(work, 'thrown_rig'), log)
     if thrown:
         return build_gun_graphs(thrown, out_meshes_dir, work, log)
     if not NPC_ANIMS:
         remove_npc_graphs(out_meshes_dir, log)
         return {}
-    work = os.path.join(str(EXPORT), 'skyrim_assets', 'humanoid_graph_tes3')
+    work = os.path.join(str(EXPORT), 'humanoid_graph_tes3')
     manifest = convert_npc_anims(export_dir, out_meshes_dir, work, workers, log)
     return build_npc_graphs(manifest, out_meshes_dir, work, log)
+
+
+def _folder_files(meshes_root: str) -> list:
+    """[(folder, {lowercase file names})] for every folder holding a file under `meshes_root`, real or archived."""
+    folders = {}
+    for rel in source_files.files_under(meshes_root):
+        rel_dir, _, fname = rel.rpartition('\\')
+        cdir = os.path.join(meshes_root, *rel_dir.split('\\')) if rel_dir else meshes_root
+        folders.setdefault(rel_dir.lower(), [cdir, set()])[1].add(fname.lower())
+    return [tuple(entry) for entry in folders.values()]
 
 
 def _creature_folders(export_dir: str, meshes_root: str, names, log) -> list:
@@ -541,8 +552,7 @@ def _creature_folders(export_dir: str, meshes_root: str, names, log) -> list:
     sources = source_dirs(export_dir) - referenced
     wanted = {n.lower() for n in names} if names else None
     candidates = []
-    for cdir, _subdirs, files in os.walk(meshes_root):
-        lower = {f.lower() for f in files}
+    for cdir, lower in _folder_files(meshes_root):
         if 'skeleton.nif' not in lower:
             continue
         name = os.path.basename(cdir)
@@ -571,7 +581,7 @@ def _borrowed_creatures(export_dir: str, names) -> list:
     for rel, owner in sorted(read_creatures(export_dir).items()):
         cdir = os.path.join(str(asset_root(root, owner)), 'meshes', rel)
         name = os.path.basename(rel)
-        if os.path.isdir(cdir) and (wanted is None or name.lower() in wanted):
+        if source_files.is_dir(cdir) and (wanted is None or name.lower() in wanted):
             out.append((cdir, name, True))
     return out
 
@@ -753,8 +763,9 @@ def convert_creatures(export_dir: str, out_meshes_dir: str,
     names, guns = _scope(names)
     meshes_root = str(assets_for(export_dir) / 'meshes')
     if names != []:
-        split_creatures(export_dir, meshes_root, log, workers, names=names)
-    if not os.path.isdir(meshes_root):
+        split_creatures(export_dir, meshes_root, assets_for(export_dir) / GENERATED / 'meshes', log, workers, names=names)
+        source_files.forget()
+    if not source_files.is_dir(meshes_root):
         log(f'  No meshes folder at {meshes_root}')
         return {'projects': {}, 'errors': {}}
     dirs = _pick_creature_dirs(_creature_folders(export_dir, meshes_root, names, log)

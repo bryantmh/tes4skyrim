@@ -201,11 +201,11 @@ def test_a_sub_step_learns_this_computers_speed_halfway(tmp_path, monkeypatch):
 
 
 def test_a_plugins_estimate_includes_the_pack_only_when_a_step_brings_it(monkeypatch):
-    """Sounds ends in a pack, Extract does not."""
+    """Sounds ends in a pack, Export does not."""
     monkeypatch.setattr(eta, "plugin_plan", lambda plugin, steps, workers: {s: [("x", 1.0)] for s in steps})
     monkeypatch.setattr(eta, "pack_seconds", lambda plugin: 7.0)
-    assert eta.plugin_estimate("A.esm", ["extract", "sounds"], 4) == {"extract": 1.0, "sounds": 1.0, "pack": 7.0}
-    assert eta.plugin_estimate("A.esm", ["extract"], 4) == {"extract": 1.0}
+    assert eta.plugin_estimate("A.esm", ["export", "sounds"], 4) == {"export": 1.0, "sounds": 1.0, "pack": 7.0}
+    assert eta.plugin_estimate("A.esm", ["export"], 4) == {"export": 1.0}
     assert "import_" in eta.PACKING_STEPS and "export" not in eta.PACKING_STEPS
 
 

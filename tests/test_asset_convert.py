@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from asset_convert.nif import sequences
+from asset_convert.sources import source_files
 from asset_convert.nif.nif_batch import _collect_nifs, batch_convert
 from asset_convert.nif.nif_converter import (
     OUTPUT_USER_VERSION as _SKY_UV,
@@ -5413,7 +5414,7 @@ def test_morrowind_held_light_hangs_on_shield_along_skyrim_axis(tmp_path):
     assert held_light_models(tmp_path / 'tes4') == set()
     meshes = Path('export/morrowind_assets/meshes')
     src = meshes / 'l' / 'light_com_torch_01.nif'
-    if not src.exists():
+    if not source_files.exists(src):
         pytest.skip(f'{src} not found')
     dst = tmp_path / 'torch.nif'
     convert_nif(str(src), str(dst), src_meshes_dir=str(meshes),

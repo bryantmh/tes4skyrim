@@ -45,6 +45,7 @@ from pathlib import Path
 
 sys.path.insert(0, '.')
 
+from asset_convert.sources import source_files
 from asset_convert.texture import parallax as px
 
 _DXGI_BC4_UNORM = 80
@@ -62,7 +63,7 @@ def scan_source(path):
     out = []
     try:
         d = NifFormat.Data()
-        with open(path, 'rb') as f:
+        with source_files.open_binary(path) as f:
             d.inspect(f)
             d.read(f)
     except Exception:
@@ -91,10 +92,10 @@ def census(plugin, subdir, mx, workers, show_all):
     meshes = Path('export') / plugin / 'meshes'
     if subdir:
         meshes = meshes / subdir
-    if not meshes.is_dir():
+    if not source_files.is_dir(meshes):
         print(f'no such mesh tree: {meshes}')
         return 1
-    paths = [str(p) for p in sorted(meshes.rglob('*.nif'))]
+    paths = [str(meshes / rel) for rel in source_files.relative_paths(meshes, '.nif')]
     if mx:
         paths = paths[:mx]
     print(f'scanning {len(paths)} source meshes under {meshes} '
@@ -141,8 +142,7 @@ def census(plugin, subdir, mx, workers, show_all):
         if src is None:
             info_kind, fmt = 'unresolved', '-'
         else:
-            with open(src, 'rb') as f:
-                info = px.classify_alpha(f.read())
+            info = px.classify_alpha(source_files.read_bytes(src))
             info_kind, fmt = info.kind, info.fmt
         per_tex[low] = (info_kind, fmt, tex)
         kinds[info_kind] += 1
@@ -376,7 +376,7 @@ def _regen_one(job):
     """Rebuild one height map.  Module level and argument-only so it pickles
     into a process pool -- the maps are fully independent of one another."""
     src, dst, strength, max_range, target_range, blur, depth = job
-    plane = px.decode_alpha_plane(Path(src).read_bytes())
+    plane = px.decode_alpha_plane(source_files.read_bytes(src))
     rng = (max(plane[2]) - min(plane[2])) if plane else 0
     written = px.build_height_map(src, dst, strength=strength,
                                   max_range=max_range,
@@ -410,7 +410,7 @@ def _regen_sources(plugin, output_dir, only):
             parts = parts[1:]
         parts[-1] = parts[-1][:-len('_p.dds')] + '.dds'
         src = src_root.joinpath(*parts)
-        if src.is_file():
+        if source_files.exists(src):
             found.append((src, m))
         else:
             missing.append((rel, src))

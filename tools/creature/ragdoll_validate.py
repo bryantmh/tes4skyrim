@@ -43,6 +43,7 @@ from asset_convert.havok.ragdoll_math import bone_worlds, quat_to_mat_row, v4
 from asset_convert.havok.hkx_ragdoll import (OB_TO_GAME, extract_ragdoll,
                                              plan_ragdoll_tree)
 from asset_convert.havok.hkx_skeleton import load_skeleton_bones
+from asset_convert.sources import source_files
 from pyffi.formats.nif import NifFormat
 
 DEG = 180.0 / math.pi
@@ -71,7 +72,7 @@ def _twist_angle(axis, ref_a, ref_b):
 def _body_frame_report(nif_path):
     """Per body-carrying node: (name, class, |R_delta-I| fro, |t_delta|)."""
     data = NifFormat.Data()
-    with open(nif_path, 'rb') as f:
+    with source_files.open_binary(nif_path) as f:
         data.read(f)
     plan = plan_ragdoll_tree(data)
     if plan is None:

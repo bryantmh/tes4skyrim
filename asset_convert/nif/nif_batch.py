@@ -16,10 +16,12 @@ import multiprocessing as mp
 import os
 from pathlib import Path
 
+from asset_convert.collision.collision_original import morroblivion_roots
 from asset_convert.collision.mesh_scan_fragments import set_fragment_dir
 from asset_convert.nif.fixture_plan import FIXTURE_KEY
 from asset_convert.nif.nif_converter import convert_nif
 from asset_convert.game_paths import ascii_dest, borrowed_roots, current_namespace, set_namespace
+from asset_convert.sources import source_files
 from asset_convert.nif.shaders import (default_normal_texture, SPEC_STRENGTH,
                                        master_texture_roots)
 from core.process_job import join_pool_job
@@ -182,8 +184,9 @@ def _collect_nifs(mesh_path, subdir_filter, fixtures=()):
                 for s in subdir_filter]
                if subdir_filter is not None else None)
     keep, skipped = [], 0
-    for nf in mesh_path.rglob('*.nif', case_sensitive=False):
-        parts = tuple(p.lower() for p in nf.relative_to(mesh_path).parts)
+    for rel in sorted(source_files.files_under(mesh_path, '.nif')):
+        nf = mesh_path / rel.replace('\\', '/')
+        parts = tuple(rel.lower().split('\\'))
         if (any(seg in parts for seg in SKIP_PATHS)
                 and '/'.join(parts) not in fixtures):
             skipped += 1
@@ -352,7 +355,7 @@ def _report_batch(stats, skipped_list, total, parallax):
           f'{total} total')
     if skipped_list:
         print(f'\nFailed/Skipped ({len(skipped_list)}) -- '
-              f'RD=read fail, WR=write fail, EXC=exception:')
+              f'RD=read fail, WR=write fail, EXC=exception, EMPTY=empty source, VER=no supported game writes it:')
         for rel, reason in sorted(skipped_list):
             print(f'  [{reason}] {rel}')
     _report_warnings(stats)
@@ -400,6 +403,7 @@ def batch_convert(mesh_dir, output_dir, *, fix_textures=True,
     if total == 0:
         return stats
 
+    source_files.warm([mesh_path, *tex_fallback, *morroblivion_roots()])
     work_args = [
         (str(nif_file), str(ascii_dest(out_base, nif_file.relative_to(mesh_path))),
          fix_textures, remap_skeleton, str(mesh_path), wearable_plan,
@@ -439,7 +443,7 @@ if __name__ == '__main__':
     parser.add_argument('--no-fix-textures', action='store_true')
     a = parser.parse_args()
 
-    if Path(a.src).is_dir():
+    if source_files.is_dir(a.src):
         batch_convert(a.src, a.dst, fix_textures=not a.no_fix_textures)
     else:
         r = convert_nif(a.src, a.dst, fix_textures=not a.no_fix_textures)

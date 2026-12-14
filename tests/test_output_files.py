@@ -10,6 +10,7 @@ import pytest
 
 from asset_convert.sources import bsa_pack, bsa_write, output_files
 from asset_convert.sources.bsa_extract import iter_bsa
+from output_layout import ledger_file
 
 FILES = {
     'meshes/clutter/Bowl.nif': 3000,
@@ -81,6 +82,14 @@ def test_drop_loose_keeps_plugins_and_skse(packed):
     assert (root / 'Mod.esm').is_file() and (root / 'SKSE' / 'loose.json').is_file()
     assert not (root / 'scripts').exists()
     assert not (root / 'meshes').exists() and not (root / 'sound').exists()
+
+
+def test_drop_loose_removes_an_older_builds_empty_folders(packed):
+    """An empty folder no pack emptied (an older build's leftover) goes too."""
+    root, _want = packed
+    (root / 'meshes' / 'actors' / 'character' / 'behaviors').mkdir(parents=True)
+    bsa_pack.drop_loose(root)
+    assert not (root / 'meshes').exists() and (root / 'SKSE').is_dir()
 
 
 def test_drop_loose_deletes_what_the_archives_never_take(packed):
@@ -246,7 +255,7 @@ def test_a_file_a_step_deleted_while_loose_leaves_the_archive(packed):
     os.remove(root / 'meshes' / 'actors' / 'rat' / 'skeleton.nif')
     _pack(root)
     assert 'meshes\\actors\\rat\\skeleton.nif' not in _contents(root)
-    manifest = json.loads((root / output_files.MANIFEST_NAME).read_text())
+    manifest = json.loads(ledger_file(root, output_files.MANIFEST_NAME).read_text())
     assert 'meshes\\actors\\rat\\skeleton.nif' not in manifest['files']
 
 

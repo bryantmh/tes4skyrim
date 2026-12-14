@@ -124,20 +124,16 @@ merge per entry, own flags winning.
 ## Part 3 — loose files
 <a id="part-3-what-still-missing"></a>
 
-### Loose files in the Data folder are never read (by design)
+### Loose files in the Data folder: only the ones a plugin owns
 
-`bsa_extract.extract_assets_for_file` reads a Data-folder plugin's archives
-only, and that is deliberate, not a missing overlay. A Data folder mixes the
-loose files of the game and of every mod installed into it, so nothing there
-says which plugin owns a loose file; reading them would ship other mods' assets
-(and replacers of vanilla files) inside this plugin's output. The one exception
-is the loose `Music` folder, owned by the folder's masterless plugin.
-
-So "install everything with a mod manager, then point the converter at the
-Data folder" is not a supported route. A mod that ships loose files is added as
-a folder or archive (`mod_ingest`), which gives every file an owner, and the
-ordered import above resolves conflicts between mods. The GUI warns before
-converting a non-official Data-folder plugin
+A Data folder mixes the loose files of the game and of every mod installed into
+it, so a file being there says nothing about its owner. A Data-folder plugin
+converts only the loose files an ownership rule gives it (overriding its
+archives, named by its records and by no master, its voice folder, textures its
+meshes name; [asset_convert_loose_files.md](asset_convert_loose_files.md)),
+never the whole tree, so other mods' assets stay out of its output. A loose
+replacer of a file in a plugin's archives is that plugin's, since the game loads
+it (decision D1, 2026-12-13). Conflicts between mods are still resolved by the ordered import above
 ([core_gui.md](core_gui.md#loose-files)).
 
 ## Interaction worth knowing

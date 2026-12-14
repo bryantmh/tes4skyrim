@@ -30,20 +30,21 @@ import json
 import os
 
 from core.plugin_masters import master_export_dir, master_index_map
-from output_layout import paths
+from output_layout import MANIFEST_SUFFIX, paths, plugin_ledger_file
 
 MANIFEST_VERSION = 1
 
 
 def manifest_path(plugin_output_path: str) -> str:
-    """Where the manifest for a converted plugin lives."""
-    return plugin_output_path + '.manifest.json'
+    """Where the manifest of the converted plugin at `plugin_output_path` lives: its output folder's ledger."""
+    return str(plugin_ledger_file(plugin_output_path, MANIFEST_SUFFIX))
 
 
 def write_manifest(plugin_output_path: str, source_name: str,
                    manifest: dict) -> str:
-    """Persist the writer's source->companions map beside the converted plugin."""
+    """Persist the writer's source->companions map in the converted plugin's ledger."""
     path = manifest_path(plugin_output_path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     payload = {
         'version': MANIFEST_VERSION,
         'source': source_name,

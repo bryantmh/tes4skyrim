@@ -23,8 +23,8 @@ from asset_convert.collision.collision_extract import get_collision
 
 from .door_reach import flood_graph, join_missing_doors
 from .edge_links import CELL_SIZE
-from .from_pgrd import (cell_pins, collect_doors, convert_PGRD, geom_cache_path, geom_equal,
-                        record_graph)
+from .from_pgrd import cell_pins, collect_doors, convert_PGRD, geom_equal, record_graph
+from .geom_cache import geom_cache_path
 from .lattice.build import set_activators
 from .seeding import regrow_unchanged, seeded_graph
 

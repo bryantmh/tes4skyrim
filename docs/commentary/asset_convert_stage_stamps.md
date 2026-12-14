@@ -15,9 +15,9 @@ stamp still matches, however much later and from whichever member the next run c
 
 ## <a id="what-a-stamp-covers"></a>What a stamp covers
 
-The stamps live in the output folder as `.stage_stamps.json`. They are converter-only, so they are never
-packed (a folder's root is never packed) and never installed (`install_mods.SIDECAR_NAMES`). Deleting the
-output folder deletes them, and deleting the file forces a full rebuild. Each stage's stamp (`meshes:<ns>`,
+The stamps live in the output folder's ledger as `export/<folder>/_output/.stage_stamps.json`
+([ledger](../plans/source_view.md#ledger)), so the output folder holds only the mod. Deleting the file forces
+a full rebuild. Each stage's stamp (`meshes:<ns>`,
 `speedtrees:<ns>`) holds:
 
 | Part | Compared by | What it is |

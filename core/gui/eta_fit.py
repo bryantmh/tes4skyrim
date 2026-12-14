@@ -4,7 +4,7 @@ See: docs/commentary/core_gui.md#run-estimates
 """
 
 #: Sub-steps a warm run (one whose cache is in place) times apart from a cold one: (step, sub-step).
-CACHED = frozenset([('creatures', 'Splitting creatures'), ('extract', 'Unpacking archives'), ('import_', 'Generating navmeshes'), ('sounds', 'Voices')])
+CACHED = frozenset([('creatures', 'Splitting creatures'), ('import_', 'Generating navmeshes'), ('sounds', 'Voices')])
 #: (format, step, sub-step, warm or None) -> ({driver: reference seconds per unit}, ((busy cores, share), ...)).
 MODEL = {
     ('fnv', 'creatures', 'Converting creatures', None): ({'anim_mb': 0.589305},
@@ -19,10 +19,6 @@ MODEL = {
         ((1, 1.0),)),
     ('fnv', 'export', 'Writing records', None): ({'one': 0.526924, 'mb': 0.007231},
         ((1, 0.5), (4, 0.083), (10, 0.083), (14, 0.167), (26, 0.167))),
-    ('fnv', 'extract', 'Unpacking archives', False): ({'one': 0.082297, 'archive_mb': 0.010667},
-        ((1, 0.997), (6, 0.003))),
-    ('fnv', 'extract', 'Unpacking archives', True): ({'one': 2.265},
-        ((1, 0.997), (6, 0.003))),
     ('fnv', 'import_', 'Converting records', None): ({'one': 8.619676, 'mb': 0.009371},
         ((1, 0.906), (2, 0.01), (4, 0.021), (6, 0.01), (8, 0.01), (10, 0.01), (12, 0.01), (20, 0.01), (22, 0.01))),
     ('fnv', 'import_', 'Generating navmeshes', False): ({'indoor_pathgrids': 0.135662, 'exterior_cells': 0.011705},
@@ -74,10 +70,6 @@ MODEL = {
     ('tes3', 'export', 'Matching Morroblivion models', None): ({'hybrid': 17.45473, 'vanilla_lands': 0.080523, 'hybrid_plain_refs': 8.6e-05},
         ((1, 1.0),)),
     ('tes3', 'export', 'Writing records', None): ({'one': 1.576001, 'mb': 0.018023},
-        ((1, 1.0),)),
-    ('tes3', 'extract', 'Unpacking archives', False): ({'archive_mb': 0.02673, 'archive_files': 0.000413},
-        ((1, 1.0),)),
-    ('tes3', 'extract', 'Unpacking archives', True): ({'one': 0.43849, 'archive_mb': 0.003882},
         ((1, 1.0),)),
     ('tes3', 'import_', 'Converting records', None): ({'one': 5.950615, 'mb': 0.016821},
         ((1, 0.683), (2, 0.024), (4, 0.122), (6, 0.024), (10, 0.024), (12, 0.024), (16, 0.049), (22, 0.024), (24, 0.024))),
@@ -131,10 +123,6 @@ MODEL = {
         ((1, 1.0),)),
     ('tes4', 'export', 'Writing records', None): ({'one': 0.360474, 'mb': 0.02185},
         ((1, 0.5), (4, 0.083), (10, 0.083), (14, 0.167), (26, 0.167))),
-    ('tes4', 'extract', 'Unpacking archives', False): ({'archive_mb': 0.012419},
-        ((1, 0.997), (6, 0.003))),
-    ('tes4', 'extract', 'Unpacking archives', True): ({'one': 0.094613, 'archive_files': 2e-06},
-        ((1, 0.997), (6, 0.003))),
     ('tes4', 'import_', 'Converting records', None): ({'one': 8.906655, 'mb': 0.002558},
         ((1, 0.906), (2, 0.01), (4, 0.021), (6, 0.01), (8, 0.01), (10, 0.01), (12, 0.01), (20, 0.01), (22, 0.01))),
     ('tes4', 'import_', 'Generating navmeshes', False): ({'indoor_pathgrids': 0.135662, 'exterior_cells': 0.011705},

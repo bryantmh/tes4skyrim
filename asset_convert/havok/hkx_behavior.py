@@ -112,6 +112,7 @@ from asset_convert.havok.hkx_xml import HkxPackfile, compile_hkx
 
 # hkxcmd emits these signatures for hk_2010; needed by our emitter
 from asset_convert.havok import hkx_xml
+from asset_convert.sources import source_files
 hkx_xml.SIGNATURES.update({
     'hkbBehaviorGraph': '0xb1218f86',
     'hkbBehaviorGraphData': '0x95aca5d',
@@ -1024,8 +1025,8 @@ def _node_entry(bones: list, bone) -> dict:
 def _skeleton_nif(creature_dir: str) -> str:
     """The folder's `skeleton.nif`, in whatever case it is spelled there."""
     exact = os.path.join(creature_dir, 'skeleton.nif')
-    return exact if os.path.isfile(exact) else str(
-        find_nocase(creature_dir, 'skeleton.nif') or exact)
+    return exact if source_files.exists(exact) else str(
+        find_nocase(creature_dir, 'skeleton.nif', kind=source_files.exists) or exact)
 
 
 def generate_creature_project(creature_dir: str, name: str, out_root: str,
@@ -1046,7 +1047,7 @@ def generate_creature_project(creature_dir: str, name: str, out_root: str,
     proj_dir = os.path.join(out_root, layout['fs_dir'])
     clips = classify_clips(creature_dir)
     if not clips.get('idle'):
-        available = ', '.join(sorted(f for f in os.listdir(creature_dir)
+        available = ', '.join(sorted(f for f in source_files.listdir(creature_dir)
                                      if f.lower().endswith('.kf')))
         raise ValueError(f'creature has no idle clip: {creature_dir}; '
                          f'available clips: {available or "none"}')

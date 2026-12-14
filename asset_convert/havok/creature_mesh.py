@@ -16,6 +16,7 @@ from pyffi.formats.nif import NifFormat
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.character.skin_bone_cap import cap_skin_bones
 from asset_convert.character.skyrim_overrides import SBP_32_BODY
+from asset_convert.sources import source_files
 
 #: Oblivion havok -> game units; the box is written pre-rescale.
 _PILE_HAVOK_SCALE = 7.0
@@ -162,7 +163,7 @@ def _read_nif(path):
     """The parsed NIF at `path`, or None when it cannot be read."""
     try:
         data = NifFormat.Data()
-        with open(path, 'rb') as f:
+        with source_files.open_binary(path) as f:
             data.read(f)
         return data
     except Exception:
@@ -338,7 +339,7 @@ def source_attachment_node(src_nif_path):
     reads it from the source and hands it to merge_creature_body.
     """
     data = NifFormat.Data()
-    with open(src_nif_path, 'rb') as f:
+    with source_files.open_binary(src_nif_path) as f:
         data.read(f)
     for r in data.roots:
         if r is None:

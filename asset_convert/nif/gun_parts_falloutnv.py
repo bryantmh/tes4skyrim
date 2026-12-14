@@ -5,7 +5,6 @@ NiControllerSequences inside the weapon mesh, one per clip stem and view
 See: docs/commentary/asset_convert_falloutnv.md#gun-parts
 """
 
-import glob
 import os
 import re
 from types import SimpleNamespace
@@ -19,6 +18,7 @@ from asset_convert.nif.morphs import object_palette
 from asset_convert.nif.sequences import CYCLE_CLAMP, CYCLE_LOOP, transform_manager
 from asset_convert.nif.tread_falloutnv import tread_sequences
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
+from asset_convert.sources import source_files
 apply_patches()
 from pyffi.formats.nif import NifFormat
 
@@ -38,7 +38,7 @@ def clip_dir_for(src_path: str, folder: str = '_male') -> str:
     if i < 0:
         return ''
     d = os.path.join(norm[:i], 'meshes', 'characters', folder)
-    return d if os.path.isdir(d) else ''
+    return d if source_files.is_dir(d) else ''
 
 
 def _part_index(clip_dir: str) -> dict:
@@ -47,13 +47,13 @@ def _part_index(clip_dir: str) -> dict:
     if clip_dir in _PART_INDEX:
         return _PART_INDEX[clip_dir]
     index = {}
-    for kf in glob.glob(os.path.join(clip_dir, '*.kf')):
-        stem = os.path.splitext(os.path.basename(kf))[0].lower()
-        c = classify_stem(stem)
+    for name in source_files.listdir(clip_dir):
+        stem, ext = os.path.splitext(name)
+        c = classify_stem(stem.lower()) if ext.lower() == '.kf' else None
         if c is None or c['prefix'].startswith('pa'):
             continue
-        with open(kf, 'rb') as f:
-            names = set(_NODE_NAME_RE.findall(f.read()))
+        names = set(_NODE_NAME_RE.findall(source_files.read_bytes(os.path.join(clip_dir, name))))
+        stem = stem.lower()
         for n in names:
             index.setdefault(n.decode('latin-1'), set()).add(stem)
     _PART_INDEX[clip_dir] = index

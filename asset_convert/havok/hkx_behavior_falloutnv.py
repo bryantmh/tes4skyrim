@@ -11,6 +11,7 @@ See: docs/commentary/asset_convert_creature.md#fo3fnv-creature-clip-naming
 import os
 
 from asset_convert.havok.gun_vocabulary_falloutnv import GUN_CLASSES
+from asset_convert.sources import source_files
 
 #: Subfolders FO3/FNV keep gait clips in; Oblivion keeps them flat.
 LOCOMOTION_DIRS = ('locomotion',)
@@ -62,9 +63,9 @@ def alias_clips(creature_dir: str, kfs: dict) -> dict:
     found = dict(kfs)
     for sub in LOCOMOTION_DIRS:
         d = os.path.join(creature_dir, sub)
-        if not os.path.isdir(d):
+        if not source_files.is_dir(d):
             continue
-        for fn in os.listdir(d):
+        for fn in source_files.listdir(d):
             if fn.lower().endswith('.kf'):
                 stem = os.path.splitext(fn)[0].lower()
                 found.setdefault(stem, os.path.join(d, fn))
@@ -77,8 +78,8 @@ def _all_stems(creature_dir: str, kfs: dict) -> dict:
     """{stem: path} of every clip in the folder (`kfs`) and its `specialanims/`."""
     found = dict(kfs)
     special = os.path.join(creature_dir, SPECIAL_DIR)
-    if os.path.isdir(special):
-        for fn in os.listdir(special):
+    if source_files.is_dir(special):
+        for fn in source_files.listdir(special):
             if fn.lower().endswith('.kf'):
                 found.setdefault(os.path.splitext(fn)[0].lower(), os.path.join(special, fn))
     return found

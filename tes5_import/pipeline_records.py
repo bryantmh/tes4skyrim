@@ -61,7 +61,7 @@ from .base.owned_records import (
     WELL_KNOWN_PROPERTIES,
 )
 from .navmesh.navi import NAVI_SINGLETON_FID, build_navi_record
-from .navmesh import pool as navm_pool
+from .navmesh import geom_cache, pool as navm_pool
 from .navmesh.phase import build_navmeshes
 from .actors.lava_placement import LavaPlanner
 from .record_types.region import record_default_water
@@ -92,7 +92,7 @@ from .base.text_reader import (
 from .base.writer import PluginWriter, pack_group
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from output_layout import asset_cache_chain, assets_for
+from output_layout import asset_cache_chain, assets_for, root_ledger_file
 from asset_convert.game_paths import borrowed_roots
 from core.plugin_masters import master_dirs
 from .record_types import weather_effect
@@ -346,7 +346,7 @@ def _write_forced_lists(st) -> None:
         write_forced_lists(st.writer, fids, st.pack_plan.armed_factions)
 
 
-def _without_marker_doors(by_type: dict) -> dict:
+def without_marker_doors(by_type: dict) -> dict:
     """`by_type` for the navmesh build: engine-form DOOR bases out, their references without a teleport.
 
     A reference counts as a door there by its base or by its XTEL alone.
@@ -437,7 +437,8 @@ def _phase4a_navmesh(st, export_dir: str, phase_done, skip_types) -> None:
         st.by_type, st.ctx.master_export if st.ctx else None))
     st.navm_metas = []
     st.navm_cache, st.base_model_by_fid, st.door_fids, relinked = build_navmeshes(
-        _without_marker_doors(st.by_type), st.writer, st.ctx, export_dir, os.path.basename(st.output_path))
+        without_marker_doors(st.by_type), st.writer, st.ctx, export_dir, os.path.basename(st.output_path))
+    print(f"    Navmesh cache: dropped {geom_cache.prune()} builds this run did not use")
     if st.ctx is not None:
         st.ctx.relinked_master_navms = relinked
     join_authored_navmeshes(st.by_type)
@@ -1029,7 +1030,7 @@ def _merge_world_extents(output_root: str, measured: dict) -> dict:
 
         See: docs/commentary/tes5_import_navmesh.md#world-map-camera-clamp-mnams
         """
-    path = os.path.join(output_root, WORLD_EXTENT_CACHE)
+    path = root_ledger_file(output_root, WORLD_EXTENT_CACHE)
     stored = {}
     try:
         with open(path, encoding='utf-8') as fh:

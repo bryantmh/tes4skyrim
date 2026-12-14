@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 from asset_convert import paths
+from asset_convert.sources import source_files
 from output_layout import asset_root
 from tes4_export.morroblivion import MORROBLIVION_PREFIX
 
@@ -33,8 +34,8 @@ def current_mesh():
     return _CURRENT[0]
 
 
-def _morroblivion_roots() -> list:
-    """Each converted Morroblivion plugin's mesh tree."""
+def morroblivion_roots() -> list:
+    """Each converted Morroblivion plugin's mesh tree, listed once per process."""
     if not _MORROBLIVION_ROOTS and os.path.isdir(paths.EXPORT):
         _MORROBLIVION_ROOTS.extend(
             asset_root(paths.EXPORT, name) / 'meshes' for name in sorted(os.listdir(paths.EXPORT))
@@ -44,7 +45,9 @@ def _morroblivion_roots() -> list:
 
 def _same_file(a: Path, b) -> bool:
     """Whether two files hold the same bytes."""
-    return a.is_file() and a.stat().st_size == os.path.getsize(b) and a.read_bytes() == Path(b).read_bytes()
+    sig_a, sig_b = source_files.signature(a), source_files.signature(b)
+    return (sig_a is not None and sig_b is not None and sig_a[0] == sig_b[0]
+            and source_files.read_bytes(a) == source_files.read_bytes(b))
 
 
 def is_morroblivion_mesh() -> bool:
@@ -54,5 +57,5 @@ def is_morroblivion_mesh() -> bool:
     """
     rel, src = _CURRENT[0], _CURRENT[1]
     if _CURRENT[2] is None:
-        _CURRENT[2] = bool(rel) and any(_same_file(root / rel, src) for root in _morroblivion_roots())
+        _CURRENT[2] = bool(rel) and any(_same_file(root / rel, src) for root in morroblivion_roots())
     return _CURRENT[2]

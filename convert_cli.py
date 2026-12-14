@@ -14,7 +14,6 @@ from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID,
 #: Pipeline steps in run order, with the `--*-only` flag that selects each alone.
 STEP_FLAGS = (
     ('export', 'export_only'),
-    ('extract', 'extract_only'),
     ('meshes', 'meshes_only'),
     ('speedtrees', 'speedtrees_only'),
     ('creatures', 'creatures_only'),
@@ -43,12 +42,11 @@ PACKED_OUTPUT_STEPS = frozenset({'meshes', 'speedtrees', 'creatures', 'import', 
 _ONLY_FLAGS = (
     ("--export-only", "Parse TES4 binary -> key/value text cache"),
     ("--import-only", "Convert text cache -> TES5 binary ESM/ESP"),
-    ("--extract-only", "Extract BSA archives into export/<name>/"),
     ("--meshes-only", "Convert NIFs and copy textures only"),
     ("--speedtrees-only", "Convert SPT (SpeedTree) files only"),
     ("--creatures-only", "Convert creatures (behavior projects, "
                          "skeleton/body meshes, animation registration)"),
-    ("--sounds-only", "Copy extracted sound files to output"),
+    ("--sounds-only", "Convert the source sound files to output"),
     ("--lod-only", "Generate object & terrain LOD meshes"),
     ("--modify-body-meshes", "Write the body-slot patch over a Skyrim load order"),
     ("--scripts-only", "Convert TES4 scripts to Papyrus .psc source"),
@@ -119,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="TES4-to-TES5 Conversion Pipeline",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Default pipeline (no --*-only): export + import + extract + assets\n"
+            "Default pipeline (no --*-only): export + assets + import + sounds + scripts\n"
             "Each --*-only flag runs exactly that step, then packs the BSAs\n"
             "when the step writes files they hold."
         ),
@@ -211,9 +209,6 @@ def _add_mod_args(parser) -> None:
     parser.add_argument("--plugin-member", nargs="+", metavar="PATH",
                         help="With --import-mod: which plugin(s) inside the "
                              "archive to register (default: all found)")
-    parser.add_argument("--no-keep-archive", action="store_true",
-                        help="With --import-mod: do not retain a copy of the "
-                             "archive (re-importing then needs the original)")
     parser.add_argument("--list-mods", action="store_true",
                         help="List Data folders, same-named plugin copies and "
                              "imported mod archives, then exit")

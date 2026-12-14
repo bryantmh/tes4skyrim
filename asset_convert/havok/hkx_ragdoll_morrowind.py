@@ -10,7 +10,6 @@ See: docs/commentary/asset_convert_creature.md#morrowind-synthetic-ragdolls
 """
 
 import functools
-import glob
 import os
 
 import numpy as np
@@ -22,6 +21,7 @@ from asset_convert.havok.ragdoll_bone_words import is_loose_bone
 from asset_convert.havok.ragdoll_math import (LIMIT_EPS, OB_TO_GAME,
                                               capsule_inertia, mat_row_to_quat,
                                               quat_to_mat_row)
+from asset_convert.sources import source_files
 
 #: Newest NIF version that predates Havok (Morrowind's 4.0.0.2).
 _PRE_HAVOK_VERSION = 0x04000002
@@ -65,15 +65,21 @@ def _name(node) -> str:
     return raw.decode('latin-1') if isinstance(raw, bytes) else str(raw)
 
 
+def _folder_files(folder: str, suffix: str) -> list:
+    """The paths of the files in `folder` ending `suffix`, sorted, real or archived."""
+    return [os.path.join(folder, name) for name in source_files.listdir(folder)
+            if name.lower().endswith(suffix)]
+
+
 def _skinned_bone_names(skeleton_nif_path: str) -> set:
     """Every bone name a body NIF beside the skeleton skins to."""
     names = set()
     folder = os.path.dirname(skeleton_nif_path)
-    for path in sorted(glob.glob(os.path.join(folder, '*.nif'))):
+    for path in _folder_files(folder, '.nif'):
         if os.path.basename(path).lower() == 'skeleton.nif':
             continue
         data = NifFormat.Data()
-        with open(path, 'rb') as f:
+        with source_files.open_binary(path) as f:
             data.read(f)
         for block in data.blocks:
             if isinstance(block, NifFormat.NiSkinInstance):
@@ -358,8 +364,7 @@ def _clip_poses(walked: list, folder: str) -> np.ndarray:
 @functools.lru_cache(maxsize=4)
 def _folder_clips(folder: str) -> tuple:
     """Every clip of every .kf in `folder`, decoded once per process."""
-    return tuple(clip for path in sorted(glob.glob(os.path.join(folder, '*.kf')))
-                 for clip in decode_kf(path))
+    return tuple(clip for path in _folder_files(folder, '.kf') for clip in decode_kf(path))
 
 
 def _local_rotation(node) -> np.ndarray:

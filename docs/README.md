@@ -69,6 +69,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [asset_convert_facegen.md](commentary/asset_convert_facegen.md) | asset_convert/character/facegen_tri.py - faces, skin tone and tints |
 | [asset_convert_falloutnv.md](commentary/asset_convert_falloutnv.md) | asset_convert/collision/collision_material_falloutnv.py — FO3/FNV meshes |
 | [asset_convert_magic_art.md](commentary/asset_convert_magic_art.md) | asset_convert/nif/magic_art.py - spell effect meshes per phase and hand loops |
+| [asset_convert_loose_files.md](commentary/asset_convert_loose_files.md) | asset_convert/sources/loose_assets.py, asset_refs.py — which loose files in a shared Data folder a plugin owns: overrides, named paths, naming rules, texture closure |
 | [asset_convert_mod_ingest.md](commentary/asset_convert_mod_ingest.md) | asset_convert/sources/mod_ingest.py - mod archive ingest |
 | [asset_convert_nif.md](commentary/asset_convert_nif.md) | asset_convert/nif/nif_converter.py — NIF conversion |
 | [asset_convert_shader.md](commentary/asset_convert_shader.md) | asset_convert/nif/nif_converter.py - shader values |
@@ -157,6 +158,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 |---|---|
 | [aggression_faction.md](audits/aggression_faction.md) | Aggression / Ally / Enemy Conversion Audit |
 | [ck_warnings.md](audits/ck_warnings.md) | CK Warnings Audit — Oblivion.esm |
+| [cold_build_profile_2026-12-13.md](audits/cold_build_profile_2026-12-13.md) | Cold Oblivion.esm build profiled: wall/CPU per stage, serial waste, navmesh and voice costs, the 2.3x scheduling ceiling |
 | [edit_gate_refusals.md](audits/edit_gate_refusals.md) | What agents hit at the code-rules and shell gates, the four shell holes closed, and a replay of the fix |
 | [repeated_failures_2026-11-29.md](audits/repeated_failures_2026-11-29.md) | Oblivion / SI quest-run bugs with repeated failed fixes: what is measured, every wrong attempt, what is open |
 | [diagnosis_sources.md](audits/diagnosis_sources.md) | Which sources actually solved bugs, from 46 fixes across 35 sessions — the evidence for CLAUDE.md's source order |

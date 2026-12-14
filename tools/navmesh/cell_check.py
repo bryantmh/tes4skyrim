@@ -8,10 +8,9 @@ iterated in seconds.
     python tools/navmesh/cell_check.py XPAichan01 SancreTor03 Ondo
     python tools/navmesh/cell_check.py --export export/Nehrim.esm Cell01
 
-Cells are named by EditorID and read from the audit index
-(`export/<plugin>/audit_index3.pkl`, built by tools/navmesh/audit.py).
-`--export` selects the plugin; it defaults to Oblivion.esm and must name an
-export whose audit index already exists.
+Cells are named by EditorID and read from the export through the cell index
+(`tools/navmesh/cell_index.py`). `--export` selects the plugin; it defaults to
+Oblivion.esm.
 Exterior cells need their grid origin, so pass those to navmesh/audit.py
 instead, or extend this with --formid.
 """

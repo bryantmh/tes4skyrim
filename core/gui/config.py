@@ -30,11 +30,12 @@ import json
 import os
 from pathlib import Path
 
+from asset_convert.sources import source_files
 from core import process_job
 from core.collision_options import default_for_plugin as _two_sided_default
 from core.run_log import DEFAULT_RUNS_KEPT
 from core.subprocess_flags import configure_multiprocessing
-from output_layout import DATA_ROOT, asset_root
+from output_layout import DATA_ROOT, MANIFEST_SUFFIX, asset_root, ledger_files
 
 #: The repo root: this file is `<root>/core/gui/config.py`.
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -51,19 +52,17 @@ EXPORT_DIR = DATA_ROOT / "export"
 STEPS = [
     ("export",             "--export-only",        "1. Export",
      "Parse source binary into a text cache",        True,  True),
-    ("extract",            "--extract-only",       "2. Extract",
-     "Pull assets from source BSA archives",          True,  True),
-    ("meshes",             "--meshes-only",        "3. Meshes",
+    ("meshes",             "--meshes-only",        "2. Meshes",
      "Convert standard NIFs and copy textures",                 True,  True),
-    ("speedtrees",         "--speedtrees-only",    "4. SpeedTrees",
+    ("speedtrees",         "--speedtrees-only",    "3. SpeedTrees",
      "Convert SPT files",           True,  True),
-    ("creatures",          "--creatures-only",     "5. Creatures",
+    ("creatures",          "--creatures-only",     "4. Creatures",
      "Convert creature models and animations",       True,  True),
-    ("import_",            "--import-only",        "6. Import",
+    ("import_",            "--import-only",        "5. Import",
      "Build TES5 ESM/ESP from text cache",       True,  True),
-    ("sounds",             "--sounds-only",        "7. Sounds",
+    ("sounds",             "--sounds-only",        "6. Sounds",
      "Convert voice files to XWM and copy sounds",               True,  True),
-    ("scripts",            "--scripts-only",       "8. Scripts",
+    ("scripts",            "--scripts-only",       "7. Scripts",
      "Convert source scripts to Papyrus",        True,  True),
 ]
 
@@ -263,16 +262,11 @@ def _manifest_sources(folder: str) -> set:
     field is authoritative; its filename is the fallback, because a truncated
     manifest still proves the folder is ours.
     """
-    try:
-        names = sorted(f for f in os.listdir(folder)
-                       if f.endswith(".manifest.json"))
-    except OSError:
-        return set()
     found = set()
-    for manifest_name in names:
-        source = manifest_name[:-len(".manifest.json")]
+    for path in ledger_files(folder, MANIFEST_SUFFIX):
+        source = path.name[:-len(MANIFEST_SUFFIX)]
         try:
-            with open(os.path.join(folder, manifest_name), encoding="utf-8") as fh:
+            with open(path, encoding="utf-8") as fh:
                 got = json.load(fh).get("source")
             if isinstance(got, str) and got.strip():
                 source = got.strip()
@@ -404,9 +398,8 @@ def scan_mesh_subdirs(file_name: str) -> list:
     if not file_name:
         return []
     mesh_dir = asset_root(EXPORT_DIR, file_name) / "meshes"
-    if not mesh_dir.is_dir():
-        return []
-    return sorted(d.name for d in mesh_dir.iterdir() if d.is_dir())
+    return sorted(name for name in source_files.listdir(mesh_dir)
+                  if not source_files.exists(mesh_dir / name) and source_files.is_dir(mesh_dir / name))
 
 
 # ---------------------------------------------------------------------------

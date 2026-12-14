@@ -44,6 +44,7 @@ from asset_convert.speedtree.spt_parser import parse_spt, SptTree
 from asset_convert.speedtree.spt_generator import build_tree, TreeGeometry
 from asset_convert.collision.collision_material import set_havok_material
 from asset_convert.nif.nif_flags import BSX_FLAGS_STATIC
+from asset_convert.sources import source_files
 from output_layout import assets_for
 
 apply_patches()
@@ -113,6 +114,11 @@ def load_tree_manifest(export_dir: Path) -> dict:
 _TEX_SUBDIR_RANK = {'leaves': 0, 'branches': 1, '': 2, 'billboards': 9}
 
 
+def _source_paths(directory: Path, suffix: str) -> list:
+    """Every file under `directory` ending `suffix`, real or archived, as sorted paths."""
+    return [Path(directory, rel) for rel in source_files.relative_paths(directory, suffix)]
+
+
 def tex_index(tex_root: Path) -> dict:
     """{stem_lower: relative_subdir} for all DDS under the trees texture dir.
 
@@ -121,8 +127,8 @@ def tex_index(tex_root: Path) -> dict:
     shadowed by a same-named whole-tree billboard render.
     """
     idx = {}
-    if tex_root and tex_root.is_dir():
-        for p in tex_root.rglob('*.dds'):
+    if tex_root and source_files.is_dir(tex_root):
+        for p in _source_paths(tex_root, '.dds'):
             stem = p.stem.lower()
             sub = p.relative_to(tex_root).parent.as_posix()
             rank = _TEX_SUBDIR_RANK.get(sub, 5)
@@ -508,7 +514,7 @@ def _borrow_master_spts(spt_files: list, manifest: dict, master_tree_dirs) -> No
     borrowed = 0
     for stem in sorted(set(manifest) - have):
         cand = next((Path(d) / (stem + '.spt') for d in master_tree_dirs
-                     if (Path(d) / (stem + '.spt')).is_file()), None)
+                     if source_files.exists(Path(d) / (stem + '.spt'))), None)
         if cand is not None:
             spt_files.append(cand)
             borrowed += 1
@@ -522,7 +528,7 @@ def _tree_tex_index(export_dir: Path, master_tree_dirs) -> dict:
     tex_idx = tex_index(assets_for(export_dir) / 'textures' / 'trees')
     for mdir in master_tree_dirs:
         mtex = Path(mdir).parent / 'textures' / 'trees'
-        if mtex.is_dir():
+        if source_files.is_dir(mtex):
             for stem, sub in tex_index(mtex).items():
                 tex_idx.setdefault(stem, sub)
     return tex_idx
@@ -576,7 +582,7 @@ def convert_spt_directory(src_dir: Path, dst_dir: Path,
     src_dir, dst_dir = Path(src_dir), Path(dst_dir)
     export_dir = Path(export_dir) if export_dir else src_dir.parent
     master_tree_dirs = list(master_tree_dirs or ())
-    spt_files = sorted(src_dir.rglob('*.spt'))
+    spt_files = _source_paths(src_dir, '.spt')
     manifest = load_tree_manifest(export_dir) if manifest is None else manifest
     _borrow_master_spts(spt_files, manifest, master_tree_dirs)
     if not spt_files:

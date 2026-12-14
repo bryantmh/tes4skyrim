@@ -20,6 +20,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from asset_convert.audio.music_convert import track_entry
+from output_layout import MUSIC_MANIFEST, ledger_file
 from tes5_import.record_types.music import (
     build_MUST, build_music_records, is_silent_stem, load_music_manifest)
 
@@ -82,7 +83,7 @@ class TestMusicFirstRun(unittest.TestCase):
 
             load_music_manifest(pdir, export_dir=exp, plugin='Test.esm')
             self.assertTrue(
-                os.path.isfile(os.path.join(pdir, 'music_tracks.json')))
+                ledger_file(pdir, MUSIC_MANIFEST).is_file())
             # Second call reads the file rather than rescanning.
             again = load_music_manifest(pdir, export_dir=exp,
                                         plugin='Test.esm')

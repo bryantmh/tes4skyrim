@@ -31,6 +31,7 @@ import os
 import re
 from asset_convert.audio.mp3_length import mp3_duration
 from asset_convert.game_paths import find_nocase
+from asset_convert.sources import source_files
 from output_layout import assets_for
 from concurrent.futures import ThreadPoolExecutor
 
@@ -54,7 +55,7 @@ def scan_voice_durations(export_dir: str, use_cache: bool = True,
     """
     cache_path = os.path.join(export_dir, CACHE_NAME)
     voice_root = find_nocase(assets_for(export_dir), 'sound', 'voice',
-                             kind=os.path.isdir)
+                             kind=source_files.is_dir)
     if voice_root is None:
         return {}
     if use_cache and os.path.isfile(cache_path):
@@ -64,11 +65,7 @@ def scan_voice_durations(export_dir: str, use_cache: bool = True,
         except (OSError, ValueError):
             pass
 
-    files = []
-    for root, _dirs, names in os.walk(voice_root):
-        for nm in names:
-            if nm.lower().endswith('.mp3'):
-                files.append(os.path.join(root, nm))
+    files = [os.path.join(voice_root, rel) for rel in source_files.relative_paths(voice_root, '.mp3')]
     if not files:
         return {}
 

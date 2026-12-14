@@ -4,6 +4,8 @@ import sys
 
 import pytest
 
+import output_layout
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from asset_convert.game_paths import NAMESPACE_ENV, current_namespace, set_namespace
@@ -20,3 +22,9 @@ def _restore_process_selection():
     if env is None:
         os.environ.pop(NAMESPACE_ENV, None)
     select_directory(selected)
+
+
+@pytest.fixture(autouse=True)
+def _ledger_outside_the_real_export(tmp_path_factory, monkeypatch):
+    """Keep every output folder's bookkeeping a test writes out of the real export folder."""
+    monkeypatch.setattr(output_layout, 'LEDGER_EXPORT', tmp_path_factory.getbasetemp() / 'ledger')

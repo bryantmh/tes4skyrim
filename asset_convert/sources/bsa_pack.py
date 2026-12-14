@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from core.plugin_masters import masters_from_export_header
-from output_layout import record_dir
+from output_layout import ledger_file, record_dir
 from asset_convert import paths
 from asset_convert.game_paths import DEFAULT_NAMESPACE, HYBRID_NAMESPACE, namespace_for
 from asset_convert.sources import source_registry
@@ -142,7 +142,7 @@ def packed_dirs(plugin_dir: Path) -> list:
 def _load_manifest(plugin_dir: Path) -> dict:
     """The last pack's manifest, or an empty one when absent, unreadable or of another scheme."""
     try:
-        data = json.loads((plugin_dir / MANIFEST_NAME).read_text(encoding='utf-8'))
+        data = json.loads(ledger_file(plugin_dir, MANIFEST_NAME).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return {'archives': {}, 'files': {}}
     if data.get('scheme') != SCHEME:
@@ -276,14 +276,16 @@ def _pack(plugin_dir: Path, stem: str, limit: int, results: dict, other_stems=()
         shutil.rmtree(long_path(work), ignore_errors=True)
     _write_manifest(plugin_dir, {'scheme': SCHEME, 'archives': records, 'files': sigs,
                                  'gone': sorted(carried)})
-    (plugin_dir / output_files.DISCARDED_NAME).unlink(missing_ok=True)
+    ledger_file(plugin_dir, output_files.DISCARDED_NAME).unlink(missing_ok=True)
     print(f"  {len(reusable)} compressed file(s) reused from the previous archives"
           + (f"; {len(carried)} kept from them with no loose copy" if carried else ""))
 
 
 def _write_manifest(plugin_dir: Path, manifest: dict) -> None:
     """Write the folder's manifest and drop the output layer's cached view of it."""
-    (plugin_dir / MANIFEST_NAME).write_text(json.dumps(manifest), encoding='utf-8')
+    path = ledger_file(plugin_dir, MANIFEST_NAME)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(manifest), encoding='utf-8')
     output_files.forget(plugin_dir)
 
 
@@ -438,7 +440,7 @@ def drop_loose(plugin_dir: Path) -> tuple:
 
     A stored file is removed only while its size and mtime still equal what
     the last pack read, and only while every recorded archive is on disk as
-    written. Plugins and `LOOSE_ONLY_DIRS` stay loose.
+    written. Plugins and `LOOSE_ONLY_DIRS` stay loose. Every folder left empty goes, an older build's too.
     See: docs/commentary/asset_convert_bsa.md#archive-only-output
     """
     manifest = _load_manifest(plugin_dir)
@@ -456,7 +458,7 @@ def drop_loose(plugin_dir: Path) -> tuple:
         os.remove(long_path(loose))
         emptied.add(loose.parent)
     count, freed = len(doomed), sum(size for _path, size in doomed)
-    _remove_empty(plugin_dir, emptied)
+    _remove_empty(plugin_dir, emptied | {Path(d) for d, _dirs, files in os.walk(plugin_dir) if not files})
     manifest['gone'] = sorted(gone)
     _write_manifest(plugin_dir, manifest)
     return count, freed

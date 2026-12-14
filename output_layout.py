@@ -26,6 +26,7 @@ and a loose .esp but no manifest, so it still satisfies neither test and is
 never mistaken for a converted plugin.
 """
 
+import hashlib
 import os
 import shutil
 import sys
@@ -115,7 +116,7 @@ def forget_summary(folder) -> None:
 
     See: docs/commentary/core_gui.md#install-summaries
     """
-    Path(folder, SUMMARY_NAME).unlink(missing_ok=True)
+    ledger_file(folder, SUMMARY_NAME).unlink(missing_ok=True)
 
 
 def write_mod_folder(out_root, name: str, members, on_file=None) -> Path:
@@ -244,6 +245,18 @@ def _data_root() -> Path:
 DATA_ROOT = _data_root()
 DEFAULT_EXPORT = DATA_ROOT / "export"
 DEFAULT_OUTPUT = DATA_ROOT / "output"
+#: The export root holding every output folder's bookkeeping (`ledger_dir`); tests point it elsewhere.
+LEDGER_EXPORT = DEFAULT_EXPORT
+#: Under `export/<output folder name>/`: that output folder's build bookkeeping.
+LEDGER = "_output"
+#: After a converted plugin's name: its override manifest, kept in the ledger.
+MANIFEST_SUFFIX = ".manifest.json"
+#: After a converted plugin's name: the importer's voice filename map, kept in the ledger.
+VOICEMAP_SUFFIX = ".voicemap.txt"
+#: After a converted plugin's name: the importer's lip transcripts, kept in the ledger.
+LIPTEXT_SUFFIX = ".liptext.txt"
+#: The music stage's track list for the importer and the script stage, kept in the ledger.
+MUSIC_MANIFEST = "music_tracks.json"
 
 
 def configured_output(saved) -> Path:
@@ -356,6 +369,57 @@ def _same_dir(a, b) -> bool:
     return norm(a) == norm(b)
 
 
+def ledger_dir(out_folder) -> Path:
+    """Where output folder `out_folder`'s build bookkeeping lives: `export/<its name>/<_ledger_tag>/`.
+
+    See: docs/plans/source_view.md#ledger
+    """
+    folder = Path(os.path.abspath(str(out_folder)))
+    return Path(LEDGER_EXPORT, folder.name, _ledger_tag(folder.parent))
+
+
+def _ledger_tag(out_root) -> str:
+    """`_output` for the default output root, else `_output_<id of the root>`."""
+    if _same_dir(out_root, DEFAULT_OUTPUT):
+        return LEDGER
+    return f"{LEDGER}_{hashlib.sha1(os.path.normcase(os.path.abspath(str(out_root))).encode()).hexdigest()[:8]}"
+
+
+def ledger_file(out_folder, name: str) -> Path:
+    """The bookkeeping file `name` of output folder `out_folder`; an older build's copy in the folder moves there."""
+    return _moved_in(Path(out_folder, name), ledger_dir(out_folder) / name)
+
+
+def root_ledger_file(out_root, name: str) -> Path:
+    """The bookkeeping file `name` of the output root itself (`export/_output/<name>`); an older copy moves there."""
+    return _moved_in(Path(out_root, name), Path(LEDGER_EXPORT, _ledger_tag(out_root), name))
+
+
+def _moved_in(old: Path, path: Path) -> Path:
+    """`path`, after moving an older build's copy `old` there (or deleting it when `path` exists)."""
+    if old.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file():
+            old.unlink()
+        else:
+            shutil.move(str(old), str(path))
+    return path
+
+
+def plugin_ledger_file(plugin_output_path, suffix: str) -> Path:
+    """The bookkeeping file `<plugin><suffix>` of the converted plugin at `plugin_output_path`."""
+    folder, name = os.path.split(str(plugin_output_path))
+    return ledger_file(folder, name + suffix)
+
+
+def ledger_files(out_folder, suffix: str) -> list:
+    """Every bookkeeping file of `out_folder` whose name ends in `suffix`; older builds' copies move first."""
+    for old in Path(out_folder).glob("*" + suffix):
+        ledger_file(out_folder, old.name)
+    folder = ledger_dir(out_folder)
+    return sorted(folder.glob("*" + suffix)) if folder.is_dir() else []
+
+
 def asset_cache_chain(export_subdir, filename: str) -> tuple:
     """Every copy of asset cache `filename` this plugin needs, MASTERS FIRST.
 
@@ -375,7 +439,25 @@ def asset_cache_chain(export_subdir, filename: str) -> tuple:
     own = str(assets_for(export_subdir) / filename)
     if own not in chain:
         chain.append(own)
+    if os.environ.get(VANILLA_ASSETS_ENV) == '1':
+        chain = [vanilla_copy(p) for p in chain]
     return tuple(chain)
+
+
+#: Env var: 1 reads each asset cache's `VANILLA_DIR` copy where one exists (the published navmesh cache).
+VANILLA_ASSETS_ENV = 'TES_VANILLA_ASSETS'
+
+#: The folder beside an asset tree's caches holding them as a vanilla install builds them.
+VANILLA_DIR = '_vanilla'
+
+
+def vanilla_copy(path) -> str:
+    """`path`'s copy under `VANILLA_DIR` beside it when that exists, else `path`.
+
+    See: docs/commentary/tes5_import_navmesh.md#published-cache-is-vanilla
+    """
+    copy = os.path.join(os.path.dirname(str(path)), VANILLA_DIR, os.path.basename(str(path)))
+    return copy if os.path.exists(copy) else str(path)
 
 
 def assets_for(export_subdir) -> Path:

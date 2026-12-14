@@ -39,7 +39,7 @@ Templates are auto-extracted from the SSE BSAs by default (skyrim_assets).
 """
 
 from asset_convert.game_paths import current_namespace, find_nocase
-from asset_convert.sources import base_plugins, skyrim_assets
+from asset_convert.sources import base_plugins, skyrim_assets, source_files
 import argparse
 import os
 import struct
@@ -163,6 +163,8 @@ def _bind_pose_verts(shape, verts, rot, trans, scale):
 def read_shapes(source):
     """Load every trishape of a NIF: verts (world bind pose), uvs, normals,
     tris, texture list.  Returns a list of dicts."""
+    if not isinstance(source, (bytes, bytearray)):
+        source = source_files.read_bytes(source)
     data = read_nif(source)
     shapes = []
 
@@ -510,10 +512,10 @@ def calibrate_book_template(shapes):
 
 def _load_texture(path):
     """Decode a DDS/TGA to an RGBA numpy array (H,W,4), or None."""
-    if path is None or not os.path.isfile(path):
+    if path is None or not source_files.exists(path):
         return None
     from PIL import Image
-    with Image.open(path) as im:
+    with source_files.open_binary(path) as fh, Image.open(fh) as im:
         return np.asarray(im.convert('RGBA'), dtype=np.uint8)
 
 
@@ -677,7 +679,7 @@ def _find_source_texture(extract_roots, tex_rel):
     for candidate in _texture_names(rel):
         for root in roots:
             p = os.path.join(root, *candidate.split('\\'))
-            if os.path.isfile(p):
+            if source_files.exists(p):
                 return p
             p = find_nocase(root, candidate)
             if p:
@@ -714,7 +716,7 @@ def find_source_mesh(extract_roots, model):
     parts = model.replace('/', '\\').strip('\\').split('\\')
     for root in _as_roots(extract_roots):
         p = os.path.join(root, 'meshes', *parts)
-        if os.path.isfile(p):
+        if source_files.exists(p):
             return p
         p = find_nocase(root, 'meshes', *parts)
         if p:
@@ -728,7 +730,7 @@ def _normal_sibling(tex_path):
         return None
     root, ext = os.path.splitext(tex_path)
     p = root + '_n' + ext
-    if os.path.isfile(p):
+    if source_files.exists(p):
         return p
     p = find_nocase(os.path.dirname(p), os.path.basename(p))
     return str(p) if p else None

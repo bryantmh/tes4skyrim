@@ -17,6 +17,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from pyffi.formats.nif import NifFormat
+from asset_convert.sources import source_files
 
 #: The engine's aim node, and the name the authored hand bone takes so the two never share a (case-blind) name.
 WEAPON_BONE, HAND_BONE = 'WEAPON', 'TES4WeaponHand'
@@ -56,7 +57,7 @@ def embedded_gun_nodes(export_dir: str) -> dict:
 def bound_top(skeleton_nif: str) -> float:
     """The top of the skeleton's BSBound (centre z + half height), or 0 without one."""
     data = NifFormat.Data()
-    with open(skeleton_nif, 'rb') as f:
+    with source_files.open_binary(skeleton_nif) as f:
         data.read(f)
     for root in data.roots:
         for extra in getattr(root, 'extra_data_list', []) or []:

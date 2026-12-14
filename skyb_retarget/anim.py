@@ -21,6 +21,7 @@ from asset_convert.havok.kf_writer import transform_interpolator
 from pyffi.formats.nif import NifFormat
 from skyb_retarget.leg_ik import LegRig, plant_feet
 from skyb_retarget.reach_ik import ReachRig, reach_tips
+from asset_convert.sources import source_files
 
 #: Bones whose translation follows the source animation (body height, root motion).
 TRANSLATED = ('Bip01', 'Bip01 NonAccum')
@@ -136,7 +137,7 @@ def rewrite_kf(src_kf: str, out_kf: str, src: Skeleton, dst: Skeleton,
     clip = decode_kf(src_kf, FPS)[0]
     tracks = {t.bone: t for t in retarget_tracks(clip, src, dst, *limbs)}
     data = NifFormat.Data()
-    with open(src_kf, 'rb') as f:
+    with source_files.open_binary(src_kf) as f:
         data.read(f)
     seq = next(r for r in data.roots
                if isinstance(r, NifFormat.NiControllerSequence))

@@ -52,6 +52,21 @@ Why each member qualifies:
 | `make_master` ("Convert to Master") | The ESM flag has to be applied to a whole dependency CHAIN at once, since an ESM may not master a plain ESP. |
 | `convert_ui` ("Convert Oblivion UI") | The purest case: `tools/misc/convert_ui.py` takes no plugin argument at all. It reads the Oblivion and Skyrim installs and writes one `Oblivion UI` mod folder. |
 
+### <a id="group-steps"></a>Steps shared by an added mod's plugins (`GROUP_STEPS`)
+
+Plugins added from one mod read the same meshes, textures and trees and write
+into one output folder, so Meshes or SpeedTrees run for one of them converts the
+payload for all of them. These steps are recorded once per mod (key
+`mod:<group_id>`), as `GLOBAL_STEPS` is once per load order; without it, a
+three-plugin resource pack showed Meshes owed for two plugins after it ran.
+
+The record-driven steps (export, import_, scripts, creatures) read that
+plugin's own dump and stay per plugin. Sounds stays per plugin too: its effects
+are shared, but voice is per plugin end to end (`sound/voice/<plugin>/`, that
+plugin's FormID shift, its own voicemap), so a group-wide stamp would claim a
+sibling's voice lines were converted when they were never touched. Extract was
+a member until the step was removed (2026-12-13).
+
 `make_master` and `convert_ui` were each absent from this set while listed in
 `GLOBAL_ACTIONS`, and two tests in `tests/test_version_upgrade.py` assert the two
 tables agree precisely because that divergence is invisible at runtime — the step

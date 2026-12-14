@@ -28,7 +28,7 @@ from asset_convert.audio.audio_converter import (
 )
 from asset_convert.audio.voice_races import load_race_voices
 from asset_convert.game_paths import namespace_for
-from output_layout import record_dir
+from output_layout import LIPTEXT_SUFFIX, plugin_ledger_file, record_dir
 from script_convert import say_durations
 
 # ---------------------------------------------------------------------------
@@ -249,7 +249,7 @@ def test_load_lip_text_roundtrip(tmp_path):
              (0x123456, 1): 'Plain line.'}
     out_base = str(tmp_path / 'Test.esm')
     _write_lip_text(out_base, texts)
-    loaded = load_lip_text(out_base + '.liptext.txt')
+    loaded = load_lip_text(plugin_ledger_file(out_base, LIPTEXT_SUFFIX))
     assert loaded == texts
 
 

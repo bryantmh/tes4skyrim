@@ -83,7 +83,9 @@ NAM9 / FGGS mapping note:
 
 import os
 import struct
+import tempfile
 
+from asset_convert.sources import source_files
 from ..base.equivalents import (
     RACE_DEFAULT_EYES,
     map_eye_formid,
@@ -195,39 +197,12 @@ def load_race_skin_tones(by_type: dict, export_dirs=None) -> None:
         return
 
     roots = [d for d in (export_dirs or []) if d]
-
-    def _asset(rel):
-        """Resolve a TES4 asset path against the export trees, ignoring case."""
-        for root in roots:
-            for sub in ('textures', 'meshes'):
-                cand = find_nocase(root, sub, rel)
-                if cand:
-                    return str(cand)
-        return None
-
+    funcs = (load_egt_mode_means, sample_texture_rgb, reconstruct_skin_rgb, parse_fgts_hex)
     for rec in races:
         edid = _first(rec, 'EditorID')
         if not edid or edid in RACE_SKIN_RGB:
             continue
-        fgts = parse_fgts_hex(_first(rec, 'FGTS'))
-        modes = None
-        if fgts:
-            head_model = _first(rec, 'FacePart[0].Model')
-            if head_model:
-                egt = _asset(os.path.splitext(head_model)[0] + '.egt')
-                if egt:
-                    modes = load_egt_mode_means(egt)
-        per_gender = {}
-        for gender, key in (('Male', 'MalePart'), ('Female', 'FemalePart')):
-            tex = (_first(rec, key + '[0].Texture')      # upper body
-                   or _first(rec, 'FacePart[0].Texture'))  # head
-            path = _asset(tex) if tex else None
-            base = sample_texture_rgb(path) if path else None
-            if not base:
-                continue
-            rgb = reconstruct_skin_rgb(base, fgts, modes)
-            if rgb:
-                per_gender[gender] = rgb
+        per_gender = _race_skin_colors(rec, roots, funcs)
         if per_gender:
             RACE_SKIN_RGB[edid] = per_gender
 
@@ -366,6 +341,35 @@ def _fggs_to_nam9(fggs: list[float]) -> list[float]:
 # ---------------------------------------------------------------------------
 # Internal helper
 # ---------------------------------------------------------------------------
+
+def _export_asset(roots, scratch, rel):
+    """A real file for a TES4 asset path against the export trees, ignoring case; None when none ships it."""
+    for root in roots:
+        for sub in ('textures', 'meshes'):
+            cand = find_nocase(root, sub, rel, kind=source_files.exists)
+            if cand:
+                return str(source_files.real_path(cand, scratch))
+    return None
+
+
+def _race_skin_colors(rec: dict, roots, funcs) -> dict:
+    """{gender: (r, g, b)} one RACE's textures and head `.egt` give; `funcs` are facegen_egt's four readers."""
+    load_egt_mode_means, sample_texture_rgb, reconstruct_skin_rgb, parse_fgts_hex = funcs
+    fgts = parse_fgts_hex(_first(rec, 'FGTS'))
+    head_model = _first(rec, 'FacePart[0].Model')
+    out = {}
+    with tempfile.TemporaryDirectory(prefix='face_src_') as scratch:
+        egt = _export_asset(roots, scratch, os.path.splitext(head_model)[0] + '.egt') if fgts and head_model else None
+        modes = load_egt_mode_means(egt) if egt else None
+        for gender, key in (('Male', 'MalePart'), ('Female', 'FemalePart')):
+            tex = _first(rec, key + '[0].Texture') or _first(rec, 'FacePart[0].Texture')
+            path = _export_asset(roots, scratch, tex) if tex else None
+            base = sample_texture_rgb(path) if path else None
+            rgb = reconstruct_skin_rgb(base, fgts, modes) if base else None
+            if rgb:
+                out[gender] = rgb
+    return out
+
 
 def _resolve_eyes_hdpt(rec: dict, race_edid: str, gender: str) -> int:
     """Return the Skyrim eye HDPT FormID for this NPC.

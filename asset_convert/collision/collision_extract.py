@@ -79,7 +79,7 @@ from typing import Dict, List, Optional
 
 from asset_convert.collision.door_geometry import door_closed_geometry, mat_mul, quat_mat
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
-from asset_convert.sources import output_files
+from asset_convert.sources import output_files, source_files
 from core.worker_budget import worker_count
 from pyffi.formats.nif import NifFormat
 
@@ -305,15 +305,18 @@ def extract_nif_collision(nif_path: str) -> Optional[dict]:
 
 
 def read_nif_data(nif_path):
-    """Parse a NIF (a path, or an `output_files` archive Member) into a pyffi Data object.
+    """Parse a NIF (a path, its bytes, or an `output_files` archive Member) into a pyffi Data object.
 
     Split out so one parse can feed several analyses (bounds + collision).
     """
     data = NifFormat.Data()
+    if isinstance(nif_path, bytes):
+        data.read(io.BytesIO(nif_path))
+        return data
     if isinstance(nif_path, output_files.Member):
         data.read(io.BytesIO(output_files.read_member(nif_path)))
         return data
-    with open(nif_path, 'rb') as fh:
+    with source_files.open_binary(nif_path) as fh:
         data.read(fh)
     return data
 
@@ -921,6 +924,26 @@ def fold_mesh_entries(mesh_dir: str, collision_cache: str, bounds_cache: str,
                        collision_cache, bounds_cache, len(on_disk))
 
 
+def overlay_mesh_caches(base_dir, overlay_dir, dest_dir, drop) -> None:
+    """Write `dest_dir`'s bounds+collision caches: `base_dir`'s without the keys in `drop`, then `overlay_dir`'s
+    (when given).
+
+    See: docs/commentary/tes5_import_navmesh.md#published-cache-is-vanilla
+    """
+    col, bnd = {}, {}
+    for folder in filter(None, (base_dir, overlay_dir)):
+        with open(os.path.join(folder, 'mesh_bounds_cache.json'), encoding='utf-8') as fh:
+            bnd.update((k, tuple(v)) for k, v in json.load(fh).items() if k != _BOUNDS_SCHEMA_KEY)
+        with open(os.path.join(folder, 'collision_cache.bin'), 'rb') as fh:
+            col.update(_deserialize(fh.read()))
+        if folder == base_dir:
+            for key in drop:
+                col.pop(key, None)
+                bnd.pop(key, None)
+    _write_mesh_caches(col, bnd, os.path.join(dest_dir, 'collision_cache.bin'),
+                       os.path.join(dest_dir, 'mesh_bounds_cache.json'), len(bnd))
+
+
 def _write_mesh_caches(col_results, bnd_results, collision_cache,
                        bounds_cache, total) -> None:
     """Report the tallies and write both caches in their shipped formats.
@@ -968,10 +991,10 @@ def _door_model_paths(door_txt: str) -> set:
 
 
 def _closed_door_entry(args):
-    """(cache key, door_closed_geometry result or None) for one ORIGINAL NIF."""
-    path, key = args
+    """(cache key, door_closed_geometry result or None) for one ORIGINAL NIF's (bytes, key)."""
+    blob, key = args
     try:
-        return key, door_closed_geometry(read_nif_data(path))
+        return key, door_closed_geometry(read_nif_data(blob))
     except Exception:
         return key, None
 
@@ -985,12 +1008,12 @@ def _door_axis_jobs(export_plugin_dir: str) -> list:
     """
     door_txt = os.path.join(export_plugin_dir, 'DOOR.txt')
     root = str(assets_for(export_plugin_dir) / 'meshes')
-    if not os.path.exists(door_txt) or not os.path.isdir(root):
+    if not os.path.exists(door_txt) or not source_files.is_dir(root):
         return []
     jobs = []
     roots = [root] + borrowed_roots('meshes')
     for mdl in sorted(_door_model_paths(door_txt)):
-        path = next((p for p in (os.path.join(r, *mdl.split('/')) for r in roots) if os.path.exists(p)), None)
+        path = next((p for p in (os.path.join(r, *mdl.split('/')) for r in roots) if source_files.exists(p)), None)
         if path:
             jobs.append((path, current_namespace() + '/' + mdl))
     return jobs
@@ -1011,8 +1034,9 @@ def scan_door_axes(export_plugin_dir: str, dest: str,
     jobs = _door_axis_jobs(export_plugin_dir)
     out = {}
     if jobs:
+        blobs = [(source_files.read_bytes(path), key) for path, key in jobs]
         with ProcessPoolExecutor(max_workers=workers or worker_count()) as ex:
-            for key, res in ex.map(_closed_door_entry, jobs, chunksize=8):
+            for key, res in ex.map(_closed_door_entry, blobs, chunksize=8):
                 if res is not None:
                     axis, width, cx, cy, zmin = res
                     out[key] = [axis, round(width, 2), round(cx, 2),

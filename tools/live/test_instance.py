@@ -37,7 +37,7 @@ from pathlib import Path
 from asset_convert.lod.esm_scan import plugin_masters
 from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
-from output_layout import BODY_SLOTS_PATCH, GAME_SELECT, record_dir
+from output_layout import BODY_SLOTS_PATCH, GAME_SELECT, ledger_file, record_dir
 from core.chargen_source import candidates
 from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
@@ -316,7 +316,7 @@ def drop_shadowing_links(root: str, data: str, linked: set) -> int:
     See: docs/commentary/asset_convert_bsa.md#archive-only-output
     """
     try:
-        with open(os.path.join(root, output_files.MANIFEST_NAME), encoding='utf-8') as f:
+        with open(ledger_file(root, output_files.MANIFEST_NAME), encoding='utf-8') as f:
             archived = json.load(f).get('files', {})
     except (OSError, ValueError):
         return 0

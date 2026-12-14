@@ -19,6 +19,7 @@ from asset_convert.havok.hkx_anim import decode_clip
 from asset_convert.havok.hkx_behavior import detect_dissolve
 from asset_convert.havok.hkx_ragdoll import plan_ragdoll_tree, read_rig
 from asset_convert.havok.kf_decode import DEFAULT_FPS
+from asset_convert.sources import source_files
 from tes5_import.actors.vanilla_creature_swap import VANILLA_SWAP
 
 from .morroblivion import MORROBLIVION_PREFIX, archive_path
@@ -91,7 +92,7 @@ def morroblivion_rig(hybrid, path: str):
     hit = hybrid.owner_of('meshes', found[0]) if found and found[1] else None
     if hit is None or not hit[0].lower().startswith(MORROBLIVION_PREFIX):
         return None
-    if not any(f.suffix.lower() == '.kf' for f in hit[1].parent.iterdir()):
+    if not any(n.lower().endswith('.kf') for n in source_files.listdir(hit[1].parent)):
         return None
     return (found[0], found[1], hit[0]) if keeps_its_corpse(str(hit[1])) else None
 

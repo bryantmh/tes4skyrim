@@ -14,6 +14,8 @@ stays POT (128px frames → 2048/4096 wide).
 import os
 import struct
 
+from asset_convert.sources import source_files
+
 _DDS_MAGIC = b'DDS '
 
 
@@ -29,7 +31,7 @@ def read_dds_header(raw):
 def probe_dds(path):
     """Return (width, height, kind) or None if unsupported."""
     try:
-        with open(path, 'rb') as f:
+        with source_files.open_binary(path) as f:
             raw = f.read(128)
         w, h, pf_flags, fourcc, rgb_bits = read_dds_header(raw)
     except Exception:
@@ -112,7 +114,7 @@ def decode_dxt(raw_data, w, h, kind):
 
 def decode_dds(path):
     """Decode the top mip of a DDS to (w, h, BGRA bytearray)."""
-    raw = open(path, 'rb').read()
+    raw = source_files.read_bytes(path)
     w, h, pf_flags, fourcc, rgb_bits = read_dds_header(raw)
     data = raw[128:]
     if pf_flags & 0x4:

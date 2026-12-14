@@ -23,6 +23,7 @@ from asset_convert.havok.kf_decode import BoneTrack, DecodedClip
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from pyffi.formats.nif import NifFormat
+from asset_convert.sources import source_files
 
 
 def quat_wxyz_to_mat(q) -> np.ndarray:
@@ -119,7 +120,7 @@ class Skeleton:
     def from_nif(cls, path: str) -> 'Skeleton':
         """A NIF's NiNode bone tree, DFS order, AUTHORED names."""
         data = NifFormat.Data()
-        with open(path, 'rb') as f:
+        with source_files.open_binary(path) as f:
             data.read(f)
         names, parents, local = [], [], []
 

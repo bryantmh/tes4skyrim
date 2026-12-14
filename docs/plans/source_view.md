@@ -1,7 +1,15 @@
 # Plan — Convert loose files, read assets from the source instead of `export/`
 
-**Status: PLAN.** Nothing built. Measurements and the code census below are from
-2026-12-12.
+**Status: phases 0 and 1 built; 2 to 6 implemented** (2026-12-13): the
+table-key fix and loose-file ownership,
+[asset_convert_loose_files.md](../commentary/asset_convert_loose_files.md).
+Stages read through `source_files` (§4b); the Export step settles the owned
+loose list and deletes every old source copy ([pointers](#pointers)). Phase 7 is built too: a folder or zip mod is read in
+place, nothing keeps an archive copy
+([read-in-place](../commentary/asset_convert_mod_ingest.md#read-in-place)), and the 11 `tools/` scripts that
+walked extracted trees read through `source_files` (D4; none needed deleting). Arktwend added from its install
+folder reads the same 23,869 files, byte for byte, that its `.7z` import extracted. Measurements and the code
+census below are from 2026-12-12.
 
 Two goals, one mechanism:
 
@@ -35,7 +43,7 @@ would, plus an ownership rule that says which files the plugin ships.
   first-person animations, `_far.nif`, menus). Ownership by what records name
   applies to **loose** files only.
 - **Record dumps and caches** stay in the record folder: `*.txt`,
-  `_HEADER.txt`, `textures_used.txt`, `overlay_diffuses.txt`, `cell_index.sqlite`,
+  `_HEADER.txt`, `textures_used.txt`, `overlay_diffuses.txt`, `_CELL_SPANS.tsv`,
   `collision_cache.bin`, `mesh_bounds_cache.json`, `navmesh_geom_cache`, and the
   rest. They are parsed or computed data, not copies of the source.
 
@@ -215,7 +223,98 @@ About 15 `tools/` scripts also read the trees (`parallax_check`,
 `vanilla_swap_review`, `spt_leaf_tex_audit`, `kf_animation_explorer`,
 `nif_analyzer`, and others). `tools/esm/migrate_group_layout.py` moves them.
 
-### 5. The derived layer
+### <a id="source-files"></a>4b. How sites move: `source_files`, the `output_files` pattern
+
+`convert_nif` alone threads the source mesh path through 57 places in 8
+modules (texture lookup, the original-mesh latch, collision comparison). So
+sites do not switch to view keys. They keep their paths under the export
+asset root (`export/<root>/meshes/...`), and only their I/O goes through
+`asset_convert/sources/source_files.py`, which has `output_files`' API
+(`exists`, `is_dir`, `read_bytes`, `open_binary`, `files_under`, `copy_to`,
+`signature`) and resolves a path as: a real file under the asset root first,
+else the plugin's view. `output_files` already does exactly this for packed
+`output/` folders, so the shape is proven.
+
+Consequences:
+
+- **Migration is incremental.** While the extracted trees still exist, a moved
+  site reads the same real files, so each move is checked against them. Phase
+  6 stops extracting, and every moved site then reads through the view.
+- **Files our stages write under the asset root are the derived layer.** A real
+  file wins over the view, so the Morrowind creature splits, assembled armor,
+  hand pairs and the SpeedTree dump cache need no new folder; `_derived/` (§5)
+  is not needed. Only *deletions* of source copies (`remove_copies`, the stale
+  copies `assemble_armor` unlinks) need review: after phase 6 there is nothing
+  to delete.
+- **Worker pools** get the views built once in the parent, never rebuilt per
+  worker. No pool needs a change: the process that builds a view pickles every
+  view it holds to one snapshot file and names it in `TES_SOURCE_VIEWS`, which
+  spawned workers inherit; a worker missing a view loads the snapshot
+  (`source_view._load_snapshot`). `forget()` deletes it. The parent must hold
+  the view before a pool starts, or each worker builds its own (and a worker
+  cannot start the defect check's pool: "daemonic processes are not allowed to
+  have children", every Nehrim mesh failed): `convert._run_phase` builds the
+  plugin's view before each step in `SOURCE_STEPS`, and `_corrupt_keys` checks
+  serially inside a pool worker.
+- **Names keep their authored case.** Keys are lowercase, but every view keeps
+  the name its source spells (the archive's stored name, the loose file's real
+  name), and `files_under`/`listdir` return those, merged case-insensitively
+  with real files. The extracted trees kept authored case, and stages derive
+  output names (mesh paths, music track EditorIDs) from listings, so lowercase
+  listings would have renamed output. The old trees were not uniform, though:
+  archive names kept their stored case (lowercase in Bethesda's archives) and
+  phase 1's loose copies were lowercase keys, while loose music kept its real
+  case. So a loose file's authored case now reaches output strings that were
+  lowercase before (a BGED graph path, `Dungeons\AyleidRuins\ARGate01`; a
+  SNDR ANAM): case only, which the engine's lookups ignore. **Every consumer
+  that compares listed names folds case.** The Nehrim A/B caught three that did
+  not: `nif_batch._collect_nifs` (34 meshes under `Creatures\`/`Characters\`
+  escaped `SKIP_PATHS`), `furniture_markers.scan_marker_nifs` (its documented
+  lowercase keys; 109 FURN records lost their markers) and
+  `creature_split_morrowind.remove_stale_splits` (a mixed-case live split
+  folder would have been deleted).
+- **`misc` lists only what it holds.** `key_of` drops `misc` (`misc\distantlod\x`
+  is `distantlod\x`), so a listing of the `misc` folder itself must leave out
+  the category tops (`meshes`, `textures`, ...); it listed the whole plugin
+  until `source_files._view_entries` did.
+- **Low-level readers take any path.** `sse_nif.read_nif`, `kf_decode`,
+  `clip_retarget.Skeleton.from_nif`, the Havok skeleton readers and
+  `collision_extract.read_nif_data` open through `source_files.open_binary`,
+  which falls through to a real file, so every caller reads sources without
+  its own change.
+
+<a id="ab-tribunal"></a>**A/B, Tribunal (2026-12-13).** A: today's code on the
+old extracted trees (a real file wins, so this is the old behavior). B:
+`prepare_sources` (1,261 extracted copies removed, export 588 MB to 102 MB),
+then the same stages from the view. The first B differed in 16 animated
+activator meshes and one ACTI's OBND: `nif_converter_morrowind` checked for
+`x<model>.kf` with `os.path.isfile`, so without the copy the activators lost
+their keyed groups. Fixed (`has_animation_kf`, test in `test_source_view.py`),
+then B matched A in all 4,032 output entries, ESM and BSA byte-identical; only
+`.stage_stamps.json` and `.bsa_pack_manifest.json` differ.
+
+<a id="archive-defects"></a>**Archive entries that do not decompress.** Extraction
+always dropped an entry whose compressed payload fails to decompress
+(`bsa_extract_worker`), so no stage ever saw it; the view must not offer it
+either, or the first reader crashes (the Nehrim A/B hit this in
+`shaders.has_spec_mask`). Nehrim has 3 (2026-12-13): `cave04_n.dds` and
+`eyren\whitepearl\m\arms_n.dds` in `N - Textures1.bsa`,
+`sound\fx\traps\trp_ironportcullisdrop.wav` in `N - Sounds.bsa`. Each fails
+zlib's checksum, and raw inflate yields 3 bytes more or fewer than the stored
+original size, so the data itself is damaged, not just the checksum.
+`source_view.archive_defects` checks every compressed entry of each claimed
+archive once (a process pool over the archive) and keeps the result in the
+record folder as `_ARCHIVE_DEFECTS.json`, keyed by the archive's size and
+modification time; `claimed_members` leaves those keys out, even where an
+earlier archive holds the same path, as extraction did (the later, damaged
+entry shadowed it).
+
+An empty source NIF, or one of a version no supported game writes (Nehrim
+ships an empty `blafurniture\upperclass\uppercupboard01.nif` no record names,
+and a NetImmerse 3.3.0.13 `marker_radius.nif`), is a skip with its reason
+(`EMPTY`, `VER 3.3.0.13`), not a conversion error.
+
+### 5. The derived layer (superseded by §4b)
 
 Files our stages generate from source go into `export/<plugin>/_derived/`.
 This layer sits on top of the view, so later stages see them as ordinary files.
@@ -276,6 +375,43 @@ Docs: `docs/reference/pipeline.md` (export layout, extract stage),
 `asset_convert_mod_ingest.md`, the sound-ownership section of
 `tes4_export_morrowind.md`, and `python_tools.md` for every tool changed.
 
+## <a id="pointers"></a>Export is the working folder; nothing is copied (user, 2026-12-13)
+
+`export/<plugin>/` holds records, caches, indexes, pointers and the intermediates steps produce;
+`output/<plugin>/` holds only the mod. No step copies a source file:
+
+- **The Extract step is gone.** The Export step deletes the plugin's source category folders
+  (`clear_copies`) before it writes, and settles loose ownership (`settle`) and the Morrowind voice
+  pointers after. A mod unpacked from a `.7z`/`.rar`, or stacked, is skipped: its folders are its source.
+- **Pointers** (`_ALIASES.txt` in the record folder, `add_aliases`): a line names an asset path as
+  spelled, a real file, and an entry in that file when it is an archive. The view serves the path from
+  the target. Morrowind voices staged into the TES4 voice layout, and the compatibility patch's meshes,
+  textures, gap sounds and barks, are pointers.
+- **Generated files** go under `<asset root>/_generated/` at their asset path (creature splits, the
+  patch's split halves) and the view serves them above every source.
+- **Vanilla Morrowind files** for a plugin whose TES3 masters were never exported are named under
+  `export/morrowind_assets/` and served from the registered install's archives
+  (`source_view.vanilla_sources`); nothing is written there. The Morrowind.esm export deletes what
+  older builds extracted there (`morrowind_assets.clear_vanilla_copies`).
+- **Vanilla Skyrim files** the pipeline ships (`skyrim_assets.get_asset_bytes`) are read straight
+  from the game's archives; the old `export/skyrim_assets/` cache is deleted at every export. It
+  had gone stale: 201 of its 375 files no longer matched the installed archives. The humanoid-graph
+  work folders that lived inside it are now `export/humanoid_graph*/`.
+- **Referenced sounds** another archive of the Data folder holds (`referenced_sounds`) are pointers too.
+- **Caches keyed by a source path** sit beside the source folders, never inside one (the next export
+  wipes those): the SpeedTree engine dumps are `<asset root>/spt_engine_dumps/<tree folder>/`.
+
+### <a id="ledger"></a>Output holds only the mod; its bookkeeping is in export
+
+`output/<folder>/` is what gets installed. The converter's bookkeeping about that folder (stage
+stamps, the BSA pack manifest and discard list, the Install list's summary, the override manifest
+`<plugin>.manifest.json`, the importer's `<plugin>.voicemap.txt`/`.liptext.txt`, `music_tracks.json`,
+`world_extents.json`) lives in `export/<folder>/_output/` (`output_layout.ledger_file`). Files the
+game or a runtime reads (everything under `SKSE/Plugins`) stay in output. An output folder outside
+the default output root gets `_output_<id>` (hash of its root), so a scratch A/B build never shares
+the real build's stamps. A file an older build left in the output folder moves to the ledger the
+first time it is read or written.
+
 ## Performance
 
 Cold build gains: no write of the extracted trees. One measured mod: meshes
@@ -285,11 +421,16 @@ stages read is decompressed several times. Measure total stage times before and
 after phase 3. If a stage gets slower, give it a per-run decompressed cache
 rather than restoring the extracted tree.
 
-## Decisions for the user
+## Decisions (user, 2026-12-13)
 
-| # | Question | Recommendation |
+| # | Question | Answer |
 |---|---|---|
-| D1 | A loose file in a shared folder overrides a path a claimed archive ships, and no plugin names it as its own (for example a texture replacer from another mod). Convert the loose copy (what the user's game renders), or the archive copy (reproducible across installs)? | Archive copy for files the plugin owns through an archive; loose only for files it owns by §2. Geometry that coordinates are measured against already reads the archived copy (`find_archived_mesh`). |
-| D2 | Oblivion lets a newer archive override a loose file unless archive invalidation is set. Follow that, or always loose-first? | Verify the rule in `Oblivion.exe`/xOBSE before phase 1; ship whatever the engine does. |
-| D3 | Drop the `_source/` archive copy for imported mods? | Yes: folder and zip are read in place; `.7z`/`.rar` keep their extracted tree. |
-| D4 | `tools/` scripts that read extracted trees: move each to the view, or delete the unused ones? | Move what is used; list the rest for deletion. |
+| D1 | A loose file overrides a path an archive ships. Which copy converts? | **The loose file, always.** That is what the game renders. |
+| D2 | Oblivion's archive-invalidation timestamps | Settled by D1: loose first, always. |
+| D3 | Keep the `_source/` archive copy for imported mods? | **No.** Folder and zip are read in place; `.7z`/`.rar` keep only their extracted tree. |
+| D4 | `tools/` scripts that read extracted trees | Move what is used; list the rest for deletion. |
+
+D1 makes the loose layer simple: every loose file at a path the plugin owns
+(through a claimed archive or by §2) wins over the archive entry. Geometry that
+coordinates are measured against still reads the archived copy
+(`find_archived_mesh`), because that measurement must not depend on the install.

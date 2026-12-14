@@ -22,6 +22,7 @@ import numpy as np
 from asset_convert.nif.pyffi_monkey_patch import apply_patches
 apply_patches()
 from pyffi.formats.nif import NifFormat
+from asset_convert.sources import source_files
 
 _LE_UV2 = 83
 _SSE_UV2 = 100
@@ -33,7 +34,7 @@ def read_nif(source):
     if isinstance(source, (bytes, bytearray)):
         data.read(io.BytesIO(source))
     else:
-        with open(source, 'rb') as f:
+        with source_files.open_binary(source) as f:
             data.read(f)
     sse_to_le(data)
     return data

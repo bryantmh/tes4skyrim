@@ -392,7 +392,6 @@ Each `--*-only` flag runs exactly that step and nothing else:
 ```bash
 python convert.py -f Oblivion.esm --export-only        # Parse TES4 binary → text cache
 python convert.py -f Oblivion.esm --import-only        # Build TES5 ESM/ESP from text cache
-python convert.py -f Oblivion.esm --extract-only       # Extract assets from BSA archives
 python convert.py -f Oblivion.esm --meshes-only        # Convert NIFs + copy textures
 python convert.py -f Oblivion.esm --speedtrees-only    # Convert SpeedTree (.spt) files
 python convert.py -f Oblivion.esm --creatures-only     # Convert creature models & animations

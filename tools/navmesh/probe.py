@@ -8,9 +8,7 @@ the render/probe tools all agree on how a cell is assembled.
 
 import argparse
 import os
-import pickle
 import sys
-import time
 
 import numpy as np
 
@@ -18,175 +16,65 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from asset_convert.collision import collision_extract as ce
 from tes5_import.navmesh import world
-from tes5_import.base.obstacles import index_obstacles
-from tes5_import.navmesh.pool import build_base_model_index, model_key
-from tes5_import.base.text_reader import (
-    parse_export_directory, group_records_by_type, get_formid,
-    get_int, get_str,
-)
-from tes5_import.navmesh.from_pgrd import record_graph
+from tes5_import.base.text_reader import get_formid, get_int
+from tes5_import.navmesh.from_pgrd import collect_doors, load_door_centroids, record_graph
+from tools.navmesh.cell_index import CellIndex
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 from output_layout import assets_for
 
-_TYPES = {'CELL', 'REFR', 'PGRD', 'LAND', 'STAT', 'CONT', 'FURN', 'ACTI',
-          'TREE', 'FLOR', 'DOOR', 'WRLD', 'SCPT'}
+#: One open index per export dir, for this process.
+_INDEXES = {}
 
 
-_BY_TYPE_MEMO = {}
-
-
-def _free_ram_bytes():
-    """Physically free RAM, or None if it cannot be determined."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        class _MS(ctypes.Structure):
-            _fields_ = [('dwLength', wintypes.DWORD),
-                        ('dwMemoryLoad', wintypes.DWORD),
-                        ('ullTotalPhys', ctypes.c_uint64),
-                        ('ullAvailPhys', ctypes.c_uint64),
-                        ('ullTotalPageFile', ctypes.c_uint64),
-                        ('ullAvailPageFile', ctypes.c_uint64),
-                        ('ullTotalVirtual', ctypes.c_uint64),
-                        ('ullAvailVirtual', ctypes.c_uint64),
-                        ('ullAvailExtendedVirtual', ctypes.c_uint64)]
-
-        ms = _MS()
-        ms.dwLength = ctypes.sizeof(_MS)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
-            return int(ms.ullAvailPhys)
-    except Exception:
-        pass
-    return None
-
-
-def _guard_ram(cache_path):
-    """Refuse to unpickle the index when free RAM cannot absorb it.
-
-    THE FAILURE THIS PREVENTS: the index is ~2 GB on disk and expands to
-    roughly 3x that as live Python objects.  The in-process memo below makes
-    repeat loads free WITHIN one process, but a PROCESS POOL defeats it
-    entirely -- every spawned worker unpickles its own independent copy.
-    `navmesh/audit.py --workers 8` therefore wanted ~8 x 6 GB on a 32 GB
-    machine, drove it into the pagefile, and hard-locked the whole desktop
-    (twice, each needing a reboot).
-
-    Failing loudly with a usable message beats taking the machine down, so
-    this raises instead of loading when the headroom is not there.
-    """
-    try:
-        need = os.path.getsize(cache_path) * 3
-    except OSError:
-        return
-    free = _free_ram_bytes()
-    if free is None or free > need:
-        return
-    raise MemoryError(
-        'refusing to load %s: needs ~%.1f GB, only %.1f GB free.\n'
-        'The export index loads PER PROCESS, so a worker pool multiplies it.\n'
-        'Run with fewer workers (--workers 2), or single-process.'
-        % (cache_path, need / 2 ** 30, free / 2 ** 30))
-
-
-def load_by_type(export_dir, reindex=False):
-    """Parsed export records grouped by type, cached to disk and memoized per process.
-
-    One graph per (dir, process): the pickle expands to several GB, so a second
-    copy can exhaust RAM. The import's obstacle index is built from it, so
-    carving matches the import.
-    See: docs/commentary/tes5_import_navmesh.md#scripted-blockers-are-obstacles
-    """
+def _index(export_dir):
+    """`export_dir`'s CellIndex, opened once per process."""
     key = os.path.abspath(export_dir)
-    if not reindex and key in _BY_TYPE_MEMO:
-        return _BY_TYPE_MEMO[key]
-    by_type = _read_by_type(export_dir, reindex)
-    index_obstacles(by_type, None)
-    _BY_TYPE_MEMO[key] = by_type
-    return by_type
+    if key not in _INDEXES:
+        _INDEXES[key] = CellIndex(export_dir)
+    return _INDEXES[key]
 
 
-def _read_by_type(export_dir, reindex):
-    """The pickled slices when they hold exactly `_TYPES`, else a fresh parse written back."""
-    cache = os.path.join(export_dir, 'navmesh_index.pkl')
-    if os.path.exists(cache) and not reindex:
-        _guard_ram(cache)
-        with open(cache, 'rb') as fh:
-            stored = pickle.load(fh)
-        if isinstance(stored, tuple) and stored[0] == sorted(_TYPES):
-            return stored[1]
-    t0 = time.time()
-    by_type = group_records_by_type(parse_export_directory(export_dir, type_filter=_TYPES))
-    with open(cache, 'wb') as fh:
-        pickle.dump((sorted(_TYPES), by_type), fh, pickle.HIGHEST_PROTOCOL)
-    print('indexed export in %.0fs -> %s' % (time.time() - t0, cache))
-    return by_type
+def _find_cell(cells, cell_arg):
+    """The CELL record `cell_arg` names: an EditorID, a FormID, or `grid:X:Y` (Tamriel first)."""
+    if not cell_arg.lower().startswith('grid:'):
+        want = cell_arg.lower()
+        return next((c for c in cells if (c.get('FormID') or '').lower() == want
+                     or (c.get('EditorID') or '').lower() == want), None)
+    try:
+        gx, gy = (int(v) for v in cell_arg[5:].replace(',', ':').split(':'))
+    except ValueError:
+        raise SystemExit('bad grid spec %r (want grid:X:Y)' % cell_arg)
+    matches = [c for c in cells
+               if c.get('ParentWRLD') and c.get('ParentWRLD') != '00000000'
+               and get_int(c, 'XCLC.X', 10**9) == gx
+               and get_int(c, 'XCLC.Y', 10**9) == gy]
+    matches.sort(key=lambda c: c.get('ParentWRLD') != '0000003C')
+    return matches[0] if matches else None
 
 
 def load_cell(export_dir, cell_arg, load_collision=True):
-    """Return a dict with cell/refrs/pgrd/land/nodes/edges/base_model.
+    """Return a dict with cell/refrs/pgrd/land/nodes/edges/base_model, read through the cell index.
 
-    `door_fids` maps raw low-24 DOOR base FormID -> model key, so _collect_doors
-    can correct the door point from the REFR pivot (hinge) to the panel center
-    via the door-centers cache (test-navmesh-2 centering; master used the raw
-    offset hinge position).
+    `door_fids` maps DOOR base FormID -> model key, so collect_doors can move
+    the door point from the REFR pivot (hinge) to the panel center.
     """
     if load_collision:
         ce.load_collision(str(assets_for(export_dir) / 'collision_cache.bin'),
                           quiet=True)
-
-    by_type = load_by_type(export_dir)
-
-    cell = None
-    # "grid:X:Y" (or "grid:X,Y") selects an exterior cell by grid coordinate
-    # (Tamriel first).  Colons survive the comma-splitting of --cell lists.
-    if cell_arg.lower().startswith('grid:'):
-        try:
-            gx, gy = (int(v) for v in
-                      cell_arg[5:].replace(',', ':').split(':'))
-        except ValueError:
-            raise SystemExit('bad grid spec %r (want grid:X:Y)' % cell_arg)
-        matches = [c for c in by_type.get('CELL', [])
-                   if c.get('ParentWRLD') and c.get('ParentWRLD') != '00000000'
-                   and get_int(c, 'XCLC.X', 10**9) == gx
-                   and get_int(c, 'XCLC.Y', 10**9) == gy]
-        matches.sort(key=lambda c: c.get('ParentWRLD') != '0000003C')
-        cell = matches[0] if matches else None
-    else:
-        for c in by_type.get('CELL', []):
-            if c.get('FormID', '').upper() == cell_arg.upper():
-                cell = c
-                break
-            if (c.get('EditorID') or '').lower() == cell_arg.lower():
-                cell = c
-                break
+    idx = _index(export_dir)
+    cell = _find_cell(idx.cells, cell_arg)
     if cell is None:
         raise SystemExit('cell %s not found' % cell_arg)
 
     fid = cell['FormID']
-    refrs = [r for r in by_type.get('REFR', [])
-             if r.get('ParentCELL', '').upper() == fid.upper()]
-    pgrd = next((p for p in by_type.get('PGRD', [])
-                 if p.get('ParentCELL', '').upper() == fid.upper()), None)
-    land = next((l for l in by_type.get('LAND', [])
-                 if l.get('ParentCELL', '').upper() == fid.upper()), None)
-
-    base_model = build_base_model_index(by_type)
+    refrs, pgrd, land = idx.of_cell(fid)
+    base_model, door_fids = idx.base_model, idx.door_fids
 
     nodes, edges = record_graph(pgrd) if pgrd is not None else (None, None)
     nodes, edges = nodes or [], edges or []
 
-    door_fids = {}
-    for d in by_type.get('DOOR', []):
-        f = get_formid(d, 'FormID')
-        if not f:
-            continue
-        m = get_str(d, 'Model.MODL') or get_str(d, 'MODL')
-        door_fids[f] = model_key(m) if m else None
-
-    from tes5_import.navmesh.from_pgrd import collect_doors, load_door_centroids
     load_door_centroids(
         str(assets_for(export_dir) / 'door_centers_cache.json'),
                         quiet=True)
@@ -199,7 +87,7 @@ def load_cell(export_dir, cell_arg, load_collision=True):
     grid_y = get_int(cell, 'XCLC.Y', 0) if is_ext else 0
 
     return {
-        'by_type': by_type, 'cell': cell, 'cell_fid': fid, 'refrs': refrs,
+        'cell': cell, 'cell_fid': fid, 'refrs': refrs,
         'pgrd': pgrd, 'land': land, 'nodes': nodes, 'edges': edges,
         'base_model': base_model, 'door_fids': door_fids, 'doors': doors,
         'is_exterior': is_ext, 'grid_x': grid_x, 'grid_y': grid_y,

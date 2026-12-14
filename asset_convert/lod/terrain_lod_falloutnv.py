@@ -9,9 +9,10 @@ LOD at all.
 See: docs/commentary/asset_convert_terrain.md#fo3fnv-keys-lod-by-editorid
 """
 
-import os
 from collections import Counter
 from pathlib import Path
+
+from asset_convert.sources import source_files
 
 #: FO3/FNV LOD roots, each holding one directory per worldspace EditorID.
 _LOD_ROOTS = ('meshes/landscape/lod', 'textures/landscape/lod')
@@ -27,19 +28,10 @@ def edid_keyed_lod_tiles(export_dir) -> Counter:
     counts = Counter()
     for sub in _LOD_ROOTS:
         root = export_dir / sub
-        if not root.is_dir():
-            continue
-        with os.scandir(root) as entries:
-            for entry in entries:
-                if entry.is_dir():
-                    counts[entry.name.lower()] += _count_tiles(entry.path)
+        for name in source_files.listdir(root):
+            if not source_files.exists(root / name) and source_files.is_dir(root / name):
+                counts[name.lower()] += len(source_files.files_under(root / name))
     return counts
-
-
-def _count_tiles(directory: str) -> int:
-    """Every file under a worldspace's LOD directory, at any depth (a weight to rank by)."""
-    with os.scandir(directory) as entries:
-        return sum(_count_tiles(entry.path) if entry.is_dir() else 1 for entry in entries)
 
 
 def resolve_edid_keyed(by_edid, edid_by_fid, to_converted, already):

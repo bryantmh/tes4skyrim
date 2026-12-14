@@ -238,9 +238,7 @@ class TestModAddedWorldspacesAreOffered:
         ws, why = terrain_lod.lod_capable_worldspaces(d, out)
         assert ws == []
         assert why and 'no landscape-LOD folders' in why
-        # The warning must name the recovery, because a DELETED export looks
-        # exactly like a plugin that never had LOD.
-        assert '--extract-only' in why
+        assert '--export-only' in why
 
     def test_owner_falls_back_to_terrain_when_nobody_shipped(self, shipped,
                                                              tmp_path):

@@ -11,7 +11,7 @@ import os
 import re
 
 from asset_convert.audio.mp3_length import mp3_duration
-from asset_convert.game_paths import find_nocase
+from asset_convert.sources import source_files
 from output_layout import assets_for
 from tools.live import tes4_cases
 
@@ -40,14 +40,13 @@ def export_dirs(plugins_txt: str) -> list:
 
 def _voice_files(export_dir: str) -> dict:
     """(INFO low 24 bits, response number) -> its voice files, every voice type."""
-    root = find_nocase(assets_for(export_dir), 'sound', 'voice', kind=os.path.isdir)
+    root = os.path.join(assets_for(export_dir), 'sound', 'voice')
     files = {}
-    for folder, _dirs, names in os.walk(root) if root else ():
-        for name in names:
-            found = VOICE_NAME.search(name)
-            if found:
-                key = (int(found.group(1), 16) & 0xFFFFFF, int(found.group(2)))
-                files.setdefault(key, []).append(os.path.join(folder, name))
+    for rel in source_files.files_under(root):
+        found = VOICE_NAME.search(os.path.basename(rel))
+        if found:
+            key = (int(found.group(1), 16) & 0xFFFFFF, int(found.group(2)))
+            files.setdefault(key, []).append(os.path.join(root, rel))
     return files
 
 

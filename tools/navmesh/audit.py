@@ -28,28 +28,15 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from asset_convert.collision import collision_extract as ce
-from asset_convert.game_paths import namespace_for, set_namespace
 from tes5_import.navmesh import build, params
-from tes5_import.base.obstacles import index_obstacles
-from tes5_import.navmesh.pool import build_base_model_index, model_key
 from tes5_import.navmesh.from_pgrd import (collect_doors,
                                       load_door_centroids, record_graph)
-from tools.navmesh import cell_index as cell_index_mod
-from core.plugin_masters import master_dir, masters_from_export_header
-from tes5_import.base.text_reader import (
-    parse_export_directory, group_records_by_type, get_formid,
-    get_int, get_str,
-)
+from tools.navmesh.cell_index import CellIndex
+from tes5_import.base.text_reader import get_int
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 from output_layout import assets_for
-
-#: Every base type the import's `build_base_model_index` may carve with.
-_BASE_TYPES = {'STAT', 'CONT', 'FURN', 'ACTI', 'TREE', 'FLOR'}
-#: The base types plus the scripts that make one of them an obstacle.
-_BASE_PARSE = _BASE_TYPES | {'SCPT'}
-_TYPES = {'CELL', 'REFR', 'PGRD', 'LAND', 'DOOR', 'WRLD'} | _BASE_PARSE
 
 
 
@@ -236,140 +223,9 @@ def _run_cell(job):
             sliv, micro, dt)
 
 
-def _door_model_map(by_type):
-    """Return a MAP of DOOR FormID -> model key, never a bare set.
-
-    Keyed by the FULL FormID, as `pool.build_base_model_index` keys the
-    pipeline's.  A bare set makes _collect_doors take its legacy
-    membership-only path, which skips panel centering AND the per-model
-    threshold axis/width -- so every debug tool measured doors with width 0
-    and the default orientation while the real pipeline used the measured ones.
-
-    See: docs/commentary/tes5_import_navmesh.md#base-ids-carry-their-plugin-index
-    """
-    out = {}
-    for d in by_type.get('DOOR', []):
-        f = get_formid(d, 'FormID')
-        m = get_str(d, 'Model.MODL') or get_str(d, 'MODL')
-        if f and m:
-            out[f] = model_key(m)
-    return out
-
-
-def index_path(export):
-    """Where `export`'s cached navmesh index lives."""
-    return os.path.join(export, 'audit_index3.pkl')
-
-
-#: Unpickled tables per export; a 2 GB re-read costs 6.2s every time.
-_TABLES = {}
-
-
-def _parse_tables(export):
-    """Parse one export into the six index tables -- its OWN records only.
-
-    Masters are chained at lookup time, never copied in: a child that merged
-    them stored Morrowind_ob's 37,742 LAND records a second time.
-
-    `model_key` prefixes each path with the ACTIVE namespace, so the namespace
-    is set from `export` first: a default-`tes4` index stores keys no
-    non-Oblivion collision cache holds, and every lookup misses.
-
-    See: docs/commentary/tes5_import_navmesh.md#cellview-cell-index
-    """
-    set_namespace(namespace_for(export))
-    recs = parse_export_directory(export, type_filter=_TYPES)
-    by_type = group_records_by_type(recs)
-    base_model = _carving_bases(by_type)
-    refr_by_cell = {}
-    for r in by_type.get('REFR', []):
-        refr_by_cell.setdefault((r.get('ParentCELL') or '').upper(), []).append(r)
-    return (base_model, refr_by_cell,
-            {(p.get('ParentCELL') or '').upper(): p
-             for p in by_type.get('PGRD', [])},
-            {(ld.get('ParentCELL') or '').upper(): ld
-             for ld in by_type.get('LAND', [])},
-            _door_model_map(by_type), by_type.get('CELL', []))
-
-
-def _base_model_table(export):
-    """`export`'s own carving base-model table, parsed from its base records alone."""
-    set_namespace(namespace_for(export))
-    return _carving_bases(group_records_by_type(
-        parse_export_directory(export, type_filter=_BASE_PARSE)))
-
-
-def _carving_bases(by_type):
-    """The import's base-model table: obstacles indexed first, so they carve nothing.
-
-    See: docs/commentary/tes5_import_navmesh.md#scripted-blockers-are-obstacles
-    """
-    index_obstacles(by_type, None)
-    return build_base_model_index(by_type)
-
-
-def _ensure_store(export, reindex=False):
-    """Build `export`'s own index if missing or stale; refresh only a stale base-model table.
-
-    See: docs/commentary/tes5_import_navmesh.md#frozen-corner-takes-the-vertex
-    """
-    if reindex or not cell_index_mod.is_current(export):
-        cell_index_mod.write(export, _parse_tables(export))
-    elif not cell_index_mod.bases_current(export):
-        cell_index_mod.write_base_model(export, _base_model_table(export))
-    else:
-        return
-    if os.path.exists(index_path(export)):
-        os.remove(index_path(export))
-
-
-def master_dirs(export):
-    """Every master export dir `export` depends on, nearest first.
-
-    Recursive: TR_Mainland -> Morrowind_ob -> Oblivion. A master with no
-    export on disk is skipped rather than failing the open.
-    """
-    out = []
-    for name in masters_from_export_header(export):
-        d = master_dir(export, name)
-        if not os.path.isdir(d) or d in out:
-            continue
-        out.append(d)
-        for deeper in master_dirs(d):
-            if deeper not in out:
-                out.append(deeper)
-    return out
-
-
-def cell_index(export, reindex=False):
-    """The per-cell index for `export`, with its master chain attached.
-
-    See: docs/commentary/tes5_import_navmesh.md#cellview-cell-index
-    """
-    _ensure_store(export, reindex)
-    masters = master_dirs(export)
-    for d in masters:
-        if os.path.isfile(os.path.join(d, 'CELL.txt')):
-            _ensure_store(d)
-    return cell_index_mod.CellIndex(export, masters)
-
-
-def build_index(export, reindex=False):
-    """Every index table for `export`; builds or migrates on first use.
-
-    Whole-plugin callers only. A tool that wants ONE cell should use
-    `cell_index`, which does not materialize the other 21,000.
-
-    See: docs/commentary/tes5_import_navmesh.md#cellview-cell-index
-    """
-    key = os.path.normcase(os.path.normpath(export))
-    if key in _TABLES and not reindex:
-        return _TABLES[key]
-    idx = cell_index(export, reindex)
-    tables = idx.tables()
-    idx.close()
-    _TABLES[key] = tables
-    return tables
+def build_index(export):
+    """Every index table for `export`, whole plugin; one cell wants `CellIndex.of_cell`."""
+    return CellIndex(export).tables()
 
 
 def main():
@@ -382,23 +238,15 @@ def main():
                     help='audit the first N exterior cells that have a pathgrid')
     ap.add_argument('--workers', type=int,
                     default=max(1, (os.cpu_count() or 2) - 1))
-    ap.add_argument('--reindex', action='store_true',
-                    help='rebuild the cached export index')
     a = ap.parse_args()
 
-    # Parsing the export is ~78s single-threaded (1.1M records) and dwarfs the
-    # actual navmesh work, so the slices we need are cached to disk and reused.
-    # Door panel centroids + threshold axis/width.  Without this _collect_doors
-    # returns raw hinge positions with the default orientation and width 0, so
-    # the audit would grade doors the pipeline never builds.
     load_door_centroids(os.path.join(a.export, 'door_centers_cache.json'),
                         quiet=True)
 
     t0 = time.time()
     (base_model, refr_by_cell, pgrd_by_cell, land_by_cell,
-     door_fids, cells) = build_index(a.export, a.reindex)
-    if not os.path.exists(index_path(a.export)) or a.reindex:
-        print('indexed export in %.0fs' % (time.time() - t0))
+     door_fids, cells) = build_index(a.export)
+    print('read export in %.0fs' % (time.time() - t0))
 
     def _is_exterior(c):
         return bool(c.get('ParentWRLD') and c.get('ParentWRLD') != '00000000')

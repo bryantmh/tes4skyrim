@@ -18,6 +18,8 @@ See: docs/commentary/asset_convert_nif.md#morrowind-collision
 
 import os
 
+from asset_convert.nif.pyffi_monkey_patch import apply_patches
+apply_patches()
 from pyffi.formats.nif import NifFormat
 
 from asset_convert.collision.cms_builder import GAME_UNITS_PER_HAVOK, build_cms_collision
@@ -40,6 +42,7 @@ from asset_convert.nif.shaders import MORROWIND_SOURCE
 from asset_convert.nif.object_anim_morrowind import (animate_timeline,
                                                      drop_unplayed_keyframes)
 from asset_convert.nif.particles_morrowind import upgrade_legacy_particles
+from asset_convert.sources import source_files
 
 #: Render units to Skyrim havok units; Morrowind authors collision in render units.
 _HAVOK_SCALE = 1.0 / GAME_UNITS_PER_HAVOK
@@ -447,11 +450,11 @@ def animate_doors(data, stats=None) -> int:
     return animated
 
 
-def _has_animation_kf(src_path: str) -> bool:
+def has_animation_kf(src_path: str) -> bool:
     """Whether `x<model>.kf` sits beside the model: Morrowind plays groups then."""
     folder, name = os.path.split(src_path)
     stem = os.path.splitext(name)[0]
-    return os.path.isfile(os.path.join(folder, _ANIMATED_PREFIX + stem + '.kf'))
+    return source_files.exists(os.path.join(folder, _ANIMATED_PREFIX + stem + '.kf'))
 
 
 def animate_objects(data, stats=None) -> int:
@@ -464,7 +467,7 @@ def animate_objects(data, stats=None) -> int:
     """
     animated = 0
     if mesh_is_fixture() and not mesh_is_door():
-        keyed = mesh_uses_anim() and _has_animation_kf((stats or {}).get('_src_path', ''))
+        keyed = mesh_uses_anim() and has_animation_kf((stats or {}).get('_src_path', ''))
         animated = sum(1 for root in data.roots if hasattr(root, 'children')
                        and animate_timeline(data, root, keyed))
     _count(stats, 'mw_objects_animated', animated)

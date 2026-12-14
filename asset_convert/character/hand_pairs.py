@@ -8,6 +8,7 @@ import os
 
 from asset_convert.character.body_slots import write_hand_side
 from asset_convert.character.ground_halves import write_ground_halves
+from asset_convert.sources import source_files
 
 #: Folder under meshes\ the split halves are written to, mirroring the source path.
 SPLIT_DIR = 'armor' + chr(92) + 'split'
@@ -78,11 +79,11 @@ def _rel(model: str) -> str:
 
 
 def _find(model, roots):
-    """The first file under `roots` holding the meshes-relative `model`, or None (also for no model)."""
+    """The bytes of the meshes-relative `model` under the first of `roots` holding it, or None (also for no model)."""
     if not model:
         return None
     for root in roots:
         path = os.path.join(str(root), *_rel(model).split(chr(92)))
-        if os.path.isfile(path):
-            return path
+        if source_files.exists(path):
+            return source_files.read_bytes(path)
     return None

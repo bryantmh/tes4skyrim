@@ -13,7 +13,7 @@ def calls(tmp_path, monkeypatch):
     ran = []
     (tmp_path / 'export' / 'Test.esm' / 'meshes').mkdir(parents=True)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(asset_pipeline, '_activate_namespace', lambda _d: 'tes4')
+    monkeypatch.setattr(asset_pipeline, 'activate_namespace', lambda _d: 'tes4')
     monkeypatch.setattr(asset_pipeline, 'assemble_armor', lambda *_a: 0)
     monkeypatch.setattr(asset_pipeline, '_persist_mesh_manifests',
                         lambda *_a: None)

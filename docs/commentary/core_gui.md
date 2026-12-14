@@ -264,20 +264,18 @@ Mod archives (`.7z`, `.zip`, `.rar`) and folders are added by dropping them on t
 buttons beside the drop line; an installer with options asks which parts to use (`mods.ImportPick`).
 "From archives" filters the list to plugins that came from one.
 
-### <a id="loose-files"></a>Loose files in the Data folder are never read
+### <a id="loose-files"></a>Loose files in the Data folder
 
-A game's Data folder mixes the loose files of the game and of every mod installed into it, so no loose
-file there can be traced to the plugin that owns it. On purpose, a Data-folder plugin converts from its
-own archives only (`bsa_extract.extract_assets_for_file`); the one exception is the loose `Music`
-folder, which goes to the folder's masterless plugin. A mod that ships loose files is added as a folder
-or archive instead, which gives every file an owner.
+A Data-folder plugin converts the loose files it owns: those overriding its archives, those its records
+name and no master ships, its voice folder, and the textures its meshes name
+([asset_convert_loose_files.md](asset_convert_loose_files.md)). The Choose screen used to warn that loose
+files were never read (a row label, a question before Convert, and a `looseOk` list in
+`conversion_config.json`); all three went with that rule on 2026-12-13. An older `looseOk` entry is
+ignored.
 
-The Choose screen says so in three places. The drop line under the list states it. A Data-folder plugin
-that is not official (`games.loose_risk`: not in `games.OFFICIAL`, not an added mod) reads "Data folder ·
-loose files not read" in the warning color. Pressing Convert with such a plugin ticked asks first:
-Convert anyway, Cancel, or Add mod folder. Many mods are a lone plugin with no files of their own, so
-this is a warning, not a block, and Convert anyway remembers those plugins (`looseOk` in
-`conversion_config.json`) so neither the label nor the question comes back for them.
+An added mod's folder or zip is read where it is, and the add-a-mod dialog says to keep it in place
+(`ImportPick.note_text`); a `.7z` or `.rar` is unpacked and needs no such note
+([read-in-place](asset_convert_mod_ingest.md#read-in-place)).
 
 A plugin reads "Out of date" only when it owes a step it can and would run (`games._row`): owing only
 Scripts or SpeedTrees on a Morrowind-format plugin (that stage does not exist for it) is up to date. Before this, Morrowind.esm and Tamriel_Data.esm were ticked as
@@ -658,8 +656,9 @@ Three ways, saved as `modManager` (a saved `vortex_downloads` falls back to Mod 
 No zip is made for MO2 or Vortex. Each file is hardlinked (`os.link`); when the target is on another
 drive (`install.same_volume`, the volume id of the nearest existing folder) or a link fails, the files are
 copied one by one and the log says so. What leaves the output folder are the mod's files without the
-converter's own sidecars (`.manifest.json`, `.liptext.txt`, `.voicemap.txt`, `.voicecopies.txt`,
-`music_tracks.json`, the packer's records, and the developer's `TESGameSelect_NoNehrimStart.esp`).
+converter's own files an older build left there (`.manifest.json`, `.liptext.txt`, `.voicemap.txt`,
+`.voicecopies.txt`, `music_tracks.json`, the packer's records; current builds keep them in the
+[ledger](../plans/source_view.md#ledger)) and the developer's `TESGameSelect_NoNehrimStart.esp`.
 
 The page does not move when the way changes: the switch row holds only the label, the switch and the
 manager's own button (Play through MO2 / Open Vortex), and the switch's segments keep one width whichever

@@ -28,6 +28,7 @@ import json
 import struct
 
 from ..base.writer import pack_record, pack_string_subrecord, pack_subrecord
+from output_layout import MUSIC_MANIFEST, ledger_file
 
 # CNAM track types (xEdit wbDefinitionsTES5.pas:7203).  These are hashes, not
 # an ordinal enum -- writing 0/1/2 here produces a track the engine ignores.
@@ -316,7 +317,7 @@ def load_music_manifest(out_root, export_dir=None, plugin=None) -> dict:
     plugins).
     """
     from pathlib import Path
-    p = Path(out_root) / 'music_tracks.json'
+    p = ledger_file(out_root, MUSIC_MANIFEST)
 
     def _read():
         try:

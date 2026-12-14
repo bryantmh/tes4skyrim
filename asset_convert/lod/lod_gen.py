@@ -21,6 +21,7 @@ from pathlib import Path
 
 from asset_convert.game_paths import win_join
 from asset_convert.sources import output_files
+from output_layout import ledger_file
 from asset_convert.lod.esm_scan import (FLAG_DISTANT_LOD,
                                         FLAG_INITIALLY_DISABLED, parse_esm,
                                         parse_esm_cached)
@@ -542,7 +543,7 @@ def _archive_resources(mesh_dirs) -> list:
     """
     lines = []
     for mdir in reversed([Path(m).parent for m in mesh_dirs]):
-        if (mdir / output_files.MANIFEST_NAME).is_file():
+        if ledger_file(mdir, output_files.MANIFEST_NAME).is_file():
             lines += [f"Resource={p.resolve()}" for p in sorted(mdir.glob('*.bsa'))]
     return lines
 

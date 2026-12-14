@@ -14,6 +14,7 @@ import os
 import struct
 
 from asset_convert.game_paths import find_nocase
+from asset_convert.sources import source_files
 from ..base.text_reader import get_str
 from ..base.writer import pack_obnd, pack_record, pack_string_subrecord, pack_subrecord
 from .common import prefix_path
@@ -46,12 +47,9 @@ def _mesh_particles(model: str):
     key = model.lower()
     if key not in _kinds:
         rel = model.replace('/', chr(92))
-        path = next((p for p in (find_nocase(r, rel) for r in _state['roots']) if p), None)
-        if path:
-            with open(path, 'rb') as handle:
-                _kinds[key] = MESH_PARTICLES in handle.read()
-        else:
-            _kinds[key] = None
+        path = next((p for p in (find_nocase(r, rel, kind=source_files.exists)
+                                 for r in _state['roots']) if p), None)
+        _kinds[key] = MESH_PARTICLES in source_files.read_bytes(path) if path else None
     return _kinds[key]
 
 

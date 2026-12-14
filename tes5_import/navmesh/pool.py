@@ -696,7 +696,7 @@ def _emit_interior(jobs, by_type, cell_rec, indexes, landings, master_cells) -> 
 #: Cannot reach the cached payload; see #the-tag-hashes-geometry-only.
 _TAG_EXCLUDE = frozenset({
     'edge_links.py', 'navi.py', 'split.py', 'cache_audit.py', 'pool.py',
-    'worker.py', '__init__.py', 'lookup_grid.py', 'seeding.py', 'phase.py',
+    'worker.py', '__init__.py', 'lookup_grid.py', 'seeding.py', 'phase.py', 'geom_cache.py',
 })
 
 #: Beside this module in TESRACT.exe: {generator: tag} hashed from the build's sources.

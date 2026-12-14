@@ -748,29 +748,8 @@ GLOBAL_STEPS: frozenset[str] = frozenset(k for k, *_rest in GLOBAL_ACTIONS)
 GLOBAL_PLUGIN_KEY = "*"
 
 
-# Steps that consume the SHARED asset tree of an imported mod. Plugins from one
-# archive read the same meshes/textures/sound/trees and write into one output
-# folder, so running "Meshes" for any one of them converts the payload for all
-# of them -- it is the same work over the same files, and re-running it for a
-# sibling would redo identical work and produce identical bytes.
-#
-# Recorded once per MOD (key "mod:<group_id>") rather than per plugin, exactly
-# as GLOBAL_STEPS is recorded once for the whole load order. Without this, a
-# three-plugin resource pack showed Meshes as still owed for two of its plugins
-# after it had already been converted.
-#
-# The record-driven steps are deliberately absent: export, import_, scripts and
-# creatures each read THAT plugin's own .txt dump and produce that plugin's own
-# ESM, so they remain per-plugin.
-#
-# "Sounds" is absent too, and it is the interesting case. Its non-voice half
-# (sound/fx/) really is shared, but VOICE is per plugin end to end: the source
-# tree is partitioned as `sound/voice/<plugin>/`, the output goes to
-# `Sound/Voice/<plugin>/`, FormIDs are shifted by THAT plugin's load-order
-# index, and the filename prefixes come from that plugin's own
-# `<esm>.voicemap.txt` / `.liptext.txt`. Marking it group-wide would tell the
-# user a sibling's voice lines were converted when they were never touched.
-GROUP_STEPS: frozenset[str] = frozenset({"extract", "meshes", "speedtrees"})
+#: Steps stamped once per added mod (docs/commentary/version_upgrade_planning.md#group-steps).
+GROUP_STEPS: frozenset[str] = frozenset({"meshes", "speedtrees"})
 
 
 def _group_siblings(plugin: str | None) -> list:

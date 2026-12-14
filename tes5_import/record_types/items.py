@@ -2,6 +2,7 @@
 
 from asset_convert.game_paths import borrowed_dirs, current_namespace
 from asset_convert.nif.furniture_markers import ANIM_SIT, ENTRY_BEHIND
+from asset_convert.sources import source_files
 import os
 import struct
 
@@ -127,7 +128,6 @@ def load_door_model_sounds(meshes_dir, by_type) -> int:
     unknown name simply yields no sound rather than a dangling reference.
     Returns the number of models that contributed a sound.
     """
-    import os
     _DOOR_MODEL_SOUNDS.clear()
     doors = by_type.get('DOOR', [])
     if not doors:
@@ -137,7 +137,7 @@ def load_door_model_sounds(meshes_dir, by_type) -> int:
     except ImportError as exc:
         print(f"  Door sounds: asset_convert unavailable ({exc}), skipping")
         return 0
-    if not os.path.isdir(meshes_dir):
+    if not source_files.is_dir(meshes_dir):
         print(f"  Door sounds: meshes dir not found ({meshes_dir}), skipping")
         return 0
 
@@ -443,7 +443,7 @@ def _scan_marker_models(mesh_dirs, scan_marker_nifs) -> list:
     """
     jobs, seen = [], set()
     for mdir, travels in mesh_dirs:
-        if not os.path.isdir(mdir):
+        if not source_files.is_dir(mdir):
             continue
         for key in sorted(scan_marker_nifs(mdir)):
             if key in seen:

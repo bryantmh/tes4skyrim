@@ -15,6 +15,8 @@ import re
 
 from pyffi.formats.nif import NifFormat
 
+from asset_convert.sources import source_files
+
 #: Reads FlameNode<N> STAT records: the plugin owns the socket->flame mapping, so never guess it.
 _FLAME_STAT_RE = re.compile(
     r'EditorID=(FlameNode(\d+))\s.*?Model\.MODL=([^\r\n]+)', re.S)
@@ -110,13 +112,12 @@ def _flame_source(asset_dir, meshes_root, flame_name):
     The flame NIF ships with whichever plugin owns the FlameNode STAT, usually
     the master, so a mod that places a master's socket has no copy of its own.
     """
-    from asset_convert.game_paths import find_nocase
     from asset_convert.sources import base_plugins
     from output_layout import assets_for
-    hits = [find_nocase(meshes_root, 'fire', flame_name)]
+    hits = [os.path.join(meshes_root, 'fire', flame_name)]
     for rec_dir in base_plugins.record_chain_for_assets(asset_dir):
-        hits.append(find_nocase(assets_for(rec_dir), 'meshes', 'fire', flame_name))
-    return next((str(p) for p in hits if p is not None), None)
+        hits.append(os.path.join(str(assets_for(rec_dir)), 'meshes', 'fire', flame_name))
+    return next((p for p in hits if source_files.exists(p)), None)
 
 
 def _load_converted_flame(src_path, flame_name, convert_nif):
@@ -137,7 +138,7 @@ def _load_converted_flame(src_path, flame_name, convert_nif):
     if flame_src is not None:
         try:
             fdata = NifFormat.Data()
-            with open(flame_src, 'rb') as f:
+            with source_files.open_binary(flame_src) as f:
                 fdata.inspect(f)
                 f.seek(0)
                 fdata.read(f)

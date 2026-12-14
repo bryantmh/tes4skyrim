@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from asset_convert.sources import archive
 from asset_convert.sources import bsa_extract
 from asset_convert.sources import mod_ingest
+from asset_convert.sources import source_files
 from asset_convert.sources import source_registry
 
 
@@ -70,6 +71,7 @@ def _mod_entries(prefix=''):
     ('MyMod/Data/', ['MyMod/Data']),            # TWMP: nested Data
     ('A/B/Data/', ['A/B/Data']),                # deeply nested Data
     ('Data/', ['Data']),                        # Data at top level
+    ('Morrowind/Data Files/', ['Morrowind/Data Files']),
 ])
 def test_layout_rule(tmp_path, prefix, expect_root):
     arc = _zip(tmp_path / 'mod.zip', _mod_entries(prefix))
@@ -78,6 +80,15 @@ def test_layout_rule(tmp_path, prefix, expect_root):
     assert man.plugins == ['MyMod.esp']
     assert man.counts.get('meshes') == 1
     assert man.counts.get('textures') == 1
+
+
+def test_morrowind_install_folder_reads_its_data_files(tmp_path):
+    """A Morrowind-engine install: `Data Files` beside a root `.ini` is the payload, not the install root."""
+    entries = _mod_entries('Data Files/')
+    entries['Morrowind.ini'] = b'[General]'
+    man = mod_ingest.inspect(_zip(tmp_path / 'game.zip', entries))
+    assert man.payload_root == ['Data Files']
+    assert man.counts.get('meshes') == 1
 
 
 def test_shallowest_data_folder_wins(tmp_path):
@@ -227,28 +238,55 @@ def test_lip_files_excluded_like_bsa(tmp_path, capsys):
     arc = _zip(tmp_path / 'mod.zip', entries)
     export = tmp_path / 'export'
     mod_ingest.ingest(arc, export, log=lambda *a: None)
-    assert not list(source_registry.asset_root(export, 'MyMod.esp').rglob('*.lip'))
-    assert (source_registry.asset_root(export, 'MyMod.esp')
-            / 'sound' / 'fx' / 'noise.wav').is_file()
+    sound = source_registry.asset_root(export, 'MyMod.esp') / 'sound'
+    assert not [rel for rel in source_files.files_under(sound) if rel.lower().endswith('.lip')]
+    assert source_files.exists(sound / 'fx' / 'noise.wav')
 
 
 # ---------------------------------------------------------------------------
 #  4. Ingest end to end
 # ---------------------------------------------------------------------------
 
-def test_ingest_produces_bsa_shaped_tree(tmp_path):
+def test_ingest_reads_a_bsa_shaped_tree_in_place(tmp_path):
+    """A zip's payload reads under the BSA-shaped paths, and nothing of it is copied."""
     arc = _zip(tmp_path / 'mod.zip', _mod_entries('MyMod/Data/'))
     export = tmp_path / 'export'
     mod_ingest.ingest(arc, export, log=lambda *a: None)
 
     root = source_registry.asset_root(export, 'MyMod.esp')
-    assert (root / 'meshes' / 'clutter' / 'thing.nif').read_bytes() == b'NIF-DATA'
-    assert (root / 'textures' / 'clutter' / 'thing.dds').read_bytes() == b'DDS-DATA'
-    assert (root / 'sound' / 'fx' / 'noise.wav').is_file()
-    assert (root / 'misc' / 'DistantLOD' / 'Tamriel_0_0.lod').is_file()
-    # The plugin binary is kept out of the asset tree.
+    assert source_files.read_bytes(root / 'meshes' / 'clutter' / 'thing.nif') == b'NIF-DATA'
+    assert source_files.read_bytes(root / 'textures' / 'clutter' / 'thing.dds') == b'DDS-DATA'
+    assert source_files.exists(root / 'sound' / 'fx' / 'noise.wav')
+    assert source_files.exists(root / 'misc' / 'DistantLOD' / 'Tamriel_0_0.lod')
     assert (root / '_source' / 'MyMod.esp').is_file()
-    assert not (root / 'meshes' / 'MyMod.esp').exists()
+    assert not source_files.exists(root / 'meshes' / 'MyMod.esp')
+    assert not (root / 'meshes').exists()
+    assert source_registry.get(export, 'MyMod.esp')['in_place'] is True
+
+
+def test_deflated_zip_reads_in_place(tmp_path):
+    """A deflated member reads by its local-header offset, as raw deflate."""
+    arc = tmp_path / 'mod.zip'
+    with zipfile.ZipFile(arc, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in _mod_entries().items():
+            zf.writestr(name, data * 50)
+    export = tmp_path / 'export'
+    mod_ingest.ingest(arc, export, log=lambda *a: None)
+    root = source_registry.asset_root(export, 'MyMod.esp')
+    assert source_files.read_bytes(root / 'meshes' / 'clutter' / 'thing.nif') == b'NIF-DATA' * 50
+
+
+def test_zip_of_another_codec_is_unpacked(tmp_path):
+    """Only store and deflate read in place; any other codec unpacks as before."""
+    arc = tmp_path / 'mod.zip'
+    with zipfile.ZipFile(arc, 'w', compression=zipfile.ZIP_BZIP2) as zf:
+        for name, data in _mod_entries().items():
+            zf.writestr(name, data)
+    export = tmp_path / 'export'
+    mod_ingest.ingest(arc, export, log=lambda *a: None)
+    root = source_registry.asset_root(export, 'MyMod.esp')
+    assert (root / 'meshes' / 'clutter' / 'thing.nif').read_bytes() == b'NIF-DATA'
+    assert source_registry.get(export, 'MyMod.esp')['in_place'] is False
 
 
 def test_registry_records_and_resolves(tmp_path):
@@ -279,13 +317,13 @@ def test_ingest_is_idempotent(tmp_path):
     arc = _zip(tmp_path / 'mod.zip', _mod_entries())
     export = tmp_path / 'export'
     mod_ingest.ingest(arc, export, log=lambda *a: None)
-    nif = (source_registry.asset_root(export, 'MyMod.esp')
-           / 'meshes' / 'clutter' / 'thing.nif')
-    stamp = nif.stat().st_mtime_ns
+    manifest = (source_registry.asset_root(export, 'MyMod.esp')
+                / '_source' / mod_ingest.MANIFEST_NAME)
+    stamp = manifest.stat().st_mtime_ns
 
     res = mod_ingest.ingest(arc, export, log=lambda *a: None)
     assert res['MyMod.esp']['cached'] is True
-    assert nif.stat().st_mtime_ns == stamp
+    assert manifest.stat().st_mtime_ns == stamp
 
 
 def test_multiple_plugins_share_one_payload(tmp_path):
@@ -302,10 +340,8 @@ def test_multiple_plugins_share_one_payload(tmp_path):
              for n in ('MyMod.esp', 'MapMarkers.esp')}
     assert len(roots) == 1
     root = roots.pop()
-    assert (root / 'meshes' / 'clutter' / 'thing.nif').is_file()
-
-    # The payload exists exactly once on disk.
-    assert len(list(export.rglob('meshes/clutter/thing.nif'))) == 1
+    assert source_files.exists(root / 'meshes' / 'clutter' / 'thing.nif')
+    assert not list(export.rglob('thing.nif'))
 
     # Both binaries live in that one tree's _source/, and each plugin keeps
     # its own identity.
@@ -366,9 +402,9 @@ def test_loose_files_win_over_bsa(tmp_path):
     mod_ingest.ingest(arc, export, log=lambda *a: None)
 
     root = source_registry.asset_root(export, 'MyMod.esp')
-    assert (root / 'meshes' / 'clutter' / 'thing.nif').read_bytes() == b'FROM-LOOSE'
-    # ...and BSA-only content still survives.
-    assert (root / 'meshes' / 'only' / 'in' / 'bsa.nif').read_bytes() == b'BSA-ONLY'
+    assert source_files.read_bytes(root / 'meshes' / 'clutter' / 'thing.nif') == b'FROM-LOOSE'
+    assert source_files.read_bytes(root / 'meshes' / 'only' / 'in' / 'bsa.nif') == b'BSA-ONLY'
+    assert (root / '_source' / 'archives' / 'MyMod.bsa').is_file()
 
 
 def test_nested_archive_is_ingested(tmp_path):
@@ -409,39 +445,54 @@ def test_folder_import(tmp_path):
     mod_ingest.ingest(src, export, log=lambda *a: None)
 
     root = source_registry.asset_root(export, 'MyMod.esp')
-    assert (root / 'meshes' / 'clutter' / 'thing.nif').is_file()
-    assert source_registry.get(export, 'MyMod.esp')['kind'] == 'folder'
+    assert source_files.read_bytes(root / 'meshes' / 'clutter' / 'thing.nif') == b'NIF-DATA'
+    entry = source_registry.get(export, 'MyMod.esp')
+    assert entry['kind'] == 'folder' and entry['in_place'] is True
+    assert not (root / 'meshes').exists()
 
 
-def test_reingest_uses_retained_archive(tmp_path):
+def test_reingest_reads_the_original(tmp_path):
+    """No copy is kept: re-import reads the original, and says so once it is gone."""
     arc = _zip(tmp_path / 'mod.zip', _mod_entries())
     export = tmp_path / 'export'
     mod_ingest.ingest(arc, export, log=lambda *a: None)
-
-    # The original download disappears; re-import must still work.
-    arc.unlink()
-    assert source_registry.retained_archive(export, 'MyMod.esp') is not None
-    res = mod_ingest.reingest('MyMod.esp', export, log=lambda *a: None,
-                              force=True)
+    assert source_registry.retained_archive(export, 'MyMod.esp') is None
+    res = mod_ingest.reingest('MyMod.esp', export, log=lambda *a: None)
     assert res['MyMod.esp']['cached'] is False
-    assert (source_registry.asset_root(export, 'MyMod.esp')
-            / 'meshes' / 'clutter' / 'thing.nif').is_file()
+    assert source_files.exists(source_registry.asset_root(export, 'MyMod.esp') / 'meshes' / 'clutter' / 'thing.nif')
+
+    arc.unlink()
+    with pytest.raises(mod_ingest.IngestError, match='Import it again'):
+        mod_ingest.reingest('MyMod.esp', export, log=lambda *a: None)
+
+
+def test_older_builds_archive_copy(tmp_path):
+    """An older build's `_source/` copy is read once the original is gone, and dropped by an import from the original."""
+    arc = _zip(tmp_path / 'mod.zip', _mod_entries())
+    export = tmp_path / 'export'
+    mod_ingest.ingest(arc, export, log=lambda *a: None)
+    copy = source_registry.asset_root(export, 'MyMod.esp') / '_source' / 'mod.zip'
+    copy.write_bytes(arc.read_bytes())
+    entry = source_registry.get(export, 'MyMod.esp')
+    entry['archive_retained'] = str(copy)
+    entry['archive_original'] = str(tmp_path / 'gone.zip')
+    source_registry.put(export, 'MyMod.esp', entry)
+    assert mod_ingest.reingest('MyMod.esp', export, log=lambda *a: None)['MyMod.esp']['cached'] is False
+    assert copy.is_file()
+
+    mod_ingest.ingest(arc, export, log=lambda *a: None, force=True)
+    assert not copy.exists()
 
 
 def test_secondary_plugin_can_reingest(tmp_path):
-    """Only ONE archive copy is kept, under the primary plugin -- a secondary
-    plugin must still resolve it, or re-running it reports the archive gone."""
+    """Re-running a mod's second plugin re-imports the whole mod."""
     entries = _mod_entries('TWMP/Data/')
     entries['TWMP/Data/MapMarkers.esp'] = _tes4_plugin_bytes()
     arc = _zip(tmp_path / 'twmp.zip', entries)
     export = tmp_path / 'export'
     mod_ingest.ingest(arc, export, log=lambda *a: None)
-    arc.unlink()
-
-    for name in ('MyMod.esp', 'MapMarkers.esp'):
-        assert source_registry.retained_archive(export, name) is not None
     res = mod_ingest.reingest('MapMarkers.esp', export,
-                              log=lambda *a: None, force=True)
+                              log=lambda *a: None)
     assert set(res) == {'MyMod.esp', 'MapMarkers.esp'}
 
 
@@ -503,9 +554,9 @@ def test_asset_only_archive_imports(tmp_path):
     res = mod_ingest.ingest(arc, export, log=lambda *a: None)
 
     name = next(iter(res))
-    assert (export / name / 'meshes' / 'clutter' / 'thing.nif').is_file()
-    assert (export / name / 'textures' / 'clutter' / 'thing.dds').is_file()
-    assert (export / name / 'trees' / 'pine.spt').is_file()
+    assert source_files.exists(export / name / 'meshes' / 'clutter' / 'thing.nif')
+    assert source_files.exists(export / name / 'textures' / 'clutter' / 'thing.dds')
+    assert source_files.exists(export / name / 'trees' / 'pine.spt')
 
     entry = source_registry.get(export, name)
     assert entry['plugin'] == ''
@@ -526,9 +577,8 @@ def test_asset_only_bsa_only_archive(tmp_path):
     res = mod_ingest.ingest(arc, export, log=lambda *a: None)
 
     name = next(iter(res))
-    assert (export / name / 'meshes' / 'rock.nif').read_bytes() == b'NIF'
-    assert (export / name / 'textures' / 'rock.dds').read_bytes() == b'DDS'
-    # Counts come from the finished tree, so BSA content is included.
+    assert source_files.read_bytes(export / name / 'meshes' / 'rock.nif') == b'NIF'
+    assert source_files.read_bytes(export / name / 'textures' / 'rock.dds') == b'DDS'
     assert sum(source_registry.get(export, name)['counts'].values()) == 2
 
 
@@ -568,18 +618,6 @@ def test_capabilities_recomputed_for_legacy_entry(tmp_path):
     assert 'export' not in mod_ingest.available_steps(caps)
 
 
-def test_extract_never_offered_for_an_imported_mod(tmp_path):
-    """Ingest already unpacked the mod's BSAs into export/, so Extract would
-    only re-check its cache and print 'already imported, skipping'."""
-    arc = _zip(tmp_path / 'mod.zip', _mod_entries())
-    export = tmp_path / 'export'
-    res = mod_ingest.ingest(arc, export, log=lambda *a: None)
-    caps = res['MyMod.esp']['capabilities']
-    assert 'extract' not in mod_ingest.available_steps(caps)
-    # ...even though everything else this mod can do is still offered.
-    assert 'export' in mod_ingest.available_steps(caps)
-
-
 def test_normal_mod_keeps_every_step(tmp_path):
     arc = _zip(tmp_path / 'mod.zip', _mod_entries())
     export = tmp_path / 'export'
@@ -594,10 +632,9 @@ def test_asset_only_reingest(tmp_path):
     export = tmp_path / 'export'
     res = mod_ingest.ingest(arc, export, log=lambda *a: None)
     name = next(iter(res))
-    arc.unlink()
-    again = mod_ingest.reingest(name, export, log=lambda *a: None, force=True)
+    again = mod_ingest.reingest(name, export, log=lambda *a: None)
     assert name in again
-    assert (export / name / 'meshes' / 'clutter' / 'thing.nif').is_file()
+    assert source_files.exists(export / name / 'meshes' / 'clutter' / 'thing.nif')
 
 
 def test_truly_empty_archive_still_rejected(tmp_path):
@@ -850,7 +887,7 @@ def test_removing_one_plugin_keeps_the_shared_assets(tmp_path):
     root = source_registry.asset_root(export, 'MyMod.esp')
 
     assert mod_ingest.remove('MapMarkers.esp', export, log=lambda *a: None)
-    assert (root / 'meshes' / 'clutter' / 'thing.nif').is_file()
+    assert source_files.exists(root / 'meshes' / 'clutter' / 'thing.nif')
     assert (root / '_source' / 'MyMod.esp').is_file()
     assert not (root / '_source' / 'MapMarkers.esp').exists()
     assert source_registry.get(export, 'MyMod.esp') is not None

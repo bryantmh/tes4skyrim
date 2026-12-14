@@ -20,7 +20,6 @@ Usage:
   python convert.py -f Oblivion.esm               # single file, full pipeline
   python convert.py -f Oblivion.esm --export-only
   python convert.py -f Oblivion.esm --import-only
-  python convert.py -f Oblivion.esm --extract-only
   python convert.py -f Oblivion.esm --meshes-only
   python convert.py -f Oblivion.esm --speedtrees-only
   python convert.py -f Oblivion.esm --sounds-only
@@ -66,6 +65,7 @@ from output_layout import (BODY_SLOTS_PATCH, DATA_ROOT, configured_output, finis
                            paths, plugin_out_root, record_dir, tree_members,
                            write_mod_folder, write_mod_zip)
 from papyrus_compile import phase_compile
+from tes5_import.base import cell_spans
 from tes4_export.tes3_reader import is_tes3
 from tes4_export.morroblivion_companion import export_companion
 from tes4_export.morrowind_patch import (
@@ -105,7 +105,7 @@ create_pool_job()
 
 from source_paths import (get_paths, is_asset_only,
                           load_config, resolve_plugin_path)
-from asset_convert.sources import hybrid_assets, source_registry
+from asset_convert.sources import hybrid_assets, source_registry, source_view
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
@@ -222,7 +222,6 @@ def _import_single(src, args, export_dir: str, tes4_data: str, mod_ingest) -> in
         results = mod_ingest.ingest(
             src, export_dir,
             plugin_members=args.plugin_member,
-            keep_archive=not args.no_keep_archive,
             manifest=manifest)
     except mod_ingest.IngestError as exc:
         print(f"ERROR: {exc}")
@@ -343,7 +342,6 @@ def _import_ordered(sources, args, export_dir, tes4_data, mod_ingest):
             res = mod_ingest.ingest(
                 src, export_dir,
                 plugin_members=args.plugin_member,
-                keep_archive=not args.no_keep_archive,
                 manifest=man, force=True,
                 asset_target=target, index=index)
         except mod_ingest.IngestError as exc:
@@ -450,9 +448,9 @@ def _plugins_to_convert(args, config: dict, tes4_data: str,
         files, lambda name: resolve_plugin_path(name, tes4_data, export_dir))
 
 
-def phase_export(file_name: str, tes4_data: str, export_dir: str,
+def _export_records(file_name: str, tes4_data: str, export_dir: str,
                  config: dict):
-    """Export TES4 records using the Python binary reader."""
+    """Write the plugin's record dump (TES3, TES4 or the compatibility patch); False on failure."""
     from tes4_export.tes4_reader import read_file
     from tes4_export.export import export_file, export_header, use_source_codec
 
@@ -502,65 +500,26 @@ def phase_export(file_name: str, tes4_data: str, export_dir: str,
 
     return True
 
-# ===========================================================================
-# Phase 2: EXTRACT TES4 ARCHIVES
-# ===========================================================================
+def phase_export(file_name: str, tes4_data: str, export_dir: str, config: dict) -> bool:
+    """Export a plugin: drop its source copies, write its records, then settle its sources.
 
-def _stage_morrowind_voices(file_name: str, extract_dir: str) -> None:
-    """Copy each exported bark's voice file into the TES4 voice layout.
-
-    Runs for BOTH extract paths: a mod archive carries no Sound tree of its
-    own, but its barks still play Morrowind's audio.
-    See: docs/commentary/asset_convert_audio.md#morrowind-barks
+    The export holds pointers, never a copy of a source file; an unpacked mod's
+    folders are its source and stay.
+    See: docs/plans/source_view.md#pointers
     """
-    from asset_convert.audio.morrowind_voice import find_sound_dir
-    from asset_convert.sources.bsa_extract_morrowind_sounds import (
-        stage_voices)
-    from output_layout import asset_root, record_dir
-    own = os.path.join(str(record_dir(extract_dir, file_name)), 'INFO.txt')
-    sound_dir = find_sound_dir(extract_dir) if os.path.isfile(own) else None
-    if not sound_dir:
-        return
-    staged = stage_voices(extract_dir, file_name, sound_dir,
-                          asset_root(extract_dir, file_name))
-    print(f"[{file_name}] Bark and Say recordings staged: {staged}")
+    from asset_convert.sources.export_sources import clear_sources, settle_sources
 
-
-def phase_extract(file_name: str, tes4_data: str, config: dict,
-                  output_dir: str = None):
-    """Get a plugin's assets into export/<name>/.
-
-    Two sources, one output shape:
-      * a plugin imported from a mod archive re-runs its ingest (which already
-        produced the same tree the BSA extractor would have);
-      * everything else extracts the BSAs sitting beside the plugin, in
-        whichever registered Data directory holds it.
-    """
-    extract_dir = str(DATA_ROOT / "export")
+    clear_sources(file_name, export_dir)
+    if not _export_records(file_name, tes4_data, export_dir, config):
+        return False
+    cell_spans.write(str(record_dir(export_dir, file_name)))
     if file_name == PATCH_NAME:
-        print(f"[{file_name}] Its Export step extracts the assets it ships")
         return True
-
-    if source_registry.get(extract_dir, file_name):
-        from asset_convert.sources import mod_ingest
-        print(f"[{file_name}] Re-importing mod archive...")
-        try:
-            mod_ingest.reingest(file_name, extract_dir)
-        except mod_ingest.IngestError as exc:
-            print(f"[{file_name}] ERROR: {exc}")
-            return False
-        _stage_morrowind_voices(file_name, extract_dir)
-        return True
-
-    from asset_convert.asset_pipeline import extract_bsas
-
-    print(f"[{file_name}] Extracting BSA archives...")
-    extract_bsas(
-        source_file=file_name,
-        data_path=_plugin_data_dir(file_name, tes4_data, extract_dir),
-        extract_dir=extract_dir,
-    )
+    source = resolve_plugin_path(file_name, tes4_data, export_dir)
+    data_dir = None if source_registry.get(export_dir, file_name) else _plugin_data_dir(file_name, tes4_data, export_dir)
+    settle_sources(file_name, data_dir, export_dir, os.path.isfile(source) and is_tes3(source))
     return True
+
 
 
 def _plugin_data_dir(file_name: str, tes4_data: str, export_dir: str) -> str:
@@ -1123,7 +1082,6 @@ def _phase_runners(run) -> dict:
     a, cfg, out = run.args, run.config, run.output_dir
     return {
         'export': lambda fn: phase_export(fn, run.tes4_data, run.export_dir, cfg),
-        'extract': lambda fn: phase_extract(fn, run.tes4_data, cfg),
         'meshes': lambda fn: phase_assets(
             fn, cfg, output_dir=out, mesh_subdirs=a.mesh_subdirs,
             two_sided=a.two_sided_collision, parallax=a.parallax,
@@ -1205,7 +1163,7 @@ def _run_steps(steps, order, run) -> tuple:
             continue
         print("=" * 54 + f"\n  {title}\n" + "=" * 54)
         for fn in targets:
-            ok = _run_phase(runners[step], fn)
+            ok = _run_phase(runners[step], fn, run.export_dir if step in SOURCE_STEPS else None)
             success = success and ok
             if not (step == 'meshes' and run.args.mesh_subdirs):
                 step_ok.setdefault(key, {})[fn] = ok
@@ -1214,9 +1172,20 @@ def _run_steps(steps, order, run) -> tuple:
     return step_ok, success
 
 
-def _run_phase(runner, fn) -> bool:
-    """Run one step for one plugin; an exception fails that step, printed, instead of ending the run."""
+#: Steps that read a plugin's source assets, so its view is built before they start workers.
+SOURCE_STEPS = frozenset({'meshes', 'speedtrees', 'creatures', 'import', 'sounds'})
+
+
+def _run_phase(runner, fn, export_dir=None) -> bool:
+    """Run one step for one plugin; an exception fails that step, printed, instead of ending the run.
+
+    With `export_dir`, the plugin's source view is built first, here, so the
+    step's worker processes take it instead of each building it.
+    See: docs/plans/source_view.md#source-files
+    """
     try:
+        if export_dir:
+            source_view.view_for(export_dir, fn)
         return bool(runner(fn))
     except Exception:
         traceback.print_exc()

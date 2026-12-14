@@ -16,6 +16,7 @@ import struct
 
 from asset_convert.havok.gun_vocabulary_falloutnv import GUN_HAND_TYPE, GUN_STANCE
 from asset_convert.havok.hkx_behavior_falloutnv import alias_clips, claim_gun_clips
+from asset_convert.sources import source_files
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +163,7 @@ def read_animgroup(kf_path: str):
     See: docs/commentary/asset_convert_creature.md#9-clip-claiming-animgroup-binding
     """
     try:
-        with open(kf_path, 'rb') as f:
+        with source_files.open_binary(kf_path) as f:
             d = f.read(131072)
     except OSError:
         return None
@@ -372,13 +373,13 @@ def getup_clips(creature_dir: str) -> list:
 
     See: docs/commentary/asset_convert_creature.md#getup-from-ragdoll
     """
-    sub = next((os.path.join(creature_dir, d) for d in os.listdir(creature_dir)
+    sub = next((os.path.join(creature_dir, d) for d in source_files.listdir(creature_dir)
                 if d.lower() == 'idleanims'
-                and os.path.isdir(os.path.join(creature_dir, d))), None)
+                and source_files.is_dir(os.path.join(creature_dir, d))), None)
     if not sub:
         return []
     kfs = {os.path.splitext(f)[0].lower(): os.path.join(sub, f)
-           for f in os.listdir(sub) if f.lower().endswith('.kf')}
+           for f in source_files.listdir(sub) if f.lower().endswith('.kf')}
     out = []
     for names, role in GETUP_ROLES:
         kf = next((kfs[n] for n in names if n in kfs), None)
@@ -401,7 +402,7 @@ def classify_clips(creature_dir: str) -> dict:
     See: docs/commentary/asset_convert_creature.md#the-clip-claim-tables
     """
     kfs = {}
-    for fn in os.listdir(creature_dir):
+    for fn in source_files.listdir(creature_dir):
         if fn.lower().endswith('.kf'):
             kfs[os.path.splitext(fn)[0].lower()] = os.path.join(
                 creature_dir, fn)

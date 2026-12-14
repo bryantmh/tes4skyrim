@@ -42,11 +42,11 @@ from core.subprocess_flags import POPEN_FLAGS, windows_cmd, to_wine_path
 from core.worker_budget import worker_count
 
 
-from output_layout import (asset_root as _asset_root, plugin_out_root,
-                           record_dir)
+from output_layout import (LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, asset_root as _asset_root, plugin_ledger_file,
+                           plugin_out_root, record_dir)
 from asset_convert.game_paths import find_nocase, namespace_for
 from asset_convert import paths
-from asset_convert.sources import output_files
+from asset_convert.sources import output_files, source_files
 
 #: Assumed when a caller omits extract_dir; the source registry lives here.
 _DEFAULT_EXPORT = paths.EXPORT
@@ -415,7 +415,7 @@ def convert_sounds(
     print('=' * 60)
 
     snd_src = _asset_root(extract_dir, source_name) / 'sound'
-    if not snd_src.exists():
+    if not source_files.is_dir(snd_src):
         print(f'  No sound directory found at {snd_src}')
         return {'converted': 0, 'copied': 0, 'failed': 0, 'total': 0}
 
@@ -461,56 +461,16 @@ def convert_sounds(
     # MP3 still has to go: the SSE exe contains no '.mp3' string at all. Those
     # transcode to PCM .wav, which is what vanilla would have shipped.
     print('\n  [Non-voice sounds]')
-    jobs = []
-    for root_dir, dirs, files in os.walk(snd_src):
-        # Skip the Voice subtree — already handled by organize_voice_files above
-        if Path(root_dir).resolve() == snd_src.resolve():
-            dirs[:] = [d for d in dirs if d.lower() != 'voice']
-        for fname in files:
-            src = Path(root_dir) / fname
-            rel = src.relative_to(snd_src)
-            if src.suffix.lower() == '.mp3':
-                dst = snd_dst / rel.with_suffix('.wav')   # SSE cannot read mp3
-            else:
-                dst = snd_dst / rel                       # .wav/.xwm: as-is
-            if output_files.exists(dst):
-                continue
-            jobs.append((src, dst))
-
+    jobs = _non_voice_jobs(snd_src, snd_dst)
     count = failed = copied = 0
     if not jobs:
         print('  No non-voice sound files to convert (all already present).')
     else:
-        need_ffmpeg = any(s.suffix.lower() == '.mp3' for s, _ in jobs)
-        if need_ffmpeg and not ffmpeg:
-            print('  WARNING: ffmpeg not found — .mp3 sounds will be copied '
-                  'unconverted and will NOT play in SSE.')
-
-        def _encode(job):
-            src, dst = job
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if src.suffix.lower() != '.mp3':
-                shutil.copy2(src, dst)
-                return None
-            if not ffmpeg:
-                shutil.copy2(src, dst.with_suffix(src.suffix))
-                return None
-            # 16-bit PCM, matching the vanilla non-voice container.
-            r = subprocess.run(
-                [ffmpeg, '-y', '-loglevel', 'error', '-i', str(src),
-                 '-acodec', 'pcm_s16le', str(dst)],
-                capture_output=True, timeout=120, **POPEN_FLAGS)
-            return r.returncode == 0 and dst.is_file() and dst.stat().st_size > 0
-
-        # I/O- and subprocess-bound: threads are the right pool here.
-        with ThreadPoolExecutor(max_workers=(os.cpu_count() or 4)) as pool:
-            for ok in pool.map(_encode, jobs):
-                if ok is None:
-                    copied += 1
-                elif ok:
-                    count += 1
-                else:
-                    failed += 1
+        scratch = tempfile.mkdtemp(prefix='sound_src_')
+        try:
+            count, failed, copied = _encode_sounds(jobs, ffmpeg, scratch)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
         print(f'  Copied {copied} sounds'
               + (f', transcoded {count} mp3 -> wav' if count else '')
               + (f', {failed} FAILED' if failed else ''))
@@ -525,6 +485,55 @@ def convert_sounds(
     return {'converted': count, 'copied': total,
             'failed': voice_stats.get('errors', 0) + failed,
             'total': total}
+
+
+def _non_voice_jobs(snd_src, snd_dst) -> list:
+    """(source, destination) per non-voice sound not already in the output; an mp3 lands as wav."""
+    jobs = []
+    for rel in source_files.relative_paths(snd_src):
+        if rel.parts[0].lower() == 'voice' and len(rel.parts) > 1:
+            continue
+        src = snd_src / rel
+        dst = snd_dst / (rel.with_suffix('.wav') if src.suffix.lower() == '.mp3' else rel)
+        if not output_files.exists(dst):
+            jobs.append((src, dst))
+    return jobs
+
+
+def _encode_sounds(jobs, ffmpeg, scratch) -> tuple:
+    """(transcoded, failed, copied) after copying each non-voice (src, dst) job, mp3s transcoded to wav."""
+    count = failed = copied = 0
+    need_ffmpeg = any(s.suffix.lower() == '.mp3' for s, _ in jobs)
+    if need_ffmpeg and not ffmpeg:
+        print('  WARNING: ffmpeg not found — .mp3 sounds will be copied '
+              'unconverted and will NOT play in SSE.')
+
+    def _encode(job):
+        """None when copied, else whether ffmpeg produced the wav."""
+        src, dst = job
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.suffix.lower() != '.mp3':
+            source_files.copy_to(src, dst)
+            return None
+        if not ffmpeg:
+            source_files.copy_to(src, dst.with_suffix(src.suffix))
+            return None
+        r = subprocess.run(
+            [ffmpeg, '-y', '-loglevel', 'error', '-i',
+             str(source_files.real_path(src, scratch)),
+             '-acodec', 'pcm_s16le', str(dst)],
+            capture_output=True, timeout=120, **POPEN_FLAGS)
+        return r.returncode == 0 and dst.is_file() and dst.stat().st_size > 0
+
+    with ThreadPoolExecutor(max_workers=(os.cpu_count() or 4)) as pool:
+        for ok in pool.map(_encode, jobs):
+            if ok is None:
+                copied += 1
+            elif ok:
+                count += 1
+            else:
+                failed += 1
+    return count, failed, copied
 
 
 # ---------------------------------------------------------------------------
@@ -566,10 +575,8 @@ def load_voice_map(map_path) -> dict:
 
 
 def find_voice_map(output_dir, source_name) -> 'dict | None':
-    """Locate and load the voicemap written next to the converted ESM
-    (output/<plugin>/<plugin>.voicemap.txt), if present."""
-    map_path = (_out_root(output_dir, source_name)
-                / (source_name + '.voicemap.txt'))
+    """Load the voicemap the importer kept in the converted ESM's ledger, if present."""
+    map_path = plugin_ledger_file(_out_root(output_dir, source_name) / source_name, VOICEMAP_SUFFIX)
     if map_path.exists():
         return load_voice_map(map_path)
     return None
@@ -604,10 +611,8 @@ def load_lip_text(map_path) -> dict:
 
 
 def find_lip_text(output_dir, source_name) -> 'dict | None':
-    """Locate and load the lip transcript map written next to the converted
-    ESM (output/<plugin>/<plugin>.liptext.txt), if present."""
-    map_path = (_out_root(output_dir, source_name)
-                / (source_name + '.liptext.txt'))
+    """Load the lip transcript map the importer kept in the converted ESM's ledger, if present."""
+    map_path = plugin_ledger_file(_out_root(output_dir, source_name) / source_name, LIPTEXT_SUFFIX)
     if map_path.exists():
         return load_lip_text(map_path)
     return None
@@ -629,10 +634,13 @@ def _voice_decoder(voice_root) -> str:
 
     See: docs/commentary/asset_convert_audio.md#which-ffmpeg-a-run-uses
     """
-    for path in voice_root.rglob('*.ogg'):
-        del path
-        return 'vorbis'
-    return ''
+    return 'vorbis' if source_files.files_under(voice_root, '.ogg') else ''
+
+
+def _subdirs(folder) -> list:
+    """The folders directly in `folder`, real or in the source view."""
+    return [Path(folder, n) for n in source_files.listdir(folder)
+            if source_files.is_dir(Path(folder, n))]
 
 
 def _resolve_voice_type(race: str, gender: str, fallout: bool,
@@ -685,7 +693,7 @@ def _voice_leaf_dirs(race_dir, fallout: bool) -> list:
     """Directories holding this voice folder's recordings."""
     if fallout:
         return [race_dir]
-    return [d for d in race_dir.iterdir() if d.is_dir()]
+    return _subdirs(race_dir)
 
 
 def prune_stale_voice_files(touched_dirs: set, intended: set,
@@ -778,8 +786,11 @@ def _lip_worker_pool(lipgenerator, conversion_jobs):
     return _LIP_WORKER_COUNT, lip_pool, lip_pool_dir
 
 
-def _convert_one(job, ffmpeg, xwmaencode, lipgenerator, lip_pool, copy):
-    """Transcode or copy one (src, dst, text) job; 'ok'/'error'/'exception:..'."""
+def _convert_one(job, ffmpeg, xwmaencode, lipgenerator, lip_pool, copy, scratch):
+    """Transcode or copy one (src, dst, text) job; 'ok'/'error'/'exception:..'.
+
+    An archived source is unpacked under `scratch` for ffmpeg.
+    """
     src_path, dst_path, text = job
     try:
         if ffmpeg and dst_path.suffix in ('.xwm', '.fuz'):
@@ -788,14 +799,15 @@ def _convert_one(job, ffmpeg, xwmaencode, lipgenerator, lip_pool, copy):
                 lip_exe = lip_pool.get()
             try:
                 return 'ok' if convert_file_to_xwm(
-                    src_path, dst_path, ffmpeg, xwmaencode=xwmaencode,
+                    source_files.real_path(src_path, scratch), dst_path, ffmpeg,
+                    xwmaencode=xwmaencode,
                     lipgenerator=lip_exe, lip_text=text) else 'error'
             finally:
                 if text and lip_pool is not None:
                     lip_pool.put(lip_exe)
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         if copy:
-            shutil.copy2(src_path, dst_path)
+            source_files.copy_to(src_path, dst_path)
         else:
             shutil.move(str(src_path), dst_path)
         return 'ok'
@@ -814,10 +826,11 @@ def _run_conversion_jobs(conversion_jobs, stats, tools, copy):
                                                          conversion_jobs)
     print(f'  Processing {len(conversion_jobs)} voice files '
           f'({n_workers} workers)...')
+    scratch = tempfile.mkdtemp(prefix='voice_src_')
     try:
         with ThreadPoolExecutor(max_workers=n_workers) as pool:
             futures = {pool.submit(_convert_one, job, ffmpeg, xwmaencode,
-                                   lipgenerator, lip_pool, copy): job
+                                   lipgenerator, lip_pool, copy, scratch): job
                        for job in conversion_jobs}
             for done, fut in enumerate(as_completed(futures), 1):
                 result = fut.result()
@@ -829,6 +842,7 @@ def _run_conversion_jobs(conversion_jobs, stats, tools, copy):
                               else f'ffmpeg failed on {futures[fut][0].name}')
                     print(f'    ERROR: {detail}')
     finally:
+        shutil.rmtree(scratch, ignore_errors=True)
         if lip_pool_dir is not None:
             shutil.rmtree(lip_pool_dir, ignore_errors=True)
 
@@ -838,7 +852,7 @@ def _voice_root(source_dir: Path) -> Path:
 
     See: docs/commentary/asset_convert_texture.md#case-blind-lookups
     """
-    return (find_nocase(source_dir, 'sound', 'voice', kind=os.path.isdir)
+    return (find_nocase(source_dir, 'sound', 'voice', kind=source_files.is_dir)
             or source_dir / 'sound' / 'voice')
 
 
@@ -848,7 +862,7 @@ def _own_voice_dirs(voice_root: Path, plugin_name) -> list:
 
     See: docs/commentary/asset_convert_audio.md#own-voice-folder
     """
-    dirs = [d for d in voice_root.iterdir() if d.is_dir()]
+    dirs = _subdirs(voice_root)
     if not plugin_name:
         return dirs
     own = [d for d in dirs if d.name.casefold() == plugin_name.casefold()]
@@ -869,7 +883,7 @@ def _voice_folders(voice_root: Path, source_dir: Path, plugin_name, race_voices,
     for plugin_dir in _own_voice_dirs(voice_root, plugin_name):
         fallout = is_fallout_voice_root(plugin_dir)
         fnv_edids = load_voice_type_edids(source_dir) if fallout else {}
-        for race_dir in (d for d in plugin_dir.iterdir() if d.is_dir()):
+        for race_dir in _subdirs(plugin_dir):
             for gender_dir in _voice_leaf_dirs(race_dir, fallout):
                 gender = (folder_gender(race_dir.name) if fallout
                           else gender_dir.name.upper()[:1])
@@ -887,13 +901,13 @@ def recorded_voice_types(source_dir, plugin_name) -> dict:
     """
     source_dir = Path(source_dir)
     voice_root = _voice_root(source_dir)
-    if not voice_root.exists():
+    if not source_files.is_dir(voice_root):
         return {}
     recorded = defaultdict(set)
     for _, voice_type, folder in _voice_folders(
             voice_root, source_dir, plugin_name, load_race_voices(source_dir),
             set()):
-        for name in os.listdir(folder):
+        for name in source_files.listdir(folder):
             m = VOICE_FILENAME_RE.match(name)
             if m:
                 recorded[int(m.group(2), 16) & 0xFFFFFF].add(voice_type)
@@ -935,9 +949,10 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
     """Queue every recording in one source race/gender folder into *plan*."""
     voice_map, lip_text = maps
     ffmpeg, _, lipgenerator = tools
-    for audio_file in folder.iterdir():
-        m = VOICE_FILENAME_RE.match(audio_file.name)
-        if not audio_file.is_file():
+    for name in source_files.listdir(folder):
+        audio_file = folder / name
+        m = VOICE_FILENAME_RE.match(name)
+        if not source_files.exists(audio_file):
             continue
         if not m:
             plan['stats']['no_match'] += 1
@@ -995,7 +1010,7 @@ def organize_voice_files(
     if isinstance(lip_text, (str, Path)):
         lip_text = load_lip_text(lip_text)
     voice_root = _voice_root(source_dir)
-    if not voice_root.exists():
+    if not source_files.is_dir(voice_root):
         print(f'  Voice directory not found: {voice_root}')
         return {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0,
                 'unmapped_races': set()}

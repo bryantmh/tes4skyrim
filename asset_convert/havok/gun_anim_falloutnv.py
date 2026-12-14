@@ -25,7 +25,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from asset_convert import paths
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
-from asset_convert.sources import output_files
+from asset_convert.sources import output_files, source_files
 from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, VERBATIM_BONES, Skeleton,
                                                fill_missing_tracks,
                                                first_frame_pose,
@@ -228,9 +228,9 @@ def clip_corpus(kf_dir: str) -> dict:
     out = {}
     for sub in ('', 'locomotion'):
         d = os.path.join(kf_dir, sub) if sub else kf_dir
-        if not os.path.isdir(d):
+        if not source_files.is_dir(d):
             continue
-        for f in os.listdir(d):
+        for f in source_files.listdir(d):
             if f.lower().endswith('.kf'):
                 out.setdefault(os.path.splitext(f)[0].lower(),
                                os.path.join(d, f))
@@ -328,7 +328,7 @@ def held_kf(kf_path: str):
         return None
     folder = os.path.dirname(kf_path)
     return next((p for p in (os.path.join(folder, f'{pre}{c["cls"]}equip.kf') for pre in (c['prefix'], ''))
-                 if os.path.isfile(p)), None)
+                 if source_files.exists(p)), None)
 
 
 def arm_chains(rig: dict, kf_path: str) -> tuple:
@@ -614,7 +614,7 @@ def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
     folder, sub, _ = view
     kf_dir = os.path.join(chars_dir, folder)
     skeleton = os.path.join(kf_dir, 'skeleton.nif')
-    if not os.path.isfile(skeleton):
+    if not source_files.exists(skeleton):
         return None
     corpus = clip_corpus(kf_dir)
     plan = _plan_view(bindings, corpus, names)

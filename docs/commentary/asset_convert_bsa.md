@@ -99,7 +99,7 @@ before writing, archives are split at their exact final size.
 
 **Code:** `_pack`, `_write_plan` in `bsa_pack.py`; `reuse_index` in `bsa_write.py`
 
-`output/<mod>/.bsa_pack_manifest.json` records each source file's [size,
+`.bsa_pack_manifest.json` (in the folder's ledger, `export/<mod>/_output/`) records each source file's [size,
 mtime_ns], and for each archive its [size, mtime_ns] on disk and a digest of
 its planned contents (path, signature and compressed flag for every file, plus
 `SCHEME`). On the next pack:

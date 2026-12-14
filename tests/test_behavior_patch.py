@@ -92,7 +92,7 @@ def test_merge_onto_vanilla_matches_python(tmp_path):
     assert merged == _python_result(str(tmp_path / 'v' / 'work'), 'defaultmale', str(tmp_path / 'py.hkx'))
     names = subprocess.run([EXE, '--animations', str(base), patch_dir, CHARACTER],
                            check=True, capture_output=True, text=True).stdout.splitlines()
-    assert names[-1] == 'Animations\\TES4Guns\\2hrfastleft.hkx'
+    assert names[-1] == rifle_manifest()['clips'][-1]['anim']
 
 
 def test_merge_onto_a_modded_copy_renumbers(tmp_path, monkeypatch):

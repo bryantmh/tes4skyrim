@@ -17,6 +17,7 @@ from asset_convert.game_paths import find_nocase
 from asset_convert.nif.magic_art import (PHASE_AREA, PHASE_CAST, PHASE_HIT,
                                          PHASE_PROJECTILE, PHASE_SUMMON,
                                          effect_phases, phase_mesh)
+from asset_convert.sources import source_files
 from ..base.text_reader import get_float, get_formid, get_str
 from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
                            pack_subrecord)
@@ -71,12 +72,8 @@ def phases_for(model: str) -> tuple:
     """Phases the model's source NIF authors (none when it is not in this plugin)."""
     key = model.lower()
     if key not in _phases:
-        path = find_nocase(_state['mesh_root'], model)
-        if path:
-            with open(path, 'rb') as f:
-                _phases[key] = effect_phases(f.read())
-        else:
-            _phases[key] = ()
+        path = find_nocase(_state['mesh_root'], model, kind=source_files.exists)
+        _phases[key] = effect_phases(source_files.read_bytes(path)) if path else ()
     return _phases[key]
 
 

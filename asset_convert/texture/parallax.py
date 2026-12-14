@@ -44,6 +44,7 @@ import struct
 
 import numpy as np
 
+from asset_convert.sources import source_files
 from asset_convert.texture.dds_codec import encode_bc4_channel
 
 # Oblivion's parallax switch on NiTexturingProperty.
@@ -945,8 +946,7 @@ def build_height_map(src_dds: str, out_path: str, strength: float = 1.0,
     See: docs/commentary/asset_convert_texture.md#output-conditioning
     """
     try:
-        with open(src_dds, 'rb') as f:
-            data = f.read()
+        data = source_files.read_bytes(src_dds)
     except OSError:
         return False
     plane = decode_alpha_plane(data)

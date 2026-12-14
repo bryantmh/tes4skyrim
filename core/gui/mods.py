@@ -137,7 +137,6 @@ class ImportPick:
         self.by_plugin = by_plugin or {}
         self.subs = {name: True for name in manifest.all_subpackages}
         self.plugin_state = {}
-        self.keep = True
 
     def plugins(self) -> list:
         """The plugin members the ticked parts ship."""
@@ -167,20 +166,17 @@ class ImportPick:
             return "No parts ticked."
         return ""
 
-    def keep_text(self) -> str:
-        """The keep-a-copy option, sized in MB; "" for a folder."""
-        if self.manifest.is_folder:
+    def note_text(self) -> str:
+        """What the user must keep: the folder or zip a mod is read from, else nothing ("")."""
+        if not mod_ingest.readable_in_place(self.manifest.path, self.manifest):
             return ""
-        try:
-            size_mb = self.manifest.path.stat().st_size / 1024 ** 2
-        except OSError:
-            size_mb = 0
-        return f"Keep a copy of the archive ({size_mb:.0f} MB) so steps can be re-run later"
+        kind = "folder" if self.manifest.is_folder else "archive"
+        return f"Read from where it is: keep this {kind} in place, or add it again after moving it."
 
     def ingest(self, log) -> dict:
         """Import the choice; `log` receives progress lines. Slow: call off the UI thread."""
         return mod_ingest.ingest(self.manifest.path, EXPORT_DIR, plugin_members=self.chosen_plugins() or None,
-                                 keep_archive=self.keep, manifest=self.manifest, log=log,
+                                 manifest=self.manifest, log=log,
                                  subpackages=self.chosen_subs() if self.subs else None)
 
 
@@ -226,7 +222,7 @@ def parts_of(plugin: str) -> tuple:
 
 def reimport(plugin: str, parts, log) -> dict:
     """Import an added mod again from its kept archive with these parts. Slow: call off the UI thread."""
-    return mod_ingest.reingest(plugin, EXPORT_DIR, log=log, force=True, subpackages=parts)
+    return mod_ingest.reingest(plugin, EXPORT_DIR, log=log, subpackages=parts)
 
 
 def remove(plugins: list, log) -> None:
