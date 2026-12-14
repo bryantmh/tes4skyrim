@@ -1,6 +1,6 @@
 # asset_convert/texture/parallax.py — textures, shaders and parallax
 
-**Code:** `asset_convert/texture/parallax.py`, `asset_convert/texture/luminance_textures.py`, `asset_convert/texture/spec_mask.py`, `asset_convert/texture/texture_prune.py`, `asset_convert/texture/landscape_normals.py`
+**Code:** `asset_convert/texture/parallax.py`, `asset_convert/texture/uncompressed_textures.py`, `asset_convert/texture/spec_mask.py`, `asset_convert/texture/texture_prune.py`, `asset_convert/texture/landscape_normals.py`
 
 ## Contents
 
@@ -15,6 +15,7 @@
 - [Loose .tga/.bmp textures are transcoded, not just copied](#loose-tgabmp-textures)
 - [The blacklist prune](#the-blacklist-prune)
 - [Texture repairs write in place, never by rename](#texture-repairs-write-in-place)
+- [Uncompressed formats Skyrim cannot read become BGRA](#uncompressed-dds-formats)
 - [Morroblivion texture substitution](#morroblivion-texture-substitution)
   - [Pairing meshes through their records](#pairing-meshes-through-records)
   - [Comparing shapes across the pair](#comparing-shapes-across-the-pair)
@@ -1135,7 +1136,7 @@ patched after the fact rather than duplicating the 128-byte layout.
 <a id="texture-repairs-write-in-place"></a>
 ## Texture repairs write in place, never by rename
 
-**Code:** `convert_file` in `asset_convert/texture/luminance_textures.py`, `strip_diffuse_alpha` in `asset_convert/texture/parallax.py`
+**Code:** `repair_file` in `asset_convert/texture/uncompressed_textures.py`, `strip_diffuse_alpha` in `asset_convert/texture/parallax.py`
 
 User report (2026-09-24): `lights\uppersilverplatecandles01.nif` and many other
 candles glowed red again. The L8 glow-map fix
@@ -1158,6 +1159,55 @@ bytes (`open(path, 'wb')`). It never renames a new file over it. Both passes
 read the whole file into memory first, so the in-place write is safe. A
 deployment cut off by the old behavior has to be re-linked once. Guarded by
 `test_hard_linked_copy_receives_the_fix`.
+
+<a id="uncompressed-dds-formats"></a>
+## Uncompressed formats Skyrim cannot read become BGRA
+
+**Code:** `asset_convert/texture/uncompressed_textures.py` (`run`, called by `repair_texture_tree`)
+
+User report (2026-12-13): Engine Fixes logged "a total of 27 textures failed to
+load" on exit. Its log named Chorrol roofs, wood posts, hinges and barrels.
+Twenty-one were `_n` normal maps rejected as "unsupported format", and
+`architecture\chorrol\doorwooden02.dds` was rejected as "invalid DDS file".
+The headless instance reproduced 23 failures in one Chorrol cell.
+
+Cause: the source view ships loose files a plugin owns over its archive entries
+([source_view.md](../plans/source_view.md#2-loose-file-ownership)), as the
+engine does. Before it, textures came only from BSAs. The Oblivion Data folder
+used for testing holds 14,258 loose textures from old texture mods (dated
+2007-2019). Each failing file in `output/` was byte-identical to its loose
+source. A header census of those loose files found:
+
+| Format | Files | Skyrim |
+|---|---|---|
+| DXT1 / DXT3 / DXT5 | 5,307 / 1,376 / 6,893 | reads |
+| 32-bit RGB(A) | 131 | reads |
+| 16-bit (X1R5G5B5, A4R4G4B4) | 99 (92 `_n`) | "unsupported format" |
+| 8-bit luminance | 8 | renders red (glow maps) |
+| 24-bit RGB | 2 | no DXGI format |
+| shorter than the declared mip chain | 1 | "invalid DDS file" |
+
+Oblivion (D3D9) reads every one of these. The repair keys on the format and the
+file length, never on a suffix or a plugin:
+
+- **Any uncompressed RGB or luminance format of 8, 16 or 24 bits** becomes
+  32-bit BGRA. Each channel is decoded through its header mask and scaled
+  to 0-255 with rounding. Luminance fills R, G and B alike: Oblivion's
+  sampler replicates it, and an L8 glow map whose G and B read zero glows
+  pure red ([asset_convert_nif.md](asset_convert_nif.md)). A missing alpha
+  mask reads opaque. Every whole mip level is kept.
+- **A file shorter than its declared chain** declares only the levels it
+  holds whole. `doorwooden02.dds` is a 2048x2048 DXT1 file declaring 12
+  levels, but its 2,408,448 bytes hold level 0 and only part of level 1. It
+  ships as one level. A file without even a whole level 0 is left alone,
+  because its pixels cannot be known.
+
+Checked on the real files: the decoded normal maps average B 220-255 and R/G
+near 128, as tangent-space normals should. A repaired file is no longer foreign
+and has a whole chain, so a second run changes nothing. The pass runs before the
+specular mask pass, so a transcoded normal map is masked like any other. Cube
+maps and volume textures are skipped, since their layout is not one 2D chain.
+Guarded by `tests/test_uncompressed_textures.py`.
 
 ## <a id="morroblivion-texture-substitution"></a>Morroblivion texture substitution
 

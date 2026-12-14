@@ -1,6 +1,6 @@
 # asset_convert/nif/nif_converter.py - shader values
 
-**Code:** `asset_convert/nif/shaders.py`, `asset_convert/nif/geometry_shader.py`, `asset_convert/nif/nif_converter.py`, `asset_convert/texture/spec_mask.py`, `asset_convert/texture/luminance_textures.py`
+**Code:** `asset_convert/nif/shaders.py`, `asset_convert/nif/geometry_shader.py`, `asset_convert/nif/nif_converter.py`, `asset_convert/texture/spec_mask.py`, `asset_convert/texture/uncompressed_textures.py`
 
 ## Sky geometry takes the sky shader, not a world one
 <a id="sky-object-types"></a>

@@ -412,8 +412,8 @@ def _split_magic_art(rec_dir, mesh_src, mesh_dst, stats):
 def _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir):
     """Copy the texture tree, then repair what Skyrim reads differently.
 
-    L8 glow maps become BGRA (Skyrim samples slot 2 as plain RGB, so an L8
-    glow renders pure red), DXT1 landscape normals gain a real alpha mask,
+    Uncompressed formats Skyrim cannot read become BGRA, truncated mip chains
+    keep their whole levels, DXT1 landscape normals gain a real alpha mask,
     and a diffuse whose alpha became a `_p` height map drops to DXT1. Only the
     namespace's ROOT plugin writes the shared `default_n.dds`. Every pass runs
     AFTER the copy, so a re-copy cannot resurrect the originals and re-running

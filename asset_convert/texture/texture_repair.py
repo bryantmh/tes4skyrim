@@ -6,15 +6,16 @@ See: docs/commentary/asset_convert_texture.md#landscape-normal-maps-dxt1-shiny
 
 import os
 
-from asset_convert.texture import image_transcode, landscape_normals, luminance_textures
+from asset_convert.texture import image_transcode, landscape_normals, uncompressed_textures
 from asset_convert.texture import parallax as _parallax
 
 
 def repair_texture_tree(tex_dst, stats: dict, write_default: bool) -> None:
     """Transcode, expand and mask `tex_dst` (one namespace's textures) in place; re-running is a no-op.
 
-    L8 glow maps become BGRA, DXT1 landscape normals gain an alpha mask, and a
-    diffuse whose alpha became a `_p` height map drops to DXT1, except the ones
+    Uncompressed formats Skyrim cannot read become BGRA, truncated mip chains
+    are trimmed, DXT1 landscape normals gain an alpha mask, and a diffuse
+    whose alpha became a `_p` height map drops to DXT1, except the ones
     `stats['mesh_conversion']['alpha_opacity_diffuse']` reads as opacity.
     `write_default` writes the shared `default_n.dds` beside the tree.
     """
@@ -23,9 +24,10 @@ def repair_texture_tree(tex_dst, stats: dict, write_default: bool) -> None:
     if tc_found:
         print(f"  Loose TGA/BMP: {tc_found} found, {tc_written} transcoded to DDS"
               + (f", {tc_failed} failed" if tc_failed else ""))
-    lum_checked, lum_fixed = luminance_textures.run(tex_dst)
-    stats['luminance_textures_fixed'] = lum_fixed
-    print(f"  Luminance textures: {lum_checked} L8 found, {lum_fixed} expanded to BGRA")
+    counts = uncompressed_textures.run(tex_dst)
+    stats['uncompressed_textures'] = counts
+    print(f"  Uncompressed textures: {counts['transcoded']} transcoded to BGRA (L8, 16- and 24-bit), "
+          f"{counts['trimmed']} truncated mip chains trimmed")
     checked, fixed = landscape_normals.run(tex_dst / 'landscape')
     stats['landscape_normals_fixed'] = fixed
     print(f"  Landscape normals: {checked} checked, {fixed} given the mask")
