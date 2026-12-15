@@ -397,6 +397,23 @@ class TestModAddedWorldspacesAreOffered:
         assert by == {'Ark.esm': ['WrldArktwend'], 'Obl.esm': []}
         assert list(why) == ['Obl.esm']
 
+    def test_redguard_island_always_gets_lod(self, monkeypatch, tmp_path):
+        """Redguard's RGISLAND is offered without Force, like a Morrowind exterior.
+
+        See: docs/commentary/asset_convert_terrain.md#morrowind-format-worldspaces
+        """
+        from asset_convert.lod import terrain_lod
+        monkeypatch.setattr(terrain_lod, 'lod_capable_worldspaces',
+                            lambda d, o=None, plugin=None: ([], f'{plugin}: none.'))
+        monkeypatch.setattr(sibling_lod, '_defined_edids', lambda esm: frozenset({'RGISLAND', 'RGSTART'}))
+        (tmp_path / 'export' / 'Redguard.esm').mkdir(parents=True)
+        (tmp_path / 'export' / 'Redguard.esm' / '_HEADER.txt').write_text('Source=Redguard\n', encoding='utf-8')
+        (tmp_path / 'out' / 'Redguard.esm').mkdir(parents=True)
+        (tmp_path / 'out' / 'Redguard.esm' / 'Redguard.esm').write_bytes(b'')
+        monkeypatch.setattr(sibling_lod, '_out_root', lambda out, n, e=None: out / n)
+        by, why = sibling_lod.worldspaces_by_plugin_diagnosed(['Redguard.esm'], tmp_path / 'export', tmp_path / 'out')
+        assert by == {'Redguard.esm': ['RGISLAND']} and not why
+
     def test_a_raising_scan_is_reported_not_swallowed(self, monkeypatch,
                                                      tmp_path):
         from asset_convert.lod import terrain_lod

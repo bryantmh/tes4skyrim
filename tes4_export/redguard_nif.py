@@ -1,0 +1,240 @@
+"""Redguard models as Morrowind-version (4.0.0.2) NIFs, and their textures as DDS sources.
+
+The meshes stage then converts them like any Morrowind mesh (collision from the
+render geometry, shaders, two-sided faces). Ported from TamrielMerge's
+RgMeshConverter.cs and RgArt.cs (permission granted), minus their upscaling and
+generated normal maps. See: docs/commentary/tes4_export_redguard.md#nif-writer
+"""
+
+import io
+import math
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from asset_convert.nif.nifcore import NifFormat
+from asset_convert.texture.image_transcode import encode_dds
+
+from .redguard_model import unwrap
+from .redguard_scene import to_skyrim_dir
+
+#: cos 45 degrees: faces closer than this share a smoothed normal, as Redguard's Gouraud shading.
+SMOOTH_COS = math.cos(math.radians(45))
+MORROWIND_VERSION = 0x04000002
+#: NiAlphaProperty: alpha test (greater than the threshold) with the usual blend factors, blending off.
+ALPHA_TEST_FLAGS = 0x12EC
+ALPHA_THRESHOLD = 128
+#: NiStencilProperty draw mode: both faces.
+DRAW_BOTH = 3
+#: TexDesc clamp mode: wrap both axes, as Redguard's texel coordinates tile past the image.
+WRAP_S_WRAP_T = 3
+#: NiTexturingProperty apply mode, TexDesc filter and NiSourceTexture formats as Morrowind's own meshes carry them.
+APPLY_MODULATE = 2
+FILTER_TRILERP = 2
+PIXEL_LAYOUT = 5
+USE_MIPMAPS = 1
+ALPHA_DEFAULT = 3
+#: Passes that spread visible colors into transparent pixels, so filtering keeps edges clean.
+BLEED_PASSES = 4
+_NIF_FLAGS = 0x0C
+
+
+def texture_rel(palette: str, bank: int, image: int) -> str:
+    """A bank image's texture path below `textures\\`."""
+    return f'{palette.lower()}\\{bank}_{image}.dds'
+
+
+def solid_rel(rgb: tuple) -> str:
+    """A flat palette color's texture path below `textures\\`."""
+    return 'solid\\%02x%02x%02x.dds' % tuple(rgb)
+
+
+def _bleed(rgba: np.ndarray) -> np.ndarray:
+    """Copy neighbors' colors into fully transparent pixels (alpha untouched)."""
+    out = rgba.copy()
+    for _ in range(BLEED_PASSES):
+        empty = out[:, :, 3] == 0
+        if not empty.any():
+            break
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            shifted = np.roll(np.roll(out, dy, axis=0), dx, axis=1)
+            take = empty & (shifted[:, :, 3] > 0) & (out[:, :, :3].sum(axis=2) == 0)
+            out[:, :, :3][take] = shifted[:, :, :3][take]
+    return out
+
+
+class TextureWriter:
+    """Writes each texture a model needs once into `<export>/textures/`; remembers sizes and alpha."""
+
+    def __init__(self, library, textures_root: Path):
+        """`library` is a RedguardLibrary; files go under `textures_root`."""
+        self.library, self.root = library, Path(textures_root)
+        self.known = {}
+
+    def image(self, palette: str, bank: int, image: int):
+        """(rel path, width, height, has alpha) of a bank image, written on first use; None if absent."""
+        rel = texture_rel(palette, bank, image)
+        if rel not in self.known:
+            found = self.library.image_rgba(bank, image, palette)
+            if found is None:
+                self.known[rel] = None
+            else:
+                w, h, raw = found
+                rgba = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 4)
+                alpha = bool((rgba[:, :, 3] == 0).any())
+                self._write(rel, _bleed(rgba) if alpha else rgba)
+                self.known[rel] = (rel, w, h, alpha)
+        return self.known[rel]
+
+    def solid(self, rgb: tuple):
+        """(rel path, 4, 4, False) of a flat color, written on first use."""
+        rel = solid_rel(rgb)
+        if rel not in self.known:
+            self._write(rel, np.tile(np.array(list(rgb) + [255], dtype=np.uint8), (4, 4, 1)))
+            self.known[rel] = (rel, 4, 4, False)
+        return self.known[rel]
+
+    def _write(self, rel: str, rgba: np.ndarray):
+        """Encode one RGBA array as DDS at `rel`."""
+        path = self.root / rel.replace('\\', '/')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(encode_dds(Image.fromarray(rgba, 'RGBA')))
+
+
+def _face_normal(pts: list) -> tuple:
+    """The unit normal of a polygon (sum of its fan's cross products); +Z when degenerate."""
+    n = [0.0, 0.0, 0.0]
+    for t in range(1, len(pts) - 1):
+        a = [pts[t][k] - pts[0][k] for k in range(3)]
+        b = [pts[t + 1][k] - pts[0][k] for k in range(3)]
+        n[0] += a[1] * b[2] - a[2] * b[1]
+        n[1] += a[2] * b[0] - a[0] * b[2]
+        n[2] += a[0] * b[1] - a[1] * b[0]
+    length = math.sqrt(sum(c * c for c in n))
+    return tuple(c / length for c in n) if length > 1e-9 else (0.0, 0.0, 1.0)
+
+
+def _smoothed_normals(model, verts: list) -> dict:
+    """{(face index, vertex): normal} smoothing each corner over faces within 45 degrees."""
+    normals = [_face_normal([verts[i] for i in f.vertices]) for f in model.faces]
+    faces_of = {}
+    for fi, face in enumerate(model.faces):
+        for v in set(face.vertices):
+            faces_of.setdefault(v, []).append(fi)
+    out = {}
+    for fi, face in enumerate(model.faces):
+        for v in face.vertices:
+            near = [normals[g] for g in faces_of[v] if sum(a * b for a, b in zip(normals[g], normals[fi])) >= SMOOTH_COS]
+            s = [sum(n[k] for n in near) for k in range(3)]
+            length = math.sqrt(sum(c * c for c in s))
+            out[(fi, v)] = tuple(c / length for c in s) if length > 1e-9 else normals[fi]
+    return out
+
+
+def _group_faces(model, palette: str, textures: TextureWriter) -> dict:
+    """{texture tuple: [face index]}, polygons only; unwraps faces against their texture's size."""
+    colors = textures.library.palette(palette)
+    groups = {}
+    for fi, face in enumerate(model.faces):
+        if len(face.vertices) < 3:
+            continue
+        tex = None if face.solid else textures.image(palette, face.bank, face.image)
+        if tex is None:
+            tex = textures.solid(colors[face.color & 0xFF] if face.solid else colors[0])
+        else:
+            unwrap(model, face, tex[1], tex[2])
+        groups.setdefault(tex, []).append(fi)
+    return groups
+
+
+def _shape(name: str, model, verts: list, normals: dict, tex: tuple, faces: list):
+    """One NiTriShape for the faces drawn with one texture."""
+    rel, width, height, alpha = tex
+    points, norms, uvs, tris = [], [], [], []
+    for fi in faces:
+        face = model.faces[fi]
+        start = len(points)
+        for k, v in enumerate(face.vertices):
+            points.append(verts[v])
+            norms.append(normals[(fi, v)])
+            uvs.append((face.uv[k][0] / width, face.uv[k][1] / height) if width > 4 else (0.5, 0.5))
+        tris.extend((start, start + k, start + k + 1) for k in range(1, len(face.vertices) - 1))
+    shape = NifFormat.NiTriShape()
+    shape.name = name.encode('latin1')
+    shape.flags = _NIF_FLAGS
+    shape.data = _shape_data(points, norms, uvs, tris)
+    props = _properties(rel, alpha)
+    shape.num_properties = len(props)
+    shape.properties.update_size()
+    for i, prop in enumerate(props):
+        shape.properties[i] = prop
+    return shape
+
+
+def _shape_data(points, norms, uvs, tris):
+    """NiTriShapeData from per-corner points, normals, UVs and triangles."""
+    data = NifFormat.NiTriShapeData()
+    data.num_vertices = len(points)
+    data.has_vertices = data.has_normals = True
+    data.vertices.update_size()
+    data.normals.update_size()
+    for i, (p, n) in enumerate(zip(points, norms)):
+        data.vertices[i].x, data.vertices[i].y, data.vertices[i].z = p
+        data.normals[i].x, data.normals[i].y, data.normals[i].z = n
+    data.num_uv_sets = 1
+    data.uv_sets.update_size()
+    for i, (u, v) in enumerate(uvs):
+        data.uv_sets[0][i].u, data.uv_sets[0][i].v = u, v
+    data.num_triangles = len(tris)
+    data.num_triangle_points = len(tris) * 3
+    data.has_triangles = True
+    data.triangles.update_size()
+    for i, (a, b, c) in enumerate(tris):
+        data.triangles[i].v_1, data.triangles[i].v_2, data.triangles[i].v_3 = a, b, c
+    data.update_center_radius()
+    return data
+
+
+def _properties(rel: str, alpha: bool) -> list:
+    """Texturing, material, two-sided stencil and (for cutouts) alpha-test properties."""
+    source = NifFormat.NiSourceTexture()
+    source.use_external = 1
+    source.file_name = ('textures\\' + rel).encode('latin1')
+    source.pixel_layout, source.use_mipmaps, source.alpha_format = PIXEL_LAYOUT, USE_MIPMAPS, ALPHA_DEFAULT
+    texturing = NifFormat.NiTexturingProperty()
+    texturing.apply_mode = APPLY_MODULATE
+    texturing.has_base_texture = True
+    texturing.base_texture.source = source
+    texturing.base_texture.clamp_mode = WRAP_S_WRAP_T
+    texturing.base_texture.filter_mode = FILTER_TRILERP
+    material = NifFormat.NiMaterialProperty()
+    material.alpha = 1.0
+    for color in (material.ambient_color, material.diffuse_color):
+        color.r = color.g = color.b = 1.0
+    material.glossiness = 10.0
+    stencil = NifFormat.NiStencilProperty()
+    stencil.draw_mode = DRAW_BOTH
+    props = [texturing, material, stencil]
+    if alpha:
+        alpha_prop = NifFormat.NiAlphaProperty()
+        alpha_prop.flags = ALPHA_TEST_FLAGS
+        alpha_prop.threshold = ALPHA_THRESHOLD
+        props.append(alpha_prop)
+    return props
+
+
+def model_nif(model, name: str, palette: str, textures: TextureWriter) -> bytes:
+    """A Redguard model's first frame as 4.0.0.2 NIF bytes, its textures written alongside."""
+    verts = [to_skyrim_dir(v) for v in model.vertices]
+    normals = _smoothed_normals(model, verts)
+    root = NifFormat.NiNode()
+    root.name = name.encode('latin1')
+    root.flags = _NIF_FLAGS
+    for index, (tex, faces) in enumerate(_group_faces(model, palette, textures).items()):
+        root.add_child(_shape(f'{name}:{index}', model, verts, normals, tex, faces))
+    data = NifFormat.Data(version=MORROWIND_VERSION)
+    data.roots = [root]
+    buffer = io.BytesIO()
+    data.write(buffer)
+    return buffer.getvalue()

@@ -43,6 +43,7 @@ from tes4_export.morroblivion_companion import export_companion
 from tes4_export.morrowind_patch import (
     PATCH_NAME, register_source as register_patch_source, stage_pair_scripts)
 from tes4_export.morrowind_patch_build import run_patch_export
+from tes4_export.export_redguard import REDGUARD_NAME, run_redguard_export
 from core.plugin_masters import (binary_master_chain, get_masters_from_binary,
                                  is_master_export, topological_order)
 import core.run_log as run_log
@@ -410,6 +411,8 @@ def _export_records(file_name: str, tes4_data: str, export_dir: str,
 
     if file_name == PATCH_NAME:
         return run_patch_export(export_dir)
+    if file_name == REDGUARD_NAME:
+        return run_redguard_export(export_dir, config)
     out_dir = str(record_dir(export_dir, file_name))
 
     # Find the source file -- the Oblivion Data directory, or an imported mod's
@@ -467,7 +470,7 @@ def phase_export(file_name: str, tes4_data: str, export_dir: str, config: dict) 
     if not _export_records(file_name, tes4_data, export_dir, config):
         return False
     cell_spans.write(str(record_dir(export_dir, file_name)))
-    if file_name == PATCH_NAME:
+    if file_name in (PATCH_NAME, REDGUARD_NAME):
         return True
     source = resolve_plugin_path(file_name, tes4_data, export_dir)
     data_dir = None if source_registry.get(export_dir, file_name) else _plugin_data_dir(file_name, tes4_data, export_dir)

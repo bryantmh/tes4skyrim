@@ -24,7 +24,6 @@ those stages in order, and each also runs alone.
 
 See: docs/commentary/tes4_export_morrowind.md#morroblivion-gap-patch
 """
-import hashlib
 import os
 import re
 import shutil
@@ -36,6 +35,7 @@ from asset_convert.nif.morroblivion_textures import PATCH_NAME
 from output_layout import plugin_out_root, record_dir
 from tes5_import.base.text_reader import parse_export_file
 
+from .derived_formids import hashed_formid
 from .morroblivion import archive_path
 from .morroblivion_axis import SUBSTITUTION_BLACKLIST
 from .morrowind_ids import IdIndex, load_index
@@ -61,28 +61,13 @@ PATCH_ARCHIVES = ('Morrowind.bsa', 'Tribunal.bsa', 'Bloodmoon.bsa')
 PAIR_SCRIPTS_DIR = 'pair_scripts'
 
 
-#: Derived ids live above Morroblivion's blocks, matching the export's own span.
-_DERIVED_BASE = 0x00200000
-
-
-_DERIVED_SPAN = 0x00D00000
-
-
 def patch_formid(key, own_index: int = 0, site: str = PATCH_SITE) -> str:
-    """The FormID of one gap fill, hashed from its (type, id) authored key within `site`.
+    """A gap fill's FormID, hashed from its (type, id) key in `site`; `own_index` = its master count.
 
-    Keyed on authored data alone, so an id survives a rebuild and a plugin
-    exported against an earlier patch still resolves. The type is part of the
-    key because Morrowind's ids are unique only within one. `own_index` is the
-    patch's load-order byte: how many masters it declares (`patch_masters`).
     See: docs/commentary/tes4_export_morrowind.md#per-type-id-namespaces
     """
     signature, record_id = key
-    payload = ('%s\x00%s\x00%s' % (site, signature,
-                                   record_id.lower())).encode('utf-8')
-    offset = int.from_bytes(hashlib.md5(payload).digest()[:4], 'little')
-    return '%08X' % ((own_index << 24)
-                     | (_DERIVED_BASE + offset % _DERIVED_SPAN))
+    return hashed_formid('%s\x00%s\x00%s' % (site, signature, record_id.lower()), own_index)
 
 
 def patch_masters(export_dir: str, morroblivion) -> list:

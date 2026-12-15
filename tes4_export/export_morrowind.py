@@ -12,7 +12,6 @@ object whose master is not converted is dropped and counted, never minted.
 See: docs/commentary/tes4_export_morrowind.md#masters
 """
 
-import hashlib
 import os
 import struct
 import time
@@ -31,6 +30,7 @@ from .morroblivion_origin import OriginShifts
 from .morrowind_armor import add_body_models, master_records
 from .morrowind_cell import (FLAG_HAS_WATER, FLAG_INTERIOR,
                              FLAG_QUASI_EXTERIOR, parse_cell)
+from .derived_formids import derive_unique
 from .morrowind_ids import (IdIndex, encode_editor_id, exterior_key,
                             interior_key, land_key, load_master_doors,
                             persistent_key, load_index, marker_formid)
@@ -84,13 +84,6 @@ SOURCE_HYBRID = 'hybrid'
 
 #: The vanilla ESMs Morroblivion replaces wholesale.
 VANILLA_MASTERS = ('morrowind.esm', 'tribunal.esm', 'bloodmoon.esm')
-
-#: Derived ids live above Morroblivion's blocks so the two never collide.
-_DERIVED_BASE = 0x00200000
-_DERIVED_SPAN = 0x00D00000
-
-#: Rehash attempts before a derived id is declared impossible.
-_MAX_REHASH = 64
 
 #: SkyrimClimate (0x812), the climate vanilla Tamriel itself uses.
 _SKYRIM_CLIMATE = '00000812'
@@ -399,28 +392,8 @@ class MorrowindContext:
         return ''
 
     def derive(self, record_id: str) -> str:
-        """A stable FormID minted from the authored string ID.
-
-        Hashed, never counted, so allocation order is irrelevant and adding
-        records never moves existing ids. A clash is resolved by rehashing
-        with a salt rather than by probing, so an id depends only on its own
-        key and the keys that hash before it.
-        """
-        key = record_id.lower()
-        found = self.derived.get(key)
-        if found is not None:
-            return found
-        for salt in range(_MAX_REHASH):
-            probe = key if salt == 0 else '%s\x00%d' % (key, salt)
-            digest = hashlib.md5(probe.encode('utf-8')).digest()
-            offset = int.from_bytes(digest[:4], 'little') % _DERIVED_SPAN
-            candidate = '%08X' % ((self.own_index << 24)
-                                  | (_DERIVED_BASE + offset))
-            if candidate not in self.taken:
-                self.taken.add(candidate)
-                self.derived[key] = candidate
-                return candidate
-        raise RuntimeError('no free derived FormID for %r' % record_id)
+        """A stable FormID minted from the authored string ID (see `derive_unique`)."""
+        return derive_unique(record_id, self.own_index, self.taken, self.derived)
 
 
 def _refused_ids(export_root: str, masters) -> frozenset:

@@ -1,14 +1,17 @@
 """
-Morrowind NPC faces: vanilla hair and beards for the authored parts, sliders measured from the head.
+Morrowind and Redguard NPC faces: vanilla hair and beards, sliders as spreads from the race's vanilla mean.
 
 Morrowind gives every NPC a head mesh and a hair mesh, reused across many
 NPCs. Each head becomes a preset: its shape measured against the other heads
 of its race and sex, moved onto Skyrim's sliders by the same number of vanilla
 spreads, and its texture's color as the skin tone. Each NPC then varies its
 head's preset slightly, seeded by its EditorID. Hair and beards come from a
-hand-reviewed table of the closest vanilla head parts.
+hand-reviewed table of the closest vanilla head parts. A Redguard NPC names
+its face outright (`Face*` keys): its vanilla hair and beard, skin and hair
+color, and slider spreads, picked per person from contact sheets.
 
 See: docs/commentary/tes5_import_actors.md#morrowind-faces
+See: docs/commentary/tes4_export_redguard.md#people
 """
 
 import json
@@ -57,6 +60,12 @@ _POOL_MIN = 200
 #: ACBS.Flags bit 0: female.
 _FEMALE = 0x1
 
+#: Export keys of a face named outright: vanilla hair and beard HDPT, skin and hair color ("r,g,b").
+FACE_HAIR, FACE_BEARD, FACE_SKIN, FACE_HAIR_COLOR = 'FaceHair', 'FaceBeard', 'FaceSkin', 'FaceHairColor'
+
+#: Prefix of a named face's slider keys: `FaceMorph.<feature>` = spreads from the race's vanilla mean.
+FACE_MORPH = 'FaceMorph.'
+
 #: part id (lower case) -> (head features or None, texture color or None), filled by load().
 PARTS = {}
 
@@ -72,8 +81,24 @@ def _data() -> dict:
 
 
 def is_morrowind_face(rec: dict) -> bool:
-    """Whether the record names a Morrowind head or hair part."""
-    return bool(get_str(rec, 'MorrowindHead') or get_str(rec, 'MorrowindHair'))
+    """Whether the record names a Morrowind head or hair part, or a face outright."""
+    return bool(get_str(rec, 'MorrowindHead') or get_str(rec, 'MorrowindHair') or is_named_face(rec))
+
+
+def is_named_face(rec: dict) -> bool:
+    """Whether the record names its face outright (`Face*` keys)."""
+    return FACE_HAIR in rec
+
+
+def _rgb(rec: dict, key: str):
+    """The (r, g, b) of a "r,g,b" key, or None."""
+    parts = get_str(rec, key).split(',')
+    return tuple(int(p) for p in parts) if len(parts) == 3 else None
+
+
+def named_spreads(rec: dict):
+    """The FEATURES spreads a named face gives (0 where it names none)."""
+    return np.array([float(rec.get(FACE_MORPH + name, 0.0)) for name in FEATURES])
 
 
 def _group_key(rec: dict):
@@ -144,15 +169,20 @@ def face_morphs(rec: dict, skyrim_race: int, female: bool):
         return None
     mean, sd = np.array(stats['mean']), np.array(stats['sd'])
     morphs = mean.copy()
-    feats = PARTS.get(get_str(rec, 'MorrowindHead').lower(), (None, None))[0]
-    group = GROUPS.get(_group_key(rec)) or GROUPS.get(None)
-    if feats is not None and group is not None:
-        z = np.clip((feats - group[0]) / group[1], -_Z_CLAMP, _Z_CLAMP)
-        for name, value in zip(FEATURES, z):
+    z = named_spreads(rec) if is_named_face(rec) else _measured_spreads(rec)
+    if z is not None:
+        for name, value in zip(FEATURES, np.clip(z, -_Z_CLAMP, _Z_CLAMP)):
             for slider, sign in _SLIDERS[name]:
                 morphs[slider] += sign * value * sd[slider]
     morphs += _rng(rec).normal(0.0, _JITTER, _N_SLIDERS) * sd
     return [float(v) for v in np.clip(morphs, -1.0, 1.0)] + [0.0]
+
+
+def _measured_spreads(rec: dict):
+    """The FEATURES spreads of a Morrowind NPC's head from its race and sex's heads, or None."""
+    feats = PARTS.get(get_str(rec, 'MorrowindHead').lower(), (None, None))[0]
+    group = GROUPS.get(_group_key(rec)) or GROUPS.get(None)
+    return None if feats is None or group is None else (feats - group[0]) / group[1]
 
 
 def weight(rec: dict, skyrim_race: int, female: bool):
@@ -165,13 +195,13 @@ def weight(rec: dict, skyrim_race: int, female: bool):
 
 
 def skin_color(rec: dict):
-    """The (r, g, b) of the NPC's head texture, or None."""
-    return PARTS.get(get_str(rec, 'MorrowindHead').lower(), (None, None))[1]
+    """The (r, g, b) of the NPC's named skin or head texture, or None."""
+    return _rgb(rec, FACE_SKIN) or PARTS.get(get_str(rec, 'MorrowindHead').lower(), (None, None))[1]
 
 
 def hair_color(rec: dict):
-    """The (r, g, b) of the NPC's hair texture, or None."""
-    return PARTS.get(get_str(rec, 'MorrowindHair').lower(), (None, None))[1]
+    """The (r, g, b) of the NPC's named hair color or hair texture, or None."""
+    return _rgb(rec, FACE_HAIR_COLOR) or PARTS.get(get_str(rec, 'MorrowindHair').lower(), (None, None))[1]
 
 
 def _allowed(fid_hex: str, skyrim_race: int) -> bool:
@@ -179,26 +209,32 @@ def _allowed(fid_hex: str, skyrim_race: int) -> bool:
     return f'{skyrim_race:08X}' in _data()['head_part_races'].get(fid_hex, ())
 
 
-def _hair_fid(hair: str, skyrim_race: int, female: bool) -> int:
-    """The vanilla hair for a Morrowind hair part: its table entry, else one from the race's pool."""
-    data = _data()
-    pick = data['hair'].get(hair)
+def _hair_fid(pick, seed: str, skyrim_race: int, female: bool) -> int:
+    """A vanilla hair pick ('' for bald) if the race may wear it, else one from the race's pool by `seed`."""
     if pick == '':
         return 0
     if pick and _allowed(pick, skyrim_race):
         return int(pick, 16)
-    pool = data['hair_pools'].get(f"{skyrim_race:08X}|{'F' if female else 'M'}")
-    return int(pool[zlib.crc32(hair.encode()) % len(pool)], 16) if pool else 0
+    pool = _data()['hair_pools'].get(f"{skyrim_race:08X}|{'F' if female else 'M'}")
+    return int(pool[zlib.crc32(seed.encode()) % len(pool)], 16) if pool else 0
+
+
+def _hair_and_beard(rec: dict) -> tuple:
+    """(hair pick or None, pool seed, beard pick or None): named outright, else from the Morrowind tables."""
+    if is_named_face(rec):
+        return get_str(rec, FACE_HAIR), get_str(rec, 'EditorID').lower(), get_str(rec, FACE_BEARD)
+    hair = get_str(rec, 'MorrowindHair').lower()
+    return (_data()['hair'].get(hair) if hair else '', hair,
+            _data()['beard'].get(get_str(rec, 'MorrowindHead').lower()))
 
 
 def head_part_subs(rec: dict, skyrim_race: int, female: bool) -> bytes:
-    """PNAM subrecords for a Morrowind NPC's hair and beard (b'' for neither)."""
+    """PNAM subrecords for a Morrowind or named-face NPC's hair and beard (b'' for neither)."""
     subs = b''
-    hair = get_str(rec, 'MorrowindHair').lower()
-    fid = _hair_fid(hair, skyrim_race, female) if hair else 0
+    pick, seed, beard = _hair_and_beard(rec)
+    fid = _hair_fid(pick, seed, skyrim_race, female)
     if fid:
         subs += pack_formid_subrecord('PNAM', fid)
-    beard = _data()['beard'].get(get_str(rec, 'MorrowindHead').lower())
     if beard and _allowed(beard, skyrim_race):
         subs += pack_formid_subrecord('PNAM', int(beard, 16))
     return subs

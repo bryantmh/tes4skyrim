@@ -437,8 +437,11 @@ def _phase4a_navmesh(st, export_dir: str, phase_done, skip_types) -> None:
     set_teleport_grid(*navm_pool.build_teleport_grid(
         st.by_type, st.ctx.master_export if st.ctx else None))
     st.navm_metas = []
+    navmesh_input = without_marker_doors(st.by_type)
     st.navm_cache, st.base_model_by_fid, st.door_fids, relinked = build_navmeshes(
-        without_marker_doors(st.by_type), st.writer, st.ctx, export_dir, os.path.basename(st.output_path))
+        navmesh_input, st.writer, st.ctx, export_dir, os.path.basename(st.output_path))
+    if 'PGRD' in navmesh_input:
+        st.by_type['PGRD'] = navmesh_input['PGRD']
     print(f"    Navmesh cache: dropped {geom_cache.prune()} builds this run did not use")
     if st.ctx is not None:
         st.ctx.relinked_master_navms = relinked

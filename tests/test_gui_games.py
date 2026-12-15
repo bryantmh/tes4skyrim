@@ -134,7 +134,7 @@ def _rows(monkeypatch, owed: dict, data_folder: list, added: list, tes3: bool = 
     monkeypatch.setattr(games.mods, "plugin_paths", lambda mod: [f"C:/mod/{p}" for p in mod["plugins"]])
     monkeypatch.setattr(games.mods, "plugin_masters", lambda _path: ["Morrowind.esm"])
     mod = {"plugins": added, "label": "A mod", "asset_only": False, "entry": {"capabilities": {"plugin": True}}}
-    game = {"path": "C:/Game/Data", "tes3": tes3, "mod": None}
+    game = {"id": "dir:c:/game/data", "path": "C:/Game/Data", "tes3": tes3, "mod": None}
     return {r["name"] + "|" + r["origin"]: r for r in games.plugin_rows(game, [mod])}
 
 
@@ -150,6 +150,34 @@ def test_a_plugin_an_added_mod_provides_is_listed_once_as_that_mod(monkeypatch):
     """A copy of an added mod's plugin in the Data folder does not make a second row."""
     rows = _rows(monkeypatch, {}, ["Morrowind.esm", "TR_Mainland.esm"], ["TR_Mainland.esm"])
     assert sorted(rows) == ["Morrowind.esm|Data folder", "TR_Mainland.esm|A mod"]
+
+
+def test_redguard_is_its_own_game_with_one_plugin(monkeypatch):
+    """A set redguardSource lists a Redguard card whose one row is Redguard.esm; it is never a Data folder.
+
+    See: docs/commentary/core_gui.md#redguard
+    """
+    monkeypatch.setattr(games.source_registry, "all_sources", lambda *_a, **_k: [])
+    monkeypatch.setattr(games.source_registry, "migrate_known_directories", lambda *_a, **_k: None)
+    monkeypatch.setattr(games.mods, "added_mods", lambda: [])
+    monkeypatch.setattr(games, "_plan_status", lambda _name: ("new", []))
+    assert games.list_games({}) == []
+    found = games.list_games({games.REDGUARD_KEY: "D:/RG/disc.cue"})
+    assert [g["id"] for g in found] == [games.REDGUARD_ID] and games.data_folders(found) == []
+    rows = games.plugin_rows(found[0], [])
+    assert [(r["name"], r["root"], r["status"]) for r in rows] == [("Redguard.esm", True, "new")]
+
+
+def test_add_a_game_finds_a_redguard_install_or_its_disc(tmp_path):
+    """A folder holding WORLD.INI is the install; otherwise a disc image in it is tried; anything else is not Redguard."""
+    install = tmp_path / "Redguard"
+    install.mkdir()
+    (install / "WORLD.INI").write_text("", encoding="latin-1")
+    assert games.redguard_source(str(install)) == str(install).replace("\\", "/")
+    other = tmp_path / "Other"
+    other.mkdir()
+    (other / "junk.bin").write_bytes(bytes(4096))
+    assert games.redguard_source(str(other)) == ""
 
 
 def test_clear_also_removes_an_unowned_stem_folder(tmp_path, monkeypatch):

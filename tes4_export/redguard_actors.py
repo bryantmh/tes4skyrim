@@ -1,0 +1,236 @@
+"""Redguard's people as NPC_ records placed where their scenes stand them.
+
+An actor (MPOB kind 1, no model) is its script; its RAHD record names its body
+model (the first of its RAAN animation models) and RAAT its attributes. Named
+people (redguard_actors.json `people`) become one NPC each, placed once in
+their home scene; guards, thugs and pirates (`kinds`) one NPC per script, so
+faces vary. Faces, outfits and races are stand-ins picked per person; skin and
+hair colors are measured from the head of the Redguard body.
+See: docs/commentary/tes4_export_redguard.md#people
+"""
+
+import struct
+from dataclasses import dataclass
+from statistics import median
+
+from .record_types.common import escape_value
+from .record_types.morrowind_actors import RACE_FORMIDS
+from .redguard_scene import to_skyrim_dir
+from .redguard_script import ACTOR_PREFIX, ACTOR_SIZE
+from .redguard_weapons import export_weapons, load_item_ini, load_table
+from .redguard_world import ref_lines
+
+#: MPOB kind of an actor or scripted prop.
+ACTOR_KIND = 1
+#: RAHD offsets: the actor's first animation model in RAAN, and its name.
+RAAN_OFFSET, NAME_AT = 41, 4
+#: RAAN entry: a 4-byte frame count and a kind byte before the model path.
+RAAN_PATH = 5
+#: Bytes of attributes per actor in RAAT.
+ATTR_BYTES = 256
+#: TES4 ACBS flags: female, essential.
+FEMALE, ESSENTIAL = 0x1, 0x2
+#: Share of the body's height, from the top, that is its head.
+HEAD_SHARE = 0.14
+#: Share of the head, from the top, read as hair.
+HAIR_SHARE = 0.3
+#: Share of the head, from the top, down to which the face is read as skin (below it, beards and chins).
+BROW_TO_NOSE = 0.6
+#: Share of the head's depth, from the front (+Y: Redguard bodies face it), read as the face.
+FRONT_SHARE = 0.35
+#: A table entry's `skin` value for a head that hides its skin (veil, helmet): the race's color is used.
+RACE_SKIN = 'race'
+#: Skill range an attack or defense skill (Redguard 50..127) maps onto: Skyrim's 15..50.
+SKILL_LOW, SKILL_HIGH, RG_SKILL_LOW, RG_SKILL_HIGH = 15, 50, 50, 127
+#: Health per level of a fighter: Redguard's health over this is its Skyrim level.
+HEALTH_PER_LEVEL = 10
+#: Level of a person Redguard gives no health (never fights).
+CIVILIAN_LEVEL = 5
+
+
+@dataclass
+class Actor:
+    """One actor of a scene: its body model and its attribute bytes."""
+    body: str
+    attrs: bytes
+
+
+def attribute_names(soup_def: str) -> list:
+    """SOUP386.DEF's attr_* names in index order (aliases, `a = b`, take no index)."""
+    names, started = [], False
+    for line in soup_def.splitlines():
+        word = line.split(';')[0].strip()
+        started = started or word.startswith('attr_active')
+        if started and not word.startswith('attr_'):
+            break
+        if started and '=' not in word:
+            names.append(word)
+    return names
+
+
+def scene_actors(rgm: bytes, sections: dict) -> dict:
+    """{script (upper): Actor} from a scene's RAHD, RAAN and RAAT."""
+    if 'RAHD' not in sections or 'RAAN' not in sections:
+        return {}
+    rahd, (raan, raan_len) = sections['RAHD'][0], sections['RAAN']
+    raat, raat_len = sections.get('RAAT', (0, 0))
+    out = {}
+    for i in range(struct.unpack_from('<i', rgm, rahd)[0]):
+        r = rahd + ACTOR_PREFIX + i * ACTOR_SIZE
+        name = rgm[r + NAME_AT:r + NAME_AT + 9].split(b'\0')[0].decode('latin1').strip().upper()
+        at = struct.unpack_from('<i', rgm, r + RAAN_OFFSET)[0]
+        path = rgm[raan + at + RAAN_PATH:raan + min(at + 64, raan_len)].split(b'\0')[0].decode('latin1')
+        body = path.replace('\\', '/').rsplit('/', 1)[-1].split('.')[0].upper() if 0 <= at < raan_len else ''
+        attrs = rgm[raat + i * ATTR_BYTES:raat + (i + 1) * ATTR_BYTES] if (i + 1) * ATTR_BYTES <= raat_len else b''
+        out.setdefault(name, Actor(body, attrs))
+    return out
+
+
+class People:
+    """The run's people: attribute indexes, the table, each scene's actors, and what is already made."""
+
+    def __init__(self, run, weapons: dict):
+        """`weapons` is {ITEM.INI index: WEAP FormID}."""
+        self.run, self.weapons = run, weapons
+        self.table = load_table()
+        self.attr = {n: i for i, n in enumerate(attribute_names(
+            run.library.files.read('soup386/soup386.def').decode('latin1')))}
+        self.made, self.placed, self.colors = {}, set(), {}
+
+    def value(self, actor: Actor, name: str) -> int:
+        """An attribute's starting value (0 when the actor has none)."""
+        index = self.attr[name]
+        return actor.attrs[index] if index < len(actor.attrs) else 0
+
+    def entry_for(self, script: str, scene: str):
+        """(table entry, kind or None) for a script placed in `scene`, or None when it is not placed there."""
+        person = self.table['people'].get(script)
+        if person is not None:
+            home_ok = person.get('home', scene) == scene
+            return (person, None) if home_ok and script not in self.placed else None
+        kind = next((k for k in self.table['kinds'] if script.startswith(k['prefix'])), None)
+        return (kind, kind) if kind else None
+
+
+def head_colors(library, scene: str, body: str) -> tuple:
+    """(skin, hair) median (r, g, b) of a body's head: the face's front from hairline to nose, the top and back."""
+    model = library.model(scene, body)
+    if model is None or not model.vertices:
+        return None, None
+    pts = [to_skyrim_dir(v) for v in model.vertices]
+    top = max(p[2] for p in pts)
+    band = (top - min(p[2] for p in pts)) * HEAD_SHARE
+    head = [f for f in model.faces if f.vertices and min(pts[i][2] for i in f.vertices) >= top - band]
+    ys = [pts[i][1] for f in head for i in f.vertices]
+    if not head:
+        return None, None
+    front = max(ys) - (max(ys) - min(ys)) * FRONT_SHARE
+    skin, hair = [], []
+    for face in head:
+        y, z = (sum(pts[i][k] for i in face.vertices) / len(face.vertices) for k in (1, 2))
+        color = _face_color(library, library.scene_palette(scene), face)
+        if color and (z > top - band * HAIR_SHARE or y < front):
+            hair.append(color)
+        elif color and z > top - band * BROW_TO_NOSE:
+            skin.append(color)
+    return _median(skin), _median(hair)
+
+
+def _face_color(library, palette: str, face):
+    """A face's flat color, or its image's mean opaque color through the palette."""
+    if face.solid:
+        return tuple(library.palette(palette)[face.color])
+    found = library.image_rgba(face.bank, face.image, palette)
+    if found is None:
+        return None
+    raw = found[2]
+    pixels = [raw[i:i + 3] for i in range(0, len(raw), 4) if raw[i + 3]]
+    return tuple(sum(p[c] for p in pixels) // len(pixels) for c in range(3)) if pixels else None
+
+
+def _median(colors: list):
+    """Each channel's median of (r, g, b) colors, or None."""
+    return tuple(int(median(c[k] for c in colors)) for k in range(3)) if colors else None
+
+
+def _pick(options: list, script: str) -> str:
+    """One of a kind's options, the same for a script every run."""
+    return options[sum(map(ord, script)) % len(options)] if options else ''
+
+
+def skill_rank(value: int) -> int:
+    """A Redguard attack or defense skill on Skyrim's NPC skill range."""
+    share = (min(max(value, RG_SKILL_LOW), RG_SKILL_HIGH) - RG_SKILL_LOW) / (RG_SKILL_HIGH - RG_SKILL_LOW)
+    return round(SKILL_LOW + share * (SKILL_HIGH - SKILL_LOW))
+
+
+def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Actor) -> list:
+    """An NPC's keys: name, race, sex, stats from its attributes, weapon, outfit and face."""
+    data, kind = entry
+    female = data.get('female', False) or bool(people.value(actor, 'attr_woman'))
+    flags = (FEMALE if female else 0) | (ESSENTIAL if kind is None and data.get('essential', True) else 0)
+    health = people.value(actor, 'attr_health')
+    lines = [f'EditorID=RG{script}', f'FULL={escape_value(data["name"])}',
+             f'RNAM.Race={RACE_FORMIDS[data["race"]]:08X}', f'ACBS.Flags={flags}',
+             f'ACBS.Level={max(1, health // HEALTH_PER_LEVEL) if health else CIVILIAN_LEVEL}',
+             f'DATA.Blade={skill_rank(people.value(actor, "attr_attack_skill"))}',
+             f'DATA.Block={skill_rank(people.value(actor, "attr_defense_skill"))}',
+             'AIDT.Aggression=0', 'AIDT.Confidence=50', 'AIDT.Responsibility=50',
+             f'SkyrimOutfit={data["outfit"]}']
+    if health:
+        lines.append(f'DATA.Health={health}')
+    weapon = people.weapons.get(people.value(actor, 'attr_weapon'))
+    lines += [f'ItemCount={1 if weapon else 0}'] + ([f'Item[0].FormID={weapon}', 'Item[0].Count=1'] if weapon else [])
+    return lines + face_lines(people, script, scene, data, actor)
+
+
+def face_lines(people: People, script: str, scene: str, data: dict, actor: Actor) -> list:
+    """The `Face*` keys: hair and beard picks, measured skin (unless the table says race) and hair color, sliders."""
+    key = (scene, actor.body)
+    if key not in people.colors:
+        people.colors[key] = head_colors(people.run.library, scene, actor.body)
+    skin, hair = people.colors[key]
+    hair_pick = data['hair'] if 'hair' in data else _pick(data.get('hairs', []), script)
+    beard = data.get('beard', _pick(data.get('beards', []), script))
+    lines = [f'FaceHair={hair_pick}', f'FaceBeard={beard}']
+    if skin and data.get('skin') != RACE_SKIN:
+        lines.append(f'FaceSkin={",".join(map(str, skin))}')
+    if hair:
+        lines.append(f'FaceHairColor={",".join(map(str, hair))}')
+    return lines + [f'FaceMorph.{k}={v}' for k, v in data.get('morph', {}).items()]
+
+
+def place_people(run, scene: str, site, people: People) -> None:
+    """Every person and generic actor `scene` stands, as NPC_ records (made once) and ACHR references."""
+    library = run.library
+    actors = scene_actors(library.files.read(f'maps/{scene}.RGM'), library.scene(scene).sections)
+    for index, item in enumerate(library.scene(scene).objects):
+        script = item.script.upper()
+        entry = people.entry_for(script, scene) if item.kind == ACTOR_KIND and not item.model else None
+        if entry is None or script not in actors:
+            continue
+        if script not in people.made:
+            people.made[script] = run.form_id(f'npc_:{script}')
+            run.out['NPC_'].append((people.made[script], npc_lines(people, script, scene, entry, actors[script])))
+        people.placed.add(script)
+        _place_actor(run, site, (scene, index), people.made[script], item, actors[script])
+
+
+def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None:
+    """An ACHR on its feet (Redguard places an actor by its body's origin), turned only about Z."""
+    scene, index = where
+    model = run.library.model(scene, actor.body)
+    drop = min(to_skyrim_dir(v)[2] for v in model.vertices) if model and model.vertices else 0.0
+    x, y, z = item.position
+    lines = ref_lines(base, site, (x, y - drop, z), item.rotation)
+    run.out['ACHR'].append((run.form_id(f'{scene}:mpob-actor:{index}'), [ln for ln in lines if not ln.startswith(('RotX=', 'RotY='))]
+                            + ['RotX=0.0', 'RotY=0.0']))
+
+
+def export_people(run, sites: dict) -> None:
+    """Weapons, then every scene's people in WORLD.INI order (a person lives in the first scene listing them)."""
+    items = load_item_ini(run.library.files.read('item.ini').decode('latin1'))
+    people = People(run, export_weapons(run, items))
+    order = sorted(sites, key=lambda s: min(m.map_id for m in run.library.world_ini.maps.values() if m.scene == s))
+    for scene in order:
+        place_people(run, scene, sites[scene], people)

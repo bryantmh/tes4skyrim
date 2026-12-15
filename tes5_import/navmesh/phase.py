@@ -21,6 +21,10 @@ from .lattice.build import set_activators
 from .split import split_disconnected_interiors
 
 
+#: Plugins with no pathgrid by design: navmesh grows from door seeds. See: docs/commentary/tes4_export_redguard.md#navmesh
+SEED_WITHOUT_PATHGRIDS = frozenset(('Redguard.esm',))
+
+
 def _dump(cache) -> None:
     """Write the generated cache to TESCONV_DUMP_NAVM_CACHE when it names a file (a debug hook)."""
     path = os.environ.get('TESCONV_DUMP_NAVM_CACHE', '').strip()
@@ -94,7 +98,7 @@ def build_navmeshes(by_type, writer, ctx, export_dir, plugin, interiors=None) ->
     cache = pool.precompute_navmeshes(
         by_type, writer, base_model, door_fids, collision_cache=pool.collision_cache_chain(export_dir),
         master_index=master_index, master_export=master_export, activator_fids=acti_fids,
-        master_navms=master_navms, stamp=interiors is None)
+        master_navms=master_navms, stamp=interiors is None, seed_bare=plugin in SEED_WITHOUT_PATHGRIDS)
     _dump(cache)
     relinked = _link(cache, master_index, master_navms if cache else {})
     _split(cache, writer)

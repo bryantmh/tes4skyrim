@@ -23,6 +23,9 @@ from core.gui import eta, mods
 from core.gui.config import EXPORT_DIR, STEPS, scan_plugins
 from output_layout import FINISHED_DIR_NAME, asset_root, paths
 from source_paths import find_game_path, installed_game_dirs
+from tes4_export.export_redguard import CONFIG_KEY as REDGUARD_KEY
+from tes4_export.export_redguard import REDGUARD_NAME
+from tes4_export.redguard_media import open_redguard
 from tes4_export.tes3_reader import is_tes3
 
 #: conversion_config.json key: {added mod id: the game id it was added to}.
@@ -50,6 +53,10 @@ OFFICIAL = (
 BASE_PLUGINS = frozenset(name.lower() for game in OFFICIAL for name in game)
 #: conversion_config.json key: True once the user has chosen which game folders to keep.
 GAMES_ASKED_KEY = "gamesAsked"
+#: The Redguard game's id; its one plugin is made from the install named by `REDGUARD_KEY`.
+REDGUARD_ID = "redguard"
+#: Install disc images "Add a game" tries in a folder that is not itself a Redguard install.
+DISC_IMAGES = (".cue", ".bin", ".cab")
 
 # ---------------------------------------------------------------------------
 #  Games
@@ -79,12 +86,34 @@ def list_games(cfg: dict) -> list:
         if mod["plugins"] and not mod["asset_only"] and not mods.mod_masters(mod):
             out.append({"id": "mod:" + mod["id"], "name": mod["label"], "path": "",
                         "tes3": _any_tes3(mods.plugin_paths(mod)), "mod": mod})
+    if cfg.get(REDGUARD_KEY):
+        out.append({"id": REDGUARD_ID, "name": "Redguard", "path": cfg[REDGUARD_KEY], "tes3": False, "mod": None})
     return out
+
+
+def data_folders(found: list) -> list:
+    """The games in `found` that are a Data folder of plugins (not an added mod, not Redguard)."""
+    return [g for g in found if g["mod"] is None and g["id"] != REDGUARD_ID]
+
+
+def redguard_source(folder: str) -> str:
+    """The Redguard install `folder` is, or the install disc image inside it; "" when neither.
+
+    See: docs/commentary/core_gui.md#redguard
+    """
+    images = sorted(os.path.join(folder, n) for n in os.listdir(folder) if n.lower().endswith(DISC_IMAGES))
+    for candidate in (folder, *images):
+        try:
+            open_redguard(candidate).close()
+            return candidate.replace("\\", "/")
+        except (OSError, EOFError, ValueError, KeyError, IndexError, struct.error):
+            continue
+    return ""
 
 
 def found_game_dirs(cfg: dict) -> list:
     """Every game Data folder worth offering: those already listed, then installs found on this PC."""
-    listed = [g["path"] for g in list_games(cfg) if g["mod"] is None]
+    listed = [g["path"] for g in data_folders(list_games(cfg))]
     seen = {os.path.normcase(os.path.normpath(p)) for p in listed}
     found = [p for p in installed_game_dirs([game[0] for game in OFFICIAL])
              if os.path.normcase(os.path.normpath(p)) not in seen]
@@ -122,7 +151,7 @@ def select_game(game: dict) -> None:
 def mods_by_game(cfg: dict, games: list) -> dict:
     """{game id: [added mods]}: the remembered game, else the one holding the mod's masters, else the first."""
     remembered = cfg.get(MOD_GAMES_KEY) or {}
-    folders = [g for g in games if g["mod"] is None]
+    folders = data_folders(games)
     out = {g["id"]: ([g["mod"]] if g["mod"] else []) for g in games}
     standalone = {g["mod"]["id"] for g in games if g["mod"]}
     for mod in mods.added_mods():
@@ -261,6 +290,8 @@ def plugin_rows(game: dict, game_mods: list) -> list:
     A plugin an added mod provides is that mod's row only, even when a copy also sits in the Data folder.
     Reads each plugin's masters and version state, so call it off the UI thread.
     """
+    if game["id"] == REDGUARD_ID:
+        return [_row(REDGUARD_NAME, "", "Redguard install", None, True, True, False)]
     rows = []
     names = scan_plugins(game["path"]) if game["path"] else []
     folder_roots = roots(names)

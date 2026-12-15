@@ -391,9 +391,9 @@ def _overhang_index(cells, refr_by_cell, radius_by_base) -> dict:
     return out
 
 
-def _spawns_by_cell(by_type: dict, master_export: dict) -> dict:
-    """{cell FormID: sorted actor spawn points} for a Morrowind source (spawn_nodes), else {}."""
-    if not is_tes3_source():
+def _spawns_by_cell(by_type: dict, master_export: dict, seed_bare: bool = False) -> dict:
+    """{cell FormID: sorted actor spawn points} for a Morrowind source or `seed_bare` (spawn_nodes), else {}."""
+    if not is_tes3_source() and not seed_bare:
         return {}
     airborne = {fid for fid, crea in _records_of(by_type, master_export, ('CREA',))
                 if is_airborne(crea)}
@@ -588,26 +588,26 @@ def drop_leveled_placements(by_type: dict, ctx_master_export=None) -> int:
     return dropped
 
 
-def gather_navm_jobs(by_type: dict, door_fids: set = None,
-                     master_export: dict = None, seedable: dict = None, regrow: dict = None) -> list:
+def gather_navm_jobs(by_type: dict, door_fids: set = None, master_export: dict = None,
+                     seedable: dict = None, regrow: dict = None, seed_bare: bool = False) -> list:
     """Enumerate PGRD->NAVM jobs in the order the group builders visit them.
 
-    Interiors first (block/sub-block), then exteriors per worldspace, matching
-    the builders so allocated FormIDs match the serial path.  Geometry inputs
-    merge the masters in; the jobs themselves stay driven by the plugin's OWN
-    pathgrids, so no id moves.  `seedable` collects the land cells with none,
-    `regrow` the land cells' pathgrid jobs.
+    Interiors first (block/sub-block), then exteriors per worldspace, as the
+    builders visit them so FormIDs match.  Geometry merges the masters in; jobs
+    stay driven by the plugin's OWN pathgrids.  `seedable` collects the land
+    cells with none, `regrow` the land cells' pathgrid jobs.  A plugin with no
+    pathgrid builds nothing unless `seed_bare`, which also seeds actor spawns.
 
     See: docs/commentary/tes5_import_navmesh.md#pool-orchestration
     """
     cells = by_type.get('CELL', [])
-    if not by_type.get('PGRD'):
+    if not by_type.get('PGRD') and not seed_bare:
         _gather_exteriors([], by_type, cells, ({}, lambda _square: None, {}, {}, {}), {})
         return []
     refr_by_cell = _by_parent_cell(_merged(by_type, master_export, 'REFR'))
     pgrd_by_cell = _by_parent_cell(by_type.get('PGRD', []))
     indexes = (refr_by_cell, navmesh_land_at(by_type, master_export),
-               pgrd_by_cell, _spawns_by_cell(by_type, master_export),
+               pgrd_by_cell, _spawns_by_cell(by_type, master_export, seed_bare),
                _obstacles_by_cell(by_type, master_export, refr_by_cell))
     pers_doors = _persistent_doors_by_grid(cells, refr_by_cell,
                                            door_fids or set())
@@ -1026,14 +1026,14 @@ def precompute_navmeshes(by_type: dict, writer, base_model_by_fid: dict,
                          door_fids: set, collision_cache: str = '',
                          master_index=None, master_export: dict = None,
                          activator_fids: frozenset = frozenset(),
-                         master_navms: dict = None, stamp: bool = True) -> dict:
+                         master_navms: dict = None, stamp: bool = True, seed_bare: bool = False) -> dict:
     """Run every PGRD->NAVM conversion in parallel; return {key: (bytes, meta)}.
 
     Results are byte-identical to the single-threaded path.  The worker
     context is initialized HERE because `navm_verify.prepare` re-keys entries
     from it.  `collision_cache` is a path or a masters-first chain whose LAST
     entry is this plugin's own.  `master_navms` is master_navm_grid's map.
-    `stamp` False (a partial build) leaves the cache tag unstamped.
+    `stamp` False (a partial build) leaves the cache tag unstamped; `seed_bare` as gather_navm_jobs.
 
     See: docs/commentary/tes5_import_navmesh.md#pool-orchestration
     """
@@ -1042,7 +1042,7 @@ def precompute_navmeshes(by_type: dict, writer, base_model_by_fid: dict,
         return fallout
 
     seedable, regrow = {}, {}
-    jobs = gather_navm_jobs(by_type, door_fids, master_export, seedable, regrow)
+    jobs = gather_navm_jobs(by_type, door_fids, master_export, seedable, regrow, seed_bare)
     playable_seedable(seedable, by_type, master_export)
     if not jobs:
         return {}

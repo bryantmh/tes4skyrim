@@ -56,11 +56,11 @@ def test_hair_from_table_pool_and_bald():
     data = faces._data()
     part, pick = next((k, v) for k, v in data['hair'].items()
                       if v and faces._allowed(v, NORD))
-    assert faces._hair_fid(part, NORD, False) == int(pick, 16)
+    assert faces._hair_fid(data['hair'][part], part, NORD, False) == int(pick, 16)
     pool = data['hair_pools'][f'{NORD:08X}|M']
-    assert f'{faces._hair_fid("no_such_hair", NORD, False):08X}' in pool
+    assert f'{faces._hair_fid(None, "no_such_hair", NORD, False):08X}' in pool
     bald = next(k for k, v in data['hair'].items() if v == '')
-    assert faces._hair_fid(bald, NORD, False) == 0
+    assert faces._hair_fid(data['hair'][bald], bald, NORD, False) == 0
 
 
 def test_beard_skipped_for_a_race_it_does_not_fit():

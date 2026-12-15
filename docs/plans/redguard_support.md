@@ -38,12 +38,22 @@ line, since they hold the hard-won format knowledge. Its **builders** (Mutagen r
 writing, nifly mesh writing, its own navmesh and LOD) are not ported; our stages do
 that work.
 
+**References.** TamrielMerge (`references/TamrielMerge`) comes first: port its code
+and its documented fixes before investigating a symptom. The second reference is
+Redguard Preservation (https://github.com/michidk/redguard-preservation, docs at
+https://michidk.github.io/redguard-preservation): reverse-engineered file formats
+(RGM, WLD, COL, 3D/3DC, SFX, RTX), engine behavior (SOUP script functions, model
+and terrain lighting, sound) and WORLD.INI keys, from the GOG Glide build, plus Rust
+tools. TamrielMerge cites it for its format and engine findings.
+
 ## <a id="source-files"></a>The source files
 
-An installed game is required, as for every other game: Steam app 1812410 or GOG
-"Redguard". TamrielMerge looks for the data folder at `<root>\Redguard` or
-`<root>\Redguard\Redguard`. The Steam release ships the play disc as `REDGUARD.bin`
-plus a cue sheet, which DOSBox mounts.
+The source is an installed game (Steam app 1812410 or GOG "Redguard"; TamrielMerge
+looks for the data folder at `<root>\Redguard` or `<root>\Redguard\Redguard`) **or**
+the original install disc's image. `open_redguard` reads the cabinet inside the image
+in place, with no extraction
+([media](../commentary/tes4_export_redguard.md#media)). The Steam release ships the
+play disc as `REDGUARD.bin` plus a cue sheet, which DOSBox mounts.
 
 What the converter reads, by folder (sizes from the US release, 504 MB installed):
 
@@ -67,9 +77,7 @@ What the converter reads, by folder (sizes from the US release, 504 MB installed
 | play disc: `*.SMK` | story movies (Smacker); CD-audio tracks 2-7 are the music | `RgMovies`, `RgCdImage` |
 
 The original CD release's install disc keeps all of this in an InstallShield 5
-cabinet (`DATA1.CAB`, 307 MB, 1,666 files). A 60-line reader extracted it, so the
-layout above was checked against the real files. We still require the installed game
-and do not ship a cabinet reader.
+cabinet (`DATA1.CAB`, 307 MB, 1,666 files), which the readers open in place.
 
 ## <a id="pipeline-shape"></a>Pipeline shape
 
@@ -365,12 +373,23 @@ Each phase ends with in-game proof on a headless instance (the `test-instances` 
 `proof` skills). Cases are `.tes4test` files under
 `tes_runtime/tes/testdata/quests/redguard_main/`; the format is not game-specific.
 
-1. **Readers and a dump tool.** Port the readers into `tes4_export/redguard_*.py`.
+1. **Readers and a dump tool.** *Done 2026-12-14* for media, models, archives,
+   palettes, banks, land, scenes and WORLD.INI
+   ([commentary](../commentary/tes4_export_redguard.md)); the script, RTX and SFX
+   readers come with their phases. Port the readers into `tes4_export/redguard_*.py`.
    Add `tools/redguard/rg_dump.py` (scene, model, script and RTX dumps; listed in
    `python_tools.md`). Unit tests read the installed game; counts go in the commentary
    doc. No game yet.
 2. **World.** Cells, worldspaces, terrain, statics, lights, models, textures, load
-   doors. Proof: arrive at the Stros M'Kai docks, walk into the Draggin Tale and back,
+   doors. *In progress 2026-12-14:* all 21 interiors (centered on the origin) and all
+   5 worlds load in game with their models, lights and terrain
+   ([records](../commentary/tes4_export_redguard.md#export),
+   [worlds](../commentary/tes4_export_redguard.md#worlds)), with
+   [ground blending](../commentary/tes4_export_redguard.md#ground-blending) and
+   [load doors](../commentary/tes4_export_redguard.md#doors) (2026-12-14),
+   [cell names](../commentary/tes4_export_redguard.md#cell-names) and
+   [navmesh](../commentary/tes4_export_redguard.md#navmesh) (2026-12-15); inland water is
+   still to come. The world keeps Redguard's own scale (no stretch). Proof: arrive at the Stros M'Kai docks, walk into the Draggin Tale and back,
    `tfc` shots of the harbor and an interior beside Redguard screenshots.
 3. **Items and actors.** Needs decision 4. Proof: people stand where Redguard places
    them; items can be picked up and read.

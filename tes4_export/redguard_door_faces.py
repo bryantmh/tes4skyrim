@@ -1,0 +1,157 @@
+"""The faces of a building model that draw a door, found from the door trigger standing in them.
+
+Redguard draws most doors as faces of the building: a door picture between two jamb faces, the trigger object a few
+units off its plane and inside its outline. A door is the vertical face the trigger projects into, nearest its plane,
+with the touching faces in that plane that carry the same picture (both leaves of a double door). Where that finds a
+jamb, a knocker or a wall, DOOR_FACES names the door's face, each checked by eye on a render of the source scene.
+See: docs/commentary/tes4_export_redguard.md#doors
+"""
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from .redguard_scene import skyrim_matrix, to_skyrim_dir, to_skyrim_point, transform
+
+#: (scene, trigger script): (model, face indices) of a door the search misses; angled leaves are listed each.
+DOOR_FACES = {
+    ('BRENNANS', 'EXTBREN'): ('BOATINT', (250,)),
+    ('CATACOMB', 'EXTCATA2'): ('CC#84', (0,)),
+    ('OBSERVE', 'EXTOBSRV'): ('OB_INT01', (9,)),
+    ('NECRTOWR', 'NC_VILED'): ('NCTOWR00', (18,)),
+    ('ISLAND', 'ENTROLL1'): ('TSBLG04', (69,)),
+    ('ISLAND', 'ENTSTOR1'): ('HBBLG04', (118,)),
+    ('ISLAND', 'ENTSMUG1'): ('TSBLG11', (47,)),
+    ('ISLAND', 'ENTGERR1'): ('MKBLG3A', (168,)),
+    ('ISLAND', 'ENTCATA1'): ('CCGRATE', (40,)),
+    ('EXTPALAC', 'ENTPAL7'): ('PEKINGBT', (43,)),
+    ('ISLAND', 'ENTOBSRV'): ('OB_EXT01', (5, 6)),
+}
+#: Models whose origin lies farther than this from the trigger are not searched.
+SEARCH = 4000
+#: The trigger stands at most this far off the door's plane, and projects at most this far outside its outline.
+PLANE_REACH = 64
+OUTLINE_MARGIN = 16
+#: A face is vertical when its normal's up part is under this.
+VERTICAL = 0.3
+#: Faces within this of one plane and sharing a corner within this are one door.
+SAME_PLANE = 2.0
+#: Candidates within this of the nearest plane are compared by size.
+PLANE_TIE = 16
+
+
+@dataclass
+class Face:
+    """One placed model face in Skyrim space (scene coordinates): corners, picture, model name and face index."""
+    corners: list
+    picture: str
+    model: str
+    index: int
+
+    @property
+    def normal(self) -> np.ndarray:
+        """The face's unit normal (zero for a degenerate face)."""
+        n = np.cross(self.corners[1] - self.corners[0], self.corners[2] - self.corners[0])
+        length = np.linalg.norm(n)
+        return n / length if length else n
+
+
+@dataclass
+class DoorShape:
+    """A door's rectangle: center, unit axes (across, through, up) and half width and height, scene coordinates."""
+    center: tuple
+    axes: tuple
+    half: tuple
+    picture: str
+
+
+def scene_faces(library, scene: str, point) -> list:
+    """Every face of the models placed within SEARCH of `point`."""
+    out = []
+    for item in library.scene(scene).statics + library.scene(scene).objects:
+        name, origin = item.model.split('.')[0], np.array(to_skyrim_point(item.position))
+        model = name and math.dist(origin[:2], point[:2]) <= SEARCH and library.model(scene, name)
+        if not model:
+            continue
+        m = skyrim_matrix(item.rotation)
+        pts = [np.array(transform(to_skyrim_dir(v), m)) + origin for v in model.vertices]
+        out.extend(Face([pts[i] for i in face.vertices], 'solid' if face.solid else f'{face.bank}/{face.image}',
+                        name.upper(), index)
+                   for index, face in enumerate(model.faces) if len(face.vertices) >= 3)
+    return out
+
+
+def plane_axes(normal) -> tuple:
+    """Across and up axes of a plane: across level, up within the plane (any slope; a floor's up is north)."""
+    if abs(normal[2]) > 0.99:
+        return np.array([1.0, 0.0, 0.0]), np.cross(normal, [1.0, 0.0, 0.0])
+    across = np.cross([0.0, 0.0, 1.0], normal)
+    across /= np.linalg.norm(across)
+    return across, np.cross(normal, across)
+
+
+def _extent(points, normal) -> tuple:
+    """(min across, max across, min up, max up) of points in a plane's axes."""
+    across, up = plane_axes(normal)
+    us, vs = [p @ across for p in points], [p @ up for p in points]
+    return min(us), max(us), min(vs), max(vs)
+
+
+def _searched(point, faces: list):
+    """The face a trigger at `point` stands in: vertical, it projects inside, nearest the plane, then smallest."""
+    candidates = []
+    for face in faces:
+        normal = face.normal
+        distance = abs((point - face.corners[0]) @ normal)
+        if abs(normal[2]) >= VERTICAL or distance > PLANE_REACH:
+            continue
+        u0, u1, v0, v1 = _extent(face.corners, normal)
+        across, up = plane_axes(normal)
+        u, v = point @ across, point @ up
+        if u0 - OUTLINE_MARGIN <= u <= u1 + OUTLINE_MARGIN and v0 - OUTLINE_MARGIN <= v <= v1 + OUTLINE_MARGIN:
+            candidates.append((distance, (u1 - u0) * (v1 - v0), face))
+    if not candidates:
+        return None
+    nearest = min(c[0] for c in candidates)
+    return min((c for c in candidates if c[0] <= nearest + PLANE_TIE), key=lambda c: c[1])[2]
+
+
+def find_door(library, scene: str, actor: str, position: tuple):
+    """The DoorShape of the door a trigger stands in (DOOR_FACES first), or None when it stands in none."""
+    point = np.array(to_skyrim_point(position), float)
+    faces = scene_faces(library, scene, point)
+    named = DOOR_FACES.get((scene.upper(), actor.upper()))
+    if named:
+        leaves = [f for f in faces if f.model == named[0] and f.index in named[1]]
+        return _shape([c for f in leaves for c in _grow(f, faces)], leaves)
+    face = _searched(point, faces)
+    return None if face is None else _shape(_grow(face, faces), [face])
+
+
+def _grow(face: Face, faces: list) -> list:
+    """The corners of a face and of every face touching it in its plane with the same picture."""
+    normal, door, used, grown = face.normal, list(face.corners), {id(face)}, True
+    while grown:
+        grown = False
+        for other in faces:
+            if id(other) in used or other.picture != face.picture or abs(abs(other.normal @ normal) - 1) > 1e-3:
+                continue
+            if abs((other.corners[0] - face.corners[0]) @ normal) <= SAME_PLANE and \
+                    min(np.linalg.norm(a - b) for a in other.corners for b in door) <= SAME_PLANE:
+                door.extend(other.corners)
+                used.add(id(other))
+                grown = True
+    return door
+
+
+def _shape(points: list, leaves: list) -> DoorShape:
+    """The rectangle a door's corners span in its leaves' mean plane."""
+    normal = sum(f.normal * np.sign(f.normal @ leaves[0].normal or 1) for f in leaves)
+    normal = normal / np.linalg.norm(normal)
+    across, up = plane_axes(normal)
+    u0, u1, v0, v1 = _extent(points, normal)
+    depth = float(np.mean([p @ normal for p in points]))
+    center = across * (u0 + u1) / 2 + up * (v0 + v1) / 2 + normal * depth
+    return DoorShape(tuple(center), (tuple(across), tuple(normal), tuple(up)), ((u1 - u0) / 2, (v1 - v0) / 2),
+                     leaves[0].picture)

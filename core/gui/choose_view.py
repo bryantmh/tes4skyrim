@@ -10,7 +10,7 @@ import os
 
 from asset_convert.sources.source_registry import label_for_directory
 from core.gui import eta, games, mods, morrowind, runner
-from core.gui.config import STEPS, scan_mesh_subdirs
+from core.gui.config import STEPS, scan_mesh_subdirs, scan_plugins
 from core.gui.window import Pick, model, paint_rail, pick_row
 
 #: Plugin statuses as the list shows them: (label, tone).
@@ -122,7 +122,7 @@ class ChooseView:
     def select(self, game: dict) -> None:
         """Show one game."""
         self.game = game
-        if game["mod"] is None:
+        if games.data_folders([game]):
             games.select_game(game)
             self.ctx.session.save("tes4DataPath", game["path"])
         self.ctx.session.save(LAST_GAME_KEY, game["id"])
@@ -148,7 +148,7 @@ class ChooseView:
             done = sum(1 for r in rows if r["status"] != "new")
             status, tone = (("Not converted", "idle") if not done else
                             (f"{out} out of date", "warn") if out else ("Up to date", "good"))
-            sub = f"{len(rows)} plugins" + (" · added mod" if g["mod"] else "")
+            sub = f"{len(rows)} plugin{'s' if len(rows) != 1 else ''}" + (" · added mod" if g["mod"] else "")
             if g["tes3"] and morrowind.saved_mode(self.ctx.session.cfg):
                 sub += " · " + morrowind.mode_name(morrowind.saved_mode(self.ctx.session.cfg))
             cards.append({"key": g["id"], "name": g["name"], "sub": sub, "status": status, "tone": tone})
@@ -172,16 +172,27 @@ class ChooseView:
         paint_rail(self.ctx)
 
     def _add_game(self) -> None:
-        """Register another game's Data folder."""
-        folder = self.ctx.pick_folder("A game's Data folder")
-        if folder:
+        """Register another game's Data folder, or remember a Redguard install (folder or install disc)."""
+        folder = self.ctx.pick_folder("A game's Data folder, or Redguard's install folder")
+        if not folder:
+            return
+        redguard = "" if scan_plugins(folder) else games.redguard_source(folder)
+        if redguard:
+            self.ctx.session.save(games.REDGUARD_KEY, redguard)
+        else:
             games.add_game(folder)
-            self.reload()
+        self.reload(keep=games.REDGUARD_ID if redguard else None)
 
     def _remove_game(self) -> None:
         """Ask, then stop listing the selected game: a Data folder is only unlisted, an added mod is removed."""
         game = self.game
         if game is None:
+            return
+        if game["id"] == games.REDGUARD_ID:
+            text = (f"Redguard ({game['path']}) leaves the list. Nothing on disk is deleted, and its converted "
+                    "output stays. Add a game with its install folder brings it back.")
+            self.ctx.confirm("Remove Redguard", text, "Remove", "Keep",
+                             lambda: (self.ctx.session.save(games.REDGUARD_KEY, ""), self.reload()))
             return
         if game["mod"] is None:
             text = (f"{game['name']} ({game['path']}) leaves the list. Nothing on disk is deleted, and its "
@@ -492,7 +503,7 @@ class ChooseView:
         self.ctx.ui.busy = False
         self.ctx.ui.status_step = "Ready"
         self.import_pick = mods.ImportPick(manifest, by_plugin)
-        folders = [g for g in self.games if g["mod"] is None]
+        folders = games.data_folders(self.games)
         target = mods.game_for(self.import_pick.masters(), folders)
         game = next((g for g in folders if g["id"] == target), self.game)
         self.import_pick.game = game

@@ -342,6 +342,10 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
 
 - The console has no third-person command, and `cgf` is not a console command here ("unknown console
   command"). MWScript `PCForce3rdPerson` compiles but the runtime does nothing with it.
+- <a id="face-fix"></a>**Dark NPC faces are the missing Face Discoloration Fix, never a record bug.**
+  Converted NPCs ship no FaceGen, and without `FaceGenFixes.dll` the engine draws their faces dark.
+  `build` links it into every instance from the user's mod staging (`FACE_FIX` in `test_instance.py`)
+  and warns when it is missing; a dark face on an instance built before 2026-12-15 means rebuild.
 - `bridge.call(id=55565, args_=[0, 0, 0])` calls `Game.ForceThirdPerson` by its Address Library id
   (result 1); the camera switches.
 - Then `tfc` frees the camera where it stands, and `player.setpos x ...` / `player.setangle z ...` put the

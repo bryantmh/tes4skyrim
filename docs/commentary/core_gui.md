@@ -299,6 +299,15 @@ configured `tes4DataPath` when it is not registered, then standalone added mods,
 configured folder used to come first, and picking a game saves its folder there, so the cards
 reordered on every start.
 
+<a id="redguard"></a>**Redguard** has no plugin file: its one plugin, `Redguard.esm`, is made from the install
+that `redguardSource` names (the installed folder or the install disc;
+[export](tes4_export_redguard.md#export)). `list_games` adds a `redguard` card, with that single row,
+whenever the key is set. Add a game takes a folder holding no plugins as Redguard when
+`games.redguard_source` opens it, or a disc image (`.cue`, `.bin`, `.cab`) inside it, and saves that to
+`redguardSource`; Remove from list clears the key. The card is never a Data folder (`games.data_folders`
+leaves it out), so picking it changes neither `tes4DataPath` nor the selected source directory, and added
+mods never attach to it.
+
 "Remove from list" beside the selected game unlists a Data folder (`source_registry.remove_directory`
 records it under `removed_directories`, so neither `migrate_known_directories` nor the `tes4DataPath`
 fallback lists it again; Add a game brings it back) and removes a standalone added mod the way Manage

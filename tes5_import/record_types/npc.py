@@ -60,6 +60,9 @@ _T4N_PC_LEVEL_OFFSET = 0x80
 #: ACBS bit 4, Auto calc stats: the only NPCs the engine gives a per-level health bonus.
 _AUTO_CALC_STATS = 0x10
 
+#: Export key naming a Skyrim.esm OTFT the NPC wears outright (Redguard's stand-in clothes).
+SKYRIM_OUTFIT = 'SkyrimOutfit'
+
 
 # ---------------------------------------------------------------------------
 #   Stats
@@ -381,7 +384,9 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
 
     subs += _appearance_subs(rec, race_edid, gender, writer, skyrim_race)
 
-    if writer is not None and outfit_fids:
+    if get_str(rec, SKYRIM_OUTFIT):
+        subs += pack_formid_subrecord('DOFT', int(get_str(rec, SKYRIM_OUTFIT), 16))
+    elif writer is not None and outfit_fids:
         subs += pack_formid_subrecord(
             'DOFT', build_outfit(writer, (edid or 'NPC') + '_Outfit',
                                   outfit_fids, get_formid(rec, 'FormID')))

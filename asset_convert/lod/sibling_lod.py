@@ -47,8 +47,11 @@ from tes5_import.base.tes5_reader import FLAG_PERSISTENT, records, walk
 #: A CELL dump's parent worldspace line, read as bytes in one pass.
 _PARENT_WRLD = re.compile(rb"\nParentWRLD=[ \t]*([0-9A-Fa-f]+)")
 
-#: Converted Morrowind-format exteriors that always get distant LOD, lowercased.
-ALWAYS_LOD = frozenset({'wrldmorrowind', 'wrldarktwend'})
+#: Converted Morrowind-format and Redguard exteriors that always get distant LOD, lowercased.
+ALWAYS_LOD = frozenset({'wrldmorrowind', 'wrldarktwend', 'rgisland'})
+
+#: Export `Source=` values whose plugins ship no Oblivion-format LOD.
+ALWAYS_LOD_SOURCES = frozenset({'TES3', 'Redguard'})
 
 
 # Shared-folder resolution -- see output_layout. An imported mod's plugins keep
@@ -419,12 +422,12 @@ def worldspaces_by_plugin_diagnosed(names: list[str], export_root: Path,
 
 
 def _add_always_lod(names, export_root: Path, out_root, out: dict, reasons: dict) -> None:
-    """Give each Morrowind-format plugin the `ALWAYS_LOD` worldspaces its converted ESM defines.
+    """Give each Morrowind-format or Redguard plugin the `ALWAYS_LOD` worldspaces its converted ESM defines.
 
     See: docs/commentary/asset_convert_terrain.md#morrowind-format-worldspaces
     """
     for name in names if out_root else ():
-        if export_source(str(record_dir(export_root, name))) != 'TES3':
+        if export_source(str(record_dir(export_root, name))) not in ALWAYS_LOD_SOURCES:
             continue
         esm = _out_root(out_root, name, export_root) / name
         defined = _defined_edids(esm) if esm.is_file() else ()

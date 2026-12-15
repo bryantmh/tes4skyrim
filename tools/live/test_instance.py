@@ -84,6 +84,8 @@ STARTUP_POPUPS = (('MessageBoxMenu', 'MessageBoxMenu'), ('loginMenu@LoginMenu', 
 LOADING_MENU = 'LoadingMenu'
 #: SSE Engine Fixes and its preloader, fetched once for every instance (`tools.live.engine_fixes fetch`).
 ENGINE_FIXES = os.path.join(FIRST_INSTANCE, '_enginefixes')
+#: Face Discoloration Fix in the user's mod staging, linked into every build: without it NPC faces render dark.
+FACE_FIX = r'C:\Other Games\Mod Staging\skyrimse\Face Discoloration Fix SE-42441-1-0-3-1664040600\SKSE\Plugins\FaceGenFixes.dll'
 
 #: The log LegacyRuntime writes under the profile's SKSE folder; both case tools read it.
 RUNTIME_LOG = RUNTIME_NAME + '.log'
@@ -457,6 +459,17 @@ def link_extra_skse(data: str, dlls) -> None:
         f.write('\n'.join(os.path.basename(dll) for dll in dlls))
 
 
+def face_fix() -> list:
+    """[FACE_FIX] when staged; a loud warning when not, since every NPC face then renders dark.
+
+    See: docs/commentary/headless_testing.md#face-fix
+    """
+    if os.path.exists(FACE_FIX):
+        return [FACE_FIX]
+    print('WARNING: Face Discoloration Fix not found at %s: NPC faces will render dark' % FACE_FIX)
+    return []
+
+
 def plugins_of(mods) -> list:
     """The plugin files at the root of each converted output folder in `mods`."""
     roots = [m if os.path.isabs(m) else os.path.join(REPO, 'output', m) for m in mods]
@@ -546,7 +559,7 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
         link(os.path.join(root, 'Data', BUILD.address_library), os.path.join(data, BUILD.address_library))
     copy_runtime_file(BRIDGE_DLL, os.path.join(data, 'SKSE', 'Plugins', 'TESGameBridge.dll'))
     esl_dlls, esl_scripts = exe_builds.esl_support(FIRST_INSTANCE, BUILD, esl_archives)
-    link_extra_skse(data, list(skse_plugins) + esl_dlls)
+    link_extra_skse(data, list(skse_plugins) + esl_dlls + face_fix())
     (engine_fixes.install(ENGINE_FIXES, INSTANCE, data, link) if BUILD.engine_fixes
      else engine_fixes.remove(INSTANCE, data))
     link_skse_scripts(data, esl_scripts)
@@ -1581,7 +1594,7 @@ def parse_args():
     b.add_argument('--mod', action='append', default=[],
                    help='converted output/ folder (or an absolute output folder) to link, plugins enabled, with the runtime DLLs')
     b.add_argument('--skse-plugin', action='append', default=[], metavar='DLL',
-                   help='third-party SKSE plugin DLL to link for this build only (e.g. a recording run)')
+                   help='third-party SKSE plugin DLL to link for this build only (the Face Discoloration Fix is always linked)')
     b.add_argument('--menu-style', choices=STYLES, default=None, help="menu look for this build; the config's by default")
     b.add_argument('--menu-icons', choices=ICON_SETS, default=None, help="icon set for this build; the config's by default")
     s = sub.add_parser('shot', help='screenshot the hidden game window')

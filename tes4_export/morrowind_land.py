@@ -105,9 +105,17 @@ def encode_heights(heights: list, quadrant: tuple) -> bytes:
     """
     qx, qy = quadrant
     x0, y0 = qx * (TES4_LAND_SIZE - 1), qy * (TES4_LAND_SIZE - 1)
-    grid = [[heights[(y0 + y) * TES3_LAND_SIZE + x0 + x] / HEIGHT_SCALE
-             for x in range(TES4_LAND_SIZE)] for y in range(TES4_LAND_SIZE)]
+    return encode_vhgt([[heights[(y0 + y) * TES3_LAND_SIZE + x0 + x] / HEIGHT_SCALE
+                         for x in range(TES4_LAND_SIZE)] for y in range(TES4_LAND_SIZE)])
 
+
+def encode_vhgt(grid: list) -> bytes:
+    """TES4 VHGT from 33 rows of 33 heights in VHGT steps (world units / HEIGHT_SCALE), south row first.
+
+    Heights are rounded to whole steps first, so neighbors' shared edges decode alike.
+    See: docs/commentary/tes4_export_redguard.md#worlds
+    """
+    grid = [[round(v) for v in row] for row in grid]
     offset = grid[0][0]
     deltas = []
     prev_row = offset
@@ -120,7 +128,7 @@ def encode_heights(heights: list, quadrant: tuple) -> bytes:
             deltas.append(_clamp_delta(grid[y][x] - prev_col))
             prev_col = grid[y][x]
     return struct.pack('<f', offset) + struct.pack(
-        '<%db' % len(deltas), *deltas) + b'\x00\x00\x00'
+        '<%db' % len(deltas), *deltas) + bytes(3)
 
 
 def _clamp_delta(value: float) -> int:

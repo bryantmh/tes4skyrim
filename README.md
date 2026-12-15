@@ -35,7 +35,7 @@ This is a full data-conversion pipeline. It takes an `.esm`/`.esp` (plus its BSA
 
 ### Which games
 
-Four source games are supported: **Morrowind**, **Oblivion**, **Fallout 3** and **Fallout: New Vegas**. Total conversions such as **Nehrim** and **Arktwend** are also supported.
+Four source games are supported: **Morrowind**, **Oblivion**, **Fallout 3** and **Fallout: New Vegas**. Total conversions such as **Nehrim** and **Arktwend** are also supported. **Redguard** (1998) converts too, from its installed folder or its install disc, as `Redguard.esm`; that work is early.
 
 Morrowind is the odd one out and has [its own section](#morrowind) below.
 
@@ -153,7 +153,9 @@ TESRACT walks through five steps, down its left side:
 1. **Setup** checks Skyrim, SKSE, the Address Library, the Creation Kit, xWMAEncode and your mod manager, and
    picks the in-game menu look shared by every converted game.
 2. **Choose** the game and plugins to convert. Your Oblivion install is found automatically; add Morrowind and
-   Fallout installs with **Add a game**. Out-of-date plugins start ticked, and the steps each one needs are picked
+   Fallout installs with **Add a game**. For Redguard, pick its install folder (or the folder holding its
+   install disc image, `.cue`/`.bin`) with **Add a game**; it shows as its own game with one plugin,
+   `Redguard.esm`. Out-of-date plugins start ticked, and the steps each one needs are picked
    for you (**Advanced** overrides them).
 3. **Convert** runs it, with a timeline of every step and the log.
 4. **Shared mods** builds the mods every converted game uses; **Build ready** builds whatever is out of date:
