@@ -23,6 +23,7 @@ import os
 import sys
 import warnings
 from concurrent.futures import ProcessPoolExecutor
+from asset_convert.nif.nifcore import NifFormat
 
 warnings.filterwarnings('ignore')
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -30,7 +31,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 def check(path):
     from asset_convert.nif import sse_nif
-    from pyffi.formats.nif import NifFormat
     try:
         data = sse_nif.read_nif(path)
     except Exception as exc:

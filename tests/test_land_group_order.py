@@ -95,3 +95,19 @@ class TestLandIsFirstInTemporaryGroup:
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])
+
+
+def test_every_vanilla_pre_cell_type_is_written_before_cell(tmp_path):
+    """A base type the writer's order list does not name lands after CELL, and the CK drops refs to it.
+
+    See: docs/commentary/ck_reference_init_hang.md#group-slot-reasons
+    """
+    from tes5_import.base.writer import PluginWriter, pack_record
+    from tools.validate.esm_group_anchors import VANILLA_BEFORE_CELL, top_level_order
+    writer = PluginWriter(masters=['Skyrim.esm'])
+    for i, sig in enumerate(VANILLA_BEFORE_CELL + ['CELL']):
+        writer.add_record(sig, pack_record(sig, 0x01000800 + i, 0, b''))
+    out = tmp_path / 'order.esm'
+    writer.write(str(out))
+    order = top_level_order(str(out))
+    assert [sig for sig in VANILLA_BEFORE_CELL if order.index(sig) > order.index('CELL')] == []

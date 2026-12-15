@@ -31,9 +31,7 @@ from asset_convert.character.skyrim_overrides import (OBLIVION_TO_SKYRIM_BONE_MA
                                                       SBP_58_RIGHT_PAULDRON)
 from asset_convert.character.wrap_mesh import (build_adjacency, geom_triangles, group_mean,
                                                smooth_group_field, weld_groups)
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: Pauldron body slot -> the side ('L'/'R') of the arm it is worn on.
 PAULDRON_SIDES = {SBP_57_LEFT_PAULDRON: 'L', SBP_58_RIGHT_PAULDRON: 'R'}

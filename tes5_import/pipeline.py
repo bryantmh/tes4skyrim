@@ -94,7 +94,7 @@ from .dialogue.talking_lists_falloutnv import build_talking_lists
 from .dialogue.conversation_scenes_falloutnv import plan_conversations
 from .dialogue.converter import build_npc_to_vtyp_map
 from .dialogue.force_greets import dial_index, write_force_greet_quest
-from .dialogue.morrowind_sidecar import is_tes3_export
+from core.plugin_masters import is_tes3_export
 from .dialogue.say_topics import (FORCE_GREET_SLOTS, build_force_flee_slots,
                                    build_force_greet_slots)
 from .runtime_sidecars import begin_sidecar_run

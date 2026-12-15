@@ -4,13 +4,11 @@ See: docs/commentary/asset_convert_audio.md#lipgenerator-fonix-mutex
 """
 import hashlib
 import os
-import queue
 import shutil
-import struct
 import subprocess
-import threading
 from pathlib import Path
 
+from core.job_loop import JobLoop, patched_bytes
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd
 
 #: Renamed per worker. See: docs/commentary/asset_convert_audio.md#lipgenerator-fonix-mutex
@@ -36,8 +34,6 @@ LOOP_PATCH = (
 )
 #: Largest stdin job frame (wav path and text, each NUL-terminated) the patched exe's buffer holds.
 FRAME_MAX = 0xfb0
-#: Lines the patched exe writes after each job: success, failure.
-_DONE = (b'@0', b'@1')
 #: Encoding of the exe's char strings: the ANSI code page its CRT decodes argv with.
 _ANSI = 'mbcs' if os.name == 'nt' else 'cp1252'
 
@@ -55,10 +51,7 @@ def build_lipgen_pool(lipgenerator: str, pool_dir, count: int) -> 'list[LipWorke
     if idx < 0 or exe_bytes.find(FONIX_MUTEX_NAME, idx + 1) >= 0 or not src_cdf.is_file():
         return [LipWorker(lipgenerator, looping=False)]
     looping = hashlib.sha1(exe_bytes).hexdigest() == LOOP_BUILD_SHA1
-    base = bytearray(exe_bytes)
-    for offset, data in LOOP_PATCH if looping else ():
-        patch = bytes.fromhex(data)
-        base[offset:offset + len(patch)] = patch
+    base = patched_bytes(exe_bytes, LOOP_PATCH if looping else ())
     workers = []
     for i in range(count):
         d = Path(pool_dir) / f'lg{i:03d}'
@@ -81,14 +74,6 @@ def _clean_text(text: str) -> str:
     return ' '.join(text.replace('"', "'").split())
 
 
-def _read_done(stdout, done: queue.Queue) -> None:
-    """Put each job-done line of `stdout` on `done`, then None at end of stream."""
-    for line in stdout:
-        if line.strip() in _DONE:
-            done.put(line.strip())
-    done.put(None)
-
-
 class LipWorker:
     """One LipGenerator copy, used by one thread at a time; a looping copy keeps its process across jobs.
 
@@ -99,8 +84,7 @@ class LipWorker:
         """Worker for `exe`; `looping` when the exe carries LOOP_PATCH."""
         self.exe = str(exe)
         self.looping = looping
-        self._proc = None
-        self._done = None
+        self._loop = JobLoop(exe, LIP_TIMEOUT)
 
     def lip(self, wav_path, text: str) -> 'bytes | None':
         """The .lip bytes for `wav_path` spoken as `text`, or None. The exe writes them beside the wav."""
@@ -126,43 +110,8 @@ class LipWorker:
     def _run_loop(self, wav_path: Path, text: str) -> bool:
         """One job on the live process (started with this job's argv when absent or the frame is too long)."""
         frame = str(wav_path).encode(_ANSI, 'replace') + b'\0' + text.encode(_ANSI, 'replace') + b'\0'
-        sent = False
-        if self._proc is not None and self._proc.poll() is None and len(frame) <= FRAME_MAX:
-            try:
-                self._proc.stdin.write(struct.pack('<I', len(frame)) + frame)
-                self._proc.stdin.flush()
-                sent = True
-            except OSError:
-                pass
-        try:
-            if not sent:
-                self.close()
-                self._start([self.exe, str(wav_path), text])
-            done = self._done.get(timeout=LIP_TIMEOUT)
-        except (queue.Empty, OSError):
-            done = None
-        if done is None:
-            self.close(kill=True)
-        return done == b'@0'
+        return self._loop.run(frame if len(frame) <= FRAME_MAX else None, [self.exe, str(wav_path), text])
 
-    def _start(self, argv: list) -> None:
-        """Launch the exe in its own folder on its first job, with a thread collecting job-done lines."""
-        self._proc = subprocess.Popen(windows_cmd(argv), cwd=str(Path(self.exe).parent), stdin=subprocess.PIPE,
-                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **POPEN_FLAGS)
-        self._done = queue.Queue()
-        threading.Thread(target=_read_done, args=(self._proc.stdout, self._done), daemon=True).start()
-
-    def close(self, kill: bool = False) -> None:
-        """End the live process: end of input lets it shut down cleanly, `kill` (or a stall) ends it at once."""
-        proc, self._proc = self._proc, None
-        if proc is None:
-            return
-        try:
-            if not kill:
-                proc.stdin.close()
-                proc.wait(LIP_TIMEOUT)
-        except (OSError, subprocess.TimeoutExpired):
-            kill = True
-        if kill:
-            proc.kill()
-            proc.wait()
+    def close(self) -> None:
+        """End the live process, if any."""
+        self._loop.close()

@@ -17,6 +17,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from asset_convert.collision import collision_extract as ce
+from asset_convert.nif.nifcore import NifFormat
 
 
 class _Body(object):
@@ -118,7 +119,6 @@ def test_scale_multiplies_before_translation():
 
 def _body_t(w, z, translation):
     """A bhkRigidBodyT turned about Z by quaternion (w, 0, 0, z), translated in Skyrim havok units."""
-    from pyffi.formats.nif import NifFormat
     body = NifFormat.bhkRigidBodyT()
     body.rotation.w, body.rotation.x, body.rotation.y, body.rotation.z = w, 0.0, 0.0, z
     body.translation.x, body.translation.y, body.translation.z = translation

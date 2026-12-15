@@ -14,8 +14,10 @@ from asset_convert.game_paths import current_namespace
 import io
 import os
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 
 import numpy as np
+from PIL import Image
 
 from asset_convert.character import head_fit
 from asset_convert.character.source_head import fit_race
@@ -23,11 +25,9 @@ from asset_convert.character.facegen_tri import TriFile, TriError, build_skyrim_
 from asset_convert.character.hair_plan import (FIT_ARGS, build_plan, bucket_weight,
                                                mesh_family, mesh_name_family,
                                                norm_model, out_rel_dir, variant_stem)
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.nif.tex_paths import path_bytes, path_text
 from asset_convert.sources import source_files
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from core.worker_budget import worker_count
 from output_layout import assets_for
@@ -195,33 +195,48 @@ HAIR_ALPHA_THRESHOLD = 16
 HAIR_ALPHA_FLAGS = 0x12EC
 
 
+@lru_cache(maxsize=None)
 def _texture_bias(dds_path):
-    """Per-channel color bias of a hair diffuse, normalized to its own mean.
+    """Per-channel color bias of a hair diffuse, normalized to its own mean; None when unreadable.
 
-    Returns (br, bg, bb) where 1.0 on every channel means a neutral texture.
-    Alpha-weighted, because a hair diffuse's transparent margin is not part of
-    the visible strand color.
+    (br, bg, bb), 1.0 on every channel meaning neutral; alpha-weighted, because a
+    hair diffuse's transparent margin is not part of the visible strand color.
+    Cached per process: every variant of a hair reads the same texture.
+    See: docs/commentary/asset_convert_armor.md#hair-texture-bias-memory
     """
-    try:
-        from PIL import Image
-        import numpy as np
-    except ImportError:
-        return None
     try:
         im = Image.open(io.BytesIO(source_files.read_bytes(dds_path)))
         im.load()
-        arr = np.asarray(im.convert('RGBA')).astype(float)
+        mean = _alpha_weighted_mean(_rgba_blocks(im))
     except Exception:
         return None
-    rgb = arr[..., :3]
-    alpha = arr[..., 3:4] / 255.0
-    if alpha.sum() < 1.0:
-        alpha = np.ones_like(alpha)
-    mean = (rgb * alpha).sum(axis=(0, 1)) / alpha.sum()
     grey = mean.mean()
     if grey <= 1e-6:
         return None
     return tuple(float(c / grey) for c in mean)
+
+
+def _rgba_blocks(im, block: int = 1 << 18):
+    """Uint8 RGBA rows (n x 4) of `im` in `block`-pixel runs, row-major; only one run's rows are copied at a time."""
+    width, height = im.size
+    total = width * height
+    for start in range(0, total, block):
+        stop = min(start + block, total)
+        top, bottom = start // width, -(-stop // width)
+        rows = np.asarray(im.crop((0, top, width, bottom)).convert('RGBA')).reshape(-1, 4)
+        yield rows[start - top * width:stop - top * width]
+
+
+def _alpha_weighted_mean(blocks):
+    """Mean RGB of uint8 RGBA pixel runs `blocks` weighted by alpha; unweighted when alpha sums under 1."""
+    weighted, plain, weight, count = np.zeros(3), np.zeros(3), 0.0, 0
+    for part in blocks:
+        alpha = part[:, 3] / 255.0
+        weighted += alpha @ part[:, :3]
+        plain += part[:, :3].sum(axis=0, dtype=np.int64)
+        weight += alpha.sum()
+        count += len(part)
+    return weighted / weight if weight >= 1.0 else plain / max(count, 1)
 
 
 def hair_tint_for_texture(dds_path):
@@ -261,9 +276,6 @@ def apply_hair_shader(data, tint=None, spec_strength=None):
 
     Returns the number of shader properties updated.
     """
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
 
     for block in data.blocks:
         if isinstance(block, NifFormat.NiAlphaProperty):
@@ -334,9 +346,6 @@ def morph_applies(src_nif_path, src_tri_path) -> bool:
     """
     if not src_tri_path:
         return False
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     import io
 
     try:
@@ -690,9 +699,6 @@ def _spec_strength_for_normal(path):
 
 def _fix_hair_textures(data, textures_root):
     """Repair broken diffuse paths; return the tint for the texture in use."""
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
 
     diffuse_rel = None
     for block in data.blocks:
@@ -733,9 +739,6 @@ def _retype_hair_shader(path, textures_root=None) -> int:
     exist (see resolve_hair_texture) and derives the tint from the texture the
     mesh actually ends up using.
     """
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     try:
         data = NifFormat.Data()
         with open(path, 'rb') as fh:

@@ -192,6 +192,9 @@ class IdIndex:
             self._by_norm.setdefault(key, form_id)
 
 
+#: The gap patch's export of the vanilla start scripts the runtime runs, one `EditorID` record each; never imported.
+START_SCRIPTS_SIG = 'MWSS'
+
 #: Weather-chain types: indexed for reference, never filled by the gap patch.
 WORLD_TYPES = ('REGN', 'CLMT', 'WTHR')
 

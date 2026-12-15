@@ -36,10 +36,8 @@ import sys
 _HEADER_SIZE = 24
 _OWNED = {1: 'world children', 6: 'cell children', 7: 'topic children'}
 
-# Top-level signatures vanilla writes BEFORE its CELL group. Measured from the
-# real Skyrim.esm and Dawnguard.esm, which agree on every entry here; pass
-# --reference to re-derive it from a plugin instead of trusting this copy.
-_VANILLA_BEFORE_CELL = [
+#: Top-level signatures vanilla writes before CELL (Skyrim.esm and Dawnguard.esm agree); `--reference` re-derives.
+VANILLA_BEFORE_CELL = [
     'GMST', 'KYWD', 'LCRT', 'AACT', 'TXST', 'GLOB', 'CLAS', 'FACT', 'HDPT',
     'HAIR', 'EYES', 'RACE', 'SOUN', 'ASPC', 'MGEF', 'SCPT', 'LTEX', 'ENCH',
     'SPEL', 'SCRL', 'ACTI', 'TACT', 'ARMO', 'BOOK', 'CONT', 'DOOR', 'INGR',
@@ -76,7 +74,7 @@ def check_order(path, reference=None):
         ref = top_level_order(reference)
         before = set(ref[:ref.index('CELL')]) if 'CELL' in ref else set()
     else:
-        before = set(_VANILLA_BEFORE_CELL)
+        before = set(VANILLA_BEFORE_CELL)
     late = [(sig, i, cell) for i, sig in enumerate(order)
             if i > cell and sig in before]
     return order, late

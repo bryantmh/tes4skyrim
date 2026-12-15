@@ -18,8 +18,7 @@ See: docs/commentary/morrowind_runtime.md#sidecar
 
 import struct
 
-from tes4_export.record_types.common import escape_value
-from tes4_export.export_morrowind import format_record
+from tes4_export.record_types.common import escape_value, format_record
 from tes4_export.record_types.morrowind_actors import RACE_FORMIDS
 from tes4_export.record_types.morrowind_dialog import (DIAL_SIG, INFO_SIG,
                                                        export_DIAL,

@@ -8,6 +8,7 @@ import pytest
 
 from asset_convert.havok.gun_anim_falloutnv import classify_stem, select_stems
 from asset_convert.havok.gun_vocabulary_falloutnv import RELOAD_LETTERS
+from asset_convert.nif.nifcore import NifFormat
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FNV_MALE = os.path.join(REPO, 'export', 'FalloutNV.esm', 'meshes',
@@ -243,7 +244,6 @@ class TestPartSequences:
         from asset_convert.havok.kf_decode import BoneTrack
         from asset_convert.havok.kf_writer import NO_STATIC_VALUE
         from asset_convert.nif.gun_parts_falloutnv import part_sequence
-        from pyffi.formats.nif import NifFormat
         times = np.array([0.0, 1.0])
         harness = BoneTrack(bone='##PLRHarness', translations=None,
                             rotations=np.array([[1.0, 0, 0, 0], [0.702, -0.712, 0, 0]]), scales=None)

@@ -11,7 +11,7 @@ See: skyb_retarget/README.md#fitting-the-skeleton
 import numpy as np
 
 from asset_convert.havok.clip_retarget import Skeleton, rotation_between
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from skyb_retarget.ragdoll_fit import carry_ragdoll, drop_bodies
 from skyb_retarget.skin_data import block_name, read_nif
 

@@ -13,7 +13,7 @@ normal Oblivion path in `particles.py` finish the job unchanged.
 See: docs/commentary/asset_convert_nif.md#morrowind-particle-systems
 """
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.morphs import bool_key_data
 from asset_convert.nif.nif_flags import NIF_FLAGS

@@ -27,7 +27,7 @@ from functools import partial
 if not hasattr(time, 'clock'):
     time.clock = time.perf_counter
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.collision.cms import decode_cms
 from asset_convert.collision.cms_builder import float32_collinear

@@ -22,9 +22,7 @@ import os
 import re
 import struct
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.game_paths import find_nocase
 from asset_convert.nif.nif_passes import add_animobject_bged

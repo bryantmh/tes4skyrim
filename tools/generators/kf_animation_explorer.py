@@ -19,7 +19,7 @@ if not hasattr(time, 'clock'):
 
 import numpy as np
 from pathlib import Path
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 

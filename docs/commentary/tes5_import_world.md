@@ -24,6 +24,7 @@ owns it, and what it is linked to. Region decoration (REGN, LSCR, WATR) lives in
 - [LAND DATA flags pass through VERBATIM](#land-data-flags-verbatim)
 - [LAND quadrants with alpha layers and no base layer](#land-quadrants-without-a-base-layer)
 - [WRLD land and water defaults](#wrld-land-and-water-defaults)
+- [Float poison: NaN and FLT_MAX read as no value](#float-poison)
 
 ## <a id="refr-angle-normalize-hang"></a>Placed-reference angles are sanitized (`_safe_angle`)
 
@@ -538,3 +539,18 @@ inherit flags `0x9F`. An earlier constant was a different block that only 2
 vanilla cells use, with pale blue `B0DCF7` fog from 340 to 14,000 units; it
 did not match this description. An authored source still overrides every field it
 states; the block only fills in what TES3/TES4 never authored.
+
+## <a id="float-poison"></a>Float poison: NaN and FLT_MAX read as no value
+
+**Code:** `tes5_import/base/text_reader.py` (`parse_float`, which `get_float` calls).
+
+NaN and +/-FLT_MAX are not legal record data in either game, but real plugins ship both. TWMP
+Valenwood/Elsweyr has 505 REFRs whose DATA RotZ is literally `0x7FC00000` (NaN) or `0xFF7FFFFF`
+(-FLT_MAX), written by whatever tool made the plugin. The export is a pure dump, so those bytes
+arrive verbatim and `float("nan")` parses without complaint. The poison then flowed into the written
+ESP and into the LODGen input, where the C# parser rejects the line ("Input string was not in a
+correct format" for NaN; "Value was either too large or too small for a Single" for the FLT_MAX
+literal, which `%.4f` expands to 40 digits), and the worldspace baked zero `.bto` tiles.
+
+FLT_MAX is finite, so `isfinite()` alone does not catch it. Clamping at this one choke point fixes
+every float consumer at once.

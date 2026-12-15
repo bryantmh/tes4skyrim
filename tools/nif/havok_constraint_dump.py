@@ -19,9 +19,7 @@ import argparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), '..'))
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 SKYRIM_LAYERS = {
     0: 'UNIDENTIFIED', 1: 'STATIC', 2: 'ANIMSTATIC', 3: 'TRANSPARENT',

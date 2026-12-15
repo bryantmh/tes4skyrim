@@ -130,6 +130,11 @@ def export_source(record_dir: str) -> str:
                  if key == 'Source'), '')
 
 
+def is_tes3_export(record_dir: str) -> bool:
+    """True when this export came from TES3, by its `_HEADER.txt` source."""
+    return export_source(record_dir) == 'TES3'
+
+
 def _export_header(record_dir: str) -> list:
     """(key, value) for every line of an export's `_HEADER.txt`; [] if none."""
     header = os.path.join(record_dir, '_HEADER.txt')

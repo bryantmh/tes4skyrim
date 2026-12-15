@@ -25,6 +25,7 @@ from asset_convert.texture import parallax
 from asset_convert.texture.parallax import (classify_alpha,
                                     decode_alpha_plane,
                                     encode_bc4_dds, height_path)
+from asset_convert.nif.nifcore import NifFormat
 
 
 # ---------------------------------------------------------------------------
@@ -520,7 +521,6 @@ def nif():
     import time
     if not hasattr(time, 'clock'):
         time.clock = time.perf_counter
-    from pyffi.formats.nif import NifFormat
     return NifFormat
 
 

@@ -14,7 +14,7 @@ from tes4_export.morrowind_ids import encode_editor_id
 
 from ..base.master_export import records_of
 from ..base.text_reader import remap_formid
-from ..dialogue.morrowind_sidecar import is_tes3_export
+from core.plugin_masters import is_tes3_export
 from ..overrides.adoption import generated_formid
 from .common import (VENDOR_KYWD, get_float, get_formid, get_int, get_str,
                      pack_formid_subrecord, pack_keywords, pack_obnd,

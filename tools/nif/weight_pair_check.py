@@ -18,6 +18,7 @@ import argparse
 import os
 import sys
 from multiprocessing import Pool, cpu_count
+from asset_convert.nif.nifcore import NifFormat
 
 # tools/nif/ -> repo root is three levels up (matches the other tools/nif/
 # scripts since the 2026-08-26 reorganisation).
@@ -27,9 +28,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 
 def _shape_sig(path):
     """(count, [(vertices, triangles), ...]) or None if unreadable."""
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     try:
         d = NifFormat.Data()
         with open(path, 'rb') as f:

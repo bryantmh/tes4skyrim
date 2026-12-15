@@ -46,6 +46,9 @@ import numpy as np
 
 from asset_convert.sources import source_files
 from asset_convert.texture.dds_codec import encode_bc4_channel
+from core.native_ext import load_native
+
+_MESHKIT = load_native('_meshkit_native')
 
 # Oblivion's parallax switch on NiTexturingProperty.
 APPLY_HILIGHT2 = 4
@@ -90,6 +93,11 @@ _MAX_EDGE_RATIO = 0.70 # share at the extremes; high means a soft-edged mask
 _MIN_LEVELS = 64
 
 
+# --------------------------------------------------------------------------
+# Alpha classification
+# --------------------------------------------------------------------------
+
+
 class AlphaInfo:
     """What a diffuse's alpha channel turned out to be.
 
@@ -130,109 +138,33 @@ def _first_mip_bytes(data: bytes, block_size: int = 16) -> int:
     return ((max(1, width) + 3) // 4) * ((max(1, height) + 3) // 4) * block_size
 
 
-def _stats(seen, amin, amax, mid, edge, total, ssum):
+def _alpha_stats(counts) -> dict:
+    """Range, mid/edge ratios, mean and level count of an alpha histogram.
+
+    Mid (16..239) and edge are disjoint bands, so the two ratios tune independently.
+    """
+    total = int(counts.sum())
+    if not total:
+        return {'rng': 0, 'mid_ratio': 0.0, 'edge_ratio': 0.0, 'mean': 0.0, 'levels': 0}
+    used = np.nonzero(counts)[0]
+    mid = int(counts[16:240].sum())
     return {
-        'rng': amax - amin if total else 0,
-        'mid_ratio': mid / total if total else 0.0,
-        'edge_ratio': edge / total if total else 0.0,
-        'mean': ssum / total if total else 0.0,
-        'levels': sum(seen) if total else 0,
+        'rng': int(used[-1] - used[0]),
+        'mid_ratio': mid / total,
+        'edge_ratio': (total - mid) / total,
+        'mean': int((counts * np.arange(256)).sum()) / total,
+        'levels': len(used),
     }
 
 
-def _scan_dxt5_alpha(data: bytes, offset: int, nbytes: int):
-    """Decode DXT5 alpha blocks through the INTERPOLATED palette.
+def _scan_alpha(fourcc: bytes, data: bytes, offset: int) -> dict:
+    """Stats of the top mip's decoded alpha (DXT5 through its interpolated palette, DXT3 as 4-bit x 17).
 
-    Sampling only the two endpoints (a0/a1) misreads every smooth height field
-    as binary, because the endpoints of a gentle gradient block sit far apart
-    while everything between them is mid-tone.
+    See: docs/commentary/performance.md#native-mesh-kernels
     """
-    # Vectorized: the per-texel Python loop this replaces was 76% of the whole
-    # texture stage (6.06s of 7.99s over 300 normal maps, 2.68M int.from_bytes
-    # calls) and made `normalize_specular_alpha` take MINUTES on Oblivion's
-    # 3,940 normal maps.  Threading it bought exactly 1.0x -- the work is
-    # CPU-bound Python holding the GIL, not I/O.  numpy does the same
-    # arithmetic on whole arrays; results are bit-identical.
-    end = min(len(data), offset + nbytes)
-    n = (end - offset) // 16
-    if n <= 0:
-        return _stats(bytearray(256), 255, 0, 0, 0, 0, 0)
-    blocks = np.frombuffer(data, dtype=np.uint8, count=n * 16,
-                           offset=offset).reshape(n, 16)
-
-    a0 = blocks[:, 0].astype(np.int32)
-    a1 = blocks[:, 1].astype(np.int32)
-    pal = np.empty((n, 8), dtype=np.int32)
-    pal[:, 0] = a0
-    pal[:, 1] = a1
-    eight = a0 > a1                      # 8-alpha vs 6-alpha block mode
-    # 8-alpha mode: six interpolated steps in sevenths.
-    for k in range(2, 8):
-        num = (8 - k) * a0 + (k - 1) * a1
-        pal[:, k] = num // 7
-    # 6-alpha mode: four interpolated steps in fifths, then 0 and 255.
-    six = ~eight
-    if six.any():
-        b0, b1 = a0[six], a1[six]
-        sub = pal[six]
-        for k in range(2, 6):
-            sub[:, k] = ((6 - k) * b0 + (k - 1) * b1) // 5
-        sub[:, 6] = 0
-        sub[:, 7] = 255
-        pal[six] = sub
-
-    # The 48 index bits (6 bytes) hold 16 three-bit selectors.
-    idx_bytes = blocks[:, 2:8].astype(np.uint64)
-    bits = np.zeros(n, dtype=np.uint64)
-    for i in range(6):
-        bits |= idx_bytes[:, i] << np.uint64(8 * i)
-    shifts = (np.arange(16, dtype=np.uint64) * np.uint64(3))
-    sel = ((bits[:, None] >> shifts[None, :])
-           & np.uint64(0x7)).astype(np.intp)
-    vals = np.take_along_axis(pal, sel, axis=1).ravel()
-
-    total = vals.size
-    counts = np.bincount(vals, minlength=256)
-    seen = (counts > 0)
-    amin = int(vals.min())
-    amax = int(vals.max())
-    ssum = int(vals.sum())
-    # Disjoint bands: a texel counts as mid OR edge, never both, so the two
-    # ratios can be tuned independently.
-    mid = int(counts[16:240].sum())
-    edge = total - mid
-    return _stats(seen, amin, amax, mid, edge, total, ssum)
-
-
-def _scan_dxt3_alpha(data: bytes, offset: int, nbytes: int):
-    """DXT3 stores 4-bit explicit alpha — 16 nibbles per block.
-
-    At most 16 distinct values exist in this format, which is why the level
-    count below rejects every DXT3 source: see `_MIN_LEVELS`.
-    """
-    # Vectorized for the same reason as _scan_dxt5_alpha above.
-    end = min(len(data), offset + nbytes)
-    n = (end - offset) // 16
-    if n <= 0:
-        return _stats(bytearray(256), 255, 0, 0, 0, 0, 0)
-    blocks = np.frombuffer(data, dtype=np.uint8, count=n * 16,
-                           offset=offset).reshape(n, 16)
-    alpha_bytes = blocks[:, :8].astype(np.int32)
-    # Low nibble first, then high -- the same order the serial loop walked.
-    nibbles = np.empty((n, 8, 2), dtype=np.int32)
-    nibbles[:, :, 0] = alpha_bytes & 0x0F
-    nibbles[:, :, 1] = alpha_bytes >> 4
-    vals = (nibbles * 17).ravel()          # 4-bit -> 8-bit
-
-    total = vals.size
-    counts = np.bincount(vals, minlength=256)
-    seen = (counts > 0)
-    amin = int(vals.min())
-    amax = int(vals.max())
-    ssum = int(vals.sum())
-    mid = int(counts[16:240].sum())
-    edge = total - mid
-    return _stats(seen, amin, amax, mid, edge, total, ssum)
+    blocks = _first_mip_bytes(data) // 16
+    scan = _MESHKIT.dxt5_alpha_counts if fourcc == _FOURCC_DXT5 else _MESHKIT.dxt3_alpha_counts
+    return _alpha_stats(scan(data, offset, blocks))
 
 
 def classify_alpha(data: bytes) -> AlphaInfo:
@@ -266,12 +198,9 @@ def classify_alpha(data: bytes) -> AlphaInfo:
     if fourcc == _FOURCC_DXT1:
         # 1-bit punch-through at most — never a height field.
         return AlphaInfo('no_alpha', 'dxt1')
-    if fourcc == _FOURCC_DXT3:
-        s = _scan_dxt3_alpha(data, payload, _first_mip_bytes(data))
-        fmt = 'dxt3'
-    elif fourcc == _FOURCC_DXT5:
-        s = _scan_dxt5_alpha(data, payload, _first_mip_bytes(data))
-        fmt = 'dxt5'
+    if fourcc in (_FOURCC_DXT3, _FOURCC_DXT5):
+        s = _scan_alpha(fourcc, data, payload)
+        fmt = 'dxt3' if fourcc == _FOURCC_DXT3 else 'dxt5'
     else:
         return AlphaInfo('no_alpha', fourcc.decode('latin-1', 'replace'))
 

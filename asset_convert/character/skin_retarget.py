@@ -37,12 +37,9 @@ from pathlib import Path
 from typing import Callable
 
 
-# Apply all PyFFI patches (time.clock fix, nif.xml condition fixes) before import
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert import paths
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.character.skyrim_overrides import (
     ARMOR_DEFAULT_BODY_PART,
@@ -462,8 +459,6 @@ def regen_skin_partition(block, skin, geom_name: str, bone_name: str | None = No
         block.update_skin_partition(
             maxbonesperpartition=18,
             maxbonespervertex=4,
-            stripify=False,
-            stitchstrips=False,
             padbones=False,
             triangles=caps[0] if caps else None,
             trianglepartmap=caps[1] if caps else None,

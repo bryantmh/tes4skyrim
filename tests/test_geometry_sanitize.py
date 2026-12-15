@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 import pytest
+from asset_convert.nif.nifcore import NifFormat
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -25,9 +26,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 def nif():
     if not hasattr(time, 'clock'):
         time.clock = time.perf_counter
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     return NifFormat
 
 

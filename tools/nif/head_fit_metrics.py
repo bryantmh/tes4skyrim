@@ -61,8 +61,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from scipy.spatial import cKDTree
 
 from asset_convert.nif.sse_nif import read_nif
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.character import head_fit
+from asset_convert.character.race_packs import RACE_PACKS, fit_race_for_hair
 from asset_convert.character.facegen_tri import TriFile
 from asset_convert.character.hair_plan import FAMILY_SUFFIX, FIT_ARGS
 from asset_convert.sources.skyrim_assets import get_asset_bytes
@@ -222,7 +223,7 @@ def infer(path):
     low = os.path.basename(path).lower()
     family = next((f for f, suf in FAMILY_SUFFIX.items() if suf in low), None)
     if family is None:
-        return '__f' in low, head_fit.fit_race_for_hair(low), None
+        return '__f' in low, fit_race_for_hair(low), None
     race, group = FIT_ARGS[family]
     return '__f' in low, race, group
 
@@ -313,7 +314,7 @@ def sweep(directory, race=None, group=None, limit=12, **kw):
         if group and FAMILY_SUFFIX[group] not in low:
             continue
         if race is None and group is None and (
-                '__' in low or head_fit.fit_race_for_hair(low)):
+                '__' in low or fit_race_for_hair(low)):
             continue
         measure(path, race=race, group=group, **kw)
         n += 1
@@ -581,7 +582,7 @@ def parse_args():
                     help='sweep the converted hair in output/')
     ap.add_argument('--dir', default=SHIPPED_DIR,
                     help='directory for --shipped (default: %(default)s)')
-    ap.add_argument('--race', choices=sorted(head_fit._RACE_PACKS),
+    ap.add_argument('--race', choices=sorted(RACE_PACKS),
                     help='beast race pack (default: infer from filename)')
     ap.add_argument('--group', choices=GROUPS,
                     help='race group (default: infer from filename)')

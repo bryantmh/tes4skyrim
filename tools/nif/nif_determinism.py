@@ -3,8 +3,8 @@
 PyFFI deduplicated the header string table with ``list(set(...))`` over bytes
 objects, whose hash is randomised per process, so the same source NIF converted
 to different bytes on every run — same blocks and geometry, different string
-order and therefore different NiStringRef indices.  ``pyffi_monkey_patch``
-Patch 10 makes that dedupe insertion-ordered; this tool is the check that it is
+order and therefore different NiStringRef indices.  The native writer
+(``nifcore_data``) dedupes in first-use order; this tool is the check that it is
 still working (and the check for any future ordering regression).
 
     python tools/nif/nif_determinism.py                 # 25 meshes, 2 seeds

@@ -18,7 +18,7 @@ from asset_convert.havok.clip_retarget import (Skeleton, retarget_clip,
 from asset_convert.havok.kf_decode import (BoneTrack, controlled_block_target,
                                            decode_kf)
 from asset_convert.havok.kf_writer import transform_interpolator
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from skyb_retarget.leg_ik import LegRig, plant_feet
 from skyb_retarget.reach_ik import ReachRig, reach_tips
 from asset_convert.sources import source_files

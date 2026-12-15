@@ -12,6 +12,18 @@ import pickle
 #: {cache file path: the build hashes this run loaded or stored there}.
 _USED = {}
 
+#: {cache file path: the build hashes the file holds, as this run last loaded or wrote it}.
+_HELD = {}
+
+#: The file in a cache dir naming the cache tag whose lookups may adopt older code's builds.
+ADOPTED_NAME = 'ADOPTED_TAG'
+
+#: {cache dir: the tag its ADOPTED_TAG names ('' for none)}, read once per dir.
+_ADOPTED = {}
+
+#: {cache file path: the older tag its adopted builds were made under}, once this run rewrote it.
+_FROM = {}
+
 #: The fields of one stored build.
 _BUILD_FIELDS = ('verts', 'tris', 'ledges', 'open')
 
@@ -40,13 +52,62 @@ def geom_cache_load(path, want_hash):
     on any miss/problem."""
     try:
         with open(path, 'rb') as fh:
-            entry = builds(pickle.load(fh)).get(want_hash)
+            held = builds(pickle.load(fh))
     except Exception:
         return None
+    entry = held.get(want_hash)
     if entry is None:
         return None
+    _HELD[path] = set(held)
     _note(path, want_hash)
     return (*entry_geometry(entry), entry.get('open'))
+
+
+def adopt_cache(cache_dir, tag) -> None:
+    """Record in `cache_dir` that lookups under cache `tag` may take older code's builds of the same inputs.
+    See: docs/commentary/tes5_import_navmesh.md#adopt-on-lookup
+    """
+    with open(os.path.join(cache_dir, ADOPTED_NAME), 'w') as fh:
+        fh.write(tag)
+    _ADOPTED[os.path.normpath(cache_dir)] = tag
+
+
+def cached_build(path, geom_cache, key_for):
+    """(verts, tris, ledges, open lattice) of the file's build for this run's hash `key_for(tag)`, or None.
+
+    In an adopted cache a miss also takes the build older code stored for the same inputs
+    (`key_for(the file's own tag)`), open lattice included, and stores it under this run's hash,
+    keeping the file's other builds.
+    See: docs/commentary/tes5_import_navmesh.md#adopt-on-lookup
+    """
+    tag = geom_cache[1]
+    want = key_for(tag)
+    got = geom_cache_load(path, want)
+    if got is not None or not _adopted(path, tag):
+        return got
+    old = _FROM.get(path) or _file_tag(path)
+    if not old or old == tag:
+        return None
+    was = key_for(old)
+    got = geom_cache_load(path, was)
+    if got is not None:
+        _restore(path, was, want, tag, old)
+    return got
+
+
+def _restore(path, was, want, tag, old_tag) -> None:
+    """Move the file's build `was` to the top under hash `want` and cache `tag`."""
+    try:
+        with open(path, 'rb') as fh:
+            held = builds(pickle.load(fh))
+        write(path, want, held.pop(was), tag, held)
+    except Exception:
+        return
+    _FROM.setdefault(path, old_tag)
+    _HELD[path] = {want, *held}
+    used = _USED.setdefault(path, set())
+    used.discard(was)
+    used.add(want)
 
 
 def geom_cache_path(geom_cache, cell_fid, pgrd_fid):
@@ -76,16 +137,39 @@ def write(path, geom_key, build, tag, more=None) -> None:
     os.replace(tmp, path)
 
 
+def _adopted(path, tag) -> bool:
+    """Whether the cache holding `path` was adopted for cache `tag` (its ADOPTED_TAG names it)."""
+    cache_dir = os.path.dirname(os.path.normpath(path))
+    if cache_dir not in _ADOPTED:
+        try:
+            with open(os.path.join(cache_dir, ADOPTED_NAME)) as fh:
+                _ADOPTED[cache_dir] = fh.read().strip()
+        except OSError:
+            _ADOPTED[cache_dir] = ''
+    return bool(tag) and _ADOPTED[cache_dir] == tag
+
+
+def _file_tag(path) -> str:
+    """The cache tag the file at `path` was written under ('' if unreadable)."""
+    try:
+        with open(path, 'rb') as fh:
+            return pickle.load(fh).get('tag') or ''
+    except Exception:
+        return ''
+
+
 def _older_builds(path, geom_key, tag) -> dict:
-    """{hash: build} the file at `path` already holds besides `geom_key` under cache tag `tag`; none when
-    it was written under another tag."""
+    """{hash: build} the file at `path` already holds besides `geom_key` under cache tag `tag` (any tag
+    in an adopted cache); none when it was written under another tag."""
     try:
         with open(path, 'rb') as fh:
             stored = pickle.load(fh)
     except Exception:
         return {}
     if stored.get('tag') != tag:
-        return {}
+        if not _adopted(path, tag):
+            return {}
+        _FROM.setdefault(path, stored.get('tag'))
     more = builds(stored)
     more.pop(geom_key, None)
     return more
@@ -99,7 +183,9 @@ def geom_cache_store(path, geom_key, verts, tris, ledges=(), tag='', opened=None
     try:
         build = {'verts': np.asarray(verts, dtype=np.float32), 'tris': np.asarray(tris, dtype=np.int32),
                  'ledges': [tuple(l) for l in (ledges or ())], 'open': opened}
-        write(path, geom_key, build, tag, _older_builds(path, geom_key, tag))
+        more = _older_builds(path, geom_key, tag)
+        write(path, geom_key, build, tag, more)
+        _HELD[path] = {geom_key, *more}
     except Exception:
         pass
 
@@ -123,8 +209,11 @@ def _pruned(path, used) -> int:
 def prune() -> int:
     """Drop the builds this run never used from the files it touched (FULL runs only); the count dropped.
 
+    A file known to hold only used builds is not reopened.
     See: docs/commentary/tes5_import_navmesh.md#one-file-every-build
     """
-    dropped = sum(_pruned(path, used) for path, used in sorted(_USED.items()))
+    dropped = sum(_pruned(path, used) for path, used in sorted(_USED.items())
+                  if path not in _HELD or not _HELD[path] <= used)
     _USED.clear()
+    _HELD.clear()
     return dropped

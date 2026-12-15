@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from asset_convert.lod.terrain_lod_textures import decode_land_layers
+from tes5_import.base.land_vertices import pack_land_vertices
 from tes5_import.base.text_reader import (get_formid, get_int, get_str,
                                           parse_file_range)
 from tes5_import.overrides.builder import apply_changes
@@ -39,9 +40,9 @@ def _fid(tex):
 
 
 def _rec(layers):
-    """An exported LAND from [(type, quadrant, texture, {pos: opacity})].
+    """A parsed LAND from [(type, quadrant, texture, {pos: opacity})].
 
-    Shaped like a real export block: ATXT.Layer counts from 0 per quadrant.
+    Shaped like a real export block (ATXT.Layer counts from 0 per quadrant), vertices packed as the parser packs them.
     """
     rec = {'Signature': 'LAND', 'FormID': '00008F26', 'RecordFlags': '0',
            'DATA.Flags': '31', 'LayerCount': str(len(layers))}
@@ -59,7 +60,7 @@ def _rec(layers):
             for j, (pos, opacity) in enumerate(sorted(points.items())):
                 rec[f'{pfx}.VT[{j}].Pos'] = str(pos)
                 rec[f'{pfx}.VT[{j}].Opacity'] = repr(opacity)
-    return rec
+    return pack_land_vertices(rec)
 
 
 def _packed(quads):

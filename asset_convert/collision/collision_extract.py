@@ -78,12 +78,10 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from asset_convert.collision.door_geometry import door_closed_geometry, mat_mul, quat_mat
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
 from asset_convert.sources import output_files, source_files
 from core.worker_budget import worker_count
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
-apply_patches()
 
 # --- Constants ----------------------------------------------------------------
 

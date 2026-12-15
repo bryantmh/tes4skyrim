@@ -20,7 +20,7 @@ from tes4_export.tes3_reader import (get_all_subrecords, get_string,
 
 from asset_convert.sources.tes3_chain import plugin_chain
 from ..dialogue.morrowind_autocalc import parse_class, parse_race, parse_skill
-from ..dialogue.morrowind_sidecar import is_tes3_export
+from core.plugin_masters import is_tes3_export
 from ..dialogue.morrowind_sidecar_source import (aidt_services, gather,
                                                  npc_is_autocalc, npc_services,
                                                  npc_stats)

@@ -17,7 +17,7 @@ from pathlib import Path
 if not hasattr(time, 'clock'):
     time.clock = time.perf_counter
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _fmt_vec3(v):

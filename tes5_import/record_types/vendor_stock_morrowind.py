@@ -13,7 +13,7 @@ import struct
 
 from asset_convert.character.held_light_morrowind import can_carry
 from ..base.master_export import records_of
-from ..dialogue.morrowind_sidecar import is_tes3_export
+from core.plugin_masters import is_tes3_export
 from .common import get_float, get_formid
 
 #: Loose-item signatures Skyrim's barter scan sells (CLOT converts to ARMO).

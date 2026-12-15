@@ -13,7 +13,7 @@ import numpy as np
 
 from asset_convert.character.skin_retarget import (manual_update_bind_position,
                                                    regen_skin_partition)
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from skyb_retarget.skin_data import (block_name, node_worlds, read_nif,
                                      shape_mesh, skinned_shapes)
 from skyb_retarget.weights import mapped_weights

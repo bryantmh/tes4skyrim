@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Re-key a navmesh cache the current code did not build, once proven identical.
+"""Adopt a navmesh cache the current code did not build, once proven identical.
 
 The cache tag hashes the navmesh SOURCES, so a rename, a docstring edit or a
 file split invalidates all ~8,200 entries even though the geometry is unchanged.
@@ -9,14 +9,11 @@ Regenerating then costs ~95 minutes to arrive back at the bytes already on disk.
     python tools/navmesh/navmesh_adopt.py --plugin Oblivion.esm
 
 Phase A  rebuild a stratified sample and compare; any mismatch REFUSES.
-Phase B  re-key every entry to the hash the current code asks for, then stamp.
+Phase B  mark the cache adopted for the current tag (ADOPTED_TAG), then stamp.
 
-Phase B gets each cell's new hash from `meta['geom_hash']` -- the value
-convert_PGRD just computed -- rather than re-deriving the pathgrid, doors and
-origin here, which would duplicate ~100 lines of convert_PGRD and drift from it.
-
-Publishing afterwards is the ordinary `navmesh_cache.py publish` path: after
-Phase B the local cache IS the correctly-keyed copy.
+Phase B re-keys nothing: a seeded or door-rebuild cell's key exists only mid-run. Every
+lookup under the adopted tag takes the build older code made from the same inputs and
+re-stores it under today's hash (`geom_cache.cached_build`).
 
 See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geometry
 """
@@ -31,12 +28,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
 
 from tools.navmesh import job_trace, navmesh_cache as nc
 from tes5_import.navmesh import cache_audit as navm_verify
+from tes5_import.navmesh.geom_cache import adopt_cache
 
 ADOPT_OK = 0
 ADOPT_REFUSED = 1
 ADOPT_NOTHING = 2
 
-#: Cells rebuilt and compared before a cache may be re-keyed.
+#: Cells rebuilt and compared before a cache may be adopted.
 SAMPLE_DEFAULT = 40
 
 
@@ -75,7 +73,7 @@ def load_plugin(plugin: str, offset: int = 1):
     the per-cell hash, so every entry misses and adoption sees nothing to
     compare.
     """
-    export_dir = os.path.join('export', plugin)
+    export_dir = nc.export_dir(plugin)
     im, _bt, door_fids, base_model_by_fid, jobs = job_trace.load_export(
         export_dir, offset)
     geom_cache = job_trace.init_worker_for(export_dir, im, door_fids,
@@ -95,7 +93,7 @@ def _stamped_tag(cache_dir: str) -> str:
 def adopt(plugin: str, sample: int = SAMPLE_DEFAULT,
           dry_run: bool = False,
           offset: int = 1) -> int:
-    """Prove the cache reproduces, then re-key it to the current source tag."""
+    """Prove the cache reproduces, then mark it adopted for the current source tag."""
     want = nc.source_tag(plugin)
     cache_dir = nc.cache_dir(plugin)
     if not want or not os.path.isdir(cache_dir) or not entry_paths(cache_dir):
@@ -125,13 +123,11 @@ def adopt(plugin: str, sample: int = SAMPLE_DEFAULT,
         print('  --dry-run: nothing written.')
         return ADOPT_OK
 
-    done, skipped = navm_verify.rekey_cache(jobs, geom_cache)
+    adopt_cache(cache_dir, want)
     with open(os.path.join(cache_dir, 'CACHE_TAG'), 'w') as fh:
         fh.write(want)
-    print('  re-keyed %d entries (%d skipped); stamped %s'
-          % (done, skipped, want[:12]))
-    print('  publish with: python tools/navmesh/navmesh_cache.py publish '
-          '--tag <version>')
+    print('  adopted for %s: each cell takes its older build of the same inputs at lookup; stamped'
+          % want[:12])
     return ADOPT_OK
 
 

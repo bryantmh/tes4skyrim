@@ -20,6 +20,25 @@ def escape_value(value: str) -> str:
             .replace("\t", "\\t"))
 
 
+
+def format_record(signature: str, form_id: str, lines: list) -> str:
+    """One record as the same delimited block the TES4 exporter writes.
+
+    A `RecordFlags=` line among `lines` supplies the header flags.
+    """
+    out = ['---RECORD_BEGIN---', f'Signature={signature}',
+           f'FormID={form_id}']
+    edid = [line for line in lines if line.startswith('EditorID=')]
+    if edid:
+        out.append(edid[0])
+    flags = [line for line in lines if line.startswith('RecordFlags=')]
+    out.append(flags[-1] if flags else 'RecordFlags=0')
+    out.extend(line for line in lines
+               if not line.startswith(('EditorID=', 'RecordFlags=')))
+    out.append('---RECORD_END---')
+    return '\n'.join(out)
+
+
 def emit_string(lines: list, key: str, sub: Subrecord):
     """Emit a string subrecord if present."""
     if sub:

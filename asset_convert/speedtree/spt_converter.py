@@ -39,21 +39,14 @@ import numpy as np
 
 from core.worker_budget import worker_count
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
 from asset_convert.speedtree.spt_parser import parse_spt, SptTree
 from asset_convert.speedtree.spt_generator import build_tree, TreeGeometry
 from asset_convert.collision.collision_material import set_havok_material
 from asset_convert.nif.nif_flags import BSX_FLAGS_STATIC
 from asset_convert.sources import source_files
 from output_layout import assets_for
+from asset_convert.nif.nifcore import NifFormat
 
-apply_patches()
-
-try:
-    from pyffi.formats.nif import NifFormat
-    _PYFFI = True
-except ImportError:
-    _PYFFI = False
 
 _WORKER_COUNT = worker_count()
 
@@ -331,8 +324,6 @@ def build_tree_nif(geo: TreeGeometry, name: str,
                    bark_tex: str, bark_norm: str, leaf_tex: str,
                    tex_idx: dict | None = None) -> bytes:
     """Assemble the NIF from generated geometry.  Returns raw bytes."""
-    if not _PYFFI:
-        raise RuntimeError('pyffi not available')
     tex_idx = tex_idx or {}
 
     root = NifFormat.BSLeafAnimNode()
@@ -626,10 +617,6 @@ if __name__ == '__main__':
                              'when no Oblivion.exe is configured or the '
                              'native/dist harness is missing.')
     args = parser.parse_args()
-
-    if not _PYFFI:
-        print('ERROR: pyffi not installed.  Run: pip install PyFFI')
-        raise SystemExit(1)
 
     counts = convert_spt_directory(
         Path(args.src_dir), Path(args.dst_dir),

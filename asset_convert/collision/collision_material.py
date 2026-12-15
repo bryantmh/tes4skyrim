@@ -9,6 +9,7 @@ See: docs/commentary/asset_convert_falloutnv.md#materials--128-values-32-bases
 """
 
 from asset_convert.collision.collision_falloutnv import is_fallout_source
+from asset_convert.nif.nifcore import NifFormat, set_raw
 
 OB_TO_SK_MATERIAL = {
     0:  3741512247,  # Stone            → SKY_HAV_MAT_STONE
@@ -89,21 +90,16 @@ def skyrim_material(value: int) -> int:
 
 
 def set_havok_material(hm, value):
-    """Write `value` raw into every material item of a HavokMaterial.
+    """Store `value` raw in a HavokMaterial (a Skyrim CRC is no member of the Oblivion enum).
 
     See: docs/commentary/asset_convert_collision.md#havok-material-crc
     """
-    for it in getattr(hm, '_items', []):
-        if it.__class__.__name__.endswith('HavokMaterial'):
-            it._value = int(value)
+    set_raw(hm, 'material', int(value))
 
 
 def get_havok_material(hm):
     """Return the raw material int stored in a HavokMaterial struct."""
-    for it in getattr(hm, '_items', []):
-        if it.__class__.__name__.endswith('HavokMaterial'):
-            return int(it.get_value())
-    return 0
+    return int(hm.material)
 
 
 def convert_materials(shape, _seen=None):
@@ -121,7 +117,7 @@ def convert_materials(shape, _seen=None):
     _seen.add(id(shape))
 
     hm = getattr(shape, 'material', None)
-    if hm is not None and hasattr(hm, '_items'):
+    if isinstance(hm, NifFormat.HavokMaterial):
         set_havok_material(hm, skyrim_material(get_havok_material(hm)))
 
     for attr in ('shape',):

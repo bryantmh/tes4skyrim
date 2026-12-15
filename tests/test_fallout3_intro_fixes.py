@@ -8,7 +8,7 @@ import struct
 import pytest
 
 from asset_convert.nif import nif_converter
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.nif.shaders import collect_shader_inputs
 from asset_convert.nif.uv_transform import apply_static_uv
 from tes5_import.actors import starts_dead as sd

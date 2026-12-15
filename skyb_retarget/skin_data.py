@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from asset_convert.nif.sse_nif import read_nif
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 @dataclass

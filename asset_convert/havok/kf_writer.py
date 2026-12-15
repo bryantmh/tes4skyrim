@@ -18,11 +18,9 @@ import sys
 import numpy as np
 
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.havok.hkx_xml import HKXCMD, to_hkxcmd_path
 from asset_convert.havok.kf_decode import DecodedClip, decode_kf, split_root_motion
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 KF_VERSION = 0x14020007
 KF_USER_VERSION = 11      # what hkxcmd EXPORTKF emits (not 12)

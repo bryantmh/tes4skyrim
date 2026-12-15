@@ -13,10 +13,11 @@ from asset_convert.collision.collision_material import (
     get_havok_material,
     set_havok_material,
 )
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
+from core.native_ext import load_native
+
+_MESHKIT = load_native('_meshkit_native')
 
 #: Skyrim: 1 Havok unit = 69.9904 game units.
 _GAME_UNITS_PER_HAVOK = 69.9904
@@ -114,7 +115,14 @@ def list_shape_over(piece_shapes, sk_material):
 
 
 def _hull_volume(pts):
-    """The convex hull's volume, or None when scipy cannot build one."""
+    """The convex hull's volume, or None for a flat or too-small cloud (scipy's qhull if the kernel fails).
+
+    See: docs/commentary/performance.md#native-mesh-kernels
+    """
+    try:
+        return _MESHKIT.hull_volume(pts)
+    except RuntimeError:
+        pass
     from scipy.spatial import ConvexHull
     try:
         return ConvexHull(pts).volume

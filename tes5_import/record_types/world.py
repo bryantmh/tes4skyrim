@@ -25,7 +25,8 @@ from .vendor_stock_morrowind import stock_owner
 from .npc_markers_morrowind import final_base, linked_ref_subrecord
 from .items import get_base_origin_shift
 from ..actors.starts_dead import STARTS_DEAD_FLAG, starts_dead
-from ..base.text_reader import remap_formid
+from ..base.land_vertices import vertex_pairs
+from ..base.text_reader import parse_float, parse_int, remap_formid
 from .region import default_water
 from .common import (
     TES4_DEFAULT_MUSIC_ENUM,
@@ -1210,83 +1211,74 @@ def convert_LAND(rec: dict) -> bytes:
     return pack_record('LAND', get_formid(rec, 'FormID'), flags, subs)
 
 
+#: TES5's cap on alpha layers per LAND quadrant.
+_MAX_ALPHA_LAYERS = 6
+
+
+def _alpha_opacities(rec: dict, pfx: str) -> dict:
+    """{vertex pos: opacity} of one exported ALPHA layer, later pairs winning."""
+    count = get_int(rec, f'{pfx}.VTXTCount')
+    return {parse_int(pos): parse_float(opacity)
+            for pos, opacity in vertex_pairs(rec, pfx, count)}
+
+
+def _merge_alpha(layers: list, tex: int, vtxt: dict) -> None:
+    """Add an alpha layer to a quadrant's list; a repeated texture keeps max opacity per vertex."""
+    existing = next((e for e in layers if e[0] == tex), None)
+    if existing is None:
+        layers.append([tex, vtxt])
+        return
+    for pos, op in vtxt.items():
+        if op > existing[1].get(pos, 0.0):
+            existing[1][pos] = op
+
+
+def _collect_land_layers(rec: dict) -> tuple:
+    """({quad: base texture}, {quad: [[texture, {pos: opacity}]]}); first BASE per quad wins."""
+    base_layers, alpha_layers = {}, {}
+    for i in range(get_int(rec, 'LayerCount')):
+        pfx = f'Layer[{i}]'
+        ltype = get_str(rec, f'{pfx}.Type')
+        if ltype == 'BASE':
+            base_layers.setdefault(get_int(rec, f'{pfx}.BTXT.Quadrant'),
+                                   get_formid(rec, f'{pfx}.BTXT.Texture'))
+            continue
+        tex = get_formid(rec, f'{pfx}.ATXT.Texture') if ltype == 'ALPHA' else 0
+        if tex:
+            quad = get_int(rec, f'{pfx}.ATXT.Quadrant')
+            _merge_alpha(alpha_layers.setdefault(quad, []), tex,
+                         _alpha_opacities(rec, pfx))
+    return base_layers, alpha_layers
+
+
+def _quadrant_alpha_run(quad: int, layers: list) -> bytes:
+    """ATXT/VTXT of one quadrant: its top layers by coverage, in that order."""
+    subs = b''
+    layers.sort(key=lambda e: sum(e[1].values()), reverse=True)
+    for alpha_idx, (tex, vtxt) in enumerate(layers[:_MAX_ALPHA_LAYERS]):
+        subs += pack_subrecord('ATXT', struct.pack('<IBBH', tex, quad, 0, alpha_idx))
+        if vtxt:
+            subs += pack_subrecord('VTXT', b''.join(
+                struct.pack('<HHf', vpos, 0, opacity)
+                for vpos, opacity in sorted(vtxt.items())))
+    return subs
+
+
 def build_land_layers(rec: dict) -> bytes:
     """The LAND texture-layer run: BTXT/ATXT/VTXT, in TES5 order.
 
     Split out of convert_LAND so the override path can rebuild the whole run
-    from the PLUGIN's export when an author changes Layer[] (override_builder
-    _RUN_LAND_LAYERS). The merge/sort/cap below is lossy and order-dependent,
-    so an override MUST reuse this function: two implementations would
-    disagree and re-texture the terrain on every unrelated edit. A quadrant
-    with alpha layers and no BASE is written without a BTXT.
+    from the PLUGIN's export (override_builder _RUN_LAND_LAYERS); the merge,
+    sort and cap are lossy and order-dependent, so both MUST use this function.
+    A quadrant with alpha layers and no BASE is written without a BTXT.
     See: docs/commentary/tes5_import_world.md#land-quadrants-without-a-base-layer
     """
+    base_layers, alpha_layers = _collect_land_layers(rec)
     subs = b''
-
-    # Layers (BTXT/ATXT/VTXT)
-    # TES5 limit: max 6 alpha layers per quadrant (indices 0–5).
-    # Strategy: two-pass approach.
-    #   Pass 1: collect all alpha layers per quadrant; merge same-texture layers
-    #           by taking the max opacity per vertex position.
-    #   Pass 2: sort by coverage score (sum of opacities) descending, keep top 6,
-    #           write in coverage order so the most visually significant layers survive.
-    _MAX_ALPHA_LAYERS = 6
-    layer_count = get_int(rec, 'LayerCount')
-
-    # Pass 1: collect layers
-    # base_layers: quad -> (tex, order_index) — we keep first BASE seen per quad
-    base_layers: dict = {}
-    # alpha_layers: quad -> list of [tex, {pos: opacity}]
-    alpha_layers: dict = {}
-
-    for i in range(layer_count):
-        pfx = f'Layer[{i}]'
-        ltype = get_str(rec, f'{pfx}.Type')
-        if ltype == 'BASE':
-            tex = get_formid(rec, f'{pfx}.BTXT.Texture')
-            quad = get_int(rec, f'{pfx}.BTXT.Quadrant')
-            if quad not in base_layers:
-                base_layers[quad] = tex
-        elif ltype == 'ALPHA':
-            tex = get_formid(rec, f'{pfx}.ATXT.Texture')
-            quad = get_int(rec, f'{pfx}.ATXT.Quadrant')
-            if tex == 0:
-                continue
-            # Collect vtxt as pos->opacity dict
-            vtxt_count = get_int(rec, f'{pfx}.VTXTCount')
-            vtxt: dict = {}
-            for vi in range(vtxt_count):
-                vpos = get_int(rec, f'{pfx}.VT[{vi}].Pos')
-                opacity = get_float(rec, f'{pfx}.VT[{vi}].Opacity')
-                vtxt[vpos] = opacity
-            # Merge duplicate textures in the same quadrant: keep max opacity per vertex
-            if quad not in alpha_layers:
-                alpha_layers[quad] = []
-            existing = next((e for e in alpha_layers[quad] if e[0] == tex), None)
-            if existing is not None:
-                for pos, op in vtxt.items():
-                    if op > existing[1].get(pos, 0.0):
-                        existing[1][pos] = op
-            else:
-                alpha_layers[quad].append([tex, vtxt])
-
     for quad in sorted(base_layers.keys() | alpha_layers.keys()):
         if quad in base_layers:
-            btxt = struct.pack('<IBBxx', base_layers[quad], quad, 0)
-            subs += pack_subrecord('BTXT', btxt)
-
-        layers_for_quad = alpha_layers.get(quad, [])
-        # Sort by coverage score descending (sum of opacity values), keep top 6
-        layers_for_quad.sort(key=lambda e: sum(e[1].values()), reverse=True)
-        for alpha_idx, (tex, vtxt) in enumerate(layers_for_quad[:_MAX_ALPHA_LAYERS]):
-            atxt = struct.pack('<IBBH', tex, quad, 0, alpha_idx)
-            subs += pack_subrecord('ATXT', atxt)
-            if vtxt:
-                vtxt_data = bytearray()
-                for vpos, opacity in sorted(vtxt.items()):
-                    vtxt_data += struct.pack('<HHf', vpos, 0, opacity)
-                subs += pack_subrecord('VTXT', bytes(vtxt_data))
-
+            subs += pack_subrecord('BTXT', struct.pack('<IBBxx', base_layers[quad], quad, 0))
+        subs += _quadrant_alpha_run(quad, alpha_layers.get(quad, []))
     return subs
 
 

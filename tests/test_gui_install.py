@@ -606,7 +606,7 @@ def test_a_hybrid_run_drops_the_shared_mods_summary_and_an_install_saves_a_fresh
     """A hybrid plugin's run forgets the shared Hybrid Assets summary; installing saves the files it read."""
     from types import SimpleNamespace
 
-    import convert
+    import convert_pipeline
     from asset_convert.sources import hybrid_assets
     from output_layout import SUMMARY_NAME
 
@@ -616,9 +616,9 @@ def test_a_hybrid_run_drops_the_shared_mods_summary_and_an_install_saves_a_fresh
     shared = out / hybrid_assets.MOD_NAME
     shared.mkdir(parents=True)
     (shared / SUMMARY_NAME).write_text("{}")
-    convert._forget_summaries(["Plain.esm"], SimpleNamespace(output_dir=str(out), export_dir=str(export)))
+    convert_pipeline._forget_summaries(["Plain.esm"], SimpleNamespace(output_dir=str(out), export_dir=str(export)))
     assert (shared / SUMMARY_NAME).is_file()
-    convert._forget_summaries(["Hybrid.esm"], SimpleNamespace(output_dir=str(out), export_dir=str(export)))
+    convert_pipeline._forget_summaries(["Hybrid.esm"], SimpleNamespace(output_dir=str(out), export_dir=str(export)))
     assert not (shared / SUMMARY_NAME).is_file()
 
     (shared / "a.dds").write_bytes(b"x")

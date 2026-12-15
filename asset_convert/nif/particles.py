@@ -10,9 +10,7 @@ because both engines run the same billboard math.
 See: docs/commentary/asset_convert_nif.md#nif-particle-system-conversion
 """
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.shaders import (apply_fx_soft_effect,

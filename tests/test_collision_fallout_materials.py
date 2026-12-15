@@ -4,8 +4,6 @@ See: docs/commentary/asset_convert_falloutnv.md#materials--128-values-32-bases
 """
 from types import SimpleNamespace
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
 from asset_convert.collision import collision_falloutnv
 from asset_convert.collision.collision import _packed_sub_shapes

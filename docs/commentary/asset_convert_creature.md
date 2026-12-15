@@ -1938,7 +1938,7 @@ creature is fully proven.
   10.1.0.106 (2026-07-16, the mountainlion-missing-head regression)**: the reference
   nif.xml has no such field; stacking it with the patch-6b Manager-Controlled byte
   made every dev-era morph-bearing NIF (mountainlion head/paws, minotaur
-  head/eyelids) unreadable [RD].  pyffi_monkey_patch patch 6d removes it.
+  head/eyelids) unreadable [RD].  The layout fixes (`nif_schema_fixes`, formerly `pyffi_monkey_patch` patch 6d) remove it.
   eyelidslord.nif is a different dev sub-revision with NO controller byte at all —
   still [RD], pre-existing, cosmetic.  Dev-era tri-less shapes that the grass
   reconstructor can't rebuild (minotaur hair01/hornsa/minotaurold — no topology in

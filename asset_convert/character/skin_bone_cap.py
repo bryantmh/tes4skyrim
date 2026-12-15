@@ -10,9 +10,7 @@ articulation; splitting the shape instead froze the game.
 See: docs/commentary/asset_convert_armor.md#creature-skin-render-crash-80
 """
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.character.skin_retarget import regen_skin_partition
 from asset_convert.sources import source_files

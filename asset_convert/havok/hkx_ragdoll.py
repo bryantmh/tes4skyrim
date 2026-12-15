@@ -54,8 +54,6 @@ import sys
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.havok.ragdoll_math import (OB_TO_GAME, bone_worlds,
                                               capsule_inertia,
                                               mat_row_to_quat,
@@ -66,7 +64,7 @@ from asset_convert.havok import hkx_xml
 from asset_convert.havok.ragdoll_bone_words import (AXIAL_WORDS, bone_words,
                                                     is_loose_bone)
 from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import source_files
 
 hkx_xml.SIGNATURES.update({

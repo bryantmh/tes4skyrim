@@ -371,9 +371,9 @@ def test_creature_projects_are_inherited_from_a_master(tmp_path):
 def test_pack_bsas_is_called_with_the_export_root_not_a_record_dir():
     """`phase_pack` resolves the output folder from the export ROOT, never a record dir."""
     import inspect
-    import convert
+    import convert_pipeline
 
-    src = inspect.getsource(convert.phase_pack)
+    src = inspect.getsource(convert_pipeline.phase_pack)
     assert 'export_root=str(DATA_ROOT / "export")' in src, (
         'phase_pack no longer passes the export ROOT; the output folder '
         'will resolve from a record dir and the pack will abort')

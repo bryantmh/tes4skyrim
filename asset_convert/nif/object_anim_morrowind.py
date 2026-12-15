@@ -17,9 +17,7 @@ See: docs/commentary/asset_convert_animation.md#morrowind-object-animation
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.havok.kf_decode import DEFAULT_FPS
 from asset_convert.nif.morphs import object_palette

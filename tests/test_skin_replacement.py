@@ -28,7 +28,7 @@ import pytest
 if not hasattr(time, "clock"):
     time.clock = time.perf_counter
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)

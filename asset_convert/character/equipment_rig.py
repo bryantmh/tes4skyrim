@@ -65,9 +65,7 @@ from asset_convert.nif.nif_converter_morrowind import is_morrowind
 from asset_convert.nif.nif_flags import NIF_FLAG_HIDDEN, NIF_FLAGS
 from asset_convert.nif.nif_passes import add_bsx_flags
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 # ---------------------------------------------------------------------------

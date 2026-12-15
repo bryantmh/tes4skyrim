@@ -7,10 +7,8 @@ import struct
 
 import pytest
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
-NifFormat = pytest.importorskip('pyffi.formats.nif').NifFormat
+NifFormat = pytest.importorskip('asset_convert.nif.nifcore').NifFormat
 
 from tes5_import.actors import creature_dissolve
 

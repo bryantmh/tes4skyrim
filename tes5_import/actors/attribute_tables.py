@@ -16,13 +16,14 @@ from script_convert.message_menus import (CHARGEN_BIRTHSIGN_GLOBAL, CHARGEN_CLAS
 from tes4_export.record_types.morrowind import MW_SKILL_TO_TES4
 from tes4_export.record_types.morrowind_quiz import QUIZ_SIG
 
+from core.plugin_masters import is_tes3_export
 from ..base.equivalents import RACE_MAP, SKYRIM_VAMPIRE_RACES
 from ..base.owned_records import (CHARGEN_REQUEST_GLOBAL, DIALOGUE_OPEN_GLOBAL, PLAYER_ATTRIBUTE_GLOBALS,
                                   TALKED_TO_PC_FACTION, TES4_ATTRIBUTE_NAMES, WELL_KNOWN_PROPERTIES, owner_row)
 from ..base.race_lookup import tes4_race_edid
 from ..base.text_reader import get_float, get_formid, get_int, get_str, parse_export_file
 from ..dialogue.morrowind_sidecar import (ACTORS_TABLE, GMST_TABLE, PERSUADE_INDEX, RACES_TABLE, SIDECAR_DIR,
-                                          SKILLS_TABLE, is_tes3_export, plugin_stem)
+                                          SKILLS_TABLE, plugin_stem)
 from ..dialogue.morrowind_teleport import EFFECT_FORMS_TABLE, TELEPORTS_TABLE, copy_rows
 from ..record_types.crime import bounty_rows
 from ..record_types.projectile_falloutnv import blast_damage

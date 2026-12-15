@@ -38,6 +38,7 @@ import os
 import sys
 import time
 import warnings
+from asset_convert.nif.nifcore import NifFormat
 
 warnings.filterwarnings('ignore')
 if not hasattr(time, '_original_clock'):
@@ -48,7 +49,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 def _nif_sequences(nif_path):
     """(declared sequence names, [(seq name, empty text key count), ...])."""
     from asset_convert.nif import sse_nif
-    from pyffi.formats.nif import NifFormat
     try:
         data = sse_nif.read_nif(nif_path)
     except Exception:

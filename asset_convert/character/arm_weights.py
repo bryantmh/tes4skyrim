@@ -20,9 +20,7 @@ from asset_convert.character.skin_retarget import get_block_name, write_node_tra
 from asset_convert.character.skyrim_overrides import OBLIVION_TO_SKYRIM_BONE_MAP
 from asset_convert.character.wrap_mesh import closest_point_on_triangles
 from asset_convert.nif.nif_flags import NIF_FLAGS
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: Bone-name words of the hand and arm chains, in every skeleton's naming.
 _ARM_WORDS = ('Hand', 'Finger', 'Forearm', 'UpperArm', 'Upperarm')

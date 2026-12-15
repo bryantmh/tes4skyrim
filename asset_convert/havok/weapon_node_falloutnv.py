@@ -14,9 +14,7 @@ from asset_convert.havok.creature_sounds import crea_folder
 from asset_convert.havok.hkx_skeleton import Bone
 from asset_convert.havok.ragdoll_math import bone_worlds
 from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import source_files
 
 #: The engine's aim node, and the name the authored hand bone takes so the two never share a (case-blind) name.

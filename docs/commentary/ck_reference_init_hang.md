@@ -175,6 +175,13 @@ reproduced all three on the pre-fix output and passes on vanilla.
 
 - **IMGS before WTHR**: a weather's IMSP points at the imagespaces that carry
   its HDR tone mapping, and CLMT/REGN then point at WTHR.
+- **Every type vanilla writes before CELL is named**, beside its vanilla
+  neighbor (`esm_group_anchors.VANILLA_BEFORE_CELL`). Twelve were missing (LCRT
+  AACT HAIR ASPC SCPT APPA SCOL PWAT CLDC COBJ HAZD SPGD, and RFCT), so they fell
+  to the leftovers after CELL: Oblivion's weather visual effects (RFCT) were
+  written there, which `esm_group_anchors.py --order-only` reports (found
+  2026-12-14), and so were Fallout's recipes (COBJ).
+  `test_every_vanilla_pre_cell_type_is_written_before_cell` holds the list to it.
 - **CELL, WRLD, DIAL before QUST**: references that quests resolve must exist
   before QUST loads.
 - **LCTN after CELL/WRLD** (vanilla: `… ECZN LCTN … DLBR DLVW` at the very

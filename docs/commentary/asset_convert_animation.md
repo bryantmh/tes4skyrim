@@ -285,7 +285,7 @@ lit as bent.
    node's own controller chain, a `NiBlendBoolInterpolator`, and step-keyed
    `NiBoolInterpolator` data in the sequence.
 2. **The clone gets its OWN shader property and texture set.**
-   `_copy_block_fields` copies reference fields as pointers, so the first cut
+   `copy_block_fields` copies reference fields as pointers, so the first cut
    had both ropes wearing the same `BSLightingShaderProperty` (block 29).  The
    engine keeps per-shape render state inside the shader property, so a shape
    made visible mid-view drew through its hidden twin's state: it showed
@@ -671,6 +671,23 @@ type is not the animation gate; retyping itself is save-safe, see
 `selfTransitionMode` FORCE_TRANSITION_TO_START_STATE (looping is the
 sequence's); a generated per-mesh graph instead of the shared one (works, but
 the shared one is what vanilla ships and what is verified live).
+
+### <a id="kf-decode"></a>KF decoding (`kf_decode.py`)
+
+Oblivion's creature and actor clips are mostly `NiBSplineCompTransformInterpolator`s. Their control points
+lie off the curve, so the curve is evaluated exactly as NifSkope's `glcontroller.cpp` does (degree 3,
+clamped integer knots, Cox–de Boor) and sampled at 30 fps. `basis_rows` computes the basis for every
+sample of a channel at once with `basis_weights`' arithmetic per element (a zero-width span adds
+nothing, as the scalar code skips it); each row is then multiplied into the control points one at a
+time, the same `w @ ctrl` call on a freshly allocated row, so the result does not depend on how BLAS
+handles a strided or batched operand. Measured 2026-12-14 on 406 KFs (goblin, grummite, horse, dog,
+minotaur, skeleton, imp, spriggan): every decoded array bit-identical to the per-sample loop, 32.6 s
+to 12.7 s. The loop was 30 of the 48 s that goblin and grummite spent in the creature stage, the
+stage's tail.
+
+`NiVisController` channels are kept as `vis_tracks` (the show/hide curve per node), never bone tracks:
+`hkx_behavior.detect_dissolve` reads them to recognise a creature whose death hides the body (ghost,
+wraith), which is then reproduced with Skyrim's own ash pile.
 
 ### `NiPathInterpolator`: a node moved along a curve (2026-11-22)
 

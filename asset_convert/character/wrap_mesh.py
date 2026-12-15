@@ -11,9 +11,7 @@ from scipy.spatial import cKDTree
 
 from asset_convert.character.skin_retarget import m44_to_np
 from asset_convert.nif import sse_nif
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: Coincident-vertex weld tolerance (UV seam twins).
 WELD_TOL = 1e-3

@@ -8,9 +8,7 @@ See: docs/commentary/asset_convert_nif.md#bsxflags-value-selection
 
 import re
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.collision.collision import bake_node_transform_into_body
 from asset_convert.collision.collision_falloutnv import is_fallout_source

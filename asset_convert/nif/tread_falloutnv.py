@@ -16,10 +16,8 @@ import numpy as np
 
 from asset_convert.havok.kf_decode import BoneTrack
 from asset_convert.nif.sequences import CYCLE_CLAMP, CYCLE_LOOP
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
 from asset_convert.sources import source_files
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: The actor events a tread plays on: the draw runs it, the sheathe rests it (FalloutRuntime's parts.cpp).
 TREAD_EVENTS = ('weaponDraw', 'weaponSheathe')

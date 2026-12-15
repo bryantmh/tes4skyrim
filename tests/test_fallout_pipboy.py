@@ -10,7 +10,7 @@ if not hasattr(time, 'clock'):
     time.clock = time.perf_counter
 
 import numpy as np
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from types import SimpleNamespace
 

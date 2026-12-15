@@ -179,8 +179,8 @@ def test_version_warning_banner_is_delimited_for_the_gui():
 
 
 def test_convert_prints_the_version_warning_without_aborting():
-    """convert.py must call the warning and must not gate on it."""
-    src = open(os.path.join(ROOT, 'convert.py'), encoding='utf-8').read()
+    """The pipeline must call the warning and must not gate on it."""
+    src = open(os.path.join(ROOT, 'convert_pipeline.py'), encoding='utf-8').read()
     assert 'python_version_warning()' in src
     assert 'format_python_warning' in src
     block = src.split('def _preflight(')[1].split(chr(10) + 'def ')[0]

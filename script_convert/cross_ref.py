@@ -3,6 +3,7 @@
 import mmap
 import os
 import re
+import sys
 
 from script_convert.constants import (
     PLACED_REF_SIGS, PLAYER_ALIAS_EXTENDS, SCHOOL_ENCHANT_SHADER, TYPE_MAP,
@@ -536,13 +537,16 @@ class CrossRefGraph:
                     self._merge_scan(out)
 
     def _merge_scan(self, out: dict):
-        """Fold one scan-range result (see _scan_range) into this graph."""
+        """Fold one scan-range result (see _scan_range) into this graph; base FormIDs are interned (one string each).
+
+        See: docs/commentary/performance.md#script-worker-memory
+        """
         self.formid_to_edid.update(out['formid_to_edid'])
         self.edid_to_formid.update(out['edid_to_formid'])
         self.script_formid_to_edid.update(out['script_formid_to_edid'])
         self.script_formid_to_type.update(out['script_formid_to_type'])
         self.record_scri.update(out['record_scri'])
-        self.record_base.update(out['record_base'])
+        self.record_base.update((ref, sys.intern(base)) for ref, base in out['record_base'].items())
         self.record_parent.update(out['record_parent'])
         self.record_type.update(out['record_type'])
         self.record_model.update(out['record_model'])

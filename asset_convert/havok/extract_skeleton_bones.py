@@ -24,14 +24,12 @@ import os
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert import paths
 from asset_convert.character.body_slots import slot_shapes
 from asset_convert.character.morrowind_body import bind_skeleton
 from asset_convert.character.skin_retarget import skin_transform_to_np
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 def source_skeleton(plugin: str) -> str:

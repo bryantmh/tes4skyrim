@@ -27,12 +27,9 @@ from core.plugin_masters import master_dirs, masters_from_export_header
 from core.worldspace_names import converted_worldspace_edid, renames_for
 from core.worker_budget import worker_count
 
-# Apply all PyFFI patches (time.clock fix, nif.xml condition fixes) before import
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.lod.terrain_lod_falloutnv import edid_keyed_lod_tiles, resolve_edid_keyed
 from asset_convert.sources import source_files
-from asset_convert.lod.terrain_nif import (CELL_SIZE, PYFFI_AVAILABLE,
+from asset_convert.lod.terrain_nif import (CELL_SIZE,
                                            build_terrain_nif, tile_solid_mask)
 from output_layout import assets_for
 from asset_convert.texture.dds_codec import (
@@ -1249,10 +1246,6 @@ def generate_terrain_lod(esm_path: Path, output_dir: Path,
         __import__('PIL')
     except ImportError:
         print("  ERROR: Pillow not installed — pip install Pillow")
-        return False
-
-    if not PYFFI_AVAILABLE:
-        print("  ERROR: pyffi not available")
         return False
 
     srcs = ', '.join([esm_path.name] + [Path(p).name

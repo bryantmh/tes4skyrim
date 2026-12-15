@@ -54,7 +54,7 @@ shader properties and the alpha-fade controllers untouched.
 
 import os
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.game_paths import current_namespace
 

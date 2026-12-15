@@ -11,6 +11,10 @@ Usage:
   python gui.py --cli    # headless CLI wrapper (see --help)
 """
 
+from core.no_wmi import skip_wmi
+
+skip_wmi()
+
 import argparse
 import importlib.util
 import os

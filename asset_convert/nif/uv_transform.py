@@ -9,9 +9,7 @@ value; rotation has no Skyrim equivalent and is not carried.
 See: docs/commentary/asset_convert_shader.md#texture-transform
 """
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.nif_flags import (TT_SCALE_U, TT_SCALE_V,
                                          TT_TRANSLATE_U, TT_TRANSLATE_V)

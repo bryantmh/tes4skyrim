@@ -16,7 +16,7 @@ Two things make this harder than reading the shape that carries the triangles:
 See: docs/commentary/asset_convert_nif.md#morrowind-surface-materials
 """
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.shaders import base_texture_path
 from tes4_export.record_types.morrowind_materials import material_of

@@ -9,7 +9,7 @@ import pytest
 from asset_convert.lod import terrain_lod as lod
 from asset_convert.lod.terrain_nif import build_terrain_nif, tile_solid_mask
 from tes5_import.base.writer import pack_record, pack_subrecord, pack_group, pack_tes4_header
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _read(blob):

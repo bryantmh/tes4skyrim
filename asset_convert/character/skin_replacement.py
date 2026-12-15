@@ -8,9 +8,6 @@ from pathlib import Path
 
 import numpy as np
 
-# Apply all PyFFI patches (time.clock fix, nif.xml condition fixes) before import
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert import paths
 from asset_convert.character.body_slots import HEAD_NECKS, is_skin_shape, slot_shapes
 from asset_convert.character.mesh_cut import cut
@@ -18,12 +15,7 @@ from asset_convert.character.morrowind_coverage import NECK_PART
 from asset_convert.character.morrowind_fill import seat, skin_field
 from asset_convert.character.skin_retarget import load_skeleton, regen_skin_partition
 from asset_convert.character.skyrim_overrides import SBP_30_HEAD
-
-try:
-    from pyffi.formats.nif import NifFormat
-    _PYFFI = True
-except ImportError:
-    _PYFFI = False
+from asset_convert.nif.nifcore import NifFormat
 
 
 # Texture path prefixes that identify embedded body-skin geometry in Oblivion
@@ -889,7 +881,7 @@ def splice_body_geometry(data, skin_info: dict, fill_body_part: int = 32,
     """
     morrowind_fill = not skin_info and fill
     skin_info = skin_info or partition_skin_info(fill, female, race)
-    if not skin_info or not _PYFFI:
+    if not skin_info:
         return 0
     armor_root, bone_map = _armor_bone_map(data)
     if armor_root is None or not bone_map:

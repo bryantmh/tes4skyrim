@@ -27,6 +27,7 @@ from scipy.spatial import cKDTree
 
 from asset_convert import paths
 from asset_convert.character import head_fit
+from asset_convert.character.race_packs import OB_HEAD_MESH
 from asset_convert.character.morrowind_body import body_groups
 from asset_convert.character.skin_retarget import (SKEL_MORROWIND, SKEL_OBLIVION, SKYRIM,
                                                    load_skeleton)
@@ -73,7 +74,7 @@ _OB_BODY_DIR = paths.EXPORT / 'Oblivion.esm' / 'meshes' / 'characters' / '_male'
 _OB_CHAR_DIR = _OB_BODY_DIR.parent
 
 #: Oblivion's head group: the head and its separate ears mesh.
-_OB_HEAD_PARTS = (head_fit.OB_HEAD_MESH, Path('imperial') / 'earshuman.nif')
+_OB_HEAD_PARTS = (OB_HEAD_MESH, Path('imperial') / 'earshuman.nif')
 
 #: gender -> {wrap group: Oblivion body part NIFs}, grouped by Skyrim target surface.
 _OB_BODY_SETS = {

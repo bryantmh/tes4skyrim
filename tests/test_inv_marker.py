@@ -13,7 +13,7 @@ if not hasattr(time, 'clock'):
 
 import numpy as np
 import pytest
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.inv_marker import compute_inv_rotation, rotation_for_view
 

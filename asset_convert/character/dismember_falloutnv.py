@@ -9,7 +9,7 @@ bit keeps them off and the geometry prep carries it through.
 See: docs/commentary/asset_convert_falloutnv.md#dismemberment-gore-caps
 """
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.character.skyrim_overrides import SBP_34_FOREARMS
 from asset_convert.collision.collision_falloutnv import is_fallout_source

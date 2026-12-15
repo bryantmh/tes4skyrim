@@ -348,8 +348,8 @@ it). Unused imports/undefined names are checked at turn end.
   meshes with `asset_convert/nif/sse_nif.py` (`read_nif`). Output is written LE
   (uv2=83). **Except `.hkx`: every shipped hkx is 64-bit** via
   `convert_hkx_to_amd64()`.
-- Use `references/nif [version].xml` for valid Skyrim NIFs (newer than pyffi
-  2.2.3's); analyze with pyffi plus the clock monkey patch.
+- Use `references/nif [version].xml` for valid Skyrim NIFs (newer than the
+  `asset_convert/nif/nif.xml` we load); analyze with `asset_convert.nif.nifcore`.
 - `output/Oblivion.esm` is a folder (the file is `output/Oblivion.esm/Oblivion.esm`);
   a write failure there means overwriting a folder, not a locked file.
 

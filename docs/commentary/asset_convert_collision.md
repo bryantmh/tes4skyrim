@@ -862,6 +862,37 @@ Three crashes in converted Morrowind_ob traced to one mesh, named directly in th
 - **Scale of the bug**: 3 meshes in Morrowind_ob, 4 in Oblivion.esm; 0 in Nehrim/SI. After the fix the paintbrushes and `crescentblade` get real MOPP+CMS (collision preserved), the two `inucaveuplant` hulls are dropped, and the only remaining packed shape is `gnarlspawner.nif`'s **`bhkSPCollisionObject` trigger phantom** — a deliberately-preserved type (see the constrained-objects section) that goes through `_convert_shape`, not the rebuilder. It now ships `data.num_sub_shapes = 1`, so it is structurally safe even though it keeps the fallback shape. **SUPERSEDED 2026-08-22:** keeping the fallback shape at all was wrong -- Skyrim never loads that type, and it caused the 2 GB-memcpy heap corruption documented below. `gnarlspawner`'s phantom now carries MOPP+CMS (the `bhkSPCollisionObject` / `bhkSimpleShapePhantom` types are still preserved; only the shape inside changed, geometry exact at 120->120 and 124->124 triangles), and the packed shape is no longer emitted anywhere.
 - **Verify**: `python tools/nif/nif_block_scan.py output/<plugin>/meshes --has bhkPackedNiTriStripsShape`; any hit must have `data.num_sub_shapes >= 1` covering all vertices. Note the scanner reads the header block-type *table*, so it flags a file whose table still lists the type — confirm with a block walk before concluding a real shape is present.
 
+<a id="mopp-bridge-job-loop"></a>
+
+## The MOPP bridge job loop (2026-12-14)
+
+**Code:** `asset_convert/collision/mopp_bridge.py` (`LOOP_PATCH`), `core/job_loop.py`.
+
+A bridge launch costs ~20 ms before any work: a trivial `whoami.exe` takes 18.9 ms on
+the same machine, the bridge's `--help` 20.0 ms, a one-triangle job 20.8 ms. It is
+Windows process creation, not Havok start-up. The source needs the Havok SDK (not
+available), so the 32-bit exe (SHA-1 `1419672e…`) is patched instead; a copy goes in
+`<data>/temp/moppbridge_loop_<hash>.exe` and each converter process keeps one live.
+
+- The CRT's `call main` at `0x43cb72` calls a cave in the `.text` slack at `0x4620e0`
+  (`.text` VirtualSize raised to `0x61200`): it reads frames from stdin (u32 length,
+  then `input\0report\0`, at most `0xbc0` bytes, into `.data` slack at `0x47a440`;
+  `.data` VirtualSize raised to `0x4000`), calls `main(6, {argv0, --input, in,
+  --output, out, --no-stdout}, envp)`, and writes `\n@0\n` or `\n@1\n` to stdout.
+  EOF or an oversized frame returns 0. `DYNAMIC_BASE` is cleared so the cave's
+  absolute addresses hold. Progress text goes to stderr, so stdout carries only the
+  done lines.
+- `main` wraps the job in a try/catch and initializes and quits Havok per call; a
+  failing job (missing input) answers `@1` and the next job runs normally.
+
+Measured on 75 captured jobs from two Oblivion samples: every report from one looping
+process equals the fresh-process report (paths aside); 304 jobs (4 passes plus a
+failing job per pass) ran in one process with private memory flat at ~2 MB; 27 ms per
+job against 42 ms fresh. Tiny hulls that crash the bridge (see above) end the live
+process; the next job starts a new one, and all 75 real jobs still matched when 30
+crashing jobs were mixed in. Another thread, a path outside the ANSI code page, or
+an unknown build runs one process per job as before.
+
 ## Constrained objects: chains, swinging traps, gates, trigger phantoms (2026-07-15)
 <a id="constrained-objects-chains-swinging-traps"></a>
 Besides the non-T rotation root cause above, the "chains/traps look right but never move when touched/grabbed" cluster had four more independent causes, all in `asset_convert/collision/collision.py`:

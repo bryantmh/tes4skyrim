@@ -30,7 +30,7 @@ from pathlib import Path
 if not hasattr(time, 'clock'):
     time.clock = time.perf_counter
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 # GPU bone-palette limits: Oblivion-era hardware allowed more, but Skyrim
 # (LE and SSE) cap skinned draw calls at 80 bones per partition; vanilla

@@ -25,8 +25,8 @@ from tes4_export.record_types.morrowind_scripts import export_SCPT
 from tes4_export.morroblivion import MorroblivionModels
 from tes4_export.morrowind_cell import parse_cell as _parse
 from tes4_export.morrowind_pathgrid import pathgrid_records
-from tes4_export.morrowind_patch import (PATCH_NAME, collect_gap_records, export_patch,
-                                         patch_formid, register_source)
+from tes4_export.morrowind_patch import PATCH_NAME, patch_formid, register_source
+from tes4_export.morrowind_patch_build import collect_gap_records, export_patch
 
 #: Struct layouts of the fixed subrecords the tests author.
 _WPDT = '<fihHffH6Bi'
@@ -314,7 +314,7 @@ def test_a_tes3_export_without_dialogue_is_still_tes3(tmp_path):
 
     See: docs/commentary/tes5_import_world.md#tes3-dont-havok-settle
     """
-    from tes5_import.dialogue.morrowind_sidecar import is_tes3_export
+    from core.plugin_masters import is_tes3_export
     plugin = _export(tmp_path, 'Groundcover.esp', [_rec('STAT', 'grass')])
     assert not os.path.isfile(os.path.join(plugin, 'MWDI.txt'))
     assert is_tes3_export(plugin)

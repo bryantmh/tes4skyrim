@@ -156,7 +156,7 @@ def _native_missing(mod: str, purpose: str) -> 'Missing | None':
                       if f.name.startswith(mod) and f.suffix in ('.pyd', '.so'))
     suffix = sysconfig.get_config_var('EXT_SUFFIX') or '.pyd'
     return Missing(
-        f'{mod}{suffix} (compiled navmesh extension)',
+        f'{mod}{suffix} (compiled extension)',
         purpose,
         'python native/build.py\n'
         '(needs "Build Tools for Visual Studio" with the C++ workload; a full\n'
@@ -237,7 +237,7 @@ def _load_config() -> dict:
     reporting Skyrim SE as missing when the user has simply pointed the config
     at it.
     """
-    from convert import load_config
+    from source_paths import load_config
     try:
         return load_config()
     except Exception:
@@ -298,14 +298,7 @@ _REQUIREMENTS = {
     ],
 
     'meshes': [
-        lambda: _pip('pyffi', 'PyFFI', 'Reading and writing NIF meshes'),
-        # PyFFI imports `distutils`, which Python REMOVED from the stdlib in
-        # 3.12; setuptools is what puts it back. Probed by the module it
-        # supplies rather than by 'setuptools', because that is what actually
-        # has to import -- and probed here, with PyFFI, since a missing
-        # distutils fails at PyFFI's import, not at any use of setuptools.
-        lambda: _pip('distutils', 'setuptools',
-                     'Supplies distutils for PyFFI on Python 3.12+'),
+        lambda: _native_missing('_nifcore_native', 'Reading and writing NIF meshes'),
         lambda: _pip('numpy', 'numpy', 'Mesh, skin and collision math'),
         lambda: _pip('scipy', 'scipy', 'Collision convex hulls and skin retargeting'),
         lambda: _pip('lz4', 'lz4', 'Reading vanilla Skyrim SE BSAs for reference assets'),
@@ -316,13 +309,13 @@ _REQUIREMENTS = {
     ],
 
     'speedtrees': [
-        lambda: _pip('pyffi', 'PyFFI', 'Writing the generated flora NIFs'),
+        lambda: _native_missing('_nifcore_native', 'Writing the generated flora NIFs'),
         lambda: _pip('numpy', 'numpy', 'Branch and leaf geometry generation'),
         lambda: _pip('scipy', 'scipy', 'Tree collision hull generation'),
     ],
 
     'creatures': [
-        lambda: _pip('pyffi', 'PyFFI', 'Reading creature meshes and skeletons'),
+        lambda: _native_missing('_nifcore_native', 'Reading creature meshes and skeletons'),
         lambda: _pip('numpy', 'numpy', 'Skeleton, ragdoll and animation math'),
         lambda: _pip('scipy', 'scipy', 'Ragdoll body fitting'),
         lambda: _bundled_exe(
@@ -334,8 +327,8 @@ _REQUIREMENTS = {
         lambda: _pip('numpy', 'numpy', 'Navmesh geometry'),
         lambda: _pip('scipy', 'scipy', 'Navmesh triangulation'),
         lambda: _pip('shapely', 'shapely', 'Navmesh corridor boolean union'),
-        lambda: _pip('pyffi', 'PyFFI', 'Reading converted meshes for collision '
-                                       'and OBND bounds'),
+        lambda: _native_missing('_nifcore_native', 'Reading converted meshes for collision '
+                                                    'and OBND bounds'),
         lambda: _native_missing('_navgrow_native',
                                 'Navmesh corridor growth (required -- there is no '
                                 'Python fallback, by design)'),
@@ -360,7 +353,7 @@ _REQUIREMENTS = {
         lambda: _pip('PIL', 'Pillow', 'Compositing terrain-LOD textures and the '
                                       'object-LOD normal atlas -- terrain LOD '
                                       'produces no tiles at all without it'),
-        lambda: _pip('pyffi', 'PyFFI', 'Building the _far.nif LOD meshes'),
+        lambda: _native_missing('_nifcore_native', 'Building the _far.nif LOD meshes'),
         lambda: _pip('numpy', 'numpy', 'Terrain mesh generation'),
         lambda: _bundled_exe(
             'external/lodgen/LODGenx64.exe', 'LODGenx64.exe',
@@ -368,7 +361,7 @@ _REQUIREMENTS = {
     ],
 
     'skyrim_patch': [
-        lambda: _pip('pyffi', 'PyFFI', 'Editing the body meshes'),
+        lambda: _native_missing('_nifcore_native', 'Editing the body meshes'),
         lambda: _pip('numpy', 'numpy', 'Mesh math'),
     ],
 

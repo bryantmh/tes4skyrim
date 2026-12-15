@@ -3,7 +3,7 @@
 See: docs/commentary/asset_convert_falloutnv.md#material-alpha-blend
 """
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: NiAlphaProperty flags: blending on, SRC_ALPHA (6) source, INV_SRC_ALPHA (7) destination.
 FADE_BLEND_FLAGS = 0x00ED

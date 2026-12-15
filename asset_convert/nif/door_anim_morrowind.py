@@ -14,7 +14,7 @@ See: docs/commentary/asset_convert_nif.md#morrowind-door-animation
 
 import math
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.collision.cms import decode_cms_materials
 from asset_convert.collision.cms_builder import (GAME_UNITS_PER_HAVOK,

@@ -17,10 +17,8 @@ from asset_convert.havok.kf_writer import transform_interpolator
 from asset_convert.nif.morphs import object_palette
 from asset_convert.nif.sequences import CYCLE_CLAMP, CYCLE_LOOP, transform_manager
 from asset_convert.nif.tread_falloutnv import tread_sequences
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
 from asset_convert.sources import source_files
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 _NODE_NAME_RE = re.compile(rb'##[A-Za-z0-9_:.]{1,40}')
 #: (clip folder under characters, sequence name suffix): third person, then first person.

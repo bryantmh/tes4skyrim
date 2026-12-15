@@ -12,9 +12,7 @@ See: docs/commentary/asset_convert_animation.md#morrowind-object-animation
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: NiKeyframeData.rotation_type XYZ_ROTATION_KEY: three float curves, not quaternions.
 XYZ_ROTATION_KEY = 4

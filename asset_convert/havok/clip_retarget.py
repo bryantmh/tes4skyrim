@@ -20,9 +20,7 @@ import numpy as np
 
 from asset_convert.havok.hkx_skeleton import Bone, find_skeleton_root
 from asset_convert.havok.kf_decode import BoneTrack, DecodedClip
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import source_files
 
 

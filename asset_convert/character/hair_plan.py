@@ -15,7 +15,7 @@ from collections import Counter, namedtuple
 from functools import lru_cache
 
 from core.plugin_masters import master_dirs
-from asset_convert.character.head_fit import OB_HEAD_MESH, fit_race_for_hair
+from asset_convert.character.race_packs import OB_HEAD_MESH, fit_race_for_hair
 from asset_convert.game_paths import current_namespace
 from asset_convert.sources import source_files
 from output_layout import assets_for

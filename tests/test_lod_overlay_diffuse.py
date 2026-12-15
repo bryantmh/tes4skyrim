@@ -27,6 +27,7 @@ import struct
 import pytest
 
 from asset_convert.lod import lod_far_gen
+from asset_convert.nif.nifcore import NifFormat
 
 OVERLAY = 'tes4/rocks/greatforestrock03.dds'
 #: A DXT5 diffuse that is NOT an overlay -- alpha here is a real cutout mask.
@@ -41,9 +42,6 @@ _OFF_MIPS, _OFF_PF_FLAGS = 28, 80
 @pytest.fixture
 def nif():
     """The patched NifFormat, whose layouts the fixtures are built from."""
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     return NifFormat
 
 

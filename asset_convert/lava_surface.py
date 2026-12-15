@@ -50,9 +50,7 @@ import io
 import math
 import os
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 # Skyrim NIF stream: version 20.2.0.7, user 12, user2 83 (LE).  The pipeline
 # always writes LE; SSE loads it natively.

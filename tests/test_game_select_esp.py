@@ -48,7 +48,7 @@ def _psc(name):
 @pytest.fixture(scope='module')
 def skyrim_esm():
     """The installed Skyrim.esm, which the MQ101 override and the scroll copy from."""
-    from convert import load_config
+    from source_paths import load_config
     from source_paths import find_game_path
     try:
         cfg = load_config()

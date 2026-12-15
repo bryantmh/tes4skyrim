@@ -32,6 +32,7 @@ if not hasattr(time, 'clock'):
 # pipeline's dechunker); this tool is the CLI front-end.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from asset_convert.collision.mopp import walk_mopp
+from asset_convert.nif.nifcore import NifFormat
 
 
 def expected_keys(mopp_shape):
@@ -42,7 +43,6 @@ def expected_keys(mopp_shape):
     asset_convert.collision.cms (validated 200/200 against vanilla meshes).
     Returns None when the key set cannot be derived.
     """
-    from pyffi.formats.nif import NifFormat
     inner = getattr(mopp_shape, 'shape', None)
     if inner is None:
         return None
@@ -62,7 +62,6 @@ def validate_nif(path, verbose=False, counter=None):
 
     counter: optional dict aggregating executed-opcode counts across files.
     """
-    from pyffi.formats.nif import NifFormat
     issues = []
     data = NifFormat.Data()
     with open(path, 'rb') as f:

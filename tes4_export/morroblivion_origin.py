@@ -18,8 +18,7 @@ See: docs/commentary/tes4_export_morrowind.md#morroblivion-origin-shift
 import io
 import os
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.sources import source_files
 from asset_convert.sources.morrowind_assets import find_archived_mesh
@@ -57,7 +56,6 @@ def _lowest(node, acc: float, collision: set, found: dict) -> None:
 
 def _bottoms(path) -> tuple:
     """(render bottom, collision bottom) in model space; None where absent."""
-    apply_patches()
     data = NifFormat.Data()
     data.read(io.BytesIO(source_files.read_bytes(path)))
     found = {'rend': None, 'coll': None}

@@ -25,11 +25,11 @@ from asset_convert.sources import source_registry
 from output_layout import plugin_esm
 from core.runtime_paths import SIDECAR_DIR
 from core.skyrim_language import text_codec
-from core.plugin_masters import (export_root, export_source,
+from core.plugin_masters import (export_root, is_tes3_export,
                                  get_masters_from_binary,
                                  masters_from_export_header)
-from tes4_export.morrowind_ids import encode_editor_id, load_index
-from tes4_export.morrowind_patch import PATCH_NAME, START_SCRIPTS_SIG
+from asset_convert.nif.morroblivion_textures import PATCH_NAME
+from tes4_export.morrowind_ids import START_SCRIPTS_SIG, encode_editor_id, load_index
 
 from .morrowind_placements import (PLACED_EXPORTS, SCRIPTED_EXPORTS, SCRIPTED_TYPES, TES4_PLUGIN_PREFIX,
                                    cell_place, export_records, first_placements, folder_tables,
@@ -850,11 +850,6 @@ def _journal_quests(writer, out_dir: str, plugin_name: str,
     packages = write_ai_packages(writer, out_dir, plugin_name, export_dir)
     print(f'    sidecar: {packages} AI package(s) written as PACK')
     return 1 if quests else 0
-
-
-def is_tes3_export(export_dir: str) -> bool:
-    """True when this export came from TES3, by its `_HEADER.txt` source."""
-    return export_source(export_dir) == 'TES3'
 
 
 def _converted_sounds(esm_path: str, own_only: bool = False) -> dict:

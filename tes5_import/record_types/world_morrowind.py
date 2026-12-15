@@ -29,7 +29,7 @@ from script_convert.pipeline import build_vmad_object_script
 from ..base.master_export import values_of
 from ..base.writer import pack_subrecord
 from ..dialogue.morrowind_placements import first_placements, script_named_ids
-from ..dialogue.morrowind_sidecar import is_tes3_export
+from core.plugin_masters import is_tes3_export
 from .common import get_float, get_formid, get_int
 
 #: REFR record flag: the ref is not settled by Havok when its cell loads.

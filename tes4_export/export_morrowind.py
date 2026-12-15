@@ -64,7 +64,7 @@ from .record_types.morrowind_magic import (MORROWIND_MAGIC_EXPORTERS,
                                            game_settings,
                                            synthesized_effects)
 from .record_types.morrowind_scripts import MORROWIND_SCRIPT_EXPORTERS
-from .record_types.common import escape_value
+from .record_types.common import escape_value, format_record
 from .text_encoding import HEADER_KEY
 from .tes3_reader import (file_type, forget_reads, get_subrecord, is_tes3, read_file,
                           read_masters)
@@ -970,24 +970,6 @@ def _collect_cell(rec, ctx: MorrowindContext, out: dict) -> None:
     out['CELL'].extend(cells)
     for signature, form_id, lines in placements:
         out[signature].append((form_id, lines))
-
-
-def format_record(signature: str, form_id: str, lines: list) -> str:
-    """One record as the same delimited block the TES4 exporter writes.
-
-    A `RecordFlags=` line among `lines` supplies the header flags.
-    """
-    out = ['---RECORD_BEGIN---', f'Signature={signature}',
-           f'FormID={form_id}']
-    edid = [line for line in lines if line.startswith('EditorID=')]
-    if edid:
-        out.append(edid[0])
-    flags = [line for line in lines if line.startswith('RecordFlags=')]
-    out.append(flags[-1] if flags else 'RecordFlags=0')
-    out.extend(line for line in lines
-               if not line.startswith(('EditorID=', 'RecordFlags=')))
-    out.append('---RECORD_END---')
-    return '\n'.join(out)
 
 
 def write_export(out: dict, output_dir: str) -> dict:

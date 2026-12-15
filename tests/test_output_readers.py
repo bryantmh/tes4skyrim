@@ -8,6 +8,7 @@ import pytest
 
 from asset_convert.sources import bsa_pack, output_files
 from tests.test_death_pile_bounds import _write_pile
+from asset_convert.nif.nifcore import NifFormat
 
 GHOST = {'dissolves_on_death': True, 'death_pile': 'ghostdeathpile.nif',
          'body_dir': 'Actors\\tes4\\oblivion\\ghost'}
@@ -118,7 +119,6 @@ def test_grass_source_found_in_an_archived_master(tmp_path, monkeypatch):
 
 def _write_skyrim_nif(path):
     """A Skyrim-version (20.2.0.7, 12/83) NIF at `path` whose root is a bare NiNode."""
-    from pyffi.formats.nif import NifFormat
     data = NifFormat.Data(version=0x14020007, user_version=12, user_version_2=83)
     data.roots = [NifFormat.NiNode()]
     path.parent.mkdir(parents=True, exist_ok=True)

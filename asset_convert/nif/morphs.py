@@ -11,12 +11,10 @@ See: docs/commentary/asset_convert_nif.md#morph-emulation
 """
 
 import numpy as np
-from pyffi.object_models.xml.array import Array as _Arr
+from asset_convert.nif.nifcore import Array as _Arr
 
 from asset_convert.lod.mesh_decimate import vertex_normals
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.sequences import (CB_OFFSETS, append_sibling_entry, shallow_clone,
                                          palette_bytes, palette_lookup)
@@ -36,7 +34,7 @@ def _all_attr_names(cls):
     return names
 
 
-def _copy_block_fields(src, dst):
+def copy_block_fields(src, dst):
     """Field-by-field copy of a PyFFI block (scalars, compounds, arrays).
 
     Reference-typed fields are copied as POINTERS (shared blocks); the caller
@@ -353,12 +351,12 @@ def _own_properties(clone):
         if prop is None:
             continue
         mine = prop.__class__()
-        _copy_block_fields(prop, mine)
+        copy_block_fields(prop, mine)
         mine.controller = None
         tex = getattr(prop, 'texture_set', None)
         if tex is not None:
             mine.texture_set = tex.__class__()
-            _copy_block_fields(tex, mine.texture_set)
+            copy_block_fields(tex, mine.texture_set)
         clone.bs_properties[i] = mine
 
 
@@ -390,9 +388,9 @@ def _bake_morph_clone(geom, base, pos, name):
     """A sibling shape at vertex positions `pos`, normals and tangents rebuilt."""
     gdata = geom.data
     clone = geom.__class__()
-    _copy_block_fields(geom, clone)
+    copy_block_fields(geom, clone)
     cdata = gdata.__class__()
-    _copy_block_fields(gdata, cdata)
+    copy_block_fields(gdata, cdata)
     _set_xyz(cdata.vertices, pos)
     if cdata.has_normals:
         _set_xyz(cdata.normals, _frame_normals(gdata, base, pos))

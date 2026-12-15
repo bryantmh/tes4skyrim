@@ -9,8 +9,6 @@ gear takes the converter's hair partition 131.
 See: docs/commentary/tes4_export_falloutnv.md#fnv-biped-slots
 """
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.collision.collision_falloutnv import is_fallout_source
 
 #: FO3/FNV BMDT bit -> Skyrim body part; head-ward entries first so they win.

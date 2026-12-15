@@ -7,7 +7,7 @@ import pytest
 from asset_convert.game_paths import current_namespace, set_namespace
 from asset_convert.nif import nif_converter as nc
 from asset_convert.texture.texture_prune import texture_refs_in
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 @pytest.fixture

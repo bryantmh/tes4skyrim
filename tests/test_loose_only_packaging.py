@@ -15,7 +15,7 @@ import zipfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
-import convert
+import convert_pipeline
 from asset_convert.sources.bsa_pack import LOOSE_ONLY_DIRS, packed_dirs
 
 
@@ -44,7 +44,7 @@ def test_zip_carries_the_fragment_loose(tmp_path):
     """The zip is the delivered mod, so an unpacked tree has to ride in it."""
     src = _mod_tree(tmp_path)
     out = str(tmp_path / 'output')
-    assert convert.phase_pack_zip('Oblivion.esm', {}, output_dir=out)
+    assert convert_pipeline.phase_pack_zip('Oblivion.esm', {}, output_dir=out)
     names = zipfile.ZipFile(
         tmp_path / 'output' / 'Finished Mods' / 'Oblivion.esm.zip').namelist()
     assert 'SKSE/Plugins/CreatureRuntime/animation/Oblivion.json' in names

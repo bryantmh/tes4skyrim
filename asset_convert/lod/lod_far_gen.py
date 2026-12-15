@@ -46,11 +46,9 @@ from core.worker_budget import worker_count
 
 from asset_convert.game_paths import (current_namespace,
                                       set_namespace, win_join)
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
 from asset_convert.texture.parallax import strip_alpha_to_bc1
 from asset_convert.sources import output_files
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.lod.mesh_decimate import (compute_tangents,
                                              is_boundary_fraction,
                                              qem_decimate, vertex_normals,

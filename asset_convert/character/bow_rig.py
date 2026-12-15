@@ -30,9 +30,7 @@ Vanilla weight profile (measured from steelbow.nif, tip |y| ≈ 57):
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.character.skin_retarget import (
     get_block_name,
@@ -336,8 +334,7 @@ def add_bow_rig(data, string_masks: dict) -> int:
 
             try:
                 block.update_skin_partition(
-                    maxbonesperpartition=18, maxbonespervertex=4,
-                    stripify=False, stitchstrips=False, padbones=False)
+                    maxbonesperpartition=18, maxbonespervertex=4, padbones=False)
             except Exception:
                 pass
 

@@ -18,9 +18,7 @@ See: docs/commentary/asset_convert_nif.md#morrowind-collision
 
 import os
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.collision.cms_builder import GAME_UNITS_PER_HAVOK, build_cms_collision
 from asset_convert.collision.collision_hulls import build_clutter_hull, set_box_inertia
@@ -625,7 +623,7 @@ def build_skin_partitions(data, stats=None) -> int:
             block.update_skin_partition(
                 maxbonesperpartition=_MAX_BONES_PER_PARTITION,
                 maxbonespervertex=_MAX_WEIGHTS_PER_VERTEX,
-                stripify=False, padbones=False, verbose=0)
+                padbones=False)
         except Exception:
             _count(stats, 'mw_skin_failed')
             continue

@@ -18,6 +18,7 @@ import random
 import sys
 from collections import Counter, defaultdict
 from multiprocessing import Pool, cpu_count
+from asset_convert.nif.nifcore import NifFormat
 
 # tools/nif/ -> repo root is three levels up (matches the other tools/nif/
 # scripts since the 2026-08-26 reorganisation).
@@ -27,9 +28,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 
 def scan(path):
     """-> (rel_top_folder, [(glossiness, spec_rgb, strength, emissive), ...])"""
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     out = []
     try:
         d = NifFormat.Data()
@@ -183,9 +181,6 @@ _TEX_SLOTS = ('base', 'dark', 'detail', 'gloss', 'glow', 'bump_map',
 
 
 def scan_source_signal(path):
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     props, slots, modes, misc = Counter(), Counter(), Counter(), Counter()
     try:
         d = NifFormat.Data()

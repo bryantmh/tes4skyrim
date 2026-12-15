@@ -23,6 +23,7 @@ import random
 import sys
 from collections import Counter
 from multiprocessing import Pool, cpu_count
+from asset_convert.nif.nifcore import NifFormat
 
 # tools/nif/ -> repo root is three levels up (matches the other tools/nif/
 # scripts since the 2026-08-26 reorganisation).
@@ -43,9 +44,6 @@ BSX = {0: 'animated', 1: 'havok', 2: 'ragdoll', 3: 'complex', 4: 'addon',
 
 
 def scan(path):
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     mats, roots, bsx = Counter(), Counter(), Counter()
     try:
         d = NifFormat.Data()

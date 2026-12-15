@@ -22,8 +22,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
 from asset_convert.nif import nif_converter_morrowind as mw
 

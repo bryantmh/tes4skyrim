@@ -2330,7 +2330,7 @@ empty navmeshes with every XNDP door link dropped**, which no test caught.
 ### <a id="one-file-every-build"></a>One cache file holds every build of its cell
 
 **Code:** `navmesh/geom_cache.py` (`geom_cache_store`, `geom_cache_load`, `prune`),
-`cache_audit.rekey_entry`, `worker._verify_against_cache`, `pipeline_records._phase4a_navmesh`.
+`geom_cache.cached_build`, `worker._verify_against_cache`, `pipeline_records._phase4a_navmesh`.
 
 A cell is often built more than once per run, each build with its own input hash: a pinned cell
 decides its doors unpinned and then builds pinned; a door with no Door Triangle rebuilds with paths
@@ -2361,6 +2361,11 @@ Builds from inputs that no longer exist (an old pin, a mesh since replaced) neve
 old cap of 24 per file kept them for nothing: a 3,000-file sample of Oblivion's cache held up to 8
 builds a file, Nehrim's and Morrowind_ob's up to 12 (measured 2026-12-13). Only a FULL run prunes:
 cellview's builds (edge pins only, or one interior) use a different or partial set of a cell's builds.
+
+`prune` reopens only the files that may hold an unused build. Each load and store also records the
+builds the file holds (`geom_cache._HELD`), and a file whose builds were all used this run is skipped.
+On a cold Oblivion run every file is in that state: reopening all ~9,500 of them, one at a time, took
+52 s of a 1,493 s build to drop nothing (measured 2026-12-14).
 
 ## The shared navmesh cache — design rationale
 <a id="shared-navmesh-cache-design-rationale"></a>
@@ -2859,8 +2864,8 @@ its 40-cell sample from those, found 40/40 identical, and adopted the other
 navmesh code alone made stale: one of the file's stored builds (its newest or
 one under `more`) must have the job's key under the file's own stored tag, so
 the inputs (meshes, references, pins) are today's; that build is the one proven
-and re-keyed. An entry whose inputs changed is neither sampled nor re-keyed; it
-regenerates on its own. Before, both kinds were sampled, so a machine whose
+and later adopted at lookup ([adopt on lookup](#adopt-on-lookup)). An entry whose
+inputs changed is neither sampled nor adopted; it regenerates on its own. Before, both kinds were sampled, so a machine whose
 loose meshes changed 4,049 of Oblivion's cells failed nearly every adoption on
 one of them and regenerated all 28,719 cells; and a passing sample re-keyed
 those cells without proof.
@@ -5528,9 +5533,42 @@ the same pins gave 143 / 170. Same code, same inputs, different answer — which
 located the difference in how the pins were fetched, not in how they were
 applied.
 
+### <a id="adopt-on-lookup"></a>Adoption happens at lookup, for every build
+
+**Code:** `geom_cache.adopt_cache`, `cached_build`, `cache_audit.adopt_if_unchanged`.
+
+Adoption used to re-key the cache up front (`rekey_cache`): for each pathgrid
+job, the hash its inputs give today replaced the old one. That covered only
+jobs that exist before generation. A seeded cell's hash comes from its
+neighbor-flood graph and a door rebuild's from the first build's result, so
+neither can be computed up front. Every seeded cell therefore regenerated after
+any navmesh code edit: 5,598 cells at about 28/s, against about 199/s on a warm
+cache (Oblivion, 2026-12-14). The re-key also left one build per file, so a
+pathgrid cell's regrow builds regenerated too.
+
+Now adoption writes `ADOPTED_TAG` into the cache directory, naming the tag it
+was proven for, once a sample has reproduced. Both the import's own check and
+the offline `tools/navmesh/navmesh_adopt.py` (which the pre-push hook runs) do
+this, and neither re-keys anything. While the current tag equals the one in
+`ADOPTED_TAG`, every lookup that misses hashes the same inputs under the tag
+its file was written with. On a hit it re-stores that build under today's hash
+and keeps the file's other builds. Pathgrid, seeded, regrown and door-rebuild
+lookups go through the same path. The marker names its tag, so after the next
+code change it serves nothing until a new sample proves that code too.
+
+An adopted build keeps its open lattice, and the proof compares it as well:
+the sampled cell's fresh base build must reproduce the stored lattice exactly
+(`cache_audit._reproduces`); a build stored before lattices were cached is
+proven on its geometry alone and keeps none. Dropping the lattice, as adoption
+first did, quietly undid [regrow reuse](#regrow-reuse): `regrow_unchanged`
+needs every build's mask, so each regrown cell ran its seeded build again, a
+build no warm run had ever stored. On Oblivion's 5,597-cell seeded wave that ran
+at 46/s against 199/s warm, and 3,103 files gained a build identical to one they
+already held (2026-12-14).
+
 ### <a id="adopt-and-pins"></a>An adopt must not re-key a cell whose pins changed
 
-**Code:** `cache_audit.rekey_cache`, `_stale_by_code`.
+**Code:** `geom_cache.cached_build`, `cache_audit._stale_by_code`.
 
 Pins are baked into the stored geometry at build time; a cache hit returns it
 without applying them again. The pin digest is part of the cell's hash, so a
@@ -5540,9 +5578,9 @@ now, pin digest included, so a cell pinned since the cache was built got
 today's pinned hash stamped onto its unpinned geometry and was never rebuilt.
 Seen on Nehrim: three freshly pinned SchattenrufMine cells adopted, not rebuilt.
 
-The re-key now proves every input is unchanged, pins included: the entry's own
-stored tag with today's inputs must reproduce its stored hash. If it doesn't,
-the entry is left stale and the cell rebuilds. That covers a cell pinned,
+Adoption now proves every input is unchanged, pins included: a build is taken
+only when the old tag with today's inputs reproduces its stored hash. If it
+doesn't, the lookup misses and the cell rebuilds. That covers a cell pinned,
 re-pinned or unpinned since the cache was built, and one whose meshes or
 references changed.
 

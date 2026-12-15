@@ -18,6 +18,7 @@ if not hasattr(time, 'clock'):
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from asset_convert.collision.cms import decode_cms
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _vec(v):
@@ -35,7 +36,6 @@ def _fmt(val):
 
 def dump_cms(path, show_chunks=False, show_tris=0):
     """Print all CMS shape/data fields of one NIF."""
-    from pyffi.formats.nif import NifFormat
     data = NifFormat.Data()
     with open(path, 'rb') as f:
         data.read(f)

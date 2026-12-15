@@ -22,12 +22,8 @@ Confirmed in-game 2026-08-22 (anequina\\architecture\\huts\\domehut01.nif).
 
 import pytest
 
-# The monkey patch must land BEFORE pyffi.formats.nif is imported: pyffi 2.2.3
-# calls time.clock(), which no longer exists.
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
-NifFormat = pytest.importorskip('pyffi.formats.nif').NifFormat
+NifFormat = pytest.importorskip('asset_convert.nif.nifcore').NifFormat
 
 from asset_convert.collision import collision
 

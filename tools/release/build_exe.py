@@ -12,7 +12,6 @@ See: docs/commentary/core_gui.md#folder-build
 """
 
 import argparse
-import importlib.util
 import json
 import os
 import shutil
@@ -30,18 +29,17 @@ from output_layout import DATA_ROOT_FILE, REPO_ROOT
 from tes5_import.navmesh import pool as navmesh_pool
 
 #: Modules other TESRACT processes start by name (`core.python_cmd.python_cmd` call sites).
-RUN_MODULES = ("convert", "tools.release.package_start_mod", "tools.release.package_runtime_dll",
+RUN_MODULES = ("convert", "convert_pipeline", "tools.release.package_start_mod", "tools.release.package_runtime_dll",
                "tools.release.pack_lod", "tools.release.create_lod", "tools.misc.convert_ui", "tools.esm.make_master",
                "tools.creature.patch_body_slots", "tools.cellview.server", "tools.cellview.world",
                "tools.navmesh.rescan_mesh_caches", "core.gui.exe_update", "core.gui.eta")
 #: Packages that third-party libraries import optionally and nothing TESRACT runs needs.
 NOT_FOLLOWED = ("matplotlib", "tkinter", "pytest", "IPython", "pandas", "sympy", "PyQt5", "PySide6")
-#: Compiled packages whose folder also ships, source included: see docs/commentary/core_gui.md#folder-build.
-SOURCE_PACKAGES = ("pyffi",)
 #: Packages imported by name at run time, included whole.
 WHOLE_PACKAGES = ("tes5_import.navmesh",)
 #: The tracked files and folders the app reads at run time; nothing else ships (folders end in "/").
-SHIPPED = ("TESGameSelect/scripts/source/", "asset_convert/generated/", "core/gui/ui/", "docs/assets/banner.png",
+SHIPPED = ("TESGameSelect/scripts/source/", "asset_convert/generated/", "asset_convert/nif/nif.xml",
+           "asset_convert/nif/PYFFI_LICENSE.rst", "core/gui/ui/", "docs/assets/banner.png",
            "docs/assets/favicon.ico", "external/", "native/dist/", "navmesh_pins/", "script_convert/data/",
            "script_convert/papyrus_reserved.txt", "script_convert/static_scripts/", "tes4_export/",
            "tes5_import/generated/", "tes_runtime/dist/", "tes_runtime/havok_world_size/HavokWorldSize.ini",
@@ -77,9 +75,6 @@ def stage(folder: Path, version: str) -> int:
         target = folder / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / rel, target)
-    for name in SOURCE_PACKAGES:
-        source = Path(importlib.util.find_spec(name).origin).parent
-        shutil.copytree(source, folder / name, ignore=shutil.ignore_patterns("__pycache__"))
     (folder / "VERSION").write_text(version + "\n", encoding="utf-8")
     tags = folder / "tes5_import" / "navmesh" / navmesh_pool.BAKED_TAGS
     tags.parent.mkdir(parents=True, exist_ok=True)

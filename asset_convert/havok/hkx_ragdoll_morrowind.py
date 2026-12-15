@@ -13,7 +13,7 @@ import functools
 import os
 
 import numpy as np
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.havok.hkx_skeleton import find_skeleton_root
 from asset_convert.havok.kf_decode import decode_kf

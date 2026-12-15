@@ -8,9 +8,7 @@ See: docs/commentary/asset_convert_nif.md#geometry-sanitising
 
 import math
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: Replaces a non-finite normal, tangent or bitangent.
 _UP = (0.0, 0.0, 1.0)

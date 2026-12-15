@@ -15,6 +15,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.worker_budget import worker_count
+from tes5_import.base.land_vertices import pack_land_vertices
 
 _WORKER_COUNT = worker_count()
 
@@ -55,11 +56,17 @@ def unescape_value(value: str) -> str:
     return ''.join(result)
 
 
+#: Longest value the parser interns: numbers, flags and FormIDs, which repeat across records.
+SHARED_VALUE_LEN = 16
+
+
 def parse_record_block(lines: list) -> dict:
     """Parse a single record block (list of KEY=VALUE lines) into a dict.
 
     Returns a dict where keys map to values. Duplicate keys get list values.
     Special handling for indexed keys like Item[0].FormID — stored as nested lists.
+    Keys, and values of up to SHARED_VALUE_LEN characters, are interned so a million records share them.
+    See: docs/commentary/performance.md#parse-interning
     """
     record = {}
     for line in lines:
@@ -69,8 +76,10 @@ def parse_record_block(lines: list) -> dict:
         eq = line.find('=')
         if eq < 0:
             continue
-        key = line[:eq]
+        key = sys.intern(line[:eq])
         value = unescape_value(line[eq + 1:])
+        if len(value) <= SHARED_VALUE_LEN:
+            value = sys.intern(value)
 
         if key in record:
             # Convert to list if duplicate key
@@ -116,14 +125,15 @@ def parse_file_range(args: tuple) -> list:
     ProcessPoolExecutor on Windows (spawn). Chunk boundaries partition the
     file: every record belongs to exactly one chunk (the one containing its
     BEGIN delimiter's byte offset), so parsing ranges in order reproduces the
-    whole-file parse exactly.
+    whole-file parse exactly. A LAND's per-vertex keys arrive packed.
+    See: docs/commentary/performance.md#land-vertex-packing
     """
     filepath, start, end = args
     records = []
     with open(filepath, 'rb') as f:
         try:
             mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-        except ValueError:  # empty file
+        except ValueError:
             return records
         try:
             begin = find_delim_line(mm, DELIM_BEGIN, start)
@@ -136,6 +146,8 @@ def parse_file_range(args: tuple) -> list:
                     break
                 block = mm[nl + 1:rec_end].decode('utf-8')
                 record = parse_record_block(block.splitlines())
+                if record.get('Signature') == 'LAND':
+                    record = pack_land_vertices(record)
                 if record:
                     records.append(record)
                 begin = find_delim_line(mm, DELIM_BEGIN,
@@ -274,9 +286,8 @@ def group_records_by_type(records: list) -> dict:
     return dict(by_type)
 
 
-def get_int(record: dict, key: str, default: int = 0) -> int:
-    """Get an integer value from a record dict."""
-    val = record.get(key)
+def parse_int(val, default: int = 0) -> int:
+    """`val` as an int, else `default`."""
     if val is None:
         return default
     try:
@@ -285,31 +296,20 @@ def get_int(record: dict, key: str, default: int = 0) -> int:
         return default
 
 
-# The +/-FLT_MAX sentinel. Anything at or past it is a poison marker rather
-# than data: it is what a float field holds when a tool wrote "no value", and
-# no real record quantity in either game reaches 3.4e38.
+def get_int(record: dict, key: str, default: int = 0) -> int:
+    """Get an integer value from a record dict."""
+    return parse_int(record.get(key), default)
+
+
+#: The +/-FLT_MAX sentinel: a float at or past it is a "no value" poison marker, never data.
 _FLT_MAX = 3.4028234663852886e+38
 
 
-def get_float(record: dict, key: str, default: float = 0.0) -> float:
-    """Get a float value from a record dict.
+def parse_float(val, default: float = 0.0) -> float:
+    """`val` as a float; unparsable, NaN or +/-FLT_MAX (finite, so isfinite misses it) give `default`.
 
-    NaN and +/-FLT_MAX fall back to `default`. Neither is legal record data
-    in either game, but real plugins ship both -- TWMP Valenwood/Elsweyr has
-    505 REFRs whose DATA RotZ is literally 0x7FC00000 (NaN) or 0xFF7FFFFF
-    (-FLT_MAX), authored by whatever tool made the plugin. The export is a
-    pure dump, so those bytes arrive here verbatim and `float("nan")` parses
-    without complaint; the poison then flows into the written ESP and out
-    again into the LODGen input, where the C# parser rejects the line
-    ("Input string was not in a correct format" for NaN, "Value was either
-    too large or too small for a Single" for the FLT_MAX literal, which
-    "%.4f" expands to 40 digits) and the worldspace bakes zero .bto tiles.
-
-    Note FLT_MAX is *finite*, so an isfinite() check alone does not catch it.
-    Clamping at this choke point fixes every float consumer at once rather
-    than at each one that happens to notice.
+    See: docs/commentary/tes5_import_world.md#float-poison
     """
-    val = record.get(key)
     if val is None:
         return default
     try:
@@ -319,6 +319,11 @@ def get_float(record: dict, key: str, default: float = 0.0) -> float:
     if not math.isfinite(f) or abs(f) >= _FLT_MAX:
         return default
     return f
+
+
+def get_float(record: dict, key: str, default: float = 0.0) -> float:
+    """A record's float value through parse_float."""
+    return parse_float(record.get(key), default)
 
 
 # The PLAYER's ids. Both games hardcode them at the SAME values, and Skyrim.esm

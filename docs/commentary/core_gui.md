@@ -907,13 +907,11 @@ entries into a subfolder; the launcher does instead. A release is that folder zi
   8.4 s to 2.3 s); extract + meshes 779 s from source, 749 s compiled (4%: that stage's time is numpy,
   the native extension and disk). Both outputs are byte-identical (65 export files, 12,649 NIFs). A
   build takes about 33 minutes cold and 8-12 minutes with Nuitka's compile cache warm.
-- **Packages whose source ships too** (`build_exe.SOURCE_PACKAGES`): PyFFI is compiled, and its whole
-  folder is also copied beside the compiled code. PyFFI reads its XML format definitions and `VERSION`
-  from that folder, and `asset_convert/nif/pyffi_monkey_patch.py` rewrites one PyFFI method from its
-  source (`inspect.getsource`), which finds a compiled function's source only when the `.py` file sits
-  at the compiled module's path. Without it the patch does not install and converted NIFs vary between
-  runs. (Shipping PyFFI uncompiled instead needs `distutils`, which Python 3.12+ gets only from
-  setuptools' startup hook.)
+- **nif.xml ships as data** (`build_exe.SHIPPED`): `nif_schema` reads
+  `asset_convert/nif/nif.xml` from beside its module, so the file is staged at that path, with
+  PyFFI's BSD notice (`PYFFI_LICENSE.rst`) for the code ported from it. Until 2026-12-14 the whole
+  PyFFI package folder shipped beside the compiled code instead (its XML, and a patch that read a
+  PyFFI method's source).
 - **Data files**: `--include-data-dir` silently drops `.exe`, `.dll`, `.pyd` and `.bin` files, which
   is most of `external/` and `native/dist/`; the staged folder goes in with `--include-raw-dir`.
 - **Console**: `--windows-console-mode=attach`: no console window when double-clicked, but output

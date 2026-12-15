@@ -35,6 +35,7 @@ import os
 import re
 
 from asset_convert.sources import source_files
+from asset_convert.nif.nifcore import NifFormat
 
 # Text key form Oblivion uses: `sound: <SOUN EditorID>`.  Matched
 # case-insensitively with optional whitespace, exactly as
@@ -60,7 +61,6 @@ def _sequence_sound_keys(data):
     attributed to the wrong slot.  An unrecognised sequence name is ignored
     rather than guessed at.
     """
-    from pyffi.formats.nif import NifFormat
 
     found = {}
     for root in data.roots:
@@ -92,7 +92,6 @@ def door_sounds_from_nif(blob):
     import time
     if not hasattr(time, 'clock'):
         time.clock = time.perf_counter  # PyFFI 2.2.3 uses the removed time.clock
-    from pyffi.formats.nif import NifFormat
 
     data = NifFormat.Data()
     fh = io.BytesIO(blob)

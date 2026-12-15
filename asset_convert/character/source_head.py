@@ -10,9 +10,7 @@ import numpy as np
 
 from asset_convert.character import head_fit
 from asset_convert.character.wrap_mesh import geom_triangles, read_nif
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 @lru_cache(maxsize=None)

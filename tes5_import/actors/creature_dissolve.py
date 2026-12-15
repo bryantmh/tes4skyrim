@@ -21,6 +21,7 @@ from asset_convert.sources import output_files
 from ..base.owned_records import perk_spell, script_effect
 from ..base.writer import pack_obnd, pack_record, pack_string_subrecord, pack_subrecord
 from ..overrides.adoption import generated_formid
+from asset_convert.nif.nifcore import NifFormat
 
 #: Skyrim.esm ACTI DefaultAshPileGhost, the pile of a creature whose skeleton carries none of its own.
 DEFAULT_ASH_PILE_GHOST = 0x00101048
@@ -57,9 +58,6 @@ def _pile_mesh_file(proj, pile_name, out_root):
 def _read_nif(path):
     """The pyffi NIF data of `path`, or None when it cannot be read."""
     try:
-        from asset_convert.nif.pyffi_monkey_patch import apply_patches
-        apply_patches()
-        from pyffi.formats.nif import NifFormat
         data = NifFormat.Data()
         with output_files.open_binary(path) as f:
             data.read(f)

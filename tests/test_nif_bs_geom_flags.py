@@ -14,9 +14,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 FNV = (0x14020007, 34)
 OBLIVION = (0x14000004, 11)
@@ -73,7 +71,7 @@ def test_havok_material_survives_a_read_then_write():
     """Material bits stashed on read go back out, so re-writing is lossless."""
     data = _data(*FNV)
     source = _shape(0x01 | 0xC0)
-    source._num_uv_sets_value_._havok_material = 0xC0
+    source._num_uv_sets_havok = 0xC0
     buf = io.BytesIO()
     source.write(buf, data)
     original = buf.getvalue()

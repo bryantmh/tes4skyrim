@@ -17,17 +17,10 @@ import source_paths
 from asset_convert.speedtree.spt_parser import parse_spt, SptParseError, BezierSpline
 from asset_convert.sources import source_files
 from asset_convert.speedtree import spt_engine_geom, spt_generator
+from asset_convert.nif.nifcore import NifFormat
 
 _EXPORT = Path('export/Oblivion.esm/trees')
 _HAVE_EXPORT = bool(source_files.relative_paths(_EXPORT, '.spt'))
-
-try:
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
-    _HAVE_PYFFI = True
-except (ImportError, AttributeError):
-    _HAVE_PYFFI = False
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +167,7 @@ class TestGenerator:
 # NIF builder
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skipif(not (_HAVE_EXPORT and _HAVE_PYFFI),
+@pytest.mark.skipif(not _HAVE_EXPORT,
                     reason='export or pyffi unavailable')
 class TestNifBuilder:
     def _nif(self, stem, tmp_path):
@@ -321,7 +314,7 @@ class TestEngineBranchPath:
         eid, icon, seed = recs[0]
         return Path(_EXPORT / 'treeginkgo.spt'), tex, eid, icon, seed
 
-    @pytest.mark.skipif(not (_HAVE_EXPORT and _HAVE_PYFFI),
+    @pytest.mark.skipif(not _HAVE_EXPORT,
                         reason='needs the Oblivion export and pyffi')
     def test_fallback_is_byte_identical_to_default(self, tmp_path):
         """An unavailable engine must fall back to the generator EXACTLY.
@@ -348,7 +341,7 @@ class TestEngineBranchPath:
             eg.HARNESS = real
         assert fb.read_bytes() == default.read_bytes()
 
-    @pytest.mark.skipif(not (_HAVE_EXPORT and _HAVE_PYFFI),
+    @pytest.mark.skipif(not _HAVE_EXPORT,
                         reason='needs the Oblivion export and pyffi')
     def test_missing_exe_falls_back(self, tmp_path):
         """No configured Oblivion.exe must fall back, not raise."""

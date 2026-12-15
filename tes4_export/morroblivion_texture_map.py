@@ -126,7 +126,7 @@ def proven_twins(vanilla, morroblivion) -> list:
 def _worker_init() -> None:
     """Tie a pool worker to the parent's lifetime and keep pyffi's warnings quiet."""
     join_pool_job()
-    logging.getLogger('pyffi').setLevel(logging.ERROR)
+    logging.getLogger('nif').setLevel(logging.ERROR)
 
 
 def _proven_twins_task(job) -> tuple:

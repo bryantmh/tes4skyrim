@@ -18,7 +18,7 @@ from pathlib import Path
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 from asset_convert.sources import output_files
-from convert import load_config
+from source_paths import load_config
 from core.subprocess_flags import windows_cmd
 from papyrus_compile import find_skse_source_scripts, find_skyrim_source_scripts
 

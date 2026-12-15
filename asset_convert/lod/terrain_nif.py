@@ -12,14 +12,7 @@ import math
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-
-try:
-    from pyffi.formats.nif import NifFormat
-    PYFFI_AVAILABLE = True
-except ImportError:
-    PYFFI_AVAILABLE = False
+from asset_convert.nif.nifcore import NifFormat
 
 #: Skyrim world units per exterior cell, on both the X and Y axes.
 CELL_SIZE = 4096.0
@@ -390,9 +383,6 @@ def build_terrain_nif(heights: np.ndarray, tile_x: int, tile_y: int,
     empty land shape at child[0], keeping WATER at the engine's child[1]. Water
     present, becomes child[1] and the engine textures it from WRLD NAM3.
     """
-    if not PYFFI_AVAILABLE:
-        raise RuntimeError("pyffi not available")
-
     shape = _build_land_shape(heights, tile_x, tile_y, level, edid, solid_mask,
                               allow_empty=bool(water_quads))
     if shape is None:

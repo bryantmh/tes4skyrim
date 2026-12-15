@@ -37,7 +37,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from core.subprocess_flags import POPEN_FLAGS, windows_cmd, to_wine_path
+from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import worker_count
 
 
@@ -47,6 +47,7 @@ from asset_convert.game_paths import find_nocase, namespace_for
 from asset_convert import paths
 from asset_convert.sources import output_files, source_files
 from asset_convert.audio.lipgen import LipWorker, build_lipgen_pool
+from asset_convert.audio.xwma_loop import XwmaEncoder, encoder_pool
 
 #: Assumed when a caller omits extract_dir; the source registry lives here.
 _DEFAULT_EXPORT = paths.EXPORT
@@ -199,74 +200,107 @@ def pack_fuz(lip_bytes: bytes, audio_bytes: bytes) -> bytes:
 LIP_RATE = 16000
 
 
-def _decode_wavs(ffmpeg: str, src_path, wav_path: Path, lip_wav: 'Path | None') -> bool:
-    """One ffmpeg run: mono 16-bit `wav_path` at 44.1 kHz, plus `lip_wav` at LIP_RATE when given; True when made."""
-    src_arg, src_bytes = source_files.ffmpeg_input(src_path)
-    cmd = [ffmpeg, '-y', '-i', src_arg, '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', str(wav_path)]
+#: Voice lines one ffmpeg run decodes. See: docs/commentary/asset_convert_audio.md#voice-batch-decode
+DECODE_BATCH = 16
+
+
+def _wav_outputs(wav_path: Path, lip_wav: 'Path | None', stream: str = '') -> list:
+    """ffmpeg output arguments: mono 16-bit `wav_path` at 44.1 kHz, plus `lip_wav` at LIP_RATE when given."""
+    picks = ['-map', stream] if stream else []
+    out = picks + ['-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', str(wav_path)]
     if lip_wav:
-        cmd += ['-ac', '1', '-ar', str(LIP_RATE), '-c:a', 'pcm_s16le', str(lip_wav)]
+        out += picks + ['-ac', '1', '-ar', str(LIP_RATE), '-c:a', 'pcm_s16le', str(lip_wav)]
+    return out
+
+
+def _made(items) -> bool:
+    """Whether every (src, wav, lip wav or None) of `items` has its decoded files."""
+    return all(wav.is_file() and (lip is None or lip.is_file()) for _src, wav, lip in items)
+
+
+def _decode_wavs(ffmpeg: str, src_path, wav_path: Path, lip_wav: 'Path | None') -> bool:
+    """One ffmpeg run decoding one source (an archived one on stdin); True when its files were made."""
+    src_arg, src_bytes = source_files.ffmpeg_input(src_path)
+    cmd = [ffmpeg, '-y', '-i', src_arg] + _wav_outputs(wav_path, lip_wav)
     r = subprocess.run(cmd, input=src_bytes, capture_output=True, timeout=60, **POPEN_FLAGS)
-    return r.returncode == 0 and wav_path.is_file() and (lip_wav is None or lip_wav.is_file())
+    return r.returncode == 0 and _made([(src_path, wav_path, lip_wav)])
+
+
+def _decode_batch(ffmpeg: str, items) -> bool:
+    """One ffmpeg run decoding every (src, wav, lip wav or None) of `items`; True when every file was made.
+
+    An archived source is written beside its wav first, since only one input can come on stdin.
+    See: docs/commentary/asset_convert_audio.md#voice-batch-decode
+    """
+    inputs, outputs = [], []
+    for i, (src, wav, lip) in enumerate(items):
+        src_arg, src_bytes = source_files.ffmpeg_input(src)
+        if src_bytes is not None:
+            src_arg = str(wav.with_suffix('.src'))
+            Path(src_arg).write_bytes(src_bytes)
+        inputs += ['-i', src_arg]
+        outputs += _wav_outputs(wav, lip, f'{i}:a:0')
+    r = subprocess.run([ffmpeg, '-y'] + inputs + outputs, capture_output=True, timeout=60 + 10 * len(items),
+                       **POPEN_FLAGS)
+    return r.returncode == 0 and _made(items)
+
+
+def _write_voice(dst_path: Path, xwm_path: Path, lip_bytes: 'bytes | None') -> Path:
+    """Write the encoded line to `dst_path` (a .fuz when it has lip bytes, else beside it as .xwm); the file
+    written."""
+    if dst_path.suffix.lower() != '.fuz':
+        shutil.copyfile(xwm_path, dst_path)
+        return dst_path
+    if not lip_bytes:
+        dst_path = dst_path.with_suffix('.xwm')
+        shutil.copyfile(xwm_path, dst_path)
+        return dst_path
+    dst_path.write_bytes(pack_fuz(lip_bytes, xwm_path.read_bytes()))
+    stale = dst_path.with_suffix('.xwm')
+    if stale.exists():
+        stale.unlink()
+    return dst_path
+
+
+def finish_voice(wav_path: Path, lip_wav: 'Path | None', dst_path, encoder: XwmaEncoder,
+                 lipgen: 'LipWorker | None' = None, lip_text: 'str | None' = None) -> bool:
+    """Lip-sync, encode and write one decoded line to `dst_path`; True when written.
+
+    A .fuz whose lip generation fails is written as .xwm; a stale .xwm of a line now written as .fuz is removed.
+    """
+    dst_path = Path(dst_path)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    lip_bytes = lipgen.lip(lip_wav, lip_text) if lip_wav and lipgen else None
+    xwm_path = wav_path.with_suffix('.xwm')
+    if not encoder.encode(wav_path, xwm_path):
+        return False
+    written = _write_voice(dst_path, xwm_path, lip_bytes)
+    return written.is_file() and written.stat().st_size > 0
+
+
+def _lip_wav(tmp_dir: Path, stem: str, dst_path, lip: bool) -> 'Path | None':
+    """Where a line's 16 kHz lip input goes when its .fuz gets a lip track, else None."""
+    return tmp_dir / f'{stem}l.wav' if lip and Path(dst_path).suffix.lower() == '.fuz' else None
 
 
 def convert_file_to_xwm(src_path, dst_path, ffmpeg: str,
-                         xwmaencode: 'str | None' = None,
+                         xwmaencode: 'str | XwmaEncoder | None' = None,
                          lipgen: 'LipWorker | None' = None,
                          lip_text: 'str | None' = None) -> bool:
     """Convert one source (real or archived) to `dst_path`: .xwm, or .fuz with `lip_text`; True when written.
 
-    ffmpeg makes a mono 44.1 kHz WAV in a private temp dir (an archived source
-    on stdin), LipGenerator adds the .lip for a .fuz, xWMAEncode (required)
-    makes the xwm. A .fuz whose lip generation fails is written as .xwm.
+    ffmpeg makes a mono 44.1 kHz WAV in a private temp dir, then finish_voice. `xwmaencode` is the exe or an
+    XwmaEncoder; without one nothing is written.
     """
-    dst_path = Path(dst_path)
-    dst_path.parent.mkdir(parents=True, exist_ok=True)
-
     if not xwmaencode:
-        # xWMAEncode not available — cannot produce proper xWMA
         return False
-
+    encoder = xwmaencode if isinstance(xwmaencode, XwmaEncoder) else XwmaEncoder(xwmaencode)
     tmp_dir = Path(tempfile.mkdtemp(prefix='voice_'))
     wav_path = tmp_dir / 'voice.wav'
-    xwm_path = tmp_dir / 'voice.xwm'
-    lip_wav = tmp_dir / 'lip.wav' if dst_path.suffix.lower() == '.fuz' and lipgen and lip_text else None
+    lip_wav = _lip_wav(tmp_dir, 'voice', dst_path, bool(lipgen and lip_text))
     try:
-        if not _decode_wavs(ffmpeg, src_path, wav_path, lip_wav):
-            return False
-        lip_bytes = lipgen.lip(lip_wav, lip_text) if lip_wav else None
-
-        # Stage 3: xWMAEncode → XWM
-        # xWMAEncode parses its own argv and treats a leading '/' as a switch
-        # prefix (same bug as hkxcmd, verified under Wine 11.0) -- to_wine_path
-        # no-ops on Windows and on the relative names above.
-        cmd_xwm = [
-            xwmaencode,
-            '-b', '48000',          # 48 kbps (good balance for voice)
-            to_wine_path(str(wav_path)),
-            to_wine_path(str(xwm_path)),
-        ]
-        r2 = subprocess.run(windows_cmd(cmd_xwm), capture_output=True, timeout=60,
-                            **POPEN_FLAGS)
-        if (r2.returncode != 0 or not xwm_path.is_file()
-                or xwm_path.stat().st_size == 0):
-            return False
-
-        # Stage 4: write destination
-        if dst_path.suffix.lower() == '.fuz':
-            if lip_bytes:
-                dst_path.write_bytes(pack_fuz(lip_bytes, xwm_path.read_bytes()))
-                # A pre-lip-sync run may have left the same line as .xwm;
-                # remove it so the engine unambiguously picks the .fuz.
-                stale = dst_path.with_suffix('.xwm')
-                if stale.exists():
-                    stale.unlink()
-            else:
-                # No lip track — keep the audio playable as a bare .xwm
-                dst_path = dst_path.with_suffix('.xwm')
-                shutil.copyfile(xwm_path, dst_path)
-        else:
-            shutil.copyfile(xwm_path, dst_path)
-        return dst_path.is_file() and dst_path.stat().st_size > 0
+        return (_decode_wavs(ffmpeg, src_path, wav_path, lip_wav)
+                and finish_voice(wav_path, lip_wav, dst_path, encoder, lipgen, lip_text))
     except (subprocess.TimeoutExpired, OSError):
         return False
     finally:
@@ -682,20 +716,10 @@ def _lip_worker_pool(lipgenerator, conversion_jobs):
     return _LIP_WORKER_COUNT, workers, lip_pool_dir
 
 
-def _convert_one(job, ffmpeg, xwmaencode, lip_pool, copy):
-    """Transcode or copy one (src, dst, text) job; 'ok'/'error'/'exception:..'."""
-    src_path, dst_path, text = job
+def _copy_one(job, copy) -> str:
+    """Copy (or move) one job that needs no transcode; 'ok' or 'exception:..'."""
+    src_path, dst_path, _text = job
     try:
-        if ffmpeg and dst_path.suffix in ('.xwm', '.fuz'):
-            lipgen = lip_pool.get() if text and lip_pool is not None else None
-            try:
-                return 'ok' if convert_file_to_xwm(
-                    src_path, dst_path, ffmpeg,
-                    xwmaencode=xwmaencode,
-                    lipgen=lipgen, lip_text=text) else 'error'
-            finally:
-                if lipgen is not None:
-                    lip_pool.put(lipgen)
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         if copy:
             source_files.copy_to(src_path, dst_path)
@@ -706,34 +730,102 @@ def _convert_one(job, ffmpeg, xwmaencode, lip_pool, copy):
         return f'exception:{e}'
 
 
+def _finish_line(job, item, decoded: bool, ffmpeg, encoder, lip_pool) -> str:
+    """Decode one line when its batch could not, then finish it; 'ok'/'error'/'exception:..'."""
+    src_path, dst_path, text = job
+    _src, wav, lip_wav = item
+    lipgen = lip_pool.get() if lip_wav is not None else None
+    try:
+        ok = ((decoded or _decode_wavs(ffmpeg, src_path, wav, lip_wav))
+              and finish_voice(wav, lip_wav, dst_path, encoder, lipgen, text))
+        return 'ok' if ok else 'error'
+    except (subprocess.TimeoutExpired, OSError):
+        return 'error'
+    except Exception as e:
+        return f'exception:{e}'
+    finally:
+        if lipgen is not None:
+            lip_pool.put(lipgen)
+
+
+def _convert_batch(batch, ffmpeg, encoders, lip_pool) -> list:
+    """'ok'/'error'/'exception:..' per (src, dst, text) of `batch`, decoded in one ffmpeg run where it can be.
+
+    A batch one ffmpeg run cannot decode whole (an unreadable source fails the run) is decoded line by line.
+    See: docs/commentary/asset_convert_audio.md#voice-batch-decode
+    """
+    if encoders is None:
+        return ['error'] * len(batch)
+    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_'))
+    encoder = encoders.get()
+    try:
+        items = [(src, tmp_dir / f'{i}.wav', _lip_wav(tmp_dir, str(i), dst, bool(text and lip_pool is not None)))
+                 for i, (src, dst, text) in enumerate(batch)]
+        try:
+            whole = _decode_batch(ffmpeg, items)
+        except (subprocess.TimeoutExpired, OSError):
+            whole = False
+        return [_finish_line(job, item, whole, ffmpeg, encoder, lip_pool) for job, item in zip(batch, items)]
+    finally:
+        encoders.put(encoder)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _tasks(conversion_jobs, ffmpeg) -> list:
+    """(transcode?, jobs) tasks: transcodes DECODE_BATCH lines at a time, every other job alone."""
+    def transcodes(job):
+        """Whether `job` is decoded and encoded rather than copied."""
+        return bool(ffmpeg) and job[1].suffix in ('.xwm', '.fuz')
+    lines = [job for job in conversion_jobs if transcodes(job)]
+    return ([(True, lines[i:i + DECODE_BATCH]) for i in range(0, len(lines), DECODE_BATCH)]
+            + [(False, [job]) for job in conversion_jobs if not transcodes(job)])
+
+
+def _encoder_queue(xwmaencode, count: int):
+    """A queue of `count` XwmaEncoders for the voice threads, or None without xWMAEncode."""
+    if not xwmaencode:
+        return None
+    encoders = queue.Queue()
+    for encoder in encoder_pool(xwmaencode, count):
+        encoders.put(encoder)
+    return encoders
+
+
+def _count(stats, job, result: str, done: int, total: int) -> None:
+    """Fold one job's result into `stats`, printing progress and the first errors."""
+    stats['organized' if result == 'ok' else 'errors'] += 1
+    if done % VOICE_PROGRESS_EVERY == 0:
+        print(f'    {done}/{total} voice files', flush=True)
+    if result != 'ok' and stats['errors'] <= 5:
+        print('    ERROR: ' + (result[10:] if result.startswith('exception:') else f'ffmpeg failed on {job[0].name}'))
+
+
 def _run_conversion_jobs(conversion_jobs, stats, tools, copy):
     """Run every conversion job on a thread pool, accumulating into *stats*.
 
-    *tools* is (ffmpeg, xwmaencode, lipgenerator); the LipGenerator pool is
-    built here and torn down before returning.
+    *tools* is (ffmpeg, xwmaencode, lipgenerator); the LipGenerator and xWMAEncode pools are built here and
+    torn down before returning.
     """
     ffmpeg, xwmaencode, lipgenerator = tools
     n_workers, workers, lip_pool_dir = _lip_worker_pool(lipgenerator, conversion_jobs)
     lip_pool = queue.Queue() if workers else None
     for worker in workers:
         lip_pool.put(worker)
+    encoders = _encoder_queue(xwmaencode, n_workers)
     print(f'  Processing {len(conversion_jobs)} voice files '
           f'({n_workers} workers)...')
     try:
         with ThreadPoolExecutor(max_workers=n_workers) as pool:
-            futures = {pool.submit(_convert_one, job, ffmpeg, xwmaencode, lip_pool, copy): job
-                       for job in conversion_jobs}
-            for done, fut in enumerate(as_completed(futures), 1):
-                result = fut.result()
-                stats['organized' if result == 'ok' else 'errors'] += 1
-                if done % VOICE_PROGRESS_EVERY == 0:
-                    print(f'    {done}/{len(futures)} voice files', flush=True)
-                if result != 'ok' and stats['errors'] <= 5:
-                    detail = (result[10:] if result.startswith('exception:')
-                              else f'ffmpeg failed on {futures[fut][0].name}')
-                    print(f'    ERROR: {detail}')
+            futures = {pool.submit(_convert_batch, jobs, ffmpeg, encoders, lip_pool) if transcode
+                       else pool.submit(lambda j: [_copy_one(j[0], copy)], jobs): jobs
+                       for transcode, jobs in _tasks(conversion_jobs, ffmpeg)}
+            done = 0
+            for fut in as_completed(futures):
+                for job, result in zip(futures[fut], fut.result()):
+                    done += 1
+                    _count(stats, job, result, done, len(conversion_jobs))
     finally:
-        for worker in workers:
+        for worker in workers + (list(encoders.queue) if encoders else []):
             worker.close()
         if lip_pool_dir is not None:
             shutil.rmtree(lip_pool_dir, ignore_errors=True)

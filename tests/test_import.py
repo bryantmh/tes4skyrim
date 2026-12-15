@@ -57,6 +57,7 @@ from tes5_import.base.writer import (
     pack_tes4_header,
     pack_top_group,
 )
+from asset_convert.nif.nifcore import NifFormat as NF
 
 # ---------------------------------------------------------------------------
 # Writer tests
@@ -1971,7 +1972,6 @@ class TestFurnConversion:
         import time
         if not hasattr(time, 'clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
         from asset_convert.nif.nif_converter import convert_nif
         from tes5_import.record_types.items import _FURN_SEATS, _furn_model_key
 

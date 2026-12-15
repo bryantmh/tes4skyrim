@@ -97,7 +97,7 @@ from ..base.navmesh_pins import (apply_hand_edits, build_pins, cell_key, digest,
                                  hand_edits_for)
 from ..base.text_reader import get_int, get_float, get_str, get_formid
 from . import native_loader
-from .geom_cache import geom_cache_load, geom_cache_path, geom_cache_store
+from .geom_cache import cached_build, geom_cache_path, geom_cache_store
 from .lookup_grid import build_navmesh_grid
 from .spawn_nodes import add_spawn_nodes
 from .world import (MAX_PLACEMENT, base_fid, cell_water_z, finite_placement,
@@ -1017,13 +1017,15 @@ def _cell_geometry(rec, cell_fid, points, edges, origin_x, origin_y,
     water_z = open_water_z(cell_rec, is_exterior)
     first = hashlib.sha1(repr((points, edges)).encode()).hexdigest() if opens is not None else None
     if geom_cache is not None and flood_out is None:
-        geom_key = geom_hash(geom_cache[1], points, edges, refr_recs,
-                             base_model_by_fid, doors,
+        def key_for(tag):
+            """This build's cache hash under cache `tag`."""
+            return geom_hash(tag, points, edges, refr_recs, base_model_by_fid, doors,
                              land_rec if is_exterior else None,
                              origin_x, origin_y, pin_digest=pin_digest, water_z=water_z, flood=flood)
+        geom_key = key_for(geom_cache[1])
         cache_path = geom_cache_path(geom_cache, cell_fid,
                                      get_formid(rec, 'FormID'))
-        cached = geom_cache_load(cache_path, geom_key)
+        cached = cached_build(cache_path, geom_cache, key_for)
         if cached is not None:
             verts3d, tris, ledges, opened = cached
             if opens is not None:

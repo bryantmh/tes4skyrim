@@ -14,10 +14,8 @@ See: docs/commentary/asset_convert_creature.md#2--the-real-never-falls-over-caus
 
 import math
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 _HAVOK_SCALE = 0.1
 

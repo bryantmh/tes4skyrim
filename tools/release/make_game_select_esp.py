@@ -525,7 +525,7 @@ def write_seq(outdir: str) -> str:
 
 def compile_scripts(outdir: str) -> bool:
     """Compile every plugin script against the Skyrim SE headers; True when all built."""
-    from convert import load_config
+    from source_paths import load_config
     from papyrus_compile import compile_standalone
     try:
         cfg = load_config()
@@ -539,7 +539,7 @@ def compile_scripts(outdir: str) -> bool:
 def resolve_skyrim_esm(explicit: str = None) -> str:
     """The Skyrim.esm whose MQ101 is overridden, or '' when none is found."""
     if not explicit:
-        from convert import load_config
+        from source_paths import load_config
         from source_paths import find_game_path
         try:
             cfg = load_config()

@@ -73,7 +73,7 @@ def _ensure_vanilla_src():
         return
     sys.path.insert(0, ROOT)
     try:
-        from convert import load_config
+        from source_paths import load_config
         from papyrus_compile import find_skyrim_source_scripts
         find_skyrim_source_scripts(load_config())
     except Exception as e:

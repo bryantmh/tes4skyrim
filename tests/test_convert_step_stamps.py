@@ -1,25 +1,25 @@
 """A run records each finished step at once, and a step that raises fails alone.
 
-Before this, a crash in Meshes (the book-art template lookup) killed convert.py
+Before this, a crash in Meshes (the book-art template lookup) killed convert_pipeline.py
 before any step was stamped, so Export and Extract read as owed again.
 """
 from types import SimpleNamespace
 
-import convert
+import convert_pipeline
 
 
 def _run_with(monkeypatch, runners):
     """Run `runners` ({step: fn}) over one plugin; return (stamped keys, step_ok, success)."""
     stamped = []
-    monkeypatch.setattr(convert, "hold_heavy_lock", lambda *a, **k: None)
-    monkeypatch.setattr(convert, "_work", lambda *a, **k: {})
-    monkeypatch.setattr(convert, "_forget_summaries", lambda *a, **k: None)
-    monkeypatch.setattr(convert, "is_asset_only", lambda *a, **k: False)
-    monkeypatch.setattr(convert, "_phase_runners", lambda run: runners)
-    monkeypatch.setattr(convert._version, "record_step_run",
+    monkeypatch.setattr(convert_pipeline, "hold_heavy_lock", lambda *a, **k: None)
+    monkeypatch.setattr(convert_pipeline, "_work", lambda *a, **k: {})
+    monkeypatch.setattr(convert_pipeline, "_forget_summaries", lambda *a, **k: None)
+    monkeypatch.setattr(convert_pipeline, "is_asset_only", lambda *a, **k: False)
+    monkeypatch.setattr(convert_pipeline, "_phase_runners", lambda run: runners)
+    monkeypatch.setattr(convert_pipeline._version, "record_step_run",
                         lambda key, fn, data_path=None: stamped.append(key))
     run = SimpleNamespace(args=SimpleNamespace(mesh_subdirs=None), tes4_data="", export_dir="", output_dir="")
-    step_ok, success = convert._run_steps(list(runners), ["A.esp"], run)
+    step_ok, success = convert_pipeline._run_steps(list(runners), ["A.esp"], run)
     return stamped, step_ok, success
 
 

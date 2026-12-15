@@ -69,6 +69,7 @@ are unchanged; the REFR now sits at the floor like vanilla.
 import math
 
 from asset_convert.sources import source_files
+from asset_convert.nif.nifcore import NifFormat
 
 REF_HEADING = {
     1: -math.pi / 2, 2: math.pi / 2, 3: -math.pi / 2, 4: 0.0,  # bed (sleep)
@@ -323,7 +324,6 @@ def furniture_model_info(nif_path, travels=None):
     import time
     if not hasattr(time, 'clock'):
         time.clock = time.perf_counter
-    from pyffi.formats.nif import NifFormat
 
     data = NifFormat.Data()
     with source_files.open_binary(nif_path) as fh:
@@ -385,7 +385,6 @@ def furniture_model_info_job(args):
 
 def _is_superseded_marker(ed):
     """True for a source BSFurnitureMarker, excluding the Skyrim Node form."""
-    from pyffi.formats.nif import NifFormat
     return (isinstance(ed, NifFormat.BSFurnitureMarker)
             and not isinstance(ed, NifFormat.BSFurnitureMarkerNode))
 

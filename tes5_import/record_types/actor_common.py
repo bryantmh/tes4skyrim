@@ -21,7 +21,7 @@ from ..base.equivalents import ATTRIBUTE_SKILL_MAP, VOICE_TYPE_MAP
 from ..base.race_lookup import tes4_race_edid
 from ..base.conditions import FUNC_GET_IN_FACTION, build_or_chain, needs_origin_gate
 from ..base.text_reader import get_formid_index_offset
-from ..dialogue.morrowind_sidecar import is_tes3_export
+from core.plugin_masters import is_tes3_export
 from .actors_falloutnv import aggro_radius, aidt_tiers, assistance
 from .common import (
     get_float,

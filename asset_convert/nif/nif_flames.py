@@ -13,7 +13,7 @@ import io as _io
 import os
 import re
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.sources import source_files
 

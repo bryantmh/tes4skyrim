@@ -344,7 +344,7 @@ def _write_section(ss: SlotShape, sections) -> bool:
     skin.skin_partition = None
     dismember = hasattr(skin, 'partitions')
     shape.update_skin_partition(maxbonesperpartition=_BONES_PER_PARTITION,
-                                maxbonespervertex=_BONES_PER_VERTEX, stripify=False,
+                                maxbonespervertex=_BONES_PER_VERTEX,
                                 trianglepartmap=ss.parts[keep].tolist() if dismember else None)
     for part in getattr(skin, 'partitions', ()):
         part.part_flag.pf_editor_visible = 1

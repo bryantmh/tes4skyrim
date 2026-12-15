@@ -10,7 +10,7 @@ import pytest
 
 from asset_convert.nif.furniture_markers import marker_seats
 from asset_convert.nif.furniture_travel import sit_travels
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from tes5_import.record_types.items import IS_BAR_STOOL_KYWD, IS_TABLE_KYWD, furn_keywords, furn_markers
 
 #: StoolEnter.kf's Bip01 travel, entry to seat: 18.95 left, 47.20 ahead.

@@ -184,7 +184,7 @@ def test_plumbing_launcher_and_readmes_cost_nothing(path):
 
 def test_notes_name_what_forced_every_step():
     """Every-step causes are listed so the reader can judge them."""
-    assert rn.all_steps_causes(["docs/a.md", "convert.py"], None) == ["convert.py"]
+    assert rn.all_steps_causes(["docs/a.md", "convert_pipeline.py"], None) == ["convert_pipeline.py"]
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +304,7 @@ if __name__ == "__main__":
 
 def test_every_phase_function_in_convert_py_is_mapped():
     """A new phase_* needs a PHASE_STEPS entry, or its changes select nothing."""
-    src = (rn.SCRIPT_DIR / "convert.py").read_text(encoding="utf-8")
+    src = (rn.SCRIPT_DIR / rn.PIPELINE_FILE).read_text(encoding="utf-8")
     found = set(re.findall(r"^def (phase_\w+)", src, re.MULTILINE))
     assert found - set(rn.PHASE_STEPS) == set(), "unmapped phase_* function"
 
@@ -331,22 +331,22 @@ def test_convert_py_loose_code_change_means_every_step(monkeypatch):
 
 def test_convert_py_fallback_selects_all_steps():
     """None from convert_py_steps selects every step."""
-    ordered, unmatched, _ = rn.steps_for_paths(["convert.py"], None)
+    ordered, unmatched, _ = rn.steps_for_paths(["convert_pipeline.py"], None)
     assert not unmatched
     assert ordered == rn.STEP_ORDER
-    assert rn.all_steps_causes(["convert.py"], None) == ["convert.py"]
+    assert rn.all_steps_causes(["convert_pipeline.py"], None) == ["convert_pipeline.py"]
 
 
 def test_convert_py_uses_supplied_attribution():
     """A narrowed convert.py answer selects only its steps."""
-    ordered, _, _ = rn.steps_for_paths(["convert.py"], ["Create LOD"])
+    ordered, _, _ = rn.steps_for_paths(["convert_pipeline.py"], ["Create LOD"])
     assert "Create LOD" in ordered
     assert "1. Export" not in ordered
 
 
 def test_a_convert_py_change_costing_nothing_selects_nothing():
     """An EMPTY answer is real and must not degrade to every step."""
-    ordered, _unmatched, _gui = rn.steps_for_paths(["convert.py"], [])
+    ordered, _unmatched, _gui = rn.steps_for_paths(["convert_pipeline.py"], [])
     assert ordered == []
 
 

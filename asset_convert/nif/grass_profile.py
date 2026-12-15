@@ -56,14 +56,12 @@ from asset_convert.sources import output_files
 from asset_convert.sources.source_registry import companion_name, record_dir
 from core.plugin_masters import export_root
 from asset_convert.nif.grass_profile_morrowind import add_wind_weights
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _nif_format():
     """Lazy pyffi import so tes5_import can use grass_model_dest() without
     pulling pyffi in."""
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     return NifFormat
 
 

@@ -9,6 +9,7 @@ import pytest
 
 from asset_convert.havok import creature_split_morrowind as split
 from asset_convert.havok.creature_pipeline import _creature_folders
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _write_crea(export_dir, records):
@@ -89,7 +90,6 @@ def test_source_folder_is_not_a_creature(tmp_path):
 
 def _animated_model(path, keys):
     """A TES3 rig whose bone keeps moving after a possible held Idle."""
-    from pyffi.formats.nif import NifFormat
     data = NifFormat.Data(version=0x04000002)
     root, bone = NifFormat.NiNode(), NifFormat.NiNode()
     root.name, bone.name = b'Bip01', b'Bone'

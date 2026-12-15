@@ -7,8 +7,6 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
 from asset_convert.havok import hkx_ragdoll_morrowind as rig
 

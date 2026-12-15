@@ -5,65 +5,71 @@ Handles both interpolator families found in the TES4 corpus:
   - NiBSplineCompTransformInterpolator / NiBSplineTransformInterpolator
     (B-spline compressed — the MAJORITY of creature/actor animation data)
 
-PyFFI 2.2.3 dequantizes B-spline control points (get_translations() etc.) but
-does NOT evaluate the curve (its own docstring says so) — control points of a
-cubic B-spline lie off-curve, so treating them as keys distorts the motion.
-The evaluation here mirrors NifSkope's glcontroller.cpp exactly:
-degree 3, clamped integer knot vector, Cox–de Boor recursion, parameter
-v = (time - start) / (stop - start) * (n_ctrl - degree).
+The B-spline control points lie off-curve, so the curve is evaluated, mirroring
+NifSkope's glcontroller.cpp exactly: degree 3, clamped integer knot vector,
+Cox–de Boor recursion, parameter v = (time - start) / (stop - start) * (n_ctrl - degree).
 
 Output is a DecodedClip of per-bone tracks sampled at a fixed fps, ready for
 retarget-free HKX writing (the converted skeleton keeps Oblivion bone names).
+See: docs/commentary/asset_convert_animation.md#kf-decode
 """
 
+import argparse
 import math
 import os
-import sys
 from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import source_files
 
-SENTINEL = -3.0e38          # NIF "no static value" marker (-FLT_MAX)
+#: NIF "no static value" marker (-FLT_MAX).
+SENTINEL = -3.0e38
 SPLINE_DEGREE = 3
 DEFAULT_FPS = 30.0
 
-# NiControllerSequence cycle types
+#: NiControllerSequence cycle types.
 CYCLE_LOOP = 0
 CYCLE_REVERSE = 1
 CYCLE_CLAMP = 2
 
 
+# ---------------------------------------------------------------------------
+# Decoded clip types
+# ---------------------------------------------------------------------------
+
 @dataclass
 class BoneTrack:
-    """Uniformly sampled local transform channel set for one target node."""
+    """Uniformly sampled local transform channels for one target node; a None channel holds the rest pose."""
     bone: str
-    # All arrays share DecodedClip.times length S. None = channel absent
-    # (consumer should hold the skeleton rest pose for that channel).
-    translations: Optional[np.ndarray] = None   # (S, 3)
-    rotations: Optional[np.ndarray] = None      # (S, 4) w,x,y,z unit quats
-    scales: Optional[np.ndarray] = None         # (S,)
+    #: (S, 3), S = len(DecodedClip.times).
+    translations: Optional[np.ndarray] = None
+    #: (S, 4) w,x,y,z unit quaternions.
+    rotations: Optional[np.ndarray] = None
+    #: (S,).
+    scales: Optional[np.ndarray] = None
     #: The controlled block's blend priority: where two sequences drive one node, the higher plays.
     priority: int = 0
 
 
 @dataclass
 class DecodedClip:
+    """One NiControllerSequence sampled at a fixed rate, times 0-based."""
     name: str
     duration: float
     cycle_type: int
     frequency: float
-    times: np.ndarray = field(default_factory=lambda: np.zeros(0))  # (S,)
-    tracks: list = field(default_factory=list)          # [BoneTrack]
-    text_keys: list = field(default_factory=list)       # [(time, str)]
-    skipped_blocks: list = field(default_factory=list)  # [(bone, reason)]
-    # [(bone, float array of 1.0 shown / 0.0 hidden)] -- the raw visibility
-    # curve behind the scale tracks above, kept so callers can report it
+    #: (S,) sample times.
+    times: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    #: [BoneTrack].
+    tracks: list = field(default_factory=list)
+    #: [(time, str)].
+    text_keys: list = field(default_factory=list)
+    #: [(bone, reason)].
+    skipped_blocks: list = field(default_factory=list)
+    #: [(bone, float array of 1.0 shown / 0.0 hidden)]: the raw visibility curves, never bone tracks.
     vis_tracks: list = field(default_factory=list)
 
 
@@ -87,19 +93,18 @@ def knots(n_ctrl: int, degree: int = SPLINE_DEGREE) -> np.ndarray:
 
 
 def basis_weights(n_ctrl: int, v: float, u: np.ndarray,
-                   degree: int = SPLINE_DEGREE) -> np.ndarray:
+                  degree: int = SPLINE_DEGREE) -> np.ndarray:
     """Cox–de Boor basis weights for all control points at parameter v.
 
     Bottom-up equivalent of NifSkope's recursive blend(); same zero-division
-    guards and the same half-open [u_k, u_k+1) base case.
+    guards and the same half-open [u_k, u_k+1) base case. The scalar reference
+    that `basis_rows` reproduces bit for bit.
     """
     t = degree + 1
     n = n_ctrl - 1
-    # order-1 basis over the n+t spans
     b = np.zeros(n + t, dtype=np.float64)
     for k in range(n + t):
         b[k] = 1.0 if (u[k] <= v < u[k + 1]) else 0.0
-    # raise order
     for order in range(2, t + 1):
         nb = np.zeros(n + t, dtype=np.float64)
         for k in range(n + t + 1 - order):
@@ -115,25 +120,45 @@ def basis_weights(n_ctrl: int, v: float, u: np.ndarray,
     return b[:n_ctrl]
 
 
+def basis_rows(n_ctrl: int, v: np.ndarray, u: np.ndarray, degree: int = SPLINE_DEGREE) -> np.ndarray:
+    """`basis_weights` for every parameter in `v` at once, (S, n_ctrl), with its arithmetic per element.
+
+    See: docs/commentary/asset_convert_animation.md#kf-decode
+    """
+    t = degree + 1
+    m = n_ctrl - 1 + t
+    col = v[:, None]
+    b = ((u[:m] <= col) & (col < u[1:m + 1])).astype(np.float64)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        for order in range(2, t + 1):
+            k = m + 1 - order
+            d1 = u[order - 1:order - 1 + k] - u[:k]
+            d2 = u[order:order + k] - u[1:k + 1]
+            val = np.zeros((len(v), k))
+            val = np.where(d1 != 0.0, val + (col - u[:k]) / d1 * b[:, :k], val)
+            val = np.where(d2 != 0.0, val + (u[order:order + k] - col) / d2 * b[:, 1:k + 1], val)
+            nb = np.zeros((len(v), m))
+            nb[:, :k] = val
+            b = nb
+    return b[:, :n_ctrl]
+
+
 def eval_bspline(ctrl: np.ndarray, v_params: np.ndarray,
                  degree: int = SPLINE_DEGREE) -> np.ndarray:
     """Evaluate a clamped uniform cubic B-spline at each parameter value.
 
-    ctrl: (N, C) control points; v_params in [0, N - degree].
-    Returns (S, C).
+    ctrl: (N, C) control points; v_params in [0, N - degree]; returns (S, C).
+    A parameter at or past the end is exactly the last control point (NifSkope's end clamp).
     """
     n_ctrl = ctrl.shape[0]
     if n_ctrl == 1:
         return np.repeat(ctrl, len(v_params), axis=0)
-    u = knots(n_ctrl, degree)
-    end = float(n_ctrl - degree)
+    v_params = np.asarray(v_params, dtype=np.float64)
+    rows = basis_rows(n_ctrl, v_params, knots(n_ctrl, degree), degree)
+    clamped = v_params >= float(n_ctrl - degree)
     out = np.empty((len(v_params), ctrl.shape[1]), dtype=np.float64)
-    for i, v in enumerate(v_params):
-        if v >= end:  # NifSkope end clamp: exactly the last control point
-            out[i] = ctrl[-1]
-        else:
-            w = basis_weights(n_ctrl, v, u, degree)
-            out[i] = w @ ctrl
+    for i in range(len(v_params)):
+        out[i] = ctrl[-1] if clamped[i] else rows[i].copy() @ ctrl
     return out
 
 
@@ -142,10 +167,12 @@ def eval_bspline(ctrl: np.ndarray, v_params: np.ndarray,
 # ---------------------------------------------------------------------------
 
 def _is_sentinel(*vals) -> bool:
+    """True when any value is the 'no static value' marker."""
     return any(v < SENTINEL for v in vals)
 
 
 def _normalize_quats(q: np.ndarray) -> np.ndarray:
+    """Rows scaled to unit length; a zero row stays zero."""
     norm = np.linalg.norm(q, axis=1, keepdims=True)
     norm[norm == 0] = 1.0
     return q / norm
@@ -161,7 +188,12 @@ def _hemisphere_align(q: np.ndarray) -> np.ndarray:
 
 
 def _sample_bspline(interp, times: np.ndarray):
-    """Sample a NiBSpline(Comp)TransformInterpolator at the given times."""
+    """Sample a NiBSpline(Comp)TransformInterpolator at the given times.
+
+    Rotations are stored w,x,y,z, blended, then renormalized (a quaternion blend is not
+    length-preserving). An absent channel keeps the interpolator's static transform, as
+    NifSkope's bsplineinterpolate leaves the value for a 65535 handle.
+    """
     start = float(interp.start_time)
     stop = float(interp.stop_time)
     span = stop - start if stop > start else 1.0
@@ -172,22 +204,16 @@ def _sample_bspline(interp, times: np.ndarray):
     ctrl_s = np.array(list(interp.get_scales()), dtype=np.float64)
 
     def params(n_ctrl):
-        v = (np.clip(times, start, stop) - start) / span * (n_ctrl - SPLINE_DEGREE)
-        return v
+        """Spline parameters of `times` for a curve of `n_ctrl` control points."""
+        return (np.clip(times, start, stop) - start) / span * (n_ctrl - SPLINE_DEGREE)
 
     if len(ctrl_t):
         trans = eval_bspline(ctrl_t, params(len(ctrl_t)))
     if len(ctrl_r):
-        # stored order is w,x,y,z; blend then renormalize (weights sum to 1
-        # but a quat blend is not length-preserving)
-        rots = _normalize_quats(eval_bspline(_hemisphere_align(ctrl_r),
-                                             params(len(ctrl_r))))
+        rots = _normalize_quats(eval_bspline(_hemisphere_align(ctrl_r), params(len(ctrl_r))))
     if len(ctrl_s):
         scales = eval_bspline(ctrl_s.reshape(-1, 1), params(len(ctrl_s)))[:, 0]
 
-    # absent channels keep the interpolator's static transform (NifSkope's
-    # bsplineinterpolate returns false for a 65535 handle, leaving the
-    # existing value in place)
     s_trans, s_rots, s_scales = _sample_transform_data_static(interp, times)
     if trans is None:
         trans = s_trans
@@ -195,7 +221,6 @@ def _sample_bspline(interp, times: np.ndarray):
         rots = s_rots
     if scales is None:
         scales = s_scales
-
     return trans, rots, scales
 
 
@@ -213,7 +238,7 @@ def _sample_transform_data(interp, times: np.ndarray):
 
     Keys are interpolated linearly (quadratic tangents ignored — negligible at
     30 fps sampling density). Quaternions use lerp+normalize with hemisphere
-    alignment.
+    alignment. A channel without keys falls back to the interpolator's own transform.
     """
     td = interp.data
     trans = rots = scales = None
@@ -234,23 +259,9 @@ def _sample_transform_data(interp, times: np.ndarray):
             kv = np.array([k.value for k in td.scales.keys], dtype=np.float64)
             scales = np.interp(times, kt, kv)
 
-    # static fallbacks from the interpolator's own transform
-    if trans is None:
-        tx, ty, tz = (float(interp.translation.x), float(interp.translation.y),
-                      float(interp.translation.z))
-        if not _is_sentinel(tx, ty, tz):
-            trans = np.tile([tx, ty, tz], (len(times), 1))
-    if rots is None:
-        qw, qx, qy, qz = (float(interp.rotation.w), float(interp.rotation.x),
-                          float(interp.rotation.y), float(interp.rotation.z))
-        if not _is_sentinel(qw, qx, qy, qz):
-            rots = np.tile([qw, qx, qy, qz], (len(times), 1))
-    if scales is None:
-        s = float(interp.scale)
-        if not _is_sentinel(s):
-            scales = np.full(len(times), s)
-
-    return trans, rots, scales
+    s_trans, s_rots, s_scales = _sample_transform_data_static(interp, times)
+    return (s_trans if trans is None else trans, s_rots if rots is None else rots,
+            s_scales if scales is None else scales)
 
 
 def sample_key_rotations(td, times: np.ndarray):
@@ -272,6 +283,7 @@ def _static_bspline_pose(interp, times: np.ndarray):
 
 
 def _sample_transform_data_static(interp, times: np.ndarray):
+    """(translations, rotations, scales) held at the interpolator's own transform; None per sentinel channel."""
     trans = rots = scales = None
     tx, ty, tz = (float(interp.translation.x), float(interp.translation.y),
                   float(interp.translation.z))
@@ -310,27 +322,19 @@ def _hermite(keys, segment: int, s: np.ndarray):
     return point, tangent
 
 
-def _sample_path(interp, times: np.ndarray):
-    """Sample a NiPathInterpolator (a node moved along a curve: circling birds) at `times`: (translations
-    (S, 3), rotations (S, 4) w,x,y,z or None). Its percent data (NiFloatData, linear) says how far along the
-    path each moment is; a ConstantVelocity path is walked by arc length, any other by its keys' times.
-    With Follow, the node turns so its follow axis (0 X, 1 Y, 2 Z; negated with Flip) points along the
-    path, Z kept up. Banking is not applied."""
-    # pyffi names these fields unknown_*: flags, follow axis; pos_data and float_data.
+def _path_fields(interp):
+    """(flags, follow axis, path keys, percent keys) of a NiPathInterpolator, under either schema naming."""
     flags = int(getattr(interp, 'flags', getattr(interp, 'unknown_short', 0)))
     axis = int(getattr(interp, 'follow_axis', getattr(interp, 'unknown_short_2', 1)))
     path = getattr(interp, 'path_data', None) or getattr(interp, 'pos_data', None)
     percent = getattr(interp, 'percent_data', None) or getattr(interp, 'float_data', None)
     keys = list(path.data.keys) if path is not None and path.data is not None else []
-    if len(keys) < 2:
-        return None, None
     pkeys = list(percent.data.keys) if percent is not None and percent.data is not None else []
-    if pkeys:
-        pct = np.interp(times, [k.time for k in pkeys], [k.value for k in pkeys])
-    else:
-        pct = (times - times[0]) / max(times[-1] - times[0], 1e-9)
-    # An open curve stops at its ends; a closed one wraps (a clockwise circler runs 0 -> -0.993).
-    pct = np.clip(pct, 0.0, 1.0) if flags & _PATH_OPEN else np.mod(pct, 1.0)
+    return flags, axis, keys, pkeys
+
+
+def _path_table(keys):
+    """(points, tangents, key times) sampled along every segment of a path, shared ends counted once."""
     params = np.linspace(0.0, 1.0, _PATH_STEPS + 1)
     points, tangents, where = [], [], []
     for segment in range(len(keys) - 1):
@@ -340,19 +344,13 @@ def _sample_path(interp, times: np.ndarray):
         span = keys[segment + 1].time - keys[segment].time
         at = keys[segment].time + params * span
         where.append(at if not segment else at[1:])
-    points, tangents, where = np.vstack(points), np.vstack(tangents), np.concatenate(where)
-    if flags & _PATH_CONSTANT_VELOCITY:
-        length = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
-        lookup = pct * length[-1]
-        grid = length
-    else:
-        lookup = where[0] + pct * (where[-1] - where[0])
-        grid = where
-    trans = np.stack([np.interp(lookup, grid, points[:, c]) for c in range(3)], axis=1)
-    if not flags & _PATH_FOLLOW:
-        return trans, None
-    ahead = np.stack([np.interp(lookup, grid, tangents[:, c]) for c in range(3)], axis=1)
-    rots = np.zeros((len(times), 4))
+    return np.vstack(points), np.vstack(tangents), np.concatenate(where)
+
+
+def _follow_rotations(ahead: np.ndarray, flags: int, axis: int) -> np.ndarray:
+    """Per-sample quaternions turning the node's follow axis along `ahead`, Z kept up; columns are where the
+    node's own X, Y, Z axes point."""
+    rots = np.zeros((len(ahead), 4))
     for i, direction in enumerate(ahead):
         forward = direction / max(np.linalg.norm(direction), 1e-9) * (-1.0 if flags & _PATH_FLIP else 1.0)
         up = np.array([0.0, 0.0, 1.0])
@@ -361,10 +359,37 @@ def _sample_path(interp, times: np.ndarray):
             side = np.array([1.0, 0.0, 0.0])
         side /= np.linalg.norm(side)
         up = np.cross(side, forward)
-        # Columns: where the node's own X, Y, Z axes point. The follow axis runs along the path.
         cols = {0: (forward, -side, up), 1: (side, forward, up), 2: (side, -up, forward)}[axis]
         rots[i] = _matrix_to_quat(np.stack(cols, axis=1))
-    return trans, _hemisphere_align(rots)
+    return _hemisphere_align(rots)
+
+
+def _sample_path(interp, times: np.ndarray):
+    """Sample a NiPathInterpolator (a node moved along a curve: circling birds) at `times`: (translations
+    (S, 3), rotations (S, 4) w,x,y,z or None). Percent data says how far along the path each moment is; a
+    ConstantVelocity path is walked by arc length, any other by its keys' times. With Follow, the node
+    turns its follow axis (0 X, 1 Y, 2 Z; negated with Flip) along the path, Z kept up.
+    See: docs/commentary/asset_convert_animation.md#kf-decode"""
+    flags, axis, keys, pkeys = _path_fields(interp)
+    if len(keys) < 2:
+        return None, None
+    if pkeys:
+        pct = np.interp(times, [k.time for k in pkeys], [k.value for k in pkeys])
+    else:
+        pct = (times - times[0]) / max(times[-1] - times[0], 1e-9)
+    pct = np.clip(pct, 0.0, 1.0) if flags & _PATH_OPEN else np.mod(pct, 1.0)
+    points, tangents, where = _path_table(keys)
+    if flags & _PATH_CONSTANT_VELOCITY:
+        grid = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
+        lookup = pct * grid[-1]
+    else:
+        lookup = where[0] + pct * (where[-1] - where[0])
+        grid = where
+    trans = np.stack([np.interp(lookup, grid, points[:, c]) for c in range(3)], axis=1)
+    if not flags & _PATH_FOLLOW:
+        return trans, None
+    ahead = np.stack([np.interp(lookup, grid, tangents[:, c]) for c in range(3)], axis=1)
+    return trans, _follow_rotations(ahead, flags, axis)
 
 
 def _matrix_to_quat(m: np.ndarray) -> np.ndarray:
@@ -447,19 +472,23 @@ def _controlled_block_ctrl_type(cb) -> Optional[str]:
     return name or None
 
 
+#: NiBoolInterpolator.bool_value meaning "no authored value".
+_NO_BOOL_VALUE = 2
+
+
 def _sample_vis_bool(interp, times: np.ndarray):
     """Sample a NiVisController's NiBoolInterpolator over `times`.
 
     Returns a float array of 1.0 (shown) / 0.0 (hidden), or None if the
     channel carries no keys.  NiBoolData visibility keys are STEP keys
-    (nif.xml type 5), so the value holds until the next key -- never lerp.
+    (nif.xml type 5): each sample takes the last key at or before it (the first key before any).
     """
     data = getattr(interp, 'data', None)
     kg = getattr(data, 'data', None) if data is not None else None
     n = int(getattr(kg, 'num_keys', 0) or 0) if kg is not None else 0
     if not n:
         bv = getattr(interp, 'bool_value', None)
-        if bv is None or int(bv) == 2:      # 2 = "no authored value"
+        if bv is None or int(bv) == _NO_BOOL_VALUE:
             return None
         return np.full(len(times), 1.0 if int(bv) else 0.0)
     kt = np.array([float(k.time) for k in kg.keys], dtype=np.float64)
@@ -467,60 +496,47 @@ def _sample_vis_bool(interp, times: np.ndarray):
                   dtype=np.float64)
     order = np.argsort(kt, kind='stable')
     kt, kv = kt[order], kv[order]
-    # step lookup: value of the last key at or before t (first key before it)
     idx = np.searchsorted(kt, times, side='right') - 1
     np.clip(idx, 0, len(kv) - 1, out=idx)
     return kv[idx]
 
 
 def decode_kf(kf_path: str, fps: float = DEFAULT_FPS) -> list:
-    """Decode all NiControllerSequences in a .kf file.
+    """Every NiControllerSequence in a .kf file as a DecodedClip (Oblivion creature KFs have exactly one).
 
-    Returns a list of DecodedClip (Oblivion creature KFs have exactly one).
-
-    NiVisController channels are decoded into `clip.vis_tracks` (the authored
-    show/hide curve per node) but never become animation tracks: a Havok clip
-    carries bone transforms only.  hkx_behavior.detect_dissolve reads those
-    curves to recognise a creature whose death HIDES the body instead of
-    dropping it (ghost, wraith), and the dissolve is then reproduced with
-    Skyrim's own ash pile rather than in the animation.
+    NiVisController channels land in `clip.vis_tracks` (the authored show/hide curve per node), never
+    as animation tracks: a Havok clip carries bone transforms only.
+    See: docs/commentary/asset_convert_animation.md#kf-decode
     """
     data = NifFormat.Data()
     with source_files.open_binary(kf_path) as f:
         data.read(f)
-
-    clips = []
-    for root in data.roots:
-        if not isinstance(root, NifFormat.NiControllerSequence):
-            continue
-        clips.append(_decode_sequence(root, fps))
-    return clips
+    return [_decode_sequence(root, fps) for root in data.roots
+            if isinstance(root, NifFormat.NiControllerSequence)]
 
 
 def decode_sequences(data, fps: float = DEFAULT_FPS) -> list:
-    """Decode every NiControllerSequence of already-read NIF data, one
-    DecodedClip each: a .kf's roots, or the sequences a NIF embeds under its
-    NiControllerManager (an animated door's Open and Close, a lamp's Idle)."""
+    """A DecodedClip per NiControllerSequence of read NIF data (KF roots or embedded)."""
     return [_decode_sequence(block, fps) for block in data.blocks
             if isinstance(block, NifFormat.NiControllerSequence)]
 
 
 def _decode_sequence(seq, fps: float) -> DecodedClip:
-    """One sequence as a DecodedClip sampled at `fps`."""
+    """One sequence as a DecodedClip sampled at `fps`, its last sample exactly on the clip end, times 0-based."""
     start = float(seq.start_time)
     stop = float(seq.stop_time)
     duration = max(stop - start, 0.0)
 
     n_samples = max(int(round(duration * fps)), 1) + 1
     times = start + np.arange(n_samples, dtype=np.float64) / fps
-    times[-1] = stop  # land exactly on the clip end
+    times[-1] = stop
 
     clip = DecodedClip(
         name=bytes(seq.name).decode('latin-1').rstrip('\x00'),
         duration=duration,
         cycle_type=int(seq.cycle_type),
         frequency=float(seq.frequency),
-        times=times - start,  # normalize to 0-based clip time
+        times=times - start,
     )
 
     if seq.text_keys is not None:
@@ -587,6 +603,10 @@ def _decode_vis(clip: DecodedClip, bone: str, interp, times: np.ndarray) -> None
         clip.vis_tracks.append((bone, vis))
         clip.skipped_blocks.append((bone, 'NiVisController'))
 
+
+# ---------------------------------------------------------------------------
+# Root motion
+# ---------------------------------------------------------------------------
 
 #: Accum-bone spans below these are no motion: game units, radians of yaw.
 MIN_ROOT_DISPLACEMENT, MIN_ROOT_ROTATION = 0.5, 0.02
@@ -680,7 +700,24 @@ def _quat_mul(a, b):
 # CLI: summarize decoded clips (validation aid)
 # ---------------------------------------------------------------------------
 
+def _track_summary(tr) -> str:
+    """One track's channel ranges as text."""
+    parts = []
+    if tr.translations is not None:
+        lo = tr.translations.min(axis=0)
+        hi = tr.translations.max(axis=0)
+        parts.append(f"T[{lo[0]:.1f},{lo[1]:.1f},{lo[2]:.1f}.."
+                     f"{hi[0]:.1f},{hi[1]:.1f},{hi[2]:.1f}]")
+    if tr.rotations is not None:
+        nrm = np.linalg.norm(tr.rotations, axis=1)
+        parts.append(f"R(norm {nrm.min():.4f}..{nrm.max():.4f})")
+    if tr.scales is not None:
+        parts.append(f"S({tr.scales.min():.3f}..{tr.scales.max():.3f})")
+    return ' '.join(parts)
+
+
 def _summarize(path: str, fps: float):
+    """Print each decoded clip of `path`: its header, text keys, track ranges and skipped blocks."""
     for clip in decode_kf(path, fps):
         print(f"=== {os.path.basename(path)}: '{clip.name}' "
               f"dur={clip.duration:.3f}s cycle={clip.cycle_type} "
@@ -689,31 +726,19 @@ def _summarize(path: str, fps: float):
         for t, s in clip.text_keys:
             print(f"  key {t:7.3f}  {s!r}")
         for tr in clip.tracks:
-            parts = []
-            if tr.translations is not None:
-                lo = tr.translations.min(axis=0)
-                hi = tr.translations.max(axis=0)
-                parts.append(f"T[{lo[0]:.1f},{lo[1]:.1f},{lo[2]:.1f}.."
-                             f"{hi[0]:.1f},{hi[1]:.1f},{hi[2]:.1f}]")
-            if tr.rotations is not None:
-                nrm = np.linalg.norm(tr.rotations, axis=1)
-                parts.append(f"R(norm {nrm.min():.4f}..{nrm.max():.4f})")
-            if tr.scales is not None:
-                parts.append(f"S({tr.scales.min():.3f}..{tr.scales.max():.3f})")
-            print(f"  {tr.bone:32s} {' '.join(parts)}")
+            print(f"  {tr.bone:32s} {_track_summary(tr)}")
         for bone, why in clip.skipped_blocks:
             print(f"  [skip] {bone}: {why}")
 
 
-if __name__ == '__main__':
-    import argparse
+def main():
+    """Summarize the .kf files (or directories of them) named on the command line."""
     ap = argparse.ArgumentParser(description='Decode Oblivion .kf files '
                                  '(incl. B-spline compressed) to sampled tracks')
     ap.add_argument('paths', nargs='+', help='.kf file(s) or directory')
     ap.add_argument('--fps', type=float, default=DEFAULT_FPS)
     ap.add_argument('--max', type=int, default=10, help='max files from a dir')
     args = ap.parse_args()
-
     files = []
     for p in args.paths:
         if os.path.isdir(p):
@@ -724,3 +749,7 @@ if __name__ == '__main__':
             files.append(p)
     for f in files[:args.max]:
         _summarize(f, args.fps)
+
+
+if __name__ == '__main__':
+    main()

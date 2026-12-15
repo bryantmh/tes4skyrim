@@ -6,8 +6,6 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.character import wearable_plan
 from asset_convert.character.morrowind_arm_fit import (ARM_SEGMENTS, SEAM_SIGMA, rotation_between,
                                                        stretch_along)

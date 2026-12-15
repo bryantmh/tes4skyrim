@@ -47,6 +47,7 @@ sys.path.insert(0, '.')
 
 from asset_convert.sources import source_files
 from asset_convert.texture import parallax as px
+from asset_convert.nif.nifcore import NifFormat
 
 _DXGI_BC4_UNORM = 80
 
@@ -57,9 +58,6 @@ _DXGI_BC4_UNORM = 80
 
 def scan_source(path):
     """(shape name, diffuse path, has vertex colors) for each flagged shape."""
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     out = []
     try:
         d = NifFormat.Data()
@@ -195,9 +193,6 @@ def census(plugin, subdir, mx, workers, show_all):
 
 def scan_output(path):
     """(shape name, problem or None, slot0, slot3) per parallax shape."""
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     out = []
     try:
         d = NifFormat.Data()

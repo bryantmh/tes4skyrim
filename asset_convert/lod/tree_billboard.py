@@ -30,9 +30,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.game_paths import current_namespace, win_join
 from asset_convert.sources import output_files
 

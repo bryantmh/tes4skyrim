@@ -238,6 +238,20 @@ filled by `hair_plan.plugin_source_heads`), and both the skinned path
 (`body_wrap._fit_head_gear`) and the rigid Prn path
 (`head_gear.fit_prn_head_blocks`) fit through it when the destination is Skyrim.
 
+### <a id="race-packs"></a>Race packs: beast hair fits through its own head pair
+
+**Code:** `asset_convert/character/race_packs.py` (read by `head_fit` and `hair_plan`).
+
+Oblivion authors race-specific heads (headkhajiit/headargonian/headorc), and Skyrim ships its own
+khajiit and argonian head meshes while every other race chargen-morphs the shared
+malehead/femalehead (censused over all 766 vanilla HDPTs: wood elf, high elf and orc all share it).
+A hair authored for one of these races (race-restricted records, routed by the same EditorID tokens
+as the HDPT RNAM lists) is fitted by its own pair's displacement field. There is no orc pack:
+Skyrim orcs use the shared human head, and the Oblivion orc scalp differs from the human one by only
+0.36 mean (the orc-specific differences are brow and jaw, where hair never sits), so orc hair fits
+through the human pair. The table lives in its own module so the import stage can route hair by
+it without loading the fitting code and scipy.
+
 ### The source head is shifted to meet the target's nose first
 <a id="source-head-nose-shift"></a>
 
@@ -305,6 +319,21 @@ overlap it, which measured 2.6x off ideal across the pool.
 
 Measured on FalloutNV, 29 workers: **251.1s -> 46.4s (5.41x)**, output
 byte-identical (2,148 files, same SHA-256).
+
+<a id="hair-texture-bias-memory"></a>Longest-first puts the beast-race bakes last,
+so every worker reaches them together. Their tint bias (`_texture_bias`) read the
+diffuse into one float64 RGBA array plus a weighted copy: about 1 GB per call on
+the argonian texture, 25 GB across 29 workers with 303 MB of RAM left, in the
+cold Oblivion build (measured 2026-12-14). `_alpha_weighted_mean` sums 2^18
+pixels at a time from the uint8 image instead: a bake's peak commit went from
+1,419 MB to 550 MB, and the bias agrees to 4e-13 on all 20 Oblivion hair textures.
+That still held three whole copies of the 4096x4096 argonian diffuse (PIL's decode,
+`convert('RGBA')`, `np.asarray`'s bytes): a ~130 MB transient per argonian bake
+against 3-19 MB for every other hair, and ~15 workers reaching them at once made the
+hair bake the cold build's peak (10.4 GB, measured 2026-12-14). `_rgba_blocks` now
+copies only the rows of one 2^18-pixel run at a time, the same runs in the same order
+(identical sums), and the bias is cached per process, so a worker decodes each
+texture once.
 
 ## <a id="hair-triangle-pass"></a>The hair triangle pass
 

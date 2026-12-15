@@ -34,14 +34,28 @@ def lock_levels(text: str) -> dict:
     return out
 
 
+def _script_texts(by_type: dict):
+    """Every script source text the records hold.
+
+    Whether a field holds script text depends on its name only, so it is decided once per distinct name.
+    """
+    is_script = {}
+    for recs in by_type.values():
+        for rec in recs:
+            for key, text in rec.items():
+                hit = is_script.get(key)
+                if hit is None:
+                    hit = is_script[key] = bool(_SCRIPT_KEY_RE.search(key))
+                if hit:
+                    yield text
+
+
 def _script_levels(by_type: dict) -> dict:
     """Every name the plugin's script sources lock, with its highest lock level."""
     out = {}
-    for recs in by_type.values():
-        for rec in recs:
-            for text in (v for k, v in rec.items() if _SCRIPT_KEY_RE.search(k)):
-                for name, level in lock_levels(text).items():
-                    out[name] = max(out.get(name, -1), level)
+    for text in _script_texts(by_type):
+        for name, level in lock_levels(text).items():
+            out[name] = max(out.get(name, -1), level)
     return out
 
 

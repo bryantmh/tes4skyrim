@@ -1316,36 +1316,6 @@ def test_a_prover_never_retries_or_deletes(tmp_path, monkeypatch):
     assert (cdir / '00000001_00000002.pkl').exists()
 
 
-def test_rekey_rewrites_only_the_hash(tmp_path):
-    """Adoption changes the KEY, never the geometry."""
-    path = tmp_path / 'e.pkl'
-    blob = {'hash': 'old', 'verts': np.zeros((2, 3), dtype=np.float32),
-            'tris': np.zeros((1, 3), dtype=np.int32), 'ledges': [(1, 2)]}
-    with open(path, 'wb') as fh:
-        pickle.dump(blob, fh)
-    assert navm_verify.rekey_entry(str(path), 'new') is True
-    got = pickle.load(open(path, 'rb'))
-    assert got['hash'] == 'new'
-    assert np.array_equal(got['verts'], blob['verts'])
-    assert np.array_equal(got['tris'], blob['tris'])
-    assert got['ledges'] == [(1, 2)]
-    assert navm_verify.rekey_entry(str(path), 'new') is False
-
-
-def test_rekey_drops_the_other_builds(tmp_path):
-    """A re-key stamps the new tag; the old tag's other builds could never hit again.
-
-    See: docs/commentary/tes5_import_navmesh.md#one-file-every-build
-    """
-    from tes5_import.navmesh.geom_cache import geom_cache_load, geom_cache_store
-    path = str(tmp_path / 'e.pkl')
-    geom_cache_store(path, 'a', [(0.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T0')
-    geom_cache_store(path, 'b', [(1.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T0')
-    assert navm_verify.rekey_entry(path, 'b1', tag='T1') is True
-    assert geom_cache_load(path, 'b1') is not None
-    assert geom_cache_load(path, 'a') is None
-
-
 def test_a_cell_keeps_every_build(tmp_path):
     """A cell built several times in one run hits each build on the next.
 
@@ -1372,6 +1342,36 @@ def test_a_new_tag_drops_the_old_builds(tmp_path):
     assert 'more' not in pickle.load(open(path, 'rb'))
 
 
+def test_adopted_lookup_takes_every_older_build_of_the_same_inputs(tmp_path, monkeypatch):
+    """In an adopted cache each lookup takes the build its inputs made under the file's old tag.
+
+    A cell holds several builds (pathgrid, regrow, door rebuild); every one is found, re-stored
+    under this run's hash with its open lattice (so a regrown cell can still be skipped), and the
+    others stay, also after a new build was stored first. Inputs whose old hash the file lacks still miss.
+    See: docs/commentary/tes5_import_navmesh.md#adopt-on-lookup
+    """
+    from tes5_import.navmesh import geom_cache
+    monkeypatch.setattr(geom_cache, '_ADOPTED', {})
+    monkeypatch.setattr(geom_cache, '_USED', {})
+    monkeypatch.setattr(geom_cache, '_FROM', {})
+    path = str(tmp_path / 'e.pkl')
+    for n, inputs in enumerate(('base', 'regrow', 'door')):
+        geom_cache.geom_cache_store(path, 'T0:' + inputs, [(float(n), 0.0, 0.0)], [(0, 0, 0)], (), 'T0',
+                                    opened='lattice')
+    cache = (str(tmp_path), 'T1')
+    assert geom_cache.cached_build(path, cache, lambda tag: tag + ':base') is None
+    geom_cache.adopt_cache(str(tmp_path), 'T1')
+    geom_cache.geom_cache_store(path, 'T1:new', [(9.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T1')
+    for inputs, x in (('door', 2.0), ('base', 0.0), ('regrow', 1.0)):
+        got = geom_cache.cached_build(path, cache, lambda tag, i=inputs: tag + ':' + i)
+        assert got[0][0][0] == x and got[3] == 'lattice'
+    assert geom_cache.cached_build(path, cache, lambda tag: tag + ':changed') is None
+    held = geom_cache.builds(pickle.load(open(path, 'rb')))
+    assert {'T1:base', 'T1:regrow', 'T1:door', 'T1:new'} <= set(held)
+    assert geom_cache.geom_cache_load(path, 'T1:regrow')[3] == 'lattice'
+    assert geom_cache._USED[path] == {'T1:base', 'T1:regrow', 'T1:door', 'T1:new'}
+
+
 def test_prune_keeps_only_the_builds_the_run_used(tmp_path, monkeypatch):
     """A full run keeps every build it loaded or stored, and nothing else.
 
@@ -1388,6 +1388,24 @@ def test_prune_keeps_only_the_builds_the_run_used(tmp_path, monkeypatch):
     assert geom_cache.prune() == 2
     stored = pickle.load(open(path, 'rb'))
     assert (stored['hash'], list(stored['more'])) == ('d', ['a'])
+
+
+def test_prune_skips_files_holding_only_used_builds(tmp_path, monkeypatch):
+    """A cold run's freshly written files are never reopened by prune; a file with an unused build is."""
+    from tes5_import.navmesh import geom_cache
+    monkeypatch.setattr(geom_cache, '_USED', {})
+    monkeypatch.setattr(geom_cache, '_HELD', {})
+    opened = []
+    real = geom_cache._pruned
+    monkeypatch.setattr(geom_cache, '_pruned', lambda path, used: opened.append(path) or real(path, used))
+    fresh, mixed = str(tmp_path / 'f.pkl'), str(tmp_path / 'm.pkl')
+    geom_cache.geom_cache_store(mixed, 'old', [(0.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T')
+    geom_cache.prune()
+    geom_cache.geom_cache_store(fresh, 'a', [(0.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T')
+    geom_cache.geom_cache_store(mixed, 'new', [(1.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T')
+    opened.clear()
+    assert geom_cache.prune() == 1
+    assert opened == [mixed]
 
 
 def test_prune_promotes_the_used_build_when_the_newest_went_unused(tmp_path, monkeypatch):
@@ -1410,37 +1428,54 @@ def test_adoption_takes_an_older_build_whose_inputs_match(tmp_path, monkeypatch)
     See: docs/commentary/tes5_import_navmesh.md#adoption-samples-only-stale-entries
     """
     from tes5_import.navmesh import geom_cache
-    monkeypatch.setattr(navm_verify, '_job_key', lambda job, gc: '%s|%s' % (gc[1], job['inputs']))
+    monkeypatch.setattr(geom_cache, '_ADOPTED', {})
+    monkeypatch.setattr(geom_cache, '_FROM', {})
     path = str(tmp_path / '00000001_00000001.pkl')
     geom_cache.geom_cache_store(path, 'T0|vanilla', [(2.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T0')
     geom_cache.geom_cache_store(path, 'T0|loose', [(9.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T0')
-    job = {'key': (1, 1), 'inputs': 'vanilla', 'pgrd_rec': {}, 'cell_rec': {}}
-    assert navm_verify.rekey_cache([job], (str(tmp_path), 'T1')) == (1, 0)
+    geom_cache.adopt_cache(str(tmp_path), 'T1')
+    got = geom_cache.cached_build(path, (str(tmp_path), 'T1'), lambda tag: tag + '|vanilla')
+    assert got[0] == [(2.0, 0.0, 0.0)]
     stored = pickle.load(open(path, 'rb'))
-    assert (stored['hash'], stored['tag'], 'more' in stored) == ('T1|vanilla', 'T1', False)
-    assert stored['verts'].tolist() == [[2.0, 0.0, 0.0]]
+    assert (stored['hash'], stored['tag']) == ('T1|vanilla', 'T1')
 
 
-def test_rekey_adopts_only_cells_whose_inputs_are_unchanged(tmp_path, monkeypatch):
-    """Only an entry built from today's inputs by older code takes the new key.
+def test_adoption_misses_cells_whose_inputs_changed(tmp_path, monkeypatch):
+    """Only a build made from today's inputs by older code is adopted.
 
     A cell whose meshes, references or pins changed since its entry was built
-    stays stale and regenerates; a sample proves nothing about it.
+    misses and regenerates; a sample proves nothing about it.
     See: docs/commentary/tes5_import_navmesh.md#adopt-and-pins
     """
-    monkeypatch.setattr(navm_verify, '_job_key',
-                        lambda job, gc: '%s|%s' % (gc[1], job['inputs']))
-    stored = {1: 'T0|a', 2: 'T0|old meshes', 3: 'T0|old pins'}
-    inputs = {1: 'a', 2: 'loose meshes', 3: 'new pins'}
-    jobs = []
+    from tes5_import.navmesh import geom_cache
+    monkeypatch.setattr(geom_cache, '_ADOPTED', {})
+    monkeypatch.setattr(geom_cache, '_FROM', {})
+    geom_cache.adopt_cache(str(tmp_path), 'T1')
+    stored = {1: 'a', 2: 'old meshes', 3: 'old pins'}
+    today = {1: 'a', 2: 'loose meshes', 3: 'new pins'}
+    hits = {}
     for n, was in stored.items():
-        with open(tmp_path / ('%08X_%08X.pkl' % (n, n)), 'wb') as fh:
-            pickle.dump({'hash': was, 'tag': 'T0'}, fh)
-        jobs.append({'key': (n, n), 'inputs': inputs[n], 'pgrd_rec': {}, 'cell_rec': {}})
-    navm_verify.rekey_cache(jobs, (str(tmp_path), 'T1'))
-    got = {n: pickle.load(open(tmp_path / ('%08X_%08X.pkl' % (n, n)), 'rb'))['hash']
-           for n in stored}
-    assert got == {1: 'T1|a', 2: 'T0|old meshes', 3: 'T0|old pins'}
+        path = str(tmp_path / ('%08X_%08X.pkl' % (n, n)))
+        geom_cache.geom_cache_store(path, 'T0|' + was, [(float(n), 0.0, 0.0)], [(0, 0, 0)], (), 'T0')
+        hits[n] = geom_cache.cached_build(path, (str(tmp_path), 'T1'),
+                                          lambda tag, i=today[n]: tag + '|' + i) is not None
+    assert hits == {1: True, 2: False, 3: False}
+
+
+def test_adoption_is_kept_in_the_cache_and_scoped_to_its_tag(tmp_path, monkeypatch):
+    """ADOPTED_TAG survives the process (the offline tool, then a build) and serves only its own tag.
+
+    See: docs/commentary/tes5_import_navmesh.md#adopt-on-lookup
+    """
+    from tes5_import.navmesh import geom_cache
+    monkeypatch.setattr(geom_cache, '_FROM', {})
+    path = str(tmp_path / 'e.pkl')
+    geom_cache.geom_cache_store(path, 'T0|a', [(1.0, 0.0, 0.0)], [(0, 0, 0)], (), 'T0')
+    monkeypatch.setattr(geom_cache, '_ADOPTED', {})
+    geom_cache.adopt_cache(str(tmp_path), 'T1')
+    monkeypatch.setattr(geom_cache, '_ADOPTED', {})
+    assert geom_cache.cached_build(path, (str(tmp_path), 'T2'), lambda tag: tag + '|a') is None
+    assert geom_cache.cached_build(path, (str(tmp_path), 'T1'), lambda tag: tag + '|a') is not None
 
 
 def test_environment_records_what_the_tag_cannot_see():
@@ -1528,6 +1563,25 @@ def test_proving_compares_every_cell_when_all_reproduce(monkeypatch):
     assert rebuilt == [0, 1, 2, 3]
     assert checked == 4
     assert bad == []
+
+
+def test_proving_compares_the_open_lattice(monkeypatch):
+    """Adoption keeps each build's open lattice, so the proof must show the code still makes it.
+
+    A stored lattice that the rebuild no longer reproduces refuses; a build stored without one is
+    proven on its geometry alone.
+    See: docs/commentary/tes5_import_navmesh.md#adopt-on-lookup
+    """
+    mask = (np.array([1, 0, 1], dtype=np.uint8), True)
+    stored = {0: dict(_BUILD_A, open=mask), 1: dict(_BUILD_A, open=mask), 2: _BUILD_A}
+    fresh = {0: mask, 1: (np.array([1, 1, 1], dtype=np.uint8), True), 2: mask}
+    for n, ok in ((0, True), (1, False), (2, True)):
+        monkeypatch.setattr(navm_verify, '_stored', lambda g, key, b=stored[n]: ({'old': b}, 'old'))
+        monkeypatch.setattr(navm_verify, '_job_key', lambda _j, g: g[1])
+        meta = {'geometry': _GEOM_A, 'flood_opens': {'first': fresh[n]}}
+        checked, bad = navm_verify.prove_cache([_job('interior', n)], ('dir', 'tag'), 1,
+                                               lambda js, m=meta: ((j['key'], (b'', m)) for j in js))
+        assert (checked, not bad) == (1, ok)
 
 
 def test_proving_uses_the_rebuild_callable_it_was_given(monkeypatch):
@@ -1691,7 +1745,7 @@ class _StubWriter:
 def test_worker_context_is_initialized_before_any_rebuild(monkeypatch):
     """precompute_navmeshes must init the worker BEFORE navm_verify.prepare.
 
-    rekey_cache reads globals only init_worker sets, in the PARENT.
+    prove_cache reads globals only init_worker sets, in the PARENT.
     Initializing after prepare (as the import did) left _BASE_MODEL_BY_FID
     empty, so every REFR resolved to no mesh, the cell voxelized bare terrain,
     and a good cache reported MISMATCH.

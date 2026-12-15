@@ -32,17 +32,9 @@ from types import SimpleNamespace
 import numpy as np
 from scipy.spatial import Delaunay, QhullError
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert import paths
 from asset_convert.character.skyrim_overrides_falloutnv import oblivion_alias_map
 from asset_convert.character.wearable_plan import mesh_is_female, mesh_source_head
-
-try:
-    from pyffi.formats.nif import NifFormat
-    _PYFFI = True
-except ImportError:
-    _PYFFI = False
 
 _GEN_DIR = paths.GENERATED
 
@@ -147,6 +139,7 @@ from asset_convert.character.skin_retarget import (
     m44_to_np)
 from asset_convert.character import head_fit
 from asset_convert.character.source_head import fit_race
+from asset_convert.nif.nifcore import NifFormat
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +261,7 @@ def load_field(path: Path):
     if key in _FIELD_CACHE:
         return _FIELD_CACHE[key]
     field = None
-    if path.exists() and _PYFFI:
+    if path.exists():
         try:
             with np.load(path, allow_pickle=False) as z:
                 field = WrapField(z)
@@ -691,7 +684,7 @@ def morph_converted_to_weight1(data, female: bool) -> int:
     See: docs/commentary/asset_convert_armor.md#weight-slider-variants
     """
     field = get_field(female)
-    if field is None or not _PYFFI:
+    if field is None:
         return 0
     rigid, count = {}, 0
     for block, root in _skinned_shapes(data):

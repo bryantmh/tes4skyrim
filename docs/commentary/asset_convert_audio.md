@@ -602,10 +602,57 @@ field 2) over all 1,500 lines:
 | stock vs stock | 1.000 | 0.913 / 1.107 | 143 | 38 |
 | stock vs loop | 1.000 | 0.912 / 1.100 | 131 | 35 |
 
-Rejected: feeding LipGenerator a 16 kHz WAV from ffmpeg (skips libresample, ~38 ms
-per line). It changes the analysis input (0 of 60 outputs matched any stock output,
-against 12 of 60 for the join patch alone), and no lip decoder exists to show
-equivalence.
+<a id="lip-input-16khz"></a>**16 kHz lip input (2026-12-14).** `_decode_wavs` has the one ffmpeg run that
+makes the 44.1 kHz WAV for xWMAEncode also write a mono 16 kHz WAV (`LIP_RATE`) for
+LipGenerator only. LipGenerator analyzes at 16 kHz regardless: given that rate, the
+check at `0x4012d4` copies the file straight through (`CopyFileA` at `0x4012e3`)
+instead of resampling with libresample, saving ~40 ms per line (the voice stage
+~15% faster on top of the job loop's ~16%). The audio in the `.fuz` is unchanged.
+The curves differ from stock (0 of 60 outputs matched any stock output, against 12
+of 60 for the join patch alone), so the check is in game: the Emperor's greeting in
+the Oblivion opening, recorded head-on with both lip sets, opens and closes the mouth
+on the same frames ("You are the one from my dreams", closed for "from", "my",
+"dreams" and at the end), and the scene's case passed with both sets.
+
+### <a id="xwmaencode-job-loop"></a>One xWMAEncode process per thread, many files (2026-12-14)
+
+**Code:** `asset_convert/audio/xwma_loop.py` (`LOOP_PATCH`, `XwmaEncoder`), `core/job_loop.py`.
+
+Under the voice stage's full load (58 threads, 1,500 Oblivion lines) a launch costs far more wall
+time than work: ffmpeg 294 ms of wall per line for 41 ms of CPU, xWMAEncode 156 ms for 39 ms,
+LipGenerator (already looping) 172 ms for 95 ms; the stage kept ~16 of 32 cores busy. Copies of the
+known build (SHA-1 `56baf3c1â€¦`, the DirectX SDK's 684,376-byte 32-bit exe) are patched so each
+voice thread keeps one live process:
+
+- The CRT's `call main` at `0x10224be` calls a cave at `0x10b0000`, the start of `.reloc`, made
+  executable; `DYNAMIC_BASE` is cleared, `IMAGE_FILE_RELOCS_STRIPPED` set and the relocation
+  directory emptied, so nothing reads the old relocation bytes. `.text` has only 38 spare bytes.
+- The cave takes stdin and stdout from the PEB (the exe imports no `GetStdHandle`), reads frames
+  (u32 length, then the job's arguments, each NUL-terminated, at most `0xec0` bytes into the
+  zero-filled tail of `.data`, whose VirtualSize is raised to `0x2d000`), calls `main(argc, argv,
+  envp)` and writes `
+@0
+` (`S_OK`) or `
+@1
+`. EOF or an oversized frame returns 0.
+- `main` keeps its state on the stack (a local reader object opened, encoded through and
+  destroyed per call) and returns an HRESULT, so it runs again cleanly.
+
+Measured on 60 Oblivion lines: every looped `.xwm` is byte-identical to stock's, 13.4 ms per line
+serial against 36.6 ms; a missing input answers `@1` and the next job runs in the same process
+and still matches.
+
+### <a id="voice-batch-decode"></a>One ffmpeg run decodes a batch of lines (2026-12-14)
+
+**Code:** `_decode_batch`, `_convert_batch`, `DECODE_BATCH` in `asset_convert/audio/audio_converter.py`.
+
+ffmpeg has no job loop, but one run takes many inputs and writes one output pair per input (`-map
+<i>:a:0`, the 44.1 kHz WAV and the 16 kHz lip WAV), so the voice stage hands each thread
+`DECODE_BATCH` (16) lines at a time and pays one launch per batch. An archived source is written
+beside its WAV for the run (only one input can come on stdin). One unreadable source fails the whole
+run (Oblivion ships six empty or half-frame voice MP3s), so a batch that is not decoded whole is
+decoded again line by line, and only the bad line fails. Each line is then lip-synced, encoded on
+the thread's looping xWMAEncode ([job loop](#xwmaencode-job-loop)) and written by `finish_voice`.
 
 ## Voice file naming: the Oblivion prefix cannot be trusted
 <a id="voice-file-naming-prefix"></a>

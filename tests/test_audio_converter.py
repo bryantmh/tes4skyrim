@@ -393,7 +393,7 @@ def test_looping_lipgen_runs_jobs_in_one_process(tmp_path):
         for i, text in enumerate(texts):
             wav = _make_wav(tmp_path / f'job{i}' / 'voice.wav', duration_s=0.5)
             assert worker.lip(wav, text), f'job {i} gave no lip'
-            pids.append(worker._proc.pid)
+            pids.append(worker._loop.pid)
     finally:
         worker.close()
     assert pids[0] == pids[1], 'a short frame must reuse the live process'

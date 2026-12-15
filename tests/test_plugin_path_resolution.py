@@ -89,11 +89,11 @@ ALLOWED = {
     ('asset_convert/ui/book_inam.py', '_out_root'): 'resolver fallback',
     ('asset_convert/sources/bsa_pack.py', '_out_root'): 'resolver fallback',
     ('core/plugin_masters.py', 'master_export_dir'): 'resolver fallback',
-    ('convert.py', 'record_dir'): 'resolver fallback',
-    ('convert.py', 'plugin_out_root'): 'resolver fallback',
+    ('convert_pipeline.py', 'record_dir'): 'resolver fallback',
+    ('convert_pipeline.py', 'plugin_out_root'): 'resolver fallback',
     ('asset_convert/sources/mod_ingest.py', 'ingest'): 'builds the group folder',
     ('asset_convert/sources/mod_ingest.py', 'remove'): 'builds the group folder',
-    ('convert.py', '_write_base_plugins'): 'builds the group folder',
+    ('convert_pipeline.py', '_write_base_plugins'): 'builds the group folder',
     ('asset_convert/sources/mod_ingest.py', 'seed_from_export'):
         'both sides are group folder names it was handed',
     ('tools/esm/migrate_group_layout.py', 'migrate'):
@@ -622,9 +622,9 @@ def test_one_mod_one_zip_named_for_the_mod(tmp_path):
     argument produced N identical archives under N different names.
     """
     import inspect
-    import convert
+    import convert_pipeline
 
-    src = inspect.getsource(convert.phase_pack_zip)
+    src = inspect.getsource(convert_pipeline.phase_pack_zip)
     # The zip name comes from the resolved folder, not the -f argument.
     assert 'src_root.name' in src, 'zip is not named for the mod folder'
     assert 'f"{file_name}.zip"' not in src, 'zip still named per plugin'

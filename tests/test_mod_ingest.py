@@ -521,7 +521,7 @@ def test_masters_detected_from_imported_plugin(tmp_path):
     """A mod mastering Oblivion.esm must be reported, so the import can block
     on a missing master export rather than silently converting to nothing."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from convert import get_masters_from_binary
+    from core.plugin_masters import get_masters_from_binary
 
     entries = _mod_entries()
     entries['MyMod.esp'] = _tes4_plugin_bytes(masters=['Oblivion.esm'])
@@ -1036,8 +1036,8 @@ def test_a_master_inside_a_group_folder_still_resolves(tmp_path):
 
 
 def test_missing_master_check_sees_group_folder_masters(tmp_path, monkeypatch):
-    """convert._missing_master_exports must not report a converted master."""
-    import convert
+    """convert_pipeline._missing_master_exports must not report a converted master."""
+    import convert_pipeline
 
     entries = _mod_entries('TWMP/Data/')
     entries['TWMP/Data/MapMarkers.esp'] = _tes4_plugin_bytes()
@@ -1048,9 +1048,9 @@ def test_missing_master_check_sees_group_folder_masters(tmp_path, monkeypatch):
     rec = source_registry.record_dir(export, 'MyMod.esp')
     rec.mkdir(parents=True, exist_ok=True)
 
-    monkeypatch.setattr(convert, 'get_masters_from_binary',
+    monkeypatch.setattr(convert_pipeline, 'get_masters_from_binary',
                         lambda _p: ['MyMod.esp'])
-    missing = convert._missing_master_exports(
+    missing = convert_pipeline._missing_master_exports(
         ['MapMarkers.esp'], str(export), '')
     assert missing == {}, f'falsely reported missing: {missing}'
 
@@ -1060,7 +1060,7 @@ def test_mod_name_is_refused_as_a_plugin(tmp_path):
 
     See: docs/reference/pipeline.md#-f-takes-the-plugin
     """
-    import convert
+    import convert_pipeline
 
     export = tmp_path / 'export'
     source_registry.put(export, 'TR_Mainland.esm', {
@@ -1078,4 +1078,4 @@ def test_mod_name_is_refused_as_a_plugin(tmp_path):
     args = type('Args', (), {'files': ['Tamriel Rebuilt 25.08.12'],
                              'build_morrowind_patch': None})()
     with pytest.raises(SystemExit, match='-f TR_Mainland.esm'):
-        convert._plugins_to_convert(args, {}, '', str(export))
+        convert_pipeline._plugins_to_convert(args, {}, '', str(export))

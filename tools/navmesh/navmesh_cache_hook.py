@@ -366,7 +366,7 @@ def _try_adopt(stale: list) -> list:
 
     A pure refactor moves the tag without changing a single vertex, and
     regenerating then costs ~95 minutes to rebuild bytes already on disk.
-    Adoption proves a sample reproduces and re-keys instead.  A cache that does
+    Adoption proves a sample reproduces and marks the cache adopted instead.  A cache that does
     NOT reproduce is left stale, so a real behaviour change still blocks.
     """
     try:

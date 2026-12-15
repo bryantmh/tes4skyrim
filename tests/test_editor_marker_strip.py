@@ -8,7 +8,7 @@ import pytest
 import asset_convert.nif.nif_converter as nc
 from asset_convert.nif.nif_converter_morrowind import (
     convert_legacy_nodes, is_marker_shape, root_flag_extras)
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _shape(name):

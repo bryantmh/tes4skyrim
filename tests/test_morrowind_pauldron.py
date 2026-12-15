@@ -6,8 +6,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.character import wearable_plan
 from asset_convert.character.morrowind_armor import PART_ATTACH_NODES, rest_skeletons
 from asset_convert.character.morrowind_pauldron import (PAULDRON_MARGIN, clearance, outward, push_group,

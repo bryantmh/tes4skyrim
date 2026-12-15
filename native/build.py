@@ -30,8 +30,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: Module name -> source directory; each .cpp there is one translation unit, each module its own .pyd.
 MODULES = {
     '_navgrow_native': os.path.join(ROOT, 'native', 'src', 'navgrow'),
-    '_nifgeom_native': os.path.join(ROOT, 'native', 'src', 'nifgeom'),
     '_headfit_native': os.path.join(ROOT, 'native', 'src', 'headfit'),
+    '_nifcore_native': os.path.join(ROOT, 'native', 'src', 'nifcore'),
+    '_meshkit_native': os.path.join(ROOT, 'native', 'src', 'meshkit'),
 }
 
 

@@ -75,7 +75,8 @@ RULES: list[tuple[str, list[str]]] = [
 
     (r"^native/.*\.txt$|^native/src/launcher/", []),
     (r"^native/",                 ["2. Meshes", "4. Creatures", "Create LOD"]),
-    (r"^convert\.py$",            ["CONVERT"]),
+    (r"^convert_pipeline\.py$",   ["CONVERT"]),
+    (r"^convert\.py$",            []),
     (r"^output_layout\.py$",      []),
     (r"^core/collision_options\.py$",  ["2. Meshes"]),
     (r"^core/(?:worker_budget|subprocess_flags|process_job|run_log|plugin_masters)\.py$", []),
@@ -105,7 +106,10 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^TES Auto-Convert\.cmd$|^skyb_retarget/", []),
 ]
 
-#: The step each convert.py phase function produces. See: docs/commentary/version_upgrade_planning.md#convert-py
+#: The pipeline file whose phase functions the step mapper reads.
+PIPELINE_FILE = "convert_pipeline.py"
+
+#: The step each pipeline phase function produces. See: docs/commentary/version_upgrade_planning.md#convert-py
 PHASE_STEPS: dict[str, list[str]] = {
     "phase_export":             ["1. Export"],
     "phase_assets":             ["2. Meshes"],
@@ -304,17 +308,17 @@ def _reachable(graph: dict[str, set[str]], start: str) -> set[str]:
 
 
 def convert_py_steps(rev_from: str | None, rev_to: str) -> list[str] | None:
-    """Steps a convert.py change stales: each phase_* that reaches a changed unit.
+    """Steps a pipeline change stales: each phase_* that reaches a changed unit.
 
     A changed unit no phase reaches (main, the run and dispatch helpers) is
     orchestration and costs nothing.  None -- every step -- when the file is
     new, unparseable, or its loose top-level code changed.
     See: docs/commentary/version_upgrade_planning.md#convert-py
     """
-    changed = modified_units("convert.py", rev_from, rev_to)
+    changed = modified_units(PIPELINE_FILE, rev_from, rev_to)
     if changed is None or MODULE_UNIT in changed:
         return None
-    tree = _parse(_source_at(rev_to, "convert.py"))
+    tree = _parse(_source_at(rev_to, PIPELINE_FILE))
     graph = {_unit_name(n): _references(n) for n in tree.body if _unit_name(n)}
     steps = {step for phase, mapped in PHASE_STEPS.items()
              if _reachable(graph, phase) & changed for step in mapped}
@@ -323,7 +327,7 @@ def convert_py_steps(rev_from: str | None, rev_to: str) -> list[str] | None:
 
 def inert_paths(paths: list[str], rev_from: str | None, rev_to: str) -> set[str]:
     """Python files among `paths` whose change modified no top-level unit."""
-    return {p for p in paths if p != "convert.py"
+    return {p for p in paths if p != PIPELINE_FILE
             and modified_units(p, rev_from, rev_to) == set()}
 
 
@@ -430,7 +434,7 @@ def _unmatched_lines(unmatched: list[str]) -> list[str]:
 
 
 def _live_changes(rev_from: str | None, rev_to: str) -> tuple[list[str], list[str] | None]:
-    """(paths rev_from..rev_to really changed, the steps convert.py's change costs)."""
+    """(paths rev_from..rev_to really changed, the steps the pipeline's change costs)."""
     paths = changed_files(rev_from, rev_to)
     inert = inert_paths(paths, rev_from, rev_to)
     return [p for p in paths if p not in inert], convert_py_steps(rev_from, rev_to)

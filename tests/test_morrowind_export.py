@@ -21,6 +21,7 @@ from tes4_export.morrowind_ids import (ENGINE_MARKERS, IdIndex, encode_editor_id
                                        load_index, marker_formid)
 from tes4_export.morrowind_markers import classify, place_name
 from tes4_export.morrowind_world import cell_grid, quadrant_suffix
+from asset_convert.nif.nifcore import NifFormat
 
 MORROWIND_DATA = r'C:\Program Files (x86)\Steam\steamapps\common\Morrowind\Data Files'
 MORROWIND_ESM = os.path.join(MORROWIND_DATA, 'Morrowind.esm')
@@ -507,12 +508,9 @@ def test_collision_node_becomes_skyrim_collision():
     """
     import io
 
-    from asset_convert.nif import pyffi_monkey_patch
     from asset_convert.nif.nif_converter_morrowind import (
         attach_morrowind_collision, collision_triangles, find_collision_node)
-    assert pyffi_monkey_patch, 'the 4.0.0.2 read layouts must be installed'
     from asset_convert.sources.bsa_extract_morrowind import iter_bsa
-    from pyffi.formats.nif import NifFormat
 
     archive = os.path.join(MORROWIND_DATA, 'Morrowind.bsa')
     if not os.path.exists(archive):
@@ -560,12 +558,9 @@ def test_item_models_convert_to_dynamic_clutter():
     """
     import io
 
-    from asset_convert.nif import pyffi_monkey_patch
     from asset_convert.nif.nif_converter_morrowind import (
         build_collision, collision_triangles, find_collision_node)
-    assert pyffi_monkey_patch, 'the 4.0.0.2 read layouts must be installed'
     from asset_convert.sources.bsa_extract_morrowind import iter_bsa
-    from pyffi.formats.nif import NifFormat
 
     archive = os.path.join(MORROWIND_DATA, 'Morrowind.bsa')
     if not os.path.exists(archive):
@@ -606,12 +601,9 @@ def test_triangles_survive_the_version_upgrade():
     """
     import io as _io
 
-    from asset_convert.nif import pyffi_monkey_patch
     from asset_convert.nif.nif_converter_morrowind import (
         is_morrowind, raise_triangle_flags)
-    assert pyffi_monkey_patch, 'the 4.0.0.2 read layouts must be installed'
     from asset_convert.sources.bsa_extract_morrowind import iter_bsa
-    from pyffi.formats.nif import NifFormat
 
     archive = os.path.join(MORROWIND_DATA, 'Morrowind.bsa')
     if not os.path.exists(archive):
@@ -663,10 +655,7 @@ def test_skinned_mesh_gets_a_partition_on_the_instance():
     """
     import tempfile
 
-    from asset_convert.nif import pyffi_monkey_patch
     from asset_convert.nif.nif_converter import convert_nif
-    assert pyffi_monkey_patch, 'the 4.0.0.2 read layouts must be installed'
-    from pyffi.formats.nif import NifFormat
 
     from asset_convert.sources.bsa_extract_morrowind import iter_bsa
 

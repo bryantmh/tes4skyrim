@@ -7,10 +7,8 @@ collision on a child node instead of the root.
 
 See: docs/commentary/asset_convert_collision.md#keyless-transform-stubs
 """
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _text(value) -> str:

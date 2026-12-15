@@ -162,22 +162,8 @@ from asset_convert.collision.collision_constraints import (enforce_ragdoll_tree,
 from asset_convert.nif.tri_reconstruct import (clear_match_groups, fix_missing_triangles,
                               UnreconstructibleGeometry)
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.texture.texture_prune import texture_refs_in
 from asset_convert.nif.nif_flames import convert_flame_nodes
-
-try:
-    from pyffi.formats.nif import NifFormat
-    _PYFFI = True
-    try:
-        from pyffi.spells.nif.fix import SpellAddTangentSpace as _SpellAddTangentSpace
-        from pyffi.spells.nif import NifToaster as _NifToaster
-        _TANGENT_SPELL = True
-    except ImportError:
-        _TANGENT_SPELL = False
-except ImportError:
-    _PYFFI = False
 
 
 # ---------------------------------------------------------------------------
@@ -226,6 +212,8 @@ from asset_convert.nif.furniture_markers import (
     marker_seats as _marker_seats,
 )
 from asset_convert.nif.furniture_travel import latch_sit_travels, latched_sit_travels
+from asset_convert.nif.nifcore import NifFormat
+from asset_convert.nif.nif_tangent_space import TANGENT_EXTRA_NAME
 
 
 def _convert_furniture_markers(markers, root):
@@ -1256,9 +1244,6 @@ def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
         'overlay_diffuses': set(), # of those, the APPLY_HILIGHT2 overlays
     }
 
-    if not _PYFFI:
-        result['error'] = 'pyffi not installed'
-        return result
     data = _read_source(src_path, dst_path, result)
     if data is None:
         return result
@@ -1385,21 +1370,28 @@ def _build_animobject_graph(data, stats, result, dst_path):
         result['animobject_error'] = str(e)
 
 
+def _tangent_branch(branch):
+    """PyFFI's fix_addtangentspace on one branch: NiAVObjects only, shapes stop the descent."""
+    if not isinstance(branch, NifFormat.NiAVObject):
+        return
+    if not isinstance(branch, NifFormat.NiTriBasedGeom):
+        for child in branch.get_global_child_nodes():
+            _tangent_branch(child)
+        return
+    if not any(isinstance(e, NifFormat.NiBinaryExtraData) and e.name == TANGENT_EXTRA_NAME
+               for e in branch.get_extra_datas()):
+        branch.update_tangent_space()
+
+
 def _add_tangent_space(data):
-    """Generate tangent space where a shape lacks it.
+    """Generate tangent space where a shape lacks it, as PyFFI's spell did (it stopped at the first error).
 
     Missing tangents light normal maps wrongly in Skyrim -- the "rainbow
     shaders" on architecture.
-
-    verbose=0 stops the toaster lowering the shared 'pyffi' logger to INFO.
-    See: docs/commentary/asset_convert_nif.md#pyffi-log-capture
     """
-    if not _TANGENT_SPELL:
-        return
     try:
-        toaster = _NifToaster(options=dict(verbose=0))
-        spell = _SpellAddTangentSpace(data=data, toaster=toaster)
-        spell.recurse()
+        for root in data.get_global_child_nodes():
+            _tangent_branch(root)
     except Exception:
         pass
 

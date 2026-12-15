@@ -61,7 +61,9 @@ from pathlib import Path
 import numpy as np
 from asset_convert import paths
 from asset_convert.character.mesh_rays import ray_hits
+from asset_convert.character.race_packs import RACE_PACKS
 from core.native_ext import load_native
+from asset_convert.nif.nifcore import NifFormat
 
 try:
     from scipy.spatial import cKDTree
@@ -70,9 +72,6 @@ except ImportError:
     _SCIPY = False
 
 _GEN_DIR = paths.GENERATED
-
-#: The Oblivion head the shipped field was built from (relative to characters\\).
-OB_HEAD_MESH = Path('imperial') / 'headhuman.nif'
 
 # HAIR IS BAKED PER RACE GROUP (2026-08-24).  A races.tri on a type-3 (Hair)
 # HDPT was tried and the ENGINE DOES NOT APPLY IT (vanilla never ships one on
@@ -590,29 +589,6 @@ SK_EAR_BOXES = {
     'khajiit': (4.0, 1.5, 99.0, 9.0, 99.0),
 }
 
-# RACE PACKS.  Oblivion authors race-specific heads (headkhajiit/headargonian/
-# headorc), and Skyrim ships its own khajiit and argonian head meshes while
-# every other race chargen-morphs the shared malehead/femalehead (censused
-# over all 766 vanilla HDPTs — wood elf, high elf, orc all share it).  A hair
-# authored for one of these races (they are race-restricted records, routed by
-# the same EDID tokens as the HDPT RNAM lists) is fitted by ITS OWN pair's
-# displacement field.
-# race -> (OB head rel, SK mesh name per gender or None for the shared human
-#          head, SK ear-box key or None)
-_RACE_PACKS = {
-    'khajiit': (('khajiit', 'headkhajiit.nif'),
-                {'male': 'maleheadkhajiit.nif',
-                 'female': 'femaleheadkhajiit.nif'}, 'khajiit'),
-    'argonian': (('argonian', 'headargonian.nif'),
-                 {'male': 'maleheadargonian.nif',
-                  'female': 'femaleheadargonian.nif'}, None),
-    # NO orc pack: Skyrim orcs use the shared human head, and the OB orc
-    # SCALP differs from the human one by only 0.36 mean (the orc-specific
-    # differences are brow and jaw, where hair never sits) — orc hair fits
-    # through the human pair.
-}
-
-
 def _visible_exterior(v_local, tris):
     """Vert mask: radially visible from outside the head (exterior surface).
 
@@ -737,19 +713,6 @@ def _flatten_ears_with_tris(sk_v, sk_t, box_key, o_sk, limit=None):
     return sk_v, m
 
 
-def fit_race_for_hair(edid: str):
-    """The race pack a hair record should be fitted with, or None (human).
-
-    Matches on the EditorID the same way the HDPT RNAM routing does —
-    Oblivion names every race-specific hair for its race.
-    """
-    low = (edid or '').lower()
-    for race in _RACE_PACKS:
-        if race in low:
-            return race
-    return None
-
-
 # BEAST HEAD GEAR NEEDS ITS OWN MESH (2026-08-27).  Hair is authored per race
 # and so carries its race in the EDID (fit_race_for_hair above), but a HOOD or
 # HELMET is ONE Oblivion record worn by every race — there is no token to read.
@@ -800,9 +763,6 @@ def beast_races_available(female: bool) -> tuple:
 def _load_unskinned(char_dir, rel):
     """(verts_face_local, tris) of an unskinned OB face-part mesh, or None."""
     from asset_convert.character.wrap_mesh import read_nif, geom_triangles
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     path = Path(char_dir).joinpath(*rel)
     if not path.exists():
         return None
@@ -1006,7 +966,7 @@ def build_arrays(head_v0, head_tris, sk_surface, char_dir,
         out[f'hf_g_{gname}_dv'] = gdv.astype(np.float32)
         out[f'hf_g_{gname}_sk_v'] = gflat.astype(np.float32)
         out[f'hf_g_{gname}_skf_v'] = (sk_full_ext + delta).astype(np.float32)
-    for race in _RACE_PACKS if skyrim else ():
+    for race in RACE_PACKS if skyrim else ():
         out.update(_build_race_pack(race, char_dir, gender, o_ob, o_sk) or {})
     return out
 
@@ -1060,7 +1020,7 @@ def _build_race_pack(race, char_dir, gender, o_ob, o_sk):
     the runtime then falls back to the human field.
     """
     from asset_convert.character.body_wrap_build import head_uv_geometry
-    head_rel, sk_names, ear_box = _RACE_PACKS[race]
+    head_rel, sk_names, ear_box = RACE_PACKS[race]
     o_ob = np.asarray(o_ob, dtype=np.float64)
     o_sk = np.asarray(o_sk, dtype=np.float64)
 
@@ -1152,7 +1112,7 @@ class _HeadFit:
         self.races = {}
         self.races_sk = {}      # race -> (sk_v local, sk_t), for validation
         self.races_full = {}    # race -> (REAL eared head, sk_t): clip floor
-        for race in _RACE_PACKS:
+        for race in RACE_PACKS:
             if f'hfr_{race}_dv' not in z:
                 continue
             self.races[race] = _SurfPack(
@@ -1269,7 +1229,7 @@ def fit_head_gear(shapes, female: bool, race=None, group=None,
     coordinates.  Fitting is a pure per-vertex function of position
     (coincident seam twins and cross-shape seams sample identical deltas by
     construction), so shapes need no joint solve.  `race` selects a beast
-    race pack (see _RACE_PACKS); `group` selects a race-GROUP target head
+    race pack (see RACE_PACKS); `group` selects a race-GROUP target head
     ('elves' / 'orc', see GROUP_MORPHS) — None fits the base head all five
     human races and Dremora wear.  `hug` (hair only) compresses the authored
     near-skin standoff toward the vanilla hug — helmets keep their authored

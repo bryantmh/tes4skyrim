@@ -6,7 +6,7 @@ part off scaled child nodes.
 See: docs/commentary/asset_convert_falloutnv.md#collision-rules
 """
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: user_version_2 (BSVER) of a shipping FO3/FNV NIF; a few early ones carry less.
 FALLOUT_USER_VERSION_2 = 34

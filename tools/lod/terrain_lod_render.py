@@ -22,8 +22,6 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.lod import terrain_lod as TL
 from asset_convert.lod import terrain_lod_textures as TLT
 

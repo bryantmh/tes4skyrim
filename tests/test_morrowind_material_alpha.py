@@ -1,8 +1,7 @@
 """A Morrowind shape without an alpha property renders opaque, whatever its material alpha."""
 
-import asset_convert.nif.pyffi_monkey_patch as pyffi_monkey_patch
 from asset_convert.nif.nif_converter_morrowind import opaque_unblended_shapes
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _shape(root, alpha, blended):
@@ -19,7 +18,6 @@ def _shape(root, alpha, blended):
 
 def test_unblended_alpha_raised_blended_kept():
     """Alpha 0 with no alpha property becomes 1; an authored blend keeps its alpha."""
-    assert pyffi_monkey_patch
     data = NifFormat.Data()
     root = NifFormat.BSFadeNode()
     data.roots = [root]

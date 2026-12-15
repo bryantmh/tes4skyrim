@@ -27,11 +27,9 @@ import sys
 from dataclasses import dataclass
 
 from asset_convert.character.skyrim_overrides import MORROWIND_SKIN_BONE_MAP
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 from asset_convert.havok.hkx_xml import (HkxPackfile, compile_hkx, decompile_hkx,
                                    fmt_vec)
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import source_files
 
 UNLOCKED_BONES = {'Bip01', 'Bip01 NonAccum', 'Root Bone NonAccum'}

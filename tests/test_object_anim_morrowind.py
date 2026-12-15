@@ -1,8 +1,6 @@
 """A Morrowind object's timeline becomes the named sequences Skyrim plays."""
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.object_anim_morrowind import (animate_timeline,
                                                      drop_unplayed_keyframes)

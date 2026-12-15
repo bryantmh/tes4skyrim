@@ -1,6 +1,6 @@
 # asset_convert/nif/nif_converter.py — NIF conversion
 
-**Code:** `asset_convert/nif/nif_converter.py`, `asset_convert/nif/sse_nif.py`, `asset_convert/nif/pyffi_monkey_patch.py`, `asset_convert/sources/skyrim_assets.py`
+**Code:** `asset_convert/nif/nif_converter.py`, `asset_convert/nif/sse_nif.py`, `asset_convert/nif/nif_schema_fixes.py`, `asset_convert/sources/skyrim_assets.py`
 
 ## Contents
 
@@ -95,8 +95,7 @@ The `-ExtractAssets` flag triggers BSA extraction and mesh conversion:
 4. **BSA Repacking** — Not yet automated. Use BSArch.exe or Skyrim CK Archive tool.
 
 ### Prerequisites for mesh conversion
-- Python 3.x
-- PyFFI (`pip install PyFFI`)
+- Python 3.x and the built native extensions (`python native/build.py`; `_nifcore_native` reads and writes NIFs)
 - `external/mopp_bridge/dovah_hkp_mesh_mopp_bridge.exe` (checked in — Havok MOPP/welding compiler)
 
 ### BSA naming conventions (Oblivion)
@@ -194,13 +193,13 @@ item keeps.
 - **Emitter controller flags** (`NiPSysEmitterCtlr`/`NiPSysUpdateCtlr`/`NiPSysModifierActiveCtlr`): Oblivion ships flags=0x08 (Active only); **OR in 0x48** (Active | Compute-Scaled-Time, bit 0x40 default-true in Skyrim) — do NOT overwrite, because Oblivion's NiPSysUpdateCtlr carries CLAMP cycle bits (0x0c) that vanilla keeps (campfire01burning UpdateCtlr = 0x4c, EmitterCtlr = 0x48). Without Compute-Scaled-Time the birth-rate interpolator can evaluate to 0 (no particles).
 - **Dangling gravity_object → broken particle sim → invisible (fixed 2026-07-05; necessary but NOT sufficient — the BSX Animated bit above was the final blocker)**: `collision.py::remove_empty_collision_nodes` deletes EVERY bare empty NiNode child of the root (0 children, no collision). Oblivion fire NIFs have empty marker nodes named `Gravity`/`SparkGravity` that the `NiPSysGravityModifier.gravity_object` points at — deleting them dangles the reference (PyFFI writes "NiNode block is missing from the nif tree: omitting reference"), and the engine's particle physics then fails → particles never render. Vanilla campfire01burning.nif KEEPS its `Gravity` node (block [2], referenced by the gravity modifier). Fix: `remove_empty_collision_nodes` now protects nodes whose id() is in `_collect_psys_referenced_nodes(root)` (gravity_object + every *Emitter.emitter_object). Detect the symptom: convert with pyffi logging at WARNING and grep for "missing from the nif tree", or check `id(gravity_object) in tree` after conversion.
 - **NiParticleSystem block size sanity**: at BSStream 83 an empty-modifier-list particle system is ~142 bytes, +8 per extra modifier band; vanilla fire particle systems are 150 (10 modifiers). Compare header block_size across many vanilla meshes — a size that's LOWER than the vanilla floor for the same modifier count means a dropped field/ref. The 4 Far/Near Begin/End ushorts (PyFFI `unknown_short_2`/`unknown_short_3`/`unknown_int_1`, only when user_version≥12) are all 0 in vanilla fire — not a culprit.
-- Diagnosing invisibility: read a WORKING vanilla particle mesh and diff the modifier chain (needs `NiPSysData.read` from pyffi_monkey_patch Patch 4 — stock PyFFI can't read Skyrim NiPSysData). The reference NIFConverter (`references/NIFConverter/copyover_legacy_nif_animations.py:915`) just DELETES NiParticleSystem (`replace_global_node(node, None)`) — do NOT copy that; convert to the visible BS* vocabulary instead.
+- Diagnosing invisibility: read a WORKING vanilla particle mesh and diff the modifier chain (needs `NiPSysData.read` from `nif_behavior_patches.install_psys_serializer` (formerly pyffi_monkey_patch Patch 4) — stock PyFFI can't read Skyrim NiPSysData). The reference NIFConverter (`references/NIFConverter/copyover_legacy_nif_animations.py:915`) just DELETES NiParticleSystem (`replace_global_node(node, None)`) — do NOT copy that; convert to the visible BS* vocabulary instead.
 - NiPSysGrowFadeModifier base_scale patch (Patch 2) still needed for any GrowFade that survives; makes the block 29 bytes = correct Skyrim size (NiPSysModifier parent 13 + own 16).
 - NiPSysData: preserve original max particle count (`max(num_vertices, 75)` → bs_max_vertices). num_vertices and bs_max_vertices ALIAS the same PyFFI field slot.
-- **CRITICAL — PyFFI 2.2.3 NiPSysData layout is STRUCTURALLY WRONG for Skyrim; hand-rolled in `pyffi_monkey_patch.py` Patch 4 (fixed 2026-07-05, the AnvilCastleGreatHall CTD)**: PyFFI's NiPSysData attribute list is the wrong (older Bethesda) field arrangement — it is MISSING Material CRC (4), Consistency Flags (2), Additional Data ref (4), Has Texture Indices (1), Aspect Flags (2), and invents spurious unknown_byte_1/unknown_link/unknown_short_3/unknown_byte_4. Net: an empty block writes 66 bytes where real Skyrim is **70**, and the FIELD ORDER is wrong regardless of size, so the SSE engine (which trusts the header block_size to seek to the next block) misaligns EVERY following block → it builds a BSEffectShaderMaterial from garbage → `vmovntdq [rcx+0xA0/0xC0], ymm` non-temporal store past a page end → CTD (crash logs named `BSEffectShaderProperty "DamageSphere"/"CandleFat02Fake"`). The correct 70-byte #BS202# layout (from `references/nif 0.10.0.0.xml`, verified == 70 on a census of 27 vanilla empty NiPSysData blocks) is emitted by overriding `NiPSysData.get_size`/`write` to pack the bytes directly: GroupID(i) BSMaxVertices(H) KeepFlags(B) CompressFlags(B) HasVertices(B) BSDataFlags(H) MaterialCRC(I) HasNormals(B) BoundCenter(3f) BoundRadius(f) HasVColors(B) ConsistencyFlags(H) AdditionalData(i) HasRadii(B) NumActive(H) HasSizes(B) HasRotations(B) HasRotAngles(B) HasRotAxes(B) HasTexIndices(B) NumSubtexOffsets(I) AspectRatio(f) AspectFlags(H) SpeedToAspect×3(f) HasRotSpeeds(B). **Field values (raw-byte census of ALL 837 NiPSysData blocks in 400 vanilla particle meshes, 2026-07-05 — supersedes the earlier 27-block census which was read through PyFFI's MISALIGNED layout and got the flags wrong)**: HasVertices=1, BSDataFlags=0, MaterialCRC=0, HasNormals=0, **HasVColors=1** (810/837), Consistency=0, **AdditionalData=-1** (837/837 — NULL ref; writing 0 references BLOCK 0 = the root!), **HasRadii=1** (837/837), NumActive=0, HasSizes=1, HasRots=0, HasRotAngles=1|0, HasRotAxes=0, **HasTexIndices=0 whenever NumSubtexOffsets=0** — the engine does `rand % NumSubtexOffsets` for atlas frame selection when the flag is set, so flag=1+count=0 = **EXCEPTION_INT_DIVIDE_BY_ZERO in the emitter update** (`div [rsp+...]`, crash names NiPSysCylinderEmitter+NiPSysData+NiPSysEmitterCtlr; 0/837 vanilla blocks pair flag=1 with count=0; atlas blocks have count 1..128 and block size 70+16×count — all 837 satisfy that size equation, fully validating the layout). AspectRatio=1.0 for non-atlas (0.0 on atlas blocks), AspectFlags=0, s2a floats=0, HasRotSpeeds=0. This crash only SURFACED once the BSX Animated bit made emitters actually run. `read` is NOT overridden for Oblivion sources — the converter only reads Oblivion-version sources (PyFFI's Oblivion layout is separately correct); our Skyrim output is never re-read by the pipeline. **PyFFI can no longer parse our Skyrim particle output — verify via the HEADER block_size table (inspect-only), NOT a PyFFI struct re-read.** Sweep: `NiPSysData` block_size must be 70 for empty pools.
+- **CRITICAL — PyFFI 2.2.3 NiPSysData layout is STRUCTURALLY WRONG for Skyrim; hand-rolled in `nif_behavior_patches.install_psys_serializer`, formerly `pyffi_monkey_patch.py` Patch 4 (fixed 2026-07-05, the AnvilCastleGreatHall CTD)**: PyFFI's NiPSysData attribute list is the wrong (older Bethesda) field arrangement — it is MISSING Material CRC (4), Consistency Flags (2), Additional Data ref (4), Has Texture Indices (1), Aspect Flags (2), and invents spurious unknown_byte_1/unknown_link/unknown_short_3/unknown_byte_4. Net: an empty block writes 66 bytes where real Skyrim is **70**, and the FIELD ORDER is wrong regardless of size, so the SSE engine (which trusts the header block_size to seek to the next block) misaligns EVERY following block → it builds a BSEffectShaderMaterial from garbage → `vmovntdq [rcx+0xA0/0xC0], ymm` non-temporal store past a page end → CTD (crash logs named `BSEffectShaderProperty "DamageSphere"/"CandleFat02Fake"`). The correct 70-byte #BS202# layout (from `references/nif 0.10.0.0.xml`, verified == 70 on a census of 27 vanilla empty NiPSysData blocks) is emitted by overriding `NiPSysData.get_size`/`write` to pack the bytes directly: GroupID(i) BSMaxVertices(H) KeepFlags(B) CompressFlags(B) HasVertices(B) BSDataFlags(H) MaterialCRC(I) HasNormals(B) BoundCenter(3f) BoundRadius(f) HasVColors(B) ConsistencyFlags(H) AdditionalData(i) HasRadii(B) NumActive(H) HasSizes(B) HasRotations(B) HasRotAngles(B) HasRotAxes(B) HasTexIndices(B) NumSubtexOffsets(I) AspectRatio(f) AspectFlags(H) SpeedToAspect×3(f) HasRotSpeeds(B). **Field values (raw-byte census of ALL 837 NiPSysData blocks in 400 vanilla particle meshes, 2026-07-05 — supersedes the earlier 27-block census which was read through PyFFI's MISALIGNED layout and got the flags wrong)**: HasVertices=1, BSDataFlags=0, MaterialCRC=0, HasNormals=0, **HasVColors=1** (810/837), Consistency=0, **AdditionalData=-1** (837/837 — NULL ref; writing 0 references BLOCK 0 = the root!), **HasRadii=1** (837/837), NumActive=0, HasSizes=1, HasRots=0, HasRotAngles=1|0, HasRotAxes=0, **HasTexIndices=0 whenever NumSubtexOffsets=0** — the engine does `rand % NumSubtexOffsets` for atlas frame selection when the flag is set, so flag=1+count=0 = **EXCEPTION_INT_DIVIDE_BY_ZERO in the emitter update** (`div [rsp+...]`, crash names NiPSysCylinderEmitter+NiPSysData+NiPSysEmitterCtlr; 0/837 vanilla blocks pair flag=1 with count=0; atlas blocks have count 1..128 and block size 70+16×count — all 837 satisfy that size equation, fully validating the layout). AspectRatio=1.0 for non-atlas (0.0 on atlas blocks), AspectFlags=0, s2a floats=0, HasRotSpeeds=0. This crash only SURFACED once the BSX Animated bit made emitters actually run. `read` is NOT overridden for Oblivion sources — the converter only reads Oblivion-version sources (PyFFI's Oblivion layout is separately correct); our Skyrim output is never re-read by the pipeline. **PyFFI can no longer parse our Skyrim particle output — verify via the HEADER block_size table (inspect-only), NOT a PyFFI struct re-read.** Sweep: `NiPSysData` block_size must be 70 for empty pools.
 - **Diagnostic method for "which field is wrong" (data-driven, per user directive — never compare against a single mesh)**: census MANY vanilla meshes (`references\Skyrim Meshes`, ~400 particle NIFs) reading only the header block_size table + field values; the value that is uniform across all vanilla but differs in ours is the bug (e.g. `has_subtexture_offset_u_vs`=True in 27/27 vanilla). When PyFFI can't even READ vanilla (`Skipping -4092 bytes`), that itself proves PyFFI's layout ≠ the real engine layout → hand-roll from nif.xml.
 - The self-consistency trap: `block.get_size()` (fills header block_size) and `block.write()` can DISAGREE for a mis-conditioned PyFFI struct (get_size=66, write=70) → header says 66 but 70 bytes are written → engine seeks 4 short. A read→write round-trip inside a test masks this (re-read reconstructs arrays). Check `get_size()==len(write())` on the freshly-converted in-memory block, or the deployed file's header block_size vs vanilla census.
-- **CRITICAL — `pyffi_monkey_patch.py` NiPSysData vercond precedence bug (fixed 2026-07-05)**: the added-particles shorts vercond was written as `'! version >= X && user_version >= 11'`. PyFFI's Expression parser binds `!` to `version` FIRST → `((!version) >= X) && ...` = ALWAYS FALSE → the two shorts were dropped from OBLIVION reads too, misaligning every source NIF containing NiPSysData by 4 bytes → read abort. This is why the ENTIRE `fire\`, `effects\`, `magiceffects\`, `dungeons\misc\fx\`, `landscape\waterfall*` etc. list in TODO.txt §7 failed with [RD] (123 of 151 recovered by the one-line fix). MUST parenthesize: `'!((version >= 335675399) && (user_version >= 11))'`. Verify with `Expression(expr).eval(ctx)` against Oblivion (v=0x14000004,uv=11 → present=True) and Skyrim (v=0x14020007,uv=12 → present=False). The "Skipping N bytes in NiPSysData/NiPSysGrowFadeModifier" messages when a converted file is re-read by STOCK (unpatched) PyFFI are expected — stock PyFFI has the buggy layout; the game engine follows the real nif.xml (matches our output). Confirm real correctness via a patched-reader round-trip, not stock-PyFFI block-size checks.
+- **CRITICAL — NiPSysData vercond precedence bug in the layout fixes (then `pyffi_monkey_patch.py`, now `nif_schema_fixes._fix_particles`) (fixed 2026-07-05)**: the added-particles shorts vercond was written as `'! version >= X && user_version >= 11'`. PyFFI's Expression parser binds `!` to `version` FIRST → `((!version) >= X) && ...` = ALWAYS FALSE → the two shorts were dropped from OBLIVION reads too, misaligning every source NIF containing NiPSysData by 4 bytes → read abort. This is why the ENTIRE `fire\`, `effects\`, `magiceffects\`, `dungeons\misc\fx\`, `landscape\waterfall*` etc. list in TODO.txt §7 failed with [RD] (123 of 151 recovered by the one-line fix). MUST parenthesize: `'!((version >= 335675399) && (user_version >= 11))'`. Verify with `Expression(expr).eval(ctx)` against Oblivion (v=0x14000004,uv=11 → present=True) and Skyrim (v=0x14020007,uv=12 → present=False). The "Skipping N bytes in NiPSysData/NiPSysGrowFadeModifier" messages when a converted file is re-read by STOCK (unpatched) PyFFI are expected — stock PyFFI has the buggy layout; the game engine follows the real nif.xml (matches our output). Confirm real correctness via a patched-reader round-trip, not stock-PyFFI block-size checks.
 - **Fire/effect QUAD emissive (`process_geometry`, flip_ctrl path)**: BSEffectShaderProperty.emissive_multiple defaults to 0.0 → the flame quad renders BLACK. Fire is self-illuminated: set emissive_multiple=1.0. emissive_color is taken from the source `NiMaterialProperty`, falling back to (1,1,1) only when the source declares no emissive at all (see the next entry).
 - **FX BRIGHTNESS + THE RECTANGULAR BOUNDING BOX (2026-08-07, `_apply_fx_soft_effect` + the `is_additive_fx` route)** — user report: "smoke effects such as in Vilverin are incredibly bright… way brighter than in Oblivion and difficult to see through, and many transparent effects have what appears to be a rectangular bounding box around them". Three separate defects, all in the FX shader path:
   1. **Authored emissive was discarded.** Both the quad and particle paths hardcoded `emissive_color=(1,1,1,1)`, throwing away Oblivion's own `NiMaterialProperty.emissive_color` — which is precisely how Oblivion dims an FX surface. `dungeons/misc/fx/fxmist01` ships (0.47,0.47,0.47) and `fxmistgroundeffect01` ships (0.13,0.16,0.17); both were being promoted to full white. Under **additive** blending (dst=ONE) the excess accumulates per overlapping layer, so a multi-plane mist reads as blinding and opaque instead of translucent. Now carried across verbatim; white only when the source emissive is pure black. `NiMaterialProperty.alpha` (previously dropped on the effect path entirely) goes to `emissive_color.a`.
@@ -329,7 +328,7 @@ is used instead.
 per-particle arrays are NOT serialized — only boolean flags and
 `bs_max_vertices`. The particle pool size moves from `num_vertices` (Oblivion) to
 `bs_max_vertices` (Skyrim), and an empty pool crashes emitters trying to allocate
-into it. The Skyrim `NiPSysData` layout is hand-rolled by `pyffi_monkey_patch`
+into it. The Skyrim `NiPSysData` layout is hand-rolled by `nif_behavior_patches`
 Patch 4, since PyFFI's own layout is structurally wrong for `#BS202#`; that
 serializer always emits an empty inline pool with
 `BS Max Vertices = max(num_vertices, bs_max_vertices, 75)`.
@@ -346,8 +345,8 @@ be a `BSStripPSysData`. There were two faults:
   game then ran `BSStripPSysData` code on it and wrote through a float 1.0 read
   as a pointer (`0x3F800000`). That was the crash entering Megaton:
   `BSStripPSysData::Func39` at SkyrimSE+0DF8711.
-- The hand-rolled Skyrim `NiPSysData` writer (Patch 4 in
-  `pyffi_monkey_patch.py`) never wrote the strip block's own 11 bytes after
+- The hand-rolled Skyrim `NiPSysData` writer (`install_psys_serializer` in
+  `nif_behavior_patches.py`) never wrote the strip block's own 11 bytes after
   the 70-byte prefix it inherits.
 
 The data is now rebuilt as a `BSStripPSysData` with the authored strip fields
@@ -458,10 +457,26 @@ the reference dangles ("block is missing from the nif tree") and the sim breaks.
 
 ## Early-Oblivion NIF versions (10.0.1.0 / 10.0.1.2 / 10.1.0.106) — the [RD] read failures (SOLVED 2026-07-15)
 <a id="early-oblivion-nif-versions-rd"></a>
-Oblivion's BSAs contain dev-era leftovers in older NIF versions that PyFFI 2.2.3 can't parse (floorplane01, handscythe01, oar01, stonepedastellarge01, ungrdltraphingedoor, kvatch castle int hallway01, arwelkydclusterfx01, scampswitch01). Fixed with monkey patches 5-7 in `asset_convert/nif/pyffi_monkey_patch.py` (field-presence guards verified against `references/nif 0.10.0.0.xml` + byte-level decode):
+Oblivion's BSAs contain dev-era leftovers in older NIF versions that PyFFI 2.2.3 can't parse (floorplane01, handscythe01, oar01, stonepedastellarge01, ungrdltraphingedoor, kvatch castle int hallway01, arwelkydclusterfx01, scampswitch01). Fixed with layout patches 5-7, now `_fix_early_havok` / `_fix_early_controllers` in `asset_convert/nif/nif_schema_fixes.py` (field-presence guards verified against `references/nif 0.10.0.0.xml` + byte-level decode):
 - ≤10.0.1.2: extra uint after bhkWorldObject.Shape and at the start of HavokMaterial; bhkRigidBody CInfo lacks the 16-byte filter-copy header and max-velocity trio; bhkMoppBvTreeShape lacks the offset vector; bhkNiTriStripsShape lacks the scale Vector4; 10.0.1.0 mopp data is FULL size (pyffi's "size-1" convention is pre-Bethesda).
 - 10.1.0.106: NiSingleInterpController.Interpolator exists since 10.1.0.104 (pyffi said 10.2); NiInterpController has a Manager Controlled byte (10.1.0.104-108); NiPSysEmitterCtlr.VisibilityInterpolator since 10.1.0.104; NiBlendInterpolator uses the full runtime-state layout (item array + per-subclass value snapshot: Transform 35B, Point3 12B) — hand-rolled consume-only reader.
 - `bhkConvexSweepShape` (10.0.1.0 clutter) registered as a class at runtime; `_convert_shape` unwraps it to its inner shape (Skyrim never ships it).
+
+### <a id="schema-layout-fixes"></a>The layout fixes, field by field
+
+**Code:** `asset_convert/nif/nif_schema_fixes.py` (formerly `pyffi_monkey_patch.py`), applied to the tables `nif_schema` loads from nif.xml 0.7.1.1.
+
+- **NiPSysGrowFadeModifier.base_scale** (patch 2): nif.xml gates it `userver="11"`, an exact match on Oblivion. Without the fix a Skyrim write (UV1=12) leaves a 4-byte hole, and particles are invisible or crash the engine. The newer spec says `User Version 2 >= 34`, so the userver gate is cleared.
+- **NiPSysData.unknown_short_1/2** (patch 3): nif.xml's `!((Version >= 20.2.0.7) && (User Version == 11))` keeps them for Skyrim (UV1=12). In v0.9 they are "Num Added Particles"/"Added Particles Base" with `!((Version == 20.2.0.7) && (User Version 2 > 0))`: absent for every Bethesda 20.2 file. Replaced by `!((version >= 335675399) && (user_version >= 11))`. The parentheses are critical: the unbracketed form evaluated False for Oblivion reads too, which misaligned every source NiPSysData by 4 bytes (the entire fire/effects/magiceffects [RD] list).
+- **bhkWorldObject / HavokMaterial "Unknown Int Early"** (5a, 5b): an extra uint until 10.0.1.2. On bhkWorldObject it sits after Shape and before Havok Filter, the reference order.
+- **bhkRigidBody** (5c): the CInfo fields `unknown_2_shorts`, `havok_col_filter_copy`, `unknown_6_shorts`, `max_linear_velocity`, `max_angular_velocity` and `penetration_depth` exist since 10.1.0.0. Older files instead have a 4-byte unused field (reference bhkRigidBodyCInfo550_660 "Unused 04", two ushorts, until 10.0.1.2) where the 16-byte header would sit.
+- **bhkMoppBvTreeShape** (5d): `origin`/`scale` since 10.1.0.0. PyFFI reads `mopp_data_size - 1` bytes for files at or below 10.0.1.0, but Bethesda's 10.0.1.0 meshes store the full size. Verified byte by byte on `ungrdltraphingedoor.nif`: the +1 shift lands response=1, delay=0xFFFF and a unit quaternion in the following rigid body. The old convention is pushed below 10.0.1.0.
+- **bhkNiTriStripsShape** (5e): the reference "Scale" Vector4 exists since 10.1.0.0 (PyFFI splits it into a Vector3 `scale` plus `unknown_int_3`). It is absent in 10.0.1.x (`kvatch castle int hallway01`, `stonepedastellarge01`).
+- **NiSingleInterpController.interpolator** and **NiPSysEmitterCtlr.visibility_interpolator** (6, 6a2): since 10.1.0.104 per the reference (PyFFI: 10.2.0.0).
+- **NiInterpController "Manager Controlled"** (6b): a byte that exists only in 10.1.0.104-10.1.0.108, between NiTimeController.target and NiSingleInterpController.interpolator. Verified on `scampswitch01.nif`: target=0, then 01 (this byte), then interpolator=5, the controller's own blend interpolator.
+- **NiGeomMorpherController** (6d): PyFFI carries an "Unknown 2" ubyte gated to exactly 10.1.0.106 between Extra Flags and Data. The reference has no such field in any version (Morpher Flags, Data, Always Update, Num Interpolators). Real 10.1.0.106 files (mountainlion head/paws, minotaur head/eyelids) desync by one byte, so `num_interpolators` reads 0x05000000-style garbage and the file fails [RD]. Its `num_unknown_ints`/`unknown_ints` pair starts at 10.2.0.0 with `#BSVER# #GT# 9`, not at 20.0.0.4 with `user_version >= 10` (the wrong field: BSVER is user_version_2). Measured on `mudcrab\mud crbeye l00.nif`: the controller ends at 0x2A3 and NiMorphData truly begins at 0x2BB. 0x2A3 holds num_unknown_ints=5 followed by five zero ints, 4 + 5×4 = 24 bytes, landing exactly on 0x2BB.
+- **Morph "Legacy Weight"** (6e): PyFFI models it as `unknown_int`, gated 10.1.0.106-10.2.0.0 by version alone. The reference gates it `since="10.1.0.104" until="20.1.0.2" vercond="#BSVER# #LT# 10"`. Census of every creature NIF with a NiMorphData (Oblivion.esm): 10.1.0.106 bsver 5 present (goblinhead, 7 files); 10.2.0.0 bsver 9 present (doghead, 2 files); 10.2.0.0 bsver 11 absent (minotaur eyelidslord and the mudcrab eyes, the 3 files that failed). Byte-walking `mud crbeye l00.nif` settles it: only the no-field layout parses all five morph names (Base, Mud Crbeye L01..L04). PyFFI's ver2 is inclusive (`version > ver2` skips), so the old range covered 10.2.0.0 exactly. Both of PyFFI's entries are named `unknown_int`, and duplicate names are skipped, so the second could never be read.
+- **bhkConvexSweepShape** (7): declared with Shape (Ref to bhkShape), Material, Radius and an Unknown Vector3. It inherits from bhkShape, not bhkConvexShape, whose inherited material and radius would come before these fields and shadow them by name.
 
 ## Morrowind legacy particle emitters — the red-triangle candles/torches/fires (SOLVED 2026-09-12)
 <a id="morrowind-particle-systems"></a>
@@ -1743,7 +1758,7 @@ backslashes instead silently never matches on Linux.
 <a id="sse-format-nif-read-support"></a>
 
 - **Rule: the pipeline never resolves runtime assets through `references/`** (that tree is comparison-only and may not exist). Vanilla Skyrim files are read via `asset_convert/sources/skyrim_assets.py`, straight from the registry-detected SSE install's BSAs (each archive's directory listed once per process; no copy in `export/`). `set_skyrim_data()` overrides detection.
-- **SSE meshes (BSTriShape) are readable via pyffi Patch 8** (`pyffi_monkey_patch._install_sse_layouts`): registers `BSTriShape`/`BSDynamicTriShape` (fixed prefix as declared pyffi attrs so name/Refs use the generic link machinery; variable vertex/triangle/particle payload hand-read into numpy `sse_*` arrays) and an SSE-layout `NiSkinPartition` read (`sse_partitions` dicts + shared vertex buffer). READ-ONLY by design — writes raise.
+- **SSE meshes (BSTriShape) are readable via the SSE layouts** (`nif_schema_fixes._add_sse_shapes` declares the blocks, `nif_behavior_patches.install_sse_shape_readers` / `install_sse_skin_partition` read them): registers `BSTriShape`/`BSDynamicTriShape` (fixed prefix as declared pyffi attrs so name/Refs use the generic link machinery; variable vertex/triangle/particle payload hand-read into numpy `sse_*` arrays) and an SSE-layout `NiSkinPartition` read (`sse_partitions` dicts + shared vertex buffer). READ-ONLY by design — writes raise.
 - **`asset_convert/sse_nif.read_nif(path_or_bytes)`** converts any SSE graph to LE in-memory: BSTriShape → NiTriShape+NiTriShapeData (verts/normals/uvs/colors/tangents; skinned shapes pull geometry from the partition's shared vertex buffer), skin partitions rebuilt faithfully (preserving the vanilla body's semantic 32/34/38 dismember split — do NOT regenerate from scratch), `user_version_2` set to 83 so writes are LE. Validated field-identical against the LE reference body.
 - **SSE partition gotchas**: BOTH triangle arrays in an SSE NiSkinPartition ("Triangles" and "Triangles Copy") hold GLOBAL shape-vertex indices — LE wants partition-LOCAL indices into the vertex map, so remap via inverted vertex_map. Vertex-data bone indices are partition-local. Vanilla SSE `NiSkinData` still carries LE-style per-bone weights (`has_vertex_weights=1`), so binds/weights come straight from it; `_ensure_skin_weights` rebuilds them from partition data only if absent.
 - **Consumers**: `skin_replacement.load_body_geom` (modified body in `output/` → BSA body), `book_inam.load_templates` (BSA book/note rigs; emit re-writes them as LE), `modify_body_meshes` (BSA body → split → LE output), `body_wrap._load_sk_surface`, `extract_skeleton_bones`. A missing body source now prints a loud `[skin_replacement] WARNING` instead of silently skipping the splice, and `generate_book_inams` validates templates in the parent before spawning workers (a worker-initializer crash surfaces only as an opaque BrokenProcessPool, with stderr hidden under pythonw).
@@ -2205,7 +2220,8 @@ no `NiFlipController` in the output.
 
 ## Morrowind (4.0.0.2): the duplicated `Num UV Sets`
 
-**Code:** `asset_convert/nif/pyffi_monkey_patch.py` Patch 11.
+**Code:** `asset_convert/nif/nif_schema_fixes.py` (`_fix_morrowind_uv_sets`, the shared
+`NumUVSets` type), read and written natively as `K_NUMUVSETS` in `native/src/nifcore/io.cpp`.
 
 pyffi read **0 of 60** Morrowind meshes before this patch. The cause is not the
 version gate and not the boolean width -- 4.0.0.2 booleans genuinely are four
@@ -2237,8 +2253,8 @@ and Oblivion/Skyrim round-trips byte-identical to before.
 
 ## Bethesda 20.2: `num_uv_sets` is a FLAG BIT, not a 6-bit count
 
-**Code:** `_is_bs_geom_flags` / `_num_uv_sets_type` in
-`asset_convert/nif/pyffi_monkey_patch.py`.
+**Code:** the `K_NUMUVSETS` kind in `native/src/nifcore/io.cpp`, the type
+`nif_schema_fixes._fix_morrowind_uv_sets` gives both declarations.
 
 pyffi's bundled `nif.xml` sizes `UV Sets` as `(Num UV Sets & 63)`. For Bethesda
 20.2 files that mask is **wrong**, and `references/nifxml/nif.xml` says why: the
@@ -3062,10 +3078,14 @@ inside the NiNode-to-BSFadeNode root swap, so a source whose root is already a
 BSFadeNode (every FO3/FNV mesh) skipped all three. `_normalize_fade_root`
 applies the same passes to such a root.
 
-## <a id="pyffi-log-capture"></a>PyFFI log capture: the toaster resets the level
+## <a id="nif-log-capture"></a>NIF log capture: WARNING and above only
 
-**Code:** `_PyFFICapture` / `pyffi_capture_init` in `asset_convert/nif/nif_batch.py`,
-`_add_tangent_space` in `asset_convert/nif/nif_converter.py`
+**Code:** `_NifLogCapture` / `nif_log_capture_init` in `asset_convert/nif/nif_batch.py`
+
+The NIF modules log under the `nif` logger namespace (`nif.data`, `nif.ref`,
+`nif.enum`, `nif.math`, ...; PyFFI's was `pyffi`), and each mesh worker routes
+its WARNING and ERROR records into the per-file counts. The history below is
+from the PyFFI era.
 
 A full Oblivion.esm mesh run captured **188,858** messages, of which **183,929
 (97.4%)** were PyFFI progress chatter and only **4,929 (2.6%)** were real.
@@ -3094,9 +3114,10 @@ visited branch in `~~~ ... ~~~`, which is why `type_~~~` (93,992) and
 `type_adding` (47,777) dominated the pile: they are recursion markers from
 `SpellAddTangentSpace.recurse()`, not diagnostics.
 
-Two defences, both applied: the toaster is constructed with `verbose=0`, and
-`_PyFFICapture` carries its own WARNING level so no future PyFFI call can let
-INFO records through by lowering the logger.
+Two defences were applied: the toaster was constructed with `verbose=0`, and
+the capture handler carries its own WARNING level so no call can let INFO
+records through by lowering the logger. The toaster is gone with PyFFI; the
+handler level stays.
 
 Consequently the categoriser only ever sees WARNING and above. The
 `spell_marker_*`, `tangent_space_added` and six `skin_part_*` categories keyed
@@ -3111,7 +3132,7 @@ mismatches, and they are captured because ERROR outranks WARNING.
 
 ## <a id="patch-16-sse-havok-layouts"></a>Patch 16: SSE (BSVER 100) Havok collision layouts
 
-**Code:** `asset_convert/nif/pyffi_monkey_patch.py::_install_sse_havok_layouts`.
+**Code:** `asset_convert/nif/nif_schema_fixes.py::_fix_sse_havok`.
 
 PyFFI 2.2.3 predates Skyrim SE and has no BSVER 100 concept at all. That single
 fact produced three separate-looking crashes in the Havok blocks, so they are

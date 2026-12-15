@@ -161,9 +161,10 @@ itself a modified unit when an entry is added.
 With the change filtered to real units, 0.652, 0.663 and 0.664's
 `output_layout.py` edits (new helpers only) and this release's cost nothing.
 
-### <a id="convert-py"></a>2. `convert.py` costs the phases that reach the change
+### <a id="convert-py"></a>2. `convert_pipeline.py` costs the phases that reach the change
 
-`convert_py_steps()` builds `convert.py`'s call graph (which top-level names each
+`convert_py_steps()` builds `convert_pipeline.py`'s call graph (`PIPELINE_FILE`; the thin `convert.py`
+entry costs nothing) (which top-level names each
 unit loads) and charges each `phase_*` in `PHASE_STEPS` whose reachable set
 contains a modified unit. A modified unit no phase reaches — `main`,
 `_run_pipeline`, the dispatch helpers — is orchestration: it decides which

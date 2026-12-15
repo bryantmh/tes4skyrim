@@ -7,7 +7,7 @@ import os
 import pytest
 
 from asset_convert.nif.nif_converter import convert_nif
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: Oblivion's ruins gate: a still frame and a swinging leaf, each with collision.
 RUINS_GATE = os.path.join('export', 'Oblivion.esm', 'meshes', 'dungeons', 'ruininteriors', 'doors',

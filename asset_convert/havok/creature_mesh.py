@@ -9,9 +9,7 @@ See: docs/commentary/asset_convert_creature.md#creature-mesh-merge
 
 import os
 
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.character.skin_bone_cap import cap_skin_bones

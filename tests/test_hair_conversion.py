@@ -12,6 +12,7 @@ import struct
 
 import pytest
 
+from asset_convert.character import race_packs
 from asset_convert.sources import source_files
 
 from asset_convert.character.facegen_tri import (MAGIC, SKYRIM_HAIR_MORPH, TriError,
@@ -21,6 +22,7 @@ from asset_convert.character.hair_plan import (LENGTH_BUCKETS, bucket_weight,
                                                output_tri_path, quantize_length,
                                                variant_edid, variant_stem,
                                                wearer_variant)
+from asset_convert.nif.nifcore import NifFormat
 
 _HAIR_DIR = os.path.join('export', 'Oblivion.esm', 'meshes', 'characters', 'hair')
 _HAS_SOURCE = source_files.is_dir(_HAIR_DIR)
@@ -210,9 +212,6 @@ def test_converted_hair_uses_the_hair_tint_shader():
     wearer's HCLF says — which is exactly how it shipped before this.
     """
     from asset_convert.character import hair_pipeline
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
 
     built = os.path.join('output', 'Oblivion.esm', 'meshes', 'tes4',
                          'characters', 'hair')
@@ -240,9 +239,6 @@ def test_converted_hair_uses_the_hair_tint_shader():
 def test_apply_hair_shader_sets_the_vanilla_shape():
     from asset_convert.character.hair_pipeline import (SHADER_TYPE_HAIR_TINT,
                                              apply_hair_shader)
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
 
     shader = NifFormat.BSLightingShaderProperty()
 
@@ -356,9 +352,6 @@ _BS = chr(92)
 
 def _mesh_bounds(path):
     """(min, max) per axis over every vertex in a NIF."""
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     data = NifFormat.Data()
     with source_files.open_binary(path) as fh:
         data.read(fh)
@@ -462,9 +455,6 @@ def test_head_fit_preserves_authored_clearance():
 def _load_nif_shapes(path):
     """[(verts, tris)] for every trishape in a NIF (authored coords)."""
     import numpy as np
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
     data = NifFormat.Data()
     with source_files.open_binary(path) as fh:
         data.read(fh)
@@ -662,13 +652,10 @@ def test_race_hair_is_fitted_to_its_own_heads():
     fit = head_fit._get(False)
     if not fit.races:
         pytest.skip('race packs not built')
-    assert head_fit.fit_race_for_hair('KhajiitMane') == 'khajiit'
-    assert head_fit.fit_race_for_hair('ArgonianSpikes') == 'argonian'
-    # orc deliberately has NO pack: Skyrim orcs share the human head and the
-    # OB orc scalp is within 0.36 mean of the human one, while an orc pack
-    # measured the worst distortion of any race — see head_fit._RACE_PACKS.
-    assert head_fit.fit_race_for_hair('OrcMaleStubs') is None
-    assert head_fit.fit_race_for_hair('MediumLength') is None
+    assert race_packs.fit_race_for_hair('KhajiitMane') == 'khajiit'
+    assert race_packs.fit_race_for_hair('ArgonianSpikes') == 'argonian'
+    assert race_packs.fit_race_for_hair('OrcMaleStubs') is None
+    assert race_packs.fit_race_for_hair('MediumLength') is None
 
     from scipy.spatial import cKDTree
 
@@ -735,7 +722,7 @@ def test_head_fit_keeps_the_mesh_intact_and_unsized():
         if not source_files.exists(path):
             continue
         shapes = _load_nif_shapes(path)
-        race = head_fit.fit_race_for_hair(stem)
+        race = race_packs.fit_race_for_hair(stem)
         fitted = head_fit.fit_head_gear(shapes, female, race=race)
         assert fitted is not None, stem
         for (v, t), out in zip(shapes, fitted):
@@ -908,9 +895,6 @@ def test_hair_alpha_tests_rather_than_blends():
     if not os.path.isdir(_BUILT):
         pytest.skip('converted hair not built')
 
-    from asset_convert.nif.pyffi_monkey_patch import apply_patches
-    apply_patches()
-    from pyffi.formats.nif import NifFormat
 
     checked = 0
     for name in sorted(os.listdir(_BUILT))[:40]:
@@ -1116,3 +1100,23 @@ def test_head_bones_cover_both_naming_conventions():
     from asset_convert.character.body_wrap import HEAD_BONES
     assert 'Bip01 Head' in HEAD_BONES
     assert 'NPC Head [Head]' in HEAD_BONES
+
+
+def test_alpha_weighted_mean_matches_the_whole_image_formula():
+    """Block sums give the alpha-weighted mean of the whole image; an all-clear image is unweighted.
+
+    See: docs/commentary/asset_convert_armor.md#hair-texture-bias-memory
+    """
+    import numpy as np
+    from PIL import Image
+    from asset_convert.character.hair_pipeline import _alpha_weighted_mean, _rgba_blocks
+    rgba = np.random.default_rng(7).integers(0, 256, (1000, 4), dtype=np.uint8)
+    alpha = rgba[:, 3:4] / 255.0
+    whole = (rgba[:, :3] * alpha).sum(axis=0) / alpha.sum()
+    image = Image.fromarray(rgba.reshape(25, 40, 4), 'RGBA')
+    assert np.array_equal(np.concatenate(list(_rgba_blocks(image, block=97))), rgba)
+    assert np.allclose(_alpha_weighted_mean(_rgba_blocks(image, block=97)), whole, rtol=0, atol=1e-9)
+    rgba[:, 3] = 0
+    image = Image.fromarray(rgba.reshape(25, 40, 4), 'RGBA')
+    assert np.allclose(_alpha_weighted_mean(_rgba_blocks(image, block=97)), rgba[:, :3].mean(axis=0),
+                       rtol=0, atol=1e-9)

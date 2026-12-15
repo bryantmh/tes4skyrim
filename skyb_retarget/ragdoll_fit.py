@@ -11,7 +11,7 @@ import numpy as np
 
 from asset_convert.collision.collision_constraints import joint_descriptor
 from asset_convert.havok.clip_retarget import mat_to_quat_wxyz, quat_wxyz_to_mat
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from skyb_retarget.skin_data import block_name
 
 #: Game units per Havok unit in an Oblivion NIF's bhk blocks.

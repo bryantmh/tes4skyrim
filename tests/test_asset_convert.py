@@ -24,10 +24,11 @@ from asset_convert.nif.shaders import resolve_texture
 from asset_convert.character import wearable_plan, wearable_plan_falloutnv
 from asset_convert.character.head_gear import remap_bone_names
 from asset_convert.collision import collision_falloutnv
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 from asset_convert.character.skyrim_overrides import OBLIVION_TO_SKYRIM_BONE_MAP as BONE_MAP
 from tes5_import.record_types import world_falloutnv
 from tes5_import.record_types.common import _convert_biped_flags
+from asset_convert.nif.nifcore import NifFormat as NF
 
 # Primary Oblivion NIF version (no single constant exported)
 _OBV_VERSION = 0x14000004
@@ -846,7 +847,6 @@ class TestUvlessGeometryNeverLit:
     @pytest.mark.skipif(not EXPORT_MESHES.exists(), reason='Export meshes not available')
     @pytest.mark.parametrize('rel_path', _UVLESS_HELPER_SAMPLES)
     def test_uvless_shapes_carry_no_lighting_shader(self, rel_path, tmp_path):
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / rel_path
         if not src.exists():
@@ -952,7 +952,6 @@ class TestNoOblivionOnlyBlocksSurvive:
         BSEffectShaderPropertyFloatController stepping U Offset, built
         geometry-side -- so the sequence entry is a duplicate, not the source.
         """
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / 'oblivion/gate/oblivionarchgate01.nif'
         if not src.exists():
@@ -1074,7 +1073,6 @@ class TestCollisionRigidBody:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / rel_path
         if not src.exists():
@@ -1106,7 +1104,7 @@ class TestCollisionRigidBody:
 class TestParticleSystemConversion:
     """NiParticleSystem / flame conversion.
 
-    Regression guard for the vercond precedence bug in pyffi_monkey_patch that
+    Regression guard for the vercond precedence bug in the layout fixes that
     dropped NiPSysData's two added-particle shorts on OBLIVION reads too,
     misaligning every particle NIF by 4 bytes and failing the entire
     fire/effects/magiceffects conversion list.
@@ -1126,7 +1124,6 @@ class TestParticleSystemConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / 'fire' / 'fireopensmall.nif'
         if not src.exists():
@@ -1323,7 +1320,7 @@ class TestFlameNodeConversion:
         """Quads and emitters must stay in ONE frame -- the source's.
 
         These meshes are authored +Y-up and their PLACED REFERENCES carry the
-        stand-up rotation: across Oblivion.esm, 494 REFRs of the Fire\*.nif
+        stand-up rotation: across Oblivion.esm, 494 REFRs of the Fire*.nif
         lights use RotX = +-90 deg (10/10 for FireTorchLargeSmoke).  The REFR
         rotates the whole model at once, so the conversion must not re-frame
         any PART of it.
@@ -1336,7 +1333,6 @@ class TestFlameNodeConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / rel
         if not src.exists():
@@ -1432,7 +1428,6 @@ class TestFlameNodeConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / rel
         if not src.exists():
@@ -1507,7 +1502,6 @@ class TestFlameNodeConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / 'creatures/ghost/skeleton.nif'
         if not src.exists():
@@ -1561,7 +1555,6 @@ class TestFlameNodeConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / rel
         if not src.exists():
@@ -1657,7 +1650,6 @@ class TestFlameNodeConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
         from asset_convert.nif.nif_flames import flame_socket_index
 
         src = EXPORT_MESHES / rel
@@ -1720,7 +1712,6 @@ class TestFlameNodeConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
         from asset_convert.nif.nif_flames import (flame_socket_map,
                                               flame_socket_index)
 
@@ -1773,7 +1764,6 @@ class TestFlameNodeConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / rel
         if not src.exists():
@@ -1832,7 +1822,6 @@ class TestMultiSphereExpansion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         src = EXPORT_MESHES / self._SRC
         if not src.exists():
@@ -1892,7 +1881,6 @@ class TestDynamicClutterPhysics:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / rel_path
         if not src.exists():
@@ -1932,7 +1920,6 @@ class TestDynamicClutterPhysics:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / rel_path
         if not src.exists():
@@ -1977,7 +1964,6 @@ class TestDynamicClutterPhysics:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / rel_path
         if not src.exists():
@@ -2095,7 +2081,6 @@ class TestShieldVsArmorClassification:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
         import numpy as np
         from asset_convert.character.equipment_rig import shield_attach_transform
 
@@ -2172,7 +2157,6 @@ class TestShieldVsArmorClassification:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / _HELMET_SAMPLE
         if not src.exists():
@@ -2230,7 +2214,6 @@ class TestAVObjectPaletteFixup:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / _CANDELABRA_SAMPLE
         if not src.exists():
@@ -2268,7 +2251,6 @@ class TestCollisionTargetPointsToRoot:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / _DOOR_WITH_ROTATION
         if not src.exists():
@@ -2319,7 +2301,6 @@ class TestCollisionTargetPointsToRoot:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
         from asset_convert.collision.cms import decode_cms_authored
 
         src = EXPORT_MESHES / rel_path
@@ -2432,7 +2413,6 @@ class TestMoppBuildType:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / rel_path
         if not src.exists():
@@ -2472,7 +2452,6 @@ class TestMoppBuildType:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
         from asset_convert.collision.mopp import walk_mopp
 
         src = EXPORT_MESHES / rel_path
@@ -2515,7 +2494,6 @@ class TestMoppBuildType:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
         from asset_convert.collision.mopp import walk_mopp
         from asset_convert.collision.cms import predict_keys
 
@@ -2560,7 +2538,6 @@ class TestFurnitureMarkerConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / 'clutter' / 'castleinterior' / 'castlethronechorrol.nif'
         if not src.exists():
@@ -2597,7 +2574,6 @@ class TestFurnitureMarkerConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / 'clutter' / 'castleinterior' / 'anvilcastleinterior' / 'anvilbed01.nif'
         if not src.exists():
@@ -2645,7 +2621,6 @@ class TestBowRig:
         dst = tmp_path_factory.mktemp('bow') / 'bow.nif'
         result = convert_nif(str(src), str(dst))
         assert result['converted'], f"Conversion failed: {result.get('error')}"
-        from pyffi.formats.nif import NifFormat as NF
         data = NF.Data()
         with open(str(dst), 'rb') as f:
             data.read(f)
@@ -2654,7 +2629,6 @@ class TestBowRig:
     def test_not_flipped(self, converted_bow):
         # The blanket weapon 180-deg Y flip must NOT apply to bows: the string
         # side must stay at -X (vanilla steelbow string bones sit at x=-13.7).
-        from pyffi.formats.nif import NifFormat as NF
         root = converted_bow.roots[0]
         for b in root.tree():
             if isinstance(b, NF.NiTriShape):
@@ -2665,7 +2639,6 @@ class TestBowRig:
                 assert min(xs) < -10, 'bow string side not at -X'
 
     def test_prn_weapon_bow(self, converted_bow):
-        from pyffi.formats.nif import NifFormat as NF
         root = converted_bow.roots[0]
         prns = [bytes(ed.string_data).rstrip(b'\x00').decode()
                 for ed in root.extra_data_list
@@ -2674,7 +2647,6 @@ class TestBowRig:
         assert prns == ['WeaponBow']
 
     def test_bend_rig_bones(self, converted_bow):
-        from pyffi.formats.nif import NifFormat as NF
         root = converted_bow.roots[0]
         names = {bytes(b.name).rstrip(b'\x00').decode()
                  for b in root.tree() if isinstance(b, NF.NiNode)}
@@ -2684,7 +2656,6 @@ class TestBowRig:
             assert bone in names, f'missing rig bone {bone}'
 
     def test_geometry_skinned_with_partition(self, converted_bow):
-        from pyffi.formats.nif import NifFormat as NF
         root = converted_bow.roots[0]
         shapes = [b for b in root.tree() if isinstance(b, NF.NiTriShape)]
         assert shapes
@@ -2707,7 +2678,6 @@ class TestBowRig:
                 'SLSF1_Skinned missing - mesh will not follow the bend rig'
 
     def test_string_verts_weighted_to_string_bones(self, converted_bow):
-        from pyffi.formats.nif import NifFormat as NF
         root = converted_bow.roots[0]
         for b in root.tree():
             if not isinstance(b, NF.NiTriShape):
@@ -2732,7 +2702,6 @@ class TestBowRig:
             assert found > 0, 'no mid-string verts found'
 
     def test_behavior_graph_and_bsx(self, converted_bow):
-        from pyffi.formats.nif import NifFormat as NF
         root = converted_bow.roots[0]
         bged = [ed for ed in root.extra_data_list
                 if type(ed).__name__ == 'BSBehaviorGraphExtraData']
@@ -2770,7 +2739,6 @@ class TestFXBrightnessAndSoftEffect:
         import time
         if not hasattr(time, 'clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         dst = tmp_path / 'fx.nif'
         result = convert_nif(src, str(dst))
@@ -2781,7 +2749,6 @@ class TestFXBrightnessAndSoftEffect:
         return data
 
     def _effect_shaders(self, data):
-        from pyffi.formats.nif import NifFormat
         return [b for b in data.blocks
                 if isinstance(b, NifFormat.BSEffectShaderProperty)]
 
@@ -2845,7 +2812,6 @@ class TestTextureTransformControllerConversion:
         import time
         if not hasattr(time, 'clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         shape = NifFormat.NiTriShape()
         shape.data = NifFormat.NiTriShapeData()
@@ -2929,7 +2895,6 @@ class TestTextureTransformControllerConversion:
         import time
         if not hasattr(time, 'clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
         shape, _ = self._build_textured_strip(
             1, None, interp_cls=NifFormat.NiBlendFloatInterpolator)
         assert self._convert(shape).bs_properties[0].controller is None
@@ -2982,7 +2947,6 @@ class TestTextureTransformControllerConversion:
         import time
         if not hasattr(time, 'clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         dst = tmp_path / 'waterfall.nif'
         result = convert_nif(
@@ -3087,7 +3051,6 @@ class TestControllerComputeScaledTime:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / sample
         if not src.exists():
@@ -3122,7 +3085,6 @@ class TestControllerComputeScaledTime:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / _SECRET_WALL_SAMPLE
         if not src.exists():
@@ -3152,7 +3114,6 @@ class TestControllerComputeScaledTime:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / _SECRET_WALL_SAMPLE
         if not src.exists():
@@ -3268,7 +3229,6 @@ def read_nif(path):
     import time
     if not hasattr(time, '_original_clock'):
         time.clock = time.perf_counter
-    from pyffi.formats.nif import NifFormat as NF
     d = NF.Data()
     with open(str(path), 'rb') as f:
         d.read(f)
@@ -3663,7 +3623,6 @@ def _read_nif_data(path):
     import time
     if not hasattr(time, 'clock'):
         time.clock = time.perf_counter
-    from pyffi.formats.nif import NifFormat
     data = NifFormat.Data()
     with open(str(path), 'rb') as f:
         data.read(f)
@@ -3741,7 +3700,6 @@ class TestShaderControllerTargetSamples:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = _MW_EXPORT_MESHES / sample
         if not src.exists():
@@ -3800,7 +3758,6 @@ class TestUVSetClamp:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = _MW_EXPORT_MESHES / self._SAMPLE
         if not src.exists():
@@ -3842,7 +3799,6 @@ class TestUVSetClamp:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = _MW_EXPORT_MESHES / self._SAMPLE
         if not src.exists():
@@ -3892,7 +3848,6 @@ class TestNiUVControllerConversion:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = _MW_EXPORT_MESHES / self._SAMPLE
         if not src.exists():
@@ -3967,7 +3922,6 @@ class TestAnimObjectBehaviorGraph:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / _SECRET_WALL_SAMPLE
         if not src.exists():
@@ -4065,7 +4019,6 @@ class TestAnimObjectBehaviorGraph:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
         from asset_convert.nif.nif_converter import collect_sequence_names
 
         src = EXPORT_MESHES / 'Dungeons/Chargen/prisoncellgate01.nif'
@@ -4109,7 +4062,6 @@ class TestAnimObjectBehaviorGraph:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = EXPORT_MESHES / _SECRET_WALL_SAMPLE
         if not src.exists():
@@ -4272,7 +4224,6 @@ class TestAnimObjectBehaviorGraph:
         import time
         if not hasattr(time, 'clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
         from asset_convert.nif.nif_passes import graph_sound_text_keys
 
         tk = NF.NiTextKeyExtraData()
@@ -4329,7 +4280,6 @@ class TestAnimationBlockLayout:
         import time
         if not hasattr(time, 'clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat
         return NifFormat
 
     def test_blend_interpolator_is_manager_controlled(self):
@@ -4655,7 +4605,6 @@ class TestMTTCTargetsStayInSyncWithControlledBlocks:
         return sse_nif.read_nif(str(out))
 
     def _facts(self, data):
-        from pyffi.formats.nif import NifFormat
         for root in data.roots:
             root_name = bytes(getattr(root, 'name', b'') or b'')
             blocks, targets = set(), []
@@ -4727,7 +4676,6 @@ class TestGraphMeshesShipNoEmptyTextKeys:
             time.clock = time.perf_counter
         from asset_convert.nif import nif_converter as nc
         from asset_convert.nif import sse_nif
-        from pyffi.formats.nif import NifFormat
         src = EXPORT_MESHES / mesh
         if not src.exists():
             pytest.skip(f'{mesh} not exported')
@@ -4783,7 +4731,6 @@ class TestFallbackWhiteIsNotAFlame:
         import time as _t
         if not hasattr(_t, '_original_clock'):
             _t.clock = _t.perf_counter
-        from pyffi.formats.nif import NifFormat
 
         dst = tmp_path / 'meshes' / 'out.nif'
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -4856,7 +4803,6 @@ class TestMorrowindLegacyNodes:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = _TD_EXPORT_MESHES / rel_path
         if not src.exists():
@@ -4895,7 +4841,6 @@ class TestMorrowindLegacyNodes:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = _TD_EXPORT_MESHES / rel_path
         if not src.exists():
@@ -4926,7 +4871,6 @@ class TestMorrowindLegacyNodes:
         import time
         if not hasattr(time, '_original_clock'):
             time.clock = time.perf_counter
-        from pyffi.formats.nif import NifFormat as NF
 
         src = _TD_EXPORT_MESHES / _QUADRATIC_UV_SAMPLE
         if not src.exists():
@@ -4967,7 +4911,6 @@ class TestDismemberGoreCaps:
     @staticmethod
     def _shape(body_parts):
         """A NiTriShape with a dismember skin partitioned as `body_parts`."""
-        from pyffi.formats.nif import NifFormat
         shape = NifFormat.NiTriShape()
         shape.flags = 14
         skin = NifFormat.BSDismemberSkinInstance()
@@ -4980,7 +4923,6 @@ class TestDismemberGoreCaps:
 
     def _data(self, *shapes):
         """A NifFormat.Data whose single root parents `shapes`."""
-        from pyffi.formats.nif import NifFormat
         data = NifFormat.Data()
         root = NifFormat.NiNode()
         root.num_children = len(shapes)
@@ -5010,7 +4952,6 @@ class TestDismemberGoreCaps:
     @staticmethod
     def _skinned_caps(parts):
         """(root, shape): a one-bone dismember-skinned shape, one triangle per partition in `parts`; keep root alive."""
-        from pyffi.formats.nif import NifFormat
         root, bone, shape, geom = NifFormat.NiNode(), NifFormat.NiNode(), NifFormat.NiTriShape(), NifFormat.NiTriShapeData()
         bone.name = b'NPC L UpperArm [LUar]'
         root.add_child(bone)
@@ -5031,7 +4972,7 @@ class TestDismemberGoreCaps:
         for i, weight in enumerate(entry.vertex_weights):
             weight.index, weight.weight = i, 1.0
         shape.skin_instance = skin
-        shape.update_skin_partition(stripify=False, triangles=geom.get_triangles(), trianglepartmap=parts)
+        shape.update_skin_partition(triangles=geom.get_triangles(), trianglepartmap=parts)
         return root, shape
 
     def test_rebuild_keeps_a_cap_shapes_fo3_partitions(self):
@@ -5324,7 +5265,6 @@ def test_morrowind_held_light_hangs_on_shield_along_skyrim_axis(tmp_path):
 
     See: docs/commentary/asset_convert_armor.md#morrowind-held-lights
     """
-    from pyffi.formats.nif import NifFormat as NF
     from asset_convert.character.held_light_morrowind import HELD_LIGHT_PRN, held_light_models
     from asset_convert.character.wearable_plan import WEAPON_PRN_KEY
     lights = '---RECORD_BEGIN---\nSignature=LIGH\nModel.MODL=l\\Torch.NIF\nDATA.Flags=83\n---RECORD_END---\n'

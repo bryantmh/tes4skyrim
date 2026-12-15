@@ -5,11 +5,8 @@ from collections import deque
 from itertools import accumulate
 from pathlib import Path
 
-# Apply all PyFFI patches (time.clock fix, nif.xml condition fixes) before import
-from asset_convert.nif.pyffi_monkey_patch import apply_patches
-apply_patches()
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.collision.cms_builder import build_cms_collision
 from asset_convert.collision.collision_anim import clip_moves_node, mesh_has_sequence, moving_ancestor

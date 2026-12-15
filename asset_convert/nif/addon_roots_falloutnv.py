@@ -9,7 +9,7 @@ See: docs/commentary/asset_convert_falloutnv.md#addon-model-roots
 
 import os
 
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: Vanilla BSMasterParticleSystem values: 90 of 90 cap emitters at 20, and every root's flags are 14.
 _MAX_EMITTERS = 20

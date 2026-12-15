@@ -1,19 +1,20 @@
 """Batch NIF conversion: the worker pool, its progress and its report.
 
-Also owns the PyFFI warning capture, because a converted mesh's warnings are
+Also owns the NIF warning capture, because a converted mesh's warnings are
 only ever read in aggregate at the end of a run: the handler swallows every
-WARNING and ERROR record, and the categoriser turns the pile into per-cause
-counts. PyFFI's INFO progress chatter is not captured.
+WARNING and ERROR record of the 'nif' loggers, and the categoriser turns the
+pile into per-cause counts.
 
 See: docs/commentary/performance.md
-See: docs/commentary/asset_convert_nif.md#pyffi-log-capture
+See: docs/commentary/asset_convert_nif.md#nif-log-capture
 """
 
 import argparse
 import collections as _collections
 import logging as _logging
-import multiprocessing as mp
 import os
+import queue
+import threading
 from pathlib import Path
 
 from asset_convert.collision.collision_original import morroblivion_roots
@@ -26,6 +27,7 @@ from asset_convert.sources.source_files import largest_first
 from asset_convert.nif.shaders import (default_normal_texture, SPEC_STRENGTH,
                                        master_texture_roots)
 from core.process_job import join_pool_job
+from core.spawn_guard import init_once_pool
 from core.worker_budget import MemoryGate, memory_batches, worker_count
 
 #: Path segments (case-insensitive) whose NIFs batch conversion never touches.
@@ -47,12 +49,9 @@ MESH_WORKER_MB = 260
 worker_warn_log: list = []
 
 
-class _PyFFICapture(_logging.Handler):
-    """Capture PyFFI log messages at WARNING+ without printing them.
-
-    Carries its own level: constructing any PyFFI Toaster lowers the shared
-    'pyffi' logger to INFO, which the handler level overrides.
-    See: docs/commentary/asset_convert_nif.md#pyffi-log-capture
+class _NifLogCapture(_logging.Handler):
+    """Capture NIF log messages at WARNING+ without printing them (the handler carries its own level).
+    See: docs/commentary/asset_convert_nif.md#nif-log-capture
     """
 
     def __init__(self) -> None:
@@ -64,8 +63,8 @@ class _PyFFICapture(_logging.Handler):
         worker_warn_log.append(record.getMessage())
 
 
-def pyffi_capture_init(namespace: str = None, scan_dir: str = None) -> None:
-    """Install silent PyFFI log capture and the parent's asset namespace.
+def nif_log_capture_init(namespace: str = None, scan_dir: str = None) -> None:
+    """Install silent NIF log capture and the parent's asset namespace.
 
     Called as a multiprocessing.Pool initializer (once per worker) and
     directly before single-worker processing. The worker joins the parent's
@@ -83,11 +82,11 @@ def pyffi_capture_init(namespace: str = None, scan_dir: str = None) -> None:
 
     global worker_warn_log
     worker_warn_log = []
-    pyffi_log = _logging.getLogger('pyffi')
-    pyffi_log.propagate = False
-    pyffi_log.setLevel(_logging.WARNING)
-    pyffi_log.handlers = []
-    pyffi_log.addHandler(_PyFFICapture())
+    nif_log = _logging.getLogger('nif')
+    nif_log.propagate = False
+    nif_log.setLevel(_logging.WARNING)
+    nif_log.handlers = []
+    nif_log.addHandler(_NifLogCapture())
 
 
 _WARN_CATEGORIES = {
@@ -123,8 +122,8 @@ _WARN_CATEGORIES = {
 }
 
 
-def _categorize_pyffi_warnings(messages: list) -> dict:
-    """Convert raw PyFFI WARNING messages to a {category: count} dict.
+def _categorize_warnings(messages: list) -> dict:
+    """Convert raw NIF WARNING messages to a {category: count} dict.
 
     Unrecognised messages are grouped by their leading word, typically the NIF
     block type, so the summary breaks down rather than showing one 'other'.
@@ -256,33 +255,62 @@ def _run_batch(work_args, stats, skipped_list, mesh_path, workers,
     every = max(1, total // PROGRESS_LINES)
     done = 0
     for size, batch in memory_batches(work_args, workers, MESH_WORKER_MB):
-        for status, nif_str, payload in _batch_results(batch, size, scan_dir):
+        for status, nif_str, payload in batch_results(batch, size, scan_dir):
             done += 1
             handle(done, status, nif_str, payload, every)
 
 
-def _batch_results(batch, size, scan_dir):
-    """Each (status, nif, payload) of one batch: from a gated pool of `size`, or serially when `size` is 1."""
+def batch_results(batch, size, scan_dir, worker=None):
+    """Each `worker` result (default `_batch_worker`) of one batch, in finishing order: from a gated pool of
+    `size`, or serially when `size` is 1. A worker process that dies raises BrokenProcessPool.
+
+    See: docs/commentary/asset_convert_nif_core.md#dead-worker-hangs-pool
+    """
+    worker = worker or _batch_worker
     ns = current_namespace()
     if size <= 1:
-        pyffi_capture_init(ns, scan_dir)
-        yield from map(_batch_worker, batch)
+        nif_log_capture_init(ns, scan_dir)
+        yield from map(worker, batch)
         return
     gate = MemoryGate(batch)
-    with mp.Pool(processes=size, initializer=pyffi_capture_init, initargs=(ns, scan_dir)) as pool:
-        for result in pool.imap_unordered(_batch_worker, gate):
-            gate.done()
-            yield result
+    finished = queue.Queue()
+    with init_once_pool(size, nif_log_capture_init, (ns, scan_dir)) as pool:
+        threading.Thread(target=_feed, args=(pool, worker, gate, finished), daemon=True).start()
+        yield from _collect(gate, finished)
+
+
+def _feed(pool, worker, gate, finished) -> None:
+    """Submit each task `gate` releases; each future lands on `finished` when done, then the submitted count."""
+    count = 0
+    try:
+        for task in gate:
+            pool.submit(worker, task).add_done_callback(finished.put)
+            count += 1
+    finally:
+        finished.put(count)
+
+
+def _collect(gate, finished):
+    """Each finished future's result until every submitted task has one; a failed future raises."""
+    total, got = None, 0
+    while total is None or got < total:
+        item = finished.get()
+        if isinstance(item, int):
+            total = item
+            continue
+        got += 1
+        gate.done()
+        yield item.result()
 
 
 def _report_warnings(stats):
-    """Summarise the pyffi warnings the capture handler swallowed."""
+    """Summarise the NIF warnings the capture handler swallowed."""
     if not stats['warn_counts']:
         return
     total_suppressed = sum(stats['warn_counts'].values())
     top = sorted(stats['warn_counts'].items(), key=lambda x: -x[1])[:30]
     shown = sum(c for _, c in top)
-    print(f'\nPyFFI warnings suppressed ({total_suppressed} total):')
+    print(f'\nNIF warnings suppressed ({total_suppressed} total):')
     for cat, cnt in top:
         print(f'  {cat}: {cnt}')
     if shown < total_suppressed:
@@ -431,7 +459,7 @@ def _batch_worker(args):
                         wearable_plan=wearable_plan, parallax=parallax,
                         textures_only=textures_only,
                         tex_fallback=tex_fallback)
-        r['warn_counts'] = _categorize_pyffi_warnings(worker_warn_log)
+        r['warn_counts'] = _categorize_warnings(worker_warn_log)
         return ('ok', nif_str, r)
     except Exception as e:
         return ('error', nif_str, str(e))

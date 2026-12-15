@@ -53,7 +53,7 @@ import numpy as np
 
 if not hasattr(time, 'clock'):
     time.clock = time.perf_counter  # pyffi uses the removed time.clock
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 
 # Shared-folder resolution -- see output_layout. An imported mod's plugins keep
