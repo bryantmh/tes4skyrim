@@ -2,21 +2,16 @@
 
 Oblivion reads 8-bit luminance (glow maps), 16-bit (X1R5G5B5, A4R4G4B4 normal maps) and 24-bit RGB, and
 tolerates a file shorter than its declared mip chain. Skyrim renders L8 red and refuses the rest
-("unsupported format", "invalid DDS file"). Every file is rewritten in place, so hard links see the fix,
-and a repaired file is left alone on the next run.
+("unsupported format", "invalid DDS file"). `repair_bytes` fixes one file's bytes as texture_repair
+writes it; a repaired file is left alone on the next run.
 
 See: docs/commentary/asset_convert_texture.md#uncompressed-dds-formats
 """
 
-import os
 import struct
-import sys
-from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
-
-from core.worker_budget import io_map
 
 #: DDS pixel-format flags.
 DDPF_ALPHAPIXELS = 0x1
@@ -82,15 +77,6 @@ def is_foreign(info) -> bool:
     if info is None or info.fourcc or info.pf_flags & DDPF_PALETTEINDEXED8:
         return False
     return bool(info.pf_flags & (DDPF_RGB | DDPF_LUMINANCE)) and info.bits in _FOREIGN_BITS
-
-
-def read_info(path):
-    """The DdsInfo of the DDS at `path`; None when unreadable, so a malformed file is left alone."""
-    try:
-        with open(path, 'rb') as fh:
-            return parse_header(fh.read(128))
-    except OSError:
-        return None
 
 
 def level_dims(width: int, height: int, count: int) -> list:
@@ -179,72 +165,20 @@ def decode_bgra(body: bytes, info: DdsInfo) -> bytes:
 # Repairs
 # ---------------------------------------------------------------------------
 
-def _rewrite(path, data: bytes) -> None:
-    """Overwrite `path` in place, so every hard link to it sees `data`.
-
-    See: docs/commentary/asset_convert_texture.md#texture-repairs-write-in-place
-    """
-    with open(path, 'r+b') as fh:
-        fh.write(data)
-        fh.truncate()
-
-
-def repair_file(path, info=None):
-    """Repair the DDS at `path`: 'transcoded', 'trimmed' or None (nothing to do, or not even level 0 is whole)."""
-    info = info or read_info(path)
+def repair_bytes(data: bytes) -> tuple:
+    """(repaired bytes, 'transcoded' | 'trimmed') of one DDS; (data, None) when nothing is to do or not even
+    level 0 is whole."""
+    info = parse_header(data[:128])
     if info is None or (not info.fourcc and not info.bits) or (info.fourcc and info.fourcc not in _BLOCK_BYTES):
-        return None
+        return data, None
     foreign = is_foreign(info)
     declared = len(level_dims(info.width, info.height, info.mips))
-    sizes = whole_levels(info, os.path.getsize(path) - 128)
+    sizes = whole_levels(info, len(data) - 128)
     if not sizes or (not foreign and len(sizes) == declared):
-        return None
-    with open(path, 'rb') as fh:
-        blob = fh.read(128 + sum(sizes))
-    body = blob[128:]
+        return data, None
+    body = data[128:128 + sum(sizes)]
     if foreign:
-        _rewrite(path, _bgra_header(blob, info.width, len(sizes)) + decode_bgra(body, info))
-        return 'transcoded'
-    hdr = bytearray(blob[:128])
+        return _bgra_header(data, info.width, len(sizes)) + decode_bgra(body, info), 'transcoded'
+    hdr = bytearray(data[:128])
     _set_levels(hdr, len(sizes))
-    _rewrite(path, bytes(hdr) + body)
-    return 'trimmed'
-
-
-def _dds_files(root: Path):
-    """Every .dds path under `root`."""
-    for dirpath, _dirs, files in os.walk(root):
-        for name in files:
-            if name.lower().endswith('.dds'):
-                yield os.path.join(dirpath, name)
-
-
-def run(textures_dir) -> dict:
-    """Repair every DDS under a texture tree; returns counts {'checked', 'transcoded', 'trimmed'}.
-
-    Keyed on the format and the file length, never the suffix: any texture of any plugin is repaired.
-    """
-    counts = {'checked': 0, 'transcoded': 0, 'trimmed': 0}
-    root = Path(textures_dir)
-    if not root.is_dir():
-        return counts
-    for result in io_map(repair_file, list(_dds_files(root))):
-        counts['checked'] += 1
-        if result:
-            counts[result] += 1
-    return counts
-
-
-def main(argv) -> int:
-    """CLI: repair the texture tree named by the one argument."""
-    if len(argv) != 1:
-        print(__doc__)
-        return 1
-    counts = run(argv[0])
-    print(f"Uncompressed textures: {counts['checked']} checked, {counts['transcoded']} transcoded to BGRA, "
-          f"{counts['trimmed']} mip chains trimmed")
-    return 0
-
-
-if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    return bytes(hdr) + body, 'trimmed'

@@ -7,11 +7,14 @@ in that folder's archives, ignoring case. Each archive's directory is read once
 per process; `forget` drops a folder after its archives change.
 See: docs/commentary/asset_convert_bsa.md#archive-only-output
 """
+import glob
 import io
 import json
 import os
 import shutil
 import struct
+import threading
+import time
 import zlib
 from collections import namedtuple
 from pathlib import Path
@@ -19,6 +22,8 @@ from pathlib import Path
 import lz4.frame
 
 from asset_convert.sources import bsa_extract
+from asset_convert.sources.bsa_write import compress_bytes, compresses
+from asset_convert.texture import texture_prune
 from output_layout import ledger_file
 
 # ---------------------------------------------------------------------------
@@ -29,6 +34,9 @@ from output_layout import ledger_file
 MANIFEST_NAME = '.bsa_pack_manifest.json'
 #: Archive paths a step removed since the last pack, one per line; the next pack drops them.
 DISCARDED_NAME = '.bsa_pack_discarded.txt'
+
+#: Loose-only: SKSE sees no archived file, nor does BinkOpen. See: docs/reference/tes_runtime_fragments.md#never-packed
+LOOSE_ONLY_DIRS = frozenset(['skse', 'video'])
 
 #: Archive flag (v104+): each payload starts with its own path.
 _EMBED_NAMES = 0x0100
@@ -43,6 +51,26 @@ ZIP_VERSION = -1
 def rel_key(rel) -> str:
     """An archive path as stored: lower case, backslash-separated, no leading slash."""
     return str(rel).replace('/', '\\').strip('\\').lower()
+
+
+def storable(path: str) -> bool:
+    """Whether an archive path fits the format: one-byte name lengths and one byte per character."""
+    try:
+        path.encode('latin-1')
+    except UnicodeEncodeError:
+        return False
+    return len(path) < 255
+
+
+def pruned(rel: str) -> bool:
+    """Whether `texture_prune` keeps this archive path out of the archives."""
+    top, _, rest = rel.partition('\\')
+    return top == 'textures' and texture_prune.is_excluded(rest.replace('\\', '/'))
+
+
+def archived(rel: str) -> bool:
+    """Whether the pack puts the archive path `rel` in the archives: storable, not pruned, not loose-only."""
+    return storable(rel) and not pruned(rel) and rel.split('\\', 1)[0] not in LOOSE_ONLY_DIRS
 
 
 # ---------------------------------------------------------------------------
@@ -66,8 +94,20 @@ class _Folder:
                 self.sigs = json.load(fh).get('files', {})
         except (OSError, ValueError):
             self.sigs = {}
-        self.dirs = {k.rpartition('\\')[0] for k in self.members}
-        self.dirs |= {d.rsplit('\\', i)[0] for d in self.dirs for i in range(1, d.count('\\') + 1)}
+        for rel, write in pending(root).items():
+            if write.member is None:
+                self.members.pop(rel, None)
+            else:
+                self.members[rel] = write.member
+                self.sigs[rel] = [write.size, write.time]
+        self.dirs = set()
+        for rel in self.members:
+            self.add_dirs(rel)
+
+    def add_dirs(self, rel: str) -> None:
+        """Record every folder above archive path `rel`."""
+        parts = rel.split('\\')[:-1]
+        self.dirs.update('\\'.join(parts[:i]) for i in range(1, len(parts) + 1))
 
 
 def _read_members(bsa: str) -> dict:
@@ -92,10 +132,10 @@ def _norm(path) -> str:
 
 
 def _folder(root: str):
-    """The cached `_Folder` at `root`, or None when it holds no manifest."""
+    """The cached `_Folder` at `root`, or None when it holds neither a manifest nor a pending store."""
     key = _norm(root)
     if key not in _FOLDERS:
-        packed = ledger_file(root, MANIFEST_NAME).is_file()
+        packed = ledger_file(root, MANIFEST_NAME).is_file() or os.path.isdir(os.path.join(root, PENDING_DIR))
         _FOLDERS[key] = _Folder(os.path.abspath(root)) if packed else None
     return _FOLDERS[key]
 
@@ -287,10 +327,15 @@ def files_under(directory, suffix: str = '') -> dict:
 
 
 def discard(path) -> bool:
-    """Remove `path` loose and, when archived, mark it for the next pack to drop; True if anything went."""
+    """Remove `path` loose and, when archived or pending, mark it for the next pack to drop; True if anything
+    went."""
     gone = os.path.isfile(path)
     if gone:
         os.remove(path)
+    root = _pending_root(path)
+    if root is not None and member(path) is not None:
+        _remove_pending(root, path)
+        return True
     return discard_archived([path]) > 0 or gone
 
 
@@ -317,3 +362,176 @@ def discarded(root) -> set:
             return {line.strip() for line in fh if line.strip()}
     except OSError:
         return set()
+
+
+# ---------------------------------------------------------------------------
+# Pending payloads: files written straight for the next pack
+# ---------------------------------------------------------------------------
+
+#: Folder of an output folder where stages append the stored payloads of the next pack.
+PENDING_DIR = '_bsa_pending'
+#: Env var: the output folders (os.pathsep-separated) whose archived files are written to PENDING_DIR.
+PENDING_ENV = 'TES_PACK_PENDING'
+#: The `compressed` field of an index line that removes its path.
+_REMOVED = 'x'
+
+#: One pending write: its Member (None when it removes the path), raw size and time in ns.
+Pending = namedtuple('Pending', 'member size time')
+
+
+class _Store:
+    """This process's chunk and index in one folder's pending store; appends are thread-safe."""
+
+    def __init__(self, root: str):
+        """Open a new chunk and index named for this process."""
+        folder = os.path.join(root, PENDING_DIR)
+        os.makedirs(folder, exist_ok=True)
+        stem = os.path.join(folder, f'{os.getpid()}-{time.time_ns()}')
+        self.chunk = stem + '.bin'
+        self._data = open(self.chunk, 'ab')
+        self._index = open(stem + '.idx', 'a', encoding='utf-8')
+        self._lock = threading.Lock()
+
+    def add(self, rel: str, data: bytes) -> Member:
+        """Append `data` for archive path `rel`, stored as the pack stores it; its Member."""
+        compressed = compresses(rel)
+        payload = compress_bytes(data) if compressed else data
+        with self._lock:
+            offset = self._data.tell()
+            self._data.write(payload)
+            self._data.flush()
+            self._line(rel, int(compressed), offset, len(payload), len(data))
+        return Member(self.chunk, offset, len(payload), compressed, False, 105)
+
+    def remove(self, rel: str) -> None:
+        """Record that archive path `rel` is gone."""
+        with self._lock:
+            self._line(rel, _REMOVED, 0, 0, 0)
+
+    def close(self) -> None:
+        """Close the chunk and the index."""
+        self._data.close()
+        self._index.close()
+
+    def _line(self, rel: str, compressed, offset: int, length: int, size: int) -> None:
+        """Write and flush one index line; the caller holds the lock."""
+        self._index.write(f'{rel}\t{compressed}\t{offset}\t{length}\t{size}\t{time.time_ns()}\n')
+        self._index.flush()
+
+
+_STORES: 'dict[str, _Store]' = {}
+_STORES_LOCK = threading.Lock()
+
+
+def _store(root: str) -> _Store:
+    """This process's store in the folder at `root`."""
+    key = _norm(root)
+    with _STORES_LOCK:
+        if key not in _STORES:
+            _STORES[key] = _Store(root)
+        return _STORES[key]
+
+
+def _pending_root(path):
+    """The straight-packed output folder holding `path`, or None."""
+    roots = os.environ.get(PENDING_ENV)
+    if not roots:
+        return None
+    full = _norm(path)
+    for root in roots.split(os.pathsep):
+        if root and full.startswith(_norm(root) + os.sep):
+            return os.path.abspath(root)
+    return None
+
+
+def write_output(path, data: bytes) -> None:
+    """Write the output file `path`: into its folder's pending store when the folder packs straight and the
+    archives hold it, else loose. A loose copy of a pending file is removed.
+
+    See: docs/commentary/asset_convert_bsa.md#straight-to-archive
+    """
+    root = _pending_root(path)
+    rel = rel_key(os.path.relpath(path, root)) if root else ''
+    if not rel or not archived(rel):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'wb') as fh:
+            fh.write(data)
+        return
+    m = _store(root).add(rel, data)
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    _note(root, rel, m)
+
+
+def _remove_pending(root: str, path) -> None:
+    """Record `path` as removed in the pending store of the folder at `root`."""
+    rel = rel_key(os.path.relpath(path, root))
+    _store(root).remove(rel)
+    _note(root, rel, None)
+
+
+def _note(root: str, rel: str, m) -> None:
+    """Show this process's own pending write in its cached view of the folder."""
+    key = _norm(root)
+    folder = _FOLDERS.get(key)
+    if folder is None:
+        _FOLDERS.pop(key, None)
+        return
+    if m is None:
+        folder.members.pop(rel, None)
+    else:
+        folder.members[rel] = m
+        folder.add_dirs(rel)
+
+
+def _index_lines(idx: str):
+    """Yield (archive path, Pending) per complete line of one index file."""
+    chunk = idx[:-4] + '.bin'
+    with open(idx, encoding='utf-8') as fh:
+        for line in fh:
+            fields = line.rstrip('\n').split('\t')
+            if len(fields) != 6:
+                continue
+            rel, compressed, offset, length, size, stamp = fields
+            m = None if compressed == _REMOVED else Member(chunk, int(offset), int(length),
+                                                            compressed == '1', False, 105)
+            yield rel, Pending(m, int(size), int(stamp))
+
+
+def pending(root) -> 'dict[str, Pending]':
+    """{archive path: the latest Pending write} across every process's index in the folder at `root`."""
+    latest = {}
+    for idx in glob.glob(os.path.join(str(root), PENDING_DIR, '*.idx')):
+        for rel, write in _index_lines(idx):
+            if rel not in latest or latest[rel].time <= write.time:
+                latest[rel] = write
+    return latest
+
+
+def close_pending() -> None:
+    """Close this process's pending files; later writes open new ones."""
+    with _STORES_LOCK:
+        for store in _STORES.values():
+            store.close()
+        _STORES.clear()
+
+
+def drop_pending(root) -> None:
+    """Delete the pending store of the folder at `root`, after a pack has taken it in."""
+    close_pending()
+    shutil.rmtree(os.path.join(str(root), PENDING_DIR), ignore_errors=True)
+    forget(root)
+
+
+def unpack_pending(root) -> int:
+    """Write every pending file of the folder at `root` to its loose path, then delete the store; how many."""
+    writes = {rel: w for rel, w in pending(root).items() if w.member is not None}
+    for rel, w in writes.items():
+        dest = os.path.join(str(root), *rel.split('\\'))
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        with open(dest, 'wb') as fh:
+            fh.write(read_member(w.member))
+    drop_pending(root)
+    return len(writes)

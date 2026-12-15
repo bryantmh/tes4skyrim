@@ -14,6 +14,7 @@
 - [Finding one path by its hash](#bsa-name-hash)
 - [Sounds a plugin names from another archive](#referenced-sounds)
 - [Archives are written at the same time](#parallel-archive-writes)
+- [Files written straight for the pack](#straight-to-archive)
 - [Parallel extraction](#parallel-extraction)
 - [Archive-only output](#archive-only-output)
 - [Script sources in the archives](#archived-script-sources)
@@ -352,6 +353,36 @@ those 72 s. The rest is the first read of each freshly written loose file: durin
 cores busy while the converter used one, the cost of a fresh file's scan on open
 ([small-file I/O](../commentary/performance.md#small-file-io-runs-on-threads)). Only not writing those loose
 files at all removes it.
+
+## <a id="straight-to-archive"></a>Files written straight for the pack (2026-12-14)
+
+**Code:** `write_output`, `archived`, `pending`, `unpack_pending`, `drop_pending` in
+`asset_convert/sources/output_files.py`; `_pack` in `bsa_pack.py`; writers: `_write_voice` in
+`asset_convert/audio/audio_converter.py`, `copy_repaired` in `asset_convert/texture/texture_repair.py`.
+
+A cold Oblivion build wrote 118,304 loose files (15.2 GB), read each back to pack it, and deleted them all:
+the same data written about three times, and each fresh file scanned by the antivirus on its first read
+([parallel-archive-writes](#parallel-archive-writes)). When a run ends by packing with loose copies deleted, the
+pipeline names the plugin's output folder in `TES_PACK_PENDING`. A stage that writes through `write_output` then
+appends the stored payload (LZ4-compressed exactly as `compress_bytes` stores it for the folders the archives
+compress) to its own process's chunk under `_bsa_pending/`, with one index line (path, compressed, offset,
+length, raw size, time). The latest line per path wins; a removal is a line too.
+
+`output_files` reads pending writes as members, over the old archives; a loose file still wins, and writing a
+pending file removes any loose copy, so the newest write is always the one seen. The pack takes pending
+entries the way it takes archived files with no loose copy (compressed ones without compressing again), then
+deletes the store. A pack that finds no plugin in the folder writes the pending files out loose instead.
+
+`write_output` writes loose whatever the pack would leave out (`archived`: a loose-only folder, a name the
+format cannot store, a texture `texture_prune` excludes such as FaceGen `faces\`), so those stay on disk as
+before rather than vanishing with the store.
+
+Writers so far, each checked against archives the loose path built (Oblivion, 2026-12-14):
+
+| Writer | Files | Result |
+|---|---|---|
+| Voice (`.fuz`/`.xwm`) | 48,386 lines | 113,217 of 113,258 archive members identical; the 41 others are LipGenerator, which gives different lip tracks for the same input from run to run (2 different tracks in 3 runs of one line, audio identical), and 25 destinations that several source takes share, where the last to finish wins either way |
+| Textures (copy + repairs) | 20,907 copied | all 15,832 textures in both identical; the copy and its five repairs now run once per file in memory (24.3 s against 12.1 s copy + 14.2 s repairs before), compressed as written |
 
 ## <a id="parallel-extraction"></a>Parallel extraction
 

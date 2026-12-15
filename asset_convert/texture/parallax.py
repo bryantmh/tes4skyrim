@@ -37,7 +37,6 @@ The alpha classification here follows the one in the author's own
 TES4AutoParallaxer, whose thresholds were tuned against this very content.
 """
 
-from asset_convert.game_paths import current_namespace
 import math
 import os
 import struct
@@ -552,64 +551,6 @@ def strip_alpha_to_bc1(data: bytes):
     struct.pack_into('<I', hdr, 108, 0x1000 |
                      (0x400000 | 0x8 if len(levels) > 1 else 0))
     return bytes(hdr) + b''.join(levels)
-
-
-def strip_diffuse_alpha(tex_root, keep=()) -> 'tuple[int, int, int, int]':
-    """Drop the height-carrying alpha from every converted diffuse.
-
-    The presence of `<name>_p.dds` beside `<name>.dds` IS the record that this
-    texture's alpha was a height field — the mesh stage already decided that
-    and wrote the map.  Keying off it needs no plumbing from the workers, and
-    makes a non-parallax build a no-op by construction.
-
-    `keep` is the set of texture paths some shape reads as OPACITY (collected
-    by the mesh stage; paths relative to the plugin's texture root, lowercased
-    with backslashes).  A shape blending or testing against the channel is
-    evidence it is not a height field there, whatever the texture-level
-    classifier said, so those are left as they are.
-
-    Runs AFTER the texture copy, like the landscape-normal fix, so a re-copy
-    cannot resurrect the DXT5 versions.
-
-    Returns (converted, skipped, kept, bytes_saved).
-    """
-    keep = {k.replace('/', '\\').lower() for k in (keep or ())}
-    root = os.path.abspath(str(tex_root))
-    converted = skipped = kept = saved = 0
-    for dirpath, _, files in os.walk(root):
-        have = {f.lower() for f in files}
-        for fn in files:
-            low = fn.lower()
-            if not low.endswith('.dds') or low.endswith('_p.dds'):
-                continue
-            if low[:-4] + '_p.dds' not in have:
-                continue
-            path = os.path.join(dirpath, fn)
-            if keep:
-                # The mesh stage names textures the way the NIFs do
-                # (`textures\tes4\...`), so compare on that tail.
-                rel = os.path.relpath(path, root).replace('/', '\\').lower()
-                if (('textures\\' + current_namespace() + '\\' + rel)
-                        in keep or rel in keep):
-                    kept += 1
-                    continue
-            try:
-                with open(path, 'rb') as f:
-                    data = f.read()
-            except OSError:
-                continue
-            blob = strip_alpha_to_bc1(data)
-            if blob is None:
-                skipped += 1
-                continue
-            try:
-                with open(path, 'wb') as f:
-                    f.write(blob)
-            except OSError:
-                continue
-            saved += len(data) - len(blob)
-            converted += 1
-    return converted, skipped, kept, saved
 
 
 def height_path(diffuse_rel: str) -> str:

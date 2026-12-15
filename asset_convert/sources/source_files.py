@@ -122,6 +122,11 @@ def read_bytes(path) -> bytes:
     src = source(path)
     if src is None:
         raise FileNotFoundError(str(path))
+    return read_source(src)
+
+
+def read_source(src) -> bytes:
+    """The bytes of one source (a real path or an archive Member, as `source` and `files_under` give them)."""
     return source_view.read_source(src)
 
 

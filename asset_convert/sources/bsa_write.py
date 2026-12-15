@@ -209,16 +209,16 @@ def stage(files: list, reusable: dict, work_dir: str) -> list:
 
     `files` hold lowercase archive paths. A compressed file whose path is in
     `reusable` takes that span; other compressed files are compressed into
-    chunk files under `work_dir`; raw files point at their source, which is a
-    whole file or, for a file only an old archive holds, a (file, offset,
-    length) span.
+    chunk files under `work_dir`; raw files point at their source: a whole file
+    as (file, 0, length, True), or a (file, offset, length) span of an old
+    archive or a pending chunk.
     """
     todo = [f for f in files if compresses(f[0]) and f[0] not in reusable]
     fresh = _compress_all(todo, work_dir) if todo else {}
     out = []
     for path, src, size in files:
         if not compresses(path):
-            out.append((path, src if isinstance(src, tuple) else (str(src), 0, size), False))
+            out.append((path, src if isinstance(src, tuple) else (str(src), 0, size, True), False))
         else:
             out.append((path, reusable.get(path) or fresh[path], True))
     out.sort(key=lambda e: e[0])
@@ -334,11 +334,12 @@ def write_bsa(dest, items: list) -> None:
 
 
 def _read_raw(span: tuple) -> bytes:
-    """The bytes a raw item stores: a whole source file checked against its staged size, or an archive span."""
+    """The bytes a raw item stores: a whole source file (marked by a fourth field) checked against its staged
+    size, or a span of an archive or chunk."""
     with open(long_path(span[0]), 'rb') as fh:
         fh.seek(span[1])
         data = fh.read(span[2])
-        grew = span[1] == 0 and fh.read(1)
+        grew = len(span) > 3 and fh.read(1)
     if len(data) != span[2] or grew:
         raise OSError(f'{span[0]} changed size while packing')
     return data

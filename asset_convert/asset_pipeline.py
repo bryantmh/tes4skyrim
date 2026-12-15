@@ -21,7 +21,6 @@ from pathlib import Path
 
 from core.collision_options import TWO_SIDED_ENV_VAR
 from core.plugin_masters import export_root, masters_from_export_header
-from core.worker_budget import io_map
 from asset_convert.game_paths import (active_borrowed, ascii_dest, namespace_for,
                                        owns_namespace, remove_non_ascii,
                                        set_namespace)
@@ -47,7 +46,7 @@ from asset_convert.nif import fixture_plan
 from asset_convert.nif import furniture_travel
 from asset_convert.hybrid_build import build_borrowed
 from asset_convert.sources.hybrid_assets import MOD_NAME, is_hybrid
-from asset_convert.texture.texture_repair import repair_texture_tree
+from asset_convert.texture.texture_repair import copy_repaired
 
 
 from output_layout import (asset_root as _asset_root,
@@ -425,10 +424,12 @@ def _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir):
     if not source_files.is_dir(tex_src):
         return
     tex_dst = plugin_dir / 'textures' / ns
-    stats['textures_copied'] = _copy_tree(tex_src, tex_dst)
-    print(f"  Textures: {stats['textures_copied']} files -> {tex_dst}")
-
-    repair_texture_tree(tex_dst, stats, owns_namespace(rec_dir))
+    jobs = _tree_jobs(tex_src, tex_dst)
+    stats['textures_copied'] = len(jobs)
+    print(f"  Textures: {len(jobs)} files -> {tex_dst}")
+    copy_repaired(jobs, tex_dst, stats)
+    if owns_namespace(rec_dir):
+        landscape_normals.write_default_normal(tex_dst.parent)
 
 
 def _master_tree_dirs(extract_dir, rec_dirs: list, own_trees: Path) -> list:
@@ -481,18 +482,14 @@ def convert_sounds(source_file, extract_dir='export', output_dir='output',
                        output_dir=output_dir, ffmpeg_path=ffmpeg_path)
 
 
-def _copy_tree(src, dst):
-    """Copy every source file under `src` (real or in the plugin's view) into `dst`, returning the count.
-
-    Copies run on threads; sources sharing one destination copy only the last, as a serial copy left it.
-    """
-    files = source_files.files_under(src)
+def _tree_jobs(src, dst) -> list:
+    """(source, dest) for every source file under `src` (real or in the plugin's view) copied into `dst`;
+    of sources sharing one destination only the last, as a serial copy left it."""
     jobs = {}
-    for rel, source in files.items():
+    for rel, source in source_files.files_under(src).items():
         dest = ascii_dest(dst, Path(*rel.split('\\')))
         jobs[os.path.normcase(str(dest))] = (source, dest)
-    io_map(lambda job: source_files.copy_source(*job), list(jobs.values()))
-    return len(files)
+    return list(jobs.values())
 
 
 if __name__ == '__main__':

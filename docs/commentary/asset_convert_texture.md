@@ -509,10 +509,11 @@ exactly halved (170 KB → 85 KB).
 
 #### The gate: a shape that BLENDS with the alpha vetoes the strip
 
-`strip_diffuse_alpha` runs after the texture copy (same reason as the
-landscape-normal fix) and keys on the presence of `<name>_p.dds` beside
-`<name>.dds` — the mesh stage already decided that texture carried height, so
-no plumbing is needed and a non-parallax build is a no-op by construction.
+The strip (`_strip_alpha` in `texture_repair.py`) runs as each texture is
+written, after its other repairs, and keys on the presence of `<name>_p.dds`
+beside `<name>.dds`, in the same write or already in the output. The mesh stage
+already decided that texture carried height, so no plumbing is needed and a
+non-parallax build is a no-op by construction.
 
 But a texture-level classification is not the whole answer. If some *other*
 shape reads that diffuse's alpha as opacity, that is evidence the channel is
@@ -653,8 +654,8 @@ Each 16-byte block is hand-packed: an 8-byte constant-alpha block followed by a
 4-byte color block whose c0 == c1 (RGB565 for (128,128,255) is R=16, G=32,
 B=31) and whose 32-bit index word is 0, so every texel resolves to c0.
 
-It must run AFTER `normalize_specular_alpha`, which would otherwise count this
-constant-alpha stand-in as one more file it fixed.
+It is written after the texture repairs, which would otherwise count this
+constant-alpha stand-in as one more file they fixed.
 
 ## Dependents borrow a master's textures
 <a id="dependents-borrow-a-masters-textures"></a>
@@ -1136,7 +1137,7 @@ patched after the fact rather than duplicating the 128-byte layout.
 <a id="texture-repairs-write-in-place"></a>
 ## Texture repairs write in place, never by rename
 
-**Code:** `repair_file` in `asset_convert/texture/uncompressed_textures.py`, `strip_diffuse_alpha` in `asset_convert/texture/parallax.py`
+**Code:** `copy_repaired` in `asset_convert/texture/texture_repair.py`, `write_output` in `asset_convert/sources/output_files.py`
 
 User report (2026-09-24): `lights\uppersilverplatecandles01.nif` and many other
 candles glowed red again. The L8 glow-map fix
@@ -1144,8 +1145,8 @@ candles glowed red again. The L8 glow-map fix
 was still in place, and `output/` held a correct grey BGRA `candle_g.dds`.
 The game did not read that file.
 
-The deployed game copy is a **hard link** into `output/`. A rebuild runs
-`_copy_tree` (`shutil.copy2`), which writes the L8 original INTO the existing
+The deployed game copy is a **hard link** into `output/`. A rebuild ran
+`_copy_tree` (`shutil.copy2`), which wrote the L8 original INTO the existing
 file, so every link receives it. The repair then wrote a temp file and
 `os.replace`d it over the path. The rename gives `output/` a new file and cuts
 the link, so the deployed copy keeps the L8 bytes the copy just gave it.
@@ -1154,16 +1155,17 @@ Measured over `output/Oblivion.esm/textures`: 20,436 files had link count 2 and
 count. `landscape_normals` already wrote with `open(path, 'wb')` and its
 normals stayed linked.
 
-Rule: a pass that repairs a file already in `output/` overwrites that file's
-bytes (`open(path, 'wb')`). It never renames a new file over it. Both passes
-read the whole file into memory first, so the in-place write is safe. A
+Rule: a texture already in `output/` is overwritten in place
+(`open(path, 'wb')`), never replaced by renaming a new file over it. Each
+texture is read once, repaired in memory and written once, so the in-place
+write is safe. A
 deployment cut off by the old behavior has to be re-linked once. Guarded by
 `test_hard_linked_copy_receives_the_fix`.
 
 <a id="uncompressed-dds-formats"></a>
 ## Uncompressed formats Skyrim cannot read become BGRA
 
-**Code:** `asset_convert/texture/uncompressed_textures.py` (`run`, called by `repair_texture_tree`)
+**Code:** `repair_bytes` in `asset_convert/texture/uncompressed_textures.py`, called by `texture_repair.repair_dds`
 
 User report (2026-12-13): Engine Fixes logged "a total of 27 textures failed to
 load" on exit. Its log named Chorrol roofs, wood posts, hinges and barrels.

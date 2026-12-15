@@ -29,6 +29,7 @@ from asset_convert.audio.audio_converter import (
 from asset_convert.audio.lip_convert import skyrim_lip
 from asset_convert.audio.lipgen import FONIX_MUTEX_NAME, LipWorker, build_lipgen_pool
 from asset_convert.audio.voice_races import load_race_voices
+from asset_convert.sources import output_files
 from asset_convert.game_paths import namespace_for
 from output_layout import LIPTEXT_SUFFIX, ledger_file, plugin_ledger_file, record_dir
 from script_convert import say_durations
@@ -760,3 +761,23 @@ def test_voice_lines_are_made_again_when_the_voice_version_changes(tmp_path):
     again = organize_voice_files(**run)
     assert (again['organized'], again['skipped']) == (1, 0)
     assert version.read_text(encoding='utf-8') == str(VOICE_OUTPUT_VERSION)
+
+
+@needs_ffmpeg
+@needs_xwmaencode
+def test_voice_lines_written_straight_for_the_pack(tmp_path, monkeypatch):
+    """With the output folder packing straight, a line goes to the pending store, not loose, and reads back."""
+    plugin = 'Test.esm'
+    voice_src = tmp_path / 'extract' / 'sound' / 'voice' / plugin / 'Nord' / 'M'
+    _make_wav(voice_src / 'hello_0000a1b2_1.wav', duration_s=0.3)
+    monkeypatch.setenv(output_files.PENDING_ENV, str(tmp_path / 'output'))
+    try:
+        result = organize_voice_files(source_dir=str(tmp_path / 'extract'), dest_dir=str(tmp_path / 'output'),
+                                      plugin_name=plugin, convert_audio=True, ffmpeg_path=FFMPEG)
+        line = tmp_path / 'output' / 'sound' / 'Voice' / plugin / 'TES4MaleNord' / 'hello_0000a1b2_1.xwm'
+        assert result['organized'] == 1 and not line.is_file()
+        data = output_files.read_bytes(line)
+        assert data[:4] == b'RIFF' and data[8:12] == b'XWMA'
+    finally:
+        output_files.close_pending()
+        output_files.forget()

@@ -7,7 +7,7 @@ import pytest
 
 from asset_convert.game_paths import set_namespace
 from asset_convert.nif import grass_profile
-from asset_convert.texture import landscape_normals
+from asset_convert.texture import landscape_normals, texture_repair
 from asset_convert.nif.flipbook import decode_dxt
 from asset_convert.nif.nif_converter import NifFormat, convert_nif
 
@@ -305,6 +305,26 @@ def _three_color_block(c0, c1, indices):
     return struct.pack('<HHI', c0, c1, indices)
 
 
+def _repair(root):
+    """The stats of repairing the texture tree `root` in place."""
+    stats = {}
+    texture_repair.repair_texture_tree(root, stats)
+    return stats
+
+
+def _land_fixed(root):
+    """How many landscape normals one in-place repair of `root` gave the mask."""
+    return _repair(root)['landscape_normals_fixed']
+
+
+def _set_alpha(path, alpha):
+    """Rewrite the normal map at `path` with the constant `alpha`; whether it could."""
+    data = landscape_normals.constant_alpha_bytes(path.read_bytes(), alpha)
+    if data is not None:
+        path.write_bytes(data)
+    return data is not None
+
+
 class TestLandscapeNormals:
     def test_dxt1_to_dxt5_preserves_rgb(self, tmp_path):
         # 8x8 top mip (4 blocks, one in 3-color mode using only indices
@@ -317,11 +337,12 @@ class TestLandscapeNormals:
             _opaque_block(red, blue, 0xAAAAAAAA),
         ]
         mip1 = [_opaque_block(red, blue, 0x00000000)]
-        path = tmp_path / 'test_n.dds'
+        path = tmp_path / 'landscape' / 'test_n.dds'
+        path.parent.mkdir()
         path.write_bytes(_make_dxt1_dds(8, 8, 2, [top, mip1]))
 
         before = decode_dxt(path.read_bytes()[128:128 + 32], 8, 8, 'DXT1')
-        assert landscape_normals.run(tmp_path) == (1, 1)
+        assert _land_fixed(tmp_path) == 1
 
         data = path.read_bytes()
         assert data[84:88] == b'DXT5'
@@ -341,19 +362,21 @@ class TestLandscapeNormals:
         it is not a specular mask.
         """
         blk = bytes([200, 200]) + b'\x00' * 6 + _opaque_block(0xF800, 0x001F, 0)
-        path = tmp_path / 'bright_n.dds'
+        path = tmp_path / 'landscape' / 'bright_n.dds'
+        path.parent.mkdir()
         path.write_bytes(_make_dds(b'DXT5', 4, 4, 1, [[blk]]))
-        assert landscape_normals.run(tmp_path) == (1, 1)
+        assert _land_fixed(tmp_path) == 1
         data = path.read_bytes()
         assert data[128] == landscape_normals.SPECULAR_ALPHA
         assert data[128 + 8:128 + 16] == blk[8:]
 
     def test_idempotent(self, tmp_path):
         top = [_opaque_block(0xF800, 0x001F, 0)]
-        path = tmp_path / 'idem_n.dds'
+        path = tmp_path / 'landscape' / 'idem_n.dds'
+        path.parent.mkdir()
         path.write_bytes(_make_dxt1_dds(4, 4, 1, [top]))
-        assert landscape_normals.run(tmp_path) == (1, 1)
-        assert landscape_normals.run(tmp_path) == (1, 0)
+        assert _land_fixed(tmp_path) == 1
+        assert _land_fixed(tmp_path) == 0
 
     def test_ensure_ltex_normals_writes_only_missing(self, tmp_path):
         """A land texture whose normal any plugin ships is left alone; one
@@ -512,7 +535,7 @@ def _make_dds(fourcc, width, height, mip_count, blocks_per_mip):
 
 
 class TestConstantSpecularAlpha:
-    """`set_constant_alpha` gives a maskless normal map a usable one.
+    """`constant_alpha_bytes` gives a maskless normal map a usable one.
 
     The property that matters is NOT the alpha -- it is that the RGB normal
     survives untouched.  A wrong specular value is a cosmetic error; a damaged
@@ -541,7 +564,7 @@ class TestConstantSpecularAlpha:
         path.write_bytes(_make_dds(b'DXT3', 4, 4, 1, [[self._dxt3(0xFF)]]))
         color_before = path.read_bytes()[128 + 8:128 + 16]
 
-        assert landscape_normals.set_constant_alpha(path, 64) is True
+        assert _set_alpha(path, 64) is True
         data = path.read_bytes()
         assert data[84:88] == b'DXT5'
         assert data[128] == 64 and data[129] == 64
@@ -555,7 +578,7 @@ class TestConstantSpecularAlpha:
         path.write_bytes(_make_dds(b'DXT5', 4, 4, 1, [[self._dxt5(25, 25)]]))
         color_before = path.read_bytes()[128 + 8:128 + 16]
 
-        assert landscape_normals.set_constant_alpha(path, 64) is True
+        assert _set_alpha(path, 64) is True
         data = path.read_bytes()
         assert data[128] == 64 and data[129] == 64
         assert data[128 + 8:128 + 16] == color_before
@@ -570,7 +593,7 @@ class TestConstantSpecularAlpha:
         path.write_bytes(_make_dds(b'DXT5', 8, 8, 2,
                                    [[self._dxt5(200, 200)] * 4,
                                     [self._dxt5(200, 200)]]))
-        assert landscape_normals.set_constant_alpha(path, 64) is True
+        assert _set_alpha(path, 64) is True
         data = path.read_bytes()
         assert len(data) == 128 + 5 * 16
         for blk in range(5):
@@ -580,9 +603,9 @@ class TestConstantSpecularAlpha:
     def test_idempotent(self, tmp_path):
         path = tmp_path / 'twice_n.dds'
         path.write_bytes(_make_dds(b'DXT5', 4, 4, 1, [[self._dxt5(25, 25)]]))
-        landscape_normals.set_constant_alpha(path, 64)
+        _set_alpha(path, 64)
         once = path.read_bytes()
-        landscape_normals.set_constant_alpha(path, 64)
+        _set_alpha(path, 64)
         assert path.read_bytes() == once
 
     def test_uncompressed_is_refused(self, tmp_path):
@@ -592,7 +615,7 @@ class TestConstantSpecularAlpha:
         hdr[84:88] = b'\x00' * 4
         path = tmp_path / 'raw_n.dds'
         path.write_bytes(bytes(hdr) + b'\xff' * 64)
-        assert landscape_normals.set_constant_alpha(path, 64) is False
+        assert _set_alpha(path, 64) is False
 
     def test_default_normal_is_flat_and_masked(self, tmp_path):
         """The shared stand-in must classify as a real DXT5 with our alpha."""
@@ -624,8 +647,5 @@ class TestConstantSpecularAlpha:
         path = tmp_path / 'authored_n.dds'
         path.write_bytes(_make_dds(b'DXT5', 4, 4, 1, [[self._dxt5_varied()]]))
         before = path.read_bytes()
-        checked, fixed, kinds = landscape_normals.normalize_specular_alpha(
-            tmp_path)
-        assert checked == 1
-        assert fixed == 0, f'an authored mask was rewritten ({kinds})'
+        assert _repair(tmp_path)['spec_alpha_fixed'] == 0, 'an authored mask was rewritten'
         assert path.read_bytes() == before

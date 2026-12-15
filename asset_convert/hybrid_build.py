@@ -22,6 +22,7 @@ from asset_convert.sources import output_files, source_files
 from asset_convert.nif import nif_batch
 from asset_convert.sources.hybrid_assets import (MOD_NAME, NAMESPACE, SPLIT_OWNER, cache_dir, read_borrowed,
                                                  read_lods, read_splits)
+from asset_convert.texture.landscape_normals import write_default_normal
 from asset_convert.texture.texture_repair import repair_texture_tree
 from core.plugin_masters import export_root
 from output_layout import asset_root
@@ -131,7 +132,8 @@ def _textures(rec_dir, rows: dict, out: Path, stamps: dict, stats: dict) -> int:
             stamps[rel] = _stamp(src, {}, rel)
             copied += 1
     if copied:
-        repair_texture_tree(dst, stats, True)
+        repair_texture_tree(dst, stats)
+        write_default_normal(dst.parent)
     return copied
 
 

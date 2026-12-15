@@ -28,6 +28,15 @@ Minor Issues:
 
 	2 - FaceGen: Oblivion.exe statically links the FaceGen SDK (matrixVT.hpp, BSFaceGenModelMap, EGM/EGT basis load+apply). Use it like the SpeedTree engine harness to turn FGGS/FGGA coefficients into real vertex deltas
 
+From TamrielMerge (github.com/Murray2k6/TamrielMerge; the author gave permission to use any of its code in any way. Its docs/ are the best entry point. Little of it was tested in game, so reprove everything on our instances):
+	1 - Compressed records: zlib-compress NAVM, LAND, CELL and NPC_ (flag 0x40000, uncompressed size first; the only types vanilla compresses) where that makes them smaller, and check each record against the uncompressed one. Our writer stores everything uncompressed. Reference: Skyrim/PluginCompression.cs, its building doc, "Smaller plugins" section
+
+	2 - Oblivion skill mastery perks: 84 hidden perks (OBMastery<Skill><Rank>: power attacks, block, sneak, Security tumblers kept on a broken pick...), given and taken as each skill crosses Apprentice/Journeyman/Expert/Master. Reference: Oblivion/ObMasteryPerks.cs (table in its comments), Papyrus TMObMastery*.psc; check its values against Oblivion.esm settings and Oblivion.exe, as some came from memory of UESP
+
+	3 - Animation retargeting for Oblivion and Fallout NPCs: the source game's body animations retargeted onto Skyrim's skeleton, replacing Skyrim's through Open Animation Replacer (keyword per set). We tried this for Morrowind without good results; Oblivion and Fallout (Biped rigs, per-group KF files) should do better. Their method: copy each bone's anatomical frame, root motion from Bip01 NonAccum, compressed B-spline tracks decoded, bones a file leaves alone taken from the group under it, Skyrim's events retimed to the source's text keys. Reference: Skyrim/Animations/NpcAnimations*.cs and its people-animations doc
+
+	4 - Redguard support (plan: docs/plans/redguard_support.md): a new source game (RGM scenes, WLD land, 3DC models, SOUP scripts to Papyrus, voiced dialogue, story movies). Reference: src/TamrielMerge.Cli/Redguard/ (~9k lines) and Papyrus TMRg*.psc (~4.4k), plus Redguard Preservation's format docs, which they used. Review their approximations (ships, camera, gremlin form) against the original game
+
 Confirm in game (a fix landed after the report; not yet seen):
 	Rings don't attach properly: authored Prn pieces now sit in their bone's own frame (12-04), which covers the 33 rings on Bip01 R Finger1
 	Morrowind water missing in flagged interiors: a Has Water cell with no WHGT now gets water level 0 (09-22)

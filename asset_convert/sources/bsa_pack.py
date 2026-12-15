@@ -27,7 +27,6 @@ from asset_convert.sources import source_registry
 from asset_convert.sources import output_files
 from asset_convert.sources.bsa_write import (
     archive_path, long_path, split, stage, stored_index, write_bsa)
-from asset_convert.texture import texture_prune
 
 # ---------------------------------------------------------------------------
 # Limits and names
@@ -42,8 +41,8 @@ BSA_SIZE_LIMIT = BSA_HARD_LIMIT
 OS_JUNK_NAMES = frozenset(
     ('thumbs.db', 'ehthumbs.db', 'ehthumbs_vista.db', 'desktop.ini', '.ds_store'))
 
-#: Loose-only: SKSE sees no archived file, nor does BinkOpen. See: docs/reference/tes_runtime_fragments.md#never-packed
-LOOSE_ONLY_DIRS: frozenset = frozenset(['skse', 'video'])
+#: Loose-only top folders, shared with the output layer.
+LOOSE_ONLY_DIRS = output_files.LOOSE_ONLY_DIRS
 
 #: Per-folder record of what the archives hold, for incremental repacks.
 MANIFEST_NAME = output_files.MANIFEST_NAME
@@ -71,15 +70,6 @@ def part_name(stem: str, number: int) -> str:
 # Collecting files
 # ---------------------------------------------------------------------------
 
-def storable(path: str) -> bool:
-    """Whether an archive path fits the format: one-byte name lengths and one byte per character."""
-    try:
-        path.encode('latin-1')
-    except UnicodeEncodeError:
-        return False
-    return len(path) < 255
-
-
 def _walk(root: str):
     """Yield every file DirEntry under `root`, depth first."""
     for entry in os.scandir(root):
@@ -100,7 +90,7 @@ def _entries(plugin_dir: Path, subdir_names: 'list[str]'):
 
 def _unshipped(rel: str, entry) -> bool:
     """Whether the archives never take this file: OS junk, or a texture `texture_prune` excludes."""
-    return entry.name.lower() in OS_JUNK_NAMES or _pruned(rel)
+    return entry.name.lower() in OS_JUNK_NAMES or output_files.pruned(rel)
 
 
 def _collect_files(plugin_dir: Path, subdir_names: 'list[str]') -> list:
@@ -112,19 +102,13 @@ def _collect_files(plugin_dir: Path, subdir_names: 'list[str]') -> list:
     for rel, entry in _entries(plugin_dir, subdir_names):
         if _unshipped(rel, entry):
             continue
-        if not storable(rel):
+        if not output_files.storable(rel):
             print(f"  WARN  {rel}: name cannot be stored in a BSA; left out")
             continue
         st = entry.stat()
         out.append((rel, entry.path, st.st_size, st.st_mtime_ns))
     out.sort(key=lambda t: t[0])
     return out
-
-
-def _pruned(rel: str) -> bool:
-    """Whether `texture_prune` keeps this archive path out of the archives."""
-    top, _, rest = rel.partition('\\')
-    return top == 'textures' and texture_prune.is_excluded(rest.replace('\\', '/'))
 
 
 def packed_dirs(plugin_dir: Path) -> list:
@@ -200,6 +184,7 @@ def pack_bsas(source_file: str, output_dir: str = 'output', size_limit: int = BS
     stem = archive_stem(source_name, root)
     if not ships_plugin(plugin_dir, stem):
         print(f"  SKIP  {plugin_dir.name}: no {stem}.esm/.esp/.esl in the folder, so its assets stay loose")
+        output_files.unpack_pending(plugin_dir)
         results['skipped'].append(plugin_dir.name)
         _sweep_stale(plugin_dir, stem, [], results)
         return results
@@ -210,7 +195,10 @@ def pack_bsas(source_file: str, output_dir: str = 'output', size_limit: int = BS
     except (OSError, ValueError) as exc:
         results['errors'].append(f"{stem}: {exc}")
         print(f"  ERROR {stem}: {exc}")
-    _sweep_stale(plugin_dir, stem, others, results)
+    if results['errors']:
+        _drop_temps(plugin_dir)
+    else:
+        _sweep_stale(plugin_dir, stem, others, results)
     print(f"  Packed in {time.perf_counter() - started:.1f} s")
     return results
 
@@ -258,8 +246,9 @@ def _pack(plugin_dir: Path, stem: str, limit: int, results: dict, other_stems=()
     trusted = {str(p) for p in _trusted(plugin_dir, manifest)}
     reusable = {path: span for path, (span, compressed) in stored.items()
                 if compressed and span[0] in trusted and manifest['files'].get(path) == sigs.get(path)}
+    taken, removed = _take_pending(plugin_dir, files, sigs, reusable)
     carried = {path: entry for path, entry in _carried(plugin_dir, stored, sigs, manifest).items()
-               if _namespace_of(path) not in foreign}
+               if _namespace_of(path) not in foreign and path not in removed}
     for path, (span, compressed) in carried.items():
         sigs[path] = manifest['files'].get(path) or [span[2], 0]
         if compressed:
@@ -277,10 +266,36 @@ def _pack(plugin_dir: Path, stem: str, limit: int, results: dict, other_stems=()
     finally:
         shutil.rmtree(long_path(work), ignore_errors=True)
     _write_manifest(plugin_dir, {'scheme': SCHEME, 'archives': records, 'files': sigs,
-                                 'gone': sorted(carried)})
+                                 'gone': sorted(set(carried) | taken)})
     ledger_file(plugin_dir, output_files.DISCARDED_NAME).unlink(missing_ok=True)
+    output_files.drop_pending(plugin_dir)
     print(f"  {len(reusable)} compressed file(s) reused from the previous archives"
           + (f"; {len(carried)} kept from them with no loose copy" if carried else ""))
+
+
+def _take_pending(plugin_dir: Path, files: list, sigs: dict, reusable: dict) -> tuple:
+    """Add the folder's pending writes that no loose file shadows to `files`, `sigs` and `reusable` (a
+    compressed one is not compressed again); (paths taken, paths a pending write removed).
+
+    See: docs/commentary/asset_convert_bsa.md#straight-to-archive
+    """
+    taken, removed = set(), set()
+    for rel, write in output_files.pending(plugin_dir).items():
+        if rel in sigs:
+            continue
+        if write.member is None:
+            removed.add(rel)
+            continue
+        if not output_files.archived(rel):
+            continue
+        m = write.member
+        span = (m.bsa, m.offset, m.size)
+        sigs[rel] = [write.size, write.time]
+        if m.compressed:
+            reusable[rel] = span
+        files.append((rel, None if m.compressed else span, m.size, 0))
+        taken.add(rel)
+    return taken, removed
 
 
 def _write_manifest(plugin_dir: Path, manifest: dict) -> None:
@@ -303,7 +318,7 @@ def _carried(plugin_dir: Path, stored: dict, loose: dict, manifest: dict) -> dic
     gone = set(manifest.get('gone', ()))
     dropped = output_files.discarded(plugin_dir)
     return {path: entry for path, entry in stored.items()
-            if path not in loose and path not in dropped and not _pruned(path)
+            if path not in loose and path not in dropped and not output_files.pruned(path)
             and path.split('\\', 1)[0] not in LOOSE_ONLY_DIRS
             and (path in gone or path not in manifest['files'])}
 
@@ -414,6 +429,12 @@ def _stale_candidates(plugin_dir: Path, stem: str, other_stems: list) -> list:
         found |= set(plugin_dir.glob(f'{esc}_loader*')) | set(plugin_dir.glob(f'{esc} - Part *.bsa'))
         found |= {plugin_dir / _archive_name(name, suffix) for suffix in ('', *LEGACY_SUFFIXES)}
     return sorted(p for p in found if p.exists())
+
+
+def _drop_temps(plugin_dir: Path) -> None:
+    """Delete the half-written archives of a failed pack, keeping every archive the last good pack wrote."""
+    for temp in plugin_dir.glob('*.bsa.tmp'):
+        temp.unlink()
 
 
 def _sweep_stale(plugin_dir: Path, stem: str, other_stems: list, results: dict) -> None:

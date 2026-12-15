@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from asset_convert.texture import parallax
+from asset_convert.texture import parallax, texture_repair
 from asset_convert.texture.parallax import (classify_alpha,
                                     decode_alpha_plane,
                                     encode_bc4_dds, height_path)
@@ -961,10 +961,10 @@ class TestDiffuseAlphaStrip:
         (tmp_path / 'carried_p.dds').write_bytes(b'placeholder')
         (tmp_path / 'plain.dds').write_bytes(dxt5)
 
-        converted, skipped, kept, saved = parallax.strip_diffuse_alpha(
-            str(tmp_path))
+        stats = {}
+        texture_repair.repair_texture_tree(tmp_path, stats)
 
-        assert converted == 1 and saved > 0
+        assert stats['parallax_diffuse_bc1'] == 1
         assert (tmp_path / 'carried.dds').read_bytes()[84:88] == b'DXT1'
         assert (tmp_path / 'plain.dds').read_bytes() == dxt5, \
             'stripped a diffuse that never carried height'
@@ -974,11 +974,11 @@ class TestDiffuseAlphaStrip:
         (tmp_path / 'x.dds').write_bytes(
             _dxt5_with_color_blocks(4, 4, [self.FOUR_COLOR]))
         (tmp_path / 'x_p.dds').write_bytes(b'p')
-        parallax.strip_diffuse_alpha(str(tmp_path))
+        texture_repair.repair_texture_tree(tmp_path, {})
         once = (tmp_path / 'x.dds').read_bytes()
-        converted, skipped, _, _ = parallax.strip_diffuse_alpha(
-            str(tmp_path))
-        assert converted == 0 and skipped == 1
+        stats = {}
+        texture_repair.repair_texture_tree(tmp_path, stats)
+        assert stats['parallax_diffuse_bc1'] == 0
         assert (tmp_path / 'x.dds').read_bytes() == once
 
 

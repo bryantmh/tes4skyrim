@@ -251,16 +251,14 @@ def _decode_batch(ffmpeg: str, items) -> bool:
 
 
 def _write_voice(dst_path: Path, xwm_path: Path, lip_bytes: 'bytes | None') -> Path:
-    """Write the encoded line to `dst_path` (a .fuz when it has lip bytes, else beside it as .xwm); the file
-    written."""
-    if dst_path.suffix.lower() != '.fuz':
-        shutil.copyfile(xwm_path, dst_path)
-        return dst_path
-    if not lip_bytes:
+    """Write the encoded line to `dst_path` (a .fuz when it has lip bytes, else beside it as .xwm) through
+    `output_files.write_output`; the file written."""
+    if dst_path.suffix.lower() == '.fuz' and not lip_bytes:
         dst_path = dst_path.with_suffix('.xwm')
-        shutil.copyfile(xwm_path, dst_path)
+    if dst_path.suffix.lower() != '.fuz':
+        output_files.write_output(dst_path, xwm_path.read_bytes())
         return dst_path
-    dst_path.write_bytes(pack_fuz(lip_bytes, xwm_path.read_bytes()))
+    output_files.write_output(dst_path, pack_fuz(lip_bytes, xwm_path.read_bytes()))
     stale = dst_path.with_suffix('.xwm')
     if stale.exists():
         stale.unlink()
@@ -284,8 +282,7 @@ def finish_voice(wav_path: Path, lip_wav: 'Path | None', dst_path, encoder: Xwma
     xwm_path = wav_path.with_suffix('.xwm')
     if not encoder.encode(wav_path, xwm_path):
         return False
-    written = _write_voice(dst_path, xwm_path, lip_bytes)
-    return written.is_file() and written.stat().st_size > 0
+    return output_files.exists(_write_voice(dst_path, xwm_path, lip_bytes))
 
 
 def _lip_wav(tmp_dir: Path, stem: str, dst_path, lip: bool) -> 'Path | None':

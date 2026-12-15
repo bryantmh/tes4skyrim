@@ -59,7 +59,7 @@ from tools.esm.make_master import reflag_if_chosen
 
 from source_paths import (get_paths, is_asset_only,
                           load_config, resolve_plugin_path)
-from asset_convert.sources import hybrid_assets, source_registry, source_view
+from asset_convert.sources import hybrid_assets, output_files, source_registry, source_view
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
@@ -863,8 +863,8 @@ def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
 def phase_pack(file_name: str, config: dict, output_dir: str = None):
     """Pack converted output assets into Skyrim SE BSA archives, then delete their loose copies.
 
-    Blacklisted textures are left out as the archive is written and stay
-    loose. `"deleteLooseAfterPack": false` (or `--keep-loose`) keeps every
+    Blacklisted textures are left out of the archives, and their loose copies
+    are deleted with the rest. `"deleteLooseAfterPack": false` (or `--keep-loose`) keeps every
     loose copy. See: docs/commentary/asset_convert_bsa.md#archive-only-output
     """
     from asset_convert.sources.bsa_pack import pack_bsas
@@ -1120,6 +1120,7 @@ def _run_steps(steps, order, run) -> tuple:
         print(f"  Asset-only (no plugin): {', '.join(sorted(asset_only))}")
         print("    -> skipping Export/Import/Scripts/Creatures for these")
         print()
+    _write_straight(steps, order, asset_only, run)
     runners = _phase_runners(run)
     step_ok, success = {}, True
     for step in steps:
@@ -1139,6 +1140,20 @@ def _run_steps(steps, order, run) -> tuple:
     return step_ok, success
 
 
+def _write_straight(steps, order, asset_only, run) -> None:
+    """Name each plugin's output folder in `output_files.PENDING_ENV` when this run ends by packing and
+    deleting the loose copies, so its stages write archived files straight for the pack.
+
+    See: docs/commentary/asset_convert_bsa.md#straight-to-archive
+    """
+    if 'pack_bsa' not in steps or not run.config.get("deleteLooseAfterPack", True):
+        os.environ.pop(output_files.PENDING_ENV, None)
+        return
+    out_root = Path(run.output_dir) if run.output_dir else DATA_ROOT / "output"
+    roots = [str(plugin_out_root(out_root, fn, run.export_dir)) for fn in order if fn not in asset_only]
+    os.environ[output_files.PENDING_ENV] = os.pathsep.join(roots)
+
+
 #: Steps that read a plugin's source assets, so its view is built before they start workers.
 SOURCE_STEPS = frozenset({'meshes', 'speedtrees', 'creatures', 'import', 'sounds'})
 
@@ -1150,6 +1165,7 @@ def _run_phase(runner, fn, export_dir=None) -> bool:
     step's worker processes take it instead of each building it.
     See: docs/plans/source_view.md#source-files
     """
+    output_files.forget()
     try:
         if export_dir:
             source_view.view_for(export_dir, fn)

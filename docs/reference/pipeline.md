@@ -198,7 +198,7 @@ This used to be its own phase (11a) that unlinked from `output/`, which was
 wrong twice over and is why a broken keep-set went unnoticed for months:
 
 - The **meshes** phase re-copies the *entire* extracted texture tree into
-  `output/` on every run (`asset_pipeline._copy_tree`, no incremental check),
+  `output/` on every run (`asset_pipeline._copy_and_fix_textures`, no incremental check),
   so the deletions were silently undone before anyone looked. A wrong keep-set
   only ever showed up *inside the BSA*, never as a missing file on disk.
 - The user tests with **loose files**, so deleting from `output/` removed the

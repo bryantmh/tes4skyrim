@@ -1016,7 +1016,7 @@ own. All-white is neutral and is what the in-game test shipped.
 **Code:** `SPEC_STRENGTH` in `asset_convert/nif/shaders.py`
 
 EVERY shape gets the same specular strength. Where a source has no usable mask,
-`landscape_normals.normalize_specular_alpha` bakes a constant 64/255 into the
+the texture repair (`_normal_mask` in `texture_repair.py`) bakes a constant 64/255 into the
 texture instead — 64/255 = 0.251, i.e. EXACTLY the per-mesh 0.25 this used to
 write, so the two encodings render identically.
 

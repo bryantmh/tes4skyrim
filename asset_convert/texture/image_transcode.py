@@ -3,13 +3,11 @@
 See: docs/commentary/asset_convert_texture.md#loose-tgabmp-textures
 """
 
-import os
-from pathlib import Path
+import io
 
 import numpy as np
 from PIL import Image
 
-from asset_convert.nif.tex_paths import IMAGE_EXTS
 from asset_convert.texture.dds_codec import (dds_header, encode_bc4_channel,
                                              encode_dxt1_quality)
 
@@ -74,38 +72,11 @@ def encode_dds(img: Image.Image) -> bytes:
     return _rect_header(w, h, len(mips[0]), len(mips), fourcc) + b''.join(mips)
 
 
-def _transcode_one(src: Path, dst: Path) -> bool:
-    """Encode `src` to the DDS `dst`, reporting whether it was written."""
+def transcode_bytes(data: bytes, name: str) -> 'bytes | None':
+    """The DDS of the .tga/.bmp bytes `data`; None, reported under `name`, when it cannot be decoded."""
     try:
-        with Image.open(src) as img:
-            data = encode_dds(img)
+        with Image.open(io.BytesIO(data)) as img:
+            return encode_dds(img)
     except Exception as exc:
-        print(f"    {src.name}: {exc}")
-        return False
-    dst.write_bytes(data)
-    return True
-
-
-def run(tex_root):
-    """Write a .dds beside every loose .tga/.bmp under `tex_root` lacking one.
-
-    Returns (found, written, failed).  Re-running is a no-op: a source whose
-    .dds twin exists is skipped, so this cannot clobber a DDS the plugin
-    shipped itself or an earlier repair pass rewrote.
-    """
-    found = written = failed = 0
-    for root, _dirs, files in os.walk(tex_root):
-        twins = {f.lower() for f in files}
-        for fname in files:
-            stem, dot, ext = fname.rpartition('.')
-            if not dot or ext.lower() not in IMAGE_EXTS:
-                continue
-            found += 1
-            if (stem + '.dds').lower() in twins:
-                continue
-            if _transcode_one(Path(root) / fname,
-                              Path(root) / (stem + '.dds')):
-                written += 1
-            else:
-                failed += 1
-    return found, written, failed
+        print(f"    {name}: {exc}")
+        return None

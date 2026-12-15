@@ -6,19 +6,19 @@ landscape normal maps ship as DXT1 (sampled alpha = 1.0, full specular) and
 the rest carry whatever their author's tool left there.  Morrowind ships no
 normal map at all, and the TXST still names one.
 
-Two passes fix that:
+Two fixes:
 
-  run(landscape_dir)        every ``*_n.dds`` in the landscape tree gets a
-                            constant dark alpha (32/255), whatever its format.
-  ensure_ltex_normals(...)  every land texture an LTEX names gets a flat
-                            normal with that same mask when no plugin ships one.
+  constant_alpha_bytes(...)  every ``*_n.dds`` in the landscape tree gets a
+                             constant dark alpha (32/255), whatever its format
+                             (applied by texture_repair as the file is written).
+  ensure_ltex_normals(...)   every land texture an LTEX names gets a flat
+                             normal with that same mask when no plugin ships one.
 
 DXT1 and DXT5 share the 8-byte color block format, so color data is reused
 verbatim; only DXT1 3-color blocks (c0 <= c1) get their endpoints swapped and
 indices remapped.  No recompression loss.
 
 CLI:
-    python -m asset_convert.texture.landscape_normals <landscape_dir>
     python -m asset_convert.texture.landscape_normals <export_dir> <textures_root> <output_dir>
 """
 from asset_convert.game_paths import (current_namespace, find_nocase,
@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from asset_convert.sources import output_files
-from core.worker_budget import io_map
+from asset_convert.texture import parallax, spec_mask
 
 from tes5_import.record_types.common import landscape_texture_path
 
@@ -104,28 +104,14 @@ def _dxt5_set_alpha_blocks(block_data, alpha):
     return out.tobytes()
 
 
-def set_constant_alpha(path, alpha):
-    """Give one normal map a constant specular mask, whatever its format.
-
-    Three different ways a normal map ends up with no usable mask, all of
-    which Skyrim reads as a specular instruction:
-
-      DXT1  no alpha channel at all -- sampled as 1.0, FULL specular.
-      DXT3  an explicit 4-bit alpha that is written whether the author cared
-            or not.  Nehrim's 33 poster/sign normals are exactly this: a
-            constant 255, i.e. mirror-glossy signage, with no intent behind it.
-      DXT5  a constant or near-constant alpha, same story.
-
-    All three are rewritten as DXT5 carrying `alpha`.  Returns True if the
-    file was rewritten.
-    """
-    with open(path, 'rb') as f:
-        data = f.read()
+def constant_alpha_bytes(data: bytes, alpha) -> 'bytes | None':
+    """`data` (a DXT1/3/5 normal map) rewritten as DXT5 carrying the constant `alpha`; None when it is no such
+    DDS or is truncated."""
     if data[:4] != b'DDS ':
-        return False
+        return None
     fourcc = data[84:88]
     if fourcc not in (b'DXT1', b'DXT3', b'DXT5'):
-        return False
+        return None
     height, width = struct.unpack_from('<II', data, 12)
     mip_count = max(1, struct.unpack_from('<I', data, 28)[0])
 
@@ -141,7 +127,7 @@ def set_constant_alpha(path, alpha):
         n = nb * (8 if fourcc == b'DXT1' else 16)
         chunk = data[off:off + n]
         if len(chunk) < n:
-            return False            # truncated file -- leave it alone
+            return None
         if fourcc == b'DXT1':
             out.append(_dxt1_to_dxt5_blocks(chunk, alpha))
         elif fourcc == b'DXT3':
@@ -149,37 +135,13 @@ def set_constant_alpha(path, alpha):
         else:
             out.append(_dxt5_set_alpha_blocks(chunk, alpha))
         off += n
-
-    with open(path, 'wb') as f:
-        f.write(b''.join(out))
-    return True
+    return b''.join(out)
 
 
-def _has_constant_alpha(path, alpha) -> bool:
-    """Whether a normal map already carries `alpha` as a flat mask."""
-    from asset_convert.texture import parallax
-    blob = _read_top_mip(path)
-    info = None if blob is None else parallax.classify_alpha(blob)
+def is_constant_alpha(info, alpha) -> bool:
+    """Whether the classified alpha `info` is already the flat mask `alpha`."""
     return (info is not None and getattr(info, 'levels', 0) == 1
             and abs(getattr(info, 'mean', -1) - alpha) < 0.5)
-
-
-def run(landscape_dir, alpha=SPECULAR_ALPHA):
-    """Give every ``*_n.dds`` under landscape_dir the constant landscape mask.
-
-    Every format is rewritten, a real-looking mask included: TES4's terrain
-    shader never read the alpha, so whatever sits there (a generated height
-    field, in Morroblivion's case) carries no specular intent.
-    Returns (checked, fixed) counts.
-    See: docs/commentary/asset_convert_texture.md#landscape-normal-maps-dxt1-shiny
-    """
-    landscape_dir = Path(landscape_dir)
-    if not landscape_dir.exists():
-        return 0, 0
-    paths = sorted(landscape_dir.rglob('*_n.dds'))
-    fixed = sum(bool(done) for done in io_map(
-        lambda path: not _has_constant_alpha(path, alpha) and set_constant_alpha(path, alpha), paths))
-    return len(paths), fixed
 
 
 def _ltex_texture_rels(rec_dir):
@@ -293,7 +255,7 @@ def write_default_normal(textures_root, alpha=None, size=32):
     """Write the shared flat normal (128,128,255) with a constant mask.
 
     `textures_root` is the TEXTURES root; the namespace segment is appended
-    here.  Call AFTER normalize_specular_alpha.
+    here.  Written after the texture repairs.
     See: docs/commentary/asset_convert_texture.md#default-normal-is-dxt5
     """
     if alpha is None:
@@ -305,99 +267,37 @@ def write_default_normal(textures_root, alpha=None, size=32):
     return dest
 
 
-def _read_top_mip(path):
-    """DDS header plus the FIRST mip only -- all a classifier looks at.
-
-    Reading whole files here meant several GB of I/O across a texture tree
-    (5171 normal maps, many of them 2.8 MB) to inspect data that lives
-    entirely in the top mip.
-    """
-    with open(path, 'rb') as f:
-        hdr = f.read(128)
-        if len(hdr) < 128 or hdr[:4] != b'DDS ':
-            return None
-        fourcc = hdr[84:88]
-        if fourcc not in (b'DXT1', b'DXT3', b'DXT5'):
-            return hdr + f.read()      # uncompressed: let the classifier say
-        height, width = struct.unpack_from('<II', hdr, 12)
-        blocks = max(1, (width + 3) // 4) * max(1, (height + 3) // 4)
-        return hdr + f.read(blocks * (8 if fourcc == b'DXT1' else 16))
+def top_mip_bytes(data: bytes) -> 'bytes | None':
+    """`data`'s DDS header plus its first mip, all a classifier looks at (all of it when uncompressed);
+    None when it is no DDS."""
+    if len(data) < 128 or data[:4] != b'DDS ':
+        return None
+    fourcc = data[84:88]
+    if fourcc not in (b'DXT1', b'DXT3', b'DXT5'):
+        return data
+    height, width = struct.unpack_from('<II', data, 12)
+    return data[:128 + max(1, (width + 3) // 4) * max(1, (height + 3) // 4) * (8 if fourcc == b'DXT1' else 16)]
 
 
-def normalize_specular_alpha(tex_dir, alpha=DEFAULT_MASK_ALPHA, skip=()):
-    """Give every maskless normal map under `tex_dir` a constant mask.
-
-    `spec_mask` decides what counts: a real mask is left ALONE -- authored
-    per-texel data is exactly what we want to keep.  Only 'no_alpha', 'flat'
-    and 'binary' are rewritten, and 'binary' includes the constant-255 case
-    that Skyrim reads as full specular.
-
-    `skip` is a sequence of lowercase path fragments to leave untouched (the
-    landscape tree has its own, dimmer, value).
-
-    Returns (checked, fixed, per-verdict Counter).
-    """
-    from collections import Counter
-    from asset_convert.texture import parallax
-    from asset_convert.texture import spec_mask
-
-    tex_dir = Path(tex_dir)
-    counts = Counter()
-    checked = fixed = 0
-    if not tex_dir.exists():
-        return checked, fixed, counts
-    paths = [p for p in sorted(tex_dir.rglob('*_n.dds'))
-             if not any(s in str(p).lower() for s in skip)]
-
-    def _classify(path):
-        """Read + classify one normal map.  Returns (path, verdict) or None.
-
-        Pure I/O and decode with no shared state, which is what makes this
-        safe to fan out.  The WRITE decision is returned rather than made
-        here, so the mutation stays in the caller and the counters stay
-        deterministic regardless of completion order.
-        """
-        try:
-            blob = _read_top_mip(path)
-        except OSError:
-            return None
-        if blob is None:
-            return None
-        info = parallax.classify_alpha(blob)
-        verdict = spec_mask.verdict(info)
-        if verdict == 'mask':
-            return (path, 'mask')
-        # Our own constant is itself 'binary' (one level), so a second run
-        # would rewrite every file it already fixed and report the same count
-        # forever -- which would make the log number useless as a health
-        # signal.  Recognise the finished state instead.
-        if (info is not None and getattr(info, 'levels', 0) == 1
-                and abs(getattr(info, 'mean', -1) - alpha) < 0.5):
-            return (path, 'already')
-        return (path, verdict)
-
-    results = [r for r in io_map(_classify, paths) if r is not None]
-    counts.update(verdict for _path, verdict in results)
-    to_fix = [path for path, verdict in results if verdict not in ('mask', 'already')]
-    fixed = sum(bool(done) for done in io_map(lambda path: set_constant_alpha(path, alpha), to_fix))
-    return len(paths), fixed, counts
+def spec_verdict(blob: bytes, alpha) -> str:
+    """`spec_mask`'s verdict on a normal map's header + top mip `blob`; 'already' when it carries the flat
+    `alpha` already, so a rerun rewrites nothing."""
+    info = parallax.classify_alpha(blob)
+    verdict = spec_mask.verdict(info)
+    if verdict != 'mask' and is_constant_alpha(info, alpha):
+        return 'already'
+    return verdict
 
 
 def main(argv):
-    """`<landscape_dir>` runs the tree sweep; `<export_dir> <textures_root>
-    <output_dir>` writes the missing LTEX normals."""
-    if len(argv) == 1:
-        checked, fixed = run(argv[0])
-        print(f"Landscape normals: {checked} checked, {fixed} given the mask")
-        return 0
-    if len(argv) == 3:
-        set_namespace(namespace_for(argv[0]))
-        checked, written = ensure_ltex_normals(*argv)
-        print(f"LTEX normals: {checked} land textures, {written} flat "
-              f"normals written")
-        return 0
-    print(__doc__)
-    return 1
+    """`<export_dir> <textures_root> <output_dir>` writes the missing LTEX normals."""
+    if len(argv) != 3:
+        print(__doc__)
+        return 1
+    set_namespace(namespace_for(argv[0]))
+    checked, written = ensure_ltex_normals(*argv)
+    print(f"LTEX normals: {checked} land textures, {written} flat normals written")
+    return 0
 
 
 if __name__ == '__main__':
