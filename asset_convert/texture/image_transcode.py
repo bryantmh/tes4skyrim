@@ -52,9 +52,14 @@ def encode_dds(img: Image.Image) -> bytes:
     """DXT1/DXT5 DDS bytes with a full mip chain, from any PIL image.
 
     DXT5 is chosen only when the alpha channel carries real transparency; an
-    opaque or alpha-less source halves in size as DXT1.
+    opaque or alpha-less source halves in size as DXT1. A side that is not a
+    multiple of 4 is resampled up to one, as Skyrim's D3D11 rejects such a
+    block-compressed texture. See: docs/commentary/asset_convert_texture.md#loose-tgabmp-textures
     """
     rgba = img.convert('RGBA')
+    size = tuple((side + 3) & ~3 for side in rgba.size)
+    if size != rgba.size:
+        rgba = rgba.resize(size, Image.LANCZOS)
     with_alpha = bool(
         (np.asarray(rgba, dtype=np.uint8)[:, :, 3] < OPAQUE_ALPHA).any())
 

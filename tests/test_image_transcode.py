@@ -1,0 +1,20 @@
+"""encode_dds writes block-compressed textures Skyrim's D3D11 accepts."""
+import struct
+
+import numpy as np
+from PIL import Image
+
+from asset_convert.texture.image_transcode import encode_dds
+
+
+def _dims(data: bytes) -> tuple:
+    """(width, height) from a DDS header."""
+    height, width = struct.unpack_from('<2I', data, 12)
+    return width, height
+
+
+def test_sides_round_up_to_whole_blocks():
+    """A side that is not a multiple of 4 is resampled up to one; aligned sizes are kept."""
+    for size, want in (((219, 96), (220, 96)), ((44, 63), (44, 64)), ((1, 1), (4, 4)), ((64, 32), (64, 32))):
+        img = Image.fromarray(np.full((size[1], size[0], 4), 200, np.uint8), 'RGBA')
+        assert _dims(encode_dds(img)) == want

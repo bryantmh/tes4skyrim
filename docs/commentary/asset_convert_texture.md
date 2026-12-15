@@ -1134,6 +1134,18 @@ codec. The only gap was the header: `dds_header` writes one side into both
 dimensions, and 44 of these textures are non-square, so the width word is
 patched after the fact rather than duplicating the 128-byte layout.
 
+### Sides are resampled up to a multiple of 4
+
+Skyrim's D3D11 renderer refuses a DXT1/DXT5 texture whose top level is not a
+whole number of 4x4 blocks on each side (`E_INVALIDARG`; Engine Fixes logs
+"texture load failed unexpectedly" with an empty path, and the surface renders
+black). Oblivion's D3D9 took such files. Redguard's bank images have arbitrary
+sizes (`catacomb\5_0` is 219x96): the 2026-12-14 Redguard build shipped 428 of
+them, 32 failing on entering `RGCATACOMB`. So `encode_dds` resamples the image
+up to the next multiple of 4 before encoding; meshes address it with
+normalized UVs, so the mapping is unchanged. Lower mips may be any size, which
+D3D11 accepts, and are still padded to whole blocks.
+
 <a id="texture-repairs-write-in-place"></a>
 ## Texture repairs write in place, never by rename
 
