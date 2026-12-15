@@ -285,9 +285,9 @@ def slot_shapes(basename: str) -> tuple:
     return _slotted(basename)[1]
 
 
-def _set_vectors(items, values, fields) -> None:
-    """Write (n, len(fields)) values into a pyffi vector array, resizing it unless it is nested."""
-    if hasattr(items, 'update_size'):
+def _set_vectors(items, values, fields, resize: bool = True) -> None:
+    """Write (n, len(fields)) values into a NIF vector array; `resize` False for a nested row."""
+    if resize:
         items.update_size()
     for item, row in zip(items, values.tolist()):
         for f, x in zip(fields, row):
@@ -300,7 +300,7 @@ def _write_arrays(d, arrays: dict, used) -> None:
     _set_vectors(d.vertices, arrays['verts'][used], 'xyz')
     if 'uvs' in arrays:
         d.uv_sets.update_size()
-        _set_vectors(d.uv_sets[0], arrays['uvs'][used], 'uv')
+        _set_vectors(d.uv_sets[0], arrays['uvs'][used], 'uv', resize=False)
     for attr in UNIT_ATTRS:
         if attr in arrays:
             _set_vectors(getattr(d, attr), arrays[attr][used], 'xyz')
@@ -395,14 +395,15 @@ def split_mesh_path(stem: str, weight: int, suffix: str) -> str:
     return SLOT_MESH_DIR + chr(92) + f'{stem}{suffix}_{weight}.nif'
 
 
+def write_split_mesh(meshes_root, stem: str, weight: int, suffix: str):
+    """Write one split skin mesh under `meshes_root`; its meshes-relative path, or None if vanilla lacks it."""
+    rel = split_mesh_path(stem, weight, suffix)
+    target = os.path.join(meshes_root, *rel.split(chr(92)))
+    return rel if _write_file(f'{stem}_{weight}.nif', target, SECTIONS[SPLIT_STEMS[stem]][suffix]) else None
+
+
 def write_split_meshes(meshes_root) -> list:
     """Write every split skin mesh under `meshes_root`; the meshes-relative paths written."""
-    written = []
-    for stem, kind in SPLIT_STEMS.items():
-        for weight in WEIGHTS:
-            for suffix, sections in SECTIONS[kind].items():
-                rel = split_mesh_path(stem, weight, suffix)
-                target = os.path.join(meshes_root, *rel.split(chr(92)))
-                if _write_file(f'{stem}_{weight}.nif', target, sections):
-                    written.append(rel)
-    return written
+    written = (write_split_mesh(meshes_root, stem, weight, suffix)
+               for stem, kind in SPLIT_STEMS.items() for weight in WEIGHTS for suffix in SECTIONS[kind])
+    return [rel for rel in written if rel]

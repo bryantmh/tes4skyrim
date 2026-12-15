@@ -976,7 +976,11 @@ A push that moves master runs it before anything is sent:
    skips: no master ref), and the GitHub release is created from the tag with its one asset,
    `TESRACT-<tag>.zip`, marked latest. Publishing it starts `announce-release.yml`, which posts the notes
    to Discord with the `DISCORD_WEBHOOK_URL` secret (the webhook stays in GitHub, never on the machine).
-4. Master's push then goes through; `tag-on-push.yml` finds HEAD tagged and does nothing.
+4. The hook pushes master itself (`git push --no-verify <remote> <sha>:refs/heads/master`) and exits 1,
+   cancelling git's own push. git opens its connection before running pre-push, and GitHub drops it while
+   the 8-12 minute build runs, so master's push timed out after the 0.697 release went out. The fresh
+   push skips hooks: git-lfs and the navmesh gate already ran earlier in the same hook. `tag-on-push.yml` finds master tagged and does nothing.
+   Other refs in the same push are cancelled with it; push them again.
 
 Any failure blocks the push. `git push --no-verify` pushes without a release, and `tag-on-push.yml` then
 tags the commit and creates a release with no asset, as it does for a PR merged in GitHub's UI (it

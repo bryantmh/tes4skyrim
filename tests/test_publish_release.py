@@ -3,6 +3,8 @@
 See: docs/commentary/core_gui.md#releases
 """
 
+import io
+
 from core.gui import exe_update
 from tools.release import publish_release
 
@@ -29,3 +31,24 @@ def test_other_pushes_do_not_release():
 def test_the_updater_looks_for_the_zip_the_build_names():
     """Release 0.690 carries TESRACT-0.690.zip, the name exe_update downloads."""
     assert exe_update.asset_name("0.690") == "TESRACT-0.690.zip"
+
+
+def _run_hook(monkeypatch, released: bool) -> tuple[int, list]:
+    """Run pre_push on a master push with release() stubbed; returns its exit code and the git calls it made."""
+    calls = []
+    monkeypatch.setattr(publish_release.sys, "stdin", io.StringIO(f"refs/heads/master {SHA} refs/heads/master {OLD}\n"))
+    monkeypatch.setattr(publish_release, "release", lambda sha, remote: released)
+    monkeypatch.setattr(publish_release, "git", lambda *args: calls.append(args) or "")
+    return publish_release.pre_push("origin"), calls
+
+
+def test_after_a_build_the_hook_pushes_master_itself(monkeypatch):
+    """git's connection idles through the build, so master goes over a fresh push and git's own is cancelled."""
+    rc, calls = _run_hook(monkeypatch, released=True)
+    assert rc == 1
+    assert calls == [("push", "--no-verify", "origin", f"{SHA}:refs/heads/master")]
+
+
+def test_an_already_released_commit_lets_git_push(monkeypatch):
+    """No build ran, so git's own connection is fresh and the hook stays out of the way."""
+    assert _run_hook(monkeypatch, released=False) == (0, [])

@@ -8,7 +8,8 @@
 The pre-push hook runs it with git's ref lines on stdin. The commit is checked out in the worktree .release/src (so
 uncommitted edits never ship) and built there by build_exe.py; then it is tagged with the next version, the tag is
 pushed, and the release is created with TESRACT-<tag>.zip (announce-release.yml posts it to Discord). A failure
-blocks the push. Master's push then finds its commit tagged, so tag-on-push.yml does nothing.
+blocks the push. After a build the hook pushes master itself over a fresh connection and cancels git's push, whose
+connection GitHub dropped during the build; master is tagged, so tag-on-push.yml does nothing.
 See: docs/commentary/core_gui.md#releases
 """
 
@@ -129,13 +130,13 @@ def publish(remote: str, tag: str, assets: list, notes: Path) -> None:
     subprocess.run(cmd, cwd=REPO_ROOT, env=CLEAN_ENV, check=True)
 
 
-def release(sha: str, remote: str, dry_run: bool = False) -> int:
-    """Build, tag and publish `sha`; with `dry_run`, only build it and write its notes."""
+def release(sha: str, remote: str, dry_run: bool = False) -> bool:
+    """Build, tag and publish `sha` (`dry_run`: build and write notes only); False when it was already released."""
     fresh = next_tag()
     tag = code_tag_at(sha) or fresh
     if tag != fresh and not dry_run and has_build(tag):
         print(f"release: {sha[:8]} is already released as {tag} with its build; nothing to do.", flush=True)
-        return 0
+        return False
     print(f"release: {sha[:8]} is {tag}; building TESRACT in {SRC}", flush=True)
     checkout(sha)
     windows = build(tag)
@@ -143,27 +144,35 @@ def release(sha: str, remote: str, dry_run: bool = False) -> int:
     notes = write_notes(tag, sha)
     if dry_run:
         print(f"release: --dry-run, nothing published. Built {windows}; notes in {notes}")
-        return 0
+        return True
     if tag == fresh:
         git("tag", "-a", tag, sha, "-F", str(notes))
     publish(remote, tag, [f"{windows}#TESRACT {tag} (Windows)"], notes)
     print(f"release: published {tag}", flush=True)
-    return 0
+    return True
 
 
 def pre_push(remote: str) -> int:
-    """The hook: release the commit this push moves master to; returns 1 (blocking the push) on failure."""
+    """The hook: release the commit this push moves master to; after a build, push master itself and cancel git's push.
+
+    See: docs/commentary/core_gui.md#releases
+    """
     sha = master_update(sys.stdin.read().splitlines())
     if sha is None:
         return 0
     try:
-        return release(sha, remote)
+        if not release(sha, remote):
+            return 0
+        git("push", "--no-verify", remote, f"{sha}:refs/heads/master")
     except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
         detail = getattr(exc, "stderr", None) or exc
         print(f"\nPUSH BLOCKED: the release of {sha[:8]} failed: {detail}")
         print("Fix it and push again. `git push --no-verify` pushes without a release; tag-on-push.yml then "
               "tags the commit with no TESRACT zip (publish one with --sha afterwards).")
         return 1
+    print(f"\nrelease: master is pushed to {sha[:8]}. git's own push is cancelled (GitHub dropped its connection "
+          "during the build), so the 'failed to push' below is expected; push any other refs again.")
+    return 1
 
 
 def install() -> int:
@@ -196,7 +205,8 @@ def main() -> int:
         return install()
     if args.pre_push:
         return pre_push(args.pre_push)
-    return release(git("rev-parse", args.sha), args.remote, args.dry_run)
+    release(git("rev-parse", args.sha), args.remote, args.dry_run)
+    return 0
 
 
 if __name__ == "__main__":
