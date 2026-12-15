@@ -257,14 +257,238 @@ cut beds.
 
 ## <a id="scripts"></a>Scripts
 
-**Code:** `tes4_export/redguard_script.py` (TamrielMerge's RgScript.cs, the
-bytecode walk only)
+**Code:** `tes4_export/redguard_soup.py` (TamrielMerge's RgScript.cs),
+`redguard_script.py` (SOUP386.DEF's tables, ENGLISH.RTX, text casing)
 
-Each actor's compiled SOUP program (RAHD record, RASC bytes, RAST/RASB strings)
-is walked to the list of calls it makes: function id in SOUP386.DEF's
-`[functions]` order and the arguments that are constant numbers. HIDEOUT.RGM
-was compiled against an older function table; a DEBUG call of id 239 with one
-argument gives it away, and its ids are shifted (`old_table`).
+Each actor's compiled SOUP program (RAHD record, RASC bytes, RAST/RASB strings,
+RAVA variables, RALC locations, RAAT attributes) is read into a statement tree:
+calls (task, multitask, function; on itself or another object), ifs with their
+conditions and blocks, assignments with their formulas, and jumps (goto, end,
+gosub, pause) to addresses relative to the actor's script. Every call is also
+listed with its constant arguments (`Call`), which doors and people read.
+HIDEOUT.RGM was compiled against an older function table; a DEBUG call of id
+239 with one argument gives it away, and its ids are shifted (`old_table`).
+
+ENGLISH.RTX holds every line by a 4-character tag; 3,933 of its 4,866 entries
+carry their recording (8- or 16-bit mono PCM, its rate in the entry's audio
+header), written out as a WAV per voiced response (`wav_bytes`).
+
+### <a id="papyrus"></a>As Papyrus
+
+**Code:** `tes4_export/redguard_papyrus.py` (TamrielMerge's RgPapyrus.cs),
+`redguard_scripts.py` (RgScripts.cs's translation half), the engine in
+`tes4_export/redguard_engine/` (TamrielMerge's `TMRg*.psc`).
+
+Each program becomes a script extending `TMRgSoup`, the SOUP engine in
+Papyrus. SOUP jumps anywhere and waits on tasks, so the statement tree is
+flattened and cut into blocks wherever code is jumped to or waits; each block
+is a function naming the block after it, and `Dispatch(b)` finds a block by
+binary search. Every SOUP function maps to the engine's `S_` function of the
+same name; lines, Cyrus's log, map changes, named objects and menus are
+resolved by the exporter (`SceneContext`). The code reached only from Cyrus
+being lined up to talk is the converted dialogue's and is counted, not run.
+
+Programs whose translation comes out the same for the same object are one
+script (`TMRg<first scene>_<actor>`). Measured on the US release
+(2026-12-15): 1,632 programs in 26 scenes as 904 scripts, 43,742 statements:
+22,819 native, 2,761 approximated, 17,992 held by the dialogue, 170 with no
+Skyrim counterpart. The sources and the engine go to the export's
+`papyrus/` folder, which the scripts stage ships as written
+([export Papyrus](script_convert.md#export-papyrus)); all 904 and the six
+engine scripts compile.
+
+The engine ships with edits to TamrielMerge's. The first two: camera shots
+(`ShotOfCyrus`, `ShotOf`, `PlaceShot`) do nothing for now (the user's
+decision, 2026-12-15; TamrielMerge placed Skyrim's free camera through its own
+SKSE plugin), and the end of the game no longer calls TamrielMerge's
+`TMStoryOrder`.
+
+<a id="talker-hold"></a>A third edit holds a talker's script while it is in
+dialogue with the player (`TMRgSoup.OnUpdate`). Redguard ran a conversation
+inside the speaker's own script, so its other code stood still meanwhile; here
+Skyrim's dialogue holds the conversation and the script kept running. Brother
+Nidal's loop turns him to Cyrus (`FacePlayer`, `SetAngle`) every second while
+Cyrus is within 196 units, and each turn closed the conversation at once:
+measured 2026-12-15 on the kept game, a conversation opened from 450 units
+away stayed open with his script at block 52, one opened beside him never
+held as the script went 52 to 54 (the `0200_nidal` case failed "no
+conversation is open" until the hold).
+
+<a id="line-up-release"></a>A fourth edit releases the player after a line-up
+(`TMRgSoup.Slide`, used by `S_PlayerLineUp`, `LineUpAt` and a stuck walk's
+slide). An actor's `TranslateTo` holds the actor where it took them until
+`StopTranslation`; TamrielMerge never stopped it. Measured 2026-12-15 at the
+DRINT lever `DR_LVRD1` (05397241): after the pull, `player.setpos` to
+(140, -4560) left the player at (103.5, -4299.6). `Slide` starts the
+translation and returns its time; the first tick after the trip's end stops it
+(`Release`), and the same setpos lands. It does not wait in the script: a
+version that waited and then stopped the translation while Tobias was talking
+closed his conversation (`0100_tobias` failed). A talker's script also turns
+neither the talker nor the player while they talk (`Talking`, and `TurnTo`
+skips a talker in conversation): the hold above checks once per tick, and a
+turn landing just after the conversation opened closed Tobias's greeting unsaid
+in 1 run of 3; with the check, 10 of 10 passed.
+
+<a id="tick-rate"></a>**Tick rate.** Redguard ran every script each frame.
+TamrielMerge ticked every carrier within 1,024 units four times a second, and
+a loop waiting a frame (`EndTo`, 0.01 s) came round every 0.05 s. A fifth edit
+(`TMRgSoup.OnUpdate`) separates a timed task from a poll. A task (a lever's
+0.4 s wait, a 0.8 s turn) runs when it falls due. A loop going round again (a
+jump back to its own block or an earlier one, or a Retry; `polled0`/`polled1`)
+waits the poll interval: 1 s within 1,024 units, 2 s to 3,072, 4 s beyond,
+5 s out of range. A sixth edit reads flags without calling `RG`
+(`TMRgSoup.Flag`, `SetFlag`): every call into the one `TMRgState` quest waits
+its turn behind every other script's, and the programs read flags at 2,746
+places. Measured 2026-12-15 in DRINT (336 carriers) at `DR_LVRD1`: the pull came
+11-14 s after activation, with suspended-stack warnings and stack dumps in the
+Papyrus log (one tick spent 3 s in `RG` calls). After both edits it comes at
+about 4.6 s with no warnings. The program's own times put it near 2.7 s; the
+rest is the pull's own tick (a sound through `RG`, the turn's matrix math)
+taking 1.2 s. The movement quest hears jumps as an event
+([movement](#movement)) instead of polling ten times a second.
+
+### <a id="script-attachment"></a>Attachment
+
+**Code:** `tes4_export/redguard_attach.py` (RgScripts.cs's attachment half).
+
+Every object whose program calls or assigns anything gets a carrier: a person
+their own reference, a prop with a model its reference (its STAT swapped for
+an activator of the same model, named by the first `ACTIVATE` label its
+script tests: "Pull lever" names it "Lever"), anything else a persistent
+XMarker where it stood. A carrier whose script does nothing Skyrim can (only
+control flow, or only what has no counterpart) carries none. The script and
+its properties are written as `Papyrus.Script` and `Papyrus.Prop[i]` keys,
+which the import turns into VMAD (`object_scripts.authored_vmad`); a
+`Skyrim:<hex>` value names a Skyrim.esm form. Objects a script names
+(`Objects`), its light and the places it sends Cyrus become persistent.
+
+The scripts share the start-game-enabled quest `RGScripts` (`TMRgState`):
+`RGFlags` (every flag's global, by SOUP386.DEF index), `RGItems` (by ITEM.INI
+index), `RGLines` (a person's line as a topic of the dialogue quest they say,
+with its voice; Cyrus's and other objects' recordings as 2D sounds), the idle
+lists for Redguard's animation groups (the Skyrim.esm idles TamrielMerge chose,
+by FormID in `redguard_papyrus.json`), `RGShells`, the menu globals and
+Skyrim's spells for fireballs, dragon breath and sparks. Measured 2026-12-15:
+2,938 carriers (1,476 props, 1,264 markers, 196 people, 2 doors), 141 of them
+idle; 1,275 lines; 22 sync groups.
+
+### <a id="script-menus"></a>Script menus
+
+**Code:** `tes4_export/redguard_menus.py` (TamrielMerge's MenuPages, UseMenu).
+
+A menu built outside a conversation (`menuNew`, `menuAddItem`, `menuProc`:
+a door that answers, a choice) becomes message boxes of nine buttons per
+nine items, each button shown while its `RGMenuShow<n>` global is 1 (a
+GetGlobalValue condition on the button, carried by the MESG import); a page
+with items after it has a tenth button, "More...", shown by `RGMenuShow9`.
+`TMRgSoup.S_menuProc` sets the globals for the items `menuAddItem` added and
+turns the pages. A carrier's `Menus` holds every menu's pages in order and
+`MenuStarts` where each starts. Identical pages are made once.
+
+A script that compares the selected item with several (`UseItems`) asks
+"Use which item?" (`UseMenu`) on activation: a button per item, shown while
+the player has it (GetItemCount > 0; the sword, item 45, always), then
+"Nothing".
+
+### <a id="sound-effects"></a>Sound effects
+
+**Code:** `tes4_export/redguard_sounds.py` (TamrielMerge's RgSfx, BuildSounds).
+
+`sound/MAIN.SFX` holds every effect: `FXHD`, then `FXDT` with 27-byte headers
+(type, 16-bit flag, rate, base volume at 0x0C, loop byte at 0x0D, length at
+0x16) each before its PCM. Each effect a script names becomes a mono WAV under
+`sound\fx\rg\sfx\` and a 2D SOUN at its own volume (the `FlatSound(n, 0, 0)`
+entry, by index in `RGSounds`). Each other way a script plays one (`Sound`
+and `AmbientSound` placed in the world, `FlatSound` at another volume or rate)
+gets its own SOUN after them: a placed sound's volume offset becomes its
+distance attenuation (Redguard's radius 2304, divisor 3640), a rate offset a
+resampled WAV. `SoundKeys` (as `TMRgState.SoundKey` makes them),
+`SoundRates`, `SoundSeconds`, `SoundReach` and `SoundLoops` find a variant;
+`EffectSeconds` and `EffectLoops` time the base entries.
+
+### <a id="use-items"></a>Use items
+
+An item with its own use script (ITEM.INI `use_script` other than `INOUSE`)
+is a potion whose one effect carries `TMRgUseItem` (`Effect[0].Papyrus.*`,
+written by the import as its own scripted MGEF). Drinking it gives the item
+back and places a shell activator carrying the converted use script beside
+the player; that script decides whether the item is used up (`DropItem`), as
+Redguard's did. The program is taken from ISLAND first, else the first scene
+that has it.
+
+### <a id="screen-pictures"></a>Screen pictures
+
+**Code:** `tes4_export/redguard_pictures.py` (TamrielMerge's BuildPictures,
+ReadGxa).
+
+`ViewGXA` draws a .GXA image over the game (the observatory telescope's star
+maps, the mages' mirror). A .GXA is GXlib's chunks: `BPAL` a 6-bit VGA
+palette, `BBMP` frames with an 18-byte header (width at 2, height at 4) then
+8-bit pixels; the first frame is the picture. Each becomes a DDS under
+`textures\menus\rg\pictures\` and a note (`RGPictures`, by the scripts'
+picture number) whose page is the image; `TMRgState.ShowPicture` places it
+and opens it. TamrielMerge's timed overlay menu (`rgpicture.swf`) is not
+built, so the page always opens (`PicturePaths` stays empty).
+
+### <a id="script-lights"></a>Script lights
+
+A script that calls `Light(radius, intensity)` with constants on an object
+without a light of its own (fireflies, the observatory's consoles, the
+laser) gets one, as TamrielMerge places it: off at the object
+(initially disabled, persistent, its `MyLight`), color FFD090, the first
+call's radius (64 to 2048), fade |intensity|/56 (0.25 to 2.5), flickering
+when the script calls `LightFlicker`. `Light()` enables it, `LightOff`
+disables it. A negative intensity only darkens and gets none.
+
+### <a id="movement"></a>Movement: ledges and ropes
+
+**Code:** `tes4_export/redguard_movement.py` (TamrielMerge's RgEngine.cs),
+engine `TMRgMove` (quest `RGMovement`, also `RGScripts`' `Mover`) and
+`TMRgRope`.
+
+Redguard's Cyrus caught any ledge he jumped at and swung on ropes; Skyrim's
+player can't, so both are played by script without animation. A place's
+walkable surfaces are its placed models' faces under about 45 degrees and,
+in a world, its land heights. A ledge is a walkable edge (sampled every 96
+units) where the surface stops, walkable ground lies 72-240 below just
+beyond, and there is room to stand on top; a marker (`RGLedgeMarker`, no
+model) stands at its top facing onto it, one per 96-unit cell. Jumping at one
+within reach, `TMRgMove` carries the player up. It hears the jump as the
+player's `JumpUp` animation event, registered every 2 s while a marker is
+within 3,000 units, so no script polls for jumps. Ledges are looked for along
+the models' edges only: the land's own steps are slopes Skyrim walks or
+jumps.
+
+Each rope (MPRP) is its link model stacked downwards from its top (at most
+200 links), a static (`<palette>\rope_<link>_<links>.nif`). A rope (link
+named `ROPE*`, nothing hanging from it) with two walkable places within 1.1
+of its length on opposite sides of the drop below it, or one place and the
+floor under it, is an activator (`TMRgRope`, `Landings`, `RopeLength`) that
+swings the player to the other one. The opening scene (START) gets neither.
+
+### <a id="new-game"></a>New game
+
+**Code:** `tes4_export/redguard_attach.py` (`write_start`), engine
+`TMRgStart`; the selector is TESGameSelect
+([Redguard start](tesgameselect.md#redguard)).
+
+WORLD.INI's `start_world`/`start_marker` (map 0, START, marker 0) is where
+Redguard puts Cyrus: a persistent heading marker there, `RGStartMarker`. The
+quest `RGStart` (not start-game enabled) gives the starting inventory when
+started: each item's ITEM.INI `player_total` (52 gold, 5 of item 4). The
+opening is START's own translated scripts (the pirates boarding Brennan's
+boat, his talk, Vandar's boat, `LoadWorld(1, 1, 256)` to the docks).
+TamrielMerge's scripted opening (`TMRgOpening`) rests on its own ship model in
+place of Redguard's boats and is not ported.
+
+### <a id="law"></a>Law
+
+Stros M'Kai keeps no bounty and has no crime faction. The Empire's guards
+attack Cyrus when he goes about with a drawn weapon where one sees him, and
+stand down once it is put away unless he hurt that guard (TamrielMerge's
+`TMRgLaw` on the start-game-enabled quest `RGLaw`). Its `Guards` are every
+placed actor whose script is named `GUARD*` (TamrielMerge's test), made
+persistent.
 
 ## <a id="doors"></a>Doors
 
@@ -374,6 +598,27 @@ the actor's animation model list, whose first entry is its body (COYLE →
 `attr_*` order: `attr_health` (3), `attr_weapon` (23, an ITEM.INI index),
 `attr_woman`, `attr_attack_skill`, `attr_defense_skill`.
 
+### <a id="creatures"></a>Creatures
+
+Redguard's monsters have no Skyrim counterpart built from their own models
+yet, so each kind stands on the Skyrim.esm actor TamrielMerge chose
+(`creatures` in `redguard_actors.json`: goblin on a Falmer, ogre on a giant,
+troll, skeleton, zombie on a draugr, rat on a skeever, the Dwarven golem and
+automaton on a centurion and a sphere, the realm's guardians on a dremora,
+Barbas on a dog, Clavicus Vile on a male Breton child). TamrielMerge names
+some by EditorID prefix; the first match in Skyrim.esm is taken, as it does.
+A kind is one NPC_ (`RG<prefix>Kind`) with `Template=Skyrim:<id>`, which the
+import writes as a template shell (`leveled_actors.template_npc`) inheriting
+everything but its name and flags (Base Data); a peaceful kind keeps its own
+unaggressive AI data. Every script of the kind is placed on it, carrying its
+own script on its reference. A creature that talks (Barbas, Clavicus Vile)
+has its template's voice type, which no recording is filed under (the
+recordings go by race folder), so its lines show as subtitles only.
+
+The seagulls (scripts `SEAGULL*`), which Skyrim has no actor for, are props of
+Redguard's own model `SEAGA001` (its first frame), so their scripts fly them
+and their cries play at them (TamrielMerge's AnimalModels).
+
 ## <a id="weapons"></a>Weapons
 
 **Code:** `tes4_export/redguard_weapons.py`, `redguard_actors.json` `weapons`
@@ -407,3 +652,74 @@ vanilla Skyrim.esm tier at 8/10 of that, capped at the vanilla range (user:
 
 The player never holds an NPC's weapon in Redguard, and ITEM.INI copies the
 sabre's name onto them all, so NPC-only weapons are Non-Playable (DNAM 0x80).
+
+## <a id="items"></a>Items
+
+**Code:** `tes4_export/redguard_items.py` (TamrielMerge's RgItems.cs)
+
+Scripts name an item by its ITEM.INI index (`AddItem(2, 50)`, `HaveItem(66)`),
+so every index gets a record (`item:<index>` FormID key): item 2 is Skyrim's
+gold (the engine-fixed 0x0F every TES4 export references), swords are the
+weapons above, an item with a use script other than the generic `inouse` an
+ALCH (its use script is attached with the scripts), a name with KEY a key, a
+book, journal, map, letter, plans, poster, spell, parchment or note (or an
+`Ibook` inventory model) a BOOK whose text is the item's description, the rest
+MISC. Names are the RTX name in title case (items sharing a copied name tag
+take TamrielMerge's name for their inventory model); the model is the item's
+game model, else its inventory model shrunk so its longest side is at most 40
+units.
+
+## <a id="dialogue"></a>Dialogue
+
+**Code:** `tes4_export/redguard_routes.py`, `redguard_dialogue.py`
+(TamrielMerge's RgDialogue.cs)
+
+A Redguard conversation is script code: after `PlayerLineUp` the actor's
+opening runs, then a menu (`menuNew`, `menuAddItem(text, _, index)` each under
+its own `if`, `menuProc`, `selection = menuSelection()`) and one branch per
+item that plays Cyrus's lines (`RTXp`, `RTXpAnim`) and the speaker's (`RTX`,
+`rtxAnim`), sets flags and variables, writes the log (`AddLog`), gives items
+and jumps back to the menu, on to another, or out. `follow` walks the code from
+a cursor (gotos, gosubs, ifs); an `if` on a value not known on the path splits
+it, each side keeping its condition. Tests a talk always passes are decided
+(the player before the speaker and facing them; `InRectangle` by where the
+speaker stands); `HaveItem` becomes the player's `GetItemCount`, the player's
+`health()` `GetHealthPercentage`; other game functions are assumed 0 and
+counted.
+
+Records: each menu item is a topic (`RG<actor><tag>`) named by its text, the
+main menu's flagged top-level (listed whenever their conditions pass), other
+menus' offered as choices. Every route is an INFO: Cyrus's first line its
+prompt (RNAM), the speaker's lines its responses, a later line of Cyrus's a
+one-choice child topic (`RG<actor>Line<tag>`); it ends in the next menu's
+topics as choices, or a goodbye. Conditions: `GetIsID` the speaker, then one
+GLOB per Redguard flag (`RGFlag<name>`, SOUP386.DEF's starting value) and actor
+variable (`RGVar<actor><index>`, RAVA's starting value). The result script
+sets them, gives or takes items, starts combat and sets the log quest
+`RGCyrusLog`'s stage ([numbered](#log-stages) by the entry's place in
+ENGLISH.RTX). An opening the speaker starts is their GREETING; one Cyrus starts
+is a main-menu topic. Everything lives in the start-game-enabled quest
+`RGDialogue`.
+
+<a id="log-stages"></a>**Log stages.** A log entry's stage is ten times one plus
+its place in ENGLISH.RTX's index (4,866 entries, so at most 48,660, inside a
+stage's 16 bits). TamrielMerge, and this port until 2026-12-15, numbered them in
+order of first use. A stage is saved state, and that numbering moved whenever
+the export reached the entries in another order: attaching more scripts moved
+Tobias's "visit Brother Nidal" entry from 280 to 300, and Dreekius took 280
+(`0100_tobias` then waited for the wrong stage). A tag the RTX lacks has no
+text in Redguard's log either; its AddLog does nothing (stage 0).
+
+<a id="silent-responses"></a>**Silent responses.** A route where the speaker says
+nothing (a menu's "Back", a line of Cyrus's the speaker does not answer) is an INFO
+with one empty response. Skyrim lists no topic whose response text is empty (the
+same reason the persuasion topic's line is one space), so Tobias's and Nidal's
+"Back" items never showed and Cyrus could not return to the main menu. The export
+marks such a response `Response[i].Silent=1`, and the importer writes its text as
+one space; no other source writes the key. The line parser strips each line, so a
+space cannot travel as the text itself.
+
+Voices: each recorded response line is written as
+`sound/voice/Redguard.esm/<race>/<m|f>/RGDialogue_<topic>_<INFO>_<n>.wav` for
+the speaker's race and sex; the sounds stage files it under the speaker's
+TES4 voice type like any Oblivion recording.

@@ -416,3 +416,31 @@ def bound_script_variant(mgef_fid: int, assoc_item: int, writer) -> int:
         BOUND_ITEM_SCRIPT, {'BoundItem': assoc_item}))
     return clone(mgef_fid, 'MGEF_BOUND', (mgef_fid, assoc_item),
                  f'TES4{src[0]}Scripted', patch, writer, head=vmad)
+
+
+# ---------------------------------------------------------------------------
+# Effects the export scripted itself
+# ---------------------------------------------------------------------------
+
+def authored_effect(rec: dict, index: int, writer) -> int:
+    """A Script-archetype MGEF (fire and forget, self) for effect `index` of `rec` when the export gave it its own
+    Papyrus script (`Effect[i].Papyrus.*`, an ActiveMagicEffect); 0 otherwise.
+
+    See: docs/commentary/script_convert.md#export-papyrus
+    """
+    from ..base.object_scripts import authored_vmad
+
+    vmad = authored_vmad(rec, prefix=f'Effect[{index}].')
+    if writer is None or not vmad:
+        return 0
+    edid = f'{get_str(rec, "EditorID")}Effect{index}'
+    fid = generated_formid(writer, 'MGEF', edid, 'MGEF_AUTHORED', (get_str(rec, 'FormID'), index))
+    with _lock:
+        if fid not in _parts:
+            data = bytearray(build_data({}, '', A_SCRIPT, AV_NONE, 0))
+            fit_delivery(data, 1, 0)
+            full = get_str(rec, 'FULL')
+            head = vmad + (pack_string_subrecord('FULL', full) if full else b'')
+            head += pack_formid_subrecord('MDOB', menu_display_object(data))
+            _emit(writer, fid, edid, head, bytes(data), rec={})
+    return fid

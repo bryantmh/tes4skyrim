@@ -10,7 +10,8 @@ from .redguard_formats import (ROB_EXTERNAL, load_palette, load_rob,
                                load_texture_bank, load_world, load_world_ini)
 from .redguard_model import load_model
 from .redguard_scene import load_scene
-from .redguard_script import function_names, load_calls, load_rtx_text
+from .redguard_script import flag_table, function_names, load_rtx
+from .redguard_soup import load_programs
 
 ART = '3dart'
 
@@ -23,7 +24,7 @@ class RedguardLibrary:
         self.files = files
         self._robs, self._models, self._palettes, self._banks, self._scenes = {}, {}, {}, {}, {}
         self.world_ini = load_world_ini(files.read('WORLD.INI').decode('latin1'))
-        self._calls, self._rtx, self._functions = {}, None, None
+        self._scripts, self._rtx, self._rtx_bytes, self._functions = {}, None, None, None
 
     def rob(self, scene: str) -> tuple:
         """(segments by upper name, archive bytes) of 3dart/<scene>.ROB; ({}, b'') when absent."""
@@ -97,21 +98,43 @@ class RedguardLibrary:
                          key=lambda m: m.map_id)
         return entries[0].palette if entries else 'REDGUARD'
 
-    def calls(self, scene: str) -> list:
-        """Every call the scene's actor scripts make (redguard_script.Call)."""
+    def scripts(self, scene: str) -> tuple:
+        """({actor upper: redguard_soup.Program}, [redguard_soup.Call]) of the scene's actor scripts."""
         key = scene.upper()
-        if key not in self._calls:
-            self._calls[key] = load_calls(self.files.read(f'maps/{key}.RGM'), self.scene(key).sections)
-        return self._calls[key]
+        if key not in self._scripts:
+            self._scripts[key] = load_programs(self.files.read(f'maps/{key}.RGM'), self.scene(key).sections)
+        return self._scripts[key]
+
+    def calls(self, scene: str) -> list:
+        """Every call the scene's actor scripts make (redguard_soup.Call)."""
+        return self.scripts(scene)[1]
+
+    def soup_def(self) -> str:
+        """soup386/SOUP386.DEF's text."""
+        return self.files.read('soup386/soup386.def').decode('latin1')
 
     def function_id(self, name: str) -> int:
-        """A SOUP function's id by name, from soup386/SOUP386.DEF."""
+        """A SOUP function's id by name, -1 when SOUP386.DEF has none."""
         if self._functions is None:
-            self._functions = function_names(self.files.read('soup386/soup386.def').decode('latin1'))
-        return self._functions.index(name)
+            self._functions = function_names(self.soup_def())
+        return self._functions.index(name) if name in self._functions else -1
+
+    def flags(self) -> list:
+        """SOUP386.DEF's flags: [(name, starting value)] by index."""
+        return flag_table(self.soup_def())
+
+    def rtx_entries(self) -> dict:
+        """{tag: redguard_script.RtxEntry} of ENGLISH.RTX."""
+        if self._rtx is None:
+            self._rtx = load_rtx(self.rtx_bytes())
+        return self._rtx
+
+    def rtx_bytes(self) -> bytes:
+        """ENGLISH.RTX's bytes (the recordings' PCM), read once."""
+        if self._rtx_bytes is None:
+            self._rtx_bytes = self.files.read('english.rtx')
+        return self._rtx_bytes
 
     def rtx(self) -> dict:
         """{tag: text} of ENGLISH.RTX."""
-        if self._rtx is None:
-            self._rtx = load_rtx_text(self.files.read('english.rtx'))
-        return self._rtx
+        return {tag: e.text for tag, e in self.rtx_entries().items()}

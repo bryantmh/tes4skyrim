@@ -5,7 +5,7 @@ import struct
 from tes4_export.redguard_actors import attribute_names, scene_actors, skill_rank
 from tes4_export.redguard_model import Model
 from tes4_export.redguard_scene import to_skyrim_dir
-from tes4_export.redguard_script import ACTOR_PREFIX, ACTOR_SIZE
+from tes4_export.redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
 from tes4_export.redguard_weapons import load_item_ini, load_table, model_stem, weapon_frame
 from tes5_import.actors import npc_face_morrowind as faces
 

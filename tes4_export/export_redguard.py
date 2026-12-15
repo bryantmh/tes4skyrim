@@ -10,6 +10,7 @@ See: docs/commentary/tes4_export_redguard.md#export
 
 import re
 import shutil
+from dataclasses import replace
 from collections import defaultdict
 from pathlib import Path
 
@@ -22,10 +23,14 @@ from .record_types.common import escape_value
 from .redguard_library import RedguardLibrary
 from .redguard_media import open_redguard
 from .redguard_nif import TextureWriter, model_nif
-from .redguard_actors import export_people
+from .redguard_actors import ACTOR_KIND, export_people
+from .redguard_attach import SCRIPTS_QUEST, attach_scripts
+from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
 from .redguard_scene import to_skyrim_point
+from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
+from .redguard_movement import export_movement
 from .redguard_world import Site, export_world, ref_lines
 
 REDGUARD_NAME = 'Redguard.esm'
@@ -35,6 +40,8 @@ CONFIG_KEY = 'redguardSource'
 SOURCE = 'Redguard'
 #: MPOB kind of a local light, which carries its own radius and signed color.
 LOCAL_LIGHT = 6
+#: Animals drawn by their own model, by script name prefix (TamrielMerge's AnimalModels).
+ANIMAL_MODELS = {'SEAGULL': 'SEAGA001'}
 #: Light colors round to this step, so lights share LIGH records.
 COLOR_STEP = 32
 #: A placed light's radius: this share of Redguard's range, clamped and rounded (Skyrim's are bright to the edge).
@@ -70,12 +77,12 @@ class RedguardExport:
         key = (palette.upper(), name.upper())
         if key not in self.statics:
             model = self.library.model(scene, name)
-            self.statics[key] = model and self._add_static(model, palette, name)
+            self.statics[key] = model and self.add_static(model, palette, name)
             if model is None:
                 self.missing.add(name.upper())
         return self.statics[key]
 
-    def _add_static(self, model, palette: str, name: str) -> str:
+    def add_static(self, model, palette: str, name: str) -> str:
         """Write the model's NIF and its STAT record."""
         rel = f'{palette.lower()}\\{name.lower()}.nif'
         path = self.meshes / palette.lower() / f'{name.lower()}.nif'
@@ -86,13 +93,15 @@ class RedguardExport:
                                            f'Model.MODL={escape_value(rel)}']))
         return form_id
 
-    def light_for(self, rgb: tuple, radius: int) -> str:
-        """The LIGH FormID for a color (0..255 each) and radius, made once."""
-        key = (rgb, radius)
+    def light_for(self, rgb: tuple, radius: int, fade: float = 1.0, flags: int = 0) -> str:
+        """The LIGH FormID for a color (0..255 each), radius, fade and TES4 flags, made once."""
+        key = (rgb, radius, fade, flags)
         if key not in self.lights:
             hex_rgb = '%02X%02X%02X' % rgb
-            form_id = self.form_id(f'ligh:{hex_rgb}:{radius}:0')
-            self.out['LIGH'].append((form_id, light_lines(f'RGLight{hex_rgb}R{radius}', rgb, radius)))
+            own = '' if (fade, flags) == (1.0, 0) else f':{fade:g}:{flags}'
+            form_id = self.form_id(f'ligh:{hex_rgb}:{radius}:0{own}')
+            edid = f'RGLight{hex_rgb}R{radius}' + (f'F{round(fade * 100)}L{flags}' if own else '')
+            self.out['LIGH'].append((form_id, light_lines(edid, rgb, radius, fade, flags)))
             self.lights[key] = form_id
         return self.lights[key]
 
@@ -102,12 +111,12 @@ def editor_id(*parts: str) -> str:
     return re.sub(r'[^A-Za-z0-9_]', '', '_'.join(p for p in parts if p))
 
 
-def light_lines(edid: str, rgb: tuple, radius: int) -> list:
+def light_lines(edid: str, rgb: tuple, radius: int, fade: float = 1.0, flags: int = 0) -> list:
     """A placed light's LIGH keys: never carried, so no time, value or weight."""
     return [f'EditorID={edid}', 'DATA.Time=-1', f'DATA.Radius={radius}',
             f'DATA.Color.R={rgb[0]}', f'DATA.Color.G={rgb[1]}', f'DATA.Color.B={rgb[2]}',
-            'DATA.Flags=0', 'DATA.FalloffExponent=1.0',
-            'DATA.FOV=90.0', 'DATA.Value=0', 'DATA.Weight=0.0', 'FNAM.Fade=1.0']
+            f'DATA.Flags={flags}', 'DATA.FalloffExponent=1.0',
+            'DATA.FOV=90.0', 'DATA.Value=0', 'DATA.Weight=0.0', f'FNAM.Fade={fade}']
 
 
 def adding_light(color: tuple, reach: int):
@@ -165,12 +174,24 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
     palette = run.library.scene_palette(scene)
     for kind, placed in (('mpso', data.statics), ('mpob', data.objects)):
         for index, item in enumerate(placed):
-            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', item)
+            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', animal_model(item))
             if kind == 'mpob' and item.kind == LOCAL_LIGHT:
                 _, radius, *color = item.light
                 _place_light(run, site, f'{scene}:mpob-light:{index}', color, radius, item.position)
     for index, (color, position, radius) in enumerate(data.lights):
         _place_light(run, site, f'{scene}:mpsl:{index}', color, radius, position)
+
+
+def animal_model(item):
+    """An animal Skyrim has no actor for (TamrielMerge's AnimalModels: the seagulls) as a prop of its own model; any
+    other object as it is.
+
+    See: docs/commentary/tes4_export_redguard.md#creatures
+    """
+    if item.model or item.kind != ACTOR_KIND:
+        return item
+    model = next((m for prefix, m in ANIMAL_MODELS.items() if item.script.upper().startswith(prefix)), None)
+    return replace(item, model=f'{model}.3DC') if model else item
 
 
 def _place_model(run: RedguardExport, scene: str, palette: str, site: Site, key: str, item) -> None:
@@ -215,9 +236,15 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
             sites[scene] = export_world(run, scene, entry)
             place_scene(run, scene, sites[scene])
         export_doors(run, sites)
-        export_people(run, sites)
+        export_movement(run, sites, run.form_id(f'qust:{SCRIPTS_QUEST}'))
+        people = export_people(run, sites)
+        dialogue = export_dialogue(run, people, sites)
+        scripts = export_scripts(run, people, dialogue, sites)
+        attach_scripts(scripts)
+        write_dialogue(dialogue)
     out_dir = str(record_dir(export_dir, REDGUARD_NAME))
     counts = write_export(run.out, out_dir)
+    write_sources(scripts, out_dir)
     write_header(out_dir, [], sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, SOURCE)
     print(f'[{REDGUARD_NAME}] Exported {counts}; models missing: {sorted(run.missing) or "none"}')
     return True

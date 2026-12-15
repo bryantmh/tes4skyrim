@@ -16,7 +16,9 @@ from statistics import median
 from .record_types.common import escape_value
 from .record_types.morrowind_actors import RACE_FORMIDS
 from .redguard_scene import to_skyrim_dir
-from .redguard_script import ACTOR_PREFIX, ACTOR_SIZE
+from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
+from .redguard_items import export_items
+from .redguard_script import proper_nouns
 from .redguard_weapons import export_weapons, load_item_ini, load_table
 from .redguard_world import ref_lines
 
@@ -95,7 +97,8 @@ class People:
         self.table = load_table()
         self.attr = {n: i for i, n in enumerate(attribute_names(
             run.library.files.read('soup386/soup386.def').decode('latin1')))}
-        self.made, self.placed, self.colors = {}, set(), {}
+        self.made, self.placed, self.colors, self.voices = {}, set(), {}, {}
+        self.items, self.nouns = {}, set()
 
     def value(self, actor: Actor, name: str) -> int:
         """An attribute's starting value (0 when the actor has none)."""
@@ -108,7 +111,7 @@ class People:
         if person is not None:
             home_ok = person.get('home', scene) == scene
             return (person, None) if home_ok and script not in self.placed else None
-        kind = next((k for k in self.table['kinds'] if script.startswith(k['prefix'])), None)
+        kind = next((k for k in self.table['kinds'] + self.table['creatures'] if script.startswith(k['prefix'])), None)
         return (kind, kind) if kind else None
 
 
@@ -164,10 +167,15 @@ def skill_rank(value: int) -> int:
     return round(SKILL_LOW + share * (SKILL_HIGH - SKILL_LOW))
 
 
+def is_female(people: People, data: dict, actor: Actor) -> bool:
+    """Whether the table or the actor's attr_woman makes the person a woman."""
+    return data.get('female', False) or bool(people.value(actor, 'attr_woman'))
+
+
 def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Actor) -> list:
     """An NPC's keys: name, race, sex, stats from its attributes, weapon, outfit and face."""
     data, kind = entry
-    female = data.get('female', False) or bool(people.value(actor, 'attr_woman'))
+    female = is_female(people, data, actor)
     flags = (FEMALE if female else 0) | (ESSENTIAL if kind is None and data.get('essential', True) else 0)
     health = people.value(actor, 'attr_health')
     lines = [f'EditorID=RG{script}', f'FULL={escape_value(data["name"])}',
@@ -209,11 +217,27 @@ def place_people(run, scene: str, site, people: People) -> None:
         entry = people.entry_for(script, scene) if item.kind == ACTOR_KIND and not item.model else None
         if entry is None or script not in actors:
             continue
-        if script not in people.made:
+        if script not in people.made and 'template' in entry[0]:
+            people.made[script] = _creature(run, entry[0])
+        elif script not in people.made:
             people.made[script] = run.form_id(f'npc_:{script}')
+            people.voices[script] = (entry[0]['race'], is_female(people, entry[0], actors[script]))
             run.out['NPC_'].append((people.made[script], npc_lines(people, script, scene, entry, actors[script])))
         people.placed.add(script)
         _place_actor(run, site, (scene, index), people.made[script], item, actors[script])
+
+
+def _creature(run, kind: dict) -> str:
+    """A creature kind's NPC_ (made once): its name on the Skyrim.esm actor that stands in for it.
+
+    See: docs/commentary/tes4_export_redguard.md#creatures
+    """
+    key = f'npc_:kind:{kind["prefix"]}'
+    if key.lower() not in run.derived:
+        lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind', f'FULL={escape_value(kind["name"])}',
+                 f'Template=Skyrim:{kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
+        run.out['NPC_'].append((run.form_id(key), lines))
+    return run.form_id(key)
 
 
 def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None:
@@ -227,10 +251,15 @@ def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None
                             + ['RotX=0.0', 'RotY=0.0']))
 
 
-def export_people(run, sites: dict) -> None:
+def export_people(run, sites: dict) -> People:
     """Weapons, then every scene's people in WORLD.INI order (a person lives in the first scene listing them)."""
     items = load_item_ini(run.library.files.read('item.ini').decode('latin1'))
-    people = People(run, export_weapons(run, items))
+    weapons = export_weapons(run, items)
+    people = People(run, weapons)
+    people.nouns = proper_nouns((e.text for e in run.library.rtx_entries().values()),
+                                [p['name'] for p in people.table['people'].values()])
+    people.items = export_items(run, items, weapons, people.nouns)
     order = sorted(sites, key=lambda s: min(m.map_id for m in run.library.world_ini.maps.values() if m.scene == s))
     for scene in order:
         place_people(run, scene, sites[scene], people)
+    return people

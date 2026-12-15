@@ -32,9 +32,10 @@ from script_convert.cross_ref import is_function_script
 from script_convert.unequip_guard import SELF_BASE
 from script_convert.pipeline import (append_vmad_object_script,
                                      build_vmad_object_script,
-                                     build_vmad_quest_fragments)
+                                     build_vmad_quest_fragments,
+                                     build_vmad_quest_script)
 from .master_export import records_of
-from .text_reader import (get_formid_index_offset,
+from .text_reader import (get_formid, get_formid_index_offset,
                           remap_formid, unescape_value)
 from .writer import (pack_record, pack_string_subrecord, pack_subrecord,
                      pack_uint32_subrecord)
@@ -186,6 +187,44 @@ def add_object_script(record_fid: int, script: str, object_props: dict) -> None:
     """Adds `script` to the record's script list; run after build_object_script_plan."""
     existing = _OBJECT_VMAD.get(record_fid, b'')[6:]
     _OBJECT_VMAD[record_fid] = pack_subrecord('VMAD', append_vmad_object_script(existing, script, object_props))
+
+
+def authored_vmad(rec: dict, quest: bool = False, prefix: str = '') -> bytes:
+    """The VMAD an export wrote as `Papyrus.Script` and `Papyrus.Prop[i].Name/Type/Value`; b'' when none.
+
+    A form value is an export FormID (remapped) or `Skyrim:<hex>` (Skyrim.esm's); arrays are comma-separated,
+    strings `|`-separated. `quest`: the record is a QUST. `prefix` reads `<prefix>Papyrus.*` (an effect's).
+    See: docs/commentary/script_convert.md#export-papyrus
+    """
+    key = f'{prefix}Papyrus'
+    script = rec.get(f'{key}.Script', '')
+    if not script:
+        return b''
+    props, i = {}, 0
+    while f'{key}.Prop[{i}].Name' in rec:
+        kind = rec[f'{key}.Prop[{i}].Type']
+        props[rec[f'{key}.Prop[{i}].Name']] = (kind, _authored_value(kind, rec.get(f'{key}.Prop[{i}].Value', '')))
+        i += 1
+    if quest:
+        return pack_subrecord('VMAD', build_vmad_quest_script(script, props))
+    return pack_subrecord('VMAD', build_vmad_object_script(script, None, props))
+
+
+def _authored_value(kind: str, text: str):
+    """A `Papyrus.Prop` value of `kind` from its export text."""
+    if kind == 'strings':
+        return unescape_value(text).split('|') if text else []
+    parts = [p.strip() for p in text.split(',') if p.strip()]
+    one = {'int': int, 'float': float, 'bool': lambda v: v == '1', 'object': _authored_form}
+    many = {'ints': int, 'floats': float, 'objects': _authored_form}
+    if kind in many:
+        return [many[kind](p) for p in parts]
+    return one[kind](parts[0] if parts else '0')
+
+
+def _authored_form(text: str) -> int:
+    """An authored form value: an export FormID remapped or `Skyrim:<hex>`; 0 stays None."""
+    return get_formid({'v': text}, 'v') if text.strip('0') else 0
 
 
 def get_quest_script(record_fid: int):

@@ -37,44 +37,64 @@ def _wstring(buf, pos):
     return buf[pos + 2:pos + 2 + n].decode('latin1'), pos + 2 + n
 
 
+#: VMAD array property types: Object, String, Int, Float and Bool arrays.
+_ARRAYS = {11: 'Object[]', 12: 'String[]', 13: 'Int[]', 14: 'Float[]', 15: 'Bool[]'}
+
+
+def _parse_array(vmad, pos, ptype):
+    """An array property's values (FormIDs as hex) and the position after it."""
+    n = struct.unpack_from('<I', vmad, pos)[0]
+    pos += 4
+    values = []
+    for _ in range(n):
+        if ptype == 11:
+            values.append(f'{struct.unpack_from("<HhI", vmad, pos)[2]:08X}')
+            pos += 8
+        elif ptype == 12:
+            text, pos = _wstring(vmad, pos)
+            values.append(text)
+        elif ptype == 15:
+            values.append(vmad[pos])
+            pos += 1
+        else:
+            values.append(struct.unpack_from('<i' if ptype == 13 else '<f', vmad, pos)[0])
+            pos += 4
+    return values, pos
+
+
+def _read_prop(vmad, pos, ptype):
+    """(kind, value, position after) of one property's value; None for a type this tool does not read."""
+    if ptype == 1:
+        return 'Object', f'{struct.unpack_from("<HhI", vmad, pos)[2]:08X}', pos + 8
+    if ptype == 2:
+        text, pos = _wstring(vmad, pos)
+        return 'String', text, pos
+    if ptype in (3, 4):
+        return ('Int' if ptype == 3 else 'Float'), struct.unpack_from('<i' if ptype == 3 else '<f', vmad, pos)[0], pos + 4
+    if ptype == 5:
+        return 'Bool', vmad[pos], pos + 1
+    if ptype in _ARRAYS:
+        values, pos = _parse_array(vmad, pos, ptype)
+        return _ARRAYS[ptype], ' '.join(map(str, values)), pos
+    return None
+
+
 def _parse_props(vmad, want_lower):
     """Yield (prop_name, kind, value) for the named script in this VMAD."""
-    pos = 0
-    _ver, _fmt = struct.unpack_from('<hH', vmad, pos)
-    pos += 4
-    count = struct.unpack_from('<H', vmad, pos)[0]
-    pos += 2
+    pos = 6
+    count = struct.unpack_from('<H', vmad, 4)[0]
     for _ in range(count):
         name, pos = _wstring(vmad, pos)
-        pos += 1                                    # flags
-        nprops = struct.unpack_from('<H', vmad, pos)[0]
-        pos += 2
+        nprops = struct.unpack_from('<H', vmad, pos + 1)[0]
+        pos += 3
         for _ in range(nprops):
             pname, pos = _wstring(vmad, pos)
-            ptype, _status = struct.unpack_from('<BB', vmad, pos)
-            pos += 2
-            if ptype == 1:                          # Object (v2 layout)
-                _unused, _alias, fid = struct.unpack_from('<HhI', vmad, pos)
-                pos += 8
-                if name.lower() == want_lower:
-                    yield pname, 'Object', f'{fid:08X}'
-            elif ptype == 2:                        # wstring
-                sval, pos = _wstring(vmad, pos)
-                if name.lower() == want_lower:
-                    yield pname, 'String', sval
-            elif ptype in (3, 4):                   # int32 / float
-                (val,) = struct.unpack_from('<i' if ptype == 3 else '<f',
-                                            vmad, pos)
-                pos += 4
-                if name.lower() == want_lower:
-                    yield pname, 'Int' if ptype == 3 else 'Float', val
-            elif ptype == 5:                        # bool
-                val = vmad[pos]
-                pos += 1
-                if name.lower() == want_lower:
-                    yield pname, 'Bool', val
-            else:
-                return                              # unknown: stop parsing
+            found = _read_prop(vmad, pos + 2, vmad[pos])
+            if found is None:
+                return
+            kind, value, pos = found
+            if name.lower() == want_lower:
+                yield pname, kind, value
         if name.lower() == want_lower:
             return
 

@@ -1,0 +1,23 @@
+# Tobias sent Cyrus to Brother Nidal at the Temple of Arkay (RGTEMPLE). Cyrus introduces himself (an opening Cyrus
+# starts: a main-menu topic), asks after Iszara, the company she kept (RGCyrusLog stage 47950: Brother Kithral has
+# disappeared too), goes Back from the sub-menu that answer opens (a silent response), and asks when Kithral was last
+# seen (stage 47940: heading for the park for mandrake root).
+
+case nidal_iszara_kithral
+run
+coc RGTEMPLE
+wait 120
+talk RGNIDAL
+ask "Hello, Brother. I'm Cyrus, recent to this shore."
+hear 600 RGNIDAL Welcome to the temple
+ask "My sister, Iszara, has been missing for near three months. Perhaps you have heard of her?"
+hear 900 RGNIDAL fiery sort
+ask "Do you know anyone that Iszara may have kept company with, vanished nationalist or otherwise?"
+hear 900 RGNIDAL Brother Kithral
+until 600 GetStageDone RGCyrusLog 47950
+ask "Back"
+ask "When did you last see Kithral?"
+hear 900 RGNIDAL mandrake root
+until 600 GetStageDone RGCyrusLog 47940
+bye
+end

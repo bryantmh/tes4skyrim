@@ -922,7 +922,10 @@ def _quest_vmad(rec: dict, edid: str, alias_packages: dict, prop_args: tuple) ->
     this module through overrides.builder.
     See: docs/commentary/script_convert.md#setstage-re-evaluates-alias-packages
     """
-    from ..base.object_scripts import get_quest_script
+    from ..base.object_scripts import authored_vmad, get_quest_script
+    authored = authored_vmad(rec, quest=True)
+    if authored:
+        return authored
     qfid = get_formid(rec, 'FormID')
     stage_frags = quest_stage_fragments(rec)
     attached = get_quest_script(qfid)

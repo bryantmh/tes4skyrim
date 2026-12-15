@@ -1,54 +1,451 @@
 {
-  "_doc": "Redguard people and weapons. See docs/commentary/tes4_export_redguard.md#people and #weapons. Races are UESP's (TamrielMerge's People table); outfits, hair and beards are vanilla Skyrim.esm forms picked per person from contact sheets of their Redguard body models (temp renders, the same method as the Morrowind hair table); morph values are spreads from the race's vanilla mean (npc_face_morrowind FEATURES). Weapon stats are Skyrim.esm's vanilla WEAP DATA of the named tier.",
+  "_doc": "Redguard people and weapons. See docs/commentary/tes4_export_redguard.md#people and #weapons. Races are UESP's (TamrielMerge's People table); outfits, hair and beards are vanilla Skyrim.esm forms picked per person from contact sheets of their Redguard body models (temp renders, the same method as the Morrowind hair table); morph values are spreads from the race's vanilla mean (npc_face_morrowind FEATURES). Weapon stats are Skyrim.esm's vanilla WEAP DATA of the named tier. Creatures (and Clavicus Vile as a child) stand on Skyrim.esm actors, TamrielMerge's Kinds templates, an EditorID prefix resolved to the first match in Skyrim.esm as TamrielMerge does; Clavicus Vile on its male Breton child.",
   "weapons": {
-    "1":  {"tier": "SteelSword",       "damage": 8,  "weight": 10.0, "value": 45,   "kind": "sword", "playable": true},
-    "7":  {"tier": "SteelSword",       "damage": 8,  "weight": 10.0, "value": 45,   "kind": "sword", "playable": false},
-    "13": {"tier": "EbonySword",       "damage": 13, "weight": 15.0, "value": 720,  "kind": "sword", "playable": true},
-    "70": {"tier": "IronSword",        "damage": 4,  "weight": 9.0,  "value": 25,   "kind": "sword", "playable": false},
-    "75": {"tier": "SteelSword",       "damage": 8,  "weight": 10.0, "value": 45,   "kind": "sword", "playable": false},
-    "76": {"tier": "SteelSword",       "damage": 8,  "weight": 10.0, "value": 45,   "kind": "sword", "playable": false},
-    "77": {"tier": "DwarvenBattleaxe", "damage": 20, "weight": 23.0, "value": 300,  "kind": "battleaxe", "playable": false},
-    "78": {"tier": "DaedricSword",     "damage": 14, "weight": 16.0, "value": 1250, "kind": "sword", "playable": false}
+    "1": {
+      "tier": "SteelSword",
+      "damage": 8,
+      "weight": 10.0,
+      "value": 45,
+      "kind": "sword",
+      "playable": true
+    },
+    "7": {
+      "tier": "SteelSword",
+      "damage": 8,
+      "weight": 10.0,
+      "value": 45,
+      "kind": "sword",
+      "playable": false
+    },
+    "13": {
+      "tier": "EbonySword",
+      "damage": 13,
+      "weight": 15.0,
+      "value": 720,
+      "kind": "sword",
+      "playable": true
+    },
+    "70": {
+      "tier": "IronSword",
+      "damage": 4,
+      "weight": 9.0,
+      "value": 25,
+      "kind": "sword",
+      "playable": false
+    },
+    "75": {
+      "tier": "SteelSword",
+      "damage": 8,
+      "weight": 10.0,
+      "value": 45,
+      "kind": "sword",
+      "playable": false
+    },
+    "76": {
+      "tier": "SteelSword",
+      "damage": 8,
+      "weight": 10.0,
+      "value": 45,
+      "kind": "sword",
+      "playable": false
+    },
+    "77": {
+      "tier": "DwarvenBattleaxe",
+      "damage": 20,
+      "weight": 23.0,
+      "value": 300,
+      "kind": "battleaxe",
+      "playable": false
+    },
+    "78": {
+      "tier": "DaedricSword",
+      "damage": 14,
+      "weight": 16.0,
+      "value": 1250,
+      "kind": "sword",
+      "playable": false
+    }
   },
   "people": {
-    "AVIK":     {"name": "Avik", "race": "redguard", "outfit": "0006A15B", "hair": "00051403", "morph": {"nose_drop": 0.5}},
-    "BASIL":    {"name": "Basil", "race": "redguard", "outfit": "0006A15C", "hair": "000513FB"},
-    "BRENNAN":  {"name": "Brennan", "race": "redguard", "outfit": "00045698", "hair": "00051403", "beard": "000CDD8D"},
-    "COYLE":    {"name": "Coyle", "race": "redguard", "outfit": "0002D75E", "hair": "000513FE"},
-    "CRENDAL":  {"name": "Crendal", "race": "breton", "outfit": "0009593C", "hair": "00051406", "beard": "000D2E82", "morph": {"cheek_width": 0.5}},
-    "DRAM":     {"name": "Dram", "race": "dark elf", "outfit": "00057A29", "hair": "000EB7F7", "home": "PALACE"},
-    "DREEKIUS": {"name": "Dreekius", "race": "argonian", "outfit": "0001DC10", "hair": "000D334A"},
-    "ERASMO":   {"name": "Erasmo", "race": "wood elf", "outfit": "000E9AC4", "hair": "", "morph": {"nose_forward": 1.5, "cheek_width": -1.0}},
-    "FALICIA":  {"name": "Falicia", "race": "wood elf", "female": true, "outfit": "0009D5E0", "hair": "000EC3C6"},
-    "FAVIS":    {"name": "Favis", "race": "redguard", "outfit": "0006A15B", "hair": "000513F7"},
-    "GERRICK":  {"name": "Gerrick", "race": "high elf", "outfit": "000E40DD", "hair": "000EC3B2", "morph": {"nose_forward": 1.0, "chin_forward": 0.5}},
-    "ISZARA":   {"name": "Iszara", "race": "redguard", "female": true, "outfit": "0006A15C", "hair": "000EAA75"},
-    "JAGANVIR": {"name": "Jaganvir", "race": "redguard", "outfit": "000E9AC4", "hair": "000E756D"},
-    "JFFER":    {"name": "J'ffer", "race": "khajiit", "outfit": "0007144A", "hair": "000D335B"},
-    "JOTO":     {"name": "Joto", "race": "khajiit", "outfit": "000A1983", "hair": "000D3363"},
-    "KOTARO":   {"name": "Kotaro", "race": "redguard", "outfit": "000B0108", "hair": ""},
-    "KRISAND":  {"name": "Krisandra", "race": "redguard", "female": true, "outfit": "000E40DD", "hair": "000510B2"},
-    "LAKENE":   {"name": "Lakene", "race": "redguard", "outfit": "0002D75D", "hair": "000513FF"},
-    "MAIKO":    {"name": "Maiko K'Elmar", "race": "redguard", "outfit": "0007144A", "hair": "00051403"},
-    "MARIAH":   {"name": "Mariah", "race": "redguard", "female": true, "outfit": "0002D75E", "hair": "000EAA72"},
-    "NGASTA":   {"name": "N'Gasta", "race": "dark elf", "outfit": "0009EF83", "hair": "", "essential": false, "morph": {"brow_forward": 1.5, "cheek_width": -1.5}},
-    "NIDAL":    {"name": "Nidal", "race": "imperial", "outfit": "000C2A5A", "hair": "00051405"},
-    "PRISONER": {"name": "Prisoner", "race": "redguard", "outfit": "000A1983", "hair": "000513FE", "beard": "00017505", "essential": false},
-    "PRNELL":   {"name": "Prnell", "race": "redguard", "outfit": "0006A15B", "hair": "000513FC"},
-    "RICHTON":  {"name": "Amiel Richton", "race": "imperial", "outfit": "0006DEB9", "hair": "0005140C", "home": "PALACE", "morph": {"jaw_width": 1.5, "chin_length": 1.0}},
-    "ROLLO":    {"name": "Rollo", "race": "redguard", "outfit": "000330B9", "hair": "000513FF"},
-    "SABAN":    {"name": "Saban", "race": "redguard", "female": true, "outfit": "0009D5DF", "hair": "001017EE", "skin": "race"},
-    "SIONA":    {"name": "Siona", "race": "redguard", "female": true, "outfit": "0006A15C", "hair": "000510B3"},
-    "TOBIAS":   {"name": "Tobias", "race": "nord", "outfit": "0005FB81", "hair": "000514D5", "beard": "000C3CC6", "morph": {"chin_length": 0.8, "nose_forward": 0.5}},
-    "TRITHICK": {"name": "Trithik", "race": "redguard", "outfit": "0009D5DF", "hair": "000513FD"},
-    "URIK":     {"name": "Urik", "race": "nord", "outfit": "0001E608", "hair": "00051410", "beard": "000C3CC0"},
-    "VANDAR":   {"name": "Vandar", "race": "redguard", "outfit": "00045698", "hair": "00051403", "beard": "000CDD8D"},
-    "YAELI":    {"name": "Yaeli", "race": "redguard", "female": true, "outfit": "000B0108", "hair": "000EAA77"}
+    "AVIK": {
+      "name": "Avik",
+      "race": "redguard",
+      "outfit": "0006A15B",
+      "hair": "00051403",
+      "morph": {
+        "nose_drop": 0.5
+      }
+    },
+    "BASIL": {
+      "name": "Basil",
+      "race": "redguard",
+      "outfit": "0006A15C",
+      "hair": "000513FB"
+    },
+    "BRENNAN": {
+      "name": "Brennan",
+      "race": "redguard",
+      "outfit": "00045698",
+      "hair": "00051403",
+      "beard": "000CDD8D"
+    },
+    "COYLE": {
+      "name": "Coyle",
+      "race": "redguard",
+      "outfit": "0002D75E",
+      "hair": "000513FE"
+    },
+    "CRENDAL": {
+      "name": "Crendal",
+      "race": "breton",
+      "outfit": "0009593C",
+      "hair": "00051406",
+      "beard": "000D2E82",
+      "morph": {
+        "cheek_width": 0.5
+      }
+    },
+    "DRAM": {
+      "name": "Dram",
+      "race": "dark elf",
+      "outfit": "00057A29",
+      "hair": "000EB7F7",
+      "home": "PALACE"
+    },
+    "DREEKIUS": {
+      "name": "Dreekius",
+      "race": "argonian",
+      "outfit": "0001DC10",
+      "hair": "000D334A"
+    },
+    "ERASMO": {
+      "name": "Erasmo",
+      "race": "wood elf",
+      "outfit": "000E9AC4",
+      "hair": "",
+      "morph": {
+        "nose_forward": 1.5,
+        "cheek_width": -1.0
+      }
+    },
+    "FALICIA": {
+      "name": "Falicia",
+      "race": "wood elf",
+      "female": true,
+      "outfit": "0009D5E0",
+      "hair": "000EC3C6"
+    },
+    "FAVIS": {
+      "name": "Favis",
+      "race": "redguard",
+      "outfit": "0006A15B",
+      "hair": "000513F7"
+    },
+    "GERRICK": {
+      "name": "Gerrick",
+      "race": "high elf",
+      "outfit": "000E40DD",
+      "hair": "000EC3B2",
+      "morph": {
+        "nose_forward": 1.0,
+        "chin_forward": 0.5
+      }
+    },
+    "ISZARA": {
+      "name": "Iszara",
+      "race": "redguard",
+      "female": true,
+      "outfit": "0006A15C",
+      "hair": "000EAA75"
+    },
+    "JAGANVIR": {
+      "name": "Jaganvir",
+      "race": "redguard",
+      "outfit": "000E9AC4",
+      "hair": "000E756D"
+    },
+    "JFFER": {
+      "name": "J'ffer",
+      "race": "khajiit",
+      "outfit": "0007144A",
+      "hair": "000D335B"
+    },
+    "JOTO": {
+      "name": "Joto",
+      "race": "khajiit",
+      "outfit": "000A1983",
+      "hair": "000D3363"
+    },
+    "KOTARO": {
+      "name": "Kotaro",
+      "race": "redguard",
+      "outfit": "000B0108",
+      "hair": ""
+    },
+    "KRISAND": {
+      "name": "Krisandra",
+      "race": "redguard",
+      "female": true,
+      "outfit": "000E40DD",
+      "hair": "000510B2"
+    },
+    "LAKENE": {
+      "name": "Lakene",
+      "race": "redguard",
+      "outfit": "0002D75D",
+      "hair": "000513FF"
+    },
+    "MAIKO": {
+      "name": "Maiko K'Elmar",
+      "race": "redguard",
+      "outfit": "0007144A",
+      "hair": "00051403"
+    },
+    "MARIAH": {
+      "name": "Mariah",
+      "race": "redguard",
+      "female": true,
+      "outfit": "0002D75E",
+      "hair": "000EAA72"
+    },
+    "NGASTA": {
+      "name": "N'Gasta",
+      "race": "dark elf",
+      "outfit": "0009EF83",
+      "hair": "",
+      "essential": false,
+      "morph": {
+        "brow_forward": 1.5,
+        "cheek_width": -1.5
+      }
+    },
+    "NIDAL": {
+      "name": "Nidal",
+      "race": "imperial",
+      "outfit": "000C2A5A",
+      "hair": "00051405"
+    },
+    "PRISONER": {
+      "name": "Prisoner",
+      "race": "redguard",
+      "outfit": "000A1983",
+      "hair": "000513FE",
+      "beard": "00017505",
+      "essential": false
+    },
+    "PRNELL": {
+      "name": "Prnell",
+      "race": "redguard",
+      "outfit": "0006A15B",
+      "hair": "000513FC"
+    },
+    "RICHTON": {
+      "name": "Amiel Richton",
+      "race": "imperial",
+      "outfit": "0006DEB9",
+      "hair": "0005140C",
+      "home": "PALACE",
+      "morph": {
+        "jaw_width": 1.5,
+        "chin_length": 1.0
+      }
+    },
+    "ROLLO": {
+      "name": "Rollo",
+      "race": "redguard",
+      "outfit": "000330B9",
+      "hair": "000513FF"
+    },
+    "SABAN": {
+      "name": "Saban",
+      "race": "redguard",
+      "female": true,
+      "outfit": "0009D5DF",
+      "hair": "001017EE",
+      "skin": "race"
+    },
+    "SIONA": {
+      "name": "Siona",
+      "race": "redguard",
+      "female": true,
+      "outfit": "0006A15C",
+      "hair": "000510B3"
+    },
+    "TOBIAS": {
+      "name": "Tobias",
+      "race": "nord",
+      "outfit": "0005FB81",
+      "hair": "000514D5",
+      "beard": "000C3CC6",
+      "morph": {
+        "chin_length": 0.8,
+        "nose_forward": 0.5
+      }
+    },
+    "TRITHICK": {
+      "name": "Trithik",
+      "race": "redguard",
+      "outfit": "0009D5DF",
+      "hair": "000513FD"
+    },
+    "URIK": {
+      "name": "Urik",
+      "race": "nord",
+      "outfit": "0001E608",
+      "hair": "00051410",
+      "beard": "000C3CC0"
+    },
+    "VANDAR": {
+      "name": "Vandar",
+      "race": "redguard",
+      "outfit": "00045698",
+      "hair": "00051403",
+      "beard": "000CDD8D"
+    },
+    "YAELI": {
+      "name": "Yaeli",
+      "race": "redguard",
+      "female": true,
+      "outfit": "000B0108",
+      "hair": "000EAA77"
+    },
+    "YAELIISL": {
+      "name": "Yaeli",
+      "race": "redguard",
+      "female": true,
+      "outfit": "000B0108",
+      "hair": "000EAA77",
+      "home": "ISLAND"
+    }
   },
   "kinds": [
-    {"prefix": "GUARD",   "name": "Imperial Guard", "race": "imperial", "outfit": "000AD23E", "hairs": ["00051405", "00051406", "0005140C"], "skin": "race"},
-    {"prefix": "THUG",    "name": "Island Thug",    "race": "imperial", "outfit": "0001E608", "hairs": ["", "00051406", "00051405"], "beards": ["", "000CDD8D", "00017505"]},
-    {"prefix": "PIRATE",  "name": "League Pirate",  "race": "redguard", "outfit": "00045698", "hairs": ["00051403", "000513FF", "000513FE", "000513FD"], "beards": ["", "000CDD8D"]},
-    {"prefix": "SPIRATE", "name": "Pirate",         "race": "redguard", "outfit": "00045698", "hairs": ["00051403", "000513FF", "000513FE", "000513FD"], "beards": ["", "000CDD8D"]}
+    {
+      "prefix": "GUARD",
+      "name": "Imperial Guard",
+      "race": "imperial",
+      "outfit": "000AD23E",
+      "hairs": [
+        "00051405",
+        "00051406",
+        "0005140C"
+      ],
+      "skin": "race"
+    },
+    {
+      "prefix": "THUG",
+      "name": "Island Thug",
+      "race": "imperial",
+      "outfit": "0001E608",
+      "hairs": [
+        "",
+        "00051406",
+        "00051405"
+      ],
+      "beards": [
+        "",
+        "000CDD8D",
+        "00017505"
+      ]
+    },
+    {
+      "prefix": "PIRATE",
+      "name": "League Pirate",
+      "race": "redguard",
+      "outfit": "00045698",
+      "hairs": [
+        "00051403",
+        "000513FF",
+        "000513FE",
+        "000513FD"
+      ],
+      "beards": [
+        "",
+        "000CDD8D"
+      ]
+    },
+    {
+      "prefix": "SPIRATE",
+      "name": "Pirate",
+      "race": "redguard",
+      "outfit": "00045698",
+      "hairs": [
+        "00051403",
+        "000513FF",
+        "000513FE",
+        "000513FD"
+      ],
+      "beards": [
+        "",
+        "000CDD8D"
+      ]
+    }
+  ],
+  "creatures": [
+    {
+      "prefix": "GOBLIN",
+      "name": "Goblin",
+      "template": "023A99",
+      "hostile": true
+    },
+    {
+      "prefix": "OGRE",
+      "name": "Ogre",
+      "template": "023AAE",
+      "hostile": true
+    },
+    {
+      "prefix": "TROLL",
+      "name": "Troll",
+      "template": "023ABA",
+      "hostile": true
+    },
+    {
+      "prefix": "SKEL",
+      "name": "Skeleton",
+      "template": "02D1DE",
+      "hostile": true
+    },
+    {
+      "prefix": "ZOMBIE",
+      "name": "Zombie",
+      "template": "055937",
+      "hostile": true
+    },
+    {
+      "prefix": "RAT",
+      "name": "Rat",
+      "template": "023AB7",
+      "hostile": true
+    },
+    {
+      "prefix": "GOLEM",
+      "name": "Dwarven Golem",
+      "template": "10F9B9",
+      "hostile": true
+    },
+    {
+      "prefix": "DRBOT",
+      "name": "Dwarven Automaton",
+      "template": "10EC89",
+      "hostile": true
+    },
+    {
+      "prefix": "VILEDOG",
+      "name": "Barbas",
+      "template": "023A92",
+      "hostile": false
+    },
+    {
+      "prefix": "VR_GARD",
+      "name": "Guardian",
+      "template": "023A95",
+      "hostile": true
+    },
+    {
+      "prefix": "VILEKID",
+      "name": "Clavicus Vile",
+      "template": "019A2C",
+      "hostile": false
+    }
   ]
 }

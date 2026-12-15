@@ -29,7 +29,7 @@ from ..base.equivalents import (
     weapon_skill_stagger,
 )
 from .magic_variants import (DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER, RANGE_DELIVERY,
-                             UNCASTABLE_SPELL_TYPES, ability_variant,
+                             UNCASTABLE_SPELL_TYPES, ability_variant, authored_effect,
                              bound_assoc_is_armor,
                              bound_item_assoc, bound_script_variant,
                              delivery_variant, get_mgef_formid,
@@ -371,7 +371,7 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
         if self_only and get_str(rec, f'Effect[{i}].Type') not in ('', 'Self'):
             continue
         code = get_str(rec, f'Effect[{i}].EFID')
-        mgef_fid = _slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0
+        mgef_fid = authored_effect(rec, i, writer) or (_slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0)
         if mgef_fid and disease:
             mgef_fid = contact_effect(mgef_fid, disease, len(effects),
                                       effects[0][0] if effects else 0, writer)

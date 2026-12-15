@@ -1,0 +1,390 @@
+"""Redguard conversations followed through their SOUP code: every way through as conditions and what happens.
+
+Ported from TamrielMerge's RgDialogue.cs (Follow, Evaluate, FunctionAtom, MenuItems), permission granted. A path
+runs from a cursor to a menu, a goodbye or a dead end; an `if` on a flag or variable not known on the path splits
+it, each side keeping its condition. Events are tuples: ('player', tag), ('npc', tag), ('log', tag),
+('set', key, value), ('give', item, count), ('attack',), ('menu', address), ('bye',).
+See: docs/commentary/tes4_export_redguard.md#dialogue
+"""
+
+from collections import Counter
+from dataclasses import dataclass, field, replace
+
+from .redguard_soup import AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, OtherStmt
+
+#: Paths kept per follow, and statements walked per path before it is cut off as a goodbye.
+MAX_ROUTES, MAX_STEPS = 24, 3000
+#: Comparisons: =, !=, <, >, <=, >=.
+EQ, NE, LT, GT, LE, GE = range(6)
+_NEGATED = {EQ: NE, NE: EQ, LT: GE, GT: LE, LE: GT, GE: LT}
+#: An if's conjunctions.
+AND, OR = 1, 2
+#: Tests a talk always passes: the player stands before the speaker, facing them.
+FACING = ('PlayerArc', 'PlayerLooking', 'PlayerInSight', 'PlayerFacing')
+#: Functions assumed 0 without being counted as unhandled.
+QUIETLY_ASSUMED = ('PlayerDistance', 'IsHoldingWeapon', 'isFighting', 'ACTIVATE')
+#: Functions a path's calls name.
+CALLS = ('RTX', 'rtxAnim', 'RTXp', 'RTXpAnim', 'AddLog', 'menuNew', 'menuAddItem', 'menuProc', 'menuSelection',
+         'AddItem', 'DropItem', 'SubItem', 'beginCombat', 'PlayerLineUp')
+#: What each line-playing call says.
+SAYS = {'RTX': 'npc', 'rtxAnim': 'npc', 'RTXp': 'player', 'RTXpAnim': 'player', 'AddLog': 'log'}
+
+
+@dataclass(frozen=True)
+class Atom:
+    """A condition: `key` ('F<flag>', 'L:<actor>:<variable>' or 'FN:<function>:...') compared with a number."""
+    key: str
+    cmp: int
+    value: int
+
+    def negated(self) -> 'Atom':
+        """The opposite condition."""
+        return replace(self, cmp=_NEGATED[self.cmp])
+
+    def test(self, v: int) -> bool:
+        """Whether `v` passes."""
+        return (v == self.value, v != self.value, v < self.value, v > self.value, v <= self.value,
+                v >= self.value)[self.cmp]
+
+
+@dataclass
+class Route:
+    """One way through: conditions (every clause holds; a clause holds when any atom does) and events."""
+    conditions: list
+    events: list
+
+
+@dataclass
+class MenuItem:
+    """A menu's item: its text tag, selection index, conditions, the variable the selection goes in, and the code after."""
+    tag: int
+    index: int
+    conditions: list
+    selection_key: str
+    after: 'Cursor'
+
+
+class Index:
+    """Every statement of a program by address (its frames from the top), and where menus start."""
+
+    def __init__(self, body: list, menu_new: int):
+        """Index `body`; a call to `menu_new` starts a menu."""
+        self.at, self.menus = {}, set()
+        self._add(body, [], menu_new)
+
+    def _add(self, body: list, parents: list, menu_new: int) -> None:
+        """Index one statement list under `parents`."""
+        for i, st in enumerate(body):
+            here = parents + [(body, i)]
+            self.at.setdefault(st.address, here)
+            if isinstance(st, CallStmt) and st.function == menu_new:
+                self.menus.add(st.address)
+            if isinstance(st, IfStmt):
+                self._add(st.body, here, menu_new)
+
+
+class Cursor:
+    """A place in a program: the statement-list frames down to it, and the frames gosubs return to."""
+
+    def __init__(self, frames, calls=()):
+        """Start at `frames` with `calls` pending returns."""
+        self.frames = list(frames)
+        self.calls = [list(c) for c in calls]
+
+    def clone(self) -> 'Cursor':
+        """An independent copy."""
+        return Cursor(self.frames, self.calls)
+
+    def current(self):
+        """The statement here, leaving finished lists; None at the end of the code."""
+        while self.frames:
+            body, i = self.frames[-1]
+            if i < len(body):
+                return body[i]
+            self.frames.pop()
+            if self.frames:
+                self.advance()
+        return None
+
+    def advance(self) -> None:
+        """On to the next statement."""
+        body, i = self.frames[-1]
+        self.frames[-1] = (body, i + 1)
+
+    def back(self) -> bool:
+        """Return from a gosub; False when none is pending."""
+        if not self.calls:
+            return False
+        self.frames = self.calls.pop()
+        self.advance()
+        return True
+
+
+@dataclass
+class Talk:
+    """One actor's program and what decides its tests: function names, items with records, objects with
+    references, and where the speaker stands (Redguard x, z)."""
+    names: list
+    actor: str
+    program: object
+    items: frozenset = frozenset()
+    referenced: frozenset = frozenset()
+    position: tuple = None
+    unhandled: Counter = field(default_factory=Counter)
+
+    def __post_init__(self):
+        """Index the program and look up the function ids paths use."""
+        self.fn = {name: self.names.index(name) if name in self.names else -1 for name in CALLS}
+        self.index = Index(self.program.body, self.fn['menuNew'])
+
+    def key(self, value):
+        """A flag's or this actor's variable's key, else None."""
+        if isinstance(value, Flag):
+            return f'F{value.index}'
+        return f'L:{self.actor}:{value.index}' if isinstance(value, Local) else None
+
+    def named(self, target):
+        """The script a 'string:N' target names, else None."""
+        if not target or not target.startswith('string:'):
+            return None
+        n = int(target[7:])
+        return self.program.strings[n].upper() if n < len(self.program.strings) else None
+
+    def name(self, function: int) -> str:
+        """A function's name ('' when out of the table)."""
+        return self.names[function] if 0 <= function < len(self.names) else ''
+
+
+@dataclass
+class _Path:
+    """A path being walked."""
+    cursor: Cursor
+    known: dict
+    conditions: list
+    events: list
+    steps: int = 0
+
+    def end(self, event: tuple) -> Route:
+        """The path's route, ended by `event`."""
+        return Route(self.conditions, self.events + [event])
+
+
+def follow(talk: Talk, start: Cursor, known: dict, conditions: list, start_menu: int = -1) -> list:
+    """Every route from `start` (at most MAX_ROUTES), knowing `known` values under `conditions`."""
+    results, work = [], [_Path(start, dict(known), list(conditions), [])]
+    while work and len(results) < MAX_ROUTES:
+        results.append(_walk(talk, work, work.pop(), start_menu))
+    return results
+
+
+def _walk(talk: Talk, work: list, path: _Path, start_menu: int) -> Route:
+    """Walk one path to its end, queueing the other side of each undecided if."""
+    while True:
+        path.steps += 1
+        if path.steps > MAX_STEPS:
+            return path.end(('bye',))
+        st = path.cursor.current()
+        if st is None:
+            if path.cursor.back():
+                continue
+            return path.end(('bye',))
+        handler = _HANDLERS.get(type(st))
+        ended = handler(talk, work, path, st, start_menu) if handler else path.cursor.advance()
+        if ended is not None:
+            return ended
+
+
+def _call(talk: Talk, _work, path: _Path, st: CallStmt, _menu):
+    """A line said, a log written, an item given or taken, an attack; a new menu ends the path, and the next
+    PlayerLineUp (the talk starting over) ends it as a goodbye."""
+    fn = talk.fn
+    if st.function == fn['menuNew']:
+        return path.end(('menu', st.address))
+    if st.function == fn['PlayerLineUp'] and path.steps > 1:
+        return path.end(('bye',))
+    args = [a.v if isinstance(a, Num) else None for a in st.args]
+    said = next((kind for name, kind in SAYS.items() if fn[name] == st.function), None)
+    if said and args and args[0] is not None:
+        path.events.append((said, args[0]))
+    gives = (fn['AddItem'], fn['DropItem'], fn['SubItem'])
+    if st.function in gives and len(args) >= 2 and None not in args[:2] and args[1]:
+        path.events.append(('give', args[0], args[1] if st.function == fn['AddItem'] else -args[1]))
+    elif st.function == fn['beginCombat'] and st.target in (None, 'Me'):
+        path.events.append(('attack',))
+    path.cursor.advance()
+    return None
+
+
+def _assign(talk: Talk, _work, path: _Path, st: AssignStmt, _menu):
+    """A flag or variable set to a number, or stepped from a known value; anything else forgets it."""
+    key = talk.key(st.target)
+    if key:
+        formula = st.formula
+        if len(formula) == 1 and isinstance(formula[0][0], Num) and formula[0][1] == 0:
+            path.known[key] = formula[0][0].v
+            path.events.append(('set', key, formula[0][0].v))
+        elif (len(formula) == 2 and talk.key(formula[0][0]) == key and isinstance(formula[1][0], Num)
+              and key in path.known):
+            step = {1: formula[1][0].v, 2: -formula[1][0].v}.get(formula[0][1], 0)
+            path.known[key] += step
+            path.events.append(('set', key, path.known[key]))
+        else:
+            path.known.pop(key, None)
+    path.cursor.advance()
+    return None
+
+
+def _if(talk: Talk, work: list, path: _Path, st: IfStmt, _menu):
+    """Enter or skip a decided if; an undecided one is entered under its conditions and skipped under their negation."""
+    verdict, atoms, any_or = evaluate(talk, st, path.known)
+    if verdict is not None:
+        if verdict:
+            path.cursor.frames.append((st.body, 0))
+        else:
+            path.cursor.advance()
+        return None
+    skip = path.cursor.clone()
+    skip.advance()
+    negated = [[a.negated()] for a in atoms] if any_or else ([[a.negated() for a in atoms]] if atoms else [])
+    work.append(_Path(skip, dict(path.known), path.conditions + negated, list(path.events), path.steps))
+    path.known = dict(path.known)
+    if any_or:
+        path.conditions = path.conditions + [atoms]
+    else:
+        path.conditions = path.conditions + [[a] for a in atoms]
+        path.known.update({a.key: a.value for a in atoms if a.cmp == EQ})
+    path.cursor.frames.append((st.body, 0))
+    return None
+
+
+def _jump(talk: Talk, _work, path: _Path, st: JumpStmt, start_menu: int):
+    """goto/end: to a menu ends the path, else on there; gosub: there and back."""
+    at = talk.index.at
+    if st.kind in ('goto', 'end'):
+        if st.to in talk.index.menus or st.to == start_menu:
+            return path.end(('menu', st.to))
+        if st.to not in at:
+            return path.end(('bye',))
+        path.cursor.frames = list(at[st.to])
+    elif st.kind == 'gosub' and st.to in at:
+        path.cursor.calls.append(list(path.cursor.frames))
+        path.cursor.frames = list(at[st.to])
+    else:
+        path.cursor.advance()
+    return None
+
+
+def _other(_talk, _work, path: _Path, st: OtherStmt, _menu):
+    """return goes back from a gosub (or ends the talk); endint ends it."""
+    if st.what == 'endint' or (st.what == 'return' and not path.cursor.back()):
+        return path.end(('bye',))
+    if st.what != 'return':
+        path.cursor.advance()
+    return None
+
+
+_HANDLERS = {CallStmt: _call, AssignStmt: _assign, IfStmt: _if, JumpStmt: _jump, OtherStmt: _other}
+
+
+def evaluate(talk: Talk, st: IfStmt, known: dict) -> tuple:
+    """(verdict True/False, or None with the atoms to condition on; whether they are or-ed)."""
+    atoms = []
+    values = [_condition_value(talk, (lhs, cmp, rhs), known, atoms) for lhs, cmp, rhs, _ in st.conditions]
+    conjunctions = {c[3] for c in st.conditions}
+    any_or = OR in conjunctions
+    if any_or and AND in conjunctions:
+        return (None if atoms else all(v is True for v in values)), [], False
+    if any_or:
+        if any(v is True for v in values):
+            return True, [], True
+        return (None, atoms, True) if atoms else (False, [], True)
+    if any(v is False for v in values):
+        return False, [], False
+    return (None, atoms, False) if atoms else (True, [], False)
+
+
+def _condition_value(talk: Talk, condition: tuple, known: dict, atoms: list):
+    """One comparison's value, or None after adding its atom to `atoms`."""
+    lhs, cmp, rhs = condition
+    key = talk.key(lhs)
+    if key and isinstance(rhs, Num):
+        atom = Atom(key, cmp, rhs.v)
+        if key in known:
+            return atom.test(known[key])
+        atoms.append(atom)
+        return None
+    if not (isinstance(lhs, FnValue) and isinstance(rhs, Num)):
+        return False
+    found = function_atom(talk, lhs, cmp, rhs.v)
+    if found is None:
+        name = talk.name(lhs.function)
+        if name not in QUIETLY_ASSUMED:
+            talk.unhandled[name] += 1
+        return Atom('', cmp, rhs.v).test(-1 if name == 'menuSelection' else 0)
+    atom, value = found
+    if atom:
+        atoms.append(atom)
+        return None
+    return value
+
+
+def function_atom(talk: Talk, fv: FnValue, cmp: int, value: int):
+    """(atom, None) for a game test kept as a condition, (None, verdict) for one decided, None when not handled."""
+    name = talk.name(fv.function)
+    args = [a.v if isinstance(a, Num) else None for a in fv.args]
+    decide = Atom('', cmp, value).test
+    if name == 'HaveItem' and args and args[0] in talk.items:
+        return Atom(f'FN:HaveItem:{args[0]}', cmp, value), None
+    if name == 'isDead':
+        named = talk.named(fv.target)
+        return (Atom(f'FN:isDead:{named}', cmp, value), None) if named in talk.referenced else (None, decide(0))
+    if name in FACING:
+        return None, decide(1)
+    if name == 'InRectangle' and talk.position and len(args) >= 4 and None not in args[:4]:
+        x, z = talk.position
+        inside = min(args[0], args[2]) <= x <= max(args[0], args[2]) and min(args[1], args[3]) <= z <= max(args[1], args[3])
+        return None, decide(1 if inside else 0)
+    if name == 'health':
+        return (Atom('FN:health:Player', cmp, value), None) if fv.target == 'Player' else (None, decide(100))
+    return None
+
+
+def menu_items(talk: Talk, menu: int) -> list:
+    """A menu's items: each menuAddItem between menuNew and menuProc (with its if's conditions), and where the code
+    goes on once `selection = menuSelection()` stores the choice."""
+    at = talk.index.at.get(menu)
+    if not at:
+        return []
+    body, i = at[-1]
+    found, i = [], i + 1
+    while i < len(body) and not (isinstance(body[i], CallStmt) and body[i].function == talk.fn['menuProc']):
+        found += _menu_entry(talk, body[i])
+        i += 1
+    for j in range(i + 1, len(body)):
+        st = body[j]
+        if (isinstance(st, AssignStmt) and st.formula and isinstance(st.formula[0][0], FnValue)
+                and st.formula[0][0].function == talk.fn['menuSelection'] and talk.key(st.target)):
+            after = Cursor(at[:-1] + [(body, j + 1)])
+            return [MenuItem(tag, index, conds, talk.key(st.target), after) for tag, index, conds in found]
+    return []
+
+
+def _menu_entry(talk: Talk, st) -> list:
+    """[(tag, index, conditions)] of one statement between menuNew and menuProc."""
+    add = talk.fn['menuAddItem']
+    if isinstance(st, CallStmt):
+        call, conds = st, []
+    elif isinstance(st, IfStmt):
+        call = next((b for b in st.body if isinstance(b, CallStmt) and b.function == add), None)
+        if call is None:
+            return []
+        verdict, atoms, any_or = evaluate(talk, st, {})
+        if verdict is False:
+            return []
+        conds = [atoms] if any_or else [[a] for a in atoms]
+    else:
+        return []
+    if call.function != add or len(call.args) < 3:
+        return []
+    tag, index = call.args[0], call.args[2]
+    return [(tag.v, index.v, conds)] if isinstance(tag, Num) and isinstance(index, Num) else []

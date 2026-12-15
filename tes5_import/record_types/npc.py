@@ -21,6 +21,7 @@ from ..actors.disease_contact import HUMANOID_ATTACKS, actor_diseases, attack_su
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors import npc_face_morrowind as morrowind_faces
 from ..actors.npc_face_mapper import build_face_tail_subs, build_pnam_subs
+from ..actors.leveled_actors import template_npc
 from ..actors.outfits import split_inventory
 from ..actors.vampirism_morrowind import carrier_bloods
 from ..packages.actor_wiring import (CSTY_DEFAULT, DPLT_NPC_LIST, authored_packages,
@@ -360,6 +361,8 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
     COCT CNTO[] AIDT PKID[] KSIZ KWDA CNAM FULL SHRT DATA DNAM
     PNAM[] HCLF ZNAM GNAM NAM5 NAM6 NAM7 NAM8 DOFT SOFT ...
     """
+    if rec.get('Template'):
+        return template_npc(rec)
     race_edid, skyrim_race, gender = resolve_npc_race(rec)
 
     subs = b''

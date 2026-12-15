@@ -20,6 +20,7 @@ String Property NehrimPlugin       = "Nehrim.esm"           Auto
 String Property ArktwendPlugin     = "Arktwend_English.esm" Auto
 String Property FalloutNVPlugin    = "FalloutNV.esm"        Auto
 String Property Fallout3Plugin     = "Fallout3.esm"         Auto
+String Property RedguardPlugin     = "Redguard.esm"         Auto
 
 ; ---------------------------------------------------------------------------
 ; Per-game entry points. GetFormFromFile takes a form's ID *within its own
@@ -73,6 +74,14 @@ Int Property Fallout3ChargenID     = 0x0001F388 Auto
 Int Property Fallout3StartMarkerID = 0x00039562 Auto
 Int Property Fallout3ChargenStage  = 0          Auto
 Int Property Fallout3ProbeID       = 0x00014E83 Auto
+
+; Redguard   RGStart 009AEC6B — no stage: starting it gives Cyrus's starting
+;            inventory (TMRgStart), and RGStartMarker 00436EFC is WORLD.INI's
+;            start (START, marker 0) on Brennan's boat. The opening is the START
+;            scene's own scripts, run when its cell loads.
+; See: docs/commentary/tesgameselect.md#redguard
+Int Property RedguardStartID       = 0x009AEC6B Auto
+Int Property RedguardStartMarkerID = 0x00436EFC Auto
 
 ; Vanilla Morrowind has NO chargen quest and NO start marker to move to: the
 ; opening is object scripts, set running by the TES3 global CharGenState. The
@@ -152,6 +161,7 @@ GlobalVariable Property HasNehrim       Auto
 GlobalVariable Property HasArktwend     Auto
 GlobalVariable Property HasFalloutNV    Auto
 GlobalVariable Property HasFallout3     Auto
+GlobalVariable Property HasRedguard     Auto
 
 ; Set true the moment the prompt has been shown, so a second entry (quest
 ; restart, re-add on an existing save, a stray SetStage) can never re-ask.
@@ -174,7 +184,8 @@ Int Property GAME_NEHRIM       = 4 AutoReadOnly
 Int Property GAME_ARKTWEND     = 5 AutoReadOnly
 Int Property GAME_FALLOUTNV    = 6 AutoReadOnly
 Int Property GAME_FALLOUT3     = 7 AutoReadOnly
-Int Property GAME_COUNT        = 8 AutoReadOnly
+Int Property GAME_REDGUARD     = 8 AutoReadOnly
+Int Property GAME_COUNT        = 9 AutoReadOnly
 
 ; The GAME_* numbering this save was written with. Saves from before the
 ; reorder load with 0 and are renumbered once by MigrateIds().
@@ -186,7 +197,7 @@ Int Property ID_VERSION = 1 AutoReadOnly
 Int gameCount
 
 ; Bitmask of the installed gated games: bit 0 Oblivion, 1 Morrowind,
-; 2 Morroblivion, 3 Nehrim, 4 Arktwend, 5 FalloutNV, 6 Fallout3.
+; 2 Morroblivion, 3 Nehrim, 4 Arktwend, 5 FalloutNV, 6 Fallout3, 7 Redguard.
 Int installedMask
 
 ; ---------------------------------------------------------------------------
@@ -332,6 +343,8 @@ Bool Function BeginGame(Int game)
     Return BeginFalloutNV()
   ElseIf game == GAME_FALLOUT3
     Return BeginFallout3()
+  ElseIf game == GAME_REDGUARD
+    Return BeginRedguard()
   EndIf
   Return false
 EndFunction
@@ -356,6 +369,8 @@ Function DetectInstalledGames()
           IsPluginPresent(FalloutNVPlugin, FalloutNVChargenID), 32)
   SetGate(HasFallout3, \
           IsPluginPresent(Fallout3Plugin, Fallout3ProbeID), 64)
+  SetGate(HasRedguard, \
+          IsPluginPresent(RedguardPlugin, RedguardStartID), 128)
 
   ; A menu that never appeared, or appeared with the wrong buttons, is ALWAYS
   ; this pass: gameCount 1 means nothing was detected.
@@ -477,6 +492,15 @@ Bool Function BeginFallout3()
   EndIf
   HandOff(chargen, Fallout3ChargenStage, \
           GetRefFrom(Fallout3StartMarkerID, Fallout3Plugin))
+  Return true
+EndFunction
+
+Bool Function BeginRedguard()
+  Quest start = GetQuestFrom(RedguardStartID, RedguardPlugin)
+  If start == None
+    Return false
+  EndIf
+  HandOff(start, 0, GetRefFrom(RedguardStartMarkerID, RedguardPlugin))
   Return true
 EndFunction
 

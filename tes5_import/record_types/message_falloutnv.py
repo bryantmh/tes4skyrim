@@ -9,6 +9,7 @@ a converter of their own.
 See: docs/commentary/tes4_export_falloutnv.md#mesg-export
 """
 
+from ..base.conditions import convert_ctda_list
 from .common import (get_formid, get_int, get_str, pack_record,
                      pack_string_subrecord, pack_subrecord,
                      pack_uint32_subrecord)
@@ -44,6 +45,7 @@ def convert_MESG(rec: dict) -> bytes:
         if not text:
             break
         subs += pack_string_subrecord('ITXT', text)
+        subs += b''.join(pack_subrecord('CTDA', c) for c in convert_ctda_list(rec, prefix=f'Button[{i}].'))
         i += 1
 
     return pack_record('MESG', get_formid(rec, 'FormID'),

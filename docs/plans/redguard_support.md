@@ -286,12 +286,14 @@ conditions false.
 
   The exporter implements it.
 - **Engine scripts:** `TMRgSoup.psc`, `TMRgState.psc`, `TMRgMove.psc`, `TMRgRope.psc`,
-  `TMRgUseItem.psc` and `TMRgLaw.psc` ship from a **Redguard-only** static folder, so a
+  `TMRgUseItem.psc` and `TMRgLaw.psc` ship from a **Redguard-only** folder
+  (`tes4_export/redguard_engine/`, copied into the export's `papyrus/` folder), so a
   change never rebuilds the other games'
-  ([static scripts rebuild all](../../CLAUDE.md#static-scripts-rebuild-all)). Two edits
-  needed:
-  - remove the `TMStoryOrder` call (TamrielMerge's time travel, `TMRgSoup.psc:3013`);
-  - route `TMNative.FreeCamera` per decision 4.
+  ([static scripts rebuild all](../../CLAUDE.md#static-scripts-rebuild-all)). Edits made
+  2026-12-15 ([commentary](../commentary/tes4_export_redguard.md#papyrus)):
+  - the `TMStoryOrder` call removed (TamrielMerge's time travel);
+  - camera shots (`TMNative.FreeCamera`) do nothing for now (user, 2026-12-15);
+  - a talker's script held while it is in dialogue with the player.
 - **Attachment (one small importer change).** The exporter writes the script and its
   properties on the record that carries it:
 
@@ -392,12 +394,38 @@ Each phase ends with in-game proof on a headless instance (the `test-instances` 
    still to come. The world keeps Redguard's own scale (no stretch). Proof: arrive at the Stros M'Kai docks, walk into the Draggin Tale and back,
    `tfc` shots of the harbor and an interior beside Redguard screenshots.
 3. **Items and actors.** Needs decision 4. Proof: people stand where Redguard places
-   them; items can be picked up and read.
+   them; items can be picked up and read. *Records done 2026-12-15*: every ITEM.INI
+   index has a record (gold, weapons, 17 ALCH, 19 BOOK, 9 KEYM, 34 MISC), 58 with
+   Redguard's model. Still to come: placed items, the player's starting inventory
+   (`player_total`), the torch, and usable items' use scripts (with the scripts).
 4. **Dialogue and log.** Proof: a full conversation with a voiced speaker (Brennan or
    Favis), a flag set by one conversation opening a topic in another, a log entry
-   added.
+   added. *Done 2026-12-15* ([commentary](../commentary/tes4_export_redguard.md#dialogue)):
+   32 actors, 1,745 topics, 2,712 responses, 3,232 voiced lines; cases
+   `redguard_main/0100_tobias` (Tobias's greeting, reunion, Iszara and the temple,
+   log stages 47510 and 48240) and `0200_nidal` (Iszara, Kithral, a sub-menu's Back,
+   stages 47950 and 47940) pass in one run from `--cell RGTAVERN`. The 6 talkers with no person record (CV_PASS
+   the caverns' door, PARROT, VILEKID, VR_GARD1/2, YAELIISL) wait for the scripts; 26 `AtNodeMarker` tests
+   are assumed false until markers are exported.
 5. **Scripts.** Translate, compile, attach. Proof: a lever puzzle and a scripted door;
    coverage counts (native / approximate / no effect) recorded in the commentary doc.
+   *In progress 2026-12-15* ([translation](../commentary/tes4_export_redguard.md#papyrus),
+   [attachment](../commentary/tes4_export_redguard.md#script-attachment)): 1,632 programs as
+   904 scripts, all compiled with the engine; 2,938 carriers (people, props as activators,
+   markers) and the RGScripts quest attached; camera shots do nothing for now (user,
+   2026-12-15). In game the tavern's and temple's scripts run (program counters advancing),
+   the docks' arrival locks Cyrus out and lets go, and the dialogue cases pass 3/3 in one
+   run with a talker's script held while it talks
+   ([why](../commentary/tes4_export_redguard.md#talker-hold)). Attached since
+   ([commentary](../commentary/tes4_export_redguard.md#script-menus) and the sections
+   after it): 745 sound effects, 48 menu pages, 17 use items, 20 screen pictures,
+   62 script lights, 78 named objects' carriers, the movement quest (9,297 ledges,
+   29 ropes, 18 with landings), the law quest (144 guards) and the new-game start.
+   In game: the DRINT lever `DR_LVRD1` lines Cyrus up and rotates and returns, a
+   catacomb rope swings him to its landing, the line-up lets go of him
+   ([why](../commentary/tes4_export_redguard.md#line-up-release)), and scripts poll at
+   most once a second ([tick rate](../commentary/tes4_export_redguard.md#tick-rate)):
+   the lever pulls in about 4.6 s (was 11-14 s).
 6. **Opening, ledges, ropes, sounds, music, movies,** then the main quest's cases.
 
 Navmesh for every phase from 2 on uses our generator; follow the `navmesh` skill's
@@ -414,7 +442,7 @@ rules.
 | SOUP translator (RgPapyrus.cs) | 884 | verbatim |
 | Script context and properties (RgScripts.cs, part) | ~700 of 1,077 | rewritten against the exporter |
 | Terrain tile mix (RgTileMix.cs) | 160 | verbatim |
-| Papyrus engine (TMRg*.psc) | 4,381 | shipped as-is, two edits |
+| Papyrus engine (TMRg*.psc) | 4,381 | shipped with six edits (camera shots, TMStoryOrder, talker hold, line-up release, tick rate, flag reads) |
 | Model writer (4.0.0.2 NIF) | (235 in nifly) | new, small: our converter does the rest |
 | Importer: script keys to VMAD, float arrays | none | new, ~60 |
 | Later: ledges and ropes (RgEngine.cs), movies | ~510 | port when reached |

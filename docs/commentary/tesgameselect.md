@@ -122,6 +122,7 @@ base-record items (see [#mq101-takeover](#mq101-takeover)).
 | Arktwend | Arktwend's own `Player`: `common_robe_02_rr` plus the same three |
 | FalloutNV | nothing: `VCG00` stage 0 removes the Pip-Boy, the only thing its record carries |
 | Fallout 3 | nothing: the player is born in `CG00`, and the CG quests hand out the vault suit and Pip-Boy as the years pass |
+| Redguard | ITEM.INI's `player_total`: 52 gold and 5 of item 4, given by Redguard.esm's own `RGStart` (`TMRgStart`) |
 
 The TES3 exporter drops the `Player` NPC record, so these came from the source
 files. Arktwend's ids were read from an authored-mode export (the only mode it
@@ -129,6 +130,17 @@ may be built in — see
 [tes4_export_morrowind.md](tes4_export_morrowind.md#masters)); its clothing
 records hash to the same ids as Morrowind.esm's. The robe is equipped last so it
 is the one worn.
+
+## <a id="redguard"></a>Redguard
+
+Redguard has no chargen quest. Its export writes `RGStart` (`QUST 009AEC6B`,
+also the probe) and `RGStartMarker` (`REFR 00436EFC`, WORLD.INI's start: the
+START map's marker 0, on Brennan's boat). `BeginRedguard` moves the player to
+the marker and starts `RGStart`, which gives the starting inventory; START's
+own translated scripts then play the opening when its cell loads. No race menu:
+the player is Cyrus. Both FormIDs are hashes of fixed export keys
+(`qust:RGStart`, `place:0:0`), so they stay put across builds
+([tes4_export_redguard.md](tes4_export_redguard.md#new-game)).
 
 ## <a id="travel-scroll"></a>The travel scroll
 

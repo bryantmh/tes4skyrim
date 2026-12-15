@@ -777,13 +777,15 @@ def _info_responses(rec: dict) -> bytes:
     TES4's 12-byte TRDT becomes TES5's 24-byte one: EmotionType(U32)
     EmotionVal(U32) Unused(4) RespNum(U8) Unused(3) Sound(FormID=0)
     Flags(U8=1 UseEmotionAnim) Unused(3). Text and emotion are preserved.
+    A `Response[i].Silent` line is one space, so Skyrim lists its topic.
+    See: docs/commentary/tes4_export_redguard.md#silent-responses
     """
     out = b''
     rc = get_int(rec, 'ResponseCount')
     for i in range(rc):
         emotion = get_int(rec, f'Response[{i}].EmotionType')
         emotion_val = max(0, min(100, get_int(rec, f'Response[{i}].EmotionValue')))
-        text = get_str(rec, f'Response[{i}].ResponseText')
+        text = get_str(rec, f'Response[{i}].ResponseText') or (' ' if get_int(rec, f'Response[{i}].Silent') else '')
         actor_notes = get_str(rec, f'Response[{i}].ActorNotes')
         resp_num = get_int(rec, f'Response[{i}].ResponseNumber') or (i + 1)
         out += pack_subrecord('TRDT', struct.pack('<IiI B3x I B3x',

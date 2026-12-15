@@ -9,7 +9,7 @@ See: docs/commentary/tes4_export_falloutnv.md#reference-only-types
 
 import struct
 
-from ..base.text_reader import get_hex_bytes
+from ..base.text_reader import get_hex_bytes, skyrim_form
 from ..base.writer import (pack_formid_subrecord, pack_record,
                            pack_string_subrecord, pack_subrecord)
 from .common import get_formid, get_int, get_str, prefix_path
@@ -81,8 +81,8 @@ def index_convertible_records(by_type: dict, dispatch, skip,
 
 
 def convertible(fid: str) -> bool:
-    """Whether a source FormID names a record this run writes."""
-    return not _CONVERTIBLE or (fid or '').upper() in _CONVERTIBLE
+    """Whether a source FormID names a record this run writes, or Skyrim.esm's (`Skyrim:<hex>`)."""
+    return not _CONVERTIBLE or (fid or '').upper() in _CONVERTIBLE or bool(skyrim_form(fid))
 
 
 def convert_FLST(rec: dict) -> bytes:

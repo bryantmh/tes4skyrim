@@ -76,8 +76,9 @@ def common_header_subs(rec: dict, need_obnd: bool = True, need_full: bool = True
     edid = get_str(rec, 'EditorID')
     if edid:
         subs += pack_string_subrecord('EDID', edid)
-    from ..base.object_scripts import get_object_vmad
-    subs += pack_subrecord('VMAD', vmad) if vmad else get_object_vmad(get_formid(rec, 'FormID'))
+    from ..base.object_scripts import authored_vmad, get_object_vmad
+    subs += pack_subrecord('VMAD', vmad) if vmad else (get_object_vmad(get_formid(rec, 'FormID'))
+                                                        or authored_vmad(rec))
     if need_obnd:
         bounds = obnd_override if obnd_override is not None else _resolve_obnd(rec, obnd_sig)
         subs += pack_obnd(*bounds)

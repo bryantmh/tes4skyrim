@@ -72,14 +72,14 @@ EndFunction
 ; One slot per game. A save made before a game was added holds shorter arrays,
 ; which are copied into full-size ones. `new` takes only a literal, so this
 ; must equal TESGameSelectQuest.GAME_COUNT.
-Int Property GAME_SLOTS = 8 AutoReadOnly
+Int Property GAME_SLOTS = 9 AutoReadOnly
 
 Function EnsureArrays()
   If arraysMade && started.Length >= GAME_SLOTS
     Return
   EndIf
-  Bool[] grownStarted = new Bool[8]
-  ObjectReference[] grownPoints = new ObjectReference[8]
+  Bool[] grownStarted = new Bool[9]
+  ObjectReference[] grownPoints = new ObjectReference[9]
   If arraysMade
     Int i = 0
     While i < started.Length

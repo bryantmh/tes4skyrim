@@ -7290,6 +7290,25 @@ differ or are missing, it compiles nothing, fails the stage, and prints the
 command that fixes it: `python convert.py -f <root> --scripts-only`. The
 dependent's stage never writes into another plugin's output.
 
+### <a id="export-papyrus"></a>Ready-made Papyrus from the export
+
+An exporter whose source game has no TES4 script text writes Papyrus itself,
+into its export folder's `papyrus/` subfolder: Redguard's exporter translates
+SOUP bytecode there and copies its engine (`tes4_export/redguard_engine/`)
+beside it ([Redguard scripts](tes4_export_redguard.md#scripts)). The scripts
+stage copies that folder into the plugin's `scripts/source/` as written
+(`deploy_export_papyrus`) and lists the names as the plugin's own, so the
+compile phase builds them with the rest. The engine stays out of
+`static_scripts/`, which every masterless plugin ships.
+
+Such an exporter attaches its scripts with `Papyrus.Script` and
+`Papyrus.Prop[i].Name/Type/Value` keys, which the import packs as VMAD
+(`object_scripts.authored_vmad`). An item's effect may carry them too
+(`Effect[i].Papyrus.*`): the import then writes that effect as its own
+Script-archetype MGEF, fire and forget on self, carrying the script as an
+ActiveMagicEffect (`magic_variants.authored_effect`), since Skyrim keeps an
+effect's script on the MGEF.
+
 ## <a id="missing-operand-halts"></a>An expression missing an operand halts the script
 
 **Code:** `tes4/parser.py` (`_parse_primary` returns `nodes.Missing`),

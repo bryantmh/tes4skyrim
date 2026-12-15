@@ -1007,7 +1007,8 @@ def _refr_head(rec: dict) -> bytes:
     edid = get_str(rec, 'EditorID')
     if edid:
         subs += pack_string_subrecord('EDID', edid)
-    subs += held_light_vmad(rec)
+    from ..base.object_scripts import authored_vmad
+    subs += held_light_vmad(rec) or authored_vmad(rec)
     name_raw = int(rec.get('NAME', '0') or '0', 16)
     name_fid = _refr_base_formid(rec, name_raw)
     if name_raw == 0x10 and get_str(rec, 'MapMarker') != '1':
@@ -1148,10 +1149,8 @@ def convert_ACHR(rec: dict) -> bytes:
     if edid:
         subs += pack_string_subrecord('EDID', edid)
 
-    from ..base.object_scripts import get_object_vmad
-    vmad = get_object_vmad(get_formid(rec, 'FormID'))
-    if vmad:
-        subs += vmad
+    from ..base.object_scripts import authored_vmad, get_object_vmad
+    subs += get_object_vmad(get_formid(rec, 'FormID')) or authored_vmad(rec)
 
     name_fid = get_formid(rec, 'NAME')
     if name_fid:

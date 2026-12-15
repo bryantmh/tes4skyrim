@@ -157,10 +157,10 @@ def test_prologue_names_only_installed_games():
 
 
 def test_game_order_is_the_published_one():
-    """Skyrim, Cyrodiil, both Vvardenfells, Nehrim, Arktwend, Mojave, Capital Wasteland, in index order."""
+    """Skyrim, Cyrodiil, both Vvardenfells, Nehrim, Arktwend, Mojave, Capital Wasteland, Stros M'Kai, in order."""
     assert [b[0] for b in BUTTONS] == ['Skyrim', 'Cyrodiil', 'Vvardenfell',
                                        'Vvardenfell', 'Nehrim', 'Arktwend',
-                                       'Mojave', 'Capital Wasteland']
+                                       'Mojave', 'Capital Wasteland', "Stros M'Kai"]
 
 
 def test_menu_lists_hold_every_variant_in_mask_order(built):

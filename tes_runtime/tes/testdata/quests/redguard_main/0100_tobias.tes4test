@@ -1,0 +1,43 @@
+# Redguard (Redguard.esm): Cyrus finds Captain Tobias in the Draggin Tale (RGTAVERN), the friend whose letter brought
+# him to Stros M'Kai. Run with --cell RGTAVERN. Tobias greets him (his GREETING, Redguard's recording) and the opening
+# exchange goes on as one-choice child topics until his main menu lists; then the Iszara topic and the temple
+# sub-menu item, which writes Cyrus's log (RGCyrusLog stage 48240: visit Brother Nidal at the temple).
+
+# The greeting: "You look good! It's been too long!", then Cyrus's two lines of the reunion as choices.
+case tobias_greeting
+talk RGTOBIAS
+hear 600 RGTOBIAS too long
+ask "If you hadn't retired --"
+hear 600 RGTOBIAS younger men's work
+ask "Bah, he said."
+hear 600 RGTOBIAS get my letter
+end
+
+# Iszara (main menu), its follow-up line, then the sub-menu it ends in: who knew her (Brother Nidal at the temple)
+# and her story, which lists the Brothers of Arkay item; its follow-up names Brother Kithral (stage 47510) and lists the
+# temple item (stage 48240).
+case tobias_iszara_temple
+ask "It is lucky you were here, Tobias, or I wouldn't have known Iszara was in trouble. I have not been in Hammerfell since the --"
+hear 600 RGTOBIAS what you mean
+ask "Anyway, Stros M'Kai has no one who could've reached me. Thank you."
+hear 900 RGTOBIAS I sent the letter
+ask "Who in this town knew of Iszara?"
+hear 900 RGTOBIAS Brother Nidal told me
+ask "What can you tell me about Iszara?"
+hear 900 RGTOBIAS battle in Hunding bay
+ask "Of course...?"
+hear 900 RGTOBIAS fervent one
+ask "She disappeared three months ago."
+hear 900 RGTOBIAS right after the battle
+ask "What then?"
+hear 900 RGTOBIAS let her out through the back
+ask "So the priests are still safe from being conquered."
+hear 900 RGTOBIAS quite empty of priests
+ask "I'm noticing a theme. Where did you hear that?"
+hear 900 RGTOBIAS Kithral vanished
+until 600 GetStageDone RGCyrusLog 47510
+ask "Tell me about the temple."
+hear 900 RGTOBIAS Brother Nidal
+until 600 GetStageDone RGCyrusLog 48240
+bye
+end

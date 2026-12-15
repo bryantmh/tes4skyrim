@@ -447,13 +447,22 @@ def get_formid(record: dict, key: str, default: int = 0) -> int:
     try:
         raw = int(val, 16)
     except (ValueError, TypeError):
-        return default
+        return skyrim_form(val, default)
     is_own_id = (key == 'FormID')
     if not is_own_id:
         sub = _ITEM_SUBSTITUTIONS.get(raw)
         if sub is not None:
             return sub
     return remap_formid(raw, is_own_id=is_own_id)
+
+
+#: An export value naming a Skyrim.esm form (`Skyrim:<hex>`), which every output masters first.
+SKYRIM_PREFIX = 'Skyrim:'
+
+
+def skyrim_form(val, default: int = 0) -> int:
+    """A `Skyrim:<hex>` value as Skyrim.esm's FormID, else `default`."""
+    return int(val[len(SKYRIM_PREFIX):], 16) if isinstance(val, str) and val.startswith(SKYRIM_PREFIX) else default
 
 
 # Module-level FormID remapping: when converting TES4→TES5, the file's load

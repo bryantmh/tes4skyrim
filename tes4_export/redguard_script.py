@@ -1,27 +1,37 @@
-"""Redguard's compiled SOUP scripts as the calls they make, and its RTX text by tag.
+"""Redguard's text: SOUP386.DEF's function and flag tables, ENGLISH.RTX's lines with their recordings, title case.
 
-Ported from TamrielMerge's RgScript.cs (the bytecode walk, kept to the calls) and RgRtx.cs (the text),
-permission granted. RAHD has one 165-byte record per actor after an 8-byte prefix: script name at 4, string count
-at 65, string table index at 73, script length at 77, first script's RASC offset at 81. RAST/RASB hold the strings.
+Ported from TamrielMerge's RgScript.cs (the tables) and RgRtx.cs (the RTX reader and WAV writer), permission granted.
+ENGLISH.RTX ends in an RNAV index (index offset, count; 12-byte entries: tag, payload offset, size); a payload is
+kind (u8), voiced (u8, 1 for a recorded line), text length (u16), u16, the text, then for a recorded line a 27-byte
+audio header (the 16-bit flag at 4, sample rate at 8, data length at 0x16) and its mono PCM.
 See: docs/commentary/tes4_export_redguard.md#scripts
 """
 
+import re
 import struct
+from collections import defaultdict
 from dataclasses import dataclass
 
-#: RAHD's record size and prefix.
-ACTOR_SIZE = 165
-ACTOR_PREFIX = 8
-#: Statement/value types whose operand is a u32 (an address, number or string index).
-_WORD = (4, 5, 17, 27, 7, 22, 21)
+#: Bytes of an RTX recording's header before its PCM.
+AUDIO_HEADER = 27
+#: Words TamrielMerge keeps capitalized in sentence case besides the people's names and those learned from the RTX.
+FIXED_NOUNS = ('Cyrus', 'Stros', "M'Kai", 'Iszara', 'Hammerfell', 'Redguard', 'Redguards', 'Imperial', 'Imperials',
+               'Empire', 'Tamriel', 'Richton', 'League', 'Tobias', 'Siona', 'Brennan', "N'Gasta", 'Draggin', 'Tale',
+               'Hunding', 'Arkay', 'Dwemer', 'Akavir', 'Yokuda', 'Yokudan', 'Forebear', 'Forebears', 'Crown', 'Crowns',
+               'Daggerfall', 'Sentinel', 'Clavicus', 'Vile', 'Cyrodiil', 'Tiber', 'Septim')
+_WORD = re.compile(r"[A-Za-z][A-Za-z']*")
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z']*|[^A-Za-z]+")
+_PRONOUNS = ("i", "i'm", "i'll", "i'd", "i've")
 
 
-@dataclass
-class Call:
-    """One call in an actor's script: function id (SOUP386.DEF order) and its arguments, None where not a number."""
-    actor: str
-    function: int
-    args: tuple
+@dataclass(frozen=True)
+class RtxEntry:
+    """One RTX line: its text and, when recorded, its PCM's rate, bits, offset in the file and length."""
+    text: str
+    rate: int = 0
+    bits: int = 0
+    audio_at: int = 0
+    audio_len: int = 0
 
 
 def function_names(def_text: str) -> list:
@@ -37,197 +47,19 @@ def function_names(def_text: str) -> list:
             names.append(line.split()[1])
     return names
 
-
-def old_table(fid: int) -> int:
-    """The current id of a function compiled against SOUP386.DEF's older table (HIDEOUT.RGM's)."""
-    for limit, shift in ((128, 0), (148, 1), (244, 2), (316, 3)):
-        if fid < limit:
-            return fid + shift
-    return fid + 5
-
-
-def load_calls(rgm: bytes, sections: dict) -> tuple:
-    """Every call of a scene's scripts; read with the older table when its DEBUG program says so."""
-    calls = _load(rgm, sections, None)
-    if any(c.actor.upper() == 'DEBUG' and c.function == 239 and len(c.args) == 1 for c in calls):
-        calls = _load(rgm, sections, old_table)
-    return calls
-
-
-def _load(rgm: bytes, sections: dict, table) -> tuple:
-    """Walk every actor's script in RASC, collecting its calls and strings."""
-    if 'RAHD' not in sections or 'RASC' not in sections:
-        return []
-    (rahd, rahd_len), (rasc, rasc_len) = sections['RAHD'], sections['RASC']
-    calls, pos = [], -1
-    for i in range(struct.unpack_from('<i', rgm, rahd)[0]):
-        r = rahd + ACTOR_PREFIX + i * ACTOR_SIZE
-        if r + ACTOR_SIZE > rahd + rahd_len:
-            break
-        name = rgm[r + 4:r + 13].split(b'\0')[0].decode('latin1').strip()
-        length = struct.unpack_from('<i', rgm, r + 77)[0]
-        pos = struct.unpack_from('<i', rgm, r + 81)[0] if pos < 0 else pos
-        if 0 < length and pos + length <= rasc_len:
-            _Walker(rgm, (rasc + pos, rasc + pos + length), name, (calls, table)).run()
-        pos += max(0, length)
-    return calls
-
-
-class _Walker:
-    """Reads one actor's bytecode as RgScript's Walker does, keeping only the calls."""
-
-    def __init__(self, b: bytes, span: tuple, actor: str, sink: tuple):
-        """Walk `b` over `span` (start, end) for `actor`; calls go to sink's list, ids through sink's table."""
-        self.b, (self.start, self.end), self.actor = b, span, actor
-        self.calls, self.table = sink
-        self.p = self.start
-
-    def run(self) -> None:
-        """Walk the whole script; a malformed tail ends the walk."""
-        try:
-            self._block(self.end)
-        except (IndexError, struct.error):
-            pass
-
-    def _u8(self) -> int:
-        """The next byte."""
-        if self.p >= self.end:
-            raise IndexError
-        self.p += 1
-        return self.b[self.p - 1]
-
-    def _num(self, fmt: str) -> int:
-        """The next little-endian u16 ('<H') or i32 ('<i')."""
-        v = struct.unpack_from(fmt, self.b, self.p)[0]
-        self.p += struct.calcsize(fmt)
-        return v
-
-    def _block(self, last: int) -> None:
-        """Statements up to `last`."""
-        last = min(last, self.end)
-        while self.p < last:
-            self._statement(self._u8())
-
-    def _statement(self, kind: int) -> None:
-        """One statement of type `kind`."""
-        if kind in _WORD:
-            self._num('<i')
-            return
-        handler = {0: self._task_call, 1: self._task_call, 2: self._task_call, 3: self._if,
-                   6: self._assign_flag, 10: self._assign_local, 15: self._object_ref, 16: self._object_ref,
-                   20: self._assign_ref, 25: self._object_task, 26: self._object_task,
-                   30: self._script_rv, 23: self._u8}.get(kind)
-        if handler:
-            handler()
-
-    def _assign_flag(self) -> None:
-        """flag = formula."""
-        self._num('<H')
-        self._formula()
-
-    def _assign_local(self) -> None:
-        """local = formula."""
-        self._u8()
-        self._formula()
-
-    def _assign_ref(self) -> None:
-        """object.reference = formula."""
-        self._object_ref()
-        self._formula()
-
-    def _object_task(self) -> None:
-        """object.task(...)."""
-        self._object_name()
-        self._value('reference')
-
-    def _script_rv(self) -> None:
-        """A byte and a 4-byte block."""
-        self._u8()
-        self._block(self.p + 4)
-
-    def _if(self) -> None:
-        """Conditions until a zero conjunction, then the block's end address and the block."""
-        while True:
-            self._value('lhs')
-            self._u8()
-            self._value('rhs')
-            if self._u8() == 0:
-                break
-        self._block(self.start + self._num('<i'))
-
-    def _value(self, mode: str):
-        """One value; a number's value, else None."""
-        kind = self._u8()
-        if kind in (7, 22):
-            return self._num('<i')
-        if kind in (0, 1, 2):
-            self._task_call()
-        elif kind in (6, 10):
-            self._num('<H') if kind == 6 else self._u8()
-            self._value_tail(kind, mode)
-        elif kind in (15, 16, 20):
-            self._ref_value(kind, mode)
-        elif kind in (25, 26):
-            self._object_name()
-            self._value('reference') if mode == 'main' else self._task_call()
-        else:
-            self._skip_operand(kind)
-        return None
-
-    def _ref_value(self, kind: int, mode: str) -> None:
-        """object.reference as a value; an operator follows it on a comparison's left."""
-        self._object_ref()
-        if kind == 20 and mode == 'lhs':
-            self._operator()
-
-    def _skip_operand(self, kind: int) -> None:
-        """A string index or jump's u32, an anchor's byte; nothing for other types."""
-        if kind in _WORD:
-            self._num('<i')
-        elif kind == 23:
-            self._u8()
-
-    def _value_tail(self, kind: int, mode: str) -> None:
-        """What follows a flag or local: an operator in a comparison, padding as an argument."""
-        if mode in ('lhs', 'rhs'):
-            self._operator()
-        elif mode == 'parameter':
-            self.p += 2 if kind == 6 else 3
-
-    def _task_call(self) -> None:
-        """A function id, its argument count and arguments, recorded as a Call."""
-        fid = self._num('<H')
-        count = self._u8() if fid else 0
-        if self.table and fid:
-            fid = self.table(fid)
-        args = tuple(self._value('parameter') for _ in range(count))
-        self.calls.append(Call(self.actor, fid, args))
-
-    def _object_ref(self) -> None:
-        """object.reference."""
-        self._object_name()
-        self._num('<H')
-
-    def _object_name(self) -> None:
-        """An object: Me, Player, Camera (with a byte), a string or object number (with a byte), or a bare kind."""
-        if self._u8() in (0, 1, 2, 4, 10):
-            self._u8()
-
-    def _formula(self) -> None:
-        """Values joined by operators until one ends it."""
-        while True:
-            self._value('formula')
-            op = self._u8()
-            if op in (10, 11):
-                self._u8()
-                return
-            if op <= 0 or op >= 10:
-                return
-
-    def _operator(self) -> None:
-        """A comparison's operator (++/-- carry a byte)."""
-        if self._u8() in (10, 11):
-            self._u8()
+def flag_table(def_text: str) -> list:
+    """SOUP386.DEF's [flags] as [(name, starting value)] in index order (true is 1, a missing value 0)."""
+    flags, inside = [], False
+    for raw in def_text.splitlines():
+        line = raw.strip()
+        if line == '[flags]':
+            inside = True
+            continue
+        parts = line.split(';')[0].split()
+        if inside and len(parts) >= 2:
+            value = parts[2] if len(parts) > 2 else '0'
+            flags.append((parts[1], 1 if value.lower() == 'true' else int(value) if value.lstrip('-').isdigit() else 0))
+    return flags
 
 
 #: Redguard's names with a capital after the apostrophe; the upper-case RTX text cannot tell them from J'ffer.
@@ -239,8 +71,8 @@ def tag_string(value: int) -> str:
     return struct.pack('<i', value).decode('latin1')
 
 
-def load_rtx_text(b: bytes) -> dict:
-    """{tag: text} of ENGLISH.RTX: an RNAV index at the end points at each entry's payload."""
+def load_rtx(b: bytes) -> dict:
+    """{tag: RtxEntry} of ENGLISH.RTX."""
     if len(b) < 12 or b[-12:-8] != b'RNAV':
         return {}
     index, count = struct.unpack_from('<ii', b, len(b) - 8)
@@ -249,9 +81,31 @@ def load_rtx_text(b: bytes) -> dict:
         o = index + i * 12
         at, size = struct.unpack_from('<ii', b, o + 4)
         if 0 <= at and at + size <= len(b) and size >= 6:
-            length = struct.unpack_from('<H', b, at + 2)[0]
-            out[b[o:o + 4].decode('latin1')] = b[at + 6:at + 6 + min(length, size - 6)].decode('latin1').rstrip(chr(0))
+            out[b[o:o + 4].decode('latin1')] = _rtx_entry(b, at, size)
     return out
+
+
+def _rtx_entry(b: bytes, at: int, size: int) -> RtxEntry:
+    """The entry whose payload is `size` bytes at `at`."""
+    length = struct.unpack_from('<H', b, at + 2)[0]
+    text = b[at + 6:at + 6 + min(length, size - 6)].decode('latin1').rstrip(chr(0))
+    head = at + 6 + length
+    if b[at + 1] != 1 or 6 + length + AUDIO_HEADER > size:
+        return RtxEntry(text)
+    bits = 16 if struct.unpack_from('<i', b, head + 4)[0] == 1 else 8
+    rate, data = struct.unpack_from('<i', b, head + 8)[0], head + AUDIO_HEADER
+    return RtxEntry(text, rate, bits, data, max(0, min(struct.unpack_from('<i', b, head + 0x16)[0], at + size - data)))
+
+
+def wav_bytes(b: bytes, entry: RtxEntry) -> bytes:
+    """A recorded entry's PCM (from the RTX bytes `b`) as a mono .wav; b'' when it has none."""
+    if entry.audio_len <= 0 or entry.rate <= 0:
+        return b''
+    width = entry.bits // 8
+    fmt = struct.pack('<HHIIHH', 1, 1, entry.rate, entry.rate * width, width, entry.bits)
+    pcm = b[entry.audio_at:entry.audio_at + entry.audio_len]
+    return b''.join((b'RIFF', struct.pack('<I', 36 + len(pcm)), b'WAVEfmt ', struct.pack('<I', 16), fmt,
+                     b'data', struct.pack('<I', len(pcm)), pcm))
 
 
 def title_case(text: str) -> str:
@@ -264,3 +118,48 @@ def title_case(text: str) -> str:
             continue
         words[i] = APOSTROPHE_CAPS.get(word, word[:1].upper() + word[1:])
     return ' '.join(words)
+
+
+def proper_nouns(texts, names) -> set:
+    """Lower-case words more often capitalized than not mid-sentence in the mixed-case texts, the names' words and
+    FIXED_NOUNS."""
+    counts = defaultdict(lambda: [0, 0])
+    for text in texts:
+        if not any(c.islower() for c in text):
+            continue
+        for m in _WORD.finditer(text):
+            before = text[:m.start()].rstrip()
+            if before and before[-1] not in '.!?"':
+                counts[m.group().lower()][0 if m.group()[0].isupper() else 1] += 1
+    nouns = {w for w, (upper, lower) in counts.items() if upper > lower}
+    return nouns | {w.lower() for n in names for w in n.split()} | {w.lower() for w in FIXED_NOUNS}
+
+
+def sentence_case(text: str, nouns: set) -> str:
+    """An all-capitals line in sentence case: sentences start capitalized, "I" and proper nouns stay; mixed-case
+    text is kept."""
+    if any(c.islower() for c in text):
+        return text.strip()
+    out, start = [], True
+    for tok in _TOKEN.findall(text):
+        if not tok[0].isalpha():
+            out.append(tok)
+            start = start or any(c in tok for c in '.!?')
+            continue
+        word = tok.lower()
+        if word in nouns or word in _PRONOUNS or (word.endswith("'s") and word[:-2] in nouns):
+            word = APOSTROPHE_CAPS.get(word, word[:1].upper() + word[1:])
+        out.append(word[:1].upper() + word[1:] if start else word)
+        start = False
+    return ''.join(out).replace(' ,', ',').strip()
+
+
+def papyrus_lines(script: str, props: list) -> list:
+    """The export keys attaching `script` with `props` [(name, type, value)].
+
+    See: docs/commentary/script_convert.md#export-papyrus
+    """
+    lines = [f'Papyrus.Script={script}']
+    for i, (name, kind, value) in enumerate(props):
+        lines += [f'Papyrus.Prop[{i}].Name={name}', f'Papyrus.Prop[{i}].Type={kind}', f'Papyrus.Prop[{i}].Value={value}']
+    return lines

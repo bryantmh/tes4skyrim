@@ -1,0 +1,387 @@
+"""Redguard's conversations as TES4 dialogue, with Redguard's own recordings as the voice files.
+
+Ported from TamrielMerge's RgDialogue.cs (Conversation, AddPath, the globals and Cyrus's log), permission granted.
+A conversation starts at the first PlayerLineUp whose code reaches a menu. Its menus' items are topics named by their
+text: the main menu's listed whenever their conditions pass (DIAL DATA.Flags top-level), other menus' offered as
+choices. Every route (redguard_routes) is a response on its topic: Cyrus's first line its prompt, the speaker's
+lines its responses, a later line of Cyrus's a one-choice child topic; it ends in the next menu's topics as choices
+or a goodbye. Conditions are globals, one per Redguard flag and actor variable; a response's result script sets
+them, gives items, attacks and writes Cyrus's log (quest RGCyrusLog, a stage per entry). An opening the speaker
+starts is their GREETING.
+See: docs/commentary/tes4_export_redguard.md#dialogue
+"""
+
+import re
+from collections import Counter
+
+from .record_types.common import escape_value
+from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
+from .redguard_routes import EQ, Cursor, Talk, follow, menu_items
+from .redguard_script import function_names, sentence_case, tag_string, wav_bytes
+from .redguard_soup import CallStmt
+
+#: TES4 condition functions and flags.
+GET_ITEM_COUNT, GET_IS_ID, GET_GLOBAL_VALUE, GET_HEALTH_PERCENTAGE = 47, 72, 74, 430
+OR_FLAG, RUN_ON_TARGET = 0x01, 0x02
+#: TES4 CTDA operators by Redguard comparison (=, !=, <, >, <=, >=).
+OPERATORS = (0x00, 0x20, 0x80, 0x40, 0xA0, 0x60)
+#: TES4 INFO DATA.Flags: goodbye. DIAL DATA.Flags: top-level (listed whenever its conditions pass).
+GOODBYE, TOP_LEVEL = 0x01, 0x02
+#: TES4 QUST DATA.Flags: start game enabled.
+START_GAME_ENABLED = 0x01
+DIALOGUE_QUEST, LOG_QUEST = 'RGDialogue', 'RGCyrusLog'
+
+
+# ----------------------------------------------------------------------------
+# The run's dialogue state
+# ----------------------------------------------------------------------------
+
+def sanitize(text: str) -> str:
+    """Letters and digits only, for an EditorID."""
+    return re.sub(r'[^A-Za-z0-9]', '', text)
+
+
+class Dialogue:
+    """The run's conversations: topics, globals, Cyrus's log stages and the voice lines to write."""
+
+    def __init__(self, run, people):
+        """Read the tables; `people` is redguard_actors.People after every person is made."""
+        library = run.library
+        self.run, self.people = run, people
+        self.names, self.flag_defs = function_names(library.soup_def()), library.flags()
+        self.rtx = library.rtx_entries()
+        self.rtx_order = {tag: i for i, tag in enumerate(self.rtx)}
+        self.nouns = people.nouns
+        self.quest, self.log = run.form_id(f'qust:{DIALOGUE_QUEST}'), run.form_id(f'qust:{LOG_QUEST}')
+        self.globals, self.stages, self.edids = {}, {}, set()
+        self.topics, self.voices, self.unhandled = [], [], Counter()
+        self.items = people.items
+
+    def text(self, tag: int):
+        """An RTX line in sentence case, None when the RTX has none."""
+        entry = self.rtx.get(tag_string(tag))
+        return sentence_case(entry.text, self.nouns) if entry else None
+
+    def topic(self, edid: str, name, kind: str) -> dict:
+        """A new topic ('top', 'choice' or 'greeting'), its EditorID unique."""
+        base, n = edid, 2
+        while edid.upper() in self.edids:
+            edid, n = f'{base}{n}', n + 1
+        self.edids.add(edid.upper())
+        topic = {'edid': edid, 'name': name, 'kind': kind, 'infos': []}
+        self.topics.append(topic)
+        return topic
+
+    def global_for(self, key: str, actor_locals: list) -> str:
+        """The GLOB EditorID standing for a flag ('F<i>') or an actor variable ('L:<actor>:<i>')."""
+        if key not in self.globals:
+            if key.startswith('F'):
+                index = int(key[1:])
+                name, initial = self.flag_defs[index] if index < len(self.flag_defs) else (key, 0)
+                self.globals[key] = (f'RGFlag{sanitize(name)}', initial)
+            else:
+                _, actor, index = key.split(':')
+                initial = actor_locals[int(index)] if int(index) < len(actor_locals) else 0
+                self.globals[key] = (f'RGVar{sanitize(actor)}{index}', initial)
+        return self.globals[key][0]
+
+    def log_stage(self, tag: int) -> int:
+        """Cyrus's log stage for an AddLog entry: ten times one plus its place in ENGLISH.RTX's index; 0 for a tag
+        the RTX lacks (an entry with no text, which Redguard's log shows nothing for).
+
+        See: docs/commentary/tes4_export_redguard.md#log-stages
+        """
+        t = tag_string(tag)
+        if t not in self.rtx_order:
+            return 0
+        return self.stages.setdefault(t, (self.rtx_order[t] + 1) * 10)
+
+
+def export_dialogue(run, people, scenes) -> Dialogue:
+    """Every conversation of `scenes`, for `write_dialogue` to write once the scripts have added their log stages."""
+    dialogue = Dialogue(run, people)
+    lineup, add = (run.library.function_id(n) for n in ('PlayerLineUp', 'menuAddItem'))
+    made = 0
+    for scene in scenes:
+        programs, calls = run.library.scripts(scene)
+        talkers = {c.actor.upper() for c in calls if c.function == add} & {c.actor.upper() for c in calls
+                                                                          if c.function == lineup}
+        for actor in sorted(talkers):
+            if actor in people.made and actor in programs:
+                made += Conversation(dialogue, scene, programs[actor]).build()
+    print(f'[Redguard.esm] Dialogue: {made} actors, {len(dialogue.topics)} topics, '
+          f'{sum(len(t["infos"]) for t in dialogue.topics)} responses; '
+          f'assumed: {dict(dialogue.unhandled.most_common(8))}')
+    return dialogue
+
+
+def write_dialogue(dialogue: Dialogue) -> None:
+    """The dialogue's records into `run.out` and its voice files under the run's assets."""
+    write_records(dialogue)
+    write_voices(dialogue)
+    print(f'[Redguard.esm] Dialogue written: {len(dialogue.voices)} voiced lines')
+
+
+# ----------------------------------------------------------------------------
+# One actor's conversation
+# ----------------------------------------------------------------------------
+
+class Conversation:
+    """One actor's conversation: its menus as topic groups, followed from where the talk starts."""
+
+    def __init__(self, dialogue: Dialogue, scene: str, program):
+        """Prepare `program` (an actor's Program in `scene`) for following."""
+        self.d, self.actor = dialogue, program.actor.upper()
+        spot = next((o.position for o in dialogue.run.library.scene(scene).objects if o.script.upper() == self.actor),
+                    None)
+        self.talk = Talk(dialogue.names, self.actor, program, frozenset(dialogue.items),
+                         position=spot and (spot[0], spot[2]), unhandled=dialogue.unhandled)
+        self.locals = program.locals
+        self.speaker = ctda(GET_IS_ID, int(dialogue.people.made[self.actor], 16))
+        self.menus, self.pending, self.link_later, self.main = {}, [], [], -1
+
+    def build(self) -> bool:
+        """Make the conversation's topics; False when none is found."""
+        openings = self._openings()
+        if self.main < 0:
+            return False
+        self.menu_topics(self.main)
+        opened = {}
+        for route in sorted(openings, key=lambda r: -len(r.conditions)):
+            first = next((e for e in route.events if e[0] in ('npc', 'player')), None)
+            if first:
+                self.add_path(opened.get(first) or opened.setdefault(first, self._opening(first)), route, self.main)
+        while self.pending:
+            self._menu(self.pending.pop(0))
+        for info, menu in self.link_later:
+            info['choices'] += [t['edid'] for t in self.menus.get(menu, [])]
+        return True
+
+    def _opening(self, first: tuple) -> dict:
+        """The topic an opening goes on: the speaker's greeting when they speak first, else a main-menu topic
+        Cyrus's first line names."""
+        if first[0] == 'npc':
+            return self.d.topic(f'RG{sanitize(self.actor)}Hello', None, 'greeting')
+        topic = self.d.topic(f'RG{sanitize(self.actor)}Open{sanitize(tag_string(first[1]))}',
+                             self.d.text(first[1]) or '...', 'top')
+        self.menus[self.main].append(topic)
+        return topic
+
+    def _openings(self) -> list:
+        """The routes from the first PlayerLineUp that reaches a menu, and that menu as the main one."""
+        at = self.talk.index.at
+        entries = sorted(a for a, frames in at.items() if isinstance(frames[-1][0][frames[-1][1]], CallStmt)
+                         and frames[-1][0][frames[-1][1]].function == self.talk.fn['PlayerLineUp'])
+        openings = []
+        for entry in entries:
+            found = follow(self.talk, Cursor(at[entry]), {}, [])
+            menus = Counter(r.events[-1][1] for r in found if r.events[-1][0] == 'menu')
+            openings = openings or found
+            if menus:
+                self.main = menus.most_common(1)[0][0]
+                return found
+        if self.talk.index.menus:
+            self.main = min(self.talk.index.menus)
+            return [r for r in openings if r.events[-1][0] == 'menu']
+        return openings
+
+    def menu_topics(self, menu: int) -> list:
+        """A menu's topic list, queueing the menu to be filled the first time it is named."""
+        if menu not in self.menus:
+            self.menus[menu] = []
+            self.pending.append(menu)
+        return self.menus[menu]
+
+    def _menu(self, menu: int) -> None:
+        """A topic per item of `menu`, a response per route its selection takes."""
+        kind = 'top' if menu == self.main else 'choice'
+        for item in menu_items(self.talk, menu):
+            topic = self.d.topic(f'RG{sanitize(self.actor)}{sanitize(tag_string(item.tag))}',
+                                 self.d.text(item.tag) or tag_string(item.tag), kind)
+            known = {item.selection_key: item.index}
+            known.update({c[0].key: c[0].value for c in item.conditions if len(c) == 1 and c[0].cmp == EQ})
+            for route in sorted(follow(self.talk, item.after.clone(), known, item.conditions, menu),
+                                key=lambda r: -len(r.conditions)):
+                self.add_path(topic, route, menu)
+            if topic['infos']:
+                self.menus[menu].append(topic)
+            else:
+                self.d.topics.remove(topic)
+
+    def add_path(self, topic: dict, route, menu: int) -> None:
+        """A route as responses: the first on `topic`, each later line of Cyrus's in a child topic it offers."""
+        segments = route_segments(route.events)
+        owner = topic
+        for s, (player, lines, effects) in enumerate(segments):
+            info = {'conditions': self.conditions(route.conditions) if s == 0 else [(self.speaker, '')],
+                    'prompt': self.d.text(player) if player is not None else None, 'lines': lines,
+                    'script': self.result_script(effects), 'choices': [], 'goodbye': False}
+            owner['infos'].append(info)
+            if s < len(segments) - 1:
+                nxt = segments[s + 1][0]
+                child = self.d.topic(f'RG{sanitize(self.actor)}Line{sanitize(tag_string(nxt))}',
+                                     self.d.text(nxt) or '...', 'choice')
+                info['choices'].append(child['edid'])
+                owner = child
+                continue
+            end = route.events[-1]
+            if end[0] == 'menu' and end[1] != self.main:
+                self.menu_topics(end[1])
+                self.link_later.append((info, end[1]))
+            info['goodbye'] = end[0] == 'bye'
+
+    def conditions(self, clauses: list) -> list:
+        """[(CTDA hex, run-on)]: the speaker, then each clause (its atoms or-ed)."""
+        out, seen = [(self.speaker, '')], set()
+        for clause in clauses:
+            if tuple(clause) in seen:
+                continue
+            seen.add(tuple(clause))
+            for i, atom in enumerate(clause):
+                out.append(self.condition(atom, OR_FLAG if i < len(clause) - 1 else 0))
+        return out
+
+    def condition(self, atom, flags: int) -> tuple:
+        """One atom as (CTDA hex, run-on): a global, the player's item count or health."""
+        op = OPERATORS[atom.cmp]
+        if atom.key.startswith('FN:HaveItem:'):
+            item = self.d.items[int(atom.key.split(':')[2])][0]
+            return ctda(GET_ITEM_COUNT, int(item, 16), atom.value, op, 0, flags | RUN_ON_TARGET), RUN_ON_PLAYER
+        if atom.key == 'FN:health:Player':
+            return ctda(GET_HEALTH_PERCENTAGE, 0, atom.value / 100, op, 0, flags | RUN_ON_TARGET), RUN_ON_PLAYER
+        edid = self.d.global_for(atom.key, self.locals)
+        return ctda(GET_GLOBAL_VALUE, int(self.d.run.form_id(f'glob:{edid}'), 16), atom.value, op, 0, flags), ''
+
+    def result_script(self, effects: list) -> str:
+        """The TES4 result script doing a response's effects (the last value set per global)."""
+        sets = {e[1]: e[2] for e in effects if e[0] == 'set'}
+        lines = [f'set {self.d.global_for(k, self.locals)} to {v}' for k, v in sets.items()]
+        for e in effects:
+            if e[0] == 'give' and e[1] in self.d.items:
+                verb = 'AddItem' if e[2] > 0 else 'RemoveItem'
+                lines.append(f'player.{verb} {self.d.items[e[1]][1]} {abs(e[2])}')
+            elif e[0] == 'log' and self.d.log_stage(e[1]):
+                lines.append(f'SetStage {LOG_QUEST} {self.d.log_stage(e[1])}')
+        if any(e[0] == 'attack' for e in effects):
+            lines.append('StartCombat player')
+        return '\r\n'.join(lines)
+
+
+def route_segments(events: list) -> list:
+    """[(Cyrus's line tag or None, the speaker's line tags, effects)]: a new segment at each line of Cyrus's after
+    the speaker has answered."""
+    segments = []
+    for event in events:
+        kind = event[0]
+        if kind == 'player':
+            if segments and not segments[-1][1] and segments[-1][0] is None:
+                segments[-1][0] = event[1]
+            else:
+                segments.append([event[1], [], []])
+            continue
+        if kind not in ('npc', 'log', 'set', 'give', 'attack'):
+            continue
+        if not segments:
+            segments.append([None, [], []])
+        if kind == 'npc':
+            segments[-1][1].append(event[1])
+        else:
+            segments[-1][2].append(event)
+    return segments or [[None, [], []]]
+
+
+# ----------------------------------------------------------------------------
+# Records and voice files
+# ----------------------------------------------------------------------------
+
+def write_records(d: Dialogue) -> None:
+    """DIAL and INFO per topic, a GLOB per global, the dialogue quest and Cyrus's log."""
+    run, greetings = d.run, [t for t in d.topics if t['kind'] == 'greeting']
+    topics = [t for t in d.topics if t['kind'] != 'greeting']
+    fids = {t['edid']: run.form_id(f'dial:{t["edid"]}') for t in topics}
+    if greetings:
+        fids['GREETING'] = run.form_id('dial:GREETING')
+        run.out['DIAL'].append((fids['GREETING'], _dial_lines(d, 'GREETING', 'GREETING', 0)))
+    for t in topics:
+        flags = TOP_LEVEL if t['kind'] == 'top' else 0
+        run.out['DIAL'].append((fids[t['edid']], _dial_lines(d, t['edid'], t['name'], flags)))
+    for t in topics + greetings:
+        parent = fids['GREETING' if t['kind'] == 'greeting' else t['edid']]
+        for n, info in enumerate(t['infos']):
+            fid = run.form_id(f'info:{t["edid"]}:{n}')
+            run.out['INFO'].append((fid, _info_lines(d, parent, info, fids)))
+            d.voices += [(fid, i + 1, tag, t['edid'], info) for i, tag in enumerate(info['lines'])
+                         if tag_string(tag) in d.rtx and d.rtx[tag_string(tag)].audio_len]
+    for edid, initial in sorted(d.globals.values()):
+        run.out['GLOB'].append((run.form_id(f'glob:{edid}'), [f'EditorID={edid}', 'FNAM.Type=l',
+                                                               f'FLTV.Value={float(initial)}']))
+    _quests(d)
+
+
+def _dial_lines(d: Dialogue, edid: str, name: str, flags: int) -> list:
+    """A topic's DIAL keys: in the dialogue quest, a regular topic."""
+    return [f'EditorID={edid}', 'QuestCount=1', f'Quest[0]={d.quest}', f'FULL={escape_value(name or "")}',
+            'DATA.Type=0', f'DATA.Flags={flags}']
+
+
+def _info_lines(d: Dialogue, parent: str, info: dict, fids: dict) -> list:
+    """A response's INFO keys."""
+    lines = [f'ParentDIAL={parent}', 'DATA.DialogType=0', 'DATA.NextSpeaker=0',
+             f'DATA.Flags={GOODBYE if info["goodbye"] else 0}', f'QSTI.Quest={d.quest}']
+    if info['prompt']:
+        lines.append(f'RNAM={escape_value(info["prompt"])}')
+    said = [d.text(tag) or '' for tag in info['lines']] or ['']
+    lines.append(f'ResponseCount={len(said)}')
+    for i, text in enumerate(said):
+        lines += [f'Response[{i}].EmotionType=0', f'Response[{i}].EmotionValue=50',
+                  f'Response[{i}].ResponseNumber={i + 1}', f'Response[{i}].ResponseText={escape_value(text)}',
+                  f'Response[{i}].ActorNotes='] + ([] if text else [f'Response[{i}].Silent=1'])
+    lines.append(f'ConditionCount={len(info["conditions"])}')
+    for i, (raw, run_on) in enumerate(info['conditions']):
+        lines.append(f'Condition[{i}].Raw={raw}')
+        if run_on:
+            lines.append(f'Condition[{i}].RunOn={run_on}')
+    choices = [fids[c] for c in dict.fromkeys(info['choices']) if c in fids]
+    lines += [f'ChoiceCount={len(choices)}'] + [f'Choice[{i}]={c}' for i, c in enumerate(choices)]
+    if info['script']:
+        lines.append(f'ResultScript={escape_value(info["script"])}')
+    return lines
+
+
+def _quests(d: Dialogue) -> None:
+    """The dialogue quest (running from the start) and Cyrus's log, a stage per entry."""
+    d.run.out['QUST'].append((d.quest, [f'EditorID={DIALOGUE_QUEST}', 'FULL=Redguard Dialogue',
+                                        f'DATA.Flags={START_GAME_ENABLED}', 'DATA.Priority=40']))
+    if not d.stages:
+        return
+    lines = [f'EditorID={LOG_QUEST}', "FULL=Cyrus's Log", 'DATA.Flags=0', 'DATA.Priority=50',
+             f'StageCount={len(d.stages)}']
+    for i, (tag, stage) in enumerate(sorted(d.stages.items(), key=lambda kv: kv[1])):
+        entry = d.rtx.get(tag)
+        lines += [f'Stage[{i}].Index={stage}', f'Stage[{i}].LogCount=1', f'Stage[{i}].Log[0].Flags=0',
+                  f'Stage[{i}].Log[0].Text={escape_value(sentence_case(entry.text, d.nouns) if entry else tag)}']
+    d.run.out['QUST'].append((d.log, lines))
+
+
+def write_voices(d: Dialogue) -> None:
+    """Each recorded response line as `sound/voice/Redguard.esm/<race>/<m|f>/<quest>_<topic>_<INFO>_<n>.wav` for
+    its speaker's race and sex. A creature (its voice type its Skyrim template's) says its lines as subtitles.
+
+    See: docs/commentary/tes4_export_redguard.md#creatures
+    """
+    rtx_bytes = d.run.library.rtx_bytes()
+    root = d.run.meshes.parent / 'sound' / 'voice' / 'Redguard.esm'
+    speakers = {f.upper(): s for s, f in d.people.made.items()}
+    unvoiced = 0
+    for fid, n, tag, topic, info in d.voices:
+        raw = bytes.fromhex(info['conditions'][0][0])
+        voice = d.people.voices.get(speakers[f'{int.from_bytes(raw[12:16], "little"):08X}'])
+        if voice is None:
+            unvoiced += 1
+            continue
+        race, female = voice
+        folder = root / race.title() / ('f' if female else 'm')
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f'{DIALOGUE_QUEST}_{topic}_{fid}_{n}.wav').write_bytes(wav_bytes(rtx_bytes, d.rtx[tag_string(tag)]))
+    if unvoiced:
+        print(f'[Redguard.esm] Creature lines said as subtitles: {unvoiced}')

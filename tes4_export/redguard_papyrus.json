@@ -1,0 +1,578 @@
+{
+  "acting_attributes": [
+    2,
+    3,
+    4,
+    29,
+    58,
+    120
+  ],
+  "cyrus_idles": {
+    "1": "IdleStop",
+    "12": "IdleDrink",
+    "144": "IdlePickup_Ground",
+    "145": "IdleLeverPush_Player",
+    "146": "IdleLeverPush_Player",
+    "147": "IdleLeverPush_Player",
+    "148": "IdleLeverPush_Player",
+    "152": "IdleStop"
+  },
+  "fields": {
+    "angle.vx": 4,
+    "angle.vy": 5,
+    "angle.vz": 6,
+    "dead": 8,
+    "hide": 7,
+    "pos.vx": 1,
+    "pos.vy": 2,
+    "pos.vz": 3,
+    "torch_timer": 9
+  },
+  "kinds": {
+    "AddFlatEffect": [
+      "noeffect",
+      "particles"
+    ],
+    "AddLightEffect": [
+      "noeffect",
+      "particles"
+    ],
+    "Animal": [
+      "noeffect",
+      "AI"
+    ],
+    "AnimateGXA": [
+      "noeffect",
+      "screen picture"
+    ],
+    "BounceObject": [
+      "native",
+      "knock away"
+    ],
+    "ChangeGroup": [
+      "noeffect",
+      "group sync"
+    ],
+    "CollidePlayerWeapon": [
+      "approximate",
+      "weapon hit"
+    ],
+    "DisableNodeMaps": [
+      "noeffect",
+      "AI"
+    ],
+    "DisplayHandItem": [
+      "approximate",
+      "hand item"
+    ],
+    "DisplayHandModel": [
+      "noeffect",
+      "hand item"
+    ],
+    "DisplayHiltItem": [
+      "approximate",
+      "hand item"
+    ],
+    "DisplayHiltModel": [
+      "noeffect",
+      "hand item"
+    ],
+    "DragonBreath": [
+      "approximate",
+      "breath spell"
+    ],
+    "DragonBreathTask": [
+      "approximate",
+      "breath spell"
+    ],
+    "DropAllItems": [
+      "native",
+      "Redguard's items taken"
+    ],
+    "EnableNodeMaps": [
+      "noeffect",
+      "AI"
+    ],
+    "EndMySound": [
+      "native",
+      "sound channels"
+    ],
+    "EndSound": [
+      "native",
+      "sound channels"
+    ],
+    "FaceObject": [
+      "noeffect",
+      "turn (never called)"
+    ],
+    "FacePlayer": [
+      "native",
+      "turn"
+    ],
+    "FacePlayerInertia": [
+      "native",
+      "turn"
+    ],
+    "Flat": [
+      "noeffect",
+      "flat"
+    ],
+    "FlatAnimate": [
+      "noeffect",
+      "flat"
+    ],
+    "FlatLikeStatic": [
+      "noeffect",
+      "flat"
+    ],
+    "FlatOff": [
+      "noeffect",
+      "flat"
+    ],
+    "FlatOffset": [
+      "noeffect",
+      "flat"
+    ],
+    "FlatSetTexture": [
+      "noeffect",
+      "flat"
+    ],
+    "FlatStop": [
+      "noeffect",
+      "flat"
+    ],
+    "FlickerLight": [
+      "noeffect",
+      "light tuning"
+    ],
+    "GetFramePassed": [
+      "native",
+      "nominal ticks"
+    ],
+    "GolemSteam": [
+      "noeffect",
+      "particles"
+    ],
+    "Guard": [
+      "noeffect",
+      "AI"
+    ],
+    "HandItem": [
+      "native",
+      "hand item"
+    ],
+    "HoldAnimation": [
+      "noeffect",
+      "animation"
+    ],
+    "InKey": [
+      "native",
+      "key held"
+    ],
+    "InRectangle": [
+      "native",
+      "stretched rectangle"
+    ],
+    "ItemUsed": [
+      "noeffect",
+      "use count"
+    ],
+    "KillMyTasks": [
+      "native",
+      "tasks"
+    ],
+    "LightFlicker": [
+      "native",
+      "light record"
+    ],
+    "LightFlickerOff": [
+      "noeffect",
+      "light tuning"
+    ],
+    "LightIntensity": [
+      "approximate",
+      "light on/off"
+    ],
+    "LightOffset": [
+      "native",
+      "light moved"
+    ],
+    "LightRadius": [
+      "noeffect",
+      "light tuning"
+    ],
+    "LightSize": [
+      "noeffect",
+      "light tuning"
+    ],
+    "LightSizeOff": [
+      "noeffect",
+      "light tuning"
+    ],
+    "LogParms": [
+      "noeffect",
+      "debug print"
+    ],
+    "MoveAboveMe": [
+      "noeffect",
+      "line up"
+    ],
+    "MoveForward": [
+      "native",
+      "walk"
+    ],
+    "MoveMarker": [
+      "native",
+      "walk to marker"
+    ],
+    "MoveNodeLocation": [
+      "native",
+      "walk"
+    ],
+    "MoveNodeMarker": [
+      "native",
+      "walk to marker"
+    ],
+    "MovePlayerAboveMe": [
+      "native",
+      "teleport"
+    ],
+    "Offset": [
+      "noeffect",
+      "attach offset"
+    ],
+    "OffsetLocation": [
+      "native",
+      "location edit"
+    ],
+    "OpenShell": [
+      "native",
+      "shell program"
+    ],
+    "PauseAnimation": [
+      "noeffect",
+      "animation"
+    ],
+    "PlayAnimation": [
+      "approximate",
+      "animation"
+    ],
+    "PlayerCollide": [
+      "approximate",
+      "touching"
+    ],
+    "PlayerCollideStatic": [
+      "approximate",
+      "touching"
+    ],
+    "PlayerFaceObj": [
+      "native",
+      "turn"
+    ],
+    "PlayerHanging": [
+      "native",
+      "hanging (TMRgMove)"
+    ],
+    "PlayerLineUp": [
+      "native",
+      "line up"
+    ],
+    "PlayerOffset": [
+      "noeffect",
+      "attach offset"
+    ],
+    "PlayerOffsettask": [
+      "noeffect",
+      "attach offset"
+    ],
+    "PlayerParallelLineUp": [
+      "approximate",
+      "line up"
+    ],
+    "PlayerPickupLineUp": [
+      "native",
+      "line up (facing)"
+    ],
+    "PlayerStand": [
+      "approximate",
+      "standing on"
+    ],
+    "PlayerStatus": [
+      "approximate",
+      "player status"
+    ],
+    "PopPlayer": [
+      "native",
+      "gremlin"
+    ],
+    "PrintParms": [
+      "noeffect",
+      "debug print"
+    ],
+    "PrintSingleParm": [
+      "native",
+      "debug print"
+    ],
+    "PrintStringParm": [
+      "noeffect",
+      "debug print"
+    ],
+    "PushAllItems": [
+      "noeffect",
+      "item stash"
+    ],
+    "PushAnimation": [
+      "approximate",
+      "animation"
+    ],
+    "PushControlAnimation": [
+      "approximate",
+      "animation"
+    ],
+    "PushPlayer": [
+      "native",
+      "gremlin"
+    ],
+    "QueueMovie": [
+      "native",
+      "movie"
+    ],
+    "ReleaseAnimation": [
+      "noeffect",
+      "animation"
+    ],
+    "ResetAction": [
+      "noeffect",
+      "animation"
+    ],
+    "ResetAllAction": [
+      "noeffect",
+      "animation"
+    ],
+    "ResetGroupSync": [
+      "native",
+      "group sync"
+    ],
+    "ScriptParticles": [
+      "noeffect",
+      "particles"
+    ],
+    "SelectItem": [
+      "native",
+      "selection"
+    ],
+    "SetAction": [
+      "noeffect",
+      "animation"
+    ],
+    "SetAiMode": [
+      "noeffect",
+      "AI"
+    ],
+    "SetAiType": [
+      "noeffect",
+      "AI"
+    ],
+    "SetAttribute": [
+      "approximate",
+      "attributes"
+    ],
+    "SetMyAttr": [
+      "approximate",
+      "attributes"
+    ],
+    "SetObjectLocation": [
+      "native",
+      "location edit"
+    ],
+    "ShowBitmap": [
+      "approximate",
+      "status icon"
+    ],
+    "ShowItem": [
+      "noeffect",
+      "item close-up"
+    ],
+    "ShowItemNoRtx": [
+      "noeffect",
+      "item close-up"
+    ],
+    "StopAllSounds": [
+      "native",
+      "sound channels"
+    ],
+    "SyncWithGroup": [
+      "native",
+      "group sync"
+    ],
+    "SyncWithUser": [
+      "native",
+      "group sync"
+    ],
+    "UnOffset": [
+      "noeffect",
+      "attach offset"
+    ],
+    "UnShowBitmap": [
+      "approximate",
+      "status icon"
+    ],
+    "ViewGXA": [
+      "approximate",
+      "screen picture"
+    ],
+    "WaitAnimFrame": [
+      "approximate",
+      "animation time"
+    ],
+    "WaitNonMulti": [
+      "native",
+      "wait"
+    ],
+    "WaitPlayerAnimFrame": [
+      "approximate",
+      "animation time"
+    ],
+    "WalkBackward": [
+      "native",
+      "walk"
+    ],
+    "WalkForward": [
+      "native",
+      "walk"
+    ],
+    "Wander": [
+      "noeffect",
+      "AI"
+    ],
+    "XResetCamera": [
+      "native",
+      "camera back"
+    ],
+    "armor": [
+      "approximate",
+      "armor"
+    ],
+    "cameraController": [
+      "approximate",
+      "camera"
+    ],
+    "chargeWeapon": [
+      "noeffect",
+      "AI"
+    ],
+    "lookCyrus": [
+      "approximate",
+      "camera shot"
+    ],
+    "lookObj": [
+      "approximate",
+      "camera shot"
+    ],
+    "projectileAI": [
+      "noeffect",
+      "AI"
+    ],
+    "setArmor": [
+      "approximate",
+      "armor"
+    ],
+    "setStrength": [
+      "approximate",
+      "strength"
+    ],
+    "shoot": [
+      "approximate",
+      "projectile spell"
+    ],
+    "shootPlayer": [
+      "approximate",
+      "projectile spell"
+    ],
+    "showCyrus": [
+      "approximate",
+      "camera shot"
+    ],
+    "showCyrusLoc": [
+      "approximate",
+      "camera shot"
+    ],
+    "showCyrusPan": [
+      "approximate",
+      "camera shot"
+    ],
+    "showCyrusPanLoc": [
+      "approximate",
+      "camera shot"
+    ],
+    "showObj": [
+      "approximate",
+      "camera shot"
+    ],
+    "showObjLoc": [
+      "approximate",
+      "camera shot"
+    ],
+    "showObjPan": [
+      "approximate",
+      "camera shot"
+    ],
+    "showObjPanLoc": [
+      "approximate",
+      "camera shot"
+    ],
+    "showObjRot": [
+      "approximate",
+      "camera shot"
+    ],
+    "showPlayer": [
+      "native",
+      "camera back"
+    ],
+    "showPlayerPan": [
+      "native",
+      "camera back"
+    ],
+    "strength": [
+      "approximate",
+      "strength"
+    ],
+    "swordAI": [
+      "noeffect",
+      "AI"
+    ],
+    "updatePlayerViewAttrib": [
+      "approximate",
+      "camera"
+    ]
+  },
+  "people_idles": {
+    "0": "IdleNervous",
+    "1": "IdleStop",
+    "2": "IdleLookAround",
+    "3": "IdleWipeBrow",
+    "144": "IdleActivatePickUpLow",
+    "152": "IdleStop",
+    "153": "DialogueNeutralExpressive",
+    "154": "DialogueHappyExpressive",
+    "155": "DialogueAngryExpressive"
+  },
+  "skyrim_forms": {
+    "IdleNervous": "10ACB1",
+    "IdleDrink": "0FD68B",
+    "IdleLookAround": "0F5D98",
+    "DialogueAngryExpressive": "0E5192",
+    "DialogueHappyExpressive": "0E5191",
+    "DialogueNeutralExpressive": "0E5190",
+    "IdleStop": "0E4242",
+    "IdleWipeBrow": "0977EC",
+    "IdleActivatePickUpLow": "08B5D3",
+    "IdlePickup_Ground": "075C3E",
+    "IdleLeverPush_Player": "074960",
+    "TrapFirebolt01": "07E56D",
+    "TrapSparks01": "07E56B",
+    "VoiceFireBreath1": "03F9EB",
+    "XMarker": "00003B",
+    "PlayerRef": "000014"
+  }
+}

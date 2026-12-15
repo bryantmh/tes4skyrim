@@ -37,7 +37,7 @@ from script_convert.cross_ref import CrossRefGraph
 from tes5_import.dialogue.scripted_greetings import GreetingIndex
 from script_convert.converter import ScriptConverter
 from script_convert.context_setup import (
-    build_xref, deploy_static_scripts, load_bounds_cache,
+    build_xref, deploy_export_papyrus, deploy_static_scripts, load_bounds_cache,
     load_chain_records, load_records, prepare_output_dir, quest_edids_by_fid,
     service_menu_topics, topic_reveals, add_topic_call)
 from script_convert.chargen_plan import chargen_menu_plan
@@ -268,7 +268,8 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
     shared = prepare_output_dir(output_dir, owner,
                                 departed_owners(output_dir, export_dir))
     bounds_cache = load_bounds_cache(export_dir)
-    _WRITTEN.extend(deploy_static_scripts(export_dir, output_dir, shared))
+    _WRITTEN.extend(deploy_static_scripts(export_dir, output_dir, shared)
+                    + deploy_export_papyrus(export_dir, output_dir))
     xref = build_xref(export_dir)
     by_type = load_records(export_dir, ('DIAL', 'INFO', 'QUST', 'SCPT', 'NPC_',
                                         'MESG', 'PACK', 'TERM'))
@@ -1287,7 +1288,8 @@ def build_vmad_scene_fragment(script_name: str, object_props: dict = None, on_be
 
 #: VMAD property type codes (objectFormat 2): Object, Int32, Float, Bool, Object array.
 _VMAD_PROP_OBJECT, _VMAD_PROP_INT, _VMAD_PROP_FLOAT, _VMAD_PROP_BOOL, _VMAD_PROP_OBJECT_ARRAY = 1, 3, 4, 5, 11
-_VMAD_PROP_INT_ARRAY = 13
+#: VMAD array type codes: String, Int32 and Float arrays.
+_VMAD_PROP_STRING_ARRAY, _VMAD_PROP_INT_ARRAY, _VMAD_PROP_FLOAT_ARRAY = 12, 13, 14
 
 
 def build_vmad_object_script(script_name: str,
@@ -1314,6 +1316,12 @@ def append_vmad_object_script(existing: bytes, script_name: str,
             + _script_entry(script_name, object_props, value_props))
 
 
+def build_vmad_quest_script(script_name: str, value_props: dict) -> bytes:
+    """Quest VMAD: one attached script with typed `value_props`, no fragments, no alias scripts."""
+    return (struct.pack('<HHH', 5, 2, 1) + _script_entry(script_name, None, value_props)
+            + struct.pack('<bH', 2, 0) + _pack_wstring('') + struct.pack('<h', 0))
+
+
 def _script_entry(script_name: str, object_props: dict = None,
                   value_props: dict = None) -> bytes:
     """One attached script: its name, flags 0, then its properties (status Edited)."""
@@ -1333,11 +1341,17 @@ def _property_value(kind: str, value) -> bytes:
         return struct.pack('<BBf', _VMAD_PROP_FLOAT, 1, float(value))
     if kind == 'bool':
         return struct.pack('<BBB', _VMAD_PROP_BOOL, 1, 1 if value else 0)
+    if kind == 'object':
+        return struct.pack('<BBHhI', _VMAD_PROP_OBJECT, 1, 0, -1, value)
     if kind == 'objects':
         return (struct.pack('<BBI', _VMAD_PROP_OBJECT_ARRAY, 1, len(value))
                 + b''.join(struct.pack('<HhI', 0, -1, fid) for fid in value))
     if kind == 'ints':
         return struct.pack(f'<BBI{len(value)}i', _VMAD_PROP_INT_ARRAY, 1, len(value), *value)
+    if kind == 'floats':
+        return struct.pack(f'<BBI{len(value)}f', _VMAD_PROP_FLOAT_ARRAY, 1, len(value), *value)
+    if kind == 'strings':
+        return struct.pack('<BBI', _VMAD_PROP_STRING_ARRAY, 1, len(value)) + b''.join(map(_pack_wstring, value))
     return struct.pack('<BBi', _VMAD_PROP_INT, 1, int(value))
 
 

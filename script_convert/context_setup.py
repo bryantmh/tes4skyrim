@@ -21,7 +21,8 @@ from tes5_import.base.mesh_bounds import load_mesh_bounds
 from tes5_import.base.text_reader import parse_export_file
 from tes5_import.dialogue.converter import service_menu_kind
 
-#: Static Papyrus sources deployed beside the generated scripts of a masterless plugin.
+#: The export subfolder of Papyrus sources an exporter wrote ready-made (Redguard's), shipped as written.
+EXPORT_PAPYRUS = 'papyrus'
 
 
 def prepare_output_dir(output_dir: str, owner: str, departed=()) -> set:
@@ -110,6 +111,20 @@ def deploy_static_scripts(export_dir: str, output_dir: str,
                 os.remove(stale)
                 print(f'    removed stale master-owned copy: {stale}')
     return []
+
+
+def deploy_export_papyrus(export_dir: str, output_dir: str) -> list:
+    """Copy the Papyrus sources an export wrote ready-made (its `papyrus` folder); the script names copied.
+
+    See: docs/commentary/script_convert.md#export-papyrus
+    """
+    folder = os.path.join(export_dir, EXPORT_PAPYRUS)
+    names = sorted(n for n in os.listdir(folder) if n.lower().endswith('.psc')) if os.path.isdir(folder) else []
+    for name in names:
+        shutil.copy2(os.path.join(folder, name), os.path.join(output_dir, name))
+    if names:
+        print(f'  Ready-made Papyrus from the export: {len(names)} scripts')
+    return [name[:-4] for name in names]
 
 
 def build_xref(export_dir: str) -> CrossRefGraph:
