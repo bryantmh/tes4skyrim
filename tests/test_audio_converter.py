@@ -14,6 +14,8 @@ import pytest
 
 from asset_convert.audio.audio_converter import (
     VOICE_FILENAME_RE,
+    VOICE_OUTPUT_VERSION,
+    VOICE_VERSION_SUFFIX,
     _resolve_voice_type,
     convert_file_to_xwm,
     convert_sounds,
@@ -24,10 +26,11 @@ from asset_convert.audio.audio_converter import (
     organize_voice_files,
     pack_fuz,
 )
+from asset_convert.audio.lip_convert import skyrim_lip
 from asset_convert.audio.lipgen import FONIX_MUTEX_NAME, LipWorker, build_lipgen_pool
 from asset_convert.audio.voice_races import load_race_voices
 from asset_convert.game_paths import namespace_for
-from output_layout import LIPTEXT_SUFFIX, plugin_ledger_file, record_dir
+from output_layout import LIPTEXT_SUFFIX, ledger_file, plugin_ledger_file, record_dir
 from script_convert import say_durations
 
 # ---------------------------------------------------------------------------
@@ -315,6 +318,26 @@ def test_organize_voice_files_generates_fuz(tmp_path):
     assert fuz.read_bytes()[:4] == b'FUZE'
     assert (out_dir / 'hello_0000c3d4_1.xwm').is_file(), \
         'untranscribed line should stay .xwm'
+
+
+@needs_ffmpeg
+@needs_xwmaencode
+def test_organize_voice_files_converts_the_source_lip(tmp_path):
+    """A line shipped with its own .lip becomes a .fuz carrying that track converted, with no transcript;
+    the .lip itself is not counted as an unrecognised name."""
+    plugin = 'Test.esm'
+    voice_src = tmp_path / 'extract' / 'sound' / 'voice' / plugin / 'Nord' / 'M'
+    _make_wav(voice_src / 'hello_0000a1b2_1.wav', duration_s=0.5)
+    payload = struct.pack('<Ii', 1, -2) + struct.pack('<33f', *([0.25] * 33))
+    (voice_src / 'hello_0000a1b2_1.lip').write_bytes(struct.pack('<III', 1, len(payload) + 16, 0) + payload)
+
+    result = organize_voice_files(
+        source_dir=str(tmp_path / 'extract'), dest_dir=str(tmp_path / 'output'),
+        plugin_name=plugin, convert_audio=True, ffmpeg_path=FFMPEG, lipgenerator_path='')
+    assert (result['errors'], result['organized'], result['no_match']) == (0, 1, 0)
+    fuz = (tmp_path / 'output' / 'sound' / 'Voice' / plugin / 'TES4MaleNord' / 'hello_0000a1b2_1.fuz').read_bytes()
+    lip_size = struct.unpack_from('<I', fuz, 8)[0]
+    assert fuz[12:12 + lip_size] == skyrim_lip((voice_src / 'hello_0000a1b2_1.lip').read_bytes())
 
 
 # ---------------------------------------------------------------------------
@@ -719,3 +742,21 @@ def test_organize_voice_files_missing_voice_dir(tmp_path):
         dest_dir=str(tmp_path / 'output'),
     )
     assert result['organized'] == 0
+
+
+@needs_ffmpeg
+@needs_xwmaencode
+def test_voice_lines_are_made_again_when_the_voice_version_changes(tmp_path):
+    """A line already in the output is kept while the ledger's voice version matches, and made again otherwise."""
+    plugin = 'Test.esm'
+    voice_src = tmp_path / 'extract' / 'sound' / 'voice' / plugin / 'Nord' / 'M'
+    _make_wav(voice_src / 'hello_0000a1b2_1.wav', duration_s=0.3)
+    run = dict(source_dir=str(tmp_path / 'extract'), dest_dir=str(tmp_path / 'output'), plugin_name=plugin,
+               convert_audio=True, ffmpeg_path=FFMPEG)
+    assert organize_voice_files(**run)['organized'] == 1
+    assert organize_voice_files(**run)['skipped'] == 1
+    version = ledger_file(tmp_path / 'output', plugin + VOICE_VERSION_SUFFIX)
+    version.write_text('1', encoding='utf-8')
+    again = organize_voice_files(**run)
+    assert (again['organized'], again['skipped']) == (1, 0)
+    assert version.read_text(encoding='utf-8') == str(VOICE_OUTPUT_VERSION)

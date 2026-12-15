@@ -16,6 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from core.worker_budget import worker_count
 from tes5_import.base.land_vertices import pack_land_vertices
+from tes5_import.base.record import SHARED_LAYOUT_TYPES, SharedRecord
 
 _WORKER_COUNT = worker_count()
 
@@ -118,6 +119,19 @@ def find_delim_line(buf, needle: bytes, pos: int) -> int:
         pos = i + 1
 
 
+def _held(record: dict):
+    """`record` as the import holds it: a LAND with its per-vertex keys packed, a placed reference as a
+    SharedRecord, anything else as parsed.
+
+    See: docs/commentary/performance.md#land-vertex-packing
+    and docs/commentary/performance.md#shared-layout-records
+    """
+    sig = record.get('Signature')
+    if sig == 'LAND':
+        return pack_land_vertices(record)
+    return SharedRecord(record) if sig in SHARED_LAYOUT_TYPES else record
+
+
 def parse_file_range(args: tuple) -> list:
     """Parse the records whose ---RECORD_BEGIN--- line starts in [start, end).
 
@@ -125,8 +139,7 @@ def parse_file_range(args: tuple) -> list:
     ProcessPoolExecutor on Windows (spawn). Chunk boundaries partition the
     file: every record belongs to exactly one chunk (the one containing its
     BEGIN delimiter's byte offset), so parsing ranges in order reproduces the
-    whole-file parse exactly. A LAND's per-vertex keys arrive packed.
-    See: docs/commentary/performance.md#land-vertex-packing
+    whole-file parse exactly. Each record is held as `_held` makes it.
     """
     filepath, start, end = args
     records = []
@@ -146,10 +159,8 @@ def parse_file_range(args: tuple) -> list:
                     break
                 block = mm[nl + 1:rec_end].decode('utf-8')
                 record = parse_record_block(block.splitlines())
-                if record.get('Signature') == 'LAND':
-                    record = pack_land_vertices(record)
                 if record:
-                    records.append(record)
+                    records.append(_held(record))
                 begin = find_delim_line(mm, DELIM_BEGIN,
                                         rec_end + len(DELIM_END))
         finally:

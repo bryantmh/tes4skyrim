@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from core.plugin_masters import masters_from_export_header
@@ -315,13 +316,15 @@ def _plan(stem: str, files: list, limit: int, reusable: dict, work: str) -> list
 
 
 def _write_plan(plugin_dir: Path, plan: list, sigs: dict, manifest: dict, results: dict) -> dict:
-    """Write every changed archive to a temp file, then swap them all in; returns the manifest's archive records.
+    """Write every changed archive to a temp file, all at once, then swap them all in; returns the manifest's
+    archive records.
 
     An archive whose planned contents match its manifest digest and that is
     still on disk as recorded is kept untouched.
+    See: docs/commentary/asset_convert_bsa.md#parallel-archive-writes
     """
     trusted = {p.name for p in _trusted(plugin_dir, manifest)}
-    records, temps = {}, []
+    records, temps, writes = {}, [], []
     for name, items in plan:
         digest = _digest(items, sigs)
         if name in trusted and manifest['archives'][name]['digest'] == digest:
@@ -330,8 +333,11 @@ def _write_plan(plugin_dir: Path, plan: list, sigs: dict, manifest: dict, result
             print(f"  KEEP  {name}  ({len(items)} files, unchanged)")
             continue
         temp = plugin_dir / f'{name}.tmp'
-        write_bsa(temp, items)
+        writes.append((temp, items))
         temps.append((temp, plugin_dir / name, digest, len(items)))
+    if writes:
+        with ThreadPoolExecutor(len(writes)) as pool:
+            list(pool.map(lambda job: write_bsa(*job), writes))
     for temp, dest, digest, count in temps:
         os.replace(temp, dest)
         records[dest.name] = {'stamp': _stamp(dest), 'digest': digest}

@@ -472,6 +472,19 @@ them: **3.4 GB**, and the parse went from 13.3 s to 7.1 s because the pickles sh
 Interned strings stay mortal on Python 3.14 (3M interned and dropped: 335 MB back to 128 MB, the
 rest being the intern table).
 
+### <a id="shared-layout-records"></a>Placed references share one key layout per shape
+
+**Code:** `tes5_import/base/record.py` (`SharedRecord`), called from `text_reader.parse_file_range`.
+
+After interning, a parsed record's biggest cost is its dict. Oblivion's 1,025,617 REFR records took 454 MB
+of dicts (about 460 bytes each for 12.5 keys), the largest single holder in the import process after
+LAND packing. They have only 128 distinct key orders, so a `SharedRecord` keeps the key-to-index map once
+per order and per record only a list of values: 223 MB for the same records (`temp/land_pack/record_proto.py`).
+A lookup costs ~69 ns against a dict's ~40 ns. It reads, iterates, compares, copies and pickles like the dict
+it came from (a pickle carries the layout's key tuple, shared within a chunk), so no consumer and no cache key
+changes. Types whose records rarely share keys stay dicts: every PGRD has its own layout (8,103 for
+8,228), where a layout per record would cost more than the dict.
+
 ### <a id="land-vertex-packing"></a>LAND per-vertex alpha keys are packed at parse time
 
 **Code:** `tes5_import/base/land_vertices.py` (called from `text_reader.parse_file_range`).

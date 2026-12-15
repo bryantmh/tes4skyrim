@@ -112,3 +112,28 @@ mesh-bounds pool at 5.6 GB (9.5); LAND conversion 2.6 s (6.1). Worker private me
 35 MB, scripts 33 MB, collision 25 MB, sounds 8 MB (each ~110-120 MB before). The run's peak is now the NIF batch
 alone: 31 workers that legitimately import scipy (skin replacement, equipment rig) at ~115 MB each, 75 MB of it
 scipy, 53 MB of that `platform.machine()`'s WMI query (see worker-import-trees).
+
+## Under 10 GB: no WMI and the hair bias (2026-12-14, late)
+
+`core/no_wmi.skip_wmi()` ([no-wmi](../commentary/performance.md#no-wmi)) took the NIF batch peak from 11.3 to
+9.7 GB (`oblivion_cold6`). That exposed the hair bake's last second: ~15 workers decoding the 4096x4096 argonian
+diffuse at once, three whole copies each, 10.4-10.5 GB (reproduced standalone with `temp/land_pack/hair_run.py`).
+Reading it in row runs and caching the bias per worker
+([hair-texture-bias-memory](../commentary/asset_convert_armor.md#hair-texture-bias-memory)) took the standalone hair
+bake from 10.4 to 7.5 GB; all 820 baked hair files are byte-identical to the shipped ones. With both, the mesh stage
+peaks at **9.7 GB** (`oblivion_cold7`, stopped after its mesh stage). Every other stage was already lower in cold5
+and cold6: import 8.9, creatures 8.5 (6.9 in cold6), scripts 7.5 GB. The cold build now peaks under 10 GB.
+
+## Source lips, parallel archive writes, shared-layout records (2026-12-14, late night)
+
+Measured per stage, not with a new cold run:
+
+| Change | Measured | Result |
+|---|---|---|
+| Oblivion's own `.lip` converted, LipGenerator only for lines without one ([source-lip-conversion](../commentary/asset_convert_audio.md#source-lip-conversion)) | `--sounds-only`, all 48,386 lines made again | sounds stage **124 s** (cold6 281 s); 46,822 `.fuz` and 17 `.xwm` shipped, against 2,480 of 3,000 sampled lines lip-synced before; same 7 empty-source errors |
+| Archives written at the same time ([parallel-archive-writes](../commentary/asset_convert_bsa.md#parallel-archive-writes)) | the 6 shipped archives rewritten from spans | 19.6-21.3 s one after another, 13.8 s at once; the rest of the cold pack's 72 s is first reads of fresh loose files |
+| REFR/ACHR/ACRE parsed as `SharedRecord` ([shared-layout-records](../commentary/performance.md#shared-layout-records)) | whole Oblivion export parsed in one process | 2,170 MB of records as dicts, 1,706 MB shared (-464 MB); parse 9.3-9.8 s either way; the rebuilt ESM byte-identical; navmesh 8,245/8,262 geometry-cache hits (keys unchanged) |
+
+In game: the Emperor's force-greet recorded head-on on instance 1 before and after
+(`temp/oblivion_source_lips/proof/compare_face.png`); the mouth animates through every line with the converted
+tracks, with rounded vowel shapes LipGenerator's tracks lacked.

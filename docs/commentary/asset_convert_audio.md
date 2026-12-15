@@ -444,6 +444,39 @@ none of Nehrim's BSAs or its loose `Music\`. That is a configuration state, not
 a bug: set the path (or use the GUI) and both the BSA pass and the loose-music
 ingest resolve correctly.
 
+## <a id="source-lip-conversion"></a>Voice conversion: the source's own `.lip` is converted, not regenerated (2026-12-14)
+
+**Code:** `asset_convert/audio/lip_convert.py` (`skyrim_lip`), `_plan_voice_folder` and `finish_voice` in
+`audio_converter.py`.
+
+Oblivion ships a `.lip` beside every voice `.mp3` (38,882 in `Voices1`/`Voices2.bsa`). It is the same track
+Skyrim reads, not an older format. The FNV decomp (`fallout_shared/lipsynchanim.cpp` `ReadAnimationFromStream`,
+`staging/blk_004c0000_od.cpp` `ReadBufFromMemory`, Oblivion's lineage) reads a 12-byte header `{u32 version 1,
+u32 uncompressed size, u32 flags}`, a zero-run payload when flags bit 0 is set (a 0 byte, then a u16 count of
+zeros), then `u32 frames, i32 start frame` and 16 phoneme plus 17 modifier floats per frame at 30 fps. A file
+whose version is not 1 is headerless: one skipped byte (`0xFF` in all 36 such Oblivion files), then zero-run
+data the reader sizes by scanning.
+
+Skyrim's LipGenerator writes the same payload with one change: flags `0xD` and a u32 `16` (the phoneme
+count) after the start frame. Every one of 3,000 shipped `.fuz` tracks has exactly that; every version-1
+Oblivion track has flags `0x1` and no count. In both games the header's size is the payload plus 16 bytes.
+`skyrim_lip` inserts the count, sets `0xD`, keeps that size rule and zero-run encodes the result; re-encoding a
+LipGenerator payload this way reproduces its bytes exactly.
+
+The channels mean the same thing in both games. For one line (`temp/land_pack/lip_corr.py`), 14 of the 15
+phoneme channels Oblivion drives correlate 0.55-0.90 with the same index of LipGenerator's track, and the whole
+mouth curve correlates best at zero frame offset; blinks, brows and head modifiers are active on the same
+indices. All 38,882 Oblivion tracks convert (0 failures, ~0.45 ms each against LipGenerator's ~79 ms).
+
+So a recording with a `.lip` of the same stem gets that track converted, with no transcript, 16 kHz decode
+or LipGenerator call; one without (Morrowind, a mod that shipped none) still goes through LipGenerator. A
+source track that does not parse writes the line as `.xwm`, as a missing lip would.
+
+A line already in the output is normally kept as is, so an existing build would keep LipGenerator's tracks.
+`VOICE_OUTPUT_VERSION` (2 for this change) is written to `<plugin>.voiceversion` in the output ledger after a
+voice run; a run whose ledger holds another version, or none, makes every line again. Bump it whenever existing
+lines must be rebuilt.
+
 ## Voice conversion: the LipGenerator Fonix mutex
 <a id="lipgenerator-fonix-mutex"></a>
 
@@ -488,8 +521,8 @@ xwm (`pack_fuz()`). Transcripts come from `dialog_converter`
 transcript stays a bare `.xwm` (audio, no mouth movement). INFO ENAM bit 0x0800
 ("No LIP File") is never set. Lip bytes are nondeterministic run to run, even
 stock: never byte-compare (see the measurements below). FaceFXWrapper was rejected (same Fonix core, same cap,
-and its mutex string is compressed and unpatchable). Oblivion's own `.lip` files
-are an older FaceFX format and are skipped at BSA extraction.
+and its mutex string is compressed and unpatchable). A line whose source ships its own `.lip` never reaches
+LipGenerator: [source-lip-conversion](#source-lip-conversion).
 
 ### <a id="lipgenerator-job-loop"></a>One LipGenerator process per worker, many jobs (2026-12-14)
 

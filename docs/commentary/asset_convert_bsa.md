@@ -13,6 +13,7 @@
 - [Reading past the Windows path limit](#staging-past-the-path-limit)
 - [Finding one path by its hash](#bsa-name-hash)
 - [Sounds a plugin names from another archive](#referenced-sounds)
+- [Archives are written at the same time](#parallel-archive-writes)
 - [Parallel extraction](#parallel-extraction)
 - [Archive-only output](#archive-only-output)
 - [Script sources in the archives](#archived-script-sources)
@@ -334,6 +335,23 @@ The import must run after this stage: a folder-valued `FNAM` expands to one SNDR
 disk ([anam-paths](tes5_import_sound.md#anam-paths)), so a folder still empty at import time writes
 a path with no file behind it.
 
+
+## <a id="parallel-archive-writes"></a>Archives are written at the same time (2026-12-14)
+
+**Code:** `_write_plan` in `asset_convert/sources/bsa_pack.py`.
+
+Each archive is one sequential file: one writer thread copies its compressed chunk spans and its prefetched
+raw files in hash order. Written one after another, Oblivion's six archives (11.5 GB) took 72 s of the cold
+build's pack with the converter using about one core (`oblivion_cold6`). The archives share nothing but the
+staged chunk files they read, so `_write_plan` writes them all at once, one thread each, and swaps them in
+only after every one is written, as before.
+
+Measured on the shipped archives rewritten from spans of themselves (113,258 files, `temp/land_pack/pack_bench.py`):
+19.6-21.3 s one after another, 13.8 s at once; every archive the same size. So writing is only ~20 s of
+those 72 s. The rest is the first read of each freshly written loose file: during it the machine kept 16-18
+cores busy while the converter used one, the cost of a fresh file's scan on open
+([small-file I/O](../commentary/performance.md#small-file-io-runs-on-threads)). Only not writing those loose
+files at all removes it.
 
 ## <a id="parallel-extraction"></a>Parallel extraction
 

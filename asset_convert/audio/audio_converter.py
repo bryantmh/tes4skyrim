@@ -41,11 +41,12 @@ from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import worker_count
 
 
-from output_layout import (LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, asset_root as _asset_root, plugin_ledger_file,
-                           plugin_out_root, record_dir)
+from output_layout import (LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, asset_root as _asset_root, ledger_file,
+                           plugin_ledger_file, plugin_out_root, record_dir)
 from asset_convert.game_paths import find_nocase, namespace_for
 from asset_convert import paths
 from asset_convert.sources import output_files, source_files
+from asset_convert.audio.lip_convert import skyrim_lip
 from asset_convert.audio.lipgen import LipWorker, build_lipgen_pool
 from asset_convert.audio.xwma_loop import XwmaEncoder, encoder_pool
 
@@ -69,6 +70,10 @@ _WORKER_COUNT = worker_count()
 _LIP_WORKER_COUNT = max(_WORKER_COUNT, min(64, _WORKER_COUNT * 2))
 #: Voice files between "done/total" progress lines (the GUI's progress bar reads them).
 VOICE_PROGRESS_EVERY = 500
+#: How voice lines are made; a line in the output from another version is made again. 2: the source's own .lip.
+VOICE_OUTPUT_VERSION = 2
+#: After the plugin's name: the ledger file holding the VOICE_OUTPUT_VERSION its voice lines were made with.
+VOICE_VERSION_SUFFIX = '.voiceversion'
 
 # ---------------------------------------------------------------------------
 # Tool detection + single-file conversion
@@ -263,14 +268,19 @@ def _write_voice(dst_path: Path, xwm_path: Path, lip_bytes: 'bytes | None') -> P
 
 
 def finish_voice(wav_path: Path, lip_wav: 'Path | None', dst_path, encoder: XwmaEncoder,
-                 lipgen: 'LipWorker | None' = None, lip_text: 'str | None' = None) -> bool:
+                 lipgen: 'LipWorker | None' = None, lip_text: 'str | None' = None,
+                 lip_src: 'Path | None' = None) -> bool:
     """Lip-sync, encode and write one decoded line to `dst_path`; True when written.
 
-    A .fuz whose lip generation fails is written as .xwm; a stale .xwm of a line now written as .fuz is removed.
+    The lip track is the source's own `lip_src` converted, else LipGenerator's. A .fuz whose lip track fails
+    is written as .xwm; a stale .xwm of a line now written as .fuz is removed.
     """
     dst_path = Path(dst_path)
     dst_path.parent.mkdir(parents=True, exist_ok=True)
-    lip_bytes = lipgen.lip(lip_wav, lip_text) if lip_wav and lipgen else None
+    if lip_src is not None:
+        lip_bytes = skyrim_lip(source_files.read_bytes(lip_src))
+    else:
+        lip_bytes = lipgen.lip(lip_wav, lip_text) if lip_wav and lipgen else None
     xwm_path = wav_path.with_suffix('.xwm')
     if not encoder.encode(wav_path, xwm_path):
         return False
@@ -596,11 +606,12 @@ def _resolve_voice_type(race: str, gender: str, fallout: bool,
 
 
 def _voice_destination(m, voice_map, voice_type, lip_text, ffmpeg,
-                       lipgenerator):
-    """(dst_name, destination VTYPs, transcript) for one source filename.
+                       lipgenerator, lip_src=None):
+    """(dst_name, destination VTYPs, transcript, source lip) for one source filename.
 
     The prefix comes from the CONVERTED records via *voice_map*, keyed on the
-    24-bit InfoFormID; a transcript yields lip-synced .fuz, otherwise .xwm.
+    24-bit InfoFormID; the source's own .lip `lip_src`, else a transcript,
+    yields lip-synced .fuz, otherwise .xwm.
     Oblivion holds ONE take per VOICE, so a multi-speaker line emits only into
     the VTYP this source folder speaks for -- all of them when none is its own.
 
@@ -614,11 +625,13 @@ def _voice_destination(m, voice_map, voice_type, lip_text, ffmpeg,
     text = None
     dst_ext = src_ext
     if ffmpeg and src_ext in ('mp3', 'ogg', 'wav'):
-        if lipgenerator and lip_text:
+        if lip_src is None and lipgenerator and lip_text:
             text = lip_text.get((fid24, int(m.group(3))))
-        dst_ext = 'fuz' if text else 'xwm'
+        dst_ext = 'fuz' if text or lip_src else 'xwm'
+    else:
+        lip_src = None
     dst_name = f'{prefix}_{fid24:08x}_{m.group(3)}.{dst_ext}'.lower()
-    return dst_name, [v for v in targets if v == voice_type] or targets, text
+    return dst_name, [v for v in targets if v == voice_type] or targets, text, lip_src
 
 
 def _voice_leaf_dirs(race_dir, fallout: bool) -> list:
@@ -718,7 +731,7 @@ def _lip_worker_pool(lipgenerator, conversion_jobs):
 
 def _copy_one(job, copy) -> str:
     """Copy (or move) one job that needs no transcode; 'ok' or 'exception:..'."""
-    src_path, dst_path, _text = job
+    src_path, dst_path = job[:2]
     try:
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         if copy:
@@ -732,12 +745,12 @@ def _copy_one(job, copy) -> str:
 
 def _finish_line(job, item, decoded: bool, ffmpeg, encoder, lip_pool) -> str:
     """Decode one line when its batch could not, then finish it; 'ok'/'error'/'exception:..'."""
-    src_path, dst_path, text = job
+    src_path, dst_path, text, lip_src = job
     _src, wav, lip_wav = item
     lipgen = lip_pool.get() if lip_wav is not None else None
     try:
         ok = ((decoded or _decode_wavs(ffmpeg, src_path, wav, lip_wav))
-              and finish_voice(wav, lip_wav, dst_path, encoder, lipgen, text))
+              and finish_voice(wav, lip_wav, dst_path, encoder, lipgen, text, lip_src))
         return 'ok' if ok else 'error'
     except (subprocess.TimeoutExpired, OSError):
         return 'error'
@@ -760,7 +773,7 @@ def _convert_batch(batch, ffmpeg, encoders, lip_pool) -> list:
     encoder = encoders.get()
     try:
         items = [(src, tmp_dir / f'{i}.wav', _lip_wav(tmp_dir, str(i), dst, bool(text and lip_pool is not None)))
-                 for i, (src, dst, text) in enumerate(batch)]
+                 for i, (src, dst, text, _lip) in enumerate(batch)]
         try:
             whole = _decode_batch(ffmpeg, items)
         except (subprocess.TimeoutExpired, OSError):
@@ -912,8 +925,8 @@ def _normalized_voice_map(voice_map) -> dict:
             for k, v in voice_map.items()}
 
 
-def _queue_voice_file(src: Path, dst_path: Path, text, plan: dict) -> None:
-    """Mark *dst_path* intended, then queue it unless it already exists.
+def _queue_voice_file(src: Path, dst_path: Path, lip: tuple, plan: dict) -> None:
+    """Mark *dst_path* intended, then queue it unless it already exists; `lip` is (transcript, source lip).
 
     Intended is recorded before the exists skip, so the prune keeps a wanted
     file that needs no rewrite.
@@ -925,30 +938,35 @@ def _queue_voice_file(src: Path, dst_path: Path, text, plan: dict) -> None:
         parent = plan['dirs'][dst_path.parent] = dst_path.parent.resolve()
     plan['intended'].add(parent / dst_path.name)
     plan['touched'].add(parent)
-    if output_files.exists(dst_path):
+    if plan['keep'] and output_files.exists(dst_path):
         plan['stats']['skipped'] += 1
     else:
-        plan['jobs'].append((src, dst_path, text))
+        plan['jobs'].append((src, dst_path, *lip))
 
 
 def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
                        plan: dict, maps: tuple, tools: tuple) -> None:
-    """Queue every recording in one source race/gender folder into *plan*."""
+    """Queue every recording in one source race/gender folder into *plan*; a recording's own .lip goes with it.
+
+    See: docs/commentary/asset_convert_audio.md#source-lip-conversion
+    """
     voice_map, lip_text = maps
     ffmpeg, _, lipgenerator = tools
-    for name in source_files.listdir(folder):
+    names = source_files.listdir(folder)
+    lips = {name[:-4].lower(): folder / name for name in names if name.lower().endswith('.lip')}
+    for name in names:
         audio_file = folder / name
         m = VOICE_FILENAME_RE.match(name)
-        if not source_files.exists(audio_file):
+        if name.lower().endswith('.lip') or not source_files.exists(audio_file):
             continue
         if not m:
             plan['stats']['no_match'] += 1
             continue
-        dst_name, owned, text = _voice_destination(
-            m, voice_map, voice_type, lip_text, ffmpeg, lipgenerator)
+        dst_name, owned, text, lip_src = _voice_destination(
+            m, voice_map, voice_type, lip_text, ffmpeg, lipgenerator, lips.get(audio_file.stem.lower()))
         for od in ([out_dir.parent / vt for vt in owned] if owned
                    else [out_dir]):
-            _queue_voice_file(audio_file, od / dst_name, text, plan)
+            _queue_voice_file(audio_file, od / dst_name, (text, lip_src), plan)
 
 
 def _finish_voice_run(plan: dict, unmapped_races: set, prune: bool) -> dict:
@@ -1003,8 +1021,10 @@ def organize_voice_files(
                 'unmapped_races': set()}
     tools = _find_voice_tools(convert_audio, voice_root, ffmpeg_path,
                               xwmaencode_path, lipgenerator_path, lip_text)
+    version_file = ledger_file(dest_dir, (plugin_name or 'voice') + VOICE_VERSION_SUFFIX)
     plan = {'stats': {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0},
-            'jobs': [], 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {}}
+            'jobs': [], 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
+            'keep': _read_text(version_file) == str(VOICE_OUTPUT_VERSION)}
     unmapped_races: set = set()
     race_voices = load_race_voices(source_dir)
     if race_voices:
@@ -1019,4 +1039,14 @@ def organize_voice_files(
                            (voice_map, lip_text), tools)
     if plan['jobs']:
         _run_conversion_jobs(plan['jobs'], plan['stats'], tools, copy)
+    version_file.parent.mkdir(parents=True, exist_ok=True)
+    version_file.write_text(str(VOICE_OUTPUT_VERSION), encoding='utf-8')
     return _finish_voice_run(plan, unmapped_races, prune)
+
+
+def _read_text(path: Path) -> str:
+    """`path`'s text, stripped; empty when it cannot be read."""
+    try:
+        return path.read_text(encoding='utf-8').strip()
+    except OSError:
+        return ''
