@@ -182,13 +182,16 @@ The shared in-game menus (look, icons, classes and birthsigns) are chosen here, 
 serves every converted game. A choice with more than three options (classes and birthsigns lists every
 converted game) is a dropdown: a segmented row does not wrap and ran off the window.
 
-### <a id="engine-fixes"></a>SSE Engine Fixes is recommended, never required
+### <a id="recommended-plugins"></a>Recommended SKSE plugins, never required
 
-`checks._engine_fixes_item` adds one line after the Address Library: "Found" when an `EngineFixes*.dll` is in
-`SKSE/Plugins` of Data or of an MO2 mod, else "Recommended" (tone warn, not highlighted, a "Download page"
-button). It never keeps the window on Setup. The reason is the engine's 2 GB default heap, which a large
-converted plugin fills at a cell load ([measured](headless_testing.md#default-heap-exhaustion)); Engine Fixes'
-memory patch replaces that heap.
+`checks._recommended_items` adds one line per entry of `checks.RECOMMENDED` after the Address Library:
+"Found" when its DLL is in `SKSE/Plugins` of Data or of an MO2 mod, else "Recommended" (tone warn, not
+highlighted, a "Download page" button). None keeps the window on Setup.
+
+- **SSE Engine Fixes** (`EngineFixes*.dll`): the engine's 2 GB default heap fills at a cell load in a large
+  converted plugin ([measured](headless_testing.md#default-heap-exhaustion)); its memory patch replaces it.
+- **Face Discoloration Fix** (`FaceGenFixes.dll`): converted NPCs ship no FaceGen, and without it the engine
+  draws their faces dark ([seen on the test instances](headless_testing.md#face-fix)).
 
 ### <a id="menu-preview"></a>The menu preview
 

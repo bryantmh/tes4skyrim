@@ -32,6 +32,15 @@ XWMA_TARGET = XWMAENCODE
 #: The phases whose tools Setup reports, in run order.
 PHASES = ("export", "meshes", "speedtrees", "creatures", "import", "sounds", "scripts", "lod",
           "pack_bsa", "pack_zip")
+#: Face Discoloration Fix: converted NPCs ship no FaceGen, and without it the engine draws their faces dark.
+FACE_FIX_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/42441"
+#: (Setup key, title, SKSE plugin glob, why) of each recommended SKSE plugin, in display order.
+RECOMMENDED = (
+    ("enginefixes", "SSE Engine Fixes", "EngineFixes*.dll",
+     "without its memory patch a large converted game (Fallout 3, New Vegas) can freeze on a loading screen."),
+    ("facefix", "Face Discoloration Fix", "FaceGenFixes.dll",
+     "without it converted characters' faces render dark."),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -78,15 +87,17 @@ def _skse_plugin_file(data: Path, pattern: str, mo2) -> bool:
     return mo2 is not None and mo2.mods.is_dir() and any(mo2.mods.glob(f"*/SKSE/Plugins/{pattern}"))
 
 
-def _engine_fixes_item(data: Path, mo2) -> dict:
-    """The SSE Engine Fixes line: a recommendation, never a blocker.
+def _recommended_items(data: Path, mo2) -> list:
+    """The recommended SKSE plugin lines (SSE Engine Fixes, Face Discoloration Fix), never blockers.
 
-    See: docs/commentary/core_gui.md#engine-fixes
+    See: docs/commentary/core_gui.md#recommended-plugins
     """
-    found = _skse_plugin_file(data, "EngineFixes*.dll", mo2)
-    return item("enginefixes", "SSE Engine Fixes", "Recommended: without its memory patch a large converted game "
-                "(Fallout 3, New Vegas) can freeze on a loading screen.", "Found" if found else "Recommended",
-                "good" if found else "warn", "" if found else "Download page")
+    out = []
+    for key, title, pattern, why in RECOMMENDED:
+        found = _skse_plugin_file(data, pattern, mo2)
+        out.append(item(key, title, "Recommended: " + why, "Found" if found else "Recommended",
+                        "good" if found else "warn", "" if found else "Download page"))
+    return out
 
 
 def _esl_items(data: Path, mo2, version: tuple) -> list:
@@ -130,7 +141,7 @@ def skyrim_items(session, mo2) -> list:
                         "Found" if found else "Missing", "good" if found else "bad",
                         "" if found else "Download page", highlight=not found, mono=True))
     out += _esl_items(data, mo2, version)
-    out.append(_engine_fixes_item(data, mo2))
+    out += _recommended_items(data, mo2)
     ck = (game / "CreationKit.exe").is_file()
     out.append(item("ck", "Creation Kit", "LipGenerator for lip sync · Papyrus script sources for Scripts",
                     "Found" if ck else "Missing", "good" if ck else "warn", "" if ck else "Store page",
@@ -139,8 +150,8 @@ def skyrim_items(session, mo2) -> list:
 
 
 #: Setup line key -> the page its download button opens.
-PAGES = {"skse": SKSE_URL, "addresslib": ADDRESS_LIBRARY_URL, "enginefixes": ENGINE_FIXES_URL, "ck": CK_URL,
-         **{dll: url for _name, dll, url in ESL_SUPPORT.values()}}
+PAGES = {"skse": SKSE_URL, "addresslib": ADDRESS_LIBRARY_URL, "enginefixes": ENGINE_FIXES_URL,
+         "facefix": FACE_FIX_URL, "ck": CK_URL, **{dll: url for _name, dll, url in ESL_SUPPORT.values()}}
 
 
 # ---------------------------------------------------------------------------
