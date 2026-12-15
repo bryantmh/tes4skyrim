@@ -48,6 +48,7 @@ from asset_convert import paths
 from asset_convert.sources import output_files, source_files
 from asset_convert.audio.lip_convert import skyrim_lip
 from asset_convert.audio.lipgen import LipWorker, build_lipgen_pool
+from asset_convert.audio.voice_takes import authored_prefixes, take_rank
 from asset_convert.audio.xwma_loop import XwmaEncoder, encoder_pool
 
 #: Assumed when a caller omits extract_dir; the source registry lives here.
@@ -70,8 +71,8 @@ _WORKER_COUNT = worker_count()
 _LIP_WORKER_COUNT = max(_WORKER_COUNT, min(64, _WORKER_COUNT * 2))
 #: Voice files between "done/total" progress lines (the GUI's progress bar reads them).
 VOICE_PROGRESS_EVERY = 500
-#: How voice lines are made; a line in the output from another version is made again. 2: the source's own .lip.
-VOICE_OUTPUT_VERSION = 2
+#: How voice lines are made; output from another version is made again. 2: own .lip; 3: the engine's own take.
+VOICE_OUTPUT_VERSION = 3
 #: After the plugin's name: the ledger file holding the VOICE_OUTPUT_VERSION its voice lines were made with.
 VOICE_VERSION_SUFFIX = '.voiceversion'
 
@@ -922,12 +923,11 @@ def _normalized_voice_map(voice_map) -> dict:
             for k, v in voice_map.items()}
 
 
-def _queue_voice_file(src: Path, dst_path: Path, lip: tuple, plan: dict) -> None:
-    """Mark *dst_path* intended, then queue it unless it already exists; `lip` is (transcript, source lip).
+def _queue_voice_file(src: Path, dst_path: Path, lip: tuple, plan: dict, rank: tuple) -> None:
+    """Mark *dst_path* intended and offer `src` as its take; `lip` is (transcript, source lip), `rank` the
+    take's `take_rank`, the lowest of which `_pick_takes` keeps.
 
-    Intended is recorded before the exists skip, so the prune keeps a wanted
-    file that needs no rewrite.
-    See: docs/commentary/asset_convert_audio.md#pruning-stale-voice-output
+    See: docs/commentary/asset_convert_audio.md#voice-takes
     """
     parent = plan['dirs'].get(dst_path.parent)
     if parent is None:
@@ -935,10 +935,24 @@ def _queue_voice_file(src: Path, dst_path: Path, lip: tuple, plan: dict) -> None
         parent = plan['dirs'][dst_path.parent] = dst_path.parent.resolve()
     plan['intended'].add(parent / dst_path.name)
     plan['touched'].add(parent)
-    if plan['keep'] and output_files.exists(dst_path):
-        plan['stats']['skipped'] += 1
-    else:
-        plan['jobs'].append((src, dst_path, *lip))
+    key = parent / dst_path.name
+    if key not in plan['takes'] or rank < plan['takes'][key][0]:
+        plan['takes'][key] = (rank, (src, dst_path, *lip))
+
+
+def _pick_takes(plan: dict) -> list:
+    """The jobs of every destination's chosen take, less the ones already present while the version holds.
+
+    Intended is recorded before the exists skip, so the prune keeps a wanted file that needs no rewrite.
+    See: docs/commentary/asset_convert_audio.md#pruning-stale-voice-output
+    """
+    jobs = []
+    for _rank, job in plan['takes'].values():
+        if plan['keep'] and output_files.exists(job[1]):
+            plan['stats']['skipped'] += 1
+        else:
+            jobs.append(job)
+    return jobs
 
 
 def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
@@ -947,7 +961,7 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
 
     See: docs/commentary/asset_convert_audio.md#source-lip-conversion
     """
-    voice_map, lip_text = maps
+    voice_map, lip_text, authored = maps
     ffmpeg, _, lipgenerator = tools
     names = source_files.listdir(folder)
     lips = {name[:-4].lower(): folder / name for name in names if name.lower().endswith('.lip')}
@@ -961,9 +975,11 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
             continue
         dst_name, owned, text, lip_src = _voice_destination(
             m, voice_map, voice_type, lip_text, ffmpeg, lipgenerator, lips.get(audio_file.stem.lower()))
+        fid24 = int(m.group(2), 16) & 0xFFFFFF
         for od in ([out_dir.parent / vt for vt in owned] if owned
                    else [out_dir]):
-            _queue_voice_file(audio_file, od / dst_name, (text, lip_src), plan)
+            rank = take_rank(od == out_dir, m.group(1), fid24, authored, audio_file)
+            _queue_voice_file(audio_file, od / dst_name, (text, lip_src), plan, rank)
 
 
 def _finish_voice_run(plan: dict, unmapped_races: set, prune: bool) -> dict:
@@ -1020,22 +1036,23 @@ def organize_voice_files(
                               xwmaencode_path, lipgenerator_path, lip_text)
     version_file = ledger_file(dest_dir, (plugin_name or 'voice') + VOICE_VERSION_SUFFIX)
     plan = {'stats': {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0},
-            'jobs': [], 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
+            'takes': {}, 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
             'keep': _read_text(version_file) == str(VOICE_OUTPUT_VERSION)}
     unmapped_races: set = set()
     race_voices = load_race_voices(source_dir)
     if race_voices:
         print(f'  Plugin races: {len(race_voices.keys)} voice identities '
               f'from {len(race_voices.by_race_edid)} RACE records')
+    maps = (voice_map, lip_text, authored_prefixes(source_dir))
     for plugin, voice_type, folder in _voice_folders(
             voice_root, source_dir, plugin_name, race_voices, unmapped_races):
         out_dir = dest_dir / 'sound' / 'Voice' / plugin / voice_type
         out_dir.mkdir(parents=True, exist_ok=True)
         plan['roots'].add(out_dir.parent)
-        _plan_voice_folder(folder, out_dir, voice_type, plan,
-                           (voice_map, lip_text), tools)
-    if plan['jobs']:
-        _run_conversion_jobs(plan['jobs'], plan['stats'], tools, copy)
+        _plan_voice_folder(folder, out_dir, voice_type, plan, maps, tools)
+    jobs = _pick_takes(plan)
+    if jobs:
+        _run_conversion_jobs(jobs, plan['stats'], tools, copy)
     version_file.parent.mkdir(parents=True, exist_ok=True)
     version_file.write_text(str(VOICE_OUTPUT_VERSION), encoding='utf-8')
     return _finish_voice_run(plan, unmapped_races, prune)

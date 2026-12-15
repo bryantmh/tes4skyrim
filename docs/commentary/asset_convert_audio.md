@@ -711,6 +711,32 @@ Arvena Thelas is a Dark Elf whose recordings sit under `high elf/f/`. An empty
 list means keep the source race folder, which is correct for generic lines
 recorded once per race.
 
+## <a id="voice-takes"></a>Several takes of one line: the engine's own take wins (2026-12-14)
+
+**Code:** `asset_convert/audio/voice_takes.py` (`authored_prefixes`, `take_rank`); `_queue_voice_file`,
+`_pick_takes` in `audio_converter.py`
+
+User report: the Oblivion intro plays beta voice recordings. Oblivion's source data holds more than one
+recording for 1,421 converted voice files, and every take was converted to the same destination, so whichever
+finished last shipped. 1,275 of the 1,421 shipped a take the game never plays. Two kinds:
+
+- **Older topic names.** `mq12_greatwelkyndstonetopic_000270ff_1` and `mq12_mq12martinb_000270ff_1` are the same
+  INFO; only one is named after the INFO's current topic.
+- **Other race folders.** A line whose speaker resolves to one voice type (the voicemap's VTYP list) was also
+  routed in from every other race folder that recorded it. The Emperor's `charactergen_chargenvoice_*` lines
+  shipped the `redguard\m` recording instead of his own `imperial\m` one.
+
+The engine builds a recording's name from the INFO's own quest and topic and looks under the speaker's race
+folder (`TESResponse::GetAudioFilename` in the FNV decomp, Oblivion's lineage). Oblivion uses the full
+`<quest EditorID>_<topic EditorID>`; the decomp's 25-character cut (quest to 10, topic to 15) is a later
+engine's, and Oblivion's files do not follow it. Checked over every Oblivion take: 47,768 single takes carry
+exactly that name, and in each of the 124 folders holding several takes of one line exactly one does. 16
+single takes carry only an older name and 302 have no INFO; they are kept as the line's only recording.
+
+So each destination keeps one take, ranked: from the voice type's own race folder, then named as the engine
+names the line, then by source path, so the choice no longer depends on run order. `VOICE_OUTPUT_VERSION` 3
+makes existing lines again.
+
 ## A plugin's lines come from its own voice folder
 <a id="own-voice-folder"></a>
 

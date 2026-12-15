@@ -781,3 +781,43 @@ def test_voice_lines_written_straight_for_the_pack(tmp_path, monkeypatch):
     finally:
         output_files.close_pending()
         output_files.forget()
+
+
+def _export_line(extract: Path) -> None:
+    """Export records for one INFO 0000A1B2 of quest `Greet`, topic `Hello`."""
+    extract.mkdir(parents=True, exist_ok=True)
+    rec = '---RECORD_BEGIN---\n{}---RECORD_END---\n'
+    (extract / 'QUST.txt').write_text(rec.format('Signature=QUST\nFormID=00000001\nEditorID=Greet\n'))
+    (extract / 'DIAL.txt').write_text(rec.format('Signature=DIAL\nFormID=00000002\nEditorID=Hello\n'))
+    (extract / 'INFO.txt').write_text(rec.format(
+        'Signature=INFO\nFormID=0000A1B2\nParentDIAL=00000002\nQSTI.Quest=00000001\n'))
+
+
+def _organize_copies(extract: Path, out: Path, voice_map: dict) -> dict:
+    """organize_voice_files copying (no transcode) from `extract` to `out` with `voice_map`."""
+    return organize_voice_files(source_dir=str(extract), dest_dir=str(out), plugin_name='Test.esm',
+                                convert_audio=False, voice_map=voice_map)
+
+
+def test_the_take_named_after_the_lines_topic_wins(tmp_path):
+    """Of two takes of one line, the one named `<quest>_<topic>` as the engine names it is converted."""
+    extract = tmp_path / 'extract'
+    _export_line(extract)
+    folder = extract / 'sound' / 'voice' / 'Test.esm' / 'Nord' / 'M'
+    _make_wav(folder / 'greet_hello_0000a1b2_1.wav', duration_s=0.2)
+    _make_wav(folder / 'greet_aaoldtopic_0000a1b2_1.wav', duration_s=0.4)
+    _organize_copies(extract, tmp_path / 'output', {0xA1B2: 'new_prefix'})
+    out = tmp_path / 'output' / 'sound' / 'Voice' / 'Test.esm' / 'TES4MaleNord' / 'new_prefix_0000a1b2_1.wav'
+    assert out.read_bytes() == (folder / 'greet_hello_0000a1b2_1.wav').read_bytes()
+
+
+def test_a_voice_types_own_folder_beats_a_take_routed_from_another(tmp_path):
+    """A line routed to one voice type keeps that type's own folder's take over another race's."""
+    extract = tmp_path / 'extract'
+    _export_line(extract)
+    voice = extract / 'sound' / 'voice' / 'Test.esm'
+    _make_wav(voice / 'Nord' / 'M' / 'greet_hello_0000a1b2_1.wav', duration_s=0.2)
+    _make_wav(voice / 'Argonian' / 'M' / 'greet_hello_0000a1b2_1.wav', duration_s=0.4)
+    _organize_copies(extract, tmp_path / 'output', {0xA1B2: ('new_prefix', ['TES4MaleNord'])})
+    out = tmp_path / 'output' / 'sound' / 'Voice' / 'Test.esm' / 'TES4MaleNord' / 'new_prefix_0000a1b2_1.wav'
+    assert out.read_bytes() == (voice / 'Nord' / 'M' / 'greet_hello_0000a1b2_1.wav').read_bytes()
