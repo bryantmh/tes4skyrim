@@ -1303,6 +1303,29 @@ The builder drops such a triangle where it already drops ones collapsed by
 quantization, testing the vertices as the engine decodes them. The hole is
 narrower than the 0.005 hu shell radius.
 
+The determinant test alone misses an exactly collinear triangle: Redguard's
+`island\jfrbook.nif` (J'ffer's counter book) kept chunk 0 triangle 97, three
+vertices on one vertical line at (1.0289, 1.9860), whose float32 replay rounds
+the determinant to a small POSITIVE value at all three corners, while the edge
+cross product is exactly (0, 0, 0). A linear cast against it returns a NaN
+contact (dump 2026-12-15: key `0x40123`, position and normal NaN, distance NaN
+among 27 sane hits), the hit sort's pivot landed on it and the scan ran
+79,000 elements below the array: the same `+0x7D4C4B` crash, each time the
+crosshair came to rest on the book (3 of 3 runs that turned the camera onto it,
+0 of 2 that did not). `float32_collinear` therefore also drops a triangle whose
+float32 edge cross product is zero. Redguard: 44 shipped meshes were rebuilt;
+afterwards no chunk triangle of any Redguard mesh fails the test. Oblivion's
+output before the fix: 12 such triangles in 3 of 11,495 meshes
+(`leyawiinroominterior01`/`02`, `weaponrackwide01`).
+
+Verified on Oblivion (2026-12-15, headless instance, BravilFightersGuild, player
+at 340,-150, view turned down onto the shipped `weaponrackwide01`'s end corner):
+the game crashed at `+0x7D4C4B` 2 of 2 times; the dump's two NaN hits were shape
+key `0x40282` (triangle 642/3 = 214, one of the 8) on a compressed mesh whose
+bounds are the rack's plus the 0.005 shell. The rack rebuilt with this test
+(412 triangles, the shipped 420 less exactly those 8), loaded loose, survived
+the same view and a sweep of the pitch over 40 to 70 degrees.
+
 ### How the bad triangle becomes a crash
 
 The crosshair pick (`CrosshairPickData::Pick`, 1.6.1170 RVA `0x402c60`) sweeps

@@ -176,12 +176,16 @@ def _dot_f32(u, v):
 
 
 def float32_collinear(tri):
-    """True when Havok's float32 triangle determinant |Q|^2|R|^2 - (Q.R)^2
-    is not positive at some corner, so the engine cannot tell `tri` from a
-    line.  `tri` holds the vertices as the engine decodes them.
+    """True when the engine cannot tell `tri` from a line: its float32 edge cross product is zero (a NaN
+    normal), or Havok's float32 determinant |Q|^2|R|^2 - (Q.R)^2 is not positive at some corner.
+    `tri` holds the vertices as the engine decodes them.
     See: docs/commentary/asset_convert_collision.md#float32-collinear-triangles
     """
     a, b, c = tri
+    q = [f32(f32(b[i]) - f32(a[i])) for i in range(3)]
+    r = [f32(f32(c[i]) - f32(a[i])) for i in range(3)]
+    if all(f32(q[j] * r[k]) == f32(q[k] * r[j]) for j, k in ((1, 2), (2, 0), (0, 1))):
+        return True
     for p, o, n in ((a, b, c), (b, c, a), (c, a, b)):
         q = [p[i] - o[i] for i in range(3)]
         r = [n[i] - o[i] for i in range(3)]
