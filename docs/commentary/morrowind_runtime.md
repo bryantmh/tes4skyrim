@@ -2061,6 +2061,20 @@ now carries `name=type,value,plugin|formid`. Only globals a script READS as an
 input belong in `kMirrored`; a write-back would fight the object scripts, which
 own every other global's value.
 
+**A mirrored `CharGenState` of 1 also starts the start scripts.** TES3's New
+Game is both at once: OpenMW's `StateManager::newGame` runs
+`GlobalScripts::addStartup()` and then `World::startNewGame`, which writes 1,
+so a start script's first tick always sees 1. Under Skyrim the start scripts
+start when the new game reverts the state, long before the selector writes
+the global. Morrowind and Arktwend never noticed: their `Main` polls the
+global. Myar Aranath's `CharGen` IS the start script (`SSCR CharGen`, its `Main`
+all commented out), so its first tick saw 0, ran its last branch (every menu
+enabled, `RaceCheck`, `CharGenState` -1) and stopped itself, and the opening
+never began. `SyncMirror` now calls `StartStartupScripts()` when it carries a 1
+across, which starts only what is not running: `CharGen` again, now seeing 1
+(measured 2026-12-15: moved to "Fort Teras, Vault", state 2 then 3). What the
+early pass did is all redone by the real one's last branch.
+
 🛑 An earlier design had the runtime read the CHOICE from TESGameSelect.esp on
 `kMessage_NewGame` and set `CharGenState` itself. Two reasons it could not
 work, both measured 2026-09-21. `kMessage_NewGame` fires BEFORE the selector's

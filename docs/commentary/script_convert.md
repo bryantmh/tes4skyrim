@@ -5535,8 +5535,10 @@ synthesized `WrldMorrowind` as Morrowind itself; when Arktwend (or a master of
 it) is in the plugin chain, the importer writes `WrldArktwend` instead so the two
 never share an EditorID. Its persistent cell (`<worldspace>Persistent`) follows,
 and its display name becomes "Arktwend" in place of the exporter's hardcoded
-"Morrowind" (which also names its Location, `TES4ArktwendLocation`). Morrowind,
-both modes, keeps `WrldMorrowind`.
+"Morrowind" (which also names its Location, `TES4ArktwendLocation`). Myar
+Aranath (`MA_RoK_Eng v0001.esm`, another total conversion on the same grid) gets
+`WrldMyarAranath` / "Myar Aranath" the same way. Morrowind, both modes, keeps
+`WrldMorrowind`.
 
 Every rename lives in ONE table, `core/worldspace_names.py`. An import run sets
 the chain (`set_worldspace_plugins`) from the plugin and its export's masters;

@@ -6,6 +6,7 @@ See: docs/plans/source_view.md
 import multiprocessing
 import os
 import pickle
+import shutil
 import struct
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -245,6 +246,16 @@ def test_a_first_export_keeps_the_check_in_a_new_folder(tmp_path):
     folder = tmp_path / 'export' / 'Mod.esm'
     assert source_view.archive_defects([bsa], folder) == set()
     assert (folder / source_view.DEFECTS_NAME).is_file()
+
+
+def test_a_first_export_without_archives_builds_its_view(tmp_path):
+    """A plugin claiming no archive, viewed mid first export (no folder yet), keeps its ownership in a new folder."""
+    data, export = _setup(tmp_path)
+    (data / 'Mod.bsa').unlink()
+    shutil.rmtree(export / 'Mod.esm')
+    own = source_view.own_sources('Mod.esm', data, export)
+    assert own == {}
+    assert (export / 'Mod.esm' / source_view.OWNED_NAME).is_file()
 
 
 def test_warm_builds_the_views_a_pool_will_read(tmp_path):

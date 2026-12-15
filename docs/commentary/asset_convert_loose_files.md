@@ -165,6 +165,16 @@ where it lies, through the plugin's source view. The music folder belongs to
 the masterless plugin alone (no record names a music file; a shared Data folder
 holds several plugins beside one `Music` folder).
 
+**A view can be built during the plugin's first export**, before
+`export/<plugin>/` exists: the TES3 exporter's hybrid check of a creature model
+(`morroblivion.owns`) reads through the source view. `asset_refs.ensure` then
+reads the binary and `write_owned` makes the folder, as `archive_defects`
+already does. Before, `ensure` skipped a missing folder, so the set came out
+empty and the write crashed; plugins that claim an archive never saw it,
+because `archive_defects` made their folder first. `ma_script_base.ESM` (Myar
+Aranath's German master, no archive of its own) failed its first export this
+way, 2026-12-15.
+
 An older build's extracted or copied files under the asset folder are deleted
 by `prepare` when their bytes equal their source in the view; a file a stage
 wrote differs from its source, or has none, and stays. Its bookkeeping

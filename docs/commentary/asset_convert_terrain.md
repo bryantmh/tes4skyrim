@@ -929,8 +929,8 @@ causing null-pointer crashes.
 
 A Morrowind-format plugin ships no Oblivion-format LOD, so the shipped-LOD test never qualifies its
 exterior: `WrldMorrowind` qualified only through Morroblivion's shipped LOD, and Arktwend's `WrldArktwend`
-was offered only under the dialog's Force tick. The two converted Morrowind exteriors are listed by name
-instead. Any `Source=TES3` export whose converted ESM defines one gets it, so neither needs Force.
+was offered only under the dialog's Force tick. The converted Morrowind exteriors (`WrldMorrowind`,
+`WrldArktwend`, `WrldMyarAranath`) are listed by name instead. Any `Source=TES3` export whose converted ESM defines one gets it, so neither needs Force.
 Redguard's island (`RGISLAND`, from a `Source=Redguard` export of `Redguard.esm`) ships no Oblivion-format
 LOD either and is listed the same way.
 

@@ -48,7 +48,7 @@ from tes5_import.base.tes5_reader import FLAG_PERSISTENT, records, walk
 _PARENT_WRLD = re.compile(rb"\nParentWRLD=[ \t]*([0-9A-Fa-f]+)")
 
 #: Converted Morrowind-format and Redguard exteriors that always get distant LOD, lowercased.
-ALWAYS_LOD = frozenset({'wrldmorrowind', 'wrldarktwend', 'rgisland'})
+ALWAYS_LOD = frozenset({'wrldmorrowind', 'wrldarktwend', 'wrldmyararanath', 'rgisland'})
 
 #: Export `Source=` values whose plugins ship no Oblivion-format LOD.
 ALWAYS_LOD_SOURCES = frozenset({'TES3', 'Redguard'})

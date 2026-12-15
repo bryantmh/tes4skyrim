@@ -183,15 +183,15 @@ def from_binary(source_path, codec: str) -> set:
 
 
 def ensure(record_dir, source_path):
-    """The keys `record_dir`'s plugin names, collected once from `source_path` when its export predates them.
+    """The keys `record_dir`'s plugin names, collected once from `source_path` when no `REFS_NAME` holds them.
 
-    An export from before the collection has no `REFS_NAME`; the binary is read
-    once and the result written there, so every later run reads the file.
-    None when neither exists.
+    The binary is read when the export predates the collection or is its first
+    one, still being written, and the result is written to `record_dir` (made if
+    need be), so every later run reads the file. None when neither exists.
     """
     refs = read(record_dir)
-    if refs is None and source_path and os.path.isfile(source_path) and os.path.isdir(str(record_dir)):
-        print(f"  Collecting the asset paths {os.path.basename(str(source_path))} names (its export predates them)")
+    if refs is None and source_path and os.path.isfile(source_path):
+        print(f"  Collecting the asset paths {os.path.basename(str(source_path))} names from its binary")
         refs = from_binary(source_path, _header_codec(record_dir))
         write(record_dir, refs)
     return refs

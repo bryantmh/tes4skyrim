@@ -130,6 +130,14 @@ void SyncMirror(const char* name, const GlobalDef& def, int layer) {
         def.form.plugin.c_str(), value);
     const LayerScope scope(layer);
     State().SetGlobal(name, value);
+    // `CharGenState` written 1 is TES3's New Game, which also starts the
+    // start scripts (OpenMW `addStartup` + `startNewGame`): one that ran
+    // before the choice and stopped itself (Myar Aranath's `CharGen`) runs
+    // again, now seeing 1.
+    // See: docs/commentary/morrowind_runtime.md#vanilla-morrowind-chargen
+    if (value == 1.0f && std::strcmp(name, "chargenstate") == 0) {
+        State().StartStartupScripts();
+    }
 }
 
 void SyncMirroredGlobals() {

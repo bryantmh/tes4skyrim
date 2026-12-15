@@ -30,7 +30,7 @@ from tes5_import.base.writer import (pack_record, pack_subrecord, pack_tes4_head
                                 pack_top_group, pack_string_subrecord,
                                 pack_formid_subrecord, pack_uint32_subrecord,
                                 count_records_and_groups)
-from tes5_import.base.conditions import build_ctda
+from tes5_import.base.conditions import build_ctda, build_or_chain
 from script_convert.pipeline import build_vmad_object_script, build_vmad_quest_fragments
 from tools.esm.tes5_esm_reader import read_tes5_file
 
@@ -56,6 +56,7 @@ FID_GLOB_ARKTWEND     = 0x01000806
 FID_GLOB_CURRENT      = 0x01000807
 FID_GLOB_FALLOUT3     = 0x01000808
 FID_GLOB_REDGUARD     = 0x01000809
+FID_GLOB_MYARARANATH  = 0x0100080A
 #: The prompt variants in mask order, which the selector indexes by installed mask.
 FID_FLST_MENUS        = 0x0100080F
 #: 2**gated CONSECUTIVE ids from here, a block that GROWS with each gated game.
@@ -127,30 +128,30 @@ SCROLL_TEXT = ("<p align='center'>The script shifts as you read, weaving "
                "the threads of many worlds.</p><p align='center'>Close the "
                "scroll to choose where they lead.</p>")
 
-#: (button text, gate global, prologue line). INDEX IS THE GAME ID.
+#: (text, gate globals (any one shows it), prologue line, GAME_* constant); INDEX IS THE GAME ID.
 BUTTONS = [
-    ("Skyrim", None,
-     "A cart of prisoners rolls toward death."),
-    ("Cyrodiil", FID_GLOB_OBLIVION,
-     "An Emperor dreams of a stranger in a cell."),
-    ("Vvardenfell", FID_GLOB_MORROWIND,
-     "A ship makes port in a land of ash."),
-    ("Vvardenfell", FID_GLOB_MORROBLIVION,
-     "A ship makes port in a land of ash."),
-    ("Nehrim", FID_GLOB_NEHRIM,
-     "A godless land waits for no one."),
-    ("Arktwend", FID_GLOB_ARKTWEND,
-     "A forgotten realm stirs behind monastery walls."),
-    ("Mojave", FID_GLOB_FALLOUTNV,
-     "A shallow grave stirs beneath a desert sky."),
-    ("Capital Wasteland", FID_GLOB_FALLOUT3,
-     "A child is born behind a vault door that never opens."),
-    ("Stros M'Kai", FID_GLOB_REDGUARD,
-     "A sailor's boat nears an island where a sister went missing."),
+    ("Skyrim", (),
+     "A cart of prisoners rolls toward death.", 'GAME_SKYRIM'),
+    ("Cyrodiil", (FID_GLOB_OBLIVION,),
+     "An Emperor dreams of a stranger in a cell.", 'GAME_OBLIVION'),
+    ("Vvardenfell", (FID_GLOB_MORROWIND, FID_GLOB_MORROBLIVION),
+     "A ship makes port in a land of ash.", 'GAME_VVARDENFELL'),
+    ("Nehrim", (FID_GLOB_NEHRIM,),
+     "A godless land waits for no one.", 'GAME_NEHRIM'),
+    ("Arktwend", (FID_GLOB_ARKTWEND,),
+     "A forgotten realm stirs behind monastery walls.", 'GAME_ARKTWEND'),
+    ("Mojave", (FID_GLOB_FALLOUTNV,),
+     "A shallow grave stirs beneath a desert sky.", 'GAME_FALLOUTNV'),
+    ("Capital Wasteland", (FID_GLOB_FALLOUT3,),
+     "A child is born behind a vault door that never opens.", 'GAME_FALLOUT3'),
+    ("Stros M'Kai", (FID_GLOB_REDGUARD,),
+     "A sailor's boat nears an island where a sister went missing.", 'GAME_REDGUARD'),
+    ("Myar Aranath", (FID_GLOB_MYARARANATH,),
+     "A stranger wakes in a vault beneath Fort Teras, remembering only death.", 'GAME_MYARARANATH'),
 ]
 
 #: One prompt MESG per subset of the gated games, so each prologue names only those.
-MESG_VARIANTS = 1 << sum(1 for _t, gate, _l in BUTTONS if gate is not None)
+MESG_VARIANTS = 1 << sum(1 for _t, gates, _l, _c in BUTTONS if gates)
 #: One travel MESG per subset of started games, so each button reads Begin or Return.
 TRAVEL_VARIANTS = 1 << len(BUTTONS)
 
@@ -164,6 +165,7 @@ GLOBALS = [
     (FID_GLOB_ARKTWEND,     'TESGS_HasArktwend'),
     (FID_GLOB_FALLOUT3,     'TESGS_HasFallout3'),
     (FID_GLOB_REDGUARD,     'TESGS_HasRedguard'),
+    (FID_GLOB_MYARARANATH,  'TESGS_HasMyarAranath'),
 ]
 
 
@@ -179,13 +181,13 @@ def prologue_for(mask: int) -> str:
     """The prompt text for one installed set, a bitmask over the GATED BUTTONS.
 
     Skyrim's line is unconditional; every other line appears only when its bit
-    is set, and a line two games share (the two Vvardenfells) prints once.
+    is set, and a line two games share prints once.
     """
     lines = [PROLOGUE_OPEN, '']
     gated = 0
-    for _text, gate, line in BUTTONS:
-        shown = gate is None or mask & (1 << gated)
-        gated += gate is not None
+    for _text, gates, line, _const in BUTTONS:
+        shown = not gates or mask & (1 << gated)
+        gated += bool(gates)
         if shown and line not in lines:
             lines.append(line)
     return '\n'.join(lines + ['', PROLOGUE_CLOSE])
@@ -195,6 +197,11 @@ def gate_ctda(fid: int, value: float, operator: int = OP_EQUAL) -> bytes:
     """One `GetGlobalValue(fid) <op> value` condition subrecord."""
     return pack_subrecord('CTDA', build_ctda(
         FUNC_GET_GLOBAL_VALUE, param1=fid, comp_value=value, operator=operator))
+
+
+def installed_ctdas(gates: tuple) -> list:
+    """`GetGlobalValue(gate) == 1` for any of `gates`, OR-chained; none for Skyrim."""
+    return [build_or_chain(FUNC_GET_GLOBAL_VALUE, list(gates))] if gates else []
 
 
 def build_mesg(fid: int, edid: str, title: str, text: str, buttons: list) -> bytes:
@@ -216,8 +223,7 @@ def build_mesg(fid: int, edid: str, title: str, text: str, buttons: list) -> byt
 
 def build_prompt(mask: int) -> bytes:
     """The new-game prompt for one installed set; each button gated on its game."""
-    buttons = [(text, [gate_ctda(gate, 1.0)] if gate else [])
-               for text, gate, _line in BUTTONS]
+    buttons = [(text, installed_ctdas(gates)) for text, gates, _line, _c in BUTTONS]
     return build_mesg(FID_MESG + mask, f'TESGSGameSelectMSG{mask:02d}',
                       'The Threads of Prophecy', prologue_for(mask), buttons)
 
@@ -234,8 +240,8 @@ def build_travel_menu(mask: int) -> bytes:
     See: docs/commentary/tesgameselect.md#menu-variants
     """
     buttons = []
-    for game, (_text, gate, _line) in enumerate(BUTTONS):
-        conditions = [gate_ctda(gate, 1.0)] if gate else []
+    for game, (_text, gates, _line, _const) in enumerate(BUTTONS):
+        conditions = installed_ctdas(gates)
         conditions.append(gate_ctda(FID_GLOB_CURRENT, float(game), OP_NOT_EQUAL))
         buttons.append((travel_label(game, mask), conditions))
     buttons.append((TRAVEL_STAY, []))

@@ -59,7 +59,7 @@ Function Sync()
   If Selector == None
     Return
   EndIf
-  Selector.MigrateIds()
+  MigrateArrays(Selector.MigrateIds())
   EnsureArrays()
   If CurrentGame < 0 && Selector.HasRun && !Selector.Selecting
     Arrive(Selector.ChosenGame)
@@ -91,6 +91,36 @@ Function EnsureArrays()
   started = grownStarted
   returnPoints = grownPoints
   arraysMade = true
+EndFunction
+
+; Move each slot written under numbering `from` to its game's id today. Two old
+; ids sharing a new one (the two Vvardenfells) merge: started if either was,
+; and the first return point kept.
+Function MigrateArrays(Int from)
+  If from == Selector.ID_VERSION || !arraysMade
+    Return
+  EndIf
+  Bool[] movedStarted = new Bool[9]
+  ObjectReference[] movedPoints = new ObjectReference[9]
+  Int i = 0
+  While i < started.Length
+    Int game = Selector.RenumberedId(i, from)
+    If game >= 0 && game < GAME_SLOTS
+      movedStarted[game] = movedStarted[game] || started[i]
+      If movedPoints[game] == None
+        movedPoints[game] = returnPoints[i]
+      ElseIf returnPoints[i] != None
+        returnPoints[i].Delete()
+      EndIf
+    EndIf
+    i += 1
+  EndWhile
+  started = movedStarted
+  returnPoints = movedPoints
+  CurrentGame = Selector.RenumberedId(CurrentGame, from)
+  If CurrentGameGlobal != None
+    CurrentGameGlobal.SetValue(CurrentGame)
+  EndIf
 EndFunction
 
 ; The player is now in `game`, which counts as started from here on.

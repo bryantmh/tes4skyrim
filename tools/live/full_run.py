@@ -68,12 +68,12 @@ STAGES = [
          FAST, 14400),
     ]),
     ('arktwend', ['Arktwend_English.esm', 'TESGameSelect'], [
-        ('mwtest', os.path.join(MW, 'quests', 'arktwend_main'), ['--new-game', '5'], FAST, 21600),
+        ('mwtest', os.path.join(MW, 'quests', 'arktwend_main'), ['--new-game', '4'], FAST, 21600),
         ('mwtest', os.path.join(MW, 'quests', 'arktwend_side'), ['--load', 'mwtest_storm_markus_reward'],
          FAST, 3600),
     ]),
     ('morroblivion', MORROBLIVION, [
-        ('questtest', os.path.join(TES, 'morroblivion_main'), ['--new-game', '3'], FAST, 3600),
+        ('questtest', os.path.join(TES, 'morroblivion_main'), ['--new-game', '2'], FAST, 3600),
         ('questtest', os.path.join(TES, 'morroblivion_quiz'), ['--load', 'mwtest_mb_chargen_dock'], FAST, 3600),
         ('mwtest', os.path.join(MW, 'quests', 'tr_telvanni'), ['--load', 'mwtest_mb_chargen_exit'], FAST, 21600),
         ('mwtest', os.path.join(MW, 'quests', 'tr_necrom'), ['--load', 'mwtest_ht_nu1_done'], FAST, 14400),
@@ -83,7 +83,7 @@ STAGES = [
         ('questtest', os.path.join(TES, 'oblivion_si'), ['--load', 'mwtest_sewers_tutorial_ends'], FAST, 7200),
     ]),
     ('nehrim', ['Nehrim.esm', 'Translation.esp', 'TESGameSelect'], [
-        ('questtest', os.path.join(TES, 'nehrim_main'), ['--new-game', '4'], FAST, 10800),
+        ('questtest', os.path.join(TES, 'nehrim_main'), ['--new-game', '3'], FAST, 10800),
     ]),
 ]
 

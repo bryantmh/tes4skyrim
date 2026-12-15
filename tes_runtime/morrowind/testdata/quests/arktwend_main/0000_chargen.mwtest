@@ -4,7 +4,7 @@
 # player in the hall, High Bishop Derminus leads the way to the old statue,
 # whose menus are the chargen, and gives back the ring the player was found with.
 # PositionCell stands in for the walks; ref FormIDs carry Arktwend's slot 05.
-# Run: python -m tools.live.test_instance mwtest --cases <this folder> --new-game 5 --fast --checkpoints --stop-on-fail
+# Run: python -m tools.live.test_instance mwtest --cases <this folder> --new-game 4 --fast --checkpoints --stop-on-fail
 # See docs/commentary/headless_testing.md#quest-runs
 
 case chargen_start

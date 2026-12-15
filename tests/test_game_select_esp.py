@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tools.release.make_game_select_esp import (
     ALCA_IN_INVENTORY, ALIAS_PLAYER, ALIAS_QUEST_OBJECT, ALIAS_SCROLL, BUTTONS,
     FID_ELDER_SCROLL, FID_FLST_MENUS, FID_FLST_TRAVEL, FID_GAMEHOUR,
-    FID_GLOB_CURRENT, FID_HOLDING_CELL_MARKER, FID_MESG, FID_MESG_TRAVEL,
+    FID_GLOB_CURRENT, FID_GLOB_MORROBLIVION, FID_GLOB_MORROWIND, FID_HOLDING_CELL_MARKER, FID_MESG, FID_MESG_TRAVEL,
     FID_MQ101, FID_PLAYER_REF, FID_QUST, FID_SCROLL, FID_STASH_CHEST,
     FID_TRAVEL_QUST, FUNC_GET_GLOBAL_VALUE, GLOBALS, MAX_MESG_BUTTONS,
     MESG_VARIANTS, MQ101_RETARGETS, MQ101_SCRIPT_NAME, MQ101_TAKEOVER_STAGE,
@@ -26,6 +26,7 @@ from tools.release.make_game_select_esp import (
     SGE_FLAGS, TRAVEL_SCRIPT_NAME, TRAVEL_STAY, TRAVEL_VARIANTS,
     _skip_script_entry, build_plugin, prologue_for, travel_label, travel_props,
     write_seq)
+from tes5_import.base.conditions import CTDA_OR
 from tes5_import.base.tes5_reader import records
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -145,7 +146,7 @@ def test_prologue_names_only_installed_games():
 
     See: docs/commentary/tesgameselect.md#menu-variants
     """
-    gated = [i for i, b in enumerate(BUTTONS) if b[1] is not None]
+    gated = [i for i, b in enumerate(BUTTONS) if b[1]]
     for mask in range(MESG_VARIANTS):
         text = prologue_for(mask)
         assert BUTTONS[0][2] in text
@@ -157,10 +158,24 @@ def test_prologue_names_only_installed_games():
 
 
 def test_game_order_is_the_published_one():
-    """Skyrim, Cyrodiil, both Vvardenfells, Nehrim, Arktwend, Mojave, Capital Wasteland, Stros M'Kai, in order."""
+    """Skyrim, Cyrodiil, Vvardenfell, Nehrim, Arktwend, Mojave, Capital Wasteland, Stros M'Kai, Myar Aranath."""
     assert [b[0] for b in BUTTONS] == ['Skyrim', 'Cyrodiil', 'Vvardenfell',
-                                       'Vvardenfell', 'Nehrim', 'Arktwend',
-                                       'Mojave', 'Capital Wasteland', "Stros M'Kai"]
+                                       'Nehrim', 'Arktwend', 'Mojave',
+                                       'Capital Wasteland', "Stros M'Kai",
+                                       'Myar Aranath']
+
+
+def _installed(gates):
+    """The expected decoded CTDAs for a button's gates: OR-chained, sorted, the last plain."""
+    fids = sorted(gates)
+    return [(FUNC_GET_GLOBAL_VALUE, fid, 1.0, 0 if i == len(fids) - 1 else CTDA_OR)
+            for i, fid in enumerate(fids)]
+
+
+def test_vvardenfell_shows_for_either_morrowind():
+    """Vanilla Morrowind and Morroblivion never load together, so one button serves both."""
+    assert BUTTONS[2][1] == (FID_GLOB_MORROWIND, FID_GLOB_MORROBLIVION)
+    assert _installed(BUTTONS[2][1])[0][3] == CTDA_OR
 
 
 def test_menu_lists_hold_every_variant_in_mask_order(built):
@@ -215,9 +230,8 @@ def test_prompt_buttons_are_the_game_ids_and_gated(built):
     """
     buttons = _buttons(built[2][('MESG', FID_MESG)])
     assert [b[0] for b in buttons] == [b[0] for b in BUTTONS]
-    for (label, conds), (_text, gate, _line) in zip(buttons, BUTTONS):
-        expected = [] if gate is None else [(FUNC_GET_GLOBAL_VALUE, gate, 1.0, 0)]
-        assert conds == expected, label
+    for (label, conds), (_text, gates, _line, _const) in zip(buttons, BUTTONS):
+        assert conds == _installed(gates), label
     assert dict(built[2][('MESG', FID_MESG)])['DNAM'] == b'\x01\x00\x00\x00'
 
 
@@ -238,10 +252,9 @@ def test_travel_menu_labels_follow_the_started_set(built):
 def test_travel_buttons_hide_absent_games_and_the_current_one(built):
     """Each game's button: its installed gate (not Skyrim's), and CurrentGame != id."""
     buttons = _buttons(built[2][('MESG', FID_MESG_TRAVEL)])
-    for game, ((_label, conds), (_t, gate, _l)) in enumerate(zip(buttons, BUTTONS)):
+    for game, ((_label, conds), (_t, gates, _l, _c)) in enumerate(zip(buttons, BUTTONS)):
         current = (FUNC_GET_GLOBAL_VALUE, FID_GLOB_CURRENT, float(game), OP_NOT_EQUAL)
-        expected = ([] if gate is None else [(FUNC_GET_GLOBAL_VALUE, gate, 1.0, 0)])
-        assert conds == expected + [current]
+        assert conds == _installed(gates) + [current]
 
 
 def test_travel_quest_starts_with_the_scroll_as_a_quest_item(built):
@@ -371,12 +384,9 @@ def test_mq101_takeover_script_properties_bound(built, vanilla):
 def test_script_game_constants_match_the_button_order():
     """Each GAME_* constant equals its button's index; Show() returns that index."""
     text = _psc(SCRIPT_NAME)
-    names = {fid: 'GAME_' + edid.replace('TESGS_Has', '').upper()
-             for fid, edid in GLOBALS}
-    names[None] = 'GAME_SKYRIM'
     for index, button in enumerate(BUTTONS):
-        match = re.search(rf'Property {names[button[1]]}\s*=\s*(\d+)', text)
-        assert match and int(match.group(1)) == index, names[button[1]]
+        match = re.search(rf'Property {button[3]}\s*=\s*(\d+)', text)
+        assert match and int(match.group(1)) == index, button[3]
     count = re.search(r'Property GAME_COUNT\s*=\s*(\d+)', text)
     assert count and int(count.group(1)) == len(BUTTONS)
 
@@ -384,13 +394,13 @@ def test_script_game_constants_match_the_button_order():
 def test_scripts_size_their_arrays_to_the_game_count():
     """Papyrus array sizes are literals; each must equal the number of games.
 
-    MigrateIds' renumber table is the exception: it maps the SEVEN ids a save
-    from before the reorder can hold, so it never grows.
+    RenumberedId's table is the exception: it maps the NINE ids the largest old
+    numbering holds, so it never grows.
     """
     for name in (SCRIPT_NAME, TRAVEL_SCRIPT_NAME):
         text = _psc(name)
         legacy = re.findall(r'renumbered = new Int\[(\d+)\]', text)
-        assert legacy in ([], ['7']), name
+        assert legacy in ([], ['9']), name
         sizes = re.findall(r'(?<!renumbered = )new \w+\[(\d+)\]', text)
         assert (sizes or legacy) and all(int(s) == len(BUTTONS) for s in sizes), name
     slots = re.search(r'Property GAME_SLOTS\s*=\s*(\d+)', _psc(TRAVEL_SCRIPT_NAME))

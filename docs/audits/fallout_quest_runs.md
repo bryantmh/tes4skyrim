@@ -13,10 +13,10 @@ fixed it; port the fix when it is a good decision, else write our own.
 
 ## Launch
 - New Vegas: `test_instance build --mod FalloutNV.esm --mod TESGameSelect`, then `questtest --cases
-  tes_runtime/tes/testdata/quests/falloutnv_main --new-game 6 --fast --checkpoints --stop-on-fail` (button = game id:
-  6 Mojave). Button 1 ran Skyrim's Helgen opening.
+  tes_runtime/tes/testdata/quests/falloutnv_main --new-game 5 --fast --checkpoints --stop-on-fail` (button = game id:
+  5 Mojave). Button 1 ran Skyrim's Helgen opening.
 - Fallout 3: `convert.py -f Fallout3.esm --data-dir "<Steam>/Fallout 3 goty/Data"` (Fallout3.esm has no `homes`
-  entry; the New Vegas folder holds TTW's copy). Instance: `--mod Fallout3.esm --mod TESGameSelect`, `--new-game 7`
+  entry; the New Vegas folder holds TTW's copy). Instance: `--mod Fallout3.esm --mod TESGameSelect`, `--new-game 6`
   (Capital Wasteland, ported from the fork's `082005a7f`). Cases: `tes_runtime/tes/testdata/quests/fallout3_main`.
 - Re-run `test_instance build` after rebuilding TESGameSelect: run 4 ran the new selector scripts against the
   instance's old plugin copy and button 6 started Skyrim.

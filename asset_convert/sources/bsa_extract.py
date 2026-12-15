@@ -28,7 +28,9 @@ _EXTRA_BSA_BASES = {
     "falloutnv": ["Fallout", "Update"],
     "fallout3": ["Fallout"],
     "arktwend_english": ["Morrowind", "Bloodmoon", "Tribunal"],
-    "arktwend 2.0.0 (de)": ["Morrowind", "Bloodmoon", "Tribunal"]
+    "arktwend 2.0.0 (de)": ["Morrowind", "Bloodmoon", "Tribunal"],
+    "ma_rok_eng v0001": ["Morrowind", "Tribunal", "Bloodmoon", "marok"],
+    "ma_rok_1.00": ["Morrowind", "Tribunal", "Bloodmoon", "marok"],
 }
 
 #: Plugin stem -> bases it alone extracts, last. See: docs/commentary/asset_convert_mod_ingest.md#merged-archives

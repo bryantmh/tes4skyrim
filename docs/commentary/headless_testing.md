@@ -930,7 +930,7 @@ faults as the call returns to a request the harness side already gave up
 keeps asking until the game answers. The fault itself is a bridge defect that
 is still open.
 
-The prompt's button is the game id (6 Mojave, 7 Capital Wasteland), and
+The prompt's button is the game id (5 Mojave, 6 Capital Wasteland), and
 `answer_selector` clicks it on each box that opens until `sqv TESGSGameSelect`
 reads that `ChosenGame`, then OK on the rest until 5 s pass with none open. A
 converted game's Start Game Enabled quests can open their own boxes beside the

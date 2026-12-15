@@ -15,16 +15,16 @@ Supported games, in menu order:
 |---|---|---|
 | Skyrim | the vanilla opening | — |
 | Cyrodiil | Oblivion's `Charactergen` stage 5 — the Imperial Prison cell | `Oblivion.esm` |
-| Vvardenfell | vanilla Morrowind's own opening — the Imperial Prison Ship | `Morrowind.esm` |
-| Vvardenfell | Morroblivion's `fbmwChargen` stage 1 — the prison ship | `Morrowind_ob.esm` |
+| Vvardenfell | vanilla Morrowind's own opening — the Imperial Prison Ship, or Morroblivion's `fbmwChargen` stage 1 — the prison ship | `Morrowind.esm` or `Morrowind_ob.esm` (never both) |
 | Nehrim | Nehrim's `Charactergen` stage 5 + `MQ00` stage 1 | `Nehrim.esm` |
 | Arktwend | Arktwend's own opening — Melee monastery | `Arktwend_English.esm` |
+| Myar Aranath | Myar Aranath's own opening | `MA_RoK_Eng v0001.esm` (the English translation) |
 | Mojave | FalloutNV's `VCG00` stage 0 — the shallow grave | `FalloutNV.esm` |
 | Capital Wasteland | Fallout 3's `CG00` stage 0 — the birth in Vault 101 | `Fallout3.esm` (vanilla or Tale of Two Wastelands) |
 
 **The TES3 games are the odd ones out.** Every other game is started by
 setting a stage on its character-generation quest. Vanilla Morrowind and
-Arktwend have no such quest: their openings are object scripts on placed
+Arktwend (and Myar Aranath) have no such quest: their openings are object scripts on placed
 references, set running by a TES3 global, `CharGenState`. The `Main` start
 script polls `CharGenState == 1` and launches `CharGen`, which moves the player
 itself. The TES3 engine set that global when NEW GAME was picked; this plugin
@@ -134,6 +134,7 @@ Each game's own player record, worn:
 | Vvardenfell (Morroblivion) | Oblivion's set — Morroblivion does not override the player record |
 | Nehrim | Flickweste, Geschnürte Lederhose, Jägermokassins, plus torch, Tagebuch and the anonymous MQ00 note (`Nehrim.esm` NPC 00000007) |
 | Arktwend | Common Robe, Shirt, Pants and Shoes (Arktwend's own `Player`) |
+| Myar Aranath | Common Shirt, Pants and Shoes (Myar Aranath's own `Player`) |
 | Mojave | nothing — `VCG00` stage 0 strips the Pip-Boy the player record carries |
 
 ## Configuring
@@ -166,6 +167,8 @@ by `CG01`, which `Fallout3.esm` owns in both copies.
 | `NehrimShirtID` / `NehrimPantsID` / `NehrimShoesID` | `0002ECAD` / `000229AB` / `0001C82B` |
 | `NehrimTorchID` / `NehrimDiaryID` / `NehrimNoteID` | `00000D49` / `00000B96` / `00000AED` |
 | `ArktwendShirtID` / `ArktwendPantsID` / `ArktwendShoesID` / `ArktwendRobeID` | `007E3DE2` / `00A5FBF7` / `00C73369` / `00B75B56` |
+| `MyarAranathPlugin` / `MyarAranathChargenStateID` | `MA_RoK_Eng v0001.esm` / `006472DD` |
+| `MyarAranathShirtID` / `MyarAranathPantsID` / `MyarAranathShoesID` | `007E3DE2` / `00A5FBF7` / `00C73369` |
 
 Arktwend must be converted in authored mode (`convert.py -f
 Arktwend_English.esm --morrowind-source vanilla`, or Settings > Morrowind

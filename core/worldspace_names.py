@@ -16,7 +16,8 @@ import os
 _ALWAYS = {'tamriel': ('TES4Tamriel', None)}
 
 #: Plugin-name prefix -> {source EDID: (converted EDID, display name or None)}.
-_BY_PLUGIN = {'arktwend': {'wrldmorrowind': ('WrldArktwend', 'Arktwend')}}
+_BY_PLUGIN = {'arktwend': {'wrldmorrowind': ('WrldArktwend', 'Arktwend')},
+              'ma_rok': {'wrldmorrowind': ('WrldMyarAranath', 'Myar Aranath')}}
 
 #: Suffix of the persistent cell the TES3 exporter names after its worldspace.
 _PERSISTENT = 'Persistent'

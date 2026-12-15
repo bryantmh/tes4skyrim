@@ -1,7 +1,7 @@
 """Runs one case (or a case range) several times in a row from its checkpoint; a fix counts only when every run passes.
 
     python -m tools.live.repeat_case --cases <folder> --case <name> --instance N --token T [--times 3] [--out DIR]
-    python -m tools.live.repeat_case --cases <folder> --from <a> --to <b> --tool questtest --new-game 3
+    python -m tools.live.repeat_case --cases <folder> --from <a> --to <b> --tool questtest --new-game 2
 
 Each run's runner output and runtime log are kept as `<out>/<label>_<n>.out` / `.log`. Stops at the
 first failure unless `--keep-going`; prints `k/N passed` and exits 0 only when all N passed.

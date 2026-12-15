@@ -48,6 +48,8 @@ OFFICIAL = (
      *FALLOUT3),
     ("Nehrim.esm", "Translation.esp"),
     ("Arktwend_English.esm",),
+    ("MA_RoK_Eng v0001.esm", "Additional_Journal_Translations_ENG.esp",
+     "ma_script_base.ESM", "MA_RoK_1.00.ESM", "MA_Patch_1.0to1.1.esp", "MA_Patch_1.1.2.esp"),
 )
 #: Every official plugin, lowercased.
 BASE_PLUGINS = frozenset(name.lower() for game in OFFICIAL for name in game)

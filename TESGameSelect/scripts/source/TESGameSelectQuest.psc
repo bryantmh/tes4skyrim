@@ -21,6 +21,9 @@ String Property ArktwendPlugin     = "Arktwend_English.esm" Auto
 String Property FalloutNVPlugin    = "FalloutNV.esm"        Auto
 String Property Fallout3Plugin     = "Fallout3.esm"         Auto
 String Property RedguardPlugin     = "Redguard.esm"         Auto
+String Property MyarAranathPlugin  = "MA_RoK_Eng v0001.esm" Auto
+String Property MyarAranathGermanPlugin = "MA_RoK_1.00.ESM"    Auto
+String Property MyarAranathGermanBasePlugin = "ma_script_base.ESM" Auto
 
 ; ---------------------------------------------------------------------------
 ; Per-game entry points. GetFormFromFile takes a form's ID *within its own
@@ -102,6 +105,12 @@ Int Property MorrowindChargenStateID = 0x006472DD Auto
 ; "Melee, Monastery". The GLOB is a base record, so it is the probe as well.
 Int Property ArktwendChargenStateID  = 0x006472DD Auto
 
+; Myar Aranath is a TES3 total conversion too: `Main` polls its CharGenState.
+; The English translation is one merged master; the German original keeps it
+; in MA_RoK_1.00.ESM (over ma_script_base.ESM). One button begins whichever is
+; loaded, English first: the two never load together.
+Int Property MyarAranathChargenStateID = 0x006472DD Auto
+
 ; ---------------------------------------------------------------------------
 ; Starting equipment: what each game's own player record carried, added and
 ; worn. The inventory is never cleared.
@@ -117,6 +126,10 @@ Int Property ArktwendChargenStateID  = 0x006472DD Auto
 ;   Morrowind     common shirt / pants / shoes (Morrowind.esm `Player`).
 ;   Arktwend      the same three plus common_robe_02_rr (Arktwend's own
 ;                 `Player`); the robe is put on last so it is the one worn.
+;   Myar Aranath  English: common shirt / pants / shoes (its own `Player`).
+;                 German: common_shirt_02 / common_pants_03_c /
+;                 common_shoes_05 and 50 Gold_001 (MA_RoK_1.00.ESM `Player`;
+;                 Gold_001 is ma_script_base.ESM's, which RoK overrides).
 ;   FalloutNV     nothing: VCG00 stage 0 removes the Pip-Boy, the only item
 ;                 its player record carries.
 ;   Fallout3      nothing: the player is born, and the CG quests hand out the
@@ -143,6 +156,16 @@ Int Property ArktwendPantsID       = 0x00A5FBF7 Auto
 Int Property ArktwendShoesID       = 0x00C73369 Auto
 Int Property ArktwendRobeID        = 0x00B75B56 Auto
 
+Int Property MyarAranathShirtID    = 0x007E3DE2 Auto
+Int Property MyarAranathPantsID    = 0x00A5FBF7 Auto
+Int Property MyarAranathShoesID    = 0x00C73369 Auto
+
+Int Property MyarAranathGermanShirtID = 0x00C1F458 Auto
+Int Property MyarAranathGermanPantsID = 0x00D9623A Auto
+Int Property MyarAranathGermanShoesID = 0x00B5F083 Auto
+Int Property MyarAranathGermanGoldID  = 0x003FC70C Auto
+Int Property MyarAranathGermanGold    = 50         Auto
+
 ; ---------------------------------------------------------------------------
 ; The new-game prompt. A MESG's buttons are fixed at authoring time, so each
 ; converted game's button carries a GetGlobalValue(<its Has global>) == 1
@@ -162,6 +185,7 @@ GlobalVariable Property HasArktwend     Auto
 GlobalVariable Property HasFalloutNV    Auto
 GlobalVariable Property HasFallout3     Auto
 GlobalVariable Property HasRedguard     Auto
+GlobalVariable Property HasMyarAranath  Auto
 
 ; Set true the moment the prompt has been shown, so a second entry (quest
 ; restart, re-add on an existing save, a stray SetStage) can never re-ask.
@@ -175,29 +199,32 @@ Int Property ChosenGame = 0 Auto Conditional
 ; as the answer yet.
 Bool Property Selecting = false Auto
 
-; Game identifiers, in the button order the MESGs declare.
+; Game identifiers, in the button order the MESGs declare. Vvardenfell is
+; vanilla Morrowind or Morroblivion, whichever is loaded: the two never load
+; together, so they share one button, one id and one return point.
 Int Property GAME_SKYRIM       = 0 AutoReadOnly
 Int Property GAME_OBLIVION     = 1 AutoReadOnly
-Int Property GAME_MORROWIND    = 2 AutoReadOnly
-Int Property GAME_MORROBLIVION = 3 AutoReadOnly
-Int Property GAME_NEHRIM       = 4 AutoReadOnly
-Int Property GAME_ARKTWEND     = 5 AutoReadOnly
-Int Property GAME_FALLOUTNV    = 6 AutoReadOnly
-Int Property GAME_FALLOUT3     = 7 AutoReadOnly
-Int Property GAME_REDGUARD     = 8 AutoReadOnly
+Int Property GAME_VVARDENFELL  = 2 AutoReadOnly
+Int Property GAME_NEHRIM       = 3 AutoReadOnly
+Int Property GAME_ARKTWEND     = 4 AutoReadOnly
+Int Property GAME_FALLOUTNV    = 5 AutoReadOnly
+Int Property GAME_FALLOUT3     = 6 AutoReadOnly
+Int Property GAME_REDGUARD     = 7 AutoReadOnly
+Int Property GAME_MYARARANATH  = 8 AutoReadOnly
 Int Property GAME_COUNT        = 9 AutoReadOnly
 
-; The GAME_* numbering this save was written with. Saves from before the
-; reorder load with 0 and are renumbered once by MigrateIds().
+; The GAME_* numbering this save was written with. Older saves are renumbered
+; once by MigrateIds(): 0 is the first numbering, 1 the one with two
+; Vvardenfells.
 ; See: docs/commentary/tesgameselect.md#id-migration
 Int Property IdVersion  = 0 Auto
-Int Property ID_VERSION = 1 AutoReadOnly
+Int Property ID_VERSION = 2 AutoReadOnly
 
 ; Number of games offered, counting Skyrim. 1 means "Skyrim only" — no prompt.
 Int gameCount
 
-; Bitmask of the installed gated games: bit 0 Oblivion, 1 Morrowind,
-; 2 Morroblivion, 3 Nehrim, 4 Arktwend, 5 FalloutNV, 6 Fallout3, 7 Redguard.
+; Bitmask of the installed gated games: bit 0 Oblivion, 1 Vvardenfell,
+; 2 Nehrim, 3 Arktwend, 4 FalloutNV, 5 Fallout3, 6 Redguard, 7 Myar Aranath.
 Int installedMask
 
 ; ---------------------------------------------------------------------------
@@ -231,26 +258,50 @@ Bool Function ChoseSkyrim()
   Return ChosenGame == GAME_SKYRIM
 EndFunction
 
-; Renumber a save written before the reorder (Oblivion 1, Morroblivion 2,
-; Nehrim 3, FalloutNV 4, Morrowind 5, Arktwend 6).
-Function MigrateIds()
-  If IdVersion == ID_VERSION
-    Return
+; Renumber a save written under an older numbering; returns that numbering's
+; version, which the travel quest needs for its own arrays.
+Int Function MigrateIds()
+  Int from = IdVersion
+  If from != ID_VERSION
+    If HasRun
+      ChosenGame = RenumberedId(ChosenGame, from)
+    EndIf
+    IdVersion = ID_VERSION
   EndIf
-  If HasRun
-    Int[] renumbered = new Int[7]
-    renumbered[0] = GAME_SKYRIM
-    renumbered[1] = GAME_OBLIVION
-    renumbered[2] = GAME_MORROBLIVION
+  Return from
+EndFunction
+
+; A game id written under numbering `from`, in today's; -1 when it has none.
+; Version 0: Skyrim 0, Oblivion 1, Morroblivion 2, Nehrim 3, FalloutNV 4,
+; Morrowind 5, Arktwend 6. Version 1: Skyrim 0, Oblivion 1, Morrowind 2,
+; Morroblivion 3, Nehrim 4, Arktwend 5, FalloutNV 6, Fallout3 7, Redguard 8.
+Int Function RenumberedId(Int game, Int from)
+  If from == ID_VERSION || game < 0
+    Return game
+  EndIf
+  Int[] renumbered = new Int[9]
+  renumbered[0] = GAME_SKYRIM
+  renumbered[1] = GAME_OBLIVION
+  renumbered[2] = GAME_VVARDENFELL
+  If from == 0
     renumbered[3] = GAME_NEHRIM
     renumbered[4] = GAME_FALLOUTNV
-    renumbered[5] = GAME_MORROWIND
+    renumbered[5] = GAME_VVARDENFELL
     renumbered[6] = GAME_ARKTWEND
-    If ChosenGame >= 0 && ChosenGame < GAME_COUNT
-      ChosenGame = renumbered[ChosenGame]
-    EndIf
+    renumbered[7] = -1
+    renumbered[8] = -1
+  Else
+    renumbered[3] = GAME_VVARDENFELL
+    renumbered[4] = GAME_NEHRIM
+    renumbered[5] = GAME_ARKTWEND
+    renumbered[6] = GAME_FALLOUTNV
+    renumbered[7] = GAME_FALLOUT3
+    renumbered[8] = GAME_REDGUARD
   EndIf
-  IdVersion = ID_VERSION
+  If game >= renumbered.Length
+    Return -1
+  EndIf
+  Return renumbered[game]
 EndFunction
 
 ; ---------------------------------------------------------------------------
@@ -320,8 +371,8 @@ Function BeginChosenGame()
   ; games show their own from inside their openings (Doc Mitchell's
   ; reflectron, Doctor Li's gene projection, the census office), so asking
   ; here too would put one up before any of them had spoken.
-  If ChosenGame == GAME_OBLIVION || ChosenGame == GAME_MORROBLIVION \
-     || ChosenGame == GAME_NEHRIM
+  If ChosenGame == GAME_OBLIVION || ChosenGame == GAME_NEHRIM \
+     || (ChosenGame == GAME_VVARDENFELL && HasMorrowind.GetValue() != 1.0)
     Utility.Wait(0.5)
     Game.ShowRaceMenu()
   EndIf
@@ -331,10 +382,8 @@ EndFunction
 Bool Function BeginGame(Int game)
   If game == GAME_OBLIVION
     Return BeginOblivion()
-  ElseIf game == GAME_MORROWIND
-    Return BeginMorrowind()
-  ElseIf game == GAME_MORROBLIVION
-    Return BeginMorroblivion()
+  ElseIf game == GAME_VVARDENFELL
+    Return BeginMorrowind() || BeginMorroblivion()
   ElseIf game == GAME_NEHRIM
     Return BeginNehrim()
   ElseIf game == GAME_ARKTWEND
@@ -345,6 +394,8 @@ Bool Function BeginGame(Int game)
     Return BeginFallout3()
   ElseIf game == GAME_REDGUARD
     Return BeginRedguard()
+  ElseIf game == GAME_MYARARANATH
+    Return BeginMyarAranath()
   EndIf
   Return false
 EndFunction
@@ -357,20 +408,28 @@ Function DetectInstalledGames()
   installedMask = 0
 
   ; Skyrim is always available and owns no mask bit: its line is unconditional.
-  SetGate(HasSkyrim, true, 0)
-  SetGate(HasOblivion, IsPluginPresent(OblivionPlugin, OblivionChargenID), 1)
-  SetGate(HasMorrowind, IsPluginPresent(MorrowindPlugin, MorrowindProbeID), 2)
-  SetGate(HasMorroblivion, \
-          IsPluginPresent(MorroblivionPlugin, MorroChargenID), 4)
-  SetGate(HasNehrim, IsPluginPresent(NehrimPlugin, NehrimChargenID), 8)
-  SetGate(HasArktwend, \
-          IsPluginPresent(ArktwendPlugin, ArktwendChargenStateID), 16)
-  SetGate(HasFalloutNV, \
-          IsPluginPresent(FalloutNVPlugin, FalloutNVChargenID), 32)
-  SetGate(HasFallout3, \
-          IsPluginPresent(Fallout3Plugin, Fallout3ProbeID), 64)
-  SetGate(HasRedguard, \
-          IsPluginPresent(RedguardPlugin, RedguardStartID), 128)
+  CountGame(SetGate(HasSkyrim, true), 0)
+  CountGame(SetGate(HasOblivion, \
+                    IsPluginPresent(OblivionPlugin, OblivionChargenID)), 1)
+  ; One Vvardenfell button: either plugin shows it.
+  Bool morrowind = SetGate(HasMorrowind, \
+                           IsPluginPresent(MorrowindPlugin, MorrowindProbeID))
+  Bool morroblivion = SetGate(HasMorroblivion, \
+                              IsPluginPresent(MorroblivionPlugin, MorroChargenID))
+  CountGame(morrowind || morroblivion, 2)
+  CountGame(SetGate(HasNehrim, \
+                    IsPluginPresent(NehrimPlugin, NehrimChargenID)), 4)
+  CountGame(SetGate(HasArktwend, \
+                    IsPluginPresent(ArktwendPlugin, ArktwendChargenStateID)), 8)
+  CountGame(SetGate(HasFalloutNV, \
+                    IsPluginPresent(FalloutNVPlugin, FalloutNVChargenID)), 16)
+  CountGame(SetGate(HasFallout3, \
+                    IsPluginPresent(Fallout3Plugin, Fallout3ProbeID)), 32)
+  CountGame(SetGate(HasRedguard, \
+                    IsPluginPresent(RedguardPlugin, RedguardStartID)), 64)
+  Bool maEnglish = IsPluginPresent(MyarAranathPlugin, MyarAranathChargenStateID)
+  CountGame(SetGate(HasMyarAranath, maEnglish || IsPluginPresent( \
+                    MyarAranathGermanPlugin, MyarAranathChargenStateID)), 128)
 
   ; A menu that never appeared, or appeared with the wrong buttons, is ALWAYS
   ; this pass: gameCount 1 means nothing was detected.
@@ -378,8 +437,8 @@ Function DetectInstalledGames()
               + installedMask)
 EndFunction
 
-Function SetGate(GlobalVariable gate, Bool present, Int maskBit)
-  ; The global drives that game's button conditions: 1 shows it, 0 hides it.
+; The global drives that game's button conditions: 1 shows it, 0 hides it.
+Bool Function SetGate(GlobalVariable gate, Bool present)
   If gate != None
     If present
       gate.SetValue(1.0)
@@ -387,6 +446,10 @@ Function SetGate(GlobalVariable gate, Bool present, Int maskBit)
       gate.SetValue(0.0)
     EndIf
   EndIf
+  Return present
+EndFunction
+
+Function CountGame(Bool present, Int maskBit)
   If present
     gameCount += 1
     installedMask += maskBit
@@ -525,7 +588,29 @@ Bool Function BeginArktwend()
   Return true
 EndFunction
 
-; A TES3 game (vanilla Morrowind, Arktwend) has no chargen quest: setting its
+Bool Function BeginMyarAranath()
+  If BeginTes3(MyarAranathPlugin, MyarAranathChargenStateID)
+    WearFrom(MyarAranathPlugin, MyarAranathShirtID)
+    WearFrom(MyarAranathPlugin, MyarAranathPantsID)
+    WearFrom(MyarAranathPlugin, MyarAranathShoesID)
+    Return true
+  EndIf
+  String german = MyarAranathGermanPlugin
+  If !BeginTes3(german, MyarAranathChargenStateID)
+    Return false
+  EndIf
+  WearFrom(german, MyarAranathGermanShirtID)
+  WearFrom(german, MyarAranathGermanPantsID)
+  WearFrom(german, MyarAranathGermanShoesID)
+  Form gold = Game.GetFormFromFile(MyarAranathGermanGoldID, \
+                                   MyarAranathGermanBasePlugin)
+  If gold != None
+    Game.GetPlayer().AddItem(gold, MyarAranathGermanGold, true)
+  EndIf
+  Return true
+EndFunction
+
+; A TES3 game (vanilla Morrowind, Arktwend, Myar Aranath) has no chargen quest: setting its
 ; CharGenState global to 1 is the whole start. `Main` then launches `CharGen`,
 ; which positions the player itself, so no marker is moved to and no stage is
 ; set. MorrowindRuntime mirrors the GLOB back into its own global space each

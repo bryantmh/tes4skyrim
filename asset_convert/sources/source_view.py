@@ -298,7 +298,8 @@ def loose_overrides(plugin: str, data_dir, export_dir, prefix: str = '') -> tupl
 
 
 def write_owned(record_folder, keys) -> None:
-    """Keep the owned loose keys as `record_folder`/`OWNED_NAME`."""
+    """Keep the owned loose keys as `record_folder`/`OWNED_NAME`; a first export's folder is made here."""
+    Path(record_folder).mkdir(parents=True, exist_ok=True)
     Path(record_folder, OWNED_NAME).write_text(''.join(f'{k}\n' for k in sorted(keys)), encoding='utf-8')
 
 

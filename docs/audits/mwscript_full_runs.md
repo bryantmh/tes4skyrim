@@ -74,7 +74,7 @@
   **Morrowind lane 2/2 (runs 20, 21). Morroblivion lane 2/2 (runs 16, 19). Arktwend lane 0/2 -- ACCEPTED by the
   user 11-12 at 190/191 x3 (runs 41-43; the one fail = sohn_home, the test's own long player walk).**
 - Lanes (one instance each, env INSTANCES): (morrowind -> bloodmoon -> tribunal) | (arktwend) | (morroblivion).
-  Morroblivion = how Tamriel Rebuilt starts (morroblivion_main --new-game 3, quiz, tr_telvanni, tr_necrom).
+  Morroblivion = how Tamriel Rebuilt starts (morroblivion_main --new-game 2, quiz, tr_telvanni, tr_necrom).
 - Lane resume: RESUME=folder:case. A fix counts at 3/3 from the checkpoint (repeat_case.py); fail history ~10.
 - Every lane watched by a Monitor on watch_lane.py; test_instance ends a run whose runtime log is quiet 180 s
   ("GAME HUNG", takes a hang dump via crash_capture.snapshot). crash_capture --watch stays attached on both
