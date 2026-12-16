@@ -16,6 +16,7 @@ from pathlib import Path
 
 from asset_convert.sources.source_registry import asset_root, record_dir
 from asset_convert.sources.source_view import GENERATED
+from core.plugin_masters import REDGUARD_SOURCE
 
 from .derived_formids import derive_unique
 from .export_morrowind import write_export, write_header
@@ -36,8 +37,6 @@ from .redguard_world import Site, export_world, ref_lines
 REDGUARD_NAME = 'Redguard.esm'
 #: conversion_config.json key: the Redguard install folder, or its install disc (.cue, .bin or DATA1.CAB).
 CONFIG_KEY = 'redguardSource'
-#: `Source=` in the export header.
-SOURCE = 'Redguard'
 #: MPOB kind of a local light, which carries its own radius and signed color.
 LOCAL_LIGHT = 6
 #: Light colors round to this step, so lights share LIGH records.
@@ -246,6 +245,6 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
     out_dir = str(record_dir(export_dir, REDGUARD_NAME))
     counts = write_export(run.out, out_dir)
     write_sources(scripts, out_dir)
-    write_header(out_dir, [], sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, SOURCE)
+    write_header(out_dir, [], sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, REDGUARD_SOURCE)
     print(f'[{REDGUARD_NAME}] Exported {counts}; models missing: {sorted(run.missing) or "none"}')
     return True

@@ -527,7 +527,10 @@ The opening scene (START) gets no ledges or ropes.
 WORLD.INI's `start_world`/`start_marker` (map 0, START, marker 0) is where
 Redguard puts Cyrus: a persistent heading marker there, `RGStartMarker`. The
 quest `RGStart` (not start-game enabled) gives the starting inventory when
-started: each item's ITEM.INI `player_total` (52 gold, 5 of item 4). The
+started: ITEM.INI's `start_item_list` (1, 2, 4, 18: the sabre, 52 gold, 5
+health potions, Tobias's letter), each at its `player_total` and at least one,
+and equips `default_weapon_item` (the sabre). Before 2026-12-15 only items with
+a `player_total` were given, so Cyrus started without his sabre. The
 opening is START's own translated scripts (the pirates boarding Brennan's
 boat, his talk, Vandar's boat, `LoadWorld(1, 1, 256)` to the docks).
 TamrielMerge's scripted opening (`TMRgOpening`) rests on its own ship model in
@@ -713,19 +716,20 @@ Richton, guards and goblins 10 < Dram 20 < the ogre 25); each takes the
 vanilla Skyrim.esm tier at 8/10 of that, capped at the vanilla range (user:
 "well balanced for Skyrim"):
 
-| Item | Wielders | Skyrim tier (damage / weight / value) | Playable |
-|---|---|---|---|
-| 1 Sabre (CYSWD1) | Cyrus's start item, Richton | SteelSword 8 / 10 / 45 | yes |
-| 7 guards' sabre (GSWORD1A) | guards, thugs, pirates, Brennan, Vandar, Yaeli, Urik, Kotaro, Rollo | SteelSword | no |
-| 13 Soul Sword (ATORSWRD) | Saban gives it late | EbonySword 13 / 15 / 720 (a unique's tier; Redguard gives Cyrus's moves) | yes |
-| 70 skeletons' sword (GSWORD1A) | skeletons | 4, IronSword weight and value | no |
-| 75 fire sabre (FIRESWOR) | no script uses it | SteelSword | no |
-| 76 goblins' sword (GSWORD) | goblins | SteelSword | no |
-| 77 ogre's axe (OGAX0000) | the ogre | DwarvenBattleaxe 20 / 23 / 300, two-handed | no |
-| 78 Dram's sword (DRMSWRD1) | Dram | DaedricSword 14 / 16 / 1250 (16 capped) | no |
+| Item | Wielders | Skyrim tier (damage / weight / value) |
+|---|---|---|
+| 1 Sabre (CYSWD1) | Cyrus's start item, Richton | SteelSword 8 / 10 / 45 |
+| 7 guards' sabre (GSWORD1A) | guards, thugs, pirates, Brennan, Vandar, Yaeli, Urik, Kotaro, Rollo | SteelSword |
+| 13 Soul Sword (ATORSWRD) | Saban gives it late | EbonySword 13 / 15 / 720 (a unique's tier; Redguard gives Cyrus's moves) |
+| 70 skeletons' sword (GSWORD1A) | skeletons | 4, IronSword weight and value |
+| 75 fire sabre (FIRESWOR) | no script uses it | SteelSword |
+| 76 goblins' sword (GSWORD) | goblins | SteelSword |
+| 77 ogre's axe (OGAX0000) | the ogre | DwarvenBattleaxe 20 / 23 / 300, two-handed |
+| 78 Dram's sword (DRMSWRD1) | Dram | DaedricSword 14 / 16 / 1250 (16 capped) |
 
-The player never holds an NPC's weapon in Redguard, and ITEM.INI copies the
-sabre's name onto them all, so NPC-only weapons are Non-Playable (DNAM 0x80).
+Every weapon is playable, so a fallen NPC's sword is loot (user, 2026-12-15).
+They were Non-Playable (DNAM 0x80) before, since the player never holds an
+NPC's weapon in Redguard, and the dead dropped nothing.
 
 ## <a id="items"></a>Items
 

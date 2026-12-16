@@ -135,6 +135,15 @@ def is_tes3_export(record_dir: str) -> bool:
     return export_source(record_dir) == 'TES3'
 
 
+#: `Source=` of a Redguard export (TES4 vocabulary, no Oblivion actor stats).
+REDGUARD_SOURCE = 'Redguard'
+
+
+def is_redguard_export(record_dir: str) -> bool:
+    """True when this export came from Redguard, by its `_HEADER.txt` source."""
+    return export_source(record_dir) == REDGUARD_SOURCE
+
+
 def _export_header(record_dir: str) -> list:
     """(key, value) for every line of an export's `_HEADER.txt`; [] if none."""
     header = os.path.join(record_dir, '_HEADER.txt')

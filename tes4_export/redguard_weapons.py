@@ -24,8 +24,6 @@ SWORD = 1
 ITEM_SCENE = 'ISLAND'
 #: Export kind -> (TES4 DATA.Type, Morrowind WPDT type, reach): a long blade, or a two-handed axe.
 KINDS = {'sword': (0, 1, 1.0), 'battleaxe': (3, 8, 1.3)}
-#: DNAM.Flags1 bit the importer keeps as Skyrim's Non-Playable: the player cannot take or use it.
-NOT_PLAYABLE = 0x80
 
 
 def load_table() -> dict:
@@ -41,6 +39,15 @@ def load_item_ini(text: str) -> dict:
         if found:
             items.setdefault(int(found[2]), {})[found[1].lower()] = found[3].strip()
     return items
+
+
+def item_ini_list(text: str, key: str) -> list:
+    """The integers of ITEM.INI's unindexed `key = a, b, ...` line (commented lines skipped); [] if absent."""
+    for line in text.splitlines():
+        name, _, value = line.split(';')[0].partition('=')
+        if name.strip().lower() == key:
+            return [int(v) for v in value.split(',') if v.strip()]
+    return []
 
 
 def model_stem(path: str) -> str:
@@ -74,10 +81,10 @@ def export_weapons(run, items: dict) -> dict:
 
 
 def weapon_lines(index: int, name: str, model: str, stats: dict) -> list:
-    """A weapon's WEAP keys: its kind's type and sheath, vanilla-ladder stats, not playable when NPC-only."""
+    """A weapon's WEAP keys: its kind's type and sheath, vanilla-ladder stats; playable, so the dead drop it as loot."""
     tes4_type, morrowind_type, reach = KINDS[stats['kind']]
     return [f'EditorID=RGWeapon{index:02d}{re.sub(r"[^A-Za-z0-9]", "", name)}', f'FULL={escape_value(name)}',
             f'Model.MODL={escape_value(model)}', f'DATA.Type={tes4_type}', 'DATA.Speed=1.0',
-            f'DATA.Reach={reach}', 'DATA.Flags=0', f'DNAM.Flags1={0 if stats["playable"] else NOT_PLAYABLE}',
+            f'DATA.Reach={reach}', 'DATA.Flags=0', 'DNAM.Flags1=0',
             f'MorrowindWeaponType={morrowind_type}', f'DATA.Value={stats["value"]}',
             f'DATA.Weight={stats["weight"]}', f'DATA.Damage={stats["damage"]}']

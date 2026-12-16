@@ -1,13 +1,16 @@
 # Redguard (Redguard.esm), new game: run with --new-game 7 (TESGameSelect's Redguard). BeginRedguard puts Cyrus on
-# Brennan's boat (RGStartMarker, START's marker 0) and starts RGStart, which gives ITEM.INI's player_total: 52 gold.
+# Brennan's boat (RGStartMarker, START's marker 0) and starts RGStart, which gives ITEM.INI's start_item_list (1, 2,
+# 4, 18: the sabre, 52 gold, 5 health potions, Tobias's letter) and equips default_weapon_item, the sabre.
 # UESP (Redguard:Starting Out): two Restless League pirates board, Cyrus kills them, Brennan comes out of his cabin
 # ("Cyrus!" ... "Let us move on, before more show up.", START_SCENEST's lines 1001-1006, shown as notifications: the
 # opening's Brennan is a script carrier, not an actor), and the boat docks at Stros M'Kai: SCENEST's last block
 # was Redguard's LoadWorld(1, 1, 256), the docks of the ISLAND world.
 
-# The start: Cyrus on the boat with his 52 gold.
+# The start: Cyrus on the boat with his 52 gold, his sabre in hand and Tobias's letter.
 case opening_start
 until 600 player.GetItemCount #0000000F >= 52
+until 300 player.GetEquipped RGWeapon01Sabre == 1
+expect player.GetItemCount RGItem18Letter == 1
 end
 
 # The two boarders (START_SPIRATE1, START_SPIRATE2) attack; defend stands in for Cyrus's sword. Brennan's scene then

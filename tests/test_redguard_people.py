@@ -6,7 +6,8 @@ from tes4_export.redguard_actors import attribute_names, scene_actors, skill_ran
 from tes4_export.redguard_model import Model
 from tes4_export.redguard_scene import to_skyrim_dir
 from tes4_export.redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
-from tes4_export.redguard_weapons import load_item_ini, load_table, model_stem, weapon_frame
+from tes4_export.redguard_weapons import (item_ini_list, load_item_ini, load_table, model_stem, weapon_frame,
+                                          weapon_lines)
 from tes5_import.actors import npc_face_morrowind as faces
 
 
@@ -23,6 +24,20 @@ def test_item_ini_fields_and_stem():
     items = load_item_ini('; note\ntype[1] = 1 ; sword\nhand_object_file[1] = 3DART\\CYSWD1.3D\n')
     assert items == {1: {'type': '1', 'hand_object_file': '3DART\\CYSWD1.3D'}}
     assert model_stem(items[1]['hand_object_file']) == 'CYSWD1'
+
+
+def test_item_ini_list_reads_the_live_line():
+    """ITEM.INI's start list: the uncommented `start_item_list` line's numbers; a missing key is []."""
+    text = ';start_item_list = 0, 1, 2\nstart_item_list =   1, 2, 4, 18\ndefault_weapon_item = 1\n'
+    assert item_ini_list(text, 'start_item_list') == [1, 2, 4, 18]
+    assert item_ini_list(text, 'default_weapon_item') == [1]
+    assert item_ini_list(text, 'torch_time') == []
+
+
+def test_every_weapon_is_playable():
+    """NPC weapons are lootable: no weapon carries the Non-Playable flag."""
+    for index, stats in load_table()['weapons'].items():
+        assert 'DNAM.Flags1=0' in weapon_lines(int(index), 'Sabre', 'weapons/x.nif', stats)
 
 
 def test_weapon_frame_puts_blade_on_y_and_guard_on_x():

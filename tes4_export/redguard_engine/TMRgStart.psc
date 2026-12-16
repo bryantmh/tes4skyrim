@@ -1,12 +1,15 @@
 ScriptName TMRgStart extends Quest
 {Redguard's new game, started by whoever begins it (TESGameSelect moves the player to the start marker first): Cyrus's
-starting inventory, ITEM.INI's player_total of each item. The opening itself is the START scene's own scripts.}
+starting inventory, ITEM.INI's start_item_list (player_total of each, at least one), with its default_weapon_item (his
+sabre) equipped. The opening itself is the START scene's own scripts.}
 
 TMRgState Property RG Auto
 Int[] Property StartItems Auto
 {Item numbers (ITEM.INI index).}
 Int[] Property StartCounts Auto
 {How many of each.}
+Int Property DefaultWeapon Auto
+{The item Cyrus holds (ITEM.INI index; 0 none).}
 
 Bool given = False
 
@@ -24,4 +27,8 @@ Event OnInit()
     EndIf
     i += 1
   EndWhile
+  Form weapon = RG.Item(DefaultWeapon)
+  If DefaultWeapon > 0 && weapon && p.GetItemCount(weapon) > 0
+    p.EquipItem(weapon, False, True)
+  EndIf
 EndEvent

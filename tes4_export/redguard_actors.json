@@ -6,64 +6,56 @@
       "damage": 8,
       "weight": 10.0,
       "value": 45,
-      "kind": "sword",
-      "playable": true
+      "kind": "sword"
     },
     "7": {
       "tier": "SteelSword",
       "damage": 8,
       "weight": 10.0,
       "value": 45,
-      "kind": "sword",
-      "playable": false
+      "kind": "sword"
     },
     "13": {
       "tier": "EbonySword",
       "damage": 13,
       "weight": 15.0,
       "value": 720,
-      "kind": "sword",
-      "playable": true
+      "kind": "sword"
     },
     "70": {
       "tier": "IronSword",
       "damage": 4,
       "weight": 9.0,
       "value": 25,
-      "kind": "sword",
-      "playable": false
+      "kind": "sword"
     },
     "75": {
       "tier": "SteelSword",
       "damage": 8,
       "weight": 10.0,
       "value": 45,
-      "kind": "sword",
-      "playable": false
+      "kind": "sword"
     },
     "76": {
       "tier": "SteelSword",
       "damage": 8,
       "weight": 10.0,
       "value": 45,
-      "kind": "sword",
-      "playable": false
+      "kind": "sword"
     },
     "77": {
       "tier": "DwarvenBattleaxe",
       "damage": 20,
       "weight": 23.0,
       "value": 300,
-      "kind": "battleaxe",
-      "playable": false
+      "kind": "battleaxe"
     },
     "78": {
       "tier": "DaedricSword",
       "damage": 14,
       "weight": 16.0,
       "value": 1250,
-      "kind": "sword",
-      "playable": false
+      "kind": "sword"
     }
   },
   "people": {

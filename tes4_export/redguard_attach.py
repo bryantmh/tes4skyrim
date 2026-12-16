@@ -460,17 +460,17 @@ def write_state(att: Attach) -> None:
 
 
 def write_start(att: Attach) -> None:
-    """RGStart (TMRgStart: the starting inventory, ITEM.INI's player_total) and the marker WORLD.INI starts Cyrus at,
-    which TESGameSelect looks up by FormID.
+    """RGStart (TMRgStart: ITEM.INI's start_item_list, player_total of each and at least one, the default weapon
+    equipped) and the marker WORLD.INI starts Cyrus at, which TESGameSelect looks up by FormID.
 
     See: docs/commentary/tes4_export_redguard.md#new-game
     """
     ini = att.run.library.world_ini
     marker = _place(att, ini.start_world, ini.start_marker, 0)
     att.refs[marker].append(f'EditorID={START_MARKER}')
-    start = [(i, int(f['player_total'])) for i, f in sorted(att.s.items.items()) if f.get('player_total', '0').strip() not in ('', '0')]
+    start = [(i, max(1, int(att.s.items.get(i, {}).get('player_total') or 0))) for i in att.s.start_items]
     props = [('RG', 'object', att.quest), ('StartItems', 'ints', ','.join(str(i) for i, _ in start)),
-             ('StartCounts', 'ints', ','.join(str(n) for _, n in start))]
+             ('StartCounts', 'ints', ','.join(str(n) for _, n in start)), ('DefaultWeapon', 'int', str(att.s.default_weapon))]
     att.run.out['QUST'].append((att.run.form_id(f'qust:{START_QUEST}'), [f'EditorID={START_QUEST}', 'FULL=Redguard Start',
                                                                         'DATA.Flags=0', 'DATA.Priority=10']
                                 + papyrus_lines('TMRgStart', props)))

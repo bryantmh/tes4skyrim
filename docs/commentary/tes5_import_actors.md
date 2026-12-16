@@ -438,6 +438,12 @@ score tops out near 57, and Flee ≥ 100 flees at once. So a Morrowind actor is
 Cowardly (Flee ≥ 100) or Foolhardy and gets no threshold; FO3/FNV already author
 the Skyrim tier. Neither source creates the faction or ability.
 
+Redguard (`Source=Redguard`) takes the same path: its export is TES4
+vocabulary but authors no Strength, Luck or Oblivion flee rule, so the attack
+score came out near zero and every armed actor flee-margined to Cowardly. In
+game the opening's pirates crouched and cowered, sabres sheathed (2026-12-15).
+Its actors are Foolhardy (Confidence 50) and fight sword in hand.
+
 ## <a id="combat-styles"></a>Combat styles: Oblivion's percentages inverted onto Skyrim's multipliers (2026-09-27, confirmed in game: Nehrim mine exit, Charactergen)
 
 **Code:** `tes5_import/actors/combat_style.py`; export layout in

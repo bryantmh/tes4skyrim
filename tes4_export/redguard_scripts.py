@@ -18,10 +18,12 @@ from script_convert.context_setup import EXPORT_PAPYRUS
 from .redguard_doors import door_actors
 from .redguard_papyrus import APPROXIMATE, NATIVE, Translator, def_info, load_library
 from .redguard_script import function_names, sentence_case, tag_string
-from .redguard_weapons import load_item_ini
+from .redguard_weapons import item_ini_list, load_item_ini
 from .redguard_world import place_point
 
 ENGINE = Path(__file__).with_name('redguard_engine')
+#: ITEM.INI's list of the items Cyrus starts with, and the one he holds (his sabre).
+START_LIST, DEFAULT_WEAPON = 'start_item_list', 'default_weapon_item'
 #: Scripts acting on Cyrus rather than on their own object (as Redguard's player scripts did).
 PLAYER_SCRIPTS = ('COMMON',)
 #: Use scripts of items one drinks (Skyrim's own potion use shows the drinking).
@@ -48,7 +50,10 @@ class Scripts:
         self.names = function_names(soup)
         self.translator = Translator(self.names, tasks, refs,
                                      load_library((ENGINE / 'TMRgSoup.psc').read_text(encoding='utf-8')))
-        self.items = load_item_ini(run.library.files.read('item.ini').decode('latin1'))
+        item_ini = run.library.files.read('item.ini').decode('latin1')
+        self.items = load_item_ini(item_ini)
+        self.start_items = item_ini_list(item_ini, START_LIST)
+        self.default_weapon = (item_ini_list(item_ini, DEFAULT_WEAPON) or [0])[0]
         self.use_scripts = {f.get('use_script', '').upper() for f in self.items.values()} - {'', NO_USE}
         self.rtx = run.library.rtx_entries()
         self.lines, self.line_list = {}, []

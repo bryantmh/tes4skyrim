@@ -183,7 +183,7 @@ def create_confidence_records(writer: PluginWriter, by_type: dict, master_export
     """The factions, Q global and flee ability, adopted from a master that has them.
 
     Returns {EditorID: FormID} for WELL_KNOWN_PROPERTIES; {} when not `wanted`
-    (a Morrowind or FO3/FNV source, whose actors carry no margin).
+    (a Morrowind, Redguard or FO3/FNV source, whose actors carry no margin).
     See: docs/commentary/tes5_import_actors.md#morrowind-flee
     """
     _FIDS.update(dict.fromkeys(_FIDS, 0))
