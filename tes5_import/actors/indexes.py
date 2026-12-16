@@ -31,7 +31,7 @@ from ..record_types.world_falloutnv import is_fallout_source, register_fallout_s
 from ..record_types.world_morrowind import (persist_script_named_refs, register_held_lights,
                                             register_tes3_locks)
 from ..record_types.script_moved import register_script_moved_statics
-from ..registry import IMPORT_DISPATCH, SKIP_TYPES
+from ..registry import IMPORT_DISPATCH, SKIP_TYPES, SPECIAL_TYPES
 
 
 def _load_door_sounds(by_type: dict, export_dir: str) -> None:
@@ -82,7 +82,7 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
     _load_sound_identity(by_type, master_export)
     reset_emitted_regions()
     _register_source_rules(by_type, export_dir, master_export)
-    index_convertible_records(by_type, IMPORT_DISPATCH, SKIP_TYPES, master_export)
+    index_convertible_records(by_type, IMPORT_DISPATCH.keys() | SPECIAL_TYPES, SKIP_TYPES, master_export)
     n_ammo = index_gun_projectiles(by_type, master_export)
     if n_ammo:
         print(f'  FO3/FNV gun projectiles: {n_ammo} ammo type(s) indexed')

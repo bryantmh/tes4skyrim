@@ -124,7 +124,7 @@ def scan_speak_as_calls(by_type: dict) -> list:
             e = (get_str(rec, "EditorID") or "").lower()
             if e:
                 actors.add(e)
-    found = set()
+    found = set(_declared_sites(by_type, dials, actors))
     for body in _bodies(by_type):
         for m in _SAY_SPEAK_AS_RE.finditer(body):
             emitter, topic, _force, voice, in_head = m.groups()
@@ -135,6 +135,19 @@ def scan_speak_as_calls(by_type: dict) -> list:
             found.add((emitter.lower(), voice, topic,
                        bool(in_head) and int(in_head) != 0))
     return sorted(found)
+
+
+def _declared_sites(by_type: dict, dials: set, actors: set):
+    """Call sites an export declares on the topic itself (`SpeakAs[k]=emitter|voice|in_head`): Redguard's lines,
+    said by translated Papyrus no TES4 script text holds."""
+    for dial in by_type.get('DIAL', []):
+        topic = (get_str(dial, 'EditorID') or '').lower()
+        k = 0
+        while f'SpeakAs[{k}]' in dial:
+            emitter, voice, in_head = (get_str(dial, f'SpeakAs[{k}]') or '||').lower().split('|')
+            k += 1
+            if topic in dials and voice in actors:
+                yield emitter, voice, topic, in_head not in ('', '0')
 
 
 def scan_speak_as_topics(by_type: dict) -> set:
@@ -183,7 +196,7 @@ _TACT_MODT = bytes.fromhex('020000000000000000000000')
 _CLONE_DROP_PREFIXES = (
     'XTEL', 'XOWN', 'XLOC', 'XESP', 'XPRM', 'XLIB', 'XLKR', 'XSCL',
     'XRDS', 'XEMI', 'XMBR', 'XCNT', 'XRNK', 'XACT', 'XTRG', 'XSED',
-    'XCHG', 'XHLT', 'XPPA', 'XATO', 'XLRT', 'XLRL', 'ONAM',
+    'XCHG', 'XHLT', 'XPPA', 'XATO', 'XLRT', 'XLRL', 'ONAM', 'Papyrus.', 'ScriptMoved',
 )
 
 #: (emitter EditorID lower, voice EditorID lower) -> speaker REFR FormID.

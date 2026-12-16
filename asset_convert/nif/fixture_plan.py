@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 
 from asset_convert.character.wearable_plan import iter_records, norm_model_path
+from tes5_import.record_types.script_moved import moved_models
 
 #: Records for objects the world places; a carriable LIGH is an item too (clutter_plan) and keeps its body.
 FIXTURE_TYPES = ('STAT.txt', 'ACTI.txt', 'LIGH.txt', 'CONT.txt', 'DOOR.txt')
@@ -31,6 +32,9 @@ ANIMATED_TYPES = ('ACTI.txt', 'LIGH.txt', 'CONT.txt', 'DOOR.txt')
 
 #: Animated-fixture sub-map key inside the wearable plan.
 ANIMATED_KEY = '*animated_models*'
+
+#: Script-moved-static sub-map key inside the wearable plan.
+MOVED_KEY = '*moved_models*'
 
 
 def fixture_model_ids(export_dir, types=FIXTURE_TYPES, field='FormID') -> dict:
@@ -53,6 +57,14 @@ def build_fixture_models(export_dir) -> set:
 def build_animated_models(export_dir) -> set:
     """Every mesh-relative NIF path an ACTI, LIGH, CONT or DOOR record names."""
     return set(fixture_model_ids(export_dir, ANIMATED_TYPES).values())
+
+
+def build_moved_models(export_dir) -> set:
+    """Every mesh-relative NIF path of a STAT base a script moves (written as MSTT by the import).
+
+    See: docs/commentary/asset_convert_collision.md#script-moved-stat-mstt
+    """
+    return {norm_model_path(model) for model in moved_models(str(export_dir))}
 
 
 def _fixture_key(plan: dict, src_path, meshes_root):
@@ -85,6 +97,12 @@ def mesh_uses_anim() -> bool:
     """Whether the NIF being converted is named by a record Morrowind animates."""
     latched = _LATCH[0]
     return latched is not None and latched[0] in latched[1].get(ANIMATED_KEY, ())
+
+
+def mesh_is_moved() -> bool:
+    """Whether the NIF being converted is a STAT base a script moves."""
+    latched = _LATCH[0]
+    return latched is not None and latched[0] in latched[1].get(MOVED_KEY, ())
 
 
 def latched_fixture():

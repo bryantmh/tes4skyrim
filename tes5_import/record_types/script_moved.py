@@ -36,24 +36,36 @@ def moved_names(export_dir: str) -> set:
 def register_script_moved_statics(by_type: dict, export_dir: str) -> int:
     """Index the STAT bases whose every placement a script moves by name; returns the count.
 
-    CLEARS first. A placement counts when its own EditorID is named; a named
-    base EditorID counts once, for the one placement a TES3 script reaches.
+    CLEARS first. A placement counts when its own EditorID is named or its
+    export marks it `ScriptMoved=1` (Redguard's carriers, moved by translated
+    Papyrus); a named base EditorID counts once, for the one placement a TES3
+    script reaches.
     """
     _MOVED_BASES.clear()
-    names = moved_names(export_dir)
-    if not names:
-        return 0
     stats = {rec.get('FormID', '').upper(): rec for rec in by_type.get('STAT', [])}
+    _MOVED_BASES.update(moved_bases(moved_names(export_dir), stats, by_type.get('REFR', [])))
+    return len(_MOVED_BASES)
+
+
+def moved_bases(names: set, stats: dict, refs) -> set:
+    """The keys of `stats` (FormID -> STAT record) whose every placement in `refs` a script moves."""
     placed, moved = Counter(), Counter()
-    for ref in by_type.get('REFR', []):
+    for ref in refs:
         base = ref.get('NAME', '').upper()
         if base in stats:
             placed[base] += 1
-            moved[base] += ref.get('EditorID', '').lower() in names
+            moved[base] += ref.get('EditorID', '').lower() in names or ref.get('ScriptMoved') == '1'
     for base, rec in stats.items():
         moved[base] += rec.get('EditorID', '').lower() in names
-    _MOVED_BASES.update(base for base, count in placed.items() if moved[base] >= count)
-    return len(_MOVED_BASES)
+    return {base for base, count in placed.items() if moved[base] >= count}
+
+
+def moved_models(export_dir: str) -> set:
+    """The Model.MODL of every STAT base a script moves, read straight from the export (the mesh stage's view)."""
+    stats = {rec.get('FormID', '').upper(): rec
+             for rec in export_records(os.path.join(export_dir, 'STAT.txt'), ('FormID', 'EditorID', 'Model.MODL'))}
+    refs = export_records(os.path.join(export_dir, 'REFR.txt'), ('NAME', 'EditorID', 'ScriptMoved'))
+    return {stats[base].get('Model.MODL', '') for base in moved_bases(moved_names(export_dir), stats, refs)} - {''}
 
 
 def is_script_moved(form_id: str) -> bool:

@@ -24,7 +24,8 @@ from .record_types.common import escape_value
 from .redguard_library import RedguardLibrary
 from .redguard_media import open_redguard
 from .redguard_nif import TextureWriter, model_nif
-from .redguard_actors import ACTOR_KIND, export_people, listed, load_table, scene_actors
+from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
+from .redguard_weapons import load_table
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
@@ -64,6 +65,7 @@ class RedguardExport:
         self.textures = TextureWriter(library, assets / 'textures')
         self.statics, self.lights = {}, {}
         self.missing = set()
+        self.table = load_table()
 
     def form_id(self, key: str) -> str:
         """The FormID minted from an authored key."""
@@ -183,7 +185,7 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
 def body_models(run: RedguardExport, scene: str) -> dict:
     """{script (upper): RAAN body} of the scene's actors the people table does not place.
     See: docs/commentary/tes4_export_redguard.md#creatures"""
-    table = load_table()
+    table = run.table
     actors = scene_actors(run.library.files.read(f'maps/{scene}.RGM'), run.library.scene(scene).sections)
     return {script: actor.body for script, actor in actors.items() if actor.body and not listed(table, script)}
 
@@ -231,6 +233,9 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
     with open_redguard(source) as files:
         run = RedguardExport(RedguardLibrary(files), assets)
         interiors, worlds = scenes_by_kind(run.library)
+        run.table['doubles'] = person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
+                                                                    run.library.scene(s).sections)
+                                                       for s in [*interiors, *worlds]])
         sites = {scene: export_interior(run, scene, settings) for scene, settings in interiors.items()}
         for scene, entry in worlds.items():
             sites[scene] = export_world(run, scene, entry)

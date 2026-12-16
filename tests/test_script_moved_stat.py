@@ -5,6 +5,10 @@ turns; as STATs their closed collision blocked the gap they turn through.
 
 See: docs/commentary/asset_convert_collision.md#script-moved-stat-mstt
 """
+from types import SimpleNamespace
+
+from asset_convert.nif.door_anim_morrowind import keyframe_moved_body
+from asset_convert.nif.nifcore import NifFormat
 from tes5_import.record_types import items
 from tes5_import.record_types import script_moved
 
@@ -43,3 +47,24 @@ def test_registered_stat_is_written_as_mstt(tmp_path, monkeypatch):
     monkeypatch.setattr(items, 'get_mesh_physics_flags', lambda _k: 0)
     assert items.convert_STAT(_stat('00C51701', 'arkn_door00'))[:4] == b'MSTT'
     assert items.convert_STAT(_stat('00AAAAAA', 'shared_wall'))[:4] == b'STAT'
+
+
+def test_a_placement_the_export_marks_moved_counts(tmp_path):
+    """Redguard's carriers move by translated Papyrus no SCPT names: the export marks them `ScriptMoved=1`."""
+    by_type = {'STAT': [_stat('00BD66F0', 'RG_ISLAND_BOAT2UP')],
+               'REFR': [{'FormID': '006D009C', 'NAME': '00BD66F0', 'ScriptMoved': '1'}]}
+    assert script_moved.register_script_moved_statics(by_type, str(tmp_path)) == 1
+    assert script_moved.is_script_moved('00BD66F0')
+
+
+def test_a_moved_static_body_becomes_keyframed():
+    """A static root body (motion 5) turns keyframed (4, ANIMSTATIC, flags 137, BSX animated); a keyframed one stays."""
+    filt = SimpleNamespace(layer=1)
+    body = SimpleNamespace(motion_system=5, quality_type=0, havok_col_filter=filt)
+    bsx = NifFormat.BSXFlags()
+    bsx.integer_data = 130
+    root = SimpleNamespace(collision_object=SimpleNamespace(flags=129, body=body), extra_data_list=[bsx])
+    data = SimpleNamespace(roots=[root])
+    assert keyframe_moved_body(data)
+    assert (body.motion_system, filt.layer, root.collision_object.flags, bsx.integer_data) == (4, 2, 137, 131)
+    assert not keyframe_moved_body(data)

@@ -26,12 +26,12 @@ from asset_convert.collision.clutter_plan import mesh_clutter_mass
 from asset_convert.collision.resting_items_plan import items_rest_inside
 from asset_convert.nif.door_anim_morrowind import (LOAD_DOOR_REACH,
                                                    animate_morrowind_door,
-                                                   give_door_reach,
+                                                   give_door_reach, keyframe_moved_body,
                                                    source_had_hinge,
                                                    strip_hingeless_swing,
                                                    widen_load_door)
 from asset_convert.nif.door_plan import door_needs_reach, mesh_is_door
-from asset_convert.nif.fixture_plan import mesh_is_fixture, mesh_uses_anim
+from asset_convert.nif.fixture_plan import mesh_is_fixture, mesh_is_moved, mesh_uses_anim
 from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies
 from asset_convert.nif.nif_materials_morrowind import (
     havok_material, sample_materials)
@@ -446,6 +446,13 @@ def animate_doors(data, stats=None) -> int:
             animated += 1
     _count(stats, 'mw_doors_animated', animated)
     return animated
+
+
+def keyframe_moved(data, stats=None) -> bool:
+    """Key a script-moved static's body (any source format), so a TranslateTo glide carries its collision."""
+    moved = mesh_is_moved() and keyframe_moved_body(data)
+    _count(stats, 'moved_bodies_keyframed', int(moved))
+    return moved
 
 
 def has_animation_kf(src_path: str) -> bool:

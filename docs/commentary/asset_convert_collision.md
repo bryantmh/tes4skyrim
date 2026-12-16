@@ -1627,6 +1627,32 @@ moved by name: `id->Rotate`/`RotateWorld`/`Move`/`MoveWorld`/`SetPos`/
 | Morrowind_ob.esm | 6: the same three gates' halves | 6 |
 | Oblivion, Nehrim, Knights, Tribunal, Bloodmoon, Arktwend | 0 | 0 |
 
+Redguard's scripts are translated Papyrus, not TES3/TES4 text, so its export
+marks the placement itself: a prop some script moves or turns (its own
+program, or another's by name, `redguard_attach.moved_objects`) with no
+activation label keeps its STAT and carries `ScriptMoved=1`, which counts as
+moved here. START's `SBOAT` and ISLAND's `BOATSTAR` ship are such props: as
+activators their decks stayed where they were placed while the ships sailed
+(2026-12-15: after ISLAND's ship reached its berth the player still stood at
+z 214 over open water where its deck had been).
+
 The every-placement rule is what keeps it narrow: counting any moved
 placement would retype Nehrim's `XMarkerHeading` (13,418 placements) and
 Oblivion's `GrommiteStatue` (64) because one named reference of each is moved.
+
+### <a id="moved-body-keyframed"></a>Its mesh gets a keyframed body
+
+**Code:** `door_anim_morrowind.keyframe_moved_body`, `nif_converter_morrowind.keyframe_moved`,
+`fixture_plan.build_moved_models`.
+
+MSTT alone is not enough: `TranslateTo` carries collision only when the body is keyframed. Redguard's
+`boat2up.nif` was written with a static body (motion_system 5, quality 0, BSX 130), and its MSTT ship
+still left its deck behind (2026-12-15). Vanilla's moving machinery shows the shape to copy:
+`mrkmillgearassembly01.nif` has a root body with motion_system 4 (keyframed), quality 1, layer 2
+(ANIMSTATIC), collision flags 137, BSX 131, and no controller. So the mesh stage looks up every STAT
+model the import retypes (`script_moved.moved_models`, the same rule), and keyframes that mesh's root body
+and sets BSX's animated bit. Measured: Redguard 264 models, Morrowind 2. `door_dwrv_main00.nif` (Arkngthand's
+gate) is already keyframed and rebuilds byte-identical. `in_dwrv_wall10.nif` (Nchuleftingth, Test of Pattern) turns
+keyframed and behaves the same in game, old mesh and new: after its crank slides it 400 units, a player dropped
+over its old spot lands on the floor (z 192.35) and one dropped over its new spot on top of it (z 463.98). The
+Morrowind runtime's moves already land its collision where it ends.

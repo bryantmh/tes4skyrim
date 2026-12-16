@@ -21,7 +21,7 @@ cow RGNECRISLE -3 1
 wait 120
 approach 00C1EAB6
 until 600 007E2A5E.GetDisabled == 0
-talk RGNGASTA
+talk 007E2A5E
 until 900 GetStageDone RGCyrusLog 48130
 until 300 player.GetItemCount RGItem11Amulet >= 1
 bye

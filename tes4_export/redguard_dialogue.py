@@ -315,7 +315,8 @@ def write_records(d: Dialogue) -> None:
         run.out['DIAL'].append((fids['GREETING'], _dial_lines(d, 'GREETING', 'GREETING', 0)))
     for t in topics:
         flags = TOP_LEVEL if t['kind'] == 'top' else 0
-        run.out['DIAL'].append((fids[t['edid']], _dial_lines(d, t['edid'], t['name'], flags)))
+        said = ['ScriptSaid=1'] if t['kind'] == 'line' else []
+        run.out['DIAL'].append((fids[t['edid']], _dial_lines(d, t['edid'], t['name'], flags, t.get('sites', ())) + said))
     for t in topics + greetings:
         parent = fids['GREETING' if t['kind'] == 'greeting' else t['edid']]
         for n, info in enumerate(t['infos']):
@@ -329,10 +330,13 @@ def write_records(d: Dialogue) -> None:
     _quests(d)
 
 
-def _dial_lines(d: Dialogue, edid: str, name: str, flags: int) -> list:
-    """A topic's DIAL keys: in the dialogue quest, a regular topic."""
+def _dial_lines(d: Dialogue, edid: str, name: str, flags: int, sites=()) -> list:
+    """A topic's DIAL keys: in the dialogue quest, a regular topic; `sites` its speak-as call sites.
+
+    See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
+    """
     return [f'EditorID={edid}', 'QuestCount=1', f'Quest[0]={d.quest}', f'FULL={escape_value(name or "")}',
-            'DATA.Type=0', f'DATA.Flags={flags}']
+            'DATA.Type=0', f'DATA.Flags={flags}'] + [f'SpeakAs[{k}]={site}' for k, site in enumerate(sorted(sites))]
 
 
 def _info_lines(d: Dialogue, parent: str, info: dict, fids: dict) -> list:

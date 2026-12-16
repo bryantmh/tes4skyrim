@@ -182,7 +182,9 @@ def _mesh_plan(rec_dirs: list) -> dict:
         *map(fixture_plan.build_fixture_models, rec_dirs))
     plan[fixture_plan.ANIMATED_KEY] = set().union(
         *map(fixture_plan.build_animated_models, rec_dirs))
-    print(f"  Placed fixture plan: {len(plan[fixture_plan.FIXTURE_KEY])} scenery models")
+    plan[fixture_plan.MOVED_KEY] = set().union(*map(fixture_plan.build_moved_models, rec_dirs))
+    print(f"  Placed fixture plan: {len(plan[fixture_plan.FIXTURE_KEY])} scenery models,"
+          f" {len(plan[fixture_plan.MOVED_KEY])} script-moved")
     travels = {}
     for d in rec_dirs:
         for marker, travel in furniture_travel.sit_travels(d).items():

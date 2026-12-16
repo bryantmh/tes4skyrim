@@ -15,6 +15,7 @@ from pathlib import Path
 
 from script_convert.context_setup import EXPORT_PAPYRUS
 
+from .redguard_actors import CYRUS
 from .redguard_doors import door_actors
 from .redguard_papyrus import APPROXIMATE, NATIVE, Translator, def_info, load_library
 from .redguard_script import function_names, sentence_case, tag_string
@@ -121,9 +122,11 @@ class SceneContext:
         self.scripts, self.scene, self.actor, self.speaker = scripts, scene, actor, speaker
         self.acts_on_player = actor in PLAYER_SCRIPTS or actor in scripts.use_scripts
 
-    def line(self, tag: int, cyrus: bool) -> tuple:
-        """(index, text, seconds) of a line Cyrus or the program's object says."""
-        return self.scripts.line(tag, None if cyrus else self.speaker)
+    def line(self, tag: int, cyrus: bool, other: str = '') -> tuple:
+        """(index, text, seconds) of a line Cyrus, the object the call acts on (`other`) or the program's object says."""
+        made = self.scripts.people.made
+        speaker = made.get(other.upper()) if other else self.speaker
+        return self.scripts.line(tag, made.get(CYRUS) if cyrus else speaker)
 
     def has_rtx(self, tag: int) -> bool:
         """The RTX has the tag."""

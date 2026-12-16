@@ -90,6 +90,7 @@ class Output:
     entry_block: int
     interrupt: bool
     menus: list = field(default_factory=list)
+    cyrus_lines: frozenset = frozenset()
 
 
 @dataclass
@@ -148,6 +149,8 @@ class State:
     menu: int = -1
     call_address: int = -1
     on_player: bool = False
+    on_object: str = ''
+    cyrus_lines: set = field(default_factory=set)
     consts: dict = field(default_factory=dict)
     merged: set = field(default_factory=set)
 
@@ -213,7 +216,7 @@ class Translator:
         _dispatch(head, starts, 0, len(starts) - 1, '  ')
         source = '\n'.join(head + ['EndFunction', ''] + blocks) + '\n'
         return Output(name, source, sum(st.counts.values()), st.counts, st.by_function, st.objects, st.places, [],
-                      st.global_locals, entry, program.entry > 0, st.menus)
+                      st.global_locals, entry, program.entry > 0, st.menus, frozenset(st.cyrus_lines))
 
     def _leaders(self, ins: list, addresses: Addresses, entry: int) -> list:
         """Block starts: 0, the entry, and every start an instruction makes."""
@@ -299,14 +302,37 @@ class Translator:
             elif key:
                 st.consts.pop(key, None)
             pre = []
-            value = self.formula(st, s.formula, pre)
-            out += pre + ['  ' + self.store(st, s.target, value)]
+            step = self.shared_step(st, s, pre)
+            value = None if step else self.formula(st, s.formula, pre)
+            out += pre + ['  ' + (step or self.store(st, s.target, value))]
             return False
         if isinstance(s, OtherStmt):
             st.count(s.what, NATIVE if s.what in ENDS else NO_EFFECT)
             out.append({'return': '  Ret()', 'endint': '  EndInt()'}.get(s.what, f'  ; {s.what}'))
             return s.what in ENDS
         return self.call(st, s, nxt, out) if isinstance(s, CallStmt) else False
+
+    def shared_step(self, st: State, s: AssignStmt, pre: list):
+        """`x = x + d` / `x = x - d` / `x++` on a flag or shared variable as one atomic `Mod`, else None.
+
+        Each script runs on its own Papyrus thread, so a read then a write loses a step another script made between.
+        See: docs/commentary/tes4_export_redguard.md#shared-steps
+        """
+        target, parts = s.target, s.formula
+        shared = isinstance(target, Flag) or (isinstance(target, Local) and target.index in st.global_locals)
+        if not shared or not parts or parts[0][0] != target:
+            return None
+        if len(parts) == 1 and parts[0][1] in (10, 11):
+            delta = '1' if parts[0][1] == 10 else '-1'
+        elif len(parts) == 2 and parts[0][1] in (1, 2) and parts[1][1] == 0:
+            delta = self.expr(st, parts[1][0], pre)
+            delta = delta if parts[0][1] == 1 else f'-({delta})'
+        else:
+            return None
+        if isinstance(target, Flag):
+            return f'ModFlag({target.index}, {delta})'
+        st.locals_used.add(target.index)
+        return f'G{target.index}.Mod({delta})'
 
     def store(self, st: State, target, value: str) -> str:
         """Setting a flag, variable or object field."""
@@ -423,6 +449,13 @@ class Translator:
         pre += [f'  {self.on(st, v.target)}', f'  Int {t} = {value}', '  On(None)']
         return t
 
+    @staticmethod
+    def target_name(st: State, target) -> str:
+        """The script name of the object a call acts on when it names one ('string:k'), else ''."""
+        if isinstance(target, str) and target.startswith('string:') and int(target[7:]) < len(st.strings):
+            return st.strings[int(target[7:])]
+        return ''
+
     def on(self, st: State, target: str) -> str:
         """Acting on another object from here on."""
         return {'Player': 'OnPlayer()', 'Me': 'On(None)'}.get(target) or f'On({self.object_expr(st, target)})'
@@ -437,8 +470,9 @@ class Translator:
             return self.is_wait(call)
         pre = []
         st.on_player, st.call_address = call.target == 'Player', call.address
+        st.on_object = self.target_name(st, call.target)
         expr, category = self.function_call(st, name, call.args, pre, False)
-        st.on_player, st.call_address = False, -1
+        st.on_player, st.call_address, st.on_object = False, -1, ''
         st.count(name, category)
         other = bool(call.target) and call.target != 'Me'
         out += pre + ([f'  {self.on(st, call.target)}'] if other else [])
@@ -590,7 +624,9 @@ def _line(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple
     cyrus, tag = name.startswith('RTXp'), a.const(0)
     if tag is None:
         return 'Line(-1, "", 0.0, False, -1)', APPROXIMATE
-    index, text, seconds = (-1, '', 0.0) if st.in_dialogue else st.ctx.line(tag, cyrus)
+    index, text, seconds = (-1, '', 0.0) if st.in_dialogue else st.ctx.line(tag, cyrus, st.on_object)
+    if cyrus and index >= 0:
+        st.cyrus_lines.add(index)
     idles = TABLE['cyrus_idles' if cyrus else 'people_idles']
     gesture = next((g for g in (a.const(i) for i in range(1, len(args))) if g is not None and str(g) in idles), -1)
     gesture = gesture if name.endswith('Anim') else -1

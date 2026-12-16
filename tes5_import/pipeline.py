@@ -40,7 +40,7 @@ from core.plugin_masters import (master_dir, master_dirs,
 from core.worldspace_names import set_worldspace_plugins
 from asset_convert.game_paths import namespace_for, set_borrowed, set_namespace
 from asset_convert.sources import hybrid_assets, output_files
-from .registry import IMPORT_DISPATCH, RUNTIME_ONLY_TYPES, SKIP_TYPES
+from .registry import IMPORT_DISPATCH, RUNTIME_ONLY_TYPES, SKIP_TYPES, SPECIAL_TYPES
 from .navmesh.pool import collision_cache_chain
 from .base.master_export import records_of, values_of
 from .overrides.adoption import MasterAdoption
@@ -258,11 +258,6 @@ def master_export_dirs(ctx) -> list:
     return master_dirs(export_dir) if export_dir else []
 
 
-#: Types converted outside IMPORT_DISPATCH, reported as CONVERT.
-_SPECIAL_TYPES = frozenset({'LTEX', 'SOUN', 'WTHR', 'CELL', 'WRLD', 'REFR',
-                            'ACHR', 'ACRE', 'LAND', 'DIAL', 'INFO', 'RCPE', 'RCCT'})
-
-
 def _read_export(export_dir: str, ctx, all_skip) -> tuple:
     """(records, records by type) of the plugin's export, each type reported."""
     print(f"Reading exports from: {export_dir}")
@@ -274,7 +269,7 @@ def _read_export(export_dir: str, ctx, all_skip) -> tuple:
           f"({time.time() - started:.2f}s)")
     for sig in sorted(by_type):
         status = ("SKIP" if sig in all_skip else "CONVERT"
-                  if sig in IMPORT_DISPATCH or sig in _SPECIAL_TYPES else "UNKNOWN")
+                  if sig in IMPORT_DISPATCH or sig in SPECIAL_TYPES else "UNKNOWN")
         print(f"  {sig}: {len(by_type[sig])} records [{status}]")
     return all_records, by_type
 

@@ -172,7 +172,7 @@ def _program(rgm: bytes, sections: dict, actor: tuple, body: list) -> Program:
     strings = _strings(rgm, sections, _i32(rgm, r + 65), _i32(rgm, r + 73))
     locals_ = _ints(rgm, sections.get('RAVA'), _i32(rgm, r + 125), min(max(_i32(rgm, r + 117), 0), 1024))
     raw = _ints(rgm, sections.get('RALC'), _i32(rgm, r + 105), 3 * min(max(_i32(rgm, r + 97), 0), 256))
-    locations = [(raw[k] / SCRIPT_UNITS, raw[k + 1] / SCRIPT_UNITS, -raw[k + 2] / SCRIPT_UNITS)
+    locations = [(raw[k] / SCRIPT_UNITS, raw[k + 1] / SCRIPT_UNITS, raw[k + 2] / SCRIPT_UNITS)
                  for k in range(0, len(raw), 3)]
     raat, raat_len = sections.get('RAAT', (0, 0))
     attributes = rgm[raat + i * ATTR_BYTES:raat + (i + 1) * ATTR_BYTES] if (i + 1) * ATTR_BYTES <= raat_len else b''

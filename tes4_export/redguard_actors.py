@@ -19,11 +19,13 @@ from .redguard_scene import to_skyrim_dir
 from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
 from .redguard_items import export_items
 from .redguard_script import proper_nouns
-from .redguard_weapons import export_weapons, load_item_ini, load_table
+from .redguard_weapons import export_weapons, load_item_ini
 from .redguard_world import ref_lines
 
 #: MPOB kind of an actor or scripted prop.
 ACTOR_KIND = 1
+#: Cyrus, the player: his recorded lines are a voice NPC's (never placed), said through a talking activator.
+CYRUS = 'CYRUS'
 #: RAHD offsets: the actor's first animation model in RAAN, and its name.
 RAAN_OFFSET, NAME_AT = 41, 4
 #: RAAN entry: a 4-byte frame count and a kind byte before the model path.
@@ -94,7 +96,7 @@ class People:
     def __init__(self, run, weapons: dict):
         """`weapons` is {ITEM.INI index: WEAP FormID}."""
         self.run, self.weapons = run, weapons
-        self.table = load_table()
+        self.table = run.table
         self.attr = {n: i for i, n in enumerate(attribute_names(
             run.library.files.read('soup386/soup386.def').decode('latin1')))}
         self.made, self.placed, self.colors, self.voices = {}, set(), {}, {}
@@ -107,6 +109,9 @@ class People:
 
     def entry_for(self, script: str, scene: str):
         """(table entry, kind or None) for a script placed in `scene`, or None when it is not placed there."""
+        double = self.table['doubles'].get(script)
+        if double is not None:
+            return self.table['people'][double], None
         person = self.table['people'].get(script)
         if person is not None:
             home_ok = person.get('home', scene) == scene
@@ -209,8 +214,25 @@ def face_lines(people: People, script: str, scene: str, data: dict, actor: Actor
 
 
 def listed(table: dict, script: str) -> bool:
-    """Whether the people table places `script` as an actor: a person, or a kind or creature by prefix."""
-    return script in table['people'] or any(script.startswith(k['prefix']) for k in table['kinds'] + table['creatures'])
+    """Whether the people table places `script` as an actor: a person, a person's double, or a kind or creature."""
+    return (script in table['people'] or script in table['doubles']
+            or any(script.startswith(k['prefix']) for k in table['kinds'] + table['creatures']))
+
+
+def person_doubles(table: dict, actors: list) -> dict:
+    """{script: person} of actors playing a person under another script (START's SBRENNAN is BRENNAN).
+
+    `actors` holds each scene's `scene_actors`. A double's script contains the person's own and it wears the
+    person's body (RAAN), as every such actor does.
+    See: docs/commentary/tes4_export_redguard.md#doubles
+    """
+    bodies = {}
+    for scene in actors:
+        for script, actor in scene.items():
+            if script in table['people'] and actor.body:
+                bodies.setdefault(script, actor.body)
+    return {script: person for scene in actors for script, actor in scene.items() for person in table['people']
+            if script not in table['people'] and person in script and bodies.get(person) == actor.body}
 
 
 def place_people(run, scene: str, site, people: People) -> None:
@@ -222,12 +244,14 @@ def place_people(run, scene: str, site, people: People) -> None:
         entry = people.entry_for(script, scene) if item.kind == ACTOR_KIND and not item.model else None
         if entry is None or script not in actors:
             continue
-        if script not in people.made and 'template' in entry[0]:
-            people.made[script] = _creature(run, entry[0])
-        elif script not in people.made:
-            people.made[script] = run.form_id(f'npc_:{script}')
-            people.voices[script] = (entry[0]['race'], is_female(people, entry[0], actors[script]))
-            run.out['NPC_'].append((people.made[script], npc_lines(people, script, scene, entry, actors[script])))
+        key = people.table['doubles'].get(script, script)
+        if key not in people.made and 'template' in entry[0]:
+            people.made[key] = _creature(run, entry[0])
+        elif key not in people.made:
+            people.made[key] = run.form_id(f'npc_:{key}')
+            people.voices[key] = (entry[0]['race'], is_female(people, entry[0], actors[script]))
+            run.out['NPC_'].append((people.made[key], npc_lines(people, key, scene, entry, actors[script])))
+        people.made[script], people.voices[script] = people.made[key], people.voices.get(key)
         people.placed.add(script)
         _place_actor(run, site, (scene, index), people.made[script], item, actors[script])
 
@@ -264,6 +288,10 @@ def export_people(run, sites: dict) -> People:
     people.nouns = proper_nouns((e.text for e in run.library.rtx_entries().values()),
                                 [p['name'] for p in people.table['people'].values()])
     people.items = export_items(run, items, weapons, people.nouns)
+    people.made[CYRUS] = run.form_id(f'npc_:{CYRUS}')
+    people.voices[CYRUS] = ('redguard', False)
+    run.out['NPC_'].append((people.made[CYRUS], [f'EditorID=RG{CYRUS}', 'FULL=Cyrus',
+                                                 f'RNAM.Race={RACE_FORMIDS["redguard"]:08X}', 'ACBS.Flags=0']))
     order = sorted(sites, key=lambda s: min(m.map_id for m in run.library.world_ini.maps.values() if m.scene == s))
     for scene in order:
         place_people(run, scene, sites[scene], people)

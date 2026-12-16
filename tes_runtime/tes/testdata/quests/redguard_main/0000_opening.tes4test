@@ -2,9 +2,9 @@
 # Brennan's boat (RGStartMarker, START's marker 0) and starts RGStart, which gives ITEM.INI's start_item_list (1, 2,
 # 4, 18: the sabre, 52 gold, 5 health potions, Tobias's letter) and equips default_weapon_item, the sabre.
 # UESP (Redguard:Starting Out): two Restless League pirates board, Cyrus kills them, Brennan comes out of his cabin
-# ("Cyrus!" ... "Let us move on, before more show up.", START_SCENEST's lines 1001-1006, shown as notifications: the
-# opening's Brennan is a script carrier, not an actor), and the boat docks at Stros M'Kai: SCENEST's last block
-# was Redguard's LoadWorld(1, 1, 256), the docks of the ISLAND world.
+# ("Cyrus!" ... "Let us move on, before more show up.", START_SCENEST's lines 1001-1006: Brennan, an actor, says his
+# through TES4Polyfill.SayLine, Cyrus his through his talking activator), and the boat docks at Stros M'Kai:
+# SCENEST's last block was Redguard's LoadWorld(1, 1, 256), the docks of the ISLAND world.
 
 # The start: Cyrus on the boat with his 52 gold, his sabre in hand and Tobias's letter.
 case opening_start
@@ -14,11 +14,13 @@ expect player.GetItemCount RGItem18Letter == 1
 end
 
 # The two boarders (START_SPIRATE1, START_SPIRATE2) attack; defend stands in for Cyrus's sword. Brennan's scene then
-# plays out and the boat lands Cyrus on the docks, in the ISLAND world, as Redguard's LoadWorld did. One case: a
-# checkpoint saved between the deaths and the LoadWorld (seconds apart at test speed) lost its MoveTo.
+# plays out, its last line (1006, dropped while a bare Say spoke it over the line before) included, and the boat
+# lands Cyrus on the docks, in the ISLAND world, as Redguard's LoadWorld did. One case: a checkpoint saved between
+# the deaths and the LoadWorld (seconds apart at test speed) lost its MoveTo.
 case opening_pirates
 defend
 until 1800 004CAA78.GetDead == 1
 until 1800 00D6166E.GetDead == 1
+hear 1800 00A1257E Let us move on, before more show up.
 until 3600 player.GetInWorldspace RGISLAND == 1
 end

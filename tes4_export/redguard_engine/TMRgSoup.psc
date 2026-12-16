@@ -47,6 +47,10 @@ Int Property SyncGroup = -1 Auto
 Int Property SyncMembers = 0 Auto
 {How many objects of that group take part (SyncWithGroup waits for them all).}
 Bool Property Hangable = False Auto
+Int[] Property SceneLines Auto
+{Cyrus's lines (RGLines indexes) this script says, each by its scene in Scenes.}
+Scene[] Property Scenes Auto
+{The speak-as scene (a talking activator at this object, heard in Cyrus's head) saying each of SceneLines.}
 ; An indoor scene stands about Skyrim's origin, not where Redguard's numbers put it (RgPluginBuilder.CentreInteriors:
 ; Skyrim moves what stands 30,000 units from an interior's origin): the move, added wherever a position is worked out
 ; from Redguard's numbers and taken off where one is given back as them. 0 outdoors.
@@ -326,8 +330,17 @@ Function Tick()
   busy = False
 EndFunction
 
+; Glides in flight (TES4Polyfill.GlideAxis): moves and turns either thread starts before the last ends chain into one.
+ObjectReference[] glideRefs
+Float[] glideGoals
+Float glideUntil
+
 Function RunThread()
   _yield = 0.0
+  If Utility.GetCurrentRealTime() >= glideUntil
+    glideRefs = new ObjectReference[8]
+    glideGoals = new Float[96]
+  EndIf
   _retried = False
   Int steps = 0
   While _pc >= 0 && _yield == 0.0 && steps < 300 && !killed
@@ -673,6 +686,14 @@ Function SetFlag(Int i, Int v)
   EndIf
 EndFunction
 
+; A flag stepped by d in one locked write (GlobalVariable.Mod): two scripts stepping it at once keep both steps.
+Function ModFlag(Int i, Int d)
+  GlobalVariable g = FlagGlobal(i)
+  If g
+    g.Mod(d)
+  EndIf
+EndFunction
+
 Int Function Div(Int a, Int b)
   If b == 0
     Return 0
@@ -895,51 +916,6 @@ Float[] Function Matrix(Float ax, Float ay, Float az)
   Return m
 EndFunction
 
-; A Redguard local axis rotation (axis 0 x, 1 y (down), 2 z (north); amount in 2048ths) as Skyrim's matrix.
-Float[] Function AxisMatrix(Int axis, Int amount)
-  Float phi = amount * 360.0 / 2048.0
-  If axis == 0
-    Return Matrix(phi, 0.0, 0.0)
-  ElseIf axis == 2
-    Return Matrix(0.0, phi, 0.0)
-  EndIf
-  Return Matrix(0.0, 0.0, -phi)
-EndFunction
-
-Float[] Function Mul(Float[] a, Float[] b)
-  Float[] m = new Float[9]
-  Int i = 0
-  While i < 3
-    Int j = 0
-    While j < 3
-      m[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]
-      j += 1
-    EndWhile
-    i += 1
-  EndWhile
-  Return m
-EndFunction
-
-; Angles (degrees) of a rotation matrix: x, y, z in out[0..2].
-Float[] Function Angles(Float[] m)
-  Float[] e = new Float[3]
-  Float s = m[2]
-  If s > 1.0
-    s = 1.0
-  ElseIf s < -1.0
-    s = -1.0
-  EndIf
-  e[1] = Math.asin(s)
-  If Math.cos(e[1]) > 0.0001
-    e[0] = Atan2(-m[5], m[8])
-    e[2] = Atan2(-m[1], m[0])
-  Else
-    e[0] = 0.0
-    e[2] = Atan2(m[3], m[4])
-  EndIf
-  Return e
-EndFunction
-
 ; Turns Who to angles over a time (seconds), returning the time.
 Float Function TurnTo(Float ax, Float ay, Float az, Float seconds)
   Actor a = Who as Actor
@@ -949,26 +925,9 @@ Float Function TurnTo(Float ax, Float ay, Float az, Float seconds)
     EndIf
     Return seconds
   EndIf
-  If seconds <= 0.05
-    Who.SetAngle(ax, ay, az)
-    Return 0.0
-  EndIf
-  ; Without its 3D (its cell not loaded: a seagull circling out of sight) nothing can be translated: the turn is made at
-  ; once and its time still taken, so the script keeps its pace.
-  If !Who.Is3DLoaded()
-    Who.SetAngle(ax, ay, az)
-    Return seconds
-  EndIf
-  Float d = Math.abs(Wrap(az - Who.GetAngleZ()))
-  Float dx = Math.abs(Wrap(ax - Who.GetAngleX()))
-  Float dy = Math.abs(Wrap(ay - Who.GetAngleY()))
-  If dx > d
-    d = dx
-  EndIf
-  If dy > d
-    d = dy
-  EndIf
-  Who.TranslateTo(Who.GetPositionX(), Who.GetPositionY(), Who.GetPositionZ(), ax, ay, az, 1.0, d / seconds + 0.01)
+  Glide(3, ax, seconds)
+  Glide(4, ay, seconds)
+  Glide(5, az, seconds)
   Return seconds
 EndFunction
 
@@ -999,15 +958,9 @@ Float Function MoveTo3(Float tx, Float ty, Float tz, Float seconds)
     EndIf
     Return seconds
   EndIf
-  If seconds <= 0.05 || dist < 0.5
-    Who.SetPosition(tx, ty, tz)
-    Return 0.0
-  EndIf
-  If !Who.Is3DLoaded()
-    Who.SetPosition(tx, ty, tz)   ; out of sight: there at once, the time still taken (as TurnTo)
-    Return seconds
-  EndIf
-  Who.TranslateTo(tx, ty, tz, Who.GetAngleX(), Who.GetAngleY(), Who.GetAngleZ(), dist / seconds, 0.0)
+  Glide(0, tx, seconds)
+  Glide(1, ty, seconds)
+  Glide(2, tz, seconds)
   Return seconds
 EndFunction
 
@@ -1090,27 +1043,52 @@ Float Function S_WaitOnDialog()
   Return left
 EndFunction
 
+; RotateByAxis(axis, delta, t) / RotateToAxis(axis, target, t) (engine/SOUP.html): one of Who's angles turned by
+; delta or set to target (2048ths, Redguard's x, y, z as Skyrim's X, Z, Y) over t tenths of a second; a zero time,
+; or a zero delta, changes nothing.
 Float Function S_RotateByAxis(Int axis, Int amount, Int t)
-  Float[] e = Angles(Mul(AxisMatrix(axis, amount), Matrix(Who.GetAngleX(), Who.GetAngleY(), Who.GetAngleZ())))
-  Return TurnTo(e[0], e[1], e[2], t * 0.1)
+  If amount == 0 || t == 0
+    Return 0.0
+  EndIf
+  String sky = SkyAxis(axis)
+  Return TurnAxis(sky, TES4Polyfill.GetAngle(Who, sky) - amount * 360.0 / 2048.0, t * 0.1)
 EndFunction
 
 Float Function S_RotateToAxis(Int axis, Int amount, Int t)
-  Float ax = startAX
-  Float ay = startAY
-  Float az = startAZ
-  TMRgSoup other = Who as TMRgSoup
-  If Who != Self && other
-    ax = other.StartAngle(0)
-    ay = other.StartAngle(1)
-    az = other.StartAngle(2)
-  ElseIf Who != Self
-    ax = Who.GetAngleX()
-    ay = Who.GetAngleY()
-    az = Who.GetAngleZ()
+  If t == 0
+    Return 0.0
   EndIf
-  Float[] e = Angles(Mul(AxisMatrix(axis, amount), Matrix(ax, ay, az)))
-  Return TurnTo(e[0], e[1], e[2], t * 0.1)
+  Return TurnAxis(SkyAxis(axis), -Math.LogicalAnd(amount, 2047) * 360.0 / 2048.0, t * 0.1)
+EndFunction
+
+String Function SkyAxis(Int axis)
+  If axis == 0
+    Return "X"
+  ElseIf axis == 1
+    Return "Z"
+  EndIf
+  Return "Y"
+EndFunction
+
+; Who glided on one axis (0-2 position, 3-5 angle) over a time, into the glide in flight.
+Function Glide(Int axis, Float value, Float seconds)
+  Float ends = Utility.GetCurrentRealTime() + seconds
+  If ends > glideUntil
+    glideUntil = ends
+  EndIf
+  TES4Polyfill.GlideAxis(Who, axis, value, glideRefs, glideGoals, seconds)
+EndFunction
+
+; Who turned on one Skyrim axis to an angle over a time; an actor only about Z (TurnTo).
+Float Function TurnAxis(String sky, Float angle, Float seconds)
+  If Who as Actor
+    If sky == "Z"
+      TurnTo(0.0, 0.0, angle, seconds)
+    EndIf
+    Return seconds
+  EndIf
+  Glide(3 + StringUtil.Find("XYZ", sky), angle, seconds)
+  Return seconds
 EndFunction
 
 Float Function StartAngle(Int i)
@@ -2680,9 +2658,9 @@ Int Function S_StopAllSounds()
   Return 0
 EndFunction
 
-; A line (RTX): said by Who when it is an actor with a voiced topic, else its recording played there (Cyrus's at the
-; player) with the text shown, and a gesture of the line's animation groups when Skyrim has an idle for one. Returns
-; its length.
+; A line (RTX): said by Who when it is an actor with a voiced topic; Cyrus's by its speak-as scene (Scenes); else its
+; recording played there with the text shown; and a gesture of the line's animation groups when Skyrim has an idle for
+; one. Returns its length.
 Float Function Line(Int i, String text, Float seconds, Bool cyrus, Int gesture)
   If gesture >= 0
     If cyrus
@@ -2697,8 +2675,17 @@ Float Function Line(Int i, String text, Float seconds, Bool cyrus, Int gesture)
   EndIf
   Topic t = f as Topic
   Actor a = Who as Actor
+  Int k = -1
+  If cyrus && SceneLines
+    k = SceneLines.Find(i)
+  EndIf
   If t && a && !cyrus
-    a.Say(t)
+    Float said = TES4Polyfill.SayLine(a, t, seconds)
+    If said > 0.0
+      seconds = said
+    EndIf
+  ElseIf k >= 0
+    TES4Polyfill.SpeakAsLineNoWait(seconds, t, Scenes[k])
   Else
     ; Speech takes a channel from 0 with no owner (StopAllSounds stops it, EndMySounds doesn't).
     Sound s = f as Sound

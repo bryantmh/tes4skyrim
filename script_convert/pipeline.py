@@ -1091,7 +1091,8 @@ _TES4_SAY_RE = re.compile(
 
 def scan_say_topic_fids(by_type: dict) -> set:
     """DIAL FormIDs (upper hex, as INFO.ParentDIAL stores them) whose topic a
-    script drives via Say/SayTo or a StartConversation walk reaches.
+    script drives via Say/SayTo, a StartConversation walk reaches, or the export
+    marks `ScriptSaid=1` (a source whose scripts are not TES4 text: Redguard's lines).
 
     Keyed by FORMID, not EditorID: an INFO record carries only
     `ParentDIAL=000000AA`, so the emitter would otherwise have to resolve a
@@ -1104,7 +1105,7 @@ def scan_say_topic_fids(by_type: dict) -> set:
     for rec in by_type.get('DIAL', []):
         edid = (rec.get('EditorID') or '').strip().lower()
         fid = (rec.get('FormID') or '').strip().upper()
-        if fid and ((edid and edid in names) or int(fid, 16) in walked):
+        if fid and ((edid and edid in names) or int(fid, 16) in walked or rec.get('ScriptSaid') == '1'):
             out.add(fid)
     return out
 

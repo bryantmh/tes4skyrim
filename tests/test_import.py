@@ -8417,6 +8417,20 @@ class TestFalloutReferenceOnlyRecords:
         assert [struct.unpack('<I', m)[0] & 0xFFFFFF for m in members] == [0xA]
         index_convertible_records({}, {}, set())
 
+    def test_formlist_keeps_a_member_converted_outside_dispatch(self):
+        """SOUN converts outside IMPORT_DISPATCH; dropping it shifted Redguard's RGLines indices past their topics."""
+        from tes5_import.registry import IMPORT_DISPATCH, SKIP_TYPES, SPECIAL_TYPES
+        from tes5_import.record_types.reference_falloutnv import (
+            convert_FLST, index_convertible_records)
+        by_type = {'SOUN': [{'FormID': '0000000A'}], 'ARMA': [{'FormID': '0000000B'}],
+                   'FLST': [{'FormID': '00100009'}]}
+        index_convertible_records(by_type, IMPORT_DISPATCH.keys() | SPECIAL_TYPES, SKIP_TYPES)
+        rec = {'FormID': '00100009', 'RecordFlags': '0', 'EditorID': 'L',
+               'LNAM[0]': '0000000B', 'LNAM[1]': '0000000A'}
+        members = _find_all_subrecords(convert_FLST(rec), b'LNAM')
+        assert [struct.unpack('<I', m)[0] & 0xFFFFFF for m in members] == [0xA]
+        index_convertible_records({}, {}, set())
+
     def test_explosion_reorders_data_and_nulls_unwritten_links(self):
         """FNV EXPL DATA fields land in TES5 order; an IMAD link is dropped."""
         from tes5_import.record_types.impact_falloutnv import convert_EXPL

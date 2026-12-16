@@ -7,6 +7,9 @@ from tes4_export.redguard_dialogue import Dialogue, route_segments
 from tes4_export.redguard_routes import EQ, NE, Cursor, Talk, follow, menu_items
 from tes4_export.redguard_script import load_rtx, sentence_case, wav_bytes
 from tes4_export.redguard_soup import AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, Program
+from script_convert.pipeline import scan_say_topic_fids
+from tes5_import.base import object_scripts
+from tes5_import.dialogue import speak_as
 
 NAMES = ['NullFunction', 'RTX', 'RTXp', 'menuNew', 'menuAddItem', 'menuProc', 'menuSelection', 'PlayerLineUp',
          'AddLog']
@@ -99,3 +102,31 @@ def test_log_stage_is_the_rtx_place():
     assert stages(['cccc', 'aaaa']) == {'cccc': 30, 'aaaa': 10}
     assert stages(['aaaa', 'cccc']) == {'aaaa': 10, 'cccc': 30}
     assert stages(['zzzz']) == {'zzzz': 0}
+
+
+def test_a_topic_declares_its_speak_as_sites():
+    """A DIAL's `SpeakAs[k]=emitter|voice|in_head` is a call site like Oblivion's `emitter.Say topic 1 voice 1`."""
+    by_type = {'DIAL': [{'EditorID': 'RGLineb71d0062CYRUS', 'SpeakAs[0]': 'RGSpeaker00EF9C8A|RGCYRUS|1'}],
+               'NPC_': [{'EditorID': 'RGCYRUS'}]}
+    assert speak_as.scan_speak_as_calls(by_type) == [('rgspeaker00ef9c8a', 'rgcyrus', 'rglineb71d0062cyrus', True)]
+
+
+def test_a_speak_as_value_is_the_scene_made_for_it():
+    """`SpeakAs:<emitter>|<voice>|<topic>` in an authored property is the scene the import minted for that site."""
+    speak_as.reset()
+    speak_as._SCENES[('rgspeaker1', 'rgcyrus', 'rgline1')] = 0x123456
+    assert object_scripts._authored_form('SpeakAs:RGSpeaker1|RGCYRUS|RGLine1') == 0x123456
+    speak_as.reset()
+
+
+def test_a_marked_line_topic_is_script_said():
+    """`ScriptSaid=1` (Redguard's line topics) gets the LineBegan/LineEnded fragments SayLine waits on."""
+    by_type = {'DIAL': [{'EditorID': 'RGLineb72a3762BRENNAN', 'FormID': '00AFDED8', 'ScriptSaid': '1'},
+                        {'EditorID': 'RGTalkOther', 'FormID': '00000AAA'}]}
+    assert scan_say_topic_fids(by_type) == {'00AFDED8'}
+
+
+def test_a_speaker_clone_drops_the_emitters_script():
+    """The speak-as clone of a script carrier copies no Papyrus keys, so the carrier's program runs once."""
+    assert 'Papyrus.Script'.startswith(speak_as._CLONE_DROP_PREFIXES)
+    assert 'ScriptMoved'.startswith(speak_as._CLONE_DROP_PREFIXES)

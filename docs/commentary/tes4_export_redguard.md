@@ -272,7 +272,11 @@ location offsets alike. RALC was read as whole units until 2026-12-15, which
 sent every `MoveToLocation` 256 times too far: the ISLAND boatman sailed
 600,000 units off the map at the start (his `RGFlagatshoals` starts at 1) and
 could never be paid. Divided, all 58 placed locations lie within 3,500 units
-of their objects.
+of their objects. RALC's z is north as the position fields' is (and as
+`SetObjectLocation` takes it): it was negated until 2026-12-16, which mirrored
+every location north-south through its object, so ISLAND's `BOATSTAR` berthed
+at (4048, 1012), open sea 5,000 units south of the docks, instead of
+(4048, 6016) among them.
 HIDEOUT.RGM was compiled against an older function table; a DEBUG call of id
 239 with one argument gives it away, and its ids are shifted (`old_table`).
 
@@ -304,6 +308,28 @@ Skyrim counterpart. The sources and the engine go to the export's
 ([export Papyrus](script_convert.md#export-papyrus)); all 904 and the six
 engine scripts compile.
 
+<a id="opening-motion"></a>**Moves and turns** go through TES4Polyfill as converted Oblivion scripts' do: a
+non-actor's timed move or turn is `TES4Polyfill.GlideAxis` per axis, the carrier's glides kept in one array pair
+until the last one's time is up, so a move and a turn started together, even by its two threads (ISLAND's
+`BOATSTAR` sails 1,200 units while turning), are one `TranslateTo`; two separate ones cancelled each other. A
+pair made afresh each run of a thread let the turn and the sail override each other: the ship stopped at 153.25
+degrees instead of 180 and spun at its berth; sharing the pair, it docks at 180 and stays (2026-12-16). `RotateToAxis` sets one angle and `RotateByAxis` adds to it
+(engine/SOUP.html), Redguard's x, y, z on Skyrim's X, Z, Y (2048ths, turned the other way;
+`TES4Polyfill.GetAngle`). TamrielMerge's version multiplied the start orientation by the turn, so every rock of
+the docked ship (`RotateToAxis(2, Â±2)`) swung its heading back to where it was placed. Exact only while one of an
+object's three angles is non-zero: measured against the placement conversion, a 0.35-degree roll on the ship's
+turned heading is off by 0.006, a 300/300 pitch and roll by 1.59 (rotation matrix entries).
+
+<a id="cyrus-lines"></a>**Lines.** A person's line is their topic, said by them through `TES4Polyfill.SayLine`,
+as a converted Oblivion poll's timed `Say` is; a line a cutscene script says on another object (`On(Obj(k))`,
+START's `SCENEST` for Brennan) is that object's. The export marks each line topic `ScriptSaid=1`, so
+`scan_say_topic_fids` gives its INFOs the `LineBegan`/`LineEnded` fragments SayLine waits on. A bare `Say`
+dropped a line asked for while another was still playing: Brennan's 1005 and 1006 never sounded (2026-12-16);
+through SayLine all six opening lines play. Cyrus's lines are the
+voice NPC `RGCYRUS`'s topics (a Redguard man, never placed), each said through the import's talking activator at
+the carrier whose script says it, in Cyrus's head (`SpeakAs` sites, `TES4Polyfill.SpeakAsLineNoWait`), as
+Oblivion's announcer is.
+
 The engine ships with edits to TamrielMerge's. The first two: camera shots
 (`ShotOfCyrus`, `ShotOf`, `PlaceShot`) do nothing for now (the user's
 decision, 2026-12-15; TamrielMerge placed Skyrim's free camera through its own
@@ -320,6 +346,13 @@ measured 2026-12-15 on the kept game, a conversation opened from 450 units
 away stayed open with his script at block 52, one opened beside him never
 held as the script went 52 to 54 (the `0200_nidal` case failed "no
 conversation is open" until the hold).
+
+<a id="shared-steps"></a>**Shared steps.** Redguard ran its scripts one after another each frame, so
+`flag = flag + 1` in two scripts always counted twice. Here each script runs on its own Papyrus thread, and a read
+then a write loses the other script's step: on 2026-12-15 START's two pirates died together, each set
+`DEADPIRATES` from 0 to 1, and `SCENEST` (waiting for 2) never played Brennan's scene or brought Cyrus to the
+docks (`0000_opening` failed). A flag or shared variable stepping itself (`x = x + d`, `x = x - d`, `x++`,
+`x--`) becomes one `GlobalVariable.Mod`, which the engine locks (`ModFlag`, `G<i>.Mod`).
 
 <a id="line-up-release"></a>A fourth edit releases the player after a line-up
 (`TMRgSoup.Slide`, used by `S_PlayerLineUp`, `LineUpAt` and a stuck walk's
@@ -686,6 +719,14 @@ own script on its reference. A creature that talks (Barbas, Clavicus Vile)
 has its template's voice type, which no recording is filed under (the
 recordings go by race folder), so its lines show as subtitles only.
 
+<a id="doubles"></a>**Doubles.** A person often appears in a cutscene under a script of its own: START's
+`SBRENNAN` and `SVANDAR`, the palace's `DRAM11A` and `RICHTONP`, BRENNANS's `BRENNANF`. Each such script contains
+the person's own and its actor wears the person's body (RAAN): `SBRENNAN` and ISLAND's `BRENNAN` are both
+`THUGA001`, `SVANDAR` and HIDEINT's `VANDAR` both `VANDA001` (`person_doubles`; the bottle `ROLLOTB` is not
+Rollo's body and stays a prop). A double is another reference of the person's NPC, carrying the double's script.
+Until 2026-12-15 they were props of their body model, so the opening's Brennan stood as an untextured
+`thuga001` activator and his lines went to notifications.
+
 An actor the people table does not place (no person entry, no kind or
 creature prefix) is a prop of its own RAAN body model (its first frame), so its
 script moves, shows and hides it and the player can activate it. There are 346
@@ -774,7 +815,8 @@ topics as choices, or a goodbye. Conditions: `GetIsID` the speaker, then one
 GLOB per Redguard flag (`RGFlag<name>`, SOUP386.DEF's starting value) and actor
 variable (`RGVar<actor><index>`, RAVA's starting value). The result script
 sets them, gives or takes items, starts combat and sets the log quest
-`RGCyrusLog`'s stage ([numbered](#log-stages) by the entry's place in
+`RGCyrusLog`'s stage (`TMRgState.AddLog` only sets it: the stage's own converted fragment shows the objective
+and completes the one before, so showing it again put every entry on screen twice; [numbered](#log-stages) by the entry's place in
 ENGLISH.RTX). An opening the speaker starts is their GREETING; one Cyrus starts
 is a main-menu topic. Everything lives in the start-game-enabled quest
 `RGDialogue`.

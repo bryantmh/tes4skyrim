@@ -46,6 +46,39 @@ def test_a_wait_ends_its_block_and_names_the_next():
     assert 'SetFlag(2, 1)' in b1 and 'Go(0)' in b1
 
 
+def test_a_flag_stepping_itself_is_one_locked_step():
+    """`f = f + d`, `f = f - d` and `f++` become ModFlag; any other formula stays a plain SetFlag."""
+    source = _translate([AssignStmt(0, Flag(362), [(Flag(362), 1), (Num(1), 0)]),
+                         AssignStmt(4, Flag(5), [(Flag(5), 2), (Num(3), 0)]),
+                         AssignStmt(8, Flag(6), [(Flag(6), 10)]),
+                         AssignStmt(12, Flag(7), [(Flag(8), 1), (Num(1), 0)])])
+    assert 'ModFlag(362, 1)' in source and 'ModFlag(5, -(3))' in source and 'ModFlag(6, 1)' in source
+    assert 'SetFlag(7, (Flag(8) + 1))' in source
+
+
+class _Speakers(_Context):
+    """A context recording who each line is asked for."""
+
+    def __init__(self):
+        """No lines asked yet."""
+        self.asked = []
+
+    def line(self, tag: int, cyrus: bool, other: str = '') -> tuple:
+        """Records the request; every line is index 0."""
+        self.asked.append((tag, cyrus, other))
+        return 0, 'Cyrus!', 1.0
+
+
+def test_a_line_said_on_another_object_names_it():
+    """`sbrennan.RTX(...)` from SCENEST asks for the line of SBRENNAN, not of SCENEST itself."""
+    names = ['NullFunction', 'RTX']
+    ctx = _Speakers()
+    tr = Translator(names, set(), [], load_library(LIBRARY))
+    body = [CallStmt(0, 1, (Num(1680947042),), target='string:0')]
+    tr.translate('TMRgTest_B', 'test', Program('B', body, ['sbrennan'], [], 0), ctx, False, ())
+    assert ctx.asked == [(1680947042, False, 'sbrennan')]
+
+
 def test_an_if_goes_to_its_body_or_past_it():
     """A condition's true side is the next instruction, its false side the one after its body."""
     source = _translate([IfStmt(0, [(Flag(1), 0, Num(1), 0)], [CallStmt(4, LIGHT, (Num(2), Num(3)))]),

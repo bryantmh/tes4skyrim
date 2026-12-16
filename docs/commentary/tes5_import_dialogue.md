@@ -1405,7 +1405,14 @@ not degraded -- get the traceback before theorising.
 - **The REFR is a CLONE of the emitter's own**, with `NAME` repointed at the new
   TACT. That carries cell, position and rotation across without re-deriving any
   of it; `_CLONE_DROP_PREFIXES` strips what must not be inherited (teleports,
-  ownership, locks, enable-parents, scale, counts). Flag 1024 is Persistent.
+  ownership, locks, enable-parents, scale, counts, and a carrier's own `Papyrus.*`
+  script keys and `ScriptMoved`: a clone of Redguard's START scene carrier ran the
+  scene's script a second time). Flag 1024 is Persistent.
+- **An export may declare its call sites on the topic** (`SpeakAs[k]=emitter|voice|in_head`
+  on the DIAL, `_declared_sites`) when no TES4 script text holds them: Redguard's
+  translated Papyrus says Cyrus's lines that way, its emitter being the carrier
+  whose script says the line. The script's property names the scene as
+  `SpeakAs:<emitter>|<voice>|<topic>` (`object_scripts._authored_form`).
 - **An actor with no voice type is skipped.** There is no folder to read voice
   files from, so the speaker would be as silent as the marker it replaces.
 - **Order matters:** it appends REFRs to `by_type`, so it must run BEFORE the

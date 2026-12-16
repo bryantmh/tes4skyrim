@@ -2,13 +2,22 @@
 
 import struct
 
-from tes4_export.redguard_actors import attribute_names, scene_actors, skill_rank
+from tes4_export.redguard_actors import Actor, attribute_names, person_doubles, scene_actors, skill_rank
 from tes4_export.redguard_model import Model
 from tes4_export.redguard_scene import to_skyrim_dir
 from tes4_export.redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
 from tes4_export.redguard_weapons import (item_ini_list, load_item_ini, load_table, model_stem, weapon_frame,
                                           weapon_lines)
 from tes5_import.actors import npc_face_morrowind as faces
+
+
+def test_a_double_shares_the_persons_name_and_body():
+    """SBRENNAN in Brennan's body is Brennan; ROLLOTB, a bottle, is not Rollo; a listed person is never a double."""
+    table = {'people': {'BRENNAN': {}, 'ROLLO': {}, 'VANDAR': {}}}
+    start = {'SBRENNAN': Actor('THUGA001', b''), 'SVANDAR': Actor('VANDA001', b''), 'ROLLOTB': Actor('TV_BOTTL', b'')}
+    island = {'BRENNAN': Actor('THUGA001', b''), 'ROLLO': Actor('THUGA001', b'')}
+    hideint = {'VANDAR': Actor('VANDA001', b'')}
+    assert person_doubles(table, [start, island, hideint]) == {'SBRENNAN': 'BRENNAN', 'SVANDAR': 'VANDAR'}
 
 
 def test_attribute_names_skip_aliases():

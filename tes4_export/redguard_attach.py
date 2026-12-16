@@ -14,6 +14,7 @@ from collections import Counter
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
+from .redguard_actors import CYRUS
 from .redguard_dialogue import GET_IS_ID, place_name, sanitize
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
@@ -55,6 +56,10 @@ SOUND_2D = 0x40
 #: Redguard's angles: 2048 to a turn.
 TURN = 2048
 MARKER_FUNCTIONS = ('MoveMarker', 'MoveNodeMarker', 'AtNodeMarker')
+#: SOUP functions that move or turn the object they run on.
+MOVERS = ('MoveByAxis', 'MoveAlongAxis', 'MoveObjectAxis', 'MoveForward', 'MoveBackward', 'MoveLeft', 'MoveRight',
+          'MoveToLocation', 'WanderToLocation', 'MoveMarker', 'MoveNodeMarker', 'MoveNodeLocation', 'RotateByAxis',
+          'RotateToAxis', 'ResetPosition', 'ResetRotation', 'ReloadRotation', 'SetObjectLocation')
 LABEL_VERBS = ('Talk to', 'Look at', 'Pick up', 'Put in', 'Put on', 'Climb up', 'Climb down', 'Go to', 'Look in',
                'Look through')
 
@@ -80,6 +85,7 @@ class Attach:
         self.carriers, self.activators, self.places, self.marker_lists = {}, {}, {}, {}
         self.shell_list = self.line_list = ''
         self.counts = Counter()
+        self.moved, self.line_topics = {}, {}
         self.menu_shows = [self.glob(f'RGMenuShow{i}') for i in range(MENU_SHOWS)]
         self.menus = Menus(self.run, scripts.dialogue, scripts.items, self.menu_shows)
 
@@ -175,7 +181,10 @@ def _carrier(att: Attach, scene: str, index: int, obj) -> tuple:
     if prop in att.refs:
         lines = att.refs[prop]
         base = lines[0][5:]
-        if base in att.stats:
+        if base in att.stats and obj.script.upper() in moved_objects(att, scene) and not label_of(
+                att.s, scene, obj.script.upper()):
+            lines.append('ScriptMoved=1')
+        elif base in att.stats:
             lines[0] = f'NAME={_activator(att, scene, obj, base)}'
         att.counts['prop' if base in att.stats else 'door'] += 1
         return prop, 'prop'
@@ -198,6 +207,36 @@ def _activator(att: Attach, scene: str, obj, stat: str) -> str:
         att.run.out['ACTI'].append((fid, lines))
         att.activators[key] = fid
     return att.activators[key]
+
+
+def moved_objects(att: Attach, scene: str) -> set:
+    """Script names (upper case) of the scene's objects a script moves or turns, its own or by name.
+
+    Such a prop keeps its STAT, marked `ScriptMoved` for the import's MSTT: Skyrim moves a TranslateTo's collision,
+    and what stands on it, only on a Moveable Static.
+    See: docs/commentary/asset_convert_collision.md#script-moved-stat-mstt
+    """
+    if scene not in att.moved:
+        library = att.run.library
+        movers = {library.function_id(name) for name in MOVERS}
+        found = set()
+        for actor, program in library.scripts(scene)[0].items():
+            work = list(program.body)
+            while work:
+                st = work.pop()
+                work += getattr(st, 'body', [])
+                if isinstance(st, CallStmt) and st.function in movers:
+                    found.add(_target_name(st.target, actor, program.strings))
+        att.moved[scene] = found
+    return att.moved[scene]
+
+
+def _target_name(target, actor: str, strings: list) -> str:
+    """The script name a call acts on: its own object's, or the one its string names."""
+    if isinstance(target, str) and target.startswith('string:'):
+        k = int(target[7:])
+        return strings[k].upper() if k < len(strings) else ''
+    return actor.upper() if target in (None, 'Me') else ''
 
 
 def label_of(scripts, scene: str, actor: str):
@@ -239,7 +278,7 @@ def _attach(att: Attach, scene: str, placed: tuple, groups: dict) -> None:
     fid, kind = att.carriers[(scene, index)]
     output = att.s.outputs[(scene, actor)]
     program = att.run.library.scripts(scene)[0][actor]
-    props = entry_props(att, scene, actor, output, program)
+    props = entry_props(att, scene, actor, output, program) + speak_as_props(att, fid, output.cyrus_lines)
     if kind == 'actor' and output.global_locals:
         props.append(('Talks', 'bool', '1'))
     light = att.run.derived.get(f'{scene}:mpob-light:{index}:0'.lower())
@@ -412,20 +451,51 @@ def write_use_items(att: Attach) -> None:
         att.counts['use items'] += 1
 
 
+def line_topic(att: Attach, index: int) -> dict:
+    """The topic its speaker says RGLines entry `index` as (made once)."""
+    if index not in att.line_topics:
+        tag, speaker, _text = att.s.line_list[index]
+        who = next(script for script, fid in att.s.people.made.items() if fid == speaker)
+        topic = att.s.dialogue.topic(f'RGLine{sanitize(tag_string(tag))}{tag & 0xFFFF:04X}{sanitize(who)}', None, 'line')
+        topic['infos'].append({'conditions': [(ctda(GET_IS_ID, int(speaker, 16)), '')], 'prompt': None,
+                               'lines': [tag], 'script': '', 'choices': [], 'goodbye': False})
+        topic['sites'] = set()
+        att.line_topics[index] = topic
+    return att.line_topics[index]
+
+
+def speak_as_props(att: Attach, fid: str, lines) -> list:
+    """SceneLines and Scenes: Cyrus's lines this carrier's script says, each through the talking activator the
+    import makes at the carrier (in Cyrus's head, as Oblivion's announcer is), and the scene that speaks it.
+
+    See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
+    """
+    if not lines:
+        return []
+    ref = att.refs[fid]
+    edid = next((ln[9:] for ln in ref if ln.startswith('EditorID=')), None)
+    if edid is None:
+        edid = f'RGSpeaker{fid}'
+        ref.append(f'EditorID={edid}')
+    voice = f'RG{CYRUS}'
+    scenes = []
+    for index in sorted(lines):
+        topic = line_topic(att, index)
+        topic['sites'].add(f'{edid}|{voice}|1')
+        scenes.append(f'SpeakAs:{edid}|{voice}|{topic["edid"]}')
+    return [('SceneLines', 'ints', ','.join(map(str, sorted(lines)))), ('Scenes', 'objects', ','.join(scenes))]
+
+
 def write_lines(att: Attach) -> None:
     """RGLines: a person's line as a topic they say (voiced by the dialogue), else its recording as a sound."""
     members = []
     sounds = att.run.meshes.parent.joinpath('sound', *SOUND_FOLDER.split('\\')[:-1])
     sounds.mkdir(parents=True, exist_ok=True)
     rtx_bytes = att.run.library.rtx_bytes()
-    speakers = {fid: script for script, fid in att.s.people.made.items()}
-    for tag, speaker, _text in att.s.line_list:
+    for index, (tag, speaker, _text) in enumerate(att.s.line_list):
         name = f'{sanitize(tag_string(tag))}{tag & 0xFFFF:04X}'
         if speaker:
-            topic = att.s.dialogue.topic(f'RGLine{name}{sanitize(speakers[speaker])}', None, 'line')
-            topic['infos'].append({'conditions': [(ctda(GET_IS_ID, int(speaker, 16)), '')], 'prompt': None,
-                                   'lines': [tag], 'script': '', 'choices': [], 'goodbye': False})
-            members.append(att.run.form_id(f'dial:{topic["edid"]}'))
+            members.append(att.run.form_id(f'dial:{line_topic(att, index)["edid"]}'))
             continue
         (sounds / f'{name.lower()}.wav').write_bytes(wav_bytes(rtx_bytes, att.s.rtx[tag_string(tag)]))
         fid = att.run.form_id(f'soun:line:{tag}')

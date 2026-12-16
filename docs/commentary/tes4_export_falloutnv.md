@@ -85,12 +85,20 @@ masters' records too, so a DLC list naming a FalloutNV.esm record keeps it.
 
 Writing those 203 verbatim produces a dangling FormID, which the engine treats
 as a broken reference rather than a bad value. `index_convertible_records`
-indexes every source FormID whose own type is in `IMPORT_DISPATCH` and not
-skipped, and `convert_FLST` drops any member missing from it.
+indexes every source FormID whose own type is in `IMPORT_DISPATCH` or is
+written outside it (`registry.SPECIAL_TYPES`: SOUN, DIAL, REFR, ACHR, CELL and
+the rest) and not skipped, and `convert_FLST` drops any member missing from it.
+Indexing dispatch types alone dropped every SOUN member: Redguard's `RGLines`
+(1098 members, 302 of them SOUN) came out with 1001, so every line after the
+first sound shifted onto the wrong entry and Brennan's lines fell through to
+notifications (2026-12-16). FalloutNV.esm and Fallout3.esm lists name none of
+these types, so their output is unchanged.
 
-Dropping rather than NULL-ing is safe here because nothing reads these lists
-positionally: TES5 indexes a FLST only where a script does, and every list a
-converted script touches is homogeneous.
+Dropping rather than NULL-ing is safe for FO3/FNV because nothing reads their
+lists positionally: TES5 indexes a FLST only where a script does, and every list
+a converted script touches is homogeneous. Redguard's `RGLines` IS read by
+position (`RG.Lines.GetAt(line)`), which is why a member that converts must
+never be dropped.
 
 ### <a id="texture-sets"></a>Texture sets
 

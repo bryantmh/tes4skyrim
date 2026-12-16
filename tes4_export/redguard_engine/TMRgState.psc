@@ -331,11 +331,8 @@ Function MapChanged()
   EndIf
 EndFunction
 
-; Cyrus's log (Redguard's AddLog): the entry's stage set on the log quest, started if it isn't running, and the entry's
-; objective shown in place of the one before it (the log is a diary: its entries stay in the journal, the newest is
-; what the quest shows).
-Int lastLog = 0
-
+; Cyrus's log (Redguard's AddLog): the entry's stage set on the log quest, started if it isn't running; the stage's
+; own fragment shows its objective and completes the one before, as for every converted journal stage.
 Function AddLog(Int stage)
   If !LogQuest || stage <= 0
     Return
@@ -343,16 +340,9 @@ Function AddLog(Int stage)
   If !LogQuest.IsRunning()
     LogQuest.Start()
   EndIf
-  If LogQuest.IsStageDone(stage)
-    Return
+  If !LogQuest.IsStageDone(stage)
+    LogQuest.SetStage(stage)
   EndIf
-  LogQuest.SetStage(stage)
-  If lastLog > 0 && lastLog != stage
-    LogQuest.SetObjectiveDisplayed(lastLog, False)
-  EndIf
-  LogQuest.SetObjectiveDisplayed(stage, True, True)
-  lastLog = stage
-  Debug.Trace("[TamrielMerge] Redguard log entry " + stage + " (quest running " + LogQuest.IsRunning() + ", stage done " + LogQuest.IsStageDone(stage) + ")")
 EndFunction
 
 Bool Function LockedOut()

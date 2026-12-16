@@ -42,7 +42,7 @@ from asset_convert.nif.geometry_sanitize import sanitize_geometry_data
 from asset_convert.nif.nif_materials_morrowind import carry_havok_material
 from asset_convert.nif.nif_converter_morrowind import (
     animate_doors, attach_morrowind_collision, build_skin_partitions,
-    disable_specular, is_marker_shape, is_morrowind, latch_root_flags,
+    disable_specular, is_marker_shape, is_morrowind, keyframe_moved, latch_root_flags,
     opaque_unblended_shapes,
     run_morrowind_fixups, source_root_flags, strip_collision_nodes,
     strip_spinning_doors)
@@ -1020,6 +1020,7 @@ def _convert_roots(data, stats, fix_textures, src_path, creature,
         animate_doors(data, stats)
     else:
         strip_spinning_doors(data, stats)
+    keyframe_moved(data, stats)
 
 
 def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset, race=None) -> None:

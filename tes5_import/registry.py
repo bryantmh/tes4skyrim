@@ -17,6 +17,10 @@ TYPE_MAP = {}
 #: TES4 signatures deliberately not converted.
 SKIP_TYPES = set()
 
+#: Types converted outside IMPORT_DISPATCH, by their own phases.
+SPECIAL_TYPES = frozenset({'LTEX', 'SOUN', 'WTHR', 'CELL', 'WRLD', 'REFR',
+                           'ACHR', 'ACRE', 'LAND', 'DIAL', 'INFO', 'RCPE', 'RCCT'})
+
 #: NOT records: runtime data keyed by TES3 string id, never read by the importer.
 RUNTIME_ONLY_TYPES = frozenset({'MWDI', 'MWIN', 'MWSS', 'MWQZ'})
 
