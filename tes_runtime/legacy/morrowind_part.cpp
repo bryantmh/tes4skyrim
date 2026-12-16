@@ -23,6 +23,7 @@
 #include "part.h"
 #include "paths.h"
 #include "peers.h"
+#include "redguard_rope.h"
 #include "script_tables.h"
 #include "skyrim_persuasion.h"
 #include "stats_sheet.h"
@@ -61,6 +62,7 @@ void OnDataLoaded() {
     Log("persuasion: Skyrim-dialogue listener %s",
         InstallSkyrimPersuasion(g_messaging) ? "ok" : "FAILED");
     InstallGameCalls();
+    Log("rope: Redguard ropes %s", redguard::InstallRopes(g_messaging) ? "listening" : "NOT listening");
     InstallActivation();
     // Only a converted game with attributes -- one whose sidecar staged its
     // skills, Morrowind or TES4 -- has attributes to show or raise; a Fallout
@@ -166,7 +168,10 @@ const Part& MorrowindPart() {
         p.save = mw::SaveState;
         p.loadRecord = mw::LoadStateRecord;
         p.loaded = mw::FinishStateLoad;
-        p.revert = mw::RevertState;
+        p.revert = [] {
+            mw::RevertState();
+            redguard::RevertRopes();
+        };
         return p;
     }();
     return part;

@@ -208,6 +208,11 @@ def face_lines(people: People, script: str, scene: str, data: dict, actor: Actor
     return lines + [f'FaceMorph.{k}={v}' for k, v in data.get('morph', {}).items()]
 
 
+def listed(table: dict, script: str) -> bool:
+    """Whether the people table places `script` as an actor: a person, or a kind or creature by prefix."""
+    return script in table['people'] or any(script.startswith(k['prefix']) for k in table['kinds'] + table['creatures'])
+
+
 def place_people(run, scene: str, site, people: People) -> None:
     """Every person and generic actor `scene` stands, as NPC_ records (made once) and ACHR references."""
     library = run.library

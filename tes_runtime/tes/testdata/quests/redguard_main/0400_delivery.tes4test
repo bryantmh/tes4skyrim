@@ -1,0 +1,15 @@
+# Cyrus brings N'Gasta's amulet to the palace gate guard (RGGUARDTN1) and talks his way in: the guard wants the
+# amulet handed over, Cyrus insists on Richton's ears only, and the guard signals him in.
+# His LoadWorld (map 3, the palace interior), on the route that line ends, takes Cyrus inside (RGPALACE).
+
+case delivery_gate
+approach 0057988C
+talk RGGUARDTN1
+ask "I need to speak with governor Richton."
+ask "I have an item he is expecting from the necromancer."
+hear 900 RGGUARDTN1 Hand it over
+ask "Sorry, but it comes with a message for Richton's ears only. I'm going to have to see him."
+ask "Then he's never going to see this amulet again."
+hear 900 RGGUARDTN1 signal you in
+until 1800 player.GetInCell RGPALACE == 1
+end

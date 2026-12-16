@@ -3080,6 +3080,8 @@ EndFunction
 Int Function S_LoadWorld(Int slot)
   If Places && slot >= 0 && slot < Places.Length && Places[slot]
     RG.MapChanged()   ; the map left behind holds the player no more
+    Release(True)
+    Game.GetPlayer().StopTranslation()   ; a translation holds him where it took him: MoveTo did nothing
     Game.GetPlayer().MoveTo(Places[slot])
   EndIf
   Return 0

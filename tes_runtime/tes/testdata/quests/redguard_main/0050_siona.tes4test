@@ -1,0 +1,17 @@
+# Siona on the docks (UESP, Redguard:Starting Out: "She will give you directions to the Draggin Tale. If you mention
+# Tobias, more dialogue options are unlocked"). Cyrus opens with "May I trouble you for a moment, my lady?"
+# (RGSIONAOpensh1c), introduces himself (its one choice, RGSIONALinesh2c), asks after the Draggin Tale (its two
+# choices: Yes names Tobias, No keeps it to himself) and names Tobias.
+
+case siona_draggin_tale
+approach 0083F520
+talk RGSIONA
+ask "May I trouble you for a moment, my lady?"
+hear 600 RGSIONA must be new in town
+ask "Cyrus, at your service."
+ask "A friend is meeting me at the Draggin Tale. Do you know it?"
+hear 900 RGSIONA Siona knows it all right
+ask "Tobias. Do you know him?"
+hear 900 RGSIONA Did Hunding hate goblins
+bye
+end

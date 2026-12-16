@@ -112,7 +112,7 @@ REM Named rather than *.cpp: the *_test.cpp files carry a main() and are built
 REM only by `build.bat test`.
 echo [build] compiling the Morrowind part...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   "%MWP%\morrowind_part.cpp" "%MWP%\store.cpp" "%MWP%\scope.cpp" ^
+   "%RT%\legacy\morrowind_part.cpp" "%MWP%\store.cpp" "%MWP%\scope.cpp" ^
    "%MWP%\menu.cpp" "%RT%\legacy\menu_widgets.cpp" "%MWP%\attribute_buffs.cpp" ^
    "%RT%\legacy\karma.cpp" "%RT%\legacy\stat_tip.cpp" "%RT%\legacy\stats_sheet.cpp" ^
    "%MWP%\stat_rows.cpp" "%RT%\legacy\perks_button.cpp" "%MWP%\perks_skills.cpp" "%RT%\legacy\levelup_menu.cpp" ^
@@ -128,7 +128,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\travel.cpp" "%RT%\legacy\game_calls.cpp" "%MWP%\game_calls_move.cpp" "%MWP%\game_calls_ai.cpp" ^
    "%RT%\legacy\game_calls_query.cpp" "%MWP%\game_calls_spell.cpp" "%RT%\legacy\game_calls_message.cpp" ^
    "%MWP%\game_calls_control.cpp" "%MWP%\game_calls_state.cpp" "%RT%\legacy\game_calls_crime.cpp" ^
-   "%MWP%\game_calls_combat.cpp" "%MWP%\game_calls_teleport.cpp" "%MWP%\game_calls_flight.cpp" ^
+   "%MWP%\game_calls_combat.cpp" "%MWP%\game_calls_teleport.cpp" "%RT%\legacy\game_calls_flight.cpp" ^
    "%MWP%\game_calls_jump.cpp" "%MWP%\game_calls_still.cpp" ^
    "%MWP%\game_calls_preload.cpp" "%MWP%\game_calls_sanctuary.cpp" "%MWP%\game_calls_anim.cpp" ^
    "%MWP%\game_calls_owner.cpp" "%RT%\legacy\game_calls_skills.cpp" ^
@@ -145,7 +145,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
    "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" ^
    "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
-   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" ^
+   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: radiation or the character sheet's legacy files failed to compile

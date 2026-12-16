@@ -23,7 +23,7 @@ from .record_types.common import escape_value
 from .redguard_library import RedguardLibrary
 from .redguard_media import open_redguard
 from .redguard_nif import TextureWriter, model_nif
-from .redguard_actors import ACTOR_KIND, export_people
+from .redguard_actors import ACTOR_KIND, export_people, listed, load_table, scene_actors
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
@@ -40,8 +40,6 @@ CONFIG_KEY = 'redguardSource'
 SOURCE = 'Redguard'
 #: MPOB kind of a local light, which carries its own radius and signed color.
 LOCAL_LIGHT = 6
-#: Animals drawn by their own model, by script name prefix (TamrielMerge's AnimalModels).
-ANIMAL_MODELS = {'SEAGULL': 'SEAGA001'}
 #: Light colors round to this step, so lights share LIGH records.
 COLOR_STEP = 32
 #: A placed light's radius: this share of Redguard's range, clamped and rounded (Skyrim's are bright to the edge).
@@ -82,12 +80,12 @@ class RedguardExport:
                 self.missing.add(name.upper())
         return self.statics[key]
 
-    def add_static(self, model, palette: str, name: str) -> str:
-        """Write the model's NIF and its STAT record."""
+    def add_static(self, model, palette: str, name: str, collide: bool = True) -> str:
+        """Write the model's NIF (with no collision unless `collide`) and its STAT record."""
         rel = f'{palette.lower()}\\{name.lower()}.nif'
         path = self.meshes / palette.lower() / f'{name.lower()}.nif'
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(model_nif(model, name, palette, self.textures))
+        path.write_bytes(model_nif(model, name, palette, self.textures, collide))
         form_id = self.form_id(f'stat:{palette}:{name}')
         self.out['STAT'].append((form_id, [f'EditorID={editor_id("RG", palette, name)}',
                                            f'Model.MODL={escape_value(rel)}']))
@@ -172,9 +170,10 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
     """Every placed model and light of a scene, as references in `site`."""
     data = run.library.scene(scene)
     palette = run.library.scene_palette(scene)
+    bodies = body_models(run, scene)
     for kind, placed in (('mpso', data.statics), ('mpob', data.objects)):
         for index, item in enumerate(placed):
-            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', animal_model(item))
+            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', body_model(item, bodies))
             if kind == 'mpob' and item.kind == LOCAL_LIGHT:
                 _, radius, *color = item.light
                 _place_light(run, site, f'{scene}:mpob-light:{index}', color, radius, item.position)
@@ -182,16 +181,18 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
         _place_light(run, site, f'{scene}:mpsl:{index}', color, radius, position)
 
 
-def animal_model(item):
-    """An animal Skyrim has no actor for (TamrielMerge's AnimalModels: the seagulls) as a prop of its own model; any
-    other object as it is.
+def body_models(run: RedguardExport, scene: str) -> dict:
+    """{script (upper): RAAN body} of the scene's actors the people table does not place.
+    See: docs/commentary/tes4_export_redguard.md#creatures"""
+    table = load_table()
+    actors = scene_actors(run.library.files.read(f'maps/{scene}.RGM'), run.library.scene(scene).sections)
+    return {script: actor.body for script, actor in actors.items() if actor.body and not listed(table, script)}
 
-    See: docs/commentary/tes4_export_redguard.md#creatures
-    """
-    if item.model or item.kind != ACTOR_KIND:
-        return item
-    model = next((m for prefix, m in ANIMAL_MODELS.items() if item.script.upper().startswith(prefix)), None)
-    return replace(item, model=f'{model}.3DC') if model else item
+
+def body_model(item, bodies: dict):
+    """An actor the people table does not place as a prop of its body; any other object as it is."""
+    body = bodies.get(item.script.upper()) if item.kind == ACTOR_KIND and not item.model else None
+    return replace(item, model=f'{body}.3DC') if body else item
 
 
 def _place_model(run: RedguardExport, scene: str, palette: str, site: Site, key: str, item) -> None:

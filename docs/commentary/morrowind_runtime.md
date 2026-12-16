@@ -4126,7 +4126,7 @@ runtime's apply sink. Adding one takes these steps, in this order:
 
 ### <a id="levitate-and-slowfall"></a>Levitate and SlowFall
 
-**Code:** `plugin/game_calls_flight.cpp`, `plugin/ids.h`, `OpSetLevitation` in `plugin/script_ops_control.cpp`
+**Code:** `legacy/game_calls_flight.cpp`, `plugin/ids.h`, `OpSetLevitation` in `plugin/script_ops_control.cpp`
 
 Levitate and SlowFall are confirmed in game. 🛑 **SwiftSwim is NOT: re-check
 it** (the open lead is at the end of this section).

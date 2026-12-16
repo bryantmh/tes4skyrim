@@ -1233,7 +1233,7 @@ as it does for the teleports.
 <a id="runtime-effects-read-the-active-effect-list"></a>
 ### SwiftSwim, Levitate, SlowFall and Sanctuary
 
-**Code:** `magic_morrowind.py` (`MW_RUNTIME_EFFECTS`, `MW_EFFECT_PERKS`, `register_effect_perks`), `magic.py` (`_morrowind_perk`), `tes_runtime/morrowind/plugin/game_calls_flight.cpp`, `game_calls_sanctuary.cpp`
+**Code:** `magic_morrowind.py` (`MW_RUNTIME_EFFECTS`, `MW_EFFECT_PERKS`, `register_effect_perks`), `magic.py` (`_morrowind_perk`), `tes_runtime/legacy/game_calls_flight.cpp`, `game_calls_sanctuary.cpp`
 
 Levitate and SlowFall are confirmed in game. Sanctuary is untested.
 🛑 **SwiftSwim is NOT confirmed: re-check it.** With 60 points the runtime

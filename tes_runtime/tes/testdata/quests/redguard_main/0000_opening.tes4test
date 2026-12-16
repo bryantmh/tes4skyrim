@@ -1,0 +1,21 @@
+# Redguard (Redguard.esm), new game: run with --new-game 7 (TESGameSelect's Redguard). BeginRedguard puts Cyrus on
+# Brennan's boat (RGStartMarker, START's marker 0) and starts RGStart, which gives ITEM.INI's player_total: 52 gold.
+# UESP (Redguard:Starting Out): two Restless League pirates board, Cyrus kills them, Brennan comes out of his cabin
+# ("Cyrus!" ... "Let us move on, before more show up.", START_SCENEST's lines 1001-1006, shown as notifications: the
+# opening's Brennan is a script carrier, not an actor), and the boat docks at Stros M'Kai: SCENEST's last block
+# was Redguard's LoadWorld(1, 1, 256), the docks of the ISLAND world.
+
+# The start: Cyrus on the boat with his 52 gold.
+case opening_start
+until 600 player.GetItemCount #0000000F >= 52
+end
+
+# The two boarders (START_SPIRATE1, START_SPIRATE2) attack; defend stands in for Cyrus's sword. Brennan's scene then
+# plays out and the boat lands Cyrus on the docks, in the ISLAND world, as Redguard's LoadWorld did. One case: a
+# checkpoint saved between the deaths and the LoadWorld (seconds apart at test speed) lost its MoveTo.
+case opening_pirates
+defend
+until 1800 004CAA78.GetDead == 1
+until 1800 00D6166E.GetDead == 1
+until 3600 player.GetInWorldspace RGISLAND == 1
+end

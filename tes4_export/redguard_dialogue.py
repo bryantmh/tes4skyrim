@@ -36,6 +36,11 @@ DIALOGUE_QUEST, LOG_QUEST = 'RGDialogue', 'RGCyrusLog'
 # The run's dialogue state
 # ----------------------------------------------------------------------------
 
+def place_name(the_map: int, marker: int) -> str:
+    """The EditorID of the marker LoadWorld(map, marker) leads to."""
+    return f'RGPlace{the_map}_{marker}'
+
+
 def sanitize(text: str) -> str:
     """Letters and digits only, for an EditorID."""
     return re.sub(r'[^A-Za-z0-9]', '', text)
@@ -56,6 +61,8 @@ class Dialogue:
         self.globals, self.stages, self.edids = {}, {}, set()
         self.topics, self.voices, self.unhandled = [], [], Counter()
         self.items = people.items
+        #: (map, marker, facing) every route's LoadWorld leads to; attach places their markers.
+        self.places = set()
 
     def text(self, tag: int):
         """An RTX line in sentence case, None when the RTX has none."""
@@ -262,6 +269,10 @@ class Conversation:
                 lines.append(f'player.{verb} {self.d.items[e[1]][1]} {abs(e[2])}')
             elif e[0] == 'log' and self.d.log_stage(e[1]):
                 lines.append(f'SetStage {LOG_QUEST} {self.d.log_stage(e[1])}')
+        for e in effects:
+            if e[0] == 'load':
+                self.d.places.add(e[1:])
+                lines.append(f'player.MoveTo {place_name(e[1], e[2])}')
         if any(e[0] == 'attack' for e in effects):
             lines.append('StartCombat player')
         return '\r\n'.join(lines)
@@ -279,7 +290,7 @@ def route_segments(events: list) -> list:
             else:
                 segments.append([event[1], [], []])
             continue
-        if kind not in ('npc', 'log', 'set', 'give', 'attack'):
+        if kind not in ('npc', 'log', 'set', 'give', 'attack', 'load'):
             continue
         if not segments:
             segments.append([None, [], []])

@@ -390,6 +390,12 @@ hands it to PlayerControls' own `AttackBlockHandler::ProcessButton`: one press, 
 Fallout 3's `MQ04Mine` (automatic): a 0.15 s tap and a 3.5 s hold each played exactly what a mouse does
 in the user's log (`ActionRightAttack`, then `ActionRightRelease`).
 
+`--dispatch` hands the event to every sink of the engine's input event source (id 402776: console
+hotkeys, MenuControls, PlayerControls, SKSE's, the movie player) instead of one handler, as a real key
+press reaches them, so Papyrus `OnKeyDown` fires too. `--event Jump --dispatch` makes the player jump
+(JumpHandler) and Redguard's rope leap (`TMRgMove`'s `OnKeyDown`). Measured on RGCATACOMB's walkway: a
+76-unit rise.
+
 ### <a id="runtime-input"></a>Menus and the runtime's hotkeys: `open`, `close`, `press`
 
 **Code:** `tools/live/runtime_input.py`; subcommands of `test_instance`.

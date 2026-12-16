@@ -23,6 +23,7 @@
 #include "hook.h"
 #include "ids.h"
 #include "log.h"
+#include "redguard_rope.h"
 
 namespace tesruntime::mw {
 namespace gamecalls {
@@ -167,10 +168,12 @@ void DampFall(void* controller, float magnitude) {
     ResetFallStart(controller);
 }
 
-// A levitating player on the ground only leaves it by flying upward; level
-// flight there is left to the ground state's own walk.
+// A player on a Redguard rope is steered by the rope. A levitating player on
+// the ground only leaves it by flying upward; level flight there is left to
+// the ground state's own walk.
 void Steer(void* controller, bool grounded) {
     if (!controller || controller != g_playerController.load()) return;
+    if (redguard::RopeSteer(controller)) return;
     if (g_levitating.load()) {
         float velocity[4];
         if (!FlyVelocity(velocity) || (grounded && velocity[2] <= 0.0f)) return;

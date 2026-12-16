@@ -266,6 +266,13 @@ calls (task, multitask, function; on itself or another object), ifs with their
 conditions and blocks, assignments with their formulas, and jumps (goto, end,
 gosub, pause) to addresses relative to the actor's script. Every call is also
 listed with its constant arguments (`Call`), which doors and people read.
+<a id="script-units"></a>Script coordinates are 256ths of a world unit: moves
+(`MoveByAxis`), distances (`PlayerDistance`), `SetObjectLocation` and RALC's
+location offsets alike. RALC was read as whole units until 2026-12-15, which
+sent every `MoveToLocation` 256 times too far: the ISLAND boatman sailed
+600,000 units off the map at the start (his `RGFlagatshoals` starts at 1) and
+could never be paid. Divided, all 58 placed locations lie within 3,500 units
+of their objects.
 HIDEOUT.RGM was compiled against an older function table; a DEBUG call of id
 239 with one argument gives it away, and its ids are shifted (`old_table`).
 
@@ -442,9 +449,11 @@ disables it. A negative intensity only darkens and gets none.
 
 ### <a id="movement"></a>Movement: ledges and ropes
 
-**Code:** `tes4_export/redguard_movement.py` (TamrielMerge's RgEngine.cs),
-engine `TMRgMove` (quest `RGMovement`, also `RGScripts`' `Mover`) and
-`TMRgRope`.
+**Code:** `tes4_export/redguard_movement.py` (ledges: TamrielMerge's
+RgEngine.cs), engine `TMRgMove` (quest `RGMovement`, also `RGScripts`'
+`Mover`) and `TMRgRope`, LegacyRuntime's Redguard part
+(`tes_runtime/legacy/redguard_rope.cpp`); `tools/live/attack_button.py` presses
+keys for testing.
 
 Redguard's Cyrus caught any ledge he jumped at and swung on ropes; Skyrim's
 player can't, so both are played by script without animation. A place's
@@ -459,12 +468,55 @@ within 3,000 units, so no script polls for jumps. Ledges are looked for along
 the models' edges only: the land's own steps are slopes Skyrim walks or
 jumps.
 
+Measured on the headless instance in RGCATACOMB with real Jump presses
+(`attack_button.py --dispatch`): of 18 ledges with ground 40-240 below their
+approach, 13 put the player on top and 5 over a thin wall onto the floor
+behind it.
+
 Each rope (MPRP) is its link model stacked downwards from its top (at most
-200 links), a static (`<palette>\rope_<link>_<links>.nif`). A rope (link
-named `ROPE*`, nothing hanging from it) with two walkable places within 1.1
-of its length on opposite sides of the drop below it, or one place and the
-floor under it, is an activator (`TMRgRope`, `Landings`, `RopeLength`) that
-swings the player to the other one. The opening scene (START) gets neither.
+200 links), a static without collision (`<palette>
+ope_<link>_<links>.nif`
+with an empty RootCollisionNode): Cyrus passes through a rope and takes hold
+of it. A rope nothing hangs from (27 of 29) is an activator (`TMRgRope`,
+`RopeLength`), listed in the FLST `RGRopes`. Activate within 80 of a rope's
+line, between its top and end, or a jump whose path carries the hands that
+near, takes hold; the jump's path is checked between two 0.1 s polls, so a
+fast fall past a rope is not missed. Activate again lets go; Jump leaps off.
+UESP (Redguard:First Time Players): "To start swinging, alternate pressing the
+left and right arrow keys. The more you swing, the farther you can jump. ...
+The up and down arrow keys move you up and down the rope".
+
+The runtime part (mod events `RGRopeGrab` "x|y|z|length", `RGRopeLetGo` with
+the leap's height) makes the rope a pendulum under Skyrim's gravity. Each
+physics step (the flight hooks on bhkCharacterStateInAir and OnGround) the
+player's controller gets the velocity that brings the hands to the hold point,
+so collision stays Skyrim's. Forward and back climb, alternating strafe
+presses pump, and the swing turns toward the player's facing. A player
+collision holds 16 units short of the point stops the swing where it hit; one
+moved 400 off (a load, a script) is let go, and `TMRgMove`'s 2 s update then
+drops its own hold. Letting go keeps the swing's velocity. A leap adds Skyrim's
+jump take-off, sqrt(2 g h) upward with h = `fJumpHeightMin` times the player's
+scale, as bhkCharacterStateJumping (`0xf022b0`) adds it to the velocity and
+the JumpUp handler sets h. Measured in RGCATACOMB: pumped on rope 6 at 203
+below its top, a leap at 0.62 rad and 345 units/s caught rope 7, 487 below
+its top. Redguard's rope constants are not in its data, so these are ours:
+hands 120 above the feet, climbing 100 units/s, 0.5 rad/s per pump, widest
+swing 1.4 rad, loss 0.1 per second, turning 1.5 rad/s, shortest hold 40.
+
+<a id="rope-let-go"></a>Letting go must send the controller into the air.
+bhkCharacterStateInAir (1.6.1170 `0xf01f40`) lands a body that has been
+airborne a while without falling (fall distance `0xe9eec0` = fall start minus
+z): it wants OnGround and sets `+0x31e`, which makes OnGround skip its no-ground
+ray (`0xf025a0`) until the body moves away. The rope sets the fall start each
+step, so at a swing's slow points the engine landed the player in mid-air, and
+let go there, the player hovered in OnGround, sinking 11 units/s with no
+sideways speed. The let-go clears `+0x31e` and wants InAir (`+0x21c` = 2), as
+OnGround's no-ground ray does (`0xf027e6`). In the air, Skyrim's air step pulls
+the horizontal velocity to the movement input (calculateMovement, `0xf3d670`,
+gain from `+0x230`); Skyrim's own jump momentum comes from the animation. So
+the swing's horizontal velocity is given again each step until the landing.
+These fields are the same on AE 1.6.1170 and 1.7.104, SE 1.5.97 and VR 1.4.15.
+The opening scene (START) gets no ledges or ropes.
 
 ### <a id="new-game"></a>New game
 
@@ -495,7 +547,12 @@ persistent.
 **Code:** `tes4_export/redguard_doors.py` (TamrielMerge's BuildDoors)
 
 Redguard has no door records. A way between maps is a script object, with no
-model, whose script calls `LoadWorld(map, marker, facing)`; the door the player
+model, whose script tests the player's approach (`ACTIVATE` or
+`PlayerDistance`) and then calls `LoadWorld(map, marker, facing)`. The four
+that call it with no such test (START's `SCENEST`, `CATACOMB`'s `SCENE2` and
+`SCENE9`, `MGUILD`'s `SCENE4`) are cutscenes moving Cyrus: their LoadWorld moves
+the player (`S_LoadWorld`). As a door, START's left Cyrus at sea as the boats
+went away, and he drowned; the door the player
 sees is a separate static of the scene. Each such call becomes Skyrim's
 AutoLoadDoorMinUse01 (`000180D8`, loads when walked into, as Redguard's trigger
 did) where the object stands, persistent, with an XTEL to the destination
@@ -535,7 +592,18 @@ HIDEINT's journal lock XJOURNAL) becomes a DOOR on that model instead.
 the BOATMAN send the player on by talk (dialogue), and BRENDOOR, Brennan's ship
 door on the island, exists only while a script docks the ship there. Their calls
 still count when choosing a scripted map's destination, so the ship's exit
-EXTBREN still leads to the island. A trigger without a label (cave mouths, the
+EXTBREN still leads to the island. Their own `LoadWorld` stays in their scripts
+(`door_actors` is the one rule both the door export and the translator use):
+until 2026-12-15 the translator turned it into `S_None` as if a door did it,
+so no conversation or fare ever moved the player (the boatman took no one to
+N'Gasta's isle). A conversation route that reaches a `LoadWorld` ends in
+`player.MoveTo RGPlace<map>_<marker>`, the marker the script's own call uses:
+Brennan's "Lead the way", the palace gate guard's "Then he's never going to
+see this amulet again" (into RGPALACE) and Saban's route (9 INFOs).
+`S_LoadWorld` stops any translation of the player first: a translation holds
+him where it took him, and the opening's last LoadWorld, after its
+`PlayerFaceObj` slide, intermittently left Cyrus on Brennan's boat (2 of 4
+new games). A trigger without a label (cave mouths, the
 Dwarven ruin passages, START) stays an automatic load door, as Redguard walked
 the player through. 2026-12-14 export: 74 doors (60 fitted, 2 own model, 12
 automatic); 69 linked both ways, 5 one-way.
@@ -615,9 +683,15 @@ own script on its reference. A creature that talks (Barbas, Clavicus Vile)
 has its template's voice type, which no recording is filed under (the
 recordings go by race folder), so its lines show as subtitles only.
 
-The seagulls (scripts `SEAGULL*`), which Skyrim has no actor for, are props of
-Redguard's own model `SEAGA001` (its first frame), so their scripts fly them
-and their cries play at them (TamrielMerge's AnimalModels).
+An actor the people table does not place (no person entry, no kind or
+creature prefix) is a prop of its own RAAN body model (its first frame), so its
+script moves, shows and hides it and the player can activate it. There are 346
+such objects in 47 scripts: the boatman (BMANA001), Dram and Richton in the
+palace and catacomb cutscenes, the catacomb dragon, N'Gasta's statue, cave
+traps and spears, bats, tentacles, flags and seagulls (SEALOW). Before
+2026-12-15 only the seagulls were drawn (TamrielMerge's AnimalModels, by
+script prefix); the rest were invisible markers, so the boatman could not be
+paid.
 
 ## <a id="weapons"></a>Weapons
 

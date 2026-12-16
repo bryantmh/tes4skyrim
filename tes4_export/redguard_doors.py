@@ -32,6 +32,8 @@ PEOPLE = frozenset((
     'YAELIISL', 'VILEKID'))
 #: Not doors: people whose talk sends the player on, and Brennan's ship door, whose ship docks there only by script.
 NOT_DOORS = frozenset(('BRENNAN', 'SABAN', 'YAELIISL', 'GUARDTN1', 'BOATMAN', 'BRENDOOR'))
+#: The SOUP functions a walk-in trigger waits on before its LoadWorld: the player using it, or coming near it.
+APPROACH_TESTS = ('ACTIVATE', 'PlayerDistance')
 #: Two-word verbs a label can start with (LabelOf); otherwise its first word is the verb.
 VERBS = ('Talk to', 'Look at', 'Pick up', 'Put in', 'Put on', 'Climb up', 'Climb down', 'Go to', 'Look in',
          'Look through')
@@ -79,10 +81,24 @@ class Door:
     arrival: tuple
 
 
+def approached(library, scene: str) -> set:
+    """The scene's scripts (upper case) testing the player's approach; their LoadWorld is a walk-in door.
+    See: docs/commentary/tes4_export_redguard.md#doors"""
+    tests = {library.function_id(name) for name in APPROACH_TESTS}
+    return {call.actor.upper() for call in library.calls(scene) if call.function in tests}
+
+
+def door_actors(library, scene: str) -> set:
+    """The scene's scripts (upper case) whose walk-in LoadWorld becomes a load door: approached, not NOT_DOORS."""
+    return approached(library, scene) - NOT_DOORS
+
+
 def find_triggers(library, scenes) -> list:
-    """Every scene object's LoadWorld with a constant marker, once per (scene, actor, map, marker), NOT_DOORS too."""
+    """Every scene object's walk-in LoadWorld with a constant marker, once per (scene, actor, map, marker),
+    NOT_DOORS too."""
     load_world, seen, out = library.function_id('LoadWorld'), set(), []
     for scene in scenes:
+        walk_in = approached(library, scene)
         objects = {}
         for index, item in enumerate(library.scene(scene).objects):
             objects.setdefault(item.script.upper(), (index, item))
@@ -91,7 +107,7 @@ def find_triggers(library, scenes) -> list:
             if call.function != load_world or len(call.args) < 3 or item is None or call.args[1] is None:
                 continue
             key = (scene, call.actor.upper(), call.args[0], call.args[1])
-            if (call.args[0] is None and key[1] in PEOPLE) or key in seen:
+            if (call.args[0] is None and key[1] in PEOPLE) or key in seen or key[1] not in walk_in:
                 continue
             seen.add(key)
             out.append(Trigger(scene, call.actor, item.position, call.args[0], call.args[1], call.args[2] or 0,

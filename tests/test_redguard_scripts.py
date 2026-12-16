@@ -6,7 +6,7 @@ from script_convert.context_setup import EXPORT_PAPYRUS, deploy_export_papyrus
 from tes4_export.redguard_attach import does_something
 from tes4_export.redguard_menus import Menus
 from tes4_export.redguard_model import Face, Model
-from tes4_export.redguard_movement import Surfaces, landings, ledges, rope_model
+from tes4_export.redguard_movement import Surfaces, ledges, rope_model
 from tes4_export.redguard_pictures import read_gxa
 from tes4_export.redguard_script import papyrus_lines
 from tes4_export.redguard_papyrus import Translator, load_library
@@ -182,11 +182,3 @@ def test_a_step_too_high_to_jump_is_a_ledge():
     assert found and all(abs(top[0] - 14) < 1e-6 and top[2] == 150.0 for top, _ in found.values())
     assert not ledges(low)
 
-
-def test_a_rope_swings_across_its_gap():
-    """A rope over a pit between two ledges lands on each side."""
-    s = Surfaces()
-    _floor(s, -800, -150, 0.0)
-    _floor(s, 150, 800, 0.0)
-    found = landings(s, (0.0, 0.0, 200.0), 300.0)
-    assert found and len(found) == 6 and found[0] * found[3] < 0

@@ -224,8 +224,13 @@ def _properties(rel: str, alpha: bool) -> list:
     return props
 
 
-def model_nif(model, name: str, palette: str, textures: TextureWriter) -> bytes:
-    """A Redguard model's first frame as 4.0.0.2 NIF bytes, its textures written alongside."""
+def model_nif(model, name: str, palette: str, textures: TextureWriter, collide: bool = True) -> bytes:
+    """A Redguard model's first frame as 4.0.0.2 NIF bytes, its textures written alongside. Without `collide` the root
+    carries an empty RootCollisionNode, Morrowind's mark for a model nothing collides with (a rope the player swings
+    through).
+
+    See: docs/commentary/tes4_export_redguard.md#movement
+    """
     verts = [to_skyrim_dir(v) for v in model.vertices]
     normals = _smoothed_normals(model, verts)
     root = NifFormat.NiNode()
@@ -233,6 +238,8 @@ def model_nif(model, name: str, palette: str, textures: TextureWriter) -> bytes:
     root.flags = _NIF_FLAGS
     for index, (tex, faces) in enumerate(_group_faces(model, palette, textures).items()):
         root.add_child(_shape(f'{name}:{index}', model, verts, normals, tex, faces))
+    if not collide:
+        root.add_child(NifFormat.RootCollisionNode())
     data = NifFormat.Data(version=MORROWIND_VERSION)
     data.roots = [root]
     buffer = io.BytesIO()

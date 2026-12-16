@@ -14,7 +14,7 @@ from collections import Counter
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
-from .redguard_dialogue import GET_IS_ID, sanitize
+from .redguard_dialogue import GET_IS_ID, place_name, sanitize
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
 from .redguard_papyrus import TABLE
@@ -127,6 +127,8 @@ def attach_scripts(scripts) -> Attach:
         groups = sync_groups(att, scene, attached)
         for placed in attached:
             _attach(att, scene, placed, groups)
+    for place in sorted(scripts.dialogue.places):
+        _place(att, *place)
     write_shells(att)
     write_use_items(att)
     write_lines(att)
@@ -343,6 +345,7 @@ def _place(att: Attach, the_map, marker, facing) -> str:
         at = place_point(markers[marker], site)
         att.places[key] = att.new_ref(f'place:{the_map}:{marker}', XMARKER_HEADING, site.cell_at(at),
                                       (at[0], at[1], at[2] + 8), (facing or 0) * math.tau / TURN)
+        att.refs[att.places[key]].append(f'EditorID={place_name(the_map, marker)}')
     return att.places[key]
 
 

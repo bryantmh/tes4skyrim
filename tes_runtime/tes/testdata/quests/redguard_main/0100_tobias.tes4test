@@ -1,10 +1,13 @@
 # Redguard (Redguard.esm): Cyrus finds Captain Tobias in the Draggin Tale (RGTAVERN), the friend whose letter brought
-# him to Stros M'Kai. Run with --cell RGTAVERN. Tobias greets him (his GREETING, Redguard's recording) and the opening
+# him to Stros M'Kai. Tobias greets him (his GREETING, Redguard's recording) and the opening
 # exchange goes on as one-choice child topics until his main menu lists; then the Iszara topic and the temple
 # sub-menu item, which writes Cyrus's log (RGCyrusLog stage 48240: visit Brother Nidal at the temple).
 
 # The greeting: "You look good! It's been too long!", then Cyrus's two lines of the reunion as choices.
 case tobias_greeting
+run
+coc RGTAVERN
+wait 120
 talk RGTOBIAS
 hear 600 RGTOBIAS too long
 ask "If you hadn't retired --"

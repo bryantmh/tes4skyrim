@@ -1,0 +1,28 @@
+# N'Gasta's Amulet: the boatman takes Cyrus to the Isle of N'Gasta (RGNECRISLE) for 3 gold (his fare script runs on
+# activation with the gold carried, then his LoadWorld). Cyrus walks there from the temple (cow: the boatman's cell;
+# the boat sails to its dock, RALC location 2, at the start). The necromancer greets Cyrus at his tower gate. With no
+# contractor sent first, his greeting's one-choice chain plays through to the delivery job, which gives the amulet
+# (RGItem11Amulet) and writes RGCyrusLog stage 48130.
+
+case ngasta_boat
+run
+cow RGISLAND -5 4
+wait 120
+approach 0061455D
+activate 0061455D
+until 1800 player.GetInWorldspace RGNECRISLE == 1
+end
+
+# Cyrus crosses the isle to the tower gate (cow: N'Gasta's cell). Coming within 256 units of the gate's trigger
+# (NECRISLE_NCSCENE1) sets flag 237, and N'Gasta shows himself there (NECRISLE_NGASTA's blocks 1-3).
+case ngasta_amulet
+run
+cow RGNECRISLE -3 1
+wait 120
+approach 00C1EAB6
+until 600 007E2A5E.GetDisabled == 0
+talk RGNGASTA
+until 900 GetStageDone RGCyrusLog 48130
+until 300 player.GetItemCount RGItem11Amulet >= 1
+bye
+end

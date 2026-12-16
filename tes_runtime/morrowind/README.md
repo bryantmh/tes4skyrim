@@ -83,7 +83,7 @@ Source is in `plugin/`, namespace `tesruntime::mw`; headless test data is in
 `testdata/`.
 
 - `..\legacy\build.bat` → `..\dist\LegacyRuntime.dll` (this part is C++20;
-  the vendored OpenMW subset compiles first). Entry: `plugin/morrowind_part.cpp`.
+  the vendored OpenMW subset compiles first). Entry: `../legacy/morrowind_part.cpp`.
 - `..\legacy\build.bat test` builds the headless tests here: `store_test`, `filter_test`,
   `script_test` (each prints `OK` / `all passed`) and
   `session_test` (a manual tool: `<sidecar root> <actor id>`). Run them from

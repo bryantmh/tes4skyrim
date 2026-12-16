@@ -1,11 +1,11 @@
 """What Redguard's Cyrus could do and Skyrim's player can't, built for TMRgMove: ledges to catch and ropes to swing on.
 
-Ported from TamrielMerge's RgEngine.cs (Surfaces, PlaceLedges, RopeMesh, PlaceRopes, RopeLandings), permission granted.
-A place's walkable surfaces are its placed models' faces (under about 45 degrees) and, in a world, its land. A ledge
-is a walkable edge with walkable ground 72-240 below just beyond it (too high to jump onto); a marker at its top tells
-TMRgMove to carry a player jumping at it up. A rope (MPRP, a hanging stack of its link model) with two walkable places
-in reach on opposite sides is an activator (TMRgRope) swinging the player between them; other ropes and chains hang.
-The opening scene (START) gets neither, as in TamrielMerge.
+Ported from TamrielMerge's RgEngine.cs (Surfaces, PlaceLedges, RopeMesh), permission granted. A place's walkable
+surfaces are its placed models' faces (under about 45 degrees) and, in a world, its land. A ledge is a walkable edge
+with walkable ground 72-240 below just beyond it (too high to jump onto); a marker at its top tells TMRgMove to carry
+a player jumping at it up. A rope or chain with nothing hanging from it (MPRP, a hanging stack of its link model) is
+an activator (TMRgRope) the player takes hold of and swings on; one carrying something only hangs. The opening scene
+(START) gets neither.
 See: docs/commentary/tes4_export_redguard.md#movement
 """
 
@@ -18,7 +18,7 @@ from .redguard_scene import skyrim_matrix, to_skyrim_dir, transform
 from .redguard_script import papyrus_lines
 from .redguard_world import place_point
 
-MOVEMENT_QUEST, MOVE_SCRIPT, ROPE_SCRIPT = 'RGMovement', 'TMRgMove', 'TMRgRope'
+MOVEMENT_QUEST, MOVE_SCRIPT, ROPE_SCRIPT, ROPE_LIST = 'RGMovement', 'TMRgMove', 'TMRgRope', 'RGRopes'
 OPENING_SCENE = 'START'
 #: Surface lookup grid; a walkable face's normal z at least this (about 45 degrees).
 GRID, WALKABLE = 128.0, 0.7
@@ -29,8 +29,6 @@ LEDGE_MIN, LEDGE_MAX = 72.0, 240.0
 LEDGE_STEP, LEDGE_CELL, LEDGE_CELL_Z = 96.0, 96.0, 64.0
 #: Links a rope keeps at most; a link's least height.
 MAX_LINKS, MIN_LINK = 200, 4.0
-#: Landing search: directions around the rope, the first ring and step out, and how far past its length.
-DIRECTIONS, RING_START, RING_STEP, REACH = 24, 64.0, 24.0, 1.1
 #: TES4 QUST DATA.Flags: start game enabled.
 START_GAME_ENABLED = 0x01
 
@@ -177,46 +175,6 @@ def rope_model(link: Model, links: int) -> tuple:
     return model, count * h
 
 
-def landings(s: Surfaces, top: tuple, length: float):
-    """The two landings of a rope hanging from `top` (x y z each), or None when there is nowhere to swing to."""
-    bottom = top[2] - length
-    under = s.below(top[0], top[1], top[2] - 40, bottom - 2000)
-    under = bottom - 2000 if under is None else under
-    best = [_nearest_place(s, top, bottom, under, d) for d in range(DIRECTIONS)]
-    pair = None
-    for i in range(DIRECTIONS):
-        for j in range(i + 1, DIRECTIONS):
-            apart = abs(i - j)
-            if best[i] is None or best[j] is None or min(apart, DIRECTIONS - apart) < 9:
-                continue
-            score = min(best[i][1], best[j][1])
-            if pair is None or score > pair[2]:
-                pair = (best[i][0], best[j][0], score)
-    if pair:
-        return [*pair[0], *pair[1]]
-    reachable = sorted((b for b in best if b), key=lambda b: -b[0][2])
-    if reachable and reachable[0][1] > 0 and under > bottom - 400:
-        return [*reachable[0][0], top[0], top[1] - 1, under]
-    return None
-
-
-def _nearest_place(s: Surfaces, top: tuple, bottom: float, under: float, d: int):
-    """(point, height over the floor under the rope) of the nearest walkable place in direction `d`; None if none."""
-    ang = d * math.pi * 2 / DIRECTIONS
-    dx, dy = math.sin(ang), math.cos(ang)
-    r = RING_START
-    while r <= (top[2] - bottom) * REACH:
-        x, y = top[0] + dx * r, top[1] + dy * r
-        z = s.below(x, y, top[2] - 60, bottom - 120)
-        if z is not None and z > under + 48:
-            px, py = x + dx * 32, y + dy * 32
-            pz = s.below(px, py, z + 40, z - 40)
-            return (px, py, z if pz is None else pz), z - under
-        r += RING_STEP
-    return None
-
-
-
 # ----------------------------------------------------------------------------
 # Records
 # ----------------------------------------------------------------------------
@@ -226,10 +184,11 @@ def export_movement(run, sites: dict, scripts_quest: str) -> dict:
     quest = run.form_id(f'qust:{MOVEMENT_QUEST}')
     ledge_base = run.form_id('stat:RGLedgeMarker')
     run.out['STAT'].append((ledge_base, ['EditorID=RGLedgeMarker']))
-    props = [('RG', 'object', scripts_quest), ('LedgeMarker', 'object', ledge_base)]
+    ropes = run.form_id(f'flst:{ROPE_LIST}')
+    props = [('RG', 'object', scripts_quest), ('LedgeMarker', 'object', ledge_base), ('Ropes', 'object', ropes)]
     run.out['QUST'].append((quest, [f'EditorID={MOVEMENT_QUEST}', 'FULL=Redguard Movement',
                                     f'DATA.Flags={START_GAME_ENABLED}', 'DATA.Priority=10'] + papyrus_lines(MOVE_SCRIPT, props)))
-    counts = defaultdict(int)
+    counts, rope_bases = defaultdict(int), []
     for scene in sorted(sites):
         if scene == OPENING_SCENE:
             continue
@@ -238,33 +197,34 @@ def export_movement(run, sites: dict, scripts_quest: str) -> dict:
             run.out['REFR'].append((run.form_id(f'{scene}:ledge:{key[0]}:{key[1]}:{key[2]}'),
                                     _at(ledge_base, sites[scene], top, angle)))
             counts['ledges'] += 1
-        _place_ropes(run, scene, sites[scene], s, quest, counts)
+        rope_bases += _place_ropes(run, scene, sites[scene], quest, counts)
+    run.out['FLST'].append((ropes, [f'EditorID={ROPE_LIST}'] + [f'LNAM[{i}]={b}' for i, b in enumerate(rope_bases)]))
     print(f'[Redguard.esm] Movement: {dict(counts)}')
     return counts
 
 
-def _place_ropes(run, scene: str, site, s: Surfaces, quest: str, counts) -> None:
-    """A scene's ropes: a swinging activator where there are landings, else the hanging static."""
-    palette = run.library.scene_palette(scene)
+def _place_ropes(run, scene: str, site, quest: str, counts) -> list:
+    """A scene's ropes and chains, each a stack of its link model from its top; one with nothing hanging from it is an
+    activator to take hold of. Returns the activators' bases."""
+    palette, bases = run.library.scene_palette(scene), []
     for index, rope in enumerate(run.library.scene(scene).ropes):
         link = run.library.model(scene, rope.link) if rope.links > 0 else None
         if link is None or not link.vertices:
             continue
         model, length = rope_model(link, rope.links)
-        stat = run.add_static(model, palette, f'rope_{rope.link.lower()}_{rope.links}')
-        top = place_point(rope.top, site)
-        found = landings(s, top, length) if not rope.hang and rope.link.upper().startswith('ROPE') else None
-        base = stat
-        if found:
+        base = run.add_static(model, palette, f'rope_{rope.link.lower()}_{rope.links}', collide=False)
+        if not rope.hang:
+            mesh = next(ln for ln in dict(run.out['STAT'])[base] if ln.startswith('Model.MODL='))
             base = run.form_id(f'acti:rope:{scene}:{index}')
-            mesh = next(ln for ln in dict(run.out['STAT'])[stat] if ln.startswith('Model.MODL='))
-            props = [('Mover', 'object', quest), ('Landings', 'floats', ','.join(f'{v:.1f}' for v in found)),
-                     ('RopeLength', 'float', f'{length:.1f}')]
-            run.out['ACTI'].append((base, [f'EditorID=RGRope{scene.title()}{index}', 'FULL=Rope', mesh]
+            name = 'Chain' if rope.link.upper().startswith('CHAIN') else 'Rope'
+            props = [('Mover', 'object', quest), ('RopeLength', 'float', f'{length:.1f}')]
+            run.out['ACTI'].append((base, [f'EditorID=RGRope{scene.title()}{index}', f'FULL={name}', mesh]
                                     + papyrus_lines(ROPE_SCRIPT, props)))
-            counts['rope swings'] += 1
-        run.out['REFR'].append((run.form_id(f'{scene}:mprp:{index}'), _at(base, site, top, 0.0)))
+            bases.append(base)
+            counts['ropes to hold'] += 1
+        run.out['REFR'].append((run.form_id(f'{scene}:mprp:{index}'), _at(base, site, place_point(rope.top, site), 0.0)))
         counts['ropes'] += 1
+    return bases
 
 
 def _at(base: str, site, point: tuple, angle: float) -> list:

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from script_convert.context_setup import EXPORT_PAPYRUS
 
+from .redguard_doors import door_actors
 from .redguard_papyrus import APPROXIMATE, NATIVE, Translator, def_info, load_library
 from .redguard_script import function_names, sentence_case, tag_string
 from .redguard_weapons import load_item_ini
@@ -136,11 +137,13 @@ class SceneContext:
         return self.scripts.dialogue.log_stage(tag)
 
     def load_world_is_door(self, _map, marker, set_by_script: bool) -> bool:
-        """A load door where the object stands does LoadWorld; not a person sending Cyrus to a map they chose."""
+        """A load door where the object stands does LoadWorld; not a person sending Cyrus to a map they chose, nor
+        a cutscene (no approach test), nor NOT_DOORS."""
         person = self.actor in self.scripts.people.table['people']
-        objects = self.scripts.run.library.scene(self.scene).objects
+        library = self.scripts.run.library
+        objects = library.scene(self.scene).objects
         return not (set_by_script and person) and marker is not None and any(
-            o.script.upper() == self.actor for o in objects)
+            o.script.upper() == self.actor for o in objects) and self.actor in door_actors(library, self.scene)
 
     def place(self, point: tuple) -> tuple:
         """A scene position (Redguard units) in Skyrim."""

@@ -16,6 +16,8 @@ ACTOR_SIZE = 165
 ACTOR_PREFIX = 8
 #: Bytes of attributes per actor in RAAT.
 ATTR_BYTES = 256
+#: Script coordinates (RALC, moves, distances) are 256ths of a world unit.
+SCRIPT_UNITS = 256.0
 #: Statement kinds 0 task (the script waits), 1 multitask (runs alongside), 2 function.
 TASK, MULTITASK, FUNCTION = 0, 1, 2
 #: Formula operators ++ and --, which carry one more byte and end the formula.
@@ -170,7 +172,8 @@ def _program(rgm: bytes, sections: dict, actor: tuple, body: list) -> Program:
     strings = _strings(rgm, sections, _i32(rgm, r + 65), _i32(rgm, r + 73))
     locals_ = _ints(rgm, sections.get('RAVA'), _i32(rgm, r + 125), min(max(_i32(rgm, r + 117), 0), 1024))
     raw = _ints(rgm, sections.get('RALC'), _i32(rgm, r + 105), 3 * min(max(_i32(rgm, r + 97), 0), 256))
-    locations = [(raw[k], raw[k + 1], -raw[k + 2]) for k in range(0, len(raw), 3)]
+    locations = [(raw[k] / SCRIPT_UNITS, raw[k + 1] / SCRIPT_UNITS, -raw[k + 2] / SCRIPT_UNITS)
+                 for k in range(0, len(raw), 3)]
     raat, raat_len = sections.get('RAAT', (0, 0))
     attributes = rgm[raat + i * ATTR_BYTES:raat + (i + 1) * ATTR_BYTES] if (i + 1) * ATTR_BYTES <= raat_len else b''
     return Program(name, body, strings, locals_, _i32(rgm, r + 85), locations, attributes)

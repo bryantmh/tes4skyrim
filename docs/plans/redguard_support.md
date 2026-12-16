@@ -363,11 +363,17 @@ behavior:
 | their navmesh (`NavmeshBuilder`, `BridgeGaps`) and LOD writers | our navmesh generator and `create_lod.py` do this; their notes on Redguard's 16-32-unit risers and door leaves cutting corridors are useful input |
 | `TMRgOpening` | try START.RGM's own scripts first |
 
-**Port later, once the base plays:**
-- `RgEngine`'s ledges, for Cyrus catching any ledge he jumps at, and ropes. These are
-  Redguard gameplay, needed for its climbing puzzles.
-- The GXA screen pictures.
-- `RgLaw`: guards answer a drawn weapon. Check it against the guards' own SOUP first.
+<a id="reference-retired"></a>**TamrielMerge as a reference (decided 2026-12-15).**
+The only piece of it still to port is `RgMovies` (QueueMovie's ten story movies and the
+intro, from the CD's Smacker files to `.bik` with their lines drawn on). After that,
+stop consulting it for this project: Redguard's own data, UESP and in-game tests are
+the sources. Its design decisions have proven wrong as often as right (log stages
+numbered by first use, scripts polling every frame and calling one shared quest for
+every flag, line-ups that never released the player, ropes needing a precomputed
+landing), so its docs are not evidence. Still open to re-check against Redguard's own
+data: its script-light values, ledge thresholds and law (`RgLaw`: guards answer a drawn
+weapon), and the hanging limits. Already ported: ledges, ropes (redesigned: hold, climb,
+pump, leap; no landings), screen pictures, menus, use items, sounds, law, start.
 
 ## <a id="phases"></a>Phases
 
@@ -420,9 +426,11 @@ Each phase ends with in-game proof on a headless instance (the `test-instances` 
    ([commentary](../commentary/tes4_export_redguard.md#script-menus) and the sections
    after it): 745 sound effects, 48 menu pages, 17 use items, 20 screen pictures,
    62 script lights, 78 named objects' carriers, the movement quest (9,297 ledges,
-   29 ropes, 18 with landings), the law quest (144 guards) and the new-game start.
-   In game: the DRINT lever `DR_LVRD1` lines Cyrus up and rotates and returns, a
-   catacomb rope swings him to its landing, the line-up lets go of him
+   29 ropes, 27 to hold), the law quest (144 guards) and the new-game start.
+   In game: the DRINT lever `DR_LVRD1` lines Cyrus up and rotates and returns, Cyrus
+   takes hold of a catacomb rope, pumps it and leaps to the next
+   ([ropes](../commentary/tes4_export_redguard.md#movement)), jumps onto ledges, the
+   line-up lets go of him
    ([why](../commentary/tes4_export_redguard.md#line-up-release)), and scripts poll at
    most once a second ([tick rate](../commentary/tes4_export_redguard.md#tick-rate)):
    the lever pulls in about 4.6 s (was 11-14 s).
