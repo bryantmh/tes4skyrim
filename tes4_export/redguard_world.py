@@ -114,7 +114,7 @@ def stood_on_water(library, scene: str) -> set:
             continue
         origin = to_skyrim_point(item.position)
         local = [to_skyrim_dir(transform(v, item.rotation)) for v in model.vertices]
-        mn, mx = [min(v[k] for v in local) for k in range(3)], [max(v[k] for v in local) for k in range(3)]
+        mn, mx = [min(axis) for axis in zip(*local)], [max(axis) for axis in zip(*local)]
         rigid = not name.startswith(SCENERY) and (max(mx[0] - mn[0], mx[1] - mn[1]) >= 200 or mx[2] - mn[2] >= 300)
         foot = origin[2] + mn[2]
         if rigid and -160 <= foot <= 96:
