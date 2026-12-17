@@ -43,7 +43,7 @@ from output_layout import LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, plugin_ledger_file
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.arrest import morrowind_arrest_topic
 from .dialogue.persuasion_topic import persuasion_topic
-from .dialogue.groups import build_dialog_groups
+from .dialogue.groups import build_dialog_groups, register_unemitted_topics
 from .dialogue.converter import GREET_TOPIC_BY_QUEST
 from .dialogue.scripted_greetings import patch_scripted_greetings
 from .dialogue.voice_gate import load_recordings
@@ -77,6 +77,8 @@ def _build_dialogue(st, voice_map: dict) -> set:
 
     See: docs/commentary/tes5_import_pipeline.md#phase-5-dialogue-overrides
     """
+    unemitted = register_unemitted_topics(st.by_type, st.ctx.master_index if st.ctx else None)
+    print(f"  Topics never emitted, dropped as choices: {unemitted}")
     if not st.ctx:
         return build_dialog_groups(
             st.by_type, st.writer, st.npc_to_vtyp, fid_to_edid=st.fid_to_edid,

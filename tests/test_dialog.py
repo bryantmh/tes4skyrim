@@ -39,7 +39,7 @@ from tes5_import.base.conditions import (
     set_whole_day_global,
 )
 from tes5_import.base.owned_records import _source_counts_whole_days
-from tes5_import.dialogue.converter import DIAL_TYPE_COMBAT, DIAL_TYPE_CONVERSATION, DIAL_TYPE_DETECTION, DIAL_TYPE_MISC, DIAL_TYPE_PERSUASION, DIAL_TYPE_SERVICE, DIAL_TYPE_TOPIC, _EDID_SUBTYPE, classify_topic, convert_DIAL, convert_INFO, make_dlbr, make_dlvw, should_skip_dial
+from tes5_import.dialogue.converter import DIAL_TYPE_COMBAT, DIAL_TYPE_CONVERSATION, DIAL_TYPE_DETECTION, DIAL_TYPE_MISC, DIAL_TYPE_PERSUASION, DIAL_TYPE_SERVICE, DIAL_TYPE_TOPIC, _EDID_SUBTYPE, classify_topic, convert_DIAL, convert_INFO, make_dlbr, make_dlvw, set_unemitted_topics, should_skip_dial
 from tes5_import.dialogue.groups import build_dialog_groups
 from tes5_import.dialogue.say_topics import ENGINE_TARGET, PACKAGE_TARGET, build_say_topic_dispositions
 from tes5_import.dialogue.quest import (convert_QUST,
@@ -786,6 +786,30 @@ class TestINFO:
         tclts = _find_all_subrecords(out, b'TCLT')
         assert [struct.unpack('<I', t)[0] for t in tclts] \
             == [0x01001111, 0x01002222]
+
+    def test_tclt_drops_choices_into_topics_the_master_never_emitted(self):
+        """A choice into a master topic missing from the master's output dangles; the engine loops on it.
+
+        Better Cities Resources.esm linked 445 choices to Oblivion's TRANSITION/AnswerNegative family.
+        """
+        class _Master:
+            """A converted master in slot 01 that emitted only topic 01001111."""
+            def owns(self, fid):
+                return fid >> 24 == 1
+
+            def __contains__(self, fid):
+                return fid == 0x01001111
+
+        rec = self._rec(ChoiceCount='2', **{'Choice[0]': '00001111', 'Choice[1]': '00002222'})
+        set_formid_index_offset(1)
+        try:
+            assert set_unemitted_topics({'INFO': [rec]}, _Master()) == 1
+            out = convert_INFO(rec)
+        finally:
+            set_unemitted_topics({}, None)
+            set_formid_index_offset(0)
+        tclts = _find_all_subrecords(out, b'TCLT')
+        assert [struct.unpack('<I', t)[0] for t in tclts] == [0x01001111]
 
     def test_injected_ctdas_precede_converted(self):
         """Injected gates come BEFORE translated TES4 conditions so their OR

@@ -3,9 +3,9 @@
 **Code:** `tes_runtime/legacy/settings.{h,cpp}`, `tes_runtime/mcm/LegacyRuntimeMCM.psc`,
 `tools/release/make_runtime_mcm.py`, `tools/release/package_runtime_dll.py`.
 
-`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds six settings: `[CharacterSheet]`
-`Enabled`, `SkillCap` and `Hotkey`, `[Guns]` `ReloadKey` and `ZoomKey`, and `[Dismemberment]`
-`Enabled`. `settings.h` names each once, with the value it has when unset, and every reader goes
+`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds seven settings: `[CharacterSheet]`
+`Enabled`, `SkillCap` and `Hotkey`, `[Guns]` `ReloadKey` and `ZoomKey`, `[Dismemberment]`
+`Enabled`, and `[Stability]` `DeferredMovement`. `settings.h` names each once, with the value it has when unset, and every reader goes
 through it.
 
 ## <a id="mcm-page"></a>The MCM page
@@ -55,6 +55,7 @@ load and again whenever the MCM writes one, on the Papyrus thread:
 | `CharacterSheet.Hotkey` | the key the tick polls and the perks button's key cap (next time it shows) |
 | `Guns.ReloadKey`, `Guns.ZoomKey` | the keys the key thread polls |
 | `Dismemberment.Enabled` | the hooks install either way; off, nothing severs and a 3D load re-severs nothing; back on, loaded actors get their severed parts back ([dismemberment](asset_convert_falloutnv.md#setting)) |
+| `Stability.DeferredMovement` | the hooks install either way; off, a far-away actor the full movement pool turns away runs inline as the engine does ([movement queue](tes_runtime_movement_queue.md#the-fix)) |
 
 A setting whose feature is not installed (no Morrowind game loaded, so no sheet) still reads
 and writes the ini, and takes effect the next time the feature installs.

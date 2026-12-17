@@ -588,24 +588,70 @@ def drop_leveled_placements(by_type: dict, ctx_master_export=None) -> int:
     return dropped
 
 
+#: A teleport door's fields whose change moves or re-links its door triangle.
+_DOOR_KEYS = ('XTEL.Door', 'PosX', 'PosY', 'PosZ')
+
+
+def _door_cell(rec, by_square):
+    """The cell a door's triangle belongs to: its ParentCELL, or for an exterior one its grid square's cell."""
+    wrld = get_formid(rec, 'ParentWRLD')
+    if not wrld:
+        return get_formid(rec, 'ParentCELL')
+    return by_square.get((wrld, int(get_float(rec, 'PosX') // _CELL_SIZE),
+                          int(get_float(rec, 'PosY') // _CELL_SIZE)))
+
+
+def door_edit_cells(by_type: dict, master_export: dict) -> set:
+    """Cells of this plugin's where it places, moves, re-points or strips a teleport door.
+
+    See: docs/commentary/tes5_import_navmesh.md#door-edits-in-master-cells
+    """
+    offset = get_formid_index_offset()
+    master = {_shift_index(key, offset): r for key, r in records_of(master_export, 'REFR')}
+    by_square = {(get_formid(c, 'ParentWRLD'), get_int(c, 'XCLC.X'), get_int(c, 'XCLC.Y')): get_formid(c, 'FormID')
+                 for c in by_type.get('CELL', []) if get_formid(c, 'ParentWRLD') and c.get('XCLC.X')}
+    out = set()
+    for rec in by_type.get('REFR', []):
+        old = master.get(get_formid(rec, 'FormID')) or {}
+        if (rec.get('XTEL.Door') or old.get('XTEL.Door')) and any(rec.get(k) != old.get(k) for k in _DOOR_KEYS):
+            out.add(_door_cell(rec, by_square))
+    out.discard(None)
+    return out
+
+
+def _add_master_pgrds(by_type: dict, pgrd_by_cell: dict, cells: set, master_export: dict) -> None:
+    """Give each of `cells` with no pathgrid of this plugin's the masters' pathgrids, joining by_type['PGRD'] so
+    the cell writers nest the rebuilt navmesh.
+
+    See: docs/commentary/tes5_import_navmesh.md#door-edits-in-master-cells
+    """
+    need = cells - set(pgrd_by_cell)
+    for cell, recs in _by_parent_cell(values_of(master_export, 'PGRD')).items():
+        if cell in need:
+            pgrd_by_cell[cell] = recs
+            by_type.setdefault('PGRD', []).extend(recs)
+
+
 def gather_navm_jobs(by_type: dict, door_fids: set = None, master_export: dict = None,
                      seedable: dict = None, regrow: dict = None, seed_bare: bool = False) -> list:
     """Enumerate PGRD->NAVM jobs in the order the group builders visit them.
 
     Interiors first (block/sub-block), then exteriors per worldspace, as the
     builders visit them so FormIDs match.  Geometry merges the masters in; jobs
-    stay driven by the plugin's OWN pathgrids.  `seedable` collects the land
-    cells with none, `regrow` the land cells' pathgrid jobs.  A plugin with no
-    pathgrid builds nothing unless `seed_bare`, which also seeds actor spawns.
+    follow the plugin's own pathgrids, and the masters' where it edits a load
+    door.  `seedable` collects the land cells with none, `regrow` the land
+    cells' pathgrid jobs.  With neither, nothing unless `seed_bare`.
 
     See: docs/commentary/tes5_import_navmesh.md#pool-orchestration
     """
     cells = by_type.get('CELL', [])
-    if not by_type.get('PGRD') and not seed_bare:
+    edited = door_edit_cells(by_type, master_export) if master_export else set()
+    if not by_type.get('PGRD') and not seed_bare and not edited:
         _gather_exteriors([], by_type, cells, ({}, lambda _square: None, {}, {}, {}), {})
         return []
     refr_by_cell = _by_parent_cell(_merged(by_type, master_export, 'REFR'))
     pgrd_by_cell = _by_parent_cell(by_type.get('PGRD', []))
+    _add_master_pgrds(by_type, pgrd_by_cell, edited, master_export)
     indexes = (refr_by_cell, navmesh_land_at(by_type, master_export),
                pgrd_by_cell, _spawns_by_cell(by_type, master_export, seed_bare),
                _obstacles_by_cell(by_type, master_export, refr_by_cell))

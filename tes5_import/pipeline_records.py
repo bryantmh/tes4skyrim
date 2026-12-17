@@ -41,7 +41,7 @@ from core.spawn_guard import init_once_pool
 from .registry import IMPORT_DISPATCH, TYPE_MAP
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.quest import compute_quest_priorities, convert_QUST, package_host
-from .packages.converter import forces_greet, latches_when_done
+from .packages.converter import convert_PACK_records, forces_greet, latches_when_done
 from .record_types.items import is_engine_form
 from .packages.done_latch import create_latch, latch_condition, latch_vmad, rest_vmad, rests_after_greeting
 from .packages.hosts import armed_gate, create_armed_faction, write_forced_lists
@@ -377,25 +377,33 @@ def _latch_pack(st, rec: dict) -> None:
         st.pack_ctx.gate_props[fid] = {'TES4Latch': latch}
 
 
+def pack_records(st, rec) -> list:
+    """Every PACK record `rec` yields: its override or conversion, its own-list copy, their combat copies.
+
+    A master's package this plugin overrides still gets the copy its actors' PKID lists name.
+    See: docs/commentary/tes5_import_package.md#own-list-copies
+    """
+    ov = st.ctx.build(rec, 'PACK') if st.ctx else None
+    if ov is not None:
+        kept, new = [ov.record_bytes] if ov.record_bytes else [], []
+    else:
+        _latch_pack(st, rec)
+        kept, new = [], convert_PACK_records(rec, st.pack_ctx)
+    new += own_copy_records(rec, st.pack_ctx)
+    return kept + new + combat_copy_records(new)
+
+
 def _convert_pack(st, export_dir: str, phase_done, skip_types) -> None:
     """Phase 3b2: PACK, then the phase-3c LCTN pass."""
-    pack_records = st.by_type.get('PACK', [])
-    if pack_records and 'PACK' not in st.all_skip:
-        from .packages.converter import convert_PACK_records
-        print(f"  Converting {len(pack_records)} PACK records...")
-        for rec in pack_records:
+    packs = st.by_type.get('PACK', [])
+    if packs and 'PACK' not in st.all_skip:
+        print(f"  Converting {len(packs)} PACK records...")
+        for rec in packs:
             try:
-                ov = st.ctx.build(rec, 'PACK') if st.ctx else None
-                if ov is not None:
-                    if ov.record_bytes:
-                        st.writer.add_record('PACK', ov.record_bytes)
-                        st.converted += 1
-                    continue
-                _latch_pack(st, rec)
-                _packs = convert_PACK_records(rec, st.pack_ctx) + own_copy_records(rec, st.pack_ctx)
-                for _pack_bytes in _packs + combat_copy_records(_packs):
-                    st.writer.add_record('PACK', _pack_bytes)
-                st.converted += 1
+                records = pack_records(st, rec)
+                for record in records:
+                    st.writer.add_record('PACK', record)
+                st.converted += bool(records)
             except Exception as e:
                 print(f"  ERROR converting PACK "
                       f"'{get_str(rec, 'EditorID', '?')}': {e}")

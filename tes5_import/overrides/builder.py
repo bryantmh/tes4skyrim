@@ -940,6 +940,15 @@ _RUN_REBUILDERS = {
 }
 
 
+def _run_families(sig_name: str) -> set:
+    """Signatures `sig_name`'s run rebuilders own; the generic diff leaves them alone.
+
+    See: docs/commentary/tes5_import_override.md#run-families
+    """
+    return {s for (sig, _key), run in _RUN_REBUILDERS.items()
+            if sig == sig_name and run.span is None for s in run.family}
+
+
 def _insert_at_anchor(out: list, anchors: tuple, items: list):
     """Insert subrecords at the first matching anchor, else after EDID."""
     for mode, sig in anchors:
@@ -1290,7 +1299,7 @@ def apply_changes(master_record: bytes, changes: dict,
                                  applied, unmapped)
 
     if substitutions:
-        out = _apply_generic(out, substitutions, buckets.claimed())
+        out = _apply_generic(out, substitutions, buckets.claimed() | _run_families(sig_name))
 
     return join_subrecords(master_record[:RECORD_HEADER_SIZE], out), applied, unmapped
 

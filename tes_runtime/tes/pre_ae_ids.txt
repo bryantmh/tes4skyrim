@@ -153,3 +153,16 @@ kMovieFileExists
 # the queue it reads, as the bridge lists them (proofs there).
 kMessageBoxQueue
 kMessageBoxButtonPress
+
+# Low-process movement queue (legacy/movement_queue.cpp): only functions are
+# called and the pool and queue are only handed to them, so no offset is read.
+kQueueMovementUpdate
+kMovementPoolPop
+kMovementQueuePush
+kMovementPool
+kMovementQueue
+kActorGetHandle
+kActorMovementController
+kMovementControllerDrain
+kUpdateNonHighActors
+kLowMessagesJob

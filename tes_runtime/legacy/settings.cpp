@@ -36,7 +36,8 @@ constexpr int kDxExtended = 0x80;
 constexpr unsigned kScanExtended = 0xe000;
 
 constexpr const IniSetting* kSettings[] = {&kSheetEnabled, &kSheetSkillCap, &kSheetHotkey,
-                                           &kGunsReloadKey, &kGunsZoomKey, &kDismembermentEnabled};
+                                           &kGunsReloadKey, &kGunsZoomKey, &kDismembermentEnabled,
+                                           &kDeferredMovement};
 
 std::map<const IniSetting*, void (*)(int)> g_apply;
 

@@ -170,8 +170,8 @@ _DECLARATION = re.compile(r'^\s*(short|long|float)\s+([A-Za-z_][A-Za-z0-9_]*)',
                           re.IGNORECASE)
 
 def plugin_stem(plugin_name: str) -> str:
-    """`Morrowind.esm` -> `Morrowind`, the per-plugin sidecar folder name."""
-    return os.path.splitext(os.path.basename(plugin_name))[0]
+    """`Morrowind.esm` -> `Morrowind`, the per-plugin sidecar folder name; trailing spaces stripped."""
+    return os.path.splitext(os.path.basename(plugin_name))[0].rstrip()
 
 
 def sidecar_dir(output_path: str, plugin_name: str) -> str:

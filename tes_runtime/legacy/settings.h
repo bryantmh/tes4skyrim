@@ -26,6 +26,7 @@ inline constexpr IniSetting kSheetHotkey{"CharacterSheet", "Hotkey", 'C', true};
 inline constexpr IniSetting kGunsReloadKey{"Guns", "ReloadKey", 0x05, true};  // VK_XBUTTON1
 inline constexpr IniSetting kGunsZoomKey{"Guns", "ZoomKey", 0x02, true};      // VK_RBUTTON
 inline constexpr IniSetting kDismembermentEnabled{"Dismemberment", "Enabled", 0, false};
+inline constexpr IniSetting kDeferredMovement{"Stability", "DeferredMovement", 0, false};
 
 // The setting's value in the ini, its fallback when unset.
 int SettingValue(const IniSetting& setting);

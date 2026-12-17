@@ -3,7 +3,9 @@
 See: docs/commentary/tes5_import_package.md#own-list-copies
 """
 import struct
+from types import SimpleNamespace
 
+from tes5_import import pipeline_records
 from tes5_import.packages.actor_wiring import npc_packages, own_list, set_own_copies, set_quest_packages
 from tes5_import.packages.converter import T5_ONCE_PER_DAY
 from tes5_import.packages.own_copies import load_time_form, own_copy_records, rewrite_copy
@@ -58,3 +60,15 @@ def test_copy_record_is_renamed_and_loses_once_per_day():
 def test_no_copy_no_record():
     """A package without a planned copy emits nothing extra."""
     assert own_copy_records({'FormID': '0002FBC5'}, None) == []
+
+
+def test_overridden_master_package_still_writes_its_copy(monkeypatch):
+    """A master's package this plugin overrides keeps the copy its actors' PKID lists name.
+
+    Without it the PKID names a missing form and the engine's load loops forever (Better Cities Full.esp).
+    """
+    monkeypatch.setattr(pipeline_records, 'own_copy_records', lambda rec, ctx: [b'COPY'])
+    monkeypatch.setattr(pipeline_records, 'combat_copy_records', lambda records: [])
+    for override, expected in ((b'OVERRIDE', [b'OVERRIDE', b'COPY']), (b'', [b'COPY'])):
+        ctx = SimpleNamespace(build=lambda rec, sig, out=override: SimpleNamespace(record_bytes=out))
+        assert pipeline_records.pack_records(SimpleNamespace(ctx=ctx, pack_ctx=None), {}) == expected

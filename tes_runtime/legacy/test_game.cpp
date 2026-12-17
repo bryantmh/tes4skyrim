@@ -91,6 +91,7 @@ struct Calls {
     MoveToFn moveTo = nullptr;
     RefCallFn startSneaking = nullptr;
     char* boxQueue = nullptr;
+    void (*toggleSleep)(bool sleeping) = nullptr;
 };
 
 Calls g_c;
@@ -672,7 +673,29 @@ bool ResolveCalls() {
     Bind(g_c.moveTo, "ObjectReference.MoveTo", ids::kRefMoveTo);
     Bind(g_c.startSneaking, "Actor.StartSneaking", ids::kActorStartSneaking);
     Bind(g_c.boxQueue, "message box queue", ids::kMessageBoxQueue);
+    Bind(g_c.toggleSleep, "SleepWaitMenu toggle", ids::kToggleSleepWaitMenu);
     return g_c.player && g_c.parentCell && ResolveMovieCalls() && g_c.menuManager && ResolveGlide();
+}
+
+// The Wait key's own call: opens the Sleep/Wait menu to wait on the spot.
+void Wait() {
+    if (g_c.toggleSleep) PostToUiTask([]() { g_c.toggleSleep(false); });
+}
+
+// The hours the next SleepFor sets; read on the UI thread by a non-capturing visitor.
+int g_sleepHours = 1;
+
+// Sets the open Sleep/Wait menu's hours and presses its OK, as the player does.
+void SleepFor(int hours) {
+    g_sleepHours = hours;
+    PostToUiTask([]() {
+        ForEachOpenMovie([](void* view) {
+            if (!MovieDefined(view, ids::kSleepOkPath)) return;
+            GFxValue value = MovieNumber(g_sleepHours);
+            SetMovieVariable(view, ids::kSleepHoursPath, &value);
+            InvokeMovie(view, ids::kSleepOkPath);
+        });
+    });
 }
 
 }  // namespace
@@ -688,6 +711,8 @@ void InstallTestRunner() {
     game.held = Held;
     game.menuOpen = MenuOpen;
     game.activate = Activate;
+    game.wait = Wait;
+    game.sleepFor = SleepFor;
     game.take = Take;
     game.pressButton = PressButton;
     game.closeMenu = CloseMenu;

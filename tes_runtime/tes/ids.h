@@ -401,6 +401,12 @@ constexpr const char* kDialogueCancelPath = "_root.DialogueMenu_mc.onCancelPress
 constexpr const char* kMessageBoxMenuName = "MessageBoxMenu";
 constexpr const char* kLoadingMenuName = "Loading Menu";
 constexpr const char* kTutorialMenuName = "Tutorial Menu";
+// `rest` (legacy/test_game.cpp), as the Morrowind runtime's ids.h: the Sleep/Wait menu toggle (0x95e0d0;
+// `sleeping` false is the Wait key's call), then the hours slider and OK the menu's own movie reads.
+constexpr std::uint64_t kToggleSleepWaitMenu = 52490;
+constexpr const char* kSleepWaitMenuName = "Sleep/Wait Menu";
+constexpr const char* kSleepHoursPath = "_root.SleepWaitMenu_mc.HoursSlider.value";
+constexpr const char* kSleepOkPath = "_root.SleepWaitMenu_mc.onOKPress";
 
 // SubtitleManager::AddSubtitle(manager, TESObjectREFR* speaker, const char*
 // text, bool force) (0x96cb00, 0x90d8c0 on 1.6.659): where every spoken line
@@ -442,5 +448,30 @@ constexpr std::size_t kOffActorBaseFlags = 0x38;
 constexpr std::uint32_t kActorBaseNoRumors = 0x2000;
 constexpr std::size_t kVtAddChange = 10;
 constexpr std::uint32_t kChangeNoRumors = 0x80000000;
+
+// ---------------------------------------------------------------------------
+// Low-process movement queue (legacy/movement_queue.cpp,
+// docs/commentary/tes_runtime_movement_queue.md#pool-overflow-deadlock)
+// ---------------------------------------------------------------------------
+
+// ProcessLists::QueueMovementUpdate(lists, Actor*) (1.6.1170 0x768db0): takes a node from the 1024-node pool
+// (PoolPop 41507 on kMovementPool), stores the actor's handle (37476) in it and pushes it on kMovementQueue
+// (QueuePush 41497); with the pool empty it runs the actor's MovementControllerNPC drain (41717 on *37792)
+// inline. Called (`call rel32`) by the low-process actor updates 37347 (+0x4dc) and 37351 (+0xfa).
+constexpr std::uint64_t kQueueMovementUpdate = 41298;
+constexpr std::uint64_t kMovementPoolPop = 41507;
+constexpr std::uint64_t kMovementQueuePush = 41497;
+constexpr std::uint64_t kMovementPool = 404452;
+constexpr std::uint64_t kMovementQueue = 404447;
+constexpr std::uint64_t kActorGetHandle = 37476;
+constexpr std::uint64_t kActorMovementController = 37792;
+constexpr std::uint64_t kMovementControllerDrain = 41717;
+// ProcessLists::UpdateNonHighActors (0x768ed0): runs the low-list helper jobs, then drains kMovementQueue on the
+// main thread with no lock held. Called (`call rel32`) by 40445 (+0x3de) and 40485 (+0x141).
+constexpr std::uint64_t kUpdateNonHighActors = 41301;
+// The per-frame job table's "Low messages" entry (0x2011bd0: the job 0x6d2c30, then its name): the job that tail-calls
+// 41297 to drain kMovementQueue on a worker thread once the "Update low list helper" jobs are done. Measured live: 41297
+// runs about 60 times a second, every frame, while 41301 is the path the table's jobs do not take.
+constexpr std::uint64_t kLowMessagesJob = 380536;
 
 }  // namespace tesruntime::ids

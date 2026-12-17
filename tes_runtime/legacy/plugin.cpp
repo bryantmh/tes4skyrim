@@ -19,6 +19,7 @@
 #include "engine.h"
 #include "karma_notice.h"
 #include "log.h"
+#include "movement_queue.h"
 #include "old_cosave.h"
 #include "part.h"
 #include "paths.h"
@@ -217,6 +218,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
         part->load(start);
     }
     mw::StartRadiation(start.messaging);
+    InstallMovementQueue();
     Log("settings: MCM events %s", InstallSettingsEvents(start.messaging) ? "installed" : "NOT installed");
     return true;
 }

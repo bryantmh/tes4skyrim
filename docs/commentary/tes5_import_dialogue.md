@@ -2059,6 +2059,22 @@ player cannot answer).
 Choices into a zero-INFO topic are dropped as well. Those topics are never
 emitted (`EMPTY_DIAL_FIDS`) and Oblivion never showed them either.
 
+<a id="unemitted-topic-choices"></a>
+**A plugin with masters also drops choices into topics it never emits**
+(`UNEMITTED_DIAL_FIDS`, filled by `groups.register_unemitted_topics` before the
+nested overrides convert): its own topics `should_skip_dial` drops, and topics a
+converted master owns but never emitted (`MasterIndex.owns` and not in the
+index; an override of one has no base, so this plugin cannot emit it either).
+Most of a dependent plugin's new INFOs sit under a MASTER's topic and convert in
+the nested pass, which the groups-only `_strip_dead_tclt` never reaches. The say
+map is filled from the whole plugin first, or `is_npc_to_npc_conversation`
+fails safe and keeps every Type-1 topic. A dangling TCLT loops the engine's load
+forever ([why](tes5_import_override.md#unresolvable-list-entry-loops)): Better
+Cities Resources.esm had 445 on 80 INFOs (Oblivion's `TRANSITION`,
+`AnswerNegative` family and its own NPC-to-NPC `BANSkingradNPCRumourResponse`),
+0 after. Masterless plugins are unchanged. Test:
+`tests/test_dialog.py::TestINFO::test_tclt_drops_choices_into_topics_the_master_never_emitted`.
+
 <a id="fallout-greeting-choices"></a>
 **Fallout greetings keep their choices.** A Fallout line's choices replace the topic list, as a Skyrim TCLT
 does (Moira Brown's first greeting lists only her three replies, in FO3 and converted). So a Fallout source

@@ -76,6 +76,9 @@ _PLAYER_BASE_FID = 0x07     # NPC_ Player — see text_reader.PLAYER_BASE_FID
 #: Remapped fids of TES4 topics with NO INFOs; never emitted, so no TCLT dangles.
 EMPTY_DIAL_FIDS: set = set()
 
+#: Remapped fids of topics a plugin with masters never emits (set_unemitted_topics).
+UNEMITTED_DIAL_FIDS: set = set()
+
 #: (info_fid24, resp_num) -> spoken text; the .lip generator needs the transcript.
 lip_texts: dict = {}
 
@@ -747,28 +750,38 @@ def _info_tclt(rec: dict, bark_dial_fids, menu_topic_fids=()) -> bytes:
     See: docs/commentary/tes5_import_dialogue.md#info-tclt-choice-filter
     """
     def _keep_choice(cfid: int) -> bool:
-        """True when this choice target survives the bark/menu/empty filters."""
+        """True when this choice target survives the bark/menu/never-emitted filters."""
         if not cfid:
             return False
         if bark_dial_fids is not None and (cfid in bark_dial_fids
                                            or cfid in menu_topic_fids):
             return False
-        if cfid in EMPTY_DIAL_FIDS:
-            return False
-        return True
+        return cfid not in EMPTY_DIAL_FIDS and cfid not in UNEMITTED_DIAL_FIDS
 
-    out = b''
-    choice_count = get_int(rec, 'ChoiceCount')
-    if choice_count > 0:
-        for i in range(choice_count):
-            cfid = get_formid(rec, f'Choice[{i}]')
-            if _keep_choice(cfid):
-                out += pack_formid_subrecord('TCLT', cfid)
-    else:
-        cfid = get_formid(rec, 'TCLT.Choice')
-        if _keep_choice(cfid):
-            out += pack_formid_subrecord('TCLT', cfid)
-    return out
+    return b''.join(pack_formid_subrecord('TCLT', cfid) for cfid in choice_fids(rec) if _keep_choice(cfid))
+
+
+def choice_fids(rec: dict) -> list:
+    """The INFO's remapped TCLT choice targets, in authored order."""
+    count = get_int(rec, 'ChoiceCount')
+    if count > 0:
+        return [get_formid(rec, f'Choice[{i}]') for i in range(count)]
+    return [get_formid(rec, 'TCLT.Choice')]
+
+
+def set_unemitted_topics(by_type: dict, master_index) -> int:
+    """Refill UNEMITTED_DIAL_FIDS for a plugin with masters; the count.
+
+    Its own skipped topics, and choice targets a converted master owns but never emitted (no base to override).
+    See: docs/commentary/tes5_import_dialogue.md#info-tclt-choice-filter
+    """
+    UNEMITTED_DIAL_FIDS.clear()
+    if master_index is not None:
+        UNEMITTED_DIAL_FIDS.update(get_formid(d, 'FormID') for d in by_type.get('DIAL', []) if should_skip_dial(d))
+        UNEMITTED_DIAL_FIDS.update(
+            f for rec in by_type.get('INFO', []) for f in choice_fids(rec)
+            if f and master_index.owns(f) and f not in master_index)
+    return len(UNEMITTED_DIAL_FIDS)
 
 
 def _info_responses(rec: dict) -> bytes:
@@ -918,19 +931,8 @@ def voice_file_prefix(quest_edid: str, topic_edid: str) -> str:
 # ===========================================================================
 
 def collect_tclt_target_fids(by_type: dict) -> set:
-    """DIAL FormIDs that are TCLT choice targets (reachable only via a parent
-    INFO's choice list) -> these get a Normal (non-top-level) branch."""
-    targets = set()
-    for rec in by_type.get('INFO', []):
-        cc = get_int(rec, 'ChoiceCount')
-        for i in range(cc):
-            cfid = get_formid(rec, f'Choice[{i}]')
-            if cfid:
-                targets.add(cfid)
-        cfid = get_formid(rec, 'TCLT.Choice')
-        if cfid:
-            targets.add(cfid)
-    return targets
+    """DIAL FormIDs some INFO offers as a choice; they get a Normal (non-top-level) branch."""
+    return {f for rec in by_type.get('INFO', []) for f in choice_fids(rec) if f}
 
 
 # owner quest fid -> converted GREETING topic fid, filled while bark topics are

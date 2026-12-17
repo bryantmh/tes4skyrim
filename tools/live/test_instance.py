@@ -95,10 +95,10 @@ BRIDGE_DLL = os.path.join(REPO, 'game_bridge', 'TESGameBridge.dll')
 ROOT_FILES = ('steam_api64.dll', 'bink2w64.dll', 'd3dcompiler_46.dll', 'tbb.dll',
               'tbbmalloc.dll', 'Skyrim_Default.ini', 'Low.ini', 'Medium.ini', 'High.ini',
               'Ultra.ini')
-#: Tick unfocused, no intro, no Bethesda.net "Thanks for buying" box, no idle camera orbit around the player.
+#: Tick unfocused, no intro, no Bethesda.net "Thanks for buying" box, no idle camera orbit, the Papyrus log always on.
 SKYRIM_INI = (('General', 'bAlwaysActive', '1'), ('General', 'sIntroSequence', ''),
               ('Bethesda.net', 'bEnablePlatform', '0'), ('Bethesda.net', 'bAutoSkipMainMenuLogin', '1'),
-              ('Camera', 'fAutoVanityModeDelay', '1000000'))
+              ('Camera', 'fAutoVanityModeDelay', '1000000'), ('Papyrus', 'bEnableLogging', '1'))
 #: Low preset + a small hidden window; FULL volume (sandbox mutes): docs/commentary/headless_testing.md#sandbox-mute
 PREFS_INI = (('Display', 'bFull Screen', '0'), ('Display', 'bBorderless', '1'),
              ('Display', 'iSize W', '640'), ('Display', 'iSize H', '360'),
@@ -933,9 +933,8 @@ def speed(cell: str, settle: float, commands: list, seconds: float) -> None:
 #: Settings `--fast` adds: frames of a fixed game step steered to ~25x real time; the path queue cap x 25 (default 50).
 FAST_INI = ['Skyrim.ini:General:iFPSClamp=60', 'Skyrim.ini:Display:iVSyncPresentInterval=0',
             'Skyrim.ini:Display:bLockFramerate=0', 'Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1250']
-#: Settings `questtest` adds: the Papyrus log, and subtitles, without which no spoken line is recorded.
-PAPYRUS_INI = ['Skyrim.ini:Papyrus:bEnableLogging=1', 'SkyrimPrefs.ini:Interface:bGeneralSubtitles=1',
-               'SkyrimPrefs.ini:Interface:bDialogueSubtitles=1']
+#: Settings `questtest` adds: subtitles, without which no spoken line is recorded.
+PAPYRUS_INI = ['SkyrimPrefs.ini:Interface:bGeneralSubtitles=1', 'SkyrimPrefs.ini:Interface:bDialogueSubtitles=1']
 
 def checkpoint_name(case: str) -> str:
     """The sandbox save made after `case` passed."""

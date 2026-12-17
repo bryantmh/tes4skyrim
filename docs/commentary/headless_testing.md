@@ -765,8 +765,9 @@ FormIDs:
 
 Measured against the export: every ACHR, NPC_, QUST and REFR EditorID in
 Oblivion.esm (10,875) and Nehrim.esm (6,645) resolves. Each case's line also
-lists the Papyrus error lines logged during it (`questtest` turns on
-`bEnableLogging`).
+lists the Papyrus error lines logged during it. Every instance launch writes
+`bEnableLogging=1` (`SKYRIM_INI`), so the Papyrus log exists for any run, not
+just `questtest`.
 
 Both runtimes run this one step loop, so a `.tes4test` uses exactly the
 `.mwtest` grammar: MorrowindRuntime's `plugin/test_backend.cpp` hands it the
@@ -1024,3 +1025,7 @@ the line.
 
 - One instance at a time (one pipe, `\\.\pipe\tes_test_bridge`, and one
   desktop name).
+- <a id="outer-timeout-kills-the-game"></a>A shell `timeout` around `questtest`/`mwtest` must outlast the run's own
+  `--timeout` plus the launch (~20 s). Git Bash's `timeout` ends the whole Windows process tree, the game included,
+  and the runner then reports `GAME EXITED` as if the game had crashed. On 2026-12-16 two "exits after the wait
+  autosave" were exactly that; with `--timeout 85` inside `timeout 119` the game ran through every wait.

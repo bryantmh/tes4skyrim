@@ -118,7 +118,9 @@ HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kSetHasNoRumors': {SE_VERSION: 0x1195a0, 'VR': 0x129b80},
                'kRemoveHasNoRumors': {SE_VERSION: 0x1196e0, 'VR': 0x129cc0},
                'kActorIsRunningNative': {SE_VERSION: 0x9584f0, 'VR': 0x992460},
-               'kWeaponSheathName': {SE_VERSION: 0x231a60, 'VR': 0x242dd0}}
+               'kWeaponSheathName': {SE_VERSION: 0x231a60, 'VR': 0x242dd0},
+               'kUpdateNonHighActors': {SE_VERSION: 0x6d46d0, 'VR': 0x6fb570},
+               'kLowMessagesJob': {SE_VERSION: 0x1dee4c0, 'VR': 0x1eab610}}
 
 #: SKSE's packed runtime version of each pre-AE build: major<<24 | minor<<16 | build<<4.
 RUNTIMES = {SE_VERSION: 0x01050610, 'VR': 0x010400F0}

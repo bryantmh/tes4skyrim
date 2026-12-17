@@ -48,7 +48,7 @@ from .converter import (DIAL_TYPE_CONVERSATION, SERVICE_MENU_SCRIPTS,
     CONV_KEEP_EDIDS,
     is_npc_to_npc_conversation, make_conversation_quest,
     make_generic_quest, register_conversation_chains,
-    SCENE_TOPIC, classify_topic, collect_tclt_target_fids,
+    SCENE_TOPIC, choice_fids, classify_topic, collect_tclt_target_fids, set_unemitted_topics,
     convert_DIAL, convert_INFO, make_dlbr, make_dlvw, no_rumors_gate, service_menu_entry,
     service_menu_kind,
     should_skip_dial, voice_file_prefix,
@@ -232,6 +232,17 @@ def _bark_dial_fids(dials) -> set:
     return out
 
 
+def register_unemitted_topics(by_type: dict, master_index) -> int:
+    """Fill the say map, then the run's never-emitted topics (set_unemitted_topics); the count.
+
+    Runs before a dependent plugin's nested INFOs convert, so their choices see the skip decision too.
+    """
+    if master_index is not None:
+        _ensure_say_topics(by_type)
+        _fill_say_dispositions(by_type)
+    return set_unemitted_topics(by_type, master_index)
+
+
 def _fill_say_dispositions(by_type: dict) -> None:
     """Fill SAY_TOPIC_DISPOSITIONS; must run before the first should_skip_dial.
 
@@ -256,9 +267,7 @@ def _fill_say_dispositions(by_type: dict) -> None:
 
 def _conversation_choices(info_rec: dict, bark_dial_fids) -> list:
     """The topics `info_rec` offers as choices, leaving out bark topics."""
-    fids = [get_formid(info_rec, f'Choice[{i}]') for i in range(get_int(info_rec, 'ChoiceCount'))]
-    fids.append(get_formid(info_rec, 'TCLT.Choice'))
-    return [fid for fid in fids if fid and fid not in bark_dial_fids]
+    return [fid for fid in choice_fids(info_rec) if fid and fid not in bark_dial_fids]
 
 
 def _scan_bark_choice_links(dials, infos, offset, script_vars):
@@ -608,17 +617,15 @@ def _strip_dead_tclt(infos: list, skipped_fids: set):
     for rec in infos:
         cc = get_int(rec, 'ChoiceCount')
         if cc > 0:
-            kept = [rec.get(f'Choice[{i}]', '0') for i in range(cc)
-                    if get_formid(rec, f'Choice[{i}]') not in skipped_fids]
+            kept = [rec.get(f'Choice[{i}]', '0') for i, f in enumerate(choice_fids(rec))
+                    if f not in skipped_fids]
             for i in range(cc):
                 rec.pop(f'Choice[{i}]', None)
             rec['ChoiceCount'] = str(len(kept))
             for i, raw in enumerate(kept):
                 rec[f'Choice[{i}]'] = raw
-        else:
-            cfid = get_formid(rec, 'TCLT.Choice')
-            if cfid and cfid in skipped_fids:
-                rec.pop('TCLT.Choice', None)
+        elif choice_fids(rec)[0] in skipped_fids:
+            rec.pop('TCLT.Choice', None)
 
 
 def _topic_voice_types(child_infos: list, npc_to_vtyp: dict, offset: int) -> set:

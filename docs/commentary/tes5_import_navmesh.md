@@ -4864,6 +4864,32 @@ the allocator's `_derived_taken` set, and since collisions are resolved by
 rehashing against that set, unrelated derived ids in the same plugin could move —
 drift for records that have nothing to do with navmesh.
 
+### <a id="door-edits-in-master-cells"></a>A plugin that edits a load door rebuilds that cell's navmesh
+
+**Code:** `navmesh/pool.py:door_edit_cells`, `_add_master_pgrds`.
+
+Oblivion paths actors between cells by door position, so a plugin can add, move,
+re-point or strip a load door in a master's cell without touching that cell's
+pathgrid. Skyrim needs a door triangle naming the door in that cell's navmesh. Jobs
+followed only the plugin's own pathgrids, so such a cell kept the master's navmesh:
+the plugin's doors had no triangle, and doors it stripped kept theirs.
+
+Measured on Better Cities 6.6.0 (Oblivion.esm + Resources + Full): 483 load doors
+Full.esp adds sit in cells whose navmesh came from a master (236 Oblivion, 247
+Resources), none with a door triangle; Oblivion alone has 57 such doors. One is the
+Castle Skingrad Courtyard's new door.
+
+A cell where the plugin places a teleport door, or changes a door's `XTEL.Door` or
+position, or strips a master door's teleport, now gets the masters' pathgrids as
+jobs. The existing master-cell path does the rest: the geometry merges the masters'
+references and the job adopts the master's NAVM FormID, so the rebuilt mesh
+overrides the master's.
+
+The pathgrids also join `by_type['PGRD']`, as a seeded pathgrid does. The cell
+writers and the override path's `_attach_navmesh` find a navmesh only through a
+PGRD in that list: the first build without it generated the Castle Skingrad
+Courtyard's mesh (9 door links) and wrote none of the 576 rebuilt cells.
+
 ### <a id="cross-plugin-edge-links"></a>Edge links across a plugin boundary
 
 **Code:** `navmesh/edge_links.py:_master_neighbour_views`, `_repack`.

@@ -23,6 +23,8 @@ Later Issues:
 
 	6 - Optional Skyrim creature remapping
 
+	7 - OBSE load-time scripting: convert GetGameLoaded (now always 0), RunBatchScript (now dropped) and a real FileExists (now always 1), and ship the INIs a script runs as loose files; this makes Better Cities' INI open cities on load (hand-flipping OBCSkingradToggle from an interior already works) and sets Morroblivion's mwFnInitialize defaults, but wakes 8 Morroblivion and 2 Nehrim on-load blocks, so rerun both games' cases
+
 Minor Issues:
 	1 - Improve landscape layer blending
 

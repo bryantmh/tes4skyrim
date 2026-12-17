@@ -9,6 +9,7 @@ GlobalVariable Property SheetHotkey Auto
 GlobalVariable Property GunsReloadKey Auto
 GlobalVariable Property GunsZoomKey Auto
 GlobalVariable Property DismembermentEnabled Auto
+GlobalVariable Property DeferredMovement Auto
 
 int[] optionIds
 
@@ -17,7 +18,7 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[6]
+	optionIds = new int[7]
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	AddHeaderOption("Morrowind character sheet")
 	AddSetting(0)
@@ -28,6 +29,8 @@ Event OnPageReset(string a_page)
 	AddSetting(4)
 	AddHeaderOption("Fallout dismemberment")
 	AddSetting(5)
+	AddHeaderOption("Stability")
+	AddSetting(6)
 EndEvent
 
 Event OnOptionSelect(int a_option)
@@ -86,8 +89,10 @@ GlobalVariable Function SettingGlobal(int i)
 		return GunsReloadKey
 	elseif i == 4
 		return GunsZoomKey
+	elseif i == 5
+		return DismembermentEnabled
 	endif
-	return DismembermentEnabled
+	return DeferredMovement
 EndFunction
 
 string Function SettingName(int i)
@@ -101,8 +106,10 @@ string Function SettingName(int i)
 		return "Guns.ReloadKey"
 	elseif i == 4
 		return "Guns.ZoomKey"
+	elseif i == 5
+		return "Dismemberment.Enabled"
 	endif
-	return "Dismemberment.Enabled"
+	return "Stability.DeferredMovement"
 EndFunction
 
 string Function SettingLabel(int i)
@@ -116,8 +123,10 @@ string Function SettingLabel(int i)
 		return "Reload key"
 	elseif i == 4
 		return "Aim key"
+	elseif i == 5
+		return "Dismemberment"
 	endif
-	return "Dismemberment"
+	return "Deferred far-away movement"
 EndFunction
 
 string Function SettingInfo(int i)
@@ -131,6 +140,8 @@ string Function SettingInfo(int i)
 		return "Reloads the Fallout gun in your hands."
 	elseif i == 4
 		return "Held to aim a Fallout gun down its sights."
+	elseif i == 5
+		return "A killing blow from a Fallout weapon can sever or blow off the limb it struck, as the weapon allows. Off: bodies stay whole."
 	endif
-	return "A killing blow from a Fallout weapon can sever or blow off the limb it struck, as the weapon allows. Off: bodies stay whole."
+	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

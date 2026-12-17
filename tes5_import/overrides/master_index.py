@@ -121,6 +121,10 @@ class MasterIndex:
     def __contains__(self, formid: int) -> bool:
         return formid in self._offsets
 
+    def owns(self, formid: int) -> bool:
+        """True when `formid`'s index byte names this converted master."""
+        return (formid >> 24) == self.own_index
+
     def __len__(self) -> int:
         return len(self._offsets)
 
@@ -503,6 +507,10 @@ class ChainedMasterIndex:
     def __contains__(self, formid: int) -> bool:
         idx, own = self._route(formid)
         return idx is not None and own in idx
+
+    def owns(self, formid: int) -> bool:
+        """True when `formid`'s index byte names one of these converted masters."""
+        return ((formid >> 24) & 0xFF) in self._by_slot
 
     def __len__(self) -> int:
         return len(self.formids())

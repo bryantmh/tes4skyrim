@@ -1812,6 +1812,13 @@ FO3 load: the hold matched 16 (Uncle Roe and the Canterbury residents in Roe's h
 caravan brahmin), the full copy 6, both 2, neither 5. For a plugin with masters the owner is the real quest; when
 it is not running the copy runs where the alias does not, as the package did in the source game.
 
+<a id="own-copies-of-overridden-packages"></a>**A master package the plugin overrides gets its copy too.**
+`plan_own_copies` plans a copy for every quest-owned package of the plugin's export an actor lists, overrides
+of master packages included, so `pipeline_records.pack_records` writes the copy on the override branch as well.
+It used to skip it, and the PKID then named a missing PACK, which loops the engine's load forever
+([why](tes5_import_override.md#unresolvable-list-entry-loops)): Better Cities Full.esp had 92 such entries on 56
+NPCs, 0 after (confirmed in game 2026-12-16).
+
 **Blast radius.** No FormID moved (copies are new PACKs; only PKID lists change). Each game was started on the
 Skyrim test instance through TESGameSelect, as a player starts it, and every persistent actor's position read
 once the game had begun: for a build without copies, then twice for the build with them. Moves the two runs of

@@ -49,6 +49,7 @@ GLOBALS = (
     ("GunsReloadKey", "LegacyRuntime_GunsReloadKey", 0x01000804),
     ("GunsZoomKey", "LegacyRuntime_GunsZoomKey", 0x01000805),
     ("DismembermentEnabled", "LegacyRuntime_DismembermentEnabled", 0x01000806),
+    ("DeferredMovement", "LegacyRuntime_DeferredMovement", 0x01000807),
 )
 
 #: The archive paths of the plugin, its .seq and the compiled script.

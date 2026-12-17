@@ -23,8 +23,15 @@ constexpr IdRva kBuild1597[] = {
     {23896, 0x33a7c0},  // kQuestInstanceText
     {25659, 0x391310},  // kInfoChoices
     {35182, 0x56b600},  // kAddEventSink
+    {37476, 0x5e2b60},  // kActorGetHandle
+    {37792, 0x5ff590},  // kActorMovementController
     {39301, 0x64dea0},  // kDialogueIdleLeft
     {39302, 0x64dec0},  // kDialogueIdleAdd
+    {41298, 0x6d4620},  // kQueueMovementUpdate
+    {41301, 0x6d46d0},  // kUpdateNonHighActors
+    {41497, 0x6e3ee0},  // kMovementQueuePush
+    {41507, 0x6e4540},  // kMovementPoolPop
+    {41717, 0x6ef230},  // kMovementControllerDrain
     {51018, 0x8564e0},  // kItemListSelected
     {51200, 0x862c80},  // kCraftingMenuProcessMessage
     {51239, 0x865aa0},  // kAlchemyMenuCtor
@@ -80,11 +87,14 @@ constexpr IdRva kBuild1597[] = {
     {215210, 0x16b00d8},  // kAlchemyMenuVtable
     {215494, 0x16b4600},  // kInventoryMenuVtable
     {237541, 0x176fdd0},  // kControllerManagerVtable
+    {380536, 0x1dee4c0},  // kLowMessagesJob
     {400269, 0x1ebe428},  // kDataHandler
     {400327, 0x1ebeb20},  // kMenuManagerSingleton
     {401099, 0x2eff988},  // kMenuTopicManager
     {402638, 0x2f25250},  // kUserEventsSingleton
     {403521, 0x2f26ef8},  // kPlayerSingleton
+    {404447, 0x2f3c910},  // kMovementQueue
+    {404452, 0x2f40920},  // kMovementPool
     {406362, 0x2f4e690},  // kMessageBoxQueue
     {412058, 0x3032c50},  // kScaleformAllocator
 };
@@ -103,8 +113,15 @@ constexpr IdRva kBuildVR[] = {
     {23896, 0x34a080},  // kQuestInstanceText
     {25659, 0x3a0b90},  // kInfoChoices
     {35182, 0x571c00},  // kAddEventSink
+    {37476, 0x5eb200},  // kActorGetHandle
+    {37792, 0x607da0},  // kActorMovementController
     {39301, 0x6571f0},  // kDialogueIdleLeft
     {39302, 0x657210},  // kDialogueIdleAdd
+    {41298, 0x6fb4c0},  // kQueueMovementUpdate
+    {41301, 0x6fb570},  // kUpdateNonHighActors
+    {41497, 0x70ad10},  // kMovementQueuePush
+    {41507, 0x70b370},  // kMovementPoolPop
+    {41717, 0x716120},  // kMovementControllerDrain
     {51018, 0x8808a0},  // kItemListSelected
     {51200, 0x88e0c0},  // kCraftingMenuProcessMessage
     {51239, 0x891000},  // kAlchemyMenuCtor
@@ -160,11 +177,14 @@ constexpr IdRva kBuildVR[] = {
     {215210, 0x1733828},  // kAlchemyMenuVtable
     {215494, 0x1738890},  // kInventoryMenuVtable
     {237541, 0x17f9e08},  // kControllerManagerVtable
+    {380536, 0x1eab610},  // kLowMessagesJob
     {400269, 0x1f82ad8},  // kDataHandler
     {400327, 0x1f83200},  // kMenuManagerSingleton
     {401099, 0x2fc4878},  // kMenuTopicManager
     {402638, 0x2fea140},  // kUserEventsSingleton
     {403521, 0x2feb9f0},  // kPlayerSingleton
+    {404447, 0x3001ba0},  // kMovementQueue
+    {404452, 0x3005bb0},  // kMovementPool
     {406362, 0x3013ac8},  // kMessageBoxQueue
     {412058, 0x318ce40},  // kScaleformAllocator
 };
