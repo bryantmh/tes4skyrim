@@ -344,7 +344,7 @@ def group_plugins(session, owed: dict, masters=None) -> list:
     `owed` is {plugin: [step keys]}, masters first (`games.masters_first`); `masters` is {plugin: [masters]}.
     """
     groups, group_of = [], {}
-    for plugin, steps in owed.items():
+    for plugin, steps in _shared_steps(owed).items():
         if not steps:
             continue
         key = (tuple(k for k, *_ in STEPS if k in set(steps)), session.two_sided_on(plugin))
@@ -356,6 +356,21 @@ def group_plugins(session, owed: dict, masters=None) -> list:
         groups[at][1].append(plugin)
         group_of[plugin.lower()] = at
     return [(plugins, list(steps), two_sided) for (steps, two_sided), plugins in groups]
+
+
+def _shared_steps(owed: dict) -> dict:
+    """`owed` with each plugin of an added mod owing every shared step (`GROUP_STEPS`) any plugin of it owes.
+
+    Equal step lists put the mod's plugins in one convert.py, which converts their one payload once.
+    See: docs/commentary/version_upgrade_planning.md#group-steps
+    """
+    shared = {}
+    for plugin, steps in owed.items():
+        mod = version_info.group_key(plugin)
+        if mod and steps:
+            shared.setdefault(mod, set()).update(set(steps) & version_info.GROUP_STEPS)
+    return {plugin: [*steps, *sorted(shared.get(version_info.group_key(plugin), set()) - set(steps))]
+            if steps else steps for plugin, steps in owed.items()}
 
 
 def _cmd_start_mod(session) -> list:

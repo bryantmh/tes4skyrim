@@ -61,7 +61,7 @@ from tes5_import.base.objectives_falloutnv import objective_mirrors
 from script_convert.quest_fragments import (quest_fragment_psc,
                                             scripted_count, stage_fragments)
 from script_convert.say_durations import info_seconds, scan_voice_durations
-from script_convert.scro_refs import (preload_scro_refs, resolve_scro_aliases,
+from script_convert.scro_refs import (compiled_slots, preload_scro_refs, resolve_scro_aliases,
                                       scro_list)
 from script_convert.symbols import property_declarations, IMPLICIT_NAMES
 from script_convert.tes5.blocks import Kind, classify
@@ -602,7 +602,7 @@ def primed_converter(rec: dict, xref: CrossRefGraph, source: str) -> ScriptConve
     formid = rec.get('FormID', '')
     conv = ScriptConverter(xref)
     preload_scro_refs(conv, rec, xref)
-    conv.set_scro_aliases(resolve_scro_aliases(source, scro_list(rec), xref))
+    conv.set_scro_aliases(resolve_scro_aliases(source, scro_list(rec), xref, compiled_slots(rec)))
     conv.sc.quest_delay = _WORKER_CTX.get('quest_delays', {}).get(
         formid.upper(), 0.0)
     attached = xref.attached_signatures(formid)

@@ -31,7 +31,7 @@ from asset_convert.nif.door_anim_morrowind import (LOAD_DOOR_REACH,
                                                    strip_hingeless_swing,
                                                    widen_load_door)
 from asset_convert.nif.door_plan import door_needs_reach, mesh_is_door
-from asset_convert.nif.fixture_plan import mesh_is_fixture, mesh_is_moved, mesh_uses_anim
+from asset_convert.nif.fixture_plan import latched_fixture, mesh_is_fixture, mesh_is_moved, mesh_uses_anim
 from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies
 from asset_convert.nif.nif_materials_morrowind import (
     havok_material, sample_materials)
@@ -81,6 +81,9 @@ _MARKER_EXTRA = 'mrk'
 
 #: Shape name prefix of editor-only geometry when the root carries MRK.
 _MARKER_SHAPE_PREFIX = 'tri editormarker'
+
+#: Models whose RootCollisionNode hull seals a placed door's pick; they collide as rendered.
+_RENDER_COLLISION_MODELS = frozenset({'x/ex_vivec_pd_01.nif'})
 
 #: Skin partition limits; the values every vanilla Skyrim partition uses.
 _MAX_BONES_PER_PARTITION = 4
@@ -173,16 +176,19 @@ def collision_source(root) -> tuple:
     `subtree` is None when the mesh has no collision: an `NC`/`NCC` root
     extra on a FIXTURE no item names, or an EMPTY RootCollisionNode, which the
     engine treats as camera-only. `generated` is True when the render mesh
-    itself is the collision: no RootCollisionNode exists, or it is one box
-    the plugin places items inside and the render mesh has collidable shapes.
+    itself is the collision: no RootCollisionNode, or a box holding items
+    or a listed hull, and the render mesh has collidable shapes.
     See: docs/commentary/asset_convert_nif.md#morrowind-collision
+    See: docs/commentary/asset_convert_collision.md#hull-seals-a-door
     """
     flags = source_root_flags() or root_flag_extras(root)
     if mesh_is_fixture() and mesh_clutter_mass() is None and any(
             s.startswith(_NO_COLLISION_PREFIX) for s in flags):
         return None, False
     node = find_collision_node(source_children_owner(root))
-    if node is None or (_box_holds_items(node, root)
+    latched = latched_fixture()
+    if node is None or ((_box_holds_items(node, root)
+                         or (latched and latched[0] in _RENDER_COLLISION_MODELS))
                         and any(_collision_shapes(root, flags))):
         return root, True
     return (node if getattr(node, 'num_children', 0) else None), False

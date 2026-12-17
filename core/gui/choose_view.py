@@ -504,7 +504,8 @@ class ChooseView:
         self.ctx.ui.status_step = "Ready"
         self.import_pick = mods.ImportPick(manifest, by_plugin)
         folders = games.data_folders(self.games)
-        target = mods.game_for(self.import_pick.masters(), folders)
+        here = [g for g in folders if self.game and g["id"] == self.game["id"]]
+        target = mods.game_for(self.import_pick.masters(), here + folders)
         game = next((g for g in folders if g["id"] == target), self.game)
         self.import_pick.game = game
         ui = self.ctx.ui

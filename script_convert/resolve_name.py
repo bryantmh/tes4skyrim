@@ -121,7 +121,7 @@ def resolve(conv, expr: str, extends: str) -> str:
         from script_convert.emit import dispatch as _dispatch
         return _dispatch.emit_command(conv, None, expr, extends)
 
-    record = _record(conv, expr, low)
+    record = _record(conv, expr)
     if record is not None:
         return record
 
@@ -297,7 +297,7 @@ def _quoted(conv, inner: str, extends: str) -> str:
         return conv.sc.var_renames.get(low, inner)
     if low in ('player', 'playerref'):
         return 'Game.GetPlayer()'
-    resolved = _record(conv, inner, low)
+    resolved = _record(conv, inner)
     return resolved if resolved is not None else '"%s"' % inner
 
 
@@ -326,29 +326,34 @@ def script_type_binds(xref, ptype: str, fid: str) -> bool:
             and bool(xref.unique_placed_ref(fid)))
 
 
-def _record(conv, expr: str, low: str):
-    """A record the plugin defines, as a typed property.  None if unknown."""
+def record_formid(conv, expr: str) -> tuple:
+    """(FormID, the record's own EditorID) for `expr` as a FormID, an EditorID, a digit-stripped spelling or a
+    stale one the SCRO table recovers; ('', expr) when it names no record."""
     xref = conv.xref
     if xref is None:
-        return None
-
-    if _FORMID_RE.fullmatch(expr) and (not expr.isdigit()
-                                       or expr.startswith('0')):
-        edid = xref.formid_to_edid.get(expr.upper().zfill(8), '')
-        if edid:
-            expr, low = edid, edid.lower()
-
-    fid = xref.edid_to_formid.get(low, '')
+        return '', expr
+    if _FORMID_RE.fullmatch(expr) and (not expr.isdigit() or expr.startswith('0')):
+        expr = xref.formid_to_edid.get(expr.upper().zfill(8), '') or expr
+    low = expr.lower()
+    fid = xref.edid_to_formid.get(low, '') or digit_stripped_formid(xref, low)
     if not fid:
-        fid = digit_stripped_formid(xref, low)
-    if not fid:
-        # Stale source spelling -- recover it from this record's SCRO table.
         alias = conv._scro_alias_for(expr)
-        if alias:
-            expr, low = alias, alias.lower()
-            fid = xref.edid_to_formid.get(low, '')
+        fid = alias and xref.edid_to_formid.get(alias.lower(), '')
+    return (fid, xref.formid_to_edid.get(fid, expr)) if fid else ('', expr)
+
+
+def record_property_name(conv, expr: str) -> str:
+    """The property name of the record `expr` spells, keyed on the record's own EditorID; `expr`'s when none."""
+    return safe_property_name(record_formid(conv, expr)[1])
+
+
+def _record(conv, expr: str):
+    """A record the plugin defines, as a typed property.  None if unknown."""
+    xref = conv.xref
+    fid, canon = record_formid(conv, expr)
     if not fid:
         return None
+    expr = canon
 
     rtype = xref.record_type.get(fid, '')
     ptype = papyrus_type_for(xref, fid, rtype)
@@ -362,7 +367,6 @@ def _record(conv, expr: str, low: str):
     # local spelling created a SECOND entry differing only in case -- and since
     # Papyrus is also case-insensitive the two declarations collided, the
     # caller's type lost, and the call became "undefined function".
-    canon = xref.formid_to_edid.get(fid, expr)
     safe = safe_property_name(canon)
     conv.sc.property_refs[safe] = ptype
     return conv._global_read(safe) if ptype == 'GlobalVariable' else safe

@@ -78,6 +78,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from asset_convert.sources import source_registry
 from core.gui.config import GLOBAL_ACTIONS, STEPS
 from output_layout import DATA_ROOT
 
@@ -85,8 +86,12 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 VERSION_FILE = SCRIPT_DIR / "VERSION"
 STATE_FILE   = DATA_ROOT / ".conversion_state.json"
+#: Where the source registry (imported mods, Data folders, each plugin's home) lives.
+EXPORT_DIR   = DATA_ROOT / "export"
 #: See: docs/commentary/version_upgrade_planning.md#saved-table
 TABLE_FILE   = DATA_ROOT / ".release_steps.json"
+#: Bumped when `steps_from_tag_message` reads checklists differently, so a table it saved is fetched again.
+TABLE_PARSER = 2
 #: {"<from>..<to>": [step labels]}: development stamps' commit ranges, each worked out once.
 COMMIT_STEPS_FILE = DATA_ROOT / ".commit_steps.json"
 
@@ -455,7 +460,7 @@ def forget_step(step_key: str, plugins) -> int:
     steps = state.get("steps")
     if not isinstance(steps, dict):
         return 0
-    keys = {(_group_key(p) if step_key in GROUP_STEPS else None) or _plugin_key(p) for p in plugins}
+    keys = {(group_key(p) if step_key in GROUP_STEPS else None) or _plugin_key(p) for p in plugins}
     dropped = sum(1 for k in keys if isinstance(steps.get(k), dict) and steps[k].pop(step_key, None) is not None)
     if dropped:
         _save_state(state)
@@ -502,10 +507,7 @@ def record_step_run(step_key: str, plugin: str | None,
     if step_key in GLOBAL_STEPS:
         key = GLOBAL_PLUGIN_KEY
     else:
-        # A shared-asset step converts the whole mod's payload at once, so it
-        # is recorded against the MOD, falling back to the plugin when this is
-        # not an imported mod -- which is every game-Data plugin.
-        key = _group_key(plugin) if step_key in GROUP_STEPS else None
+        key = group_key(plugin) if step_key in GROUP_STEPS else None
         key = key or _plugin_key(plugin)
     entry = steps.setdefault(key, {})
     entry[step_key] = version
@@ -527,10 +529,12 @@ def source_path_for(plugin: str | None) -> str | None:
 
 
 def _plugin_key(plugin: str | None) -> str:
-    # Case-insensitive: the GUI's combo and the CLI's -f differ in case for the
-    # same file often enough that keying on the raw string splits one plugin's
-    # history in two.
-    return (plugin or "").strip().lower() or "*"
+    """`plugin`'s state key: its output folder's name as read now, lowercased; "*" for none.
+
+    See: docs/commentary/asset_convert_mod_ingest.md#same-named-plugins
+    """
+    name = (plugin or "").strip()
+    return (name and source_registry.variant_folder(EXPORT_DIR, name) or name).lower() or "*"
 
 
 def _merge_newer(merged: dict, entry, keys) -> None:
@@ -574,12 +578,7 @@ def steps_run_at(plugin: str | None) -> dict[str, str]:
     got = steps.get(_plugin_key(plugin))
     if isinstance(got, dict):
         merged.update({k: v for k, v in got.items() if isinstance(v, str)})
-
-    # Shared-asset steps recorded against this plugin's MOD count for it: one
-    # conversion of the group payload covers every plugin that reads it, so
-    # running Meshes for one plugin of a resource pack must not leave its
-    # siblings looking like they still owe the step.
-    gkey = _group_key(plugin)
+    gkey = group_key(plugin)
     if gkey:
         _merge_newer(merged, steps.get(gkey), GROUP_STEPS)
         # History written before shared-asset steps were group-scoped sits
@@ -636,21 +635,26 @@ _STEP_LINE = re.compile(r"^\s*\[[xX ]\]\s*(.+?)\s*$")
 _CHECKLIST_HEADING = "Steps to re-run in the GUI:"
 
 
-def steps_from_tag_message(message: str) -> list[str]:
-    """The step labels checked off in an annotated tag's message.
+#: A checklist entry's step number, which a renumbering changes; the name after it does not.
+_STEP_NUMBER = re.compile(r"^\d+\.\s*")
 
-    The tag message is ALREADY the authoritative record -- release_notes.py
-    writes the same checklist into it that it prints in the release notes -- so
-    reading it back needs no published file, nothing committed, and nothing
-    kept in sync.  A tag cut by hand simply has no checklist, which reads as a
-    hole and selects everything.
+#: Names older releases' checklists used for steps renamed since (core/gui/config.py's history).
+_FORMER_NAMES = {"patch skyrim": "body slot patch", "convert ui": "convert oblivion ui"}
+
+
+def _step_name(label: str) -> str:
+    """`label` without its step number, lowercased: "8. Scripts" -> "scripts"."""
+    return _STEP_NUMBER.sub("", label).strip().lower()
+
+
+def steps_from_tag_message(message: str) -> list[str]:
+    """Today's labels, in run order, of the steps a tag's checklist ticks, matched by step name.
+
+    See: docs/commentary/version_upgrade_planning.md#checklists-match-by-name
     """
-    steps = [m.group(1) for line in message.splitlines()
-             if (m := _STEP_LINE.match(line))]
-    # Keep only labels we recognise, in run order, so a typo in a hand-written
-    # tag cannot inject a step key the GUI has no checkbox for.
-    known = [label for _key, label in STEP_KEYS]
-    return [label for label in known if label in steps]
+    names = {_step_name(m.group(1)) for line in message.splitlines() if (m := _STEP_LINE.match(line))}
+    names |= {_FORMER_NAMES[n] for n in names if n in _FORMER_NAMES}
+    return [label for _key, label in STEP_KEYS if _step_name(label) in names]
 
 
 def steps_table(timeout: int = 8, refresh: bool = False
@@ -714,18 +718,19 @@ def steps_table(timeout: int = 8, refresh: bool = False
 
 
 def _saved_table() -> dict | None:
-    """The saved table if it lists this build's release (releases never change once cut), else None."""
+    """The saved table if this parser wrote it and it lists this build's release (releases never change), else None."""
     try:
-        table = json.loads(TABLE_FILE.read_text(encoding="utf-8"))
+        saved = json.loads(TABLE_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    table = saved.get("table") if isinstance(saved, dict) and saved.get("parser") == TABLE_PARSER else None
     return table if isinstance(table, dict) and _base_tag(current_version()) in table else None
 
 
 def _save_table(table: dict) -> None:
     """Keep the table for the next start (a failed write only costs a fetch)."""
     try:
-        TABLE_FILE.write_text(json.dumps(table, indent=1), encoding="utf-8")
+        TABLE_FILE.write_text(json.dumps({"parser": TABLE_PARSER, "table": table}, indent=1), encoding="utf-8")
     except OSError:
         pass
 
@@ -756,35 +761,27 @@ def _group_siblings(plugin: str | None) -> list:
     """Other plugins sharing `plugin`'s imported-mod asset tree."""
     if not plugin:
         return []
-    try:
-        from asset_convert.sources import source_registry
-    except ImportError:
-        return []
-    try:
-        members = source_registry.group_members(DATA_ROOT / 'export', plugin)
-    except Exception:
-        return []
+    members = source_registry.group_members(EXPORT_DIR, plugin)
     return [n for n in members if _plugin_key(n) != _plugin_key(plugin)]
 
 
-def _group_key(plugin: str | None) -> str | None:
-    """`mod:<group_id>` when `plugin` belongs to an imported mod, else None.
+def first_of_each_mod(plugins) -> list:
+    """`plugins` less every later plugin of an added mod: a shared step (`GROUP_STEPS`) converts its one payload.
 
-    The registry lives in asset_convert, which version.py must not hard-depend
-    on -- it is imported by tools that never load the pipeline. An unavailable
-    registry simply means "no group", and the step falls back to per-plugin
-    recording, which is the pre-existing behaviour.
+    See: docs/commentary/version_upgrade_planning.md#group-steps
     """
-    if not plugin:
-        return None
-    try:
-        from asset_convert.sources import source_registry
-    except ImportError:
-        return None
-    try:
-        entry = source_registry.get(SCRIPT_DIR / 'export', plugin)
-    except Exception:
-        return None
+    seen, out = set(), []
+    for plugin in plugins:
+        mod = group_key(plugin)
+        if mod not in seen:
+            out.append(plugin)
+            seen.add(mod or plugin.lower())
+    return out
+
+
+def group_key(plugin: str | None) -> str | None:
+    """`mod:<group_id>` when `plugin` belongs to an imported mod, else None."""
+    entry = source_registry.get(EXPORT_DIR, plugin)
     if not entry:
         return None
     gid = entry.get("group_id")

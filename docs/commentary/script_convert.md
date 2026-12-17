@@ -3739,6 +3739,40 @@ property name themselves via `_safe_property_name` and bypass both — that is
 why SE02 still emitted `SE02FIN.Start()` after the first fix. Any new handler
 that skips `_convert_ref` must call `_scro_alias_for()` itself.
 
+### <a id="bytecode-names-stale-script-text"></a>The bytecode names every stale spelling, line by line
+
+The set difference above pairs only ONE stale name with ONE unspelled SCRO.
+TamRes.esm (TWMP's resource pack) renamed records after its scripts compiled,
+and 7 of its 57 scripts failed to compile on the old names (found 2026-12-16):
+
+| Script | Stale text | Record now | Why the set difference failed |
+|---|---|---|---|
+| CellarKeyhole{Bronze,Gold,Iron,Silver}Script | `AADDBronzeKey` | `CellarBronzeKey` | locals (`parent`), `scn` name, block type, `playgroup forward` also resolve to nothing |
+| TamResSpearmanScript | `TamResLegionLongspear` | `WeapLegionLongSpear` | the block type `GameMode` resolves to nothing |
+| TamResAlchemySinkPackScript | 10 `TamResX` names | `X` | ten stale names, ten unspelled SCROs |
+| TamResBakingScript | `TamResYeast`, `TamResSalt` | `Yeast`, `Salt` | the message text "1 Yeast and 1 Salt" spells both, so no SCRO is unspelled |
+
+SCRO ORDER does not settle it: compilers append a form on first use, but a
+script edited after its first compile keeps its old slots, and 633 of
+Oblivion.esm's 2,109 fully-spelled scripts list their SCROs out of first-use
+order (measured 2026-12-16 over the export).
+
+The compiled SCDA does settle it. Its layout (read from TamRes.esm, matching
+xOBSE's reader): each statement is `opcode u16, length u16, data`; a
+`ref.Command` statement is prefixed by opcode `0x1C` and the ref's slot; every
+form operand is `r` (0x72) and a 1-based slot. Slots number SCRO **and** SCRV
+(local ref variable) subrecords together, in record order, so the export writes
+`SCDA=<hex>` and `SCRV[i]=<slot>` beside `SCRO[i]` (`emit_script_refs`).
+Variable declarations compile to nothing and every other code line to one
+statement, so lines and statements pair up; `bytecode_aliases` refuses a
+script whose counts differ. On each line, the names that resolve to no record
+(locals excluded) pair in order with the forms its statement reads that the
+line's resolved names do not, but only when the two counts agree: `playgroup
+forward 1` reads no form, so `forward` pairs with nothing. A name pairing two
+different ways is left out. Exports from before this change carry no SCDA and
+keep the set difference. Only SCPT records export SCDA so far; QUST stage, INFO,
+package and terminal result scripts still use the set difference.
+
 ## Zero-argument commands must be ROUTED or they survive undefined
 <a id="zero-argument-commands-must-be"></a>
 

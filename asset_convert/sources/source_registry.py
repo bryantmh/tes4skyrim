@@ -45,6 +45,8 @@ Entry shape (see `docs/commentary/asset_convert_mod_ingest.md`):
 import copy
 import json
 import os
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 REGISTRY_NAME = 'sources.json'
@@ -60,6 +62,9 @@ SOURCE_SUBDIR = '_source'
 
 #: Carries the selected Data folder into every phase process and pool worker.
 SELECTED_DIR_ENV = 'TESCONV_SOURCE_DIR'
+
+#: `reading_from`'s folder, for this thread only; it wins over SELECTED_DIR_ENV.
+_READING = threading.local()
 
 #: Ends a hybrid plugin's companion, after its owner's stem; it lives in its owner's folders.
 COMPANION_SUFFIX = ' - Morroblivion Hybrid.esp'
@@ -272,6 +277,20 @@ def select_directory(path) -> None:
         os.environ.pop(SELECTED_DIR_ENV, None)
 
 
+@contextmanager
+def reading_from(path):
+    """Resolve same-named plugins against `path` on this thread only; the process and its children keep theirs.
+
+    See: docs/commentary/asset_convert_mod_ingest.md#same-named-plugins
+    """
+    before = getattr(_READING, 'path', None)
+    _READING.path = path
+    try:
+        yield
+    finally:
+        _READING.path = before
+
+
 def home_directory(export_dir, plugin: str):
     """The Data folder whose copy of `plugin` owns the plain folders, or None."""
     return (_load_raw(export_dir).get('homes') or {}).get(_key(plugin))
@@ -300,7 +319,7 @@ def directory_for(export_dir, plugin: str):
     """
     if not plugin:
         return None
-    candidates = [os.environ.get(SELECTED_DIR_ENV),
+    candidates = [getattr(_READING, 'path', None) or os.environ.get(SELECTED_DIR_ENV),
                   home_directory(export_dir, plugin)]
     candidates += [row['path'] for row in directories(export_dir)]
     return next((d for d in candidates
@@ -325,15 +344,11 @@ def variant_folder(export_dir, plugin: str):
 
 def copies(export_dir, plugin: str) -> list:
     """Every registered Data folder holding `plugin`, as [(path, folder name)], home first."""
-    saved = os.environ.get(SELECTED_DIR_ENV)
     out = []
-    try:
-        for row in directories(export_dir):
-            if os.path.isfile(os.path.join(row['path'], plugin)):
-                select_directory(row['path'])
+    for row in directories(export_dir):
+        if os.path.isfile(os.path.join(row['path'], plugin)):
+            with reading_from(row['path']):
                 out.append((row['path'], asset_root_name(export_dir, plugin)))
-    finally:
-        select_directory(saved)
     return sorted(out, key=lambda row: row[1] != plugin)
 
 

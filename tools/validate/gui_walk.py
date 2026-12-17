@@ -27,7 +27,7 @@ from PIL import Image
 from pywinauto import Desktop
 
 from core.gui import install_mods as mods
-from output_layout import configured_output
+from output_layout import DATA_ROOT, configured_output
 from tools.live import hidden_launch
 
 REPO = Path(__file__).resolve().parents[2]
@@ -48,6 +48,8 @@ ERROR_LABELS = ("Something went wrong", "Traceback", "WinError", "invalid handle
 STEP_WAIT = 8.0
 #: Pixels from a dropdown's caption down to the dropdown itself.
 DROPDOWN_BELOW = 30
+#: Control ids of a common open-file dialog's file-name box (cmb13) and its Open button (IDOK).
+PICKER_NAME_ID, PICKER_OK_ID = 0x47C, 1
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL = 0x200, 0x201, 0x202, 0x20A
 USER, GDI, K32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
 
@@ -231,16 +233,23 @@ def print_labels(win: Window, heading: str, before=frozenset()) -> None:
             print(f"   {x:5} {y:5}  {text}")
 
 
-def list_labels(win: Window, clicks: list) -> None:
-    """Print every label of every screen, or of the screen reached by clicking `clicks` in order."""
+def click_entry(win: Window, entry: str) -> bool:
+    """Click `Label[#n]`; `Label>PATH` then answers the file picker it opens with PATH."""
+    label, _, path = entry.partition(">")
+    name, _, nth = label.partition("#")
+    return win.click(name, int(nth or 0)) and (not path or fill_picker(win, path))
+
+
+def list_labels(win: Window, clicks: list, out: Path) -> None:
+    """Print every label of every screen, or of the screen reached by clicking `clicks` in order (pictured)."""
     if clicks:
         before = frozenset()
         for label in clicks:
             before = frozenset(win.labels())
-            name, _, nth = label.partition("#")
-            print(f"click {label!r}: {'ok' if win.click(name, int(nth or 0)) else 'NOT FOUND'}")
+            print(f"click {label!r}: {'ok' if click_entry(win, label) else 'NOT FOUND'}")
             time.sleep(1.0)
         print_labels(win, " > ".join(clicks) + " (new labels)", before)
+        win.capture(out / "clicked.png")
         return
     for screen in SCREENS:
         win.click(screen)
@@ -324,14 +333,29 @@ def taps(*labels):
     return _do
 
 
-def owned_window(win: Window, title: str):
-    """A top-level window titled `title` that belongs to the app's process, or 0."""
+def app_windows(win: Window) -> list:
+    """Every top-level window of the app's process."""
     pid = wintypes.DWORD()
     USER.GetWindowThreadProcessId(win.hwnd, ctypes.byref(pid))
-    for w in Desktop(backend="win32").windows(process=pid.value):
-        if w.window_text() == title:
-            return w.handle
-    return 0
+    return Desktop(backend="win32").windows(process=pid.value)
+
+
+def owned_window(win: Window, title: str):
+    """A top-level window titled `title` that belongs to the app's process, or 0."""
+    return next((w.handle for w in app_windows(win) if w.window_text() == title), 0)
+
+
+def fill_picker(win: Window, path: str) -> bool:
+    """Type `path` into the app's open file picker (a common dialog) and accept it; False when none opens."""
+    for _ in range(50):
+        dialogs = [w.handle for w in app_windows(win) if w.class_name() == "#32770"]
+        if dialogs:
+            dialog = Desktop(backend="win32").window(handle=dialogs[0])
+            dialog.child_window(control_id=PICKER_NAME_ID, class_name="Edit").set_edit_text(path)
+            dialog.child_window(control_id=PICKER_OK_ID, class_name="Button").click()
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def dropdown(label: str, option: str, nth: int = -1):
@@ -469,7 +493,7 @@ def make_fakes() -> dict:
 
 def walk_output() -> Path:
     """The output folder the app under walk uses."""
-    saved = json.loads((REPO / "conversion_config.json").read_text(encoding="utf-8")).get("outputDir", "")
+    saved = json.loads((DATA_ROOT / "conversion_config.json").read_text(encoding="utf-8")).get("outputDir", "")
     return configured_output(saved)
 
 
@@ -824,7 +848,7 @@ def log_copies(needle: str):
 
 def newest_run_log_clean(win) -> bool:
     """The newest run log ended OK and holds no failure, printing any it does."""
-    log = max((REPO / "logs").glob("run-*.log"), key=lambda p: p.stat().st_mtime)
+    log = max((DATA_ROOT / "logs").glob("run-*.log"), key=lambda p: p.stat().st_mtime)
     text = log.read_text(encoding="utf-8", errors="replace")
     bad = [line for line in text.splitlines() if any(m in line for m in RUN_FAILURES)]
     for line in bad[:10]:
@@ -858,7 +882,7 @@ RUN_STEPS = [
 
 def walk_here(args) -> int:
     """On this desktop: start the app, walk it (or list its labels), close it, put the settings back."""
-    config = REPO / "conversion_config.json"
+    config = DATA_ROOT / "conversion_config.json"
     saved = config.read_bytes()
     settings = {**json.loads(saved), **make_fakes()}
     config.write_text(json.dumps(settings, indent=2), encoding="utf-8")
@@ -867,7 +891,7 @@ def walk_here(args) -> int:
     print(f"window after {win.shown_after:.2f}s", flush=True)
     try:
         if args.list:
-            list_labels(win, args.click)
+            list_labels(win, args.click, Path(args.out))
             return 0
         return walk(win, Path(args.out), args.only, args.runs)
     finally:
@@ -944,7 +968,9 @@ def main() -> int:
     ap.add_argument("--exe", help="the built TESRACT.exe (default: python gui.py)")
     ap.add_argument("--out", default=str(REPO / "temp" / "gui_walk"), help="where the report and pictures go")
     ap.add_argument("--list", action="store_true", help="print every label of every screen")
-    ap.add_argument("--click", nargs="+", default=[], help="with --list: click these labels first, then list")
+    ap.add_argument("--click", nargs="+", default=[],
+                    help="with --list: click these labels first (Label>PATH answers the file picker it opens), "
+                         "then list and picture the screen as clicked.png")
     ap.add_argument("--only", nargs="+", default=[], help="run only the steps whose names contain these")
     ap.add_argument("--runs", action="store_true", help="also start real conversions from the window")
     ap.add_argument("--here", action="store_true", help="walk on this desktop (what the hidden run does)")

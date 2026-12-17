@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 from core.plugin_masters import masters_from_export_header
 from core.worker_budget import worker_count
+from output_layout import plugin_out_root, record_dir
 from asset_convert.lod.lod_gen import textures_root
 from asset_convert.sources import output_files
 from asset_convert.texture.texture_prune import texture_refs_in
@@ -140,8 +141,8 @@ def main(argv=None) -> int:
     if args.plugin:
         named, owners = {}, set(args.plugin)
         for plugin in args.plugin:
-            owners.update(masters_from_export_header(str(ROOT / 'export' / plugin)))
-            for ref, name in scan_plugin(out_root / plugin, args.workers).items():
+            owners.update(masters_from_export_header(str(record_dir(ROOT / 'export', plugin))))
+            for ref, name in scan_plugin(plugin_out_root(out_root, plugin, ROOT / 'export'), args.workers).items():
                 named.setdefault(ref, f'{plugin}: {name}')
         have = output_textures(out_root, sorted(owners))
     else:

@@ -2,11 +2,13 @@
 
 See: docs/commentary/asset_convert_mod_ingest.md#same-named-plugins
 """
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import version
 from asset_convert.sources import bsa_extract, source_registry
 from convert_cli import build_parser, selected_steps
 from output_layout import asset_root, plugin_out_root, record_dir
@@ -54,6 +56,30 @@ def test_new_vegas_without_ttw_reads_its_own_archives(tmp_path):
     data = _install(tmp_path, 'Fallout New Vegas', ['Update.bsa', 'Fallout - Meshes.bsa'])
     names = [b.name for b in bsa_extract.get_bsa_files(data, 'FalloutNV.esm')]
     assert names == ['Fallout - Meshes.bsa', 'Update.bsa']
+
+
+def test_a_same_named_esp_loader_leaves_the_archives_to_its_esm(tmp_path):
+    """TamRes.esp is TamRes.esm's empty BSA loader: one TamRes.bsa can ship, so the .esm alone claims them."""
+    data = _install(tmp_path, 'Oblivion', ['TamRes.esm', 'TamRes.esp', 'TamRes - Meshes.bsa'])
+    assert [b.name for b in bsa_extract.get_bsa_files(data, 'TamRes.esm')] == ['TamRes - Meshes.bsa']
+    assert bsa_extract.get_bsa_files(data, 'TamRes.esp') == []
+
+
+def test_any_archive_named_after_the_plugin_is_claimed(tmp_path):
+    """Oblivion loads `<stem>` + space, hyphen or underscore + anything: the update pack's Complement archive."""
+    data = _install(tmp_path, 'Oblivion', ['TamRes.esm', 'TamRes - Meshes.bsa', 'TamRes - Complement v2_5.bsa',
+                                           'TamResOther.bsa'])
+    assert [b.name for b in bsa_extract.get_bsa_files(data, 'TamRes.esm')] == [
+        'TamRes - Meshes.bsa', 'TamRes - Complement v2_5.bsa']
+
+
+def test_the_longest_plugin_name_owns_an_archive(tmp_path):
+    """`TamRes_LandscapeResource.bsa` starts with `TamRes_` too, but it is the landscape plugin's own."""
+    data = _install(tmp_path, 'Oblivion', ['TamRes.esm', 'TamRes_LandscapeResource.esm',
+                                           'TamRes_LandscapeResource.bsa', 'TamRes - Landscape.bsa'])
+    assert [b.name for b in bsa_extract.get_bsa_files(data, 'TamRes.esm')] == ['TamRes - Landscape.bsa']
+    assert [b.name for b in bsa_extract.get_bsa_files(data, 'TamRes_LandscapeResource.esm')] == [
+        'TamRes_LandscapeResource.bsa']
 
 
 def test_archive_tables_match_any_case_of_the_plugin_name(tmp_path):
@@ -161,3 +187,28 @@ def test_selected_steps():
             'export', 'meshes', 'creatures', 'import', 'sounds', 'scripts', 'pack_bsa']
     args = build_parser().parse_args(['--data-dir', 'D:/X/Data', '-f', 'A.esm'])
     assert args.data_dir == 'D:/X/Data'
+
+
+def test_reading_from_is_this_thread_only(tmp_path):
+    """`reading_from` resolves against its folder inside the block and leaves the process's selection alone."""
+    export, nv, fo3 = _two_copies(tmp_path)
+    source_registry.select_directory(str(fo3))
+    with source_registry.reading_from(str(nv)):
+        assert source_registry.directory_for(export, 'Fallout3.esm') == str(nv)
+        assert os.environ[source_registry.SELECTED_DIR_ENV] == str(fo3)
+    assert source_registry.directory_for(export, 'Fallout3.esm') == str(fo3)
+
+
+def test_each_copy_keeps_its_own_conversion_history(tmp_path, monkeypatch):
+    """Converting the home copy never makes the other install's copy read as converted, and back."""
+    export, nv, fo3 = _two_copies(tmp_path)
+    monkeypatch.setattr(version, 'EXPORT_DIR', export)
+    monkeypatch.setattr(version, 'STATE_FILE', tmp_path / 'state.json')
+    source_registry.select_directory(str(fo3))
+    source_registry.claim_home(export, 'Fallout3.esm')
+    version.record_step_run('scripts', 'Fallout3.esm', '0.9')
+    with source_registry.reading_from(str(nv)):
+        assert version.steps_run_at('Fallout3.esm') == {}
+        version.record_step_run('scripts', 'Fallout3.esm', '0.8')
+        assert version.steps_run_at('Fallout3.esm') == {'scripts': '0.8'}
+    assert version.steps_run_at('Fallout3.esm') == {'scripts': '0.9'}

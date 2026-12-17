@@ -8,6 +8,7 @@
 - [NIF dynamic clutter physics (Havok)](#nif-dynamic-clutter-physics)
 - [Morrowind dynamic clutter: synthesizing Havok from nothing](#morrowind-dynamic-clutter)
 - [Morrowind stand-in boxes: a shelf's collision that ejects its own books](#morrowind-stand-in-boxes)
+- [A hull that seals a door's pick](#hull-seals-a-door)
 - [MO_SYS_FIXED (7) statics simulated as clutter — "floating / spinning / on its side" (SOLVED 2026-07-28)](#mosysfixed-statics-simulated-as-clutter)
 - [Skyrim APPLIES rotation/translation on non-T bhkRigidBody (THE fundamental havok bug, found 2026-07-15)](#skyrim-applies-rotationtranslation-non-t)
 - [Hoisted collision dropped the child node's ROTATION (SOLVED 2026-08-27)](#hoisted-collision-dropped-child-nodes)
@@ -175,6 +176,32 @@ one ramp replaced, `ex_de_shack_steps`, has an item placed on a step inside it.
 - Placement frame: `tes5_import.navmesh.world.rot_matrix`, the transform the
   navmesh already applies to these refs; the box is taken relative to the
   converted root, whose own transform Skyrim replaces with the ref's.
+
+## <a id="hull-seals-a-door"></a>A hull that seals a door's pick
+
+**Code:** `nif_converter_morrowind._RENDER_COLLISION_MODELS`, `collision_source`
+
+Morrowind picks the activation target against RENDERED geometry (OpenMW
+`World::getFacedObject` casts `castCameraToViewportRay`, `worldimp.cpp:1725`),
+so a `RootCollisionNode` hull never hides a door. Skyrim's crosshair pick is a
+Havok ray against collision, so a hull face in front of a door makes the door
+unusable.
+
+The case: the outer door of the Palace of Vivec (Morrowind ref `00B8964A`,
+base `ex_velothi_loaddoor_01`, lock 100). `Ex_Vivec_pd_01`'s hull covers the
+alcove with a sloped face 26-42 units in front of the panel center from 35
+units below the center to the top (measured on the shipped collision, placed at
+both refs). The door's own collision, deepened by
+[`LOAD_DOOR_REACH`](asset_convert_nif.md#a-load-door-needs-reach), reaches
+18-20. In game the door showed no prompt at point blank; disabling the dome
+ref, or shipping the dome with render-geometry collision, brought it back
+(2026-12-16, headless instance; reported on Discord).
+
+No general rule was found: the furniture rule
+([stand-in boxes](#morrowind-stand-in-boxes)) tests an item inside one closed
+box, but this hull is an open shell (ray parity is mixed at the door). So the
+model is listed by hand, and a listed model
+collides with its render geometry, the path a mesh with no hull takes.
 
 ## MO_SYS_FIXED (7) statics simulated as clutter — "floating / spinning / on its side" (SOLVED 2026-07-28)
 <a id="mosysfixed-statics-simulated-as-clutter"></a>

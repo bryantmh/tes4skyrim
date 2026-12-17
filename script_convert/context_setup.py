@@ -120,11 +120,11 @@ def deploy_export_papyrus(export_dir: str, output_dir: str) -> list:
     """
     folder = os.path.join(export_dir, EXPORT_PAPYRUS)
     names = sorted(n for n in os.listdir(folder) if n.lower().endswith('.psc')) if os.path.isdir(folder) else []
-    for name in names:
-        shutil.copy2(os.path.join(folder, name), os.path.join(output_dir, name))
+    for script in names:
+        shutil.copy2(os.path.join(folder, script), os.path.join(output_dir, script))
     if names:
         print(f'  Ready-made Papyrus from the export: {len(names)} scripts')
-    return [name[:-4] for name in names]
+    return [script[:-4] for script in names]
 
 
 def build_xref(export_dir: str) -> CrossRefGraph:

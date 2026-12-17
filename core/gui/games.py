@@ -294,6 +294,12 @@ def plugin_rows(game: dict, game_mods: list) -> list:
     """
     if game["id"] == REDGUARD_ID:
         return [_row(REDGUARD_NAME, "", "Redguard install", None, True, True, False)]
+    with source_registry.reading_from(game["path"]):
+        return _game_rows(game, game_mods)
+
+
+def _game_rows(game: dict, game_mods: list) -> list:
+    """`plugin_rows` of a Data-folder game, each status read for this game's copy of the plugin."""
     rows = []
     names = scan_plugins(game["path"]) if game["path"] else []
     folder_roots = roots(names)

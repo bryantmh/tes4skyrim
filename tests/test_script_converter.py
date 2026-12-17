@@ -1622,6 +1622,59 @@ class TestScroAliasRecovery:
 # Zero-argument commands read bare
 # ===========================================================================
 
+class TestBytecodeAliasRecovery:
+    """TamRes.esm's CellarKeyholeBronzeScript, bytes as exported: the text says AADDBronzeKey, the record is now
+    CellarBronzeKey, and slot 1 is the local ref `parent` (SCRV), slot 2 the player, slot 3 the key."""
+
+    SCDA = ("1d0000001000080002006d00000000000d100500010072020016001b00040017002058051000002030203d3d2073010020302"
+            "03d3d20262615000b0066020006002058131100001c00010013100900020003006e010000001c00020052100a0002007203006e"
+            "0100000015000700730100020020311900000011000000")
+    BODY = ("scn AADDKeyholeBronzeScript\r\n\r\nshort open\r\nref parent\r\n\r\nbegin onactivate\r\n\r\n"
+            "activate player\r\n\r\nif getlocked == 0 && open == 0\r\n\r\nset parent to getparentref\r\n"
+            "parent.playgroup forward 1\r\nplayer.removeitem AADDBronzeKey 1\r\nset open to 1\r\n\r\nendif\r\n"
+            "\r\nend")
+
+    def _rec(self):
+        """The script's exported SCDA and ref list."""
+        return {"SCDA": self.SCDA, "SCRV[0]": "1", "SCRO[0]": "00000014", "SCRO[1]": "01005EB9"}
+
+    def _xref(self):
+        """The key under its new name, and two ingredients."""
+        x = CrossRefGraph()
+        for fid, edid, rtype in (('01005EB9', 'CellarBronzeKey', 'KEYM'), ('01001DAC', 'Yeast', 'INGR'),
+                                 ('01001671', 'Salt', 'INGR')):
+            x.formid_to_edid[fid] = edid
+            x.edid_to_formid[edid.lower()] = fid
+            x.record_type[fid] = rtype
+        return x
+
+    def test_the_slots_put_the_local_variable_first(self):
+        """SCRV and SCRO number one list, in record order."""
+        from script_convert.scro_refs import compiled_slots
+        assert compiled_slots(self._rec())[1] == [None, '00000014', '01005EB9']
+
+    def test_a_stale_name_beside_locals_and_a_non_form_argument_is_recovered(self):
+        """Locals, the block type and `playgroup forward` defeat the set difference; removeitem reads slot 3."""
+        from script_convert.scro_refs import compiled_slots, resolve_scro_aliases
+        assert resolve_scro_aliases(self.BODY, ['00000014', '01005EB9'], self._xref(),
+                                    compiled_slots(self._rec())) == {'aaddbronzekey': 'CellarBronzeKey'}
+
+    def test_two_stale_names_on_one_line_pair_in_order(self):
+        """TamResBakingScript: the statement reads Yeast then Salt, as the text spells them."""
+        from script_convert.scro_refs import bytecode_aliases
+        scda = bytes.fromhex('1c00010052100f0002007202006e01000000720300')
+        aliases = bytecode_aliases('player.removeitem TamResYeast 1 TamResSalt', (
+            scda, ['00000014', '01001DAC', '01001671']), self._xref())
+        assert aliases == {'tamresyeast': 'Yeast', 'tamressalt': 'Salt'}
+
+    def test_lines_that_do_not_pair_with_statements_recover_nothing(self):
+        """A text edited after its last compile has a different statement count: no line is trusted."""
+        from script_convert.scro_refs import compiled_slots, resolve_scro_aliases
+        body = self.BODY.replace('set open to 1', 'set open to 1\r\nset open to 2')
+        assert resolve_scro_aliases(body, ['00000014', '01005EB9'], self._xref(),
+                                    compiled_slots(self._rec())) == {}
+
+
 class TestBareZeroArgCommands:
 
     def test_getcurrentweatherpercent_reaches_the_real_handler(self):

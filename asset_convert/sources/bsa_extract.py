@@ -52,59 +52,57 @@ def is_suppressed(source_file) -> bool:
     return Path(source_file).stem.lower() in _SUPPRESSED_BSA_BASES
 
 
+#: Archive names probed per base, in read order (`Anchorage - Main`, Nehrim's `Textures1/2`, Oblivion's `Voices1/2`).
+_NAMED_SUFFIXES = (" - Main", " - Meshes", " - Meshes2", " - Distant Objects", " - Textures - Compressed",
+                   " - Textures", " - Textures1", " - Textures2", " - Sounds", " - Sound", " - Misc", " - Faces",
+                   " - Voices", " - Voices1", " - Voices2", " - MenuVoices", "")
+
+#: What may follow a plugin's name in an archive the plugin loads by name.
+_ASSOCIATION_SEPARATORS = (" ", "-", "_")
+
+
 def get_bsa_files(data_path, source_file):
     """Every BSA a source plugin claims, by name, in the game's Data folder.
 
-    Candidates come from the plugin stem plus any extra bases the plugin is
-    registered with; a plugin whose archives another already claims gets none.
-
+    Its stem's named archives and every other archive associated with the stem, less those a plugin of the folder
+    owns more closely (`_owned`); then the archives of the extra bases it is registered with. A plugin whose
+    archives another was merged into gets none.
     See: docs/commentary/asset_convert_mod_ingest.md#bsa-naming-per-game
+    See: docs/commentary/asset_convert_mod_ingest.md#archive-association
     """
-    data_dir = Path(data_path)
-    stem = Path(source_file).stem  # e.g. "Oblivion", "Knights", "Nehrim"
-
     if is_suppressed(source_file):
         return []
+    data_dir, stem = Path(data_path), Path(source_file).stem
+    extra = _EXTRA_BSA_BASES.get(stem.lower(), []) + _MERGED_DLC_BSA_BASES.get(stem.lower(), [])
+    own = _named(data_dir, [stem]) + sorted(p for p in data_dir.glob("*.bsa") if _associates(stem, p.name))
+    found = _owned(data_dir, Path(source_file).name, own) + _named(data_dir, extra)
+    return list({str(p).lower(): p for p in found}.values())
 
-    bases = ([stem] + _EXTRA_BSA_BASES.get(stem.lower(), [])
-             + _MERGED_DLC_BSA_BASES.get(stem.lower(), []))
 
-    candidates = []
-    seen = set()
+def _named(data_dir: Path, bases: list) -> list:
+    """The `_NAMED_SUFFIXES` archives of each base that exist in `data_dir`, in probe order."""
+    return [data_dir / f"{base}{suffix}.bsa" for base in bases for suffix in _NAMED_SUFFIXES
+            if (data_dir / f"{base}{suffix}.bsa").is_file()]
 
-    def _try(name):
-        bsa_file = data_dir / name
-        key = str(bsa_file).lower()
-        if key not in seen and bsa_file.exists():
-            seen.add(key)
-            candidates.append(bsa_file)
 
-    for base in bases:
-        # Split BSAs (Oblivion - Meshes.bsa, N - Textures1.bsa, etc.)
-        for pattern in [
-            f"{base} - Main.bsa",  # Fallout 3 DLC (Anchorage - Main.bsa)
-            f"{base} - Meshes.bsa",
-            f"{base} - Meshes2.bsa",
-            f"{base} - Distant Objects.bsa",
-            f"{base} - Textures - Compressed.bsa",
-            f"{base} - Textures.bsa",
-            f"{base} - Textures1.bsa",  # Nehrim splits textures across two BSAs
-            f"{base} - Textures2.bsa",
-            f"{base} - Sounds.bsa",
-            f"{base} - Sound.bsa",
-            f"{base} - Misc.bsa",
-            f"{base} - Faces.bsa",
-            f"{base} - Voices.bsa",
-            f"{base} - Voices1.bsa",  # Oblivion splits voices across two BSAs
-            f"{base} - Voices2.bsa",
-            f"{base} - MenuVoices.bsa",
-        ]:
-            _try(pattern)
+def _associates(stem: str, archive: str) -> bool:
+    """Whether the plugin named `stem` loads `archive` by name: `<stem>.bsa`, or `<stem>` and a separator first."""
+    low, name = stem.lower(), archive.lower()
+    return name == f"{low}.bsa" or (name.startswith(low) and name[len(low):len(low) + 1] in _ASSOCIATION_SEPARATORS)
 
-        # Single BSA (Knights.bsa, etc.)
-        _try(f"{base}.bsa")
 
-    return candidates
+def _owned(data_dir: Path, plugin: str, archives: list) -> list:
+    """`archives` less those another plugin of `data_dir` owns: the longest associated stem wins, an .esm its .esp.
+
+    See: docs/commentary/asset_convert_mod_ingest.md#archive-association
+    """
+    plugins = {p.name for p in data_dir.glob("*.es[mp]")} | {plugin}
+
+    def owner(archive: str) -> str:
+        """The plugin of `data_dir` that owns `archive`."""
+        return max((p for p in plugins if _associates(Path(p).stem, archive)),
+                   key=lambda p: (len(Path(p).stem), p.lower().endswith(".esm"), p.lower()), default=plugin)
+    return [a for a in archives if owner(a.name).lower() == plugin.lower()]
 
 
 def should_extract_file(filepath):

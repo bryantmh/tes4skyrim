@@ -209,27 +209,27 @@ def _table(monkeypatch, versions, reachable=True):
 def test_skipping_releases_unions_every_entry_in_range(monkeypatch):
     """Upgrading 0.50 -> 0.53 owes all three releases' steps, not just 0.53's."""
     _table(monkeypatch, {
-        "0.51": ["3. Meshes"],
-        "0.52": ["6. Import"],
-        "0.53": ["8. Scripts"],
+        "0.51": ["2. Meshes"],
+        "0.52": ["5. Import"],
+        "0.53": ["7. Scripts"],
     })
     got = v.steps_between("0.50", "0.53")
-    assert got == ["3. Meshes", "6. Import", "8. Scripts"]
+    assert got == ["2. Meshes", "5. Import", "7. Scripts"]
 
 
 def test_result_is_in_run_order_not_table_order(monkeypatch):
-    _table(monkeypatch, {"0.51": ["8. Scripts", "1. Export", "6. Import"]})
+    _table(monkeypatch, {"0.51": ["7. Scripts", "1. Export", "5. Import"]})
     assert v.steps_between("0.50", "0.51") == [
-        "1. Export", "6. Import", "8. Scripts"]
+        "1. Export", "5. Import", "7. Scripts"]
 
 
 def test_releases_outside_the_range_are_excluded(monkeypatch):
     _table(monkeypatch, {
         "0.50": ["1. Export"],      # at/below `from` -- already run
-        "0.51": ["3. Meshes"],
-        "0.52": ["6. Import"],      # above `to` -- not installed yet
+        "0.51": ["2. Meshes"],
+        "0.52": ["5. Import"],      # above `to` -- not installed yet
     })
-    assert v.steps_between("0.50", "0.51") == ["3. Meshes"]
+    assert v.steps_between("0.50", "0.51") == ["2. Meshes"]
 
 
 def test_a_hole_in_the_range_reports_unknown_not_empty(monkeypatch):
@@ -238,7 +238,7 @@ def test_a_hole_in_the_range_reports_unknown_not_empty(monkeypatch):
     None is the caller's signal to select everything.  Returning [] here would
     tell a user with stale output that they are up to date.
     """
-    _table(monkeypatch, {"0.51": ["3. Meshes"]})   # 0.52 absent
+    _table(monkeypatch, {"0.51": ["2. Meshes"]})   # 0.52 absent
     assert v.steps_between("0.50", "0.52") is None
 
 
@@ -248,7 +248,7 @@ def test_missing_table_reports_unknown(monkeypatch):
 
 
 def test_no_upgrade_owes_nothing(monkeypatch):
-    _table(monkeypatch, {"0.51": ["3. Meshes"]})
+    _table(monkeypatch, {"0.51": ["2. Meshes"]})
     assert v.steps_between("0.51", "0.51") == []
     # A downgrade owes nothing either -- there is no forward delta to apply.
     assert v.steps_between("0.52", "0.51") == []
@@ -455,7 +455,7 @@ def test_fresh_install_is_never_run_not_an_upgrade(state, monkeypatch):
 
 def test_upgrade_selects_only_the_changed_steps(state, monkeypatch):
     monkeypatch.setattr(v, "current_version", lambda: "0.58")
-    _table(monkeypatch, {"0.58": ["6. Import", "8. Scripts", "9. Pack BSAs"]})
+    _table(monkeypatch, {"0.58": ["5. Import", "7. Scripts", "9. Pack BSAs"]})
     for key, _ in v.STEP_KEYS:
         v.record_step_run(key, "Oblivion.esm", "0.57")
 
@@ -501,7 +501,7 @@ def test_a_step_that_never_ran_is_owed_even_without_an_upgrade(state, monkeypatc
 
 def test_steps_are_returned_in_run_order(state, monkeypatch):
     monkeypatch.setattr(v, "current_version", lambda: "0.58")
-    _table(monkeypatch, {"0.58": ["8. Scripts", "1. Export", "6. Import"]})
+    _table(monkeypatch, {"0.58": ["7. Scripts", "1. Export", "5. Import"]})
     for key, _ in v.STEP_KEYS:
         v.record_step_run(key, "Oblivion.esm", "0.57")
     assert v.upgrade_plan("Oblivion.esm")["steps"] == [
@@ -520,7 +520,7 @@ def test_a_step_already_run_at_the_current_version_is_not_reselected(
     every step 0.586 touched, sweeping in the two already at 0.586.
     """
     monkeypatch.setattr(v, "current_version", lambda: "0.586")
-    _table(monkeypatch, {"0.586": ["1. Export", "6. Import", "8. Scripts"]})
+    _table(monkeypatch, {"0.586": ["1. Export", "5. Import", "7. Scripts"]})
     for key, _ in v.STEP_KEYS:
         v.record_step_run(key, "Oblivion.esm", "0.585")
     v.record_step_run("import_", "Oblivion.esm", "0.586")
@@ -540,7 +540,7 @@ def test_end_user_bare_tags_reproduce_the_same_selection(state, monkeypatch):
     hold on plain release numbers, not only on developer describe strings.
     """
     monkeypatch.setattr(v, "current_version", lambda: "0.586")
-    _table(monkeypatch, {"0.586": ["3. Meshes", "6. Import"]})
+    _table(monkeypatch, {"0.586": ["2. Meshes", "5. Import"]})
     for key, _ in v.STEP_KEYS:
         v.record_step_run(key, "Oblivion.esm", "0.586")
     v.record_step_run("meshes", "Oblivion.esm", "0.585")
@@ -595,7 +595,7 @@ def test_no_steps_reads_as_up_to_date_even_when_installed_looks_old(
 def test_describe_plan_is_console_safe(state, monkeypatch):
     """Printed to a cp1252 Windows console -- non-ASCII raises there."""
     monkeypatch.setattr(v, "current_version", lambda: "0.58")
-    _table(monkeypatch, {"0.58": ["6. Import"]})
+    _table(monkeypatch, {"0.58": ["5. Import"]})
     for key, _ in v.STEP_KEYS:
         v.record_step_run(key, "Oblivion.esm", "0.57")
 
@@ -708,23 +708,23 @@ def _serve(monkeypatch, releases=None, fail=False, status=None):
 
 def test_checklist_is_read_from_the_release_body(monkeypatch):
     """The release body IS the table -- no asset, nothing committed."""
-    _serve(monkeypatch, [("0.581", _body("6. Import", "8. Scripts", "9. Pack BSAs"))])
+    _serve(monkeypatch, [("0.581", _body("5. Import", "7. Scripts", "9. Pack BSAs"))])
     table, reachable = v.steps_table()
     assert reachable is True
-    assert table == {"0.581": ["6. Import", "8. Scripts"]}
+    assert table == {"0.581": ["5. Import", "7. Scripts"]}
 
 
 def test_steps_come_back_in_run_order(monkeypatch):
     """A body listing steps out of order still yields GUI run order."""
-    _serve(monkeypatch, [("0.581", _body("8. Scripts", "1. Export"))])
-    assert v.steps_table()[0]["0.581"] == ["1. Export", "8. Scripts"]
+    _serve(monkeypatch, [("0.581", _body("7. Scripts", "1. Export"))])
+    assert v.steps_table()[0]["0.581"] == ["1. Export", "7. Scripts"]
 
 
 def test_non_release_tags_are_ignored(monkeypatch):
     """navmesh-cache-* is a different series and must never rank as a version."""
-    _serve(monkeypatch, [("navmesh-cache-0.57+", _body("6. Import")),
-                         ("0.581", _body("3. Meshes"))])
-    assert v.steps_table()[0] == {"0.581": ["3. Meshes"]}
+    _serve(monkeypatch, [("navmesh-cache-0.57+", _body("5. Import")),
+                         ("0.581", _body("2. Meshes"))])
+    assert v.steps_table()[0] == {"0.581": ["2. Meshes"]}
 
 
 def test_an_empty_checklist_is_an_entry_not_a_hole(monkeypatch):
@@ -739,7 +739,7 @@ def test_an_empty_checklist_is_an_entry_not_a_hole(monkeypatch):
 
 def test_a_body_with_no_checklist_is_absent(monkeypatch):
     """A release cut by hand has no checklist; it must read as a hole."""
-    _serve(monkeypatch, [("0.581", _body("6. Import", heading=False))])
+    _serve(monkeypatch, [("0.581", _body("5. Import", heading=False))])
     assert v.steps_table()[0] == {}
 
 
@@ -774,7 +774,7 @@ def test_a_hole_in_a_reachable_table_is_not_offline(state, monkeypatch):
     Only the first is the user's to fix by reconnecting; the GUI disables the
     button for it and would be wrong to do so for the second.
     """
-    _serve(monkeypatch, [("0.581", _body("6. Import"))])          # 0.582 absent
+    _serve(monkeypatch, [("0.581", _body("5. Import"))])          # 0.582 absent
     monkeypatch.setattr(v, "current_version", lambda: "0.582")
     for key, _ in v.STEP_KEYS:
         v.record_step_run(key, "Oblivion.esm", "0.580")
@@ -835,7 +835,7 @@ def test_never_converted_is_not_up_to_date(state, monkeypatch):
     state ("Not converted"), because telling a user with no output at all that
     they are current is the exact inversion of the truth.
     """
-    _table(monkeypatch, {"0.581": ["6. Import"]})
+    _table(monkeypatch, {"0.581": ["5. Import"]})
     monkeypatch.setattr(v, "current_version", lambda: "0.581")
 
     plan = v.upgrade_plan("NeverTouched.esm")
@@ -859,7 +859,7 @@ def test_parser_agrees_with_what_release_notes_actually_writes(monkeypatch):
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
     import tools.release.release_notes as rn
 
-    steps = ["3. Meshes", "8. Scripts", "Create LOD", "Body Slot Patch"]
+    steps = ["2. Meshes", "7. Scripts", "Create LOD", "Body Slot Patch"]
     monkeypatch.setattr(rn, "commits_between", lambda a, b: [("abc1234", "x")])
     monkeypatch.setattr(rn, "changed_files", lambda a, b: [])
     monkeypatch.setattr(rn, "convert_py_steps", lambda a, b: None)
@@ -877,10 +877,9 @@ def test_parser_agrees_with_what_release_notes_actually_writes(monkeypatch):
 def _imported_group(tmp_path, monkeypatch, plugs, label='My Pack'):
     """Point version.py at a temp root holding an imported multi-plugin mod."""
     import json
-    monkeypatch.setattr(v, "SCRIPT_DIR", tmp_path)
-    monkeypatch.setattr(v, "DATA_ROOT", tmp_path)
     monkeypatch.setattr(v, "STATE_FILE", tmp_path / ".conversion_state.json")
     exp = tmp_path / "export"
+    monkeypatch.setattr(v, "EXPORT_DIR", exp)
     exp.mkdir(parents=True, exist_ok=True)
     reg = {"version": 1, "sources": {
         n: {"kind": "archive", "plugin": n, "group_id": "g1",
@@ -928,6 +927,29 @@ def test_history_recorded_before_group_scoping_still_counts(tmp_path,
     assert v.steps_run_at("B.esp").get("meshes") == "0.590"
 
 
+def test_a_shared_step_runs_for_the_first_plugin_of_each_mod(tmp_path, monkeypatch):
+    """TamRes's three plugins converted one 6,313-mesh payload three times in one run; once is the mod's."""
+    _imported_group(tmp_path, monkeypatch, ("A.esm", "B.esm", "C.esp"))
+    assert v.first_of_each_mod(["A.esm", "Oblivion.esm", "B.esm", "C.esp", "Knights.esp"]) == [
+        "A.esm", "Oblivion.esm", "Knights.esp"]
+
+
+def test_a_mods_plugins_share_one_run_of_its_shared_steps(tmp_path, monkeypatch):
+    """The loader .esp owed no SpeedTrees, so it ran in a convert.py of its own and converted Meshes again."""
+    from core.gui import runner
+
+    class Session:
+        """The one session call group_plugins makes."""
+
+        def two_sided_on(self, _plugin):
+            """No two-sided collision for any plugin."""
+            return False
+    _imported_group(tmp_path, monkeypatch, ("A.esm", "C.esp"))
+    groups = runner.group_plugins(Session(), {"A.esm": ["meshes", "speedtrees", "import_"],
+                                              "C.esp": ["meshes", "import_"]})
+    assert [plugins for plugins, _steps, _two in groups] == [["A.esm", "C.esp"]]
+
+
 def test_a_data_directory_plugin_is_unaffected(tmp_path, monkeypatch):
     """No registry entry means no group: recording stays exactly as it was."""
     _imported_group(tmp_path, monkeypatch, ("A.esm",))
@@ -939,20 +961,37 @@ def test_a_data_directory_plugin_is_unaffected(tmp_path, monkeypatch):
 
 def test_a_saved_table_listing_this_release_skips_the_network(monkeypatch):
     """Startup reads the saved table: a release's checklist never changes once cut."""
-    _serve(monkeypatch, [("0.581", _body("3. Meshes"))])
+    _serve(monkeypatch, [("0.581", _body("2. Meshes"))])
     monkeypatch.setattr(v, "current_version", lambda: "0.581")
     v.steps_table()
     monkeypatch.setattr(v, "_TABLE", [None])
     _serve(monkeypatch, fail=True)
-    assert v.steps_table() == ({"0.581": ["3. Meshes"]}, True)
+    assert v.steps_table() == ({"0.581": ["2. Meshes"]}, True)
 
 
 def test_a_saved_table_older_than_this_release_is_fetched_again(monkeypatch):
     """A build newer than the saved table asks GitHub, then saves what it got."""
-    _serve(monkeypatch, [("0.581", _body("3. Meshes"))])
+    _serve(monkeypatch, [("0.581", _body("2. Meshes"))])
     monkeypatch.setattr(v, "current_version", lambda: "0.581")
     v.steps_table()
-    _serve(monkeypatch, [("0.581", _body("3. Meshes")), ("0.582", _body("6. Import"))])
+    _serve(monkeypatch, [("0.581", _body("2. Meshes")), ("0.582", _body("5. Import"))])
     monkeypatch.setattr(v, "current_version", lambda: "0.582")
-    assert v.steps_table()[0]["0.582"] == ["6. Import"]
-    assert "0.582" in json.loads(v.TABLE_FILE.read_text(encoding="utf-8"))
+    assert v.steps_table()[0]["0.582"] == ["5. Import"]
+    assert "0.582" in json.loads(v.TABLE_FILE.read_text(encoding="utf-8"))["table"]
+
+
+def test_a_checklist_from_before_a_renumbering_matches_by_name():
+    """0.696's "3. Meshes" and "6. Import", and older renamed steps, read as today's steps, not as nothing."""
+    body = (f"{v._CHECKLIST_HEADING}\n\n  [x] 1. Export\n  [x] 2. Extract\n  [x] 3. Meshes\n"
+            "  [x] 6. Import\n  [x] 8. Scripts\n  [x] 9. Pack BSAs\n  [x] Patch Skyrim\n  [x] Convert UI\n")
+    assert v.steps_from_tag_message(body) == [
+        "1. Export", "2. Meshes", "5. Import", "7. Scripts", "Body Slot Patch", "Convert Oblivion UI"]
+
+
+def test_a_table_saved_by_another_parser_is_fetched_again(state, monkeypatch):
+    """A saved table without this parser's mark may hold dropped steps, so it is not trusted."""
+    monkeypatch.setattr(v, "current_version", lambda: "0.581")
+    v.TABLE_FILE.write_text(json.dumps({"0.581": ["1. Export"]}), encoding="utf-8")
+    assert v._saved_table() is None
+    v._save_table({"0.581": ["1. Export"]})
+    assert v._saved_table() == {"0.581": ["1. Export"]}

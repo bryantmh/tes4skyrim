@@ -664,6 +664,41 @@ registers `Fallout` the way Nehrim registers `N` and `L`. Fallout3 registers
 assets ever extracted were Tale of Two Wastelands' `Fallout3 - *.bsa` from the
 New Vegas folder, which leave out every file New Vegas already ships.
 
+### <a id="archive-association"></a>Which plugin of a Data folder owns an archive
+
+Oblivion loads an archive by association with a plugin's name: `<stem>.bsa`, or
+`<stem>` followed by a space, hyphen or underscore and anything (UESP, *BSAs and
+Archive Invalidation*, "Plugin Association Loading"). Mods ship an empty `.esp`
+of the same name to make the game load their archives. The fixed suffix list
+above missed every other name: TWMP's Tamriel Resource Pack ships
+`TamRes - Meshes.bsa` and `TamRes - Textures.bsa`, which matched, and
+`TamRes - Landscape.bsa` (295 MB), `TamRes - Complement v2_1.bsa` and the 2.5
+update's `TamRes - Complement v2_5.bsa`, which did not. A Data-folder conversion
+built an 11,556-file `TamRes.bsa` where the same mod added from an archive built
+15,585 (one user's logs, 2026-12-15).
+
+The same mod showed the second problem: `TamRes.esm` (the records) and
+`TamRes.esp` (the 0-record loader) share the stem, so both claimed every TamRes
+archive, both converted the whole payload, and each wrote a 2 GB `TamRes.bsa`
+into its own output folder, two files of one name for one Data folder. Skyrim
+loads `<stem>.bsa` for an `.esm` as well as an `.esp`, so exactly one plugin of
+a stem can ship it.
+
+`get_bsa_files` therefore claims the stem's named archives plus every archive
+associated with the stem, and `_owned` gives each archive to ONE plugin of the
+folder: the longest associated stem (`TamRes_LandscapeResource.bsa` belongs to
+`TamRes_LandscapeResource.esm`, not to `TamRes`), and on a tie the `.esm`. The
+`.esp`, which masters that `.esm` in every case measured, reaches the assets
+through it. Extra bases (`_EXTRA_BSA_BASES`, `_MERGED_DLC_BSA_BASES`) are the
+plugin's by registration and skip the test.
+
+Measured over the 243 plugins of the 7 registered Data folders on 2026-12-16,
+three plugins' claims change: `Morrowind_ob.esp` (6 records) and
+`Oscuro's_Oblivion_Overhaul.esp` (30,667 records) leave their archives to
+their same-named `.esm`, which already claimed them (each pair had built two
+copies), and `Nehrim.esm` gains `Nehrim - Invalidation.bsa`, an 83-byte
+archive-invalidation stub holding one `dummy.dds`.
+
 ### <a id="bsa-formats"></a>One reader for every BSA version
 
 **Code:** `read_bsa_directory`, `iter_bsa` and `_open_archive` in

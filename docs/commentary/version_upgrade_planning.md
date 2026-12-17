@@ -60,6 +60,18 @@ payload for all of them. These steps are recorded once per mod (key
 `mod:<group_id>`), as `GLOBAL_STEPS` is once per load order; without it, a
 three-plugin resource pack showed Meshes owed for two plugins after it ran.
 
+They also RUN once per mod. The mesh plan already merges every exported member
+(`_exported_members`), so a second member's Meshes repeats identical work:
+TamRes's three plugins converted its 6,313 NIFs three times and its SpeedTrees
+twice in one 19-minute run (one user's log, 2026-12-15). `convert.py` runs a
+`GROUP_STEPS` step for the first plugin of each mod only (`first_of_each_mod`),
+and the GUI gives every plugin of a mod the shared steps any of them owes
+(`runner._shared_steps`), so the mod's plugins land in one `convert.py`
+instead of the loader `.esp`, owing no SpeedTrees, getting one of its own. The
+mod registry was read from `SCRIPT_DIR/export` before 2026-12-16; in a release
+that is `app/export`, which holds no registry, so a released build never found
+a group and stamped these steps per plugin.
+
 The record-driven steps (export, import_, scripts, creatures) read that
 plugin's own dump and stay per plugin. Sounds stays per plugin too: its effects
 are shared, but voice is per plugin end to end (`sound/voice/<plugin>/`, that
@@ -91,6 +103,30 @@ already lists this build's own release, it is used without the network: a
 release's checklist never changes once it is cut, and an upgrade plan only asks
 about releases up to this build's. A build newer than the saved copy (or a
 development build with no release of its own) still fetches, and saves again.
+The file records the parser that wrote it (`TABLE_PARSER`); a copy from another
+parser is fetched again, because its lists may hold the holes described next.
+
+## <a id="checklists-match-by-name"></a>Checklist entries match by step name, not number
+
+A release's checklist is written once, with the step numbers of its day, and
+never changes. Commit 8436f32b (2026-12-13) removed "2. Extract" and renumbered
+the rest ("3. Meshes" became "2. Meshes", "6. Import" became "5. Import",
+"8. Scripts" became "7. Scripts"). The parser matched whole labels, so every
+older entry whose number had moved was dropped without a word: measured on
+2026-12-16, 32 of the 40 newest release checklists lost steps, among them every
+"8. Scripts" before 0.697, and the saved `.release_steps.json` held
+`"0.696": ["1. Export", "Package SKSE Mod"]` for a release that owed Meshes and
+Import too. An upgrade across those releases left a root master's static
+scripts (`TES4Polyfill.psc` and the rest) at the old version while the GUI
+showed it up to date; each dependent plugin's Scripts step then failed with
+"Oblivion.esm's converted scripts are missing or older than this converter", and
+nothing in the GUI offered the fix the error names.
+
+`steps_from_tag_message` now strips the number and matches the name; the two
+renamed steps map through `_FORMER_NAMES` ("Patch Skyrim" was
+`modify_body_meshes`, "Convert UI" was `convert_ui`). Names that no longer
+exist ("Extract", "Pack BSAs", "Pack Mod Zip") are dropped: those steps were
+folded into others.
 
 ## <a id="development-builds"></a>Development builds count as the release that holds their commit
 

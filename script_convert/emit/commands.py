@@ -45,14 +45,13 @@ defaults to the inert `0` (`None` or `""` where the caller needs that type).
 
 import re
 
-from script_convert.constants import (
-    PAPYRUS_BOOL_FUNCTIONS, safe_property_name
-)
+from script_convert.constants import PAPYRUS_BOOL_FUNCTIONS, safe_property_name
 from script_convert.command_rows import (
     ACTOR, AV, COMMAND_ROWS, COMPARISON_BOOL_FUNCTIONS, OBJREF, RAW
 )
 
 from script_convert.misc_stats import COMMAND_STATS, misc_stat_global
+from script_convert.resolve_name import record_property_name
 from script_convert.symbols import RESTRAINED, owned_formlist
 from script_convert.tes4 import lexer as L
 
@@ -165,7 +164,7 @@ class _Args(dict):
         if kind == 's':
             return self._c.arg_src(n, default).strip().strip('"')
         if kind == 'p':
-            return safe_property_name(self._c.arg_src(n, default))
+            return record_property_name(self._c, self._c.arg_src(n, default))
         if kind == 'b':
             return self._bool(n, default)
         arg = self._c.arg_expr(n, self._e, default)
@@ -191,6 +190,21 @@ class _Args(dict):
             return self._c._cast(self._c.arg_expr(n, self._e, default), 'Bool')
 
 
+def _type_argument(conv, name: str, ptype: str) -> None:
+    """Declare the record `name` spells as a `ptype` property, under the record's own EditorID.
+
+    A spelling other than that EditorID (case, Nehrim's digit prefix, a stale name) keeps a type the record's
+    property already has: the row's type is the argument's, which a specific record type satisfies.
+    """
+    if not name:
+        return
+    key = record_property_name(conv, name)
+    if key == safe_property_name(name):
+        conv.sc.property_refs[key] = ptype
+    else:
+        conv.sc.property_refs.setdefault(key, ptype)
+
+
 def emit_row(conv, row, ref_name, func_name, args_str, extends):
     """Render one `Cmd` row.  Returns the Papyrus text."""
     if row.note:
@@ -204,9 +218,7 @@ def emit_row(conv, row, ref_name, func_name, args_str, extends):
     if row.self_type:
         conv.sc.property_refs[row.self_type[0]] = row.self_type[1]
     for n, ptype in row.types.items():
-        name = conv.arg_src(n)
-        if name:
-            conv.sc.property_refs[safe_property_name(name)] = ptype
+        _type_argument(conv, conv.arg_src(n), ptype)
     args = _Args(conv, row, args_str, extends)
     if '{ref}' in row.emit:
         args['ref'] = _ref(conv, row, ref_name, extends)

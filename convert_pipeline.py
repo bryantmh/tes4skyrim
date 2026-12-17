@@ -1129,6 +1129,8 @@ def _run_steps(steps, order, run) -> tuple:
     for step in steps:
         title, key, scope = PHASE_INFO[step]
         targets = _phase_targets(scope, order, asset_only)
+        if key in _version.GROUP_STEPS:
+            targets = _version.first_of_each_mod(targets)
         if not targets:
             continue
         print("=" * 54 + f"\n  {title}\n" + "=" * 54)
