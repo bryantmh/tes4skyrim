@@ -18,6 +18,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .redguard_routes import talk_starts
 from .redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, Other, OtherStmt
 
 TABLE = json.loads(Path(__file__).with_name('redguard_papyrus.json').read_text(encoding='utf-8'))
@@ -27,7 +28,9 @@ CATEGORIES = (NATIVE, APPROXIMATE, NO_EFFECT, DIALOGUE)
 #: The most items a script's menu holds (nine a page).
 MENU_SLOTS = 63
 #: Tasks that may run again until done: a block of their own (TMRgSoup.Retry).
-RETRIED = ('SyncWithGroup', 'SyncWithUser', 'WaitOnTasks', 'WaitNonMulti')
+RETRIED = ('SyncWithGroup', 'SyncWithUser', 'WaitOnTasks', 'WaitNonMulti', 'menuProc')
+#: Calls a conversation's responses already do (redguard_routes' give, attack and load events).
+RESPONDED = ('AddItem', 'DropItem', 'SubItem', 'beginCombat', 'LoadWorld')
 SPOKEN = ('RTX', 'rtxAnim', 'RTXp', 'RTXpAnim')
 CAMERA_NAMES = ('XResetCamera', 'updatePlayerViewAttrib', 'cameraController')
 ENDS = ('return', 'endint')
@@ -91,6 +94,7 @@ class Output:
     interrupt: bool
     menus: list = field(default_factory=list)
     cyrus_lines: frozenset = frozenset()
+    talk_menus: list = field(default_factory=list)
 
 
 @dataclass
@@ -144,6 +148,10 @@ class State:
     by_function: dict = field(default_factory=lambda: defaultdict(Counter))
     locals_used: set = field(default_factory=set)
     in_dialogue: bool = False
+    talks: bool = False
+    talk_menu: int = -1
+    talk_menus: list = field(default_factory=list)
+    converse_at: set = field(default_factory=set)
     temp: int = 0
     menus: list = field(default_factory=list)
     menu: int = -1
@@ -206,17 +214,18 @@ class Translator:
         ins = []
         flatten(program.body, ins)
         addresses = Addresses(ins)
-        st = State(name, program.strings, ctx, frozenset(global_locals))
+        st = State(name, program.strings, ctx, frozenset(global_locals), talks=talks)
         entry = addresses.index(program.entry) if program.entry > 0 else 0
         starts = self._leaders(ins, addresses, entry)
-        talk = self._conversation(ins, addresses, entry, program.entry) if talks else set()
+        talk = self._conversation(st, ins, addresses, entry, program) if talks else set()
         blocks = self._blocks(st, ins, starts, addresses, talk)
         head = [f'ScriptName {name} extends TMRgSoup', '{' + description.replace('{', '(').replace('}', ')') + '}', '']
         head += self._variables(st, program.locals) + ['', 'Function Dispatch(Int b)']
         _dispatch(head, starts, 0, len(starts) - 1, '  ')
         source = '\n'.join(head + ['EndFunction', ''] + blocks) + '\n'
         return Output(name, source, sum(st.counts.values()), st.counts, st.by_function, st.objects, st.places, [],
-                      st.global_locals, entry, program.entry > 0, st.menus, frozenset(st.cyrus_lines))
+                      st.global_locals, entry, program.entry > 0, st.menus, frozenset(st.cyrus_lines),
+                      st.talk_menus)
 
     def _leaders(self, ins: list, addresses: Addresses, entry: int) -> list:
         """Block starts: 0, the entry, and every start an instruction makes."""
@@ -235,14 +244,15 @@ class Translator:
             return {i + 1, i} if self.name(x.stmt.function) in RETRIED else {i + 1}
         return {i + 1} if isinstance(x.stmt, OtherStmt) and x.stmt.what in ENDS else set()
 
-    def _conversation(self, ins: list, addresses: Addresses, entry: int, entry_address: int) -> set:
-        """Code reached only from Cyrus being lined up to talk: the converted dialogue's."""
-        line_up = self.names.index('PlayerLineUp') if 'PlayerLineUp' in self.names else -1
-        is_line_up = [isinstance(x.stmt, CallStmt) and x.stmt.function == line_up and x.kind == 'exec' for x in ins]
-        start = max(entry, 0)
-        plain = _reach(ins, addresses, [start, 0] if entry_address > 0 else [start], is_line_up, False)
-        talk = _reach(ins, addresses, [i for i, v in enumerate(is_line_up) if v], is_line_up, True)
-        return talk - plain
+    def _conversation(self, st: State, ins: list, addresses: Addresses, entry: int, program) -> set:
+        """Code reached only from where Cyrus's talk starts (redguard_routes.talk_starts): the converted
+        dialogue's. A start that is no PlayerLineUp call opens the talk there (`st.converse_at`)."""
+        line_up, menu_new = (self.names.index(n) if n in self.names else -1 for n in ('PlayerLineUp', 'menuNew'))
+        at = {addresses.index(a) for a in talk_starts(program.body, line_up, menu_new)}
+        st.converse_at = {i for i in at if not (isinstance(ins[i].stmt, CallStmt) and ins[i].stmt.function == line_up)}
+        is_start = [i in at for i in range(len(ins))]
+        plain = _reach(ins, addresses, [max(entry, 0), 0] if program.entry > 0 else [max(entry, 0)], is_start, False)
+        return _reach(ins, addresses, sorted(at), is_start, True) - plain
 
     def _blocks(self, st: State, ins: list, starts: list, addresses: Addresses, talk: set) -> list:
         """Each block as a function B<start>."""
@@ -253,6 +263,7 @@ class Translator:
             out.append(f'Function B{start}()')
             for i in range(start, end):
                 st.in_dialogue = i in talk
+                out += ['  S_Converse()'] if i in st.converse_at else []
                 out += self._instruction(st, ins, i, end, addresses)
             out += ['EndFunction', '']
         return out
@@ -471,7 +482,10 @@ class Translator:
         pre = []
         st.on_player, st.call_address = call.target == 'Player', call.address
         st.on_object = self.target_name(st, call.target)
-        expr, category = self.function_call(st, name, call.args, pre, False)
+        if st.in_dialogue and _responded(name, call):
+            expr, category = f'S_None() ; {name}: its response does it', DIALOGUE
+        else:
+            expr, category = self.function_call(st, name, call.args, pre, False)
         st.on_player, st.call_address, st.on_object = False, -1, ''
         st.count(name, category)
         other = bool(call.target) and call.target != 'Me'
@@ -619,18 +633,15 @@ class _Args:
 # ----------------------------------------------------------------------------
 
 def _line(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple:
-    """RTX / rtxAnim / RTXp / RTXpAnim: a line said (Line(index, text, seconds, cyrus, gesture))."""
+    """RTX / rtxAnim / RTXp / RTXpAnim: a line said (Line(index, text, seconds, cyrus))."""
     a = _Args(tr, st, args, pre)
     cyrus, tag = name.startswith('RTXp'), a.const(0)
     if tag is None:
-        return 'Line(-1, "", 0.0, False, -1)', APPROXIMATE
+        return 'Line(-1, "", 0.0, False)', APPROXIMATE
     index, text, seconds = (-1, '', 0.0) if st.in_dialogue else st.ctx.line(tag, cyrus, st.on_object)
     if cyrus and index >= 0:
         st.cyrus_lines.add(index)
-    idles = TABLE['cyrus_idles' if cyrus else 'people_idles']
-    gesture = next((g for g in (a.const(i) for i in range(1, len(args))) if g is not None and str(g) in idles), -1)
-    gesture = gesture if name.endswith('Anim') else -1
-    return f'Line({index}, "{escape(text)}", {number(seconds)}, {cyrus}, {gesture})', NATIVE
+    return f'Line({index}, "{escape(text)}", {number(seconds)}, {cyrus})', NATIVE
 
 
 def _ambient_line(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
@@ -659,11 +670,18 @@ def _show_item(tr: Translator, st: State, name: str, args: tuple, pre: list) -> 
     return (f'S_ShowText("{escape(text)}")', APPROXIMATE) if text else ('S_None() ; ShowItem: no text', NO_EFFECT)
 
 
-def _open_shell(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """OpenShell: a program of the scene run on its own."""
-    program = _Args(tr, st, args, pre).string(0)
+def _open_shell(tr: Translator, st: State, name: str, args: tuple, pre: list):
+    """OpenShell: a program of the scene run on its own; shootPlayer's projectile program too, landing at once.
+
+    See: docs/commentary/tes4_export_redguard.md#projectile-programs
+    """
+    a = _Args(tr, st, args, pre)
+    program = a.string(0)
     shell = st.ctx.shell(program) if program else -1
-    return (f'S_OpenShell({shell})', NATIVE) if shell >= 0 else ('S_None() ; OpenShell: no such program', APPROXIMATE)
+    if shell >= 0:
+        a.rest(1)
+        return f'S_OpenShell({shell})', NATIVE if name == 'OpenShell' else APPROXIMATE
+    return None if name == 'shootPlayer' else ('S_None() ; OpenShell: no such program', APPROXIMATE)
 
 
 def _add_log(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
@@ -686,27 +704,8 @@ def _load_world(tr: Translator, st: State, _name: str, args: tuple, pre: list) -
 def _set_attribute(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple:
     """SetAttribute / SetMyAttr: acting in Skyrim for some attributes."""
     a = _Args(tr, st, args, pre)
-    attr, value = a.const(0), a.const(1)
-    idles = TABLE['cyrus_idles' if st.ctx.acts_on_player else 'people_idles']
-    acting = attr in TABLE['acting_attributes'] or (attr == 44 and value is not None and (value == 0 or str(value) in idles))
+    acting = a.const(0) in TABLE['acting_attributes']
     return f'S_{name}({a.of(0)}, {a.of(1)})', NATIVE if acting else APPROXIMATE
-
-
-def _animation(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple:
-    """An animation group: Skyrim's idle where it has one."""
-    a = _Args(tr, st, args, pre)
-    cyrus = name == 'WaitPlayerAnimFrame' or st.ctx.acts_on_player or st.on_player
-    anim = a.const(0)
-    native = anim is not None and str(anim) in TABLE['cyrus_idles' if cyrus else 'people_idles']
-    return f'S_{name}({a.of(0)}, {a.of(1)})', NATIVE if native else APPROXIMATE
-
-
-def _hand_item(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple:
-    """HandItem and the hand/hilt displays."""
-    a = _Args(tr, st, args, pre)
-    category = st.ctx.hand_item(a.const(0)) if a.const(0) is not None else APPROXIMATE
-    call = f'S_HandItem({a.of(0)})' if name == 'HandItem' else f'S_{name}({a.of(0)}, {a.of(1)}, {a.of(2)}, {a.of(3)})'
-    return call, category
 
 
 def _view_gxa(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
@@ -742,8 +741,9 @@ def _activate(tr: Translator, st: State, name: str, args: tuple, pre: list) -> t
 
 
 def _menu_new(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list) -> tuple:
-    """menuNew outside the dialogue: a new message-box menu."""
+    """menuNew outside the dialogue: a new message-box menu; in it, the menu whose pick `menuProc` waits for."""
     if st.in_dialogue:
+        st.talk_menu = st.call_address
         return 'S_None() ; menuNew', DIALOGUE
     st.menus.append([])
     st.menu = len(st.menus) - 1
@@ -766,10 +766,30 @@ def _menu_add(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> 
 
 
 def _menu_proc(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list) -> tuple:
-    """menuProc: show the current menu."""
+    """menuProc: show the current menu; in a talker's conversation, wait for the player's pick in the dialogue."""
+    if st.in_dialogue and st.talks and st.talk_menu >= 0:
+        if st.talk_menu not in st.talk_menus:
+            st.talk_menus.append(st.talk_menu)
+        return f'S_TalkMenu({st.talk_menus.index(st.talk_menu)})', DIALOGUE
     if st.in_dialogue or st.menu < 0:
         return 'S_None() ; menuProc', DIALOGUE if st.in_dialogue else APPROXIMATE
     return f'S_menuProc({st.menu})', NATIVE
+
+
+def _line_up(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list):
+    """PlayerLineUp: a talker opens the conversation (the dialogue's); else nothing.
+
+    See: docs/commentary/tes4_export_redguard.md#speaker-starts
+    """
+    return ('S_Converse()', NATIVE) if st.talks else None
+
+
+def _responded(name: str, call: CallStmt) -> bool:
+    """Whether a conversation's response already does this call (redguard_routes records it as an event)."""
+    if name == 'beginCombat':
+        return call.target in (None, 'Me')
+    known = [isinstance(a, Num) for a in call.args[:2]]
+    return name in RESPONDED and len(known) == 2 and all(known) and (name == 'LoadWorld' or call.args[1].v != 0)
 
 
 def _plain(call: str):
@@ -780,10 +800,9 @@ def _plain(call: str):
 _SPECIAL = {
     'AmbientRtx': _ambient_line, 'RTX': _line, 'rtxAnim': _line, 'RTXp': _line, 'RTXpAnim': _line,
     'AmbientSound': _ambient_sound, 'ShowItem': _show_item, 'ShowItemNoRtx': _show_item, 'OpenShell': _open_shell,
+    'shootPlayer': _open_shell, 'PlayerLineUp': _line_up,
     'AddLog': _add_log, 'LoadWorld': _load_world, 'SetAttribute': _set_attribute, 'SetMyAttr': _set_attribute,
-    'PushAnimation': _animation, 'PushControlAnimation': _animation, 'PlayAnimation': _animation,
-    'WaitAnimFrame': _animation, 'WaitPlayerAnimFrame': _animation, 'HandItem': _hand_item,
-    'DisplayHandItem': _hand_item, 'DisplayHiltItem': _hand_item, 'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
+    'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
     'ACTIVATE': _activate, 'TorchActivate': _activate, 'menuNew': _menu_new, 'menuAddItem': _menu_add,
     'menuProc': _menu_proc, 'menuSelection': _plain('S_menuSelection()'), 'ActiveItem': _plain('S_ActiveItem()'),
 }

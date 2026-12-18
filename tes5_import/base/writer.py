@@ -759,6 +759,11 @@ def pack_formid_subrecord(sig: str, form_id: int) -> bytes:
     return pack_subrecord(sig, struct.pack('<I', form_id))
 
 
+def pack_snam(fid: int, rank: int = 0) -> bytes:
+    """One NPC_ SNAM faction membership."""
+    return pack_subrecord('SNAM', struct.pack('<IbBBB', fid, rank, 0, 0, 0))
+
+
 def pack_float_subrecord(sig: str, value: float) -> bytes:
     """Pack a float32 subrecord."""
     return pack_subrecord(sig, struct.pack('<f', value))

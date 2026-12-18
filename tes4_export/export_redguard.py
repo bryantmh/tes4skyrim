@@ -8,6 +8,7 @@ terrain (.WLD) are exported in a later step.
 See: docs/commentary/tes4_export_redguard.md#export
 """
 
+import hashlib
 import re
 import shutil
 from dataclasses import replace
@@ -33,6 +34,7 @@ from .redguard_scene import to_skyrim_point
 from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
 from .redguard_movement import export_movement
+from .redguard_pathgrid import export_pathgrids
 from .redguard_world import Site, export_world, ref_lines
 
 REDGUARD_NAME = 'Redguard.esm'
@@ -63,7 +65,7 @@ class RedguardExport:
         self.taken, self.derived = set(), {}
         self.meshes = assets / 'meshes'
         self.textures = TextureWriter(library, assets / 'textures')
-        self.statics, self.lights = {}, {}
+        self.statics, self.lights, self.mesh_paths = {}, {}, {}
         self.missing = set()
         self.table = load_table()
 
@@ -81,12 +83,20 @@ class RedguardExport:
                 self.missing.add(name.upper())
         return self.statics[key]
 
+    def write_mesh(self, rel: str, data: bytes) -> str:
+        """Write NIF `data` at `rel` below `meshes\\`; the path of identical bytes already written instead, if any."""
+        digest = hashlib.sha256(data).digest()
+        if digest not in self.mesh_paths:
+            path = self.meshes / rel.replace('\\', '/')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            self.mesh_paths[digest] = rel
+        return self.mesh_paths[digest]
+
     def add_static(self, model, palette: str, name: str, collide: bool = True) -> str:
         """Write the model's NIF (with no collision unless `collide`) and its STAT record."""
-        rel = f'{palette.lower()}\\{name.lower()}.nif'
-        path = self.meshes / palette.lower() / f'{name.lower()}.nif'
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(model_nif(model, name, palette, self.textures, collide))
+        rel = self.write_mesh(f'{palette.lower()}\\{name.lower()}.nif',
+                              model_nif(model, palette, self.textures, collide))
         form_id = self.form_id(f'stat:{palette}:{name}')
         self.out['STAT'].append((form_id, [f'EditorID={editor_id("RG", palette, name)}',
                                            f'Model.MODL={escape_value(rel)}']))
@@ -246,6 +256,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         dialogue = export_dialogue(run, people, sites)
         scripts = export_scripts(run, people, dialogue, sites)
         attach_scripts(scripts)
+        export_pathgrids(run, sites)
         write_dialogue(dialogue)
     out_dir = str(record_dir(export_dir, REDGUARD_NAME))
     counts = write_export(run.out, out_dir)

@@ -4689,7 +4689,12 @@ puzzle-canal stairs, which `puzzlecanal` removes when the puzzle is solved.
 Nehrim adds 58 `SchattenrufMineCollisionBox` blockers.
 
 A named call (`"x"->Disable`, `ref.Disable`) does not qualify: it names one
-placement, and the flag lives on the base. The tools that rebuild the carving
+placement, and the flag lives on the base. A source whose scripts are not SCPTs
+states the same rule on the base as `RemovesItself=1` (`obstacles.REMOVES_ITSELF`).
+Redguard writes it for a prop its SOUP script hides and none shows again
+([hidden objects](tes4_export_redguard.md#hidden-objects)). An authored Obstacle
+flag alone (Fallout's gates, force fields and vertibirds) does not leave a base out
+of the bake: like the path-toggling gates below, it keeps its floor. The tools that rebuild the carving
 table (`cell_index.carving_bases`, used by `probe.py` and `audit.py`, and
 `job_trace.py`) index the scripts first.
 

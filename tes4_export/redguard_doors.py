@@ -9,11 +9,12 @@ names the trigger leading back.
 See: docs/commentary/tes4_export_redguard.md#doors
 """
 
+import io
 import math
 from collections import Counter
 from dataclasses import dataclass
 
-from asset_convert.havok.creature_mesh import add_havok_bsx, box_shape, phantom_node, write_nif
+from asset_convert.havok.creature_mesh import add_havok_bsx, box_shape, phantom_node
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.nifcore import NifFormat
 
@@ -221,9 +222,8 @@ class DoorExport:
 
     def slab_door(self, t: Trigger, label: str, shape) -> str:
         """The DOOR opened by `label` at one door: a pick slab fitted to its faces, with nothing drawn."""
-        name = f'{t.scene}_{t.actor}'.lower()
-        write_slab_nif(self.run.meshes / MODEL_DIR / f'{name}.nif', shape)
-        model = f'Model.MODL={escape_value(MODEL_DIR + chr(92) + name + ".nif")}'
+        rel = self.run.write_mesh(f'{MODEL_DIR}\\{t.scene}_{t.actor}.nif'.lower(), slab_nif(shape))
+        model = f'Model.MODL={escape_value(rel)}'
         return self.door_base(f'door-base:{t.scene}:{t.actor}', label, model)
 
     def door_base(self, key: str, name: str, model: str) -> str:
@@ -280,7 +280,7 @@ def xtel_lines(door: str, at: tuple, lift: float, facing: float) -> list:
             'XTEL.RotX=0.0', 'XTEL.RotY=0.0', f'XTEL.RotZ={facing}']
 
 
-def write_slab_nif(path, shape) -> None:
+def slab_nif(shape) -> bytes:
     """An Oblivion-version NIF of one layer-15 phantom box on a door's rectangle, about the reference's origin."""
     root = NifFormat.NiNode()
     root.name = b'loaddoor'
@@ -292,8 +292,9 @@ def write_slab_nif(path, shape) -> None:
     add_havok_bsx(root)
     data = NifFormat.Data(version=OB_VERSION, user_version=OB_USER, user_version_2=OB_USER)
     data.roots = [root]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_nif(data, str(path))
+    buffer = io.BytesIO()
+    data.write(buffer)
+    return buffer.getvalue()
 
 
 def export_doors(run, sites: dict) -> None:

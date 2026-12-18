@@ -31,3 +31,12 @@ def test_toggling_another_reference_s_paths_does_not_flag_the_base():
     """A named call names one placement elsewhere; the flag lives on this base."""
     _index(NAMED)
     assert not obstacles.has_obstacle_flag({'SCRI': '00000001'}, 'ACTI')
+
+
+def test_an_export_stating_removes_itself_is_flagged_and_left_out_of_the_navmesh():
+    """A base whose scripts are not SCPTs (Redguard's) states the disable-only rule as an export key."""
+    _index()
+    base = {obstacles.REMOVES_ITSELF: '1'}
+    assert obstacles.is_obstacle(base, 'ACTI')
+    assert obstacles.has_obstacle_flag(base, 'ACTI')
+    assert not obstacles.is_obstacle(base, 'STAT')

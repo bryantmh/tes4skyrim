@@ -26,6 +26,8 @@ from .redguard_world import ref_lines
 ACTOR_KIND = 1
 #: Cyrus, the player: his recorded lines are a voice NPC's (never placed), said through a talking activator.
 CYRUS = 'CYRUS'
+#: TES5 combat reaction Friend: members never fight one another, and none helps another (they help allies only).
+FRIEND = 3
 #: RAHD offsets: the actor's first animation model in RAAN, and its name.
 RAAN_OFFSET, NAME_AT = 41, 4
 #: RAAN entry: a 4-byte frame count and a kind byte before the model path.
@@ -189,7 +191,7 @@ def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Acto
              f'DATA.Blade={skill_rank(people.value(actor, "attr_attack_skill"))}',
              f'DATA.Block={skill_rank(people.value(actor, "attr_defense_skill"))}',
              'AIDT.Aggression=0', 'AIDT.Confidence=50', 'AIDT.Responsibility=50',
-             f'SkyrimOutfit={data["outfit"]}']
+             f'SkyrimOutfit={data["outfit"]}', 'StandsStill=1'] + faction_lines(people.run)
     if health:
         lines.append(f'DATA.Health={health}')
     weapon = people.weapons.get(people.value(actor, 'attr_weapon'))
@@ -265,8 +267,22 @@ def _creature(run, kind: dict) -> str:
     if key.lower() not in run.derived:
         lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind', f'FULL={escape_value(kind["name"])}',
                  f'Template=Skyrim:{kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
-        run.out['NPC_'].append((run.form_id(key), lines))
+        run.out['NPC_'].append((run.form_id(key), lines + faction_lines(run)))
     return run.form_id(key)
+
+
+def faction_lines(run) -> list:
+    """The `Faction*` keys of the one faction every Redguard actor is in (made once), a friend to itself.
+
+    See: docs/commentary/tes4_export_redguard.md#one-faction
+    """
+    key = 'fact:actors'
+    if key not in run.derived:
+        fid = run.form_id(key)
+        run.out['FACT'].append((fid, ['EditorID=RGActors', 'RelationCount=1', f'Relation[0].Faction={fid}',
+                                      'Relation[0].Disposition=100', f'Relation[0].Reaction={FRIEND}',
+                                      'DATA.Flags=1']))
+    return ['FactionCount=1', f'Faction[0].FormID={run.form_id(key)}', 'Faction[0].Rank=0']
 
 
 def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None:

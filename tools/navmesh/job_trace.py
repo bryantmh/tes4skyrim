@@ -49,6 +49,7 @@ from tes5_import.base.mesh_bounds import load_mesh_bounds
 from tes5_import.base.obstacles import index_obstacles
 from tes5_import.navmesh import cache_audit, pool as navm_pool
 from tes5_import.navmesh import worker as navm_worker
+from tes5_import.navmesh.phase import SEED_WITHOUT_PATHGRIDS
 from tes5_import.record_types.world_morrowind import register_tes3_locks
 
 
@@ -135,7 +136,8 @@ def load_export(export_dir, offset):
     door_fids = navm_pool.build_door_fid_set(by_type, master_export)
     base_model_by_fid = navm_pool.build_base_model_index(by_type,
                                                          master_export)
-    jobs = navm_pool.gather_navm_jobs(by_type, door_fids, master_export)
+    jobs = navm_pool.gather_navm_jobs(by_type, door_fids, master_export,
+                                      seed_bare=os.path.basename(os.path.normpath(export_dir)) in SEED_WITHOUT_PATHGRIDS)
     # FormIDs are pre-assigned in the parent in the real run; any stable value
     # works here since we are not writing a plugin.
     for i, job in enumerate(jobs):

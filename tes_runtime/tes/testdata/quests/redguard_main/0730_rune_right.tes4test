@@ -1,0 +1,45 @@
+# Escape the Catacombs, the right door's rune (UESP point L), after the center path (0710). Door A is the hall's
+# pads 01+03 (0700); the case places Cyrus in the rune's room, as the rooms between carry no navmesh.
+# OPEN (rg-104..108): the three CTBLADE1 claws drift out of step (each script polls on its own interval, where
+# Redguard ran them all each frame in lockstep), so the pickup's 0.9 s lockout on the ring rarely fits a gap.
+
+# The rune behind door A (UESP's right door, point L: "a rune with two lines"; CATACOMB CTRUNE15, item 15). The rooms
+# between the door and the rune's corridor carry no navmesh (the 3000-node flood cap truncates RGCATACOMB, Open), so
+# Cyrus is placed in the round room. The rune lies on a platform against the north wall (z -566), ringed by ledge
+# markers and three CTBLADE1 traps: each shows, sweeps a 184-long flat claw (cc#44clw.nif) round its origin
+# at the ring's height, killing what it touches (adjustHealth -1000, kill), and hides for a while, out of
+# step with the others. The rune stands on a raised center above the claws' sweep (rg-98: a distance-only touch test
+# killed Cyrus there); a player crosses the ring while all three are hidden. From the west side, where the blades' push
+# left him (rg-94), he jumps at the ring's edge at (-10646, -3516), facing onto it (90). OPEN (12-18): the ring is 140+
+# above the trench, past Skyrim's jump, and ledge climbing was removed (USER: a climbing mod such as SkyParkour).
+case rune_two_lines
+defend
+# The three axes in one `run`: as separate `console` steps, physics between them threw Cyrus from beyond door A to
+# (-357, -11304) (rg-90).
+run
+player.setpos z -700
+player.setpos x -10755
+player.setpos y -3500
+player.setangle z 90
+wait 30
+expect player.GetPos z < -700
+# All three hidden in one tick: three `until`s let the first show again by the third (rg-104: killed on landing).
+until 600 05DBF523.GetDisabled == 1 && 05CB277F.GetDisabled == 1 && 055D69A5.GetDisabled == 1
+press 5 Forward+Jump
+until 300 player.GetPos z > -580
+# The climb lands him about (-10625, -3500); the rune (-10525, -3513) bears 85, and it is taken only while he looks
+# at it (rg-100: facing 135 from (-10620, -3515), nothing).
+run
+player.setangle z 85
+activate 00982AC6
+until 600 player.GetItemCount RGItem15Rune >= 1
+# The pickup ends when the rune hides itself and hands the player's controls back (CTRUNE15 B7: HideMe, lockoutPlayer
+# 0). Then back down to the trench, out of the claws' reach, while all three are hidden: the climb leaves him on the
+# ring (z -560), where a checkpoint saved him in the sweep.
+until 600 05982AC6.GetDisabled == 1
+run
+player.setangle z 270
+until 600 05DBF523.GetDisabled == 1 && 05CB277F.GetDisabled == 1 && 055D69A5.GetDisabled == 1
+press 5 Forward+Jump
+until 300 player.GetPos z < -700
+end

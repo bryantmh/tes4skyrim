@@ -699,6 +699,42 @@ bool Punched(const TestStep& step) {
     return true;
 }
 
+// `press`'s controls down by the step's `tick` (from 1): one written `Jump@3` goes down on the third, while the
+// others stay held (a run's jump: a step of its own would let go of Forward between, rg-135). One written with a
+// position (`Jump@x<-9690`) is the game's to send when the player passes it, and goes as written.
+std::string DueControls(const std::string& controls, int tick) {
+    std::string due;
+    for (std::size_t at = 0; at <= controls.size();) {
+        const std::size_t plus = std::min(controls.find('+', at), controls.size());
+        const std::string control = controls.substr(at, plus - at);
+        const std::size_t mark = control.find('@');
+        const bool timed = mark != std::string::npos && std::isdigit(static_cast<unsigned char>(control[mark + 1]));
+        if (!timed) {
+            due += (due.empty() ? "" : "+") + control;
+        } else if (std::atoi(control.c_str() + mark + 1) <= tick) {
+            due += (due.empty() ? "" : "+") + control.substr(0, mark);
+        }
+        at = plus + 1;
+    }
+    return due;
+}
+
+// `press <ticks> <control>[+<control>[@<tick>]...]`: the controls held down that many ticks, then let go.
+bool Pressed(const TestStep& step) {
+    if (g_case.ticksLeft < 0) g_case.ticksLeft = step.number;
+    const int tick = step.number - g_case.ticksLeft + 1;
+    const bool down = g_case.ticksLeft-- > 0;
+    const std::string controls = DueControls(step.text, down ? tick : std::numeric_limits<int>::max());
+    if (down && controls.empty()) return false;
+    if (!g_game.press || !g_game.press(controls, down)) {
+        g_case.error = g_game.press ? "press: no control " + controls : "no press hook";
+    } else if (down) {
+        return false;
+    }
+    g_case.ticksLeft = -1;
+    return true;
+}
+
 // Menus whose opening ends a silence as a line does, for the harness's `quiet`;
 // whether each was open at the last tick.
 const char* const kSilenceEnders[] = {"MessageBoxMenu", "MorrowindClassMenu", "MorrowindBirthMenu"};
@@ -963,6 +999,8 @@ bool Advance(const TestCase& test, const TestStep& step) {
         case Kind::kPace:
             SetPace(std::strtof(step.text.c_str(), nullptr));
             return true;
+        case Kind::kPress:
+            return Pressed(step);
         case Kind::kSneak:
             if (g_game.sneak) g_game.sneak();
             else g_case.error = "no sneak hook";
@@ -1192,7 +1230,8 @@ bool WaitsOnMenu(const TestCase& test, const TestStep& step, int* verdict, std::
     const bool sent = step.kind == Kind::kRun && g_case.asked;
     const bool needsWorld = (step.kind == Kind::kRun && !sent) || step.kind == Kind::kActivate ||
                             step.kind == Kind::kUntil ||
-                            step.kind == Kind::kWalk || step.kind == Kind::kSteer || step.kind == Kind::kTalk;
+                            step.kind == Kind::kWalk || step.kind == Kind::kSteer || step.kind == Kind::kTalk ||
+                            step.kind == Kind::kPress;
     if (!needsWorld) return false;
     if (step.kind == Kind::kUntil) *verdict = Judge(test.actor, step.text, g_game.judge ? nullptr : left);
     return *verdict != 1;
@@ -1259,7 +1298,8 @@ const std::vector<std::string>& TestStepNames() {
     static const std::vector<std::string> kNames = {
         "run",  "wait",  "expect", "talk", "ask",     "choose",   "bye",   "button",   "activate",
         "until", "pick", "close",  "take", "console", "persuade", "sleep", "walk",     "follow",
-        "defend", "punch", "rest", "steer", "approach", "pace", "hear", "unsaid", "said", "unlisted", "sneak"};
+        "defend", "punch", "rest", "steer", "approach", "pace", "hear", "unsaid", "said", "unlisted", "sneak",
+        "press"};
     return kNames;
 }
 
@@ -1295,7 +1335,7 @@ std::vector<TestCase> ParseTestCases(std::istream& in) {
             continue;
         }
         TestStep step{static_cast<Kind>(at - kinds.begin()), rest, std::max(0, std::atoi(rest.c_str()))};
-        if (word == "until" || word == "punch" || word == "hear") {
+        if (word == "until" || word == "punch" || word == "hear" || word == "press") {
             step.text = Trim(rest.substr(std::min(rest.size(), rest.find(' '))));
         }
         const bool quoted = rest.size() > 1 && rest.front() == '"' && rest.back() == '"';

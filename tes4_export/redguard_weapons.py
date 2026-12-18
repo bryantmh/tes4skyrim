@@ -69,10 +69,8 @@ def export_weapons(run, items: dict) -> dict:
         model = run.library.model(ITEM_SCENE, model_stem(fields.get('hand_object_file', '')))
         if fields.get('type') != str(SWORD) or stats is None or model is None:
             continue
-        rel = f'weapons\\{model_stem(fields["hand_object_file"]).lower()}.nif'
-        path = run.meshes / rel.replace('\\', '/')
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(model_nif(weapon_frame(model), path.stem, ITEM_SCENE, run.textures))
+        rel = run.write_mesh(f'weapons\\{model_stem(fields["hand_object_file"]).lower()}.nif',
+                             model_nif(weapon_frame(model), ITEM_SCENE, run.textures))
         tag = fields.get('name', '')
         name = title_case(rtx.get(tag) or rtx.get(tag.lower()) or f'Weapon {index}')
         made[index] = run.form_id(f'weap:{index}')

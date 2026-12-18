@@ -46,6 +46,7 @@ from .record_types.items import is_engine_form
 from .packages.done_latch import create_latch, latch_condition, latch_vmad, rest_vmad, rests_after_greeting
 from .packages.hosts import armed_gate, create_armed_faction, write_forced_lists
 from core.plugin_masters import is_tes3_export
+from .actors.disposition import disposition_faction
 from .dialogue.morrowind_sidecar import write_morrowind_sidecar
 from .actors.attribute_tables import (write_attribute_tables, write_chargen_table,
                                       write_skill_table, write_stats_table)
@@ -153,7 +154,8 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
         master_index=getattr(st.ctx, 'master_index', None) if st.ctx else None)
     tes3 = is_tes3_export(export_dir)
     if not tes3 and not is_fallout_source():
-        staged += write_attribute_tables(st.by_type, st.writer, st.output_path)
+        staged += write_attribute_tables(st.by_type, st.writer, st.output_path,
+                                         persuasion=bool(disposition_faction()))
     if tes3 or is_fallout_source():
         staged += write_skill_table(st.by_type, st.writer, st.output_path, is_fallout_source(),
                                     getattr(st.ctx, 'master_export', None))

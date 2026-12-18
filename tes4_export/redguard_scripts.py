@@ -17,7 +17,8 @@ from script_convert.context_setup import EXPORT_PAPYRUS
 
 from .redguard_actors import CYRUS
 from .redguard_doors import door_actors
-from .redguard_papyrus import APPROXIMATE, NATIVE, Translator, def_info, load_library
+from .redguard_papyrus import Translator, def_info, load_library
+from .redguard_routes import talk_starts
 from .redguard_script import function_names, sentence_case, tag_string
 from .redguard_weapons import item_ini_list, load_item_ini
 from .redguard_world import place_point
@@ -27,10 +28,6 @@ ENGINE = Path(__file__).with_name('redguard_engine')
 START_LIST, DEFAULT_WEAPON = 'start_item_list', 'default_weapon_item'
 #: Scripts acting on Cyrus rather than on their own object (as Redguard's player scripts did).
 PLAYER_SCRIPTS = ('COMMON',)
-#: Use scripts of items one drinks (Skyrim's own potion use shows the drinking).
-DRINKS = ('IHEALTH', 'IIRONSK', 'ISTRENTH', 'IBLOOD', 'IMILK', 'IECTO', 'ISAP', 'IBOTWAT', 'IBOTALOE')
-#: ITEM.INI types Skyrim holds by its own equip calls: a sword, the torch.
-HELD_TYPES = ('1', '3')
 NO_USE = 'INOUSE'
 #: A line without a recording is shown this long per character, at least MIN_SHOWN seconds; a recorded one a moment more.
 CHARS_PER_SECOND, MIN_SHOWN, AFTER_LINE = 14.0, 1.5, 0.3
@@ -97,16 +94,6 @@ class Scripts:
             self.pictures.append(rel)
         return self.pictures.index(rel)
 
-    def hand_item(self, item: int) -> str:
-        """What HandItem(n) is in Skyrim: an empty hand, a sword, the torch or a drink natively, else approximated."""
-        fields = self.items.get(item)
-        if item <= 0:
-            return NATIVE
-        if fields is None:
-            return APPROXIMATE
-        held = fields.get('type') in HELD_TYPES or fields.get('use_script', '').upper() in DRINKS
-        return NATIVE if held else APPROXIMATE
-
     def item_text(self, item: int) -> str:
         """An item's description line, '' when it has none."""
         tag = self.items.get(item, {}).get('description', '')
@@ -157,10 +144,6 @@ class SceneContext:
         """A scene position (Redguard units) in Skyrim."""
         return place_point(point, self.scripts.sites[self.scene])
 
-    def hand_item(self, item: int) -> str:
-        """HandItem's category."""
-        return self.scripts.hand_item(item)
-
     def picture(self, file: str) -> int:
         """A screen picture's index."""
         return self.scripts.picture(file)
@@ -190,9 +173,9 @@ def _translate(scripts: Scripts, scene: str, actor: str, program) -> None:
     """One program's translation, shared with an earlier scene's when it comes out the same."""
     library, people = scripts.run.library, scripts.people
     calls = library.calls(scene)
-    talks = actor in people.made and all(
-        any(c.actor.upper() == actor and c.function == library.function_id(f) for c in calls)
-        for f in ('menuAddItem', 'PlayerLineUp'))
+    talks = actor in people.made and any(c.actor.upper() == actor and c.function == library.function_id('menuAddItem')
+                                         for c in calls) and bool(talk_starts(
+        program.body, library.function_id('PlayerLineUp'), library.function_id('menuNew')))
     placed = [o for o in library.scene(scene).objects if o.script.upper() == actor]
     speaker = people.made.get(actor) if any(not o.model for o in placed) else None
     name = f'TMRg{_sanitize(scene)}_{_sanitize(actor)}'

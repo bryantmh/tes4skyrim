@@ -21,11 +21,11 @@ from tes4_export.redguard_scene import (grid_point_to_skyrim, load_scene, skyrim
 _DESCRIPTOR_AT = 0x200
 _FILE_TABLE = 0x40
 _DATA_AT = _DESCRIPTOR_AT + 0x1000
+_QUAD = [(0, 0, 0), (256, 0, 0), (256, 0, 256), (0, 0, 256)]
 
 
 def _model_v26(corners_uv, tex=(2 << 7) | 5):
     """A v2.6 model: one quad (vertex refs as byte offsets) over a unit square in x/z."""
-    verts = [(0, 0, 0), (256, 0, 0), (256, 0, 256), (0, 0, 256)]
     face = struct.pack('<BBH4x', 4, 0, tex)
     for k, (u, v) in enumerate(corners_uv):
         face += struct.pack('<Ihh', k * 12, u, v)
@@ -34,8 +34,61 @@ def _model_v26(corners_uv, tex=(2 << 7) | 5):
     struct.pack_into('<ii', header, 4, 4, 1)
     struct.pack_into('<i', header, 0x3C, 64)
     struct.pack_into('<i', header, 0x30, 64 + len(face))
-    body = b''.join(struct.pack('<3i', *(c * 256 for c in v)) for v in verts)
+    body = b''.join(struct.pack('<3i', *(c * 256 for c in v)) for v in _QUAD)
     return bytes(header) + face + body
+
+
+def _animated_v26(marker: int, frames: list, compressed: bool = False, reference: int = 0, shift: int = 0):
+    """`_model_v26`'s quad with several frames, found only through 0x14; 0x30 and the bytes after the faces are decoys.
+
+    `frames` holds per-vertex (x, y, z) in model units, or for a compressed non-reference frame raw i16 deltas.
+    """
+    data = bytearray(_model_v26([(0, 0)] * 4))
+    decoy = struct.pack('<12i', *([0x7FFF0000] * 12))
+    data[struct.unpack_from('<i', data, 0x30)[0]:] = decoy
+    struct.pack_into('<4i', data, 0x10, len(frames), 0, 0, 0)
+    struct.pack_into('<i', data, 0x2C, marker)
+    offsets = []
+    for f, frame in enumerate(frames):
+        offsets.append(len(data))
+        if compressed and f != reference:
+            data += struct.pack('<12h', *(c for v in frame for c in v))
+        else:
+            data += struct.pack('<12i', *(c * 256 for v in frame for c in v))
+    size = 12 if compressed else 16
+    records = b''.join(struct.pack('<3i', o, 0, 0) + (b'' if compressed else bytes(4)) for o in offsets)
+    if marker != 1:
+        struct.pack_into('<i', data, 0x14, len(data))
+        return bytes(data + records)
+    table = len(data)
+    data += records + bytes(size)
+    struct.pack_into('<i', data, 0x14, len(data))
+    data += struct.pack('<iiiHHiHBB', table, 0, 0, int(compressed), reference, 0, 0, 0, shift)
+    return bytes(data)
+
+
+def test_animated_v26_frames_come_from_the_directory():
+    """A .3DC (marker 1) lists full-precision frames in its directory; header 0x30 and the face end are not used."""
+    moved = [(x, y + 8, z) for x, y, z in _QUAD]
+    model = load_model(_animated_v26(1, [_QUAD, moved]))
+    assert model.vertices == [tuple(float(c) for c in v) for v in _QUAD]
+    assert model.frames == [[tuple(float(c) for c in v) for v in moved]]
+
+
+def test_compressed_v26_frames_are_shifted_deltas_from_the_reference():
+    """Compressed: every frame, frame 0 included, is the reference frame plus its i16 deltas shifted left."""
+    deltas = [(1, 0, -1)] * 4
+    model = load_model(_animated_v26(1, [deltas, _QUAD], compressed=True, reference=1, shift=8))
+    assert model.vertices == [(x + 1.0, float(y), z - 1.0) for x, y, z in _QUAD]
+    assert model.frames == [[tuple(float(c) for c in v) for v in _QUAD]]
+
+
+def test_v26_without_3dc_marker_reads_plain_frame_records():
+    """Marker 0: 0x14 points straight at 16-byte frame records, each naming its full-precision vertices."""
+    moved = [(x * 2, y, z) for x, y, z in _QUAD]
+    model = load_model(_animated_v26(0, [moved, _QUAD]))
+    assert model.vertices == [tuple(float(c) for c in v) for v in moved]
+    assert len(model.frames) == 1
 
 
 def test_model_v26_quad_uvs_follow_first_three_corners():
@@ -127,6 +180,22 @@ def test_scene_object_yaw_and_position():
     assert transform((1, 0, 0), obj.rotation) == pytest.approx((0, 0, 1), abs=1e-9)
     assert to_skyrim_point(obj.position) == (100 - 32768, 40000 - 32768, 50)
     assert skyrim_matrix(obj.rotation)[0] == pytest.approx((0, 1, 0), abs=1e-9)
+
+
+def _walk_node(x, y, z, routes):
+    """One WDNM node: its length, position, unknown byte, route count, (target, cost) routes."""
+    body = struct.pack('<HhHBB', x, y, z, 0, len(routes)) + b''.join(struct.pack('<HH', *r) for r in routes)
+    return struct.pack('<I', len(body)) + body
+
+
+def test_scene_walk_maps_routes_become_undirected_edges():
+    """WDNM: a map count, then per map its head and nodes; routes fold to (lo, hi) pairs, self-routes dropped."""
+    nodes = (_walk_node(100, -146, 200, [(1, 276), (0, 0)]) + _walk_node(300, -146, 200, [(0, 276)])
+             + _walk_node(500, -10, 900, []))
+    walk_map = struct.pack('<3I3iI', 0, 3, 3, 0, 0, 0, 512) + nodes
+    walk_map = struct.pack('<I', len(walk_map) - 4) + walk_map[4:]
+    scene = load_scene(_section(b'WDNM', struct.pack('<i', 1) + walk_map) + b'END ' + bytes(4))
+    assert scene.walk_maps == [([(100, -146, 200), (300, -146, 200), (500, -10, 900)], {(0, 1)})]
 
 
 def test_scene_static_matrix_is_column_major():

@@ -14,15 +14,27 @@ until 1800 player.GetInWorldspace RGNECRISLE == 1
 end
 
 # Cyrus crosses the isle to the tower gate (cow: N'Gasta's cell). Coming within 256 units of the gate's trigger
-# (NECRISLE_NCSCENE1) sets flag 237, and N'Gasta shows himself there (NECRISLE_NGASTA's blocks 1-3).
+# (NECRISLE_NCSCENE1) sets flag 237: N'Gasta shows himself there, locks Cyrus out and opens the conversation himself
+# (blocks 1-31, a force greet). Cyrus says each of his lines (a one-choice topic each) up to the job and takes it:
+# no contractor was met (RGFlagKotaroTalk 0), so this is the greeting whose "Have we met?" asks after Iszara. His
+# script then follows the pick out (block 1030 gives Cyrus back his controls) and he walks back into his tower and
+# hides (blocks 22-25). One amulet: the response gives it, his script not again.
+# See docs/commentary/tes4_export_redguard.md#speaker-starts
 case ngasta_amulet
 run
 cow RGNECRISLE -3 1
 wait 120
 approach 00C1EAB6
-until 600 007E2A5E.GetDisabled == 0
-talk 007E2A5E
+hear 900 007E2A5E This one is N'Gasta
+ask "Have we met?"
+ask "Do you know a woman named Iszara?"
+ask "And then we'll talk about Iszara?"
+ask "Go on, then."
+ask "I can do that"
+ask "What do you mean?"
 until 900 GetStageDone RGCyrusLog 48130
 until 300 player.GetItemCount RGItem11Amulet >= 1
 bye
+until 1800 007E2A5E.GetDisabled == 1
+expect player.GetItemCount RGItem11Amulet == 1
 end

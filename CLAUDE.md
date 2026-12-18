@@ -43,7 +43,8 @@ doesn't apply to you, STOP.
   tool until the session's whole worklog is Read:**
   [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) (Morrowind format),
   [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) (TES4),
-  [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) (Fallout). Update a
+  [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) (Fallout),
+  [redguard_quest_runs.md](docs/audits/redguard_quest_runs.md) (Redguard). Update a
   quest's entry in place. **Past 800 lines, compact it yourself (never subagents)**
   before adding more: one ledger line per run, ~10 lines per quest (status, proven
   cause, fix, failed attempts); superseded detail moves to

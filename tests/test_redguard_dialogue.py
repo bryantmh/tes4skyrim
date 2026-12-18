@@ -4,7 +4,7 @@ responses."""
 import struct
 
 from tes4_export.redguard_dialogue import Dialogue, route_segments
-from tes4_export.redguard_routes import EQ, NE, Cursor, Talk, follow, menu_items
+from tes4_export.redguard_routes import EQ, NE, Cursor, Talk, follow, menu_items, talk_starts
 from tes4_export.redguard_script import load_rtx, sentence_case, wav_bytes
 from tes4_export.redguard_soup import AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, Program
 from script_convert.pipeline import scan_say_topic_fids
@@ -64,6 +64,20 @@ def test_unknown_flag_splits_the_route():
     routes = follow(talk, Cursor(talk.index.at[0]), {}, [])
     sides = sorted((r.conditions[0][0].cmp, [e[0] for e in r.events]) for r in routes)
     assert sides == [(EQ, ['npc', 'menu']), (NE, ['menu'])]
+
+
+def test_a_talk_without_a_line_up_starts_after_its_idle_loop():
+    """No PlayerLineUp: the talk starts at the last jump target before the first menu, and a route jumping back
+    before it ends the talk (the catacomb prisoner's EndTo(37), then EndTo(13))."""
+    body = [CallStmt(0, RTX, (Num(1),)), JumpStmt(4, 'end', 0), JumpStmt(8, 'end', 12),
+            CallStmt(12, RTXP, (Num(2),)), CallStmt(16, RTX, (Num(3),)), CallStmt(20, ADD_LOG, (Num(9),)),
+            JumpStmt(24, 'end', 0), CallStmt(28, MENU_NEW, ())]
+    assert talk_starts(body, LINE_UP, MENU_NEW) == [12]
+    assert talk_starts([CallStmt(0, LINE_UP, ())] + body[1:], LINE_UP, MENU_NEW) == [0]
+    talk = _talk(body)
+    assert talk.loose and talk.starts == [12]
+    [route] = follow(talk, Cursor(talk.index.at[12]), {}, [])
+    assert route.events == [('player', 2), ('npc', 3), ('log', 9), ('bye',)]
 
 
 def test_menu_items_and_their_routes():

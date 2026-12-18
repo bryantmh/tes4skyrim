@@ -237,6 +237,21 @@ constexpr std::uint64_t kAlchemyMenuVtable = 215210;
 constexpr std::uint64_t kAlchemyMenuUserEvent = 51377;
 constexpr std::size_t kUserEventSlot = 0x28;
 constexpr std::uint64_t kUserEventsSingleton = 402638;
+
+// The test runner's `press` (harness only; AE ids, as tools/live/attack_button.py): the input event source
+// POINTER, whose sinks (PlayerControls, MenuControls, SKSE's) are a BSTArray at +0 (data) with its count at
+// +0x10; each sink's ProcessEvent is vtable slot 1, (sink, InputEvent* const*, source). A ButtonEvent: device
+// +0x8, type +0xC (0 button), next +0x10, user event +0x18 (BSFixedString), id code +0x20, value +0x28, held
+// seconds +0x2c; its vtable is found by RTTI name.
+// See: docs/commentary/headless_testing.md#attack-button
+constexpr std::uint64_t kInputEventSource = 402776;
+// Forward held is Auto-Move on: the input sink zeroes the movement axes each frame and a held key sends its event
+// every frame, but the runner ticks every 33 ms (a rope climbed 6 units in 8 s, rg-62). The PlayerControls
+// singleton POINTER (400864) and PlayerControlsData.autoMove (+0x48; see morrowind/plugin/ids.h).
+constexpr std::uint64_t kPlayerControlsSingleton = 400864;
+constexpr std::size_t kOffPlayerControlsAutoMove = 0x48;
+constexpr std::size_t kOffSinkCount = 0x10;
+constexpr std::size_t kProcessEventSlot = 1;
 constexpr std::size_t kOffUserEventCraft = 0x300;
 
 // Vanilla CraftingAlchemyWorkbench (Skyrim.esm 000BAD0C), WBDT 05 10: bench

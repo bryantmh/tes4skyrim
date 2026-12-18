@@ -11,7 +11,9 @@ See: docs/commentary/tes5_import_dialogue.md#script-driven-type-1-topics
 import re
 from collections import defaultdict
 
-from ..base.text_reader import info_result_script
+from script_convert.constants import FORCE_GREET_QUEST
+
+from ..base.text_reader import GENERATED_PREFIX, info_result_script
 from ..packages.scripts_falloutnv import package_texts
 from ..record_types.common import get_formid, get_str
 from .say_morrowind import say_topic_fids
@@ -151,13 +153,18 @@ def _alias_pools(counts: dict) -> dict:
 
 
 def build_force_greet_slots(by_type: dict) -> dict:
-    """Force-greet pool per `StartConversation Player [<topic>]` topic.
+    """Force-greet pool per `StartConversation Player [<topic>]` topic, and a greeting slot per export quest whose
+    script names the pool (`Generated:TES4ForceGreets`).
 
     Returns {lowercased topic token, '' when none: (first alias id, slot
     count)}, so the importer's alias quest and every converted call site
     agree from the same export.
     """
     counts = defaultdict(int)
+    named = GENERATED_PREFIX + FORCE_GREET_QUEST
+    greeters = sum(1 for rec in by_type.get('QUST', []) if named in rec.values())
+    if greeters:
+        counts[''] += greeters
     for line in script_lines(collect_script_texts(by_type)):
         for m in STARTCONV_RE.finditer(line):
             if m.group(1).lower() in PLAYER_TOKENS:

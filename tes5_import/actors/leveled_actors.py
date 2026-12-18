@@ -35,7 +35,7 @@ from .creature_races import get_creature_race
 from ..base.equivalents import resolve_creature_race
 from ..base.race_lookup import tes4_race_edid
 from ..base.text_reader import get_formid, get_int, get_str
-from ..base.writer import (pack_formid_subrecord, pack_obnd, pack_record,
+from ..base.writer import (pack_formid_subrecord, pack_obnd, pack_record, pack_snam,
                      pack_string_subrecord, pack_subrecord)
 
 # ACBS Template Flags: inherit every category (Traits, Stats, Factions, Spell
@@ -50,8 +50,8 @@ _TEMPLATE_FLAGS = 0x1FFF
 # LVLC's own script must therefore CLEAR it -- see _shell_acbs(own_script).
 _USE_SCRIPT = 1 << 9
 
-#: Template Flags bits: AI Data and Base Data (name, flags), which a named stand-in keeps as its own.
-_USE_AI_DATA, _USE_BASE_DATA = 1 << 4, 1 << 7
+#: Template Flags bits: Factions, AI Data and Base Data (name, flags), which a named stand-in may keep as its own.
+_USE_FACTIONS, _USE_AI_DATA, _USE_BASE_DATA = 1 << 2, 1 << 4, 1 << 7
 
 _CLAS_DEFAULT = 0x00017008      # CLAS EncClassDremoraMelee (vanilla shell class)
 _NAM8_SOUND_LEVEL = 1           # Normal
@@ -159,7 +159,7 @@ def _shell_race(lvlc_rec: dict, crea_by_fid: dict, npc_by_fid: dict,
 
 
 def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
-                 edid: str, own_script: bool = False, own: tuple = ('', _TEMPLATE_FLAGS)) -> bytes:
+                 edid: str, own_script: bool = False, own: tuple = ('', _TEMPLATE_FLAGS, ())) -> bytes:
     """Pack one shell NPC_.
 
     Subrecord order follows the TES5 NPC_ definition (EDID OBND ACBS ... TPLT
@@ -176,6 +176,7 @@ def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
         subs += get_object_vmad(shell_fid)
     subs += pack_obnd(-12, -12, 0, 12, 12, 60)
     subs += pack_subrecord('ACBS', _shell_acbs(own_script, own[1]))
+    subs += b''.join(pack_snam(fid) for fid in own[2])
     subs += pack_formid_subrecord('TPLT', lvln_fid)
     subs += pack_formid_subrecord('RNAM', race_fid)
     subs += pack_subrecord('AIDT', _SHELL_AIDT)
@@ -193,14 +194,17 @@ def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
 
 def template_npc(rec: dict) -> bytes:
     """An exported NPC_ standing on another actor (`Template`): a shell inheriting all but its name and flags (Base
-    Data) and, with `TemplatePeaceful=1`, its AI data (the shell's own is unaggressive).
+    Data), its own factions when it lists any, and, with `TemplatePeaceful=1`, its AI data (the shell's own is
+    unaggressive).
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
-    flags = _TEMPLATE_FLAGS & ~_USE_BASE_DATA & ~(_USE_AI_DATA if get_int(rec, 'TemplatePeaceful') else 0)
+    factions = tuple(get_formid(rec, f'Faction[{i}].FormID') for i in range(get_int(rec, 'FactionCount')))
+    flags = (_TEMPLATE_FLAGS & ~_USE_BASE_DATA & ~(_USE_AI_DATA if get_int(rec, 'TemplatePeaceful') else 0)
+             & ~(_USE_FACTIONS if factions else 0))
     from ..base.constants import DEFAULT_RACE
     return _build_shell(get_formid(rec, 'FormID'), get_formid(rec, 'Template'), DEFAULT_RACE,
-                        get_str(rec, 'EditorID'), own=(get_str(rec, 'FULL'), flags))
+                        get_str(rec, 'EditorID'), own=(get_str(rec, 'FULL'), flags, factions))
 
 
 def pack_voice_npc(fid: int, edid: str, name: str, vtyp_fid: int, race_fid: int) -> bytes:

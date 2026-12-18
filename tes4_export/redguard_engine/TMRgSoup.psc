@@ -37,6 +37,10 @@ Message[] Property Menus Auto
 another: a button per item, shown when its RG.MenuShow global is 1, and "More..." on a page with more after it.}
 Int[] Property MenuStarts Auto
 {Where each menu's first page is in Menus, by menu number.}
+GlobalVariable[] Property Picks Auto
+{A talker's conversation menus: the item the player last picked in each, set by its topics (-1 none).}
+Int[] Property Leaves Auto
+{The item of each of those menus that ends the conversation (-1 none): taken once the player has left the dialogue.}
 ObjectReference Property MyLight Auto
 Bool Property ActsOnPlayer = False Auto
 {Redguard's player scripts (item use scripts, COMMON): "me" is Cyrus.}
@@ -233,9 +237,9 @@ Event OnActivate(ObjectReference akActionRef)
   If Hangable && RG.Mover && RG.Mover.HangFrom(Self)
     Return
   EndIf
-  activated = True
-  activatedAt = Utility.GetCurrentRealTime()
   chosenItem = ChooseItem()
+  activated = True
+  activatedAt = Now()
   Tick()
 EndEvent
 
@@ -248,6 +252,7 @@ Event OnUpdate()
   ; holds the conversation, and turning the speaker (FacePlayer's SetAngle) closes it at once (Nidal, 2026-12-15).
   Actor me = (Self as ObjectReference) as Actor
   If Talks && me && me.IsInDialogueWithPlayer()
+    talked = True
     RegisterForSingleUpdate(0.25)
     Return
   EndIf
@@ -256,7 +261,7 @@ Event OnUpdate()
   If killed || (pc0 < 0 && (!Interrupt || pc1 < 0)) && !AmbientRunning() && !slid
     Return
   EndIf
-  Float now = Utility.GetCurrentRealTime()
+  Float now = Now()
   ; A loop polls once a second near the player, less often further off (what most wait for is the player coming
   ; close); a timed task runs when it falls due. Polling each frame (EndTo's 0.01 s) or four times a second kept
   ; hundreds of scripts at once in the VM's queue (DRINT's lever pulled 11 s late, 2026-12-15).
@@ -305,7 +310,7 @@ Function Tick()
   EndIf
   busy = True
   Release(False)
-  Float now = Utility.GetCurrentRealTime()
+  Float now = Now()
   If lastTickAt >= 0.0 && now >= lastTickAt
     Float ticks = (now - lastTickAt) * 12.14 + tickCarry
     framesPassed = Math.Floor(ticks)
@@ -324,7 +329,7 @@ Function Tick()
     RunThread()
     pc0 = _pc
   EndIf
-  If activated && Utility.GetCurrentRealTime() - activatedAt > 1.0
+  If activated && Now() - activatedAt > 1.0
     activated = False
   EndIf
   busy = False
@@ -337,7 +342,7 @@ Float glideUntil
 
 Function RunThread()
   _yield = 0.0
-  If Utility.GetCurrentRealTime() >= glideUntil
+  If Now() >= glideUntil
     glideRefs = new ObjectReference[8]
     glideGoals = new Float[96]
   EndIf
@@ -361,9 +366,9 @@ Function RunThread()
   EndIf
   If _yield > 0.0
     If thread == 0
-      due0 = Utility.GetCurrentRealTime() + _yield
+      due0 = Now() + _yield
     Else
-      due1 = Utility.GetCurrentRealTime() + _yield
+      due1 = Now() + _yield
     EndIf
   EndIf
 EndFunction
@@ -456,7 +461,7 @@ Bool Function SlotBusy(Int k)
   If mWalker[k]
     Return mWalking[k]
   EndIf
-  Return Utility.GetCurrentRealTime() < mDue[k]
+  Return Now() < mDue[k]
 EndFunction
 
 Int Function FreeSlot()
@@ -497,7 +502,7 @@ Function MultiAt(Int site, Float seconds)
     Return
   EndIf
   mSite[k] = site
-  mDue[k] = Utility.GetCurrentRealTime() + seconds
+  mDue[k] = Now() + seconds
   If !mWalker[k]
     mMover[k] = Who
   EndIf
@@ -539,7 +544,7 @@ Function EndSlot(Int k)
     If mMarker[k]
       mMarker[k].MoveTo(mWalker[k])
     EndIf
-  ElseIf mMover[k] && !(mMover[k] as Actor) && Utility.GetCurrentRealTime() < mDue[k]
+  ElseIf mMover[k] && !(mMover[k] as Actor) && Now() < mDue[k]
     mMover[k].StopTranslation()
   EndIf
   mSite[k] = -1
@@ -550,7 +555,7 @@ Float Function MultiLeft()
   If !mSite
     Return 0.0
   EndIf
-  Float now = Utility.GetCurrentRealTime()
+  Float now = Now()
   Float left = 0.0
   Int k = 0
   While k < 6
@@ -662,6 +667,15 @@ EndFunction
 ; A flag's global, read from RG's list taken once: a call into RG waits its turn behind every other script's (one
 ; quest serves them all), and flags are read on most ticks (2,746 reads in the programs; a DRINT lever's tick took
 ; 3 s through such calls, 2026-12-15).
+; The engine's clock (TMRgState.Now), read here: the real time plus the global offset a relaunch adds.
+GlobalVariable clockGlobal = None
+Float Function Now()
+  If !clockGlobal
+    clockGlobal = RG.ClockBase
+  EndIf
+  Return Utility.GetCurrentRealTime() + clockGlobal.GetValue()
+EndFunction
+
 FormList flagList = None
 
 GlobalVariable Function FlagGlobal(Int i)
@@ -690,7 +704,7 @@ EndFunction
 Function ModFlag(Int i, Int d)
   GlobalVariable g = FlagGlobal(i)
   If g
-    g.Mod(d)
+    RG.StepFlag(g, d)
   EndIf
 EndFunction
 
@@ -842,23 +856,12 @@ Function SetField(ObjectReference r, Int field, Int v)
   EndIf
 EndFunction
 
-; An object put somewhere by a script (its pos fields set). Cyrus moved far while a cutscene holds him is the canah's
-; flight (and the like): Skyrim's player is flown there along the way the script sets, over the next few seconds.
+
+; An object put somewhere by a script (its pos fields set).
 Function SetPos(ObjectReference r, Float tx, Float ty, Float tz)
-  If !r
-    Return
+  If r
+    r.SetPosition(tx, ty, tz)
   EndIf
-  Actor p = Game.GetPlayer()
-  If r == p
-    Float dx = tx - p.GetPositionX()
-    Float dy = ty - p.GetPositionY()
-    Float dz = tz - p.GetPositionZ()
-    If (RG.LockedOut() || RG.Flying()) && dx * dx + dy * dy + dz * dz > 512.0 * 512.0
-      RG.FlyTo(tx, ty, tz, 2.5)
-      Return
-    EndIf
-  EndIf
-  r.SetPosition(tx, ty, tz)
 EndFunction
 
 ; SetPos from Redguard's numbers (pos.vx/vy/vz, 256ths) where the translator couldn't stretch them.
@@ -1012,7 +1015,7 @@ EndFunction
 ; "Wait, WaitOnTasks, and WaitNonMulti"). Here the other thread holds a blocking slot while it waits on a task (its
 ; next run due later than the next frame).
 Bool Function OtherThreadBlocked()
-  Float now = Utility.GetCurrentRealTime()
+  Float now = Now()
   If thread == 0
     Return Interrupt && pc1 >= 0 && due1 > now + 0.02
   EndIf
@@ -1036,7 +1039,7 @@ Float Function S_WaitNonMulti()
 EndFunction
 
 Float Function S_WaitOnDialog()
-  Float left = RG.DialogDue - Utility.GetCurrentRealTime()
+  Float left = RG.DialogDue - Now()
   If left < 0.0
     Return 0.0
   EndIf
@@ -1072,7 +1075,7 @@ EndFunction
 
 ; Who glided on one axis (0-2 position, 3-5 angle) over a time, into the glide in flight.
 Function Glide(Int axis, Float value, Float seconds)
-  Float ends = Utility.GetCurrentRealTime() + seconds
+  Float ends = Now() + seconds
   If ends > glideUntil
     glideUntil = ends
   EndIf
@@ -1394,49 +1397,6 @@ Float Function FaceRef(ObjectReference r)
   Return TurnTo(Who.GetAngleX(), Who.GetAngleY(), Who.GetAngleZ() + h, 0.3)
 EndFunction
 
-; Whether this script's object is in a conversation with the player: then neither it nor the player is turned or moved,
-; as either closes Skyrim's conversation at once (the hold in OnUpdate covers whole ticks, this the moment between its
-; check and a turn: 0100_tobias's greeting closed unsaid 1 run in 3, 2026-12-15).
-Bool Function Talking()
-  Actor me = (Self as ObjectReference) as Actor
-  Return me && me.IsInDialogueWithPlayer()
-EndFunction
-
-Float Function S_PlayerFaceObj()
-  Actor p = Game.GetPlayer()
-  If Talking()
-    Return 0.0
-  EndIf
-  p.SetAngle(p.GetAngleX(), p.GetAngleY(), p.GetAngleZ() + p.GetHeadingAngle(Self))
-  Return 0.0
-EndFunction
-
-Float Function S_PlayerFaceTalk(Int a)
-  Return S_PlayerFaceObj()
-EndFunction
-
-; The player lined up for an action at this object: Redguard walks Cyrus to a spot at a distance (c, 256ths) on a
-; side (a, 2048ths of a turn from its front) of it, facing it; here he steps there (when it's near) and turns to it.
-Float Function S_PlayerLineUp(Int a, Int b, Int c)
-  Actor p = Game.GetPlayer()
-  If Talking()
-    Return 0.0
-  EndIf
-  If c <= 0 || Who == p
-    Return S_PlayerFaceObj()
-  EndIf
-  Float h = Who.GetAngleZ() + a * 360.0 / 2048.0
-  Float tx = Who.GetPositionX() + Math.sin(h) * c / 256.0
-  Float ty = Who.GetPositionY() + Math.cos(h) * c / 256.0
-  Float dx = tx - p.GetPositionX()
-  Float dy = ty - p.GetPositionY()
-  Float d = Math.sqrt(dx * dx + dy * dy)
-  If d < 16.0 || d > 256.0
-    Return S_PlayerFaceObj()
-  EndIf
-  Return Slide(p, tx, ty, p.GetPositionZ() + 2.0, h + 180.0, 180.0, 360.0) + 0.1
-EndFunction
-
 ; An actor slid to a point turned to az, let go by the first tick after the trip's time (Release): an actor's
 ; translation runs until StopTranslation, and while it runs it holds the actor where it took them (the player lined up
 ; at a lever stayed there: SetPosition did nothing, 2026-12-15 in game). Not waited for here: a script waiting in it
@@ -1452,60 +1412,19 @@ Float Function Slide(Actor a, Float tx, Float ty, Float tz, Float az, Float spee
   Float t = Math.sqrt(dx * dx + dy * dy + dz * dz) / speed
   a.TranslateTo(tx, ty, tz, a.GetAngleX(), a.GetAngleY(), az, speed, turn)
   slid = a
-  slidUntil = Utility.GetCurrentRealTime() + t + 0.1
+  slidUntil = Now() + t + 0.1
   Return t
 EndFunction
 
 ; The slid actor let go once its trip is over (or now, when forced).
 Function Release(Bool now)
-  If slid && (now || Utility.GetCurrentRealTime() >= slidUntil)
+  If slid && (now || Now() >= slidUntil)
     slid.StopTranslation()
     slid = None
   EndIf
 EndFunction
 
-; PlayerPickupLineUp(x, z, angle): Cyrus stepped to the spot (x, z) (256ths, Redguard's x east and z north, in the
-; object's frame) beside this object, turned to face it; PlayerParallelLineUp the same spot, turned to the object's
-; heading plus angle (2048ths), as for standing beside it. Far away (over 256 units) he only turns.
-Float Function LineUpAt(Int ox, Int oz, Float face)
-  Actor p = Game.GetPlayer()
-  If Who == p || Talking()
-    Return 0.0
-  EndIf
-  Float h = Who.GetAngleZ()
-  Float fx = ox / 256.0
-  Float fz = oz / 256.0
-  Float tx = Who.GetPositionX() + fx * Math.cos(h) + fz * Math.sin(h)
-  Float ty = Who.GetPositionY() - fx * Math.sin(h) + fz * Math.cos(h)
-  Float dx = tx - p.GetPositionX()
-  Float dy = ty - p.GetPositionY()
-  Float d = Math.sqrt(dx * dx + dy * dy)
-  If d > 256.0
-    Return S_PlayerFaceObj()
-  EndIf
-  If d < 8.0
-    p.SetAngle(p.GetAngleX(), p.GetAngleY(), face)
-    Return 0.1
-  EndIf
-  Return Slide(p, tx, ty, p.GetPositionZ() + 2.0, face, 180.0, 360.0) + 0.1
-EndFunction
-
-Float Function S_PlayerPickupLineUp(Int ox, Int oz, Int angle)
-  Actor p = Game.GetPlayer()
-  Float dx = Who.GetPositionX() - p.GetPositionX()
-  Float dy = Who.GetPositionY() - p.GetPositionY()
-  Float face = Math.atan(dx / dy)
-  If dy < 0.0
-    face += 180.0
-  EndIf
-  Return LineUpAt(ox, oz, face + angle * 360.0 / 2048.0)
-EndFunction
-
-Float Function S_PlayerParallelLineUp(Int ox, Int oz, Int angle)
-  Return LineUpAt(ox, oz, Who.GetAngleZ() + angle * 360.0 / 2048.0)
-EndFunction
-
-; A teleporter: Cyrus put at an offset from this object (256ths: x east, y down, z north), facing d (2048ths).
+; A teleporter: Cyrus put at an offset from this object (256ths: x east, y down, z north), his facing his own.
 ; MovePlayerAboveMe(x, y, z, angle) (engine/SOUP.html): the player placed at an offset (256ths, Redguard's x east,
 ; y down, z north) turned by Who's orientation and added to its position.
 Int Function S_MovePlayerAboveMe(Int a, Int b, Int c, Int d)
@@ -1517,7 +1436,6 @@ Int Function S_MovePlayerAboveMe(Int a, Int b, Int c, Int d)
   Float oy = (ax[1] * a + ay[1] * b + az[1] * c) / 256.0
   Float oz = (ax[2] * a + ay[2] * b + az[2] * c) / 256.0
   p.SetPosition(Who.GetPositionX() + ox, Who.GetPositionY() + oy, Who.GetPositionZ() + oz)
-  p.SetAngle(0.0, 0.0, -d * 360.0 / 2048.0)
   Return 0
 EndFunction
 
@@ -1582,15 +1500,21 @@ Int Function S_ShowMe()
   Return 0
 EndFunction
 
+; A shell's own program acts on the player (Home), but KillMe in it ends the shell: the player is never killed
+; (Dram's loadball shell looped on its LoadWorld, sending Cyrus back to where he woke, 2026-12-18).
 Int Function S_KillMe()
-  Actor a = Who as Actor
+  ObjectReference me = Who
+  If Shell && Who == Game.GetPlayer()
+    me = Self
+  EndIf
+  Actor a = me as Actor
   If a
     If !a.IsDead() && a != Game.GetPlayer()
       a.Kill()
     EndIf
     Return 0
   EndIf
-  If Who == Self
+  If me == Self
     killed = True
     _pc = -1
     pc0 = -1
@@ -1668,8 +1592,6 @@ Int Function S_SetAttribute(Int attr, Int v)
     S_setHealth(v)
   ElseIf attr == 4
     a.SetActorValue("DamageResist", v)
-  ElseIf attr == 44
-    StandIdle(a, v)
   ElseIf attr == 58 && a != Game.GetPlayer()
     If v > 0
       a.SetActorValue("Aggression", 1)
@@ -1698,33 +1620,6 @@ Int Function S_SetMyAttr(Int attr, Int v)
   Return S_SetAttribute(attr, v)
 EndFunction
 
-; How high above an object's origin its camera target is (attr_camera_target_offset_y, Redguard's up; people's
-; heads by default).
-Float Function LookHeight(ObjectReference r)
-  Int[] at = AttrsOf(r)
-  Float h = 0.0
-  If at
-    h = at[48]
-  EndIf
-  If h == 0.0 && (r as Actor)
-    h = 110.0
-  EndIf
-  Return h
-EndFunction
-
-; An actor's standing animation (its panic group): Skyrim's idle for it, or back to plain standing.
-Function StandIdle(Actor a, Int anim)
-  If !a || a.IsDead() || a.IsInCombat()
-    Return
-  EndIf
-  Idle i = RG.IdleFor(anim, a == Game.GetPlayer())
-  If i
-    a.PlayIdle(i)
-  ElseIf anim == 0 && RG.IdleStop
-    a.PlayIdle(RG.IdleStop)
-  EndIf
-EndFunction
-
 ; ---- group synchronisation ----
 
 ; SyncWithGroup: the group's members wait for one another at each sync point (Redguard's machines turning together),
@@ -1740,14 +1635,14 @@ Float Function S_SyncWithGroup(Int point)
     EndIf
     syncWaiting = True
     syncGen = g
-    syncSince = Utility.GetCurrentRealTime()
+    syncSince = Now()
     Return Retry(0.05)
   EndIf
   If RG.SyncGeneration(SyncGroup) != syncGen
     syncWaiting = False
     Return 0.0
   EndIf
-  If Utility.GetCurrentRealTime() - syncSince > 10.0
+  If Now() - syncSince > 10.0
     RG.SyncReset(SyncGroup)
     syncWaiting = False
     Return 0.0
@@ -1975,7 +1870,7 @@ Int Function Activation(Bool torch)
   EndIf
   activated = False
   Actor p = Game.GetPlayer()
-  Float now = Utility.GetCurrentRealTime()
+  Float now = Now()
   If RG.LockedOut() || p.IsWeaponDrawn() || (p.GetEquippedItemType(0) == 11) != torch || now < RG.ActivateHold
     Return 0
   EndIf
@@ -1989,8 +1884,14 @@ Int Function S_Deactivate()
   Return 0
 EndFunction
 
+; In 256ths. A player in another place is as far as an Int goes: GetDistance gives 3.4e38 there, and its 256ths
+; cast to Int came out negative, "near" (Dram in the palace shot Cyrus in the catacombs again, 2026-12-18).
 Int Function S_PlayerDistance()
-  Return (Who.GetDistance(Game.GetPlayer()) * 256.0) as Int
+  Float d = Who.GetDistance(Game.GetPlayer())
+  If d >= 8388607.0
+    Return 2147483647
+  EndIf
+  Return (d * 256.0) as Int
 EndFunction
 
 Int Function S_AcuratePlayerDistance()
@@ -2041,13 +1942,23 @@ Int Function S_PlayerStand()
   Return B(dx <= half && dy <= half && dz > -32.0 && dz <= Who.GetHeight() + 48.0)
 EndFunction
 
+; Touching the object: within its reach across, and its height span (its bound's height either side of its origin)
+; overlapping the player's body. Redguard collides with the model itself: the catacombs' blade claws (CTBLADE1, a flat
+; 184-long claw sweeping at the ring's height) hit a player on the ring, never one on the rune's raised center 78
+; above, whom a plain distance check killed (rg-98).
 Int Function S_PlayerCollide()
   Actor p = Game.GetPlayer()
   Float reach = Who.GetWidth()
   If Who.GetLength() > reach
     reach = Who.GetLength()
   EndIf
-  Return B(p.GetDistance(Who) <= reach / 2.0 + 40.0)
+  reach = reach / 2.0 + 40.0
+  Float dx = p.GetPositionX() - Who.GetPositionX()
+  Float dy = p.GetPositionY() - Who.GetPositionY()
+  Float feet = p.GetPositionZ()
+  Float middle = Who.GetPositionZ()
+  Float h = Who.GetHeight()
+  Return B(dx * dx + dy * dy <= reach * reach && feet <= middle + h && feet + p.GetHeight() >= middle - h)
 EndFunction
 
 Int Function S_PlayerCollideStatic()
@@ -2143,7 +2054,7 @@ EndFunction
 
 Int Function S_LightTorch()
   Actor a = Who as Actor
-  Form torch = RG.Item(45)
+  Form torch = ItemForm(45)
   If a && torch
     If a.GetItemCount(torch) == 0 && a != Game.GetPlayer()
       a.AddItem(torch, 1, True)
@@ -2156,7 +2067,7 @@ EndFunction
 
 Int Function S_UnlightTorch()
   Actor a = Who as Actor
-  Form torch = RG.Item(45)
+  Form torch = ItemForm(45)
   If a && torch
     a.UnequipItem(torch, False, True)
     If a == Game.GetPlayer()
@@ -2282,8 +2193,23 @@ EndFunction
 
 ; ---- items ----
 
+; Redguard's item n, from RG's list taken once: a call into RG waits its turn behind every other script's, and the
+; catacombs' ITEMLIST counts 41 and then goes through all 87 to take Cyrus's things: ~20 s after a load, and the
+; prisoner's key given meanwhile was taken with them (rg-46, 2026-12-18).
+FormList itemList = None
+
+FormList Function ItemList()
+  If !itemList
+    itemList = RG.Items
+  EndIf
+  Return itemList
+EndFunction
+
 Form Function ItemForm(Int n)
-  Return RG.Item(n)
+  If n < 0 || n >= ItemList().GetSize()
+    Return None
+  EndIf
+  Return itemList.GetAt(n)
 EndFunction
 
 Int Function S_AddItem(Int n, Int count)
@@ -2333,38 +2259,6 @@ EndFunction
 
 Int Function S_ItemUsed(Int n, Int count)
   Return 0
-EndFunction
-
-; Holding an item for an animation (Redguard draws it in Cyrus's hand): a weapon or torch Skyrim equips, item 0 (an
-; empty hand) takes it back; potions and the rest show as Skyrim's own use shows them (TMRgState.HandItem).
-; HandItem(n): the item in the hand: a weapon or the torch as itself, any other item with a hand model as its twin
-; (RGHandItems), the rest (potions) Skyrim's own use.
-Int Function S_HandItem(Int n)
-  Actor a = Who as Actor
-  If !a
-    Return 0
-  EndIf
-  If n <= 0
-    RG.HandItem(a, None)
-    Return 0
-  EndIf
-  Form f = ItemForm(n)
-  If !(f as Weapon) && !(f as Light)
-    Form twin = RG.HandTwin(n)
-    If twin
-      f = twin
-    EndIf
-  EndIf
-  RG.HandItem(a, f)
-  Return 0
-EndFunction
-
-Int Function S_DisplayHandItem(Int n, Int a, Int b, Int c)
-  Return S_HandItem(n)
-EndFunction
-
-Int Function S_DisplayHiltItem(Int n, Int a, Int b, Int c)
-  Return S_HandItem(n)
 EndFunction
 
 Int Function S_SelectItem(Int n)
@@ -2446,7 +2340,7 @@ EndFunction
 ; finds his things, CatacombsFoundStuff). Only Redguard's items (RGItems) go; the player's own Skyrim things stay.
 Int Function S_DropAllItems()
   Actor p = Game.GetPlayer()
-  Int n = RG.Items.GetSize()
+  Int n = ItemList().GetSize()
   Int i = 0
   While i < n
     Form f = ItemForm(i)
@@ -2659,16 +2553,8 @@ Int Function S_StopAllSounds()
 EndFunction
 
 ; A line (RTX): said by Who when it is an actor with a voiced topic; Cyrus's by its speak-as scene (Scenes); else its
-; recording played there with the text shown; and a gesture of the line's animation groups when Skyrim has an idle for
-; one. Returns its length.
-Float Function Line(Int i, String text, Float seconds, Bool cyrus, Int gesture)
-  If gesture >= 0
-    If cyrus
-      PlayGroup(Game.GetPlayer(), gesture)
-    Else
-      PlayGroup(Who as Actor, gesture)
-    EndIf
-  EndIf
+; recording played there with the text shown. Returns its length.
+Float Function Line(Int i, String text, Float seconds, Bool cyrus)
   Form f = None
   If i >= 0 && i < RG.Lines.GetSize()
     f = RG.Lines.GetAt(i)
@@ -2700,7 +2586,7 @@ Float Function Line(Int i, String text, Float seconds, Bool cyrus, Int gesture)
       Debug.Notification(text)
     EndIf
   EndIf
-  Float until = Utility.GetCurrentRealTime() + seconds
+  Float until = Now() + seconds
   If until > RG.DialogDue
     RG.DialogDue = until
   EndIf
@@ -2718,183 +2604,51 @@ EndFunction
 
 ; ---- the screen, the camera and animation ----
 
-; Redguard's camera moves (show*, look*) as Skyrim's camera allows (it can't be placed): a shot of an object turns the
-; player's view to it, at its camera target height; a shot of Cyrus from somewhere is Skyrim's third-person camera
-; on him; showPlayer, XResetCamera and the cutscene's end give the camera back. The time they take is kept.
+; Redguard's camera moves (show*, look*) are not converted: every shot does nothing, and a pan (show*Pan*) holds its
+; script for the pan's time (none for a pan of Cyrus while he holds a weapon, as Redguard's showCyrus forms return at
+; once then).
 Float Function S_Camera()
   Return 0.0
 EndFunction
 
-Float Function ShotOfWho()
-  If Who == Game.GetPlayer()
-    RG.ShotOfCyrus()
-  Else
-    RG.ShotOf(Who, LookHeight(Who))
-  EndIf
-  Return 0.0
-EndFunction
-
-; A shot with its camera placed (TMRgState.PlaceShot): of the script's own object, or of Cyrus (who isn't shown while
-; he holds a weapon, as Redguard's showCyrus forms return at once then). The time left for the task to wait: none
-; when the camera was placed (a pan has taken its time already), the pan's when Skyrim's own camera stood in.
-Float Function PlacedShot(Bool abCyrus, Int ox, Int oy, Int oz, Bool abTurned, Int t)
-  ObjectReference subject = Who
-  If abCyrus
-    Actor p = Game.GetPlayer()
-    If p.IsWeaponDrawn()
-      Return 0.0
-    EndIf
-    subject = p
-  EndIf
-  If RG.PlaceShot(subject, LookHeight(subject), ox, oy, oz, abTurned, PanTime(t))
-    Return 0.0
-  EndIf
-  If abCyrus
-    RG.ShotOfCyrus()
-  Else
-    ShotOfWho()
-  EndIf
-  Return PanTime(t)
-EndFunction
-
-Float Function S_showObj(Int ox, Int oy, Int oz)
-  Return PlacedShot(False, ox, oy, oz, False, 0)
-EndFunction
-
-Float Function S_showObjLoc(Int ox, Int oy, Int oz)
-  Return PlacedShot(False, ox, oy, oz, True, 0)
-EndFunction
-
-; The pans (showObjPan*, showCyrusPan*, showPlayerPan) take t ticks (12.14 a second: START's SCENEST waits 50 after a
-; pan of 48, the item scripts 4 after one of 6); the shot is Skyrim's at once, the task waits the pan's time.
-Float Function PanTime(Int t)
-  If t <= 0
+; A pan takes t ticks (12.14 a second: START's SCENEST waits 50 after a pan of 48, the item scripts 4 after one of 6).
+Float Function PanTime(Bool abCyrus, Int t)
+  If t <= 0 || (abCyrus && Game.GetPlayer().IsWeaponDrawn())
     Return 0.0
   EndIf
   Return t / 12.14
 EndFunction
 
 Float Function S_showObjPan(Int ox, Int oy, Int oz, Int t)
-  Return PlacedShot(False, ox, oy, oz, False, t)
+  Return PanTime(False, t)
 EndFunction
 
 Float Function S_showObjPanLoc(Int ox, Int oy, Int oz, Int t)
-  Return PlacedShot(False, ox, oy, oz, True, t)
-EndFunction
-
-Float Function S_showObjRot(Int a, Int b, Int c, Int d, Int e, Int f, Int g, Int h)
-  Return ShotOfWho()
-EndFunction
-
-Float Function S_lookObj(Int a)
-  Return ShotOfWho()
-EndFunction
-
-Float Function S_showCyrus(Int ox, Int oy, Int oz)
-  Return PlacedShot(True, ox, oy, oz, False, 0)
-EndFunction
-
-Float Function S_showCyrusLoc(Int ox, Int oy, Int oz)
-  Return PlacedShot(True, ox, oy, oz, True, 0)
+  Return PanTime(False, t)
 EndFunction
 
 Float Function S_showCyrusPan(Int ox, Int oy, Int oz, Int t)
-  Return PlacedShot(True, ox, oy, oz, False, t)
+  Return PanTime(True, t)
 EndFunction
 
 Float Function S_showCyrusPanLoc(Int ox, Int oy, Int oz, Int t)
-  Return PlacedShot(True, ox, oy, oz, True, t)
-EndFunction
-
-Float Function S_lookCyrus(Int a)
-  RG.ShotOfCyrus()
-  Return 0.0
-EndFunction
-
-Float Function S_showPlayer()
-  RG.EndShot()
-  Return 0.0
+  Return PanTime(True, t)
 EndFunction
 
 Float Function S_showPlayerPan(Int t)
-  RG.EndShot()
-  Return PanTime(t)
-EndFunction
-
-Int Function S_XResetCamera()
-  RG.EndShot()
-  Return 0
-EndFunction
-
-Int Function S_updatePlayerViewAttrib()
-  Return 0
-EndFunction
-
-Int Function S_cameraController()
-  Return 0
+  Return PanTime(False, t)
 EndFunction
 
 Int Function S_lockoutPlayer(Int on)
-  If on != 0
-    myLocks += 1
-  ElseIf myLocks > 0
-    myLocks -= 1
-  EndIf
+  myLocks = (on != 0) as Int
   RG.Lockout(on != 0, Self)
   Return 0
 EndFunction
 
-; Animations: Redguard's animation groups that Skyrim has an idle for play it (picking up, levers, talking, drinking,
-; standing); the time they hold the script is kept by the frame waits that follow them (12 frames a second).
-Float animStarted = -1.0   ; real time the last group started (frame waits count from it)
-Int animGroup = -1
-Int animCount = 1
-
-Float Function S_PushAnimation(Int anim, Int count)
-  PlayGroup(Who as Actor, anim, count)
-  Return 0.0
-EndFunction
-
-Float Function S_PushControlAnimation(Int anim, Int count)
-  PlayGroup(Who as Actor, anim, count)
-  Return 0.0
-EndFunction
-
-Int Function S_PlayAnimation(Int anim, Int count)
-  PlayGroup(Who as Actor, anim, count)
-  Return 0
-EndFunction
-
-; A group played count times (Redguard loops it; Skyrim's idle plays once, then again as the waits reach the next
-; loop: WaitAnimFrame past the group's length restarts it), its start remembered for the frame waits.
-Function PlayGroup(Actor a, Int anim, Int count = 1)
-  animStarted = Utility.GetCurrentRealTime()
-  animGroup = anim
-  If count < 1
-    count = 1
-  EndIf
-  animCount = count
-  If !a || a.IsDead() || a.IsInCombat()
-    Return
-  EndIf
-  Idle i = RG.IdleFor(anim, a == Game.GetPlayer())
-  If i
-    a.PlayIdle(i)
-  EndIf
-EndFunction
-
-; WaitAnimFrame(anim, frame): until the group reaches that frame (12.14 ticks a second: SOUP), measured from the
-; group's start; a frame past the group's end is in its next loop, so the idle is played again.
+; Redguard's animations are not played. WaitAnimFrame(anim, frame) keeps the time its script waited for that frame
+; (12.14 frames a second: SOUP).
 Float Function S_WaitAnimFrame(Int anim, Int frame)
-  Float due = frame / 12.14
-  If animStarted >= 0.0 && anim == animGroup
-    Float left = animStarted + due - Utility.GetCurrentRealTime()
-    If left < 0.0
-      left = 0.0
-    EndIf
-    Return left
-  EndIf
-  Return due
+  Return frame / 12.14
 EndFunction
 
 Float Function S_WaitPlayerAnimFrame(Int anim, Int frame)
@@ -3060,6 +2814,44 @@ EndFunction
 
 Int Function S_menuSelection()
   Return menuSel
+EndFunction
+
+; PlayerLineUp in a talker's own code: the talker opens the conversation (a force greet), Skyrim's dialogue says it,
+; and the code after it follows the player's picks (S_TalkMenu). See tes4_export_redguard.md "speaker-starts".
+Bool talked = False
+
+Function S_Converse()
+  talked = False
+  Int k = 0
+  While Picks && k < Picks.Length
+    If Picks[k]
+      Picks[k].SetValueInt(-1)
+    EndIf
+    k += 1
+  EndWhile
+  Actor me = Who as Actor
+  If me && !me.IsInDialogueWithPlayer()
+    RG.Greet(me)
+  EndIf
+EndFunction
+
+; menuProc in that conversation: waits for the player's pick in menu k of the dialogue, then takes it (once). With
+; none left there after the player has left the dialogue, the menu's leaving item: Redguard's talk ends only by one.
+Function S_TalkMenu(Int k)
+  menuSel = -1
+  If !Picks || k >= Picks.Length || !Picks[k]
+    Return
+  EndIf
+  Int pick = Picks[k].GetValueInt()
+  If pick < 0 && talked && Leaves && k < Leaves.Length
+    pick = Leaves[k]
+  EndIf
+  If pick < 0
+    Retry(0.25)
+    Return
+  EndIf
+  Picks[k].SetValueInt(-1)
+  menuSel = pick
 EndFunction
 
 ; ---- the story ----

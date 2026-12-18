@@ -3,8 +3,8 @@
 Ported from TamrielMerge's RgModel.cs (permission granted), which follows the
 Redguard Preservation notes and RGUnity's RG3DFile.cs. A model is a header
 ("v2.6", "v2.7", "v4.0", "v5.0"), faces naming vertices with per-corner texel
-coordinates, and vertices as 3 x i32 / 256; animated v2.x files carry further
-frames as i16 deltas from the first.
+coordinates, and vertices as 3 x i32 / 256; an animated v2.x file lists its
+frames in a directory, full precision or as shifted i16 deltas from a reference.
 
 See: docs/commentary/tes4_export_redguard.md#models
 """
@@ -13,8 +13,6 @@ import itertools
 import struct
 from dataclasses import dataclass, field
 
-#: Larger than any coordinate a real model stores (i32 / 256 = 4.26 million units).
-_IMPLAUSIBLE = 1_090_519_040
 _MAX_COUNT = 100_000
 #: First three corners closer to a line than this share of their spans give no plane.
 _FLAT_RATIO = 1e-3
@@ -58,18 +56,14 @@ def load_model(b: bytes, at: int = 0):
     if not (0 < n_vertices <= _MAX_COUNT and 0 < n_faces <= _MAX_COUNT):
         return None
     model = Model(version)
-    face_end = _read_faces(b, at + _i32(b, at + 0x3C), n_faces, v2, model)
-    if face_end is None:
+    if _read_faces(b, at + _i32(b, at + 0x3C), n_faces, v2, model) is None:
         return None
-    vertex_offset = _vertex_offset(b, at, face_end - at, n_vertices, v2)
-    if at + vertex_offset + n_vertices * 12 > len(b):
+    animation = _animation(b, at) if v2 else None
+    frames = (_v2_frames(b, at, n_vertices, animation) if animation
+              else _i32_frames(b, [at + _i32(b, at + 0x30)], n_vertices))
+    if not frames or any(not 0 <= i < n_vertices for f in model.faces for i in f.vertices):
         return None
-    model.vertices = [tuple(c / 256 for c in struct.unpack_from('<3i', b, at + vertex_offset + i * 12))
-                      for i in range(n_vertices)]
-    if any(not 0 <= i < n_vertices for f in model.faces for i in f.vertices):
-        return None
-    if v2:
-        model.frames = _read_frames(b, at, vertex_offset, n_vertices)
+    model.vertices, *model.frames = [[tuple(c / 256 for c in v) for v in frame] for frame in frames]
     for face in model.faces:
         face_uv(model, face)
     return model
@@ -111,43 +105,64 @@ def _face_look(tex: int, v2: bool) -> Face:
     return Face([], False, bank=ones + tens + hundreds, image=low % 10 + low // 40 * 10)
 
 
-def _vertex_offset(b: bytes, at: int, face_end: int, n_vertices: int, v2: bool) -> int:
-    """Where the first frame's vertices are: the header's offset, or after the faces in animated v2.x."""
-    offset = _i32(b, at + 0x30)
-    n_frames, frame_table = _i32(b, at + 0x10), _i32(b, at + 0x14)
-    if v2 and n_frames > 1 and frame_table > 0 and at + frame_table + 16 <= len(b):
-        offset = face_end + max(0, _i32(b, at + frame_table + 8))
-        if not _plausible(b, at + offset, n_vertices):
-            offset = face_end
-    return offset
+@dataclass
+class _Animation:
+    """A v2.x animation header: frame count, directory, encoding, reference frame and delta shift."""
+    frames: int
+    table: int
+    compressed: bool
+    reference: int
+    shift: int
 
 
-def _plausible(b: bytes, o: int, n: int) -> bool:
-    """True when the first coordinates at `o` look like vertex data."""
-    if o < 0 or o + n * 12 > len(b):
-        return False
-    return all(abs(_i32(b, o + i * 4)) <= _IMPLAUSIBLE for i in range(min(n * 3, 30)))
+def _animation(b: bytes, at: int):
+    """How a multi-frame v2.x model finds its frames; None for a single-frame model.
+
+    0x14 points at a software animation header when the variant marker at 0x2C is 1 (.3DC), else
+    straight at 16-byte full-precision frame records.
+    """
+    n_frames, header = _i32(b, at + 0x10), _i32(b, at + 0x14)
+    if n_frames <= 1 or header <= 0 or at + header + 24 > len(b):
+        return None
+    if _i32(b, at + 0x2C) != 1:
+        return _Animation(n_frames, header, False, 0, 0)
+    flags, reference = struct.unpack_from('<HH', b, at + header + 12)
+    return _Animation(n_frames, _i32(b, at + header), bool(flags & 1), reference, b[at + header + 0x17] & 31)
 
 
-def _read_frames(b: bytes, at: int, vertex_offset: int, n: int) -> list:
-    """The frames after the first: i16 deltas from it, shifted, in the measured layout only."""
-    n_frames, frame_table = _i32(b, at + 0x10), _i32(b, at + 0x14)
-    if n_frames <= 1 or frame_table <= 0 or at + frame_table + 24 > len(b):
-        return []
-    table = _i32(b, at + frame_table)
-    flags, reference = struct.unpack_from('<HH', b, at + frame_table + 12)
-    shift = b[at + frame_table + 0x17] & 31
-    if not (flags & 1 and reference == 0 and table > 0 and at + table + n_frames * 12 <= len(b)
-            and _i32(b, at + table) == vertex_offset):
-        return []
-    base = [struct.unpack_from('<3i', b, at + vertex_offset + i * 12) for i in range(n)]
+def _i32_frames(b: bytes, offsets: list, n: int):
+    """Full-precision frames (n x 3 i32) at each absolute offset; None when one runs out of the data."""
+    if any(o < 0 or o + n * 12 > len(b) for o in offsets):
+        return None
+    return [list(struct.iter_unpack('<3i', b[o:o + n * 12])) for o in offsets]
+
+
+def _wrap(value: int) -> int:
+    """`value` as the engine's wrapping signed 32-bit sum."""
+    return (value + 0x80000000) % 0x100000000 - 0x80000000
+
+
+def _v2_frames(b: bytes, at: int, n: int, anim: _Animation):
+    """Every frame of an animated v2.x model, from its directory; None when the directory is out of the data.
+
+    Compressed: the reference frame is full precision, every other frame i16 deltas from it, shifted.
+    """
+    size = 12 if anim.compressed else 16
+    if anim.table <= 0 or at + anim.table + anim.frames * size > len(b):
+        return None
+    offsets = [at + _i32(b, at + anim.table + f * size) for f in range(anim.frames)]
+    if not anim.compressed:
+        return _i32_frames(b, offsets, n)
+    if anim.reference >= anim.frames:
+        return None
+    base = _i32_frames(b, [offsets[anim.reference]], n)
+    if base is None or any(o < 0 or o + n * 6 > len(b) for o in offsets):
+        return None
     frames = []
-    for f in range(1, n_frames):
-        o = at + _i32(b, at + table + f * 12)
-        if o < at or o + n * 6 > len(b):
-            return []
+    for f, o in enumerate(offsets):
         deltas = struct.unpack_from(f'<{n * 3}h', b, o)
-        frames.append([tuple((base[i][k] + (deltas[i * 3 + k] << shift)) / 256 for k in range(3))
+        frames.append(base[0] if f == anim.reference else
+                      [tuple(_wrap(base[0][i][k] + (deltas[i * 3 + k] << anim.shift)) for k in range(3))
                        for i in range(n)])
     return frames
 

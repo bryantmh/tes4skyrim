@@ -357,7 +357,8 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
         writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None)))
     WELL_KNOWN_PROPERTIES.update(create_disposition_factions(
         writer, getattr(ctx, 'master_index', None),
-        wanted=tes4_source or is_tes3_export(export_dir), tes3=is_tes3_export(export_dir)))
+        wanted=(tes4_source and not is_redguard_export(export_dir)) or is_tes3_export(export_dir),
+        tes3=is_tes3_export(export_dir)))
     WELL_KNOWN_PROPERTIES.update(create_brawl_ability(
         writer, getattr(ctx, 'master_index', None), wanted=is_tes3_export(export_dir)))
     WELL_KNOWN_PROPERTIES.update(create_vampirism(writer, by_type, getattr(ctx, 'master_export', None),

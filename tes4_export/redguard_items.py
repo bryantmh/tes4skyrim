@@ -108,9 +108,6 @@ def _model_lines(run, index: int, fields: dict) -> list:
             longest = max(max(v[k] for v in model.vertices) - min(v[k] for v in model.vertices) for k in range(3))
             if longest > MAX_SIZE:
                 model = replace(model, vertices=[tuple(c * MAX_SIZE / longest for c in v) for v in model.vertices])
-        rel = f'items\\rgitem{index:02d}.nif'
-        path = run.meshes / 'items' / f'rgitem{index:02d}.nif'
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(model_nif(model, path.stem, ITEM_SCENE, run.textures))
+        rel = run.write_mesh(f'items\\rgitem{index:02d}.nif', model_nif(model, ITEM_SCENE, run.textures))
         return [f'Model.MODL={escape_value(rel)}']
     return []

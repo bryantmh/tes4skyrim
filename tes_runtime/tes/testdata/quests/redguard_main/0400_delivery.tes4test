@@ -1,6 +1,7 @@
 # Cyrus brings N'Gasta's amulet to the palace gate guard (RGGUARDTN1) and talks his way in: the guard wants the
 # amulet handed over, Cyrus insists on Richton's ears only, and the guard signals him in.
-# His LoadWorld (map 3, the palace interior), on the route that line ends, takes Cyrus inside (RGPALACE).
+# His LoadWorld (map 3, the palace interior), on the route that line ends, takes Cyrus inside (RGPALACE). A talk on
+# arrival from N'Gasta's isle used to close unsaid: N'Gasta's lockout was still held (fixed 2026-12-17, rg-13).
 
 case delivery_gate
 approach 0057988C

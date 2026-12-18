@@ -6,12 +6,14 @@ from script_convert.context_setup import EXPORT_PAPYRUS, deploy_export_papyrus
 from tes4_export.redguard_attach import does_something
 from tes4_export.redguard_menus import Menus
 from tes4_export.redguard_model import Face, Model
-from tes4_export.redguard_movement import Surfaces, ledges, rope_model
+from tes4_export.redguard_movement import rope_model
 from tes4_export.redguard_pictures import read_gxa
 from tes4_export.redguard_script import papyrus_lines
 from tes4_export.redguard_papyrus import Translator, load_library
-from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, IfStmt, JumpStmt, Num, Program
+from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, IfStmt, JumpStmt, Num, Other, Program
 from tes5_import.base.object_scripts import authored_vmad
+from tes5_import.base.owned_records import WELL_KNOWN_PROPERTIES
+from tes5_import.dialogue.say_topics import build_force_greet_slots
 from tes5_import.base.text_reader import get_formid
 
 NAMES = ['NullFunction', 'Wait', 'Light']
@@ -77,6 +79,46 @@ def test_a_line_said_on_another_object_names_it():
     body = [CallStmt(0, 1, (Num(1680947042),), target='string:0')]
     tr.translate('TMRgTest_B', 'test', Program('B', body, ['sbrennan'], [], 0), ctx, False, ())
     assert ctx.asked == [(1680947042, False, 'sbrennan')]
+
+
+class _Shells(_Context):
+    """A scene holding only the program `loadball`."""
+
+    def shell(self, program: str) -> int:
+        """Shell 3 for `loadball`, else none."""
+        return 3 if program == 'loadball' else -1
+
+
+def test_a_shot_runs_its_projectile_program():
+    """shootPlayer('loadball', ...) opens that program as a shell; a shot naming no program stays the spell."""
+    names = ['NullFunction', 'shootPlayer']
+    tr = Translator(names, set(), [], load_library('Int Function S_shootPlayer(Int a, Int b, Int c, Int d)\n'))
+    body = [CallStmt(0, 1, (Other('string0'), Num(0), Num(0), Num(16384))),
+            CallStmt(4, 1, (Other('string1'), Num(0), Num(0), Num(16384)))]
+    source = tr.translate('TMRgTest_C', 'test', Program('C', body, ['loadball', 'nothing'], [], 0), _Shells(),
+                          False, ()).source
+    assert 'S_OpenShell(3)' in source and 'S_shootPlayer(' in source
+
+
+def test_a_talker_opens_its_own_conversation_and_follows_the_picks():
+    """A talker's own line-up opens the conversation; its menu waits for the dialogue's pick; an item its response
+    gives is not given again."""
+    tr = Translator(['NullFunction', 'PlayerLineUp', 'menuNew', 'menuProc', 'AddItem'], set(), [], load_library(''))
+    body = [CallStmt(0, 1, ()), CallStmt(4, 2, ()), CallStmt(8, 3, ()), CallStmt(12, 4, (Num(11), Num(1)))]
+    out = tr.translate('TMRgTest_T', 'test', Program('T', body, [], [], 0), _Context(), True, ())
+    assert 'S_Converse()' in out.source and 'S_TalkMenu(0)' in out.source and out.talk_menus == [4]
+    assert 'AddItem: its response does it' in out.source
+
+
+def test_a_generated_value_names_the_importers_record(monkeypatch):
+    """`Generated:<EditorID>` is the record the importer made; an export quest naming the force-greet pool gets it a
+    greeting slot."""
+    monkeypatch.setitem(WELL_KNOWN_PROPERTIES, 'TES4ForceGreets', 0x123)
+    assert authored_vmad(_record([('Q', 'object', 'Generated:TES4ForceGreets')])).endswith(
+        struct.pack('<HhI', 0, -1, 0x123))
+    quest = _record([('Greeters', 'object', 'Generated:TES4ForceGreets')])
+    assert build_force_greet_slots({'QUST': [quest]}) == {'': (0, 1)}
+    assert build_force_greet_slots({'QUST': [_record([('A', 'int', '1')])]}) == {}
 
 
 def test_an_if_goes_to_its_body_or_past_it():
@@ -196,22 +238,4 @@ def test_rope_links_stack_downwards():
     assert length == 30 and len(model.vertices) == 9 and len(model.faces) == 3
     assert min(v[1] for v in model.vertices) == 0 and max(v[1] for v in model.vertices) == 30
     assert model.faces[2].vertices == [6, 7, 8]
-
-
-def _floor(s: Surfaces, x0: float, x1: float, z: float) -> None:
-    """A flat walkable square from x0 to x1 (y -200..200) at height z."""
-    a, b, c, d = (x0, -200, z), (x1, -200, z), (x1, 200, z), (x0, 200, z)
-    s.add((a, b, c))
-    s.add((a, c, d))
-
-
-def test_a_step_too_high_to_jump_is_a_ledge():
-    """A platform 150 over the ground has ledge markers on its edge; one 40 over (a step) has none."""
-    high, low = Surfaces(), Surfaces()
-    for s, z in ((high, 150.0), (low, 40.0)):
-        _floor(s, -400, 0, 0.0)
-        _floor(s, 0, 400, z)
-    found = ledges(high)
-    assert found and all(abs(top[0] - 14) < 1e-6 and top[2] == 150.0 for top, _ in found.values())
-    assert not ledges(low)
 

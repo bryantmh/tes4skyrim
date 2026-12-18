@@ -133,9 +133,13 @@ class Talk:
     unhandled: Counter = field(default_factory=Counter)
 
     def __post_init__(self):
-        """Index the program and look up the function ids paths use."""
+        """Index the program, look up the function ids paths use, and find where the talk starts."""
         self.fn = {name: self.names.index(name) if name in self.names else -1 for name in CALLS}
         self.index = Index(self.program.body, self.fn['menuNew'])
+        self.starts = [a for a in talk_starts(self.program.body, self.fn['PlayerLineUp'], self.fn['menuNew'])
+                       if a in self.index.at]
+        #: No PlayerLineUp: the talk ends where its code jumps back before its start.
+        self.loose = bool(self.starts) and not _calls(self.program.body, self.fn['PlayerLineUp'])
 
     def key(self, value):
         """A flag's or this actor's variable's key, else None."""
@@ -260,8 +264,11 @@ def _if(talk: Talk, work: list, path: _Path, st: IfStmt, _menu):
 
 
 def _jump(talk: Talk, _work, path: _Path, st: JumpStmt, start_menu: int):
-    """goto/end: to a menu ends the path, else on there; gosub: there and back."""
+    """goto/end: to a menu ends the path, back before a loose talk's start ends the talk, else on there; gosub:
+    there and back."""
     at = talk.index.at
+    if st.kind in ('goto', 'end') and talk.loose and st.to < min(talk.starts):
+        return path.end(('bye',))
     if st.kind in ('goto', 'end'):
         if st.to in talk.index.menus or st.to == start_menu:
             return path.end(('menu', st.to))
@@ -349,6 +356,33 @@ def function_atom(talk: Talk, fv: FnValue, cmp: int, value: int):
     if name == 'health':
         return (Atom('FN:health:Player', cmp, value), None) if fv.target == 'Player' else (None, decide(100))
     return None
+
+
+def _statements(body: list):
+    """Every statement of `body`, an if's own and those in its body."""
+    for st in body:
+        yield st
+        if isinstance(st, IfStmt):
+            yield from _statements(st.body)
+
+
+def _calls(body: list, function: int) -> list:
+    """The addresses of the statements calling `function`."""
+    return [st.address for st in _statements(body) if isinstance(st, CallStmt) and st.function == function]
+
+
+def talk_starts(body: list, line_up: int, menu_new: int) -> list:
+    """Where a person's talk starts (statement addresses): each PlayerLineUp; with none, the last jump target
+    before its first menu.
+
+    See: docs/commentary/tes4_export_redguard.md#talk-starts
+    """
+    line_ups = _calls(body, line_up)
+    if line_ups:
+        return line_ups
+    menus = _calls(body, menu_new)
+    before = [st.to for st in _statements(body) if isinstance(st, JumpStmt) and menus and st.to < min(menus)]
+    return [max(before)] if before else []
 
 
 def menu_items(talk: Talk, menu: int) -> list:

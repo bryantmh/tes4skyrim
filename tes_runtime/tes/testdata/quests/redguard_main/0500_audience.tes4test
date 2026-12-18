@@ -1,0 +1,17 @@
+# Richton's audience (PALACE SCENE1, flag inpalace 0): the scene walks Richton and Dram in through pi_dor2a/2b and
+# plays lines 892-912 with no choice of the player's; Richton's "Guards, seize that man" sets three guards on Cyrus.
+# The player kills them (kill stands in for the fight); each guard's death counts RGFlagPALACEGUARDSDEAD (223) up.
+# At three SCENE1 plays 913-915 and sets RGFlagDRAMSHOOTCYRUS (224); Dram's program reads it and shoots `loadball`,
+# whose own program sends Cyrus to the catacombs (LoadWorld(2, 1, 0)): Redguard's "Dram knocks you unconscious".
+
+case palace_audience
+hear 3600 00C8D2E4 persistence is admirable
+hear 3600 00C8D2E4 seize that man
+run
+00A852A6.kill
+00B3547A.kill
+006903A5.kill
+until 1800 GetGlobalValue RGFlagPALACEGUARDSDEAD >= 3
+hear 1800 0082C664 fools can be useful
+until 1800 player.GetInCell RGCATACOMB == 1
+end

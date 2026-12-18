@@ -47,11 +47,12 @@ MIN_OPACITY = 0.004
 @dataclass
 class Site:
     """Where a scene's placements go: `cell_at(point)` gives the cell FormID; points move by `offset`, held in `reach`;
-    `land` a world's vertex heights (vertex_heights), None indoors."""
+    `land` a world's vertex heights (vertex_heights), None indoors; `world` its WRLD FormID, '' indoors."""
     cell_at: Callable
     offset: tuple = (0.0, 0.0, 0.0)
     reach: float = 0.0
     land: object = None
+    world: str = ''
 
 
 def place_point(position: tuple, site: Site) -> tuple:
@@ -266,4 +267,4 @@ def _layer_lines(index: int, quadrant: int, form_id: str, rank: int, shares: np.
 def export_world(run, scene: str, entry) -> Site:
     """Write `scene`'s worldspace and terrain; the Site its placements go into."""
     world = WorldExport(run, scene, entry)
-    return Site(world.cell_at, land=world.heights)
+    return Site(world.cell_at, land=world.heights, world=world.world_id)

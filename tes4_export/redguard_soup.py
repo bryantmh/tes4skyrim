@@ -1,7 +1,7 @@
 """Redguard's compiled SOUP scripts as statement trees, one program per actor.
 
 Ported from TamrielMerge's RgScript.cs, permission granted. RAHD has one 165-byte record per actor after an 8-byte
-prefix: script name at 4, string count at 65, string table index at 73, script length at 77, the first script's
+prefix: script name at 4, its RANM name (the one other scripts name it by) at 25, string count at 65, string table index at 73, script length at 77, the first script's
 RASC offset at 81, main-thread entry at 85, location count and offset at 97/105, variable count and offset at
 117/125. RAST/RASB hold the strings, RAVA the variables' starting values, RALC extra locations, RAAT 256 attribute
 bytes per actor. Every value and statement starts with a type byte (Dillonn241's redguard-mod-manager layout).
@@ -121,6 +121,8 @@ class Program:
     entry: int
     locations: list = field(default_factory=list)
     attributes: bytes = b''
+    #: The name other scripts give this actor's object (RANM), '' when it has none.
+    label: str = ''
 
 
 def old_table(fid: int) -> int:
@@ -176,7 +178,10 @@ def _program(rgm: bytes, sections: dict, actor: tuple, body: list) -> Program:
                  for k in range(0, len(raw), 3)]
     raat, raat_len = sections.get('RAAT', (0, 0))
     attributes = rgm[raat + i * ATTR_BYTES:raat + (i + 1) * ATTR_BYTES] if (i + 1) * ATTR_BYTES <= raat_len else b''
-    return Program(name, body, strings, locals_, _i32(rgm, r + 85), locations, attributes)
+    ranm, ranm_len = sections.get('RANM', (0, 0))
+    at = _i32(rgm, r + 25)
+    label = rgm[ranm + at:rgm.find(b'\0', ranm + at)].decode('latin1') if 0 < at < ranm_len else ''
+    return Program(name, body, strings, locals_, _i32(rgm, r + 85), locations, attributes, label)
 
 
 def _strings(rgm: bytes, sections: dict, count: int, index: int) -> list:

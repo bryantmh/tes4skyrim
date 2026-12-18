@@ -474,13 +474,13 @@ A case is a list of steps, run in file order:
 | `bye` | clicks Goodbye; fails while a choice locks it |
 | `button <n>` | clicks button `n` of the open MessageBox once it has been up 2 ticks, then waits (up to 30 ticks) for that box to close, so the next `button` never clicks a box that is still closing. MorrowindRuntime's class quiz raises its next box at once; before the wait, one `button` answered two questions (2026-11-17) |
 | `activate <ref>` | activates the reference as the player does, without waiting for a conversation |
-| `until <ticks> <condition>` | waits for the condition to hold; fails the case after `ticks` with the condition's `left` |
+| `until <ticks> <condition>` | waits for the condition to hold; fails the case after `ticks` with the condition's `left`. A TES4 condition takes ` \|\| ` alternatives of ` && ` parts, judged in the same tick (three blades hidden at once: separate `until`s let the first show again by the third) |
 | `rest <max>[x<hours>] <bed\|-> <condition>` | sleeps `hours` (default 1) in the bed, or waits on the spot for `-`, up to `max` times until the condition holds; each sleep counts once, when its Sleep/Wait menu closes. A script that counts `Day` changes (stronghold builders, Boethiah's shrine) takes `x24`: one day per sleep, seconds instead of ~30 min of 1-hour sleeps |
 
 An action with no `wait` after it settles for 2 ticks. An action that fails
 ends its case; a failed `expect` does not. The clicks are the window's own calls (`ConversationAsk` and the
 rest, handed to the runner through `SetTestConversation`). While a menu other
-than the conversation holds the game, a `run`, `activate`, `until`, `walk`, `steer` or `talk` (also one
+than the conversation holds the game, a `run`, `activate`, `until`, `walk`, `steer`, `press` or `talk` (also one
 already waiting for its conversation) waits for it to close, and every other step goes on: a `button` has to
 click the MessageBox that holds the game. A one-button notice held 30 ticks is clicked (`DismissNotice`); a
 `talk` waiting for its conversation used to ignore one, and Fallout 3's radiation notice ended mq05_fuses (r63). After 300 held ticks the case fails
@@ -701,6 +701,11 @@ python -m tools.live.test_instance build --mod Oblivion.esm
 python -m tools.live.test_instance questtest --cases tes_runtime/tes/testdata/quests/oblivion_main --new-game <button> --fast --checkpoints --stop-on-fail --timeout 3600
 ```
 
+<a id="case-load-order"></a>`tes4_cases.load_order` numbers plugins as the engine loads them: masters (`.esm` or the
+master flag) before plain plugins, whatever order `Plugins.txt` lists them in. `build --mod TESGameSelect --mod
+Redguard.esm` writes the .esp first; read as listed, every Redguard name resolved one index too high (Tobias
+`062B00D5` for `052B00D5`, "never loaded", 2026-12-16).
+
 A converted TES4 plugin has no interpreter of ours to hook: its quests,
 dialogue and scripts are Skyrim's own records and Papyrus. So the runner is
 split. `common/test_runner.cpp` holds the grammar and step loop above
@@ -719,6 +724,7 @@ menus as a player does:
 | `walk <ref \| x y z>` | the player is AI-driven (`Game.SetPlayerAIDriven`, third person) and given the path request `Actor.PathToReference` makes (id 37893), to the ref or a placed XMarker; asked again every 300 ticks, done within 128 units |
 | `sneak` | Skyrim's `Actor.StartSneaking` (id 54778) on the player, which acts only for the player (the console's `SetForceSneak` flag sneaks an NPC, never the player): a case that eavesdrops crouches as a player does (se05_eavesdrop) |
 | `hear <ticks> <speaker \| any> [text]` | `SubtitleManager::AddSubtitle` (id 52626, 6 call sites patched) queues each begun line with its speaker |
+| `press <ticks> <control>[+<control>[@<tick>]]` | a ButtonEvent for each control, held together (Forward, Back, Strafe Left, Strafe Right, Jump; its keyboard key; `Forward+Jump` is a jump steered forward; `Forward+Jump@2` a running jump: Jump goes down on the step's second tick while Forward stays held, as a step of its own lets go of Forward between, rg-135; `Forward+Jump@x<-9690` sends Jump the first frame the player's x passes -9690, checked each millisecond, as a tick is about 0.8 s of a --fast game, rg-146; each control's held time counts from its own press; a held strafe is also written to the movement axis (PlayerControls +0x24) each millisecond, as Forward is held as Auto-Move: one event a tick left most pumps of a rope unseen, rg-149) handed each tick to every sink of the input event source (id 402776), held seconds counting up, then one release: the [attack button](#attack-button)'s `--dispatch` from inside the runner. Forward is held as Auto-Move instead (PlayerControls +0x48): the input sink zeroes the movement axes each frame and a real held key resends its event every frame, so one event per 33 ms tick moved Cyrus up a rope 6 units in 8 s. The event's vtable is found by its RTTI name, `.?AVButtonEvent@@`. Redguard's rope climb and jumps (`TMRgMove` hears `JumpUp`, the rope reads the forward axis) |
 
 Spoken lines go to the results the tick they begin
 (`{"speaker","text","tick","during"}`) and onto the case line's `said`.

@@ -60,6 +60,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 
 | Doc | Covers |
 |---|---|
+| [assets_redguard_visual_overhaul.md](commentary/assets_redguard_visual_overhaul.md) | assets/redguard/visual_overhaul/ — the optional Redguard Visual Overhaul: remodels over the converted meshes, original collision, paths found by model name |
 | [asset_convert_animation.md](commentary/asset_convert_animation.md) | asset_convert/havok/hkx_anim.py — animation and behaviour graphs |
 | [asset_convert_armor.md](commentary/asset_convert_armor.md) | asset_convert/character/body_wrap.py — worn armor, skin and fitting |
 | [asset_convert_audio.md](commentary/asset_convert_audio.md) | asset_convert/audio/audio_converter.py - sound and music |
@@ -146,6 +147,7 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | [navmesh_native_rewrite.md](plans/navmesh_native_rewrite.md) | Navmesh generator as one C++ process on a thread pool, bit-identical to the Python reference |
 | [navmesh_lattice.md](plans/navmesh_lattice.md) | Lattice navmesh generator: collision columns grown from the pathgrid (experimental, opt-in via `--navmesh-generator lattice`) |
 | [redguard_support.md](plans/redguard_support.md) | Redguard as a source game: TamrielMerge's readers ported, TES4 export, Oblivion dialogue path, SOUP scripts on its Papyrus engine |
+| [redguard_remodel_priorities.md](plans/redguard_remodel_priorities.md) | Ranked Redguard models to remodel (usage x benefit, complete families), vanilla swaps instead, coverage |
 | [source_view.md](plans/source_view.md) | Convert loose files by ownership and read assets from the source (loose or archive) instead of extracted `export/` trees |
 | [oblivion_native_scripts.md](plans/oblivion_native_scripts.md) | Run TES4 scripts on MorrowindRuntime's tick and the vendored interpreter, one ported command at a time |
 | [morrowind_object_scripts.md](plans/morrowind_object_scripts.md) | Move TES3 object scripts off the lossy Papyrus path onto the vendored interpreter |
@@ -183,6 +185,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [oblivion_quest_runs_archive_1.md](audits/oblivion_quest_runs_archive_1.md) | Superseded detail moved out of the Oblivion quest-run worklog when it was compacted |
 | [fallout_quest_runs.md](audits/fallout_quest_runs.md) | The Fallout 3 / New Vegas (.tes4test) quest-run worklog: launch, run ledger, the opening quests' status, fixes ported from the ThyMrMan fork |
 | [fallout_quest_runs_archive_1.md](audits/fallout_quest_runs_archive_1.md) | Superseded detail moved out of the Fallout quest-run worklog when it was compacted |
+| [redguard_quest_runs.md](audits/redguard_quest_runs.md) | The Redguard (.tes4test) quest-run worklog: lessons, launch, run ledger, status per quest |
 | [navmesh_since_0.686.md](audits/navmesh_since_0.686.md) | Navmesh release chart: area, cracks, islands, time and memory, 0.686 against the current build on six plugins |
 | [mwscript_opcodes.md](audits/mwscript_opcodes.md) | Which of MWScript's 298 commands MorrowindRuntime implements, by call-site cost |
 | [wiring.md](audits/wiring.md) | Script-to-record wiring in converted plugins: unbound/dangling/mistyped properties, hosts, conditions, coverage, verified findings |

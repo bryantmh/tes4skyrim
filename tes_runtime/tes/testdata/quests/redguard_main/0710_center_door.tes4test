@@ -1,0 +1,34 @@
+# Escape the Catacombs, the center door (UESP points M-O): the lava room's three ropes (N) and the rune with a line
+# and a dot (O). The Great Hall's plates (0700): pad 04 clears the others and swings door A shut; pads 01+02 open
+# door B (BR RotZ 160 -> 70, BL 340 -> 430: GetAngle does not wrap).
+
+# Back to the plates from beyond door A: no navmesh between, so Cyrus is moved onto each plate in turn (MoveTo the
+# plate; coordinates set from beyond the door threw him to the cell's corner, -28000, rg-110). Each plate counts while
+# he stands on it; pad 04's clear lands when its sinking task ends, so pad 01 waits for pad 04 to rise again.
+case great_hall_door_b
+defend
+run
+player.moveto 00947882
+until 300 GetGlobalValue RGFlagctpad01 == 0 && GetGlobalValue RGFlagctpad03 == 0
+run
+player.moveto 0080FEC5
+until 600 GetGlobalValue RGFlagctpad04 == 0
+until 300 GetGlobalValue RGFlagctpad01 == 1
+run
+player.moveto 008048B2
+until 300 GetGlobalValue RGFlagctpad02 == 1
+until 600 05267927.GetAngle z < 100
+until 600 05E7EED4.GetAngle z > 400
+# Through it as a player walks: the doorway's center is (-7938, -1404), the way on west at bearing 250; Forward stops
+# in the doorway (rg-109: -7915). Past the leaves the floor steps up 210 above the hall, past Skyrim's jump; Redguard's
+# ledge climbing is not converted (USER 12-18), so a player climbs it with a climbing mod such as SkyParkour, and
+# 0720 places Cyrus beyond it.
+walk -7844 -1370 -496
+run
+player.setpos x -7844
+player.setpos y -1370
+player.setangle z 250
+wait 30
+press 60 Forward
+expect player.GetPos x < -7880
+end

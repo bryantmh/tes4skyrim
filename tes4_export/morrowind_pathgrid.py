@@ -117,8 +117,8 @@ def pathgrid_records(records, ctx) -> list:
     return out
 
 
-class _Quadrant:
-    """One Oblivion cell's accumulated points, edges and crossings."""
+class CellGraph:
+    """One cell's accumulated points, edges and crossings."""
 
     def __init__(self):
         """An empty quadrant, before any cell has contributed to it."""
@@ -134,22 +134,29 @@ class _Quadrant:
 
 def _bucket_quadrants(grid: tuple, points: list, edges: set, ctx,
                       quads: dict) -> None:
-    """Fold one exterior pathgrid into the per-quadrant accumulator.
-
-    Point indices are rebased onto each quadrant's own running list as they
-    are added, so edges stay meaningful once several cells have contributed.
-    """
-    world = _to_world(grid, points)
+    """Fold one exterior pathgrid into the per-quadrant accumulator (split_by_cell)."""
     owned = set(tes3_cell_quadrants(*grid))
-    slots = {}
-    for index, point in enumerate(world):
+
+    def quadrant(point):
+        """The quadrant `point` falls in, None when no cell was written there."""
         quad = cell_grid(point[0], point[1])
-        if quad not in owned and not _claimed(quad, ctx):
-            continue
-        held = quads.setdefault(quad, _Quadrant())
-        slots[index] = (quad, held.add(point))
+        return quad if quad in owned or _claimed(quad, ctx) else None
+    split_by_cell(_to_world(grid, points), edges, quadrant, quads)
+
+
+def split_by_cell(points: list, edges: set, cell_of, graphs: dict) -> None:
+    """Add world `points` and their `edges` to `graphs` ({cell: CellGraph}) by `cell_of(point)`; None drops a point.
+
+    Point indices are rebased onto each cell's own running list as they are
+    added, so edges stay meaningful once several graphs have contributed.
+    """
+    slots = {}
+    for index, point in enumerate(points):
+        cell = cell_of(point)
+        if cell is not None:
+            slots[index] = (cell, graphs.setdefault(cell, CellGraph()).add(point))
     for low, high in edges:
-        _place_edge(low, high, slots, quads, world)
+        _place_edge(low, high, slots, graphs, points)
 
 
 def _place_edge(low: int, high: int, slots: dict, quads: dict,
@@ -214,6 +221,16 @@ def _claimed(quad: tuple, ctx) -> bool:
 
 def _quadrant_record(quad: tuple, held, ctx) -> tuple:
     """One quadrant's PGRD: its own points, plus crossings out of it."""
+    lines = cell_pathgrid_lines(held)
+    if lines is None:
+        return None
+    return (ctx.derive('pgrd:%d:%d' % quad),
+            ['RecordFlags=262144', f'ParentWRLD={ctx.worldspace_id()}',
+             f'ParentCELL={ctx.exterior_cell_id(quad)}'] + lines)
+
+
+def cell_pathgrid_lines(held: CellGraph):
+    """A cell graph's PGRD point, edge and crossing lines; None when it has under two points and no crossing."""
     order = _lead_with_an_edge(list(range(len(held.points))), held.edges)
     slot = {index: place for place, index in enumerate(order)}
     points = [held.points[index] for index in order]
@@ -224,9 +241,7 @@ def _quadrant_record(quad: tuple, held, ctx) -> tuple:
         return None
     lines = _point_lines(points, _adjacency(edges, len(points)))
     lines.extend(_intercell_lines(crossings))
-    return (ctx.derive('pgrd:%d:%d' % quad),
-            ['RecordFlags=262144', f'ParentWRLD={ctx.worldspace_id()}',
-             f'ParentCELL={ctx.exterior_cell_id(quad)}'] + lines)
+    return lines
 
 
 def _lead_with_an_edge(indices: list, edges: set) -> list:

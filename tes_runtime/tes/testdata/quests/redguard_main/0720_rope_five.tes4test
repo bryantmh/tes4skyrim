@@ -1,0 +1,42 @@
+# Escape the Catacombs, the center path (UESP point M): past door B's ledge, the corridor drops to a lit room (floor
+# z -496). Rope 5 (CATACOMB rope_05, top (-8746, -1704, 263), 720 long) hangs to that floor through a hole in the
+# floor above (z -48), whose corridor runs west to the lava room (N, red-lit). Cyrus takes hold of it, climbs to its
+# top and leaps west onto that floor. (The slab over the rope, top z 272, is the ceiling: its edge marker 006A3637
+# is a ledge for the stair south of it, not for the rope; rg-119..127.)
+
+case rope_five
+defend
+# No navmesh joins the ledge past door B to this room (a walk from it never moves, rg-117), so Cyrus is placed on
+# the room's floor, as a player who walks down the corridor stands there; set onto the rope's line he is pushed
+# 120 off it. From there he takes hold by activating it: a standing Forward+Jump at it sometimes rose straight up
+# and he walked on past it (rg-118, rg-122).
+run
+player.setpos x -8854
+player.setpos y -1760
+player.setpos z -490
+player.setangle z 62
+wait 60
+expect player.GetPos z < -480
+# The room's rat first (rg-118: it bit Cyrus 2 s before his jump, which caught nothing), as a player clears it.
+until 1800 058908D0.GetDead == 1 || 058908D0.GetPos z < -1000
+# Back on the spot the fight may have moved him from.
+run
+player.setpos x -8854
+player.setpos y -1760
+player.setangle z 62
+wait 30
+activate 0079FC36
+wait 30
+press 300 Forward
+until 300 player.GetPos z > 40
+run
+player.setangle z 270
+# Forward held on past the jump: TMRgMove hears Jump in Papyrus (OnKeyDown), up to a second late under load, and a
+# leap with Forward let go drops back down the hole (rg-169).
+press 12 Forward+Jump
+until 300 player.GetPos z < -30
+wait 60
+expect player.GetPos z > -60
+expect player.GetPos z < -30
+expect player.GetPos x < -8820
+end

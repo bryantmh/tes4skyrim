@@ -50,6 +50,14 @@ def test_prepare_rewrites_only_the_step_targets(tmp_path):
                                 'activate 05000404\nend\n')
 
 
+def test_a_step_after_end_fails_before_launch(tmp_path):
+    """Steps left after `end` are refused: the runner would have run them as part of the case before (rg-99..102)."""
+    cases = tmp_path / 'in.tes4test'
+    cases.write_text('case c\nwait 30\nend\n# note\nwait 30\nend\n')
+    with pytest.raises(ValueError, match=':5: a step outside any case'):
+        tes4_cases.prepare(str(cases), names(), str(tmp_path / 'out.tes4test'))
+
+
 def test_walk_and_hear_name_references_too():
     """A walk to a reference and a hear's speaker become hex; a point and `any` stay."""
     index = names()
@@ -84,6 +92,15 @@ def test_judge_reads_the_printed_value_and_compares():
     assert tes4_cases.judge(bridge, 'GetStage Tutorial >= 10', names()) == '1 10'
     assert tes4_cases.judge(bridge, 'GetStage Tutorial == 20', names()) == '0 10'
     assert tes4_cases.judge(bridge, 'GetBogus Tutorial == 1', names()) == '-1 null'
+
+
+def test_judge_holds_an_and_only_when_every_part_does():
+    """`a && b` holds when both hold and answers with the first part that does not (rg-104: three blades hidden at once)."""
+    bridge = FakeBridge({'GetStage Tutorial': 'GetStage >> 10.00', 'GetStage Other': 'GetStage >> 5.00'})
+    assert tes4_cases.judge(bridge, 'GetStage Tutorial == 10 && GetStage Other == 5', names()) == '1 5'
+    assert tes4_cases.judge(bridge, 'GetStage Tutorial == 10 && GetStage Other == 6', names()) == '0 5'
+    assert tes4_cases.judge(bridge, 'GetStage Other == 6 && GetStage Tutorial == 10 || GetStage Tutorial == 10',
+                            names()) == '1 10'
 
 
 def test_judge_reads_a_quest_variable_through_sqv():
@@ -126,3 +143,13 @@ def test_a_line_refused_during_a_movie_is_offered_again(monkeypatch):
     failing = LoadingBridge({'GetStage Tutorial': 'GetStage >> 65.00'}, 1, 'E_INTERNAL')
     ok, output = tes4_cases.console(failing, 'GetStage Tutorial', names())
     assert not ok and output.startswith('ERROR')
+
+
+def test_load_order_puts_masters_first(tmp_path, monkeypatch):
+    """A master listed after a plugin in Plugins.txt still takes the lower load index, as the engine sorts it."""
+    listed = tmp_path / 'Plugins.txt'
+    listed.write_text('# x\n*Plain.esp\n*Game.esm\n*Flagged.esp\n*Light.esp\nOff.esm\n', encoding='utf-8')
+    flags = {'flagged.esp': tes4_cases.MASTER_FLAG, 'light.esp': tes4_cases.LIGHT_FLAG}
+    monkeypatch.setattr(tes4_cases, 'header_flags', lambda name: flags.get(name, 0))
+    order = tes4_cases.load_order(str(listed))
+    assert order[len(tes4_cases.VANILLA_MASTERS):] == ['game.esm', 'flagged.esp', 'plain.esp']

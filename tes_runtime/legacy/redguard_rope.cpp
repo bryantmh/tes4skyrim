@@ -180,6 +180,7 @@ void Steer(Rope& r, float dt) {
     if (press != 0 && press != r.lastStrafe) {
         r.speed += r.speed < 0.0f ? -kPumpKick : kPumpKick;
         r.lastStrafe = press;
+        Log("rope: pumped %s at %.2f rad, %.2f rad/s", press > 0 ? "right" : "left", r.angle, r.speed);
     }
     if (player) {
         const float turn = std::remainder(At<float>(player, ids::kOffRefRotZ) - r.yaw, 6.2831853f);
@@ -219,7 +220,10 @@ void LetGo(void* controller, float z, float leap) {
 
 // The let-go's flight. Skyrim's air step pulls the horizontal velocity to the
 // player's movement input (calculateMovement at 0xf3d670, gain from +0x230),
-// so the swing's momentum is given again each step until the landing.
+// so the swing's momentum is given again each step until the landing, while it
+// is the faster: a leap from a still rope with Forward held carries on Skyrim's
+// own air movement (UESP: at the top of the rope "hold the up arrow key and jump
+// into the hallway"; given the swing's 0 it dropped back down, rg-63).
 bool Release(void* controller) {
     if (g_flight == Flight::kNone) return false;
     const bool inAir = At<std::uint32_t>(controller, kOffControllerState) == kStateInAir;
@@ -235,8 +239,10 @@ bool Release(void* controller) {
         g_flight = Flight::kNone;
         return false;
     }
-    v[0] = g_release[0];
-    v[1] = g_release[1];
+    if (v[0] * v[0] + v[1] * v[1] < g_release[0] * g_release[0] + g_release[1] * g_release[1]) {
+        v[0] = g_release[0];
+        v[1] = g_release[1];
+    }
     return true;
 }
 

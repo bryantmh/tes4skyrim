@@ -11,12 +11,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "addresses.h"
 #include "engine.h"
+#include "engine_ids.h"
 #include "exit_hold.h"
 #include "glide.h"
 #include "hook.h"
@@ -618,6 +620,179 @@ void Sneak() {
     else Log("test: no sneak -- Actor.StartSneaking did not resolve");
 }
 
+// The vtable of the class whose MSVC RTTI name is `rtti` in the game exe, found through its type descriptor and
+// complete object locator: the same on every exe build. 0 when absent.
+std::uintptr_t VtableNamed(const char* rtti) {
+    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + At<std::int32_t>(
+        reinterpret_cast<void*>(base), 0x3c));
+    const std::size_t size = nt->OptionalHeader.SizeOfImage;
+    const auto* image = reinterpret_cast<const char*>(base);
+    const std::size_t length = std::strlen(rtti) + 1;
+    std::uint32_t descriptor = 0;
+    for (std::size_t i = 0x10; i + length < size && !descriptor; i += 8) {
+        if (std::memcmp(image + i, rtti, length) == 0) descriptor = static_cast<std::uint32_t>(i - 0x10);
+    }
+    std::uintptr_t locator = 0;
+    for (std::size_t i = 0; descriptor && i + 24 < size && !locator; i += 4) {
+        const auto* col = reinterpret_cast<const std::uint32_t*>(image + i);
+        if (col[0] == 1 && col[1] == 0 && col[3] == descriptor && col[5] == i) locator = base + i;
+    }
+    for (std::size_t i = 0; locator && i + 16 < size; i += 8) {
+        if (*reinterpret_cast<const std::uintptr_t*>(image + i) == locator) return base + i + 8;
+    }
+    return 0;
+}
+
+// `press`'s controls: controlmap user event and its keyboard scan code.
+struct Control {
+    const char* event;
+    std::uint32_t key;
+};
+constexpr Control kControls[] = {{"Forward", 0x11}, {"Back", 0x1F}, {"Strafe Left", 0x1E},
+                                 {"Strafe Right", 0x20}, {"Jump", 0x39}};
+
+// A ButtonEvent as the engine lays one out (ids::kInputEventSource).
+struct ButtonEvent {
+    std::uintptr_t vtable;
+    std::uint32_t device;
+    std::uint32_t type;
+    void* next;
+    void* userEvent;
+    std::uint32_t idCode;
+    std::uint32_t pad;
+    float value;
+    float held;
+};
+// When each control held by the running `press` went down.
+std::map<std::string, ULONGLONG> g_pressedAt;
+
+// One control's event, down or let go, held `held` seconds, handed to every sink of the input event source.
+bool SendControl(const std::string& control, bool down, float held) {
+    static const std::uintptr_t vtable = VtableNamed(".?AVButtonEvent@@");
+    static const auto* source = reinterpret_cast<void* const*>(Resolve("input event source", ids::kInputEventSource,
+                                                                 nullptr));
+    const auto* known = std::find_if(std::begin(kControls), std::end(kControls),
+                                     [&](const Control& c) { return Lower(c.event) == Lower(control); });
+    if (known == std::end(kControls) || !vtable || !source || !*source) {
+        Log("test: no press of '%s' (control %s, ButtonEvent vtable %s, input source %s)", control.c_str(),
+            known == std::end(kControls) ? "unknown" : "known", vtable ? "found" : "NOT found",
+            source && *source ? "found" : "NOT found");
+        return false;
+    }
+    // Each control's event and name live for the run, as the engine's own do: a sink may keep the event to read
+    // later (a jump sent from the stack never jumped, rg-56; Forward, read at once, moved).
+    static ButtonEvent events[std::size(kControls)];
+    static ButtonEvent* cells[std::size(kControls)];
+    static FixedString* names[std::size(kControls)];
+    const std::size_t k = known - std::begin(kControls);
+    if (!names[k]) names[k] = new FixedString(known->event);
+    events[k] = ButtonEvent{vtable, 0, 0, nullptr, names[k]->ptr, known->key, 0, down ? 1.0f : 0.0f, held};
+    cells[k] = &events[k];
+    void* const from = *source;
+    void** sinks = At<void**>(from, 0);
+    const std::uint32_t count = At<std::uint32_t>(from, ids::kOffSinkCount);
+    using ProcessFn = std::int32_t (*)(void* sink, ButtonEvent* const* event, void* source);
+    for (std::uint32_t i = 0; sinks && i < count; ++i) {
+        if (sinks[i]) At<ProcessFn*>(sinks[i], 0)[ids::kProcessEventSlot](sinks[i], &cells[k], from);
+    }
+    return true;
+}
+
+std::uint8_t* PlayerControls() {
+    static const auto* controls = reinterpret_cast<void* const*>(Resolve("PlayerControls", ids::kPlayerControlsSingleton,
+                                                                   nullptr));
+    return controls && *controls ? static_cast<std::uint8_t*>(*controls) : nullptr;
+}
+
+// Forward held as Auto-Move (ids::kOffPlayerControlsAutoMove): every frame moves forward, not only those a tick
+// lands in. False when PlayerControls does not resolve.
+bool HoldForward(bool down) {
+    std::uint8_t* controls = PlayerControls();
+    if (!controls) return false;
+    controls[ids::kOffPlayerControlsAutoMove] = down ? 1 : 0;
+    return true;
+}
+
+// The strafe held (-1 left, 1 right, 0 none): HeldTick writes it to the movement axis
+// each millisecond, as the input sink zeroes the axis each frame and one event a tick left most of a rope's pumps
+// unseen (rg-149; rg-3's swing was pumped by holding the axis).
+float g_strafe = 0.0f;
+// PlayerControls' movement axis, x (mw::ids::kOffPlayerControlsMoveX, whose header cannot sit beside tes/ids.h).
+constexpr std::size_t kOffPlayerControlsMoveX = 0x24;
+
+// Each millisecond (about each frame of a --fast game): the strafe held, and a control `press` sends the first frame
+// the player's position passes a value (`Jump@x<-9690`), as a runner tick (about 0.8 s of game) is too coarse for a
+// jump at a ledge's end (rg-146).
+struct Trigger {
+    std::string control;
+    int axis = -1;
+    bool below = true;
+    float value = 0.0f;
+    bool sent = false;
+};
+Trigger g_trigger;
+
+void HeldTick() {
+    std::uint8_t* controls = g_strafe != 0.0f ? PlayerControls() : nullptr;
+    if (controls) *reinterpret_cast<float*>(controls + kOffPlayerControlsMoveX) = g_strafe;
+    if (g_trigger.axis < 0 || g_trigger.sent) return;
+    auto* player = static_cast<const std::uint8_t*>(Player());
+    if (!player) return;
+    const float at = *reinterpret_cast<const float*>(player + ids::kOffRefRotZ + 4 + 4 * g_trigger.axis);
+    if (g_trigger.below ? at >= g_trigger.value : at <= g_trigger.value) return;
+    g_trigger.sent = true;
+    g_pressedAt.emplace(g_trigger.control, GetTickCount64());
+    Log("test: pressing %s at %.0f", g_trigger.control.c_str(), at);
+    SendControl(g_trigger.control, true, 0.0f);
+}
+
+// Arms `name@<x|y|z><'<'|'>'><value>` for HeldTick; false when the condition does not parse.
+bool Arm(const std::string& name, const std::string& condition) {
+    const std::size_t axis = std::string("xyz").find(condition.empty() ? ' ' : condition[0]);
+    if (axis == std::string::npos || condition.size() < 3 || (condition[1] != '<' && condition[1] != '>')) return false;
+    if (g_trigger.axis < 0) Log("test: %s armed for %s", name.c_str(), condition.c_str());
+    g_trigger = Trigger{name, static_cast<int>(axis), condition[1] == '<', std::strtof(condition.c_str() + 2, nullptr),
+                        g_trigger.sent && g_trigger.control == name};
+    return true;
+}
+
+// `press <ticks> <control>[+<control>...]`: each control down (held since it went down) or let go, as keys held
+// together (Forward+Jump: a jump steered forward; the runner adds a delayed control mid-step, as a run's jump; a
+// control written with a position goes down when the player passes it). False when one is not in kControls.
+bool Press(const std::string& controls, bool down) {
+    const ULONGLONG now = GetTickCount64();
+    if (!down) Log("test: letting go of %s", controls.c_str());
+    bool known = true;
+    for (std::size_t at = 0; at <= controls.size();) {
+        const std::size_t plus = (std::min)(controls.find('+', at), controls.size());
+        std::string control = controls.substr(at, plus - at);
+        at = plus + 1;
+        const std::size_t mark = control.find('@');
+        if (mark != std::string::npos) {
+            const std::string condition = control.substr(mark + 1);
+            control.resize(mark);
+            if (down) {
+                known = Arm(control, condition) && known;
+                continue;
+            }
+            const bool sent = g_trigger.sent;
+            g_trigger = Trigger{};
+            if (!sent) continue;
+        }
+        if (down && g_pressedAt.emplace(control, now).second) Log("test: pressing %s", control.c_str());
+        // Read before sending: the first send's vtable scan outlasted a 15.6 ms clock tick, so its first event
+        // went out held, which jumps nothing (a jump is a press held 0 s; 1 run in 3 never jumped, rg-70).
+        const auto went = g_pressedAt.find(control);
+        const float held = went == g_pressedAt.end() ? 0.0f : (now - went->second) / 1000.0f;
+        const std::string name = Lower(control);
+        if (name == "strafe left" || name == "strafe right") g_strafe = down ? (name == "strafe left" ? -1.0f : 1.0f) : 0.0f;
+        known = (name == "forward" ? HoldForward(down) : SendControl(control, down, held)) && known;
+    }
+    if (!down) g_pressedAt.clear();
+    return known;
+}
+
 // A step's reference for the Morrowind part: its runtime FormID, 0 for the player.
 std::uint32_t RuntimeId(const std::string& id) {
     return Lower(id) == "player" ? 0 : static_cast<std::uint32_t>(std::strtoul(id.c_str(), nullptr, 16));
@@ -725,6 +900,7 @@ void InstallTestRunner() {
     game.menuPick = Pick;
     game.setPace = Pace;
     game.sneak = Sneak;
+    game.press = Press;
     game.killPlayerAttackers = KillPlayerAttackers;
     game.killAttackersOf = KillAttackersOf;
     game.walkTo = WalkTo;
@@ -747,7 +923,7 @@ void InstallTestRunner() {
     game.gameMs = GameMs;
     HookSubtitles();
     test::SetTestBackend(game);
-    const bool ticking = StartMainThreadTick(kTickMs, test::TickTestRunner);
+    const bool ticking = StartMainThreadTick(kTickMs, test::TickTestRunner) && StartMainThreadTick(1, HeldTick);
     Log("test: runner %s", ticking ? "ticking" : "NOT started (no task interface)");
 }
 

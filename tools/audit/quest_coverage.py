@@ -35,7 +35,7 @@ JOURNAL_LINE = re.compile(r'journal: (.+?) = (-?\d+)')
 #: Every (full_run stage, journal id) a run has advanced, kept across runs since temp/ logs get cleared.
 REACHED_FILE = os.path.join('docs', 'audits', 'quest_test_coverage_reached.txt')
 #: Case-folder prefixes full_run has no stage for, with the export folders their cases run on.
-EXTRA_STAGES = (('fallout3', ('Fallout3.esm',)), ('falloutnv', ('FalloutNV.esm',)))
+EXTRA_STAGES = (('fallout3', ('Fallout3.esm',)), ('falloutnv', ('FalloutNV.esm',)), ('redguard', ('Redguard.esm',)))
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +192,19 @@ GAMES = (
     ('Fallout 3', 'Fallout3.esm', '', (('Main quest', r'(mq|cg)\d'),), 'medium'),
     ('Fallout: New Vegas', 'FalloutNV.esm', '', (('Main quest', r'v(mq|cg)\d'),), 'low'),
 )
+#: (game, case stage, confidence) of Redguard, whose data holds no quests (one log, `RGCyrusLog`).
+STORY_GAME = ('Redguard (experimental)', 'redguard', 'low')
+#: (questline, quest, prefixes of its case files) per UESP Redguard:Quests, its walkthrough split of the story.
+STORY_QUESTS = (
+    ('Main quest', 'Starting Out', ('00', '01', '02')),
+    ('Main quest', "N'Gasta's Amulet", ('03', '04', '05')),
+    ('Main quest', 'Escape the Catacombs', ('06', '07')),
+    ('Main quest', 'Contact the League', ()), ('Main quest', 'A Legendary Flask', ()),
+    ('Main quest', "The Archmage's Ring", ()), ('Main quest', 'Investigate the Ruins', ()),
+    ('Main quest', 'Rescue Iszara', ()), ('Main quest', "Save Hayle's Soul", ()),
+    ('Main quest', 'Recover the Soul Gem', ()), ('Main quest', 'Raze the Palace', ()),
+    ('Side quests', "A Parrot's Riddle", ()), ('Side quests', 'Find the Talisman of Hunding', ()),
+)
 #: (game, questline) with its own case folder run complete and clean.
 DONE = (('Oblivion', 'Main quest'), ('Morrowind', 'Main quest'), ('Morrowind', 'Great House Hlaalu'),
         ('Morrowind', 'Thieves Guild'), ('Morrowind', 'Tribunal Temple'), ('Morrowind', 'Daedric shrines'),
@@ -225,8 +238,21 @@ def questlines_cell(game: str, groups: list, hit: set) -> str:
     return ', '.join(done + part) or '-'
 
 
-def readme_block(plugins: dict) -> str:
-    """The README's table: per game, quests tested, confidence, and each questline with a tested quest."""
+def story_row(stage: str) -> tuple:
+    """(README row, tested, total) for STORY_QUESTS: a quest is tested when a case file starts with its prefix."""
+    files = [n for f, s in case_folders().items() if s == stage for n in os.listdir(f)]
+    hit = {q for _, q, prefixes in STORY_QUESTS if any(n.startswith(prefixes) for n in files if prefixes)}
+    groups = [(line, {q for ln, q, _ in STORY_QUESTS if ln == line}) for line in ('Main quest', 'Side quests')]
+    game, _, confidence = STORY_GAME
+    row = f'| {game} | {share(len(hit), len(STORY_QUESTS))} | {confidence} | {questlines_cell(game, groups, hit)} |'
+    return row, len(hit), len(STORY_QUESTS)
+
+
+def readme_block(plugins: dict, story: tuple) -> str:
+    """The README's table: per game, quests tested, confidence, and each questline with a tested quest.
+
+    `story` (story_row) follows the games and counts in the total.
+    """
     out = ['| Game | Quests tested | Confidence | Questlines tested |', '|---|---:|---|---|']
     all_hit, all_total = 0, 0
     for game, plugin, scope, lines, confidence in GAMES:
@@ -235,6 +261,8 @@ def readme_block(plugins: dict) -> str:
         total, tested = sum(len(g) for _, g in groups), sum(len(g & hit) for _, g in groups)
         all_hit, all_total = all_hit + tested, all_total + total
         out.append(f'| {game} | {share(tested, total)} | {confidence} | {questlines_cell(game, groups, hit)} |')
+    out.append(story[0])
+    all_hit, all_total = all_hit + story[1], all_total + story[2]
     out.append(f'| **All games** | **{share(all_hit, all_total)}** | | |')
     return '\n'.join(out)
 
@@ -313,7 +341,7 @@ def main() -> None:
             print(f'{name}\t{jid}\t{", ".join(sorted(who))}')
         return
     if args.readme or args.write_readme:
-        block = readme_block(plugins)
+        block = readme_block(plugins, story_row(STORY_GAME[1]))
         if args.write_readme:
             write_readme(block)
         print(block)

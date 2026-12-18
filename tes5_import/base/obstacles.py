@@ -14,10 +14,13 @@ See: docs/commentary/tes5_import_navmesh.md#scripted-blockers-are-obstacles
 import re
 
 from .master_export import records_of
-from .text_reader import get_str
+from .text_reader import get_int, get_str
 
 #: Record flag bit 25, "Obstacle" on ACTI/CONT/FURN/MSTT/DOOR (xEdit wbDefinitionsTES5).
 OBSTACLE_FLAG = 1 << 25
+
+#: Export key on a base whose scripts are not SCPTs (Redguard): 1 when they only remove its own objects.
+REMOVES_ITSELF = 'RemovesItself'
 
 #: The base types whose Skyrim record carries the Obstacle flag and whose source record carries a script.
 OBSTACLE_SIGS = frozenset({'ACTI', 'CONT', 'FURN'})
@@ -66,8 +69,12 @@ def index_obstacles(by_type: dict, master_export: dict) -> int:
 
 
 def is_obstacle(rec: dict, sig: str) -> bool:
-    """True when this `sig` base's script only removes its own object: the navmesh is built without it."""
-    return sig in OBSTACLE_SIGS and get_str(rec, 'SCRI').upper() in _REMOVING_SCRIPTS
+    """True when the base's script only removes its object (its SCPT, or the export's `RemovesItself`).
+
+    See: docs/commentary/tes5_import_navmesh.md#scripted-blockers-are-obstacles
+    """
+    return sig in OBSTACLE_SIGS and bool(get_int(rec, REMOVES_ITSELF)
+                                         or get_str(rec, 'SCRI').upper() in _REMOVING_SCRIPTS)
 
 
 def has_obstacle_flag(rec: dict, sig: str) -> bool:

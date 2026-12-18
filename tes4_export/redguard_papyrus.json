@@ -7,16 +7,6 @@
     58,
     120
   ],
-  "cyrus_idles": {
-    "1": "IdleStop",
-    "12": "IdleDrink",
-    "144": "IdlePickup_Ground",
-    "145": "IdleLeverPush_Player",
-    "146": "IdleLeverPush_Player",
-    "147": "IdleLeverPush_Player",
-    "148": "IdleLeverPush_Player",
-    "152": "IdleStop"
-  },
   "fields": {
     "angle.vx": 4,
     "angle.vy": 5,
@@ -62,7 +52,7 @@
       "AI"
     ],
     "DisplayHandItem": [
-      "approximate",
+      "noeffect",
       "hand item"
     ],
     "DisplayHandModel": [
@@ -70,7 +60,7 @@
       "hand item"
     ],
     "DisplayHiltItem": [
-      "approximate",
+      "noeffect",
       "hand item"
     ],
     "DisplayHiltModel": [
@@ -158,7 +148,7 @@
       "AI"
     ],
     "HandItem": [
-      "native",
+      "noeffect",
       "hand item"
     ],
     "HoldAnimation": [
@@ -254,7 +244,7 @@
       "animation"
     ],
     "PlayAnimation": [
-      "approximate",
+      "noeffect",
       "animation"
     ],
     "PlayerCollide": [
@@ -266,7 +256,7 @@
       "touching"
     ],
     "PlayerFaceObj": [
-      "native",
+      "noeffect",
       "turn"
     ],
     "PlayerHanging": [
@@ -274,7 +264,7 @@
       "hanging (TMRgMove)"
     ],
     "PlayerLineUp": [
-      "native",
+      "noeffect",
       "line up"
     ],
     "PlayerOffset": [
@@ -286,11 +276,11 @@
       "attach offset"
     ],
     "PlayerParallelLineUp": [
-      "approximate",
+      "noeffect",
       "line up"
     ],
     "PlayerPickupLineUp": [
-      "native",
+      "noeffect",
       "line up (facing)"
     ],
     "PlayerStand": [
@@ -322,11 +312,11 @@
       "item stash"
     ],
     "PushAnimation": [
-      "approximate",
+      "noeffect",
       "animation"
     ],
     "PushControlAnimation": [
-      "approximate",
+      "noeffect",
       "animation"
     ],
     "PushPlayer": [
@@ -446,7 +436,7 @@
       "AI"
     ],
     "XResetCamera": [
-      "native",
+      "noeffect",
       "camera back"
     ],
     "armor": [
@@ -454,7 +444,7 @@
       "armor"
     ],
     "cameraController": [
-      "approximate",
+      "noeffect",
       "camera"
     ],
     "chargeWeapon": [
@@ -462,11 +452,11 @@
       "AI"
     ],
     "lookCyrus": [
-      "approximate",
+      "noeffect",
       "camera shot"
     ],
     "lookObj": [
-      "approximate",
+      "noeffect",
       "camera shot"
     ],
     "projectileAI": [
@@ -490,11 +480,11 @@
       "projectile spell"
     ],
     "showCyrus": [
-      "approximate",
+      "noeffect",
       "camera shot"
     ],
     "showCyrusLoc": [
-      "approximate",
+      "noeffect",
       "camera shot"
     ],
     "showCyrusPan": [
@@ -506,11 +496,11 @@
       "camera shot"
     ],
     "showObj": [
-      "approximate",
+      "noeffect",
       "camera shot"
     ],
     "showObjLoc": [
-      "approximate",
+      "noeffect",
       "camera shot"
     ],
     "showObjPan": [
@@ -522,11 +512,11 @@
       "camera shot"
     ],
     "showObjRot": [
-      "approximate",
+      "noeffect",
       "camera shot"
     ],
     "showPlayer": [
-      "native",
+      "noeffect",
       "camera back"
     ],
     "showPlayerPan": [
@@ -542,33 +532,11 @@
       "AI"
     ],
     "updatePlayerViewAttrib": [
-      "approximate",
+      "noeffect",
       "camera"
     ]
   },
-  "people_idles": {
-    "0": "IdleNervous",
-    "1": "IdleStop",
-    "2": "IdleLookAround",
-    "3": "IdleWipeBrow",
-    "144": "IdleActivatePickUpLow",
-    "152": "IdleStop",
-    "153": "DialogueNeutralExpressive",
-    "154": "DialogueHappyExpressive",
-    "155": "DialogueAngryExpressive"
-  },
   "skyrim_forms": {
-    "IdleNervous": "10ACB1",
-    "IdleDrink": "0FD68B",
-    "IdleLookAround": "0F5D98",
-    "DialogueAngryExpressive": "0E5192",
-    "DialogueHappyExpressive": "0E5191",
-    "DialogueNeutralExpressive": "0E5190",
-    "IdleStop": "0E4242",
-    "IdleWipeBrow": "0977EC",
-    "IdleActivatePickUpLow": "08B5D3",
-    "IdlePickup_Ground": "075C3E",
-    "IdleLeverPush_Player": "074960",
     "TrapFirebolt01": "07E56D",
     "TrapSparks01": "07E56B",
     "VoiceFireBreath1": "03F9EB",

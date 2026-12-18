@@ -1,0 +1,53 @@
+# Escape the Catacombs, the Great Hall (UESP point F): four pressure plates by three doors. A plate counts while the
+# player stands on it (CATACOMB CTPADnn: `S_PlayerStand`, flags 138-141 = RGFlagctpad01-04); pad 04 clears the others.
+# Doors: AR/AL open on pads 01+03, BR/BL on 01+02, CR/CL on 02+03 (S_RotateByAxis(1, 512)), UESP's "2 + 3 right,
+# 3 + 4 center, 4 + 2 left" in its diagram's numbering.
+
+# From the equipment room through D and out its south exit: D's north and south stairs carry no navmesh (Open,
+# rg-78/84: D, E and the hall are three NAVMs), so a walk cannot leave D. Flag 165 swings the rack gate at the top of
+# the south flight open (CTRAKDOR, RotZ 270 -> 360, rg-84); Cyrus is placed just past it on the hall's side, where a
+# player who climbs the flight and walks through stands, and walks down to the plates.
+case great_hall_plates
+defend
+expect GetGlobalValue RGFlagCatacombsFoundStuff == 1
+console player.setpos x -2800
+console player.setpos y 1800
+console player.setpos z 410
+wait 30
+expect player.GetPos z > 380
+# Pad 04 clears the others when its sinking task ends, seconds after it is stepped on: a walk crossing it cleared pad
+# 01 after it was set (rg-86). The walk ends east of the plates, off pad 04 (-6922, -924).
+walk -6500 -1300 -492
+until 300 GetGlobalValue RGFlagctpad04 == 0
+console player.setpos y -1160
+console player.setpos x -6914
+console player.setpos y -1160
+until 300 GetGlobalValue RGFlagctpad01 == 1
+console player.setpos x -6694
+console player.setpos y -908
+until 300 GetGlobalValue RGFlagctpad03 == 1
+expect GetGlobalValue RGFlagctpad01 == 1
+# Pads 01+03 swing doors AR (RotZ 119 -> 29) and AL (299 -> 389: GetAngle does not wrap) a quarter turn (rg-85,
+# rg-87); B and C stay shut.
+until 600 05DBDAC7.GetAngle z < 40
+until 600 0572B793.GetAngle z > 350
+expect 05267927.GetAngle z > 150
+end
+
+# Through door A as a player walks (Forward): its swung leaves must let him pass. Doors AL (-7340, -2096) and AR
+# (-7502, -2004) stand across the way southwest; the floor beyond is z -506. The scripted doors split the navmesh
+# (Open, rg-85: the far side is another NAVM), so the player's own movement carries him through.
+case great_hall_door_a
+defend
+# The hall's side of the doorway is on the hall's mesh; setpos one axis at a time from pad 03 threw Cyrus 2500 east
+# (rg-88).
+walk -7372 -1963 -496
+console player.setpos x -7372
+console player.setpos y -1963
+run
+player.setangle z 209
+wait 30
+press 60 Forward
+until 300 player.GetPos y < -2220
+expect player.GetPos z < -450
+end

@@ -12,3 +12,20 @@ Event OnActivate(ObjectReference akActionRef)
     Mover.ToggleRope(Self, RopeLength)
   EndIf
 EndEvent
+
+; Caught in the air only while its place is attached (TMRgMove.RopeInReach).
+Event OnCellAttach()
+  Mover.RopeAttached(Self)
+EndEvent
+
+Event OnLoad()
+  Mover.RopeAttached(Self)
+EndEvent
+
+Event OnCellDetach()
+  Mover.RopeDetached(Self)
+EndEvent
+
+Event OnUnload()
+  Mover.RopeDetached(Self)
+EndEvent

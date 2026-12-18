@@ -3,9 +3,9 @@ ScriptName TMRgState extends Quest
 Redguard's flags (globals, by SOUP386.DEF index), items (by ITEM.INI index), sound effects (MAIN.SFX, by index) and
 script lines (spoken by RGLine index), Cyrus's log, the spells that stand in for Redguard's fireballs and dragon
 breath, the potion mixing state (GetPotion/SetPotion), the player's selected item and how many scripts hold the
-player's controls; and what stands in for Redguard's engine where Skyrim has none of its own: camera shots, group
-synchronisation, animation groups as Skyrim's idles, the movies (Bink), the screen pictures (a page showing the
-image), the hand item, the player flown along a script's path, and hanging from objects (TMRgMove).}
+player's controls; and what stands in for Redguard's engine where Skyrim has none of its own: group
+synchronisation, the movies (Bink), the screen pictures (a page showing the
+image) and hanging from objects (TMRgMove).}
 
 FormList Property Flags Auto
 FormList Property Items Auto
@@ -17,12 +17,6 @@ Spell Property Breath Auto
 Spell Property Zap Auto
 GlobalVariable[] Property MenuShow Auto
 {Which buttons of a script's menu show (RGMenuShow0-9), as Redguard's menuAddItem added them.}
-FormList Property Idles Auto
-{Redguard's animation groups (SOUP386.DEF order) as Skyrim's idles for people (an empty entry: no counterpart).}
-FormList Property PlayerIdles Auto
-{The same for Cyrus, whose numbered "misc" groups are his own (drinking, using an item).}
-Idle Property IdleStop Auto
-{IdleForceDefaultState: back to standing.}
 FormList Property Pictures Auto
 {The screen pictures (ViewGXA's images) as notes that show the image, by the scripts' picture number.}
 FormList Property Shells Auto
@@ -31,15 +25,8 @@ Race Property GremlinRace Auto
 {The player's body while he is the gremlin (PushPlayer('gremlin') in MGUILD's SCENE4, PopPlayer in JAILINT's JOTO):
 Redguard's GREMLIN actor has no model of its own that Skyrim can animate, so Skyrim's nearest small creature race
 (Dragonborn's Riekling) stands in.}
-FormList Property HandTwins Auto
-{By item index (as Items): a weapon record wearing the item's hand model (ITEM.INI hand_object_file), for HandItem(n)
-on items Skyrim can't otherwise hold; a non-weapon entry where the item has none (weapons and the torch are held as
-themselves, potions drunk).}
 TMRgMove Property Mover Auto
-{Ledges, ropes and hanging (the quest RGMovement).}
-GlobalVariable Property FirstPersonAfterShots Auto
-{1: after a cutscene that showed Cyrus in third person, the camera goes back to first person (0: it stays, as
-Redguard's own camera did).}
+{Ropes and hanging (the quest RGMovement).}
 
 Float[] Property EffectSeconds Auto
 {RGSounds starts with every effect by index as FlatSound(n, 0, 0) plays it (None where unused): how long each plays,
@@ -58,6 +45,14 @@ Int[] Property EffectLoops Auto
 {1 where the effect at that index loops (stopped once its loops have played), 0 where it plays once.}
 Int[] Property SoundLoops Auto
 {The same for the entries after them.}
+
+Quest Property Greeters Auto
+{The importer's force-greet quest (TES4ForceGreets): its first alias's package opens a talker's conversation.}
+
+; A talker opens a conversation with Cyrus, as Skyrim's NPCs do: a ForceGreet package (Greeters' first alias).
+Function Greet(Actor a)
+  TES4Polyfill.ForceGreet(Greeters, 0, 1, a)
+EndFunction
 
 Int[] potions
 Int Property SelectedItem = 1 Auto Hidden
@@ -79,6 +74,7 @@ EndFunction
 Event OnInit()
   potions = new Int[32]
   Channels()
+  RegisterForSingleUpdate(1.0)
 EndEvent
 
 ; ---- sound: Redguard's 16 sample channels (Redguard Preservation, engine/sound.html) ----
@@ -181,7 +177,7 @@ Bool Function ChannelPlaying(Int c)
   If c < 0 || c >= 16 || chanId[c] < 0
     Return False
   EndIf
-  If chanEnd[c] > 0.0 && Utility.GetCurrentRealTime() >= chanEnd[c]
+  If chanEnd[c] > 0.0 && Now() >= chanEnd[c]
     ; Played out: a sound looping a number of times is stopped after the last; one played once has ended by itself
     ; (stopping it again was an error each time, 2026-11-04).
     If chanLoop[c]
@@ -225,7 +221,7 @@ Int Function PlaySound(Sound s, Float seconds, Int effect, ObjectReference owner
   chanEffect[c] = effect
   chanOwner[c] = owner
   If seconds > 0.0
-    chanEnd[c] = Utility.GetCurrentRealTime() + seconds
+    chanEnd[c] = Now() + seconds
   Else
     chanEnd[c] = 0.0
   EndIf
@@ -289,25 +285,18 @@ Function SetPotion(Int i, Int v)
   EndIf
 EndFunction
 
-; Redguard's lockoutPlayer(1/0): scripts nest it, so controls come back when the last one lets go (and a camera shot
-; of the cutscene ends with it).
+; Redguard's lockoutPlayer(1/0) is a switch, not a count: N'Gasta locks Cyrus out showing himself and again for the
+; talk, lets go once at its end, and Cyrus walks back to the boat (counted, he stayed locked: 2026-12-17, rg-13).
 Function Lockout(Bool on, ObjectReference akBy = None)
   If on
-    lockouts += 1
-    If lockouts == 1
+    If lockouts == 0
       Game.DisablePlayerControls(True, True, False, False, True, True, True)
     EndIf
+    lockouts = 1
   ElseIf lockouts > 0
-    lockouts -= 1
-    If lockouts == 0
-      ; The shot ends first: leaving the free camera, the game puts the controls back as they were when the camera was
-      ; taken (held, under this lockout), over anything enabled before it. In a new game the docks' cutscene let go
-      ; (0 held) and Cyrus still could not walk: the console listed Menu disabled, and its EnablePlayerControls freed
-      ; him (2026-11-12, user: "you cant still move after the opening while on the ship").
-      EndShot()
-      If !flying && !hangingOn
-        Game.EnablePlayerControls()
-      EndIf
+    lockouts = 0
+    If !hangingOn
+      Game.EnablePlayerControls()
     EndIf
   EndIf
   Debug.Trace("[TamrielMerge] Redguard lockout " + on + " by " + akBy + ": " + lockouts + " held")
@@ -317,15 +306,10 @@ EndFunction
 ; Cyrus out and never lets go, the island's load does (2026-11-05, user: "redguard i still cant move when npcs can").
 ; LoadWorld calls it.
 Function MapChanged()
-  If lockouts > 0 || flying
-    Debug.Trace("[TamrielMerge] Redguard: a map change released " + lockouts + " lockouts (flying " + flying + ")")
+  If lockouts > 0
+    Debug.Trace("[TamrielMerge] Redguard: a map change released " + lockouts + " lockouts")
   EndIf
   lockouts = 0
-  If flying
-    Game.GetPlayer().StopTranslation()
-    flying = False
-  EndIf
-  EndShot()
   If !hangingOn
     Game.EnablePlayerControls()
   EndIf
@@ -343,6 +327,40 @@ Function AddLog(Int stage)
   If !LogQuest.IsStageDone(stage)
     LogQuest.SetStage(stage)
   EndIf
+EndFunction
+
+; A flag's step, one at a time: GlobalVariable.Mod is a read and a write, so scripts stepping one flag in the same
+; moment each added to the old value (PALACE's three guards killed together counted 2, 2026-12-17). The test and the
+; claim of `flagBusy` hold this script's lock: no other object is called between them.
+Bool flagBusy = False
+Function StepFlag(GlobalVariable g, Int d)
+  While flagBusy
+    Utility.Wait(0.01)
+  EndWhile
+  flagBusy = True
+  g.SetValue(g.GetValueInt() + d)
+  flagBusy = False
+EndFunction
+
+; The engine's clock: real seconds that run on across a reload. Skyrim's real time starts again at each launch, and a
+; deadline saved in the last session then held for its whole remainder (ActivateHold 2726 s after a relaunch refused
+; every activation for 45 minutes: 2026-12-17, rg-26). Only this quest's one-second tick moves the clock on: a
+; relaunch is real time going back between two ticks. (Every caller checking for it raced: a thread reading the time
+; just before another stored it saw time go back, and the clock ran 45 times too fast, rg-27.) The offset is the
+; global ClockBase, so every script reads the time itself (a global's value, no call into this quest): Now() called
+; here by every script's every step queued them all behind this one script (23,294 stacks dumped, rg-34).
+GlobalVariable Property ClockBase Auto
+Float clockLast = 0.0
+Float Function Now()
+  Return Utility.GetCurrentRealTime() + ClockBase.GetValue()
+EndFunction
+
+Function ClockTick()
+  Float r = Utility.GetCurrentRealTime()
+  If r < clockLast
+    ClockBase.SetValue(ClockBase.GetValue() + clockLast - r)
+  EndIf
+  clockLast = r
 EndFunction
 
 Bool Function LockedOut()
@@ -381,8 +399,7 @@ Function TorchLit(Actor a)
   If a != Game.GetPlayer()
     Return
   EndIf
-  torchUntil = Utility.GetCurrentRealTime() + 60.0
-  RegisterForSingleUpdate(1.0)
+  torchUntil = Now() + 60.0
 EndFunction
 
 Function TorchOut()
@@ -394,7 +411,7 @@ Int Function TorchTime()
   If torchUntil < 0.0
     Return 0
   EndIf
-  Float left = torchUntil - Utility.GetCurrentRealTime()
+  Float left = torchUntil - Now()
   If left <= 0.0
     Return 0
   EndIf
@@ -412,8 +429,7 @@ Function SetTorchTime(Int seconds)
     EndIf
     Return
   EndIf
-  torchUntil = Utility.GetCurrentRealTime() + seconds
-  RegisterForSingleUpdate(1.0)
+  torchUntil = Now() + seconds
 EndFunction
 
 ; The torch's tick (the one OnUpdate below serves the flights too): True while it still burns.
@@ -421,7 +437,7 @@ Bool Function TorchTick()
   If torchUntil < 0.0
     Return False
   EndIf
-  If Utility.GetCurrentRealTime() >= torchUntil
+  If Now() >= torchUntil
     torchUntil = -1.0
     Actor p = Game.GetPlayer()
     Form torch = Item(45)
@@ -432,48 +448,6 @@ Bool Function TorchTick()
     Return False
   EndIf
   Return True
-EndFunction
-
-Float Function Atan2(Float y, Float x)
-  If x > 0.0
-    Return Math.atan(y / x)
-  ElseIf x < 0.0
-    If y >= 0.0
-      Return Math.atan(y / x) + 180.0
-    EndIf
-    Return Math.atan(y / x) - 180.0
-  ElseIf y > 0.0
-    Return 90.0
-  ElseIf y < 0.0
-    Return -90.0
-  EndIf
-  Return 0.0
-EndFunction
-
-; ---- camera shots ----
-
-Bool shotThird = False
-
-; Camera shots are not converted yet: a shot of Cyrus, a placed shot and a shot of something else do nothing.
-Function ShotOfCyrus()
-EndFunction
-
-Bool Function PlaceShot(ObjectReference akSubject, Float afLookHeight, Float ox, Float oy, Float oz, Bool abTurned, Float afSeconds)
-  Return False
-EndFunction
-
-; The camera back on the player (showPlayer, XResetCamera, the end of a cutscene): after a flight's third person.
-Function EndShot()
-  If shotThird && !flying
-    shotThird = False
-    If FirstPersonAfterShots && FirstPersonAfterShots.GetValueInt() == 1
-      Game.ForceFirstPerson()
-    EndIf
-  EndIf
-EndFunction
-
-; A shot of something else (showObj*, lookObj): the player's view turned to look at it, at its target height.
-Function ShotOf(ObjectReference target, Float lookHeight)
 EndFunction
 
 ; ---- group synchronisation (SyncWithGroup) ----
@@ -517,62 +491,6 @@ Function SyncReset(Int group)
   If group >= 0 && group < 128
     syncCount[group] = 0
     syncGen[group] = syncGen[group] + 1
-  EndIf
-EndFunction
-
-; ---- animation groups as idles ----
-
-Idle Function IdleFor(Int anim, Bool cyrus)
-  FormList l = Idles
-  If cyrus && PlayerIdles
-    l = PlayerIdles
-  EndIf
-  If !l || anim < 0 || anim >= l.GetSize()
-    Return None
-  EndIf
-  Return l.GetAt(anim) as Idle
-EndFunction
-
-; ---- hand items (HandItem: what Cyrus holds for an animation) ----
-
-Form handForm
-Bool handGiven   ; the hand form was a twin given for the purpose (taken back with the empty hand)
-
-; The twin of item i for the hand (None where it has none).
-Form Function HandTwin(Int i)
-  If !HandTwins || i < 0 || i >= HandTwins.GetSize()
-    Return None
-  EndIf
-  Return HandTwins.GetAt(i) as Weapon
-EndFunction
-
-; A weapon or torch Skyrim equips (an item's hand twin given for the while); none (item 0's call, an empty hand) takes
-; back what was equipped for it. Potions are Skyrim's own to show (drinking a potion plays its own sound and effect).
-Function HandItem(Actor a, Form f)
-  If !a
-    Return
-  EndIf
-  If !f
-    If handForm && a.IsEquipped(handForm)
-      a.UnequipItem(handForm, False, True)
-    EndIf
-    If handForm && handGiven
-      a.RemoveItem(handForm, 1, True)
-    EndIf
-    handForm = None
-    handGiven = False
-    Return
-  EndIf
-  If (f as Weapon) || (f as Light)
-    If a.GetItemCount(f) == 0
-      If !HandTwins || HandTwins.Find(f) < 0
-        Return
-      EndIf
-      a.AddItem(f, 1, True)
-      handGiven = True
-    EndIf
-    a.EquipItem(f, False, True)
-    handForm = f
   EndIf
 EndFunction
 
@@ -690,75 +608,11 @@ Function Status(Int i, Bool on)
   EndIf
 EndFunction
 
-; ---- the player flown along a script's path (the canah's flight between the shrines) ----
-
-Bool flying = False
-Float flyX
-Float flyY
-Float flyZ
-Float flyUntil
-
-Bool Function Flying()
-  Return flying
-EndFunction
-
-; Redguard set Cyrus's position far away while he was held (a flight): Skyrim's player is carried there along a curve
-; over the time the script gives it (a next leg redirects it).
-Function FlyTo(Float x, Float y, Float z, Float seconds)
-  Actor p = Game.GetPlayer()
-  Float dx = x - p.GetPositionX()
-  Float dy = y - p.GetPositionY()
-  Float dz = z - p.GetPositionZ()
-  Float d = Math.sqrt(dx * dx + dy * dy + dz * dz)
-  If d < 1.0
-    Return
-  EndIf
-  If seconds < 0.5
-    seconds = 0.5
-  EndIf
-  Float speed = d / seconds
-  If speed < 400.0
-    speed = 400.0
-  EndIf
-  If !flying
-    Game.DisablePlayerControls(True, True, False, False, True, True, True)
-    If !shotThird
-      shotThird = True
-      Game.ForceThirdPerson()
-    EndIf
-  EndIf
-  flying = True
-  flyX = x
-  flyY = y
-  flyZ = z
-  flyUntil = Utility.GetCurrentRealTime() + d / speed + 0.5
-  p.SplineTranslateTo(x, y, z, 0.0, 0.0, Atan2(dx, dy), d * 0.3, speed, 0.0)
-  RegisterForSingleUpdate(d / speed + 0.3)
-EndFunction
-
-; One update serves the flights (0.3 s while one runs) and the torch's burn-out (every second while it is lit).
+; Every second: the clock, and the torch's burn-out.
 Event OnUpdate()
-  Float again = -1.0
-  If flying
-    If Utility.GetCurrentRealTime() < flyUntil
-      again = 0.3
-    Else
-      Actor p = Game.GetPlayer()
-      p.StopTranslation()
-      p.SetPosition(flyX, flyY, flyZ)
-      flying = False
-      If lockouts == 0 && !hangingOn
-        EndShot()
-        Game.EnablePlayerControls()
-      EndIf
-    EndIf
-  EndIf
-  If TorchTick() && (again < 0.0 || again > 1.0)
-    again = 1.0
-  EndIf
-  If again > 0.0
-    RegisterForSingleUpdate(again)
-  EndIf
+  ClockTick()
+  TorchTick()
+  RegisterForSingleUpdate(1.0)
 EndEvent
 
 ; ---- hanging from objects (PlayerHanging; TMRgMove holds the player there) ----

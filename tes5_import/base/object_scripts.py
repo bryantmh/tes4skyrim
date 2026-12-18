@@ -36,7 +36,7 @@ from script_convert.pipeline import (append_vmad_object_script,
                                      build_vmad_quest_script)
 from ..dialogue.speak_as import export_scene_map
 from .master_export import records_of
-from .text_reader import (get_formid, get_formid_index_offset,
+from .text_reader import (GENERATED_PREFIX, get_formid, get_formid_index_offset,
                           remap_formid, unescape_value)
 from .writer import (pack_record, pack_string_subrecord, pack_subrecord,
                      pack_uint32_subrecord)
@@ -224,9 +224,12 @@ def _authored_value(kind: str, text: str):
 
 
 def _authored_form(text: str) -> int:
-    """An export FormID remapped, `Skyrim:<hex>`, or `SpeakAs:<emitter>|<voice>|<topic>`'s scene; 0 is None."""
+    """An export FormID remapped, `Skyrim:<hex>`, `SpeakAs:<emitter>|<voice>|<topic>`'s scene, or
+    `Generated:<EditorID>` (a record the importer made); 0 is None."""
     if text.startswith('SpeakAs:'):
         return export_scene_map().get(tuple(text[8:].lower().split('|')), 0)
+    if text.startswith(GENERATED_PREFIX):
+        return WELL_KNOWN_PROPERTIES.get(text[len(GENERATED_PREFIX):], 0)
     return get_formid({'v': text}, 'v') if text.strip('0') else 0
 
 

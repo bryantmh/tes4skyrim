@@ -871,6 +871,18 @@ def resolve_actor_voice(rec: dict, gender: str) -> int:
             or VOICE_TYPE_MAP.get(('Imperial', gender), 0))
 
 
+def _relation_reaction(rec: dict, i: int, to_self: bool) -> int:
+    """Relation `i`'s TES5 combat reaction: an export's own `Reaction`, else from its TES4 disposition."""
+    if f'Relation[{i}].Reaction' in rec:
+        return get_int(rec, f'Relation[{i}].Reaction')
+    disp = get_int(rec, f'Relation[{i}].Disposition')
+    if disp <= -50:
+        return _XNAM_ENEMY
+    if disp >= 50:
+        return _XNAM_ALLY if to_self else _XNAM_FRIEND
+    return _XNAM_NEUTRAL
+
+
 def convert_FACT(rec: dict) -> bytes:
     """FACT -> FACT: relations as XNAM, flags remapped, CNAM as CRVA.
 
@@ -892,14 +904,7 @@ def convert_FACT(rec: dict) -> bytes:
     rc = get_int(rec, 'RelationCount')
     for i in range(rc):
         fid = get_formid(rec, f'Relation[{i}].Faction')
-        disp = get_int(rec, f'Relation[{i}].Disposition')
-        if disp <= -50:
-            reaction = _XNAM_ENEMY
-        elif disp >= 50:
-            reaction = _XNAM_ALLY if fid == self_fid else _XNAM_FRIEND
-        else:
-            reaction = _XNAM_NEUTRAL
-        subs += pack_subrecord('XNAM', struct.pack('<IiI', fid, 0, reaction))
+        subs += pack_subrecord('XNAM', struct.pack('<IiI', fid, 0, _relation_reaction(rec, i, fid == self_fid)))
 
     tes4_flags = get_int(rec, 'DATA.Flags')
     tes5_flags = _T5F_CAN_BE_OWNER

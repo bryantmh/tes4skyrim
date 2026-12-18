@@ -32,9 +32,13 @@ How much of each game the headless quest cases exercise, and which questlines pa
   (`MQ`, `FG`, `HH_`, `tr_m1_HT_`, Morroblivion's `fbmw` + the Morrowind id); ids no questline claims
   are Misc. Shivering Isles is Oblivion.esm's `SE*` ids, its main quest `SE01`-`SE14`. ✅ marks the
   questlines in the tool's `DONE` list: ones with their own case folder that passes start to finish.
+- **Redguard (`STORY_QUESTS`):** Redguard's data holds no quests: its one journal, `RGCyrusLog`, is Cyrus's
+  log (138 entries, many of them facts heard in conversation), so counting entries badly understates a run.
+  The row uses UESP's Redguard:Quests split (11 main, 2 side); a quest counts as tested when a
+  `redguard_main` case file starts with one of its number prefixes (`03`-`05` = N'Gasta's Amulet).
 - Pass/fail status comes from the run worklogs, not from this tool:
   [mwscript_full_runs.md](mwscript_full_runs.md) (Morrowind-format lanes) and
-  [oblivion_quest_runs.md](oblivion_quest_runs.md) (TES4).
+  [oblivion_quest_runs.md](oblivion_quest_runs.md) (TES4), [redguard_quest_runs.md](redguard_quest_runs.md).
 
 ## Journal quests checked, per plugin
 

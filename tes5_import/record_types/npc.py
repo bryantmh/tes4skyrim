@@ -34,6 +34,7 @@ from .actor_common import (GOLD001_FID, NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
                            get_trainer_class_fid, get_trainer_faction_fid,
                            get_vendor_faction_fids_for_actor, read_items,
                            resolve_actor_voice, resolve_npc_race)
+from ..base.writer import pack_snam
 from .common import (
     get_formid,
     get_int,
@@ -63,6 +64,9 @@ _AUTO_CALC_STATS = 0x10
 
 #: Export key naming a Skyrim.esm OTFT the NPC wears outright (Redguard's stand-in clothes).
 SKYRIM_OUTFIT = 'SkyrimOutfit'
+
+#: Export key: the source game leaves this actor standing until a script moves it (Redguard has no AI packages).
+STANDS_STILL = 'StandsStill'
 
 
 # ---------------------------------------------------------------------------
@@ -162,9 +166,6 @@ def npc_acbs(rec: dict) -> bytes:
                        tes5_acbs_flags, magicka_offset, stamina_offset, tes5_level,
                        min(calc_min, 65535), min(calc_max, 65535),
                        100, 0, 0, health_offset, 0)
-def _pack_snam(fid: int, rank: int = 0) -> bytes:
-    """One SNAM faction membership."""
-    return pack_subrecord('SNAM', struct.pack('<IbBBB', fid, rank, 0, 0, 0))
 
 
 def _npc_snams(rec: dict, vendor_fids: list, trainer_clas_fid: int) -> bytes:
@@ -181,21 +182,21 @@ def _npc_snams(rec: dict, vendor_fids: list, trainer_clas_fid: int) -> bytes:
     """
     subs = b''
     for i in range(get_int(rec, 'FactionCount')):
-        subs += _pack_snam(get_formid(rec, f'Faction[{i}].FormID'),
+        subs += pack_snam(get_formid(rec, f'Faction[{i}].FormID'),
                            get_int(rec, f'Faction[{i}].Rank'))
     for vfid in vendor_fids:
-        subs += _pack_snam(vfid)
+        subs += pack_snam(vfid)
     if trainer_clas_fid and get_trainer_faction_fid():
-        subs += _pack_snam(get_trainer_faction_fid())
+        subs += pack_snam(get_trainer_faction_fid())
     for origin_fid in origin_memberships():
-        subs += _pack_snam(origin_fid)
+        subs += pack_snam(origin_fid)
     for flee_fid, rank in flee_memberships(rec):
-        subs += _pack_snam(flee_fid, rank)
+        subs += pack_snam(flee_fid, rank)
     race_fact = race_faction(get_formid(rec, 'RNAM.Race'))
     if race_fact:
-        subs += _pack_snam(race_fact)
+        subs += pack_snam(race_fact)
     for stat_fid, rank in stat_memberships(rec) + disposition_ranks(rec):
-        subs += _pack_snam(stat_fid, rank)
+        subs += pack_snam(stat_fid, rank)
     return subs + _crime_snams(rec)
 
 
@@ -215,9 +216,9 @@ def _crime_snams(rec: dict) -> bytes:
     subs = b''
     crime = _crime_faction_of(rec)
     if crime:
-        subs += _pack_snam(crime)
+        subs += pack_snam(crime)
     if is_guard_class(get_formid(rec, 'CNAM.Class')):
-        subs += _pack_snam(IS_GUARD_FACTION)
+        subs += pack_snam(IS_GUARD_FACTION)
     return subs
 
 
@@ -394,7 +395,7 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
             'DOFT', build_outfit(writer, (edid or 'NPC') + '_Outfit',
                                   outfit_fids, get_formid(rec, 'FormID')))
 
-    standing = stand_still_list() if is_morrowind_npc(rec) else DPLT_NPC_LIST
+    standing = stand_still_list() if is_morrowind_npc(rec) or get_int(rec, STANDS_STILL) else DPLT_NPC_LIST
     subs += pack_formid_subrecord('DPLT', default_package_list(authored_packages(rec), standing))
     crime = _crime_faction_of(rec)
     if crime:

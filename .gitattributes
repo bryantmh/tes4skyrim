@@ -33,6 +33,7 @@ VERSION export-subst
 *.bin -diff
 
 # Game/asset formats
+*.blend -diff
 *.nif -diff
 *.bsa -diff
 *.dds -diff

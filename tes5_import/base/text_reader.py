@@ -458,6 +458,8 @@ def get_formid(record: dict, key: str, default: int = 0) -> int:
 
 #: An export value naming a Skyrim.esm form (`Skyrim:<hex>`), which every output masters first.
 SKYRIM_PREFIX = 'Skyrim:'
+#: An export value naming a record the importer makes, by its EditorID (`Generated:TES4ForceGreets`).
+GENERATED_PREFIX = 'Generated:'
 
 
 def skyrim_form(val, default: int = 0) -> int:

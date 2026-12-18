@@ -1,0 +1,152 @@
+# Escape the Catacombs, the cell (UESP point A): Cyrus wakes beside a dying League prisoner (CATACOMB PRISONER) and
+# talks to him (his menus are Skyrim topics: docs/commentary/tes4_export_redguard.md#talk-starts; a topic shows
+# Cyrus's whole line, matched by part). Asked where they are, who he is, about the League and Iszara, then whether
+# Iszara is in the League and how to find it, he sends
+# Cyrus to signal the League from the lighthouse and gives him the rusty key (RGItem08RustyKey).
+
+case catacomb_prisoner
+talk 005DAF3E
+ask "Where am I?"
+hear 900 005DAF3E Nice place to rot
+ask "Who are you"
+hear 900 005DAF3E Just another League hero
+ask "League"
+hear 900 005DAF3E dying breed
+ask "young woman"
+hear 900 005DAF3E Not since I came here
+ask "Iszara is in the League"
+hear 900 005DAF3E Iszara's one of us
+ask "We've got to escape"
+hear 900 005DAF3E going nowhere
+ask "How do I find them?"
+hear 900 005DAF3E You wanta join
+ask "Right. How do I find them?"
+hear 900 005DAF3E signal the League
+ask "Lighthouse. Yes"
+hear 900 005DAF3E Take this key
+# Cyrus's last two lines; the second ends the talk (log 48090). A conversation left open also refuses the
+# checkpoint save (rg-43..46).
+ask "Why? What about the"
+hear 900 005DAF3E losing
+ask "What's the key for"
+until 900 GetStageDone RGCyrusLog 48090 == 1
+until 300 player.GetItemCount RGItem08RustyKey >= 1
+end
+
+# The loose block in the cell wall (CATACOMB CT_BLOCK, item 8 = the rusty key): used on it twice it moves out 18 units
+# each time; the third time it falls out to the floor under rope 2 (its Locations 1 and 2: x -5292, then -5353, z -496),
+# the step up to the rope. Each use is an activation; the key is the only use item Cyrus has, so no "Use which item?"
+# box opens. The block needs Cyrus within 196 and looking at it: he stands in the cell beside its path, facing it
+# (`approach` puts him onto the block's own spot, inside the wall).
+case catacomb_block
+# The cell's rats (CATACOMB RAT) bite Cyrus all along (12-38 hits a run); in rg-48's third run they knocked him
+# 170 off his spot, no longer facing the block, and the use never counted. A player kills them first.
+defend
+console player.setpos x -5300
+console player.setpos y 2250
+console player.setpos z -500
+console player.setangle z 114
+wait 30
+# A use is busy ~3 s (the pry 0.7 s, the push 1 s, then its next poll): an activation meanwhile lapses (rg-45), so
+# each next use waits for the block to have moved, and 2 s more.
+activate 00A18AF1
+until 300 00A18AF1.GetPos x < -5170
+wait 60
+activate 00A18AF1
+until 300 00A18AF1.GetPos x < -5188
+wait 60
+activate 00A18AF1
+until 600 00A18AF1.GetPos x < -5340
+expect 00A18AF1.GetPos z < -490
+end
+
+# Out of the cell (UESP point B): from the fallen block Cyrus jumps up and catches the ceiling rope (RGRopeCatacomb2,
+# top z 232, 512 long; caught by a jump whose path brings his hands within 80 of it), climbs it, and at the top
+# jumps forward into the lower hallway (its floor at z -48), facing rope 1 (RGRopeCatacomb1, -5557 2251), the next
+# rope up. Keys as a player presses them (`press`; the rope: docs/commentary/tes4_export_redguard.md#movement).
+case catacomb_rope_climb
+# The rats first (rg-53: alive at the jump, Cyrus ended on the floor beside the block): `defend` kills each as it
+# bites, as a player clears the cell before climbing. A rat that dropped through the floor (rg-113: one slipped
+# through the steps at (-5584, 2094), Open) can bite no one either.
+defend
+until 1800 05CC52CB.GetDead == 1 || 05CC52CB.GetPos z < -1000
+until 1800 0548163D.GetDead == 1 || 0548163D.GetPos z < -1000
+# Onto the block's top: setpos one axis a step left Cyrus on the floor beside it (rg-57..60), MoveTo puts him on it.
+run
+player.moveto 00A18AF1
+player.setangle z 295
+wait 90
+expect player.GetPos z > -470
+press 4 Jump
+# Caught, the hold lifts him to hang from the rope's end (feet -464 on the block -> -400). Forward only then: a
+# jump heard late (TMRgMove's event behind a busy VM) after he had walked off found no rope (rg-52).
+until 300 player.GetPos z > -420
+press 240 Forward
+until 300 player.GetPos z > 40
+# A leap off a still rope carries on Skyrim's own air movement (rg-63 dropped him back down the hole). Held 5 ticks
+# (~4 s of game at test speed): 20 walked him 1300 on down the hallway.
+press 5 Forward+Jump
+until 300 player.GetPos z > -60
+wait 60
+# In the hallway (floor z -48), or on rope 1 above it: the leap is aimed at it and its path can pass within reach,
+# and the rest of the held Forward then climbs it (rg-115, rg-168). Either way out of the cell, as a player is.
+expect player.GetPos z > -60
+end
+
+# Up to the upper hallway (UESP point C): rope 1 (RGRopeCatacomb1, top z 726, 640 long) hangs in the lower hallway
+# "between you and" a guard who "will not notice you until you come a bit closer"; Cyrus, unarmed, climbs it as
+# rope 2: walk under it, jump to catch it, climb, leap forward onto the upper floor (its edge markers at z 480 ring
+# the hole, the floor ~16 below as in the lower hallway).
+case catacomb_rope_up
+defend
+# The leap into the hallway can catch rope 1's end on the way (rg-115: it passes the rope's line), so Cyrus may start
+# hanging from it; a Jump then lets go. Stood down the hallway first (the runtime lets go of a rope the player is
+# moved over 400 off; 357 kept him on it, rg-162), he comes back to it standing: set down the hallway at
+# (-5994, 2416, -32), 468 off (where a ledge marker stood until ledges were removed, 12-18; setpos one axis per step
+# threw him off the map, rg-163, so all three in one `run`, z first). Then under the rope exactly (a rope is caught
+# within 80 of its line): moved to rope 1 itself, its top over the hole in the hallway's ceiling, he drops through the
+# hole onto the floor below it (a walk back from there never moved, rg-164).
+run
+player.setpos z -32
+player.setpos x -5994
+player.setpos y 2416
+wait 60
+expect player.GetPos z < 0
+run
+player.moveto 003F6FE4
+player.setangle z 270
+wait 90
+expect player.GetPos z < 0
+# Caught at its end (z 86, 640 below its top): the hands hold 120 over the feet, so Cyrus hangs with his feet on the
+# floor (rg-75: grabbed 638 below its top, z -32) and climbs from there.
+press 4 Jump
+wait 30
+press 300 Forward
+until 300 player.GetPos z > 520
+press 5 Forward+Jump
+until 300 player.GetPos z > 440
+wait 60
+expect player.GetPos z > 440
+expect player.GetPos z < 500
+end
+
+# The equipment room (UESP point E): on down the upper hallway (C) past two guards, through the circular room (D) and
+# up its north stairs. Cyrus's things lie at CATACOMB CT_STUFF (ref 005F7B24); taking them says line 473, sets flag 165
+# (RGFlagCatacombsFoundStuff), and ITEMLIST gives back everything it took on waking, the sabre (item 1) with them.
+case catacomb_equipment
+defend
+# D's north stairs carry no navmesh (rg-78: the walk to E stalled at the dead-end door CTDOORC1, hallway C and E
+# are separate NAVMs, Open). The flight bends up a 45-degree corridor 82 wide (risers 24, z 266 -> 480); timed Forward
+# presses ran into its north wall (rg-81). Cyrus walks into D and is placed on the landing at its top, as a player
+# who climbs the stairs stands there.
+walk -3260 3120 266
+console player.setpos x -2850
+console player.setpos y 3240
+console player.setpos z 490
+wait 30
+expect player.GetPos z > 470
+walk -4993 4038 541
+activate 005F7B24
+until 600 GetGlobalValue RGFlagCatacombsFoundStuff == 1
+until 600 player.GetItemCount RGWeapon01Sabre >= 1
+end

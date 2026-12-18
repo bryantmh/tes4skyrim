@@ -6,6 +6,7 @@ RgMeshConverter.cs and RgArt.cs (permission granted), minus their upscaling and
 generated normal maps. See: docs/commentary/tes4_export_redguard.md#nif-writer
 """
 
+import hashlib
 import io
 import math
 from pathlib import Path
@@ -65,12 +66,13 @@ def _bleed(rgba: np.ndarray) -> np.ndarray:
 
 
 class TextureWriter:
-    """Writes each texture a model needs once into `<export>/textures/`; remembers sizes and alpha."""
+    """Writes each texture a model needs into `<export>/textures/`, pixel-identical images once; remembers sizes
+    and alpha."""
 
     def __init__(self, library, textures_root: Path):
         """`library` is a RedguardLibrary; files go under `textures_root`."""
         self.library, self.root = library, Path(textures_root)
-        self.known = {}
+        self.known, self.written = {}, {}
 
     def image(self, palette: str, bank: int, image: int):
         """(rel path, width, height, has alpha) of a bank image, written on first use; None if absent."""
@@ -83,23 +85,27 @@ class TextureWriter:
                 w, h, raw = found
                 rgba = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 4)
                 alpha = bool((rgba[:, :, 3] == 0).any())
-                self._write(rel, _bleed(rgba) if alpha else rgba)
-                self.known[rel] = (rel, w, h, alpha)
+                self.known[rel] = (self._write(rel, _bleed(rgba) if alpha else rgba), w, h, alpha)
         return self.known[rel]
 
     def solid(self, rgb: tuple):
         """(rel path, 4, 4, False) of a flat color, written on first use."""
         rel = solid_rel(rgb)
         if rel not in self.known:
-            self._write(rel, np.tile(np.array(list(rgb) + [255], dtype=np.uint8), (4, 4, 1)))
-            self.known[rel] = (rel, 4, 4, False)
+            self.known[rel] = (self._write(rel, np.tile(np.array(list(rgb) + [255], dtype=np.uint8), (4, 4, 1))),
+                               4, 4, False)
         return self.known[rel]
 
-    def _write(self, rel: str, rgba: np.ndarray):
-        """Encode one RGBA array as DDS at `rel`."""
-        path = self.root / rel.replace('\\', '/')
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(encode_dds(Image.fromarray(rgba, 'RGBA')))
+    def _write(self, rel: str, rgba: np.ndarray) -> str:
+        """Encode one RGBA array as DDS at `rel`; the path of an identical DDS already written instead, if any."""
+        dds = encode_dds(Image.fromarray(rgba, 'RGBA'))
+        digest = hashlib.sha256(dds).digest()
+        if digest not in self.written:
+            path = self.root / rel.replace('\\', '/')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(dds)
+            self.written[digest] = rel
+        return self.written[digest]
 
 
 def _face_normal(pts: list) -> tuple:
@@ -224,20 +230,20 @@ def _properties(rel: str, alpha: bool) -> list:
     return props
 
 
-def model_nif(model, name: str, palette: str, textures: TextureWriter, collide: bool = True) -> bytes:
-    """A Redguard model's first frame as 4.0.0.2 NIF bytes, its textures written alongside. Without `collide` the root
-    carries an empty RootCollisionNode, Morrowind's mark for a model nothing collides with (a rope the player swings
-    through).
+def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True) -> bytes:
+    """A Redguard model's first frame as 4.0.0.2 NIF bytes, its textures written alongside. Node names are fixed, so
+    models that draw alike give equal bytes. Without `collide` the root carries an empty RootCollisionNode, Morrowind's
+    mark for a model nothing collides with (a rope the player swings through).
 
     See: docs/commentary/tes4_export_redguard.md#movement
     """
     verts = [to_skyrim_dir(v) for v in model.vertices]
     normals = _smoothed_normals(model, verts)
     root = NifFormat.NiNode()
-    root.name = name.encode('latin1')
+    root.name = b'RGModel'
     root.flags = _NIF_FLAGS
     for index, (tex, faces) in enumerate(_group_faces(model, palette, textures).items()):
-        root.add_child(_shape(f'{name}:{index}', model, verts, normals, tex, faces))
+        root.add_child(_shape(f'RGShape{index}', model, verts, normals, tex, faces))
     if not collide:
         root.add_child(NifFormat.RootCollisionNode())
     data = NifFormat.Data(version=MORROWIND_VERSION)

@@ -32,6 +32,7 @@ from .actor_common import (GOLD001_FID, NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
                            get_vendor_faction_fids_for_actor, npc_vtyp,
                            read_items)
 from .spell_tomes import tome_items
+from ..base.writer import pack_snam
 from .common import (
     get_float,
     get_formid,
@@ -304,8 +305,7 @@ def _crea_snams(rec: dict, vendor_fids: list) -> bytes:
     ranked += [(origin_fid, 0) for origin_fid in origin_memberships()]
     ranked += flee_memberships(rec)
     ranked += stat_memberships(rec, creature=True) + disposition_ranks(rec)
-    return b''.join(pack_subrecord('SNAM', struct.pack('<IbBBB', fid, rank, 0, 0, 0))
-                    for fid, rank in ranked)
+    return b''.join(pack_snam(fid, rank) for fid, rank in ranked)
 
 
 def _crea_race(rec: dict, edid: str) -> int:

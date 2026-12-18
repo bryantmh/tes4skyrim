@@ -1,0 +1,59 @@
+# Escape the Catacombs, the lava room (UESP point N): from the entry ledge (z -64, its edge at x about -9850) three
+# ropes hang over the lava (z -560) on the room's line y -1984: rope 6 (00604CEB, x -10042, top 326, 448 long),
+# rope 7 (003790C4, x -10525, 512 long), rope 8 (007C57C6, x -11159, 576 long); the far platform (z 176-208) starts
+# at x about -11550. Cyrus jumps to rope 6, pumps a swing (alternate strafe presses: UESP "alternate pressing the
+# left and right arrow keys") and leaps from rope to rope, as the swing was proven by hand (rg-3: pumped on rope 6,
+# a leap at 0.62 rad and 345 units/s caught rope 7; docs/commentary/tes4_export_redguard.md#movement).
+
+# OPEN (rg-137..161): the running jump to rope 6 catches it only when Jump goes down at x -9693..-9699 (4 of 4;
+# every press past -9706 missed, 4 of 4), and then only at the rope's very end (448 below its top): Redguard's own
+# ledge (its placed, extended location) leaves rope 6 322 out, past a Skyrim running jump's reach. A player
+# blocker in the conversion (Cyrus's jump/catch reach vs Redguard's level design), not a case timing; see the
+# worklog's Open list.
+
+case lava_ropes
+defend
+# The corridor from rope 5 ends at the lava room's door (CTDOORD1). Past it a small ledge (CTLEDG02, top z -64)
+# slides away once Cyrus stands on it (S_PlayerStand, 3.6 s) and the door shuts behind him: UESP "You must make a
+# running jump toward the first rope" (rg-130: placed on the ledge and waiting, he dropped into the lava). He
+# stands in the corridor on the ropes' line, runs and jumps.
+run
+player.setpos y -1984
+player.setpos x -9380
+player.setangle z 270
+wait 60
+expect player.GetPos z > -60
+# A running jump at the ledge's end (it ends at x -9720): Jump goes down the frame he passes x -9690 (by the
+# runner's ticks, about 0.8 s of game and a 300-unit run at test speed, 1 run in 6 caught the rope, rg-137..146).
+press 6 Forward+Jump@x<-9690
+until 300 player.GetPos x < -9950
+wait 30
+expect player.GetPos z > -300
+expect player.GetPos x < -9900
+# On to rope 7 in the same case: a save holds no rope, so a checkpoint taken on one loads with Cyrus falling
+# (rg-140).
+# Pumped (alternate strafe presses; held on the movement axis, rg-160: 6 pumps of 8 to 0.48 rad), then a leap as
+# the swing carries him forward past the rope.
+press 2 Strafe Left
+press 2 Strafe Right
+press 2 Strafe Left
+press 2 Strafe Right
+press 2 Strafe Left
+press 2 Strafe Right
+press 2 Strafe Left
+press 2 Strafe Right
+press 2 Strafe Left
+press 2 Strafe Right
+press 2 Strafe Left
+press 2 Strafe Right
+press 2 Strafe Left
+press 2 Strafe Right
+press 2 Strafe Left
+press 2 Strafe Right
+until 300 player.GetPos x < -10160
+press 3 Jump
+until 300 player.GetPos x < -10400
+wait 60
+expect player.GetPos z > -300
+expect player.GetPos x < -10400
+end

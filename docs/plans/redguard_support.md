@@ -286,7 +286,7 @@ conditions false.
 
   The exporter implements it.
 - **Engine scripts:** `TMRgSoup.psc`, `TMRgState.psc`, `TMRgMove.psc`, `TMRgRope.psc`,
-  `TMRgUseItem.psc` and `TMRgLaw.psc` ship from a **Redguard-only** folder
+  `TMRgUseItem.psc` ship from a **Redguard-only** folder
   (`tes4_export/redguard_engine/`, copied into the export's `papyrus/` folder), so a
   change never rebuilds the other games'
   ([static scripts rebuild all](../../CLAUDE.md#static-scripts-rebuild-all)). Edits made
@@ -371,9 +371,8 @@ the sources. Its design decisions have proven wrong as often as right (log stage
 numbered by first use, scripts polling every frame and calling one shared quest for
 every flag, line-ups that never released the player, ropes needing a precomputed
 landing), so its docs are not evidence. Still open to re-check against Redguard's own
-data: its script-light values, ledge thresholds and law (`RgLaw`: guards answer a drawn
-weapon), and the hanging limits. Already ported: ledges, ropes (redesigned: hold, climb,
-pump, leap; no landings), screen pictures, menus, use items, sounds, law, start.
+data: its script-light values and the hanging limits. Already ported: ropes (redesigned: hold, climb,
+pump, leap; no landings), screen pictures, menus, use items, sounds, start.
 
 ## <a id="phases"></a>Phases
 
@@ -425,16 +424,16 @@ Each phase ends with in-game proof on a headless instance (the `test-instances` 
    ([why](../commentary/tes4_export_redguard.md#talker-hold)). Attached since
    ([commentary](../commentary/tes4_export_redguard.md#script-menus) and the sections
    after it): 745 sound effects, 48 menu pages, 17 use items, 20 screen pictures,
-   62 script lights, 78 named objects' carriers, the movement quest (9,297 ledges,
-   29 ropes, 27 to hold), the law quest (144 guards) and the new-game start.
+   62 script lights, 78 named objects' carriers, the movement quest (29 ropes, 27 to hold; ledge
+   climbing removed 2026-12-18: [no ledges](../commentary/tes4_export_redguard.md#no-ledges)), and the new-game start (the law quest was removed 2026-12-16: the guards' own scripts hold the law).
    In game: the DRINT lever `DR_LVRD1` lines Cyrus up and rotates and returns, Cyrus
    takes hold of a catacomb rope, pumps it and leaps to the next
-   ([ropes](../commentary/tes4_export_redguard.md#movement)), jumps onto ledges, the
-   line-up lets go of him
-   ([why](../commentary/tes4_export_redguard.md#line-up-release)), and scripts poll at
+   ([ropes](../commentary/tes4_export_redguard.md#movement)), the
+   line-up lets go of him (line-ups were removed 2026-12-16:
+   [no acting](../commentary/tes4_export_redguard.md#no-acting)), and scripts poll at
    most once a second ([tick rate](../commentary/tes4_export_redguard.md#tick-rate)):
    the lever pulls in about 4.6 s (was 11-14 s).
-6. **Opening, ledges, ropes, sounds, music, movies,** then the main quest's cases.
+6. **Opening, ropes, sounds, music, movies,** then the main quest's cases.
 
 Navmesh for every phase from 2 on uses our generator; follow the `navmesh` skill's
 rules.
@@ -453,7 +452,7 @@ rules.
 | Papyrus engine (TMRg*.psc) | 4,381 | shipped with six edits (camera shots, TMStoryOrder, talker hold, line-up release, tick rate, flag reads) |
 | Model writer (4.0.0.2 NIF) | (235 in nifly) | new, small: our converter does the rest |
 | Importer: script keys to VMAD, float arrays | none | new, ~60 |
-| Later: ledges and ropes (RgEngine.cs), movies | ~510 | port when reached |
+| Later: ropes (RgEngine.cs), movies | ~510 | port when reached |
 
 Not needed from us: navmesh, LOD, collision, shader and morph conversion, voice
 encoding, lip sync, BSA packing, the test harness. Those are the stages we already

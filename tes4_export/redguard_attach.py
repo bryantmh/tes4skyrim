@@ -12,10 +12,14 @@ See: docs/commentary/tes4_export_redguard.md#script-attachment
 import math
 from collections import Counter
 
+from script_convert.constants import FORCE_GREET_QUEST
+from tes5_import.base.obstacles import REMOVES_ITSELF
+from tes5_import.base.text_reader import GENERATED_PREFIX
+
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
-from .redguard_dialogue import GET_IS_ID, place_name, sanitize
+from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
 from .redguard_papyrus import TABLE
@@ -45,10 +49,8 @@ MENU_SHOWS = 10
 SCRIPT_LIGHT_RGB, RADIUS_LIMITS, LIGHT_INTENSITY, FADE_LIMITS = (0xFF, 0xD0, 0x90), (64, 2048), 56, (0.25, 2.5)
 #: TES4 LIGH DATA.Flags: flicker; REFR record flag: initially disabled.
 FLICKER, INITIALLY_DISABLED = 0x08, 0x800
-#: The script name prefix of Redguard's guards.
-GUARD_PREFIX = 'GUARD'
-#: Slots of the idle lists (Redguard's animation group numbers).
-IDLE_SLOTS = 170
+#: Use scripts that only change health, armor or strength, as Skyrim effects: (code, actor value, magnitude, seconds).
+STANDARD_USES = {'IHEALTH': ('REHE', -1, 15, 0), 'IIRONSK': ('SHLD', -1, 50, 89), 'ISTRENTH': ('FOSK', 14, 100, 89)}
 #: Where the line recordings go, under `sound\`.
 SOUND_FOLDER = 'fx\\rg\\lines\\'
 #: TES4 SNDX.Flags: 2D (heard where the player is).
@@ -85,7 +87,7 @@ class Attach:
         self.carriers, self.activators, self.places, self.marker_lists = {}, {}, {}, {}
         self.shell_list = self.line_list = ''
         self.counts = Counter()
-        self.moved, self.line_topics = {}, {}
+        self.acted, self.line_topics = {}, {}
         self.menu_shows = [self.glob(f'RGMenuShow{i}') for i in range(MENU_SHOWS)]
         self.menus = Menus(self.run, scripts.dialogue, scripts.items, self.menu_shows)
 
@@ -140,7 +142,6 @@ def attach_scripts(scripts) -> Attach:
     write_lines(att)
     write_state(att)
     write_start(att)
-    write_law(att)
     print(f'[Redguard.esm] Scripts attached: {dict(att.counts)}')
     return att
 
@@ -195,40 +196,55 @@ def _carrier(att: Attach, scene: str, index: int, obj) -> tuple:
 
 
 def _activator(att: Attach, scene: str, obj, stat: str) -> str:
-    """The ACTI standing for a scripted prop: the STAT's model, named by its activation label."""
+    """The ACTI standing for a scripted prop: the STAT's model, named by its activation label; one of its own,
+    flagged Obstacle, for a prop its script removes."""
     label = label_of(att.s, scene, obj.script.upper())
-    key = (stat, label)
+    removed = obj.script.upper() in removed_objects(att, scene)
+    key = (stat, label, removed)
     if key not in att.activators:
         model = [ln for ln in att.stats[stat] if ln.startswith('Model.MODL=')]
         edid = next(ln[9:] for ln in att.stats[stat] if ln.startswith('EditorID='))
-        fid = att.run.form_id(f'acti:{stat}:{label or ""}')
-        lines = [f'EditorID=RGAct{edid[2:]}{sanitize(label or "")}'] + model
+        fid = att.run.form_id(f'acti:{stat}:{label or ""}' + (':removed' if removed else ''))
+        lines = [f'EditorID=RGAct{edid[2:]}{sanitize(label or "")}{"Removed" if removed else ""}'] + model
         lines += [f'FULL={escape_value(label)}'] if label else []
+        lines += [f'{REMOVES_ITSELF}=1'] if removed else []
         att.run.out['ACTI'].append((fid, lines))
         att.activators[key] = fid
     return att.activators[key]
 
 
-def moved_objects(att: Attach, scene: str) -> set:
-    """Script names (upper case) of the scene's objects a script moves or turns, its own or by name.
-
-    Such a prop keeps its STAT, marked `ScriptMoved` for the import's MSTT: Skyrim moves a TranslateTo's collision,
-    and what stands on it, only on a Moveable Static.
-    See: docs/commentary/asset_convert_collision.md#script-moved-stat-mstt
-    """
-    if scene not in att.moved:
+def acted_on(att: Attach, scene: str, names: tuple) -> set:
+    """Script names (upper case) of the scene's objects a call to one of `names` acts on, its own or by name."""
+    key = (scene, names)
+    if key not in att.acted:
         library = att.run.library
-        movers = {library.function_id(name) for name in MOVERS}
+        functions = {library.function_id(name) for name in names}
         found = set()
         for actor, program in library.scripts(scene)[0].items():
             work = list(program.body)
             while work:
                 st = work.pop()
                 work += getattr(st, 'body', [])
-                if isinstance(st, CallStmt) and st.function in movers:
+                if isinstance(st, CallStmt) and st.function in functions:
                     found.add(_target_name(st.target, actor, program.strings))
-        att.moved[scene] = found
-    return att.moved[scene]
+        att.acted[key] = found
+    return att.acted[key]
+
+
+def moved_objects(att: Attach, scene: str) -> set:
+    """Script names of the scene's objects a script moves or turns (kept as STAT for an MSTT).
+
+    See: docs/commentary/asset_convert_collision.md#script-moved-stat-mstt
+    """
+    return acted_on(att, scene, MOVERS)
+
+
+def removed_objects(att: Attach, scene: str) -> set:
+    """Script names of the scene's objects a script hides and none shows again.
+
+    See: docs/commentary/tes4_export_redguard.md#hidden-objects
+    """
+    return acted_on(att, scene, ('HideMe',)) - acted_on(att, scene, ('ShowMe',))
 
 
 def _target_name(target, actor: str, strings: list) -> str:
@@ -313,6 +329,7 @@ def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:
     if len(output.use_items) > 1:
         props.append(('UseMenu', 'object', att.menus.use_menu(output.use_items)))
     props += _menu_props(att, output.menus)
+    props += _pick_props(att, actor, output.talk_menus)
     attrs = program.attributes
     init = [n for a in ATTR_INIT if a < len(attrs) and attrs[a] for n in (a, attrs[a])]
     props += [('AttrInit', 'ints', ','.join(map(str, init)))] if init else []
@@ -331,6 +348,21 @@ def _menu_props(att: Attach, menus: list) -> list:
         starts.append(len(pages))
         pages += att.menus.menu(tags)
     return [('Menus', 'objects', ','.join(pages)), ('MenuStarts', 'ints', ','.join(map(str, starts)))]
+
+
+def _pick_props(att: Attach, actor: str, menus: list) -> list:
+    """Picks: the pick global of each conversation menu the script waits at (None where the dialogue has none);
+    Leaves: the item of each that ends the conversation (-1 none).
+
+    See: docs/commentary/tes4_export_redguard.md#speaker-starts
+    """
+    if not menus:
+        return []
+    d = att.s.dialogue
+    made = {edid for edid, _ in d.globals.values()}
+    picks = [pick_global(actor, m) for m in menus]
+    return [('Picks', 'objects', ','.join(att.run.form_id(f'glob:{p}') if p in made else '0' for p in picks)),
+            ('Leaves', 'ints', ','.join(str(d.leaves.get(p, -1)) for p in picks))]
 
 
 def _script_light(att: Attach, scene: str, index: int, obj):
@@ -357,10 +389,11 @@ def _script_light(att: Attach, scene: str, index: int, obj):
 
 
 def _named(att: Attach, scene: str, name: str) -> str:
-    """The carrier of the scene object a script names (made persistent; one is made for an object whose own program
-    does nothing), '0' when the scene has no such object."""
+    """The carrier of the scene object a script names, by its script or RANM name (made persistent; one is made for
+    an object whose own program does nothing), '0' when the scene has no such object."""
     objects = att.run.library.scene(scene).objects
-    named = [i for i, o in enumerate(objects) if o.script.upper() == name.upper()]
+    labels = {actor: p.label.upper() for actor, p in att.run.library.scripts(scene)[0].items()}
+    named = [i for i, o in enumerate(objects) if name.upper() in (o.script.upper(), labels.get(o.script.upper()))]
     if not named:
         att.counts['unnamed objects'] += 1
         return '0'
@@ -427,7 +460,8 @@ def _shell(att: Attach, scene: str, actor: str, key: str, edid: str):
 
 
 def write_use_items(att: Attach) -> None:
-    """A usable item's one effect (TMRgUseItem) gives it back and places its use script's shell beside the player.
+    """A usable item's one effect: Skyrim's own for STANDARD_USES, else TMRgUseItem, which gives it back and places its
+    use script's shell beside the player.
 
     See: docs/commentary/tes4_export_redguard.md#use-items
     """
@@ -437,6 +471,13 @@ def write_use_items(att: Attach) -> None:
         script = fields.get('use_script', '').upper()
         item = att.s.people.items.get(index)
         if script not in att.s.use_scripts or not item or item[0] not in potions:
+            continue
+        if script in STANDARD_USES:
+            code, value, magnitude, duration = STANDARD_USES[script]
+            potions[item[0]][:] = [ln for ln in potions[item[0]] if not ln.startswith('EffectCount=')] + [
+                'EffectCount=1', f'Effect[0].EFID={code}', f'Effect[0].Magnitude={magnitude}', 'Effect[0].Area=0',
+                f'Effect[0].Duration={duration}', 'Effect[0].Type=Self', f'Effect[0].ActorValue={value}']
+            att.counts['standard use items'] += 1
             continue
         scene = next((sc for sc in scenes if (sc, script) in att.s.outputs), None)
         shell = _shell(att, scene, script, f'acti:use:{index}', f'RGShell{sanitize(script)}{index}') if scene else None
@@ -513,12 +554,11 @@ def write_state(att: Attach) -> None:
     props = [('Flags', 'object', att.form_list('RGFlags', flags)), ('Items', 'object', att.form_list('RGItems', items)),
              ('Lines', 'object', att.line_list), ('Shells', 'object', att.shell_list),
              ('Fireball', 'object', skyrim('TrapFirebolt01')), ('Breath', 'object', skyrim('VoiceFireBreath1')),
-             ('Zap', 'object', skyrim('TrapSparks01')), ('IdleStop', 'object', skyrim('IdleStop')),
+             ('Zap', 'object', skyrim('TrapSparks01')),
              ('MenuShow', 'objects', ','.join(att.menu_shows)),
-             ('Idles', 'object', _idles(att, 'RGIdles', TABLE['people_idles'])),
-             ('PlayerIdles', 'object', _idles(att, 'RGPlayerIdles', TABLE['cyrus_idles'])),
-             ('FirstPersonAfterShots', 'object', att.glob('RGCameraFirstPerson')),
-             ('Mover', 'object', att.run.form_id(f'qust:{MOVEMENT_QUEST}'))]
+             ('Mover', 'object', att.run.form_id(f'qust:{MOVEMENT_QUEST}')),
+             ('Greeters', 'object', f'{GENERATED_PREFIX}{FORCE_GREET_QUEST}'),
+             ('ClockBase', 'object', att.glob('RGClockBase'))]
     props += SoundWriter(att.run, att.form_list).properties(skyrim('XMarker'))
     pictures, att.counts['unreadable pictures'] = write_pictures(att.run, s.pictures, att.form_list, skyrim('XMarker'))
     props.append(('Pictures', 'object', pictures))
@@ -544,28 +584,3 @@ def write_start(att: Attach) -> None:
     att.run.out['QUST'].append((att.run.form_id(f'qust:{START_QUEST}'), [f'EditorID={START_QUEST}', 'FULL=Redguard Start',
                                                                         'DATA.Flags=0', 'DATA.Priority=10']
                                 + papyrus_lines('TMRgStart', props)))
-
-
-def write_law(att: Attach) -> None:
-    """RGLaw (TMRgLaw): every guard Redguard places (a script named GUARD*, TamrielMerge's test), persistent.
-
-    See: docs/commentary/tes4_export_redguard.md#law
-    """
-    guards = []
-    for scene in sorted(att.s.sites):
-        for index, obj in enumerate(att.run.library.scene(scene).objects):
-            ref = att.run.derived.get(f'{scene}:mpob-actor:{index}'.lower())
-            if obj.script.upper().startswith(GUARD_PREFIX) and ref in att.refs:
-                guards.append(att.persistent(ref))
-    props = [('Guards', 'objects', ','.join(guards)), ('PlayerRef', 'object', skyrim('PlayerRef'))]
-    att.run.out['QUST'].append((att.run.form_id('qust:RGLaw'), ['EditorID=RGLaw', 'FULL=Redguard Law',
-                                                               f'DATA.Flags={START_GAME_ENABLED}', 'DATA.Priority=0']
-                                + papyrus_lines('TMRgLaw', props)))
-    att.counts['guards'] = len(guards)
-
-
-def _idles(att: Attach, edid: str, idles: dict) -> str:
-    """An idle list by Redguard animation group: Skyrim's idle where it has one, else an XMarker."""
-    count = max(IDLE_SLOTS, max(int(k) for k in idles) + 1)
-    return att.form_list(edid, [skyrim(idles[str(i)]) if str(i) in idles else skyrim('XMarker')
-                                for i in range(count)])

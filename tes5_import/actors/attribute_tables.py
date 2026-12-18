@@ -310,9 +310,9 @@ def _fallout_start_tables(plugin: str, masters: list) -> dict:
             CHARGEN_TABLE: [owner_row('form.request', request, plugin, masters)] if request else []}
 
 
-def write_attribute_tables(by_type: dict, writer, output_path: str) -> int:
+def write_attribute_tables(by_type: dict, writer, output_path: str, persuasion: bool = True) -> int:
     """Stage this TES4 plugin's own SKIL, RACE, NPC_/CREA, global, attribute-effect
-    and statistics tables; files written."""
+    and statistics tables, and the persuasion tables when its game persuades; files written."""
     plugin = os.path.basename(output_path)
     out_dir = os.path.join(os.path.dirname(output_path), SIDECAR_DIR, plugin_stem(plugin))
     specs, skills = skill_lines(by_type.get('SKIL', []))
@@ -322,8 +322,8 @@ def write_attribute_tables(by_type: dict, writer, output_path: str) -> int:
                                  + faction_rows(plugin, writer.masters)),
               TELEPORTS_TABLE: copy_rows(plugin, len(writer.masters)),
               EFFECT_FORMS_TABLE: disposition_rows(plugin, writer.masters),
-              PERSUADE_INDEX: persuade_lines(by_type.get('NPC_', [])),
-              GMST_TABLE: list(PERSUASION_GMSTS)}
+              PERSUADE_INDEX: persuade_lines(by_type.get('NPC_', [])) if persuasion else [],
+              GMST_TABLE: list(PERSUASION_GMSTS) if persuasion else []}
     if not any(tables.values()) and not os.path.isdir(out_dir):
         return 0
     os.makedirs(out_dir, exist_ok=True)

@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 HALF = 32768.0
 _TURN = 2048
 _Q28 = float(1 << 28)
+#: A walk map's head: length, node count twice, center (3 x i32), radius.
+_WALK_MAP_HEAD = 28
 
 
 @dataclass
@@ -48,6 +50,7 @@ class Scene:
     lights: list = field(default_factory=list)
     ropes: list = field(default_factory=list)
     flats: list = field(default_factory=list)
+    walk_maps: list = field(default_factory=list)
     sections: dict = field(default_factory=dict)
 
 
@@ -168,8 +171,29 @@ def _read_flats(b: bytes, offset: int, length: int, scene: Scene):
         scene.flats.append(((_i24(b, o + 8), _i24(b, o + 12), _u24(b, o + 16)), tex >> 7, tex & 0x7F))
 
 
+def _read_walk_maps(b: bytes, offset: int, length: int, scene: Scene):
+    """WDNM: walk node maps, each (node positions, {(lo, hi)} straight routes between them).
+
+    See: docs/commentary/tes4_export_redguard.md#walk-maps
+    """
+    end, o = offset + length, offset + 4
+    for _ in range(struct.unpack_from('<i', b, offset)[0]):
+        map_length, count = struct.unpack_from('<2I', b, o)
+        nodes, routes, p = [], set(), o + _WALK_MAP_HEAD
+        for index in range(count):
+            nodes.append(struct.unpack_from('<HhH', b, p + 4))
+            for r in range(b[p + 11]):
+                target = struct.unpack_from('<H', b, p + 12 + 4 * r)[0]
+                routes.add((min(index, target), max(index, target)))
+            p += 4 + struct.unpack_from('<I', b, p)[0]
+        scene.walk_maps.append((nodes, {(lo, hi) for lo, hi in routes if lo != hi and hi < count}))
+        o += 4 + map_length
+        if o > end:
+            return
+
+
 _READERS = {'MPSO': _read_statics, 'MPOB': _read_objects, 'MPMK': _read_markers,
-            'MPSL': _read_lights, 'MPRP': _read_ropes, 'MPSF': _read_flats}
+            'MPSL': _read_lights, 'MPRP': _read_ropes, 'MPSF': _read_flats, 'WDNM': _read_walk_maps}
 
 
 def to_skyrim_point(p: tuple) -> tuple:

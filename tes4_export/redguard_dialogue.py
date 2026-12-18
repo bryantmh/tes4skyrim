@@ -18,7 +18,6 @@ from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
 from .redguard_routes import EQ, Cursor, Talk, follow, menu_items
 from .redguard_script import function_names, sentence_case, tag_string, wav_bytes
-from .redguard_soup import CallStmt
 
 #: TES4 condition functions and flags.
 GET_ITEM_COUNT, GET_IS_ID, GET_GLOBAL_VALUE, GET_HEALTH_PERCENTAGE = 47, 72, 74, 430
@@ -46,6 +45,14 @@ def sanitize(text: str) -> str:
     return re.sub(r'[^A-Za-z0-9]', '', text)
 
 
+def pick_global(actor: str, menu: int) -> str:
+    """The EditorID of the global a conversation menu's topics set to the item picked (-1 none).
+
+    See: docs/commentary/tes4_export_redguard.md#speaker-starts
+    """
+    return f'RGPick{sanitize(actor)}{menu}'
+
+
 class Dialogue:
     """The run's conversations: topics, globals, Cyrus's log stages and the voice lines to write."""
 
@@ -59,6 +66,8 @@ class Dialogue:
         self.nouns = people.nouns
         self.quest, self.log = run.form_id(f'qust:{DIALOGUE_QUEST}'), run.form_id(f'qust:{LOG_QUEST}')
         self.globals, self.stages, self.edids = {}, {}, set()
+        #: Pick global -> the item of its menu that ends the conversation (the player leaving the dialogue).
+        self.leaves = {}
         self.topics, self.voices, self.unhandled = [], [], Counter()
         self.items = people.items
         #: (map, marker, facing) every route's LoadWorld leads to; attach places their markers.
@@ -107,13 +116,11 @@ class Dialogue:
 def export_dialogue(run, people, scenes) -> Dialogue:
     """Every conversation of `scenes`, for `write_dialogue` to write once the scripts have added their log stages."""
     dialogue = Dialogue(run, people)
-    lineup, add = (run.library.function_id(n) for n in ('PlayerLineUp', 'menuAddItem'))
+    add = run.library.function_id('menuAddItem')
     made = 0
     for scene in scenes:
         programs, calls = run.library.scripts(scene)
-        talkers = {c.actor.upper() for c in calls if c.function == add} & {c.actor.upper() for c in calls
-                                                                          if c.function == lineup}
-        for actor in sorted(talkers):
+        for actor in sorted({c.actor.upper() for c in calls if c.function == add}):
             if actor in people.made and actor in programs:
                 made += Conversation(dialogue, scene, programs[actor]).build()
     print(f'[Redguard.esm] Dialogue: {made} actors, {len(dialogue.topics)} topics, '
@@ -175,12 +182,10 @@ class Conversation:
         return topic
 
     def _openings(self) -> list:
-        """The routes from the first PlayerLineUp that reaches a menu, and that menu as the main one."""
+        """The routes from the first talk start that reaches a menu, and that menu as the main one."""
         at = self.talk.index.at
-        entries = sorted(a for a, frames in at.items() if isinstance(frames[-1][0][frames[-1][1]], CallStmt)
-                         and frames[-1][0][frames[-1][1]].function == self.talk.fn['PlayerLineUp'])
         openings = []
-        for entry in entries:
+        for entry in sorted(self.talk.starts):
             found = follow(self.talk, Cursor(at[entry]), {}, [])
             menus = Counter(r.events[-1][1] for r in found if r.events[-1][0] == 'menu')
             openings = openings or found
@@ -205,24 +210,30 @@ class Conversation:
         for item in menu_items(self.talk, menu):
             topic = self.d.topic(f'RG{sanitize(self.actor)}{sanitize(tag_string(item.tag))}',
                                  self.d.text(item.tag) or tag_string(item.tag), kind)
+            pick = pick_global(self.actor, menu)
+            self.d.globals[('pick', pick)] = (pick, -1)
             known = {item.selection_key: item.index}
             known.update({c[0].key: c[0].value for c in item.conditions if len(c) == 1 and c[0].cmp == EQ})
-            for route in sorted(follow(self.talk, item.after.clone(), known, item.conditions, menu),
-                                key=lambda r: -len(r.conditions)):
-                self.add_path(topic, route, menu)
+            routes = follow(self.talk, item.after.clone(), known, item.conditions, menu)
+            if any(r.events[-1][0] == 'bye' for r in routes):
+                self.d.leaves.setdefault(pick, item.index)
+            for route in sorted(routes, key=lambda r: -len(r.conditions)):
+                self.add_path(topic, route, menu, f'set {pick} to {item.index}')
             if topic['infos']:
                 self.menus[menu].append(topic)
             else:
                 self.d.topics.remove(topic)
 
-    def add_path(self, topic: dict, route, menu: int) -> None:
-        """A route as responses: the first on `topic`, each later line of Cyrus's in a child topic it offers."""
+    def add_path(self, topic: dict, route, menu: int, pick: str = '') -> None:
+        """A route as responses: the first on `topic`, each later line of Cyrus's in a child topic it offers.
+        `pick`: the first response's result script records the menu item chosen first."""
         segments = route_segments(route.events)
         owner = topic
         for s, (player, lines, effects) in enumerate(segments):
             info = {'conditions': self.conditions(route.conditions) if s == 0 else [(self.speaker, '')],
                     'prompt': self.d.text(player) if player is not None else None, 'lines': lines,
-                    'script': self.result_script(effects), 'choices': [], 'goodbye': False}
+                    'script': '\r\n'.join(filter(None, (pick if s == 0 else '', self.result_script(effects)))),
+                    'choices': [], 'goodbye': False}
             owner['infos'].append(info)
             if s < len(segments) - 1:
                 nxt = segments[s + 1][0]
