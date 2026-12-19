@@ -515,6 +515,25 @@ def _remap_world_filter(rb):
         hf.unknown_short = 0   # Group
 
 
+#: Skyrim motion system of an animation-driven body (MO_SYS_KEYFRAMED).
+_SKY_MO_SYS_KEYFRAMED = 4
+
+
+def move_simulated_bodies_to_clutter(data):
+    """Move every converted simulated body off layer 2 ANIMSTATIC onto 4 CLUTTER.
+
+    Simulated = mass > 0 and not keyframed; keyframed bodies keep layer 2.
+    See: docs/commentary/asset_convert_collision.md#swinging-sign-layout
+    """
+    for rb in data.blocks:
+        if (not isinstance(rb, NifFormat.bhkRigidBody) or rb.mass <= 0.0
+                or int(rb.motion_system) == _SKY_MO_SYS_KEYFRAMED):
+            continue
+        for hf in (rb.havok_col_filter, rb.havok_col_filter_copy):
+            if int(hf.layer) == 2:
+                hf.layer = 4
+
+
 def _convert_rigid_body(rb):
     """Set Skyrim-compatible rigid body flags (in-place).
 
