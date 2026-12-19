@@ -335,7 +335,7 @@ _RECORD_TYPE_PAPYRUS = {
     'ACTI': 'Activator', 'DOOR': 'ObjectReference',
     'CONT': 'ObjectReference', 'STAT': 'ObjectReference',
     'FURN': 'ObjectReference', 'FLOR': 'ObjectReference',
-    'EFSH': 'EffectShader', 'WTHR': 'Weather',
+    'EFSH': 'EffectShader', 'WTHR': 'Weather', 'IMAD': 'ImageSpaceModifier',
     'CSTY': 'Form', 'CLAS': 'Form',
     'EYES': 'ObjectReference', 'HAIR': 'ObjectReference',
     'TREE': 'ObjectReference', 'GRAS': 'ObjectReference',

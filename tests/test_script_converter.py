@@ -4157,6 +4157,23 @@ class TestStartCombatIsForced:
         body = body[:body.index('EndFunction')]
         assert 'akActor.GetItemCount(akItem) > 0' in body
 
+    def test_getitemcount_creates_an_untouched_inventory(self, converter):
+        """A reference's GetItemCount goes through the polyfill; the player's stays native.
+
+        See: docs/commentary/script_convert.md#getitemcount-untouched-inventory
+        """
+        assert conv_expr(converter, 'SackRef.GetItemCount Orders < 1') == \
+            'TES4Polyfill.GetItemCount(SackRef, Orders) < 1'
+        assert conv_expr(converter, 'GetItemCount Gold001 > 0', 'ActiveMagicEffect') == \
+            'TES4Polyfill.GetItemCount(GetTargetActor(), Gold001) > 0'
+        assert conv_expr(converter, 'player.GetItemCount Gold001 > 0', 'Quest') == \
+            'Game.GetPlayer().GetItemCount(Gold001) > 0'
+        src = open('script_convert/static_scripts/TES4Polyfill.psc', encoding='utf-8').read()
+        body = src[src.index('Int Function GetItemCount('):]
+        body = body[:body.index('EndFunction')]
+        assert 'akRef.GetItemCount(akRef.GetNthForm(0)) == 0' in body
+        assert body.index('AddItem(token, 1, True)') < body.index('RemoveItem(token, 1, True)')
+
     def test_queue_pair_count_matches_the_importer(self):
         """The queue's fixed pair count is the number of alias pairs the importer writes."""
         from tes5_import.actors.combat_approach import PAIRS

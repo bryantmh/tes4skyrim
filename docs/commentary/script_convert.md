@@ -4410,6 +4410,39 @@ staff's `OnAdd` handed out a Focus Crystal (player held 5), and
 `SE03.FocusCrystals` jumped to 3 at once, so `SE03FocusCrystalScript`'s
 GameMode, which steps 1 -> 20, 2 -> 30, 3 -> 40, never set stage 20.
 
+## GetItemCount counts an inventory nothing has touched
+<a id="getitemcount-untouched-inventory"></a>
+
+**Code:** `script_convert/command_rows.py` (`getitemcount`),
+`TES4Polyfill.GetItemCount`, `script_convert/emit/dispatch.py`
+(`_compound_call`)
+
+Oblivion's `GetItemCount` creates the reference's inventory before counting
+(`references/fnv_decomp/src/fallout_shared/tesconditionfunctions.cpp`,
+`Script_GetItemCountConditionFunction` calls
+`InventoryChanges::CreateForReference(ptarget)`), so a container nobody has
+opened counts its base items. Skyrim's `GetItemCount` reads 0 there, and
+`RemoveItem` of an absent item or `Enable` does not create it; `AddItem` does.
+
+Every converted `GetItemCount` on a reference other than the player goes
+through `TES4Polyfill.GetItemCount`. When the count is 0, it checks SKSE's
+`GetNumItems()` (which merges the base container with the changes, leveled
+entries skipped) against `GetItemCount(GetNthForm(0))`. Only a listed item that
+counts 0 means an untouched inventory. Then it adds and removes one lockpick
+(`0000000A`, silent) and counts again. Once the inventory exists, the check
+fails, so this never repeats. Side effect: one `OnItemAdded`/`OnItemRemoved`
+pair for the lockpick on the container's own script. `player.GetItemCount`
+stays the native call through its compound row: the player's inventory
+always exists.
+
+**Measured (Oblivion.esm, Discord report "DB quest trigger error"):**
+`Dark11ChorrolDropScript` on the initially disabled sack
+`Dark11ChorrolSackRef` (00031B44) sets `Dark10SpecialWizard` 100 and
+`Dark11Kin` 10 when the sack holds fewer than one `DarkLachanceOrdersChorrol`.
+On first entry to Chorrol, the fresh sack read 0 orders (`showinventory`: 501
+items), so Next of Kin started at once. The console `additem`/`removeitem` of
+a lockpick made it read 1 orders and 500 gold.
+
 ## `SetAV Speed` becomes a SpeedMult ratio
 <a id="speed-write-becomes-speedmult"></a>
 

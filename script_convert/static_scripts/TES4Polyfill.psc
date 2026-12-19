@@ -1253,6 +1253,25 @@ Function RestoreFallDamage(Actor akActor, Spell akFallSpell) Global
   EndIf
 EndFunction
 
+; TES4 GetItemCount creates a reference's inventory before counting, so a
+; container nothing has touched yet counts its base items; Skyrim reads 0 there.
+; An untouched inventory (SKSE lists an item the count says is absent) is
+; created once by adding and removing one lockpick.
+; See docs/commentary/script_convert.md#getitemcount-untouched-inventory
+Int Function GetItemCount(ObjectReference akRef, Form akItem) Global
+  If !akRef
+    Return 0
+  EndIf
+  Int n = akRef.GetItemCount(akItem)
+  If n == 0 && akRef.GetNumItems() > 0 && akRef.GetItemCount(akRef.GetNthForm(0)) == 0
+    Form token = Game.GetForm(0x0000000A)
+    akRef.AddItem(token, 1, True)
+    akRef.RemoveItem(token, 1, True)
+    n = akRef.GetItemCount(akItem)
+  EndIf
+  Return n
+EndFunction
+
 ; TES4 EquipItem: equips only an item the actor carries (Oblivion does nothing
 ; otherwise); Skyrim's EquipItem adds a missing item first.
 ; See docs/commentary/script_convert.md#equipitem-never-adds

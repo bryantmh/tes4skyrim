@@ -71,21 +71,31 @@ def _emit_command(conv, ref_name, func_name: str, extends: str, args=()) -> str:
         # it survived as an undefined identifier that failed Morroblivion's
         # chargen quiz.
         row = command_prefix_row(call.name)
+    compound = _compound_call(conv, call, ref_name, func_name)
+    if compound is not None:
+        return compound
     if row is not None and row.subj != MAP:
         return emit_row(conv, row, ref_name, func_name, call.src, extends)
-
-    # `<ref>.<func>` as a COMPOUND name: some rows key on the pair.
-    if ref_name and call.name not in COMPOUND_HAS_OWN_HANDLER:
-        crow = COMMAND_ROWS.get(f'{ref_name}.{func_name}'.lower())
-        if crow is not None and crow.subj == MAP:
-            args_txt = _convert_args(conv, call) if len(call) else ''
-            out = f'{crow.emit}({args_txt})'
-            return f'{out}  {crow.note}' if crow.note else out
 
     if call.name in HANDLED_COMMANDS or not _is_known(call.name):
         return conv.note(f'TODO: {call.written()}')
 
     return _emit_mapped(conv, call, ref_name, func_name, extends)
+
+
+def _compound_call(conv, call, ref_name, func_name: str):
+    """The call a `<ref>.<func>` MAP row names (`player.getitemcount`), else None.
+
+    It wins over the plain command's row: the player needs no polyfill wrapper.
+    """
+    if not ref_name or call.name in COMPOUND_HAS_OWN_HANDLER:
+        return None
+    crow = COMMAND_ROWS.get(f'{ref_name}.{func_name}'.lower())
+    if crow is None or crow.subj != MAP:
+        return None
+    args_txt = _convert_args(conv, call) if len(call) else ''
+    out = f'{crow.emit}({args_txt})'
+    return f'{out}  {crow.note}' if crow.note else out
 
 
 def _is_known(name: str) -> bool:

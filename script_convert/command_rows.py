@@ -536,7 +536,9 @@ COMMAND_ROWS = {
     #: --- Items / Inventory ---
     'additem': Cmd('AddItem', MAP, flags='actor_only objref_shared'),
     'removeitem': Cmd('RemoveItem', MAP, flags='actor_only objref_shared'),
-    'getitemcount': Cmd('GetItemCount', MAP, flags='actor_only objref_self objref_shared'),
+    #: Counts an untouched inventory. See: docs/commentary/script_convert.md#getitemcount-untouched-inventory
+    'getitemcount': Cmd('TES4Polyfill.GetItemCount({ref}, {a0})', OBJREF,
+                        flags='actor_only objref_self objref_shared'),
     #: Never adds a missing item, as Oblivion's. See: docs/commentary/script_convert.md#equipitem-never-adds
     'equipitem': Cmd('TES4Polyfill.EquipOwned({ref}, {p0}, {b1})', ACTOR, types={0: 'Form'}, defaults={1: '0'},
                      flags='actor_arg'),
