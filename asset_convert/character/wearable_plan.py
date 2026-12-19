@@ -6,8 +6,8 @@ A converted wearable can exist on disk in three forms:
     armor/iron/m/cuirass_0.nif    weight-0 variant
     armor/iron/m/cuirass_1.nif    weight-1 variant (body-morphed)
 
-but the plugin never references all three for the same mesh, so writing all
-three always wastes space:
+The plugin can reference all three for a shared mesh. Track the variants
+requested by each record separately from its ground model.
 
   * ARMA sets the weight slider ONLY for the gear `uses_weight_slider` names
     (body, hands, feet; FO3/FNV body, hands, Pip-Boy), as `_build_arma` does.  With the slider on it
@@ -92,6 +92,8 @@ FEMALE = 16
 MALE = 32
 #: Named as an AMMO model: hangs on the QUIVER node when its NIF carries no Prn.
 QUIVER = 64
+#: A plain biped model needs a first-person copy even if another item uses the slider.
+PLAIN_WORN = 128
 
 #: Morrowind WPDT type -> Prn (Oblivion's vocabulary). See: docs/commentary/asset_convert_armor.md#morrowind-weapons
 MORROWIND_WEAPON_PRN = {0: 'WeaponDagger', 1: 'WeaponSword', 2: 'BackWeapon',
@@ -344,7 +346,7 @@ def _want_wearable(rec: dict, want) -> None:
     female_biped = rec.get('Female.BipedModel.MODL', '').strip()
     male_world = rec.get('Male.WorldModel.MODL', '').strip()
     female_world = rec.get('Female.WorldModel.MODL', '').strip()
-    worn_flags = WORN | ((W0 | W1) if uses_weight_slider(rec) else BASE)
+    worn_flags = WORN | ((W0 | W1) if uses_weight_slider(rec) else (BASE | PLAIN_WORN))
     want(male_biped, worn_flags | MALE)
     want(female_biped or male_biped, worn_flags | FEMALE)
     want(male_world or male_biped or female_world or female_biped, BASE)

@@ -145,7 +145,7 @@ GLOBAL_ACTIONS = [
      "spliced from its Skyrim.esm",
      "Pack Start Mod", 1),
     ("modify_body_meshes", "Body Slot Patch",
-     "Build the ARMA slot-44 body patch for your Skyrim load order",
+     "Optional overrides for other Skyrim plugins. Root TES4 conversions include clothing and armor.",
      "Body Slot Patch", 2),
     ("package_runtime_dll", "Package SKSE Mod",
      "Write the built runtime DLLs (LegacyRuntime, ArchiveLoader, CreatureRuntime and "

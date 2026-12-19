@@ -1107,6 +1107,13 @@ def _forget_summaries(order, run) -> None:
         forget_summary(out_root / hybrid_assets.MOD_NAME)
 
 
+def _embedded_slots(order, run) -> bool:
+    """Do not generate a second body plugin during a normal root conversion."""
+    from output_layout import includes_body_slots
+    root = Path(run.output_dir) if run.output_dir else DATA_ROOT / "output"
+    return any(includes_body_slots(plugin_out_root(root, fn, run.export_dir)) for fn in order)
+
+
 def _run_steps(steps, order, run) -> tuple:
     """Run each step over its plugins: ({record key: {plugin: ok}}, all succeeded),
     once any other heavy job on the machine has finished.
@@ -1127,6 +1134,9 @@ def _run_steps(steps, order, run) -> tuple:
     runners = _phase_runners(run)
     step_ok, success = {}, True
     for step in steps:
+        if step == 'skyrim_patch' and not run.args.modify_body_meshes and _embedded_slots(order, run):
+            print("  Body slots included in the converted master")
+            continue
         title, key, scope = PHASE_INFO[step]
         targets = _phase_targets(scope, order, asset_only)
         if key in _version.GROUP_STEPS:

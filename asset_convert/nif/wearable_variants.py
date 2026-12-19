@@ -57,9 +57,11 @@ def write_weight_variants(data, buf, src_path, dst_path, src_meshes_dir,
             f.write(buf.getvalue())
         record_scan_alias(output_root(root + '_0' + ext)[2],
                           output_root(dst_path)[2])
-    worn = [('', buf.getvalue())]
+    worn = []
+    if want & wp.PLAIN_WORN or not want & wp.W1:
+        worn.append(('', buf.getvalue()))
     if want & wp.W1:
-        worn = [('_0', buf.getvalue()), ('_1', _write_weight1(data, buf, src_path, root, ext))]
+        worn.extend([('_0', buf.getvalue()), ('_1', _write_weight1(data, buf, src_path, root, ext))])
     if want & wp.WORN:
         _write_first_person(root, ext, worn)
 

@@ -402,7 +402,7 @@ class _Patch:
                                 src.rec.form_version or FORM_VERSION_SSE)
         self.records[src.rec.type].append((rec_bytes, {**src.to_merged, _PATCH_LOCAL: self.patch_index}))
 
-    def split_skins(self) -> dict:
+    def split_skins(self, addon_id=None) -> dict:
         """Split every skin addon wearing a split mesh; {its merged FormID: [(new addon's local id, its bit)]}."""
         added = {}
         for fid, src in self.resolved.items():
@@ -417,8 +417,12 @@ class _Patch:
                         f'{src.rec.form_id:08X}')
             added[fid] = []
             for bit, tag, suffix in splits:
-                new_id = (_PATCH_LOCAL << 24) | self.next_id
-                self.next_id += 1
+                if addon_id is None:
+                    local = self.next_id
+                    self.next_id += 1
+                else:
+                    local = addon_id('SKIN_SECTION', (fid, suffix)) & 0xFFFFFF
+                new_id = (_PATCH_LOCAL << 24) | local
                 self.emit(src, new_id, _arma_subs(src.rec, bit, suffix, f'TES4{edid}{tag}'))
                 added[fid].append((new_id, bit))
         return added
@@ -511,6 +515,51 @@ def _pack_header(masters: list, num_records: int, next_object_id: int, esl: bool
     return pack_record('TES4', 0, FLAG_ESL if esl else 0, subs, FORM_VERSION_SSE)
 
 
+def _slot_records(plugins, merged, language, addon_id=None):
+    """Build the same skin, race and item records for a conversion or an optional load-order patch."""
+    resolved, skins = _resolve(plugins, merged, language)
+    patch = _Patch(resolved, len(merged))
+    added = patch.split_skins(addon_id)
+    rearmatured = patch.rearmature(added)
+    items = patch.extend_items(_skin_parts(resolved, skins) | set(added) | rearmatured)
+    for warning in patch.warnings[:20]:
+        print(f'  WARNING: {warning}')
+    total = sum(len(g) for g in patch.records.values())
+    print(f'{len(added)} skin addons split, {len(rearmatured)} skins re-armatured, '
+          f'{items} items given the split slots, {total} records')
+    return patch, total
+
+
+def add_body_slots(writer, skyrim_path, meshes_root):
+    """Embed Skyrim overrides and split skins in a root conversion, without another plugin.
+
+    Skyrim is master zero. New addons use the writer's stable IDs, keyed by the
+    original ARMA and section. Remap both the addon headers and the skin MODLs.
+    See: docs/commentary/asset_convert_armor.md#body-slot-layout
+    """
+    if [name.lower() for name in writer.masters] != ['skyrim.esm']:
+        raise ValueError('Embedded body slots require Skyrim.esm as the only master')
+    header = t5r.read_tes5_file(skyrim_path, parse_types=set())[0]
+    patch, total = _slot_records([(skyrim_path, header)], [os.path.basename(skyrim_path)], 'english',
+                                 writer.derive_formid)
+    if not patch.records['ARMA'] or not patch.records['ARMO']:
+        raise ValueError('No Skyrim body slot records found')
+    for sig, group in patch.records.items():
+        existing = {struct.unpack_from('<I', rec, 12)[0] for rec in writer.records_of(sig)}
+        for record, slots in group:
+            packed = _remap(record, slots)
+            fid = struct.unpack_from('<I', packed, 12)[0]
+            if fid in existing:
+                raise ValueError(f'Duplicate {sig} body slot record {fid:08X}')
+            existing.add(fid)
+            writer.add_record(sig, packed)
+    written = write_split_meshes(meshes_root)
+    if not written:
+        raise ValueError('No split skin meshes written for the embedded body slots')
+    print(f'  Embedded {total} body slot records and {len(written)} split meshes')
+    return total
+
+
 def patch_plugins(input_paths: list, output_path: str, language: str = 'english',
                   esl: bool = True) -> int:
     """Write ONE body-slot patch over `input_paths` (load order); how many records it holds."""
@@ -522,16 +571,7 @@ def patch_plugins(input_paths: list, output_path: str, language: str = 'english'
         else:
             plugins.append((path, header))
     merged = _merged_masters(plugins)
-    resolved, skins = _resolve(plugins, merged, language)
-    patch = _Patch(resolved, len(merged))
-    added = patch.split_skins()
-    rearmatured = patch.rearmature(added)
-    items = patch.extend_items(_skin_parts(resolved, skins) | set(added) | rearmatured)
-    for warning in patch.warnings[:20]:
-        print(f'  WARNING: {warning}')
-    total = sum(len(g) for g in patch.records.values())
-    print(f'{len(added)} skin addons split, {len(rearmatured)} skins re-armatured, '
-          f'{items} items given the split slots, {total} records')
+    patch, total = _slot_records(plugins, merged, language)
     if not total:
         return 0
     masters, groups = _finalize(patch, merged)
