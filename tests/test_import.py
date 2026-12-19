@@ -7535,6 +7535,26 @@ class TestEvilFactions:
                                     'Faction[0].FormID': '0122001B',
                                     'Faction[1].FormID': '01220020'})
 
+    def test_fallout_victim_needs_a_track_crime_faction(self, monkeypatch):
+        """FO3 raider factions (no Track Crime) make no victim; one Track Crime faction does.
+
+        See: docs/commentary/tes5_import_actors.md#fallout-track-crime
+        """
+        from tes5_import.record_types import world_falloutnv
+        from tes5_import.record_types.actor_common import (
+            load_faction_player_reactions, no_crime_victim)
+        load_faction_player_reactions(
+            {'FACT': [{'FormID': '00021476', 'DATA.Flags': '3', 'DATA.Flags2': '0'},
+                      {'FormID': '000448D1', 'DATA.Flags': '0', 'DATA.Flags2': '0'},
+                      {'FormID': '0007C722', 'DATA.Flags': '1', 'DATA.Flags2': '1'}]})
+        raider = {'FactionCount': '2', 'Faction[0].FormID': '00021476',
+                  'Faction[1].FormID': '000448D1'}
+        townsman = {'FactionCount': '1', 'Faction[0].FormID': '0007C722'}
+        assert not no_crime_victim(raider)
+        monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+        assert no_crime_victim(raider)
+        assert not no_crime_victim(townsman)
+
 
 class TestFactionRelationReaction:
     """XNAM Group Combat Reaction: 0 Neutral, 1 Enemy, 2 ALLY, 3 FRIEND.

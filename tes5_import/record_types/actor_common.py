@@ -135,13 +135,22 @@ def _load_crime_factions(by_type: dict) -> None:
 
 
 def _load_evil_factions(by_type: dict, master_export: dict) -> None:
-    """Index the raw FormIDs of every Evil FACT, this plugin's and its masters'."""
+    """Index the raw FormIDs of every Evil FACT and every FO3/FNV Track Crime FACT, this plugin's and its masters'."""
     _EVIL_FACTIONS.clear()
+    _TRACK_CRIME_FACTIONS.clear()
     rows = [(r.get('FormID', ''), r) for r in by_type.get('FACT', [])]
     rows += records_of(master_export, 'FACT')
     for key, rec in rows:
         if get_int(rec, 'DATA.Flags') & _FACT_EVIL:
             _EVIL_FACTIONS.add(int(key, 16))
+        if get_int(rec, 'DATA.Flags2') & _FACT_TRACK_CRIME:
+            _TRACK_CRIME_FACTIONS.add(int(key, 16))
+
+
+def _faction_ids(rec: dict) -> list:
+    """The raw FormIDs of the factions this actor belongs to."""
+    return [int(rec.get(f'Faction[{i}].FormID') or '0', 16)
+            for i in range(get_int(rec, 'FactionCount'))]
 
 
 def in_evil_faction(rec: dict) -> bool:
@@ -149,9 +158,18 @@ def in_evil_faction(rec: dict) -> bool:
 
     See: docs/commentary/tes5_import_actors.md#evil-factions
     """
-    factions = [int(rec.get(f'Faction[{i}].FormID') or '0', 16)
-                for i in range(get_int(rec, 'FactionCount'))]
+    factions = _faction_ids(rec)
     return bool(factions) and all(f in _EVIL_FACTIONS for f in factions)
+
+
+def no_crime_victim(rec: dict) -> bool:
+    """No bounty for crimes against it: Evil factions only, or FO3/FNV without Track Crime.
+
+    See: docs/commentary/tes5_import_actors.md#fallout-track-crime
+    """
+    if in_evil_faction(rec):
+        return True
+    return is_fallout_source() and not any(f in _TRACK_CRIME_FACTIONS for f in _faction_ids(rec))
 
 
 def load_faction_player_reactions(by_type: dict, master_export: dict = None) -> None:
@@ -190,8 +208,14 @@ _PREY_FACTIONS = set()
 #: Raw FormIDs of TES4/FO3/FNV factions flagged Evil: crimes against members carry no bounty.
 _EVIL_FACTIONS = set()
 
+#: Raw FormIDs of FO3/FNV factions flagged Track Crime: only their members are crime victims.
+_TRACK_CRIME_FACTIONS = set()
+
 #: TES4/FO3/FNV FACT DATA.Flags Evil.
 _FACT_EVIL = 0x02
+
+#: FO3/FNV FACT DATA.Flags2 Track Crime (xEdit wbDefinitionsFO3 FACT DATA Flags 2).
+_FACT_TRACK_CRIME = 0x01
 
 #: Player's mid-range starting Personality across races/classes.
 _PLAYER_PERSONALITY = 40

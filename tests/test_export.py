@@ -639,6 +639,40 @@ class TestSkillData:
         assert float(got['DATA.UseValue2']) == 0.5
 
 
+class TestFalloutFactionData:
+    """FO3/FNV FACT keeps XNAM's Group Combat Reaction and DATA's Track Crime byte.
+
+    See: docs/commentary/tes5_import_actors.md#fallout-track-crime
+    """
+
+    def _lines(self, *subs):
+        """export_FACT of a FACT holding the given (signature, bytes) subrecords."""
+        from tes4_export.tes4_reader import Record, Subrecord
+        from tes4_export.record_types.actors import export_FACT
+        rec = Record(type='FACT', data_size=0, flags=0, form_id=0x21476,
+                     subrecords=[Subrecord(t, d) for t, d in subs])
+        return dict(line.partition('=')[::2] for line in export_FACT(rec))
+
+    def test_raider_enemy_relation_keeps_its_reaction(self):
+        """Fallout3.esm RaiderFaction -> 0001D1EB, modifier 0, Enemy; Hidden + Evil, no Track Crime."""
+        got = self._lines(('XNAM', bytes.fromhex('ebd101000000000001000000')),
+                          ('DATA', bytes.fromhex('03000000')))
+        assert got['Relation[0].Faction'] == '0001D1EB'
+        assert got['Relation[0].Disposition'] == '0'
+        assert got['Relation[0].Reaction'] == '1'
+        assert got['DATA.Flags'] == '3' and got['DATA.Flags2'] == '0'
+
+    def test_track_crime_byte(self):
+        """Fallout3.esm MS09VanceHollyFaction DATA 01 01: Hidden, Track Crime."""
+        assert self._lines(('DATA', bytes.fromhex('01010000')))['DATA.Flags2'] == '1'
+
+    def test_tes4_layout_writes_no_fallout_keys(self):
+        """An 8-byte TES4 XNAM and a 1-byte DATA add neither Reaction nor Flags2."""
+        got = self._lines(('XNAM', bytes.fromhex('cddb0100b0ffffff')), ('DATA', b'\x02'))
+        assert got['Relation[0].Disposition'] == '-80'
+        assert 'Relation[0].Reaction' not in got and 'DATA.Flags2' not in got
+
+
 class TestFalloutActorAcbs:
     """FO3/FNV ACBS drops TES4's SpellPoints, shifting every later field.
 

@@ -376,8 +376,16 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 - **Continue During Combat** (own): FO3/FNV PKDT bit 26 becomes a combat override list (ECOR) on the alias or
   actor running those packages ([package](../commentary/tes5_import_package.md#continue-during-combat)). FO3 366
   packages, FNV 399.
+- **Track Crime and authored reactions** (own, 12-18; report "killing raiders gives you bounty"): the exporter
+  now keeps FACT DATA byte 1 (Track Crime) and XNAM's Group Combat Reaction; a FO3/FNV NPC is a crime victim only
+  in a Track Crime faction ([actors](../commentary/tes5_import_actors.md#fallout-track-crime)). NPC_ with CRIF: FO3
+  1586 -> 700, FNV 3765 -> 2796 (none gained); reactions changed FO3 478/666, FNV 1063/1314. Proof
+  temp/fo3_raider_bounty/proof/compare_readout.png (console readouts; no in-game bounty or raider-vs-Enemy fight
+  was reproduced, before or after).
 
 ## Open
+- 12-18 (raiders, not investigated): FFEU18 raiders (Aggression 1) read `GetFactionRelation` 1 (Enemy) toward the
+  player and attack them, though Fallout3.esm's RaiderFaction has no relation to PlayerFaction.
 - 12-12 (dismemberment, not investigated): a corpse showed a long stretched brown strand from the head (likely
   hair) before any cut; and FNV's blood spray on a sever (the part's impact model via BSTempEffectParticle on the
   body's gore node and on the dropped limb) is not ported yet.

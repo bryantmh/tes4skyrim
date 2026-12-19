@@ -130,6 +130,22 @@ Aggression alone cannot catch this: Nehrim's `AbtruennigeMagier` mages in
 player got a bounty for the hit the quest asks for. Census: 117 Evil factions
 in Oblivion.esm, 25 in Nehrim.esm, 44 in FalloutNV.esm, none in Morrowind.esm.
 
+### <a id="fallout-track-crime"></a>Fallout: only Track Crime factions make a victim
+
+FO3/FNV adds a second rule. `Actor::HasFactionThatCaresAboutCrime`
+(`references/fnv_decomp/src/fallout/ai/actor.cpp` ~78642) is true only when one
+of the actor's factions has Track Crime (FACT DATA byte 1, bit 0; xEdit
+`wbDefinitionsFO3` "Flags 2"), and the kill path (~143600) adds crime only when
+it is. The Evil-only test above still applies on its own. So a FO3/FNV NPC gets
+`CRIF` and crime-faction membership only when a faction it holds (template
+factions included: they are flattened first) is Track Crime. Oblivion, Nehrim
+and Morrowind keep the Evil rule alone.
+
+Raiders broke on the Evil rule: `RaiderFaction` is Hidden + Evil, but raiders
+also sit in non-Evil utility factions (`SmokerFaction`, `GeneralIdleFaction`,
+`RaiderHumanVoiceFaction`, `MS13CanMez`), so every raider was a crime victim and
+killing one added a bounty. Fallout3.esm has 112 Track Crime factions.
+
 ## <a id="faction-player-disposition"></a>Faction reactions and player disposition
 
 `_FACTION_PLAYER_DISP` maps a faction's low 24 bits to its Relation disposition
@@ -859,6 +875,15 @@ alongside them" contract. Reserving Ally for a faction's relation to ITSELF
 the assist graph vanilla-shaped; a positive relation to a DIFFERENT faction
 means "friendly", which is Friend. This is what stops a converted plugin from
 silently wiring bystanders into someone else's fight.
+
+**FO3/FNV author the reaction itself**, so the modifier thresholds apply only to
+TES4. Their XNAM carries the same third field (xEdit omits it only for TES4);
+the exporter writes it as `Relation[i].Reaction` and the importer copies it
+verbatim. Fallout3.esm sets nearly every modifier to 0 (106 Enemy, 219 Ally,
+219 Friend and 122 Neutral reactions), so deriving from the modifier made them
+all Neutral: `RaiderFaction → SuperMutantFaction` (Enemy) and `RaiderFaction →
+RaiderFaction` (Ally) both read 0 in game, and an Aggressive actor, which
+attacks only Enemies, never fought.
 
 ### FACT DATA flags are numbered differently in the two games
 

@@ -249,35 +249,39 @@ def export_CONT(rec: Record) -> list:
     return lines
 
 
+def _emit_relations(lines: list, rec: Record) -> None:
+    """XNAM relations: Faction, Disposition (modifier) and, FO3/FNV only, Reaction.
+
+    See: docs/commentary/tes5_import_actors.md#faction-relations
+    """
+    xnams = get_all_subrecords(rec, "XNAM")
+    if not xnams:
+        return
+    lines.append(f"RelationCount={len(xnams)}")
+    for i, xnam in enumerate(xnams):
+        if len(xnam.data) >= 8:
+            fid, disp = struct.unpack_from("<Ii", xnam.data, 0)
+            lines.append(f"Relation[{i}].Faction={get_formid_str(fid)}")
+            lines.append(f"Relation[{i}].Disposition={disp}")
+        if len(xnam.data) >= 12:
+            lines.append(f"Relation[{i}].Reaction={struct.unpack_from('<I', xnam.data, 8)[0]}")
+
+
 def export_FACT(rec: Record) -> list:
+    """FACT as text: relations, DATA flags (TES4 one byte; FO3/FNV add Flags2), crime gold, ranks.
+
+    See: docs/commentary/tes5_import_actors.md#evil-factions
+    """
     lines = []
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
-
-    # XNAM - inter-faction relations
-    xnams = get_all_subrecords(rec, "XNAM")
-    if xnams:
-        lines.append(f"RelationCount={len(xnams)}")
-        for i, xnam in enumerate(xnams):
-            if len(xnam.data) >= 8:
-                fid = struct.unpack_from("<I", xnam.data, 0)[0]
-                disp = struct.unpack_from("<i", xnam.data, 4)[0]
-                lines.append(f"Relation[{i}].Faction={get_formid_str(fid)}")
-                lines.append(f"Relation[{i}].Disposition={disp}")
-
-    # TES4 FACT DATA is a single U8 (xEdit wbDefinitionsTES4: Hidden from
-    # Player / Evil / Special Combat) — measured at exactly 1 byte in all 204
-    # Nehrim.esm factions.  The old `>= 4` guard with a U32 unpack therefore
-    # never fired, silently dropping the flags for every faction in every
-    # plugin.
+    _emit_relations(lines, rec)
     data = get_subrecord(rec, "DATA")
     if data and len(data.data) >= 1:
         lines.append(f"DATA.Flags={data.data[0]}")
-
-    # CNAM - Crime Gold Multiplier
+    if data and len(data.data) >= 2:
+        lines.append(f"DATA.Flags2={data.data[1]}")
     emit_float(lines, "CNAM.CrimeGold", get_subrecord(rec, "CNAM"))
-
-    # Ranks (RNAM subrecords)
     rnams = get_all_subrecords(rec, "RNAM")
     if rnams:
         lines.append(f"RankCount={len(rnams)}")
@@ -294,17 +298,7 @@ def export_RACE(rec: Record) -> list:
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
     emit_string(lines, "DESC", get_subrecord(rec, "DESC"))
     _emit_spells(lines, rec)
-
-    # XNAM - faction relations
-    xnams = get_all_subrecords(rec, "XNAM")
-    if xnams:
-        lines.append(f"RelationCount={len(xnams)}")
-        for i, xnam in enumerate(xnams):
-            if len(xnam.data) >= 8:
-                fid = struct.unpack_from("<I", xnam.data, 0)[0]
-                disp = struct.unpack_from("<i", xnam.data, 4)[0]
-                lines.append(f"Relation[{i}].Faction={get_formid_str(fid)}")
-                lines.append(f"Relation[{i}].Disposition={disp}")
+    _emit_relations(lines, rec)
 
     # DATA - Race stats
     data = get_subrecord(rec, "DATA")
