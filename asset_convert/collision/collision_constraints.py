@@ -552,3 +552,45 @@ def scale_constraint_pivots(data):
         for e in block.entities:
             if e is not None and e.mass > 0.0 and id(e) not in blend_ids:
                 e.unknown_byte = 10
+
+
+def _moving_partner(body, con):
+    """The simulated partner `con` should move to, or None to leave it."""
+    if joint_descriptor(con)[0] is None:
+        return None
+    others = [e for e in con.entities if e is not None and e is not body]
+    return next((e for e in others if e.mass > 0.0), None)
+
+
+def _set_body_constraints(body, cons):
+    """Write `cons` as `body`'s constraint list."""
+    body.num_constraints = len(cons)
+    body.constraints.update_size()
+    for i, c in enumerate(cons):
+        body.constraints[i] = c
+
+
+def hand_joints_to_moving_body(data):
+    """Move each joint held by a fixed (mass-0) body onto its simulated partner.
+
+    The joint is re-expressed with reverse_constraint_ends, so it is the same
+    physical joint; kinds that cannot be reversed stay where they are.
+    Returns the number of joints moved.
+    See: docs/commentary/asset_convert_collision.md#swinging-sign-layout
+    """
+    moved = 0
+    for body in [b for b in data.blocks if isinstance(b, NifFormat.bhkRigidBody)]:
+        if body.mass > 0.0:
+            continue
+        keep = []
+        for con in list(body.constraints):
+            partner = _moving_partner(body, con)
+            if partner is None:
+                keep.append(con)
+                continue
+            reverse_constraint_ends(con)
+            _set_body_constraints(partner, list(partner.constraints) + [con])
+            moved += 1
+        if len(keep) != len(body.constraints):
+            _set_body_constraints(body, keep)
+    return moved

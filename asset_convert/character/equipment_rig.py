@@ -54,10 +54,11 @@ from asset_convert.character.skyrim_overrides import (
     WEAPON_INV_MARKER_ROT_Z,
     WEAPON_INV_MARKER_ZOOM,
 )
-from asset_convert.collision.collision import convert_all_collisions
+from asset_convert.collision.collision import (convert_all_collisions,
+                                               move_simulated_bodies_to_clutter)
 from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.collision.collision_constraints import (
-    enforce_ragdoll_tree, scale_constraint_pivots,
+    enforce_ragdoll_tree, hand_joints_to_moving_body, scale_constraint_pivots,
     strip_marker_collision_bodies)
 from asset_convert.havok.hkx_skeleton import BONE_RENAMES, SHEATH_RENAMES
 from asset_convert.nif.inv_marker import compute_inv_rotation
@@ -582,8 +583,11 @@ def convert_root_collision(data, root, creature, nif_basename,
     if skeleton:
         strip_marker_collision_bodies(data, root)
     convert_all_collisions(root, keep_blend=creature)
+    move_simulated_bodies_to_clutter(data)
     if has_constraints:
         scale_constraint_pivots(data)
+        if not skeleton:
+            hand_joints_to_moving_body(data)
     if skeleton and enforce_ragdoll_tree(data, root):
         has_constraints = True
 

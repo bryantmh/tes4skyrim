@@ -16,6 +16,7 @@
 - [Inverted collision winding — "I fall through the floor" (SOLVED 2026-07-20; **rewritten 2026-08-20, see round 3 below**)](#inverted-collision-winding-i-fall)
 - [bhkPackedNiTriStripsShape sub-shapes MOVED between formats — load CTD (SOLVED 2026-07-28)](#bhkpackednitristripsshape-sub-shapes-moved-between)
 - [Constrained objects: chains, swinging traps, gates, trigger phantoms (2026-07-15)](#constrained-objects-chains-swinging-traps)
+- [Swinging signs: layer 4 and the joint on the board (2026-12-16)](#swinging-sign-layout)
 - [Activation pick region (HUD rollover "too big" on clutter) — SOLVED 2026-07](#activation-pick-region)
 - [NIF bhkMultiSphereShape (dead in Skyrim, fixed 2026-07-05)](#nif-bhkmultisphereshape)
 - [FO3 bhkConvexListShape (no class in Skyrim)](#convex-list-shapes)
@@ -933,6 +934,71 @@ Besides the non-T rotation root cause above, the "chains/traps look right but ne
 - **Trigger phantoms are SUPPORTED by Skyrim** — do NOT strip `bhkSPCollisionObject`/`bhkSimpleShapePhantom`: vanilla ships 31 under meshes/traps alone (tripwire, pressure plates, bear trap), always collObj flags=129 + layer 12 TRIGGER. Convert the inner shape (×0.1 + material) and keep. Stripping them killed every Oblivion trigger volume (tripwire never fired).
 - Vanilla reference meshes: `traps/macetrap/trapmace01.nif` (swinging mace analogue), `traps/tripwire/traptripwire01.nif`, `clutter/woodfires/spitpot*.nif` (hinge), `clutter/deadsoldiers/desecratedimperial.nif` (prop ragdoll constraints).
 - Debug tool: `python tools/nif/havok_constraint_dump.py <nif|dir>` prints per-body filter (layer/flags/group), inertia, motion/quality, damping, and full constraint descriptors (pivots/axes/limits/friction) — the scene-tree analyzers hide all of this.
+
+## <a id="swinging-sign-layout"></a>Swinging signs: layer 4 and the joint on the board (2026-12-16)
+
+**Symptom** (TODO "Havok feels off"): hanging shop signs swing a little, then
+stay tilted in one position, defying gravity.
+
+**Authored data.** A typical Oblivion hanging sign is laid out like this: the
+swinging board is a simulated body (mass > 0, MO_SYS_BOX) on layer 2
+OL_ANIM_STATIC, and the fixed mass-0 anchor holds the limited hinge
+(entities `[anchor, board]`). Census of `Oblivion - Meshes.bsa` (6,435 NIFs
+with a rigid body; one, `creatures/boxtest/skeleton.nif`, does not parse):
+63 simulated bodies on layer 2 and 49 joints held by a mass-0 body whose
+partner is simulated, in 58 files. They are the 42 `clutter/signs`
+signs, the Chorrol signs, `sign02`, `signcopiouscoinpurse`, `signillomeninn`,
+`middlebrewersign01`, `targetheavy01`, `chaindoll01/02`,
+`hallwaytrackbladetrap02`, `shingleonfire01` and `roothavok02`. Only limited
+hinges and ragdoll joints occur. Oblivion (an older Havok version) runs this
+layout fine.
+
+**Vanilla Skyrim does it the other way.** Census of vanilla world meshes:
+0 of 355 simulated bodies are on layer 2, and 286 of 287 joints are held by
+the simulated body. `signwrbanneredmare01` is the reference: the board holds
+the hinge (entities `[board, anchor]`, `pivot_a` = 0) and sits on layer 4
+SKYL_CLUTTER.
+
+**In game (QASmoke, SkyrimSE 1.7.104).** Four copies of
+`signthecountsarms`, each moved with `setpos`:
+
+| Copy | Board layer | Holds the hinge | Board after the move |
+|---|---|---|---|
+| A (old converter output) | 2 | anchor | left behind, hanging about 45° off vertical, still 4 s later |
+| B | 4 | anchor | followed |
+| C | 2 | board | followed |
+| D (vanilla layout) | 4 | board | followed |
+
+Disabling A removed the stranded board, so it was A's own board. Left alone, a
+fresh A swings and settles vertical within about 4.5 s after both a gentle and
+a strong push. So the stuck pose comes from the reference being placed or
+moved, not from the hinge values.
+
+**Fix.** Both changes, giving vanilla's layout (D):
+- `collision.move_simulated_bodies_to_clutter`, run on the converted NIF:
+  a simulated body (mass > 0, not keyframed) left on layer 2 goes to layer 4,
+  on both filter copies. Keyframed bodies keep layer 2 (see the keyframed
+  branch); mass-0 bodies are untouched.
+- `collision_constraints.hand_joints_to_moving_body`: a joint held by a mass-0
+  body moves to its simulated partner, re-expressed by
+  `reverse_constraint_ends` (frames and pivots swap, limits negate). Creature
+  skeletons are left out, because `enforce_ragdoll_tree` sets their joint
+  order. Kinds `reverse_constraint_ends` cannot handle (ball-and-socket,
+  stiff spring, prismatic) stay where they are; Oblivion has none held by a
+  mass-0 body, and copy B shows the layer change alone keeps the board
+  attached.
+
+**The cup half of the same TODO line needs no change.** An offline replay of
+the stock `hkMouseSpringAction::applyAction` (the same code in Oblivion.exe
+0x8b8b60 and SkyrimSE 1.7.104 0xb99e20), with Skyrim's grab values (damping
+0.5, elasticity 0.2, object damping 0.75, max force 250), gives the same
+grab-point lag for the converted cup and vanilla's glazed cup: 9, 18 and 36
+units at 250, 500 and 1000 u/s. In game, a vanilla glazed cup and the
+converted cup trail a 1200-unit mouse turn the same way: well behind at
+224 ms, close at 329 ms, on the crosshair at 435 ms. The drag is Skyrim's own
+grab behavior. The converted cup only tumbles more while held (6–11 rad/s
+against 0.6–2) because its inertia (Oblivion's authored value × 0.01) differs from the
+glazed cup's.
 
 ## Activation pick region (HUD rollover "too big" on clutter) — SOLVED 2026-07
 <a id="activation-pick-region"></a>
