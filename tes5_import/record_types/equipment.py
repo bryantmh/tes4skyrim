@@ -297,6 +297,12 @@ ENCH_FIXED_DELIVERY = {2: DELIVERY_CONTACT, 3: 0}
 SPELL_TYPE_DISEASE = 1
 #: The spell type both games number 4.
 SPELL_TYPE_ABILITY = 4
+#: Power and Lesser Power: Voice-slotted for the player, cast from a hand by an actor's AI.
+HAND_CAST_POWER_TYPES = frozenset({2, 3})
+#: The type an actor's copy is cast as: the AI never casts a Lesser Power, so it becomes a Spell.
+AI_CAST_TYPE = {3: 0}
+#: TES4 SPIT flag Manual Spell Cost: the cost field is used as is.
+TES4_MANUAL_COST = 0x01
 #: A subrecord's type and size precede its data: 6 bytes.
 _SUBRECORD_HEADER = 6
 #: (TES4 SPIT flag, TES5 SPIT flag) pairs with one meaning in both games (xEdit SPIT definitions).
@@ -965,17 +971,44 @@ def attack_spell(fid: int, rec: dict, writer) -> int:
         return fid
     return written_once('SPEL_ATTACK', edid, writer, lambda new: writer.add_record(
         'SPEL', pack_record('SPEL', new, 0, _spell_subrecords(
-            rec, f'{edid}Attack', writer, DELIVERY_CONTACT))))
+            _ai_cast(rec), f'{edid}Attack', writer, DELIVERY_CONTACT, SPELL_EQUIP_EITHER_HAND))))
 
 
-def _spell_subrecords(rec: dict, edid: str, writer, delivery: int = None) -> bytes:
+def hand_spell(fid: int, rec: dict, writer) -> int:
+    """The spell an actor's list names for ``rec``: a Power or Lesser Power's EitherHand copy, else ``fid``.
+
+    See: docs/commentary/tes5_import_magic.md#actor-powers-in-hand
+    """
+    edid = get_str(rec, 'EditorID') if rec else ''
+    if writer is None or not edid or get_int(rec, 'SPIT.Type') not in HAND_CAST_POWER_TYPES:
+        return fid
+    return written_once('SPEL_HAND', edid, writer, lambda new: writer.add_record(
+        'SPEL', pack_record('SPEL', new, 0, _spell_subrecords(
+            _ai_cast(rec), f'{edid}Hand', writer, equip=SPELL_EQUIP_EITHER_HAND))))
+
+
+def _ai_cast(rec: dict) -> dict:
+    """``rec`` as an actor's AI casts it: a Power free (manual cost 0), a Lesser Power also a Spell.
+
+    See: docs/commentary/tes5_import_magic.md#actor-powers-in-hand
+    """
+    tes4_type = get_int(rec, 'SPIT.Type')
+    if tes4_type not in HAND_CAST_POWER_TYPES:
+        return rec
+    return dict(rec, **{'SPIT.Type': str(AI_CAST_TYPE.get(tes4_type, tes4_type)), 'SPIT.Cost': '0',
+                        'SPIT.Flags': str(get_int(rec, 'SPIT.Flags') | TES4_MANUAL_COST)})
+
+
+def _spell_subrecords(rec: dict, edid: str, writer, delivery: int = None,
+                      equip: int = 0) -> bytes:
     """A SPEL's subrecords, SPIT restructured for TES5.
 
     TES5 order: EDID OBND FULL KWDA MDOB ETYP DESC SPIT EFID/EFIT*.  The
     spell types 0-4 mean the same in both games.  ETYP is mandatory: a spell
     without one never appears in the magic menu (827/827 vanilla carry it).  MDOB is the
     vanilla menu art the first effect calls for, on every type but Disease.
-    ``delivery`` fixes a castable spell's delivery, else its effects pick it.
+    ``delivery`` fixes a castable spell's delivery, else its effects pick it;
+    ``equip`` fixes ETYP, else the type picks it.
     See: docs/commentary/tes5_import_magic.md#menu-display-object
     """
     subs = pack_string_subrecord('EDID', edid) if edid else b''
@@ -999,7 +1032,7 @@ def _spell_subrecords(rec: dict, edid: str, writer, delivery: int = None) -> byt
         first_effect = struct.unpack_from('<I', effects, _SUBRECORD_HEADER)[0]
         subs += pack_formid_subrecord('MDOB', menu_object(first_effect))
     subs += pack_formid_subrecord(
-        'ETYP', SPELL_TYPE_EQUIP_TYPE.get(tes5_type, SPELL_EQUIP_EITHER_HAND))
+        'ETYP', equip or SPELL_TYPE_EQUIP_TYPE.get(tes5_type, SPELL_EQUIP_EITHER_HAND))
 
     tes5_flags = 0
     for tes4_bit, tes5_bit in SPELL_FLAG_MAP:

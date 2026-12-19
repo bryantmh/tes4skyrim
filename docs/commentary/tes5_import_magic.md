@@ -696,6 +696,40 @@ Measured on the rebuilt Oblivion.esm:
 **Dual casting needs nothing extra.** 944 of 950 vanilla effects carry no Dual
 Cast Art. Dual Cast Scale 1.0 and the either-hand `ETYP` were already written.
 
+### <a id="actor-powers-in-hand"></a>An actor's Powers are cast from a hand
+
+**Code:** `tes5_import/record_types/equipment.py` (`hand_spell`, `_ai_cast`), `tes5_import/actors/actor_spells.py`
+
+Oblivion's AI casts Powers (SPIT type 2) and Lesser Powers (type 3) like any
+spell: the ghost's only attacks are the Lesser Powers `LpGhostCurseFatigue`
+(Touch) and `LpGhostFrostDamageTarget` (Target). Skyrim puts the player's
+powers in the Voice slot (26 of 31 vanilla type 2/3 SPELs), but a
+Voice-slotted SPEL is neither a hand spell nor a shout: the AI's voice attacks
+are SHOU records (75 in Skyrim.esm, 485 NPC_ spell-list entries: dragons,
+draugr, the Dwarven Centurion's steam breath) wrapping type-11 spells. Vanilla
+gives a creature a Power in a hand instead: `crSprigganHeal01/02`, type 2,
+LeftHand, on `EncSpriggan` and `EncSprigganMatron`.
+
+So every Power or Lesser Power named by a CREA or NPC_ spell list or a leveled
+spell list becomes `<EditorID>Hand`, an EitherHand copy hashed at site
+`SPEL_HAND` on the EditorID (`_ai_cast` also shapes the touch `<EditorID>Attack`
+copy). The original keeps the Voice slot for the player (birthsign, vampire
+powers). The copy costs 0 with Manual Cost set, as Oblivion never charges for a
+power and vanilla's `crSprigganHeal01` is BaseCost 0. A Lesser Power's copy is
+also a **Spell (type 0)**: measured on the headless instance (2026-12-18, Crypt
+of Rielle, bystanders killed), a ghost holding only its type-3 hand copies never
+cast at 25, 150 or 500 magicka with every magic skill forced to 100, while the
+same ghost given vanilla `IceSpike` (type 0) and Destruction 100 hit the player.
+A Power keeps type 2, its once-a-day limit: the AI casting a hand type-2 spell
+is unproven (the same ghost given `crSprigganHeal01/02` at 6/18 health did not
+heal), but it never cast before either. Ice Spike also needed Destruction 25+
+(the ghost's converted magic skills are 15); the converted effects' Minimum
+Skill is 0, so that gate does not touch these copies. A shout wrapper was not
+used: generated creature graphs have no shout states, and a shout's recovery
+time would slow attacks Oblivion repeats freely. Census of `export/Oblivion.esm`:
+CREA lists name type 2/3 spells 354 times (278 offensive Lesser Powers), NPC_
+lists 441 times; 22 type 2/3 spells sit in LVSPs.
+
 ## <a id="effect-families"></a>Effect families: HasMagicEffect tests a keyword
 
 **Code:** `tes5_import/record_types/magic.py` (`settle_family_keywords`), `record_types/magic_variants.py` (`_emit`), `tes5_import/base/conditions.py` (`_effect_family`), `script_convert/commands.py` (`has_magic_effect`, `is_spell_target`)

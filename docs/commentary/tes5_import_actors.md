@@ -1467,10 +1467,14 @@ The Spell bit (and with it the LeftHand QNAM slot a caster needs) used to follow
 turned into a caster because two of its ten creatures carry
 `KrankheitTrollpest` (Disease), `MobGhostEffectGreenNoAlpha` and
 `MobEigenschaftWaffenresistenz100` (Abilities), although no creature on it knows
-a castable spell and its graph has no cast states. The bit now requires a
-castable spell (Type 0, resolved through leveled spell lists by
-`_spell_effect_ranges`), so that race is fists-only with the RightHand slot, like
-the plain troll race.
+a castable spell and its graph has no cast states. The bit now requires a spell
+the actor casts (resolved through leveled spell lists by `_spell_effect_ranges`),
+so that race is fists-only with the RightHand slot, like the plain troll race.
+Cast means Spell (Type 0), Power (2) or Lesser Power (3): the first version
+required Type 0 alone and left 163 Oblivion creatures whose only attacks are
+Lesser Powers (ghosts, atronachs, spriggans, Shivering Isles creatures) without
+the Spell bit, so they never attacked
+([powers in hand](tes5_import_magic.md#actor-powers-in-hand)).
 
 This was found while chasing the intro black troll (`SchattenrufAlptraumTroll01`)
 that swung once and never again, but it was NOT that bug's cause: the troll still

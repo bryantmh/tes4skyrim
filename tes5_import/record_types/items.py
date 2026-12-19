@@ -899,8 +899,8 @@ def leveled_entries(rec: dict) -> list:
     return entries
 
 
-def _convert_leveled_list(rec: dict, tes5_sig: str) -> bytes:
-    """Pack a TES4 leveled list as `tes5_sig`, LLCT counting surviving entries."""
+def convert_leveled_list(rec: dict, tes5_sig: str, entry=None) -> bytes:
+    """Pack a TES4 leveled list as `tes5_sig`, LLCT counting surviving entries; `entry` maps each entry's FormID."""
     subs = b''
     edid = get_str(rec, 'EditorID')
     if edid:
@@ -916,26 +916,21 @@ def _convert_leveled_list(rec: dict, tes5_sig: str) -> bytes:
     if entries:
         subs += pack_subrecord('LLCT', struct.pack('<B', min(len(entries), 255)))
     for level, fid, count in entries:
-        subs += pack_subrecord('LVLO', struct.pack('<HxxIHxx', level, fid, count))
+        subs += pack_subrecord('LVLO', struct.pack('<HxxIHxx', level, entry(fid) if entry else fid, count))
 
     return pack_record(tes5_sig, get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 
 
 def convert_LVLI(rec: dict) -> bytes:
     """LVLI → LVLI (Leveled Item)."""
-    return _convert_leveled_list(rec, 'LVLI')
+    return convert_leveled_list(rec, 'LVLI')
 
 
 def convert_LVLC(rec: dict) -> bytes:
     """LVLC → LVLN (Leveled NPC)."""
-    return _convert_leveled_list(rec, 'LVLN')
+    return convert_leveled_list(rec, 'LVLN')
 
 
 def convert_LVLN(rec: dict) -> bytes:
     """LVLN → LVLN; FO3/FNV has the type natively and Skyrim shares it."""
-    return _convert_leveled_list(rec, 'LVLN')
-
-
-def convert_LVSP(rec: dict) -> bytes:
-    """LVSP → LVSP (Leveled Spell)."""
-    return _convert_leveled_list(rec, 'LVSP')
+    return convert_leveled_list(rec, 'LVLN')

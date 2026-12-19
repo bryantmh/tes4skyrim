@@ -129,7 +129,7 @@ _SEPARATE_TYPES = frozenset({'CELL', 'WRLD', 'DIAL', 'INFO', 'REFR', 'ACHR', 'AC
 #: Record types whose converter takes the plugin writer.
 _WRITER_TYPES = frozenset({'ARMO', 'CLOT', 'WEAP', 'AMMO', 'NPC_', 'CREA', 'BOOK',
                            'ENCH', 'SPEL', 'SGST', 'ALCH', 'INGR', 'HAIR', 'PROJ', 'IPCT',
-                           'IPDS', 'EXPL', 'ADDN', 'MUSC', 'NOTE'})
+                           'IPDS', 'EXPL', 'ADDN', 'MUSC', 'NOTE', 'LVSP'})
 
 
 def _record_climates(st) -> None:

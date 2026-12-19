@@ -12,6 +12,7 @@ from asset_convert.character.hair_plan import (mesh_name_family, output_model_pa
                                                variant_tag)
 from ..base.master_export import values_of
 from ..actors import hair_variants
+from ..actors.actor_spells import authored_spells, spell_list_subs
 from ..actors.combat_style import actor_combat_style
 from ..actors.confidence import flee_memberships, flee_spells
 from ..actors.stat_factions import stat_memberships
@@ -222,20 +223,6 @@ def _crime_snams(rec: dict) -> bytes:
     return subs
 
 
-def _spell_subs(rec: dict) -> bytes:
-    """SPCT + SPLO for the actor's spell list (b'' when it has none)."""
-    fids = [get_formid(rec, f'Spell[{i}]')
-            for i in range(get_int(rec, 'SpellCount'))]
-    fids += flee_spells(rec)
-    fids = [f for f in fids if f]
-    if not fids:
-        return b''
-    subs = pack_subrecord('SPCT', struct.pack('<I', len(fids)))
-    for fid in fids:
-        subs += pack_formid_subrecord('SPLO', fid)
-    return subs
-
-
 def _inventory_subs(carried: list, barter_gold: int) -> bytes:
     """COCT + CNTO for what the actor carries.
 
@@ -296,7 +283,7 @@ def _appearance_subs(rec: dict, race_edid: str, gender: str, writer,
 
 
 def _identity_subs(rec: dict, skyrim_race: int, gender: str, carried: list,
-                   vendor_fid: int, trainer_clas_fid: int) -> bytes:
+                   vendor_fid: int, trainer_clas_fid: int, writer) -> bytes:
     """Death item through DNAM: the record's identity, stats and behaviour.
 
     A trainer NPC gets its synthesized CLAS clone; FULL follows CNAM in TES5
@@ -314,7 +301,7 @@ def _identity_subs(rec: dict, skyrim_race: int, gender: str, carried: list,
         subs += pack_formid_subrecord('VTCK', voice)
 
     subs += pack_formid_subrecord('RNAM', skyrim_race)
-    subs += _spell_subs(rec)
+    subs += spell_list_subs(authored_spells(rec), flee_spells(rec), writer)
     subs += attack_subs(skyrim_race, HUMANOID_ATTACKS,
                         carrier_bloods(rec) + actor_diseases(rec, spell_record))
     subs += ecor_subrecord(get_formid(rec, 'FormID'), npc_packages(authored_packages(rec)))
@@ -384,7 +371,7 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
     outfit_fids, carried = split_inventory(read_items(rec))
     carried += tome_items(get_formid(rec, 'FormID'))
     subs += _identity_subs(rec, skyrim_race, gender, carried,
-                           vendor_fid, trainer_clas_fid)
+                           vendor_fid, trainer_clas_fid, writer)
 
     subs += _appearance_subs(rec, race_edid, gender, writer, skyrim_race)
 

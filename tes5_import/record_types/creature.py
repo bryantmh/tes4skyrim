@@ -12,6 +12,7 @@ from ..actors.creature_races import (creature_capped_level, creature_health_offs
                                      spell_record)
 from ..actors.disease_contact import actor_diseases, attack_subs
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
+from ..actors.actor_spells import authored_spells, spell_list_subs
 from ..actors.combat_style import actor_combat_style
 from ..actors.confidence import flee_memberships, flee_spells
 from ..actors.stat_factions import stat_memberships
@@ -339,25 +340,15 @@ def _crea_voice(rec: dict) -> int:
             or VOICE_TYPE_MAP.get(('Imperial', gender), 0))
 
 
-def _crea_spell_subs(rec: dict, race_fid: int) -> bytes:
-    """SPCT + SPLO for a creature's spells, then the attacks passing its diseases on.
-
-    The target may be a SPEL, SHOU or LVSP -- xEdit types SPLO as all three --
-    so a TES4 leveled spell is referenced directly rather than unrolled.  The
-    creature's unarmed-damage ability, when its race's base is lower, follows
-    them, then the confidence flee ability.
+def _crea_spell_subs(rec: dict, race_fid: int, writer) -> bytes:
+    """SPCT + SPLO (authored spells, unarmed ability, flee ability), then the disease attacks.
 
     See: docs/commentary/tes5_import_actors.md#crea-spells
     """
-    fids = [get_formid(rec, f'Spell[{i}]')
-            for i in range(get_int(rec, 'SpellCount'))]
-    fids.append(creature_unarmed_ability(get_formid(rec, 'FormID') & 0x00FFFFFF))
-    fids += flee_spells(rec)
-    fids = [f for f in fids if f]
-    subs = pack_subrecord('SPCT', struct.pack('<I', len(fids))) if fids else b''
-    for fid in fids:
-        subs += pack_formid_subrecord('SPLO', fid)
-    return subs + attack_subs(race_fid, race_attacks(race_fid), actor_diseases(rec, spell_record))
+    generated = [creature_unarmed_ability(get_formid(rec, 'FormID') & 0x00FFFFFF)]
+    generated += flee_spells(rec)
+    attacks = attack_subs(race_fid, race_attacks(race_fid), actor_diseases(rec, spell_record))
+    return spell_list_subs(authored_spells(rec), generated, writer) + attacks
 
 
 def _crea_inventory_subs(carried: list, barter_gold: int) -> bytes:
@@ -520,7 +511,7 @@ def convert_CREA(rec: dict, writer=None) -> bytes:
     subs += pack_formid_subrecord('VTCK', _crea_voice(rec))
     subs += pack_formid_subrecord('RNAM', crea_race_fid)
 
-    subs += _crea_spell_subs(rec, crea_race_fid)
+    subs += _crea_spell_subs(rec, crea_race_fid, writer)
     subs += ecor_subrecord(get_formid(rec, 'FormID'), npc_packages(authored_packages(rec)))
 
     full = get_str(rec, 'FULL')

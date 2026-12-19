@@ -676,8 +676,8 @@ class TestConverters:
         """Delivery classification drives the two cast paths: an aimed spell
         is offensive (cast through SPLO + the graph's FireForget chain), a
         passive Ability is neither (the scamp's AbDaedricResistWeak is a
-        self-buff), and only a pure TOUCH spell becomes the melee ATKD
-        'Attack Spell' (the flame atronach idiom)."""
+        self-buff), and only a pure TOUCH spell, Lesser Power included,
+        becomes the melee ATKD 'Attack Spell' (the flame atronach idiom)."""
         from tes5_import.actors import creature_races as cr
         cr.load_creature_item_index({
             'SPEL': [
@@ -689,6 +689,9 @@ class TestConverters:
                  'Effect[0].Type': 'Target'},
                 {'Signature': 'SPEL', 'FormID': '000A97E0',
                  'SPIT.Type': '0', 'EffectCount': '1',
+                 'Effect[0].Type': 'Touch'},
+                {'Signature': 'SPEL', 'FormID': '0002B553',
+                 'SPIT.Type': '3', 'EffectCount': '1',
                  'Effect[0].Type': 'Touch'},
             ],
             'LVSP': [
@@ -710,6 +713,9 @@ class TestConverters:
                        'Spell[0]': '000A97E0'}
             assert cr.creature_touch_attack_spell(
                 [toucher]) & 0x00FFFFFF == 0x0A97E0
+            ghost = {'Signature': 'CREA', 'SpellCount': '1', 'Spell[0]': '0002B553'}
+            assert cr.creature_touch_attack_spell([ghost]) & 0x00FFFFFF == 0x02B553
+            assert cr._creature_equip_flags([ghost]) & cr._VNAM_SPELL
         finally:
             cr.load_creature_item_index({})
 

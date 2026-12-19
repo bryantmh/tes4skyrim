@@ -39,7 +39,7 @@ from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
 from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..overrides.adoption import generated_formid
 from ..record_types.bodypart_falloutnv import record_formid
-from ..record_types.equipment import attack_spell, weapon_anim_type
+from ..record_types.equipment import HAND_CAST_POWER_TYPES, attack_spell, weapon_anim_type
 from .creature_dissolve import dissolve_abilities
 from .creature_dissolve import reset as reset_dissolve_abilities
 from .creature_projects import (bodies_of, folder_of,
@@ -500,7 +500,7 @@ def _item_vnam_bits(fid: int, depth: int = 0, path=()) -> int:
 def _creature_equip_flags(recs: list) -> int:
     """VNAM 'Equipment Flags' for a generated race: the union over every CREA
     sharing it of the weapon classes they carry, plus hand-to-hand always, plus
-    Spell only when one of them knows a castable spell (SPIT.Type 0).
+    Spell only when one of them knows a castable spell, Power or Lesser Power.
 
     See: docs/commentary/tes5_import_actors.md#caster-race-needs-a-castable-spell
     """
@@ -608,11 +608,8 @@ def _race_data(rec: dict, race_recs: list = None, reach: int = None,
     return bytes(data)
 
 
-# TES4 SPIT.Type: 0 = castable Spell, 1 = Disease, 2 = Power,
-# 3 = Lesser Power, 4 = Ability, 5 = Poison. Only a castable Spell is an
-# ATTACK; Abilities/Diseases are passive racial traits and must never be
-# fired at a target (the scamp's AbDaedricResistWeak is a self-buff).
-_TES4_SPIT_SPELL = 0
+#: TES4 SPIT.Type an actor casts: Spell, Power, Lesser Power (not Disease 1, Ability 4, Poison 5).
+_TES4_CAST_TYPES = frozenset({0}) | HAND_CAST_POWER_TYPES
 
 # TES4 effect target types (as the export writes them): Self, Touch, Target.
 _TES4_EFFECT_SELF = 'Self'
@@ -622,7 +619,7 @@ _TES4_EFFECT_TARGET = 'Target'
 
 def _spell_effect_ranges(fid: int, depth: int = 0) -> set:
     """The effect delivery ranges a TES4 spell can produce ('Self'/'Touch'/
-    'Target'), castable spells (SPIT.Type 0) only.
+    'Target'), of spells an actor casts (Spell, Power, Lesser Power) only.
 
     A leveled spell resolves through its entries — the scamp's fireball
     arrives as LVSP LL2CreatureScampStunted100 -> SPEL Flare — so a leveled
@@ -633,7 +630,7 @@ def _spell_effect_ranges(fid: int, depth: int = 0) -> set:
     fid &= 0x00FFFFFF
     rec = _SPEL_REC.get(fid)
     if rec is not None:
-        if get_int(rec, 'SPIT.Type') != _TES4_SPIT_SPELL:
+        if get_int(rec, 'SPIT.Type') not in _TES4_CAST_TYPES:
             return set()
         return {rec.get(f'Effect[{i}].Type')
                 for i in range(get_int(rec, 'EffectCount'))
@@ -651,17 +648,14 @@ def _spell_effect_ranges(fid: int, depth: int = 0) -> set:
 
 
 def _spell_is_offensive(fid: int) -> bool:
-    """Would this TES4 spell be aimed at an enemy?  Castable spells with at
-    least one non-Self effect; Abilities/Diseases/Powers are passive racial
-    traits (the scamp's AbDaedricResistWeak is a self-buff) and never
-    qualify."""
+    """Would this TES4 spell be aimed at an enemy?  A cast one with at least one non-Self effect."""
     return bool(_spell_effect_ranges(fid) - {_TES4_EFFECT_SELF})
 
 
 def creature_touch_attack_spell(recs: list, writer=None) -> int:
     """The spell the race's MELEE attacks cast as ATKD 'Attack Spell', or 0.
 
-    The first castable spell (SPIT.Type 0), in (record, slot) order, with a
+    The first cast spell (Spell, Power, Lesser Power), in (record, slot) order, with a
     Touch effect and no Target one; aimed spells go through the graph's cast
     chain instead.  The attack names the spell's Contact copy (`attack_spell`).
     See: docs/commentary/tes5_import_magic.md#creature-attack-spells

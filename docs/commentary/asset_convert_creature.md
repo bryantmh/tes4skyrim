@@ -2327,7 +2327,7 @@ graph-raised events only).
     pay a cast cost). Vanilla's atronach uses the same split
     (`MagickaOffset=50`).
   * **ATKD 'Attack Spell' kept, but only where vanilla uses it**: a pure
-    TOUCH-delivery offensive spell (SPIT.Type 0, ≥1 Touch effect, no Target
+    TOUCH-delivery offensive spell (SPIT.Type 0, 2 or 3, ≥1 Touch effect, no Target
     effect) rides the existing melee attack entries — the flame atronach
     idiom (its four ordinary attacks each name a fire spell; 109 vanilla
     attack entries carry one). Aimed/self spells go through the cast chain,

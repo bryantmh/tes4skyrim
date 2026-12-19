@@ -11,7 +11,7 @@ from tes4_export.tes4_reader import Subrecord
 from tes5_import.base.text_reader import get_formid
 from tes5_import.generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from tes5_import.record_types import magic_art
-from tes5_import.record_types.equipment import attack_spell, convert_ENCH
+from tes5_import.record_types.equipment import attack_spell, convert_ENCH, hand_spell
 from tes5_import.record_types.magic import (MGEF_DATA_SIZE, O_CASTING_ART,
                                             O_CASTING_LIGHT, O_HIT_SHADER, SUN_CONDITIONS,
                                             _fill_art, code_to_fid, mgef_tail,
@@ -178,3 +178,27 @@ def test_creature_attack_spell_is_a_contact_copy():
     assert struct.unpack_from('<I', spells[0], 12)[0] == copy
     assert struct.unpack_from('<I', _sub(spells[0], b'SPIT'), _SPIT_DELIVERY)[0] == 1
     assert attack_spell(0x1000, rec, None) == 0x1000
+
+
+def test_actor_power_is_an_either_hand_copy():
+    """An actor's Lesser Power names a free EitherHand Spell copy, a Power a free one; a Spell is named as is.
+
+    See: docs/commentary/tes5_import_magic.md#actor-powers-in-hand
+    """
+    register_mgef_formids([])
+    writer = _Writer()
+    power = {'Signature': 'SPEL', 'FormID': '00001000', 'EditorID': 'LpGhostFrostDamageTarget',
+             'SPIT.Type': '3', 'EffectCount': '1', 'Effect[0].EFID': 'FRDG',
+             'Effect[0].Type': 'Target'}
+    copy = hand_spell(0x1000, power, writer)
+    assert hand_spell(0x1000, power, writer) == copy != 0x1000
+    spells = [data for sig, data in writer.records if sig == 'SPEL']
+    assert len(spells) == 1
+    assert struct.unpack_from('<I', _sub(spells[0], b'ETYP'))[0] == 0x00013F44
+    assert struct.unpack_from('<II', _sub(spells[0], b'SPIT'), 0)[0] == 0
+    assert struct.unpack_from('<I', _sub(spells[0], b'SPIT'), 8)[0] == 0
+    full = dict(power, EditorID='PwSprigganHeal', **{'SPIT.Type': '2'})
+    hand_spell(0x1001, full, writer)
+    assert struct.unpack_from('<I', _sub(writer.records[-1][1], b'SPIT'), 8)[0] == 2
+    spell = dict(power, **{'SPIT.Type': '0'})
+    assert hand_spell(0x1000, spell, writer) == 0x1000
