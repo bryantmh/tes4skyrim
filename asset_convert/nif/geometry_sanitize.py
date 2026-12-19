@@ -1,7 +1,8 @@
 """Repair geometry Oblivion tolerates and the Skyrim-side tools do not.
 
-Two authored defects, both fatal further down the line: non-finite (NaN) mesh
-data, and a shape that declares vertices then ships none.
+Authored defects that break further down the line: non-finite (NaN) mesh
+data, a shape that declares vertices then ships none, and vertex colors
+outside 0.0-1.0.
 
 See: docs/commentary/asset_convert_nif.md#geometry-sanitising
 """
@@ -106,12 +107,17 @@ def _repair_uvs(block) -> int:
 
 
 def _repair_colors(block) -> int:
-    """Drive every non-finite vertex-color channel to opaque white."""
+    """Set non-finite vertex-color channels to 1.0 and clamp the rest to 0.0-1.0.
+
+    See: docs/commentary/asset_convert_nif.md#vertex-colors-above-one
+    """
     fixed = 0
     for c in getattr(block, 'vertex_colors', []):
         for ch in ('r', 'g', 'b', 'a'):
-            if not math.isfinite(getattr(c, ch)):
-                setattr(c, ch, 1.0)
+            value = getattr(c, ch)
+            sound = min(max(value, 0.0), 1.0) if math.isfinite(value) else 1.0
+            if sound != value:
+                setattr(c, ch, sound)
                 fixed += 1
     return fixed
 
@@ -133,7 +139,7 @@ def _repair_bounds(block) -> int:
 
 
 def sanitize_geometry_data(data):
-    """Repair non-finite and vertex-less geometry; count components fixed.
+    """Repair non-finite, vertex-less and out-of-range geometry; count fixes.
 
     Oblivion's renderer tolerated non-finite mesh data and Skyrim SE dies at
     cell load, so every NaN is driven to a sane value before the mesh ships.

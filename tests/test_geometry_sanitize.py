@@ -15,6 +15,7 @@ Measured scope: 1 of Nehrim's 1552 shipped `_far.nif`.
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from asset_convert.nif.nifcore import NifFormat
@@ -155,3 +156,26 @@ class TestVertexlessShapeIsCleared:
         assert sanitize_geometry_data(_Doc()) == 0
         assert data.num_vertices == 3
         assert len(data.get_triangles()) == 1
+
+
+def test_vertex_colors_are_clamped_to_unit_range(nif):
+    """An overbright channel wraps when packed to a byte; it must ship clamped.
+
+    The values are ARWell01:1 vertex 283 of `arwell01.nif`, read from the source.
+    See: docs/commentary/asset_convert_nif.md#vertex-colors-above-one
+    """
+    from asset_convert.nif.geometry_sanitize import sanitize_geometry_data
+
+    data = nif.NiTriShapeData()
+    data.num_vertices = 2
+    data.has_vertices = True
+    data.vertices.update_size()
+    data.has_vertex_colors = True
+    data.vertex_colors.update_size()
+    over, inside = data.vertex_colors
+    over.r, over.g, over.b, over.a = 1.116, 1.028, 1.0, 1.0
+    inside.r, inside.g, inside.b, inside.a = 0.25, -0.5, 0.75, 1.0
+
+    assert sanitize_geometry_data(SimpleNamespace(blocks=[data])) == 3
+    assert (over.r, over.g, over.b, over.a) == (1.0, 1.0, 1.0, 1.0)
+    assert (inside.r, inside.g, inside.b, inside.a) == (0.25, 0.0, 0.75, 1.0)

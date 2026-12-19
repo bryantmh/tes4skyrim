@@ -1649,11 +1649,23 @@ The repairs are chosen so the mesh degrades locally rather than globally:
 | UV | zeroed |
 | vertex | moved to the mesh's finite centroid |
 | normal / tangent / bitangent | +Z |
-| vertex color channel | 1.0 |
+| vertex color channel | 1.0 ([out-of-range ones are clamped](#vertex-colors-above-one)) |
 | bound sphere | recomputed after the vertices are fixed |
 
 A bad vertex goes to the centroid rather than the origin because that
 *collapses* the offending triangle instead of stretching it across the model.
+
+### <a id="vertex-colors-above-one"></a>Vertex colors outside 0.0–1.0
+
+Every finite vertex-color channel is clamped to 0.0–1.0. Oblivion renders an
+overbright color as white; Skyrim packs each channel into a byte without
+clamping, so 1.116 wraps to 28. The measured case is the Ayleid well
+`arwell01.nif` (WellGerland near Chorrol): one vertex of `ARWell01:1` is
+(1.116, 1.028, 1.000), which became (28, 6, 255), a blue wedge on the ring.
+
+Census (`python -m tools.nif.vertex_color_census`, 2026-12-18): 289 of
+Oblivion - Meshes.bsa's 8,032 meshes hold a channel outside the range, 78 of
+Shivering Isles' 1,438, and 252 of Nehrim's `N - Meshes.bsa`.
 
 ### <a id="shapes-that-declare-no-vertices"></a>A shape that declares vertices and ships none
 
