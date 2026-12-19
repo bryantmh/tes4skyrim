@@ -23,7 +23,7 @@ from tes4_export.record_types.morrowind import MW_ENCHANT_SKILL
 
 from .cell_family import expand_cell_families, or_groups
 from .constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
-from .ctda_bool import bool_outcomes
+from .ctda_bool import bool_outcomes, count_operator
 from .equivalents import TES4_ITEM_FORMID_TO_SKYRIM
 from .objectives_falloutnv import objective_ctda
 from .conditions_falloutnv import (FALLOUT_AV_TO_TES5, FALLOUT_CTDA_SIZE, RUN_ON_REFERENCE,
@@ -167,6 +167,9 @@ _FUNC_REMAP = {
     1122: 264,   # HasSpell (OBSE) -> TES5 HasSpell
 }
 
+#: TES4 IsPlayerInJail; TES5 GetDaysInJail, the sentence's days (PlayerCharacter +0x728), 0 once served.
+_FUNC_IS_PLAYER_IN_JAIL, _FUNC_GET_DAYS_IN_JAIL = 171, 499
+
 #: TES5 GetCrimeGold / CanPayCrimeGold read the player's bounty in the SUBJECT's crime faction.
 _PLAYER_BOUNTY_FUNCS = frozenset({459, 497})
 
@@ -192,7 +195,6 @@ _FUNC_DROP = frozenset({
     104,   # IsYielding — removed
     109,   # reused: TES5 IsWeaponSkillType (semantics changed)
     160,   # GetFurnitureMarkerID — removed
-    171,   # IsPlayerInJail — removed
     180,   # reused: TES5 HasSameEditorLocAsRef
     197,   # reused: TES5 GetPCEnemyofFaction
     201,   # GetPCFactionSubmitAuthority — removed
@@ -652,6 +654,8 @@ def _ctda_head(raw: bytes, offset: int, in_speak_as_topic: bool):
         return None
     if func_idx in (_VM_VAR_FUNCS if fallout else _FUNC_DROP) and not _owned_read(func_idx):
         return None
+    if not fallout and func_idx == _FUNC_IS_PLAYER_IN_JAIL:
+        return _jail_ctda(type_byte, comp_raw)
     if not fallout:
         func_idx = _FUNC_REMAP.get(func_idx, func_idx)
     return type_byte, comp_raw, func_idx, param1, param2, run_on, reference
@@ -726,6 +730,18 @@ def convert_ctda(raw: bytes, offset: 'int | None' = None,
                         or _effect_family(func_idx, params[0]))
     type_byte, run_on, reference = fields
     return _pack_ctda(type_byte, comp_raw, func_idx, param1, params[1], run_on, reference)
+
+
+def _jail_ctda(type_byte: int, comp_raw: int) -> 'bytes | None':
+    """TES4 IsPlayerInJail as the player's GetDaysInJail against 0; None for a global comparand.
+
+    See: docs/commentary/tes5_import_conditions.md#is-player-in-jail
+    """
+    op = count_operator(type_byte, comp_raw)
+    if op is None:
+        return None
+    return _pack_ctda(op | (type_byte & CTDA_OR), 0, _FUNC_GET_DAYS_IN_JAIL, 0, 0,
+                      RUN_ON_REFERENCE, PLAYER_REF_FID)
 
 
 def _pack_ctda(type_byte: int, comp_raw: int, func_idx: int, param1: int, param2: int,

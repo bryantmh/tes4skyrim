@@ -24,6 +24,7 @@ Parameter remapping and the crash rule are in
 - [GameDaysPassed reads a whole-day copy](#whole-days)
 - [GetIsRace on a plugin-authored race becomes a faction test](#plugin-authored-races)
 - [GetVampire becomes a test for the vampirism effect](#get-vampire)
+- [IsPlayerInJail becomes the player's GetDaysInJail against 0](#is-player-in-jail)
 
 ## <a id="engine-fixed-params"></a>Engine-fixed FormID parameters
 
@@ -600,6 +601,36 @@ compares the same 1/0 and keeps the operator, run-on and OR flag. Skyrim's own
 `Vampire` keyword is no substitute: it sits on Skyrim's vampire races, which no
 converted actor uses. A plugin with no VAMP effect in reach keeps dropping it.
 Counted in the exports: 13 conditions in Oblivion.esm, 95 in Morrowind_ob.esm.
+
+### <a id="is-player-in-jail"></a>IsPlayerInJail becomes the player's GetDaysInJail against 0
+
+**Code:** `_jail_ctda` in `conditions.py`, `count_operator` in `ctda_bool.py`
+
+Oblivion's IsPlayerInJail (function 171) is 1 while the player serves a
+sentence. Dropping it failed open: NQDGuard's GREETING "No talking. And, by
+the way, we execute escaping prisoners." (INFO `00082EAD`, `IsPlayerInJail ==
+1`, `IsGuard == 1`) became every guard's greeting to a free player (TT, thread
+1583215475226185841; reproduced by case `mq02_chorrol`).
+
+Skyrim's `GetArrestedState` (656, Papyrus `IsArrested`) is not it. Its
+condition handler (1.6.1170 `0x337e90`) asks the subject's process (`+0xF8`)
+whether it is being arrested. Measured on a test instance, after the engine's
+own `SendPlayerToJail` (PlayerCharacter vtable slot 185, `+0x5c8`) put the
+player in the jail cell:
+
+| Player | GetArrestedState | GetDaysInJail |
+|---|---|---|
+| free, before | False | 0 |
+| in the jail cell | False | 1 |
+| after ServeTime | False | 0 |
+
+`GetDaysInJail` (499; handler `0x337510`) reads PlayerCharacter `+0x728`, the
+sentence's days, for any actor subject. SendToJail stores it clamped to at
+least 1 (`0x747497`), and serving the sentence clears it to 0
+([serve time](tes_runtime_crime.md#serve-time)). So a 0/1 test of
+IsPlayerInJail becomes the same test of that count against 0, run on
+`PlayerRef`: `== 1` is `!= 0`, `== 0` stays `== 0`; a comparison that passes
+both values becomes `>= 0`, neither `< 0`. A global comparand stays dropped.
 
 ### <a id="run-on-target"></a>Run On = Target under a script-driven topic
 

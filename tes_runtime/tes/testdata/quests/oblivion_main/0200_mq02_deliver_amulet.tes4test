@@ -7,12 +7,18 @@
 # only uses for its name-prefix match, and the script wants the player outside: the real places are the Tamriel
 # cells -18,21 (Chorrol's gate) and -14,21 (the priory). Tamriel is TES4Tamriel once converted.
 
+# A free player talks to a Chorrol guard. NQDGuard's GREETING "No talking. And, by the way, we execute escaping
+# prisoners." (INFO 00082EAD) asks IsPlayerInJail == 1, so a player out of prison never hears it.
 case mq02_chorrol
 expect GetStageDone MQ02 20
 run
 cow TES4Tamriel -18 21
 wait 90
 until 600 GetStageDone MQ02 30
+approach ChorrolGuardPatrolDay02Ref
+talk ChorrolGuardPatrolDay02Ref
+bye if open
+unsaid execute escaping prisoners
 end
 
 case mq02_weynon_priory_exterior

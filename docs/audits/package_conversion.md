@@ -125,8 +125,10 @@ The 48 split cleanly by cause:
 * **34 × func 53 `GetScriptVariable`** whose variable name could not be resolved
   through REFR → base → SCRI → SCPT. `SE08XedVictim01..05GreetPlayer` and
   `...Flee` now force-greet / flee unconditionally.
-* **14 × func 171 `IsPlayerInJail`** — Oblivion-only, no TES5 equivalent, so it
-  is correctly in `_FUNC_DROP`. But every city's `ChorrolJailorWanderPlayerInJail`,
+* **14 × func 171 `IsPlayerInJail`** — fixed 2026-12-18: it becomes the player's
+  `GetDaysInJail` against 0
+  ([conditions](../commentary/tes5_import_conditions.md#is-player-in-jail)).
+  While it was dropped, every city's `ChorrolJailorWanderPlayerInJail`,
   `AnvilJailorWanderPlayerInJail`, `ICPrisonJailorNightPatrol`,
   `BravilJailorNightPickpocket` etc. now runs **always** instead of only while
   the player is jailed.

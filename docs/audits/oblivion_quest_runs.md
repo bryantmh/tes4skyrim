@@ -222,6 +222,7 @@ waiting for an NPC, SetDisposition for persuasion, generic fixes only, no docs/t
 | full_run 1 (12-06) | NEW GAME + sewer save | main 94/95, SI 89/92 | main: mq16_dragonfires (Ocato, as 11-30). SI: se03a_chamber2 (Keys shape, OPEN), se05_anya (post-torture line, OPEN), se07a_chambers (Alason line, OPEN). Baseline SI 85-87 |
 | full_run 2 (12-06) | NEW GAME + sewer save | main 94/95, SI 90/92 | main: mq05_astav (Baurus cellar landing, OPEN). SI: se05_anya (Herdir in another cell from Anya, 3.4e38: follow across cells, OPEN), se07a_chambers. se03a_chamber1 and chamber2 PASS in chain. se07a_chambers both runs: SE07A already at stage 30 when the case runs (Syl's death sets 30 early, OPEN since 12-05), Kithlan's ambush needs < 28 |
 | gl (12-12) | regression of the three-valued `GetLocked` scripts (27 Oblivion scripts change; every reached site a door, `GetLocked` = `IsLocked() as Int`; script_convert.md#a-bool-against-another-number) | main 17/17, SI 1 | main: ambush_b_trigger .. sewers_tutorial_ends 11/11 (CGAmbush gate, CG dungeon exit), MQ09 6/6 (Sancre Tor door). SI: se02_gates PASS, se02_jayred_lead STALLED: Jayred 881 from SE02GardenCourtyardGateRef (the changed check runs only within 512), procedure -1 = the OPEN "current, procedure -1" class; gate GetLocked 1. se02_gardens .. se03 not reached |
+| jail (12-18) | mq02_chorrol x4 (guard talk added) | 0/1 before, 3/3 after | ðŸŸ¢ CAUSE: IsPlayerInJail (171) dropped, NQDGuard "No talking ... we execute escaping prisoners" greets a free player. Measured in jail (engine SendToJail, slot 185): GetArrestedState False, GetDaysInJail 1, 0 after ServeTime. FIX conditions `_jail_ctda`: PlayerRef GetDaysInJail vs 0 (Oblivion.esm: 63 INFO, 62 PACK). Proof temp/tt_guard_prison_greeting/proof |
 
 ---
 
@@ -295,6 +296,9 @@ Full detail for every entry: [oblivion_quest_runs_archive_1.md](oblivion_quest_r
 - sewers_exit_gate: moveto gate 0004BED7 (ImperialSewers03) before activating.
 
 ## MQ02 Deliver the Amulet (0200) -- PASSING (4h, one run)
+- mq02_chorrol (12-18) talks to ChorrolGuardPatrolDay02Ref and asserts `unsaid execute escaping prisoners` (TT report: NQDGuard's
+  prison GREETING 00082EAD to a free player). Cause: IsPlayerInJail (171) dropped. Fix: PlayerRef GetDaysInJail against 0
+  (tes5_import_conditions.md#is-player-in-jail). Before FAIL (the line said); after 3/3 from checkpoint.
 - mq02_find_jauffre: `player.moveto JauffreRef`; stages 30, 40 want the player in Tamriel cells -18,21 / -14,21 (Chorrol /
   WeynonPriory are dummy interiors): `cow TES4Tamriel x y`.
 
@@ -418,6 +422,9 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
   proven (see OPEN) only for her.
 
 ## OPEN items
+- (12-18, suspected) Scripts map IsPlayerInJail/GetPlayerInJail/IsPlayerInPrison/SentToJail to `Actor.IsArrested()` (command_rows.py,
+  resolve_name.py; 9 sites incl. TG00FindThievesGuildScript). The condition form GetArrestedState measured False while jailed; Papyrus
+  IsArrested not measured. Papyrus has no GetDaysInJail native.
 - chargen_secret_wall freeze (Renault on CGRenoteOpenSecretDoor, current, procedure -1, stage 18): 12-33% of new games since af21975f
   (exit hold + the case's long `wait 2100`; 0/6 before). Any AI interruption frees her (moveto self, resetai, player's Hello within
   fAIMinGreetingDistance 150 via 0x6f16d0 -> 0x66b410 -> 0x6e07c0); `evp` cannot. PROVEN for Renault: path request refused once

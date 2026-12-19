@@ -95,8 +95,8 @@ BRIDGE_DLL = os.path.join(REPO, 'game_bridge', 'TESGameBridge.dll')
 ROOT_FILES = ('steam_api64.dll', 'bink2w64.dll', 'd3dcompiler_46.dll', 'tbb.dll',
               'tbbmalloc.dll', 'Skyrim_Default.ini', 'Low.ini', 'Medium.ini', 'High.ini',
               'Ultra.ini')
-#: Tick unfocused, no intro, no Bethesda.net "Thanks for buying" box, no idle camera orbit, the Papyrus log always on.
-SKYRIM_INI = (('General', 'bAlwaysActive', '1'), ('General', 'sIntroSequence', ''),
+#: Tick unfocused; no intro, Bethesda.net box, idle camera orbit or game-pausing tutorials; Papyrus log on.
+SKYRIM_INI = (('General', 'bAlwaysActive', '1'), ('General', 'sIntroSequence', ''), ('Interface', 'bShowTutorials', '0'),
               ('Bethesda.net', 'bEnablePlatform', '0'), ('Bethesda.net', 'bAutoSkipMainMenuLogin', '1'),
               ('Camera', 'fAutoVanityModeDelay', '1000000'), ('Papyrus', 'bEnableLogging', '1'))
 #: Low preset + a small hidden window; FULL volume (sandbox mutes): docs/commentary/headless_testing.md#sandbox-mute

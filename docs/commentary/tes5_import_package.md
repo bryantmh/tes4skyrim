@@ -812,8 +812,9 @@ UseItemAt Sandbox 662 → 656   Activate 87        Sit 0 → 6        SitTarget 
   script variable is now emitted against `::TES4NoSuchVariable_var` — reads
   0, exactly TES4's value for a missing variable — instead of being dropped
   (fail-open). SE08's five Xedilian victims no longer force-greet/flee
-  unconditionally. Func 171 `IsPlayerInJail` stays dropped: Skyrim has no
-  equivalent function (`GetArrestedState` is the arrest, not the sentence).
+  unconditionally. Func 171 `IsPlayerInJail` becomes the player's
+  `GetDaysInJail` against 0
+  ([conditions](tes5_import_conditions.md#is-player-in-jail)).
 * **AddScriptPackage** (not in the original audit): packages forced on by
   script and gated on a quest are attached to the actor's alias as ALPCs
   (`pack_aliases.build_script_assigned_packages`; 15 Oblivion / 4 Nehrim,

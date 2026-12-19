@@ -176,6 +176,16 @@ class TestBountyConditions:
         assert (func, run_on, ref, out[0] & 0x02) == (459, 0, 0, 0)
 
 
+class TestJailCondition:
+    def test_in_jail_reads_the_players_sentence(self):
+        """IsPlayerInJail == 1 / == 0 become PlayerRef GetDaysInJail != 0 / == 0, OR kept."""
+        from tes5_import.base.conditions import convert_ctda
+        for op, value, want in ((0x01, 1.0, 0x21), (0x00, 0.0, 0x00), (0x20, 1.0, 0x00)):
+            out = convert_ctda(bytes.fromhex(_ctda(171, op, value)), offset=0)
+            func, run_on, ref = struct.unpack_from('<H', out, 8)[0], *struct.unpack_from('<II', out, 20)
+            assert (out[0], struct.unpack_from('<f', out, 4)[0], func, run_on, ref) == (want, 0.0, 499, 2, 0x14)
+
+
 class TestArrestTopic:
     def test_is_guard_true_is_required(self):
         """IsGuard == 1 and IsGuard != 0 both mark a guard-only line."""
@@ -195,7 +205,7 @@ class TestArrestTopic:
             (b'TCLT', b'\x01\x00\x00\x00'), (b'TRDT', b'\x00' * 24),
             (b'NAM1', b'hi\x00'), (b'NAM2', b'\x00'), (b'NAM3', b'\x00'),
             (b'CTDA', b'\x00' * 32)))
-        copy = arrest._shared_copy(body, 0x01000123, 0x01000999, 0)
+        copy = arrest.shared_copy(body, 0x01000123, 0x01000999, 0)
         subs = [sig for sig, _d in arrest._subrecords(copy[24:])]
         assert subs == [b'ENAM', b'CNAM', b'TCLT', b'DNAM', b'CTDA']
         data = dict(arrest._subrecords(copy[24:]))
