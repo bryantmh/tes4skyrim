@@ -95,22 +95,14 @@ _ROT_WALK, _ROT_RUN = 3.14159265, 4.71238898
 _MOVT_INAM = bytes.fromhex('FFFF7F7FFFFF7F7FFFFF7F7F')
 
 
-def _movt_sped(speeds: dict) -> bytes:
-    """Commanded speed == the shipped animation's root-motion speed, at
-    playback rate 1.0 — the invariant every vanilla creature holds (chaurus:
-    MOVT run 350.267 == blend top anchor == run clip natural speed; sabrecat
-    563, wolf 555 likewise).  Oblivion's faster attribute-formula ground
-    speed is BAKED into the clips by the creature pipeline
-    (hkx_anim.timescale_clip), so `speeds` here are already final; a runtime
-    MOVT raise above the clips' real speed was tried twice (2026-07-16 and
-    after) and the lion still ran in slow motion in game."""
+def movt_sped(speeds: dict) -> bytes:
+    """Default SPED: the shipped clips' root-motion speeds at rate 1.0; strafe 0 without strafe clips.
+
+    See: docs/commentary/asset_convert_creature.md#8-ground-speed-baked-not
+    """
     walk = speeds.get('walk') or _DOG_WALK
     run = speeds.get('run') or walk
     back = speeds.get('back') or walk * 0.8
-    # Strafe columns: 0 while the creature ships no Left/Right clip (the
-    # vanilla dog case, and what every creature used to get).  Once a strafe
-    # STATE exists in the graph the clip's root motion is real, so commanding
-    # 0 sideways makes the actor glide -- same invariant as forward/back.
     left = speeds.get('left') or 0.0
     right = speeds.get('right') or 0.0
     return struct.pack('<11f', left, left, right, right, walk, max(run, walk),
@@ -125,6 +117,16 @@ def _movt_sped_swim(speeds: dict) -> bytes:
     back = speeds.get('swimback') or swim * 0.8
     return struct.pack('<11f', 0.0, 0.0, 0.0, 0.0, swim, max(fast, swim),
                        back, back, _ROT_WALK, _ROT_RUN, _ROT_RUN)
+
+
+def movt_sped_magic(speeds: dict) -> bytes:
+    """SPED for the generated <base>Magic movement type: Default's, strafing at the forward walk/run.
+
+    See: docs/commentary/asset_convert_creature.md#caster-strafe-speeds
+    """
+    sped = list(struct.unpack('<11f', movt_sped(speeds)))
+    sped[0:4] = sped[4:6] * 2
+    return struct.pack('<11f', *sped)
 
 
 _MTNM_CODES = (b'WALK', b'RUN1', b'SNEK', b'BLDO', b'SWIM')
@@ -829,15 +831,12 @@ def _build_movts(writer, folder: str, proj: dict) -> None:
     manifest so graph and records agree by construction (like ATKE)."""
     names = proj.get('movement_types') or movement_type_names(folder)
     speeds = proj.get('speeds') or {}
-    sped = _movt_sped(speeds)
-    sped_swim = _movt_sped_swim(speeds)
+    by_kind = {'Swim': _movt_sped_swim(speeds), 'Magic': movt_sped_magic(speeds)}
     for mnam in names:
         subs = pack_string_subrecord('EDID', f'{mnam}_MT')
         subs += pack_string_subrecord('MNAM', mnam)
-        # the generated Swim movement type carries the water speeds; the
-        # graph switches iState onto it while the engine sets isSwimming
-        subs += pack_subrecord('SPED',
-                               sped_swim if mnam.endswith('Swim') else sped)
+        kind = next((k for k in by_kind if mnam.endswith(k)), None)
+        subs += pack_subrecord('SPED', by_kind[kind] if kind else movt_sped(speeds))
         subs += pack_subrecord('INAM', _MOVT_INAM)
         writer.add_record('MOVT', pack_record(
             'MOVT', writer.derive_formid('MOVT', (folder, mnam)),

@@ -378,23 +378,21 @@ def begin_cast_modifier(gb, cast_defs):
          'EVENT_MODE_SEND_ON_TRUE')])
 
 
-def swim_state_modifier(gb, movement_types, has_swim_mt):
-    """The EEM pointing iState at the swim MOVT while isSwimming is set.
+def istate_modifier(gb, movement_types):
+    """The EEM pointing iState at the Swim MOVT while isSwimming, then the Magic one while IsCasting.
 
-    iState is for SWIM ONLY — never for pinning a caster.
+    Never at a zero-strafe MOVT: the aim check then waits for a pinned caster to turn along its path.
     See: docs/commentary/asset_convert_creature.md#istate-is-for-swim-only
     """
-    if not has_swim_mt:
-        return None
-    default_mt = swim_mt = None
-    for mt in movement_types:
-        if mt.endswith('Swim'):
-            swim_mt = f'iState_{mt}'
-        elif mt.endswith('Default'):
-            default_mt = f'iState_{mt}'
-    return _expression_modifier(gb, 'SwimiState_EEM', [
-        (f'iState = cond((isSwimming == 1), {swim_mt}, {default_mt})',
-         'EVENT_MODE_SEND_ONCE')])
+    mts = {kind: f'iState_{mt}' for mt in movement_types
+           for kind in ('Default', 'Swim', 'Magic') if mt.endswith(kind)}
+    exprs, current = [], mts.get('Default')
+    if 'Swim' in mts:
+        exprs.append((f'iState = cond((isSwimming == 1), {mts["Swim"]}, {current})', 'EVENT_MODE_SEND_ONCE'))
+        current = 'iState'
+    if 'Magic' in mts:
+        exprs.append((f'iState = cond((IsCasting == 1), {mts["Magic"]}, {current})', 'EVENT_MODE_SEND_ONCE'))
+    return _expression_modifier(gb, 'iState_EEM', exprs) if exprs else None
 
 
 def combat_idle_generator(gb, cast_defs, default_sm):

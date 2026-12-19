@@ -1305,8 +1305,8 @@ class TestCastPin:
     its cast clip in bAnimationDriven_IsActive, pointer-traced).
 
     An all-zero `Rooted` MOVT switched by `iState = cond((IsCasting==1),..)`
-    at the root was tried first and BROKE casting entirely in game — these
-    tests also pin its removal.
+    BROKE casting in game: zero strafe columns. Only a strafing `Magic` MOVT
+    is switched to, and only for a caster without strafe clips.
     """
 
     def _cast_bindings(self, xml):
@@ -1383,6 +1383,30 @@ class TestCastPin:
                                  movement_types=mts)
         assert 'Rooted' not in xml
         assert 'cond((IsCasting' not in xml
+
+    @needs_scamp
+    def test_unstrafed_caster_switches_to_its_magic_movt(self):
+        """A caster without strafe clips points iState at its Magic MOVT while IsCasting, after the swim switch."""
+        from asset_convert.havok.hkx_behavior import (build_behavior_xml,
+                                                classify_clips,
+                                                movement_type_names)
+        mts = movement_type_names('scamp', has_swim=True, unstrafed_caster=True)
+        assert mts[-1] == 'TES4scampMagic', mts
+        xml = build_behavior_xml('tes4oblivion_scampbehavior', classify_clips(SCAMP_DIR),
+                                 movement_types=mts)
+        swim = xml.index('iState = cond((isSwimming == 1), iState_TES4scampSwim, iState_TES4scampDefault)')
+        magic = xml.index('iState = cond((IsCasting == 1), iState_TES4scampMagic, iState)')
+        assert swim < magic
+
+    def test_magic_movt_strafes_at_its_forward_speeds(self):
+        """The Magic SPED is Default's with all four strafe columns at the forward walk/run."""
+        import struct
+        from tes5_import.actors.creature_races import movt_sped, movt_sped_magic
+        speeds = {'walk': 238.6, 'run': 606.0, 'back': 190.9}
+        magic = struct.unpack('<11f', movt_sped_magic(speeds))
+        default = struct.unpack('<11f', movt_sped(speeds))
+        assert magic[:4] == default[4:6] * 2
+        assert magic[4:] == default[4:]
 
 
 @needs_scamp

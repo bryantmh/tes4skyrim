@@ -281,6 +281,21 @@ arktwend_side 6/6 in every Arktwend run since 13.
   collision_sanity check; 102 meshes rebuilt.
 
 ---------------------------------------------------------------------------------------------------------
+## Unstrafed caster parks with a charged spell (Dagoth Ur) -- FIXED 12-18 on the instance; user's game untested
+- After the fix: 38 releases and 0 parks over 5 combat cycles. iState is 32 (Magic) in state 3. Proof:
+  temp/dagoth_ur_melee/proof. Regressions: MW atronach_flame 26 spell hits, Oblivion wraith 28 hits.
+- Test pitfall: a park at close range came from corpses in the line of fire (path check 0x7f7300, scamp). The trial
+  script now disables its creatures and the bystanders instead of killing them.
+- Status: user report from plain Morrowind.esm. Reproduced on instance 1 (Facility Cavern, startcombat). The left
+  caster stays in state 3 with IsCasting and bAnimationDriven set; no cast, no melee.
+- Proven cause: zero MOVT strafe columns plus the cast pin. The aim check predicts heading along the combat path
+  (180 degrees off), so StartCast never fires. A live patch of the cached strafe speeds released him at once.
+  [caster-strafe-speeds](../commentary/asset_convert_creature.md#caster-strafe-speeds).
+- Fix: a `<base>Magic` MOVT strafing at the forward speeds, with iState on it while IsCasting. It applies to casters
+  without strafe clips: 24 Morrowind folders, 2 in Oblivion, 5 in Nehrim.
+- Refuted (1 test each): right-hand dual cast (LeftHand-only race slots), weapon draw, bMLh_Ready, magic-node angle,
+  IDLE tree, clip timing, and forcing the path check 0x7f7300.
+
 # QUESTS -- MORROWIND LANE (DONE: clean runs 20, 21)
 - ingame 187/187; daedric 24/24 (da_boethiah_build indoors; rest cap fixed a 40-min hang; 11-13 `rest 25x24` --
   ShrineBoethiah counts Day changes > 20, ~30 min of 1-h sleeps -> ~1 min); temple 70/70;

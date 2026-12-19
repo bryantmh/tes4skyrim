@@ -1862,7 +1862,7 @@ creature is fully proven.
   ck-cmd `calculateMOVTs` (ConvertNif.cpp): forwardWalk = |root-motion end translation|
   / duration. `generate_creature_project` now computes `speeds` {walk/run/back/swim}
   from the motion endpoints (dog: walk 55.9, run 379.9 — vanilla dog is 74.54/500.14)
-  → manifest + creature_projects.json → `creature_races._movt_sped()` packs the
+  → manifest + creature_projects.json → `creature_races.movt_sped()` packs the
   11-float SPED (left/right 0, rotate π & 3π/2 rad/s = vanilla dog; no run clip → run
   = walk). Animation side: vanilla plays the RIGHT-looking gait via a PARAMETRIC
   blender, not states — ForwardWalkBlend_Dog is an hkbBlenderGenerator with flags 17
@@ -2787,7 +2787,7 @@ Guarded by `TestAnimGroupFallback` in `tests/test_creature_anim.py`.
 Rebuilding creatures after the §9 fix made the nix hound walk, but
 **incredibly slowly** in game. The clips were correct; the RECORD was not.
 
-`_movt_sped()` (`tes5_import/actors/creature_races.py`) reads `proj['speeds']` from
+`movt_sped()` (`tes5_import/actors/creature_races.py`) reads `proj['speeds']` from
 the creature project manifest and falls back to the vanilla dog's
 `_DOG_WALK = 74.54` when a speed is missing. Before §9 the nix hound had no
 gait clip at all, so every `speeds` entry was `null` and its MOVT shipped
@@ -3478,7 +3478,64 @@ this the engine keeps the land movement type in water. Vanilla's original is
 Wrapping this expression in `cond((IsCasting == 1), iState_<base>Rooted, ...)`
 onto an all-zero MOVT — to pin a caster — was tried 2026-08-26 and BROKE
 casting entirely in game. The working pin is `bAnimationDriven` in the cast
-chain's own modifier list, which is chaurusbehavior verbatim.
+chain's own modifier list, which is chaurusbehavior verbatim. Why the Rooted
+MOVT broke it is now measured: its strafe columns were zero
+([caster strafe speeds](#caster-strafe-speeds)). The one cast switch kept is
+onto a `Magic` MOVT that strafes, written as a second expression after the
+swim one (vanilla graphs never nest `cond`).
+
+### <a id="caster-strafe-speeds"></a>A pinned caster needs strafe speeds (2026-12-18)
+
+**Code:** `behavior_vocabulary.movement_type_names` (`unstrafed_caster`),
+`behavior_actions.istate_modifier`, `creature_races.movt_sped_magic`.
+
+**Symptom:** Morrowind's Dagoth Ur (`dagothr`, no strafe clips) sometimes
+held a charged spell forever after `startcombat`: left caster in state 3,
+`IsCasting` and `bAnimationDriven` set, no cast and no melee. `sae
+InterruptCast` freed him.
+
+**Mechanism (SkyrimSE 1.6.1170, measured on a test instance):**
+- The combat cast node (0x89fd90) calls MagicCaster::StartCast only when the
+  aim check passes: 0x89f660, which calls vfunc 7 of
+  CombatProjectileAimController (0x7f6da0).
+  - Forcing 0x89f660 true released the spell at once.
+  - Forcing the path check 0x7f7300 true did not.
+  - So the gate is the angle test 0x856780 (tolerance 30 degrees).
+- The angle test compares the heading from the controller's origin (+0x5c) to
+  the target (+0x18) with the predicted actor heading at +0x58.
+  - During a park: target = the player's chest, heading to target 77 degrees,
+    +0x58 = 256.8 degrees.
+  - Meanwhile GetHeading and `getangle z` read 76.2 degrees: the actor faced
+    the player and the prediction pointed directly behind him.
+- The prediction comes from 0x854110 (lookahead +0x98 = 0.25 s), which
+  chooses between two ways to predict:
+  - It clamps the turn toward the movement's facing point only when 0x694060
+    passes.
+  - 0x694060 fails when the actor is on a path (0x77edb0) and its cached
+    movement speeds have a zero among the four strafe columns (0x11b9fd0 →
+    0x11f21f0; cache at `[[actor+0xf8]+0x10]+0xf8`).
+  - The facing point was set (0x6940a0 returned the player's chest).
+- When 0x694060 fails, the predicted heading is the path's own direction.
+  - The `bAnimationDriven` pin keeps the actor from following the path, so
+    that direction never changes and the release never comes.
+  - It only happens when the combat AI picks a move during a cast, which is
+    why the bug is intermittent.
+- **Proof:** writing forward walk/run into the four strafe floats of that
+  cache during a park flipped 0x694060 to 1. He released at once and then
+  cast in a 3→4→0 cycle. Patching only the MOVT form changed nothing, because
+  the actor reads its cache.
+
+**Vanilla:** every vanilla hand-caster strafes. All 36 zero-strafe MOVTs
+in Skyrim.esm are animals, melee creatures, dragons or special states
+(sprint, swim, block, drunk). Hagraven_Magic_MT strafes at its forward
+speeds (73.79 / 116.24).
+
+**Fix:** a caster graph with no StrafeLeft/StrafeRight speeds gets
+`<base>Magic` (SPED = Default with the strafe columns set to the forward
+walk/run, Hagraven_Magic_MT's pattern). `iState` points at it while
+`IsCasting` is set. The pin still stops any motion, so nothing glides.
+Casters with strafe clips (scamp) already strafe and get no Magic type.
+The all-zero Rooted MOVT of 2026-08-26 failed for this exact reason.
 
 ### <a id="cast-readiness-is-the-graphs"></a>Cast readiness is the GRAPH's to grant
 

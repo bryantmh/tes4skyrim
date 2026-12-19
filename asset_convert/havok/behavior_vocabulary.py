@@ -143,21 +143,21 @@ def graph_events(clips, vocal_states=None, sound_events=None, getup=False):
     return events
 
 
-def movement_type_names(name: str, has_swim: bool = False) -> list:
+def movement_type_names(name: str, has_swim: bool = False, unstrafed_caster: bool = False) -> list:
     """The creature's engine movement-type names.
 
-    The engine registers an actor's movement types by enumerating the ROOT
-    graph's `iState_<X>` variables and looking up the MOVT whose MNAM == X.
-    A graph with none gives the movement controller ZERO movement types and
-    the actor cannot move at all.  There is deliberately NO casting movement
-    type; pinning a caster is bAnimationDriven's job.  The game namespace is
-    upper-cased so Oblivion keeps the exact `TES4<name>` spelling it shipped.
-    See: docs/commentary/asset_convert_creature.md#7b-ii-casters-slide-while-casting--pinned-with-banimationdriven-2026-08-26
+    The engine finds them by the ROOT graph's `iState_<X>` variables (MOVT
+    MNAM == X); with none the actor cannot move.  A caster with no strafe
+    clips gets a `Magic` type for while it casts.  The upper-cased namespace
+    keeps Oblivion's exact `TES4<name>` spelling.
+    See: docs/commentary/asset_convert_creature.md#caster-strafe-speeds
     """
     base = f'{current_namespace().upper()}{name.lower()}'
     out = [f'{base}Default', f'{base}Run']
     if has_swim:
         out.append(f'{base}Swim')
+    if unstrafed_caster:
+        out.append(f'{base}Magic')
     return out
 
 

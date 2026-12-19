@@ -78,7 +78,7 @@ from asset_convert.havok.behavior_actions import (
     build_cast,
     build_swim,
     combat_idle_generator,
-    swim_state_modifier,
+    istate_modifier,
 )
 from asset_convert.havok.behavior_ragdoll import (
     RAGDOLL_RELEASE_T,
@@ -293,8 +293,7 @@ def _action_layer(gb, behavior_name, clips, hit_times, speeds, movement_types,
     add_vocal_idles(gb, root, clips, hit_times, vocal_states)
     eems = [equip_dispatch_modifier(gb, equip_dispatch),
             begin_cast_modifier(gb, cast_defs),
-            swim_state_modifier(gb, movement_types,
-                                any(mt.endswith('Swim') for mt in movement_types))]
+            istate_modifier(gb, movement_types)]
     default_gen_ref = combat_idle_generator(gb, cast_defs, default_sm)
     root.states.insert(0, gb.state(0, 'DefaultState', default_gen_ref,
                                    transitions=root.default_trans or None,
@@ -911,7 +910,9 @@ def _write_project_files(layout: dict, proj_dir: str, cs: _ClipSet,
     move_types = movement_type_names(
         layout['stem'],
         has_swim=bool(clips.get('swim', {}).get('forward')
-                      and speeds.get('swim')))
+                      and speeds.get('swim')),
+        unstrafed_caster=bool(cast_phase_defs(clips))
+        and not (speeds.get('left') and speeds.get('right')))
     sound_events = sorted({f'SoundPlay.TES4_{edid}_SNDR'
                            for c in cs.clip_meta
                            for _t, edid in c.get('sounds', []) if edid})
