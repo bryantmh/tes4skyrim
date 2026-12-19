@@ -243,6 +243,32 @@ def _finalize_adoption(writer) -> None:
           f"{added} renamed copies")
 
 
+def _embed_body_slots(st, export_dir, is_esm):
+    """Only a root TES4 master owns the shared Skyrim layout. Children inherit it.
+
+    See: docs/commentary/asset_convert_armor.md#body-slot-layout
+    """
+    from core.plugin_masters import export_source
+    if (not is_esm or len(st.writer.masters) != 1 or st.writer.masters[0].lower() != 'skyrim.esm'
+            or export_source(export_dir) or not st.by_type.get('CLOT') or not st.by_type.get('ARMO')):
+        return
+    from asset_convert.sources.skyrim_assets import find_skyrim_data
+    from tools.creature.patch_body_slots import add_body_slots
+    data = find_skyrim_data()
+    if not data or not os.path.isfile(os.path.join(data, 'Skyrim.esm')):
+        raise FileNotFoundError('Skyrim.esm is required for clothing and armor conversion')
+    add_body_slots(st.writer, os.path.join(data, 'Skyrim.esm'), os.path.join(st.plugin_out_dir, 'meshes'))
+
+
+def _write_master_and_assets(st, export_dir, is_esm):
+    """Emit the meshes generated at import time and the plugin that uses them."""
+    if getattr(st.writer, '_lava_stat_emitted', False):
+        _write_lava_mesh(st.plugin_out_dir, st.by_type)
+    _embed_body_slots(st, export_dir, is_esm)
+    os.makedirs(os.path.dirname(st.output_path) or '.', exist_ok=True)
+    st.writer.write(st.output_path)
+
+
 def run_finalize_phases(st, export_dir: str, phase_done, is_esm: bool) -> tuple:
     """Phase 5 onward: dialogue, side files, and the write.
 
@@ -270,11 +296,7 @@ def run_finalize_phases(st, export_dir: str, phase_done, is_esm: bool) -> tuple:
     t3 = time.time()
     print(f"\nConverted {st.converted} records ({st.errors} errors) in {t3-st.t2:.2f}s")
 
-    if getattr(st.writer, '_lava_stat_emitted', False):
-        _write_lava_mesh(st.plugin_out_dir, st.by_type)
-
-    os.makedirs(os.path.dirname(st.output_path) or '.', exist_ok=True)
-    st.writer.write(st.output_path)
+    _write_master_and_assets(st, export_dir, is_esm)
     phase_done('write output file')
 
     mpath = write_manifest(st.output_path, os.path.basename(st.output_path),

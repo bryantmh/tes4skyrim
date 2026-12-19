@@ -17,7 +17,7 @@ from core.gui.window import Pick, model, paint_rail, pick_row
 ITEMS = (
     ("runtime", ("package_runtime_dll",), "SKSE runtime",
      "LegacyRuntime, ArchiveLoader, CreatureRuntime and HavokWorldSize", "", ""),
-    ("body", ("modify_body_meshes",), "Body patch", "Creates a patch for the Skyrim NPC model and all your Skyrim plugins to enable seamless pants, pauldrons, and split gauntlets. Must be last in your load order", "",
+    ("body", ("modify_body_meshes",), "Body patch", "Root TES4 conversions include clothing and armor. Use this optional patch only for additional Skyrim plugins that override those slots.", "",
      "Plugins"),
     ("start", ("package_start_mod",), "Start mod", "A plugin that allows choosing which converted game to start, and gives your player an Elder Scroll to allow switching between games in one save", "", ""),
     ("journal", (), "Quest journal stage text", "Click a quest objective to read the text its stage had",

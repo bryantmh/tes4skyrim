@@ -531,7 +531,10 @@ for MOD2).
 
 **The rule: first person shows only geometry on the arms, shoulders and hands.** The
 mesh stage writes `1stPerson<name>` beside every worn variant it writes (`_0`
-and `_1`, or the plain mesh). A skinned shape keeps the triangles whose three
+and `_1`, the plain mesh, or all three). The Ring of Sunfire and Ring of
+Disrobing share a mesh but only the latter uses the weight slider. Track a
+plain worn reference separately from a ground model so both items have their
+first-person files. A skinned shape keeps the triangles whose three
 vertices are weighted most heavily to a bone named `Clavicle`, `UpperArm`
 (and its twists), `Forearm`, `Hand`, `Finger` or `Shield`; a rigid shape stays
 only when the mesh's `Prn` names such a node (a shield's `SHIELD`, which hangs
@@ -870,14 +873,22 @@ leaving holes on one side and skin poking through armor on the other.
 ## <a id="body-slot-layout"></a>Skyrim body slots shared by all three games
 
 **Code:** `asset_convert/character/body_slots.py`,
-`tools/creature/patch_body_slots.py`.
+`tools/creature/patch_body_slots.py`, `tes5_import/pipeline_finalize.py`.
+
+A root Oblivion conversion with Skyrim.esm as its only master writes the
+Skyrim RACE, ARMO and ARMA overrides directly into the converted ESM. The
+writer assigns each new skin addon a stable FormID from its original addon
+and section. The same mod contains the split skin meshes, including both
+weights and first-person hands. Child plugins inherit this layout. Rebuild
+records when upgrading an existing conversion, then disable any old Body
+Slots Patch plugin to test the converted ESM on its own.
 
 | Slot | Body section | Skyrim | Oblivion | Morrowind |
 |---|---|---|---|---|
 | 32 | torso, forearm ring (34) | cuirass, clothes | upper body | cuirass, shirt, robe |
-| 49 | pelvis, thighs, calves (38) | slot-32 items, by the patch | lower body | greaves, pants, skirt, robe |
+| 49 | pelvis, thighs, calves (38) | slot-32 items, by the conversion | lower body | greaves, pants, skirt, robe |
 | 33 | left hand | gauntlets | hands | left gauntlet, bracer, glove |
-| 59 | right hand | gauntlets, by the patch | hands | right gauntlet, bracer, glove |
+| 59 | right hand | gauntlets, by the conversion | hands | right gauntlet, bracer, glove |
 | 57 / 58 | none | -- | -- | left / right pauldron |
 
 49, 57, 58 and 59 are the CK wiki's recommended mod nodes (pelvis primary,
@@ -902,7 +913,7 @@ at the unsplit vanilla body, whose thighs are partition 32, so pants hid the
 Thighs addon while the torso addon went on drawing the legs.
 
 An addon draws only when its slots share a bit with its ARMO's own slots, so
-the patch also gives each skin ARMO 49 / 59 (not 38: `SkinNaked` itself lists
+the conversion also gives each skin ARMO 49 / 59 (not 38: `SkinNaked` itself lists
 only 30/32/33/37 while its addons carry 34/38). Measured on Skyrim.esm: of
 4298 ARMO -> ARMA links, 23 share no bit, and every one is an addon for a
 race the ARMO is never worn by (`NakedDogAA` on horse skins,
@@ -915,16 +926,16 @@ loop at 1.6.1170 RVA 0x213430 (reached from `TESObjectARMA::
 InitWornArmorAddon`, 0x2775d0) tests `race + 0x60` (its
 `BGSBipedObjectForm`) per slot for the first-person biped only. Every
 playable race lists 32/33/34/36/39/61, so slot 59 -- skin, gauntlet or
-glove -- never drew in first person. The patch gives every race listing 33
+glove -- never drew in first person. The conversion gives every race listing 33
 slot 59 too, and the pauldron slots 57/58: Morrowind pauldrons carry a
 first-person model, yet never drew there (confirmed on the headless
 instance: bonemold pauldrons absent during a sheathe, present after the
 patch). Vanilla Skyrim, Dawnguard and Dragonborn put no ARMO or ARMA in
 57/58. Nothing else is added: an addon with no first-person model falls
 back to its third-person one, so adding 49 would put greaves in the
-first-person view. A race override is only as late as the patch: a mod
-overriding the races later in the load order takes 59 away again, so the
-patch is built over the whole load order and loads last. Every FormID a
+first-person view. A later Skyrim mod overriding these races can remove
+slot 59 again. For custom load orders the optional standalone tool can
+merge those overrides into a separate plugin loaded last. Every FormID a
 race holds is translated into the patch's master list (xEdit's RACE
 definition: FormID lists, the ATKD attack spell at offset 8, alternate-
 texture lists). Records wait in their own plugin's master space until the

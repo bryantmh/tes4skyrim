@@ -173,6 +173,15 @@ def record_dir(export_dir, plugin: str) -> Path:
     return reg.record_dir(export_dir, plugin)
 
 
+def includes_body_slots(folder) -> bool:
+    """The converter ships the split lower body alongside the overrides in the same mod.
+
+    See: docs/commentary/asset_convert_armor.md#body-slot-layout
+    """
+    from asset_convert.sources import output_files
+    return output_files.exists(str(Path(folder) / 'meshes/actors/character/character assets/tes4/malebodylegs_0.nif'))
+
+
 def plugin_out_root(out_root, plugin: str, export_dir=None) -> Path:
     """The folder in `out_root` holding `plugin`'s converted artefacts.
 

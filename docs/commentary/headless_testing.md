@@ -448,14 +448,12 @@ prompt, New Game runs Skyrim's own cart opening with the converted world loaded:
 Skyrim's chargen opens the RaceSex menu, and actor positions read then are
 Skyrim's opening, not the chosen game's start.
 
-<a id="body-slots-patch"></a>Every build that links converted mods also links
-`output/Body Slots Patch` when it has been built (`body_patch_mods`), last in
-the load order, as a player installs it. Converted armor is made for the split
-skin it writes (torso, legs, calves and right hand as their own addons and
-slots: [body slots](asset_convert_armor.md#body-slot-layout)), so without it
-the instance shows how armor covers vanilla's unsplit body, not the player's.
-Its only master is Skyrim.esm. It is not rebuilt here: run
-`--modify-body-meshes` after a plugin's records change.
+<a id="body-slots-patch"></a>A converted Oblivion master includes its own
+[body slots](asset_convert_armor.md#body-slot-layout). `body_patch_mods`
+checks for the split legs mesh in the selected mod, loose or packed, and
+omits the legacy Body Slots Patch even if an older build remains on disk.
+For conversions without embedded slots the instance can still link an
+existing standalone patch last.
 
 `mwtest` launches with `TES_MW_TEST_CASES`/`TES_MW_TEST_RESULTS` set, `coc`s,
 and waits for the `done` line. MorrowindRuntime's test runner
