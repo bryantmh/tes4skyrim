@@ -960,18 +960,31 @@ skinned body parts under `meshes/creatures/`:
 **Code:** `apply_rest_visibility` in `asset_convert/nif/sequences.py`
 
 Oblivion drives per-node visibility from a `NiVisController` inside a
-`NiControllerSequence`. Where that sequence is script-triggered, Skyrim leaves it
-unplayed until the script fires — but the NODE still renders, because the engine
-only applies the sequence's keys while it is playing. So geometry Oblivion keeps
-hidden until mid-effect is visible from the moment the cell loads.
+`NiControllerSequence`. Skyrim leaves a script-triggered sequence unplayed until
+the script fires, but still renders the NODE, so the node's own hidden bit has to
+hold the state Oblivion loads the object into.
 
-`se11sheopooffx` is the case in point: its `Forward` sequence holds `Cone01` at
-visibility 0 until t=0.3 and hides it again at 12.93, and nothing ever plays the
-sequence (the STAT has no script), so the cone renders permanently — a large
-black cone over the effect. Applying the t=0 value as the node's authored rest
-state matches what the object looks like before its animation is triggered, which
-is the correct resting appearance in both engines. A node visible at t=0 is
-untouched.
+**What Oblivion loads it into** (`Oblivion.exe` 0x4e36eb-0x4e377e, the same code as
+FNV's `TESObjectREFR::InitAnimation`), for an object whose root has a
+`NiControllerManager` and which is not an open/close form:
+
+1. `Idle` and `SpecialIdle` are activated, whichever exist, and keep running.
+2. With neither, sequence 0 of the manager is activated, the object is updated once
+   at that sequence's first key, and the manager is stopped. The pose stays.
+
+So `resting_sequences` is the load sequences, else the first, and a node is hidden
+when one of those starts it hidden. A node no resting sequence controls keeps its
+authored flag.
+
+The rule before 2026-12-22 hid a node that ANY sequence starts hidden. Meshes that
+swap parts between states lost every part: 105 Better Cities buildings and windows
+hold a lit and an unlit pane on the same spot (`Unequip`, `Stagger`, `CastSelf`),
+and both shipped hidden, leaving empty window frames. The mod's readme says they are
+"unlit by default", which is sequence 0. Meshes whose hidden set changes: Better
+Cities 122 of 125 with visibility channels, Oblivion.esm 7 of 28, Shivering Isles 13
+of 29 (its others run `Idle` as AutoLoop, below), Nehrim 165 of 188 (147 of them
+harvest plants, which their `OnLoad` script already showed). Better Cities checked in
+game on the windows, Nehrim on a mushroom, unpicked and picked.
 
 **AutoPlay/AutoLoop sequences are skipped.** They RUN from cell load, so their
 own keys restore the node's visibility; baking the t=0 value in would hide

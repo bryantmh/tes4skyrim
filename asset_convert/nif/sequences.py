@@ -757,15 +757,31 @@ def _plays_from_cell_load(block):
                         AUTOLOOP_SEQUENCE.encode('latin-1'))
 
 
+#: Sequences Oblivion starts when an object loads, lowercase.
+_LOAD_SEQUENCES = (b'idle', b'specialidle')
+
+
+def resting_sequences(manager):
+    """The sequences whose start is the manager's object at rest, as Oblivion loads it.
+
+    Its Idle and SpecialIdle; without either, the first sequence, which the
+    engine poses at its first key and stops.
+    See: docs/commentary/asset_convert_nif.md#rest-visibility
+    """
+    sequences = [s for s in manager.controller_sequences if s is not None]
+    loaded = [s for s in sequences
+              if _plays_from_cell_load(s) or bytes(s.name or b'').lower() in _LOAD_SEQUENCES]
+    return loaded or sequences[:1]
+
+
 def apply_rest_visibility(root, stats=None):
-    """Hide nodes a sequence keeps invisible at time 0.
+    """Hide the nodes an object's resting sequence starts hidden.
 
     See: docs/commentary/asset_convert_nif.md#rest-visibility
     """
     hidden = 0
-    for block in root.tree():
-        if not isinstance(block, NifFormat.NiControllerSequence):
-            continue
+    managers = [b for b in root.tree() if isinstance(b, NifFormat.NiControllerManager)]
+    for block in (s for m in managers for s in resting_sequences(m)):
         if _plays_from_cell_load(block):
             continue
         for cb, name in _vis_entries(block):
