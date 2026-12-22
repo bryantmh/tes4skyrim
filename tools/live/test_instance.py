@@ -102,7 +102,7 @@ SKYRIM_INI = (('General', 'bAlwaysActive', '1'), ('General', 'sIntroSequence', '
 #: Low preset + a small hidden window; FULL volume (sandbox mutes): docs/commentary/headless_testing.md#sandbox-mute
 PREFS_INI = (('Display', 'bFull Screen', '0'), ('Display', 'bBorderless', '1'),
              ('Display', 'iSize W', '640'), ('Display', 'iSize H', '360'),
-             ('AudioMenu', 'fAudioMasterVolume', '1.0000'), ('General', 'bUpsellOwned', '1'))
+             ('AudioMenu', 'fAudioMasterVolume', '1.0000'), ('General', 'bUpsellOwned', '1'), ('General', 'bFreebiesSeen', '1'))
 #: The sandbox's audio switch: '1' muted, '0' unmuted, SANDBOX_QUIET a recorded run's level (game_bridge/sandbox).
 SANDBOX_MUTE = 'TES_SANDBOX_MUTE'
 #: A recorded run's game audio: unmuted at about -40 dB, so OBS's capture of the game measures every sound.

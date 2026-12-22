@@ -260,26 +260,26 @@ between (`quiet`, `hear` waits, gaps) came from text-timed lines.
 
 ## <a id="startup-popups"></a>Startup popups that pause the game
 
-Each opens a `MessageBoxMenu` (menu flag bit 0, pauses the game) a few
-seconds after the main menu, so world time stops for every later test. Both
-are settled in the INIs `launch` re-applies every time:
+The box is a `MessageBoxMenu` (menu flag bit 0, pauses the game) that opens
+7 to 9 s after launch, so world time stops for every later test. `launch`
+re-applies the INIs that settle it every time:
 
 | Popup | Cause | Setting |
 |---|---|---|
-| "Thanks for buying Skyrim Anniversary Edition! Download and activate?" | the Bethesda.net AE entitlement reply, with no CC files present (`0x946df0` -> `0x947630` -> `0x946250` on 1.6.1170) | `bEnablePlatform:Bethesda.net=0` |
+| "Thanks for buying Skyrim Anniversary Edition!" with one button, DOWNLOAD | the main menu shows it (`0x947630` -> `0x946250` on 1.6.1170) while `bFreebiesSeen` (`0x2017cb0`) is 0, and sets it to 1 as it does; `launch` rewrites SkyrimPrefs.ini, so it was 0 again every time | `bFreebiesSeen:General=1` |
+| `Login Menu` | OUR answer to that box: `press_message_button` pressed DOWNLOAD, which opens the Creations login | none needed once the box is gone |
 | "Couldn't connect to the Bethesda.net servers." | the main-menu login, still attempted with the platform off | `bAutoSkipMainMenuLogin:Bethesda.net=1` |
 
-`bUpsellOwned:General=1` (set in the player's own prefs) does not suppress
-the first. `smoke --settle` waits at the main menu first because both arrive
-late: a run that `coc`s within ~4 s escapes them by luck.
+Measured 2026-12-22, 16 s at the main menu: the box on 5 of 6 launches
+without `bFreebiesSeen`, 0 of 4 with it. `bUpsellOwned:General=1` and
+`bEnablePlatform:Bethesda.net=0` do not suppress it.
 
-The settings are not enough on their own. The login box still opened on 3 of
-6 launches with Morrowind.esm loaded (`MessageBoxMenu` over a pausing
-`Login Menu`). The exe only hands `bAutoSkipMainMenuLogin` to the main menu
-movie as an argument (`0x94505b`), so the race is inside the movie.
-`enter_cell` therefore force-hides both (UI message 4, kForceHide) before and
-after the `coc`. Message 3 (kHide) leaves a `MessageBoxMenu` open. The
-registered name of `LoginMenu::loginMenu` is `Login Menu`.
+`enter_cell` still dismisses popups before and after the `coc`; a script that
+enters a cell without it must check `open_menus` for a pausing menu first. The
+registered name of `LoginMenu::loginMenu` is `Login Menu`. A menu is
+force-hidden with UI message 4 (kForceHide); 3 (kHide) leaves a
+`MessageBoxMenu` open. `tcl` also stops all Havok simulation, not only the
+player's collision.
 
 A `MessageBoxMenu` is answered with its first button (`press_message_button`),
 not force-hidden: a box opened by a script's `Message.Show` waits for that
