@@ -63,6 +63,9 @@ SKELETON_NIFS = {False: 'base_anim.nif', True: 'base_anim_female.nif'}
 _SHIELD_SLOT = 10
 _SHIELD_BONE = 'Bip01 L Forearm'
 
+#: Slots whose rigid parts the body fit places. See: docs/commentary/asset_convert_armor.md#fitted-rigid-parts
+_FITTED_SLOTS = frozenset({4, 5, 6, 7, 8, 9, 11, 12, 15, 16, 17, 18, 19, 20, 21, 22})
+
 #: Part node whose own translation offsets a rigid part from its attach node.
 _BONE_OFFSET = 'BoneOffset'
 
@@ -645,9 +648,9 @@ def _adopt_shield(shape, part_root, frame, skel, root) -> None:
 def _adopt_rigid_world(shape, part_root, frame, bone, skel, place) -> list:
     """Skin a rigid part fully to its real bone, carried from base_anim onto the rest pose.
 
-    The reference body the Morrowind wrap field is fitted from needs its
-    rigid parts where the skinned rest holds their bone.
-    See: docs/commentary/asset_convert_armor.md#morrowind-wrap-field
+    Where the skinned rest holds its bone is where the reference body of the
+    Morrowind wrap field needs it, and what lets the field fit a worn part.
+    See: docs/commentary/asset_convert_armor.md#fitted-rigid-parts
     """
     root, bones = place[1], place[2]
     full = (_full_transform(shape, part_root) @ frame @ np.linalg.inv(skel.world[bone])
@@ -676,11 +679,12 @@ def _adopt_shape(shape, part, place) -> list:
     the attach node (OpenMW `CopyRigVisitor`); a file with no skin hangs
     whole on the node. `part` is (slot, attach node, part root, frame, rig),
     `rig` judged before any shape is adopted; `place` is (skeleton, worn
-    root, shared bones, flat Prn bones, rigid_world, centred: a pauldron's parts centred).
+    root, shared bones, flat Prn bones, fitted: slots whose rigid parts sit on real bones, centred: a
+    pauldron's parts centred).
     See: docs/commentary/asset_convert_armor.md#morrowind-armor-assembly
     """
     slot, node_name, part_root, frame, rig = part
-    skel, root, bones, flat, rigid_world = place[:5]
+    skel, root, bones, flat, fitted = place[:5]
     bone = skel.attach[node_name][0]
     if slot == _SHIELD_SLOT:
         _adopt_shield(shape, part_root, frame, skel, root)
@@ -689,7 +693,7 @@ def _adopt_shape(shape, part, place) -> list:
         if shape.skin_instance is None or not _wears(shape, PART_SHAPE_FILTERS.get(slot, node_name)):
             return []
         return _adopt_skinned(shape, part_root, skel, root, bones)
-    if rigid_world:
+    if slot in fitted:
         return _adopt_rigid_world(shape, part_root, frame, bone, skel, place)
     shift = skel.centring(slot) if place[5] else np.zeros(3)
     _adopt_rigid(shape, (slot, part_root, frame, shift), bone, skel, root, flat)
@@ -700,10 +704,12 @@ def assemble(skel: RestSkeleton, parts, roots, out_name: str,
              rigid_world: bool = False, centred: bool = False) -> NifFormat.Data:
     """One worn NIF from `parts`, each (slot, mesh path relative to a root).
 
-    `rigid_world` binds rigid parts to their real bones at the rest pose
-    instead of as Prn pieces, keeping the bone tree. `centred` (pauldrons)
-    centres arm parts on the Skyrim arm.
+    Rigid parts of `_FITTED_SLOTS` (every slot with `rigid_world`, none when
+    `centred`) are bound to their real bones at the rest pose, keeping the bone
+    tree, and the rest as Prn pieces. `centred` (pauldrons) centres arm parts
+    on the Skyrim arm.
     """
+    fitted = PART_ATTACH_NODES if rigid_world else frozenset() if centred else _FITTED_SLOTS
     loaded = []
     for slot, rel in parts:
         path = resolve_mesh(roots, rel, paths.EXPORT)
@@ -713,8 +719,8 @@ def assemble(skel: RestSkeleton, parts, roots, out_name: str,
         if node_name not in skel.attach:
             raise ValueError(f'slot {slot} has no attach node in the skeleton')
         loaded.append((slot, node_name, read_nif(source_files.read_bytes(path)).roots[0]))
-    skinned = rigid_world or any(
-        slot != _SHIELD_SLOT and shape.skin_instance is not None
+    skinned = any(
+        slot != _SHIELD_SLOT and (slot in fitted or shape.skin_instance is not None)
         for slot, _node, part_root in loaded for shape in _geometries(part_root))
     data, bones = skel.hierarchy()
     root = data.roots[0]
@@ -722,7 +728,7 @@ def assemble(skel: RestSkeleton, parts, roots, out_name: str,
     if not skinned:
         root.num_children = 0
         root.children.update_size()
-    place, used = (skel, root, bones, {}, rigid_world, centred), []
+    place, used = (skel, root, bones, {}, fitted, centred), []
     for slot, node_name, part_root in loaded:
         part = (slot, node_name, part_root,
                 _attach_frame(part_root, node_name, skel.attach[node_name][1]),

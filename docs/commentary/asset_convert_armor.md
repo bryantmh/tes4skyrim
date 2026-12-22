@@ -252,6 +252,17 @@ Skyrim orcs use the shared human head, and the Oblivion orc scalp differs from t
 through the human pair. The table lives in its own module so the import stage can route hair by
 it without loading the fitting code and scipy.
 
+### <a id="source-head-space"></a>A source head is measured about its own head bone
+
+**Code:** `read_head`, `head_bone_origin` in `source_head.py`
+
+Vanilla Fallout heads store their vertices about `Bip01 Head` (z -7.4..15.1)
+and carry the skeleton offset in the skin data. A replacer may store the same
+head in skeleton space: the one in this New Vegas install (`HeadMaleHD`) spans
+z 105.4..127.9. Read as face space, that threw every pair of glasses about 117
+units down. `read_head` subtracts the place the shape's own bind puts the head
+bone, which is ~0 for the vanilla heads.
+
 ### The source head is shifted to meet the target's nose first
 <a id="source-head-nose-shift"></a>
 
@@ -802,8 +813,8 @@ The record's part list is the authored coverage:
   the 44 forearm-ring vertices it was meant to reach. A second ARMA per
   knee-covering piece (calves 38 + the ARMO's slots, priority 1, holding
   only the calf fill in its own `_calves` mesh, the main ARMA dropping 38)
-  made those greaves invisible in game. Knee greaves still carry ankle skin
-  over boots: every shape of the worn mesh, fill included, is partition 49.
+  made those greaves invisible in game. What
+  replaced it: [the calves stay the body's](#knee-skin).
 
 `PART_PARTITIONS` was measured on `malebody_0.nif`: Skyrim's 34 is only the
 ForearmTwist2 ring above the wrist (44 verts), the rest of the forearm, the
@@ -849,6 +860,40 @@ overlays and the hood cloth are not (`body_slots.is_skin_shape`).
 Helmets: an open helm fills only the Hair part (18 of 58 vanilla helmets), so
 the exporter drops the Head bit and the ARMA stops hiding the face
 ([equipment slots](tes4_export_morrowind.md#equipment-slots)).
+
+### <a id="knee-skin"></a>Greaves and robes leave the calves to the body
+
+A Morrowind part list names the knee apart from the ankle; Skyrim's calf slot
+38 holds both. Until 2026-12-22 a knee claimed 38, which hid the calf, so the
+converter baked the ankle's skin into the greaves. Boots could not hide it
+(every shape of the worn mesh is partition 49), and a strip of it showed on
+the outer calf of glass greaves with glass boots. In `Morrowind.esm` 61
+records list knees without ankles: 8 greaves and 53 robes.
+
+The knee is now fill-only (`FILL_REACH`): it claims nothing, the body patch's
+own Calves addon goes on drawing, and boots hide that addon. Boots without
+greaves still fill the bare knee.
+
+The calves file reaches 2.5 units higher than the baked skin did, so on its
+own this pushed skin through the back of the glass kneepiece's cuff.
+None of the cuff's vertices are under the skin (pushing sunk vertices out moved
+0 of them); the calf bulges through the flat faces between them. So
+`seat_over_body` casts from the skin inward and pushes out every face it finds
+just beneath, rigid parts included, at both weights. Trimming the calves file
+instead would leave a hole under every other game's gear.
+
+## <a id="body-splice-surface"></a>The splice clip measures to the source skin's surface
+
+**Code:** `_proximity_mask` in `skin_replacement.py`.
+
+Skyrim body triangles are spliced in where they lie within 3.8 units of the
+body skin the armor embedded. Until 2026-12-22 that distance was to the skin's
+VERTICES. Fallout's body has edges up to 9.2 units long, so a Skyrim vertex in
+the middle of a large triangle was over 3.8 from any corner and its triangles
+were dropped: 6 to 66 per raider outfit, the see-through holes in the bare back
+of `ArmorRaider01` and `ArmorRaider02`. It is now the distance to the surface.
+Sampled effect: 19 of 20 Fallout 3 body pieces with skin gained triangles, 0 of
+12 in Oblivion, 1 of 8 in Nehrim (8 triangles).
 
 ## <a id="exact-skin-cut"></a>Exact cut along a reference body's part border
 
@@ -1204,7 +1249,9 @@ For scale, the same poses stretch the Skyrim body's own shoulder skin
 The Morrowind pose cache turns the arm into Skyrim's rest pose but keeps
 Morrowind's joints and bone lengths: posed, the right shoulder sits 6.4 units
 off Skyrim's, the elbow 8.9, the wrist 5.4, and the upper arm is 18.1 long
-against Skyrim's 22.8. A robe sleeve (radius ~5.5) therefore hung beside the
+against Skyrim's 22.8. (That was the searched pose for the whole arm. The [wear pose](#morrowind-wear-pose)
+now puts the forearm and hand on Skyrim's joints, so only the upper arm is seated here and weight below the
+elbow counts as arm already in place.) A robe sleeve (radius ~5.5) therefore hung beside the
 Skyrim arm and swung about a joint 9 units away (mangled in game), and the
 wrap's correction crumpled it further (52% of `0commonurobeu02` sleeve edges
 off by >15% vs the T-pose source). Each vertex's upper-arm and forearm share
@@ -1240,6 +1287,57 @@ forearms and cuirass; a skirt groin and legs), so no skin fill is baked under
 the sleeves; the record's part list alone left Skyrim arm skin poking through.
 The weight copy in `arm_weights.py` now covers the upper arm too, so a
 sleeve spreads over Skyrim's upper-arm twist bones as vanilla robes do.
+
+## <a id="morrowind-wear-pose"></a>Morrowind wear pose: solved, not searched
+
+**Code:** `tools/generators/morrowind_wear_pose.py` (builds `wear_pose_morrowind[_female].json`),
+`asset_convert/character/morrowind_pose.py`, `skin_retarget.pose_vertices`.
+
+The animation search scores joint positions over the poses Morrowind animates. Its best frame left the
+right elbow 8.9 units off Skyrim's, the wrist 5.4 off and 27 degrees turned, the finger bases 3.0-6.2 off
+and 33-64 degrees turned, the knee 10.3 and the hip 7.2 off. The body fit then projected the hand onto the
+wrong sides of Skyrim's: gloves sank into the hand and cuffs stood beside the forearm.
+
+The wear pose keeps the searched clavicle and upper arm and solves the rest:
+
+- **Hand and fingers** by landmarks of the two bare hands. Morrowind's `Finger1` is the index finger and
+  `Finger2` carries middle, ring and little, so each bone is fitted (Kabsch) to the stretch of finger curve
+  its mesh covers, with a point toward the back of the hand at each sample to fix the roll. Residual
+  0.27-0.93 units.
+- **Forearm, thigh, calf, foot, trunk** put on Skyrim's joints and turned onto its directions. The forearm
+  takes half of the hand's roll, having no twist bone.
+- **Lengths** by `pose_wearable`: calf 37.4 against 28.0, thigh 32.5 against 35.6, trunk 37.9 against 44.2.
+
+**Short cuirasses.** Morrowind's cuirass hem (z 79.6-81.5) overlaps its greaves (top 86.5) by 5-7 units.
+Rigid greaves were moved onto Skyrim's pelvis, 7 units lower, while the skinned cuirass stayed at 78.8, so
+every cuirass and shirt showed the midriff. The trunk segment (pelvis to neck) carries both.
+
+The leg joints need the trunk: with the hips left in place the exact legs sheared skirts (edges stretched
+over 60%: 1.1% before, 6.2%), with the trunk moved too 0.5%.
+
+NPC clips still retarget by the searched pose (`SEARCHED_POSE_MORROWIND`), so animations do not change.
+
+**Not for Oblivion or FO3/FNV.** The same exact pose on their caches fitted no closer and distorted more
+(Oblivion gauntlets 3.3% -> 15.0% of edges over 25%, cuirasses 10.1% -> 11.8%; FNV outfits 22.4% ->
+25.8%): their searched poses are already within 0.3-3.8 units.
+
+**Reverted:** the exact upper arm. It left a square step at the shoulder of capes and robes, whose torso side
+is weighted wholly to `Spine2`; the eased seat ([below](#morrowind-arm-segments)) keeps it smooth.
+
+## <a id="fitted-rigid-parts"></a>Morrowind's rigid hand, forearm and leg parts take the body fit
+
+**Code:** `_FITTED_SLOTS` in `asset_convert/character/morrowind_armor.py`.
+
+Morrowind hangs bracers, greaves, pants, boots and shoes as rigid parts. Hung on the Skyrim bone they missed
+the flesh, which lies elsewhere around Skyrim's bones: bracers stood beside the forearm and greaves in front
+of the thigh. Those slots are now bound to their real bone at the rest pose, as the wrap field's reference
+body is, so they are posed, stretched and fitted like skin. Vertices under the Skyrim skin: bracers 19% -> 0,
+pants 13% -> 3%, greaves 12% -> 5%, boots 5% -> 1%. Upper-arm, shoulder, chest and head parts stay Prn
+pieces: fitted, shirt sleeves came apart above the elbow. A pauldron keeps its own fit.
+
+The engine culls a skinned shape by its bones' bounding spheres. A fitted one-bone part kept the sphere of
+its Morrowind placement, so the greaves' groin piece vanished whenever the camera came close (seen in game).
+`_rebind` refits the spheres of every Morrowind shape. Confirmed in game, close up and full figure.
 
 ## <a id="morrowind-pose-cache"></a>Morrowind rest skeleton and pose cache
 

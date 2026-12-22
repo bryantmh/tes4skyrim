@@ -8,6 +8,7 @@ from asset_convert.character.body_wrap import morph_converted_to_weight1
 from asset_convert.character.fill_weight import put_places, skin_places
 from asset_convert.character.first_person import first_person_copy, first_person_path
 from asset_convert.character.head_gear import is_ground_model
+from asset_convert.character.morrowind_fill import seat_over_body
 from asset_convert.character.wearable_plan import mesh_is_female
 from asset_convert.nif.mesh_scan_emit import (record_scan_alias, record_scan_entry,
                                               record_scan_removal)
@@ -72,6 +73,7 @@ def _write_weight1(data, buf, src_path, root, ext) -> bytes:
         on_skin = skin_places(data, female)
         if morph_converted_to_weight1(data, female):
             put_places(on_skin)
+            seat_over_body(data, wp.mesh_skin_fill(), female, 1)
             buf1 = io.BytesIO()
             data.write(buf1)
             w1_bytes = buf1.getvalue()

@@ -102,20 +102,6 @@ CLEAR_K = 24               # triangles per clearance query.  12 was too few at
 # reliability -> 0), which is where shirt cuffs and collars kept clipping.
 # Hand/foot triangles stay hard-masked to 0 (gauntlets/boots replace them).
 REL_FLOOR = 0.4
-# Skin weight on this bone marks head gear.  This USED to force such geometry
-# back to the plain FK result plus the hand-tuned ARMOR_PIECE_OFFSETS helmet
-# constants, because the field was built from body/hands/feet only and had no
-# head surface to interpolate from.  The field now includes a fitted head and
-# ears, so the gate is inert whenever `has_head` is set (see deform_geoms_wrap)
-# and survives only as the fallback for fields built before the head group.
-# Head ONLY — the OB body upperbody mesh includes the neck, so Neck/Neck1
-# regions have real field coverage and gating them regresses cuirass collars.
-# Bone renaming may already have run by the time the wrap deform sees a NIF
-# (converted hair ships skinned to 'NPC Head [Head]'), so head detection must
-# accept BOTH naming conventions -- matching only the Oblivion name silently
-# classified every converted hair mesh as non-head, so it never took the head
-# group's correction at all.
-HEAD_BONES = ('Bip01 Head', 'NPC Head [Head]')
 # Correction-field smoothing at load (body-graph Jacobi passes).  Sweep on
 # iron cuirass/gauntlets/boots (2026-07-10): more passes monotonically lowers
 # armor edge distortion but slowly reintroduces clipping; 12 = best tradeoff
@@ -135,10 +121,10 @@ from asset_convert.character.wrap_mesh import (
     group_mean as _group_mean, smooth_group_field as _smooth_group_field,
     weld_groups)
 from asset_convert.character.skin_retarget import (
-    SKEL_OBLIVION, SKYRIM, deform_vertices_animation_fk, load_animation_deltas, load_skeleton,
+    SKEL_OBLIVION, SKYRIM, load_skeleton, pose_vertices,
     m44_to_np)
 from asset_convert.character import head_fit
-from asset_convert.character.source_head import fit_race
+from asset_convert.character.source_head import HEAD_BONES, fit_race
 from asset_convert.nif.nifcore import NifFormat
 
 
@@ -654,11 +640,10 @@ def deform_geoms_wrap(skinned_geoms, skel_root, field, female: bool, weight: int
     See: docs/commentary/asset_convert_armor.md#body-wrap-armor-fitting
     """
     destination = destination or SKYRIM
-    bone_deltas, alias = load_animation_deltas(src_skel, destination), oblivion_alias_map(src_skel)
-    if not bone_deltas:
-        return 0
+    alias = oblivion_alias_map(src_skel)
     pre_fk = _pre_fk_world(skinned_geoms, skel_root)
-    deform_vertices_animation_fk(skinned_geoms, skel_root, bone_deltas)
+    if not pose_vertices(skinned_geoms, skel_root, src_skel, destination):
+        return 0
     s = _gather(skinned_geoms, skel_root, pre_fk, alias, field)
     if s is None:
         return 0

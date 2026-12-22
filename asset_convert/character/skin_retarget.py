@@ -540,9 +540,18 @@ _anim_delta_cache: dict = {}
 SKEL_MORROWIND = {False: _GENERATED_DIR / 'skeleton_bones_morrowind.json',
                   True: _GENERATED_DIR / 'skeleton_bones_morrowind_female.json'}
 
-#: female -> the pose cache built over that Morrowind skeleton.
-_ANIM_POSE_MORROWIND = {False: _GENERATED_DIR / 'best_animation_pose_morrowind.json',
-                        True: _GENERATED_DIR / 'best_animation_pose_morrowind_female.json'}
+#: female -> the pose the animation search found over that Morrowind skeleton; NPC clips retarget by it.
+SEARCHED_POSE_MORROWIND = {False: _GENERATED_DIR / 'best_animation_pose_morrowind.json',
+                           True: _GENERATED_DIR / 'best_animation_pose_morrowind_female.json'}
+
+#: female -> the wear pose solved from it. See: docs/commentary/asset_convert_armor.md#morrowind-wear-pose
+_WEAR_POSE_MORROWIND = {False: _GENERATED_DIR / 'wear_pose_morrowind.json',
+                        True: _GENERATED_DIR / 'wear_pose_morrowind_female.json'}
+
+
+def morrowind_rig(src_skel):
+    """Whether a Morrowind rest skeleton is the female one; None for any other game's."""
+    return next((female for female, path in SKEL_MORROWIND.items() if src_skel is load_skeleton(path)), None)
 
 
 def _pose_path(src_skel) -> Path:
@@ -555,9 +564,9 @@ def _pose_path(src_skel) -> Path:
     """
     if src_skel is None:
         return _ANIM_POSE_PATH
-    for female, skel_path in SKEL_MORROWIND.items():
-        if src_skel is load_skeleton(skel_path) and _ANIM_POSE_MORROWIND[female].exists():
-            return _ANIM_POSE_MORROWIND[female]
+    female = morrowind_rig(src_skel)
+    if female is not None:
+        return _WEAR_POSE_MORROWIND[female]
     if is_fallout_skeleton(src_skel) and _ANIM_POSE_FALLOUT.exists():
         return _ANIM_POSE_FALLOUT
     return _ANIM_POSE_PATH
@@ -1023,6 +1032,27 @@ def _rig_skeleton(data, morrowind: bool, female: bool) -> dict:
     return _source_skeleton(data)
 
 
+def pose_vertices(skinned_geoms, skel_root, src_skel, destination=None) -> bool:
+    """Pose every non-Prn shape onto `destination`'s rest by the source rig's pose cache; False without one.
+
+    Morrowind's proportions differ too much for a rigid pose, so its shapes are stretched as well;
+    morrowind_pose is imported here because it imports this module.
+    See: docs/commentary/asset_convert_armor.md#morrowind-wear-pose
+    """
+    destination = destination or SKYRIM
+    deltas = load_animation_deltas(src_skel, destination)
+    if not deltas:
+        return False
+    female = morrowind_rig(src_skel)
+    if female is None:
+        deform_vertices_animation_fk(skinned_geoms, skel_root, deltas)
+        return True
+    from asset_convert.character.morrowind_pose import pose_wearable
+    rigs = (src_skel, load_skeleton(destination.skeletons[female]), destination.bone_map(src_skel))
+    pose_wearable(skinned_geoms, skel_root, deltas, rigs)
+    return True
+
+
 def _deform_vertices(skinned_geoms, skel_root, ob_skel, female, morrowind, wrap, destination=None) -> None:
     """Phase B: the destination's body wrap when its field loads, else the plain FK pose.
 
@@ -1045,9 +1075,7 @@ def _deform_vertices(skinned_geoms, skel_root, ob_skel, female, morrowind, wrap,
             print(f'      [WRAP] wrap deform failed ({e}) — falling back to FK')
             wrapped = 0
     if not wrapped:
-        bone_deltas = load_animation_deltas(ob_skel, destination)
-        if bone_deltas:
-            deform_vertices_animation_fk(skinned_geoms, skel_root, bone_deltas)
+        pose_vertices(skinned_geoms, skel_root, ob_skel, destination)
 
 
 def _node_depth(node, parent_map) -> int:
@@ -1137,11 +1165,15 @@ def _rebind(skinned_geoms, skel_root, targets, prn_out, authored) -> int:
 
     `targets` is (Skyrim skeleton, source bone map); `authored` is
     (authored body part, allowed body parts, `_bind`'s Prn frames or None).
+    Without frames (Morrowind) every shape's bone spheres are refit: its parts
+    were moved and reweighted, and the engine culls by those spheres.
     """
     for block, is_prn, prn_bone_name in skinned_geoms:
         if is_prn and prn_out is not None:
             prn_out.add(id(block))
         _bind(block, prn_bone_name if is_prn else None, skel_root, targets, authored[2])
+        if authored[2] is None:
+            _fit_bone_spheres(block)
         regen_skin_partition(block, block.skin_instance, get_block_name(block), bone_name=prn_bone_name,
                              authored_body_part=authored[0], authored_allowed=authored[1])
     return len(skinned_geoms)
@@ -1250,8 +1282,11 @@ def _skyrim_surface(gender: str, group: str, weight: int):
 
 
 def _skyrim_pose_body(data, src_path: str, morrowind: bool) -> int:
-    """A reference body part FK-posed onto Skyrim's rig, no wrap; how many shapes."""
-    return retarget_skin_to_skyrim(data, src_path=src_path, allow_wrap=False, morrowind=morrowind)
+    """A reference body part posed as its wearables are just before their wrap; how many shapes."""
+    skel_root, _bones, skinned_geoms = _collect_skin_targets(data)
+    bake_geoms_to_bind_pose(skinned_geoms, skel_root)
+    pose_vertices(skinned_geoms, skel_root, _rig_skeleton(data, morrowind, mesh_is_female(src_path)))
+    return len(skinned_geoms)
 
 
 #: Skyrim's rig and body, the destination every Skyrim conversion retargets onto.

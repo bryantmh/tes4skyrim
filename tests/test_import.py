@@ -392,6 +392,14 @@ class TestConverters:
         assert not head_slots(0x2)
         assert SkinFill(hidden_skin(head_slots(0x3)), frozenset({0, NECK_PART})).shown() == []
 
+    def test_morrowind_greaves_leave_the_calf_to_the_body(self):
+        """Knee pieces neither claim nor fill the calves, which boots hide; boots fill the bare knee."""
+        greaves, boots = (4, 19, 20, 21, 22), (15, 16, 17, 18)
+        calves = 1 << 8
+        assert not coverage_bits(greaves) & calves and coverage_bits(boots) & calves
+        assert not {17, 18} & set(SkinFill(hidden_skin(covered_partitions(greaves)), frozenset(greaves)).shown())
+        assert {19, 20} <= set(SkinFill(hidden_skin(covered_partitions(boots)), frozenset(boots)).shown())
+
     def test_armo_armor_type_enum(self):
         """ArmorType: 0=Light, 1=Heavy, 2=Clothing per wbArmorTypeEnum."""
         rec = {'Signature': 'ARMO', 'FormID': '00000300', 'RecordFlags': '0',

@@ -146,3 +146,19 @@ def test_source_head_latches_with_the_plan():
     assert (wearable_plan.mesh_source_head(False), wearable_plan.mesh_source_head(True)) == ('m.nif', None)
     wearable_plan.latch_variants(None, 'a.nif', '.')
     assert wearable_plan.mesh_source_head(False) is None
+
+
+def test_source_head_is_measured_about_its_head_bone():
+    """A head stored in skeleton space reads the same as one stored about its head bone."""
+    from asset_convert.character.source_head import head_bone_origin
+    from asset_convert.nif.nifcore import NifFormat
+    skin = NifFormat.NiSkinData()
+    skin.num_bones = 1
+    skin.bone_list.update_size()
+    bind = skin.bone_list[0].skin_transform
+    bind.rotation.set_identity()
+    bind.scale = 1.0
+    bind.translation.z = -112.84
+    shape = SimpleNamespace(skin_instance=SimpleNamespace(bones=[SimpleNamespace(name=b"Bip01 Head")], data=skin))
+    assert np.allclose(head_bone_origin(shape), (0.0, 0.0, 112.84))
+    assert np.allclose(head_bone_origin(SimpleNamespace(skin_instance=None)), 0.0)

@@ -15,6 +15,7 @@ from asset_convert.character.morrowind_coverage import NECK_PART
 from asset_convert.character.morrowind_fill import seat, skin_field
 from asset_convert.character.skin_retarget import load_skeleton, regen_skin_partition
 from asset_convert.character.skyrim_overrides import SBP_30_HEAD
+from asset_convert.character.wrap_mesh import closest_point_on_triangles, geom_triangles
 from asset_convert.nif.nifcore import NifFormat
 
 
@@ -175,10 +176,9 @@ def collect_skin_info(data,  src_path: str = '') -> dict:
                 section_bones.add(sk_name)
             if section_bones:
                 entry['sections'].append(section_bones)
-                # Store actual vertex positions for proximity-based clipping.
                 verts = _forward_skin_verts(block)
                 if verts:
-                    entry.setdefault('section_verts', []).append(verts)
+                    entry.setdefault('section_tris', []).append(np.array(verts)[geom_triangles(block)])
 
     # Build result with bone expansion and per-nif bbox
     _BONE_EXPANSIONS = {
@@ -203,7 +203,7 @@ def collect_skin_info(data,  src_path: str = '') -> dict:
             for extra in _BONE_EXPANSIONS.get(base_bone, []):
                 bone_set.add(extra)
         result[nif_name] = {'bones': bone_set, 'sections': entry['sections'],
-                            'section_verts': entry.get('section_verts', [])}
+                            'section_tris': entry.get('section_tris', [])}
 
     return result
 
@@ -240,33 +240,37 @@ def partition_skin_info(fill, female: bool, race=None) -> dict:
                for male_nif, female_nif, held in _BODY_NIF_PARTITIONS]
     if NECK_PART in fill.shown():
         sources.append((HEAD_NECKS[(female, race)] + '_0.nif', frozenset({SBP_30_HEAD}), None))
-    return {nif_name: {'bones': set(), 'sections': [], 'section_verts': [],
+    return {nif_name: {'bones': set(), 'sections': [], 'section_tris': [],
                        'partitions': held & fill.partitions, 'field': cut_field}
             for nif_name, held, cut_field in sources if held & fill.partitions}
 
 
-#: Cloud points compared per chunk in the proximity clip, bounding its memory.
-_CLOUD_CHUNK = 256
+#: Source triangles compared per chunk in the proximity clip, bounding its memory.
+_SURFACE_CHUNK = 256
 
 
-def _proximity_mask(points, section_verts, threshold: float) -> np.ndarray:
-    """Per point: within `threshold` of the sections' point cloud; all True without one."""
-    if not section_verts:
+def _proximity_mask(points, section_tris, threshold: float) -> np.ndarray:
+    """Per point: within `threshold` of the sections' surface ((n, 3, 3) corners each); all True without one.
+
+    See: docs/commentary/asset_convert_armor.md#body-splice-surface
+    """
+    if not section_tris:
         return np.ones(len(points), dtype=bool)
-    cloud = np.array([p for sec in section_verts for p in sec], dtype=np.float32)
-    pts = points.astype(np.float32)
-    min_dist_sq = np.full(len(pts), np.inf, dtype=np.float32)
-    for start in range(0, len(cloud), _CLOUD_CHUNK):
-        diff = pts[:, np.newaxis, :] - cloud[np.newaxis, start:start + _CLOUD_CHUNK, :]
-        np.minimum(min_dist_sq, (diff * diff).sum(axis=2).min(axis=1), out=min_dist_sq)
-    return min_dist_sq < threshold ** 2
+    surface = np.concatenate(section_tris)
+    near = np.zeros(len(points), dtype=bool)
+    for start in range(0, len(surface), _SURFACE_CHUNK):
+        left = np.flatnonzero(~near)
+        chunk, pts = surface[start:start + _SURFACE_CHUNK], points[left, None, :]
+        closest = closest_point_on_triangles(pts, chunk[None, :, 0], chunk[None, :, 1], chunk[None, :, 2])
+        near[left] = (((closest - pts) ** 2).sum(axis=2) < threshold ** 2).any(axis=1)
+    return near
 
 
-def clip_body_geom(ss, section_verts: list = None, proximity_threshold: float = 6.0,
+def clip_body_geom(ss, section_tris: list = None, proximity_threshold: float = 6.0,
                    partitions=None, field=None):
     """Clip a skin shape (a body_slots.SlotShape) to the region matching removed body skin.
 
-    `section_verts` (post-retarget vertex lists) keeps triangles whose verts
+    `section_tris` (post-retarget triangle corners) keeps triangles whose verts
     all lie within `proximity_threshold` of them; `partitions` keeps only
     triangles in those body parts; `field(points)` then cuts the rest exactly
     at its zero line, keeping the negative side.
@@ -275,7 +279,7 @@ def clip_body_geom(ss, section_verts: list = None, proximity_threshold: float = 
     """
     t = ss.shape.translation
     points = ss.arrays['verts'] + np.array([t.x, t.y, t.z])
-    keep = _proximity_mask(points, section_verts, proximity_threshold)[ss.tris].all(axis=1)
+    keep = _proximity_mask(points, section_tris, proximity_threshold)[ss.tris].all(axis=1)
     if partitions:
         keep &= np.isin(ss.parts, list(partitions))
     arrays, tris = ss.arrays, ss.tris[keep]
@@ -845,12 +849,12 @@ def _splice_nif(nif_name: str, info: dict, armor, sk_skel, fill_body_part) -> li
     `armor` is (root, bone map, occlusion surface).
     """
     armor_root, bone_map, armor_surf = armor
-    section_verts = info.get('section_verts', []) or None
+    section_tris = info.get('section_tris', []) or None
     spliced = []
     for ss in load_body_geom(nif_name):
         if not _spliceable(ss.shape):
             continue
-        clip_result = clip_body_geom(ss, section_verts=section_verts,
+        clip_result = clip_body_geom(ss, section_tris=section_tris,
                                      proximity_threshold=3.8,
                                      partitions=info.get('partitions'),
                                      field=info.get('field'))

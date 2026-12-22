@@ -319,12 +319,12 @@ class TestCollectSkinInfo:
             for name in sec:
                 assert isinstance(name, str), f"Section {i} bone name not a str: {name!r}"
 
-    # --- Section verts structure -------------------------------------------
 
-    def test_section_verts_stored(self, male_cuirass_info):
+    def test_section_tris_stored(self, male_cuirass_info):
+        """The body entry carries the embedded skin's triangles."""
         body_info = male_cuirass_info["malebody_0.nif"]
-        assert "section_verts" in body_info
-        assert len(body_info["section_verts"]) > 0, "Should have at least one section vert cloud"
+        assert "section_tris" in body_info
+        assert len(body_info["section_tris"]) > 0, "Should have at least one section surface"
 
 
 # ===========================================================================
@@ -417,21 +417,22 @@ class TestLoadBodyGeom:
 # ===========================================================================
 @skipif_no_body
 class TestClipBodyGeom:
-    def test_no_section_verts_keeps_all_verts(self):
-        """With no section_verts, clip_body_geom must keep every vertex."""
+    def test_no_section_tris_keeps_all_verts(self):
+        """With no section_tris, clip_body_geom must keep every vertex."""
         for ss in load_body_geom("malebody_0.nif"):
             if not is_skin_shape(ss.shape):
                 continue
-            verts, _, _, tris, _, _ = clip_body_geom(ss, section_verts=None)
+            verts, _, _, tris, _, _ = clip_body_geom(ss, section_tris=None)
             assert len(verts) == len(ss.arrays['verts'])
             assert len(tris) == len(ss.tris)
 
-    def test_section_verts_clips_spatially(self):
+    def test_section_tris_clips_spatially(self):
+        """A surface over one spot keeps only the triangles near it."""
         ss = next(s for s in load_body_geom("malebody_0.nif")
                   if is_skin_shape(s.shape))
-        full = clip_body_geom(ss, section_verts=None)
+        full = clip_body_geom(ss, section_tris=None)
         t = ss.shape.translation
-        tight = clip_body_geom(ss, section_verts=[[(t.x, t.y, t.z + 120.0)]],
+        tight = clip_body_geom(ss, section_tris=[np.full((1, 3, 3), (t.x, t.y, t.z + 120.0))],
                                proximity_threshold=3.0)
         assert tight is None or len(tight[0]) < len(full[0]), "Tight cloud should reduce verts"
 
@@ -2138,3 +2139,11 @@ class TestFillOcclusionTrim:
         # ...and without it, that same armor is 40 units away and covers none
         unmoved = drop_armor_covered_tris(fill, surf, (0.0, 0.0, 0.0))
         assert unmoved[3] == fill[3]
+
+
+def test_proximity_reaches_the_middle_of_a_large_source_triangle():
+    """A point on the source skin is near it even when every source vertex is out of range."""
+    from asset_convert.character.skin_replacement import _proximity_mask
+    face = np.array([[[0.0, 0.0, 0.0], [12.0, 0.0, 0.0], [0.0, 12.0, 0.0]]])
+    points = np.array([[4.0, 4.0, 0.5], [4.0, 4.0, 9.0]])
+    assert _proximity_mask(points, [face], 3.8).tolist() == [True, False]

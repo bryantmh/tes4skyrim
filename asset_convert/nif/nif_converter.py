@@ -66,6 +66,7 @@ from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                      strip_body_skin_geometry)
 from asset_convert.character.head_gear import (is_ground_model,
                                                strip_gnd_skin)
+from asset_convert.character.morrowind_fill import seat_over_body
 from asset_convert.character.prn_skin import get_prn_bone
 from asset_convert.character.skin_bone_cap import cap_skin_bones
 from asset_convert.nif.nif_passes import (add_animobject_bged, wrap_root_transform,
@@ -1043,6 +1044,8 @@ def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset, race=None
     if body_nibs is None:
         return
     fill = wp.mesh_skin_fill()
+    if not body_nibs:
+        seat_over_body(data, fill, mesh_is_female(src_path))
     if body_nibs or fill:
         fill_bp = (cls['authored_bp'] if cls['single_slot'] else slot_for_offset) or 32
         splice_body_geometry(data, body_nibs, fill_body_part=fill_bp, fill=fill,

@@ -31,11 +31,12 @@ PART_PARTITIONS = {2: (SBP_32_BODY,), 3: (SBP_32_BODY,), 4: (SBP_49_LOWER_BODY,)
                    11: (SBP_32_BODY, SBP_34_FOREARMS), 12: (SBP_32_BODY, SBP_34_FOREARMS),
                    13: (SBP_32_BODY,), 14: (SBP_32_BODY,), 15: (SBP_37_FEET,),
                    16: (SBP_37_FEET,), 17: (SBP_38_CALVES,), 18: (SBP_38_CALVES,),
-                   19: (SBP_38_CALVES,), 20: (SBP_38_CALVES,), 21: (SBP_49_LOWER_BODY,),
+                   19: (), 20: (), 21: (SBP_49_LOWER_BODY,),
                    22: (SBP_49_LOWER_BODY,), 23: (SBP_32_BODY,), 24: (SBP_32_BODY,)}
 
-#: Fill-only reach: groin and upper legs start above the torso file's Oblivion waist cut; the neck runs up the head.
-FILL_REACH = {2: (SBP_30_HEAD,), 4: (SBP_32_BODY,), 21: (SBP_32_BODY,), 22: (SBP_32_BODY,)}
+#: Fill-only reach: groin and upper legs start above Oblivion's waist cut, the neck runs up the head, knees top the calves.
+FILL_REACH = {2: (SBP_30_HEAD,), 4: (SBP_32_BODY,), 19: (SBP_38_CALVES,), 20: (SBP_38_CALVES,),
+              21: (SBP_32_BODY,), 22: (SBP_32_BODY,)}
 
 #: Every Skyrim body partition a part can overlap.
 BODY_PARTITIONS = frozenset(p for parts in PART_PARTITIONS.values() for p in parts)
@@ -133,3 +134,8 @@ class SkinFill(NamedTuple):
         return [slot for slot, parts in PART_PARTITIONS.items()
                 if slot not in self.covered
                 and self.partitions.intersection(parts + FILL_REACH.get(slot, ()))]
+
+    def over_body(self) -> frozenset:
+        """Skin partitions the body goes on drawing under a covered part that claims none: the calves in greaves."""
+        return frozenset(p for slot in self.covered if PART_PARTITIONS.get(slot) == ()
+                         for p in FILL_REACH[slot]) - self.partitions
