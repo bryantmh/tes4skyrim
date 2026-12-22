@@ -524,6 +524,16 @@ stock: never byte-compare (see the measurements below). FaceFXWrapper was reject
 and its mutex string is compressed and unpatchable). A line whose source ships its own `.lip` never reaches
 LipGenerator: [source-lip-conversion](#source-lip-conversion).
 
+### <a id="lipgenerator-lookup"></a>Where LipGenerator is looked for (2026-12-22)
+
+`find_lipgenerator` tries `external/lipgen/` beside TESRACT.exe (`paths.LIPGEN`, under `DATA_ROOT`), then
+`app/external/lipgen/`, then `Tools/LipGen/LipGenerator/` of the Skyrim chosen in Setup, then of the
+registered one. Before, a release looked only in `app/external/lipgen/` (the message said
+`external/lipgen/`) and read the registry itself, so a player whose Setup named another game folder (one
+Skyrim per Mod Organizer 2 instance) was stopped before Sounds with the tool installed. The `app/` folder
+stays in the list because players put it there to get past that; an update replaces `app/`, so the data
+folder comes first.
+
 ### <a id="lipgenerator-job-loop"></a>One LipGenerator process per worker, many jobs (2026-12-14)
 
 **Code:** `asset_convert/audio/lipgen.py` (`LOOP_PATCH`, `LipWorker`).

@@ -215,6 +215,7 @@ def _xwmaencode() -> 'Missing | None':
 
 
 def _lipgenerator() -> 'Missing | None':
+    from asset_convert import paths
     from asset_convert.audio.audio_converter import find_lipgenerator
     if find_lipgenerator():
         return None
@@ -223,7 +224,7 @@ def _lipgenerator() -> 'Missing | None':
         'Generating .lip lip-sync tracks for every voiced line',
         'Install the Skyrim SE Creation Kit (free on Steam) -- the tool lands in\n'
         '<Skyrim SE>\\Tools\\LipGen\\LipGenerator\\\n'
-        'or copy it (with its FonixData.cdf) to external/lipgen/',
+        f'or copy it (with its FonixData.cdf) to {paths.LIPGEN}',
     )
 
 

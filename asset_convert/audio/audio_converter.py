@@ -50,6 +50,7 @@ from asset_convert.audio.lip_convert import skyrim_lip
 from asset_convert.audio.lipgen import LipWorker, build_lipgen_pool
 from asset_convert.audio.voice_takes import authored_prefixes, take_rank
 from asset_convert.audio.xwma_loop import XwmaEncoder, encoder_pool
+from source_paths import find_game_path, load_config
 
 #: Assumed when a caller omits extract_dir; the source registry lives here.
 _DEFAULT_EXPORT = paths.EXPORT
@@ -160,37 +161,19 @@ def find_xwmaencode(search_dir: 'str | None' = None) -> 'str | None':
 
 
 def find_lipgenerator(search_dir: 'str | None' = None) -> 'str | None':
-    """Return the path to LipGenerator.exe (SSE Creation Kit lip-sync tool).
+    """Return the path to LipGenerator.exe (SSE Creation Kit lip-sync tool), used in place beside its FonixData.cdf.
 
-    Search order:
-      1. Explicit search_dir (if provided)
-      2. external/lipgen/ under the project root
-      3. <SSE install>/Tools/LipGen/LipGenerator/ (via registry)
-
-    The exe reads FonixData.cdf from its own directory, so it must be found
-    in place (or copied together with the .cdf).
+    Looks in `search_dir`, external/lipgen beside TESRACT.exe, the same folder inside app/ (where older
+    builds looked), then Tools/LipGen of the Skyrim chosen in Setup and of the registered one.
+    See: docs/commentary/asset_convert_audio.md#lipgenerator-lookup
     """
-    candidates = []
-    if search_dir:
-        candidates.append(Path(search_dir) / 'LipGenerator.exe')
-    candidates.append(paths.EXTERNAL / 'lipgen' / 'LipGenerator.exe')
-    try:
-        import winreg
-        for subkey in (r'SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition',
-                       r'SOFTWARE\Bethesda Softworks\Skyrim Special Edition'):
-            try:
-                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, subkey) as key:
-                    install, _ = winreg.QueryValueEx(key, 'Installed Path')
-                candidates.append(Path(install) / 'Tools' / 'LipGen'
-                                  / 'LipGenerator' / 'LipGenerator.exe')
-            except (FileNotFoundError, OSError):
-                continue
-    except ImportError:
-        pass
-    for cand in candidates:
-        if cand.is_file():
-            return str(cand)
-    return None
+    folders = [search_dir] if search_dir else []
+    folders += [paths.LIPGEN, paths.EXTERNAL / 'lipgen']
+    for data in (find_game_path('skyrimse', load_config()), find_game_path('skyrimse')):
+        if data:
+            folders.append(Path(data).parent / 'Tools' / 'LipGen' / 'LipGenerator')
+    found = (Path(folder) / 'LipGenerator.exe' for folder in folders)
+    return next((str(exe) for exe in found if exe.is_file()), None)
 
 
 def pack_fuz(lip_bytes: bytes, audio_bytes: bytes) -> bytes:

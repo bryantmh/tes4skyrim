@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from asset_convert import paths
+from asset_convert.audio import audio_converter
 from asset_convert.audio.audio_converter import (
     VOICE_FILENAME_RE,
     VOICE_OUTPUT_VERSION,
@@ -339,6 +341,26 @@ def test_organize_voice_files_converts_the_source_lip(tmp_path):
     fuz = (tmp_path / 'output' / 'sound' / 'Voice' / plugin / 'TES4MaleNord' / 'hello_0000a1b2_1.fuz').read_bytes()
     lip_size = struct.unpack_from('<I', fuz, 8)[0]
     assert fuz[12:12 + lip_size] == skyrim_lip((voice_src / 'hello_0000a1b2_1.lip').read_bytes())
+
+
+# ---------------------------------------------------------------------------
+# find_lipgenerator
+# ---------------------------------------------------------------------------
+
+def test_lipgenerator_is_found_in_every_folder_a_player_may_use(tmp_path, monkeypatch):
+    """Beside the launcher, inside app/, in the Skyrim chosen in Setup, then in the registered one."""
+    data, app = tmp_path / 'data' / 'lipgen', tmp_path / 'app'
+    games = {True: tmp_path / 'chosen' / 'Data', False: tmp_path / 'registered' / 'Data'}
+    monkeypatch.setattr(paths, 'LIPGEN', data)
+    monkeypatch.setattr(paths, 'EXTERNAL', app)
+    monkeypatch.setattr(audio_converter, 'load_config', lambda: {'tes5DataPath': 'x'})
+    monkeypatch.setattr(audio_converter, 'find_game_path', lambda game, config=None: str(games[bool(config)]))
+    assert find_lipgenerator() is None
+    folders = [data, app / 'lipgen'] + [g.parent / 'Tools' / 'LipGen' / 'LipGenerator' for g in games.values()]
+    for folder in reversed(folders):
+        folder.mkdir(parents=True)
+        (folder / 'LipGenerator.exe').touch()
+        assert find_lipgenerator() == str(folder / 'LipGenerator.exe')
 
 
 # ---------------------------------------------------------------------------
