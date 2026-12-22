@@ -2,9 +2,9 @@
 
 See: docs/commentary/asset_convert_falloutnv.md#creature-guns
 """
-from asset_convert.havok.behavior_actions import modifier_generator, timed_triggers
+from asset_convert.havok.behavior_actions import modifier_generator
 from asset_convert.havok.behavior_clips import clip_state_name, gun_state_name
-from asset_convert.havok.behavior_nodes import F_LOCAL, F_WILD
+from asset_convert.havok.behavior_nodes import F_LOCAL, F_WILD, timed_triggers
 from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_END_EVENT, DRAW_EVENTS, FIRE_EVENT, GUN_CLASS_VAR,
                                                          GUN_CLASSES, RELEASE_EVENT, RELEASED_EVENT, SHOT_EVENT,
                                                          SHOT_EXIT_EVENTS)

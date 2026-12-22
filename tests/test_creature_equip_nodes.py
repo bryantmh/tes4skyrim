@@ -45,6 +45,19 @@ def _rig(sheaths=False):
     return root
 
 
+def test_a_rig_without_bip01_bones_takes_its_sheaths_on_the_root():
+    """The riekling's `B_Bip01` rig still gets every sheath, unseen, so no weapon falls back to its feet."""
+    root = _node('Scene Root')
+    _node('WEAPON', _node('B_Bip01 R Hand', _node('B_Bip01 Pelvis', root)))
+    data = NifFormat.Data()
+    data.roots = [root]
+    add_creature_equip_nodes(data)
+    nodes = _by_name(root)
+    for name in ('WeaponSword', 'WeaponDagger', 'WeaponAxe', 'WeaponMace', 'WeaponBack', 'WeaponBow', 'WeaponStaff'):
+        node, parent = nodes[name]
+        assert parent == 'Scene Root' and node.scale < 0.01
+
+
 def _by_name(root):
     """{name: (node, parent name)} over the rig tree."""
     out = {}
@@ -59,16 +72,16 @@ def _by_name(root):
     return out
 
 
-def test_sheath_with_no_authored_counterpart_hides_the_weapon():
-    """Oblivion creatures never show a sheathed weapon, so a synthesized sheath node is hidden."""
+def test_sheath_with_no_authored_counterpart_shrinks_the_weapon():
+    """Oblivion creatures never show a sheathed weapon, so a synthesized sheath node is too small to see."""
     nodes = _by_name(_rig())
     for name in ('WeaponSword', 'WeaponDagger', 'WeaponAxe', 'WeaponMace'):
         node, parent = nodes[name]
-        assert parent == 'Bip01 Pelvis' and node.flags & 1, name
+        assert parent == 'Bip01 Pelvis' and node.scale < 0.01, name
     for name in ('WeaponBack', 'WeaponBow', 'WeaponStaff'):
         node, parent = nodes[name]
-        assert parent == 'Bip01 Spine2' and node.flags & 1, name
-    assert not nodes['WEAPON'][0].flags & 1
+        assert parent == 'Bip01 Spine2' and node.scale < 0.01, name
+    assert nodes['WEAPON'][0].scale == 1.0
 
 
 def test_authored_sheaths_are_renamed_and_shared_visibly():
@@ -78,19 +91,47 @@ def test_authored_sheaths_are_renamed_and_shared_visibly():
     for name, parent, z in (('WeaponSword', 'Bip01 Pelvis', 14.0), ('WeaponMace', 'Bip01 Pelvis', 14.0),
                             ('WeaponBack', 'Bip01 Spine2', 11.0), ('WeaponBow', 'Bip01 Spine2', 11.0)):
         node, got = nodes[name]
-        assert got == parent and not node.flags & 1, name
+        assert got == parent and node.scale == 1.0, name
         assert abs(node.translation.z - z) < 1e-6, name
 
 
+def _handless(authored=None):
+    """A handless rig (root 40 up, 100-unit bound) through `add_creature_equip_nodes`; `authored` names a head node."""
+    scene = _node('Scene')
+    body = _node('Bip01 NonAccum', _node('Bip01', scene, (0.0, 0.0, 40.0)))
+    head = _node('Bip01 Head', body, (0.0, 23.0, 5.0))
+    if authored:
+        _node(authored, head, (0.0, 2.0, 3.0))
+    bound = NifFormat.BSBound()
+    bound.center.z = bound.dimensions.z = 50.0
+    scene.num_extra_data_list = 1
+    scene.extra_data_list.update_size()
+    scene.extra_data_list[0] = bound
+    data = NifFormat.Data()
+    data.roots = [scene]
+    add_creature_equip_nodes(data)
+    return scene, _by_name(scene)
+
+
+@pytest.mark.parametrize('name', ['NPC L MagicNode [LMag]', 'NPC R MagicNode [RMag]'])
+def test_a_rig_without_hands_casts_from_its_magic_node_or_its_aim_height(name):
+    """Nehrim's spider casts from its magicNode; a Morrowind netch from 0.75 of its bound, not from the floor."""
+    assert _handless('magicNode')[1][name][1] == 'magicNode'
+    scene, nodes = _handless()
+    node, parent = nodes[name]
+    assert parent == 'Bip01 NonAccum'
+    assert node.get_transform(scene).m_43 == pytest.approx(75.0)
+
+
 @pytest.mark.skipif(not os.path.exists(GOBLIN), reason='goblin export assets missing')
-def test_converted_goblin_skeleton_keeps_sheaths_hidden(tmp_path):
-    """The node walk resets every node's flags; the hidden sheath nodes must still ship hidden."""
+def test_converted_goblin_skeleton_keeps_sheaths_unseen(tmp_path):
+    """The shipped sheath nodes are too small to see, and the hand nodes full size."""
     out = tmp_path / 'skeleton.nif'
     convert_nif(GOBLIN, str(out), creature=True)
     data = NifFormat.Data()
     with open(out, 'rb') as fh:
         data.read(fh)
-    flags = {bytes(b.name).decode('latin-1'): b.flags for b in data.blocks if isinstance(b, NifFormat.NiNode)}
+    scales = {bytes(b.name).decode('latin-1'): b.scale for b in data.blocks if isinstance(b, NifFormat.NiNode)}
     for name in ('WeaponSword', 'WeaponMace', 'WeaponBack', 'WeaponBow'):
-        assert flags[name] & 1, name
-    assert not flags['WEAPON'] & 1 and not flags['SHIELD'] & 1
+        assert scales[name] < 0.01, name
+    assert scales['WEAPON'] == scales['SHIELD'] == 1.0

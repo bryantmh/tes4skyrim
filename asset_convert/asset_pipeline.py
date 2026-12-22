@@ -287,6 +287,8 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
         if parallax:
             _write_parallax_notice(plugin_dir)
         _persist_mesh_manifests(stats['mesh_conversion'], asset_dir, bool(mesh_subdirs) or not shared)
+    if source_files.is_dir(mesh_src) and not textures_only:
+        _split_magic_art(rec_dir, mesh_src, mesh_dst, stats)
     if mesh_subdirs:
         return stats
     stats['borrowed'] = build_borrowed(rec_dir, output_dir, plugin_dir, plan, parallax, textures_only)
@@ -294,8 +296,6 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
         _profile_hair_and_grass(
             rec_dir, plugin_dir, stats, skip_hair or not source_files.is_dir(mesh_src),
             _master_meshes(rec_dir, output_dir, extract_dir))
-    if source_files.is_dir(mesh_src) and not textures_only:
-        _split_magic_art(rec_dir, mesh_src, mesh_dst, stats)
     _textures_and_stamp(shared, stamp, (asset_dir, rec_dir, plugin_dir, output_dir, ns), stats)
     return stats
 
@@ -404,7 +404,7 @@ def _profile_hair_and_grass(rec_dir, plugin_dir, stats, skip_hair,
 
 
 def _split_magic_art(rec_dir, mesh_src, mesh_dst, stats):
-    """Derive the per-phase magic-effect meshes beside the converted tree."""
+    """Derive the per-phase meshes of every magic effect this run converted, a scoped run included."""
     stats['magic_art'] = magic_art.split_effect_meshes(rec_dir, mesh_src, mesh_dst)
     print(f"  Magic effect phase meshes: {stats['magic_art']['written']} written "
           f"from {stats['magic_art']['sources']} models "

@@ -67,6 +67,7 @@ OB_SKEL_JSON = os.path.join(GENERATED_DIR, "skeleton_bones_oblivion.json")
 # Import module under test
 # ---------------------------------------------------------------------------
 from asset_convert.character.skin_retarget import (
+    bake_block_transform,
     load_skeleton,
     skin_transform_to_np,
     m44_to_np,
@@ -1124,7 +1125,6 @@ def test_bake_block_transform_folds_offset_into_verts():
     the origin, 'default' at x=-1.6) rendered as a centered half plus a shifted
     half once the bone position was ADDED to each shape's own translation.
     """
-    from asset_convert.character.skin_retarget import bake_block_transform
     shape = NifFormat.NiTriShape()
     shape.translation.x, shape.translation.y, shape.translation.z = -1.6, 0.0, 0.0
     data_blk = NifFormat.NiTriShapeData()
@@ -1144,6 +1144,21 @@ def test_bake_block_transform_folds_offset_into_verts():
     assert data_blk.vertices[0].y == pytest.approx(3.0)
     assert data_blk.vertices[0].z == pytest.approx(4.0)
     assert shape.scale == pytest.approx(1.0)
+
+
+def test_a_scaled_part_bakes_with_unit_normals():
+    """Oblivion's bear head is authored at 1/71 scale under a 71x node; its normals came out 71 long."""
+    shape = NifFormat.NiTriShape()
+    shape.scale = 71.12
+    shape.data = NifFormat.NiTriShapeData()
+    shape.data.num_vertices = 1
+    shape.data.has_vertices = shape.data.has_normals = True
+    shape.data.vertices.update_size()
+    shape.data.normals.update_size()
+    shape.data.vertices[0].x = shape.data.normals[0].x = 1.0
+    bake_block_transform(shape)
+    assert shape.data.vertices[0].x == pytest.approx(71.12)
+    assert shape.data.normals[0].x == pytest.approx(1.0)
 
 
 # ---------------------------------------------------------------------------

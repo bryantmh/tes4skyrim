@@ -86,6 +86,7 @@ ARTIFACTS = {
         # kills the import.
         required=('behavior_hkx', 'body_dir', 'skeleton_nif', 'project_hkx',
                   'bodies')),
+    'creature_bodies.json': Artifact(version=1, stage='--creatures-only', required=()),
 }
 
 

@@ -11,7 +11,7 @@ from tes4_export.tes4_reader import Subrecord
 from tes5_import.base.text_reader import get_formid
 from tes5_import.generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from tes5_import.record_types import magic_art
-from tes5_import.record_types.equipment import attack_spell, convert_ENCH, hand_spell
+from tes5_import.record_types.equipment import actor_spells, attack_spell, convert_ENCH, hand_spell
 from tes5_import.record_types.magic import (MGEF_DATA_SIZE, O_CASTING_ART,
                                             O_CASTING_LIGHT, O_HIT_SHADER, SUN_CONDITIONS,
                                             _fill_art, code_to_fid, mgef_tail,
@@ -202,3 +202,44 @@ def test_actor_power_is_an_either_hand_copy():
     assert struct.unpack_from('<I', _sub(writer.records[-1][1], b'SPIT'), 8)[0] == 2
     spell = dict(power, **{'SPIT.Type': '0'})
     assert hand_spell(0x1000, spell, writer) == 0x1000
+
+
+def test_actor_touch_spell_flies_only_its_touch_distance(monkeypatch):
+    """An actor's hostile touch spell is an Aimed copy whose projectile ends at the source's touch; a ranged one is not copied.
+
+    See: docs/commentary/tes5_import_magic.md#actor-touch-reach
+    """
+    register_mgef_formids([{'Signature': 'MGEF', 'FormID': '00000500', 'EditorID': 'FRDG', 'DATA.Flags': '1'}])
+    writer = _Writer()
+    monkeypatch.setitem(magic_art._state, 'writer', writer)
+    monkeypatch.setattr(magic_art, '_companions', {})
+    bite = {'Signature': 'SPEL', 'FormID': '00001000', 'EditorID': 'alit bite', 'SPIT.Type': '0', 'EffectCount': '1',
+            'Effect[0].EFID': 'FRDG', 'Effect[0].Type': 'Touch'}
+    reaches = []
+    for rec in (bite, dict(bite, EditorID='tes3 bite', **{'Effect[0].MorrowindIndex': '27'})):
+        assert hand_spell(0x1000, rec, writer) != 0x1000
+        spell = [data for sig, data in writer.records if sig == 'SPEL'][-1]
+        assert struct.unpack_from('<I', _sub(spell, b'SPIT'), _SPIT_DELIVERY)[0] == 2
+        shot = [data for sig, data in writer.records if sig == 'PROJ'][-1]
+        reaches.append(struct.unpack_from('<f', _sub(shot, b'DATA'), 12)[0])
+    assert [round(r, 2) for r in reaches] == [256.0, 184.96]
+    assert hand_spell(0x1000, dict(bite, **{'Effect[0].Type': 'Target'}), writer) == 0x1000
+
+
+def test_a_spell_that_summons_and_strikes_is_two_for_an_actor():
+    """Its list names a Self summon and a separate attack; a spell that only strikes is named as is.
+
+    See: docs/commentary/tes5_import_magic.md#summon-and-strike
+    """
+    register_mgef_formids([{'Signature': 'MGEF', 'FormID': '00000500', 'EditorID': 'FRDG', 'DATA.Flags': '1'},
+                           {'Signature': 'MGEF', 'FormID': '00000501', 'EditorID': 'ZSTA', 'DATA.Flags': '262144'}])
+    writer = _Writer()
+    wrath = {'Signature': 'SPEL', 'FormID': '00001000', 'EditorID': 'wrath', 'SPIT.Type': '0', 'EffectCount': '2',
+             'Effect[0].EFID': 'ZSTA', 'Effect[0].Type': 'Self',
+             'Effect[1].EFID': 'FRDG', 'Effect[1].Type': 'Target', 'Effect[1].Magnitude': '15'}
+    assert len(set(actor_spells(0x1000, wrath, writer)) - {0x1000}) == 2
+    made = [data for sig, data in writer.records if sig == 'SPEL']
+    assert [struct.unpack_from('<I', _sub(d, b'SPIT'), _SPIT_DELIVERY)[0] for d in made] == [0, 2]
+    assert [struct.unpack_from('<f', _sub(d, b'EFIT'))[0] for d in made] == [0.0, 15.0]
+    bolt = dict(wrath, EffectCount='1', **{'Effect[0].EFID': 'FRDG', 'Effect[0].Type': 'Target'})
+    assert actor_spells(0x1000, bolt, writer) == [0x1000]

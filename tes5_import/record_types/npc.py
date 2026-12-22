@@ -17,7 +17,8 @@ from ..actors.combat_style import actor_combat_style
 from ..actors.confidence import flee_memberships, flee_spells
 from ..actors.stat_factions import stat_memberships
 from ..base.constants import TES5_SKILL_ORDER
-from ..actors.creature_races import TES5_HEALTH_LEVEL_BONUS, spell_record
+from ..actors.creature_levels import TES5_HEALTH_LEVEL_BONUS
+from ..actors.creature_races import spell_record
 from ..actors.disease_contact import HUMANOID_ATTACKS, actor_diseases, attack_subs
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors import npc_face_morrowind as morrowind_faces

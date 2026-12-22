@@ -618,7 +618,7 @@ Playable Oblivion races map directly to Skyrim equivalents by EditorID:
     doing that gave every other creature on that race the first one's HP
     (measured: 345 Nehrim actors, e.g. all three StartCelleTroll variants at 15 HP
     instead of 450). Per-creature health lives entirely in the per-record
-    `ACBS.HealthOffset` (`creature_health_offset`). Creatures that get no
+    `ACBS.HealthOffset` (`creature_levels.health_and_level`). Creatures that get no
     generated race fall back to a vanilla Skyrim race, which has the same 50 base,
     so one formula covers both.
   - Zero-health TES4 creatures are **intentional corpse props** (52 Nehrim, 45

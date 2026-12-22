@@ -9,6 +9,7 @@ See: docs/commentary/asset_convert_shader.md
 
 from asset_convert.game_paths import (HYBRID_NAMESPACE, current_namespace, find_nocase,
                                       folder_names)
+import functools
 import os
 import time
 
@@ -63,6 +64,9 @@ CUTOUT_THRESHOLD = 128
 
 #: `parallax.classify_alpha` verdicts for a cut-out mask: hard-edged or soft-edged.
 _MASK_KINDS = ('binary', 'bimodal')
+
+#: Per-mesh stats key: the mesh belongs to a creature. See: docs/commentary/asset_convert_shader.md#creature-blend
+CREATURE_MESH = '_creature_mesh'
 
 #: Per-mesh stats key: the source is a Morrowind NIF, whose engine never derives a `<diffuse>_g` glow map.
 MORROWIND_SOURCE = '_morrowind_source'
@@ -418,6 +422,25 @@ def is_cutout_mask(diffuse_rel, stats) -> bool:
     return src is not None and _classify_alpha(src).kind in _MASK_KINDS
 
 
+@functools.lru_cache(maxsize=1024)
+def _source_coverage(src) -> str:
+    """The `parallax.alpha_coverage` of a resolved texture path; 'soft' when it cannot be read."""
+    try:
+        return parallax.alpha_coverage(source_files.read_bytes(src))
+    except OSError:
+        return 'soft'
+
+
+def diffuse_coverage(diffuse_rel, stats) -> str:
+    """The diffuse's source `parallax.alpha_coverage`; 'soft' when it cannot be found or read.
+
+    See: docs/commentary/asset_convert_shader.md#creature-blend
+    """
+    src = resolve_source_texture(diffuse_rel, stats.get('_src_path', ''),
+                                 stats.get('_tex_fallback', ())) if diffuse_rel else None
+    return _source_coverage(src) if src is not None else 'soft'
+
+
 def _plan_parallax(diffuse_rel, stats):
     """The height map's texture path for this diffuse, or None.
 
@@ -697,10 +720,10 @@ class _ShaderInputs:
 
     __slots__ = ('diffuse_path', 'glow_path', 'authored_normal', 'has_double_sided',
                  'alpha_prop', 'tex_apply_mode', 'emissive_r', 'emissive_g',
-                 'emissive_b', 'material_alpha', 'emissive_animated',
+                 'emissive_b', 'emissive_mult', 'material_alpha', 'emissive_animated',
                  'vertex_lighting_mode', 'flip_ctrl', 'tex_transforms',
                  'shader_declared_unlit', 'is_refraction', 'refraction_strength', 'base_map', 'clamp_mode',
-                 'is_water')
+                 'is_water', 'fire_refraction')
 
     def __init__(self, tex_transforms):
         """Start from the no-properties defaults, carrying the UV transforms in."""
@@ -713,6 +736,7 @@ class _ShaderInputs:
         self.emissive_r = 0.0
         self.emissive_g = 0.0
         self.emissive_b = 0.0
+        self.emissive_mult = 1.0
         self.material_alpha = 1.0
         self.emissive_animated = False
         self.vertex_lighting_mode = 1
@@ -721,6 +745,7 @@ class _ShaderInputs:
         self.shader_declared_unlit = False
         self.is_refraction = False
         self.refraction_strength = None
+        self.fire_refraction = True
         self.base_map = None
         self.clamp_mode = None
         self.is_water = False
@@ -735,18 +760,29 @@ def _harvest_texturing(prop, out):
     out.base_map = base_map([prop]) or out.base_map
 
 
-#: Bethesda's material name on every TES4 refraction surface.
-REFRACTION_MATERIAL = 'refractf'
+#: First word of a TES4 refraction surface's material name -> whether it is the fire kind (docs: #refraction-surfaces).
+REFRACTION_MATERIALS = {'refract': False, 'refractf': True}
+
+
+def _emissive_mult(prop) -> float:
+    """A material's emissive multiplier; 1.0 for a 0 that a BSMaterialEmittanceMultController animates."""
+    ctrl = prop.controller
+    while ctrl is not None and not isinstance(ctrl, NifFormat.BSMaterialEmittanceMultController):
+        ctrl = ctrl.next_controller
+    return float(prop.emit_multi) or (0.0 if ctrl is None else 1.0)
 
 
 def _harvest_material(prop, out):
-    """Fold one NiMaterialProperty's emissive, alpha and refraction flag in."""
+    """Fold one NiMaterialProperty's emissive (a multiplier too on FO3/FNV), alpha and refraction flag in."""
     color = prop.emissive_color
     out.emissive_r, out.emissive_g, out.emissive_b = color.r, color.g, color.b
+    out.emissive_mult = _emissive_mult(prop)
     out.material_alpha = prop.alpha
     out.emissive_animated = _has_emissive_animation(prop)
     name = bytes(prop.name).rstrip(b'\x00').decode('latin-1', 'replace')
-    out.is_refraction = out.is_refraction or name.lower() == REFRACTION_MATERIAL
+    fire = REFRACTION_MATERIALS.get(name.split(' ')[0].lower())
+    if fire is not None:
+        out.is_refraction, out.fire_refraction = True, fire
 
 
 def _harvest_pp_lighting(prop, out):

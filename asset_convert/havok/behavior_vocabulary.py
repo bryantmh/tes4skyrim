@@ -89,6 +89,9 @@ MAGIC_EVENTS = [
     'Spell_Interrupt', 'InterruptCast', 'Magic_Equip',
 ]
 
+#: Our own: a charged spell or drawn bow was held too long, so its holder walks on with it.
+HOLD_EVENTS = ['holdTimeout']
+
 #: Added when a guard clip exists.
 BLOCK_EVENTS = ['blockStart', 'blockStop', 'blockHitStart', 'blockHitStop']
 
@@ -105,8 +108,7 @@ BOW_EVENTS = ['bowAttackStart', 'bowDrawn', 'attackRelease', 'arrowAttach',
 def equip_events(clips):
     """One enter-event per equip/unequip state, in stance order.
 
-    The root wildcard routes weaponDraw/weaponSheathe to whichever matches
-    the engine-set iRightHandType.
+    The actor's idles send the one its right-hand item calls for (`creature_idles`).
     """
     out = []
     for stance in sorted(clips.get('equip', {})):
@@ -131,6 +133,8 @@ def graph_events(clips, vocal_states=None, sound_events=None, getup=False):
         events += BLOCK_EVENTS
     if bow_phase_defs(clips):
         events += BOW_EVENTS
+    if cast_phase_defs(clips) or bow_phase_defs(clips):
+        events += HOLD_EVENTS
     if clips.get('gun'):
         events += [e for e in GUN_FIRE_EVENTS if e not in events]
     events += [evt for _s, evt, _a in (vocal_states or [])]

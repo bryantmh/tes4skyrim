@@ -11,6 +11,7 @@ import re
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -18,7 +19,7 @@ import pytest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
-from asset_convert.havok import hkx_behavior
+from asset_convert.havok import creature_bodies, creature_mesh, creature_pipeline, hkx_behavior
 from asset_convert.havok.animation_data import setdata_block_lines
 from asset_convert.havok.mount import shared_preload
 from asset_convert.havok.kf_decode import (decode_kf, eval_bspline,
@@ -27,6 +28,8 @@ from asset_convert.havok.kf_decode import (decode_kf, eval_bspline,
 from asset_convert.havok.hkx_xml import HKXCMD
 from asset_convert.sources import source_files
 from asset_convert.nif.nifcore import NifFormat
+from tes5_import.actors import creature_projects
+from tes5_import.base.artifact_schema import write_artifact
 
 DOG_DIR = os.path.join(REPO, 'export', 'Oblivion.esm', 'meshes',
                        'creatures', 'dog')
@@ -159,6 +162,19 @@ class TestSkeletonHkx:
             rec = quat_xyzw_to_mat33(mat33_to_quat_xyzw(m))
             assert np.abs(np.array(rec) - np.array(orig)).max() < 1e-5
 
+    def test_root_is_the_child_named_as_one(self):
+        """A helper chain authored before `Bip01` is not taken for the rig."""
+        from asset_convert.havok.hkx_skeleton import collect_bones, find_skeleton_root
+        data, scene = NifFormat.Data(), NifFormat.NiNode()
+        scene.name = b'Scene Root'
+        for name in (b'Foothold', b'Bip01'):
+            top, accum = NifFormat.NiNode(), NifFormat.NiNode()
+            top.name, accum.name = name, name + b' NonAccum'
+            top.add_child(accum)
+            scene.add_child(top)
+        data.roots = [scene]
+        assert [b.source for b in collect_bones(find_skeleton_root(data))] == ['Bip01', 'Bip01 NonAccum']
+
     @needs_hkxcmd
     def test_generate_and_roundtrip(self, tmp_path):
         from asset_convert.havok.hkx_skeleton import generate_skeleton_hkx
@@ -269,6 +285,13 @@ class TestPerPluginProjectNamespace:
         assert a['fs_dir'] == os.path.join('actors', 'tes4', 'oblivion',
                                            'scamp')
 
+    def test_a_folder_outside_ascii_is_named_in_ascii(self):
+        """Nehrim's umlaut goblin gets ASCII paths, distinct from its `ue` sibling's."""
+        from asset_convert.havok.hkx_behavior import project_layout
+        layout = project_layout('Wüstengoblin', 'nehrim')
+        assert all(value.isascii() for value in layout.values())
+        assert layout['fs_dir'] != project_layout('wuestegoblin', 'nehrim')['fs_dir']
+
     def test_layout_is_namespaced_per_GAME(self):
         """A second game's creature of the same name is a distinct project."""
         from asset_convert.game_paths import set_namespace
@@ -367,7 +390,7 @@ class TestProjectFilePaths:
 
     def test_a_folder_without_a_skeleton_names_the_usual_path(self, tmp_path):
         """With no skeleton in any case, the path handed on is `skeleton.nif`."""
-        assert hkx_behavior._skeleton_nif(str(tmp_path)) == os.path.join(
+        assert hkx_behavior.rig_path(str(tmp_path)) == os.path.join(
             str(tmp_path), 'skeleton.nif')
 
 
@@ -670,6 +693,8 @@ class TestCastLane:
                     'Spell_FireForget_LH', 'Spell_FireForget_RH',
                     'Magic_Pre_Out', 'Spell_Release', 'Spell_Stop'):
             assert evt in xml, evt
+        exits = re.search(r'exitNotifyEvents">(#\d+)<[^#]*#\d+<[^#]*#\d+<[^#]*?>FireForgetState<', xml)
+        assert exits and f'name="{exits.group(1)}" class="hkbStateMachineEventPropertyArray"' in xml
         # the vanilla gating conditions, verbatim — and ONLY those: an
         # expression can read variables, never events, so no invented
         # event-conditioned expressions may exist
@@ -1309,51 +1334,29 @@ class TestCastPin:
     is switched to, and only for a caster without strafe clips.
     """
 
-    def _cast_bindings(self, xml):
-        # variable indices as the emitted graph numbers them
+    def _held(self, xml):
+        """{BSIsActiveModifier name: the variables it holds true} of a generated graph."""
         import re
-        from asset_convert.havok.behavior_vocabulary import (
-            ENGINE_VARIABLES, MAGIC_VARIABLES)
-        names = [n for n, _t, _iv in ENGINE_VARIABLES]
-        names += [n for n, _t, _iv in MAGIC_VARIABLES]   # scamp: no block/swim
-        binding = ('memberPath">bIsActive{slot}</hkparam>\\s*'
-                   '<hkparam name="variableIndex">{idx}<')
-        return {
-            'IsCasting': re.search(binding.format(
-                slot=0, idx=names.index('IsCasting')), xml) is not None,
-            'bAnimationDriven': re.search(binding.format(
-                slot=1, idx=names.index('bAnimationDriven')), xml)
-            is not None,
-        }
+        objs = {m.group(1): m.group(2) for m in re.finditer(
+            r'<hkobject name="(#\d+)" class="\w+"[^>]*>(.*?)\n\t</hkobject>', xml, re.S)}
+        strings = next(b for b in objs.values() if 'name="variableNames"' in b)
+        names = re.findall('<hkcstring>(.*?)</hkcstring>', strings.split('name="variableNames"')[1].split('</hkparam>')[0])
+        return {re.search('name="name">(.*?)<', b).group(1): [
+            names[int(i)] for i in re.findall(r'variableIndex">(\d+)<', objs[ref.group(1)])]
+            for b in objs.values() if 'bIsActive0' in b
+            and (ref := re.search(r'variableBindingSet">(#\d+)<', b))}
 
     @needs_scamp
-    def test_cast_chain_holds_banimationdriven(self):
+    def test_only_the_planted_cast_states_pin(self):
+        """Charge, hold and release stand planted and may turn; only IsCasting lasts for the whole chain."""
         from asset_convert.havok.hkx_behavior import (build_behavior_xml,
                                                 classify_clips,
                                                 movement_type_names)
-        clips = classify_clips(SCAMP_DIR)
-        xml = build_behavior_xml('tes4oblivion_scampbehavior', clips,
-                                 movement_types=movement_type_names('scamp'))
-        got = self._cast_bindings(xml)
-        assert got['IsCasting'], 'IsCasting binding missing from cast chain'
-        assert got['bAnimationDriven'], \
-            'bAnimationDriven binding missing from cast chain'
-
-    @needs_scamp
-    def test_cast_chain_allows_rotation(self):
-        # pinned caster must still turn to face (falmer ranged guard)
-        import re
-        from asset_convert.havok.behavior_vocabulary import ENGINE_VARIABLES
-        from asset_convert.havok.hkx_behavior import (build_behavior_xml,
-                                                classify_clips,
-                                                movement_type_names)
-        clips = classify_clips(SCAMP_DIR)
-        xml = build_behavior_xml('tes4oblivion_scampbehavior', clips,
-                                 movement_types=movement_type_names('scamp'))
-        names = [n for n, _t, _iv in ENGINE_VARIABLES]
-        pat = ('memberPath">bIsActive2</hkparam>\\s*'
-               f'<hkparam name="variableIndex">{names.index("bAllowRotation")}<')
-        assert re.search(pat, xml), 'bAllowRotation binding missing'
+        held = self._held(build_behavior_xml('tes4oblivion_scampbehavior', classify_clips(SCAMP_DIR),
+                                             movement_types=movement_type_names('scamp')))
+        assert held['BSIsActiveModifier_Spells'] == ['IsCasting']
+        assert {n: v for n, v in held.items() if n.startswith('Mag_FF')} == {
+            f'Mag_FF_{phase}_IsActive': ['bAnimationDriven', 'bAllowRotation'] for phase in ('In', 'Loop', 'Out')}
 
     @needs_scamp
     def test_begincast_is_level_triggered(self):
@@ -2134,6 +2137,22 @@ def test_a_creature_shot_clip_ends_the_attack_for_the_next_press():
     assert arrays and all(f'<hkparam name="id">{gb.eid["TES4GunAttackEnd"]}</hkparam>' in a for a in arrays)
 
 
+def test_special_melee_clips_are_a_rigs_attacks(tmp_path):
+    """A rig's melee clips kept in specialanims/ are its swings; the folder's own clip of a name wins.
+
+    See: docs/commentary/asset_convert_falloutnv.md#creature-guns
+    """
+    from asset_convert.havok.hkx_behavior_falloutnv import add_special_melee
+    special = tmp_path / 'specialanims'
+    special.mkdir()
+    for stem in ('1hmattackright_chop', '2hlattackspin', '1hmaim', 'h2hattackleft'):
+        (special / f'{stem}.kf').write_bytes(b'')
+    kfs = {'h2hattackleft': 'own'}
+    add_special_melee(str(tmp_path), kfs)
+    assert sorted(kfs) == ['1hmattackright_chop', 'h2hattackleft'] and kfs['h2hattackleft'] == 'own'
+
+
+
 def test_a_fallout_gun_attack_is_a_shot_clip_not_a_melee_swing(tmp_path):
     """`1hpattack*` / `specialanims/2hlattack*` leave the melee set; each class keeps its attackright clip; the
     first class's equip pair is the gun draw.
@@ -2159,3 +2178,88 @@ def test_a_fallout_gun_attack_is_a_shot_clip_not_a_melee_swing(tmp_path):
     clips = {'idle': None, 'locomotion': {}, 'single': {}, 'attacks': [], 'equip': {}, 'swim': {}, 'block': {},
              'cast': {}, 'bow': None, 'combat_idle': None, 'gun': guns}
     assert [d[0] for d in state_defs(clips)] == ['Gun_1hp', 'Gun_2hl']
+
+
+def test_skeleton_nif_stays_the_rig_when_a_creature_wears_it(tmp_path, monkeypatch):
+    """Nehrim's 33UNILarius lists skeleton.nif in NIFZ: it is converted as the rig and as a part."""
+    source = tmp_path / 'source'
+    source.mkdir()
+    for name in ('skeleton.nif', 'skeleton_body.nif', 'skeletonextra.nif'):
+        (source / name).write_bytes(b'')
+    made = []
+    for module in (creature_pipeline, creature_bodies):
+        monkeypatch.setattr(module, 'convert_nif', lambda src, dst, **_: made.append(dst) or {})
+    stage = creature_bodies.PartStage('parts')
+    creature_pipeline._convert_parts(str(source), 'project', stage, {'skeleton.nif', 'skeleton_body.nif'})
+    rigs = [os.path.basename(path) for path in made if path.startswith('project')]
+    assert (rigs, sorted(stage.converted)) == (['skeleton.nif', 'skeletonextra.nif'], ['skeleton.nif', 'skeleton_body.nif'])
+
+
+def test_a_folder_without_skeleton_nif_uses_the_rig_its_creatures_name(tmp_path):
+    """Nehrim's `Imp Variants` ships only `Skeleton Imp.nif`; `skeleton.nif` wins where there is one."""
+    lines = []
+    for model in ('Skeleton Frost.nif', 'Skeleton FrostGolem.nif', 'Skeleton Frost.nif'):
+        lines += ['---RECORD_BEGIN---', 'Signature=CREA', 'FormID=01000001',
+                  f'Model.MODL=OE\\\\Creatures\\\\Atronach Frost\\\\{model}', '---RECORD_END---']
+    (tmp_path / 'CREA.txt').write_text('\n'.join(lines) + '\n')
+    named = creature_bodies.rig_names_by_folder(str(tmp_path))
+    assert named == {'atronach frost': ['skeleton frost.nif', 'skeleton frostgolem.nif']}
+    files = {'skeleton storm.nif', 'skeleton frostgolem.nif', 'skeleton frost.nif', 'idle.kf'}
+    assert creature_bodies.rig_file(files, named['atronach frost']) == 'skeleton frost.nif'
+    assert creature_bodies.rig_file(files | {'skeleton.nif'}, named['atronach frost']) == 'skeleton.nif'
+    assert not creature_bodies.rig_file(files, ())
+
+
+def test_a_rig_that_carries_the_body_is_split_by_bone(tmp_path, monkeypatch):
+    """The scrib: one part per bone with visible shapes, attached by Prn; a rig with particles is left alone."""
+    head, leg, mark = (NifFormat.NiNode() for _ in range(3))
+    head.name, leg.name, mark.name, mark.flags = b'Head', b'Leg', b'EditorMarker', 1
+    root = NifFormat.NiNode()
+    for bone, n in ((head, 2), (leg, 1), (mark, 1)):
+        root.add_child(bone)
+        for _ in range(n):
+            bone.add_child(NifFormat.NiTriShape())
+    monkeypatch.setattr(creature_mesh, '_read_nif', lambda _p: SimpleNamespace(roots=[root]))
+    made = {}
+    monkeypatch.setattr(creature_mesh, 'write_nif', lambda data, dst: made.update({os.path.basename(dst): data.roots[0]}))
+    creature_mesh.split_rig_body('skeleton.nif', str(tmp_path))
+    assert {name: (creature_mesh._part_attachment_node(part), part.num_children) for name, part in made.items()} == {
+        'body00.nif': ('Head', 2), 'body01.nif': ('Leg', 1)}
+    root.add_child(NifFormat.NiParticleSystem())
+    assert not creature_mesh.split_rig_body('skeleton.nif', str(tmp_path))
+
+
+def _write_creature(root, plugin, parts, masters=()):
+    """An exported plugin with one CREA on `Creatures\\Dog` wearing `parts`."""
+    folder = root / 'export' / plugin
+    folder.mkdir(parents=True)
+    (folder / '_HEADER.txt').write_text(''.join(f'Master[{i}]={m}\n' for i, m in enumerate(masters)))
+    lines = ['---RECORD_BEGIN---', 'Signature=CREA', 'FormID=01000001', 'Model.MODL=Meshes\\\\Creatures\\\\Dog\\\\Skeleton.NIF',
+             f'NIFZCount={len(parts)}', *(f'NIFZ[{i}]={part}' for i, part in enumerate(parts)), '---RECORD_END---']
+    (folder / 'CREA.txt').write_text('\n'.join(lines) + '\n')
+    return str(folder)
+
+
+def test_part_sets_follow_the_model_folder(tmp_path):
+    """A part set is read lowercase under its meshes-relative folder, whichever way MODL spells it."""
+    folder = _write_creature(tmp_path, 'Rider.esp', ('RedWolfBody.NIF', 'RedWolfHead.nif'))
+    sets = [('redwolfbody.nif', 'redwolfhead.nif')]
+    assert creature_bodies.part_sets_by_dir(folder) == {'creatures\\dog': sets}
+    assert creature_bodies.part_sets_by_folder(folder) == {'dog': sets}
+
+
+def test_rider_bodies_overlay_the_masters_project(tmp_path):
+    """The dependent's own body answers for its part set; the master's sets keep the master's bodies."""
+    folder = _write_creature(tmp_path, 'Rider.esp', ('redwolfbody.nif',), ('Base.esm',))
+    base = _write_creature(tmp_path, 'Base.esm', ('dogbody.nif',))
+    project = dict(behavior_hkx='b', body_dir='Actors\\dog', skeleton_nif='s', project_hkx='p', bodies=['dogbody.nif'],
+                   body_map={'dogbody.nif': 'dogbody.nif'})
+    write_artifact(os.path.join(base, 'creature_projects.json'), 'Base.esm', {'dog': project})
+    body = 'Actors\\rider\\dog\\redwolfbody.nif'
+    write_artifact(os.path.join(folder, creature_projects.BODIES_NAME), 'Rider.esp', {'dog': {'redwolfbody.nif': body}})
+    wearing = {'NIFZCount': '1', 'NIFZ[0]': 'RedWolfBody.nif'}
+    dog = creature_projects.load_projects(folder)[0]['dog']
+    assert creature_projects.bodies_of(wearing, dog) == [body]
+    assert creature_projects.bodies_of({'NIFZCount': '1', 'NIFZ[0]': 'dogbody.nif'}, dog) == ['dogbody.nif']
+    bare = creature_projects.load_projects(folder, own_bodies=False)[0]['dog']
+    assert creature_projects.bodies_of(wearing, bare) == ['dogbody.nif']

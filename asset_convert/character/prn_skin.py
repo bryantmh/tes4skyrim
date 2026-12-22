@@ -9,6 +9,8 @@ the identity the skin solve assumes.
 See: docs/commentary/asset_convert_armor.md#rigid-prn-skinning
 """
 
+import math
+
 from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.character.skyrim_overrides import (
@@ -52,6 +54,23 @@ def get_prn_bone(root_node):
     return None
 
 
+def bake_into_verts(gd, transform):
+    """Move geometry data by `transform`: vertices fully, normals by its rotation only, kept unit length.
+
+    See: docs/commentary/asset_convert_creature.md#baked-normals
+    """
+    turn = transform.get_matrix_33()
+    for v in gd.vertices:
+        moved = v * transform
+        v.x, v.y, v.z = moved.x, moved.y, moved.z
+    if getattr(gd, 'has_normals', 0):
+        for n in gd.normals:
+            turned = n * turn
+            length = math.sqrt(turned.x ** 2 + turned.y ** 2 + turned.z ** 2) or 1.0
+            n.x, n.y, n.z = turned.x / length, turned.y / length, turned.z / length
+    gd.update_center_radius()
+
+
 def bake_root_transform_into_verts(root_node):
     """Bake ONLY the root node's own transform into the geometry verts.
 
@@ -62,24 +81,13 @@ def bake_root_transform_into_verts(root_node):
     root_m = root_node.get_transform()
     if root_m.is_identity():
         return
-    rot = root_m.get_matrix_33()
     for block in list(root_node.tree()):
         if not isinstance(block, (NifFormat.NiTriShape, NifFormat.NiTriStrips)):
             continue
         gd = block.data
         if gd is None:
             continue
-        for v in gd.vertices:
-            nv = v * root_m
-            v.x, v.y, v.z = nv.x, nv.y, nv.z
-        if getattr(gd, 'has_normals', 0):
-            for n in gd.normals:
-                nn = n * rot
-                n.x, n.y, n.z = nn.x, nn.y, nn.z
-        try:
-            gd.update_center_radius()
-        except Exception:
-            pass
+        bake_into_verts(gd, root_m)
     root_node.rotation.set_identity()
     root_node.translation.x = root_node.translation.y = 0.0
     root_node.translation.z = 0.0
@@ -103,22 +111,10 @@ def bake_node_transforms_into_verts(root_node):
         gd = block.data
         if gd is None:
             continue
-        full = block.get_transform(root_node) * root_m
-        rot = full.get_matrix_33()
-        for v in gd.vertices:
-            nv = v * full
-            v.x, v.y, v.z = nv.x, nv.y, nv.z
-        if getattr(gd, 'has_normals', 0):
-            for n in gd.normals:
-                nn = n * rot
-                n.x, n.y, n.z = nn.x, nn.y, nn.z
+        bake_into_verts(gd, block.get_transform(root_node) * root_m)
         block.rotation.set_identity()
         block.translation.x = block.translation.y = block.translation.z = 0.0
         block.scale = 1.0
-        try:
-            gd.update_center_radius()
-        except Exception:
-            pass
     root_node.rotation.set_identity()
     root_node.translation.x = root_node.translation.y = 0.0
     root_node.translation.z = 0.0

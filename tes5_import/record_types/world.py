@@ -17,7 +17,8 @@ from ..base.constants import (
 from ..base.locations import WORLD_NAMES
 from ..base.scripted_locks import is_scripted_lock_door
 from ..base.equivalents import TES4_MARKER_FORMID_TO_SKYRIM
-from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute, terminal_lock_level,
+from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute, patrol_data_subrecords,
+                               terminal_lock_level,
                               parent_use_flags, tes5_world_flags, world_map_offset)
 from .world_morrowind import (actor_placement_z, held_light_vmad, is_tes3_source, lock_is_exit_only, placement_angles,
                               tes3_refr_flags)
@@ -992,6 +993,19 @@ def _refr_data(rec: dict, scale) -> bytes:
         '<ffffff', px, py, pz, *map(_safe_angle, placement_angles(rec))))
 
 
+def _refr_links(rec: dict) -> bytes:
+    """XESP (the enable parent), a patrol point's data, and XLKR (the linked reference).
+
+    The `object_scripts` import stays INSIDE the body.
+    See: docs/reference/tes5_import_architecture.md#object-scripts-import-is-deferred
+    """
+    from ..base.object_scripts import base_uses_parent_ref
+    parent = get_formid(rec, 'XESP.Reference')
+    subs = pack_subrecord('XESP', struct.pack('<II', parent, get_int(rec, 'XESP.Flags'))) if parent else b''
+    mirrored = parent if base_uses_parent_ref(rec.get('NAME', '')) else 0
+    return subs + patrol_data_subrecords(rec) + linked_ref_subrecord(rec, mirrored)
+
+
 def _refr_head(rec: dict) -> bytes:
     """EDID, NAME, the open-by-default XACT and the XPRM primitive of a REFR.
 
@@ -1053,14 +1067,7 @@ def convert_REFR(rec: dict) -> bytes:
         if ref_lctn:
             subs += pack_formid_subrecord('XLCN', ref_lctn)
 
-    # Enable parent (XESP)
-    xesp_ref = get_formid(rec, 'XESP.Reference')
-    if xesp_ref:
-        xesp_flags = get_int(rec, 'XESP.Flags')
-        subs += pack_subrecord('XESP', struct.pack('<II', xesp_ref, xesp_flags))
-
-    from ..base.object_scripts import base_uses_parent_ref
-    subs += linked_ref_subrecord(rec, xesp_ref if base_uses_parent_ref(rec.get('NAME', '')) else 0)
+    subs += _refr_links(rec)
 
     xown = (stock_owner(get_formid(rec, 'FormID'))
             or get_formid(rec, 'XOWN.Owner'))
@@ -1479,6 +1486,14 @@ def _substitute_textures(edid: str, flags: int):
     return _TX_DEFAULT
 
 
+def _particle_count(ratio: float) -> float:
+    """A particle birth field as TES5's count: a value up to 1 is TES4's ratio, a larger one is a count already.
+
+    See: docs/commentary/tes5_import_magic.md#effect-shader-particles
+    """
+    return ratio * EFSH_PARTICLES_PER_RATIO if ratio <= 1.0 else ratio
+
+
 def convert_EFSH(rec: dict) -> bytes:
     """EFSH — Effect Shader.
 
@@ -1577,7 +1592,7 @@ def convert_EFSH(rec: dict) -> bytes:
     put_f(116, 'DATA.PartFullBirthTime')
     put_f(120, 'DATA.PartBirthRampDown')
     for off, key in ((124, 'DATA.PartFullBirthRatio'), (128, 'DATA.PartPersistBirthRatio')):
-        struct.pack_into('<f', data, off, get_float(rec, key, 1.0) * EFSH_PARTICLES_PER_RATIO)
+        struct.pack_into('<f', data, off, _particle_count(get_float(rec, key, 1.0)))
     put_f(132, 'DATA.PartLifetime', 1.0)
     put_f(136, 'DATA.PartLifetimeDelta')
     put_f(140, 'DATA.PartInitSpeedNormal')

@@ -50,7 +50,7 @@ _WEAPON_SKILL = (14, 14, 16, 16, 16, 28)
 _HAND_TO_HAND, _FIRST_SCHOOL_SKILL = 17, 20
 
 #: ACBS flags: CREA Weapon & Shield, and PC Level Offset on both actor types.
-_WEAPON_AND_SHIELD, _PC_LEVEL_OFFSET = 0x4, 0x80
+WEAPON_AND_SHIELD, PC_LEVEL_OFFSET = 0x4, 0x80
 
 #: LVLF flag: pick from every level at or below the actor's, not only the highest.
 _ALL_LEVELS = 0x1
@@ -115,7 +115,7 @@ def _strength(rec: dict) -> int:
 def _actor_level(rec: dict) -> int:
     """The level a level-1 player meets the actor at: fixed, or 1 + offset within its calc range."""
     level = get_int(rec, 'ACBS.Level')
-    if not get_int(rec, 'ACBS.Flags') & _PC_LEVEL_OFFSET:
+    if not get_int(rec, 'ACBS.Flags') & PC_LEVEL_OFFSET:
         return max(1, level)
     level = max(1, 1 + level, get_int(rec, 'ACBS.CalcMin'))
     top = get_int(rec, 'ACBS.CalcMax')
@@ -138,6 +138,22 @@ def _leaves(fid: int, level: int, depth: int = 0) -> list:
         top = max(lvl for lvl, _ in entries)
         entries = [(lvl, sub) for lvl, sub in entries if lvl == top]
     return [leaf for _, sub in entries for leaf in _leaves(sub, level, depth + 1)]
+
+
+def _every_leaf(fid: int, depth: int = 0) -> list:
+    """Every record `fid` can give at any level: itself, or all of a leveled list's leaves."""
+    rec = _STATE['records'].get(fid)
+    if rec is None or depth > _MAX_DEPTH:
+        return []
+    if rec.get('Signature') not in _LEVELED_SIGS:
+        return [rec]
+    return [leaf for _, sub, _ in leveled_entries(rec) for leaf in _every_leaf(sub, depth + 1)]
+
+
+def possible_spells(rec: dict) -> list:
+    """Every SPEL the actor's own list can give it at any level."""
+    fids = (get_formid(rec, f'Spell[{i}]') for i in range(get_int(rec, 'SpellCount')))
+    return [leaf for fid in fids for leaf in _every_leaf(fid) if leaf.get('Signature') == 'SPEL']
 
 
 def _listed(rec: dict, count_key: str, item_key: str, sig: str, level: int) -> list:
@@ -189,7 +205,7 @@ def _caster_factor(rec: dict, mgef: dict) -> float:
     return s['fMagicCasterSkillCostBase'] + s['fMagicCasterSkillCostMult'] * (1.0 - skill / 100.0)
 
 
-def _spell_cost(rec: dict, spell: dict) -> float:
+def spell_cost(rec: dict, spell: dict) -> float:
     """What the actor pays for `spell`: manual cost by its costliest school, else each effect's (0x41d320)."""
     effects = _effects(spell)
     if not effects:
@@ -266,7 +282,7 @@ def _spell_candidates(rec: dict) -> list:
     race = None if _is_creature(rec) else _STATE['records'].get(get_formid(rec, 'RNAM.Race'))
     if race is not None:
         spells += _listed(race, 'SpellCount', 'Spell[{}]', 'SPEL', level)
-    out = [(sp, _spell_cost(rec, sp)) for sp in spells if get_int(sp, 'SPIT.Type') == _SPELL]
+    out = [(sp, spell_cost(rec, sp)) for sp in spells if get_int(sp, 'SPIT.Type') == _SPELL]
     scrolls = (_STATE['records'].get(get_formid(b, 'ENAM')) for b in _carried(rec, 'BOOK'))
     return out + [(e, _enchantment_cost(e)) for e in scrolls if e is not None]
 
@@ -288,7 +304,7 @@ def attack_score(rec: dict) -> float:
 
     See: docs/commentary/tes5_import_actors.md#attack-score
     """
-    armed = not _is_creature(rec) or get_int(rec, 'ACBS.Flags') & _WEAPON_AND_SHIELD
+    armed = not _is_creature(rec) or get_int(rec, 'ACBS.Flags') & WEAPON_AND_SHIELD
     weapons = _carried(rec, 'WEAP') if armed else []
     weapon = max(weapons, key=lambda w: _weapon_score(rec, w), default=None)
     scores = _spell_scores(rec, weapon is not None)

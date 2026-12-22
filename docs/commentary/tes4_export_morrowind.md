@@ -1701,6 +1701,17 @@ gaps. Until they are added, the patch extracts each one's
 `x<name>.nif`/`.kf` pair beside the model and runs the creature stage, so it
 owns those projects once and every dependent plugin inherits them.
 
+### <a id="resting-emitters"></a>A puff keyed to one animation is off the rest of the time
+
+Morrowind gives a creature's puffs a `NiVisController` on the animation's own timeline, on the particle node or on
+the node it emits from. The flame atronach's three are on for 0.7 s of `Attack1`..`Attack3`, the frost atronach's for
+2 s of `Attack3`, the kwama forager's for its attacks, dagoth_ur_1's for `SpellCast` and `Death1`. The split drops the
+controller, so every one of them burned all the time: the flame atronach wore a yellow ball on its hip.
+`_rest_emitters` hides a particle system whose gate is off through the whole `Idle` group. One that is on during Idle
+(a centurion_projectile steam jet) keeps burning. A bipedal creature has no Idle group of its own (the dremora, whose
+puff belongs to `Death5`): the node's authored hidden bit decides there. The puff inside the attack is not played: no vanilla creature graph
+drives a NIF sequence (`BGSGamebryoSequenceGenerator` is only in clutter, critter and effect graphs).
+
 ### <a id="creature-particle-emitters"></a>The split must upgrade particle emitters before it strips controllers
 
 `NiAutoNormalParticles` has no Skyrim RTTI, and an actor skeleton carrying one
@@ -1815,6 +1826,21 @@ The guard is the pose at `block hit`, held for one frame.
 The same cutting fixes non-bipedal casters: the storm atronach's `spellcast`
 group has no plain `start`/`stop`, so it never produced a cast clip; it now
 yields `castself`, `casttarget` and `casttouch`.
+
+<a id="cast-without-a-cast-group"></a>**A rig with no `spellcast` group casts with an attack.** The TES3 engine
+plays a random `attack1`..`attack3` for a creature that is not bipedal and lacks the group it wants, and since those
+have no release key it casts the spell the moment the swing starts (OpenMW `character.cpp`,
+`chooseRandomAttackAnimation` and "No release text key to use, so cast immediately"). Bonewalkers, scribs, shalks,
+hungers, daedroths, bull netches and centurion spheres all know spells and have no such group. For a TES3 plugin
+`behavior_clips.cast_with_a_swing` gives every rig without a cast clip its first plain attack as one, fired at its
+start. The rule sits in the graph build, not in the splitter, because hybrid mode plays Morroblivion's KF folders for
+many of these creatures (alit, bonewalkers) and those never pass through the split.
+
+<a id="rigid-part-bone"></a>**A rigid part binds to the nearest ancestor with a name of its own.** Morrowind's exporter
+wraps every multi-material part in a node called `__NDL_MultiMtl_Node`, so one NIF holds several of them. A skin names
+its bones, and all those parts landed on the first node with that name: the pack rat's pack lay in front of its nose,
+both of Almalexia's pauldrons sat on one shoulder, and Barilzar's right calf and forearm went to his head. Affected:
+the shalk (Morrowind.esm), the raider bear (Bloodmoon.esm) and 7 Tribunal creatures.
 
 Two more defects surfaced here:
 

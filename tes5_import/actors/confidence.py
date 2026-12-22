@@ -188,10 +188,10 @@ def create_confidence_records(writer: PluginWriter, by_type: dict, master_export
     """
     _FIDS.update(dict.fromkeys(_FIDS, 0))
     _STATE['active'] = wanted
+    index_attack_sources(by_type, master_export)
     if not wanted:
         return {}
     _read_settings(by_type, master_export)
-    index_attack_sources(by_type, master_export)
     sigs = {FACTION_EDID: b'FACT', MARGIN_FACTION_EDID: b'FACT', SCALE_EDID: b'GLOB',
             FLEE_SPELL_EDID: b'SPEL'}
     found = {edid: (master_index.find_by_edid(sig, edid) if master_index is not None else 0)

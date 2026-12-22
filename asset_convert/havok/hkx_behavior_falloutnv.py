@@ -22,6 +22,9 @@ SPECIAL_DIR = 'specialanims'
 #: The gun classes whose attack clip fires a round: GUN_CLASSES before the thrown and mine ones.
 SHOT_CLASSES = GUN_CLASSES[:5]
 
+#: The melee weapon classes: a clip of these is a swing.
+_MELEE_CLASSES = ('h2h', '1hm', '2hm')
+
 #: FO3/FNV movement-type prefix, stripped to recover the TES4 basename.
 _MT_PREFIX = 'mt'
 
@@ -83,6 +86,16 @@ def _all_stems(creature_dir: str, kfs: dict) -> dict:
             if fn.lower().endswith('.kf'):
                 found.setdefault(os.path.splitext(fn)[0].lower(), os.path.join(special, fn))
     return found
+
+
+def add_special_melee(creature_dir: str, kfs: dict) -> None:
+    """Add the melee attack clips a rig keeps only in `specialanims/` (Mister Handy's buzzsaw) to `kfs`.
+
+    See: docs/commentary/asset_convert_falloutnv.md#creature-guns
+    """
+    for stem, path in _all_stems(creature_dir, {}).items():
+        if any(stem.startswith(cls + 'attack') for cls in _MELEE_CLASSES):
+            kfs.setdefault(stem, path)
 
 
 def claim_gun_clips(creature_dir: str, kfs: dict, used: set) -> tuple:

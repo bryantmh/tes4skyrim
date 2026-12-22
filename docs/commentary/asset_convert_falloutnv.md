@@ -1064,6 +1064,10 @@ Prime, whose race reach is 32, never reached a target (fo3 m11_8). Census of the
 fix: eyebot, mistergutsy, protectron, robobrain, sentrybot, sentryturret, minisentryturret and libertyprime carried
 HitFrame only.
 
+Melee clips a rig keeps only in `specialanims/` are read too (`add_special_melee`, 2026-12-22). One rig in each game
+does, Mister Handy / Mister Gutsy: `1hmattackleft_chop`, `right_chop`, `right_stab` and `right_uppercut` are its
+buzzsaw. Without them `CrMisterHandyNV` and REPCONN's eyebots stood beside the player with the saw out and never hit.
+
 Now the `<class>attack*` clips of the shot classes (`1hp`, `2hr`, `2ha`, `2hh`, `2hl`) leave the melee set. Each
 class keeps one shot clip (its `attackright`, else its first), and the graph's `GunFireState`, entered on the
 `TES4GunFire` that FalloutRuntime sends a gun holder for the AI's or the player's attack press

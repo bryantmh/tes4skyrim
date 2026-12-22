@@ -32,7 +32,7 @@ import struct
 
 from ..base.master_export import records_of
 from .creature_races import get_creature_race
-from ..base.equivalents import resolve_creature_race
+from .vanilla_creature_swap import stand_in_race
 from ..base.race_lookup import tes4_race_edid
 from ..base.text_reader import get_formid, get_int, get_str
 from ..base.writer import (pack_formid_subrecord, pack_obnd, pack_record, pack_snam,
@@ -138,10 +138,7 @@ def _shell_race(lvlc_rec: dict, crea_by_fid: dict, npc_by_fid: dict,
         crea = crea_by_fid.get(fid)
         if crea is not None:
             race = get_creature_race(get_formid(crea, 'FormID') & 0x00FFFFFF)
-            if race is None:
-                race, _src, _alt = resolve_creature_race(
-                    get_str(crea, 'EditorID'), get_str(crea, 'FULL'))
-            return race
+            return stand_in_race(crea) if race is None else race
 
         npc = npc_by_fid.get(fid)
         if npc is not None:

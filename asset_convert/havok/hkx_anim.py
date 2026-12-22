@@ -131,8 +131,7 @@ def clip_to_animation_data(clip: DecodedClip, bone_names: list,
     return anim
 
 
-# Default (quadruped) mapping for Oblivion foot enums; creature projects pass
-# the slot-aware map from creature_pipeline.foot_enum_map instead.
+#: Default (quadruped) map of Oblivion foot enums; creature projects pass `creature_sounds.foot_enum_map`'s.
 _QUAD_ENUM_MAP = {'left': 'FootFront', 'right': 'FootFront',
                   'backleft': 'FootBack', 'backright': 'FootBack'}
 
@@ -453,15 +452,26 @@ def held_pose(clip, t: float, seconds: float, name: str):
 BOW_KEYS = ('attach', 'hold', 'release')
 
 
-def bow_markers(text_keys) -> dict:
-    """{'attach'|'hold'|'release': time} from a clip's text keys; a bow clip has hold and release."""
+def key_times(text_keys, names) -> dict:
+    """{name: first time} of each of `names` among a clip's text keys."""
     out = {}
     for t, value in text_keys or ():
         for key in str(value).splitlines():
             name = key.strip().lower()
-            if name in BOW_KEYS and name not in out:
+            if name in names and name not in out:
                 out[name] = float(t)
     return out
+
+
+def bow_markers(text_keys) -> dict:
+    """{'attach'|'hold'|'release': time} from a clip's text keys; a bow clip has hold and release."""
+    return key_times(text_keys, BOW_KEYS)
+
+
+def equip_moments(state: str, text_keys) -> list:
+    """[time the weapon changes place] of an equip or unequip state's clip, [] for any other state."""
+    key = {'Equip': 'attach', 'Unequip': 'detach'}.get(state.split('_')[0])
+    return list(key_times(text_keys, (key,)).values())
 
 
 def split_bow_clip(clip):

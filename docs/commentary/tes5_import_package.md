@@ -1577,6 +1577,52 @@ own-list copies), 387 lists re-pointed, no FormID moved. Confirmed fo3 g1: throu
 `MQ11PrimeToGatePKG03Combat`. A plugin's master-owned flagged package takes the master's copy by EditorID.
 The earlier reading, "a Travel in an override list preempts combat" (CK wiki), was wrong for this case.
 
+<a id="combat-hold"></a>**The combat copy of a Sandbox is a HoldPosition (2026-12-22).** Guard, Patrol and Sandbox
+packages all convert to a Sandbox, and an actor running a Sandbox as its combat override stays in combat, sees its
+target and never draws: Fallout 3's `OasisKingSniper` and `FFMutantCamp01Behemoth` stood rooted (`IsWeaponOut` 0)
+while `CrMirelurk3King`, the same rig, gun and combat style without the flag, fought. In the source the flag never
+stops the fighting: `CombatController::UpdatePackageData` (@fnv 0x00980ae0) only gives the combat an area, for a
+Guard its package location and `GetLocationRadius`. Vanilla Skyrim holds an area in a fight with `HoldPosition` (139
+of the 234 override members in Skyrim.esm; a Sandbox is 1), so the copy is that, at the package's own location and
+radius. The package run out of combat stays as it was.
+
+A follow failed the same way, on every companion of both games (FNV: 58 flagged Follow/Accompany packages, FO3: 35):
+`VHDSecuritronEscort` stood 12 s in combat state 1, `IsWeaponOut` 0, with the ghoul it was fighting 130 units away.
+For types 1 and 7 the same function gives the fight an area around the followed reference: near Count, far
+`max(Count * fCombatFollowRadiusMult + fCombatFollowRadiusBase, fCombatFollowRadiusMin)`, 3.0 / 512 / 512 for
+teammates and others alike (GECK.exe setting initializers at 0xcdc0fa; both games' GMSTs repeat 3.0). The copy is a
+HoldPosition of `Count * 3 + 512` near that reference (a specific, linked or alias reference; near the actor itself
+for an object ID, which no Skyrim location resolves). A Guard's area is likewise the source's: around the linked
+reference it guards (PTDT type 3, radius Count) or else its location, `max(radius * 1.5, 384)`
+(`fCombatGuardRadiusMult`/`Min`). A Patrol falls to the same function's default case, an area around its goal, at
+least 10 (`fCombatLocationTargetRadiusMin`): a repeatable one holds near its first point; a one-way one (hostage
+escapes, `MQ11ToGatePKG01left`) keeps patrolling, so the actor still arrives.
+
+## <a id="fallout-linked-references"></a>FO3/FNV packages run on the actor's linked reference
+
+**Code:** `tes5_import/packages/types_falloutnv.patrol_inputs`, `converter.build_target` / `build_location`,
+`record_types/world_falloutnv.patrol_data_subrecords`; exporter `falloutnv._emit_linked_ref`
+
+FO3/FNV add "linked reference" as a package target (PTDT type 3) and location (PLDT type 6), both unknown to TES4 and
+both numbered the same in Skyrim (PTDA 3, PLDT 6). Until 2026-12-22 neither was read and the exporter wrote no XLKR for
+placed actors (FNV: 1,164 ACHR and 242 ACRE carry one; FO3: 675 and 939), so nobody trailed a linked leader (FNV 36
+follow packages: caravan brahmins, guard dogs, bighorner calves) and every linked location fell to the editor location
+(FNV 229 packages). Measured before: a calf stood at 905.54 units from its mother for 25 s.
+
+A Patrol (type 13; FNV 505, FO3 180) sandboxed at its spawn point: REPCONN's eyebots did not move a unit in 40 s. The
+source (`PatrolActorPackageData::GetPatrolReference` @fnv 0x009f2d40) starts at the location's reference, else at the
+actor's linked reference whatever the location type; `SetNextReferenceForPatrol` (0x009f2ea0) walks the XLKR chain,
+turning back or looping when Repeatable (PKPT), and only a repeatable one starts from its nearest point (0x009f2ba0).
+Each point is held for its XPRD idle time (0x00912990). Skyrim's Patrol template (00017723) is the same procedure, so a
+Patrol is that, with the point radius 50 vanilla's own instances use, and a point's XPRD is written with vanilla's
+empty XPPA, INAM and PDTO. A point's script, idle and topic are not converted.
+
+An actor without a link skips a Travel, Sandbox or Patrol at "near linked reference" (`TESPackage::IsReadyToRun`
+@fnv 0x006737a0) and takes its next package: creatures list `DefaultPatrolCasual` first and a sandbox second. Those
+packages carry `HasLinkedRef == 1`, as vanilla's `DefaultPatrolLinkedRefNoConvoOrChatter` does. Without it a spawned
+eyebot, gun mutant, fire gecko or lakelurk ran the pointless Patrol, and in combat aimed and never fired (11 of 12
+fights, against 2 of 8 before patrols were converted).
+
 ## <a id="fallout-travel-walks-to-the-point"></a>FO3/FNV Travel walks to the point, whatever its radius
 
 **Code:** `tes5_import/packages/types_falloutnv.travel_goal`, `converter._pick_travel`

@@ -39,6 +39,7 @@ from typing import Callable
 
 from asset_convert import paths
 
+from asset_convert.character.prn_skin import bake_into_verts
 from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.character.skyrim_overrides import (
@@ -345,20 +346,9 @@ def bake_block_transform(block):
     gd = block.data
     if gd is None:
         return
-    rot = M.get_matrix_33()
-    for v in gd.vertices:
-        nv = v * M
-        v.x, v.y, v.z = nv.x, nv.y, nv.z
-    if getattr(gd, 'has_normals', 0):
-        for n in gd.normals:
-            nn = n * rot
-            n.x, n.y, n.z = nn.x, nn.y, nn.z
+    bake_into_verts(gd, M)
     block.rotation.set_identity()
     block.scale = 1.0
-    try:
-        gd.update_center_radius()
-    except Exception:
-        pass
 
 
 def get_body_parts_for_bone(bone_name: str, num_partitions: int):

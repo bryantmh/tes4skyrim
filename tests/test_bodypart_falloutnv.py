@@ -234,10 +234,11 @@ class TestCreatureBodyParts:
     def test_reach_only_variants_keep_their_ids(self):
         """A variant differing only in reach keeps its (key, reach) id and EDID; a body part variant is new."""
         writer = _Writer()
-        founder = (64, 0xAAAA)
-        reach = creature_races._variant_race(writer, 'TES4XRace', 'k', (96, 0xAAAA), founder)
+        founder = (64, 0xAAAA, False)
+        reach = creature_races._variant_race(writer, 'TES4XRace', 'k', (96, 0xAAAA, False), founder)
         assert reach == writer.derive_formid('CREA_RACE_REACH', ('k', 96))
-        assert creature_races._variant_suffix((96, 0xBBBB), founder) == 'Reach96Parts0000BBBB'
+        assert creature_races._variant_suffix((96, 0xBBBB, False), founder) == 'Reach96Parts0000BBBB'
+        assert creature_races._variant_suffix((64, 0xAAAA, True), founder) == 'Bare'
         assert creature_races._variant_suffix(founder, founder) == ''
 
     def test_aliases_name_both_records(self, tmp_path, monkeypatch):

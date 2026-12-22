@@ -8,15 +8,17 @@ See: docs/commentary/tes5_import_actors.md
 import struct
 
 from ..base.constants import TES5_SKILL_ORDER
-from ..actors.creature_races import (creature_capped_level, creature_health_offset, race_attacks,
+from ..actors.creature_levels import (base_magicka, health_and_level, level_ability, level_class,
+                                       levels_with_player)
+from ..actors.creature_races import (race_attacks, start_health,
                                      spell_record)
 from ..actors.disease_contact import actor_diseases, attack_subs
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors.actor_spells import authored_spells, spell_list_subs
-from ..actors.combat_style import actor_combat_style
 from ..actors.confidence import flee_memberships, flee_spells
 from ..actors.stat_factions import stat_memberships
 from ..actors.creature_unarmed import creature_unarmed_ability
+from ..actors.vanilla_creature_swap import stand_in_race
 from ..actors.outfits import split_inventory
 from ..packages.actor_wiring import (CLAS_CREATURE_CASTER, CLAS_CREATURE_PREDATOR,
                         CSTY_ANIMAL, CSTY_DEFAULT, DPLT_CREATURE_LIST,
@@ -280,8 +282,7 @@ def crea_nam6(rec: dict) -> bytes:
 def crea_acbs(rec: dict) -> bytes:
     """Build TES5 ACBS payload (24 bytes) from a TES4 CREA record.
 
-    Shared by convert_CREA and the override path. Creatures auto-calc their
-    stats (flag 0x10), so attributes stay zero, and the per-record health and
+    Shared by convert_CREA and the override path. The per-record health and
     magicka offsets carry the whole TES4 pool.
 
     See: docs/commentary/tes5_import_actors.md#creature-stat-offsets
@@ -290,13 +291,13 @@ def crea_acbs(rec: dict) -> bytes:
     calc_min = get_int(rec, 'ACBS.CalcMin', 1)
     calc_max = get_int(rec, 'ACBS.CalcMax', 100)
     tes5_flags = _crea_flags(tes4_flags)
-    tes5_level = creature_capped_level(rec)
-    health_offset = creature_health_offset(rec)
-    magicka_offset = min(get_int(rec, 'ACBS.SpellPoints', 0), 32767)
+    health_offset, tes5_level = health_and_level(rec, start_health(rec), _is_caster(rec))
     return struct.pack('<IhhHHHHhHhH',
-                       tes5_flags, magicka_offset, 0, tes5_level,
+                       tes5_flags, base_magicka(rec), 0, tes5_level,
                        min(calc_min, 65535), min(calc_max, 65535),
                        100, 0, 0, health_offset, 0)
+
+
 def _crea_snams(rec: dict, vendor_fids: list) -> bytes:
     """Every faction this creature joins: its own, vendor, plugin-origin, flee threshold, stats."""
     ranked = [(get_formid(rec, f'Faction[{i}].FormID'),
@@ -309,14 +310,11 @@ def _crea_snams(rec: dict, vendor_fids: list) -> bytes:
     return b''.join(pack_snam(fid, rank) for fid, rank in ranked)
 
 
-def _crea_race(rec: dict, edid: str) -> int:
-    """The generated creature RACE, else the Skyrim-race aliasing fallback."""
+def _crea_race(rec: dict) -> int:
+    """The generated creature RACE, else a Skyrim race standing in for it."""
     from ..actors.creature_races import get_creature_race
     fid = get_creature_race(get_formid(rec, 'FormID') & 0x00FFFFFF)
-    if fid is not None:
-        return fid
-    fid, _src, _alt = resolve_creature_race(edid, get_str(rec, 'FULL'))
-    return fid
+    return stand_in_race(rec) if fid is None else fid
 
 
 def _crea_voice(rec: dict) -> int:
@@ -345,7 +343,7 @@ def _crea_spell_subs(rec: dict, race_fid: int, writer) -> bytes:
 
     See: docs/commentary/tes5_import_actors.md#crea-spells
     """
-    generated = [creature_unarmed_ability(get_formid(rec, 'FormID') & 0x00FFFFFF)]
+    generated = [creature_unarmed_ability(get_formid(rec, 'FormID') & 0x00FFFFFF), level_ability(rec, writer)]
     generated += flee_spells(rec)
     attacks = attack_subs(race_fid, race_attacks(race_fid), actor_diseases(rec, spell_record))
     return spell_list_subs(authored_spells(rec), generated, writer) + attacks
@@ -375,20 +373,27 @@ _CREA_WEIGHT = 50.0
 _ANIMAL_CREA_TYPES = (0, 4)
 
 
-def _crea_class(rec: dict):
+def _is_caster(rec: dict) -> bool:
+    """Whether a CREA knows a spell to throw at an enemy."""
+    from ..actors.creature_races import creature_has_offensive_spell
+    return creature_has_offensive_spell([rec])
+
+
+def _crea_class(rec: dict, writer) -> int:
     """The CLAS an autocalc creature derives its skill weights from.
 
     See: docs/commentary/tes5_import_actors.md#creature-class-and-package
     """
-    from ..actors.creature_races import creature_has_offensive_spell
-    return (CLAS_CREATURE_CASTER if creature_has_offensive_spell([rec])
-            else CLAS_CREATURE_PREDATOR)
+    if writer is not None and levels_with_player(rec):
+        return level_class(_is_caster(rec), writer)
+    return CLAS_CREATURE_CASTER if _is_caster(rec) else CLAS_CREATURE_PREDATOR
 
 
-def _crea_combat_style(rec: dict) -> int:
+def _crea_combat_style(rec: dict, writer) -> int:
     """The converted CSTY, else a vanilla one picked off TES4 DATA.Type."""
-    return actor_combat_style(rec) or (
-        CSTY_ANIMAL if get_int(rec, 'DATA.Type') in _ANIMAL_CREA_TYPES else CSTY_DEFAULT)
+    from ..actors.creature_races import creature_combat_style
+    return creature_combat_style(
+        rec, writer, CSTY_ANIMAL if get_int(rec, 'DATA.Type') in _ANIMAL_CREA_TYPES else CSTY_DEFAULT)
 
 
 def _crea_dnam(rec: dict) -> bytes:
@@ -469,13 +474,13 @@ def _crea_keyword_subs(rec: dict) -> bytes:
             + pack_subrecord('KWDA', struct.pack('<I', KW_ACTOR_TYPE_HORSE)))
 
 
-def _crea_ai_subs(rec: dict) -> bytes:
+def _crea_ai_subs(rec: dict, writer) -> bytes:
     """AIDT, the PKID list (authored packages, then the creature master), KSIZ/KWDA and CNAM."""
     subs = pack_subrecord('AIDT', build_aidt(rec))
     for pfid in npc_packages(authored_packages(rec)) + [PKID_CREATURE_MASTER]:
         subs += pack_formid_subrecord('PKID', pfid)
     subs += _crea_keyword_subs(rec)
-    return subs + pack_formid_subrecord('CNAM', _crea_class(rec))
+    return subs + pack_formid_subrecord('CNAM', _crea_class(rec, writer))
 
 
 def convert_CREA(rec: dict, writer=None) -> bytes:
@@ -507,7 +512,7 @@ def convert_CREA(rec: dict, writer=None) -> bytes:
     if inam:
         subs += pack_formid_subrecord('INAM', inam)
 
-    crea_race_fid = _crea_race(rec, edid)
+    crea_race_fid = _crea_race(rec)
     subs += pack_formid_subrecord('VTCK', _crea_voice(rec))
     subs += pack_formid_subrecord('RNAM', crea_race_fid)
 
@@ -520,13 +525,13 @@ def convert_CREA(rec: dict, writer=None) -> bytes:
         carried + tome_items(get_formid(rec, 'FormID')),
         get_int(rec, 'ACBS.BarterGold') if crea_vendor_fid else 0)
 
-    subs += _crea_ai_subs(rec)
+    subs += _crea_ai_subs(rec, writer)
 
     if full:
         subs += pack_string_subrecord('FULL', full)
     subs += pack_subrecord('DATA', b'')
     subs += pack_subrecord('DNAM', _crea_dnam(rec))
-    subs += pack_formid_subrecord('ZNAM', _crea_combat_style(rec))
+    subs += pack_formid_subrecord('ZNAM', _crea_combat_style(rec, writer))
 
     subs += _crea_nam_subs(rec)
     subs += _crea_sound_subs(rec)

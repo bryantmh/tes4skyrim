@@ -104,6 +104,7 @@ FUNC_GET_QUEST_RUNNING = 56    # GetQuestRunning(quest)
 FUNC_GET_GLOBAL_VALUE = 74     # GetGlobalValue(glob)
 #: IsInInterior(), run on the subject.
 FUNC_IS_IN_INTERIOR = 300
+FUNC_GET_PLAYER_TEAMMATE = 453
 #: IsInDialogueWithPlayer(), run on the subject: 267 vanilla HELO lines test == 1 to play only when talked to.
 FUNC_IS_IN_DIALOGUE_WITH_PLAYER = 249
 FUNC_GET_IS_VOICE_TYPE = 426   # GetIsVoiceType(vtyp)  — TES5-only, no TES4 source
@@ -744,11 +745,22 @@ def _jail_ctda(type_byte: int, comp_raw: int) -> 'bytes | None':
                       RUN_ON_REFERENCE, PLAYER_REF_FID)
 
 
+#: GetLevel, in every game.
+_FUNC_GET_LEVEL = 80
+
+
 def _pack_ctda(type_byte: int, comp_raw: int, func_idx: int, param1: int, param2: int,
                run_on: int, reference: int) -> bytes:
     """One 32-byte TES5 CTDA, its parameter 3 unset."""
     return struct.pack('<B3xIHHIIII I', type_byte, comp_raw, func_idx, 0, param1, param2,
                        run_on, reference, 0xFFFFFFFF)
+
+
+def player_level_ctda(level: int, below: bool = False, is_or: bool = False) -> bytes:
+    """A TES5 CTDA: the player's level is at least `level`, or `below` it."""
+    operator = 0x80 if below else 0x60
+    return _pack_ctda(operator | (CTDA_OR if is_or else 0), struct.unpack('<I', struct.pack('<f', level))[0],
+                      _FUNC_GET_LEVEL, 0, 0, RUN_ON_REFERENCE, PLAYER_REF_FID)
 
 
 def _karma_ctda(raw: bytes, head: tuple, offset: int) -> 'bytes | None':

@@ -13,6 +13,10 @@ normal Oblivion path in `particles.py` finish the job unchanged.
 See: docs/commentary/asset_convert_nif.md#morrowind-particle-systems
 """
 
+import math
+
+import numpy as np
+
 from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.morphs import bool_key_data
@@ -35,6 +39,17 @@ _UPDATE_CTRL_FLAGS = 0x4c
 
 #: Smallest particle pool Skyrim will allocate into.
 _MIN_POOL = 75
+
+#: NiBSPArrayController flag: emit at the emitter's vertices, not its nodes (OpenMW BSPArrayController_AtVertex).
+_ARRAY_AT_VERTEX = 0x10
+#: The hidden shape along a bone's segments: its name, half width, and the shortest segment worth one.
+_SEGMENT_NAME, _SLIVER_WIDTH, _MIN_SEGMENT = b'EmitterSegments', 0.05, 0.01
+#: NiPSysMeshEmitter VelocityType and EmitFrom (nif.xml): along the mesh normals, anywhere on a face.
+_USE_NORMALS, _FACE_SURFACE = 0, 3
+#: Emitter meshes one model may name: the engine lists them in a 100-entry stack array it never checks.
+_MAX_EMITTER_MESHES = 100
+#: Geometry keep flags of an emitter's mesh: positions, normals and indices stay readable once uploaded.
+_KEEP_FOR_EMITTER = 51
 
 #: Emission volume for a point emitter; Morrowind emits from the node origin.
 _POINT_EMITTER_EXTENT = 0.0
@@ -125,13 +140,85 @@ def _emission_frame(ctrl, node, parents):
     return parents.get(id(node))
 
 
-def _emitter_from(ctrl, frame):
-    """A point emitter carrying the controller's authored emission cone.
+def _emits_along_nodes(ctrl) -> bool:
+    """Whether the controller spreads its particles over the emitter's descendant nodes."""
+    return isinstance(ctrl, NifFormat.NiBSPArrayController) and not int(ctrl.flags) & _ARRAY_AT_VERTEX
+
+
+def _segment_ends(frame) -> list:
+    """(bone, the positions of its child bones) for each bone under `frame` with a child bone away from it."""
+    found = []
+    for node in frame.tree():
+        if isinstance(node, NifFormat.NiNode):
+            ends = [(c.translation.x, c.translation.y, c.translation.z)
+                    for c in node.children if isinstance(c, NifFormat.NiNode)]
+            found.append((node, [e for e in ends if max(map(abs, e)) > _MIN_SEGMENT]))
+    return [(node, ends) for node, ends in found if ends]
+
+
+def _segment_meshes(frame, axis: tuple) -> list:
+    """The hidden shapes lying along every bone segment under `frame`, one on each parent bone, made on first use."""
+    return [next((c for c in node.children if c is not None and c.name == _SEGMENT_NAME), None)
+            or _add_segments(node, ends, axis) for node, ends in _segment_ends(frame)]
+
+
+def _add_segments(node, ends: list, axis: tuple):
+    """A hidden shape on `node`: one sliver from its origin to each point of `ends`, its normals all `axis`."""
+    data = NifFormat.NiTriShapeData()
+    data.num_vertices, data.has_vertices, data.has_normals = 4 * len(ends), True, True
+    data.keep_flags = _KEEP_FOR_EMITTER
+    data.vertices.update_size()
+    data.normals.update_size()
+    for normal in data.normals:
+        normal.x, normal.y, normal.z = axis
+    data.num_triangles, data.num_triangle_points, data.has_triangles = 2 * len(ends), 6 * len(ends), True
+    data.triangles.update_size()
+    for i, end in enumerate(ends):
+        side = np.cross(end, np.eye(3)[int(np.argmin(np.abs(end)))])
+        side *= _SLIVER_WIDTH / np.linalg.norm(side)
+        for j, point in enumerate((-side, side, end - side, end + side)):
+            vertex = data.vertices[4 * i + j]
+            vertex.x, vertex.y, vertex.z = map(float, point)
+        for j, corners in enumerate(((0, 1, 2), (1, 3, 2))):
+            triangle = data.triangles[2 * i + j]
+            triangle.v_1, triangle.v_2, triangle.v_3 = (4 * i + c for c in corners)
+    data.update_center_radius()
+    shape = NifFormat.NiTriShape()
+    shape.name, shape.flags, shape.scale, shape.data = _SEGMENT_NAME, NIF_FLAGS | 1, 1.0, data
+    shape.rotation.set_identity()
+    node.add_child(shape)
+    return shape
+
+
+def _mesh_emitter(meshes: list):
+    """A NiPSysMeshEmitter over the surface of `meshes`, thrown along their normals as every vanilla one is."""
+    emitter = NifFormat.NiPSysMeshEmitter()
+    emitter.num_emitter_meshes = len(meshes)
+    emitter.emitter_meshes.update_size()
+    for i, mesh in enumerate(meshes):
+        emitter.emitter_meshes[i] = mesh
+    emitter.initial_velocity_type, emitter.emission_type = _USE_NORMALS, _FACE_SURFACE
+    emitter.emission_axis.x = 1.0
+    return emitter
+
+
+def _throw_axis(ctrl) -> tuple:
+    """The direction the controller throws its particles, from its declination and planar angle."""
+    down, around = float(ctrl.vertical_direction), float(ctrl.horizontal_direction)
+    return math.sin(down) * math.cos(around), math.sin(down) * math.sin(around), math.cos(down)
+
+
+def emitter_from(ctrl, frame, room: int = 100):
+    """An emitter carrying the controller's authored emission cone: at one point, or along the bones under `frame`.
 
     Morrowind's controller holds the rate, speed, life and cone half-angles
-    directly; `frame` is the node whose transform orients the cone.
+    directly; `frame` is the node whose transform orients the cone, `room` how
+    many more emitter meshes the file may hold.
+    See: docs/commentary/asset_convert_nif.md#morrowind-array-emitter
     """
-    emitter = NifFormat.NiPSysBoxEmitter()
+    along = _emits_along_nodes(ctrl) and frame is not None and len(_segment_ends(frame)) <= room
+    segments = _segment_meshes(frame, _throw_axis(ctrl)) if along else []
+    emitter = _mesh_emitter(segments) if segments else NifFormat.NiPSysBoxEmitter()
     emitter.speed = ctrl.speed
     emitter.speed_variation = ctrl.speed_random
     emitter.declination = ctrl.vertical_direction
@@ -140,10 +227,9 @@ def _emitter_from(ctrl, frame):
     emitter.planar_angle_variation = ctrl.horizontal_angle
     emitter.life_span = ctrl.lifetime
     emitter.life_span_variation = ctrl.lifetime_random
-    emitter.emitter_object = frame
-    emitter.width = _POINT_EMITTER_EXTENT
-    emitter.height = _POINT_EMITTER_EXTENT
-    emitter.depth = _POINT_EMITTER_EXTENT
+    if not segments:
+        emitter.emitter_object = frame
+        emitter.width = emitter.height = emitter.depth = _POINT_EMITTER_EXTENT
     emitter.initial_radius = ctrl.size
     emitter.initial_color.r = emitter.initial_color.g = 1.0
     emitter.initial_color.b = emitter.initial_color.a = 1.0
@@ -189,9 +275,9 @@ def _emitter_ctlr(ctrl, emitter, psys):
     return ectlr
 
 
-def _build_modifiers(ctrl, frame):
+def _build_modifiers(ctrl, frame, room: int):
     """The Skyrim modifier chain for one legacy emitter, before ordering."""
-    emitter = _emitter_from(ctrl, frame)
+    emitter = emitter_from(ctrl, frame, room)
     mods = [NifFormat.NiPSysAgeDeathModifier(), emitter]
     for extra in _extra_chain(ctrl):
         translated = _translate_extra(extra, frame)
@@ -223,9 +309,9 @@ def _psys_data(legacy_data):
 
 
 def _copy_avobject(psys, node):
-    """Carry the emitter's name, transform and properties onto the new block."""
+    """Carry the emitter's name, hidden bit, transform and properties onto the new block."""
     psys.name = node.name
-    psys.flags = NIF_FLAGS
+    psys.flags = NIF_FLAGS | (int(node.flags) & 1)
     psys.translation = node.translation
     psys.rotation = node.rotation
     psys.scale = node.scale
@@ -235,8 +321,8 @@ def _copy_avobject(psys, node):
         psys.properties[i] = prop
 
 
-def _as_particle_system(node, parents):
-    """The NiParticleSystem a legacy emitter becomes, or None when undrivable."""
+def _as_particle_system(node, parents, room: int):
+    """The NiParticleSystem a legacy emitter becomes, or None when undrivable; a hidden one gets no bone meshes."""
     ctrl = _legacy_controller(node)
     if ctrl is None:
         return None
@@ -244,7 +330,8 @@ def _as_particle_system(node, parents):
     _copy_avobject(psys, node)
     psys.data = _psys_data(node.data)
 
-    mods, emitter = _build_modifiers(ctrl, _emission_frame(ctrl, node, parents))
+    mods, emitter = _build_modifiers(ctrl, _emission_frame(ctrl, node, parents),
+                                     0 if int(node.flags) & 1 else room)
     _stamp(mods, psys)
     psys.num_modifiers = len(mods)
     psys.modifiers.update_size()
@@ -271,13 +358,14 @@ def upgrade_legacy_particles(data, stats=None) -> int:
     parents = {id(child): block for block in data.blocks
                for child in (getattr(block, 'children', None) or [])
                if child is not None and isinstance(block, NifFormat.NiNode)}
-    replaced = {}
+    replaced, room = {}, _MAX_EMITTER_MESHES
     for block in data.blocks:
         if type(block).__name__ not in LEGACY_EMITTERS:
             continue
-        psys = _as_particle_system(block, parents)
+        psys = _as_particle_system(block, parents, room)
         if psys is not None:
             replaced[id(block)] = (block, psys)
+            room -= sum(m.num_emitter_meshes for m in psys.modifiers if isinstance(m, NifFormat.NiPSysMeshEmitter))
     if not replaced:
         return 0
     holders = list(data.blocks) + [new for _, new in replaced.values()]

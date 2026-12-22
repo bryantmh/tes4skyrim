@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from tes5_import.actors.vanilla_creature_swap import BY_EDITORID, BY_FOLDER
+from tes5_import.actors.vanilla_creature_swap import BY_EDITORID, BY_FOLDER, stand_in_race
 from tes5_import.base import equivalents
 from tes5_import.base.equivalents import (CREA_RACE_PATTERNS,
                                           resolve_creature_race)
@@ -106,3 +106,10 @@ def test_the_stand_ins_no_row_uses_are_real_races_too():
     assert equivalents._SKY_MAMMOTH == MAMMOTH_RACE
     assert {equivalents._SKY_RABBIT} == ids['HareRace']
     assert {equivalents._SKY_FOX} == ids['FoxRace']
+
+
+def test_a_bodyless_creature_takes_its_folders_exact_match():
+    """Nehrim's Ahnenlicht is a wisp whatever its name says; a folder without a match still goes by name."""
+    wisp = {'EditorID': '20Ahnenlicht', 'FULL': 'Ahnenlicht', 'Model.MODL': r'Creatures\WillOTheWisp\skeleton.nif'}
+    assert stand_in_race(wisp) == BY_FOLDER['willothewisp'].race
+    assert stand_in_race({'EditorID': 'GreyWolf', 'Model.MODL': r'Creatures\Other\skeleton.nif'}) == WOLF_RACE

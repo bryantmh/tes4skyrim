@@ -27,15 +27,22 @@ import sys
 from dataclasses import dataclass
 
 from asset_convert.character.skyrim_overrides import MORROWIND_SKIN_BONE_MAP
+from asset_convert.game_paths import find_nocase
 from asset_convert.havok.hkx_xml import (HkxPackfile, compile_hkx, decompile_hkx,
                                    fmt_vec)
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import source_files
 
+#: The rig's name in a creature folder that ships one, and in every converted project.
+RIG_NIF = 'skeleton.nif'
+
 UNLOCKED_BONES = {'Bip01', 'Bip01 NonAccum', 'Root Bone NonAccum'}
 
 #: Root node name the engine binds the behavior graph through; a rig that keeps its authored root never binds.
 ROOT_BONE_NAME = 'NPC Root [Root]'
+
+#: The share of an actor's bound height Skyrim aims from (measured: Liberty Prime, 532 of 709) and Morrowind casts from.
+AIM_HEIGHT = 0.75
 
 #: Authored rig root spelling -> ROOT_BONE_NAME. See: docs/commentary/asset_convert_creature.md#root-bone-rename
 BONE_RENAMES = {'Bip01': ROOT_BONE_NAME, 'Bip02': ROOT_BONE_NAME,
@@ -65,6 +72,19 @@ class Bone:
     quat_xyzw: tuple
     scale: float
     source: str = ''
+
+
+def rig_path(creature_dir: str, rig: str = RIG_NIF) -> str:
+    """The folder's file `rig`, in whatever case it is spelled there."""
+    exact = os.path.join(creature_dir, rig)
+    return exact if source_files.exists(exact) else str(
+        find_nocase(creature_dir, rig, kind=source_files.exists) or exact)
+
+
+def bound_top(root) -> float:
+    """The top of a rig root's BSBound (center z + half height), or 0 without one."""
+    return next((float(extra.center.z + extra.dimensions.z) for extra in getattr(root, 'extra_data_list', None) or []
+                 if isinstance(extra, NifFormat.BSBound)), 0.0)
 
 
 def mat33_to_quat_xyzw(m) -> tuple:
@@ -121,12 +141,10 @@ def _node_name(node) -> str:
 
 
 def find_skeleton_root(nif_data):
-    """The rig root bone: the file root when it is one itself, else the first
-    NiNode child of the file root that has NiNode children — 'Bip01' on every
-    Oblivion creature skeleton (Scene Root itself is the file node, not a bone).
+    """The rig root bone: the file root when it is one itself, else its child
+    named as a rig root ('Bip01'), else the first child with children of its own.
 
-    Morrowind authors some rigs with no scene node, so the file root IS the
-    bone.
+    See: docs/commentary/asset_convert_creature.md#rig-root-by-name
     See: docs/commentary/tes4_export_morrowind.md#rig-root-is-the-file-root
     """
     for root in nif_data.roots:
@@ -136,7 +154,9 @@ def find_skeleton_root(nif_data):
             return root
         candidates = [c for c in root.children
                       if isinstance(c, NifFormat.NiNode)]
-        for c in candidates:
+        named = [c for c in candidates
+                 if BONE_RENAMES.get(_node_name(c), _node_name(c)) == ROOT_BONE_NAME]
+        for c in named + candidates:
             if any(isinstance(gc, NifFormat.NiNode) for gc in c.children):
                 return c
         if candidates:

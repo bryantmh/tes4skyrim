@@ -730,6 +730,37 @@ time would slow attacks Oblivion repeats freely. Census of `export/Oblivion.esm`
 CREA lists name type 2/3 spells 354 times (278 offensive Lesser Powers), NPC_
 lists 441 times; 22 type 2/3 spells sit in LVSPs.
 
+### <a id="actor-touch-reach"></a>An actor casts a touch spell at touch distance
+
+**Code:** `tes5_import/record_types/touch_reach.py`, `magic_art.touch_projectile`, `equipment.hand_spell`
+
+A converted touch spell is Target Actor, and Skyrim's AI casts that from anywhere it stands: Morrowind's
+`alit_diseased` kept 1,100 units away and poisoned the player without a pause with its bite spell (about 1,000 damage
+in 15 s, measured 2026-12-22). SPIT's Range does not stop it: 6 feet written into the live spell changed nothing.
+
+The sources author a distance. Oblivion.exe's `fMagicDefaultTouchDistance` is 256 (static initializer 0x9ee680; no
+plugin overrides it). Morrowind closes to `fCombatDistance`, 128 (OpenMW `suggestCombatRange`), between the actors'
+surfaces (`getDistanceMinusHalfExtents`), and Skyrim's range is center to center, so it is 128 plus twice the 28.48 half
+width of a person (OpenMW's default actor half extents). Written as a bare 128, creatures with nothing but touch spells
+stopped at 127 to 138 units and hardly cast: `wraith_sul_senipul` landed 3 hits in 14 s at range 128, 22 at 160 and 27
+at 192 and 256 (projectile range poked in the running game). So the spell list of an
+actor, and a leveled spell list, names an Aimed copy `<EditorID>Hand` whose effects fly an unseen projectile
+(`HealFakeProjectile`'s empty model) of exactly that range. Copied are Spells, Powers and Lesser Powers with a hostile
+Touch effect and no Target one. The player's own spell stays Target Actor, and a helpful touch keeps its delivery. The
+copies are hashed at `SPEL_HAND` and their effects at `MGEF_DELIVERY` with the reach in the key, so no FormID moves.
+
+### <a id="summon-and-strike"></a>A spell that summons and attacks is two spells for an actor
+
+**Code:** `tes5_import/record_types/split_summon.py`, `equipment.actor_spells`
+
+Morroblivion's Dagoth Endus has two spells that summon atronachs on himself and disintegrate armor on the target in the same
+cast. Skyrim puts the summon in front of him at once and the bolt strikes it, so the storm atronach takes its master for its
+combat target: he went from 291 health to dead in about a second of every fight, 2,300 units from the player as
+well as beside the player. An actor's list names `<EditorID>Summon` (the summoning effects) and `<EditorID>Strike` (the rest)
+instead, each at the source's cost, and the AI casts them one after the other. Census of the eight Oblivion- and
+Morrowind-format plugins: those two spells are the only ones an actor carries (Nehrim's `01SetBonusSpellRoterberg` belongs to an
+armor set). The player's own copy stays whole. The halves are hashed at `SPEL_HALF`, so no FormID moves.
+
 ## <a id="effect-families"></a>Effect families: HasMagicEffect tests a keyword
 
 **Code:** `tes5_import/record_types/magic.py` (`settle_family_keywords`), `record_types/magic_variants.py` (`_emit`), `tes5_import/base/conditions.py` (`_effect_family`), `script_convert/commands.py` (`has_magic_effect`, `is_spell_target`)
@@ -852,16 +883,25 @@ meshes, because adding it would change the `MGEF_DELIVERY` key.
 
 ## <a id="effect-shader-particles"></a>Effect shader particle counts
 
-**Code:** `tes5_import/record_types/world.py` (`convert_EFSH`)
+**Code:** `tes5_import/record_types/world.py` (`convert_EFSH`, `_particle_count`)
 
 EFSH DATA offsets 124 and 128 are ratios (0 to 1) in TES4. TES5 reads them as
 **counts**: Full Particle Birth Ratio and Persistent Particle Count. Vanilla
-writes 40 to 150 for these.
+writes 40 to 150 for most; its fire shaders write 90 and 70. Copied as-is, a
+ratio of 1.0 spawned about one particle, so hit shaders barely showed.
 
-Copied as-is, a ratio of 1.0 spawned about one particle, so hit shaders barely
-showed. Bethesda's own port of `LifeDetected` maps 1.0 to 300, and that factor
-is `EFSH_PARTICLES_PER_RATIO`. After it, all 102 Oblivion EFSH records carry
-counts of 100 or more.
+**A ratio of 1.0 is 78 particles.** New Vegas upgrades an old record the moment it
+loads it: `TESEffectShader` multiplies either field by
+`ParticleShader::GetShaderParticleCount()` when it is above 0 and at most 1, and that
+count is 26 + 52 = 78 on a shader model 2 renderer (`references/fnv_decomp`,
+`teseffectshader.cpp`, `particleshader.cpp`). New Vegas's own file carries records saved
+after that step: 78.0 (13 times), 31.2 (0.4) and 7.8 (0.1). A value above 1 is a count
+already and is copied; Fallout 3 and New Vegas hold both kinds.
+
+The factor was 300 until 2026-12-21, taken from the one record `LifeDetected`, which
+Bethesda redesigned rather than ported, and it was applied to every value. A flame
+atronach's additive fire (300 particles of 30 to 36 units) was a white blob with no
+creature in it, and New Vegas's 1200-particle shaders asked for 360,000.
 
 ## <a id="impact-data"></a>Impact data
 
@@ -1263,6 +1303,22 @@ attribute, because MorrowindRuntime sums them onto the attributes it keeps
 land on stand-in actor values. `mw_needs_runtime` counts them, so Morroblivion's
 gap patch restores each Morroblivion record whose vanilla effects carry one,
 as it does for the teleports.
+
+<a id="disintegrate-spares-the-player"></a>
+### TES4 Disintegrate Armor and Weapon skip the player and followers
+
+**Code:** `magic.WEAR_CONDITIONS`
+
+TES4 wears down the condition of a worn item, which a repair hammer undoes. Skyrim has no condition, so
+the effect lowers DamageResist (weapon: MeleeDamage). All 57 Oblivion uses have duration 0, so each hit is
+permanent, and on the player nothing could undo it: one minotaur lord (`LpMinotaurLordDisArmor`, 300
+points) took a player from 100 to below -90,000 armor rating in one fight, and every later hit from
+anything landed up to 80 times as hard. The effect now carries two conditions, not the player and not a
+follower; an enemy still loses the points.
+
+A Recover flag was tried first and dropped: with duration 0 it cancels the effect for everyone, the
+player's Disintegrate weapons (30 enchantments) included. Lowering a worn piece's own health (SKSE
+`WornObject`) would be the full equivalent on the player; not built.
 
 <a id="runtime-effects-read-the-active-effect-list"></a>
 ### SwiftSwim, Levitate, SlowFall and Sanctuary

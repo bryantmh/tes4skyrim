@@ -33,7 +33,7 @@ from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, VERBATIM_BONES,
                                                retarget_clip,
                                                hold_track, lay_over, retarget_error)
 from asset_convert.havok.gun_sprint_falloutnv import sprint_clip
-from asset_convert.havok.creature_pipeline import foot_enum_map
+from asset_convert.havok.creature_sounds import foot_enum_map
 from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
                                                           ATTACK_ACTIONS,
                                                           ATTACK_ANIMS,

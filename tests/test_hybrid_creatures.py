@@ -8,6 +8,7 @@ from asset_convert.sources.hybrid_assets import read_creatures, write_borrowed
 from tes4_export import morroblivion_hybrid_creatures as hybrid_creatures
 from tes4_export.morroblivion_hybrid_creatures import _swap, morroblivion_rig
 from tes5_import.actors import creature_races
+from tes5_import.actors.creature_levels import health_and_level
 
 BS = chr(92)
 
@@ -102,7 +103,7 @@ def test_morrowinds_skeleton_becomes_skyrims_skeleton_creature(tmp_path):
         creature_races._map_vanilla_swaps({'CREA': [rec]})
         assert creature_races.get_creature_race(0xABC) == 0x000B7998
         assert creature_races._project_of(rec)[1] is None
-        assert creature_races.creature_health_offset(rec) == 80
+        assert health_and_level(rec, creature_races.start_health(rec), False) == (80, 1)
     finally:
         creature_races._reset_tables()
 

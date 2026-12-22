@@ -13,9 +13,10 @@ See: docs/commentary/asset_convert_creature.md#fo3fnv-creature-clip-naming
 import os
 import re
 import struct
+from itertools import groupby
 
 from asset_convert.havok.gun_vocabulary_falloutnv import GUN_HAND_TYPE, GUN_STANCE
-from asset_convert.havok.hkx_behavior_falloutnv import alias_clips, claim_gun_clips
+from asset_convert.havok.hkx_behavior_falloutnv import add_special_melee, alias_clips, claim_gun_clips
 from asset_convert.sources import source_files
 
 
@@ -407,6 +408,7 @@ def classify_clips(creature_dir: str) -> dict:
             kfs[os.path.splitext(fn)[0].lower()] = os.path.join(
                 creature_dir, fn)
     alias_clips(creature_dir, kfs)
+    add_special_melee(creature_dir, kfs)
 
     out = {'idle': None, 'locomotion': {}, 'attacks': [], 'single': {},
            'extra': [], 'run': None, 'equip': {}, 'cast': {}, 'swim': {},
@@ -433,7 +435,6 @@ def classify_clips(creature_dir: str) -> dict:
     out['attacks'].sort()
     out['getup'] = getup_clips(creature_dir)
     _promote_water_native(out, kfs)
-    out['attack_stance'] = {p: attack_stance(p) for p in out['attacks']}
     return out
 
 
@@ -518,6 +519,43 @@ def attack_stance(kf_path: str):
     return None
 
 
+#: Nearest-armed-stance order for a hand type the creature has no clips for.
+_FALLBACK_ORDER = ('OneH', 'TwoH', 'Staff', 'Bow', 'H2H')
+
+#: Right-hand types that swing bare-handed: fists, and a spell in the hand.
+_BARE_HAND_TYPES = (0, 9)
+
+#: One past the last hand type the engine asks for (12, a crossbow).
+_HAND_TYPES = 13
+
+#: The set file of a creature whose attacks do not depend on what it holds.
+FULL_SET = 'FullCharacter.txt'
+
+
+def attack_sets(clips: dict) -> list:
+    """`(set file, right-hand type range or None, events)`: what the creature can play for each held weapon.
+
+    The engine offers the combat AI only the attacks of the set matching the
+    right hand.  Unprefixed attacks belong to every stance; a hand type with no
+    clips of its own gets the nearest armed stance's.  One stance needs no range.
+    See: docs/commentary/asset_convert_creature.md#attack-sets-gate-the-stance
+    """
+    by_stance = {}
+    for kf, evt in zip(clips['attacks'], build_attack_events(clips)):
+        by_stance.setdefault(attack_stance(kf), []).append(evt)
+    if len(by_stance) < 2:
+        return [(FULL_SET, None, build_attack_events(clips))]
+    free = by_stance.pop(None, [])
+    nearest = next(st for st in _FALLBACK_ORDER if st in by_stance)
+    bare = 'H2H' if 'H2H' in by_stance or free else nearest
+    stance_of = {t: st for st in by_stance for t in EQUIP_STANCES[st][2]}
+    stance_of.update(dict.fromkeys(_BARE_HAND_TYPES, bare))
+    runs = groupby(range(_HAND_TYPES), lambda t: stance_of.get(t, nearest))
+    ranges = [(stance, list(types)) for stance, types in runs]
+    return [(f'{stance}{types[0]}.txt', (types[0], types[-1]), by_stance.get(stance, []) + free)
+            for stance, types in ranges]
+
+
 def combat_idle_clip(clips: dict):
     """The stance idle if the creature ships one, else the plain idle."""
     return clips.get('combat_idle') or clips.get('idle')
@@ -535,6 +573,41 @@ def build_attack_events(clips: dict) -> list:
             for p in clips['attacks']]
 
 
+#: Forward travel by the hit, in units, past which the combat AI will not start an attack up close.
+LUNGE_TRAVEL = 40.0
+
+
+def close_lunges(clips: dict, travel: dict) -> list:
+    """Stems of the attacks to plant: every ordinary attack of their stance lunges.
+
+    `travel` is {stem: forward units covered by the hit}.  A forward power
+    attack is made from a run, so a stance with nothing else keeps it as authored.
+    See: docs/commentary/asset_convert_creature.md#close-lunges
+    """
+    groups = {}
+    for kf in clips['attacks']:
+        stem = clip_state_name(kf)
+        key = (stem.lower().startswith('swim'), attack_stance(kf))
+        groups.setdefault(key, []).append(stem)
+    planted = []
+    for stems in groups.values():
+        ordinary = [travel.get(s, 0.0) for s in stems if 'forwardpower' not in s.lower()]
+        if ordinary and min(ordinary) >= LUNGE_TRAVEL:
+            planted += [s for s in stems if travel.get(s)]
+    return planted
+
+
+def bite_travel(clips: dict, travel: dict) -> float:
+    """The longest travel by the hit of the bare-handed land attacks made standing, or of every attack if it has none.
+
+    See: docs/commentary/tes5_import_actors.md#small-creature-reach
+    """
+    standing = [clip_state_name(kf) for kf in clips['attacks']
+                if attack_stance(kf) in (None, 'H2H') and not clip_state_name(kf).lower().startswith('swim')
+                and 'forwardpower' not in clip_state_name(kf).lower()]
+    return max((travel.get(stem, 0.0) for stem in standing or map(clip_state_name, clips['attacks'])), default=0.0)
+
+
 #: The swim sub-machine's own states take ids 0-4; its attack states follow.
 SWIM_ATTACK_FIRST_ID = 5
 
@@ -542,12 +615,11 @@ SWIM_ATTACK_FIRST_ID = 5
 def swim_attacks(clips: dict) -> list:
     """The attack clips an amphibian plays only while it swims, in clip order.
 
-    Empty unless the creature keeps a SwimState, has at most one weapon
-    stance and ships land attacks beside its `swim*` ones.
+    Empty unless the creature keeps a SwimState and ships land attacks beside
+    its `swim*` ones.
     See: docs/commentary/asset_convert_creature.md#swim-attacks
     """
-    if (not clips.get('swim', {}).get('forward')
-            or len(clips.get('equip', {})) > 1):
+    if not clips.get('swim', {}).get('forward'):
         return []
     swim = [p for p in clips['attacks']
             if clip_state_name(p).lower().startswith('swim')]
@@ -561,6 +633,17 @@ def cast_clip(clips: dict):
         if kf:
             return kf
     return None
+
+
+def cast_with_a_swing(clips: dict) -> None:
+    """Gives a creature with no cast clip its first plain attack as one, the spell leaving as the swing starts.
+
+    See: docs/commentary/tes4_export_morrowind.md#cast-without-a-cast-group
+    """
+    if cast_clip(clips) is None and clips['attacks']:
+        plain = [kf for kf in clips['attacks'] if 'power' not in clip_state_name(kf)]
+        clips['cast'] = {'Target': (plain or clips['attacks'])[0]}
+        clips['cast_at_start'] = True
 
 
 #: Cast phases, named as vanilla names its clips; only the Loop repeats.
@@ -655,15 +738,14 @@ def _append_bow_states(defs: list, clips: dict) -> None:
 def _append_equip_states(defs: list, clips: dict) -> None:
     """Add the single-play draw/sheathe states, one pair per stance.
 
-    The clip END fires the reply the combat controller waits for -- weaponDraw
-    once armed, weaponSheathe once stowed -- so the actor is cleared to attack.
+    The reply that moves the weapon goes out inside the clip (`add_equips`).
     """
     for stance, (eq, uneq) in sorted(clips.get('equip', {}).items()):
         defs.append((f'Equip_{stance}', eq, False,
-                     f'equipStart_{stance}', 'weaponDraw'))
+                     f'equipStart_{stance}', 'returnToDefault'))
         if uneq:
             defs.append((f'Unequip_{stance}', uneq, False,
-                         f'unequipStart_{stance}', 'weaponSheathe'))
+                         f'unequipStart_{stance}', 'returnToDefault'))
 
 
 def _append_swim_states(defs: list, clips: dict) -> None:

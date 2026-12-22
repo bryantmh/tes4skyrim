@@ -30,10 +30,10 @@ from tes4_export.record_types.morrowind import MW_ENCHANT_SKILL
 
 from . import magic_art, magic_art_morrowind
 from .common import pack_keywords
-from ..actors.radiation_falloutnv import effect_vmad
+from ..actors.radiation_falloutnv import PLAYER_NPC, effect_vmad
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from ..base.constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
-from ..base.conditions import (FUNC_GET_GLOBAL_VALUE, FUNC_HAS_KEYWORD,
+from ..base.conditions import (FUNC_GET_GLOBAL_VALUE, FUNC_GET_IS_ID, FUNC_GET_PLAYER_TEAMMATE, FUNC_HAS_KEYWORD,
                                FUNC_HAS_MAGIC_EFFECT_KEYWORD, FUNC_IS_IN_INTERIOR,
                                build_ctda)
 from ..base.owned_records import MGEF_FAMILY_KEYWORDS, WELL_KNOWN_PROPERTIES
@@ -999,7 +999,7 @@ def mgef_parts(rec: dict) -> tuple:
 
 
 def mgef_tail(rec: dict) -> bytes:
-    """The subrecords after ESCE: sound set, description, then Paralysis or Sun Damage conditions."""
+    """The subrecords after ESCE: sound set, description, then the conditions its archetype or code needs."""
     desc = get_str(rec, 'DESC')
     tail = magic_art.sound_set(rec) + (pack_string_subrecord('DNAM', desc) if desc else b'')
     code = get_str(rec, 'EditorID')
@@ -1007,6 +1007,8 @@ def mgef_tail(rec: dict) -> bytes:
         tail += PARALYSIS_CONDITIONS
     if code == 'SUDG' or morrowind_index(rec) == MW_SUN_DAMAGE:
         tail += SUN_CONDITIONS
+    if code in WEAR_CODES:
+        tail += WEAR_CONDITIONS
     return tail
 
 
@@ -1034,6 +1036,14 @@ SUN_CONDITIONS = b''.join(
     for func, glob, value, op in ((FUNC_IS_IN_INTERIOR, 0, 0.0, 0x00),
                                   (FUNC_GET_GLOBAL_VALUE, ENGINE_GLOBAL_FORMIDS['gamehour'], 5.0, 0x60),
                                   (FUNC_GET_GLOBAL_VALUE, ENGINE_GLOBAL_FORMIDS['gamehour'], 19.0, 0xA0)))
+
+
+#: Disintegrate Armor and Weapon: wear a TES4 hammer repairs and nothing in TES5 would.
+WEAR_CODES = ('DIAR', 'DIWE')
+#: Wear skips the player and followers. See: docs/commentary/tes5_import_magic.md#disintegrate-spares-the-player
+WEAR_CONDITIONS = b''.join(
+    pack_subrecord('CTDA', build_ctda(func, param1=who, comp_value=0.0))
+    for func, who in ((FUNC_GET_IS_ID, PLAYER_NPC), (FUNC_GET_PLAYER_TEAMMATE, 0)))
 
 
 def effect_keywords(rec: dict, family: int = 0) -> bytes:

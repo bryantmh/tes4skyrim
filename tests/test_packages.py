@@ -706,14 +706,14 @@ def test_a_fallout_use_weapon_package_fires_at_its_target_two(monkeypatch):
 
 
 class _PoolWriter:
-    """Just enough PluginWriter for a generated pool: one id per derive, every record kept."""
+    """Just enough PluginWriter for a generated pool: one id per key, every record kept."""
 
     def __init__(self):
-        self.records = []
+        self.records, self.ids = [], {}
 
     def derive_formid(self, site: str, key) -> int:
-        """A stand-in id per derive."""
-        return 0x01000100 + len(self.records)
+        """A stand-in id per (site, key)."""
+        return self.ids.setdefault((site, repr(key)), 0x01000100 + len(self.ids))
 
     def add_record(self, sig: str, data: bytes) -> None:
         """Keep the record."""
@@ -892,3 +892,73 @@ def test_a_gun_creature_routes_its_attack_press_to_the_gun_leaf():
     assert len(gun) == 1
     assert struct.unpack_from('<f', _first(gun[0], 'CTDA'), 4)[0] == 12.0
     assert not [subs for subs in leaves if ('ENAM', b'bowAttackStart\0') in subs]
+
+
+def test_a_caster_that_blocks_casts_with_the_left_hand():
+    """One ActionLeftAttack root holds the cast branch, then the guard; the right hand casts only a staff.
+
+    See: docs/commentary/asset_convert_creature.md#cast-idle-tree
+    """
+    from tes5_import.actors.creature_idles import build_creature_idles
+    writer = _PoolWriter()
+    build_creature_idles(writer, 'wraith', {'behavior_hkx': 'Actors/x/Behaviors/b.hkx', 'has_cast': True,
+                                            'has_block': True})
+    idles = {_first(subs, 'EDID').rstrip(b'\0').decode(): subs for subs in
+             (_subrecords(d) for _sig, d in writer.records)}
+    events = {name: _first(subs, 'ENAM') for name, subs in idles.items() if ('EDID', name.encode() + b'\0') in subs
+              and any(sig == 'ENAM' for sig, _d in subs)}
+    assert events['TES4wraithMagicFireForget'] == b'Spell_FireForget_LH\0'
+    staff = struct.pack('<fHHI', 8.0, 597, 0, 1)
+    for leaf in ('AttackMagic', 'Release', 'Ready', 'Interrupt'):
+        assert _first(idles[f'TES4wraithRight{leaf}'], 'CTDA')[4:16] == staff, leaf
+    assert events['TES4wraithRightMagicFireForget'] == b'Spell_FireForget_RH\0'
+    root, previous = struct.unpack('<II', _first(idles['TES4wraithLeftAttackBlock'], 'ANAM'))
+    magic_root, first = struct.unpack('<II', _first(idles['TES4wraithLeftAttackMagic'], 'ANAM'))
+    assert root == magic_root and first == 0
+    assert previous == writer.derive_formid('CREA_IDLE', 'TES4wraithLeftAttackMagic')
+    assert 'TES4wraithLeftAttackBlockRoot' not in idles
+
+
+def _idle_events(clips):
+    """{idle suffix: ENAM event} of a goblin rig with these clips."""
+    from tes5_import.actors.creature_idles import build_creature_idles
+    writer = _PoolWriter()
+    build_creature_idles(writer, 'goblin', {'behavior_hkx': 'Actors/x/Behaviors/b.hkx', 'clips': clips})
+    rows = [_subrecords(d) for _sig, d in writer.records]
+    return {_first(subs, 'EDID').rstrip(b'\0').decode()[len('TES4goblin'):]:
+            b''.join(d for sig, d in subs if sig == 'ENAM').rstrip(b'\0').decode() for subs in rows}
+
+
+def test_a_weapon_is_drawn_sheathed_and_swapped_by_its_own_clip():
+    """Draw, sheathe and force-equip each reach the held weapon's clip; the bare stance follows the armed one.
+
+    See: docs/commentary/asset_convert_creature.md#equip-clips
+    """
+    got = _idle_events(['Equip_OneH', 'Unequip_OneH', 'Equip_Bow', 'Unequip_Bow'])
+    for swap, verb in (('Draw', 'equipStart'), ('Sheathe', 'unequipStart'), ('Swap', 'equipStart')):
+        assert [got[f'{swap}{leaf}'] for leaf in ('OneH', 'Bow', 'Spare')] == [f'{verb}_OneH', f'{verb}_Bow', f'{verb}_OneH']
+    assert (got['CombatStance'], got['DrawBare']) == ('', 'combatStanceStart')
+    assert (got['CombatStanceStop'], got['SheatheBare']) == ('', 'combatStanceStop')
+
+
+def test_a_bare_handed_rig_takes_its_stance_at_the_root():
+    """No armed equip clip: the stance event stays on the root, with no weapon node under it."""
+    got = _idle_events(['Equip_H2H', 'Unequip_H2H'])
+    assert got['CombatStance'] == 'combatStanceStart' and 'DrawBare' not in got
+
+
+def test_a_caster_with_a_bow_shares_the_right_hand_roots():
+    """The bow leaves follow the staff leaves under one ActionRightAttack and one ActionRightRelease root."""
+    from tes5_import.actors.creature_idles import build_creature_idles
+    writer = _PoolWriter()
+    build_creature_idles(writer, 'goblin', {'behavior_hkx': 'Actors/x/Behaviors/b.hkx', 'has_cast': True,
+                                            'has_bow': True})
+    rows = [_subrecords(d) for _sig, d in writer.records]
+    names = [_first(subs, 'EDID').rstrip(b'\0').decode() for subs in rows]
+    assert len(names) == len(set(names))
+    idles = dict(zip(names, rows))
+    for leaf, root, staff in (('BowAttack', 'RightAttackRoot', 'RightAttackMagic'),
+                              ('BowRelease', 'RightReleaseRoot', 'RightRelease')):
+        assert struct.unpack('<II', _first(idles[f'TES4goblin{leaf}'], 'ANAM')) == tuple(
+            writer.derive_formid('CREA_IDLE', f'TES4goblin{name}') for name in (root, staff))
+

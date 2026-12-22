@@ -33,7 +33,8 @@ from .fragments_falloutnv import package_vmad, stash_scene_vmad
 from .conversations_falloutnv import (CONVERSATION_SCENE, HOLD_HERE, conversation_flags, conversation_guard,
                                       conversation_vmad, count_guard)
 from .greet_hold import hold_vmad
-from .types_falloutnv import FNV_DIALOGUE, dialogue_topic, is_player_conversation, says_to_player, travel_goal, trigger_place
+from .types_falloutnv import (FNV_DIALOGUE, FNV_PATROL, LINKED_LOCATION, LINKED_TARGET, dialogue_topic,
+                              is_player_conversation, linked_gate, patrol_inputs, says_to_player, travel_goal, trigger_place)
 from .use_weapon_falloutnv import FNV_USE_WEAPON, OBJECT_ID, target_two, use_weapon_inputs
 from .escort_when_near import NPC_NEAR_RADIUS, NPC_WAIT, escort_template
 from .templates import (
@@ -424,6 +425,8 @@ def build_location(loc_type: int, value: int, radius: int) -> bytes:
     is an object-TYPE enum, and THAT enum differs between the games (see
     object_types), so it is translated; the caller passes the raw
     TES4 value."""
+    if loc_type == LINKED_LOCATION:
+        return struct.pack('<iIi', LINKED_LOCATION, 0, radius)
     if loc_type < 0 or loc_type > 5:
         return _null_location()
     if loc_type == 5:
@@ -450,6 +453,8 @@ def build_target(t_type: int, target: int) -> bytes:
     Dawnguard + Dragonborn + HearthFires + Update have it at 0, across every
     target type (0/1/2/3/4/6).  There is nothing to translate, so write 0.
     """
+    if t_type == LINKED_TARGET:
+        return _LINKED_REF
     if t_type < 0 or t_type > 2:
         return _null_target()
     if t_type == 2:
@@ -1410,6 +1415,11 @@ def _pick_use_weapon(p: _Pick) -> Inputs:
                              weapon)
 
 
+def _pick_patrol(p: _Pick) -> Inputs:
+    """FO3/FNV Patrol: Skyrim's Patrol, from the location's reference or else the actor's linked one."""
+    return patrol_inputs(p.rec, p.loc, Inputs)
+
+
 #: TES4 PKDT.Type -> the handler that builds that template's inputs.
 _PICK_BY_TYPE = {
     T4_TRAVEL: _pick_travel,
@@ -1424,6 +1434,7 @@ _PICK_BY_TYPE = {
     T4_CASTMAGIC: _pick_cast,
     T4_USEITEMAT: _pick_use_item,
     T4_FIND: _pick_find,
+    FNV_PATROL: _pick_patrol,
     FNV_DIALOGUE: _pick_dialogue,
     FNV_USE_WEAPON: _pick_use_weapon,
 }
@@ -1505,7 +1516,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
 
     inputs = _choose(rec, ctx, pack_fid)
     t = inputs.t
-    subs += dialogue_gate(t) + done_gate + _source_conditions(rec, ctx) + _conversation_guards(pack_fid, ctx)
+    subs += dialogue_gate(t) + done_gate + linked_gate(rec) + _source_conditions(rec, ctx) + _conversation_guards(pack_fid, ctx)
 
     owner = ctx.quest_of(pack_fid)
     if owner:

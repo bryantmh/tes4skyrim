@@ -107,6 +107,17 @@ def parent_use_flags(rec: dict):
     return None if flags is None else flags & TES5_PARENT_USE_MASK
 
 
+def patrol_data_subrecords(rec: dict) -> bytes:
+    """A patrol point's Patrol Data: its idle time, with vanilla's empty script, idle and topic; b'' for other places.
+
+    See: docs/commentary/tes5_import_package.md#fallout-linked-references
+    """
+    if 'XPRD.IdleTime' not in rec:
+        return b''
+    return (pack_subrecord('XPRD', struct.pack('<f', get_float(rec, 'XPRD.IdleTime'))) + pack_subrecord('XPPA', b'')
+            + pack_subrecord('INAM', bytes(4)) + pack_subrecord('PDTO', bytes(8)))
+
+
 def activate_parent_subrecords(rec: dict) -> bytes:
     """XAPD, then one XAPR per parent sorted by FormID; b'' for a reference with none.
 

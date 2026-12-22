@@ -28,14 +28,16 @@ from ..base.equivalents import (
     WEAPON_ANIM_VNAM,
     weapon_skill_stagger,
 )
-from .magic_variants import (DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER, RANGE_DELIVERY,
+from .magic_variants import (DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER,
                              UNCASTABLE_SPELL_TYPES, ability_variant, authored_effect,
                              bound_assoc_is_armor,
                              bound_item_assoc, bound_script_variant,
                              delivery_variant, get_mgef_formid,
                              get_seff_variant, menu_object, owner_delivery,
-                             written_once)
+                             slot_delivery, slot_reach, written_once)
 from .book_text import fix_book_html, plain_text
+from .split_summon import summon_and_strike
+from .touch_reach import at_touch_reach
 from ..actors.custom_skill_items import FALLOUT_SKILL_AV_BASE, book_custom_skill, note_skill_effect
 from ..actors.disease_contact import contact_effect
 from ..actors.radiation_falloutnv import effect_duration
@@ -346,9 +348,9 @@ def _slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
                                  spell_type in UNCASTABLE_SPELL_TYPES) or base_fid
     delivery = owner[1]
     if delivery is None:
-        delivery = RANGE_DELIVERY.get(get_str(rec, f'Effect[{i}].Type'), 0)
+        delivery = slot_delivery(rec, i)
     mgef_fid = delivery_variant(mgef_fid, owner[0], delivery, writer,
-                                area=get_int(rec, f'Effect[{i}].Area') > 0)
+                                area=get_int(rec, f'Effect[{i}].Area') > 0, reach=slot_reach(rec, i))
     note_skill_effect(mgef_fid, base_fid, effect_av)
     if (spell_type != SPELL_TYPE_ABILITY or is_fallout_source()
             or get_str(rec, f'Effect[{i}].MorrowindIndex')):
@@ -975,16 +977,35 @@ def attack_spell(fid: int, rec: dict, writer) -> int:
 
 
 def hand_spell(fid: int, rec: dict, writer) -> int:
-    """The spell an actor's list names for ``rec``: a Power or Lesser Power's EitherHand copy, else ``fid``.
+    """The spell an actor's list names for ``rec``, else ``fid``: the EitherHand copy of a Power, of a Lesser
+    Power, or of a hostile touch spell, which it casts at the source's touch distance.
 
     See: docs/commentary/tes5_import_magic.md#actor-powers-in-hand
+    See: docs/commentary/tes5_import_magic.md#actor-touch-reach
     """
     edid = get_str(rec, 'EditorID') if rec else ''
-    if writer is None or not edid or get_int(rec, 'SPIT.Type') not in HAND_CAST_POWER_TYPES:
+    if writer is None or not edid:
+        return fid
+    cast = at_touch_reach(rec)
+    if cast is rec and get_int(rec, 'SPIT.Type') not in HAND_CAST_POWER_TYPES:
         return fid
     return written_once('SPEL_HAND', edid, writer, lambda new: writer.add_record(
         'SPEL', pack_record('SPEL', new, 0, _spell_subrecords(
-            _ai_cast(rec), f'{edid}Hand', writer, equip=SPELL_EQUIP_EITHER_HAND))))
+            _ai_cast(cast), f'{edid}Hand', writer, equip=SPELL_EQUIP_EITHER_HAND))))
+
+
+def actor_spells(fid: int, rec: dict, writer) -> list:
+    """The spells an actor's list names for ``rec``: its hand spell, or a summon-and-attack spell's two halves.
+
+    See: docs/commentary/tes5_import_magic.md#summon-and-strike
+    """
+    halves = summon_and_strike(rec) if rec and writer is not None else ()
+    if not halves:
+        return [hand_spell(fid, rec, writer)]
+    return [written_once('SPEL_HALF', half['EditorID'], writer, lambda new, half=half: writer.add_record(
+        'SPEL', pack_record('SPEL', new, 0, _spell_subrecords(
+            _ai_cast(at_touch_reach(half)), half['EditorID'], writer, equip=SPELL_EQUIP_EITHER_HAND))))
+        for half in halves]
 
 
 def _ai_cast(rec: dict) -> dict:

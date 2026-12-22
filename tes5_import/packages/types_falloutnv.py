@@ -1,16 +1,38 @@
-"""FO3/FNV Dialogue packages (PKDT type 15), a package type TES4 lacks.
+"""FO3/FNV Dialogue (PKDT type 15) and Patrol (13) packages, package types TES4 lacks.
 
 A Dialogue package walks the actor to its location and talks to its target:
 a Conversation with the player opens a conversation, as Skyrim's ForceGreet does.
 
+A Patrol walks a chain of linked references, as Skyrim's does.
+
 See: docs/commentary/tes5_import_package.md#fallout-dialogue-packages
+See: docs/commentary/tes5_import_package.md#fallout-linked-references
 """
 
-from ..base.text_reader import PLAYER_REF_FID, get_formid, get_int
-from ..record_types.world_falloutnv import is_fallout_source
+import struct
 
-#: FO3/FNV PKDT.Type of a Dialogue package.
-FNV_DIALOGUE = 15
+from ..base.text_reader import PLAYER_REF_FID, get_formid, get_int
+from ..record_types.common import pack_subrecord
+from ..record_types.world_falloutnv import is_fallout_source
+from .templates import PATROL
+
+#: FO3/FNV PKDT.Type of a Patrol and of a Dialogue package.
+FNV_PATROL, FNV_DIALOGUE = 13, 15
+
+#: "Linked reference" as a FO3/FNV PTDT and PLDT type; Skyrim's PTDA and PLDT number it the same.
+LINKED_TARGET, LINKED_LOCATION = 3, 6
+
+#: PKDT types the source skips while the linked reference their location names is missing: Travel, Sandbox, Patrol.
+_NEEDS_LINK = frozenset({6, 12, FNV_PATROL})
+
+#: Skyrim's HasLinkedRef condition function.
+_HAS_LINKED_REF = 362
+
+#: PLDT types naming a reference (0) or a reference alias (8), as PTDA types.
+_PATROL_STARTS = {0: 0, 8: 4}
+
+#: How near a patrol point counts as reached, a radius Skyrim.esm's own Patrol packages use.
+_POINT_RADIUS = 50.0
 
 #: The TES4-lineage GREETING and HELLO topics, opened through the owning quest's own greeting instead.
 _SHARED_TOPICS = frozenset({0xC8, 0xD2})
@@ -48,6 +70,32 @@ def trigger_place(rec: dict):
     if get_int(rec, 'PLD2.Type', -1) != 0 or not place or radius <= 0:
         return None
     return place, radius
+
+
+def linked_gate(rec: dict) -> bytes:
+    """The CTDA `HasLinkedRef == 1` of a package that needs its actor's link to run, else b''.
+
+    See: docs/commentary/tes5_import_package.md#fallout-linked-references
+    """
+    if get_int(rec, 'PLDT.Type', -1) != LINKED_LOCATION or get_int(rec, 'PKDT.Type', -1) not in _NEEDS_LINK:
+        return b''
+    return pack_subrecord('CTDA', struct.pack('<B3xfHHIIIII', 0, 1.0, _HAS_LINKED_REF, 0, 0, 0, 0, 0, 0xFFFFFFFF))
+
+
+def patrol_inputs(rec: dict, loc: bytes, inputs):
+    """A Patrol's inputs (`inputs` is the Inputs class): its first point, and a repeatable one's nearest-point start.
+
+    See: docs/commentary/tes5_import_package.md#fallout-linked-references
+    """
+    kind, value = struct.unpack_from('<iI', loc)
+    start = (_PATROL_STARTS[kind], value) if kind in _PATROL_STARTS else (LINKED_TARGET, 0)
+    out = inputs(PATROL)
+    out.set('target', struct.pack('<iIi', *start, 0))
+    out.set('radius', _POINT_RADIUS)
+    repeatable = get_int(rec, 'PKPT.Repeatable', 0)
+    out.set('repeatable', repeatable)
+    out.set('start_nearest', repeatable)
+    return out
 
 
 def travel_goal(loc: bytes) -> bytes:

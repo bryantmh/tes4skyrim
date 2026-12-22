@@ -32,17 +32,23 @@ import json
 import ntpath
 import os
 
-from asset_convert.game_paths import current_namespace, find_nocase
+import numpy as np
+
+from asset_convert.game_paths import current_namespace
 
 from asset_convert.havok.behavior_clips import (
     CAST_PHASES,
     backward_blend_plan,
     bow_anim_stems,
+    attack_sets,
+    bite_travel,
     build_attack_events,
     cast_anim_stems,
     cast_phase_defs,
+    cast_with_a_swing,
     classify_clips,
     clip_state_name,
+    close_lunges,
     direction_plans,
     gun_state_name,
     run_blend_plan,
@@ -53,7 +59,7 @@ from asset_convert.havok.behavior_clips import (
 
 from asset_convert.havok.gun_vocabulary_falloutnv import SHOT_EVENT
 from asset_convert.havok.behavior_gun_falloutnv import build_gun
-from asset_convert.havok.weapon_node_falloutnv import aim_weapon, bound_top
+from asset_convert.havok.weapon_node_falloutnv import aim_weapon, skeleton_top
 
 from asset_convert.havok.behavior_attacks import (
     RootStates,
@@ -62,7 +68,6 @@ from asset_convert.havok.behavior_attacks import (
     add_equips,
     add_interrupts,
     add_vocal_idles,
-    equip_dispatch_modifier,
     swim_attack_states,
 )
 from asset_convert.havok.behavior_locomotion import build_default
@@ -89,13 +94,14 @@ from asset_convert.havok.behavior_getup import getup_clip_meta, plan_getup
 from asset_convert.havok.behavior_mount import (MOUNT_EVENTS, MOUNT_VARIABLES,
                                                 mount_machine)
 from asset_convert.havok import mount as mount_clips
-from asset_convert.havok.creature_pipeline import foot_enum_map
+from asset_convert.havok.creature_sounds import foot_enum_map
 from asset_convert.havok.hkx_anim import (
     decode_clip,
     event_annotations,
     parse_kf_events,
     speed_bake_factor,
     bow_markers,
+    equip_moments,
     speed_bake_targets,
     split_bow_clip,
     split_cast_clip,
@@ -103,8 +109,8 @@ from asset_convert.havok.hkx_anim import (
     write_clip_hkx,
 )
 from asset_convert.havok.hkx_ragdoll import ragdoll_info
-from asset_convert.havok.hkx_skeleton import (generate_skeleton_hkx,
-                                              load_skeleton_bones)
+from asset_convert.havok.hkx_skeleton import (RIG_NIF, generate_skeleton_hkx,
+                                              load_skeleton_bones, rig_path)
 from asset_convert.havok.behavior_nodes import F_GLOBAL, GraphBuilder
 from asset_convert.havok.behavior_root import behavior_graph, graph_data
 from asset_convert.havok.behavior_root import root_generator
@@ -274,7 +280,7 @@ def _action_layer(gb, behavior_name, clips, hit_times, speeds, movement_types,
                   vocal_states, default_sm):
     """The `<behavior>Root` action machine and the expression modifiers it needs.
 
-    Returns (machine, [equip, cast, swim] modifiers); DefaultState holds
+    Returns (machine, [cast, swim] modifiers); DefaultState holds
     `default_sm` and every action returns to it on returnToDefault.
     """
     cast_defs = cast_phase_defs(clips)
@@ -285,14 +291,13 @@ def _action_layer(gb, behavior_name, clips, hit_times, speeds, movement_types,
         gb, clips, speeds, root.next_id,
         swim_attack_states(gb, clips, hit_times, attack_ml)))
     add_attacks(gb, root, clips, hit_times, attack_ml)
-    equip_dispatch = add_equips(gb, root, clips, hit_times)
-    root.extend(*build_cast(gb, cast_defs, clips, hit_times, root.next_id))
-    root.extend(*build_block(gb, clips, root.next_id))
-    root.extend(*build_bow(gb, clips, hit_times, attack_ml, root.next_id))
+    add_equips(gb, root, clips, hit_times)
+    root.extend(*build_cast(gb, cast_defs, clips, hit_times, root.next_id, default_sm))
+    root.extend(*build_block(gb, clips, root.next_id, root.default_trans))
+    root.extend(*build_bow(gb, clips, hit_times, root.next_id, default_sm))
     root.extend(*build_gun(gb, clips, hit_times, attack_ml, root.next_id))
     add_vocal_idles(gb, root, clips, hit_times, vocal_states)
-    eems = [equip_dispatch_modifier(gb, equip_dispatch),
-            begin_cast_modifier(gb, cast_defs),
+    eems = [begin_cast_modifier(gb, cast_defs),
             istate_modifier(gb, movement_types)]
     default_gen_ref = combat_idle_generator(gb, cast_defs, default_sm)
     root.states.insert(0, gb.state(0, 'DefaultState', default_gen_ref,
@@ -380,7 +385,7 @@ def _apply_sound_slots(clip_meta: list, clips: dict, sound_slots: dict) -> int:
     """
     if not sound_slots:
         return 0
-    from asset_convert.havok.creature_pipeline import CSDT_TO_CLIP
+    from asset_convert.havok.creature_sounds import CSDT_TO_CLIP
 
     by_name = {c['name']: c for c in clip_meta}
 
@@ -419,15 +424,7 @@ def _apply_sound_slots(clip_meta: list, clips: dict, sound_slots: dict) -> int:
                      else c['duration'] * 0.25)
                 added += add(c, t, edid)
         elif kind == 'locomotion' and where == 'foot':
-            # Footfalls do NOT go through SoundPlay at all: vanilla creature
-            # projects fire the engine's own footstep events (wolf 140/142
-            # FootFront/FootBack, bear 56/59), which route through the race's
-            # footstep set rather than a sound descriptor. The event name
-            # must be EXACTLY a tag creature_footsteps put in FSTP.ANAM —
-            # both derive from creature_pipeline.foot_tags. Clips with
-            # authored 'Enum:' footfall keys keep them; the rest get two
-            # contact points per cycle placed from the clip duration.
-            from asset_convert.havok.creature_pipeline import foot_tags
+            from asset_convert.havok.creature_sounds import foot_tags
             tags = foot_tags(sound_slots)
             if not tags:
                 continue
@@ -457,21 +454,14 @@ def behavior_graph_name(layout: dict) -> str:
 def project_layout(name: str, namespace: str = '') -> dict:
     """Where a creature's project lives and what its files are called.
 
-    `namespace` is the owning PLUGIN's tag (creature_pipeline.plugin_namespace)
-    and is part of both the directory and every project file stem:
-
-        meshes\\actors\\<game>\\<namespace>\\<folder>\\
-            <game><namespace>_<folder>project.hkx
-            characters\\<game><namespace>_<folder>character.hkx
-            behaviors\\<game><namespace>_<folder>behavior.hkx
-
-    `<game>` is the source game's asset namespace, so two games' creature
-    projects cannot collide either. Record-side identity (RACE / ARMA / IDLE
-    EditorIDs and FormID keys) stays on the leaf name, so both namespaces move
-    files only — no FormID drifts.
+    `namespace` is the owning plugin's tag, in the directory and every file stem
+    (`actors/<game>/<namespace>/<folder>/<game><namespace>_<folder>project.hkx`),
+    so no two plugins' or games' projects collide.  EditorIDs and FormID keys use
+    the leaf name.  A letter outside ASCII becomes its hex code.
     See: docs/commentary/asset_convert_creature.md#animdata-plugin-collision
+    See: docs/commentary/asset_convert_creature.md#ascii-project-names
     """
-    lname = name.lower()
+    lname = ''.join(c if c.isascii() else f'{ord(c):x}' for c in name.lower())
     game = current_namespace()
     stem = f'{namespace}_{lname}' if namespace else lname
     rel = f'{game}\\{namespace}\\{lname}' if namespace else f'{game}\\{lname}'
@@ -625,7 +615,7 @@ class _ClipSet:
 
     def _split_cast(self, clip) -> None:
         """Decode the cast In/Loop/Out slices under their own stems, without root motion."""
-        in_c, loop_c, out_c, rel_off = split_cast_clip(clip)
+        in_c, loop_c, out_c, rel_off = split_cast_clip(clip, 0.0 if self.clips.get('cast_at_start') else None)
         self.cast_release_offset = rel_off
         for ph, part in zip(CAST_PHASES, (in_c, loop_c, out_c)):
             ph_stem = self.cast_stem_map.get(f'Mag_FF_{ph}')
@@ -670,7 +660,8 @@ class _ClipSet:
                 'anim': 'Animations\\' + stem + '.hkx',
                 'duration': float(clip.duration), 'looping': looping,
                 'end_event': end_evt, 'sounds': events['sounds'],
-                'feet': events['feet'], 'hits': events['hits']}
+                'feet': events['feet'], 'hits': events['hits'],
+                'moments': equip_moments(st_name, clip.text_keys)}
 
     def _keep_motion(self, stem: str, clip, motion) -> None:
         """Record `stem`'s root motion once, as JSON-ready lists."""
@@ -714,20 +705,41 @@ class _ClipSet:
             self.clip_meta.append(self._meta(st_name, stem, clip, looping,
                                              end_evt, kf in attack_kfs))
             self._keep_motion(stem, clip, motion)
+        self._plant_close_lunges()
         self._mirror_release_events()
 
+    def _plant_close_lunges(self) -> None:
+        """Drop the travel of attacks the combat AI could otherwise never start beside its target.
+
+        See: docs/commentary/asset_convert_creature.md#close-lunges
+        """
+        travel = {}
+        for c in self.clip_meta:
+            motion = self.motions.get(c['stem']) or {}
+            if c['hits'] and motion.get('translations'):
+                forward = [row[1] for row in motion['translations']]
+                travel[c['stem']] = float(np.interp(c['hits'][0], motion['times'], forward))
+        for stem in close_lunges(self.clips, travel):
+            self.motions[stem]['translations'] = None
+            travel[stem] = 0.0
+        self.bite_travel = bite_travel(self.clips, travel)
+
     def _mirror_release_events(self) -> None:
-        """The cast's spell-fire, the bow's arrow and the gun clips' shot events, mirrored into animationdata."""
+        """The spell-fire, arrow, shot and weapon draw/sheathe events, mirrored into animationdata."""
         bow = {}
         if self.bow_times is not None:
             bow = {'Bow_Draw': [(self.bow_times[0], 'arrowAttach')],
                    'Bow_Release': [(self.bow_times[1], 'arrowRelease')]}
         shots = {gun_state_name(cls) for cls in self.clips.get('gun', {})}
+        replies = {st: evt for stance in self.clips.get('equip', {})
+                   for st, evt in ((f'Equip_{stance}', 'weaponDraw'), (f'Unequip_{stance}', 'weaponSheathe'))}
         for c in self.clip_meta:
             if c['name'] in bow:
                 c['events'] = bow[c['name']]
             if c['name'] in shots:
-                c['events'], c['shots'], c['hits'] = [(t, SHOT_EVENT) for t in c['hits']], c['hits'], []
+                c['events'], c['moments'], c['hits'] = [(t, SHOT_EVENT) for t in c['hits']], c['hits'], []
+            if c['name'] in replies:
+                c['events'] = [(t, replies[c['name']]) for t in c['moments']]
         if self.cast_release_offset is not None:
             for c in self.clip_meta:
                 if c['name'] == 'Mag_FF_Out':
@@ -917,7 +929,7 @@ def _write_project_files(layout: dict, proj_dir: str, cs: _ClipSet,
                            for c in cs.clip_meta
                            for _t, edid in c.get('sounds', []) if edid})
     surviving = {c['name'] for c in cs.clip_meta}
-    hit_times = {c['name']: c['hits'] or c.get('shots') for c in cs.clip_meta if c['hits'] or c.get('shots')}
+    hit_times = {c['name']: c['hits'] or c['moments'] for c in cs.clip_meta if c['hits'] or c.get('moments')}
     if cs.cast_release_offset is not None:
         hit_times['Mag_FF_Out'] = [cs.cast_release_offset]
     if cs.bow_times is not None:
@@ -961,6 +973,7 @@ def _manifest(name: str, namespace: str, layout: dict, cs: _ClipSet,
                      for kf, evt in zip(clips['attacks'],
                                         build_attack_events(clips))]
     converted = {c['name'] for c in cs.clip_meta}
+    played = {e for e, s in attack_states if s in converted}
     dissolve = detect_dissolve(cs.decoded)
     return {
         'name': name.lower(), 'namespace': namespace, 'dir': layout['fs_dir'],
@@ -972,11 +985,12 @@ def _manifest(name: str, namespace: str, layout: dict, cs: _ClipSet,
                           'Character Assets\\skeleton.HKX'],
         'anim_dir': layout['anim_dir'], 'clips': cs.clip_meta,
         'attacks': [[e, s] for e, s in attack_states if s in converted],
+        'attack_sets': [[name, types, [e for e in events if e in played]] for name, types, events in attack_sets(clips)],
         'has_cast': 'Mag_FF_Out' in converted,
         'has_bow': 'Bow_Release' in converted,
         'has_gun': any(n.startswith('Gun_') for n in converted),
         'has_block': 'Block' in converted,
-        'movement_types': move_types, 'speeds': speeds,
+        'movement_types': move_types, 'speeds': speeds, 'bite_travel': cs.bite_travel,
         'has_ragdoll': bool(ragdoll),
         'dissolves_on_death': dissolve['dissolves'],
         'death_duration': dissolve['duration'],
@@ -1023,39 +1037,36 @@ def _node_entry(bones: list, bone) -> dict:
             'quat_xyzw': list(bone.quat_xyzw)}
 
 
-def _skeleton_nif(creature_dir: str) -> str:
-    """The folder's `skeleton.nif`, in whatever case it is spelled there."""
-    exact = os.path.join(creature_dir, 'skeleton.nif')
-    return exact if source_files.exists(exact) else str(
-        find_nocase(creature_dir, 'skeleton.nif', kind=source_files.exists) or exact)
-
-
 def generate_creature_project(creature_dir: str, name: str, out_root: str,
                               fps: float = 30.0, sound_slots: dict = None,
                               sound_chances: dict = None,
                               attr_speed: int = 0,
-                              namespace: str = '', gun_node: str = None) -> dict:
+                              namespace: str = '', gun_node: str = None,
+                              swing_casts: bool = False, rig: str = RIG_NIF) -> dict:
     """Full project generation for one creature; returns and writes its manifest.
 
     The manifest is the contract animation_data and tes5_import read.
     `namespace`: the owning plugin's tag.  `sound_slots` {CSDT: SOUN EDID}
-    become clip triggers or the Aware vocal state; `sound_chances` are the
-    CSDC chances; `attr_speed` (max TES4 Speed) is baked into the gaits.  A
-    mount gets the mount layer; an embedded gun (`gun_node`) an aim-height WEAPON.
+    become clip triggers or the Aware state; `sound_chances`: the CSDC ones;
+    `attr_speed` (max TES4 Speed) is baked into the gaits; `gun_node`: an
+    embedded gun; `swing_casts`: a rig without a cast clip casts with a swing;
+    `rig`: the skeleton's file name.
     See: docs/commentary/asset_convert_creature.md#8-ground-speed-baked-not
     """
     layout = project_layout(name, namespace)
     proj_dir = os.path.join(out_root, layout['fs_dir'])
     clips = classify_clips(creature_dir)
+    if swing_casts:
+        cast_with_a_swing(clips)
     if not clips.get('idle'):
         available = ', '.join(sorted(f for f in source_files.listdir(creature_dir)
                                      if f.lower().endswith('.kf')))
         raise ValueError(f'creature has no idle clip: {creature_dir}; '
                          f'available clips: {available or "none"}')
-    skeleton_nif = _skeleton_nif(creature_dir)
+    skeleton_nif = rig_path(creature_dir, rig)
     bones = load_skeleton_bones(skeleton_nif)
     mount = _plan_mount(creature_dir, bones, fps)
-    bones, weapon = aim_weapon(bones, gun_node, bound_top(skeleton_nif)) if gun_node else (bones, None)
+    bones, weapon = aim_weapon(bones, gun_node, skeleton_top(skeleton_nif)) if gun_node else (bones, None)
     bones = generate_skeleton_hkx(
         skeleton_nif, os.path.join(proj_dir, 'character assets',
                                    'skeleton.hkx'),

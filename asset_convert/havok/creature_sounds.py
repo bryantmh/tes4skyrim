@@ -24,6 +24,14 @@ _MAX_INHERIT_DEPTH = 4
 _DEFAULT_CHANCE = 100
 
 
+#: CSDT slot -> (clip role, 'start' | 'foot') that fires it. See: docs/commentary/asset_convert_creature.md#csdt-to-clip
+CSDT_TO_CLIP = {
+    **dict.fromkeys(range(4), ('locomotion', 'foot')),
+    6: ('attacks', 'start'),
+    8: ('death', 'start'),
+}
+
+
 class _Sounds:
     """One plugin's view: SOUN EditorIDs, per-creature slots, per-folder slots."""
 
@@ -133,3 +141,34 @@ def sound_slots_by_folder(export_dir: str) -> dict:
     """folder(lower) -> {CSDT type: SOUN EditorID}, the chance-less view."""
     return {folder: {kind: edid for kind, (edid, _c) in slots.items()}
             for folder, slots in sound_data_by_folder(export_dir).items()}
+
+
+def foot_tags(slots: dict) -> dict:
+    """{footstep tag: SOUN EditorID} for a creature's CSDT foot slots: 0-3 are left, right, back left, back right.
+
+    A tag is both the event the clips fire and the FSTP.ANAM the engine matches
+    it against, so both sides must use this function.  A creature with a back
+    foot slot gets the wolf's FootFront/FootBack, any other FootLeft/FootRight.
+    """
+    slots = slots or {}
+    front = slots.get(0) or slots.get(1)
+    back = slots.get(2) or slots.get(3)
+    if back:
+        out = {'FootBack': back}
+        if front:
+            out['FootFront'] = front
+        return out
+    if not front:
+        return {}
+    return {'FootLeft': slots.get(0) or front,
+            'FootRight': slots.get(1) or front}
+
+
+def foot_enum_map(slots: dict) -> dict:
+    """Oblivion kf 'Enum: <X>' foot text key (lowercased, spaces stripped) →
+    the Skyrim footstep event to fire, consistent with foot_tags()."""
+    if 'FootLeft' in foot_tags(slots):
+        return {'left': 'FootLeft', 'right': 'FootRight',
+                'backleft': 'FootLeft', 'backright': 'FootRight'}
+    return {'left': 'FootFront', 'right': 'FootFront',
+            'backleft': 'FootBack', 'backright': 'FootBack'}

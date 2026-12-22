@@ -5199,6 +5199,26 @@ class TestMorrowindParticlesRender:
         emitter = next(m for m in psys.modifiers if isinstance(m, NifFormat.NiPSysEmitter))
         assert emitter.initial_color.a == 1.0
 
+    def test_an_array_controller_emits_along_its_bones(self):
+        """NiBSPArrayController spreads its particles over the emitter's nodes, a plain controller at one point.
+
+        See: docs/commentary/asset_convert_nif.md#morrowind-array-emitter
+        """
+        from asset_convert.nif.particles_morrowind import emitter_from
+        frame, bone = NifFormat.NiNode(), NifFormat.NiNode()
+        bone.translation.x = 10.0
+        frame.add_child(bone)
+        array, plain = NifFormat.NiBSPArrayController(), NifFormat.NiParticleSystemController()
+        array.flags = 8
+        emitter = emitter_from(array, frame)
+        (mesh,) = emitter.emitter_meshes
+        assert mesh in list(frame.children) and mesh.flags & 1
+        assert {round(v.x) for v in mesh.data.vertices} == {0, 10}
+        assert list(emitter_from(array, frame).emitter_meshes) == [mesh]
+        for ctrl, node, room in ((plain, frame, 100), (array, bone, 100), (array, frame, 0)):
+            point = emitter_from(ctrl, node, room)
+            assert type(point) is NifFormat.NiPSysBoxEmitter and point.emitter_object is node
+
     def test_every_system_carries_a_color_modifier(self):
         mods = self._upgraded().modifiers
         assert any(isinstance(m, NifFormat.NiPSysColorModifier) for m in mods)

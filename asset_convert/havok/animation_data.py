@@ -50,6 +50,8 @@ import json
 import os
 import zlib
 
+from asset_convert.havok.behavior_clips import FULL_SET
+
 VANILLA_SINGLEFILES = ('animationdatasinglefile.txt',
                        'animationsetdatasinglefile.txt')
 
@@ -250,14 +252,23 @@ def crc_pair_lines(pairs) -> list:
 
 
 def setdata_block_lines(manifest: dict) -> list:
-    """The per-project animationsetdata section (set file list + V3 block)."""
-    lines = ['1', 'FullCharacter.txt', 'V3', '0', '0']
-    attacks = manifest.get('attacks', [])
-    lines.append(str(len(attacks)))
-    for event, clip_name in attacks:
-        lines += [event, '0', '1', clip_name]
+    """The per-project animationsetdata section: the set file list, then one V3 block per attack set.
+
+    Every set preloads the whole project.
+    See: docs/commentary/asset_convert_creature.md#attack-sets-gate-the-stance
+    """
+    clip_of = dict(manifest.get('attacks', []))
+    sets = manifest.get('attack_sets') or [(FULL_SET, None, list(clip_of))]
     own = [(manifest['anim_dir'], c['stem']) for c in manifest['clips']]
-    lines += crc_pair_lines(own + [tuple(p) for p in manifest.get('shared_anims', [])])
+    preload = crc_pair_lines(own + [tuple(p) for p in manifest.get('shared_anims', [])])
+    lines = [str(len(sets)), *(name for name, _types, _events in sets)]
+    for _name, types, events in sets:
+        lines += ['V3', '0']
+        lines += ['1', 'iRightHandType', str(types[0]), str(types[1])] if types else ['0']
+        lines.append(str(len(events)))
+        for event in events:
+            lines += [event, '0', '1', clip_of[event]]
+        lines += preload
     return lines
 
 

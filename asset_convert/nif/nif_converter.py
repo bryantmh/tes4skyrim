@@ -49,7 +49,7 @@ from asset_convert.nif.nif_converter_morrowind import (
 from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path
 from asset_convert.nif.shaders import (ALPHA_BLEND_ENABLED,
                                        ALPHA_DST_ONE, ALPHA_DST_SHIFT,
-                                       APPLY_HILIGHT2,
+                                       CREATURE_MESH,
                                        DEFAULT_DIFFUSE_TEXTURE,
                                        DEFAULT_GLOSSINESS,
                                        LIGHTING_EMISSIVE_ONLY, SPEC_STRENGTH,
@@ -495,7 +495,7 @@ def walk_node(parent, node, fix_textures, stats):
 
     if isinstance(node, NifFormat.NiParticleSystem):
         convert_particle_system(node, fix_textures)
-        node.flags = NIF_FLAGS
+        node.flags = NIF_FLAGS | (int(node.flags) & 1)
         return node
 
     if isinstance(node, NifFormat.NiDynamicEffect):
@@ -840,6 +840,7 @@ def _carry_bsbound(fade, root, stats):
     The engine uses BSBound as the actor's physical bounds, so a creature
     skeleton without one has nothing for the ragdoll handoff to land on.  Its
     values are NIF object space, not Havok space, so they copy verbatim.
+    A Morrowind creature has the same box on a `Bounding Box` node.
     See: docs/commentary/asset_convert_nif.md#dangling-root-back-references
     """
     for ed in root.extra_data_list:
@@ -847,6 +848,14 @@ def _carry_bsbound(fade, root, stats):
             _append_extra(fade, ed)
             stats['bsbound_kept'] = stats.get('bsbound_kept', 0) + 1
             return
+    box = next((block.bounding_box for block in (root.tree() if stats.get(CREATURE_MESH) else ())
+                if getattr(block, 'has_bounding_box', 0) and block.bounding_box.radius.z > 0), None)
+    if box is not None:
+        bound = NifFormat.BSBound()
+        bound.name = b'BBX'
+        bound.center, bound.dimensions = box.translation, box.radius
+        _append_extra(fade, bound)
+        stats['bsbound_kept'] = stats.get('bsbound_kept', 0) + 1
 
 
 def _carry_furniture_markers(fade, root, stats):
@@ -1063,6 +1072,7 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
         '_src_path': str(src_path),
         '_tex_fallback': tex_fallback or (),
         '_parallax': bool(parallax),
+        CREATURE_MESH: bool(creature),
         '_sky_type': sky_object_type_for(src_path),
     }
 

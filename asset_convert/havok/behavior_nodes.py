@@ -96,6 +96,17 @@ F_GLOBAL = ('FLAG_IS_LOCAL_WILDCARD|FLAG_IS_GLOBAL_WILDCARD|'
             'FLAG_DISABLE_CONDITION')
 
 
+def timed_triggers(gb, timed, *end_events):
+    """A clip trigger array: `(time, event)` pairs, then each of `end_events` at the clip's end."""
+    items = [TRIGGER_TMPL.format(time=t, event_id=gb.eid[e], rel='false')
+             for t, e in timed]
+    items += [TRIGGER_TMPL.format(time=0.0, event_id=gb.eid[e], rel='true')
+              for e in end_events]
+    ta = gb.add('hkbClipTriggerArray')
+    ta.param_raw('triggers', '\n'.join(items), numelements=len(items))
+    return ta.ref
+
+
 # ---------------------------------------------------------------------------
 # The builder
 # ---------------------------------------------------------------------------
@@ -158,6 +169,21 @@ class GraphBuilder:
         edm.param('deactivateEventId', deactivate)
         edm.param('activeByDefault', active_by_default)
         return edm
+
+    def timer(self, name, seconds, event):
+        """An hkbTimerModifier raising `event` after `seconds` of being active."""
+        timer = self.pf.add('hkbTimerModifier')
+        timer.param('variableBindingSet', 'null')
+        timer.param('userData', 0)
+        timer.param('name', name)
+        timer.param('enable', True)
+        timer.param('alarmTimeSeconds', f'{seconds:.6f}')
+        timer.param_raw('alarmEvent', (
+            '<hkobject>\n'
+            f'\t<hkparam name="id">{self.eid[event]}</hkparam>\n'
+            '\t<hkparam name="payload">null</hkparam>\n'
+            '</hkobject>'))
+        return timer
 
     def bone_index_array(self, indices):
         """An hkbBoneIndexArray over `indices`."""

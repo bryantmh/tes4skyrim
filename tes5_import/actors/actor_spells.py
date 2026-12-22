@@ -6,7 +6,7 @@ import struct
 
 from ..base.writer import pack_formid_subrecord, pack_subrecord
 from ..base.text_reader import get_formid, get_int
-from ..record_types.equipment import hand_spell
+from ..record_types.equipment import actor_spells, hand_spell
 from ..record_types.items import convert_leveled_list
 from .creature_races import spell_record
 
@@ -17,13 +17,13 @@ def authored_spells(rec: dict) -> list:
 
 
 def actor_spell(fid: int, writer) -> int:
-    """The spell an actor or leveled spell list names for source spell ``fid``."""
+    """The spell a leveled spell list names for source spell ``fid``."""
     return hand_spell(fid, spell_record(fid), writer) if fid else fid
 
 
 def spell_list_subs(source_fids: list, generated: list, writer) -> bytes:
     """SPCT + SPLO for an actor's source spells, then our ``generated`` ones (b'' when none)."""
-    fids = [actor_spell(f, writer) for f in source_fids if f] + [f for f in generated if f]
+    fids = [new for f in source_fids if f for new in actor_spells(f, spell_record(f), writer)] + [f for f in generated if f]
     if not fids:
         return b''
     return (pack_subrecord('SPCT', struct.pack('<I', len(fids)))

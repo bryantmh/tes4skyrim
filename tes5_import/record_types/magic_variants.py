@@ -12,19 +12,19 @@ import struct
 import threading
 
 from ..base.owned_records import MGEF_FAMILY_KEYWORDS
-from ..base.text_reader import get_int, get_str
+from ..base.text_reader import get_float, get_int, get_str
 from ..base.writer import (pack_formid_subrecord, pack_record,
                            pack_string_subrecord, pack_subrecord)
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from ..overrides.adoption import generated_formid
 from .magic import (
-    A_BOUND_WEAPON, A_SCRIPT, AV_NONE, MENU_ART_GENERIC, O_ARCHETYPE, O_ASSOC_ITEM,
-    O_CASTING_TYPE, O_COUNTER_COUNT, O_EXPLOSION, O_HIT_EFFECT_ART, O_HIT_SHADER,
+    A_BOUND_WEAPON, A_SCRIPT, AV_NONE, F_HOSTILE, MENU_ART_GENERIC, O_ARCHETYPE, O_ASSOC_ITEM,
+    O_CASTING_TYPE, O_COUNTER_COUNT, O_EXPLOSION, O_FLAGS, O_HIT_EFFECT_ART, O_HIT_SHADER,
     build_data, code_to_fid, effect_keywords,
     fit_delivery, get_archetype, is_derived, known_sigs, menu_display_object,
     mgef_parts, mgef_tail, morrowind_index, resolve_actor_value, source_record)
 from .common import pack_keywords
-from .magic_art import explosion, master_signature, projectile, sound_set
+from .magic_art import explosion, master_signature, projectile, sound_set, touch_projectile
 from .magic_morrowind import runtime_attribute_index
 
 #: {output MGEF FormID: (EditorID, subrecords before DATA, DATA, subrecords after)} of every emitted MGEF.
@@ -43,10 +43,13 @@ _lock = threading.RLock()
 RANGE_DELIVERY = {'Self': 0, 'Touch': 3, 'Target': 2}
 DELIVERY_CONTACT = 1
 DELIVERY_AIMED = 2
+#: `Effect[i].` key of an actor's touch copy: how far that effect reaches (touch_reach.at_touch_reach).
+REACH_KEY = 'Reach'
 #: Owner casting type -> the casting type its effects carry; a Scroll (3) casts Fire and Forget effects.
 MGEF_CAST_FOR_OWNER = {0: 0, 1: 1, 2: 2, 3: 1}
 _CAST_NAMES = ('Constant', 'FF', 'Conc')
 _DELIVERY_NAMES = ('Self', 'Contact', 'Aimed', 'TargetActor', 'TargetLocation')
+_REACH_NAME = 'AimedTouch'
 
 
 # ---------------------------------------------------------------------------
@@ -148,10 +151,25 @@ def written_once(site: str, key, writer, build) -> int:
 # Casting type and delivery follow the owner
 # ---------------------------------------------------------------------------
 
+def slot_reach(rec: dict, i: int) -> float:
+    """How far effect slot ``i`` of an actor's touch copy reaches; 0 for any other effect."""
+    return get_float(rec, f'Effect[{i}].{REACH_KEY}')
+
+
+def slot_delivery(rec: dict, i: int) -> int:
+    """Effect slot ``i``'s delivery: Aimed at a touch copy's reach, else its own TES4 range's."""
+    return DELIVERY_AIMED if slot_reach(rec, i) else RANGE_DELIVERY.get(get_str(rec, f'Effect[{i}].Type'), 0)
+
+
+def is_hostile(fid: int) -> bool:
+    """Whether an emitted or vanilla-table MGEF carries the Hostile flag."""
+    parts = _parts_of(fid)
+    return bool(parts and struct.unpack_from('<I', parts[2], O_FLAGS)[0] & F_HOSTILE)
+
+
 def owner_delivery(rec: dict) -> int:
     """An item's delivery: Aimed, else Target Actor, else Self."""
-    ranges = {RANGE_DELIVERY.get(get_str(rec, f'Effect[{i}].Type'), 0)
-              for i in range(get_int(rec, 'EffectCount'))}
+    ranges = {slot_delivery(rec, i) for i in range(get_int(rec, 'EffectCount'))}
     return DELIVERY_AIMED if DELIVERY_AIMED in ranges else max(ranges, default=0)
 
 
@@ -162,13 +180,14 @@ def menu_object(first_effect: int) -> int:
 
 
 def delivery_variant(fid: int, cast: int, delivery: int, writer,
-                     area: bool = False) -> int:
+                     area: bool = False, reach: float = 0.0) -> int:
     """``fid`` itself when it already matches its slot, else a matching clone.
 
     A slot needs its owner's casting type and delivery (vanilla matches them
     on 2138 of 2146 slots; an ability whose effects are Fire and Forget
     applies them once and lets them expire), and a bolt with an area needs
     the model's area burst, which no other use of the effect may play.
+    ``reach`` flies the unseen touch projectile that far instead of a bolt.
     """
     src = _parts_of(fid)
     if src is None:
@@ -176,19 +195,20 @@ def delivery_variant(fid: int, cast: int, delivery: int, writer,
     rec = _source_rec(fid)
     own_art = delivery in (2, 4) and rec is not None
     burst = explosion(rec) if area and own_art else 0
-    if (struct.unpack_from('<II', src[2], O_CASTING_TYPE) == (cast, delivery)
+    if (not reach and struct.unpack_from('<II', src[2], O_CASTING_TYPE) == (cast, delivery)
             and struct.unpack_from('<I', src[2], O_EXPLOSION)[0] == burst):
         return fid
 
     def patch(data):
         """Set the pair, the projectile and impact set that pair needs, and the burst."""
-        fit_delivery(data, cast, delivery, projectile(rec) if own_art else 0)
+        bolt = touch_projectile(reach) if reach else projectile(rec) if own_art else 0
+        fit_delivery(data, cast, delivery, bolt)
         struct.pack_into('<I', data, O_EXPLOSION, burst)
 
     edid = _delivery_editor_id(src[0], _CAST_NAMES[cast],
-                               _DELIVERY_NAMES[delivery], 'Area' if burst else '')
-    return clone(fid, 'MGEF_DELIVERY', (fid, cast, delivery, burst), edid,
-                 patch, writer) or fid
+                               _REACH_NAME if reach else _DELIVERY_NAMES[delivery], 'Area' if burst else '')
+    key = (fid, cast, delivery, burst) + ((reach,) if reach else ())
+    return clone(fid, 'MGEF_DELIVERY', key, edid, patch, writer) or fid
 
 
 def _delivery_editor_id(edid: str, cast: str, delivery: str, area: str) -> str:
@@ -199,7 +219,7 @@ def _delivery_editor_id(edid: str, cast: str, delivery: str, area: str) -> str:
 def delivery_editor_ids(edid: str) -> list:
     """`edid` and every EditorID `delivery_variant` may give a clone of it."""
     return [edid] + [_delivery_editor_id(edid, cast, delivery, area)
-                     for cast in _CAST_NAMES for delivery in _DELIVERY_NAMES
+                     for cast in _CAST_NAMES for delivery in (*_DELIVERY_NAMES, _REACH_NAME)
                      for area in ('', 'Area')]
 
 

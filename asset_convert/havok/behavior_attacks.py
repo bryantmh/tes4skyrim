@@ -4,16 +4,12 @@ Split out of hkx_behavior.build_behavior_xml.  Everything here becomes a
 state directly under the graph's root machine, entered by a wildcard on an
 engine event and leaving on its clip's own end trigger.
 
-Attacks are gated by NESTING when the creature ships more than one weapon
-stance: one sub-machine per stance inside a selector whose active state is
-bound to the engine-written iRightHandType.  A child state is unreachable
-while its parent is inactive, which is what stops an armed actor playing a
-bare-handed swing.
-See: docs/commentary/asset_convert_creature.md#attacks-are-gated-by-nesting
+Which weapon stance's attacks an actor may use is decided by its attack sets,
+not here (`behavior_clips.attack_sets`).
+See: docs/commentary/asset_convert_creature.md#attack-sets-gate-the-stance
 """
 
 from asset_convert.havok.behavior_clips import (
-    EQUIP_STANCES,
     SINGLE_PLAY,
     SWIM_ATTACK_FIRST_ID,
     build_attack_events,
@@ -24,13 +20,12 @@ from asset_convert.havok.behavior_nodes import (
     F_GLOBAL,
     F_LOCAL,
     F_WILD,
+    timed_triggers,
 )
 
-#: Nearest-armed-stance order for a hand type the creature has no clips for.
-_FALLBACK_ORDER = ('OneH', 'TwoH', 'Staff', 'Bow', 'H2H')
 
-#: The widest hand-type range the engine can write (WEAP DNAM anim types).
-_HAND_TYPES = 10
+#: What an attack holds true while its clip plays. See: docs/commentary/asset_convert_creature.md#attack-pin
+ATTACK_PINS = ('IsAttacking', 'bAllowRotation', 'bDisableHeadTrack', 'bAnimationDriven')
 
 
 # ---------------------------------------------------------------------------
@@ -112,24 +107,6 @@ def _attack_generator(gb, st_name, kf, hit_times, attack_ml, end_evt):
     return mg.ref
 
 
-def _attack_specs(gb, clips, hit_times, attack_ml, multi_stance):
-    """One `(stance, state name, generator ref, event)` per land attack clip."""
-    stance_of = clips.get('attack_stance', {})
-    swim = set(swim_attacks(clips))
-    specs = []
-    for kf, evt in zip(clips['attacks'], build_attack_events(clips)):
-        if kf in swim:
-            continue
-        st_name = f'Attack_{clip_state_name(kf)}'
-        gen_ref = _attack_generator(gb, st_name, kf, hit_times, attack_ml,
-                                    'returnToDefault')
-        stance = stance_of.get(kf) if multi_stance else None
-        if stance not in clips.get('equip', {}):
-            stance = None
-        specs.append((stance, st_name, gen_ref, evt))
-    return specs
-
-
 def swim_attack_states(gb, clips, hit_times, attack_ml):
     """An amphibian's swim attacks, as states of its swim sub-machine.
 
@@ -170,10 +147,7 @@ def attack_modifier_list(gb):
     clip, not the commanded velocity).
     See: docs/commentary/asset_convert_creature.md#attack-pin
     """
-    bind = gb.binding_set([('bIsActive0', 'IsAttacking'),
-                           ('bIsActive1', 'bAllowRotation'),
-                           ('bIsActive2', 'bDisableHeadTrack'),
-                           ('bIsActive3', 'bAnimationDriven')])
+    bind = gb.binding_set([(f'bIsActive{i}', v) for i, v in enumerate(ATTACK_PINS)])
     iso = gb.add('BSIsActiveModifier')
     iso.param('variableBindingSet', bind.ref)
     iso.param('userData', 2)
@@ -191,100 +165,21 @@ def attack_modifier_list(gb):
     return ml
 
 
-def _stance_by_hand_type(clips):
-    """Hand type -> owning stance, so a selector stateId IS the hand type.
-
-    Every type the engine can write must resolve to a state; uncovered ones
-    fall back to the nearest armed stance.
-    """
-    out = {}
-    for stance in clips.get('equip', {}):
-        for t in EQUIP_STANCES[stance][2]:
-            out[t] = stance
-    have = [st for st in _FALLBACK_ORDER if st in clips.get('equip', {})]
-    for t in range(_HAND_TYPES):
-        if t not in out and have:
-            out[t] = have[0]
-    return out
-
-
-def _stance_machine(gb, entries, unstanced, stance):
-    """One stance's attacks as a sub-machine, plus the unstanced ones.
-
-    Unstanced attacks stay reachable in every stance.
-    """
-    eid, inner, trans = gb.eid, [], []
-    for st_name, gen_ref, evt in entries:
-        idx = len(inner)
-        inner.append(gb.state(idx, f'{st_name}State', gen_ref,
-                              exit_events=['attackStop'],
-                              transitions=[(eid['returnToDefault'], 0,
-                                            F_LOCAL)]))
-        trans.append((eid[evt], idx, F_WILD))
-    for st_name, gen_ref, evt in unstanced:
-        if any(x[0] == st_name for x in entries):
-            continue
-        idx = len(inner)
-        inner.append(gb.state(idx, f'{st_name}State', gen_ref,
-                              exit_events=['attackStop'],
-                              transitions=[(eid['returnToDefault'], 0,
-                                            F_LOCAL)]))
-        trans.append((eid[evt], idx, F_WILD))
-    return gb.state_machine(f'Attack_{stance}_SM', inner, start_id=0,
-                            wildcard_ref=gb.trans_array(trans, root=True).ref)
-
-
-def _stance_selector(gb, root, specs, clips):
-    """The iRightHandType-bound selector over the per-stance machines.
-
-    It starts in the LOWEST hand type present, matching iRightHandType's own
-    init value so the graph is consistent before the first equip.  Returns
-    True when it was built; False when no stance had any attack and the
-    caller should fall back to flat attack states.
-    """
-    by_stance = {}
-    for stance, st_name, gen_ref, evt in specs:
-        by_stance.setdefault(stance, []).append((st_name, gen_ref, evt))
-    stance_by_type = _stance_by_hand_type(clips)
-
-    sel_states = []
-    for hand_type in sorted(stance_by_type):
-        stance = stance_by_type[hand_type]
-        entries = by_stance.get(stance) or by_stance.get(None) or []
-        if not entries:
-            continue
-        sub = _stance_machine(gb, entries, by_stance.get(None, []), stance)
-        sel_states.append(gb.state(hand_type, f'Attack_{stance}_State',
-                                   sub.ref))
-    if not sel_states:
-        return False
-
-    bind = gb.binding_set([('startStateId', 'iRightHandType')])
-    selector = gb.state_machine('AttackStanceSelector', sel_states,
-                                start_id=min(stance_by_type),
-                                binding_ref=bind.ref)
-    state_id = root.next_id
-    root.add(gb.state(state_id, 'AttackStanceState', selector.ref,
-                      transitions=[(gb.eid['returnToDefault'], 0, F_LOCAL)],
-                      root=True))
-    for _stance, _st_name, _gen, evt in specs:
-        root.default_trans.append((gb.eid[evt], state_id, F_LOCAL))
-    return True
-
-
 def add_attacks(gb, root, clips, hit_times, attack_ml):
-    """Attack states, nested per weapon stance when the creature has several.
+    """One root state per land attack clip, entered from DefaultState by its own event.
 
-    `attack_ml` comes from `attack_modifier_list`, which the caller builds
-    before any root state so packfile object ids stay stable.
-    See: docs/commentary/asset_convert_creature.md#attacks-are-gated-by-nesting
+    Every stance's attacks are siblings: the attack sets keep the engine from
+    asking for one the held weapon has no use for.  `attack_ml` comes from
+    `attack_modifier_list`, built before any root state so object ids stay stable.
+    See: docs/commentary/asset_convert_creature.md#attack-sets-gate-the-stance
     """
-    multi_stance = len(clips.get('equip', {})) > 1
-    specs = _attack_specs(gb, clips, hit_times, attack_ml, multi_stance)
-    if multi_stance and any(sp[0] for sp in specs):
-        if _stance_selector(gb, root, specs, clips):
-            return
-    for _stance, st_name, gen_ref, evt in specs:
+    swim = set(swim_attacks(clips))
+    for kf, evt in zip(clips['attacks'], build_attack_events(clips)):
+        if kf in swim:
+            continue
+        st_name = f'Attack_{clip_state_name(kf)}'
+        gen_ref = _attack_generator(gb, st_name, kf, hit_times, attack_ml,
+                                    'returnToDefault')
         state_id = root.next_id
         root.add(gb.state(state_id, f'{st_name}State', gen_ref,
                           exit_events=['attackStop']))
@@ -296,31 +191,27 @@ def add_attacks(gb, root, clips, hit_times, attack_ml):
 # ---------------------------------------------------------------------------
 
 def add_equips(gb, root, clips, hit_times):
-    """Equip/unequip states; returns the dispatch table for the EEM.
+    """The equip and unequip states, one pair per weapon stance.
 
-    The engine sends weaponDraw when it wants the actor armed; the
-    expression modifier turns that into the per-class equipStart_* event
-    matching the engine-set iRightHandType, and the clip's END trigger
-    replies weaponDraw so the combat controller knows the actor is ready.
-    Sheathing is the mirror image.
+    The actor's draw, sheathe and force-equip idles enter them by event.  The
+    stance and its reply, which moves the weapon, go out at the clip's Attach
+    or Detach key, and again on exit: a cut-off clip still arms the actor, and
+    a weapon whose model loaded late still reaches the hand.
+    See: docs/commentary/asset_convert_creature.md#equip-clips
     """
-    dispatch = []
     for stance, (eq, uneq) in sorted(clips.get('equip', {}).items()):
-        hand_types = EQUIP_STANCES[stance][2]
-        for kind, kf, reply in (('equip', eq, 'weaponDraw'),
-                                ('unequip', uneq, 'weaponSheathe')):
+        for kind, kf, replies in (('equip', eq, ('combatStanceStart', 'weaponDraw')),
+                                  ('unequip', uneq, ('combatStanceStop', 'weaponSheathe'))):
             if kf is None:
                 continue
             st_name = f'{kind.capitalize()}_{stance}'
-            evt = f'{kind}Start_{stance}'
-            clip = gb.holding(st_name, gb.clip(st_name, kf, False, gb.clip_triggers(
-                hit_times.get(st_name, []), reply)).ref, ['bAnimationDriven'])
+            moment = (hit_times.get(st_name) or [0.0])[0]
+            triggers = timed_triggers(gb, [(moment, e) for e in replies], 'returnToDefault')
+            clip = gb.holding(st_name, gb.clip(st_name, kf, False, triggers).ref, ['bAnimationDriven'])
             root.add(gb.state(root.next_id, f'{st_name}State', clip.ref,
                               transitions=[(gb.eid['returnToDefault'], 0,
-                                            F_LOCAL)], root=True),
-                     gb.eid[evt])
-            dispatch.append((kind, evt, hand_types))
-    return dispatch
+                                            F_LOCAL)], exit_events=replies, root=True),
+                     gb.eid[f'{kind}Start_{stance}'])
 
 
 def add_vocal_idles(gb, root, clips, hit_times, vocal_states):
@@ -335,27 +226,3 @@ def add_vocal_idles(gb, root, clips, hit_times, vocal_states):
                           transitions=[(gb.eid['IdleStop'], 0, F_LOCAL)],
                           root=True),
                  gb.eid[evt])
-
-
-def equip_dispatch_modifier(gb, dispatch):
-    """The EEM turning weaponDraw/Sheathe into the class-specific event.
-
-    Guarded on iRightHandType so a bow draw plays bowequip and a mace draw
-    plays onehandequip; the H2H entry (hand type 0) doubles as the fallback.
-    """
-    if not dispatch:
-        return None
-    exprs = []
-    for kind, evt, hand_types in dispatch:
-        src = 'weaponDraw' if kind == 'equip' else 'weaponSheathe'
-        cond = ' || '.join(f'(iRightHandType == {t})' for t in hand_types)
-        exprs.append((f'{evt} if (({src}) && ({cond}))',
-                      'EVENT_MODE_SEND_ON_FALSE_TO_TRUE'))
-    arr = gb.expression_array(exprs)
-    eem = gb.add('hkbEvaluateExpressionModifier')
-    eem.param('variableBindingSet', 'null')
-    eem.param('userData', 2)
-    eem.param('name', 'EquipDispatch_EEM')
-    eem.param('enable', True)
-    eem.param('expressions', arr.ref)
-    return eem

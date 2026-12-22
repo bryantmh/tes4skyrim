@@ -32,6 +32,10 @@ ART_HIT = 1
 BOLT_BASE_SPEED = 1000.0
 #: Oblivion.exe fMagicProjectileMaxDistance default.
 BOLT_RANGE = 10000.0
+#: A touch lands at once.
+TOUCH_SPEED = 10000.0
+#: HealFakeProjectile's model, an empty object.
+_UNSEEN_MODEL = 'Effects\\FXEmptyObject.nif'
 
 #: MGEF SNDD sound types (xEdit wbMagicEffectSounds): 3 Release, 5 On Hit.
 SOUND_RELEASE = 3
@@ -149,20 +153,40 @@ def projectile(rec: dict) -> int:
 
     def build(fid):
         """The packed PROJ: EDID OBND MODL DATA NAM1 VNAM."""
-        data = bytearray(92)
-        struct.pack_into('<HHfffI', data, 0, 0, 1, 0.0, speed, BOLT_RANGE, light)
-        struct.pack_into('<I', data, 40, sound)
-        struct.pack_into('<ff', data, 48, 0.5, 1.5)
-        struct.pack_into('<f', data, 72, 10.0)
-        struct.pack_into('<f', data, 80, 0.25)
         subs = pack_string_subrecord('EDID', _edid(model, f'Projectile{fid & 0xFFFFFF:06X}'))
         subs += pack_obnd()
         subs += pack_string_subrecord('MODL', prefix_path(phase_mesh(model, PHASE_PROJECTILE)))
-        subs += pack_subrecord('DATA', bytes(data))
+        subs += pack_subrecord('DATA', _missile(speed, BOLT_RANGE, light, sound))
         subs += pack_string_subrecord('NAM1', '')
         subs += pack_subrecord('VNAM', struct.pack('<I', 1))
         return pack_record('PROJ', fid, 0, subs)
     return _companion('PROJ', (model.lower(), speed, light, sound), build)
+
+
+def _missile(speed: float, reach: float, light: int = 0, sound: int = 0) -> bytes:
+    """A 92-byte Missile PROJ DATA: fade 0.5, impact force 1.5, collision radius 10 and relaunch 0.25."""
+    data = bytearray(92)
+    struct.pack_into('<HHfffI', data, 0, 0, 1, 0.0, speed, reach, light)
+    struct.pack_into('<I', data, 40, sound)
+    struct.pack_into('<ff', data, 48, 0.5, 1.5)
+    struct.pack_into('<f', data, 72, 10.0)
+    struct.pack_into('<f', data, 80, 0.25)
+    return bytes(data)
+
+
+def touch_projectile(reach: float) -> int:
+    """PROJ of an actor's touch spell: vanilla HealFakeProjectile's unseen missile, flying ``reach`` units.
+
+    See: docs/commentary/tes5_import_magic.md#actor-touch-reach
+    """
+    def build(fid):
+        """The packed PROJ: EDID OBND MODL DATA NAM1 VNAM."""
+        subs = pack_string_subrecord('EDID', f'TES4TouchProjectile{reach:.0f}') + pack_obnd()
+        subs += pack_string_subrecord('MODL', _UNSEEN_MODEL)
+        subs += pack_subrecord('DATA', _missile(TOUCH_SPEED, reach))
+        subs += pack_string_subrecord('NAM1', '') + pack_subrecord('VNAM', struct.pack('<I', 1))
+        return pack_record('PROJ', fid, 0, subs)
+    return _companion('PROJ', ('touch', reach), build)
 
 
 def explosion(rec: dict) -> int:

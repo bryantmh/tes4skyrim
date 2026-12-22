@@ -107,11 +107,16 @@ def _emit_refr_deltas(lines: list, rec: Record):
     if xemi and len(xemi.data) >= 4:
         lines.append(f"XEMI.Emittance={get_formid_str(struct.unpack_from('<I', xemi.data, 0)[0])}")
 
+    _emit_linked_ref(lines, rec)
+    emit_radiation(lines, rec)
+    _emit_activate_parents(lines, rec)
+
+
+def _emit_linked_ref(lines: list, rec: Record):
+    """XLKR: the reference a placement, an actor's included, is linked to."""
     xlkr = get_subrecord(rec, "XLKR")
     if xlkr and len(xlkr.data) >= 4:
         lines.append(f"XLKR.LinkedRef={get_formid_str(struct.unpack_from('<I', xlkr.data, 0)[0])}")
-    emit_radiation(lines, rec)
-    _emit_activate_parents(lines, rec)
 
 
 def _emit_activate_parents(lines: list, rec: Record):
@@ -580,6 +585,8 @@ EFFECT_TYPES = frozenset({"SPEL", "ALCH", "ENCH", "INGR"})
 _DELTA_DISPATCH = {
     "CELL": _emit_cell_deltas,
     "REFR": _emit_refr_deltas,
+    "ACHR": _emit_linked_ref,
+    "ACRE": _emit_linked_ref,
     "WEAP": _emit_weap_deltas,
     "AMMO": _emit_ammo_deltas,
     "ARMO": _emit_armo_deltas,
