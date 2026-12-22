@@ -33,10 +33,10 @@ See [headless_testing.md](../../../docs/commentary/headless_testing.md#invisible
 ## Commands
 
 🛑 **Check out an instance first; never use one you have not checked out.**
-`checkout` leases a free instance (1-3) and prints its number and token; every
+`checkout` leases a free instance (1-5) and prints its number and token; every
 other command needs both `--instance N --token T`, placed **before** the
 subcommand. Check it in when done. Never delete another session's lease file;
-if all three are taken, wait or coordinate. Instances run side by side and
+if all five are taken, wait or coordinate. Instances run side by side and
 share `Saves` through a junction.
 [Details](../../../docs/commentary/headless_testing.md#checking-out-an-instance).
 
@@ -82,7 +82,8 @@ python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --inst
   A run of several cases is refused without `--sweep`.
 
 - `--fast` = iFPSClamp 6 + god mode. 🛑 Never slow the game: no `pace` step in
-  any case (USER 12-11). A failure only at test speed is a conversion timing bug to find.
+  any case. A failure only at test speed is a bug in the conversion or in the harness:
+  verify which before changing either (CLAUDE.md, "Never slow the test game").
 - `--checkpoints` saves `mwtest_<case>` after each pass; `--from X` loads the save
   of the case before X; `--from X --to X` runs only X. `repeat_case` never writes
   checkpoints: refresh a stale one with `mwtest --checkpoints --from X --to X`.

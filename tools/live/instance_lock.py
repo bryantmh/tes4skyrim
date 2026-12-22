@@ -17,7 +17,7 @@ import sys
 import time
 
 #: The test instances a session may check out.
-SLOTS = (1, 2, 3)
+SLOTS = (1, 2, 3, 4, 5)
 #: The command line that takes `--instance N --token T`, printed after a checkout.
 TOOL = 'python -m tools.live.test_instance'
 #: A lease unused this long, on an instance whose game is not running, may be taken by the next checkout.

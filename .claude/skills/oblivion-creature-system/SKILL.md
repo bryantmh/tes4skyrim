@@ -13,9 +13,8 @@ Every fact here was verified against **primary sources only**:
 - **Real vanilla Oblivion assets**, parsed byte-for-byte from
   `Oblivion - Meshes.bsa` (NIF 20.0.0.4). Census figures come from all **1,460**
   creature `.kf` sequences across all **34** vanilla creature folders.
-- **The Oblivion Construction Set wiki** (`cs.uesp.net`) — `AnimGroups`,
+- **The Oblivion Construction Set wiki** (offline in `references/cs_wiki`) — `AnimGroups`,
   `Idle Animations`, `Animation Tab`, `Skeleton`, `3ds Max: Custom Creatures`.
-  (Fetch these with `?action=raw`; normal WebFetch 403s.)
 - **UESP** `Oblivion Mod:Mod File Format/CREA`.
 
 Nothing here is derived from any conversion tool's source. Facts that could not

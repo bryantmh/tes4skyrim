@@ -20,7 +20,9 @@ doesn't apply to you, STOP.
 - <a id="formid-drift"></a>**Avoid FormID drift** — moved ids break users' saves.
   `key` must be **authored** data (source FormID, EditorID, TES4 model path), never
   computed. Changing the hash input, region or `FORMID_SCHEME_VERSION` renumbers
-  everything. Guarded by `tests/test_formid_determinism.py`;
+  everything, so don't cause large avoidable drift that way. A few moved ids are
+  not a reason to stop or to make major code changes: go on, and report which ids
+  moved and why at the end. Guarded by `tests/test_formid_determinism.py`;
   [details](docs/commentary/performance.md#formid-determinism--the-save-game-contract-rewritten-2026-08-17).
 - **Git: the user commits after in-game testing.** Never `git commit`, `push`,
   `stash`/`stash pop`, `add`, `rm` (use plain `rm`) or `reset`. `git mv` is fine.
@@ -96,12 +98,12 @@ doesn't apply to you, STOP.
   Oblivion are standalone). An import phase indexes only `by_type` (this plugin's
   export) and never `ctx.master_export`, so master-owned packages, items, scripts
   or refs resolve to nothing and the feature silently dies.
-- **Morrowind has two modes; test both:** authored masters (Morrowind, Tribunal,
-  Bloodmoon) and Morroblivion (Morrowind_ob.esm + the compat patch). OpenMW source
-  is in `references/`. Morrowind.esm is always exported in authored mode: flag an
+- **Morrowind has three modes** (`vanilla`, `morroblivion`, `hybrid`). Test both
+  master sets: authored (Morrowind, Tribunal, Bloodmoon) and Morroblivion
+  (Morrowind_ob.esm + the compat patch). OpenMW source is in `references/`. Morrowind.esm is always exported in authored mode: flag an
   export whose `_HEADER.txt` lists `Morrowind_ob.esm` or the compat patch.
-  Tamriel_Data and TR_Mainland user builds use hybrid mode (the default; never pass
-  `--morrowind-source`), masters including Tribunal, Bloodmoon and their Hybrid
+  Tamriel_Data and TR_Mainland user builds use hybrid mode (the configured mode; never
+  pass `--morrowind-source`), masters including Tribunal, Bloodmoon and their Hybrid
   .esp files. Test runs keep `morroblivion` mode.
 - 🛑 **A failed case is never resumed or rerun to "see if it repeats".** Fix the cause or harden the case so
   it cannot fail that way again, prove it, then go on. A flake is a bug, never luck.
@@ -227,7 +229,6 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
   | sound | `--sounds-only` |
   | LOD | `tools/release/create_lod.py --worldspaces <EDID>` |
 
-  Others: `--prune-textures-only`.
   <a id="static-scripts-rebuild-all"></a>**A `script_convert/static_scripts/`
   change rebuilds `--scripts-only` for EVERY masterless plugin with an `output/`
   folder** (Oblivion.esm, Nehrim.esm, FalloutNV.esm): all ship the same

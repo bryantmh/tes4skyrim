@@ -53,7 +53,7 @@ RVA 0x1532020) only stores the failed result at `+0x1e8` and returns.
 
 **Code:** `tools/live/instance_lock.py`
 
-Several sessions share instances 1-3, so each one must be checked out before
+Several sessions share instances 1-5, so each one must be checked out before
 use. `checkout --who "<task>"` leases the first free instance and prints its
 number and a token. Every other subcommand except `checkouts` and `status`
 refuses to run unless it gets both `--instance N` and the matching `--token T`.
