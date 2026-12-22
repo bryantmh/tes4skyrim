@@ -3,8 +3,8 @@
 On, mesh collision is built two-sided: every triangle is written both ways with
 welding NONE, which is how FNV and Oblivion collide mesh triangles. FO3/FNV
 sources and Morroblivion's own meshes are always two-sided regardless; the
-converter forces those itself. On by default for Morrowind_ob, off elsewhere,
-so Oblivion and Morrowind output is unchanged unless a user turns it on.
+converter forces those itself. On by default for every plugin except Oblivion's
+own and Nehrim, whose meshes are wound well enough to stay one-sided.
 
 Resolution order (see :func:`two_sided_enabled`): the
 ``TESCONV_TWO_SIDED_COLLISION`` env var wins when set to a boolean, else
@@ -17,7 +17,8 @@ import os
 
 __all__ = [
     "TWO_SIDED_ENV_VAR",
-    "TWO_SIDED_DEFAULT_PLUGINS",
+    "OBLIVION_PLUGINS",
+    "ONE_SIDED_DEFAULT_PLUGINS",
     "default_for_plugin",
     "two_sided_enabled",
     "env_for",
@@ -25,24 +26,27 @@ __all__ = [
 
 TWO_SIDED_ENV_VAR = "TESCONV_TWO_SIDED_COLLISION"
 
-#: Plugins built two-sided by default, by stem, case-insensitively.
-TWO_SIDED_DEFAULT_PLUGINS = frozenset({
-    "morrowind_ob",
-})
+#: Oblivion's official plugins, its root master first.
+OBLIVION_PLUGINS = (
+    "Oblivion.esm", "DLCShiveringIsles.esp", "Knights.esp", "DLCBattlehornCastle.esp", "DLCFrostcrag.esp",
+    "DLCHorseArmor.esp", "DLCMehrunesRazor.esp", "DLCOrrery.esp", "DLCSpellTomes.esp", "DLCThievesDen.esp",
+    "DLCVileLair.esp")
+
+#: Plugins built one-sided by default, compared by lowercase stem.
+ONE_SIDED_DEFAULT_PLUGINS = (*OBLIVION_PLUGINS, "Nehrim.esm")
 
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
 
 
 def default_for_plugin(plugin: str) -> bool:
-    """Whether two-sided collision defaults to on for `plugin`.
+    """Whether two-sided collision defaults to on for `plugin` (a name or a path)."""
+    return bool(plugin) and _stem(plugin) not in {_stem(name) for name in ONE_SIDED_DEFAULT_PLUGINS}
 
-    `plugin` may be a bare name, a filename with extension, or a full path.
-    """
-    if not plugin:
-        return False
-    stem = os.path.splitext(os.path.basename(str(plugin)))[0]
-    return stem.lower() in TWO_SIDED_DEFAULT_PLUGINS
+
+def _stem(plugin) -> str:
+    """`plugin`'s file name, lowercase, without folder or extension."""
+    return os.path.splitext(os.path.basename(str(plugin)))[0].lower()
 
 
 def two_sided_enabled(plugin: str = None) -> bool:

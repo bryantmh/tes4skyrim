@@ -26,9 +26,11 @@ from asset_convert.sources import source_files
 from asset_convert.sources.source_files import largest_first
 from asset_convert.nif.shaders import (default_normal_texture, SPEC_STRENGTH,
                                        master_texture_roots)
+from core.collision_options import TWO_SIDED_ENV_VAR, default_for_plugin, env_for
 from core.process_job import join_pool_job
 from core.spawn_guard import init_once_pool
 from core.worker_budget import MemoryGate, memory_batches, worker_count
+from output_layout import DATA_ROOT
 
 #: Path segments (case-insensitive) whose NIFs batch conversion never touches.
 SKIP_PATHS = frozenset({
@@ -465,6 +467,13 @@ def _batch_worker(args):
         return ('error', nif_str, str(e))
 
 
+def _pin_two_sided_default(src: str) -> None:
+    """Build collision as the pipeline would for the export folder holding `src`, unless the toggle is set."""
+    export, path = DATA_ROOT / 'export', Path(src).resolve()
+    if TWO_SIDED_ENV_VAR not in os.environ and path.is_relative_to(export):
+        os.environ.update(env_for(default_for_plugin(path.relative_to(export).parts[0])))
+
+
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description='Convert Oblivion NIFs to Skyrim format')
@@ -473,6 +482,7 @@ if __name__ == '__main__':
     parser.add_argument('--no-fix-textures', action='store_true')
     a = parser.parse_args()
 
+    _pin_two_sided_default(a.src)
     if source_files.is_dir(a.src):
         batch_convert(a.src, a.dst, fix_textures=not a.no_fix_textures)
     else:

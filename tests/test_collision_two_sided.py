@@ -9,7 +9,7 @@ from asset_convert.collision import collision_falloutnv
 from asset_convert.collision.cms import WELD_NONE, decode_cms, decode_cms_authored
 from asset_convert.collision.cms_builder import build_cms_collision
 from asset_convert.collision.collision_winding import authored_facing
-from core.collision_options import TWO_SIDED_ENV_VAR
+from core.collision_options import TWO_SIDED_ENV_VAR, default_for_plugin
 
 #: One down-facing quad, as random source winding leaves half a floor.
 _QUAD = [((0.0, 0.0, 0.0), (0.0, 2.0, 0.0), (2.0, 0.0, 0.0)),
@@ -81,3 +81,11 @@ def test_authored_normal_decides_the_facing():
     assert _z_signs([(0, t) for t in authored_facing(_QUAD, [up, up])]) == [1, 1]
     assert authored_facing(_QUAD, [None, None]) == _QUAD
     assert authored_facing(_QUAD, None) == _QUAD
+
+
+@pytest.mark.parametrize('plugin, expected', [
+    ('Oblivion.esm', False), ('C:/Data/knights.ESP', False), ('Nehrim.esm', False), ('', False),
+    ('Better Cities Resources.esm', True), ('Morrowind_ob.esm', True), ('Some Mesh Pack', True)])
+def test_everything_but_the_base_games_defaults_to_two_sided(plugin, expected):
+    """A mod's winding is not trusted; Oblivion's own plugins and Nehrim stay one-sided."""
+    assert default_for_plugin(plugin) is expected

@@ -422,6 +422,10 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
   proven (see OPEN) only for her.
 
 ## OPEN items
+- (12-22, Knights.esp) `ND01PelinalGhost` (06000F88) fails to bind on NDPilgrim ("is not the right type"), cause not looked at. The six
+  Anvil altars that did not bind either are fixed ([persistent overrides](../commentary/tes5_import_override.md#override-reference-flags)).
+- (12-22, Better Cities) Not looked at: Cheydinhal's wooden battlements move and drop the frame rate (Jarl's report). Its missing window
+  glass ([rest visibility](../commentary/asset_convert_nif.md#rest-visibility)) and floors ([two-sided](../commentary/asset_convert_collision.md#better-cities-floors)) are fixed.
 - (12-18, suspected) Scripts map IsPlayerInJail/GetPlayerInJail/IsPlayerInPrison/SentToJail to `Actor.IsArrested()` (command_rows.py,
   resolve_name.py; 9 sites incl. TG00FindThievesGuildScript). The condition form GetArrestedState measured False while jailed; Papyrus
   IsArrested not measured. Papyrus has no GetDaysInJail native.

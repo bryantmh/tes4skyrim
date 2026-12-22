@@ -5,7 +5,7 @@ Split out of convert.py.  Nothing here runs a phase.
 
 import argparse
 
-from core.collision_options import TWO_SIDED_DEFAULT_PLUGINS
+from core.collision_options import ONE_SIDED_DEFAULT_PLUGINS
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
 from tes4_export import text_encoding
 from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID,
@@ -242,8 +242,8 @@ def _add_mesh_args(parser) -> None:
                            action="store_true", default=None,
                            help="Build mesh collision two-sided: every triangle "
                                 "written both ways, welding NONE, as FNV and "
-                                "Oblivion collide mesh triangles. Default: on only for "
-                                + ", ".join(sorted(TWO_SIDED_DEFAULT_PLUGINS)))
+                                "Oblivion collide mesh triangles. Default: on except for "
+                                + ", ".join(ONE_SIDED_DEFAULT_PLUGINS))
     two_sided.add_argument("--no-two-sided-collision", dest="two_sided_collision",
                            action="store_false", default=None,
                            help="Build mesh collision one-sided, as the source wound it.")

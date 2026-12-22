@@ -329,7 +329,7 @@ component AdvancedDialog inherits Sheet {
             Divider { }
             Option {
                 title: "Two-sided collision";
-                detail: "Automatic: on for plugins known to need it";
+                detail: "Automatic: on, except for Oblivion and Nehrim";
                 Seg { options: ["Automatic", "Always on", "Always off"]; current: Ui.two-sided; selected(i) => { Ui.set-two-sided(i); } }
             }
         }

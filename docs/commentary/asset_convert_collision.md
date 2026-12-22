@@ -314,9 +314,17 @@ end) land identically on a fresh drop: `setpos` keeps the player's fall speed, s
 a long fall can tunnel; recheck any single-point difference from rest before calling it a regression.
 
 **Which meshes.** FO3/FNV sources (`is_fallout_source`) and Morroblivion's own meshes
-(`is_morroblivion_mesh`, wherever a hybrid build copied them) always; any other plugin only when the
-toggle is on (`--two-sided-collision`, the GUI's "Two-sided collision", default on for Morrowind_ob).
-Oblivion and Morrowind-format output is unchanged by default: no fall-through has been reported there.
+(`is_morroblivion_mesh`, wherever a hybrid build copied them) always; any other plugin by default, unless
+`ONE_SIDED_DEFAULT_PLUGINS` names it: Oblivion's official plugins and Nehrim. `--two-sided-collision`,
+`--no-two-sided-collision` and the GUI's "Two-sided collision" override it. A mod's winding cannot be trusted
+(Better Cities, below), and the source engines collide both sides anyway, so the default costs only data.
+
+<a id="better-cities-floors"></a>**Better Cities 6.6.0, the reported case (2026-12-22).** Built one-sided, 40 of the 732
+architecture meshes with a walkable drawn surface had over 20% of it with collision facing only down; half of
+`icprisonplaza01`'s floor was. Set down from rest on 16 such points of it, the player had sunk over 40 units after
+one second at 2, and watched for longer fell 610 to 3,247 units at 3; none of 16 up-facing points dropped him.
+Two-sided: 0 of 32 fall, and no mesh has any down-only floor. Drop from REST: `setpos` keeps the fall speed, and a
+first test without it gave one false fall.
 
 **The navmesh still reads one facing.** Its inside-an-object test (`native/src/navgrow/world.cpp`,
 a generalized winding number) is zero everywhere on a shell stored both ways, so

@@ -19,6 +19,7 @@ import version as version_info
 from asset_convert.sources import mod_ingest, source_files, source_registry
 from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_folders
 from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_index
+from core.collision_options import OBLIVION_PLUGINS
 from core.gui import eta, mods
 from core.gui.config import EXPORT_DIR, STEPS, scan_plugins
 from output_layout import FINISHED_DIR_NAME, asset_root, paths
@@ -38,9 +39,7 @@ STEP_KEYS = [k for k, *_ in STEPS]
 FALLOUT3 = ("Fallout3.esm", "Anchorage.esm", "ThePitt.esm", "BrokenSteel.esm", "PointLookout.esm", "Zeta.esm")
 #: Each official game's plugins, its root master first.
 OFFICIAL = (
-    ("Oblivion.esm", "DLCShiveringIsles.esp", "Knights.esp", "DLCBattlehornCastle.esp", "DLCFrostcrag.esp",
-     "DLCHorseArmor.esp", "DLCMehrunesRazor.esp", "DLCOrrery.esp", "DLCSpellTomes.esp", "DLCThievesDen.esp",
-     "DLCVileLair.esp"),
+    OBLIVION_PLUGINS,
     ("Morrowind.esm", "Tribunal.esm", "Bloodmoon.esm"),
     FALLOUT3,
     ("FalloutNV.esm", "DeadMoney.esm", "HonestHearts.esm", "OldWorldBlues.esm", "LonesomeRoad.esm",
