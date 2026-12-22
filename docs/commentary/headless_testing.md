@@ -372,6 +372,9 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
   `Data/SKSE` this build did not link (`drop_unlinked_mod_files`), before the runtime DLLs, bridge and
   address library are placed again. **Check after every build:** `CreatureRuntime.log` must
   show `patched by <the game under test>` and no `claim: ... dropped` for a game you did not load.
+- `proof` and the case `look` step place the camera through `tools/live/look.py`, which reads the camera state's id
+  (free = 3) from memory: `tfc`'s printed answer can be lost in a busy console, and a pose written over another state's
+  memory crashed the game (2026-12-21).
 - **Equip every item before `tfc`.** An item equipped while `tfc` is on never draws: the body it covers
   is hidden and the item itself is missing, so the actor shows a see-through hole where the clothing
   should be. Measured on hybrid Morrowind: `expensive_shirt_01_a` equipped under `tfc` was invisible
@@ -635,8 +638,8 @@ preload" and patches nothing.
 ## <a id="quest-runs"></a>Quest runs
 
 ```bash
-python -m tools.live.test_instance mwtest --cases <quest folder> --new-game --fast --checkpoints --stop-on-fail --timeout 3600
-python -m tools.live.test_instance mwtest --cases <quest folder> --fast --checkpoints --stop-on-fail --from <case>
+python -m tools.live.test_instance mwtest --cases <quest folder> --new-game --sweep --fast --checkpoints --stop-on-fail --timeout 3600
+python -m tools.live.test_instance mwtest --cases <quest folder> --sweep --fast --checkpoints --stop-on-fail --from <case>
 ```
 
 A quest run plays from a new game with only what a player does: talking,
@@ -698,7 +701,7 @@ conversation open) writes nothing and reads as NOT SAVED, as before.
 
 ```bash
 python -m tools.live.test_instance build --mod Oblivion.esm
-python -m tools.live.test_instance questtest --cases tes_runtime/tes/testdata/quests/oblivion_main --new-game <button> --fast --checkpoints --stop-on-fail --timeout 3600
+python -m tools.live.test_instance questtest --cases tes_runtime/tes/testdata/quests/oblivion_main --new-game <button> --sweep --fast --checkpoints --stop-on-fail --timeout 3600
 ```
 
 <a id="case-load-order"></a>`tes4_cases.load_order` numbers plugins as the engine loads them: masters (`.esm` or the
@@ -919,7 +922,9 @@ needed this: an unloaded Countess and Martin frozen under an engine-made
 a runtime-made package also shows the first 16 bytes of its target (+0x38).
 The lines print under the `FAIL` and go to
 `_profile/fail_<case>.txt`, with a screenshot beside it
-(`fail_<case>.png`). An intermittent failure is therefore captured on its
+(`fail_<case>.png`), the game's own frame taken through the run's bridge. (Until
+2026-12-20 it opened a second bridge client, which the pipe refuses while the run
+holds it, so every failure shot was the Auto-HDR-brightened window capture.) An intermittent failure is therefore captured on its
 first occurrence; no `--keep` rerun is needed to see the state. The harness
 owns the bridge pipe for the whole run, so an outside probe cannot read the
 game while cases run -- anything worth reading at a failure belongs in the
@@ -1026,6 +1031,29 @@ Papyrus clock is unpaced (Wait and WaitMenuMode both advance by the paced frame 
 frame step to its minimum between the two, at most 0.5 s of real time, and puts the old step back; the
 pace stays at 22-25x overall. In normal play the events do nothing. After: 9 of 9 section runs spoke
 the line.
+## <a id="creature-sweep"></a>Creature sweep: every rig, weapon class and spell delivery
+
+**Code:** `tools/live/creature_plan.py`, `tools/live/creature_sweep.py`, `tools/live/creature_verdict.py`,
+`tools/live/creature_sheet.py`
+
+```bash
+python -m tools.live.creature_plan Oblivion.esm --out temp/<task>/plan.json     # one row per permutation
+python -m tools.live.creature_sweep start --instance N                          # launch at the fixed 1/60 s step
+python -m tools.live.creature_sweep run --instance N --plan temp/<task>/plan.json --out temp/<task>/sweep
+python -m tools.live.creature_sheet temp/<task>/sweep [--flagged]               # stills as contact sheets
+```
+
+- A permutation is the rig, the merged body, the weapon classes it can carry, a shield, and the deliveries of
+  the spells it casts, all read from the export. Only the first body of a rig and loadout fights.
+- Each creature spawns with detection off (idle stills), fights the player for 30 game seconds, chases a player
+  moved 2200 units away for 20, and is killed. The bridge's background tracer samples position, state words,
+  casters, equipped forms and graph variables every 4 ms (about 0.1 game seconds).
+- Results append to `results.jsonl` as they finish and a rerun skips them. `<creature>.samples.json` keeps the trace.
+- The player always faces the creature. An actor off screen is not posed, so a still of one shows its bind pose,
+  which looks like a broken rig and is not.
+- One fight is one sample. A creature that attacks 20 times in one run can stand idle in the next, so a cause is
+  proven on repeated runs with the loadout forced (`additem` / `equipitem`), never on a single A/B.
+- Several copies at once do not help: a combat group takes turns attacking.
 
 ## Known limits
 

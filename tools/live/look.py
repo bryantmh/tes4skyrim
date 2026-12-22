@@ -1,0 +1,110 @@
+"""Frames a reference for proof: the free camera placed at a view of it and aimed at its center (AE 1.6.1170).
+
+The free camera's state (PlayerCamera +0x28 while `tfc` is on) keeps its position at +0x30 (x, y, z) and its
+pitch and yaw at +0x3C / +0x40 in radians; writing them moves the camera (measured 2026-12-20 on instance 1:
+the state read the player's eye point and facing, and a written pose framed Dar-Ma in Chorrol). `tfc 1` freezes
+the world while the camera is placed and the frame taken: at --fast a moving NPC walks a few hundred units in the
+time of three bridge requests. Test code only; no pre-AE addresses.
+
+See: docs/plans/e2e_blast_radius_and_proof.md#look-the-tool-frames-the-subject
+"""
+import math
+import re
+import struct
+
+from tools.live.game_bridge import Bridge
+
+#: Address Library id of the PlayerCamera singleton (AE).
+PLAYER_CAMERA = 400802
+#: PlayerCamera's current state, and the free camera state's position and pitch/yaw.
+OFF_STATE, OFF_POSE = 0x28, 0x30
+#: Views: degrees around the subject from its facing, horizontal distance, eye height, aim height above its feet.
+VIEWS = {'front': (0, 230, 110, 90), 'side': (90, 260, 110, 80), 'back': (180, 230, 110, 90),
+         'top': (180, 120, 420, 60)}
+#: Farther than this from the player, a reference is outside the loaded area (another cell or worldspace).
+LOADED = 20000.0
+#: A camera state's id, and the free camera's.
+OFF_STATE_ID, FREE = 0x18, 3
+
+
+class NotInView(Exception):
+    """The reference cannot be framed (not loaded near the player)."""
+
+
+def number(text: str) -> float:
+    """The number in a console answer."""
+    found = re.search(r'>>\s*(-?[\d.]+(?:e[+-]?\d+)?)', text)
+    if not found:
+        raise NotInView('no answer: %s' % text.strip())
+    return float(found.group(1))
+
+
+def u64(bridge: Bridge, address: int = None, id: int = None) -> int:
+    """8 bytes of the game at `address` (or Address Library `id`)."""
+    return struct.unpack('<Q', bytes.fromhex(bridge.readmem(address=address, id=id, length=8)['hex']))[0]
+
+
+def is_free(bridge: Bridge) -> bool:
+    """Whether the camera's current state is the free camera, read from the game's memory."""
+    state = u64(bridge, u64(bridge, id=PLAYER_CAMERA) + OFF_STATE)
+    return struct.unpack('<I', bytes.fromhex(bridge.readmem(address=state + OFF_STATE_ID, length=4)['hex']))[0] == FREE
+
+
+def free_camera(bridge: Bridge, freeze: bool) -> None:
+    """Turns the free camera on (`tfc 1` freezes the world as well), whatever it was before."""
+    if is_free(bridge):
+        bridge.console('tfc')
+    bridge.console('tfc 1' if freeze else 'tfc')
+    if not is_free(bridge):
+        raise NotInView('tfc did not turn the free camera on')
+
+
+def release(bridge: Bridge) -> None:
+    """Gives the camera back to the player and unfreezes the world."""
+    if is_free(bridge):
+        bridge.console('tfc')
+
+
+def pose(where: tuple, facing: float, view: str, dist: float) -> tuple:
+    """(eye x, y, z, pitch, yaw) for `view` of a reference standing at `where` facing `facing` radians."""
+    around, default, height, aim = VIEWS[view]
+    side = facing + math.radians(around)
+    reach = dist or default
+    eye = (where[0] + reach * math.sin(side), where[1] + reach * math.cos(side), where[2] + height)
+    return facing_point(eye, (where[0], where[1], where[2] + aim))
+
+
+def facing_point(eye: tuple, target: tuple) -> tuple:
+    """The camera pose at `eye` looking at `target`."""
+    dx, dy, dz = (t - e for t, e in zip(target, eye))
+    return eye + (-math.atan2(dz, math.hypot(dx, dy)), math.atan2(dx, dy))
+
+
+def aim(bridge: Bridge, ref: int, view: str = 'side', dist: float = 0.0) -> tuple:
+    """Places the (already free) camera at `view` of reference `ref`; the pose written."""
+    if number(bridge.console('getdistance player', ref=ref)) > LOADED:
+        raise NotInView('%08X is not in the loaded area around the player' % ref)
+    where = tuple(number(bridge.console('getpos %s' % axis, ref=ref)) for axis in 'xyz')
+    facing = math.radians(number(bridge.console('getangle z', ref=ref)))
+    return place(bridge, pose(where, facing, view, dist))
+
+
+def place(bridge: Bridge, written: tuple) -> tuple:
+    """Puts the (already free) camera at an (x, y, z, pitch, yaw), checking that it took it."""
+    state = u64(bridge, u64(bridge, id=PLAYER_CAMERA) + OFF_STATE)
+    bridge.writemem(state + OFF_POSE, struct.pack('<5f', *written))
+    landed = struct.unpack('<5f', bytes.fromhex(bridge.readmem(address=state + OFF_POSE, length=20)['hex']))
+    turns = [abs(math.remainder(a - b, math.tau)) for a, b in zip(written[3:], landed[3:])]
+    if max(abs(a - b) for a, b in zip(written[:3], landed[:3])) > 1.0 or max(turns) > 0.01:
+        raise NotInView('the camera did not take the pose (is tfc on?)')
+    return written
+
+
+def parse(words: list) -> tuple:
+    """`look <ref> [view] [dist]` words of a case step -> (ref, view, dist); (None, 'side', 0) without `look`."""
+    if 'look' not in words:
+        return None, 'side', 0.0
+    rest = words[words.index('look') + 1:]
+    view = rest[1] if len(rest) > 1 and rest[1] in VIEWS else 'side'
+    dist = float(rest[2]) if len(rest) > 2 else 0.0
+    return rest[0], view, dist

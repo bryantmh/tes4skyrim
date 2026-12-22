@@ -65,14 +65,21 @@ python -m tools.live.test_instance --instance 2 menus | status | close <Menu> | 
 ## Running cases
 
 ```bash
-# MWScript cases (Morrowind-format plugins); folder = tes_runtime/morrowind/testdata/quests/<quest>/
-python -m tools.live.test_instance --instance 2 mwtest --cases <folder> --new-game --fast --checkpoints --stop-on-fail --timeout 3600
-python -m tools.live.test_instance --instance 2 mwtest --cases <folder> --fast --checkpoints --stop-on-fail --from <case>
-# TES4 cases (Oblivion, Nehrim); folder = tes_runtime/tes/testdata/quests/<quest>/
-python -m tools.live.test_instance --instance 2 questtest --cases <folder> --new-game <button> --fast --checkpoints --stop-on-fail --timeout 3600
+# One case: the normal run. folder = tes_runtime/tes/testdata/quests/<quest>/ (questtest) or
+# tes_runtime/morrowind/testdata/quests/<quest>/ (mwtest, Morrowind-format plugins)
+python -m tools.live.test_instance --instance 2 questtest --cases <folder> --from <case> --to <case> --fast
+# The cases a converter change reaches: build, then map (the hook snapshots before the build)
+python -m tools.live.case_reach map -f <plugin>      # -> each reached case as a --from X --to X command
+# A questline sweep (progress, or a regression the user asked for): more than one case needs --sweep
+python -m tools.live.test_instance --instance 2 questtest --cases <folder> --new-game <button> --sweep --fast --checkpoints --stop-on-fail --timeout 3600
+python -m tools.live.test_instance --instance 2 mwtest --cases <folder> --sweep --fast --checkpoints --stop-on-fail --from <case>
 # 3 passes in a row from the checkpoint (a fix counts only at 3/3; a flaky history needs ~10)
 python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --instance 2 --token T --out temp/<task>/rc [--tool questtest]
 ```
+
+- 🛑 **Run exactly the cases your change reaches**, each on its own, after `case_reach map`; the Stop hook holds
+  the turn until each listed case has run since the map (or the reply says `REACH PENDING: <plugin> -- <next>`).
+  A run of several cases is refused without `--sweep`.
 
 - `--fast` = iFPSClamp 6 + god mode. 🛑 Never slow the game: no `pace` step in
   any case (USER 12-11). A failure only at test speed is a conversion timing bug to find.
@@ -87,13 +94,15 @@ python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --inst
   [Details](../../../docs/commentary/headless_testing.md#adjusting-a-kept-game).
 - A run takes minutes (the whole Morrowind main quest < 10 min); `--timeout` is
   only a hang cap. A quiet runtime log for 180 s ends the run as "GAME HUNG".
-- 🛑 **Never start a run without a fallback timer.** Every background run gets
-  `--stop-on-fail` and a watch that wakes you: a Monitor (or ScheduleWakeup) set
-  to about twice the run's expected time (cases x ~10 s; a quest folder ~5 min),
-  which checks the runtime log's last `test:` line and stops the run if it has not
-  moved. A run that outlives its timer is a hang or a stuck case: read the log and
-  act, never keep waiting. The same goes for any long background job.
-  Watch: `Monitor` on `python tools/validate/safe_run.py python
+- 🛑 **An instance is yours for ONE TURN.** Ending the turn checks it in and closes its game
+  (`.claude/hooks/lease_release.py`), a background run included. Do the in-game work inside the turn
+  and wait on runs in the foreground; end the turn only when the in-game work is done.
+- 🛑 **Never start a run without a fallback timer.** Every run gets `--stop-on-fail` and a
+  foreground watch (Bash timeout up to 600 s, repeated until the run ends) set to about twice
+  the run's expected time (cases x ~10 s; a quest folder ~5 min), which checks the runtime
+  log's last `test:` line and stops the run if it has not moved. A run that outlives its timer
+  is a hang or a stuck case: read the log and act, never keep waiting.
+  Watch: `python tools/validate/safe_run.py python
   tools/live/watch_lane.py <run .out> <instance>` -- it prints
   each case result, `STALLED` after 120 s (its default) with no result (a busy log counts), and
   exits on the run's totals. Monitor timeout = 2x the expected run time.
@@ -106,8 +115,11 @@ line start. Steps (`TestStepNames()` in `tes_runtime/common/test_runner.cpp`):
 `run` (+ script lines), `wait`, `expect`, `until <ticks> <cond>`, `talk`, `ask`,
 `choose`, `bye`, `button`, `activate`, `pick`, `close`, `take`, `console`,
 `persuade`, `sleep`, `rest`, `walk`, `follow`, `steer`, `approach`, `defend`,
-`punch`, `pace`, `hear`, `said`, `unsaid`. Copy syntax from an existing case in
-the same folder; the step table in headless_testing.md covers the first ten.
+`punch`, `press`, `sneak`, `pace` (never use it), `hear`, `said`, `unsaid`, `unlisted`,
+`shot <name> [-- <what it shows>]`,
+`clip <name> <seconds> [-- ...]` (proof captures; only with `--proof`, else they just pass). Copy
+syntax from an existing case in the same folder; the step table in headless_testing.md covers the
+first ten.
 
 - Only stand in for what a player does. Never move, enable or set state on an NPC.
 - No follower along: place the player (`approach <ref FormID>`, Position,
@@ -142,9 +154,16 @@ never place things by hand in the kept game. Before changing an `expect`, read t
 it: the checkpoint holds the state they leave, and the case's own steps must create what it
 asserts. No checkpoint before X: say so and ask.
 
-1. Reproduce: run the case (or `smoke`/`--keep` + console placement) on the
-   current build; `shot` the failure.
+1. Reproduce: `proof start --from-failure X` (or `--case X`), then `proof run --phase before`; the
+   case's `shot`/`clip` steps and its failure capture themselves (`questtest/mwtest --proof T --phase P`).
 2. Fix, build every touched stage, `build` the instance again.
-3. Rerun to 3/3; `shot` the same spot.
-4. Report both images as clickable links (`[before.png](temp/<task>/before.png)`)
-   with the pass count ("3/3 from checkpoint"), never a bare "PASS".
+3. `proof run --phase after` (captures when the case reaches the step the before failed at), then
+   rerun to 3/3.
+4. `proof check`; report the compare links with the pass count ("3/3 from checkpoint"), never a
+   bare "PASS".
+
+## The ledger and proven questlines
+
+Every case run appends to `docs/audits/case_ledger/<folder>.jsonl` (`python -m tools.live.case_ledger
+status <folder>`). Passes stitch across sessions; two clean passes in a row make a questline proven, and
+a later failure there is a regression in your change: never reshape the case (the case gate refuses it).

@@ -193,6 +193,15 @@ def check_inside_cases(lines: list, path: str) -> None:
         inside = word != 'end'
 
 
+def look_line(word: str, rest: str, names: Names) -> str:
+    """A `shot`/`clip` step with the reference after `look` as a runtime FormID (its `-- shows` text kept)."""
+    head, sep, shows = rest.partition(' -- ')
+    words = head.split()
+    at = words.index('look') + 1
+    words[at] = names.target(words[at].strip('"'))
+    return '%s %s%s%s\n' % (word, ' '.join(words), sep, shows)
+
+
 def prepared_line(line: str, names: Names) -> str:
     """One case-file line with the reference it names as a runtime FormID: a
     `talk`/`activate`/`take` target, a `walk` target that is not `x y z`, and
@@ -202,6 +211,8 @@ def prepared_line(line: str, names: Names) -> str:
     if word == 'follow' and len(rest.split()) == 2:
         target, gap = rest.split()
         return 'follow %s %s\n' % (names.target(target.strip('"')), gap)
+    if word in ('shot', 'clip') and 'look' in rest.partition(' -- ')[0].split()[:-1]:
+        return look_line(word, rest, names)
     if word in TARGET_STEPS and rest:
         return '%s %s\n' % (word, names.target(rest.strip('"')))
     if word == 'walk' and rest and not POINT.match(rest):

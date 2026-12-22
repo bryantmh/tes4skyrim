@@ -43,7 +43,7 @@ from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from source_paths import find_game_path
 from tools.disasm import address_lib
-from tools.live import (crash_capture, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
+from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
                         silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
 from PIL import Image
@@ -353,6 +353,9 @@ def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> list
         if os.path.exists(old):
             os.remove(old)
     required, optional = MODS[MOD_NAME]
+    missing = [str(source) for source, _target in required if not os.path.isfile(source)]
+    if missing:
+        raise SystemExit(f'runtime file(s) missing, perhaps being built right now: {", ".join(missing)}')
     for source, target in required + optional:
         if os.path.isfile(source):
             copy_runtime_file(str(source), os.path.join(data, str(target)))
@@ -1104,7 +1107,7 @@ def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, g
 def case_names(path: str) -> list:
     """The case names in case file `path`, in order."""
     with open(path, encoding='utf-8') as f:
-        return re.findall(r'(?im)^\s*case\s+(.+?)\s*$', f.read())
+        return case_ledger.CASE_LINE.findall(f.read())
 
 
 def _case_start(text: str, name: str, path: str) -> int:
@@ -1360,7 +1363,8 @@ def print_failure(bridge: Bridge, line: dict, names) -> None:
     try:
         for text in fail_snapshot.snapshot(bridge, line, names, open_menus, PROFILE):
             print('  state: %s' % text)
-        shot(os.path.join(PROFILE, 'fail_%s.png' % line['case']))
+        print('saved %s' % proof_capture.frame(bridge, os.path.join(PROFILE, 'fail_%s.png' % line['case'])))
+        print('\n'.join(prior_work.report(' '.join(str(v) for v in line.values() if isinstance(v, str)))))
     except (OSError, ValueError, BridgeError) as error:
         print('  state: snapshot failed: %s' % error)
 
@@ -1406,6 +1410,12 @@ def mwtest(args) -> int:
     return run_cases(args, MW_GAME)
 
 
+#: Why a run of several cases without `--sweep` is refused.
+SWEEP_REFUSED = ('refused: this run covers %d cases. Run each case your change reaches on its own (`python -m '
+                 'tools.live.case_reach map -f <plugin>` lists them as `--from X --to X`). Pass --sweep only to '
+                 'progress a questline or for a regression run the user asked for.')
+
+
 def run_cases(args, game: CaseGame) -> int:
     """Launches with `game`'s case file, enters the game, reports, stops unless `--keep`; 0 when all pass.
 
@@ -1420,10 +1430,17 @@ def run_cases(args, game: CaseGame) -> int:
             os.remove(stale)
     cases = join_cases(args.cases, game.ext)
     chosen = cases_from(cases, args.from_case, args.to_case) if args.from_case or args.to_case else cases
+    if len(case_names(chosen)) > 1 and not args.sweep:
+        sys.exit(SWEEP_REFUSED % len(case_names(chosen)))
     env = {game.prefix + 'CASES': game.prepare(chosen) if game.prepare else chosen,
            game.prefix + 'RESULTS': results}
     flags = {game.prefix + 'STOP_ON_FAIL': args.stop_on_fail, game.prefix + 'CHECKPOINTS': args.checkpoints}
     env.update({name: '1' for name, on in flags.items() if on})
+    fingerprint = case_ledger.build_fingerprint(os.path.join(INSTANCE, 'Data'))
+    if args.proof:
+        env.update(proof_cases.shot_at(args.proof, game.prefix) if args.phase == 'after' else {})
+        game = dataclasses.replace(game, respond=proof_cases.capturing(game.respond, args.proof, args.phase,
+                                                                       fingerprint))
     if args.record:
         env[SANDBOX_MUTE] = SANDBOX_QUIET
     with recording(args.record):
@@ -1440,6 +1457,7 @@ def run_cases(args, game: CaseGame) -> int:
         finally:
             if not args.keep:
                 stop()
+    case_ledger.record(args.cases, lines, args.from_case, args.to_case, fingerprint)
     return report(lines, results, game) | debugger_report(args)
 
 
@@ -1561,6 +1579,10 @@ def _case_options(parser) -> None:
     parser.add_argument('--from', dest='from_case', help='load the save of the case before this one and resume')
     parser.add_argument('--to', dest='to_case', help='stop after this case (`--from X --to X` runs just X)')
     parser.add_argument('--load', help='start from this sandbox save (e.g. mwtest_chargen_class)')
+    parser.add_argument('--sweep', action='store_true',
+                        help='allow a run of more than one case: questline progress, or a regression the user asked for')
+    parser.add_argument('--proof', metavar='TASK', help='capture `shot`/`clip` steps (and the failure) into TASK')
+    parser.add_argument('--phase', choices=('before', 'after'), default='before', help='which half of --proof')
     parser.add_argument('--record', metavar='DIR', help='record the run with OBS at 1440p60, High preset, into DIR')
     parser.add_argument('--crash-capture', metavar='DIR',
                         help="attach cdb: a fault's stack and full dump, and --break hits, land in DIR/run.*")

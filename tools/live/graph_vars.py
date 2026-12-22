@@ -43,6 +43,8 @@ from tools.live import test_instance
 from tools.live.game_bridge import Bridge, BridgeError
 
 LOOKUP_BY_ID = 14617
+#: Words referenced behaviors may append to a root graph's own; a larger size is not a value set.
+MAX_LINKED = 1000
 
 
 def _bytes(r: dict) -> bytes:
@@ -166,7 +168,7 @@ def value_set(m: Mem, hkb: int, n: int) -> int:
             _v, vn = hkarray(m, p + 0x30)
         except BridgeError:
             continue
-        if size >= n and data > 0x10000 and 0 <= qn < 64 and 0 <= vn < 64 and not _is_id_map(m, data, size):
+        if n <= size <= n + MAX_LINKED and data > 0x10000 and 0 <= qn < 64 and 0 <= vn < 64 and not _is_id_map(m, data, size):
             if size == n:
                 return p
             if best is None or size < best[0]:

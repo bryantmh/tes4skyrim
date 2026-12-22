@@ -39,16 +39,18 @@ doesn't apply to you, STOP.
 
 ## Working with the user
 
-- **After a compaction or resume, `.claude/hooks/worklog_gate.py` blocks every
-  tool until the session's whole worklog is Read:**
-  [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) (Morrowind format),
-  [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) (TES4),
-  [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) (Fallout),
+- **Worklogs:** [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md)
+  (Morrowind format), [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md)
+  (TES4), [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) (Fallout),
   [redguard_quest_runs.md](docs/audits/redguard_quest_runs.md) (Redguard). Update a
-  quest's entry in place. **Past 800 lines, compact it yourself (never subagents)**
-  before adding more: one ledger line per run, ~10 lines per quest (status, proven
-  cause, fix, failed attempts); superseded detail moves to
-  `docs/audits/<worklog>_archive_<n>.md`, never deleted.
+  quest's entry in place: status, proven cause, fix, failed attempts. After a
+  compaction `.claude/hooks/session_state.py` prints the session's state.
+- 🛑 **Before probing a problem, run `python -m tools.live.prior_work "<symptom,
+  functions, records>"`** (every game's worklogs and archives, docs, commits);
+  `proof start` and a failed case print it too. A ruled-out theory needs new evidence.
+- 🛑 **A questline with two clean passes in a row is proven**
+  (`python -m tools.live.case_ledger status`): a later failure is your change's
+  regression, and `.claude/hooks/case_gate.py` refuses edits to its cases.
 - **"Diagnose" = report cause and proposed fix, then wait.** Propose unapproved
   design changes first; test-harness steps need no approval.
 - **A mechanism the user names is the lead:** build it completely, as described.
@@ -190,6 +192,9 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
 - **Every test run or long job has a fallback timer** (Monitor or wakeup at ~2x
   expected, `--stop-on-fail` for case runs); never sit waiting. STALLED from
   `watch_lane` means probe and diagnose the kept game now.
+- 🛑 **A test instance is held for one turn:** ending the turn checks it in and
+  closes its game (`.claude/hooks/lease_release.py`). Watch instance runs in the
+  foreground and finish the in-game work before ending the turn.
 - **Builds queue on a machine-wide lock** (`convert.py`, `create_lod.py`;
   [heavy_lock](docs/commentary/performance.md#one-heavy-job-at-a-time)): "Waiting
   for the running heavy job" is queued, not hung; an empty log isn't a dead job; a
@@ -233,7 +238,9 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
   open does not matter for updates; say it needs a deploy.
 - **Then measure the blast radius:** count every site the change touches (at
   least in the file worked on, or its master if few), read each that now behaves
-  differently, report counts and regressions, fix them.
+  differently, report counts and regressions, fix them. In game: `python -m
+  tools.live.case_reach map -f <plugin>` lists the E2E cases it reaches; run each
+  `--from X --to X`, nothing more (`--sweep` only for questline progress).
 - **`-f` takes the plugin filename** (`TR_Mainland.esm`, not the mod folder);
   a wrong name builds a phantom plugin whose sidecar breaks the real one
   ([pipeline](docs/reference/pipeline.md#-f-takes-the-plugin)). `--list-mods`

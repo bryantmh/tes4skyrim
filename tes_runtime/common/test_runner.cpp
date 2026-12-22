@@ -122,6 +122,10 @@ bool g_stopOnFail = false;
 // a checkpoint saved after a passing case, a console line run, a judge
 // answered. The runner waits for its own count after any of them.
 bool g_checkpoints = false;
+// `<envPrefix>SHOT_AT` = "<case><TAB><step>": the harness captures the game when that case's step count reaches
+// <step> (the count a failure reported), so a proof's after shows the moment its before did.
+std::string g_shotCase;
+std::size_t g_shotStep = 0;
 std::string g_resultsPath;
 int g_written = 0;
 int g_awaitedAck = 0;
@@ -939,6 +943,20 @@ void Console(const std::string& command) {
     g_awaitedAck = g_written;
 }
 
+// `shot <name> [look <ref> ...]` / `clip <name> <seconds> [look ...]`, and the SHOT_AT moment: the harness
+// captures the game for a proof (only when the run has `--proof`), and the case goes on once it has.
+void Capture(const TestCase& test, const std::string& kind, const std::string& what) {
+    WriteLine("{\"capture\":" + Json(kind) + ",\"what\":" + Json(what) + ",\"in\":" + Json(test.name) +
+              ",\"step\":" + std::to_string(g_case.step) + "}");
+    g_awaitedAck = g_written;
+}
+
+// Whether the step just done brings the case to the SHOT_AT moment: the step count a failure reported.
+bool AtShotStep(const TestCase& test) {
+    return !g_shotCase.empty() && test.name == g_shotCase &&
+           g_case.step == (std::max)(std::size_t{1}, (std::min)(g_shotStep, test.steps.size()));
+}
+
 // `follow` and `defend` switch on for the rest of the case; false when the game cannot do them.
 bool Switched(const TestStep& step) {
     if (step.kind == Kind::kDefend) {
@@ -985,6 +1003,10 @@ bool Advance(const TestCase& test, const TestStep& step) {
             return true;
         case Kind::kConsole:
             Console(step.text);
+            return true;
+        case Kind::kShot:
+        case Kind::kClip:
+            Capture(test, step.kind == Kind::kShot ? "shot" : "clip", step.text);
             return true;
         case Kind::kWalk:
         case Kind::kSteer:
@@ -1144,7 +1166,8 @@ void KeepFollowing() {
 
 bool IsAction(Kind kind) {
     return kind != Kind::kWait && kind != Kind::kExpect && kind != Kind::kUntil && kind != Kind::kHear &&
-           kind != Kind::kUnsaid && kind != Kind::kSaid && kind != Kind::kUnlisted;
+           kind != Kind::kUnsaid && kind != Kind::kSaid && kind != Kind::kUnlisted && kind != Kind::kShot &&
+           kind != Kind::kClip;
 }
 
 void Report(const TestCase& test) {
@@ -1152,6 +1175,7 @@ void Report(const TestCase& test) {
     ok ? ++g_passed : ++g_failed;
     std::string line = "{\"case\":" + Json(test.name) + ",\"ok\":" + (ok ? "true" : "false");
     if (!g_case.error.empty()) line += ",\"error\":" + Json(g_case.error);
+    if (!ok) line += ",\"step\":" + std::to_string(g_case.step);
     line += ",\"expects\":[" + g_case.expects + "],\"said\":[" + g_case.said + "]";
     if (g_game.newIssues) line += ",\"unported\":" + JsonList(g_game.newIssues());
     WriteLine(line + "}");
@@ -1176,6 +1200,10 @@ bool Active() {
         }
         g_stopOnFail = !Env(prefix + "STOP_ON_FAIL").empty();
         g_checkpoints = !Env(prefix + "CHECKPOINTS").empty();
+        const std::string shotAt = Env(prefix + "SHOT_AT");
+        const std::size_t tab = shotAt.find('\t');
+        g_shotCase = shotAt.substr(0, tab);
+        g_shotStep = tab == std::string::npos ? 0 : std::strtoul(shotAt.c_str() + tab + 1, nullptr, 10);
         if (g_game.start) g_game.start();
         Log("test: %zu case(s) from %s", g_cases.size(), casesPath.c_str());
         g_mode = Mode::kActive;
@@ -1262,6 +1290,7 @@ void RunSteps(const TestCase& test, bool held) {
             return;
         }
         ++g_case.step;
+        if (AtShotStep(test)) Capture(test, "shot", "at_step");
         if (IsAction(step.kind) || g_awaitedAck) return;
     }
 }
@@ -1299,7 +1328,7 @@ const std::vector<std::string>& TestStepNames() {
         "run",  "wait",  "expect", "talk", "ask",     "choose",   "bye",   "button",   "activate",
         "until", "pick", "close",  "take", "console", "persuade", "sleep", "walk",     "follow",
         "defend", "punch", "rest", "steer", "approach", "pace", "hear", "unsaid", "said", "unlisted", "sneak",
-        "press"};
+        "press", "shot", "clip"};
     return kNames;
 }
 

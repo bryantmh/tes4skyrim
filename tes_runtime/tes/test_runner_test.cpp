@@ -280,6 +280,47 @@ void ByeLockedNeedsARefusal(const std::string& dir) {
 
 }  // namespace
 
+// `shot` asks the harness for a capture and waits for its ack; SHOT_AT asks for one when that step is done;
+// a failed case names the step it stopped at.
+void CapturesForProof(const std::string& dir) {
+    const std::string cases = dir + "\\capture.tes4test";
+    const std::string results = dir + "\\capture.jsonl";
+    Write(cases,
+          "case shoot\n"
+          "shot door -- the door\n"
+          "wait 3\n"
+          "end\n"
+          "case stops\n"
+          "wait 2\n"
+          "until 5 GetStage Tutorial >= 10\n"
+          "end\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    SetEnvironmentVariableA("TES_TEST_SHOT_AT", "shoot\t2");
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.judge = [](const std::string&, const std::string&, std::string*) { return 0; };
+    SetTestBackend(game);
+    ResetTestRunner();
+    std::vector<std::string> lines = TickUntil(results, 1);
+    Check(lines.size() == 1 &&
+              lines[0] == "{\"capture\":\"shot\",\"what\":\"door -- the door\",\"in\":\"shoot\",\"step\":0}",
+          "a shot step hands its capture to the harness");
+    for (int i = 0; i < 20; ++i) TickTestRunner();
+    Check(ReadLines(results).size() == 1, "the runner waits for the capture's ack");
+    Acknowledge(results, 1, "");
+    lines = TickUntil(results, 2);
+    Check(lines.size() >= 2 && lines[1] == "{\"capture\":\"shot\",\"what\":\"at_step\",\"in\":\"shoot\",\"step\":2}",
+          "SHOT_AT captures when the case reaches that step count");
+    Acknowledge(results, 3, "");
+    lines = TickUntil(results, 4);
+    Check(lines.size() >= 4 && lines[2].find("\"ok\":true") != std::string::npos &&
+              lines[3].find("\"ok\":false") != std::string::npos && lines[3].find("\"step\":2") != std::string::npos,
+          "a failed case names the step count it stopped at");
+    SetEnvironmentVariableA("TES_TEST_SHOT_AT", nullptr);
+}
+
 int main() {
     char temp[MAX_PATH];
     GetTempPathA(MAX_PATH, temp);
@@ -291,6 +332,7 @@ int main() {
     HearsAcrossCases(dir);
     ButtonsClickEachBoxOnce(dir);
     ByeLockedNeedsARefusal(dir);
+    CapturesForProof(dir);
     std::printf("%s\n", g_failures ? "FAILED" : "all passed");
     return g_failures ? 1 : 0;
 }

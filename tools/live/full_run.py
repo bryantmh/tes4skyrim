@@ -10,7 +10,6 @@ at the next case whose predecessor's checkpoint exists, so one failure never hid
 temp/full_run/full_run.jsonl and full_run.log as they land; each run's output and runtime log sit beside them.
 See: docs/audits/mwscript_full_runs.md#goal-and-procedure
 """
-import glob
 import json
 import os
 import queue
@@ -22,6 +21,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from tools.live import case_ledger
 from tools.live.test_instance import RUNTIME_LOG, my_games
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -125,15 +125,6 @@ def keep_runtime_log(slot: int, tool: str, out_name: str) -> None:
         shutil.copyfile(path, os.path.join(OUT_DIR, os.path.splitext(out_name)[0] + '.log'))
 
 
-def case_names(folder: str, ext: str) -> list:
-    """Every case name in the folder's files, in run order."""
-    names = []
-    for path in sorted(glob.glob(os.path.join(folder, '*' + ext))):
-        with open(path, encoding='utf-8') as f:
-            names += re.findall(r'(?im)^\s*case\s+(.+?)\s*$', f.read())
-    return names
-
-
 def has_save(case: str) -> bool:
     """Whether `case`'s checkpoint exists (instances share instance 1's Saves)."""
     return os.path.isfile(os.path.join(my_games(1), 'Saves', 'mwtest_' + re.sub(r'\W', '_', case) + '.ess'))
@@ -177,13 +168,13 @@ def run_attempt(where: dict, args: list) -> tuple:
 
 def run_folder(stage: str, tool: str, folder: str, start: list, flags: list, timeout: int) -> None:
     """Runs one folder to its end, resuming past each failure."""
-    names = case_names(folder, '.tes4test' if tool == 'questtest' else '.mwtest')
+    names = [name for name, _file, _text in case_ledger.case_texts(folder)]
     label = os.path.basename(folder)
     first = start
     for attempt in range(1, len(names) + 2):
         where = {'names': names, 'row': {'stage': stage, 'folder': label, 'attempt': attempt}}
         log(f'{label}: run {attempt}: {" ".join(first)} ({len(names)} cases)')
-        code, results, summary = run_attempt(where, [tool, '--cases', folder, '--timeout', str(timeout)] + flags + first)
+        code, results, summary = run_attempt(where, [tool, '--cases', folder, '--sweep', '--timeout', str(timeout)] + flags + first)
         if code == 0:
             return
         failed = first_failure(where, first, results, summary)

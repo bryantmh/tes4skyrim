@@ -1,0 +1,120 @@
+"""What `proof` captures from a running test instance: frames, bursts, clips and game-data samples.
+
+Every capture reads the game's own back buffer or console through the instance's bridge, so its source is the
+game and nothing else. Clips are low-resolution animated GIFs at the instance's normal window size.
+
+See: docs/plans/e2e_blast_radius_and_proof.md#4-proof-that-is-easy-to-take
+"""
+import os
+import re
+import time
+
+from matplotlib.figure import Figure
+from PIL import Image
+
+from tools.live import look
+from tools.live.game_bridge import Bridge
+
+#: A number in a console answer (`GetPos: Z >> 6976.10`).
+NUMBER = re.compile(r'>>\s*(-?[\d.]+)')
+
+
+def frame(bridge: Bridge, path: str) -> str:
+    """Saves the game's next frame as PNG `path`; `path`."""
+    bmp = os.path.abspath(path) + '.bmp'
+    bridge.frame(bmp)
+    with Image.open(bmp) as image:
+        image.save(path)
+    os.remove(bmp)
+    return path
+
+
+def framed(bridge: Bridge, path: str, subject: tuple) -> str:
+    """Saves one frame of `subject` (ref, view, dist) with the world frozen while the camera is placed; `path`.
+
+    The first frame asked for can be one drawn before the camera moved, so the second is kept."""
+    look.free_camera(bridge, freeze=True)
+    try:
+        look.aim(bridge, *subject)
+        frame(bridge, path)
+        return frame(bridge, path)
+    finally:
+        look.release(bridge)
+
+
+def burst(bridge: Bridge, stem: str, count: int, every: float) -> list:
+    """`count` frames `every` seconds apart as `<stem>_<i>.png`; their paths."""
+    paths = []
+    for i in range(count):
+        started = time.time()
+        paths.append(frame(bridge, '%s_%d.png' % (stem, i)))
+        time.sleep(max(0.0, every - (time.time() - started)))
+    return paths
+
+
+def clip(bridge: Bridge, path: str, seconds: float, fps: float, subject: tuple = None) -> dict:
+    """Records about `seconds` of frames at up to `fps` into animated GIF `path`, the camera re-aimed at `subject`
+    (ref, view, dist) before each frame when given (the world runs); frame count and achieved fps."""
+    folder = path + '.frames'
+    os.makedirs(folder, exist_ok=True)
+    started, stamps, frames = time.time(), [], []
+    if subject:
+        look.free_camera(bridge, freeze=False)
+    while time.time() - started < seconds:
+        tick = time.time()
+        if subject:
+            look.aim(bridge, *subject)
+        frames.append(frame(bridge, os.path.join(folder, '%04d.png' % len(frames))))
+        stamps.append(tick - started)
+        time.sleep(max(0.0, 1.0 / fps - (time.time() - tick)))
+    if subject:
+        look.release(bridge)
+    write_gif(frames, stamps, path)
+    for name in frames:
+        os.remove(name)
+    os.rmdir(folder)
+    return {'frames': len(frames), 'fps': round(len(frames) / max(stamps[-1], 1e-3), 1) if stamps else 0.0}
+
+
+def write_gif(frames: list, stamps: list, path: str) -> None:
+    """Writes PNG `frames` taken at `stamps` seconds as an animated GIF that plays in real time."""
+    durations = [int(1000 * (b - a)) for a, b in zip(stamps, stamps[1:])] or [100]
+    durations.append(durations[-1])
+    images = [Image.open(name).convert('RGB') for name in frames]
+    images[0].save(path, save_all=True, append_images=images[1:], duration=durations, loop=0)
+    for image in images:
+        image.close()
+
+
+def read_value(bridge: Bridge, ref: str, read: str):
+    """The number console line `read` answers on `ref` (`player` or a FormID), or None."""
+    target = None if ref.lower() == 'player' else int(ref, 16)
+    text = bridge.console(('player.' + read) if target is None else read, ref=target)
+    found = NUMBER.search(text)
+    return float(found.group(1)) if found else None
+
+
+def sample(bridge: Bridge, ref: str, reads: list, seconds: float, every: float) -> list:
+    """Each `read` on `ref` every `every` seconds for `seconds`: rows of {'t': s, <read>: value}."""
+    rows, started = [], time.time()
+    while time.time() - started < seconds:
+        tick = time.time()
+        row = {'t': round(tick - started, 3)}
+        row.update({read: read_value(bridge, ref, read) for read in reads})
+        rows.append(row)
+        time.sleep(max(0.0, every - (time.time() - tick)))
+    return rows
+
+
+def plot(rows: list, path: str, title: str) -> str:
+    """Draws sampled `rows` (one line per read, seconds on x) as PNG `path`; `path`."""
+    figure = Figure(figsize=(6.4, 3.6), dpi=100)
+    axes = figure.subplots()
+    for read in [key for key in rows[0] if key != 't'] if rows else []:
+        axes.plot([row['t'] for row in rows], [row[read] for row in rows], marker='.', label=read)
+    axes.set_xlabel('real seconds')
+    axes.set_title(title, fontsize=9)
+    axes.legend(fontsize=8)
+    figure.tight_layout()
+    figure.savefig(path)
+    return path
