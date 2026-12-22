@@ -32,7 +32,7 @@ from .builder import (RECONVERT_KEYS, apply_changes, join_subrecords,
                       rebuild_sndr_override, soun_companion_changes,
                       split_subrecords)
 from .master_index import load_master_index
-from .ref_state import with_authored_flags
+from .ref_state import REF_SIGS, with_authored_flags
 from ..actors.outfits import split_inventory
 from ..dialogue.converter import convert_INFO, service_menu_kind
 from ..dialogue.groups import service_gate
@@ -74,8 +74,8 @@ OVERRIDE_UNMAPPABLE_TYPES = frozenset({'ROAD'})
 # shipped ALIVE at the master's position.
 DELETED_FLAG = 0x20
 
-#: status is 'emitted'|'deleted'|'unchanged'|'no-base'|'no-path'|'reconvert'.
-Override = namedtuple('Override', ['status', 'out_fid', 'record_bytes'])
+#: status: 'emitted'|'deleted'|'unchanged'|'no-base'|'no-path'|'reconvert'; `path`: its GRUP nesting when it moves.
+Override = namedtuple('Override', ['status', 'out_fid', 'record_bytes', 'path'], defaults=[()])
 
 
 def inherited_masters(export_dir: str, output_root: str) -> list:
@@ -421,7 +421,7 @@ class OverrideContext:
             self.stats['reconverted'] += 1
             return Override('reconvert', out_fid, b'')
 
-        record_bytes = self._spliced(base, changes, rec, master_rec)
+        record_bytes, path = self._spliced(base, changes, rec, master_rec)
 
         # An override whose every authored change was UNMAPPABLE comes back
         # byte-identical to the master.  diff_records saw a difference, so the
@@ -438,11 +438,11 @@ class OverrideContext:
             return Override('unchanged', out_fid, b'')
 
         self.stats['emitted'] += 1
-        return Override('emitted', out_fid, record_bytes)
+        return Override('emitted', out_fid, record_bytes, path)
 
     def _spliced(self, base: bytes, changes: dict, rec: dict,
-                 master_rec: dict) -> bytes:
-        """`base` with the author's changes and, on a reference, header flags.
+                 master_rec: dict) -> tuple:
+        """(`base` with the author's changes and header flags, the nesting it moves to or ()).
 
         See: docs/commentary/tes5_import_override.md#override-reference-flags
         """
@@ -450,7 +450,12 @@ class OverrideContext:
             base, changes, rec, master_rec)
         for key in unmapped:
             self.unmapped_keys[key] += 1
-        return with_authored_flags(record_bytes, master_rec, rec)
+        if rec.get('Signature') not in REF_SIGS:
+            return record_bytes, ()
+        cell = master_output_formid((rec.get('ParentCELL') or '').upper(),
+                                    self.master_manifest)
+        return with_authored_flags(record_bytes, master_rec, rec, cell,
+                                   self.master_index.group_path(cell))
 
     def build_soun_companion(self, rec: dict, writer) -> bytes:
         """Override of the master's SNDR when a SOUN's volume/falloff changed.
@@ -824,7 +829,7 @@ def build_nested_overrides(by_type: dict, sigs: tuple, ctx: OverrideContext,
             if sig == 'WRLD':
                 ctx.emitted_wrld[ov.out_fid] = ov.record_bytes
             pending.append((ov.out_fid, ov.record_bytes,
-                            ctx.master_index.group_path(ov.out_fid)))
+                            ov.path or ctx.master_index.group_path(ov.out_fid)))
 
     _append_relinked_navms(pending, ctx)
 

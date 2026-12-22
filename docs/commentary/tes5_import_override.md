@@ -919,17 +919,19 @@ as unchanged; one that also moved it was written with the master's flags.
   bit the two exports agree on keeps the value of the master's converted
   record, so whatever the master's run put in the header survives (the `0x400`
   forced on a map marker, Starts Dead, a Morrowind source's settle bit).
-- **A change of `0x400` Persistent leaves the whole override as it was.** The
-  bit decides which children group of its cell a reference lives in (type 8
-  or type 9), and an override is written at the master's place. Skyrim.esm
-  never disagrees with itself: 703,837 REFR and ACHR, 41,430 in a type-8 group
-  and all of them persistent, 662,407 in a type-9 group and none of them.
+- **A change of `0x400` Persistent also moves the record.** The bit decides
+  which children group of its cell a reference lives in (type 8 or type 9), so
+  the override is written in the group its new flag calls for
+  (`ref_state.moved_path`), not at the master's place. Skyrim.esm never
+  disagrees with itself: 703,837 REFR and ACHR, 41,430 in a type-8 group and
+  all of them persistent, 662,407 in a type-9 group and none of them.
   Update.esm, Dawnguard.esm, HearthFires.esm and Dragonborn.esm hold 1,053
   live overrides of Skyrim.esm references; 56 change the Persistent bit and
   all 56 sit in the other kind of group than Skyrim.esm's record, while the
-  997 that keep the bit all keep the group. Writing the bit without moving
-  the record would ship a state the game's own files do not contain, so such
-  an override takes none of its author's flags until it can be moved.
+  997 that keep the bit all keep the group. Of the 56, the 51 interior ones
+  stay in their cell and the 5 exterior ones move to the worldspace's
+  persistent cell. One that gains the bit is not listed in ONAM, one that
+  loses it is.
 - **An override of a record its master DELETED takes no flag.** The master's
   export is a stub there, so there is nothing to compare the plugin with.
 - **Every other header bit stays the master's**, and so does the header of
@@ -946,9 +948,16 @@ Patch 3.5.9a overrides 73,288 references of Oblivion.esm and changes the header
 flags of 3,203. 3,018 keep the Persistent bit and now carry the author's flags
 (3,012 newly Initially Disabled, one of them no longer Visible When Distant;
 3 enabled again; 3 newly Visible When Distant); 2,741 of them were dropped as
-unchanged before. The other 185 change the Persistent bit and are untouched,
-as are all ten flag changes of Knights.esp (9) and DLCFrostcrag.esp (1), which
-are all `+0x400`.
+unchanged before. The other 185 change the Persistent bit.
+
+Plugins with a Persistent change of a master's reference: Better Cities Full
+488, the Unofficial Oblivion Patch 185, Knights.esp 9, DLCBattlehornCastle.esp,
+DLCFrostcrag.esp and ElsweyrPelletine.esp 1 each. Left in the temporary group,
+such a reference does not exist for a script until its cell loads: at
+NDPilgrim stage 5, set outside the chapel, six of Knights' Anvil altars logged
+"cannot be bound because <nullptr form>" and stayed usable. Moved, all six are
+destroyed and none logs the error (in game, 2026-12-22). Set the stage from
+another cell to see it; with the chapel already loaded the old build works too.
 
 ## Deleting a master's record: the three shapes
 <a id="deleting-masters-record-three-shapes"></a>
