@@ -42,6 +42,10 @@ constexpr std::size_t kNodeSizeVr = 0x150;
 // (SE 0x5f25f0, VR 0x5fad30): VR's NiNode vtable has AttachChild one slot later.
 constexpr std::size_t kVtAttachChild = 0x1a8 / 8;
 constexpr std::size_t kVtAttachChildVr = 0x1b0 / 8;
+// NiNode::DetachChild(child): slot 0x38 on SE 1.5.97 (0xc57d20), 1.6.1170 (0xd1d310) and 1.7.104 (0xee1d10),
+// one later on VR (0xc9cf90).
+constexpr std::size_t kVtDetachChild = 0x1c0 / 8;
+constexpr std::size_t kVtDetachChildVr = 0x1c8 / 8;
 constexpr std::size_t kVtWorldAdd = 0x1a8 / 8;
 
 // BSModelDB::Demand's arguments as the actor's own model preloads pass them (1.6.1170 0x5cf90d, 0x5d171d),
@@ -156,11 +160,6 @@ void* NewNode() {
 
 void Attach(void* node, void* child) {
     VCall<AttachChildFn>(node, IsVr() ? kVtAttachChildVr : kVtAttachChild)(node, child, true);
-}
-
-void UpdateNode(void* node) {
-    std::uint32_t updateData[2] = {0, 0};  // NiUpdateData: time 0.0, flags 0
-    g_limb.update(node, updateData);
 }
 
 const char* NameOf(void* object) {
@@ -300,16 +299,33 @@ bool Need(Fn* slot, const char* name, std::uint64_t id) {
 
 }  // namespace
 
+bool ResolveNodeUpdate() {
+    return Need(&g_limb.update, "NiAVObject::Update", ids::kNiUpdate);
+}
+
+void UpdateNode(void* node) {
+    std::uint32_t updateData[2] = {0, 0};  // NiUpdateData: time 0.0, flags 0
+    g_limb.update(node, updateData);
+}
+
+bool ResolveNodeClone() { return Need(&g_limb.clone, "NiObject::Clone", ids::kNiObjectClone); }
+void* CloneNode(void* object) { return g_limb.clone(object); }
+void AttachNode(void* node, void* child) { Attach(node, child); }
+
+void DetachNode(void* node, void* child) {
+    VCall<void (*)(void*, void*)>(node, IsVr() ? kVtDetachChildVr : kVtDetachChild)(node, child);
+}
+
 bool ResolveLimbDrop() {
     LimbEngine& e = g_limb;
-    g_ready = Need(&e.clone, "NiObject::Clone", ids::kNiObjectClone)
+    g_ready = ResolveNodeClone()
         & Need(&e.fillBones, "Actor::FillBoneArray", ids::kFillLimbBones)
         & Need(&e.skinnedToLimb, "Actor::IsSkinnedToLimb", ids::kSkinnedToLimb)
         & Need(&e.heap, "MemoryManager::GetSingleton", ids::kMemoryManager)
         & Need(&e.allocate, "MemoryManager::Allocate", ids::kMemoryAllocate)
         & Need(&e.nodeCtor, "NiNode::NiNode", ids::kNiNodeCtor)
         & Need(&e.setName, "NiObjectNET::SetName", ids::kNiSetName)
-        & Need(&e.update, "NiAVObject::Update", ids::kNiUpdate)
+        & ResolveNodeUpdate()
         & Need(&e.cellWorld, "TESObjectCELL::GetbhkWorld", ids::kCellHavokWorld)
         & Need(&e.setVelocity, "NiAVObject::SetLinearVelocity", ids::kNodeSetLinearVelocity)
         & Need(&e.addVelocity, "TESHavokUtilities::AddVelocity", ids::kHavokAddVelocity)

@@ -32,11 +32,12 @@ class Face:
 
 @dataclass
 class Model:
-    """A model's first frame (`vertices`), its `faces`, and any later frames."""
+    """A model's first frame (`vertices`), its `faces`, any later frames, and how many faces go in one shape (0: all)."""
     version: str
     vertices: list = field(default_factory=list)
     faces: list = field(default_factory=list)
     frames: list = field(default_factory=list)
+    piece: int = 0
 
 
 def _i32(b: bytes, o: int) -> int:

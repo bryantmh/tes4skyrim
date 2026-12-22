@@ -186,6 +186,14 @@ bool SetVarHook(void* graph, void* name, int value) {
 
 }  // namespace
 
+bool ResolveGraphSetters() {
+    g_origSetVar = reinterpret_cast<SetVarIntFn>(
+        Resolve("BShkbAnimationGraph::SetVariableInt", ids::kGraphSetVariableInt, nullptr));
+    g_setVarFloat = reinterpret_cast<SetVarFloatFn>(
+        Resolve("BShkbAnimationGraph::SetVariableFloat", ids::kGraphSetVariableFloat, nullptr));
+    return g_origSetVar && g_setVarFloat;
+}
+
 bool InstallGuns() {
     ForEachSidecar("guns.json", LoadSidecar);
     if (g_pending.empty()) {
@@ -193,16 +201,12 @@ bool InstallGuns() {
         return false;
     }
     const std::uintptr_t handType = Resolve("GetHandAnimType", ids::kHandAnimType, nullptr);
-    const std::uintptr_t setVar = Resolve("BShkbAnimationGraph::SetVariableInt", ids::kGraphSetVariableInt, nullptr);
-    const std::uintptr_t setFloat = Resolve("BShkbAnimationGraph::SetVariableFloat", ids::kGraphSetVariableFloat, nullptr);
     const std::uintptr_t table = Resolve("AnimStringTable", ids::kAnimStringTable, nullptr);
-    if (!handType || !setVar || !setFloat || !table) {
+    if (!handType || !ResolveGraphSetters() || !table) {
         Log("guns: an address is unresolved; routing not installed");
         return false;
     }
     g_origHandType = reinterpret_cast<HandTypeFn>(handType);
-    g_origSetVar = reinterpret_cast<SetVarIntFn>(setVar);
-    g_setVarFloat = reinterpret_cast<SetVarFloatFn>(setFloat);
     g_table = reinterpret_cast<TableFn>(table);
     g_vanillaCallers[0] = Resolve("GetEquippedItemType(condition)", ids::kEquippedItemTypeCondition, nullptr);
     g_vanillaCallers[1] = Resolve("GetEquippedItemType(papyrus)", ids::kEquippedItemTypeNative, nullptr);
@@ -211,7 +215,7 @@ bool InstallGuns() {
         return false;
     }
     const int a = PatchAllCalls(handType, reinterpret_cast<void*>(&HandTypeHook), "GetHandAnimType");
-    const int b = PatchAllCalls(setVar, reinterpret_cast<void*>(&SetVarHook), "SetVariableInt");
+    const int b = PatchAllCalls(reinterpret_cast<std::uintptr_t>(g_origSetVar), reinterpret_cast<void*>(&SetVarHook), "SetVariableInt");
     InstallMines();
     InstallThrown();
     InstallBeams();

@@ -8,6 +8,18 @@
 
 namespace tesruntime {
 
+// Recomputes the world transforms under a scene node whose local transform
+// was written; ResolveNodeUpdate first. Main thread.
+bool ResolveNodeUpdate();
+void UpdateNode(void* node);
+
+// Copies a scene object, and hangs a child under a node or takes it off (which frees a copy nothing
+// else holds); ResolveNodeClone first. Main thread.
+bool ResolveNodeClone();
+void* CloneNode(void* object);
+void AttachNode(void* node, void* child);
+void DetachNode(void* node, void* child);
+
 // Resolves the engine calls the drop makes; false when one is missing (no limb is then dropped).
 bool ResolveLimbDrop();
 

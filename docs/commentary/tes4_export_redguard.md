@@ -535,7 +535,7 @@ RgEngine.cs), engine `TMRgMove` (quest `RGMovement`, also `RGScripts`'
 keys for testing.
 
 Redguard's Cyrus swung on ropes; Skyrim's player can't, so that is played by
-script without animation.
+script and the runtime, with [clips of our own](#rope-animation).
 
 <a id="no-ledges"></a>**Ledges are not climbed** (removed 2026-12-18, the
 user's decision). Redguard's Cyrus caught any ledge he jumped at and pulled
@@ -603,6 +603,33 @@ gain from `+0x230`); Skyrim's own jump momentum comes from the animation. So
 the swing's horizontal velocity is given again each step until the landing, while it is faster than Skyrim's own air movement: from a still rope, a jump with Forward held carries the player forward as Skyrim's air step does (UESP: at the top of the cell's rope "hold the up arrow key and jump into the hallway"; given the swing's 0, Cyrus dropped back down the hole, rg-63). A jump at a rope is caught at the top of its rise (Skyrim's `fJumpHeightMin`) when it starts, as the 0.1 s checks after it missed the top at test speed (rg-50).
 These fields are the same on AE 1.6.1170 and 1.7.104, SE 1.5.97 and VR 1.4.15.
 The opening scene (START) gets no ropes.
+
+<a id="rope-animation"></a>**Rope animation.** `asset_convert/havok/rope_clips_redguard.py` poses the clips on
+Skyrim's skeleton (two-bone IK to a grip on the rope), `rope_graph_redguard.py` splices them into both views'
+`0_master`, and `tes_runtime/legacy/redguard_rope_anim.cpp` drives them. Cyrus's own rope set (`cyrsa007.3dc`, frames
+654-712 of his animation groups 79-85) plays one still frame (654) for `anim_rope_swing_forward` and `_back`; only
+`anim_rope_up`, `_down` and `_grab` move, so his grip and leg positions are the reference and the swing is ours.
+
+- **Clips.** 35 a view: hang and climb up/down at 7 leans (up to 1.4 rad either way), the hang also at 3 leg kicks. The
+  graph blends them by `fRGRopeLean` (the swing's angle, seen from the way the player faces) and `fRGRopeKick` (its
+  speed), which the runtime sets every 8 ms; it also turns the rope's model about its top, and lets a rope that was
+  let go swing until it is still.
+- **Where he hangs.** The rope is 17 units ahead of the feet in third person and 32 in first (`kBodyBehind`,
+  `kBodyBehindFirst`, equal to each `Layout.ahead`): at 17 the first-person camera sat in the rope. The catch eases to
+  that place (`kSettleRate` 20 a second; at 12 the arms reached past the rope for 0.15 s).
+- **The grip.** The converted rope is 4 units thick. Each finger joint closes until its bone meets the rope's surface,
+  and the thumb lies across the near side; the first version closed each joint by a fixed amount round a thinner rope,
+  so the fist was shut in front of the rope.
+- **The rope in first person.** The engine sorts the first-person model by a depth of its own, ahead of the world: with
+  the hand bones measured 32 to 33 units ahead and the rope at 31.7, the rope was drawn behind the fingers until it was
+  moved 11 to 16 units nearer. A copy of the rope hung under the model's parent changed nothing; one under the model
+  itself (`Get3D(true)`) sorts against the fingers. So the runtime hangs a copy there while that model is shown, placed
+  by the clips' own grip, and hides all but the shapes within 28 units of the hands, or the copy would show through a
+  ceiling. For that `rope_model` cuts a rope into shapes of `LINKS_A_SHAPE` links, top to bottom.
+- **The weapon** never stops a catch: it is put away when he takes hold, stays away while he hangs (the draw and attack
+  keys do nothing) and is drawn again on landing if it was out. A sheathe only ends when the graph raises
+  `weaponSheathe`, which the rope pose never does, so the weapon stayed in his fist in state 5; the runtime raises it.
+  A catch in the air does not even begin one, so after 0.1 s the runtime sets the sheathing state first.
 
 <a id="touch"></a>**Touching an object** (`S_PlayerCollide`, `S_PlayerCollideStatic`: the traps' claws, blades and
 hooks, the guild's swing door) is within half its widest side plus 40 across, and its height span (its bound's height

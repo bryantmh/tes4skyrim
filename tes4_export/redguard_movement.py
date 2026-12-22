@@ -17,6 +17,8 @@ MOVEMENT_QUEST, MOVE_SCRIPT, ROPE_SCRIPT = 'RGMovement', 'TMRgMove', 'TMRgRope'
 OPENING_SCENE = 'START'
 #: Links a rope keeps at most; a link's least height.
 MAX_LINKS, MIN_LINK = 200, 4.0
+#: Links drawn as one shape: the runtime shows only the shapes at the hands in first person.
+LINKS_A_SHAPE = 2
 #: TES4 QUST DATA.Flags: start game enabled.
 START_GAME_ENABLED = 0x01
 
@@ -30,7 +32,7 @@ def rope_model(link: Model, links: int) -> tuple:
     y0, y1 = min(v[1] for v in link.vertices), max(v[1] for v in link.vertices)
     h = max(MIN_LINK, y1 - y0)
     count = min(links, MAX_LINKS)
-    model = Model(link.version)
+    model = Model(link.version, piece=len(link.faces) * LINKS_A_SHAPE)
     for i in range(count):
         start = len(model.vertices)
         model.vertices += [(v[0], v[1] + i * h - y0, v[2]) for v in link.vertices]

@@ -237,5 +237,5 @@ def test_rope_links_stack_downwards():
     model, length = rope_model(link, 3)
     assert length == 30 and len(model.vertices) == 9 and len(model.faces) == 3
     assert min(v[1] for v in model.vertices) == 0 and max(v[1] for v in model.vertices) == 30
-    assert model.faces[2].vertices == [6, 7, 8]
+    assert model.faces[2].vertices == [6, 7, 8] and model.piece == 2
 

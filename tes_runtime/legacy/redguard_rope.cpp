@@ -18,12 +18,15 @@
 #include <cstring>
 #include <mutex>
 
+#include "activation.h"
 #include "addresses.h"
+#include "engine.h"
 #include "engine_ids.h"
 #include "game_calls_internal.h"
 #include "ids.h"
 #include "log.h"
 #include "mod_event.h"
+#include "redguard_rope_anim.h"
 
 namespace tesruntime {
 
@@ -37,10 +40,15 @@ constexpr const char* kLetGoEvent = "RGRopeLetGo";
 // Skyrim's Havok gravity, 9.8 m/s^2, in game units.
 constexpr float kGravity = 9.8f * mwids::kHavokToGame;
 // The swing's own tuning (Redguard's rope constants are not in its data):
-// hands this far above the feet; climbing speed; the speed each alternating
+// climbing speed; the speed each alternating
 // strafe adds; the widest swing; the swing's loss per second; how fast the
 // swing turns to the player's facing; the shortest hold below the top.
-constexpr float kHandHeight = 120.0f;
+// The body hangs this far behind the rope, so the rope passes before the
+// chest, and farther in first person (kBodyBehindFirst), clear of the camera
+// (rope_clips_redguard.THIRD).
+constexpr float kBodyBehind = 17.0f;
+// How fast that distance changes when the view does (e-folds a second).
+constexpr float kViewRate = 8.0f;
 constexpr float kClimbSpeed = 100.0f;
 constexpr float kPumpKick = 0.5f;
 constexpr float kMaxAngle = 1.4f;
@@ -54,6 +62,10 @@ constexpr float kBlocked = 16.0f;
 // The strafe input that counts as a press.
 constexpr float kPressed = 0.5f;
 constexpr float kDefaultStep = 1.0f / 60.0f;
+// How fast a catch draws the hands to the rope: the share of the way left, per second (e-fold).
+constexpr float kSettleRate = 20.0f;
+// The climb input that plays the climbing clips.
+constexpr float kClimbing = 0.1f;
 // The most steps a let-go waits for the controller to reach the air state.
 constexpr int kReleaseSteps = 8;
 
@@ -85,6 +97,10 @@ struct Rope {
     float speed = 0.0f;
     float yaw = 0.0f;
     int lastStrafe = 0;
+    float behind = kBodyBehind;   // how far the body hangs behind the rope now
+    int climb = 0;                // 1 up, -1 down, 0 still
+    float settle[3] = {};         // what is left of the way from where the hands caught to the rope
+    std::uint32_t ref = 0;        // the rope's reference
 };
 
 // Requests from Papyrus wait under the lock for the physics step.
@@ -94,6 +110,7 @@ struct Pending {
     float leap = 0.0f;
     float top[3] = {};
     float length = 0.0f;
+    std::uint32_t ref = 0;
 };
 
 std::mutex g_lock;
@@ -106,10 +123,26 @@ Flight g_flight = Flight::kNone;
 float g_release[3] = {};
 int g_releaseSteps = 0;
 
-void PlayerPosition(void* controller, float out[3]) {
+float Facing() {
+    void* player = mw::gamecalls::PlayerRef();
+    return player ? At<float>(player, ids::kOffRefRotZ) : 0.0f;
+}
+
+// How far the view the player is in hangs the body behind the rope.
+float BehindForView() {
+    void* player = mw::gamecalls::PlayerRef();
+    if (!player) return kBodyBehind;
+    return redguard::FirstPersonShown(player) ? redguard::kBodyBehindFirst : kBodyBehind;
+}
+
+// Where the hands are, from the feet: over them and `behind` before the body.
+void HandsPosition(void* controller, float behind, float out[3]) {
     alignas(16) float at[4] = {};
     VCall<PositionFn>(controller, mwids::kControllerGetPositionSlot)(controller, at, true);
-    for (int i = 0; i < 3; ++i) out[i] = at[i] * mwids::kHavokToGame;
+    const float yaw = Facing();
+    out[0] = at[0] * mwids::kHavokToGame + behind * std::sin(yaw);
+    out[1] = at[1] * mwids::kHavokToGame + behind * std::cos(yaw);
+    out[2] = at[2] * mwids::kHavokToGame + redguard::kHandHeight;
 }
 
 float* Velocity(void* controller) { return &At<float>(controller, mwids::kOffControllerVelocity); }
@@ -127,40 +160,42 @@ void SwingFrame(const Rope& r, float point[3], float tangent[3]) {
     tangent[2] = s;
 }
 
-// The swing angle of a player at `at` in rope `r`'s plane, and the hands' distance from its top.
+// The swing angle of hands at `at` in rope `r`'s plane, and the hands' distance from its top.
 float AngleAt(const Rope& r, const float at[3], float* distance) {
     const float along = (at[0] - r.top[0]) * std::sin(r.yaw) + (at[1] - r.top[1]) * std::cos(r.yaw);
-    const float below = r.top[2] - (at[2] + kHandHeight);
+    const float below = r.top[2] - at[2];
     if (distance) *distance = std::sqrt(along * along + below * below);
     return std::clamp(std::atan2(along, std::max(below, 1.0f)), -kMaxAngle, kMaxAngle);
 }
 
-// How far the player at `at` is from the hold point, where the hands should be now.
+// How far hands at `at` are from where they should be now: the hold point, and what is left of the catch.
 float Gap(const Rope& r, const float at[3]) {
     float point[3], tangent[3];
     SwingFrame(r, point, tangent);
     float gap = 0.0f;
     for (int i = 0; i < 3; ++i) {
-        const float d = r.top[i] + point[i] - (i == 2 ? kHandHeight : 0.0f) - at[i];
+        const float d = r.top[i] + point[i] + r.settle[i] - at[i];
         gap += d * d;
     }
     return std::sqrt(gap);
 }
 
 void Grab(void* controller, const Pending& p) {
-    void* player = mw::gamecalls::PlayerRef();
-    float at[3];
-    PlayerPosition(controller, at);
     Rope r;
     r.held = true;
+    r.behind = BehindForView();
+    float at[3];
+    HandsPosition(controller, r.behind, at);
+    r.ref = p.ref;
     std::memcpy(r.top, p.top, sizeof r.top);
     r.length = std::max(p.length, kMinHold);
-    r.yaw = player ? At<float>(player, ids::kOffRefRotZ) : 0.0f;
+    r.yaw = Facing();
     float distance = 0.0f;
     r.angle = AngleAt(r, at, &distance);
     r.hold = std::clamp(distance, kMinHold, r.length);
     float point[3], tangent[3];
     SwingFrame(r, point, tangent);
+    for (int i = 0; i < 3; ++i) r.settle[i] = at[i] - r.top[i] - point[i];
     const float* v = Velocity(controller);
     const float along_v = (v[0] * tangent[0] + v[1] * tangent[1] + v[2] * tangent[2]) * mwids::kHavokToGame;
     r.speed = along_v / r.hold;
@@ -172,20 +207,19 @@ void Grab(void* controller, const Pending& p) {
 // Strafe presses that alternate pump the swing; forward and back climb.
 void Steer(Rope& r, float dt) {
     void* controls = mw::gamecalls::PlayerControls();
-    void* player = mw::gamecalls::PlayerRef();
     const float strafe = controls ? At<float>(controls, mwids::kOffPlayerControlsMoveX) : 0.0f;
     const float forward = controls ? At<float>(controls, mwids::kOffPlayerControlsMoveY) : 0.0f;
-    r.hold = std::clamp(r.hold - forward * kClimbSpeed * dt, kMinHold, r.length);
+    const float hold = std::clamp(r.hold - forward * kClimbSpeed * dt, kMinHold, r.length);
+    r.climb = hold == r.hold ? 0 : forward > kClimbing ? 1 : forward < -kClimbing ? -1 : 0;
+    r.hold = hold;
     const int press = strafe > kPressed ? 1 : strafe < -kPressed ? -1 : 0;
     if (press != 0 && press != r.lastStrafe) {
         r.speed += r.speed < 0.0f ? -kPumpKick : kPumpKick;
         r.lastStrafe = press;
         Log("rope: pumped %s at %.2f rad, %.2f rad/s", press > 0 ? "right" : "left", r.angle, r.speed);
     }
-    if (player) {
-        const float turn = std::remainder(At<float>(player, ids::kOffRefRotZ) - r.yaw, 6.2831853f);
-        r.yaw += std::clamp(turn, -kTurnRate * dt, kTurnRate * dt);
-    }
+    const float turn = std::remainder(Facing() - r.yaw, 6.2831853f);
+    r.yaw += std::clamp(turn, -kTurnRate * dt, kTurnRate * dt);
 }
 
 void Swing(Rope& r, float dt) {
@@ -246,6 +280,20 @@ bool Release(void* controller) {
     return true;
 }
 
+// What the animation shows of the rope as it is after this step.
+void Show(const Rope& r) {
+    redguard::RopeShow show;
+    show.held = r.held;
+    show.ref = r.ref;
+    show.angle = r.angle;
+    show.speed = r.speed;
+    show.length = r.length;
+    show.hold = r.hold;
+    show.yaw = r.yaw;
+    show.climb = r.climb;
+    redguard::ShowRope(show);
+}
+
 Pending TakePending() {
     std::lock_guard<std::mutex> hold(g_lock);
     Pending p = g_pending;
@@ -271,7 +319,8 @@ public:
             value = std::strtof(end, &end);
             if (*end == '|') ++end;
         }
-        g_pending = Pending{true, false, 0.0f, {values[0], values[1], values[2]}, values[3]};
+        g_pending = Pending{true, false, 0.0f, {values[0], values[1], values[2]}, values[3],
+                            event->sender ? mw::FormIdOf(event->sender) : 0};
         return 0;
     }
 };
@@ -283,7 +332,7 @@ RopeSink g_sink;
 namespace redguard {
 
 bool InstallRopes(SKSEMessagingInterface* messaging) {
-    return messaging && AddModEventSink(messaging, &g_sink, "rope");
+    return messaging && InstallRopeAnim() && AddModEventSink(messaging, &g_sink, "rope");
 }
 
 void RevertRopes() {
@@ -291,6 +340,7 @@ void RevertRopes() {
     g_pending = Pending{};
     g_rope = Rope{};
     g_flight = Flight::kNone;
+    ForgetRope();
 }
 
 bool RopeSteer(void* controller) {
@@ -301,14 +351,16 @@ bool RopeSteer(void* controller) {
     }
     if (!g_rope.held) return Release(controller);
     float at[3];
-    PlayerPosition(controller, at);
+    HandsPosition(controller, g_rope.behind, at);
     if (p.letGo) {
-        LetGo(controller, at[2], p.leap);
+        LetGo(controller, at[2] - redguard::kHandHeight, p.leap);
+        Show(g_rope);
         return Release(controller);
     }
     const float gap = Gap(g_rope, at);
     if (gap > kLostDistance) {
         g_rope.held = false;
+        Show(g_rope);
         Log("rope: the player was moved %.0f units off the rope -- let go", gap);
         return false;
     }
@@ -320,15 +372,22 @@ bool RopeSteer(void* controller) {
     if (!(dt > 0.0f)) dt = kDefaultStep;
     Steer(g_rope, dt);
     Swing(g_rope, dt);
+    const float behind = g_rope.behind;
+    g_rope.behind += (BehindForView() - behind) * (1.0f - std::exp(-kViewRate * dt));
+    const float yaw = Facing();
+    at[0] += (g_rope.behind - behind) * std::sin(yaw);
+    at[1] += (g_rope.behind - behind) * std::cos(yaw);
+    for (float& left : g_rope.settle) left *= std::exp(-kSettleRate * dt);
     float point[3], tangent[3];
     SwingFrame(g_rope, point, tangent);
     float* v = Velocity(controller);
     for (int i = 0; i < 3; ++i) {
-        const float target = g_rope.top[i] + point[i] - (i == 2 ? kHandHeight : 0.0f);
+        const float target = g_rope.top[i] + point[i] + g_rope.settle[i];
         v[i] = (target - at[i]) / dt / mwids::kHavokToGame;
     }
     v[3] = 0.0f;
-    At<float>(controller, mwids::kOffControllerFallStart) = at[2];
+    At<float>(controller, mwids::kOffControllerFallStart) = at[2] - redguard::kHandHeight;
+    Show(g_rope);
     return true;
 }
 

@@ -21,7 +21,7 @@ from asset_convert.collision.collision_original import morroblivion_roots
 from asset_convert.collision.mesh_scan_fragments import set_fragment_dir
 from asset_convert.nif.fixture_plan import FIXTURE_KEY
 from asset_convert.nif.nif_converter import convert_nif
-from asset_convert.game_paths import ascii_dest, borrowed_roots, current_namespace, set_namespace
+from asset_convert.game_paths import ascii_dest, borrowed_roots, current_namespace, namespace_for, set_namespace
 from asset_convert.sources import source_files
 from asset_convert.sources.source_files import largest_first
 from asset_convert.nif.shaders import (default_normal_texture, SPEC_STRENGTH,
@@ -467,6 +467,14 @@ def _batch_worker(args):
         return ('error', nif_str, str(e))
 
 
+def _activate_plugin_namespace(src: str) -> None:
+    """Rewrite asset paths under the namespace of the plugin whose export holds `src`, as the pipeline does."""
+    for folder in Path(src).resolve().parents:
+        if (folder / '_HEADER.txt').is_file():
+            set_namespace(namespace_for(str(folder)))
+            return
+
+
 def _pin_two_sided_default(src: str) -> None:
     """Build collision as the pipeline would for the export folder holding `src`, unless the toggle is set."""
     export, path = DATA_ROOT / 'export', Path(src).resolve()
@@ -474,17 +482,20 @@ def _pin_two_sided_default(src: str) -> None:
         os.environ.update(env_for(default_for_plugin(path.relative_to(export).parts[0])))
 
 
-if __name__ == '__main__':
-    import argparse
+def main() -> None:
+    """Convert one NIF, or every NIF under a folder."""
     parser = argparse.ArgumentParser(description='Convert Oblivion NIFs to Skyrim format')
     parser.add_argument('src', help='Source NIF file or directory')
     parser.add_argument('dst', help='Destination NIF file or directory')
     parser.add_argument('--no-fix-textures', action='store_true')
     a = parser.parse_args()
-
+    _activate_plugin_namespace(a.src)
     _pin_two_sided_default(a.src)
     if source_files.is_dir(a.src):
         batch_convert(a.src, a.dst, fix_textures=not a.no_fix_textures)
     else:
-        r = convert_nif(a.src, a.dst, fix_textures=not a.no_fix_textures)
-        print(r)
+        print(convert_nif(a.src, a.dst, fix_textures=not a.no_fix_textures))
+
+
+if __name__ == '__main__':
+    main()

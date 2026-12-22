@@ -30,6 +30,10 @@ void ResolveGunForms();
 int SetActorGraphInt(void* actor, const char* name, int value);
 int SetActorGraphFloat(void* actor, const char* name, float value);
 
+// Resolves the two setters SetActorGraph* call, for a caller that needs them
+// without guns loaded; false when one is missing.
+bool ResolveGraphSetters();
+
 // A routed gun with the Fallout hand type (not a Morrowind thrown weapon).
 bool IsFalloutGun(void* weapon);
 

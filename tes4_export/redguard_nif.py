@@ -139,7 +139,7 @@ def _smoothed_normals(model, verts: list) -> dict:
 
 
 def _group_faces(model, palette: str, textures: TextureWriter) -> dict:
-    """{texture tuple: [face index]}, polygons only; unwraps faces against their texture's size."""
+    """{(piece, texture tuple): [face index]}, polygons only; unwraps faces against their texture's size."""
     colors = textures.library.palette(palette)
     groups = {}
     for fi, face in enumerate(model.faces):
@@ -150,7 +150,7 @@ def _group_faces(model, palette: str, textures: TextureWriter) -> dict:
             tex = textures.solid(colors[face.color & 0xFF] if face.solid else colors[0])
         else:
             unwrap(model, face, tex[1], tex[2])
-        groups.setdefault(tex, []).append(fi)
+        groups.setdefault((fi // model.piece if model.piece else 0, tex), []).append(fi)
     return groups
 
 
@@ -242,7 +242,7 @@ def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True
     root = NifFormat.NiNode()
     root.name = b'RGModel'
     root.flags = _NIF_FLAGS
-    for index, (tex, faces) in enumerate(_group_faces(model, palette, textures).items()):
+    for index, ((_, tex), faces) in enumerate(_group_faces(model, palette, textures).items()):
         root.add_child(_shape(f'RGShape{index}', model, verts, normals, tex, faces))
     if not collide:
         root.add_child(NifFormat.RootCollisionNode())
