@@ -10,10 +10,14 @@ Extracted from import_plugin, which is over the size the code rules allow.
 See: docs/commentary/tes5_import_falloutnv_actors.md
 """
 
+from asset_convert.game_paths import borrowed_roots
+from core.plugin_masters import master_dirs
 from output_layout import assets_for
 
+from ..base.bed_cells import open_bed_cells
 from ..base.constants import FALLOUT_KEY_LEVEL
 from ..base.master_export import values_of
+from ..base.actor_triggers import index_actor_triggers
 from ..base.obstacles import index_obstacles
 from ..base.scripted_locks import index_scripted_locks
 from .creature_races import build_creature_races
@@ -37,6 +41,14 @@ from ..registry import IMPORT_DISPATCH, SKIP_TYPES, SPECIAL_TYPES
 def _load_door_sounds(by_type: dict, export_dir: str) -> None:
     """Lift door open/close sounds the MESH authors onto SNAM/ANAM."""
     load_door_model_sounds(str(assets_for(export_dir) / 'meshes'), by_type)
+
+
+def _index_actor_triggers(by_type: dict, export_dir: str, master_export: dict) -> None:
+    """Find the trigger activators only actors set off; their meshes may be a master's."""
+    roots = [str(assets_for(d) / 'meshes') for d in [export_dir] + master_dirs(export_dir)]
+    n_triggers = index_actor_triggers(by_type, master_export, roots + [str(r) for r in borrowed_roots('meshes')])
+    if n_triggers:
+        print(f'  Actor triggers: {n_triggers} trigger box(es) only an actor sets off')
 
 
 def _load_sound_identity(by_type: dict, master_export: dict) -> None:
@@ -78,6 +90,7 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
 
     _load_door_sounds(by_type, export_dir)
     step_done('door mesh sounds')
+    _index_actor_triggers(by_type, export_dir, master_export)
 
     _load_sound_identity(by_type, master_export)
     reset_emitted_regions()
@@ -95,6 +108,9 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
     n_dead = index_starts_dead(by_type, master_export)
     if n_dead:
         print(f'  Starts Dead: {n_dead} placed corpse(s) with a 0 health pool')
+    n_beds = open_bed_cells(by_type, master_export)
+    if n_beds:
+        print(f'  Bed cells: {n_beds} no-wait cell(s) with a bed can be slept in')
     n_obstacles = index_obstacles(by_type, master_export)
     if n_obstacles:
         print(f'  Navmesh obstacles: {n_obstacles} script(s) only ever disable their own object')

@@ -996,8 +996,8 @@ def _refr_head(rec: dict) -> bytes:
     edid = get_str(rec, 'EditorID')
     if edid:
         subs += pack_string_subrecord('EDID', edid)
-    from ..base.object_scripts import authored_vmad
-    subs += held_light_vmad(rec) or authored_vmad(rec)
+    from ..base.object_scripts import authored_vmad, get_object_vmad
+    subs += held_light_vmad(rec) or authored_vmad(rec) or get_object_vmad(get_formid(rec, 'FormID'))
     vanilla = skyrim_form(rec.get('NAME'))
     name_raw = 0 if vanilla else int(rec.get('NAME', '0') or '0', 16)
     name_fid = vanilla or _refr_base_formid(rec, name_raw)

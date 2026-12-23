@@ -21,6 +21,7 @@ owns it, and what it is linked to. Region decoration (REGN, LSCR, WATR) lives in
 - [Exterior cell names come from XLCN](#exterior-cell-names)
 - [LAND texture layers and DOOR flags](#land-layers-door-flags)
 - [Nested interiors inherit a location](#nested-interiors-inherit-location)
+- ["Can't Wait" cells with a bed lose the flag](#cant-wait-cells-with-a-bed)
 - [LAND DATA flags pass through VERBATIM](#land-data-flags-verbatim)
 - [LAND quadrants with alpha layers and no base layer](#land-quadrants-without-a-base-layer)
 - [WRLD land and water defaults](#wrld-land-and-water-defaults)
@@ -381,6 +382,19 @@ fixed point. Iteration is over `sorted(interior_links)` and each
 `sorted(interior_links[src])`, and the first writer wins, so the marker links
 established earlier are never overwritten and the output stays
 byte-reproducible.
+
+## <a id="cant-wait-cells-with-a-bed"></a>"Can't Wait" cells with a bed lose the flag
+
+**Code:** `tes5_import/base/bed_cells.py`
+
+CELL record flag `0x80000` ("Can't Wait") stops the wait key in every source game and nothing else: Oblivion.exe,
+Fallout3.exe and FalloutNV.exe have a "wait" refusal for the cell (`sNoWaitInCell`) and none for sleeping. Skyrim has
+both (`sNoWaitInCell`, `sNoSleepInCell`) and one flag for them, so a bed in such a cell answers "You cannot sleep in
+this location." Nehrim's MQ07 stopped there (2026-12-21): the ladder of the ship's cabin (`MQ07BessyUnterdeck`) locks
+until half a day has passed, which the player spends in bed.
+
+A flagged cell that holds a bed (FURN `MNAM` 0x80000000) is written without the flag. The player can then wait there
+too, where they could already sleep. Cells: Nehrim 13 of 33 flagged, Oblivion 1 of 22, Fallout 3 4 of 6, New Vegas 3 of 9.
 
 ## <a id="land-data-flags-verbatim"></a>LAND DATA flags pass through VERBATIM
 

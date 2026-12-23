@@ -3289,6 +3289,21 @@ class TestCKWarningFixes:
         loc = loc if isinstance(loc, tuple) else struct.unpack('<iIi', loc)
         assert loc[1] & 0xFFFFFF == 0x014782 and loc[2] == 400
 
+    def test_find_player_anywhere_triggers_around_the_player(self):
+        """Nehrim FindPlayer (no PLDT): trigger location = near the player r 1,000,000, so another cell still triggers.
+
+        See: docs/commentary/tes5_import_package.md#find-the-player-anywhere
+        """
+        from tes5_import.packages.converter import _choose, PackContext, T4_FIND
+        from tes5_import.packages.templates import FORCE_GREET
+        rec = {'Signature': 'PACK', 'FormID': '001AB998', 'EditorID': 'FindPlayer',
+               'PKDT.Type': str(T4_FIND), 'PKDT.Flags': '8192',
+               'PTDT.Type': '0', 'PTDT.Target': '00000014', 'PTDT.Count': '0'}
+        inp = _choose(rec, PackContext(), 0x011AB998)
+        loc = inp.values[FORCE_GREET.slots['trigger_location']]
+        loc = loc if isinstance(loc, tuple) else struct.unpack('<iIi', loc)
+        assert inp.t is FORCE_GREET and loc == (0, 0x14, 1000000)
+
     def test_actor_ambush_at_a_place_waits_there(self):
         """MQ13NarinaCarvainToMartin: an Ambush on Martin at the Chapel marker (r 500) uses TES4AmbushNear."""
         from tes5_import.packages import ambush_near
@@ -3534,6 +3549,26 @@ class TestCKWarningFixes:
                 == (1, 0x01005555, 0)
             assert struct.unpack('<iIi', finp.values[SIT.slot('location')]) \
                 == (0, 0x01006666, 512), 'the authored search area wins'
+        finally:
+            set_formid_index_offset(0)
+
+    def test_find_at_a_placed_seat_walks_there_and_sits(self):
+        """A Find naming one placed chair is Sit round that chair (it walks there first), as a Travel to one.
+
+        SitTarget never walks: Nehrim's Porim stood 476 units from his boat seat (MQ01PorimAIPackageBootFahrt).
+        """
+        from tes5_import.packages.converter import _choose, PackContext, T4_FIND, SEAT_SEARCH_RADIUS
+        from tes5_import.packages.templates import SIT
+        from tes5_import.base.text_reader import set_formid_index_offset
+        set_formid_index_offset(1)
+        try:
+            boat = {'Signature': 'PACK', 'FormID': '00194B54', 'EditorID': 'MQ01PorimAIPackageBootFahrt',
+                    'PKDT.Type': str(T4_FIND), 'PKDT.Flags': '6',
+                    'PTDT.Type': '0', 'PTDT.Target': '001943CC', 'PTDT.Count': '0'}
+            inp = _choose(boat, PackContext(ref_base_sig={0x1943CC: 'FURN'}), 0x01194B54)
+            assert inp.t is SIT
+            assert struct.unpack('<iIi', inp.values[SIT.slot('chair_target')]) == (0, 0x011943CC, 0)
+            assert struct.unpack('<iIi', inp.values[SIT.slot('location')]) == (0, 0x011943CC, SEAT_SEARCH_RADIUS)
         finally:
             set_formid_index_offset(0)
 
@@ -7492,8 +7527,29 @@ class TestCombatApproachPool:
         assert [t for t, _d in subs[:3]] == [b'EDID', b'VMAD', b'FULL']
         assert b'TES4_CombatQueue' in subs[1][1]
 
+    def test_each_slot_owns_an_enemy_pair(self):
+        """Slot n's attackers/victims factions are Enemy only of each other, listed A0, V0, A1 ... in SlotFactions.
+
+        See: docs/commentary/script_convert.md#a-forced-attacker-fights-only-its-own-targets
+        """
+        from tes5_import.actors.combat_approach import PAIRS
+        recs = self._records()
+        edid = {fid: next(d for t, d in subs if t == b'EDID').rstrip(b'\0').decode()
+                for fid, subs in recs['FACT']}
+        enemy = {fid: struct.unpack('<IiI', next(d for t, d in subs if t == b'XNAM'))
+                 for fid, subs in recs['FACT']}
+        slot_list, = [subs for _f, subs in recs['FLST']
+                      if (b'EDID', b'TES4CombatSlotFactions\0') in subs]
+        order = [struct.unpack('<I', d)[0] for t, d in slot_list if t == b'LNAM']
+        assert [edid[f] for f in order] == [f'TES4ForceCombat{side}{n}' for n in range(PAIRS)
+                                           for side in ('Attackers', 'Victims')]
+        for atk, vic in zip(order[::2], order[1::2]):
+            assert enemy[atk] == (vic, 0, 1) and enemy[vic] == (atk, 0, 1)
+        (_fid, quest), = recs['QUST']
+        assert b'SlotFactions' in quest[1][1]
+
     def test_override_applies_only_out_of_reach(self):
-        """Melee: travel-512 template, GetDistance(alias 1) > 512; ranged: 1024. Weapon drawn."""
+        """Melee: travel-512 template, GetDistance(alias 1) > 512, hold 512; ranged: 1024. Weapon drawn."""
         packs = {}
         for _fid, subs in self._records()['PACK']:
             edid = next(d for t, d in subs if t == b'EDID').rstrip(b'\0').decode()
@@ -7506,6 +7562,7 @@ class TestCombatApproachPool:
             gate = [c for c in ctdas if struct.unpack_from('<HxxIII', c, 8)[::3] == (1, 0)]
             assert len(gate) == 1 and gate[0][0] == 0x42, 'GetDistance > , alias parameter'
             assert struct.unpack_from('<fHHI', gate[0], 4) == (reach, 1, 0, 1)
+            assert struct.unpack('<III', single[b'PLDT']) == (8, 1, int(reach)), 'holds within its travel stop'
 
     def test_override_pulls_only_toward_the_current_combat_target(self):
         """GetDistance(target alias) < 1 run on the Combat Target (3): an attacker fighting someone else is not pulled.

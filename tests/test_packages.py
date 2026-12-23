@@ -15,7 +15,7 @@ from tes5_import.base.conditions import (
     papyrus_var_name,
 )
 from tes5_import.record_types import world_falloutnv
-from tes5_import.packages.aliases import PackagePlan, build_script_var_map
+from tes5_import.packages.aliases import PackagePlan, build_script_var_map, keyless_locks
 from tes5_import.packages.converter import (
     PackContext,
     SPEED_RUN,
@@ -29,6 +29,7 @@ from tes5_import.packages.converter import (
 )
 from tes5_import.packages.use_weapon_command import write_use_weapon_quest
 from tes5_import.packages.templates import (
+    ACTIVATE,
     ESCORT,
     FOLLOW,
     PKDT_TYPE_PACKAGE,
@@ -665,6 +666,16 @@ def test_an_armed_force_greet_drops_once_per_day():
     assert not _pkdt_flags(rec, armed) & 0x400
 
 
+def test_a_force_greet_never_holds_its_actor():
+    """Melvin's MQ09MelvinAnsprechenSpieler drops Continue If PC Near; a Find of another actor keeps it.
+
+    See: docs/commentary/tes5_import_package.md#a-force-greet-never-holds-its-actor
+    """
+    find = {'PKDT.Flags': 0x604, 'PTDT.Type': 0, 'PTDT.Count': 0}
+    assert not _pkdt_flags(_pack(0, **find, **{'PTDT.Target': '00000014'}), PackContext()) & 0x200
+    assert _pkdt_flags(_pack(0, **find, **{'PTDT.Target': '00001234'}), PackContext()) & 0x200
+
+
 def _pkdt_interrupt(rec: dict) -> int:
     """The PKDT interrupt flags convert_PACK writes for `rec`."""
     return struct.unpack_from('<H', _first(_subrecords(convert_PACK(rec, PackContext())), 'PKDT'), 8)[0]
@@ -962,3 +973,20 @@ def test_a_caster_with_a_bow_shares_the_right_hand_roots():
         assert struct.unpack('<II', _first(idles[f'TES4goblin{leaf}'], 'ANAM')) == tuple(
             writer.derive_formid('CREA_IDLE', f'TES4goblin{name}') for name in (root, staff))
 
+
+def _find_at_a_door(key: str, **more):
+    """The template of a Find, at a marker, of a door locked at 100 with `key`."""
+    door = {'FormID': '001CF72F', 'NAME': '00025E23', 'XLOC.Level': 100, 'XLOC.Key': key}
+    ctx = PackContext(ref_base_sig={0x1CF72F: 'DOOR'}, plan=PackagePlan())
+    ctx.plan.keyless_locks = keyless_locks({'REFR': [door]})
+    rec = _pack(0, **{'PTDT.Type': 0, 'PTDT.Target': '001CF72F', 'PTDT.Count': 500, **more})
+    b = convert_PACK(rec, ctx)
+    return struct.unpack('<I', _first(_subrecords(b), 'PKCU')[4:8])[0]
+
+
+def test_a_find_at_a_keyless_lock_goes_to_its_location():
+    """A lock with a key, or a Find with no location, stays an Activate."""
+    place = {'PLDT.Type': 0, 'PLDT.Location': '001D3380', 'PLDT.Radius': 0}
+    assert _find_at_a_door('00000000', **place) == TRAVEL.formid
+    assert _find_at_a_door('0001F14C', **place) == ACTIVATE.formid
+    assert _find_at_a_door('00000000') == ACTIVATE.formid

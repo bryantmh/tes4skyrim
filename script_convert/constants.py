@@ -240,7 +240,7 @@ RETURN_TYPES = dict(
 
     #: Float reads, under both authored and emitted elapsed-time spellings.
     + [(n, 'Float') for n in (
-        'getactorvalue', 'getbaseactorvalue', 'getsecondspassed',
+        'getactorvalue', 'getbaseactorvalue', 'getsecondspassed', 'tes4stepto',
         'getdistance', 'getheadingangle', 'getscale', 'getlevel',
         'getwalkspeed', 'getcurrenttime', 'randomfloat', 'getheight',
         'getwidth', 'getlength', 'getvalue', 'getvaluepercentage',
@@ -639,6 +639,9 @@ FORCE_FLEE_QUEST = 'TES4ForceFlees'
 
 #: The importer's UseWeapon alias quest, which UseWeapon's Quest property names.
 USE_WEAPON_QUEST = 'TES4UseWeapons'
+
+#: The importer's touch-cast alias quest, which an actor's scripted touch Cast's Quest property names.
+TOUCH_CAST_QUEST = 'TES4TouchCasts'
 
 #: The importer's combat-approach alias quest, which StartCombat and StopCombat's Quest property names.
 COMBAT_APPROACH_QUEST = 'TES4CombatApproaches'

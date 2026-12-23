@@ -119,6 +119,18 @@ re-offer of [said-once-retires-at-the-chain-end](tes5_import_dialogue.md#said-on
 which restarts at the greeting. A force greet that keeps Skyrim's Once Per Day does not greet again after its
 conversation closes early ([package_ai_contracts](../reference/package_ai_contracts.md#a-force-greet-must-be-able-to-retire)).
 
+## The dialogue gate settles in game time
+<a id="the-dialogue-gate-settles-in-game-time"></a>
+
+**Code:** `tes_runtime/legacy/game_calls_crime.cpp` (`DialogueGateTick`, `GateSettled`).
+
+Converted force greets wait while a conversation is open or closing (global `TES4DialogueOpen`), and for 15 quiet
+ticks after it. Ticks are real time, 30 a second: 0.5 s in play, but about 12 game-seconds in a test at 25x. In
+Shivering Isles `se04shell_summon` (2026-12-21) the player summons Haskill as Sheogorath's conversation closes, and
+his script sends him away after 5 s: his greet package never ran (breakpoints on the ForceGreet procedure 0x45c350: no
+call for the second summon). The gate now also opens once 500 ms of the game's clock have passed since the
+conversation ended, after at least 2 ticks. In play the 15 ticks and the 500 ms are the same moment.
+
 ## Talked to the player
 <a id="talked-to-the-player"></a>
 

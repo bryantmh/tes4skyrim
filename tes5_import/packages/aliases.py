@@ -507,6 +507,14 @@ def initially_disabled(by_type: dict, master_export: dict = None) -> frozenset:
         if get_int(rec, 'RecordFlags') & _INITIALLY_DISABLED)
 
 
+def keyless_locks(by_type: dict, master_export: dict = None) -> frozenset:
+    """Low-24 FormIDs of the placed references that start locked with no key to open them."""
+    return frozenset(
+        _raw_fid(rec, 'FormID') & 0x00FFFFFF
+        for rec in masters_then_own(by_type, master_export, 'REFR')
+        if get_int(rec, 'XLOC.Level') > 0 and not _raw_fid(rec, 'XLOC.Key') & 0x00FFFFFF)
+
+
 class PackagePlan:
     """The quest/alias wiring for every converted package.
 
@@ -530,6 +538,7 @@ class PackagePlan:
         self.greet_topics = None
         self.forced_on = {}
         self.starts_disabled = frozenset()
+        self.keyless_locks = frozenset()
         self.forced_lists = ({}, False)
 
     # -- build ----------------------------------------------------------

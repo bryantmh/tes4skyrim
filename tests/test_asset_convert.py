@@ -4239,6 +4239,33 @@ class TestAnimObjectBehaviorGraph:
         assert [bytes(k.value) for k in tk.text_keys] == [
             b'start', b'SoundPlay.TES4_TRPTripwireSnap_SNDR']
 
+    def test_a_play_once_group_ends_in_its_held_pose(self):
+        """At `End`, Forward leaves for ForwardEndPose, whose sequence spans the clip's last frame.
+
+        See: docs/commentary/asset_convert_animation.md#held-end-poses
+        """
+        import re
+        from asset_convert.havok.hkx_animobject import behavior_xml
+        from asset_convert.nif import nif_passes
+
+        mgr, seq = NF.NiControllerManager(), NF.NiControllerSequence()
+        seq.name, seq.cycle_type, seq.stop_time, seq.manager = b'Forward', nif_passes.CYCLE_CLAMP, 2.0, mgr
+        seq.num_controlled_blocks = 1
+        seq.controlled_blocks.update_size()
+        mgr.num_controller_sequences = 1
+        mgr.controller_sequences.update_size()
+        mgr.controller_sequences[0] = seq
+        root, data = NF.NiNode(), NF.Data()
+        root.controller, data.roots = mgr, [root]
+        assert nif_passes.add_end_poses(data) == 1
+        names = nif_passes.collect_sequence_names(data)
+        assert names == ['Forward', 'ForwardEndPose']
+        pose = mgr.controller_sequences[1]
+        assert pose.stop_time == 2.0 and 1.9 < pose.start_time < 2.0
+        assert [bytes(k.value) for k in pose.text_keys.text_keys] == [b'start', b'end']
+        xml = behavior_xml('gate', names, nif_passes.clamped_sequence_names(data))
+        assert re.findall(r'"eventId">(\d+)<.*?"toStateId">(\d+)<', xml, re.S)[:2] == [('1', '1'), ('3', '1')]
+
     def test_skeleton_has_one_pose_per_bone(self):
         """1 bone + 0 reference poses = null deref when a sequence binds.
 

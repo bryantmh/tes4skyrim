@@ -477,6 +477,8 @@ class CrossRefGraph:
         self.move_gmsts: dict[str, float] = {}
         #: The GREETING lines' speakers by quest (dialogue.scripted_greetings.GreetingIndex), set by each graph builder.
         self.greetings = None
+        #: Script EditorID (lower) -> topics it says and waits on (awaited_lines.awaited_lines), set by the pipeline.
+        self.awaited_lines: dict[str, set] = {}
         #: PACK FormID -> {(script EditorID, variable)} its conditions read (evp_window.package_tests).
         self.package_tests: dict[str, set] = {}
         #: (script, variable) -> {(carrier ref EditorID, reader script)} whose GameMode reads it (poll_wake.watched_reads).

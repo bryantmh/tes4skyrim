@@ -14,6 +14,7 @@ from script_convert.constants import ACTOR_VALUE_MAP
 from script_convert.constants_falloutnv import (FALLOUT_COMMAND_ALIASES,
                                                 FALLOUT_COMMAND_ROWS,
                                                 FALLOUT_HANDLED_COMMANDS)
+from script_convert.timer_limits import STEP_TO
 from tes5_import.base.owned_records import TALKED_TO_PC_FACTION
 
 # --------------------------------------------------------------------------
@@ -125,8 +126,8 @@ COMMAND_ROWS = {
     #: IsInAir: cast to Int because TES4 call sites compare/assign 0/1.
     'isinair': Cmd('({ref}.IsFlying() as Int)', ACTOR),
 
-    #: IsAlarmed is the nearest state: noticed a hostile action.
-    'getattacked': Cmd('({ref}.IsAlarmed() as Int)', ACTOR, flags='zero_arg'),
+    #: IsInCombat: the engine's attacked flag is set by a hit and cleared when combat ends (script_convert.md).
+    'getattacked': Cmd('({ref}.IsInCombat() as Int)', ACTOR, flags='zero_arg'),
 
     #: IsActorUsingATorch: equipped-item type 11 is the torch slot.
     'isactorusingatorch': Cmd('({ref}.GetEquippedItemType(0) == 11)', ACTOR, flags='cmp_bool'),
@@ -315,6 +316,8 @@ COMMAND_ROWS = {
     'getrandompercent': Cmd('Utility.RandomInt(0, 99)'),
     #: VampireStatus is 1 exactly while the vampire has recently fed.
     'hasvampirefed': Cmd('TES4Polyfill.HasVampireFed()'),
+    #: Converter-made: a timer's step clipped at the limit it crosses.
+    STEP_TO: Cmd('TES4Polyfill.StepTo({f0}, {f1}, {f2}, {b3})'),
     #: Jail, NOT expulsion. See: docs/commentary/script_convert.md#equivalent-in-a-different-subsystem
     'isplayerinjail': Cmd('Game.GetPlayer().IsArrested()'),
     'isplayerinprison': Cmd('Game.GetPlayer().IsArrested()'),
@@ -999,10 +1002,10 @@ COMMAND_ROWS = {
         'Game.EnableFastTravel({b1})', defaults={1: '1'},
         note='Skyrim fast travel is global, not per-worldspace'),
 
-    #: PickIdle / PlayIdle -> a behavior-graph event on the actor.
-    'pickidle': Cmd('Debug.SendAnimationEvent({ref}, "{s0}")', ACTOR,
+    #: See: docs/commentary/script_convert.md#an-idle-never-unseats-an-actor
+    'pickidle': Cmd('TES4Polyfill.PlayIdle({ref}, "{s0}")', ACTOR,
                     defaults={0: 'IdleForceDefaultState'}, flags='zero_arg'),
-    'playidle': Cmd('Debug.SendAnimationEvent({ref}, "{s0}")', ACTOR,
+    'playidle': Cmd('TES4Polyfill.PlayIdle({ref}, "{s0}")', ACTOR,
                     defaults={0: 'IdleForceDefaultState'}),
 
     #: Kept as ONE family. See: docs/commentary/script_convert.md#obse-constructs-no-shape-to-translate
@@ -1146,6 +1149,9 @@ DISPATCH_EVENTS = ('onpackagestart', 'onpackageend', 'onpackagechange',
 
 #: Tokens a Say command needs before its topic can be a speak-as target.
 SAY_SPEAKAS_MIN_TOKENS = {'say': 3, 'saycustom': 3, 'sayto': 4}
+
+#: The emitter a receiver-less speak-as Say names its scene by (`TES4Scene_self_<voice>_<topic>`).
+SELF_EMITTER = 'self'
 
 #: GMSTs Skyrim exposes only as an actor value.
 GMST_TO_ACTOR_VALUE = {

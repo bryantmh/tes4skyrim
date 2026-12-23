@@ -6,7 +6,12 @@ after every converted SetStage, and each alias re-checks its own actor on its
 own thread, so the caller never waits. On the package host, Source1..8 are the
 quests whose stages gate this actor's packages; an actor gated on more sets
 Every and hears every stage set. With none set it is the owning quest.
-See docs/commentary/script_convert.md#setstage-re-evaluates-alias-packages}
+EscortRoot and LeadRoot are the converter's escort template roots: an actor that
+reaches an unloaded cell on one keeps a dead procedure once the cell loads. When its
+cell attaches it is held in EscortHold, which turns the root's walking branch off,
+for one procedure re-check (fEvaluateProcedureTimer), so the escort starts fresh.
+See docs/commentary/script_convert.md#setstage-re-evaluates-alias-packages
+See docs/commentary/tes5_import_package.md#an-escort-restarts-when-its-cell-attaches}
 
 Quest Property Source1 Auto
 Quest Property Source2 Auto
@@ -17,6 +22,26 @@ Quest Property Source6 Auto
 Quest Property Source7 Auto
 Quest Property Source8 Auto
 Quest Property Every Auto
+Package Property EscortRoot Auto
+Package Property LeadRoot Auto
+Faction Property EscortHold Auto
+
+Event OnCellAttach()
+  Actor who = GetActorReference()
+  If EscortHold && who
+    Package root = None
+    Package current = who.GetCurrentPackage()
+    If current
+      root = current.GetTemplate()
+    EndIf
+    If root && (root == EscortRoot || root == LeadRoot)
+      who.AddToFaction(EscortHold)
+      Utility.Wait(Game.GetGameSettingFloat("fEvaluateProcedureTimer"))
+      who.RemoveFromFaction(EscortHold)
+      who.EvaluatePackage()
+    EndIf
+  EndIf
+EndEvent
 
 Event OnInit()
   If Every

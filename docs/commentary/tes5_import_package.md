@@ -959,10 +959,14 @@ temp/ambush_ab/shots/before.png, after.png.
 <a id="sit-in-a-seat-in-another-cell"></a>
 
 **Code:** `packages/sit_at.py` (root `TES4SitAt`), `packages/custom_roots.py` (`branch`),
-`converter._sit_in`. Headless runs 54c-55b, 2026-11-15; NOT yet confirmed in game by the user.
+`converter._sit_in`. Headless runs 54c-55b, 2026-11-15, and Nehrim n45, 2026-12-19; NOT yet
+confirmed in game by the user.
 
-A TES4 Travel (or UseItemAt) whose exact destination is one furniture reference means
-"go and sit in it". It converts to vanilla Sit (location = the seat, radius 500,
+A TES4 Travel (or UseItemAt) whose exact destination is one furniture reference, or a
+Find whose target is one, means "go and sit in it". A Find was SitTarget until 2026-12-19:
+SitTarget never walks, so Nehrim's Porim (MQ01PorimAIPackageBootFahrt, his boat seat 476
+away) stood with procedure -1 and the crossing never began (run n43; 27 Nehrim and 17
+Oblivion Find packages name a placed seat). It converts to vanilla Sit (location = the seat, radius 500,
 criteria = that reference). Vanilla Sit's tree is Sequence { Simultaneous { Find,
 Sequence { Travel, Wander } }, Simultaneous { Sit, Wait } }: its Find never finds a seat
 in another cell. Measured on `MQ05BaurusTakePoint` (the chair is in
@@ -972,11 +976,22 @@ chair, he walked to it and sat at once. Earlier passes only worked because the c
 the player ahead, so the engine moved the unloaded Baurus through the door; that move
 failed outright in another run (9000 ticks in 01).
 
-`TES4SitAt` is vanilla Sit's tree node for node (checked against Skyrim.esm's `Sit`),
-with one condition on its Find: `GetDistance(seat) < 500`. While the seat is farther, the
-Travel beside the Find takes the actor to the seat's location, through doors; once near,
-Find runs as in vanilla. Its inputs are vanilla Sit's seven plus an eighth, a SingleRef
-`Seat` (editor index 14) holding the same seat as the search criteria.
+`TES4SitAt` is Sequence { Travel to the seat, then vanilla Sit's tree node for node (checked
+against Skyrim.esm's `Sit`) }, with one condition on its Find: `GetDistance(seat) < 500`.
+The leading Travel goes to the seat, through doors; then Find runs as in vanilla. Its inputs
+are vanilla Sit's seven plus a SingleRef `Seat` (editor index 14) holding the same seat as the
+search criteria. Both Travels read the Sit Location, which the converter sets to the seat at
+radius 0 (`SEAT_SEARCH_RADIUS`; vanilla does the same in TG08BMercerWaitsAtStatue and
+dunHillgrundsTombSitPackage), so the root keeps vanilla's input layout and a plugin not yet
+rebuilt (radius 500) still loads.
+
+The Travel used to sit beside the Find (vanilla's own Travel, to the 500 search area). From
+~460 units, inside the Find's reach, Porim then stood on MQ01PorimAIPackageBootFahrt for
+anything from 3 game minutes to over 2 game hours (procedure -1 / 49) before he walked; sampled
+every 0.3 game hours in 6 runs, he never moved until he suddenly walked and sat. Placed on the
+boat deck ~110 away he sat at once. With the Travel first: 10 of 10 and 15 of 15 from the
+checkpoint, seated before the case's first check (run n45). A checkpoint saved on the old root keeps the old
+procedure state; refresh it.
 
 🛑 A package-data parameter in a condition names an input by its EDITOR index (UNAM), and
 it must be a SingleRef for a reference function: every vanilla package-data `GetDistance`
@@ -1014,7 +1029,7 @@ Cause, from the 1.6.1170 exe and the live game:
   package has none) and resumes inside 2/3 of it (factor 0.444 = (2/3)² at
   `0x18A39C8`), with `fAIEscortHysteresisWidth` 50. Oblivion ships the same two
   wait defaults (2.0 and 512).
-- `ResetAI` from the console also revives it; Papyrus has no equivalent.
+- `ResetAI` from the console also revives it; SKSE's `Actor.ResetAI()` is the same call (0x66ccf0 with 0, 1).
 
 Vanilla's answer is `EscortPlayerWhenNear` (`00069665`): a Stacked tree whose
 Escort branch is gated on `GetWithinDistance(input 11, input 15) == 1` (CTDA
@@ -1054,8 +1069,9 @@ stalls were the HARNESS: `follow` / `approach` left the test player standing in
 Baurus's path, and Skyrim's pathing waits for a player in the way (measured: player
 40 in front -> he stands, 40 behind or beside -> he walks; fixed by the runner's
 StepAside / StepBack, rows 60b / 60a-11th of the worklog). With the restart off,
-meeting + sewer in one session passed 3 of 3. The hold condition is gone from the
-root; the `TES4EscortHold` FACT is still written only so FormIDs do not move. The
+meeting + sewer in one session passed 3 of 3. The hold condition came back to the
+root on 2026-12-18, started by `OnCellAttach` instead
+([an escort restarts when its cell attaches](#an-escort-restarts-when-its-cell-attaches)). The
 text below records what had been built.
 
 So the Escort branch also required `GetInFaction TES4EscortHold == 0` (a hidden
@@ -1077,6 +1093,61 @@ never from a loaded checkpoint, which starts every package fresh. Oblivion.esm l
 PACK phase so the list is complete (`pipeline_records._phases23_records`).
 Confirmed: `mq05_baurus_meeting` + `mq05_sewer_plan` in one session 3 of 3 (44g),
 restarts logged 7, 5 and 8 times (every full new-game run 42a / 43a / 44a had failed there).
+
+### An escort of the player travels
+<a id="a-player-escort-travels"></a>
+
+**Code:** `packages/escort_when_near.py` (`lead_template`, `_lead_tree`), `converter._pick_escort`.
+
+Nehrim MQ06 (12-21): Melvin leads the player to a sanctum 20,000 away. Past x -65,536 he stopped, turned to the
+player and stayed, the player 60 to 300 beside him, in 5 of 5 walks. Read from the game's memory at the stall: the
+package current, `BGSProcedureEscortExecState` running, its waiting byte (+0x36) set. That byte comes from the
+follower check (1.6.1170 0x6ED6D0). The check searches a path to the goal for the escort and another for the escorted
+actor. When the second search returns a partial path, the escort waits, whatever the distance; `Distance to Wait`
+(`NEVER_WAIT`) is only read when both searches succeed. The player's search came back partial (it ended at
+(-73028, 23944), short of the goal's cell) at his pathing radius of 22.66 and whole at 22.30 and below, with the cell
+grid centered on -16; centered on -17 it was whole at 22.66 too. The shipped navmesh takes a body 80 wide on that
+route, so no pin can fix it (one was tried and removed).
+
+The player needs no leading by the AI, so the player's own path must not matter: Oblivion's escort walks while its
+target is near. `TES4LeadWhenNear` is `TES4EscortWhenNear` with the near branch running Travel, with the inputs (3, 13,
+17) and the flag vanilla's EscortPlayerWhenNear gives its own Travel. Only a TES4 escort whose target is the player uses
+it. An escorted NPC follows only while Escort leads it, so those keep the Escort root, and so does Morrowind's AiEscort.
+
+### An escort restarts when its cell attaches
+<a id="an-escort-restarts-when-its-cell-attaches"></a>
+
+**Code:** `TES4_StagePackageAlias.psc` (`OnCellAttach`, `EscortRoot`, `LeadRoot`, `EscortHold`), `packages/hosts.py`
+`_listeners`, `packages/escort_when_near.py` `_near_gate` (the hold gate).
+
+Measured 2026-12-18 on Nehrim's MQ01Porim (Porim leads the player into SchattenrufMinePart07 on
+`MQ01PorimAIPackageMineMerre`, a TES4 Escort of the player): Porim takes the mine door ahead of the
+player into the unloaded interior. Once the player follows him in, he stands beside the landing on the
+escort (`RunningPackage` = the PACK, `GetCurrentAIProcedure` -1), reproduced every time, by the case and by
+hand. The CK wiki's Escort page notes the same: the procedure breaks across a load door. His own door use
+is what breaks it: the player leaving and coming back (Porim unloaded and reloaded without using a door)
+did not.
+
+What did not restart him: the player 55 away beside him or 150 behind him (not in his path), `evp`, and a
+Papyrus `EnableAI(False)` / `EnableAI(True)` in `OnCellAttach` (the event fired and the call ran: same
+frame, after the Loading Menu closed, and with a one-frame wait between; all three left him standing).
+Console `tai` only flips bit 1 of the actor's flags at +0xE8 (1.6.1170 `0x6764E0`), so whatever restarts him
+is the AI update that sees the flag; the Papyrus pair never let one pass.
+
+What did: the root's gate turning false and then true. The player beyond the 512 radius for 1 s and back
+restarted him; for 11 ms (two consecutive console moves) it did not. The Stacked tree re-checks its branch
+conditions every `fEvaluateProcedureTimer` (3.0 s in 1.6.1170), so a flip must span one re-check.
+
+So the Escort branch is also gated on `GetInFaction TES4EscortHold == 0`, and the alias script that carries
+an actor's converted packages, on `OnCellAttach`, puts an actor whose current package is built on
+`TES4EscortWhenNear` in `TES4EscortHold` for `fEvaluateProcedureTimer` seconds (read from the game), then
+takes it out and calls `EvaluatePackage`: the Wait branch runs once and the Escort starts fresh. The host
+fills `EscortRoot` and `EscortHold` on its alias scripts. This is the faction the removed runtime restart
+used (below); the hold is now started by the one event that precedes the dead state, not by a stall guess.
+
+`TES4LeadWhenNear` needs the same (2026-12-22): its Travel dies at a load door just as Escort does. When the player
+escorts moved to it the check still knew only the old root, and Porim stood dead inside Part07 again until the player
+went beyond the radius for 1.5 s and came back. Both roots carry the hold gate now and the script knows both.
 
 ## A quest package that ran today steps aside
 <a id="script-packages-go-first"></a>
@@ -1184,6 +1255,20 @@ disabled cannot be operated, so such a package is a Travel to the reference; arr
 Only UseItemAt: a Find at a disabled door (`MS14RytheGoesHome`, whose door a script enables) keeps
 Activate. Rule measured over Oblivion.esm: 2 of 7,340 packages change.
 
+<a id="a-find-at-a-keyless-lock-is-a-travel"></a>
+### A Find at a keyless lock is a Travel
+
+**Code:** `packages/converter.py` `_waits_at_a_lock`; `aliases.keyless_locks`. 2026-12-22.
+
+Nehrim's `MQ09MelvinZurZelleSpieler` is a Find of the player's cell gate, locked at 100 with no key,
+at a marker beside it; Melvin's script unlocks the gate once he is within 150. As an Activate he
+never took a step: not from his cell, not with his own gate open, not from the corridor. With the
+gate unlocked by console and his AI started afresh he walked to it at once. Skyrim's Activate does
+not set out for a target the actor cannot unlock, so such a Find is a Travel to its location. A
+lock WITH a key keeps Activate (12 Oblivion jailor and doorkeeper packages, 3 in Fallout 3). Census of
+every exported plugin: 2 packages change, this one and Oblivion's
+`JauffreWeynonPrioryUnlockChest`, which nothing in Oblivion.esm ever runs.
+
 <a id="run-on-target-conditions"></a>
 ### A run-on-target condition runs on the package's target reference
 
@@ -1209,7 +1294,27 @@ wait location. Our default was "within 1000 of where the package started". Picke
 Eldamil stepped back and forth between two points 8 units apart with the player 1,750 away in the
 same cell. A TES4 Find at the player with no PLDT (61 of Oblivion.esm's 73: the Thieves Guild
 couriers, `MQ10JauffreFindPlayerAtCloudRuler`, ...) has no such limit, so its trigger location is
-the package start with radius 1,000,000. The 12 with a location keep the default.
+the player, radius 1,000,000 (`force_greet_inputs`). It was first the package start with that
+radius, which never holds for a player in another cell: in Nehrim MQ01Porim (stage 11) Porim, in
+SchattenrufMinePart07, never left while the player waited outside (2026-12-18). The 12 with a
+location keep the default.
+
+<a id="start-conversation-seeks-the-player"></a>
+### StartConversation seeks the player wherever they are
+
+**Code:** `dialogue/force_greets.py` `_package`. NOT yet confirmed in game by the user (found by the Nehrim
+main-quest run n10, 2026-12-18).
+
+Oblivion's `StartConversation Player` sends the speaker to the player from any distance. Its pool
+package (`TES4ForceGreet_<topic>_<n>`) kept the ForceGreet template's default trigger location, the
+player within 1000 of where the package started, so a speaker farther away hung out at its wait
+location (procedure -1) for good. Nehrim's exit cave: after the twelve trolls die,
+`MQ00AusgangTriggerScript` disables the player's controls and calls `MQ00MerzulRef.StartConversation
+Player`; when the troll fight has carried Merzul past the fire wall (1,900 from the player) he never
+came, which is the occasional soft lock seen in hand play. Measured on the kept game: the player set
+down 800 from him, he walked to 347 (the 350 force-greet distance) and the Dialogue Menu opened
+within 4 s. The pool now takes the Find-anywhere trigger ([above](#find-the-player-anywhere)):
+the player, radius 1,000,000.
 
 <a id="use-item-at-with-a-spell"></a>
 
@@ -1255,6 +1360,96 @@ most 2 s; `TES4_ScriptPackageDone` uses it too). Run 54c: the escort completed (
 from the wheel on `MQ05BaurusOpenSewerDoor` with AI procedure -1 for 3600 ticks -- the next package chosen,
 never started. One console `evp` with it current started it at once (27c measured the same). A re-check made
 inside the end is the one that leaves it unstarted. Headless only, not confirmed in game.
+
+
+## StartConversation replaces the running package
+<a id="start-conversation-replaces-the-running-package"></a>
+
+**Code:** `TES4Polyfill.ReplacePackage` (`ForceGreet`, `CastTouch`) / `FillPoolSlot` (script_convert/static_scripts/TES4Polyfill.psc).
+
+TES4's `StartConversation` routes the actor straight to the target with a one-time dialogue package
+(fnv_decomp `Cmd_StartConversation_Execute` 0x005c8740: `actor->Route(...)`), whatever package runs.
+TES4's Must Complete only keeps a package past its scheduled END (`LowProcess::CheckForNewPackage`
+reads it with the schedule's duration); Skyrim's keeps it "regardless of conditions changing". So a
+converted Must Complete package can hold an actor against the pool force greet: Nehrim's Merzul stayed
+on MQ03MerzulPackageTravel01 (Must Complete, GetStage MQ03 == 5) at MQ03 15, holding pool Slot1, and
+`evp` / `moveto` himself changed nothing; the console's `resetai` opened his greeting at once (run n51).
+
+`ForceGreet` reads the actor's package before filling a NEW slot, and when the actor is still on it a
+moment after `EvaluatePackage`, calls SKSE `Actor.ResetAI()` (not in combat, not while the player is
+in dialogue, never for an actor that already held a slot, whose greeting may be running).
+
+**Continue If PC Near (PKDT 0x200) holds an actor the same way.** Both engines' own re-checks keep a package with this
+flag, finished or not, while the player shares the actor's cell (outdoors the same grid cell); a scripted `evp` ends it
+only in TES4. What else escapes it is decided by the NEW
+package's type: TES4's one-time script packages do; in Skyrim (1.6.1170, 0x6DA569 calling 0x494FB0) only the
+engine-made types 20-25, 27-29 and 31-38, and every converted package is type 18. Nehrim's Merzul (2026-12-22) stayed on
+MQ08PMerzulHalle while holding the slot that sends him to the Sanctum's sealed door; toggling his AI changed nothing,
+`resetai` sent him there and the scene played on. So `CastTouch` takes its slot through `ReplacePackage` as well.
+
+The actor's own `IsInDialogueWithPlayer` is tested too. `PlayerIsInDialogue` asks the speaker of the last line, and
+until the new conversation's first line begins that is someone else. SE03A's Kiliban after chamber three
+(2026-12-21): his greeting opened within the 0.1 s, `GetCurrentPackage` still gave the package before it, the guard
+answered False while his own answer was True, and the reset closed the menu 14 ticks later with no line said (3 of 3).
+
+## A force greet never holds its actor
+<a id="a-force-greet-never-holds-its-actor"></a>
+
+**Code:** `converter._forcegreet_flags`
+
+TES4 walks a Find or Ambush actor up to the player with the authored package, but the conversation itself runs on a
+package the engine makes for it, flagged 0x800 (one time). `LowProcess::CheckForNewPackage` forgets a previous package
+with that flag before it tests Continue If PC Near (0x200), so the `evp` in the greeting's result script picks the next
+package freely. Skyrim's ForceGreet is one package from the approach to the last line, and with 0x200 it holds the actor
+afterwards for as long as the player is in the cell. Nehrim MQ09 (2026-12-22): Melvin greeted the player through the
+bars, stage 20 came, and he stayed on MQ09MelvinAnsprechenSpieler and greeted again with his farewell from the cave-in,
+instead of opening his cell (stage 30). So a converted TES4 force greet drops 0x200. It touches 11 packages of 48 in
+Nehrim (MQ09 to MQ12, MQ15, Rufus) and none of Oblivion's 152, Knights' 11 or Morrowind_ob's 1; FO3/FNV author a Dialogue
+package type and keep theirs (10 in FNV).
+
+## A goodbye greeting is given once
+<a id="a-goodbye-greeting-is-given-once"></a>
+
+**Code:** `greet_after_check.goodbye_greetings`, `converter.force_greet_inputs`
+
+The second greet branch of vanilla's ForceGreet root ([below](#a-scripted-greeting-is-given-once)) reaches authored Find
+and Ambush packages too. Nehrim MQ09 (2026-12-22): Melvin's only line at stage 10 ends the conversation and sets 20; the
+other branch then greeted with the next line it found, his farewell from the cave-in, and left a menu holding only
+"Persuasion" open, with his script waiting on it. A package whose stage has only Goodbye lines in GREETING therefore uses
+`TES4ForceGreetOnce`: 13 of Nehrim's 34, 2 of Oblivion's 73 (`SE10DyloraForceGreetPlayerDeath`, `TG00DeliverNote`), none
+in Knights or Morrowind_ob.
+
+## A greeting waits for its script's own check
+<a id="a-greeting-waits-for-its-scripts-own-check"></a>
+
+**Code:** `tes5_import/packages/greet_after_check.py`, `converter._source_conditions`
+
+TES4 re-picks packages every 20 seconds or on `evp`; Skyrim does it as soon as a condition turns true. Nehrim's
+`MQ09MelvinScript` relies on the first: at stage 10, once the player is within 250, it calls `evp` (which starts the
+greeting) and sets `state` to 2. Converted, Melvin greeted at 320 to 350 units with the player standing still
+(2026-12-22), stage 20 came while `state` was 1, and nothing could set stage 30. A greeting whose actor's script does
+this at the greeting's own stage also tests the variable that block sets. Census: 1 package in Nehrim, 0 in Oblivion,
+Knights and Morrowind_ob. The ForceGreet distance itself stays as it is
+([tried and removed](#forcegreet-walks-up-to-300)).
+
+## A scripted greeting is given once
+<a id="a-scripted-greeting-is-given-once"></a>
+
+**Code:** `tes5_import/packages/greet_once.py` (`TES4ForceGreetOnce`), used by `dialogue/force_greets.py`.
+
+Vanilla's ForceGreet root (0003C1C4) stacks two greet branches: the first needs `GetDetected(player)`, the second runs
+when "Player must be detected?" is off (the default). An actor that has not noticed the player greets through the
+second; if it notices the player before that line is over, the first starts and greets again once its voice is free. A
+normal greeting has its conversation open by then. A line with the Goodbye flag opens none (the engine only says it),
+so the second greeting picks another line and opens its menu. TES4's `StartConversation` tests no detection.
+
+Nehrim MQ06: Melvin's "Exzellent!" (Goodbye, sets 31) after the golem fight, then "Ja? Was gibt es?" with the topics
+Persuasion, Der Orden and Das Sanktum, and he stood there instead of going into the sanctum: about 1 reload in 7 when
+the last golem died beside him. Breakpoints (1.6.1170): two creations of the ForceGreet step (0x46b7b0) for one request
+in every menu run, in different nodes of the package's tree; one in the clean runs.
+
+Ruled out, each by a run: the slot emptied late or never (`TES4_ForceGreetDone` patched), `ResetAI` from
+`TES4Polyfill.ForceGreet` (never called), an `evp` or SetAlert during the line, and Must Complete on the keep copies.
 
 ## A force greet opens the GREETING pool when another quest outranks its own
 <a id="a-force-greet-opens-the-greeting-pool"></a>
@@ -1380,6 +1575,107 @@ radius 64) instead. It holds wherever the actor is when the fallback takes
 over, so it neither pulls back an actor a script `MoveTo`'d nor lets one wander.
 Other NPCs keep `DefaultMasterPackageList`. Creatures are unchanged, since their
 PKID always ends in vanilla's always-valid `DefaultMasterPackageCreature`.
+
+<a id="an-actor-keeps-its-package"></a>
+## An actor none of whose packages holds goes on with the one it runs
+
+**Code:** `tes5_import/packages/keep_current.py` (`add_keep_copies`, from `pipeline_finalize._finalize_records`).
+
+The rule above covers an actor with NO package. One that is running a package and then has none valid
+keeps it in the source: `PackageList::FindCurrentPackage` (fnv_decomp packagelist.cpp, 0x0067e780) walks
+the list and, when nothing passes, `return selection.current;`. And it only walks the list on `evp`, with no
+package, or when the game hour changes (`MiddleLowProcess_CheckforNewPackage`). Skyrim instead drops to the
+default package list at once.
+
+Nehrim MQ04 shows it: Kim's `MQ04KimFollowPackagePlayer` is `GetStage MQ04 == 60`, and
+`MQ04ScriptFestung` sets 61 (the player found the gear chest) with nothing else of hers valid until 65. In
+the source she follows the player out through the secret passage to the Templer's House, whose trigger
+(`MQ04TriggerSanktumScn`) needs her there; converted, she stood at the chest (run n54).
+
+Each package an NPC or creature lists that can stop holding (conditions or a schedule; not a force greet)
+gets a keep copy (`<EDID>Keep`): unowned, any time, no Once Per Day, no fragments, and only the gate
+`GetIsCurrentPackage` original OR own-list copy OR itself. The copies end the actor's list (a creature's
+before `DefaultMasterPackageCreature`), so any authored package that holds outranks them, as it would win
+the source's next evaluation. They are allocated after every other generated record and patched into the
+written actors (as the creature chains are): allocated in the package plan, 2 of Nehrim's 1,283 took the
+FormIDs of an existing DLBR and NAVM, which then moved.
+
+<a id="a-travel-that-ends-in-a-move-is-not-kept"></a>
+### A Travel whose end block moves its actor gets no keep copy
+
+**Code:** `packages/moved_at_end.py`.
+
+In Shivering Isles SE03A, Grommok's `OnPackageEnd SE03GrommokChamber1Done` clears the package's own condition
+(`PackGromExit`) and `MoveTo`s him to chamber two. With a keep copy he went on with `SE03GrommokChamber1DoneKeep`,
+walked back toward chamber one, and stood at the shut waiting-room gate (-4202 9701, about 8,600 from
+`Chamber2GrommokStarts`; 2026-12-21, seen in every kept game). `se03a_chamber2` then failed. Skyrim's conditions
+cannot tell a finished Travel from one under way (`GetIsCurrentPackage` is 1 for both), so the authored move decides:
+5 gated Travels in Oblivion.esm (SE03 Grommok 2, Syndelius 1; `MS11CariusLeavesBradonS`; `TG03MyvrynaToJail`), none in
+Nehrim. A move of another actor does not count.
+
+**Ruled out: no copy for any Travel.** That dropped 1,493 copies, and a Travel whose conditions fail on the way would
+stop there. Chamber two also stalled for another reason, the
+[end of a copy](script_convert.md#a-keep-copy-ends-as-its-original).
+
+<a id="a-moved-traveler-lets-go-on-arrival"></a>
+### A moved traveler lets go of its copy at the destination
+
+**Code:** `packages/moved_at_end.py` (`destinations_of_moved`), `packages/keep_current.py` (`short_of`).
+
+Nehrim MQ07: Captain Blei's Travel to the ship (stage 55) is finished when stage 70 runs `KaeptnBleiRef.MoveTo
+MQ07KapitaenBleiMarkerArktwend`. The source's MoveTo stops him and calls `CheckForNewPackage` (fnv_decomp
+`Script_MoveToFunctionBase` 0x005ccb20, `LowProcess::CheckForNewPackage` 0x0090a1a0): nothing holds, the current
+package stays, and its procedure, already at "done", does not start over. He waits in Arktwend. Skyrim runs a finished
+package again, so the keep copy took him back to the Wellenfels dock within a second (2026-12-22, by script and by
+console), and nobody set stage 85.
+
+So the keep copy of such a Travel holds only while the actor is more than 128 units from its destination
+(`GetDistance`). There he drops to `TES4StandStill`, which leaves him standing and lets a `MoveTo` stand (measured:
+moved to Arktwend, he stayed). On the way the copy holds as before. Limited to a Travel near a reference whose actor
+some script line moves by name and falls back to standing still; one whose fallback is a sandbox would wander off.
+
+A package a script waits on by name (`OnPackageDone <package>`, `OnPackageEnd <package>`: `end_block_packages`) keeps its
+copy to the end. Shivering Isles' Grommok let go 128 units short of his marker, so the package never finished, its
+end block never ran and SE03A stopped in the second chamber (2026-12-22). Leaving those out took Oblivion from 970 to 850
+packages and Nehrim from 321 to 239; Captain Blei keeps the rule.
+
+Ruled out: holding his AI off during the move (`tai`), which the copy outlived.
+
+<a id="a-traveler-arrives-while-the-player-rests"></a>
+## An off-screen traveler arrives while the player rests
+
+**Code:** `tes5_import/packages/rest_travel.py` (`add_rest_travel`, after the keep copies in
+`pipeline_finalize._finalize_records`); `script_convert/static_scripts/TES4_RestTravel.psc`.
+
+**Skyrim's low process never moves an actor.** Measured 2026-12-19 on Nehrim's Merzul (run n57): an actor whose
+cell has not loaded since the game loaded has an AIProcess at process level 3 (1.6.1170: `actor+0xF8`, level at
+`+0x137`, derived at 0x6e9548 from which sub-process blocks exist: no middle-low block = 3). His Travel to the
+Sanktum roof (MQ03MerzulPackageTravel01) was current for a whole game day, through 22:00 starts and the Wait menu,
+and he never left his study; `evp`, `resetai`, `moveto` onto himself and disable/enable leave him at level 3.
+Once his cell had loaded for three seconds he stayed at level 1 and travelled off-screen at the next 22:00.
+
+**The source teleports him while the player rests.** TES4's low process moves a traveler outside its package
+radius after distance / speed, at once when the player sleeps or rests, otherwise only while neither the actor's
+cell nor the target's is buffered (fnv_decomp `LowProcess::ProcessPatrolTravelingToNextRef`). Nehrim's MQ03
+relies on it: the player waits on the roof for midnight and Merzul is there.
+
+**The fix.** Every persistent placed actor whose base lists a Travel (TES4 `PKDT.Type` 6) goes on
+`TES4RestTravelers`; every package converted from such a Travel, with its own-list and keep copies, on
+`TES4RestTravelPackages`. A start-game quest `TES4RestTravel` runs `TES4_RestTravel`, which on each close of the
+Sleep/Wait Menu (SKSE `RegisterForMenu`) calls `MoveToPackageLocation` on every listed actor whose 3D is not loaded
+and whose current package is on the second list. On the level-3 Merzul that native's work function (0x673d10) put
+him on his marker. The records are allocated after the keep copies, so no existing FormID moves. Not covered: the
+source's teleport while neither cell is buffered (an off-screen schedule with the player away and not resting).
+
+<a id="a-traveler-through-a-door-lands-on-its-destination"></a>
+**A traveler whose path keeps failing is warped along it, by the engine.** `MovementPlannerAgentWarp` (1.6.1170
+`0x796490`; `bWarpOnConsecutiveFailures`, `iWarpMaxPathFailureCount` 3, `fWarpMaxTime` 5, all `:Pathfinding`) sends
+`MovementMessageWarpToLocation` to an actor after three failed paths, once out of view or 5 s later. Nehrim's
+thief Narel (MQ05) showed it: with the player standing on the arrival spot of Reman's house door he had no way out,
+stood against the player for 5 to 18 game seconds, and was then put down his 11,000-unit route to
+`MQ05NarelMarker01` in about 1 game second (message and stack read in the debugger, 2026-12-21). His escape test
+(`GetDistance Player > 3500`) fired. With the player a few steps inside he walks out at about 400 units/s. Nothing
+in the conversion moves him; a test must not park the player on a door's arrival spot.
 
 <a id="current-location-radius-0-is-near-self"></a>
 ## A radius-0 current location is near self
@@ -1700,7 +1996,9 @@ exactly that (Uriel at the prison cell, walking no closer than 211 units and nev
 
 Slots, copied from MS05InductionForcegreet (0001703F): [0] Topic, [1] trigger location, [2] greet
 location, [3] forcegreet distance, [4, 5] Bools, [6] SingleRef = who to greet, [7] leash location, the
-rest Bools and one Float. Slot 5 ("Player must be detected?") is 1 in vanilla.
+rest Bools and one Float. Slot 5 is "Greet Using Preferred Path?"; "Player must be detected?" is UNAM 79,
+and it is 0 in all 176 vanilla packages. The conversation also waits for the actor's 3D to have faded in
+([hear-looks-round](headless_testing.md#hear-looks-round)).
 
 Every Location default matters. An unset Location slot falls back to `_null_location()` = type 3 "near
 EDITOR location", which sends the actor walking back to where the CK placed him instead of to the player

@@ -86,6 +86,16 @@ Measured on the 2026-11-19 imports (`tools/dialog/voice_audit.py`, before -> aft
 - Morrowind_ob is almost entirely unvoiced: 3,709 lines that state their speaker audience lost the inherited gate; its 13 newly gated voiced lines all have their file.
 - Every humanoid voice type an Oblivion NPC uses has recordings; 20 Nehrim NPCs (`TES4MaleImperial`, `TES4FemaleHochelf`, `TES4FemaleImperial`) have none, so they no longer get voiced generic lines they could never play.
 - Recorded sets are at most 14 voice types (Oblivion), so the OR-chain stays inside the engine's condition limit.
+<a id="a-said-topic-keeps-its-speaker"></a>
+**A topic a script says keeps its speaker (`_topic_audience`, `said`).** A conversation topic whose lines name
+no speaker inherits, as its identity gate, every NPC its quest's lines name (`quest_npc_fids`), so a menu topic
+does not reach every NPC. A topic only scripts speak (`_said_off_menu`: a script Conversation topic, or a topic
+a script says that nothing reveals to the player, `unlock_plan['unreachable']`) never reaches a menu, and the
+script names who says it. Nehrim's `NQ00Soldat01` ("Die Seife ist hier oben ...",
+INFO 00205717, no conditions) is said only by `WachsoldatBranickRef.SayTo Player NQ00Soldat01` in TateScript.
+It inherited NQ00Karick's NPCs (Karick, Tate, Merre, Porim), so Branick's Say played nothing (run n19,
+2026-12-18). Such a topic now keeps only the GetIsID tests its own lines carry.
+
 - **CTDA OR flag**: bit 0 of type byte. Voice type chain: VT1(OR)|VT2(OR)|...|VTn(AND) → evaluates as (any voice type matches) AND (remaining TES4 conditions). LAST voice type CTDA must NOT have OR flag.
 - **Voice type injection order**: Voice type CTDAs are injected BEFORE TES4-converted conditions in INFO. This isolates the OR chain from any trailing OR flags in TES4 data.
 
@@ -854,6 +864,21 @@ Diagnostic that settled it: the console `say <topic>` on a selected actor
 prints every condition it evaluates, and `getav variable03/07/08/09` on the
 speaker shows a live claim token being renewed.
 
+### A refused line is asked again
+<a id="a-refused-line-is-asked-again"></a>
+
+**Code:** `conversations.py` (`_chain_body`), `TES4Polyfill.SayLineUntilBegun`.
+
+Skyrim refuses a `Say` while the speaker is still talking; Oblivion's scheduler waited for the pair to be free. The driver
+used to go on after a refusal and latch `_done<N>` whatever happened, so one refused last line lost its result script for
+good. Measured 2026-12-22 (full main quest, `ambush_a_baurus_warns`; the same stop on 12-19): Baurus was still muttering
+from the fight ("Heh, I'd better cut down on the ale"), so his opener and his "She's dead. I'm sorry, sire", which sets
+CharacterGen 27, were both refused. Only the Emperor's "Captain Renault?" played, and the escape stopped at 26.
+
+Each line is now asked until it begins (`SAY_REASKS`, 8 more times), and the chain latches only when its last line began;
+otherwise the next poll whose gate still holds plays it again, as the scheduler would. A middle line that never begins is
+still passed over. This is the retry that was dropped above for want of an observed refusal.
+
 ### The selection rules (and why each exists)
 
 Restored only when ALL hold:
@@ -1418,6 +1443,36 @@ not degraded -- get the traceback before theorising.
 - **Order matters:** it appends REFRs to `by_type`, so it must run BEFORE the
   CELL/WRLD builders place them — like the leveled-actor shells.
 
+### Speak-as lines get no speaker gate
+<a id="speak-as-lines-get-no-speaker-gate"></a>
+
+**Code:** `tes5_import/dialogue/groups.py` (`_build_injected_ctdas`)
+
+A speak-as line is spoken by a TACT, which has no faction, class or actor base. The importer already
+strips the authored identity conditions of such a line; it must not add its own either. Three added
+gates name who speaks: the plugin-origin faction, the topic's GetIsID chain and the sibling chain.
+All three skip a speak-as INFO; the quest, unlock and state gates stay. Nehrim's god Arkt says six
+lines in the Stormwend vault: the first authors `GetIsID` and played, while the other five author
+nothing, got the added gates and were silent, with no subtitle (run n72).
+
+### A script speaking as another from its own reference
+<a id="a-script-speaking-as-another-from-its-own-reference"></a>
+
+**Code:** `tes5_import/dialogue/speak_as.py` (`_self_sites`, `self_scene_props`),
+`tes5_import/base/object_scripts.py` (`_plan_self_speakers`), `script_convert/commands.py` (`say`).
+
+A receiver-less `Say <topic> <flag> <NPC>` in an object script (Nehrim's MQ02TriggerSaranthaSCN: the
+shadow world's trigger zone says Sarantha's "Willkommen, Schattengeborener") has no emitter EditorID,
+so it was a plain `Self.Say(topic)` on a voiceless trigger: no line, no subtitle (run n48). Nehrim has
+40 such scripts, Fallout 3 11, Oblivion and New Vegas none.
+
+Every placed reference whose base runs the script is an emitter, keyed `ref<authored FormID>`
+(stable: authored data). Each gets its own speaker TACT, clone and scene, as a named emitter does.
+The script names the scene `TES4Scene_self_<voice>_<topic>`, one name for all its references, so
+the binding is per reference: the reference re-declares its base's script in its own VMAD with that
+property set to its own scene, which is how vanilla gives placements their own property values
+(3,779 of Skyrim.esm's 4,383 scripted placements re-declare a base script).
+
 ## <a id="adopting-a-masters-synthesized-records"></a>Adopting a master's synthesized records
 
 **Code:** `tes5_import/import_main.py` (`_adopt_master_special_records`),
@@ -1934,7 +1989,12 @@ Now the call says `TES4Greeting_<Quest>`: the GREETING topic of the quest owning
 the calling script's own quest when it owns some, else the highest-priority one (`GreetingIndex.quest_for`).
 That topic exists only after Phase 5, so the property holds the quest's own FormID until
 `patch_scripted_greetings` rebinds it in the written records. The speaker's lines take `IsInDialogueWithPlayer
-== 1 OR TES4ScriptedGreeting == 1`, and `SayGreeting` holds that global at 1 for half a second around its Say.
+== 1 OR TES4ScriptedGreeting == 1`, and `SayGreeting` holds that global at 1 around its Say. An actor's greeting
+first waits until the speaker is free, then is asked again (`SAY_REASKS`) until it begins (`_AwaitLineStart`, shared
+with `SayLine`); the global is 1 only while a line is asked. TES4's Say cut in on the line the actor was speaking;
+Skyrim drops the new one. Nehrim MQ01Tate (2026-12-19, run n40): TateScript's stage-35 `Say Greeting` ("Die
+Verstaerkung ist da!") landed on Tate's combat grunt "Argh!" and was lost in 2 of 2 runs; a talking activator
+keeps the single Say with the half-second hold.
 FO3 callers: MQ05 x3 (intercoms, all MQ05), MS01QuestScript x8 (the Megaton kids, MS01 / MS01Fin /
 DialogueBigtown, MS01 its own); import: 4 rebinds, +1 GLOB, 84 INFOs gated, 0 FormIDs moved. FNV: 25 rebinds,
 placed refs in CELL groups included (Lucky 38 elevator ACHRs). Limit: only the plugin's own lines are indexed (a

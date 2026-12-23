@@ -51,6 +51,7 @@ from script_convert.commands_falloutnv import (quest_objective_indices,
                                                set_quest_objectives)
 from script_convert.poll_interval import quest_script_delays
 from script_convert.redress import armor_names, redress_runs
+from script_convert.awaited_lines import awaited_lines
 from script_convert.say_to_done import fragment_calls, say_to_done_hooks, say_to_done_topics
 from script_convert.package_fragments import package_fragment_name, package_psc, scene_fragment_name, scene_psc
 from tes5_import.packages.scripts_falloutnv import package_sections, package_texts
@@ -75,6 +76,7 @@ from tes5_import.dialogue.conversations import (build_conversation_plan,
                                                 generate_driver_psc)
 from tes5_import.dialogue.say_topics import build_force_greet_slots
 from tes5_import.dialogue.say_topics import build_force_flee_slots
+from tes5_import.packages.touch_cast_calls import build_touch_cast_slots
 from tes5_import.packages.use_weapon_calls import build_use_weapon_slots
 from tes5_import.dialogue.unlocks import (SAID_ONCE_PREFIX, build_unlock_plan,
                                           said_once_global)
@@ -158,7 +160,8 @@ def script_worker_init(xref, output_dir, info_reveals, service_topics,
                         quest_delays=None, quest_objectives=None,
                         conversation_starts=None, force_greet_slots=None,
                         force_flee_slots=None, choice_tests=None, say_to_done=None,
-                        begin_scripts=False, objective_mirrors=None, use_weapon_slots=None):
+                        begin_scripts=False, objective_mirrors=None, use_weapon_slots=None,
+                        touch_cast_slots=None):
     """Seed one worker with the parent state that spawning does not carry.
 
     `namespace` is installed FIRST: the generated-script prefix derives from
@@ -205,6 +208,7 @@ def script_worker_init(xref, output_dir, info_reveals, service_topics,
     ScriptConverter.force_greet_slots = force_greet_slots or {}
     ScriptConverter.force_flee_slots = force_flee_slots or {}
     ScriptConverter.use_weapon_slots = use_weapon_slots or {}
+    ScriptConverter.touch_cast_slots = touch_cast_slots or {}
     # script EditorID -> button-MessageBox MESG plan; the importer writes the
     # records this makes the converter reference (message_menus.py).
     ScriptConverter.message_menus = message_menus or {}
@@ -255,6 +259,12 @@ def _chunk(records: list, size: int):
 # High-level conversion functions
 # ===========================================================================
 
+def _index_lines(by_type: dict, xref):
+    """Give `xref` the tables a scripted Say reads: greeting speakers and awaited lines."""
+    xref.greetings = GreetingIndex(by_type)
+    xref.awaited_lines = awaited_lines(by_type)
+
+
 def build_script_context(export_dir: str, output_dir: str) -> dict:
     """Everything a script-conversion worker needs, built ONCE per plugin.
 
@@ -273,7 +283,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
     xref = build_xref(export_dir)
     by_type = load_records(export_dir, ('DIAL', 'INFO', 'QUST', 'SCPT', 'NPC_',
                                         'MESG', 'PACK', 'TERM'))
-    xref.greetings = GreetingIndex(by_type)
+    _index_lines(by_type, xref)
     _index_script_reads(export_dir, xref)
     unlock_plan = build_unlock_plan(by_type)
     print(f'    AddTopic unlocks: {len(unlock_plan["gated"])} gated topics, '
@@ -319,11 +329,19 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
                 say_to_done_hooks(by_type, say_topics),
                 is_fallout_export(by_type),
                 objective_mirrors(by_type),
-                build_use_weapon_slots(by_type))
+                build_use_weapon_slots(by_type),
+                _touch_cast_slots(export_dir, by_type))
     stats['written'] = _drain_written()
     return {'initargs': initargs, 'scpt_work': scpt_work,
             'info_work': info_work, 'qust_work': qust_work, 'pack_work': pack_work, 'term_work': term_work, 'stats': stats,
             'owner': owner, 'shared': shared}
+
+
+def _touch_cast_slots(export_dir: str, by_type: dict) -> dict:
+    """The importer's touch-cast pool slots, from the same records it reads."""
+    spells, creatures, people = (load_chain_records(export_dir, sig) for sig in ('SPEL', 'ACRE', 'ACHR'))
+    calls = {**by_type, 'CREA': load_chain_records(export_dir, 'CREA')}
+    return build_touch_cast_slots(calls, spells, people + creatures)
 
 
 def _index_script_reads(export_dir: str, xref) -> None:

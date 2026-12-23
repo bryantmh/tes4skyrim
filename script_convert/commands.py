@@ -19,14 +19,14 @@ argument text -- so those are properties of the CALL and live on it.
 from script_convert import resolve_name as _resolve_name
 from script_convert.constants import (
     ANIM_GROUP_EVENTS, ATTRIBUTE_STUB_VALUE, AV_ARGUMENT_NAMES, CASTABLE, CONV_WALK_VAR,
-    FORCE_FLEE_QUEST, FORCE_GREET_QUEST, PLACED_REF_SIGS, PRIMARY_STATS, TES4_ASSAULT_BOUNTY,
+    FORCE_FLEE_QUEST, FORCE_GREET_QUEST, PLACED_REF_SIGS, PRIMARY_STATS, TES4_ASSAULT_BOUNTY, TOUCH_CAST_QUEST,
     SPLIT_SKILLS, TES4_MISC_STAT_NAMES, TES4_MURDER_BOUNTY,
     TES4_STEAL_BOUNTY, is_generated_script_type,
     record_type_to_papyrus, safe_property_name, papyrus_script_name
 )
 from script_convert.command_rows import (
     ACTOR, COMMAND_ROWS, GMST_TO_ACTOR_VALUE, ACTOR_VALUE_FUNCTIONS,
-    ACTOR_VALUE_READ_FUNCTIONS, Cmd, param_types
+    ACTOR_VALUE_READ_FUNCTIONS, SELF_EMITTER, Cmd, param_types
 )
 from script_convert.context_setup import add_topic_call
 from script_convert.symbols import RESTRAINED, SCRIPTED_USES, owned_formlist
@@ -45,6 +45,7 @@ from tes5_import.actors.confidence import (
     FACTION_EDID as CONFIDENCE_FACTION, FLEE_SPELL_EDID as CONFIDENCE_FLEE_SPELL,
     MARGIN_FACTION_EDID as FLEE_MARGIN_FACTION, SCALE_EDID as FLEE_HEALTH_SCALE)
 from tes5_import.dialogue.say_topics import flee_key
+from tes5_import.packages.touch_cast_calls import touch_cast_key
 from tes5_import.actors.disposition import (AGGRESSION_FACTION, DISPOSITION_FACTION,
                                             HOSTILE_FACTION)
 from script_convert.stat_access import (actor_subject, attribute_call, custom_skill_call, karma_call, kept_skill_call,
@@ -303,13 +304,20 @@ def udf_call(ctx, call) -> str:
 # Dialogue and topics
 # ---------------------------------------------------------------------------
 
+def _awaits(ctx, topic: str) -> bool:
+    """True when the script being converted waits for its line of `topic`: SayToDone, or a stage the line sets."""
+    lines = getattr(ctx.xref, 'awaited_lines', None) or {}
+    return (waits_on(ctx._tree.blocks if ctx._tree else (), topic)
+            or topic.lower() in lines.get((ctx.sc.edid or '').lower(), ()))
+
+
 @command('say', 'sayto', 'saycustom')
 def say(ctx, call) -> str:
     """Say / SayTo -- speak a topic.  SayTo names the TARGET first, the topic second.
 
     Say is on ObjectReference, so its receiver is never promoted to Actor. A
-    poll's Say of a topic its script waits on with SayToDone asks until the
-    line begins (SayUntilBegun). A speak-as site (`Say <topic> <flag> <NPC>
+    poll's Say of a line its script waits on (_awaits) asks until the line
+    begins (SayUntilBegun). A speak-as site (`Say <topic> <flag> <NPC>
     <flag>`) speaks through the importer's voiced TACT and its one-action
     scene. GREETING says the speaker's quest's greeting (say_greeting).
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
@@ -323,12 +331,13 @@ def say(ctx, call) -> str:
         ctx._mark_topic_property(name)
 
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    scene = ctx._say_speak_as(call.ref, parts, call.name)
+    emitter = call.ref or (SELF_EMITTER if call.extends == 'ObjectReference' else '')
+    scene = ctx._say_speak_as(emitter, parts, call.name)
     greeting = '' if scene or name.lower() != 'greeting' else say_greeting(ctx, call, ref)
     if greeting:
         return greeting
     if not scene:
-        if name and ctx._say_may_block() and waits_on(ctx._tree.blocks if ctx._tree else (), name):
+        if name and ctx._say_may_block() and _awaits(ctx, name):
             return f'TES4Polyfill.SayUntilBegun({ref}, {topic})'
         return f'{ref}.Say({topic})'
     if name and ctx.sc.var_types.get(name.lower()):
@@ -1123,7 +1132,7 @@ def cast(ctx, call) -> str:
     """
     if not len(call):
         return None
-    raw = call.source(0).strip()
+    raw = call.source(0).strip().strip('"')
     spell = call.arg(0, 'None')
     # Only claim the Spell typing when the name is still free.  A variable that
     # already resolved to something wider -- a `ref` read out of another
@@ -1142,6 +1151,11 @@ def cast(ctx, call) -> str:
     # and the spell was never cast.
     source = ctx._resolve_objref_ref(call.ref, call.extends)
     target = call.arg(1) if len(call) > 1 else source
+    slot = ctx.touch_cast_slots.get(touch_cast_key(call.ref, raw, call.source(1))) if len(call) > 1 else None
+    if slot and (call.ref or call.extends == 'Actor'):
+        ctx.sc.property_refs[TOUCH_CAST_QUEST] = 'Quest'
+        return (f'TES4Polyfill.CastTouch({TOUCH_CAST_QUEST}, {slot[0]}, {slot[1]}, '
+                f'{_actor_arg(ctx, call)}, {spell}, {target})')
     return f'{spell}.Cast({source}, {target})'
 
 
@@ -1494,7 +1508,7 @@ def dispel(ctx, call) -> str:
     """
     if not len(call):
         return None
-    raw = call.source(0).strip()
+    raw = call.source(0).strip().strip('"')
     kind = _record_type(ctx, raw)
     if kind in ('ENCH', 'ALCH'):
         return ctx.note(f'Dispel {raw} names a {kind} record, which has no '
@@ -1627,7 +1641,7 @@ def get_is_id(ctx, call) -> str:
     still works for actors since Actor extends ObjectReference -- and returns a
     Form, which compares against every base type.
     """
-    operand = call.source(0).strip()
+    operand = call.source(0).strip().strip('"\'')
     # A raw FormID operand (`GetIsID 7`) is a FORM here, never a number.
     edid = ctx._form_operand_edid(operand)
     arg = (_resolve_name.resolve(ctx, edid, call.extends) if edid

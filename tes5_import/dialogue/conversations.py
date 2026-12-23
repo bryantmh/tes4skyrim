@@ -714,9 +714,10 @@ def _gate_exprs(chain):
 
 def _chain_body(chain, i: int, cond: str, say) -> str:
     """One chain's `if` block, latched only once the last line has played."""
-    done_sets = [f'        _done{i} = True']
-    done_sets += [f'        _done{j} = True'
+    done_sets = ['        If _length > 0.0', f'            _done{i} = True']
+    done_sets += [f'            _done{j} = True'
                   for j in chain.get('exclusive_with', ())]
+    done_sets.append('        EndIf')
     body = [f'    ; {chain["owner_quest_edid"]}: head INFO '
             f'{chain["head_fid"]:08X}',
             f'    if {cond}']
@@ -752,9 +753,10 @@ def generate_driver_psc(plan, say_durations: dict = None) -> str:
         return _FALLBACK_LINE_SECONDS
 
     def _say(actor, topic, hop_or_head, topic_edid):
-        """One blocking SayLine, waited out; a drop returns 0 and moves on."""
-        return (f'        Utility.Wait(TES4Polyfill.SayLine({actor}, {topic}, '
-                f'{_fallback(hop_or_head, topic_edid):.2f}) + {_LINE_BEAT})')
+        """One line, asked until it begins and waited out; `_length` is 0 if it never began."""
+        return (f'        _length = TES4Polyfill.SayLineUntilBegun({actor}, {topic}, '
+                f'{_fallback(hop_or_head, topic_edid):.2f})\n'
+                f'        Utility.Wait(_length + {_LINE_BEAT})')
 
     lines = [
         f'ScriptName {plan["script_name"]} extends Quest',
@@ -792,6 +794,7 @@ def generate_driver_psc(plan, say_durations: dict = None) -> str:
         'EndEvent',
         '',
         'Function CheckConversations()',
+        '    Float _length',
     ]
     lines.append('\n'.join(bodies))
     lines += [

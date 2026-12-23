@@ -140,7 +140,14 @@ passive bystander (*"everything else still attacks the horse"*).
 **Skyrim has no Defensive Combat equivalent and needs none** (Skyrim Mod:Mod File
 Format/PACK lists no such flag): the aggression tier already decides whether an
 actor initiates, and every actor retaliates when attacked. **TES5's default IS
-TES4's Defensive Combat**, so the correct conversion is to DROP the bit. Setting
+TES4's Defensive Combat**, so the correct conversion is to DROP the bit. The exact
+rule (2026-12-19, Oblivion.exe 0x64bf13 in 0x64bbc0; FNV `TryStartCombatAction`,
+`DAT_0101786c` = 600.0): with bit 22 on the running package, a combat start is
+refused only when the target stands farther than the package radius (600 under 1)
+from the destination (Follow/Escort/Accompany: the actor itself) AND the target is
+already in combat AND not fighting this actor. An idle target is attacked as
+without the flag, so a per-package Calm stand-in (tried for Nehrim's Narel and the
+Erothin guards) is wrong. Setting
 Ignore Combat is actively harmful — vanilla reserves it (576/5,961 packages) for
 actors who must stay OUT of a scripted fight: horses, the MQ101 stand-still
 archers, `CWFinaleEnemyLeaderWaitForExecution`, `pelagiusHoldPosSleepIgnoreCombat`

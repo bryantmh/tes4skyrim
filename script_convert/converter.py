@@ -116,6 +116,8 @@ class ScriptConverter:
     force_flee_slots: dict = {}
     #: UseWeapon key -> (first alias, slot count), from use_weapon_command.build_use_weapon_slots.
     use_weapon_slots: dict = {}
+    #: touch_cast_key -> (first alias, slot count), from touch_cast_calls.build_touch_cast_slots.
+    touch_cast_slots: dict = {}
     #: True for an FO3/FNV source, whose commands lack TES4's limits (SetScale's 0.5-2.0 clamp).
     fallout_source: bool = False
 
@@ -1195,7 +1197,7 @@ class ScriptConverter:
         which reads None. Leave the name untyped instead -- the AddTopic unlock
         global is what actually drives the topic.
         """
-        key = (name or '').strip()
+        key = (name or '').strip().strip('"')
         if not key:
             return
         # A script LOCAL of the same name wins.  DABoethiaCageOpenScript01
@@ -2415,7 +2417,7 @@ def _speak_as_tokens(pparts: list, fname_low: str):
         return None
     rest = tokens[2:] if fname_low == 'sayto' else tokens[1:]
     topic = (tokens[1] if fname_low == 'sayto' else tokens[0]).strip().strip('"')
-    for t in rest:
+    for t in (t.strip('"') for t in rest):
         if t and not t.lstrip('-').replace('.', '').isdigit():
             if re.fullmatch(r'\w+', t) and re.fullmatch(r'\w+', topic):
                 return topic, t

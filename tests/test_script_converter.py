@@ -1745,6 +1745,24 @@ class TestInertOperandInAChain:
 
 class TestRawFormIdOperands:
 
+    def test_getisid_quoted_operand_binds_the_base_record(self):
+        """`GetIsId "Reman"` names the NPC_ base, quoted or not.  The quoted spelling
+        typed a property keyed `"Reman"`, so `Reman` kept the type of the NPC's
+        actor script, bound to his placed ref, and never equalled a base object
+        (Nehrim MQ05SpellScript: stage 10 never set)."""
+        x = CrossRefGraph()
+        for fid, edid, rtype in (('001BD522', 'Reman', 'NPC_'), ('001BCBB0', 'RemanRef', 'ACHR'),
+                                 ('001BCC00', 'MQ05RemanScript', 'SCPT')):
+            x.formid_to_edid[fid] = edid
+            x.edid_to_formid[edid.lower()] = fid
+            x.record_type[fid] = rtype
+        x.record_scri['001BD522'] = '001BCC00'
+        x.script_formid_to_edid['001BCC00'] = 'MQ05RemanScript'
+        x.record_base['001BCBB0'] = '001BD522'
+        conv = ScriptConverter(x)
+        conv.convert_fragment('if ( GetIsId "Reman" == 1 )\n  return\nendif', 'ActiveMagicEffect')
+        assert {k: v for k, v in conv.sc.property_refs.items() if 'eman' in k} == {'Reman': 'ActorBase'}
+
     def test_getisid_resolves_a_short_raw_formid(self):
         """`GetIsID 7` names the Player NPC_ at 0x00000007.  A number in a FORM
         slot is never a literal, so the 6-digit floor the bare-identifier path
@@ -2312,6 +2330,12 @@ class TestOnAlarmBlock:
         assert 'Event OnCombatStateChanged(Actor akTarget, int aeCombatState)' in text
         assert 'If aeCombatState != 0' in text
         assert 'No Papyrus equivalent for OnAlarm' not in text
+
+    def test_ondrop_ignores_an_item_given_or_destroyed(self, converter):
+        """MQ05BriefScript: AddItem and RemoveItem change the container too, but neither is a drop."""
+        src = 'scn B\nshort state\nbegin OnDrop\nif state == 0\nset state to 1\nendif\nend\n'
+        out = converter.convert_standalone('B', src, 'ObjectReference', 'B')
+        assert 'If akOldContainer && (akNewContainer || Self.GetParentCell())' in out
 
     def test_onstartcombat_gets_state_guard(self, converter):
         source = ('scriptname TestSC\n'
@@ -3069,6 +3093,15 @@ class TestSayTimerConversion:
         # nothing else Says the line
         assert result.count('.Say(') == 0
 
+    def test_quoted_topic_and_spell_register_bare(self, converter):
+        """A quoted EditorID is filed without its quotes, or the importer cannot bind it."""
+        converter._property_refs['AraRef'] = 'Actor'
+        conv_line(converter, 'AraRef.SayTo ArktRef "MQ07AraTalk" 1', 'ObjectReference')
+        conv_line(converter, 'AraRef.Cast "MQ07AraBolt" ArktRef', 'ObjectReference')
+        refs = converter.get_property_refs()
+        assert (refs.get('MQ07AraTalk'), refs.get('MQ07AraBolt')) == ('Topic', 'Spell')
+        assert not [name for name in refs if '"' in name]
+
     def test_speak_as_waits_for_its_line_only_in_a_poll(self, converter):
         """A speak-as Say picks its INFO at the call only if the caller waits.
 
@@ -3395,6 +3428,9 @@ class TestSayTimerConversion:
         qbody = quest.split('Event OnUpdate()', 1)[1]
         assert 'If TES4Polyfill.PlayerIsInDialogue()' in qbody
         assert 'If IsInDialogueWithPlayer()' not in qbody
+        obj = converter.convert_standalone('T', src.replace('sayto player', 'ArmandRef.sayto player'),
+                                           'ObjectReference', 'T')
+        assert 'If TES4Polyfill.PlayerIsInDialogue()' in obj.split('Event OnUpdate()', 1)[1]
         # A poll that never speaks is NOT gated: the gate on ~210 quest polls
         # starved the VM (End fragments 11-17s late -> repeats).
         silent = ('scn T\n\nshort x\n\nbegin gamemode\nset x to 1\nend\n')
@@ -6658,6 +6694,67 @@ class TestGameModeStepsAreRates:
         body = body[:body.index('EndFunction')]
         assert 'akRef.SendModEvent("TES4Track", aiAxis as String, afValue)' in body
         assert '!(akRef as Actor)' in body
+
+
+class TestMovingRefTestedAlongItsPath:
+    """A moving poll's `GetDistance <= R` asks about the path since the last pass, not one sample.
+
+    See docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path.
+    """
+
+    RIDE = ('scn G\nfloat t\nshort x\nbegin GameMode\nset t to t + GetSecondsPassed\n'
+            'set x to t * 119\nSetPos X x\nif GetDistance MarkerRef <= 100\n'
+            'set stage to 7\nendif\nend\n')
+
+    def test_moving_poll_distance_test_is_swept(self, converter):
+        """The gondola's marker test becomes SweptDistance over site 0, with its memo allocated."""
+        out = converter.convert_standalone('G', self.RIDE, 'ObjectReference', 'G')
+        assert 'TES4Polyfill.SweptDistance(Self, MarkerRef, TES4_Sweeps, 0, 0, TES4_SweepPass) <= 100' in out
+        assert 'TES4_SweepPass += 1' in out
+        assert 'Float[] TES4_Sweeps' in out
+        assert 'TES4_Sweeps = new Float[80]' in out
+
+    def test_second_test_of_one_ref_shares_its_position(self, converter):
+        """A second marker test of the same moved ref reads the first site's position (share 0)."""
+        src = self.RIDE.replace('endif\nend', 'endif\nif GetDistance OtherRef <= 100\nset stage to 8\nendif\nend')
+        out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
+        assert 'TES4Polyfill.SweptDistance(Self, OtherRef, TES4_Sweeps, 1, 0, TES4_SweepPass) <= 100' in out
+
+    def test_still_poll_keeps_plain_distance(self, converter):
+        """Without SetPos/SetAngle in the poll nothing glides, so the plain test stays."""
+        src = self.RIDE.replace('SetPos X x\n', '')
+        out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
+        assert 'SweptDistance' not in out and 'TES4_Sweeps' not in out
+
+    def test_far_test_is_not_swept(self, converter):
+        """`> R` asks whether it is away NOW; a path that passed close does not answer that."""
+        src = self.RIDE.replace('<= 100', '> 100')
+        out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
+        assert 'SweptDistance' not in out
+
+
+class TestOwnFarDistance:
+    """A script's own `GetDistance X > R` is false while its reference stands in a cell that is not loaded.
+
+    See: docs/commentary/script_convert.md#own-distance-after-a-door
+    """
+
+    FLEE = 'scn N\nshort flucht\nbegin GameMode\nif %s\nset flucht to -1\nendif\nend\n'
+
+    def _convert(self, converter, test):
+        """The script whose one GameMode test is `test`."""
+        return converter.convert_standalone('N', self.FLEE % test, 'Actor', 'N')
+
+    def test_own_far_test_asks_whether_the_cell_is_loaded(self, converter):
+        """Narel's escape test goes through OwnDistance."""
+        out = self._convert(converter, 'GetDistance Player > 3500')
+        assert 'TES4Polyfill.OwnDistance(Self, ' in out and ') > 3500' in out
+
+    def test_near_and_foreign_tests_stay_plain(self, converter):
+        """`< R` is false at any far distance already, and another reference's distance is not the script's own."""
+        for test in ('GetDistance Player < 1000', 'OtherRef.GetDistance Player > 3500'):
+            assert 'OwnDistance' not in self._convert(converter, test)
+
 
 def _shared_pack_export(tmp_path):
     """Export side of a two-plugin `Pack` mod: Base.esm and its dependent Empty.esp."""

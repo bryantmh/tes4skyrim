@@ -5,6 +5,7 @@ follows what the script's body does with time.
 
 See: docs/commentary/script_convert.md#poll-interval
 """
+from script_convert.tes4 import nodes as N
 
 #: Fastest Papyrus poll the converter emits; an authored delay never goes below it.
 MIN_INTERVAL = 0.1
@@ -14,13 +15,29 @@ def update_interval(sc) -> str:
     """The RegisterForSingleUpdate literal for one script's poll."""
     if sc.quest_delay > 0:
         return float_literal(max(sc.quest_delay, MIN_INTERVAL))
-    if sc.uses_getsecondspassed or sc.moves_in_poll:
+    if sc.uses_getsecondspassed or sc.moves_in_poll or sc.counts_effect_frames:
         return '0.1'
     if sc.uses_say_timer:
         return '0.15'
     if sc.uses_timer:
         return '0.25'
     return '0.5'
+
+
+def counts_effect_frames(blocks) -> bool:
+    """Does a ScriptEffectUpdate block count its own passes: an unconditional `set n to n + 1` of a plain variable?
+
+    See: docs/commentary/script_convert.md#an-effect-that-counts-its-frames
+    """
+    return any(_counts_up(st) for b in blocks if b.btype.lower() == 'scripteffectupdate' for st in b.body)
+
+
+def _counts_up(st) -> bool:
+    """True for `set n to n + 1`."""
+    value = getattr(st, 'value', None)
+    return (isinstance(st, N.Assign) and isinstance(st.target, N.Ident) and isinstance(value, N.BinOp)
+            and value.op == '+' and getattr(value.right, 'text', '') == '1'
+            and getattr(value.left, 'name', '').lower() == st.target.name.lower())
 
 
 def rearm_interval(sc, extends: str) -> str:

@@ -8,6 +8,7 @@ import struct
 
 from output_layout import assets_for
 
+from ..base.actor_triggers import trigger_model
 from ..base.constants import LOD_SIZE_THRESHOLD
 from ..base.mesh_bounds import get_mesh_physics_flags
 from .script_moved import is_script_moved
@@ -83,7 +84,7 @@ def convert_ACTI(rec: dict) -> bytes:
     if water_fid:
         extra += pack_formid_subrecord('WNAM', water_fid)
         extra += pack_subrecord('FNAM', struct.pack('<H', 0))
-    return _simple_object(rec, 'ACTI', extra_subs=extra)
+    return _simple_object(rec, 'ACTI', extra_subs=extra, model=trigger_model(rec))
 
 
 def convert_MISC(rec: dict) -> bytes:

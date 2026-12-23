@@ -46,6 +46,7 @@ from asset_convert.nif.nif_converter_morrowind import (
     opaque_unblended_shapes,
     run_morrowind_fixups, source_root_flags, strip_collision_nodes,
     strip_spinning_doors)
+from asset_convert.nif.trigger_volume import write_actor_twin
 from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path
 from asset_convert.nif.shaders import (ALPHA_BLEND_ENABLED,
                                        ALPHA_DST_ONE, ALPHA_DST_SHIFT,
@@ -69,7 +70,7 @@ from asset_convert.character.head_gear import (is_ground_model,
 from asset_convert.character.morrowind_fill import seat_over_body
 from asset_convert.character.prn_skin import get_prn_bone
 from asset_convert.character.skin_bone_cap import cap_skin_bones
-from asset_convert.nif.nif_passes import (add_animobject_bged, wrap_root_transform,
+from asset_convert.nif.nif_passes import (add_animobject_bged, add_end_poses, wrap_root_transform,
                                           add_bsx_flags,
                                           clamped_sequence_names,
                                           collect_sequence_names,
@@ -1292,6 +1293,7 @@ def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
     with open(dst_path, 'wb') as f:
         f.write(buf.getvalue())
     record_scan_entry(data, output_root(dst_path)[2])
+    write_actor_twin(data, dst_path)
 
     write_weight_variants(data, buf, src_path, dst_path, src_meshes_dir,
                           wearable_plan, creature, race)
@@ -1372,6 +1374,8 @@ def _build_animobject_graph(data, stats, result, dst_path):
     _, meshes_root, model_rel = output_root(dst_path)
     if meshes_root is None:
         return
+    if add_end_poses(data):
+        seq_names = collect_sequence_names(data)
     try:
         bged = generate_animobject_project(meshes_root, model_rel, seq_names,
                                            clamped_sequence_names(data))

@@ -1,0 +1,69 @@
+"""Activators whose trigger script fires for actors alone: they take the mesh twin no spell or arrow touches.
+
+See: docs/commentary/asset_convert_collision.md#actor-trigger-twin
+"""
+
+import os
+import re
+
+from asset_convert.nif.trigger_volume import is_trigger_volume_nif, twin_path
+from asset_convert.sources import source_files
+
+from .master_export import records_of
+from .obstacles import code_lines
+from .text_reader import get_str
+
+#: A block a trigger volume fires, and its filter: the event, then the reference or `player`.
+_BLOCK_RE = re.compile(r'^\s*begin\s+(ontrigger\w*|onhit\w*|onmagiceffecthit)\b[\s,]*"?(\w*)', re.IGNORECASE)
+
+#: Events only an actor raises, whatever their filter.
+_ACTOR_EVENTS = frozenset({'ontriggeractor', 'ontriggermob'})
+
+#: Events whose filter says who raises them.
+_FILTERED_EVENTS = frozenset({'ontrigger', 'ontriggerenter', 'ontriggerleave'})
+
+#: ACTI FormIDs (export hex, upper) -> the twin's model path; built by index_actor_triggers.
+_ACTOR_TRIGGERS: dict = {}
+
+
+def fires_for_actors_only(text: str, actor_refs: set) -> bool:
+    """True when the script has trigger blocks and each one is raised by an actor alone."""
+    blocks = [(m.group(1).lower(), m.group(2).lower())
+              for m in map(_BLOCK_RE.match, code_lines(text or '')) if m]
+    return bool(blocks) and all(event in _ACTOR_EVENTS
+                                or event in _FILTERED_EVENTS and who in actor_refs
+                                for event, who in blocks)
+
+
+def _is_volume(model: str, roots: list) -> bool:
+    """`is_trigger_volume_nif` for the first mesh tree holding `model`."""
+    for root in roots:
+        path = os.path.join(root, *model.lower().replace('\\', '/').split('/'))
+        if source_files.exists(path):
+            return is_trigger_volume_nif(source_files.read_bytes(path))
+    return False
+
+
+def index_actor_triggers(by_type: dict, master_export, mesh_roots: list) -> int:
+    """Record every ACTI of this plugin that takes the actor-only twin; returns the count."""
+    _ACTOR_TRIGGERS.clear()
+    own = [(get_str(r, 'FormID'), r) for r in by_type.get('SCPT', [])]
+    scripts = {fid.upper(): get_str(r, 'SCTX') for fid, r in records_of(master_export, 'SCPT') + own}
+    placed = records_of(master_export, 'ACHR', 'ACRE') + [(None, r) for s in ('ACHR', 'ACRE') for r in by_type.get(s, [])]
+    actors = {get_str(r, 'EditorID').lower() for _fid, r in placed} - {''} | {'player', 'playerref'}
+    actor_only = {fid for fid, text in scripts.items() if fires_for_actors_only(text, actors)}
+    volumes = {}
+    for rec in by_type.get('ACTI', []):
+        model = get_str(rec, 'Model.MODL')
+        if not model or get_str(rec, 'SCRI').upper() not in actor_only:
+            continue
+        if model.lower() not in volumes:
+            volumes[model.lower()] = _is_volume(model, mesh_roots)
+        if volumes[model.lower()]:
+            _ACTOR_TRIGGERS[get_str(rec, 'FormID').upper()] = twin_path(model)
+    return len(_ACTOR_TRIGGERS)
+
+
+def trigger_model(rec: dict) -> str:
+    """The model the converted ACTI names: its actor-only twin, or its own."""
+    return _ACTOR_TRIGGERS.get(get_str(rec, 'FormID').upper()) or get_str(rec, 'Model.MODL')

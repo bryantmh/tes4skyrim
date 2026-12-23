@@ -1,9 +1,11 @@
-"""The converter's own root for a TES4 Travel to one seat: vanilla Sit once the seat is near, else Travel to it.
+"""The converter's own root for a TES4 Travel to one seat: a Travel to the seat, then vanilla Sit.
 
 TES4 Travel whose exact destination is a furniture reference = go and sit in it, wherever it is. Vanilla Sit
 (00019715) runs Find beside its Travel, and Find never finds a seat in another cell: Baurus stood on such a
-package in the cell next to the chair for 3600 ticks. Here the Sit tree is vanilla's node for node, and only
-its Find carries GetDistance(seat) < SIT_REACH, so the Travel beside it takes the actor to the seat first.
+package in the cell next to the chair for 3600 ticks, and Porim stood for game hours ~460 from his boat seat
+with Find and Travel side by side. Here a Travel to the seat itself (radius 0) runs first, then vanilla Sit's
+tree node for node, its Find gated on GetDistance(seat) < SIT_REACH. Both Travels read the Sit Location,
+which the converter puts at the seat with radius 0 (a vanilla pattern: TG08BMercerWaitsAtStatue).
 The condition reads a SingleRef input (as every vanilla package-data GetDistance does); a TargetSelector there
 faults the engine.
 See: docs/commentary/tes5_import_package.md#sit-in-a-seat-in-another-cell
@@ -53,11 +55,11 @@ def sit_at_template():
 
 
 def _procedure_tree() -> bytes:
-    """Vanilla Sit's tree, node for node, with its Find gated on the seat being within SIT_REACH."""
+    """A Travel to the seat, then vanilla Sit's tree node for node, its Find gated on the seat being within SIT_REACH."""
     find = procedure('Find', 0, (0, 1, 2, 8, 0xFF), ctdas=(nearer_than_gate(SEAT_UNAM, SIT_REACH),))
     reach = branch('Sequence', (procedure('Travel', 1, (0, 8, 8)), procedure('Wander', 0, (0, 6, 8, 0xFF))))
     sit = branch('Simultaneous', (procedure('Sit', 1, (2,)), procedure('Wait', 0, (3, 4))), flags=2)
-    return branch('Sequence', (branch('Simultaneous', (find, reach)), sit))
+    return branch('Sequence', (procedure('Travel', 1, (0, 8, 8)), branch('Simultaneous', (find, reach)), sit))
 
 
 def sit_at_root_record(fid: int) -> bytes:

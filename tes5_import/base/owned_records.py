@@ -15,9 +15,10 @@ from .master_export import values_of
 from ..overrides.adoption import adopted_formid, generated_formid
 from ..packages.ambush_near import AMBUSH_NEAR_EDID, ambush_root_record, set_ambush_template_fid
 from ..packages.sit_at import SIT_AT_EDID, set_sit_at_template_fid, sit_at_root_record
-from ..packages.escort_when_near import (ESCORT_HOLD_EDID, ESCORT_WHEN_NEAR_EDID,
-                                         escort_root_record,
-                                         set_escort_template_fid)
+from ..packages.escort_when_near import (ESCORT_HOLD_EDID, ESCORT_WHEN_NEAR_EDID, LEAD_WHEN_NEAR_EDID,
+                                         escort_root_record, lead_root_record, set_escort_hold_fid,
+                                         set_escort_template_fid, set_lead_template_fid)
+from ..packages.greet_once import GREET_ONCE_EDID, greet_once_root_record, set_greet_once_fid
 from .constants import AMBIENT_GMST_OVERRIDES, ENGINE_GLOBAL_FORMIDS
 from .equivalents import (CUSTOM_VTYP_EDIDS, SPELL_EQUIP_EITHER_HAND,
                           VTYP_EDID_BY_FID, set_voice_type)
@@ -138,11 +139,16 @@ def create_tes4_special_records(writer: PluginWriter):
     hold = made[ESCORT_HOLD_EDID] = WELL_KNOWN_PROPERTIES[ESCORT_HOLD_EDID] = writer.derive_formid(
         'FACT', ESCORT_HOLD_EDID)
     writer.add_record('FACT', one_rank_faction(hold, ESCORT_HOLD_EDID, 'Held'))
+    set_escort_hold_fid(hold)
     made[ESCORT_WHEN_NEAR_EDID] = _emit_template_root(writer, ESCORT_WHEN_NEAR_EDID,
                                                       escort_root_record,
                                                       set_escort_template_fid)
+    made[LEAD_WHEN_NEAR_EDID] = _emit_template_root(writer, LEAD_WHEN_NEAR_EDID, lead_root_record,
+                                                    set_lead_template_fid)
     made[AMBUSH_NEAR_EDID] = _emit_template_root(writer, AMBUSH_NEAR_EDID, ambush_root_record,
                                                  set_ambush_template_fid)
+    made[GREET_ONCE_EDID] = _emit_template_root(writer, GREET_ONCE_EDID, greet_once_root_record,
+                                                set_greet_once_fid)
     made[SIT_AT_EDID] = _emit_template_root(writer, SIT_AT_EDID, sit_at_root_record, set_sit_at_template_fid)
     print('  Created TES4 special records: '
           + ', '.join(f'{k}={v:08X}' for k, v in made.items()))
@@ -297,13 +303,17 @@ def create_force_combat_factions(writer: PluginWriter, master_index=None) -> dic
     atk_fid = writer.chargen_fid_base + 0x42
     vic_fid = writer.chargen_fid_base + 0x43
     attackers, victims = _FORCE_COMBAT_EDIDS
-    for fid, edid, other in ((atk_fid, attackers, vic_fid),
-                             (vic_fid, victims, atk_fid)):
+    add_enemy_pair(writer, (atk_fid, attackers), (vic_fid, victims))
+    return {attackers: atk_fid, victims: vic_fid}
+
+
+def add_enemy_pair(writer: PluginWriter, first: tuple, second: tuple) -> None:
+    """Write two hidden factions, (FormID, EditorID) each, whose only reaction is Enemy of the other."""
+    for (fid, edid), (other, _) in ((first, second), (second, first)):
         subs = pack_string_subrecord('EDID', edid)
         subs += pack_subrecord('XNAM', struct.pack('<IiI', other, 0, 1))
         subs += pack_subrecord('DATA', struct.pack('<I', 0x1))
         writer.add_record('FACT', pack_record('FACT', fid, 0, subs))
-    return {attackers: atk_fid, victims: vic_fid}
 
 
 def create_destroyed_formlist(writer: PluginWriter, master_index=None) -> dict:

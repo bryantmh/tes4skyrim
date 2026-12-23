@@ -269,7 +269,30 @@ The `wrapped` gate in `nif_converter.py` still skips hoisting — not because
 rotation is unsupported any more, but because that case would have to compose the
 WRAPPER's transform too.
 
-## <a id="two-sided-collision"></a>Two-sided collision (FO3/FNV, Morroblivion, or the toggle)
+## <a id="actor-trigger-twin"></a>Trigger boxes only actors touch (2026-12-22)
+
+**Code:** `asset_convert/nif/trigger_volume.py`, `tes5_import/base/actor_triggers.py`
+
+**The crash.** Nehrim's MQ08 battle ended the game in 7 of 9 runs. Skyrim updates each projectile as its own job on
+a worker thread. A spell that hits a reference that is not an actor adds its effects to that reference's
+`NonActorMagicTarget`, a list with no lock. Two spells hitting the same trigger box in one frame corrupt it. The
+boxes were `MQ08Performance01TrigBox` (0021FEA7) and `SanktumRemovePlayerTrigBox` (00232828).
+
+**Why ours were hit.** Oblivion authors a trigger box as a mesh whose phantom is on TRIGGER (12), and 12 touches
+spells and arrows in Skyrim. Skyrim's own trigger boxes are primitives: `ExtraCollisionData` (`XTRI`) picks the layer
+and, when there is none, the engine uses ACTORZONE (22; 1.6.1170, 0x2e639d). Layer 22 touches character controllers
+only. Vanilla keeps 12 for trap parts. `XTRI` is read for primitives only, so it cannot move a mesh's phantom.
+
+**The rule.** A trigger volume is a mesh that draws nothing in game (an `EditorMarker` does not count), has no rigid
+body and has every phantom on 12: `trigzone01`, `trigzone02`, `triggerareacylinder01`, `triggermobile`, `killbox01`,
+`spelltarget` and the Fallout trigger boxes. The mesh itself is unchanged; the converter also writes
+`<name>_actorzone.nif` with the phantom on 22. An ACTI takes the twin only when its script has trigger blocks and
+an actor raises every one of them: `OnTriggerActor`, `OnTriggerMob`, or `OnTrigger*` filtered to the player or a
+placed actor. An unfiltered `OnTrigger`, an object filter, `OnHit*`, `OnMagicEffectHit` or no trigger block at all
+keeps the original (`spelltarget` boxes exist to be hit by spells). Fires, gas clouds and tripwires draw something
+or have a body, so they never match.
+
+## <a id="two-sided-collision"></a>Two-sided collision (every plugin but Oblivion's own, or the toggle)
 
 **Code:** `cms_builder.two_sided_mesh`, `cms_builder._add_reverse_faces`, `cms.decode_cms_authored`,
 `collision_winding.authored_facing`, `core/collision_options.py`
@@ -315,7 +338,7 @@ a long fall can tunnel; recheck any single-point difference from rest before cal
 
 **Which meshes.** FO3/FNV sources (`is_fallout_source`) and Morroblivion's own meshes
 (`is_morroblivion_mesh`, wherever a hybrid build copied them) always; any other plugin by default, unless
-`ONE_SIDED_DEFAULT_PLUGINS` names it: Oblivion's official plugins and Nehrim. `--two-sided-collision`,
+`OBLIVION_PLUGINS` names it: Oblivion's official plugins. `--two-sided-collision`,
 `--no-two-sided-collision` and the GUI's "Two-sided collision" override it. A mod's winding cannot be trusted
 (Better Cities, below), and the source engines collide both sides anyway, so the default costs only data.
 
@@ -325,6 +348,35 @@ architecture meshes with a walkable drawn surface had over 20% of it with collis
 one second at 2, and watched for longer fell 610 to 3,247 units at 3; none of 16 up-facing points dropped him.
 Two-sided: 0 of 32 fall, and no mesh has any down-only floor. Drop from REST: `setpos` keeps the fall speed, and a
 first test without it gave one false fall.
+
+<a id="nehrim-floors"></a>**Nehrim (two-sided since 2026-12-22).** Its own dungeon pieces have floors whose collision faces only
+down. In 622 of its interiors, 4,622 of 706,908 walkable samples did (worst `tunnel01stair01`, `tunnel01junction02`,
+`rfpitbaseexithalllong`, `cathedral01intapsis`). In game: 9 of 12 drops fell through ErothinKathedrale's floor and 6
+of 24 through the AlteZwergenwachtPart01 stairs; two-sided, 0 and 0. The navmesh input reads the authored half, so
+2,465 of 2,501 sampled meshes give it the same triangles and the other 36 differ by at most 0.0002 units.
+
+**A master's mesh is not Morroblivion's (fixed 2026-12-22).** `is_morroblivion_mesh` asks whether
+Morrowind_ob's tree holds the mesh. Since source views (8436f32b, 2026-12-13) that tree also answers with
+its masters' files, so every Oblivion mesh passed and Oblivion.esm shipped two-sided from 2026-12-14
+(210 of 216 sampled meshes with collision). The check now reads only files the plugin owns
+(`source_files.owned_source`): Morrowind_ob owns 6,787 meshes, none of them among Oblivion's 9,472.
+
+<a id="wrong-sided-mod-meshes"></a>**Wrong-sided faces in mod meshes (2026-12-22).** Share of judged
+collision area whose only drawn surface within 6 units faces the other way (clothes, armor, creatures and
+`_far` left out; not checked in game):
+
+| Meshes | Judged | Area facing wrong | Meshes over 20% |
+|---|---:|---:|---:|
+| Oblivion archives (sample) | 359 | 0.60% | 15 |
+| Loose replacers of Oblivion meshes (all) | 2,050 | 1.06% | 69 |
+| Nehrim (sample) | 155 | 2.15% | 7 |
+| ElsweyrPelletine (sample) | 165 | 2.30% | 9 |
+| ElsweyrAnequina (sample) | 171 | 2.78% | 11 |
+| Morrowind_ob (sample) | 177 | 27.87% | 86 |
+
+Of 1,990 replacers judged beside their originals, 11 are worse by over 10% of area and 12 are better.
+Single pieces are plainly inverted: Elsweyr's `palacearcadetop01interior`, `alwalltownarazz2`,
+`buildingloweroriel04`. Those plugins are built two-sided by default.
 
 **The navmesh still reads one facing.** Its inside-an-object test (`native/src/navgrow/world.cpp`,
 a generalized winding number) is zero everywhere on a shell stored both ways, so

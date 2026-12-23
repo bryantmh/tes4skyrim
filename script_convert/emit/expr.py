@@ -475,12 +475,54 @@ def _names_get_container(node: N.Expr) -> bool:
     return False
 
 
-#: Comparison rules, each `(ops, fn)`.  `fn(conv, a, b, node, extends)` is
-#: tried with the operands both ways round and returns either a whole
-#: replacement expression (a string) or the rewritten `(a, b)` pair -- the
-#: driver restores the operand order it was called with, so a rule never has
-#: to track which way round it saw them.
+#: Floats of TES4_Sweeps one swept site keeps (x, y, z, distance, pass); a moving poll holds at most SWEEP_SITES sites.
+SWEEP_SLOTS, SWEEP_SITES = 5, 16
+
+_GET_DISTANCE = '.GetDistance('
+
+
+def _swept_distance(conv, a, b, node, extends):
+    """`A.GetDistance(B) <= R` in a moving poll -> the distance from B to A's path since this test last ran.
+
+    TES4 tests every frame; a pass samples, so a glided ref skips past a marker.
+    See: docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path
+    """
+    sc = conv.sc
+    if not (sc.glide_secs and a is node.left and _is_number(b) and len(sc.sweep_movers) < SWEEP_SITES
+            and isinstance(a, N.Call) and a.name.lower() == 'getdistance'):
+        return None
+    text = emit(conv, a, extends)
+    if text.startswith(_GET_DISTANCE[1:]):
+        text = 'Self' + _GET_DISTANCE + text[len(_GET_DISTANCE) - 1:]
+    at = text.rfind(_GET_DISTANCE)
+    if at <= 0 or not text.endswith(')'):
+        return None
+    mover, site = text[:at], len(sc.sweep_movers)
+    sc.sweep_movers.append(mover)
+    share = sc.sweep_movers.index(mover)
+    return (f'TES4Polyfill.SweptDistance({mover}, {text[at + len(_GET_DISTANCE):-1]}, TES4_Sweeps, {site}, {share}, TES4_SweepPass)',
+            emit(conv, b, extends))
+
+
+def _own_far_distance(conv, a, b, node, extends):
+    """The script's own `GetDistance X > R`, false once its reference is in a cell that is not loaded.
+
+    See: docs/commentary/script_convert.md#own-distance-after-a-door
+    """
+    if not (a is node.left and extends in ('ObjectReference', 'Actor') and isinstance(a, N.Call)
+            and a.name.lower() == 'getdistance'):
+        return None
+    text = emit(conv, a, extends)
+    own = text.removeprefix('Self.')
+    if not own.startswith(_GET_DISTANCE[1:]) or not own.endswith(')'):
+        return None
+    return f'TES4Polyfill.OwnDistance(Self, {own[len(_GET_DISTANCE) - 1:-1]})', emit(conv, b, extends)
+
+
+#: Comparison rules `(ops, fn)`, in order; see `_apply_cmp_rules` for the contract.
 _CMP_RULES = (
+    (('<', '<='), _swept_distance),
+    (('>', '>='), _own_far_distance),
     (('==', '!=', '>=', '<=', '>', '<'), _mismatch),
     (('==', '!='), _base_object),
     (('==', '!='), _self_cast),
@@ -490,7 +532,11 @@ _CMP_RULES = (
 
 
 def _apply_cmp_rules(conv, node: N.BinOp, extends: str):
-    """First rule that rewrites this comparison, or None."""
+    """First rule that rewrites this comparison, or None.
+
+    Each `fn(conv, a, b, node, extends)` is tried with the operands both ways round and returns a whole
+    replacement (a string) or the rewritten `(a, b)` pair; the operand order it was called with is restored.
+    """
     for ops, fn in _CMP_RULES:
         if node.op not in ops:
             continue
@@ -706,9 +752,8 @@ def _split_note(text: str) -> tuple:
 
 
 
-#: Operators where `a op (b op c)` differs from `(a op b) op c`, so an
-#: equal-ranked RIGHT child still needs its parentheses.
-_NON_ASSOCIATIVE = frozenset({'-', '/', '%'})
+#: Ops where `a op (b op c)` differs from `(a op b) op c`: an equal-ranked RIGHT child keeps its parentheses.
+_NON_ASSOCIATIVE = frozenset({'-', '/', '%'} | set(L.PAPYRUS_RANK) - {'&&', '||'})
 
 
 def _operand(conv, child: N.Expr, parent: N.BinOp, extends: str,
@@ -733,8 +778,8 @@ def _operand(conv, child: N.Expr, parent: N.BinOp, extends: str,
 
 
 def _rank(op: str) -> int:
-    """Binding tier of `op`; unknown operators bind tightest (atoms)."""
-    return L.RANK.get(op, L.RANK_ATOM)
+    """Papyrus binding tier of `op`; unknown operators bind tightest (atoms)."""
+    return L.PAPYRUS_RANK.get(op, L.RANK_ATOM)
 
 
 def _as_call(args) -> N.Expr:

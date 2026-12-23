@@ -74,17 +74,20 @@ from .actors.brawl import create_brawl_ability
 from .actors.disease_contact import load_contact_settings
 from .actors.vampirism_morrowind import create_vampirism
 from .actors.disposition import create_disposition_factions
-from script_convert.constants import FORCE_FLEE_QUEST, FORCE_GREET_QUEST, USE_WEAPON_QUEST
+from script_convert.constants import FORCE_FLEE_QUEST, FORCE_GREET_QUEST, TOUCH_CAST_QUEST, USE_WEAPON_QUEST
 from script_convert.chargen_plan import chargen_menu_plan
 from script_convert.context_setup import topic_reveals
 from .packages.force_flee import write_force_flee_quest
+from .packages.touch_cast_calls import build_touch_cast_slots
+from .packages.touch_cast_command import write_touch_cast_quest
 from .packages.use_weapon_calls import build_use_weapon_slots
 from .packages.use_weapon_command import write_use_weapon_quest
 from .packages.actor_wiring import set_stand_still_list
+from .packages.keep_current import kept_list
 from .packages.stand_still import create_stand_still
 from .packages.hosts import PackageHosts, forced_lists
 from .packages.continue_in_combat_falloutnv import load_continue_in_combat
-from .packages.aliases import initially_disabled, masters_then_own
+from .packages.aliases import initially_disabled, keyless_locks, masters_then_own
 from script_convert.evp_window import held_picks
 from script_convert.cross_ref import hosted_script_type, index_record_details
 from script_convert.constants import TALKING_LISTS_PROPERTY
@@ -371,6 +374,7 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
                          getattr(ctx, 'master_index', None), wanted=tes4_source)
     WELL_KNOWN_PROPERTIES.update(create_combat_approach(writer, getattr(ctx, 'master_index', None)))
     set_stand_still_list(create_stand_still(writer, getattr(ctx, 'master_index', None)))
+    WELL_KNOWN_PROPERTIES.update(kept_list(writer))
     set_whole_day_global(create_day_clock(writer, by_type, ctx))
     _step_done('vtyp/special records')
 
@@ -476,6 +480,18 @@ def _prescan_force_greets(by_type: dict, ctx, writer, _SC) -> None:
     weapon_fid = write_use_weapon_quest(writer, weapon_slots, by_type, ctx.master_export if ctx else None)
     if weapon_fid:
         WELL_KNOWN_PROPERTIES[USE_WEAPON_QUEST] = weapon_fid
+    _prescan_touch_casts(by_type, ctx, writer, _SC)
+
+
+def _prescan_touch_casts(by_type: dict, ctx, writer, _SC) -> None:
+    """Mint the pool that walks an actor up to the target of its scripted touch cast."""
+    masters = ctx.master_export if ctx else None
+    every = lambda *sigs: [r for s in sigs for r in values_of(masters, s) + by_type.get(s, [])]
+    _SC.touch_cast_slots = build_touch_cast_slots(by_type, every('SPEL'), every('ACHR', 'ACRE'))
+    fid = write_touch_cast_quest(writer, _SC.touch_cast_slots, by_type, getattr(ctx, 'master_index', None))
+    if fid:
+        WELL_KNOWN_PROPERTIES[TOUCH_CAST_QUEST] = fid
+        print(f"  Scripted touch casts: {len(_SC.touch_cast_slots)} walk to their target")
 
 
 def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: str,
@@ -975,6 +991,7 @@ def _hosted_plan(plan, by_type: dict, ctx, writer, lists: tuple):
     """
     plan.forced_lists = lists
     plan.starts_disabled = initially_disabled(by_type, ctx.master_export if ctx else None)
+    plan.keyless_locks = keyless_locks(by_type, ctx.master_export if ctx else None)
     if not ctx:
         plan.hosts = PackageHosts(writer, {get_formid(r, 'FormID'): r for r in by_type.get('QUST', [])})
     return plan

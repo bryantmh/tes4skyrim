@@ -195,7 +195,7 @@ def pack_keywords(kwd_fids) -> bytes:
 
 
 def _simple_object(rec: dict, sig: str, has_full: bool = True,
-                   has_model: bool = True, extra_subs: bytes = b'') -> bytes:
+                   has_model: bool = True, extra_subs: bytes = b'', model: str = '') -> bytes:
     """Generic simple-object converter.
 
     Produces: EDID + OBND + FULL + MODL + extra_subs; an obstacle base gets the Obstacle flag.
@@ -203,7 +203,7 @@ def _simple_object(rec: dict, sig: str, has_full: bool = True,
     """
     subs = common_header_subs(rec, need_full=has_full, obnd_sig=sig)
     if has_model:
-        path = get_str(rec, 'Model.MODL')
+        path = model or get_str(rec, 'Model.MODL')
         if path:
             subs += pack_string_subrecord('MODL', prefix_path(path))
     subs += extra_subs

@@ -12,6 +12,7 @@
 - [Event / timer conversion](#event-timer-conversion)
 - [Magic / condition helpers](#magic-condition-helpers)
 - [Reaching 100% compile (2026-07-28, 42 → 0 failures)](#reaching-100-compile)
+- [A call reads its callee twice](#a-call-reads-its-callee-twice)
 - [Syntax traps found via Nehrim (2026-07-20, 50.5% → 98.4% compile rate)](#syntax-traps)
 - [OBSE constructs (Nehrim depends on these heavily)](#obse-constructs)
 - [Scripts on placed references](#scripts-placed-references)
@@ -493,6 +494,14 @@ Without it, Nehrim's nightmare cave-in (`TrigZoneACTOR01SCRIPT`,
 moment the cell loaded, set off by loose clutter settling at the zones' edges,
 before Celebro walked into them.
 
+`OnDrop` runs in TES4 when an item leaves its holder for the ground or another container, and not when
+`RemoveItem` destroys it (Obsidian's note in FalloutNV `vSnowGlobeScript`, their issue 22563; Nehrim's
+`Bombenscript01` tests `getContainer == 0` for the container case). `OnContainerChanged` also fires when the item is
+given (no old container) or destroyed (no new container and no reference in the world), so the body runs only on
+`akOldContainer && (akNewContainer || Self.GetParentCell())`. Nehrim's MQ05: Narel's answer adds the letter to the
+player and removes his copy, and `MQ05BriefScript`'s drop block set stage 85 there and then, past the 80 his walk
+to the hideout and greeting wait for.
+
 <a id="onhitwith-ammo"></a>
 **`OnHitWith <ammo>` is read off the shooter, not `akSource`.** For an arrow,
 Skyrim's `OnHit` passes the BOW as `akSource` (CK wiki: "the Weapon, Spell,
@@ -587,6 +596,16 @@ the ones that emit a plausible call which compiles, runs, and does nothing.**
 Audited output carries only 2 `;TODO:` markers across 18,566 scripts, so marker
 counts measure honesty, not correctness — never treat a clean output scan as
 evidence the conversion is complete.
+
+### <a id="quoted-names-register-bare"></a>A quoted form name registers its property bare
+
+**Code:** `script_convert/converter.py:_mark_topic_property`, `script_convert/commands.py` (`cast`, `dispel`)
+
+TES4 lets any EditorID stand in quotes. The body and the property declaration drop them, but a command that
+registers the raw argument filed the property as `"MQ07AranthealConversation"`, quotes included, and the importer
+then found no record of that name and left it out of the VMAD: the script compiled and its topic read None
+("cannot speak a None topic info"). Nehrim had 11 such scripts (ten topics in MQ07, MQ15, MQ20, MQ22 and MQ23, one
+spell); Oblivion, Fallout 3 and New Vegas none. In game Arantheal never answered Arkt over the silver plate.
 
 ### <a id="script-type-property-binding"></a>When an attached script class may stand in for a property type
 
@@ -1229,7 +1248,7 @@ widespread: **115 Returns across 96 scripts**, including quest drivers
 `MS04`/`MS09`/`MS14`). `MG05RockScript` fires one shock bolt per tick and uses
 `return` to serialize six — it fired exactly one bolt, ever.
 
-The poll is armed at three places, each for a different reason (2026-08-16):
+<a id="the-poll-is-armed-at-three-places"></a>The poll is armed at three places, each for a different reason (2026-08-16):
 
 * **top of `OnUpdate`: `RegisterForSingleUpdate(5.0)` — abort insurance
   ONLY.** A runtime error mid-body aborts the event; without this the poll
@@ -1895,6 +1914,24 @@ once (the Paradise cultist, `forceflee ParadiseGrotto01, MQ15ResurrectPad3`);
 FalloutNV a handful of times. Unconfirmed in game, including whether a Flee
 package runs while its actor is in combat.
 
+## <a id="a-scripted-touch-cast-walks-to-its-target"></a>A scripted touch cast walks to its target (2026-12-22)
+
+**Code:** `tes5_import/packages/touch_cast_calls.py`, `touch_cast_command.py`, `commands.cast`,
+`TES4Polyfill.CastTouch`, `TES4_TouchCast.psc`
+
+Oblivion's `<actor>.Cast <spell> <target>` with a Touch spell walks the actor up to the target and casts there.
+`Spell.Cast` casts from wherever the caster stands. Nehrim MQ08 needs the walk: in the Sanctum's hall Merzul stands 790
+from the door, `MerzulSanktumRef.Cast MQ08MerzulTor, MQ08OpenDoor` is the only thing that moves him, and
+`MQ08HalleScript` sets stage 70 once he is within 300 of `MQ08DoorMarker`. Converted, he stood on his mark for good.
+
+A Papyrus call cannot build a package, so each (caster, spell, target) has slots in the `TES4TouchCasts` quest: a Travel
+to within 128 of the target whose end fragment casts the spell and empties the alias. An actor already beside its
+target takes the package too: TES4 casts from a one-time package (0x800), which also ends a
+[Continue If PC Near hold](tes5_import_package.md#start-conversation-replaces-the-running-package). Nehrim MQ09's Melvin
+casts at his gate and calls `evp`; cast directly, he stayed on MQ09GehtZurTuer01 at stage 40 (2026-12-22). In combat the
+spell is cast at once. Sites: 10 in Nehrim, 4 in Oblivion, 0 in
+Knights. An object that casts (12 touch casts in Nehrim, 13 in Oblivion) cannot walk and is unchanged.
+
 ## UseWeapon is a package
 <a id="useweapon-is-a-package"></a>
 
@@ -1979,6 +2016,25 @@ command is the authored indicator: a float stepped once (a say-length padding `s
 (SESheogorathScript, SE03GnarlScript, SE13JyggylagSCRIPT, SEHaskillScript x2, SE32GhostStagingSCRIPT x2,
 TestSkeletalHoundScript, TestDeadScript).
 
+## A timer stops at its limit (2026-12-19)
+<a id="a-timer-stops-at-its-limit"></a>
+
+**Code:** `script_convert/timer_limits.py` `limit_timer_steps`, called from `assemble._load_time_facts`;
+`TES4Polyfill.StepTo`; the converter-made command row `STEP_TO`.
+
+TES4 ran GameMode every frame, so `set Timer to Timer + GetSecondsPassed` followed by `if ( Timer >= Zeit )`
+passed `Zeit` by one frame at most. A converted pass stands for every frame since the last one: under the
+test clock (~11x) a pass covers ~3.3 s. Nehrim's MQ01BootScript moves the boat, the player and Porim to
+`start + Timer * M` and stops at `Timer >= 63`, so the last pass carried all three up to 640 units past the
+landing, into the shore bushes, where Porim stood MovementBlocked (engine type 36) and MQ01Porim stayed 20
+(run n46). The boat script swaps in MQ01BootIdleRef at the authored landing, 640 units behind them.
+
+The rule: a GetSecondsPassed step of a variable (`+` rising, `-` falling) is clipped at each limit a later
+`if` / `elseif` of the SAME body compares that variable against (`>=` rising, `<=` falling; a number or a bare
+variable; a strict `>` is left alone, as landing on its limit fails it). `StepTo` returns the step unchanged unless it would carry the value across the limit
+from the near side, then the step that lands on it. A timer already past a limit steps in full, so a body
+testing several limits stops at each in turn.
+
 ## evp picks before the script goes on (2026-11-29)
 <a id="evp-picks-before-the-script-goes-on"></a>
 
@@ -2038,6 +2094,36 @@ Found on SE03 chamber one: SE03GnarlScript grows the Gnarl with `SetScale TestSc
 1137-1193 over a floor at 95), sank to z -167 and held the game at 0.3-1.2x real time (25x before) with
 the job workers in Havok collision. Measured on the kept game: scale 1 / 2 / 4 / 6.5 at its floor spot
 25-28x; 8.5 sank to z 82 and 0.6x, every time; disabled 26x at once.
+
+## A moving ref is tested along its path (2026-12-19, Nehrim MQ00 gondola)
+<a id="a-moving-ref-is-tested-along-its-path"></a>
+
+**Code:** `script_convert/emit/expr.py` `_swept_distance`, `assemble._sweep_memo`, `TES4Polyfill.SweptDistance`.
+NOT yet confirmed by the user in game.
+
+A TES4 GameMode block runs every frame, so `Ref.GetDistance Marker <= R` on a ref the block moves sees every
+point of its path. A converted pass runs every 0.1 s plus the frames its latent natives wait, and the ref glides
+between passes, so the test samples the path. `SchattenrufGondelScript` (Nehrim MQ00) moves the gondola 5,350
+units in 45 s and advances `SchattenrufGondelvar` 6 -> 7 -> 8 -> 9 only while it is within 100 of each Hirre
+marker (a 182-unit window); 9 is needed for 10, which gives the controls back. At test speed the ride took 4 s
+real and a pass moved the gondola ~240 units: run n38 missed the Var07 window and the player stayed frozen
+(n35 passed by luck). In a moving poll (`sc.glide_secs`), `A.GetDistance(B) <= R` and `< R` become
+`TES4Polyfill.SweptDistance(A, B, TES4_Sweeps, site, share, TES4_SweepPass)`: the distance from B to the straight
+path A covered since that site last ran (5 floats per site in the script's `TES4_Sweeps`: x, y, z, distance and the
+pass number; at most 16 sites). It costs one `GetDistance` per site: the closest approach comes from the two
+distances and the step (triangle sides), and every site after the first testing the same A reads that site's
+position (`share`) once it ran this pass. Each ObjectReference native costs the pass a frame: the first version
+read A's and B's positions at every site (7 natives x 5 sites), the gondola's passes grew, and it stopped up to
+200 short of `SchattenrufGondelAnkunftMarkerRef` (needs <= 300; 1 of 3 failed). The stop is an authored race:
+`SchattenrufGondelHalterungScript` (the holder) keeps its own 45 s timer and enables V02, which ends the gondola's
+motion, so the gondola stops wherever its own timer stood at the holder's last pass (measured: Timer 44.40, x 8985
+instead of ~9057). Oblivion runs both every frame and they differ by one frame; ours differ by up to a pass, so
+pass length decides how short it stops. Only a check made in the PREVIOUS pass starts a path, so a test inside a branch that ran minutes
+ago never sweeps the walk since. A real-time gap (first try, 2 s) was wrong: at test speed `GetCurrentRealTime`
+runs ~11x the wall clock, so consecutive passes looked stale and the Var09 window was missed again. A
+ref that did not move answers its plain distance; a jump of a cell or more (a MoveTo) and refs in different cells
+keep it. Only `<`/`<=` against a number with GetDistance on the left change. Sites: Nehrim 81 in 57 scripts
+(gondolas, mine trains, platforms, statues, boats, traps), Fallout 3 1 (MQ11LDPrimeScript), Oblivion and New Vegas 0.
 
 ## GameMode steps are rates (2026-09-26, confirmed in game)
 <a id="gamemode-steps-are-rates"></a>
@@ -2592,7 +2678,7 @@ New native equivalents found (always check before declaring one absent):
 | `SetEssential` | `ActorBase.SetEssential(bool)` | On ActorBase, not Actor. |
 | `PositionWorld x y z ang ws` | `SetPosition` + `SetAngle` | No worldspace param; dropped. |
 | `ForceFlee` / `Flee` | `SetActorValue("Confidence", 0)` + `EvaluatePackage()` | Skyrim drives fleeing off Confidence — the engine's own mechanism. |
-| `GetAttacked` | `Actor.IsAlarmed() as Int` | |
+| `GetAttacked` | `Actor.IsInCombat() as Int` | |
 | `IsInAir` | `Actor.IsFlying() as Int` | |
 | `con_Save` | dropped | See [console saves are dropped](#console-saves-are-dropped). |
 | `DispelSpell` | `Actor.DispelSpell(Spell)` | Actor-only — must NOT sit in `_OBJREF_SHARED_FUNCTIONS`. |
@@ -2917,6 +3003,50 @@ guaranteed order, so the detach for the old cell could land after
 OnLoad/OnCellAttach had re-armed the poll for the new one and kill a loaded
 actor's loop mid-scene (the CharacterGen escort NPCs went mute this way). The
 gate in OnUpdate stops the loop itself one tick after the reference leaves.
+
+<a id="own-distance-after-a-door"></a>**A script's own "farther than" test after its reference went through a
+door** (`emit/expr.py` `_own_far_distance`, `TES4Polyfill.OwnDistance`). Both games answer FLT_MAX for a distance
+across an interior's walls or between worldspaces. TES4 runs no GameMode on a reference whose cell is not active;
+ours can: `SafeGameModeGate` passes on `Is3DLoaded`, and measured 2026-12-21 on Nehrim's Narel in the street with
+the player indoors, `Is3DLoaded` is 1 while his cell's `IsAttached` is 0. A pass also spans frames, so one begun in
+the street can finish past the door. MQ05NarelScript then read `GetDistance Player > 3500` as true as he ran through
+a door ahead of the player and set `EscapedNarrel` ("Der Dieb ist Euch entkommen."). `GetDistance X > R` on the
+script's own reference now reads 0 when the answer is infinite and that reference's cell is not attached. The gate
+itself is unchanged: it decides every reference poll of every plugin.
+
+### <a id="an-idle-never-unseats-an-actor"></a>An idle never unseats an actor (2026-12-22)
+
+**Code:** `command_rows.py` (`pickidle`, `playidle`), `TES4Polyfill.PlayIdle`.
+
+`PickIdle` has the actor pick an idle; in Oblivion a seated actor stays seated. It converts to the event
+`IdleForceDefaultState`, which in Skyrim resets the actor's whole graph. On a seated actor that ends the furniture
+animation at once and he stands on top of the seat. Measured on Ma'zaddha at his pew in the Sacellum: seated at (290, -231, 2);
+the event put him at (289, -231, 33) with sit state 0. Without it he got up and walked out of the chapel.
+
+Usually he climbs down and sits again. When Herdir's torture bolt did it (`SEHerdirScript`: `TargetRef.PickIdle`) he
+could stay wedged there: after the torture he left the chapel in 6 of 15 replays, and in run si6 he never came to his
+night meeting, so SE05 stopped at 60. `PlayIdle` now sends the event only to an actor who is not in furniture. Sites:
+Oblivion 189, Nehrim 98, New Vegas 3.
+
+### <a id="a-poll-that-waits-for-the-player-to-leave"></a>A poll that waits for the player to leave (2026-12-22)
+
+**Code:** `away_polls.py` (`pass_while_away`), called by `assemble.build`.
+
+The source engine runs a reference's script while the player is elsewhere. `ProcessLists` passes over an actor in
+middle-high processing every 0.15 game hours, in middle-low every 0.3 and in low processing every 1.0, and each pass
+runs its script (fnv_decomp `processlists.cpp`: `UpdateMiddleHighList` 0x0096b810, `UpdateMiddleLowList` 0x0096b470
+and the low list; `TESObjectREFR_RunScript` after `Update`). Our poll re-arms only while its actor is loaded, so it
+ended for good on the first pass after the player left.
+
+SE05 needs those passes. `SEMazaddhaSCRIPT` removes Ma'zaddha once he is indoors and `GetInSameCell Player == 0`,
+and only then does his body appear in his house. The removal hung on a single last pass seeing the player already
+gone. Clean runs passed the case at once (f2) or after 971 checks (f1); from the same checkpoint it then failed 5 of 5.
+
+An actor script whose GameMode asks for the player to be in another cell now re-arms on game time when its gate is
+shut: 0.15 hours after the actor is left, then every hour, until the actor is disabled or loads again. The off-screen
+pass counts one tick of `GetSecondsPassed`, as the source's did. Scope: only scripts with that test, which cannot
+work otherwise. Oblivion 7 (SEMazaddhaSCRIPT, SE14GuardScript, SEUnaArminaSCRIPT, MS45DarMaScript, MS43ScampScript, the
+two BanditSentry scripts), New Vegas 6, Nehrim 0.
 
 ### <a id="carried-items-and-read-books"></a>Carried items and books read from an inventory (2026-09-26, confirmed in game)
 
@@ -3445,7 +3575,14 @@ PTDA type 4):
 |---|---|---|
 | template | HoldPositionWithTravel1024 (0010FAAF) | HoldPositionWithTravel512 (0002A85F) |
 | applies while `GetDistance(target alias)` > | 1024 | 512 |
-| hold radius | 2000 | 512 |
+| hold radius | 1024 (2000 until 2026-12-22) | 512 |
+
+<a id="ranged-hold-radius"></a>**The hold radius equals the travel stop (2026-12-22, Nehrim MQ04, confirmed in game).** It was
+2000 for a ranged attacker, Oblivion's outer band. An archer who had closed in once and then backed off to between 1024 and
+2000 was inside the hold and stood there, target out of sight, for good: Kim on one side of the fortress, the fleeing Solran
+cornered on the other, the player's controls off until he dies. Oblivion's archer ADVANCEs again without a line of
+sight. From a save of that moment, at 25x, Solran was dead within 20 s in 3 of 8 loads at 2000 and in 29 of 34 at 1024;
+in the rest Kim ran backwards into a door frame. The same fight from its start: stuck in 1 of 61.
 
 Both also require `GetDead(target alias) == 0`, and carry the PKDT of vanilla
 `CWFinaleEnemyHoldPositionNearPlayer` (Weapon Drawn, combat interrupt override,
@@ -3541,6 +3678,31 @@ mine-exit finale gives each troll one target (the player) and Merzul one (troll
 A05), so it keeps its pull. Tests:
 `TestStartCombatIsForced::test_same_burst_startcombat_adds_a_target_and_unpairs`,
 `TestCombatApproachPool::test_override_pulls_only_toward_the_current_combat_target`.
+
+## A forced attacker fights only its own targets (2026-12-18, Nehrim MQ01Tate)
+<a id="a-forced-attacker-fights-only-its-own-targets"></a>
+
+**Code:** `TES4_CombatQueue` (`SlotOf`, `ClearSlot`), `tes5_import/actors/combat_approach.py` `_slot_factions`,
+`tes5_import/base/owned_records.py` `add_enemy_pair`.
+
+**Symptom:** after Tate's siege every mage was dead, yet Bartulus, Malte and Kelrim kept Tate (`WachsoldatTateRef`)
+as their combat target, so the player could never talk to him for the reward (run n26).
+
+**Cause:** `ForceCombatNow` made every forced pair hostile through ONE shared pair of enemy factions,
+`TES4ForceCombatAttackers` / `TES4ForceCombatVictims`. The mages' `StartCombat WachsoldatTateRef`
+(`MQ01MagierAttackZoneTrigBoxScript`, `TateScript`) put Tate in Victims. The soldiers' own `StartCombat` on the mages
+(`MQ01TateScript`) put them in Attackers, so they were enemies of Tate. Probed in the kept game: Tate in Victims, the
+soldiers in Attackers, all three `GetCombatTarget` = Tate. Oblivion's StartCombat is per pair. The old note "cross-pair
+contamination is accepted between NPCs" was wrong.
+
+**Fix:** each of the pool's 32 pair slots owns its own enemy pair (`TES4ForceCombatAttackers<n>` /
+`TES4ForceCombatVictims<n>`, listed in slot order in `TES4CombatSlotFactions`, the queue's `SlotFactions`).
+- A forced attacker takes a slot: its own, else a free one, else one whose attacker is dead. It joins A_n, and every
+  target it is given joins V_n, so it is hostile only to its own targets. Same-burst adds join the same V_n.
+- A StopCombat on the attacker, or the slot's reuse, takes the attacker and its targets back out.
+- Each forced actor also leaves the shared pair, which cleans saves from older builds.
+- The shared pair remains the fallback when the quest has no `SlotFactions` (an older import) or all 32 slots hold
+  live attackers. The converted call sites are unchanged.
 
 ## A SetStage that starts a quest keeps its variables (2026-09-25, unconfirmed in game)
 <a id="setstage-start-keeps-variables"></a>
@@ -4693,6 +4855,30 @@ Fixed by deriving both from `tes4/lexer.PRECEDENCE` — the lowest layer the
 parser and the emitter both reach (`tes4/*` is stdlib-only, so `constants.py`
 was not available).
 
+**That unified table was itself wrong (2026-12-19): TES4 and Papyrus do not
+share a precedence.** The engine's own operator table (8-byte entries:
+priority, text), read from Oblivion.exe at file offset 0x708d2c and identical
+in FalloutNV.exe and the FNV GECK: `(` `)` 0, `&&` 1, `||` 2, `<= < >= > ==
+!=` 3, `- +` 4, `* / %` 5. Its infix-to-postfix pass (fnv_decomp
+`ExpressionConverter::ConvertToPostfix`, 0x00593500) pops while the stacked
+priority is `>=` the incoming one, so equal tiers group left to right. So in
+TES4 `||` binds TIGHTER than `&&`, and all six comparisons are one tier.
+Papyrus (CK wiki, Operator Reference) binds `&&` tighter than `||`, comparisons
+also one tier. The lexer now has two tables: `PRECEDENCE` (TES4, the parser
+binds by it) and `PAPYRUS_PRECEDENCE` (the emitter parenthesises by it, with
+comparisons non-associative on the right).
+
+Measured (parse trees of every exported script, old table vs new): 32 scripts
+change, all through `&&`/`||` without grouping parentheses (Nehrim 14, Oblivion
+3, FalloutNV 14, Fallout 3 1); merging the comparison tiers changes none. Every
+changed line reads as its author meant only under the TES4 grouping, e.g.
+Oblivion MS04DoorScript `GetStage MS04 >= 40 && Gamehour >= 23 || Gamehour <
+6`, FNV FriendOfTheNightQuestScript `GetCurrentTime >= 20.25 || GetCurrentTime
+<= 5.75 && Player.HasPerk FriendOfTheNight`. Found by Nehrim MQ04ScriptFestung
+`( state == 18 ) && ( KimMale < 200 ) || ( KimFemale < 200 )`: read the
+Papyrus way, a female Kim within 200 re-ran StartConversation every pass and
+her stage-60 greeting looped (n53). Test: tests/test_tes4_precedence.py.
+
 ---
 
 ## 19. `Activate` drops its arguments when the caller passes nodes — LATENT (2026-08-29)
@@ -5578,6 +5764,13 @@ quest polls at 0.1 s and the VM starved: End fragments ran 11-17 s late and
 "Yessir" played twice. A poll that never speaks cannot cut a line, so it does
 not need the gate.
 
+**A speaking OBJECT script carries it as well** (Actor, Quest and ObjectReference). Object
+scripts were left out at first, for no measured reason. Nehrim MQ07: a marker's script
+(`MQ07DialogScript`) starts Arantheal's quarrel with Arkt on stage 115, which his last line to
+the player sets. The poll ran the quarrel while that conversation was still open, and the engine
+drops a `Say` on someone who is speaking, so he stayed silent. Polling object scripts that speak
+and had no gate: Nehrim 39, Oblivion 8, FalloutNV 9, Fallout3 18.
+
 **A poll that raises a MessageBox carries it too** (`conv.sc.shows_box`; Actor,
 Quest and ObjectReference scripts). Run 46a: Blade1Script's practice reward,
 "By observing these Blades at practice ... raised by 2 points", opened OVER
@@ -5589,6 +5782,24 @@ The exception is a script whose bare `MenuMode` block shares the poll: that work
 must run in menus. The change moved Oblivion.esm from 151 gated scripts to 249.
 The new ones are altars, Doomstones, Daedric statues, Arena combatants,
 runestones and gate scripts, almost all object and actor polls at 0.5 s.
+
+### A line the script waits on is asked for until it begins
+<a id="a-line-the-script-waits-on"></a>
+
+**Code:** `script_convert/awaited_lines.py`, `commands.py:_awaits`
+
+TES4's `Say` cut in on the line the same actor was still speaking. Skyrim drops
+the new `Say`, and with it the line's result script. Nehrim MQ08: Acorias's
+`MQ08Acorias01` lasts 4.83 s, his script says `MQ08Acorias01b` 4.6 s after it,
+and that line's result sets MQ08 22, which the script waits for. The stage never
+came, and the player stood with the controls off for good.
+
+A plain `Say`/`SayTo` in a poll now goes through `TES4Polyfill.SayUntilBegun`
+(as for SayToDone) when all of these hold: the topic's result script sets a stage
+the speaking script tests, and the same speaker says another line in that script.
+Reach: Nehrim 2 lines (AUAcoriasScript), Fallout3 2 topics (MQ01Script), Oblivion 0,
+FalloutNV 0. MelvinScript's `MQ06TopicSay2` qualifies too, but it is said in a package callback,
+which may not block, so it stays a plain `Say`. A dropped line nothing waits on is left alone.
 
 ### A worldspace property must use the CONVERTED EditorID
 <a id="worldspace-property-rename"></a>
@@ -5854,8 +6065,11 @@ a Papyrus approximation.
   is the copy TES4's callers use it for.
 - **`SetActorRefraction`** has no Papyrus refraction control; a translucent
   alpha fade is the closest visual, and 0 restores full opacity.
-- **`GetAttacked`** → `IsAlarmed`, the nearest Skyrim state: an actor that has
-  noticed a hostile action against it.
+- **`GetAttacked`** → `IsInCombat`. Skyrim's own GetAttacked condition (1.6.1170 0x32CB80) reads a byte of the
+  actor's AI process (Actor vfunc 245 -> +0x322) that a hit sets and the end of combat clears, so IsInCombat is
+  true whenever it is; no Papyrus native reads the byte. The earlier `IsAlarmed` (a crime alarm) stayed false
+  for a mage the player had punched while GetAttacked read 1 (Nehrim NQ00MagierScript, the one live site in
+  Oblivion and Nehrim; run n22, 2026-12-18), so the shelling never started.
 - **`HasVampireFed`** reads `PlayerVampireQuestScript.VampireStatus`, which is 1
   exactly while the vampire has recently fed.
 - **`IsAnimPlaying`** is exposed by the behavior graph as an animation variable,
@@ -7188,6 +7402,15 @@ saturated by the Say path itself and extra poll passes queued behind it. All
 three are gone, so 0.15 s buys back most of the tick latency without returning
 to the 0.1 s measured as too aggressive.
 
+#### <a id="an-effect-that-counts-its-frames"></a>An effect that counts its frames (2026-12-22)
+
+TES4 ran `ScriptEffectUpdate` every frame, and a script can count those frames: Nehrim's MQ08 staff
+(`MQ08ZauberBarateon02Script`) does `Set counter to ( counter + 1 )` and kills Merzul at `counter > 10`, a third of a
+second into an effect that lasts 3. Polled at 0.5 s the eleventh pass is due at 5.5 s, after the effect is gone: Merzul
+cried out, lived, and beat Barateon down instead, so stage 140 never came. A block that adds 1 to its own variable on
+every pass now polls at 0.1 s, the fastest cadence, and gets there in 1.1 s. Two scripts do it, both in that scene
+(Acorias's death and Merzul's); none in Oblivion, Knights, FO3 or FNV, whose counters are globals behind an `if`.
+
 ### <a id="fnv-showmessage-menus"></a>FNV `ShowMessage <MESG>` + `GetButtonPressed` is the button-menu idiom
 
 **Code:** `message_menus.button_messages`, `commands_falloutnv.show_message`,
@@ -7617,6 +7840,46 @@ a `SetStage` (each converted SetStage re-checks the quest's aliases, where Obliv
 stage did nothing). Other package types redo their work before they complete again in Oblivion, so
 their blocks still run once.
 
+<a id="a-keep-copy-ends-as-its-original"></a>
+### A keep copy ends as its original
+
+**Code:** `script_convert/package_done.py` (`original_of_copy`), `tes5_import/packages/keep_current.py`
+(`_write_kept_list`), `tes5_import/packages/moved_at_end.py` (`end_block_packages`).
+
+An actor whose package stops holding on the way goes on with its
+[keep copy](tes5_import_package.md#an-actor-keeps-its-package), so the package that finishes is the copy, and
+`akOldPackage == <original>` was false: the end block never ran. Shivering Isles SE03A, chamber two (2026-12-21):
+Grommok's `SE03GrommokActionChamber2Mania` holds while `SE03A.Keys == 1`, and Syndelius sets 2 when he reaches the keys.
+Grommok then arrived 36 from his mark on the copy, his `OnPackageEnd` did not start the talk that leads to stage 20, and
+the quest stood still (3 of 3). It passed only when he arrived before Syndelius (the old "Keys pick window").
+
+The importer writes the FormList `TES4KeptPackages`: each kept package a script's end block names, then its copy. A
+converted `OnPackageEnd` with a named block looks the finished package up and, at an odd index, takes the entry before
+it. The repeat loop goes on comparing `GetCurrentPackage()` with the package that ran.
+
+Not covered: `GetIsCurrentPackage <original>`, in scripts and in conditions, is false while the copy runs.
+
+<a id="an-end-block-drops-its-package-before-it-moves-the-actor"></a>
+### An end block drops its package before it moves the actor
+
+**Code:** `script_convert/package_done.py` (`move_off_package`), `TES4Polyfill.MoveOffPackage`.
+
+Grommok's `OnPackageEnd SE03GrommokChamber2Done` clears the package's own condition (`Set SE03A.PackGromExit to 0`) and
+then runs `Moveto Chamber3GrommokStarts`. Oblivion runs the whole block in one frame, so the package is gone when he
+lands. In Skyrim the finished Travel stays current until the actor's next AI update, and the move did not hold: replayed 6 of 6
+on a kept game (2026-12-21, his cell not attached), the block ran and he ended at chamber two's exit. Sampled every
+30 ms he was never seen on the mark, so the Travel undoes the move; he does not land and walk back. `SE03AScript` opens
+the gate to chamber three only when a poll finds him within 200 of the mark. With the package dropped first he stood on
+the mark 5 of 5. Why most earlier runs passed was not measured.
+
+A converted end block therefore moves its own actor with `MoveOffPackage`: `EvaluateNow` drops the package (the
+`EvaluatePackage` is what matters: with its wait cut to nothing the move still held 55 of 55), then the move is looked at
+three times, 0.1 s apart, and repeated while the actor is back on the spot he was moved from (at most 60 s). The look
+is there because the drop alone missed once: run c2, an unbroken chain, ended with the block run and Grommok on chamber
+two's exit. From the checkpoint it never repeated (26 of 26 runs of the case, 270 replays), so what undid that one is not
+known; a repeat is logged as `TES4 MoveOffPackage: ... was put back` (Papyrus trace). The anchor of `TES4StandStill`, which he
+runs next, follows a move: an actor moved while on it stays where he lands.
+
 <a id="unequip-on-removal"></a>
 ### An OnUnequip block does not run when a script takes the item away
 
@@ -7881,3 +8144,57 @@ the timer never started (fo3 r68: all 15 lines played, AutumnTrigger stuck at
 5). An actor in a scene now runs no package of its own: `!= <type>` passes and
 `== <type>` fails while `GetCurrentScene()` is set, and type 15 (Dialogue) is
 the other way round.
+
+## <a id="a-greeting-comes-before-the-fight"></a>A greeting comes before the fight
+
+**Code:** `script_convert/line_first.py`
+
+Nehrim's TateScript turns five mages hostile, starts their combat, sets MQ01Tate 30 and says its stage-30 greeting,
+all in one Oblivion frame, so the shout "Sie kommen durch!" always began. In Papyrus the combat calls take several
+updates: Tate barked "Na warte, du Mistkerl!" first, `SayGreeting` waited for the bark, stage 35 came, and the
+stage-35 greeting was picked instead (chains of 12-19 and 12-22). The calls that can start a fight now go below a
+greeting said later in the same straight run of calls. Sites whose order changes: Nehrim 1 of 3 `Say Greeting`,
+Oblivion 0 of 2, New Vegas 0 of 11, Fallout 3 0 of 12.
+
+## <a id="an-effect-end-names-its-target"></a>An effect's end names its target
+
+**Code:** `script_convert/effect_end.py`
+
+Skyrim detaches an ActiveMagicEffect script from its effect as the effect ends. `GetTargetActor()` inside
+`OnEffectFinish` then fails ("Unable to call GetTargetActor - no native object bound to the script object") and
+returns None, so everything the end block did to its target was lost. The event's own `akTarget` stays valid, so
+the end block uses it.
+
+Seen in Nehrim (2026-12-22): the mages of the mine siege freeze the player with `SpellEinfrieren18Prozent`
+(`SetRestrained 1` at the start, `SetRestrained 0` at the end). The release went to None, and the player stayed
+restrained from `siege_mages_attack` on, through every later save, until a walk in `sildren_meet_kim` could not move
+them. End blocks that read it: Nehrim 18 of 121 effect scripts, Oblivion 33 of 101, New Vegas 12 of 152, Fallout 3
+8 of 42.
+
+## <a id="a-call-reads-its-callee-twice"></a>A call reads its callee twice
+
+**Code:** `script_convert/held_receivers.py`
+
+`Var.Method()` on a script's own variable compiles to `CallMethod Method ::Var_var`: the
+instruction names the variable, not the object. Outside the main update the engine cannot run a
+native call, so it runs that instruction twice (1.6.1170, 0x144e370): a worker thread reads the
+variable, locks that object's script and parks the stack; the next update reads the variable
+**again** and makes the call. If another script empties the variable in between, the second read
+is None, the call is dropped ("Cannot call ... on a None object") and the first object's lock is
+never released. Its owner stack ends, and every later script call on that object waits forever.
+
+Seen on Kithlan (`se05_kithlan`, 2026-12-22): Herdir's 0.1 s poll calls
+`TargetRef.HasMagicEffectWithKeyword`, and the prisoner's greeting result clears
+`SEHerdirRef.TargetRef`. About one conversation in 30 lost: the line's own End fragment calls
+`LineEnded` on Kithlan, never returns, and the dialogue menu will not advance past a line whose
+End fragment is still running. Every poll that asks `PlayerIsInDialogue` queued behind it. A
+trace of the lock (every take and release) showed `SEHerdirScript.OnUpdate` as the last taker,
+with no release.
+
+A cast compiles to a private copy (`Cast ::temp ::Var_var`) in Bethesda's compiler and in ours,
+so `(Var as Type).Method()` reads the variable once. The final pass of `assemble.build` writes
+every call on a variable the TES4 script declares that way. A property naming a fixed record
+never changes and stays bare; `Other.Var.Method()` already reads a copy (`PropGet`).
+
+Ruled out: clicking the answer too early, the menu's fade, and the test runner's extra Papyrus
+rounds (the lock was lost with them removed too).

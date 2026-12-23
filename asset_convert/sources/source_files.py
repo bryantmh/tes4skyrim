@@ -112,6 +112,14 @@ def source(path):
     return next((src for view in views if (src := view.source(key)) is not None), None)
 
 
+def owned_source(path):
+    """`source(path)` from the plugin's own files alone, never a master's; None when it owns no such file."""
+    if os.path.isfile(path):
+        return str(path)
+    views, key = locate(path)
+    return next((view.own[key] for view in views if key in view.own), None)
+
+
 def exists(path) -> bool:
     """Whether `path` is a real file or a source the plugin's view holds."""
     return source(path) is not None

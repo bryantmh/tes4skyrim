@@ -156,6 +156,16 @@ def _is_script_topic(dial_rec, dial_fid) -> bool:
             and (dial_fid & 0xFFFFFF) in SAY_TOPIC_DISPOSITIONS)
 
 
+def _said_off_menu(dial_rec, dial_fid, unlock_plan) -> bool:
+    """A topic only scripts speak: a script Conversation topic, or a said topic nothing reveals to the player.
+
+    See: docs/commentary/tes5_import_dialogue.md#a-said-topic-keeps-its-speaker
+    """
+    fid24 = dial_fid & 0xFFFFFF
+    return _is_script_topic(dial_rec, dial_fid) or (
+        fid24 in SAY_TOPIC_DISPOSITIONS and fid24 in unlock_plan.get('unreachable', ()))
+
+
 def _branch_is_linked(dial_rec, dial_fid, tclt_targets, bark_choice_targets,
                       unlock_plan) -> bool:
     """True when this topic's DLBR must be a Normal (non-top-level) branch.
@@ -756,18 +766,20 @@ def _topic_owner(dial_rec, generic_quest_fid: int, is_scene: bool, child_infos=(
 
 def _topic_audience(child_infos, conversation: bool, service_kind,
                     orig_quest_fid: int, offset: int, quest_npc_fids: dict,
-                    npc_to_vtyp: dict) -> dict:
+                    npc_to_vtyp: dict, said: bool = False) -> dict:
     """The NPCs and voice types a conversation topic's generic lines reach.
 
     A service topic inherits neither: its lines serve every vendor or trainer,
-    and the service-faction gate is its filter.
+    and the service-faction gate is its filter. A topic a script says (`said`)
+    does not inherit its quest's NPCs: the script names who speaks it.
+    See: docs/commentary/tes5_import_dialogue.md#a-said-topic-keeps-its-speaker
     """
     npcs = set()
     if conversation:
         npcs = read_getisid_fids_for_topic(child_infos)
         for info_rec in child_infos:
             npcs |= read_getisid_fids(info_rec, offset=offset)
-        if not npcs and orig_quest_fid:
+        if not npcs and orig_quest_fid and not said:
             npcs = quest_npc_fids.get(orig_quest_fid, set())
     vtyps = (set() if service_kind
              else _topic_voice_types(child_infos, npc_to_vtyp, offset))
@@ -874,7 +886,7 @@ def _build_one_topic(dial_rec, info_by_dial, writer, offset,
         stats=stats, script_vars=script_vars,
         **_topic_audience(child_infos, conversation, service_kind,
                           orig_quest_fid, offset, quest_npc_fids,
-                          npc_to_vtyp))
+                          npc_to_vtyp, _said_off_menu(dial_rec, dial_fid, unlock_plan)))
 
     # Bark topics are handled by the global bark pass (grouped by quest+subtype
     # across ALL bark DIALs), never here — see _build_bark_pass.
@@ -1322,8 +1334,11 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
     Order (outermost AND first): [quest-running gate] [AddTopic unlock gate]
     [voice-type OR-chain] [identity OR-chain]. Each OR-chain is internally
     isolated. Single-quest topics get no quest gate — quest ownership
-    provides it natively.
+    provides it natively. A speak-as line, whose speaker is no actor, gets none
+    of the gates on who speaks.
+    See: docs/commentary/tes5_import_dialogue.md#speak-as-lines-get-no-speaker-gate
     """
+    speak_as = _is_speak_as(info_rec)
     vtyps = (set() if authors_voice_type(info_rec)
              else info_voice_types(info_rec, npc_to_vtyp, topic_vtyps, offset))
     voice_bytes = b''
@@ -1338,7 +1353,8 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
     # GetIsID OR-chain onto it narrows it to a handful of NPCs (AnvilTopic is
     # GetInCell(Anvil)-gated; injecting GetIsID stripped it from most of Anvil).
     id_bytes = b''
-    if not is_bark and topic_npc_fids and not has_audience_condition(info_rec):
+    if (not is_bark and topic_npc_fids and not speak_as
+            and not has_audience_condition(info_rec)):
         id_bytes = build_or_chain(FUNC_GET_IS_ID, sorted(topic_npc_fids))
         stats['id_gated'] += 1
 
@@ -1351,7 +1367,7 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
     # GetIsID), so a conditionless line inherits their OR-chain rather than
     # going universal. Only fires when the INFO has zero conditions of its own.
     sib_bytes = b''
-    if is_bark and not has_any_conditions(info_rec):
+    if is_bark and not speak_as and not has_any_conditions(info_rec):
         if sibling_factions:
             sib_bytes = build_or_chain(FUNC_GET_IN_FACTION,
                                        sorted(sibling_factions))
@@ -1375,7 +1391,7 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
         stats['quest_gated'] += 1
 
     from ..record_types.actor_common import origin_gate
-    origin_bytes = origin_gate(info_rec)
+    origin_bytes = b'' if speak_as else origin_gate(info_rec)
     if origin_bytes:
         stats['origin_gated'] = stats.get('origin_gated', 0) + 1
 

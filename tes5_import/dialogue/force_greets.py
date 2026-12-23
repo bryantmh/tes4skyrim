@@ -15,6 +15,7 @@ from script_convert.constants import FORCE_GREET_QUEST
 from script_convert.pipeline import build_vmad_package_fragment
 from ..base.master_export import values_of
 from ..packages.greet_hold import HOLD_FRAGMENT
+from ..packages.greet_once import greet_once_template
 from ..packages.converter import (ANY_TIME_PSDT, build_pkdt, dialogue_gate,
                                   FORCEGREET_INTERRUPT, force_greet_inputs,
                                   Inputs, package_markers, SPEED_RUN)
@@ -101,8 +102,13 @@ def template_package(edid: str, fid: int, quest_fid: int, inputs: Inputs, pkdt: 
 
 def _package(edid: str, fid: int, alias_id: int, quest_fid: int,
              topic: tuple) -> bytes:
-    """One slot's ForceGreet PACK."""
-    return pool_package(edid, fid, alias_id, quest_fid, force_greet_inputs(topic),
+    """One slot's ForceGreet PACK: the speaker seeks the player wherever they are, as StartConversation does.
+
+    See: docs/commentary/tes5_import_package.md#start-conversation-seeks-the-player
+    See: docs/commentary/tes5_import_package.md#a-scripted-greeting-is-given-once
+    """
+    inputs = force_greet_inputs(topic, anywhere=True, template=greet_once_template())
+    return pool_package(edid, fid, alias_id, quest_fid, inputs,
                         build_pkdt(0, SPEED_RUN, FORCEGREET_INTERRUPT), hold=True)
 
 

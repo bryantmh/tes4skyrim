@@ -27,6 +27,11 @@ from script_convert.command_rows import (
 from script_convert import symbols as _symbols
 from script_convert.conversation_sequence import hold_runs
 from script_convert.poll_motion import relative_sets, scale_frame_fades
+from script_convert.away_polls import pass_while_away
+from script_convert.timer_limits import limit_timer_steps
+from script_convert.effect_end import end_on_event_target
+from script_convert.held_receivers import call_on_copies
+from script_convert.line_first import greeting_before_fight
 from script_convert.movie_last import movie_last
 from script_convert.remote_adds import pass_start, pass_waits, remote_adders
 from script_convert.redress import armor_names, redress_runs
@@ -35,10 +40,11 @@ from script_convert.release_order import release_into_package
 from script_convert.evp_window import pick_before_flip
 from script_convert.poll_wake import wake_parts, wake_readers
 from script_convert.trigger_events import trigger_events
-from script_convert.package_done import package_done_events, repeats
-from script_convert.poll_interval import rearm_interval
+from script_convert.package_done import move_off_package, original_of_copy, package_done_events, repeats
+from script_convert.poll_interval import counts_effect_frames, rearm_interval
 from script_convert.say_to_done import block_header as say_to_done_header
 from script_convert.emit import script as _script
+from script_convert.emit.expr import SWEEP_SITES, SWEEP_SLOTS
 from script_convert.tes4 import nodes as N
 from script_convert.unequip_guard import unequip_guard
 from tes5_import.base.owned_records import DIALOGUE_OPEN_GLOBAL
@@ -73,16 +79,16 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
     body += stage_latches(conv)
     body += quest_restart(conv, tree, extends, name)
     body = halt_guards(conv, body)
-    body = movie_last(release_into_package('\n'.join(body).split('\n')))
+    body = movie_last(release_into_package(greeting_before_fight('\n'.join(body).split('\n'))))
     body = redress_runs(body, armor_names(conv.sc.property_refs))
     if conv.xref:
         body = wake_readers(pick_before_flip(hold_runs(body, conv.xref.holds), conv.xref, conv.sc.edid),
                             conv, extends)
-    body += remote_adders(conv, tree, editor_id)
+    body = pass_while_away(body, extends) + remote_adders(conv, tree, editor_id)
 
     out = list(header(conv, name, extends, editor_id))
     out += properties(conv, tree)
-    out += body
+    out += call_on_copies(end_on_event_target(body), variable_properties(conv, tree))
     return '\n'.join(out)
 
 
@@ -325,9 +331,10 @@ def _load_time_facts(sc, tree, called: set, btypes: set) -> None:
              if b.btype.lower() in POLL_BLOCKS]
     sc.moves_in_poll = any(e.called in ('setpos', 'setangle', 'rotate')
                            for b in polls for e in N.walk_exprs_in(b.body))
+    sc.counts_effect_frames = counts_effect_frames(polls)
     sc.relative_sets = relative_sets(polls) if sc.moves_in_poll else {}
     floats = {v.name.lower() for v in (tree.variables if tree else ()) if v.vtype.lower() == 'float'}
-    fades = scale_frame_fades(polls, floats)
+    fades = scale_frame_fades(polls, floats) + limit_timer_steps(polls)
     sc.gsp_realtime = sc.moves_in_poll or fades > 0 or bool(
         (called & {'getsecondspassed', 'scripteffectelapsedseconds'})
         and (btypes & {'gamemode', 'scripteffectupdate'}))
@@ -633,7 +640,7 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
                     and _consumes_activation(conv, tree))
         if not body and not consumes:
             continue
-        body = _guarded(conv, block, body)
+        body = move_off_package(block, _guarded(conv, block, body), extends)
         if consumes:
             body = door_preamble(conv, extends, _names_npc_user(body)) + body + user_rethinks(extends)
         if block.btype.lower() == 'onactivate':
@@ -653,7 +660,7 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
         if header == trigger:
             out += trigger_events(opener, closer, merged[header], BLOCK_MAP['ontriggerenter'] in merged)
         elif header == BLOCK_MAP['onpackagedone']:
-            out += package_done_events(opener, closer, merged[header], done_guards, extends)
+            out += package_done_events(header, merged[header], done_guards, extends, original_of_copy(conv, tree))
         else:
             out += [opener] + merged[header] + [closer, '']
     return out
@@ -835,25 +842,6 @@ def poll(conv, tree, extends: str) -> list:
 
     out = _clock_state(sc, interval)
     out.append('Event OnUpdate()')
-
-    # Arm the poll TWICE: an insurance arm at the TOP and the real re-arm at
-    # the BOTTOM.
-    #
-    # The TOP arm is abort insurance ONLY, and it is LONG.  A runtime error
-    # anywhere in the body ("Cannot call X on a None object", a bad cast)
-    # ABORTS the event at that line, and with only a bottom re-register one
-    # abort silently killed the poll for the rest of the game -- the
-    # intermittent "the NPCs just stand there" class of failure.
-    #
-    # It must NOT arm at the real interval.  RegisterForSingleUpdate counts
-    # from NOW, so a top arm at `interval` starts the next pass `interval`
-    # after this one STARTED -- and a pass whose body takes longer than that
-    # (MQ01Script's tutorial poll: ~15 latent natives per 0.1s tick) overlaps
-    # itself, every overlap slows the VM further, and the pile grows without
-    # bound.  Measured in game 251 concurrent OnUpdate stacks, End
-    # fragments of 1-2s lines running 19-24s late.  A 5s insurance arm bounds
-    # the overlap to one extra stack per 5s of blocking, and any pass that
-    # finishes replaces it with the real interval.
     out += _arm(conv, _INSURANCE_SECS, load_gated)
 
     passes = _menu_passes(conv, tree) or _carried_passes(conv)
@@ -967,7 +955,18 @@ def _poll_body(conv, tree, extends: str, interval: str, load_gated: bool) -> lis
         if btype in POLL_BLOCKS or (btype == 'menumode'
                                      and _menumode_kind(block) == 'poll'):
             blocks += _script.emit_body(conv, block.body, extends, 1)
-    return out + _latched(sc, blocks)
+    return out + _sweep_memo(sc) + _latched(sc, blocks)
+
+
+def _sweep_memo(sc) -> list:
+    """Allocate TES4_Sweeps once and count this pass when the pass emitted a swept GetDistance test.
+
+    See: docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path
+    """
+    if not sc.sweep_movers:
+        return []
+    return ['  If !TES4_Sweeps', f'    TES4_Sweeps = new Float[{SWEEP_SLOTS * SWEEP_SITES}]', '  EndIf',
+            '  TES4_SweepPass += 1']
 
 
 def _latched(sc, blocks: list) -> list:
@@ -1092,9 +1091,8 @@ def _dialogue_gate(conv, extends: str, load_gated: bool) -> list:
     See: docs/commentary/script_convert.md#the-dialogue-poll-gate
     """
     sc = conv.sc
-    speaks = sc.uses_say and extends in ('Actor', 'Quest')
-    boxes = sc.shows_box and not sc.has_menumode and extends in ('Actor', 'Quest', 'ObjectReference')
-    if not (speaks or boxes):
+    boxes = sc.shows_box and not sc.has_menumode
+    if extends not in ('Actor', 'Quest', 'ObjectReference') or not (sc.uses_say or boxes):
         return []
     held = _symbols.owned_global(conv, DIALOGUE_OPEN_GLOBAL)
     test = f'TES4Polyfill.PlayerIsInDialogue() || ({held} && {held}.GetValue() > 0)'
@@ -1122,10 +1120,12 @@ def _glide_prologue(sc) -> list:
 
 
 def _clock_state(sc, interval: str) -> list:
-    """TES4_SecondsPassed's backing state: plain script variables, never VMAD properties."""
+    """TES4_SecondsPassed's backing state, and a moving poll's swept-test memo: plain script variables."""
     if not sc.gsp_realtime:
         return []
-    return [f'Float TES4_SecondsPassed = {interval}', 'Float TES4_LastTick = 0.0', 'Float TES4_LastGameTick = 0.0', '']
+    sweeps = ['Float[] TES4_Sweeps', 'Int TES4_SweepPass = 0'] if sc.moves_in_poll else []
+    return [f'Float TES4_SecondsPassed = {interval}', 'Float TES4_LastTick = 0.0', 'Float TES4_LastGameTick = 0.0',
+            *sweeps, '']
 
 
 def _stopped_quest_skip(sc) -> list:

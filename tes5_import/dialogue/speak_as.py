@@ -74,12 +74,65 @@ from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
 from .quest import quest_aliases
 from .scenes import dialogue_action, pack_scene
 from ..base.conditions import read_getisid_fids
+from script_convert.command_rows import SELF_EMITTER
 
 #: Marker mesh + MODT of vanilla's Night Mother TACT (Skyrim.esm 00022440).
 
 _SAY_SPEAK_AS_RE = re.compile(
     r"([A-Za-z]\w*)[ \t]*\.[ \t]*Say[ \t]+([A-Za-z]\w*)[ \t]+(\d+)[ \t]+"
     r"([A-Za-z]\w*)(?:[ \t]+(\d+))?", re.IGNORECASE)
+
+
+#: A receiver-less `Say <topic> <flag> <voice> [<flag>]`: the script's own reference speaks as `voice`.
+_SELF_SAY_RE = re.compile(
+    r'(?:^|[^\w.])Say[ \t]+([A-Za-z]\w*)[ \t]+(\d+)[ \t]+"?([A-Za-z]\w*)"?(?:[ \t]+(\d+))?',
+    re.IGNORECASE | re.MULTILINE)
+
+#: Emitter key of a placed reference running a receiver-less site -> (its FormID, its script's FormID), export text.
+_SELF_REFS = {}
+
+#: A placed reference's export FormID -> (its script's FormID, {scene property: SCEN}).
+_SELF_SCENES = {}
+
+
+def _self_emitter_key(rec: dict) -> str:
+    """The emitter key of placed reference `rec`: its authored FormID, as EditorIDs never spell it."""
+    return f"ref{(rec.get('FormID') or '').lower()}"
+
+
+def _code_lines(sctx: str) -> str:
+    """Script text with its escapes decoded and each line's `;` comment dropped."""
+    text = sctx.replace('\\r', '').replace('\\t', '\t').replace('\\n', '\n')
+    return '\n'.join(line.split(';', 1)[0] for line in text.split('\n'))
+
+
+def _self_sites(by_type: dict, dials: set, actors: set):
+    """Receiver-less speak-as sites, one per placed reference whose base runs the script.
+
+    See: docs/commentary/tes5_import_dialogue.md#a-script-speaking-as-another-from-its-own-reference
+    """
+    said = {}
+    for rec in by_type.get('SCPT', []):
+        for m in _SELF_SAY_RE.finditer(_code_lines(get_str(rec, 'SCTX') or '')):
+            topic, _force, voice, in_head = (g.lower() if g else g for g in m.groups())
+            if topic in dials and voice in actors:
+                said.setdefault(rec.get('FormID', ''), set()).add((voice, topic, bool(in_head) and int(in_head) != 0))
+    if not said:
+        return
+    scripts = {rec.get('FormID', ''): rec.get('SCRI', '') for sig, recs in by_type.items()
+               if sig not in ('NPC_', 'CREA', 'SCPT') for rec in recs if rec.get('SCRI', '') in said}
+    for ref in by_type.get('REFR', []):
+        scri = scripts.get(ref.get('NAME', ''))
+        if scri:
+            key = _self_emitter_key(ref)
+            _SELF_REFS[key] = (ref.get('FormID', ''), scri)
+            for voice, topic, in_head in said[scri]:
+                yield key, voice, topic, in_head
+
+
+def self_scene_props() -> dict:
+    """Placed reference export FormID -> (script FormID, {scene property: SCEN}) for receiver-less sites."""
+    return dict(_SELF_SCENES)
 
 
 def _quest_stage_bodies(rec: dict):
@@ -124,7 +177,7 @@ def scan_speak_as_calls(by_type: dict) -> list:
             e = (get_str(rec, "EditorID") or "").lower()
             if e:
                 actors.add(e)
-    found = set(_declared_sites(by_type, dials, actors))
+    found = set(_declared_sites(by_type, dials, actors)) | set(_self_sites(by_type, dials, actors))
     for body in _bodies(by_type):
         for m in _SAY_SPEAK_AS_RE.finditer(body):
             emitter, topic, _force, voice, in_head = m.groups()
@@ -234,6 +287,8 @@ def reset() -> None:
     """Clear per-run state (the importer may build several plugins)."""
     _SPEAKER_REFS.clear()
     _SCENES.clear()
+    _SELF_REFS.clear()
+    _SELF_SCENES.clear()
     _TOPIC_VOICES.clear()
     _SCENE_QUEST.clear()
     _HOLOTAPES.clear()
@@ -341,11 +396,12 @@ def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict,
 def _mint_speakers(by_type: dict, writer, calls: list, npc_by_edid: dict, npc_to_vtyp: dict,
                    offset: int) -> list:
     """The speaker REFR clones of every (emitter, voice) pair whose emitter and voice type resolve."""
+    wanted = {e for e, _v, _t, _h in calls}
     refr_by_edid = {}
     for rec in by_type.get('REFR', []):
-        e = (get_str(rec, 'EditorID') or '').lower()
-        if e:
-            refr_by_edid.setdefault(e, rec)
+        for key in ((get_str(rec, 'EditorID') or '').lower(), _self_emitter_key(rec)):
+            if key in wanted:
+                refr_by_edid.setdefault(key, rec)
     new_refrs = []
     for emitter, voice in sorted({(e, v) for e, v, _t, _h in calls}):
         src = refr_by_edid.get(emitter)
@@ -379,6 +435,9 @@ def _build_scenes(by_type: dict, writer, calls: list, tapes: list) -> int:
             fid, f'TES4SpeakAs_{e}_{v}_{t}', quest_fid,
             alias_by_fid[_SPEAKER_REFS[(e, v)]], dial_fids[t]))
         _SCENES[(e, v, t)] = fid
+        if e in _SELF_REFS:
+            ref, scri = _SELF_REFS[e]
+            _SELF_SCENES.setdefault(ref, (scri, {}))[1][scene_property_name(SELF_EMITTER, v, t)] = fid
     _build_holotapes(writer, tapes, quest_fid, tape_alias)
     return len(sites)
 

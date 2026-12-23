@@ -77,6 +77,9 @@ SCRIPT_DRIVEN_SEQUENCES = frozenset((
     'left', 'right', 'equip', 'unequip', 'specialidle', 'stagger',
 ))
 
+#: Suffix of a group's held last frame. See: docs/commentary/asset_convert_animation.md#held-end-poses
+END_POSE_SUFFIX = 'EndPose'
+
 #: Vanilla's self-playing pair. See: docs/commentary/asset_convert_nif.md#autoplay-ambient-sequences
 AUTOPLAY_SEQUENCE = 'AutoPlay'
 AUTOLOOP_SEQUENCE = 'AutoLoop'

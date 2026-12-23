@@ -49,6 +49,7 @@ import struct
 
 from asset_convert.havok.behavior_nodes import BINDING_TMPL, VARIABLE_INFO_TMPL
 from asset_convert.havok.hkx_xml import HkxPackfile, compile_hkx, convert_hkx_to_amd64
+from asset_convert.nif.sequences import END_POSE_SUFFIX
 
 # The one-bone reference pose as vanilla SingleBoneSkeleton.hkx stores it:
 # three 16-byte hkVector4 slots — translation, rotation, scale.  The rotation
@@ -392,14 +393,18 @@ def _state(pf, name: str, state_id: int, generator_ref: str, transitions: str):
 def _states(pf, fx, sequences: list, end_event: int, clamped) -> list:
     """One state per sequence (event i -> state i, flagging its playing variable), then the Rest start state.
 
-    A sequence in `clamped` leaves for Rest on `end_event`, so its variable drops when it has played.
+    A sequence in `clamped` leaves on `end_event` for its end pose's state (Rest when it has none), so its
+    variable drops when it has played.
     See: docs/commentary/asset_convert_animation.md#animated-object-behaviour-graphs
     """
     states = []
     rest_id = len(sequences)
     for i, seq in enumerate(sequences):
         gen = _playing_generator(pf, i, _sequence_generator(pf, f'GamebryoSequenceGenerator{i:02d}', seq))
-        rows = _state_rows(sequences, i) + ([(end_event, rest_id)] if seq in clamped else [])
+        pose = seq + END_POSE_SUFFIX
+        after = sequences.index(pose) if pose in sequences else rest_id
+        ends = seq in clamped and not seq.endswith(END_POSE_SUFFIX)
+        rows = _state_rows(sequences, i) + ([(end_event, after)] if ends else [])
         states.append(_state(pf, seq, i, gen.ref, _transition_array(pf, fx, rows)))
     rest = _sequence_generator(pf, 'GamebryoSequenceGeneratorRest', '')
     states.append(_state(pf, 'Rest', rest_id, rest.ref,

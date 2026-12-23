@@ -17,6 +17,7 @@ through to the default (see CLAUDE.md, master-export blindness).
 
 from ..base.master_export import values_of
 from ..base.text_reader import get_formid
+from .greet_after_check import goodbye_greetings, greetings_after_a_check
 
 # Every TES4 base signature a placed REFR/ACHR/ACRE (and so a package target)
 # can have.
@@ -208,4 +209,5 @@ def build_pack_indexes(by_type: dict, master_export: dict = None) -> dict:
                 base_placements=base_placements,
                 interior_cells=interior_cells, ref_cell=ref_cell,
                 pack_runner_cells=pack_runner_cells,
-                pack_runner_refs=pack_runner_refs, actor_pos=actor_pos)
+                pack_runner_refs=pack_runner_refs, actor_pos=actor_pos,
+                own_checks=greetings_after_a_check(by_type), goodbye_greets=goodbye_greetings(by_type))

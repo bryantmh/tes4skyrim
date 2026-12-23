@@ -34,7 +34,7 @@ from script_convert.pipeline import (append_vmad_object_script,
                                      build_vmad_object_script,
                                      build_vmad_quest_fragments,
                                      build_vmad_quest_script)
-from ..dialogue.speak_as import export_scene_map
+from ..dialogue.speak_as import export_scene_map, self_scene_props
 from .master_export import records_of
 from .text_reader import (GENERATED_PREFIX, get_formid, get_formid_index_offset,
                           remap_formid, unescape_value)
@@ -418,7 +418,7 @@ def build_object_script_plan(by_type: dict, xref, fid_to_edid: dict,
                      props_memo={}, xref=xref, offset=offset)
 
     count = sum(_plan_record(sig, rec) for sig in _vmad_signatures()
-                for rec in by_type.get(sig, []))
+                for rec in by_type.get(sig, [])) + _plan_self_speakers()
 
     n_player = build_player_alias_plan(by_type, xref, fid_to_edid, master_export)
     if n_player:
@@ -461,6 +461,25 @@ def _plan_record(sig: str, rec: dict) -> int:
     _OBJECT_VMAD[rec_fid] = pack_subrecord('VMAD', build_vmad_object_script(
         papyrus_script_name(entry[0] or f'Script_{scri}'), props))
     return 1
+
+
+def _plan_self_speakers() -> int:
+    """Give each reference that speaks as an NPC from its own script that script again, bound to its own scenes.
+
+    A placed reference re-declaring its base's script overrides that script's
+    properties, as 3,779 of Skyrim.esm's 4,383 scripted placements do.
+    See: docs/commentary/tes5_import_dialogue.md#a-script-speaking-as-another-from-its-own-reference
+    """
+    count = 0
+    for ref, (scri, scenes) in self_scene_props().items():
+        entry = _PLAN_CTX['scpt_by_fid'].get(scri)
+        if entry is None:
+            continue
+        props = dict(_memo_props(scri), **{safe_property_name(k): v for k, v in scenes.items()})
+        _OBJECT_VMAD[_remap(int(ref, 16), _PLAN_CTX['offset'])] = pack_subrecord('VMAD', build_vmad_object_script(
+            papyrus_script_name(entry[0] or f'Script_{scri}'), props))
+        count += 1
+    return count
 
 
 def _note_base_flags(sig: str, fid_str: str, sctx: str) -> None:

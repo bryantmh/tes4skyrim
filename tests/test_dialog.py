@@ -2471,7 +2471,7 @@ class TestNpcConversationChains:
         assert any('unsupported gate' in why for _fid, why in plan['skipped'])
 
     def test_generated_psc_shape(self):
-        """Each hop waits out TES4Polyfill.SayLine plus the 0.6s beat.
+        """Each hop is asked until it begins, then waited out plus the 0.6s beat.
 
         The measured length is only the FALLBACK argument, and the `!= None`
         guards disable a chain whose binding diverged instead of aborting the
@@ -2481,9 +2481,12 @@ class TestNpcConversationChains:
         plan = self._plan()
         psc = generate_driver_psc(plan, {'info:000AAA31': 3.0})
         assert psc.startswith('ScriptName TES4NPCConvTest extends Quest')
-        assert 'Utility.Wait(TES4Polyfill.SayLine(Conv0A, Conv0T0, 4.00) + 0.6)' in psc
-        assert 'TES4Polyfill.SayLine(Conv0B, Conv0T1, 3.00) + 0.6' in psc
-        assert 'TES4Polyfill.SayLine(Conv0A, Conv0T2, 4.00) + 0.6' in psc
+        assert '_length = TES4Polyfill.SayLineUntilBegun(Conv0A, Conv0T0, 4.00)' in psc
+        assert 'SayLineUntilBegun(Conv0B, Conv0T1, 3.00)' in psc
+        assert 'SayLineUntilBegun(Conv0A, Conv0T2, 4.00)' in psc
+        assert psc.count('Utility.Wait(_length + 0.6)') == 3
+        latch = psc.index('If _length > 0.0')
+        assert psc.index('Conv0T2, 4.00') < latch < psc.index('_done0 = True')
         assert '.Say(' not in psc
         assert 'Conv0Q0.GetStage() == 26' in psc
         assert 'Conv0T0 != None' in psc and 'Conv0Q0 != None' in psc
@@ -2752,6 +2755,24 @@ class TestSaySpeakAsIdentityGate:
             assert dc.is_speak_as_record({}) is False
         finally:
             dc.set_speak_as_topics(set())
+
+    def test_no_speaker_gate_is_added_to_a_speak_as_line(self, monkeypatch):
+        """The stand-in speaker is no actor, so an added identity gate mutes it."""
+        from collections import defaultdict
+        from tes5_import.base import conditions as dc
+        from tes5_import.dialogue import groups
+        from tes5_import.record_types import actor_common
+        monkeypatch.setattr(actor_common, 'origin_gate', lambda rec: b'ORIGIN')
+        rec = self._info(dial=self.ARENA_ANNOUNCER_DIAL)
+
+        def gates(is_bark):
+            return groups._build_injected_ctdas(
+                rec, is_bark, {}, set(), {0x01000001}, b'QUEST', b'', 0,
+                defaultdict(int), sibling_npcs={0x01000001})
+
+        assert all(gates(bark) != b'QUEST' for bark in (True, False))
+        monkeypatch.setattr(dc, 'is_speak_as_record', lambda _rec: True)
+        assert [gates(bark) for bark in (True, False)] == [b'QUEST', b'QUEST']
 
     def test_scanner_finds_the_announcer_topic_not_the_npc(self):
         from tes5_import.dialogue.speak_as import scan_speak_as_topics

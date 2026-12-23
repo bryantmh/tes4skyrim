@@ -71,22 +71,35 @@ _OPERATORS = (
 #: One game's operator spelling -> the TES4 form the tree speaks.
 _OPERATOR_ALIASES = {'->': '.'}
 
-#: Binary precedence, loosest tier first; parser binds and emitter parens by it.
+_COMPARISONS = ('==', '!=', '<>', '<', '>', '<=', '>=')
+
+#: TES4 binary precedence, loosest first (`||` binds tighter than `&&`); the parser binds by it.
 PRECEDENCE = (
-    ('||',),
     ('&&',),
-    ('==', '!=', '<>'),
-    ('<', '>', '<=', '>='),
+    ('||',),
+    _COMPARISONS,
     ('+', '-'),
     ('*', '/', '%'),
 )
 
-#: op -> tier index; absent ops (unary, calls, literals) bind tightest of all.
+#: Papyrus binary precedence, loosest tier first; the emitter parenthesises by it.
+PAPYRUS_PRECEDENCE = (
+    ('||',),
+    ('&&',),
+    _COMPARISONS,
+    ('+', '-'),
+    ('*', '/', '%'),
+)
+
+#: op -> TES4 tier index; absent ops (unary, calls, literals) bind tightest of all.
 RANK = {op: i for i, tier in enumerate(PRECEDENCE) for op in tier}
 RANK_ATOM = len(PRECEDENCE)
 
-#: Operators yielding a Bool -- the logical and comparison tiers of PRECEDENCE.
-BOOL_OPS = frozenset(op for tier in PRECEDENCE[:4] for op in tier)
+#: op -> Papyrus tier index, as RANK.
+PAPYRUS_RANK = {op: i for i, tier in enumerate(PAPYRUS_PRECEDENCE) for op in tier}
+
+#: Operators yielding a Bool -- the logical and comparison tiers.
+BOOL_OPS = frozenset(('&&', '||') + _COMPARISONS)
 
 #: Same, longest first, for a left-to-right scan over text.
 BOOL_OPS_LONGEST = tuple(sorted(BOOL_OPS, key=len, reverse=True))

@@ -84,8 +84,8 @@ def test_authored_normal_decides_the_facing():
 
 
 @pytest.mark.parametrize('plugin, expected', [
-    ('Oblivion.esm', False), ('C:/Data/knights.ESP', False), ('Nehrim.esm', False), ('', False),
+    ('Oblivion.esm', False), ('C:/Data/knights.ESP', False), ('Nehrim.esm', True), ('', False),
     ('Better Cities Resources.esm', True), ('Morrowind_ob.esm', True), ('Some Mesh Pack', True)])
 def test_everything_but_the_base_games_defaults_to_two_sided(plugin, expected):
-    """A mod's winding is not trusted; Oblivion's own plugins and Nehrim stay one-sided."""
+    """A mod's winding is not trusted; only Oblivion's own plugins stay one-sided."""
     assert default_for_plugin(plugin) is expected
