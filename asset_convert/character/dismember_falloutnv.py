@@ -71,6 +71,11 @@ def _cap_triangle_share(skin) -> float:
     return caps / total if total else 0.0
 
 
+def is_cap_skin(skin) -> bool:
+    """Whether a skin is a gore cap: at least half its triangles sit in cap partitions."""
+    return isinstance(skin, NifFormat.BSDismemberSkinInstance) and _cap_triangle_share(skin) >= 0.5
+
+
 def authored_cap_partitions(skin):
     """A FO3/FNV gore-cap shape's authored (triangles, body parts), kept through a partition rebuild; else None.
 

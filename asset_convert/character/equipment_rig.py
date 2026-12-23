@@ -24,6 +24,7 @@ from asset_convert.character.fist_weapon_falloutnv import fist_seat
 from asset_convert.character.held_light_morrowind import HELD_LIGHT_PRN, held_light_rotation
 from asset_convert.character.head_gear import (fit_prn_head_blocks,
                                                remap_bone_names)
+from asset_convert.character.jewelry import hang_pendant, is_pendant, seat_ring
 from asset_convert.character.prn_skin import (BODY_PART_FALLBACK_PRN_BONE,
                                               add_prn_skin,
                                               bake_node_transforms_into_verts,
@@ -33,7 +34,8 @@ from asset_convert.character.prn_skin import (BODY_PART_FALLBACK_PRN_BONE,
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                       collect_skin_info,
                                                       strip_body_skin_geometry)
-from asset_convert.character.wearable_plan import HELD_PRN, mesh_is_ammo, mesh_is_fist_weapon, mesh_weapon_prn
+from asset_convert.character.wearable_plan import (HELD_PRN, mesh_is_ammo, mesh_is_female, mesh_is_fist_weapon,
+                                                   mesh_weapon_prn)
 from asset_convert.character.skin_retarget import (dominant_body_part, local_for_world, m44_to_np,
                                                    regen_skin_partition,
                                                    retarget_skin_to_skyrim)
@@ -41,6 +43,8 @@ from asset_convert.character.skyrim_overrides import (
     ARMOR_PIECE_OFFSETS,
     ARMOR_PIECE_OFFSETS_PRN,
     SBP_32_BODY,
+    SBP_36_RING,
+    SBP_49_LOWER_BODY,
     SHIELD_INV_MARKER_ROT_X,
     SHIELD_INV_MARKER_ROT_Y,
     SHIELD_INV_MARKER_ROT_Z,
@@ -111,6 +115,9 @@ _EQUIPPED_PRN_VALUES = frozenset({
     'Weapon', 'WeaponSword', 'WeaponDagger', 'WeaponMace', 'WeaponAxe',
     'WeaponStaff', 'WeaponBack', 'WeaponBow', 'SHIELD', 'QUIVER', 'Quiver',
 })
+
+#: Slots whose claim hides the wearer's torso or legs.
+_BODY_SLOTS = {SBP_32_BODY, SBP_49_LOWER_BODY}
 
 #: Biped slot -> the offset table entry that fits a piece on that slot.
 _BP_TO_PIECE = {131: 'helmet', 32: 'cuirass', 49: 'greaves',
@@ -692,6 +699,8 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
     Morrowind's rig.
     See: docs/commentary/asset_convert_armor.md#head-gear-fit
     """
+    if is_pendant(src_path) and hang_pendant(data, mesh_is_female(src_path)):
+        return authored_bp, None
     slot_for_offset = _offset_slot(data, single_slot, slot_for_offset,
                                    authored_allowed)
     piece_type = _BP_TO_PIECE.get(slot_for_offset, 'default')
@@ -703,7 +712,8 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
                             morrowind=morrowind)
     stats['bones_remapped'] += remap_bone_names(data)
 
-    body_nibs = collect_skin_info(data, src_path=src_path)
+    claimed = {authored_bp, *(authored_allowed or ())}
+    body_nibs = collect_skin_info(data, src_path, bool(claimed & _BODY_SLOTS))
     strip_body_skin_geometry(data)
 
     prn_head_ids = set()
@@ -713,6 +723,8 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
     if not hair:
         _apply_head_and_offsets(data, src_path, piece_type, prn_block_ids,
                                 prn_head_ids)
+    if slot_for_offset == SBP_36_RING and prn_block_ids:
+        seat_ring(data)
     if piece_type == 'helmet' and (prn_head_ids or has_skin):
         stats['_head_gear'] = True
     return slot_for_offset, body_nibs

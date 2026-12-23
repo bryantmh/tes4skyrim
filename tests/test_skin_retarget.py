@@ -1089,15 +1089,29 @@ def test_biped_bit_meanings_match_xedit():
     """BMDT bit -> slot, pinned to xEdit's wbBipedFlags (wbDefinitionsTES4.pas).
 
     Bits 6/7 are Right/Left RING and bit 8 is AMULET -- tail is bit 15, not 8.
-    Getting 8 wrong put the Amulet of Kings on the torso slot.  Ring 36 and
-    amulet 40 are measured from vanilla goldring_1.nif / amulet.nif.
+    Getting 8 wrong put the Amulet of Kings on the torso slot.  Vanilla's
+    rings partition as 36 and its amulets as 35.
     """
     from asset_convert.character.wearable_plan import body_part_for_flags
     assert body_part_for_flags(1 << 6) == 36    # Right Ring
     assert body_part_for_flags(1 << 7) == 36    # Left Ring
-    assert body_part_for_flags(1 << 8) == 40    # Amulet
+    assert body_part_for_flags(1 << 8) == 35
     assert body_part_for_flags(1 << 15) is None  # Tail is not a body slot
     assert body_part_for_flags(1 << 13) is None  # Shield is not a body slot
+
+
+def test_shared_mesh_takes_the_slots_every_wearer_claims(tmp_path):
+    """A museum item claiming the whole body must not pull a ring's mesh off the ring slot.
+
+    See: docs/commentary/asset_convert_armor.md#worn-jewelry
+    """
+    from asset_convert.character.wearable_plan import build_biped_flags
+    records = [('sunfire', 64), ('sunfire', 124), ('kings', 256), ('kings', 256), ('kings', 4098),
+               ('gold', 64), ('gold', 128)]
+    body = ''.join(chr(10).join(('---RECORD_BEGIN---', f'Male.BipedModel.MODL={name}.nif',
+                                 f'BMDT.BipedFlags={bits}', '---RECORD_END---', '')) for name, bits in records)
+    (tmp_path / 'CLOT.txt').write_text(body, encoding='utf-8')
+    assert build_biped_flags(tmp_path) == {'sunfire.nif': 64, 'kings.nif': 256, 'gold.nif': 192}
 
 
 def test_authored_biped_flags_decide_the_slot():

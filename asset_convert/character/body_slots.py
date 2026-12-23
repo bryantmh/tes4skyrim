@@ -119,7 +119,7 @@ def _shape_arrays(shape) -> dict:
     return {**vertex_arrays(shape), 'weights': skin_weights(shape)}
 
 
-def _triangle_parts(shape, tris) -> np.ndarray:
+def triangle_parts(shape, tris) -> np.ndarray:
     """Each triangle's body part, read from the skin partition holding it."""
     skin = shape.skin_instance
     lookup = {}
@@ -136,7 +136,7 @@ def _slot_shape(shape) -> SlotShape:
     """A vanilla skin shape with its own partitions."""
     tris = geom_triangles(shape)
     return SlotShape(shape, [block_name(b) for b in shape.skin_instance.bones],
-                     _shape_arrays(shape), tris, _triangle_parts(shape, tris))
+                     _shape_arrays(shape), tris, triangle_parts(shape, tris))
 
 
 @lru_cache(maxsize=2)
@@ -184,7 +184,7 @@ def _waist_cuts(stem: str) -> tuple:
     for shape, skel in iter_skinned_geoms(read_nif(raw)):
         verts, tris = geom_world(shape, skel)[0], geom_triangles(shape)
         field = waist.field(verts, (SBP_49_LOWER_BODY,))
-        if set(_triangle_parts(shape, tris).tolist()) == {SBP_32_BODY}:
+        if set(triangle_parts(shape, tris).tolist()) == {SBP_32_BODY}:
             field = _whole_pieces(verts, tris, field)
         cuts.append(cut(tris, field))
     return tuple(cuts)
@@ -285,7 +285,7 @@ def slot_shapes(basename: str) -> tuple:
     return _slotted(basename)[1]
 
 
-def _set_vectors(items, values, fields, resize: bool = True) -> None:
+def set_vectors(items, values, fields, resize: bool = True) -> None:
     """Write (n, len(fields)) values into a NIF vector array; `resize` False for a nested row."""
     if resize:
         items.update_size()
@@ -297,15 +297,15 @@ def _set_vectors(items, values, fields, resize: bool = True) -> None:
 def _write_arrays(d, arrays: dict, used) -> None:
     """Fill a shape's NiTriShapeData with the `used` rows of `arrays`."""
     d.num_vertices = len(used)
-    _set_vectors(d.vertices, arrays['verts'][used], 'xyz')
+    set_vectors(d.vertices, arrays['verts'][used], 'xyz')
     if 'uvs' in arrays:
         d.uv_sets.update_size()
-        _set_vectors(d.uv_sets[0], arrays['uvs'][used], 'uv', resize=False)
+        set_vectors(d.uv_sets[0], arrays['uvs'][used], 'uv', resize=False)
     for attr in UNIT_ATTRS:
         if attr in arrays:
-            _set_vectors(getattr(d, attr), arrays[attr][used], 'xyz')
+            set_vectors(getattr(d, attr), arrays[attr][used], 'xyz')
     if 'colors' in arrays:
-        _set_vectors(d.vertex_colors, arrays['colors'][used], 'rgba')
+        set_vectors(d.vertex_colors, arrays['colors'][used], 'rgba')
 
 
 def write_weights(sd, weights) -> None:

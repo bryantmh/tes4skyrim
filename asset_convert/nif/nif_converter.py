@@ -1050,7 +1050,8 @@ def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset, race=None
     if body_nibs or fill:
         fill_bp = (cls['authored_bp'] if cls['single_slot'] else slot_for_offset) or 32
         splice_body_geometry(data, body_nibs, fill_body_part=fill_bp, fill=fill,
-                             female=mesh_is_female(src_path), race=race)
+                             female=mesh_is_female(src_path), race=race,
+                             claimed=None if is_fallout_source() else cls['authored_allowed'])
 
 
 def _convert_nif(data, fix_textures=True, src_path='', weight=0,

@@ -895,6 +895,76 @@ of `ArmorRaider01` and `ArmorRaider02`. It is now the distance to the surface.
 Sampled effect: 19 of 20 Fallout 3 body pieces with skin gained triangles, 0 of
 12 in Oblivion, 1 of 8 in Nehrim (8 triangles).
 
+## <a id="ringed-skin"></a>A patch of skin ringed by kept skin is kept
+
+**Code:** `body_cutouts.py`, `_splice_nif` in `skin_replacement.py`.
+
+Skyrim's female bust and belly stand up to 9.6 units off Fallout's posed skin, past the 3.8-unit clip, so the middle
+of the chest and midriff was dropped from outfits that bare them (`ArmorRaider01/03/04`, `OutfitProstitute01/02/03`,
+`Underwear`, `PrewarNegligee`): a see-through hole ringed by skin. A dropped patch that touches no border of the body
+file (neck, wrists, ankles) and lies within 10 units of the source skin is now kept. Skin under closed clothing
+reaches a border, so it still goes; what armor covers is trimmed afterwards.
+
+Skyrim's female body also has openings of its own, one on each breast and round the hips, that only its underwear
+shape covers (every rim point within 1.4 units of it; the neck, wrists and ankles are 6-54 away). Those rims do not
+count as borders. Where an outfit leaves more than 30% of such an opening bare, the underwear over it is spliced too, as
+a vanilla character wears it; without it the bust was see-through above every raider and prostitute top. Only the
+bare part and 6 units round it are spliced: the whole briefs lay over 113 square units of the back of
+`OutfitProstitute02`'s skirt (30 now), while a cut 1.5 units under the cloth opened 40-unit slits at the waist. Only the
+item's own slots are filled (bra 32, briefs 49; `opening_fills`'s `claimed`): the body still draws the others, and
+Oblivion's bare-backed shirt (`clothes/lowerclass/03/f/shirt.nif`, 32 alone) had gained a second pair of briefs.
+
+"Covers" means armor within 1.5 units of the point's normal line, from 1.5 under the skin to 6 over it (5 under for
+underwear, since a tight garment may sit sunk in Skyrim's larger hips). A kept patch that armor covers is dropped:
+keeping them all made skin poke through 42 clothed pieces.
+
+## <a id="skin-patch"></a>Skin over a mostly covered bust
+
+**Code:** `asset_convert/character/skin_patch.py`, `body_cutouts.opening_fills`.
+
+Skyrim's bra-shaped openings (z 95-103 on each side) reach higher than many outfits' cups, so the pre-war negligee
+showed a strip of Skyrim's bra above its lace, where New Vegas shows plain skin. Skyrim's texture is painted with
+plain, featureless skin inside those openings too. Where armor covers more than half of the opening, the part still bare
+is filled with skin: a small grid laid in the skin's own texture map, placed by a thin-plate spline through the skin
+around it, so it meets the rim exactly. Where armor covers less (`OutfitProstitute01`'s tape crosses leave 67-73% bare)
+the underwear stays.
+
+The patch joins the spliced skin shape. As shapes of their own the patches shared the skin's shader block, and the game
+hung in its batch renderer as soon as the negligee was drawn.
+
+## <a id="sunk-armor"></a>Armor sunk in the spliced skin is pushed out over it
+
+**Code:** `seat` in `morrowind_fill.py`, called by `splice_body_geometry`.
+
+Skyrim's back, hips and forearms are fuller than Oblivion's and Fallout's, so tight clothing ended up to 2 units under
+the spliced skin, which showed through it: 400 square units of back and arms on Nehrim's four `battledress.nif` gowns,
+143 on the female arena raiments. Armor vertices up to 2 units behind the nearest skin triangle are now moved 0.2 in
+front of it, as Morrowind pieces already were. On the 48 worst Oblivion and Nehrim pieces 45 improved (400 -> 55,
+143 -> 50, 84 -> 2.5) and none got worse.
+
+Pushing whole faces out as well (what `seat_over_body` does) was tried and dropped: it raised a layer hidden behind
+the open neckline of `middleclass/01/f/shirt.nif` through the chest and dented the hem of Sheogorath's gown.
+
+## <a id="spliced-skin-colors"></a>Spliced skin keeps the body's vertex colors
+
+**Code:** `_take_colors` in `skin_replacement.py`.
+
+Every skin shape in Skyrim's body, hand and foot files has vertex colors, all white, and its shader sets
+`SLSF2_Vertex_Colors`. The splice copied the shader and not the colors, so the flag named data the shape lacked. No
+visible fault was traced to it: the white or blue skin on the enchanted arena raiment is the item's
+[enchantment glow](../audits/worn_armor_sweep_2026-12-22.md#enchantment-glow).
+
+## <a id="body-splice-files"></a>Which body file replaces a source skin shape
+
+**Code:** `_body_nifs` in `skin_replacement.py`.
+
+The skin's texture names the file (`upperbody`, `leg`, `hand`, `foot`), but Oblivion textures whole legs, and Nehrim
+whole torsos, with `footmale.dds`/`footfemale.dds`. Taken literally the splice brought back only Skyrim's feet:
+`LowerPants07/08` floated above bare feet with no calves, and the male arena raiment had no legs. So a hand or foot
+texture also draws from the body file when the piece claims slot 32 or 49 (it hides that body, so what the source
+showed of it must come back), or when its bones are torso bones. Gauntlets and boots claim neither, and keep to the
+named file: calf skin baked into boots would show through greaves.
+
 ## <a id="exact-skin-cut"></a>Exact cut along a reference body's part border
 
 **Code:** `asset_convert/character/mesh_cut.py`.
@@ -1050,6 +1120,13 @@ Each half is written as `armor\split\<model>_left_gnd.nif` / `_right_gnd.nif`
 ### <a id="skin-bind-pose-bake"></a>Baking a skinned mesh to its bind pose
 
 **Code:** `skin_retarget.bake_geoms_to_bind_pose`.
+
+<a id="bind-to-source-rest"></a>**A file whose nodes are in another pose binds to the source skeleton's rest.** The
+engine skins to the actor's skeleton and ignores the bone nodes a wearable carries. New Vegas's `prosmale03` carries
+nodes in Oblivion's arm pose (hand 15.8 units off) around a bind made for Fallout's, so baking onto its nodes lifted
+its arms and the pose then left them there: no elbows, bracelets floating beside the wrists. Every other worn mesh of
+the four games (2,345) has its nodes within 4 units of rest and keeps them: taking the rest for those too moved 427
+New Vegas meshes by 0.1-3 units and made 41 pieces poke more.
 
 A vertex's bind pose is its stored position blended over its bones'
 `B_i @ W_i`: B_i the bone's skin transform, W_i the bone's world transform.
@@ -2171,3 +2248,30 @@ instead, and the vertices shoot off as spikes.
 
 A PRN piece hangs off ONE bone: in Oblivion the whole piece is parented to it,
 and each shape's node transform positions it within that bone's frame.
+
+## <a id="worn-jewelry"></a>Worn jewelry: rings on the finger, amulets on the neck
+
+**Code:** `asset_convert/character/jewelry.py`, `asset_convert/character/wearable_plan.py`,
+`tes4_export/morrowind_armor.py`.
+
+**Slot.** Of vanilla's 105 dismembered amulet meshes in `armor/amuletsandrings`, 104 are partition 35, the slot
+their ARMA claims; only the leftover `amulet.nif` is 40. The converter had copied that one, so
+no converted amulet drew. All vanilla rings are 36.
+
+**Meshes several records wear.** The slots a mesh is partitioned for are those EVERY wearer claims, else the commonest
+claim (equally common ones OR-ed). They were once OR-ed: the Ring of Sunfire shares its mesh with a museum item (`SE38MuseumItem11`)
+that claims body, legs, hands and feet, so the ring was partitioned as hands and never drew on its own record.
+
+**Seating a ring.** Oblivion's bands are sized for Oblivion's finger and sank into Skyrim's: only the stone showed.
+`measure_band` finds the direction with the widest hole through the ring, the hole's center and radius, and the side
+its stone faces; `seat_matrix` lays that on the band of Skyrim's `goldring_1.nif` (stone as `goldringdiamond_1.nif`),
+in the finger bone's frame. Size goes by the band's OUTER radius: vanilla's is 1.26 around a hole of 0.81, which
+sits inside the finger (0.86-1.0 there on the weight-1 hands), so a thin band matched by its hole vanished under
+the skin. The hole is capped at 1.0.
+
+**Morrowind.** That game never shows a ring or amulet worn: its records name no body part, only a ground model. The
+exporter names a worn mesh per ground model (`rings`, `pendants` under each gender's worn folder) and the assembler
+copies the ground model there. A ring is then seated like any other. A ground amulet is a pendant with a stub of
+chain, so `hang_pendant` hangs it on the chain of Skyrim's `goldamulet` (its own gender, `_1` moved onto the weight-1 necklace), textured with the
+stub's own texture, and shrinks it by the common ring's ratio of hole to finger (1.56), ground jewelry being modeled
+larger than life, and to 7 units at most (Usheeja's tooth and the 6th House lanterns are 15-24 on the ground). Records that name body parts keep them.

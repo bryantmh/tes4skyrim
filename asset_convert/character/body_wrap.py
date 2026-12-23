@@ -227,18 +227,18 @@ class WrapField:
 # Field files
 # ---------------------------------------------------------------------------
 
-def field_path(female: bool, morrowind: bool = False) -> Path:
-    """The field npz for a gender, fitted from Morrowind's reference body on request.
+def field_path(female: bool, source: str = 'oblivion') -> Path:
+    """The field npz for a gender and `skin_retarget.source_game`.
 
     See: docs/commentary/asset_convert_armor.md#morrowind-wrap-field
     """
-    return _GEN_DIR / ('body_wrap_%s%s.npz' % ('morrowind_' if morrowind else '',
+    return _GEN_DIR / ('body_wrap_%s%s.npz' % ('' if source == 'oblivion' else source + '_',
                                                'female' if female else 'male'))
 
 
-def get_field(female: bool, morrowind: bool = False):
+def get_field(female: bool, source: str = 'oblivion'):
     """Load (and cache) Skyrim's wrap field for a gender and source, or None."""
-    return load_field(field_path(female, morrowind))
+    return load_field(field_path(female, source))
 
 
 def load_field(path: Path):
@@ -281,7 +281,7 @@ def wrap_has_head(src_path: str) -> bool:
 # Runtime application
 # ---------------------------------------------------------------------------
 
-def _field_corrections(field, pts, abc, weight=0):
+def field_corrections(field, pts, abc, weight=0):
     """Blended correction vectors for points (P,3) in FK-posed space.
 
     Per point: the deltas at its closest point on each of K nearest body triangles, Gaussian-blended by
@@ -291,7 +291,7 @@ def _field_corrections(field, pts, abc, weight=0):
     pts = np.asarray(pts, dtype=np.float64)
     if len(pts) > _WRAP_CHUNK:
         return np.concatenate([
-            _field_corrections(field, pts[i:i + _WRAP_CHUNK],
+            field_corrections(field, pts[i:i + _WRAP_CHUNK],
                                abc[i:i + _WRAP_CHUNK], weight)
             for i in range(0, len(pts), _WRAP_CHUNK)])
     tri, t, cp = _closest_on_body(field, field.fkp, field.tree, pts)
@@ -650,7 +650,7 @@ def deform_geoms_wrap(skinned_geoms, skel_root, field, female: bool, weight: int
     s.FOREIGN_REST = bool(alias)
     s.HEAD = authored_head(skinned_geoms, skel_root)
     _weld(s)
-    new_w = s.VW + _field_corrections(field, s.VW, s.ABC, weight) * (1.0 - s.HF)[:, None]
+    new_w = s.VW + field_corrections(field, s.VW, s.ABC, weight) * (1.0 - s.HF)[:, None]
     if 'head' in destination.groups:
         new_w = _fit_head_gear(s, new_w, female, race, src_skel, destination)
     target = _fitted_target(field, weight) if destination.hides_body else _exact_target(destination, female, weight)

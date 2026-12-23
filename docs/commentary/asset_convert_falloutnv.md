@@ -96,10 +96,18 @@ plugin or file name: `Bip01 L Thumb1` and `Bip01 LUpArmTwistBone` exist only
 in FO3/FNV skeletons. A plugin name would break for any mod built on a
 Fallout skeleton, and per the project rule the authored data is the indicator.
 
-## <a id="fnv-body-fitting"></a>FNV body fitting: Oblivion's field, FNV's pose deltas
+The bones alone are not enough: 80 of 699 skinned FO3/FNV wearables name none of the marker bones and were fitted
+from Oblivion's rest pose. Most are helmets, but the MkII metal armor, ranger, legate, General Oliver, NCR power
+armor and BOS underarmor bodies had their arms up to 24.8 units off. The source file's version (`is_fallout_source`)
+now decides first, and the bones cover a mesh saved in another version.
 
-The body-wrap field stays Oblivion's (the torso and leg rest poses agree
-within half a unit) but the wrap's FK base did not. `deform_geoms_wrap`
+## <a id="fnv-body-fitting"></a>FNV body fitting: a field of its own for women, FNV's pose deltas
+
+**Code:** `body_wrap_build_falloutnv.py`, `skin_retarget.source_game`.
+
+Men's gear uses Oblivion's body-wrap field (the torso and leg rest poses agree
+within half a unit), women's a field of its own ([below](#fnv-female-field)). The
+wrap's FK base is FNV's either way. `deform_geoms_wrap` once
 called `load_animation_deltas()` with no source skeleton, so it posed every
 mesh with **Oblivion's** `inv(rest) @ pose` matrices. FNV's rest pose holds the
 arms lower (rest hand z 85.3 vs Oblivion 100.8, forearm 94.4 vs 101.9), so
@@ -115,7 +123,7 @@ twist bones) to the Oblivion bone sharing their Skyrim target for the field's
 bone-centroid gate (`oblivion_alias_map`), so those weights count toward the
 region instead of being skipped.
 
-The size argument that justified sharing the field still holds:
+The rests, side by side:
 
 | Bone | Oblivion z | FNV z | Skyrim z |
 |---|---:|---:|---:|
@@ -123,10 +131,33 @@ The size argument that justified sharing the field still holds:
 | `Bip01 Head` | 112.44 | 112.82 | 120.34 |
 | `Bip01 L Foot` | 6.75 | 7.07 | 6.08 |
 
-Under half a unit apart on the torso and legs, so FNV proportions are
-Oblivion's there and a separate field would fit the same shape twice. The
-arms are where the two rests differ, and that is a POSE difference the deltas
-own, not a shape difference for the field.
+Under half a unit apart on the torso and legs. The arms are where the two rests
+differ, and that is a pose difference the deltas own, not a shape difference for
+the field.
+
+### <a id="fnv-female-field"></a>The women's field
+
+The bones agree but the women's bodies do not. The bust peak (|x|, y, z) is at 5.2/10.6/96.0 on Oblivion's body,
+4.4/11.8/93.9 on FNV's and FO3's (the same body), and near 98 high on Skyrim's. Fitted through Oblivion's field, cups
+stayed about 2 units low: the negligee's lace sat under the bust and Skyrim's underwear showed above it.
+`body_wrap_falloutnv_female.npz` is fitted from FNV's `femaleupperbody.nif` and hands, gore caps left out, the
+feet cut off the body by skin weight for Skyrim's separate feet.
+
+- **The fit starts with each whole bust moved to Skyrim's height** (`match_bust`). The fit moves each point to the
+  nearest surface, so on its own it left FNV's peak at z 95.1. All within 4 units of the peak (the crease under it too:
+  91 on FNV, 94 on Skyrim) takes the whole shift, fading out by 9. The shift is 1.7 times the peaks' difference,
+  since the fit and the field's smoothing lose part of it: at 1.0 worn cups still peaked at 95-97 (`_0`, `_1`), at 1.7
+  at 97-98, on Skyrim's bust (94-103, peak 98). A wider area sat no higher and showed more of the breastbone in a crouch.
+- **Above the bust it gives way to Oblivion's correction** (`lift_neckline`, z 99-104). FNV's body has no head, and
+  in Oblivion's field it is the head that lifts collars to Skyrim's longer neck; without it collars sat 2-4 units
+  low and left holes under the chin.
+
+Over the 171 women's body, leg and hand meshes of FalloutNV.esm (`tools.nif.worn_sweep`), against Oblivion's field: skin
+through cloth 2562 -> 1624 square units, holes 1266 -> 919 (the last figures with the [skin patch](asset_convert_armor.md#skin-patch)).
+
+**Tried and dropped:** the same field for men measured worse (skin through cloth 844 -> 1339, holes 992 -> 1142), so
+they keep Oblivion's. Splitting the reference triangles in four before the fit followed the skin more closely but
+left the men no better (1570). Dropping the sleeve rule below for the new field raised the pieces over 6 from 107 to 111.
 
 ### <a id="fnv-push-clearance"></a>Sleeves: authored clearance from the posed arm
 

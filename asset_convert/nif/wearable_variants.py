@@ -8,6 +8,7 @@ from asset_convert.character.body_wrap import morph_converted_to_weight1
 from asset_convert.character.fill_weight import put_places, skin_places
 from asset_convert.character.first_person import first_person_copy, first_person_path
 from asset_convert.character.head_gear import is_ground_model
+from asset_convert.character.jewelry import is_pendant, pendant_to_weight1
 from asset_convert.character.morrowind_fill import seat_over_body
 from asset_convert.character.wearable_plan import mesh_is_female
 from asset_convert.nif.mesh_scan_emit import (record_scan_alias, record_scan_entry,
@@ -65,15 +66,24 @@ def write_weight_variants(data, buf, src_path, dst_path, src_meshes_dir,
         _write_first_person(root, ext, worn)
 
 
+def _to_weight1(data, src_path, female: bool) -> bool:
+    """Move the weight-0 mesh onto the weight-1 body, topology unchanged; False when nothing moved."""
+    if is_pendant(src_path):
+        return pendant_to_weight1(data, female)
+    on_skin = skin_places(data, female)
+    if not morph_converted_to_weight1(data, female):
+        return False
+    put_places(on_skin)
+    seat_over_body(data, wp.mesh_skin_fill(), female, 1)
+    return True
+
+
 def _write_weight1(data, buf, src_path, root, ext) -> bytes:
     """Write <name>_1 (the weight-0 mesh body-morphed, skin fill on the _1 body) and return its bytes."""
     w1_bytes = None
     female = mesh_is_female(src_path)
     try:
-        on_skin = skin_places(data, female)
-        if morph_converted_to_weight1(data, female):
-            put_places(on_skin)
-            seat_over_body(data, wp.mesh_skin_fill(), female, 1)
+        if _to_weight1(data, src_path, female):
             buf1 = io.BytesIO()
             data.write(buf1)
             w1_bytes = buf1.getvalue()

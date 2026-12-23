@@ -25,10 +25,14 @@ ground-model fallback changes there, change it here too.
 """
 
 import os
+from collections import Counter
+from functools import reduce
+from operator import and_, or_
 from pathlib import Path
 
 from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, head_slots,
                                                         hidden_skin, part_slots, sided_slot)
+from asset_convert.character.skyrim_overrides import SBP_35_AMULET, SBP_36_RING
 from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, cap_bodies, uses_weight_slider
 from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS, HAND_TO_HAND_TYPE, HOLSTER_NODE
@@ -105,33 +109,16 @@ FALLOUT_WEAPON_PRN = HELD_PRN
 #: The WPDT type of a thrown weapon, whose Prn never displaces another weapon's on a shared model.
 _THROWN_KIND = '11'
 
-# TES4 BMDT biped bit -> the Skyrim body part the geometry belongs in.  This is
-# the plugin's OWN statement of what the item is, so it replaces guessing the
-# slot from the filename ('helm' in the stem) or from the geometry name.
-# Bit 0 Head, 1 Hair, 2 UpperBody, 3 LowerBody, 4 Hand, 5 Foot.
+#: Skyrim slots of worn gear; helmets ride the hair slot.
 _SBP_131_HAIR = 131
 _SBP_32_BODY = 32
 _SBP_49_LOWER_BODY = 49
 _SBP_33_HANDS = 33
 _SBP_37_FEET = 37
-_SBP_36_RING = 36
-_SBP_40_NECK = 40
-_BIPED_BIT_BODY_PART = [
-    (0, _SBP_131_HAIR),        # Head  -> helmets ride Skyrim's hair slot
-    (1, _SBP_131_HAIR),        # Hair
-    (2, _SBP_32_BODY),
-    (3, _SBP_49_LOWER_BODY),
-    (4, _SBP_33_HANDS),
-    (5, _SBP_37_FEET),
-    # Jewellery.  Bit meanings per xEdit wbBipedFlags (wbDefinitionsTES4.pas):
-    # 6 Right Ring, 7 Left Ring, 8 Amulet -- NOT 7=amulet/8=tail (tail is 15).
-    # Slots measured from vanilla Skyrim: goldring_1.nif partitions as 36,
-    # amulet.nif as 40.  Listed last so a ring that also claims a body slot is
-    # still slotted by the body one.
-    (6, _SBP_36_RING),         # Right Ring
-    (7, _SBP_36_RING),         # Left Ring
-    (8, _SBP_40_NECK),         # Amulet
-]
+
+#: BMDT bit (head, hair, upper, lower, hand, foot, right ring, left ring, amulet: xEdit wbBipedFlags) -> slot, in rank.
+_BIPED_BIT_BODY_PART = [(0, _SBP_131_HAIR), (1, _SBP_131_HAIR), (2, _SBP_32_BODY), (3, _SBP_49_LOWER_BODY),
+                        (4, _SBP_33_HANDS), (5, _SBP_37_FEET), (6, SBP_36_RING), (7, SBP_36_RING), (8, SBP_35_AMULET)]
 
 
 def body_part_for_flags(biped_flags: int):
@@ -176,15 +163,22 @@ def iter_records(txt: Path):
             yield rec
 
 
+def _shared_claim(counts: Counter) -> int:
+    """The bits every claim holds, else the commonest claim, equally common ones OR-ed."""
+    top = max(counts.values())
+    return reduce(and_, counts) or reduce(or_, (bits for bits, n in counts.items() if n == top))
+
+
 def build_biped_flags(export_dir) -> dict:
     """Map mesh-relative NIF path -> the BMDT biped flags of the record wearing it.
 
     The authored answer to 'what slot is this?', which the converter previously
-    guessed from the filename stem.  A mesh worn by several records ORs their
-    flags together; in practice they agree.
+    guessed from the filename stem.  A mesh several records wear takes the bits
+    every one of them claims, else the commonest claim.
+    See: docs/commentary/asset_convert_armor.md#worn-jewelry
     """
     export_dir = Path(export_dir)
-    flags: dict = {}
+    claims: dict = {}
     for rec in _wearables(export_dir):
         try:
             bf = int(rec.get('BMDT.BipedFlags', '0') or 0)
@@ -193,8 +187,8 @@ def build_biped_flags(export_dir) -> dict:
         if not bf:
             continue
         for k in _worn_models(rec):
-            flags[k] = flags.get(k, 0) | bf
-    return flags
+            claims.setdefault(k, Counter())[bf] += 1
+    return {k: _shared_claim(counts) for k, counts in claims.items()}
 
 
 #: Biped-flag sub-map key; norm_model_path never emits it, so it cannot collide with a mesh entry.

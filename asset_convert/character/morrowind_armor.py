@@ -40,7 +40,7 @@ from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.sse_nif import read_nif
 from asset_convert.sources import base_plugins, source_files
 from asset_convert.sources.morrowind_assets import resolve_mesh
-from tes4_export.morrowind_armor import WORN_DIR
+from tes4_export.morrowind_armor import PENDANT_DIR, RING_DIR, WORN_DIR
 
 #: Body-part slot -> the skeleton node Morrowind hangs it on (OpenMW npcanimation.cpp sPartList).
 PART_ATTACH_NODES = {
@@ -89,6 +89,9 @@ _CORRECTED_SLOTS = (17, 18, 19, 20, 21, 22)
 
 #: Arm slots (forearm, upper arm) whose pauldron parts are centred on the Skyrim arm.
 _CENTRED_SLOTS = (11, 12, 13, 14)
+
+#: Worn jewelry folder -> the bone its ground model hangs from.
+_JEWELRY_BONES = {RING_DIR: 'Bip01 R Finger1', PENDANT_DIR: 'Bip01 Spine2'}
 
 #: Clavicle slots: their parts keep Morrowind's turn and hang from the shoulder joint, not the Skyrim clavicle line.
 _SHOULDER_SLOTS = (23, 24)
@@ -426,7 +429,7 @@ class RestSkeleton:
 
     def _field(self):
         """(slot labels, Morrowind reference skin, triangles) of the wrap field; None without one."""
-        path = field_path(self.female, True)
+        path = field_path(self.female, 'morrowind')
         if not path.exists():
             return None
         with np.load(path, allow_pickle=False) as z:
@@ -441,7 +444,7 @@ class RestSkeleton:
         left takes the mirrored result. Empty without the Morrowind wrap field.
         See: docs/commentary/asset_convert_armor.md#morrowind-armor-assembly
         """
-        path = field_path(self.female, True)
+        path = field_path(self.female, 'morrowind')
         if not path.exists():
             return {}
         with np.load(path, allow_pickle=False) as z:
@@ -764,6 +767,54 @@ def _worn_specs(rec_dir):
                 yield female_out, [(s, f or m) for s, m, f in parts], True, pauldron
 
 
+def _jewelry_specs(rec_dir) -> dict:
+    """Worn mesh -> ground model of every ring and amulet the export hangs without body parts."""
+    out = {}
+    for rec in iter_records(Path(rec_dir) / 'CLOT.txt'):
+        for key in ('Male.BipedModel.MODL', 'Female.BipedModel.MODL'):
+            model = rec.get(key, '').replace(chr(92) * 2, chr(92))
+            if _assembled(model) and model.split(chr(92))[-2] in _JEWELRY_BONES and 'MorrowindPartCount' not in rec:
+                out[model] = rec.get('Male.WorldModel.MODL', '')
+    return out
+
+
+def worn_jewel(ground: bytes, folder: str) -> NifFormat.Data:
+    """A ground ring or amulet as a worn piece: its shapes skinned to its folder's bone, its picking box gone."""
+    data = read_nif(ground)
+    root = data.roots[0]
+    boxes = {id(s) for n in root.tree() if isinstance(n, NifFormat.RootCollisionNode) for s in _geometries(n)}
+    placed = [(s, _full_transform(s, root)) for s in _geometries(root) if id(s) not in boxes]
+    root.num_children = 0
+    root.children.update_size()
+    write_node_transform(root, np.eye(4))
+    bone = _flat_bone(root, _JEWELRY_BONES[folder])
+    for shape, full in placed:
+        normals = shape_normals(shape)
+        write_geometry(shape, shape_vertices(shape) @ full[:3, :3] + full[3, :3],
+                       None if normals is None else normals @ full[:3, :3])
+        shape.skin_instance = rigid_skin_instance(root, bone, rigid_skin_data(shape.data), 0, True)
+        root.add_child(shape)
+    return data
+
+
+def _write_jewelry(rec_dir, roots, out_root, log) -> int:
+    """Write every worn ring and amulet the export names under `out_root`; how many were written."""
+    specs, written = _jewelry_specs(rec_dir), 0
+    for model, ground in specs.items():
+        path = resolve_mesh(roots, ground.replace(chr(92) * 2, chr(92)), paths.EXPORT)
+        if path is None:
+            log(f'  [skip] {model}: ground mesh not found: {ground}')
+            continue
+        out_path = Path(out_root) / model.replace(chr(92), '/')
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_path, 'wb') as fh:
+            worn_jewel(source_files.read_bytes(path), model.split(chr(92))[-2]).write(fh)
+        written += 1
+    if specs:
+        log(f'  Morrowind jewelry: {written} of {len(specs)} worn meshes written')
+    return written
+
+
 def rest_skeleton(nif, female: bool) -> RestSkeleton:
     """The gender's rest skeleton from base_anim `nif` and the generated bind skeleton."""
     return RestSkeleton(nif, load_skeleton(SKEL_SKYRIM_FEMALE if female else SKEL_SKYRIM_MALE),
@@ -800,17 +851,18 @@ def assemble_armor(rec_dir, meshes_root, out_root, log=print) -> int:
     See: docs/commentary/asset_convert_armor.md#assembled-outside-the-export
     """
     specs = list(_worn_specs(rec_dir))
-    if not specs:
-        return 0
-    for out_rel, _parts, _female, _pauldron in specs:
-        (Path(meshes_root) / out_rel.replace(chr(92), '/')).unlink(missing_ok=True)
     roots = [Path(meshes_root)] + [Path(d) / 'meshes'
                                    for d in base_plugins.export_dirs(rec_dir)]
+    jewelry = _write_jewelry(rec_dir, roots, out_root, log)
+    if not specs:
+        return jewelry
+    for out_rel, _parts, _female, _pauldron in specs:
+        (Path(meshes_root) / out_rel.replace(chr(92), '/')).unlink(missing_ok=True)
     skeletons = rest_skeletons(roots)
     if not skeletons:
         log(f'  Morrowind armor: {SKELETON_NIFS[False]} not found; '
             f'{len(specs)} worn meshes skipped')
-        return 0
+        return jewelry
     written, failed = 0, 0
     for out_rel, parts, female, pauldron in specs:
         stem = os.path.splitext(os.path.basename(out_rel.replace(chr(92), '/')))[0]
@@ -827,4 +879,4 @@ def assemble_armor(rec_dir, meshes_root, out_root, log=print) -> int:
         written += 1
     log(f'  Morrowind armor: {written} worn meshes assembled'
         + (f', {failed} failed' if failed else ''))
-    return written
+    return written + jewelry

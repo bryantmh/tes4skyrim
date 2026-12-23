@@ -33,7 +33,7 @@ _COVER_K, _SEAT_PASSES = 16, 3
 @lru_cache(maxsize=2)
 def _reference(female: bool):
     """Morrowind's reference body fitted onto the Skyrim body, labeled by INDX slot, or None."""
-    path = field_path(female, True)
+    path = field_path(female, 'morrowind')
     if not path.exists():
         return None
     with np.load(path, allow_pickle=False) as z:

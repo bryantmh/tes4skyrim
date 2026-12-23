@@ -3,19 +3,21 @@
 Fills exposed body gaps in armor meshes by splicing clipped Skyrim body geometry.
 Also generates _1 weight variants for body-weight interpolation."""
 
-from functools import partial
-from pathlib import Path
+from functools import lru_cache, partial
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from asset_convert import paths
-from asset_convert.character.body_slots import HEAD_NECKS, is_skin_shape, slot_shapes
+from asset_convert.character.body_cutouts import armor_cloud, covered, find_openings, ringed_patches, opening_fills
+from asset_convert.character.body_slots import HEAD_NECKS, is_skin_shape, set_vectors, slot_shapes, write_weights
 from asset_convert.character.mesh_cut import cut
 from asset_convert.character.morrowind_coverage import NECK_PART
 from asset_convert.character.morrowind_fill import seat, skin_field
-from asset_convert.character.skin_retarget import load_skeleton, regen_skin_partition
+from asset_convert.character.skin_retarget import load_skeleton, regen_skin_partition, write_node_transform
 from asset_convert.character.skyrim_overrides import SBP_30_HEAD
-from asset_convert.character.wrap_mesh import closest_point_on_triangles, geom_triangles
+from asset_convert.character.wrap_mesh import (closest_point_on_triangles, geom_triangles, geom_world,
+                                                   iter_skinned_geoms)
 from asset_convert.nif.nifcore import NifFormat
 
 
@@ -62,6 +64,22 @@ _HANDS_FEET_NIFS = frozenset({
     'malefeet_0.nif', 'femalefeet_0.nif',
 })
 
+#: Bone -> the bones Skyrim's body splits its limb with.
+_BONE_EXPANSIONS = {
+    'NPC R UpperArm [RUar]':       ('NPC R Clavicle [RClv]', 'NPC R UpperarmTwist2 [RUt2]'),
+    'NPC L UpperArm [LUar]':       ('NPC L Clavicle [LClv]', 'NPC L UpperarmTwist2 [LUt2]'),
+    'NPC R UpperarmTwist1 [RUt1]': ('NPC R UpperarmTwist2 [RUt2]',),
+    'NPC L UpperarmTwist1 [LUt1]': ('NPC L UpperarmTwist2 [LUt2]',),
+    'NPC R Forearm [RLar]':        ('NPC R ForearmTwist2 [RLt2]',),
+    'NPC L Forearm [LLar]':        ('NPC L ForearmTwist2 [LLt2]',),
+    'NPC R ForearmTwist1 [RLt1]':  ('NPC R ForearmTwist2 [RLt2]',),
+    'NPC L ForearmTwist1 [LLt1]':  ('NPC L ForearmTwist2 [LLt2]',),
+    'NPC R Foot [Rft ]':           ('NPC R Toe0 [RToe]',),
+    'NPC L Foot [Lft ]':           ('NPC L Toe0 [LToe]',),
+    'NPC R Calf [RClf]':           ('NPC R CalfTwist [RClt]',),
+    'NPC L Calf [LClf]':           ('NPC L CalfTwist [LClt]',),
+}
+
 # Bones NOTHING but a torso is weighted to.  Deliberately excludes upperarm and
 # forearm (gauntlets and bracers reach them) and calf and thigh (boots do), so
 # this only ever fires on geometry that genuinely spans the chest.
@@ -102,109 +120,55 @@ def _forward_skin_verts(block) -> list | None:
 
 
 
-def collect_skin_info(data,  src_path: str = '') -> dict:
-    """Scan armor NIF for body-skin geometry AFTER retarget + bone rename.
+def _diffuse(block) -> str:
+    """The lowercase diffuse path of a converted shape's BSLightingShaderProperty, or ''."""
+    for prop in block.bs_properties:
+        textures = getattr(prop, 'texture_set', None)
+        if textures is not None:
+            return bytes(textures.textures[0]).decode('latin-1', errors='replace').lower().replace('/', chr(92))
+    return ''
 
-    Called post-retarget so bones already have Skyrim names and vertex positions
-    are in Skyrim skeleton space.  Texture lookup uses BSLightingShaderProperty
-    (the NiTexturingProperty was converted by walk_node earlier).
 
-    Returns a dict mapping body-NIF-basename ->
-        {'bones': set of Skyrim bone names, 'sections': list of per-block bone sets}
+def _body_nifs(texture: str, skin, hides_body: bool) -> set:
+    """The Skyrim body files a source skin shape is replaced from: the one its texture names, and the body itself
+    when the piece hides the body or the shape has torso bones.
+
+    See: docs/commentary/asset_convert_armor.md#body-splice-files
     """
-    # nif_name -> {'bones': set, 'sections': [set, set, ...]}
-    raw: dict = {}
+    female = 'female' in texture
+    named = next((nifs[female] for keyword, *nifs in _SKIN_TEX_TO_BODY_NIF if keyword in texture), None)
+    if named is None:
+        return set()
+    if named in _HANDS_FEET_NIFS and (hides_body or is_torso_skin(skin)):
+        return {named, _BODY_NIF_PARTITIONS[0][female]}
+    return {named}
 
-    for root in data.roots:
-        if root is None:
-            continue
-        for block in root.tree():
-            if not is_body_skin_geometry(block):
-                continue
-            skin = getattr(block, 'skin_instance', None)
-            if skin is None:
-                continue
 
-            nif_name = None
-            # Post-conversion: read texture path from BSLightingShaderProperty
-            for prop in getattr(block, 'bs_properties', []):
-                if prop is None:
-                    continue
-                if isinstance(prop, NifFormat.BSLightingShaderProperty):
-                    ts = getattr(prop, 'texture_set', None)
-                    if ts is None:
-                        continue
-                    tex = bytes(ts.textures[0]).decode('latin-1', errors='replace').lower().replace('/', '\\')
-                    is_female = 'female' in tex
-                    for keyword, male_nif, female_nif in _SKIN_TEX_TO_BODY_NIF:
-                        if keyword in tex:
-                            nif_name = female_nif if is_female else male_nif
-                            break
-                    # The texture name is the author's label; the skin bones are
-                    # what the geometry IS.  Nehrim ships 18 wearables whose
-                    # TORSO skin carries a foot or hand texture — the Silverlight
-                    # cuirass ("Foot:Body", 3321 verts, weighted to Spine/
-                    # Clavicle/Neck/Pelvis, textured characters\imperial\female\
-                    # footfemale) and the whole female Eyren set.  The keyword
-                    # picked the hands/feet body NIF, which has no torso, so the
-                    # stripped chest was never spliced back and the armour
-                    # rendered as plates with see-through gaps.
-                    #
-                    # Spine/clavicle/neck are the only bones tested on purpose:
-                    # a gauntlet legitimately reaches the forearm and a boot the
-                    # calf, and including those produced 9 false positives on
-                    # correctly-named vanilla gauntlets, while these three
-                    # produced zero.
-                    if nif_name in _HANDS_FEET_NIFS and is_torso_skin(skin):
-                        nif_name = ('femalebody_0.nif' if is_female
-                                    else 'malebody_0.nif')
-                    if nif_name:
-                        break
+def _with_neighbors(bones: set) -> set:
+    """`bones` plus the twist, clavicle and toe bones Skyrim's body splits their limbs with."""
+    return bones.union(*(_BONE_EXPANSIONS.get(bone, ()) for bone in bones))
 
-            if nif_name is None:
-                continue
 
-            entry = raw.setdefault(nif_name, {'bones': set(), 'sections': []})
-            section_bones = set()
-            for bi in range(skin.num_bones):
-                bn = skin.bones[bi]
-                if bn is None:
-                    continue
-                # Bones are already Skyrim names after retarget + remap_bone_names
-                sk_name = bytes(bn.name).rstrip(b'\x00').decode('latin-1', errors='replace')
-                entry['bones'].add(sk_name)
-                section_bones.add(sk_name)
-            if section_bones:
-                entry['sections'].append(section_bones)
-                verts = _forward_skin_verts(block)
-                if verts:
-                    entry.setdefault('section_tris', []).append(np.array(verts)[geom_triangles(block)])
+def collect_skin_info(data, src_path: str = '', hides_body: bool = False) -> dict:
+    """The source body skin of a retargeted piece, by the Skyrim body file that replaces it.
 
-    # Build result with bone expansion and per-nif bbox
-    _BONE_EXPANSIONS = {
-        'NPC R UpperArm [RUar]':       ['NPC R Clavicle [RClv]', 'NPC R UpperarmTwist2 [RUt2]'],
-        'NPC L UpperArm [LUar]':       ['NPC L Clavicle [LClv]', 'NPC L UpperarmTwist2 [LUt2]'],
-        'NPC R UpperarmTwist1 [RUt1]': ['NPC R UpperarmTwist2 [RUt2]'],
-        'NPC L UpperarmTwist1 [LUt1]': ['NPC L UpperarmTwist2 [LUt2]'],
-        'NPC R Forearm [RLar]':        ['NPC R ForearmTwist2 [RLt2]'],
-        'NPC L Forearm [LLar]':        ['NPC L ForearmTwist2 [LLt2]'],
-        'NPC R ForearmTwist1 [RLt1]':  ['NPC R ForearmTwist2 [RLt2]'],
-        'NPC L ForearmTwist1 [LLt1]':  ['NPC L ForearmTwist2 [LLt2]'],
-        'NPC R Foot [Rft ]':           ['NPC R Toe0 [RToe]'],
-        'NPC L Foot [Lft ]':           ['NPC L Toe0 [LToe]'],
-        'NPC R Calf [RClf]':           ['NPC R CalfTwist [RClt]'],
-        'NPC L Calf [LClf]':           ['NPC L CalfTwist [LClt]'],
-    }
-
+    Runs after the bone rename, on Skyrim names and places. `hides_body`: the piece claims the torso or legs.
+    Each file maps to {'bones', 'sections' (bones per shape), 'section_tris' (corners per shape)}.
+    """
     result: dict = {}
-    for nif_name, entry in raw.items():
-        bone_set = entry['bones']
-        for base_bone in list(bone_set):
-            for extra in _BONE_EXPANSIONS.get(base_bone, []):
-                bone_set.add(extra)
-        result[nif_name] = {'bones': bone_set, 'sections': entry['sections'],
-                            'section_tris': entry.get('section_tris', [])}
-
+    for block in (b for root in data.roots if root is not None for b in root.tree() if is_body_skin_geometry(b)):
+        skin = block.skin_instance
+        bones = {bytes(b.name).rstrip(b'\x00').decode('latin-1', errors='replace')
+                 for b in skin.bones if b is not None}
+        if not bones:
+            continue
+        verts = _forward_skin_verts(block)
+        for nif_name in _body_nifs(_diffuse(block), skin, hides_body):
+            entry = result.setdefault(nif_name, {'bones': set(), 'sections': [], 'section_tris': []})
+            entry['bones'] |= _with_neighbors(bones)
+            entry['sections'].append(set(bones))
+            if verts:
+                entry['section_tris'].append(np.array(verts)[geom_triangles(block)])
     return result
 
 
@@ -248,6 +212,9 @@ def partition_skin_info(fill, female: bool, race=None) -> dict:
 #: Source triangles compared per chunk in the proximity clip, bounding its memory.
 _SURFACE_CHUNK = 256
 
+#: How far off the source skin a patch ringed by kept skin may lie. See: docs/commentary/asset_convert_armor.md#ringed-skin
+_RINGED_REACH = 10.0
+
 
 def _proximity_mask(points, section_tris, threshold: float) -> np.ndarray:
     """Per point: within `threshold` of the sections' surface ((n, 3, 3) corners each); all True without one.
@@ -267,19 +234,21 @@ def _proximity_mask(points, section_tris, threshold: float) -> np.ndarray:
 
 
 def clip_body_geom(ss, section_tris: list = None, proximity_threshold: float = 6.0,
-                   partitions=None, field=None):
+                   partitions=None, field=None, ringed=None):
     """Clip a skin shape (a body_slots.SlotShape) to the region matching removed body skin.
 
     `section_tris` (post-retarget triangle corners) keeps triangles whose verts
-    all lie within `proximity_threshold` of them; `partitions` keeps only
+    all lie within `proximity_threshold` of them, and by `ringed` (keep mask -> patch mask) patches they ring; `partitions` keeps only
     triangles in those body parts; `field(points)` then cuts the rest exactly
-    at its zero line, keeping the negative side.
+    at its zero line, keeping the negative.
     Returns (verts, normals, uvs, tris, kept_weights, bi_to_name) or None.
     See: docs/commentary/asset_convert_armor.md#exact-skin-cut
     """
     t = ss.shape.translation
     points = ss.arrays['verts'] + np.array([t.x, t.y, t.z])
     keep = _proximity_mask(points, section_tris, proximity_threshold)[ss.tris].all(axis=1)
+    if section_tris and ringed is not None and keep.any():
+        keep |= ringed(keep) & _proximity_mask(points, section_tris, _RINGED_REACH)[ss.tris].all(axis=1)
     if partitions:
         keep &= np.isin(ss.parts, list(partitions))
     arrays, tris = ss.arrays, ss.tris[keep]
@@ -301,6 +270,14 @@ def _compact(arrays: dict, tris, bones: list):
             [tuple(uv) for uv in arrays['uvs'][used].tolist()],
             [tuple(tri) for tri in local.reshape(-1, 3).tolist()], weights,
             dict(enumerate(bones)))
+
+
+def _joined(first, second):
+    """Two clip results of one source shape as one."""
+    shift = len(first[0])
+    tris = [tuple(corner + shift for corner in tri) for tri in second[3]]
+    return (first[0] + second[0], first[1] + second[1], first[2] + second[2], first[3] + tris,
+            first[4] + second[4], first[5])
 
 
 # Occlusion trim of the spliced fill (2026-08-23).  The removed OB skin often
@@ -348,10 +325,6 @@ def _armor_surface(armor_root):
         v = np.array([[p.x, p.y, p.z] for p in block.data.vertices])
         parts.append(v[tris].mean(axis=1))
     if not parts:
-        return None
-    try:
-        from scipy.spatial import cKDTree
-    except ImportError:
         return None
     cent = np.vstack(parts)
     return cKDTree(cent), cent
@@ -419,176 +392,80 @@ def drop_armor_covered_tris(clip_result, armor_surf, translation):
             bi_to_name)
 
 
-def build_clipped_geom(src_geom, clip_result, armor_root, bone_map: dict, geom_name: bytes, sk_skel: dict | None = None):
-    """Build a new NiTriShape from clipped body geometry data.
+def _source_colors(source, verts) -> np.ndarray:
+    """The RGBA vertex colors shape data `source` has at the nearest vertex to each of `verts`.
 
-    Skin transforms are initially copied from the body NIF's NiSkinData; the
-    caller must follow up with _recompute_body_binds() to fix them for the
-    armor's flat bone layout.  sk_skel, if provided, is used to position any
-    stub bones created for bones not already in the armor NIF.
+    See: docs/commentary/asset_convert_armor.md#spliced-skin-colors
     """
-    verts, normals, uvs, tris, kept_weights, bi_to_name = clip_result
-    skin_src = src_geom.skin_instance
-    n_verts = len(verts)
-    n_tris = len(tris)
+    places = np.array([(v.x, v.y, v.z) for v in source.vertices])
+    colors = np.array([(c.r, c.g, c.b, c.a) for c in source.vertex_colors])
+    return colors[cKDTree(places).query(verts)[1]]
 
-    # Bake the body NIF's geom.translation into vertex positions so the spliced
-    # geometry lives in the same skeleton-space coordinate system as the armor's
-    # own geometry.  Armor geometry has geom.translation ≈ 0 with vertices
-    # directly in skeleton space (z ≈ 75-120).  The vanilla body NIF stores
-    # vertices at local z ≈ -108 to -6 with geom.translation.z ≈ 120.  If we
-    # copy both verbatim, the bind matrices are consistent but the geometry node
-    # sits at z ≈ -44 in the armor NIF — 120 units below where it should be.
-    # Baking the translation and setting geom.translation = 0, then calling
-    # _recompute_body_binds(), produces the correct M@B@W = I with vertices in
-    # skeleton space.
-    src_tx = src_geom.translation.x
-    src_ty = src_geom.translation.y
-    src_tz = src_geom.translation.z
 
-    ts_data = NifFormat.NiTriShapeData()
-    ts_data.consistency_flags = 0x4000
-    ts_data.num_vertices = n_verts
-    ts_data.has_vertices = True
-    ts_data.vertices.update_size()
-    for i, (x, y, z) in enumerate(verts):
-        ts_data.vertices[i].x = x + src_tx
-        ts_data.vertices[i].y = y + src_ty
-        ts_data.vertices[i].z = z + src_tz
-    if normals:
-        ts_data.has_normals = True
-        ts_data.normals.update_size()
-        for i, (nx, ny, nz) in enumerate(normals):
-            ts_data.normals[i].x = nx
-            ts_data.normals[i].y = ny
-            ts_data.normals[i].z = nz
-    if uvs:
-        ts_data.num_uv_sets = 1
-        ts_data.uv_sets.update_size()
-        for i, (u, v) in enumerate(uvs):
-            ts_data.uv_sets[0][i].u = u
-            ts_data.uv_sets[0][i].v = v
-    ts_data.num_triangles = n_tris
-    ts_data.num_triangle_points = n_tris * 3
-    ts_data.has_triangles = True
-    ts_data.triangles.update_size()
-    for i, (v0, v1, v2) in enumerate(tris):
-        ts_data.triangles[i].v_1 = v0
-        ts_data.triangles[i].v_2 = v1
-        ts_data.triangles[i].v_3 = v2
+def _clipped_data(source, clip_result, shift: np.ndarray):
+    """A NiTriShapeData of a clip result moved by `shift`, its vertex colors taken from the shape data `source`."""
+    verts, normals, uvs, tris = (np.array(rows, dtype=np.float64) for rows in clip_result[:4])
+    data = NifFormat.NiTriShapeData()
+    data.consistency_flags = 0x4000
+    data.num_vertices, data.has_vertices = len(verts), True
+    set_vectors(data.vertices, verts + shift, 'xyz')
+    if len(normals):
+        data.has_normals = True
+        set_vectors(data.normals, normals, 'xyz')
+    if len(uvs):
+        data.num_uv_sets = 1
+        data.uv_sets.update_size()
+        set_vectors(data.uv_sets[0], uvs, 'uv', resize=False)
+    if source.has_vertex_colors:
+        data.has_vertex_colors = True
+        set_vectors(data.vertex_colors, _source_colors(source, verts), 'rgba')
+    data.set_triangles(tris.astype(int).tolist())
+    return data
 
-    active_bone_totals: dict = {}
-    for wdict in kept_weights:
-        for bi, w in wdict.items():
-            active_bone_totals[bi] = active_bone_totals.get(bi, 0.0) + w
-    active_bone_indices = sorted(active_bone_totals.keys())
 
-    bone_nodes = []
-    for gbi in active_bone_indices:
-        bname = bi_to_name.get(gbi, f'Bone{gbi}')
-        node = bone_map.get(bname)
-        if node is None:
-            stub = NifFormat.NiNode()
-            stub.name = bname.encode('latin-1')
-            stub.flags = NIF_FLAGS
-            # Set stub bone to its Skyrim skeleton world position so that
-            # _recompute_body_binds produces correct bind matrices.
-            if sk_skel is not None and bname in sk_skel:
-                W = sk_skel[bname]
-                stub.rotation.m_11 = float(W[0, 0]); stub.rotation.m_12 = float(W[0, 1]); stub.rotation.m_13 = float(W[0, 2])
-                stub.rotation.m_21 = float(W[1, 0]); stub.rotation.m_22 = float(W[1, 1]); stub.rotation.m_23 = float(W[1, 2])
-                stub.rotation.m_31 = float(W[2, 0]); stub.rotation.m_32 = float(W[2, 1]); stub.rotation.m_33 = float(W[2, 2])
-                stub.translation.x = float(W[3, 0]); stub.translation.y = float(W[3, 1]); stub.translation.z = float(W[3, 2])
-            bone_map[bname] = stub
-            old_n = armor_root.num_children
-            armor_root.num_children = old_n + 1
-            armor_root.children.update_size()
-            armor_root.children[old_n] = stub
-            node = stub
-        bone_nodes.append((gbi, bname, node))
+def _bone_node(name: str, armor_root, bone_map: dict, sk_skel: dict | None):
+    """The armor's node for a bone, added under its root at the bone's Skyrim place when it has none."""
+    if name not in bone_map:
+        node = NifFormat.NiNode()
+        node.name = name.encode('latin-1')
+        node.flags = NIF_FLAGS
+        if sk_skel is not None and name in sk_skel:
+            write_node_transform(node, sk_skel[name])
+        armor_root.add_child(node)
+        bone_map[name] = node
+    return bone_map[name]
 
-    n_bones = len(bone_nodes)
 
-    # Copy the global skin_transform from the source body NIF so that the
-    # bone bind matrices (also from the body NIF) remain consistent.
-    sk_data_blk = NifFormat.NiSkinData()
-    src_skin_data = skin_src.data
-    if src_skin_data is not None:
-        sst = src_skin_data.skin_transform
-        sk_data_blk.skin_transform.rotation.m_11 = sst.rotation.m_11
-        sk_data_blk.skin_transform.rotation.m_12 = sst.rotation.m_12
-        sk_data_blk.skin_transform.rotation.m_13 = sst.rotation.m_13
-        sk_data_blk.skin_transform.rotation.m_21 = sst.rotation.m_21
-        sk_data_blk.skin_transform.rotation.m_22 = sst.rotation.m_22
-        sk_data_blk.skin_transform.rotation.m_23 = sst.rotation.m_23
-        sk_data_blk.skin_transform.rotation.m_31 = sst.rotation.m_31
-        sk_data_blk.skin_transform.rotation.m_32 = sst.rotation.m_32
-        sk_data_blk.skin_transform.rotation.m_33 = sst.rotation.m_33
-        sk_data_blk.skin_transform.translation.x = sst.translation.x
-        sk_data_blk.skin_transform.translation.y = sst.translation.y
-        sk_data_blk.skin_transform.translation.z = sst.translation.z
-        sk_data_blk.skin_transform.scale = sst.scale
-    else:
-        sk_data_blk.skin_transform.rotation.m_11 = 1.0
-        sk_data_blk.skin_transform.rotation.m_22 = 1.0
-        sk_data_blk.skin_transform.rotation.m_33 = 1.0
-        sk_data_blk.skin_transform.scale = 1.0
-    sk_data_blk.num_bones = n_bones
-    sk_data_blk.bone_list.update_size()
-    for li, (gbi, _bname, _node) in enumerate(bone_nodes):
-        be = sk_data_blk.bone_list[li]
-        # Copy the inverse bind-pose transform directly from the source body NIF's
-        # NiSkinData — gbi is already the body-NIF bone index so this is correct.
-        if src_skin_data is not None and gbi < src_skin_data.num_bones:
-            src_be = src_skin_data.bone_list[gbi]
-            sr = src_be.skin_transform.rotation
-            be.skin_transform.rotation.m_11 = sr.m_11
-            be.skin_transform.rotation.m_12 = sr.m_12
-            be.skin_transform.rotation.m_13 = sr.m_13
-            be.skin_transform.rotation.m_21 = sr.m_21
-            be.skin_transform.rotation.m_22 = sr.m_22
-            be.skin_transform.rotation.m_23 = sr.m_23
-            be.skin_transform.rotation.m_31 = sr.m_31
-            be.skin_transform.rotation.m_32 = sr.m_32
-            be.skin_transform.rotation.m_33 = sr.m_33
-            be.skin_transform.translation.x = src_be.skin_transform.translation.x
-            be.skin_transform.translation.y = src_be.skin_transform.translation.y
-            be.skin_transform.translation.z = src_be.skin_transform.translation.z
-            be.skin_transform.scale = src_be.skin_transform.scale
-        else:
-            be.skin_transform.rotation.m_11 = 1.0
-            be.skin_transform.rotation.m_22 = 1.0
-            be.skin_transform.rotation.m_33 = 1.0
-            be.skin_transform.scale = 1.0
-        vw_list = [(new_vi, wd.get(gbi, 0.0))
-                   for new_vi, wd in enumerate(kept_weights) if wd.get(gbi, 0.0) > 0.0]
-        be.num_vertices = len(vw_list)
-        be.vertex_weights.update_size()
-        for vwi, (new_vi, w) in enumerate(vw_list):
-            be.vertex_weights[vwi].index = new_vi
-            be.vertex_weights[vwi].weight = w
+def _clipped_skin(clip_result, armor_root, bone_map: dict, sk_skel: dict | None):
+    """A dismember skin holding a clip result's weights, its binds and partitions still to be made."""
+    *_, kept_weights, bone_names = clip_result
+    used = sorted({bone for row in kept_weights for bone in row})
+    skin = NifFormat.BSDismemberSkinInstance()
+    skin.skeleton_root, skin.data = armor_root, NifFormat.NiSkinData()
+    skin.num_bones = skin.data.num_bones = len(used)
+    skin.bones.update_size()
+    skin.data.bone_list.update_size()
+    for i, bone in enumerate(used):
+        skin.bones[i] = _bone_node(bone_names.get(bone, f'Bone{bone}'), armor_root, bone_map, sk_skel)
+    write_weights(skin.data, np.array([[row.get(bone, 0.0) for bone in used] for row in kept_weights]))
+    return skin
 
-    # Leave partition empty — splice_body_geometry will call regen_skin_partition
-    # (from skin_retarget) after _recompute_body_binds so PyFFI builds the correct
-    # NiSkinPartition with proper 0-based bone indices into the skin instance array.
-    new_bsd = NifFormat.BSDismemberSkinInstance()
-    new_bsd.skeleton_root = armor_root
-    new_bsd.data = sk_data_blk
-    new_bsd.num_bones = n_bones
-    new_bsd.bones.update_size()
-    for li, (_, _, node) in enumerate(bone_nodes):
-        new_bsd.bones[li] = node
 
-    new_geom = NifFormat.NiTriShape()
-    new_geom.name = geom_name
-    new_geom.flags = NIF_FLAGS
-    # geom.translation is intentionally left at 0 — vertices were baked above.
-    new_geom.data = ts_data
-    new_geom.skin_instance = new_bsd
-    for pi, prop in enumerate(src_geom.bs_properties):
-        new_geom.bs_properties[pi] = prop
+def build_clipped_geom(src_geom, clip_result, armor_root, bone_map: dict, geom_name: bytes, sk_skel: dict | None = None):
+    """A new NiTriShape of clipped body geometry, in the armor's skeleton space.
 
-    return new_geom
+    The body file's shape translation is baked into the vertices, so the shape sits at the origin as
+    armor shapes do. Its binds and partitions are `_attach_fill`'s to make. `sk_skel` places the bones
+    the armor file lacks.
+    """
+    shift = src_geom.translation
+    geom = NifFormat.NiTriShape()
+    geom.name, geom.flags = geom_name, NIF_FLAGS
+    geom.data = _clipped_data(src_geom.data, clip_result, np.array([shift.x, shift.y, shift.z]))
+    geom.skin_instance = _clipped_skin(clip_result, armor_root, bone_map, sk_skel)
+    for i, prop in enumerate(src_geom.bs_properties):
+        geom.bs_properties[i] = prop
+    return geom
 
 
 def apply_armor_offset(data, cfg, only_block_ids: set | None = None,
@@ -843,45 +720,60 @@ def _attach_fill(new_geom, armor_root, fill_body_part: int) -> None:
             fill_skin.partitions[pi].body_part = fill_body_part
 
 
-def _splice_nif(nif_name: str, info: dict, armor, sk_skel, fill_body_part) -> list:
-    """Splice one Skyrim body NIF's clipped, trimmed shapes; the shapes added.
+@lru_cache(maxsize=None)
+def _skins(nif_name: str) -> tuple:
+    """(skin shape, its Openings, the file's underwear shapes) for each skin shape of a Skyrim body file."""
+    shapes = load_body_geom(nif_name)
+    underwear = tuple(s for s in shapes if not _spliceable(s.shape))
+    return tuple((s, find_openings(s, underwear), underwear) for s in shapes if _spliceable(s.shape))
 
-    `armor` is (root, bone map, occlusion surface).
+
+def _splice_nif(nif_name: str, info: dict, armor, sk_skel, fill_body_part) -> list:
+    """Splice one Skyrim body NIF's clipped, trimmed shapes, and the underwear over any opening left bare.
+
+    `armor` is (root, bone map, occlusion surface, armor cloud, claimed body parts). Returns the shapes added.
     """
-    armor_root, bone_map, armor_surf = armor
+    armor_root, bone_map, armor_surf, cloud, claimed = armor
     section_tris = info.get('section_tris', []) or None
     spliced = []
-    for ss in load_body_geom(nif_name):
-        if not _spliceable(ss.shape):
-            continue
-        clip_result = clip_body_geom(ss, section_tris=section_tris,
-                                     proximity_threshold=3.8,
-                                     partitions=info.get('partitions'),
-                                     field=info.get('field'))
+    for ss, openings, underwear in _skins(nif_name):
+        bare = ~covered(ss, cloud) if section_tris else None
+        clip_result = clip_body_geom(ss, section_tris=section_tris, proximity_threshold=3.8,
+                                     partitions=info.get('partitions'), field=info.get('field'),
+                                     ringed=lambda keep: ringed_patches(openings, keep) & bare[ss.tris].any(axis=1))
         if clip_result is None:
             continue
         t = ss.shape.translation
         clip_result = drop_armor_covered_tris(clip_result, armor_surf, (t.x, t.y, t.z))
-        new_geom = build_clipped_geom(
-            ss.shape, clip_result, armor_root, bone_map,
-            bytes(ss.shape.name) if ss.shape.name else b'BodyFill', sk_skel=sk_skel)
-        if new_geom is not None:
-            _attach_fill(new_geom, armor_root, fill_body_part)
-            spliced.append(new_geom)
+        parts = []
+        if section_tris:
+            kept = np.array(clip_result[0]) + np.array([t.x, t.y, t.z])
+            for piece, tris in opening_fills(ss, openings, kept, underwear, cloud, claimed):
+                clipped = _compact(piece.arrays, tris, piece.bones)
+                if piece.shape is ss.shape:
+                    clip_result = _joined(clip_result, clipped)
+                else:
+                    parts.append((piece, clipped))
+        for source, clipped in [(ss, clip_result), *parts]:
+            new_geom = build_clipped_geom(source.shape, clipped, armor_root, bone_map,
+                                          bytes(source.shape.name) or b'BodyFill', sk_skel=sk_skel)
+            if new_geom is not None:
+                _attach_fill(new_geom, armor_root, fill_body_part)
+                spliced.append(new_geom)
     return spliced
 
 
 def splice_body_geometry(data, skin_info: dict, fill_body_part: int = 32,
-                         fill=None, female: bool = False, race=None) -> int:
-    """Attach clipped Skyrim body geometry into an armor NIF after retarget+rename.
+                         fill=None, female: bool = False, race=None, claimed=None) -> int:
+    """Attach clipped Skyrim body geometry to a retargeted armor NIF; the count.
 
-    skin_info: `collect_skin_info`'s result. Without one, `fill` is a Morrowind
-    piece's SkinFill (`partition_skin_info` for `female`, `race`).
-    fill_body_part: every fill partition's body part; it MUST be a slot the
-    item's ARMA claims or the engine culls the fill. A SkinFill then seats
-    the piece's skinned armor outside the skin it added.
+    skin_info: `collect_skin_info`'s result; without one, `fill` is a Morrowind
+    piece's SkinFill. fill_body_part: every fill partition's body part, a slot
+    the item's ARMA claims, or the engine culls it. claimed: the parts whose
+    underwear may be added (None: any). Sunk armor is seated.
     See: docs/commentary/asset_convert_armor.md#body-splice-fill-partition
     See: docs/commentary/asset_convert_armor.md#morrowind-skin-fill
+    See: docs/commentary/asset_convert_armor.md#sunk-armor
     """
     morrowind_fill = not skin_info and fill
     skin_info = skin_info or partition_skin_info(fill, female, race)
@@ -892,14 +784,14 @@ def splice_body_geometry(data, skin_info: dict, fill_body_part: int = 32,
         return 0
     armor_shapes = [b for b in armor_root.tree() if isinstance(b, NifFormat.NiTriShape)
                     and b.skin_instance is not None and b.skin_instance.num_bones > 1]
-    armor = (armor_root, bone_map, _armor_surface(armor_root))
+    cloud = armor_cloud((geom_world(b, root)[0], geom_triangles(b)) for b, root in iter_skinned_geoms(data))
+    armor = (armor_root, bone_map, _armor_surface(armor_root), cloud, claimed)
     sk_skel_m, sk_skel_f = _skyrim_skeletons()
     spliced = []
     for nif_name, info in sorted(skin_info.items()):
         sk_skel = sk_skel_f if (female if morrowind_fill else nif_name.lower().startswith('female')) else sk_skel_m
         spliced += _splice_nif(nif_name, info, armor, sk_skel, fill_body_part)
-    if morrowind_fill:
-        seat(armor_shapes, spliced)
+    seat(armor_shapes, spliced)
     return len(spliced)
 
 

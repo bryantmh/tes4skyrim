@@ -25,6 +25,9 @@ FNV_BIPED_BIT_BODY_PART = [
 ]
 
 
+#: BMDT bit of an amulet; Morrowind's hangs on Skyrim's necklace, which has a mesh per weight.
+_AMULET_BIT = 1 << 8
+
 #: BMDT bits the weight slider applies to: Oblivion's body, hands, feet; FO3/FNV's body, hands, Pip-Boy.
 _SLIDER_BITS = {False: 0b111100, True: 0b1011100}
 
@@ -39,7 +42,8 @@ def uses_weight_slider(rec: dict) -> bool:
         flags = int(rec.get('BMDT.BipedFlags', '0') or 0)
     except ValueError:
         return False
-    return bool(flags & _SLIDER_BITS['DNAM.DR' in rec])
+    morrowind = 'MorrowindWearableType' in rec
+    return bool(flags & (_SLIDER_BITS['DNAM.DR' in rec] | _AMULET_BIT * morrowind))
 
 
 #: FO3/FNV RACE DATA flag bit 0: playable.
