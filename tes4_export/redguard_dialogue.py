@@ -19,7 +19,7 @@ from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
 from .redguard_merchants import wares
 from .redguard_items import form_number
 from .redguard_routes import EQ, Cursor, Talk, follow, menu_items
-from .redguard_script import function_names, sentence_case, tag_string, wav_bytes
+from .redguard_script import function_names, sentence_case, tag_string
 
 #: TES4 condition functions and flags.
 GET_ITEM_COUNT, GET_IS_ID, GET_GLOBAL_VALUE, GET_HEALTH_PERCENTAGE = 47, 72, 74, 430
@@ -431,7 +431,6 @@ def write_voices(d: Dialogue) -> None:
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
-    rtx_bytes = d.run.library.rtx_bytes()
     root = d.run.meshes.parent / 'sound' / 'voice' / 'Redguard.esm'
     speakers = {f.upper(): s for s, f in d.people.made.items()}
     unvoiced = 0
@@ -444,6 +443,6 @@ def write_voices(d: Dialogue) -> None:
         race, female = voice
         folder = root / race.title() / ('f' if female else 'm')
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f'{DIALOGUE_QUEST}_{topic}_{fid}_{n}.wav').write_bytes(wav_bytes(rtx_bytes, d.rtx[tag_string(tag)]))
+        (folder / f'{DIALOGUE_QUEST}_{topic}_{fid}_{n}.wav').write_bytes(d.run.library.recording(tag_string(tag)))
     if unvoiced:
         print(f'[Redguard.esm] Creature lines said as subtitles: {unvoiced}')

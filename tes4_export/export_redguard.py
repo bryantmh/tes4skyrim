@@ -42,6 +42,7 @@ from .redguard_scene import to_skyrim_point
 from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
+from .redguard_treble import load_treble
 from .redguard_movement import export_movement
 from .redguard_pathgrid import export_pathgrids
 from .redguard_water import dry_model
@@ -273,7 +274,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
     assets = asset_root(export_dir, REDGUARD_NAME) / GENERATED
     shutil.rmtree(assets, ignore_errors=True)
     with open_redguard(source) as files:
-        run = RedguardExport(RedguardLibrary(files), assets, *open_creatures(config, export_dir))
+        run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))), assets, *open_creatures(config, export_dir))
         interiors, worlds = scenes_by_kind(run.library)
         run.table['doubles'] = person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
                                                                     run.library.scene(s).sections)

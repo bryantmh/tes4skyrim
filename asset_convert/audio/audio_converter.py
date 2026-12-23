@@ -76,6 +76,8 @@ VOICE_PROGRESS_EVERY = 500
 VOICE_OUTPUT_VERSION = 3
 #: After the plugin's name: the ledger file holding the VOICE_OUTPUT_VERSION its voice lines were made with.
 VOICE_VERSION_SUFFIX = '.voiceversion'
+#: File of an export naming what its recordings were made from; sounds made from anything else are made again.
+VOICE_SOURCE_NAME = 'voice_source.json'
 
 # ---------------------------------------------------------------------------
 # Tool detection + single-file conversion
@@ -350,7 +352,8 @@ def convert_sounds(
                / namespace_for(record_dir(extract_dir, source_name)))
     ffmpeg    = find_ffmpeg(ffmpeg_path)
 
-    # ── Voice files: reorganise into TES5 layout ────────────────────────────
+    voice_source = _read_text(record_dir(extract_dir, source_name) / VOICE_SOURCE_NAME)
+    same_source = _made_from(_out_root(output_dir, source_name, extract_dir), source_name) == voice_source
     print('\n  [Voice files]')
     voice_stats = organize_voice_files(
         source_dir=_asset_root(extract_dir, source_name),
@@ -362,6 +365,7 @@ def convert_sounds(
         formid_index=formid_index,
         voice_map=find_voice_map(output_dir, source_name),
         lip_text=find_lip_text(output_dir, source_name),
+        voice_source=voice_source,
     )
 
     # ── Non-voice sounds: keep .wav, transcode only .mp3 ────────────────────
@@ -388,7 +392,7 @@ def convert_sounds(
     # MP3 still has to go: the SSE exe contains no '.mp3' string at all. Those
     # transcode to PCM .wav, which is what vanilla would have shipped.
     print('\n  [Non-voice sounds]')
-    jobs = _non_voice_jobs(snd_src, snd_dst)
+    jobs = _non_voice_jobs(snd_src, snd_dst, same_source)
     count = failed = copied = 0
     if not jobs:
         print('  No non-voice sound files to convert (all already present).')
@@ -410,15 +414,20 @@ def convert_sounds(
             'total': total}
 
 
-def _non_voice_jobs(snd_src, snd_dst) -> list:
-    """(source, destination) per non-voice sound not already in the output; an mp3 lands as wav."""
+def _made_from(dest_dir, plugin_name) -> str:
+    """The voice source `dest_dir`'s sounds were last made from: what its version file holds after the version."""
+    return _read_text(ledger_file(dest_dir, plugin_name + VOICE_VERSION_SUFFIX)).partition(' ')[2]
+
+
+def _non_voice_jobs(snd_src, snd_dst, keep: bool) -> list:
+    """(source, destination) per non-voice sound, less those in the output already when `keep`; an mp3 lands as wav."""
     jobs = []
     for rel in source_files.relative_paths(snd_src):
         if rel.parts[0].lower() == 'voice' and len(rel.parts) > 1:
             continue
         src = snd_src / rel
         dst = snd_dst / (rel.with_suffix('.wav') if src.suffix.lower() == '.mp3' else rel)
-        if not output_files.exists(dst):
+        if not (keep and output_files.exists(dst)):
             jobs.append((src, dst))
     return jobs
 
@@ -995,6 +1004,7 @@ def organize_voice_files(
     lip_text: 'dict | str | None' = None,
     lipgenerator_path: 'str | None' = None,
     prune: bool = True,
+    voice_source: str = '',
 ) -> dict:
     """Reorganise extracted TES4 voice files into the TES5 directory layout.
 
@@ -1018,9 +1028,10 @@ def organize_voice_files(
     tools = _find_voice_tools(convert_audio, voice_root, ffmpeg_path,
                               xwmaencode_path, lipgenerator_path, lip_text)
     version_file = ledger_file(dest_dir, (plugin_name or 'voice') + VOICE_VERSION_SUFFIX)
+    version = f'{VOICE_OUTPUT_VERSION} {voice_source}'.strip()
     plan = {'stats': {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0},
             'takes': {}, 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
-            'keep': _read_text(version_file) == str(VOICE_OUTPUT_VERSION)}
+            'keep': _read_text(version_file) == version}
     unmapped_races: set = set()
     race_voices = load_race_voices(source_dir)
     if race_voices:
@@ -1037,7 +1048,7 @@ def organize_voice_files(
     if jobs:
         _run_conversion_jobs(jobs, plan['stats'], tools, copy)
     version_file.parent.mkdir(parents=True, exist_ok=True)
-    version_file.write_text(str(VOICE_OUTPUT_VERSION), encoding='utf-8')
+    version_file.write_text(version, encoding='utf-8')
     return _finish_voice_run(plan, unmapped_races, prune)
 
 

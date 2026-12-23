@@ -70,6 +70,9 @@ tests/navmesh_fixed/
 redguard_grass/
 assets/redguard/grass/node_modules/
 
+# Redguard voice treble pack: downloaded by the export (or built).
+redguard_treble/
+
 # Redguard visual overhaul: the pack users download (or pack.py builds), and Blender files no build reads.
 redguard_overhaul/
 assets/redguard/visual_overhaul/**/*.blend

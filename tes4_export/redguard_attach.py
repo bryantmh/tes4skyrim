@@ -25,7 +25,7 @@ from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
 from .redguard_papyrus import TABLE
 from .redguard_pictures import write_pictures
-from .redguard_script import papyrus_lines, tag_string, title_case, wav_bytes
+from .redguard_script import papyrus_lines, tag_string, title_case
 from .redguard_sounds import SoundWriter
 from .redguard_soup import AssignStmt, CallStmt
 from .redguard_world import PERSISTENT, place_point, ref_lines
@@ -537,13 +537,12 @@ def write_lines(att: Attach) -> None:
     members = []
     sounds = att.run.meshes.parent.joinpath('sound', *SOUND_FOLDER.split('\\')[:-1])
     sounds.mkdir(parents=True, exist_ok=True)
-    rtx_bytes = att.run.library.rtx_bytes()
     for index, (tag, speaker, _text) in enumerate(att.s.line_list):
         name = f'{sanitize(tag_string(tag))}{tag & 0xFFFF:04X}'
         if speaker:
             members.append(att.run.form_id(f'dial:{line_topic(att, index)["edid"]}'))
             continue
-        (sounds / f'{name.lower()}.wav').write_bytes(wav_bytes(rtx_bytes, att.s.rtx[tag_string(tag)]))
+        (sounds / f'{name.lower()}.wav').write_bytes(att.run.library.recording(tag_string(tag)))
         fid = att.run.form_id(f'soun:line:{tag}')
         att.run.out['SOUN'].append((fid, [f'EditorID=RGLine{name}', f'FNAM.Filename={escape_value(SOUND_FOLDER + name.lower())}.wav',
                                           f'SNDX.Flags={SOUND_2D}']))

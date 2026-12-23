@@ -12,6 +12,7 @@ from .redguard_model import load_model
 from .redguard_scene import load_scene
 from .redguard_script import flag_table, function_names, load_rtx
 from .redguard_soup import load_programs
+from .redguard_treble import line_wav
 
 ART = '3dart'
 
@@ -19,9 +20,9 @@ ART = '3dart'
 class RedguardLibrary:
     """Cached access to Redguard's parsed files over a `RedguardFiles` source."""
 
-    def __init__(self, files):
-        """Wrap `files` (see redguard_media.open_redguard)."""
-        self.files = files
+    def __init__(self, files, treble=None):
+        """Wrap `files` (see redguard_media.open_redguard); `treble` restores the recordings (redguard_treble.Treble)."""
+        self.files, self._treble = files, treble
         self._robs, self._models, self._palettes, self._banks, self._scenes = {}, {}, {}, {}, {}
         self.world_ini = load_world_ini(files.read('WORLD.INI').decode('latin1'))
         self._scripts, self._rtx, self._rtx_bytes, self._functions = {}, None, None, None
@@ -134,6 +135,10 @@ class RedguardLibrary:
         if self._rtx_bytes is None:
             self._rtx_bytes = self.files.read('english.rtx')
         return self._rtx_bytes
+
+    def recording(self, tag: str) -> bytes:
+        """A line's recording as a .wav, its treble restored when the library has it; b'' when it was never recorded."""
+        return line_wav(self.rtx_bytes(), tag, self.rtx_entries()[tag], self._treble)
 
     def rtx(self) -> dict:
         """{tag: text} of ENGLISH.RTX."""

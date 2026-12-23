@@ -955,6 +955,36 @@ flag 1 is set waits, checks again and attacks (`beginCombat`); he stands down on
 TamrielMerge's `TMRgLaw` (quest `RGLaw`), which attacked on its own rules and stood guards down when the sword was
 sheathed, was removed 2026-12-16.
 
+### <a id="voice-treble"></a>Voice treble
+
+**Code:** `tes4_export/redguard_treble.py`; the pack is made in `assets/redguard/voice_treble/` from the output of
+the sister project `redguard-voice` (`scripts/full.py`)
+
+3,896 of Redguard's 3,933 recordings are 11,025 Hz, 8-bit: nothing above 5.5 kHz, so S, F and T are dull. The
+performances are fine, so nothing is spoken again. The pack holds only the treble above 4.9 kHz, one stretch a
+recording. The export keeps the user's own recording below that (`restored`) and adds it, so words, timing and lip
+sync cannot change. The pack never carries a recording itself.
+
+- An entry names the CRC-32 of its recording. Another edition's recording, or one of the 37 at 22,050 Hz (two are
+  speech, the rest roars and effects), is written as it was.
+- Without the pack (downloads off, no network) every line is written as it was.
+- Restored lines are 16-bit at 44.1 kHz, eight times the size of the original in `export/`; the shipped lines are
+  xWMA at one bitrate either way.
+
+How the treble is made, and what lost (measured on Oblivion lines brought down to 11,025 Hz 8-bit, 24 of the male
+Redguard, who is Cyrus's actor, and 43 others; and by the user's ear):
+
+| Model | Result |
+|---|---|
+| AP-BWE as published | 12.5 dB of haze in vowels, S 12.6 dB weak |
+| LavaSR v2 | S 8.4 dB weak |
+| Resemble Enhance, whole signal | changes words ("Flash" heard as "Mash") |
+| Resemble Enhance above 4.9 kHz | clean vowels; S 5.1 dB weak, some missing by 20 to 29 dB |
+| AP-BWE trained on Oblivion's voices | S at the right level and time, but pulsing at its 551 frames a second: a buzz |
+| **Shipped:** Resemble above 4.9 kHz, its S sounds replaced by random noise shaped by the trained AP-BWE | no pulse, S within 0.6 dB of the trained model's |
+
+A distance between spectra (LSD) does not hear the buzz; `redguard-voice/scripts/sibilants.py` measures it.
+
 ## <a id="doors"></a>Doors
 
 **Code:** `tes4_export/redguard_doors.py` (TamrielMerge's BuildDoors)

@@ -1012,9 +1012,10 @@ lets master through. `--sha HEAD --dry-run` builds and writes the notes without 
 
 **Code:** `tools/release/release_packs.py`; the downloads are `core/release_assets.py` (`pinned_pack`).
 
-Redguard's visual overhaul and grass are built on the developer's machine and downloaded by users. Each has a pin in
+Redguard's visual overhaul, grass and voice treble are built on the developer's machine and downloaded by users. Each has a pin in
 `tes4_export/` (release name, SHA-256, size, and `source`, one hash of the git blobs of the files it is built from), and
-a zip in a folder git ignores. The build scripts (`assets/redguard/visual_overhaul/pack.py`, `assets/redguard/grass/build.py`) write
+a zip in a folder git ignores. The build scripts (`assets/redguard/visual_overhaul/pack.py`, `assets/redguard/grass/build.py`,
+`assets/redguard/voice_treble/build.py`) write
 the pin through `record_pack`. It moves to the next release name when the pinned one already carries another pack, because
 older converters keep downloading that one.
 

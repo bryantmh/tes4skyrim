@@ -477,6 +477,11 @@ A line already in the output is normally kept as is, so an existing build would 
 voice run; a run whose ledger holds another version, or none, makes every line again. Bump it whenever existing
 lines must be rebuilt.
 
+The version rebuilds every game's lines. An export whose recordings changed for one plugin names their source in
+`voice_source.json` instead (Redguard: the SHA-256 of its [treble pack](tes4_export_redguard.md#voice-treble)); the
+ledger keeps it after the version, and another source remakes that plugin's voices and its loose sounds. Without it, an
+existing Redguard build kept 4,279 of 4,281 old lines (2026-12-23).
+
 ## Voice conversion: the LipGenerator Fonix mutex
 <a id="lipgenerator-fonix-mutex"></a>
 
