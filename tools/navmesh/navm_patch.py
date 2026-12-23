@@ -17,6 +17,7 @@ See: docs/commentary/tes5_import_navmesh.md#patching-a-navmesh-into-a-built-esm
 """
 
 import argparse
+import math
 import os
 import struct
 import sys
@@ -37,7 +38,7 @@ from tes5_import.navmesh.edge_links import (
     CELL_SIZE, NavMeshView, border_edges, extract_nvnm, match_seam,
 )
 from tes5_import.navmesh.from_pgrd import (
-    TRI_FLAG_WATER, compute_adjacency, compute_water_flags, pack_navm_record, pack_nvnm,
+    PATHING_DOOR_CRC, TRI_FLAG_WATER, compute_adjacency, compute_water_flags, pack_navm_record, pack_nvnm,
 )
 from tes5_import.navmesh.split import Nvnm, components, pack_component_nvnm
 
@@ -122,11 +123,10 @@ def carry_water_flags(old, verts, tris):
 
     See: docs/commentary/tes5_import_navmesh.md#patching-a-navmesh-into-a-built-esm
     """
-    wet = [max(old.verts[v][2] for v in t[:3]) for t in old.tris
-           if t[6] & TRI_FLAG_WATER]
+    wet = [centroid(old.verts, t)[2] for t in old.tris if t[6] & TRI_FLAG_WATER]
     if not wet:
         return [0] * len(tris)
-    return compute_water_flags(verts, tris, max(wet))
+    return compute_water_flags(verts, tris, math.nextafter(max(wet), math.inf))
 
 
 def centroid(verts, tri):
@@ -367,31 +367,38 @@ def xndp_edits(raw, placed):
 
 
 def reached_meshes(raw, fids):
-    """`{NAVM FormID: set of other NAVMs its NVNM edge links reach}` for the records in `fids`."""
+    """`{NAVM FormID: (other NAVMs its NVNM edge links reach, its door references)}`, both sorted, for the
+    records in `fids`."""
     out = {}
     for rec, _stack in walk(raw, b'NAVM', bodies=()):
         if rec.form_id in fids:
-            out[rec.form_id] = {lk[1] for lk in Nvnm(extract_nvnm(raw[rec.offset:rec.end])[0]).links} - {rec.form_id}
+            nv = Nvnm(extract_nvnm(raw[rec.offset:rec.end])[0])
+            out[rec.form_id] = (sorted({lk[1] for lk in nv.links} - {rec.form_id}), sorted({fid for _t, fid in nv.doors}))
     return out
 
 
 def nvmi_relinked(data, reach):
-    """One NVMI subrecord body with its Edge Links set to `reach[navmesh]`, unchanged if not listed.
+    """One NVMI subrecord body with the Edge Links and Door Links of `reach[navmesh]`, unchanged if not listed.
 
-    Layout (tes5_import/navmesh/navi.py): FormID, flags, centroid, preferred %, Edge Link count + FormIDs.
+    Layout (tes5_import/navmesh/navi.py): FormID, flags, centroid, preferred %, Edge Link count + FormIDs,
+    Preferred Edge Link count + FormIDs, Door Link count + (door type, FormID).
     """
     fid = struct.unpack_from('<I', data, 0)[0]
     if fid not in reach:
         return data
-    n = struct.unpack_from('<I', data, 24)[0]
-    links = sorted(reach[fid])
-    return data[:24] + struct.pack('<I%dI' % len(links), len(links), *links) + data[28 + 4 * n:]
+    links, doors = reach[fid]
+    preferred = 28 + 4 * struct.unpack_from('<I', data, 24)[0]
+    old_doors = preferred + 4 + 4 * struct.unpack_from('<I', data, preferred)[0]
+    tail = old_doors + 4 + 8 * struct.unpack_from('<I', data, old_doors)[0]
+    return (data[:24] + struct.pack('<I%dI' % len(links), len(links), *links) + data[preferred:old_doors]
+            + struct.pack('<I', len(doors)) + b''.join(struct.pack('<II', PATHING_DOOR_CRC, d) for d in doors)
+            + data[tail:])
 
 
 def navi_edits(raw, reach, gone=frozenset()):
-    """`(offset, end, bytes)` rewriting the NAVI's NVMI Edge Links of the meshes in `reach` (vanilla rule:
-    Edge Links = the distinct meshes the NVNM edge links reach), dropping the NVMI of each deleted mesh in
-    `gone`. The record is written uncompressed.
+    """`(offset, end, bytes)` rewriting the NAVI's NVMI Edge and Door Links of the meshes in `reach` (vanilla rule:
+    the distinct meshes the NVNM edge links reach, and the doors of its Door Triangles), dropping the NVMI of each
+    deleted mesh in `gone`. The record is written uncompressed.
     """
     out = []
     for rec, _stack in walk(raw, b'NAVI'):

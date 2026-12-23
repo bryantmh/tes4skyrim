@@ -135,9 +135,10 @@ def outline(verts, tris, removed, region, notch, gap):
         removed = [i for i in removed if poly.contains(Point(centre(verts, tris[i])[:2]))]
     if notch is not None:
         poly = poly.difference(notch.segmentize(STEP / 2))
-    return removed, [Polygon(thin(Polygon(p.exterior), keep, gap).exterior,
-                             [h.coords for h in p.interiors if Polygon(h).area > MIN_HOLE])
-                     for p in getattr(poly, 'geoms', [poly]) if p.area > 1.0]
+    parts = [Polygon(thin(Polygon(p.exterior), keep, gap).exterior,
+                     [h.coords for h in p.interiors if Polygon(h).area > MIN_HOLE])
+             for p in getattr(poly, 'geoms', [poly]) if p.area > 1.0]
+    return removed, [p for p in parts if not p.is_empty]
 
 
 def with_on_edges(verts, ring, cands):
@@ -332,6 +333,8 @@ def plan_part(verts, poly, ring, floor, points, margin):
     moved = ['v%d %.0f->%.0f' % (k, verts[k][2], z) for (k, _x, _y), z in zip(ring, zs)
              if k is not None and z != verts[k][2]]
     new, tris = fill(poly, ring, points, margin)
+    if not tris:
+        raise SystemExit('a part of area %.0f fills with no triangles: the notch or margin leaves nothing' % poly.area)
     pts = [(x, y) for _k, x, y in ring] + [p[:2] for p in new]
     worst = min(tris, key=lambda t: angle_min(pts, t))
     print('part area %.0f: ring %d points (%d new), %d floor points, %d triangles; smallest angle %.1f deg at %s'

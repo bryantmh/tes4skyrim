@@ -50,14 +50,18 @@ DOOR_HOP_COST = 0.0
 class World(object):
     """Every navmesh of a built ESM, by FormID, exterior grid and interior cell."""
 
-    def __init__(self, esm):
-        """Read every NAVM and every interior cell's EditorID and FULL name from `esm`."""
+    def __init__(self, esm, worldspace=None):
+        """Read every NAVM and interior cell name from `esm`; of the exteriors only those of `worldspace` (EditorID)."""
         with open(esm, 'rb') as fh:
             data = fh.read()
         self.navs, self.by_grid, self.by_cell, self.cell_names = {}, defaultdict(list), defaultdict(list), {}
         self.xtel, self.door_tri, self.tri_door, self.interior_of = {}, {}, {}, {}
-        for rec, stack in walk(data, b'NAVM', b'CELL', b'REFR'):
+        world_names = {}
+        for rec, stack in walk(data, b'WRLD', b'NAVM', b'CELL', b'REFR'):
             subs = rec.sub_map()
+            if rec.sig == b'WRLD':
+                world_names[rec.form_id] = subs.get(b'EDID', b'').split(b'\0')[0].decode('cp1252', 'replace').lower()
+                continue
             if rec.sig == b'CELL':
                 for name in (subs.get(b'EDID'), subs.get(b'FULL')):
                     if name and not stack.worldspace:
@@ -67,17 +71,19 @@ class World(object):
                 if b'XTEL' in subs:
                     self.xtel[rec.form_id] = struct.unpack_from('<I', subs[b'XTEL'], 0)[0]
                 continue
+            elsewhere = worldspace and stack.worldspace and world_names.get(stack.worldspace) != worldspace.lower()
             if subs.get(b'NVNM'):
-                self.add_nav(Nav(rec.form_id, subs[b'NVNM']), stack.cell)
+                self.add_nav(Nav(rec.form_id, subs[b'NVNM']), stack.cell, not elsewhere)
         names = {fid: name for name, fid in self.cell_names.items()}
         for fid, cell in list(self.interior_of.items()):
             self.interior_of[fid] = names.get(cell)
 
-    def add_nav(self, nav, cell):
-        """Index one navmesh by grid or interior cell, and its door triangles by door reference."""
+    def add_nav(self, nav, cell, on_grid=True):
+        """Index one navmesh by grid (when `on_grid`) or interior cell, and its door triangles by door reference."""
         self.navs[nav.fid] = nav
         if nav.view.exterior:
-            self.by_grid[nav.view.grid].append(nav)
+            if on_grid:
+                self.by_grid[nav.view.grid].append(nav)
         else:
             self.by_cell[cell].append(nav)
             self.interior_of[nav.fid] = cell
@@ -341,13 +347,14 @@ def main():
     """CLI: one path between two points of a built plugin."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--plugin', required=True)
-    ap.add_argument('--interior', help="the interior cell's name (exteriors need none)")
+    ap.add_argument('--interior', help="the interior cell's name")
+    ap.add_argument('--world', help='the exterior worldspace EditorID; without it, grids of every worldspace mix')
     ap.add_argument('--from', dest='a', required=True)
     ap.add_argument('--to', dest='b', required=True)
     ap.add_argument('--esm', help='a built ESM to read instead of the plugin output (a baseline copy)')
     a = ap.parse_args()
     export = master_export_dir('export', a.plugin)
-    world = World(a.esm or str(plugin_esm('output', a.plugin, export_root(export))))
+    world = World(a.esm or str(plugin_esm('output', a.plugin, export_root(export))), a.world)
     route, meshes, why = plan(world, [float(v) for v in a.a.split(',')], [float(v) for v in a.b.split(',')],
                               a.interior)
     print(why, 'via navmeshes', ' '.join('%08X' % f for f in meshes or ()))

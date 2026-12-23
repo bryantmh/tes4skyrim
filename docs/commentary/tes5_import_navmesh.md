@@ -5059,9 +5059,12 @@ triangle too** (`<Ihxx`: NAVM, triangle), so `xndp_edits` rewrites it in place
 (same size, no GRUP change). Before this, every patch left each door's XNDP
 naming its old triangle number. Fed a cell's own geometry back, the rewrite
 reproduces the shipped XNDP exactly: 8/8 doors in ImperialDungeon02 and 11/11 in
-ImperialDungeon01. The water flag is a height test against the cell's
-water plane; reading that plane back as the highest Z any water triangle reached
-reproduces the test without re-reading the CELL record.
+ImperialDungeon01. The water flag is a height test of each triangle's CENTROID against
+the cell's water plane, so the plane is read back as the highest centroid Z of any
+water triangle (the test without re-reading the CELL record). Reading it as the highest
+corner Z was wrong: a shore triangle with one corner on the pier (z 59, water at 0) set
+the plane above the boat deck pinned in Nehrim's 0000457D, and every z-22 deck triangle
+shipped as Water (2026-12-19).
 
 **An exterior cell's seams are re-stitched, both sides.** Cross-cell Portal
 links name triangle indices, so the neighbours' links into a rewritten mesh are

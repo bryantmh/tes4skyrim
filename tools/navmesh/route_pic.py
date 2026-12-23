@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from core.plugin_masters import export_root, master_export_dir
 from output_layout import plugin_esm
 from tools.cellview.bake import find_by_coords
-from tools.navmesh.floor_points import export_dir
+from tools.cellview.plugins import export_dir
 from tools.navmesh.index import NavIndex
 from tools.navmesh.pathfind import World, plan
 from tools.navmesh.pathfind_body import Collision
@@ -210,7 +210,8 @@ def main():
     if args.track:
         with open(args.track, encoding='utf-8') as fh:
             track = [floats(line) for line in fh if line.strip()]
-    world = World(str(plugin_esm('output', args.plugin, export_root(master_export_dir('export', args.plugin)))))
+    esm = plugin_esm('output', args.plugin, export_root(master_export_dir('export', args.plugin)))
+    world = World(str(esm), args.world)
     legs = plan(world, args.start, args.target, args.interior)[0]
     pts = dense([p for leg, _place in legs for p in leg] if legs else [args.start, args.target])
     box, inside = frame(args, pts, track)

@@ -7,9 +7,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tes5_import.base.tes5_reader import REC_HDR, walk
+from tes5_import.navmesh.navi import PATHING_DOOR_CRC
 from tools.navmesh.navm_patch import (
     carry_doors, carry_water_flags, drop_links_to, enclosing_groups,
-    grid_of, records_of, remap, seam_plane, splice, xndp_edits,
+    grid_of, nvmi_relinked, records_of, remap, seam_plane, splice, xndp_edits,
     TRI_FLAG_WATER,
 )
 
@@ -117,6 +118,14 @@ def test_water_flags_follow_the_old_water_plane():
     assert flags == [TRI_FLAG_WATER, 0]
 
 
+def test_a_shore_triangles_high_corner_does_not_raise_the_water():
+    """The plane comes from wet centroids, as the generator flags them, never a wet triangle's top corner."""
+    old = FakeNvnm([(0.0, 0.0, -30.0), (1.0, 0.0, -30.0), (1.0, 1.0, 59.0)],
+                   [_tri(0, 1, 2, TRI_FLAG_WATER)])
+    deck = [(0.0, 0.0, 22.0), (1.0, 0.0, 22.0), (1.0, 1.0, 22.0)]
+    assert carry_water_flags(old, deck, [(0, 1, 2)]) == [0]
+
+
 def test_no_water_triangles_means_no_water_flags():
     """A dry cell must not gain a water plane out of an empty maximum."""
     old = FakeNvnm(VERTS, [_tri(0, 1, 2)])
@@ -214,3 +223,23 @@ def test_grid_is_read_y_first_and_signed():
     """An exterior NVNM packs (Y, X) as two signed shorts in one U32."""
     packed = struct.unpack('<I', struct.pack('<hh', -51, -17))[0]
     assert grid_of(FakeNvnm([], [], cell=packed)) == (-17, -51)
+
+
+# ---------------------------------------------------------------------------
+# The navmesh index
+# ---------------------------------------------------------------------------
+
+def _nvmi(fid, links, preferred, doors):
+    """One NVMI body with the given link lists and a recognizable tail."""
+    out = struct.pack('<IIffff', fid, 0, 1.0, 2.0, 3.0, 0.0)
+    out += struct.pack('<I%dI' % len(links), len(links), *links)
+    out += struct.pack('<I%dI' % len(preferred), len(preferred), *preferred)
+    out += struct.pack('<I', len(doors)) + b''.join(struct.pack('<II', PATHING_DOOR_CRC, d) for d in doors)
+    return out + b'tail'
+
+
+def test_the_index_lists_the_links_and_doors_of_a_merged_mesh():
+    """A mesh that took over another's doors lists them; its preferred links and tail stay."""
+    old = _nvmi(5, [9], [7, 8], [0xA1])
+    assert nvmi_relinked(old, {5: ([3, 4], [0xA1, 0xB2])}) == _nvmi(5, [3, 4], [7, 8], [0xA1, 0xB2])
+    assert nvmi_relinked(old, {6: ([], [])}) == old

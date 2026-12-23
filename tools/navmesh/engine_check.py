@@ -509,16 +509,22 @@ def built_nav(ctx, lattice):
     return [Nav(0, blob)]
 
 
+def _is_hex(name: str) -> bool:
+    """True for an 8-digit FormID hex."""
+    return len(name) == 8 and all(c in '0123456789abcdefABCDEF' for c in name)
+
+
 def load_navs(esm, names):
-    """`{EditorID: [Nav]}` for the named cells of a built ESM."""
+    """`{name: [Nav]}` for the named cells of a built ESM; a name is an EditorID or a FormID hex (an unnamed exterior)."""
     want = {n.lower(): n for n in names}
     fids = {f: want[e.lower()] for f, e in cell_editor_ids(esm).items()
             if e.lower() in want}
+    by_id = {int(n, 16) & 0xFFFFFF: n for n in names if _is_hex(n)}
     with open(esm, 'rb') as fh:
         data = fh.read()
     out = {n: [] for n in names}
     for rec, stack in walk(data, b'NAVM'):
-        name = fids.get(stack.cell)
+        name = fids.get(stack.cell) or by_id.get((stack.cell or 0) & 0xFFFFFF)
         blob = rec.sub_map().get(b'NVNM') if name else None
         if blob:
             out[name].append(Nav(rec.form_id, blob))
