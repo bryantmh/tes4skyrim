@@ -27,7 +27,7 @@ from .npc_markers_morrowind import final_base, linked_ref_subrecord
 from .items import get_base_origin_shift
 from ..actors.starts_dead import STARTS_DEAD_FLAG, starts_dead
 from ..base.land_vertices import vertex_pairs
-from ..base.text_reader import parse_float, parse_int, remap_formid
+from ..base.text_reader import SKYRIM_PREFIX, get_hex_bytes, parse_float, parse_int, remap_formid, skyrim_form
 from .region import default_water
 from .common import (
     TES4_DEFAULT_MUSIC_ENUM,
@@ -427,60 +427,35 @@ def _cell_flags(rec: dict) -> int:
     return flags & 0xFFFF
 
 
+def _xcll_rgb(rec: dict, name: str) -> bytes:
+    """An authored XCLL color as RGB plus a zero byte."""
+    return bytes(get_int(rec, f'XCLL.{name}{channel}') for channel in 'RGB') + bytes(1)
+
+
 def build_cell_xcll(rec: dict):
     """TES5 XCLL payload (92 bytes) from a TES4 CELL record, or None.
 
-    Shared by convert_CELL and the override path.  No authored lighting:
-    `_GENERIC_XCLL` for an interior, None for an exterior.
+    No authored lighting: `_GENERIC_XCLL` for an interior, None for an exterior.
 
-    Layout (xEdit wbDefinitionsTES5): 0 ambient, 4 directional, 8 fog near
-    color, 12 fog near, 16 fog far, 20/24 dir rot XY/Z, 28 dir fade, 32 fog
-    clip, 36 fog power, 40 six directional-ambient colors, 64 specular, 68
-    scale, 72 fog far color, 76 fog max, 80/84 fade begin/end, 88 inherit.
+    Layout (xEdit): 0 ambient, 4 directional, 8 fog near color, 12 fog near, 16 fog
+    far, 20/24 dir rot XY/Z, 28 dir fade, 32 fog clip, 36 fog power, 40 six ambient
+    directions (`AmbientCube`, else flat), 64 specular, 68 scale, 72 fog far color,
+    76 fog max, 80/84 fade begin/end, 88 inherit.
     """
     if not get_str(rec, 'XCLL.AmbientR'):
         return _GENERIC_XCLL if get_int(rec, 'DATA.Flags') & 0x01 else None
-    ar = get_int(rec, 'XCLL.AmbientR')
-    ag = get_int(rec, 'XCLL.AmbientG')
-    ab = get_int(rec, 'XCLL.AmbientB')
-    dr = get_int(rec, 'XCLL.DirectionalR')
-    dg = get_int(rec, 'XCLL.DirectionalG')
-    db = get_int(rec, 'XCLL.DirectionalB')
-    fr = get_int(rec, 'XCLL.FogR')
-    fg = get_int(rec, 'XCLL.FogG')
-    fb = get_int(rec, 'XCLL.FogB')
-    fog_near = get_float(rec, 'XCLL.FogNear')
-    fog_far = get_float(rec, 'XCLL.FogFar')
-    rot_xy = get_int(rec, 'XCLL.DirectionalRotXY')
-    rot_z = get_int(rec, 'XCLL.DirectionalRotZ')
-    dir_fade = get_float(rec, 'XCLL.DirectionalFade', 1.0)
-    clip_dist = get_float(rec, 'XCLL.FogClipDist')
-
+    ambient, directional, fog = (_xcll_rgb(rec, name) for name in ('Ambient', 'Directional', 'Fog'))
     xcll = bytearray(92)
-    xcll[0] = ar; xcll[1] = ag; xcll[2] = ab; xcll[3] = 0
-    xcll[4] = dr; xcll[5] = dg; xcll[6] = db; xcll[7] = 0
-    # Fog near color = same as fog
-    xcll[8] = fr; xcll[9] = fg; xcll[10] = fb; xcll[11] = 0
-    struct.pack_into('<f', xcll, 12, fog_near)
-    struct.pack_into('<f', xcll, 16, fog_far)
-    struct.pack_into('<i', xcll, 20, rot_xy)
-    struct.pack_into('<i', xcll, 24, rot_z)
-    struct.pack_into('<f', xcll, 28, dir_fade)
-    struct.pack_into('<f', xcll, 32, clip_dist)
-    struct.pack_into('<f', xcll, 36, get_float(rec, 'XCLL.FogPower', 1.0))
-    # Directional ambient: Skyrim's engine lights interiors from these six
-    # colors, not the legacy ambient at offset 0.  TES4 has a single flat
-    # ambient, so replicate it into all six directions (vanilla cells set
-    # both the legacy ambient and this block).
-    for off in range(40, 64, 4):
-        xcll[off] = ar; xcll[off + 1] = ag; xcll[off + 2] = ab; xcll[off + 3] = 0
-    # Specular color stays black; scale 1.0
+    xcll[0:12] = ambient + directional + fog
+    struct.pack_into('<ffiifff', xcll, 12, get_float(rec, 'XCLL.FogNear'), get_float(rec, 'XCLL.FogFar'),
+                     get_int(rec, 'XCLL.DirectionalRotXY'), get_int(rec, 'XCLL.DirectionalRotZ'),
+                     get_float(rec, 'XCLL.DirectionalFade', 1.0), get_float(rec, 'XCLL.FogClipDist'),
+                     get_float(rec, 'XCLL.FogPower', 1.0))
+    cube = get_hex_bytes(rec, 'XCLL.AmbientCube')
+    xcll[40:64] = cube if len(cube) == 24 else ambient * 6
     struct.pack_into('<f', xcll, 68, 1.0)
-    # Fog far color = same as fog
-    xcll[72] = fr; xcll[73] = fg; xcll[74] = fb; xcll[75] = 0
-    struct.pack_into('<f', xcll, 76, 1.0)  # Fog max
-    # Light fade begin/end 0 = engine defaults (vanilla does the same).
-    # Inherit flags 0: nothing comes from the (null) lighting template.
+    xcll[72:76] = fog
+    struct.pack_into('<f', xcll, 76, 1.0)
     return bytes(xcll)
 
 
@@ -1023,8 +998,9 @@ def _refr_head(rec: dict) -> bytes:
         subs += pack_string_subrecord('EDID', edid)
     from ..base.object_scripts import authored_vmad
     subs += held_light_vmad(rec) or authored_vmad(rec)
-    name_raw = int(rec.get('NAME', '0') or '0', 16)
-    name_fid = _refr_base_formid(rec, name_raw)
+    vanilla = skyrim_form(rec.get('NAME'))
+    name_raw = 0 if vanilla else int(rec.get('NAME', '0') or '0', 16)
+    name_fid = vanilla or _refr_base_formid(rec, name_raw)
     if name_raw == 0x10 and get_str(rec, 'MapMarker') != '1':
         name_fid = 0x0000003B
     if name_fid:
@@ -1368,8 +1344,8 @@ def _cell_pointers(rec: dict) -> bytes:
     """Every CELL subrecord naming another record, in xEdit order.
 
     XEZN exists only in FO3/FNV sources; XCWT overrides the worldspace NAM2.
-    XCIM is deliberately NOT written: TES5 HNAM has no FNV source, so the
-    imagespace HDR block is approximated and darkened every interior.
+    XCIM is written only for Skyrim's own image spaces: TES5 HNAM has no FNV
+    source, so a converted one is approximated and darkened every interior.
     XCCM names the region a "Show Sky" interior takes its sky and weather
     from, and follows the music exactly as vanilla Skyrim writes it.
 
@@ -1387,6 +1363,8 @@ def _cell_pointers(rec: dict) -> bytes:
     xccm = get_formid(rec, 'XCCM.Climate')
     if xccm and region_was_emitted(xccm):
         subs += pack_formid_subrecord('XCCM', xccm)
+    if get_str(rec, 'XCIM.ImageSpace', '').startswith(SKYRIM_PREFIX):
+        subs += pack_formid_subrecord('XCIM', get_formid(rec, 'XCIM.ImageSpace'))
     return subs
 
 

@@ -27,10 +27,12 @@ from .redguard_media import open_redguard
 from .redguard_nif import TextureWriter, model_nif
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
 from .redguard_weapons import load_table
+from .redguard_weather import export_climate
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
 from .redguard_merchants import export_merchants
+from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
 from .redguard_scene import to_skyrim_point
 from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
@@ -166,7 +168,7 @@ def cell_lines(scene: str, settings: dict) -> list:
         rgb = _rgb(settings.get(ini))
         if rgb:
             lines.extend(f'XCLL.{key}{c}={v}' for c, v in zip('RGB', rgb))
-    return lines
+    return lines + interior_lines(scene)
 
 
 def export_interior(run: RedguardExport, scene: str, settings: dict) -> Site:
@@ -183,14 +185,21 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
     data = run.library.scene(scene)
     palette = run.library.scene_palette(scene)
     bodies = body_models(run, scene)
+    lights = []
     for kind, placed in (('mpso', data.statics), ('mpob', data.objects)):
         for index, item in enumerate(placed):
             _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', body_model(item, bodies))
             if kind == 'mpob' and item.kind == LOCAL_LIGHT:
                 _, radius, *color = item.light
-                _place_light(run, site, f'{scene}:mpob-light:{index}', color, radius, item.position)
-    for index, (color, position, radius) in enumerate(data.lights):
-        _place_light(run, site, f'{scene}:mpsl:{index}', color, radius, position)
+                lights.append((f'{scene}:mpob-light:{index}', color, radius, item.position))
+    lights += [(f'{scene}:mpsl:{index}', color, radius, position)
+               for index, (color, position, radius) in enumerate(data.lights)]
+    if scene in RELIT:
+        place_lights(run, scene, site, lights)
+        place_flames(run, scene, site)
+        return
+    for light in lights:
+        _place_light(run, site, *light)
 
 
 def body_models(run: RedguardExport, scene: str) -> dict:
@@ -249,7 +258,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
                                                        for s in [*interiors, *worlds]])
         sites = {scene: export_interior(run, scene, settings) for scene, settings in interiors.items()}
         for scene, entry in worlds.items():
-            sites[scene] = export_world(run, scene, entry)
+            sites[scene] = export_world(run, scene, entry, export_climate(run, scene))
             place_scene(run, scene, sites[scene])
         export_doors(run, sites)
         export_movement(run, sites, run.form_id(f'qust:{SCRIPTS_QUEST}'))

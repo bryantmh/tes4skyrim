@@ -240,6 +240,7 @@ def _convert_ltex(st, export_dir: str, phase_done, skip_types) -> None:
 def _convert_wthr(st, export_dir: str) -> None:
     """WTHR, creating its IMGS and its precipitation's visual effect."""
     from .record_types.weather import convert_WTHR
+    from .record_types.weather_template import templated_weather
     wthr_records = st.by_type.get('WTHR', [])
     if not wthr_records:
         return
@@ -254,7 +255,8 @@ def _convert_wthr(st, export_dir: str) -> None:
                     st.writer.add_record('WTHR', ov.record_bytes)
                     st.converted += 1
                 continue
-            wthr_bytes, imgs_list = convert_WTHR(rec, st.writer)
+            wthr_bytes, imgs_list = ((templated_weather(rec), []) if get_str(rec, 'Template')
+                                     else convert_WTHR(rec, st.writer))
             for imgs_bytes in imgs_list:
                 st.writer.add_record('IMGS', imgs_bytes)
             st.writer.add_record('WTHR', wthr_bytes)

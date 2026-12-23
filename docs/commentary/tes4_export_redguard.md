@@ -541,6 +541,38 @@ picture number) whose page is the image; `TMRgState.ShowPicture` places it
 and opens it. TamrielMerge's timed overlay menu (`rgpicture.swf`) is not
 built, so the page always opens (`PicturePaths` stays empty).
 
+### <a id="relighting"></a>Relighting: flames, lamps, interiors, sky
+
+**Code:** `tes4_export/redguard_lighting.py`, `tes5_import/record_types/weather_template.py`
+
+Scenes in `RELIT` (the tavern and the island, the sample the look is judged on) keep Redguard's positions and
+colors but take Skyrim's effects. Every other scene keeps the plain conversion above.
+
+- **Flames:** Redguard draws every fire as an MPSF sprite (352/0 torch and lamp, 352/1 candle, 494/0 the tavern
+  hearth, 72/0 a pyre). A sprite is half a unit per pixel and centered on its position: the island torch's 89-pixel
+  flame then starts at the torch's tip, and a candle's 26 pixels on its wick. The hearth's is a unit per pixel,
+  which stands its foot in the logs. Each becomes a Skyrim fire effect.
+  A candle (CANDTOP1) with no sprite burns when a light stands within 64 units.
+- **Lamps:** 197 of ISLAND's 519 MPSL lights are repeated entries; each is placed once. The adding part's hue is
+  lifted toward white, because a channel at 0 turns Skyrim's textures one flat color. Radius is a third of
+  Redguard's range outdoors, half indoors. `TORCH` objects (kind 4) give an intensity and a radius and get a flickering light.
+- **Interiors:** the image space of Skyrim's Bannered Mare, and six ambient directions in its hues, brighter.
+
+#### <a id="skies"></a>Skies: a tropical desert island
+
+**Code:** `tes4_export/redguard_weather.py`
+
+Redguard has no changing weather: WORLD.INI gives each map one fixed sky, and maps 1, 28 and 27 are the same
+ISLAND scene by day, at sunset and at night. Those three set the palettes (bright blue, blue with coral clouds,
+navy); the weathers are designed for a hot, dry coast and picked by the climate: fair 40, trade-wind cumulus 30,
+dust haze 12, shower 10, thunderstorm 8. Each stands on one of Skyrim's coastal or rain weathers. A first try,
+SkyrimClear recolored with the averages of the sky images, showed no clouds: its wisps are thin and ended up
+nearly the color of the sky (170,200,242 on 98,146,200). The dry weathers keep SkyrimClear's color grading:
+the coastal one's washed the sunset orange and the dust olive. Dust stands on the clear coastal sky, since
+SkyrimFogCO's cloud layers read as brown storm clouds, and cumulus on SkyrimCloudy, whose clouds are whiter
+and more broken than SkyrimCloudyCO's. Every night takes SkyrimClear's daytime image space: the night ones tint by
+0.77 to 0.80 and turned the harbor's lamps gray.
+
 ### <a id="script-lights"></a>Script lights
 
 A script that calls `Light(radius, intensity)` with constants on an object

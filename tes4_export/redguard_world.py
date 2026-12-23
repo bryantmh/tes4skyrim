@@ -148,9 +148,9 @@ def vertex_heights(grid: np.ndarray) -> np.ndarray:
 class WorldExport:
     """One terrain scene's worldspace: its cells, land and grounds, made as references need them."""
 
-    def __init__(self, run, scene: str, entry):
-        """Write the WRLD and every terrain cell of `scene`, whose WORLD.INI map entry is `entry`."""
-        self.run, self.scene, self.palette = run, scene, entry.palette
+    def __init__(self, run, scene: str, entry, climate: str = None):
+        """Write the WRLD and every terrain cell of `scene`, whose WORLD.INI map entry is `entry`, under `climate`."""
+        self.run, self.scene, self.palette, self.climate = run, scene, entry.palette, climate
         self.world_id = run.form_id(f'wrld:{scene}')
         self.cells, self.ltex = {}, {}
         world = run.library.world(entry.world)
@@ -168,8 +168,9 @@ class WorldExport:
     def _world_lines(self) -> list:
         """The WRLD's keys: name, climate, bounds of the 16 x 16 cells, sea level 0."""
         edge = HALF_CELLS * CELL_UNITS
+        climate = f'CNAM.Climate={self.climate}' if self.climate else f'CNAM.Vanilla={CLIMATE}'
         return [f'EditorID=RG{self.scene}', f'FULL={escape_value(WORLD_NAMES.get(self.scene, self.scene))}',
-                f'CNAM.Vanilla={CLIMATE}', 'DATA.Flags=0', f'NAM0.MinX={-edge}.0', f'NAM0.MinY={-edge}.0',
+                climate, 'DATA.Flags=0', f'NAM0.MinX={-edge}.0', f'NAM0.MinY={-edge}.0',
                 f'NAM9.MaxX={edge}.0', f'NAM9.MaxY={edge}.0', 'DNAM.DefaultWaterHeight=0.0',
                 f'DNAM.DefaultLandHeight={DEFAULT_LAND}.0']
 
@@ -264,7 +265,7 @@ def _layer_lines(index: int, quadrant: int, form_id: str, rank: int, shares: np.
     return lines
 
 
-def export_world(run, scene: str, entry) -> Site:
-    """Write `scene`'s worldspace and terrain; the Site its placements go into."""
-    world = WorldExport(run, scene, entry)
+def export_world(run, scene: str, entry, climate: str = None) -> Site:
+    """Write `scene`'s worldspace (under its own `climate`, if any) and terrain; the Site its placements go into."""
+    world = WorldExport(run, scene, entry, climate)
     return Site(world.cell_at, land=world.heights, world=world.world_id)
