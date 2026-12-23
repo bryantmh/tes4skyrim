@@ -1,0 +1,17 @@
+# Fists raised in a guard's face are no crime: he does not attack (one swing, which falls short).
+case drawn_weapon
+approach 00D4F9FE
+wait 60
+punch 3 00D4F9FE
+wait 60
+shot guard_assaulted look 00D4F9FE front 220 -- the guard, with Cyrus's fists up before him
+expect 00D4F9FE.GetCombatState == 0
+expect player.GetCrimeGold TES4CrimeFaction_Redguard == 0
+end
+
+# A blow at a town guard in the street is a crime: it puts a bounty on Cyrus.
+case assault_bounty
+approach 00D4F9FE
+punch 5 00D4F9FE
+until 300 player.GetCrimeGold TES4CrimeFaction_Redguard >= 40
+end

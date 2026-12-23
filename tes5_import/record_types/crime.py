@@ -506,7 +506,7 @@ class _Plan:
 
 
 def _pool_full(plan: _Plan, edid: str) -> str:
-    """The name a bounty message shows: the realm's biggest root worldspace's.
+    """The name a bounty message shows: the realm's biggest root worldspace's, one with a jail among equals.
 
     A nameless biggest root (Oblivion's Tamriel) falls back to the plugin name.
     """
@@ -515,7 +515,8 @@ def _pool_full(plan: _Plan, edid: str) -> str:
         if not _is_interior(cell) and plan.cell_realm_map.get(raw) == edid:
             key = plan.world.root(_raw(cell, 'ParentWRLD'))
             counts[key] = counts.get(key, 0) + 1
-    biggest = max(sorted(counts), key=counts.get, default=('r', ''))
+    jailed = {plan.world.root(jail['world']) for jail in plan.jails}
+    biggest = max(sorted(counts), key=lambda root: (counts[root], root in jailed), default=('r', ''))
     rec = plan.world.world_record(biggest[1]) if biggest[0] == 'w' else {}
     full = converted_worldspace_name(get_str(rec, 'EditorID') or '',
                                      get_str(rec, 'FULL') or '')

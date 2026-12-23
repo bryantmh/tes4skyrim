@@ -843,7 +843,7 @@ struct Control {
     std::uint32_t key;
 };
 constexpr Control kControls[] = {{"Forward", 0x11}, {"Back", 0x1F}, {"Strafe Left", 0x1E},
-                                 {"Strafe Right", 0x20}, {"Jump", 0x39}};
+                                 {"Strafe Right", 0x20}, {"Jump", 0x39}, {"Ready Weapon", 0x13}};
 
 // A ButtonEvent as the engine lays one out (ids::kInputEventSource).
 struct ButtonEvent {

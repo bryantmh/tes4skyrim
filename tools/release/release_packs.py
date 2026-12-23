@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Publish the asset packs a commit pins (Redguard's visual overhaul, grass and voice treble), each on a GitHub release of its own.
+"""Publish the asset packs a commit pins (Redguard's visual overhaul, grass, guard voices and voice treble), each on a GitHub release of its own.
 
     python tools/release/release_packs.py --sha HEAD --dry-run   # what a push of this commit would upload
     python tools/release/release_packs.py --sha HEAD             # upload it by hand
@@ -50,6 +50,7 @@ PACKS = (
     Pack('redguard_overhaul', 'assets/redguard/visual_overhaul', 'pack.py', 'Redguard visual overhaul',
          ('pack.py', 'review.py', 'review_blender.py')),
     Pack('redguard_grass', 'assets/redguard/grass', 'build.py', 'Redguard grass'),
+    Pack('redguard_voices', 'assets/redguard/guard_voices', 'build.py', 'Redguard guard voices'),
     Pack('redguard_treble', 'assets/redguard/voice_treble', 'build.py', 'Redguard voice treble'),
 )
 

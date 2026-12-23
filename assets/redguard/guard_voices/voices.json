@@ -1,0 +1,38 @@
+{
+ "takes": 16,
+ "words": {
+  "rb17": "Enough! We'll take the dirigible and make for the mainland! Stros M'Kai is expendable! The Redguards may have their day here, but I will return... at the head of a fleet and the Emperor's legions.",
+  "r121": "Threaten me, and you prove yourself a traitor... and must die for it. Guards, seize that man.",
+  "rb14": "Who do you think is attacking the harbor, man?! It's the Restless League! They're blowing up our ships!",
+  "zc19": "You're a fool, Redguard. You should just surrender.",
+  "zaia": "You're not talking your way past me. Now move along!",
+  "zbsa": "They don't take visitors. Now go about your business.",
+  "r103": "Very well. Your job is done. Give the amulet to one of the guards.",
+  "zaka": "All right, Redguard. You win. I'll signal you in.",
+  "zc87": "If it's a fight you want, I'm your man.",
+  "zc42": "Sheathe it and live!"
+ },
+ "prompts": {
+  "decree": ["rb17", "zaia"],
+  "shout": ["rb14", "zc19", "zc42"],
+  "threat": ["r121", "zc19", "zaia"],
+  "edict": ["rb17", "r121"],
+  "stern": ["r121", "zaia", "zc87"],
+  "gruff": ["zaia", "zbsa", "zaka", "zc87"],
+  "official": ["r103", "zbsa", "zaia"]
+ },
+ "lines": {
+  "arrest_fine": {"prompt": "decree", "take": 2},
+  "arrest_no_fine": {"prompt": "stern", "take": 1},
+  "jail": {"prompt": "gruff", "take": 10, "after": "Now, get moving."},
+  "resist": {"prompt": "edict", "take": 6, "after": "Guards, seize that man!"},
+  "fine": {"prompt": "official", "take": 1},
+  "steal_1": {"prompt": "shout", "take": 5},
+  "steal_2": {"prompt": "gruff", "take": 5},
+  "assault_1": {"prompt": "stern", "take": 8, "after": "Guards, seize that man!"},
+  "murder_1": {"prompt": "shout", "take": 5, "say": "Murder!... You'll hang for this!", "pause": 0.15},
+  "murder_2": {"prompt": "threat", "take": 4},
+  "trespass_1": {"prompt": "stern", "take": 12, "after": "Go about your business."},
+  "trespass_2": {"prompt": "threat", "take": 6}
+ }
+}

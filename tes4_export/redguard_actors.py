@@ -15,6 +15,7 @@ from statistics import median
 
 from .record_types.common import escape_value
 from .record_types.morrowind_actors import RACE_FORMIDS
+from .redguard_crime import TOWN_GUARDS, guard_lines
 from .redguard_scene import to_skyrim_dir
 from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
 from .redguard_items import export_items
@@ -52,6 +53,10 @@ SKILL_LOW, SKILL_HIGH, RG_SKILL_LOW, RG_SKILL_HIGH = 15, 50, 50, 127
 HEALTH_PER_LEVEL = 10
 #: Level of a person Redguard gives no health (never fights).
 CIVILIAN_LEVEL = 5
+#: The AI keys of everyone but a town guard.
+CIVIL_AI = ['AIDT.Aggression=0', 'AIDT.Confidence=50', 'AIDT.Responsibility=50']
+#: TES4 FACT DATA.Flags: hidden, evil (a crime against its members is none).
+HIDDEN, EVIL = 1, 2
 
 
 @dataclass
@@ -190,8 +195,9 @@ def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Acto
              f'ACBS.Level={max(1, health // HEALTH_PER_LEVEL) if health else CIVILIAN_LEVEL}',
              f'DATA.Blade={skill_rank(people.value(actor, "attr_attack_skill"))}',
              f'DATA.Block={skill_rank(people.value(actor, "attr_defense_skill"))}',
-             'AIDT.Aggression=0', 'AIDT.Confidence=50', 'AIDT.Responsibility=50',
-             f'SkyrimOutfit={data.get("outfit") or _pick(data["outfits"], script)}', 'StandsStill=1'] + faction_lines(people.run)
+             f'SkyrimOutfit={data.get("outfit") or _pick(data["outfits"], script)}', 'StandsStill=1']
+    lines += guard_lines(people.run) if script in TOWN_GUARDS else CIVIL_AI
+    lines += faction_lines(people.run, kind is not None and script not in TOWN_GUARDS)
     if health:
         lines.append(f'DATA.Health={health}')
     weapon = people.weapons.get(people.value(actor, 'attr_weapon'))
@@ -271,22 +277,24 @@ def _creature(run, kind: dict) -> str:
         lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind',
                  *([] if borrowed and not kind.get('named') else [f'FULL={escape_value(kind["name"])}']),
                  f'Template={run.oblivion[kind["oblivion"]] if borrowed else "Skyrim:" + kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
-        run.out['NPC_'].append((run.form_id(key), lines + faction_lines(run)))
+        run.out['NPC_'].append((run.form_id(key), lines + faction_lines(run, kind['hostile'])))
     return run.form_id(key)
 
 
-def faction_lines(run) -> list:
-    """The `Faction*` keys of the one faction every Redguard actor is in (made once), a friend to itself.
+def faction_lines(run, hostile: bool) -> list:
+    """The `Faction*` keys of a Redguard actor's one faction (both made once): the people's, or, for those who hunt
+    Cyrus, one no crime counts against. All are friends.
 
     See: docs/commentary/tes4_export_redguard.md#one-faction
     """
-    key = 'fact:actors'
-    if key not in run.derived:
-        fid = run.form_id(key)
-        run.out['FACT'].append((fid, ['EditorID=RGActors', 'RelationCount=1', f'Relation[0].Faction={fid}',
-                                      'Relation[0].Disposition=100', f'Relation[0].Reaction={FRIEND}',
-                                      'DATA.Flags=1']))
-    return ['FactionCount=1', f'Faction[0].FormID={run.form_id(key)}', 'Faction[0].Rank=0']
+    keys = ('fact:actors', 'fact:enemies')
+    if keys[0] not in run.derived:
+        fids = [run.form_id(key) for key in keys]
+        friends = [f'Relation[{i}].{k}' for i, fid in enumerate(fids)
+                   for k in (f'Faction={fid}', 'Disposition=100', f'Reaction={FRIEND}')]
+        for fid, edid, flags in zip(fids, ('RGActors', 'RGEnemies'), (HIDDEN, HIDDEN | EVIL)):
+            run.out['FACT'].append((fid, [f'EditorID={edid}', 'RelationCount=2', *friends, f'DATA.Flags={flags}']))
+    return ['FactionCount=1', f'Faction[0].FormID={run.form_id(keys[hostile])}', 'Faction[0].Rank=0']
 
 
 def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None:

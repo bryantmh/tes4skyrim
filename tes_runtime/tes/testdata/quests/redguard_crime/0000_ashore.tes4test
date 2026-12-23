@@ -1,0 +1,14 @@
+# Crime on Stros M'Kai is Skyrim's, as in every converted game: the island is one bounty, a town guard arrests, and
+# the sentence is served in the city jail (RGJAILINT). Redguard's own law (guards attack a drawn weapon, and everyone
+# once Cyrus is out of the catacombs) is gone. GUARD01 00D4F9FE stands on the harbor road.
+# Run ashore first with --new-game 7 --checkpoints: it is the checkpoint the others start from.
+
+# Cyrus on the island, nothing done.
+case ashore
+run
+coc RGISLANDX1Y1
+wait 60
+approach 00D4F9FE
+wait 30
+expect player.GetCrimeGold TES4CrimeFaction_Redguard == 0
+end

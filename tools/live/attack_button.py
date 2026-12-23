@@ -49,7 +49,7 @@ USER_EVENT = 'Right Attack/Block'
 EVENT_HANDLERS = {'Right Attack/Block': ('AttackBlockHandler', 1, 0), 'Forward': ('MovementHandler', 0, 0x11),
                   'Back': ('MovementHandler', 0, 0x1F), 'Strafe Left': ('MovementHandler', 0, 0x1E),
                   'Strafe Right': ('MovementHandler', 0, 0x20), 'Toggle Always Run': ('ToggleRunHandler', 0, 0x3A),
-                  'Jump': ('JumpHandler', 0, 0x39)}
+                  'Jump': ('JumpHandler', 0, 0x39), 'Ready Weapon': ('ReadyWeaponHandler', 0, 0x13)}
 FRAME = 1 / 30
 
 

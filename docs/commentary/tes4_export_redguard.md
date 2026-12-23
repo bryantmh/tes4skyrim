@@ -949,11 +949,39 @@ place of Redguard's boats and is not ported.
 
 ### <a id="law"></a>Law
 
-Stros M'Kai keeps no bounty, arrest or jail, so nothing maps to Skyrim's crime system. The law is the guards' own
-scripts (20 `GUARD*` programs): a guard near enough and facing Cyrus while his weapon is drawn (`IsHoldingWeapon`) or
-flag 1 is set waits, checks again and attacks (`beginCombat`); he stands down only when flag 3 is set (`endCombat`).
-TamrielMerge's `TMRgLaw` (quest `RGLaw`), which attacked on its own rules and stood guards down when the sword was
-sheathed, was removed 2026-12-16.
+**Code:** `tes4_export/redguard_crime.py`, then the shared `tes5_import/record_types/crime.py`
+
+Crime is Skyrim's, as in every converted game (the user's decision, 2026-12-22): Stros M'Kai is one bounty
+(`TES4CrimeFaction_Redguard`), a town guard arrests, and the sentence is served in the city jail. See
+[tes_runtime_crime.md](tes_runtime_crime.md).
+
+**What went.** Redguard keeps no bounty: its guards' own scripts attacked Cyrus when his weapon was drawn
+(`IsHoldingWeapon`) or flag 1 was set (he is out of the catacombs), unless flag 3 was (he is the gremlin).
+`drop_old_law` answers those tests in the parsed SOUP programs, before the dialogue and the scripts are read, so the
+attack is never reached and the rest of each program (talk, patrols) stays. It covers the eight town, palace-gate and
+jail guards (`TOWN_GUARDS`), and the jail's Dram, whose shot threw anyone within 512 units into the catacombs before
+Cyrus's escape: a prisoner would have been. A guard no longer attacks Cyrus for having escaped the catacombs.
+
+**What stays.** The soldiers whose programs attack on sight with no test of the law (`GUARDTS*`, `GUARDTST`,
+`GUARDNS3`, `GUARDTSP`, `GUARDSV1`, the catacomb guards), thugs, pirates and creatures are enemies, not police: no
+guard class, and in the faction no crime counts against ([one faction](#one-faction)).
+
+**What was added**, in the TES4 vocabulary the crime pass reads:
+
+- a guard class and Oblivion's guard AI (aggression 5, confidence and responsibility 100) on the town guards;
+- the cell: the lower west one of RGJAILINT, empty behind a door that was always shut. Its door is a DOOR with its own
+  copy of the mesh (`redguard/jailcelldoor.nif`; four more doors of that model stay scenery), lock level 30 as on
+  Oblivion's player cells, and its scripted "It's locked." trigger is gone. Skyrim's `Bedroll01` lies along
+  its back wall (`BedrollGround` is an invisible sleep spot);
+- two prison markers leading to each other: where the jail's own exit lets out, and in the cell;
+- the evidence chest (`StolenGoods`) in the hall outside the cell;
+- the arrest talk: a challenge while a bounty stands, then jail, fine (only with the gold for it) or resisting; and
+  what a guard calls out at a theft, assault, murder or trespass and in a fight ([guard voices](#guard-voices)).
+  It is a quest of its own, `RGCrime`, at priority 100: Redguard's guards are Imperials, and Oblivion's `Crime` (90;
+  47 after the import's [compression](tes5_import_quest.md#quest-priority-arbitration)) has an arrest greeting for
+  Imperial guards that beat ours in `RGDialogue` (40) whenever both held ("You decided to turn yourself in?", with
+  Oblivion's jail, resist and pay choices; seen 2026-12-23). Its lines ask for the town guards' class, which only they
+  have, so no guard of Cyrodiil says them.
 
 ### <a id="voice-treble"></a>Voice treble
 
@@ -984,6 +1012,40 @@ Redguard, who is Cyrus's actor, and 43 others; and by the user's ear):
 | **Shipped:** Resemble above 4.9 kHz, its S sounds replaced by random noise shaped by the trained AP-BWE | no pulse, S within 0.6 dB of the trained model's |
 
 A distance between spectra (LSD) does not hear the buzz; `redguard-voice/scripts/sibilants.py` measures it.
+
+### <a id="guard-voices"></a>Guard voices
+
+**Code:** `tes4_export/redguard_guard_voices.py`, `redguard_crime.py` (`Talk`); the pack is made in
+`assets/redguard/guard_voices/`
+
+A line of `redguard_crime_lines.json` is either one Redguard recorded (`recorded`, its RTX tag) or generated. Nine are
+recorded: six for a fight, two for trespassing, one for an assault. A Skyrim player is any race, so no line calls the
+player "Redguard" or assumes a sex; `without` leaves a stretch of a recording out (`zc19`, "You're a fool, *Redguard*.
+You should just surrender."). They come from `RedguardLibrary.recording`, so they get [the treble](#voice-treble).
+
+The other twelve are generated in the guards' own voice and downloaded as a pack (`redguard_voices.zip`, pinned by
+`redguard_voices.json`, like [the grass](#grass)). Without the pack they are subtitles. The pack names the words of
+each file, and a file whose words are not the line's present text is not used.
+
+`build.py` makes the pack. `voices.json` directs each line by hand:
+
+- `prompt`: the restored recordings Qwen3-TTS (1.7B Base, nehrim-voice's `qwen` environment) hears before it speaks.
+  They are the guards' actor's. Governor Richton is the same actor (0.92 to 0.97 likeness to the guards' mean by
+  Chatterbox's speaker encoder), and his `rb17` says "Stros M'Kai", so the formal arrest is prompted with it.
+- `say`: what is spoken when it is not the text itself; `after`: words spoken after the line and cut off again, which
+  makes a short line end as a sentence in a longer speech does; `pause`: silence added after the first word (s).
+- `take`: the take picked by ear. `redguard_voices/work/review.html` plays them.
+
+Speaking a line again gives other takes, so `redguard_voices/work/raw/` and the pack are the only copies of these.
+
+What went wrong before:
+
+| Tried | Result |
+|---|---|
+| Chatterbox, then Seed-VC | sounds after the last word; "Stros M'Kai" 0.45 to 0.48 from the 18 recordings of it (they are 0.25 from each other; Qwen with `rb17` 0.22 to 0.24) |
+| Cutting where the forced aligner ends the last word | lost the S of "defense" (0.24 s) and the K of "back": the aligner ends a word early. `finish.py` cuts at true silence |
+| "stay with us." as the last words spoken | rose like a question; with "Now, get moving." after it, it falls |
+| "Stop! Thief!" | no good take; the line is now "Hey, you! Put that back!" |
 
 ## <a id="doors"></a>Doors
 
@@ -1158,7 +1220,8 @@ woke, and one of them died, often the prisoner, so his key was never given (meas
 2026-12-17: prisoner 50 -> 10 health in 2 s with the player 800 away). Skyrim's
 CreatureFaction does not stop it (no relation to itself; tried in game, he still fought).
 
-Every Redguard person and kind is in `RGActors`, a faction that is a Friend to itself
+Every Redguard person is in `RGActors`; those who hunt Cyrus (soldiers, thugs, pirates, hostile creatures) are in
+`RGEnemies`, flagged Evil so that a crime against them is none. Each is a Friend to itself and the other
 (TES5 reaction 3, the export's `Relation[0].Reaction`): a kind's shell keeps its own faction
 list instead of its template's (`template_npc`, Use Factions cleared when the export lists
 factions). Cyrus is not in it, so the Aggressive kinds still attack him. Not Ally: Skyrim

@@ -322,6 +322,8 @@ def _condition_value(talk: Talk, condition: tuple, known: dict, atoms: list):
             return atom.test(known[key])
         atoms.append(atom)
         return None
+    if isinstance(lhs, Num) and isinstance(rhs, Num):
+        return Atom('', cmp, rhs.v).test(lhs.v)
     if not (isinstance(lhs, FnValue) and isinstance(rhs, Num)):
         return False
     found = function_atom(talk, lhs, cmp, rhs.v)

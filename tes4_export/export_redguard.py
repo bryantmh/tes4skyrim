@@ -32,10 +32,12 @@ from .redguard_weather import export_climate
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_chests import export_chests
 from .redguard_containers import export_containers
+from .redguard_crime import drop_old_law, export_crime
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
 from .redguard_grass import grassy_tiles, plant_grass, unpack_grass
 from .redguard_merchants import export_merchants
+from .redguard_guard_voices import line_voices
 from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
 from .redguard_oblivion import open_creatures
 from .redguard_scene import to_skyrim_point
@@ -255,13 +257,14 @@ def scenes_by_kind(library: RedguardLibrary) -> tuple:
     return {s: e[0].settings for s, e in by_scene.items() if s not in worlds}, worlds
 
 
-def _export_goods(run, people, dialogue, attach) -> None:
+def _export_goods(run, people, dialogue, attach, guard_voices: dict) -> None:
     """The added items, the shops' stock, and the crates, barrels and chests to search."""
     export_additions(run)
     export_merchants(run, people, dialogue)
     export_containers(run)
     export_chests(run, attach, dialogue)
     export_stations(run)
+    export_crime(run, dialogue, guard_voices)
 
 
 def run_redguard_export(export_dir: str, config: dict) -> bool:
@@ -276,6 +279,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
     with open_redguard(source) as files:
         run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))), assets, *open_creatures(config, export_dir))
         interiors, worlds = scenes_by_kind(run.library)
+        drop_old_law(run.library, [*interiors, *worlds])
         run.table['doubles'] = person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
                                                                     run.library.scene(s).sections)
                                                        for s in [*interiors, *worlds]])
@@ -293,7 +297,8 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         dialogue = export_dialogue(run, people, sites)
         scripts = export_scripts(run, people, dialogue, sites)
         attach = attach_scripts(scripts)
-        _export_goods(run, people, dialogue, attach)
+        _export_goods(run, people, dialogue, attach,
+                      line_voices(run.library, config, record_dir(export_dir, REDGUARD_NAME)))
         export_pathgrids(run, sites)
         write_dialogue(dialogue)
     out_dir = str(record_dir(export_dir, REDGUARD_NAME))

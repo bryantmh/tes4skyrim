@@ -178,7 +178,7 @@ bool TestCasesRequested(const char* prefix = "TES_TEST_");
 //   NPCs move; never with a follower along) / pace <speed> (a --fast game is
 //   steered to <speed>x real time for the rest of the case) /
 //   hear <ticks> <speaker | any> [text] / press <ticks> <control>[+<control>] (held that many ticks, as keys
-//   held down: Forward, Back, Strafe Left, Strafe Right, Jump) / end.
+//   held down: Forward, Back, Strafe Left, Strafe Right, Jump, Ready Weapon) / end.
 //   `#` starts a comment line. Steps run in file order, and an action not
 //   followed by a `wait` settles for 2 ticks (`bye` for 30). `until` fails the
 //   case when its condition does not hold within the ticks; `hear` when the

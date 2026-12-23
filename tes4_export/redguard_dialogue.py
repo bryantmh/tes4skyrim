@@ -13,6 +13,7 @@ See: docs/commentary/tes4_export_redguard.md#dialogue
 
 import re
 from collections import Counter
+from pathlib import Path
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
@@ -425,13 +426,17 @@ def _quests(d: Dialogue) -> None:
     d.run.out['QUST'].append((d.log, lines))
 
 
+def voice_folder(run, race: str, female: bool) -> Path:
+    """Where the voice files of a race and sex go."""
+    return run.meshes.parent / 'sound' / 'voice' / 'Redguard.esm' / race.title() / ('f' if female else 'm')
+
+
 def write_voices(d: Dialogue) -> None:
     """Each recorded response line as `sound/voice/Redguard.esm/<race>/<m|f>/<quest>_<topic>_<INFO>_<n>.wav` for
     its speaker's race and sex. A creature (its voice type its Skyrim template's) says its lines as subtitles.
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
-    root = d.run.meshes.parent / 'sound' / 'voice' / 'Redguard.esm'
     speakers = {f.upper(): s for s, f in d.people.made.items()}
     unvoiced = 0
     for fid, n, tag, topic, info in d.voices:
@@ -440,8 +445,7 @@ def write_voices(d: Dialogue) -> None:
         if voice is None:
             unvoiced += 1
             continue
-        race, female = voice
-        folder = root / race.title() / ('f' if female else 'm')
+        folder = voice_folder(d.run, *voice)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f'{DIALOGUE_QUEST}_{topic}_{fid}_{n}.wav').write_bytes(d.run.library.recording(tag_string(tag)))
     if unvoiced:

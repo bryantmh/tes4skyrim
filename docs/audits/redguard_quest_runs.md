@@ -158,6 +158,14 @@ ropes at R, swing to the balcony, lever at S -> exit V.
   leaves only Orc's Blood, plain, mixed and after drinking; every station opens its menu.
 - Open: no potion was brewed in game; Vile's door not opened with the new items.
 
+## Crime -- 🟢 Skyrim's: bounty, arrest, jail (`redguard_crime/`)
+`drawn_weapon`, `assault_bounty`, `arrest_jail`, `serve_sentence` pass on the final build (12-22); `delivery_gate` and
+`palace_audience` (the story cases with changed guards) still pass. What it is: [law](../commentary/tes4_export_redguard.md#law).
+12-23: `arrest_jail` failed with Oblivion's Imperial arrest greeting in place of ours (its `Crime` quest outranked
+`RGDialogue`); the crime talk is now its own quest `RGCrime`, priority 100, for the town guards' class.
+Failed attempts: `SetCrimeGold` as the crime (no guard comes, nor in Whiterun); fists left up (guards fight on, as in
+Whiterun), so `press 5 Ready Weapon` lowers them; Siona as the victim (the brawl knocks Cyrus off the pier), so it is Avik.
+
 ## Shops -- 🟢 Gerrick, Falicia and J'ffer trade through the barter menu (`redguard_merchants/`)
 - USER 12-22: every merchant Skyrim-style. Was: their buying menus as dialogue, no barter menu, nothing could be
   sold ([merchants](../commentary/tes4_export_redguard.md#merchants)).

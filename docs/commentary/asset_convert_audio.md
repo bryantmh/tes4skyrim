@@ -478,7 +478,7 @@ voice run; a run whose ledger holds another version, or none, makes every line a
 lines must be rebuilt.
 
 The version rebuilds every game's lines. An export whose recordings changed for one plugin names their source in
-`voice_source.json` instead (Redguard: the SHA-256 of its [treble pack](tes4_export_redguard.md#voice-treble)); the
+`voice_source.json` instead (Redguard: the SHA-256 of its [treble pack](tes4_export_redguard.md#voice-treble) and of its [guard lines](tes4_export_redguard.md#guard-voices)); the
 ledger keeps it after the version, and another source remakes that plugin's voices and its loose sounds. Without it, an
 existing Redguard build kept 4,279 of 4,281 old lines (2026-12-23).
 

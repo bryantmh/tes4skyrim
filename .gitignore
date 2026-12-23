@@ -70,6 +70,9 @@ tests/navmesh_fixed/
 redguard_grass/
 assets/redguard/grass/node_modules/
 
+# Redguard guard voices: the pack, and the takes and listening page its build.py makes.
+redguard_voices/
+
 # Redguard voice treble pack: downloaded by the export (or built).
 redguard_treble/
 

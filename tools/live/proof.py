@@ -194,13 +194,22 @@ def harness_instance(path: str) -> int:
              'capture the game with `proof shot`/`clip`/`sample` instead' % path)
 
 
+def frame_build(folder: str, path: str, slot: int) -> str:
+    """The build a harness frame shows: that of the ledger run that ended within a minute of it, else the slot's own."""
+    taken = os.path.getmtime(path)
+    ran = [run['build'] for run in (case_ledger.entries(folder) if folder else []) if run.get('build')
+           and abs(datetime.datetime.fromisoformat(run['at']).timestamp() - taken) < 60]
+    return ran[-1] if ran else build_fingerprint(slot)
+
+
 def import_(args) -> int:
     """Records a frame the harness itself wrote (a failure snapshot, a case shot)."""
     slot = harness_instance(args.file)
     path = proof_store.item_path(args.task, args.phase, args.name, os.path.splitext(args.file)[1].lower())
     shutil.copyfile(args.file, path)
     return proof_store.record(args.task, args.phase, args.name, path, source='harness',
-                              fingerprint=build_fingerprint(slot), shows=args.shows, origin=os.path.abspath(args.file))
+                              fingerprint=frame_build(proof_store.load(args.task).get('cases', ''), args.file, slot),
+                              shows=args.shows, origin=os.path.abspath(args.file))
 
 
 def add(args) -> int:
