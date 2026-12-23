@@ -307,6 +307,14 @@ a converter update that pins a newer pack (`redguard.owe_new_pack`, on every rel
 step, since its steps apply to every game and would convert all of Oblivion's meshes again
 ([what the step does](assets_redguard_visual_overhaul.md#choosing)).
 
+<a id="redguard-creatures"></a>**Redguard's creatures.** The same card and dialog ask a second question, "Creatures":
+Oblivion's (Recommended) or Skyrim's ([what it does](tes4_export_redguard.md#oblivion-creatures)). Oblivion's needs
+`Oblivion.esm` converted first, since it becomes a master; until then the card says so, Skyrim's is picked and that
+answer is not saved, so the question comes back once Oblivion is converted. `redguard.owe_creatures`, on every reload,
+compares the masters in the last export's header with the ones the next would have, and drops the Export, Import, Sounds
+and Scripts records when they differ. That covers a changed choice, an Oblivion converted or removed since, and a
+Redguard converted by an older version.
+
 <a id="redguard"></a>**Redguard** has no plugin file: its one plugin, `Redguard.esm`, is made from the install
 that `redguardSource` names (the installed folder or the install disc;
 [export](tes4_export_redguard.md#export)). `list_games` adds a `redguard` card, with that single row,

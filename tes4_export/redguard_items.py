@@ -54,11 +54,12 @@ def export_items(run, items: dict, weapons: dict, nouns: set) -> dict:
 
 def _gold(run, index: int, fields: dict) -> tuple:
     """Gold as Oblivion.esm writes it, MISC Gold001 at the engine-fixed id, so references and scripts naming it reach
-    Skyrim's gold."""
+    Skyrim's gold; Oblivion.esm's own when it is a master."""
     run.taken.add(GOLD)
     name = item_name(run.library.rtx_entries(), index, fields)
-    run.out['MISC'].append((GOLD, [f'EditorID={GOLD_NAME}', f'FULL={escape_value(name)}', *_model_lines(run, index, fields),
-                                   'DATA.Value=1', 'DATA.Weight=0.0']))
+    if not run.masters:
+        run.out['MISC'].append((GOLD, [f'EditorID={GOLD_NAME}', f'FULL={escape_value(name)}', *_model_lines(run, index, fields),
+                                       'DATA.Value=1', 'DATA.Weight=0.0']))
     return GOLD, GOLD_NAME
 
 

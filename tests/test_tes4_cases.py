@@ -29,6 +29,16 @@ def names():
     return index
 
 
+def test_a_redguard_case_numbers_its_records_from_00_with_a_master(tmp_path):
+    """Redguard's 00 is its own record at its load index, not its master Oblivion's."""
+    path = tmp_path / 'Redguard.esm'
+    fields = b''.join(b'MAST' + (len(m) + 1).to_bytes(2, 'little') + m + bytes(1) for m in (b'Skyrim.esm', b'Oblivion.esm'))
+    path.write_bytes(b'TES4' + len(fields).to_bytes(4, 'little') + bytes(16) + fields)
+    index = tes4_cases.Names()
+    tes4_cases.index_plugin(index, str(path), [*tes4_cases.VANILLA_MASTERS, 'oblivion.esm', 'redguard.esm'])
+    assert index.target('00C1EAB6') == '06C1EAB6'
+
+
 def test_a_target_is_a_reference_or_the_single_placement_of_a_base():
     """talk/activate/take take a ref EditorID, a uniquely placed base, or a TES4 FormID."""
     index = names()

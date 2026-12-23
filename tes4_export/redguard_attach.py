@@ -521,7 +521,7 @@ def speak_as_props(att: Attach, fid: str, lines) -> list:
     ref = att.refs[fid]
     edid = next((ln[9:] for ln in ref if ln.startswith('EditorID=')), None)
     if edid is None:
-        edid = f'RGSpeaker{fid}'
+        edid = f'RGSpeaker00{fid[2:]}'
         ref.append(f'EditorID={edid}')
     voice = f'RG{CYRUS}'
     scenes = []

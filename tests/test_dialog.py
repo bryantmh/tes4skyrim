@@ -2850,8 +2850,23 @@ class TestSpeakAsScenes:
         speak_as.reset()
         writer = _FakeWriter()
         by_type = self._by_type()
-        speak_as.build_speaker_activators(by_type, writer, {0x01046653: 0x01000777}, 1)
+        speak_as.build_speaker_activators(by_type, writer, {0x01046653: 0x01000777})
         return speak_as, writer
+
+    def test_a_dependent_plugins_speaker_is_its_own_record(self):
+        """The minted reference of a plugin with a master sits at the plugin's index, never over a master's record."""
+        from tes5_import.base.text_reader import get_formid
+        from tes5_import.dialogue import speak_as
+        speak_as.reset()
+        set_formid_index_offset(1)
+        try:
+            by_type, writer = self._by_type(), _FakeWriter()
+            writer._next, writer.own_index = 0x02F00000, 2
+            speak_as.build_speaker_activators(by_type, writer, {0x01046653: 0x01000777})
+            assert get_formid(by_type['REFR'][-1], 'FormID') == speak_as._SPEAKER_REFS[
+                ('arenamatchplayerref', 'arenamouth')]
+        finally:
+            set_formid_index_offset(0)
 
     def test_scene_speaks_the_topic_at_its_own_index(self):
         """get_formid already shifts the index; the scene must not shift it again."""

@@ -68,7 +68,7 @@ FNAM VNAM) and a real dump (references/Skyrim.esm/TACT.txt).  PNAM/FNAM are
 import re
 import struct
 
-from ..base.text_reader import get_formid, get_int, get_str
+from ..base.text_reader import export_formid, get_formid, get_int, get_str
 from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
                      pack_formid_subrecord, pack_obnd, pack_uint32_subrecord)
 from .quest import quest_aliases
@@ -364,8 +364,7 @@ def _pack_tact(fid: int, edid: str, vtyp_fid: int, name: str) -> bytes:
     return pack_record('TACT', fid, 0, subs)
 
 
-def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict,
-                             offset: int) -> int:
+def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict) -> int:
     """Mint a TACT + placed REFR for every (emitter, speak-as voice) pair.
 
     Mutates ``by_type``: appends the new REFRs so the CELL/WRLD builders place
@@ -381,7 +380,7 @@ def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict,
             e = (get_str(rec, 'EditorID') or '').lower()
             if e:
                 npc_by_edid.setdefault(e, rec)
-    new_refrs = _mint_speakers(by_type, writer, calls, npc_by_edid, npc_to_vtyp, offset)
+    new_refrs = _mint_speakers(by_type, writer, calls, npc_by_edid, npc_to_vtyp)
     if new_refrs:
         by_type.setdefault('REFR', []).extend(new_refrs)
     _record_topic_voices(calls, npc_by_edid, _dial_fids(by_type))
@@ -393,8 +392,7 @@ def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict,
     return len(new_refrs)
 
 
-def _mint_speakers(by_type: dict, writer, calls: list, npc_by_edid: dict, npc_to_vtyp: dict,
-                   offset: int) -> list:
+def _mint_speakers(by_type: dict, writer, calls: list, npc_by_edid: dict, npc_to_vtyp: dict) -> list:
     """The speaker REFR clones of every (emitter, voice) pair whose emitter and voice type resolve."""
     wanted = {e for e, _v, _t, _h in calls}
     refr_by_edid = {}
@@ -408,7 +406,7 @@ def _mint_speakers(by_type: dict, writer, calls: list, npc_by_edid: dict, npc_to
         npc = npc_by_edid.get(voice)
         vtyp = npc_to_vtyp.get(get_formid(npc, 'FormID')) if npc is not None else 0
         if src is not None and vtyp:
-            new_refrs.append(_mint_speaker(writer, emitter, voice, src, npc, vtyp, offset))
+            new_refrs.append(_mint_speaker(writer, emitter, voice, src, npc, vtyp))
     return new_refrs
 
 
@@ -478,7 +476,7 @@ def _pack_scene(fid: int, edid: str, quest_fid: int, alias_id: int,
 
 
 def _mint_speaker(writer, emitter: str, voice: str, src: dict, npc: dict,
-                  vtyp: int, offset: int) -> dict:
+                  vtyp: int) -> dict:
     """The TACT plus the placed REFR clone for one (emitter, voice) pair.
 
     Adds the TACT to `writer` and returns the REFR record, registering its
@@ -493,10 +491,9 @@ def _mint_speaker(writer, emitter: str, voice: str, src: dict, npc: dict,
 
     refr_fid = writer.derive_formid('SPEAKER_REFR', key)
     clone = dict(src)
-    clone['FormID'] = f'{refr_fid & 0x00FFFFFF:06X}'
+    clone['FormID'] = export_formid(refr_fid)
     clone['EditorID'] = f'TES4VoiceRef_{emitter}_{voice}'
-    high = ((tact_fid >> 24) - offset) & 0xFF
-    clone['NAME'] = f'{high:02X}{tact_fid & 0x00FFFFFF:06X}'
+    clone['NAME'] = export_formid(tact_fid)
     for k in list(clone):
         if k.startswith(_CLONE_DROP_PREFIXES):
             del clone[k]

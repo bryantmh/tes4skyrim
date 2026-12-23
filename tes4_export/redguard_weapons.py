@@ -72,7 +72,7 @@ def export_weapons(run, items: dict) -> dict:
         rel = run.write_mesh(f'weapons\\{model_stem(fields["hand_object_file"]).lower()}.nif',
                              model_nif(weapon_frame(model), ITEM_SCENE, run.textures))
         tag = fields.get('name', '')
-        name = title_case(rtx.get(tag) or rtx.get(tag.lower()) or f'Weapon {index}')
+        name = stats.get('name') or title_case(rtx.get(tag) or rtx.get(tag.lower()) or f'Weapon {index}')
         made[index] = run.form_id(f'weap:{index}')
         run.out['WEAP'].append((made[index], weapon_lines(index, name, rel, stats)))
     return made

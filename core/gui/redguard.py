@@ -6,7 +6,11 @@ See: docs/commentary/core_gui.md#redguard-models
 from tes4_export.export_redguard import REDGUARD_NAME
 from tes4_export.redguard_overhaul import (MOD_NAME, MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA, PACK_PIN, is_current,
                                            may_download, pack_path, pack_ready)
+from tes4_export.redguard_oblivion import CREATURES_KEY, OBLIVION, oblivion_ready, redguard_masters
+from core.gui.config import EXPORT_DIR
+from core.plugin_masters import masters_from_export_header
 from core.release_assets import read_pin
+from output_layout import record_dir
 from version import forget_step
 
 #: The choices in the order offered: (key, name, what it converts).
@@ -24,6 +28,15 @@ DIALOG_TITLE = "Redguard models"
 DIALOG_BLURB = "Changing this converts Redguard's meshes again."
 #: The step that puts the models in the output, owed again when the choice changes.
 MODELS_STEP = "meshes"
+#: The steps that make Redguard's creatures, owed again when whose they are changes.
+CREATURE_STEPS = ("export", "import_", "sounds", "scripts")
+#: The creature choices in the order offered: (whether Oblivion's, name, what they are).
+CREATURES = (
+    (True, "Oblivion's",
+     "Goblins, zombies, the ogre and Clavicus Vile's guardians are Oblivion's own, with their variants, loot and "
+     "spells. Oblivion.esm becomes a master of Redguard.esm."),
+    (False, "Skyrim's", "Skyrim's Falmer, draugr, giants and Dremora stand in for them."),
+)
 
 
 def saved_mode(cfg: dict):
@@ -33,8 +46,8 @@ def saved_mode(cfg: dict):
 
 
 def mode_asked(cfg: dict) -> bool:
-    """True once the user chose."""
-    return saved_mode(cfg) is not None
+    """True once the user chose the models, and the creatures when Oblivion is converted to take them from."""
+    return saved_mode(cfg) is not None and (CREATURES_KEY in cfg or not oblivion_ready(cfg, EXPORT_DIR))
 
 
 def mode_index(key) -> int:
@@ -69,3 +82,34 @@ def save_mode(session, index: int) -> int:
     key, before = MODES[index][0], saved_mode(session.cfg)
     session.save(MODELS_KEY, key)
     return forget_step(MODELS_STEP, [REDGUARD_NAME]) if key != (before or MODELS_VANILLA) else 0
+
+
+def creature_options(cfg: dict) -> list:
+    """Each creature choice as a ModeOpt row; Oblivion's is usable once Oblivion is converted."""
+    ready = oblivion_ready(cfg, EXPORT_DIR)
+    need = f"Uses your converted {OBLIVION}" if ready else f"Needs {OBLIVION} converted first"
+    return [{"key": "", "name": name, "lines": lines, "need": need if ours else "Needs nothing else",
+             "ok": ready or not ours, "tag": "Recommended" if ours else "", "action": ""} for ours, name, lines in CREATURES]
+
+
+def creature_index(cfg: dict) -> int:
+    """The position in CREATURES of what a conversion would use now."""
+    return 0 if redguard_masters(cfg, EXPORT_DIR) else 1
+
+
+def owe_creatures(session, export_dir) -> int:
+    """Owe the creature steps when the exported Redguard has the other game's creatures. How many records that drops.
+
+    Covers a changed choice, an Oblivion converted or removed since, and a Redguard converted before there was a choice.
+    """
+    records = record_dir(export_dir, REDGUARD_NAME)
+    if not (records / "NPC_.txt").is_file() or (
+            masters_from_export_header(str(records)) == redguard_masters(session.cfg, export_dir)):
+        return 0
+    return sum(forget_step(step, [REDGUARD_NAME]) for step in CREATURE_STEPS)
+
+
+def save_creatures(session, index: int) -> None:
+    """Save whose creatures Redguard gets; an answer that could only be Skyrim's is not kept, so it is asked again."""
+    if oblivion_ready(session.cfg, EXPORT_DIR):
+        session.save(CREATURES_KEY, CREATURES[index][0])

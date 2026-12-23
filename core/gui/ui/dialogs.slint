@@ -281,13 +281,24 @@ component ModeDialog inherits Sheet {
             }
         }
     }
+    if Ui.creature-options.length > 0: Text { text: "Creatures"; font-weight: 600; font-size: 15px; color: Theme.fg; }
+    if Ui.creature-options.length > 0: Muted { text: "A change exports and imports Redguard again."; }
+    if Ui.creature-options.length > 0: Box {
+        VerticalLayout {
+            for opt[i] in Ui.creature-options: VerticalLayout {
+                if i > 0: Divider { }
+                RadioRow { opt: opt; picked: i == Ui.creature-choice; pick => { Ui.creature-choice = i; } }
+            }
+        }
+    }
     Footer {
         Btn { text: "Cancel"; clicked => { Ui.close-dialog(); } }
         Btn {
             text: "Save";
             kind: "primary";
             enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.mode-choice].ok
-                && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.throw-choice].ok);
+                && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.throw-choice].ok)
+                && (Ui.creature-options.length == 0 || Ui.creature-options[Ui.creature-choice].ok);
             clicked => { Ui.mode-switch(); }
         }
     }

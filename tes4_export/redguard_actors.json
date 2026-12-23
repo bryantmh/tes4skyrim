@@ -1,5 +1,5 @@
 {
-  "_doc": "Redguard people and weapons. See docs/commentary/tes4_export_redguard.md#people and #weapons. Races are UESP's (TamrielMerge's People table); outfits, hair and beards are vanilla Skyrim.esm forms picked per person from contact sheets of their Redguard body models (temp renders, the same method as the Morrowind hair table); morph values are spreads from the race's vanilla mean (npc_face_morrowind FEATURES). Weapon stats are Skyrim.esm's vanilla WEAP DATA of the named tier. Creatures (and Clavicus Vile as a child) stand on Skyrim.esm actors, TamrielMerge's Kinds templates, an EditorID prefix resolved to the first match in Skyrim.esm as TamrielMerge does; Clavicus Vile on its male Breton child.",
+  "_doc": "Redguard people and weapons. See docs/commentary/tes4_export_redguard.md#people and #weapons. Races are UESP's (TamrielMerge's People table); outfits, hair and beards are vanilla Skyrim.esm forms picked per person from contact sheets of their Redguard body models (temp renders, the same method as the Morrowind hair table); morph values are spreads from the race's vanilla mean (npc_face_morrowind FEATURES). Weapon stats are Skyrim.esm's vanilla WEAP DATA of the named tier. Creatures stand on Skyrim.esm's leveled lists (LChar...), the troll, rat and dog, which have none, on its one actor, and Clavicus Vile on its male Breton child.",
   "weapons": {
     "1": {
       "tier": "SteelSword",
@@ -44,6 +44,7 @@
       "kind": "sword"
     },
     "77": {
+      "name": "Ogre's Axe",
       "tier": "DwarvenBattleaxe",
       "damage": 20,
       "weight": 23.0,
@@ -151,7 +152,7 @@
       "merchant": {
         "services": ["weapons", "armor", "clothing", "books", "ingredients", "lights", "apparatus", "misc", "potions"],
         "gold": "072AE7",
-        "added": {"RGMortarAndPestle": 1, "Wheat": 5, "BeeHoneyComb": 3, "MudcrabChitin": 4}
+        "added": {"RGWeapon77OgresAxe": 1, "RGMortarAndPestle": 1, "Wheat": 5, "BeeHoneyComb": 3, "MudcrabChitin": 4}
       }
     },
     "ISZARA": {
@@ -407,13 +408,15 @@
     {
       "prefix": "GOBLIN",
       "name": "Goblin",
-      "template": "023A99",
+      "template": "01E77D",
+      "oblivion": "LL1Goblin100",
       "hostile": true
     },
     {
       "prefix": "OGRE",
       "name": "Ogre",
-      "template": "023AAE",
+      "template": "030529",
+      "oblivion": "CreatureOgre",
       "hostile": true
     },
     {
@@ -425,13 +428,14 @@
     {
       "prefix": "SKEL",
       "name": "Skeleton",
-      "template": "02D1DE",
+      "template": "02D2D4",
       "hostile": true
     },
     {
       "prefix": "ZOMBIE",
       "name": "Zombie",
-      "template": "055937",
+      "template": "055955",
+      "oblivion": "LL1UndeadZombie100",
       "hostile": true
     },
     {
@@ -443,13 +447,13 @@
     {
       "prefix": "GOLEM",
       "name": "Dwarven Golem",
-      "template": "10F9B9",
+      "template": "10FCE5",
       "hostile": true
     },
     {
       "prefix": "DRBOT",
       "name": "Dwarven Automaton",
-      "template": "10EC89",
+      "template": "10EC8F",
       "hostile": true
     },
     {
@@ -461,7 +465,9 @@
     {
       "prefix": "VR_GARD",
       "name": "Guardian",
-      "template": "023A95",
+      "template": "01E79B",
+      "oblivion": "LL0Xivilai100",
+      "named": true,
       "hostile": true
     },
     {

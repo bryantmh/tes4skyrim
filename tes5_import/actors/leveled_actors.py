@@ -191,17 +191,18 @@ def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
 
 def template_npc(rec: dict) -> bytes:
     """An exported NPC_ standing on another actor (`Template`): a shell inheriting all but its name and flags (Base
-    Data), its own factions when it lists any, and, with `TemplatePeaceful=1`, its AI data (the shell's own is
-    unaggressive).
+    Data; inherited too when it has no name), its own factions when it lists any, and, with
+    `TemplatePeaceful=1`, its AI data (the shell's own is unaggressive).
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
     factions = tuple(get_formid(rec, f'Faction[{i}].FormID') for i in range(get_int(rec, 'FactionCount')))
-    flags = (_TEMPLATE_FLAGS & ~_USE_BASE_DATA & ~(_USE_AI_DATA if get_int(rec, 'TemplatePeaceful') else 0)
+    name = get_str(rec, 'FULL')
+    flags = (_TEMPLATE_FLAGS & ~(_USE_BASE_DATA if name else 0) & ~(_USE_AI_DATA if get_int(rec, 'TemplatePeaceful') else 0)
              & ~(_USE_FACTIONS if factions else 0))
     from ..base.constants import DEFAULT_RACE
     return _build_shell(get_formid(rec, 'FormID'), get_formid(rec, 'Template'), DEFAULT_RACE,
-                        get_str(rec, 'EditorID'), own=(get_str(rec, 'FULL'), flags, factions))
+                        get_str(rec, 'EditorID'), own=(name, flags, factions))
 
 
 def pack_voice_npc(fid: int, edid: str, name: str, vtyp_fid: int, race_fid: int) -> bytes:

@@ -412,8 +412,7 @@ def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _st
 
     from .dialogue.speak_as import build_speaker_activators, reset as _spk_reset
     _spk_reset()
-    _n_spk = build_speaker_activators(by_type, writer, npc_to_vtyp,
-                                      num_new_masters)
+    _n_spk = build_speaker_activators(by_type, writer, npc_to_vtyp)
     from .dialogue.speak_as import export_scene_map, scene_property_name
     for (_em, _vo, _to), _fid in export_scene_map().items():
         WELL_KNOWN_PROPERTIES[scene_property_name(_em, _vo, _to)] = _fid

@@ -681,7 +681,7 @@ STEPS = [
     ("choose arrow right to the end", taps("›", "›"), ("Add a game",)),
     ("choose card redguard", tap("Redguard"), ("Redguard",)),
     ("choose redguard models", answer_models, ("Redguard.esm", "Change")),
-    ("choose redguard dialog", tap("Change"), ("Redguard models", "Save", "!Thrown weapons")),
+    ("choose redguard dialog", tap("Change"), ("Redguard models", "Save", "Creatures", "Recommended", "!Thrown weapons")),
     ("choose redguard cancel", tap("Cancel"), ("!Redguard models",)),
     ("choose add game picker", picker("Add a game", "Browse For Folder"), ("PLUGIN",)),
     ("choose arrow left", taps("‹", "‹", "‹", "‹"), ("Oblivion",)),

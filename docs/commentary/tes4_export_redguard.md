@@ -1136,13 +1136,22 @@ too, but puts a hat on half its wearers. Every other outfit in the table has foo
 
 ### <a id="creatures"></a>Creatures
 
-Redguard's monsters have no Skyrim counterpart built from their own models
-yet, so each kind stands on the Skyrim.esm actor TamrielMerge chose
-(`creatures` in `redguard_actors.json`: goblin on a Falmer, ogre on a giant,
-troll, skeleton, zombie on a draugr, rat on a skeever, the Dwarven golem and
-automaton on a centurion and a sphere, the realm's guardians on a dremora,
-Barbas on a dog, Clavicus Vile on a male Breton child). TamrielMerge names
-some by EditorID prefix; the first match in Skyrim.esm is taken, as it does.
+Redguard's own creature models are not converted, so each kind stands on Skyrim's nearest creature (`creatures` in
+`redguard_actors.json`). Where Skyrim.esm has a leveled list for it, the kind stands on the list, so it comes in
+Skyrim's variants and grows with the player (until 2026-12-22 each was the one lowest-level actor):
+
+| Kind | Skyrim.esm | Variants |
+|---|---|---|
+| Goblin | `LCharFalmerMelee` | 5 Falmer tiers from level 1 to 38 |
+| Ogre | `LCharGiant` | 3 giants |
+| Zombie | `LCharDraugrMeleeAllMale` | one and two handed, 6 draugr tiers from level 1 to 40 |
+| Skeleton | `LCharSkeletonMeleeMixed` | sword, sword and shield, two handed |
+| Dwarven golem | `LCharDwarvenCenturion` | 3 centurions (levels 1, 26, 32) |
+| Automaton | `LCharDwarvenSphere` | 3 spheres (levels 1, 26, 32) |
+| Vile's guardian | `LCharDremoraMelee` | 6 Dremora tiers from level 1 to 46 |
+| Troll, rat, Barbas | `EncTroll`, `EncSkeever`, `EncDog` | one each: Skyrim has no list for them |
+| Clavicus Vile | a male Breton child | one |
+
 A kind is one NPC_ (`RG<prefix>Kind`) with `Template=Skyrim:<id>`, which the
 import writes as a template shell (`leveled_actors.template_npc`) inheriting
 everything but its name and flags (Base Data); a peaceful kind keeps its own
@@ -1150,6 +1159,35 @@ unaggressive AI data. Every script of the kind is placed on it, carrying its
 own script on its reference. A creature that talks (Barbas, Clavicus Vile)
 has its template's voice type, which no recording is filed under (the
 recordings go by race folder), so its lines show as subtitles only.
+
+<a id="oblivion-creatures"></a>**Oblivion's creatures.** (`tes4_export/redguard_oblivion.py`) Four kinds have a
+closer match in Oblivion than in Skyrim. With Oblivion converted they are Oblivion's, and `Oblivion.esm` is a master of
+`Redguard.esm`:
+
+| Kind | Placed | Oblivion's (`oblivion` in the table) | Variants |
+|---|---|---|---|
+| Goblin | 16 | `LL1Goblin100` | goblin, skirmisher, berserker, warlord (melee and archer), shaman |
+| Zombie | 12 | `LL1UndeadZombie100` | 4 zombies, 4 headless, 4 dread |
+| Ogre | 1 | `CreatureOgre` | one |
+| Vile's guardian | 2 | `LL0Xivilai100` | unarmed, armed |
+
+The troll stays Skyrim's (the user's choice). The rat, skeleton and dog have good Skyrim matches, and Oblivion has
+nothing for the Dwarven machines. It is on by default: `redguardOblivionCreatures: false` in the config (the GUI's
+[Creatures question](core_gui.md#redguard-creatures)) turns it off. Oblivion counts as converted when its export and its
+plugin in the output both exist; else every kind stands on Skyrim's.
+
+The kind's `Template` is the FormID of Oblivion's own list, so its loot, spells, prices and levels are Oblivion's,
+untouched. The variants show their own names ("Goblin Shaman"): a shell with no FULL inherits it. A `named` kind keeps
+Redguard's ("Guardian").
+
+- **No id moves with the master.** Redguard's records go from index 0 to 1 with the same six digits, because a key's hash
+  never sees the index. Keys that contain another record's FormID (`acti:<stat>`, `pgrd:<scene>:<cell>`) are read
+  without its master byte (`RedguardExport.form_id`); otherwise 317 activators and 91 pathgrids would move.
+- **Files stay under `redguard\`.** The asset namespace follows the root of the master chain, but a Redguard export is
+  always its own root (`game_paths._chain_root`).
+- **The ogre's axe.** Redguard's ogre swings ITEM.INI's weapon 77. No Oblivion ogre has the Weapon & Shield flag or an
+  armed animation (0 of 23 CREAs), so it fights with its fists; Gerrick sells the axe as "Ogre's Axe" (the user,
+  2026-12-22), whichever creatures are used.
 
 <a id="doubles"></a>**Doubles.** A person often appears in a cutscene under a script of its own: START's
 `SBRENNAN` and `SVANDAR`, the palace's `DRAM11A` and `RICHTONP`, BRENNANS's `BRENNANF`. Each such script contains

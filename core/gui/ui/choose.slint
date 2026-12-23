@@ -81,13 +81,17 @@ component ModeAsk {
         if Ui.throw-options.length > 0: Text { text: "Thrown weapons"; font-weight: 600; font-size: 16px; color: Theme.fg; }
         if Ui.throw-options.length > 0: Muted { text: "Which animations darts, throwing stars and throwing knives play. New Vegas's are read from your own install."; }
         if Ui.throw-options.length > 0: ChoiceCards { options: Ui.throw-options; current <=> Ui.pending-throw; }
+        if Ui.creature-options.length > 0: Text { text: "Creatures"; font-weight: 600; font-size: 16px; color: Theme.fg; }
+        if Ui.creature-options.length > 0: Muted { text: "Skyrim has no goblins, zombies or ogres of its own."; }
+        if Ui.creature-options.length > 0: ChoiceCards { options: Ui.creature-options; current <=> Ui.pending-creatures; }
         HorizontalLayout {
             spacing: 12px;
             Btn {
                 text: Ui.mode-options.length > 0 ? "Use " + Ui.mode-options[Ui.pending-mode].name : "Use";
                 kind: "primary";
                 enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.pending-mode].ok
-                    && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.pending-throw].ok);
+                    && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.pending-throw].ok)
+                    && (Ui.creature-options.length == 0 || Ui.creature-options[Ui.pending-creatures].ok);
                 clicked => { Ui.use-mode(Ui.pending-mode); }
             }
             Muted { text: Ui.mode-note; vertical-alignment: center; }

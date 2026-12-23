@@ -37,6 +37,7 @@ from .redguard_doors import export_doors
 from .redguard_grass import grassy_tiles, plant_grass, unpack_grass
 from .redguard_merchants import export_merchants
 from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
+from .redguard_oblivion import open_creatures
 from .redguard_scene import to_skyrim_point
 from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
@@ -48,13 +49,14 @@ from .redguard_world import Site, export_world, ref_lines
 REDGUARD_NAME = 'Redguard.esm'
 #: conversion_config.json key: the Redguard install folder, or its install disc (.cue, .bin or DATA1.CAB).
 CONFIG_KEY = 'redguardSource'
+#: A FormID written in an id's key: its master byte, then the record's own six digits.
+FORM_ID = re.compile(r'\b[0-9A-F]{2}([0-9A-F]{6})\b')
 #: MPOB kind of a local light, which carries its own radius and signed color.
 LOCAL_LIGHT = 6
 #: Light colors round to this step, so lights share LIGH records.
 COLOR_STEP = 32
 #: A placed light's radius: this share of Redguard's range, clamped and rounded (Skyrim's are bright to the edge).
 RADIUS_SHARE, MIN_RADIUS, MAX_RADIUS, RADIUS_STEP = 2 / 3, 256, 1024, 64
-_OWN_INDEX = 0
 #: Farthest from the origin on x or y anything indoors is placed (Skyrim moves references past 30,000).
 INTERIOR_REACH = 28000
 #: Interiors move to the origin by whole multiples of this.
@@ -66,8 +68,8 @@ PARKED = 20000
 class RedguardExport:
     """The records of one export run, the models and lights already made, and FormID minting."""
 
-    def __init__(self, library: RedguardLibrary, assets: Path):
-        """Collect into `assets` (the `_generated` folder): `meshes/` and `textures/`."""
+    def __init__(self, library: RedguardLibrary, assets: Path, masters: list = (), oblivion: dict = None):
+        """Collect into `assets` (the `_generated` folder) for a plugin with `masters`; `oblivion`: its creatures' FormIDs."""
         self.library = library
         self.out = defaultdict(list)
         self.taken, self.derived = set(), {}
@@ -77,10 +79,12 @@ class RedguardExport:
         self.missing = set()
         self.table = load_table()
         self.grassy = frozenset()
+        self.masters, self.oblivion = list(masters), oblivion or {}
 
     def form_id(self, key: str) -> str:
-        """The FormID minted from an authored key."""
-        return derive_unique(key, _OWN_INDEX, self.taken, self.derived)
+        """The FormID minted from an authored key; own FormIDs in it count without their master byte."""
+        key = FORM_ID.sub(lambda m: f'00{m[1]}' if m[0] in self.taken else m[0], key)
+        return derive_unique(key, len(self.masters), self.taken, self.derived)
 
     def static_for(self, scene: str, palette: str, name: str):
         """The STAT FormID for a model drawn through `palette`, writing its NIF once; None if absent."""
@@ -266,7 +270,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
     assets = asset_root(export_dir, REDGUARD_NAME) / GENERATED
     shutil.rmtree(assets, ignore_errors=True)
     with open_redguard(source) as files:
-        run = RedguardExport(RedguardLibrary(files), assets)
+        run = RedguardExport(RedguardLibrary(files), assets, *open_creatures(config, export_dir))
         interiors, worlds = scenes_by_kind(run.library)
         run.table['doubles'] = person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
                                                                     run.library.scene(s).sections)
@@ -290,6 +294,6 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
     out_dir = str(record_dir(export_dir, REDGUARD_NAME))
     counts = write_export(run.out, out_dir)
     write_sources(scripts, out_dir)
-    write_header(out_dir, [], sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, REDGUARD_SOURCE)
+    write_header(out_dir, run.masters, sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, REDGUARD_SOURCE)
     print(f'[{REDGUARD_NAME}] Exported {counts}; models missing: {sorted(run.missing) or "none"}')
     return True

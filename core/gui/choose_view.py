@@ -10,7 +10,7 @@ import os
 
 from asset_convert.sources.source_registry import label_for_directory
 from core.gui import eta, games, mods, morrowind, redguard, runner
-from core.gui.config import STEPS, scan_mesh_subdirs, scan_plugins
+from core.gui.config import EXPORT_DIR, STEPS, scan_mesh_subdirs, scan_plugins
 from core.gui.window import Pick, model, paint_rail, pick_row
 
 #: Plugin statuses as the list shows them: (label, tone).
@@ -101,6 +101,7 @@ class ChooseView:
             """Games, mods per game, and every game's plugin rows."""
             found = games.list_games(self.ctx.session.cfg)
             redguard.owe_new_pack(self.ctx.session)
+            redguard.owe_creatures(self.ctx.session, EXPORT_DIR)
             by_game = games.mods_by_game(self.ctx.session.cfg, found)
             return found, by_game, {g["id"]: games.plugin_rows(g, by_game.get(g["id"], [])) for g in found}
 
@@ -182,6 +183,8 @@ class ChooseView:
         if asks is not None:
             ui.mode_options = model(asks.mode_options())
             ui.throw_options = model(morrowind.throw_options() if asks is morrowind else [])
+            ui.creature_options = model(redguard.creature_options(self.ctx.session.cfg) if asks is redguard else [])
+            ui.pending_creatures = redguard.creature_index(self.ctx.session.cfg)
             ui.mode_title, ui.mode_blurb, ui.mode_note = asks.ASK_TITLE, asks.ASK_BLURB, asks.ASK_NOTE
             ui.mode_dialog_title, ui.mode_dialog_blurb = asks.DIALOG_TITLE, asks.DIALOG_BLURB
         self.paint_list()
@@ -429,15 +432,16 @@ class ChooseView:
     def _use_mode(self, index: int) -> None:
         """The first answer to the shown game's question (Morrowind's: the mode and thrown weapons)."""
         if self._asks(self.game) is redguard:
-            self._save_models(index)
+            self._save_models(index, self.ctx.ui.pending_creatures)
             return
         if morrowind.save_throw(self.ctx.session, self.ctx.ui.pending_throw):
             self.reload()
         self._apply_mode(morrowind.MODES[index][0], rebuild=False)
 
-    def _save_models(self, index: int) -> None:
-        """Save which models Redguard gets and show what it now owes."""
+    def _save_models(self, index: int, creatures: int) -> None:
+        """Save which models and creatures Redguard gets and show what it now owes."""
         redguard.save_mode(self.ctx.session, index)
+        redguard.save_creatures(self.ctx.session, creatures)
         self.reload(keep=games.REDGUARD_ID)
         self.paint_game()
 
@@ -469,6 +473,7 @@ class ChooseView:
         ui.throw_choice = morrowind.throw_index(self.ctx.session.cfg)
         ui.patch_state = ("(already built)" if morrowind.patch_built() else "")
         ui.patch_rebuild = False
+        ui.creature_choice = redguard.creature_index(self.ctx.session.cfg)
         ui.dialog = "mode"
 
     def _switch_mode(self) -> None:
@@ -476,7 +481,7 @@ class ChooseView:
         ui = self.ctx.ui
         ui.dialog = ""
         if self._asks(self.game) is redguard:
-            self._save_models(ui.mode_choice)
+            self._save_models(ui.mode_choice, ui.creature_choice)
             return
         if morrowind.save_throw(self.ctx.session, ui.throw_choice):
             self.reload()

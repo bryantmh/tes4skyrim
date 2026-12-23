@@ -87,7 +87,7 @@ def _clean():
 def _convert(by_type: dict) -> tuple:
     """(writer, flag properties, {EditorID: BOOK}) after the scene, flag and note passes."""
     writer = _Writer()
-    speak_as.build_speaker_activators(by_type, writer, {_SPEAKER: _VTYP}, 0)
+    speak_as.build_speaker_activators(by_type, writer, {_SPEAKER: _VTYP})
     props = notes.create_note_records(writer, None, by_type, None)
     books = {rec['EditorID']: notes.convert_NOTE(rec, writer) for rec in by_type['NOTE']}
     return writer, props, books

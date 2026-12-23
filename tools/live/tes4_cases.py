@@ -14,6 +14,7 @@ import re
 import struct
 import time
 
+from core.plugin_masters import REDGUARD_SOURCE
 from tes5_import.base.tes5_reader import masters, subrecords, walk, zstr
 from tools.live.game_bridge import Bridge, BridgeError
 from tools.live.quest_debug import parse_sqv
@@ -151,12 +152,14 @@ def header_flags(name: str) -> int:
 
 
 def index_plugin(names: Names, path: str, order: list) -> None:
-    """Adds one converted plugin's EditorIDs, quests and actor placements."""
+    """Adds one converted plugin's EditorIDs, quests and actor placements. Redguard's cases number its records from 00,
+    masters or not."""
     with open(path, 'rb') as f:
         raw = f.read()
     owners = masters(raw) + [os.path.basename(path).lower()]
     slots = {i: order.index(owner) for i, owner in enumerate(owners) if owner in order}
-    names.tes4_slots = [order.index(o) for o in owners if o not in VANILLA_MASTERS and o in order]
+    numbered = owners[-1:] if owners[-1] == f'{REDGUARD_SOURCE}.esm'.lower() else owners
+    names.tes4_slots = [order.index(o) for o in numbered if o not in VANILLA_MASTERS and o in order]
 
     def runtime(fid: int) -> int:
         """`fid` from this file, as the running load order numbers it."""

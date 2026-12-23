@@ -259,14 +259,18 @@ def place_people(run, scene: str, site, people: People) -> None:
 
 
 def _creature(run, kind: dict) -> str:
-    """A creature kind's NPC_ (made once): its name on the Skyrim.esm actor that stands in for it.
+    """A creature kind's NPC_ (made once), standing on Oblivion's creature or leveled list, else on a Skyrim.esm actor.
+
+    A stand-in takes the kind's name; Oblivion's variants keep their own unless the kind is `named`.
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
     key = f'npc_:kind:{kind["prefix"]}'
     if key.lower() not in run.derived:
-        lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind', f'FULL={escape_value(kind["name"])}',
-                 f'Template=Skyrim:{kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
+        borrowed = run.oblivion and 'oblivion' in kind
+        lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind',
+                 *([] if borrowed and not kind.get('named') else [f'FULL={escape_value(kind["name"])}']),
+                 f'Template={run.oblivion[kind["oblivion"]] if borrowed else "Skyrim:" + kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
         run.out['NPC_'].append((run.form_id(key), lines + faction_lines(run)))
     return run.form_id(key)
 

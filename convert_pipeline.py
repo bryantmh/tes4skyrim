@@ -44,9 +44,11 @@ from tes4_export.morrowind_patch import (
     PATCH_NAME, register_source as register_patch_source, stage_pair_scripts)
 from tes4_export.morrowind_patch_build import run_patch_export
 from tes4_export.export_redguard import REDGUARD_NAME, run_redguard_export
+from tes4_export.redguard_oblivion import redguard_masters
 from tes4_export.redguard_overhaul import apply_models
 from core.plugin_masters import (binary_master_chain, get_masters_from_binary,
-                                 is_master_export, topological_order)
+                                 is_master_export, masters_first,
+                                 masters_from_export_header, topological_order)
 import core.run_log as run_log
 from core.phase_info import PHASE_INFO
 from core.python_cmd import python_cmd
@@ -401,8 +403,9 @@ def _plugins_to_convert(args, config: dict, tes4_data: str,
             raise SystemExit(
                 f'ERROR: "{name}" is a mod, not a plugin. Convert its '
                 f'plugin(s) instead: -f {" ".join(shipped)}')
-    return topological_order(
+    ordered = topological_order(
         files, lambda name: resolve_plugin_path(name, tes4_data, export_dir))
+    return masters_first(ordered, lambda name: redguard_masters(config, export_dir) if name == REDGUARD_NAME else [])
 
 
 def _export_records(file_name: str, tes4_data: str, export_dir: str,
@@ -687,7 +690,7 @@ def phase_import(file_name: str, tes4_data: str, tes5_data: str,
     output_path = os.path.join(plugin_dir, file_name)
 
     source = resolve_plugin_path(file_name, tes4_data, export_dir)
-    tes4_masters = get_masters_from_binary(source) if os.path.isfile(source) else []
+    tes4_masters = get_masters_from_binary(source) if os.path.isfile(source) else masters_from_export_header(export_subdir)
     masters = ['Skyrim.esm'] + tes4_masters
 
     is_esm = is_master_export(export_subdir)
