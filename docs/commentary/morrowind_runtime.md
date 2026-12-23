@@ -4227,7 +4227,7 @@ rise at JumpingBonus 0, 100, 500, 1000 and 2000, and with the scroll active.
 
 Both functions' one `GetScale` call (the handler's at +0x4D on every build) is
 hooked. It answers the jumper's scale times (OpenMW `Npc::getJump`
-speed with the effects on THAT actor Ã· without)Â², from its own Acrobatics, load
+speed with the effects on THAT actor ÷ without)², from its own Acrobatics, load
 and fatigue, since height goes with speed squared. The setting is never written.
 `teleports_formid.txt` lists the effects: Jump as `9`, the Acrobatics variants and
 their clones as `83:s20` / `21:s20` (TES3 skill 20), and `1000`, the converter's

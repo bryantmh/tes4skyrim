@@ -140,7 +140,7 @@ UESP order: cell (prisoner, rusty key, stone block, climb the rope) -> hallways 
 buttons (F: 1 clears, 2+3 right, 3+4 center, 4+2 left) -> three runes (G right, M center, P left) -> rune door ->
 ropes at R, swing to the balcony, lever at S -> exit V.
 
-## Containers -- ðŸŸ¢ crates, barrels and the scripted chests are Skyrim containers
+## Containers -- 🟢 crates, barrels and the scripted chests are Skyrim containers
 - USER 12-22: one kind of goods per container, no jump potions in them, a dear jump ring at a shop, scripted chests
   real, locked ones Requires Key ([loot](../commentary/tes4_export_redguard.md#containers-loot),
   [chests](../commentary/tes4_export_redguard.md#scripted-chests)). 167 crates and barrels, 20 chests.
