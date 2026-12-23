@@ -1,0 +1,116 @@
+# MQ04 "Die Pfade der Begabten": General Acorias (Haus der Templer, cell 0000441F) sends the player to fetch Kim, a gifted
+# slave in the woodcutters' settlement Sildren. Kim is the opposite sex of the player: KimFermaleRef for a male player
+# (KimFermaleScript enables itself at MQ04 >= 5). Stages are TES4 numbers: 5 sent to Acorias, 10 task, 15 Kim leads to
+# a hiding place, 16 Kim at MQ04KimMarkerRef, 20 Kim asks to be freed, 25 Kreo wants a trade, 30 Kim agrees, 35 the
+# player gives himself up, 40 knocked out, 45 in Kreo's fortress, 49/50 Kim comes, 55 Rafael dead, 60 free, 61 gear
+# chest and the old passage, 65 Acorias greets Kim, 70 Kim's thanks, 75 Acorias's reward (also MQ05 5).
+
+# Acorias's MQ04 5 greeting ("Ah, Ihr muesst der Neue sein"), then "Uebrige Begabte" sets MQ04 10. Merzul sent the player
+# from the observatory; the walk down to the Templer house is replaced by moveto Acorias.
+case acorias_task
+expect GetPCIsSex Male
+console player.moveto AUAcoriasRef
+talk AUAcorias
+hear 300 AUAcoriasRef der Neue sein
+ask "Übrige Begabte"
+hear 300 AUAcoriasRef Manche haben den Brief
+until 600 GetStageDone MQ04 10
+end
+
+# Sildren is far to the south; moveto Kim stands in for the journey. Kim's MQ04 10 greeting offers "Auf Brief
+# ansprechen" (sets 15); Kim then walks to MQ04KimMarkerRef and MQ04Script sets 16 when Kim is within 300 of it.
+case sildren_meet_kim
+console player.moveto KimFermaleRef
+talk KimFermaleRef
+hear 300 KimFermaleRef Wer... seid Ihr
+ask "Auf Brief ansprechen"
+hear 300 KimFermaleRef Wir k
+bye
+until 600 GetStageDone MQ04 15
+walk MQ04KimMarkerRef
+until 1800 GetStageDone MQ04 16
+end
+
+# At the hiding place Kim's MQ04 16 greeting offers "Ich bringe Euch ins Sanktum." (sets 20).
+case sildren_kim_hiding
+talk KimFermaleRef
+hear 300 KimFermaleRef Also, der Brief
+ask "Ich bringe Euch ins Sanktum."
+hear 300 KimFermaleRef Ins Sanktum
+bye
+until 600 GetStageDone MQ04 20
+end
+
+# Kreo, the village elder (KreoRef, in his house 001B0D99), names his price: "Wegen Kim anfragen" -> "Wie hoch ist der
+# Preis?" sets 25.
+case sildren_kreo_price
+console player.moveto KreoRef
+talk KreoRef
+hear 300 KreoRef Was wollt Ihr, Fremder
+ask "Wegen Kim anfragen"
+ask "Wie hoch ist der Preis?"
+hear 300 KreoRef Ihr am
+until 600 GetStageDone MQ04 25
+end
+
+# Back to Kim: the MQ04 25 greeting guesses the trade and offers "Dann machen wir es so." (sets 30).
+case sildren_kim_agrees
+console player.moveto KimFermaleRef
+talk KimFermaleRef
+hear 300 KimFermaleRef Er will einen Tausch
+ask "Dann machen wir es so."
+bye
+until 600 GetStageDone MQ04 30
+end
+
+# Kreo's MQ04 30 greeting offers "Dann nehmt mich." (sets 35, takes the controls). MQ04ScriptBetaubung (Kreo) calls his
+# men, knocks the player out (stage 40) and moves everyone to the fortress; MQ04ScriptFestung empties the player's
+# pockets into MQ04TruheRef (stage 45), Solran and Rafael taunt the player (49) until Kim attacks Rafael (50).
+case sildren_trade_himself
+console player.moveto KreoRef
+talk KreoRef
+hear 300 KreoRef Habt Ihr mir eine
+ask "Dann nehmt mich."
+hear 300 KreoRef Der Sch
+until 1800 GetStageDone MQ04 40
+until 1800 GetStageDone MQ04 45
+expect player.GetInCell SildrenFestung01
+until 3600 GetStageDone MQ04 50
+# Kim kills Rafael (stage 55) and Solran (MQ04ScriptFestung gives back the controls), then starts a conversation:
+# "Wir haben es geschafft!" (INFO 001BC9DE, Goodbye: it closes itself) sets 60. One case with the capture: a
+# checkpoint at 50 resumed mid-fight and the whole scene ran in the load gap (n53).
+until 3600 GetStageDone MQ04 55
+hear 3600 KimFermaleRef Wir haben es geschafft
+bye if open
+expect GetStageDone MQ04 60
+end
+
+# At MQ04KimMarker03 Kim points out the chest with the player's things and the old passage behind the crates
+# (MQ04Kim01, MQ04Kim02; stage 61). MQ04ScriptFestung only tests the player within 300 of the marker; Kim follows
+# (MQ04KimFollowPackagePlayer), so the player is placed there (a `walk` out of the torture room never started, n53).
+case fortress_gear_chest
+console player.moveto MQ04KimMarker03
+hear 900 KimFermaleRef Deine Sachen
+until 900 GetStageDone MQ04 61
+end
+
+# MQ04TriggerSanktumScn (on MQ04TriggerSanktum 001F3580 in Acorias's house AUHausDerTempler) runs at stage 61 once
+# Kim is within 10000 of it: Acorias greets Kim (MQ04Acorias01), Kim answers (MQ04Kim03), 65 is set and Kim starts a
+# conversation; her greeting "Von hier finde ich ... allein weiter" (INFO 001BC9DC, Goodbye + Say Once: no menu) sets 70. Kim follows the player
+# from stage 60 (MQ04KimFollowPackagePlayer, GetStage == 60) and goes on with it at 61, when none of her packages
+# holds (tes5_import_package.md#an-actor-keeps-its-package). The long road from the fortress to the Sanktum is fast travel for a
+# player, which brings a follower along: moveto of the player and then of Kim stands in for it, as Oblivion's
+# mq04_cloud_ruler does. The player then takes the house door 00004533 with Kim behind.
+case kim_to_sanktum
+console player.moveto 00004533
+wait 120
+console KimFermaleRef.moveto 00004533
+console KimMaleRef.moveto 00004533
+wait 60
+activate 00004533
+until 600 player.GetInCell AUHausDerTempler
+until 1800 GetStageDone MQ04 65
+hear 1800 KimFermaleRef Von hier finde ich
+bye if open
+until 900 GetStageDone MQ04 70
+end

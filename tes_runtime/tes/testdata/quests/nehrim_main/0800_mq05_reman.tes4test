@@ -1,0 +1,122 @@
+# MQ05 "Der Kandidat bei der Stadtwache": Reman, a gifted guard in Erothin, must forget the order's letter. Stages are
+# TES4 numbers: 5 Acorias's reward (MQ04 75), 6 "Noch jemand?" (gives MQ05SpellPlayer, the Sanktum teleport and its
+# rune), 10 the memory spell hits Reman (MQ05SpellScript; enables Narel in Reman's house), 15 Reman hands over his key
+# (MQ05RemanScript, OnActivate at 10), 20 the thief Narel caught in the house (his greeting) runs, 25-60 the chase
+# (MQ05NarelScript: each MQ05NarelMarker0N reached with the player close behind), 65 Narel gives up and talks,
+# 66 "Abgemacht." (the letter), 80 the thieves' hideout, 85 Narel's greeting there, 90 Acorias takes the letter
+# (also MQ06 5).
+
+# Acorias's MQ04 70 greeting ("Ihr habt Kim also befreit") sets MQ04 75 and MQ05 5; his next greeting offers
+# "Noch jemand?" (sets 6, gives the spell).
+case reman_task
+console player.moveto AUAcoriasRef
+talk AUAcorias
+hear 300 AUAcoriasRef Glanzleistung
+ask "Noch jemand?"
+hear 300 AUAcoriasRef verzwickter
+until 600 GetStageDone MQ04 75
+bye
+until 600 GetStageDone MQ05 6
+expect player.HasSpell MQ05SpellPlayer
+end
+
+# Reman is a guard of Erothin (RemanRef, at home in ErothinRemansHaus or on his rounds). The way to Erothin is a long
+# road; moveto Reman stands in for it. The player casts the memory spell at him (player.cast stands in for aiming it).
+# At test speed Reman walks his schedule on while a `wait` runs (7,400 away after 60 ticks, run n55): `approach`
+# stands the player in front of him and the cast follows at once.
+case reman_memory_spell
+console player.moveto RemanRef
+approach RemanRef
+console player.cast MQ05SpellPlayer RemanRef right
+until 600 GetStageDone MQ05 10
+expect NarelRef.GetDisabled == 0
+end
+
+# While the spell holds, activating Reman gives his key (MQ05RemanScript sets 15).
+case reman_key
+activate RemanRef
+until 300 GetStageDone MQ05 15
+expect player.GetItemCount RemansSchluessel >= 1
+end
+
+# Reman's house (door 001952CE in Erothin): the thief Narel is inside; his MQ05 15 greeting ("Was zum? Was sucht Ihr
+# denn hier drin?") sets 20 and sends him running (MQ05NarelFlucht01). He greets the player himself on the way in
+# (run n55: a `talk` found the greeting already spoken). The chase: the player keeps close behind Narel (`follow`)
+# through Erothin and its southern sewer exit; at MQ05NarelMarker07 he gives up (65) and starts a conversation
+# offering "Abgemacht." (66, the letter MQ05Brief). MQ05NarelScript waits at each MQ05NarelMarker0N for the player
+# within 1000 (400 at 06) and counts him escaped once the player is outside and over 3500 away, so the greeting and
+# the chase are one case: across a checkpoint he reached MQ05NarelMarker01, 6,100 from the house door, before the
+# player left (n55). `follow` stops at a load door, so the player takes each of his doors right after him: the house
+# door 00195241, the gate 0020D78E into the walled district ErothinHinterhof, and 0020DDF0 into the sewer
+# ErothinKanalisationAusgangSueden with MQ05NarelMarker07. (The other sewer door, MQ19Kanal01 001BF828, lands 4,409
+# from that marker: past 3,500, a rightful escape.) His talk ends by itself and he bolts (25): no `bye`, whose beat
+# costs game seconds he runs in. The gate ignores a click while it closes behind him. The player steps in from
+# the door at once (a person walks in): left on the door's arrival spot he blocks Narel's only way out, and the engine
+# warps him down his route after three failed paths, 6,100 ahead (n62). The player goes out after him, never first: a
+# house left with him inside unloads, and he stands at its door for good. Only his greeting leads to 25 (its result
+# sets 20), so the case waits on that stage: at test speed its subtitle was missed once in about 15 runs.
+# The player looks into the room, at the stairs he comes down: the engine holds his greeting until he has been on
+# screen, and with the player facing the door he stood silent behind them (n63).
+case narel_chase
+walk 001952CE
+activate 001952CE
+until 600 player.GetInCell ErothinRemansHaus
+console player.setpos x 1000
+console player.setpos y 2418
+console player.setangle z 280
+until 900 GetStageDone MQ05 25
+until 600 NarelRef.GetInCell ErothinRemansHaus == 0
+activate 00195241
+until 600 player.GetInCell ErothinRemansHaus == 0
+follow NarelRef
+until 9000 NarelRef.GetInWorldspace ErothinHinterhof == 1 || NarelRef.GetInCell ErothinKanalisationAusgangSueden == 1
+follow
+wait 30
+shot gate_street -- the street by the city gate, just after Narel ran through it
+activate 0020D78E
+until 600 player.GetInWorldspace ErothinHinterhof == 1
+follow NarelRef
+until 9000 NarelRef.GetInCell ErothinKanalisationAusgangSueden == 1
+follow
+activate 0020DDF0
+until 600 player.GetInCell ErothinKanalisationAusgangSueden == 1
+follow NarelRef
+until 9000 GetStageDone MQ05 65
+follow
+hear 900 NarelRef ich gebe auf
+ask "Abgemacht."
+hear 300 NarelRef da habt Ihr den Brief
+until 600 GetStageDone MQ05 66
+expect player.GetItemCount MQ05Brief >= 1
+end
+
+# Narel leads the way to the thieves' hideout (MQ05MarkerLager, ErothinKanalisationSueden; 80) and greets the player
+# there ("Da sind wir: Das Versteck der Diebesbruderschaft", 85), a Goodbye line: the talk ends itself, no `bye`.
+# The sewer gate 001BF51C: a player put against Narel in its opening sends him on the engine's step-aside package, which
+# the frame keeps him from finishing (n78), so the player keeps 60 behind him down there.
+case narel_hideout
+follow NarelRef
+until 9000 NarelRef.GetInCell ErothinKanalisationSueden == 1
+follow
+expect GetStage MQ05 < 80
+activate 001BF028
+until 600 player.GetInCell ErothinKanalisationSueden == 1
+follow NarelRef 60
+until 9000 GetStageDone MQ05 80
+follow
+hear 900 NarelRef Das Versteck der Diebesbruderschaft
+shot hideout -- Narel greets the player at the hideout
+until 600 GetStageDone MQ05 85
+end
+
+# Back to Acorias with the letter (the Sanktum teleport rune from stage 6 stands in for the trip; moveto Acorias):
+# his MQ05 85 greeting takes the letter and sets 90 and MQ06 5. It is a Goodbye line (clicked, not talked to).
+case reman_report
+console player.moveto AUAcoriasRef
+approach AUAcoriasRef
+activate AUAcoriasRef
+hear 300 AUAcoriasRef Remans Ged
+until 600 GetStageDone MQ05 90
+expect GetStageDone MQ06 5
+expect player.GetItemCount MQ05Brief == 0
+end

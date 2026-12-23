@@ -123,23 +123,27 @@ no blast-radius count. Before that, row 768-770's player-trigger loop and watche
 REVERTED as main-quest regressions. Needs a fix scoped to the scripts that change a just-evaluated
 package's condition.
 
-## 5. SE05 Herdir / Anya torture race (OPEN)
+## 5. SE05 Herdir / Anya torture race (FIXED 12-22: a script lock never released; script_convert.md#a-call-reads-its-callee-twice)
 
 **Seen:** full23 (874). SE05QuestScript clears Herdir's TargetRef from a stale HerdirTarget when its poll
 lands between the dialogue fragment's write and Herdir's own poll. **Attempts:** the generic "wake the
 reading script" fix (768) was reverted as a main-quest regression; nothing since.
 
-## 6. Jayred stalls on the Gardens climb (OPEN, in-session only)
+## 6. Jayred stalls on the Gardens climb (FIXED 12-21: pin on SETheFringe -12 0 and TES4LeadWhenNear; oblivion_quest_runs.md, SI)
 
 **Seen:** full13, full22, full14 (a 4-minute dance). **Attempts:** a navmesh pin on the climb (848),
 harness StepBack / StepAside changes (848; one variant reverted). Replays from checkpoints pass 5/5, so
 it is the same frozen-package shape as entry 1 or the player-on-path wait.
 
-## 7. Player drifts thousands of units after `moveto` in Xedilian (OPEN)
+## 7. Player drifts thousands of units after `moveto` in Xedilian (explained 2026-12-22)
 
 **Seen:** full15, full25 (858, 876). After `coc` / `moveto` the player falls and slides 2,600-8,800
 away. What moves the player is not found. Cases switched to `approach` (which checks the landing) --
 that hides it from the case; a player is not affected the same way, but the cause is unknown.
+
+**Cause:** the `moveto` target was a live actor, so the player landed inside it and was pushed through the
+floor. The harness now lands in front of an actor
+([measurements](../commentary/headless_testing.md#never-land-inside-an-actor)).
 
 ---
 

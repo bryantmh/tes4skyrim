@@ -13,7 +13,7 @@ fixed it; port the fix when it is a good decision, else write our own.
 
 ## Launch
 - New Vegas: `test_instance build --mod FalloutNV.esm --mod TESGameSelect`, then `questtest --cases
-  tes_runtime/tes/testdata/quests/falloutnv_main --new-game 5 --fast --checkpoints --stop-on-fail` (button = game id:
+  tes_runtime/tes/testdata/quests/falloutnv_main --new-game 5 --sweep --fast --checkpoints --stop-on-fail` (button = game id:
   5 Mojave). Button 1 ran Skyrim's Helgen opening.
 - Fallout 3: `convert.py -f Fallout3.esm --data-dir "<Steam>/Fallout 3 goty/Data"` (Fallout3.esm has no `homes`
   entry; the New Vegas folder holds TTW's copy). Instance: `--mod Fallout3.esm --mod TESGameSelect`, `--new-game 6`
@@ -170,6 +170,7 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 | fo3 auto4..6 (12-11 night) | from mq01_three_dog (behemoth stand-in checkpoint) | 32 + 21 + 3 | mq01_three_dog .. mq05_taft_start PASS. Stop mq05_garza: Garza (not essential in FO3 either) killed in PPurity02 by the MQ05 Enclave troops while the player was ahead with Li (2 of 2; `defend` reaches only fights near the player) -> CASE: in PPurity02 the player shoots LvlEnclaveGunCheckPoint 000AA1BC/BD/C0 (enable parent MQ05EnclaveTroopsMarker; the MQ11 troops beside them untouched): taft_start + garza 3/3. Then mq05_garza .. mq11_war_room PASS (mq09_holding_cell slow: Eden's intercom script does not bind, Open). mq11_prime: GAME EXITED mid-march, no crash log, no WER event; rerun from its checkpoint under cdb: mq11_prime, mq11_autumn, mq11_purifier PASS, no fault. **Every case of the folder passed this session** (mq01_behemoth only with its console stand-in) |
 | fo3 gl_1 (12-12) | cg04_amata .. cg04_vault_door on the three-valued GetLocked / GetMapMarkerVisible scripts (instance 1) | **4** | 🟢 no false lockout box over Amata's talk (the full2 bug stays fixed), terminals and vault door PASS (temp/getlocked_1212/after_vault_door.png). The 12-10 Bool fix had made every `== 2` test dead; now TES4Polyfill.GetLocked / GetMapMarkerVisible answer 0/1/2 (script_convert.md#a-bool-against-another-number). Scripts (all compile): FO3 17 changed, FNV 22, Oblivion 27 and Nehrim 6 (wording only, no terminals). Also: actor-only rows resolve ACTOR, so Nehrim MQ19DachScript's bare `EVP` on its ACTI is cast (3528 / 3528 compile again). Oblivion regression: oblivion_quest_runs.md |
 | fo3 fm_1..3, fc_1..3 (12-11) | floor-marker import (USER approved; esm_diff: +2 REFR, 2 PACK and 2 LCTN changed, 0 moved / removed; scenes planned 42 as before); mq11_autumn..mq11_purifier x3, cg02_intercom x3 (instance 3) | 2/3; 3/3 | mq11_purifier PASS twice (whole talk, code in, EndTimerInit 1, EndDeath 1); fm_3 never heard Sarah's intercom line (not traced; the stair-edge stall of fg_1 is the one failure left on this build). cg02_intercom 3/3. |
+| nv fnv3 (12-22) | NEW GAME, scripts and records of 12-22 (calls on a copy of the script's own reference; effect ends; package aliases) | 5 of 5 | The first start died on `tgm` during FNVIntro.bik (290 s): harness, `god_mode_on` now retries (headless_testing.md#a-movie-is-not-a-hang) |
 
 ## Conversion fixes (this worklog's)
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the

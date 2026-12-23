@@ -1,0 +1,47 @@
+# MQ03 "Der Blick zu den Sternen": Vanmiria sent the player to meet Merzul at the Sanktum's observatory at midnight.
+# Merzul's package MQ03MerzulPackageTravel01 (MQ03 == 5, 22:00 for 4 hours) takes him from his study (cell 001A670C) to
+# the observatory marker 001A685C. Stages are TES4 numbers: 5 sent, 10 met (his greeting), 11/15 AUMerzulScript (the
+# birthsign menu, his line MQ03Merzul01, the weather spell), 20 "Ihr wollt die Goetter also... entthronen?", 25 his
+# farewell greeting (also MQ04 5).
+
+# The player goes up to the observatory (moveto the marker stands in for the climb) and waits there until Merzul comes
+# ("Erwartet mich um Mitternacht bei der Sternenwarte"). Off-screen in his study, he comes when a wait ends inside his
+# 22:00 window (tes5_import_package.md#a-traveler-arrives-while-the-player-rests). A wait "until 23:00" was no wait at
+# all when the day had already reached 23:40 (n80).
+case observatory_wait_for_night
+console player.moveto 001A685C
+rest 48 - MerzulSanktumRef.GetDistance 001A685C < 400
+end
+
+# Merzul's greeting at MQ03 5 ("Sehr gut, da seid Ihr ja", INFO 001A6F79 for MQ02 15; Goodbye + Say Once, so no
+# topic list: the player clicks him and listens) sets MQ03 10. AUMerzulScript then
+# disables the controls and opens the birthsign menu while he asks for the player's sign (MorrowindRuntime's
+# chargen menu: `pick` names a BSGN FULL), says MQ03Merzul01, sets 11, casts the
+# weather spell (SpellMQ03Wetteraenderung sets 15) and starts a conversation with the player.
+case observatory_merzul_greets
+activate MerzulSanktumRef
+hear 300 MerzulSanktumRef da seid Ihr ja
+pick Der Paladin
+until 300 GetStageDone MQ03 10
+# His poll's `SayTo Player MQ03Merzul01` ("die Sterne stehen gut") is not heard-checked: at test pace its line
+# starts ~1 s real after the Say, when the 5 + 3 game-second timers have already opened the stage-15 conversation,
+# which plays over it or drops it (n52; headless_testing.md#a-line-starts-in-real-time). At 1x it plays first.
+until 900 GetStageDone MQ03 15
+# Merzul's StartConversation follows at once and opens his stage-15 greeting ("Ich habe das Firmament ...") with the
+# choices Ja. / Nein.; "Ja." -> "Erzaehlt mir mehr." -> "Ihr wollt die Goetter also... entthronen?" sets MQ03 20.
+# One case: a checkpoint save at 15 closed the opening conversation (n51).
+hear 900 MerzulSanktumRef das Firmament
+ask "Ja."
+ask "Erzählt mir mehr."
+ask "Ihr wollt die Götter also... entthronen?"
+hear 300 MerzulSanktumRef Genau das wollen wir
+bye
+until 600 GetStageDone MQ03 20
+# At MQ03 20 AUMerzulScript starts a second conversation; the greeting "Nun wisst Ihr alles" sets MQ03 25 and MQ04 5
+# and gives the controls back (the case ends there, the quest's next wait for the player). Its lines are Goodbye
+# lines: the conversation closes by itself after them.
+hear 900 MerzulSanktumRef Nun wisst Ihr alles
+bye if open
+until 300 GetStageDone MQ03 25
+until 60 GetStageDone MQ04 5
+end

@@ -156,7 +156,10 @@ end
 # XPCylarne01 by the Despair door and comes back in through the exterior (si_12d), so the player joins her once she is
 # in the altar cell (`follow` does not cross a load door), and again if she was only passing through. The 18th Dark Seducer, the archer
 # SE06DarkSeducerMissileHoldPosition05REF, holds the side passage (XPCylarne02), which the main-passage battle never
-# reaches: the player goes and kills her (si_12e: 17 of 18 dead after 200).
+# reaches: the player goes and kills her (si_12e: 17 of 18 dead after 200), but only once the 17 others are: leaving the
+# altar at 200 left three of them up and Kaneh, essential, bleeding out for good (15 of 18, 1 of 3 on 12-21). Kaneh greets
+# the player by herself at 140; a player she stands silent before clicks her (once in 30 runs, s9: her greet package ran,
+# only "How may I serve?" came, 12-21).
 case se06_battle
 defend SEKanehREF
 follow SEKanehREF
@@ -168,6 +171,7 @@ until 1800 GetStage SE06Battle >= 200 || SEKanehREF.GetInSameCell player == 0
 until 9000 SEKanehREF.GetInCell XPCylarne01Altar == 1 || GetStage SE06Battle >= 200
 approach SEKanehREF
 until 9000 GetStage SE06Battle >= 200
+until 9000 SE06.DeadSeducers >= 17
 run
 player.moveto SE06DarkSeducerMissileHoldPosition05REF
 wait 60
@@ -176,6 +180,9 @@ SE06DarkSeducerMissileHoldPosition05REF.kill
 until 9000 GetStage SE06 >= 140
 until 300 GetStage SE06Battle >= 200
 approach SEKanehREF
+wait 300
+run
+when GetStage SE06 < 150 && GetGlobalValue TES4DialogueOpen == 0: SEKanehREF.activate player
 until 1800 GetStage SE06 >= 150
 bye if open
 follow SEKanehREF

@@ -54,7 +54,18 @@ end
 # Kithlan's force-greet "I swear, I know nothing about a conspiracy!" (INFO 00080D43, KithlanTorture 1, offers the
 # choices again); the second in "All right, all right... please, just stop." (INFO 00080D42: KithlanTorture >= 2,
 # result SE05 40). Herdir follows the player (a short moveto leaves him behind, so the case waits for him).
+# The player steps aside once Herdir is told to cast, as anyone would: he fires along the line to his target, and a
+# player standing on it took all 80 bolts of a run while the prisoner was never hit (k007, 12-22).
+# He wanders the palace grounds 14-18 and is home (000131C4, House of Dementia) from then to midnight. Herdir's walk to
+# a player outside takes hours, and Kithlan went in by the palace door as the talk opened (18:59, run e1): so the player
+# waits in the hall for Herdir, then for Kithlan, in the evening.
 case se05_kithlan
+run
+player.moveto SENelreneGuardDayMark 250 -240 -90
+until 3600 SEHerdirRef.GetDistance player < 400
+run
+set gamehour to 19.5
+until 3600 SEKithlanRef.GetDistance SENelreneGuardDayMark < 1000
 run
 player.moveto SEKithlanRef
 until 3600 SEHerdirRef.GetDistance SEKithlanRef < 400
@@ -62,8 +73,12 @@ approach SEKithlanRef
 talk SEKithlanRef
 ask "Conspiracy"
 ask "Liar. Herdir, torture him!"
+run
+player.moveto SEKithlanRef aside SEHerdirRef
 hear 3600 SEKithlanRef know nothing about a conspiracy
 ask "Liar. Herdir, torture him!"
+run
+player.moveto SEKithlanRef aside SEHerdirRef
 hear 3600 SEKithlanRef just stop
 until 300 GetStage SE05 >= 40
 bye if open
@@ -71,15 +86,22 @@ end
 
 # Anya Herrick (SE05 40): "What? N...No. I don't know anything about anything." (INFO 00080D3D: AnyaTorture == 0,
 # Herdir within 3000) offers the choices. One torture ends in her force-greet "Please. I am not involved..." (INFO
-# 00080D79, AnyaTorture >= 1), which offers "What are you talking about?" (INFO 00080D7A): SE05 50.
+# 00080D79, AnyaTorture >= 1), which offers "What are you talking about?" (INFO 00080D7A): SE05 50. She sleeps 0-6
+# indoors: at 3.73 she went through her door as the player was put beside her (run s6), so she is met on the palace
+# grounds, where SE05AnyaWandersPalaceGrounds keeps her 8-14. Unloaded, she stands at the palace door for good, so the player
+# waits at her marker for her.
 case se05_anya
 run
-player.moveto SEAnyaHerrickRef
+set gamehour to 9.2
+player.moveto SENSPalaceNorthMarker
+until 3600 SEAnyaHerrickRef.GetDistance SENSPalaceNorthMarker < 500
 until 3600 SEHerdirRef.GetDistance SEAnyaHerrickRef < 400
 approach SEAnyaHerrickRef
 talk SEAnyaHerrickRef
 ask "Conspiracy"
 ask "Liar! Herdir, torture her."
+run
+player.moveto SEAnyaHerrickRef aside SEHerdirRef
 hear 3600 SEAnyaHerrickRef I am not involved
 ask "What are you talking about?"
 until 300 GetStage SE05 >= 50
@@ -103,6 +125,8 @@ approach SEMazaddhaRef
 talk SEMazaddhaRef
 ask "Conspiracy"
 ask "Liar. Herdir, torture him!"
+run
+player.moveto SEMazaddhaRef aside SEHerdirRef
 hear 3600 SEMazaddhaRef do your worst
 until 300 GetStage SE05 >= 55
 bye if open
@@ -125,6 +149,8 @@ approach SECaldanaMonriusRef
 talk SECaldanaMonriusRef
 ask "Conspiracy"
 ask "Liar! Herdir, torture her."
+run
+player.moveto SECaldanaMonriusRef aside SEHerdirRef
 hear 3600 SECaldanaMonriusRef All right, all right
 until 300 GetStage SE05 >= 60
 bye if open
@@ -136,21 +162,22 @@ end
 # StartConversation SE05Eavesdrop every 5 s (SE05Conv 1, 3, 5); the last line (INFO 00081179, "Good. I shall expect a
 # progress report soon...") sets 70. Seen (detection >= 3) it is INFO 00081183 / 00089441 "Shh! Someone is nearby!" and
 # 65 instead. A player SNEAKS up to listen: the player comes out of the SEDemDoor02 beside the plaza (000451EA; 1,004
-# from the marker in 3D, just out of reach, full19), sneaks (`sneak`: Actor.StartSneaking) and stands on the plaza at 43300 13650
-# (floor 1452, 711 from the marker); standing there he was seen (65, 2 of 2).
+# from the marker in 3D, just out of reach, full19), already crouched (`sneak`: Actor.StartSneaking; Ma'zaddha's Detected
+# never clears), and stands on the plaza at 43500 13650, 910 from the marker, where neither has a line of sight (engine
+# detection score -21). At 43300 (711 away) the score ran -1 to -5, a coin toss against 0: 65 in 3 of 12 runs.
 case se05_eavesdrop
 run
 set gamehour to 23.5
 until 7200 SEMazaddhaRef.GetDistance SE05MazaddhaConvMarker < 200
 until 3600 SENelreneRef.GetDistance SE05NelreneMarker < 100
+sneak
 run
 player.moveto 000451EA
 wait 30
-sneak
 run
-player.setpos x 43300
+player.setpos x 43500
 player.setpos y 13650
-player.setpos z 1460
+player.setpos z 1475
 until 3600 GetStage SE05 >= 70 || GetStage SE05 == 65
 expect GetStage SE05 >= 70
 # Then the player stands up (StartSneaking again cancels sneaking): a sneaking player's activation of an NPC is a

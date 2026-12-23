@@ -95,8 +95,9 @@ end
 # staff (RemoveAllItems stands in for looting; the staff's OnAdd gives SE03FocusCrystal, SE03FocusCrystalScript sets 20).
 # Nexus one (00011EC6, SE03CrystalChamber01REF) takes the crystal: 25.
 case se03_crystal1
-run
-player.moveto 00069707
+# Beside it, never inside it: the engine pushes a player who lands inside an actor down through the floor
+# (docs/commentary/headless_testing.md#never-land-inside-an-actor).
+approach 00069707
 wait 120
 defend
 until 3600 00069707.GetDead == 1
@@ -202,6 +203,9 @@ until 600 SE03A.SwitchOne >= 1
 until 18000 GetStage SE03A >= 15
 # The quest waits for the player once Grommok stands at chamber 2's start (his OnPackageDone moves him there).
 until 9000 SEGrommokRef.GetDistance Chamber2GrommokStarts <= 200
+# SE03AScript opens the control room's exit gate then; a save taken while it swings loads with it shut.
+until 600 SE03A.DoorOpen1 >= 1
+wait 150
 end
 
 # Chamber two. SE03AScript opens control room one's exit gate (SE03ControlRoom01ExitGateREF) when Grommok stands within
@@ -230,6 +234,9 @@ until 600 SE03A.SwitchTwo >= 1
 until 9000 GetStage SE03A >= 20
 # The quest waits for the player once Grommok stands at chamber 3's start.
 until 9000 SEGrommokRef.GetDistance Chamber3GrommokStarts <= 200
+# SE03AScript opens the control room's exit gate then; a save taken while it swings loads with it shut.
+until 600 SE03A.DoorOpen2 >= 1
+wait 150
 end
 
 # Chamber three. The exit gate of control room two opens when Grommok is within 200 of Chamber3GrommokStarts; the pad

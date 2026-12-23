@@ -3,20 +3,14 @@
 # PorimAufZurAbteiMarkerRef, 14 "Gehen wir.", 15 Porim at the boat, 16 player and Porim seated (boat ride starts),
 # 20 landed, 21 Porim says goodbye, 25 goodbye done, 30 abbey reached.
 
-# MQ01PorimScript at stage 10 gives Porim the FindPlayer package; he finds the player wherever they are and force-greets
-# (INFO 0000877A "Na, was hab ich gesagt? ..."). "Gehen wir." (MQ01PorimTopic03) sets stage 14 and Porim heads for the boat.
-case porim_finds_player
-hear 3600 MQ01PorimRef Na, was hab ich gesagt
-ask "Gehen wir."
-hear 300 MQ01PorimRef ein Boot
-bye
-expect GetStageDone MQ01Porim 14
-end
+# Porim's greeting after the siege and "Gehen wir." (stage 14) are in 0230's siege_mages_attack.
 
-# Porim walks to the boat (package MQ01PorimZumBoot; its OnPackageDone sets stage 15). The player follows on foot.
+# Porim leads the player to the boat (MQ01PorimZumBoot, an Escort of the player, TES4 type 2; its OnPackageDone sets
+# stage 15). The player follows him.
 case porim_to_the_boat
-walk MQ01BootPlayerStuhl
-until 3600 GetStageDone MQ01Porim 15
+follow MQ01PorimRef
+until 9000 GetStageDone MQ01Porim 15
+follow
 end
 
 # The player sits in MQ01BootPlayerStuhl; when Porim is in his chair too, two seconds later stage 16 starts the 63 s
@@ -30,11 +24,16 @@ until 4500 GetStageDone MQ01Porim 20
 end
 
 # Porim walks to the abbey; his package's OnPackageDone, with the player within 200, sets stage 21 and he force-greets
-# ("So, da waeren wir: Die Abtei von Tirin", INFO 001A2507, which sets stage 25). MQ01PorimAbteiScript sets 30 on arrival.
+# ("So, da waeren wir: Die Abtei von Tirin", INFO 001A2507, which sets stage 25). MQ01PorimAbteiScript (on MQ01AbteiMarker inside AbteiTirinAbtei) sets 30 once the player is in there, so the player takes
+# the abbey door 000017BB.
 case porim_abbey_reached
-walk MQ01PorimRef
+follow MQ01PorimRef
 hear 3600 MQ01PorimRef Abtei von Tirin
+follow
 expect GetStageDone MQ01Porim 21
 until 300 GetStageDone MQ01Porim 25
+console player.moveto 000017BB
+activate 000017BB
+until 600 player.GetInCell AbteiTirinAbtei == 1
 until 1800 GetStageDone MQ01Porim 30
 end

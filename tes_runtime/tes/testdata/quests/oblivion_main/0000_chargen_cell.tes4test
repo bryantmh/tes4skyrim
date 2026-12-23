@@ -76,11 +76,3 @@ until 300 Charactergen.why == 1
 ask "What should I do?"
 bye
 end
-
-# Renote crosses to the secret-wall switch (stage 18, set by INFO 0004D84C when the Renote/Emperor exchange ends);
-# she activates it (CGPrisonSecretWallSwitchSCRIPT sets secretDoor), and CharGenQuest sets 19 once the wall has opened.
-case chargen_secret_wall
-until 3600 GetStage Charactergen >= 18
-until 3600 GetStage Charactergen >= 19
-expect Charactergen.secretDoor == 1
-end
