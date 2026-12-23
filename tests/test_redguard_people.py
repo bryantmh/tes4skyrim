@@ -49,6 +49,14 @@ def test_every_weapon_is_playable():
         assert 'DNAM.Flags1=0' in weapon_lines(int(index), 'Sabre', 'weapons/x.nif', stats)
 
 
+def test_nobody_wears_the_barefoot_outfit():
+    """Every person and kind has an outfit, never SailorClothesRND (00045698), a tunic with no footwear."""
+    table = load_table()
+    for entry in [*table['people'].values(), *table['kinds']]:
+        outfits = entry.get('outfits') or [entry['outfit']]
+        assert outfits and '00045698' not in outfits, entry['name']
+
+
 def test_weapon_frame_puts_blade_on_y_and_guard_on_x():
     """A blade up Redguard's -y (Skyrim +Z) ends along Skyrim +Y; the guard's Skyrim Y span ends on X."""
     model = Model(version='v2.7', vertices=[(0, -66, 0), (0, 0, 8)])

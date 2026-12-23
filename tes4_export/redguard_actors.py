@@ -191,7 +191,7 @@ def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Acto
              f'DATA.Blade={skill_rank(people.value(actor, "attr_attack_skill"))}',
              f'DATA.Block={skill_rank(people.value(actor, "attr_defense_skill"))}',
              'AIDT.Aggression=0', 'AIDT.Confidence=50', 'AIDT.Responsibility=50',
-             f'SkyrimOutfit={data["outfit"]}', 'StandsStill=1'] + faction_lines(people.run)
+             f'SkyrimOutfit={data.get("outfit") or _pick(data["outfits"], script)}', 'StandsStill=1'] + faction_lines(people.run)
     if health:
         lines.append(f'DATA.Health={health}')
     weapon = people.weapons.get(people.value(actor, 'attr_weapon'))

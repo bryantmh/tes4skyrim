@@ -77,7 +77,7 @@
     "BRENNAN": {
       "name": "Brennan",
       "race": "redguard",
-      "outfit": "00045698",
+      "outfit": "0009D5DF",
       "hair": "00051403",
       "beard": "000CDD8D"
     },
@@ -302,7 +302,7 @@
     "VANDAR": {
       "name": "Vandar",
       "race": "redguard",
-      "outfit": "00045698",
+      "outfit": "0001DC10",
       "hair": "00051403",
       "beard": "000CDD8D"
     },
@@ -355,7 +355,15 @@
       "prefix": "PIRATE",
       "name": "League Pirate",
       "race": "redguard",
-      "outfit": "00045698",
+      "outfits": [
+        "0001DC10",
+        "0002D75E",
+        "0002D75D",
+        "0009D5DF",
+        "000DAB76",
+        "000DAB77",
+        "000DAB78"
+      ],
       "hairs": [
         "00051403",
         "000513FF",
@@ -371,7 +379,15 @@
       "prefix": "SPIRATE",
       "name": "Pirate",
       "race": "redguard",
-      "outfit": "00045698",
+      "outfits": [
+        "0001DC10",
+        "0002D75E",
+        "0002D75D",
+        "0009D5DF",
+        "000DAB76",
+        "000DAB77",
+        "000DAB78"
+      ],
       "hairs": [
         "00051403",
         "000513FF",

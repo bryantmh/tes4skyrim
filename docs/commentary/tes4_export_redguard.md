@@ -1034,6 +1034,13 @@ the actor's animation model list, whose first entry is its body (COYLE →
 `attr_*` order: `attr_health` (3), `attr_weapon` (23, an ITEM.INI index),
 `attr_woman`, `attr_attack_skill`, `attr_defense_skill`.
 
+<a id="outfits"></a>**Outfits.** `outfit` names one vanilla OTFT; a kind can list several as `outfits`, one
+picked per script like its hair. Check that an OTFT holds footwear before using it: `SailorClothesRND`
+(00045698) is one random farm tunic and nothing else, so until 2026-12-22 Brennan, Vandar and the nine
+pirates stood barefoot, though their Redguard bodies (`THUGA001`, `VANDA001`) wear knee-high boots. They
+now wear the farm outfits pairing those tunics with their boots. `FarmClothesRandom` (0009D4B5) has boots
+too, but puts a hat on half its wearers. Every other outfit in the table has footwear its wearer's race can wear.
+
 ### <a id="creatures"></a>Creatures
 
 Redguard's monsters have no Skyrim counterpart built from their own models
