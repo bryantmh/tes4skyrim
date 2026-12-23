@@ -44,10 +44,24 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | Family | Models | Status |
 |---|---|---|
 | `palms` | `palmtr01`–`palmtr04` | in the overhaul, [refined](#foliage) |
-| `boats` | `boat3up` (covered skiff), `boat4up` (red cutter), `boat5` (green cutter) | in the overhaul, [refined](#refining) |
+| `boats` | `boat3up` (covered skiff), `boat4up` (red cutter), `boat5` (green cutter), `boat1`, `boat1upr` (striped lateen ship, sails set and furled), `boat2`, `boat2up` (square-rigged ship) | in the overhaul, [refined](#refining) |
 | `plants` | `plant000`–`plant004` | in the overhaul, [refined](#foliage) |
 | `bridge` | `ncplak01`, `ncpole01`, `nc_rope`, `nc_ropek` (swamp rope bridge) | in the overhaul, [refined](#refining) |
-| `harbor_wall` | `hundwl01` (approach wall beside Hunding) | in the overhaul, [refined](#refining) |
+| `harbor_wall` | `hundwl01` (approach wall beside Hunding), `twngate1`–`twngate9` (town gate, towers and walls) | in the overhaul, [refined](#refining), [set piece](#set-pieces) |
+| `temple` | `temple` | in the overhaul, [set piece](#set-pieces) |
+| `observatory` | `ob_ext00`–`ob_ext12` (`ob_ext13` is a sky-colored shell, left out) | in the overhaul, [set piece](#set-pieces) |
+| `lighthouse` | `lh_ext1` and its 19 kit pieces, houses and furniture included | in the overhaul, [set piece](#set-pieces) |
+| `fountains` | `ncfount1` (N'Gasta's), `jc_fount` (palace garden) | in the overhaul, [set piece](#set-pieces) |
+| `barren_trees` | `nctree1`, `nctree02`, `nctree03` | in the overhaul, [refined](#refining): limbs rounded, root flared, twigs at every branch end |
+| `town` | `tavern`, `mguild` (mages' guild), `tsblg01`–`07`, `09`, `11`, `tssblg01`–`04`, `mkblg1`, `2`, `3a`, `4`–`7` | in the overhaul, [houses](#houses) |
+| `quarter` | `jc_bl000`â€“`007`, `009`, `010` (palace district) | in the overhaul, [houses](#houses) |
+| `dwarf_statue` | `dr_statu`, `dr_rtaro`, `dr_lfari`, `dr_lfaro`, `dr_swor1` (dwarven armor in the observatory) | in the overhaul, [statue](#statues) |
+| `airship` | `dr_dirig` | in the overhaul, [inlays](#inlays) |
+| `swamp_sculptures` | `nchorn1`, `nchorn2`, `ncsculp1`-`3` (N'Gasta's isle) | in the overhaul, [statue](#statues) |
+| `arkay` | `arkay` (the four-armed idol) | in the overhaul, [statue](#statues) |
+| `ironwork` | `signhg01`, `signhg02`, `bell` | in the overhaul, [statue](#statues) |
+| `palace` | `piclm000`-`007`, `pilight0`-`2` | in the overhaul, [set piece](#set-pieces) |
+| `catacomb` | `ctpill01`-`07`, `51`, `b1`, `b3`, `f1`-`f3`, `g1`, `g2` | in the overhaul, [set piece](#set-pieces) |
 | `hunding` | `hunding` (statue with its chamber) | in the overhaul, by [cage sculpting](#cage-sculpting); its piece of the approach wall is refined |
 
 ## <a id="refining"></a>Refining: the source's own triangles, split and rounded
@@ -60,6 +74,10 @@ unit, which is soft underfoot on a deck; a redrawn 128-pixel source page at 1024
 
 1. **Form.** `Shell.rounded` splits the source triangles and bulges them into the curve their neighbors suggest; edges
    sharper than the crease angle stay. Shared edges split alike, so nothing cracks.
+   <a id="open-edges"></a>Open edges (`Shell.open_edges`) never move, by wear (`softened`) or relief: another model often
+   butts against them. `softened` once wore them as corners, and the two Hunding wall pieces each drew back up to 12
+   units from their shared line; the sea showed through (2026-12-22). A part that only touched a flat source face needs
+   the reverse, an overlap: the bridge rope's ends run 7.5 units into the round binding (`TUCK`).
 2. <a id="redrawn-textures"></a>**Redrawn textures.** `skins.redraw` sorts each source pixel into the materials the page
    paints (red paint, ochre, gilt, glass), draws every material's outline again smoothly at 8x, and fills it with its own
    grain, height and gloss. `plank` cuts boards, butt joints and nails; `wear_paint` and `grime` age it. Thin painted
@@ -103,6 +121,33 @@ design is invented. The first Hunding model was built from primitives and drifte
 
 Measured on Hunding: 537 source triangles became 72,010; silhouettes overlap the source by 95.0-98.5% over five views.
 
+## <a id="statues"></a>Statues: cage sculpting for small figures
+
+**Code:** `statue.py`, `cage_sculpt.py`, `bake_blender.py`, `dwarf_statue/`, `swamp_sculptures/`, `arkay/`, `ironwork/`.
+
+`statue.py` runs [cage sculpting](#cage-sculpting) for any figure: a `Statue` names its strokes, its materials and its
+mesh and texture sizes, and the family's `build.py` calls `statue.run`. Strokes use the source's own units through a
+`Brush`; the clay itself is sampled five times larger, so the brush blends, ray lengths and noise sizes that were tuned
+on the 2,600-unit Hunding statue suit a 390-unit one unchanged. `engrave` cuts the lines a texture paints between plates
+and `boss` raises its round studs. `inside` gives the depth inside a flat outline, for reliefs traced from a page.
+
+Settings that decide whether a bake succeeds:
+
+- The bake looks for the sculpt within 22 clay units of the game mesh, so a thick model with few triangles gets holes where
+  the two lie further apart. Sculpt it smaller (`size`) or give it more triangles.
+- Work far from the source's surface, such as a clapper inside a bell, needs a larger `reach`, or its tiles are skipped.
+- Relief on thin parts must fade with their thickness (`Brush.depth`), or tips break into crumbs.
+
+## <a id="inlays"></a>Inlays: painted tracery cut out as real metal
+
+**Code:** `inlay.py`, `airship/`.
+
+The airship's pages paint gold scrollwork over red enamel and dark wood. `tracery` sorts the source pixels by color,
+drops specks and smooths the metal's outline into one field; `inlaid` cuts the source's faces along that field's zero
+line, raises the metal and sinks the round ports, and `inlaid_page` paints the texture from the same field, so relief
+and color cannot drift apart. The cut starts from a fine split and the [thinning](#polygon-count) takes the flat parts
+back out before the shading is baked. A skin whose `Look` has a `mirror` strength reflects Skyrim's bronze cube map, masked by its gloss.
+
 ## <a id="choosing"></a>Choosing it, and the pack users download
 
 **Code:** `tes4_export/redguard_overhaul.py`, `core/gui/redguard.py`, `pack.py`, `core/release_assets.py` (`pinned_pack`).
@@ -132,7 +177,7 @@ git: no build reads them.
 From the repository root (Blender 4.5 is found in `temp/blender-4.5.17-windows-x64`, or pass `--blender`):
 
 ```powershell
-python assets/redguard/visual_overhaul/<family>/build.py        # palms, boats, plants, bridge, harbor_wall, hunding
+python assets/redguard/visual_overhaul/<family>/build.py        # palms, boats, plants, bridge, harbor_wall, hunding, temple, observatory, lighthouse, fountains, barren_trees, town, quarter
 python assets/redguard/visual_overhaul/boats/build.py --models boat4up --meshes-only
 python assets/redguard/visual_overhaul/review.py boat4up palmtr01 --out temp/review   # source above, remodel below
 python assets/redguard/visual_overhaul/review.py boat4up --only-new --focus 0,760,170,420 --views 215:10
@@ -144,3 +189,85 @@ feathered and curved leaves cover the flat facets only in part.
 
 Install with `python -m tools.release.vortex_install "Redguard Visual Overhaul"`; it loads after the Redguard conversion.
 The mod has no plugin, so `ROLES` in `core/gui/install_mods.py` names it.
+
+## <a id="set-pieces"></a>Buildings and other set pieces
+
+`setpiece.py` is the shared path for a model whose source is mostly flat faces under painted pages (the town gate, the
+temple). The town gate, the observatory, the lighthouse and the fountains are built with
+[house parts](#houses) as well. The faces are split, facets under a chosen angle rounded, and
+every point is pushed in or out by the height map of the skin drawn there, so the relief is in the outline as well as
+in the normal map. Open edges are pinned ([why](#open-edges)). `deepened` turns a source page into a skin without
+listing its materials: the page is enlarged without its dither, its own light and dark become height, and a grain adds
+what 128 pixels cannot show. Pages with a clear drawing (an emblem, a frame) use `redraw` instead, which keeps the
+outlines sharp. Moldings follow the lines where two source pages meet, posts follow the corners of one page, so no
+trim position is invented. A molding a page only paints (`Band`) becomes real along the texture line it is painted on.
+
+Rounding is capped by `BULGE`, a share of a facet's **width** (its height over its longest edge). A 30-degree facet of a
+round tower rises about 0.066 of its chord, and the chord is the short side. Uncapped, the cone on the observatory's dome bulged above its own
+apex and left a dent there; capped by the longest edge, tree limbs swelled between their joints like sausages.
+`straight` simplifies a line before it looks for corners: the dome rim's contour has 1,070 points whose jitter read as
+784 corners, and the molding came out in chips.
+
+## <a id="houses"></a>Houses
+
+**Code:** `building.py` (shared parts), `town/` (the harbor town's 22 houses), `quarter/` (the palace district's 10).
+
+A house is a [set piece](#set-pieces) whose timbers, roofs, doors, windows and trim are real parts, still cut from the
+source's own faces. The rule: what can be recognized in a texture by itself (a door, a window, a frieze, a sill, a corner
+stone) has its major detail in the model. Flat masonry is not such a thing: blocks raised 2 units on a flat wall doubled a
+house's triangles, left notches where two pages met, and looked the same as their normal map.
+
+- **Timbers** (`raised`): the source draws a frame as strips of their own page, flat in the wall. Each strip stands 4 units
+  off the plaster with sides back to it. A part that touches no other page (an awning's post) is left as it is, since
+  raising a closed post thickens it on every side.
+- **Roofs** (`Courses`, `lay_patch`): the roof is cut along the texture lines its courses and tile joints are painted on,
+  and every course rises toward its lower edge. Polygons are kept whole until the last cut: cutting triangles again and
+  again left the tavern with 1,119,966 triangles.
+- **Doors, windows, trim** (`Fitting`): the pieces traced for the page are cut out of the wall's own triangles and built as
+  solids, each at its own height: planks, battens, straps, rivets and bolt of a door; frame and bars of a window. A door or
+  window also sits back in the wall. A piece that ends on the page's edge has no joint there, so a corner stone goes on
+  round the corner of the house.
+- **Openings** (`Fitting.holes`): an arch, window or doorway is cut out of the wall and its back set in, at several depths if
+  the page shows a window inside a blind arch. A hole gets sides only along its traced outline: source walls have triangles
+  that meet halfway along each other's edges, and sides built on every open edge drew dark diagonals across the arches.
+  Pieces wider than their page end at its edges, because a piece that overlapped its own next repeat baked to black.
+
+## <a id="scanned-materials"></a>Scanned materials
+
+**Code:** `scans.py` (one material per page), `compose.py` (pages made of pieces), `<family>/pages.py` (what each page shows).
+
+The source's pages are 64 to 256 texels, so fine detail has to come from somewhere. It comes from CC0 scans (ambientCG,
+downloaded to `temp/redguard_remodels/scans` on the first build); color comes from the source page. Which source suits is
+decided per surface: a scan for stone, plaster, wood and iron, a generated or redrawn page where the source has a drawing
+of its own (an emblem, a carpet), and a vanilla Skyrim texture may be named by its path but never copied into the pack.
+
+- **Pieces are whole.** Two scans blended by the source's colors gave plaster running over half stones. `composed` traces
+  each stone, board and strap from the source and lays it whole, with its own cut of the scan, its own shade and a worn
+  edge; plaster or mortar is set back between them. The model's `Fitting` uses the same tracing, so the relief and the
+  drawing always agree.
+- **Small patterns are laid, not enlarged** (`ornament.py`): brick, herringbone, mosaic, beading, and the gilded wreath,
+  medallion and flower, which the source paints in 10 to 40 texels.
+- **Rough masonry** (`Set.hewn`): the scan alone reads as polished slabs on 250-unit blocks, so each block's face is made uneven too.
+- **Blurring the source's color.** Its stains repeat with every page and turn into blotches on a large plain face; there `blur` goes
+  up to 20 to 28 texels (the lighthouse's white walls, the observatory's roof), and the scan supplies the variety.
+- **Irregular stones** (`rubble`): the stones are found between the joints the source draws, then each gets a worn face.
+- **Realism, not illustration.** Wood049 and Wood051 have soft, wavy grain that looks painted; Wood062 (weathered, cracked) and
+  Wood067 replaced them. Grain runs along each board. Iron is dark and pitted (`forged`): rubbed bright only in patches along its
+  edges, since an even bright outline and orange rust looked like a cartoon. `aged` settles dirt in the hollows and stains
+  every page unevenly.
+
+## <a id="polygon-count"></a>Polygon count
+
+**Code:** `thin.py`, `Family.thin`.
+
+The aim is about Skyrim's detail: its houses measure 6,000 to 17,000 triangles and Jorrvaskr 20,103. More is fine, many times more
+means something is wrong. The refined models were far over it (tavern 94,067, temple 112,545) because flat faces are split
+into 34-unit squares to carry relief and baked shading.
+
+`thinned` runs on every finished model, after the occlusion bake. It moves a point onto its neighbor when the surface, the
+normals, the texture coordinates and the baked tint all stay within `LIMITS`, measured as one distance from the planes of the
+original triangles in all eleven values (Garland and Heckbert's quadric error, extended to attributes). Corners where three materials
+meet never move, and an edge between two materials only shortens along itself, so nothing opens. `Family.thin` scales the
+limits, by one number or by four (place, normal, texture coordinate, tint). They multiply `LIMITS`, so numbers under 1 keep
+*more* triangles: `(.9, .3, .012, .08)`, written as if they were the limits themselves, left the temple with 98,582; `(3, 2, 1.5, 2)`
+gave 40,333 with no visible change. The observatory's dome (51,544) is the largest set piece, 2,000 units across.

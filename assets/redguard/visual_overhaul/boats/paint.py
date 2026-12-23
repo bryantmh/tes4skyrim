@@ -5,12 +5,14 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d, median_filter
 
 from overhaul_build import source_image
+from setpiece import deepened, plain
 from skins import (Boards, Skin, Stuff, blend, grid, grime, noise, plank, redraw, rope_skin, source_pixels, step, tint,
                    wear_paint, wood_grain)
 
 RED = Stuff((150, 14, 8), gloss=.34)
 GREEN = Stuff((22, 112, 4), gloss=.34)
 OCHRE = Stuff((196, 122, 24), gloss=.32)
+GILT_PAINT = Stuff((214, 160, 36), "wood", 8, .45, (198, 142, 40))
 GRAY = Stuff((108, 108, 112), gloss=.2)
 PALE = Stuff((165, 165, 166), gloss=.26)
 BROWN = Stuff((62, 20, 5), gloss=.22)
@@ -23,6 +25,7 @@ HOLE = Stuff((10, 10, 14), "smooth", -16, .05)
 NIGHT = Stuff((12, 12, 62), "smooth", -3, .5)
 SAIL = Stuff((200, 198, 200), "cloth", gloss=.1, paint=(206, 196, 172))
 STRIPE = Stuff((214, 18, 18), "cloth", gloss=.1, paint=(168, 34, 26))
+FADED_STRIPE = Stuff((236, 128, 128), "cloth", gloss=.1, paint=(178, 62, 52))
 WHITE_CLOTH = Stuff((232, 226, 228), "cloth", gloss=.1, paint=(212, 202, 182))
 
 
@@ -174,9 +177,28 @@ SKINS = {
     "102_3": partial(skiff_side, "102_3", [PALE, BROWN, RED, Stuff((56, 56, 58), "smooth", -2, .5)], 42),
     "102_4": partial(painted, "102_4", [Stuff((70, 44, 22), gloss=.2), Stuff((150, 102, 72), "cloth", 4, .1),
                                         Stuff((112, 26, 16), lift=3)], Boards(9, 1, seed=43), blur=1.2, clean=3),
-    "102_5": partial(sail, "102_5", [STRIPE, WHITE_CLOTH], 4),
+    "102_5": partial(sail, "102_5", [STRIPE, FADED_STRIPE, WHITE_CLOTH], 4),
     "103_6": partial(sail, "103_6", [SAIL]),
     "103_3": partial(mast, "103_3"),
+    "105_1": partial(painted, "105_1", [GILT_PAINT, Stuff((58, 60, 66), gloss=.2)], Boards(6, 1, seed=61), (0, 1), .4),
+    "105_2": partial(painted, "105_2", [GILT_PAINT, GRAY, IRON], Boards(6, 1, seed=62), (0,), .4),
+    "105_3": partial(painted, "105_3", [GILT_PAINT, RED], Boards(6, 1, seed=63), (0, 1), .45),
+    "105_4": partial(deepened, "105_4", "wood", 26, .3, 64),
+    "106_1": partial(trim, (196, 138, 40), 65),
+    "101_1": partial(painted, "101_1", [Stuff((78, 36, 20), gloss=.24)], Boards(8, 1, seed=66)),
+    "103_0": partial(deepened, "103_0", "wood", 34, .24, 67),
+    "103_1": partial(deepened, "103_1", "wood", 34, .24, 68),
+    "103_2": partial(deepened, "103_2", "wood", 34, .3, 69),
+    "103_4": partial(painted, "103_4", [Stuff((78, 26, 14), gloss=.26)], Boards(8, 1, upright=True, seed=70)),
+    "103_5": partial(painted, "103_5", [Stuff((178, 118, 88), gloss=.2), Stuff((84, 34, 20), lift=5, gloss=.22)],
+                     Boards(7, 0, upright=True, seed=71), clean=3),
+    "107_2": partial(deepened, "107_2", "wood", 34, .3, 72),
+    "107_3": partial(deepened, "107_3", "wood", 34, .3, 73),
+    "107_4": partial(deepened, "107_4", "wood", 34, .22, 74),
+    "132_0": partial(painted, "132_0", [Stuff((96, 48, 28), gloss=.24)], Boards(8, 1, seed=75)),
+    "289_20": partial(painted, "289_20", [Stuff((96, 48, 28), gloss=.24)], Boards(8, 1, seed=76)),
+    "035474": partial(plain, (3, 84, 116), "smooth", .8),
+    "trim_dark": partial(trim, (92, 42, 22), 77),
     "trim": partial(trim, (178, 116, 36), 51),
     "trim_pale": partial(trim, (150, 148, 142), 52),
     "spar": partial(trim, (104, 74, 44), 53),

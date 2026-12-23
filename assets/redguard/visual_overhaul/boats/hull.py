@@ -2,7 +2,7 @@
 import numpy as np
 
 from paint import band_curve
-from parts import beam, lathe, resampled, runs, sweep
+from parts import beam, boss, lay_rail, lay_strokes, line_between, resampled, sweep, thinned
 from refine import unit
 
 RED_PAGES = ("104_0", "104_1", "104_3", "104_5", "104_6")
@@ -10,46 +10,6 @@ GREEN_PAGES = ("106_0", "106_1", "106_3", "106_5", "106_6")
 WINDOW = ((.205, .785), (.27, .875))
 SCROLL = [(.33, .05), (.345, .17), (.275, .31), (.285, .42), (.305, .53), (.375, .77), (.405, .95)]
 SUN, HOOPS, EYE = (.483, .287), (.27, .77), (.333, .345)
-
-
-def lay_rail(model, skin, lines, shape, least=30.0, spacing=18.0, taper=0.0):
-    """Sweep `shape` ((k,2) offsets, or a round radius) along every line over `least`, ends drawn out over `taper`."""
-    for line in lines:
-        size = runs(line)[-1]
-        if size < least:
-            continue
-        path = resampled(line, max(4, int(size / spacing)))
-        if np.isscalar(shape):
-            model.add(skin, sweep(path, shape * thinned(path, taper), 7, (.25, 220.0), turned=True))
-        else:
-            model.add(skin, sweep(path, thinned(path, taper), shape, (.6, 220.0), up=(0, 0, 1), turned=True))
-
-
-def thinned(path, taper):
-    """The size of a timber at each point of `path`: full, narrowing to a fifth over `taper` units at both ends."""
-    along = runs(path)
-    return np.clip(np.minimum(along, along[-1] - along) / max(taper, 1e-6), .2 if taper else 1, 1)
-
-
-def lay_strokes(model, skin, shell, page, strokes, radius, sides=6):
-    """Tubes along texture strokes wherever `page` draws them; one that spans split faces is laid link by link."""
-    for stroke in strokes:
-        lines = shell.locate(page, stroke, radius * .35)
-        lines = lines or bridged(shell, page, stroke, radius * .35)
-        for line in lines:
-            model.add(skin, sweep(line, radius, sides, (.3, 60.0)))
-
-
-def bridged(shell, page, stroke, lift):
-    """One world line for a stroke painted once across faces whose UVs do not join: its links, in order."""
-    found = [shell.locate(page, link, lift)[:1] for link in zip(stroke, stroke[1:])]
-    spots = [spot for lines in found for line in lines for spot in line]
-    return [resampled(spots[::2], len(stroke))] if len(spots) > 4 else []
-
-
-def line_between(first, second, count=9):
-    """A straight texture stroke with enough points to follow a bent hull."""
-    return np.linspace(first, second, count)
 
 
 def refined(body, bottom, longest):
@@ -62,13 +22,13 @@ def refined(body, bottom, longest):
     return body.rounded(38, .7, longest)
 
 
-def glaze(model, shell, page):
-    """The stern window's gilt frame and glazing bars."""
-    (left, right), (top, foot) = WINDOW
+def glaze(model, shell, page, window=WINDOW, panes=(6, 3)):
+    """A stern window's gilt frame and the bars between its `panes` (across, down)."""
+    (left, right), (top, foot) = window
     corners = [(left, top), (right, top), (right, foot), (left, foot), (left, top)]
     lay_strokes(model, "gilt", shell, page, [line_between(a, b) for a, b in zip(corners, corners[1:])], 3.2)
-    bars = [line_between((u, top), (u, foot)) for u in np.linspace(left, right, 7)[1:-1]]
-    bars += [line_between((left, v), (right, v)) for v in np.linspace(top, foot, 4)[1:-1]]
+    bars = [line_between((u, top), (u, foot)) for u in np.linspace(left, right, panes[0] + 1)[1:-1]]
+    bars += [line_between((left, v), (right, v)) for v in np.linspace(top, foot, panes[1] + 1)[1:-1]]
     lay_strokes(model, "gilt", shell, page, bars, 1.5, 5)
 
 
@@ -82,13 +42,6 @@ def crest(model, shell, page):
             for a in np.linspace(0, 2 * np.pi, 13)[:-1]]
     lay_strokes(model, "gilt", shell, page, rays, 1.3, 5)
     boss(model, "gilt", shell, page, SUN, [(0, 11), (2.5, 10.5), (5.5, 7), (7, 0)])
-
-
-def boss(model, skin, shell, page, spot, outline):
-    """A turned stud standing on `page` at uv `spot`."""
-    stroke = np.array([spot, spot])
-    for low, high in zip(shell.locate(page, stroke), shell.locate(page, stroke, 5.0)):
-        model.add(skin, lathe(low[0], high[0] - low[0], outline, 14))
 
 
 def hang_doors(model, shell):

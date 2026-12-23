@@ -1,4 +1,4 @@
-"""Build the skiff and the two cutters: rounded source hulls, planked skins, real spars, sails and rigging."""
+"""Build the skiff, two cutters and two large ships: rounded source hulls, planked skins, real spars, sails and rigging."""
 from functools import partial
 from pathlib import Path
 import sys
@@ -12,6 +12,7 @@ from hull import GREEN_PAGES, RED_PAGES, cutter_hull, skiff_hull
 from paint import SKINS
 from remodel import Family, Look, Model, run
 from rig import coil_on_deck, masts, sails, shrouds, stays, yards
+from ship import ship
 
 GLOSSY = ("104_5", "104_6", "106_5", "106_6", "105_5")
 
@@ -54,7 +55,9 @@ LOOKS |= {"gilt": Look(glossiness=60, specular=1.2), "iron": Look(glossiness=40,
           "103_6": Look(True, 8, .15), "102_5": Look(True, 8, .15), "102_1": Look(glossiness=8, specular=.15),
           "rope": Look(glossiness=8, specular=.15)}
 FAMILY = Family("harbor_boats", {"boat3up": skiff, "boat4up": partial(cutter, pages=RED_PAGES),
-                                 "boat5": partial(cutter, pages=GREEN_PAGES)}, SKINS, LOOKS, reach=70.0, shade=.7)
+                                 "boat5": partial(cutter, pages=GREEN_PAGES),
+                                 **dict.fromkeys(("boat1", "boat1upr", "boat2", "boat2up"), ship)}, SKINS, LOOKS, reach=70.0, shade=.7,
+                thin=(2.0, 1.5, 1.5, 2.0))
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

@@ -1,6 +1,6 @@
 """Blender side of a cage sculpt: reduce the sculpt to a game mesh, unwrap it, and bake its maps from the full detail.
 
-Run: blender -b -P bake_blender.py -- <base.npz> <detail.npz> <out folder> <triangles> <texture size> <fine boxes>
+Run: blender -b -P bake_blender.py -- <base.npz> <detail.npz> <out folder> <triangles> <texture size> <fine boxes> <paint>
 The fine boxes, JSON [[low xyz, high xyz], ...], keep more triangles and texels.
 Writes low.blend, mesh.npz (corner positions, normals, uv), normal.png, color.png and gloss.png.
 """
@@ -13,6 +13,22 @@ import bpy
 import numpy as np
 
 RAY, EXTRUDE, FINER = 22.0, 7.0, 1.7
+ROCKY = ("swamp", "mossy")
+#: {paint: darkest and lightest metal, cloth, gold, patina; patina in stains and crevices; what fills the cut lines}
+PAINTS = {
+    "bronze": ((.040, .017, .004), (.205, .092, .018), (.030, .012, .004), (.120, .053, .014), (.230, .108, .010),
+               (.640, .345, .045), (.045, .058, .016), (.150, .165, .050), .45, .35, None),
+    "dwarven": ((.040, .017, .004), (.170, .076, .013), (.030, .008, .004), (.110, .028, .012), (.250, .118, .016),
+                (.620, .330, .048), (.014, .010, .005), (.058, .044, .020), .45, .62, (.007, .004, .002)),
+    "demon": ((.022, .002, .002), (.105, .009, .005), (.016, .013, .012), (.075, .062, .054), (.200, .046, .006),
+              (.560, .190, .030), (.005, .002, .001), (.026, .006, .003), .75, .60, (.006, .001, .001)),
+    "iron": ((.017, .015, .014), (.050, .044, .040), (.020, .012, .008), (.060, .036, .022), (.125, .113, .102),
+             (.300, .275, .250), (.026, .009, .003), (.100, .036, .012), .75, .55, (.006, .005, .004)),
+    "swamp": ((.008, .007, .003), (.062, .048, .014), (.020, .004, .002), (.120, .032, .009), (.050, .040, .008),
+              (.200, .155, .045), (.006, .009, .002), (.036, .044, .010), .80, .60, (.005, .004, .002)),
+    "mossy": ((.006, .012, .007), (.085, .140, .092), (.002, .004, .003), (.020, .036, .024), (.050, .082, .055),
+              (.270, .360, .280), (.004, .014, .010), (.022, .056, .040), .75, .50, (.003, .005, .004)),
+}
 
 
 def add_mesh(name, data, colors=False):
@@ -266,22 +282,28 @@ def surface_wear(g):
     return (*split.outputs, crevice, edge, stain, grain)
 
 
-def aged_bronze():
-    """Weathered bronze: dark robe, golden trims and goblin, verdigris in crevices and streaks, bright worn edges."""
+def aged(paint):
+    """Weathered metal: dark cloth, golden trims, patina in crevices and streaks, bright worn edges."""
+    *tones, stained, gathered, lines = PAINTS[paint]
+    tones = iter([(*tone, 1) for tone in tones])
     g = Graph("color")
     gilt, robe, goblin, crevice, edge, stain, grain = surface_wear(g)
-    metal = g.mix(grain, (.040, .017, .004, 1), (.205, .092, .018, 1))
-    cloth = g.mix(grain, (.030, .012, .004, 1), (.120, .053, .014, 1))
-    gold = g.mix(grain, (.230, .108, .010, 1), (.640, .345, .045, 1))
-    green = g.mix(grain, (.045, .058, .016, 1), (.150, .165, .050, 1))
+    if paint in ROCKY:
+        grain = g.ramp(grain, .36, .66)
+    metal = g.mix(grain, next(tones), next(tones))
+    cloth = g.mix(grain, next(tones), next(tones))
+    gold = g.mix(grain, next(tones), next(tones))
+    green = g.mix(grain, next(tones), next(tones))
     color = g.mix(robe, metal, cloth)
     color = g.mix(g.math("MULTIPLY", goblin, g.ramp(grain, .38, .66)), color, gold)
     color = g.mix(g.math("MULTIPLY", gilt, .9), color, gold)
     color = g.mix(g.math("MULTIPLY", edge, .55), color, g.mix(robe, gold, metal))
-    patina = g.math("MAXIMUM", g.math("MULTIPLY", stain, .45), g.math("MULTIPLY", crevice, .35))
+    patina = g.math("MAXIMUM", g.math("MULTIPLY", stain, stained), g.math("MULTIPLY", crevice, gathered))
     color = g.mix(g.math("MULTIPLY", patina, g.math("SUBTRACT", 1.0, g.math("MULTIPLY", edge, .8))), color, green)
     shade = g.node("VertexColor", layer_name="amounts", out=1)
     dark = g.math("MAXIMUM", g.math("MULTIPLY", crevice, .88), g.math("MULTIPLY", shade, .9))
+    if lines:
+        color = g.mix(g.math("MULTIPLY", g.ramp(g.node("NewGeometry", out=7), .495, .43), .9), color, (*lines, 1))
     return g.finish(g.mix(dark, color, (.012, .009, .005, 1)))
 
 
@@ -349,7 +371,7 @@ def save_mesh(mesh, path):
     np.savez(path, corners=np.column_stack([points[index], normals, uv]))
 
 
-def main(base, detail, out, triangles, size, fine="[]"):
+def main(base, detail, out, triangles, size, fine="[]", paint="bronze"):
     """Build the game mesh and all of its maps."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     use_gpu()
@@ -365,7 +387,7 @@ def main(base, detail, out, triangles, size, fine="[]"):
     high = add_mesh("high", np.load(detail), colors=True)
     high.data.materials.append(cast_metal())
     bake(low, high, "normal", "NORMAL", int(size), out, 4)
-    high.data.materials[0] = aged_bronze()
+    high.data.materials[0] = aged(paint)
     bake(low, high, "color", "EMIT", int(size), out, 16)
     high.data.materials[0] = polish()
     bake(low, high, "gloss", "EMIT", int(size), out, 16)

@@ -1,0 +1,42 @@
+"""The Redguard remodels' mesh refinement keeps neighboring models joined."""
+from pathlib import Path
+import sys
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets/redguard/visual_overhaul"))
+
+from refine import Shell
+from setpiece import straight
+
+
+def test_softening_leaves_open_edges_where_another_model_meets_them():
+    """An open-ended square tube is worn at its corners, but both of its open ends stay in place."""
+    ring = np.array([(-50, 0, -50), (50, 0, -50), (50, 0, 50), (-50, 0, 50)], float)
+    points = np.concatenate([ring, ring + (0, 200, 0)])
+    faces = np.array([tri for i in range(4) for j in [(i + 1) % 4] for tri in ((i, j, j + 4), (i, j + 4, i + 4))])
+    fine = Shell(points, faces, np.zeros((8, 3, 2)), np.array(["stone"] * 8)).split(34.0)
+    worn = fine.softened(2, .4, 40)
+    end = np.isin(fine.points[:, 1], (0, 200))
+    assert np.array_equal(worn.points[end], fine.points[end])
+    assert np.abs(worn.points[~end] - fine.points[~end]).max() > 1
+
+
+def test_rounding_never_swells_a_limb_beyond_a_true_arc():
+    """A long, thin square limb is rounded by its width, however long its faces are."""
+    ring = np.array([(-5, 0, -5), (5, 0, -5), (5, 0, 5), (-5, 0, 5)], float)
+    points = np.concatenate([ring, ring * 2 + (0, 300, 0)])
+    faces = np.array([tri for i in range(4) for j in [(i + 1) % 4] for tri in ((i, j, j + 4), (i, j + 4, i + 4))])
+    limb = Shell(points, faces, np.zeros((8, 3, 2)), np.array(["bark"] * 8))
+    fine = limb.rounded(125, .85, 15, .26)
+    assert np.abs(fine.points[:, [0, 2]]).max() < 10 + .26 * 20
+
+
+def test_a_molding_line_is_cut_at_corners_and_not_at_jitter():
+    """A square's outline gives its four sides, though its points wander a little."""
+    side = np.linspace(0, 400, 60)
+    wander = np.sin(np.arange(60) * 2.4)
+    nothing = np.zeros(60)
+    ring = [np.column_stack(part) for part in ((side, wander, nothing), (400 + wander, side, nothing),
+                                               (400 - side, 400 + wander, nothing), (wander, 400 - side, nothing))]
+    assert len(straight([np.concatenate(ring)])) == 4

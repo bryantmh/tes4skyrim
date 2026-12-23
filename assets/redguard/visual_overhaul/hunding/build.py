@@ -10,7 +10,8 @@ from PIL import Image
 
 SOURCE = Path(__file__).resolve().parent
 ROOT = SOURCE.parents[3]
-sys.path[:0] = [str(ROOT), str(SOURCE.parent), str(SOURCE.parent / "harbor_wall")]
+sys.path[:0] = [str(ROOT), str(SOURCE.parent), str(SOURCE.parent / "town"),
+                 str(SOURCE.parent / "harbor_wall")]
 
 from asset_convert.texture.image_transcode import encode_dds
 from core.subprocess_flags import POPEN_FLAGS
@@ -18,6 +19,7 @@ from nif_export import build_shape, corner_payload, lighting, replace_geometry
 from overhaul_build import ARCHIVE, OUTPUT, model_references, publish
 from refine import read_shell
 from remodel import BLENDER, Model, build_shapes, skin_files
+from thin import thinned
 import wall
 
 WORK = ROOT / "temp/hunding_build"
@@ -59,7 +61,7 @@ def wall_shapes(raw):
     """The piece of approach wall inside the statue's own model, in the harbor wall's masonry."""
     model = Model()
     model.add("90_5", wall.roughened(read_shell(raw).on("90_5")).rows(50))
-    return build_shapes(wall.FAMILY, "hunding_wall", model.joined())
+    return build_shapes(wall.FAMILY, "hunding_wall", thinned(model.joined()))
 
 
 def assemble(work, archive):

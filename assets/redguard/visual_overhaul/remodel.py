@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import subprocess
+from time import perf_counter
 
 import numpy as np
 
@@ -17,25 +18,28 @@ from core.subprocess_flags import POPEN_FLAGS
 from nif_export import build_shape, lighting, replace_geometry
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
+from thin import thinned
 
 BLENDER = ROOT / "temp/blender-4.5.17-windows-x64/blender.exe"
 WORK = ROOT / "temp/redguard_remodels/build"
 MOST_VERTICES = 60000
+BRONZE = "textures" + chr(92) + "cubemaps" + chr(92) + "bronze_e.dds"
 
 
 @dataclass
 class Look:
-    """How a skin is lit: seen from both sides, glossiness exponent, specular strength, light let through a leaf."""
+    """How a skin is lit: seen from both sides, glossiness, specular strength, light let through, metal reflection."""
 
     both_sides: bool = False
     glossiness: float = 14.0
     specular: float = .4
     through: float = 0.0
+    mirror: float = 0.0
 
 
 @dataclass
 class Family:
-    """One remodel family: texture folder, model builders, skin painters, looks, and occlusion distance and depth."""
+    """One remodel family: texture folder, model builders, skin painters, looks, occlusion distance and depth, thinning."""
 
     folder: str
     models: dict
@@ -43,6 +47,7 @@ class Family:
     looks: dict = field(default_factory=dict)
     reach: float = 60.0
     shade: float = .75
+    thin: object = 1.0
 
     @property
     def tex_dir(self):
@@ -115,7 +120,7 @@ def build_shapes(family, name, rows):
         look = family.looks.get(skin, Look())
         for payload in payloads(part):
             shader = lighting(family.tex_dir, skin, look.both_sides, look.glossiness, look.specular,
-                              through=look.through)
+                              BRONZE if look.mirror else None, look.mirror, look.through)
             shapes.append(build_shape(f"{name}_{skin}", payload, shader))
     print(f"{name}: {sum(s.data.num_triangles for s in shapes):,} triangles, "
           f"{sum(s.data.num_vertices for s in shapes):,} vertices, {len(shapes)} shapes", flush=True)
@@ -123,31 +128,61 @@ def build_shapes(family, name, rows):
 
 
 def paint_job(job):
-    """(key, color DDS, normal DDS) of one skin, in a worker."""
-    key, painter = job
+    """{file name suffix: DDS} of one skin with its key, in a worker; `mirrored` ones get a reflection mask."""
+    key, painter, mirrored = job
     color, normal = painter().images()
-    return key, encode_dds(color), encode_dds(normal)
+    files = {"": encode_dds(color), "_n": encode_dds(normal)}
+    if mirrored:
+        shine = normal.getchannel("A")
+        files["_m"] = encode_dds(shine.resize((shine.width // 2, shine.height // 2)))
+    return key, files
 
 
 def skin_files(family, keys, workers=10):
     """{relative path: DDS bytes} of the family's skins named `keys`."""
     files = {}
     with ProcessPoolExecutor(min(workers, os.cpu_count())) as pool:
-        for key, color, normal in pool.map(paint_job, [(key, family.skins[key]) for key in sorted(keys)]):
-            files[family.tex_dir / f"{key}.dds"], files[family.tex_dir / f"{key}_n.dds"] = color, normal
+        jobs = [(key, family.skins[key], bool(family.looks.get(key, Look()).mirror)) for key in sorted(keys)]
+        for key, painted in pool.map(paint_job, jobs):
+            files.update({family.tex_dir / f"{key}{suffix}.dds": dds for suffix, dds in painted.items()})
     return files
+
+
+def model_job(job):
+    """(name, {skin: rows}, seconds) of one model, in a worker."""
+    name, builder, raw = job
+    start = perf_counter()
+    return name, builder(read_shell(raw)).joined(), perf_counter() - start
+
+
+def built_models(family, names, first, workers=6):
+    """{name: {skin: rows}} of the models `names`, built side by side from their source NIFs `first`."""
+    out = {}
+    with ProcessPoolExecutor(min(workers, len(names), os.cpu_count())) as pool:
+        for name, rows, seconds in pool.map(model_job, [(name, family.models[name], first[name]) for name in names]):
+            print(f"{name}: built in {seconds:.0f} s", flush=True)
+            out[name] = rows
+    return out
+
+
+def finish_job(job):
+    """{skin: rows} of one model, shaded by its baked openness and thinned, in a worker."""
+    rows, openness, shade, thin = job
+    cuts = np.cumsum([len(part) for part in rows.values()])[:-1]
+    lit = {skin: shaded(part, amount, shade) for (skin, part), amount in zip(rows.items(), np.split(openness, cuts))}
+    return thinned(lit, thin)
 
 
 def model_files(family, names, sources, blender):
     """({relative path: NIF bytes}, skins used) of the models `names`, over their `sources` ({path: NIF bytes})."""
     first = {Path(rel).stem: raw for rel, raw in sorted(sources.items(), reverse=True)}
-    models = {name: family.models[name](read_shell(first[name])).joined() for name in names}
+    models = built_models(family, names, first)
     openness, files, used = bake_openness(models, blender, WORK / family.folder, family.reach), {}, set()
-    for name, rows in models.items():
-        cuts = np.cumsum([len(part) for part in rows.values()])[:-1]
-        lit = {skin: shaded(part, amount, family.shade)
-               for (skin, part), amount in zip(rows.items(), np.split(openness[name], cuts))}
-        shapes = build_shapes(family, name, lit)
+    with ProcessPoolExecutor(min(6, len(names))) as pool:
+        finished = list(pool.map(finish_job, [(rows, openness[name], family.shade, family.thin)
+                                              for name, rows in models.items()]))
+    for name, rows in zip(models, finished):
+        shapes = build_shapes(family, name, rows)
         used |= set(rows)
         files.update({Path(rel): replace_geometry(raw, shapes) for rel, raw in sources.items()
                       if Path(rel).stem == name})
@@ -156,6 +191,9 @@ def model_files(family, names, sources, blender):
 
 def build(family, args):
     """Build the chosen models and their textures and write them into the loose mod."""
+    if args.skins:
+        publish(args.output, skin_files(family, args.skins), [])
+        return
     names = args.models or list(family.models)
     files, used = model_files(family, names, model_references(args.archive, names), args.blender)
     if not args.meshes_only:
@@ -179,6 +217,7 @@ def run(family, doc):
     parser = argparse.ArgumentParser(description=doc)
     parser.add_argument("--models", nargs="*", choices=list(family.models), help="Only these models")
     parser.add_argument("--meshes-only", action="store_true", help="Keep the textures of the last build")
+    parser.add_argument("--skins", nargs="*", choices=list(family.skins), help="Repaint only these skins, no models")
     parser.add_argument("--blender", default=BLENDER, type=Path, help="Blender executable")
     parser.add_argument("--archive", default=ARCHIVE, type=Path, help="Converted Redguard.bsa")
     parser.add_argument("--output", default=OUTPUT, type=Path, help="Loose mod directory")

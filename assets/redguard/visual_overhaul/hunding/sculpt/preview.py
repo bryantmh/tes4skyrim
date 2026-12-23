@@ -11,11 +11,12 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1]), str(HERE.parents[4])]
 
 import numpy as np
 
+from cage_sculpt import load_cage
 from figure import Figure
 from overhaul_build import ARCHIVE, model_references
 from heads import goblin_shade
 import room
-from source_cage import load_cage, save_cage
+from source_cage import save_cage
 from surface_nets import mesh_form
 
 BOUNDS = {"figure": ((-420, -960, -1350), (420, 360, 1360)), "room": room.BOUNDS}

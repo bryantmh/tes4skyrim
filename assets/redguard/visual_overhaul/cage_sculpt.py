@@ -3,8 +3,12 @@
 The source mesh (the cage) becomes a signed distance field, rounded per region, and strokes are blended into it at
 the places the source paints them. See: docs/commentary/assets_redguard_visual_overhaul.md#cage-sculpting
 """
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
+import json
 import os
+from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
@@ -87,6 +91,58 @@ class Cage:
     def mask(self, name, points):
         """The soft 0..1 membership of triangle group `name` at `points`."""
         return self.sample(self.masks[name], points)
+
+
+def boundary_loops(tris):
+    """Ordered corner loops around the holes of a triangle soup."""
+    points, index = np.unique(tris.reshape(-1, 3), axis=0, return_inverse=True)
+    faces = index.reshape(-1, 3)
+    edges = {(a, b) for f in faces for a, b in zip(f, np.roll(f, -1))}
+    after = defaultdict(list)
+    for a, b in edges:
+        if (b, a) not in edges:
+            after[b].append(a)
+    while after:
+        start = next(iter(after))
+        loop, at = [], start
+        while at in after:
+            loop.append(at)
+            step = after[at].pop()
+            if not after[at]:
+                del after[at]
+            at = step
+            if at == start:
+                break
+        yield points[loop]
+
+
+def capped(tris):
+    """`tris` with every hole closed by a fan, so inside and outside are well defined."""
+    fans = [np.array([loop.mean(0), a, b]) for loop in boundary_loops(tris) if len(loop) > 2
+            for a, b in zip(loop, np.roll(loop, -1, axis=0))]
+    return np.concatenate([tris, np.array(fans)]) if fans else tris
+
+
+def save_fields(tris, groups, folder, step, sigmas=(3, 8, 14, 22), pad=100.0):
+    """Sample a closed cage and store its fields in `folder` for `load_cage`."""
+    cage = Cage(tris, groups, sigmas=sigmas, step=step, pad=pad)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    np.save(folder / "levels.npy", np.stack(cage.levels))
+    np.save(folder / "masks.npy", np.stack(list(cage.masks.values())))
+    (folder / "cage.json").write_text(json.dumps(
+        {"low": cage.low.tolist(), "step": step, "sigmas": cage.sigmas.tolist(), "masks": list(cage.masks)}))
+
+
+@lru_cache(2)
+def load_cage(folder):
+    """The cage saved in `folder`, memory mapped so every worker shares one copy."""
+    folder, cage = Path(folder), Cage.__new__(Cage)
+    info = json.loads((folder / "cage.json").read_text())
+    cage.low, cage.step, cage.sigmas = np.array(info["low"]), info["step"], np.array(info["sigmas"])
+    cage.levels = list(np.load(folder / "levels.npy", mmap_mode="r"))
+    cage.masks = dict(zip(info["masks"], np.load(folder / "masks.npy", mmap_mode="r")))
+    return cage
 
 
 def polyline_distance(points, line, radii):

@@ -88,16 +88,26 @@ class Shell:
                 return shell
             shell = after
 
-    def rounded(self, crease=40.0, pull=.75, longest=20.0):
-        """Split, bulging flat facets into the curve their neighbors suggest; edges sharper than `crease` stay."""
+    def rounded(self, crease=40.0, pull=.75, longest=20.0, bulge=None, hold=()):
+        """Split, bulging flat facets into the curve their neighbors suggest; edges sharper than `crease` stay.
+
+        `bulge` caps how far a point leaves its facet, as a share of the facet's width across its longest edge.
+        The faces of the pages in `hold` keep their places.
+        """
         normals, count = corner_normals(self.points, self.faces, crease), len(self.faces)
         marks = np.dstack([self.uv, np.tile(np.eye(3), (count, 1, 1)),
                            np.repeat(np.arange(count), 3).reshape(-1, 3, 1)])
         fine = Shell(self.points, self.faces, marks, self.page).split(longest)
         weight, face = fine.uv[:, :, 2:5].reshape(-1, 3), fine.uv[:, 0, 5].astype(int).repeat(3)
         spots = project(fine.points[fine.faces.ravel()], self.points[self.faces[face]], normals[face])
-        moved = fine.averaged(np.einsum("nk,nkj->nj", weight, spots))
-        return Shell(fine.points * (1 - pull) + pull * moved, fine.faces, fine.uv[:, :, :2], fine.page)
+        away = np.einsum("nk,nkj->nj", weight, spots) - fine.points[fine.faces.ravel()]
+        if bulge is not None:
+            sides = np.linalg.norm(self.points[self.faces] - self.points[np.roll(self.faces, 1, 1)], axis=2)
+            most = bulge * (np.linalg.norm(crosses(self.points, self.faces), axis=1) / sides.max(1))[face]
+            away *= np.minimum(1, most / np.maximum(np.linalg.norm(away, axis=1), 1e-9))[:, None]
+        moved = fine.averaged(away)
+        moved[fine.faces[np.isin(fine.page, hold)]] = 0
+        return Shell(fine.points + pull * moved, fine.faces, fine.uv[:, :, :2], fine.page)
 
     def averaged(self, values):
         """Per-corner `values` (3m, k) averaged at each point."""
@@ -107,8 +117,8 @@ class Shell:
         return total / np.maximum(count, 1)[:, None]
 
     def softened(self, rounds=2, amount=.5, crease=30.0):
-        """Relax only the points on edges sharper than `crease`, wearing the corners round."""
-        edge, points = np.unique(self.sharp(crease)), self.points.copy()
+        """Relax the points on edges sharper than `crease`, wearing corners round; open edges stay to meet neighbors."""
+        edge, points = np.setdiff1d(self.sharp(crease), self.open_edges()), self.points.copy()
         links = np.unique(np.sort(self.faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)), axis=0)
         links = np.concatenate([links, links[:, ::-1]])
         for _ in range(rounds):
@@ -125,6 +135,10 @@ class Shell:
             for a, b in zip(self.faces[face], np.roll(self.faces[face], -1)):
                 met[min(a, b), max(a, b)].append(face)
         return met
+
+    def open_edges(self):
+        """The edges (n,2) without exactly two faces: where the mesh ends, often against another model."""
+        return np.array([edge for edge, sides in self.edge_faces().items() if len(sides) != 2], int).reshape(-1, 2)
 
     def sharp(self, crease):
         """The edges (n,2) whose two faces turn more than `crease` degrees, and the open edges."""
@@ -214,12 +228,17 @@ def flat_cross(a, b):
     return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
 
 
-def halve(shell, longest):
-    """Split every edge longer than `longest` once, at its middle."""
+def halve(shell, longest, near=None):
+    """Split every edge longer than `longest` once, at its middle.
+
+    `near` limits it to the edges it marks: (m,3) for the edges 0-1, 1-2 and 2-0 of the (m,3,2) corner uvs it gets.
+    """
     faces, points = shell.faces, shell.points
     pairs, index = np.unique(np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)), axis=0, return_inverse=True)
     index = index.reshape(-1, 3)
     long = np.linalg.norm(points[pairs[:, 0]] - points[pairs[:, 1]], axis=1) > longest
+    if near is not None:
+        long &= np.bincount(index.ravel(), near(shell.uv).ravel(), len(pairs)) > 0
     middle = np.where(long, len(points) + np.cumsum(long) - 1, -1)
     ids = np.column_stack([faces, middle[index]])
     uv = np.concatenate([shell.uv, (shell.uv + np.roll(shell.uv, -1, 1)) / 2], 1)

@@ -109,3 +109,50 @@ def resampled(line, count):
     place = runs(line)
     even = np.linspace(0, place[-1], count)
     return np.stack([np.interp(even, place, line[:, i]) for i in range(line.shape[1])], 1)
+
+
+def lay_rail(model, skin, lines, shape, least=30.0, spacing=18.0, taper=0.0):
+    """Sweep `shape` ((k,2) offsets, or a round radius) along every line over `least`, ends drawn out over `taper`."""
+    for line in lines:
+        size = runs(line)[-1]
+        if size < least:
+            continue
+        path = resampled(line, max(4, int(size / spacing)))
+        if np.isscalar(shape):
+            model.add(skin, sweep(path, shape * thinned(path, taper), 7, (.25, 220.0), turned=True))
+        else:
+            model.add(skin, sweep(path, thinned(path, taper), shape, (.6, 220.0), up=(0, 0, 1), turned=True))
+
+
+def thinned(path, taper):
+    """The size of a timber at each point of `path`: full, narrowing to a fifth over `taper` units at both ends."""
+    along = runs(path)
+    return np.clip(np.minimum(along, along[-1] - along) / max(taper, 1e-6), .2 if taper else 1, 1)
+
+
+def lay_strokes(model, skin, shell, page, strokes, radius, sides=6):
+    """Tubes along texture strokes wherever `page` draws them; one that spans split faces is laid link by link."""
+    for stroke in strokes:
+        lines = shell.locate(page, stroke, radius * .35)
+        lines = lines or bridged(shell, page, stroke, radius * .35)
+        for line in lines:
+            model.add(skin, sweep(line, radius, sides, (.3, 60.0)))
+
+
+def bridged(shell, page, stroke, lift):
+    """One world line for a stroke painted once across faces whose UVs do not join: its links, in order."""
+    found = [shell.locate(page, link, lift)[:1] for link in zip(stroke, stroke[1:])]
+    spots = [spot for lines in found for line in lines for spot in line]
+    return [resampled(spots[::2], len(stroke))] if len(spots) > 4 else []
+
+
+def line_between(first, second, count=9):
+    """A straight texture stroke with enough points to follow a bent hull."""
+    return np.linspace(first, second, count)
+
+
+def boss(model, skin, shell, page, spot, outline, sides=14):
+    """A turned stud standing on `page` at uv `spot`."""
+    stroke = np.array([spot, spot])
+    for low, high in zip(shell.locate(page, stroke), shell.locate(page, stroke, 5.0)):
+        model.add(skin, lathe(low[0], high[0] - low[0], outline, sides))

@@ -14,6 +14,10 @@ from remodel import Family, Look, Model, run
 from skins import Skin, Stuff, grid, grime, noise, redraw, rope_skin, step, tint, wood_grain
 
 
+#: How a rope's end enters its binding: units past the source's end, units down, radius (the post's own radius is 6).
+TUCK = np.array([(3.7, .7, 3.9), (7.5, 2.4, 1.4)])
+
+
 def plank_skin():
     """The source plank with its cracks cut in."""
     timber = Stuff((112, 88, 54), "wood", gloss=.22)
@@ -83,11 +87,15 @@ def pole(shell):
 
 
 def rope(shell):
-    """The source's sagging rope as a smooth round one."""
+    """The source's sagging rope as a smooth round one, its ends tucked into the binding on each post."""
     stations = np.unique(np.round(shell.points[:, 0]))
     middles = np.array([shell.points[np.abs(shell.points[:, 0] - x) < 2].mean(0) for x in stations])
     model = Model()
-    model.add("rope", sweep(resampled(middles, 61), 4.6, 9, (1.0, 40.0)))
+    path = resampled(middles, 61)
+    past, down, size = TUCK.T
+    first, last = (end + np.column_stack([way * past, 0 * past, -down]) for end, way in ((path[0], -1), (path[-1], 1)))
+    radius = np.r_[size[::-1], np.full(len(path), 4.6), size]
+    model.add("rope", sweep(np.vstack([first[::-1], path, last]), radius, 9, (1.0, 40.0)))
     return model
 
 

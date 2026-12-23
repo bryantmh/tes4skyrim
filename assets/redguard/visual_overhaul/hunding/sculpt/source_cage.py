@@ -1,14 +1,10 @@
 """Read the converted Hunding mesh and split its triangles into the regions the sculpt works on."""
-from collections import defaultdict
-from functools import lru_cache
-import json
-from pathlib import Path
 import re
 
 import numpy as np
 
 from asset_convert.nif.sse_nif import read_nif
-from cage_sculpt import Cage
+from cage_sculpt import capped, save_fields
 from tools.nif.nif_render import collect_shapes
 
 ROUNDING = {"limbs": 20, "torso": 14, "robe": 7, "head": 6, "collar": 3, "goblin": 13, "foot": 7, "greave": 11}
@@ -56,36 +52,6 @@ def regions(tris, textures):
     return out
 
 
-def boundary_loops(tris):
-    """Ordered corner loops around the holes of a triangle soup."""
-    points, index = np.unique(tris.reshape(-1, 3), axis=0, return_inverse=True)
-    faces = index.reshape(-1, 3)
-    edges = {(a, b) for f in faces for a, b in zip(f, np.roll(f, -1))}
-    after = defaultdict(list)
-    for a, b in edges:
-        if (b, a) not in edges:
-            after[b].append(a)
-    while after:
-        start = next(iter(after))
-        loop, at = [], start
-        while at in after:
-            loop.append(at)
-            step = after[at].pop()
-            if not after[at]:
-                del after[at]
-            at = step
-            if at == start:
-                break
-        yield points[loop]
-
-
-def capped(tris):
-    """`tris` with every hole closed by a fan, so inside and outside are well defined."""
-    fans = [np.array([loop.mean(0), a, b]) for loop in boundary_loops(tris) if len(loop) > 2
-            for a, b in zip(loop, np.roll(loop, -1, axis=0))]
-    return np.concatenate([tris, np.array(fans)]) if fans else tris
-
-
 def rounding_groups(part):
     """The regions sharing one rounding radius."""
     return {
@@ -93,17 +59,6 @@ def rounding_groups(part):
         "robe": part["robe"], "head": part["head"], "collar": part["collar"], "goblin": part["goblin"],
         "foot": part["foot"], "greave": part["greave_front"] | part["greave_side"],
     }
-
-
-def save_fields(tris, groups, folder, step, sigmas=(3, 8, 14, 22)):
-    """Sample a closed cage and store its fields in `folder` for `load_cage`."""
-    cage = Cage(tris, groups, sigmas=sigmas, step=step)
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    np.save(folder / "levels.npy", np.stack(cage.levels))
-    np.save(folder / "masks.npy", np.stack(list(cage.masks.values())))
-    (folder / "cage.json").write_text(json.dumps(
-        {"low": cage.low.tolist(), "step": step, "sigmas": cage.sigmas.tolist(), "masks": list(cage.masks)}))
 
 
 def save_cage(raw, folder, step=5.0):
@@ -115,17 +70,6 @@ def save_cage(raw, folder, step=5.0):
     grow = len(body) - (~apart).sum()
     groups = {**rounding_groups(part), **{k: part[k] for k in ("chest", "back", "greave_front", "greave_side")}}
     save_fields(body, {k: np.append(v[~apart], np.zeros(grow, bool)) for k, v in groups.items()}, folder, step)
-
-
-@lru_cache(2)
-def load_cage(folder):
-    """The cage saved in `folder`, memory mapped so every worker shares one copy."""
-    folder, cage = Path(folder), Cage.__new__(Cage)
-    info = json.loads((folder / "cage.json").read_text())
-    cage.low, cage.step, cage.sigmas = np.array(info["low"]), info["step"], np.array(info["sigmas"])
-    cage.levels = list(np.load(folder / "levels.npy", mmap_mode="r"))
-    cage.masks = dict(zip(info["masks"], np.load(folder / "masks.npy", mmap_mode="r")))
-    return cage
 
 
 def rounding(cage, points):

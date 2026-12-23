@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 
 from arms import emblem_axe, emblem_strokes
-from cage_sculpt import Clay, polyline_distance, smoothstep, spline, triangle_gap
-from source_cage import between, load_cage, regions, save_fields, source_triangles
+from cage_sculpt import Clay, load_cage, polyline_distance, save_fields, smoothstep, spline, triangle_gap
+from source_cage import between, regions, source_triangles
 
 GILT, FLOOR, DOOR_LINE = 1.0, -268.0, 54.0
 BOUNDS = ((-250, -190, -290), (90, 100, 80))

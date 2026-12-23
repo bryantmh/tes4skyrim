@@ -5,11 +5,11 @@ from pathlib import Path
 import numpy as np
 
 from arms import forge_shield, forge_sword
-from cage_sculpt import Clay, smoothstep
+from cage_sculpt import Clay, load_cage, smoothstep
 import heads
 import limbs
 from relief import designs
-from source_cage import load_cage, rounding
+from source_cage import rounding
 
 GILT, SKIN = 1.0, 9.0
 COLLAR_TOP = [(-166, -150, 162), (-78, -192, 146), (6, -150, 162), (22, 64, 172), (-78, 106, 172), (-178, 64, 172)]
