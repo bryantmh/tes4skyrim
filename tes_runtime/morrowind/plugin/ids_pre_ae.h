@@ -10,6 +10,7 @@
 namespace tesruntime::pre_ae {
 
 constexpr IdRva kBuild1597[] = {
+    {11043, 0xf9e60},  // kStringFormat
     {11306, 0x1010e0},  // kMagicItemReleasePreload
     {11704, 0x1137b0},  // kExtraListCount
     {11707, 0x113900},  // kExtraListSoulLevel
@@ -36,9 +37,13 @@ constexpr IdRva kBuild1597[] = {
     {17797, 0x228db0},  // kArmorSkill
     {17840, 0x229c20},  // TESObjectBOOK Activate
     {17887, 0x22b6d0},  // TESObjectCONT Activate
+    {17888, 0x22b990},  // kContainerActivateText
     {17922, 0x22cb50},  // TESObjectDOOR Activate
+    {17923, 0x22d1d0},  // kDoorActivateText
     {18101, 0x235230},  // TESObjectWEAP Activate
     {19664, 0x28cc60},  // kRefScaleFloat
+    {20194, 0x2a6670},  // kRefGetOwner
+    {20210, 0x2a6ee0},  // kRefIsAnOwner
     {20223, 0x2a74c0},  // kRefGetLock
     {23933, 0x33c010},  // kQuestObjectiveSetState
     {24505, 0x355500},  // kSetPlayerEnemy
@@ -57,6 +62,7 @@ constexpr IdRva kBuild1597[] = {
     {37257, 0x5d1f80},  // kActorJump
     {37258, 0x5d2190},  // kActorGetCharController
     {37367, 0x5d9bf0},  // kHelloApproach
+    {37427, 0x5df630},  // kTrespassAlarm
     {38627, 0x628c20},  // kHitArmorXp
     {38746, 0x630e80},  // kActorDrinkPotion
     {38817, 0x6348a0},  // kActorGetSoulSize
@@ -65,6 +71,7 @@ constexpr IdRva kBuild1597[] = {
     {40076, 0x686db0},  // kAlarmReaction
     {40443, 0x69d2c0},  // kPlayerCanSleepHere
     {40488, 0x6a2540},  // kPlayerAdvanceSkill
+    {40621, 0x6b0570},  // kUpdateCrosshairs
     {42892, 0x723320},  // kJumpAnimEvent
     {51053, 0x8582e0},  // kOpenBookMenu
     {51140, 0x85eaa0},  // kOpenContainerMenu
@@ -225,7 +232,9 @@ constexpr IdRva kBuild1597[] = {
     {189542, 0x15589a0},  // TESObjectARMO vtable
     {189577, 0x15592b8},  // TESObjectBOOK vtable
     {189633, 0x1559930},  // TESObjectCONT vtable
+    {189633, 0x1559930},  // kContainerVtable
     {189666, 0x155a620},  // TESObjectDOOR vtable
+    {189666, 0x155a620},  // kDoorVtable
     {189689, 0x155acc0},  // TESObjectMISC vtable
     {189786, 0x155c7e0},  // TESObjectWEAP vtable
     {189850, 0x155d498},  // TESSoulGem vtable
@@ -257,6 +266,7 @@ constexpr IdRva kBuild1597[] = {
 };
 
 constexpr IdRva kBuildVR[] = {
+    {11043, 0x10a410},  // kStringFormat
     {11306, 0x111690},  // kMagicItemReleasePreload
     {11704, 0x123d90},  // kExtraListCount
     {11707, 0x123ee0},  // kExtraListSoulLevel
@@ -283,9 +293,13 @@ constexpr IdRva kBuildVR[] = {
     {17797, 0x23a0e0},  // kArmorSkill
     {17840, 0x23af50},  // TESObjectBOOK Activate
     {17887, 0x23ca20},  // TESObjectCONT Activate
+    {17888, 0x23cce0},  // kContainerActivateText
     {17922, 0x23dea0},  // TESObjectDOOR Activate
+    {17923, 0x23e530},  // kDoorActivateText
     {18101, 0x2465a0},  // TESObjectWEAP Activate
     {19664, 0x29e390},  // kRefScaleFloat
+    {20194, 0x2b7de0},  // kRefGetOwner
+    {20210, 0x2b8650},  // kRefIsAnOwner
     {20223, 0x2b8c30},  // kRefGetLock
     {23933, 0x34b8d0},  // kQuestObjectiveSetState
     {24505, 0x364dc0},  // kSetPlayerEnemy
@@ -304,6 +318,7 @@ constexpr IdRva kBuildVR[] = {
     {37257, 0x5da540},  // kActorJump
     {37258, 0x5da750},  // kActorGetCharController
     {37367, 0x5e2270},  // kHelloApproach
+    {37427, 0x5e7c80},  // kTrespassAlarm
     {38627, 0x631af0},  // kHitArmorXp
     {38746, 0x639d50},  // kActorDrinkPotion
     {38817, 0x63d770},  // kActorGetSoulSize
@@ -312,6 +327,7 @@ constexpr IdRva kBuildVR[] = {
     {40076, 0x690220},  // kAlarmReaction
     {40443, 0x6bd770},  // kPlayerCanSleepHere
     {40488, 0x6c30b0},  // kPlayerAdvanceSkill
+    {40621, 0x6d31c0},  // kUpdateCrosshairs
     {42892, 0x74dd30},  // kJumpAnimEvent
     {51053, 0x882580},  // kOpenBookMenu
     {51140, 0x889a30},  // kOpenContainerMenu
@@ -472,7 +488,9 @@ constexpr IdRva kBuildVR[] = {
     {189542, 0x15d0570},  // TESObjectARMO vtable
     {189577, 0x15d0e88},  // TESObjectBOOK vtable
     {189633, 0x15d1500},  // TESObjectCONT vtable
+    {189633, 0x15d1500},  // kContainerVtable
     {189666, 0x15d21f0},  // TESObjectDOOR vtable
+    {189666, 0x15d21f0},  // kDoorVtable
     {189689, 0x15d2890},  // TESObjectMISC vtable
     {189786, 0x15d4400},  // TESObjectWEAP vtable
     {189850, 0x15d50d8},  // TESSoulGem vtable

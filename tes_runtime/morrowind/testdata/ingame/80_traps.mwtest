@@ -1,0 +1,78 @@
+# Trapped containers, and the probes that disarm them, in Andalen Ancestral Tomb; needs no earlier case.
+# Skill, agility and luck 0 make every chance 0, and 100 with the best probe one over 100: no roll decides a case.
+# See docs/commentary/morrowind_runtime.md#traps
+
+case trap_scene
+# The tomb's undead shove the player before they fall, so the player takes the spot once they have.
+run
+player->PositionCell 350 80 10 0 "Andalen Ancestral Tomb"
+wait 30
+console killall
+run
+wait 20
+player->PositionCell 350 80 10 0 "Andalen Ancestral Tomb"
+player->AddItem probe_bent 1
+player->AddItem probe_secretmaster 1
+expect player->GetItemCount probe_bent == 1
+end
+
+case trap_probe_wears_out
+# The bent probe has five uses, and a trap too complex for it still costs one each.
+run
+player->SetSecurity 0
+player->SetAgility 0
+player->SetLuck 0
+player->Equip probe_bent
+wait 20
+press 5 Ready Weapon
+run
+wait 40
+press 3 Right Attack/Block
+run
+wait 40
+press 3 Right Attack/Block
+run
+wait 40
+press 3 Right Attack/Block
+run
+wait 40
+press 3 Right Attack/Block
+run
+wait 40
+expect player->GetItemCount probe_bent == 1
+press 3 Right Attack/Block
+run
+wait 40
+expect player->GetItemCount probe_bent == 0
+end
+
+case trap_disarmed
+run
+player->SetSecurity 100
+player->SetAgility 100
+player->SetLuck 100
+player->Equip probe_secretmaster
+wait 40
+press 3 Right Attack/Block
+run
+wait 40
+shot trap_disarmed -- the urn reads no Trapped line
+activate 05CBB3EC
+close ContainerMenu
+expect player->GetSpellEffects trap_frost00 == 0
+expect player->GetItemCount probe_secretmaster == 1
+end
+
+case trap_springs_once
+# The small chest's silence: the first activation springs it and opens nothing, the second opens the chest. God mode
+# (`--fast`) keeps hostile effects off the player, so it is off for this case.
+console tgm
+run
+player->PositionCell -898 904 10 0 "Andalen Ancestral Tomb"
+wait 30
+activate 059B1C7F
+until 60 player->GetSpellEffects trap_silence00 == 1
+activate 059B1C7F
+close ContainerMenu
+console tgm
+end

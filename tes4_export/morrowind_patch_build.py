@@ -38,8 +38,8 @@ from .record_types.morrowind_magic import effect_ranges, game_settings
 from .tes3_reader import get_string, get_subrecord, read_file
 
 
-#: Filled from vanilla even where Morroblivion supplies the id: read, not placed. Its signs are Oblivion's.
-ALWAYS_FILLED = frozenset({'GLOB', 'BSGN'})
+#: Filled from vanilla even where Morroblivion supplies the id. Its signs are Oblivion's, its probes clutter.
+ALWAYS_FILLED = frozenset({'GLOB', 'BSGN', 'PROB'})
 
 
 #: Base object types a placement can name, and the always-filled ones; cells and terrain are never filled.

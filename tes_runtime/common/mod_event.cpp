@@ -12,19 +12,22 @@ using AddEventSinkFn = void (*)(void* dispatcher, void* sink);
 
 }  // namespace
 
-bool AddModEventSink(SKSEMessagingInterface* messaging, ModEventSink* sink,
-                     const char* who) {
-    void* dispatcher = messaging ? messaging->GetEventDispatcher(
-        SKSEMessagingInterface::kDispatcher_ModEvent) : nullptr;
+bool AddSkseEventSink(SKSEMessagingInterface* messaging, UInt32 id, void* sink, const char* who) {
+    void* dispatcher = messaging ? messaging->GetEventDispatcher(id) : nullptr;
     auto add = reinterpret_cast<AddEventSinkFn>(
         Resolve("BSTEventSource::AddEventSink", ids::kAddEventSink, nullptr));
     if (!dispatcher || !add) {
-        Log("%s: mod-event dispatcher %p, AddEventSink %p -- not installed", who,
+        Log("%s: SKSE event dispatcher %u %p, AddEventSink %p -- not installed", who, id,
             dispatcher, reinterpret_cast<void*>(add));
         return false;
     }
     add(dispatcher, sink);
     return true;
+}
+
+bool AddModEventSink(SKSEMessagingInterface* messaging, ModEventSink* sink,
+                     const char* who) {
+    return AddSkseEventSink(messaging, SKSEMessagingInterface::kDispatcher_ModEvent, sink, who);
 }
 
 }  // namespace tesruntime

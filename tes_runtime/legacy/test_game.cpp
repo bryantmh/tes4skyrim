@@ -837,13 +837,15 @@ std::uintptr_t VtableNamed(const char* rtti) {
     return 0;
 }
 
-// `press`'s controls: controlmap user event and its keyboard scan code.
+// `press`'s controls: controlmap user event, its keyboard scan code or mouse button, and the device (1 the mouse).
 struct Control {
     const char* event;
     std::uint32_t key;
+    std::uint32_t device = 0;
 };
 constexpr Control kControls[] = {{"Forward", 0x11}, {"Back", 0x1F}, {"Strafe Left", 0x1E},
-                                 {"Strafe Right", 0x20}, {"Jump", 0x39}, {"Ready Weapon", 0x13}};
+                                 {"Strafe Right", 0x20}, {"Jump", 0x39}, {"Ready Weapon", 0x13},
+                                 {"Right Attack/Block", 0, 1}};
 
 // A ButtonEvent as the engine lays one out (ids::kInputEventSource).
 struct ButtonEvent {
@@ -880,7 +882,7 @@ bool SendControl(const std::string& control, bool down, float held) {
     static FixedString* names[std::size(kControls)];
     const std::size_t k = known - std::begin(kControls);
     if (!names[k]) names[k] = new FixedString(known->event);
-    events[k] = ButtonEvent{vtable, 0, 0, nullptr, names[k]->ptr, known->key, 0, down ? 1.0f : 0.0f, held};
+    events[k] = ButtonEvent{vtable, known->device, 0, nullptr, names[k]->ptr, known->key, 0, down ? 1.0f : 0.0f, held};
     cells[k] = &events[k];
     void* const from = *source;
     void** sinks = At<void**>(from, 0);
@@ -1092,6 +1094,7 @@ void SleepFor(int hours) {
 }  // namespace
 
 void InstallTestRunner() {
+    PeerCalls().press = [](const char* controls, bool down) { return Press(controls, down); };
     if (!test::TestCasesRequested()) return;
     if (!ResolveCalls()) {
         Log("test: the runner's engine calls did not resolve; no cases run");

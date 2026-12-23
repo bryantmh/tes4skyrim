@@ -170,14 +170,17 @@ bool EffectActive(const std::string& actor, const std::string& effect) {
     return FormActive(OwnerRef(actor), EffectForm(effect));
 }
 
-// `GetSpellEffects`: whether the SPELL is acting on the actor. Skyrim answers
-// per magic EFFECT, so ANY of the spell's own effects being active means it
-// is. A spell whose owner exported no effect data answers false rather than
+// `GetSpellEffects`: whether the SPELL is acting on the actor: an active effect
+// whose source it is, as OpenMW asks, or any of the spell's own effects active.
+// The record of an effect alone misses a touch spell, which carries a copy.
+// A spell whose owner exported no effect data answers false rather than
 // guessing.
 bool SpellIsActive(const std::string& actor, const std::string& spell) {
     const SpellDef* def = FindSpell(spell);
     void* ref = def && !def->effects.empty() ? OwnerRef(actor) : nullptr;
     if (!ref) return false;
+    const std::uint32_t id = FormIdOf(Form(&def->form));
+    if (id && IsActorRef(ref) && AnyEffectSource(ref, [id](std::uint32_t source) { return source == id; })) return true;
     for (int index : def->effects) {
         if (FormActive(ref, Form(FindEffectByIndex(index)))) return true;
     }

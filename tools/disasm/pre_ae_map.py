@@ -120,7 +120,10 @@ HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kActorIsRunningNative': {SE_VERSION: 0x9584f0, 'VR': 0x992460},
                'kWeaponSheathName': {SE_VERSION: 0x231a60, 'VR': 0x242dd0},
                'kUpdateNonHighActors': {SE_VERSION: 0x6d46d0, 'VR': 0x6fb570},
-               'kLowMessagesJob': {SE_VERSION: 0x1dee4c0, 'VR': 0x1eab610}}
+               'kLowMessagesJob': {SE_VERSION: 0x1dee4c0, 'VR': 0x1eab610},
+               'kStringFormat': {SE_VERSION: 0xf9e60, 'VR': 0x10a410},
+               'kRefIsAnOwner': {SE_VERSION: 0x2a6ee0, 'VR': 0x2b8650},
+               'kUpdateCrosshairs': {SE_VERSION: 0x6b0570, 'VR': 0x6d31c0}}
 
 #: SKSE's packed runtime version of each pre-AE build: major<<24 | minor<<16 | build<<4.
 RUNTIMES = {SE_VERSION: 0x01050610, 'VR': 0x010400F0}

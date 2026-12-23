@@ -1791,7 +1791,7 @@ entry for.
 ## <a id="morrowind-vampirism"></a>Morrowind vampirism is Skyrim's vampirism
 
 **Code:** `tes5_import/actors/vampirism_morrowind.py`, `record_types/equipment.py`, `record_types/npc.py`;
-runtime `tes_runtime/morrowind/plugin/game_calls_spell.cpp` (`LeftToSkyrim`, `CuredBySkyrim`, `PlayerIsVampire`)
+runtime `tes_runtime/legacy/game_calls_spell.cpp` (`LeftToSkyrim`, `CuredBySkyrim`, `PlayerIsVampire`)
 
 Confirmed in game 2026-11-12 (all three clan lines, two full runs each; the cure three times).
 

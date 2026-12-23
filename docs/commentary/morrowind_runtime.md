@@ -5673,6 +5673,16 @@ there). Then, in the first full main-quest run on the 1 s build (mq_fix1, 11-29)
 once, at 20:31:20 between MQ09 and MQ12; the game ran on for 20 more minutes and 30 more cases with
 no crash. One occurrence: where it used to be a hang, the log now has that line.
 
+## <a id="spell-effects-query"></a>GetSpellEffects asks for the spell
+
+**Code:** `tes_runtime/legacy/game_calls_spell.cpp` (`SpellIsActive`)
+
+A spell's effect slots carry a copy of the magic effect for their range
+([delivery copies](tes5_import_magic.md#owner-casting-type)), so asking whether the effect's own
+record is active missed every touch spell: with `trap_silence00` on the player, its copy `1B41AC` was
+active and the base `4DB0A2` was not, and `GetSpellEffects` answered 0. It now answers 1 when an active
+effect's source is the spell, which is what OpenMW asks, and keeps the old test beside it.
+
 ## <a id="disease-queries"></a>GetCommonDisease, GetBlightDisease and GetAttacked
 
 **Code:** `script_ops_query.cpp`, `game_calls_spell.cpp`, `game_calls_flight.cpp`,
@@ -5755,3 +5765,60 @@ a rented bed over; once it clears, the authored owner comes back through
 loaded has no form, so it is retried every 500 ms until it loads. A load
 forgets what was applied, since the save holds whatever owner the reference
 had then.
+
+## <a id="traps"></a>Traps and probes
+
+**Code:** `tes_runtime/legacy/traps.cpp`, `tes5_import/dialogue/morrowind_traps.py`,
+`tes5_import/record_types/probe_morrowind.py`, `export_morrowind.ref_lines`.
+
+A TES3 door or container reference can name a trap spell (`TNAM`): 457 in Morrowind.esm, 3 in
+Tribunal, 8 in Bloodmoon, 732 in TR_Mainland. Skyrim's REFR has no trap field (its traps are
+separate activators), so the export writes `MorrowindTrap=<spell id>`, the import stages
+`traps.txt` (`Plugin|ref=spell|cost`) and `probes.txt` (`id=Plugin|FormID|quality|uses`), and the
+runtime plays OpenMW's rules (`mwclass/door.cpp`, `container.cpp`, `actiontrap.cpp`,
+`mwmechanics/security.cpp`):
+
+| Event | What happens |
+|---|---|
+| The player activates it, unlocked | The trap spell is cast from the object at the player, `Disarm Trap Fail` plays, the trap is gone, and the object does **not** open; the next activation opens it |
+| Locked, no key | Skyrim's lockpicking, the trap untouched |
+| Locked, key carried | The key unlocks it and disarms the trap (`Disarm Trap`) |
+| A probe is swung at it, locked or not | The disarm roll, one use spent |
+| An NPC activates it | It opens and the trap stays. TES3's AI never opens a trapped door; Skyrim's paths through every door |
+
+**A probe is a weapon.** TES3 holds a probe in the right hand and uses it with the attack button on
+the object under the crosshair. It is exported as MISC (its FormID is hashed from that type, so the
+type cannot change without moving ids) and imported as a WEAP: a damageless dagger, `Non-hostile`
+and `Not Used in Normal Combat` (one swung at a guild member did no damage, started no fight and
+was no crime). The swing is SKSE's `WeaponSwing` action event, the target its crosshair event.
+
+**The target is what the player aimed at when the attack began.** The first-person attack tilts the
+camera, so in about half the swings at a tall urn the crosshair event had already said "nothing" when
+the swing came (attack state 1, drawing back, in every such loss; the swing itself makes it 2). A
+reference lost in state 1 stays the target of that one swing. Then 8 of 8 swings rolled.
+
+**The roll:** `(0.2 Agility + 0.1 Luck + Security + fTrapCostMult x spell cost) x quality x fatigue
+term`, a success when 0-99 rolls at or under it. Security is Lockpicking; a success credits
+Security's disarm use value (`SKIL` use 0). At zero or below, `sTrapImpossible`. Morrowind.esm's
+`fTrapCostMult` is 0. Uses are counted per probe type, since a Skyrim stack has no charge: the open
+probe's spent uses are saved, and the last use takes one from the pack.
+
+**Crime:** each attempt on an owned object is a trespass (OpenMW `unlockAttempted`), raised as
+Skyrim's lockpicking menu raises it (0x939b52 on 1.6.1170): `TrespassAlarm(player, ref, owner, -1)`
+when the player is no owner.
+
+**The label:** a trapped object's crosshair text gets Morrowind's `sTrapped` line, appended to the
+door's or container's own `GetActivateText` (slot 76), so a locked one reads its lock level, then
+Trapped. The HUD words an object only when the crosshair's object changes, so the runtime calls
+`PlayerCharacter::UpdateCrosshairs` (id 40621, the function SKSE's crosshair event hooks) once a trap
+goes; without it "Trapped" stayed until the player looked away.
+
+**A picked lock:** Skyrim's lockpicking menu activates what it opened (0x9388e0) before it posts its
+own close, so an activation of a trapped object while that menu is up is the menu's: it stays shut and
+trapped, as TES3's lockpick only unlocks.
+
+**Testing:** `ingame/80_traps.mwtest`. God mode (`--fast`) keeps every hostile effect off the player,
+so its spring case turns it off.
+
+**Morroblivion mode:** Morroblivion's own probes are clutter for its scripted doors, so the compat
+patch supplies the vanilla probes and a plugin's references to them resolve to the patch.

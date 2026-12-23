@@ -447,6 +447,8 @@ def weapon_anim_type(rec: dict) -> int:
 
     See: docs/commentary/tes4_export_falloutnv.md#weapons-guns-become-crossbows
     """
+    if 'Skyrim.AnimType' in rec:
+        return get_int(rec, 'Skyrim.AnimType')
     tes4_type = get_int(rec, 'DATA.Type')
     anim_type = WEAPON_TYPE_MAP.get(tes4_type, 1)
     path = get_str(rec, 'Model.MODL').lower().replace('\\', '/')
@@ -515,6 +517,7 @@ def _weapon_dnam(rec: dict, anim_type: int, speed: float, reach: float) -> bytes
     struct.pack_into('<f', dnam, 8, reach if reach > 0.0 else 1.0)
     struct.pack_into('<I', dnam, 12, WEAPON_ANIM_FLAGS.get(anim_type, 0) | weapon_flags(rec))
     struct.pack_into('<B', dnam, 26, max(1, get_int(rec, 'DNAM.ProjectileCount', 1)))
+    struct.pack_into('<I', dnam, 40, get_int(rec, 'Skyrim.WeaponFlags2'))
     struct.pack_into('<f', dnam, 44, speed)
     skill, stagger = weapon_skill_stagger(anim_type)
     struct.pack_into('<i', dnam, 76, skill)
@@ -540,7 +543,8 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     subs += pack_formid_subrecord('ETYP', WEAPON_ANIM_EQUP.get(anim_type, 0x00013F42))
     subs += pack_formid_subrecord('BIDS', WEAPON_ANIM_BIDS.get(anim_type, 0x000183FF))
     subs += pack_formid_subrecord('BAMT', WEAPON_ANIM_BAMT.get(anim_type, 0x000774C2))
-    subs += pack_keywords([VENDOR_KYWD['Staff' if tes4_type == 4 else 'Weapon']] + item_keywords(rec))
+    vendor = get_str(rec, 'Skyrim.VendorKeyword') or ('Staff' if tes4_type == 4 else 'Weapon')
+    subs += pack_keywords([VENDOR_KYWD[vendor]] + item_keywords(rec))
     subs += embedded_node_subs(rec)
     subs += pack_formid_subrecord(
         'INAM', get_formid(rec, 'INAM')

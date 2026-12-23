@@ -56,6 +56,7 @@ def _init_dispatch() -> None:
         convert_WEAP,
     )
     from .record_types.magic import convert_MGEF
+    from .record_types.probe_morrowind import convert_misc_or_probe
     from .record_types.message_falloutnv import convert_MESG
     from .record_types.projectile_falloutnv import convert_PROJ
     from .record_types.impact_falloutnv import (convert_ADDN, convert_EXPL,
@@ -78,7 +79,6 @@ def _init_dispatch() -> None:
         convert_GRAS,
         convert_KEYM,
         convert_LIGH,
-        convert_MISC,
         convert_SLGM,
         convert_STAT,
         convert_TREE,
@@ -120,7 +120,7 @@ def _init_dispatch() -> None:
         'MUSC': convert_MUSC,
         'STAT': convert_STAT,
         'ACTI': convert_ACTI,
-        'MISC': convert_MISC,
+        'MISC': convert_misc_or_probe,
         'KEYM': convert_KEYM,
         'DOOR': convert_DOOR,
         'FLOR': convert_FLOR,

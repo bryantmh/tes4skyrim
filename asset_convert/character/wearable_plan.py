@@ -285,7 +285,8 @@ def build_weapon_prns(export_dir) -> dict:
     """Mesh-relative NIF path -> the Prn a Morrowind or FO3/FNV weapon record gives it.
 
     A 4.0.0.2 weapon carries no Prn; the WPDT type is the authored answer, and
-    a staff is the one keyword Oblivion's own refinement keeps. A model a
+    a staff is the one keyword Oblivion's own refinement keeps. A probe
+    (MISC) is held as a dagger. A model a
     thrown weapon shares with another weapon keeps the other's sheath.
     See: docs/commentary/asset_convert_armor.md#morrowind-weapons
     """
@@ -300,6 +301,9 @@ def build_weapon_prns(export_dir) -> dict:
             prn = 'WeaponStaff'
         if prn and not (kind == _THROWN_KIND and norm_model_path(model) in out):
             out[norm_model_path(model)] = prn
+    for rec in iter_records(Path(export_dir) / 'MISC.txt'):
+        if rec.get('MorrowindTool') == 'PROB' and rec.get('Model.MODL', '').strip():
+            out.setdefault(norm_model_path(rec['Model.MODL']), MORROWIND_WEAPON_PRN[0])
     return out
 
 

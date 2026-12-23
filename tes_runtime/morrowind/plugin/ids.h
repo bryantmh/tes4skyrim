@@ -911,6 +911,26 @@ constexpr std::size_t kOffExtraLockData = 0x10;
 constexpr std::uint64_t kRefGetLock = 20223;
 constexpr std::size_t kOffLockFlags = 0x10;
 constexpr std::uint8_t kLockLocked = 0x01;
+// REFR_LOCK's TESKey*.
+constexpr std::size_t kOffLockKey = 0x8;
+
+// Traps (legacy/traps.cpp, docs/commentary/morrowind_runtime.md#traps). A base form's vtable slot 76 is
+// bool GetActivateText(base, ref, BSString&): the container's (0x27c710 on 1.6.1170) and the door's (0x27e0d0)
+// both write through BSString::Format(out, format, ...) (0x111040). The lockpicking menu reports tampering with
+// TrespassAlarm(player, ref, owner, -1) (0x6711b0, called at 0x939b52), as 0x67555f..0x675586 does after
+// IsAnOwner(ref, player, true, false) (0x2fa6f0) answers false, the owner from GetOwner(ref) (0x2f9e40).
+constexpr std::uint64_t kContainerVtable = 189633;
+constexpr std::uint64_t kContainerActivateText = 17888;
+constexpr std::uint64_t kDoorVtable = 189666;
+constexpr std::uint64_t kDoorActivateText = 17923;
+constexpr std::size_t kActivateTextSlot = 76 * sizeof(void*);
+constexpr std::uint64_t kStringFormat = 11043;
+constexpr std::uint64_t kRefIsAnOwner = 20210;
+constexpr std::uint64_t kRefGetOwner = 20194;
+constexpr std::uint64_t kTrespassAlarm = 37427;
+// void UpdateCrosshairs(player) (0x744e30): takes the picked reference and words it on the HUD. SKSE's crosshair
+// event is sent from its handle lookup at +0x88.
+constexpr std::uint64_t kUpdateCrosshairs = 40621;
 constexpr std::size_t kOffEntryObject = 0x0;
 constexpr std::size_t kOffEntryExtraLists = 0x8;
 constexpr std::size_t kRefRemoveItemSlot = 86;

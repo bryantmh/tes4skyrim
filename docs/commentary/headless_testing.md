@@ -413,6 +413,8 @@ press reaches them, so Papyrus `OnKeyDown` fires too. `--event Jump --dispatch` 
 - `open <Menu>` / `close <Menu>` post the engine's show (1) / force-hide (4) UI
   message to a menu by name, the calls `tes_runtime/common/ui_message.cpp`
   makes. `open StatsMenu` shows Skyrim's perks.
+- A case's `press <ticks> <control>` step (Morrowind cases too) sends the engine's own input event;
+  `Right Attack/Block` is the mouse button, an attack with the weapon in hand.
 - `press <key>` presses a key the runtime polls. The character sheet's hotkey
   reads `GetAsyncKeyState` and checks that `GetForegroundWindow` belongs to
   the game; on a hidden desktop both say no (they answer for the user's input
@@ -1019,7 +1021,7 @@ lists the Papyrus error lines logged during it. Every instance launch writes
 just `questtest`.
 
 Both runtimes run this one step loop, so a `.tes4test` uses exactly the
-`.mwtest` grammar: MorrowindRuntime's `plugin/test_backend.cpp` hands it the
+`.mwtest` grammar: the Morrowind part's `legacy/test_backend.cpp` hands it the
 in-game MWScript judge and its game hooks. TESRuntime has `approach` (MoveTo
 in front of the NPC, as MorrowindRuntime's) and `pace` (MorrowindRuntime's
 frame governor, which runs in every converted game, through its `TESTestPace`

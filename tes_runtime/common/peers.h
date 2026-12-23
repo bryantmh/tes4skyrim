@@ -21,6 +21,8 @@ struct Peers {
     bool (*punch)(const char* target) = nullptr;
     // `strike`: the same attack with the weapon in hand.
     bool (*strike)(const char* target) = nullptr;
+    // The TES part's `press`: controls held down, or let go.
+    bool (*press)(const char* controls, bool down) = nullptr;
     float (*position)(std::uint32_t ref, int axis) = nullptr;
     float (*distance)(std::uint32_t from, std::uint32_t to) = nullptr;
     void (*placeHere)(std::uint32_t ref, float x, float y, float z, float zRot) = nullptr;

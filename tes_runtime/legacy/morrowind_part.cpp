@@ -30,6 +30,7 @@
 #include "stats_sheet.h"
 #include "store.h"
 #include "topic_events.h"
+#include "traps.h"
 
 namespace tesruntime::mw {
 
@@ -65,6 +66,7 @@ void OnDataLoaded() {
     InstallGameCalls();
     Log("rope: Redguard ropes %s", redguard::InstallRopes(g_messaging) ? "listening" : "NOT listening");
     InstallActivation();
+    InstallTraps(g_messaging);
     // Only a converted game with attributes -- one whose sidecar staged its
     // skills, Morrowind or TES4 -- has attributes to show or raise; a Fallout
     // game's custom skills need the sheet too.
@@ -108,6 +110,10 @@ bool CustomSkillUse(const char* skill, const char* setting) {
 // called, since the hooks install on kMessage_DataLoaded.
 void FillPeers() {
     Peers& peers = PeerCalls();
+    Hooks().playerPress = [](const std::string& controls, bool down) {
+        const auto press = PeerCalls().press;
+        return press && press(controls.c_str(), down);
+    };
     peers.pickMenu = [](const char* name) {
         const auto pick = Hooks().menuPick;
         return name && pick && pick(name);

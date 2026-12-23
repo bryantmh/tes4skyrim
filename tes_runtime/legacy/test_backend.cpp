@@ -1,4 +1,4 @@
-// MorrowindRuntime's game side of the shared test runner; see test_backend.h.
+// The Morrowind part's game side of the shared test runner; see test_backend.h.
 
 #include "test_backend.h"
 
@@ -110,6 +110,7 @@ test::TestBackend Backend() {
     b.sleepFor = h.sleepFor;
     b.wait = h.playerWait;
     b.punch = h.playerPunch;
+    b.press = h.playerPress;
     b.walk = h.playerWalk;
     b.steer = h.playerSteer;
     b.walkDone = h.playerWalkDone;

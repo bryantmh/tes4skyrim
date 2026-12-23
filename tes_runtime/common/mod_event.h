@@ -23,6 +23,10 @@ public:
     virtual int ReceiveEvent(const ModEvent* event, void* dispatcher) = 0;
 };
 
+// Registers `sink`, a BSTEventSink of dispatcher `id`'s event (skse_abi.h's
+// kDispatcher ids). False, logged under `who`, when a part does not resolve.
+bool AddSkseEventSink(SKSEMessagingInterface* messaging, UInt32 id, void* sink, const char* who);
+
 // Registers `sink` for every mod event. False, logged under `who`, when the
 // dispatcher or AddEventSink does not resolve.
 bool AddModEventSink(SKSEMessagingInterface* messaging, ModEventSink* sink,

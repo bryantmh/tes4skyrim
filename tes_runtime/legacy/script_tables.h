@@ -462,6 +462,28 @@ struct OwnerGateRow {
 };
 const std::vector<OwnerGateRow>& OwnerGateRows();
 
+// One trapped door or container (traps.txt): its trap's TES3 spell id and cost.
+// See: docs/commentary/morrowind_runtime.md#traps
+struct TrapRow {
+    FormRef ref;
+    std::string spell;
+    float cost = 0.0f;
+    // The sidecar whose view the spell is read through.
+    int layer = -1;
+};
+// Every plugin's rows for a plugin-local FormID, in load order, or null.
+const std::vector<TrapRow>* TrapRows(std::uint32_t localFormId);
+std::size_t TrapCount();
+
+// One TES3 probe (probes.txt).
+struct ProbeRow {
+    std::string id;
+    FormRef form;
+    float quality = 0.0f;
+    int uses = 0;
+};
+const std::vector<ProbeRow>& ProbeRows();
+
 // A GMST by name, or null when the chain staged none of that name.
 const GmstDef* FindGmst(const std::string& name);
 // A GMST's float or int as a float, or `fallback` when absent.

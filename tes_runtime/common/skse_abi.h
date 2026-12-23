@@ -97,6 +97,8 @@ struct SKSEMessagingInterface {
     // BSTEventSource::AddEventSink.
     enum {
         kDispatcher_ModEvent = 0,
+        kDispatcher_CrosshairEvent = 2,
+        kDispatcher_ActionEvent = 3,
     };
 
     UInt32 interfaceVersion;

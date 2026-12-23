@@ -44,7 +44,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" plugin\store.cpp plugin\scop
    plugin\script_ops_query.cpp plugin\script_ops_stats.cpp ^
    plugin\script_ops_spell.cpp plugin\script_ops_control.cpp plugin\script_ops_anim.cpp ^
    plugin\object_script.cpp plugin\npc_anim.cpp ^
-   plugin\object_tick.cpp plugin\test_backend.cpp "%COMMON%\test_runner.cpp" plugin\main_thread.cpp "%COMMON%\main_tick.cpp" ^
+   plugin\object_tick.cpp "%RT%\legacy\test_backend.cpp" "%COMMON%\test_runner.cpp" plugin\main_thread.cpp "%COMMON%\main_tick.cpp" ^
    "%RT%\legacy\script_tables.cpp" plugin\persuasion.cpp ^
    plugin\travel.cpp plugin\script_test.cpp ^
    "%RT%\legacy\leveling.cpp" plugin\attribute_buffs.cpp "%RT%\legacy\leveling_test.cpp" ^

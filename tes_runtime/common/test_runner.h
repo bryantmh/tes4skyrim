@@ -1,7 +1,7 @@
 // Quest and opcode test cases run in the live game, for headless end-to-end
 // testing. The one step loop every runtime shares: the case grammar, the steps,
 // the results file and the harness handshake. Each runtime hands over its game
-// side as a TestBackend (MorrowindRuntime: plugin/test_backend.cpp; TESRuntime:
+// side as a TestBackend (Morrowind: legacy/test_backend.cpp; TESRuntime:
 // legacy/test_game.cpp), so a `.mwtest` and a `.tes4test` are the same language.
 //
 // Off unless `<envPrefix>CASES` names a case file. Once the player is in the

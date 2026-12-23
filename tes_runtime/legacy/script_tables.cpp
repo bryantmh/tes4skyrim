@@ -192,6 +192,10 @@ LayeredTable<FormRef> g_factionForms;
 std::vector<StateRow> g_states;
 constexpr const char* kFileOwnerGates = "owner_gates.txt";
 std::vector<OwnerGateRow> g_ownerGates;
+constexpr const char* kFileTraps = "traps.txt";
+constexpr const char* kFileProbes = "probes.txt";
+std::unordered_map<std::uint32_t, std::vector<TrapRow>> g_traps;
+std::vector<ProbeRow> g_probes;
 LayeredTable<FormRef> g_realmCrime{false};
 
 // The conversion-owned records runtime effects act through, by name: today
@@ -577,6 +581,8 @@ void ClearScriptTables() {
     g_factionForms.clear();
     g_states.clear();
     g_ownerGates.clear();
+    g_traps.clear();
+    g_probes.clear();
     g_realmCrime.clear();
     g_effectForms.clear();
     g_gmsts.clear();
@@ -776,6 +782,21 @@ void LoadMagicRows(int layer, const std::string& pluginDir) {
                });
 }
 
+// The trapped doors and containers, and the probes that disarm them.
+void LoadTrapRows(int layer, const std::string& pluginDir) {
+    ForEachRow(pluginDir + kFileTraps, [layer](const std::string& key, const std::string& value) {
+        const std::vector<std::string> f = Split(value, '|');
+        const FormRef ref = ParseFormRef(key);
+        if (f.size() < 2 || f[0].empty()) return;
+        g_traps[ref.formId & 0x00FFFFFF].push_back({ref, f[0], Number(f[1]), layer});
+    });
+    ForEachRow(pluginDir + kFileProbes, [](const std::string& id, const std::string& value) {
+        const std::vector<std::string> f = Split(value, '|');
+        if (f.size() < 4) return;
+        g_probes.push_back({id, ParseFormRef(value), Number(f[2]), std::atoi(f[3].c_str())});
+    });
+}
+
 // The AI package quest, factions, crime, published state, GMSTs and skills.
 void LoadWorldRows(int layer, const std::string& pluginDir) {
     ForEachRow(pluginDir + kFileAiAliases,
@@ -882,6 +903,7 @@ void LoadScriptTables(const std::string& pluginDir) {
     LoadRecordRows(layer, pluginDir);
     LoadMagicRows(layer, pluginDir);
     LoadWorldRows(layer, pluginDir);
+    LoadTrapRows(layer, pluginDir);
 }
 
 const FactionDef* FindFaction(const std::string& faction) {
@@ -894,6 +916,14 @@ const FormRef* FindFactionForm(const std::string& faction) {
 
 const std::vector<StateRow>& StateRows() { return g_states; }
 const std::vector<OwnerGateRow>& OwnerGateRows() { return g_ownerGates; }
+
+const std::vector<TrapRow>* TrapRows(std::uint32_t localFormId) {
+    const auto it = g_traps.find(localFormId);
+    return it == g_traps.end() ? nullptr : &it->second;
+}
+
+std::size_t TrapCount() { return g_traps.size(); }
+const std::vector<ProbeRow>& ProbeRows() { return g_probes; }
 
 const FormRef* RealmCrimeFaction() { return g_realmCrime.Find(kCrimeRow); }
 

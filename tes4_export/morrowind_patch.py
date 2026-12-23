@@ -143,6 +143,16 @@ def blacklisted_bases(export_dir: str, exports) -> set:
     return out
 
 
+def patch_probes(export_dir: str) -> set:
+    """Normalized ids of the probes the patch supplies in place of Morroblivion's clutter.
+
+    See: docs/commentary/morrowind_runtime.md#traps
+    """
+    path = os.path.join(str(record_dir(export_dir, PATCH_NAME)), 'MISC.txt')
+    records = parse_export_file(path) if os.path.isfile(path) else ()
+    return {unmangle_editor_id(rec['EditorID']) for rec in records if rec.get('MorrowindTool') == 'PROB'}
+
+
 def unmangle_editor_id(editor_id: str) -> str:
     """Morroblivion's EditorID reduced to the Morrowind id it was made from.
 

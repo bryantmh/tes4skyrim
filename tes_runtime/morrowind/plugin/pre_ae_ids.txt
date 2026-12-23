@@ -370,3 +370,14 @@ kAlarmReaction
 # Active effects (game_calls_flight.cpp): on VR the list is lockless and walked
 # by the visitor MagicTarget::HasMagicEffect calls at +0x56 (VR 0x5440a0).
 kMagicTargetHasMagicEffect
+
+# Traps (tes_runtime/legacy/traps.cpp): the Trapped line, its refresh, and tampering with an owned object.
+kContainerVtable
+kContainerActivateText
+kDoorVtable
+kDoorActivateText
+kStringFormat
+kRefIsAnOwner
+kRefGetOwner
+kTrespassAlarm
+kUpdateCrosshairs

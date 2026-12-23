@@ -53,7 +53,8 @@ TES4_PLUGIN_PREFIX = 'morrowind_ob'
 
 _RECORD_MARK = '---RECORD_BEGIN---'
 _PLACEMENT_KEYS = ('PosX', 'PosY', 'PosZ', 'RotX', 'RotY', 'RotZ')
-_REF_KEYS = ('FormID', 'NAME', 'ParentCELL', 'EditorID', 'XOWN.Owner', 'XGLB.Global') + _PLACEMENT_KEYS
+_REF_KEYS = ('FormID', 'NAME', 'ParentCELL', 'EditorID', 'XOWN.Owner', 'XGLB.Global',
+             'MorrowindTrap') + _PLACEMENT_KEYS
 _SCRIPTED_KEYS = ('FormID', 'EditorID', 'SCRI')
 _CELL_KEYS = ('FormID', 'EditorID', 'FULL', 'ParentWRLD')
 
@@ -102,7 +103,7 @@ def _base_id(base: str) -> int:
 def _take_ref(out: dict, rec: dict, in_refr: bool, owner: str,
               scripted: set) -> None:
     """Fold one placed reference into `folder_tables`' `first`, `instances`,
-    `gated`, and, for a REFR, `travel` and `markers`."""
+    `gated`, and, for a REFR, `trapped`, `travel` and `markers`."""
     base, formid = rec.get('NAME', ''), rec.get('FormID', '')
     if base and formid[:2].upper() == owner:
         out['first'].setdefault(base, formid)
@@ -112,6 +113,8 @@ def _take_ref(out: dict, rec: dict, in_refr: bool, owner: str,
         out['instances'].append(rec)
     if not in_refr:
         return
+    if formid and rec.get('MorrowindTrap'):
+        out['trapped'].append(rec)
     edid = rec.get('EditorID', '')
     if formid and edid.startswith(TRAVEL_PREFIX):
         out['travel'].setdefault(edid.lower(), formid)
@@ -137,6 +140,12 @@ def rebased_formid(formid: str, folder: str, plugin: str, header: list):
     if not owner or owner.lower() not in names:
         return None
     return f'{names.index(owner.lower()):02X}{formid[2:]}'
+
+
+def owner_of(formid: str, plugin: str, masters: list) -> str:
+    """`Plugin|FormID`, the plugin read off `formid`'s index byte."""
+    index = int(formid[:2], 16)
+    return f'{masters[index] if index < len(masters) else plugin}|{formid}'
 
 
 def runtime_masters(folder: str) -> list:
@@ -180,11 +189,11 @@ def master_scripted(folder: str) -> list:
 def folder_tables(folder: str) -> dict:
     """What the sidecar reads from the export at `folder`, each file once:
     `scripted` `[(file, record)]` of `SCRIPTED_EXPORTS`, `cells` CELL.txt's
-    records, `first` `{base: first placement FormID the folder owns}`,
+    records, `first` `{base: first own placement}`,
     `travel` `{lower TES3Travel EditorID: FormID}`, `markers` the REFRs of a
     `MARKER_KINDS` base, `instances` the placements of a scripted base,
     the folder's own or a `runtime_masters` master's, and `gated` the folder's
-    own owned placements whose ownership a global lifts.
+    own owned placements a global frees; `trapped` its trapped REFRs.
     """
     scripted = [(name, rec) for name in SCRIPTED_EXPORTS
                 for rec in export_records(os.path.join(folder, name), _SCRIPTED_KEYS)]
@@ -193,7 +202,7 @@ def folder_tables(folder: str) -> dict:
     bases.update(base for base, _rec, _dir, _name in master_scripted(folder))
     owner = f'{len(masters_from_export_header(folder)):02X}'
     out = {'scripted': scripted, 'first': {}, 'travel': {}, 'markers': [],
-           'instances': [], 'gated': [],
+           'instances': [], 'gated': [], 'trapped': [],
            'cells': list(export_records(os.path.join(folder, 'CELL.txt'), _CELL_KEYS))}
     for name in PLACEMENT_EXPORTS:
         for rec in export_records(os.path.join(folder, name), _REF_KEYS):

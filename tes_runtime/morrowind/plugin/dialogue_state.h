@@ -96,6 +96,8 @@ struct GameHooks {
     // The test runner's punch: the player faces `npc`, draws its fists and
     // swings once. False when there is no such actor to punch.
     bool (*playerPunch)(const std::string& npc) = nullptr;
+    // `press`: controls (`Forward+Jump`) held down, or let go.
+    bool (*playerPress)(const std::string& controls, bool down) = nullptr;
     // The runtime FormID of an item's base form, or 0.
     std::uint32_t (*itemFormId)(const std::string& item) = nullptr;
     // `attacker` attacks `target`; an empty `target` stops the fight instead.

@@ -23,7 +23,7 @@ from asset_convert.sources import asset_refs
 
 from .morroblivion import (MORROBLIVION_PREFIX, MorroblivionModels,
                            remap_vanilla_models)
-from .morrowind_patch import PATCH_NAME, blacklisted_bases
+from .morrowind_patch import PATCH_NAME, blacklisted_bases, patch_probes
 from .morroblivion_hybrid import VANILLA_PLUGINS, apply_hybrid, owner_roots, remove_copies
 from .morroblivion_markers import copied_markers, read_markers
 from .morroblivion_origin import OriginShifts
@@ -397,7 +397,7 @@ class MorrowindContext:
 
 
 def _refused_ids(export_root: str, masters) -> frozenset:
-    """Morrowind ids whose Morroblivion base wears a mesh we refuse.
+    """Morrowind ids whose Morroblivion base wears a mesh we refuse, or is a probe.
 
     Only when the compatibility patch is a master, because it is what supplies
     the vanilla record in their place.
@@ -408,7 +408,7 @@ def _refused_ids(export_root: str, masters) -> frozenset:
         return frozenset()
     morroblivion = [n for n in names
                     if n.lower().startswith(MORROBLIVION_PREFIX)]
-    return frozenset(blacklisted_bases(export_root, morroblivion))
+    return frozenset(blacklisted_bases(export_root, morroblivion) | patch_probes(export_root))
 
 
 def load_context(export_root: str, masters=(), declared=()) -> MorrowindContext:
@@ -1244,6 +1244,8 @@ def ref_lines(ref, parent_cell: str, ctx: MorrowindContext):
         key = ctx.resolve(ref.key)
         if key:
             lines.append(f'XLOC.Key={key}')
+    if ref.trap:
+        lines.append(f'MorrowindTrap={escape_value(ref.trap)}')
     return lines
 
 

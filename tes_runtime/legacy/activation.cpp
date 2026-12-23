@@ -26,6 +26,7 @@
 #include "script_tables.h"
 #include "session.h"
 #include "store.h"
+#include "traps.h"
 
 namespace tesruntime::mw {
 
@@ -346,6 +347,7 @@ bool ActivateHook(void* base, void* ref, void* activator, std::uint8_t unk,
         !MuteCreature(ref, baseId) && ActivateSpeaker(base, ref, baseId)) {
         return true;
     }
+    if (TrapTakesActivation(ref, activator)) return true;
     const ActivateFn original = OriginalActivate(base);
     const OwnLockOnly ownLock(ref);
     const bool done = original ? original(base, ref, activator, unk, object, count) : false;
