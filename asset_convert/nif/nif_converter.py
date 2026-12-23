@@ -38,6 +38,7 @@ import numpy as np
 
 from asset_convert import paths
 from asset_convert.sources import output_files, source_files
+from asset_convert.sources.skyrim_assets import has_asset
 from asset_convert.nif.geometry_sanitize import sanitize_geometry_data
 from asset_convert.nif.nif_materials_morrowind import carry_havok_material
 from asset_convert.nif.nif_converter_morrowind import (
@@ -47,20 +48,8 @@ from asset_convert.nif.nif_converter_morrowind import (
     run_morrowind_fixups, source_root_flags, strip_collision_nodes,
     strip_spinning_doors)
 from asset_convert.nif.trigger_volume import write_actor_twin
-from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path
-from asset_convert.nif.shaders import (ALPHA_BLEND_ENABLED,
-                                       ALPHA_DST_ONE, ALPHA_DST_SHIFT,
-                                       CREATURE_MESH,
-                                       DEFAULT_DIFFUSE_TEXTURE,
-                                       DEFAULT_GLOSSINESS,
-                                       LIGHTING_EMISSIVE_ONLY, SPEC_STRENGTH,
-                                       apply_fx_soft_effect, apply_glow,
-                                       apply_parallax,
-                                       attach_tex_transform_ctrls,
-                                       collect_shader_inputs,
-                                       collect_uv_ctrls, has_spec_mask,
-                                       plan_flipbook_atlas,
-                                       resolve_normal_for)
+from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path, texture_rel_path
+from asset_convert.nif.shaders import CREATURE_MESH, master_texture_roots, resolve_source_texture
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                      collect_skin_info,
                                                      splice_body_geometry,
@@ -291,21 +280,29 @@ def _harvest_textures(data, out):
             add(getattr(block, 'file_name', None))
 
 
-def _namespace_slot(raw):
-    """A texture slot's namespaced output path; a non-texture value unchanged."""
-    return path_bytes(rewrite_tex_path(raw)) if _norm_tex_ref(raw) else raw
+def _namespace_slot(raw, src_path, roots):
+    """A texture slot's namespaced output path; a non-texture value, and a texture of Skyrim's own, unchanged.
+
+    It is Skyrim's own when Skyrim's archives hold it and neither the mesh's tree nor `roots` do.
+    """
+    if not _norm_tex_ref(raw):
+        return raw
+    path = rewrite_tex_path(raw)
+    own = resolve_source_texture(path, src_path, roots) is None and has_asset('textures/' + texture_rel_path(raw))
+    return raw if own else path_bytes(path)
 
 
-def _namespace_textures(data):
+def _namespace_textures(data, src_path):
     """Point every texture slot of a parsed NIF at the namespaced path its texture ships under."""
+    roots = master_texture_roots(os.path.dirname(src_path))
     blocks = {id(b): b for root in data.roots if root is not None for b in root.tree()}
     for block in blocks.values():
         if isinstance(block, NifFormat.BSShaderTextureSet):
             for i, raw in enumerate(block.textures):
-                block.textures[i] = _namespace_slot(raw)
+                block.textures[i] = _namespace_slot(raw, src_path, roots)
         for attr in ('source_texture', 'greyscale_texture', 'file_name'):
             if getattr(block, attr, None):
-                setattr(block, attr, _namespace_slot(getattr(block, attr)))
+                setattr(block, attr, _namespace_slot(getattr(block, attr), src_path, roots))
 
 
 def _copy_skyrim_nif(src_path, dst_path, textures):
@@ -320,7 +317,7 @@ def _copy_skyrim_nif(src_path, dst_path, textures):
         return
     data = NifFormat.Data()
     data.read(_io.BytesIO(raw))
-    _namespace_textures(data)
+    _namespace_textures(data, str(src_path))
     _harvest_textures(data, textures)
     with open(dst_path, 'wb') as f:
         data.write(f)

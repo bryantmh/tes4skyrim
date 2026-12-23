@@ -111,6 +111,17 @@ def get_asset_bytes(rel):
     rel: data-relative path, e.g. r'meshes\\actors\\character\\character
     assets\\malebody_0.nif', looked up in the game's BSAs (SSE format).
     """
+    member = _member(rel)
+    return None if member is None else read_member(member)
+
+
+def has_asset(rel) -> bool:
+    """Whether the game's own archives hold the data-relative path `rel`."""
+    return _member(rel) is not None
+
+
+def _member(rel):
+    """The archive member of a data-relative path in the game's own archives, or None."""
     data_dir = find_skyrim_data()
     if not data_dir:
         return None
@@ -119,7 +130,7 @@ def get_asset_bytes(rel):
         for bsa in sorted(Path(data_dir).glob(pattern)):
             member = _members(str(bsa)).get(key)
             if member is not None:
-                return read_member(member)
+                return member
     return None
 
 

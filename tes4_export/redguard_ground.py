@@ -138,6 +138,18 @@ def quadrant(qx: int, qy: int) -> tuple:
     return np.s_[:, qy * QUAD_STEP:qy * QUAD_STEP + QUAD, qx * QUAD_STEP:qx * QUAD_STEP + QUAD]
 
 
+def whole_shares(shares: np.ndarray) -> np.ndarray:
+    """A quadrant's `shares` (a row a ground, first the BASE, which takes what the rest leave) as whole 255ths adding up
+    to 255 at every vertex, so a ground of no share shows nowhere. See: docs/commentary/tes4_export_redguard.md#grass-hair
+    """
+    parts = np.array(shares, float)
+    parts[0] += np.maximum(1 - parts.sum(0), 0)
+    parts *= 255 / parts.sum(0)
+    whole = np.floor(parts)
+    rank = np.argsort(np.argsort(whole - parts, axis=0, kind='stable'), axis=0, kind='stable')
+    return (whole + (rank < np.round(255 - whole.sum(0)))).astype(int)
+
+
 class Crowding:
     """Grounds taken out of quadrants holding more than six, from the vertices themselves so neighbours stay alike."""
 

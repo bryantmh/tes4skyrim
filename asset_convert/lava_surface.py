@@ -79,12 +79,10 @@ _UV_REPEATS = 8.0
 # already the right hue, so the emissive stays neutral and lets it through.
 _EMISSIVE_MULTIPLE = 2.0
 
-# Scroll rate in UV units per second.  Oblivion authors ScrollXSpeed /
-# ScrollYSpeed on the WATR (OblivionLavaTest01: 0.001 and 0.0001), but those
-# are per-frame offsets in a different shader's units and read as motionless
-# here.  Dawnguard's own lava scrolls its U Offset over a 20-second loop, so
-# that period is used and the AUTHORED axis ratio decides the direction.
-_SCROLL_PERIOD = 20.0
+#: Controller flags: active, looping.
+_LOOPING = 72
+#: Seconds a scroll loop takes. See: docs/commentary/asset_convert_terrain.md#lava-shader-flags
+_SCROLL_PERIOD =20.0
 
 
 def _plane_geometry(size: float, z: float, uv_repeats: float):
@@ -210,6 +208,23 @@ def _float_ramp(period: float, span: float):
     return fdata
 
 
+def scroll_controller(kind, shader, period: float, variable: int, span: float):
+    """A looping controller of class `kind` that runs `variable` of `shader` from 0 to `span` in `period` seconds.
+
+    It must name its `target`: without one the texture stands still.
+    """
+    ctrl = kind()
+    ctrl.flags = _LOOPING
+    ctrl.frequency = 1.0
+    ctrl.phase = ctrl.start_time = 0.0
+    ctrl.stop_time = period
+    ctrl.type_of_controlled_variable = variable
+    ctrl.target = shader
+    ctrl.interpolator = NifFormat.NiFloatInterpolator()
+    ctrl.interpolator.data = _float_ramp(period, span)
+    return ctrl
+
+
 def _attach_scroll(shader, scroll_u: float, scroll_v: float) -> None:
     """Chain U/V Offset float controllers, exactly as vanilla lava does.
 
@@ -221,22 +236,7 @@ def _attach_scroll(shader, scroll_u: float, scroll_v: float) -> None:
     for var, span in ((6, scroll_u), (8, scroll_v)):
         if not span:
             continue
-        ctrl = NifFormat.BSEffectShaderPropertyFloatController()
-        ctrl.flags = 72                  # active | cycle-loop
-        ctrl.frequency = 1.0
-        ctrl.phase = 0.0
-        ctrl.start_time = 0.0
-        ctrl.stop_time = _SCROLL_PERIOD
-        ctrl.type_of_controlled_variable = var
-        # The back-pointer to the property being animated.  Vanilla sets it on
-        # every one of these controllers, and WITHOUT IT THE ANIMATION NEVER
-        # RUNS -- the controller is present in the file and the texture simply
-        # sits still.  Same as every other controller the pipeline emits
-        # (nif_converter sets .target at each site).
-        ctrl.target = shader
-        interp = NifFormat.NiFloatInterpolator()
-        interp.data = _float_ramp(_SCROLL_PERIOD, span)
-        ctrl.interpolator = interp
+        ctrl = scroll_controller(NifFormat.BSEffectShaderPropertyFloatController, shader, _SCROLL_PERIOD, var, span)
         if head is None:
             head = tail = ctrl
         else:

@@ -44,6 +44,7 @@ from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
 from .redguard_movement import export_movement
 from .redguard_pathgrid import export_pathgrids
+from .redguard_water import dry_model
 from .redguard_world import Site, export_world, ref_lines
 
 REDGUARD_NAME = 'Redguard.esm'
@@ -79,6 +80,7 @@ class RedguardExport:
         self.missing = set()
         self.table = load_table()
         self.grassy = frozenset()
+        self.terrain = frozenset()
         self.masters, self.oblivion = list(masters), oblivion or {}
 
     def form_id(self, key: str) -> str:
@@ -91,7 +93,8 @@ class RedguardExport:
         key = (palette.upper(), name.upper())
         if key not in self.statics:
             model = self.library.model(scene, name)
-            self.statics[key] = model and self.add_static(model, palette, name)
+            drawn = dry_model(model) if model and scene in self.terrain else model
+            self.statics[key] = drawn and self.add_static(drawn, palette, name)
             if model is None:
                 self.missing.add(name.upper())
         return self.statics[key]
@@ -278,6 +281,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         sites = {scene: export_interior(run, scene, settings) for scene, settings in interiors.items()}
         grounds = unpack_grass(assets, config)
         run.grassy = grassy_tiles(grounds)
+        run.terrain = frozenset(worlds)
         for scene, entry in worlds.items():
             sites[scene] = export_world(run, scene, entry, export_climate(run, scene))
             place_scene(run, scene, sites[scene])

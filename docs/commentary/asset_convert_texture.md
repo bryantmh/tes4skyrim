@@ -805,6 +805,10 @@ other already-Skyrim mesh. Their LOD rocks rendered purple at a distance
 parsed and only its texture slots rewritten (`rewrite_tex_path`); one that
 names no texture is still copied as-is.
 
+A slot that names a texture of Skyrim's own keeps its path: Skyrim's archives hold it, and neither the mesh's tree nor its
+masters' do. A mesh the converter makes with a vanilla material (Redguard's waterfalls,
+`textures\effects\FXWhiteWater01.dds`) was sent to a file nothing ships.
+
 ### A master is resolved by `record_dir`, never by joining its name
 <a id="master-resolved-by-record-dir"></a>
 

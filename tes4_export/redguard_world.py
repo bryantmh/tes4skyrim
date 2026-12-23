@@ -1,7 +1,7 @@
 """Redguard's terrain scenes as worldspaces: a WRLD, its exterior cells, LAND from the .WLD heightmap, LTEX per ground.
 
 Ported from TamrielMerge's RgPluginBuilder (CreateWorldspace, StoodOnWater, BuildTerrain), permission granted,
-without its world stretch (RgWarp), inland water surfaces and bed carving; grounds are redguard_ground's. A WLD's 256 x
+without its world stretch (RgWarp); grounds are redguard_ground's, inland water redguard_streams'. A WLD's 256 x
 256 grid of 256-unit squares spans 16 x 16 Skyrim cells at Skyrim's 128-unit vertex spacing, heights interpolated.
 See: docs/commentary/tes4_export_redguard.md#worlds
 """
@@ -16,17 +16,16 @@ from .morrowind_land import HEIGHT_SCALE, encode_vhgt
 from .morrowind_world import cell_editor_id
 from .record_types.common import escape_value
 from .redguard_cover import covered_vertices, split_covered
-from .redguard_formats import HEIGHT_TABLE, WLD_CELL, WLD_SIZE
-from .redguard_ground import MAX_GROUNDS, QUAD, WATER_TILES, Crowding, TileMix, ground_shares
+from .redguard_formats import WLD_CELL, WLD_SIZE
+from .redguard_ground import MAX_GROUNDS, QUAD, WATER_TILES, Crowding, TileMix, ground_shares, whole_shares
 from .redguard_scene import HALF, skyrim_angles, skyrim_matrix, to_skyrim_dir, to_skyrim_point, transform
+from .redguard_shore import SEA_FLOOR, sea_share, shape_shore, vertex_heights
+from .redguard_streams import INLAND, Streams, ground_grid
+from .redguard_water import WaterExport, lay_bed
 
 #: TamrielMerge's names for the worlds (RgPluginBuilder.Names).
 WORLD_NAMES = {'ISLAND': "Stros M'Kai", 'EXTPALAC': "Stros M'Kai Palace Grounds", 'NECRISLE': "Isle of N'Gasta",
                'HIDEINT': 'The Hideout', 'START': 'Iliac Bay'}
-#: The land under Redguard's sea, which it drew as a water plane at height 0.
-SEA_FLOOR = -420.0
-#: A water square whose corners all stand this high or more over the sea is water up on the land.
-INLAND = 80.0
 #: Models a water square's land is never raised for (TamrielMerge's Scenery).
 SCENERY = ('PALMTR', 'PLANT', 'ROCK', 'WATROCK', 'DOLPHIN', 'DR_FLWR')
 CELL_UNITS = 4096
@@ -41,8 +40,8 @@ TERRAIN_BANK = 302
 DEFAULT_LAND = -2048
 #: Record flag of a persistent reference, and of the world's persistent cell that holds them.
 PERSISTENT = 0x400
-#: A lone vertex opacity under this is left out of an alpha layer.
-MIN_OPACITY = 0.004
+#: Added to an opacity's 255ths, so that truncating and rounding to a byte both give them back.
+BYTE_MIDDLE = 0.25
 
 
 @dataclass
@@ -79,16 +78,8 @@ def ref_lines(base: str, site: Site, position: tuple, rotation=None) -> list:
 
 def grid_heights(world, stood: set) -> np.ndarray:
     """Height at every (gz, gx) grid point, 257 x 257, with the sea's squares sunk to the floor (GridHeight)."""
-    tiles = np.array(world.texture, dtype=np.uint8).reshape(WLD_SIZE, WLD_SIZE) & 0x3F
-    water = np.isin(tiles, list(WATER_TILES))
-    table = np.array(HEIGHT_TABLE, dtype=float)
-    raw = table[np.array(world.height, dtype=np.uint8).reshape(WLD_SIZE, WLD_SIZE) & 0x7F]
+    h, water, inland = ground_grid(world)
     n = WLD_SIZE + 1
-    idx = np.clip(np.arange(n), 0, WLD_SIZE - 1)
-    h = raw[np.ix_(idx, idx)]
-    corner = np.minimum(np.minimum(h[:-1, :-1], h[:-1, 1:]), np.minimum(h[1:, :-1], h[1:, 1:]))
-    inland = np.zeros((WLD_SIZE, WLD_SIZE), bool)
-    inland[1:-1, 1:-1] = (water & (corner[:WLD_SIZE, :WLD_SIZE] >= INLAND))[1:-1, 1:-1]
     return np.array([[_grid_point(h, water, inland, stood, gx, gz) for gx in range(n)] for gz in range(n)])
 
 
@@ -99,10 +90,10 @@ def _grid_point(h, water, inland, stood: set, gx: int, gz: int) -> float:
     if not all(water[z, x] for x, z in sq):
         return height
     rim = gx <= 0 or gz <= 0 or gx >= WLD_SIZE - 1 or gz >= WLD_SIZE - 1
-    if rim or (height >= INLAND and not any(inland[z, x] for x, z in sq)):
-        return SEA_FLOOR
-    if height >= INLAND:
+    if not rim and any(inland[z, x] for x, z in sq):
         return height
+    if rim or height >= INLAND:
+        return SEA_FLOOR
     return min(height, -24.0) if (gx, gz) in stood else SEA_FLOOR
 
 
@@ -140,20 +131,6 @@ def _footprint(origin: tuple, mn: list, mx: list) -> set:
             for gx in range(math.floor(gx0), math.ceil(gx1) + 1)}
 
 
-def vertex_heights(grid: np.ndarray) -> np.ndarray:
-    """Land height at every Skyrim vertex (iy north, ix east), 513 x 513, bilinear between grid points."""
-    n = 2 * WLD_SIZE + 1
-    g = np.arange(n) / 2.0
-    gx = g[None, :]
-    gz = (WLD_SIZE - g)[:, None]
-    x0 = np.clip(np.floor(gx).astype(int), 0, WLD_SIZE - 1)
-    z0 = np.clip(np.floor(gz).astype(int), 0, WLD_SIZE - 1)
-    fx, fz = gx - x0, gz - z0
-    top = grid[z0, x0] * (1 - fx) + grid[z0, x0 + 1] * fx
-    bottom = grid[z0 + 1, x0] * (1 - fx) + grid[z0 + 1, x0 + 1] * fx
-    return top * (1 - fz) + bottom * fz
-
-
 class WorldExport:
     """One terrain scene's worldspace: its cells, land and grounds, made as references need them."""
 
@@ -163,11 +140,15 @@ class WorldExport:
         self.world_id = run.form_id(f'wrld:{scene}')
         self.cells, self.ltex = {}, {}
         world = run.library.world(entry.world)
-        self.heights = vertex_heights(grid_heights(world, stood_on_water(run.library, scene)))
+        self.streams = Streams(world)
+        stood = stood_on_water(run.library, scene)
+        sea = sea_share(self.streams.water & ~self.streams.inland)
+        self.heights = self.streams.cut_bed(shape_shore(vertex_heights(grid_heights(world, stood)), sea, stood))
         mix = TileMix(world, run.library.bank(TERRAIN_BANK), run.library.palette(self.palette), self.usable)
         self.shares = ground_shares(mix, self.usable)
-        Crowding(self.shares, mix).run()
         self.grassy = {tile for palette, tile in run.grassy if palette == self.palette}
+        lay_bed(self.shares, self.grassy, self.streams.under_water(self.heights))
+        Crowding(self.shares, mix).run()
         self.cover = covered_vertices(((model.faces, [[a + b for a, b in zip(origin, p)] for p in local])
                                        for model, origin, local in rigid_models(run.library, scene)
                                        if self.grassy), self.heights)
@@ -236,7 +217,8 @@ class WorldExport:
             order = sorted(np.flatnonzero(totals), key=lambda t: (-totals[t], t))[:MAX_GROUNDS]
             grounds = split_covered([(int(t), block[t]) for t in order],
                                     self.cover[vy:vy + QUAD, vx:vx + QUAD].ravel(), self.grassy, MAX_GROUNDS)
-            for rank, (tile, bare, shares) in enumerate(grounds):
+            whole = whole_shares(np.array([shares for _, _, shares in grounds])) if grounds else ()
+            for rank, ((tile, bare, _), shares) in enumerate(zip(grounds, whole)):
                 layer = _layer_lines(count, q, self.ground(tile, bare), rank, shares)
                 if layer:
                     lines.extend(layer)
@@ -272,7 +254,7 @@ def _layer_lines(index: int, quadrant: int, form_id: str, rank: int, shares: np.
     pfx = f'Layer[{index}]'
     if rank == 0:
         return [f'{pfx}.Type=BASE', f'{pfx}.BTXT.Texture={form_id}', f'{pfx}.BTXT.Quadrant={quadrant}']
-    grid = [(k, min(float(v), 1.0)) for k, v in enumerate(shares) if v > MIN_OPACITY]
+    grid = [(k, min((v + BYTE_MIDDLE) / 255, 1.0)) for k, v in enumerate(shares) if v]
     if not grid:
         return []
     lines = [f'{pfx}.Type=ALPHA', f'{pfx}.ATXT.Texture={form_id}', f'{pfx}.ATXT.Quadrant={quadrant}',
@@ -283,6 +265,8 @@ def _layer_lines(index: int, quadrant: int, form_id: str, rank: int, shares: np.
 
 
 def export_world(run, scene: str, entry, climate: str = None) -> Site:
-    """Write `scene`'s worldspace (under its own `climate`, if any) and terrain; the Site its placements go into."""
+    """Write `scene`'s worldspace (under its own `climate`, if any), terrain and water; the Site its placements go into."""
     world = WorldExport(run, scene, entry, climate)
-    return Site(world.cell_at, land=world.heights, world=world.world_id)
+    site = Site(world.cell_at, land=world.heights, world=world.world_id)
+    WaterExport(run, scene, site, world.streams).export()
+    return site

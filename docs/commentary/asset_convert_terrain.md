@@ -322,6 +322,9 @@ full color, so it stays off and `greyscale_texture` stays empty.
 reads them as a per-vertex multiplier, so opaque white (1,1,1,1) leaves the
 texture untouched. Declaring the flag without the data is the mismatch case.
 
+The texture scrolls over a 20-second loop, Dawnguard's own U Offset period. Oblivion's authored speeds (OblivionLavaTest01:
+0.001 and 0.0001) are per-frame offsets of another shader and read as motionless here; their ratio decides the direction.
+
 `slsf_2_double_sided` is not cosmetic: the winding faces up, but the player
 stands IN the lava (the WATR still governs the swim) and sees the plane from
 BELOW at that moment, where a single-sided surface disappears entirely.

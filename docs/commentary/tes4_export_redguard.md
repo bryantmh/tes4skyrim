@@ -255,8 +255,8 @@ Ported from TamrielMerge's BuildTerrain:
 
 - Redguard's water is flat ground drawn as water. A grid point whose four squares
   are all water tiles (0, 5, 30, 31) becomes the sea floor at -420, the map's rim
-  always; a point 80 or more over the sea stays land only beside water up on the
-  land (a water square whose four corners all stand 80 or higher).
+  always; a point stays land beside water up on the land (a water square whose four
+  corners all stand 80 or higher, or over 0 and joined to such a square).
 - Under a big model standing on the water (StoodOnWater: docks, posts, the
   observatory's foot) the land keeps Redguard's height, held at -24 or lower,
   as a shoal just under the water.
@@ -297,8 +297,92 @@ bits. Laid as an LTEX such a picture repeats as stripes and triangles, so:
 - Layers: the quadrant's widest ground is BASE; the rest are ALPHA at each
   vertex's share, the base taking what they leave (the game adds layers).
 
-Not ported yet: the world stretch (RgWarp), inland water surfaces and their
-cut beds.
+Not ported yet: the world stretch (RgWarp).
+
+### <a id="square-split"></a>Between the grid points
+
+**Code:** `tes4_export/redguard_shore.py`
+
+Redguard draws a ground square as two triangles, always split from the northwest corner to the southeast one. The export
+gave a square's middle vertex the mean of all four corners (until 2026-12-22), which sagged under every cut corner.
+Two sources give the split:
+
+- `CAVFAK`, the ground model over ISLAND's one hole (grid x 131-135, z 67-71), is cut diagonally at the hole's northeast
+  and southwest corners and square at the other two: only this split leaves flat ground under all four. The mean left a
+  black gap there.
+- On uneven squares each kind of plant stands at one height over the ground under this split: PLANT003 (15 placed)
+  spreads 0.4 about its median, against 8.0 under the mean and 12.3 under the other split; PLANT002 2.5 / 11.3 / 24.8.
+
+The height byte's top bit is not the split's direction: it is set on every square with one odd corner, whichever it is
+(1,647 of 1,647 on ISLAND).
+
+<a id="shoreline"></a>**The shore.** 1,124 of ISLAND's 1,134 grid points on the shoreline stand at 0, the sea's own
+level, so whole squares lay in the water's plane and the coast showed as a staircase. The share of sea squares about
+each vertex, smoothed over 1.5 vertices, now gives the shoreline (a half); ground no higher than 24 slopes through the
+sea's level there. Higher ground, cliffs at the water, keeps its height, and what stands on the water keeps its shoal.
+
+### <a id="streams"></a>Streams, falls and pools
+
+**Code:** `tes4_export/redguard_streams.py`, `tes4_export/redguard_water.py`, `asset_convert/nif/water_surface.py`
+
+Redguard paints its inland water: streams are ground squares with a water picture, a waterfall is a model of
+moving-water faces, a pool a flat face of one. In a terrain scene each becomes Skyrim's:
+
+- **Reaches.** Joined stream squares are a reach; a square dropping 200 or more parts two (on ISLAND the one under the
+  mill's fall). The surface is Redguard's ground smoothed along the reach plus 8, since the stream's rocks (`WATROCK1`)
+  have their feet 2 over that ground. The bed is cut 52 under it and the banks' steps are rounded.
+- **Which way it flows.** Water is taken to rise evenly over a reach and to leave at the sea, over a brink, or at the
+  foot of a fall with no lower water beside it. The squares level with a brink feed it and are parted from the rest, so
+  nothing climbs. ISLAND's moat (440) divides at its northwest and leaves east to the sea and west to the mill's pool;
+  the hill stream starts at the mill (800) and runs to the northwest coast.
+- **How it moves.** The mesh carries `BSWaterShaderProperty` with `water_direction` 1, as Skyrim's tundra streams do,
+  and an activator with their water type (CreekWaterFlow): the waves run along the mesh's V. V follows the flow and U
+  crosses it, both fitted to the flow field, and V stretches up to 2.2 times on a slope, which runs faster.
+- **Never mirrored.** U always lies a quarter turn left of V, the handedness of every water mesh of Skyrim's measured
+  (7). So a reach is parted into the basins its outlets drain, each with
+  nodes and texture of its own, meeting where the water divides.
+- **Pieces.** Level water is an activator an exterior cell; a run of sloping squares is one mesh. In pieces its joints
+  showed as a change of brightness straight across the canal. The game measures the depth it tints water by from the
+  mesh's origin height (`BSWaterShaderProperty`'s plane, +0xA0), so each mesh's origin is at its highest water. With
+  the canal's at its middle (324) its upper end (448) counted as no depth: a clear slab with a hard edge at the moat.
+- **Measuring the flow.** Judge it from the player's own eyes on the bank. With the camera freed while the player swims,
+  the engine's camera-under-water state (1.6.1170 RVA 0x338CA68) goes stale, and level water was seen drifting north
+  whatever its channel, or as flat blue; from the bank all 12 readings over 6 loads ran downstream.
+- <a id="falls"></a>**Falls** (`redguard_falls.py`, `asset_convert/nif/waterfall.py`). A fall is the stream's own water: its surface
+  runs on over the lip, the same mesh, shader and texture, along the path of thrown water (out = 8.79 x the square root of
+  the drop, from Redguard's own sheet: 208 out over 560) and 8% of the drop under the water below.
+  Its sides are the ground's: every row is followed sideways until the land stands over it, and 20 into it, so the slope
+  cuts the edge. Where low ground lies beside a fall, `raise_banks` lifts the vertex there. Measured on both islands: all
+  11 rows of all five falls meet ground at both ends. The mill's falls in the open from a spout; it spreads up to 40.
+  The white water is a separate mesh of FXWaterfallBodyTall's layers (FXwaterTile01, FXWhiteWater01 and FXfluidTile01, its
+  sizes and speeds): from nothing 192 behind the lip to full at the foot, and to nothing again 180 out over the water
+  below. The first is a tinted body: seen from under its level the game draws water clear, and the sky showed at the lip.
+  The mill's fall keeps the curve of Redguard's sheet; a thrown curve cut into the cliff there.
+  Two earlier ways failed: FXWaterfallBodyTall scaled to the drop (760 by 1,049: half the moat's width, a gap at the hill
+  stream), and a sheet of its opaque material fitted to the edge (another texture from the lip on, straight sides).
+  The surface ends in a straight line at a brink, at one level, both ways into the banks: the cells nearer the drop than
+  the stream are left out. A stream two squares wide often has the drop ahead of one alone (the moat, N'Gasta's isle): the
+  dry square ahead of the other is taken into the fall.
+  Splashes overlap along the landing, with mist over a drop of 150 or more. The scripted sheet's object becomes a marker,
+  which keeps its sound. Slopes of 0.1 or more carry FXRapids. The sea square past a lip, and the first vertex ahead of
+  every point of the edge that shows, is cut 160 under the sea: Redguard's painted sea sloped up to the lip, and the
+  moat's fall landed on 240 units of gravel. Inland, the water below a fall runs in under all its steep squares up to a
+  cliff at the lip: on N'Gasta's isle the painted water drops over two (680 to 40), and a fall down the first alone ended
+  on a dry slope.
+- **Past the banks.** The sheet reaches a square under the banks, and shows only inside the waterline (`BANK`): on N'Gasta's
+  isle the ground dips again beyond a bank, and slivers of water stood there.
+- **The level.** Painted water squares are the flat floor of their channel (the moat's 440), and the water stands 8 over
+  it. Blue higher up the walls in older builds was Skyrim blending the picture into the next, rock, square.
+- **Pools.** A model's flat water becomes a still surface, and its painted face sinks 32 to be the floor.
+- **Stream rocks.** WATROCK1 (19 on the island) has a flat ring of painted foam (picture 311, 0) round its foot. The ring
+  takes the rock's own picture and its outer edge goes down to the bed.
+- **The bed's ground.** All painted water is laid as the commonest grassless ground at its edge. Replacing it vertex by
+  vertex with the nearest ground overfilled quadrants (six grounds each) and dropped a gravel path 3 cells away.
+
+A Skyrim NIF written here must set its header's `endian_type` to 1: it is copied through unconverted, and at the
+default 0 the game misreads the header and crashes on loading the cell.
+
+The indoor scenes with painted water (CAVERNS, DRINT, VILE, PALACE) keep it.
 
 ### <a id="grass"></a>Grass
 
@@ -345,6 +429,13 @@ at most three plants, the [engine's cap](tes4_export_morrowind.md#groundcover-de
 grass came up through N'Gasta's pool. Land vertices around a square that has a face of a big model (the models of
 `rigid_models`) 0 to 80 units over it are laid with a twin of the ground (`RGLand<palette><tile>Bare`), the same
 picture with no grass listed. A quadrant already holding six grounds keeps its grassy one.
+Under a [stream](#streams) and a vertex round it, grassy ground is laid as the stream's bed instead: the quadrants along
+the moat hold six grounds already, so a bare twin found no room and tufts stood in the water.
+
+<a id="grass-hair"></a>**No ground shows by rounding.** The planter plants at full density wherever a ground's opacity is
+[over zero](tes4_export_morrowind.md#groundcover-density), and the BASE's is 1 - sum(alpha bytes)/255. Blends that
+added up to 254 bytes left a grassy base 1/255 visible: 7,526 of the 295,936 quadrant vertices, 1,041 of them under
+stream water. `whole_shares` gives each vertex's grounds whole 255ths adding up to 255.
 
 **The pack** (`redguard_grass.zip`) is downloaded by the export into `redguard_grass/`, or put there by hand. An
 export accepts only the pack whose SHA-256 is in `tes4_export/redguard_grass.json`, so one converter version always
