@@ -48,6 +48,13 @@ RECOMMENDED = SOURCE_HYBRID
 #: conversion_config.json key: True once the user answered the mode question in this GUI.
 MODE_ASKED_KEY = "morrowindModeAsked"
 
+#: The words of the two places that ask for the mode.
+ASK_TITLE = "How should Morrowind be converted?"
+ASK_BLURB = "Applies to Morrowind.esm, Tribunal, Bloodmoon and every Morrowind mod."
+ASK_NOTE = "Changeable later; converted Morrowind plugins then convert again."
+DIALOG_TITLE = "Morrowind conversion"
+DIALOG_BLURB = "Every Morrowind plugin converts in the same mode. Converted ones convert again."
+
 #: Menu look choices: (config value, label, the art it needs or None).
 LOOKS = ((STYLE_MORROWIND, "Morrowind", ICONS_MORROWIND), (STYLE_OBLIVION, "Oblivion", ICONS_OBLIVION),
          (STYLE_SKYRIM, "Skyrim", None),

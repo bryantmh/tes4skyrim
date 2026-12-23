@@ -1,0 +1,132 @@
+"""Mesh a signed distance function tile by tile with naive surface nets, on every core."""
+from concurrent.futures import ProcessPoolExecutor
+import os
+
+import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+TILE, BLOCK = 64, 8
+SIDE = TILE + 2
+
+
+def tile_points(low, step):
+    """World points of one tile, one cell larger than TILE on each side."""
+    axes = [low[i] + step * np.arange(SIDE) for i in range(3)]
+    return np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, 3)
+
+
+def add_crossings(field, axis, cells, total):
+    """Add the zero crossings of the grid edges along `axis` to the four cells around each edge."""
+    a = np.moveaxis(field, axis, 0)
+    i, j, k = np.nonzero((a[1:] < 0) != (a[:-1] < 0))
+    t = a[i, j, k] / (a[i, j, k] - a[i + 1, j, k])
+    first, second = [x for x in range(3) if x != axis]
+    for dj, dk in ((0, 0), (0, 1), (1, 0), (1, 1)):
+        ok = (j >= dj) & (k >= dk) & (j - dj < SIDE - 1) & (k - dk < SIDE - 1)
+        at = np.empty((3, ok.sum()), int)
+        at[axis], at[first], at[second] = i[ok], j[ok] - dj, k[ok] - dk
+        shift = np.empty((ok.sum(), 3), np.float32)
+        shift[:, axis], shift[:, first], shift[:, second] = t[ok], dj, dk
+        np.add.at(cells, tuple(at), 1)
+        np.add.at(total, tuple(at), shift)
+
+
+def cell_ids(cells):
+    """One integer per global cell index."""
+    c = cells.astype(np.int64) + (1 << 19)
+    return (c[:, 0] << 40) | (c[:, 1] << 20) | c[:, 2]
+
+
+def tile_quads(inside, corner):
+    """Quads (as global cell ids) for the sign-changing edges this tile owns."""
+    quads, unit = [], np.eye(3, dtype=int)
+    core = inside[:-1, :-1, :-1]
+    for axis in range(3):
+        u, v = unit[(axis + 1) % 3], unit[(axis + 2) % 3]
+        ahead = inside[tuple(slice(int(x == axis), SIDE - 1 + int(x == axis)) for x in range(3))]
+        at = np.argwhere(core != ahead)
+        at = at[(at >= 1).all(1)]
+        ring = np.stack([cell_ids(at + corner - o) for o in (0 * u, u, u + v, v)], 1)
+        out = core[tuple(at.T)]
+        quads.append(np.where(out[:, None], ring, ring[:, ::-1]))
+    return np.concatenate(quads)
+
+
+def tile_surface(field, low, step, corner):
+    """(global cell ids, vertices, quads of global ids) of the zero surface in one tile."""
+    d = field.reshape(SIDE, SIDE, SIDE)
+    cells = np.zeros((SIDE - 1,) * 3, np.int32)
+    total = np.zeros((SIDE - 1, SIDE - 1, SIDE - 1, 3), np.float32)
+    for axis in range(3):
+        add_crossings(d, axis, cells, total)
+    used = np.argwhere(cells > 0)
+    at = tuple(used.T)
+    verts = low + step * (used + total[at] / cells[at][:, None])
+    return cell_ids(used + corner), verts, tile_quads(d < 0, corner)
+
+
+def weld(pieces):
+    """Join tile pieces into (vertices, quads)."""
+    ids, verts, quads = (np.concatenate([p[i] for p in pieces]) for i in range(3))
+    unique, first = np.unique(ids, return_index=True)
+    return verts[first], np.searchsorted(unique, quads)
+
+
+def tile_distance(form, low, step):
+    """The form's distance over one tile, evaluated only in the blocks the surface can cross."""
+    marks = np.minimum(np.arange(TILE // BLOCK + 2) * BLOCK, SIDE - 1)
+    grid = low + step * np.stack(np.meshgrid(marks, marks, marks, indexing="ij"), -1).reshape(-1, 3)
+    coarse = form(grid).dist.reshape((len(marks),) * 3)
+    corners = np.stack([np.roll(coarse, (-i, -j, -k), (0, 1, 2)) for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+    crossed = np.abs(corners).min(0) < 1.6 * BLOCK * step
+    at = np.minimum(np.arange(SIDE) // BLOCK, len(marks) - 2)
+    dist, need = coarse[np.ix_(at, at, at)].ravel(), crossed[np.ix_(at, at, at)].ravel()
+    if need.any():
+        dist[need] = form(tile_points(low, step)[need]).dist
+    return dist
+
+
+def drop_scraps(verts, quads, share=.002):
+    """Remove loose pieces holding less than `share` of the vertices."""
+    links = coo_matrix((np.ones(len(quads) * 3), (np.repeat(quads[:, 0], 3), quads[:, 1:].ravel())), (len(verts),) * 2)
+    _, piece = connected_components(links, directed=False)
+    keep = np.bincount(piece)[piece] >= share * len(verts)
+    return verts[keep], (np.cumsum(keep) - 1)[quads[keep[quads[:, 0]]]]
+
+
+def relax(verts, quads, rounds=2):
+    """Move each vertex halfway to its neighbors' middle, clearing the grid's terracing."""
+    a, b = np.concatenate([quads, np.roll(quads, -1, axis=1)]).ravel(), np.concatenate(
+        [np.roll(quads, -1, axis=1), quads]).ravel()
+    count = np.maximum(np.bincount(a, minlength=len(verts)), 1)
+    for _ in range(rounds):
+        middle = np.stack([np.bincount(a, verts[b, i], minlength=len(verts)) for i in range(3)], 1) / count[:, None]
+        verts = (verts + middle) / 2
+    return verts
+
+
+def run_tile(job):
+    """Evaluate and mesh one tile in a worker; None when the surface misses it."""
+    form, low, corner, step = job
+    dist = tile_distance(form, low, step)
+    if dist.min() >= 0 or dist.max() < 0:
+        return None
+    return tile_surface(dist, low, step, corner)
+
+
+def mesh_form(form, bounds, step):
+    """Mesh the picklable `form` (points -> Clay) inside `bounds` at `step` units per cell.
+
+    `form.guide(points)` is a rough distance; tiles farther than `form.reach` from it are skipped.
+    """
+    size = TILE * step
+    origin = np.floor(np.asarray(bounds[0]) / size).astype(int)
+    count = np.ceil(np.asarray(bounds[1]) / size).astype(int) - origin
+    index = np.indices(count).reshape(3, -1).T + origin
+    keep = np.abs(form.guide((index + .5) * size)) < size * .87 + form.reach
+    jobs = [(form, (corner - 1) * step, corner - 1, step) for corner in index[keep] * TILE]
+    with ProcessPoolExecutor(max(1, os.cpu_count() - 1)) as pool:
+        pieces = [p for p in pool.map(run_tile, jobs, chunksize=2) if p is not None]
+    verts, quads = drop_scraps(*weld(pieces))
+    return relax(verts, quads), quads

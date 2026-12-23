@@ -44,12 +44,14 @@ from tes4_export.morrowind_patch import (
     PATCH_NAME, register_source as register_patch_source, stage_pair_scripts)
 from tes4_export.morrowind_patch_build import run_patch_export
 from tes4_export.export_redguard import REDGUARD_NAME, run_redguard_export
+from tes4_export.redguard_overhaul import apply_models
 from core.plugin_masters import (binary_master_chain, get_masters_from_binary,
                                  is_master_export, topological_order)
 import core.run_log as run_log
 from core.phase_info import PHASE_INFO
 from core.python_cmd import python_cmd
 
+from core.release_assets import download_allowed
 from core.subprocess_flags import POPEN_FLAGS as _POPEN_FLAGS
 from core.process_job import describe_limit
 from core.step_child import CHILD_STEPS, child_step, run_in_child
@@ -549,6 +551,7 @@ def phase_assets(file_name: str, config: dict, output_dir: str = None,
     )
     total = sum(v for v in stats.values() if isinstance(v, int))
     print(f"[{file_name}] Meshes complete ({total} items processed)")
+    done = file_name != REDGUARD_NAME or apply_models(config, extract_dir, out_dir)
 
     # Book inventory-art: bake each distinct BOOK model's textures onto the
     # vanilla Skyrim reading rigs (see asset_convert/ui/book_inam.py); the import
@@ -556,9 +559,9 @@ def phase_assets(file_name: str, config: dict, output_dir: str = None,
     if textures_only:
         print(f"[{file_name}] Textures only: no meshes, no book art "
               f"(PGPatcher patches the meshes in the load order)")
-        return True
+        return done
     if mesh_subdirs:
-        return True
+        return done
 
     from asset_convert.ui.book_inam import generate_book_inams
 
@@ -572,7 +575,7 @@ def phase_assets(file_name: str, config: dict, output_dir: str = None,
     )
     print(f"[{file_name}] Book INAM complete: ok={bstats['ok']} "
           f"note={bstats['note']} skip={bstats['skip']} fail={bstats['fail']}")
-    return True
+    return done
 
 # ===========================================================================
 # Phase 4: CONVERT SPEEDTREES
@@ -648,7 +651,7 @@ def phase_creatures(file_name: str, tes5_data: str, config: dict,
 def _install_navmesh_cache(file_name: str, config: dict) -> None:
     """Install the prebuilt navmesh cache (drop-in, else download if allowed); never fatal."""
     try:
-        from tools.navmesh.navmesh_cache import auto_install, download_allowed
+        from tools.navmesh.navmesh_cache import auto_install
         auto_install(file_name, allow_download=download_allowed(config))
     except Exception as exc:
         print(f"  Navmesh cache: unavailable ({exc}); generating normally.")

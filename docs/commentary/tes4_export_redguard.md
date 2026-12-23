@@ -300,6 +300,57 @@ bits. Laid as an LTEX such a picture repeats as stripes and triangles, so:
 Not ported yet: the world stretch (RgWarp), inland water surfaces and their
 cut beds.
 
+### <a id="grass"></a>Grass
+
+**Code:** `tes4_export/redguard_grass.py`, `redguard_cover.py`; the plants are made in `assets/redguard/grass/`
+
+Redguard has no grass models: its grassland is a painted ground picture. The export plants Skyrim grass on the
+pictures that show growth, so this is an addition, not converted data.
+
+**The plants** are grown by [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree) (MIT). Its grasses and
+ferns are three crossed cards, 6 triangles, with a 512 x 512 atlas of four clumps, the shape vanilla grass has. The
+atlas keeps the generator's own mip levels, which hold a thin blade's coverage at distance. Its big-leaf plants are
+full models (elephant ear: 6,736 triangles), which `bake.py` paints onto three such cards. A flat creeper (beach
+morning glory) does not survive that: seen from the side it is only stalks. A flat, wide grass (blanket grass) fails too:
+from above its cards read as a three-armed star.
+
+**Which plants, where** (`plants.json`). Low, broad, leafy plants; no bright flowers (the user's choice, 2026-12-22).
+The 1998 island is greener than ESO's: of its 844 palms and big-leaf plants about 700 stand on the green tiles, so
+those grow tropical undergrowth, and only the brown grounds take ESO's straw-colored grass.
+
+| Ground | Tiles | Plants | Tufts a block | Ground hidden from above |
+|---|---|---|---|---|
+| Jungle | 28, 29, 33 (dark green) | Boston fern, basketgrass, elephant ear | 49 | 73% |
+| Meadow | 2, 34 (light green) | seashore paspalum, basketgrass, sword fern | 38 | 62% |
+| Dry meadow | 35-38 (green going brown) | lovegrass, browntop, paspalum | 32 | 53% |
+| Dirt | 3, 42 | hard spinifex, browntop, lovegrass | 12 | 23% |
+| Dune | 63 | beach spinifex, dropseed, marram | 16 | 23% |
+| Beach | 1 | the same, 48 units or more above the sea | 8 | 15% |
+| N'Gasta's isle | NECRO 2, 21 | ricegrass, darkened bracken, beach spinifex | 26 | 48% |
+
+<a id="grass-overlap"></a>**Cover follows Skyrim's, measured as ground hidden, not as tufts or card area.** A block is the
+planter's 256 units ([how it plants](tes4_export_morrowind.md#groundcover-density)). The first packs matched vanilla's
+tufts a block and card area and still showed bare ground between thin stars (the user, 2026-12-22): their cards stood
+upright (0.10-0.19 of the area facing up; vanilla 0.25-0.79), so from above each was a line. Planting simulated from the
+records, meshes and textures gave 24% of the ground hidden from straight above in the jungle and 21% in the meadow,
+against LPineForest03 54%, LFallForestGrass01 60%, LReachGrass01 58%, LFieldGrass01 48%, LTundra01 38%, LRocks01 17%.
+So `leaned` in `build.py` tips each plant's three cards outward 34-38 degrees, a third of a turn apart, and `clump`
+fills the model's whole footprint (50-140 units wide) with two to six tufts. The importer lays at most 9 candidates a
+block per plant, 85 units apart, so a model must be wider than that to touch its neighbor.
+
+Rock, gravel, cobbles, cracked earth and lava (4, 9, 13, 40, 41, 43, 46, 47, 55, 59) grow nothing. A ground lists
+at most three plants, the [engine's cap](tes4_export_morrowind.md#groundcover-density).
+
+<a id="grass-cover"></a>**Under floors.** Skyrim plants grass by the ground's texture and ignores what stands there, so
+grass came up through N'Gasta's pool. Land vertices around a square that has a face of a big model (the models of
+`rigid_models`) 0 to 80 units over it are laid with a twin of the ground (`RGLand<palette><tile>Bare`), the same
+picture with no grass listed. A quadrant already holding six grounds keeps its grassy one.
+
+**The pack** (`redguard_grass.zip`) is downloaded by the export into `redguard_grass/`, or put there by hand. An
+export accepts only the pack whose SHA-256 is in `tes4_export/redguard_grass.json`, so one converter version always
+plants the same grass. With no pack the export says so and leaves the island bare. The grass belongs to
+`Redguard.esm`; the visual overhaul is a loose mesh override over it and shows the same grass.
+
 ## <a id="scripts"></a>Scripts
 
 **Code:** `tes4_export/redguard_soup.py` (TamrielMerge's RgScript.cs),

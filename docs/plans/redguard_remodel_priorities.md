@@ -1,5 +1,5 @@
 # Plan — Redguard remodel priorities
-**Status: PLAN.** A ranked list of Redguard models worth remodeling, plus the ones a vanilla Skyrim mesh should replace instead. Nothing is remodeled or swapped yet.
+**Status: IN PROGRESS.** A ranked list of Redguard models worth remodeling, plus the ones a vanilla Skyrim mesh should replace instead. Entries 1-4 and three boats of entry 15 (`boat3up`, `boat4up`, `boat5`) are done ([what is in the overhaul](../commentary/assets_redguard_visual_overhaul.md#contents)). Entries 5 and 6 (serpent, N'Gasta's statue) are skipped for now: they suit skinned, animated creatures better. Nothing is swapped yet.
 
 Measured 2026-12-16 from `export/Redguard.esm`.
 

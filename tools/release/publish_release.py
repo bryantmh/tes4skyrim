@@ -27,6 +27,7 @@ from tools.navmesh import navmesh_cache as nc
 from tools.navmesh.navmesh_cache_hook import install_hook as install_navmesh_hook
 from tools.navmesh.navmesh_cache_hook import code_tag_at, next_tag
 from tools.release import release_notes
+from tools.release.release_packs import publish_packs
 
 #: Where releases are built: the worktree SRC and the notes beside it (gitignored).
 WORK = REPO_ROOT / ".release"
@@ -131,7 +132,10 @@ def publish(remote: str, tag: str, assets: list, notes: Path) -> None:
 
 
 def release(sha: str, remote: str, dry_run: bool = False) -> bool:
-    """Build, tag and publish `sha` (`dry_run`: build and write notes only); False when it was already released."""
+    """Build, tag and publish `sha` (`dry_run`: build and write notes only); False when it was already released.
+
+    The asset packs it pins go first, so the build never asks for one that is not there."""
+    publish_packs(sha, dry_run)
     fresh = next_tag()
     tag = code_tag_at(sha) or fresh
     if tag != fresh and not dry_run and has_build(tag):

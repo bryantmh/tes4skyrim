@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import asset_convert.collision.collision_extract as ce
+from core import release_assets
 from tes5_import.navmesh import pool as navm_pool
 from tes5_import.navmesh.from_pgrd import geom_hash
 from tools.navmesh import navmesh_cache as nc
@@ -1106,11 +1107,11 @@ def test_no_download_env_var_is_shared_not_duplicated():
 def test_download_allowed_honors_saved_setting_and_env(monkeypatch):
     """A CLI run must obey the saved GUI setting, not only the env var."""
     monkeypatch.delenv(nc.NO_DOWNLOAD_ENV_VAR, raising=False)
-    assert nc.download_allowed({}) is True
-    assert nc.download_allowed({nc.DOWNLOAD_CONFIG_KEY: True}) is True
-    assert nc.download_allowed({nc.DOWNLOAD_CONFIG_KEY: False}) is False
+    assert release_assets.download_allowed({}) is True
+    assert release_assets.download_allowed({nc.DOWNLOAD_CONFIG_KEY: True}) is True
+    assert release_assets.download_allowed({nc.DOWNLOAD_CONFIG_KEY: False}) is False
     monkeypatch.setenv(nc.NO_DOWNLOAD_ENV_VAR, '1')
-    assert nc.download_allowed({nc.DOWNLOAD_CONFIG_KEY: True}) is False
+    assert release_assets.download_allowed({nc.DOWNLOAD_CONFIG_KEY: True}) is False
 
 
 def test_auto_install_explains_the_download_opt_out(

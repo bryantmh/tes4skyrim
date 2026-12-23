@@ -7,8 +7,8 @@ import numpy as np
 from asset_convert.nif.sse_nif import NifFormat, read_nif
 
 
-def lighting(tex_dir, key, double_sided, glossiness, specular):
-    """Make a Skyrim lighting property with diffuse and tangent-space normal maps."""
+def lighting(tex_dir, key, double_sided, glossiness, specular, cubemap=None, reflection=1.0, through=0.0):
+    """A Skyrim lighting property: diffuse and normal maps, `cubemap` reflections masked by `<key>_m`, light let `through`."""
     shader = NifFormat.BSLightingShaderProperty()
     shader.skyrim_shader_type = 0
     shader.uv_scale.u = shader.uv_scale.v = shader.alpha = 1.0
@@ -26,6 +26,14 @@ def lighting(tex_dir, key, double_sided, glossiness, specular):
     texture.textures.update_size()
     for i, suffix in enumerate(("", "_n")):
         texture.textures[i] = (str(tex_dir / (key + suffix + ".dds")).replace("/", chr(92))).encode()
+    if through:
+        shader.shader_flags_2.slsf_2_soft_lighting = 1
+        shader.lighting_effect_1, texture.textures[2] = through, texture.textures[0]
+    if cubemap:
+        shader.skyrim_shader_type, shader.environment_map_scale = 1, reflection
+        flags.slsf_1_environment_mapping = 1
+        texture.textures[4] = cubemap.encode()
+        texture.textures[5] = str(tex_dir / (key + "_m.dds")).replace("/", chr(92)).encode()
     shader.texture_set = texture
     return shader
 
@@ -47,7 +55,9 @@ def build_shape(name, payload, shader, flags=14):
     data.num_uv_sets = 1
     data.uv_sets.update_size()
     for p, n, uv, entry in zip(data.vertices, data.normals, data.uv_sets[0], vertices):
-        p.x, p.y, p.z, n.x, n.y, n.z, uv.u, uv.v = entry
+        p.x, p.y, p.z, n.x, n.y, n.z, uv.u, uv.v = entry[:8]
+    if len(vertices[0]) > 8:
+        paint_vertices(data, vertices, shader)
     data.num_triangles, data.num_triangle_points = len(tris), 3 * len(tris)
     data.has_triangles = True
     data.triangles.update_size()
@@ -59,6 +69,15 @@ def build_shape(name, payload, shader, flags=14):
     shape.bs_properties[0] = shader
     shape.update_tangent_space(as_extra=False)
     return shape
+
+
+def paint_vertices(data, vertices, shader):
+    """Store entries 8-10 of every vertex as its color, which Skyrim multiplies into the texture."""
+    data.has_vertex_colors = True
+    data.vertex_colors.update_size()
+    for color, entry in zip(data.vertex_colors, vertices):
+        color.r, color.g, color.b, color.a = (*entry[8:11], 1.0)
+    shader.shader_flags_2.slsf_2_vertex_colors = 1
 
 
 def collision_blocks(raw):
@@ -85,12 +104,12 @@ def collect_collision_blocks(raw, header, start):
 
 
 def replace_geometry(raw, shapes):
-    """Replace the render shapes while retaining the shipped root and collision."""
+    """Replace the render shapes, retaining the root and collision."""
     data = read_nif(raw)
     root = data.roots[0]
     if not all(isinstance(child, NifFormat.NiTriShape) for child in root.children):
         raise ValueError("The source NIF contains an unexpected render child")
-    root.set_children(shapes)
+    root.set_children(list(shapes))
     stream = io.BytesIO()
     data.write(stream)
     replacement = stream.getvalue()
@@ -100,3 +119,11 @@ def replace_geometry(raw, shapes):
     return replacement
 
 
+def corner_payload(corners):
+    """The `build_shape` payload for (triangles*3, 8) corner rows of position, normal and bottom-up uv."""
+    rows = np.asarray(corners, float).copy()
+    rows[:, 7] = 1 - rows[:, 7]
+    points = rows[:, :3].reshape(-1, 3, 3)
+    area = np.linalg.norm(np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0]), axis=1)
+    unique, index = np.unique(rows.round(5), axis=0, return_inverse=True)
+    return {"verts": unique.tolist(), "tris": index.reshape(-1, 3)[area > 1e-3].tolist()}

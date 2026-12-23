@@ -1,4 +1,4 @@
-// Step 2: pick a game, then the plugins in it. A Morrowind game asks for its mode first.
+// Step 2: pick a game, then the plugins in it. Morrowind asks for its mode first, Redguard for its models.
 
 import { ListView, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -75,19 +75,19 @@ component ModeAsk {
     VerticalLayout {
         padding: 20px;
         spacing: 14px;
-        Text { text: "How should Morrowind be converted?"; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
-        Muted { text: "Applies to Morrowind.esm, Tribunal, Bloodmoon and every Morrowind mod."; }
+        Text { text: Ui.mode-title; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
+        Muted { text: Ui.mode-blurb; }
         ChoiceCards { options: Ui.mode-options; current <=> Ui.pending-mode; }
-        Text { text: "Thrown weapons"; font-weight: 600; font-size: 16px; color: Theme.fg; }
-        Muted { text: "Which animations darts, throwing stars and throwing knives play. New Vegas's are read from your own install."; }
-        ChoiceCards { options: Ui.throw-options; current <=> Ui.pending-throw; }
+        if Ui.throw-options.length > 0: Text { text: "Thrown weapons"; font-weight: 600; font-size: 16px; color: Theme.fg; }
+        if Ui.throw-options.length > 0: Muted { text: "Which animations darts, throwing stars and throwing knives play. New Vegas's are read from your own install."; }
+        if Ui.throw-options.length > 0: ChoiceCards { options: Ui.throw-options; current <=> Ui.pending-throw; }
         HorizontalLayout {
             spacing: 12px;
             Btn {
                 text: Ui.mode-options.length > 0 ? "Use " + Ui.mode-options[Ui.pending-mode].name : "Use";
                 kind: "primary";
                 enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.pending-mode].ok
-                    && Ui.throw-options.length > 0 && Ui.throw-options[Ui.pending-throw].ok;
+                    && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.pending-throw].ok);
                 clicked => { Ui.use-mode(Ui.pending-mode); }
             }
             Muted { text: Ui.mode-note; vertical-alignment: center; }

@@ -639,6 +639,13 @@ def installed_files_are_hardlinks(win) -> bool:
     return good
 
 
+def answer_models(win) -> bool:
+    """Answer Redguard's models question with Vanilla, which owes no step again, when it is asked."""
+    if win.find("Which models should Redguard use?") is None:
+        return True
+    return win.click("Use Vanilla")
+
+
 #: (name, action, labels expected afterwards; `!label` must be gone) for every screen, control and dialog.
 STEPS = [
     ("start", lambda win: None, ("Setup", "Choose", "Convert", "Shared mods", "Install & play")),
@@ -672,7 +679,10 @@ STEPS = [
     ("choose card fallout 3", tap("Fallout 3 goty"), ("Fallout3.esm",)),
     ("choose card arktwend", tap("Arktwend"), ("Arktwend_English.esm",)),
     ("choose arrow right to the end", taps("›", "›"), ("Add a game",)),
-    ("choose card redguard", tap("Redguard"), ("Redguard.esm",)),
+    ("choose card redguard", tap("Redguard"), ("Redguard",)),
+    ("choose redguard models", answer_models, ("Redguard.esm", "Change")),
+    ("choose redguard dialog", tap("Change"), ("Redguard models", "Save", "!Thrown weapons")),
+    ("choose redguard cancel", tap("Cancel"), ("!Redguard models",)),
     ("choose add game picker", picker("Add a game", "Browse For Folder"), ("PLUGIN",)),
     ("choose arrow left", taps("‹", "‹", "‹", "‹"), ("Oblivion",)),
     ("choose card morrowind", tap("Morrowind"), ("Steps and options",)),

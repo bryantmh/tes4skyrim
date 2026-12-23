@@ -65,3 +65,12 @@ conversion_config.json
 # Hand-editing artifacts from tools/cellview (local ground truth, not shipped)
 tests/navmesh_authored/
 tests/navmesh_fixed/
+
+# Redguard grass pack: downloaded by the export (or built), and the plant generator it is built with.
+redguard_grass/
+assets/redguard/grass/node_modules/
+
+# Redguard visual overhaul: the pack users download (or pack.py builds), and Blender files no build reads.
+redguard_overhaul/
+assets/redguard/visual_overhaul/**/*.blend
+assets/redguard/visual_overhaul/**/*.blend[0-9]

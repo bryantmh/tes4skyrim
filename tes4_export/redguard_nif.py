@@ -166,6 +166,11 @@ def _shape(name: str, model, verts: list, normals: dict, tex: tuple, faces: list
             norms.append(normals[(fi, v)])
             uvs.append((face.uv[k][0] / width, face.uv[k][1] / height) if width > 4 else (0.5, 0.5))
         tris.extend((start, start + k, start + k + 1) for k in range(1, len(face.vertices) - 1))
+    return textured_shape(name, rel, alpha, points, norms, uvs, tris)
+
+
+def textured_shape(name: str, rel: str, alpha: bool, points, norms, uvs, tris):
+    """One NiTriShape drawn with the texture `rel` below `textures\\`, cut out by its alpha if `alpha`."""
     shape = NifFormat.NiTriShape()
     shape.name = name.encode('latin1')
     shape.flags = _NIF_FLAGS
@@ -239,11 +244,18 @@ def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True
     """
     verts = [to_skyrim_dir(v) for v in model.vertices]
     normals = _smoothed_normals(model, verts)
+    groups = _group_faces(model, palette, textures).items()
+    return nif_bytes([_shape(f'RGShape{index}', model, verts, normals, tex, faces)
+                      for index, ((_, tex), faces) in enumerate(groups)], collide)
+
+
+def nif_bytes(shapes: list, collide: bool = True) -> bytes:
+    """4.0.0.2 NIF bytes of `shapes` under one root; without `collide`, an empty RootCollisionNode beside them."""
     root = NifFormat.NiNode()
     root.name = b'RGModel'
     root.flags = _NIF_FLAGS
-    for index, ((_, tex), faces) in enumerate(_group_faces(model, palette, textures).items()):
-        root.add_child(_shape(f'RGShape{index}', model, verts, normals, tex, faces))
+    for shape in shapes:
+        root.add_child(shape)
     if not collide:
         root.add_child(NifFormat.RootCollisionNode())
     data = NifFormat.Data(version=MORROWIND_VERSION)

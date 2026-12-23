@@ -15,6 +15,7 @@ import numpy as np
 from .morrowind_land import HEIGHT_SCALE, encode_vhgt
 from .morrowind_world import cell_editor_id
 from .record_types.common import escape_value
+from .redguard_cover import covered_vertices, split_covered
 from .redguard_formats import HEIGHT_TABLE, WLD_CELL, WLD_SIZE
 from .redguard_ground import MAX_GROUNDS, QUAD, WATER_TILES, Crowding, TileMix, ground_shares
 from .redguard_scene import HALF, skyrim_angles, skyrim_matrix, to_skyrim_dir, to_skyrim_point, transform
@@ -107,7 +108,18 @@ def _grid_point(h, water, inland, stood: set, gx: int, gz: int) -> float:
 
 def stood_on_water(library, scene: str) -> set:
     """Grid points under big models standing on Redguard's water: their land keeps its height (StoodOnWater)."""
-    data, stood = library.scene(scene), set()
+    stood = set()
+    for _, origin, local in rigid_models(library, scene):
+        mn, mx = [min(axis) for axis in zip(*local)], [max(axis) for axis in zip(*local)]
+        if -160 <= origin[2] + mn[2] <= 96:
+            stood |= _footprint(origin, mn, mx)
+    return stood
+
+
+def rigid_models(library, scene: str):
+    """(model, origin, turned points round it) of each big model a scene stands on its land, in Skyrim's axes; no boats
+    or scenery."""
+    data = library.scene(scene)
     for item in data.statics + [o for o in data.objects if o.kind == 1 and o.model]:
         name = item.model.split('.')[0].strip().upper()
         model = None if name.startswith('BOAT') else library.model(scene, name)
@@ -116,11 +128,8 @@ def stood_on_water(library, scene: str) -> set:
         origin = to_skyrim_point(item.position)
         local = [to_skyrim_dir(transform(v, item.rotation)) for v in model.vertices]
         mn, mx = [min(axis) for axis in zip(*local)], [max(axis) for axis in zip(*local)]
-        rigid = not name.startswith(SCENERY) and (max(mx[0] - mn[0], mx[1] - mn[1]) >= 200 or mx[2] - mn[2] >= 300)
-        foot = origin[2] + mn[2]
-        if rigid and -160 <= foot <= 96:
-            stood |= _footprint(origin, mn, mx)
-    return stood
+        if not name.startswith(SCENERY) and (max(mx[0] - mn[0], mx[1] - mn[1]) >= 200 or mx[2] - mn[2] >= 300):
+            yield model, origin, local
 
 
 def _footprint(origin: tuple, mn: list, mx: list) -> set:
@@ -158,6 +167,10 @@ class WorldExport:
         mix = TileMix(world, run.library.bank(TERRAIN_BANK), run.library.palette(self.palette), self.usable)
         self.shares = ground_shares(mix, self.usable)
         Crowding(self.shares, mix).run()
+        self.grassy = {tile for palette, tile in run.grassy if palette == self.palette}
+        self.cover = covered_vertices(((model.faces, [[a + b for a, b in zip(origin, p)] for p in local])
+                                       for model, origin, local in rigid_models(run.library, scene)
+                                       if self.grassy), self.heights)
         run.out['WRLD'].append((self.world_id, self._world_lines()))
         run.out['CELL'].append((run.form_id(f'pcell:{scene}'),
                                 [f'RecordFlags={PERSISTENT}', f'ParentWRLD={self.world_id}', 'DATA.Flags=2']))
@@ -221,8 +234,10 @@ class WorldExport:
             block = self.shares[:, vy:vy + QUAD, vx:vx + QUAD].reshape(self.shares.shape[0], -1)
             totals = block.sum(1)
             order = sorted(np.flatnonzero(totals), key=lambda t: (-totals[t], t))[:MAX_GROUNDS]
-            for rank, tile in enumerate(order):
-                layer = _layer_lines(count, q, self.ground(int(tile)), rank, block[tile])
+            grounds = split_covered([(int(t), block[t]) for t in order],
+                                    self.cover[vy:vy + QUAD, vx:vx + QUAD].ravel(), self.grassy, MAX_GROUNDS)
+            for rank, (tile, bare, shares) in enumerate(grounds):
+                layer = _layer_lines(count, q, self.ground(tile, bare), rank, shares)
                 if layer:
                     lines.extend(layer)
                     count += 1
@@ -232,18 +247,20 @@ class WorldExport:
         """Whether a ground tile can be laid: water, or a picture through this world's palette."""
         return tile in WATER_TILES or self.ground(tile) is not None
 
-    def ground(self, tile: int):
-        """The LTEX FormID for a ground tile through this world's palette, made once; None without its picture."""
-        if tile not in self.ltex:
+    def ground(self, tile: int, bare: bool = False):
+        """The LTEX FormID for a ground tile through this world's palette, made once; None without its picture. A `bare`
+        one is its twin that grows no grass."""
+        key = (tile, bare)
+        if key not in self.ltex:
             tex = self.run.textures.image(self.palette, TERRAIN_BANK, tile)
-            self.ltex[tile] = None
+            self.ltex[key] = None
             if tex is not None:
-                form_id = self.run.form_id(f'ltex:{self.palette}:{tile}')
-                self.run.out['LTEX'].append((form_id, [f'EditorID=RGLand{self.palette}{tile}',
+                form_id = self.run.form_id(f'ltex:{self.palette}:{tile}' + (':bare' if bare else ''))
+                self.run.out['LTEX'].append((form_id, [f'EditorID=RGLand{self.palette}{tile}' + ('Bare' if bare else ''),
                                                        'ICON=' + escape_value('textures\\' + tex[0]),
                                                        'SNAM.Specular=30']))
-                self.ltex[tile] = form_id
-        return self.ltex[tile]
+                self.ltex[key] = form_id
+        return self.ltex[key]
 
 
 #: Half the side of a world in cells.

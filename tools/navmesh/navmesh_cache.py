@@ -78,16 +78,12 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from core.python_cmd import python_cmd
+from core.release_assets import CACHE_REPO, DOWNLOAD_CONFIG_KEY, NO_DOWNLOAD_ENV_VAR, download
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import DATA_ROOT, VANILLA_DIR
 
 MANIFEST_NAME = 'navmesh_cache_manifest.json'
 CACHE_DIRNAME = 'navmesh_geom_cache'
-
-#: Env var: 1/true skips the automatic cache download for this run.
-NO_DOWNLOAD_ENV_VAR = 'TESCONV_NO_CACHE_DOWNLOAD'
-#: conversion_config.json key for Settings > Download navmesh cache. Absent reads as ON.
-DOWNLOAD_CONFIG_KEY = 'navmeshCacheDownload'
 
 
 # ---------------------------------------------------------------------------
@@ -294,10 +290,6 @@ def archive(plugin: str, out_dir: str, tag: str, quiet: bool = False) -> str | N
 # publish
 # ---------------------------------------------------------------------------
 
-#: Repo the caches are published from. See: docs/commentary/tes5_import_navmesh.md#the-download-path-never-runs-git
-CACHE_REPO = 'bryantmh/tes4skyrim'
-
-
 def api_repo() -> str:
     """'owner/name' for the GitHub API.
 
@@ -330,48 +322,9 @@ def _api_releases(timeout: int = 20) -> list:
         return []
 
 
-def _download(url: str, dest: str, quiet: bool = False,
-              timeout: int = 60) -> bool:
-    """Stream *url* to *dest* with a coarse progress line.  False on failure."""
-    req = urllib.request.Request(url, headers={
-        'User-Agent': 'tes4skyrim-navmesh-cache'})
-    tmp = dest + '.part'
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            total = int(resp.headers.get('Content-Length') or 0)
-            done = 0
-            step = max(1, total // 10) if total else (8 << 20)
-            nxt = step
-            with open(tmp, 'wb') as out:
-                while True:
-                    chunk = resp.read(1 << 20)
-                    if not chunk:
-                        break
-                    out.write(chunk)
-                    done += len(chunk)
-                    if not quiet and done >= nxt:
-                        nxt += step
-                        # Prefixed so the line is attributable in a long
-                        # conversion log -- a bare "40%" tells the user nothing
-                        # about what is downloading.
-                        if total:
-                            print('    Navmesh cache: %d%% (%.1f/%.1f MB)'
-                                  % (done * 100 // total, done / (1 << 20),
-                                     total / (1 << 20)), flush=True)
-                        else:
-                            print('    Navmesh cache: %.1f MB'
-                                  % (done / (1 << 20)), flush=True)
-        os.replace(tmp, dest)
-        return True
-    except Exception as exc:
-        if not quiet:
-            print('    download failed (%s)' % exc)
-        try:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-        except OSError:
-            pass
-        return False
+def _download(url: str, dest: str, quiet: bool = False) -> bool:
+    """Stream a cache archive to `dest`; False on failure."""
+    return download(url, dest, 'Navmesh cache', quiet)
 
 
 def gh_repo() -> list:
@@ -1154,12 +1107,6 @@ def cache_matches_tag(plugin: str, tag: str | None) -> bool:
             return fh.read().strip() == tag
     except OSError:
         return False
-
-
-def download_allowed(config: dict) -> bool:
-    """False when the saved setting or NO_DOWNLOAD_ENV_VAR turns the download off."""
-    opted_out = os.environ.get(NO_DOWNLOAD_ENV_VAR, '').strip().lower() in ('1', 'true')
-    return not opted_out and config.get(DOWNLOAD_CONFIG_KEY) is not False
 
 
 def auto_install(plugin: str, quiet: bool = False,

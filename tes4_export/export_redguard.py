@@ -31,6 +31,7 @@ from .redguard_weather import export_climate
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
+from .redguard_grass import grassy_tiles, plant_grass, unpack_grass
 from .redguard_merchants import export_merchants
 from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
 from .redguard_scene import to_skyrim_point
@@ -71,6 +72,7 @@ class RedguardExport:
         self.statics, self.lights, self.mesh_paths = {}, {}, {}
         self.missing = set()
         self.table = load_table()
+        self.grassy = frozenset()
 
     def form_id(self, key: str) -> str:
         """The FormID minted from an authored key."""
@@ -257,9 +259,12 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
                                                                     run.library.scene(s).sections)
                                                        for s in [*interiors, *worlds]])
         sites = {scene: export_interior(run, scene, settings) for scene, settings in interiors.items()}
+        grounds = unpack_grass(assets, config)
+        run.grassy = grassy_tiles(grounds)
         for scene, entry in worlds.items():
             sites[scene] = export_world(run, scene, entry, export_climate(run, scene))
             place_scene(run, scene, sites[scene])
+        plant_grass(run, grounds)
         export_doors(run, sites)
         export_movement(run, sites, run.form_id(f'qust:{SCRIPTS_QUEST}'))
         people = export_people(run, sites)

@@ -82,6 +82,11 @@ export global Ui {
     in-out property <[ModeOpt]> throw-options;
     in-out property <int> pending-throw;
     in-out property <string> mode-note;
+    // The question's words: above the cards, and in the change dialog.
+    in-out property <string> mode-title;
+    in-out property <string> mode-blurb;
+    in-out property <string> mode-dialog-title;
+    in-out property <string> mode-dialog-blurb;
     in-out property <[PluginRow]> plugins;
     in-out property <string> filter: "all";
     in-out property <string> query;
@@ -232,7 +237,7 @@ export global Ui {
     callback import-all(string, bool);
     callback import-go();
 
-    // ---- Dialog: Morrowind mode change
+    // ---- Dialog: mode change (Morrowind's mode, Redguard's models)
     in-out property <int> mode-choice;
     in-out property <int> throw-choice;
     in-out property <string> patch-state;

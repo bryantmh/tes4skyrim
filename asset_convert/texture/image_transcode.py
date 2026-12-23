@@ -73,8 +73,19 @@ def encode_dds(img: Image.Image) -> bytes:
         cur = cur.resize((max(1, cur.size[0] // 2), max(1, cur.size[1] // 2)),
                          Image.LANCZOS)
 
+    return _joined(w, h, mips, with_alpha)
+
+
+def _joined(w, h, blocks, with_alpha):
+    """DDS bytes of encoded mip levels, largest first."""
     fourcc = b'DXT5' if with_alpha else b'DXT1'
-    return _rect_header(w, h, len(mips[0]), len(mips), fourcc) + b''.join(mips)
+    return _rect_header(w, h, len(blocks[0]), len(blocks), fourcc) + b''.join(blocks)
+
+
+def encode_mips(levels) -> bytes:
+    """DXT5 DDS bytes of ready-made RGBA mip levels (h, w, 4), largest first."""
+    h, w = levels[0].shape[:2]
+    return _joined(w, h, [_encode_mip(level, True) for level in levels], True)
 
 
 def transcode_bytes(data: bytes, name: str) -> 'bytes | None':

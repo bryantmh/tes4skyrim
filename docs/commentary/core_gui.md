@@ -299,6 +299,14 @@ configured `tes4DataPath` when it is not registered, then standalone added mods,
 configured folder used to come first, and picking a game saves its folder there, so the cards
 reordered on every start.
 
+<a id="redguard-models"></a>**Redguard's models** (`core/gui/redguard.py`) are asked for the same way as Morrowind's mode:
+Vanilla or Visual overhaul, before its plugin list, and later through Change. `choose_view._asks` picks the module that
+asks (`morrowind` or `redguard`; they share names and the same cards). The overhaul card says what it will download, or
+that it already has. A changed answer drops Redguard's Meshes record, so it shows as out of date; so does
+a converter update that pins a newer pack (`redguard.owe_new_pack`, on every reload). `release_notes.RULES` gives the pin no
+step, since its steps apply to every game and would convert all of Oblivion's meshes again
+([what the step does](assets_redguard_visual_overhaul.md#choosing)).
+
 <a id="redguard"></a>**Redguard** has no plugin file: its one plugin, `Redguard.esm`, is made from the install
 that `redguardSource` names (the installed folder or the install disc;
 [export](tes4_export_redguard.md#export)). `list_games` adds a `redguard` card, with that single row,
@@ -960,6 +968,7 @@ gate, whose prelude captures git's ref list.
 
 A push that moves master runs it before anything is sent:
 
+0. The [asset packs](#pack-releases) the commit pins are uploaded.
 1. The next tag comes from `navmesh_cache_hook.next_tag()` (the same numbering as `tag-on-push.yml`), or
    the release tag the commit already has when an earlier attempt failed after tagging.
 2. The pushed commit is checked out in the worktree `.release/src` and built there, so uncommitted edits in
@@ -990,3 +999,26 @@ commit has and re-uploads to the existing release). A push of a commit whose rel
 `TESRACT-<tag>.zip` (a push whose master update failed after the release went out) skips the build and
 lets master through. `--sha HEAD --dry-run` builds and writes the notes without tagging or publishing.
 `gh workflow run announce-release.yml -f tag=<tag>` posts a release to Discord by hand.
+
+### <a id="pack-releases"></a>Asset packs
+
+**Code:** `tools/release/release_packs.py`; the downloads are `core/release_assets.py` (`pinned_pack`).
+
+Redguard's visual overhaul and grass are built on the developer's machine and downloaded by users. Each has a pin in
+`tes4_export/` (release name, SHA-256, size, and `source`, one hash of the git blobs of the files it is built from), and
+a zip in a folder git ignores. The build scripts (`assets/redguard/visual_overhaul/pack.py`, `assets/redguard/grass/build.py`) write
+the pin through `record_pack`. It moves to the next release name when the pinned one already carries another pack, because
+older converters keep downloading that one.
+
+The push reads the pins and sources from the pushed commit, never the working tree. A pack whose release already carries
+the pinned hash is left alone. A missing one is uploaded to a pre-release with `--latest=false`: never the Latest
+release, never on Discord, and its tag is not a version number, so no version check reads it. All packs are checked
+before any is uploaded. The push is blocked when:
+
+- the committed sources no longer match the pin's `source` (changed without packing; Markdown and the review tools
+  do not count);
+- the release already carries a different zip of that name;
+- the zip on this machine is missing or is not the pinned one.
+
+It cannot tell a pack made from an output folder that was not rebuilt first. A PR merged in GitHub's UI runs no
+hook: `release_packs.py --sha <commit>` uploads by hand, and `--dry-run` only checks.

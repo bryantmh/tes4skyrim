@@ -17,6 +17,7 @@ from pathlib import Path
 from asset_convert.lod.bake_record import BAKE_RECORD_NAME
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD
 from asset_convert.sources.stage_stamp import STAMP_NAME
+from tes4_export.redguard_overhaul import MOD_NAME as REDGUARD_OVERHAUL
 
 from output_layout import FINISHED_DIR_NAME, SUMMARY_NAME, finished_dir, ledger_file, write_mod_zip
 
@@ -37,7 +38,7 @@ ROLES = {"TESRuntime": "SKSE runtime", "CreatureRuntime": "Creature runtime", "H
          "TESGameSelect": "Start mod", "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
          "Body Slots Patch": "Body patch", "Quest Journal Stage Text": "Journal patch",
          "Quest Markers": "Quest markers",
-         HYBRID_MOD: "Morroblivion assets"}
+         HYBRID_MOD: "Morroblivion assets", REDGUARD_OVERHAUL: "Redguard models"}
 #: Seconds of slack when a zip's time is compared with its files' (the two clocks differ by under 2 s).
 SLACK = 2
 

@@ -1,82 +1,60 @@
-"""Build the covered skiff and painted cutters as loose Skyrim overrides."""
-import argparse
+"""Build the skiff and the two cutters: rounded source hulls, planked skins, real spars, sails and rigging."""
+from functools import partial
 from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 
-from PIL import Image
+import numpy as np
 
 SOURCE = Path(__file__).resolve().parent
-sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent)]
+sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
-from asset_convert.texture.image_transcode import encode_dds
-from nif_export import build_shape, lighting, replace_geometry
-from overhaul_build import ARCHIVE, OUTPUT, blender_geometry, model_references, publish
+from hull import GREEN_PAGES, RED_PAGES, cutter_hull, skiff_hull
+from paint import SKINS
+from remodel import Family, Look, Model, run
+from rig import coil_on_deck, masts, sails, shrouds, stays, yards
 
-BLEND = SOURCE / "Harbor Boats.blend"
-MODELS = ("boat3up", "boat4up", "boat5")
-TEX_DIR = Path("textures/redguard/harbor_boats")
-SURFACES = {
-    "oak": (False, 12.0, .34),
-    "oak_dark": (False, 11.0, .29),
-    "oak_bleach": (False, 10.0, .28),
-    "tar": (False, 9.0, .24),
-    "ocher": (False, 13.0, .30),
-    "red": (False, 13.0, .31),
-    "green": (False, 13.0, .31),
-    "blue": (False, 13.0, .28),
-    "tarp": (True, 7.0, .19),
-    "canvas": (True, 8.0, .22),
-    "stripe": (True, 8.0, .22),
-    "hemp": (False, 8.0, .22),
-    "bronze": (False, 25.0, .65),
-    "skiff_hull": (False, 11.0, .30),
-    "skiff_rudder": (False, 12.0, .29),
-    "skiff_sail": (True, 8.0, .20),
-}
+GLOSSY = ("104_5", "104_6", "106_5", "106_6", "105_5")
 
 
-def build_shapes(key, groups):
-    """Apply the Skyrim material profiles to one Blender hull."""
-    shapes = []
-    for material, parts in groups.items():
-        for index, mesh in enumerate(parts):
-            shader = lighting(TEX_DIR, material, *SURFACES[material])
-            shapes.append(build_shape(f"{key}_{material}_{index}", mesh, shader))
-    print(f"{key} · {sum(s.data.num_triangles for s in shapes):,} triangles in {len(shapes)} shapes")
-    return shapes
+def cutter(shell, pages):
+    """A cutter painted with `pages`."""
+    model = Model()
+    sheer = cutter_hull(model, shell, pages)
+    main, mizzen, sprit = masts(model, shell)
+    spars = yards(model, shell)
+    sails(model, shell, "103_6", (1.0, .3))
+    shrouds(model, main, sheer, (-18, 24, 66), .72, 9)
+    shrouds(model, mizzen, sheer, (-10, 30, 66), .74, 6)
+    beak = sprit[np.argmin(sprit[:, 1])]
+    stays(model, [(main[1], beak), (main[1] - (0, 0, 150), sprit.mean(0)), (main[1], mizzen[1])], 7)
+    for ends, _, _ in spars[:3]:
+        mast = min((main, mizzen), key=lambda line: abs(line[1][1] - ends[:, 1].mean()))
+        lift = mast[0] + (mast[1] - mast[0]) * min(.98, (ends[:, 2].mean() - mast[0][2] + 90) / np.ptp(mast[:, 2]))
+        stays(model, [(end, lift) for end in ends], 2)
+    coil_on_deck(model, (70, -20, 121))
+    coil_on_deck(model, (-80, 440, 137), 11)
+    return model
 
 
-def build_files(blender, blend, archive, scratch):
-    """Build every boat NIF path and their material maps before publishing."""
-    geometry = blender_geometry(blender, blend, SOURCE / "export_blender.py", scratch)
-    if set(geometry) != set(MODELS):
-        raise ValueError("All three boat models are required")
-    shapes = {key: build_shapes(key, data) for key, data in geometry.items()}
-    result = {Path(rel): replace_geometry(raw, shapes[Path(rel).stem])
-              for rel, raw in sorted(model_references(archive, MODELS).items())}
-    used_materials = {material for model in geometry.values() for material in model}
-    for material in sorted(used_materials):
-        for suffix in ("", "_n"):
-            name = material + suffix
-            with Image.open(scratch / (name + ".png")) as img:
-                result[TEX_DIR / (name + ".dds")] = encode_dds(img)
-    return result
+def skiff(shell):
+    """The covered skiff."""
+    model = Model()
+    sheer = skiff_hull(model, shell)
+    main, after = masts(model, shell, 430.0)
+    yards(model, shell)
+    sails(model, shell, "102_5", (1.0, .2), .12)
+    shrouds(model, main, sheer, (-30, 30), .80, 0)
+    shrouds(model, after, sheer, (30,), .85, 0)
+    stays(model, [(main[1], after[1])], 6)
+    return model
 
 
-def main():
-    """Write only the harbor boat files into the loose visual overhaul."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--blender", default="blender", help="Blender executable")
-    parser.add_argument("--blend", type=Path, default=BLEND, help="Source Blender file")
-    parser.add_argument("--archive", default=ARCHIVE, type=Path, help="Converted Redguard.bsa")
-    parser.add_argument("--output", default=OUTPUT, type=Path, help="Loose mod directory")
-    args = parser.parse_args()
-    with TemporaryDirectory(prefix="redguard-boats-") as scratch:
-        files = build_files(args.blender, args.blend, args.archive, Path(scratch))
-    publish(args.output, files, MODELS)
-    print(f"Wrote {len(files)} loose boat assets to {args.output}")
-
+LOOKS = {key: Look(glossiness=30, specular=.6) for key in GLOSSY}
+LOOKS |= {"gilt": Look(glossiness=60, specular=1.2), "iron": Look(glossiness=40, specular=.7),
+          "103_6": Look(True, 8, .15), "102_5": Look(True, 8, .15), "102_1": Look(glossiness=8, specular=.15),
+          "rope": Look(glossiness=8, specular=.15)}
+FAMILY = Family("harbor_boats", {"boat3up": skiff, "boat4up": partial(cutter, pages=RED_PAGES),
+                                 "boat5": partial(cutter, pages=GREEN_PAGES)}, SKINS, LOOKS, reach=70.0, shade=.7)
 
 if __name__ == "__main__":
-    main()
+    run(FAMILY, __doc__)

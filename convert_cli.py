@@ -7,7 +7,7 @@ import argparse
 
 from core.collision_options import OBLIVION_PLUGINS
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
-from tes4_export import text_encoding
+from tes4_export import redguard_overhaul, text_encoding
 from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID,
                                           SOURCE_MORROBLIVION, SOURCE_VANILLA)
 
@@ -106,6 +106,8 @@ def apply_config_overrides(args, config: dict) -> None:
     if args.morrowind_source:
         confirm_mode_change(args, config)
         config[MORROWIND_SOURCE_KEY] = args.morrowind_source
+    if args.redguard_models:
+        config[redguard_overhaul.MODELS_KEY] = args.redguard_models
     if args.source_encoding:
         config[text_encoding.CONFIG_KEY] = args.source_encoding
     text_encoding.configure(config.get(text_encoding.CONFIG_KEY))
@@ -168,6 +170,10 @@ def _add_run_args(parser) -> None:
                              "one asks for confirmation first.")
     parser.add_argument("--confirm-mode-change", action="store_true",
                         help="Answer yes to the --morrowind-source confirmation.")
+    parser.add_argument("--redguard-models",
+                        choices=(redguard_overhaul.MODELS_VANILLA, redguard_overhaul.MODELS_OVERHAUL),
+                        help="Redguard's own models or the visual overhaul's (downloaded), for this run only, "
+                             "instead of the choice made in the window.")
     parser.add_argument("--source-encoding",
                         choices=(text_encoding.AUTO,) + text_encoding.CODECS,
                         help="Code page the source plugins' text is in, for "

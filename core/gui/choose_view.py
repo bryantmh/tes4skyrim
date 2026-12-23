@@ -9,7 +9,7 @@ See: docs/commentary/core_gui.md#choose
 import os
 
 from asset_convert.sources.source_registry import label_for_directory
-from core.gui import eta, games, mods, morrowind, runner
+from core.gui import eta, games, mods, morrowind, redguard, runner
 from core.gui.config import STEPS, scan_mesh_subdirs, scan_plugins
 from core.gui.window import Pick, model, paint_rail, pick_row
 
@@ -100,6 +100,7 @@ class ChooseView:
         def _read():
             """Games, mods per game, and every game's plugin rows."""
             found = games.list_games(self.ctx.session.cfg)
+            redguard.owe_new_pack(self.ctx.session)
             by_game = games.mods_by_game(self.ctx.session.cfg, found)
             return found, by_game, {g["id"]: games.plugin_rows(g, by_game.get(g["id"], [])) for g in found}
 
@@ -132,12 +133,26 @@ class ChooseView:
         self.ticked = wanted or {r["name"] for r in rows if games.steps_for(r)
                                  and (r["status"] == "out" or (r["root"] and r["status"] == "new"))}
         self.pending -= wanted
-        self.ctx.ui.pending_mode = morrowind.mode_index(morrowind.saved_mode(self.ctx.session.cfg))
+        asks = self._asks(game)
+        self.ctx.ui.pending_mode = asks.mode_index(asks.saved_mode(self.ctx.session.cfg)) if asks else 0
         self.ctx.ui.pending_throw = morrowind.throw_index(self.ctx.session.cfg)
         if not self.filter_chosen:
             self.ctx.ui.filter = "out" if wanted or any(r["status"] == "out" for r in rows) else "all"
         self.ctx.ui.query = ""
         self.paint_game()
+
+    @staticmethod
+    def _asks(game):
+        """The module asking how `game` converts (Morrowind's mode, Redguard's models), or None for the others."""
+        if not game:
+            return None
+        return redguard if game["id"] == games.REDGUARD_ID else morrowind if game["tes3"] else None
+
+    def _mode_name(self, game) -> str:
+        """The answer saved for how `game` converts, or ""."""
+        asks = self._asks(game)
+        mode = asks.saved_mode(self.ctx.session.cfg) if asks else None
+        return asks.mode_name(mode) if mode else ""
 
     def paint_cards(self) -> None:
         """The game cards with each game's status."""
@@ -149,8 +164,7 @@ class ChooseView:
             status, tone = (("Not converted", "idle") if not done else
                             (f"{out} out of date", "warn") if out else ("Up to date", "good"))
             sub = f"{len(rows)} plugin{'s' if len(rows) != 1 else ''}" + (" · added mod" if g["mod"] else "")
-            if g["tes3"] and morrowind.saved_mode(self.ctx.session.cfg):
-                sub += " · " + morrowind.mode_name(morrowind.saved_mode(self.ctx.session.cfg))
+            sub += "".join(f" · {name}" for name in [self._mode_name(g)] if name)
             cards.append({"key": g["id"], "name": g["name"], "sub": sub, "status": status, "tone": tone})
         self.ctx.ui.games = model(cards)
         self.ctx.ui.game = next((i for i, g in enumerate(self.games) if self.game and g["id"] == self.game["id"]), -1)
@@ -162,12 +176,14 @@ class ChooseView:
         if g is None:
             return
         ui.game_name, ui.game_path = g["name"], g["path"] or "Added mod"
-        mode = morrowind.saved_mode(self.ctx.session.cfg) if g["tes3"] else None
-        ui.game_mode = morrowind.mode_name(mode) if mode else ""
-        ui.ask_mode = g["tes3"] and not morrowind.mode_asked(self.ctx.session.cfg)
-        ui.mode_options = model(morrowind.mode_options())
-        ui.throw_options = model(morrowind.throw_options())
-        ui.mode_note = "Changeable later; converted Morrowind plugins then convert again."
+        ui.game_mode = self._mode_name(g)
+        asks = self._asks(g)
+        ui.ask_mode = asks is not None and not asks.mode_asked(self.ctx.session.cfg)
+        if asks is not None:
+            ui.mode_options = model(asks.mode_options())
+            ui.throw_options = model(morrowind.throw_options() if asks is morrowind else [])
+            ui.mode_title, ui.mode_blurb, ui.mode_note = asks.ASK_TITLE, asks.ASK_BLURB, asks.ASK_NOTE
+            ui.mode_dialog_title, ui.mode_dialog_blurb = asks.DIALOG_TITLE, asks.DIALOG_BLURB
         self.paint_list()
         paint_rail(self.ctx)
 
@@ -411,10 +427,19 @@ class ChooseView:
 
 
     def _use_mode(self, index: int) -> None:
-        """The first answer to the mode and thrown-weapon questions."""
+        """The first answer to the shown game's question (Morrowind's: the mode and thrown weapons)."""
+        if self._asks(self.game) is redguard:
+            self._save_models(index)
+            return
         if morrowind.save_throw(self.ctx.session, self.ctx.ui.pending_throw):
             self.reload()
         self._apply_mode(morrowind.MODES[index][0], rebuild=False)
+
+    def _save_models(self, index: int) -> None:
+        """Save which models Redguard gets and show what it now owes."""
+        redguard.save_mode(self.ctx.session, index)
+        self.reload(keep=games.REDGUARD_ID)
+        self.paint_game()
 
     def _export_for_hybrid(self) -> None:
         """Find Morrowind_ob.esm (a registered folder, else the user picks it), export it, then use hybrid.
@@ -438,18 +463,21 @@ class ChooseView:
                                 {morrowind.HYBRID_EXPORT_STEP: lambda: self._apply_mode(hybrid, rebuild=False)})
 
     def open_mode_dialog(self) -> None:
-        """The change-mode dialog."""
-        ui = self.ctx.ui
-        ui.mode_choice = morrowind.mode_index(morrowind.saved_mode(self.ctx.session.cfg))
+        """The change-mode dialog of the shown game."""
+        ui, asks = self.ctx.ui, self._asks(self.game)
+        ui.mode_choice = asks.mode_index(asks.saved_mode(self.ctx.session.cfg))
         ui.throw_choice = morrowind.throw_index(self.ctx.session.cfg)
         ui.patch_state = ("(already built)" if morrowind.patch_built() else "")
         ui.patch_rebuild = False
         ui.dialog = "mode"
 
     def _switch_mode(self) -> None:
-        """The Morrowind dialog's Save button: the mode, and the thrown weapons' animations."""
+        """The change-mode dialog's Save button (Morrowind's: the mode, and the thrown weapons' animations)."""
         ui = self.ctx.ui
         ui.dialog = ""
+        if self._asks(self.game) is redguard:
+            self._save_models(ui.mode_choice)
+            return
         if morrowind.save_throw(self.ctx.session, ui.throw_choice):
             self.reload()
         self._apply_mode(morrowind.MODES[ui.mode_choice][0], rebuild=ui.patch_rebuild)

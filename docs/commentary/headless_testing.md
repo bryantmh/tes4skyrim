@@ -342,6 +342,13 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
 
 - The console has no third-person command, and `cgf` is not a console command here ("unknown console
   command"). MWScript `PCForce3rdPerson` compiles but the runtime does nothing with it.
+- <a id="black-grass"></a>**All shader grass renders one flat color on an instance (black, sometimes blue or magenta),
+  vanilla's included; it is never a mesh, texture or record bug.** The same Redguard plants were blue, then black, in
+  one launch and magenta in another; a missing texture would show whole square cards, not cut-out blades. Seen on Whiterun's own grass (2026-12-22, RTX 4080, driver 610.88). Cause not found. The live game
+  runs Community Shaders, which replaces the grass shader, and its grass is fine. Ruled out, each by a shot: the High
+  preset; no DLL but TESGameBridge; the 1.5.97 exe; white LAND vertex colors; every on/off setting in Display, Grass,
+  Lighting, LOD and the like flipped live (`bDisableZPrepassOutput` only removes the grass), and 83 numeric ones.
+  Judge placement and silhouette on the instance; for color, stand the same models up as STATs from a scratch plugin.
 - <a id="face-fix"></a>**Dark NPC faces are the missing Face Discoloration Fix, never a record bug.**
   Converted NPCs ship no FaceGen, and without `FaceGenFixes.dll` the engine draws their faces dark.
   `build` links it into every instance from the user's mod staging (`FACE_FIX` in `test_instance.py`)

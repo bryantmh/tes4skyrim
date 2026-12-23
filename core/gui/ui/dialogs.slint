@@ -240,8 +240,8 @@ component RadioRow {
 }
 
 component ModeDialog inherits Sheet {
-    title: "Morrowind conversion";
-    blurb: "Every Morrowind plugin converts in the same mode. Converted ones convert again.";
+    title: Ui.mode-dialog-title;
+    blurb: Ui.mode-dialog-blurb;
     Box {
         VerticalLayout {
             for opt[i] in Ui.mode-options: VerticalLayout {
@@ -271,9 +271,9 @@ component ModeDialog inherits Sheet {
             }
         }
     }
-    Text { text: "Thrown weapons"; font-weight: 600; font-size: 15px; color: Theme.fg; }
-    Muted { text: "A change converts the creatures and animations of the plugins with thrown weapons again."; }
-    Box {
+    if Ui.throw-options.length > 0: Text { text: "Thrown weapons"; font-weight: 600; font-size: 15px; color: Theme.fg; }
+    if Ui.throw-options.length > 0: Muted { text: "A change converts the creatures and animations of the plugins with thrown weapons again."; }
+    if Ui.throw-options.length > 0: Box {
         VerticalLayout {
             for opt[i] in Ui.throw-options: VerticalLayout {
                 if i > 0: Divider { }
@@ -287,7 +287,7 @@ component ModeDialog inherits Sheet {
             text: "Save";
             kind: "primary";
             enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.mode-choice].ok
-                && Ui.throw-options.length > 0 && Ui.throw-options[Ui.throw-choice].ok;
+                && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.throw-choice].ok);
             clicked => { Ui.mode-switch(); }
         }
     }
@@ -329,7 +329,7 @@ component AdvancedDialog inherits Sheet {
             Divider { }
             Option {
                 title: "Two-sided collision";
-                detail: "Automatic: on, except for Oblivion and Nehrim";
+                detail: "Automatic: on, except for Oblivion";
                 Seg { options: ["Automatic", "Always on", "Always off"]; current: Ui.two-sided; selected(i) => { Ui.set-two-sided(i); } }
             }
         }
