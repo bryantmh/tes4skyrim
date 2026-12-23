@@ -4,6 +4,7 @@ A family names its models (a function from the source Shell to a Model), its ski
 how each skin is lit. See: docs/commentary/assets_redguard_visual_overhaul.md
 """
 import argparse
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 import os
@@ -13,9 +14,10 @@ from time import perf_counter
 
 import numpy as np
 
+from asset_convert.nif.render_shapes import replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
 from core.subprocess_flags import POPEN_FLAGS
-from nif_export import build_shape, lighting, replace_geometry
+from nif_export import build_shape, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
 from thin import thinned
@@ -28,13 +30,18 @@ BRONZE = "textures" + chr(92) + "cubemaps" + chr(92) + "bronze_e.dds"
 
 @dataclass
 class Look:
-    """How a skin is lit: seen from both sides, glossiness, specular strength, light let through, metal reflection."""
+    """How a skin is lit: seen from both sides, glossiness, specular strength, light let through, reflection and its map.
+
+    `files` (color, normal) are textures of Skyrim's or the swaps', named instead of painted.
+    """
 
     both_sides: bool = False
     glossiness: float = 14.0
     specular: float = .4
     through: float = 0.0
     mirror: float = 0.0
+    cube: str = BRONZE
+    files: tuple = ()
 
 
 @dataclass
@@ -107,24 +114,36 @@ def shaded(rows, openness, shade):
 
 def payloads(rows):
     """Indexed `build_shape` payloads for corner rows, each within one shape's vertex limit."""
-    for part in np.array_split(rows.reshape(-1, 3, 11), len(rows) // MOST_VERTICES + 1):
-        points, index = np.unique(part.reshape(-1, 11).round(4), axis=0, return_inverse=True)
+    wide = rows.shape[1]
+    for part in np.array_split(rows.reshape(-1, 3, wide), len(rows) // MOST_VERTICES + 1):
+        points, index = np.unique(part.reshape(-1, wide).round(4), axis=0, return_inverse=True)
         tris = index.reshape(-1, 3)
         yield {"verts": points.tolist(), "tris": tris[doubled_area(points[tris][:, :, :3]) > 2e-4].tolist()}
 
 
 def build_shapes(family, name, rows):
-    """The NIF shapes of one model."""
-    shapes = []
-    for skin, part in rows.items():
+    """{node name: its NIF shapes} of one model; a skin drawn below a node of the source is called `node/skin`."""
+    shapes = defaultdict(list)
+    for key, part in rows.items():
+        node, _, skin = key.rpartition("/")
         look = family.looks.get(skin, Look())
         for payload in payloads(part):
             shader = lighting(family.tex_dir, skin, look.both_sides, look.glossiness, look.specular,
-                              BRONZE if look.mirror else None, look.mirror, look.through)
-            shapes.append(build_shape(f"{name}_{skin}", payload, shader))
-    print(f"{name}: {sum(s.data.num_triangles for s in shapes):,} triangles, "
-          f"{sum(s.data.num_vertices for s in shapes):,} vertices, {len(shapes)} shapes", flush=True)
+                              look.cube if look.mirror else None, look.mirror, look.through)
+            borrow(shader.texture_set, look.files)
+            shapes[node].append(build_shape(f"{name}_{skin}", payload, shader))
+    every = [shape for part in shapes.values() for shape in part]
+    print(f"{name}: {sum(s.data.num_triangles for s in every):,} triangles, "
+          f"{sum(s.data.num_vertices for s in every):,} vertices, {len(every)} shapes", flush=True)
     return shapes
+
+
+def borrow(textures, files):
+    """Name the (color, normal) `files` in a texture set, whose normal map's alpha then masks its reflection."""
+    for slot, path in enumerate(files):
+        textures.textures[slot] = path.replace("/", chr(92)).encode()
+    if files:
+        textures.textures[5] = b""
 
 
 def paint_job(job):
@@ -142,7 +161,8 @@ def skin_files(family, keys, workers=10):
     """{relative path: DDS bytes} of the family's skins named `keys`."""
     files = {}
     with ProcessPoolExecutor(min(workers, os.cpu_count())) as pool:
-        jobs = [(key, family.skins[key], bool(family.looks.get(key, Look()).mirror)) for key in sorted(keys)]
+        jobs = [(key, family.skins[key], bool(family.looks.get(key, Look()).mirror)) for key in sorted(keys)
+                if key in family.skins]
         for key, painted in pool.map(paint_job, jobs):
             files.update({family.tex_dir / f"{key}{suffix}.dds": dds for suffix, dds in painted.items()})
     return files
@@ -183,7 +203,7 @@ def model_files(family, names, sources, blender):
                                               for name, rows in models.items()]))
     for name, rows in zip(models, finished):
         shapes = build_shapes(family, name, rows)
-        used |= set(rows)
+        used |= {key.rpartition("/")[2] for key in rows}
         files.update({Path(rel): replace_geometry(raw, shapes) for rel, raw in sources.items()
                       if Path(rel).stem == name})
     return files, used

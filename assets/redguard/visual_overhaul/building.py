@@ -311,7 +311,9 @@ def outlining(back, count, piece, size, shift):
 
     Others stand where the source's triangles meet halfway along each other's edges, which is no edge of the hole.
     """
-    ends = (back.uv[count::2][:, [0, 2]] - .25 * (back.uv[count::2][:, [1]] - back.uv[count::2][:, [0]]) - shift) * size
+    near, far = back.uv[count::2], back.uv[count + 1::2]
+    ends = np.stack([1.25 * near[:, 0] - .25 * near[:, 1], 1.25 * far[:, 0] - .25 * far[:, 2]], 1)
+    ends = (ends - shift) * size
     on = np.zeros(len(ends), bool)
     for a, b, c in piece.sides():
         on |= (np.abs(ends @ (a, b) + c) < .05).all(1)

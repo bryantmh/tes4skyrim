@@ -1,0 +1,28 @@
+{
+ "items": {
+  "ss_obj01": {"name": "Silver Bowl", "value": 5, "weight": 0.5},
+  "ss_obj02": {"name": "Silver Jar", "value": 10, "weight": 1.0},
+  "ss_obj03": {"name": "Silver Goblet", "value": 5, "weight": 0.5, "stands": [6, 19]},
+  "ss_obj04": {"name": "Silver Candlestick", "value": 25, "weight": 1.0, "stands": [10, 30]},
+  "ss_obj05": {"name": "Silver Plate", "value": 5, "weight": 0.5},
+  "ss_obj06": {"name": "Lidded Silver Jar", "value": 10, "weight": 1.0},
+  "basket01": {"name": "Basket", "value": 1, "weight": 0.5},
+  "basket02": {"name": "Lidded Basket", "value": 1, "weight": 0.5},
+  "avk_bskt": {"name": "Small Basket", "value": 1, "weight": 0.5},
+  "tv_bottl": {"name": "Wine Bottle", "value": 1, "weight": 0.5, "scripts": ["TMRgROLLOS_TV_BOTTL"]},
+  "tv_bmugg": {"name": "Wooden Mug", "value": 1, "weight": 0.5}
+ },
+ "owners": {
+  "RGSILVER1": "RGKRISAND", "RGSILVER2": "RGKRISAND", "RGGERRICKS": "RGGERRICK", "RGTAVERN": "RGDREEKIUS",
+  "RGROLLOS": "RGROLLO", "RGBRENNANS": "RGBRENNAN", "RGSMDEN": "RGURIK", "RGPALACE": "RGRICHTON"
+ },
+ "moved": [
+  {"cell": "RGSILVER1", "from": [142, 83], "height": 124, "by": [0, -4]},
+  {"cell": "RGSILVER1", "from": [138, 102], "height": 124, "by": [4, -5]},
+  {"cell": "RGSILVER1", "from": [147, 115], "by": [-3, 0]},
+  {"cell": "RGSILVER1", "from": [145, 131], "by": [0, 6]},
+  {"cell": "RGSILVER1", "from": [145, 145], "by": [0, 9]},
+  {"cell": "RGSILVER1", "from": [141, 161], "by": [2, 7]},
+  {"cell": "RGSILVER1", "from": [146, 179], "by": [0, 3]}
+ ]
+}

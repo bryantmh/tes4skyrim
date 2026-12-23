@@ -1,5 +1,5 @@
 # Plan — Redguard remodel priorities
-**Status: IN PROGRESS.** A ranked list of Redguard models worth remodeling, plus the ones a vanilla Skyrim mesh should replace instead. What is finished: [contents of the overhaul](../commentary/assets_redguard_visual_overhaul.md#contents). Next up: [the ranked list](#next-50), and [more items Skyrim can replace](#more-swaps). Nothing is swapped yet.
+**Status: IN PROGRESS.** A ranked list of Redguard models worth remodeling, plus the ones a vanilla Skyrim mesh should replace instead. What is finished: [contents of the overhaul](../commentary/assets_redguard_visual_overhaul.md#contents). Next up: [the ranked list](#next-50), and [more items Skyrim can replace](#more-swaps). All are in the overhaul ([how](../commentary/assets_redguard_visual_overhaul.md#skyrim-swaps)).
 
 ## <a id="direction"></a>What the user asked for
 
@@ -103,7 +103,8 @@ them because of the work they take; if the list must shrink, they go first (58 m
 
 ## <a id="next-50"></a>Next, in order
 
-Not started. The 50 best were ranked on 2026-12-23; the 16 the user turned down as [Skyrim swaps](#more-swaps) the same day
+**Done 2026-12-23:** rows 29, 30, 31, 32, 35, 36, and before them 33, 34, 45, 46, 50, 51, 52, 56, 57, 61, 74, 88 and 94 (asked for first), and the swaps. The rest, from
+the top, is not started. The 50 best were ranked on 2026-12-23; the 16 the user turned down as [Skyrim swaps](#more-swaps) the same day
 were scored the same way and merged in. Each row is one job: a model with the variants it stands beside (336 models, 1558
 placed objects). Every row was picked by looking at the source models, not by filename.
 
@@ -138,7 +139,7 @@ placed objects). Every row was picked by looking at the source models, not by fi
 | 46 | Crate: `mkcrate1` | 1 | 94 | 56 | 5+5+3 = 13 |
 | 47 | Gold candlesticks, small and tall, and their candle: `candbot1`–`2`, `candtop1` | 3 | 82 | 96 | 5+5+3 = 13 |
 | 48 | Giant cavern mushrooms, and the small ones that explode: `cv_expl1`, `cv_mush1`–`2` | 3 | 65 | 82 | 5+5+3 = 13 |
-| 49 | Harbor and hideout piers: iron-banded posts, plank decks and steps: `hbdock02`–`08`, `hbdock10`, `hi_dpol1`–`3` | 11 | 46 | 30 | 5+5+3 = 13 |
+| 49 | Harbor and hideout piers: iron-banded posts, plank decks and steps: `hbdock02`–`08`, `hbdock10`, `hi_dpol1`–`3` (the last three are done, with row 36) | 11 | 46 | 30 | 5+5+3 = 13 |
 | 50 | Chairs: `tv_seat`, `camp3`, `furnchr1`, `alchair1` | 4 | 28 | 16 | 5+5+3 = 13 |
 | 51 | Tables: `furntab1`, `furntbl2`, `tv_table`, `alctab01` | 4 | 26 | 28 | 5+5+3 = 13 |
 | 52 | Beds and bunks: `newbed`, `ar_bunk`, `jailbunk` | 3 | 25 | 68 | 5+5+3 = 13 |
@@ -198,7 +199,7 @@ The first table here was made from names in 2026-12-16's census and is replaced 
 
 Each object was compared with every vanilla mesh of its kind (DLC included) by outline, color and size, narrowed to one proposal, and
 answered yes or no on a [review page](https://claude.ai/artifact/JhpJhFQ3r1c8S1Fe7r4CSx). **A match must agree in color, look and size,
-not only in name.** Nothing is swapped yet.
+not only in name.** All are in the overhaul ([how](../commentary/assets_redguard_visual_overhaul.md#skyrim-swaps)).
 
 | Redguard models | Vanilla mesh | What it becomes | Changes |
 |---|---|---|---|

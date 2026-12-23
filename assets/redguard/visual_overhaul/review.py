@@ -18,6 +18,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[2]), str(SOURCE)]
 
 from asset_convert.nif.sse_nif import NifFormat, read_nif
+from asset_convert.sources.skyrim_assets import get_asset_bytes
 from core.subprocess_flags import POPEN_FLAGS
 from overhaul_build import ARCHIVE, OUTPUT, archive_files, model_references
 from remodel import BLENDER, WORK
@@ -36,9 +37,11 @@ def shape_arrays(shape):
 
 
 def texture_bytes(path):
-    """DDS bytes of a Data-relative texture: the overhaul's own file, else the converted archive's."""
+    """DDS bytes of a Data-relative texture: the overhaul's own file, else the converted archive's, else Skyrim's."""
     loose = OUTPUT / path
-    return loose.read_bytes() if loose.exists() else next(iter(archive_files(ARCHIVE, {path}).values()))
+    if loose.exists():
+        return loose.read_bytes()
+    return next(iter(archive_files(ARCHIVE, {path}).values()), None) or get_asset_bytes(path)
 
 
 def save_texture(path, folder):

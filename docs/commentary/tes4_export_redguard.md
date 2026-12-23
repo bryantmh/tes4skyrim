@@ -731,6 +731,24 @@ Still scenery, on purpose: chairs lying on their sides; `HT_CHAIR`, the harbor t
 ladder; `NCBENCH`, the necropolis's slabs, 64 units high; `T_BENCH`, the temple's altar, which a script uses; `CV_TELE`,
 the Dwarven teleporter's seats, also a script's.
 
+### <a id="clutter"></a>Silverware, baskets, bottles and mugs to pick up
+
+**Code:** `tes4_export/redguard_clutter.py`, `redguard_clutter.json`
+
+Redguard's small things are scenery. Eleven models are MISC now (the user, 2026-12-23): six pieces of silver, three
+baskets, the wine bottle and the mug. Values and weights are Skyrim's own for the same thing: bowl, goblet and plate 5,
+candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bottle and a tankard.
+
+- Each has a mesh of its own under `items/`, since the mesh stage gives physics by path: the scripted baskets and mugs
+  that stay scenery would fall too.
+- **The four pieces the visual overhaul draws with Skyrim's silver** are larger and can't be scaled, so the plugin
+  makes room for both: their origin is at the foot in the middle, as Skyrim's is, each comes to rest where Redguard's
+  rested (`standing`), and the crowded shelves of the silver shop are spaced out (`moved`).
+- **Owners** go by cell. Taking from a shop, the tavern or the palace is stealing; the market's baskets are nobody's.
+- The breakable bottles keep their script (they shatter when hit) and can be taken as well.
+- The two shovels at Gerrick's stay scenery: the one he sells opens the treasure, and a second "Shovel" that doesn't
+  would mislead.
+
 ### <a id="inn"></a>The Draggin' Tale's rooms
 
 **Code:** `tes4_export/redguard_inn.py`, `redguard_inn.json`, `redguard_inn_lines.json`,

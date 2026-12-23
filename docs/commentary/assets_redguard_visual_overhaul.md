@@ -54,14 +54,25 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `fountains` | `ncfount1` (N'Gasta's), `jc_fount` (palace garden) | in the overhaul, [set piece](#set-pieces) |
 | `barren_trees` | `nctree1`, `nctree02`, `nctree03` | in the overhaul, [refined](#refining): limbs rounded, root flared, twigs at every branch end |
 | `town` | `tavern`, `mguild` (mages' guild), `tsblg01`–`07`, `09`, `11`, `tssblg01`–`04`, `mkblg1`, `2`, `3a`, `4`–`7` | in the overhaul, [houses](#houses) |
-| `quarter` | `jc_bl000`â€“`007`, `009`, `010` (palace district) | in the overhaul, [houses](#houses) |
+| `quarter` | `jc_bl000`–`007`, `009`, `010` (palace district) | in the overhaul, [houses](#houses) |
 | `dwarf_statue` | `dr_statu`, `dr_rtaro`, `dr_lfari`, `dr_lfaro`, `dr_swor1` (dwarven armor in the observatory) | in the overhaul, [statue](#statues) |
 | `airship` | `dr_dirig` | in the overhaul, [inlays](#inlays) |
 | `swamp_sculptures` | `nchorn1`, `nchorn2`, `ncsculp1`-`3` (N'Gasta's isle) | in the overhaul, [statue](#statues) |
 | `arkay` | `arkay` (the four-armed idol) | in the overhaul, [statue](#statues) |
 | `ironwork` | `signhg01`, `signhg02`, `bell` | in the overhaul, [statue](#statues) |
 | `palace` | `piclm000`-`007`, `pilight0`-`2` | in the overhaul, [set piece](#set-pieces) |
-| `catacomb` | `ctpill01`-`07`, `51`, `b1`, `b3`, `f1`-`f3`, `g1`, `g2` | in the overhaul, [set piece](#set-pieces) |
+| `catacomb` | `ctpill01`-`07`, `51`, `b1`, `b3`, `f1`-`f3`, `g1`, `g2`, `torchh01` (the torches' beaded wall plate) | in the overhaul, [set piece](#set-pieces) |
+| `tableware` | `ss_obj02`, `ss_obj06` (silver jars), `tv_bottl`, `tv_bmugg` | in the overhaul, [joinery](#joinery) |
+| `graves` | `ncgrav02`, `ncgrav04` | in the overhaul, [joinery](#joinery) |
+| `woven` | `basket01`, `basket02`, `avk_bskt`, `grainstk` (stacked sacks) | in the overhaul, [joinery](#joinery) |
+| `cooperage` | `mkcrate1`, `barrel`, `cv_brl01` (powder barrel), `tv_barrl` (great cask) | in the overhaul, [joinery](#joinery) |
+| `crossbow` | `dr_xbow`, `campw1`-`6`, `dr_arrow` | in the overhaul, [plates cut like a house's fittings](#houses) |
+| `skeleton` | `skelhead`, `skelvrt1`-`3`, `skelvrt5`-`9`, `skelvrx1`-`7` | in the overhaul, [statue](#statues) |
+| `braziers` | `cv_lite1`, `cv_lite3`-`5`, `cv_lite7` (goblin caverns) | in the overhaul, [statue](#statues) |
+| `wagons` | `gypcart`, `gypwheel`, `gypshutr`, `bwaga001`, `gyptent`, `mktent1` | in the overhaul: a [house](#houses) on wheels, [joinery](#joinery), and cloth hung between its seams |
+| `dark_pillars` | `ncpiller`, `ncpillr1`, `ncpill01`, `ncpill02` (Necromancer's Isle) | in the overhaul, [statue](#statues) |
+| `hideout` | `hi_bld1`-`7` with their parts, `hi_int00`-`01` (the cavern), `hi_dock1`, `hi_catw1`-`3`, `hi_dpol1`-`3`, `hi_plnk1`, `hi_pole1`-`4`, `hi_ramp1`, `hi_hst1`, `hi_buoy1` (smugglers' hideout) | in the overhaul, [houses](#houses) |
+| `furniture` | `tv_seat`, `camp3`, `furnchr1`, `alchair1`, `furntab1`, `furntbl2`, `tv_table`, `alctab01`, `newbed`, `ar_bunk`, `jailbunk`, `ar_chest`, `rr_chest`, `rr_chlid`, `rr_lidded`, `ss_armr` | in the overhaul, [joinery](#joinery) |
 | `hunding` | `hunding` (statue with its chamber) | in the overhaul, by [cage sculpting](#cage-sculpting); its piece of the approach wall is refined |
 
 ## <a id="refining"></a>Refining: the source's own triangles, split and rounded
@@ -123,7 +134,7 @@ Measured on Hunding: 537 source triangles became 72,010; silhouettes overlap the
 
 ## <a id="statues"></a>Statues: cage sculpting for small figures
 
-**Code:** `statue.py`, `cage_sculpt.py`, `bake_blender.py`, `dwarf_statue/`, `swamp_sculptures/`, `arkay/`, `ironwork/`.
+**Code:** `statue.py`, `cage_sculpt.py`, `bake_blender.py`, `dwarf_statue/`, `swamp_sculptures/`, `arkay/`, `ironwork/`, `skeleton/`, `braziers/`, `dark_pillars/`.
 
 `statue.py` runs [cage sculpting](#cage-sculpting) for any figure: a `Statue` names its strokes, its materials and its
 mesh and texture sizes, and the family's `build.py` calls `statue.run`. Strokes use the source's own units through a
@@ -189,6 +200,47 @@ feathered and curved leaves cover the flat facets only in part.
 
 Install with `python -m tools.release.vortex_install "Redguard Visual Overhaul"`; it loads after the Redguard conversion.
 The mod has no plugin, so `ROLES` in `core/gui/install_mods.py` names it.
+
+## <a id="skyrim-swaps"></a>Skyrim's own meshes in place of a remodel
+
+**Code:** `tes4_export/redguard_swaps.py`, `redguard_swaps.json`, `redguard_emblem.py`, `asset_convert/nif/render_shapes.py`.
+
+Where Skyrim has the same thing in the same look and size, its mesh stands in: skull, wagon wheels, cauldrons, urn, rolled carpet,
+sacks, cell door, torches, shovel, key, soul gem, mace, coin bag, six of the eight gravestones and four pieces of silver
+([the user's choices](../plans/redguard_remodel_priorities.md#more-swaps)).
+
+- **Nothing of Skyrim's is in the pack.** Its files may not be passed on, so the Meshes step makes each swap from the player's own
+  game after unpacking (39 files, 2 s) and lists them in the pack's record; `pack.py` leaves out what `is_swap` names.
+- **A static** keeps the converted collision; Skyrim's shapes are turned, scaled and set on the old model's foot, top or middle.
+- **An item** is Skyrim's whole file with its own physics, at its own size, because a carried item can't be scaled.
+- **Recolors** give the texture a new mean color, keep its light and dark and a share of its hues.
+- **The emblem stone** `ncgrav05`: the marble's texture repeats over a few texels, so an engraving in it broke up. The front is a shape
+  of its own, with a picture of the marble as the stone shows it and Redguard's emblem in color and relief.
+- **Cauldrons** keep Redguard's own liquid, raised to the new pot's neck.
+- **The bowl and the plate are smaller than Skyrim's.** At Skyrim's size (36 and 40 units across, Redguard's are 16 and 26) the bowl ran
+  into a chest and the plates into the shelf above. They are made as statics are: Skyrim's shapes scaled into the item's own converted file,
+  whose physics has Redguard's size.
+- **A copied shape needs its own data block.** The emblem's front once shared the stone's `NiTriShapeData`: the stone lost its other faces,
+  and with that file in the build the game never finished loading the Necromancer's Isle (12-23); with separate blocks it loads
+  (each seen once; the item archive was also rebuilt between the two).
+
+## <a id="joinery"></a>Joinery: small things put together of boards
+
+**Code:** `joinery.py`; used by `furniture`, `cooperage`, `tableware`, `woven` and `graves`.
+
+Furniture, crates and barrels have sources of 12 to 150 flat triangles whose pages paint the boards. Each is rebuilt on the source's own
+measures out of the boards the page shows, the way a joiner would make it.
+
+- **`board`, `box`, `shaped`** make one beveled board with slightly wandering edges. Its grain runs along it, and its seed gives it its own cut of
+  the wood; `Joiner` also gives it its own shade. `shaped` cuts any flat outline, hollows included (`ears`).
+- **`staves`, `head`, `hoop`** make a barrel; **`band`, `rivet`** its iron; **`banded`** a turned vessel whose strips use different parts of a page.
+- **`cushion`** is a filled sack or pillow, pressed flat, creased and gathered at its ends.
+- **`material`** is a page of one scan in one color, 72 units to a repeat, so all parts are equally sharp.
+- **A board's ends must not hide under another.** Shading is baked per point, and a board with points only at its ends turned dark along its
+  whole length when they were covered. End the board at its neighbor, or give it `stations` between.
+- **`seen`** drops the faces of a board that look away from the only side it can be seen from.
+- **Parts that move** are drawn as `node/skin` (`RGLid/redwood`): `replace_geometry` puts them below that node of the source, so the chest still opens.
+- **Textures of Skyrim's** are named with `Look(files=...)`, never copied: the jars' silver and the sacks' cloth.
 
 ## <a id="set-pieces"></a>Buildings and other set pieces
 

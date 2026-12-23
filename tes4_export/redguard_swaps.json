@@ -1,0 +1,33 @@
+{
+ "statics": {
+  "ncskul01": {"mesh": "clutter/bones/humanskullfullstatic", "turn": 180},
+  "wheel1": {"mesh": "clutter/common/wagonwheel01", "fit": "center"},
+  "wgwheel": {"mesh": "clutter/common/wagonwheel01", "fit": "center"},
+  "picaldrn": {"mesh": "clutter/common/cauldronempty02", "scale": 1.7, "turn": 180, "liquid": {"texture": "126_7", "size": 0.88, "up": 90}},
+  "nccald01": {"mesh": "clutter/common/cauldronempty02", "scale": 1.7, "turn": 180, "liquid": {"texture": "264_11", "size": 1.14, "up": 90}},
+  "pot01": {"mesh": "clutter/glazed02potterybase03", "scale": 1.35, "color": [150, 98, 62]},
+  "mkcarp2": {"mesh": "clutter/common/rug06rolled", "scale": 1.15, "turn": 90},
+  "grainsck": {"mesh": "clutter/containers/miscsack02large", "scale": 1.85, "turn": 90},
+  "grainsc1": {"mesh": "clutter/containers/miscsack02large", "scale": 1.85, "turn": -90},
+  "jaildoor": {"mesh": "dungeons/imperial/jail/impjaildoor01", "scale": 1.2},
+  "torch01": {"mesh": "clutter/common/removabletorch01", "parts": ["Torch:1"], "lean": 20.09, "scale": 1.12, "fit": "top"},
+  "torch": {"mesh": "clutter/common/removabletorch01", "parts": ["Torch:1"], "lean": 20.09, "fit": "center"},
+  "gr_shov": {"mesh": "clutter/common/shovel02", "lay": [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], "fit": "center"},
+  "xskey": {"mesh": "clutter/key02", "lay": [[0, 0, 1], [1, 0, 0], [0, 1, 0]], "fit": "center", "color": [165, 165, 170]},
+  "sulgem_g": {"mesh": "clutter/soulgem/soulgempetty01", "lay": [[0, 1, 0], [1, 0, 0], [0, 0, -1]], "fit": "center", "color": [40, 125, 70]},
+  "ar_mace": {"mesh": "weapons/steel/steelmace", "parts": ["SteelMace:0"], "lay": [[1, 0, 0], [0, 0, -1], [0, 1, 0]]},
+  "xmoney": {"mesh": "plants/coinbagmed", "parts": ["CoinBagMid:1"]},
+  "ncgrav01": {"mesh": "architecture/riften/clutter/rtgravestone02", "scale": 1.15, "turn": 90},
+  "ncgrav03": {"mesh": "clutter/tombstones/tombstone02", "scale": 0.95, "turn": -90},
+  "ncgrav05": {"mesh": "architecture/riften/clutter/rtgravestone01", "scale": 1.1, "turn": 90, "emblem": "RTGravestone01:39"},
+  "ncgrav06": {"mesh": "architecture/riften/clutter/rtgravestone01a", "scale": 1.3, "turn": 90},
+  "ncgrav07": {"mesh": "architecture/solitude/clutter/sgravestone01", "scale": 0.95, "turn": 90},
+  "ncgrav08": {"mesh": "clutter/tombstones/tombstone03", "scale": 0.95, "turn": -90},
+  "ss_obj01": {"mesh": "clutter/silver/silverbowl01", "scale": 0.47, "color": [175, 178, 186], "keep_hue": 0},
+  "ss_obj05": {"mesh": "clutter/silver/silverplate01", "scale": 0.65, "color": [175, 178, 186], "keep_hue": 0}
+ },
+ "items": {
+  "ss_obj03": {"mesh": "clutter/silver/silvergoblet02", "color": [175, 178, 186], "keep_hue": 0},
+  "ss_obj04": {"mesh": "clutter/silver/silvercandlestick03off", "color": [175, 178, 186], "keep_hue": 0}
+ }
+}

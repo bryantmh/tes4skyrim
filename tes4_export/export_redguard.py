@@ -31,6 +31,7 @@ from .redguard_weapons import load_table
 from .redguard_weather import export_climate
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_chests import export_chests
+from .redguard_clutter import export_clutter
 from .redguard_containers import export_containers
 from .redguard_crime import drop_old_law, export_crime
 from .redguard_dialogue import export_dialogue, write_dialogue
@@ -269,6 +270,7 @@ def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
     export_crime(run, dialogue, voices)
     export_inn(run, people, inn_lines(), voices)
     export_furniture(run)
+    export_clutter(run)
 
 
 def run_redguard_export(export_dir: str, config: dict) -> bool:

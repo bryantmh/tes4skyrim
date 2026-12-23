@@ -1,10 +1,7 @@
-"""Write render meshes while retaining the conversion’s Havok collision."""
-import io
-import struct
-
+"""Write a remodel's render shapes."""
 import numpy as np
 
-from asset_convert.nif.sse_nif import NifFormat, read_nif
+from asset_convert.nif.sse_nif import NifFormat
 
 
 def lighting(tex_dir, key, double_sided, glossiness, specular, cubemap=None, reflection=1.0, through=0.0):
@@ -72,51 +69,12 @@ def build_shape(name, payload, shader, flags=14):
 
 
 def paint_vertices(data, vertices, shader):
-    """Store entries 8-10 of every vertex as its color, which Skyrim multiplies into the texture."""
+    """Store entries 8-10 of every vertex as its color, which Skyrim multiplies into the texture, and 11 as its opacity."""
     data.has_vertex_colors = True
     data.vertex_colors.update_size()
     for color, entry in zip(data.vertex_colors, vertices):
-        color.r, color.g, color.b, color.a = (*entry[8:11], 1.0)
+        color.r, color.g, color.b, color.a = (*entry[8:11], entry[11] if len(entry) > 11 else 1.0)
     shader.shader_flags_2.slsf_2_vertex_colors = 1
-
-
-def collision_blocks(raw):
-    """Return the raw Havok blocks in a single-root Skyrim NIF."""
-    data = NifFormat.Data()
-    data.inspect(io.BytesIO(raw))
-    header = data.header
-    end = len(raw) - 8
-    if struct.unpack_from("<2I", raw, end) != (1, 0):
-        raise ValueError("Expected a single NIF root at index zero")
-    start = end - sum(header.block_size)
-    return collect_collision_blocks(raw, header, start)
-
-
-def collect_collision_blocks(raw, header, start):
-    """Copy the collision block spans using the NIF header's type and size tables."""
-    collision = []
-    for index, size in zip(header.block_type_index, header.block_size):
-        kind = header.block_types[index]
-        if kind.startswith(b"bhk"):
-            collision.append((kind, raw[start:start + size]))
-        start += size
-    return collision
-
-
-def replace_geometry(raw, shapes):
-    """Replace the render shapes, retaining the root and collision."""
-    data = read_nif(raw)
-    root = data.roots[0]
-    if not all(isinstance(child, NifFormat.NiTriShape) for child in root.children):
-        raise ValueError("The source NIF contains an unexpected render child")
-    root.set_children(list(shapes))
-    stream = io.BytesIO()
-    data.write(stream)
-    replacement = stream.getvalue()
-    baseline = collision_blocks(raw)
-    if not baseline or collision_blocks(replacement) != baseline:
-        raise ValueError("Source collision changed during NIF serialization")
-    return replacement
 
 
 def corner_payload(corners):

@@ -1,6 +1,7 @@
 """Build the catacombs' pillars: carved and tiled bases, round columns, sandstone jambs and the two grave gates."""
 from dataclasses import replace
 from functools import partial
+from itertools import product
 from pathlib import Path
 import sys
 
@@ -10,7 +11,9 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 import pages
+from joinery import box
 from parts import lathe, sheet
+from refine import crosses
 from remodel import Family, Look, run
 from setpiece import piece
 
@@ -20,6 +23,10 @@ OVAL = np.array((63.0, 173.0)), np.array((22.5, 41.0))
 LEDGES = [("208_2", ("208_1",), ("208_0", "208_2"), (2.4, 2.2)), ("208_2", ("208_1",), ("208_8", "206_7"), (2.6, 2.4)),
           ("208_10", ("208_7",), ("208_10",), (2.2, 2.0)), ("205_0", ("208_9",), ("208_7", "208_8"), (2.0, 1.8))]
 BEZEL = ((1.24, -.5), (1.22, 3.5), (1.15, 5.0), (1.06, 5.0), (1.0, 3.4), (.98, .5))
+#: The torch plate's hole, its middle and how far from it no bead lies; its collar's four stones; and one bead.
+HOLE = 12.5, 7.5
+COLLAR = [((6.2, -6.2, -5), (18.8, -4, 5)), ((6.2, 4, -5), (18.8, 6.2, 5)), ((6.2, -4, -5), (8, 4, 5)), ((17, -4, -5), (18.8, 4, 5))]
+BEAD = ((-.6, 3.0), (.5, 2.95), (1.5, 2.35), (2.1, 1.3), (2.3, .01))
 DOME = ((1.0, 1.5), (.97, 4.0), (.86, 6.8), (.64, 9.4), (.34, 11.0), (.001, 11.6))
 
 
@@ -64,12 +71,38 @@ def column(shell):
     return model
 
 
+def torch_holder(shell):
+    """The torches' wall plate: slate inlaid with checks and strings of glass beads, a sandstone collar round its hole."""
+    bare = replace(shell, page=np.where((shell.page == "208_8") & ~facing_up(shell), "208_2", shell.page))
+    model = pillar(bare, deep=.15, wear=.04)
+    beads = shell.pick((shell.page == "208_8") & facing_up(shell))
+    for across, along in product((8.4, 23.4), np.arange(4, 64, 8)):
+        spot = np.array((across / 32, along / 64))
+        for start, end in zip(beads.locate("208_8", (spot, spot)), beads.locate("208_8", (spot, spot), 1.0)):
+            if abs(start[0][0] - HOLE[0]) > HOLE[1]:
+                model.add("glass", lathe(start[0], end[0] - start[0], BEAD, 10))
+    for low, high in COLLAR:
+        model.add("208_9", box(low, high, grain=int(np.argmax(np.subtract(high, low)[:2])), bevel=.5))
+    for side in (-1, 1):
+        for y in (-11.2, 11.2):
+            model.add("208_2", box((-23, y - 1.1, side * 4 - .8), (23.4, y + 1.1, side * 4 + .8), bevel=.45))
+        model.add("208_2", box((21.4, -10.4, side * 4 - .8), (23.6, 10.4, side * 4 + .8), 1, bevel=.45))
+    return model
+
+
+def facing_up(shell):
+    """Which faces look up or down."""
+    way = crosses(shell.points, shell.faces)
+    return np.abs(way[:, 2]) > .8 * np.linalg.norm(way, axis=1)
+
+
 SQUARE = partial(pillar, joins=LEDGES, deep=.8, wear=.08)
 GATE = partial(pillar, crease=32, deep=2.5, wear=.35, hold=("210_9",))
 MODELS = dict.fromkeys([f"ctpill{key}" for key in ("01", "02", "03", "04", "05", "06", "07", "51", "b1", "b3")], SQUARE)
+MODELS["torchh01"] = torch_holder
 MODELS |= dict.fromkeys(("ctpillf1", "ctpillf2", "ctpillf3"), column) | dict.fromkeys(("ctpillg1", "ctpillg2"), GATE)
 LOOKS = {page: Look(True, glossiness=30, specular=.5) for page in pages.SKINS}
-LOOKS |= {page: Look(True, glossiness=90, specular=1.2) for page in ("carnelian", "210_9", "208_7", "208_8")}
+LOOKS |= {page: Look(True, glossiness=90, specular=1.2) for page in ("glass", "carnelian", "210_9", "208_7", "208_8")}
 FAMILY = Family("catacomb", MODELS, pages.SKINS, LOOKS, reach=50.0, shade=.7, thin=(.6, .8, 1.0, 1.0))
 
 if __name__ == "__main__":

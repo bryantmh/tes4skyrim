@@ -13,6 +13,8 @@ from asset_convert.sources.source_view import GENERATED
 from core.release_assets import download_allowed, has_pack, pinned_pack, read_pin
 from output_layout import DATA_ROOT, asset_root, forget_summary, ledger_file
 
+from .redguard_swaps import write_swaps
+
 #: conversion_config.json key for the choice; absent until the user makes it, and then no output is touched.
 MODELS_KEY = 'redguardModels'
 MODELS_VANILLA, MODELS_OVERHAUL = 'vanilla', 'overhaul'
@@ -99,7 +101,7 @@ def unpack_overhaul(folder: Path, models: Path) -> bool:
     with zipfile.ZipFile(pack) as archive:
         wanted = placed(archive.namelist(), models)
         record = read_record(folder)
-        if (is_current(folder) and record['files'] == sorted(wanted)
+        if (is_current(folder) and set(wanted) <= set(record['files'])
                 and all((folder / rel).is_file() for rel in wanted)):
             print(f'  Visual overhaul: {len(wanted)} files are already in place')
             return True
@@ -119,6 +121,8 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
     done = True
     if choice == MODELS_OVERHAUL:
         done = unpack_overhaul(folder, Path(asset_root(export_dir, 'Redguard.esm')) / GENERATED / 'meshes')
+        if done:
+            write_record(folder, {*read_record(folder)['files'], *write_swaps(folder, Path(output_dir) / 'Redguard.esm')})
     elif choice == MODELS_VANILLA and (count := remove_overhaul(folder)):
         print(f"  Redguard's own models: {count} visual overhaul files removed from {folder}")
     forget_summary(folder)

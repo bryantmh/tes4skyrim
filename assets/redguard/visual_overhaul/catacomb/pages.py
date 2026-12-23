@@ -182,6 +182,13 @@ def ruby(size=256):
     return Skin(np.clip(color, 0, 1), .4 * cloud, np.full((size, size), .9, np.float32))
 
 
+def bead_glass(size=256):
+    """The torch plate's beads: dusky red glass, clouded and scratched."""
+    cloud = noise((size, size), (5, 5), 4, 8, .6)
+    color = np.array((.46, .17, .19)) * (1 + .22 * np.clip(cloud, -1, 1.2))[..., None]
+    return Skin(np.clip(color, 0, 1), .5 * cloud, np.full((size, size), .8, np.float32))
+
+
 def slate(stem):
     """Dressed slate, without the medallion some of its pages show."""
     return Page(stem, SLATE, (52, 53, 64)).finished()
@@ -190,7 +197,7 @@ def slate(stem):
 SKINS = {
     "208_0": partial(slate, "208_2"), "208_2": partial(slate, "208_2"), "208_10": partial(slate, "208_10"),
     "208_1": lattice, "208_3": zigzags, "208_6": arches, "208_7": tilework, "208_8": beading, "206_7": panels,
-    "carnelian": carnelian, "210_9": ruby,
+    "carnelian": carnelian, "glass": bead_glass, "210_9": ruby,
     "206_5": partial(surface, "206_5", STONE, blur=.8, form=.5), "205_0": partial(surface, "205_0", SAND, blur=4.0),
     "208_9": partial(surface, "208_9", SAND, blur=4.0, scale=16), "210_7": partial(surface, "210_7", GRAVE, blur=1.2),
     "210_5": partial(surface, "210_5", GRAVE, blur=1.6, form=.6), "210_8": partial(surface, "210_8", GRAVE, blur=1.6, form=.6),
