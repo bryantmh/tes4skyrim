@@ -1,0 +1,42 @@
+# Redguard's three shopkeepers trade through Skyrim's barter menu: Gerrick (general goods, RGGERRICKS), Falicia (the
+# Mage's Guild's potions, RGMGUILD) and J'ffer (books, RGJFFERS). Each keeps Cyrus's own line for it and their own
+# answer; the menu opens when the answer ends.
+
+case gerrick_barter
+run
+coc RGGERRICKS
+wait 120
+talk RGGERRICK
+ask "I'd like to make a purchase."
+hear 600 RGGERRICK What do you need
+wait 90
+shot gerrick_shop -- what Gerrick's shop offers Cyrus
+close BarterMenu
+bye
+end
+
+case falicia_barter
+run
+coc RGMGUILD
+wait 120
+talk RGFALICIA
+ask "What's for sale?"
+hear 600 RGFALICIA Magical potions
+wait 90
+shot falicia_shop -- what the Mage's Guild offers Cyrus
+close BarterMenu
+bye
+end
+
+case jffer_barter
+run
+coc RGJFFERS
+wait 120
+talk RGJFFER
+ask "I'd like to buy a book."
+hear 600 RGJFFER wisdom and folly
+wait 90
+shot jffer_shop -- what J'ffer's shop offers Cyrus
+close BarterMenu
+bye
+end

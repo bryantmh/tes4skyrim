@@ -486,6 +486,31 @@ resampled WAV. `SoundKeys` (as `TMRgState.SoundKey` makes them),
 `SoundRates`, `SoundSeconds`, `SoundReach` and `SoundLoops` find a variant;
 `EffectSeconds` and `EffectLoops` time the base entries.
 
+### <a id="merchants"></a>Merchants
+
+**Code:** `tes4_export/redguard_merchants.py`, `redguard_dialogue.Conversation._barter`,
+`redguard_engine/TMRgBought.psc`
+
+Redguard sells through its talk menus: "Buy items", a ware, "Buy", and the script takes the gold and gives the
+item. The user asked for Skyrim's own trade instead (2026-12-22). A person with `merchant` in
+`redguard_actors.json` (Gerrick, Falicia, J'ffer) keeps Cyrus's line and their recorded answer, as a line of
+Oblivion's Barter topic (DIAL 0x10F), so the importer's [vendor path](tes5_import_actors.md#vendor-factions) makes
+them a vendor and the line ends in the barter menu. The buying menus behind it are not exported.
+
+- **Stock** is what those menus can really sell (`wares`): each choice is followed with the variables the ones
+  before it set, to a route that gives an item for gold. Falicia's code can also sell the ring of invisibility and
+  four reagents, but no menu item leads there, so she sells three potions. A ware offered only while Cyrus has none
+  is one of a kind; any other is stocked five sales deep. The chest respawns, 2000 units under the keeper (XMRC).
+- **Prices.** An item's value is Redguard's price over 3.105, what Skyrim asks a new character (Speech 15) per
+  point of value, so the menu shows about Redguard's price.
+- **Gold and what they buy** are Skyrim's for the same kind of shop: `VendorGoldMisc` (750, Belethor),
+  `VendorGoldApothecary` (500, Arcadia), `VendorGoldSpells` (500, Urag).
+- **What a purchase told Redguard.** J'ffer's Elven Artifacts sets the flag `Flaskstart`, which eight people's
+  Flask topics wait on, and writes the log. `TMRgBought` on the book does it when Cyrus gets it.
+
+Urik's League insignia (100 gold), Nidal's temple tax and the boatman's fare are single deals inside a talk, not
+shops, and stay as they are.
+
 ### <a id="use-items"></a>Use items
 
 An item with its own use script (ITEM.INI `use_script` other than `INOUSE`)

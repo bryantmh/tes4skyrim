@@ -16,6 +16,7 @@ from collections import Counter
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
+from .redguard_merchants import wares
 from .redguard_routes import EQ, Cursor, Talk, follow, menu_items
 from .redguard_script import function_names, sentence_case, tag_string, wav_bytes
 
@@ -29,6 +30,10 @@ GOODBYE, TOP_LEVEL = 0x01, 0x02
 #: TES4 QUST DATA.Flags: start game enabled.
 START_GAME_ENABLED = 0x01
 DIALOGUE_QUEST, LOG_QUEST = 'RGDialogue', 'RGCyrusLog'
+#: The one DIAL every topic of a kind shares, by EditorID.
+SHARED = {'greeting': 'GREETING', 'barter': 'Barter'}
+#: Oblivion's engine-fixed Barter topic, and its DIAL DATA.Type (Service).
+BARTER, SERVICE = '0000010F', 5
 
 
 # ----------------------------------------------------------------------------
@@ -70,6 +75,8 @@ class Dialogue:
         self.leaves = {}
         self.topics, self.voices, self.unhandled = [], [], Counter()
         self.items = people.items
+        #: {actor: {ITEM.INI index: Ware}} of each shop.
+        self.shops = {}
         #: (map, marker, facing) every route's LoadWorld leads to; attach places their markers.
         self.places = set()
 
@@ -79,7 +86,7 @@ class Dialogue:
         return sentence_case(entry.text, self.nouns) if entry else None
 
     def topic(self, edid: str, name, kind: str) -> dict:
-        """A new topic ('top', 'choice' or 'greeting'), its EditorID unique."""
+        """A new topic ('top', 'choice', 'greeting' or 'barter'), its EditorID unique."""
         base, n = edid, 2
         while edid.upper() in self.edids:
             edid, n = f'{base}{n}', n + 1
@@ -207,14 +214,18 @@ class Conversation:
     def _menu(self, menu: int) -> None:
         """A topic per item of `menu`, a response per route its selection takes."""
         kind = 'top' if menu == self.main else 'choice'
+        merchant = menu == self.main and 'merchant' in self.d.people.table['people'].get(self.actor, {})
         for item in menu_items(self.talk, menu):
+            stock = wares(self.talk, menu, item) if merchant else {}
+            if stock:
+                self.d.shops[self.actor] = stock
+                self._barter(item, self._routes(item, menu))
+                continue
             topic = self.d.topic(f'RG{sanitize(self.actor)}{sanitize(tag_string(item.tag))}',
                                  self.d.text(item.tag) or tag_string(item.tag), kind)
             pick = pick_global(self.actor, menu)
             self.d.globals[('pick', pick)] = (pick, -1)
-            known = {item.selection_key: item.index}
-            known.update({c[0].key: c[0].value for c in item.conditions if len(c) == 1 and c[0].cmp == EQ})
-            routes = follow(self.talk, item.after.clone(), known, item.conditions, menu)
+            routes = self._routes(item, menu)
             if any(r.events[-1][0] == 'bye' for r in routes):
                 self.d.leaves.setdefault(pick, item.index)
             for route in sorted(routes, key=lambda r: -len(r.conditions)):
@@ -223,6 +234,29 @@ class Conversation:
                 self.menus[menu].append(topic)
             else:
                 self.d.topics.remove(topic)
+
+    def _routes(self, item, menu: int) -> list:
+        """Every route choosing `item` of `menu` takes."""
+        known = {item.selection_key: item.index}
+        known.update({c[0].key: c[0].value for c in item.conditions if len(c) == 1 and c[0].cmp == EQ})
+        return follow(self.talk, item.after.clone(), known, item.conditions, menu)
+
+    def _barter(self, item, routes: list) -> None:
+        """The shop's item as lines of the Barter topic, whose end opens Skyrim's barter menu: Cyrus's line and the
+        answer, once each, whatever Cyrus already owns.
+
+        See: docs/commentary/tes4_export_redguard.md#merchants
+        """
+        topic = self.d.topic(f'RG{sanitize(self.actor)}{sanitize(tag_string(item.tag))}', None, 'barter')
+        said = {}
+        for route in routes:
+            player, lines, effects = route_segments(route.events)[0]
+            said.setdefault((player, tuple(lines)), (effects, []))[1].append(route.conditions)
+        for (player, lines), (effects, met) in said.items():
+            shared = [c for c in met[0] if all(c in other for other in met)
+                      and not any(a.key.startswith('FN:HaveItem:') for a in c)]
+            topic['infos'].append({'conditions': self.conditions(shared), 'prompt': self.d.text(player), 'lines': list(lines),
+                                   'script': self.result_script(effects), 'choices': [], 'goodbye': False})
 
     def add_path(self, topic: dict, route, menu: int, pick: str = '') -> None:
         """A route as responses: the first on `topic`, each later line of Cyrus's in a child topic it offers.
@@ -318,18 +352,19 @@ def route_segments(events: list) -> list:
 
 def write_records(d: Dialogue) -> None:
     """DIAL and INFO per topic, a GLOB per global, the dialogue quest and Cyrus's log."""
-    run, greetings = d.run, [t for t in d.topics if t['kind'] == 'greeting']
-    topics = [t for t in d.topics if t['kind'] != 'greeting']
+    run, topics = d.run, [t for t in d.topics if t['kind'] not in SHARED]
+    shared = [t for kind in SHARED for t in d.topics if t['kind'] == kind]
     fids = {t['edid']: run.form_id(f'dial:{t["edid"]}') for t in topics}
-    if greetings:
-        fids['GREETING'] = run.form_id('dial:GREETING')
-        run.out['DIAL'].append((fids['GREETING'], _dial_lines(d, 'GREETING', 'GREETING', 0)))
+    for edid in dict.fromkeys(SHARED[t['kind']] for t in shared):
+        kind, fids[edid] = (SERVICE, BARTER) if edid == SHARED['barter'] else (0, run.form_id(f'dial:{edid}'))
+        run.taken.add(fids[edid])
+        run.out['DIAL'].append((fids[edid], _dial_lines(d, edid, edid, 0, kind=kind)))
     for t in topics:
         flags = TOP_LEVEL if t['kind'] == 'top' else 0
         said = ['ScriptSaid=1'] if t['kind'] == 'line' else []
         run.out['DIAL'].append((fids[t['edid']], _dial_lines(d, t['edid'], t['name'], flags, t.get('sites', ())) + said))
-    for t in topics + greetings:
-        parent = fids['GREETING' if t['kind'] == 'greeting' else t['edid']]
+    for t in topics + shared:
+        parent = fids[SHARED.get(t['kind'], t['edid'])]
         for n, info in enumerate(t['infos']):
             fid = run.form_id(f'info:{t["edid"]}:{n}')
             run.out['INFO'].append((fid, _info_lines(d, parent, info, fids)))
@@ -341,13 +376,13 @@ def write_records(d: Dialogue) -> None:
     _quests(d)
 
 
-def _dial_lines(d: Dialogue, edid: str, name: str, flags: int, sites=()) -> list:
-    """A topic's DIAL keys: in the dialogue quest, a regular topic; `sites` its speak-as call sites.
+def _dial_lines(d: Dialogue, edid: str, name: str, flags: int, sites=(), kind: int = 0) -> list:
+    """A topic's DIAL keys: in the dialogue quest, of DATA.Type `kind`; `sites` its speak-as call sites.
 
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     return [f'EditorID={edid}', 'QuestCount=1', f'Quest[0]={d.quest}', f'FULL={escape_value(name or "")}',
-            'DATA.Type=0', f'DATA.Flags={flags}'] + [f'SpeakAs[{k}]={site}' for k, site in enumerate(sorted(sites))]
+            f'DATA.Type={kind}', f'DATA.Flags={flags}'] + [f'SpeakAs[{k}]={site}' for k, site in enumerate(sorted(sites))]
 
 
 def _info_lines(d: Dialogue, parent: str, info: dict, fids: dict) -> list:

@@ -139,10 +139,24 @@ UESP order: cell (prisoner, rusty key, stone block, climb the rope) -> hallways 
 buttons (F: 1 clears, 2+3 right, 3+4 center, 4+2 left) -> three runes (G right, M center, P left) -> rune door ->
 ropes at R, swing to the balcony, lever at S -> exit V.
 
+## Shops -- 🟢 Gerrick, Falicia and J'ffer trade through the barter menu (`redguard_merchants/`)
+- USER 12-22: every merchant Skyrim-style. Was: their buying menus as dialogue, no barter menu, nothing could be
+  sold ([merchants](../commentary/tes4_export_redguard.md#merchants)).
+- Measured on the kept game with real key presses: Elven Artifacts 40 (Redguard 40; player 140 to 100, J'ffer 500 to
+  540), sold back for 4; `RGFlagFlaskstart` 0 to 1 and `RGCyrusLog` 48080 set by the purchase; shovel 30 (30), Dwarven
+  Lore 52 (54), aloe 6 each (15 for three), feather 9 (10), health potion 24 (25). A one-of-a-kind ware leaves the list.
+- No FormID moved; 26 DIAL and 89 INFO of the old buying menus are gone. No `redguard_main` case is reached.
+
 ## Coverage
 Cyrus's log: 10 of the 138 entries the scripts write are reached by the cases (2026-12-16, last full run).
 
 ## Open
+- J'ffer's talk sometimes closes by itself at test speed (12-22: one tick after it opened in 3 of 8 talks, once just
+  before his barter menu, which still opened, so `jffer_barter` failed its `bye` in 1 of 5 runs). In 2 of the 3 his
+  greeting (`Say`, asked just before the talk) began 2-3 ticks after it opened; a line's voice file loads in real
+  time, so at 20x the window is about 20 times play's. It did not come back on the same script: 0 of 14 talks, 0 of
+  24 at varied waits. Yielding in `WalkTo` when a talk cuts a walk short had no measurable effect (reverted). Once
+  in that session he fell through the floor at (340, -287) on a cell load (0 of 14 loads without talks).
 - 🔴 NEEDS CLIMBING (12-18): ledge climbing was removed (USER: recommend a climbing mod such as SkyParkour where a
   ledge is needed). Main-path spots past Skyrim's jump: the step past door B (210 above the hall, 0710) and the
   right rune's ring (140+ above the trench, 0730). Not yet tried with SkyParkour.

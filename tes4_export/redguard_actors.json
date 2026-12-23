@@ -125,7 +125,11 @@
       "race": "wood elf",
       "female": true,
       "outfit": "0009D5E0",
-      "hair": "000EC3C6"
+      "hair": "000EC3C6",
+      "merchant": {
+        "services": ["ingredients", "magic items", "potions"],
+        "gold": "072AE8"
+      }
     },
     "FAVIS": {
       "name": "Favis",
@@ -141,6 +145,10 @@
       "morph": {
         "nose_forward": 1.0,
         "chin_forward": 0.5
+      },
+      "merchant": {
+        "services": ["weapons", "armor", "clothing", "books", "ingredients", "lights", "apparatus", "misc", "potions"],
+        "gold": "072AE7"
       }
     },
     "ISZARA": {
@@ -160,7 +168,11 @@
       "name": "J'ffer",
       "race": "khajiit",
       "outfit": "0007144A",
-      "hair": "000D335B"
+      "hair": "000D335B",
+      "merchant": {
+        "services": ["books"],
+        "gold": "072AEC"
+      }
     },
     "JOTO": {
       "name": "Joto",

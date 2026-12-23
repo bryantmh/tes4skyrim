@@ -30,6 +30,7 @@ from .redguard_weapons import load_table
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
+from .redguard_merchants import export_merchants
 from .redguard_scene import to_skyrim_point
 from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
@@ -256,6 +257,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         dialogue = export_dialogue(run, people, sites)
         scripts = export_scripts(run, people, dialogue, sites)
         attach_scripts(scripts)
+        export_merchants(run, people, dialogue)
         export_pathgrids(run, sites)
         write_dialogue(dialogue)
     out_dir = str(record_dir(export_dir, REDGUARD_NAME))
