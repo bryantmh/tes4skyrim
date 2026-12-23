@@ -107,7 +107,13 @@ needs which stages and events each case actually runs (open: see Status).
   `--sweep` (questline progress, or a regression run the user asked for; `full_run.py` passes it). Archived
   sessions: of 2,217 case runs, 1,441 covered a range, in 49 of 203 sessions.
 - **Gate:** for each plugin the session built, the Stop hook wants a `case_reach map` after the build and a run of
-  every case it lists after the map, or `REACH PENDING: <plugin> -- <next step>` in the reply.
+  the cases on it that its own change can affect, and says `UNRELATED CASES: <plugin> -- <why>` for the others (with no
+  map when its change can affect none), or `REACH PENDING: <plugin> -- <next step>`. `output/` is shared, so the map
+  holds every session's changes since its snapshot, and names the quest, records and scripts behind each case. Until
+  2026-12-23 the gate demanded every listed case, and a session that had changed only waterfalls ran four quest cases.
+  They were on the list by mistake: the snapshot, taken during a scripts build, held 908 of 4,175 scripts,
+  and the 3,268 it lacked counted as changed. Scripts the snapshot's own records use but it lacks now mark it incomplete,
+  and only those it holds are compared.
 - Workflow: one change at a time: change, build, map, run the listed cases, next change.
 
 ## 4. Proof that is easy to take

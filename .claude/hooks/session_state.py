@@ -207,7 +207,7 @@ def summary(state: dict) -> list:
     for case, why in state['unfreezes']:
         lines.append('UNFROZEN by this session: %s -- %s (name it in your final reply)' % (case, why))
     for plugin, built in state.get('builds', {}).items():
-        lines.append('built %s at %s; reach map: %s (run every case it lists, each --from X --to X)' % (
+        lines.append('built %s at %s; reach map: %s (run only the cases your own change can affect, each --from X --to X)' % (
             plugin, built, state.get('reach', {}).get(plugin, 'NONE YET: python -m tools.live.case_reach map -f '
                                                               + plugin)))
     folders = []

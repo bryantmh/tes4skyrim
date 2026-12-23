@@ -239,9 +239,12 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
   open does not matter for updates; say it needs a deploy.
 - **Then measure the blast radius:** count every site the change touches (at
   least in the file worked on, or its master if few), read each that now behaves
-  differently, report counts and regressions, fix them. In game: `python -m
-  tools.live.case_reach map -f <plugin>` lists the E2E cases it reaches; run each
-  `--from X --to X`, nothing more (`--sweep` only for questline progress).
+  differently, report counts and regressions, fix them.
+- 🛑 **Never run a test your change cannot affect** (water, terrain, meshes, textures
+  and sound reach no quest case). `python -m tools.live.case_reach map -f <plugin>`
+  lists candidates with the reason for each, from EVERY session's changes: run only
+  those your own change can affect, each `--from X --to X`, and write `UNRELATED
+  CASES: <plugin> -- <why>` for the rest (`--sweep` only for questline progress).
 - **`-f` takes the plugin filename** (`TR_Mainland.esm`, not the mod folder);
   a wrong name builds a phantom plugin whose sidecar breaks the real one
   ([pipeline](docs/reference/pipeline.md#-f-takes-the-plugin)). `--list-mods`

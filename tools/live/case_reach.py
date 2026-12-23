@@ -1,4 +1,4 @@
-"""Which E2E cases a converter change reaches, from authored links only.
+"""Which E2E cases a rebuilt plugin's changes reach, from authored links only.
 
 `snapshot -f P` keeps P's output plugin and its scripts' models before a change; after the build, `map -f P`
 diffs the output against them and lists every case the change reaches, each with the command that proves it, in
@@ -9,6 +9,9 @@ under it, every record whose conditions name it, the scripts on all of those (al
 those scripts' properties bind and their scripts. Scripts are compared function by function (`psc_units`): a
 changed function reaches the scripts that call it, transitively, and the children that inherit it.
 A Morrowind-format plugin has no QUST (journal and dialogue run in the runtime): all its folders' cases are reached.
+
+The output is shared: the list holds what every session changed since the snapshot. Each case comes with the quest,
+records and scripts that put it there; a session runs only those its own change can affect.
 
 See: docs/plans/e2e_blast_radius_and_proof.md#3-run-exactly-the-cases-a-change-reaches
 """
@@ -36,6 +39,8 @@ REACH_DIR = os.path.join(case_ledger.REPO, 'temp', 'case_reach')
 #: A case step naming a quest: the stage and journal functions of both script languages.
 QUEST_WORD = re.compile(r'\b(?:GetStageDone|GetStage|SetStage|GetQuestRunning|GetQuestCompleted|StartQuest|'
                         r'StopQuest|CompleteQuest|Journal|GetJournalIndex|SetJournalIndex)\s+"?(\w+)', re.I)
+#: How many records and scripts a reached case names as its reason.
+NAMED = 4
 #: GRUP type holding a topic's INFOs; its label is the DIAL's FormID.
 GRP_TOPIC_CHILDREN = 7
 #: The snapshot's script units, beside its copy of the plugin.
@@ -98,9 +103,19 @@ def changes(plugin: str) -> tuple:
     if not os.path.isfile(before) or not os.path.isfile(os.path.join(folder, UNITS_FILE)):
         raise SystemExit('no snapshot of %s: run `case_reach snapshot -f %s` before the change' % (plugin, plugin))
     fids = esm_diff.changed_records(before, str(output_plugin(plugin)))
-    new = script_units(plugin)
-    changed = psc_units.changed_units(psc_semantic_diff.read_models(Path(folder) / UNITS_FILE)['units'], new)
+    old, new = psc_semantic_diff.read_models(Path(folder) / UNITS_FILE)['units'], script_units(plugin)
+    changed = psc_units.changed_units(old, new)
+    missing = missing_scripts(read_links(before), old, new)
+    if missing:
+        print('The snapshot was taken while its scripts were being built (%d its records use are missing): only the %d '
+              'scripts it holds are compared.' % (len(missing), len(old)))
+        changed = {(script, unit) for script, unit in changed if script in old}
     return fids, changed, psc_units.reached_scripts(new, changed)
+
+
+def missing_scripts(links: Links, old: dict, new: dict) -> set:
+    """Scripts the snapshot's records use (`links`) that its units `old` lack and the rebuilt ones `new` have."""
+    return {name for names in links.scripts.values() for name in names if name not in old and name in new}
 
 
 def vmad_links(links: Links, fid: int, sig: bytes, data: bytes) -> None:
@@ -138,11 +153,11 @@ def record_links(links: Links, record, stack) -> None:
 
 
 @lru_cache(maxsize=None)
-def read_links(plugin: str) -> Links:
-    """The authored links of converted `plugin`, read once per run."""
-    with open(output_plugin(plugin), 'rb') as f:
+def read_links(path: str) -> Links:
+    """The authored links of the converted plugin at `path`, read once per run."""
+    with open(path, 'rb') as f:
         raw = f.read()
-    links = Links(names=masters(raw[:header_end(raw)]) + [plugin.lower()])
+    links = Links(names=masters(raw[:header_end(raw)]) + [os.path.basename(path).lower()])
     for record, stack in walk(raw):
         if record.sig in (b'QUST', b'DIAL', b'INFO') or b'VMAD' in record.body or b'CTDA' in record.body:
             record_links(links, record, stack)
@@ -174,22 +189,28 @@ def folder_plugin(folder: str) -> str:
         return f.read().strip()
 
 
+def reason(quest: str, fids: set, scripts: set) -> str:
+    """Why a case is reached: its `quest` and the first changed records and scripts the quest reaches."""
+    named = ['%08X' % fid for fid in sorted(fids)[:NAMED]] + sorted(scripts)[:NAMED]
+    return '%s: %d changed records, %d scripts running changed code (%s)' % (quest, len(fids), len(scripts), ', '.join(named))
+
+
 def folder_reach(folder: str, plugin: str, fids: set, scripts: set, source: list) -> list:
-    """The cases of `folder` a change of `plugin` (`fids` named in file list `source`, `scripts`) reaches."""
+    """(case, why) of `folder` for each a change of `plugin` (`fids` named in file list `source`, `scripts`) reaches."""
     played = folder_plugin(folder)
     if plugin.lower() not in file_list(output_plugin(played), played):
         return []
-    links = read_links(played)
+    links = read_links(output_plugin(played))
     cases = case_ledger.case_texts(folder)
     if not links.quests:
-        return [name for name, _file, _text in cases]
+        return [(name, 'a Morrowind-format plugin: every case of its folders') for name, _file, _text in cases]
     mine = translated(fids, source, links.names)
     reached = []
     for name, _file, text in cases:
         for quest in {m.group(1).lower() for m in QUEST_WORD.finditer(text)} & links.quests.keys():
             got, names = closure(links, links.quests[quest])
             if got & mine or names & scripts:
-                reached.append(name)
+                reached.append((name, reason(quest, got & mine, names & scripts)))
                 break
     return reached
 
@@ -203,14 +224,16 @@ def command(folder: str, case: str) -> str:
 def map_reach(plugin: str) -> dict:
     """Diffs `plugin` against its snapshot, writes and returns the cases the change reaches."""
     fids, functions, scripts = changes(plugin)
-    source = file_list(os.path.join(snapshot_dir(plugin), plugin), plugin)
+    before = os.path.join(snapshot_dir(plugin), plugin)
+    source = file_list(before, plugin)
     found = []
     for folder in case_ledger.case_folders():
         rel = os.path.relpath(folder, case_ledger.REPO).replace('\\', '/')
-        found += [{'folder': rel, 'case': c, 'run': command(rel, c)}
-                  for c in folder_reach(folder, plugin, fids, scripts, source)]
+        found += [{'folder': rel, 'case': case, 'why': why, 'run': command(rel, case)}
+                  for case, why in folder_reach(folder, plugin, fids, scripts, source)]
     reach = {'plugin': plugin, 'at': datetime.datetime.now().isoformat(timespec='seconds'),
-             'changed_records': len(fids), 'changed_functions': sorted('%s.%s' % pair for pair in functions),
+             'since': datetime.datetime.fromtimestamp(os.path.getmtime(before)).isoformat(' ', 'minutes'),
+             'new_masters': file_list(output_plugin(plugin), plugin) != source, 'changed_records': len(fids), 'changed_functions': sorted('%s.%s' % pair for pair in functions),
              'scripts_running_changed_code': len(scripts), 'cases': found}
     with open(reach_path(plugin), 'w', encoding='utf-8') as f:
         json.dump(reach, f, indent=1)
@@ -230,8 +253,12 @@ def main() -> int:
     print('%s: %d records and %d functions changed, %d scripts run changed code; %d cases reached (%s)'
           % (args.plugin, reach['changed_records'], len(reach['changed_functions']),
              reach['scripts_running_changed_code'], len(reach['cases']), reach_path(args.plugin)))
+    print('This is what EVERY session changed since %s. Run only the cases your own change can affect; for the rest your '
+          'reply says "UNRELATED CASES: %s -- <why>".' % (reach['since'], args.plugin))
+    if reach['new_masters']:
+        print('The plugin has other masters than then, so its FormIDs moved and nearly every record counts as changed.')
     for item in reach['cases']:
-        print('  ' + item['run'])
+        print('  %s\n    why: %s' % (item['run'], item['why']))
     return 0
 
 

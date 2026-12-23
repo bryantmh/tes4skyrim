@@ -77,8 +77,10 @@ python -m tools.live.test_instance --instance 2 mwtest --cases <folder> --sweep 
 python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --instance 2 --token T --out temp/<task>/rc [--tool questtest]
 ```
 
-- 🛑 **Run exactly the cases your change reaches**, each on its own, after `case_reach map`; the Stop hook holds
-  the turn until each listed case has run since the map (or the reply says `REACH PENDING: <plugin> -- <next>`).
+- 🛑 **Run only cases your own change can affect**, each on its own. `case_reach map` lists candidates from every
+  session's changes, with the reason for each. A change no quest case can notice (water, terrain, meshes, textures,
+  sound) runs none. The Stop hook wants the ones that are yours run, `UNRELATED CASES: <plugin> -- <why>` for the
+  rest, or `REACH PENDING: <plugin> -- <next>`.
   A run of several cases is refused without `--sweep`.
 
 - `--fast` = iFPSClamp 6 + god mode. 🛑 Never slow the game: no `pace` step in

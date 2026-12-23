@@ -128,21 +128,25 @@ def session_problems(state: dict, said: str) -> list:
 
 
 def reach_problems(state: dict, said: str) -> list:
-    """What the reply owes for each plugin built: a reach map after the build, and a run of every case it lists."""
+    """What the reply owes for each plugin built: that its change can reach no case, or a reach map after the build, a run
+    of the cases its own change can affect, and why the others are unrelated."""
     found = []
     for plugin, built in state.get('builds', {}).items():
         mapped = state.get('reach', {}).get(plugin, '')
-        if 'REACH PENDING: %s' % plugin in said:
+        if 'REACH PENDING: %s' % plugin in said or re.search(r'UNRELATED CASES: %s -- \w' % re.escape(plugin), said):
             continue
         if mapped < built:
-            found.append('you built %s: run `python -m tools.live.case_reach map -f %s` and each case it lists, or '
-                         'say "REACH PENDING: %s -- <next step>"' % (plugin, plugin, plugin))
+            found.append('you built %s: if your change cannot affect any quest case, say "UNRELATED CASES: %s -- <why>"; '
+                         'else run `python -m tools.live.case_reach map -f %s` and the cases your change can affect, or '
+                         'say "REACH PENDING: %s -- <next step>"' % (plugin, plugin, plugin, plugin))
             continue
         ran = {run['from'] for run in state.get('runs', []) if run['at'] >= mapped}
         owed = [item['case'] for item in reach_list(plugin) if item['case'] not in ran]
         if owed:
-            found.append('%d cases reached by your %s change are not run since its map: %s; run each, or say '
-                         '"REACH PENDING: %s -- <next step>"' % (len(owed), plugin, ', '.join(owed[:10]), plugin))
+            found.append('%d cases on the %s map are not run since: %s. The map holds every session\'s changes: run only '
+                         'those YOUR change can affect, and for the rest say "UNRELATED CASES: %s -- <why>"; for runs '
+                         'still to come "REACH PENDING: %s -- <next step>"' % (
+                             len(owed), plugin, ', '.join(owed[:10]), plugin, plugin))
     return found
 
 

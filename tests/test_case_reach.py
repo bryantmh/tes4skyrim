@@ -106,3 +106,23 @@ def test_closure_takes_topics_conditions_bindings_and_scripts():
 def test_built_plugin_names_record_and_script_builds_only(tracker, command, plugin):
     """Only builds that rewrite a plugin's records or scripts are tracked."""
     assert tracker.built_plugin(command) == plugin
+
+
+def test_a_snapshot_taken_during_a_build_is_noticed():
+    """A script the old records use, absent from the old units, was not built yet; one no old record uses is new."""
+    links = case_reach.Links(names=['p.esm'])
+    links.scripts[1] = {'a', 'late', 'vanilla'}
+    assert case_reach.missing_scripts(links, {'a': {}}, {'a': {}, 'late': {}, 'fresh': {}}) == {'late'}
+
+
+def test_the_gate_takes_unrelated_cases_with_a_reason(tracker, monkeypatch):
+    """A listed case that did not run is owed, unless the reply says why the plugin's cases are unrelated."""
+    spec = importlib.util.spec_from_file_location('proof_gate', os.path.join(HOOKS, 'proof_gate.py'))
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    monkeypatch.setattr(gate, 'reach_list', lambda plugin: [{'case': 'a'}])
+    mapped = {'builds': {'P.esm': '1'}, 'reach': {'P.esm': '2'}}
+    assert len(gate.reach_problems(mapped, '')) == 1
+    assert len(gate.reach_problems(mapped, 'UNRELATED CASES: P.esm -- ')) == 1
+    for state in (mapped, {'builds': {'P.esm': '1'}}):
+        assert gate.reach_problems(state, 'UNRELATED CASES: P.esm -- only water changed') == []
