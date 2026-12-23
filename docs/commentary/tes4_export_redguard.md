@@ -709,6 +709,48 @@ ring of stones. An anvil opens the forge's list, so the palace forge stays scene
   its near edge about 35 units past the ladle, so he stirred the bare grate; a stool would mend only the height.
 - Pieces moved by the console on an instance lie: hanging pots drop from their chains. Judge them placed by the plugin.
 
+### <a id="furniture"></a>Chairs and beds
+
+**Code:** `tes4_export/redguard_furniture.py`, `redguard_furniture.json`
+
+Redguard's chairs and beds are scenery. Each upright one (55 references, 10 kinds) stands on a FURN: its mesh is the
+model with its user's floor at zero and Oblivion's entry markers, so the import and the mesh stage treat it as they
+treat Oblivion's furniture. The reference moves by the same height, so nothing moves on screen.
+
+- `at` and `facing` were read off each model and then checked in game, one user a model (the mages' two
+  share a seat; one was tried). A sleeper's
+  `facing` runs from head to feet. The palace bunks lie head to the south wall, their footlockers to the north.
+- `lowered` brings a seat down where Redguard's is higher than a Skyrim sitter's hips (7 units on the tavern's and the
+  camp's chairs, 9 on the mages'); the back stays.
+- **Look at sleep with an NPC.** The player never lies down. `DefaultSleepAnytimeNoLockNoWarn` (0010F6A0) on an actor
+  placed near the bed does it; `activate` on furniture from the console does nothing for an NPC.
+- **Owners** are by cell and, where a cell has beds of several people, by the spot. One of Brennan's two beds is free,
+  for Cyrus. The jail's bunks are nobody's.
+
+Still scenery, on purpose: chairs lying on their sides; `HT_CHAIR`, the harbor tower's lookout seat, 208 units up a
+ladder; `NCBENCH`, the necropolis's slabs, 64 units high; `T_BENCH`, the temple's altar, which a script uses; `CV_TELE`,
+the Dwarven teleporter's seats, also a script's.
+
+### <a id="inn"></a>The Draggin' Tale's rooms
+
+**Code:** `tes4_export/redguard_inn.py`, `redguard_inn.json`, `redguard_inn_lines.json`,
+`redguard_engine/RGRentedBed.psc`
+
+Redguard has one inn and it has no bed. Its gallery is bare, so two rooms stand there: partitions in the tavern's own
+stone, timber and plaster, the lighthouse's door made to fit, and Redguard's bed, table, chair and candles. They are
+references of their own, not a changed tavern mesh, so they are the same with and without the visual overhaul.
+
+- Dreekius rents the far room as Skyrim's innkeepers do: 10 gold for a day. The result script takes the gold, sets
+  `RGRoomUntil` and gives the player the bed; `RGRentedBed` on the bed gives it back when the day is over.
+- The other bed is Tobias's.
+- The gallery's upper walls (from z 352) stand in to x 575 and y 272, over the recess the beds and tables use. A candle
+  beyond that is inside the ledge.
+- The rent ends at `GameDaysPassed + 1 + GameHour / 24`: converted scripts read `GameDaysPassed` as whole days, as
+  Oblivion did, so without the hour the room was lost at midnight.
+- The three lines are generated in Dreekius's voice and ship in the [guard voices](#guard-voices) pack.
+- After a change to the partitions, the mesh and collision caches must be scanned again before the import, or the
+  navmesh runs through the walls (measured 2026-12-22).
+
 ### <a id="containers-loot"></a>Crates and barrels to search
 
 **Code:** `tes4_export/redguard_containers.py`, `redguard_loot.json`
@@ -1015,8 +1057,11 @@ A distance between spectra (LSD) does not hear the buzz; `redguard-voice/scripts
 
 ### <a id="guard-voices"></a>Guard voices
 
-**Code:** `tes4_export/redguard_guard_voices.py`, `redguard_crime.py` (`Talk`); the pack is made in
+**Code:** `tes4_export/redguard_guard_voices.py`, `redguard_talk.py` (`Talk`); the pack is made in
 `assets/redguard/guard_voices/`
+
+The pack has two speakers, the guards and [Dreekius](#inn); `voices.json` gives each one's lines, prompts and the
+recordings its likeness is measured against.
 
 A line of `redguard_crime_lines.json` is either one Redguard recorded (`recorded`, its RTX tag) or generated. Nine are
 recorded: six for a fight, two for trespassing, one for an assault. A Skyrim player is any race, so no line calls the

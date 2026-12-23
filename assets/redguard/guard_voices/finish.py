@@ -48,8 +48,8 @@ def silences(level: np.ndarray, start: int, stop: int) -> list:
 class Judge:
     """The models that time, hear and recognize a take."""
 
-    def __init__(self, prompts: list):
-        """Load them; the voice to be like is the mean of the prompt files."""
+    def __init__(self, prompts: Path):
+        """Load them; `prompts` holds the recordings each speaker is recognized by."""
         from chatterbox.models.voice_encoder import VoiceEncoder
         from huggingface_hub import hf_hub_download
         from safetensors.torch import load_file
@@ -62,7 +62,14 @@ class Judge:
         self.speaker = VoiceEncoder()
         self.speaker.load_state_dict(load_file(hf_hub_download('ResembleAI/chatterbox', 've.safetensors')))
         self.speaker.eval()
-        self.own = np.mean([self.voice(librosa.load(str(path), sr=RATE)[0]) for path in prompts], axis=0)
+        self.prompts, self.own = prompts, {}
+
+    def likeness(self, audio: np.ndarray, like: list) -> float:
+        """How near a clip is to the mean voice of the prompts `like`."""
+        if tuple(like) not in self.own:
+            own = np.mean([self.voice(librosa.load(str(self.prompts / f'{name}.wav'), sr=RATE)[0]) for name in like], axis=0)
+            self.own[tuple(like)] = own / np.linalg.norm(own)
+        return round(float(self.voice(audio) @ self.own[tuple(like)]), 3)
 
     def voice(self, audio: np.ndarray) -> np.ndarray:
         """The speaker embedding, of length 1; a short clip is repeated to three seconds."""
@@ -82,11 +89,11 @@ class Judge:
             at += len(word) + 1
         return found
 
-    def scores(self, audio: np.ndarray, text: str) -> dict:
-        """What Whisper hears, how many of the words it misses, and the likeness to the voice."""
+    def scores(self, audio: np.ndarray, line: dict) -> dict:
+        """What Whisper hears, how many of the line's words it misses, and the likeness to its speaker's voice."""
         heard = self.hear({'raw': audio.copy(), 'sampling_rate': RATE})['text'].strip()
-        return {'heard': heard, 'missed': sum(word not in words_of(heard) for word in words_of(text)),
-                'likeness': round(float(self.voice(audio) @ self.own / np.linalg.norm(self.own)), 3)}
+        return {'heard': heard, 'missed': sum(word not in words_of(heard) for word in words_of(line['text'])),
+                'likeness': self.likeness(audio, line['like'])}
 
 
 def ending(level: np.ndarray, times: list, count: int) -> tuple:
@@ -124,7 +131,7 @@ def finished(path: Path, line: dict, judge: Judge, target: float) -> tuple:
     whole = whole * 10 ** ((target - loudness(whole, OUT_RATE)) / 20)
     whole *= min(1, 0.97 / np.abs(whole).max())
     return (np.pad(whole, (int(BEFORE * OUT_RATE), int(AFTER * OUT_RATE))),
-            {**judge.scores(audio[:stop * HOP], line['text']), 'silent_end': silent})
+            {**judge.scores(audio[:stop * HOP], line), 'silent_end': silent})
 
 
 def main() -> None:
@@ -135,7 +142,7 @@ def main() -> None:
     waiting = [path for path in sorted((work / 'raw').glob('*.wav')) if path.stem not in scores]
     if not waiting:
         return
-    judge = Judge(sorted((work / 'prompts').glob('*.wav')))
+    judge = Judge(work / 'prompts')
     target = float(np.median([loudness(*soundfile.read(str(path))) for path in (work / 'recorded').glob('*.wav')]))
     for path in waiting:
         clip, scores[path.stem] = finished(path, lines[path.stem.split('__')[0]], judge, target)

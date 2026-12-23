@@ -1,0 +1,5 @@
+[
+ {"key": "rent_yes", "text": "The far room upstairs is yours until this time tomorrow. Sleep well, softskin."},
+ {"key": "rent_poor", "text": "Ten gold, softskin. My studies don't pay for themselves."},
+ {"key": "rent_already", "text": "You have the room already. Up the stairs, at the far end."}
+]

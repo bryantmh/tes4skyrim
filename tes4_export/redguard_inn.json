@@ -1,0 +1,21 @@
+{
+ "doorway": 72,
+ "walls": [
+  {"from": [346, 62], "to": [358, 333]},
+  {"from": [346, 50], "to": [611, 62], "doorway": [366, 438]},
+  {"from": [440, -178], "to": [452, 50], "doorway": [-40, 32]},
+  {"from": [440, -190], "to": [611, -178]}
+ ],
+ "doors": [
+  {"hinge": [438, 52], "turn": 0},
+  {"hinge": [442, -40], "turn": 90}
+ ],
+ "furniture": [
+  {"model": "NEWBED", "at": [567, 170], "up": 24, "turn": 0, "rented": true},
+  {"model": "FURNTBL2", "at": [420, 292], "up": 35, "turn": 0},
+  {"model": "FURNCHR1", "at": [420, 236], "up": 28, "turn": 0},
+  {"model": "NEWBED", "at": [569, -100], "up": 24, "turn": 180},
+  {"model": "FURNTBL2", "at": [558, 10], "up": 35, "turn": 0}
+ ],
+ "candles": [[440, 263, 332], [560, 12, 332]]
+}

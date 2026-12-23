@@ -104,7 +104,7 @@ def test_a_fine_is_offered_only_to_one_who_can_pay(tmp_path):
 def test_a_voiced_line_gets_its_file_and_the_rest_are_subtitles(tmp_path):
     """A line with a voice has the file its response names; one without is a Silent subtitle."""
     run = SimpleNamespace(out=defaultdict(list), form_id=lambda key: '0100ABCD' if key == crime.GUARD_CLASS else key.replace(':', '-'), meshes=tmp_path / 'meshes')
-    talk = crime.Talk(run, _dialogue(), {'steal_1': b'thief'})
+    talk = crime.guard_talk(run, _dialogue(), {'steal_1': b'thief'})
     for key in ('steal_1', 'steal_2'):
         talk.say(key, key, ('Steal', 'topic'), 0, [])
     folder = tmp_path / 'sound' / 'voice' / 'Redguard.esm' / 'Imperial' / 'm'

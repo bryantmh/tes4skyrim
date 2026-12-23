@@ -1,4 +1,5 @@
-"""The town guards' crime lines and their voices: those Redguard recorded, the rest a downloaded pack in the same voice.
+"""The lines the conversion adds (the town guards' on crime, Dreekius's on rent) and their voices: those Redguard
+recorded, the rest a downloaded pack in the speakers' own voices.
 
 See: docs/commentary/tes4_export_redguard.md#guard-voices
 """
@@ -18,6 +19,8 @@ from output_layout import DATA_ROOT
 
 #: The lines: key, topic, text, the RTX tag of one Redguard recorded, and the seconds of it left out (`without`).
 LINES = Path(__file__).with_name('redguard_crime_lines.json')
+#: The innkeeper's lines, all generated: key and text.
+INN_LINES = Path(__file__).with_name('redguard_inn_lines.json')
 #: The pack an export accepts: its release and SHA-256 (written by the pack's build.py).
 PACK_PIN = Path(__file__).with_name('redguard_voices.json')
 PACK_NAME = 'redguard_voices.zip'
@@ -35,6 +38,11 @@ def pack_path() -> Path:
 def crime_lines() -> list:
     """The guards' crime lines."""
     return json.loads(LINES.read_text('utf-8'))
+
+
+def inn_lines() -> list:
+    """The innkeeper's lines on renting a room."""
+    return json.loads(INN_LINES.read_text('utf-8'))
 
 
 def without(recording: bytes, start: float, stop: float) -> bytes:
@@ -81,9 +89,9 @@ def _pack_voices(config: dict) -> dict:
     """{line key: .wav bytes} of the pack's lines; {} (reason printed) without it."""
     path = pinned_pack(PACK_PIN, pack_path(), 'Guard voices', download_allowed(config))
     if path is None:
-        print('  Guard voices: the guards speak of crime in subtitles only in this export.')
+        print('  Added voices: the guards speak of crime, and Dreekius of rent, in subtitles only in this export.')
         return {}
     with zipfile.ZipFile(path) as pack:
         said = json.loads(pack.read(PLAN_NAME))
-        return {line['key']: pack.read(f'{line["key"]}.wav') for line in crime_lines()
+        return {line['key']: pack.read(f'{line["key"]}.wav') for line in crime_lines() + inn_lines()
                 if said.get(line['key']) == line['text']}

@@ -245,10 +245,10 @@ def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True
 
     See: docs/commentary/tes4_export_redguard.md#movement
     """
-    return nif_bytes(_model_shapes(model, palette, textures), collide)
+    return nif_bytes(model_shapes(model, palette, textures), collide)
 
 
-def _model_shapes(model, palette: str, textures: TextureWriter, name: str = 'RGShape') -> list:
+def model_shapes(model, palette: str, textures: TextureWriter, name: str = 'RGShape') -> list:
     """The model's first frame as one NiTriShape per texture."""
     verts = [to_skyrim_dir(v) for v in model.vertices]
     normals = _smoothed_normals(model, verts)
@@ -261,7 +261,7 @@ def lidded_nif(body, lid, hinge: tuple, palette: str, textures: TextureWriter) -
     node = NifFormat.NiNode()
     node.name, node.flags = b'RGLid', _NIF_FLAGS
     node.translation.x, node.translation.y, node.translation.z = hinge
-    for shape in _model_shapes(lid, palette, textures, 'RGLidShape'):
+    for shape in model_shapes(lid, palette, textures, 'RGLidShape'):
         node.add_child(shape)
     keys = NifFormat.NiTextKeyExtraData()
     keys.num_text_keys = len(LID_KEYS)
@@ -269,7 +269,7 @@ def lidded_nif(body, lid, hinge: tuple, palette: str, textures: TextureWriter) -
     for key, (text, time, _) in zip(keys.text_keys, LID_KEYS):
         key.time, key.value = time, text
     node.controller = _lid_controller(node)
-    return nif_bytes([*_model_shapes(body, palette, textures), node], text_keys=keys)
+    return nif_bytes([*model_shapes(body, palette, textures), node], extra=keys)
 
 
 def _lid_controller(node):
@@ -288,12 +288,13 @@ def _lid_controller(node):
     return controller
 
 
-def nif_bytes(shapes: list, collide: bool = True, text_keys=None) -> bytes:
-    """4.0.0.2 NIF bytes of `shapes` under one root; without `collide`, an empty RootCollisionNode beside them."""
+def nif_bytes(shapes: list, collide: bool = True, extra=None) -> bytes:
+    """4.0.0.2 NIF bytes of `shapes` under one root carrying the `extra` data block; without `collide`, an empty
+    RootCollisionNode beside them."""
     root = NifFormat.NiNode()
     root.name = b'RGModel'
     root.flags = _NIF_FLAGS
-    root.extra_data = text_keys
+    root.extra_data = extra
     for shape in shapes:
         root.add_child(shape)
     if not collide:

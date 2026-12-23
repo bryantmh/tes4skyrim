@@ -13,10 +13,11 @@ from dataclasses import replace
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
 from .redguard_additions import line_value
-from .redguard_dialogue import START_GAME_ENABLED, voice_folder
+from .redguard_dialogue import voice_folder
 from .redguard_doors import xtel_lines
 from .redguard_guard_voices import crime_lines
 from .redguard_soup import Flag, FnValue, IfStmt, Num
+from .redguard_talk import Speaker, Talk
 from .redguard_world import PERSISTENT
 
 #: The guards of the town, the palace gate and the jail: they arrest. Redguard's other soldiers hunt Cyrus.
@@ -45,7 +46,7 @@ CELL_DOOR, LOCKED_SCRIPT, REACH = 'RGJailCellDoorRef', 'TMRgJAILINT_JAILDOOR', 1
 GET_CRIME_GOLD, GET_IS_CLASS, CAN_PAY, GREATER, ON_TARGET = 116, 68, 127, 0x40, 0x02
 GOODBYE, RANDOM = 1, 2
 #: The quest of the guards' talk; at the top priority, or Oblivion's own Crime quest answers for them.
-CRIME_QUEST, PRIORITY = 'RGCrime', 100
+CRIME_QUEST = ('RGCrime', 'Redguard Crime', 100)
 #: The guards' class, which only they have: Cyrodiil's guards never say these lines.
 GUARD_CLASS = 'clas:guard'
 #: The arrest choices: topic, prompt, the key of the guard's answer, result script.
@@ -96,15 +97,15 @@ def export_crime(run, dialogue, voices: dict) -> None:
     door = _cell_door(run, placed)
     gone = _locked_triggers(placed, door)
     run.out['REFR'] = [(fid, lines) for fid, lines in run.out['REFR'] if fid not in gone]
-    _place(run, 'jail:bed', BEDROLL, cell, BED_AT, 0.0)
-    _place(run, 'jail:evidence', _evidence_chest(run), cell, CHEST_AT, 0.0, f'RecordFlags={PERSISTENT}')
+    place(run, 'jail:bed', BEDROLL, cell, BED_AT, 0.0)
+    place(run, 'jail:evidence', _evidence_chest(run), cell, CHEST_AT, 0.0, f'RecordFlags={PERSISTENT}')
     _prison_markers(run, cell, placed)
-    talk = Talk(run, dialogue, voices)
+    talk = guard_talk(run, dialogue, voices)
     _arrest_talk(talk)
     _calls(talk)
 
 
-def _place(run, key: str, base: str, cell: str, at: tuple, facing: float, *more) -> str:
+def place(run, key: str, base: str, cell: str, at: tuple, facing: float, *more) -> str:
     """A reference to `base` standing at a Skyrim position; its FormID."""
     fid = run.form_id(key)
     run.out['REFR'].append((fid, [f'NAME={base}', f'ParentCELL={cell}', *(f'Pos{a}={v}' for a, v in zip('XYZ', at)),
@@ -162,47 +163,17 @@ def _prison_markers(run, cell: str, placed: dict) -> None:
     facing, to_door = float(line_value(way_out, 'XTEL.RotZ')), math.pi / 2
     keys = run.form_id('jail:outside'), run.form_id('jail:inside')
     persistent = f'RecordFlags={PERSISTENT}'
-    _place(run, 'jail:outside', PRISON_MARKER, street, outside, facing, persistent,
+    place(run, 'jail:outside', PRISON_MARKER, street, outside, facing, persistent,
            *xtel_lines(keys[1], PRISONER_AT, 0, to_door))
-    _place(run, 'jail:inside', PRISON_MARKER, cell, PRISONER_AT, to_door, persistent,
+    place(run, 'jail:inside', PRISON_MARKER, cell, PRISONER_AT, to_door, persistent,
            *xtel_lines(keys[0], outside, 0, facing))
 
 
-class Talk:
-    """The guards' lines of crime, written as responses in a quest of their own."""
-
-    def __init__(self, run, dialogue, voices: dict):
-        """Every line's text by key, the quest, its test of a town guard, and the folder the guards' voice files go in."""
-        self.run, self.quest, self.voices = run, run.form_id(f'qust:{CRIME_QUEST}'), voices
-        run.out['QUST'].append((self.quest, [f'EditorID={CRIME_QUEST}', 'FULL=Redguard Crime',
-                                             f'DATA.Flags={START_GAME_ENABLED}', f'DATA.Priority={PRIORITY}']))
-        self.guard = (ctda(GET_IS_CLASS, int(run.form_id(GUARD_CLASS), 16)), '')
-        self.lines = {line['key']: line for line in crime_lines()}
-        race, female = next((voice for script, voice in dialogue.people.voices.items() if script in TOWN_GUARDS))
-        self.folder = voice_folder(run, race, female)
-
-    def topic(self, edid: str, name: str, kind: int = 0) -> str:
-        """A new topic's FormID."""
-        fid = self.run.form_id(f'dial:{edid}')
-        self.run.out['DIAL'].append((fid, [f'EditorID={edid}', 'QuestCount=1', f'Quest[0]={self.quest}',
-                                           f'FULL={escape_value(name)}', f'DATA.Type={kind}', 'DATA.Flags=0']))
-        return fid
-
-    def say(self, key: str, info: str, topic: tuple, flags: int, conditions: list, more=()) -> None:
-        """The response `info` (its FormID key) in `topic` (EditorID, FormID) saying line `key`: with its voice, else as
-        a subtitle. `more` ends its keys."""
-        fid, voice = self.run.form_id(info), self.voices.get(key)
-        lines = [f'ParentDIAL={topic[1]}', 'DATA.DialogType=0', 'DATA.NextSpeaker=0', f'DATA.Flags={flags}',
-                 f'QSTI.Quest={self.quest}', 'ResponseCount=1', 'Response[0].EmotionType=1',
-                 'Response[0].EmotionValue=50', 'Response[0].ResponseNumber=1',
-                 f'Response[0].ResponseText={escape_value(self.lines[key]["text"])}', 'Response[0].ActorNotes=',
-                 *([] if voice else ['Response[0].Silent=1']), f'ConditionCount={len(conditions)}']
-        for i, (raw, run_on) in enumerate(conditions):
-            lines += [f'Condition[{i}].Raw={raw}'] + ([f'Condition[{i}].RunOn={run_on}'] if run_on else [])
-        self.run.out['INFO'].append((fid, [*lines, *more]))
-        if voice:
-            self.folder.mkdir(parents=True, exist_ok=True)
-            (self.folder / f'{CRIME_QUEST}_{topic[0]}_{fid}_1.wav').write_bytes(voice)
+def guard_talk(run, dialogue, voices: dict) -> Talk:
+    """The town guards' talk of crime, each line asking for their class."""
+    voice = next(voice for script, voice in dialogue.people.voices.items() if script in TOWN_GUARDS)
+    speaker = Speaker((ctda(GET_IS_CLASS, int(run.form_id(GUARD_CLASS), 16)), ''), voice_folder(run, *voice))
+    return Talk(run, CRIME_QUEST, speaker, crime_lines(), voices)
 
 
 def _arrest_talk(talk: Talk) -> None:
@@ -211,13 +182,13 @@ def _arrest_talk(talk: Talk) -> None:
     topics = {}
     for edid, prompt, key, script in CHOICES:
         topics[edid] = talk.topic(edid, prompt)
-        talk.say(key, f'info:{edid}', (edid, topics[edid]), GOODBYE, [talk.guard],
+        talk.say(key, f'info:{edid}', (edid, topics[edid]), GOODBYE, [],
                  ['ChoiceCount=0', f'ResultScript={escape_value(script)}'])
     greeting = ('GREETING', talk.run.form_id('dial:GREETING'))
     for able, key in CHALLENGES:
         pays = (ctda(CAN_PAY, 0, able, 0, 0, ON_TARGET), RUN_ON_PLAYER)
         choices = [fid for edid, fid in topics.items() if able or edid != 'RGPayFine']
-        talk.say(key, f'info:arrest:{int(able)}', greeting, 0, [talk.guard, wanted, pays],
+        talk.say(key, f'info:arrest:{int(able)}', greeting, 0, [wanted, pays],
                  [f'ChoiceCount={len(choices)}', *(f'Choice[{i}]={fid}' for i, fid in enumerate(choices))])
 
 
@@ -226,4 +197,4 @@ def _calls(talk: Talk) -> None:
     topics = {edid: talk.topic(edid, edid, COMBAT_TOPIC) for edid in CALLS}
     for key, line in talk.lines.items():
         if line['topic'] in topics:
-            talk.say(key, f'info:call:{key}', (line['topic'], topics[line['topic']]), RANDOM, [talk.guard])
+            talk.say(key, f'info:call:{key}', (line['topic'], topics[line['topic']]), RANDOM, [])

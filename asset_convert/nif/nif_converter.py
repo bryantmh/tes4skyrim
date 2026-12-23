@@ -201,6 +201,7 @@ from asset_convert.nif.furniture_markers import (
     drop_superseded_markers,
     geometry_center_xy as _geometry_center_xy,
     marker_seats as _marker_seats,
+    source_markers,
 )
 from asset_convert.nif.furniture_travel import latch_sit_travels, latched_sit_travels
 from asset_convert.nif.nifcore import NifFormat
@@ -859,9 +860,7 @@ def _carry_bsbound(fade, root, stats):
 
 def _carry_furniture_markers(fade, root, stats):
     """Convert Oblivion floor entry points into Skyrim seat positions."""
-    markers = [ed for ed in root.extra_data_list
-               if isinstance(ed, NifFormat.BSFurnitureMarker)
-               and not isinstance(ed, NifFormat.BSFurnitureMarkerNode)]
+    markers = source_markers(root)
     if not markers:
         return
     frn, furn_shift = _convert_furniture_markers(markers, root)

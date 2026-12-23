@@ -1,4 +1,4 @@
-"""Voice the town guards' crime lines Redguard never recorded, in the guards' own voice, and pin them as a pack.
+"""Voice the lines Redguard never recorded (guards on crime, Dreekius on rent) in their own voices, as a pinned pack.
 
     python assets/redguard/guard_voices/build.py          # speak what is missing, the listening page, the pack, its pin
 
@@ -22,7 +22,7 @@ sys.path.insert(0, str(SOURCE.parents[2]))
 from asset_convert.audio.audio_converter import find_ffmpeg
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import DATA_ROOT, REPO_ROOT
-from tes4_export.redguard_guard_voices import PLAN_NAME, crime_lines, pack_path, recorded_voices
+from tes4_export.redguard_guard_voices import PLAN_NAME, crime_lines, inn_lines, pack_path, recorded_voices
 from tes4_export.redguard_library import RedguardLibrary
 from tes4_export.redguard_media import open_redguard
 from tes4_export.redguard_treble import Treble
@@ -71,7 +71,8 @@ def prepare(plan: dict, work: Path) -> None:
     for key, text in texts().items():
         how = plan['lines'][key]
         say = ' '.join(filter(None, (how.get('say', text), how.get('after'))))
-        lines[key] = {'text': text, 'say': say, **({'pause': how['pause']} if 'pause' in how else {})}
+        like = next(prompts for prompts in plan['speakers'].values() if how['prompt'] in prompts)
+        lines[key] = {'text': text, 'say': say, 'like': like, **({'pause': how['pause']} if 'pause' in how else {})}
         names = [f'{key}__{take:02d}' for take in range(plan['takes'])]
         wanted = [f'{key}__{how["take"]:02d}'] if 'take' in how else names
         if not all((work / 'raw' / f'{name}.wav').exists() for name in wanted):
@@ -83,7 +84,7 @@ def prepare(plan: dict, work: Path) -> None:
 
 def texts() -> dict:
     """{key: words} of the lines to generate."""
-    return {line['key']: line['text'] for line in crime_lines() if 'recorded' not in line}
+    return {line['key']: line['text'] for line in crime_lines() + inn_lines() if 'recorded' not in line}
 
 
 def stage(environment: str, script: str, work: Path) -> None:
@@ -94,7 +95,7 @@ def stage(environment: str, script: str, work: Path) -> None:
 
 
 def chosen(plan: dict, scores: dict) -> dict:
-    """{line key: take name}: the one picked by ear, else the clearest, the nearest to the guards' voice among equals."""
+    """{line key: take name}: the one picked by ear, else the clearest, the nearest to its speaker's voice among equals."""
     picks = {}
     for key, how in plan['lines'].items():
         takes = [name for name in scores if name.split('__')[0] == key]

@@ -37,7 +37,9 @@ from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
 from .redguard_grass import grassy_tiles, plant_grass, unpack_grass
 from .redguard_merchants import export_merchants
-from .redguard_guard_voices import line_voices
+from .redguard_furniture import export_furniture
+from .redguard_guard_voices import inn_lines, line_voices
+from .redguard_inn import export_inn
 from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
 from .redguard_oblivion import open_creatures
 from .redguard_scene import to_skyrim_point
@@ -257,14 +259,16 @@ def scenes_by_kind(library: RedguardLibrary) -> tuple:
     return {s: e[0].settings for s, e in by_scene.items() if s not in worlds}, worlds
 
 
-def _export_goods(run, people, dialogue, attach, guard_voices: dict) -> None:
-    """The added items, the shops' stock, and the crates, barrels and chests to search."""
+def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
+    """The added items, the shops' stock, what there is to search, use and sleep in, and the talk of it (`voices`)."""
     export_additions(run)
     export_merchants(run, people, dialogue)
     export_containers(run)
     export_chests(run, attach, dialogue)
     export_stations(run)
-    export_crime(run, dialogue, guard_voices)
+    export_crime(run, dialogue, voices)
+    export_inn(run, people, inn_lines(), voices)
+    export_furniture(run)
 
 
 def run_redguard_export(export_dir: str, config: dict) -> bool:
