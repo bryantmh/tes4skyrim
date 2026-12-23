@@ -68,7 +68,7 @@ echo [build] compiling the shared part...
 pushd "%RT%\tes"
 cl %FLAGS% /I"%RT%\tes" /I"%RT%\legacy" ^
    tes_part.cpp crime.cpp journal_objectives.cpp journal_log.cpp ^
-   crafting.cpp alchemy.cpp alchemy_hooks.cpp spin.cpp "%RT%\legacy\test_game.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
+   crafting.cpp alchemy.cpp alchemy_hooks.cpp spin.cpp "%RT%\legacy\test_game.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
    no_rumors.cpp item_icons.cpp "%RT%\legacy\movement_queue.cpp" /Fo:"%~dp0obj\tes\\"
 set ERR=%errorlevel%
 popd
@@ -125,14 +125,14 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%MWP%\script_ops_anim.cpp" "%MWP%\object_script.cpp" "%MWP%\npc_anim.cpp" "%MWP%\object_tick.cpp" ^
    "%MWP%\test_backend.cpp" "%RT%\legacy\script_tables.cpp" "%MWP%\persuasion.cpp" ^
    "%MWP%\conversation_persuasion.cpp" "%MWP%\conversation_modal.cpp" "%MWP%\conversation_travel.cpp" ^
-   "%MWP%\travel.cpp" "%RT%\legacy\game_calls.cpp" "%MWP%\game_calls_move.cpp" "%MWP%\game_calls_ai.cpp" ^
+   "%MWP%\travel.cpp" "%RT%\legacy\game_calls.cpp" "%RT%\legacy\game_calls_move.cpp" "%RT%\legacy\game_calls_ai.cpp" ^
    "%RT%\legacy\game_calls_query.cpp" "%MWP%\game_calls_spell.cpp" "%RT%\legacy\game_calls_message.cpp" ^
    "%MWP%\game_calls_control.cpp" "%MWP%\game_calls_state.cpp" "%RT%\legacy\game_calls_crime.cpp" ^
    "%MWP%\game_calls_combat.cpp" "%MWP%\game_calls_teleport.cpp" "%RT%\legacy\game_calls_flight.cpp" ^
-   "%MWP%\game_calls_jump.cpp" "%MWP%\game_calls_still.cpp" ^
+   "%RT%\legacy\game_calls_jump.cpp" "%MWP%\game_calls_still.cpp" ^
    "%MWP%\game_calls_preload.cpp" "%MWP%\game_calls_sanctuary.cpp" "%MWP%\game_calls_anim.cpp" ^
    "%MWP%\game_calls_owner.cpp" "%RT%\legacy\game_calls_skills.cpp" ^
-   "%MWP%\game_calls_werewolf.cpp" "%MWP%\game_calls_brawl.cpp" "%MWP%\game_calls_weather.cpp" ^
+   "%MWP%\game_calls_werewolf.cpp" "%RT%\legacy\game_calls_brawl.cpp" "%MWP%\game_calls_weather.cpp" ^
    "%MWP%\cosave.cpp" "%MWP%\main_thread.cpp" /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: the Morrowind part failed to compile

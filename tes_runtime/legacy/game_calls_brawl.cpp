@@ -21,6 +21,7 @@
 #include "ids.h"
 #include "log.h"
 #include "main_thread.h"
+#include "player_strike.h"
 
 namespace tesruntime::mw {
 namespace gamecalls {
@@ -83,9 +84,10 @@ constexpr float kDegreesPerRadian = 57.29578f;
 // The test runner's `punch`: the player stands in front of `npc` facing it,
 // readies its fists and swings once, so the engine lands a real hit. A player
 // already in reach with fists up only swings: a move or a draw cancels the
-// attack animation it lands in, which at real speed left 1 hit in 150.
-bool PlayerPunch(const std::string& npc) {
-    void* target = OwnerRef(npc);
+// attack animation it lands in, which at real speed left 1 hit in 150. `strike` is the same swing with the weapon in
+// hand.
+bool PlayerSwing(const std::string& npc, bool withWeapon) {
+    void* target = PlayerTarget(npc);
     void* player = PlayerRef();
     if (!IsActorRef(target) || !player || !g_drawWeapon || !g_unequip ||
         !g_weaponDrawn || !Hooks().sendAnimEvent) {
@@ -103,8 +105,8 @@ bool PlayerPunch(const std::string& npc) {
         PlaceAt(player, x, y, RefPositionAxis(PapyrusVm(), target, 2),
                 std::atan2(tx - x, ty - y) * kDegreesPerRadian);
     }
-    PostToMainThread([player]() {
-        const bool armed = EquippedWeapon(player, false) || EquippedWeapon(player, true);
+    PostToMainThread([player, withWeapon]() {
+        const bool armed = !withWeapon && (EquippedWeapon(player, false) || EquippedWeapon(player, true));
         if (armed) PutWeaponsAway(player);
         if (armed || !g_weaponDrawn(PapyrusVm(), 0, player)) {
             g_drawWeapon(PapyrusVm(), 0, player);
@@ -114,6 +116,8 @@ bool PlayerPunch(const std::string& npc) {
     });
     return true;
 }
+
+bool PlayerPunch(const std::string& npc) { return PlayerSwing(npc, false); }
 
 // The staged ability, once it resolves; the load order cannot change after.
 void* Ability() {
@@ -191,6 +195,8 @@ void BrawlTick() {
 }
 
 }  // namespace
+
+bool PlayerStrike(const std::string& npc) { return PlayerSwing(npc, true); }
 
 void TireBrawler(std::uint32_t target) {
     void* actor = RefByRuntimeId(target);

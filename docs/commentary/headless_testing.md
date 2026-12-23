@@ -475,6 +475,7 @@ A case is a list of steps, run in file order:
 | `unlisted <topic>` | a check, at once: the open conversation does not list the topic (whole text, any case); fails naming the listed topics. Baurus's `unlisted "Rumors"` (`0040_chargen_baurus`) guards the No Rumors flag |
 | `choose <n>` | answers pending choice `n`; fails naming the pending choices |
 | `bye` | clicks Goodbye; fails while a choice locks it |
+| `bye if open` / `bye if not <npc>` | closes a greeting met on the way, if any; the second leaves a conversation with `<npc>` open |
 | `button <n>` | clicks button `n` of the open MessageBox once it has been up 2 ticks, then waits (up to 30 ticks) for that box to close, so the next `button` never clicks a box that is still closing. MorrowindRuntime's class quiz raises its next box at once; before the wait, one `button` answered two questions (2026-11-17) |
 | `activate <ref>` | activates the reference as the player does, without waiting for a conversation |
 | `until <ticks> <condition>` | waits for the condition to hold; fails the case after `ticks` with the condition's `left`. A TES4 condition takes ` \|\| ` alternatives of ` && ` parts, judged in the same tick (three blades hidden at once: separate `until`s let the first show again by the third) |
@@ -491,7 +492,12 @@ with "a menu holds the game" rather than the run hanging; the sleep/wait menu
 gets 20 times that (`kSleepHeldFactor`), because a 24-hour sleep runs in real
 time at 1x and outlasts 300 ticks (Raven Rock's `co_brawl`). A `follow` step
 that already stands at its spot issues no new move: each move set `MoveLanding`,
-which holds every `until` (`co_thief` hung on it).
+which holds every `until` (`co_thief` hung on it). A `follow` stops at a load
+door: the test distance between references in different places (an interior
+cell, a worldspace) is unreachable (`TestDistance`, legacy/game_calls.cpp), and
+the case takes the door after the leader. Papyrus GetDistance measures across
+worldspaces; before this, Oblivion mq05_sewer_plan (12-19) put the player at
+Baurus's Palace-district trail inside Elven Gardens, in the wall's void.
 
 One JSON line per case records `ok`, the step `error` if one failed, each
 verdict, `said` (the newest history line after each conversation step), and
@@ -578,7 +584,7 @@ real time.
 **Long steps change movement (OPEN).** An actor's character controller
 integrates once per frame with the whole frame delta (Havok substeps, `fMaxTime`
 and `uMaxNumPhysicsStepsPerUpdate` changed nothing,
-mwscript_full_runs_archive_1.md), so the governor's steps (up to 100 ms) walk
+mwscript_full_runs_archive_1.md), so the governor's steps (up to 90 ms, [why](#the-longest-step)) walk
 and climb differently from play. The governor ran FO3's Project Purity at 85 ms
 frames, and Sarah Lyons stood frozen on `PPLabStairs01` at its top (fo3 p5, s1,
 s2, p11) or beside its foot off her route (fo3 p8, p10), path still
@@ -596,10 +602,181 @@ that adds each clamped frame delta), capped at 1 s. Several fixed ticks per
 wake broke cases at 1×: an `AddItem` and the `GetItemCount` after it landed
 in the same frame, and the count does not see an item added that frame.
 
+### <a id="papyrus-rounds-follow-the-step"></a>Papyrus rounds follow the step
+
+A Papyrus stack makes one ObjectReference ("delayed") native call per VM round,
+and the engine runs one round a frame: job-list job 39074 calls the SkyrimVM
+update (53926), and the tasklets (53927) and the two delay-functor queues
+(53928, 53929) drain once. At 60 fps that is about 60 rounds a game second; at
+the governor's ~61 ms step it is about 16, so a poll pass of N native calls
+spans about 3.7 times the game time it spans in play. Measured 2026-12-19 on the
+authored (unswept) Nehrim gondola script: 13 passes in its 45 s ride, 3.45 s
+each, and the gondola skipped its 182-unit marker window in 7 of 10 runs.
+
+`VmUpdateHook` (`legacy/game_calls_query.cpp`) wraps the update call inside job
+39074: after the frame's own round it runs one more full round (tasklets,
+functors A, functors B, update) per further 1/60 s of the step, within a quarter
+of the frame's real time at the target speed (`kVmRoundShare`), so a VM with
+more work than that gets what fits and the game keeps its speed. After: 49
+passes, 0.92 s each, the gondola stops at x 9057 (Oblivion's), 6/6, 20-35×.
+The pace log line counts the extra rounds; an unclamped game has no step and
+runs none.
+
+Tried and wrong: raising `fUpdateBudgetMS`/`fExtraTaskletBudgetMS` (no change);
+rounds from Main::Update's direct call (36564 +0x533, gated off in game); rounds
+without the tasklet update (passes stayed ~3.1 s). Uncapped rounds spiralled
+Oblivion chargen to 4× (100 ms steps, 5 rounds each) and cost
+ambush_a_baurus_warns; the real-time share fixed it. The swept distance
+(script_convert.md) and `StepTo` stay: TES4 tests every frame, and a 0.9 s pass
+still overshoots a fast mover.
+
+### <a id="the-dialogue-menu-fades-on-game-time"></a>The dialogue menu fades on game time
+
+The engine advances the Dialogue Menu's movie by real time. At test speed a frame is about 2 ms real
+and 50 ms game, so the menu's closing fade lasted about 7 game seconds: a conversation started in that
+time (a forced greeting right after a Goodbye) opened into the old menu and was swallowed by its close.
+`RunMovieOnGameClock` (`legacy/test_menu_clock.cpp`) hooks that menu's `AdvanceMovie` (vtable slot 5) and
+passes the frame's fixed step when it is longer than the real time given, which is what a player's frame
+gives it. Only the case runner installs it.
+
+It was not the cause of the `se05_kithlan` stall, which is a script lock
+([a call reads its callee twice](script_convert.md#a-call-reads-its-callee-twice)).
+
+### <a id="a-move-lands-at-its-spot"></a>A move lands at its spot; requests are read every 0.02 s
+
+A step the player does at once must not let game time pass at test speed. Two waits did: `approach`'s move
+waited a fixed 30 runtime ticks to land (a tick is 1/30 s of real time, so 1 s real, 25 game seconds at 25×),
+and the TES4 harness read the runner's console and judge requests every 0.1 s (2.5 game seconds a request).
+Run n58: Reman walks his 17:00 route through Erothin; the player landed in front of him, and when the memory
+spell was cast he had gone round a city-wall corner (the runtime log: the spell struck
+`ANCastleWallEx01Corner` 190 away, MQ05 stayed 6). From the checkpoint it passed.
+
+`legacy/test_game.cpp` `MoveLanding` now ends a landing once the player stands within 64 of the spot the move
+aimed at (at least 2 ticks after it, no loading screen up); 30 ticks remain the cap. `test_instance.py` reads
+the results file every `TES4_POLL_SECONDS` (0.02 s) and parses it only when it changed.
+
+The beat after `bye` was the same kind of wait: 30 ticks (`kByeSettleTicks`), "the moment a player takes before
+moving off", 25 game seconds at test speed. Nehrim's thief Narel runs at stage 25 and MQ05NarelScript counts him
+escaped once the player is outside and over 3,500 away: between his greeting and the player outside, `bye` and
+its 30-tick beat took 60 ticks (about 50 game seconds), and "Der Dieb ist Euch entkommen." came every run.
+`common/test_runner.cpp` now inserts a `beat` wait after every `bye`: one GAME second (`kByeBeatGameMs`, read from
+the game's frame clock) and at least 3 ticks (`kByeFloorTicks`, past the two frames in which a speaker left
+behind follows the player). The player now leaves the house 3 ticks after `bye`; Narel no longer escapes.
+`test: tick N step K done` lines in the runtime log time every step.
+
+### <a id="a-debugger-changes-the-pace"></a>A debugger changes the pace
+
+With `--crash-capture` attached, Nehrim's Narel chase ran at about 2x with 100 ms steps, and he was seen jumping
+between his route and the plank stair; without it, three runs held 24-28x and showed none of that. `proof run`
+therefore attaches the debugger only with `--crash`: use it to catch a crash, never to judge movement.
+
+### <a id="the-longest-step"></a>The longest step is 90 ms
+
+**Code:** `tes_runtime/legacy/game_calls_query.cpp` (`kPaceMaxStep`).
+
+The governor raises the frame step when frames come slowly, as when other sessions' builds fill the CPU. At its old cap
+of 100 ms (a real 105 to 108) an actor sinks through a moving floor: `mq15_cage` dropped the player through the torture
+cage into the lava. Every ride was logged frame by frame on 2026-12-22: all 5 falls came at a step of 98 to 100, none in
+about 75 rides at 29 to 74 ms, and none in 40 rides held at 90 ms (a real 96). The cap costs at most a tenth of the
+speed, and only on a machine that is already overloaded.
+
+The cage's collision is not at fault: its five bodies are closed convex boxes (the floor is 12 units thick, the cage
+moves at 60 units a second at most), so two-sided triangles cannot matter, and a two-sided build of it is identical byte
+for byte. A game needs under 10 frames a second to show the fall.
+
+### <a id="a-walk-dropped-on-a-slope"></a>A walk the engine drops is asked for again
+
+**Code:** `tes_runtime/legacy/test_game.cpp` (`RetryPath`, `PathDropped`).
+
+`walk` has the engine's NPC pathing steer the player. On a slope at a long step the engine gives that path up (arbiter
+state 0, "failed"), and the player stands or slides back. A person at the controls holds the stick and never has a path.
+Measured 2026-12-22 on `RuinsRoomStaircaseB01` in XPXedilian01 (a smooth 35.7-degree ramp, navmesh on the ramp within a
+few units), from the flat floor at its foot, the path asked for once:
+
+| Walker | 45 ms | 90 ms |
+|---|---|---|
+| the player | 4 of 4 | 0 of 8 |
+| an NPC (Kiliban), sent | 4 of 4 | 9 of 9 |
+| the same NPC in combat, under its own AI | 6 of 7 | 7 of 7 |
+
+So at 90 ms the drop is the steered player's. `walk` asks again after 10 ticks without movement, only when the engine has
+given the path up; the wait doubles, up to 300 ticks, while an ask moves the player nowhere. A player held by an obstacle
+or bad navmesh still has a path, is not asked for sooner than every 300 ticks, and so still shows as a stall.
+
+What does not change the drop: the controller's sub-steps (20/s capped at 2, raised to 60/s capped at 8), and the ini
+settings fMaxDistFromPathRadiusMult, fMovementBlockedTimer, fTotalDisplacementThresholdRadiusMult,
+fDistFromPathForFollowingRadiusMult, fMinDist, fMinStairSpeed, fMinFailureDistance. The engine-side cause is not known.
+
+OPEN: with the step rewritten to 16 ms from outside while the governor kept raising it (so a step that jumps between 16
+and 32 or more), the same NPC stopped on the ramp in 8 of 12 climbs in one load and 0 of 7 in the next, and stood up to 85
+game seconds there in combat. Uneven steps are not normal play, so this is not yet evidence of a bug a player meets.
+
 At 10× and 24×, 4 of 186 cases fail because the case assumes time: `==` on
 magicka and fatigue that regenerate, an angle read across ticks, and a fight
 expected to end within 30 ticks. Not engine faults; they want ranges or
 `until`.
+
+### <a id="a-refused-save-leaves-none"></a>A refused checkpoint save leaves none
+
+**Code:** `tools/live/test_instance.py` (`saved`).
+
+The game refuses a save while a scene or a message box holds the player. The checkpoint of that case then stayed the
+one of an older run, and `--from` the next case silently resumed a different playthrough: on 2026-12-22 the Nehrim
+legs after `karick_soap_given` ran on a save of the day before, whose scripts still held a property a fix had bound
+since (Arantheal stayed silent). The older save is now deleted before the new one is asked for, so a missing
+checkpoint fails the run at its start.
+
+### <a id="a-follower-steps-aside-on-the-trail"></a>`follow`: a step aside stays on the NPC's trail
+
+An NPC that turns round and walks onto the player has the player step behind it. The spot was a point 60 behind its
+new heading at its own height. In SE02 (12-21) Jayred turned on the ledge above the chasm by the Gardens gate
+(-48113, 262): right after the step aside the trail dropped from z 1156 to 976, and he ended on the far lip
+(-47804, 147), where he stood until the case failed. The spot is now the point of the NPC's own trail behind it, up
+to the follow distance; with none farther off than the player already is, the player stays.
+
+### <a id="a-follow-move-is-a-setpos-outdoors"></a>`follow <npc> <distance> setpos`: no teleport outdoors
+
+A teleport of the player (`placeHere`) waits for every path search in flight: 0.36-0.43 s of real time each, measured
+in SE02, where the way to Jayred's goal runs through a locked gate and most searches run to exhaustion. Every trail
+step paid it, and the game ran at 0.1-0.8x through his lead. With `setpos` a step of up to 1,500 outdoors is the
+console's SetPos (0.02 s, one queued task per axis); the lead runs at about 25x. It is opt-in and needs a distance: put
+on the NPC's own spot, the player shoved Jayred off his route and off the navmesh, where he stood for good.
+
+### <a id="a-stopped-escort-is-left-and-met-again"></a>A stopped escort is left and met again
+
+**Code:** `tes_runtime/common/test_runner.cpp` (`StepBack`, `kStepBacks`).
+
+MQ16, 2026-12-22: Martin leads the player out of the Elder Council Chambers with Ocato, Baurus, the Captain and a guard
+around him, and in 1 full run and about 1 of 30 replays he froze on the way. Read on the kept game each time: his path
+is a short partial one, its end is taken by a companion or lies against a door leaf, and the engine never plans again
+while he cannot reach it. Two harness causes came first: the checkpoint at stage 21 left the player 800 to 1,500 units
+behind (an escort waits past 500, and his companions closed round him), and `follow` stood the player on the door spot
+he had overrun (4 freezes in 25 walks with the player there, 1 in 55 without). With the player along from the start and
+200 behind him, about 4 walks in 156 still froze. A navmesh pin of both doorways did not help (4 in 60) and was removed.
+
+After three step-backs in one place `follow` now walks the player back along the trail (up to 960 units), waits 120
+ticks and returns: the escort's range gate goes false and true and its walk starts over, as for a person who walks off
+and comes back. OPEN: whether the crowd also stops him at 60 frames a second is not known.
+
+### <a id="a-cut-conversation-is-opened-again"></a>A conversation cut off is opened again
+
+**Code:** `tes_runtime/common/test_runner.cpp` (`TalkAgain`).
+
+Skyrim closes the dialogue menu when an enemy attacks the player; Oblivion stops the world while people talk. In MQ16 a
+daedra cut off Martin's "We're too late" (2026-12-22), and the case failed at its first `ask` with "no conversation is
+open". `ask` now goes back to the `talk` that opened the conversation, up to three times, when only `ask` and `wait`
+steps stand between.
+
+### <a id="defend-strikes-within-reach"></a>`defend` and `follow` strike only within reach
+
+Both have the player kill whatever targets the player, a follower or the named ally. There was no distance limit, so in
+MQ06 (12-21) `follow` killed golems 2 and 3, parked 2,500 above the sanctum until their script sets them down, and
+golem 1 from 3,400 away: the quest ran from stage 16 to 31 before Melvin's scene could open. An attacker more than
+2,048 from the player is now left alone until it comes closer, which one that can reach the player does.
+
+`defend <ally>` also counts the reach from the ally, since the player fights at that actor's side. Measured from the
+player alone (12-22, `mq16_to_temple_district`), a spawned daedra about 2,300 from the player, who was still on the
+door's landing, killed the mortal Martin 28 game seconds after he came out, and MQ16 stayed at 27.
 
 ### <a id="default-heap-exhaustion"></a>Default-heap exhaustion: the cell-load deadlock
 
@@ -622,6 +799,57 @@ sits in memory as 7 whole-file copies, the five Bethesda masters of `sEsmToLoadI
 mod that small never fills the heap. Six 306 MiB copies fit in the 2 GB heap and leave 212 MiB for everything
 else. An INI that put the plugin on the in-memory list hid the hang and was removed (USER 12-11: not a fix). Never put
 INI settings on an instance to get a run through.
+
+### <a id="process-list-deadlock"></a>Process-list deadlock: the cell loader against an AI job
+
+**Code:** `tes_runtime/legacy/test_list_locks.cpp` (test runs only).
+
+Measured in the dump of a hang after 52 cases (2026-12-21, `se06_flame`, a walk that streamed cells in). SkyrimSE
+1.6.1170 has two locks on its process lists, and two threads took them in opposite orders:
+
+- The cell loader (0x2bf6f0) holds the pending-list lock (0x319c2a8) while it reads a cell's references. Each actor
+  it creates is set up at 0x69cac0, which adds it to a list (0x767ba0) and so wants the array lock (0x319c2b0).
+- An AI job in the list pass (0x768780) holds the array lock as a reader. An actor it moves between cells is queued
+  at 0x2ebef4 through 0x76e5c0, which wants the pending-list lock.
+
+Neither gives up. It is the engine's own lock order, so a player's game can meet it too; none of our DLLs is on
+either stack. The guard waits up to 200 ms for the array lock at that one call, and then queues the actor
+(0x76e5c0), the branch the engine takes itself when an AI job creates an actor. The main thread puts it on its list.
+A fired guard logs `test: list locks crossed`.
+
+### <a id="never-land-inside-an-actor"></a>Never land inside an actor
+
+**Code:** `tes4_cases.clear_landing`, `test_game.cpp` `Approach` (`kInsideIt`)
+
+`player.moveto <actor>` puts the player at the actor's own spot. The two bodies then push each other
+apart, and at long steps the push goes down through the floor: the player falls out of the cell, and the
+engine puts it back at a heading marker thousands of units away. This was the "drift after `moveto` in
+Xedilian" ([repeated failures, 7](../audits/repeated_failures_2026-11-29.md)). Measured on instance 2,
+the se03_crystal1 room, falls per landing:
+
+| Landing | Falls |
+|---|---:|
+| on the spot, no creature there | 0/12 |
+| on a live creature, two-sided floor (three benches) | 6/12, 5/10, 5/10 |
+| on a live creature, one-sided floor | 10/20 |
+| 64 units beside the creature | 0/10 |
+| 140 units above the creature | 0/10 |
+
+It is the engine's, not the converted floor's: on vanilla floors (RiverwoodSleepingGiantInn,
+BleakFallsBarrow01) the same landing sinks the player 27-48 units on 5 of 10 tries. The harness therefore
+lands the player 80 units in front of the actor, as `approach` does. A `moveto` with an offset of its own,
+or onto anything but a placed actor, goes to the game as written.
+
+### <a id="stepping-out-of-the-line-of-fire"></a>Stepping out of the line of fire
+
+**Code:** `tes4_cases.step_aside`
+
+`player.moveto <target> aside <caster>` puts the player 120 beside the target, square to the line the caster
+fires along, on the side the player is already on. Herdir's torture (`SE05HerdirTortureSpell1`, range Target)
+is a bolt in Oblivion too, and his script fires again every 10 seconds until it lands. A player who talks to
+the prisoner and then stands still can be exactly between the two: Herdir 571, player 650, prisoner 702. Of
+150 replays two ended that way, with every bolt (80 and 152) on the player and none on the prisoner. Anyone
+playing walks out of the way, so the case does. A held `press` strafe moved the player under 50 units there.
 
 ### <a id="engine-fixes"></a>The instances run SSE Engine Fixes
 
@@ -680,7 +908,10 @@ So the harness queues the save the way `Game.RequestSave` does
 (`QueueSaveLoadTask(BGSSaveLoadManager, 0xF0000080)`, Address Library ids 35769 /
 403340), and the engine writes it at its own save point in the main loop, where F5
 writes a quicksave. The autosave-named file (and its `.skse` co-save) is then
-renamed to `mwtest_<case>`. A refused save (chargen with controls off, a
+renamed to `mwtest_<case>`. The file is the one this game's own `skse64.log` names ("save name is ..."), never the
+newest in the folder: `Saves` is shared by every instance, and on 2026-12-21 the checkpoint of `se06_kaneh_plans`
+was the autosave a Nehrim game on instance 1 wrote 0.5 s later ("Die Bessy - Unterdeck", none of the quest's state).
+A refused save (chargen with controls off, a
 conversation open) writes nothing and reads as NOT SAVED, as before.
 
 **Corrected 2026-11-29.** Two readings above were wrong:
@@ -723,8 +954,10 @@ menus as a player does:
 | `bye` | its `CloseMenu` callback (id 51511), what leaving the conversation runs |
 | `button` | MessageBoxMenu's `buttonPress` (id 52279), so `Message.Show` gets its answer |
 | `take` | `AddItem(ref)` on the player |
+| `equip <item>` | the Inventory Menu's equip: `ActorEquipManager::EquipObject` (id 38894) with the player's stack's own ExtraDataList ([why](#equip-is-the-inventory-menus)) |
 | `pick` | MorrowindRuntime's `TESTestPick` export, the same row pick its own cases use: a converted chargen's birthsign and class asks (`TES4_Chargen.Ask`) open that runtime's menus, and `Message.Show` is only the fallback |
 | `walk <ref \| x y z>` | the player is AI-driven (`Game.SetPlayerAIDriven`, third person) and given the path request `Actor.PathToReference` makes (id 37893), to the ref or a placed XMarker; asked again every 300 ticks, done within 128 units |
+| `strike <n> <npc>` | `punch` with the weapon in hand: stands in front of the NPC, draws, and swings n times, one swing per 1.5 seconds of the game's clock, so a blow lands inside a short window of a fight at any test speed (MQ06's golems freeze for 8 s and only the Golemdolch opens them) |
 | `sneak` | Skyrim's `Actor.StartSneaking` (id 54778) on the player, which acts only for the player (the console's `SetForceSneak` flag sneaks an NPC, never the player): a case that eavesdrops crouches as a player does (se05_eavesdrop) |
 | `hear <ticks> <speaker \| any> [text]` | `SubtitleManager::AddSubtitle` (id 52626, 6 call sites patched) queues each begun line with its speaker |
 | `press <ticks> <control>[+<control>[@<tick>]]` | a ButtonEvent for each control, held together (Forward, Back, Strafe Left, Strafe Right, Jump; its keyboard key; `Forward+Jump` is a jump steered forward; `Forward+Jump@2` a running jump: Jump goes down on the step's second tick while Forward stays held, as a step of its own lets go of Forward between, rg-135; `Forward+Jump@x<-9690` sends Jump the first frame the player's x passes -9690, checked each millisecond, as a tick is about 0.8 s of a --fast game, rg-146; each control's held time counts from its own press; a held strafe is also written to the movement axis (PlayerControls +0x24) each millisecond, as Forward is held as Auto-Move: one event a tick left most pumps of a rope unseen, rg-149) handed each tick to every sink of the input event source (id 402776), held seconds counting up, then one release: the [attack button](#attack-button)'s `--dispatch` from inside the runner. Forward is held as Auto-Move instead (PlayerControls +0x48): the input sink zeroes the movement axes each frame and a real held key resends its event every frame, so one event per 33 ms tick moved Cyrus up a rope 6 units in 8 s. The event's vtable is found by its RTTI name, `.?AVButtonEvent@@`. Redguard's rope climb and jumps (`TMRgMove` hears `JumpUp`, the rope reads the forward axis) |
@@ -805,6 +1038,28 @@ nothing; turned toward her, it opened. Runs without that save passed, because
 Kaneh happened to stand elsewhere. With the turn, 3 of 3 from that save and
 SE05..SE06 10 of 10 with checkpoints. Any heading within 90 degrees of the actor
 counts as facing it.
+
+<a id="a-game-needs-free-commit"></a>A game started while the machine is short of commit memory (RAM plus page
+file) can exit with no dump and no Windows event. On 2026-12-21 `narel_chase` ended "GAME EXITED" at a load door;
+minutes later 2.2 GB of commit was free with that game gone, and run 45a died the same way. The next such exit (`melvin_traces`, 18:30) printed the lowest free commit of its
+run: 192 MB, with three other games and a 4.8 GB build beside it. `launch` waits for 8 GB (a long run was measured
+holding 7.4), and `GAME EXITED` prints that number: a low one means memory, not the case.
+
+<a id="hear-looks-round"></a>`hear <ticks> <npc> <words>` turns the player to
+an awaited NPC who has come within 350 and is not drawn. The ForceGreet
+procedure (1.6.1170 0x45ac00) opens the conversation only once the speaker's own
+3D has faded in (`BSFadeNode.currentFade`, +0x130, at 1.0), and the fade grows
+only while the NPC is on screen. An NPC who arrives behind the camera therefore
+stands beside the player and never speaks. A person looks round; the runner's
+player never moved. In SE02 (12-21) Jayred stood 59 behind the player with fade
+0.0 for 3,154 ticks, every other gate passing; turning the player opened the
+menu in 0.25 s. About 1 run in 5 of `se02_gatekeeper` failed this way. The log
+says "the player looks round at". The player turns once, only to an NPC more than
+30 degrees off their heading or 15 above or below their line of sight, and not
+while a `follow` runs. The turn has a pitch: in `se04shell_summon` Haskill's
+spell puts him 150 in front of a player on the throne dais, on the floor 100
+lower, below the edge of a level view. Turned level (52 times in one run, once
+in another) the player never saw him, and his script sends him off after 5 s.
 
 It also waits while the engine's topic manager still names
 a speaker (+0x68). A scene spoken at the player without a menu holds one until
@@ -982,8 +1237,9 @@ A console line sent while the movie plays (or during a long loading screen) is r
 the bridge after its 5 s main-thread wait with `E_LOADING`. In the Oblivion finale the case's
 `run 000C5B42.kill` came right after MQ16 65, whose fragment ends with the outro movie, and
 the case failed on that refusal (mq_final12; also row 538's finale run). `tes4_cases.console`
-now offers an `E_LOADING` line again every second for up to `LOADING_RETRY_SECONDS` (150);
-every other error still fails the line at once.
+now offers an `E_LOADING` line again every second for up to `LOADING_RETRY_SECONDS` (360);
+every other error still fails the line at once. `god_mode_on` uses the same retry (`past_loading`): its `tgm` at the
+start of a New Vegas game met `FNVIntro.bik` (290 s) and ended the run before the first case (12-22).
 
 ### <a id="drafting-a-case"></a>Drafting a case
 
@@ -998,6 +1254,20 @@ stage / speaker conditions and the choices it offers. `--skeleton` adds a
 draft `case` per stage. What a case still needs from its author is what the
 player does between stages (where they stand, whom they fight), which the
 export cannot say.
+
+### <a id="equip-is-the-inventory-menus"></a>`equip` is the Inventory Menu's, not the console's or Papyrus's
+
+**Code:** `tes_runtime/legacy/test_game.cpp` (`Equip`, `StackList`).
+
+An inventory item's own script hears `OnEquipped` only when the equip event carries the stack's unique ID. A click in
+the Inventory Menu passes the stack's ExtraDataList to `ActorEquipManager::EquipObject` (38894, `0x6c9820` on
+1.6.1170). Papyrus `Actor.EquipItem` calls the same function with no list (`xor r9d, r9d` at `0x9e7f4e`), and the
+console's `equipitem` does not equip a torch at all. Measured on Nehrim's start torch (`Torch01Startcelle`, whose
+`MQ01PlayerTorchScript` `OnEquip` sets MQ00 5): console and Papyrus equips left MQ00 at 2 (the torch lit in hand after
+Papyrus's); `equip` with the stack's list set 5 and Celebro came (mq00_torch, 2026-12-18). So the step walks the
+player's InventoryChanges (`ExtraDataList::GetInventoryChanges`, 11717, on ref+0x70) for the item's entry and hands its
+first ExtraDataList over. A Skyrim item put in by `console player.additem` stands in for nothing a case needs: equip the
+item the player already carries.
 
 ### <a id="god-mode-after-a-load"></a>God mode after a checkpoint load
 
@@ -1031,6 +1301,12 @@ Papyrus clock is unpaced (Wait and WaitMenuMode both advance by the paced frame 
 frame step to its minimum between the two, at most 0.5 s of real time, and puts the old step back; the
 pace stays at 22-25x overall. In normal play the events do nothing. After: 9 of 9 section runs spoke
 the line.
+A plain `Say` (no SayLine, no hold) meets the same latency. Nehrim n52 (12-19): AUMerzulScript's
+`SayTo Player MQ03Merzul01` began ~1 s real after it was issued (tick 8 -> 26 at 5.3x), when its 5 + 3
+game-second timers had already set MQ03 15 and opened Merzul's next conversation; the line played just
+before it (1 run) or was lost (2 runs). At 1x the line starts within ~0.3 s of 8 s. The conversion-side
+replacement above must cover plain Says too; the case does not hear-check that line meanwhile.
+
 ## <a id="creature-sweep"></a>Creature sweep: every rig, weapon class and spell delivery
 
 **Code:** `tools/live/creature_plan.py`, `tools/live/creature_sweep.py`, `tools/live/creature_verdict.py`,
@@ -1059,6 +1335,10 @@ python -m tools.live.creature_sheet temp/<task>/sweep [--flagged]               
 
 - One instance at a time (one pipe, `\\.\pipe\tes_test_bridge`, and one
   desktop name).
+- <a id="an-orphaned-game"></a>Two runs started on one instance while both waited for memory each launched a game;
+  the second overwrote `pid.txt`, so `stop` answered "not running" and the first game stayed up. Every later launch
+  then ended "GAME EXITED" within seconds, with 8-9 GB of commit free (4 of 4 runs, 2026-12-21). `launch` now asks
+  after the memory wait, and `running_pid` also finds a game by the instance's own exe path.
 - <a id="outer-timeout-kills-the-game"></a>A shell `timeout` around `questtest`/`mwtest` must outlast the run's own
   `--timeout` plus the launch (~20 s). Git Bash's `timeout` ends the whole Windows process tree, the game included,
   and the runner then reports `GAME EXITED` as if the game had crashed. On 2026-12-16 two "exits after the wait

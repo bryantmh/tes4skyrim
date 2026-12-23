@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -26,6 +27,8 @@
 #include "log.h"
 #include "movie.h"
 #include "peers.h"
+#include "test_list_locks.h"
+#include "test_menu_clock.h"
 #include "test_runner.h"
 #include "ui_message.h"
 
@@ -35,6 +38,7 @@ namespace {
 
 using GetPlayerFn = void* (*)(void* vm, std::uint32_t stack, void* tag);
 using RefFormFn = void* (*)(void* vm, std::uint32_t stack, void* ref);
+using RefIntFn = std::int32_t (*)(void* vm, std::uint32_t stack, void* ref);
 using RefBoolFn = bool (*)(void* vm, std::uint32_t stack, void* ref);
 using ActivateFn = void (*)(void* vm, std::uint32_t stack, void* ref, void* activator,
                             bool defaultOnly);
@@ -48,6 +52,9 @@ using GlobalCallFn = void (*)(void* vm, std::uint32_t stack, void* tag);
 using PlaceAtMeFn = void* (*)(void* vm, std::uint32_t stack, void* self, void* base,
                              std::int32_t count, bool forcePersist, bool initiallyDisabled);
 using RefCallFn = void (*)(void* vm, std::uint32_t stack, void* ref);
+using EquipObjectFn = void (*)(void* manager, void* actor, void* item, void* extraList, std::uint32_t count,
+                               void* slot, bool queue, bool force, bool sounds, bool applyNow);
+using ExtraListFn = void* (*)(void* list);
 using MoveToFn = void (*)(void* vm, std::uint32_t stack, void* ref, void* target, float dx, float dy, float dz,
                           bool matchRotation);
 
@@ -60,15 +67,24 @@ constexpr int kWalkSettleTicks = 30;
 // How near the player counts as arrived, on the ground plane, as the
 // Morrowind runtime's walk.
 constexpr float kArrivedDistance = 128.0f;
-// Ticks a path may run before it is asked for again, should the AI have
-// replaced it.
+// Ticks the player stands still, its path dropped by the engine, before the path is asked for again: a long frame
+// step drops it on a slope. The wait doubles, up to the most, while an ask moves the player nowhere.
+// See: docs/commentary/headless_testing.md#a-walk-dropped-on-a-slope
+constexpr int kWalkStillTicks = 10;
 constexpr int kWalkRetryTicks = 300;
+// An actor's movement controller, the controller's interface of its path arbiter, and the arbiter's state (1.6.1170).
+constexpr std::size_t kOffMovement = 0x150, kOffArbiter = 0xB8, kOffPathState = 0x48;
+constexpr std::int32_t kPathFailed = 0;
+// Units the player moves in a tick that count as walking.
+constexpr float kWalkMoved = 2.0f;
 // Full speed: the player runs, as a player does.
 constexpr float kWalkSpeed = 1.0f;
 // `approach`, as MorrowindRuntime's: no move within talking reach; otherwise
 // the player is put this far in front of the NPC. A move is given this many
 // ticks to land before the next step judges the player's place.
 constexpr float kTalkReach = 200.0f;
+// A placement of the player this near, outdoors, is a SetPos and not a teleport.
+constexpr float kNudgeReach = 1500.0f;
 constexpr float kTalkStandOff = 80.0f;
 constexpr int kMoveLandTicks = 30;
 
@@ -79,7 +95,12 @@ struct Calls {
     RefBoolFn is3DLoaded = nullptr;
     ActivateFn activate = nullptr;
     AddItemFn addItem = nullptr;
+    void** equipManager = nullptr;
+    EquipObjectFn equipObject = nullptr;
+    ExtraListFn inventoryChanges = nullptr;
     void** menuManager = nullptr;
+    void** taskQueue = nullptr;
+    void (*queueTask)(void* queue, std::uint32_t opcode, void* ref, int axis, double value) = nullptr;
     void** topicManager = nullptr;
     FxCallbackFn topicClicked = nullptr;
     FxCallbackFn closeDialogue = nullptr;
@@ -92,14 +113,23 @@ struct Calls {
     RefCallFn deleteRef = nullptr;
     MoveToFn moveTo = nullptr;
     RefCallFn startSneaking = nullptr;
+    RefFormFn currentPackage = nullptr;
+    RefIntFn combatState = nullptr;
     char* boxQueue = nullptr;
     void (*toggleSleep)(bool sleeping) = nullptr;
 };
 
 Calls g_c;
 
-// Ticks left for the player's last `approach` move to land.
+// Ticks left for the player's last `approach` move to land, and the ground spot it aims at. The move has landed
+// once the player stands there (at least kMinLandTicks after it was posted, no loading screen up); kMoveLandTicks
+// caps the wait. A runtime tick is 1/30 s of REAL time, so a fixed 30-tick wait let 25 game seconds pass at test
+// speed and a walking NPC had gone round a corner before the next step (Reman, run n58).
+// See: docs/commentary/headless_testing.md#a-move-lands-at-its-spot
 int g_moveLanding = 0;
+float g_landAt[2] = {0.0f, 0.0f};
+constexpr int kMinLandTicks = 2;
+constexpr float kLandedDistance = 64.0f;
 
 // Lines begun since the runner last read them; AddSubtitle may run off the
 // main thread.
@@ -114,6 +144,10 @@ struct Walk {
     float x = 0.0f, y = 0.0f, z = 0.0f;
     int settleTicks = 0;
     int ticks = 0;
+    // Where the player was last tick, the ticks since it moved, and how many of those bring the next request.
+    float last[3] = {};
+    int still = 0;
+    int wait = kWalkStillTicks;
 };
 
 Walk g_walk;
@@ -185,7 +219,13 @@ bool InWorld() {
     return player && g_c.parentCell && g_c.parentCell(g_api.vm, 0, player);
 }
 
-bool Talking() { return MenuOpen(ids::kDialogueMenuName); }
+bool Talking() {
+    if (!MenuOpen(ids::kDialogueMenuName)) return false;
+    RunMovieOnGameClock(MenuObject(ids::kDialogueMenuName));
+    return true;
+}
+
+unsigned GameMs();
 
 // A pausing menu other than the dialogue holds the game.
 bool Held() {
@@ -276,6 +316,32 @@ void Take(const std::string& id) {
     void* ref = RefNamed(id);
     void* player = Player();
     if (ref && player && g_c.addItem) g_c.addItem(g_api.vm, 0, player, ref, 1, false);
+}
+
+// The first ExtraDataList of `actor`'s stack of `item`, or null when the stack has none.
+void* StackList(void* actor, void* item) {
+    void* changes = g_c.inventoryChanges(static_cast<char*>(actor) + ids::kOffRefExtraList);
+    for (auto* node = changes ? At<void**>(changes, 0) : nullptr; node; node = static_cast<void**>(node[1])) {
+        if (!node[0] || At<void*>(node[0], ids::kOffEntryObject) != item) continue;
+        auto* lists = At<void**>(node[0], ids::kOffEntryExtraLists);
+        return lists ? lists[0] : nullptr;
+    }
+    return nullptr;
+}
+
+// The player equips `id` (an item base) from their own inventory as a click in the Inventory Menu does: with the
+// stack's ExtraDataList, so the item's own script hears OnEquipped.
+void Equip(const std::string& id) {
+    void* item = RefNamed(id);
+    void* player = Player();
+    void* manager = g_c.equipManager ? *g_c.equipManager : nullptr;
+    if (!item || !player || !manager || !g_c.equipObject || !g_c.inventoryChanges) {
+        Log("test: equip %s NOT sent", id.c_str());
+        return;
+    }
+    void* list = StackList(player, item);
+    Log("test: equip %s (stack list %s)", id.c_str(), list ? "found" : "none");
+    g_c.equipObject(manager, player, item, list, 1, nullptr, true, false, true, false);
 }
 
 void PressButton(int button) {
@@ -444,10 +510,76 @@ void FacePlayerTo(void* target) {
     SetRefAngle(g_api.vm, Player(), 0.0f, 0.0f, BearingFromPlayer(target));
 }
 
+// Degrees between where the player looks and `target`.
+float DegreesOffView(void* target) {
+    return std::fabs(std::remainder(BearingFromPlayer(target) - RefAngleDegrees(Player(), 2), 360.0f));
+}
+
 // Whether the player looks within kFacingSlack degrees of `target`.
-bool PlayerFaces(void* target) {
-    const float off = std::remainder(BearingFromPlayer(target) - RefAngleDegrees(Player(), 2), 360.0f);
-    return std::fabs(off) <= kFacingSlack;
+bool PlayerFaces(void* target) { return DegreesOffView(target) <= kFacingSlack; }
+
+// How near an actor comes before its force greet speaks (the converted ForceGreet's distance).
+constexpr float kGreetReach = 350.0f;
+// How far off the player's heading, and above or below their line of sight, an actor is still surely on screen.
+constexpr float kInView = 30.0f, kInViewUpDown = 15.0f;
+
+// The pitch, positive down, at which the player looks straight at `target`.
+float PitchFromPlayer(void* target) {
+    const float down = RefPositionAxis(g_api.vm, Player(), 2) - RefPositionAxis(g_api.vm, target, 2);
+    const float dx = RefPositionAxis(g_api.vm, target, 0) - RefPositionAxis(g_api.vm, Player(), 0);
+    const float dy = RefPositionAxis(g_api.vm, target, 1) - RefPositionAxis(g_api.vm, Player(), 1);
+    return std::atan2(down, std::hypot(dx, dy)) * kDegreesPerRadian;
+}
+
+// Whether `target` is surely on the player's screen, walls aside.
+bool InView(void* target) {
+    const float off = std::remainder(PitchFromPlayer(target) - RefAngleDegrees(Player(), 0), 360.0f);
+    return DegreesOffView(target) <= kInView && std::fabs(off) <= kInViewUpDown;
+}
+// The loaded 3D of a reference, a node's AsFadeNode slot, and a BSFadeNode's current fade (AE; the runner never
+// runs on another build).
+constexpr std::size_t kOffRefLoaded = 0x68;
+constexpr std::size_t kOffLoadedNode = 0x68;
+constexpr std::size_t kSlotAsFadeNode = 5;
+constexpr std::size_t kOffCurrentFade = 0x130;
+
+// Whether the engine has drawn `actor` fully in: the fade only grows while the actor is on screen.
+bool FadedIn(void* actor) {
+    void* loaded = At<void*>(actor, kOffRefLoaded);
+    void* node = loaded ? At<void*>(loaded, kOffLoadedNode) : nullptr;
+    if (!node) return true;
+    void* fadeNode = At<void* (**)(void*)>(node, 0)[kSlotAsFadeNode](node);
+    return !fadeNode || At<float>(fadeNode, kOffCurrentFade) >= 1.0f;
+}
+
+// Logs what the NPC a step watches (`follow`, `approach`, `hear`) does, each time its package or combat state changes.
+void NoteDoing(const std::string& id, void* actor) {
+    static std::string last;
+    if (!actor || At<std::uint8_t>(actor, kFormType) != kFormTypeActor || actor == Player()) return;
+    if (!g_c.currentPackage || !g_c.combatState) return;
+    void* pack = g_c.currentPackage(g_api.vm, 0, actor);
+    char doing[96];
+    std::snprintf(doing, sizeof doing, "%s runs PACK %08X, combat state %d", id.c_str(), pack ? At<std::uint32_t>(pack, kFormID) : 0,
+                  g_c.combatState(g_api.vm, 0, actor));
+    if (last == doing) return;
+    last = doing;
+    Log("test: %s", doing);
+}
+
+// `hear`: a player waiting for someone looks round when they come up. The engine holds a force greet back until
+// its speaker has faded in, so one that arrives behind the camera stands there silent for good. One turn, never
+// one a tick: a turn landing as the greeting opens closes it with no line.
+// See: docs/commentary/headless_testing.md#hear-looks-round
+void LookRound(const std::string& speaker) {
+    void* actor = RefNamed(speaker);
+    NoteDoing(speaker, actor);
+    void* player = Player();
+    if (!actor || !player || Talking() || MoveLanding() || !g_c.is3DLoaded || !g_c.is3DLoaded(g_api.vm, 0, actor)) {
+        return;
+    }
+    if (Apart(player, actor) > kGreetReach || InView(actor) || FadedIn(actor)) return;
+    Log("test: the player looks round at %s, which came up unseen", speaker.c_str());
+    SetRefAngle(g_api.vm, player, PitchFromPlayer(actor), 0.0f, BearingFromPlayer(actor));
 }
 
 // `approach`: puts the player in front of `id`, wherever it stands, unless
@@ -472,6 +604,8 @@ bool InTalkReach(void* npc, void* player) {
 // onto the NPC. A walking NPC gets a front move again (Savlian leaving for the chapel, 60a). One that sat down or
 // changed seats since, while the player stands where it was, got its walk-up: the step ends there and `talk`'s
 // activation catches it up (Jauffre changing seats every second at test pace missed 10 moves, 60a).
+// A move that brought the player into reach is forgotten, or the next talk to an NPC that stayed put would go
+// straight onto it (Tate, n74: the player inside him, three clicks swallowed).
 std::string g_frontTried;
 float g_frontAt[2] = {0.0f, 0.0f};
 constexpr float kStayedPut = 64.0f;
@@ -495,7 +629,9 @@ int Approach(const std::string& id) {
     void* npc = RefNamed(id);
     void* player = Player();
     if (!npc || !player || !g_c.moveTo || !g_c.parentCell) return -1;
+    NoteDoing(id, npc);
     if (CanTalkFrom(npc, player, id)) {
+        g_frontTried.clear();
         FacePlayerTo(npc);
         return 0;
     }
@@ -518,6 +654,8 @@ int Approach(const std::string& id) {
     const float standOff = onto ? 0.0f : kTalkStandOff;
     g_c.moveTo(g_api.vm, 0, player, npc, std::sin(heading) * standOff, std::cos(heading) * standOff, 0.0f, false);
     g_moveLanding = kMoveLandTicks;
+    g_landAt[0] = at[0] + std::sin(heading) * standOff;
+    g_landAt[1] = at[1] + std::cos(heading) * standOff;
     Log("test: the player walks up to %s", id.c_str());
     return 1;
 }
@@ -526,7 +664,15 @@ int Approach(const std::string& id) {
 // its loading screen is gone, and the landing ticks count from then (run 58f: 10 moves posted during one load).
 bool MoveLanding() {
     if (g_moveLanding > 0 && MenuOpen(ids::kLoadingMenuName)) return true;
-    return g_moveLanding > 0 && g_moveLanding-- > 0;
+    if (g_moveLanding <= 0) return false;
+    void* player = Player();
+    const bool posted = kMoveLandTicks - g_moveLanding < kMinLandTicks;
+    if (!posted && player && std::hypot(RefPositionAxis(g_api.vm, player, 0) - g_landAt[0],
+                                        RefPositionAxis(g_api.vm, player, 1) - g_landAt[1]) <= kLandedDistance) {
+        g_moveLanding = 0;
+        return false;
+    }
+    return g_moveLanding-- > 0;
 }
 
 void SetPlayerDriven(bool on) {
@@ -556,7 +702,7 @@ void* PointMarker(void* player) {
     return marker;
 }
 
-// Asks the engine for the path, and again after kWalkRetryTicks.
+// Asks the engine for the path.
 void RequestPath(void* player) {
     if (!g_walk.target && g_walk.toPoint) g_walk.target = g_walk.marker = PointMarker(player);
     const std::int32_t request = g_walk.target && g_c.pathTo
@@ -572,6 +718,38 @@ void WalkStop() {
     g_walk = Walk{};
 }
 
+// Whether the engine has given the player's path up. A player held by an obstacle still has a path, and stays held.
+bool PathDropped(void* player) {
+    void* movement = At<void*>(player, kOffMovement);
+    void* arbiter = movement ? At<void*>(movement, kOffArbiter) : nullptr;
+    if (!arbiter) return false;
+    // The run-time type locator in front of the interface's vtable holds the interface's offset in its object.
+    void* locator = At<void**>(arbiter, 0)[-1];
+    const std::int32_t inside = At<std::int32_t>(locator, 4);
+    return At<std::int32_t>(static_cast<char*>(arbiter) - inside, kOffPathState) == kPathFailed;
+}
+
+// Asks for the path again once the player has stood still, its path dropped, for the walk's wait.
+void RetryPath(void* player) {
+    float at[3];
+    float moved = 0.0f;
+    for (int axis = 0; axis < 3; ++axis) {
+        at[axis] = RefPositionAxis(g_api.vm, player, axis);
+        moved = (std::max)(moved, std::fabs(at[axis] - g_walk.last[axis]));
+        g_walk.last[axis] = at[axis];
+    }
+    if (moved > kWalkMoved) {
+        g_walk.still = 0;
+        g_walk.wait = kWalkStillTicks;
+    } else if (!PathDropped(player)) {
+        g_walk.still = 0;
+    } else if (++g_walk.still >= g_walk.wait) {
+        g_walk.still = 0;
+        g_walk.wait = (std::min)(2 * g_walk.wait, kWalkRetryTicks);
+        RequestPath(player);
+    }
+}
+
 // Whether the walk has arrived, which ends it.
 bool WalkDone() {
     void* player = Player();
@@ -585,6 +763,7 @@ bool WalkDone() {
         return true;
     }
     if (++g_walk.ticks % kWalkRetryTicks == 0) RequestPath(player);
+    else RetryPath(player);
     return false;
 }
 
@@ -612,6 +791,20 @@ void KillAttackersOf(const std::string& ally) {
 }
 
 void KillPlayerAttackers() { KillAttackersOf(""); }
+
+// `strike`: the player's attack on `npc` with the weapon in hand.
+bool Strike(const std::string& npc) {
+    const auto strike = PeerCalls().strike;
+    return strike && strike(npc.c_str());
+}
+
+// `punch`: the Morrowind part's bare-fisted attack on `npc` (a runtime FormID in hex), the same for every game.
+bool Punch(const std::string& npc) {
+    const auto punch = PeerCalls().punch;
+    if (punch && punch(npc.c_str())) return true;
+    Log("test: no punch -- the Morrowind part is off or %s is not an actor", npc.c_str());
+    return false;
+}
 
 // `sneak`: the player crouches through Skyrim's own Actor.StartSneaking, as a player who eavesdrops does.
 void Sneak() {
@@ -800,6 +993,7 @@ std::uint32_t RuntimeId(const std::string& id) {
 
 // `follow`: the Morrowind part's own position, distance and placement calls, as its cases use.
 float Position(const std::string& ref, int axis) {
+    if (axis == 0) NoteDoing(ref, RefNamed(ref));
     const auto position = PeerCalls().position;
     return position ? position(RuntimeId(ref), axis) : 0.0f;
 }
@@ -807,6 +1001,21 @@ float Position(const std::string& ref, int axis) {
 float Distance(const std::string& from, const std::string& to) {
     const auto distance = PeerCalls().distance;
     return distance ? distance(RuntimeId(from), RuntimeId(to)) : 0.0f;
+}
+
+// The player's short move outdoors: the console's SetPos, one task per axis. False when the spot is a real teleport's.
+// See: docs/commentary/headless_testing.md#a-follow-move-is-a-setpos-outdoors
+bool Nudge(float x, float y, float z, float zRot) {
+    void* player = Player();
+    void* cell = player && g_c.parentCell ? g_c.parentCell(g_api.vm, 0, player) : nullptr;
+    void* queue = g_c.taskQueue ? *g_c.taskQueue : nullptr;
+    if (!cell || !queue || !g_c.queueTask || !g_c.cellIsInterior || g_c.cellIsInterior(g_api.vm, 0, cell)) return false;
+    if (std::hypot(x - Position("player", 0), y - Position("player", 1)) > kNudgeReach) return false;
+    g_c.queueTask(queue, ids::kTaskSetPos, player, 'X', x);
+    g_c.queueTask(queue, ids::kTaskSetPos, player, 'Y', y);
+    g_c.queueTask(queue, ids::kTaskSetPos, player, 'Z', z);
+    SetRefAngle(g_api.vm, player, 0.0f, 0.0f, zRot);
+    return true;
 }
 
 void PlaceHere(const std::string& ref, float x, float y, float z, float zRot) {
@@ -835,7 +1044,12 @@ bool ResolveCalls() {
     Bind(g_c.is3DLoaded, "ObjectReference.Is3DLoaded", ids::kRefIs3DLoaded);
     Bind(g_c.activate, "ObjectReference.Activate", ids::kRefActivate);
     Bind(g_c.addItem, "ObjectReference.AddItem", ids::kRefAddItem);
+    Bind(g_c.equipManager, "ActorEquipManager singleton", ids::kEquipManagerSingleton);
+    Bind(g_c.equipObject, "ActorEquipManager::EquipObject", ids::kEquipObject);
+    Bind(g_c.inventoryChanges, "ExtraDataList::GetInventoryChanges", ids::kExtraListInventoryChanges);
     Bind(g_c.menuManager, "MenuManager singleton", ids::kMenuManagerSingleton);
+    Bind(g_c.taskQueue, "task queue singleton", ids::kTaskQueueSingleton);
+    Bind(g_c.queueTask, "QueueTask", ids::kQueueTask);
     Bind(g_c.topicManager, "MenuTopicManager singleton", ids::kMenuTopicManager);
     Bind(g_c.topicClicked, "DialogueMenu TopicClicked", ids::kDialogueTopicClicked);
     Bind(g_c.closeDialogue, "DialogueMenu CloseMenu", ids::kDialogueCloseMenu);
@@ -847,6 +1061,8 @@ bool ResolveCalls() {
     Bind(g_c.deleteRef, "ObjectReference.Delete", ids::kRefDelete);
     Bind(g_c.moveTo, "ObjectReference.MoveTo", ids::kRefMoveTo);
     Bind(g_c.startSneaking, "Actor.StartSneaking", ids::kActorStartSneaking);
+    Bind(g_c.currentPackage, "Actor.GetCurrentPackage", ids::kActorCurrentPackage);
+    Bind(g_c.combatState, "Actor.GetCombatState", ids::kActorCombatState);
     Bind(g_c.boxQueue, "message box queue", ids::kMessageBoxQueue);
     Bind(g_c.toggleSleep, "SleepWaitMenu toggle", ids::kToggleSleepWaitMenu);
     return g_c.player && g_c.parentCell && ResolveMovieCalls() && g_c.menuManager && ResolveGlide();
@@ -889,6 +1105,7 @@ void InstallTestRunner() {
     game.wait = Wait;
     game.sleepFor = SleepFor;
     game.take = Take;
+    game.equip = Equip;
     game.pressButton = PressButton;
     game.closeMenu = CloseMenu;
     game.talking = Talking;
@@ -902,12 +1119,16 @@ void InstallTestRunner() {
     game.sneak = Sneak;
     game.press = Press;
     game.killPlayerAttackers = KillPlayerAttackers;
+    game.punch = Punch;
+    game.strike = Strike;
     game.killAttackersOf = KillAttackersOf;
     game.walkTo = WalkTo;
     game.approach = Approach;
+    game.lookRound = LookRound;
     game.position = Position;
     game.distance = Distance;
     game.placeHere = PlaceHere;
+    game.nudge = Nudge;
     game.talkingWith = TalkingWith;
     game.dismissNotice = DismissNotice;
     game.talkClicks = 2;
@@ -922,6 +1143,7 @@ void InstallTestRunner() {
     game.spoken = Spoken;
     game.gameMs = GameMs;
     HookSubtitles();
+    InstallListLockGuard();
     test::SetTestBackend(game);
     const bool ticking = StartMainThreadTick(kTickMs, test::TickTestRunner) && StartMainThreadTick(1, HeldTick);
     Log("test: runner %s", ticking ? "ticking" : "NOT started (no task interface)");

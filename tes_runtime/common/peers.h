@@ -12,11 +12,15 @@ namespace tesruntime {
 
 struct Peers {
     // The Morrowind part's: the frame clock every converted game's test runs
-    // are stamped with (ms), its pace governor, its `defend`, `follow` and
-    // placement calls (a reference is a runtime FormID, 0 for the player).
+    // are stamped with (ms), its pace governor, its `defend`, `punch` (the
+    // target's runtime FormID in hex), `follow` and placement calls (a
+    // reference is a runtime FormID, 0 for the player).
     std::uint32_t (*gameMs)() = nullptr;
     bool (*setPace)(float speed) = nullptr;
     bool (*killPlayerAttackers)(std::uint32_t ally) = nullptr;
+    bool (*punch)(const char* target) = nullptr;
+    // `strike`: the same attack with the weapon in hand.
+    bool (*strike)(const char* target) = nullptr;
     float (*position)(std::uint32_t ref, int axis) = nullptr;
     float (*distance)(std::uint32_t from, std::uint32_t to) = nullptr;
     void (*placeHere)(std::uint32_t ref, float x, float y, float z, float zRot) = nullptr;

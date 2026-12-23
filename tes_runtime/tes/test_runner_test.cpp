@@ -278,6 +278,36 @@ void ByeLockedNeedsARefusal(const std::string& dir) {
           "bye locked passes on a refused Goodbye and fails on a left conversation");
 }
 
+bool g_open = false;
+std::vector<std::string> g_topicsAsked;
+
+// A conversation cut off between two topics is opened again from its `talk`; one that never opens again fails.
+void CutConversationIsOpenedAgain(const std::string& dir) {
+    const std::string cases = dir + "\\retalk.tes4test";
+    const std::string results = dir + "\\retalk.jsonl";
+    Write(cases, "case cut\ntalk 1\nask One\nask Two\nend\ncase no_talk\nask One\nend\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.talking = []() { return g_open; };
+    game.activate = [](const std::string&) { return g_open = true; };
+    game.ask = [](const std::string& topic) {
+        g_topicsAsked.push_back(topic);
+        // The first answer is cut off; the last one ends the conversation.
+        if (g_topicsAsked.size() == 1 || topic == "Two") g_open = false;
+        return true;
+    };
+    SetTestBackend(game);
+    ResetTestRunner();
+    const std::vector<std::string> lines = TickUntil(results, 3);
+    Check(g_topicsAsked == std::vector<std::string>({"One", "One", "Two"}), "the cut conversation starts over");
+    Check(lines.size() == 3 && lines[0].find("\"ok\":true") != std::string::npos &&
+              lines[1].find("no conversation is open") != std::string::npos,
+          "a case with no talk of its own still fails");
+}
+
 }  // namespace
 
 // `shot` asks the harness for a capture and waits for its ack; SHOT_AT asks for one when that step is done;
@@ -332,6 +362,7 @@ int main() {
     HearsAcrossCases(dir);
     ButtonsClickEachBoxOnce(dir);
     ByeLockedNeedsARefusal(dir);
+    CutConversationIsOpenedAgain(dir);
     CapturesForProof(dir);
     std::printf("%s\n", g_failures ? "FAILED" : "all passed");
     return g_failures ? 1 : 0;

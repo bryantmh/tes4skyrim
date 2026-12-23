@@ -266,6 +266,16 @@ def process_image(pid: int) -> str:
         _K32.CloseHandle(handle)
 
 
+def pid_running(exe: str) -> int:
+    """The pid of a running process whose image is `exe`, or 0."""
+    wanted = os.path.normcase(os.path.abspath(exe))
+    pids = (wintypes.DWORD * 16384)()
+    used = wintypes.DWORD(0)
+    _K32.K32EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(used))
+    count = used.value // ctypes.sizeof(wintypes.DWORD)
+    return next((pid for pid in pids[:count] if pid and os.path.normcase(process_image(pid)) == wanted), 0)
+
+
 def terminate(pid: int, required_dir: str) -> bool:
     """Kills `pid` only if its exe lives under `required_dir`, and waits up to 30 s
     for it to exit; whether it was killed."""

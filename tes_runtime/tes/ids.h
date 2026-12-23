@@ -325,7 +325,33 @@ constexpr int kActorValueAlchemy = 16;
 // callbacks registered beside their names (the Morrowind runtime's ids.h).
 constexpr std::uint64_t kRefActivate = 56139;
 constexpr std::uint64_t kRefAddItem = 56145;
+// The Inventory Menu's equip (1.6.1170): ActorEquipManager::EquipObject (38894, 0x6c9820; this = the singleton
+// 400636) takes (actor, item, ExtraDataList*, count, slot, queue, force, sounds, applyNow). The menu passes the
+// stack's ExtraDataList, whose unique ID routes the equip event to the item's own script; Papyrus Actor.EquipItem
+// passes none (r9 = 0 at 0x9e7f4e), so an inventory item's OnEquipped never runs from it. The player's stacks:
+// ExtraDataList::GetInventoryChanges (11717) on ref+0x70 (kOffRefExtraList), entries listed at +0, each {form +0, ExtraDataLists +8}.
+// See: docs/commentary/headless_testing.md#equip-is-the-inventory-menus
+constexpr std::uint64_t kEquipManagerSingleton = 400636;
+constexpr std::uint64_t kEquipObject = 38894;
+constexpr std::uint64_t kExtraListInventoryChanges = 11717;
+constexpr std::size_t kOffEntryObject = 0x0;
+constexpr std::size_t kOffEntryExtraLists = 0x8;
 constexpr std::uint64_t kRefIs3DLoaded = 56188;
+// What the console's SetPos calls (1.6.1170 0x349cc1): QueueTask(queue, opcode, ref, axis char, value) at 0x654bb0,
+// the queue being the pointer at 0x31993a0.
+// See: docs/commentary/headless_testing.md#a-follow-move-is-a-setpos-outdoors
+constexpr std::uint64_t kQueueTask = 36893;
+constexpr std::uint64_t kTaskQueueSingleton = 403759;
+constexpr std::uint32_t kTaskSetPos = 0x1007;
+
+// The process lists (1.6.1170 0x767ba0, 0x76e5c0, 0x69cac0) and their two locks: the pending list's at 0x319c2a8, the
+// arrays' at 0x319c2b0. Test runs only.
+// See: docs/commentary/headless_testing.md#process-list-deadlock
+constexpr std::uint64_t kListsAddActor = 41290;
+constexpr std::uint64_t kListsQueueActor = 41343;
+constexpr std::uint64_t kActorProcessSetUp = 37972;
+constexpr std::uint64_t kListsPendingLock = 404440;
+constexpr std::uint64_t kListsArrayLock = 404442;
 
 // MenuManager::IsMenuOpen(manager, BSFixedString*) (0xfa37b0).
 constexpr std::uint64_t kMenuManagerIsMenuOpen = 82074;
@@ -448,6 +474,8 @@ constexpr std::uint64_t kRefDelete = 56154;
 constexpr std::uint64_t kRefMoveTo = 56199;
 // Actor.StartSneaking(): `sneak`. It acts only for the player (the console's SetForceSneak flag sneaks an NPC,
 // never the player). Registration callback RVA 0x9eb800 on 1.6.1170 (papyrus_native_locate.py StartSneaking).
+constexpr std::uint64_t kActorCombatState = 54679;
+constexpr std::uint64_t kActorCurrentPackage = 54681;
 constexpr std::uint64_t kActorStartSneaking = 54778;
 constexpr std::uint32_t kXMarker = 0x3B;
 

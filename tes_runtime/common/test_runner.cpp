@@ -31,10 +31,16 @@ using Kind = TestStep::Kind;
 // action gets when no `wait` follows it.
 constexpr int kTalkTicks = 90;
 constexpr int kSettleTicks = 2;
-// The beat a player takes between closing a conversation and moving off: a
-// move two frames after `bye` drags the speaker along through the doors.
+// The beat a player takes between closing a conversation and moving off, in GAME milliseconds (a move two
+// frames after `bye` drags the speaker along through the doors); never fewer than kByeFloorTicks ticks. Counted in
+// ticks (1/30 s of real time) it lasted 25 game seconds at test speed, and a fleeing thief got away (n59).
 // See: docs/audits/headless_quest_runs.md#raven-rock-open
-constexpr int kByeSettleTicks = 30;
+// See: docs/commentary/headless_testing.md#a-move-lands-at-its-spot
+constexpr int kByeBeatGameMs = 1000;
+constexpr int kByeFloorTicks = 3;
+const std::string kByeIfNot = "if not ";
+// The text of a wait counted in game milliseconds rather than ticks.
+constexpr const char* kBeat = "beat";
 // How long `rest` lets a sleep's aftermath (a wake-up, an attacker) land, or a
 // bed's menu open, before it activates the bed again.
 constexpr int kRestSettleTicks = 30;
@@ -81,6 +87,13 @@ constexpr float kInTheWay = 32.0f;
 // (Skyrim's pathing does, Escort and Travel alike); the player then steps back this far along its trail.
 constexpr int kBlockedTicks = 60;
 constexpr float kStepBack = 150.0f;
+// A followed NPC jostled within this many units stands still.
+constexpr float kJostled = 16.0f;
+// After this many step-backs that did not get it going, the player walks off as far as its trail goes, stays there
+// kAwayTicks and comes back, which starts an escort over.
+// See: docs/commentary/headless_testing.md#a-stopped-escort-is-left-and-met-again
+constexpr int kStepBacks = 3;
+constexpr int kAwayTicks = 120;
 // Ticks a player who stepped aside or back stays put, unless the NPC gets kHoldLead x slack (+ kStepBack) ahead: put
 // straight back on a trail point at the NPC's feet (SE02 Jayred at the foot of a climb; FO3 Fawkes at a stair top,
 // fo3 m9_2), the player landed in its way again every tick and the NPC never walked on.
@@ -92,12 +105,16 @@ constexpr std::size_t kTrailPoints = 24;
 constexpr float kFollowBehind = 120.0f;
 // Ticks (one second) a dialogue step waits for a posted conversation to open.
 constexpr int kTalkWaitTicks = 30;
+// Times a case talks again to an NPC whose conversation was cut off.
+constexpr int kRetalks = 3;
 // Ticks a MessageBox must have been up before a `button` press.
 constexpr int kBoxSettleTicks = 2;
 // Ticks a `button` step waits, after its press, for that box to close before it ends.
 constexpr int kBoxGoneTicks = 30;
 // Ticks between a `punch` step's swings: room for one unarmed attack to land.
 constexpr int kPunchTicks = 45;
+// Game milliseconds between a `strike` step's swings.
+constexpr int kStrikeGameMs = 1500;
 // Times one `walk` may put its player back on the navmesh after a slide off it.
 constexpr int kWalkRescues = 3;
 // Times one `walk` whose player never left its starting spot is issued again, and how far counts as leaving
@@ -138,24 +155,30 @@ struct Progress {
     bool started = false;
     std::size_t step = 0;
     int ticksLeft = -1;        // a wait, talk, walk or in-game until under way; -1 when none is
+    unsigned beatFrom = 0;     // the game clock when a `beat` wait began
     long long deadline = -1;   // the tick a harness-judged until or a hear gives up at; -1 when none is
     bool asked = false;        // a harness request for this step is out
     int heldTicks = 0;         // ticks a menu has held a step that needs the world
     int loadTicks = 0;         // ticks a talk or activate has waited for its target's 3D
     int approachMoves = 0;     // moves one `approach` has posted without landing in reach
     int talkClicks = 0;        // clicks one `talk` has made that opened nothing
+    std::size_t talkHeard = 0;  // the first line begun since the first of those clicks
     int byeTicks = 0;          // ticks one `talk` has asked another speaker's conversation to close
+    int retalks = 0;           // times the case went back to a `talk` whose conversation was cut off
     bool expectsHeld = true;
     std::string error;
     std::string expects;
     std::string said;
     std::size_t heardStart = 0;  // the first line begun since the case started
     std::string follow;          // the NPC `follow` keeps the player behind, or empty
+    bool followSetPos = false;   // `follow <npc> <distance> setpos`: the player is moved without a teleport
     float followGap = 0.0f;      // `follow <npc> <distance>`: how far behind it the player trails; 0 = the game's
     std::deque<Spot> trail;      // where that NPC has stood, oldest first
     Spot followStill;            // where the followed NPC stood when it last moved
     int followStillTicks = 0;    // ticks it has stood there
     int followHoldTicks = 0;     // ticks the player stays where a step aside put them
+    int followBacks = 0;         // step-backs since the followed NPC last moved
+    int followAwayTicks = 0;     // ticks the player still stays away from an NPC no step back got going
     int talkWait = 0;            // ticks a dialogue step has waited for the menu to open
     int boxUp = 0;               // ticks a `button` step has seen its MessageBox open
     bool defend = false;         // the player kills whatever attacks it
@@ -324,6 +347,20 @@ bool Waited(int ticks) {
     return true;
 }
 
+// A wait of `ms` game milliseconds and at least kByeFloorTicks ticks; ticks alone without a game clock.
+bool BeatWaited(int ms) {
+    const unsigned now = g_game.gameMs ? g_game.gameMs() : 0;
+    if (!now) return Waited(ms * 30 / 1000);
+    if (g_case.ticksLeft < 0) {
+        g_case.ticksLeft = kByeFloorTicks;
+        g_case.beatFrom = now;
+    }
+    if (g_case.ticksLeft > 0) --g_case.ticksLeft;
+    if (g_case.ticksLeft > 0 || now - g_case.beatFrom < static_cast<unsigned>(ms)) return false;
+    g_case.ticksLeft = -1;
+    return true;
+}
+
 // The failure for a reference that never became usable, saying where it is.
 std::string NeverLoaded(const std::string& id) {
     const std::string where = g_game.whereIs ? g_game.whereIs(id) : "";
@@ -401,6 +438,15 @@ bool Approached(const std::string& npc) {
     return true;
 }
 
+// An NPC that answered with a goodbye line alone opens no menu: once no click is left, its line is the conversation
+// (SE04's Thadon, "The triumphant champion returns!").
+bool AnsweredSince(std::size_t from, const std::string& npc) {
+    for (std::size_t i = from; i < g_heard.size(); ++i) {
+        if (Lower(g_heard[i].speaker) == Lower(npc)) return true;
+    }
+    return false;
+}
+
 // Activates `npc` as the player does, then waits for the conversation; true when done. A conversation already
 // open with `npc` (a force-greet) is taken as is: activating its speaker mid-greeting left later clicks
 // unanswered. One left open with someone else gets its Goodbye first, as the player clicks it, and fails the
@@ -420,6 +466,7 @@ bool Talked(const std::string& npc) {
     if (g_case.ticksLeft < 0 && !Talking()) {
         if (!Activated(npc)) return false;
         if (!g_case.error.empty()) return true;
+        if (g_case.talkClicks == 0) g_case.talkHeard = g_heard.size();
         g_case.ticksLeft = kTalkTicks;
         return false;
     }
@@ -436,7 +483,7 @@ bool Talked(const std::string& npc) {
         return false;
     }
     g_case.talkClicks = 0;
-    g_case.error = "talk " + npc + ": no conversation opened";
+    if (!AnsweredSince(g_case.talkHeard, npc)) g_case.error = "talk " + npc + ": no conversation opened";
     return true;
 }
 
@@ -616,14 +663,22 @@ void PersuadedUntil(const TestCase& test, const TestStep& step) {
     Expect(test.actor, condition);
 }
 
-// `bye if open` closes a greeting the fight may or may not have forced; `bye locked` is a Goodbye the game must
-// refuse while a choice is pending.
+// Whether `step` is a Goodbye that needs no open conversation: `bye if open`, or `bye if not <npc>`, which also
+// leaves a conversation with `npc` open.
+bool ByeIfAny(const TestStep& step) {
+    return step.kind == Kind::kBye && (step.text == "if open" || step.text.rfind(kByeIfNot, 0) == 0);
+}
+
+// `bye if open` closes a greeting the fight may or may not have forced, `bye if not <npc>` one that is not that
+// NPC's; `bye locked` is a Goodbye the game must refuse while a choice is pending.
 void Click(const TestStep& step) {
     const auto listed = [](std::vector<std::string> (*list)()) {
         return list ? Joined(list()) : std::string("(not readable)");
     };
     if (!Talking()) {
-        if (step.kind != Kind::kBye || step.text != "if open") g_case.error = "no conversation is open";
+        if (!ByeIfAny(step)) g_case.error = "no conversation is open";
+    } else if (ByeIfAny(step) && step.text != "if open" && !TalkingToOther(step.text.substr(kByeIfNot.size()))) {
+        return;
     } else if (step.kind == Kind::kBye && step.text == "locked") {
         if (g_game.bye && g_game.bye()) g_case.error = "Goodbye was not locked: the conversation was left";
     } else if (step.kind == Kind::kChoose && !(g_game.choose && g_game.choose(step.number))) {
@@ -667,12 +722,33 @@ bool Unlisted(const TestStep& step) {
     return true;
 }
 
+// Takes the case back to the `talk` that opened the conversation cut off before this step, as a player hit while
+// talking talks again; false when a step other than the talk's own stands between, or after kRetalks times.
+// See: docs/commentary/headless_testing.md#a-cut-conversation-is-opened-again
+bool TalkAgain(const TestCase& test) {
+    std::size_t at = g_case.step;
+    while (at > 0) {
+        const Kind kind = test.steps[--at].kind;
+        if (kind == Kind::kTalk) {
+            if (g_case.retalks++ >= kRetalks) return false;
+            Log("test: the conversation was cut off -- the player talks to %s again", test.steps[at].text.c_str());
+            g_case.step = at;
+            g_case.ticksLeft = -1;
+            g_case.talkClicks = 0;
+            return true;
+        }
+        if (kind != Kind::kAsk && kind != Kind::kWait) return false;
+    }
+    return false;
+}
+
 // The conversation's steps: each first waits for a posted conversation to open.
 bool Conversed(const TestCase& test, const TestStep& step) {
     // A greeting posts its menu, which opens a frame or more later, and
     // one held for the player's move is already open in TES3 terms.
     if (!Talking() && (MenuStillOpening() || ++g_case.talkWait < kTalkWaitTicks)) return false;
     g_case.talkWait = 0;
+    if (step.kind == Kind::kAsk && !Talking() && TalkAgain(test)) return false;
     if (step.kind == Kind::kAsk) return Asked(step);
     if (step.kind == Kind::kUnlisted) return Unlisted(step);
     if (step.kind == Kind::kPersuade && step.text.find(kUntilWord) != std::string::npos) {
@@ -680,6 +756,21 @@ bool Conversed(const TestCase& test, const TestStep& step) {
     } else {
         Click(step);
     }
+    return true;
+}
+
+// `strike <n> <npc>`: the player swings the weapon in hand at the NPC n times, one swing per kStrikeGameMs of the
+// game's clock, so a blow can land inside a short window of a fight at any test speed.
+bool Struck(const TestStep& step) {
+    if (g_case.punches > 0 && !BeatWaited(kStrikeGameMs)) return false;
+    if (!Talking() && g_case.punches < step.number) {
+        if (g_game.strike && g_game.strike(step.text)) {
+            ++g_case.punches;
+            return false;
+        }
+        g_case.error = "strike: the player cannot strike " + step.text;
+    }
+    g_case.punches = 0;
     return true;
 }
 
@@ -789,7 +880,10 @@ bool Heard(const TestStep& step) {
             return true;
         }
     }
-    if (g_tick < g_case.deadline) return false;
+    if (g_tick < g_case.deadline) {
+        if (speaker != "any" && g_case.follow.empty() && g_game.lookRound) g_game.lookRound(speaker);
+        return false;
+    }
     g_case.deadline = -1;
     std::vector<std::string> lines;
     for (std::size_t i = g_case.heardStart; i < g_heard.size(); ++i) {
@@ -966,12 +1060,17 @@ bool Switched(const TestStep& step) {
         if (!step.text.empty() && !g_game.killAttackersOf) g_case.error = "no defend-an-ally hook";
         return true;
     }
-    // `follow <npc> <distance>`: a trailing number is how far back the player keeps.
-    const std::size_t space = step.text.find_last_of(' ');
+    // `follow <npc> <distance> [setpos]`: a trailing number is how far back the player keeps.
+    static const std::string kSetPos = " setpos";
+    std::string text = step.text;
+    g_case.followSetPos = text.size() > kSetPos.size() &&
+                          text.compare(text.size() - kSetPos.size(), kSetPos.size(), kSetPos) == 0;
+    if (g_case.followSetPos) text.resize(text.size() - kSetPos.size());
+    const std::size_t space = text.find_last_of(' ');
     char* end = nullptr;
-    const float gap = space == std::string::npos ? 0.0f : std::strtof(step.text.c_str() + space + 1, &end);
+    const float gap = space == std::string::npos ? 0.0f : std::strtof(text.c_str() + space + 1, &end);
     const bool hasGap = gap > 0.0f && end && *end == 0;
-    g_case.follow = hasGap ? step.text.substr(0, space) : step.text;
+    g_case.follow = hasGap ? text.substr(0, space) : text;
     g_case.followGap = hasGap ? gap : 0.0f;
     g_case.trail.clear();
     if (!step.text.empty() && !(g_game.position && g_game.distance && g_game.placeHere)) {
@@ -984,7 +1083,7 @@ bool Switched(const TestStep& step) {
 bool Advance(const TestCase& test, const TestStep& step) {
     switch (step.kind) {
         case Kind::kWait:
-            return Waited(step.number);
+            return step.text == kBeat ? BeatWaited(step.number) : Waited(step.number);
         case Kind::kTalk:
             return Talked(step.text);
         case Kind::kExpect:
@@ -1013,6 +1112,8 @@ bool Advance(const TestCase& test, const TestStep& step) {
             return Walked(step);
         case Kind::kPunch:
             return Punched(step);
+        case Kind::kStrike:
+            return Struck(step);
         case Kind::kFollow:
         case Kind::kDefend:
             return Switched(step);
@@ -1023,6 +1124,10 @@ bool Advance(const TestCase& test, const TestStep& step) {
             return true;
         case Kind::kPress:
             return Pressed(step);
+        case Kind::kEquip:
+            if (g_game.equip) g_game.equip(step.text);
+            else g_case.error = "no equip hook";
+            return true;
         case Kind::kSneak:
             if (g_game.sneak) g_game.sneak();
             else g_case.error = "no sneak hook";
@@ -1062,14 +1167,24 @@ void FillTrail(std::deque<Spot>& trail, const Spot& at) {
 }
 
 // A `fillTrail` game: an NPC that turned round and walked back onto the player (closer than kInTheWay) has the
-// player on its way; the spot is then behind it against its newest heading, as a player steps aside (60b: Baurus
-// stood 8 from the player for minutes, and walked on at once when the player moved).
+// player on its way; the spot is then the way it just came, up to `slack` behind it, as a player steps aside (60b:
+// Baurus stood 8 from the player for minutes, and walked on at once when the player moved). Always ground it stood
+// on: a point worked out from its heading was in mid-air over the Gardens chasm, and Jayred followed the player down.
+// See: docs/commentary/headless_testing.md#a-follower-steps-aside-on-the-trail
 bool StepAside(const std::deque<Spot>& trail, const Spot& at, float gap, float slack, Spot* out) {
     if (!g_game.fillTrail || gap >= kInTheWay || trail.size() < 2) return false;
     const Spot& from = trail[trail.size() - 2];
-    const float run = Apart(from, at);
-    if (run < 1.0f) return false;
-    *out = {at.x - (at.x - from.x) / run * slack, at.y - (at.y - from.y) / run * slack, at.z};
+    if (Apart(from, at) < 1.0f) return false;
+    const Spot* behind = nullptr;
+    for (auto it = trail.rbegin(); it != trail.rend(); ++it) {
+        const float along = (it->x - at.x) * (from.x - at.x) + (it->y - at.y) * (from.y - at.y);
+        if (Apart(*it, at) < 1.0f) continue;
+        if (along <= 0.0f) break;
+        behind = &*it;
+        if (Apart(*it, at) >= slack) break;
+    }
+    if (!behind || Apart(*behind, at) <= gap) return false;
+    *out = *behind;
     return true;
 }
 
@@ -1083,13 +1198,20 @@ bool StepAside(const std::deque<Spot>& trail, const Spot& at, float gap, float s
 // back (he had not moved since the player was put beside him, m11_26), the player backs off along their own line.
 bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float slack, Spot* out) {
     if (!g_game.fillTrail) return false;
-    if (Apart(g_case.followStill, at) >= 4.0f) {
+    if (Apart(g_case.followStill, at) >= kJostled) {
         g_case.followStill = at;
         g_case.followStillTicks = 0;
+        g_case.followBacks = 0;
         return false;
     }
     if (++g_case.followStillTicks < kBlockedTicks || gap >= 2.0f * slack || trail.empty()) return false;
     g_case.followStillTicks = 0;
+    if (++g_case.followBacks > kStepBacks) {
+        g_case.followBacks = 0;
+        g_case.followAwayTicks = kAwayTicks;
+        *out = trail.front();
+        return true;
+    }
     const Spot me{g_game.position("player", 0), g_game.position("player", 1), 0.0f};
     const float least = (std::max)(kStepBack, g_case.followGap);
     const Spot* back = nullptr;
@@ -1111,28 +1233,40 @@ bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float sl
     return Apart(*out, at) >= kInTheWay;
 }
 
+// Puts the player on `spot` facing the followed NPC at `at`.
+// See: docs/commentary/headless_testing.md#a-follow-move-is-a-setpos-outdoors
+void MovePlayerTo(const Spot& spot, const Spot& at) {
+    const float zRot = std::atan2(at.x - spot.x, at.y - spot.y) * 57.29578f;
+    if (g_case.followSetPos && g_game.nudge && g_game.nudge(spot.x, spot.y, spot.z, zRot)) return;
+    g_game.placeHere("player", spot.x, spot.y, spot.z, zRot);
+}
+
 void KeepFollowing() {
     if (g_case.follow.empty() || !g_game.position || !g_game.distance || !g_game.placeHere) return;
     const std::string& npc = g_case.follow;
     const Spot at{g_game.position(npc, 0), g_game.position(npc, 1), g_game.position(npc, 2)};
     std::deque<Spot>& trail = g_case.trail;
-    if (g_game.fillTrail) FillTrail(trail, at);
-    if (trail.empty() || Apart(trail.back(), at) >= kTrailStep) trail.push_back(at);
-    while (trail.size() > kTrailPoints) trail.pop_front();
     const float gap = g_game.distance("player", npc);
     const float gameSlack = g_game.followSlack > 0.0f ? g_game.followSlack : kFollowSlack;
     const float slack = g_case.followGap > 0.0f ? g_case.followGap : gameSlack;
     Spot aside;
+    if (g_game.fillTrail) FillTrail(trail, at);
+    if (trail.empty() || Apart(trail.back(), at) >= kTrailStep) trail.push_back(at);
+    while (trail.size() > kTrailPoints) trail.pop_front();
+    if (g_case.followAwayTicks > 0) {
+        --g_case.followAwayTicks;
+        return;
+    }
     if (StepAside(trail, at, gap, slack, &aside)) {
         Log("follow: %s walked onto the player (%g) -- the player steps behind it", npc.c_str(), gap);
-        g_game.placeHere("player", aside.x, aside.y, aside.z, std::atan2(at.x - aside.x, at.y - aside.y) * 57.29578f);
+        MovePlayerTo(aside, at);
         g_case.followHoldTicks = kAsideHoldTicks;
         return;
     }
     if (StepBack(trail, at, gap, slack, &aside)) {
-        Log("follow: %s has stood still with the player %g from it -- the player steps back out of its way",
-            npc.c_str(), gap);
-        g_game.placeHere("player", aside.x, aside.y, aside.z, std::atan2(at.x - aside.x, at.y - aside.y) * 57.29578f);
+        Log("follow: %s has stood still with the player %g from it -- the player %s", npc.c_str(), gap,
+            g_case.followAwayTicks > 0 ? "walks off and comes back" : "steps back out of its way");
+        MovePlayerTo(aside, at);
         g_case.followHoldTicks = kBackHoldTicks;
         return;
     }
@@ -1161,7 +1295,7 @@ void KeepFollowing() {
     }
     if (Apart(me, *spot) < kTrailStep) return;
     Log("follow: the player moves to (%g, %g, %g), %g behind %s", spot->x, spot->y, spot->z, gap, npc.c_str());
-    g_game.placeHere("player", spot->x, spot->y, spot->z, std::atan2(at.x - spot->x, at.y - spot->y) * 57.29578f);
+    MovePlayerTo(*spot, at);
 }
 
 bool IsAction(Kind kind) {
@@ -1234,10 +1368,10 @@ bool Acknowledged() {
     return in >> done && done >= g_awaitedAck;
 }
 
-// A leg of a route: a walk or steer, or the `bye if open` that closes a greeting met on the way.
+// A leg of a route: a walk or steer, or the Goodbye that closes a greeting met on the way.
 bool OnRoute(const TestStep& step) {
     return step.kind == Kind::kWalk || step.kind == Kind::kSteer ||
-           (step.kind == Kind::kBye && step.text == "if open");
+           ByeIfAny(step);
 }
 
 // A held game ends a route there, as a player stops to read a message; true when it did.
@@ -1289,6 +1423,8 @@ void RunSteps(const TestCase& test, bool held) {
         } else if (!Advance(test, step)) {
             return;
         }
+        Log("test: tick %lld game %u ms step %zu done: %.60s", g_tick, g_game.gameMs ? g_game.gameMs() : 0, g_case.step + 1,
+            step.text.c_str());
         ++g_case.step;
         if (AtShotStep(test)) Capture(test, "shot", "at_step");
         if (IsAction(step.kind) || g_awaitedAck) return;
@@ -1328,7 +1464,7 @@ const std::vector<std::string>& TestStepNames() {
         "run",  "wait",  "expect", "talk", "ask",     "choose",   "bye",   "button",   "activate",
         "until", "pick", "close",  "take", "console", "persuade", "sleep", "walk",     "follow",
         "defend", "punch", "rest", "steer", "approach", "pace", "hear", "unsaid", "said", "unlisted", "sneak",
-        "press", "shot", "clip"};
+        "press", "equip", "shot", "clip", "strike"};
     return kNames;
 }
 
@@ -1364,7 +1500,7 @@ std::vector<TestCase> ParseTestCases(std::istream& in) {
             continue;
         }
         TestStep step{static_cast<Kind>(at - kinds.begin()), rest, std::max(0, std::atoi(rest.c_str()))};
-        if (word == "until" || word == "punch" || word == "hear" || word == "press") {
+        if (word == "until" || word == "punch" || word == "strike" || word == "hear" || word == "press") {
             step.text = Trim(rest.substr(std::min(rest.size(), rest.find(' '))));
         }
         const bool quoted = rest.size() > 1 && rest.front() == '"' && rest.back() == '"';
@@ -1376,8 +1512,9 @@ std::vector<TestCase> ParseTestCases(std::istream& in) {
         for (std::size_t i = test.steps.size(); i-- > 0;) {
             const bool waits = i + 1 < test.steps.size() && test.steps[i + 1].kind == Kind::kWait;
             if (IsAction(test.steps[i].kind) && !waits) {
-                const int settle = test.steps[i].kind == Kind::kBye ? kByeSettleTicks : kSettleTicks;
-                test.steps.insert(test.steps.begin() + i + 1, TestStep{Kind::kWait, "", settle});
+                const bool bye = test.steps[i].kind == Kind::kBye;
+                test.steps.insert(test.steps.begin() + i + 1, bye ? TestStep{Kind::kWait, kBeat, kByeBeatGameMs}
+                                                                  : TestStep{Kind::kWait, "", kSettleTicks});
             }
         }
     }

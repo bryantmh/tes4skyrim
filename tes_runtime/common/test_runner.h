@@ -26,7 +26,8 @@ struct TestStep {
     enum class Kind {
         kRun, kWait, kExpect, kTalk, kAsk, kChoose, kBye, kButton, kActivate, kUntil, kPick, kClose,
         kTake, kConsole, kPersuade, kSleep, kWalk, kFollow, kDefend, kPunch, kRest, kSteer, kApproach,
-        kPace, kHear, kUnsaid, kSaid, kUnlisted, kSneak, kPress, kShot, kClip
+        kPace, kHear, kUnsaid, kSaid, kUnlisted, kSneak, kPress, kEquip, kShot, kClip,
+        kStrike
     };
     Kind kind = Kind::kRun;
     std::string text;   // the script, condition, reference or topic
@@ -79,6 +80,10 @@ struct TestBackend {
     // `approach`: 1 when a move was posted, 0 when none is needed, -1 while `ref` does not resolve.
     int (*approach)(const std::string& ref) = nullptr;
     void (*take)(const std::string& ref) = nullptr;
+    // `hear` waiting on `speaker`: the player looks round at one who has come up unseen. Null (the default): never.
+    void (*lookRound)(const std::string& speaker) = nullptr;
+    // The player equips an item from their own inventory, as the Inventory Menu does (the item's script hears it).
+    void (*equip)(const std::string& item) = nullptr;
     void (*pressButton)(int button) = nullptr;
     void (*closeMenu)(const std::string& name) = nullptr;
     bool (*menuPick)(const std::string& name) = nullptr;
@@ -86,6 +91,7 @@ struct TestBackend {
     // The Wait key, for `rest` with no bed.
     void (*wait)() = nullptr;
     bool (*punch)(const std::string& npc) = nullptr;
+    bool (*strike)(const std::string& npc) = nullptr;
     // The player walks to `x y z` (walk), or to a reference or `x y z` (walkTo), on
     // the engine's own pathing; steer drives it there at the controls.
     void (*walk)(float x, float y, float z) = nullptr;
@@ -99,6 +105,8 @@ struct TestBackend {
     float (*position)(const std::string& ref, int axis) = nullptr;
     float (*distance)(const std::string& from, const std::string& to) = nullptr;
     void (*placeHere)(const std::string& ref, float x, float y, float z, float zRot) = nullptr;
+    // `follow <npc> <distance> setpos`: the player's position set without a teleport; false when it needs one.
+    bool (*nudge)(float x, float y, float z, float zRot) = nullptr;
     // `follow` fills in the followed NPC's trail between two looks. Off (the default) leaves
     // `follow` exactly as it is for the game that does not set it.
     bool fillTrail = false;
@@ -156,13 +164,13 @@ bool TestCasesRequested(const char* prefix = "TES_TEST_");
 // The cases in a case file:
 //   case <name> / actor <id> / run, then script lines / wait <ticks> /
 //   expect <condition> / talk <npc> / ask <topic or service row> / choose <n>
-//   (a choice, or row n of an open Travel or Persuasion list) / bye [if open | locked] /
+//   (a choice, or row n of an open Travel or Persuasion list) / bye [if open | if not <npc> | locked] /
 //   button <n> / activate <ref> / until <ticks> <condition> / pick <class or
-//   sign> / close <menu> / take <ref> / console <Skyrim console command> /
+//   sign> / close <menu> / take <ref> / equip <item> / console <Skyrim console command> /
 //   persuade <admire|intimidate|taunt|bribe10|bribe100|bribe1000> [until <condition>] /
 //   sleep <hours> / walk <x y z | ref> / steer <x y z> [walk] /
-//   follow <npc> [distance] (keeps the player on the NPC's trail, `distance` back if given; a bare
-//   `follow` stops) /
+//   follow <npc> [distance [setpos]] (keeps the player on the NPC's trail, `distance` back if given,
+//   moved by SetPos outdoors with `setpos`; a bare `follow` stops) /
 //   defend (the player kills whatever attacks it, as `follow` also does, for
 //   the rest of the case) / punch <n> <npc> (up to n bare-fisted punches; a
 //   greeting ends it) / rest <max> <bed | -> <condition> / approach <npc> (the

@@ -245,7 +245,7 @@ bool IsActorRef(void* ref);
 // The weapon `actor` holds in that hand, or null. game_calls_query.cpp.
 void* EquippedWeapon(void* actor, bool left);
 // Brawls: the ability a brawler gets when it loads, and the Stamina a player's
-// punch takes from it. Game thread. game_calls_brawl.cpp.
+// punch takes from it. Game thread. legacy/game_calls_brawl.cpp.
 // See: docs/commentary/morrowind_runtime.md#brawls
 void InstallBrawlCalls(GameHooks& hooks);
 void TireBrawler(std::uint32_t target);

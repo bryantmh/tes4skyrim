@@ -114,7 +114,7 @@ python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --inst
 A case is `case <name>` ... `end`; steps run in file order; `#` comments only at
 line start. Steps (`TestStepNames()` in `tes_runtime/common/test_runner.cpp`):
 `run` (+ script lines), `wait`, `expect`, `until <ticks> <cond>`, `talk`, `ask`,
-`choose`, `bye`, `button`, `activate`, `pick`, `close`, `take`, `console`,
+`choose`, `bye`, `button`, `activate`, `pick`, `close`, `take`, `equip`, `console`,
 `persuade`, `sleep`, `rest`, `walk`, `follow`, `steer`, `approach`, `defend`,
 `punch`, `press`, `sneak`, `pace` (never use it), `hear`, `said`, `unsaid`, `unlisted`,
 `shot <name> [-- <what it shows>]`,

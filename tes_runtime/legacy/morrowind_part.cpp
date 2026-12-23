@@ -23,6 +23,7 @@
 #include "part.h"
 #include "paths.h"
 #include "peers.h"
+#include "player_strike.h"
 #include "redguard_rope.h"
 #include "script_tables.h"
 #include "skyrim_persuasion.h"
@@ -128,6 +129,13 @@ void FillPeers() {
         const auto kill = Hooks().killAttackersOf;
         if (kill) kill(ally);
         return kill != nullptr;
+    };
+    peers.strike = [](const char* target) {
+        return target && gamecalls::PlayerStrike(target);
+    };
+    peers.punch = [](const char* target) {
+        const auto punch = Hooks().playerPunch;
+        return target && punch && punch(target);
     };
     peers.position = [](std::uint32_t ref, int axis) {
         const auto position = Hooks().testPosition;

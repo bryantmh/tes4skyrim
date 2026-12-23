@@ -27,7 +27,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
-__all__ = ["worker_count", "cpu_total", "WORKERS_ENV_VAR", "MemoryGate", "free_commit_mb", "free_memory_mb",
+__all__ = ["worker_count", "cpu_total", "WORKERS_ENV_VAR", "MemoryGate", "free_commit_mb", "wait_for_commit", "free_memory_mb",
            "memory_workers", "memory_batches", "io_map"]
 
 WORKERS_ENV_VAR = "TESCONV_WORKERS"
@@ -98,6 +98,17 @@ def free_memory_mb() -> float:
 def free_commit_mb() -> float:
     """Commit (RAM plus page file, less what is already committed) free now, in MB."""
     return _free_mb("avail_page")
+
+
+def wait_for_commit(need_mb: float) -> None:
+    """Wait until `need_mb` of commit is free, saying so once.
+
+    See: docs/commentary/headless_testing.md#a-game-needs-free-commit
+    """
+    if (free := free_commit_mb()) < need_mb:
+        print(f"Memory: waiting for {need_mb / 1024:.1f} GB of free commit (now {free / 1024:.1f} GB)", flush=True)
+    while free_commit_mb() < need_mb:
+        time.sleep(GATE_WAIT)
 
 
 def memory_workers(workers: int, per_worker_mb: float) -> int:
