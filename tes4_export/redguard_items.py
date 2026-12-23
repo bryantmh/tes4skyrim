@@ -1,12 +1,15 @@
 """Redguard's items (ITEM.INI) as records, one per index, so scripts and dialogue can name any of them.
 
 Ported from TamrielMerge's RgItems.cs, permission granted: gold is Skyrim's gold, swords the weapons
-(redguard_weapons), usable items ALCH, keys KEYM, books and papers BOOK (text: the description), the rest MISC.
+(redguard_weapons), reagents INGR (redguard_ingredients.json; Ectoplasm is Skyrim's own), usable items ALCH, keys
+KEYM, books and papers BOOK (text: the description), the rest MISC.
 See: docs/commentary/tes4_export_redguard.md#items
 """
 
+import json
 import re
 from dataclasses import replace
+from pathlib import Path
 
 from .record_types.common import escape_value
 from .redguard_nif import model_nif
@@ -14,7 +17,7 @@ from .redguard_script import sentence_case, title_case
 from .redguard_weapons import ITEM_SCENE, model_stem
 
 #: Item 2 is gold: the engine-fixed id every TES4 export's gold references (Skyrim's Gold001).
-GOLD_INDEX, GOLD = 2, '0000000F'
+GOLD_INDEX, GOLD, GOLD_NAME = 2, '0000000F', 'Gold001'
 #: The generic "I can't use this by itself" use script; any other makes the item usable.
 NO_USE = 'INOUSE'
 #: An inventory model is shrunk so its longest side is at most this (they are drawn large).
@@ -25,6 +28,10 @@ NAMES_BY_MODEL = {'ISIGNT': 'Tavern Sign', 'ISIGND': 'Dwarven Sign', 'IWANTED': 
 BOOK_WORDS = re.compile(r'\b(BOOK|JOURNAL|MAP|LETTER|PLANS|POSTER|SPELL|PARCHMENT|NOTE)\b')
 #: TES4 BOOK DATA.Flags: a scroll (a note).
 SCROLL = 0x01
+#: The items Skyrim's alchemy takes: their effects and values, and the ones that are Skyrim's own ingredient.
+REAGENTS = json.loads(Path(__file__).with_name('redguard_ingredients.json').read_text(encoding='utf-8'))
+#: Skyrim.esm forms by EditorID.
+SKYRIM_ITEMS = json.loads(Path(__file__).with_name('redguard_skyrim_items.json').read_text(encoding='utf-8'))
 #: Teaches no skill.
 TEACHES_NOTHING = 255
 
@@ -37,6 +44,9 @@ def export_items(run, items: dict, weapons: dict, nouns: set) -> dict:
             out[index] = _gold(run, index, fields)
         elif index in weapons:
             out[index] = (weapons[index], _edid_of(run, weapons[index]))
+        elif str(index) in REAGENTS['skyrim']:
+            edid = REAGENTS['skyrim'][str(index)]
+            out[index] = (f'Skyrim:{SKYRIM_ITEMS[edid]}', edid)
         else:
             out[index] = _make_item(run, index, fields, nouns)
     return out
@@ -47,9 +57,9 @@ def _gold(run, index: int, fields: dict) -> tuple:
     Skyrim's gold."""
     run.taken.add(GOLD)
     name = item_name(run.library.rtx_entries(), index, fields)
-    run.out['MISC'].append((GOLD, ['EditorID=Gold001', f'FULL={escape_value(name)}', *_model_lines(run, index, fields),
+    run.out['MISC'].append((GOLD, [f'EditorID={GOLD_NAME}', f'FULL={escape_value(name)}', *_model_lines(run, index, fields),
                                    'DATA.Value=1', 'DATA.Weight=0.0']))
-    return GOLD, 'Gold001'
+    return GOLD, GOLD_NAME
 
 
 def _edid_of(run, fid: str) -> str:
@@ -83,7 +93,9 @@ def _make_item(run, index: int, fields: dict, nouns: set) -> tuple:
     fid = run.form_id(f'item:{index}')
     lines = [f'EditorID={edid}', f'FULL={escape_value(name)}'] + _model_lines(run, index, fields)
     upper = name.upper()
-    if usable:
+    if str(index) in REAGENTS['ingredients']:
+        run.out['INGR'].append((fid, lines + _reagent_lines(REAGENTS['ingredients'][str(index)])))
+    elif usable:
         run.out['ALCH'].append((fid, lines + ['DATA.Weight=0.5', 'ENIT.Value=0', 'ENIT.Flags=1', 'EffectCount=0']))
     elif 'KEY' in upper:
         run.out['KEYM'].append((fid, lines + ['DATA.Value=0', 'DATA.Weight=0.1']))
@@ -95,6 +107,23 @@ def _make_item(run, index: int, fields: dict, nouns: set) -> tuple:
     else:
         run.out['MISC'].append((fid, lines + ['DATA.Value=0', 'DATA.Weight=0.5']))
     return fid, edid
+
+
+def form_number(fid: str) -> int:
+    """An item's FormID as a condition holds it: a Skyrim.esm form at index FF, the one before this file's own."""
+    return 0xFF000000 | int(fid[7:], 16) if fid.startswith('Skyrim:') else int(fid, 16)
+
+
+def _reagent_lines(reagent: dict) -> list:
+    """The value and the four alchemy effects of a reagent, and Skyrim's mesh for one Redguard has none for."""
+    lines = [f'DATA.Value={reagent["value"]}', 'DATA.Weight=0.5', 'ENIT.Flags=0', f'EffectCount={len(reagent["effects"])}']
+    if 'model' in reagent:
+        lines.append(f'Skyrim.GroundModel={escape_value(reagent["model"])}')
+    for i, name in enumerate(reagent['effects']):
+        form, magnitude, duration = REAGENTS['effects'][name]
+        lines += [f'Effect[{i}].EFID=Skyrim:{form}', f'Effect[{i}].Magnitude={magnitude}', f'Effect[{i}].Area=0',
+                  f'Effect[{i}].Duration={duration}']
+    return lines
 
 
 def _model_lines(run, index: int, fields: dict) -> list:

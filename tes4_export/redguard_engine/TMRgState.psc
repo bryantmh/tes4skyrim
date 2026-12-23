@@ -9,6 +9,8 @@ image) and hanging from objects (TMRgMove).}
 
 FormList Property Flags Auto
 FormList Property Items Auto
+Form[] Property KeptItems Auto
+{The items the player can't drop or sell while he has them (Give).}
 FormList Property Sounds Auto
 FormList Property Lines Auto
 Quest Property LogQuest Auto
@@ -52,6 +54,18 @@ Quest Property Greeters Auto
 ; A talker opens a conversation with Cyrus, as Skyrim's NPCs do: a ForceGreet package (Greeters' first alias).
 Function Greet(Actor a)
   TES4Polyfill.ForceGreet(Greeters, 0, 1, a)
+EndFunction
+
+; Gives the player an item. One of KeptItems goes in as the quest's alias 0, a quest object.
+Function Give(Form f, Int count, Bool silent = False)
+  Actor p = Game.GetPlayer()
+  If KeptItems.Find(f) < 0
+    p.AddItem(f, count, silent)
+    Return
+  EndIf
+  ObjectReference one = p.PlaceAtMe(f)
+  (GetAlias(0) as ReferenceAlias).ForceRefTo(one)
+  p.AddItem(one, 1, silent)
 EndFunction
 
 Int[] potions

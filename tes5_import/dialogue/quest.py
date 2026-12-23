@@ -43,6 +43,8 @@ from ..record_types.common import (
     pack_uint32_subrecord,
 )
 
+#: QUST alias flags: it may stay empty; what fills it is a quest object.
+ALIAS_OPTIONAL, ALIAS_QUEST_OBJECT = 0x02, 0x04
 _PLAYER_FORMID = 0x14
 _PLAYER_BASE_FID = 0x07
 
@@ -909,9 +911,18 @@ def convert_QUST(rec: dict, fid_to_edid: dict = None,
     subs += pack_subrecord('NEXT', b'')
     subs += _quest_stages(rec, get_int(rec, 'StageCount'), script_vars)
     subs += objectives
-    subs += pack_uint32_subrecord('ANAM', len(alias_by_fid))
+    kept = get_str(rec, 'KeptItemAlias')
+    subs += pack_uint32_subrecord('ANAM', len(alias_by_fid) + bool(kept))
     subs += quest_aliases(alias_by_fid, alias_packages, fid_to_edid, qfid)
+    subs += _kept_item_alias(kept, len(alias_by_fid)) if kept else b''
     return pack_record('QUST', qfid, get_int(rec, 'RecordFlags'), subs)
+
+
+def _kept_item_alias(name: str, alias_id: int) -> bytes:
+    """An empty alias a script fills with an item: a quest object, which can't be dropped or sold."""
+    return (pack_uint32_subrecord('ALST', alias_id) + pack_string_subrecord('ALID', name)
+            + pack_uint32_subrecord('FNAM', ALIAS_OPTIONAL | ALIAS_QUEST_OBJECT)
+            + pack_formid_subrecord('VTCK', 0) + pack_subrecord('ALED', b''))
 
 
 def _quest_vmad(rec: dict, edid: str, alias_packages: dict, prop_args: tuple) -> bytes:

@@ -115,7 +115,6 @@ void FlightTick(void* player) {
 void EffectTick() {
     void* player = PlayerRef();
     FlightTick(player);
-    TickJump(player);
     TickStillActors(player);
     TickSanctuary(player);
     TickOwnerGates();
@@ -350,6 +349,7 @@ float ActiveMagnitude(void* actor, int tes3Index, int attribute) {
 void InstallFlightCalls(GameHooks& hooks) {
     if (hooks.effectTick) return;
     hooks.effectTick = EffectTick;
+    InstallJump();
     g_controllerOf = Native<ControllerFn>("Actor::GetCharController",
                                           ids::kActorGetCharController);
     g_playerControls = reinterpret_cast<void**>(Resolve(

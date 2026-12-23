@@ -1,0 +1,29 @@
+{
+  "effects": {
+    "Slow": ["073F25", 50, 5],
+    "DamageMagicka": ["03A2B6", 3, 0],
+    "LingeringDamageMagicka": ["10DE5F", 1, 10],
+    "RavageHealth": ["073F26", 2, 10],
+    "Frenzy": ["073F29", 1, 10],
+    "FortifyTwoHanded": ["03EB1A", 4, 60],
+    "FortifyConjuration": ["03EB25", 5, 60],
+    "FortifyIllusion": ["03EB27", 4, 60],
+    "FortifyMagicka": ["03EAF8", 4, 60],
+    "FortifyCarryWeight": ["03EB01", 4, 300],
+    "FortifyLockpicking": ["03EB21", 2, 30],
+    "DamageMagickaRegen": ["073F2B", 100, 5],
+    "RestoreHealth": ["03EB15", 5, 0],
+    "FortifyHealth": ["03EAF3", 4, 60],
+    "CureDisease": ["0AE722", 5, 0],
+    "FortifyOneHanded": ["03EB19", 4, 60]
+  },
+  "ingredients": {
+    "21": {"value": 125, "effects": ["Slow", "DamageMagicka", "LingeringDamageMagicka", "RavageHealth"]},
+    "25": {"value": 125, "effects": ["Frenzy", "FortifyTwoHanded", "FortifyConjuration", "FortifyIllusion"]},
+    "44": {"value": 0, "effects": ["RestoreHealth", "FortifyHealth", "CureDisease", "FortifyOneHanded"]},
+    "54": {"value": 0, "effects": ["FortifyMagicka", "FortifyCarryWeight", "FortifyLockpicking", "DamageMagickaRegen"],
+           "model": "Clutter\\Ingredients\\HawkFeather01.nif"}
+  },
+  "skyrim": {"23": "Ectoplasm"},
+  "shown": {"name": "Ectoplasm", "model": "Clutter\\Ingredients\\Ectoplasm.nif", "half": 15}
+}

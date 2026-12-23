@@ -36,6 +36,11 @@ FILTER_TRILERP = 2
 PIXEL_LAYOUT = 5
 USE_MIPMAPS = 1
 ALPHA_DEFAULT = 3
+#: A chest lid's text keys: (group and event, seconds, degrees about Y); Redguard turns it 400/2048 in 8 steps.
+LID_KEYS = ((b'Open: Start', 0.0, 0.0), (b'Open: Stop', 0.8, -70.3), (b'Close: Start', 1.0, -70.3),
+            (b'Close: Stop', 1.8, 0.0))
+#: NiKeyframeData rotation type (linear quaternions) and NiTimeController flags (active, clamped).
+LINEAR_KEY, CLAMPED = 1, 0x0C
 #: Passes that spread visible colors into transparent pixels, so filtering keeps edges clean.
 BLEED_PASSES = 4
 _NIF_FLAGS = 0x0C
@@ -236,24 +241,59 @@ def _properties(rel: str, alpha: bool) -> list:
 
 
 def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True) -> bytes:
-    """A Redguard model's first frame as 4.0.0.2 NIF bytes, its textures written alongside. Node names are fixed, so
-    models that draw alike give equal bytes. Without `collide` the root carries an empty RootCollisionNode, Morrowind's
-    mark for a model nothing collides with (a rope the player swings through).
+    """A model's first frame as NIF bytes, its textures written; models that draw alike give equal bytes.
 
     See: docs/commentary/tes4_export_redguard.md#movement
     """
+    return nif_bytes(_model_shapes(model, palette, textures), collide)
+
+
+def _model_shapes(model, palette: str, textures: TextureWriter, name: str = 'RGShape') -> list:
+    """The model's first frame as one NiTriShape per texture."""
     verts = [to_skyrim_dir(v) for v in model.vertices]
     normals = _smoothed_normals(model, verts)
     groups = _group_faces(model, palette, textures).items()
-    return nif_bytes([_shape(f'RGShape{index}', model, verts, normals, tex, faces)
-                      for index, ((_, tex), faces) in enumerate(groups)], collide)
+    return [_shape(f'{name}{index}', model, verts, normals, tex, faces) for index, ((_, tex), faces) in enumerate(groups)]
 
 
-def nif_bytes(shapes: list, collide: bool = True) -> bytes:
+def lidded_nif(body, lid, hinge: tuple, palette: str, textures: TextureWriter) -> bytes:
+    """NIF bytes of a chest `body` whose `lid` turns about Y at `hinge`, with the groups Open and Close."""
+    node = NifFormat.NiNode()
+    node.name, node.flags = b'RGLid', _NIF_FLAGS
+    node.translation.x, node.translation.y, node.translation.z = hinge
+    for shape in _model_shapes(lid, palette, textures, 'RGLidShape'):
+        node.add_child(shape)
+    keys = NifFormat.NiTextKeyExtraData()
+    keys.num_text_keys = len(LID_KEYS)
+    keys.text_keys.update_size()
+    for key, (text, time, _) in zip(keys.text_keys, LID_KEYS):
+        key.time, key.value = time, text
+    node.controller = _lid_controller(node)
+    return nif_bytes([*_model_shapes(body, palette, textures), node], text_keys=keys)
+
+
+def _lid_controller(node):
+    """The keyframe controller turning the lid `node` as LID_KEYS says."""
+    data = NifFormat.NiKeyframeData()
+    data.num_rotation_keys, data.rotation_type = len(LID_KEYS), LINEAR_KEY
+    data.quaternion_keys.update_size()
+    for key, (_, time, degrees) in zip(data.quaternion_keys, LID_KEYS):
+        half = math.radians(degrees) / 2
+        key.time = time
+        key.value.w, key.value.x, key.value.y, key.value.z = math.cos(half), 0.0, math.sin(half), 0.0
+    controller = NifFormat.NiKeyframeController()
+    controller.flags, controller.frequency = CLAMPED, 1.0
+    controller.start_time, controller.stop_time = LID_KEYS[0][1], LID_KEYS[-1][1]
+    controller.target, controller.data = node, data
+    return controller
+
+
+def nif_bytes(shapes: list, collide: bool = True, text_keys=None) -> bytes:
     """4.0.0.2 NIF bytes of `shapes` under one root; without `collide`, an empty RootCollisionNode beside them."""
     root = NifFormat.NiNode()
     root.name = b'RGModel'
     root.flags = _NIF_FLAGS
+    root.extra_data = text_keys
     for shape in shapes:
         root.add_child(shape)
     if not collide:

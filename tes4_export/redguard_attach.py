@@ -19,6 +19,7 @@ from tes5_import.base.text_reader import GENERATED_PREFIX
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
+from .redguard_chests import CHESTS, REPLACED
 from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
@@ -32,6 +33,8 @@ from .redguard_world import PERSISTENT, place_point, ref_lines
 SCRIPTS_QUEST, STATE_SCRIPT = 'RGScripts', 'TMRgState'
 #: The quest a new game starts and the marker it starts at (TESGameSelect names both by FormID).
 START_QUEST, START_MARKER = 'RGStart', 'RGStartMarker'
+#: ITEM.INI indexes the player can't drop or sell: Orc's Blood, plain and mixed, which has no second source.
+KEPT_ITEMS = (19, 20)
 #: TES4 QUST DATA.Flags: start game enabled.
 START_GAME_ENABLED = 0x01
 #: TES4 marker bases the import maps to Skyrim's XMarker and XMarkerHeading.
@@ -87,7 +90,7 @@ class Attach:
         self.carriers, self.activators, self.places, self.marker_lists = {}, {}, {}, {}
         self.shell_list = self.line_list = ''
         self.counts = Counter()
-        self.acted, self.line_topics = {}, {}
+        self.acted, self.line_topics, self.replaced = {}, {}, {}
         self.menu_shows = [self.glob(f'RGMenuShow{i}') for i in range(MENU_SHOWS)]
         self.menus = Menus(self.run, scripts.dialogue, scripts.items, self.menu_shows)
 
@@ -130,6 +133,8 @@ def attach_scripts(scripts) -> Attach:
         scripted = [(i, o) for i, o in enumerate(objects) if o.script and does_something(programs.get(o.script.upper()))]
         for index, obj in scripted:
             att.carriers[(scene, index)] = _carrier(att, scene, index, obj)
+        att.replaced.update((att.carriers[(scene, i)][0], o.script.upper()) for i, o in scripted
+                            if o.script.upper() in REPLACED or o.script.upper() in CHESTS)
         attached = [p for p in scripted if attached_output(scripts, scene, p[1].script.upper())]
         att.counts['idle'] += len(scripted) - len(attached)
         groups = sync_groups(att, scene, attached)
@@ -488,7 +493,7 @@ def write_use_items(att: Attach) -> None:
         lines[:] = [ln for ln in lines if not ln.startswith('EffectCount=')] + [
             'EffectCount=1', 'Effect[0].Magnitude=0', 'Effect[0].Area=0', 'Effect[0].Duration=0', 'Effect[0].Type=Self']
         lines += [f'Effect[0].{ln}' for ln in papyrus_lines('TMRgUseItem', [('Shell', 'object', shell),
-                                                                          ('Item', 'object', item[0])])]
+                                                                          ('Item', 'object', item[0]), ('RG', 'object', att.quest)])]
         att.counts['use items'] += 1
 
 
@@ -552,6 +557,7 @@ def write_state(att: Attach) -> None:
     flags = [att.run.form_id(f'glob:{s.dialogue.global_for(f"F{i}", [])}') for i in range(len(s.dialogue.flag_defs))]
     items = [s.people.items[i][0] if i in s.people.items else skyrim('XMarker') for i in range(max(s.items) + 1)]
     props = [('Flags', 'object', att.form_list('RGFlags', flags)), ('Items', 'object', att.form_list('RGItems', items)),
+             ('KeptItems', 'objects', ','.join(items[i] for i in KEPT_ITEMS)),
              ('Lines', 'object', att.line_list), ('Shells', 'object', att.shell_list),
              ('Fireball', 'object', skyrim('TrapFirebolt01')), ('Breath', 'object', skyrim('VoiceFireBreath1')),
              ('Zap', 'object', skyrim('TrapSparks01')),
@@ -564,7 +570,7 @@ def write_state(att: Attach) -> None:
     props.append(('Pictures', 'object', pictures))
     if s.dialogue.stages:
         props.append(('LogQuest', 'object', s.dialogue.log))
-    att.run.out['QUST'].append((att.quest, [f'EditorID={SCRIPTS_QUEST}', 'FULL=Redguard Scripts',
+    att.run.out['QUST'].append((att.quest, [f'EditorID={SCRIPTS_QUEST}', 'FULL=Redguard Scripts', 'KeptItemAlias=Kept',
                                             f'DATA.Flags={START_GAME_ENABLED}', 'DATA.Priority=10']
                                 + papyrus_lines(STATE_SCRIPT, props)))
 

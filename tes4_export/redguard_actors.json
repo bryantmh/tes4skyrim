@@ -127,8 +127,10 @@
       "outfit": "0009D5E0",
       "hair": "000EC3C6",
       "merchant": {
-        "services": ["ingredients", "magic items", "potions"],
-        "gold": "072AE8"
+        "services": ["ingredients", "clothing", "magic items", "potions", "apparatus"],
+        "gold": "072AE8",
+        "added": {"RGJumpPotion": 5, "RGJumpRing": 1, "RGMortarAndPestle": 1, "HawkBeak": 2,
+                  "RGItem21SpidersMilk": 1, "RGItem25HistSap": 1, "Ectoplasm": 1}
       }
     },
     "FAVIS": {
@@ -148,7 +150,8 @@
       },
       "merchant": {
         "services": ["weapons", "armor", "clothing", "books", "ingredients", "lights", "apparatus", "misc", "potions"],
-        "gold": "072AE7"
+        "gold": "072AE7",
+        "added": {"RGMortarAndPestle": 1, "Wheat": 5, "BeeHoneyComb": 3, "MudcrabChitin": 4}
       }
     },
     "ISZARA": {

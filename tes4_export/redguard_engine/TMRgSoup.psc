@@ -2218,7 +2218,7 @@ Int Function S_AddItem(Int n, Int count)
     Return 0
   EndIf
   If count > 0
-    Game.GetPlayer().AddItem(f, count)
+    RG.Give(f, count)
   Else
     Game.GetPlayer().RemoveItem(f, -count)
   EndIf

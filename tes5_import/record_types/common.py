@@ -194,6 +194,11 @@ def pack_keywords(kwd_fids) -> bytes:
     return out
 
 
+def mesh_path(rec: dict, model: str = '') -> str:
+    """The MODL of a record: Skyrim's own mesh (`Skyrim.GroundModel`), else `model` or its Model.MODL."""
+    return get_str(rec, 'Skyrim.GroundModel') or prefix_path(model or get_str(rec, 'Model.MODL'))
+
+
 def _simple_object(rec: dict, sig: str, has_full: bool = True,
                    has_model: bool = True, extra_subs: bytes = b'', model: str = '') -> bytes:
     """Generic simple-object converter.
@@ -203,9 +208,9 @@ def _simple_object(rec: dict, sig: str, has_full: bool = True,
     """
     subs = common_header_subs(rec, need_full=has_full, obnd_sig=sig)
     if has_model:
-        path = model or get_str(rec, 'Model.MODL')
+        path = mesh_path(rec, model)
         if path:
-            subs += pack_string_subrecord('MODL', prefix_path(path))
+            subs += pack_string_subrecord('MODL', path)
     subs += extra_subs
     flags = get_int(rec, 'RecordFlags')
     if has_obstacle_flag(rec, sig):

@@ -1,0 +1,107 @@
+{
+  "default": "town",
+  "models": {
+    "mkcrate1": "crate",
+    "barrel": "barrel",
+    "tv_barrl": "barrel",
+    "cv_brl01": "barrel",
+    "picask00": "cask",
+    "picaskst": "cask",
+    "hi_chest": "chest",
+    "ncchest": "chest"
+  },
+  "inside": ["SILVERSS", "ROLLOSL"],
+  "chests": {
+    "CHESTTOP": {"items": {"Gold001": 50, "IngotGold": 2}, "roll": "jewels", "pile": ["xmoney"]},
+    "XCHEST": {"locked": true},
+    "MG_CHEST": {"items": {}, "says": true},
+    "SILVERC1": {"items": {}},
+    "SILVERC2": {"items": {"RGItem42SilverBoat": 1}},
+    "ROLLOCH": {"items": {}, "story": {"opens": "F334", "told": "F95",
+                                       "before": "RGItem82SilverLocket", "after": "RGItem48SilverLocket"}}
+  },
+  "places": {
+    "smugglers": ["RGHIDEINT", "RGBRENNANS", "RGCAVERNS"],
+    "palace": ["RGPALACE", "RGEXTPALAC"],
+    "dwemer": ["RGOBSERVE", "RGDRINT", "RGSMDEN"],
+    "tombs": ["RGNECR", "RGVILE", "RGCATACOMB"]
+  },
+  "loot": {
+    "jewels": {"none": 0, "goods": [
+      {"items": {"GemGarnet": [3, 4]}},
+      {"items": {"GemAmethyst": [2, 3]}},
+      {"items": {"GemRuby": [1, 2]}},
+      {"items": {"GemSapphire": [1]}},
+      {"items": {"GemEmerald": [1]}},
+      {"items": {"GemDiamond": [1]}}
+    ]},
+    "town": {"none": 15, "goods": [
+      {"kinds": ["crate", "barrel"], "items": {"FoodPotato": [4, 6]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodApple": [4, 6]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodCarrot": [4, 6]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodCabbage": [2, 3]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodLeek": [3, 5]}},
+      {"kinds": ["barrel"], "items": {"FoodSalmon": [3, 5]}},
+      {"kinds": ["barrel"], "items": {"FoodClamMeat": [4, 6]}},
+      {"kinds": ["crate", "barrel"], "items": {"SaltPile": [2, 4]}},
+      {"kinds": ["crate", "barrel"], "items": {"Wheat": [3, 5]}},
+      {"kinds": ["crate"], "items": {"BeeHoneyComb": [2, 3]}},
+      {"kinds": ["crate", "barrel"], "items": {"MudcrabChitin": [2, 4]}},
+      {"kinds": ["crate", "barrel"], "items": {"Firewood01": [2, 4]}},
+      {"kinds": ["crate", "barrel", "cask"], "items": {"Ale": [3, 5]}},
+      {"kinds": ["crate", "cask"], "items": {"FoodWineBottle02": [2, 4]}},
+      {"kinds": ["crate"], "items": {"BasicTankard01": [2, 3], "BasicPlate01": [2, 3], "BasicWoodenBowl01": [1, 2]}},
+      {"kinds": ["crate"], "items": {"Lantern01": [1, 1], "Charcoal": [2, 3], "Bucket01": [1, 1]}},
+      {"kinds": ["crate", "chest"], "items": {"Leather01": [1, 2], "LeatherStrips": [2, 4]}},
+      {"kinds": ["crate", "chest"], "items": {"RuinsLinenPile01": [2, 4]}},
+      {"kinds": ["chest"], "items": {"Gold001": [5]}},
+      {"kinds": ["chest"], "items": {"RGItem04HealthPotion": [1]}}
+    ]},
+    "smugglers": {"none": 20, "goods": [
+      {"items": {"FavorSorexRum": [2, 4]}},
+      {"items": {"Ale": [3, 5]}},
+      {"items": {"FoodWineAlto": [2, 3]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodSalmon": [3, 5]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodPotato": [4, 6]}},
+      {"kinds": ["crate", "barrel", "chest"], "items": {"Skooma": [2]}},
+      {"kinds": ["crate", "chest"], "items": {"Lockpick": [3]}},
+      {"kinds": ["crate", "chest"], "items": {"Scimitar": [1]}},
+      {"kinds": ["chest"], "items": {"PearlSmall": [2]}},
+      {"kinds": ["chest"], "items": {"Pearl": [1]}},
+      {"kinds": ["chest"], "items": {"Gold001": [5]}}
+    ]},
+    "palace": {"none": 15, "goods": [
+      {"items": {"FoodSolitudeSpicedWine": [2, 4]}},
+      {"items": {"FoodWineAlto": [2, 4]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodBread01A": [2, 4]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodTomato": [4, 6]}},
+      {"kinds": ["crate", "barrel"], "items": {"FoodApple": [4, 6]}},
+      {"kinds": ["crate", "chest"], "items": {"SilverGoblet01": [1, 2], "SilverGoblet02": [1, 1], "SilverPlate01": [1, 2]}},
+      {"kinds": ["chest"], "items": {"GemGarnet": [1]}},
+      {"kinds": ["chest"], "items": {"GemAmethyst": [1]}},
+      {"kinds": ["chest"], "items": {"RGItem04HealthPotion": [1]}}
+    ]},
+    "dwemer": {"none": 20, "goods": [
+      {"items": {"DwarvenScrapMetal": [2, 3]}},
+      {"items": {"DwarvenCog": [2, 3]}},
+      {"items": {"DwarvenGear": [1, 2]}},
+      {"items": {"DwarvenGyro": [1, 2]}},
+      {"items": {"IngotIron": [2, 3]}},
+      {"items": {"IngotSteel": [1, 2]}},
+      {"items": {"Charcoal": [3, 5]}},
+      {"kinds": ["chest"], "items": {"RGItem03PotionofIronskin": [1]}}
+    ]},
+    "tombs": {"none": 30, "goods": [
+      {"items": {"BoneMeal": [2, 3]}},
+      {"items": {"BoneHumanSkullFull": [1, 2]}},
+      {"items": {"RuinsLinenPile01": [2, 3]}},
+      {"items": {"RuinedBook": [1, 2], "RuinedBook02": [1, 1]}},
+      {"items": {"Ectoplasm": [1, 2]}},
+      {"items": {"glowDust": [1, 2]}},
+      {"kinds": ["crate", "barrel", "chest"], "items": {"SoulGemPetty": [1]}},
+      {"kinds": ["crate", "barrel", "chest"], "items": {"SoulGemPettyFilled": [1]}},
+      {"kinds": ["crate", "barrel", "chest"], "items": {"RGItem04HealthPotion": [1]}},
+      {"kinds": ["crate", "barrel", "chest"], "items": {"RGItem67StrengthPotion": [1]}}
+    ]}
+  }
+}

@@ -263,10 +263,12 @@ void InstallOwnerCalls();
 // The engine's float game setting `name`, read and written in place; null when
 // absent. Game thread. game_calls_query.cpp.
 float* GameSettingFloat(const char* name);
-// Scales the jump height by what the player's Jump and Acrobatics effects add
-// in OpenMW's getJump. game_calls_jump.cpp.
+// Hooks the jump height, so each jumper's own Jump and Acrobatics effects raise
+// it as OpenMW's getJump does. legacy/game_calls_jump.cpp.
 // See: docs/commentary/morrowind_runtime.md#jump-and-acrobatics
-void TickJump(void* player);
+void InstallJump();
+// How many times higher than vanilla `actor` jumps with the effects on it now.
+float JumpHeightScale(void* actor);
 // Game thread: notes which actors our follow slots have following the player,
 // for the Follow procedure's spacing hook, and resumes a paused follow once the
 // player is back near that follower. game_calls_ai.cpp.

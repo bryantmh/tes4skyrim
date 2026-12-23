@@ -6,10 +6,11 @@ it, which deletes itself when done).}
 
 Activator Property Shell Auto
 Form Property Item Auto
+TMRgState Property RG Auto
 
 Event OnEffectStart(Actor akTarget, Actor akCaster)
   If Item
-    akTarget.AddItem(Item, 1, True)
+    RG.Give(Item, 1, True)
   EndIf
   If Shell
     akTarget.PlaceAtMe(Shell)

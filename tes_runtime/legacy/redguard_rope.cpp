@@ -307,10 +307,12 @@ public:
         if (!event || !event->eventName) return 0;
         const bool grab = _stricmp(event->eventName, kGrabEvent) == 0;
         if (!grab && _stricmp(event->eventName, kLetGoEvent) != 0) return 0;
+        // Read before the lock: the physics step waits on it.
+        const float leap = grab ? 0.0f : event->numArg * mw::gamecalls::JumpHeightScale(mw::gamecalls::PlayerRef());
         std::lock_guard<std::mutex> hold(g_lock);
         if (!grab) {
             g_pending.letGo = true;
-            g_pending.leap = event->numArg;
+            g_pending.leap = leap;
             return 0;
         }
         char* end = const_cast<char*>(event->strArg ? event->strArg : "");

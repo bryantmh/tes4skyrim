@@ -94,6 +94,7 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
 | rg-177..178 (12-18) | great_hall_door_b | 1 | USER: remove ledge climbing entirely (ropes and hanging stay; recommend SkyParkour where a ledge is needed). Before (ledge build): Forward+Jump past door B climbed to z -240. Removed RGLedgeMarker (9,297 refs), `Surfaces`, TMRgMove's `LedgeAhead`/`Climb`; case ends in the doorway |
 | rg-14 (12-17) | new game `--to delivery_gate`, inst. 1 | 9 | regression for the v2.x frame-directory reader + `RemovesItself` obstacles (69 bases, 320 placements): all pass; N'Gasta's tower navmesh back (690 tris); `NGASDEAD` column checked in game |
 | rope animation (12-21) | catacomb_rope_climb, catacomb_rope_up, rope_five | 3 | the player hangs, climbs and swings in poses of his own and the rope swings with him ([rope animation](../commentary/tes4_export_redguard.md#rope-animation)); he now hangs 17 units behind the rope (32 in first person). Each case `--from X --to X --fast`: PASS. USER: first person showed the insides of the fingers, not the rope -> fist closed on the 4-unit rope and the rope at the hands drawn with the first-person model; the three cases PASS again. `lava_ropes` not rerun (open failure). Proof `redguard_rope_anim` |
+| containers + leap potion (12-22) | catacomb_rope_climb, catacomb_rope_up, rope_five; gerrick_barter, falicia_barter | 5 | rope leap now scales with the jump potion. All PASS (rope_up 3 of 3). CASE rope_up, two faults: `moveto` the rope put his feet 10 under the room's ceiling face (736) and physics now pushed him out on top, every time -> set on its line at z 400; five ticks of Forward were ~0.5 s of game on a loaded machine -> held 25, the hallway's wall stops him. Two launches exited at the script VM's creation with ~6 GB of commit free, no crash log, before the jump hook installs. Falicia hid the added mortar until she had the `apparatus` service. Proofs `redguard_containers`, `redguard_leap_potion`, `redguard_shop_stock` |
 
 ## Starting Out -- 🟢 COMPLETE (`0000_opening`, `0050_siona`, `0100_tobias`, `0200_nidal`)
 Brennan's boat, the two pirates, Brennan's scene, docks; Siona's directions; Tobias's reunion, Iszara and the temple
@@ -139,6 +140,23 @@ UESP order: cell (prisoner, rusty key, stone block, climb the rope) -> hallways 
 buttons (F: 1 clears, 2+3 right, 3+4 center, 4+2 left) -> three runes (G right, M center, P left) -> rune door ->
 ropes at R, swing to the balcony, lever at S -> exit V.
 
+## Containers -- ðŸŸ¢ crates, barrels and the scripted chests are Skyrim containers
+- USER 12-22: one kind of goods per container, no jump potions in them, a dear jump ring at a shop, scripted chests
+  real, locked ones Requires Key ([loot](../commentary/tes4_export_redguard.md#containers-loot),
+  [chests](../commentary/tes4_export_redguard.md#scripted-chests)). 167 crates and barrels, 20 chests.
+- In game 12-22: 42 containers over five places held one kind (or a set) or nothing; the harbor tower chest opens on 50
+  gold; Gerrick's says Requires Key; the Silver Boat is in the ship's; Rollo's stays shut at flag 334 = 0 and gives
+  locket 82 at 1; the guild's is empty and its script still reaches Cyrus's line. The ring: rise 74 to 381, up on the
+  rune ring 2 of 3 with the blades held off (the third jump was cut short in the trench; the open ground never is).
+- USER 12-22: prices follow Skyrim's economy; 50 gold is little. Ring value 100 to 1500, potion 10 to 120; the four
+  treasure chests hold 50 gold, 2 gold bars and one kind of jewel (all four read in game, build of 20:20).
+- A build of 19:53 closed the game on entering RGISLAND (SkyrimSE+0xd228c9): the new water meshes had a big-endian
+  header byte. Fixed by the water session at 20:00; the island loads, and the crates, chests and ring were checked again there (Rollo and the guild: 19:31 build).
+- Reagents are ingredients, Orc's Blood a quest item ([reagents](../commentary/tes4_export_redguard.md#reagents)), two anvils and a spit as
+  [stations](../commentary/tes4_export_redguard.md#stations). In game 12-22: all four island bottles picked up; RemoveAllItems
+  leaves only Orc's Blood, plain, mixed and after drinking; every station opens its menu.
+- Open: no potion was brewed in game; Vile's door not opened with the new items.
+
 ## Shops -- 🟢 Gerrick, Falicia and J'ffer trade through the barter menu (`redguard_merchants/`)
 - USER 12-22: every merchant Skyrim-style. Was: their buying menus as dialogue, no barter menu, nothing could be
   sold ([merchants](../commentary/tes4_export_redguard.md#merchants)).
@@ -157,9 +175,10 @@ Cyrus's log: 10 of the 138 entries the scripts write are reached by the cases (2
   time, so at 20x the window is about 20 times play's. It did not come back on the same script: 0 of 14 talks, 0 of
   24 at varied waits. Yielding in `WalkTo` when a talk cuts a walk short had no measurable effect (reverted). Once
   in that session he fell through the floor at (340, -287) on a cell load (0 of 14 loads without talks).
-- 🔴 NEEDS CLIMBING (12-18): ledge climbing was removed (USER: recommend a climbing mod such as SkyParkour where a
-  ledge is needed). Main-path spots past Skyrim's jump: the step past door B (210 above the hall, 0710) and the
-  right rune's ring (140+ above the trench, 0730). Not yet tried with SkyParkour.
+- NEEDS CLIMBING, narrowed (12-22): of the two spots listed 12-18, only the right rune's ring (0730) is real: its top is
+  z -502, 255 above the trench (not 140). A Potion or Ring of Leaping (Falicia sells both) at 5 times gets the
+  player up; 3.5 and 4 times did not. The "210 step past door B" (0710) does not exist: the floor is level at z -496
+  and the player walks through to x -8832 with Auto-Move.
 - 🔴 PLAYER BLOCKER (rg-137..161, 12-18): the lava room's (N) first jump is past a Skyrim running jump. The small
   ledge CTLEDG02 ends at x -9720 at its placed (extended) location; rope 6 hangs at x -10042, 322 on. Measured with
   the frame-exact trigger: caught only when Jump went down at x -9693..-9699 (4/4; every press past -9706 missed,

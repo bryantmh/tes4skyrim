@@ -17,6 +17,7 @@ from collections import Counter
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
 from .redguard_merchants import wares
+from .redguard_items import form_number
 from .redguard_routes import EQ, Cursor, Talk, follow, menu_items
 from .redguard_script import function_names, sentence_case, tag_string, wav_bytes
 
@@ -298,7 +299,7 @@ class Conversation:
         op = OPERATORS[atom.cmp]
         if atom.key.startswith('FN:HaveItem:'):
             item = self.d.items[int(atom.key.split(':')[2])][0]
-            return ctda(GET_ITEM_COUNT, int(item, 16), atom.value, op, 0, flags | RUN_ON_TARGET), RUN_ON_PLAYER
+            return ctda(GET_ITEM_COUNT, form_number(item), atom.value, op, 0, flags | RUN_ON_TARGET), RUN_ON_PLAYER
         if atom.key == 'FN:health:Player':
             return ctda(GET_HEALTH_PERCENTAGE, 0, atom.value / 100, op, 0, flags | RUN_ON_TARGET), RUN_ON_PLAYER
         edid = self.d.global_for(atom.key, self.locals)

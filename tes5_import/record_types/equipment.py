@@ -55,10 +55,12 @@ from .thrown_morrowind import add_thrown_round, arrow_projectile
 from .thrown_morrowind import refine_anim_type as refine_thrown_anim_type
 from .projectile_falloutnv import (ammo_projectile, gun_sheathe_sounds,
                                    gun_sound_subs)
+from ..base.text_reader import skyrim_form
 from .common import (
     VENDOR_KYWD,
     common_header_subs,
     _convert_biped_flags,
+    mesh_path,
     prefix_path,
     get_float,
     get_formid,
@@ -379,7 +381,7 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
         if self_only and get_str(rec, f'Effect[{i}].Type') not in ('', 'Self'):
             continue
         code = get_str(rec, f'Effect[{i}].EFID')
-        mgef_fid = authored_effect(rec, i, writer) or (_slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0)
+        mgef_fid = skyrim_form(code) or authored_effect(rec, i, writer, owner[0]) or (_slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0)
         if mgef_fid and disease:
             mgef_fid = contact_effect(mgef_fid, disease, len(effects),
                                       effects[0][0] if effects else 0, writer)
@@ -582,6 +584,7 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
     DEST YNAM ZNAM BMCT ETYP BIDS BAMT RNAM KSIZ KWDA DESC MODL[] DATA DNAM TNAM
 
     When writer is provided, generates a companion ARMA record and references it.
+    An export's `Skyrim.GroundModel` and `Skyrim.Armature` name Skyrim's own mesh and ARMA instead.
     """
     subs = common_header_subs(rec, obnd_sig='ARMO')
 
@@ -599,10 +602,11 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
     male_model = get_str(rec, 'Male.BipedModel.MODL')
     female_model = get_str(rec, 'Female.BipedModel.MODL')
     male_world = get_str(rec, 'Male.WorldModel.MODL')
+    skyrim_ground = get_str(rec, 'Skyrim.GroundModel')
     ground_model = (male_world or male_model
                     or get_str(rec, 'Female.WorldModel.MODL') or female_model)
-    if ground_model:
-        subs += pack_string_subrecord('MOD2', prefix_path(ground_model))
+    if skyrim_ground or ground_model:
+        subs += pack_string_subrecord('MOD2', skyrim_ground or prefix_path(ground_model))
 
     # MOD4 — Female world model (if different)
     female_world = get_str(rec, 'Female.WorldModel.MODL')
@@ -633,6 +637,9 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
 
     if writer is not None and (male_model or female_model):
         subs += _armo_armatures(rec, writer, tes5_biped, armor_type, is_shield)
+    skyrim_armature = get_formid(rec, 'Skyrim.Armature')
+    if skyrim_armature:
+        subs += pack_formid_subrecord('MODL', skyrim_armature)
 
     subs += pack_subrecord('DATA', struct.pack('<If', get_int(rec, 'DATA.Value'), get_float(rec, 'DATA.Weight')))
     subs += pack_subrecord('DNAM', struct.pack('<i', _armor_dnam(rec, is_clothing)))
@@ -1108,9 +1115,9 @@ def convert_INGR(rec: dict, writer=None) -> bytes:
     # KSIZ/KWDA — vendor keyword (TES4 food is sold by ingredient vendors)
     subs += pack_keywords([VENDOR_KYWD['Ingredient']])
 
-    model = get_str(rec, 'Model.MODL')
+    model = mesh_path(rec)
     if model:
-        subs += pack_string_subrecord('MODL', prefix_path(model))
+        subs += pack_string_subrecord('MODL', model)
 
     value = get_int(rec, 'DATA.Value')
     weight = get_float(rec, 'DATA.Weight')

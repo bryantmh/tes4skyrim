@@ -38,6 +38,7 @@ constexpr IdRva kBuild1597[] = {
     {17887, 0x22b6d0},  // TESObjectCONT Activate
     {17922, 0x22cb50},  // TESObjectDOOR Activate
     {18101, 0x235230},  // TESObjectWEAP Activate
+    {19664, 0x28cc60},  // kRefScaleFloat
     {20223, 0x2a74c0},  // kRefGetLock
     {23933, 0x33c010},  // kQuestObjectiveSetState
     {24505, 0x355500},  // kSetPlayerEnemy
@@ -53,6 +54,7 @@ constexpr IdRva kBuild1597[] = {
     {34517, 0x5530d0},  // kMagicTargetHasMagicEffect
     {35182, 0x56b600},  // kAddEventSink
     {35293, 0x570660},  // kGetSpeaker
+    {37257, 0x5d1f80},  // kActorJump
     {37258, 0x5d2190},  // kActorGetCharController
     {37367, 0x5d9bf0},  // kHelloApproach
     {38627, 0x628c20},  // kHitArmorXp
@@ -63,6 +65,7 @@ constexpr IdRva kBuild1597[] = {
     {40076, 0x686db0},  // kAlarmReaction
     {40443, 0x69d2c0},  // kPlayerCanSleepHere
     {40488, 0x6a2540},  // kPlayerAdvanceSkill
+    {42892, 0x723320},  // kJumpAnimEvent
     {51053, 0x8582e0},  // kOpenBookMenu
     {51140, 0x85eaa0},  // kOpenContainerMenu
     {51646, 0x880160},  // kShowHudMessage
@@ -282,6 +285,7 @@ constexpr IdRva kBuildVR[] = {
     {17887, 0x23ca20},  // TESObjectCONT Activate
     {17922, 0x23dea0},  // TESObjectDOOR Activate
     {18101, 0x2465a0},  // TESObjectWEAP Activate
+    {19664, 0x29e390},  // kRefScaleFloat
     {20223, 0x2b8c30},  // kRefGetLock
     {23933, 0x34b8d0},  // kQuestObjectiveSetState
     {24505, 0x364dc0},  // kSetPlayerEnemy
@@ -297,6 +301,7 @@ constexpr IdRva kBuildVR[] = {
     {34517, 0x557380},  // kMagicTargetHasMagicEffect
     {35182, 0x571c00},  // kAddEventSink
     {35293, 0x576c00},  // kGetSpeaker
+    {37257, 0x5da540},  // kActorJump
     {37258, 0x5da750},  // kActorGetCharController
     {37367, 0x5e2270},  // kHelloApproach
     {38627, 0x631af0},  // kHitArmorXp
@@ -307,6 +312,7 @@ constexpr IdRva kBuildVR[] = {
     {40076, 0x690220},  // kAlarmReaction
     {40443, 0x6bd770},  // kPlayerCanSleepHere
     {40488, 0x6c30b0},  // kPlayerAdvanceSkill
+    {42892, 0x74dd30},  // kJumpAnimEvent
     {51053, 0x882580},  // kOpenBookMenu
     {51140, 0x889a30},  // kOpenContainerMenu
     {51646, 0x8ada40},  // kShowHudMessage

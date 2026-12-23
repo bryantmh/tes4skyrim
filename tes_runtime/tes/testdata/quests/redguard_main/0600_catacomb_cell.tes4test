@@ -104,8 +104,9 @@ defend
 # moved over 400 off; 357 kept him on it, rg-162), he comes back to it standing: set down the hallway at
 # (-5994, 2416, -32), 468 off (where a ledge marker stood until ledges were removed, 12-18; setpos one axis per step
 # threw him off the map, rg-163, so all three in one `run`, z first). Then under the rope exactly (a rope is caught
-# within 80 of its line): moved to rope 1 itself, its top over the hole in the hallway's ceiling, he drops through the
-# hole onto the floor below it (a walk back from there never moved, rg-164).
+# within 80 of its line; a walk back never moved, rg-164): set on its line at z 400, he drops onto the floor below. Not
+# moved to the rope itself: its top (726) is 10 under the room's ceiling face (736), and physics may push him out above
+# that face, where he stands (12-22, every time).
 run
 player.setpos z -32
 player.setpos x -5994
@@ -113,7 +114,9 @@ player.setpos y 2416
 wait 60
 expect player.GetPos z < 0
 run
-player.moveto 003F6FE4
+player.setpos z 400
+player.setpos x -5557
+player.setpos y 2251
 player.setangle z 270
 wait 90
 expect player.GetPos z < 0
@@ -123,7 +126,10 @@ press 4 Jump
 wait 30
 press 300 Forward
 until 300 player.GetPos z > 520
-press 5 Forward+Jump
+# Off the rope onto the upper hallway's floor (z 480, x -5617 to its far wall at about -5780). Forward is held long
+# enough on any machine: five ticks were half a second of game on a loaded one, too short to reach it (12-22), and the
+# wall stops him.
+press 25 Forward+Jump
 until 300 player.GetPos z > 440
 wait 60
 expect player.GetPos z > 440

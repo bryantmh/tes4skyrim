@@ -10,7 +10,7 @@ See: docs/commentary/tes4_export_redguard.md#script-menus
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_dialogue import GET_GLOBAL_VALUE, GET_ITEM_COUNT, OPERATORS
-from .redguard_items import item_name
+from .redguard_items import form_number, item_name
 from .redguard_script import tag_string
 
 PAGE = 9
@@ -49,7 +49,7 @@ class Menus:
             for n in item_ids[:PAGE]:
                 fields = self.items.get(n, {})
                 have = self.dialogue.items.get(n)
-                condition = ([(ctda(GET_ITEM_COUNT, int(have[0], 16), 0, GREATER), '')]
+                condition = ([(ctda(GET_ITEM_COUNT, form_number(have[0]), 0, GREATER), '')]
                              if have and n != NOT_OFFERED else [])
                 buttons.append((item_name(self.dialogue.rtx, n, fields) if fields else f'Item {n}', condition))
             buttons.append(('Nothing', []))

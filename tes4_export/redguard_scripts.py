@@ -16,6 +16,7 @@ from pathlib import Path
 from script_convert.context_setup import EXPORT_PAPYRUS
 
 from .redguard_actors import CYRUS
+from .redguard_chests import REPLACED
 from .redguard_doors import door_actors
 from .redguard_papyrus import Translator, def_info, load_library
 from .redguard_routes import talk_starts
@@ -159,7 +160,8 @@ def export_scripts(run, people, dialogue, sites: dict) -> Scripts:
     order = sorted(sites, key=lambda s: (s != 'ISLAND', s))
     for scene in order:
         for actor, program in sorted(run.library.scripts(scene)[0].items()):
-            _translate(scripts, scene, actor, program)
+            if actor.upper() not in REPLACED:
+                _translate(scripts, scene, actor, program)
     counts = Counter()
     for output in scripts.by_source.values():
         counts.update(output.counts)

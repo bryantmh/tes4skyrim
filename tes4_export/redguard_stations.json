@@ -1,0 +1,6 @@
+[
+  {"key": "palace anvil", "form": "01A2AD", "cell": "RGPALACE", "by": "ar_anvil", "at": [68, -19, -32], "turn": 270, "instead": true},
+  {"key": "silversmith anvil", "form": "01A2AD", "cell": "RGISLANDX1Y2", "by": "hbblg04", "at": [97, -175, -286]},
+  {"key": "campfire spit", "form": "068ADB", "cell": "RGISLANDX1YN3", "by": "campfire", "at": [0, -12, -12]},
+  {"key": "campfire fire", "form": "035F4A", "cell": "RGISLANDX1YN3", "by": "campfire", "at": [0, 0, -12]}
+]

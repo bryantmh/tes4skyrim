@@ -25,16 +25,20 @@ from .record_types.common import escape_value
 from .redguard_library import RedguardLibrary
 from .redguard_media import open_redguard
 from .redguard_nif import TextureWriter, model_nif
+from .redguard_additions import export_additions
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
 from .redguard_weapons import load_table
 from .redguard_weather import export_climate
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
+from .redguard_chests import export_chests
+from .redguard_containers import export_containers
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
 from .redguard_grass import grassy_tiles, plant_grass, unpack_grass
 from .redguard_merchants import export_merchants
 from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
 from .redguard_scene import to_skyrim_point
+from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
 from .redguard_movement import export_movement
@@ -243,6 +247,15 @@ def scenes_by_kind(library: RedguardLibrary) -> tuple:
     return {s: e[0].settings for s, e in by_scene.items() if s not in worlds}, worlds
 
 
+def _export_goods(run, people, dialogue, attach) -> None:
+    """The added items, the shops' stock, and the crates, barrels and chests to search."""
+    export_additions(run)
+    export_merchants(run, people, dialogue)
+    export_containers(run)
+    export_chests(run, attach, dialogue)
+    export_stations(run)
+
+
 def run_redguard_export(export_dir: str, config: dict) -> bool:
     """Export Redguard from `config[CONFIG_KEY]`; False (with the reason printed) on failure."""
     source = config.get(CONFIG_KEY)
@@ -270,8 +283,8 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         people = export_people(run, sites)
         dialogue = export_dialogue(run, people, sites)
         scripts = export_scripts(run, people, dialogue, sites)
-        attach_scripts(scripts)
-        export_merchants(run, people, dialogue)
+        attach = attach_scripts(scripts)
+        _export_goods(run, people, dialogue, attach)
         export_pathgrids(run, sites)
         write_dialogue(dialogue)
     out_dir = str(record_dir(export_dir, REDGUARD_NAME))

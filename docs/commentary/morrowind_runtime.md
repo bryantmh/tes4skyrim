@@ -4209,36 +4209,39 @@ Mournhold and Sotha Sil.
 
 ### <a id="jump-and-acrobatics"></a>Jump and Acrobatics
 
-**Code:** `plugin/game_calls_jump.cpp`; `MW_JUMP` and `MW_ACROBATICS_EFFECTS` in
+**Code:** `legacy/game_calls_jump.cpp`; `MW_JUMP` and `MW_ACROBATICS_EFFECTS` in
 `tes5_import/record_types/magic_morrowind.py`
 
 Confirmed on the headless instance. Not yet confirmed in the user's game.
 
 Jump (9), and Fortify and Drain Skill on Acrobatics (83, 21), keep landing on
-`JumpingBonus`. Skyrim's own jump reads no actor value for its height: on
-1.6.1170 the JumpUp handler (`0x7ba6d0`) sets the controller's jump height
-(`+0x23c`, via `0xe9ea30`) to `fJumpHeightMin` times the actor's scale. The
-input JumpHandler only sends the graph event. Measured: one rise at
-JumpingBonus 0, 100, 500, 1000 and 2000, and with the scroll active.
+`JumpingBonus`. Skyrim's own jump reads no actor value for its height: as an
+actor takes off, `JumpAnimEventHandler` slot 1 (`0x7ba6d0` on 1.6.1170) sets the
+controller's jump height (`+0x23c`, via `0xe9ea30`) to `fJumpHeightMin` times the
+actor's scale. The player's Jump key goes through a second function, Actor's own
+jump (`0x6626f0`, id 37257), which does the same sum; those two are the setting's
+only readers on every build (`GetScale` call at +0x17F on AE, +0x190 on 1.5.97 and
+VR). Hooking the handler alone left the key's jump at 74 with the effect active
+(2026-12-22, Redguard), so test with the key, not by calling the handler. Measured: one
+rise at JumpingBonus 0, 100, 500, 1000 and 2000, and with the scroll active.
 
-So `teleports_formid.txt` lists them too: Jump as `9`, and the Acrobatics
-variants and their clones as `83:s20` / `21:s20` (TES3 skill 20). Each tick,
-while any is active, `fJumpHeightMin` becomes its vanilla value times
-(OpenMW `Npc::getJump` speed with the effects ÷ without)². Both speeds use the
-player's own Acrobatics, load and fatigue, since height goes with speed
-squared. With none active, the vanilla value is back. Landing and fall
-damage stay Skyrim's, so a big jump kills on landing as in Morrowind.
-Damage Acrobatics is left out: OpenMW lowers the skill by it each second,
-and no runtime store carries that loss.
+Both functions' one `GetScale` call (the handler's at +0x4D on every build) is
+hooked. It answers the jumper's scale times (OpenMW `Npc::getJump`
+speed with the effects on THAT actor Ã· without)Â², from its own Acrobatics, load
+and fatigue, since height goes with speed squared. The setting is never written.
+`teleports_formid.txt` lists the effects: Jump as `9`, the Acrobatics variants and
+their clones as `83:s20` / `21:s20` (TES3 skill 20), and `1000`, the converter's
+own `TESJumpHeight`, whose magnitude is the height in percent
+([Redguard's potion](tes4_export_redguard.md#additions)). Landing and fall damage
+stay Skyrim's, so a big jump kills on landing as in Morrowind. Damage Acrobatics
+is left out: OpenMW lowers the skill by it each second, and no runtime store
+carries that loss.
 
-Measured with `icarian_flight` (Fortify Acrobatics 500 for 5 s):
-`fJumpHeightMin` 76 → 9334 (×122.82), back to 76 after; take-off speed
-51.7 havok/s, about 9,500 units of apex. Outdoors near Seyda Neen the
-player rose 3,377 units before hitting something, and the landing killed
-them.
-
-The setting is global, so an NPC that jumps while the player's effect is
-active jumps as high.
+Until 2026-12-22 a tick wrote the player's height into `fJumpHeightMin` itself, so
+every actor that jumped meanwhile got it and an NPC's own effect did nothing.
+Measured near Seyda Neen with `p_jump_e` (Jump 20), the rise of Fargoth's jump:
+697 -> 65 while only the player had the potion, 71 -> 855 with his own; the
+player's stayed at 743 / 744.
 
 ### <a id="sanctuary"></a>Sanctuary
 

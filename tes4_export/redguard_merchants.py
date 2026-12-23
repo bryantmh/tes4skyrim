@@ -8,6 +8,7 @@ See: docs/commentary/tes4_export_redguard.md#merchants
 
 from dataclasses import dataclass
 
+from .redguard_additions import form_named
 from .redguard_items import GOLD_INDEX
 from .redguard_routes import EQ, Atom, follow, menu_items
 from .redguard_script import papyrus_lines
@@ -82,7 +83,7 @@ def export_merchants(run, people, dialogue) -> None:
         trade = people.table['people'][actor]['merchant']
         lines = _lines_of(run, 'NPC_', people.made[actor])
         lines.append(f'AIDT.Services={sum(1 << SERVICES[s] for s in trade["services"])}')
-        _place_chest(run, people, actor, stock, trade['gold'])
+        _place_chest(run, people, actor, stock, trade)
         for ware in stock.values():
             _price(run, people.items[ware.item][0], ware)
             _purchase_effects(run, dialogue, people.items[ware.item][0], ware)
@@ -94,11 +95,13 @@ def _lines_of(run, kind: str, fid: str) -> list:
     return next(lines for made, lines in run.out[kind] if made == fid)
 
 
-def _place_chest(run, people, actor: str, stock: dict, gold: str) -> None:
-    """The shop's respawning chest, holding its wares and Skyrim's `gold` list, linked from the keeper's reference."""
+def _place_chest(run, people, actor: str, stock: dict, trade: dict) -> None:
+    """The shop's respawning chest, holding its wares, the table's `added` items and Skyrim's `gold` list, linked from
+    the keeper's reference."""
     keeper = next(lines for _, lines in run.out['ACHR'] if f'NAME={people.made[actor]}' in lines)
     held = [(people.items[w.item][0], w.count if w.once else w.count * RESTOCKED) for w in stock.values()]
-    held.append((f'Skyrim:{gold}', 1))
+    held += [(form_named(run, item), n) for item, n in trade.get('added', {}).items()]
+    held.append((f'Skyrim:{trade["gold"]}', 1))
     base, chest = run.form_id(f'cont:merchant:{actor}'), run.form_id(f'refr:merchant:{actor}')
     contents = [ln for i, (fid, n) in enumerate(held) for ln in (f'Item[{i}].FormID={fid}', f'Item[{i}].Count={n}')]
     run.out['CONT'].append((base, [f'EditorID=RGMerchant{actor}Chest', f'ItemCount={len(held)}', *contents,
@@ -112,7 +115,7 @@ def _place_chest(run, people, actor: str, stock: dict, gold: str) -> None:
 
 def _price(run, fid: str, ware: Ware) -> None:
     """Give the ware's record its value."""
-    for kind, key in (('ALCH', 'ENIT.Value='), ('BOOK', 'DATA.Value='), ('MISC', 'DATA.Value=')):
+    for kind, key in (('ALCH', 'ENIT.Value='), ('BOOK', 'DATA.Value='), ('INGR', 'DATA.Value='), ('MISC', 'DATA.Value=')):
         for made, lines in run.out[kind]:
             if made == fid:
                 lines[:] = [f'{key}{value_of(ware)}' if ln.startswith(key) else ln for ln in lines]
@@ -127,5 +130,5 @@ def _purchase_effects(run, dialogue, fid: str, ware: Ware) -> None:
     props = [('Flags', 'objects', ','.join(run.form_id(f'glob:{g}') for g, _ in flags)),
              ('Values', 'ints', ','.join(str(v) for _, v in flags)), ('LogQuest', 'object', dialogue.log),
              ('LogStages', 'ints', ','.join(map(str, stages)))]
-    kind = next(k for k in ('ALCH', 'BOOK', 'MISC') if any(made == fid for made, _ in run.out[k]))
+    kind = next(k for k in ('ALCH', 'BOOK', 'INGR', 'MISC') if any(made == fid for made, _ in run.out[k]))
     _lines_of(run, kind, fid).extend(papyrus_lines('TMRgBought', props))

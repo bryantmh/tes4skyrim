@@ -245,6 +245,11 @@ kSwimmingStateVtable
 kSwimmingSimulate
 kActorGetCharController
 
+# Jump height (game_calls_jump.cpp): the JumpUp handler's one GetScale call, at +0x4D on every build.
+kJumpAnimEvent
+kActorJump
+kRefScaleFloat
+
 # Still actors (game_calls_still.cpp): the rigid-body controller's slot 13
 # reads the character body at +0x350 and takes the world lock through +0x340,
 # slots 39 and 40, +0x430 (through a helper on SE and VR); the no-sim bit 17 of

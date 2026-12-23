@@ -25,7 +25,7 @@ from .magic import (
     mgef_parts, mgef_tail, morrowind_index, resolve_actor_value, source_record)
 from .common import pack_keywords
 from .magic_art import explosion, master_signature, projectile, sound_set, touch_projectile
-from .magic_morrowind import runtime_attribute_index
+from .magic_morrowind import JUMP_HEIGHT_EFFECT, runtime_attribute_index
 
 #: {output MGEF FormID: (EditorID, subrecords before DATA, DATA, subrecords after)} of every emitted MGEF.
 _parts: dict = {}
@@ -442,17 +442,21 @@ def bound_script_variant(mgef_fid: int, assoc_item: int, writer) -> int:
 # Effects the export scripted itself
 # ---------------------------------------------------------------------------
 
-def authored_effect(rec: dict, index: int, writer) -> int:
+def authored_effect(rec: dict, index: int, writer, cast: int = 1) -> int:
     """A Script-archetype MGEF (fire and forget, self) for effect `index` of `rec` when the export gave it its own
-    Papyrus script (`Effect[i].Papyrus.*`, an ActiveMagicEffect); 0 otherwise.
+    Papyrus script (`Effect[i].Papyrus.*`, an ActiveMagicEffect), or it is the runtime's jump effect, which has none
+    and is one record for each casting type `cast`; 0 otherwise.
 
     See: docs/commentary/script_convert.md#export-papyrus
     """
     from ..base.object_scripts import authored_vmad
 
     vmad = authored_vmad(rec, prefix=f'Effect[{index}].')
-    if writer is None or not vmad:
+    jump = get_str(rec, f'Effect[{index}].EFID') == JUMP_HEIGHT_EFFECT
+    if writer is None or not (vmad or jump):
         return 0
+    if jump:
+        return _jump_effect(writer, cast)
     edid = f'{get_str(rec, "EditorID")}Effect{index}'
     fid = generated_formid(writer, 'MGEF', edid, 'MGEF_AUTHORED', (get_str(rec, 'FormID'), index))
     with _lock:
@@ -463,4 +467,20 @@ def authored_effect(rec: dict, index: int, writer) -> int:
             head = vmad + (pack_string_subrecord('FULL', full) if full else b'')
             head += pack_formid_subrecord('MDOB', menu_display_object(data))
             _emit(writer, fid, edid, head, bytes(data), rec={})
+    return fid
+
+
+def _jump_effect(writer, cast: int) -> int:
+    """The runtime's jump effect for owners of casting type `cast`: Constant (worn), else Fire and Forget (drunk)."""
+    worn = cast == 0
+    edid = (_delivery_editor_id(JUMP_HEIGHT_EFFECT, _CAST_NAMES[0], _DELIVERY_NAMES[0], '') if worn
+            else JUMP_HEIGHT_EFFECT)
+    fid = generated_formid(writer, 'MGEF', edid, 'MGEF_AUTHORED', edid)
+    with _lock:
+        if fid not in _parts:
+            data = bytearray(build_data({}, '', A_SCRIPT, AV_NONE, 0))
+            fit_delivery(data, int(not worn), 0)
+            head = pack_string_subrecord('FULL', 'Leaping') + pack_formid_subrecord('MDOB', menu_display_object(data))
+            text = 'Jump <mag>% as high' + ('.' if worn else ' for <dur> seconds.')
+            _emit(writer, fid, edid, head, bytes(data), pack_string_subrecord('DNAM', text), rec={})
     return fid

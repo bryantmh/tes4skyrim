@@ -421,7 +421,7 @@ def remap_formid(fid: int, offset: int = None,
         return redirect
     if fid and offset and (is_own_id or fid not in ENGINE_FIXED_FORMIDS):
         high = (fid >> 24) & 0xFF
-        return ((high + offset) << 24) | (fid & 0x00FFFFFF)
+        return (((high + offset) & 0xFF) << 24) | (fid & 0x00FFFFFF)
     return fid
 
 

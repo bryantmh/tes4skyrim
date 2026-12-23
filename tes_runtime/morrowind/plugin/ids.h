@@ -940,6 +940,22 @@ constexpr std::uint64_t kActorGetSoulSize = 38817;
 // SKSE's pre-AE layout has it at 0x90, so it is read through ActorField.
 constexpr std::size_t kOffRefScale = 0x98;
 
+// The only two readers of fJumpHeightMin. Each calls TESObjectREFR::GetScale on
+// the actor once, multiplies the setting by it and hands the product to the
+// actor's controller. JumpAnimEventHandler's slot 1 runs as an actor's graph
+// takes off (JumpUp), the call at +0x4D on all of 1.5.97, 1.6.659, 1.6.1170,
+// 1.7.104 and VR; Actor's own jump runs for the player's Jump key, the call at
+// +0x17F on AE and +0x190 on 1.5.97 and VR.
+//   JumpAnimEventHandler slot 1   0x7ba6d0
+//   Actor jump                    0x6626f0
+//   TESObjectREFR::GetScale       0x2e09c0
+// See: docs/commentary/morrowind_runtime.md#jump-and-acrobatics
+constexpr std::uint64_t kJumpAnimEvent = 42892;
+constexpr std::size_t kJumpAnimEventScan = 0xA0;
+constexpr std::uint64_t kActorJump = 37257;
+constexpr std::size_t kActorJumpScan = 0x1F0;
+constexpr std::uint64_t kRefScaleFloat = 19664;
+
 // SwiftSwim, Levitate and SlowFall steer the character controller. Each id
 // was read off 1.6.1170 and checked to do the same on 1.7.104 (1.6.659 in
 // brackets):

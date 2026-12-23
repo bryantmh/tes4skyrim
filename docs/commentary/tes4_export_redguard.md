@@ -562,6 +562,97 @@ them a vendor and the line ends in the barter menu. The buying menus behind it a
 Urik's League insignia (100 gold), Nidal's temple tax and the boatman's fare are single deals inside a talk, not
 shops, and stay as they are.
 
+### <a id="additions"></a>Items Redguard never had
+
+**Code:** `tes4_export/redguard_additions.py`, `redguard_skyrim_items.json`, `added` in `redguard_actors.json`
+
+The user wants Redguard as a remaster, with contents of our own (2026-12-22).
+
+- **Potion of Leaping** (`RGJumpPotion`): 5 times Skyrim's jump for 60 s, on the drinker only
+  ([the runtime's hook](morrowind_runtime.md#jump-and-acrobatics)). A plain jump rises 74; the right rune's ring in
+  the catacombs stands 255 above its trench (measured: top z -502, trench -758), which [ledges](#no-ledges) no longer
+  carry the player up. Measured there with the trap's blades held off: 5 times
+  gets him onto it (3 of 3) when Jump comes first and Forward follows; 3.5 and 4 times never do, and Forward held
+  against the wall from the start wedges him under its lip at any strength.
+  A leap off a rope grows the same way: the runtime scales `RGRopeLetGo`'s height. Falicia sells five; no
+  container holds one (the user, 12-22: a player who comes unprepared is unprepared).
+- **Ring of Leaping** (`RGJumpRing`): the same 5 times while worn. Prices are Skyrim's economy (the user, 12-22): value 1500,
+  about 4,650 gold at Falicia's, where Skyrim's plain emerald ring is worth 700; the potion's value is 120, by Skyrim's
+  lowest Fortify Carry Weight (113). A CLOT whose `Skyrim.GroundModel` and `Skyrim.Armature` name Skyrim's emerald ring, so nothing is copied; its
+  effect is the Constant twin of the potion's (`TESJumpHeight` in `_jump_effect`). Ring and potion do not add up:
+  the runtime takes the stronger. Falicia needs the `clothing` service, or the barter menu hides jewelry.
+- **Mortar and Pestle** (`RGMortarAndPestle`): an APPA, so the runtime's
+  [apparatus](tes_runtime_alchemy.md#alchemy-apparatus) opens Skyrim's alchemy menu from the inventory. Quality 50 is
+  Morrowind's 1.0, which leaves Skyrim's potion strength alone. Skyrim has no item mesh for it, only
+  `AnimObjectMortar` and `AnimObjectPestle`, drawn in one space; the export joins them, with their color and normal maps (without the normal map the dark
+  iron has no shine). Falicia and Gerrick sell it; a keeper needs the `apparatus` service, or the barter menu hides it.
+
+### <a id="reagents"></a>Reagents and alchemy
+
+**Code:** `tes4_export/redguard_ingredients.json`, `redguard_items._reagent_lines`, `TMRgState.Give`
+
+Spider's Milk, Hist Sap, aloe and the canah feather are INGR records with four of Skyrim's own alchemy effects
+(`Effect[i].EFID=Skyrim:<MGEF>`), so Skyrim's ingredients combine with them. Redguard gives them no effects: these are
+ours (the user, 2026-12-22), with the magnitudes most of Skyrim's ingredients use. Ectoplasm is Skyrim's own item, for the
+scripts too, and the two placed ones are drawn with its mesh.
+
+- **The door to Vile's realm** (`NC_VILED`) takes three mixes in order: Orc's Blood, Hist Sap, Ectoplasm. A mix is its own item
+  (20, 22, 24, 26) and stays a potion. Redguard never uses a bottle up, but an alchemy table does, and a picked-up bottle
+  does not come back. Falicia sells one each of Hist Sap, Spider's Milk and Ectoplasm per restock.
+- **Orc's Blood** (19 and 20) is never sold (the user), so it is no ingredient and can't be dropped or sold:
+  `TMRgState.Give` puts it in the quest's alias `Kept`, a quest object (`KeptItemAlias` in the export).
+- **Skyrim's ingredients** beside them: wheat, honeycomb, mudcrab chitin (Gerrick, town crates) and hawk beaks (Falicia).
+
+### <a id="stations"></a>Anvils and a cooking spit
+
+**Code:** `tes4_export/redguard_stations.py`, `redguard_stations.json`
+
+Skyrim's crafting furniture, placed by an offset from a model already in the place (the user, 2026-12-22): an anvil instead
+of the palace armory's, one in the street by the Silversmith's workshop door, and a spit with a fire in the lighthouse's dead
+ring of stones. An anvil opens the forge's list, so the palace forge stays scenery.
+
+- **The place and the player's pose must both fit** (the user), or the station goes. An anvil by the smith's bed was refused.
+- A station's reference is where the player stands, so its height is the floor's; an anvil is 68 units ahead, a pot 42.
+- **Dropped, tavern hearth:** a pot within reach hangs where the flame starts (z 92 to 96), so the flame burns through it.
+- **Dropped, palace grill:** Skyrim's cooking pose stirs a pot 42 ahead at waist height. The grill's large pan is too tall and
+  its near edge about 35 units past the ladle, so he stirred the bare grate; a stool would mend only the height.
+- Pieces moved by the console on an instance lie: hanging pots drop from their chains. Judge them placed by the plugin.
+
+### <a id="containers-loot"></a>Crates and barrels to search
+
+**Code:** `tes4_export/redguard_containers.py`, `redguard_loot.json`
+
+Redguard has no containers: 167 crates, barrels, casks and loose chests are scenery, and its few chests are scripts.
+Each scenery one whose reference has no script stands on a CONT of the same model. It holds one roll of
+its place's goods (town, smugglers, palace, dwemer, tombs) and does not refill. **One container, one kind of goods**
+(the user, 12-22): several potatoes, or bottles, or a set of odds and ends such as tankards and plates, never a mix.
+A line of `goods` is one kind, for the container `kinds` that carry it, with the amounts it comes in; a line with several
+items is a set, given whole by a Use All list. `none` is the percent left empty. Quest items are never in them (scripts test
+`HaveItem == 1`), and gold is 3 to 5 at a time, as Redguard's pickups stop near 500. The scripted chests are below.
+
+### <a id="scripted-chests"></a>Scripted chests
+
+**Code:** `tes4_export/redguard_chests.py`, `chests` and `inside` in `redguard_loot.json`,
+`redguard_engine/RGStoryChest.psc`
+
+Redguard builds a chest of a body (`rr_chest`), a lid its script turns (`rr_chlid`), and what is inside lying loose.
+Each is one container now: the body's reference stands on a CONT whose mesh (`lidded_nif`) carries the lid on a hinge
+with Open and Close groups, authored as Morrowind authors an animated object (keyframes, text keys, and an `x<model>.kf`
+beside it), which the Morrowind mesh path turns into Skyrim's sequences. The lid, the gold pile, the items inside, their
+scripts and any base nothing else uses are gone.
+
+| Script | Chests | Now |
+|---|---|---|
+| `CHESTTOP` | 4 | its 50 gold, two gold bars and one kind of jewel (the `jewels` roll) (Redguard refused it above 450 gold; a container just keeps it) |
+| `XCHEST` ("It's locked.") | 10 | key lock, Requires Key. No key in Redguard opens one: its keys (KEYM) are for doors |
+| `MG_CHEST` | 3 | empty; Cyrus still says somebody has been through the place |
+| `SILVERC1` ("Nothing.") | 1 | empty |
+| `SILVERC2` | 1 | the Silver Boat |
+| `ROLLOCH` | 1 | `RGStoryChest`: opens only while flag 334 is 1 (Rollo is out), holding locket 82, or 48 once flag 95 is set |
+
+The Flask's chest (`FLASKCH`) stays a script: it rises out of the ground when its flags are met, and taking the Flask
+writes the log and shows the text. New Redguard scripts are named `RG...`, not `TMRg...`.
+
 ### <a id="use-items"></a>Use items
 
 An item with its own use script (ITEM.INI `use_script` other than `INOUSE`)
@@ -651,8 +742,10 @@ himself up; the conversion carried the player up by script onto markers at
 every model edge with ground 72-240 below (9,297 of them), with no animation.
 Where a ledge is the only way on, a player uses a climbing mod such as
 SkyParkour; the conversion recommends one and adds no climbing of its own.
-Known places: the step past the catacombs' door B (210 above the Great Hall,
-case `0710_center_door`).
+Known place: the right door's rune ring (255 above its trench), which the
+[Potion of Leaping](#additions) clears. The floor past the catacombs' door B is
+level (z -496 from the Great Hall to the rope room; walked 2026-12-22): the
+"210 step" once listed here was not there.
 
 Each rope (MPRP) is its link model stacked downwards from its top (at most
 200 links), a static without collision (`<palette>
@@ -1118,7 +1211,7 @@ NPC's weapon in Redguard, and the dead dropped nothing.
 Scripts name an item by its ITEM.INI index (`AddItem(2, 50)`, `HaveItem(66)`),
 so every index gets a record (`item:<index>` FormID key): item 2 is Skyrim's
 gold (the engine-fixed 0x0F every TES4 export references), swords are the
-weapons above, an item with a use script other than the generic `inouse` an
+weapons above, a [reagent](#reagents) an INGR, an item with a use script other than the generic `inouse` an
 ALCH (its use script is attached with the scripts), a name with KEY a key, a
 book, journal, map, letter, plans, poster, spell, parchment or note (or an
 `Ibook` inventory model) a BOOK whose text is the item's description, the rest
