@@ -13,6 +13,8 @@ from asset_convert.texture.dds_codec import (dds_header, encode_bc4_channel,
 
 #: Alpha below this counts as authored transparency, so the DDS needs DXT5.
 OPAQUE_ALPHA = 250
+#: The header's two capability words of a cube map with all six faces and mip levels.
+CUBE_CAPS = (0x401008).to_bytes(4, 'little') + (0xFE00).to_bytes(4, 'little')
 
 
 def _pad_to_blocks(arr):
@@ -86,6 +88,20 @@ def encode_mips(levels) -> bytes:
     """DXT5 DDS bytes of ready-made RGBA mip levels (h, w, 4), largest first."""
     h, w = levels[0].shape[:2]
     return _joined(w, h, [_encode_mip(level, True) for level in levels], True)
+
+
+def encode_cube(faces) -> bytes:
+    """DXT1 DDS bytes of a cube map with full mip chains, from its six square RGB faces in Direct3D's order."""
+    side, blocks = len(faces[0]), b''
+    count = side.bit_length()
+    for face in faces:
+        for level in range(count):
+            size = max(side >> level, 1)
+            image = Image.fromarray(face).convert('RGBA').resize((size, size), Image.BOX)
+            blocks += _encode_mip(np.asarray(image, dtype=np.uint8), False)
+    header = bytearray(_rect_header(side, side, side * side // 2, count, b'DXT1'))
+    header[108:116] = CUBE_CAPS
+    return bytes(header) + blocks
 
 
 def transcode_bytes(data: bytes, name: str) -> 'bytes | None':

@@ -246,6 +246,10 @@ export global Ui {
     in-out property <int> creature-choice;
     in-out property <string> patch-state;
     in-out property <bool> patch-rebuild;
+    // The groups of items Oblivion Remastered redraws, and whether at least one is ticked.
+    in-out property <[PickRow]> item-groups;
+    in-out property <bool> item-groups-ok: true;
+    callback item-group(int, bool);
     callback mode-switch();
     // A choice's button: export what a mode needs and switch to it (hybrid: Morrowind_ob.esm), or pick the
     // remaster's folder.

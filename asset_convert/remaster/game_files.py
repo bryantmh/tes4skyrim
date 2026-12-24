@@ -17,7 +17,7 @@ from PIL import Image
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-from asset_convert.remaster.package import Package
+from asset_convert.remaster.package import Package, unversioned
 from asset_convert.texture.dds_codec import dds_header
 from core.subprocess_flags import POPEN_FLAGS
 
@@ -36,7 +36,9 @@ CONTENT = Path('OblivionRemastered/Content')
 #: Unreal's block formats: (bytes a 4x4 block, DDS code or b'' for plain pixels, DXGI format of a DX10 header or None).
 FORMATS = {'PF_DXT1': (8, b'DXT1', None), 'PF_DXT5': (16, b'DXT5', None), 'PF_BC5': (16, b'DX10', 83),
            'PF_BC4': (8, b'DX10', 80), 'PF_BC7': (16, b'DX10', 98),
-           'PF_B8G8R8A8': (64, b'', None)}
+           'PF_B8G8R8A8': (64, b'', None), 'PF_G8': (16, b'', None)}
+#: The property a texture saves when its bytes are not sRGB colors.
+LINEAR = 15
 #: Unpacker runs at once (each reads the game's whole index), and the most packages one run is given.
 RUNS, RUN_PACKAGES = 8, 120
 #: The decompression library the unpacker downloads beside itself on its first run.
@@ -133,6 +135,11 @@ def texture_pixels(file: Path, side: int) -> np.ndarray:
     return decoded(kind, width, height, blocks[at:at + size])
 
 
+def is_linear(file: Path) -> bool:
+    """Whether the texture package `file` holds plain numbers, not sRGB colors."""
+    return LINEAR in unversioned(Package(file).body(), 0)[0]
+
+
 def _mip_bytes(kind: str, width: int, height: int) -> int:
     """The bytes of a mip."""
     return max(1, width // 4) * max(1, height // 4) * FORMATS[kind][0]
@@ -141,6 +148,9 @@ def _mip_bytes(kind: str, width: int, height: int) -> int:
 def decoded(kind: str, width: int, height: int, blocks: bytes) -> np.ndarray:
     """RGBA bytes of one block-compressed mip."""
     _, fourcc, dxgi = FORMATS[kind]
+    if kind == 'PF_G8':
+        gray = np.frombuffer(blocks, np.uint8).reshape(height, width)
+        return np.dstack([gray] * 3 + [np.full_like(gray, 255)])
     if not fourcc:
         return np.frombuffer(blocks, np.uint8).reshape(height, width, 4)[..., [2, 1, 0, 3]]
     header = bytearray(dds_header(height, len(blocks), fourcc))

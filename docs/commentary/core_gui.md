@@ -320,7 +320,8 @@ asked for: the header shows "Original items", and Change offers Oblivion Remaste
 ([what it does](asset_convert_remaster.md)). The card says where that game was found (a Steam library, else the folder its
 button picks, which may be the install folder or any folder in it) and what it still downloads. The choice covers both
 games. It owes one small step of its own, Remastered Items, which only a plugin with that choice lists
-(`games._available`): while the remaster is chosen, or while its mod is still in the output and has to go.
+(`games._available`): while the remaster is chosen, or while its mod is still in the output and has to go. Its card has a box
+for each group of items (`GroupTick`); Save waits until one is ticked, and changed boxes owe the step again.
 
 <a id="redguard"></a>**Redguard** has no plugin file: its one plugin, `Redguard.esm`, is made from the install
 that `redguardSource` names (the installed folder or the install disc;

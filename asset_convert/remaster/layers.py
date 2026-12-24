@@ -16,8 +16,10 @@ LAYER, BLEND = 0, 1
 OVERRIDES, STATICS, WIDE_OVERRIDE = 21, 22, 17
 #: Bytes of an editor's id.
 ID_BYTES = 16
-#: The first name in the table of names before a compiled material, and the bytes from that table to its image.
-FIRST_NAME, IMAGE_HEADER = b'FMaterialShaderMapContent', 79
+#: The first name in the table of names before a compiled material, and how many bytes after it the image can start.
+FIRST_NAME, IMAGE_HEADERS = b'FMaterialShaderMapContent', range(60, 100)
+#: Where the image lists the sums done before drawing, the bytes of each, and where it lists their parts.
+SUMS, SUM, PARTS = 112, 16, 128
 #: Where the image lists the number and texture settings its shaders read, and the numbers' defaults.
 NUMBERS, TEXTURES, DEFAULTS = 144, 160, 360
 #: Bytes of one listed setting, and where in it are its layer, whose it is, its type and its default's place.
@@ -213,7 +215,7 @@ def settings(package: Package) -> tuple:
     raises ValueError when they are saved another way."""
     data = package.data
     names, end = _names(data)
-    image = end + IMAGE_HEADER
+    image = _image(data, end)
     size = struct.unpack_from('<I', data, image - 4)[0]
     numbers, textures = (_array(data, image, at) for at in (NUMBERS, TEXTURES))
     places = [first + SETTING * i for first, count in (numbers, textures) for i in range(count)]
@@ -261,6 +263,16 @@ def _names(data: bytes) -> tuple:
         names.append(data[at + 4:at + 3 + size].decode('latin1'))
         at += 4 + size + 4
     return names, at
+
+
+def _image(data: bytes, end: int) -> int:
+    """The offset of the compiled image after the names that end at `end`: where its lists follow one another."""
+    for image in (end + header for header in IMAGE_HEADERS):
+        (sums, count), (numbers, read) = (_array(data, image, at) for at in (SUMS, NUMBERS))
+        if (count and _array(data, image, PARTS)[0] == sums + SUM * count
+                and _array(data, image, TEXTURES)[0] == numbers + SETTING * read):
+            return image
+    raise ValueError('its settings are saved another way')
 
 
 def _array(data: bytes, image: int, at: int) -> tuple:

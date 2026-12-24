@@ -14,6 +14,11 @@ from source_paths import steam_installs
 #: conversion_config.json key for the choice, and its values; absent reads as the original models.
 ITEMS_KEY = 'itemModels'
 ITEMS_ORIGINAL, ITEMS_REMASTER = 'original', 'remaster'
+#: conversion_config.json key for the groups of items redrawn, a list of GROUPS' keys; absent means every one.
+GROUPS_KEY = 'remasterGroups'
+#: The groups in the order offered: (key, name).
+GROUPS = (('weapons', 'Weapons'), ('containers', 'Containers'), ('furniture', 'Furniture and tables'), ('plants', 'Plants'),
+          ('ingredients', 'Ingredients'), ('alchemy', 'Potions, apparatus and soul gems'), ('clutter', 'Clutter, gems, keys and other items'))
 #: conversion_config.json key for the remaster's install folder; absent means the one Steam has.
 ROOT_KEY = 'remasterPath'
 #: The plugins with the choice, and the loose mod each one's remastered items are written to.
@@ -51,6 +56,12 @@ def find_install(config: dict) -> 'Path | None':
 def wants_remaster(config: dict) -> bool:
     """Whether the user chose the remaster's item models."""
     return config.get(ITEMS_KEY) == ITEMS_REMASTER
+
+
+def chosen_groups(config: dict) -> set:
+    """The keys of the groups of items that get the remaster's models."""
+    known = {key for key, _ in GROUPS}
+    return known & set(config[GROUPS_KEY]) if config.get(GROUPS_KEY) is not None else known
 
 
 def mod_folder(plugin: str, out_root) -> 'Path | None':

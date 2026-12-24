@@ -118,6 +118,8 @@ def apply_config_overrides(args, config: dict) -> None:
         config[redguard_overhaul.MODELS_KEY] = args.redguard_models
     if args.item_models:
         config[remaster.ITEMS_KEY] = args.item_models
+    if args.remaster_groups:
+        config[remaster.GROUPS_KEY] = args.remaster_groups
     if args.remaster_dir:
         config[remaster.ROOT_KEY] = args.remaster_dir
     if args.source_encoding:
@@ -189,6 +191,9 @@ def _add_run_args(parser) -> None:
     parser.add_argument("--item-models", choices=(remaster.ITEMS_ORIGINAL, remaster.ITEMS_REMASTER),
                         help="Oblivion's and Nehrim's own items, furniture and clutter, or Oblivion Remastered's, "
                              "for this run only, instead of the choice made in the window.")
+    parser.add_argument("--remaster-groups", nargs="+", choices=[key for key, _ in remaster.GROUPS],
+                        help="The groups of items that get Oblivion Remastered's models, for this run only (default: those "
+                             "ticked in the window, else all).")
     parser.add_argument("--remaster-dir", metavar="PATH",
                         help="Oblivion Remastered's install folder, for this run only (default: the one "
                              "chosen in the window, else Steam's)")

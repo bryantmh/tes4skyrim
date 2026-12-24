@@ -69,7 +69,7 @@ class ChooseView:
         ui.clear_plugin = self._clear
         ui.use_mode = self._use_mode
         ui.mode_switch = self._switch_mode
-        ui.mode_action = self._mode_action
+        ui.mode_action, ui.item_group = self._mode_action, self._tick_item_group
         ui.start_run = self.start
         ui.import_toggle_sub = self._import_sub
         ui.import_toggle_plugin = self._import_plugin
@@ -494,14 +494,26 @@ class ChooseView:
         ui.patch_state = ("(already built)" if morrowind.patch_built() else "")
         ui.patch_rebuild = False
         ui.creature_choice = redguard.creature_index(self.ctx.session.cfg)
+        self._show_item_groups(remaster.chosen_groups(self.ctx.session.cfg) if asks is remaster else None)
         ui.dialog = "mode"
+
+    def _show_item_groups(self, chosen) -> None:
+        """Tick the item groups in `chosen`; None for a game without them."""
+        self.item_groups = chosen
+        self.ctx.ui.item_groups = model(remaster.group_rows(chosen) if chosen is not None else [])
+        self.ctx.ui.item_groups_ok = chosen is None or bool(chosen)
+
+    def _tick_item_group(self, index: int, on: bool) -> None:
+        """One item group's box in the change-mode dialog."""
+        key = remaster.GROUPS[index][0]
+        self._show_item_groups(self.item_groups | {key} if on else self.item_groups - {key})
 
     def _switch_mode(self) -> None:
         """The change-mode dialog's Save button (Morrowind's: the mode, and the thrown weapons' animations)."""
         ui = self.ctx.ui
         ui.dialog = ""
         if self._asks(self.game) is remaster:
-            remaster.save_mode(self.ctx.session, ui.mode_choice)
+            remaster.save_mode(self.ctx.session, ui.mode_choice, self.item_groups)
             self.reload(keep=self.game["id"])
             self.paint_game()
             return

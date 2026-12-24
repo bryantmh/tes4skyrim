@@ -40,11 +40,11 @@ def test_a_default_is_read_with_its_name_and_layer():
     names = [layers.FIRST_NAME.decode(), 'Channel']
     table = struct.pack('<i', 2) + b''.join(struct.pack('<i', len(n) + 1) + n.encode() + b'\0' + bytes(4) for n in names)
     image = bytearray(1000)
-    for at, first, count in ((layers.NUMBERS, 500, 1), (layers.TEXTURES, 528, 0), (layers.DEFAULTS, 600, 32)):
+    for at, first, count in ((layers.SUMS, 440, 2), (layers.PARTS, 472, 1), (layers.NUMBERS, 500, 1), (layers.TEXTURES, 528, 0), (layers.DEFAULTS, 600, 32)):
         struct.pack_into('<qi', image, at, (first - at) << 24 | 1, count)
     struct.pack_into('<i4B2I', image, 500 + layers.INDEX, 3, layers.BLEND, 0, 0, 0, 1, 16)
     struct.pack_into('<4f', image, 616, 0.0, 1.0, 0.0, 0.0)
-    header = bytes(layers.IMAGE_HEADER - 4) + struct.pack('<I', len(image))
+    header = bytes(layers.IMAGE_HEADERS[13] - 4) + struct.pack('<I', len(image))
     package = type('P', (), {'data': bytes(9) + table + header + image + struct.pack('<2i2I', 1, 0, 1, 500), 'imports': []})()
     assert layers.settings(package) == ({('Channel', layers.BLEND, 3): (0.0, 1.0, 0.0, 0.0)}, {})
 
@@ -70,11 +70,11 @@ def test_a_mesh_gets_a_page_of_its_own_at_an_even_scale():
 
 def test_a_coat_covers_where_its_mask_says(monkeypatch):
     """The left half white through the mask, the right half the wood below, in the linear light the game mixes in."""
-    def sampled(file, places, step, light=False):
+    def sampled(file, places, step):
         """Gray everywhere, or a mask that is full on the left half of the mesh."""
         return np.full((len(places), 4), 0.25) if file == 'wood' else np.where(places[:, :1] < 3.05, 1.0, 0.0) * np.ones(4)
 
-    monkeypatch.setattr(bake, '_sampled', sampled)
+    monkeypatch.setattr(bake, 'sampled', sampled)
     monkeypatch.setattr(bake, '_from_sheet', sampled)
     rows, triangles = _square()
     size, places = bake.page_layout(rows, triangles)

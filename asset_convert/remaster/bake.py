@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from asset_convert.remaster.game_files import UNIT_CM, texture_pixels
+from asset_convert.remaster.game_files import UNIT_CM, is_linear, texture_pixels
 from asset_convert.remaster.layers import Coat, Grain, Mask, Tiling
 from asset_convert.remaster.materials import GRAY, linear, overlaid, srgb
 from asset_convert.remaster.virtual_texture import VirtualTexture, is_virtual
@@ -23,6 +23,8 @@ SHRINK = 0.94
 ODD_SCALE = 4
 #: Triangles of this many units or less are not painted.
 SPECK = 1e-9
+#: The linear light of each sRGB byte.
+LIGHT = linear(np.arange(256) / 255).astype(np.float32)
 
 
 # ----------------------------------------------------------------------------
@@ -172,30 +174,35 @@ def _unit(vectors: np.ndarray) -> np.ndarray:
 # ----------------------------------------------------------------------------
 
 @lru_cache(maxsize=24)
-def _pixels(file: Path, side: int, light: bool) -> np.ndarray:
-    """A texture's RGBA of 0 to 1, its color as linear light when `light`."""
-    pixels = texture_pixels(file, side).astype(np.float32) / 255
-    if light:
-        pixels[..., :3] = linear(pixels[..., :3])
-    return pixels
+def _pixels(file: Path, side: int) -> tuple:
+    """(a texture's RGBA bytes, whether its color is sRGB)."""
+    return texture_pixels(file, side), not is_linear(file)
 
 
-def _sampled(file: Path, places: np.ndarray, step: float, light: bool = False) -> np.ndarray:
+def _light(pixels: np.ndarray, colored: bool) -> np.ndarray:
+    """RGBA bytes [n, 4] as 0 to 1, a `colored` one's color as linear light."""
+    light = pixels.astype(np.float32) / 255
+    if colored:
+        light[:, :3] = LIGHT[pixels[:, :3]]
+    return light
+
+
+def sampled(file: Path, places: np.ndarray, step: float) -> np.ndarray:
     """RGBA of the texture `file` at `places`, which lie `step` apart, repeated past its edges."""
-    pixels = _pixels(file, 2 ** int(np.clip(np.ceil(np.log2(1 / max(step, 1e-6))), 4, 12)), light)
+    pixels, colored = _pixels(file, 2 ** int(np.clip(np.ceil(np.log2(1 / max(step, 1e-6))), 4, 12)))
     height, width = pixels.shape[:2]
     x, y = (places[:, i] * size - 0.5 for i, size in enumerate((width, height)))
     left, top = np.floor(x).astype(int), np.floor(y).astype(int)
     fx, fy = (x - left)[:, None].astype(np.float32), (y - top)[:, None].astype(np.float32)
-    upper, lower = (pixels[(top + i) % height, left % width] * (1 - fx) + pixels[(top + i) % height, (left + 1) % width] * fx
-                    for i in range(2))
+    upper, lower = (_light(pixels[(top + i) % height, left % width], colored) * (1 - fx)
+                    + _light(pixels[(top + i) % height, (left + 1) % width], colored) * fx for i in range(2))
     return upper * (1 - fy) + lower * fy
 
 
 def _from_sheet(file: Path, places: np.ndarray, step: float) -> np.ndarray:
     """RGBA of the mask texture `file` at `places`, whose whole numbers count the squares of a virtual one."""
     if not is_virtual(file):
-        return _sampled(file, places, step)
+        return sampled(file, places, step)
     sheet = VirtualTexture(file)
     finest = sheet.size[0] / sheet.blocks[0] * step
     mip = int(np.clip(np.floor(np.log2(max(finest, 1e-6))), 0, sheet.mips - 1))
@@ -216,13 +223,13 @@ class Painter:
         """Paint on `page`."""
         self.page, self.files = page, files
 
-    def tiled(self, texture: str, tiling: Tiling, light: bool = False) -> np.ndarray:
+    def tiled(self, texture: str, tiling: Tiling) -> np.ndarray:
         """The tiling texture's RGBA under each pixel."""
         turn = np.radians(tiling.turn)
         places = self.page.tiled * tiling.repeat + np.array(tiling.shift) - 0.5
         around = np.array(((np.cos(turn), -np.sin(turn)), (np.sin(turn), np.cos(turn))))
         step = self.page.step * float(np.sqrt(abs(np.prod(tiling.repeat))))
-        return _sampled(self.files[texture.lower()], places @ around.T + 0.5, step, light)
+        return sampled(self.files[texture.lower()], places @ around.T + 0.5, step)
 
     def grain(self, grain: Grain) -> np.ndarray:
         """How much of a mask `grain` leaves at each pixel, before its power."""
@@ -263,7 +270,7 @@ class Painter:
         """(the linear color, the alpha or None) a coat's texture paints at each pixel; its flat color without one."""
         if not coat.color:
             return np.broadcast_to(np.array(coat.flat, np.float32), (len(self.page.tiled), 3)), None
-        shown = self.tiled(coat.color, coat.tiling, light=True)
+        shown = self.tiled(coat.color, coat.tiling)
         color, alpha = shown[:, :3], shown[:, 3]
         if coat.tint:
             color = color + (overlaid(color, np.array(coat.tint, np.float32)) - color) * coat.tint_amount
@@ -274,7 +281,8 @@ class Painter:
     def _varied(self, varied: tuple) -> np.ndarray:
         """What a color that varies by where the thing stands is multiplied by on average."""
         tint, texture, channel, contrast, most, strength = varied
-        shown = _pixels(self.files[texture.lower()], 256, False) @ np.array(channel, np.float32)
+        pixels, colored = _pixels(self.files[texture.lower()], 256)
+        shown = _light(pixels.reshape(-1, 4), colored) @ np.array(channel, np.float32)
         share = np.clip(strength * np.clip(contrasted(shown, contrast), 0, most), 0, 1).mean()
         return 1 + (np.array(tint, np.float32) - 1) * share
 

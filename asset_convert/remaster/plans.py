@@ -16,7 +16,12 @@ from tes4_export.tes4_reader import detect_header_size, get_string, get_subrecor
 
 #: The record types redrawn, and what a model's path must hold: of the statics, only clutter, furniture and tables.
 TYPES = {b'INGR': '', b'MISC': '', b'ALCH': '', b'KEYM': '', b'LIGH': '', b'WEAP': '', b'FURN': '', b'CONT': '', b'FLOR': '',
+         b'SLGM': '', b'APPA': '',
          b'STAT': '^clutter/|/clutter/|^furniture/|/furniture/|(?<!s)table'}
+#: The group of `install.GROUPS` each record type is in; a static is furniture by its path, else clutter.
+GROUP_OF = {b'WEAP': 'weapons', b'CONT': 'containers', b'FURN': 'furniture', b'FLOR': 'plants', b'INGR': 'ingredients',
+            b'ALCH': 'alchemy', b'APPA': 'alchemy', b'SLGM': 'alchemy'}
+STATIC_FURNITURE = '^furniture/|/furniture/|(?<!s)table'
 #: The blueprint every opening container comes from, below those of its kinds.
 CHEST = 'dev/interactibleobjects/bp_vchest'
 #: Where a container form's own parent is, and a weapon's form.
@@ -46,6 +51,16 @@ def item_models(master: Path) -> dict:
                     found.setdefault(path, []).append((kind, get_string(get_subrecord(record, 'EDID')).lower()))
     return {path: Users(frozenset(kind for kind, _ in users), tuple(e for _, e in users))
             for path, users in sorted(found.items())}
+
+
+def in_groups(models: dict, groups: set) -> dict:
+    """Those of `models` that draw an item of one of the `groups`."""
+    def group(kind, path):
+        """The group of the items of a record type that a model draws."""
+        static = 'furniture' if kind == b'STAT' and re.search(STATIC_FURNITURE, path) else 'clutter'
+        return GROUP_OF.get(kind, static)
+
+    return {path: users for path, users in models.items() if groups & {group(kind, path) for kind in users.kinds}}
 
 
 # ----------------------------------------------------------------------------

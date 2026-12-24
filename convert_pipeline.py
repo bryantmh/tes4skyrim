@@ -1116,7 +1116,7 @@ def _work(steps, order, run) -> dict:
             'scope': {'only': a.only, 'mesh_subdirs': a.mesh_subdirs},
             'same': [run.output_dir, run.tes4_data, a.config, a.textures_only,
                      a.parallax, a.skip_hair, a.two_sided_collision,
-                     a.no_engine_branches, a.patch_plugins, a.item_models, a.remaster_dir]}
+                     a.no_engine_branches, a.patch_plugins, a.item_models, a.remaster_dir, a.remaster_groups]}
 
 
 def _forget_summaries(order, run) -> None:

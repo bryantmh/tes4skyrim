@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from asset_convert.nif.sse_nif import NifFormat
-from asset_convert.remaster import game_files, install, item_models
+from asset_convert.remaster import game_files, install, item_models, plans
 from asset_convert.remaster.materials import MASTER, Look, Materials, linear, srgb, texture_key
 from convert_cli import build_parser, selected_steps, unscoped_steps
 from core.gui import remaster
@@ -66,10 +66,27 @@ def test_a_changed_choice_owes_the_step_and_the_same_one_does_not(monkeypatch):
     monkeypatch.setattr(remaster, 'forget_step', lambda step, plugins: owed.append((step, sorted(plugins))))
     cfg = {}
     session = SimpleNamespace(cfg=cfg, save=cfg.__setitem__)
-    remaster.save_mode(session, 0)
-    assert not owed
-    remaster.save_mode(session, 1)
+    every = install.chosen_groups(cfg)
+    remaster.save_mode(session, 0, every)
+    assert not owed and len(every) == len(install.GROUPS)
+    remaster.save_mode(session, 1, every)
     assert owed == [('remaster', ['Nehrim.esm', 'Oblivion.esm'])] and install.wants_remaster(cfg)
+    remaster.save_mode(session, 1, every)
+    assert len(owed) == 1
+    remaster.save_mode(session, 1, {'weapons'})
+    assert len(owed) == 2 and install.chosen_groups(cfg) == {'weapons'}
+
+
+def test_only_models_of_the_ticked_groups_are_redrawn():
+    """A static is furniture by its folder; a model two groups share is redrawn with either."""
+    models = {path: plans.Users(frozenset(kinds), ()) for path, kinds in (
+        ('weapons/a.nif', [b'WEAP']), ('clutter/bowl.nif', [b'MISC', b'STAT']), ('clutter/magesguild/magetable.nif', [b'STAT']),
+        ('clutter/soulgem.nif', [b'SLGM']), ('clutter/apple.nif', [b'INGR', b'STAT']))}
+    assert set(plans.in_groups(models, {'weapons', 'alchemy'})) == {'weapons/a.nif', 'clutter/soulgem.nif'}
+    assert set(plans.in_groups(models, {'furniture', 'ingredients'})) == {'clutter/magesguild/magetable.nif', 'clutter/apple.nif'}
+    assert set(plans.in_groups(models, {key for key, _ in install.GROUPS})) == set(models)
+    parsed = build_parser().parse_args(['--remaster-groups', 'weapons', 'plants'])
+    assert parsed.remaster_groups == ['weapons', 'plants']
 
 
 def _unpacker(tmp_path, monkeypatch, lost=()):
@@ -145,21 +162,21 @@ def test_a_mesh_whose_petals_shrank_to_single_triangles_has_lost_parts():
     assert not game_files.lost_parts(petals.reshape(-1, 3), corners[:15, :3])
 
 
-def test_a_model_that_moves_burns_or_glows_is_left_alone():
-    """Only lit shapes that never move are redrawn; flames, billboards, hinges, animation and a glow of some
-    shapes only would be lost."""
-    def model(*blocks, glow=0):
+def test_a_model_that_moves_or_burns_is_left_alone():
+    """Only lit shapes that never move are redrawn; flames, billboards, hinges and animation would be lost. A glow counts
+    when it shows."""
+    def model(*blocks, glow=0, strength=1.0):
         """A root holding one lit shape and `blocks`."""
         root, shape, shader = NifFormat.BSFadeNode(), NifFormat.NiTriShape(), NifFormat.BSLightingShaderProperty()
-        shader.shader_flags_1.slsf_1_own_emit, shader.emissive_multiple = glow, 1.0
+        shader.shader_flags_1.slsf_1_own_emit, shader.emissive_multiple = glow, strength
+        shader.emissive_color.r = 1.0
         shape.bs_properties[0] = shader
         root.set_children([shape, *blocks])
         return root
 
     assert item_models.still(model()) and item_models.still(model(NifFormat.NiNode()))
-    assert item_models.glow_of(model()) is None and item_models.glow_of(model(glow=1))[3] == 1.0
-    with pytest.raises(ValueError, match='glows'):
-        item_models.glow_of(model(model(glow=1).children[0]))
+    for strength, seen in ((0.0, False), (0.3, False), (1.0, True)):
+        assert item_models.shines(model(glow=1, strength=strength), Path('.')) is seen
     animated = NifFormat.NiNode()
     animated.controller = NifFormat.NiTransformController()
     for block in (NifFormat.NiParticleSystem(), NifFormat.NiBillboardNode(), animated):
@@ -177,6 +194,7 @@ def test_a_model_that_moves_burns_or_glows_is_left_alone():
 def _materials(values: dict, shaders: bytes) -> Materials:
     """Materials holding one instance `m` with `values`, whose master draws with `shaders`."""
     out = Materials(SimpleNamespace(references=lambda name: []))
+    out.compiled = {MASTER: ({'MetalicMin': (0.0,), 'MetalicMax': (1.0,)}, {})}
     out.read = {'m': (MASTER, {'BaseColor Map': 'a/T_x_D', 'NNRM Map': 'a/T_x_NNRM', **values}, b''), MASTER: ('', {}, shaders)}
     return out
 
@@ -208,7 +226,34 @@ def test_desaturated_gold_is_gray_and_has_a_texture_of_its_own():
     pixel = silver.recolor(np.array([[[200.0, 160.0, 40.0]]]))[0, 0]
     assert np.ptp(pixel) < 0.01 and 40 < pixel[0] < 200
     assert np.allclose(gold.recolor(np.array([[[200.0, 160.0, 40.0]]])), [200, 160, 40], atol=0.01)
-    assert texture_key(gold) == 'nugget' != texture_key(silver)
+    assert texture_key('mic_gold', gold) == 'nugget' != texture_key('mic_silver', silver)
+    assert texture_key('a/MIC_pod', replace(gold, glow=(1.0, 0.0, 1.0, None))) == 'pod_glow'
+
+
+def test_a_glow_map_gives_back_the_light_the_game_adds():
+    """Skyrim multiplies the surface, the glow map and its strength; half the mask of a glow of 2 is the surface itself."""
+    drawn, share = np.full((1, 1, 3), 100.0), np.full((1, 1), 0.5)
+    look = Look('a/T_x_D', 'a/T_x_NNRE', False, glow=(1.0, 0.0, 2.0, None))
+    assert np.allclose(look.glow_map(drawn, share) / 255 * look.glow_times, 1.0)
+    red = replace(look, glow=(0.1, 0.0, 1.0, (1.0, 0.0, 0.0)))
+    seen = drawn / 255 * red.glow_map(drawn, share) / 255 * red.glow_times
+    assert np.allclose(seen[0, 0], [0.05 ** (1 / 2.2), 0, 0], atol=0.01)
+    assert replace(look, glow=None).glow_times == 0
+
+
+def test_metal_is_read_from_its_slot_not_from_the_file_name():
+    """The daedric dagger's metal map is called NNRE; in the metal slot it is metal, and gives off no light."""
+    maps = b'BaseColor Map NNRM Map Opacity & Emissive Adjustment'
+    look = _materials({'NNRM Map': 'a/T_x_NNRE', 'Emissive_Intensity': (1.0,)}, maps).look('m')
+    assert look.metal == (0.0, 1.0) and look.glow is None
+    rough, metal = look.surface(np.array([[[0, 0, 51, 255]]], np.uint8))
+    assert np.isclose(rough[0, 0], 0.2) and metal[0, 0] == 1
+
+
+def test_a_pane_keeps_its_original():
+    """The glass of a lantern is seen through, which no plain look is."""
+    with pytest.raises(ValueError, match='seen through'):
+        _materials({}, b'BaseColor Map NNRM Map RefractionDepthBias').look('m')
 
 
 def test_a_cooked_mesh_is_read_whole(monkeypatch):

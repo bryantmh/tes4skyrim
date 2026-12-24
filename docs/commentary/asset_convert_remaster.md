@@ -1,9 +1,9 @@
 # Oblivion Remastered's item models
 
 **Code:** `asset_convert/remaster/` (`install.py`, `package.py`, `game_files.py`, `virtual_texture.py`, `materials.py`, `layers.py`,
-`bake.py`, `blueprints.py`, `plans.py`, `assembly.py`, `item_models.py`), `core/gui/remaster.py`
+`bake.py`, `metal.py`, `crystal.py`, `crystal_paint.py`, `blueprints.py`, `plans.py`, `assembly.py`, `item_models.py`), `core/gui/remaster.py`
 
-An option for `Oblivion.esm` and `Nehrim.esm`: their ingredients, potions, keys, misc items, weapons, containers,
+An option for `Oblivion.esm` and `Nehrim.esm`: their ingredients, potions, apparatus, soul gems, keys, misc items, weapons, containers,
 furniture, tables, plants that can be picked, and clutter statics are drawn with the models of the player's own Oblivion Remastered. Off by default. Nothing read from that game may be shipped.
 
 ## <a id="step"></a>The step
@@ -14,6 +14,11 @@ archives, and writes a loose mod for each game, `output/Oblivion Remastered Item
 which wins over that game's archives. So turning it on or off never converts the 20,000 other meshes again. Any run with
 the Meshes step runs it too, since a redrawn model carries the converted model's collision. With the original models
 chosen, the step deletes the mod.
+
+`remasterGroups` in the config (boxes in the same dialog; `--remaster-groups` for one run) limits it to groups of items
+(`install.GROUPS`): `weapons`, `containers`, `furniture`, `plants`, `ingredients`, `alchemy`, `clutter`. Without the setting, all. A
+model that items of several groups share is redrawn when any of them is ticked. Of 1534 models, 2026-12-24: 145, 101, 165,
+150, 145, 42 and 823.
 
 `retoc` unpacks the game (MIT license, `trumank/retoc` 0.1.5). The converter downloads the official release, pinned by
 SHA-256 in `retoc.json`, and keeps it in `remaster/`. At first use `retoc` fetches the Oodle library itself and
@@ -36,11 +41,12 @@ package name. The unpacked files are deleted when the step ends.
 
 What keeps its original model:
 
-- **Anything that moves, burns or glows** (`item_models.still`): the converted model may hold only the block types in `STILL`,
-  one Havok body and no constraint. Particles, billboards, effect shaders, controllers, behavior graphs, hinges and shapes
-  that glow by a texture all fail it. Redrawn without this rule, candles, wall sconces and candlesticks lost their flames. A
+- **Anything that moves or burns** (`item_models.still`): the converted model may hold only the block types in `STILL`,
+  one Havok body and no constraint. Particles, billboards, effect shaders, controllers, behavior graphs and hinges
+  all fail it. The harrada roots and the spiddal stick that attack are animated, so they stay whole (seen lashing out in game). Redrawn without this rule, candles, wall sconces and candlesticks lost their flames. A
   block type nobody thought of keeps the original too.
-- Crystals, liquids, ghosts, fur, and layers or recolors that are not read ([below](#layers)).
+- Liquids, ghosts, fur, panes that are seen through, and layers or recolors that are not read ([below](#layers)).
+- What glows where its remade look does not ([below](#glow)).
 - Items drawn from several meshes, and remade meshes whose box differs by more than 15% of the model's diagonal
   (garlic, radish), which would float or sink on the converted collision.
 - Meshes whose plain LOD lacks a whole part (below).
@@ -51,19 +57,22 @@ Built 2026-12-24 (models redrawn, of those the game has):
 
 | | Oblivion | Nehrim |
 |---|---|---|
-| Redrawn | 1078 of 1503 | 939 of 1263 |
-| Ingredients, potions, keys, misc items | 120, 15, 6, 208 | 95, 15, 4, 197 |
-| Weapons, containers, furniture, plants, statics | 86, 62, 61, 70, 525 | 73, 59, 52, 55, 452 |
+| Redrawn | 1165 of 1526 | 999 of 1286 |
+| Ingredients, potions, keys, misc items | 123, 15, 6, 229 | 95, 15, 4, 214 |
+| Weapons, containers, furniture, plants, statics | 116, 74, 61, 75, 528 | 96, 65, 52, 55, 453 |
+| Soul gems, apparatus | 5 of 5, 11 of 21 | 5 of 5, 11 of 21 |
 | Containers that open; plants with a picked look | 47; 32 | 44; 26 |
-| Moves, burns or glows | 214 | 165 |
-| Not drawn with one set of meshes | 64 | 47 |
-| Another size | 49 | 37 |
-| Not one color and one normal texture | 38 | 19 |
-| Layers, or a recolor, not read | 25, 9 | 24, 7 |
-| Lacks a part | 23 | 23 |
-| Collision came out changed; no drawn shape | 2; 1 | 2; 0 |
-| Median triangles | 396 to 2095 | 406 to 1949 |
-| Size of the mod | 2187 MB | 1876 MB |
+| Moves or burns | 107 | 96 |
+| Glows, its remade look does not | 24 | 12 |
+| Not drawn with one set of meshes | 74 | 57 |
+| Another size | 58 | 39 |
+| Not one color and one normal texture; seen through | 20; 4 | 11; 3 |
+| Layers, or a recolor, not read | 30, 9 | 29, 7 |
+| Lacks a part | 26 | 25 |
+| A crystal that flickers, or without its textures | 2, 2 | 2, 2 |
+| Collision came out changed; no drawn shape | 2; 3 | 2; 2 |
+| Median triangles | 408 to 2137 | 416 to 2000 |
+| Size of the mod | 2888 MB | 2419 MB |
 
 (A model that serves two record types counts in both.)
 
@@ -90,11 +99,12 @@ Built 2026-12-24 (models redrawn, of those the game has):
 
 ## <a id="other-types"></a>What is not redrawn
 
+- **Apparatus with glass:** alembics and retorts are put together from a stand and a pane.
 - **Lights:** 52 of the 60 burn. The other 8 are drawn from several meshes in the remaster.
 - **Bows:** skinned to the bones that bend them.
 - **Books:** reading one uses the old cover on the animated model (`asset_convert/ui/book_inam.py`), so a remade shelf model
   would change into another book in the hand.
-- **Weapons that glow by a texture** (daedric, madness, amber) and ones of crystal.
+- **Potion liquids** and panes of glass (lanterns, glazed counters): seen through, which the plain look is not.
 
 ## <a id="colors"></a>Recolored materials
 
@@ -109,6 +119,71 @@ Built 2026-12-24 (models redrawn, of those the game has):
 - `ColorVariationDesaturation` only varies placed copies of a plant and is ignored. Any other recolor setting in use
   keeps the original model.
 - The color is baked into the texture; one drawn in other colors has a file of its own.
+
+## <a id="metal"></a>Metal
+
+- What a normal texture's fourth channel means is said by the slot the material puts it in, not by its file name. In the slot
+  `NNRM Map` it is metal, between `MetalicMin` and `MetalicMax` when the shaders read those, else `Metallic` is the whole surface's.
+  In `NNRE Map` it is glow. The daedric dagger and mace have their metal map saved as `_NNRE`; read by its name, the dagger glowed all over.
+  Roughness lies between `RoughnessMin` and `RoughnessMax`.
+- Unreal's metal has no color of its own: its texture is the share of the surroundings it reflects. Skyrim lights the paint
+  and adds a picture of surroundings as it is. Painted as is, hilts came out nearly white; painted at 0.55 under vanilla's
+  `shinydull_e.dds` (mean 37 of 255, gray), metal looked like pale clay, and black ebony gray. So `metal.py`:
+  - paints metal at 0.32 of its color (`PAINT`);
+  - gives each metal material its own cube map (`<key>_e.dds`, 4 KB): a painted bright horizon, darker sky and dark ground,
+    in the metal's own color, since the shader reads only one channel of the mask;
+  - reflects as much as the metal is bright and smooth, so grooves stay dark, with a sharper highlight in its color.
+  A material with two metals (elven: green-gold and steel) reflects gray, and the metal of the other color keeps 0.7 of its
+  paint; with one tint the steel blade turned gold. Compared 2026-12-24 with UESP's renders of the remaster's battle axes.
+- Skyrim's cube maps have `+Z` up (checked with a colored one). Judge metal indoors under lamps: outdoors on a test
+  instance no direct sunlight arrived, and Skyrim's own axes looked like ghosts too.
+
+## <a id="crystal"></a>Crystals
+
+**Code:** `crystal.py` (the settings), `crystal_paint.py` (the painting)
+
+Gems, soul gems, glass blades, daedric inlays and amber are drawn by one master material, `m_prop_crystal`. It is opaque
+and gives off no light: up to three layers of colored noise lie at different depths below the surface. Read off the compiled
+shaders, with every color as linear light, `n` the cosine between view and surface and `c(v, k) = clamp(v(1 + 2k) - k)`:
+
+- `base = color texture * BC_ColorTint`
+- A layer's noise `t` is one channel of a tiling texture, turned and repeated by `X_Rotation` and `X_TilingOffset`. It covers
+  `m = c(t, X_Contrast) * (1 - c(0.04 + 0.96(1-n)^X_FresnelExponent, X_FresnelContrast))` of what is above it with
+  `lerp(X_ColorA, X_ColorB, m * X_Intensity) * EmissiveLayers_Intensity`.
+- The layer is seen shifted by `X_HeightRatioInput * (X_BumpHeight * t - 0.5)` along the view. A third layer with
+  `ThirdHeightRatio` lies at one depth, 0.3 times that.
+- `Silhouette_*` adds a color at the edge; `Fuzzy*` darkens the middle; `LayerColorAdjustment` multiplies it all.
+- `OpacityMin` and `OpacityMax` are not transparency: by the color texture's alpha they mix crystal and plain surface, such as
+  a blade and its grip.
+- Two more noise textures bend the surface's bumps.
+
+Skyrim has the same idea: shader type 11, multi-layer parallax, which its Blackreach crystals use. It shows an inner texture below
+the surface, shifted along the view by its alpha times a thickness, and mixes it in by `n * (1 - outer alpha)`. So:
+
+- That mix is a straight line over `n`. The outer and inner textures are the line nearest to what the game draws at ten angles.
+  Over the 60 crystals read, the mean error at `n = 0.8` is under 4 of 255 for 53. The worst are the soul gems (10 to 13), whose
+  bright core fades faster than a line, and Garridan's Tears and Hrormir's ice (12 to 16, more toward the edge), whose edge turns white.
+- The inner layer covers at least as much as the front color needs. By the layers' own cover alone the soul gems lost their core.
+- The inner texture's alpha is the depth of the layers, by how much each covers.
+- **Not carried over:** the slow drift of the soul gems' layers (Skyrim's shader cannot move only the inner texture; Oblivion's gems
+  are still too), and light scattered below the surface.
+- A material whose stone flickers (`CustomEmissiveIntensity`: the white Welkynd stone, Agarmir's sword) or whose noise is named nowhere
+  (Thornblade, the Imperial throne, the Skull of Corruption) keeps the original.
+- **sRGB or not** is saved with each texture: property 15 is there only when its bytes are plain numbers (none of 193 color maps, all
+  164 normal maps). Four of the noise textures are sRGB. `game_files.is_linear` reads it for every painted texture.
+- The compiled material's image does not start at a fixed place after its names (79 bytes for layered ones, 73 for crystals);
+  `layers.settings` finds it where the image's lists follow one another.
+
+## <a id="glow"></a>Glow
+
+- A plain material glows by the fourth channel of an `NNRE` texture: `Emissive_Intensity * lerp(z, w, channel)` times its own color, or
+  times `EmissiveColor` when the shaders read one (z and w are the last two of `Opacity & Emissive Adjustment`). An `NNRE` texture whose
+  shaders do not read that setting does not glow; most do not.
+- Skyrim's glow map (`_g`) does the same: surface color times map times a strength. It works on displayed values, so the light
+  is raised to 1/2.2.
+- **A model glows only the way its remade material does**; nothing is taken from the original's glow. Where the original visibly
+  glows (evenly by 0.5 or more, or a map that lights its brightest tenth by 0.1) and the remade materials neither glow nor are
+  crystals, the model keeps its original: nirnroot and most glowing mushrooms. A fainter glow is left out.
 
 ## <a id="blueprints"></a>Models put together from parts
 

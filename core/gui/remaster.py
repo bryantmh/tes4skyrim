@@ -4,8 +4,8 @@ Its names match `core.gui.morrowind`'s, so the Choose screen shows any of the ch
 is never asked before a conversion: the original models are the default, and Change offers the remaster's.
 See: docs/commentary/core_gui.md#item-models
 """
-from asset_convert.remaster.install import (ITEMS_KEY, ITEMS_ORIGINAL, ITEMS_REMASTER, MOD_NAMES, ROOT_KEY, find_install,
-                                            has_work, install_root, may_download, retoc_megabytes, retoc_ready,
+from asset_convert.remaster.install import (GROUPS, GROUPS_KEY, ITEMS_KEY, ITEMS_ORIGINAL, ITEMS_REMASTER, MOD_NAMES,
+                                            ROOT_KEY, chosen_groups, find_install, has_work, install_root, may_download, retoc_megabytes, retoc_ready,
                                             wants_remaster)
 from output_layout import configured_output
 from version import forget_step
@@ -14,7 +14,7 @@ from version import forget_step
 MODES = (
     (ITEMS_ORIGINAL, "Original items", "Items, weapons, furniture and clutter keep the game's own models."),
     (ITEMS_REMASTER, "Remastered items",
-     "Items, weapons, furniture, containers, plants and clutter use the models of your own Oblivion Remastered. "
+     "The groups ticked below use the models of your own Oblivion Remastered. "
      "Any it has no fitting model for, and any that move or burn, stay the game's own. Adds one more mod to install."),
 )
 #: The words of the dialog, and of the question the other games ask first.
@@ -85,9 +85,17 @@ def save_folder(session, picked: str) -> bool:
     return True
 
 
-def save_mode(session, index: int) -> None:
-    """Save the choice; when it changes, every game that has it owes the step again."""
-    key, before = MODES[index][0], saved_mode(session.cfg)
+def group_rows(chosen: set) -> list:
+    """The groups of items as PickRow rows, those in `chosen` ticked."""
+    return [{"name": name, "detail": "", "tag": key, "checked": key in chosen, "enabled": True} for key, name in GROUPS]
+
+
+def save_mode(session, index: int, groups: set) -> None:
+    """Save the choice and the `groups` of items it covers; when what is drawn changes, every game that has it owes the
+    step again."""
+    key, before = MODES[index][0], (saved_mode(session.cfg), chosen_groups(session.cfg))
     session.save(ITEMS_KEY, key)
-    if key != before:
+    if key == ITEMS_REMASTER:
+        session.save(GROUPS_KEY, [k for k, _ in GROUPS if k in groups])
+    if (key, chosen_groups(session.cfg)) != before:
         forget_step(STEP, MOD_NAMES)
