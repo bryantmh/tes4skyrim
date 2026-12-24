@@ -1497,9 +1497,39 @@ be fought, never died, and the vault doors his death turns stayed shut.
 - **`wear`** becomes an ARMO and ARMA of the NPC's own in an outfit of its own (`tes5_import/actors/stand_in_wear.py`), so race, voice
   and stats still come from the template.
 - **`corpses`** are scripted objects that show a dead creature: the goblin with the Bone Key (`CV_KEY`) is an actor that starts dead,
-  with the same script on it.
+  with the same script on it. So are Kithral with his journal and Voa with the ring (2026-12-24).
+- **`corpse_models`** name dead bodies by their model: the five Imperial guards of the dwarven ruins, props until 2026-12-24.
+  The observatory's dead rat is not one: it is sealed inside the foot of the telescope and only marks where the lift is fastened
+  (`OB_PLT08`). As a skeever's ragdoll it would fall out and take the lift along. The people [keep their poses](#corpse-poses).
+  Voa's red robe is the mesh of Skyrim's one red robe in an item of his own: "Red Robes" are white with a red hem.
+  `wear` names the wearer's own race: made for DefaultRace, or at draw priority 0 (Skyrim's robes have 12), the robe was worn and not drawn.
 - **`bodies`** are what Redguard shows in place of something just killed (`GOLMDEAD`, `DEADNAFR`). The killed actor's own corpse lies
   there already, so they draw nothing; their scripts run on. `corpse` keeps the dragon's script from hiding him once dead.
+
+<a id="corpse-poses"></a>**Dead people keep their poses.** (`tes4_export/redguard_poses.py`, `tes5_import/actors/corpse_pose.py`, 2026-12-24)
+A placed corpse in Skyrim may carry `XRGD`, the pose of its ragdoll: 1,097 of Skyrim.esm's do. A row of 28 bytes is a bone's body
+part (u8, 3 unused), its place and its three angles in radians, both **from the parent bone** of skeleton.nif. A person has 18 rows
+in one order (`PARTS`); the first, the hips, lies at the reference itself. The clavicles have no row and keep their rest. The
+rotation is Rx(-a) Ry(-b) Rz(-c): of the 24 conventions tried on 140 corpses it lays them flattest (median height 30 units, the next
+39). 210 of the 1,097 also have reference flag 0x20000000, "Don't Havok Settle".
+
+`redguard_poses.json` names the vertices round every joint of a body's model (the four guards share one mesh). Each bone is turned
+from its rest to the way its two joints point, knees and elbows by the plane they bend in. The importer writes `Ragdoll` as XRGD.
+
+<a id="pinned-bodies"></a>**Bodies hung on spikes are pinned.** (`pinned`, `RGPinnedBody`, 2026-12-24) Three guards of the dwarven ruins hang on
+the scarab's spikes (`DR_DEAD1`), and the trap throws the eastern one 128 units forward and pulls him back. A corpse is loose
+physics: with XRGD alone the standing three slumped within seconds of loading, and `TranslateTo` and `setpos` do not move a dead
+actor. Skyrim's `defaultDisableHavokOnLoad`, on 11 of its corpses, did not hold them either, nor did keyframing the ragdoll by hand.
+What works is how Skyrim hangs its corpses (`DefaultRagdollAttachPointSCRIPT`, `hangedManScript`): ball-and-socket constraints to an
+unseen `rigidBodyDummy`. The object's own reference becomes that dummy, with its script and FormID, and the body is pinned to it
+at the hips, chest, head, hands and feet, each where the pose has it. The dummy's own body is fixed, so `RGPinnedBody` makes it
+keyframed first, or the trap moves the reference alone.
+
+Solid spikes push out the body they run through (bones up to 23 units off their pins, and it trembled), so `pierces` gives their
+mesh a twin on `L_ACTORZONE`, the layer that stops living actors and neither corpses nor arrows (`living_only`,
+`write_living_only_twin`), and the placed activator draws the twin. The mesh itself stays solid: the navmesh reads it, and with the
+layer on the mesh a path ran through the spikes. The game goes by the body's first layer, not its copy or the pieces' own.
+Measured with the trap fired: every bone within 7 units of its pin but one hand (14), and body and board both go 128 units out and back.
 
 <a id="oblivion-creatures"></a>**Oblivion's creatures.** (`tes4_export/redguard_oblivion.py`) Four kinds have a
 closer match in Oblivion than in Skyrim. With Oblivion converted they are Oblivion's, and `Oblivion.esm` is a master of

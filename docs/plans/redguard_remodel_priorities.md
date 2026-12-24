@@ -34,7 +34,11 @@ temple (12), the swamp trees (7), the observatory's exterior (22), the two fount
 
 ## <a id="creatures"></a>Skipped: better as creatures or skinned meshes
 
-Still skipped: the serpent (`x_serpnt`, `serpa001`). It keeps its converted model until it is made as a creature.
+Still to make, all drawn as their source models:
+
+- **The boatman** (`bmana001`, ISLAND and NECRISLE): a Skyrim person. His paddling is made from the 69 frames of his model, whose
+  joints are read as the [corpses' poses](../commentary/tes4_export_redguard.md#corpse-poses) are; the oar is a model of its own.
+- **The serpents** (`x_serpnt`, `serpa001`): rigged models, as the dolphins are.
 
 Done 2026-12-23: gulls, dolphins (`dolphin`), sharks, bats (`bat`), tentacles, the parrot, the cobra, fireflies, the giant
 fish (`megafish`) and the cavern river fish are [rigged models](../commentary/assets_redguard_visual_overhaul.md#creatures),
@@ -447,11 +451,11 @@ with them the list covers the whole game.
 | ~~204~~ | **Done.** Dwarven water spouts: `dr_wa01`, `dr_wa02` | 2 |
 | ~~205~~ | **Done.** Palace railing: `railing` | 1 |
 | ~~206~~ | **Done.** Lake bed on N'Gasta's isle: `nclake01` | 1 |
-| ~~207~~ | **Done.** Dead rat: `rat` | 1 |
+| ~~207~~ | **Done.** Dead rat (`rat`): left as it is. The only one is sealed inside the observatory telescope's foot, the marker its lift is fastened to (`OB_PLT08`); nobody can see it | 1 |
 | ~~208~~ | **Done.** Effects of light: `lasra001`, `beama001`, `efcta001` | 3 |
 
-Not remodeled, and why: the serpents (`x_serpnt`, `serpa001`), the boatman (`bmana001`), the dead guards (`gardded1`-`4`) and the two
-cavern bodies (`kitha001`, `voa0000`) are people and creatures; `RGWater_*` falls, streams and pools are already Skyrim water;
+Not remodeled, and why: the serpents (`x_serpnt`, `serpa001`) and the boatman (`bmana001`) are creatures and people; the dead guards
+(`gardded1`-`4`), Kithral (`kitha001`) and Voa (`voa0000`) are [dead actors](../commentary/tes4_export_redguard.md#dead-creatures); `RGWater_*` falls, streams and pools are already Skyrim water;
 `cv_sky` and `ob_ext13` are flat sky colors; `ob_plt00` and `ob_ory13` are small colored cubes the makers left; the
 door and `spot_*` models are triggers with nothing to draw.
 

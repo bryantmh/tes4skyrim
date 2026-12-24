@@ -13,8 +13,8 @@ from ..base.writer import pack_formid_subrecord, pack_obnd, pack_record, pack_st
 NON_PLAYABLE = 0x4
 #: BOD2 armor type: clothing.
 CLOTHING = 2
-#: ARMA DNAM of Skyrim's cow (NakedCowAA 0004E783): no priorities, no weight slider.
-ARMA_DNAM = bytes.fromhex('000000000000001100000000')
+#: ARMA DNAM: drawn over the skin, at the priority of Skyrim's robes (MythicDawnRobesAA 000B1453), with no weight slider.
+ARMA_DNAM = bytes.fromhex('0c0c00000000001100000000')
 
 
 def outfit_of(rec: dict, writer) -> int:

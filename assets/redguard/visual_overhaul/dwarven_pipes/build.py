@@ -51,7 +51,7 @@ def spikes(shell):
 
 NAMES = ("dr_exmb", "dr_exmc", "dr_expp", *(f"dr_fit{i:02}" for i in range(1, 17)), *(f"dr_pip{i:02}" for i in range(1, 6)))
 LOOKS = {**{page: Look(True, glossiness=45, specular=.8, mirror=.35) for page in SKINS}, **dict.fromkeys(("03030e", "0f0407"), Look())}
-FAMILY = Family("dwarven_pipes", {**dict.fromkeys(NAMES, pipework), **dict.fromkeys(NAMES[-5:-2], partial(pipework, under=50)), **dict.fromkeys(("dr_pip07", "dr_pip08"), partial(pipework, under=5)), **dict.fromkeys(("dr_pip09", "dr_pip10"), partial(pipework, under=50)), "dr_stm01": partial(pipework, under=5), "dr_spike": spikes}, SKINS, LOOKS, reach=30.0, shade=.65, thin=(1.0, 1.4, 2.0, 2.4))
+FAMILY = Family("dwarven_pipes", {**dict.fromkeys(NAMES, pipework), **dict.fromkeys(NAMES[-5:-2], partial(pipework, under=50)), **dict.fromkeys(("dr_pip07", "dr_pip08"), partial(pipework, under=5)), **dict.fromkeys(("dr_pip09", "dr_pip10"), partial(pipework, under=50)), "dr_stm01": partial(pipework, under=5), **dict.fromkeys(("dr_spike", "dr_spike_actorzone"), spikes)}, SKINS, LOOKS, reach=30.0, shade=.65, thin=(1.0, 1.4, 2.0, 2.4))
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

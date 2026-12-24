@@ -24,7 +24,7 @@ from .export_morrowind import write_export, write_header
 from .record_types.common import escape_value
 from .redguard_library import RedguardLibrary
 from .redguard_media import open_redguard
-from .redguard_nif import TextureWriter, model_nif
+from .redguard_nif import TextureWriter, living_only, model_nif
 from .redguard_additions import export_additions
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
 from .redguard_weapons import load_table
@@ -119,7 +119,8 @@ class RedguardExport:
     def add_static(self, model, palette: str, name: str, collide: bool = True) -> str:
         """Write the model's NIF (with no collision unless `collide`) and its STAT record."""
         rel = self.write_mesh(f'{palette.lower()}\\{name.lower()}.nif',
-                              model_nif(model, palette, self.textures, collide))
+                              model_nif(model, palette, self.textures, collide,
+                                        living_only() if name.upper() in self.table['pierces'] else None))
         form_id = self.form_id(f'stat:{palette}:{name}')
         self.out['STAT'].append((form_id, [f'EditorID={editor_id("RG", palette, name)}',
                                            f'Model.MODL={escape_value(rel)}']))

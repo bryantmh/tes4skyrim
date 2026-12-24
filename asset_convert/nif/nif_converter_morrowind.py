@@ -37,6 +37,7 @@ from asset_convert.nif.nif_materials_morrowind import (
     havok_material, sample_materials)
 from asset_convert.nif.nif_passes import add_bsx_flags
 from asset_convert.nif.shaders import MORROWIND_SOURCE
+from asset_convert.nif.trigger_volume import LIVING_ONLY_EXTRA
 from asset_convert.nif.object_anim_morrowind import (animate_timeline,
                                                      drop_unplayed_keyframes)
 from asset_convert.nif.particles_morrowind import upgrade_legacy_particles
@@ -128,7 +129,7 @@ def _extra_strings(node) -> list:
 def root_flag_extras(root) -> list:
     """The Morrowind collision-flag texts on a root, lower-cased."""
     return [text for text in _extra_strings(root)
-            if text.startswith(_NO_COLLISION_PREFIX) or text == _MARKER_EXTRA]
+            if text.startswith(_NO_COLLISION_PREFIX) or text in (_MARKER_EXTRA, LIVING_ONLY_EXTRA)]
 
 
 _FLAG_LATCH: list = [[]]

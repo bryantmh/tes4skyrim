@@ -25,6 +25,7 @@ from .world_morrowind import (actor_placement_z, held_light_vmad, is_tes3_source
 from .vendor_stock_morrowind import stock_owner
 from .npc_markers_morrowind import final_base, linked_ref_subrecord
 from .items import get_base_origin_shift
+from ..actors.corpse_pose import ragdoll_subrecord
 from ..actors.starts_dead import STARTS_DEAD_FLAG, starts_dead
 from ..base.land_vertices import vertex_pairs
 from ..base.text_reader import SKYRIM_PREFIX, get_hex_bytes, parse_float, parse_int, remap_formid, skyrim_form
@@ -1141,7 +1142,7 @@ def convert_ACHR(rec: dict) -> bytes:
     name_fid = get_formid(rec, 'NAME')
     if name_fid:
         subs += pack_formid_subrecord('NAME', name_fid)
-    subs += linked_ref_subrecord(rec)
+    subs += ragdoll_subrecord(rec) + linked_ref_subrecord(rec)
     subs += _achr_links(rec)
 
     scale = get_float(rec, 'XSCL.Scale')

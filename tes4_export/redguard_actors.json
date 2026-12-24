@@ -506,10 +506,45 @@
       "grounded": true,
       "corpse": true,
       "recorded": true
+    },
+    {
+      "prefix": "DEADGUARD",
+      "name": "Imperial Guard",
+      "template": "08A89C",
+      "outfit": "0AD23E",
+      "hostile": false
+    },
+    {
+      "prefix": "DEADKITHRAL",
+      "name": "Brother Kithral",
+      "template": "0457F6",
+      "outfit": "0C2A5A",
+      "hostile": false
+    },
+    {
+      "prefix": "DEADVOA",
+      "name": "Archmage Voa",
+      "template": "048118",
+      "wear": {
+        "model": "Clothes\\RobeMythicDawn\\MDRobe_1.nif",
+        "race": "Skyrim:013748",
+        "slots": 276
+      },
+      "hostile": false
     }
   ],
   "corpses": {
-    "CV_KEY": "GOBLIN"
+    "CV_KEY": "GOBLIN",
+    "CV_KITH": "DEADKITHRAL",
+    "CV_VOA": "DEADVOA"
+  },
+  "pinned": ["DR_DEAD1"],
+  "pierces": ["DR_SPIKE"],
+  "corpse_models": {
+    "GARDDED1": "DEADGUARD",
+    "GARDDED2": "DEADGUARD",
+    "GARDDED3": "DEADGUARD",
+    "GARDDED4": "DEADGUARD"
   },
   "bodies": ["GOLMDEAD", "DEADNAFR"]
 }

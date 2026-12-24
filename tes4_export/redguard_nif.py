@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 from asset_convert.nif.nifcore import NifFormat
+from asset_convert.nif.trigger_volume import LIVING_ONLY_EXTRA
 from asset_convert.texture.image_transcode import encode_dds
 
 from .redguard_model import unwrap
@@ -248,12 +249,19 @@ def _properties(rel: str, alpha: bool) -> list:
     return props
 
 
-def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True) -> bytes:
+def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True, extra=None) -> bytes:
     """A model's first frame as NIF bytes, its textures written; models that draw alike give equal bytes.
 
     See: docs/commentary/tes4_export_redguard.md#movement
     """
-    return nif_bytes(model_shapes(model, palette, textures), collide)
+    return nif_bytes(model_shapes(model, palette, textures), collide, extra)
+
+
+def living_only():
+    """The root extra of a model that stops the living and lets the dead hang through it."""
+    note = NifFormat.NiStringExtraData()
+    note.string_data = LIVING_ONLY_EXTRA.encode()
+    return note
 
 
 def model_shapes(model, palette: str, textures: TextureWriter, name: str = 'RGShape') -> list:

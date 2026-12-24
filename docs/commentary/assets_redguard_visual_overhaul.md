@@ -192,7 +192,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `palace_entrance` | `pientbas`, `pikgchbr` | in the overhaul, [sculpted pages](#sculpted-pages) |
 | `palace_rooms` | `piblrmlw`, `piblrmtp`, `pibrmfrp`, `pirm01it`, `pirm01xt`, `pirm02xt`, `pirm03it`, `pirm03xt`, `pirm04it`, `pirm04xt` | in the overhaul, [sculpted pages](#sculpted-pages) |
 | `yard_pieces` | `2x4`, `bt_board`, `bt_ring`, `campfire`, `cg_box`, `gr_bin1`, `gr_bin4`, `perch`, `pewell00`, `pirafter`, `pirlpost`, `pirlpst2`, `piswamsp`, `plchnrpe` | in the overhaul, [sculpted pages](#sculpted-pages) |
-| `oddments` | `beama001`, `dr_wa01`, `dr_wa02`, `efcta001`, `lasra001`, `nclake01`, `railing`, `rat`, `rgitem80`, `rgitem81` | in the overhaul, [set piece](#set-pieces) |
+| `oddments` | `beama001`, `dr_wa01`, `dr_wa02`, `efcta001`, `lasra001`, `nclake01`, `railing`, `rgitem80`, `rgitem81` | in the overhaul, [set piece](#set-pieces) |
 | `vile_isle` | `vr_isl00` | in the overhaul, [ground model](#ground-models) |
 | `creatures` | `sealow` (gull), `bat`, `prrta001` (parrot), `dolphin`, `sharkfin`, `tenta001` (swamp tentacle), `snaka01` (cobra), `megafish` | in the overhaul, [creatures](#creatures) |
 | `ngasta` | `ncstatue`, `ncsthead` (the crouching giant and its turning head) | in the overhaul, [cage sculpting](#cage-sculpting), its relief read from the painted light |

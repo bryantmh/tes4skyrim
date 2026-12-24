@@ -1,4 +1,4 @@
-"""Activators whose trigger script fires for actors alone: they take the mesh twin no spell or arrow touches.
+"""Activators that take the mesh twin on the actor layer: a trigger only actors set off, a mesh only they bump into.
 
 See: docs/commentary/asset_convert_collision.md#actor-trigger-twin
 """
@@ -6,7 +6,7 @@ See: docs/commentary/asset_convert_collision.md#actor-trigger-twin
 import os
 import re
 
-from asset_convert.nif.trigger_volume import is_trigger_volume_nif, twin_path
+from asset_convert.nif.trigger_volume import is_trigger_volume_nif, stops_the_living_nif, twin_path
 from asset_convert.sources import source_files
 
 from .master_export import records_of
@@ -35,12 +35,12 @@ def fires_for_actors_only(text: str, actor_refs: set) -> bool:
                                 for event, who in blocks)
 
 
-def _is_volume(model: str, roots: list) -> bool:
-    """`is_trigger_volume_nif` for the first mesh tree holding `model`."""
+def _mesh_is(test, model: str, roots: list) -> bool:
+    """`test` of the bytes of `model` in the first mesh tree holding it."""
     for root in roots:
         path = os.path.join(root, *model.lower().replace('\\', '/').split('/'))
         if source_files.exists(path):
-            return is_trigger_volume_nif(source_files.read_bytes(path))
+            return test(source_files.read_bytes(path))
     return False
 
 
@@ -52,14 +52,18 @@ def index_actor_triggers(by_type: dict, master_export, mesh_roots: list) -> int:
     placed = records_of(master_export, 'ACHR', 'ACRE') + [(None, r) for s in ('ACHR', 'ACRE') for r in by_type.get(s, [])]
     actors = {get_str(r, 'EditorID').lower() for _fid, r in placed} - {''} | {'player', 'playerref'}
     actor_only = {fid for fid, text in scripts.items() if fires_for_actors_only(text, actors)}
-    volumes = {}
+    known = {}
+
+    def is_a(test, model: str) -> bool:
+        """`_mesh_is`, answered once per test and mesh."""
+        key = test, model.lower()
+        if key not in known:
+            known[key] = _mesh_is(test, model, mesh_roots)
+        return known[key]
+
     for rec in by_type.get('ACTI', []):
-        model = get_str(rec, 'Model.MODL')
-        if not model or get_str(rec, 'SCRI').upper() not in actor_only:
-            continue
-        if model.lower() not in volumes:
-            volumes[model.lower()] = _is_volume(model, mesh_roots)
-        if volumes[model.lower()]:
+        model, script = get_str(rec, 'Model.MODL'), get_str(rec, 'SCRI').upper()
+        if model and (script in actor_only and is_a(is_trigger_volume_nif, model) or is_a(stops_the_living_nif, model)):
             _ACTOR_TRIGGERS[get_str(rec, 'FormID').upper()] = twin_path(model)
     return len(_ACTOR_TRIGGERS)
 

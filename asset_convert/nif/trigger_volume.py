@@ -14,6 +14,9 @@ LAYER_TRIGGER = 12
 #: Skyrim's layer for its own trigger boxes: it touches character controllers, never a spell or an arrow.
 LAYER_ACTOR_ZONE = 22
 
+#: Root string extra of a Morrowind-format mesh whose twin stops the living alone, neither corpses nor arrows.
+LIVING_ONLY_EXTRA = 'rglivingonly'
+
 _TWIN_SUFFIX = '_actorzone'
 
 _EDITOR_MARKER = b'editormarker'
@@ -48,15 +51,31 @@ def is_trigger_volume_nif(blob: bytes) -> bool:
     return is_trigger_volume(data)
 
 
+def stops_the_living_nif(blob: bytes) -> bool:
+    """True when the source NIF asks for a twin that stops the living alone."""
+    return LIVING_ONLY_EXTRA.encode() in blob
+
+
+def _write_on_layer(data, parts: list, layer: int, path: str) -> None:
+    """Write `data` to `path` with `parts`, phantoms or bodies, on `layer`; `data` is left as it was."""
+    authored = [int(p.havok_col_filter.layer) for p in parts]
+    for part in parts:
+        part.havok_col_filter.layer = layer
+    with open(path, 'wb') as f:
+        data.write(f)
+    for part, own in zip(parts, authored):
+        part.havok_col_filter.layer = own
+
+
 def write_actor_twin(data, dst_path: str) -> bool:
     """Write a converted trigger volume's twin on the actor-zone layer beside `dst_path`; `data` is left as it was."""
     if not is_trigger_volume(data):
         return False
-    phantoms = _phantoms(data)
-    for phantom in phantoms:
-        phantom.havok_col_filter.layer = LAYER_ACTOR_ZONE
-    with open(twin_path(dst_path), 'wb') as f:
-        data.write(f)
-    for phantom in phantoms:
-        phantom.havok_col_filter.layer = LAYER_TRIGGER
+    _write_on_layer(data, _phantoms(data), LAYER_ACTOR_ZONE, twin_path(dst_path))
     return True
+
+
+def write_living_only_twin(data, dst_path: str) -> None:
+    """Write a converted mesh's twin with its bodies on the actor-zone layer; the navmesh reads the mesh itself."""
+    bodies = [b for root in data.roots for b in root.tree() if isinstance(b, NifFormat.bhkRigidBody)]
+    _write_on_layer(data, bodies, LAYER_ACTOR_ZONE, twin_path(dst_path))

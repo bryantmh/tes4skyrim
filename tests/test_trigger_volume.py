@@ -77,7 +77,8 @@ def test_fires_for_actors_only(script, expected):
 
 def test_index_points_the_activator_at_the_twin(monkeypatch):
     """The base with the player's script takes the twin, one that reacts to anything keeps its mesh."""
-    monkeypatch.setattr(actor_triggers, '_is_volume', lambda model, roots: True)
+    monkeypatch.setattr(actor_triggers, '_mesh_is',
+                        lambda test, model, roots: test is actor_triggers.is_trigger_volume_nif)
     by_type = {'SCPT': [{'FormID': '0000000A', 'SCTX': 'begin OnTrigger player\nend'},
                         {'FormID': '0000000B', 'SCTX': 'begin OnTrigger\nend'}],
                'ACTI': [{'FormID': f'0000000{i}', 'SCRI': f'0000000{s}', 'Model.MODL': 'T/zone.nif'}

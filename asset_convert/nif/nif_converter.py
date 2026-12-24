@@ -47,7 +47,7 @@ from asset_convert.nif.nif_converter_morrowind import (
     opaque_unblended_shapes,
     run_morrowind_fixups, source_root_flags, strip_collision_nodes,
     strip_spinning_doors)
-from asset_convert.nif.trigger_volume import write_actor_twin
+from asset_convert.nif.trigger_volume import LIVING_ONLY_EXTRA, write_actor_twin, write_living_only_twin
 from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path, texture_rel_path
 from asset_convert.nif.shaders import CREATURE_MESH, master_texture_roots, resolve_source_texture
 from asset_convert.character.skin_replacement import (apply_armor_offset,
@@ -1291,6 +1291,8 @@ def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
         f.write(buf.getvalue())
     record_scan_entry(data, output_root(dst_path)[2])
     write_actor_twin(data, dst_path)
+    if LIVING_ONLY_EXTRA in source_root_flags():
+        write_living_only_twin(data, dst_path)
 
     write_weight_variants(data, buf, src_path, dst_path, src_meshes_dir,
                           wearable_plan, creature, race)
