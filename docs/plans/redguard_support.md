@@ -190,7 +190,7 @@ its shared core), never a counter.
 | SOUP386.DEF flag | GLOB `RGFlag<name>` with its starting value; FLST `RGFlags` by index | `GlobalFor` (RgDialogue.cs) |
 | Actor local variable tested by dialogue | GLOB `RGVar<actor><n>` | `GlobalFor` |
 | Conversation | DIAL/INFO (see [dialogue](#dialogue)) | RgDialogue.cs |
-| Cyrus's log (AddLog) | QUST `RGCyrusLog`: one stage + log entry + objective per tag | `LogStage` |
+| Cyrus's log (AddLog) | 13 QUSTs `RGQuest*` (redguard_quests.json): a stage + log entry per tag | `QuestLog` |
 | MAIN.SFX effect | SOUN + WAV; FLST `RGSounds` | RgRtx.cs `RgSfx` |
 
 Coordinates: Redguard is x east, y down, z north, at about Skyrim's scale (Cyrus
@@ -263,7 +263,7 @@ A `.WLD` is 256 x 256 squares of 256 units, 16 x 16 Skyrim cells.
 | `SayNpc` lines | the INFO's responses (text in sentence case, `Pretty`); voice file per [voices](#sound) |
 | a later `SayPlayer` line | a choice whose topic text is Cyrus's line |
 | conditions | `GetGlobalValue RGFlag…` / `RGVar…` CTDA; `GetIsID` the speaker; `HaveItem(n)` → `GetItemCount` on the player; another object's `isDead()` → `GetDead` on its reference |
-| `Set`, `Give`, `Attack`, `Log` | result script text: `set RGFlagX to n`, `player.additem` / `removeitem`, `StartCombat player`, `SetStage RGCyrusLog <stage>` |
+| `Set`, `Give`, `Attack`, `Log` | result script text: `set RGFlagX to n`, `player.additem` / `removeitem`, `StartCombat player`, `SetStage RGQuest<name> <stage>` |
 | `ToMenu` back to the main menu | nothing (top-level topics stay); `Bye` → the Goodbye flag |
 
 Speakers that are not people (the caverns' door the goblins answer through) keep

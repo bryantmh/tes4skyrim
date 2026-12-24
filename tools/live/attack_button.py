@@ -13,6 +13,7 @@ Usage:
 
 `--event` names a controlmap user event; its handler is the PlayerControls member whose RTTI class is
 EVENT_HANDLERS' entry (Forward/Back/Strafe Left/Strafe Right: MovementHandler, a keyboard key).
+Journal has no player handler: use it with `--dispatch`.
 `--dispatch` sends the event to every sink of the input event source instead, as a key press reaches
 them: PlayerControls, the menus, and SKSE's (Papyrus OnKeyDown).
 
@@ -49,7 +50,8 @@ USER_EVENT = 'Right Attack/Block'
 EVENT_HANDLERS = {'Right Attack/Block': ('AttackBlockHandler', 1, 0), 'Forward': ('MovementHandler', 0, 0x11),
                   'Back': ('MovementHandler', 0, 0x1F), 'Strafe Left': ('MovementHandler', 0, 0x1E),
                   'Strafe Right': ('MovementHandler', 0, 0x20), 'Toggle Always Run': ('ToggleRunHandler', 0, 0x3A),
-                  'Jump': ('JumpHandler', 0, 0x39), 'Ready Weapon': ('ReadyWeaponHandler', 0, 0x13)}
+                  'Jump': ('JumpHandler', 0, 0x39), 'Ready Weapon': ('ReadyWeaponHandler', 0, 0x13),
+                  'Journal': ('', 0, 0x24)}
 FRAME = 1 / 30
 
 

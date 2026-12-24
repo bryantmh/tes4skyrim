@@ -131,9 +131,13 @@ class SceneContext:
         """An item's description."""
         return self.scripts.item_text(item)
 
-    def log_stage(self, tag: int) -> int:
-        """Cyrus's log stage for an entry, shared with the dialogue."""
-        return self.scripts.dialogue.log_stage(tag)
+    def log_entry(self, tag: int):
+        """(quest index, stage) of an entry of Cyrus's log, None when it has no text."""
+        return self.scripts.dialogue.log_entry(tag)
+
+    def log_mark(self, function: str):
+        """The (quest index, stage) this script's call of `function` reaches without a log entry, else None."""
+        return self.scripts.dialogue.log.script_mark(self.scene, self.actor, function)
 
     def load_world_is_door(self, _map, marker, set_by_script: bool) -> bool:
         """A load door where the object stands does LoadWorld; not a person sending Cyrus to a map they chose, nor

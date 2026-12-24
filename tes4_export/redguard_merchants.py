@@ -87,6 +87,8 @@ def export_merchants(run, people, dialogue) -> None:
         for ware in stock.values():
             _price(run, people.items[ware.item][0], ware)
             _purchase_effects(run, dialogue, people.items[ware.item][0], ware)
+    for item, mark in dialogue.log.item_marks.items():
+        _on_taking(run, dialogue, people.items[int(item)][0], [], [dialogue.log.mark(mark)])
     print(f'[Redguard.esm] Merchants: { {a: len(s) for a, s in sorted(dialogue.shops.items())} }')
 
 
@@ -122,13 +124,18 @@ def _price(run, fid: str, ware: Ware) -> None:
 
 
 def _purchase_effects(run, dialogue, fid: str, ware: Ware) -> None:
-    """What buying the ware sets besides gold (flags, Cyrus's log), as a script on it run when Cyrus gets it."""
+    """What buying the ware sets besides gold: flags and Cyrus's log."""
     flags = [(dialogue.global_for(e[1], []), e[2]) for e in ware.effects if e[0] == 'set']
-    stages = [stage for stage in (dialogue.log_stage(e[1]) for e in ware.effects if e[0] == 'log') if stage]
-    if not flags and not stages:
-        return
+    entries = [entry for entry in (dialogue.log_entry(e[1]) for e in ware.effects if e[0] == 'log') if entry]
+    if flags or entries:
+        _on_taking(run, dialogue, fid, flags, entries)
+
+
+def _on_taking(run, dialogue, fid: str, flags: list, entries: list) -> None:
+    """A script on item `fid` that sets `flags` [(global, value)] and log `entries` when Cyrus gets it."""
+    quests = dialogue.log.form_ids()
     props = [('Flags', 'objects', ','.join(run.form_id(f'glob:{g}') for g, _ in flags)),
-             ('Values', 'ints', ','.join(str(v) for _, v in flags)), ('LogQuest', 'object', dialogue.log),
-             ('LogStages', 'ints', ','.join(map(str, stages)))]
+             ('Values', 'ints', ','.join(str(v) for _, v in flags)), ('LogQuests', 'objects', ','.join(quests[q] for q, _ in entries)),
+             ('LogStages', 'ints', ','.join(str(stage) for _, stage in entries))]
     kind = next(k for k in ('ALCH', 'BOOK', 'INGR', 'MISC') if any(made == fid for made, _ in run.out[k]))
     _lines_of(run, kind, fid).extend(papyrus_lines('TMRgBought', props))

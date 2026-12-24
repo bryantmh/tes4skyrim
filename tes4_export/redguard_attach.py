@@ -582,8 +582,7 @@ def write_state(att: Attach) -> None:
     props += SoundWriter(att.run, att.form_list).properties(skyrim('XMarker'))
     pictures, att.counts['unreadable pictures'] = write_pictures(att.run, s.pictures, att.form_list, skyrim('XMarker'))
     props.append(('Pictures', 'object', pictures))
-    if s.dialogue.stages:
-        props.append(('LogQuest', 'object', s.dialogue.log))
+    props.append(('LogQuests', 'objects', ','.join(s.dialogue.log.form_ids())))
     att.run.out['QUST'].append((att.quest, [f'EditorID={SCRIPTS_QUEST}', 'FULL=Redguard Scripts', 'KeptItemAlias=Kept',
                                             f'DATA.Flags={START_GAME_ENABLED}', 'DATA.Priority=10']
                                 + papyrus_lines(STATE_SCRIPT, props)))

@@ -2902,8 +2902,8 @@ Int Function S_LoadWorld(Int slot)
   Return 0
 EndFunction
 
-Int Function S_AddLog(Int stage)
-  RG.AddLog(stage)
+Int Function S_AddLog(Int questNumber, Int stage)
+  RG.AddLog(questNumber, stage)
   Return 0
 EndFunction
 

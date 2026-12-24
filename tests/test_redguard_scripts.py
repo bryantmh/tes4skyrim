@@ -29,6 +29,10 @@ class _Context:
     """The context a translation asks; these programs ask nothing of it."""
     acts_on_player = False
 
+    def log_mark(self, _function):
+        """No call of theirs marks a quest."""
+        return None
+
 
 def _translate(body: list) -> str:
     """The Papyrus source of a program of `body`."""

@@ -1617,9 +1617,8 @@ one-choice child topic (`RG<actor>Line<tag>`); it ends in the next menu's
 topics as choices, or a goodbye. Conditions: `GetIsID` the speaker, then one
 GLOB per Redguard flag (`RGFlag<name>`, SOUP386.DEF's starting value) and actor
 variable (`RGVar<actor><index>`, RAVA's starting value). The result script
-sets them, gives or takes items, starts combat and sets the log quest
-`RGCyrusLog`'s stage (`TMRgState.AddLog` only sets it: the stage's own converted fragment shows the objective
-and completes the one before, so showing it again put every entry on screen twice; [numbered](#log-stages) by the entry's place in
+sets them, gives or takes items, starts combat and sets the stage of the log
+entry on [its quest](#log-quests) (`TMRgState.AddLog` for a script; [numbered](#log-stages) by the entry's place in
 ENGLISH.RTX). An opening the speaker starts is their GREETING; one Cyrus starts
 is a main-menu topic. Everything lives in the start-game-enabled quest
 `RGDialogue`.
@@ -1667,6 +1666,27 @@ the export reached the entries in another order: attaching more scripts moved
 Tobias's "visit Brother Nidal" entry from 280 to 300, and Dreekius took 280
 (`0100_tobias` then waited for the wrong stage). A tag the RTX lacks has no
 text in Redguard's log either; its AddLog does nothing (stage 0).
+
+<a id="log-quests"></a>**Log quests.** **Code:** `tes4_export/redguard_quests.py`,
+`redguard_quests.json`. Redguard has no quests, only one log. Written as one quest,
+`RGCyrusLog`, it never ended, each entry checked off the one before whatever it was
+about, and the journal shows only the newest entry's text, a whole paragraph over the
+objectives. The 138 entries the scripts write are now filed under the 13 sections
+UESP's walkthrough (Redguard:Quests) splits the story into: 11 main, 2 side. The
+text is Redguard's; the filing, the quest names and the short objectives are ours.
+- The table is keyed by RTX tag. An entry with text that it does not file stops the
+  export.
+- `steps` open (`show`) and settle (`done`) objectives or end the quest (`ends`);
+  `talk` entries only add text. An objective settled before it is shown is shown
+  settled, so the order in which Cyrus learns things does not matter.
+- Stages under 10 are marks, for moments the log has no entry for: `also` reaches one
+  from another quest's entry (the soul gem won opens Raze the Palace), `script_marks`
+  from a script's own call (HEADGOLD's gold, XHUNDING's talisman, RICHTONP's
+  WonGame), `item_marks` from an item Cyrus gets (the silver boat, by `TMRgBought`).
+- A mark that ends its quest has no text, and a stage with neither text nor script gets no
+  fragment, so its flag alone would complete nothing: its script settles its objectives
+  (`done`) and runs `CompleteQuest`.
+- The Talisman has no entry at all, so its quest appears only when it is found.
 
 <a id="silent-responses"></a>**Silent responses.** A route where the speaker says
 nothing (a menu's "Back", a line of Cyrus's the speaker does not answer) is an INFO

@@ -29,7 +29,7 @@ hear 900 005DAF3E Take this key
 ask "Why? What about the"
 hear 900 005DAF3E losing
 ask "What's the key for"
-until 900 GetStageDone RGCyrusLog 48090 == 1
+until 900 GetStageDone RGQuestLeague 48090 == 1
 until 300 player.GetItemCount RGItem08RustyKey >= 1
 end
 

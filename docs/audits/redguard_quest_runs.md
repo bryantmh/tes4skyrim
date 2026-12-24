@@ -174,6 +174,14 @@ Whiterun), so `press 5 Ready Weapon` lowers them; Siona as the victim (the brawl
   Lore 52 (54), aloe 6 each (15 for three), feather 9 (10), health potion 24 (25). A one-of-a-kind ware leaves the list.
 - No FormID moved; 26 DIAL and 89 INFO of the old buying menus are gone. No `redguard_main` case is reached.
 
+## Journal -- 🟢 13 quests in place of Cyrus's Log (2026-12-23)
+- `RGCyrusLog` is gone: its 138 entries are stages of 13 `RGQuest*` quests ([log quests](../commentary/tes4_export_redguard.md#log-quests)).
+  Stage numbers are unchanged; a case names the quest that holds the entry (`GetStageDone RGQuestLeague 47700`).
+- Seen in game at `nidal_iszara_kithral` and `ruins_door` (new game, stitched runs): Starting Out, Escape the Catacombs,
+  Contact the League, A Legendary Flask and Rescue Iszara completed.
+- N'Gasta's Amulet stays open there, rightly: it ends when Kotaro pays (48110), and no case collects the fee.
+- Not yet seen in game: the endings of the other seven, and the silver boat's mark (`TMRgBought`).
+
 ## Coverage
 Cyrus's log: 10 of the 138 entries the scripts write are reached by the cases (2026-12-16, last full run).
 

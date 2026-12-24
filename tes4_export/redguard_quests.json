@@ -1,0 +1,178 @@
+{
+ "quests": [
+  {
+   "id": "RGQuestStartingOut",
+   "name": "Starting Out",
+   "objectives": {"1": "Meet Tobias at the Draggin' Tale"},
+   "steps": {
+    "$001": {"show": [1]},
+    "$007": {"also": ["StartingOut:1"]},
+    "$006": {"also": ["StartingOut:1"]},
+    "$005": {"also": ["StartingOut:1"]},
+    "1": {"done": [1], "ends": true}
+   },
+   "talk": ["$082", "$084", "$081", "$003", "$071", "$098", "$008", "$014", "$074", "$075", "$099", "$101", "$087", "$086", "$085", "$036"]
+  },
+  {
+   "id": "RGQuestArchmagesRing",
+   "name": "The Archmage's Ring",
+   "objectives": {"1": "Visit Brother Nidal at the temple", "2": "Look for Brother Kithral, last seen heading for the park", "3": "Find Archmage Voa's ring"},
+   "steps": {
+    "$077": {"also": ["StartingOut:1"]},
+    "$004": {"show": [1], "also": ["StartingOut:1"]},
+    "$033": {"done": [1]},
+    "$034": {"show": [2], "done": [1]},
+    "$068": {"show": [3], "done": [1, 2]},
+    "$069": {"ends": true, "also": ["RazePalace:2"]}
+   },
+   "talk": ["$131", "$130", "$073", "$114", "$113", "$112", "$111", "$110"]
+  },
+  {
+   "id": "RGQuestRuins",
+   "name": "Investigate the Ruins",
+   "objectives": {"1": "Find a dwarven gear for the telescope"},
+   "steps": {
+    "$050": {"show": [1]},
+    "$124": {"show": [1]},
+    "$064": {"ends": true}
+   },
+   "talk": ["$140"]
+  },
+  {
+   "id": "RGQuestHaylesSoul",
+   "name": "Save Hayle's Soul",
+   "objectives": {"1": "Visit Hayle's family at their camp outside the city", "2": "Find a way to help Hayle's mother complete the ritual", "3": "Place the starstones at the serpent's head and tail", "4": "Install the gear in the observatory's gear room"},
+   "steps": {
+    "$021": {"show": [1]},
+    "$041": {"done": [1]},
+    "$095": {"show": [2], "done": [1]},
+    "$042": {"show": [3], "done": [1, 2]},
+    "$123": {"show": [4]},
+    "$051": {"done": [4]},
+    "$096": {"ends": true}
+   },
+   "talk": ["$142", "$141", "$079", "$136", "$135", "$097", "$046", "$039", "$122", "$045", "$044", "$043", "$125"]
+  },
+  {
+   "id": "RGQuestNgastasAmulet",
+   "name": "N'Gasta's Amulet",
+   "objectives": {"1": "Pick up the amulet from N'gasta", "2": "Deliver the amulet to Governor Richton", "3": "Collect the rest of the fee from Kotaro"},
+   "steps": {
+    "$002": {"show": [1]},
+    "$015": {"show": [2], "done": [1]},
+    "$132": {"show": [2], "done": [1]},
+    "$018": {"show": [3], "done": [1, 2], "also": ["Catacombs:1"]},
+    "$017": {"ends": true}
+   },
+   "talk": ["$129", "$128", "$138", "$137", "$134", "$104", "$102", "$088"]
+  },
+  {
+   "id": "RGQuestCatacombs",
+   "name": "Escape the Catacombs",
+   "objectives": {"1": "Escape from the catacombs"},
+   "steps": {
+    "1": {"show": [1], "text": "$018"},
+    "$070": {"ends": true}
+   },
+   "talk": []
+  },
+  {
+   "id": "RGQuestLeague",
+   "name": "Contact the League",
+   "objectives": {"1": "Signal the League from the lighthouse", "2": "Look for the Restless League at the Smuggler's Den", "3": "Learn the password to the Smuggler's Den", "4": "Get Lakene's wife's locket back from Rollo", "5": "Find Prnell's eyepiece", "6": "Prove to the captain that you are worthy of the League's attention", "7": "Learn the contents of Iszara's journal"},
+   "steps": {
+    "$019": {"show": [1]},
+    "$108": {"show": [2]},
+    "$094": {"show": [2]},
+    "$093": {"show": [2]},
+    "$024": {"show": [2, 3]},
+    "$100": {"show": [3]},
+    "$059": {"show": [3]},
+    "$028": {"show": [4]},
+    "$032": {"show": [5]},
+    "$031": {"done": [5]},
+    "$058": {"done": [3, 4]},
+    "$060": {"done": [2, 3, 6]},
+    "$061": {"done": [1]},
+    "$062": {"show": [6], "done": [1]},
+    "$066": {"show": [7], "done": [1, 2, 6]},
+    "$067": {"ends": true, "also": ["Iszara:1"]}
+   },
+   "talk": ["$049", "$107", "$105", "$023", "$029", "$030", "$027", "$016", "$109"]
+  },
+  {
+   "id": "RGQuestFlask",
+   "name": "A Legendary Flask",
+   "objectives": {"1": "Find Joto in the jail", "2": "Find the Flask of Lillandril", "3": "Search Krisandra's storehouse for the silver ship", "4": "Go back to Maiko for the map"},
+   "steps": {
+    "$020": {"show": [2]},
+    "$037": {"show": [1]},
+    "$038": {"show": [2], "done": [1], "also": ["Iszara:2"]},
+    "$026": {"show": [3]},
+    "1": {"done": [3]},
+    "$052": {"show": [4]},
+    "$053": {"done": [4]},
+    "$065": {"ends": true}
+   },
+   "talk": ["$022", "$090", "$092", "$091", "$089", "$025", "$013", "$012", "$011", "$009", "$078", "$072", "$080"]
+  },
+  {
+   "id": "RGQuestIszara",
+   "name": "Rescue Iszara",
+   "objectives": {"1": "Find out what became of Iszara", "2": "Face N'gasta at his tower", "3": "Win Iszara's soul back from Clavicus Vile", "4": "Restore Iszara's soul"},
+   "steps": {
+    "1": {"show": [1], "text": "$067"},
+    "2": {"show": [2], "text": "$038"},
+    "$126": {"done": [2]},
+    "$055": {"show": [3], "done": [1, 2]},
+    "$056": {"show": [4], "done": [3]},
+    "$057": {"ends": true, "also": ["SoulGem:1"]}
+   },
+   "talk": ["$139", "$133", "$127"]
+  },
+  {
+   "id": "RGQuestSoulGem",
+   "name": "Recover the Soul Gem",
+   "objectives": {"1": "Slay the dragon and recover the soul gem"},
+   "steps": {
+    "1": {"show": [1], "text": "$057"},
+    "$054": {"ends": true, "also": ["RazePalace:1"]}
+   },
+   "talk": ["$103", "$010"]
+  },
+  {
+   "id": "RGQuestRazePalace",
+   "name": "Raze the Palace",
+   "objectives": {"1": "Find someone who can restore Prince A'tor", "2": "Rid the Prince's body of the stasis field", "3": "Overthrow Lord Richton"},
+   "steps": {
+    "1": {"show": [1], "text": "$054"},
+    "2": {"done": [2]},
+    "$047": {"show": [2]},
+    "$048": {"show": [3], "done": [1, 2]},
+    "3": {"done": [1, 2, 3], "ends": true}
+   },
+   "talk": ["$121", "$120", "$119", "$118", "$117", "$116", "$115", "$040"]
+  },
+  {
+   "id": "RGQuestParrotsRiddle",
+   "name": "A Parrot's Riddle",
+   "objectives": {"1": "Dig up the gold, twenty-one paces the way the head faces"},
+   "steps": {
+    "$063": {"show": [1]},
+    "1": {"done": [1], "ends": true}
+   },
+   "talk": []
+  },
+  {
+   "id": "RGQuestTalisman",
+   "name": "Find the Talisman of Hunding",
+   "objectives": {},
+   "steps": {
+    "1": {"ends": true}
+   },
+   "talk": []
+  }
+ ],
+ "script_marks": {"ISLAND/HEADGOLD/AddItem": "ParrotsRiddle:1", "ISLAND/XHUNDING/AddItem": "Talisman:1", "EXTPALAC/RICHTONP/WonGame": "RazePalace:3"},
+ "item_marks": {"42": "Flask:1"}
+}

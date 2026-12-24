@@ -488,6 +488,8 @@ class Translator:
             expr, category = self.function_call(st, name, call.args, pre, False)
         st.on_player, st.call_address, st.on_object = False, -1, ''
         st.count(name, category)
+        mark = st.ctx.log_mark(name)
+        pre += ['  S_AddLog({}, {})'.format(*mark)] if mark else []
         other = bool(call.target) and call.target != 'Me'
         out += pre + ([f'  {self.on(st, call.target)}'] if other else [])
         out += self._call_body(call, name, expr, nxt) + (['  On(None)'] if other else [])
@@ -685,9 +687,12 @@ def _open_shell(tr: Translator, st: State, name: str, args: tuple, pre: list):
 
 
 def _add_log(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """AddLog: the log quest's stage."""
+    """AddLog: the entry's quest and stage."""
     tag = _Args(tr, st, args, pre).const(0)
-    return (f'S_AddLog({st.ctx.log_stage(tag)})', NATIVE) if tag is not None else ('S_AddLog(0)', APPROXIMATE)
+    if tag is None:
+        return 'S_None() ; AddLog: entry worked out at run time', APPROXIMATE
+    entry = st.ctx.log_entry(tag)
+    return ('S_AddLog({}, {})'.format(*entry) if entry else 'S_None() ; AddLog: no text'), NATIVE
 
 
 def _load_world(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:

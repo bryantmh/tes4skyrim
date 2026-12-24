@@ -6,7 +6,7 @@ text: the main menu's listed whenever their conditions pass (DIAL DATA.Flags top
 choices. Every route (redguard_routes) is a response on its topic: Cyrus's first line its prompt, the speaker's
 lines its responses, a later line of Cyrus's a one-choice child topic; it ends in the next menu's topics as choices
 or a goodbye. Conditions are globals, one per Redguard flag and actor variable; a response's result script sets
-them, gives items, attacks and writes Cyrus's log (quest RGCyrusLog, a stage per entry). An opening the speaker
+them, gives items, attacks and writes Cyrus's log (redguard_quests). An opening the speaker
 starts is their GREETING.
 See: docs/commentary/tes4_export_redguard.md#dialogue
 """
@@ -19,6 +19,7 @@ from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
 from .redguard_merchants import wares
 from .redguard_items import form_number
+from .redguard_quests import QuestLog
 from .redguard_routes import EQ, Cursor, Talk, follow, menu_items
 from .redguard_script import function_names, sentence_case, tag_string
 
@@ -31,7 +32,7 @@ OPERATORS = (0x00, 0x20, 0x80, 0x40, 0xA0, 0x60)
 GOODBYE, TOP_LEVEL = 0x01, 0x02
 #: TES4 QUST DATA.Flags: start game enabled.
 START_GAME_ENABLED = 0x01
-DIALOGUE_QUEST, LOG_QUEST = 'RGDialogue', 'RGCyrusLog'
+DIALOGUE_QUEST = 'RGDialogue'
 #: The one DIAL every topic of a kind shares, by EditorID.
 SHARED = {'greeting': 'GREETING', 'barter': 'Barter'}
 #: Oblivion's engine-fixed Barter topic, and its DIAL DATA.Type (Service).
@@ -61,7 +62,7 @@ def pick_global(actor: str, menu: int) -> str:
 
 
 class Dialogue:
-    """The run's conversations: topics, globals, Cyrus's log stages and the voice lines to write."""
+    """The run's conversations: topics, globals, Cyrus's log and the voice lines to write."""
 
     def __init__(self, run, people):
         """Read the tables; `people` is redguard_actors.People after every person is made."""
@@ -69,10 +70,10 @@ class Dialogue:
         self.run, self.people = run, people
         self.names, self.flag_defs = function_names(library.soup_def()), library.flags()
         self.rtx = library.rtx_entries()
-        self.rtx_order = {tag: i for i, tag in enumerate(self.rtx)}
         self.nouns = people.nouns
-        self.quest, self.log = run.form_id(f'qust:{DIALOGUE_QUEST}'), run.form_id(f'qust:{LOG_QUEST}')
-        self.globals, self.stages, self.edids = {}, {}, set()
+        self.log = QuestLog(run, self.rtx, self.nouns)
+        self.quest = run.form_id(f'qust:{DIALOGUE_QUEST}')
+        self.globals, self.edids = {}, set()
         #: Pick global -> the item of its menu that ends the conversation (the player leaving the dialogue).
         self.leaves = {}
         self.topics, self.voices, self.unhandled = [], [], Counter()
@@ -110,20 +111,13 @@ class Dialogue:
                 self.globals[key] = (f'RGVar{sanitize(actor)}{index}', initial)
         return self.globals[key][0]
 
-    def log_stage(self, tag: int) -> int:
-        """Cyrus's log stage for an AddLog entry: ten times one plus its place in ENGLISH.RTX's index; 0 for a tag
-        the RTX lacks (an entry with no text, which Redguard's log shows nothing for).
-
-        See: docs/commentary/tes4_export_redguard.md#log-stages
-        """
-        t = tag_string(tag)
-        if t not in self.rtx_order:
-            return 0
-        return self.stages.setdefault(t, (self.rtx_order[t] + 1) * 10)
+    def log_entry(self, tag: int):
+        """(quest index, stage) of an AddLog entry, None when it has no text."""
+        return self.log.entry(tag_string(tag))
 
 
 def export_dialogue(run, people, scenes) -> Dialogue:
-    """Every conversation of `scenes`, for `write_dialogue` to write once the scripts have added their log stages."""
+    """Every conversation of `scenes`, for `write_dialogue` to write after the scripts are made."""
     dialogue = Dialogue(run, people)
     add = run.library.function_id('menuAddItem')
     made = 0
@@ -314,8 +308,8 @@ class Conversation:
             if e[0] == 'give' and e[1] in self.d.items:
                 verb = 'AddItem' if e[2] > 0 else 'RemoveItem'
                 lines.append(f'player.{verb} {self.d.items[e[1]][1]} {abs(e[2])}')
-            elif e[0] == 'log' and self.d.log_stage(e[1]):
-                lines.append(f'SetStage {LOG_QUEST} {self.d.log_stage(e[1])}')
+            elif e[0] == 'log' and self.d.log_entry(e[1]):
+                lines.append(self.d.log.set_stage(self.d.log_entry(e[1])))
         for e in effects:
             if e[0] == 'load':
                 self.d.places.add(e[1:])
@@ -412,18 +406,10 @@ def _info_lines(d: Dialogue, parent: str, info: dict, fids: dict) -> list:
 
 
 def _quests(d: Dialogue) -> None:
-    """The dialogue quest (running from the start) and Cyrus's log, a stage per entry."""
+    """The dialogue quest (running from the start) and the quests of Cyrus's log."""
     d.run.out['QUST'].append((d.quest, [f'EditorID={DIALOGUE_QUEST}', 'FULL=Redguard Dialogue',
                                         f'DATA.Flags={START_GAME_ENABLED}', 'DATA.Priority=40']))
-    if not d.stages:
-        return
-    lines = [f'EditorID={LOG_QUEST}', "FULL=Cyrus's Log", 'DATA.Flags=0', 'DATA.Priority=50',
-             f'StageCount={len(d.stages)}']
-    for i, (tag, stage) in enumerate(sorted(d.stages.items(), key=lambda kv: kv[1])):
-        entry = d.rtx.get(tag)
-        lines += [f'Stage[{i}].Index={stage}', f'Stage[{i}].LogCount=1', f'Stage[{i}].Log[0].Flags=0',
-                  f'Stage[{i}].Log[0].Text={escape_value(sentence_case(entry.text, d.nouns) if entry else tag)}']
-    d.run.out['QUST'].append((d.log, lines))
+    d.log.write()
 
 
 def voice_folder(run, race: str, female: bool) -> Path:

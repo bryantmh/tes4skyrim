@@ -192,7 +192,7 @@ GAMES = (
     ('Fallout 3', 'Fallout3.esm', '', (('Main quest', r'(mq|cg)\d'),), 'medium'),
     ('Fallout: New Vegas', 'FalloutNV.esm', '', (('Main quest', r'v(mq|cg)\d'),), 'low'),
 )
-#: (game, case stage, confidence) of Redguard, whose data holds no quests (one log, `RGCyrusLog`).
+#: (game, case stage, confidence) of Redguard, whose data holds no quests (one log; ours are redguard_quests.json).
 STORY_GAME = ('Redguard (experimental)', 'redguard', 'low')
 #: (questline, quest, prefixes of its case files) per UESP Redguard:Quests, its walkthrough split of the story.
 STORY_QUESTS = (

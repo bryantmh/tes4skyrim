@@ -13,7 +13,8 @@ Form[] Property KeptItems Auto
 {The items the player can't drop or sell while he has them (Give).}
 FormList Property Sounds Auto
 FormList Property Lines Auto
-Quest Property LogQuest Auto
+Quest[] Property LogQuests Auto
+{The quests Cyrus's log is told in, by the translator's number (redguard_quests.json's order).}
 Spell Property Fireball Auto
 Spell Property Breath Auto
 Spell Property Zap Auto
@@ -329,17 +330,15 @@ Function MapChanged()
   EndIf
 EndFunction
 
-; Cyrus's log (Redguard's AddLog): the entry's stage set on the log quest, started if it isn't running; the stage's
-; own fragment shows its objective and completes the one before, as for every converted journal stage.
-Function AddLog(Int stage)
-  If !LogQuest || stage <= 0
-    Return
+; Cyrus's log (Redguard's AddLog): the entry's stage set on its quest, started if it isn't running; the stage's own
+; fragment shows and completes the objectives.
+Function AddLog(Int questNumber, Int stage)
+  Quest q = LogQuests[questNumber]
+  If !q.IsRunning()
+    q.Start()
   EndIf
-  If !LogQuest.IsRunning()
-    LogQuest.Start()
-  EndIf
-  If !LogQuest.IsStageDone(stage)
-    LogQuest.SetStage(stage)
+  If !q.IsStageDone(stage)
+    q.SetStage(stage)
   EndIf
 EndFunction
 

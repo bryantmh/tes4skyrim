@@ -2,7 +2,7 @@
 # activation with the gold carried, then his LoadWorld). Cyrus walks there from the temple (cow: the boatman's cell;
 # the boat sails to its dock, RALC location 2, at the start). The necromancer greets Cyrus at his tower gate. With no
 # contractor sent first, his greeting's one-choice chain plays through to the delivery job, which gives the amulet
-# (RGItem11Amulet) and writes RGCyrusLog stage 48130.
+# (RGItem11Amulet) and writes RGQuestNgastasAmulet stage 48130.
 
 case ngasta_boat
 run
@@ -32,7 +32,7 @@ ask "And then we'll talk about Iszara?"
 ask "Go on, then."
 ask "I can do that"
 ask "What do you mean?"
-until 900 GetStageDone RGCyrusLog 48130
+until 900 GetStageDone RGQuestNgastasAmulet 48130
 until 300 player.GetItemCount RGItem11Amulet >= 1
 bye
 until 1800 007E2A5E.GetDisabled == 1
