@@ -13,7 +13,7 @@ from tes4_export import redguard_swaps as swaps
 from tes4_export.redguard_scene import skyrim_rotation
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / 'assets/redguard/visual_overhaul'))
-from nif_export import build_shape, lighting
+from asset_convert.nif.shape_export import build_shape, lighting
 
 #: A cup 16 high, its origin in its middle.
 CUP = [(x, y, z) for x in (-5, 5) for y in (-5, 5) for z in (-8, 8)]

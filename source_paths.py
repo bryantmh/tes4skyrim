@@ -95,7 +95,7 @@ def _registry_path(game: str) -> str:
         if path and os.path.isdir(data):
             return data
     folder = _STEAM_FOLDERS.get(game)
-    found = [p for p in _steam_installs() if folder and os.path.basename(p) == folder]
+    found = [p for p in steam_installs() if folder and os.path.basename(p) == folder]
     return os.path.join(found[0], "Data") if found and os.path.isdir(os.path.join(found[0], "Data")) else ""
 
 
@@ -112,7 +112,7 @@ def _registered_installs() -> list:
     return [p for p in out if p]
 
 
-def _steam_installs() -> list:
+def steam_installs() -> list:
     """Every game folder in every Steam library."""
     steam = _reg_value(winreg and winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")
     if not steam:
@@ -155,7 +155,7 @@ def installed_game_dirs(masters) -> list:
     See: docs/reference/pipeline.md#game-data-path-detection
     """
     out, seen = [], set()
-    for install in _registered_installs() + _steam_installs():
+    for install in _registered_installs() + steam_installs():
         for name in _DATA_NAMES:
             data = os.path.normpath(os.path.join(install, name))
             key = os.path.normcase(data)

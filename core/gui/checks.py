@@ -31,7 +31,7 @@ DXSDK_MEMBER = r"DXSDK\Utilities\bin\x86\xWMAEncode.exe"
 XWMA_TARGET = XWMAENCODE
 #: The phases whose tools Setup reports, in run order.
 PHASES = ("export", "meshes", "speedtrees", "creatures", "import", "sounds", "scripts", "lod",
-          "pack_bsa", "pack_zip")
+          "pack_bsa", "remaster", "pack_zip")
 #: Face Discoloration Fix: converted NPCs ship no FaceGen, and without it the engine draws their faces dark.
 FACE_FIX_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/42441"
 #: (Setup key, title, SKSE plugin glob, why) of each recommended SKSE plugin, in display order.

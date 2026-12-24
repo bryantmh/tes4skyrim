@@ -404,6 +404,7 @@ SUBSTEPS = {
                 ("Morroblivion companion", r"Morroblivion Hybrid\.esp\] Importing")),
     "sounds": (("Voices", None), ("Sounds", r"^  \[Non-voice sounds\]"), ("Music", r"\] Converting music to xWMA")),
     "scripts": (("Translating scripts", None), ("Compiling", r"\] Compiling \d+ Papyrus scripts")),
+    "remaster": (("Redrawing items", None),),
 }
 
 

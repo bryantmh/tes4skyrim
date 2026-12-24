@@ -76,6 +76,9 @@ redguard_voices/
 # Redguard voice treble pack: downloaded by the export (or built).
 redguard_treble/
 
+# Oblivion Remastered item models: the downloaded unpacker, and the packages it unpacks during a conversion.
+/remaster/
+
 # Redguard visual overhaul: the pack users download (or pack.py builds), and Blender files no build reads.
 redguard_overhaul/
 assets/redguard/visual_overhaul/**/*.blend

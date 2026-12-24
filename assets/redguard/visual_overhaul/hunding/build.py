@@ -16,7 +16,7 @@ sys.path[:0] = [str(ROOT), str(SOURCE.parent), str(SOURCE.parent / "town"),
 from asset_convert.nif.render_shapes import replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
 from core.subprocess_flags import POPEN_FLAGS
-from nif_export import build_shape, corner_payload, lighting
+from asset_convert.nif.shape_export import build_shape, corner_payload, lighting
 from overhaul_build import ARCHIVE, OUTPUT, model_references, publish
 from refine import read_shell
 from remodel import BLENDER, Model, build_shapes, skin_files

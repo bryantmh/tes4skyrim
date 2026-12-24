@@ -17,7 +17,7 @@ import numpy as np
 
 from asset_convert.nif.render_shapes import diffuse_of, replace_geometry, shapes_of
 from asset_convert.nif.sse_nif import NifFormat, read_nif
-from nif_export import build_shape, lighting
+from asset_convert.nif.shape_export import build_shape, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
 from remodel import BLENDER, WORK, bake_openness, build_shapes, finish_job, payloads, shaded

@@ -39,7 +39,7 @@ NOT_FOLLOWED = ("matplotlib", "tkinter", "pytest", "IPython", "pandas", "sympy",
 WHOLE_PACKAGES = ("tes5_import.navmesh",)
 #: The tracked files and folders the app reads at run time; nothing else ships (folders end in "/").
 SHIPPED = ("TESGameSelect/scripts/source/", "asset_convert/generated/", "asset_convert/nif/nif.xml",
-           "asset_convert/nif/PYFFI_LICENSE.rst", "core/gui/ui/", "docs/assets/banner.png",
+           "asset_convert/nif/PYFFI_LICENSE.rst", "asset_convert/remaster/retoc.json", "core/gui/ui/", "docs/assets/banner.png",
            "docs/assets/favicon.ico", "external/", "native/dist/", "navmesh_pins/", "script_convert/data/",
            "script_convert/papyrus_reserved.txt", "script_convert/static_scripts/", "tes4_export/",
            "tes5_import/generated/", "tes_runtime/dist/", "tes_runtime/havok_world_size/HavokWorldSize.ini",

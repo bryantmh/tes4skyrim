@@ -64,6 +64,8 @@ STEPS = [
      "Convert voice files to XWM and copy sounds",               True,  True),
     ("scripts",            "--scripts-only",       "7. Scripts",
      "Convert source scripts to Papyrus",        True,  True),
+    ("remaster",           "--remaster-only",      "8. Remastered Items",
+     "Draw ingredients and misc items with Oblivion Remastered's models", True,  True),
 ]
 
 def step_names(keys) -> str:

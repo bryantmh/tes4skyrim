@@ -53,6 +53,7 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^papyrus_compile\.py$",    ["7. Scripts"]),
     (r"^navmesh_pins/",           ["5. Import"]),
 
+    (r"^asset_convert/remaster/",              ["8. Remastered Items"]),
     (r"^asset_convert/(?:\w+/)*bsa_extract\.py",        ["1. Export"]),
     (r"^asset_convert/(?:\w+/)*(spt_\w+|flipbook)\.py", ["3. SpeedTrees"]),
     (r"^asset_convert/(?:\w+/)*(creature_pipeline|hkx_\w+|animation_data|"
@@ -124,6 +125,7 @@ PHASE_STEPS: dict[str, list[str]] = {
     "phase_lod":                ["Create LOD"],
     "phase_modify_body_meshes": ["Body Slot Patch"],
     "phase_pack":               REPACK_STEPS,
+    "phase_remaster":           ["8. Remastered Items"],
     "phase_pack_zip":           [],
 }
 

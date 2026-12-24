@@ -368,6 +368,12 @@ _REQUIREMENTS = {
 
     'pack_bsa': [],
 
+    'remaster': [
+        lambda: _native_missing('_nifcore_native', 'Writing the redrawn item meshes'),
+        lambda: _pip('numpy', 'numpy', 'Reading Oblivion Remastered meshes'),
+        lambda: _pip('PIL', 'Pillow', 'Reading Oblivion Remastered textures'),
+    ],
+
     'pack_zip': [],
 
     # Both zip with the stdlib and need nothing installed, listed for the same
@@ -388,6 +394,7 @@ PHASE_LABELS = {
     'lod':          'LOD',
     'skyrim_patch': 'Body Slot Patch',
     'pack_bsa':     'Pack BSAs',
+    'remaster':     'Remastered Items',
     'pack_zip':     'Pack Mod Zip',
     'pack_lod':     'Pack LOD',
 }

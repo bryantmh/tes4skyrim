@@ -68,6 +68,7 @@ from asset_convert.sources import hybrid_assets, output_files, source_registry, 
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
+from asset_convert.remaster import install as remaster_install
 from convert_cli import (SCOPED_STEPS, apply_config_overrides, build_parser,
                          selected_steps, unscoped_steps)
 import preflight
@@ -895,6 +896,20 @@ def phase_pack(file_name: str, config: dict, output_dir: str = None):
 
 
 # ===========================================================================
+# REMASTERED ITEMS
+# ===========================================================================
+
+def phase_remaster(file_name: str, config: dict, output_dir: str = None):
+    """Build the plugin's remastered items mod, or remove it when the original models are chosen.
+
+    See: docs/commentary/asset_convert_remaster.md#step
+    """
+    from asset_convert.remaster.item_models import convert_items
+
+    return convert_items(file_name, config, str(DATA_ROOT / "export"), output_dir or str(DATA_ROOT / "output"))
+
+
+# ===========================================================================
 # Phase 12: PACK ZIP ARCHIVES
 # ===========================================================================
 
@@ -1075,6 +1090,7 @@ def _phase_runners(run) -> dict:
         'skyrim_patch': lambda _fn: phase_modify_body_meshes(
             run.tes5_data, plugins=a.patch_plugins, output_dir=out),
         'pack_bsa': lambda fn: phase_pack(fn, cfg, output_dir=out),
+        'remaster': lambda fn: phase_remaster(fn, cfg, output_dir=out),
         'pack_zip': lambda fn: phase_pack_zip(fn, cfg, output_dir=out),
     }
 
@@ -1100,7 +1116,7 @@ def _work(steps, order, run) -> dict:
             'scope': {'only': a.only, 'mesh_subdirs': a.mesh_subdirs},
             'same': [run.output_dir, run.tes4_data, a.config, a.textures_only,
                      a.parallax, a.skip_hair, a.two_sided_collision,
-                     a.no_engine_branches, a.patch_plugins]}
+                     a.no_engine_branches, a.patch_plugins, a.item_models, a.remaster_dir]}
 
 
 def _forget_summaries(order, run) -> None:
@@ -1135,6 +1151,8 @@ def _run_steps(steps, order, run) -> tuple:
     for step in steps:
         title, key, scope = PHASE_INFO[step]
         targets = _phase_targets(scope, order, asset_only)
+        if step == 'remaster':
+            targets = [fn for fn in targets if remaster_install.has_work(fn, run.config, run.output_dir)]
         if key in _version.GROUP_STEPS:
             targets = _version.first_of_each_mod(targets)
         if not targets:

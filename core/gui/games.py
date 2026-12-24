@@ -20,8 +20,8 @@ from asset_convert.sources import mod_ingest, source_files, source_registry
 from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_folders
 from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_index
 from core.collision_options import OBLIVION_PLUGINS
-from core.gui import eta, mods
-from core.gui.config import EXPORT_DIR, STEPS, scan_plugins
+from core.gui import eta, mods, remaster
+from core.gui.config import EXPORT_DIR, STEPS, load_config, scan_plugins
 from output_layout import FINISHED_DIR_NAME, asset_root, paths
 from source_paths import find_game_path, installed_game_dirs
 from tes4_export.export_redguard import CONFIG_KEY as REDGUARD_KEY
@@ -271,6 +271,8 @@ def _available(plugin: str, mod, tes3: bool) -> set:
             caps = mod_ingest.capabilities_for(asset_root(EXPORT_DIR, mod["entry"].get("plugin") or plugin),
                                                has_plugin=not mod["asset_only"])
         steps &= mod_ingest.available_steps(caps)
+    if not remaster.step_available(plugin, load_config()):
+        steps.discard(remaster.STEP)
     return steps - TES3_SKIPPED if tes3 else steps
 
 

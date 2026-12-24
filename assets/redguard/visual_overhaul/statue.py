@@ -21,7 +21,7 @@ from asset_convert.nif.render_shapes import replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
 from cage_sculpt import Clay, capped, load_cage, save_fields, spline
 from core.subprocess_flags import POPEN_FLAGS
-from nif_export import build_shape, corner_payload, lighting
+from asset_convert.nif.shape_export import build_shape, corner_payload, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
 from remodel import BLENDER, BRONZE, model_shapes, skin_files

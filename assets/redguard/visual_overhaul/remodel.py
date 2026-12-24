@@ -17,7 +17,7 @@ import numpy as np
 from asset_convert.nif.render_shapes import replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
 from core.subprocess_flags import POPEN_FLAGS
-from nif_export import build_shape, cut_out, lighting
+from asset_convert.nif.shape_export import build_shape, cut_out, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
 from asset_convert.nif.rigged import rig_geometry

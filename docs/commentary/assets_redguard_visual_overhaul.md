@@ -20,7 +20,7 @@ Which models to remodel, and which a vanilla Skyrim mesh should replace instead,
 - **Loose overrides.** The overhaul is its own mod, `output/Redguard Visual Overhaul`: loose `meshes/` and
   `textures/` that win over `Redguard.bsa`. It ships no plugin, so it can be added or removed at any time.
 - **Same path, new render geometry, original collision.** Each family's `build.py` reads the converted NIF from
-  `output/Redguard.esm/Redguard.bsa` (`model_references`) as its base form, and `nif_export.replace_geometry` swaps
+  `output/Redguard.esm/Redguard.bsa` (`model_references`) as its base form, and `render_shapes.replace_geometry` swaps
   its render shapes for the remodel while keeping the converted Havok collision byte for byte. The player still
   walks on and bumps into exactly what the conversion built, so navmesh and placement stay valid.
 - **Textures** go to `textures/redguard/<family>/` (`palm_remodel`, `harbor_boats`, `island_plants`,

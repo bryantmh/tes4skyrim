@@ -9,7 +9,7 @@ See: docs/commentary/core_gui.md#choose
 import os
 
 from asset_convert.sources.source_registry import label_for_directory
-from core.gui import eta, games, mods, morrowind, redguard, runner
+from core.gui import eta, games, mods, morrowind, redguard, remaster, runner
 from core.gui.config import EXPORT_DIR, STEPS, scan_mesh_subdirs, scan_plugins
 from core.gui.window import Pick, model, paint_rail, pick_row
 
@@ -69,7 +69,7 @@ class ChooseView:
         ui.clear_plugin = self._clear
         ui.use_mode = self._use_mode
         ui.mode_switch = self._switch_mode
-        ui.mode_action = self._export_for_hybrid
+        ui.mode_action = self._mode_action
         ui.start_run = self.start
         ui.import_toggle_sub = self._import_sub
         ui.import_toggle_plugin = self._import_plugin
@@ -142,12 +142,16 @@ class ChooseView:
         self.ctx.ui.query = ""
         self.paint_game()
 
-    @staticmethod
-    def _asks(game):
-        """The module asking how `game` converts (Morrowind's mode, Redguard's models), or None for the others."""
+    def _asks(self, game):
+        """The module asking how `game` converts (Morrowind's mode, Redguard's models, Oblivion's and Nehrim's item
+        models), or None for the others."""
         if not game:
             return None
-        return redguard if game["id"] == games.REDGUARD_ID else morrowind if game["tes3"] else None
+        if game["id"] == games.REDGUARD_ID:
+            return redguard
+        if game["tes3"]:
+            return morrowind
+        return remaster if remaster.is_offered(r["name"] for r in self.rows.get(game["id"], [])) else None
 
     def _mode_name(self, game) -> str:
         """The answer saved for how `game` converts, or ""."""
@@ -181,7 +185,7 @@ class ChooseView:
         asks = self._asks(g)
         ui.ask_mode = asks is not None and not asks.mode_asked(self.ctx.session.cfg)
         if asks is not None:
-            ui.mode_options = model(asks.mode_options())
+            ui.mode_options = model(asks.mode_options(self.ctx.session.cfg) if asks is remaster else asks.mode_options())
             ui.throw_options = model(morrowind.throw_options() if asks is morrowind else [])
             ui.creature_options = model(redguard.creature_options(self.ctx.session.cfg) if asks is redguard else [])
             ui.pending_creatures = redguard.creature_index(self.ctx.session.cfg)
@@ -445,6 +449,22 @@ class ChooseView:
         self.reload(keep=games.REDGUARD_ID)
         self.paint_game()
 
+    def _mode_action(self) -> None:
+        """The button on a choice: find Oblivion Remastered, or export what Morrowind's hybrid mode needs."""
+        if self._asks(self.game) is not remaster:
+            self._export_for_hybrid()
+            return
+        picked = self.ctx.pick_folder("Oblivion Remastered's install folder")
+        if not picked:
+            return
+        if not remaster.save_folder(self.ctx.session, picked):
+            self.ctx.ui.dialog = ""
+            self.ctx.info("Oblivion Remastered", f"{picked} does not hold Oblivion Remastered. Choose the folder Steam "
+                          "installs it in (steamapps\\common\\Oblivion Remastered).")
+            return
+        self.paint_game()
+        self.ctx.ui.mode_choice = remaster.mode_index(remaster.ITEMS_REMASTER)
+
     def _export_for_hybrid(self) -> None:
         """Find Morrowind_ob.esm (a registered folder, else the user picks it), export it, then use hybrid.
 
@@ -480,6 +500,11 @@ class ChooseView:
         """The change-mode dialog's Save button (Morrowind's: the mode, and the thrown weapons' animations)."""
         ui = self.ctx.ui
         ui.dialog = ""
+        if self._asks(self.game) is remaster:
+            remaster.save_mode(self.ctx.session, ui.mode_choice)
+            self.reload(keep=self.game["id"])
+            self.paint_game()
+            return
         if self._asks(self.game) is redguard:
             self._save_models(ui.mode_choice, ui.creature_choice)
             return

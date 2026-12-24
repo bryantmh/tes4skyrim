@@ -1,0 +1,97 @@
+"""The tables of a cooked Unreal Engine 5.3 package, as `retoc to-legacy` writes it: .uasset header and .uexp data."""
+import struct
+from pathlib import Path
+
+#: What every package starts with.
+PACKAGE_TAG = 0x9E2A83C1
+#: The package flag of a cook without editor data, which leaves out the localization id.
+NO_EDITOR_DATA = 0x80000000
+
+
+class _Reader:
+    """Values read one after another from bytes."""
+
+    def __init__(self, data: bytes, at: int = 0):
+        """Start at offset `at`."""
+        self.data, self.at = data, at
+
+    def unpack(self, fmt: str):
+        """The value (or tuple of values) of the struct format `fmt`."""
+        values = struct.unpack_from(fmt, self.data, self.at)
+        self.at += struct.calcsize(fmt)
+        return values if len(values) > 1 else values[0]
+
+    def string(self) -> str:
+        """A string saved with its length: negative for UTF-16."""
+        length = self.unpack('<i')
+        size, codec = (-2 * length, 'utf-16-le') if length < 0 else (length, 'latin-1')
+        text = self.data[self.at:self.at + size].decode(codec)
+        self.at += size
+        return text.rstrip('\0')
+
+
+class Package:
+    """One package: its `names`, `imports` as (name, outer index) and `exports` as (name, size, offset)."""
+
+    def __init__(self, header: Path):
+        """Read the header `header` and the export data beside it."""
+        raw = header.read_bytes()
+        self.data = header.with_suffix('.uexp').read_bytes()
+        r = _Reader(raw)
+        if r.unpack('<I') != PACKAGE_TAG:
+            raise ValueError(f'{header} is not a package')
+        r.at += 4 * 5
+        custom_versions = r.unpack('<i')
+        r.at += 20 * custom_versions
+        self.header_size = r.unpack('<i')
+        r.string()
+        flags = r.unpack('<I')
+        name_count, name_offset = r.unpack('<ii')
+        r.at += 8
+        if not flags & NO_EDITOR_DATA:
+            r.string()
+        r.at += 8
+        export_count, export_offset, import_count, import_offset = r.unpack('<iiii')
+        self.names = self._names(_Reader(raw, name_offset), name_count)
+        self.imports = self._imports(_Reader(raw, import_offset), import_count)
+        self.exports = self._exports(_Reader(raw, export_offset), export_count)
+
+    @staticmethod
+    def _names(r: _Reader, count: int) -> list:
+        """The name table: each a string and its hash."""
+        out = []
+        for _ in range(count):
+            out.append(r.string())
+            r.at += 4
+        return out
+
+    def _name(self, r: _Reader) -> str:
+        """A reference to the name table, with its number suffix."""
+        index, number = r.unpack('<ii')
+        return self.names[index] + (f'_{number - 1}' if number else '')
+
+    def _imports(self, r: _Reader, count: int) -> list:
+        """The import table."""
+        out = []
+        for _ in range(count):
+            r.at += 16
+            outer = r.unpack('<i')
+            out.append((self._name(r), outer))
+            r.at += 4
+        return out
+
+    def _exports(self, r: _Reader, count: int) -> list:
+        """The export table."""
+        out = []
+        for _ in range(count):
+            r.at += 16
+            name = self._name(r)
+            r.at += 4
+            out.append((name, *r.unpack('<qq')))
+            r.at += 4 * 13
+        return out
+
+    def largest_body(self) -> bytes:
+        """The saved bytes of the largest export: a mesh package's mesh."""
+        _, size, offset = max(self.exports, key=lambda e: e[1])
+        return self.data[offset - self.header_size:][:size]

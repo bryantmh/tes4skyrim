@@ -315,6 +315,13 @@ compares the masters in the last export's header with the ones the next would ha
 and Scripts records when they differ. That covers a changed choice, an Oblivion converted or removed since, and a
 Redguard converted by an older version.
 
+<a id="item-models"></a>**Oblivion's and Nehrim's item models** (`core/gui/remaster.py`) use the same dialog, but are never
+asked for: the header shows "Original items", and Change offers Oblivion Remastered's
+([what it does](asset_convert_remaster.md)). The card says where that game was found (a Steam library, else the folder its
+button picks, which may be the install folder or any folder in it) and what it still downloads. The choice covers both
+games. It owes one small step of its own, Remastered Items, which only a plugin with that choice lists
+(`games._available`): while the remaster is chosen, or while its mod is still in the output and has to go.
+
 <a id="redguard"></a>**Redguard** has no plugin file: its one plugin, `Redguard.esm`, is made from the install
 that `redguardSource` names (the installed folder or the install disc;
 [export](tes4_export_redguard.md#export)). `list_games` adds a `redguard` card, with that single row,

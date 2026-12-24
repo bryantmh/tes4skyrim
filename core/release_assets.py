@@ -63,7 +63,7 @@ def download(url: str, dest: str, label: str, quiet: bool = False, timeout: int 
 
 
 def read_pin(pin_file) -> dict:
-    """The pin `pin_file` holds: the `release` carrying a pack and the pack's `sha256`."""
+    """The pin `pin_file` holds: a pack's `sha256`, and the `release` carrying it or the `url` it has elsewhere."""
     with open(pin_file, encoding='utf-8') as handle:
         return json.load(handle)
 
@@ -79,7 +79,8 @@ def pinned_pack(pin_file, path, label: str, allowed: bool = True):
     path = Path(path)
     if has_pack(pin_file, path):
         return path
-    url = f'https://github.com/{CACHE_REPO}/releases/download/{read_pin(pin_file)["release"]}/{path.name}'
+    pin = read_pin(pin_file)
+    url = pin.get('url') or f'https://github.com/{CACHE_REPO}/releases/download/{pin["release"]}/{path.name}'
     if not allowed:
         print(f'  {label}: downloads are off. Put {url} in {path.parent}.')
         return None

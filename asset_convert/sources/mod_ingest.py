@@ -889,6 +889,7 @@ STEP_REQUIREMENTS = {
     'creatures':  ('plugin',),
     'sounds':     ('sound',),
     'pack':       (),
+    'remaster':   ('plugin',),
     'pack_zip':   (),
 }
 

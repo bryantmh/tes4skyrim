@@ -5,6 +5,7 @@ Split out of convert.py.  Nothing here runs a phase.
 
 import argparse
 
+from asset_convert.remaster import install as remaster
 from core.collision_options import OBLIVION_PLUGINS
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
 from tes4_export import redguard_overhaul, text_encoding
@@ -23,6 +24,7 @@ STEP_FLAGS = (
     ('lod', 'lod_only'),
     ('skyrim_patch', 'modify_body_meshes'),
     ('pack_bsa', 'pack_only'),
+    ('remaster', 'remaster_only'),
     ('pack_zip', 'pack_zip_only'),
 )
 
@@ -51,12 +53,15 @@ _ONLY_FLAGS = (
     ("--modify-body-meshes", "Write the body-slot patch over a Skyrim load order"),
     ("--scripts-only", "Convert TES4 scripts to Papyrus .psc source"),
     ("--pack-only", "Pack output assets into Skyrim SE BSA archives"),
+    ("--remaster-only", "Redraw Oblivion's or Nehrim's ingredients and misc items with "
+                        "Oblivion Remastered's models, or undo it (--item-models)"),
     ("--pack-zip-only", "Zip converted plugin/BSA files for distribution"),
 )
 
 
 def selected_steps(args) -> list:
-    """The steps this run executes, in run order; any `PACKED_OUTPUT_STEPS` step brings the pack.
+    """The steps this run executes, in run order; any `PACKED_OUTPUT_STEPS` step brings the pack, and Meshes the
+    remastered items, which carry the converted models' collision.
 
     See: docs/commentary/asset_convert_bsa.md#archive-only-output
     """
@@ -67,12 +72,15 @@ def selected_steps(args) -> list:
                   or {step for step, _flag in STEP_FLAGS if step not in NOT_DEFAULT})
     if chosen & PACKED_OUTPUT_STEPS:
         chosen.add('pack_bsa')
+    if 'meshes' in chosen:
+        chosen.add('remaster')
     return [step for step, _flag in STEP_FLAGS if step in chosen]
 
 
 def unscoped_steps(args, steps: list) -> list:
-    """The selected steps `--only` cannot narrow; empty when it was not given. The pack is incremental."""
-    return [step for step in steps if step not in SCOPED_STEPS | {'pack_bsa'}] if args.only else []
+    """The selected steps `--only` cannot narrow; empty without it. The pack is incremental."""
+    fine = SCOPED_STEPS | {'pack_bsa'} | ({'remaster'} if 'meshes' in steps else set())
+    return [step for step in steps if step not in fine] if args.only else []
 
 
 def confirm_mode_change(args, config: dict) -> None:
@@ -108,6 +116,10 @@ def apply_config_overrides(args, config: dict) -> None:
         config[MORROWIND_SOURCE_KEY] = args.morrowind_source
     if args.redguard_models:
         config[redguard_overhaul.MODELS_KEY] = args.redguard_models
+    if args.item_models:
+        config[remaster.ITEMS_KEY] = args.item_models
+    if args.remaster_dir:
+        config[remaster.ROOT_KEY] = args.remaster_dir
     if args.source_encoding:
         config[text_encoding.CONFIG_KEY] = args.source_encoding
     text_encoding.configure(config.get(text_encoding.CONFIG_KEY))
@@ -174,6 +186,12 @@ def _add_run_args(parser) -> None:
                         choices=(redguard_overhaul.MODELS_VANILLA, redguard_overhaul.MODELS_OVERHAUL),
                         help="Redguard's own models or the visual overhaul's (downloaded), for this run only, "
                              "instead of the choice made in the window.")
+    parser.add_argument("--item-models", choices=(remaster.ITEMS_ORIGINAL, remaster.ITEMS_REMASTER),
+                        help="Oblivion's and Nehrim's own ingredients and misc items, or Oblivion Remastered's, "
+                             "for this run only, instead of the choice made in the window.")
+    parser.add_argument("--remaster-dir", metavar="PATH",
+                        help="Oblivion Remastered's install folder, for this run only (default: the one "
+                             "chosen in the window, else Steam's)")
     parser.add_argument("--source-encoding",
                         choices=(text_encoding.AUTO,) + text_encoding.CODECS,
                         help="Code page the source plugins' text is in, for "
