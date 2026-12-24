@@ -3285,8 +3285,18 @@ curated key at a difflib ratio of at least 0.85. A match was rejected when its s
 line named a capitalized word the page lacks, which catches sibling pages that
 differ only by a book or NPC name. The other 200 were written by hand. Only the 3
 pages that are nothing but a title (`VA_VampChild`, `Colony_update`, `CO_Estate`)
-have no entry; they show that title. TR and Arktwend pages that are not vanilla
-text keep the derived line: the first sentence, else a word-boundary cut with "...".
+have no entry; they show that title.
+
+Tamriel Rebuilt 25.08.12, Arktwend and Myar Aranath have 8,775 lines of their own
+in the same file (2026-12-24), each written by reading the page and its quest, in
+the page's language (Myar Aranath still has German pages). The table is keyed by
+page text, so a page several quests share (`%Name is dead.`) needs a line true in
+all of them. The 7 pages without a line are author placeholders ("NOT IN USE YET").
+A page with no entry, such as one a newer TR release adds, keeps the derived line:
+the first sentence, else a word-boundary cut with "...". List those with
+`objective_text_extract.py --plugin <export folder>`, which reads TES3 journals too,
+and check a new line against the fault found most: telling the player to do what the
+page says is already done.
 
 ### <a id="game-calls"></a>Natives, found at their registrations
 
