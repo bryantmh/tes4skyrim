@@ -1,4 +1,5 @@
-"""The sidecar LegacyRuntime's weapon condition reads: each weapon's health, wear and tools, and the game's rules.
+"""The sidecar LegacyRuntime's weapon condition reads: each weapon's health, wear and tools, each piece
+of armor's health, and the game's rules.
 
 `<plugin>.condition.json` lists every WEAP this plugin writes that can wear, its repair hammers and parts, and the
 source game's settings over the executable's defaults. A Morrowind source's settings come from its own GMST table.
@@ -117,6 +118,12 @@ def _weapon_rows(records: list, game: str, settings: dict, ref) -> dict:
     return rows
 
 
+def armor_rows(records: list, game: str, ref) -> dict:
+    """`{form ref: health}` for every ARMO; 0, which never wears, for Fallout's."""
+    return {ref(get_formid(rec, 'FormID')): 0 if game.startswith('fallout') else get_int(rec, 'DATA.Health')
+            for rec in records}
+
+
 def _tool(rec: dict, game: str) -> 'dict | None':
     """A MISC that repairs: its bit in `means`, and a Morrowind hammer's quality and uses."""
     if game == 'morrowind':
@@ -182,14 +189,15 @@ def write_condition_sidecar(by_type: dict, writer, output_path: str, tes3: bool,
     weapons.update({ref(get_formid(rec, 'FormID')): {'health': 0} for rec in by_type.get('MISC', []) if is_probe(rec)})
     tools = {ref(get_formid(rec, 'FormID')): tool for rec in by_type.get('MISC', [])
              for tool in [_tool(rec, game)] if tool}
-    if not weapons and not tools:
+    armor = armor_rows(by_type.get('ARMO', []), game, ref)
+    if not weapons and not tools and not armor:
         return 0
     lists = _repair_lists(by_type.get('FLST', []), weapons, ref)
     _share_mods(weapons, lists, [[ref(gun) for gun in family.values()]
                                  for family in mod_families(by_type.get('WEAP', [])).values()])
     write_runtime_sidecar(os.path.dirname(output_path), plugin, 'condition', {
-        'rules': game, 'settings': settings, 'weapons': weapons, 'tools': tools,
+        'rules': game, 'settings': settings, 'weapons': weapons, 'armor': armor, 'tools': tools,
         'repair_lists': lists,
         'repair_global': ref(repair_global_fid()), 'condition_global': ref(condition_global_fid())})
-    print(f'  Weapon condition: {len(weapons)} weapons, {len(tools)} tools ({game} rules)')
+    print(f'  Weapon condition: {len(weapons)} weapons, {len(armor)} pieces of armor, {len(tools)} tools ({game} rules)')
     return 1

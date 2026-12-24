@@ -1483,13 +1483,13 @@ archetype alone would convert to a no-op. Vampirism and Corprus are script-less 
 effects that only name the state ([value direction](#value-direction)). Attaching the full
 vampire quest chain is runtime work, not record work.
 
-The 13 with no Skyrim mechanism carry `NATIVE_NONE`. Eight convert as a
+The 13 with no Skyrim mechanism carry `NATIVE_NONE` and convert as a
 script-less Script effect that MorrowindRuntime acts on: Mark, Recall and the
 two Interventions ([teleport effects](morrowind_runtime.md#teleport-effects)),
-and SwiftSwim, Levitate, SlowFall and Sanctuary (below). The other five (Disintegrate
-Weapon/Armor 37/38, Detect Enchantment/Key 65/66, ExtraSpell 126) still
-convert as a script-less Script effect: present, addressable by a script, doing
-nothing. (Until 2026-12-23 they were Value Modifiers with no value, which
+SwiftSwim, Levitate, SlowFall and Sanctuary (below), Disintegrate Weapon and
+Armor and ExtraSpell ([what they wear](morrowind_runtime.md#disintegrate-and-extraspell)),
+and [Detect Enchantment and Key](morrowind_runtime.md#detect-key-and-enchantment).
+(Until 2026-12-23 the last five were Value Modifiers with no value, which
 [took health](#no-actor-value).)
 
 The five attribute effects (Drain, Damage, Restore, Fortify, Absorb Attribute;
@@ -1505,7 +1505,8 @@ as it does for the teleports.
 
 **Code:** `magic.WEAR_CONDITIONS`
 
-TES4 wears down the condition of a worn item, which a repair hammer undoes. Skyrim has no condition, so
+TES4 wears down the condition of a worn item, which a repair hammer undoes. Skyrim has no condition of its own
+(LegacyRuntime's is what [Morrowind's two](morrowind_runtime.md#disintegrate-and-extraspell) use), so
 the effect lowers DamageResist (weapon: MeleeDamage). All 57 Oblivion uses have duration 0, so each hit is
 permanent, and on the player nothing could undo it: one minotaur lord (`LpMinotaurLordDisArmor`, 300
 points) took a player from 100 to below -90,000 armor rating in one fight, and every later hit from
@@ -1521,10 +1522,7 @@ player's Disintegrate weapons (30 enchantments) included. Lowering a worn piece'
 
 **Code:** `magic_morrowind.py` (`MW_RUNTIME_EFFECTS`, `MW_EFFECT_PERKS`, `register_effect_perks`), `magic.py` (`_morrowind_perk`), `tes_runtime/legacy/game_calls_flight.cpp`, `game_calls_sanctuary.cpp`
 
-Levitate and SlowFall are confirmed in game. Sanctuary is untested.
-🛑 **SwiftSwim is NOT confirmed: re-check it.** With 60 points the runtime
-reads the effect and scales the stroke ×1.60, yet swimming feels no faster
-([the open lead](morrowind_runtime.md#levitate-and-slowfall)).
+All four are confirmed in game.
 
 The magic-effect apply sink reports only when an effect *starts*, and these
 four last. None of them needs an end signal: each is an effect the engine's
@@ -1532,7 +1530,7 @@ own active-effect list holds, magnitude and all, for as long as it lasts.
 
 | Effect | Converts as | What acts on it | OpenMW source |
 |---|---|---|---|
-| SwiftSwim 1 | script-less Script effect | MorrowindRuntime swim stroke | `actor.hpp`: swim speed × (1 + 0.01 × magnitude) |
+| SwiftSwim 1 | script-less Script effect | MorrowindRuntime swim speed | `actor.hpp`: swim speed × (1 + 0.01 × magnitude) |
 | Levitate 10 | script-less Script effect | MorrowindRuntime flight | `npc.cpp` `getMaxSpeed`, `worldimp.cpp` `isFlying` |
 | SlowFall 11 | script-less Script effect + PERK `MWSlowFallPerk` | the perk, and MorrowindRuntime | `movementsolver.cpp`, `mtphysics.cpp` |
 | Sanctuary 42 | script-less Script effect + PERK `MWSanctuaryPerk` | the perk, on a rank MorrowindRuntime sets | `creaturestats.cpp` `getEvasion`, `combat.cpp` `getHitChance` |
@@ -1546,7 +1544,7 @@ every jump: the player could not jump at all. Instead, the runtime sums a
 runtime-carried effect's magnitude straight off the actor's active-effect list
 (`ActiveMagnitude`). A perk reads a rank in a converter-owned faction.
 
-**SwiftSwim** is runtime-carried; the stroke scaling is in
+**SwiftSwim** is runtime-carried; the speed scaling is in
 [Levitate and SlowFall](morrowind_runtime.md#levitate-and-slowfall).
 🛑 **SpeedMult gated on `IsSwimming` does not work.** The first two builds
 converted it as vanilla Frost Slow turned around: a Peak Value Modifier on

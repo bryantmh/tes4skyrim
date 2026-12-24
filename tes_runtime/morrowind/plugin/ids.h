@@ -1004,13 +1004,15 @@ constexpr std::uint64_t kPlayerControlsSingleton = 400864;
 constexpr std::size_t kStateSimulateSlot = 0x40;
 
 // bhkCharacterController fields the state simulates read and write, identical
-// on 1.6.1170 and 1.7.104: the swim stroke (an hkVector4), the step's
-// seconds, the velocity it integrates (an hkVector4 in havok units), and the
+// on 1.6.1170 and 1.7.104: the swim stroke (an hkVector4, a direction), the step's
+// seconds, the velocity a swim asks for in the stroke's own frame (its
+// speed), the velocity it integrates (an hkVector4 in havok units), and the
 // highest z of the fall, which landing charges damage from. Slot 2 is
 // GetPositionImpl(out, applyCenterOffset).
 constexpr std::size_t kOffControllerStroke = 0x70;
 constexpr std::size_t kOffControllerStepSeconds = 0x88;
 constexpr std::size_t kOffControllerVelocity = 0x90;
+constexpr std::size_t kOffControllerWanted = 0xb0;
 constexpr std::size_t kOffControllerFallStart = 0x240;
 constexpr std::size_t kControllerGetPositionSlot = 2;
 
@@ -1233,5 +1235,38 @@ constexpr std::size_t kOffWeaponValue = 0xa8;
 constexpr std::size_t kOffWeaponDamage = 0xc8;
 constexpr std::size_t kOffWeaponFlags2 = 0x198;
 constexpr std::size_t kOffWeaponType = 0x19d;
+// The armor rating a worn piece gives, (entry, perk factor, skill factor) (0x223cf0), whose two callers are the
+// totals of what an actor wears (0x726ae0, 0x7282d0). TESObjectARMO: enchantment. The actor's
+// total is kept at +0x270 and worked out anew while it is below 0 (0x726940).
+constexpr std::uint64_t kEntryArmorRating = 16017;
+constexpr std::size_t kOffArmorEnchantment = 0x58;
+constexpr std::size_t kOffActorArmorRating = 0x270;
+constexpr float kArmorRatingUnknown = -1.0f;
+
+// The walk Game.FindRandomReferenceOfAnyTypeInList makes over the loaded references (0x1a6ef0, and 0x1a6980 for one
+// cell): the TES singleton's grid of cells, its interior and its worldspace; a cell counts at state 7; its reference
+// set is {ref, next} slots under a BSSpinLock (0x1af7d0). The world, the set and the lock sit 8
+// lower before AE. A worldspace's persistent cell is 0x30b070.
+constexpr std::uint64_t kTesSingleton = 403450;
+constexpr std::uint64_t kSpinLock = 13663;
+constexpr std::uint64_t kWorldPersistentCell = 20543;
+constexpr std::size_t kOffTesGrid = 0x78;
+constexpr std::size_t kOffTesInterior = 0xc0;
+constexpr std::size_t kOffTesWorld = 0x148;
+constexpr std::size_t kOffGridLength = 0x10;
+constexpr std::size_t kOffGridCells = 0x18;
+constexpr std::size_t kOffCellState = 0x44;
+constexpr std::uint8_t kCellAttached = 7;
+constexpr std::size_t kOffCellRefCapacity = 0x94;
+constexpr std::size_t kOffCellRefs = 0xb0;
+constexpr std::size_t kOffCellLock = 0x120;
+// A TESContainer's {entries, count} in TESObjectCONT and TESNPC, and the form of an entry; a reference's position.
+constexpr std::size_t kOffContainerItems = 0x38;
+constexpr std::size_t kOffNpcItems = 0x90;
+constexpr std::size_t kOffContainerItemForm = 0x8;
+constexpr std::size_t kOffRefPosition = 0x54;
+// EffectShader.Play(ref, seconds) (0xa1b520) and Stop(ref) (0xa1b650), members.
+constexpr std::uint64_t kEffectShaderPlay = 55778;
+constexpr std::uint64_t kEffectShaderStop = 55779;
 
 }  // namespace tesruntime::mw::ids

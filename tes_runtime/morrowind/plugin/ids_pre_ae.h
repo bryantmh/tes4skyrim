@@ -21,6 +21,7 @@ constexpr IdRva kBuild1597[] = {
     {12030, 0x125270},  // kExtraListGetUniqueId
     {12329, 0x107480},  // kExtraListGetByType
     {13631, 0x1652d0},  // kUIAddMessage
+    {13663, 0x132bd0},  // kSpinLock
     {14552, 0x190480},  // kDescriptionGet
     {14617, 0x194230},  // kLookupFormByID
     {14774, 0x165f60},  // kRandomSource
@@ -29,6 +30,7 @@ constexpr IdRva kBuild1597[] = {
     {15990, 0x1d64e0},  // kEntryHealth
     {15995, 0x1d66e0},  // kEntryValue
     {16016, 0x1d72c0},  // kEntryDamage
+    {16017, 0x1d7330},  // kEntryArmorRating
     {16018, 0x1d73c0},  // kEntryName
     {16052, 0x1d9450},  // kInventoryAddReference
     {16147, 0x1ecc60},  // kInventorySetUniqueId
@@ -57,6 +59,7 @@ constexpr IdRva kBuild1597[] = {
     {20194, 0x2a6670},  // kRefGetOwner
     {20210, 0x2a6ee0},  // kRefIsAnOwner
     {20223, 0x2a74c0},  // kRefGetLock
+    {20543, 0x2b63b0},  // kWorldPersistentCell
     {23933, 0x33c010},  // kQuestObjectiveSetState
     {24505, 0x355500},  // kSetPlayerEnemy
     {24715, 0x360c10},  // TESNPC Activate
@@ -168,6 +171,8 @@ constexpr IdRva kBuild1597[] = {
     {55580, 0x9795d0},  // kGameShowRaceMenu
     {55582, 0x9795f0},  // kGameShowTrainingMenu
     {55747, 0x980930},  // kSpellCast
+    {55778, 0x981d70},  // kEffectShaderPlay
+    {55779, 0x981ea0},  // kEffectShaderStop
     {55794, 0x982840},  // kFactionGetCrimeGold
     {55805, 0x9829a0},  // kFactionPlayerPayCrimeGold
     {55807, 0x982ab0},  // kFactionSendPlayerToJail
@@ -280,6 +285,7 @@ constexpr IdRva kBuild1597[] = {
     {400864, 0x2ec5bd8},  // kPlayerControlsSingleton
     {401099, 0x2eff988},  // kMenuTopicManagerSingleton
     {402775, 0x2f257a0},  // kGFxLoaderSingleton
+    {403450, 0x2f26b20},  // kTesSingleton
     {410196, 0x2f6b930},  // kFrameTimer
     {412058, 0x3032c50},  // kScaleformAllocator
 };
@@ -296,6 +302,7 @@ constexpr IdRva kBuildVR[] = {
     {12030, 0x135850},  // kExtraListGetUniqueId
     {12329, 0x117a70},  // kExtraListGetByType
     {13631, 0x175a10},  // kUIAddMessage
+    {13663, 0x143380},  // kSpinLock
     {14552, 0x1a01b0},  // kDescriptionGet
     {14617, 0x1a3f60},  // kLookupFormByID
     {14774, 0x1766a0},  // kRandomSource
@@ -304,6 +311,7 @@ constexpr IdRva kBuildVR[] = {
     {15990, 0x1e7080},  // kEntryHealth
     {15995, 0x1e7280},  // kEntryValue
     {16016, 0x1e7e60},  // kEntryDamage
+    {16017, 0x1e7ed0},  // kEntryArmorRating
     {16018, 0x1e7f60},  // kEntryName
     {16052, 0x1e9ff0},  // kInventoryAddReference
     {16147, 0x1fd7d0},  // kInventorySetUniqueId
@@ -332,6 +340,7 @@ constexpr IdRva kBuildVR[] = {
     {20194, 0x2b7de0},  // kRefGetOwner
     {20210, 0x2b8650},  // kRefIsAnOwner
     {20223, 0x2b8c30},  // kRefGetLock
+    {20543, 0x2c7b20},  // kWorldPersistentCell
     {23933, 0x34b8d0},  // kQuestObjectiveSetState
     {24505, 0x364dc0},  // kSetPlayerEnemy
     {24715, 0x370510},  // TESNPC Activate
@@ -443,6 +452,8 @@ constexpr IdRva kBuildVR[] = {
     {55580, 0x9b3d70},  // kGameShowRaceMenu
     {55582, 0x9b3d90},  // kGameShowTrainingMenu
     {55747, 0x9bb6b0},  // kSpellCast
+    {55778, 0x9bcaf0},  // kEffectShaderPlay
+    {55779, 0x9bcc20},  // kEffectShaderStop
     {55794, 0x9bd5c0},  // kFactionGetCrimeGold
     {55805, 0x9bd720},  // kFactionPlayerPayCrimeGold
     {55807, 0x9bd830},  // kFactionSendPlayerToJail
@@ -555,6 +566,7 @@ constexpr IdRva kBuildVR[] = {
     {400864, 0x2f8aaa8},  // kPlayerControlsSingleton
     {401099, 0x2fc4878},  // kMenuTopicManagerSingleton
     {402775, 0x2fea518},  // kGFxLoaderSingleton
+    {403450, 0x2feb6f8},  // kTesSingleton
     {410196, 0x30c39f0},  // kFrameTimer
     {412058, 0x318ce40},  // kScaleformAllocator
 };

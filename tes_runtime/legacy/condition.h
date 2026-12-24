@@ -19,10 +19,11 @@
 
 namespace tesruntime::condition {
 
-// A weapon form that wears: its own numbers, its game's rules, and what else mends it.
+// A weapon or armor form that wears: its own numbers, its game's rules, and what else mends it.
 struct Kind {
     Weapon weapon;
     const Rules* rules = nullptr;
+    bool armor = false;                   // its condition scales its armor rating
     bool crossbow = false;                // any other crossbow mends it too
     std::vector<std::uint32_t> spares;    // its Repair List's weapons, runtime FormIDs
 };
@@ -34,7 +35,7 @@ struct Tool {
     int uses = 0;
 };
 
-// One weapon a reference carries. `list` is its ExtraDataList, null for the plain
+// One weapon or piece of armor a reference carries. `list` is its ExtraDataList, null for the plain
 // rest of a stack, which is whole.
 struct Carried {
     void* form = nullptr;
@@ -48,7 +49,7 @@ struct Carried {
 // [Condition] Enabled, and something that wears is loaded.
 bool Enabled();
 
-// How `form` wears, or null: not a weapon, or one that never does.
+// How `form` wears, or null: neither weapon nor armor, or one that never does.
 const Kind* KindOf(void* form);
 
 // `form` as a repair tool, or null.
@@ -64,8 +65,8 @@ float EntryCondition(void* entry);
 // formula's hook (game_calls_skills.cpp), the next call of that setup, takes it.
 float TakeLauncherFactor();
 
-// The weapons `ref` carries that wear, the plain rest of each stack last.
-std::vector<Carried> CarriedWeapons(void* ref);
+// The weapons and armor `ref` carries that wear, the plain rest of each stack last.
+std::vector<Carried> CarriedItems(void* ref);
 
 // The item's name as the menus show it, its tempering included.
 std::string ItemName(const Carried& item);
@@ -77,6 +78,11 @@ int ItemValue(const Carried& item);
 
 // Puts the item at `condition`; an item with no identity gets one. Game thread.
 void SetCondition(void* ref, const Carried& item, float condition);
+
+// Takes `points` of health off the weapon in `ref`'s right hand, or with `armor` off the first piece worn that has any
+// left, in OpenMW's order: shield, cuirass, pauldrons, gauntlets, helmet, greaves, boots. What reaches 0 comes off.
+// Game thread.
+void Disintegrate(void* ref, bool armor, float points);
 
 // Takes `count` of `form` (the one with `list`, null for any) out of `ref`'s inventory, into `to`'s when given.
 // Game thread.

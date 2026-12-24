@@ -70,7 +70,9 @@ std::string FormName(void* form) {
     return ItemName(item);
 }
 
-bool Enchanted(const Carried& item) { return At<void*>(item.form, ids::kOffWeaponEnchantment) != nullptr; }
+bool Enchanted(const Carried& item) {
+    return At<void*>(item.form, item.kind->armor ? ids::kOffArmorEnchantment : ids::kOffWeaponEnchantment) != nullptr;
+}
 
 int UsesLeft(void* form, const Tool& tool) {
     const auto found = g_usesLeft.find(mw::FormIdOf(form));
@@ -259,7 +261,7 @@ float SellerSkill(void* seller) {
 
 std::vector<Row> Rows(const Session& session) {
     std::vector<Row> rows;
-    std::vector<Carried> carried = CarriedWeapons(PlayerRef());
+    std::vector<Carried> carried = CarriedItems(PlayerRef());
     std::stable_sort(carried.begin(), carried.end(),
                      [](const Carried& a, const Carried& b) { return a.condition < b.condition; });
     for (const Carried& item : carried) {

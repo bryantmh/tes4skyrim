@@ -219,7 +219,7 @@ bool IsTeleport(int index) { return index >= kMark && index <= kAlmsivi; }
 
 // The VM's own sink, which sees every effect applied to anything. Ours notes
 // a teleport landing on the player, and moves it on the next frame, any
-// actor a Sanctuary lands on, for the tick to rank, and any actor an
+// actor a Sanctuary, a disintegrate or an ExtraSpell lands on, and any actor an
 // attribute effect lands on, with its caster, for the tick to sum.
 int ApplyHook(void* sink, const void* event, void* source) {
     const char* e = static_cast<const char*>(event);
@@ -234,6 +234,10 @@ int ApplyHook(void* sink, const void* event, void* source) {
     if (target && index == kSanctuaryEffect) {
         const std::uint32_t actor = FormIdOf(target);
         PostToMainThread([actor]() { WatchSanctuary(actor); });
+    }
+    if (target && IsWearEffect(index)) {
+        const std::uint32_t actor = FormIdOf(target);
+        PostToMainThread([actor]() { WatchWear(actor); });
     }
     if (target && row.attribute >= 0) {
         const std::uint32_t actor = FormIdOf(target);

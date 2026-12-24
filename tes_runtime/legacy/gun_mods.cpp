@@ -36,7 +36,7 @@ AddFn g_add = nullptr;
 // The carried gun `form`: the one in hand, else the most worn, else none.
 Carried CarriedGun(void* player, void* form) {
     Carried best;
-    for (const Carried& item : condition::CarriedWeapons(player)) {
+    for (const Carried& item : condition::CarriedItems(player)) {
         if (item.form != form) continue;
         if (item.worn) return item;
         if (!best.form || item.condition < best.condition) best = item;
@@ -66,7 +66,7 @@ void FitKit(void* player, const Swap& swap, const Carried& gun) {
     condition::Remove(player, swap.gun, gun.list);
     condition::Remove(player, swap.kit, nullptr);
     g_add(player, swap.modded, 1, true, 0, PapyrusVm());
-    for (const Carried& item : condition::CarriedWeapons(player)) {
+    for (const Carried& item : condition::CarriedItems(player)) {
         if (item.form != swap.modded || item.list || gun.condition >= 1.0f) continue;
         condition::SetCondition(player, item, gun.condition);
         break;

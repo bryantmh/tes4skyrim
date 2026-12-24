@@ -11,7 +11,8 @@ import pytest
 from tes5_import.base.object_scripts import script_id
 from tes5_import.record_types import magic_falloutnv, repair_service
 from tes5_import.record_types.magic import A_SCRIPT, get_archetype
-from tes5_import.record_types.weapon_condition import (ELECTRONICS, HAMMER, METAL, SPARE, write_condition_sidecar)
+from tes5_import.record_types.weapon_condition import (ELECTRONICS, HAMMER, METAL, SPARE, armor_rows,
+                                                       write_condition_sidecar)
 
 _WEAR_SETTING = {'Signature': 'GMST', 'FormID': '00000900', 'EditorID': 'fDamageToWeaponValue', 'DATA.Value': '0.3'}
 
@@ -94,3 +95,10 @@ def test_a_fallout_effect_runs_its_associated_script(monkeypatch):
     assert script_id({**scripted, 'DATA.Archetype': '0'}) == ''
     monkeypatch.setattr(magic_falloutnv, 'is_fallout_source', lambda: True)
     assert get_archetype('RepairKitEffect', scripted) == A_SCRIPT
+
+
+def test_armor_has_its_own_health_except_in_fallout():
+    """TES armor wears by its own health; Fallout's is listed at 0, which never does."""
+    records = [{'FormID': '01000001', 'DATA.Health': '300'}]
+    assert armor_rows(records, 'morrowind', str) == {str(0x01000001): 300}
+    assert armor_rows(records, 'falloutnv', str) == {str(0x01000001): 0}

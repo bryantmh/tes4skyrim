@@ -138,6 +138,17 @@ std::uint32_t& NodeFlags(void* node) {
 
 }  // namespace
 
+constexpr std::size_t kObjectRefCount = 0x08;
+constexpr std::size_t kVtDeleteThis = 1;
+
+void HoldObject(void* object) { InterlockedIncrement(&At<long>(object, kObjectRefCount)); }
+
+void ReleaseObject(void* object) {
+    if (object && InterlockedDecrement(&At<long>(object, kObjectRefCount)) == 0) {
+        VCall<void (*)(void*)>(object, kVtDeleteThis)(object);
+    }
+}
+
 void** NodeChildren(void* node) {
     return At<void**>(node, IsVr() ? kChildrenVr : kNodeChildren);
 }

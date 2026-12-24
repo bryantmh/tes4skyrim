@@ -23,10 +23,16 @@ namespace {
 
 namespace ids = mw::ids;
 
+// Nor any armor health: 57 points per point of rating, the median of Oblivion's 972 pieces.
+constexpr float kSkyrimHealthPerRating = 57.0f;
+
 // Skyrim authors no weapon health: 20 points per point of base damage, the
 // median of Oblivion's 1,156 weapons, so a weapon lasts about 330 hits.
 constexpr float kSkyrimHealthPerDamage = 20.0f;
 constexpr float kOblivionWear = 0.06f;
+
+// ARMO keeps its rating in hundredths.
+constexpr float kRatingScale = 100.0f;
 
 // Skyrim's Blacksmith's Hammer, which mends once Skyrim's own weapons wear, and the global that lists its smiths'
 // repair topic then (tools/release/smith_repairs.py).
@@ -39,7 +45,7 @@ constexpr std::uint8_t kTypeUnarmed = 0, kTypeStaff = 8, kTypeCrossbow = 9;
 struct Sidecar {
     std::string rules;
     std::map<std::string, float> settings;
-    std::vector<std::pair<std::string, Json>> weapons, tools;
+    std::vector<std::pair<std::string, Json>> weapons, tools, armor;
     std::map<std::string, std::vector<std::string>> lists;
     std::string repairGlobal, conditionGlobal;
 };
@@ -64,14 +70,15 @@ void ReadSidecar(const std::string& name, const Json& doc) {
     side.rules = doc["rules"].asString();
     for (const auto& kv : doc["settings"].fields()) side.settings[kv.first] = static_cast<float>(kv.second.asNumber());
     for (const auto& kv : doc["weapons"].fields()) side.weapons.emplace_back(kv.first, kv.second);
+    for (const auto& kv : doc["armor"].fields()) side.armor.emplace_back(kv.first, kv.second);
     for (const auto& kv : doc["tools"].fields()) side.tools.emplace_back(kv.first, kv.second);
     for (const auto& kv : doc["repair_lists"].fields()) {
         for (const Json& member : kv.second.items()) side.lists[kv.first].push_back(member.asString());
     }
     side.repairGlobal = doc["repair_global"].asString();
     side.conditionGlobal = doc["condition_global"].asString();
-    Log("condition: %s: %zu weapons, %zu tools, %s rules", name.c_str(), side.weapons.size(), side.tools.size(),
-        side.rules.c_str());
+    Log("condition: %s: %zu weapons, %zu pieces of armor, %zu tools, %s rules", name.c_str(), side.weapons.size(),
+        side.armor.size(), side.tools.size(), side.rules.c_str());
     g_sidecars.push_back(std::move(side));
 }
 
@@ -161,11 +168,23 @@ Kind ReadKind(const Sidecar& side, const Json& row, const Rules* rules, float we
     return kind;
 }
 
+Kind ArmorKind(float health, const Rules* rules) {
+    Kind kind;
+    kind.rules = rules;
+    kind.weapon.health = health;
+    kind.armor = true;
+    return kind;
+}
+
 void ResolveSidecar(const Sidecar& side) {
     g_rules.push_back(RulesOf(side));
     const float wear = WearOf(side);
     for (const auto& row : side.weapons) {
         if (void* form = FormFromRef(row.first)) g_kinds[IdOf(form)] = ReadKind(side, row.second, &g_rules.back(), wear);
+    }
+    for (const auto& row : side.armor) {
+        void* form = FormFromRef(row.first);
+        if (form) g_kinds[IdOf(form)] = ArmorKind(static_cast<float>(row.second.asNumber()), &g_rules.back());
     }
     for (const auto& row : side.tools) {
         void* form = FormFromRef(row.first);
@@ -181,12 +200,17 @@ void ResolveSidecar(const Sidecar& side) {
     if (void* global = FormFromRef(side.conditionGlobal)) g_conditionGlobals.push_back(global);
 }
 
-// Skyrim's own weapon, or one of a mod's that no sidecar names: Oblivion's
+// Skyrim's own weapon or armor, or one of a mod's that no sidecar names: Oblivion's
 // rules on a health made from its damage. Null for what never wears.
 const Kind* SkyrimKind(void* form) {
     std::lock_guard<std::mutex> lock(g_skyrimLock);
     const auto made = g_skyrim.find(IdOf(form));
     if (made != g_skyrim.end()) return made->second.weapon.health > 0.0f ? &made->second : nullptr;
+    if (At<std::uint8_t>(form, kFormType) == ids::kFormTypeArmor) {
+        const float rating = At<std::uint16_t>(form, ids::kOffArmorRating) / kRatingScale;
+        const Kind& kept = g_skyrim[IdOf(form)] = ArmorKind(kSkyrimHealthPerRating * rating, &g_skyrimRules);
+        return kept.weapon.health > 0.0f ? &kept : nullptr;
+    }
     Kind kind;
     kind.rules = &g_skyrimRules;
     const std::uint8_t type = At<std::uint8_t>(form, ids::kOffWeaponType);
@@ -243,10 +267,10 @@ void PublishHeldCondition(float condition) { SetGlobals(g_conditionGlobals, cond
 bool Enabled() { return g_enabled; }
 
 const Kind* KindOf(void* form) {
-    if (!g_enabled || !form || At<std::uint8_t>(form, kFormType) != kFormTypeWeapon ||
-        (At<std::uint16_t>(form, ids::kOffWeaponFlags2) & kBoundWeapon)) {
-        return nullptr;
-    }
+    if (!g_enabled || !form) return nullptr;
+    const std::uint8_t type = At<std::uint8_t>(form, kFormType);
+    const bool weapon = type == kFormTypeWeapon && !(At<std::uint16_t>(form, ids::kOffWeaponFlags2) & kBoundWeapon);
+    if (!weapon && type != ids::kFormTypeArmor) return nullptr;
     const auto found = g_kinds.find(IdOf(form));
     if (found != g_kinds.end()) return found->second.weapon.health > 0.0f ? &found->second : nullptr;
     return g_skyrimOn ? SkyrimKind(form) : nullptr;

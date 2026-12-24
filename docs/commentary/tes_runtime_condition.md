@@ -22,6 +22,7 @@ left out, because above "as new" is what tempering is for.
 - [The repair window](#repair-window)
 - [Script commands](#script-commands)
 - [Skyrim's own weapons](#skyrims-own-weapons)
+- [Armor](#armor)
 
 <a id="source-rules"></a>
 ## The source games' rules
@@ -201,3 +202,20 @@ taken for Skyrim's.
   vanilla's voiced answers to "What have you got for sale?" through `DNAM`. The global
   `LegacyRuntime_SmithRepairs` lists it only while both settings are on; the runtime sets it again
   after each load, since a save brings back its own value.
+
+<a id="armor"></a>
+## Armor
+
+The same store keeps armor's condition. Morrowind's
+[Disintegrate Armor](morrowind_runtime.md#disintegrate-and-extraspell) is what lowers it; ordinary blows do not
+wear armor. The sidecar's `armor` lists each ARMO's authored health (Fallout's as 0: its armor does not
+wear), and Skyrim's own armor, when it wears, has 57 points per point of rating, the median of Oblivion's 972 pieces.
+
+A piece gives its rating times its condition: OpenMW `Npc::getArmorRating`, and Oblivion's
+`fArmorRatingConditionBase 0` and `Mult 1`, the values `Oblivion.exe` starts them at. The runtime wraps
+the engine's rating of one worn piece (16017), whose two callers total what an actor wears. The actor
+keeps that total at `+0x270` and works it out anew only while it is below 0, so a change of condition
+resets it. Measured on a bandit in Morrowind's iron under Disintegrate Armor 60: the rating falls to 0
+piece by piece, shield first.
+
+A hammer and every seller of repairs mend armor as they do weapons.

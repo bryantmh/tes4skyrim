@@ -20,6 +20,11 @@ void* CloneNode(void* object);
 void AttachNode(void* node, void* child);
 void DetachNode(void* node, void* child);
 
+// The scene of the NIF `path` (under the Data folder), loaded once and kept; null when it does not load. Copy it,
+// never attach it; ResolveModelLoad first. Main thread.
+bool ResolveModelLoad();
+void* LoadedModel(const std::string& path);
+
 // Resolves the engine calls the drop makes; false when one is missing (no limb is then dropped).
 bool ResolveLimbDrop();
 

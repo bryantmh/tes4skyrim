@@ -42,3 +42,27 @@ pick "Iron Longsword"
 wait 30
 pick "OK"
 end
+
+# Armor wears too: Disintegrate Armor takes 20 points off the first worn piece, the shield, and a hammer mends it.
+# God mode, which --fast turns on, refuses hostile magic.
+case repair_armor
+run
+player->AddItem iron_shield 1
+player->SetArmorer 100
+player->AddItem repair_grandmaster_01 5
+player->PositionCell 160 159 8 90 "Balmora, Meldor: Armorer"
+wait 120
+equip iron_shield
+wait 60
+console tgm
+run
+meldor->Cast "armor eater" player
+wait 90
+console tgm
+equip repair_grandmaster_01
+wait 30
+shot armor_rows -- the worn shield in the repair window
+pick "Iron Shield"
+wait 30
+pick "OK"
+end

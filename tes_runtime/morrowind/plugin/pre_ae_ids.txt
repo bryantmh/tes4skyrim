@@ -403,3 +403,9 @@ kVmUniqueIdSink
 kVmUniqueIdProcess
 kExtraListHasType
 kProcessEquipped
+kEntryArmorRating
+kTesSingleton
+kSpinLock
+kWorldPersistentCell
+kEffectShaderPlay
+kEffectShaderStop

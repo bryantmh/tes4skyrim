@@ -1,8 +1,11 @@
 """Morrowind and TES4 magic: bound items, sounds, borrowed art, flags, delivery and master effects."""
 
+import io
+import json
 import struct
 from types import SimpleNamespace
 
+from asset_convert.nif.nifcore import NifFormat
 from tes4_export.record_types.morrowind_magic import (_emit_bound_item, _emit_sounds,
                                                       _engine_flags, _spell_flags,
                                                       game_settings)
@@ -11,14 +14,16 @@ from tes4_export.tes4_reader import Subrecord
 from tes5_import.base.text_reader import get_formid
 from tes5_import.generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from tes5_import.record_types import magic_art
+from tes5_import.record_types.enchanted_items import write_enchanted_sidecar
 from tes5_import.record_types.equipment import actor_spells, attack_spell, convert_ENCH, hand_spell
 from tes5_import.record_types.magic import (MGEF_DATA_SIZE, O_CASTING_ART,
                                             O_CASTING_LIGHT, O_HIT_SHADER, SUN_CONDITIONS,
                                             _fill_art, code_to_fid, mgef_tail,
                                             register_mgef_formids)
 from tes5_import.record_types.magic_art_morrowind import FIRE
-from tes5_import.record_types.magic_morrowind import mw_tes4_flags
+from tes5_import.record_types.magic_morrowind import mw_duration, mw_tes4_flags
 from tes5_import.record_types.magic_variants import owner_delivery
+from tools.release.detect_glows import glow_files, glow_records
 
 #: TES5 SPIT and ENIT byte offsets of the delivery (xEdit wbSPIT / wbENIT).
 _SPIT_DELIVERY = 20
@@ -243,3 +248,34 @@ def test_a_spell_that_summons_and_strikes_is_two_for_an_actor():
     assert [struct.unpack_from('<f', _sub(d, b'EFIT'))[0] for d in made] == [0.0, 15.0]
     bolt = dict(wrath, EffectCount='1', **{'Effect[0].EFID': 'FRDG', 'Effect[0].Type': 'Target'})
     assert actor_spells(0x1000, bolt, writer) == [0x1000]
+
+
+def test_lasting_runtime_effects_run_at_least_a_second():
+    """Skyrim never lists an effect of 0 seconds, so a cast one the runtime watches gets Morrowind's 1."""
+    rec = {'Effect[0].Duration': '0', 'Effect[0].MorrowindIndex': '37', 'Effect[1].Duration': '5',
+           'Effect[1].MorrowindIndex': '66', 'Effect[2].Duration': '0', 'Effect[2].MorrowindIndex': '14'}
+    assert [mw_duration(rec, i, 1) for i in range(3)] == [1, 5, 0]
+    assert mw_duration(rec, 0, 0) == 0
+
+
+def test_used_enchantments_are_listed_for_detection(tmp_path):
+    """An item cast when used is listed, its enchantment being dropped by Skyrim; a staff and a worn one keep theirs."""
+    by_type = {'ENCH': [{'FormID': '01000001', 'ENIT.Type': '1'}, {'FormID': '01000002', 'ENIT.Type': '3'}],
+               'WEAP': [{'Signature': 'WEAP', 'FormID': '01000010', 'ENAM': '01000001', 'DATA.Type': '0'},
+                        {'Signature': 'WEAP', 'FormID': '01000011', 'ENAM': '01000001', 'DATA.Type': '4'}],
+               'CLOT': [{'Signature': 'CLOT', 'FormID': '01000012', 'ENAM': '01000002'}]}
+    writer = SimpleNamespace(masters=['Skyrim.esm'])
+    assert write_enchanted_sidecar(by_type, writer, str(tmp_path / 'M.esm' / 'M.esm')) == 1
+    found = next(tmp_path.rglob('*.enchanted.json'))
+    assert [item[-6:] for item in json.loads(found.read_text())['items']] == ['000010']
+
+
+def test_detect_lights_show_through_walls():
+    """The spot of light has no depth test and faces the camera, and each glow's shader has the fill it needs."""
+    for _path, nif in glow_files():
+        data = NifFormat.Data()
+        data.read(io.BytesIO(nif))
+        shaders = [b for b in data.blocks if isinstance(b, NifFormat.BSEffectShaderProperty)]
+        assert len(shaders) == 1 and not shaders[0].shader_flags_1.slsf_1_z_buffer_test
+        assert any(isinstance(b, NifFormat.NiBillboardNode) for b in data.blocks)
+    assert glow_records().count(b'ICON') == 2 and glow_records().count(b'EFSH') == 2

@@ -108,7 +108,7 @@ bool g_ready = false;
 
 // Each borrowed cap body loaded so far, by sidecar path: its root, or null when it failed to load.
 // The database entry is never released, so the root stays alive for the session.
-std::unordered_map<std::string, void*> g_capModels;
+std::unordered_map<std::string, void*> g_models;
 
 // --------------------------------------------------------------- 3D math ----
 
@@ -256,18 +256,6 @@ void Push(void* piece, const float* bodyCenter) {
 
 // ------------------------------------------------------------- borrowed caps ----
 
-// The cap body `path` (under meshes\), loaded through the model database once.
-void* CapModel(const std::string& path) {
-    auto it = g_capModels.find(path);
-    if (it != g_capModels.end()) return it->second;
-    void* entry = nullptr;
-    const bool loaded = g_limb.demand(path.c_str(), &entry, kDemandArgs) == 0 && entry;
-    void* model = loaded ? At<void*>(entry, kModelEntryNode) : nullptr;
-    g_capModels[path] = model;
-    Log("sever: cap body %s %s", path.c_str(), model ? "loaded" : "did not load");
-    return model;
-}
-
 void CollectCapShapes(void* node, std::vector<void*>* shapes) {
     ForEachChild(node, [&](void* child) {
         if (SkinOf(child)) {
@@ -307,6 +295,19 @@ void UpdateNode(void* node) {
     g_limb.update(node, updateData);
 }
 
+bool ResolveModelLoad() { return Need(&g_limb.demand, "BSModelDB::Demand", ids::kModelDemand); }
+
+void* LoadedModel(const std::string& path) {
+    auto it = g_models.find(path);
+    if (it != g_models.end()) return it->second;
+    void* entry = nullptr;
+    const bool loaded = g_limb.demand && g_limb.demand(path.c_str(), &entry, kDemandArgs) == 0 && entry;
+    void* model = loaded ? At<void*>(entry, kModelEntryNode) : nullptr;
+    g_models[path] = model;
+    Log("model: %s %s", path.c_str(), model ? "loaded" : "did not load");
+    return model;
+}
+
 bool ResolveNodeClone() { return Need(&g_limb.clone, "NiObject::Clone", ids::kNiObjectClone); }
 void* CloneNode(void* object) { return g_limb.clone(object); }
 void AttachNode(void* node, void* child) { Attach(node, child); }
@@ -336,13 +337,13 @@ bool ResolveLimbDrop() {
         & Need(&e.remove, "bhkWorld remove objects", ids::kHavokRemove)
         & Need(&e.disable, "bhkWorld set disabled", ids::kHavokDisable);
     if (!g_ready) Log("sever: a limb-drop address is unresolved; severed limbs vanish instead of dropping");
-    if (!Need(&e.demand, "BSModelDB::Demand", ids::kModelDemand)) Log("sever: no model loader; capless bodies get no caps");
+    if (!ResolveModelLoad()) Log("sever: no model loader; capless bodies get no caps");
     return g_ready;
 }
 
 int AttachGoreCaps(void* root, const std::string& model) {
     if (!g_ready || !g_limb.demand || !root || model.empty() || FindNode(root, kGoreCapsNode)) return 0;
-    void* source = CapModel(model);
+    void* source = LoadedModel(model);
     std::vector<void*> shapes;
     if (source) CollectCapShapes(source, &shapes);
     void* container = shapes.empty() ? nullptr : NewNode();

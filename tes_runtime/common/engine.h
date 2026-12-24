@@ -42,6 +42,10 @@ constexpr std::size_t kVtAsNode = 3;
 constexpr std::size_t kVtAsGeometry = 9;
 constexpr std::size_t kWorldTranslate = 0xa0;
 
+// An NiRefObject's count: held, it outlives whatever else lets go of it; the last release deletes it.
+void HoldObject(void* object);
+void ReleaseObject(void* object);
+
 // A NiNode's children array and their count (+0x118/+0x122 on SE/AE, +0x140/+0x14a on VR).
 void** NodeChildren(void* node);
 std::uint16_t NodeChildCount(void* node);

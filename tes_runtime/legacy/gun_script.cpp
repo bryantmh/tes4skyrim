@@ -37,8 +37,6 @@ constexpr std::size_t kGeometryEffect = 0x128;
 constexpr std::size_t kGeometryEffectVr = 0x150;
 constexpr std::size_t kShaderMaterial = 0x78;
 constexpr std::size_t kSourceTexture = 0x58;
-constexpr std::size_t kRefCount = 0x08;
-constexpr std::size_t kVtDeleteThis = 1;
 
 // An event with no arguments, as skse64's IFunctionArguments.
 struct NoArguments {
@@ -51,7 +49,6 @@ using LoadTextureFn = void (*)(const char* path, bool demand, void** texture, bo
 using Get3DFn = void* (*)(void* ref, bool firstPerson);
 using ObjectByNameFn = void* (*)(void* object, void* const* name);
 using AsGeometryFn = void* (*)(void* object);
-using DeleteThisFn = void (*)(void* object);
 using GetModelFn = const char* (*)(void* model);
 using SetModelFn = void (*)(void* model, const char* path);
 
@@ -91,12 +88,6 @@ void AimMarker(void* marker, float reach) {
         point[2]);
 }
 
-void ReleaseTexture(void* texture) {
-    if (texture && InterlockedDecrement(&At<long>(texture, kRefCount)) == 0) {
-        VCall<DeleteThisFn>(texture, kVtDeleteThis)(texture);
-    }
-}
-
 // Puts the texture at `path` on the effect-shaded shape `name` of the reference's 3D, in both views. The model's
 // own material changes, as New Vegas's does (SwapTexture, 0x005cf860).
 void SwapTexture(void* ref, const std::string& name, const std::string& path) {
@@ -112,11 +103,11 @@ void SwapTexture(void* ref, const std::string& name, const std::string& path) {
         void* shader = geometry ? At<void*>(geometry, IsVr() ? kGeometryEffectVr : kGeometryEffect) : nullptr;
         void* material = shader ? At<void*>(shader, kShaderMaterial) : nullptr;
         if (!material) continue;
-        InterlockedIncrement(&At<long>(texture, kRefCount));
-        ReleaseTexture(std::exchange(At<void*>(material, kSourceTexture), texture));
+        HoldObject(texture);
+        ReleaseObject(std::exchange(At<void*>(material, kSourceTexture), texture));
         ++swapped;
     }
-    ReleaseTexture(texture);
+    ReleaseObject(texture);
     Log("guns: texture %s on %s: %d of 2 views", path.c_str(), name.c_str(), swapped);
 }
 

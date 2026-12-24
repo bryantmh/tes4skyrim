@@ -196,7 +196,10 @@ const Part& MorrowindPart() {
         p.vm = mw::CaptureVm;
         p.save = mw::SaveState;
         p.loadRecord = mw::LoadStateRecord;
-        p.loaded = mw::FinishStateLoad;
+        p.loaded = [](bool found) {
+            mw::FinishStateLoad(found);
+            mw::gamecalls::ForgetDetected();
+        };
         p.revert = [] {
             mw::RevertState();
             redguard::RevertRopes();

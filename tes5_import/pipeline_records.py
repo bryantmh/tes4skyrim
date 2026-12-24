@@ -98,6 +98,7 @@ from output_layout import asset_cache_chain, assets_for, root_ledger_file
 from asset_convert.game_paths import borrowed_roots
 from core.plugin_masters import master_dirs
 from .record_types import weather_effect
+from .record_types.enchanted_items import write_enchanted_sidecar
 from .record_types.spellmaking import write_spellmaking_sidecar
 from .record_types.weapon_condition import write_condition_sidecar
 from .packages.own_copies import own_copy_records
@@ -157,6 +158,7 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
     tes3 = is_tes3_export(export_dir)
     staged += write_condition_sidecar(st.by_type, st.writer, st.output_path, tes3, is_fallout_source(),
                                       getattr(st.ctx, 'master_export', None))
+    staged += write_enchanted_sidecar(st.by_type, st.writer, st.output_path, getattr(st.ctx, 'master_export', None))
     staged += write_spellmaking_sidecar(st.by_type.get('MGEF', []), st.writer, st.output_path, tes3,
                                         is_fallout_source())
     if not tes3 and not is_fallout_source():

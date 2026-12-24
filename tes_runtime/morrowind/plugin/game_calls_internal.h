@@ -185,7 +185,12 @@ RuntimeEffect RuntimeEffectOf(std::uint32_t effectId);
 constexpr int kSwiftSwimEffect = 1;
 constexpr int kLevitateEffect = 10;
 constexpr int kSlowFallEffect = 11;
+constexpr int kDisintegrateWeaponEffect = 37;
+constexpr int kDisintegrateArmorEffect = 38;
 constexpr int kSanctuaryEffect = 42;
+constexpr int kDetectEnchantmentEffect = 65;
+constexpr int kDetectKeyEffect = 66;
+constexpr int kExtraSpellEffect = 126;
 // The cures, which Skyrim's own CureEffect cannot sort by class.
 constexpr int kCureCommon = 69;
 constexpr int kCureBlight = 70;
@@ -242,6 +247,15 @@ void InstallAttributeCalls(GameHooks& hooks);
 void WatchAttributes(std::uint32_t actorId, std::uint32_t casterId, const RuntimeEffect& row);
 // Game thread: `actorId` just had a Sanctuary applied, so the tick ranks it.
 void WatchSanctuary(std::uint32_t actorId);
+// The disintegrates and ExtraSpell, on the player and every actor one landed on. Game thread.
+// legacy/game_calls_wear.cpp.
+bool IsWearEffect(int index);
+void WatchWear(std::uint32_t actorId);
+void TickWearEffects(void* player);
+// The glow on what the player's Detect Key and Detect Enchantment find. Game thread. legacy/game_calls_detect.cpp.
+void TickDetection(void* player);
+// A save was loaded: what its shaders lit is searched for anew.
+void ForgetDetected();
 // Whether `ref` is a placed actor: an id saved in one session may name
 // something else in the next.
 bool IsActorRef(void* ref);

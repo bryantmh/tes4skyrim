@@ -94,6 +94,8 @@ def aim(bridge: Bridge, ref: int, view: str = 'side', dist: float = 0.0) -> tupl
 
 def place(bridge: Bridge, written: tuple) -> tuple:
     """Puts the (already free) camera at an (x, y, z, pitch, yaw), checking that it took it."""
+    if not is_free(bridge):
+        raise NotInView('the free camera is off: another state keeps pointers where the pose goes')
     state = u64(bridge, u64(bridge, id=PLAYER_CAMERA) + OFF_STATE)
     bridge.writemem(state + OFF_POSE, struct.pack('<5f', *written))
     landed = struct.unpack('<5f', bytes.fromhex(bridge.readmem(address=state + OFF_POSE, length=20)['hex']))

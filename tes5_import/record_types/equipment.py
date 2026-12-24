@@ -30,6 +30,7 @@ from ..base.equivalents import (
 )
 from .magic_command import level_cap
 from .magic_values import slot_magnitude
+from .magic_morrowind import mw_duration
 from .magic_falloutnv import magnitude_scale
 from .self_half import to_caster
 from .magic_variants import (DELIVERY_AIMED, DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER,
@@ -405,7 +406,7 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
         if mgef_fid:
             effects.append((mgef_fid, slot_magnitude(rec, i) * magnitude_scale(code),
                             slot_area(rec, i, owner[1]),
-                            effect_duration(code, get_int(rec, f'Effect[{i}].Duration'), owner[0]),
+                            effect_duration(code, mw_duration(rec, i, owner[0]), owner[0]),
                             b''.join(pack_subrecord('CTDA', ctda)
                                      for ctda in convert_ctda_list(rec, prefix=f'Effect[{i}].'))
                             + level_cap(rec, i)))

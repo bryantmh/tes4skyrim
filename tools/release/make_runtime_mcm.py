@@ -26,6 +26,7 @@ from script_convert.pipeline import build_vmad_quest_fragments
 from source_paths import load_config
 from tes5_import.base.writer import (count_records_and_groups, pack_record, pack_string_subrecord,
                                      pack_subrecord, pack_tes4_header, pack_top_group, pack_uint32_subrecord)
+from tools.release.detect_glows import glow_files, glow_records, last_glow
 from tools.release.make_game_select_esp import SGE_FLAGS, build_glob, player_alias, quest_dnam
 from tools.release.runtime_files import MCM_SCRIPT, MCM_SOURCE
 from tools.release.spell_slots import last_slot, slot_records
@@ -85,9 +86,11 @@ def build_plugin() -> bytes:
     records['GLOB'] = b''.join(build_glob(fid, edid) for _p, edid, fid in GLOBALS) + records['GLOB']
     records['QUST'] = build_quest() + records['QUST']
     records['SPEL'] = slot_records()
+    records['EFSH'] = glow_records()
     groups = [pack_top_group(sig, body) for sig, body in records.items()]
     header = pack_tes4_header(['Skyrim.esm'], num_records=sum(count_records_and_groups(g) for g in groups),
-                              next_object_id=(max(last_formid(), last_slot(), *(f for _p, _e, f in GLOBALS)) + 1) & 0xFFFFFF,
+                              next_object_id=(max(last_formid(), last_slot(), last_glow(),
+                                               *(f for _p, _e, f in GLOBALS)) + 1) & 0xFFFFFF,
                               author='TESConversion', description='Legacy Runtime settings (SkyUI MCM)',
                               is_esm=False)
     return header + b''.join(groups)
@@ -99,6 +102,7 @@ def mcm_files() -> "list | None":
     if not all(compile_standalone(load_config(), name, MCM_SOURCE.parent, WORK_DIR, (HEADERS,)) for name in scripts):
         return None
     return [(PLUGIN_ARC, build_plugin()), (SEQ_ARC, struct.pack('<II', FID_QUST, FID_QUEST)),
+            *glow_files(),
             *((SCRIPTS_ARC / f"{name}.pex", WORK_DIR / f"{name}.pex") for name in scripts)]
 
 

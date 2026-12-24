@@ -72,6 +72,7 @@ using SetHealthFn = void (*)(void* list, float health);
 using EquippedFn = Entry* (*)(void* process, bool left);
 using EntryDamageFn = float (*)(void* entry, void* owner, float mult, bool ammo);
 using EntryHealthFn = float (*)(void* entry);
+using EntryArmorFn = float (*)(void* entry, float perks, float skill);
 using ActorEntryDamageFn = float (*)(void* actor, void* entry);
 using ActorDamageFn = float (*)(void* actor, void* weapon, void* ammo, float health);
 using EntryValueFn = std::int32_t (*)(void* entry);
@@ -98,6 +99,7 @@ struct Engine {
     ActorEntryDamageFn actorEntryDamage = nullptr;
     ActorDamageFn actorDamage = nullptr;
     EntryValueFn entryValue = nullptr;
+    EntryArmorFn entryArmor = nullptr;
     EntryNameFn entryName = nullptr;
     PickUpFn pickUp = nullptr;
     UnequipFn unequip = nullptr;
@@ -202,6 +204,12 @@ float LauncherHealthHook(void* entry) {
 }
 
 
+// Every TES game's own rule: a piece at half its health protects half as well.
+float EntryArmorHook(void* entry, float perks, float skill) {
+    const float rating = g_engine.entryArmor(entry, perks, skill);
+    return entry && KindOf(static_cast<Entry*>(entry)->form) ? rating * EntryCondition(entry) : rating;
+}
+
 std::int32_t EntryValueHook(void* entry) {
     const std::int32_t value = g_engine.entryValue(entry);
     const Kind* kind = entry ? KindOf(static_cast<Entry*>(entry)->form) : nullptr;
@@ -248,7 +256,7 @@ bool StruckLeft(void* actor, void* weapon) {
 void OnHit(void*, void* hitData) {
     void* weapon = At<void*>(hitData, kHitWeapon);
     const Kind* kind = KindOf(weapon);
-    if (!kind) return;
+    if (!kind || kind->armor) return;
     void* attacker = RefFromHandle(At<std::uint32_t>(hitData, kHitAggressor));
     if (!attacker) return;
     if (At<std::uint8_t>(attacker, kFormType) == kFormTypeActor && !kind->weapon.gun) {
@@ -308,6 +316,7 @@ void BindEngine() {
     Bind(g_engine.entryHealth, "InventoryEntryData::GetHealth", ids::kEntryHealth);
     Bind(g_engine.actorEntryDamage, "Actor entry damage", ids::kActorEntryDamage);
     Bind(g_engine.actorDamage, "Actor weapon damage", ids::kActorDamage);
+    Bind(g_engine.entryArmor, "InventoryEntryData armor rating", ids::kEntryArmorRating);
     Bind(g_engine.entryValue, "InventoryEntryData::GetValue", ids::kEntryValue);
     Bind(g_engine.entryName, "InventoryEntryData::GenerateName", ids::kEntryName);
     Bind(g_engine.pickUp, "InventoryChanges::AddReference", ids::kInventoryAddReference);
@@ -342,12 +351,34 @@ void InstallDamage() {
                                     ids::kExtraListSetHealth, reinterpret_cast<void*>(&PlacedHealthHook));
     const bool taken = PatchEvery<PickUpFn>("weapon condition: pick-up", g_engine.pickUp, PickUpHook);
     const bool value = PatchEvery<EntryValueFn>("weapon condition: value", g_engine.entryValue, EntryValueHook);
+    const bool armor = PatchEvery<EntryArmorFn>("armor condition: rating", g_engine.entryArmor, EntryArmorHook);
+    Log("condition: armor rating %s", armor ? "scaled" : "NOT scaled");
     Log("condition: melee damage %s, projectiles %s, menus %s and %s, value %s, placed items %s, pick-ups %s", melee ? "scaled" : "NOT scaled",
         shot ? "scaled" : "NOT scaled", menus ? "scaled" : "NOT scaled", hands ? "scaled" : "NOT scaled",
         value ? "scaled" : "NOT scaled", placed ? "worn as authored" : "NOT worn", taken ? "followed" : "NOT followed");
 }
 
-// A weapon worn out in the player's hand is put away, and cannot be drawn again
+// `forGood`: an NPC does not put it on again by itself.
+void PutAway(void* actor, const Carried& item, bool forGood) {
+    if (!g_engine.unequip) return;
+    Log("condition: %s of %08X is broken and put away", ItemName(item).c_str(), mw::FormIdOf(actor));
+    g_engine.unequip(g_api.vm, 0, actor, item.form, forGood, true);
+}
+
+void PutAwayOfPlayer(void* player, const Carried& item) {
+    PutAway(player, item, false);
+    Notify("sNotifyWeaponBroken", "%s is broken.", ItemName(item));
+}
+
+// Whether anything of the player's is worn out: the inventory is only walked for its armor then.
+bool PlayerOwnsBroken(void* player) {
+    const std::uint32_t id = mw::FormIdOf(player);
+    std::lock_guard<std::mutex> lock(g_lock);
+    return std::any_of(g_conditions.begin(), g_conditions.end(),
+                       [id](const auto& row) { return row.first.first == id && row.second <= 0.0f; });
+}
+
+// Armor worn out on the player comes off, and a weapon worn out in the player's hand is put away, and cannot be drawn again
 // before it is mended; Fallout's scripts read the held one's condition.
 void Tick() {
     void* player = PlayerRef();
@@ -355,10 +386,11 @@ void Tick() {
     for (const bool left : {false, true}) {
         const Carried held = HeldWeapon(player, left);
         if (!left) PublishHeldCondition(held.condition);
-        if (!held.kind || held.condition > 0.0f || !g_engine.unequip) continue;
-        Log("condition: %s is broken and put away", ItemName(held).c_str());
-        g_engine.unequip(g_api.vm, 0, player, held.form, false, true);
-        Notify("sNotifyWeaponBroken", "%s is broken.", ItemName(held));
+        if (held.kind && held.condition <= 0.0f) PutAwayOfPlayer(player, held);
+    }
+    if (!PlayerOwnsBroken(player)) return;
+    for (const Carried& item : CarriedItems(player)) {
+        if (item.kind->armor && item.worn && item.condition <= 0.0f) PutAwayOfPlayer(player, item);
     }
 }
 
@@ -433,7 +465,7 @@ int CountOf(void* ref, void* form) {
     return ref && form && g_engine.itemCount ? g_engine.itemCount(g_api.vm, 0, ref, form) : 0;
 }
 
-std::vector<Carried> CarriedWeapons(void* ref) {
+std::vector<Carried> CarriedItems(void* ref) {
     std::vector<Carried> found;
     void* changes = ChangesOf(ref);
     for (auto* node = changes ? At<ListNode*>(changes, 0) : nullptr; node; node = node->next) {
@@ -488,8 +520,42 @@ void SetCondition(void* ref, const Carried& item, float condition) {
     std::uint16_t id = 0;
     std::uint32_t owner = 0;
     if (!item.kind || !Identify(ref, item.form, item.list, &owner, &id)) return;
-    std::lock_guard<std::mutex> lock(g_lock);
-    g_conditions[{owner, id}] = std::clamp(condition, 0.0f, 1.0f);
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        g_conditions[{owner, id}] = std::clamp(condition, 0.0f, 1.0f);
+    }
+    const bool actor = At<std::uint8_t>(ref, kFormType) == kFormTypeActor;
+    if (item.kind->armor && actor) At<float>(ref, ActorField(ids::kOffActorArmorRating)) = ids::kArmorRatingUnknown;
+}
+
+// OpenMW's turns for Disintegrate Armor as Skyrim slots: shield, cuirass, left and right pauldron, left and right
+// gauntlet, helmet, greaves, boots.
+constexpr std::uint32_t kArmorTurns[] = {1u << 9, 1u << 2,  1u << 27,          1u << 28, 1u << 3,
+                                         1u << 29, 0x1003, 1u << 19 | 1u << 8, 1u << 7};
+
+static std::size_t ArmorTurn(void* armor) {
+    const std::uint32_t slots = At<std::uint32_t>(armor, ids::kOffArmorSlots);
+    std::size_t turn = 0;
+    while (turn < std::size(kArmorTurns) && !(slots & kArmorTurns[turn])) ++turn;
+    return turn;
+}
+
+static Carried FirstWornArmor(void* ref) {
+    Carried first;
+    for (const Carried& item : CarriedItems(ref)) {
+        if (!item.kind->armor || !item.worn || item.condition <= 0.0f) continue;
+        if (!first.form || ArmorTurn(item.form) < ArmorTurn(first.form)) first = item;
+    }
+    return first;
+}
+
+void Disintegrate(void* ref, bool armor, float points) {
+    if (!ref || !Enabled()) return;
+    const Carried item = armor ? FirstWornArmor(ref) : HeldWeapon(ref, false);
+    if (!item.kind || !item.list || item.condition <= 0.0f) return;
+    const float left = std::max(0.0f, item.condition - points / item.kind->weapon.health);
+    SetCondition(ref, item, left);
+    if (left <= 0.0f && ref != PlayerRef()) PutAway(ref, item, true);
 }
 
 void Remove(void* ref, void* form, void* list, int count, void* to) {
@@ -507,6 +573,7 @@ Carried HeldWeapon(void* ref, bool left) {
     const Entry* entry = HeldEntry(ref, left);
     Carried held;
     held.kind = entry ? KindOf(entry->form) : nullptr;
+    if (held.kind && held.kind->armor) held.kind = nullptr;
     if (!held.kind) return held;
     held.form = entry->form;
     held.list = WornList(entry, left);

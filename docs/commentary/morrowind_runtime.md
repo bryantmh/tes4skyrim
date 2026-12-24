@@ -3987,7 +3987,7 @@ them and they have no `DATA.Soul` anywhere. A `HasSoulGem` on one answers 0.
 
 ## <a id="teleport-effects"></a>Mark, Recall and the Interventions
 
-**Code:** `plugin/game_calls_teleport.cpp`, `tes5_import/dialogue/morrowind_teleport.py`,
+**Code:** `legacy/game_calls_teleport.cpp`, `tes5_import/dialogue/morrowind_teleport.py`,
 `record_types/crime.py:anchor_rows`, `record_types/magic_morrowind.py:MW_TELEPORTS`.
 
 **Status: built, NOT yet confirmed in game.**
@@ -4086,13 +4086,12 @@ SSCR, so Morroblivion's own quest would have to start it.
 Almsivi Intervention stays Temple markers only, so outside Morrowind it does
 nothing, as in vanilla.
 
-### <a id="adding-a-runtime-effect"></a>Adding a runtime effect (the remaining missing ones)
+### <a id="adding-a-runtime-effect"></a>Adding a runtime effect
 
-Still inert: the `NATIVE_NONE` entries of `MW_EFFECT_ARCHETYPES`. Those are
-Disintegrate Weapon/Armor 37/38, Detect Enchantment/Key 65/66 and ExtraSpell
-126. Each converts as a script-less Script effect, like the teleports,
-and every effect record it lands as already reaches the
-runtime's apply sink. Adding one takes these steps, in this order:
+None is left inert: every `NATIVE_NONE` entry of `MW_EFFECT_ARCHETYPES` is in
+`MW_RUNTIME_EFFECTS`. Each converts as a script-less Script effect, and every
+effect record it lands as reaches the runtime's apply sink. Another takes these
+steps, in this order:
 
 1. **Runtime.** An instant effect is handled by index in
    `game_calls_teleport.cpp:OnTeleportEffect`, following OpenMW's
@@ -4138,8 +4137,7 @@ runtime's apply sink. Adding one takes these steps, in this order:
 
 **Code:** `legacy/game_calls_flight.cpp`, `plugin/ids.h`, `OpSetLevitation` in `plugin/script_ops_control.cpp`
 
-Levitate and SlowFall are confirmed in game. 🛑 **SwiftSwim is NOT: re-check
-it** (the open lead is at the end of this section).
+All three are confirmed in game.
 
 SwiftSwim, Levitate and SlowFall are script-less Script effects, runtime-carried like the
 teleports, so `teleports_formid.txt` lists every copy of them
@@ -4194,21 +4192,16 @@ its input sink zeroes that block, then hands `this+0x24` to every handler.
 MovementHandler writes strafe at `+0` and forward at `+4` of it.
 
 **SwiftSwim** wraps the Swimming state's slot 8 (`0xf02b30`, id 80110; vtable
-id 240836). That simulate rotates the stroke at controller `+0x70` into the
-velocity at `+0x90` (via `0xf3d670`), then adds buoyancy. For the player the
-wrapper scales the stroke by OpenMW's `1 + 0.01 × magnitude` for the
-original's read and restores it after, so buoyancy is untouched and nothing
-compounds. The log shows `flight: SwiftSwim now N`, then one
-`flight: swim stroke (…) ×S -> velocity (…)` on the next moving stroke.
-
-🛑 **Open: SwiftSwim feels no faster.** In game, 60 points logged
-`SwiftSwim now 60` and a ×1.60 stroke, yet swimming felt unchanged. Every
-logged stroke is a UNIT vector (`(0.852, 0.523, 0)`), and `0xf3d670` opens
-with a cross product and its squared length, which looks like building a
-direction frame. If it keeps only the stroke's direction, scaling it cannot
-change the speed, and the speed comes from another controller field. Unproven:
-compare the logged velocity's length with and without the effect, then find
-the field the speed comes from.
+id 240836). That simulate hands Havok's `calculateMovement` (`0xf3d670`) the
+stroke at controller `+0x70`, which only gives the direction, and the wanted
+velocity at `+0xb0`, which gives the speed; the result lands in the velocity at
+`+0x90`, and buoyancy is added. For the player the wrapper scales the wanted
+velocity by OpenMW's `1 + 0.01 × magnitude` for the original's read and restores
+it after, so buoyancy is untouched and nothing compounds. The log shows
+`flight: SwiftSwim now N`, then one `flight: swim speed (…) ×S -> velocity (…)`
+on the next moving stroke. Measured in the Sea of Ghosts: 381 units a second
+without the effect, 747-784 with 100 points. Until 2026-12-24 the wrapper scaled
+the stroke, a unit vector, and swimming got no faster.
 
 Limits: the player only (OpenMW flies and swims any actor with the effect),
 and the player keeps Skyrim's falling animation while levitating.
@@ -4216,6 +4209,65 @@ and the player keeps Skyrim's falling animation while levitating.
 `DisableLevitation` / `EnableLevitation` set `State().levitation`, which is
 saved in the co-save as a `V` line. `TribunalMain` disables levitation in
 Mournhold and Sotha Sil.
+
+### <a id="disintegrate-and-extraspell"></a>Disintegrate Weapon, Disintegrate Armor and ExtraSpell
+
+**Code:** `legacy/game_calls_wear.cpp`, `Disintegrate` in `legacy/condition.cpp`
+
+All three act on what an actor has on, for as long as they last. The apply sink
+notes whom one lands on; a sweep of the nearby actors once a second finds the
+ones a save carried. Rules: OpenMW `spelleffects.cpp`.
+
+- **Disintegrate Weapon** takes its magnitude in health every second off the
+  weapon in the right hand, **Disintegrate Armor** off the first worn piece with
+  any left: shield, cuirass, left and right pauldron, left and right gauntlet,
+  helmet, greaves, boots. Both write [the condition store](tes_runtime_condition.md),
+  so they do nothing while weapon condition is off. At 0 the item comes off; an
+  NPC does not put it on again, and the player's needs a repair first.
+- **ExtraSpell** strips an NPC (never the player) of all but weapons, torch and
+  pants, and dresses it again when it ends. What it took off is kept in the
+  dialogue state under `extraspell|<FormID>`, so a save carries it. 🛑 It has no
+  magnitude, which Skyrim lists as 0, so its presence is what counts.
+
+Morrowind gives every one of these effects at least a second (OpenMW
+`activespells.cpp`), and Skyrim never lists an effect of 0 seconds, so
+`mw_duration` writes 1 for an authored 0 (`Crescent Moon`, `sword_soscean_en`).
+
+### <a id="detect-key-and-enchantment"></a>Detect Key and Detect Enchantment
+
+**Code:** `legacy/game_calls_detect.cpp`, `legacy/cell_refs.cpp`, `tools/release/detect_glows.py`,
+`tes5_import/record_types/enchanted_items.py`
+
+Morrowind marks what they find on its minimap. Skyrim has none, so each found
+reference glows, as Skyrim's Detect Life shows the living, and a thing has a spot of
+light where it lies that shows through walls: gold for keys, blue for enchantments. Every half second the runtime looks at the loaded
+references within the magnitude in feet of 22 units (OpenMW
+`listDetectedReferences`): a key, an enchanted item or a scroll lying loose, or an
+actor or container carrying one.
+
+- `LoadedRefs` is the engine's own walk (`0x1a6ef0`): the attached cells of the
+  TES singleton's grid, or its interior, and the worldspace's persistent cell,
+  each cell's reference set read under its lock.
+- The glows are two EFSH of `LegacyRuntime.esp` played with `EffectShader.Play`. 🛑 An
+  EFSH without a fill texture draws no membrane at all, and a membrane is never seen
+  through what stands before it. Its particles are, but the engine only makes them on
+  an actor, so a thing gets the spot as well.
+- The spots are the runtime's own copies of two NIFs (`Meshes/LegacyRuntime/`, an
+  additive billboard with no depth test), made anew at each search and hung beside
+  the thing, under its node's parent. Right under `ObjectLODRoot` they are not drawn.
+  🛑 **Never hang one on the thing itself**, as an RFCT's art object does: the engine
+  builds a new reference by copying the node of a loaded one of the same model, so an
+  empty chest that loaded near a lit one was lit too, for good (2026-12-24, 6 of 6
+  dropped keys). Art on a thing at rest also stays at the world's origin until its
+  node is updated.
+- The engine saves a playing shader. One saved as the spell ends has nothing left to
+  stop it, so the first search after a load stops both shaders on every loaded
+  reference (`ForgetDetected`).
+- 🛑 **Skyrim drops a used enchantment on anything but a staff.** 383 of
+  `Morrowind.esm`'s weapons, armor and clothing carry one ("cast when used", ENIT
+  type 12), and the loaded form's enchantment is null. `<plugin>.enchanted.json`
+  lists them for the detection. Using such an item casts nothing yet
+  ([TODO](../../TODO.txt)).
 
 ### <a id="jump-and-acrobatics"></a>Jump and Acrobatics
 
@@ -4255,9 +4307,10 @@ player's stayed at 743 / 744.
 
 ### <a id="sanctuary"></a>Sanctuary
 
-**Code:** `plugin/game_calls_sanctuary.cpp`, `ApplyHook` in `plugin/game_calls_teleport.cpp`
+**Code:** `plugin/game_calls_sanctuary.cpp`, `ApplyHook` in `legacy/game_calls_teleport.cpp`
 
-Untested in game.
+Confirmed in game: a swordsman took 750 health from the player in ten seconds
+without it, and none under Sanctuary 100.
 
 The dodge itself is a native perk: `MWSanctuaryPerk`'s entry `k` zeroes a
 weapon hit `k`% of the time on an actor ranked `k` in `MWSanctuaryFaction`
@@ -4281,7 +4334,7 @@ over the TR chain.
 
 ### <a id="brawls"></a>Brawls
 
-**Code:** `plugin/game_calls_brawl.cpp`, `IsBrawler` in `plugin/object_script.cpp`,
+**Code:** `legacy/game_calls_brawl.cpp`, `IsBrawler` in `plugin/object_script.cpp`,
 `NoteHit` in `plugin/game_calls_query.cpp`; `tes5_import/actors/brawl.py`
 
 A TES3 punch drains fatigue and leaves health alone (OpenMW
