@@ -9,10 +9,13 @@ import shutil
 import struct
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from asset_convert.remaster.package import Package
 from asset_convert.texture.dds_codec import dds_header
@@ -22,15 +25,18 @@ from core.subprocess_flags import POPEN_FLAGS
 UNIT_CM = 1.42875
 #: Bytes of one saved mesh section, and of what lies between the last section and the position buffer.
 SECTION, SECTION_TAIL = 40, 14
+#: The most stray single triangles a mesh may have, and the most as a share of its pieces, before parts count as lost.
+STRAY, STRAY_SHARE = 20, 0.1
 #: Unreal's stand-in for a slot nobody filled, below Content.
 UNSET_MATERIAL = '/Engine/EngineMaterials/WorldGridMaterial'
 #: What a saved material slot starts with.
 SLOT = bytes((0, 9))
 #: The game's packages in an unpacked tree.
 CONTENT = Path('OblivionRemastered/Content')
-#: Unreal's block formats: (bytes a 4x4 block, DDS four-character code, DXGI format of a DX10 header or None).
+#: Unreal's block formats: (bytes a 4x4 block, DDS code or b'' for plain pixels, DXGI format of a DX10 header or None).
 FORMATS = {'PF_DXT1': (8, b'DXT1', None), 'PF_DXT5': (16, b'DXT5', None), 'PF_BC5': (16, b'DX10', 83),
-           'PF_BC4': (8, b'DX10', 80), 'PF_BC7': (16, b'DX10', 98)}
+           'PF_BC4': (8, b'DX10', 80), 'PF_BC7': (16, b'DX10', 98),
+           'PF_B8G8R8A8': (64, b'', None)}
 #: Unpacker runs at once (each reads the game's whole index), and the most packages one run is given.
 RUNS, RUN_PACKAGES = 8, 120
 #: The decompression library the unpacker downloads beside itself on its first run.
@@ -124,7 +130,7 @@ def texture_pixels(file: Path, side: int) -> np.ndarray:
         if at + size + following > len(blocks):
             break
         at, size, width, height = at + size, following, width // 2, height // 2
-    return _decoded(kind, width, height, blocks[at:at + size])
+    return decoded(kind, width, height, blocks[at:at + size])
 
 
 def _mip_bytes(kind: str, width: int, height: int) -> int:
@@ -132,9 +138,11 @@ def _mip_bytes(kind: str, width: int, height: int) -> int:
     return max(1, width // 4) * max(1, height // 4) * FORMATS[kind][0]
 
 
-def _decoded(kind: str, width: int, height: int, blocks: bytes) -> np.ndarray:
+def decoded(kind: str, width: int, height: int, blocks: bytes) -> np.ndarray:
     """RGBA bytes of one block-compressed mip."""
     _, fourcc, dxgi = FORMATS[kind]
+    if not fourcc:
+        return np.frombuffer(blocks, np.uint8).reshape(height, width, 4)[..., [2, 1, 0, 3]]
     header = bytearray(dds_header(height, len(blocks), fourcc))
     header[16:20] = struct.pack('<I', width)
     if dxgi:
@@ -146,9 +154,10 @@ def _decoded(kind: str, width: int, height: int, blocks: bytes) -> np.ndarray:
 #  Meshes
 # ----------------------------------------------------------------------------
 
-def static_mesh(file: Path) -> list:
-    """[(material package, vertex rows [n, 8] of position, normal and uv, triangles [m, 3])] of the plain first LOD
-    of the static mesh `file`, one entry a section, in NIF units and axes; raises when that LOD lacks a whole part.
+def static_mesh(file: Path, materials=()) -> list:
+    """[(material package, vertex rows [n, 10] of position, normal and two uv maps, triangles [m, 3])] of the plain
+    first LOD of the static mesh `file`, one entry a section, in NIF units and axes; raises when that LOD lacks a whole part. `materials`
+    replace the mesh's own, slot by slot, where not empty.
     """
     package = Package(file)
     body = package.body()
@@ -161,19 +170,33 @@ def static_mesh(file: Path) -> list:
     tangents, _, after = _bulk(body, at_uv + 18)
     normals = np.frombuffer(tangents, 'i1').reshape(count, 2, 4)[:, 1, :3] / 127.0
     uvs, _, after = _bulk(body, after)
-    uvs = np.frombuffer(uvs, '<f4' if full else '<f2').reshape(count, sets, 2)[:, 0].astype(float)
+    uvs = np.frombuffer(uvs, '<f4' if full else '<f2').reshape(count, sets, 2)[:, [0, min(1, sets - 1)]].reshape(count, 4).astype(float)
     colors = struct.unpack_from('<2I', body, after + 2)[1]
     after = _bulk(body, after + 10)[2] if colors else after + 10
     wide = struct.unpack_from('<I', body, after)[0]
     index = np.frombuffer(_bulk(body, after + 4)[0], '<u4' if wide else '<u2').astype(int)
     rows = np.hstack([points * (1, -1, 1) / UNIT_CM, normals * (1, -1, 1), uvs])
-    materials, sections = _materials(package, body), sections(body, at, len(index))
-    if set(materials) - {materials[m] for m, *_ in sections} - {UNSET_MATERIAL}:
+    slots, sections = _materials(package, body), mesh_sections(body, at, len(index))
+    if set(slots) - {slots[m] for m, *_ in sections} - {UNSET_MATERIAL} or lost_parts(points, index.reshape(-1, 3)):
         raise ValueError('its plain mesh leaves out a part')
-    return [(materials[m], rows, _facing(rows, index[first:first + 3 * n].reshape(-1, 3))) for m, first, n in sections]
+    slots = [own or slot for own, slot in zip_longest(materials[:len(slots)], slots)]
+    return [(slots[m], rows, _facing(rows, index[first:first + 3 * n].reshape(-1, 3))) for m, first, n in sections]
 
 
-def sections(body: bytes, at: int, indices: int) -> list:
+def lost_parts(points: np.ndarray, triangles: np.ndarray) -> bool:
+    """Whether Unreal's reduction shrank many small parts, such as petals or tufts of fur, to one triangle each.
+    See: docs/commentary/asset_convert_remaster.md#lost-parts
+    """
+    _, point = np.unique(points, axis=0, return_inverse=True)
+    a, b, c = point.ravel()[triangles].T
+    size = point.max() + 1
+    links = coo_matrix((np.ones(2 * len(a)), (np.r_[a, b], np.r_[b, c])), shape=(size, size))
+    pieces = np.bincount(connected_components(links, directed=False)[1][a])
+    stray = np.count_nonzero(pieces == 1)
+    return stray > max(STRAY, STRAY_SHARE * np.count_nonzero(pieces))
+
+
+def mesh_sections(body: bytes, at: int, indices: int) -> list:
     """[(material index, first index, triangles)] of the sections saved, in any order, before the position buffer at
     `at`; together they draw all the `indices` of the mesh."""
     for count in range(1, 17):

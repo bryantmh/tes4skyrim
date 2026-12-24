@@ -12,14 +12,14 @@ from version import forget_step
 
 #: The choices in the order offered: (key, name, what it draws).
 MODES = (
-    (ITEMS_ORIGINAL, "Original items", "Items and clutter keep the game's own models."),
+    (ITEMS_ORIGINAL, "Original items", "Items, weapons, furniture and clutter keep the game's own models."),
     (ITEMS_REMASTER, "Remastered items",
-     "Ingredients, potions, misc items and clutter use the models and textures of your own Oblivion Remastered. "
+     "Items, weapons, furniture, containers, plants and clutter use the models of your own Oblivion Remastered. "
      "Any it has no fitting model for, and any that move or burn, stay the game's own. Adds one more mod to install."),
 )
 #: The words of the dialog, and of the question the other games ask first.
 DIALOG_TITLE = ASK_TITLE = "Item models"
-DIALOG_BLURB = ASK_BLURB = "For Oblivion and Nehrim. Changing this only builds the items again, a minute or two a game."
+DIALOG_BLURB = ASK_BLURB = "For Oblivion and Nehrim. Changing this only builds the items again, about six minutes a game."
 ASK_NOTE = ""
 #: The step that builds the items, owed again when the choice changes.
 STEP = "remaster"

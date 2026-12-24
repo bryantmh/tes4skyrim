@@ -9,7 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from asset_convert.remaster.package import Package
+from asset_convert.remaster import layers
+from asset_convert.remaster.package import Package, unversioned
 
 #: Why a model with a layered, crystal or liquid material keeps its original.
 PLAIN = 'its material is not one color and one normal texture'
@@ -26,8 +27,10 @@ NANITE_OVERRIDE = 11
 SHADERS = b'FMaterialShaderMapContent'
 #: A setting that changes the drawn color, or draws a liquid.
 RECOLOR = re.compile(r'^(?!SubSurface|Emissive|Opacity|Specular|DirtMask).*(Tint|Adjustment|Desaturation|Control|ColorA|Liquid|Summon)')
-#: Settings read: a multiplier, and (not known, brightness, desaturation); and one that only varies placed copies.
+#: Settings read: a color laid over, and (how much of it, brightness, desaturation); and one that varies placed copies.
 TINT, ADJUSTMENT, VARIATION = 'BaseTint', 'Base Color Adjustment', 'ColorVariationDesaturation'
+#: The color laid over where the shaders read one and nobody set it.
+WHITE = (1.0, 1.0, 1.0)
 #: The rarer master materials read: leaves, and the bones they draw as clutter. A ghost's or a crystal's is not.
 OTHER_MASTERS = ('materials/m_foliage_nanite', 'materials/m_char_base')
 #: The common master material, and the settings that name its color map and, by the kind it draws with, its normal map.
@@ -48,7 +51,8 @@ class Look:
     color: str
     normal: str
     leaf: bool
-    tint: tuple = (1.0, 1.0, 1.0)
+    tint: tuple = None
+    tint_amount: float = 1.0
     brightness: float = 1.0
     desaturation: float = 0.0
     metal: bool = False
@@ -61,68 +65,57 @@ class Look:
     @property
     def recolored(self) -> bool:
         """Whether the texture is drawn in other colors than its own."""
-        return (self.tint, self.brightness, self.desaturation) != ((1.0, 1.0, 1.0), 1.0, 0.0)
+        return (self.tint, self.brightness, self.desaturation) != (None, 1.0, 0.0)
 
     def recolor(self, pixels: np.ndarray) -> np.ndarray:
         """RGB [h, w, 3] of 0 to 255 as the material draws them; the arithmetic is done on linear light."""
-        light = _linear(pixels / 255)
+        light = linear(pixels / 255)
+        if self.tint:
+            light += (overlaid(light, np.asarray(self.tint, light.dtype)) - light) * self.tint_amount
+        light *= self.brightness
         light += (light @ np.asarray(GRAY, light.dtype)[:, None] - light) * self.desaturation
-        return _srgb(np.clip(light * self.brightness * np.asarray(self.tint, light.dtype), 0, 1)) * 255
+        return srgb(np.clip(light, 0, 1)) * 255
 
 
-def _linear(color: np.ndarray) -> np.ndarray:
+def overlaid(below: np.ndarray, above) -> np.ndarray:
+    """`above` laid over `below` as image editors' overlay does."""
+    return np.where(below >= 0.5, 1 - 2 * (1 - below) * (1 - above), 2 * below * above)
+
+
+def linear(color: np.ndarray) -> np.ndarray:
     """Linear light of sRGB values of 0 to 1."""
     return np.where(color <= 0.04045, color / 12.92, ((color + 0.055) / 1.055) ** 2.4)
 
 
-def _srgb(light: np.ndarray) -> np.ndarray:
+def srgb(light: np.ndarray) -> np.ndarray:
     """sRGB values of linear light of 0 to 1."""
     return np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
 
 
-def _properties(body: bytes, at: int) -> tuple:
-    """(property numbers saved at `at`, those of them that are zero and so left out, the offset after)."""
-    found, may_be_zero, number, last = [], [], 0, False
-    while not last:
-        bits = struct.unpack_from('<H', body, at)[0]
-        at += 2
-        number += bits & 0x7f
-        run = range(number, number + (bits >> 9))
-        number += len(run)
-        found += run
-        may_be_zero += run if bits & 0x80 else []
-        last = bool(bits & 0x100)
-    count = len(may_be_zero)
-    size = 0 if not count else 1 if count <= 8 else 2 if count <= 16 else 4 * -(-count // 32)
-    mask = int.from_bytes(body[at:at + size], 'little')
-    return found, {n for i, n in enumerate(may_be_zero) if mask >> i & 1}, at + size
-
-
 def _entry(package: Package, body: bytes, at: int, form: str) -> tuple:
     """(setting, its value, the offset after) of one saved value: what it sets, the value, and an id."""
-    fields, zero, at = _properties(body, at)
-    parts, blank, at = _properties(body, at)
-    index = struct.unpack_from('<i', body, at)[0]
-    at += sum({0: 8, 1: 1, 2: 4}[p] for p in parts if p not in blank)
+    fields, zero, at = unversioned(body, at)
+    setting, at = layers.setting(package, body, at)
     value = (0.0,) * (4 if '4' in form else 1)
     if 1 in fields and 1 not in zero:
         value = struct.unpack_from(form, body, at)
         at += struct.calcsize(form)
-    return package.names[index], value, at + (16 if 2 in fields and 2 not in zero else 0)
+    return setting, value, at + (16 if 2 in fields and 2 not in zero else 0)
 
 
 def _past(body: bytes, at: int, number: int) -> int:
     """The offset after the property `number`, one before SCALARS, saved at `at`."""
     if number == NANITE_OVERRIDE:
-        flags, zero, at = _properties(body, at + 8)
+        flags, zero, at = unversioned(body, at + 8)
         return at + len(flags) - len(zero)
     return at + (1 if number > NANITE_OVERRIDE else 4)
 
 
 def instance_values(package: Package) -> tuple:
-    """(parent material package, {setting: tuple of numbers, or a texture package}) of a material instance."""
+    """(parent material package, {setting: tuple of numbers, or a texture package}, its layers.Stack) of a material
+    instance; a setting is a name, or for one of a layer (name, owner, layer)."""
     body = package.body()
-    found, zero, at = _properties(body, 0)
+    found, zero, at = unversioned(body, 0)
     parent, values = '', {}
     for number in (n for n in found if n not in zero and n <= TEXTURES):
         if number < SCALARS:
@@ -135,7 +128,7 @@ def instance_values(package: Package) -> tuple:
         for _ in range(count):
             name, value, at = _entry(package, body, at, VALUE[number])
             values[name] = package.imported(value[0]) if number == TEXTURES else value
-    return parent, values
+    return parent, values, layers.stack(package, body, [n for n in found if n not in zero and n > TEXTURES], at)
 
 
 class Materials:
@@ -143,7 +136,7 @@ class Materials:
 
     def __init__(self, remaster):
         """Read materials unpacked by `remaster`."""
-        self.remaster, self.read = remaster, {}
+        self.remaster, self.read, self.stacks = remaster, {}, {}
 
     def unpack(self, names) -> None:
         """Unpack and read the materials `names`, and every material above them."""
@@ -154,7 +147,8 @@ class Materials:
             parents = set()
             for name in wanted:
                 package = Package(self.remaster.path(name))
-                parent, values = instance_values(package) if INSTANCE in package.names else ('', {})
+                parent, values, stack = instance_values(package) if INSTANCE in package.names else ('', {}, None)
+                self.stacks[name] = stack
                 self.read[name] = (parent.lower(), values, package.data if SHADERS in package.data else b'')
                 parents.add(parent.lower())
             wanted = parents - self.read.keys() - {''}
@@ -177,13 +171,32 @@ class Materials:
             color, normal = self._named_textures(name) if master in OTHER_MASTERS else ([], [])
         if len(color) != 1 or len(normal) != 1 or normal[0].rsplit('_', 1)[-1] not in NORMAL_KINDS or not color[0]:
             raise ValueError(PLAIN)
-        used = {n: v for n, v in values.items() if RECOLOR.search(n) and n.encode() in shaders}
-        tint, adjustment = used.pop(TINT, (1.0,) * 4), used.pop(ADJUSTMENT, (1.0, 1.0, 0.0, 1.0))
+        used = {n: v for n, v in values.items() if isinstance(n, str) and RECOLOR.search(n) and n.encode() in shaders}
+        tint, adjustment = used.pop(TINT, WHITE if TINT.encode() in shaders else None), used.pop(ADJUSTMENT, (1.0, 1.0, 0.0, 1.0))
         used.pop(VARIATION, None)
-        if used or adjustment[0] != 1:
+        if used:
             raise ValueError(RECOLORED)
         named = self.remaster.references(name)
-        return Look(color[0], normal[0], any('Foliage' in n or 'Bush' in n for n in named), tint[:3], *adjustment[1:3])
+        return Look(color[0], normal[0], any('Foliage' in n or 'Bush' in n for n in named), tint and tint[:3],
+                    *adjustment[:3])
+
+    def coats(self, name: str) -> tuple:
+        """The Coats the layered material `name` paints, bottom first; None when it is not layered, ValueError when they
+        cannot be read."""
+        values, _, master = self._whole(name)
+        if master != layers.LAYERED:
+            return None
+        chain, above = [], name.lower()
+        while self.stacks.get(above):
+            chain.append(above)
+            above = self.read[above][0]
+        compiled = next((n for n in chain if self.read[n][2]), None)
+        whole = next((self.stacks[n] for n in chain if self.stacks[n].layers), None)
+        if not compiled or not whole:
+            raise ValueError(PLAIN)
+        switches = {k: v for n in reversed(chain) for k, v in self.stacks[n].switches.items()}
+        found = layers.Settings(values, switches, layers.settings(Package(self.remaster.path(compiled))))
+        return tuple(layers.coats(found, whole.layers, whole.blends))
 
     def _named_textures(self, name: str) -> tuple:
         """([color textures], [normal ones]) by file name of a material under a rarer master; none when it has others."""
@@ -209,4 +222,4 @@ def texture_key(look: Look) -> str:
     stem = Path(look.color).name.lower().removeprefix('t_').removesuffix('_d')
     if not look.recolored:
         return stem
-    return stem + '_' + ''.join(f'{round(min(max(v, 0), 2.55) * 100):02x}' for v in (*look.tint, look.brightness, look.desaturation))
+    return stem + '_' + ''.join(f'{round(min(max(v, 0), 2.55) * 100):02x}' for v in (*(look.tint or ()), look.tint_amount, look.brightness, look.desaturation))

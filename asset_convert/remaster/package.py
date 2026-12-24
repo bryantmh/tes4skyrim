@@ -97,7 +97,29 @@ class Package:
         outer = self.imports[-number - 1][1] if -len(self.imports) <= number < 0 else 0
         return self.imports[-outer - 1][0].removeprefix('/Game/') if outer else ''
 
+    def export(self, index: int) -> bytes:
+        """The saved bytes of the export at `index`."""
+        _, size, offset = self.exports[index]
+        return self.data[offset - self.header_size:][:size]
+
     def body(self) -> bytes:
         """The saved bytes of the export the package is named after: its mesh or its material."""
-        _, size, offset = next(e for e in self.exports if e[0].lower() == self.title)
-        return self.data[offset - self.header_size:][:size]
+        return self.export(next(i for i, e in enumerate(self.exports) if e[0].lower() == self.title))
+
+
+def unversioned(body: bytes, at: int) -> tuple:
+    """(property numbers saved at `at`, those of them that are zero and so left out, the offset after)."""
+    found, may_be_zero, number, last = [], [], 0, False
+    while not last:
+        bits = struct.unpack_from('<H', body, at)[0]
+        at += 2
+        number += bits & 0x7f
+        run = range(number, number + (bits >> 9))
+        number += len(run)
+        found += run
+        may_be_zero += run if bits & 0x80 else []
+        last = bool(bits & 0x100)
+    count = len(may_be_zero)
+    size = 0 if not count else 1 if count <= 8 else 2 if count <= 16 else 4 * -(-count // 32)
+    mask = int.from_bytes(body[at:at + size], 'little')
+    return found, {n for i, n in enumerate(may_be_zero) if mask >> i & 1}, at + size
