@@ -24,7 +24,7 @@ from core.subprocess_flags import POPEN_FLAGS
 from nif_export import build_shape, corner_payload, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
-from remodel import BLENDER, BRONZE
+from remodel import BLENDER, BRONZE, model_shapes, skin_files
 from surface_nets import mesh_form
 
 WORK = ROOT / "temp/redguard_remodels/statues"
@@ -36,7 +36,7 @@ class Statue:
     """One model: its strokes, material amounts, rounding, how much larger it is sculpted, mesh and texture sizes.
 
     `tones(points)` gives (dark cloth, gold, painted shade) amounts; `paint` names the colors `bake_blender` uses; work
-    farther than `reach` from the source's surface is not seen.
+    farther than `reach` from the source's surface is not seen. `fittings` is a Family with joined parts for the same model.
     """
 
     strokes: tuple
@@ -51,6 +51,7 @@ class Statue:
     specular: float = 1.1
     detail: float = 1.75
     reach: float = 70.0
+    fittings: object = None
 
 
 @lru_cache(64)
@@ -268,10 +269,14 @@ def files_of(folder, name, statue, sources, blender, packed):
     corners[:, :3] /= statue.size
     payload = corner_payload(corners)
     print(f"{name}: {len(payload['tris']):,} triangles, {len(payload['verts']):,} vertices", flush=True)
-    files = baked_textures(folder, name, baked)
+    files, joined = baked_textures(folder, name, baked), []
+    if statue.fittings:
+        shapes, used = model_shapes(statue.fittings, [name], sources, blender)
+        joined = shapes[name][""]
+        files.update(skin_files(statue.fittings, used))
     for rel, raw in sources.items():
         shader = lighting(folder, name, False, statue.glossiness, statue.specular, statue.cube, .8)
-        files[Path(rel)] = replace_geometry(raw, [build_shape(name, payload, shader)])
+        files[Path(rel)] = replace_geometry(raw, [build_shape(name, payload, shader), *joined])
     return files
 
 

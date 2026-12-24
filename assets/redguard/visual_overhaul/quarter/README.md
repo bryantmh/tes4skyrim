@@ -6,6 +6,8 @@ lattices, corner stones, and holes in the plaster ([houses](../../../../docs/com
 [materials](../../../../docs/commentary/assets_redguard_visual_overhaul.md#scanned-materials)). `pages.py` traces each page once,
 for its texture and for its model.
 
+`ruins.py` builds the burnt old quarter: `oq_ruin`, `oq_ruin2` and the charred `oq_beam`.
+
 ```powershell
 python assets/redguard/visual_overhaul/quarter/build.py
 python assets/redguard/visual_overhaul/quarter/build.py --models jc_bl000 --meshes-only

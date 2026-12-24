@@ -124,10 +124,10 @@ def simplified(line, off=2.5):
     return np.concatenate([simplified(line[:far + 1], off)[:-1], simplified(line[far:], off)])
 
 
-def straight(lines, turn=35.0):
+def straight(lines, turn=35.0, off=2.5):
     """`lines` cut wherever they turn more than `turn` degrees, so a molding meets the next one at a real corner."""
     out, limit = [], np.cos(np.radians(turn))
-    for line in map(simplified, lines):
+    for line in (simplified(line, off) for line in lines):
         way = unit(np.diff(line, axis=0))
         cuts = np.flatnonzero((way[1:] * way[:-1]).sum(1) < limit) + 1
         out += [line[low:high + 1] for low, high in zip(np.r_[0, cuts], np.r_[cuts, len(line) - 1])]
@@ -140,11 +140,11 @@ def molding(model, skin, shell, first, second=None, shape=(8.0, 7.0), least=40.0
     lay_rail(model, skin, straight(shell.border(first, others)), beam(*shape), least, 40.0)
 
 
-def arrises(shell, pages, crease=50.0):
+def arrises(shell, pages, crease=50.0, turn=35.0, off=2.5):
     """The world lines along which two faces of `pages` meet at more than `crease` degrees."""
     part = shell.on(*pages)
     apart = {tuple(edge) for edge in part.open_edges()}
-    return straight([part.points[line] for line in chains([e for e in part.sharp(crease) if tuple(e) not in apart])])
+    return straight([part.points[line] for line in chains([e for e in part.sharp(crease) if tuple(e) not in apart])], turn, off)
 
 
 def painted_lines(shell, page, axis, spot):

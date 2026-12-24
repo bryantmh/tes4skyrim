@@ -4,8 +4,11 @@ import numpy as np
 from asset_convert.nif.sse_nif import NifFormat
 
 
-def lighting(tex_dir, key, double_sided, glossiness, specular, cubemap=None, reflection=1.0, through=0.0):
-    """A Skyrim lighting property: diffuse and normal maps, `cubemap` reflections masked by `<key>_m`, light let `through`."""
+def lighting(tex_dir, key, double_sided, glossiness, specular, cubemap=None, reflection=1.0, through=0.0, glow=0.0):
+    """A Skyrim lighting property: diffuse and normal maps, `cubemap` reflections masked by `<key>_m`, light let `through`.
+
+    With `glow` the surface shines with its own colors, that many times over.
+    """
     shader = NifFormat.BSLightingShaderProperty()
     shader.skyrim_shader_type = 0
     shader.uv_scale.u = shader.uv_scale.v = shader.alpha = 1.0
@@ -26,13 +29,24 @@ def lighting(tex_dir, key, double_sided, glossiness, specular, cubemap=None, ref
     if through:
         shader.shader_flags_2.slsf_2_soft_lighting = 1
         shader.lighting_effect_1, texture.textures[2] = through, texture.textures[0]
-    if cubemap:
+    if glow:
+        shader.skyrim_shader_type, shader.emissive_multiple = 2, glow
+        flags.slsf_1_own_emit = shader.shader_flags_2.slsf_2_glow_map = 1
+        shader.emissive_color.r = shader.emissive_color.g = shader.emissive_color.b = 1.0
+        texture.textures[2] = texture.textures[0]
+    elif cubemap:
         shader.skyrim_shader_type, shader.environment_map_scale = 1, reflection
         flags.slsf_1_environment_mapping = 1
         texture.textures[4] = cubemap.encode()
         texture.textures[5] = str(tex_dir / (key + "_m.dds")).replace("/", chr(92)).encode()
     shader.texture_set = texture
     return shader
+
+
+def cut_out(shape, threshold=110):
+    """Draw only what a shape's texture shows more solid than `threshold`."""
+    shape.bs_properties[1] = NifFormat.NiAlphaProperty()
+    shape.bs_properties[1].flags, shape.bs_properties[1].threshold = 4844, threshold
 
 
 def build_shape(name, payload, shader, flags=14):

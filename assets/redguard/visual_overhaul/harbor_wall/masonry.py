@@ -7,7 +7,7 @@ from building import Fitting
 from compose import Bar, Cut, Piece, Set, column, composed, row
 from ornament import domed
 import pages as town
-from scans import Stuff, cut
+from scans import Stuff, cut, surface
 from skins import Skin, blend, grid, grime, step
 
 #: The large stones 90_5 draws, each cut once across.
@@ -54,6 +54,17 @@ CUFFS = (Cut(((108, 131), (146, 131), (152, 138), (146, 143.5), (108, 143.5), (1
 EMBLEM_BORDER = (*row(-1, 9, -5, 261), *row(181, 193, -5, 261), *column(-1, 11, 9, 181), *column(243.5, 257, 9, 181))
 EMBLEM_FRAME = (*row(12, 24, 14, 240), *row(167, 178, 14, 240), *column(14, 28, 24, 167), *column(227, 240, 24, 167))
 
+
+
+def smaller(pieces, middle, scale):
+    """The fist's `pieces` drawn `scale` as large about `middle`."""
+    return tuple(Cut(tuple(placed(piece.corners, middle, scale))) for piece in pieces)
+
+
+#: The worn stone emblem of 134_2, on the harbor arch's keystone.
+KEY_MIDDLE, KEY_SCALE = (48, 69), .56
+KEY_CROWNS = tuple(piece for turn in (0, 90, -90) for piece in crown(KEY_MIDDLE, KEY_SCALE, turn))
+KEY_FIST, KEY_FINGERS = smaller((PALM, *CUFFS), KEY_MIDDLE, KEY_SCALE), smaller((*FINGERS, THUMB), KEY_MIDDLE, KEY_SCALE)
 #: The arch of 147_0: its rails, the smooth band inside them and the crown under it.
 RAILS = tuple(Bar(*line, 4.0) for line in ((78, 27, 178, 27), (77, 27, 28, 74), (179, 27, 231, 77), (28, 73, 28, 126), (231, 76, 231, 126)))
 STILE = (Piece(126, 4, 132, 64),)
@@ -152,7 +163,15 @@ def emblem_skin():
                     town.ROCK, fill=FIELD, wraps=False)
 
 
+def keystone_skin():
+    """134_2: the fist and its crowns cut in the arch's own pale stone."""
+    crowns = Set(KEY_CROWNS, town.ROCK, lift=12.0, corner=2.0, bevel=7.0, ragged=1.5, gap=0.0, vary=.05, paint=(168, 162, 150), joined=True)
+    return composed("134_2", [crowns, carved(*KEY_FIST, paint=(150, 144, 132)), carved(*KEY_FINGERS, lift=18.0, paint=(160, 154, 142))], town.ROCK, blur=14.0, wraps=False)
+
+
 SKINS = {
+    **{page: town.SKINS[page] for page in ("131_0", "131_2", "132_0")}, "134_2": keystone_skin,
+    "83_2": partial(surface, "83_2", town.IRON, scale=16, blur=2.0),
     "90_0": partial(masonry, "90_0", town.WALL_STONES), "90_1": partial(masonry, "90_1", town.LAID),
     "90_2": partial(masonry, "90_2", town.LAID, keep=1.0), "90_5": partial(masonry, "90_5", STONES), "90_6": town.SKINS["90_6"],
     "90_8": tile_skin, "coping": coping_skin,
@@ -162,6 +181,7 @@ SKINS = {
     "147_1": partial(composed, "147_1", [Set(BOARDS, town.DARK_WOOD, **town.BOARD), Set(TILES, town.SANDSTONE, **town.TILE)],
                      town.MORTAR, fill=(26, 15, 14))}
 FITTINGS = {
+    "134_2": Fitting(0.0, ((KEY_CROWNS, 4.0), (KEY_FIST, 4.5), (KEY_FINGERS, 6.5))),
     "94_0": Fitting(0.0, ((EMBLEM_BORDER, 9.0), (EMBLEM_FRAME, 4.0), ((PALM, *CUFFS), 9.0), (FINGERS, 12.0),
                           ((THUMB,), 14.0), (CROWNS, 8.0))),
     "90_8": Fitting(0.0, ((TOOTHED, 4.0), (star_pieces(38.4), 3.0), (star_pieces(21.8), 6.0))),

@@ -11,6 +11,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 import pages
+import urns
 from joinery import box
 from parts import lathe, sheet
 from refine import crosses
@@ -101,6 +102,9 @@ GATE = partial(pillar, crease=32, deep=2.5, wear=.35, hold=("210_9",))
 MODELS = dict.fromkeys([f"ctpill{key}" for key in ("01", "02", "03", "04", "05", "06", "07", "51", "b1", "b3")], SQUARE)
 MODELS["torchh01"] = torch_holder
 MODELS |= dict.fromkeys(("ctpillf1", "ctpillf2", "ctpillf3"), column) | dict.fromkeys(("ctpillg1", "ctpillg2"), GATE)
+MODELS |= {name: partial(urns.urn, pages.SKINS, sides, moldings) for name, sides, moldings in (
+    ("cc#pill1", 6, (48, -145)), ("cc#pillb", 8, (300, -200)), ("cc#pills", 8, (188, -133)), ("ctpil65a", 8, (372, -338)), ("ctpil72a", 8, (420, -420)))}
+MODELS |= {"ctpil65b": partial(urns.fallen, pages.SKINS), "ctpil65c": partial(urns.stumps, pages.SKINS)}
 LOOKS = {page: Look(True, glossiness=30, specular=.5) for page in pages.SKINS}
 LOOKS |= {page: Look(True, glossiness=90, specular=1.2) for page in ("glass", "carnelian", "210_9", "208_7", "208_8")}
 FAMILY = Family("catacomb", MODELS, pages.SKINS, LOOKS, reach=50.0, shade=.7, thin=(.6, .8, 1.0, 1.0))

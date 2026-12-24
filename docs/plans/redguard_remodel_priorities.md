@@ -197,6 +197,115 @@ placed objects). Every row was picked by looking at the source models, not by fi
 (`ncbench`, `ncaltar2`). Next at 10: the palace building works (`pelift*`, `pelever*`), goblin hanging lanterns
 (`cv_lamp*`), cavern set pieces, dwarven clockwork and the old quarter gate (`oqgate*`).
 
+## <a id="next-100"></a>The next 100, ranked again 2026-12-23
+
+Replaces the rows [above](#next-50) that are not done, which keep their order here, and is scored the same way. Coverage that day: 285 of 1,529
+placed models (18.6%) and 2,754 of 6,097 placed objects (45.2%). With these 479 models it would be 50.0% and 75.6%. The birds, bats, sharks and dolphins
+([skipped](#creatures)) are 283 of the objects left.
+
+| # | Entry | Models | Uses | Score |
+|---|---|---|---|---|
+| ~~1~~ | **Done.** Dwarven ruin pillars: stone drums with bronze rings, whole and broken: `dr_pil1a`, `dr_pil1b`, `dr_pil1c`, `dr_pil1d`, `dr_pil2`, `dr_pil3a`, `dr_pil3b`, `dr_pil3c`, `dr_pil4b`, `dr_pil4c`, `dr_pil4d`, `dr_pil4e`, `dr_pil8`, `dr_pil8a`, `dr_pil8b`, `dr_pil8e` | 16 | 23 | 14 |
+| ~~2~~ | **Done.** Palace doors: carved panels and gilded borders, some with a barred window: `pidoor00`, `pidoor01`, `pidoor02`, `pidoor03`, `pidoor04`, `pidoor05`, `pidoor06` | 7 | 22 | 14 |
+| ~~3~~ | **Done.** Necromancer pavilion: a tiled roof with horns on leaning stone legs: `ncgazeb1`, `ncgazeb2`, `ncgazeb3`, `ncgaztop` | 4 | 4 | 13 |
+| ~~4~~ | **Done.** Necromancer crypts: carved cornice, bone ribs and a sealed door: `nccript1` | 1 | 4 | 13 |
+| ~~5~~ | **Done.** Potion bottles, on the ground and carried: `xhealth`, `xironsk`, `xstrenth` | 3 | 148 | 13 |
+| ~~6~~ | **Done.** Dwarven wall lamps, lit and dark: a riveted bronze hood over a glass bowl: `dr_lite2`, `dr_lt_of`, `dr_lt_on` | 3 | 46 | 13 |
+| ~~7~~ | **Done.** Dwarven ruin bridge and its walls: `drbrida1`, `drbrida2`, `drwall1`, `drwall2`, `drwall3`, `drwall4`, `drwall5`, `drwall6`, `drwallr1`, `drwallr2` | 10 | 11 | 13 |
+| ~~8~~ | **Done.** Mages Guild furnishings: claw-foot tables, the scrying pool, the ring lamps and stand: `mg_mirr`, `mg_pend1`, `mg_pend2`, `mg_stand`, `mg_tbl00`, `mg_tbl01`, `mg_tbl02` | 7 | 10 | 13 |
+| ~~9~~ | **Done.** Gold candlesticks, small and tall, and their candle: `candbot1`, `candbot2`, `candtop1` | 3 | 82 | 13 |
+| ~~10~~ | **Done.** Giant cavern mushrooms, and the small ones that explode: `cv_expl1`, `cv_mush1`, `cv_mush2` | 3 | 65 | 13 |
+| ~~11~~ | **Done.** Harbor and hideout piers: iron-banded posts, plank decks and steps: `hbdock02`, `hbdock03`, `hbdock04`, `hbdock05`, `hbdock06`, `hbdock07`, `hbdock08`, `hbdock10` | 8 | 25 | 13 |
+| ~~12~~ | **Done.** Catacomb doors: arched stone with an iron grille, and arched planks: `cc#39`, `ctdoor01`, `ctdoor02`, `ctdoor03`, `ctdoor04`, `ctdoor05`, `ctdoor58`, `ctdoorb1`, `ctdoorc1`, `ctdoord1` | 10 | 24 | 13 |
+| ~~13~~ | **Done.** Plank doors with iron straps and hinges, plain and barred: `jaildor1`, `pebgdor0`, `pebgdor1`, `pidoor08` | 4 | 22 | 13 |
+| ~~14~~ | **Done.** Bookcases and wall shelves: `mg_shlf1`, `nccase02`, `shelves`, `ss_shelf` | 4 | 22 | 13 |
+| ~~15~~ | **Done.** Garden wall: plaster on a row of carved tiles, straight, corner and stepped ends: `pkwall01`, `pkwall02`, `pkwall03`, `pkwall04`, `pkwall05` | 5 | 21 | 13 |
+| ~~16~~ | **Done.** Town pavilions: the covered well and the golden-roofed shelter: `plcenter`, `well01` | 2 | 2 | 12 |
+| ~~17~~ | **Done.** King Thassad's great statue and its fallen head: `thashead`, `thassad` | 2 | 2 | 12 |
+| ~~18~~ | **Done.** Lanterns, hanging and standing lamps, and their iron arm: `lantern1`, `lantern2`, `lantern3`, `lantern4`, `lantern5`, `lanthol1` | 6 | 141 | 12 |
+| ~~19~~ | **Done.** Ruined shrine circle: red stone pillars, whole and broken, and its ring: `sh_pila`, `sh_pilb`, `sh_pilc`, `sh_top1`, `sh_top2` | 5 | 8 | 12 |
+| ~~20~~ | **Done.** N'Gasta's furnishings: iron-bound counter, marble stands, the stone eye, antler podiums: `nceye01`, `nceye02`, `ncpodi01`, `ncpodi02`, `nctabl01`, `nctabl02` | 6 | 8 | 12 |
+| ~~21~~ | **Done.** Palace kitchen and hearths: the cooking pit, the roast and the fire grates: `picookgr`, `pifrgrt1`, `pifrgrte`, `pipiggie` | 4 | 6 | 12 |
+| ~~22~~ | **Done.** Tavern fittings: the mounted dragon head, kegs, bar and rails: `tv_bar`, `tv_head`, `tv_kegs`, `tv_rail1`, `tv_rail2` | 5 | 5 | 12 |
+| ~~23~~ | **Done.** City braziers: a stone bowl on three curved wooden legs: `jc_braze` | 1 | 5 | 12 |
+| ~~24~~ | **Done.** Great fire bowl and its four curved stone arms: `pyre1`, `pyre2` | 2 | 5 | 12 |
+| ~~25~~ | **Done.** Clavicus Vile's great round trees: `vr_tree1`, `vr_tree2` | 2 | 5 | 12 |
+| ~~26~~ | **Done.** N'Gasta's gates: bent iron bars held by riveted copper bands: `ncgate01`, `ncgate02`, `ncgate03`, `ncgate04` | 4 | 4 | 12 |
+| ~~27~~ | **Done.** Harbor houses: `hbblg01`, `hbblg02`, `hbblg03`, `hbblg04` | 4 | 4 | 12 |
+| ~~28~~ | **Done.** Rows of books on the shelves: `books01`, `books02`, `books03`, `books04`, `books05` | 5 | 85 | 12 |
+| ~~29~~ | **Done.** Palace stairs: curved steps, rails and the inner balcony: `pifrrail`, `piintbal`, `pintbrst`, `pintcrrl`, `pistbrst`, `pistcrrl` | 6 | 18 | 12 |
+| ~~30~~ | **Done.** Hideout rigging: cargo hooks, rope coils and lines: `hi_chest`, `hi_coil`, `hi_hook`, `hi_line2` | 4 | 17 | 12 |
+| ~~31~~ | **Done.** Catacomb urn pillars: turned black stone with white zigzag bands, one fallen: `cc#pill1`, `cc#pillb`, `cc#pills`, `ctpil65a`, `ctpil65b`, `ctpil65c`, `ctpil72a` | 7 | 16 | 12 |
+| ~~32~~ | **Done.** Open books, wall maps and map scrolls: `cg_map`, `cg_map1`, `cg_roll`, `mg_book`, `opnbook` | 5 | 16 | 12 |
+| ~~33~~ | **Done.** Shop counters, the mapmaker's table and work trestles: `camp2`, `cg_draft`, `gr_displ`, `ss_count`, `stand` | 5 | 11 | 12 |
+| ~~34~~ | **Done.** Dwarven rubble: broken floor slabs and wall blocks: `dr_ruba1`, `dr_ruba2`, `dr_ruba3`, `dr_ruba4`, `dr_rubb1`, `dr_rubb2`, `dr_rubb3`, `dr_rubb4`, `dr_rubb5`, `dr_rubc1`, `dr_rubc2`, `dr_rubc3`, `dr_rubd2`, `dr_rubd3`, `dr_rube1`, `dr_rube2`, `dr_rube3`, `dr_rubf1`, `dr_rubf2`, `dr_rubf3`, `dr_rubf4`, `dr_rubg1`, `dr_rubg2`, `dr_rubg3`, `dr_rubh1`, `dr_rubh2`, `dr_rubh3`, `dr_rubh4`, `dr_rubh5`, `dr_rubh6` | 30 | 91 | 12 |
+| ~~35~~ | **Done.** Pikes planted in the ground: `rdpike` | 1 | 21 | 12 |
+| ~~36~~ | **Done.** The observatory's orrery: arms, dome and planets: `ob_ory00`, `ob_ory01`, `ob_ory02`, `ob_ory03`, `ob_ory04`, `ob_ory05`, `ob_ory06`, `ob_ory07`, `ob_ory08`, `ob_ory09`, `ob_ory10`, `ob_ory11`, `ob_ory12`, `ob_ory13`, `ob_ory14`, `ob_ory15`, `ob_ory16` | 17 | 18 | 11 |
+| ~~37~~ | **Done.** The dwarven scarab machine and its fifteen parts: `scb_arml`, `scb_armr`, `scb_head`, `scb_hndl`, `scb_hndr`, `scb_legs`, `scb_lvrl`, `scb_lvrr`, `scb_pncr`, `scb_pvtl`, `scb_pvtr`, `scb_shdl`, `scb_shdr`, `scb_shel`, `scb_tail` | 15 | 15 | 11 |
+| ~~38~~ | **Done.** N'Gasta's tower: `nt_tower` | 1 | 1 | 11 |
+| ~~39~~ | **Done.** Shop signs: a cut board or stone plaque with its picture and lettering: `sign01`, `sign02`, `sign03`, `sign04`, `sign05`, `sign06`, `sign07`, `sign08` | 8 | 11 | 11 |
+| ~~40~~ | **Done.** Dwarven ruin buildings outside: entrance, houses and towers: `dr_exen1`, `dr_exhs1`, `dr_exhs2`, `dr_extw1`, `dr_extw2` | 5 | 5 | 11 |
+| ~~41~~ | **Done.** Harbor gate with its dome and sunburst, and the harbor arch: `hbarch`, `hbgate`, `hbgate1`, `hbgate2` | 4 | 4 | 11 |
+| ~~42~~ | **Done.** Walls of the necromancers' isle: long green stone walls with an arch and a horn: `ncwalls`, `ncwalls1`, `ncwalls2` | 3 | 3 | 11 |
+| ~~43~~ | **Done.** Town towers: two houses with towers and the square bell tower: `stblg00`, `stblg01`, `stblg02` | 3 | 3 | 11 |
+| ~~44~~ | **Done.** Harbor towers: tall houses stacked on timber and stone: `hbbld01`, `hbbld02`, `hbbld03` | 3 | 3 | 11 |
+| ~~45~~ | **Done.** Garden and market arches: plaster piers with molded bands: `mkarchs1`, `pkarch` | 2 | 2 | 11 |
+| ~~46~~ | **Done.** Armory: spears, halberds and shields on the wall: `ar-hlbrd`, `ar_sheld`, `ar_spear` | 3 | 15 | 11 |
+| ~~47~~ | **Done.** Burnt old quarter houses: broken brick walls and beams: `oq_beam`, `oq_ruin`, `oq_ruin2` | 3 | 9 | 11 |
+| ~~48~~ | **Done.** Dwarven doors: an arched stone slab, and a bronze-framed panel: `dr_dor01`, `dr_dorc` | 2 | 7 | 11 |
+| ~~49~~ | **Done.** Clavicus Vile's realm: Oblivion symbols, bridge and bench: `vr_bridg`, `vr_door`, `vr_oht` | 3 | 5 | 11 |
+| ~~50~~ | **Done.** Palace walks: towered walls with golden caps: `plwlkfb`, `plwlkrl` | 2 | 4 | 11 |
+| ~~51~~ | **Done.** Canvas camp tents with an awning: `camp1` | 1 | 4 | 11 |
+| 52 | Shoals and loose rocks along the shores: `ncrock00`, `ncshol01`, `ncshol02`, `ncshol03`, `ncshol04`, `ncshol05`, `ncshol06`, `ncshol07`, `ncshol09`, `ncshol10`, `ncshols1`, `ncshols2`, `rock1`, `rock2`, `rock3`, `rock4`, `rock5`, `watrock1` | 18 | 92 | 11 |
+| 53 | Levers and the wall boxes they stand in: `ctlev01`, `ctlev02`, `lever` | 3 | 25 | 11 |
+| 54 | Marble slabs and altars of the necromancers' isle: `ncaltar2`, `ncbench` | 2 | 15 | 11 |
+| 55 | Dwarven banded posts and curved, studded machine parts: `dr_flwr1`, `dr_flwr2`, `dr_flwr3`, `dr_flwr5`, `dr_flwr6`, `dr_flwr8`, `dr_flwr9` | 7 | 40 | 10 |
+| 56 | Palace building works: timber hoist, crane, cage, hook and weight: `pelever0`, `pelever1`, `pelever2`, `pelever3`, `pelever4`, `pelift00`, `pelift01`, `pelift02`, `pelift03`, `pelift04`, `pelift05`, `pelift06`, `pelift07` | 13 | 26 | 10 |
+| 57 | Palace outside: ballroom, armory, stables, kitchen and main halls: `pearmory`, `pearmytw`, `peballr0`, `peballrm`, `pekitchn`, `pemnbslt`, `pemnbsrt`, `pemndmlt`, `pemndmrt`, `pemntwt1`, `pemntwtp`, `pestable` | 12 | 24 | 10 |
+| 58 | Goblin hanging lanterns: green glass in an iron frame, on bent rib-bone arms: `cv_lamp1`, `cv_lamp2`, `cv_lamp3`, `cv_lamp4`, `cv_lamp5` | 5 | 23 | 10 |
+| 59 | Cavern set pieces: arrow signs, mill wheel, fish, teleport seats: `cv_fish`, `cv_sign`, `cv_tele2`, `cv_tele3`, `cv_wheel` | 5 | 8 | 10 |
+| 60 | Dwarven clockwork: the clock, its arms and its weights: `dr_clok1`, `dr_clok2`, `dr_clok3`, `dr_clok4`, `dr_clok5`, `dr_clok6` | 6 | 6 | 10 |
+| 61 | Old quarter gate: walls, dome, sunburst and a corner turret: `oqgate01`, `oqgate02`, `oqgate03`, `oqgate04`, `oqgate05` | 5 | 5 | 10 |
+| 62 | Fallen dwarven faces: mask halves and the great eye: `dr_eye1`, `dr_eye2`, `dr_mask0`, `dr_mask1` | 4 | 5 | 10 |
+| 63 | Hermit's shack: `shack01` | 1 | 1 | 10 |
+| 64 | Temple tabernacle: a carved altar with a gilded roof: `t_taber` | 1 | 1 | 10 |
+| 65 | Large carved fountain: `jc_water` | 1 | 1 | 10 |
+| 66 | Dwarven furnace pair: `dr_frnc` | 1 | 1 | 10 |
+| 67 | Imperial banners and their poles: `flag_01a`, `flag_02`, `flag_05`, `flag_06`, `flaga01`, `flagpole` | 6 | 46 | 10 |
+| 68 | Horn torches of the necromancers' isle: `nclight1` | 1 | 4 | 10 |
+| 69 | Great open casks in the palace cellar: `picask00`, `picaskst` | 2 | 3 | 10 |
+| 70 | Stone bridges of the harbor and the town: `hbbridge`, `twnbrdg` | 2 | 2 | 10 |
+| 71 | Shipwreck ribs: `shipwrk1`, `shipwrk2` | 2 | 2 | 10 |
+| 72 | Market carts with a roofed stall: `mkcart1` | 1 | 2 | 10 |
+| 73 | Rough stone torch holders: `cv_trch1`, `cv_trch2`, `cv_trch3`, `cv_trch4` | 4 | 30 | 10 |
+| 74 | Stone fire bowl on the cavern walls: `cv_lite8` | 1 | 26 | 10 |
+| 75 | Observatory foot plates: `ob_eng21` | 1 | 6 | 10 |
+| 76 | Shrine platforms with a carved feather: `shrine01`, `shrine02`, `shrine03`, `shrine04` | 4 | 4 | 10 |
+| 77 | Bronze hand wheels the player turns: `ncwheel`, `ts_wheel`, `wheel` | 3 | 18 | 9 |
+| 78 | Palace chandeliers: a wooden ring on ropes: `pichndlr` | 1 | 9 | 9 |
+| 79 | Temple hanging braziers on chains, with their gold wall hooks: `t_braze`, `t_holder` | 2 | 8 | 9 |
+| 80 | Market awnings: cloth on leaning poles: `canaa002` | 1 | 4 | 9 |
+| 81 | Goblin set pieces: bone brazier, jawbone throne, rusted door and cage: `cv_brazr`, `cv_cage2`, `cv_dor05`, `cv_skul2` | 4 | 4 | 9 |
+| 82 | Harbor tower: the lookout's high chair, telescope and ship's wheel: `ht_chair`, `ht_tele`, `ht_wheel` | 3 | 3 | 9 |
+| 83 | Catacomb set pieces: a jointed tripod brazier, and the gold soul-gem stand: `cc#80brz`, `sg_pdstl` | 2 | 2 | 9 |
+| 84 | Dwarven pipes, elbows and fittings: `dr_exmb`, `dr_exmc`, `dr_expp`, `dr_fit01`, `dr_fit02`, `dr_fit03`, `dr_fit04`, `dr_fit05`, `dr_fit06`, `dr_fit07`, `dr_fit08`, `dr_fit09`, `dr_fit10`, `dr_fit11`, `dr_fit12`, `dr_fit13`, `dr_fit14`, `dr_fit15`, `dr_fit16`, `dr_pip01`, `dr_pip02`, `dr_pip03`, `dr_pip04`, `dr_pip05`, `dr_pip07`, `dr_pip08`, `dr_pip09`, `dr_pip10` | 28 | 45 | 9 |
+| 85 | Catacomb saw blades and dwarven spike traps: `ctblad02`, `ctblade`, `dr_spike` | 3 | 43 | 9 |
+| 86 | Palace outside: stone buttresses and balconies: `pearmbal`, `pebalcny`, `pekingbt`, `pelwbkbt`, `pelwftbt`, `peshbaly`, `peupbkbt`, `peupftbt` | 8 | 40 | 9 |
+| 87 | Dwarven ruin columns outside, whole and broken: `dr_expla`, `dr_explb`, `dr_explc`, `dr_expld`, `dr_exple`, `dr_explf` | 6 | 25 | 9 |
+| 88 | Palace outside: walls, towers and domes: `pebgtowr`, `pebkbrbs`, `pebktowr`, `pebkwal0`, `pebkwall`, `pecrnrtw`, `peinwall`, `penhwall`, `pertwall`, `pesmdome` | 10 | 20 | 9 |
+| 89 | Tapestries, the tavern's banner and washing on the lines: `hbcloth1`, `hbcloth2`, `hbcloth3`, `hbcloth4`, `hbcloth5`, `tapstry`, `tv_bannr` | 7 | 17 | 9 |
+| 90 | Tavern windows set in stone: `window` | 1 | 4 | 9 |
+| 91 | Jail front with its steps: `jailfr00` | 1 | 1 | 9 |
+| 92 | Catacomb entrance with its grate: `ccgrate` | 1 | 1 | 9 |
+| 93 | Dwarven dry fountain: `dr_exfnt` | 1 | 1 | 9 |
+| 94 | Stalagmites, 44 to 2,060 units tall: `cv_stl01`, `cv_stl02`, `cv_stl03`, `cv_stl04`, `cv_stl05`, `cv_stl06`, `cv_stl07`, `cv_stl08`, `cv_stl09`, `cv_stl11`, `cv_stl12` | 11 | 80 | 9 |
+| 95 | N'Gasta's bone boat, with a skeletal prow: `ncboat` | 1 | 2 | 8 |
+| 96 | Catacomb stone seats and torch pillars: `cc#80a`, `cc#80pil` | 2 | 12 | 8 |
+| 97 | Water pump: `pump` | 1 | 1 | 8 |
+| 98 | Stone crown in the catacombs: `crown` | 1 | 1 | 8 |
+| 99 | Dwarven metal banners with a round boss: `dr_bnr1b`, `dr_bnr2a`, `dr_bnr2b` | 3 | 7 | 7 |
+| 100 | Dwarven spheres in the palace: `ball0000` | 1 | 3 | 7 |
+
 ## <a id="replaced-by-vanilla-skyrim-instead"></a>Replaced by vanilla Skyrim instead
 
 The first table here was made from names in 2026-12-16's census and is replaced by the one below. The swap mechanism is

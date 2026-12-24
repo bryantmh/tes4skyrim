@@ -92,7 +92,7 @@ PANELS = {
     "97_4": ((Piece(8, -20, 59, 90),), (Piece(13, -20, 53, 90),))}
 #: The framed stone set in the middle of 95_0.
 KEYSTONE = (Piece(97, 4, 161, 65), Piece(108, 12, 150, 54))
-FRIEZE = {"130_2": row(193, 256, 0, 64, 128), "95_1": (*column(0, 25, 0, 32, 64, 96, 128), Piece(184, 29, 248, 95)),
+FRIEZE = {"130_1": (*row(-3, 30.5, 0, 32, 64, 96, 128), *row(226, 259, 0, 32, 64, 96, 128)), "130_2": row(193, 256, 0, 64, 128), "95_1": (*column(0, 25, 0, 32, 64, 96, 128), Piece(184, 29, 248, 95)),
           "95_2": column(0, 64, 0, 64, 128)}
 SILLS = {"130_3": (Piece(-20, 225, 150, 257),), "130_4": (Piece(-20, 229, 150, 259),),
          "185_0": (Piece(-20, 236, 150, 257),)}
@@ -139,6 +139,8 @@ def flagstones(stem):
 
 SKINS = {
     "130_0": partial(composed, "130_0", [Set(CORNERS, ROCK, corner=16.0, ragged=8.0)], PLASTER, blur=16, inset=6, form=.45),
+    "130_1": partial(composed, "130_1", [tiles(*FRIEZE["130_1"])], PEELING, form=.8,
+                     emblems=tuple((wreath, x, y, 9) for x in (15.5, 48, 79.5, 111.5) for y in (15, 241))),
     "130_2": partial(composed, "130_2", [tiles(*FRIEZE["130_2"])], PEELING, form=.8,
                      emblems=((wreath, 32.5, 225, 15), (wreath, 96.5, 225, 15))),
     "130_3": partial(composed, "130_3", [Set(SILLS["130_3"], DARK_WOOD, **BOARD)], PEELING, blur=14, form=.6),

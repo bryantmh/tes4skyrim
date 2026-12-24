@@ -189,6 +189,38 @@ def bead_glass(size=256):
     return Skin(np.clip(color, 0, 1), .5 * cloud, np.full((size, size), .8, np.float32))
 
 
+def medallions():
+    """Cream stone cut with an eight-sided frame round a dished disc."""
+    page = Page("208_4", STONE, (150, 134, 106))
+    across, down = np.abs(page.x - 64), np.abs(page.y - 64)
+    frame = np.minimum(np.minimum(51.5 - across, 51.5 - down), (77 - across - down) * .707)
+    page.lay(frame + 4.5, (104, 90, 68), -5, STONE, 1.0)
+    page.lay(frame + 2.6, (172, 154, 124), 9, STONE, 1.2, dome=4)
+    page.lay(frame - 1.5, (108, 92, 70), -7, STONE, .8)
+    page.lay(frame - 3.4, (196, 172, 140), 12, STONE, 1.6, dome=6)
+    out = np.hypot(page.x - 64, page.y - 64)
+    page.lay(34 - out, (112, 95, 72), -14, STONE, 1.6)
+    page.lay(2.2 - np.abs(out - 31), (182, 160, 130), 12, STONE, 1.2, dome=5)
+    page.lay(26 - out, (158, 138, 108), 9, STONE, 3.0, dome=9)
+    across, down = np.mod(page.x, 128), np.mod(page.y, 128)
+    for line in (across - down, across + down - 128):
+        page.lay(np.minimum(1.1 - np.abs(line) * .707, -frame - 5), (100, 86, 64), -6, STONE, .8)
+    return page.finished()
+
+
+def bordered():
+    """A rough slab of dark stone in a frame of small dark-eyed tiles."""
+    page = Page("208_5", ROCK, (76, 76, 80))
+    edge = np.minimum.reduce([page.x, 128 - page.x, page.y, 128 - page.y])
+    page.lay(11.6 - edge, (22, 24, 22), -10, SLATE, 1.4)
+    strip = np.minimum(edge - 1.4, 9.4 - edge)
+    along = np.where(np.minimum(page.y, 128 - page.y) < np.minimum(page.x, 128 - page.x), page.x, page.y)
+    tile = np.minimum(strip, 2.45 - np.abs(np.mod(along, 5.565) - 2.78))
+    page.lay(tile, (142, 146, 146), 10, GLAZE, .7, dome=3)
+    page.lay(np.minimum(tile - 1.0, 1.4 - np.abs(edge - 5.4)), (28, 58, 58), -5, GLAZE, .6)
+    return page.finished()
+
+
 def slate(stem):
     """Dressed slate, without the medallion some of its pages show."""
     return Page(stem, SLATE, (52, 53, 64)).finished()
@@ -196,7 +228,7 @@ def slate(stem):
 
 SKINS = {
     "208_0": partial(slate, "208_2"), "208_2": partial(slate, "208_2"), "208_10": partial(slate, "208_10"),
-    "208_1": lattice, "208_3": zigzags, "208_6": arches, "208_7": tilework, "208_8": beading, "206_7": panels,
+    "208_4": medallions, "208_5": bordered, "208_1": lattice, "208_3": zigzags, "208_6": arches, "208_7": tilework, "208_8": beading, "206_7": panels,
     "carnelian": carnelian, "glass": bead_glass, "210_9": ruby,
     "206_5": partial(surface, "206_5", STONE, blur=.8, form=.5), "205_0": partial(surface, "205_0", SAND, blur=4.0),
     "208_9": partial(surface, "208_9", SAND, blur=4.0, scale=16), "210_7": partial(surface, "210_7", GRAVE, blur=1.2),

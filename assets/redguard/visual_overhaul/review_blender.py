@@ -46,6 +46,11 @@ def material(folder, shape, painted):
     surface = tree.nodes["Principled BSDF"]
     surface.inputs["Roughness"].default_value = .85
     color = picture(tree, folder / f"{shape['color']}.png", sharp=not shape["normal"])
+    if color.node.image.depth == 32:
+        solid = tree.nodes.new("ShaderNodeMath")
+        solid.operation, solid.inputs[1].default_value = "GREATER_THAN", .43
+        tree.links.new(color.node.outputs[1], solid.inputs[0])
+        tree.links.new(solid.outputs[0], surface.inputs["Alpha"])
     if painted:
         tint, mix = tree.nodes.new("ShaderNodeVertexColor"), tree.nodes.new("ShaderNodeMixRGB")
         tint.layer_name, mix.blend_type, mix.inputs[0].default_value = "tint", "MULTIPLY", 1.0

@@ -13,6 +13,7 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter, median_filter
 
 from overhaul_build import ROOT, source_image
+from ornament import jointed
 from skins import Skin, enlarge, noise, source_pixels, step
 
 #: Where scans of each size are kept once downloaded.
@@ -135,3 +136,20 @@ def leveled(skin, pixels, bright=1.0):
     """`skin` as bright on average as its source, lifted for the baked shadows, or `bright` times that."""
     skin.color = np.clip(skin.color * LIFT * bright * pixels.mean() / skin.color.mean(), 0, 1)
     return skin
+
+
+def tiled(stem, folder="island", down=5, across=43, scale=16, bright=.85, fine=1.0):
+    """A page of glazed tiles, `down` by `across`, each in the color the source of the scene `folder` paints there.
+
+    `fine` is how many times narrower than usual its joints are.
+    """
+    pixels = source_pixels(source_image(stem, folder))
+    rows, cols = (np.minimum(((np.arange(n) + .5) * size / n).astype(int), size - 1) for n, size in zip((down, across), pixels.shape))
+    shape = tuple(n * scale for n in pixels.shape[:2])
+    y, x = np.mgrid[:shape[0], :shape[1]] / scale
+    tall, wide = pixels.shape[0] / down, pixels.shape[1] / across
+    shade, laid = jointed(y / tall, x / wide, tall * fine, wide * fine)
+    pick = np.minimum((y / tall).astype(int), down - 1), np.minimum((x / wide).astype(int), across - 1)
+    tone, relief = cut(Stuff("Concrete034", relief=.5, contrast=.5), shape, 3, tiling=True)
+    color = pixels[np.ix_(rows, cols)][pick] * shade * tone
+    return leveled(Skin(color, 5 * laid + relief, np.clip(.15 + .5 * laid, 0, 1).astype(np.float32)), pixels, bright)

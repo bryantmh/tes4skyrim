@@ -17,7 +17,7 @@ import numpy as np
 from asset_convert.nif.render_shapes import replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
 from core.subprocess_flags import POPEN_FLAGS
-from nif_export import build_shape, lighting
+from nif_export import build_shape, cut_out, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
 from asset_convert.nif.rigged import rig_geometry
@@ -31,9 +31,9 @@ BRONZE = "textures" + chr(92) + "cubemaps" + chr(92) + "bronze_e.dds"
 
 @dataclass
 class Look:
-    """How a skin is lit: seen from both sides, glossiness, specular strength, light let through, reflection and its map.
+    """How a skin is lit: seen from both sides, glossiness, specular strength, light let through, reflection and its map, glow.
 
-    `files` (color, normal) are textures of Skyrim's or the swaps', named instead of painted.
+    With `cutout` its texture's clear parts are not drawn. `files` (color, normal) are textures of Skyrim's or the swaps', named instead of painted.
     """
 
     both_sides: bool = False
@@ -43,6 +43,8 @@ class Look:
     mirror: float = 0.0
     cube: str = BRONZE
     files: tuple = ()
+    glow: float = 0.0
+    cutout: bool = False
 
 
 @dataclass
@@ -134,9 +136,11 @@ def build_shapes(family, name, rows):
         look = family.looks.get(skin, Look())
         for payload in payloads(part):
             shader = lighting(family.tex_dir, skin, look.both_sides, look.glossiness, look.specular,
-                              look.cube if look.mirror else None, look.mirror, look.through)
+                              look.cube if look.mirror else None, look.mirror, look.through, look.glow)
             borrow(shader.texture_set, look.files)
             shapes[node].append(build_shape(f"{name}_{skin}", payload, shader))
+            if look.cutout:
+                cut_out(shapes[node][-1])
     every = [shape for part in shapes.values() for shape in part]
     print(f"{name}: {sum(s.data.num_triangles for s in every):,} triangles, "
           f"{sum(s.data.num_vertices for s in every):,} vertices, {len(every)} shapes", flush=True)
@@ -204,20 +208,24 @@ def redrawn(family, name, raw, shapes):
     return rig_geometry(raw, shapes[""], rig) if rig else replace_geometry(raw, shapes)
 
 
-def model_files(family, names, sources, blender):
-    """({relative path: NIF bytes}, skins used) of the models `names`, over their `sources` ({path: NIF bytes})."""
+def model_shapes(family, names, sources, blender):
+    """({name: {node name: shapes}}, skins used) of the models `names`, built from their `sources` ({path: NIF bytes})."""
     first = {Path(rel).stem: raw for rel, raw in sorted(sources.items(), reverse=True)}
     models = built_models(family, names, first)
-    openness, files, used = bake_openness(models, blender, WORK / family.folder, family.reach), {}, set()
+    openness, shapes, used = bake_openness(models, blender, WORK / family.folder, family.reach), {}, set()
     with ProcessPoolExecutor(min(6, len(names))) as pool:
         finished = list(pool.map(finish_job, [(rows, openness[name], family.shade, family.thin)
                                               for name, rows in models.items()]))
     for name, rows in zip(models, finished):
-        shapes = build_shapes(family, name, rows)
+        shapes[name] = build_shapes(family, name, rows)
         used |= {key.rpartition("/")[2] for key in rows}
-        files.update({Path(rel): redrawn(family, name, raw, shapes) for rel, raw in sources.items()
-                      if Path(rel).stem == name})
-    return files, used
+    return shapes, used
+
+
+def model_files(family, names, sources, blender):
+    """({relative path: NIF bytes}, skins used) of the models `names`, over their `sources` ({path: NIF bytes})."""
+    shapes, used = model_shapes(family, names, sources, blender)
+    return {Path(rel): redrawn(family, Path(rel).stem, raw, shapes[Path(rel).stem]) for rel, raw in sources.items()}, used
 
 
 def build(family, args):

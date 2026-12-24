@@ -4,6 +4,8 @@
 
 `twngate1`–`twngate9`, the town gate, its towers and the walls beside it ([method](../../../../docs/commentary/assets_redguard_visual_overhaul.md#set-pieces)), share its masonry: `masonry.py` paints the stones, the star tiles and the crowned fist and lists the parts the models build; `gate.py` adds moldings around the tile bands, corner posts and turned finials.
 
+`hbarch`, `hbgate` and the portcullises `hbgate1` and `hbgate2` (`harbor.py`) use the same masonry and emblem.
+
 ```powershell
 python assets/redguard/visual_overhaul/harbor_wall/build.py
 ```

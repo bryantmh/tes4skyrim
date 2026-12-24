@@ -49,7 +49,7 @@ def save_texture(path, folder):
     stem = path.replace("/", "_")[:-4]
     if not (folder / f"{stem}.png").exists():
         with Image.open(io.BytesIO(texture_bytes(path))) as image:
-            image.convert("RGB").save(folder / f"{stem}.png")
+            image.convert("RGBA" if image.mode == "RGBA" and image.getextrema()[3][0] < 100 else "RGB").save(folder / f"{stem}.png")
             if path.endswith("_n.dds"):
                 image.convert("RGBA").getchannel("A").save(folder / f"{stem}_gloss.png")
     return stem

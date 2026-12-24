@@ -1,6 +1,6 @@
 # Harbor town
 
-The 22 houses of the harbor town, the tavern and the mages' guild included: raised timbers, tiled roofs, built doors, windows
+The 34 buildings of the harbor town, with the tavern, the mages' guild, the harbor's houses and towers, the bell tower and the two arches: raised timbers, tiled roofs, built doors, windows
 and trim, and scanned stone, plaster, wood and iron in the source's colors
 ([houses](../../../../docs/commentary/assets_redguard_visual_overhaul.md#houses),
 [materials](../../../../docs/commentary/assets_redguard_visual_overhaul.md#scanned-materials)). `pages.py` traces what each source

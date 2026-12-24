@@ -47,21 +47,21 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `boats` | `boat3up` (covered skiff), `boat4up` (red cutter), `boat5` (green cutter), `boat1`, `boat1upr` (striped lateen ship, sails set and furled), `boat2`, `boat2up` (square-rigged ship) | in the overhaul, [refined](#refining) |
 | `plants` | `plant000`–`plant004` | in the overhaul, [refined](#foliage) |
 | `bridge` | `ncplak01`, `ncpole01`, `nc_rope`, `nc_ropek` (swamp rope bridge) | in the overhaul, [refined](#refining) |
-| `harbor_wall` | `hundwl01` (approach wall beside Hunding), `twngate1`–`twngate9` (town gate, towers and walls) | in the overhaul, [refined](#refining), [set piece](#set-pieces) |
+| `harbor_wall` | `hundwl01` (approach wall beside Hunding), `twngate1`–`twngate9` (town gate, towers and walls), `hbarch`, `hbgate`, `hbgate1`, `hbgate2` | in the overhaul, [refined](#refining), [set piece](#set-pieces) |
 | `temple` | `temple` | in the overhaul, [set piece](#set-pieces) |
 | `observatory` | `ob_ext00`–`ob_ext12` (`ob_ext13` is a sky-colored shell, left out) | in the overhaul, [set piece](#set-pieces) |
 | `lighthouse` | `lh_ext1` and its 19 kit pieces, houses and furniture included | in the overhaul, [set piece](#set-pieces) |
 | `fountains` | `ncfount1` (N'Gasta's), `jc_fount` (palace garden) | in the overhaul, [set piece](#set-pieces) |
 | `barren_trees` | `nctree1`, `nctree02`, `nctree03` | in the overhaul, [refined](#refining): limbs rounded, root flared, twigs at every branch end |
-| `town` | `tavern`, `mguild` (mages' guild), `tsblg01`–`07`, `09`, `11`, `tssblg01`–`04`, `mkblg1`, `2`, `3a`, `4`–`7` | in the overhaul, [houses](#houses) |
-| `quarter` | `jc_bl000`–`007`, `009`, `010` (palace district) | in the overhaul, [houses](#houses) |
+| `town` | `tavern`, `mguild` (mages' guild), `tsblg01`–`07`, `09`, `11`, `tssblg01`–`04`, `mkblg1`, `2`, `3a`, `4`–`7`, `hbblg01`-`04` (harbor), `stblg00`-`02`, `hbbld01`-`03`, `mkarchs1`, `pkarch` | in the overhaul, [houses](#houses) |
+| `quarter` | `jc_bl000`–`007`, `009`, `010` (palace district), `oq_ruin`, `oq_ruin2`, `oq_beam` | in the overhaul, [houses](#houses) |
 | `dwarf_statue` | `dr_statu`, `dr_rtaro`, `dr_lfari`, `dr_lfaro`, `dr_swor1` (dwarven armor in the observatory) | in the overhaul, [statue](#statues) |
 | `airship` | `dr_dirig` | in the overhaul, [inlays](#inlays) |
 | `swamp_sculptures` | `nchorn1`, `nchorn2`, `ncsculp1`-`3` (N'Gasta's isle) | in the overhaul, [statue](#statues) |
 | `arkay` | `arkay` (the four-armed idol) | in the overhaul, [statue](#statues) |
 | `ironwork` | `signhg01`, `signhg02`, `bell` | in the overhaul, [statue](#statues) |
 | `palace` | `piclm000`-`007`, `pilight0`-`2` | in the overhaul, [set piece](#set-pieces) |
-| `catacomb` | `ctpill01`-`07`, `51`, `b1`, `b3`, `f1`-`f3`, `g1`, `g2`, `torchh01` (the torches' beaded wall plate) | in the overhaul, [set piece](#set-pieces) |
+| `catacomb` | `ctpill01`-`07`, `51`, `b1`, `b3`, `f1`-`f3`, `g1`, `g2`, `torchh01` (the torches' beaded wall plate), the urn pillars `cc#pill1`, `cc#pillb`, `cc#pills`, `ctpil65a`-`c`, `ctpil72a` | in the overhaul, [set piece](#set-pieces) |
 | `tableware` | `ss_obj02`, `ss_obj06` (silver jars), `tv_bottl`, `tv_bmugg` | in the overhaul, [joinery](#joinery) |
 | `graves` | `ncgrav02`, `ncgrav04` | in the overhaul, [joinery](#joinery) |
 | `woven` | `basket01`, `basket02`, `avk_bskt`, `grainstk` (stacked sacks) | in the overhaul, [joinery](#joinery) |
@@ -73,6 +73,47 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `dark_pillars` | `ncpiller`, `ncpillr1`, `ncpill01`, `ncpill02` (Necromancer's Isle) | in the overhaul, [statue](#statues) |
 | `hideout` | `hi_bld1`-`7` with their parts, `hi_int00`-`01` (the cavern), `hi_dock1`, `hi_catw1`-`3`, `hi_dpol1`-`3`, `hi_plnk1`, `hi_pole1`-`4`, `hi_ramp1`, `hi_hst1`, `hi_buoy1` (smugglers' hideout) | in the overhaul, [houses](#houses) |
 | `furniture` | `tv_seat`, `camp3`, `furnchr1`, `alchair1`, `furntab1`, `furntbl2`, `tv_table`, `alctab01`, `newbed`, `ar_bunk`, `jailbunk`, `ar_chest`, `rr_chest`, `rr_chlid`, `rr_lidded`, `ss_armr` | in the overhaul, [joinery](#joinery) |
+| `dwarven_ruins` | `dr_pil1a`-`d`, `dr_pil2`, `dr_pil3a`-`c`, `dr_pil4b`-`e`, `dr_pil8`, `8a`, `8b`, `8e`, `dr_ruba1`-`h6` (30 pieces of rubble) | in the overhaul, [carved pages](#carved-pages) |
+| `palace_doors` | `pidoor00`-`06` | in the overhaul, [carved pages](#carved-pages) |
+| `necropolis` | `ncgazeb1`-`3`, `ncgaztop`, `nccript1`, `ncwalls`, `ncwalls1`, `ncwalls2` | in the overhaul, [sculpted pages](#sculpted-pages) |
+| `potions` | `xhealth`, `xironsk`, `xstrenth` | in the overhaul, [joinery](#joinery) |
+| `dwarven_lamps` | `dr_lt_of`, `dr_lt_on`, `dr_lite2` | in the overhaul, [joinery](#joinery) |
+| `candles` | `candbot1`, `candbot2`, `candtop1` | in the overhaul, [joinery](#joinery) |
+| `mushrooms` | `cv_mush1`, `cv_mush2`, `cv_expl1` | in the overhaul, turned caps with gills |
+| `mages_guild` | `mg_mirr`, `mg_pend1`, `mg_pend2`, `mg_stand`, `mg_tbl00`-`02` | in the overhaul, [joinery](#joinery) |
+| `piers` | `hbdock02`-`08`, `hbdock10` | in the overhaul, [houses](#houses) |
+| `plank_doors` | `jaildor1`, `pidoor08`, `pebgdor0`, `pebgdor1` | in the overhaul, [houses](#houses) |
+| `crypt_doors` | `ctdoor01`-`05`, `58`, `b1`, `c1`, `d1`, `cc#39` (tunnel) | in the overhaul, [carved pages](#carved-pages) |
+| `bookcases` | `mg_shlf1`, `nccase02`, `shelves`, `ss_shelf` | in the overhaul, [joinery](#joinery) |
+| `garden_walls` | `pkwall01`-`05` | in the overhaul, [carved pages](#carved-pages) |
+| `dwarven_bridge` | `drbrida1`, `drbrida2`, `drwall1`-`6`, `drwallr1`, `drwallr2` | in the overhaul, [carved pages](#carved-pages) |
+| `lanterns` | `lantern1`-`5`, `lanthol1` | in the overhaul, glowing glass |
+| `shrine_circle` | `sh_pila`, `sh_pilb`, `sh_pilc`, `sh_top1`, `sh_top2` | in the overhaul, [joinery](#joinery) |
+| `necro_goods` | `nceye01`, `nceye02`, `ncpodi01`, `ncpodi02`, `nctabl01`, `nctabl02` | in the overhaul, [joinery](#joinery) |
+| `pavilions` | `plcenter`, `well01` | in the overhaul, [carved pages](#carved-pages) |
+| `tavern_fittings` | `tv_bar`, `tv_kegs`, `tv_rail1`, `tv_rail2` | in the overhaul, [joinery](#joinery) |
+| `trophy` | `pipiggie`, `tv_head` | in the overhaul, [sculpted](#statues) |
+| `palace_kitchen` | `picookgr`, `pifrgrt1`, `pifrgrte` | in the overhaul, [carved pages](#carved-pages) |
+| `thassad` | `thashead`, `thassad` | in the overhaul, [sculpted](#statues) |
+| `fire_bowls` | `jc_braze`, `pyre1`, `pyre2` | in the overhaul, [joinery](#joinery) |
+| `vile_trees` | `vr_tree1`, `vr_tree2` | in the overhaul, alpha-tested leaves |
+| `gates` | `ncgate01`-`04` | in the overhaul, [joinery](#joinery) |
+| `books` | `books01`-`05` | in the overhaul, [joinery](#joinery) |
+| `palace_stairs` | `pifrrail`, `piintbal`, `pintbrst`, `pintcrrl`, `pistbrst`, `pistcrrl` | in the overhaul, [joinery](#joinery) |
+| `rigging` | `hi_chest`, `hi_coil`, `hi_hook`, `hi_line2` | in the overhaul, [joinery](#joinery) |
+| `papers` | `cg_map`, `cg_map1`, `cg_roll`, `mg_book`, `opnbook` | in the overhaul, [maps](#maps) |
+| `counters` | `camp2`, `cg_draft`, `gr_displ`, `ss_count`, `stand` | in the overhaul, [joinery](#joinery) |
+| `pikes` | `rdpike` | in the overhaul, [joinery](#joinery) |
+| `orrery` | `ob_ory00`-`12`, `ob_ory14`-`16` | in the overhaul, [plated machines](#plated-machines) |
+| `scarab` | `scb_*` (15 parts) | in the overhaul, [plated machines](#plated-machines) |
+| `signs` | `sign01`-`08` | in the overhaul, [carved pages](#carved-pages) |
+| `dwarven_houses` | `dr_exen1`, `dr_exhs1`, `dr_exhs2`, `dr_extw1`, `dr_extw2` | in the overhaul, [plated machines](#plated-machines) |
+| `ngasta_tower` | `nt_tower` | in the overhaul, [houses](#houses) and [carved pages](#carved-pages) |
+| `armory` | `ar-hlbrd`, `ar_spear`, `ar_sheld` | in the overhaul, [joinery](#joinery) |
+| `dwarven_doors` | `dr_dor01`, `dr_dorc` | in the overhaul, [plated machines](#plated-machines) |
+| `vile_realm` | `vr_bridg`, `vr_door`, `vr_oht` | in the overhaul, [carved pages](#carved-pages) |
+| `palace_walks` | `plwlkfb`, `plwlkrl` | in the overhaul, [carved pages](#carved-pages) |
+| `camp_tents` | `camp1` | in the overhaul, [joinery](#joinery) |
 | `creatures` | `sealow` (gull), `bat`, `prrta001` (parrot), `dolphin`, `sharkfin`, `tenta001` (swamp tentacle), `snaka01` (cobra), `megafish` | in the overhaul, [creatures](#creatures) |
 | `ngasta` | `ncstatue`, `ncsthead` (the crouching giant and its turning head) | in the overhaul, [cage sculpting](#cage-sculpting), its relief read from the painted light |
 | `hunding` | `hunding` (statue with its chamber) | in the overhaul, by [cage sculpting](#cage-sculpting); its piece of the approach wall is refined |
@@ -152,6 +193,8 @@ Settings that decide whether a bake succeeds:
   the two lie further apart. Sculpt it smaller (`size`) or give it more triangles.
 - Work far from the source's surface, such as a clapper inside a bell, needs a larger `reach`, or its tiles are skipped.
 - Relief on thin parts must fade with their thickness (`Brush.depth`), or tips break into crumbs.
+- A sheet thinner than a few clay units (a blade, a cloak's edge) vanishes in the sculpt. Build it as a solid of joined parts and give it to
+  `Statue.fittings`, which adds a joinery `Family` to the same model (King Thassad's sword, the dragon head's shield).
 
 ## <a id="inlays"></a>Inlays: painted tracery cut out as real metal
 
@@ -302,7 +345,7 @@ apex and left a dent there; capped by the longest edge, tree limbs swelled betwe
 
 ## <a id="houses"></a>Houses
 
-**Code:** `building.py` (shared parts), `town/` (the harbor town's 22 houses), `quarter/` (the palace district's 10).
+**Code:** `building.py` (shared parts), `town/` (the harbor town's 34 houses, towers and arches), `quarter/` (the palace district's 10).
 
 A house is a [set piece](#set-pieces) whose timbers, roofs, doors, windows and trim are real parts, still cut from the
 source's own faces. The rule: what can be recognized in a texture by itself (a door, a window, a frieze, a sill, a corner
@@ -323,6 +366,10 @@ house's triangles, left notches where two pages met, and looked the same as thei
   the page shows a window inside a blind arch. A hole gets sides only along its traced outline: source walls have triangles
   that meet halfway along each other's edges, and sides built on every open edge drew dark diagonals across the arches.
   Pieces wider than their page end at its edges, because a piece that overlapped its own next repeat baked to black.
+
+A source roof whose triangles are each mapped a little apart is laid in pieces, with dark folds between them (the
+harbor towers `hbbld01` and `hbbld03`). `building.sloped` gives every slope the map of its largest face first, and turns
+the verges and small dormer cheeks into plain clay.
 
 ## <a id="scanned-materials"></a>Scanned materials
 
@@ -347,6 +394,61 @@ of its own (an emblem, a carpet), and a vanilla Skyrim texture may be named by i
   Wood067 replaced them. Grain runs along each board. Iron is dark and pitted (`forged`): rubbed bright only in patches along its
   edges, since an even bright outline and orange rust looked like a cartoon. `aged` settles dirt in the hollows and stains
   every page unevenly.
+
+## <a id="carved-pages"></a>Carved pages
+
+**Code:** `relief.py`, `<family>/pages.py` (`LAYERS`).
+
+For panels, rings and carving that are neither rows of stones ([compose](#scanned-materials)) nor gold tracery (`inlay.py`). A page is a
+list of layers, each a shape given as a distance function in source pixels. `emboss` cuts the model along each shape's outline and raises
+or sinks it, and `carved` paints the same shapes, so the model and the texture can't disagree. The first layer wins where two overlap.
+
+Two finishes a `Look` can add in any family: `glow` lights glass with its own colors (the lamp cage and amber glass shared by the lanterns
+and the tavern bar are in `lanterns/lamps.py`), and `cutout` drops the texture's clear parts (the leaves of `vile_trees/`).
+
+- **Torn stone** (`broken`): a source pillar breaks off in two or three flat faces. The finished model is warped round them by one field
+  that is continuous in space, so the parts stay joined and the rings' ends turn ragged with the stone.
+  Two parts that meet are cut at different points along their joint, so each part is first cut wherever another's corner lies on its
+  edge (`met`). Without that the warp pulls them apart.
+- **Borders** (`thinned(held=True)`): `emboss` thins each page alone, before the parts are joined. Its open borders are held to a tenth of a
+  unit there; a coarse limit used to move them by several units and open slits between pages (`dr_exhs2`).
+- **Holes at a border** (`building.ending`): a groove that runs off the edge of its page's faces gets a side there too.
+- **Paint** (`Layer` with no `height` and no `lift`): color alone, following the wood under it, without the dirt a raised edge collects.
+
+## <a id="plated-machines"></a>Plated machines
+
+**Code:** `plated.py`, `relief.py`, `building.py`
+
+A dwarven machine is flat plates with a drawing on each. `plated.carve` takes one `Drawing` for the whole shell and
+builds every page by the cheapest means that shows its drawing:
+
+- **Curved outlines** are embossed (`relief.emboss`): each layer is cut out along its outline and set at its height.
+- **Straight slots, courses and studs** are exact `Fitting` holes and parts (`building.fit`). The coursed wall of the
+  dwarven towers has only straight joints, so it is cut this way.
+- **Rivets, gems and bosses** are real domes (`plated.domed`), placed by their pixel on the page.
+- A page with nothing solid on it is only split and softened.
+
+Large flat plates (`Drawing.plates`) are cut in half until no edge is long (`halved`). Without that, the baked shade of
+a rim stretches over the whole plate, because one thin triangle carries it from edge to edge.
+
+The house `dr_exhs2` has one side whose rune frieze the source maps on a slant, which shows as a bar code.
+`dwarven_houses` sets the height of that page from the height of the wall instead.
+
+## <a id="maps"></a>Maps
+
+**Code:** `papers/charts.py`, `papers/west_tamriel.json`
+
+The cartographer's two wall maps (`cg_map` Summurset Isle, `cg_map1` Hammerfell) are pieces of one map, Hugh Riley's
+map of West Tamriel, too small in the source page to read. The game holds it far larger: `system/rgmap.gxa` is the
+whole map, and ten loading screens show parts of it behind their figures at 2.76 times its width and 2.49 times its
+height. Laid over each other by correlation, those parts give every name, town and shore, and the redrawn maps were
+checked by laying them over that picture.
+
+- Names are spelled as the game's art spells them (SKAVEN, Wight, Old fall, Mold, Cliff Keep, Scutters Pond). UESP's
+  transcription ("Lore:Map of West Tamriel") reads the first three differently and leaves out the last three.
+  "Karnver Falls" and "Oulnim Gate" are half hidden by a figure and follow UESP.
+- One hamlet of High Rock is left off: a figure covers its last letter in every picture ("Gelders To_").
+- `west_tamriel.json` holds the shores, borders and rivers traced from the map, in the loading screens' scale.
 
 ## <a id="land"></a>The land
 
@@ -393,6 +495,15 @@ house; next to painted land they were smooth slabs with a hard, bald foot.
   plants at the pack's own densities, thicker along the seam. They do not sway.
 - **What is not ground** keeps its converted look (the ruins' masonry), and the mill is built by the [town's](#houses) builder.
 - **Boulders** (`rock1`-`5`) stand in many places, so they are worked alone: gray stone, mossy where it faces up.
+
+## <a id="sculpted-pages"></a>Sculpted pages
+
+**Code:** `mold.py`, `<family>/pages.py` (`MOLDS`).
+
+Scrollwork, leaves and faces have no flat outline to cut along, so they are modeled as a height field on the page: domes, tapering
+strokes, leaves, spirals and a horned face, in source pixels, mirrored where the source is. `lay_mold` pushes the model's faces out by the
+field (split finely only where it slopes, and still along the page's outer edges, where other models meet it); `molded` shades the texture
+from the same field and puts only its fine part in the normal map, since the model already carries the broad part.
 
 ## <a id="polygon-count"></a>Polygon count
 

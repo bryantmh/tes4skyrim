@@ -250,13 +250,14 @@ def background(pixels, sets, blur):
 
 
 def composed(stem, sets, infill, scale=8, blur=9.0, inset=4.0, shadow=.45, seed=0, wraps=True, emblems=(), fill=None,
-             form=0.0, bright=1.0):
+             form=0.0, bright=1.0, folder="island"):
     """A page of whole pieces with `infill` set back between them (plaster, mortar), `inset` texels deep.
 
     `emblems` are (ornament, x, y, radius); `fill` colors the infill instead of the source.
     `form` keeps the cracks and lumps the source draws in the infill, as relief; `bright` lifts the page.
+    `folder` is the scene whose colors it takes.
     """
-    pixels = source_pixels(source_image(stem))
+    pixels = source_pixels(source_image(stem, folder))
     shape = tuple(n * scale for n in pixels.shape[:2])
     layers = [(group, *found) for index, group in enumerate(sets)
               for found in outlined(pixels, group, shape, scale, seed + 101 * index, wraps)]

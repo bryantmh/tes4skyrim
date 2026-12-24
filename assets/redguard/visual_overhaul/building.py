@@ -2,7 +2,7 @@
 
 See: docs/commentary/assets_redguard_visual_overhaul.md#houses
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.sparse import coo_matrix
@@ -223,6 +223,11 @@ class Fitting:
         return not self.depth and not self.holes
 
 
+def shallower(fittings, share):
+    """The `fittings` of a page table with every part standing only `share` as high, for small models."""
+    return {page: replace(one, parts=tuple((part[0], *(share * high for high in part[1:])) for part in one.parts)) for page, one in fittings.items()}
+
+
 def cut_to(corners, piece, size, shift, gap):
     """The triangles of `corners` inside a traced `piece` of a page of `size` texels, repeated `shift` pages along.
 
@@ -289,7 +294,8 @@ def welded(corners, page):
 
 def opened(model, floor, holes, size, shifts, page):
     """The wall `floor` with its `holes` cut and their backs set in; the sides of the holes go into `model`."""
-    wall = {0.0: list(floor)}
+    wall, whole = {0.0: list(floor)}, welded(floor, page)
+    border = whole.points[whole.open_edges()]
     for piece, depth, shift in ((piece, depth, shift) for pieces, depth in holes for piece in pieces for shift in shifts):
         for at in [level for level in wall if level != depth]:
             halved = [parted(ring, piece, size, shift) for ring in wall[at]]
@@ -299,7 +305,7 @@ def opened(model, floor, holes, size, shifts, page):
             if hole is None or not len(hole.faces):
                 continue
             back, count = raised(hole, at - depth), len(hole.faces)
-            sides = back.pick(outlining(back, count, piece, size, shift))
+            sides = back.pick(outlining(back, count, piece, size, shift) | ending(back, count, border))
             if len(sides.faces):
                 add_faces(model, sides, 30, .04)
             wall.setdefault(depth, []).extend(np.dstack([back.points[back.faces[:count]], back.uv[:count]]))
@@ -318,6 +324,15 @@ def outlining(back, count, piece, size, shift):
     for a, b, c in piece.sides():
         on |= (np.abs(ends @ (a, b) + c) < .05).all(1)
     return np.r_[np.zeros(count, bool), np.repeat(on, 2)]
+
+
+def ending(back, count, border, near=.05):
+    """Which faces of `back` after the first `count` close a hole that runs off the page's faces, over one of the `border` edges."""
+    corners, way = back.points[back.faces[count:]], border[:, 1] - border[:, 0]
+    off = corners[:, :, None] - border[None, None, :, 0]
+    share = np.clip(np.einsum("ncbk,bk->ncb", off, way) / np.maximum((way ** 2).sum(1), 1e-9), 0, 1)
+    on = (np.linalg.norm(off - share[..., None] * way, axis=3) < near).sum(1).max(1, initial=0) > 1
+    return np.r_[np.zeros(count, bool), np.repeat(on[::2] | on[1::2], 2)]
 
 
 def parted(ring, piece, size, shift):
@@ -356,6 +371,27 @@ def settled(shell, near=.03):
     _, index = connected_components(coo_matrix((np.ones(len(pairs)), pairs.T), (count, count)), directed=False)
     mean = np.stack([np.bincount(index, spots[:, i]) for i in (2, 3)], 1) / np.bincount(index)[:, None]
     return Shell(shell.points, shell.faces, mean[index].reshape(-1, 3, 2), shell.page)
+
+
+def sloped(shell, page, edge, least=120.0):
+    """`shell` with each slope of the roof `page` drawn by one map, its largest face's; faces of no slope get the page `edge`.
+
+    For roofs whose source triangles are each mapped a little apart, which would be laid as tiles in pieces.
+    """
+    chosen, uv, pages = np.flatnonzero(shell.page == page), shell.uv.copy(), shell.page.astype("<U24")
+    cross = crosses(shell.points, shell.faces[chosen])
+    area, spots = np.linalg.norm(cross, axis=1), shell.points[shell.faces[chosen]]
+    normal, left = cross / np.maximum(area, 1e-9)[:, None], np.ones(len(chosen), bool)
+    pages[chosen] = edge
+    for first in np.argsort(-area):
+        flat = left & (normal @ normal[first] > .997) & (np.abs((spots - spots[first, 0]) @ normal[first]).max(1) < 9)
+        if not left[first] or normal[first, 2] < .3 or np.ptp(spots[flat].reshape(-1, 3), axis=0).max() < least:
+            continue
+        way = np.linalg.pinv(np.array([spots[first, 1] - spots[first, 0], spots[first, 2] - spots[first, 0]]))
+        across = way @ (shell.uv[chosen[first], 1:] - shell.uv[chosen[first], 0])
+        uv[chosen[flat]] = shell.uv[chosen[first], 0] + (spots[flat] - spots[first, 0]) @ across
+        pages[chosen[flat]], left = page, left & ~flat
+    return Shell(shell.points, shell.faces, uv, pages)
 
 
 def house(shell, skins, timbers=(), roofs=None, fittings=None, frames=(), out=4.0, **how):

@@ -9,14 +9,16 @@ from scipy.sparse import coo_matrix
 LIMITS, WIDTHS = np.array((.45, .22, .012, .06)), (3, 3, 2, 3)
 #: The least cosine between a triangle's old and new way for a point to go.
 LEAST_TURN = .5
+#: How far, in units, a held open border may move.
+HELD = .1
 
 
 class Net:
     """The triangles of a whole model: `spot` numbers their corners' places, `wedge` their places with all they carry."""
 
-    def __init__(self, rows, skin, limits):
-        """Number the corners of the (3n, 11) `rows`, drawn with the numbered `skin`; `limits` is one error per column."""
-        self.limits = limits
+    def __init__(self, rows, skin, limits, held=False):
+        """Number the corners of the (3n, 11) `rows`, drawn with the numbered `skin`; `limits` is one error per column, `held` keeps open borders."""
+        self.limits, self.held = limits, held
         self.rows, self.skin = rows, skin
         self.spot = self.numbered(rows[:, :3].round(2))
         self.wedge = self.numbered(np.column_stack([rows.round(3), np.repeat(skin, 3)]))
@@ -54,12 +56,18 @@ class Net:
         way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
         owners = [self.wedge[:, 0], self.wedge[:, 1], self.wedge[:, 2], sides[lone, 0], sides[lone, 1]]
         flat, seam = (a, first, second), (start, way, np.zeros_like(way))
+        edge = np.ones(len(lone))
+        if self.held:
+            spots = self.spot[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
+            edge[self.unpaired(spots)] = (self.limits[0] / HELD) ** 2
+        edge = edge[lone]
         size = self.place.shape
         out = np.zeros((size[0], size[1], size[1])), np.zeros(size), np.zeros(size[0])
-        for owner, (base, one, two) in zip(owners, (flat, flat, flat, seam, seam)):
+        for owner, (base, one, two), share in zip(owners, (flat, flat, flat, seam, seam), (*np.ones((3, 1)), edge, edge)):
             for low in range(0, len(owner), 20000):
                 part = slice(low, low + 20000)
                 form = np.eye(size[1]) - one[part, :, None] * one[part, None] - two[part, :, None] * two[part, None]
+                form *= share[part if len(share) > 1 else slice(None), None, None]
                 line = np.einsum("nij,nj->ni", form, base[part])
                 np.add.at(out[0], owner[part], form)
                 np.add.at(out[1], owner[part], line)
@@ -151,14 +159,15 @@ class Net:
         return len(chosen)
 
 
-def thinned(model, limit=1.0):
+def thinned(model, limit=1.0, held=False):
     """`model` ({skin: (3n, 11) rows}) with only the triangles it needs to stay within `limit` times LIMITS.
 
-    `limit` is one number, or four for place, normal, texture coordinate and tint.
+    `limit` is one number, or four for place, normal, texture coordinate and tint. `held` is for a part whose open borders
+    must go on meeting its neighbors.
     """
     names = list(model)
     skin = np.repeat(np.arange(len(names)), [len(model[name]) // 3 for name in names])
-    net = Net(np.concatenate([model[name] for name in names]), skin, np.repeat(LIMITS * limit, WIDTHS))
+    net = Net(np.concatenate([model[name] for name in names]), skin, np.repeat(LIMITS * limit, WIDTHS), held)
     for _ in range(60):
         if net.step(1.0) < len(net.spot) * .002 + 1:
             break
