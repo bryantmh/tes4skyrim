@@ -5,6 +5,8 @@ Writes `redguard_overhaul/redguard_overhaul.zip` and its pin, `tes4_export/redgu
 release name when the pinned one already carries another pack. The push of the commit holding the pin uploads the zip
 (`tools/release/release_packs.py`). See: docs/commentary/assets_redguard_visual_overhaul.md#choosing
 """
+import hashlib
+import json
 from pathlib import Path
 import sys
 import zipfile
@@ -13,12 +15,23 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[2]), str(SOURCE)]
 
 from overhaul_build import OUTPUT
-from tes4_export.redguard_overhaul import pack_path, write_record
+from tes4_export.redguard_overhaul import REPEATS, pack_path, write_record
 from tes4_export.redguard_swaps import is_swap, write_swaps
 from tools.release.release_packs import record_pack
 
 #: Every member's date, so equal files give an equal zip.
 ZIP_DATE = (1998, 10, 31, 0, 0, 0)
+
+
+def held_once(names, files):
+    """{path: the member with the same bytes} for every texture but the first of its kind."""
+    first, out = {}, {}
+    for name, path in zip(names, files):
+        if name.startswith("textures/"):
+            member = first.setdefault(hashlib.sha256(path.read_bytes()).digest(), name)
+            if member != name:
+                out[name] = member
+    return out
 
 
 def main():
@@ -31,8 +44,11 @@ def main():
     target = pack_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
+        same = held_once(names, files)
+        pack.writestr(zipfile.ZipInfo(REPEATS, ZIP_DATE), json.dumps(same, indent=1), zipfile.ZIP_DEFLATED)
         for name, path in zip(names, files):
-            pack.writestr(zipfile.ZipInfo(name, ZIP_DATE), path.read_bytes(), zipfile.ZIP_DEFLATED)
+            if name not in same:
+                pack.writestr(zipfile.ZipInfo(name, ZIP_DATE), path.read_bytes(), zipfile.ZIP_DEFLATED)
     record_pack(target.stem)
     write_record(OUTPUT, {*names, *write_swaps(OUTPUT, OUTPUT.parent / "Redguard.esm")})
 

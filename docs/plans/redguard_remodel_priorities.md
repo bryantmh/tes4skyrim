@@ -101,6 +101,10 @@ Exterior cells: `RGISLAND*`, `RGNECRISLE*`, `RGEXTPALAC*`, `RGSTART*`; everythin
 
 **Status, 2026-12-23:** every entry is built except the skipped ones and the cavern stone stubs (14), which were dropped.
 
+**Land, 2026-12-23** (asked for on its own): every ground texture, the models that stand in for land and the boulders
+`rock1`-`5` are built: [the land](../commentary/assets_redguard_visual_overhaul.md#land),
+[ground models](../commentary/assets_redguard_visual_overhaul.md#ground-models). The ruins' masonry on those cliffs (row 81) is not.
+
 The catacomb pillars (15 designs) and the three building kits are placed lower than their use alone would put
 them because of the work they take; if the list must shrink, they go first (58 models, about 200 uses).
 

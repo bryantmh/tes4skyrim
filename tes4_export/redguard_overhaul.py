@@ -25,6 +25,8 @@ MOD_NAME = 'Redguard Visual Overhaul'
 PACK_PIN = Path(__file__).with_name('redguard_overhaul.json')
 #: The bookkeeping file naming the pack unpacked into the mod's folder and every file it put there.
 RECORD = 'overhaul_pack.json'
+#: The pack's member naming the textures it holds once for several paths: {path: member}.
+REPEATS = 'repeats.json'
 #: The folder Redguard's models have in the converted meshes.
 NAMESPACE = 'redguard'
 
@@ -80,6 +82,11 @@ def placed(names, models: Path) -> dict:
     return out
 
 
+def repeats(archive) -> dict:
+    """{path in the mod: pack member} of the textures the pack `archive` holds once for several paths."""
+    return json.loads(archive.read(REPEATS)) if REPEATS in archive.namelist() else {}
+
+
 def remove_overhaul(folder: Path) -> int:
     """Delete the files a pack put in `folder`, and the folders that empties; how many files went."""
     files = [folder / rel for rel in read_record(folder)['files']]
@@ -100,7 +107,7 @@ def unpack_overhaul(folder: Path, models: Path) -> bool:
     if pack is None:
         return False
     with zipfile.ZipFile(pack) as archive:
-        wanted = placed(archive.namelist(), models)
+        wanted = placed(archive.namelist(), models) | repeats(archive)
         record = read_record(folder)
         if (is_current(folder) and set(wanted) <= set(record['files'])
                 and all((folder / rel).is_file() for rel in wanted)):

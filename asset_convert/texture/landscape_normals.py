@@ -33,6 +33,7 @@ import numpy as np
 from asset_convert.sources import output_files
 from asset_convert.texture import parallax, spec_mask
 
+from tes4_export.redguard_overhaul import MOD_NAME as REDGUARD_OVERHAUL
 from tes5_import.record_types.common import landscape_texture_path
 
 # Specular mask value written into the new alpha channel.  Oblivion DXT5
@@ -170,16 +171,16 @@ def ensure_ltex_normals(rec_dir, textures_root, output_dir,
                         alpha=SPECULAR_ALPHA):
     """Write a flat normal for every land texture that ships none.
 
-    A landscape TXST names ``<diffuse>_n.dds`` whether or not the source game
-    had one; Morrowind has no normal maps at all, and a missing landscape
-    normal renders at full specular. The file is looked for, ignoring case,
+    A landscape TXST always names ``<diffuse>_n.dds``, and a missing one renders
+    at full specular. The file is looked for, ignoring case,
     under every plugin's output tree (a dependent's terrain borrows its
-    master's textures) and written under THIS plugin's when absent.
+    master's textures) and written under THIS plugin's when absent. The Redguard
+    overhaul's tree does not count: a player may leave it out.
     Returns (checked, written).
     See: docs/commentary/asset_convert_texture.md#landscape-normal-maps-dxt1-shiny
     """
     output_dir = Path(output_dir)
-    trees = [p for p in output_dir.iterdir() if p.is_dir()]
+    trees = [p for p in output_dir.iterdir() if p.is_dir() and p.name != REDGUARD_OVERHAUL]
     written = 0
     seen = _Listings()
     rels = _ltex_texture_rels(rec_dir)

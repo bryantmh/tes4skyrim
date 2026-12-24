@@ -76,6 +76,8 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `creatures` | `sealow` (gull), `bat`, `prrta001` (parrot), `dolphin`, `sharkfin`, `tenta001` (swamp tentacle), `snaka01` (cobra), `megafish` | in the overhaul, [creatures](#creatures) |
 | `ngasta` | `ncstatue`, `ncsthead` (the crouching giant and its turning head) | in the overhaul, [cage sculpting](#cage-sculpting), its relief read from the painted light |
 | `hunding` | `hunding` (statue with its chamber) | in the overhaul, by [cage sculpting](#cage-sculpting); its piece of the approach wall is refined |
+| `land` | every ground texture of `Redguard.esm`, 27 pages | in the overhaul, [land](#land) |
+| `ground_models` | `cave`, `cavfak` (catacomb pit), `dr_ext1` (dwarven hill), `dr_ext2a`-`d` (ruin cliffs), `waterfal` (mill and fall), `waterpat`, `rock1`-`5` | in the overhaul, [ground models](#ground-models) |
 
 ## <a id="refining"></a>Refining: the source's own triangles, split and rounded
 
@@ -191,6 +193,7 @@ From the repository root (Blender 4.5 is found in `temp/blender-4.5.17-windows-x
 
 ```powershell
 python assets/redguard/visual_overhaul/<family>/build.py        # palms, boats, plants, bridge, harbor_wall, hunding, temple, observatory, lighthouse, fountains, barren_trees, town, quarter
+python assets/redguard/visual_overhaul/land/build.py             # after an export; then ground_models, which reads the same land
 python assets/redguard/visual_overhaul/boats/build.py --models boat4up --meshes-only
 python assets/redguard/visual_overhaul/review.py boat4up palmtr01 --out temp/review   # source above, remodel below
 python assets/redguard/visual_overhaul/review.py boat4up --only-new --focus 0,760,170,420 --views 215:10
@@ -344,6 +347,52 @@ of its own (an emblem, a carpet), and a vanilla Skyrim texture may be named by i
   Wood067 replaced them. Grain runs along each board. Iron is dark and pitted (`forged`): rubbed bright only in patches along its
   edges, since an even bright outline and orange rust looked like a cartoon. `aged` settles dirt in the hollows and stains
   every page unevenly.
+
+## <a id="land"></a>The land
+
+**Code:** `land/grounds.py` (the pages), `land/build.py` (where each goes).
+
+Redguard's ground pictures are 64 texels, stretched over 341 units. `build.py` reads the LTEX records of the export and
+writes a page of 2048 texels (its normal map 1024) at each texture they name, the
+[ground twins'](tes4_export_redguard.md#ground-twins) included. The twins are what makes the land varied and its borders
+ragged; the pages only fill them.
+
+- **A page is scans laid over one another by height** (`over`): grass stands in the hollows of its soil, stones lie in
+  their dirt, with a thin shadow at the edge.
+- **Nothing in a page may stand out**, since it repeats 12 times a cell. A scan's own broad light and dark are divided
+  out (`leveled_scan`), and patches are many and soft: the first pages had 5 to 8 bright earth patches a side, and each
+  could be found again in every repeat. A page seen once (a rim, a steep) may be bolder.
+- **Colors** start at Redguard's mean color and are calmer. Its sand (189, 137, 98) burnt out to white at noon.
+- **Ground 46 is dried, cracked earth, not paving**: it covers open hillsides. Painted as flagstones it looked like a road.
+- **Gloss is low** (0.12 to 0.3): Skyrim's land takes its shine from the normal map's alpha, and full alpha looks wet.
+- **One page serves several grounds** (the palace grounds' own copies too). The pack holds it once and lists the other
+  paths in `repeats.json`; unpacking writes them all.
+
+Steep land still stretches its texture downhill, as Skyrim's own does: the land's texture is laid from above.
+
+## <a id="ground-models"></a>Ground models
+
+**Code:** `ground_models/`: `works.py` (shape and blend), `terrain.py` (the converted land), `tufts.py` (plants), `build.py`.
+
+Where Redguard's height map could not make a shape, a model drawn with the terrain's own pictures stands in for land. The
+sign is authored: a model with faces of texture bank 302. Nine of ISLAND's have them besides the campfire and a paved
+house; next to painted land they were smooth slabs with a hard, bald foot.
+
+- **Each stands in one place, so it is built for that place.** The land's heights and ground shares there are read from
+  the export (`Terrain`).
+- **The foot continues the land's own blend** (`materials`). Within 95 units over the land a face fades into the grounds
+  the land shows at that very point, in their shares, from the same files at the same scale. Rebuild these models after
+  the land's layout changes.
+- **Higher up the slope decides**: level faces keep their ground, banks take its steep twin, walls are rock.
+- **How it is drawn** (`layer_shapes`): rock lies whole under everything, since it alone writes depth; every other texture
+  is a decal over the same triangles with its opacity in the vertices, and triangles hidden by a later one are left out.
+- **Relief** (`roughened`): split and rounded, then noise and level strata, strong on walls (13 to 85 units) and 1.5 to
+  4 on faces one walks on, because the collision stays the converted one. Within reach of the player the big walls stay
+  calmer. Edges shared with other faces or models do not move. Strata thinner than 2.6 edges turned into rows of dots.
+- **Plants** (`tufts.py`): Skyrim grows grass on land only, so the models carry the [grass pack's](tes4_export_redguard.md#grass)
+  plants at the pack's own densities, thicker along the seam. They do not sway.
+- **What is not ground** keeps its converted look (the ruins' masonry), and the mill is built by the [town's](#houses) builder.
+- **Boulders** (`rock1`-`5`) stand in many places, so they are worked alone: gray stone, mossy where it faces up.
 
 ## <a id="polygon-count"></a>Polygon count
 

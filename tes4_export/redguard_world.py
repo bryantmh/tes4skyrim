@@ -15,7 +15,9 @@ import numpy as np
 from .morrowind_land import HEIGHT_SCALE, encode_vhgt
 from .morrowind_world import cell_editor_id
 from .record_types.common import escape_value
-from .redguard_cover import covered_vertices, split_covered
+from .redguard_cover import covered_vertices
+from .redguard_detail import SLOPES, TWINS, Details, is_green, rim_quadrants, slope
+from .redguard_drift import drift, lay_trail, lift_trails
 from .redguard_formats import WLD_CELL, WLD_SIZE
 from .redguard_ground import MAX_GROUNDS, QUAD, WATER_TILES, Crowding, TileMix, ground_shares, whole_shares
 from .redguard_scene import HALF, skyrim_angles, skyrim_matrix, to_skyrim_dir, to_skyrim_point, transform
@@ -147,17 +149,32 @@ class WorldExport:
         mix = TileMix(world, run.library.bank(TERRAIN_BANK), run.library.palette(self.palette), self.usable)
         self.shares = ground_shares(mix, self.usable)
         self.grassy = {tile for palette, tile in run.grassy if palette == self.palette}
-        lay_bed(self.shares, self.grassy, self.streams.under_water(self.heights))
-        Crowding(self.shares, mix).run()
+        under = self.streams.under_water(self.heights)
+        lay_bed(self.shares, self.grassy, under)
         self.cover = covered_vertices(((model.faces, [[a + b for a, b in zip(origin, p)] for p in local])
                                        for model, origin, local in rigid_models(run.library, scene)
                                        if self.grassy), self.heights)
+        trail = self._loosen(mix.mean, under)
+        Crowding(self.shares, mix, rim_quadrants(self.shares, mix.mean), trail).run()
+        self.details = Details(self.shares, mix.mean, self.heights, self.cover, self.grassy, trail)
+        self.details.settle()
         run.out['WRLD'].append((self.world_id, self._world_lines()))
         run.out['CELL'].append((run.form_id(f'pcell:{scene}'),
                                 [f'RecordFlags={PERSISTENT}', f'ParentWRLD={self.world_id}', 'DATA.Flags=2']))
         for cy in range(-HALF_CELLS, HALF_CELLS):
             for cx in range(-HALF_CELLS, HALF_CELLS):
                 self.land(cx, cy)
+
+    def _loosen(self, mean: dict, under: np.ndarray) -> tuple:
+        """Let the grounds out of their squares, but `under` water, floors, pavings and cliffs; (tile, shares) of the
+        trail they held."""
+        greens = [t for t in np.flatnonzero(self.shares.any((1, 2))) if is_green(mean.get(t))]
+        steep = slope(self.heights) > SLOPES[1]
+        tile, trail = lift_trails(self.shares, greens, steep)
+        drift(self.shares, under | self.cover | steep | self.shares[list(PAVED)].any(0))
+        trail = np.where(under, 0, trail)
+        lay_trail(self.shares, tile, trail)
+        return tile, trail
 
     def _world_lines(self) -> list:
         """The WRLD's keys: name, climate, bounds of the 16 x 16 cells, sea level 0."""
@@ -212,14 +229,11 @@ class WorldExport:
         lines, count = [], 0
         for q in range(4):
             vx, vy = ix0 + (q & 1) * 16, iy0 + (q >> 1) * 16
-            block = self.shares[:, vy:vy + QUAD, vx:vx + QUAD].reshape(self.shares.shape[0], -1)
-            totals = block.sum(1)
-            order = sorted(np.flatnonzero(totals), key=lambda t: (-totals[t], t))[:MAX_GROUNDS]
-            grounds = split_covered([(int(t), block[t]) for t in order],
-                                    self.cover[vy:vy + QUAD, vx:vx + QUAD].ravel(), self.grassy, MAX_GROUNDS)
-            whole = whole_shares(np.array([shares for _, _, shares in grounds])) if grounds else ()
-            for rank, ((tile, bare, _), shares) in enumerate(zip(grounds, whole)):
-                layer = _layer_lines(count, q, self.ground(tile, bare), rank, shares)
+            held = self.details.grounds(self.details.shares[:, vy:vy + QUAD, vx:vx + QUAD])
+            order = sorted(held, key=lambda g: (-held[g].sum(), g))[:MAX_GROUNDS]
+            whole = whole_shares(np.array([held[ground].ravel() for ground in order])) if order else ()
+            for rank, (ground, shares) in enumerate(zip(order, whole)):
+                layer = _layer_lines(count, q, self.ground(*ground), rank, shares)
                 if layer:
                     lines.extend(layer)
                     count += 1
@@ -229,22 +243,25 @@ class WorldExport:
         """Whether a ground tile can be laid: water, or a picture through this world's palette."""
         return tile in WATER_TILES or self.ground(tile) is not None
 
-    def ground(self, tile: int, bare: bool = False):
-        """The LTEX FormID for a ground tile through this world's palette, made once; None without its picture. A `bare`
-        one is its twin that grows no grass."""
-        key = (tile, bare)
+    def ground(self, tile: int, twin: str = ''):
+        """The LTEX FormID for a ground tile through this world's palette, made once; None without its picture. Its twins
+        grow no grass: the 'bare' one looks the same, the others (redguard_detail) have a texture file of their own."""
+        key = (tile, twin)
         if key not in self.ltex:
             tex = self.run.textures.image(self.palette, TERRAIN_BANK, tile)
             self.ltex[key] = None
             if tex is not None:
-                form_id = self.run.form_id(f'ltex:{self.palette}:{tile}' + (':bare' if bare else ''))
-                self.run.out['LTEX'].append((form_id, [f'EditorID=RGLand{self.palette}{tile}' + ('Bare' if bare else ''),
-                                                       'ICON=' + escape_value('textures\\' + tex[0]),
+                form_id = self.run.form_id(f'ltex:{self.palette}:{tile}' + (f':{twin}' if twin else ''))
+                icon = self.run.textures.twin(self.palette, TERRAIN_BANK, tile, twin) if twin in TWINS else tex[0]
+                self.run.out['LTEX'].append((form_id, [f'EditorID=RGLand{self.palette}{tile}{twin.title()}',
+                                                       'ICON=' + escape_value('textures\\' + icon),
                                                        'SNAM.Specular=30']))
                 self.ltex[key] = form_id
         return self.ltex[key]
 
 
+#: Laid stone: gravel, pebbles and cobbles, whose borders people made.
+PAVED = (43, 55, 59)
 #: Half the side of a world in cells.
 HALF_CELLS = WLD_SIZE * WLD_CELL // CELL_UNITS // 2
 

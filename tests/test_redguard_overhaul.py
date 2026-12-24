@@ -16,6 +16,8 @@ from tes4_export import redguard_overhaul as overhaul
 
 MEMBERS = {'meshes/redguard/island/palm.nif': b'island palm', 'meshes/redguard/island/gone.nif': b'gone',
            'textures/redguard/palm_remodel/bark.dds': b'bark'}
+#: A ground of the palace grounds that shares its page with the palm's bark, held once in the pack.
+REPEATED = 'textures/redguard/sunset/302_2.dds'
 
 
 @pytest.fixture
@@ -26,6 +28,7 @@ def pack(tmp_path, monkeypatch):
     with zipfile.ZipFile(served / 'pack.zip', 'w') as archive:
         for name, raw in MEMBERS.items():
             archive.writestr(name, raw)
+        archive.writestr(overhaul.REPEATS, json.dumps({REPEATED: 'textures/redguard/palm_remodel/bark.dds'}))
     pin = tmp_path / 'pin.json'
     digest = hashlib.sha256((served / 'pack.zip').read_bytes()).hexdigest()
     pin.write_text(json.dumps({'release': 'r1', 'sha256': digest, 'bytes': 10}))
@@ -63,7 +66,7 @@ def test_overhaul_downloads_and_goes_to_every_folder_holding_the_model(pack):
     assert choose(pack, overhaul.MODELS_OVERHAUL)
     assert files(pack) == {'meshes/redguard/island/palm.nif': b'island palm',
                            'meshes/redguard/redcave/palm.nif': b'island palm',
-                           'textures/redguard/palm_remodel/bark.dds': b'bark'}
+                           'textures/redguard/palm_remodel/bark.dds': b'bark', REPEATED: b'bark'}
 
 
 def test_vanilla_removes_only_what_the_pack_put_there(pack):

@@ -93,6 +93,14 @@ class TextureWriter:
                 self.known[rel] = (self._write(rel, _bleed(rgba) if alpha else rgba), w, h, alpha)
         return self.known[rel]
 
+    def twin(self, palette: str, bank: int, image: int, name: str) -> str:
+        """The rel path of a copy of a bank image under a name of its own, so a texture pack can give it another look."""
+        rel = texture_rel(palette, bank, image).replace('.dds', f'{name}.dds')
+        path = self.root / rel.replace(chr(92), '/')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((self.root / self.image(palette, bank, image)[0].replace(chr(92), '/')).read_bytes())
+        return rel
+
     def solid(self, rgb: tuple):
         """(rel path, 4, 4, False) of a flat color, written on first use."""
         rel = solid_rel(rgb)

@@ -15,21 +15,22 @@ from scipy.ndimage import gaussian_filter, median_filter
 from overhaul_build import ROOT, source_image
 from skins import Skin, enlarge, noise, source_pixels, step
 
-CACHE = ROOT / "temp/redguard_remodels/scans"
-SOURCE = "https://ambientcg.com/get?file=%s_1K-JPG.zip"
+#: Where scans of each size are kept once downloaded.
+CACHES = {"1K": ROOT / "temp/redguard_remodels/scans", "2K": ROOT / "temp/redguard_remodels/scans2k"}
+SOURCE = "https://ambientcg.com/get?file=%s_%s-JPG.zip"
 #: Painted pages are lit a little brighter than their source, for the shadows baked into the models.
 LIFT = 1.12
 
 
 @lru_cache(None)
-def scan(name):
-    """(color 0..1, height about 0 in units of its spread) of the 1024-texel scan `name`, downloaded once."""
-    folder = CACHE / name
+def scan(name, size="1K"):
+    """(color 0..1, height about 0 in units of its spread) of the scan `name` at `size`, downloaded once."""
+    folder = CACHES[size] / name
     if not folder.exists():
-        asked = urllib.request.Request(SOURCE % name, headers={"User-Agent": "texture-build/1.0"})
+        asked = urllib.request.Request(SOURCE % (name, size), headers={"User-Agent": "texture-build/1.0"})
         with urllib.request.urlopen(asked, timeout=120) as answer:
             with zipfile.ZipFile(io.BytesIO(answer.read())) as archive:
-                maps = {kind: archive.read(f"{name}_1K-JPG_{kind}.jpg") for kind in ("Color", "Displacement")}
+                maps = {kind: archive.read(f"{name}_{size}-JPG_{kind}.jpg") for kind in ("Color", "Displacement")}
         folder.mkdir(parents=True)
         for kind, raw in maps.items():
             (folder / f"{kind}.jpg").write_bytes(raw)

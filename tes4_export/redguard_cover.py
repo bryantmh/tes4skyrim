@@ -55,21 +55,3 @@ def covered_vertices(models, heights: np.ndarray) -> np.ndarray:
                 for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
                     cover[iy[held] + dy, ix[held] + dx] = True
     return cover
-
-
-def split_covered(grounds: list, cover: np.ndarray, grassy, most: int) -> list:
-    """(tile, bare, shares) layers of a quadrant's (tile, shares) `grounds`: covered vertices of a `grassy` one go to
-    its bare twin, while the quadrant holds no more than `most`."""
-    out, room = [], most - len(grounds)
-    for tile, shares in grounds:
-        bare, grown = np.where(cover, shares, 0), np.where(cover, 0, shares)
-        if tile not in grassy or not bare.any():
-            out.append((tile, False, shares))
-        elif not grown.any():
-            out.append((tile, True, shares))
-        elif room > 0:
-            out += [(tile, False, grown), (tile, True, bare)]
-            room -= 1
-        else:
-            out.append((tile, False, shares))
-    return out

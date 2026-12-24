@@ -12,7 +12,7 @@ from asset_convert.nif.grass_profile import grass_model_dest, load_grass_model_p
 from tes4_export import redguard_grass
 from tes4_export.export_morrowind import write_export
 from tes4_export.morrowind_grass import MAX_GRASSES_PER_TEXTURE
-from tes4_export.redguard_cover import covered_vertices, split_covered
+from tes4_export.redguard_cover import covered_vertices
 from tes4_export.redguard_ground import WATER_TILES
 
 PLANTS = Path(__file__).resolve().parents[1] / 'assets' / 'redguard' / 'grass' / 'plants.json'
@@ -95,15 +95,6 @@ def test_a_low_floor_covers_the_land_and_a_roof_does_not():
     cover = covered_vertices([([face], floor)], heights)
     assert cover[256:258, 256:259].all() and cover.sum() == 6
     assert not covered_vertices([([face], [(x, y, 300) for x, y, _ in floor])], heights).any()
-
-
-def test_covered_ground_goes_to_its_bare_twin():
-    """Covered vertices of a grassy ground move to its twin, shares kept; rock and a full quadrant stay as they are."""
-    cover, half = np.array([True, False]), np.array([.5, .5])
-    split = split_covered([(2, half), (4, half)], cover, {2}, 6)
-    assert [(tile, bare, list(shares)) for tile, bare, shares in split] == [
-        (2, False, [0, .5]), (2, True, [.5, 0]), (4, False, [.5, .5])]
-    assert [layer[:2] for layer in split_covered([(2, half), (4, half)], cover, {2}, 2)] == [(2, False), (4, False)]
 
 
 def test_a_full_model_is_painted_onto_three_cards():

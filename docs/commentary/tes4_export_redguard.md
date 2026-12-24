@@ -299,6 +299,63 @@ bits. Laid as an LTEX such a picture repeats as stripes and triangles, so:
 
 Not ported yet: the world stretch (RgWarp).
 
+### <a id="ground-twins"></a>Ground twins
+
+**Code:** `tes4_export/redguard_detail.py`; their textures are the [visual overhaul's](assets_redguard_visual_overhaul.md#land)
+
+One picture a ground repeats every 341 units, and from a hill the repeat reads as a grid. The overhaul is loose files
+with no plugin, so what it needs of the land is in `Redguard.esm`: a ground's **twins** take part of its share and show
+**the same picture**, from a file of their own (`302_2edge.dds`), which the overhaul replaces.
+
+| Twin | Laid | On |
+|---|---|---|
+| `worn` | in patches of smooth noise, 400 to 1,800 units across; on beach sand only from 60 units over the sea | greens, sands, earths, rock over the sea floor |
+| `edge` | where the greens fall under 97% of the ground round a vertex (blurred over 1.7), whole at 70%, broken by noise; in a ragged band round floors and trails | greens |
+| `path` | a [trail](#ground-drift) | the ground trails are painted with |
+| `steep` | from a slope of 0.62 (32 degrees), whole at 1.0 | greens, sands, earths |
+| `wet` | under 30 units over the sea, whole at 10 | sands |
+
+- A green is a picture whose mean color has more green than red, and a tenth more than blue: N'Gasta's palette sorts
+  itself, and the bluish pebbles (55) and cobbles (59) are none.
+- <a id="alike-grounds"></a>**Pictures that look alike are one ground** (`ALIKE`). With each picture its own ground, 222 of
+  ISLAND's 309 land quadrants already held six, and 57 of 61 twins were folded away. The rocks 4, 9, 13, 40 and 41 differ
+  by 5 of 255 in mean color, the dirts 3 and 42 by 5, the greens in each group by 2 to 9: steps of one transition,
+  painted to be seen once and laid as repeats. By family a quadrant needs 1 to 4 grounds. The groups are the
+  [grass table's](#grass) own, so the same grass grows.
+- **Grass stops inside the rim.** Twins list none, and a ground keeps 4% (at least 1/255) of its share, which is all the
+  planter asks for ([full density wherever a ground shows](tes4_export_morrowind.md#groundcover-density)). Under 45%
+  green a vertex is all rim, or the wide border would be planted as thickly as the meadow.
+- **Worn patches borrow a ground** (`WORN_AS`): the greens' are ground 37, sand's and cracked clay's are earth, rock's
+  and earth's are stony earth. With a texture each they found no free place in most quadrants, and showed too little.
+- **Six a quadrant.** Twins take only free places: the least is folded back into its ground, a `worn` one before any
+  other (a rim is narrow, but it is what the eye sees), in the vertices, so the neighbor quadrant changes with it and no
+  seam opens.
+- **Under floors** the greens are laid as their rim and the other grassy grounds as a `bare` twin
+  ([why](#grass-cover)). Every green once had a bare twin of its own: up to five places a quadrant, which cost half the
+  rims theirs.
+- **The greens share one rim and one steep**, which show picture 37: Redguard's own green going brown.
+- **Scraps make way for a rim.** 76 of ISLAND's 109 quadrants with a green rim held six grounds, the least of them
+  covering 2.6% (median), read from one corner of a transition picture. In a rim's quadrant a sixth ground under 14% goes
+  the way of a seventh, and beside a trail a fifth too. Only in the passes before the world's rarest go: neighbors kept handing scraps back, and the
+  passes ran to their cap of 2,000 (65 s in place of 6).
+
+### <a id="ground-drift"></a>Borders that wander, trails that hold
+
+**Code:** `tes4_export/redguard_drift.py`
+
+Redguard paints its ground in 256-unit squares, and shares read from them put every border on that grid. Until
+2026-12-23 the export kept each border where it was, so new textures alone still showed the squares, and trails broke
+where a square's picture pinched them. The layout now leaves the grid, in `Redguard.esm`, so it shows with or without
+the overhaul:
+
+- **Trails** (`lift_trails`): sand or earth under 7 vertices wide among the greens, off steep land, running 14 vertices
+  or more. A trail is taken out before anything moves, smoothed along its line, and laid back over the rest at one width,
+  as its tile's `path` twin. Crowding never takes its ground, and the greens beside it are laid as their tufted rim.
+- **Borders** (`drift`): the shares are read from a place noise moves (deviation 2.2 vertices), blurred over 1.7, and
+  weighted by a noise of each ground's own and sharpened, so patches of either stand in the other. Shares under 7% are dropped.
+- **What stays put:** vertices under streams, floors and cliffs (slope over 1.0), and laid stone (43, 55, 59). The drift
+  grows from nothing over 3 vertices round them.
+
 ### <a id="square-split"></a>Between the grid points
 
 **Code:** `tes4_export/redguard_shore.py`
@@ -427,8 +484,8 @@ at most three plants, the [engine's cap](tes4_export_morrowind.md#groundcover-de
 
 <a id="grass-cover"></a>**Under floors.** Skyrim plants grass by the ground's texture and ignores what stands there, so
 grass came up through N'Gasta's pool. Land vertices around a square that has a face of a big model (the models of
-`rigid_models`) 0 to 80 units over it are laid with a twin of the ground (`RGLand<palette><tile>Bare`), the same
-picture with no grass listed. A quadrant already holding six grounds keeps its grassy one.
+`rigid_models`) 0 to 80 units over it are laid with a [twin](#ground-twins) that lists no grass: the greens' rim, or the
+ground's own look (`RGLand<palette><tile>Bare`). A quadrant with no place for it keeps its grassy one.
 Under a [stream](#streams) and a vertex round it, grassy ground is laid as the stream's bed instead: the quadrants along
 the moat hold six grounds already, so a bare twin found no room and tufts stood in the water.
 
