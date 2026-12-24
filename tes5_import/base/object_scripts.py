@@ -67,7 +67,7 @@ _PLAYER_BASE_FID = 0x07
 SCRIPTABLE_TYPES = {
     'ACTI', 'FLOR', 'CONT', 'DOOR', 'FURN', 'MISC', 'KEYM', 'LIGH',
     'STAT', 'BOOK', 'WEAP', 'ARMO', 'CLOT', 'AMMO', 'INGR', 'ALCH',
-    'APPA', 'SLGM', 'SGST', 'SBSP', 'NPC_', 'CREA', 'TACT', 'TERM',
+    'APPA', 'SLGM', 'SGST', 'SBSP', 'NPC_', 'CREA', 'TACT', 'TERM', 'MGEF',
 }
 
 # Output (TES5) signatures whose xEdit record definition actually lists a VMAD
@@ -439,13 +439,26 @@ def _vmad_signatures() -> list:
                   if (TYPE_MAP.get(sig) or FALLOUT_BASE_TYPES.get(sig, sig)) in VMAD_SUPPORTED_OUTPUT_TYPES)
 
 
+#: The archetype of a Fallout effect whose associated item is its script.
+_SCRIPT_EFFECT = '1'
+
+
+def script_id(rec: dict) -> str:
+    """The FormID of the script a record runs: its SCRI, or a scripted Fallout effect's associated item.
+
+    See: docs/commentary/tes4_export_falloutnv.md#scripted-effects
+    """
+    return rec.get('SCRI', '') or (rec.get('DATA.AssocItem', '') if rec.get('DATA.Archetype') == _SCRIPT_EFFECT
+                                   else '')
+
+
 def _plan_record(sig: str, rec: dict) -> int:
     """Plan one record's VMAD from `_PLAN_CTX`; 1 when it got one.
 
     The PLAYER base is skipped: no actor instantiates our copy of NPC_ 0x07,
     so build_player_alias_plan rehosts its script on a PlayerRef alias.
     """
-    scri = rec.get('SCRI', '')
+    scri = script_id(rec)
     entry = _PLAN_CTX['scpt_by_fid'].get(scri)
     fid_str = rec.get('FormID', '')
     if entry is None or not re.fullmatch(r'[0-9A-Fa-f]+', fid_str):

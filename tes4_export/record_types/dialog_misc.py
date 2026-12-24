@@ -7,7 +7,7 @@ Pure TES4 data dump - no transformations.
 
 import struct
 
-from ..tes4_reader import Record, get_all_subrecords, get_formid_str, get_string, get_subrecord
+from ..tes4_reader import Record, entry_conditions, get_all_subrecords, get_formid_str, get_string, get_subrecord
 from .common import (
     emit_conditions,
     emit_float,
@@ -631,6 +631,7 @@ def _emit_leveled_entries(lines: list, rec: Record, sig: str = "LVLO"):
     the import wrote null (00000000) leveled entries.
     """
     lvlos = get_all_subrecords(rec, sig)
+    conditions = entry_conditions(rec, sig)
     lines.append(f"EntryCount={len(lvlos)}")
     for i, lvlo in enumerate(lvlos):
         d = lvlo.data
@@ -639,6 +640,8 @@ def _emit_leveled_entries(lines: list, rec: Record, sig: str = "LVLO"):
             lines.append(f"Entry[{i}].FormID={get_formid_str(struct.unpack_from('<I', d, 4)[0])}")
             count = struct.unpack_from('<h', d, 8)[0] if len(d) >= 10 else 1
             lines.append(f"Entry[{i}].Count={count}")
+            if conditions[i] is not None:
+                lines.append(f"Entry[{i}].Condition={conditions[i]}")
 
 
 def export_LVLI(rec: Record) -> list:

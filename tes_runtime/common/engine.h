@@ -21,6 +21,8 @@
 namespace tesruntime {
 
 // TESForm layout the plugins read.
+constexpr std::size_t kFormFlags = 0x10;
+constexpr std::uint32_t kFormFlagScripted = 1u << 22;
 constexpr std::size_t kFormID = 0x14;
 constexpr std::size_t kFormType = 0x1a;
 constexpr std::uint8_t kFormTypeWeapon = 0x29;
@@ -103,6 +105,9 @@ bool PluginLoaded(const std::string& file);
 // plugin that is not loaded is never asked about.
 void* FormFromFile(std::uint32_t local, const std::string& file);
 
+// The same for a sidecar's "File.esm:LLLLLL".
+void* FormFromRef(const std::string& ref);
+
 // Plays SNDR `sound` from `source`: the playback instance, 0 when it did not
 // start. Main thread.
 std::int32_t PlaySoundForm(void* sound, void* source);
@@ -142,6 +147,9 @@ void RunOnMainThread(TaskDelegate* task);
 // time a menu's movie may be read or written: an AddTask task can run on a job
 // thread while the menus are drawn. False, and `fn` dropped, without one.
 bool PostToUiTask(std::function<void()> fn);
+
+// Whether virtual key `vk` is down while this game's window has the keyboard: the key state is the whole desktop's.
+bool GameKeyDown(int vk);
 
 // Runs `fn` on the game's main thread every `ms` milliseconds, paused or not,
 // through g_api.task (main_tick.h). False, and nothing started, without a task

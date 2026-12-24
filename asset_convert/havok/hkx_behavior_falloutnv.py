@@ -10,7 +10,7 @@ See: docs/commentary/asset_convert_creature.md#fo3fnv-creature-clip-naming
 
 import os
 
-from asset_convert.havok.gun_vocabulary_falloutnv import GUN_CLASSES
+from asset_convert.havok.gun_vocabulary_falloutnv import GUN_CLASSES, SINGLE_CLASSES
 from asset_convert.sources import source_files
 
 #: Subfolders FO3/FNV keep gait clips in; Oblivion keeps them flat.
@@ -99,7 +99,7 @@ def add_special_melee(creature_dir: str, kfs: dict) -> None:
 
 
 def claim_gun_clips(creature_dir: str, kfs: dict, used: set) -> tuple:
-    """({gun class: shot kf}, (equip kf, unequip kf) or None) of the creature's guns; marks them all used.
+    """({class: shot kf}, (equip kf, unequip kf) or None, {class: aim kf}) of its guns; marks them all used.
 
     FO3/FNV play the attack set of the equipped weapon's animation type: a `1hp` or `2hl` attack is a shot, not a
     melee swing. Each class keeps its `attackright` (else its first); the draw is the first shot class's
@@ -117,4 +117,6 @@ def claim_gun_clips(creature_dir: str, kfs: dict, used: set) -> tuple:
         if mine and equip is None and cls + 'equip' in stems:
             equip = (stems[cls + 'equip'], stems.get(cls + 'unequip'))
             used.update((cls + 'equip', cls + 'unequip'))
-    return shots, equip
+    aims = {cls: stems[cls + 'aim'] for cls in SINGLE_CLASSES if shots and cls + 'aim' in stems}
+    used.update(cls + 'aim' for cls in aims)
+    return shots, equip, aims

@@ -57,6 +57,7 @@ from tools.generators.gen_fallout_karma_swf import MOVIE as KARMA_MOVIE, karma_i
 from tools.generators.gen_fallout_rads_swf import MOVIE as RADS_MOVIE, rads_art, rads_meter_movie
 from tools.generators.gen_fallout_terminal_swf import MOVIE as TERMINAL_MOVIE, terminal_movie
 from tools.generators.gen_morrowind_menu_swf import dialogue_window, persuasion_window
+from tools.generators.gen_morrowind_repair_swf import REPAIR_MOVIE, repair_window
 from tools.release.make_runtime_mcm import mcm_files
 from tools.release.runtime_files import DIALOGUE_MENU, DIST_DIR, MOD_NAME, MODS, PERSUASION_MENU
 from tools.generators.gen_morrowind_stats_swf import (BUTTON_MOVIE,
@@ -78,6 +79,7 @@ MENUS = ((DIALOGUE_MENU, dialogue_window),
          (Path("Interface") / STATS_MOVIE, stats_window),
          (Path("Interface") / LEVELUP_MOVIE, levelup_dialog),
          (Path("Interface") / BUTTON_MOVIE, perks_button),
+         (Path("Interface") / REPAIR_MOVIE, repair_window),
          (Path("Interface") / CLASS_MOVIE, class_window))
 
 #: The birthsign menu, which also carries the shared table's effect icons.

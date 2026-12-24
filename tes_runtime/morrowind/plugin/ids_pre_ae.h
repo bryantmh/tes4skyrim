@@ -12,9 +12,13 @@ namespace tesruntime::pre_ae {
 constexpr IdRva kBuild1597[] = {
     {11043, 0xf9e60},  // kStringFormat
     {11306, 0x1010e0},  // kMagicItemReleasePreload
+    {11616, 0x10e420},  // kExtraListSetHealth
+    {11703, 0x113740},  // kExtraListHealth
     {11704, 0x1137b0},  // kExtraListCount
     {11707, 0x113900},  // kExtraListSoulLevel
     {11717, 0x113e20},  // kExtraListInventoryChanges
+    {12002, 0x123a20},  // kExtraListHealthPerc
+    {12030, 0x125270},  // kExtraListGetUniqueId
     {12329, 0x107480},  // kExtraListGetByType
     {13631, 0x1652d0},  // kUIAddMessage
     {14552, 0x190480},  // kDescriptionGet
@@ -22,6 +26,13 @@ constexpr IdRva kBuild1597[] = {
     {14774, 0x165f60},  // kRandomSource
     {15695, 0x1c9840},  // kBipedSkipEntry
     {15696, 0x1c98f0},  // kBipedBodyEntry
+    {15990, 0x1d64e0},  // kEntryHealth
+    {15995, 0x1d66e0},  // kEntryValue
+    {16016, 0x1d72c0},  // kEntryDamage
+    {16018, 0x1d73c0},  // kEntryName
+    {16052, 0x1d9450},  // kInventoryAddReference
+    {16147, 0x1ecc60},  // kInventorySetUniqueId
+    {16216, 0x1ee7e0},  // kExtraListHasType
     {17369, 0x218ce0},  // TESFlora Activate
     {17420, 0x21a4b0},  // TESFurniture Activate
     {17615, 0x21fbb0},  // TESObjectLIGH Activate
@@ -41,6 +52,7 @@ constexpr IdRva kBuild1597[] = {
     {17922, 0x22cb50},  // TESObjectDOOR Activate
     {17923, 0x22d1d0},  // kDoorActivateText
     {18101, 0x235230},  // TESObjectWEAP Activate
+    {19507, 0x2850e0},  // kRefSetup
     {19664, 0x28cc60},  // kRefScaleFloat
     {20194, 0x2a6670},  // kRefGetOwner
     {20210, 0x2a6ee0},  // kRefIsAnOwner
@@ -68,11 +80,16 @@ constexpr IdRva kBuild1597[] = {
     {38817, 0x6348a0},  // kActorGetSoulSize
     {39632, 0x65e6a0},  // kHelloEvaluator
     {39639, 0x661be0},  // kActorFollowUpdate
+    {39806, 0x67a3e0},  // kProcessEquipped
     {40076, 0x686db0},  // kAlarmReaction
+    {40252, 0x692eb0},  // kActorHandsDamage
+    {40253, 0x693050},  // kActorEntryDamage
+    {40291, 0x694350},  // kActorDamage
     {40443, 0x69d2c0},  // kPlayerCanSleepHere
     {40488, 0x6a2540},  // kPlayerAdvanceSkill
     {40621, 0x6b0570},  // kUpdateCrosshairs
     {42892, 0x723320},  // kJumpAnimEvent
+    {44100, 0x74a950},  // kProjectileSetup
     {51053, 0x8582e0},  // kOpenBookMenu
     {51140, 0x85eaa0},  // kOpenContainerMenu
     {51646, 0x880160},  // kShowHudMessage
@@ -88,6 +105,7 @@ constexpr IdRva kBuild1597[] = {
     {53978, 0x927620},  // kVmMagicEffectApplyProcess
     {53994, 0x929580},  // kVmSleepStartProcess
     {53995, 0x9296b0},  // kVmSleepStopProcess
+    {54003, 0x92a510},  // kVmUniqueIdProcess
     {54647, 0x949db0},  // kActorRemoveSpell
     {54648, 0x949e10},  // kActorDispelSpell
     {54649, 0x949e70},  // kActorHasMagicEffect
@@ -247,6 +265,7 @@ constexpr IdRva kBuild1597[] = {
     {217097, 0x16cdfd0},  // kVmMagicEffectApplySink
     {217129, 0x16ce150},  // kVmSleepStartSink
     {217131, 0x16ce168},  // kVmSleepStopSink
+    {217147, 0x16ce228},  // kVmUniqueIdSink
     {237541, 0x176fdd0},  // kControllerManagerVtable
     {240560, 0x17a4fa8},  // kProxyControllerVtable
     {240580, 0x17a5628},  // kRigidBodyControllerVtable
@@ -268,9 +287,13 @@ constexpr IdRva kBuild1597[] = {
 constexpr IdRva kBuildVR[] = {
     {11043, 0x10a410},  // kStringFormat
     {11306, 0x111690},  // kMagicItemReleasePreload
+    {11616, 0x11ea00},  // kExtraListSetHealth
+    {11703, 0x123d20},  // kExtraListHealth
     {11704, 0x123d90},  // kExtraListCount
     {11707, 0x123ee0},  // kExtraListSoulLevel
     {11717, 0x124400},  // kExtraListInventoryChanges
+    {12002, 0x134000},  // kExtraListHealthPerc
+    {12030, 0x135850},  // kExtraListGetUniqueId
     {12329, 0x117a70},  // kExtraListGetByType
     {13631, 0x175a10},  // kUIAddMessage
     {14552, 0x1a01b0},  // kDescriptionGet
@@ -278,6 +301,13 @@ constexpr IdRva kBuildVR[] = {
     {14774, 0x1766a0},  // kRandomSource
     {15695, 0x1d9fb0},  // kBipedSkipEntry
     {15696, 0x1da060},  // kBipedBodyEntry
+    {15990, 0x1e7080},  // kEntryHealth
+    {15995, 0x1e7280},  // kEntryValue
+    {16016, 0x1e7e60},  // kEntryDamage
+    {16018, 0x1e7f60},  // kEntryName
+    {16052, 0x1e9ff0},  // kInventoryAddReference
+    {16147, 0x1fd7d0},  // kInventorySetUniqueId
+    {16216, 0x1ff2c0},  // kExtraListHasType
     {17369, 0x22a5e0},  // TESFlora Activate
     {17420, 0x22bdb0},  // TESFurniture Activate
     {17615, 0x2314a0},  // TESObjectLIGH Activate
@@ -297,6 +327,7 @@ constexpr IdRva kBuildVR[] = {
     {17922, 0x23dea0},  // TESObjectDOOR Activate
     {17923, 0x23e530},  // kDoorActivateText
     {18101, 0x2465a0},  // TESObjectWEAP Activate
+    {19507, 0x296810},  // kRefSetup
     {19664, 0x29e390},  // kRefScaleFloat
     {20194, 0x2b7de0},  // kRefGetOwner
     {20210, 0x2b8650},  // kRefIsAnOwner
@@ -324,11 +355,16 @@ constexpr IdRva kBuildVR[] = {
     {38817, 0x63d770},  // kActorGetSoulSize
     {39632, 0x6679f0},  // kHelloEvaluator
     {39639, 0x66af30},  // kActorFollowUpdate
+    {39806, 0x683850},  // kProcessEquipped
     {40076, 0x690220},  // kAlarmReaction
+    {40252, 0x69c4b0},  // kActorHandsDamage
+    {40253, 0x69c650},  // kActorEntryDamage
+    {40291, 0x69d950},  // kActorDamage
     {40443, 0x6bd770},  // kPlayerCanSleepHere
     {40488, 0x6c30b0},  // kPlayerAdvanceSkill
     {40621, 0x6d31c0},  // kUpdateCrosshairs
     {42892, 0x74dd30},  // kJumpAnimEvent
+    {44100, 0x775c20},  // kProjectileSetup
     {51053, 0x882580},  // kOpenBookMenu
     {51140, 0x889a30},  // kOpenContainerMenu
     {51646, 0x8ada40},  // kShowHudMessage
@@ -344,6 +380,7 @@ constexpr IdRva kBuildVR[] = {
     {53978, 0x962070},  // kVmMagicEffectApplyProcess
     {53994, 0x963fd0},  // kVmSleepStartProcess
     {53995, 0x964100},  // kVmSleepStopProcess
+    {54003, 0x964f60},  // kVmUniqueIdProcess
     {54647, 0x9841a0},  // kActorRemoveSpell
     {54648, 0x984200},  // kActorDispelSpell
     {54649, 0x984260},  // kActorHasMagicEffect
@@ -503,6 +540,7 @@ constexpr IdRva kBuildVR[] = {
     {217097, 0x17564b8},  // kVmMagicEffectApplySink
     {217129, 0x1756638},  // kVmSleepStartSink
     {217131, 0x1756650},  // kVmSleepStopSink
+    {217147, 0x1756710},  // kVmUniqueIdSink
     {237541, 0x17f9e08},  // kControllerManagerVtable
     {240560, 0x182fef8},  // kProxyControllerVtable
     {240580, 0x1830578},  // kRigidBodyControllerVtable

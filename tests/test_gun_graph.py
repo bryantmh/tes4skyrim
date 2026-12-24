@@ -12,10 +12,11 @@ import pytest
 from asset_convert.havok.gun_anim_falloutnv import (classify_stem,
                                                     gun_layout)
 from asset_convert.havok.gun_graph_falloutnv import (
-    GUN_EVENTS, GUN_HAND_TYPE, GUN_VARIABLES, GunClips, GunGraphBuilder,
-    class_selector, clip_speed, fire_machine, has_gait, loco_machine,
-    moving_gen, ready_machine, equip_gen)
-from asset_convert.havok.gun_vocabulary_falloutnv import spin_part_event
+    ENTRY_VAR, GUN_EVENTS, GUN_HAND_TYPE, GUN_VARIABLES, RELOAD_SPEED_VAR,
+    GunClips, GunGraphBuilder, class_selector, clip_speed, fire_machine,
+    has_gait, loco_machine, moving_gen, ready_machine, equip_gen)
+from asset_convert.havok.gun_patch_falloutnv import attack_blends
+from asset_convert.havok.gun_vocabulary_falloutnv import ATTACK_ACTIONS, spin_part_event
 from asset_convert.havok.humanoid_graph import HumanoidGraph, param_text
 from tes5_import.record_types.equipment_falloutnv import add_thrown_ammo, gun_profile
 from tes5_import.base.tes5_reader import first_sub
@@ -31,7 +32,7 @@ BASE_EVENTS = ['crossbowAttackStart', 'attackRelease', 'attackStop',
 BASE_VARS = ['iRightHandType', 'iLeftHandType', 'AimPitchCurrent', 'bBowDrawn',
              'weaponSpeedMult',
              'iIsInSneak', 'iSyncTurnState', 'iSyncIdleLocomotion',
-             'Direction', 'SpeedSampled']
+             'Direction', 'SpeedSampled', ENTRY_VAR, RELOAD_SPEED_VAR]
 
 
 def _entry(stem, duration=1.0, hits=(), motion=None, keys=None):
@@ -54,6 +55,7 @@ def rifle_manifest():
         '2hrreloada': _entry('2hrreloada', 2.0),
         '2hrreloadx': _entry('2hrreloadx', 1.0),
         '2hrreloadxstart': _entry('2hrreloadxstart', 0.9),
+        '2hrjama': _entry('2hrjama', 1.5),
         '2hrequip': _entry('2hrequip', 0.5, keys={'attach': 0.2}),
         '2hrunequip': _entry('2hrunequip', 0.5, keys={'detach': 0.2}),
         '2hrturnleft': _entry('2hrturnleft'),
@@ -119,6 +121,18 @@ class TestMachines:
         assert any(e == 'TES4GunReloadStart' for _t, e in by_stem['2hrreloadxstart']['events'])
         assert any(e == 'TES4GunReloadEnd' for _t, e in by_stem['2hrreloadx']['events'])
         assert by_stem['2hrreloada']['events'] == [(2.0, 'TES4GunReloadEnd')]
+
+    def test_a_worn_gun_jams_after_its_reload_or_on_the_trigger(self):
+        """The jam plays the reload letter's clip, only on the runtime's roll, and the reload entry starts where told."""
+        gb = _builder(GunClips(rifle_manifest()))
+        sm = fire_machine(gb, '2hr', reload_entry=True)
+        xml = gb.render(sm)
+        jam = {g['stem']: g for g in gb.generators}['2hrjama']
+        assert jam['events'] == [(1.5, 'TES4GunJamEnd')]
+        assert 'iGunJam == 1' in xml
+        variables = BASE_VARS + list(GUN_VARIABLES)
+        assert f'<hkparam name="variableIndex">{variables.index(ENTRY_VAR)}</hkparam>' in xml
+        assert f'<hkparam name="variableIndex">{variables.index(RELOAD_SPEED_VAR)}</hkparam>' in xml
 
     def test_ready_locomotion_and_equip(self):
         """Ready, locomotion and equip nodes build; the draw fires weaponDraw
@@ -328,12 +342,17 @@ class TestGunProfile:
         """Class/reload/attack indices, clip size, spread, skill and the gun's own projectile come off the WEAP DNAM."""
         rec ={'DNAM.FalloutAnimType': '5', 'DNAM.ReloadAnim': '2',
                'DNAM.AttackAnim': '38', 'DATA.ClipSize': '8',
-               'DNAM.Flags1': '2', 'DNAM.MinSpread': '0.5', 'DNAM.Spread': '1.5', 'DNAM.Skill': '33'}
+               'DNAM.Flags1': '2', 'DNAM.MinSpread': '0.5', 'DNAM.Spread': '1.5', 'DNAM.Skill': '33',
+               'DNAM.MinRange': '512', 'DNAM.MaxRange': '2000', 'DNAM.FireDelayMax': '0.25'}
         p = gun_profile(rec)
         assert p == {'class': 1, 'holster': 'WeaponBow', 'reload': 2, 'attack': 2, 'clip_size': 8,
-                     'auto': 1, 'thrown': 0, 'flight': 0, 'fuse': 0.0, 'dry_sound': '', 'sight_fov': 65.0,
+                     'auto': 1, 'thrown': 0, 'hopper': 0, 'flight': 0, 'fuse': 0.0, 'dry_sound': '', 'sight_fov': 65.0,
                      'min_spread': 0.5, 'spread': 1.5, 'skill': 'guns',
-                     'projectile': None, 'ammo': []}
+                     'projectile': None, 'ammo': [], 'no_reload_jam': 0,
+                     'aims_third': 1, 'aims_first': 1, 'ammo_use': 1, 'sight_usage': 0.0, 'casing': '',
+                     'range': [512.0, 2000.0], 'fire_delay': [0.0, 0.25], 'pairs': 1}
+        embedded = [gun_profile({**rec, 'DNAM.Flags1': flags})['pairs'] for flags in ('32', '128', '2')]
+        assert embedded == [0, 0, 1]
         plasma = gun_profile({**rec, 'DNAM.Projectile': '01035EDA'}, 'FalloutNV.esm')
         assert plasma['projectile'] == {'id': '035EDA', 'file': 'FalloutNV.esm'}
         assert gun_profile({'DNAM.FalloutAnimType': '1'}) is None
@@ -389,7 +408,7 @@ class TestGunProfile:
         index_gun_projectiles({'PROJ': [frag, knife]})
         assert gun_profile({'DNAM.FalloutAnimType': '10', 'DNAM.Projectile': '01000900'})['flight'] == 1
         assert gun_profile({'DNAM.FalloutAnimType': '13', 'DNAM.Projectile': '01000902'})['flight'] == 0
-        assert gun_profile({'DNAM.FalloutAnimType': '5', 'DNAM.Projectile': '01000900'})['flight'] == 0
+        assert gun_profile({'DNAM.FalloutAnimType': '5', 'DNAM.Projectile': '01000900'})['flight'] == 1
 
     def test_mines_carry_new_vegas_trigger_settings(self):
         """Only proximity PROJs are mines; the plugin's GMST beats its master's, and a missing one stays absent."""
@@ -404,7 +423,17 @@ class TestGunProfile:
         index_gun_projectiles(own, master)
         block = mine_block(lambda fid: 'Master.esm' if fid >> 24 == 0 else 'Plugin.esp')
         assert block == {'fMinesDelayMin': 0.5, 'fMineExteriorRadiusMult': 1.6,
-                         'projectiles': [{'id': '000901', 'file': 'Plugin.esp'}]}
+                         'projectiles': [{'id': '000901', 'file': 'Plugin.esp', 'detonated': 0}]}
+
+    def test_a_charge_waits_for_its_detonator(self):
+        """C-4 (Explosion, Detonates, no Alt. Trigger) gets Skyrim's held explosion and the sidecar's mark."""
+        charge = {'FormID': '01000902', 'DATA.Flags': '1026', 'DATA.Type': '2',
+                  'DATA.AltTriggerProximity': '0.0', 'DATA.AltTriggerTimer': '1.0'}
+        index_gun_projectiles({'PROJ': [charge]})
+        data = first_sub(convert_PROJ(charge)[24:], b'DATA')
+        assert struct.unpack_from('<HHf', data, 0)[0] == 6
+        assert struct.unpack_from('<f', data, 28)[0] == FUSE_PROXIMITY
+        assert mine_block(lambda fid: 'P.esm')['projectiles'] == [{'id': '000902', 'file': 'P.esm', 'detonated': 1}]
 
 
 def test_spin_part_event_keeps_first_person_suffix_last():
@@ -461,3 +490,15 @@ def test_spin_up_fires_nothing_and_a_release_stops_without_the_clip_end():
     assert all(float(param_text(o, 'cropEndAmountLocalTime')) >= 2.5 - 1.633 - 1e-6 for o in spins)
     stop = [n for n, ev in events.items() if n.split('_Stop')[0] != n and 'TES4GunFireEnd' in ev]
     assert stop
+
+
+def test_attack_blend_lengths_are_split_by_attack():
+    """The commonest blend is any gun's; an attack keyed with another length gets its own condition, tried first."""
+    manifest = rifle_manifest()
+    for entry in manifest['clips']:
+        if entry['stem'] == '2hrattack3':
+            entry['blend'] = {'in': 0.4}
+    blends = attack_blends(_builder(GunClips(manifest)), 'gun')
+    attack3 = f'iGunAttack == {ATTACK_ACTIONS.index("attack3")}'
+    assert blends[0][1:] == ('gun', 1)
+    assert [(attack3 in cond, priority) for _, cond, priority in blends[1:]] == [(True, 2)]

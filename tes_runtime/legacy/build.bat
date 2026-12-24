@@ -68,7 +68,7 @@ echo [build] compiling the shared part...
 pushd "%RT%\tes"
 cl %FLAGS% /I"%RT%\tes" /I"%RT%\legacy" ^
    tes_part.cpp crime.cpp journal_objectives.cpp journal_log.cpp ^
-   crafting.cpp alchemy.cpp alchemy_hooks.cpp spin.cpp "%RT%\legacy\test_game.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
+   crafting.cpp alchemy.cpp "%RT%\legacy\alchemy_hooks.cpp" "%RT%\legacy\inventory_use.cpp" "%RT%\legacy\condition_ui.cpp" spin.cpp "%RT%\legacy\test_game.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
    no_rumors.cpp item_icons.cpp "%RT%\legacy\movement_queue.cpp" /Fo:"%~dp0obj\tes\\"
 set ERR=%errorlevel%
 popd
@@ -80,7 +80,7 @@ if not "%ERR%"=="0" (
 echo [build] compiling the Fallout part...
 pushd "%RT%\fallout"
 cl %FLAGS% /I"%RT%\fallout" /I"%RT%\legacy" ^
-   "%RT%\legacy\fallout_part.cpp" "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\gun_spread.cpp" "%RT%\legacy\gun_holster.cpp" "%RT%\legacy\gun_pitch.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" "%RT%\legacy\sever.cpp" "%RT%\legacy\sever_effects.cpp" "%RT%\legacy\sever_limb.cpp" ^
+   "%RT%\legacy\fallout_part.cpp" "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" hud.cpp "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\gun_spread.cpp" "%RT%\legacy\gun_jam.cpp" "%RT%\legacy\gun_npc_aim.cpp" "%RT%\legacy\gun_npc_fire.cpp" "%RT%\legacy\gun_bash.cpp" "%RT%\legacy\gun_casing.cpp" "%RT%\legacy\gun_script.cpp" "%RT%\legacy\shot_ray.cpp" "%RT%\legacy\gun_pair.cpp" "%RT%\legacy\gun_holster.cpp" "%RT%\legacy\gun_pitch.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" "%RT%\legacy\sever.cpp" "%RT%\legacy\sever_effects.cpp" "%RT%\legacy\sever_limb.cpp" "%RT%\legacy\hit_hook.cpp" ^
    "%RT%\legacy\terminal.cpp" "%RT%\legacy\terminal_hack.cpp" "%RT%\legacy\terminal_lock.cpp" terminal_sound.cpp "%RT%\legacy\mines.cpp" "%RT%\legacy\thrown.cpp" "%RT%\legacy\beam.cpp" "%RT%\legacy\pipboy.cpp" ^
    /Fo:"%~dp0obj\fallout\\"
 set ERR=%errorlevel%
@@ -145,10 +145,21 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
    "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" ^
    "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
-   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_rope_anim.cpp" "%RT%\legacy\traps.cpp" ^
+   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_rope_anim.cpp" ^
+   "%RT%\legacy\traps.cpp" ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: radiation or the character sheet's legacy files failed to compile
+    exit /b 1
+)
+
+echo [build] compiling weapon condition...
+cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
+   "%RT%\legacy\condition.cpp" "%RT%\legacy\condition_rules.cpp" "%RT%\legacy\condition_math.cpp" ^
+   "%RT%\legacy\gun_mods.cpp" "%RT%\legacy\repair.cpp" "%RT%\legacy\repair_menu.cpp" ^
+   /Fo:obj\morrowind\
+if errorlevel 1 (
+    echo [build] ERROR: weapon condition failed to compile
     exit /b 1
 )
 

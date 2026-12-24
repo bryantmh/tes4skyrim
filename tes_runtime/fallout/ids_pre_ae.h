@@ -14,6 +14,7 @@ constexpr IdRva kBuild1597[] = {
     {11437, 0x104ad0},  // kAnimStringTable
     {13631, 0x1652d0},  // kUIAddMessage
     {13731, 0x16d1b0},  // kLookupModByName
+    {14219, 0x186ec0},  // kEquipSlotOf
     {14220, 0x186ef0},  // kHandAnimType
     {14617, 0x194230},  // kLookupFormByID
     {15619, 0x1c4510},  // kRttiCast
@@ -32,13 +33,16 @@ constexpr IdRva kBuild1597[] = {
     {21677, 0x2df040},  // kEquippedItemTypeCondition
     {22949, 0x317420},  // kFovCommand
     {26008, 0x3a5510},  // kNodeSetLinearVelocity
-    {26010, 0x3a5660},  // kHavokAddVelocity
     {26022, 0x3a6140},  // kCollisionObjectOf
     {26440, 0x3bf2c0},  // kGunSpreadFormula
     {27284, 0x3e5250},  // kWeaponSkillValue
     {29888, 0x4447a0},  // kConditionIsTrue
+    {30026, 0x447b90},  // kDebrisCtor
+    {34202, 0x544ea0},  // kPerformDefaultAction
     {35182, 0x56b600},  // kAddEventSink
+    {37147, 0x5ccb20},  // kActionIdle
     {37181, 0x5cea60},  // kActorBodyPartData
+    {37560, 0x5ebd90},  // kActorCollisionFilter
     {37634, 0x5f1bf0},  // kSkinnedToLimb
     {37635, 0x5f1d20},  // kFillLimbBones
     {37644, 0x5f3470},  // kReapplyDismember
@@ -47,14 +51,20 @@ constexpr IdRva kBuild1597[] = {
     {39002, 0x63caa0},  // kPerformAction
     {39033, 0x63f810},  // kShouldQueue3DTask
     {39806, 0x67a3e0},  // kProcessEquipped
+    {39826, 0x67b0c0},  // kSetFiringNode
     {39828, 0x67b170},  // kBowNockNode
     {39834, 0x67b3b0},  // kCrossbowFiringNode
     {44108, 0x74b170},  // kProjectileLaunch
     {44217, 0x754330},  // kProjectileProximityCheck
+    {44890, 0x7784a0},  // kCombatRangedItem
+    {47332, 0x7beb90},  // kCombatWeaponRange
+    {50637, 0x844c70},  // kCombatOffensive
+    {50700, 0x846580},  // kRangedAttackChance
     {50784, 0x84ab90},  // kPlayerCameraUpdate
     {51612, 0x87d580},  // kHudProcessMessage
     {51740, 0x886a40},  // kGfxSetString
     {54661, 0x94a5d0},  // kEquipItemNative
+    {54669, 0x94a910},  // kUnequipSpellNative
     {54685, 0x94aed0},  // kEquippedItemTypeNative
     {54687, 0x94afb0},  // kActorFactionReactionNative
     {54705, 0x94b450},  // kActorIsDeadNative
@@ -112,6 +122,7 @@ constexpr IdRva kBuild1597[] = {
     {82270, 0xecb0e0},  // kGfxReleaseManaged
     {82325, 0xece790},  // kGFxLoaderLoadMovie
     {82411, 0xec4420},  // kMovieFileExists
+    {105640, 0x1295c30},  // kLoadTexture
     {105655, 0x1296790},  // kFovRecompute
     {106461, 0x12c3310},  // kRenderSetFov
     {189485, 0x15576f0},  // kActivatorVtable
@@ -120,6 +131,7 @@ constexpr IdRva kBuild1597[] = {
     {208040, 0x16635e0},  // kPlayerVtable
     {208044, 0x1663f78},  // kPlayerAnimSinkVtable
     {209914, 0x1677660},  // kBeamProjectileVtable
+    {210299, 0x1681b58},  // kCombatRangedItemVtable
     {215397, 0x16b2e18},  // kShowArrowCountName
     {237541, 0x176fdd0},  // kControllerManagerVtable
     {388785, 0x1e06f00},  // kCachedWorldFov
@@ -142,6 +154,7 @@ constexpr IdRva kBuildVR[] = {
     {11437, 0x1150c0},  // kAnimStringTable
     {13631, 0x175a10},  // kUIAddMessage
     {13731, 0x17dbd0},  // kLookupModByName
+    {14219, 0x196bf0},  // kEquipSlotOf
     {14220, 0x196c20},  // kHandAnimType
     {14617, 0x1a3f60},  // kLookupFormByID
     {15619, 0x1d4680},  // kRttiCast
@@ -160,13 +173,16 @@ constexpr IdRva kBuildVR[] = {
     {21677, 0x2f0550},  // kEquippedItemTypeCondition
     {22949, 0x328930},  // kFovCommand
     {26008, 0x3b5080},  // kNodeSetLinearVelocity
-    {26010, 0x3b51d0},  // kHavokAddVelocity
     {26022, 0x3b5cb0},  // kCollisionObjectOf
     {26440, 0x3ceb40},  // kGunSpreadFormula
     {27284, 0x3f4da0},  // kWeaponSkillValue
     {29888, 0x4542f0},  // kConditionIsTrue
+    {30026, 0x4576e0},  // kDebrisCtor
+    {34202, 0x548f70},  // kPerformDefaultAction
     {35182, 0x571c00},  // kAddEventSink
+    {37147, 0x5d5120},  // kActionIdle
     {37181, 0x5d7040},  // kActorBodyPartData
+    {37560, 0x5f44a0},  // kActorCollisionFilter
     {37634, 0x5fa330},  // kSkinnedToLimb
     {37635, 0x5fa460},  // kFillLimbBones
     {37644, 0x5fbba0},  // kReapplyDismember
@@ -175,14 +191,20 @@ constexpr IdRva kBuildVR[] = {
     {39002, 0x645b10},  // kPerformAction
     {39033, 0x6488a0},  // kShouldQueue3DTask
     {39806, 0x683850},  // kProcessEquipped
+    {39826, 0x684540},  // kSetFiringNode
     {39828, 0x6845f0},  // kBowNockNode
     {39834, 0x684830},  // kCrossbowFiringNode
     {44108, 0x776440},  // kProjectileLaunch
     {44217, 0x77f650},  // kProjectileProximityCheck
+    {44890, 0x7a37f0},  // kCombatRangedItem
+    {47332, 0x7e9ee0},  // kCombatWeaponRange
+    {50637, 0x86ff20},  // kCombatOffensive
+    {50700, 0x871830},  // kRangedAttackChance
     {50784, 0x875f00},  // kPlayerCameraUpdate
     {51612, 0x8aa8b0},  // kHudProcessMessage
     {51740, 0x53afd0},  // kGfxSetString
     {54661, 0x9849c0},  // kEquipItemNative
+    {54669, 0x984d00},  // kUnequipSpellNative
     {54685, 0x985190},  // kEquippedItemTypeNative
     {54687, 0x985270},  // kActorFactionReactionNative
     {54705, 0x985700},  // kActorIsDeadNative
@@ -240,6 +262,7 @@ constexpr IdRva kBuildVR[] = {
     {82270, 0xf27c30},  // kGfxReleaseManaged
     {82325, 0xf2b480},  // kGFxLoaderLoadMovie
     {82411, 0xf20ef0},  // kMovieFileExists
+    {105640, 0x12ce8a0},  // kLoadTexture
     {105655, 0x12cf500},  // kFovRecompute
     {106461, 0x1301500},  // kRenderSetFov
     {189485, 0x15cf2c0},  // kActivatorVtable
@@ -248,6 +271,7 @@ constexpr IdRva kBuildVR[] = {
     {208040, 0x16e2230},  // kPlayerVtable
     {208044, 0x16e2bd8},  // kPlayerAnimSinkVtable
     {209914, 0x16fa700},  // kBeamProjectileVtable
+    {210299, 0x1704c48},  // kCombatRangedItemVtable
     {215397, 0x1737218},  // kShowArrowCountName
     {237541, 0x17f9e08},  // kControllerManagerVtable
     {388785, 0x1ec6d40},  // kCachedWorldFov

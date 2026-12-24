@@ -1,0 +1,172 @@
+# Weapon condition and repair in a converted New Vegas (docs/commentary/tes_runtime_condition.md): a gun authored
+# worn is picked up worn, each shot wears it, a second gun of its kind mends it, a Weapon Repair Kit's own script
+# does, and Samuel of the 188 Trading Post sells repairs for caps. TES4WeaponCondition is the held weapon's
+# condition, 0-100 (GetWeaponHealthPerc).
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast
+
+# A mod kit clicked in the pack goes onto the rifle it fits (the scoped rifle comes to hand, the plain one and the
+# kit are gone), and a second kit goes onto the rifle that already has the first.
+case mod_kits
+run
+player.additem Ammo556mm 200
+coc SLCapCounterfeiterINT
+wait 200
+approach 00157433
+wait 60
+run
+player.additem WeapNVVarmintRifle 1
+player.additem ModNVVarmintRifleNightScope 1
+player.additem ModNVVarmintRifleExtMags 1
+wait 60
+equip WeapNVVarmintRifle
+wait 60
+equip ModNVVarmintRifleNightScope
+until 120 player.GetEquipped WeapNVVarmintRifleMod2 == 1
+expect player.getitemcount WeapNVVarmintRifleMod2 == 1
+expect player.getitemcount WeapNVVarmintRifle == 0
+expect player.getitemcount ModNVVarmintRifleNightScope == 0
+equip ModNVVarmintRifleExtMags
+until 120 player.GetEquipped WeapNVVarmintRifleMod3 == 1
+expect player.getitemcount WeapNVVarmintRifleMod3 == 1
+shot modded -- the rifle with the night scope and the long magazine, one of it
+expect player.getitemcount WeapNVVarmintRifleMod2 == 0
+expect player.getitemcount ModNVVarmintRifleExtMags == 0
+end
+
+# The varmint rifle in the counterfeiters' shack lies there at 56% (XHLP), and three shots cost it 0.2 of its 120
+# points each. `coc` lands off the cell's floor, where a falling player cannot fire, so the player goes to the rifle.
+case worn_gun
+run
+player.additem Ammo556mm 200
+player.additem f 2000
+coc SLCapCounterfeiterINT
+wait 200
+approach 00157433
+wait 60
+take 00157433
+wait 60
+equip WeapNVVarmintRifle
+until 120 GetGlobalValue TES4WeaponCondition < 57
+expect GetGlobalValue TES4WeaponCondition > 55
+press 5 Ready Weapon
+wait 60
+press 5 Right Attack/Block
+wait 40
+press 5 Right Attack/Block
+wait 40
+press 5 Right Attack/Block
+wait 60
+expect GetGlobalValue TES4WeaponCondition < 55.9
+end
+
+# Scrap metal opens the window; the second rifle is the row chosen, and is used up.
+case spare_repairs
+run
+player.additem WeapNVVarmintRifle 1
+player.additem SpareParts 1
+wait 60
+equip SpareParts
+wait 60
+pick "Spare"
+wait 30
+pick "OK"
+until 120 GetGlobalValue TES4WeaponCondition > 80
+expect player.getitemcount WeapNVVarmintRifle == 1
+expect player.getitemcount SpareParts == 1
+end
+
+# The 10mm pistol in a Novac house lies there at 10%; the kit's effect reads that and sets it 10 points or more
+# higher by the Repair skill.
+case kit_repairs
+run
+player.additem NVRepairKit 1
+coc NovacGenericHouse01
+wait 200
+take 000CE98A
+wait 60
+equip Weap10mmPistol
+until 120 GetGlobalValue TES4WeaponCondition < 11
+wait 30
+equip NVRepairKit
+until 200 GetGlobalValue TES4WeaponCondition > 19
+expect GetGlobalValue TES4WeaponCondition < 99
+button Ok
+end
+
+# The same pistol taken to Samuel, whose Repair line ends in ShowRepairMenu. Fallout's caps convert to gold.
+case seller_repairs
+run
+approach 000E6822
+wait 300
+talk 000E6822
+ask "I need something repaired."
+wait 120
+pick "10mm Pistol"
+wait 30
+pick "OK"
+until 200 GetGlobalValue TES4WeaponCondition > 60
+expect player.getitemcount f < 2000
+bye if open
+end
+
+# The BB gun in the beer bootlegger's shack lies there at 2% of 50 points: its fifth shot breaks it, it leaves the
+# hand, and it cannot be drawn again before it is mended.
+case gun_breaks
+run
+player.additem AmmoBB 100
+coc SLBeerBootleggerINT
+wait 200
+approach 001730E2
+wait 60
+take 001730E2
+wait 60
+equip WeapBBGun
+until 120 GetGlobalValue TES4WeaponCondition < 3
+press 5 Ready Weapon
+wait 60
+press 5 Right Attack/Block
+wait 40
+press 5 Right Attack/Block
+wait 40
+press 5 Right Attack/Block
+wait 40
+press 5 Right Attack/Block
+wait 40
+press 5 Right Attack/Block
+wait 40
+press 5 Right Attack/Block
+wait 60
+expect GetGlobalValue TES4WeaponCondition == 100
+equip WeapBBGun
+wait 60
+expect GetGlobalValue TES4WeaponCondition == 100
+end
+
+# Ranger Jackson's reward at the Mojave Outpost is a service rifle at 59%, handed over by the line's own script
+# (AddItemHealthPercent), once the critters he wants gone are dead. The first talk is the ranger's greeting to a stranger.
+case scripted_gun
+run
+setstage vMojave 25
+wait 120
+run
+CrRadScorpIvanpahREF.kill
+CrRadScorpIvanpah02REF.kill
+CrRadScorpIvanpah03REF.kill
+CrBloatIvanpah01REF.kill
+CrBloatIvanpah02REF.kill
+CrBloatIvanpah03REF.kill
+CrBloatIvanpah04REF.kill
+until 400 GetStage vMojave == 35
+approach 00140DAD
+wait 300
+talk 00140DAD
+bye
+wait 60
+talk 00140DAD
+ask "You mentioned a reward before?"
+bye if open
+wait 120
+equip WeapNVServiceRifle
+until 120 GetGlobalValue TES4WeaponCondition < 60
+expect GetGlobalValue TES4WeaponCondition > 58
+end

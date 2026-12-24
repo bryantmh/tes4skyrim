@@ -142,6 +142,12 @@ def variable_names_xml(xml_path: str) -> list[str]:
     return names
 
 
+def live_names(m: Mem, hkb: int) -> list[str]:
+    """A running root graph's variable names in value order (its data +0x88, string data +0x78, names +0x30)."""
+    data, size = hkarray(m, m.u64(m.u64(hkb + 0x88) + 0x78) + 0x30)
+    return [m.cstr(m.u64(data + 8 * i) & ~1) for i in range(size)]
+
+
 def _is_id_map(m: Mem, data: int, size: int) -> bool:
     """True when the int32 array holds exactly 0 .. size-1 (a symbol id map), or cannot be read."""
     try:

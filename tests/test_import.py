@@ -6698,7 +6698,7 @@ class TestEfitFieldOrder:
             'SPIT.Cost': '10', 'SPIT.Type': '0',
             'EffectCount': '1', 'Effect[0].EFID': 'REHE',
             'Effect[0].Magnitude': '25', 'Effect[0].Area': '3',
-            'Effect[0].Duration': '120', 'Effect[0].ActorValue': '-1',
+            'Effect[0].Duration': '120', 'Effect[0].ActorValue': '-1', 'Effect[0].Type': 'Target',
         })
         efit = _find_subrecord(blob, b'EFIT')
         assert struct.unpack_from('<f', efit, 0)[0] == pytest.approx(25.0)

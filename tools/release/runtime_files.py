@@ -44,7 +44,8 @@ MODS = {
         ((DIST_DIR / f"{RUNTIME_NAME}.dll", PLUGINS / f"{RUNTIME_NAME}.dll"),
          (DIST_DIR / "ArchiveLoader.dll", PLUGINS / "ArchiveLoader.dll"),
          (SRC_DIR / "legacy" / f"{RUNTIME_NAME}.ini", Path(SIDECAR_DIR) / f"{RUNTIME_NAME}.ini")),
-        (*CREATURE_RUNTIME, *HAVOK_WORLD_SIZE, (MCM_SOURCE, Path("Source") / "Scripts" / MCM_SOURCE.name)),
+        (*CREATURE_RUNTIME, *HAVOK_WORLD_SIZE, *((MCM_SOURCE.with_name(name), Path("Source") / "Scripts" / name)
+           for name in (MCM_SOURCE.name, "LegacyRuntimeSmith.psc"))),
     ),
     "CreatureRuntime": (CREATURE_RUNTIME, ()),
     "HavokWorldSize": (HAVOK_WORLD_SIZE, ()),

@@ -58,6 +58,7 @@ class ScriptContext:
     uses_last_activator: bool = False
     #: A poll block calls SetPos/SetAngle: TES4 per-frame motion.
     moves_in_poll: bool = False
+    deletes_refs: bool = False
     #: A ScriptEffectUpdate block counts its own passes (poll_interval.counts_effect_frames).
     counts_effect_frames: bool = False
     #: Poll SetPos/SetAngle calls stepping from their own axis read -> (axis, step, sign) (poll_motion.relative_sets).

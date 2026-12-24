@@ -1,0 +1,44 @@
+# Weapon condition and repair, Morrowind's own rules (docs/commentary/tes_runtime_condition.md): blows wear the sword
+# in hand by a tenth of their damage, Meldor of Balmora repairs it for gold, and a journeyman's hammer mends it a try
+# at a time.
+
+case repair_service
+run
+player->AddItem "iron longsword" 1
+player->AddItem Gold_001 1000
+player->PositionCell 822 -700 14 0 "Mudan, Central Vault"
+wait 60
+equip iron longsword
+wait 60
+strike 40 centurion_Mudan_unique
+wait 30
+run
+player->PositionCell 160 159 8 90 "Balmora, Meldor: Armorer"
+wait 120
+talk meldor
+shot meldor_topics -- the services a Morrowind smith lists
+ask Repair
+wait 90
+pick "Iron Longsword"
+wait 30
+pick "OK"
+end
+
+case repair_hammer
+run
+player->AddItem repair_journeyman_01 1
+player->PositionCell 822 -700 14 0 "Mudan, Central Vault"
+wait 60
+strike 40 centurion_Mudan_unique
+wait 30
+run
+player->PositionCell 160 159 8 90 "Balmora, Meldor: Armorer"
+wait 120
+equip repair_journeyman_01
+wait 30
+pick "Iron Longsword"
+wait 10
+pick "Iron Longsword"
+wait 30
+pick "OK"
+end

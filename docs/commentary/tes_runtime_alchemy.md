@@ -1,6 +1,6 @@
 # TESRuntime: alchemy apparatus and the crafting bench
 
-**Code:** `tes_runtime/tes/alchemy.cpp`, `tes_runtime/tes/alchemy_hooks.cpp`,
+**Code:** `tes_runtime/tes/alchemy.cpp`, `tes_runtime/legacy/alchemy_hooks.cpp`, `tes_runtime/legacy/inventory_use.cpp`,
 `tes_runtime/tes/crafting.cpp`, `tes_runtime/common/crafting.h`,
 `tes_runtime/common/crafting_client.cpp`,
 `tes5_import/record_types/apparatus.py`.

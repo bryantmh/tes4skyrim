@@ -46,6 +46,7 @@ from ..base.tes5_reader import subrecords
 from ..dialogue.quest import quest_objectives, quest_targets
 from ..actors.combat_style import actor_combat_style
 from ..actors.outfits import split_inventory
+from ..base.item_entries import coed
 from ..packages.actor_wiring import CSTY_DEFAULT
 from .vmad_swap import SCRIPT_SWAP_KEY, SCRIPTED_TYPES, swap_vmad_script
 
@@ -733,17 +734,18 @@ def _rebuild_inventory(plugin_rec, master_rec, old_subs):
         carried = _read_export_items(plugin_rec)
         m_carried = _read_export_items(master_rec)
 
-    expected = {fid for fid, _ in m_carried}
+    expected = {item[0] for item in m_carried}
     extras = [payload for s, payload in old_subs
               if s == b'CNTO'
               and struct.unpack_from('<I', payload)[0] not in expected]
 
-    entries = [struct.pack('<Ii', fid, count) for fid, count in carried]
-    entries += extras
-    if not entries:
+    if not carried and not extras:
         return []
-    return ([(b'COCT', struct.pack('<I', len(entries)))]
-            + [(b'CNTO', p) for p in entries])
+    run = [(b'COCT', struct.pack('<I', len(carried) + len(extras)))]
+    for fid, count, *condition in carried:
+        run.append((b'CNTO', struct.pack('<Ii', fid, count)))
+        run += [(b'COED', coed(value)) for value in condition]
+    return run + [(b'CNTO', p) for p in extras]
 
 
 def _rebuild_spells(plugin_rec, master_rec, old_subs):
@@ -878,7 +880,7 @@ class _RunRebuild:
         self.span = span
 
 
-_RUN_INVENTORY = _RunRebuild((b'COCT', b'CNTO'), _rebuild_inventory,
+_RUN_INVENTORY = _RunRebuild((b'COCT', b'CNTO', b'COED'), _rebuild_inventory,
                              (('before', b'AIDT'), ('after', b'QNAM'),
                               ('after', b'SNAM'), ('after', b'DATA')))
 _RUN_SPELLS = _RunRebuild((b'SPCT', b'SPLO'), _rebuild_spells,
@@ -886,7 +888,7 @@ _RUN_SPELLS = _RunRebuild((b'SPCT', b'SPLO'), _rebuild_spells,
 _RUN_PACKAGES = _RunRebuild((b'PKID',), _rebuild_packages,
                             (('after', b'AIDT'),))
 
-_RUN_BARTER_GOLD = _RunRebuild((b'COCT', b'CNTO'), _rebuild_barter_gold, ())
+_RUN_BARTER_GOLD = _RunRebuild((b'COCT', b'CNTO', b'COED'), _rebuild_barter_gold, ())
 
 def _rebuild_ltex_grasses(plugin_rec, master_rec, old_subs):
     """New GNAM run for an authored Grass[] change on a land texture.

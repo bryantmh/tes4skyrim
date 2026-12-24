@@ -16,6 +16,8 @@ from tools.live.game_bridge import Bridge
 
 #: Address Library id of the PlayerCamera singleton (AE).
 PLAYER_CAMERA = 400802
+#: Address Library id of the Main singleton (AE), and its world-frozen flag.
+MAIN, OFF_FREEZE_TIME = 403449, 0x16
 #: PlayerCamera's current state, and the free camera state's position and pitch/yaw.
 OFF_STATE, OFF_POSE = 0x28, 0x30
 #: Views: degrees around the subject from its facing, horizontal distance, eye height, aim height above its feet.
@@ -60,9 +62,10 @@ def free_camera(bridge: Bridge, freeze: bool) -> None:
 
 
 def release(bridge: Bridge) -> None:
-    """Gives the camera back to the player and unfreezes the world."""
+    """Gives the camera back to the player and unfreezes the world, even once the free camera is off."""
     if is_free(bridge):
         bridge.console('tfc')
+    bridge.writemem(u64(bridge, id=MAIN) + OFF_FREEZE_TIME, bytes(1))
 
 
 def pose(where: tuple, facing: float, view: str, dist: float) -> tuple:

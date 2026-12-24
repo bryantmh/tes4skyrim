@@ -1,0 +1,60 @@
+# Weapon condition and repair in a converted Oblivion (docs/commentary/tes_runtime_condition.md): blows wear the
+# sword in hand, and a smith who offers repairs (AIDT services bit 17) lists his own Repair topic, which opens the
+# repair window; buying the repair takes the gold and makes the sword whole.
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast
+
+case smith_repairs
+run
+player.additem WeapIronLongsword 1
+player.additem f 500
+wait 60
+equip WeapIronLongsword
+wait 60
+# Struck before the mine's guards draw the ogre into their fight, which moves it against a wall.
+run
+coc BleakMine
+wait 5
+strike 40 DAMalacathOgre01Ref
+wait 30
+run
+coc AnvilMorvaynsPeacemakers
+wait 200
+press 1 Quick Inventory
+wait 60
+shot inventory -- the inventory with the worn sword's condition
+close InventoryMenu
+wait 30
+talk VarelMorvaynRef
+shot smith_topics -- the topics a smith who offers repairs lists
+ask "Repair"
+wait 90
+pick "Iron Longsword"
+wait 30
+pick "OK"
+bye
+expect player.getitemcount f < 640
+end
+
+# The same sword worn again and mended by its owner: a repair hammer from the inventory, no smith.
+case hammer_repairs
+run
+player.additem RepairHammer 5
+wait 30
+equip WeapIronLongsword
+wait 60
+run
+coc BleakMine
+wait 5
+strike 40 DAMalacathOgre01Ref
+wait 30
+run
+coc AnvilMorvaynsPeacemakers
+wait 200
+equip RepairHammer
+wait 30
+pick "Repair Hammer"
+wait 10
+pick "Repair Hammer"
+wait 30
+pick "OK"
+end

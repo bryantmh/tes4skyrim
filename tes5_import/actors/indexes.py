@@ -27,7 +27,10 @@ from ..record_types.common import reset_emitted_regions
 from ..record_types.items import load_door_model_sounds
 from ..record_types.sound import (load_soun_identity, reset_sound_descriptors,
                                  reset_soun_identity)
+from ..record_types.impact_falloutnv import flatten_blast_areas
 from ..record_types.projectile_falloutnv import index_gun_projectiles
+from .junk_gun_falloutnv import attach_junk_guns
+from ..record_types.weapon_mod_falloutnv import add_modded_weapons
 from ..record_types.reference_falloutnv import index_convertible_records
 from ..record_types.race_falloutnv import register_child_wear
 from ..packages.aliases import masters_then_own
@@ -63,6 +66,7 @@ def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) 
     """Record the source game and its per-run rules: Fallout children's items, TES3 locks, named refs, held
     lights, script-moved statics."""
     register_fallout_source(by_type)
+    flatten_blast_areas(by_type)
     n_terminals = register_terminal_locks(masters_then_own(by_type, master_export, 'TERM'))
     if n_terminals:
         print(f'  FO3/FNV terminals: {n_terminals} locked base(s) lock their placements')
@@ -83,6 +87,13 @@ def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) 
         print(f'  Script-moved statics: {n_moved} STAT base(s) written as MSTT')
 
 
+def _index_guns(by_type: dict, writer, master_export: dict) -> int:
+    """The projectile index of the ammo, how many; and the hoppers of the guns that throw junk."""
+    count = index_gun_projectiles(by_type, master_export)
+    attach_junk_guns(by_type, writer)
+    return count
+
+
 def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
                         step_done, out_root: str = None) -> None:
     """Populate every actor and creature index, in dependency order; `out_root` holds the converted outputs."""
@@ -95,8 +106,11 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
     _load_sound_identity(by_type, master_export)
     reset_emitted_regions()
     _register_source_rules(by_type, export_dir, master_export)
+    modded = add_modded_weapons(writer, by_type, master_export)
+    if modded:
+        print(f'  FNV weapon mods: {modded} modded guns')
     index_convertible_records(by_type, IMPORT_DISPATCH.keys() | SPECIAL_TYPES, SKIP_TYPES, master_export)
-    n_ammo = index_gun_projectiles(by_type, master_export)
+    n_ammo = _index_guns(by_type, writer, master_export)
     if n_ammo:
         print(f'  FO3/FNV gun projectiles: {n_ammo} ammo type(s) indexed')
 

@@ -26,14 +26,14 @@ from ..packages.actor_wiring import (CLAS_CREATURE_CASTER, CLAS_CREATURE_PREDATO
                         npc_packages)
 from ..base.equivalents import (TES4_RACE_FID_TO_EDID, VOICE_TYPE_MAP,
                                 resolve_creature_race)
-from .actor_common import (GOLD001_FID, NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
+from .actor_common import (NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
                            T4C_ESSENTIAL, T4C_NO_BLOOD_DECAL,
                            T4C_NO_BLOOD_SPRAY, T4C_PC_LEVEL_OFFSET,
                            T4C_RESPAWN, T5_AUTOCALC, T5_DOESNT_BLEED,
                            T5_ESSENTIAL, T5_PC_LEVEL_MULT, T5_RESPAWN,
                            build_aidt, build_outfit, disposition_ranks, origin_memberships,
                            get_vendor_faction_fids_for_actor, npc_vtyp,
-                           read_items)
+                           inventory_subs, read_items)
 from .spell_tomes import tome_items
 from ..base.writer import pack_snam
 from .common import (
@@ -349,23 +349,6 @@ def _crea_spell_subs(rec: dict, race_fid: int, writer) -> bytes:
     return spell_list_subs(authored_spells(rec), generated, writer) + attacks
 
 
-def _crea_inventory_subs(carried: list, barter_gold: int) -> bytes:
-    """COCT + CNTO for a creature.
-
-    Creature inventories are mostly loot leveled-lists, which belong in CNTO;
-    only the armed/armored ones (skeletons, dremora) yield an outfit at all.
-    """
-    items = list(carried)
-    if barter_gold > 0:
-        items.append((GOLD001_FID, barter_gold))
-    if not items:
-        return b''
-    subs = pack_uint32_subrecord('COCT', len(items))
-    for fid, count in items:
-        subs += pack_subrecord('CNTO', struct.pack('<Ii', fid, count))
-    return subs
-
-
 #: NAM7 'Weight' for a creature; TES4 has no per-creature weight.
 _CREA_WEIGHT = 50.0
 
@@ -521,7 +504,7 @@ def convert_CREA(rec: dict, writer=None) -> bytes:
 
     full = get_str(rec, 'FULL')
     outfit_fids, carried = split_inventory(read_items(rec))
-    subs += _crea_inventory_subs(
+    subs += inventory_subs(
         carried + tome_items(get_formid(rec, 'FormID')),
         get_int(rec, 'ACBS.BarterGold') if crea_vendor_fid else 0)
 

@@ -381,3 +381,25 @@ kRefIsAnOwner
 kRefGetOwner
 kTrespassAlarm
 kUpdateCrosshairs
+
+# Weapon condition and repair (tes_runtime/legacy/condition.cpp, repair.cpp): the patched calls sit inside the
+# scan windows of every build (hands +0xb1, projectile setup +0x2cc, reference setup +0x1f2 on SE and VR).
+kEntryDamage
+kProjectileSetup
+kEntryHealth
+kExtraListHealth
+kExtraListHealthPerc
+kExtraListSetHealth
+kRefSetup
+kActorEntryDamage
+kActorHandsDamage
+kActorDamage
+kEntryValue
+kEntryName
+kExtraListGetUniqueId
+kInventorySetUniqueId
+kInventoryAddReference
+kVmUniqueIdSink
+kVmUniqueIdProcess
+kExtraListHasType
+kProcessEquipped

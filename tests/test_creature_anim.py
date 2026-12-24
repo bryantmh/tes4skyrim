@@ -2099,7 +2099,7 @@ def test_an_embedded_gun_fires_from_the_aim_height_on_its_projectile_node():
 
     See: docs/commentary/asset_convert_falloutnv.md#embedded-gun-origin
     """
-    from asset_convert.havok.hkx_anim import _merged_tracks
+    from asset_convert.havok.hkx_anim import merged_tracks
     from asset_convert.havok.hkx_skeleton import Bone
     from asset_convert.havok.ragdoll_math import bone_worlds
     from asset_convert.havok.weapon_node_falloutnv import HAND_BONE, WEAPON_BONE, aim_weapon
@@ -2114,8 +2114,8 @@ def test_an_embedded_gun_fires_from_the_aim_height_on_its_projectile_node():
     assert renamed[1].name == HAND_BONE and renamed[1].source == 'Weapon'
     assert WEAPON_BONE not in [b.name for b in renamed]
     clip = type('Clip', (), {'tracks': [type('T', (), {'bone': 'Weapon', 'translations': [1], 'rotations': None,
-                                                      'scales': None})()]})()
-    tracks = _merged_tracks(clip, [b.name for b in renamed], {b.source: b.name for b in renamed})
+                                                      'scales': None, 'priority': 0})()]})()
+    tracks = merged_tracks(clip, [b.name for b in renamed], {b.source: b.name for b in renamed})
     assert list(tracks) == [HAND_BONE]
     assert aim_weapon(bones, 'ProjectileNode_Laser', 0.0) == (bones, None)
 
@@ -2163,21 +2163,22 @@ def test_a_fallout_gun_attack_is_a_shot_clip_not_a_melee_swing(tmp_path):
     from asset_convert.havok.hkx_behavior_falloutnv import claim_gun_clips
     for rel in ('1hpattackright.kf', '1hpattackrightdown.kf', 'h2hattackleft_chop.kf',
                 os.path.join('specialanims', '2hlattackright.kf'), os.path.join('specialanims', '1hpequip.kf'),
-                os.path.join('specialanims', '1hpunequip.kf')):
+                os.path.join('specialanims', '1hpunequip.kf'), os.path.join('specialanims', '1hpaim.kf')):
         (tmp_path / rel).parent.mkdir(exist_ok=True)
         (tmp_path / rel).write_bytes(b'')
     kfs = {'1hpattackright': str(tmp_path / '1hpattackright.kf'),
            '1hpattackrightdown': str(tmp_path / '1hpattackrightdown.kf'),
            'h2hattackleft_chop': str(tmp_path / 'h2hattackleft_chop.kf')}
     used = set()
-    guns, equip = claim_gun_clips(str(tmp_path), kfs, used)
+    guns, equip, aims = claim_gun_clips(str(tmp_path), kfs, used)
+    assert aims == {'1hp': str(tmp_path / 'specialanims' / '1hpaim.kf')}
     assert guns == {'1hp': kfs['1hpattackright'], '2hl': str(tmp_path / 'specialanims' / '2hlattackright.kf')}
     assert equip == (str(tmp_path / 'specialanims' / '1hpequip.kf'), str(tmp_path / 'specialanims' / '1hpunequip.kf'))
     assert {'1hpattackright', '1hpattackrightdown', '2hlattackright', '1hpequip'} <= used
     assert 'h2hattackleft_chop' not in used
     clips = {'idle': None, 'locomotion': {}, 'single': {}, 'attacks': [], 'equip': {}, 'swim': {}, 'block': {},
-             'cast': {}, 'bow': None, 'combat_idle': None, 'gun': guns}
-    assert [d[0] for d in state_defs(clips)] == ['Gun_1hp', 'Gun_2hl']
+             'cast': {}, 'bow': None, 'combat_idle': None, 'gun': guns, 'gun_aim': aims}
+    assert [d[0] for d in state_defs(clips)] == ['Gun_1hp', 'Gun_2hl', 'GunAim_1hp']
 
 
 def test_skeleton_nif_stays_the_rig_when_a_creature_wears_it(tmp_path, monkeypatch):

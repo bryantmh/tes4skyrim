@@ -671,6 +671,7 @@ SCHOOL_ENCHANT_SHADER = {
 SERVICE_MENU_CALL = {
     'barter': '  (akSpeakerRef as Actor).ShowBarterMenu()',
     'training': '  Game.ShowTrainingMenu(akSpeakerRef as Actor)',
+    'repair': '  akSpeakerRef.SendModEvent("LegacyRuntimeRepair", "", -1.0)',
 }
 
 

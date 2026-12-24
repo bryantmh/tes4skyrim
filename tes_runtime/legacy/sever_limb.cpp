@@ -92,7 +92,6 @@ struct LimbEngine {
     UpdateFn update = nullptr;
     CellWorldFn cellWorld = nullptr;
     VelocityFn setVelocity = nullptr;
-    VelocityFn addVelocity = nullptr;
     CollisionOfFn collisionOf = nullptr;
     RigidBodyFn rigidBody = nullptr;
     BodyResetFn bodyReset = nullptr;
@@ -252,7 +251,7 @@ void Push(void* piece, const float* bodyCenter) {
     const float len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (len < 0.001f) return;
     for (float& d : dir) d = d / len * kLimbVelocity;
-    g_limb.addVelocity(piece, dir, false);
+    g_limb.setVelocity(piece, dir, true);
 }
 
 // ------------------------------------------------------------- borrowed caps ----
@@ -328,7 +327,6 @@ bool ResolveLimbDrop() {
         & ResolveNodeUpdate()
         & Need(&e.cellWorld, "TESObjectCELL::GetbhkWorld", ids::kCellHavokWorld)
         & Need(&e.setVelocity, "NiAVObject::SetLinearVelocity", ids::kNodeSetLinearVelocity)
-        & Need(&e.addVelocity, "TESHavokUtilities::AddVelocity", ids::kHavokAddVelocity)
         & Need(&e.collisionOf, "collision object of", ids::kCollisionObjectOf)
         & Need(&e.rigidBody, "rigid body of", ids::kRigidBodyOf)
         & Need(&e.bodyReset, "rigid body reset", ids::kRigidBodyReset)

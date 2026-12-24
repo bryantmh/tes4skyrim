@@ -11,6 +11,7 @@ from asset_convert.nif.nifcore import NifFormat
 from asset_convert.collision.cms_builder import build_cms_collision
 from asset_convert.collision.collision_anim import clip_moves_node, mesh_has_sequence, moving_ancestor
 from asset_convert.collision.collision_falloutnv import fo3_layer, is_fallout_source
+from asset_convert.collision.collision_constraints import drop_liquid_action
 from asset_convert.collision.collision_hulls import decompose_clutter_hull, list_shape_over
 from asset_convert.collision.collision_material import (
     convert_materials,
@@ -529,6 +530,7 @@ def _convert_rigid_body(rb):
       unknown_6_shorts[2:4] → bhkRBCInfo2010.UnknownInt1 (MUST be 0!)
       unknown_6_shorts[4:6] → bhkRBCInfo2010.CollisionResponse+ProcessContactDelay
     """
+    drop_liquid_action(rb)
     # Zero padding fields that carried Oblivion-specific data.
     # unknown_int_1 = WorldObjCInfo.Unused01 — padding, zero is safest
     rb.unknown_int_1 = 0

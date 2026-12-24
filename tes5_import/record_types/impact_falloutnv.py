@@ -42,6 +42,22 @@ IMPACT_SLOT_MATERIALS = (
 )
 
 
+def flatten_blast_areas(by_type: dict) -> int:
+    """Clear the Area of every enchantment only explosions carry, so a burn lands once per actor; how many were.
+
+    See: docs/commentary/tes4_export_falloutnv.md#blast-enchantment-area
+    """
+    held = {get_formid(rec, 'EITM') for rec in by_type.get('WEAP', [])}
+    blasts = {get_formid(rec, 'EITM') for rec in by_type.get('EXPL', [])} - held - {0}
+    flat = 0
+    for rec in by_type.get('ENCH', []):
+        keys = [key for key in rec if key.endswith('].Area') and get_int(rec, key)]
+        if keys and get_formid(rec, 'FormID') in blasts:
+            rec.update(dict.fromkeys(keys, '0'))
+            flat += 1
+    return flat
+
+
 def convert_IPCT(rec: dict, writer=None) -> bytes:
     """A FNV IPCT as a TES5 IPCT: model, DATA with result Default, the decal
     (DODT + TXST) when both are authored, else No Decal Data, and both

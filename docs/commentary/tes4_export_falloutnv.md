@@ -463,6 +463,13 @@ Decal Data.
 **Code:** `tes4_export/record_types/falloutnv.py` (`export_EXPLOSION`),
 `tes5_import/record_types/impact_falloutnv.py` (`convert_EXPL`).
 
+<a id="blast-enchantment-area"></a>**A blast's enchantment has no area of its own.** Three New Vegas enchantments that only
+explosions carry (`EnchIncendiaryGrenadeEffect`, `EnchStunGrenadeEffect`, `EnchEuclidEffect`) also author an effect area.
+Both games then spread the effect from each actor the blast reaches to every other. New Vegas removes the copy a target
+already has (`MagicTarget::CheckAddEffect`, @fnv 0x00823210, dispels the same spell's effect first); Skyrim keeps them
+all, so N actors burned N times each: 3x for an incendiary grenade between two actors, 165 burns from Euclid's strike.
+`flatten_blast_areas` clears the area: every such blast's radius (450, 450, 1024) already covers it. None in Fallout 3.
+
 EXPL was unexported, so the 51 FNV projectiles naming an explosion (the
 grenades, missiles, mines) pointed at a record that did not exist. Both
 games hold the same fields in a different order: FNV's 52-byte `DATA` is
@@ -1296,3 +1303,29 @@ NPC_ after its spells). Debris is nulled: DEBR records are not converted.
 
 Census of records carrying DEST: Fallout3.esm ACTI 29, MSTT 28, CREA 25, PROJ 12, TACT 1,
 DOOR 1, WEAP 1; FalloutNV.esm CREA 55, ACTI 34, PROJ 25, MSTT 21, CONT 12, NPC_ 7, WEAP 3.
+
+## <a id="weapon-condition-and-mods"></a>Weapon condition, casings and weapon mods
+
+`weapon_falloutnv.py` exports what `equipment` and the shot fields leave out of WEAP
+(offsets from `wbDefinitionsFNV.pas`; FNV's DNAM is 204 bytes, FO3's shorter one ends
+before the mods):
+
+- **Condition:** `REPL` (the Repair List FormList: what else mends this weapon), Flags 2
+  (0x80 overrides the damage-to-weapon multiplier at 84), Reload Time 92, Jam Time 96.
+- **Casing:** `MOD2`, the model a shot throws from the gun.
+- **Mods:** `WMI1-3` (the item mods), `MWD1-7` / `WNM1-7` (the third and first person
+  models for each combination of the three), the effects at 140 and their two values at
+  152 and 184, and the silenced shot sounds `WMS1` / `WMS2`.
+- **Ammo effects:** AMMO's `RCIL` list and the AMEF records it names. Type 4 scales how
+  much a shot wears the gun.
+
+<a id="scripted-effects"></a>
+## A scripted effect's script is its associated item
+
+TES4 names a script effect's script on each item that uses it (`ScriptEffect[]`); Fallout names it once,
+on the MGEF: archetype 1 (Script), `DATA.AssocItem` = the SCPT. Read the TES4 way, none of New Vegas's 109 or
+Fallout 3's 39 scripted effects had a script in Skyrim, so a Weapon Repair Kit, a Doctor's Bag or the
+Mesmetron did nothing. The object-script plan reads the associated item as the record's script
+(`object_scripts.script_id`), the record is written with archetype 1, and every range variant copies
+both.
+

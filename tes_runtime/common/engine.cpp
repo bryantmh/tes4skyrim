@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <mutex>
@@ -100,6 +101,13 @@ void* FormFromFile(std::uint32_t local, const std::string& file) {
     return g_api.getFormFromFile(g_api.vm, 0, nullptr, static_cast<std::int32_t>(local), &name.ptr);
 }
 
+void* FormFromRef(const std::string& ref) {
+    const std::size_t colon = ref.rfind(':');
+    if (colon == std::string::npos) return nullptr;
+    return FormFromFile(static_cast<std::uint32_t>(std::strtoul(ref.c_str() + colon + 1, nullptr, 16)),
+                        ref.substr(0, colon));
+}
+
 bool RefPosition(void* ref, float* out) {
     void* root = VCall<void* (*)(void*)>(ref, kVtGet3D)(ref);
     if (!root) return false;
@@ -195,6 +203,12 @@ void RunOnMainThread(TaskDelegate* task) {
 
 bool StartMainThreadTick(int ms, void (*fn)()) {
     return g_api.task && StartTick(PostToTaskInterface, ms, fn);
+}
+
+bool GameKeyDown(int vk) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    return process == GetCurrentProcessId() && (GetAsyncKeyState(vk) & 0x8000) != 0;
 }
 
 }  // namespace tesruntime

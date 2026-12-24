@@ -14,6 +14,13 @@ from script_convert.tes4 import nodes as N
 #: The frame rate a per-frame TES4 step is taken to have run at.
 TES4_FRAME_RATE = 30.0
 
+#: `sc.glide_secs` in a poll (its measured gap) and in an OnLoad block (GlideAxis's shortest glide).
+POLL_GLIDE, LOAD_GLIDE = 'TES4_SecondsPassed', '0.05'
+
+#: The arrays GlideAxis keeps one pass's goals in.
+GLIDE_GOALS = ('  ObjectReference[] TES4_GlideRefs = new ObjectReference[8]',
+               '  Float[] TES4_GlideGoals = new Float[96]')
+
 _KINDS = {'getpos': 'pos', 'getangle': 'angle', 'setpos': 'pos', 'setangle': 'angle'}
 _READS = ('getpos', 'getangle')
 
@@ -55,6 +62,19 @@ def set_key(call) -> tuple | None:
         return None
     key = axis_key(call.called, call.args[0], getattr(call.receiver, 'name', ''))
     return (call.args[1].line, key) if key else None
+
+
+def load_glides(sc, block, extends: str) -> list:
+    """The goals' declarations, with `sc.glide_secs` armed, for an OnLoad block that turns or moves its own object.
+
+    Papyrus's SetAngle and SetPosition reload the object's 3D, which raises OnLoad again, without end.
+    See: docs/commentary/script_convert.md#onload-places-itself
+    """
+    own = extends == 'ObjectReference' and block.btype.lower() == 'onload' and any(
+        set_key(call) and set_key(call)[1][2] in ('', 'self') for call in N.walk_exprs_in(block.body)
+        if isinstance(call, N.Call))
+    sc.glide_secs = LOAD_GLIDE if own else ''
+    return list(GLIDE_GOALS) if own else []
 
 
 def relative_sets(blocks) -> dict:

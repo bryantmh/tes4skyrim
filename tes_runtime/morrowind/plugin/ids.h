@@ -1186,4 +1186,52 @@ constexpr std::uint64_t kAlarmReaction = 40076;
 constexpr std::size_t kAlarmScan = 0x600;
 constexpr int kAlarmPlayerEnemyCalls = 3;
 
+// Weapon condition (legacy/condition.cpp, docs/commentary/tes_runtime_condition.md). On 1.6.1170:
+//   float InventoryEntryData::GetDamage(entry, ActorValueOwner*, float mult, bool) (0x223c80), whose one caller
+//        is the hit's own setup (0x7db194): a melee blow's damage.
+//   The projectile's setup (44100) asks InventoryEntryData::GetHealth(entry) (0x222ed0, call at +0x2cc) for the
+//        tempering, then the damage formula (0x417630, call at +0x2f8) with it.
+//   float Actor damage of an entry (0x726e50), what the item menus show, and of both hands (0x726cb0), whose
+//        right hand calls the actor damage formula (0x728110, call at +0xb6) itself.
+//   int InventoryEntryData::GetValue(entry) (0x2230d0); const char* GenerateName(entry) (0x223d80).
+//   ExtraDataList::GetUniqueID(list, u16* id, u32* owner) (0x16c900) and InventoryChanges::SetUniqueID(changes,
+//        list, from, form) (0x239b70), which gives the list the first id its owner has free and sends
+//        TESUniqueIDChangeEvent {u32 old owner, u32 new owner, u32 form, u16 old id, u16 new id}; SkyrimVM's sink
+//        for it is the vtable at 0x1912a20, ProcessEvent 0x9c8b90.
+//   bool ExtraDataList::HasType(list, type) (0x23b8f0).
+constexpr std::uint64_t kEntryDamage = 16016;
+constexpr std::uint64_t kProjectileSetup = 44100;
+constexpr std::size_t kProjectileSetupScan = 0x340;
+constexpr std::uint64_t kEntryHealth = 15990;
+// ExtraDataList: its ExtraHealth (-1 without one) and its ExtraHealthPerc (1 without one).
+constexpr std::uint64_t kExtraListHealth = 11703;
+constexpr std::uint64_t kExtraListHealthPerc = 12002;
+constexpr std::uint64_t kExtraListSetHealth = 11616;
+// A placed reference's setup, which gives an item with a percent its ExtraHealth (+0x1f9).
+constexpr std::uint64_t kRefSetup = 19507;
+constexpr std::size_t kRefSetupScan = 0x280;
+constexpr std::uint64_t kActorEntryDamage = 40253;
+constexpr std::uint64_t kActorHandsDamage = 40252;
+constexpr std::size_t kActorHandsDamageScan = 0xe0;
+constexpr std::uint64_t kActorDamage = 40291;
+constexpr std::uint64_t kEntryValue = 15995;
+constexpr std::uint64_t kEntryName = 16018;
+constexpr std::uint64_t kExtraListGetUniqueId = 12030;
+constexpr std::uint64_t kInventorySetUniqueId = 16147;
+// Puts a world reference into an inventory: (changes, reference, count, bool, bool).
+constexpr std::uint64_t kInventoryAddReference = 16052;
+constexpr std::uint64_t kVmUniqueIdSink = 217147;
+constexpr std::uint64_t kVmUniqueIdProcess = 54003;
+constexpr std::uint64_t kExtraListHasType = 16216;
+constexpr std::uint64_t kProcessEquipped = 39806;
+constexpr std::size_t kOffActorProcess = 0xf8;
+constexpr std::uint8_t kExtraWorn = 0x16;
+constexpr std::uint8_t kExtraWornLeft = 0x17;
+// TESObjectWEAP: enchantment, value, base damage, DNAM flags 2 (bound 0x2000) and animation type.
+constexpr std::size_t kOffWeaponEnchantment = 0x90;
+constexpr std::size_t kOffWeaponValue = 0xa8;
+constexpr std::size_t kOffWeaponDamage = 0xc8;
+constexpr std::size_t kOffWeaponFlags2 = 0x198;
+constexpr std::size_t kOffWeaponType = 0x19d;
+
 }  // namespace tesruntime::mw::ids

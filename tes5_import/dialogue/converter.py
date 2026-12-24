@@ -342,6 +342,7 @@ _SKIP_EDIDS = frozenset({
 SERVICE_MENU_TOPICS = {
     0x0000010F: ('barter', 'What have you got for sale?'),
     0x00000113: ('training', 'I would like some training.'),
+    0x00000111: ('repair', 'I need something repaired.'),
 }
 
 #: Engine-fixed raw DIAL FormID of Rumors (INFOGENERAL), which Oblivion hides from an actor flagged No Rumors.
@@ -349,7 +350,7 @@ RUMORS_TOPIC = 0x000000D7
 
 
 def service_menu_entry(rec: dict) -> tuple:
-    """(kind, prompt) for the two Service topics that open a menu, else ('', '').
+    """(kind, prompt) for the Service topics that open a menu, else ('', '').
 
     See: docs/commentary/tes5_import_dialogue.md#service-topics-by-formid
     """
@@ -360,7 +361,7 @@ def service_menu_entry(rec: dict) -> tuple:
 
 
 def service_menu_kind(rec: dict) -> str:
-    """'barter' / 'training' for the two convertible Service topics, else ''."""
+    """'barter', 'training' or 'repair' for a convertible Service topic, else ''."""
     return service_menu_entry(rec)[0]
 
 
@@ -595,6 +596,7 @@ def bind_script_properties(property_refs: dict, xref, well_known_props: dict = N
 SERVICE_MENU_SCRIPTS = {
     'barter': 'TES4_ShowBarterMenu',
     'training': 'TES4_ShowTrainingMenu',
+    'repair': 'TES4_ShowRepairMenu',
 }
 
 

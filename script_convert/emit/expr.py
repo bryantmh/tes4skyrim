@@ -27,6 +27,7 @@ from script_convert.emit.commands import (
     BOOL_TEMPLATE_COMMANDS, COMPARISON_COMMANDS, INERT_COMMANDS,
 )
 from script_convert import resolve_name as _resolve
+from script_convert.poll_motion import POLL_GLIDE
 from script_convert.tes4 import lexer as L, nodes as N
 
 # Papyrus binds `as` tighter than the arithmetic operators, so a cast applied
@@ -488,7 +489,7 @@ def _swept_distance(conv, a, b, node, extends):
     See: docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path
     """
     sc = conv.sc
-    if not (sc.glide_secs and a is node.left and _is_number(b) and len(sc.sweep_movers) < SWEEP_SITES
+    if not (sc.glide_secs == POLL_GLIDE and a is node.left and _is_number(b) and len(sc.sweep_movers) < SWEEP_SITES
             and isinstance(a, N.Call) and a.name.lower() == 'getdistance'):
         return None
     text = emit(conv, a, extends)

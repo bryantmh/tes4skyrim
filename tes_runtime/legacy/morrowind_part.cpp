@@ -7,6 +7,7 @@
 #include <string>
 
 #include "activation.h"
+#include "actor_stats.h"
 #include "addresses.h"
 #include "conversation.h"
 #include "conversation_modal.h"
@@ -14,6 +15,7 @@
 #include "custom_skills.h"
 #include "dialogue_state.h"
 #include "game_calls.h"
+#include "game_calls_internal.h"
 #include "ids_pre_ae.h"
 #include "log.h"
 #include "main_thread.h"
@@ -121,6 +123,16 @@ void FillPeers() {
     peers.customSkillUse = CustomSkillUse;
     peers.customSkillLevel = [](void* actor, const char* skill, float* out) {
         return actor && skill && out && gamecalls::ActorCustomSkill(actor, skill, out);
+    };
+    peers.playerAttribute = [](int index, float* out) {
+        if (!SheetEnabled()) return false;
+        *out = ActorAttribute("player", index);
+        return true;
+    };
+    peers.combatTarget = gamecalls::CombatTargetOf;
+    peers.gamePaused = [] {
+        const auto paused = Hooks().gamePaused;
+        return paused && paused();
     };
     peers.gameMs = [] {
         const auto clock = Hooks().frameClockMs;

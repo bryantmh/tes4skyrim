@@ -51,6 +51,7 @@ LEGACY = Path('tes_runtime/legacy')
 
 #: Rows no anchor reaches, proven by hand. See: docs/reference/address_library_formats.md#hand-proven
 HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
+               'kCombatRangedItem': {SE_VERSION: 0x7784a0, 'VR': 0x7a37f0},
                'kMenuManagerRegister': {SE_VERSION: 0xebf9c0, 'VR': 0xf1be20},
                'kControlMapAllowTextInput': {SE_VERSION: 0xc11f30, 'VR': 0xc4e8d0},
                'kControlMapSingleton': {SE_VERSION: 0x2ec5bd0, 'VR': 0x2f8aaa0},
@@ -123,7 +124,15 @@ HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kLowMessagesJob': {SE_VERSION: 0x1dee4c0, 'VR': 0x1eab610},
                'kStringFormat': {SE_VERSION: 0xf9e60, 'VR': 0x10a410},
                'kRefIsAnOwner': {SE_VERSION: 0x2a6ee0, 'VR': 0x2b8650},
-               'kUpdateCrosshairs': {SE_VERSION: 0x6b0570, 'VR': 0x6d31c0}}
+               'kUpdateCrosshairs': {SE_VERSION: 0x6b0570, 'VR': 0x6d31c0},
+               'kExtraListGetUniqueId': {SE_VERSION: 0x125270, 'VR': 0x135850},
+               'kInventorySetUniqueId': {SE_VERSION: 0x1ecc60, 'VR': 0x1fd7d0},
+               'kExtraListHealth': {SE_VERSION: 0x113740, 'VR': 0x123d20},
+               'kExtraListHealthPerc': {SE_VERSION: 0x123a20, 'VR': 0x134000},
+               'kEntryName': {SE_VERSION: 0x1d73c0, 'VR': 0x1e7f60},
+               'kUnequipSpellNative': {SE_VERSION: 0x94a910, 'VR': 0x984d00},
+               'kSetFiringNode': {SE_VERSION: 0x67b0c0, 'VR': 0x684540},
+               'kPerformDefaultAction': {SE_VERSION: 0x544ea0, 'VR': 0x548f70}}
 
 #: SKSE's packed runtime version of each pre-AE build: major<<24 | minor<<16 | build<<4.
 RUNTIMES = {SE_VERSION: 0x01050610, 'VR': 0x010400F0}

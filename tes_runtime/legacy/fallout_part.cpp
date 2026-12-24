@@ -11,6 +11,7 @@
 #include <iterator>
 
 #include "addresses.h"
+#include "gun_script.h"
 #include "guns.h"
 #include "ids_pre_ae.h"
 #include "log.h"
@@ -18,6 +19,7 @@
 #include "peers.h"
 #include "pipboy.h"
 #include "sever.h"
+#include "shot_ray.h"
 #include "terminal.h"
 
 namespace tesruntime {
@@ -51,7 +53,11 @@ void SeverLoaded(bool) {
 
 void OnMessage(SKSEMessagingInterface::Message* msg) {
     if (msg->type != SKSEMessagingInterface::kMessage_DataLoaded) return;
-    if (g_gunsInstalled) ResolveGunForms();
+    if (g_gunsInstalled) {
+        ResolveGunForms();
+        InstallShotRay();
+        InstallGunScripts(g_messaging);
+    }
     if (g_sleevesInstalled) ResolvePipBoyForms();
     if (g_severInstalled) ResolveSeverForms();
     Log("hooks: terminal screen %s",

@@ -19,6 +19,7 @@
 - [Activation pick region (HUD rollover "too big" on clutter) — SOLVED 2026-07](#activation-pick-region)
 - [NIF bhkMultiSphereShape (dead in Skyrim, fixed 2026-07-05)](#nif-bhkmultisphereshape)
 - [FO3 bhkConvexListShape (no class in Skyrim)](#convex-list-shapes)
+- [FO3/FNV bhkLiquidAction (corrupts memory in Skyrim)](#liquid-action)
 - [Stepped stairs need the stairs material on their treads](#stairs-material)
 - [Held bodies: pieces a script releases to fall](#held-bodies)
 - [A STAT with a simulated body ships as MSTT](#stat-simulated-mstt)
@@ -1032,6 +1033,23 @@ keeping its material. The list converter then converts each piece.
 `_convert_shape` looks the converter up by class name along the shape's MRO
 (`_SHAPE_CONVERTERS`), so a subclass takes its parent's converter as the old
 `isinstance` chain did.
+
+## FO3/FNV bhkLiquidAction (corrupts memory in Skyrim)
+<a id="liquid-action"></a>
+
+**Code:** `collision_constraints.drop_liquid_action`, called by `collision._convert_rigid_body`
+
+The action makes a small body stick to what it touches and pulls its neighbors in (burning droplets). It sits in the
+rigid body's constraint list. Skyrim still has the class, but its `hkLiquidAction` step (0xf28130 on 1.6.1170) only
+pushes the body with a stored force: no stick, no neighbors. None of 15,838 vanilla meshes scanned carries one.
+
+A blast with the action crashed the game 2 to 10 seconds later, in unrelated pathing code whose objects had been
+zeroed (two dumps: `0x11aba52` and `0xd384d4`). One to three `placeatme` of the Incinerator's explosion were enough;
+the same mesh without the action survived 100. So the action is unlinked and the body falls as an ordinary one.
+Which engine write does the damage was not traced.
+
+Three converted meshes had one: `effects/nukagrenadeexplosion01.nif` (Fallout 3 and New Vegas) and
+`dlc03/effects/dlc03flamerexplosion.nif` (New Vegas), out of 13,544 and 9,037 scanned.
 
 ## Constraint descriptor conversion
 <a id="constraint-descriptors"></a>

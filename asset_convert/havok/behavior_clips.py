@@ -15,7 +15,7 @@ import re
 import struct
 from itertools import groupby
 
-from asset_convert.havok.gun_vocabulary_falloutnv import GUN_HAND_TYPE, GUN_STANCE
+from asset_convert.havok.gun_vocabulary_falloutnv import GUN_HAND_TYPE, GUN_STANCE, aim_state
 from asset_convert.havok.hkx_behavior_falloutnv import add_special_melee, alias_clips, claim_gun_clips
 from asset_convert.sources import source_files
 
@@ -414,7 +414,7 @@ def classify_clips(creature_dir: str) -> dict:
            'extra': [], 'run': None, 'equip': {}, 'cast': {}, 'swim': {},
            'block': {}, 'combat_idle': None, 'run_back': None, 'bow': None}
     used = set()
-    out['gun'], gun_equip = claim_gun_clips(creature_dir, kfs, used)
+    out['gun'], gun_equip, out['gun_aim'] = claim_gun_clips(creature_dir, kfs, used)
     if gun_equip:
         out['equip'][GUN_STANCE] = gun_equip
     _claim_gaits(out, kfs, used)
@@ -718,6 +718,7 @@ def state_defs(clips: dict) -> list:
     _append_bow_states(defs, clips)
     defs += [(gun_state_name(cls), kf, False, None, 'returnToDefault')
              for cls, kf in clips.get('gun', {}).items()]
+    defs += [(aim_state(cls), kf, True, None, None) for cls, kf in clips.get('gun_aim', {}).items()]
     return defs
 
 

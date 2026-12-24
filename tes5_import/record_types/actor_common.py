@@ -12,6 +12,7 @@ See: docs/commentary/tes5_import_actors.md
 import re
 import struct
 
+from ..base.item_entries import item_sub, worn
 from ..base.master_export import records_of, values_of
 from ..actors.confidence import confidence_tier
 from ..actors.disposition import disposition_memberships, hostile_memberships, tes3_rule
@@ -32,12 +33,14 @@ from .common import (
     pack_record,
     pack_string_subrecord,
     pack_subrecord,
+    pack_uint32_subrecord,
 )
 from .race_falloutnv import fallout_child_race, fallout_race_edid
+from .repair_service import create_repair_records
 from .trainers_morrowind import morrowind_trainers
 from .vendor_chests import mint_chest, own_placements, reset_vendor_chests
 from .vendor_stock_morrowind import claim_stock, owned_stock, plvd_in_cell
-from .world_falloutnv import is_fallout_source
+from .world_falloutnv import is_fallout_export, is_fallout_source
 
 # ---------------------------------------------------------------------------
 #   Inventory and outfits
@@ -45,7 +48,7 @@ from .world_falloutnv import is_fallout_source
 
 
 def read_items(rec: dict) -> list:
-    """Actor's TES4 CNTO inventory as [(fid, count)], in export order.
+    """Actor's TES4 CNTO inventory as [(fid, count)], in export order; a worn entry adds its condition.
 
     TES4 merchant inventories use NEGATIVE counts for restocking stock;
     Skyrim restocks via respawn and treats count < 1 as adding nothing
@@ -56,8 +59,22 @@ def read_items(rec: dict) -> list:
         fid = get_formid(rec, f'Item[{i}].FormID')
         if fid:
             count = abs(get_int(rec, f'Item[{i}].Count', 1)) or 1
-            items.append((fid, count))
+            items.append((fid, count, *worn(rec, f'Item[{i}]')))
     return items
+
+
+def inventory_subs(carried: list, barter_gold: int) -> bytes:
+    """COCT + CNTO for what an actor carries, a chest-less vendor's barter gold with it.
+
+    See: docs/commentary/tes5_import_actors.md#vendor-factions
+    """
+    items = list(carried)
+    if barter_gold > 0:
+        items.append((GOLD001_FID, barter_gold))
+    if not items:
+        return b''
+    return pack_uint32_subrecord('COCT', len(items)) + b''.join(item_sub(*item) for item in items)
+
 
 #: NAM8 wbSoundLevelEnum Normal; vanilla writes it on 5116/5118 NPC_ records.
 SOUND_LEVEL_NORMAL = 1
@@ -828,6 +845,8 @@ def create_service_records(by_type: dict, writer, ctx, export_dir: str,
     params_of = (_tes3_trainer_params(by_type, tes3_tables)
                  if is_tes3_export(export_dir) else _npc_trainer_params)
     create_trainer_records(by_type, writer, index, classes, params_of)
+    if not is_tes3_export(export_dir) and not is_fallout_export(by_type):
+        create_repair_records(by_type, writer, index)
 
 
 def get_trainer_faction_fid() -> int:

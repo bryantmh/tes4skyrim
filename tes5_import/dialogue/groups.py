@@ -20,6 +20,7 @@ from .voice_gate import bind_recordings, info_voice_types
 from ..base.equivalents import (CUSTOM_VTYP_EDIDS, VOICE_TYPE_MAP,
                                 VTYP_EDID_BY_FID)
 from ..record_types.world_falloutnv import is_fallout_export
+from ..record_types.repair_service import repair_gate
 from ..record_types.common import (get_formid, get_int, get_str,
                                    pack_record, pack_string_subrecord,
                                    pack_subrecord)
@@ -650,7 +651,7 @@ def _topic_voice_types(child_infos: list, npc_to_vtyp: dict, offset: int) -> set
 
 
 def service_gate(service_kind: str) -> bytes:
-    """The CTDAs gating a Barter/Training menu topic, or b''.
+    """The CTDAs gating a Barter/Training/Repair menu topic, or b''.
 
     Two ANDed conditions: WHO offers the service (merchant marker faction for
     barter, trainer faction for training) and whether they offer it right now.
@@ -659,6 +660,8 @@ def service_gate(service_kind: str) -> bytes:
     """
     from ..record_types.actor_common import (get_merchant_faction_fid,
                                              get_trainer_faction_fid)
+    if service_kind == 'repair':
+        return repair_gate()
     gate_fid = (get_merchant_faction_fid() if service_kind == 'barter'
                 else get_trainer_faction_fid())
     if not gate_fid:
@@ -1193,6 +1196,7 @@ def _emit_bark_group(writer, key, g, ids: tuple, ctx) -> bytes:
 SERVICE_FALLBACK_TEXT = {
     'barter': 'Take a look.',
     'training': "Let's begin.",
+    'repair': 'Let me see it.',
 }
 
 

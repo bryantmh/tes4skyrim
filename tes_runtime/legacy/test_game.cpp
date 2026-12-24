@@ -24,6 +24,7 @@
 #include "glide.h"
 #include "hook.h"
 #include "ids.h"
+#include "inventory_use.h"
 #include "log.h"
 #include "movie.h"
 #include "peers.h"
@@ -337,6 +338,10 @@ void Equip(const std::string& id) {
     void* manager = g_c.equipManager ? *g_c.equipManager : nullptr;
     if (!item || !player || !manager || !g_c.equipObject || !g_c.inventoryChanges) {
         Log("test: equip %s NOT sent", id.c_str());
+        return;
+    }
+    if (UseItem(item)) {
+        Log("test: %s used from the inventory", id.c_str());
         return;
     }
     void* list = StackList(player, item);

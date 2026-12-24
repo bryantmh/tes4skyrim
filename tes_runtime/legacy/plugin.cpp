@@ -46,7 +46,8 @@ constexpr UInt32 kOldTesId = 'TES4';
 std::string g_saveName;
 
 const std::vector<const Part*>& Parts() {
-    static const std::vector<const Part*> parts = {&TesPart(), &FalloutPart(), &MorrowindPart()};
+    static const std::vector<const Part*> parts = {&TesPart(), &FalloutPart(), &MorrowindPart(),
+                                                &ConditionPart()};
     return parts;
 }
 

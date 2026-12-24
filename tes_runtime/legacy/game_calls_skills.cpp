@@ -27,6 +27,7 @@
 #include "actor_stats.h"
 #include "addresses.h"
 #include "attribute_buffs.h"
+#include "condition.h"
 #include "custom_skills.h"
 #include "hook.h"
 #include "ids.h"
@@ -167,7 +168,8 @@ bool ActorSkillLevel(void* actor, CustomSkill skill, float* out) {
 float WeaponDamageHook(void* owner, void* weapon, void* ammo, float x3, float f5, bool b6) {
     void* outer = t_weapon;
     t_weapon = weapon;
-    const float damage = g_weaponDamage(owner, weapon, ammo, x3, f5, b6);
+    const float launcher = condition::TakeLauncherFactor();
+    const float damage = g_weaponDamage(owner, weapon, ammo, x3, f5, b6) * launcher;
     t_weapon = outer;
     return damage;
 }

@@ -37,7 +37,8 @@ constexpr unsigned kScanExtended = 0xe000;
 
 constexpr const IniSetting* kSettings[] = {&kSheetEnabled, &kSheetSkillCap, &kSheetHotkey,
                                            &kGunsReloadKey, &kGunsZoomKey, &kDismembermentEnabled,
-                                           &kDeferredMovement};
+                                           &kDeferredMovement, &kConditionEnabled, &kConditionSkyrim,
+                                           &kConditionRepairKey, &kGunsBashKey};
 
 std::map<const IniSetting*, void (*)(int)> g_apply;
 

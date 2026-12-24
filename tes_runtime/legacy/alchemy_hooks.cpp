@@ -1,7 +1,6 @@
-// The engine side of the alchemy apparatus: three vtable swaps, no bytes
-// patched, on top of crafting.cpp's bench opener.
-//   InventoryMenu::Accept     -- `ItemSelect` on an apparatus closes the
-//                                inventory and opens the alchemy bench.
+// The engine side of the alchemy apparatus: a click on one in the inventory
+// (inventory_use.h) closes it and opens the alchemy bench, through crafting.cpp's
+// opener, and two vtable swaps, no bytes patched:
 //   AlchemyMenu slot 5        -- the craft event is refused with no mortar.
 //   ModEffectivenessFunctor 1 -- after Skyrim sets an effect's magnitude and
 //                                duration, the carried tools scale them.
@@ -23,18 +22,14 @@
 #include "crafting.h"
 #include "engine.h"
 #include "ids.h"
+#include "inventory_use.h"
 #include "log.h"
 #include "paths.h"
-#include "ui_message.h"
 
 namespace tesruntime {
 
 namespace {
 
-using AcceptFn = void (*)(void* menu, void* processor);
-using ProcessFn = void (*)(void* processor, void* name, void* callback);
-using CallbackFn = void (*)(void* args);
-using SelectedItemFn = void* (*)(void* itemList);
 using CombatFn = bool (*)(void* vm, std::uint32_t stack, void* actor);
 using ItemCountFn = std::int32_t (*)(void* vm, std::uint32_t stack, void* ref,
                                      void* item);
@@ -60,12 +55,8 @@ std::unordered_map<std::uint32_t, std::size_t> g_byFormId;
 AlchemySettings g_settings;
 
 void**          g_playerSlot = nullptr;
-AcceptFn        g_acceptOriginal = nullptr;
-CallbackFn      g_itemSelect = nullptr;
-CallbackFn      g_closeTween = nullptr;
 UserEventFn     g_userEventOriginal = nullptr;
 void**          g_userEvents = nullptr;
-SelectedItemFn  g_selectedItem = nullptr;
 CombatFn        g_isInCombat = nullptr;
 ItemCountFn     g_itemCount = nullptr;
 NotificationFn  g_notification = nullptr;
@@ -184,60 +175,17 @@ bool AlchemyUserEvent(void* subMenu, void* event) {
 // ------------------------------------------------------------ inventory ----
 
 // OpenMW's ActionAlchemy: refused in combat, otherwise the alchemy window.
-// The inventory leaves the way its own full exit does, through
-// CloseTweenMenu: the TweenMenu under it would otherwise stay open, hidden.
-void UseApparatus(void* args) {
+bool UseApparatus(void* form) {
+    if (!g_byFormId.count(FormIdOf(form))) return false;
     void* player = Player();
     if (player && g_isInCombat && g_isInCombat(g_api.vm, 0, player)) {
         Log("alchemy: apparatus used in combat -- refused");
         Notify(g_settings.inCombat);
-        return;
+        return true;
     }
-    g_closeTween(args);
-    CloseMenuNamed(ids::kInventoryMenuName);
+    LeaveInventory();
     OpenBench(Bench::kAlchemy, {BeginSession, EndSession});
-}
-
-// The form of the entry the inventory has highlighted, or null.
-void* SelectedForm(void* args) {
-    void* menu = At<void*>(args, ids::kOffDelegateArgsHandler);
-    const std::size_t listOffset = IsVr() ? ids::kVrOffInventoryItemList : ids::kOffInventoryItemList;
-    void* list = menu ? At<void*>(menu, listOffset) : nullptr;
-    void* entry = list ? g_selectedItem(list) : nullptr;
-    return entry ? At<void*>(entry, 0) : nullptr;
-}
-
-void ItemSelect(void* args) {
-    const auto found = g_byFormId.find(FormIdOf(SelectedForm(args)));
-    if (found == g_byFormId.end()) {
-        g_itemSelect(args);
-        return;
-    }
-    UseApparatus(args);
-}
-
-// Stands in for the processor Accept registers through: `ItemSelect` is
-// handed OUR callback, every other registration passes through untouched.
-struct ProcessorProxy {
-    void** vtable;
-    void* real;
-};
-
-void ProxyDtor(ProcessorProxy*) {}
-
-void ProxyProcess(ProcessorProxy* self, void* name, void* callback) {
-    void* chosen = callback == reinterpret_cast<void*>(g_itemSelect)
-                       ? reinterpret_cast<void*>(&ItemSelect)
-                       : callback;
-    VCall<ProcessFn>(self->real, 1)(self->real, name, chosen);
-}
-
-void* g_proxyVtable[] = {reinterpret_cast<void*>(&ProxyDtor),
-                         reinterpret_cast<void*>(&ProxyProcess)};
-
-void InventoryAccept(void* menu, void* processor) {
-    ProcessorProxy proxy{g_proxyVtable, processor};
-    g_acceptOriginal(menu, &proxy);
+    return true;
 }
 
 // -------------------------------------------------------------- install ----
@@ -313,14 +261,8 @@ Fn Address(const char* name, std::uint64_t id) {
 void ResolveNatives() {
     g_playerSlot = Address<void**>("PlayerCharacter singleton",
                                    ids::kPlayerSingleton);
-    g_itemSelect = Address<CallbackFn>("InventoryMenu ItemSelect",
-                                       ids::kInventoryItemSelect);
-    g_closeTween = Address<CallbackFn>("InventoryMenu CloseTweenMenu",
-                                       ids::kInventoryCloseTween);
     g_userEvents = Address<void**>("UserEvents singleton",
                                    ids::kUserEventsSingleton);
-    g_selectedItem = Address<SelectedItemFn>("ItemList::GetSelectedItem",
-                                             ids::kItemListSelected);
     g_isInCombat = Address<CombatFn>("Actor.IsInCombat", ids::kActorIsInCombat);
     g_itemCount = Address<ItemCountFn>("ObjectReference.GetItemCount",
                                        ids::kRefGetItemCount);
@@ -344,21 +286,15 @@ void* Swap(const char* name, std::uint64_t vtable, std::size_t slot,
 
 // The menu hooks go in together or not at all: an inventory that closes onto
 // a crafting menu we cannot fill, or cannot gate, would strand the player.
-// The inventory's swap goes LAST, since only it can start a session.
+// The inventory's handler goes LAST, since only it can start a session.
 bool InstallMenus() {
-    if (!g_itemSelect || !g_closeTween || !g_selectedItem || !g_userEvents ||
-        !CraftingInstalled()) {
-        return false;
-    }
+    if (!g_userEvents || !CraftingInstalled()) return false;
     g_userEventOriginal = reinterpret_cast<UserEventFn>(Swap(
         "AlchemyMenu::ProcessUserEvent", ids::kAlchemyMenuVtable,
         ids::kUserEventSlot, ids::kAlchemyMenuUserEvent,
         reinterpret_cast<void*>(&AlchemyUserEvent)));
     if (!g_userEventOriginal) return false;
-    g_acceptOriginal = reinterpret_cast<AcceptFn>(Swap(
-        "InventoryMenu::Accept", ids::kInventoryMenuVtable, ids::kAcceptSlot,
-        ids::kInventoryMenuAccept, reinterpret_cast<void*>(&InventoryAccept)));
-    return g_acceptOriginal != nullptr;
+    return OnInventoryUse(UseApparatus);
 }
 
 bool InstallEffectiveness() {

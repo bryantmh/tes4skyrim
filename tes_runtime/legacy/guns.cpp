@@ -13,7 +13,10 @@
 #include "engine.h"
 #include "fire.h"
 #include "gun_holster.h"
+#include "gun_mods.h"
+#include "gun_pair.h"
 #include "gun_scope.h"
+#include "gun_npc_fire.h"
 #include "gun_spread.h"
 #include "hook.h"
 #include "ids.h"
@@ -45,21 +48,18 @@ struct PendingForm {
 };
 
 struct PendingGun {
+    bool pairs = true;  // a player may hold it; false for one built into a creature
     std::uint32_t local = 0;
     std::string file;
     GunProfile profile;
     std::vector<PendingForm> ammo;
     PendingForm projectile;
-    std::string drySound;
+    GunTraits traits;
     std::string scope;
     std::string holster;
-    float sightFov = 0.0f;
     float minSpread = 0.0f;
     float spread = 0.0f;
     std::string skill;
-    bool thrown = false;
-    bool flight = false;
-    float fuse = 0.0f;
 };
 
 // The actor's active BShkbAnimationGraph, read the way tools/live/graph_vars.py
@@ -91,6 +91,10 @@ void* g_lastGun = nullptr;
 // the vanilla range.
 std::uintptr_t g_vanillaCallers[2] = {0, 0};
 
+thread_local ItemTypes t_types = ItemTypes::kOwn;
+constexpr int kOneHandedType = 1;
+constexpr int kCrossbowType = 12;
+
 bool WantsVanillaType(std::uintptr_t ret) {
     for (std::uintptr_t fn : g_vanillaCallers) {
         if (fn && ret > fn && ret < fn + ids::kEquippedItemTypeSpan) return true;
@@ -115,6 +119,30 @@ PendingForm ParseForm(const Json& j) {
     return f;
 }
 
+// A sidecar entry's traits; an entry of an older build lacks the later ones.
+GunTraits ParseTraits(const Json& entry) {
+    GunTraits t;
+    t.drySound = entry["dry_sound"].asString();
+    t.sightFov = static_cast<float>(entry["sight_fov"].asNumber());
+    t.sightUsage = static_cast<float>(entry["sight_usage"].asNumber());
+    t.rangeMin = static_cast<float>(entry["range"].at(0).asNumber());
+    t.rangeMax = static_cast<float>(entry["range"].at(1).asNumber());
+    t.fireDelayMin = static_cast<float>(entry["fire_delay"].at(0).asNumber());
+    t.fireDelayMax = static_cast<float>(entry["fire_delay"].at(1).asNumber());
+    t.clipSize = entry["clip_size"].asInt();
+    t.ammoUse = entry["ammo_use"].asInt(1);
+    t.automatic = entry["auto"].asInt() != 0;
+    t.thrown = entry["thrown"].asInt() != 0;
+    t.flight = entry["flight"].asInt(t.thrown) != 0;
+    t.fuse = static_cast<float>(entry["fuse"].asNumber());
+    t.hopper = entry["hopper"].asInt() != 0;
+    t.casing = entry["casing"].asString();
+    t.noReloadJam = entry["no_reload_jam"].asInt() != 0;
+    t.aimsThird = entry["aims_third"].asInt(1) != 0;
+    t.aimsFirst = entry["aims_first"].asInt(1) != 0;
+    return t;
+}
+
 void LoadSidecar(const std::string& name, const Json& doc) {
     if (doc["version"].asInt() != 1) {
         Log("guns: %s has version %d, want 1", name.c_str(), doc["version"].asInt());
@@ -126,17 +154,14 @@ void LoadSidecar(const std::string& name, const Json& doc) {
         g.local = static_cast<std::uint32_t>(std::strtoul(kv.first.c_str(), nullptr, 16));
         g.file = kv.second["file"].asString();
         g.profile.cls = kv.second["class"].asInt();
+        g.pairs = kv.second["pairs"].asInt(1) != 0;
         g.profile.reload = kv.second["reload"].asInt();
         g.profile.attack = kv.second["attack"].asInt(-1);
         g.profile.clipSize = kv.second["clip_size"].asInt();
         g.profile.automatic = kv.second["auto"].asInt();
         g.profile.handType = kv.second["hand_type"].asInt(kGunHandType);
-        g.thrown = kv.second["thrown"].asInt() != 0;
-        g.flight = kv.second["flight"].asInt(g.thrown) != 0;
-        g.fuse = static_cast<float>(kv.second["fuse"].asNumber());
+        g.traits = ParseTraits(kv.second);
         if (g.profile.attack < 0) g.profile.attack = 0;
-        g.drySound = kv.second["dry_sound"].asString();
-        g.sightFov = static_cast<float>(kv.second["sight_fov"].asNumber());
         g.minSpread = static_cast<float>(kv.second["min_spread"].asNumber());
         g.spread = static_cast<float>(kv.second["spread"].asNumber());
         g.skill = kv.second["skill"].asString();
@@ -148,16 +173,23 @@ void LoadSidecar(const std::string& name, const Json& doc) {
         ++n;
     }
     LoadMineSidecar(doc["mines"]);
+    for (const Json& m : doc["mods"].items()) {
+        const PendingForm kit = ParseForm(m["kit"]), gun = ParseForm(m["gun"]), modded = ParseForm(m["modded"]);
+        AddGunModRow({kit.local, gun.local, modded.local, kit.file, gun.file, modded.file});
+    }
     Log("guns: %s: %d guns", name.c_str(), n);
 }
 
 int HandTypeHook(void* form) {
     const int v = g_origHandType(form);
+    if (!form && t_types == ItemTypes::kBothHands) return kCrossbowType;
     if (!form || g_guns.empty()) return v;
     if (At<std::uint8_t>(form, kFormType) != kFormTypeWeapon) return v;
     auto it = g_guns.find(form);
     if (it == g_guns.end()) return v;
-    if (WantsVanillaType(reinterpret_cast<std::uintptr_t>(_ReturnAddress()))) return v;
+    if (WantsVanillaType(reinterpret_cast<std::uintptr_t>(_ReturnAddress()))) {
+        return t_types == ItemTypes::kOneHanded ? kOneHandedType : v;
+    }
     g_lastGun = form;
     return it->second.handType;
 }
@@ -185,6 +217,8 @@ bool SetVarHook(void* graph, void* name, int value) {
 }
 
 }  // namespace
+
+void AnswerItemTypes(ItemTypes types) { t_types = types; }
 
 bool ResolveGraphSetters() {
     g_origSetVar = reinterpret_cast<SetVarIntFn>(
@@ -220,6 +254,7 @@ bool InstallGuns() {
     InstallThrown();
     InstallBeams();
     InstallGunSpread();
+    if (!InstallNpcFire()) Log("npc fire: an address is missing; NPCs fire by their combat style");
     InstallGunHolster();
     return a > 0 && b > 0 && InstallFire();
 }
@@ -235,21 +270,23 @@ void ResolveGunForms() {
             if (void* f = FormFromFile(a.local, a.file)) ammo.push_back(f);
         }
         void* projectile = g.projectile.local ? FormFromFile(g.projectile.local, g.projectile.file) : nullptr;
-        RegisterGunAmmo(form, std::move(ammo), projectile, g.drySound, g.sightFov, g.profile.clipSize,
-                        g.profile.automatic != 0, g.thrown, g.flight, g.fuse);
+        RegisterGunAmmo(form, std::move(ammo), projectile, g.traits);
         RegisterGunSpread(form, g.minSpread, g.spread, g.skill);
         if (!g.scope.empty()) RegisterGunScope(form, g.scope);
         RegisterGunHolster(form, g.holster);
+        if (g.pairs && g.profile.cls == 0 && g.profile.handType == kGunHandType) RegisterPairGun(form);
         ++n;
     }
     Log("guns: %d of %zu guns resolved", n, g_pending.size());
     InstallGunScope();
     ResolveMines();
+    InstallGunMods();
+    InstallGunPair();
 }
 
-// Applies `set(graph, name)` to every graph of the actor; the successes.
+// Applies `set(graph, name)` to every graph of the actor (`only` >= 0: that one alone); the successes.
 template <class Set>
-int ForEachGraph(void* actor, const char* name, Set set) {
+int ForEachGraph(void* actor, const char* name, Set set, int only = -1) {
     void* process = At<void*>(actor, ActorField(kActorProcessOffset));
     void* middleHigh = process ? At<void*>(process, kMiddleHighOffset) : nullptr;
     void* manager = middleHigh ? At<void*>(middleHigh, kGraphManagerOffset) : nullptr;
@@ -262,7 +299,7 @@ int ForEachGraph(void* actor, const char* name, Set set) {
     int n = 0;
     for (std::int32_t i = 0; graphs && i < size; ++i) {
         void* graph = At<void*>(graphs, i * sizeof(void*));
-        if (graph && set(graph, &var.ptr)) ++n;
+        if (graph && (only < 0 || i == only) && set(graph, &var.ptr)) ++n;
     }
     return n;
 }
@@ -275,6 +312,22 @@ int SetActorGraphFloat(void* actor, const char* name, float value) {
     return ForEachGraph(actor, name, [value](void* g, void** n) { return g_setVarFloat(g, n, value); });
 }
 
+void SetActorAim(void* actor, const GunTraits& gun, float blend) {
+    const bool plays[] = {gun.aimsThird, gun.aimsFirst};
+    for (int view = 0; view < 2; ++view) {
+        const float value = plays[view] ? blend : 0.0f;
+        ForEachGraph(actor, "fGunZoom", [value](void* g, void** n) { return g_setVarFloat(g, n, value); }, view);
+    }
+}
+
+void SetActorAimClips(void* actor, const GunTraits& gun, bool aimed) {
+    const bool plays[] = {gun.aimsThird, gun.aimsFirst};
+    for (int view = 0; view < 2; ++view) {
+        const int value = aimed && plays[view] ? 1 : 0;
+        ForEachGraph(actor, "iGunZoom", [value](void* g, void** n) { return g_origSetVar(g, n, value); }, view);
+    }
+}
+
 bool IsFalloutGun(void* weapon) {
     auto it = g_guns.find(weapon);
     return it != g_guns.end() && it->second.handType == kGunHandType;
@@ -284,13 +337,20 @@ bool IsFalloutGun(void* weapon) {
 // gun, never applies it, so the graph keeps the last weapon's pose. See:
 // docs/commentary/tes_runtime_guns.md#hand-type-write
 bool ApplyGunHand(void* actor, void* weapon) {
-    auto it = g_guns.find(weapon);
+    const bool pair = HoldsPair(actor);
+    const int hands = FiringHands(actor);
+    auto it = g_guns.find(pair && hands == kLeftHand ? HeldForm(actor, true) : weapon);
     if (!actor || it == g_guns.end()) return false;
     SetActorGraphInt(actor, "iRightHandType", it->second.handType);
     SetActorGraphInt(actor, "iLeftHandType", it->second.handType);
     int values[kVarCount];
     GunValues(it->second, values);
-    for (int i = 0; i < kVarCount; ++i) SetActorGraphInt(actor, kVarNames[i], values[i]);
+    if (pair) {
+        values[0] = PairClass(hands);
+        values[1] = 0;
+    }
+    // A pair's clip size is its emptier magazine's, which fire.cpp writes with the shots.
+    for (int i = 0; i < (pair ? kVarCount - 1 : kVarCount); ++i) SetActorGraphInt(actor, kVarNames[i], values[i]);
     return true;
 }
 

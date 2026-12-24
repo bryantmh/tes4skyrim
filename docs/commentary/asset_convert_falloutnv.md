@@ -946,6 +946,30 @@ there is no bob to amplify. A run without a `Bip01 Translate` track borrows the 
 own run (`_sprint_plan`'s `bob`, applied in `_amplify_bob` by phase about the clip's own pose). The `2hr` sprint now
 sways (2.2, 0, 1.6). Third person has no `Bip01 Translate` and ignores the donor.
 
+## <a id="gun-pair"></a>A pistol in each hand
+
+**Code:** `asset_convert/havok/gun_pair_falloutnv.py`
+
+Neither Fallout holds two guns, so no clip of either shows it; every clip is composed from the one-handed pistol set.
+- **Mirror:** Skyrim's humanoid skeletons are exact mirror images, left and right. The left arm takes the right
+  arm's model-space rotations reflected across the body's middle plane, so the left barrel points where the right
+  one does. The left gun hangs on `Shield`; its model is not mirrored, so its own side axis is flipped back.
+- **Torso (third person):** FNV's one-handed stance turns the right shoulder forward. Each spine bone goes halfway to
+  its own mirror image, which squares the shoulders; the arms and the head keep their model-space rotations. In first
+  person the torso is not drawn, so it stays, and the left clavicle is placed at the mirror image about the look node.
+- **Classes:** `2gr`, `2gl` and `2gb` (right gun fires, left gun fires, both) follow the single classes in
+  `GUN_CLASSES`. Only the shots differ; `2gl` and `2gb` borrow every other clip from `2gr` (`GunClips.find`).
+- **Reload:** both guns are lowered (`1hpunequip`) and brought back (`1hpequip`), stretched to the length of
+  `1hpreloada`; each clip plays only while the gun is on the hand (its `prn:` key moves it to or from the hip) with its sounds. No hand is free for a magazine, so no authored reload can play.
+- <a id="pair-lines"></a>**Few registrations:** the engine reads a project's line count in
+  `animationdatasinglefile.txt` into 16 bits (`movzx esi, ax`, 0x536ff0 on 1.6.1170). Eight shots for each of the
+  three pair classes took the human project past 65,535 lines; the count wrapped and the game died at startup in
+  `atof(NULL)`. So a pair plays one shot clip and one loop (`PAIR_ATTACKS`), `2gl` and `2gb` share the `2gr`
+  generator for all but the shots, the events only our graph and runtime know (`TES4Gun...`, a clip's part event) are
+  not registered, since the engine looks up its own names only, and CreatureRuntime logs each project's count and refuses an append that would
+  not fit.
+- **Left out:** iron sights (two guns share no line of sight) and jams.
+
 ### <a id="stale-slot-13"></a>Vanilla already has a state 13
 
 `1HM_Readied_BehaviorGraph` (in `1hm_behavior` and its first-person copy)
@@ -1122,6 +1146,25 @@ after it: FalloutRuntime fires once per press and releases the press only on the
 `TES4GunAttackEnd` ([one press](tes_runtime_guns.md#one-press)), which the humanoid gun graphs raise and the
 creature shot clip did not, and the AI never sends `ActionRightRelease`. The shot clip now raises
 `TES4GunAttackEnd` at its end beside `returnToDefault`.
+
+## <a id="creature-aim-stance"></a>A creature holds its gun up: the authored aim stance
+
+**Code:** `asset_convert/havok/creature_aim_falloutnv.py`, `behavior_gun_falloutnv.gun_stance` / `stance_modifier`,
+`behavior_locomotion.build_default`.
+
+New Vegas plays `<class>aim` (`2hraim`, `2hhaim`, `1hpaim`, ...) over the idle and the gaits for as long as a gun is
+out, each bone taken by the sequence with the higher controlled-block priority. 16 of its creature rigs author one.
+The converted graph had only the bare idle, so a super mutant stood slumped between shots with the rifle hanging:
+its muzzle sat 13 units under his feet as a shot was released and 133 above them half a second later. The AI aims
+from the muzzle, so it aimed 3.5 degrees up for a shot that then left from the shoulder: 1 hit in 62 rounds at a
+standing player 930 units away. A bandit with the same rifle, whose humanoid graph has the aim, hit 6 of about 30
+from 1,850. Guns fired from the hip or built into the body (Gatling laser, robobrain) barely moved and hit anyway.
+
+- `gunaim<class>.hkx` is the idle with the aim's pose on every bone where the aim outranks it. It replaces the combat
+  idle of a second standing machine.
+- A bone switch keeps the same pose over the walk on the bones where every aim of the rig outranks `mtforward`: the
+  super mutant's head, arms and hands (43 of 55), never the legs.
+- `iGunStance` picks that machine while the hand type is a gun (13) and `iCombatStance` is 1.
 
 ## <a id="creature-aim"></a>Creature aim: a graph aim modifier was the wrong fix (reverted)
 
@@ -1471,6 +1514,23 @@ arms in first, no gun animation at all. The sequence plays at 1.0 while a
 fire clip plays at `weaponSpeedMult`; reload and equip clips play at 1.0,
 so only the slide of an automatic can drift.
 
+<a id="gun-part-states"></a>**A clip also shows, lights and scrolls parts.** Besides moving a part, New Vegas's gun
+clips hide and show it (`NiVisController`), light it (`NiMaterialColorController` SELF_ILLUM,
+`BSMaterialEmittanceMultController`), fade it (`NiAlphaController`) and scroll or scale its texture
+(`NiTextureTransformController`, the C-Finder's messages, the grenade launcher's counter). 134 of New Vegas's weapon
+meshes take such a track, 102 of them a visibility, and no source mesh hides any of those parts at rest:
+until `gun_part_states_falloutnv.py` carried them, a fired missile stayed in its launcher and every speed loader and
+spent shell showed all the time. Each track becomes an entry of the part's sequence on the finished Skyrim shader or
+node.
+
+A clip belongs to a gun class, so it carries tracks meant for other guns: the Gatling laser's white glow names
+`##GatlingLaserGun:0`, which on the Plasma Caster is its whole body. New Vegas binds a track only where the mesh's node
+or property already has a controller of that type and id (`NiControllerSequence::StoreTargets`, `@fnv 0x00a32c70`; no gun
+clip brings its own), so `source_parts` reads those from the source mesh and every other track is left out.
+
+Not carried: the specular color (14 constant blacks), the refraction pair (constant, 20 meshes), a rubber
+band's morph and two particle emitters.
+
 <a id="gun-part-aim"></a>**The aim clip poses the parts too.** A drawn FNV weapon's parts are where
 its class's aim clip keys them, not at the mesh's rest: the throwing knife's whole body is the part
 `##Throwingkinfe`, whose rest lies 10.6 units and 63.8 degrees away from where `1gtaim` holds it, so an
@@ -1786,7 +1846,11 @@ runtime runs the same sequence with the same engine calls:
    up (id 78000 with `0x20`), made dynamic and added to the cell's world.
 5. The piece gets `TESHavokUtilities::AddVelocity` of (piece - body center) x
    fCombatDismemberedLimbVelocity 10 game units/s (the FalloutNV.exe default at 0x1017b78; no
-   ESM sets it). So it falls in place.
+   ESM sets it), through `NiAVObject::SetLinearVelocity` (26008; 26010 beside it sets the spin).
+   **Open:** a severed head does not fall in place. Six heads cut by the laser rifle came to rest 330 to 690 units
+   away while the body moved 2 to 54, with either call: the head starts inside the neck's own body and havok pushes
+   them apart. New Vegas ends the sever with `bhkRagdollPenetrationUtil::Initialize` (0x00ca2ad0), which Skyrim still
+   has (RTTI) and its own dismember (37640) does not call.
 
 The body then hides the limb's section partitions and shows its `200 + type` cap
 (`BGSBodyPart::HideLimb`); a mesh without sections folds the bone instead. Caps come from

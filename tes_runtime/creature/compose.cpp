@@ -65,6 +65,19 @@ std::map<std::string, Span> ProjectSpans(const Lines& names, const Lines& body) 
     return spans;
 }
 
+// The engine reads a project's line count into 16 bits (the parser at 0x536ff0 and 0x537212 on 1.6.1170):
+// past it the count wraps and the game dies at startup.
+constexpr size_t kMaxProjectLines = 65535;
+
+// Whether `more` lines fit a block of `count`; a block that would not take them is left as it is.
+bool Fits(const std::string& project, const char* what, int count, size_t more) {
+    const size_t total = static_cast<size_t>(count) + more;
+    const bool fits = total <= kMaxProjectLines;
+    Log("compose: %s %s: %zu of %zu lines%s", project.c_str(), what, total, kMaxProjectLines,
+        fits ? "" : "; TOO MANY, not appended");
+    return fits;
+}
+
 // Each splice re-reads the spans: two appends to one project would otherwise land at stale offsets.
 void AppendAnimData(const Lines& names, Lines& body, const std::vector<const Json*>& appends) {
     for (const Json* e : appends) {
@@ -76,6 +89,8 @@ void AppendAnimData(const Lines& names, Lines& body, const std::vector<const Jso
         const size_t clipEnd = sp.start + 1 + clipCount;
         const Lines motion = JsonLines((*e)["motions"]);
         const Lines clips = JsonLines((*e)["clips"]);
+        if (!Fits(it->first, "clips", clipCount, clips.size())) continue;
+        if (clipEnd < sp.end && !Fits(it->first, "motions", ToInt(body[clipEnd]), motion.size())) continue;
         if (clipEnd < sp.end && !motion.empty()) {
             body[clipEnd] = std::to_string(ToInt(body[clipEnd]) + static_cast<int>(motion.size()));
             body.insert(body.begin() + sp.end, motion.begin(), motion.end());

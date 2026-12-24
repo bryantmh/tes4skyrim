@@ -181,4 +181,7 @@ std::uint32_t PausingMenuCount();
 // before any Install.
 void** ControlMapSlot();
 
+// Whether a menu takes typed text now (SkyUI's search box, our own name field), so a letter is no hotkey.
+bool TextInputRaised();
+
 }  // namespace tesruntime

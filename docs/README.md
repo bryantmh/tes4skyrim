@@ -120,6 +120,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes5_import_weather.md](commentary/tes5_import_weather.md) | tes5_import/record_types/world.py - weather and climate |
 | [tesgameselect.md](commentary/tesgameselect.md) | tools/release/make_game_select_esp.py, TESGameSelect/ - the new-game menu, held openings, starting gear and the Elder Scroll travel item |
 | [tes_runtime_alchemy.md](commentary/tes_runtime_alchemy.md) | tes_runtime/tes/alchemy*.cpp, tes_runtime/tes/crafting.cpp, tes5_import/record_types/apparatus.py - alchemy apparatus open Skyrim's menu and scale the potion; the shared crafting bench |
+| [tes_runtime_condition.md](commentary/tes_runtime_condition.md) | tes_runtime/legacy/condition*.cpp, repair*.cpp, tes5_import/record_types/weapon_condition.py, repair_service.py - weapon condition, wear, repair tools and sellers |
 | [tes_runtime_anim.md](commentary/tes_runtime_anim.md) | tes_runtime/legacy/anim_playing.cpp - TES4 IsAnimPlaying answered from an object's own NIF sequences |
 | [tes_runtime_archives.md](commentary/tes_runtime_archives.md) | tes_runtime/archive_loader/ (ArchiveLoader.dll) - mounts each active plugin's "<stem> - Part N.bsa" archives in the engine's own per-plugin mount |
 | [tes_runtime_behavior_patches.md](commentary/tes_runtime_behavior_patches.md) | tes_runtime/creature/behavior_patch.cpp, asset_convert/havok/behavior_patch.py - every plugin's humanoid graph changes merged at load onto whatever copy the game opens |
@@ -144,7 +145,7 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | [character_sheet.md](plans/character_sheet.md) | Character sheet in TESRuntime: attributes, legacy skills, Nehrim leveling takeover; converter bugs found on the way |
 | [e2e_blast_radius_and_proof.md](plans/e2e_blast_radius_and_proof.md) | Map each change to the E2E cases it reaches (tool + gate); proof as a real in-game check |
 | [fallout_skill_experience.md](plans/fallout_skill_experience.md) | Guns/Explosives/Science experience from Fallout's own experience awards instead of borrowed Skyrim rates (on hold) |
-| [fnv_gun_parity.md](plans/fnv_gun_parity.md) | FO3/FNV guns vs the FNV decomp's `TESObjectWEAP::Fire`: point-blank misses, iron sights, dropped WEAP data, pellets/spread, per-weapon magazine |
+| [fnv_gun_parity.md](plans/fnv_gun_parity.md) | What converted FO3/FNV guns still do differently: critical data, pairs, combat styles, NPC bursts |
 | [horse_rideability.md](plans/horse_rideability.md) | Rideable Horse Conversion: Oblivion CREA → Skyrim Mountable Actor |
 | [navmesh_native_rewrite.md](plans/navmesh_native_rewrite.md) | Navmesh generator as one C++ process on a thread pool, bit-identical to the Python reference |
 | [navmesh_lattice.md](plans/navmesh_lattice.md) | Lattice navmesh generator: collision columns grown from the pathgrid (experimental, opt-in via `--navmesh-generator lattice`) |

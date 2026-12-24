@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -39,9 +40,21 @@ struct MineSettings {
 };
 
 MineSettings g_settings;
-std::unordered_set<void*> g_mines;
-std::unordered_set<void*> g_watched;
-std::vector<std::pair<std::uint32_t, std::string>> g_pendingMines;
+// Skyrim's countdown before an explosion, for one that comes at once.
+constexpr float kAtOnce = 0.01f;
+
+struct PendingMine {
+    std::uint32_t local;
+    std::string file;
+    bool detonated;
+};
+
+// Mine projectiles -> whether only a detonator sets them off (New Vegas's Detonates flag).
+std::unordered_map<void*, bool> g_mines;
+// Rounds lying armed, by their FormID, and those of them a detonator has been pressed for.
+std::unordered_map<void*, std::uint32_t> g_watched;
+std::unordered_set<std::uint32_t> g_pressed;
+std::vector<PendingMine> g_pendingMines;
 CheckFn g_origCheck = nullptr;
 ActorQueryFn g_isDead = nullptr, g_isChild = nullptr, g_isFlying = nullptr, g_isGhost = nullptr;
 ActorQueryFn g_isInterior = nullptr;
@@ -97,23 +110,40 @@ float Countdown(void* actor, float timer) {
     return g_settings.delay;
 }
 
+void SetOff(void* round, float countdown) {
+    g_watched.erase(round);
+    At<float>(round, ActorField(ids::kOffProjectileCountdown)) = countdown;
+}
+
+// A charge waits for its detonator, whoever stands on it (Projectile::CheckExplosion, 0x009c3190).
+bool ChargePressed(void* round) {
+    const std::uint32_t id = At<std::uint32_t>(round, kFormID);
+    g_watched[round] = id;
+    if (!g_pressed.erase(id)) return false;
+    SetOff(round, kAtOnce);
+    Log("mines: charge %08X set off by its detonator", id);
+    return true;
+}
+
 // Skyrim's proximity check, replaced for a converted mine's round.
 bool CheckHook(void* round) {
     void* base = round ? At<void*>(round, ids::kOffRefBase) : nullptr;
-    if (!g_settings.loaded || !g_mines.count(base)) return g_origCheck(round);
+    const auto mine = g_mines.find(base);
+    if (mine == g_mines.end()) return g_origCheck(round);
+    if (mine->second) return ChargePressed(round);
+    if (!g_settings.loaded) return g_origCheck(round);
     float radius = At<float>(base, ids::kOffProjectileProximity);
     void* cell = At<void*>(round, ids::kOffRefCell);
     if (cell && !g_isInterior(g_api.vm, 0, cell)) radius *= g_settings.exteriorRadiusMult;
     void* shooter = RefFromHandle(At<std::uint32_t>(round, ActorField(ids::kOffProjectileShooter)));
-    if (g_watched.insert(round).second) {
+    if (g_watched.emplace(round, At<std::uint32_t>(round, kFormID)).second) {
         Log("mines: watching %p, radius %.0f, shooter %p", round, radius, shooter);
     }
     void* actor = FindTrigger(round, radius * radius, shooter);
     if (shooter) ReleaseRef(shooter);
     if (!actor) return false;
-    g_watched.erase(round);
     const float countdown = Countdown(actor, At<float>(base, ids::kOffProjectileTimer));
-    At<float>(round, ActorField(ids::kOffProjectileCountdown)) = countdown;
+    SetOff(round, countdown);
     Log("mines: %p triggered by %p; explodes in %.2f s", round, actor, countdown);
     return true;
 }
@@ -129,7 +159,7 @@ void LoadMineSidecar(const Json& block) {
     if (!block.isObject()) return;
     for (const Json& p : block["projectiles"].items()) {
         const auto local = static_cast<std::uint32_t>(std::strtoul(p["id"].asString().c_str(), nullptr, 16));
-        g_pendingMines.emplace_back(local, p["file"].asString());
+        g_pendingMines.push_back({local, p["file"].asString(), p["detonated"].asNumber() > 0.0});
     }
     if (g_settings.loaded || !block["fMinesDelayMin"].isNumber()) return;
     g_settings.loaded = true;
@@ -139,10 +169,27 @@ void LoadMineSidecar(const Json& block) {
 }
 
 void ResolveMines() {
-    for (const auto& p : g_pendingMines) {
-        if (void* form = FormFromFile(p.first, p.second)) g_mines.insert(form);
+    for (const PendingMine& p : g_pendingMines) {
+        if (void* form = FormFromFile(p.local, p.file)) g_mines[form] = p.detonated;
     }
     Log("mines: %zu of %zu mine projectiles resolved", g_mines.size(), g_pendingMines.size());
+}
+
+void DetonateCharges(void* shooter) {
+    int pressed = 0;
+    for (auto it = g_watched.begin(); it != g_watched.end();) {
+        void* const round = it->first;
+        if (g_api.lookupForm(it->second) != round) {
+            it = g_watched.erase(it);
+            continue;
+        }
+        const auto mine = g_mines.find(At<void*>(round, ids::kOffRefBase));
+        void* owner = RefFromHandle(At<std::uint32_t>(round, ActorField(ids::kOffProjectileShooter)));
+        if (mine != g_mines.end() && mine->second && owner == shooter && g_pressed.insert(it->second).second) ++pressed;
+        if (owner) ReleaseRef(owner);
+        ++it;
+    }
+    Log("mines: %p pressed a detonator: %d charges", shooter, pressed);
 }
 
 bool InstallMines() {

@@ -1,0 +1,8 @@
+{"run": true, "from": "cg02_bb_gun", "to": "cg02_bb_gun", "finished": true, "cases": [["cg02_bb_gun", true, "8f0db0c42c42"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:32:17"}
+{"run": true, "from": "cg02_targets", "to": "cg02_targets", "finished": true, "cases": [["cg02_targets", true, "0e0949148b90"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:33:00"}
+{"run": true, "from": "cg02_radroach", "to": "cg02_radroach", "finished": true, "cases": [["cg02_radroach", true, "03a5275daa4d"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:33:38"}
+{"run": true, "from": "mq01_city_ambush", "to": "mq01_city_ambush", "finished": true, "cases": [["mq01_city_ambush", true, "baa1fe76bde1"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:35:26"}
+{"run": true, "from": "mq01_gnr_battle", "to": "mq01_gnr_battle", "finished": true, "cases": [["mq01_gnr_battle", true, "5ecb60d565f1"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:37:45"}
+{"run": true, "from": "mq01_behemoth", "to": "mq01_behemoth", "finished": true, "cases": [["mq01_behemoth", true, "97b2c2c700f3"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:39:23"}
+{"run": true, "from": "mq05_garza", "to": "mq05_garza", "finished": true, "cases": [["mq05_garza", true, "8279c47ec0a0"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:40:20"}
+{"run": true, "from": "mq11_prime", "to": "mq11_prime", "finished": true, "cases": [["mq11_prime", true, "bdf1b0eb9a87"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:42:54"}

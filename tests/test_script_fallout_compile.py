@@ -124,3 +124,15 @@ def test_three_valued_reads_compare_as_numbers(converter):
     assert _lines(converter, 'if MyMarker.GetMapMarkerVisible == 2\nendif').startswith(
         'If TES4Polyfill.GetMapMarkerVisible(MyMarker) == 2')
     assert _lines(converter, 'if MyRef.GetDead == 2\nendif').startswith('If (MyRef.IsDead() as Int) == 2')
+
+
+def test_a_guns_fire_script_reaches_the_runtime(converter):
+    """The C-4 detonator's and Euclid's C-Finder's OnFire blocks and their three commands survive."""
+    src = 'scn T\nshort hit\nbegin OnFire\nplayer.DetonatePlacedExplosives\nend\n'
+    out = converter.convert_standalone('T', src, 'ObjectReference', 'T')
+    assert 'Event OnTES4Fire()' in out
+    assert 'SendModEvent("LegacyRuntimeDetonate")' in out
+    placed = _lines(converter, 'set hit to PlaceAtReticle Target 1 0 12000')
+    assert placed.startswith('hit = TES4_Reticle.Place(Target, ')
+    swap = _lines(converter, r'SwapTexture player "##Screen:0" "weapons\gun\Ok"')
+    assert swap.endswith('.SendModEvent("LegacyRuntimeSwapTexture", "##Screen:0|Textures/tes4/weapons/gun/Ok.dds")')

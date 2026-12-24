@@ -44,7 +44,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" plugin\store.cpp plugin\scop
    plugin\script_ops_query.cpp plugin\script_ops_stats.cpp ^
    plugin\script_ops_spell.cpp plugin\script_ops_control.cpp plugin\script_ops_anim.cpp ^
    plugin\object_script.cpp plugin\npc_anim.cpp ^
-   plugin\object_tick.cpp "%RT%\legacy\test_backend.cpp" "%COMMON%\test_runner.cpp" plugin\main_thread.cpp "%COMMON%\main_tick.cpp" ^
+   plugin\object_tick.cpp "%RT%\legacy\test_backend.cpp" "%RT%\legacy\test_engine_stub.cpp" "%COMMON%\test_runner.cpp" plugin\main_thread.cpp "%COMMON%\main_tick.cpp" ^
    "%RT%\legacy\script_tables.cpp" plugin\persuasion.cpp ^
    plugin\travel.cpp plugin\script_test.cpp ^
    "%RT%\legacy\leveling.cpp" plugin\attribute_buffs.cpp "%RT%\legacy\leveling_test.cpp" ^
@@ -56,7 +56,7 @@ set SCRIPTS=objt\game_actor.obj objt\dialogue_state.obj objt\script_context.obj 
      objt\script_ops_move.obj objt\script_ops_ai.obj objt\script_ops_query.obj objt\script_ops_stats.obj ^
      objt\script_ops_spell.obj objt\script_ops_control.obj objt\script_ops_anim.obj ^
      objt\object_script.obj objt\npc_anim.obj objt\object_tick.obj objt\test_runner.obj objt\test_backend.obj ^
-     objt\main_thread.obj objt\main_tick.obj objt\persuasion.obj
+     objt\main_thread.obj objt\main_tick.obj objt\persuasion.obj objt\test_engine_stub.obj objt\peers.obj
 set LIBS=kernel32.lib user32.lib shell32.lib ole32.lib
 link /nologo /OUT:store_test.exe %BASE% objt\script_tables.obj objt\store_test.obj %MWOBJ% %LIBS%
 if errorlevel 1 goto mwfail
@@ -70,7 +70,7 @@ link /nologo /OUT:script_test.exe %BASE% %SCRIPTS% objt\script_tables.obj objt\t
 if errorlevel 1 goto mwfail
 link /nologo /OUT:leveling_test.exe %BASE% %SCRIPTS% objt\script_tables.obj objt\travel.obj ^
      objt\leveling.obj objt\attribute_buffs.obj objt\leveling_test.obj ^
-     objt\custom_skills.obj objt\custom_skills_test.obj objt\karma.obj objt\karma_test.obj objt\peers.obj ^
+     objt\custom_skills.obj objt\custom_skills_test.obj objt\karma.obj objt\karma_test.obj ^
      objt\filter.obj %MWOBJ% %LIBS%
 if errorlevel 1 goto mwfail
 popd
@@ -93,8 +93,16 @@ if errorlevel 1 (
     echo [build] ERROR: radiation_test failed
     exit /b 1
 )
+echo [build] compiling weapon condition's test...
+cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG condition_math.cpp condition_test.cpp ^
+   /Fo:objt\ /Fe:condition_test.exe
+if errorlevel 1 (
+    popd
+    echo [build] ERROR: condition_test failed
+    exit /b 1
+)
 popd
-echo [build] OK -^> old_cosave_test.exe, radiation_test.exe
+echo [build] OK -^> old_cosave_test.exe, radiation_test.exe, condition_test.exe
 exit /b 0
 
 :tesfail

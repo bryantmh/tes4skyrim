@@ -146,6 +146,9 @@ constexpr std::size_t kCharEventCodeOffset = 0x4;
 // closing calls it with false.
 constexpr std::uint64_t kControlMapSingleton = 400863;
 constexpr std::uint64_t kControlMapAllowTextInput = 68552;
+constexpr std::size_t kOffControlMapTextInput = 0x128;
+constexpr std::size_t kSeOffControlMapTextInput = 0x120;
+constexpr std::size_t kVrOffControlMapTextInput = 0x140;
 
 // GFxValue::SetString(this, const char*) (0x8c8830), which types a GFxValue as
 // a string before SetVariable copies it into the movie. A GFxValue is 0x18

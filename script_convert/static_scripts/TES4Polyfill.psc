@@ -1429,6 +1429,25 @@ Function EquipOwned(Actor akActor, Form akItem, Bool abLock = False, Bool abSile
   EndIf
 EndFunction
 
+; Fallout's AddItemHealthPercent: a weapon enters the inventory worn, each through a
+; reference of its own, whose condition LegacyRuntime keeps as it changes hands.
+; See docs/commentary/tes_runtime_condition.md#script-commands
+Function AddWornItem(ObjectReference akTo, Form akItem, Int aiCount, Float afHealth) Global
+  If !akTo || !akItem
+    Return
+  EndIf
+  If !(akItem as Weapon) || afHealth >= 1.0
+    akTo.AddItem(akItem, aiCount)
+    Return
+  EndIf
+  While aiCount > 0
+    ObjectReference worn = Game.GetPlayer().PlaceAtMe(akItem)
+    worn.SendModEvent("LegacyRuntimeSetCondition", "", afHealth * 100.0)
+    akTo.AddItem(worn)
+    aiCount -= 1
+  EndWhile
+EndFunction
+
 ; TES4 re-dressed an NPC whenever its inventory changed: the best wearable per
 ; slot, the upper-body piece first.  Skyrim never does, so a converted
 ; AddItem / RemoveItem of armor on an actor is followed by this pass over its

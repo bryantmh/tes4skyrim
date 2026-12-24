@@ -16,6 +16,8 @@ using UInt32 = std::uint32_t;
 using UInt64 = std::uint64_t;
 using PluginHandle = UInt32;
 
+struct GFxValue;
+
 enum { kPluginHandle_Invalid = 0xFFFFFFFF };
 
 enum {
@@ -63,6 +65,14 @@ class UIDelegate_v1 {
 public:
     virtual void Run() = 0;
     virtual void Dispose() = 0;
+};
+
+struct SKSEScaleformInterface {
+    UInt32 interfaceVersion;
+    // `callback(movie view, skse.plugins.<name>)` as each movie is created.
+    bool (*Register)(const char* name, bool (*callback)(void* view, GFxValue* root));
+    // `callback(movie view, row object, InventoryEntryData*)` for each item row a menu builds.
+    void (*RegisterForInventory)(void (*callback)(void* view, GFxValue* row, void* entry));
 };
 
 struct SKSETaskInterface {

@@ -10,6 +10,10 @@ GlobalVariable Property GunsReloadKey Auto
 GlobalVariable Property GunsZoomKey Auto
 GlobalVariable Property DismembermentEnabled Auto
 GlobalVariable Property DeferredMovement Auto
+GlobalVariable Property ConditionEnabled Auto
+GlobalVariable Property ConditionSkyrim Auto
+GlobalVariable Property ConditionRepairKey Auto
+GlobalVariable Property GunsBashKey Auto
 
 int[] optionIds
 
@@ -18,7 +22,7 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[7]
+	optionIds = new int[11]
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	AddHeaderOption("Morrowind character sheet")
 	AddSetting(0)
@@ -27,8 +31,13 @@ Event OnPageReset(string a_page)
 	AddHeaderOption("Fallout guns")
 	AddSetting(3)
 	AddSetting(4)
+	AddSetting(10)
 	AddHeaderOption("Fallout dismemberment")
 	AddSetting(5)
+	AddHeaderOption("Weapon condition and repair")
+	AddSetting(7)
+	AddSetting(8)
+	AddSetting(9)
 	AddHeaderOption("Stability")
 	AddSetting(6)
 EndEvent
@@ -75,7 +84,7 @@ int Function WriteSetting(int i, int value)
 EndFunction
 
 bool Function IsKey(int i)
-	return i >= 2 && i <= 4
+	return (i >= 2 && i <= 4) || i == 9 || i == 10
 EndFunction
 
 GlobalVariable Function SettingGlobal(int i)
@@ -91,6 +100,14 @@ GlobalVariable Function SettingGlobal(int i)
 		return GunsZoomKey
 	elseif i == 5
 		return DismembermentEnabled
+	elseif i == 7
+		return ConditionEnabled
+	elseif i == 8
+		return ConditionSkyrim
+	elseif i == 9
+		return ConditionRepairKey
+	elseif i == 10
+		return GunsBashKey
 	endif
 	return DeferredMovement
 EndFunction
@@ -108,6 +125,14 @@ string Function SettingName(int i)
 		return "Guns.ZoomKey"
 	elseif i == 5
 		return "Dismemberment.Enabled"
+	elseif i == 7
+		return "Condition.Enabled"
+	elseif i == 8
+		return "Condition.SkyrimWeapons"
+	elseif i == 9
+		return "Condition.RepairKey"
+	elseif i == 10
+		return "Guns.BashKey"
 	endif
 	return "Stability.DeferredMovement"
 EndFunction
@@ -125,6 +150,14 @@ string Function SettingLabel(int i)
 		return "Aim key"
 	elseif i == 5
 		return "Dismemberment"
+	elseif i == 7
+		return "Weapons wear out"
+	elseif i == 8
+		return "Skyrim's own weapons too"
+	elseif i == 9
+		return "Repair key"
+	elseif i == 10
+		return "Bash key"
 	endif
 	return "Deferred far-away movement"
 EndFunction
@@ -142,6 +175,14 @@ string Function SettingInfo(int i)
 		return "Held to aim a Fallout gun down its sights."
 	elseif i == 5
 		return "A killing blow from a Fallout weapon can sever or blow off the limb it struck, as the weapon allows. Off: bodies stay whole."
+	elseif i == 7
+		return "Weapons of converted games wear with use, deal less and sell for less, and break at 0 until repaired with a hammer, parts, a spare or by a smith. Tempering is separate and unchanged."
+	elseif i == 8
+		return "Skyrim's own weapons wear as well, by Oblivion's rules. A repair hammer or a blacksmith mends them."
+	elseif i == 9
+		return "Opens your repairs from the inventory. Using a repair hammer there does the same."
+	elseif i == 10
+		return "Bashes with the Fallout gun in your hands; held, a power bash."
 	endif
 	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

@@ -213,7 +213,7 @@ and deletes the patched vanilla copies older builds shipped.
 | `op` | Does |
 |---|---|
 | `state` | adds state `name` (generator a ref) to `machine`; `id` null takes the next free id. Skipped when the machine already has a state so named |
-| `transition` | adds `event -> to` (a state name) to `state: {machine, state}` or the `wildcard` machine, copying the layout of the first transition there, with `condition` (an expression or null), `priority`, `flags`; `first` puts it ahead of the rest. Skipped when an identical one exists |
+| `transition` | adds `event -> to` (a state name) to `state: {machine, state}` or the `wildcard` machine, copying the layout of the first transition there, with `condition` (an expression or null), `priority`, `flags`; `effect` (a ref) names its transition effect, else the copied one's; `first` puts it ahead of the rest. Skipped when an identical one exists |
 | `gate` | gives every unconditioned transition on `event` the `condition` |
 | `widen` | `(iRightHandType == old)` becomes `((... == old) \|\| (... == new))` in every expression, `!=` likewise; on transitions of `skip` events only the `!=` tests |
 | `slots` | gives every selector or machine keyed on a hand type an entry for `type` (`replace` maps a node name to its generator; the rest copy type `last`) |
@@ -262,7 +262,7 @@ supported release writes the old layout.
 | LegacyRuntime | `LegacyRuntime\<plugin>.<kind>.json` (crime, apparatus, guns, armor, terminals) | the same name under `FalloutRuntime\`, `MorrowindRuntime\`, then `TESRuntime\`, when no earlier folder has it (so FalloutRuntime's guns win over the pre-split `TESRuntime\<plugin>.guns.json`) | `common/engine.cpp` `ForEachSidecar` |
 | LegacyRuntime | `LegacyRuntime\<plugin>\` (Morrowind dialogue, scripts, tables) and the root files `chargen.txt`, `skyrim_skills.txt`, `<plugin>.anims.txt` | `MorrowindRuntime\<plugin>\` and the same root files, for a plugin the current folder lacks | `morrowind/plugin/store.cpp` `SidecarPlugins`, `PluginDir`; `common/paths.cpp` `FindSidecar` |
 | LegacyRuntime | `LegacyRuntime\LegacyRuntime.ini`, key by key | `MorrowindRuntime\MorrowindRuntime.ini`, `FalloutRuntime\FalloutRuntime.ini`, `TESRuntime\TESRuntime.ini` (keys a player already set), for a key the current file does not set | `common/paths.cpp` `IniInt` |
-| LegacyRuntime | `LegacyRuntime\<plugin>.apparatus.json` | `MorrowindRuntime\<plugin>\APPA.txt`, with that folder's `GMST.txt` and `NPC_.txt` for the settings and the player's Intelligence and Luck, when the plugin has no `apparatus.json` | `tes/alchemy_hooks.cpp` `LoadLegacySidecars` |
+| LegacyRuntime | `LegacyRuntime\<plugin>.apparatus.json` | `MorrowindRuntime\<plugin>\APPA.txt`, with that folder's `GMST.txt` and `NPC_.txt` for the settings and the player's Intelligence and Luck, when the plugin has no `apparatus.json` | `legacy/alchemy_hooks.cpp` `LoadLegacySidecars` |
 | TESRuntime | a patched journal movie's `_root.TESRT_Patched` / `_root.TESRT_Runtime` | `_root.MWRT_Patched` / `_root.MWRT_Runtime`, a movie patched before the split | `tes/journal_objectives.cpp` `InstallInto` |
 
 Body parts (`bodyparts.json`) moved too, but limb severing is dormant, so no

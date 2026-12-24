@@ -47,7 +47,7 @@ from ..actors.vampirism_morrowind import vampire_disease_effects
 from .world_falloutnv import is_fallout_source
 from .item_ui_keywords import item_keywords
 from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, arma_coverage_table, armor_rating, biped_addons,
-                                  embedded_node_subs, first_addon_write, gun_speed, weapon_flags)
+                                  embedded_node_subs, first_addon_write, gun_flags2, gun_speed, weapon_flags)
 from asset_convert.character.wearable_plan_falloutnv import uses_weight_slider
 from .race_falloutnv import SKYRIM_CHILD_RACES, child_wears
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
@@ -517,7 +517,7 @@ def _weapon_dnam(rec: dict, anim_type: int, speed: float, reach: float) -> bytes
     struct.pack_into('<f', dnam, 8, reach if reach > 0.0 else 1.0)
     struct.pack_into('<I', dnam, 12, WEAPON_ANIM_FLAGS.get(anim_type, 0) | weapon_flags(rec))
     struct.pack_into('<B', dnam, 26, max(1, get_int(rec, 'DNAM.ProjectileCount', 1)))
-    struct.pack_into('<I', dnam, 40, get_int(rec, 'Skyrim.WeaponFlags2'))
+    struct.pack_into('<I', dnam, 40, get_int(rec, 'Skyrim.WeaponFlags2') | gun_flags2(rec))
     struct.pack_into('<f', dnam, 44, speed)
     skill, stagger = weapon_skill_stagger(anim_type)
     struct.pack_into('<i', dnam, 76, skill)
@@ -555,7 +555,8 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
                                                get_int(rec, 'DATA.Damage')))
     subs += pack_subrecord('DNAM', _weapon_dnam(rec, anim_type, speed, get_float(rec, 'DATA.Reach', 1.0)))
     subs += pack_subrecord('CRDT', bytes(24))
-    subs += pack_subrecord('VNAM', struct.pack('<I', WEAPON_ANIM_VNAM.get(anim_type, 1)))
+    subs += pack_subrecord('VNAM', struct.pack(
+        '<I', get_int(rec, 'Skyrim.SoundLevel', WEAPON_ANIM_VNAM.get(anim_type, 1))))
     add_thrown_ammo(rec, writer)
     add_thrown_round(rec, writer)
     return pack_record('WEAP', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)

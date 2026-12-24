@@ -46,6 +46,7 @@ Reply Answer(const std::string& topic, const ActorView& actor, int choice);
 // MWBase::DialogueManager::ServiceType, the choice a Service Refusal INFO
 // is filtered under.
 constexpr int kServiceBarter = 1;
+constexpr int kServiceRepair = 2;
 constexpr int kServiceSpells = 3;
 constexpr int kServiceTraining = 4;
 constexpr int kServiceTravel = 5;

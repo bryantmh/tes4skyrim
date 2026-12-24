@@ -1043,6 +1043,9 @@ def convert_REFR(rec: dict) -> bytes:
         if ref_lctn:
             subs += pack_formid_subrecord('XLCN', ref_lctn)
 
+    health = get_float(rec, 'XHLP.Health', 1.0)
+    if health != 1.0:
+        subs += pack_float_subrecord('XHLP', health)
     subs += _refr_links(rec)
 
     xown = (stock_owner(get_formid(rec, 'FormID'))

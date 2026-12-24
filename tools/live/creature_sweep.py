@@ -52,6 +52,8 @@ POSED = 0.04
 FRAMING, BEARING, ABOVE = 1.9, {'front': 0, 'side': 90}, 0.35
 #: Arenas: the exterior cell, where the creature spawns and where the player stands for the fight and the chase.
 ARENAS = {'land': (0, -3), 'water': (0, 30)}
+#: Real seconds without a tick of the game clock that count as a stopped game; a busy PC only slows it.
+STANDSTILL = 20.0
 #: How far the water arena's current may carry the player before being put back.
 DRIFT = 40.0
 #: Height the player is put at in the water arena, the Sea of Ghosts, 200 under its surface.
@@ -78,8 +80,10 @@ class Arena:
     def wait(self, seconds: float, tick=None) -> None:
         """Lets `seconds` of game time pass, calling `tick` between reads; a script's message box is answered."""
         until, spot = self.hour() + seconds / 180.0, self.player_spot()
-        limit, boxes = time.time() + 20, time.time() + 4
-        while self.hour() < until:
+        limit, boxes, last = time.time() + STANDSTILL, time.time() + 4, 0.0
+        while (now := self.hour()) < until:
+            if now != last:
+                last, limit = now, time.time() + STANDSTILL
             if time.time() > boxes:
                 ti.press_message_button(self.b, 0)
                 boxes = time.time() + 4
@@ -283,6 +287,7 @@ class Trial:
         console('fw 81a')
         console(PLAYER_HEALTH)
         console('tdetect')
+        console('killall')
         try:
             graph = self.appear()
             time.sleep(STREAM_IN)

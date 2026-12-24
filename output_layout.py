@@ -29,6 +29,7 @@ never mistaken for a converted plugin.
 import hashlib
 import os
 import shutil
+import time
 import sys
 import zipfile
 from pathlib import Path
@@ -119,6 +120,18 @@ def forget_summary(folder) -> None:
     ledger_file(folder, SUMMARY_NAME).unlink(missing_ok=True)
 
 
+def _rename_when_free(source: Path, target: Path, tries: int = 20) -> None:
+    """Rename a folder, waiting up to 10 seconds while a virus scan of its new files holds it."""
+    for left in reversed(range(tries)):
+        try:
+            source.rename(target)
+            return
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.5)
+
+
 def write_mod_folder(out_root, name: str, members, on_file=None) -> Path:
     """Write `members` -- (relative path, file path or bytes) -- as the mod folder `out_root/name`, replacing it.
 
@@ -133,8 +146,8 @@ def write_mod_folder(out_root, name: str, members, on_file=None) -> Path:
     try:
         _fill_folder(part, members, on_file)
         if folder.exists():
-            folder.rename(old)
-        part.rename(folder)
+            _rename_when_free(folder, old)
+        _rename_when_free(part, folder)
     except BaseException:
         if old.exists() and not folder.exists():
             old.rename(folder)

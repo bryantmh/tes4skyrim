@@ -30,11 +30,11 @@ from ..packages.actor_wiring import (CSTY_DEFAULT, DPLT_NPC_LIST, authored_packa
                                      default_package_list, npc_packages, stand_still_list)
 from ..base.equivalents import map_hair_color
 from ..base.race_factions import race_faction
-from .actor_common import (GOLD001_FID, NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
+from .actor_common import (NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
                            attacks_player_on_sight, disposition_ranks, no_crime_victim,
                            build_aidt, build_outfit, origin_memberships,
                            get_trainer_class_fid, get_trainer_faction_fid,
-                           get_vendor_faction_fids_for_actor, read_items,
+                           get_vendor_faction_fids_for_actor, inventory_subs, read_items,
                            resolve_actor_voice, resolve_npc_race)
 from ..base.writer import pack_snam
 from .common import (
@@ -52,6 +52,7 @@ from .common import (
 )
 from .crime import IS_GUARD_FACTION, crime_faction, is_guard_class
 from .actors_falloutnv import npc_health
+from .repair_service import repair_faction_of
 from .spell_tomes import tome_items
 from .npc_morrowind import TES5_RACE_BASE_HEALTH, is_morrowind_npc, tes3_pools
 
@@ -190,6 +191,8 @@ def _npc_snams(rec: dict, vendor_fids: list, trainer_clas_fid: int) -> bytes:
         subs += pack_snam(vfid)
     if trainer_clas_fid and get_trainer_faction_fid():
         subs += pack_snam(get_trainer_faction_fid())
+    if repair_faction_of(rec):
+        subs += pack_snam(repair_faction_of(rec))
     for origin_fid in origin_memberships():
         subs += pack_snam(origin_fid)
     for flee_fid, rank in flee_memberships(rec):
@@ -221,25 +224,6 @@ def _crime_snams(rec: dict) -> bytes:
         subs += pack_snam(crime)
     if is_guard_class(get_formid(rec, 'CNAM.Class')):
         subs += pack_snam(IS_GUARD_FACTION)
-    return subs
-
-
-def _inventory_subs(carried: list, barter_gold: int) -> bytes:
-    """COCT + CNTO for what the actor carries.
-
-    TES5 has no barter-gold field, so a chest-less vendor's ACBS.BarterGold
-    becomes carried gold.
-
-    See: docs/commentary/tes5_import_actors.md#vendor-factions
-    """
-    items = list(carried)
-    if barter_gold > 0:
-        items.append((GOLD001_FID, barter_gold))
-    if not items:
-        return b''
-    subs = pack_uint32_subrecord('COCT', len(items))
-    for fid, count in items:
-        subs += pack_subrecord('CNTO', struct.pack('<Ii', fid, count))
     return subs
 
 
@@ -306,8 +290,7 @@ def _identity_subs(rec: dict, skyrim_race: int, gender: str, carried: list,
     subs += attack_subs(skyrim_race, HUMANOID_ATTACKS,
                         carrier_bloods(rec) + actor_diseases(rec, spell_record))
     subs += ecor_subrecord(get_formid(rec, 'FormID'), npc_packages(authored_packages(rec)))
-    subs += _inventory_subs(carried,
-                            get_int(rec, 'ACBS.BarterGold') if vendor_fid else 0)
+    subs += inventory_subs(carried, get_int(rec, 'ACBS.BarterGold') if vendor_fid else 0)
     subs += pack_subrecord('AIDT', build_aidt(rec))
 
     for pfid in npc_packages(authored_packages(rec)):

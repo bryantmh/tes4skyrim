@@ -57,8 +57,9 @@ from asset_convert.havok.behavior_clips import (
     swim_blend_plan,
 )
 
-from asset_convert.havok.gun_vocabulary_falloutnv import SHOT_EVENT
-from asset_convert.havok.behavior_gun_falloutnv import build_gun
+from asset_convert.havok.gun_vocabulary_falloutnv import SHOT_EVENT, aim_state, aim_stem
+from asset_convert.havok.creature_aim_falloutnv import settle_aims, stance_pose
+from asset_convert.havok.behavior_gun_falloutnv import build_gun, stance_modifier
 from asset_convert.havok.weapon_node_falloutnv import aim_weapon, skeleton_top
 
 from asset_convert.havok.behavior_attacks import (
@@ -149,6 +150,8 @@ hkx_xml.SIGNATURES.update({
     'hkbRigidBodyRagdollControlsModifier': '0xaa87d1eb',
     'hkbBoneIndexArray': '0xaa8619',
     'hkbBoneWeightArray': '0xcd902b77',
+    'BSBoneSwitchGenerator': '0xf33d3eea',
+    'BSBoneSwitchGeneratorBoneData': '0xc1215be6',
     'BSIsActiveModifier': '0xb0fde45a',
     'hkbStateMachineEventPropertyArray': '0xb07b4388',
 })
@@ -343,7 +346,7 @@ def build_behavior_xml(behavior_name: str, clips: dict,
     var_values = [30 if n == 'iState' else iv for n, _t, iv in variables]
     gdata = graph_data(gb, events, variables, var_values)
     mod_gen = root_generator(gb, sm, live_tracking(gb, ragdoll),
-                             eems + [gait_eem])
+                             eems + [gait_eem, stance_modifier(gb, clips)])
     root_states = [gb.root_state(0, 'Root', mod_gen.ref)]
     death, root_wild_ref = death_states(gb, ragdoll, clips, getup_plan)
     return behavior_graph(gb, behavior_name, root_states + death,
@@ -686,9 +689,10 @@ class _ClipSet:
         self._claim_bow()
         attack_kfs = set(self.clips['attacks']) | set(self.clips.get('gun', {}).values())
         bow_stems = bow_anim_stems(self.clips)
+        aims = {aim_state(cls): aim_stem(cls) for cls in self.clips.get('gun_aim', {})}
         for st_name, kf, looping, _enter, end_evt in self._convert_list():
             src_stem = clip_state_name(kf)
-            stem = {**self.cast_stem_map, **bow_stems}.get(st_name, src_stem)
+            stem = {**self.cast_stem_map, **bow_stems, **aims}.get(st_name, src_stem)
             self._decode_source(src_stem, kf)
             if src_stem in self.decode_failed:
                 self.failures.append((kf, self.decode_failed[src_stem]))
@@ -700,6 +704,8 @@ class _ClipSet:
                 self._split_cast(clip)
             if st_name in bow_stems and stem not in self.decoded:
                 self._split_bow(clip)
+            if st_name in aims:
+                self.decoded[stem] = (stance_pose(self.decoded[clip_state_name(self.clips['idle'])][0], clip), None)
             if stem in self.decoded:
                 clip, motion = self.decoded[stem]
             self.clip_meta.append(self._meta(st_name, stem, clip, looping,
@@ -1074,6 +1080,7 @@ def generate_creature_project(creature_dir: str, name: str, out_root: str,
     ragdoll = ragdoll_info(skeleton_nif, bones)
     cs = _ClipSet(clips, fps, sound_slots, attr_speed)
     cs.decode_states()
+    settle_aims(clips, cs.decoded, bones)
     _apply_sound_slots(cs.clip_meta, clips, sound_slots)
     vocal_states, vocal_events = cs.add_vocal_and_pose(
         sound_slots, sound_chances, bool(ragdoll))

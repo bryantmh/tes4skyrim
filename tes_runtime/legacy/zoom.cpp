@@ -187,10 +187,11 @@ void ZoomTick() {
     if (sightFov > 0.0f) {
         const float inside = g_zoom.blend < kBlendEdge ? kBlendEdge
                              : g_zoom.blend > 1.0f - kBlendEdge ? 1.0f - kBlendEdge : g_zoom.blend;
-        SetActorGraphFloat(player, "fGunZoom", inside);
-        if (!g_zoom.firing && g_zoom.selector != static_cast<int>(goal)) {
+        const GunTraits* gun = HeldGun(player);
+        if (gun) SetActorAim(player, *gun, inside);
+        if (gun && !g_zoom.firing && g_zoom.selector != static_cast<int>(goal)) {
             g_zoom.selector = static_cast<int>(goal);
-            SetActorGraphInt(player, "iGunZoom", g_zoom.selector);
+            SetActorAimClips(player, *gun, g_zoom.selector != 0);
         }
         const float scale = 1.0f + (sightFov / kFnvDefaultFov - 1.0f) * g_zoom.blend;
         ApplyFov(g_camera.savedWorld * scale, g_camera.savedFirst * scale);
@@ -242,7 +243,7 @@ void ZoomNoteFiring(bool firing) {
     const int want = (g_zoom.target && PlayerGunSightFov() > 0.0f) ? 1 : 0;
     if (firing || g_zoom.selector == want || !g_player || !*g_player) return;
     g_zoom.selector = want;
-    SetActorGraphInt(*g_player, "iGunZoom", want);
+    if (const GunTraits* gun = HeldGun(*g_player)) SetActorAimClips(*g_player, *gun, want != 0);
 }
 
 }  // namespace tesruntime

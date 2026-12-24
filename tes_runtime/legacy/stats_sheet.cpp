@@ -17,6 +17,7 @@
 #include "custom_skills.h"
 #include "karma.h"
 #include "dialogue_state.h"
+#include "engine.h"
 #include "leveling.h"
 #include "levelup_menu.h"
 #include "log.h"
@@ -428,15 +429,6 @@ void OnTick() {
 
 // ------------------------------------------------------------- the tick
 
-// The hotkey, only while this game window has the keyboard: the key state
-// is the whole desktop's.
-bool HotkeyDown() {
-    DWORD process = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &process);
-    return process == GetCurrentProcessId() &&
-           (GetAsyncKeyState(g_hotkey) & 0x8000) != 0;
-}
-
 // Out in the world with nothing open: no menu pausing the game, no
 // conversation, a game loaded.
 bool InGameplay() {
@@ -474,7 +466,7 @@ void OpenSheet(std::uint8_t depth) {
 // See: docs/commentary/morrowind_runtime.md#movies-are-touched-at-ui-time
 void Tick() {
     const bool usable = g_menus && SheetEnabled();
-    const bool down = HotkeyDown();
+    const bool down = GameKeyDown(g_hotkey);
     const bool pressed = down && !g_keyWasDown && usable;
     g_keyWasDown = down;
     if (g_chargen && TickChargen()) return;

@@ -111,6 +111,21 @@ def timed_triggers(gb, timed, *end_events):
 # The builder
 # ---------------------------------------------------------------------------
 
+def weighted_switch(gb, name, default_ref, overlay_ref, weight_ref, binding_ref='null'):
+    """BSBoneSwitchGenerator: `default_ref` with `overlay_ref` on the bones `weight_ref` weighs (or `binding_ref` binds)."""
+    child = gb.add('BSBoneSwitchGeneratorBoneData')
+    child.param('variableBindingSet', binding_ref)
+    child.param('pGenerator', overlay_ref)
+    child.param('spBoneWeight', weight_ref)
+    sw = gb.add('BSBoneSwitchGenerator')
+    sw.param('variableBindingSet', 'null')
+    sw.param('userData', 1)
+    sw.param('name', name)
+    sw.param('pDefaultGenerator', default_ref)
+    sw.param_array('ChildrenA', [child.ref])
+    return sw
+
+
 class GraphBuilder:
     """Adds behavior-graph nodes to one packfile, resolving names to indices.
 
@@ -231,6 +246,17 @@ class GraphBuilder:
         clip.param('mode', 'MODE_LOOPING' if looping else 'MODE_SINGLE_PLAY')
         clip.param('flags', 0)
         return clip
+
+    def manual_selector(self, name, generators, var):
+        """An hkbManualSelectorGenerator over `generators`, indexed by variable `var`."""
+        msg = self.pf.add('hkbManualSelectorGenerator')
+        msg.param('variableBindingSet', self.binding_set([('selectedGeneratorIndex', var)]).ref)
+        msg.param('userData', 0)
+        msg.param('name', name)
+        msg.param_array('generators', generators)
+        msg.param('selectedGeneratorIndex', 0)
+        msg.param('currentGeneratorIndex', 0)
+        return msg
 
     def _effect_ref(self, to_state, root):
         """Nested: `blend_fx`.  Root: the motion-flagged blend into or out of an action.

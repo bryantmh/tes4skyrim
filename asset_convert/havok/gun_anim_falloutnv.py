@@ -32,6 +32,7 @@ from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, VERBATIM_BONES,
                                                load_pose_deltas,
                                                retarget_clip,
                                                hold_track, lay_over, retarget_error)
+from asset_convert.havok.gun_pair_falloutnv import PairComposer, lower_and_raise, pair_stems, single_stem
 from asset_convert.havok.gun_sprint_falloutnv import sprint_clip
 from asset_convert.havok.creature_sounds import foot_enum_map
 from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
@@ -58,7 +59,7 @@ LOCO_ACTIONS = ('forward', 'backward', 'left', 'right', 'fastforward',
                 'turnright')
 
 _STEM = re.compile(r'^(?P<prefix>pasneak|sneak|pa)?'
-                   r'(?P<cls>1hp|2hr|2ha|2hh|2hl|1gt|1lm|1md)(?P<rest>[a-z0-9]+)$')
+                   r'(?P<cls>1hp|2hr|2ha|2hh|2hl|1gt|1lm|1md|2gr|2gl|2gb)(?P<rest>[a-z0-9]+)$')
 _ACTION = re.compile(
     r'^(?P<action>aim|attack(?:left|right|loop|spin2|spin|throw[0-9]?|[0-9])'
     r'|reload|equip|unequip|holster|idle|jam|placemine[0-9]?'
@@ -71,7 +72,7 @@ GUN_MANIFEST = 'guns_manifest.json'
 #: FNV's sneaking base layer: a class without a sneak set of its own plays its clips over it.
 SNEAK_LAYER = 'sneakmtidle'
 #: The actions a sneaking stance plays: these take SNEAK_LAYER when the class has no sneak set.
-SNEAK_STANCE_ACTIONS = frozenset({'aim', 'reload', 'equip', 'unequip', 'holster', 'turnleft', 'turnright',
+SNEAK_STANCE_ACTIONS = frozenset({'aim', 'reload', 'jam', 'equip', 'unequip', 'holster', 'turnleft', 'turnright',
                                   *ATTACK_ACTIONS})
 
 #: (source clip folder under characters, project subfolder, manifest key).
@@ -178,7 +179,7 @@ def _wanted(c: dict, classes, reloads, attacks, any_default) -> bool:
         return False
     if act in SHARED_ACTIONS or act in LOCO_ACTIONS:
         return True
-    if act == 'reload':
+    if act in ('reload', 'jam'):
         return (c['cls'], c['letter']) in reloads
     return attack and ((c['cls'], act) in attacks or c['cls'] in any_default)
 
@@ -303,7 +304,23 @@ def retarget_gun_clip(kf_path: str, skeleton_nif: str, fps: float = 30.0,
     out = retarget_clip(clip, rig['src'], rig['dst'], rig['bone_map'],
                         rig['deltas'], translated=rig['translated'],
                         anchor=rig['anchor'], ik_chains=arm_chains(rig, kf_path))
+    if layer and layer.get('pair'):
+        out = pair_clip(out, layer['pair'], skeleton_nif, fps)
     return clip, out, motion, event_annotations(events, False), events
+
+
+def pair_clip(clip, pair: dict, skeleton_nif: str, fps: float):
+    """The retargeted one-handed `clip` for a gun in each hand (gun_pair_falloutnv.pair_stems' `pair` entry).
+
+    See: docs/commentary/asset_convert_falloutnv.md#gun-pair
+    """
+    rig = gun_rig(skeleton_nif)
+    composer = PairComposer(rig['dst'], rig['anchor'] is not None)
+    if 'draws' not in pair:
+        return composer.pair(clip, pair['moves'])
+    lower, lift = (composer.pair(retarget_gun_clip(kf, skeleton_nif, fps, fills, layer=layer)[1])
+                   for kf, fills, layer in pair['draws'])
+    return lower_and_raise(lower, lift, clip.duration)
 
 
 def compose_layer(clip, layer: dict, src: Skeleton, fps: float) -> None:
@@ -411,10 +428,10 @@ def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
         'duration': float(clip.duration), 'frames': len(clip.times),
         'tracks': len(clip.tracks), 'sounds': events['sounds'],
         'feet': events['feet'], 'hits': events['hits'],
-        'keys': key_times(src_clip, {'attach', 'detach', 'release', 'fire', 'loop'}),
+        'keys': key_times(src_clip, {'attach', 'detach', 'release', 'fire', 'loop', 'eject'}),
         'blend': _blend_times(src_clip),
-        'parts': _part_tracks(src_clip, stem),
-        'part_event': stem + (FIRST_PERSON_PART_SUFFIX if rig['anchor'] else ''),
+        'parts': [] if layer and 'draws' in layer.get('pair', ()) else _part_tracks(src_clip, stem),
+        'part_event': single_stem(stem) + (FIRST_PERSON_PART_SUFFIX if rig['anchor'] else ''),
         'motion': None if motion is None else {
             'bone': motion['bone'], 'times': motion['times'].tolist(),
             'translations': (motion['translations'].tolist()
@@ -604,6 +621,7 @@ def _plan_view(bindings, corpus: dict, names) -> list:
     plan += _mt_stand_ins(corpus, classes)
     plan += _sneak_plan(corpus, classes, plan)
     plan += _sprint_plan(plan, corpus, classes)
+    plan += pair_stems(plan, classify_stem)
     return list({p[0]: p for p in reversed(plan)}.values())[::-1]
 
 

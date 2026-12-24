@@ -53,6 +53,7 @@ from .record_types.spell_tomes import create_spell_tomes
 from .record_types.spell_tomes_morrowind import chain_tables
 from .record_types.npc_morrowind import load_tes3_tables
 from .record_types.weather_morrowind import set_weather_masters, with_weather_masters
+from .record_types.repair_service import create_condition_global
 from .record_types.world_falloutnv import is_fallout_export
 from .base.objectives_falloutnv import create_objective_globals, objective_mirrors
 from script_convert.commands_falloutnv import set_objective_mirrors
@@ -315,6 +316,15 @@ def _register_run_tables(by_type: dict, ctx, writer) -> None:
                       getattr(ctx, 'master_index', None))
 
 
+def _create_fallout_globals(by_type: dict, writer, master_index, master_export) -> None:
+    """Karma, radiation and weapon condition, which scripts read as globals; nothing for another source."""
+    fallout = is_fallout_export(by_type)
+    WELL_KNOWN_PROPERTIES.update(create_karma_records(writer, master_index, by_type, master_export, fallout=fallout))
+    WELL_KNOWN_PROPERTIES.update(create_condition_global(writer, master_index, fallout))
+    WELL_KNOWN_PROPERTIES.update(create_radiation_records(writer, master_index, by_type, master_export,
+                                                          fallout=fallout))
+
+
 def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_done):
     """Create the VTYP/GLOB/FACT support records, or adopt the master's.
 
@@ -348,12 +358,7 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
         writer, getattr(ctx, 'master_index', None), wanted=tes4_source,
         fallout=is_fallout_export(by_type)))
     index_constant_globals(by_type, getattr(ctx, 'master_export', None))
-    WELL_KNOWN_PROPERTIES.update(create_karma_records(
-        writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None),
-        fallout=is_fallout_export(by_type)))
-    WELL_KNOWN_PROPERTIES.update(create_radiation_records(
-        writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None),
-        fallout=is_fallout_export(by_type)))
+    _create_fallout_globals(by_type, writer, getattr(ctx, 'master_index', None), getattr(ctx, 'master_export', None))
     WELL_KNOWN_PROPERTIES.update(create_recipe_benches(
         writer, getattr(ctx, 'master_index', None), by_type, getattr(ctx, 'master_export', None)))
     WELL_KNOWN_PROPERTIES.update(create_note_records(
@@ -371,7 +376,7 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
         WELL_KNOWN_PROPERTIES.update(create_misc_stat_globals(
             writer, getattr(ctx, 'master_index', None), by_type))
     create_combat_styles(writer, by_type, getattr(ctx, 'master_export', None),
-                         getattr(ctx, 'master_index', None), wanted=tes4_source)
+                         getattr(ctx, 'master_index', None), wanted=tes4_source or is_fallout_export(by_type))
     WELL_KNOWN_PROPERTIES.update(create_combat_approach(writer, getattr(ctx, 'master_index', None)))
     set_stand_still_list(create_stand_still(writer, getattr(ctx, 'master_index', None)))
     WELL_KNOWN_PROPERTIES.update(kept_list(writer))

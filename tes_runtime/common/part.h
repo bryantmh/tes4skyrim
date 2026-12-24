@@ -43,9 +43,10 @@ struct Part {
     void (*revert)() = nullptr;
 };
 
-// The parts, each defined in its own folder's <part>_part.cpp.
+// The parts, each defined in its own folder's <part>_part.cpp; weapon condition's in legacy/condition.cpp.
 const Part& TesPart();
 const Part& FalloutPart();
 const Part& MorrowindPart();
+const Part& ConditionPart();
 
 }  // namespace tesruntime

@@ -207,7 +207,6 @@ kNiNodeCtor
 kNiSetName
 kNiUpdate
 kCellHavokWorld
-kHavokAddVelocity
 kCollisionObjectOf
 kRigidBodyOf
 kRigidBodyReset
@@ -224,3 +223,18 @@ kModelDemand
 # each setting to the setting-changed dispatch read off its calls at +0x140 and
 # +0x154.
 kFovCommand
+
+# Pairs, gun changes, casings and gun scripts (legacy/gun_pair.cpp, fire.cpp, gun_casing.cpp, gun_script.cpp).
+kUnequipSpellNative
+kCombatRangedItem
+kCombatRangedItemVtable
+kEquipSlotOf
+kCombatWeaponRange
+kRangedAttackChance
+kCombatOffensive
+kPerformDefaultAction
+kActionIdle
+kSetFiringNode
+kDebrisCtor
+kActorCollisionFilter
+kLoadTexture

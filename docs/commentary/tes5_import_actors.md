@@ -546,8 +546,26 @@ settings:
 
 Not expressible per style: actor skill, fatigue and speed terms, timers,
 power-attack direction chances, standoff and switch distances, range mults,
-rushing attacks, yield and Do Not Acquire. FO3/FNV and Morrowind sources keep
-the old vanilla fallback.
+rushing attacks, yield and Do Not Acquire. Morrowind sources keep the old vanilla
+fallback.
+
+### <a id="fallout-combat-styles"></a>FO3/FNV styles (2026-12-24)
+
+**Code:** `combat_style.py` (`_equipment`, `_is_fallout`), export in
+`tes4_export/record_types/combat_style_falloutnv.py`.
+
+Fallout keeps Oblivion's `CSTD` and `CSAD` numbers, so they convert as above, with `CSAD` always applied and none of
+Oblivion's flags (Fallout reuses the bits). An actor without a style fights by `DefaultCombatstyle` (0000003D), as
+`TESCombatStyle::GetDefaultCombatStyle` has it.
+
+`CSSD` is new. Its Weapon Restrictions (852 New Vegas NPCs name a Ranged Only style) divide the worth of the wrong kind
+of weapon by 10,000 (`CombatFormulas::CalcCombatWeaponDPS`, @fnv 0x00646060): a last resort, not a ban, which is what
+the `CSGD` equipment multipliers do in Skyrim. A Melee Only actor still shoots at a far foe, which the runtime adds
+([why](tes_runtime_guns.md#npc-melee-only)). Not expressible: the cover chance and timers, targeting FOV, combat
+radius, and the range multipliers (33 New Vegas snipers author 0 to 3, every common style 1).
+
+The attack chance is for melee only: a Fallout NPC with a gun rolls none
+([NPC fire rate](tes_runtime_guns.md#npc-fire-rate)).
 
 ### <a id="combat-style-stance"></a>Defensive is capped at Offensive (2026-09-29, confirmed in game: Nehrim trolls)
 

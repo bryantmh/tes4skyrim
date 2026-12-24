@@ -5,7 +5,10 @@
 #include <algorithm>
 
 #include "dialogue_state.h"
+#include "engine.h"
 #include "game_actor.h"
+#include "inventory_use.h"
+#include "peers.h"
 #include "script_context.h"
 #include "script_runner.h"
 
@@ -88,6 +91,17 @@ void AddConversation(test::TestBackend& b) {
     b.lastText = g_talk.lastText;
 }
 
+// `equip`: the player's click on a carried item in the inventory.
+void Equip(const std::string& item) {
+    const GameHooks& h = Hooks();
+    const std::uint32_t id = h.itemFormId ? h.itemFormId(item) : 0;
+    if (id && g_api.lookupForm && UseItem(g_api.lookupForm(id))) return;
+    if (h.equipItem) h.equipItem("player", item);
+}
+
+// `strike`: the player's attack with the weapon in hand.
+bool Strike(const std::string& npc) { return PeerCalls().strike && PeerCalls().strike(npc.c_str()); }
+
 // The steps' game calls, as the game hooks stand now (some bind after the first tick).
 test::TestBackend Backend() {
     const GameHooks& h = Hooks();
@@ -110,6 +124,8 @@ test::TestBackend Backend() {
     b.sleepFor = h.sleepFor;
     b.wait = h.playerWait;
     b.punch = h.playerPunch;
+    b.strike = Strike;
+    b.equip = Equip;
     b.press = h.playerPress;
     b.walk = h.playerWalk;
     b.steer = h.playerSteer;

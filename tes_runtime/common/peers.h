@@ -17,6 +17,10 @@ struct Peers {
     // reference is a runtime FormID, 0 for the player).
     std::uint32_t (*gameMs)() = nullptr;
     bool (*setPace)(float speed) = nullptr;
+    // The actor's combat target, or null.
+    void* (*combatTarget)(void* actor) = nullptr;
+    // A menu that stops the world is open.
+    bool (*gamePaused)() = nullptr;
     bool (*killPlayerAttackers)(std::uint32_t ally) = nullptr;
     bool (*punch)(const char* target) = nullptr;
     // `strike`: the same attack with the weapon in hand.
@@ -41,6 +45,15 @@ struct Peers {
     // The Fallout part's limb severing (legacy/sever.h), told by the shared
     // death sink (legacy/game_calls_query.cpp) the moment an actor begins dying.
     void (*actorDying)(void* actor) = nullptr;
+    // Weapon condition (legacy/condition.h): told of each shot a gun fires, and the 0-1 condition of the
+    // `weapon` an actor holds.
+    void (*gunShot)(void* actor, void* weapon, bool left) = nullptr;
+    float (*heldCondition)(void* actor, void* weapon) = nullptr;
+    // The chance, 0-1, that the gun jams now: as its reload ends, or on a trigger pull.
+    float (*jamChance)(void* actor, void* weapon, bool afterReload) = nullptr;
+    // The player's attribute by its TES3 index (0 Strength .. 7 Luck), 0-100, Fallout's SPECIAL a tenth of it; false
+    // while the character sheet is off, when no attribute is real.
+    bool (*playerAttribute)(int index, float* out) = nullptr;
 };
 
 Peers& PeerCalls();

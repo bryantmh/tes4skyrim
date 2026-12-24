@@ -2125,6 +2125,19 @@ ref that did not move answers its plain distance; a jump of a cell or more (a Mo
 keep it. Only `<`/`<=` against a number with GetDistance on the left change. Sites: Nehrim 81 in 57 scripts
 (gondolas, mine trains, platforms, statues, boats, traps), Fallout 3 1 (MQ11LDPrimeScript), Oblivion and New Vegas 0.
 
+## <a id="onload-places-itself"></a>An OnLoad that turns its own object
+
+**Code:** `script_convert/poll_motion.py:load_glides`, `assemble.py:_block_body`.
+
+Papyrus's `SetAngle` and `SetPosition` reload the object's 3D, and every load raises `OnLoad`, so an `OnLoad` block that
+turns its own object started itself again without end. New Vegas's Euclid's C-Finder target (`EuclidTargetSCRIPT`) ran
+9,485 times in 15 s, resetting its one-second timer each time, and the strike never came. Such a block now glides
+(`TES4Polyfill.GlideAxis`), as a poll does, which leaves the 3D alone. An actor's script keeps the natives: they do not
+reload an actor.
+
+Sites (non-actor scripts): `EuclidTargetSCRIPT` and `DLC03TeslaChainEffectScript` in New Vegas, `SE39ObjectScript` and
+`SEBruscusDannusItemSCRIPT` in Oblivion; none in Fallout 3 or Nehrim.
+
 ## GameMode steps are rates (2026-09-26, confirmed in game)
 <a id="gamemode-steps-are-rates"></a>
 
@@ -3003,6 +3016,14 @@ guaranteed order, so the detach for the old cell could land after
 OnLoad/OnCellAttach had re-armed the poll for the new one and kill a loaded
 actor's loop mid-scene (the CharacterGen escort NPCs went mute this way). The
 gate in OnUpdate stops the loop itself one tick after the reference leaves.
+
+<a id="a-deleted-objects-poll-ends"></a>**A deleted object's poll ends** (`poll_interval.deleted_stop`). A disabled
+reference keeps its GameMode, so the gate lets it run; a reference that ran `MarkForDelete` on itself is gone in
+Fallout. In Skyrim `Delete()` only flags it while a script property still holds it (`set rSelf to GetSelf` is
+enough), and OnCellAttach armed its poll again at every visit. Euclid's C-Finder's marker placed its explosion five
+times per shot and five more at each return to the place. A script that names `MarkForDelete` now returns from
+OnUpdate, without arming again, once `IsDeleted()`. Self-deleting scripts with a GameMode block: 27 in New Vegas (the
+Nellis, Hoover Dam and shared artillery strikes among them), 15 in Fallout 3, none in Oblivion or Nehrim.
 
 <a id="own-distance-after-a-door"></a>**A script's own "farther than" test after its reference went through a
 door** (`emit/expr.py` `_own_far_distance`, `TES4Polyfill.OwnDistance`). Both games answer FLT_MAX for a distance

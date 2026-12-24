@@ -26,7 +26,7 @@ from script_convert.command_rows import (
 )
 from script_convert import symbols as _symbols
 from script_convert.conversation_sequence import hold_runs
-from script_convert.poll_motion import relative_sets, scale_frame_fades
+from script_convert.poll_motion import GLIDE_GOALS, POLL_GLIDE, load_glides, relative_sets, scale_frame_fades
 from script_convert.away_polls import pass_while_away
 from script_convert.timer_limits import limit_timer_steps
 from script_convert.effect_end import end_on_event_target
@@ -41,7 +41,7 @@ from script_convert.evp_window import pick_before_flip
 from script_convert.poll_wake import wake_parts, wake_readers
 from script_convert.trigger_events import trigger_events
 from script_convert.package_done import move_off_package, original_of_copy, package_done_events, repeats
-from script_convert.poll_interval import counts_effect_frames, rearm_interval
+from script_convert.poll_interval import counts_effect_frames, deleted_stop, rearm_interval
 from script_convert.say_to_done import block_header as say_to_done_header
 from script_convert.emit import script as _script
 from script_convert.emit.expr import SWEEP_SITES, SWEEP_SLOTS
@@ -327,6 +327,7 @@ def _load_time_facts(sc, tree, called: set, btypes: set) -> None:
     timer decremented by it gets its `as Int` cast.
     """
     sc.uses_getsecondspassed = 'getsecondspassed' in called
+    sc.deletes_refs = 'markfordelete' in called
     polls = [b for b in (tree.blocks if tree else ())
              if b.btype.lower() in POLL_BLOCKS]
     sc.moves_in_poll = any(e.called in ('setpos', 'setangle', 'rotate')
@@ -611,6 +612,15 @@ def _udf_params(block_filter: str) -> list:
     return text.split()
 
 
+def _block_body(conv, tree, block, extends: str, event: str) -> list:
+    """One block's statements, emitted inside `event`, whose parameters name what a bare `GetActionRef` means."""
+    conv._current_event = event
+    goals = load_glides(conv.sc, block, extends)
+    body = _script.emit_body(conv, block.body, extends, 1)
+    conv._current_event = conv.sc.glide_secs = ''
+    return goals + body if body else body
+
+
 def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
     """One Papyrus event per TES4 block, duplicates merged.
 
@@ -629,15 +639,10 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
             # bare bookkeeping bodies, `sleep_listener` takes the sleep idiom,
             # and a menu-ID block has no convertible trigger at all.
             continue
-        # The EVENT is context for the body: TES4's GetActionRef is legal in
-        # every block, but Papyrus scopes each event's parameters, so the
-        # subject a bare `GetActionRef` means depends on which event we are
-        # inside (see `_get_action_ref_param`).
-        conv._current_event = header[0]
         body = _script.emit_body(conv, block.body, extends, 1)
-        conv._current_event = ''
         consumes = (block.btype.lower() == 'onactivate'
                     and _consumes_activation(conv, tree))
+        body = _block_body(conv, tree, block, extends, header[0])
         if not body and not consumes:
             continue
         body = move_off_package(block, _guarded(conv, block, body), extends)
@@ -842,7 +847,7 @@ def poll(conv, tree, extends: str) -> list:
 
     out = _clock_state(sc, interval)
     out.append('Event OnUpdate()')
-    out += _arm(conv, _INSURANCE_SECS, load_gated)
+    out += deleted_stop(sc, load_gated) + _arm(conv, _INSURANCE_SECS, load_gated)
 
     passes = _menu_passes(conv, tree) or _carried_passes(conv)
     rearm = rearm_interval(sc, extends)
@@ -1105,18 +1110,14 @@ def _dialogue_gate(conv, extends: str, load_gated: bool) -> list:
 
 
 def _glide_prologue(sc) -> list:
-    """This pass's SetPos/SetAngle glide goals, and `sc.glide_secs` armed so the body emits glides.
-
-    A glide lasts the measured gap since the last pass, so it ends as the next
-    one starts however late the VM delivers it.
+    """The glide goals of a moving poll's pass, each glide lasting the gap to the next.
 
     See: docs/commentary/morrowind_runtime.md#move-and-rotate-are-rates
     """
     if not sc.moves_in_poll:
         return []
-    sc.glide_secs = 'TES4_SecondsPassed'
-    return ['  ObjectReference[] TES4_GlideRefs = new ObjectReference[8]',
-            '  Float[] TES4_GlideGoals = new Float[96]']
+    sc.glide_secs = POLL_GLIDE
+    return list(GLIDE_GOALS)
 
 
 def _clock_state(sc, interval: str) -> list:

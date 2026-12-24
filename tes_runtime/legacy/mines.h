@@ -4,6 +4,7 @@
 // range the mine's owner may fight arms the countdown the engine then
 // explodes the round on: fMinesDelayMin plus the round's timer scaled by the
 // actor's Explosives.
+// A charge (C-4) waits instead for DetonatePlacedExplosives.
 // See: docs/commentary/tes_runtime_guns.md#mines
 
 #pragma once
@@ -18,6 +19,9 @@ void LoadMineSidecar(const Json& block);
 
 // After DataLoaded: looks up the noted mine projectiles.
 void ResolveMines();
+
+// Sets off every charge `shooter` has placed. Main thread.
+void DetonateCharges(void* shooter);
 
 // Hooks Skyrim's proximity check. False when an address is unresolved.
 bool InstallMines();

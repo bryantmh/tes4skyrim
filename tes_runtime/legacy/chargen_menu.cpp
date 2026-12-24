@@ -86,77 +86,14 @@ std::string Path(const std::string& name, const char* property) {
     return "_root." + name + property;
 }
 
-// One list of OpenMW's MW_List: whole rows, a chosen one, a hovered one, and
-// a scrollbar whose thumb can be dragged.
-struct ListPane {
-    Rect view;
-    Rect bar;
-    int count = 0;
-    int top = 0;
-    int chosen = -1;
-    int hover = -1;
-    ThumbDrag drag;
-
-    int Range() const { return std::max(0, count - cl::kListRows); }
-
-    double Fraction() const { return Range() > 0 ? static_cast<double>(top) / Range() : 0; }
-
-    void Scroll(int rows) { top = std::clamp(top + rows, 0, Range()); }
-
-    int RowAt(double x, double y) const {
-        if (!view.Contains(x, y)) return -1;
-        const int row = top + (static_cast<int>(y) - view.y) / cl::kRowH;
-        return row < count && row < top + cl::kListRows ? row : -1;
-    }
-
-    // A press on a row chooses it; on the thumb, grabs it; elsewhere on the
-    // scrollbar, steps or pages.
-    bool Click(double x, double y) {
-        const int row = RowAt(x, y);
-        if (row >= 0) {
-            chosen = row;
-            return true;
-        }
-        if (!bar.Contains(x, y) || Range() == 0) return false;
-        if (!drag.Begin(bar, x, y, Fraction())) {
-            Scroll(ScrollClick(bar, y, Fraction(), cl::kListRows));
-        }
-        return true;
-    }
-
-    // The pointer moved: a held thumb follows it.
-    void Follow(double y) {
-        if (drag.Active()) top = static_cast<int>(std::lround(drag.Fraction(y) * Range()));
-    }
-
-    // The wheel over the rows or the scrollbar.
-    void Wheel(double x, double y, double delta) {
-        if (view.Contains(x, y) || bar.Contains(x, y)) Scroll(-static_cast<int>(delta));
-    }
-
-    void Push(CustomMenu& menu, const std::vector<std::string>& names) const {
-        for (int r = 0; r < cl::kListRows; ++r) {
-            const int index = top + r;
-            const std::string row = "Row" + std::to_string(r);
-            const bool shown = index < count;
-            menu.SetText(Path(row, ".text").c_str(), shown ? names[index].c_str() : "");
-            unsigned color = Colors().normal;
-            if (index == hover) color = Colors().normalOver;
-            if (index == chosen) color = Colors().normalPressed;
-            menu.SetNumber(Path(row, ".textColor").c_str(), color);
-        }
-        PushScrollbar(menu, bar, "_root.ListScroll", "_root.ListThumb", Range() > 0, Fraction());
-    }
-};
-
 ListPane g_classes{{cl::kClassListViewX, cl::kClassListViewY, cl::kClassListViewW,
                     cl::kClassListViewH},
                    {cl::kClassListScrollX, cl::kClassListScrollY, cl::kClassListScrollW,
-                    cl::kClassListScrollH}};
+                    cl::kClassListScrollH}, cl::kRowH, cl::kListRows};
 ListPane g_signs{{cl::kBirthListViewX, cl::kBirthListViewY, cl::kBirthListViewW,
                   cl::kBirthListViewH},
                  {cl::kBirthListScrollX, cl::kBirthListScrollY, cl::kBirthListScrollW,
-                  cl::kBirthListScrollH}};
+                  cl::kBirthListScrollH}, cl::kRowH, cl::kListRows};
 
 // What was asked for: the menu, and the TES4 plugin whose script asked (null
 // for a TES3 script or the console). `open` once the menu has been posted open.

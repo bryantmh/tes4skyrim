@@ -13,6 +13,7 @@ from ..base.constants import LOD_SIZE_THRESHOLD
 from ..base.mesh_bounds import get_mesh_physics_flags
 from .script_moved import is_script_moved
 from .item_ui_keywords import item_keywords
+from ..base.item_entries import condition_sub, item_sub, worn
 from .common import (
     VENDOR_KYWD,
     common_header_subs,
@@ -859,7 +860,7 @@ def convert_CONT(rec: dict) -> bytes:
         # and treats count < 1 as "adds nothing" (CK: "Container object has a
         # count of less then 1 ... will cause issues in game").
         count = abs(get_int(rec, f'Item[{i}].Count', 1)) or 1
-        extra += pack_subrecord('CNTO', struct.pack('<Ii', fid, count))
+        extra += item_sub(fid, count, *worn(rec, f'Item[{i}]'))
         i += 1
     # DATA: Flags(1) + Weight(4) = 5 bytes in TES4
     # TES5: same DATA structure
@@ -883,7 +884,7 @@ def convert_CONT(rec: dict) -> bytes:
 
 
 def leveled_entries(rec: dict) -> list:
-    """(level, FormID, count) per entry, skipping the null-FormID slots.
+    """(level, FormID, count) per entry, skipping the null-FormID slots; a worn one adds its condition.
 
     LVLO is `Level(U16) pad(U16) FormID(U32) Count(U16) pad(U16)`, 12 bytes.
 
@@ -896,7 +897,7 @@ def leveled_entries(rec: dict) -> list:
             continue
         level = get_int(rec, f'Entry[{i}].Level', 1)
         count = abs(get_int(rec, f'Entry[{i}].Count', 1)) or 1
-        entries.append((max(1, level), fid, count))
+        entries.append((max(1, level), fid, count, *worn(rec, f'Entry[{i}]')))
     return entries
 
 
@@ -916,8 +917,9 @@ def convert_leveled_list(rec: dict, tes5_sig: str, entry=None) -> bytes:
     entries = leveled_entries(rec)
     if entries:
         subs += pack_subrecord('LLCT', struct.pack('<B', min(len(entries), 255)))
-    for level, fid, count in entries:
+    for level, fid, count, *condition in entries:
         subs += pack_subrecord('LVLO', struct.pack('<HxxIHxx', level, entry(fid) if entry else fid, count))
+        subs += condition_sub(*condition)
 
     return pack_record(tes5_sig, get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 

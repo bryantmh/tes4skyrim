@@ -20,6 +20,8 @@ from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_
                                   export_RADIATION_STAGE)
 from .recipe_falloutnv import export_RCCT, export_RCPE
 from .terminal_falloutnv import emit_terminal
+from .combat_style_falloutnv import emit_combat_style_deltas
+from .weapon_falloutnv import emit_ammo_effects, emit_weapon_upkeep, export_AMMO_EFFECT
 from .common import (emit_float, emit_formid, emit_model, emit_raw_hex, escape_value,
                      emit_script, emit_string, emit_u8, emit_u16, emit_u32)
 from .equipment import export_ARMO
@@ -217,6 +219,7 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
         emit_formid(lines, sig, get_subrecord(rec, sig))
     emit_string(lines, "NNAM", get_subrecord(rec, "NNAM"))
     emit_string(lines, "MOD3", get_subrecord(rec, "MOD3"))
+    emit_weapon_upkeep(lines, rec)
 
 
 def _emit_proj_deltas(lines: list, rec: Record):
@@ -275,6 +278,7 @@ def _emit_ammo_deltas(lines: list, rec: Record):
         lines.append(f"DAT2.Projectile="
                      f"{get_formid_str(struct.unpack_from('<I', d, 4)[0])}")
         lines.append(f"DATA.Weight={struct.unpack_from('<f', d, 8)[0]}")
+    emit_ammo_effects(lines, rec)
 
 
 def _emit_wrld_deltas(lines: list, rec: Record):
@@ -607,6 +611,7 @@ _DELTA_DISPATCH = {
     "MGEF": emit_mgef_deltas,
     "WATR": emit_water_deltas,
     "ACTI": emit_activator_deltas,
+    "CSTY": emit_combat_style_deltas,
 }
 
 #: FNV's own inventory item types, exported as MISC: caravan money and cards, casino chips, weapon mods.
@@ -1042,4 +1047,5 @@ FALLOUT_BASE_EXPORTERS = {
     "RCCT": export_RCCT,
     "RCPE": export_RCPE,
     "RADS": export_RADIATION_STAGE,
+    "AMEF": export_AMMO_EFFECT,
 }

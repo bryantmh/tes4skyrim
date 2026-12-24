@@ -7,7 +7,7 @@ Pure TES4 data dump - no transformations.
 
 import struct
 
-from ..tes4_reader import Record, get_all_subrecords, get_formid_str, get_string, get_subrecord
+from ..tes4_reader import Record, entry_conditions, get_all_subrecords, get_formid_str, get_string, get_subrecord
 from ..text_encoding import decode
 from .common import (
     emit_conditions,
@@ -25,6 +25,7 @@ from .common import (
 def _emit_items(lines: list, rec: Record):
     """Emit CNTO item entries."""
     cntos = get_all_subrecords(rec, "CNTO")
+    conditions = entry_conditions(rec, "CNTO")
     lines.append(f"ItemCount={len(cntos)}")
     for i, cnto in enumerate(cntos):
         if len(cnto.data) >= 8:
@@ -32,6 +33,8 @@ def _emit_items(lines: list, rec: Record):
             count = struct.unpack_from("<i", cnto.data, 4)[0]
             lines.append(f"Item[{i}].FormID={get_formid_str(fid)}")
             lines.append(f"Item[{i}].Count={count}")
+            if conditions[i] is not None:
+                lines.append(f"Item[{i}].Condition={conditions[i]}")
 
 
 def _emit_factions(lines: list, rec: Record):
@@ -494,7 +497,7 @@ def export_SKIL(rec: Record) -> list:
 
 
 #: TES4 CSTD fields as (offset, struct format, key), per xEdit wbDefinitionsTES4.
-_CSTD_FIELDS = (
+CSTD_FIELDS = (
     (0, 'B', 'DodgeChance'), (1, 'B', 'LeftRightChance'),
     (4, 'f', 'DodgeLRTimerMin'), (8, 'f', 'DodgeLRTimerMax'),
     (12, 'f', 'DodgeForwardTimerMin'), (16, 'f', 'DodgeForwardTimerMax'),
@@ -516,7 +519,7 @@ _CSTD_FIELDS = (
 )
 
 #: TES4 CSAD (Advanced) fields, all floats, in record order.
-_CSAD_FIELDS = (
+_CSAD_NAMES = (
     'DodgeFatigueModMult', 'DodgeFatigueModBase', 'EncumberedSpeedModBase',
     'EncumberedSpeedModMult', 'DodgeWhileUnderAttackMult', 'DodgeNotUnderAttackMult',
     'DodgeBackWhileUnderAttackMult', 'DodgeBackNotUnderAttackMult',
@@ -526,9 +529,10 @@ _CSAD_FIELDS = (
     'AttackWhileUnderAttackMult', 'AttackNotUnderAttackMult', 'AttackDuringBlockMult',
     'PowerAttackFatigueModBase', 'PowerAttackFatigueModMult',
 )
+CSAD_FIELDS = tuple((4 * i, 'f', name) for i, name in enumerate(_CSAD_NAMES))
 
 
-def _emit_fields(lines: list, prefix: str, data: bytes, fields) -> None:
+def emit_fields(lines: list, prefix: str, data: bytes, fields) -> None:
     """Emit each (offset, format, key) field that fits inside `data`."""
     for off, fmt, key in fields:
         if off + struct.calcsize(fmt) <= len(data):
@@ -541,11 +545,10 @@ def export_CSTY(rec: Record) -> list:
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     cstd = get_subrecord(rec, "CSTD")
     if cstd:
-        _emit_fields(lines, "CSTD", cstd.data, _CSTD_FIELDS)
+        emit_fields(lines, "CSTD", cstd.data, CSTD_FIELDS)
     csad = get_subrecord(rec, "CSAD")
     if csad:
-        _emit_fields(lines, "CSAD", csad.data,
-                     [(4 * i, 'f', key) for i, key in enumerate(_CSAD_FIELDS)])
+        emit_fields(lines, "CSAD", csad.data, CSAD_FIELDS)
     return lines
 
 

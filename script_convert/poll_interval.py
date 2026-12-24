@@ -71,3 +71,11 @@ def quest_script_delays(by_type: dict) -> dict:
         if delay > 0 and scri:
             out[scri.upper()] = delay
     return out
+
+
+def deleted_stop(sc, load_gated: bool) -> list:
+    """The poll lines that end it once its object is deleted, for a script that deletes.
+
+    See: docs/commentary/script_convert.md#a-deleted-objects-poll-ends
+    """
+    return ['  If IsDeleted()', '    Return', '  EndIf'] if load_gated and sc.deletes_refs else []

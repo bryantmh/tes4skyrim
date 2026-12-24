@@ -1393,7 +1393,7 @@ bool WaitsOnMenu(const TestCase& test, const TestStep& step, int* verdict, std::
     const bool needsWorld = (step.kind == Kind::kRun && !sent) || step.kind == Kind::kActivate ||
                             step.kind == Kind::kUntil ||
                             step.kind == Kind::kWalk || step.kind == Kind::kSteer || step.kind == Kind::kTalk ||
-                            step.kind == Kind::kPress;
+                            (step.kind == Kind::kPress && g_case.ticksLeft < 0);
     if (!needsWorld) return false;
     if (step.kind == Kind::kUntil) *verdict = Judge(test.actor, step.text, g_game.judge ? nullptr : left);
     return *verdict != 1;

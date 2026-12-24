@@ -6,6 +6,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "menu.h"
 #include "menu_layout.h"
@@ -52,6 +53,34 @@ struct ThumbDrag {
     double Fraction(double y) const;
     bool Active() const { return bar != nullptr; }
     void End() { bar = nullptr; }
+};
+
+// One list of OpenMW's MW_List: whole rows, a chosen one, a hovered one, and
+// a scrollbar (sprites ListScroll and ListThumb) whose thumb can be dragged.
+// Its rows are the fields Row0, Row1...
+struct ListPane {
+    Rect view;
+    Rect bar;
+    int rowH = 0;
+    int rows = 0;
+    int count = 0;
+    int top = 0;
+    int chosen = -1;
+    int hover = -1;
+    ThumbDrag drag;
+
+    int Range() const;
+    double Fraction() const;
+    void Scroll(int by);
+    int RowAt(double x, double y) const;
+    // A press on a row chooses it; on the thumb, grabs it; elsewhere on the
+    // scrollbar, steps or pages.
+    bool Click(double x, double y);
+    // The pointer moved: a held thumb follows it.
+    void Follow(double y);
+    // The wheel over the rows or the scrollbar.
+    void Wheel(double x, double y, double delta);
+    void Push(CustomMenu& menu, const std::vector<std::string>& names) const;
 };
 
 // The character starting at byte `i` of the UTF-8 `text`, moving `i` past it.

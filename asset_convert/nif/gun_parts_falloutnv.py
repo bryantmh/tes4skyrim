@@ -14,6 +14,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (FIRST_PERSON_PART_SUFF
                                                           spin_part_event)
 from asset_convert.havok.kf_decode import BoneTrack, decode_kf
 from asset_convert.havok.kf_writer import transform_interpolator
+from asset_convert.nif.gun_part_states_falloutnv import add_states, clip_states, part_targets, source_parts
 from asset_convert.nif.morphs import object_palette
 from asset_convert.nif.sequences import CYCLE_CLAMP, CYCLE_LOOP, transform_manager
 from asset_convert.nif.tread_falloutnv import tread_sequences
@@ -102,9 +103,10 @@ def part_sequence(stem: str, clip, tracks: list, root, manager, controller, cycl
     return seq
 
 
-def _manager(root, nodes: dict):
-    """(manager, controller) on the root moving the part nodes."""
-    palette = object_palette([root] + list(nodes.values()))
+def _manager(root, nodes: dict, targets: dict):
+    """(manager, controller) on the root moving the part nodes, the shapes the states drive in its palette."""
+    shapes = [block for name, (block, _, _) in targets.items() if name not in nodes]
+    palette = object_palette([root] + list(nodes.values()) + shapes)
     return transform_manager(root, palette, list(nodes.values()))
 
 
@@ -123,7 +125,7 @@ def _clip_span(clip, tracks: list, start: float, stop: float) -> tuple:
                        scales=cut(t.scales)) for t in tracks])
 
 
-def _spin_phases(stem: str, suffix: str, clip, tracks: list) -> list:
+def _spin_phases(stem: str, suffix: str, clip, tracks: list, states: list) -> list:
     """A spin clip's held loop (`Fire` to `Loop` key, cycled) and stop (its first, resting frame, clamped)
     sequences, named as the spin machine's part events; [] for any other clip.
     See: docs/commentary/asset_convert_falloutnv.md#spin-release
@@ -134,8 +136,9 @@ def _spin_phases(stem: str, suffix: str, clip, tracks: list) -> list:
     event = stem + suffix
     held = _clip_span(clip, tracks, keys['fire'], keys['loop'])
     rest = _clip_span(clip, tracks, 0.0, float(clip.times[1]))
-    return [(spin_part_event(event, '_loop'), *held, CYCLE_LOOP),
-            (spin_part_event(event, '_stop'), *_first_frame(*rest), CYCLE_CLAMP)]
+    return [(spin_part_event(event, '_loop'), *held, CYCLE_LOOP, [s.cut(keys['fire'], keys['loop']) for s in states]),
+            (spin_part_event(event, '_stop'), *_first_frame(*rest), CYCLE_CLAMP,
+             [s.cut(0.0, float(clip.times[1])).held() for s in states])]
 
 
 def _first_frame(clip, tracks: list) -> tuple:
@@ -147,17 +150,19 @@ def _first_frame(clip, tracks: list) -> tuple:
                             scales=held(t.scales)) for t in tracks]
 
 
-def _view_sequences(clip_dir: str, suffix: str, nodes: dict) -> list:
-    """[(sequence name, clip, tracks, cycle)] for one view's clips that animate the mesh's part nodes."""
+def _view_sequences(clip_dir: str, suffix: str, nodes: dict, parts: dict) -> list:
+    """[(sequence name, clip, tracks, cycle, states)] for one view's clips that animate the mesh's parts."""
     index = _part_index(clip_dir)
-    out = []
-    for stem in sorted(set().union(*(index.get(n, set()) for n in nodes))):
-        clip = _decoded(os.path.join(clip_dir, stem + '.kf'))
+    names, out = {*nodes, *(name for name, (kinds, _) in parts.items() if kinds)}, []
+    for stem in sorted(set().union(*(index.get(n, set()) for n in names))):
+        kf = os.path.join(clip_dir, stem + '.kf')
+        clip = _decoded(kf)
         tracks = [t for t in (clip.tracks if clip else []) if t.bone in nodes]
-        if tracks:
-            out.append((stem + suffix, clip, tracks, CYCLE_CLAMP))
-            out += _spin_phases(stem, suffix, clip, tracks)
-    return out
+        states = [s for s in (clip_states(kf, clip.times) if clip else []) if s.kind in parts.get(s.node, ((),))[0]]
+        if tracks or states:
+            out.append((stem + suffix, clip, tracks, CYCLE_CLAMP, states))
+            out += _spin_phases(stem, suffix, clip, tracks, states)
+    return out + [(*tread, []) for tread in tread_sequences(clip_dir, suffix, nodes)]
 
 
 def add_gun_part_sequences(data, src_path: str) -> list:
@@ -172,14 +177,18 @@ def add_gun_part_sequences(data, src_path: str) -> list:
     added = []
     for root in data.roots:
         nodes = _part_nodes(root) if isinstance(root, NifFormat.NiNode) else {}
-        seqs = [s for folder, suffix in PART_VIEWS if (d := clip_dir_for(src_path, folder))
-                for s in _view_sequences(d, suffix, nodes) + tread_sequences(d, suffix, nodes)] if nodes else []
+        parts = source_parts(src_path) if nodes else {}
+        seqs = [s for folder, suffix in PART_VIEWS if nodes and (d := clip_dir_for(src_path, folder))
+                for s in _view_sequences(d, suffix, nodes, parts)]
         if not seqs:
             continue
-        mgr, ctrl = _manager(root, nodes)
-        for name, clip, tracks, cycle in seqs:
+        targets = part_targets(root, parts, [state for *_, states in seqs for state in states])
+        mgr, ctrl = _manager(root, nodes, targets)
+        for name, clip, tracks, cycle, states in seqs:
+            seq = part_sequence(name, clip, tracks, root, mgr, ctrl, cycle)
+            add_states(seq, states, targets)
             mgr.num_controller_sequences += 1
             mgr.controller_sequences.update_size()
-            mgr.controller_sequences[-1] = part_sequence(name, clip, tracks, root, mgr, ctrl, cycle)
+            mgr.controller_sequences[-1] = seq
             added.append(name)
     return added

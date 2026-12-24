@@ -105,6 +105,8 @@ bool PlayerSwing(const std::string& npc, bool withWeapon) {
         PlaceAt(player, x, y, RefPositionAxis(PapyrusVm(), target, 2),
                 std::atan2(tx - x, ty - y) * kDegreesPerRadian);
     }
+    Log("brawl: the player swings at %s from %.0f units, %.0f degrees off, weapon %s", npc.c_str(), far, off,
+        g_weaponDrawn(PapyrusVm(), 0, player) ? "drawn" : "sheathed");
     PostToMainThread([player, withWeapon]() {
         const bool armed = !withWeapon && (EquippedWeapon(player, false) || EquippedWeapon(player, true));
         if (armed) PutWeaponsAway(player);

@@ -551,6 +551,8 @@ def get_archetype(code: str, rec: dict = None) -> int:
     index = morrowind_index(rec) if rec else -1
     if index >= 0:
         return mw_archetype(index)
+    if rec and get_int(rec, 'DATA.Archetype', -1) == A_SCRIPT:
+        return A_SCRIPT
     entry = EFFECT_ARCHETYPES.get(code)
     return entry[0] if entry else A_VALUE_MODIFIER
 

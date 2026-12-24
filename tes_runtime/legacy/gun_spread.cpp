@@ -7,6 +7,7 @@
 
 #include "addresses.h"
 #include "engine.h"
+#include "gun_npc_aim.h"
 #include "hook.h"
 #include "ids.h"
 #include "log.h"
@@ -32,8 +33,7 @@ struct GunCone {
 };
 
 constexpr std::size_t kFormulaScan = 0x80;       // the skill read sits at +0x70
-// Skyrim keeps no weapon condition or aim drift: a whole gun, held steady.
-constexpr float kWholeCondition = 1.0f;
+// Skyrim keeps no aim drift: the gun is held steady.
 constexpr float kNoDrift = 0.0f;
 // New Vegas's walk term is 1 whatever the flag (fGunSpreadWalkMult 0).
 constexpr bool kWalking = false;
@@ -95,10 +95,12 @@ float GunSpreadRadians(void* actor, void* weapon, bool player) {
     const auto it = g_cones.find(weapon);
     if (!g_formula || !actor || it == g_cones.end()) return 0.0f;
     const GunCone& cone = it->second;
-    const bool aimed = player && ZoomAimed();
+    const bool aimed = player ? ZoomAimed() : NpcAims(actor);
+    const auto conditionOf = PeerCalls().heldCondition;
+    const float condition = conditionOf ? conditionOf(actor, weapon) : 1.0f;
     t_skill = cone.skill.empty() ? nullptr : cone.skill.c_str();
     const float accuracy = g_formula(static_cast<char*>(actor) + ActorField(kActorValueOwner), weapon,
-                                     kWholeCondition, kNoDrift, aimed, Test(g_isSneaking, actor), kWalking,
+                                     condition, kNoDrift, aimed, Test(g_isSneaking, actor), kWalking,
                                      Test(g_isRunning, actor));
     t_skill = nullptr;
     return (cone.minSpread + cone.spread * accuracy) * kDegToRad;

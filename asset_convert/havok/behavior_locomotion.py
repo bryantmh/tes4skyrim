@@ -23,6 +23,7 @@ from asset_convert.havok.behavior_clips import (
     run_blend_plan,
     speed_blend_plan,
 )
+from asset_convert.havok.behavior_gun_falloutnv import aim_selector, gun_stance
 from asset_convert.havok.behavior_nodes import F_LOCAL
 
 
@@ -144,7 +145,7 @@ def _locomotion_machine(gb, clips, speeds, loco):
 # StandingBehavior and DefaultBehavior
 # ---------------------------------------------------------------------------
 
-def _standing_idle_machine(gb, clips):
+def _standing_idle_machine(gb, clips, combat, prefix):
     """StandingIdleBehavior: NonCombatIdle(0) <-> CombatIdle(1).
 
     The start state syncs to `iCombatStance` (0/1), so returning from an
@@ -152,8 +153,7 @@ def _standing_idle_machine(gb, clips):
     """
     eid = gb.eid
     idle = gb.clip('Idle', clips['idle'], True)
-    combat = gb.clip('CombatStance', combat_idle_clip(clips), True)
-    return gb.state_machine('StandingIdleBehavior', [
+    return gb.state_machine(f'{prefix}StandingIdleBehavior', [
         gb.state(0, 'NonCombatIdleState', idle.ref,
                  transitions=[(eid['combatStanceStart'], 1, F_LOCAL)]),
         gb.state(1, 'CombatIdleState', combat.ref,
@@ -161,7 +161,7 @@ def _standing_idle_machine(gb, clips):
     ], sync_var='iCombatStance')
 
 
-def _standing_machine(gb, clips, loco):
+def _standing_machine(gb, clips, loco, combat, prefix):
     """StandingBehavior: TurnRight(0), StandingIdle(1), TurnLeft(2).
 
     Vanilla's ids and start state, bound to the engine's `iSyncTurnState`
@@ -176,7 +176,7 @@ def _standing_machine(gb, clips, loco):
              if name in loco}
     to_turns = [(eid[evt], sid, F_LOCAL) for sid, (_n, evt) in turns.items()]
     states = {1: gb.state(1, 'StandingIdleState',
-                          _standing_idle_machine(gb, clips).ref,
+                          _standing_idle_machine(gb, clips, combat, prefix).ref,
                           transitions=to_turns or None)}
     for sid, (name, _evt) in turns.items():
         trans = [t for t in to_turns if t[1] != sid]
@@ -185,26 +185,15 @@ def _standing_machine(gb, clips, loco):
             transitions=trans + [(eid['turnStop'], 1, F_LOCAL)])
     bind = (gb.binding_set([('startStateId', 'iSyncTurnState')]).ref
             if len(turns) == 2 else 'null')
-    return gb.state_machine('StandingBehavior',
+    return gb.state_machine(f'{prefix}StandingBehavior',
                             [states[k] for k in sorted(states)],
                             start_id=1, binding_ref=bind)
 
 
-def build_default(gb, clips, speeds):
-    """DefaultBehavior: Standing(0) <-> Locomotion(1).
-
-    Its start state is bound to `iSyncIdleLocomotion` (vanilla), so coming
-    back from an attack, recoil or equip mid-stride resumes walking: the
-    engine sends `moveStart` once and never again while the actor moves.
-    Returns `(default_sm, loco_sm, gait_eem)` — the machine the root's
-    DefaultState wraps, the locomotion sub-machine (None without a forward
-    gait) and the walk/run hysteresis modifier (None without a run gait).
-    See: docs/commentary/asset_convert_creature.md#resume-locomotion
-    """
+def _default_machine(gb, clips, loco_sm, combat, prefix=''):
+    """DefaultBehavior: Standing(0), whose combat idle is `combat`, <-> Locomotion(1) when the creature walks."""
     eid = gb.eid
-    loco = clips['locomotion']
-    loco_sm, gait_eem = _locomotion_machine(gb, clips, speeds, loco)
-    standing_sm = _standing_machine(gb, clips, loco)
+    standing_sm = _standing_machine(gb, clips, clips['locomotion'], combat, prefix)
     states = [gb.state(
         0, 'StandingState', standing_sm.ref,
         transitions=([(eid['moveStart'], 1, F_LOCAL)] if loco_sm else None))]
@@ -212,5 +201,22 @@ def build_default(gb, clips, speeds):
         states.append(gb.state(1, 'LocomotionState', loco_sm.ref,
                                transitions=[(eid['moveStop'], 0, F_LOCAL)]))
     bind = gb.binding_set([('startStateId', 'iSyncIdleLocomotion')]).ref
-    return (gb.state_machine('DefaultBehavior', states, binding_ref=bind),
-            loco_sm, gait_eem)
+    return gb.state_machine(f'{prefix}DefaultBehavior', states, binding_ref=bind)
+
+
+def build_default(gb, clips, speeds):
+    """DefaultBehavior: Standing(0) <-> Locomotion(1); a gun creature's twice, once aiming.
+
+    Its start state is bound to `iSyncIdleLocomotion` (vanilla), so coming
+    back from an attack, recoil or equip mid-stride resumes walking: the
+    engine sends `moveStart` once while the actor moves.
+    Returns `(default_sm, loco_sm, gait_eem)`: DefaultState's machine, the locomotion one (None without a
+    forward gait) and the walk/run hysteresis modifier (None without a run gait).
+    See: docs/commentary/asset_convert_creature.md#resume-locomotion
+    """
+    loco_sm, gait_eem = _locomotion_machine(gb, clips, speeds, clips['locomotion'])
+    default_sm = _default_machine(gb, clips, loco_sm, gb.clip('CombatStance', combat_idle_clip(clips), True))
+    if clips.get('gun_aim'):
+        aiming = _default_machine(gb, clips, loco_sm, aim_selector(gb, clips), 'Gun')
+        default_sm = gun_stance(gb, clips, default_sm, aiming)
+    return default_sm, loco_sm, gait_eem

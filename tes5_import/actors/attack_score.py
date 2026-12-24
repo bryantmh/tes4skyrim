@@ -133,7 +133,7 @@ def _leaves(fid: int, level: int, depth: int = 0) -> list:
         return []
     if rec.get('Signature') not in _LEVELED_SIGS:
         return [rec]
-    entries = [(lvl, sub) for lvl, sub, _ in leveled_entries(rec) if lvl <= level]
+    entries = [(lvl, sub) for lvl, sub, *_ in leveled_entries(rec) if lvl <= level]
     if entries and not get_int(rec, 'LVLF.Flags') & _ALL_LEVELS:
         top = max(lvl for lvl, _ in entries)
         entries = [(lvl, sub) for lvl, sub in entries if lvl == top]
@@ -147,7 +147,7 @@ def _every_leaf(fid: int, depth: int = 0) -> list:
         return []
     if rec.get('Signature') not in _LEVELED_SIGS:
         return [rec]
-    return [leaf for _, sub, _ in leveled_entries(rec) for leaf in _every_leaf(sub, depth + 1)]
+    return [leaf for _, sub, *_ in leveled_entries(rec) for leaf in _every_leaf(sub, depth + 1)]
 
 
 def possible_spells(rec: dict) -> list:

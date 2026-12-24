@@ -79,6 +79,19 @@ constexpr std::uint64_t kPlayerSingleton = 403521;
 constexpr std::uint64_t kEquipItemNative = 54661;
 // Actor.UnequipItem(form, preventEquip, silent), the same shape.
 constexpr std::uint64_t kUnequipItemNative = 54774;
+// Actor.UnequipSpell(spell, casting source), the function its registration binds (0x9f0bb7 on 1.6.1170).
+constexpr std::uint64_t kUnequipSpellNative = 54669;
+// The combat AI's ranged-weapon item factory, and TESForm -> its BGSEquipSlot, which it files the item under.
+constexpr std::uint64_t kCombatRangedItem = 44890;
+constexpr std::uint64_t kEquipSlotOf = 14219;
+// That item's vtable, and the slot that rates it for a CombatController.
+constexpr std::uint64_t kCombatRangedItemVtable = 210299;
+constexpr std::size_t kCombatItemScoreSlot = 0x0c;
+// The least and greatest distance the item is used at, read off its projectile (0x855ad0 on 1.6.1170).
+constexpr std::uint64_t kCombatWeaponRange = 47332;
+// The chance an NPC's ranged attack rolls (0x8dd860 on 1.6.1170), and the combat style's Offensive it reads.
+constexpr std::uint64_t kRangedAttackChance = 50700;
+constexpr std::uint64_t kCombatOffensive = 50637;
 constexpr std::uint64_t kGetItemCountNative = 56173;
 // Projectile::Launch(handle* out, LaunchData&) (0x7e46c0 on 1.6.1170), the call
 // TESObjectWEAP::Fire makes at +0xe60. An alt-trigger projectile counts its float
@@ -178,6 +191,19 @@ constexpr std::uint64_t kPlayerCameraUpdate = 50784;
 // (docs/commentary/tes_runtime_guns.md#own-the-click).
 constexpr std::uint64_t kPerformAction = 39002;
 
+// bool FindActionIdle(manager, ActorActionData*) (0x65cd10 on 1.6.1170): walks the action's idle tree for the event
+// to send, after kPerformAction's step (docs/commentary/tes_runtime_guns.md#force-equip).
+constexpr std::uint64_t kActionIdle = 37147;
+
+// bool PerformDefaultAction(Actor*, int defaultObject) (0x5b40b0 on 1.6.1170): builds the
+// TESActionData for the action at that row of the default object table and runs it.
+constexpr std::uint64_t kPerformDefaultAction = 34202;
+
+// BSTempEffectDebris(this, TESObjectCELL*, float lifetime, const char* model, TESObjectREFR* source,
+// NiPoint3* position, NiMatrix3* rotation, NiPoint3* linear, NiPoint3* angular, float scale, bool cached,
+// bool counted) (0x4a2ea0 on 1.6.1170): a loose physics body that registers itself and fades out.
+constexpr std::uint64_t kDebrisCtor = 30026;
+
 // NiAVObject* GetObjectByName(NiAVObject* root, const BSFixedString&, bool)
 // (0xd8bc20), the node lookup Actor::ProcessEvent itself uses
 // (docs/commentary/tes_runtime_guns.md#quiver).
@@ -188,6 +214,9 @@ constexpr std::uint64_t kObjectByName = 76207;
 // callers (Fire, aim, combat) are patched to a gun's ProjectileNode
 // (docs/commentary/tes_runtime_guns.md#firing-node).
 constexpr std::uint64_t kCrossbowFiringNode = 39834;
+// void SetFiringNode(AIProcess*, NiAVObject*) (0x70e810): the node Actor::GetFireNode keeps once found; null
+// makes it look again (docs/commentary/tes_runtime_guns.md#pair).
+constexpr std::uint64_t kSetFiringNode = 39826;
 
 // NiAVObject* BowNockNode(AIProcess*, holder** 3D) (0x70e8c0): the "WEAPON"
 // node a bow's arrow is nocked in, which the arrow detach (38541) empties
@@ -247,7 +276,6 @@ constexpr std::uint64_t kNiNodeCtor = 70287;
 constexpr std::uint64_t kNiSetName = 70507;
 constexpr std::uint64_t kNiUpdate = 70251;
 constexpr std::uint64_t kCellHavokWorld = 18995;
-constexpr std::uint64_t kHavokAddVelocity = 26010;
 constexpr std::uint64_t kCollisionObjectOf = 26022;
 constexpr std::uint64_t kRigidBodyOf = 20014;
 constexpr std::uint64_t kRigidBodyReset = 78105;
@@ -343,5 +371,15 @@ constexpr std::uint64_t kBipedPlaceAddon = 15677;
 // a queued model load's completion (0x18d290, id 13001) attaches each of the
 // 42 slots whose file has loaded through it. One caller, patched.
 constexpr std::uint64_t kBipedAttachObject = 15701;
+
+// ---------------------------------------------------------------------------
+// Gun scripts (gun_script.cpp, docs/commentary/tes_runtime_guns.md#on-fire)
+// ---------------------------------------------------------------------------
+
+// std::uint32_t* Actor::GetCollisionFilterInfo(actor, std::uint32_t* out) (0x67e120): the character controller's.
+constexpr std::uint64_t kActorCollisionFilter = 37560;
+// void BSShaderManager::GetTexture(const char* path, bool demand, NiPointer<NiTexture>* out, bool heightMap)
+// (0x1480030), which skse64's NiTextures.h calls LoadTexture.
+constexpr std::uint64_t kLoadTexture = 105640;
 
 }  // namespace tesruntime::ids

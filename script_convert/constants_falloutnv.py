@@ -13,6 +13,8 @@ _END = 'EndEvent'
 
 #: FO3/FNV block type -> (Papyrus event header, terminator).
 FALLOUT_BLOCK_MAP = {
+    #: LegacyRuntime raises it on the held gun's script at each shot.
+    'onfire':   ('Event OnTES4Fire()', _END),
     'onopen':   ('Event OnOpen(ObjectReference akActionRef)', _END),
     'onclose':  ('Event OnClose(ObjectReference akActionRef)', _END),
     'ongrab':   ('Event OnGrab()', _END),
@@ -99,6 +101,14 @@ FALLOUT_COMMAND_ROWS = {
     'hasbeeneaten': dict(
         emit='0', note='{f} - Skyrim has no cannibalism flag (read as 0)',
         flags='bare_bool cmp_bool zero_arg'),
+    #: ShowRepairMenu [skill]: LegacyRuntime's repair window; -1 is the seller's own Repair skill.
+    'showrepairmenu': dict(emit='{ref}.SendModEvent("LegacyRuntimeRepair", "", {f0})', subj='OBJREF',
+                           defaults={0: '-1.0'}),
+    #: PlaceAtReticle <form> [count] [distance] [range]: 1 when LegacyRuntime finds a point under the crosshair.
+    'placeatreticle': dict(emit='TES4_Reticle.Place({p0}, {f3})', types={0: 'Form'}, defaults={3: '50000.0'},
+                           flags='bare_bool cmp_bool'),
+    #: LegacyRuntime sets off the charges (C-4) the actor has placed.
+    'detonateplacedexplosives': dict(emit='{ref}.SendModEvent("LegacyRuntimeDetonate")', subj='ACTOR', flags='zero_arg'),
     #: FNV's abbreviation for GetIgnoreFriendlyHits.
     'gifh': dict(emit='{ref}.IsIgnoringFriendlyHits()', subj='OBJREF',
                  flags='bare_bool cmp_bool zero_arg'),
@@ -116,9 +126,13 @@ FALLOUT_COMMAND_ROWS = {
     'ishardcore': dict(
         emit='0', note='{f} - Skyrim has no hardcore mode (read as 0)',
         flags='zero_arg'),
-    'getweaponhealthperc': dict(
-        emit='0', note='{f} - Skyrim has no weapon condition (read as 0)',
-        flags='zero_arg'),
+    'additemhealthpercent': dict(emit='TES4Polyfill.AddWornItem({ref}, {p0}, {a1}, {f2})', subj='OBJREF',
+                                 types={0: 'Form', 1: 'Int'}, defaults={1: '1', 2: '1.0'}),
+    #: LegacyRuntime keeps this global at the condition of the player's drawn weapon, 0-100.
+    'getweaponhealthperc': dict(emit='TES4WeaponCondition.GetValue()',
+                                self_type=('TES4WeaponCondition', 'GlobalVariable'), flags='zero_arg'),
+    'setweaponhealthperc': dict(emit='{ref}.SendModEvent("LegacyRuntimeSetCondition", "", {f0})', subj='ACTOR'),
+    'modweaponhealthperc': dict(emit='{ref}.SendModEvent("LegacyRuntimeModCondition", "", {f0})', subj='ACTOR'),
     'getactorfactionplayerenemy': dict(
         emit='0', note='{f} - no Papyrus faction-enemy read (read as 0)',
         flags='zero_arg'),

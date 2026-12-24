@@ -69,7 +69,7 @@ def _bone_track(tr, n_frames, ref) -> TrackData:
     return td
 
 
-def _merged_tracks(clip: DecodedClip, bone_names: list, sources: dict = None) -> dict:
+def merged_tracks(clip: DecodedClip, bone_names: list, sources: dict = None) -> dict:
     """{skeleton bone: merged BoneTrack copy} for the clip's tracks.
 
     A track already named for a skeleton bone keeps its name; any other is
@@ -87,7 +87,7 @@ def _merged_tracks(clip: DecodedClip, bone_names: list, sources: dict = None) ->
         if prev is None:
             track_map[name] = BoneTrack(
                 bone=t.bone, translations=t.translations,
-                rotations=t.rotations, scales=t.scales)
+                rotations=t.rotations, scales=t.scales, priority=t.priority)
             continue
         for chan in ('translations', 'rotations', 'scales'):
             if getattr(prev, chan) is None and getattr(t, chan) is not None:
@@ -109,7 +109,7 @@ def clip_to_animation_data(clip: DecodedClip, bone_names: list,
     See: docs/commentary/asset_convert_falloutnv.md#accum-root-identity
     """
     n_frames = len(clip.times)
-    track_map = _merged_tracks(clip, bone_names, sources)
+    track_map = merged_tracks(clip, bone_names, sources)
     anim = AnimationData()
     anim.duration = float(clip.duration)
     anim.num_frames = n_frames

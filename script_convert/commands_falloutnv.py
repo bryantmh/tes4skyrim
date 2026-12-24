@@ -18,6 +18,7 @@ from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.base.conditions_falloutnv import has_note_global
 from tes5_import.packages.use_weapon_calls import use_weapon_key
+from tes5_import.record_types.common import prefix_path
 
 
 def faction_relation(ctx, call):
@@ -255,8 +256,6 @@ def get_radiation_level(ctx, call):
     return f'{EXPOSURE_GLOBAL}.GetValue()'
 
 
-#: TES4 command name -> handler, merged into `commands.REGISTRY`.
-
 def use_weapon(ctx, call):
     """UseWeapon <weapon> <source> <target> ...: fill a slot of the call shape's UseWeapon pool.
 
@@ -273,6 +272,19 @@ def use_weapon(ctx, call):
             f'{call.arg(0)}, {call.arg(1)}, {call.arg(2)})')
 
 
+def swap_texture(ctx, call):
+    """`SwapTexture <ref> <shape> <texture>` -- LegacyRuntime puts the texture on that shape of the ref's 3D.
+
+    See: docs/commentary/tes_runtime_guns.md#on-fire
+    """
+    if len(call) < 3:
+        return None
+    shape, path = (call.source(i).strip().strip('"') for i in (1, 2))
+    texture = f'Textures/{prefix_path(path)}.dds'.replace('\\', '/')
+    return f'{call.arg(0)}.SendModEvent("LegacyRuntimeSwapTexture", "{shape}|{texture}")'
+
+
+#: TES4 command name -> handler, merged into `commands.REGISTRY`.
 FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'addnote': add_note,
                     'gethasnote': get_has_note,
@@ -281,6 +293,7 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'showrecipemenu': show_recipe_menu,
                     'showmessage': show_message,
                     'settalkingactivatoractor': set_talking_activator_actor,
+                    'swaptexture': swap_texture,
                     'useweapon': use_weapon,
                     **{name: quest_native for name in _QUEST_NATIVES},
                     **{name: attribute_screen for name in _ATTRIBUTE_SCREENS}}

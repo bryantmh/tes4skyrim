@@ -373,6 +373,13 @@ void SetMenuOpenGate(MenuOpenGate gate) { g_openGate = gate; }
 
 void** ControlMapSlot() { return g_controlMap; }
 
+bool TextInputRaised() {
+    const std::size_t counter = IsVr()      ? ids::kVrOffControlMapTextInput
+                                : IsPreAe() ? ids::kSeOffControlMapTextInput
+                                            : ids::kOffControlMapTextInput;
+    return g_controlMap && *g_controlMap && At<std::uint8_t>(*g_controlMap, counter) > 0;
+}
+
 CustomMenu::CustomMenu(const char* name, const char* movie, bool overlay)
     : mName(name), mMovie(movie), mOverlay(overlay) {}
 

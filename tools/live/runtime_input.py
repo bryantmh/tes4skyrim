@@ -13,6 +13,7 @@ keyboard", "this key is down"), then go back. Nothing shipped changes.
 See: docs/commentary/headless_testing.md#runtime-input
 """
 
+import contextlib
 import ctypes
 import struct
 import sys
@@ -97,9 +98,9 @@ def stub(bridge: Bridge, code: bytes) -> int:
     return address
 
 
-def press(bridge: Bridge, key: str, window_class: str) -> None:
-    """Hold `key` for HOLD_SECONDS as LegacyRuntime.dll sees it, with the game's `window_class` window in
-    front, then let go."""
+@contextlib.contextmanager
+def held(bridge: Bridge, vk: int, window_class: str):
+    """Virtual key `vk` is down as LegacyRuntime.dll sees it, with the game's `window_class` window in front."""
     base = in_game(bridge, 'kernel32', b'GetModuleHandleA', bridge.put_string(RUNTIME_DLL))
     if not base:
         sys.exit('%s is not loaded' % RUNTIME_DLL)
@@ -107,16 +108,23 @@ def press(bridge: Bridge, key: str, window_class: str) -> None:
     if len(slots) < 2:
         sys.exit('%s imports only %s from user32.dll' % (RUNTIME_DLL, sorted(slots)))
     window = in_game(bridge, 'user32', b'FindWindowA', bridge.put_string(window_class), 0)
-    vk = ord(key.upper())
     stubs = {FOREGROUND: stub(bridge, b'\x48\xb8' + struct.pack('<Q', window) + b'\xc3'),
              KEY_STATE: stub(bridge, b'\x81\xf9' + struct.pack('<I', vk) + b'\x75\x06\xb8\x00\x80\x00\x00\xc3'
                              b'\x31\xc0\xc3')}
     kept = {name: read_u(bridge, slot, 8) for name, slot in slots.items()}
     old = bridge.alloc(8)
-    for name, slot in slots.items():
-        in_game(bridge, 'kernel32', b'VirtualProtect', slot, 8, READWRITE, old)
-        bridge.writemem(slot, struct.pack('<Q', stubs[name]))
-    time.sleep(HOLD_SECONDS)
-    for name, slot in slots.items():
-        bridge.writemem(slot, struct.pack('<Q', kept[name]))
+    try:
+        for name, slot in slots.items():
+            in_game(bridge, 'kernel32', b'VirtualProtect', slot, 8, READWRITE, old)
+            bridge.writemem(slot, struct.pack('<Q', stubs[name]))
+        yield window
+    finally:
+        for name, slot in slots.items():
+            bridge.writemem(slot, struct.pack('<Q', kept[name]))
+
+
+def press(bridge: Bridge, key: str, window_class: str) -> None:
+    """Holds `key` for HOLD_SECONDS, then lets go."""
+    with held(bridge, ord(key.upper()), window_class) as window:
+        time.sleep(HOLD_SECONDS)
     print('pressed %s (window %#x)' % (key, window))

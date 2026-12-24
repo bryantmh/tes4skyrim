@@ -385,6 +385,18 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   was reproduced, before or after).
 
 ## Open
+- 12-23 (vcg01_farewell, 1 fail after 12-22's clean pass; not fixed): Doc Mitchell greeted the player again 3 ticks
+  after his farewell conversation closed, so stage 200 never came. Measured on the kept game: his package's rest
+  global (`TES4GreetRest_105BD2`) was set (1.36 days), so its OnEnd ran, but after the package was picked again; and
+  `VGenericTimer` stood one pass short (`fTimer` -1.24, `nEvent` 3), held by the new conversation. The dialogue gate
+  opens 500 ms after a conversation and the runtime re-checks the speaker at once, while the timer's poll waits up to
+  0.5 s and the rest waits for Papyrus: two races the source game does not have. vcg01_wake .. psych_test passed.
+- 12-23 (FNV, not investigated): `REPCONSuperMutantNightkin` 00096C9F, 00096CA0, 00096CA1 and 000CCFEE run package
+  000BAC8F's begin fragment several times a second from Doc's house, each time `Say(None)`: its `AvoidThreat` topic
+  property cannot be bound (4,368 Papyrus errors in one run).
+- 12-23 (FNV text, not investigated): a curly apostrophe shows as a box in message boxes, `&sUActnMenumode;` is not
+  replaced in the Pip-Boy tip, and `{actor notes}` in braces are spoken text. 86 NV INFOs that call ShowBarterMenu
+  are not converted.
 - 12-18 (raiders, not investigated): FFEU18 raiders (Aggression 1) read `GetFactionRelation` 1 (Enemy) toward the
   player and attack them, though Fallout3.esm's RaiderFaction has no relation to PlayerFaction.
 - 12-12 (dismemberment, not investigated): a corpse showed a long stretched brown strand from the head (likely
@@ -465,7 +477,8 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   Vargas aside by console: Prime marched at once. Not diagnosed: why Skyrim's giant does not path round or push the
   follower (a player can meet this).
 - 🛑 MQ11 Prime's march and bus stages: race tilt, template and continue-during-combat fixes built (m11_39).
-  Still open: FO3/FNV combat styles are not converted (every FO3 creature fights as csWolf), and FO3 CREA
+  FO3/FNV combat styles are
+  converted since 2026-12-23 ([styles](../commentary/tes5_import_actors.md#fallout-combat-styles)). Still open: FO3 CREA
   `DATA.Type` is not exported.
 - Player gun pitch (USER 12-06: can't aim up/down as in FO3): the player gun graph blends its aim clips on
   `AimPitchCurrent`, which nothing writes for the player (0_master binds it only for the dragon rider). Not yet

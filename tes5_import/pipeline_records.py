@@ -98,6 +98,7 @@ from output_layout import asset_cache_chain, assets_for, root_ledger_file
 from asset_convert.game_paths import borrowed_roots
 from core.plugin_masters import master_dirs
 from .record_types import weather_effect
+from .record_types.weapon_condition import write_condition_sidecar
 from .packages.own_copies import own_copy_records
 from .packages.continue_in_combat_falloutnv import combat_copy_records
 
@@ -153,6 +154,8 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
         writer=st.writer,
         master_index=getattr(st.ctx, 'master_index', None) if st.ctx else None)
     tes3 = is_tes3_export(export_dir)
+    staged += write_condition_sidecar(st.by_type, st.writer, st.output_path, tes3, is_fallout_source(),
+                                      getattr(st.ctx, 'master_export', None))
     if not tes3 and not is_fallout_source():
         staged += write_attribute_tables(st.by_type, st.writer, st.output_path,
                                          persuasion=bool(disposition_faction()))

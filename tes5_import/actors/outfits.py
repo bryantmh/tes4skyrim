@@ -221,7 +221,7 @@ def _slot_winners(wearable: list) -> set:
     return winners
 
 
-def _unbundle(fid: int, count: int, depth: int = 0) -> list:
+def _unbundle(fid: int, count: int, *condition, depth: int = 0) -> list:
     """[(fid, count)] this entry gives: a sure Use All list's entries, else the entry itself.
 
     See: docs/commentary/tes5_import_actors.md#outfit-use-all
@@ -229,9 +229,9 @@ def _unbundle(fid: int, count: int, depth: int = 0) -> list:
     rec = _ITEM_REC.get(fid & 0x00FFFFFF)
     if (depth > _MAX_LVLI_DEPTH or rec is None or rec.get('Signature') != 'LVLI'
             or get_int(rec, 'LVLD.ChanceNone') or not get_int(rec, 'LVLF.Flags') & _USE_ALL):
-        return [(fid, count)]
-    return [part for _level, entry, n in leveled_entries(rec)
-            for part in _unbundle(entry, count * n, depth + 1)]
+        return [(fid, count, *condition)]
+    return [part for _level, entry, n, *own in leveled_entries(rec)
+            for part in _unbundle(entry, count * n, *own, depth=depth + 1)]
 
 
 def split_inventory(items: list) -> tuple:
@@ -241,11 +241,11 @@ def split_inventory(items: list) -> tuple:
     an outranked wearable, is carried.
     """
     wearable, carried = [], []
-    for fid, count in [part for item in items for part in _unbundle(*item)]:
+    for fid, count, *condition in [part for item in items for part in _unbundle(*item)]:
         if is_outfit_eligible(fid):
             wearable.append(fid)
         else:
-            carried.append((fid, count))
+            carried.append((fid, count, *condition))
     winners = _slot_winners(wearable)
     outfit_fids = []
     for fid in wearable:

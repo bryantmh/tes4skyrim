@@ -17,8 +17,8 @@ bool InstallParts();
 // Starts the sequence named `tag` (a BSFixedString's pointer) on the weapon
 // attached to the actor's first-person 3D when the name ends in the
 // first-person suffix (the first-person clips raise it), else on the one
-// attached to its third-person 3D. Returns the number started.
-int PlayPartSequence(void* actor, void* tag);
+// attached to its third-person 3D, in each of `hands` (gun_pair.h). Returns the number started.
+int PlayPartSequence(void* actor, void* tag, int hands = 1);
 
 // A drawn weapon's tread (the Ripper's chain): `drawn` starts the weaponDraw
 // sequence, else the weaponSheathe rest, on the third-person weapon and the

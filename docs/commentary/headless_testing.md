@@ -1316,6 +1316,28 @@ game-second timers had already set MQ03 15 and opened Merzul's next conversation
 before it (1 run) or was lost (2 runs). At 1x the line starts within ~0.3 s of 8 s. The conversion-side
 replacement above must cover plain Says too; the case does not hear-check that line meanwhile.
 
+
+## The gun range and the gun sweep
+<a id="gun-sweep"></a>
+
+**Code:** `tools/live/gun_range.py`, `tools/live/gun_sweep.py`.
+
+`gun_range.Range` puts the player on the open arena of the creature sweep with a gun in hand and an unkillable
+bandit in front. LegacyRuntime logs every graph event of a player holding a gun, so a step waits for its event in
+the log and `still` freezes the world (`tfc 1`) the moment it is there: at `--fast` a two second reload is over in a
+tenth of a real second, and a fixed delay always misses it.
+
+`python -m tools.live.gun_sweep` puts every gun of a plugin through draw, shots, reload, sights and bash, with a still
+of each. `python -m tools.live.gun_npc --instance N --gun FORM --round FORM [--npc FORM]` gives a gun to an NPC at war
+with the player and lists its shots, reloads, sights and distance. It reads the humanoid graph only: for a creature use
+the creature sweep.
+
+<a id="reused-reference-ids"></a>**A deleted reference's id comes back as something else.** New Vegas's raven flies
+off and deletes itself; its `FF` id then went to the next form made, the Script of a console command. The sweep's
+`markfordelete` on that id queued the Script for the engine's reference collector, which crashed on it
+(`SkyrimSE+0x33fb4c`, 1.6.1170). A player cannot do this. The bridge now refuses a `ref` whose form is not a
+reference and says which type holds the id.
+
 ## <a id="creature-sweep"></a>Creature sweep: every rig, weapon class and spell delivery
 
 **Code:** `tools/live/creature_plan.py`, `tools/live/creature_sweep.py`, `tools/live/creature_verdict.py`,
@@ -1331,8 +1353,9 @@ python -m tools.live.creature_sheet temp/<task>/sweep [--flagged]               
 - A permutation is the rig, the merged body, the weapon classes it can carry, a shield, and the deliveries of
   the spells it casts, all read from the export. Only the first body of a rig and loadout fights.
 - Each creature spawns with detection off (idle stills), fights the player for 30 game seconds, chases a player
-  moved 2200 units away for 20, and is killed. The bridge's background tracer samples position, state words,
+  moved 2200 units away for 20, and is killed. Wildlife is killed before each spawn. The bridge's background tracer samples position, state words,
   casters, equipped forms and graph variables every 4 ms (about 0.1 game seconds).
+- A game counts as stopped only when its clock has not moved for 20 real seconds; a busy PC merely slows it.
 - Results append to `results.jsonl` as they finish and a rerun skips them. `<creature>.samples.json` keeps the trace.
 - The player always faces the creature. An actor off screen is not posed, so a still of one shows its bind pose,
   which looks like a broken rig and is not.

@@ -66,10 +66,10 @@ MANAGED_CONTROLLER_FLAGS = 0x4C
 VANILLA_MTTC_FLAGS = 0x6C
 
 #: Emissive color-controller type, (lighting, effect). See: docs/commentary/asset_convert_shader.md#ob-enums
-_SHADER_COLOR_EMISSIVE = (1, 0)
+SHADER_COLOR_EMISSIVE = (1, 0)
 
 #: Opacity float-controller variable, (lighting, effect). See: docs/commentary/asset_convert_shader.md#ob-enums
-_SHADER_ALPHA_VAR = (12, 5)
+SHADER_ALPHA_VAR = (12, 5)
 
 #: Group names a script can `playgroup`. See: docs/commentary/asset_convert_nif.md#script-driven-sequence-names
 SCRIPT_DRIVEN_SEQUENCES = frozenset((
@@ -553,7 +553,7 @@ def _convert_color_ctrl(blk):
     new.phase = getattr(src, 'phase', 0.0)
     new.start_time = src.start_time
     new.stop_time = src.stop_time
-    new.type_of_controlled_color = _SHADER_COLOR_EMISSIVE[0]
+    new.type_of_controlled_color = SHADER_COLOR_EMISSIVE[0]
     new.interpolator = blk.interpolator
     new._is_color_ctrl = True
     blk.controller = new
@@ -599,7 +599,7 @@ def _convert_alpha_ctrl(blk):
     if not isinstance(blk.interpolator, NifFormat.NiFloatInterpolator):
         return False
     new = _shader_float_ctrl(blk.controller, blk.interpolator,
-                             _SHADER_ALPHA_VAR[0])
+                             SHADER_ALPHA_VAR[0])
     new._alpha_ctrl = True
     blk.controller = new
     blk.controller_type = b'BSLightingShaderPropertyFloatController'
@@ -808,7 +808,7 @@ def _rest_emissive(cb):
     effect = isinstance(ctrl, NifFormat.BSEffectShaderPropertyColorController)
     if not (effect or isinstance(ctrl, NifFormat.BSLightingShaderPropertyColorController)):
         return None
-    if ctrl.type_of_controlled_color != _SHADER_COLOR_EMISSIVE[1 if effect else 0]:
+    if ctrl.type_of_controlled_color != SHADER_COLOR_EMISSIVE[1 if effect else 0]:
         return None
     interp = cb.interpolator
     data = getattr(interp, 'data', None)
@@ -1067,10 +1067,10 @@ def _effect_variant_of(ctrl):
         eff.type_of_controlled_variable = TEX_TRANSFORM_VARS[op][1]
     elif getattr(ctrl, '_alpha_ctrl', False):
         eff = NifFormat.BSEffectShaderPropertyFloatController()
-        eff.type_of_controlled_variable = _SHADER_ALPHA_VAR[1]
+        eff.type_of_controlled_variable = SHADER_ALPHA_VAR[1]
     elif getattr(ctrl, '_is_color_ctrl', False):
         eff = NifFormat.BSEffectShaderPropertyColorController()
-        eff.type_of_controlled_color = _SHADER_COLOR_EMISSIVE[1]
+        eff.type_of_controlled_color = SHADER_COLOR_EMISSIVE[1]
     else:
         return None
     _copy_ctrl_timing(eff, ctrl)
@@ -1226,7 +1226,7 @@ def _resolve_geometry_suffix(root, name):
     return shader
 
 
-def _managed(ctrl, target, flags):
+def managed(ctrl, target, flags):
     """Fill a NiTimeController as a sequence-driven one on `target`."""
     ctrl.flags = flags
     ctrl.frequency = 1.0
@@ -1243,10 +1243,10 @@ def transform_manager(root, palette, targets, target_flags=VANILLA_MTTC_FLAGS):
     vanilla's layout for in-mesh transform animation.
     See: docs/commentary/asset_convert_falloutnv.md#gun-parts
     """
-    manager = _managed(NifFormat.NiControllerManager(), root, MANAGED_CONTROLLER_FLAGS)
+    manager = managed(NifFormat.NiControllerManager(), root, MANAGED_CONTROLLER_FLAGS)
     manager.cumulative = False
     manager.object_palette = palette
-    controller = _managed(NifFormat.NiMultiTargetTransformController(), root, target_flags)
+    controller = managed(NifFormat.NiMultiTargetTransformController(), root, target_flags)
     controller.num_extra_targets = len(targets)
     controller.extra_targets.update_size()
     for i, node in enumerate(targets):

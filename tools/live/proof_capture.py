@@ -13,7 +13,7 @@ from matplotlib.figure import Figure
 from PIL import Image
 
 from tools.live import look
-from tools.live.game_bridge import Bridge
+from tools.live.game_bridge import Bridge, BridgeError
 
 #: A number in a console answer (`GetPos: Z >> 6976.10`).
 NUMBER = re.compile(r'>>\s*(-?[\d.]+)')
@@ -95,23 +95,34 @@ def read_value(bridge: Bridge, ref: str, read: str):
 
 
 def sample(bridge: Bridge, ref: str, reads: list, seconds: float, every: float) -> list:
-    """Each `read` on `ref` every `every` seconds for `seconds`: rows of {'t': s, <read>: value}."""
+    """Each `read` on `ref` every `every` seconds for `seconds`: rows of {'t': s, <read>: value}.
+
+    A game that dies ends the rows early, once it has answered at all.
+    """
     rows, started = [], time.time()
     while time.time() - started < seconds:
         tick = time.time()
         row = {'t': round(tick - started, 3)}
-        row.update({read: read_value(bridge, ref, read) for read in reads})
+        try:
+            row.update({read: read_value(bridge, ref, read) for read in reads})
+        except (BridgeError, OSError):
+            if not rows:
+                raise
+            break
         rows.append(row)
         time.sleep(max(0.0, every - (time.time() - tick)))
     return rows
 
 
-def plot(rows: list, path: str, title: str) -> str:
-    """Draws sampled `rows` (one line per read, seconds on x) as PNG `path`; `path`."""
+def plot(rows: list, path: str, title: str, seconds: float) -> str:
+    """Draws sampled `rows` (one line per read, x = the `seconds` asked for) as PNG `path`; `path`."""
     figure = Figure(figsize=(6.4, 3.6), dpi=100)
     axes = figure.subplots()
     for read in [key for key in rows[0] if key != 't'] if rows else []:
         axes.plot([row['t'] for row in rows], [row[read] for row in rows], marker='.', label=read)
+    if rows and rows[-1]['t'] < 0.8 * seconds:
+        axes.axvline(rows[-1]['t'], color='red', linestyle='--', label='the game died')
+    axes.set_xlim(0, seconds)
     axes.set_xlabel('real seconds')
     axes.set_title(title, fontsize=9)
     axes.legend(fontsize=8)

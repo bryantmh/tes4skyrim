@@ -15,6 +15,7 @@
 
 #include "addresses.h"
 #include "engine.h"
+#include "hit_hook.h"
 #include "hook.h"
 #include "ids.h"
 #include "json.h"
@@ -33,15 +34,12 @@ namespace {
 // --------------------------------------------------------- engine layout ----
 
 constexpr std::size_t kHitPosition  = 0x00;   // NiPoint3, game units
-constexpr std::size_t kHitAggressor = 0x18;   // handle
 constexpr std::size_t kHitSource = 0x20;      // handle: the projectile or the explosion (HitData::InitializeExplosionData)
-constexpr std::size_t kHitWeapon    = 0x30;   // TESObjectWEAP*
 constexpr std::size_t kRefBaseObject = 0x40;  // TESObjectREFR: the placed base form
 constexpr std::size_t kRefPosition = 0x54;    // TESObjectREFR: NiPoint3 position
 constexpr std::uint8_t kFormTypeExplosion = 87;  // EXPL
 constexpr std::uint8_t kFormTypeNpc = 0x2B;      // NPC_
 constexpr std::size_t kNpcSexFlags = 0x38;       // TESNPC: bit 0 female (TESNPC::GetSex)
-constexpr std::size_t kHitTotalDamage = 0x50;  // float: the health the hit takes off (measured: health drops by it)
 
 // BSGeometry's skin instance; BSDismemberSkinInstance's partition count, array and visible summary, as the
 // engine's own partition walk (id 37641) and its setter read them. VR's NiAVObject is larger and its skin
@@ -91,7 +89,6 @@ constexpr std::uint32_t kSaveLimbRecord = 'SEVL';
 constexpr std::uint32_t kSaveLimbVersion = 1;
 constexpr int kSidecarVersion = 5;
 
-using ApplyHitFn = void (*)(void* actor, void* hitData);
 using ReapplyFn = void (*)(void* actor);
 using BodyPartDataFn = void* (*)(void* actor);
 using RttiCastFn = void* (*)(void* rtti, void* object);
@@ -100,7 +97,6 @@ using Get3DFn = void* (*)(void* self);
 using AsNodeFn = void* (*)(void* self);
 using ActorValueFn = float (*)(void* owner, int value);
 using ActorQueryFn = bool (*)(void* vm, std::uint32_t stack, void* actor);
-using ShouldQueueFn = bool (*)();
 
 // A part's effect set as the sidecar names it ("File.esm:LLLLLL" refs, a debris key).
 struct PendingEffects {
@@ -179,13 +175,11 @@ struct HitPlan {
 };
 
 struct Engine {
-    ApplyHitFn   originalApplyHit = nullptr;
     ReapplyFn    originalReapply = nullptr;
     BodyPartDataFn bodyPartData = nullptr;
     RttiCastFn   rttiCast = nullptr;
     void*        dismemberRtti = nullptr;
     ActorQueryFn isDead = nullptr;
-    ShouldQueueFn shouldQueue = nullptr;
 };
 
 Engine g_engine;
@@ -717,9 +711,8 @@ void LandHit(void* actor, const HitPlan& plan, const Weapon* weapon) {
 // Replacement for the hit-apply routine every melee and projectile hit reaches.
 // A call on a thread that must queue 3D work only queues the hit (the queued
 // copy comes back through here), so it is passed straight on.
-void ApplyHitHook(void* actor, void* hitData) {
-    const bool queued = g_engine.shouldQueue && g_engine.shouldQueue();
-    const bool body = actor && g_enabled && !queued && At<std::uint8_t>(actor, kFormType) == kFormTypeActor;
+void AroundHit(void* actor, void* hitData, ApplyHitFn apply) {
+    const bool body = g_enabled && At<std::uint8_t>(actor, kFormType) == kFormTypeActor;
     const Weapon* weapon = body ? FalloutWeapon(hitData) : nullptr;
     HitPlan plan;
     if (body) {
@@ -728,7 +721,7 @@ void ApplyHitHook(void* actor, void* hitData) {
     }
     t_applying = actor;
     t_diedInHit = false;
-    g_engine.originalApplyHit(actor, hitData);
+    apply(actor, hitData);
     t_applying = nullptr;
     if (body) {
         std::lock_guard<std::mutex> lk(g_mutex);
@@ -779,14 +772,6 @@ std::string RefKey(const std::string& file, std::uint32_t local) {
     return file + ":" + hex;
 }
 
-// "File.esm:LLLLLL" -> the form, or null.
-void* FormFromRef(const std::string& ref) {
-    const std::size_t colon = ref.rfind(':');
-    if (colon == std::string::npos) return nullptr;
-    return FormFromFile(static_cast<std::uint32_t>(std::strtoul(ref.c_str() + colon + 1, nullptr, 16)),
-                        ref.substr(0, colon));
-}
-
 GoreEffects ResolveEffects(const PendingEffects& p) {
     GoreEffects fx;
     fx.explosion = FormFromRef(p.explosion);
@@ -827,27 +812,23 @@ bool InstallSevering() {
         Log("sever: nothing to sever; hooks not installed");
         return false;
     }
-    const std::uintptr_t applyHit = Resolve("Actor::ApplyHit", ids::kApplyHit, nullptr);
     const std::uintptr_t reapply = Resolve("ReapplyDismemberment", ids::kReapplyDismember, nullptr);
     const std::uintptr_t bpd = Resolve("Actor::GetBodyPartData", ids::kActorBodyPartData, nullptr);
     const std::uintptr_t cast = Resolve("NiRTTI cast", ids::kRttiCast, nullptr);
     const std::uintptr_t rtti = Resolve("BSDismemberSkinInstance RTTI", ids::kDismemberSkinRtti, nullptr);
-    if (!applyHit || !reapply || !bpd || !cast || !rtti) {
+    if (!reapply || !bpd || !cast || !rtti || !InstallHitHook()) {
         Log("sever: an address is unresolved; limb severing disabled");
         return false;
     }
-    g_engine.originalApplyHit = reinterpret_cast<ApplyHitFn>(applyHit);
     g_engine.originalReapply = reinterpret_cast<ReapplyFn>(reapply);
     g_engine.bodyPartData = reinterpret_cast<BodyPartDataFn>(bpd);
     g_engine.rttiCast = reinterpret_cast<RttiCastFn>(cast);
     g_engine.dismemberRtti = reinterpret_cast<void*>(rtti);
     g_engine.isDead = reinterpret_cast<ActorQueryFn>(Resolve("Actor.IsDead", ids::kActorIsDeadNative, nullptr));
-    g_engine.shouldQueue = reinterpret_cast<ShouldQueueFn>(Resolve("ShouldQueue3DTask", ids::kShouldQueue3DTask, nullptr));
     ResolveLimbDrop();
     if (!ResolveGoreNatives()) Log("sever: PlaceAtMe or SetPosition unresolved; no limbs, debris or explosions");
-    const int a = PatchAllCalls(applyHit, reinterpret_cast<void*>(&ApplyHitHook), "ApplyHit");
-    const int b = PatchAllCalls(reapply, reinterpret_cast<void*>(&ReapplyHook), "ReapplyDismember");
-    if (a <= 0 || b <= 0) return false;
+    if (PatchAllCalls(reapply, reinterpret_cast<void*>(&ReapplyHook), "ReapplyDismember") <= 0) return false;
+    GoAroundHits(AroundHit);
     PeerCalls().actorDying = OnActorDying;
     WatchSetting(kDismembermentEnabled, [](int on) {
         const bool was = g_enabled.exchange(on != 0);
