@@ -18,7 +18,7 @@ from skins import rope_skin
 WOOD = Stuff("Wood067", relief=1.4, contrast=.9, gloss=.3, hue=.2)
 SKINS = {"brown": partial(material, WOOD, (74, 40, 26), 1), "panel": partial(material, WOOD, (92, 50, 30), 2),
          "iron": partial(material, Stuff("Metal023", .5, relief=1.6, contrast=.8, gloss=.5, hue=.4), (62, 63, 70), 3, 512, .3),
-         "rope": partial(rope_skin, 256, 3, (.47, .36, .23), (.10, .07, .04), 56)}
+         "tarred": partial(rope_skin, 256, 4, (.17, .09, .04), (.04, .02, .01), 56), "rope": partial(rope_skin, 256, 3, (.47, .36, .23), (.10, .07, .04), 56)}
 #: One repeat of the rope's texture along it, for a rope of radius 1.
 LAY = 9.0
 
@@ -126,9 +126,24 @@ def cupboard(shell):
     return model
 
 
-FAMILY = Family("rigging", {"hi_chest": cupboard, "hi_coil": coil, "hi_hook": hook, "hi_line2": line}, SKINS,
+def uprights(shell):
+    """The two dark ropes a goblin gate is drawn up on."""
+    model = Joiner(seed=5)
+    for x in (-152.0, 152.0):
+        model.add("tarred", sweep([(x, -105.2, z) for z in np.linspace(0, 256, 9)], 5.2, 9, (1.0, 5.2 * LAY)))
+    return model
+
+
+def catacomb_line(shell):
+    """The long rope that hangs down the catacombs' shaft."""
+    model = Joiner(seed=6)
+    rope(model, [(0, 0, z) for z in np.linspace(-512, 512, 21)], 2.0, 8, 1.1)
+    return model
+
+
+FAMILY = Family("rigging", {"cv_rope": uprights, "ctrope01": catacomb_line, "hi_chest": cupboard, "hi_coil": coil, "hi_hook": hook, "hi_line2": line}, SKINS,
                 {**dict.fromkeys(("brown", "panel"), Look(True, glossiness=35, specular=.5)), "iron": Look(True, glossiness=45, specular=.8, mirror=.15),
-                 "rope": Look(True, glossiness=8, specular=.15)}, reach=12.0, shade=.65)
+                 **dict.fromkeys(("rope", "tarred"), Look(True, glossiness=8, specular=.15))}, reach=12.0, shade=.65)
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

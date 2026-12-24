@@ -14,11 +14,12 @@ SCALE = 8
 
 @dataclass
 class Skin:
-    """One texture set: sRGB color 0..1, height in texels and gloss 0..1, all of one size."""
+    """One texture set of one size: sRGB color 0..1, height in texels, gloss 0..1, and the light it gives off, if any."""
 
     color: np.ndarray
     height: np.ndarray
     gloss: np.ndarray
+    light: np.ndarray = None
 
     def images(self):
         """(color image, normal image with gloss in alpha); green grows down the image, as Skyrim expects."""

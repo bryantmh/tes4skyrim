@@ -50,10 +50,13 @@ def cut_out(shape, threshold=110):
 
 
 def seen_through(shape, solid):
-    """Blend a glass shape over what is behind it, `solid` 0 to 1."""
+    """Blend a glass shape over what is behind it, `solid` 0 to 1, by its vertices: the game dithers a material's own alpha."""
+    shader = shape.bs_properties[0]
     shape.bs_properties[1] = NifFormat.NiAlphaProperty()
-    shape.bs_properties[1].flags, shape.bs_properties[0].alpha = 4333, solid
-    shape.bs_properties[0].shader_flags_2.slsf_2_z_buffer_write = 0
+    shape.bs_properties[1].flags = 4333
+    shader.shader_flags_1.slsf_1_vertex_alpha, shader.shader_flags_2.slsf_2_z_buffer_write = 1, 0
+    for color in shape.data.vertex_colors:
+        color.a = solid
 
 
 def build_shape(name, payload, shader, flags=14):

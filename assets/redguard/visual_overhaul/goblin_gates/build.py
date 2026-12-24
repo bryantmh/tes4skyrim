@@ -25,10 +25,18 @@ SEAMS = every(*(stroke(1.6, (-20, y), (150, y + tilt)) for y, tilt in ((38, .8),
 LAYERS = (Layer(every(*(oval(x, y, 3.0) for x, y in STUDS)), 5.0, IRON, (128, 128, 128), 6.0, 5.0, wear=.5),
           Layer(box(96.5, -20, 128.0, 276), 2.6, IRON, (66, 54, 52), 9.0, 3.0, wear=.4), Layer(SEAMS, -2.2, OAK, (38, 20, 8), 9.0))
 
+#: The iron strap that edges the passage's gate, and the studs driven through it.
+STUDDED = (Layer(every(*(oval(x, y, 2.6) for x, y in ((1.5, 6), (11.5, 17), (9, 47), (4.5, 70), (8.5, 93), (11.5, 124)))), 3.0, IRON, (120, 114, 110), 7.0, 6.0, wear=.4),)
+
 
 def planked_page():
     """The gates' face: boards laid across, dark at their seams, one strap to each width of it."""
     return carved("175_0", OAK, LAYERS, (128, 74, 32), seed=2)
+
+
+def studded_page():
+    """The rusted strap along the edges of the passage's gate."""
+    return carved("176_1", RUST, STUDDED, scale=12, blur=2.0, seed=3)
 
 
 def gate(shell):
@@ -36,7 +44,9 @@ def gate(shell):
     model, shell = Model(), settled(shell)
     if "175_0" in shell.page:
         emboss(model, shell.on("175_0"), "175_0", LAYERS, 14.0, limit=(14, 6, 3.4, 3.4))
-    for page in np.setdiff1d(np.unique(shell.page), ("175_0",)):
+    if "176_1" in shell.page:
+        emboss(model, shell.on("176_1"), "176_1", STUDDED, 8.0, limit=(8, 4, 2.4, 2.4))
+    for page in np.setdiff1d(np.unique(shell.page), ("175_0", "176_1")):
         add_faces(model, shell.on(page).split(40), 40, .05)
     return model
 
@@ -64,10 +74,10 @@ def on_bar(face):
     return (face[:, 0] > -30).all() and (face[:, 0] < -8).all() and (face[:, 2] > 111).all()
 
 
-SKINS = {"175_0": planked_page, "175_1": partial(surface, "175_1", OAK, scale=16), "176_0": partial(surface, "176_0", RUST, blur=2.0, form=.6),
+SKINS = {"175_0": planked_page, "175_1": partial(surface, "175_1", OAK, scale=16), "176_1": studded_page, "176_0": partial(surface, "176_0", RUST, blur=2.0, form=.6),
          "bar": partial(patchy, IRON, (74, 60, 58), (((104, 58, 32), .3, .6),), 4, 512, .4)}
-LOOKS = {**dict.fromkeys(("175_0", "175_1"), Look(True, glossiness=22, specular=.35)), "176_0": Look(True, glossiness=30, specular=.5), "bar": Look(True, glossiness=40, specular=.8)}
-MODELS = {**dict.fromkeys(("cv_dor01", "cv_dor02", "cv_spdr1", "cv_spdr2"), gate), "cv_dor03": rusted, "cv_dor04": rusted, "cv_dor06": barred}
+LOOKS = {**dict.fromkeys(("175_0", "175_1"), Look(True, glossiness=22, specular=.35)), **dict.fromkeys(("176_0", "176_1"), Look(True, glossiness=30, specular=.5)), "bar": Look(True, glossiness=40, specular=.8)}
+MODELS = {"cv_pass": gate, **dict.fromkeys(("cv_dor01", "cv_dor02", "cv_spdr1", "cv_spdr2"), gate), "cv_dor03": rusted, "cv_dor04": rusted, "cv_dor06": barred}
 FAMILY = Family("goblin_gates", MODELS, SKINS, LOOKS, reach=30.0, shade=.55, thin=(1.0, 1.4, 1.6, 1.6))
 
 if __name__ == "__main__":

@@ -46,9 +46,17 @@ def wall(shell):
     return model
 
 
+def rocks(shell):
+    """A stretch of the harbor's or the old quarter's rock wall, its corners worn."""
+    model = Model()
+    add_faces(model, roughened(settled(shell)))
+    return model
+
+
+ROCKS = dict.fromkeys(("hbwall02", *(f"hbwall{number:02d}" for number in range(5, 11)), "jc_wal00", "jc_wal0a"), rocks)
 PIECES = {f"twngate{i}": partial(gate, spiked=i in (6, 8), ruined=i in (4, 7)) for i in range(1, 10)}
 OLD = {"oqgate01": old_gate, "oqgate02": partial(old_gate, spire=(-128, -97, 608)), **dict.fromkeys(("oqgate03", "oqgate04", "oqgate05"), old_gate)}
-FAMILY = Family("harbor_wall", {"hundwl01": wall, **PIECES, **OLD, **HARBOR}, SKINS,
+FAMILY = Family("harbor_wall", {"hundwl01": wall, **PIECES, **OLD, **HARBOR, **ROCKS}, SKINS,
                 {**{page: Look(True, glossiness=10, specular=.2) for page in SKINS}, "94_0": Look(True, glossiness=30, specular=.5),
                  "83_2": Look(True, glossiness=45, specular=.8)},
                 reach=110.0, shade=.75)

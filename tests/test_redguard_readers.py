@@ -139,6 +139,19 @@ def test_texture_bank_band_stride():
     assert (img.width, img.height, img.pixels, img.average) == (2, 2, bytes([1, 2, 3, 4]), 9)
 
 
+def test_texture_bank_animation_is_its_first_frame():
+    """A record of several frames holds a frame table, then rows as (clear, solid, pixels) runs."""
+    head = bytearray(0x1B + 20)
+    struct.pack_into('<H', head, 0, 1)
+    struct.pack_into('<BII', head, 0x1B, 9, len(head), 0)
+    rec = bytearray(28)
+    struct.pack_into('<HH', rec, 4, 3, 2)
+    struct.pack_into('<IHH', rec, 14, 28, 0, 2)
+    frames = struct.pack('<II', 8, 8) + struct.pack('<HH', 3, 2) + bytes([1, 2, 5, 6]) + bytes([0, 1, 7, 1, 1, 8])
+    img = load_texture_bank(bytes(head) + bytes(rec) + frames)[0]
+    assert (img.width, img.height, img.pixels) == (3, 2, bytes([0, 5, 6, 7, 0, 8]))
+
+
 def test_world_quarters_and_heights():
     """Four 128 x 128 quarters, heights through the table, row 0 the north edge."""
     data = bytearray(1184 + 4 * 65558)

@@ -46,9 +46,9 @@ ROSE = polygon((127, -9), (219, 28), (262, 127), (220, 226), (127, 265), (38, 22
 ROSE_LIGHT = polygon((127, 14), (208, 42), (242, 127), (209, 212), (127, 242), (48, 212), (15, 127), (48, 42))
 
 
-def pane(number, narrower=1.7):
+def pane(number, narrower=1.7, panes=PANES):
     """One pane: every place nearer its middle than any other's, less half the lead round it."""
-    spots = np.array([spot[:2] for spot in PANES], float)
+    spots = np.array([spot[:2] for spot in panes], float)
     own, others = spots[number], np.delete(spots, number, 0)
 
     def depth(x, y):

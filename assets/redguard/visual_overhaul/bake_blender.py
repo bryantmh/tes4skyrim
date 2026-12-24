@@ -13,7 +13,7 @@ import bpy
 import numpy as np
 
 RAY, EXTRUDE, FINER = 22.0, 7.0, 1.7
-ROCKY = ("swamp", "mossy", "bone", "cavestone", "clawstone", "darkstone", "greenstone", "palegreen", "jade", "barkear", "salamander", "blackheart", "unicorn", "sac")
+ROCKY = ("swamp", "mossy", "bone", "cavestone", "oldbone", "clawstone", "darkstone", "greenstone", "palegreen", "jade", "barkear", "salamander", "blackheart", "unicorn", "sac")
 #: {paint: darkest and lightest metal, cloth, gold, patina; patina in stains and crevices; what fills the cut lines}
 PAINTS = {
     "bronze": ((.040, .017, .004), (.205, .092, .018), (.030, .012, .004), (.120, .053, .014), (.230, .108, .010),
@@ -32,6 +32,8 @@ PAINTS = {
                   (.400, .480, .410), (.026, .046, .031), (.080, .120, .085), .65, .45, (.010, .015, .011)),
     "bone": ((.480, .405, .270), (.720, .655, .490), (.050, .022, .009), (.180, .088, .036), (.230, .082, .044),
              (.430, .215, .130), (.160, .115, .060), (.330, .265, .160), .35, .60, None),
+    "oldbone": ((.215, .135, .066), (.440, .310, .180), (.036, .016, .007), (.130, .062, .026), (.110, .044, .020),
+                (.250, .120, .064), (.060, .036, .016), (.150, .096, .046), .55, .75, None),
     "cavestone": ((.135, .105, .074), (.300, .245, .175), (.012, .016, .005), (.060, .070, .024), (.200, .160, .110),
                   (.440, .370, .270), (.014, .020, .006), (.070, .082, .030), .60, .70, (.010, .009, .005)),
     "greenstone": ((.034, .055, .037), (.105, .155, .108), (.012, .021, .014), (.040, .062, .045), (.140, .190, .145),

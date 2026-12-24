@@ -55,13 +55,18 @@ a copy inflated whole by a separate one-off extractor.
   drawn through each map's own palette (WORLD.INI `world_palette`).
 - **Texture banks** (`3dart\TEXTURE.###`): u16 count, then 20-byte entries
   from 0x1B (representative color index, record offset, band end). Images in a
-  256-wide band have rows 256 bytes apart. Index 0 is transparent. The seven
-  banks that do not parse, the same ones TamrielMerge rejects, are not image
-  banks of this layout:
-  - 000 and 001, "Solid Colors A/B" (faces under bank 2 are flat palette
-    colors, never images);
-  - 071, 077, 079, 387 and 388, effect sprites (fireball, blood, spark, dragon
-    hit, mushroom spores).
+  256-wide band have rows 256 bytes apart. Index 0 is transparent. A
+  record with more than one frame (u16 at record + 20) is an **animation**, stored
+  another way: its data starts with a table of u32 frame offsets counted from
+  the table itself, and each frame is a u16 width and height, then rows of
+  (clear count, solid count, that many pixels) runs until the width is filled.
+  The converter shows the first frame (`_first_frame`). 52 images in 34 banks are
+  animations, and all decode to exactly their stated size: slime (165), the
+  tavern's hearth (189), the sign on N'Gasta's pool (265), water ground tiles
+  (302), and effect sprites (71, 77, 79, 387, 388 and others). Read as plain rows,
+  as TamrielMerge does, they come out sheared under dotted diagonal lines, and
+  five of those banks do not parse at all. Banks 000 and 001, "Solid Colors
+  A/B", hold no images (faces under bank 2 are flat palette colors).
 - **WLD** (`load_world`): a 1,184-byte header, then four 128 x 128 quarters, each
   holding a height map and a tile map. A height is `HEIGHT_TABLE[byte & 0x7F]`.
   A tile is TEXTURE.302 image `byte & 0x3F`, turned by its top two bits.

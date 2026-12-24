@@ -50,7 +50,7 @@ def bars_or_ends(shell):
 
 
 LOOKS = {**{page: Look(True, glossiness=30, specular=.5) for page in pages.SKINS}, "iron": Look(True, glossiness=40, specular=.8)}
-FAMILY = Family("plank_doors", dict.fromkeys(("jaildor1", "pidoor08", "pebgdor0", "pebgdor1"), door), pages.SKINS, LOOKS, reach=30.0, shade=.5)
+FAMILY = Family("plank_doors", dict.fromkeys(("jaildor1", "jailcelldoor", "pidoor08", "pebgdor0", "pebgdor1"), door), pages.SKINS, LOOKS, reach=30.0, shade=.5)
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

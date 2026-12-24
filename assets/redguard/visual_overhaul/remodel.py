@@ -13,10 +13,12 @@ import subprocess
 from time import perf_counter
 
 import numpy as np
+from PIL import Image
 
 from asset_convert.nif.render_shapes import replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
 from core.subprocess_flags import POPEN_FLAGS
+from asset_convert.nif.shaders import GLOW_SLOT
 from asset_convert.nif.shape_export import build_shape, cut_out, lighting, seen_through
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
@@ -33,7 +35,7 @@ BRONZE = "textures" + chr(92) + "cubemaps" + chr(92) + "bronze_e.dds"
 class Look:
     """How a skin is lit: seen from both sides, glossiness, specular strength, light let through, reflection and its map, glow.
 
-    With `cutout` its texture's clear parts are not drawn; under 1 `solid` it is clear glass. `files` (color, normal) are textures of Skyrim's or the swaps', named instead of painted.
+    With `cutout` its texture's clear parts are not drawn; under 1 `solid` it is clear glass; `mapped` glows only where its skin gives light. `files` (color, normal) are textures of Skyrim's or the swaps', named instead of painted.
     """
 
     both_sides: bool = False
@@ -46,6 +48,7 @@ class Look:
     glow: float = 0.0
     cutout: bool = False
     solid: float = 1.0
+    mapped: bool = False
 
 
 @dataclass
@@ -139,6 +142,8 @@ def build_shapes(family, name, rows):
             shader = lighting(family.tex_dir, skin, look.both_sides, look.glossiness, look.specular,
                               look.cube if look.mirror else None, look.mirror, look.through, look.glow)
             borrow(shader.texture_set, look.files)
+            if look.mapped:
+                shader.texture_set.textures[GLOW_SLOT] = str(family.tex_dir / f"{skin}_g.dds").replace("/", chr(92)).encode()
             shapes[node].append(build_shape(f"{name}_{skin}", payload, shader))
             if look.cutout:
                 cut_out(shapes[node][-1])
@@ -161,11 +166,14 @@ def borrow(textures, files):
 def paint_job(job):
     """{file name suffix: DDS} of one skin with its key, in a worker; `mirrored` ones get a reflection mask."""
     key, painter, mirrored = job
-    color, normal = painter().images()
+    skin = painter()
+    color, normal = skin.images()
     files = {"": encode_dds(color), "_n": encode_dds(normal)}
     if mirrored:
         shine = normal.getchannel("A")
         files["_m"] = encode_dds(shine.resize((shine.width // 2, shine.height // 2)))
+    if skin.light is not None:
+        files["_g"] = encode_dds(Image.fromarray((np.clip(skin.light, 0, 1) * 255).astype(np.uint8)))
     return key, files
 
 

@@ -14,7 +14,7 @@ from overhaul_build import source_image
 from parts import resampled, sheet, sweep
 from refine import Shell, corner_normals, unit
 from remodel import Family, Look, Model, run
-from scans import Stuff
+from scans import Stuff, surface
 from setpiece import add_faces, pushed
 from skins import Skin, noise, source_pixels, step
 
@@ -171,6 +171,44 @@ def trunk(model, shell, seed):
             model.add(f"sprays{seed}", spray_card(tip, unit(way + (0, 0, .9)), rng.uniform(44, 62), rng), rng.uniform(.75, 1.0))
 
 
+def ivied(shell, count, rng):
+    """Places where the source paints ivy on the stump, with the way out of each: (spots, ways)."""
+    faces = np.flatnonzero(shell.page != "426_8")
+    corners, uv = shell.points[shell.faces[faces]], shell.uv[faces]
+    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    area = np.linalg.norm(normal, axis=1)
+    pick, mix = rng.choice(len(area), count, p=area / area.sum()), rng.dirichlet((1, 1, 1), count)
+    places, green = np.einsum("nk,nkj->nj", mix, uv[pick]) % 1, np.zeros(count, bool)
+    for page in set(shell.page[faces]):
+        pixels, on = source_pixels(source_image(page)), shell.page[faces][pick] == page
+        row, column = (np.minimum((places[on][:, axis] * size).astype(int), size - 1) for axis, size in ((1, pixels.shape[0]), (0, pixels.shape[1])))
+        green[on] = pixels[row, column, 1] > pixels[row, column, 0]
+    return np.einsum("nk,nkj->nj", mix, corners[pick])[green], unit(normal[pick])[green]
+
+
+def wrapped(shell, around=4, tall=75.0):
+    """The stump's bark laid round it as one piece, `around` widths of its page, each `tall` units high."""
+    bark, corners = shell.page == "red bark", shell.points[shell.faces]
+    turn = np.arctan2(corners[..., 1] + 14, corners[..., 0] - 5) / (2 * np.pi)
+    turn -= np.round(turn - turn[:, :1])
+    shell.uv = np.where(bark[:, None, None], np.dstack([turn * around, -corners[..., 2] / tall]), shell.uv)
+    return shell
+
+
+def stump(shell):
+    """The broken red stump: furrowed bark, a torn heart of pale wood, and ivy climbing from its foot."""
+    model, rng = Model(), np.random.default_rng(8)
+    spots, ways = ivied(shell, 1500, rng)
+    shell.page = np.where(shell.page == "426_8", "426_8", "red bark")
+    shell = wrapped(shell)
+    skins = {page: SKINS[page] for page in ("426_8", "red bark")}
+    fine = shell.rounded(60, .6, 4)
+    add_faces(model, pushed(fine, shell, skins, {"red bark": 5.0, "426_8": 1.6}), 60, .12)
+    for spot, way in zip(spots, ways):
+        model.add("ivy", spray_card(spot + 1.2 * way, unit(way + (0, 0, .5)), rng.uniform(4.5, 7.5), rng), rng.uniform(.7, 1.05))
+    return model
+
+
 def tree(shell, page, seed):
     """A whole tree."""
     model = Model()
@@ -181,10 +219,12 @@ def tree(shell, page, seed):
 
 SKINS = {BARK: partial(material, Stuff("Bark012", .9, relief=5.0, contrast=1.35, gloss=.10, hue=.35), (112, 54, 30), 3),
          "gloom1": partial(gloom, "280_2"), "gloom2": partial(gloom, "280_3"),
-         "sprays1": partial(sprays, "280_2", (.34, .16), 1), "sprays2": partial(sprays, "280_3", (.21, .05), 2)}
+         "sprays1": partial(sprays, "280_2", (.34, .16), 1), "sprays2": partial(sprays, "280_3", (.21, .05), 2),
+         "ivy": partial(sprays, "426_2", (.36, .12), 3), "426_8": partial(surface, "426_8", Stuff("Wood067", .6, relief=4.0, contrast=1.2, gloss=.1, hue=.3), scale=16, blur=2.0),
+         "red bark": partial(material, Stuff("Bark012", 1.0, relief=7.0, contrast=1.7, gloss=.10, hue=.3), (104, 38, 16), 6)}
 LEAFY = Look(True, glossiness=9, specular=.06, through=.35, cutout=True)
-LOOKS = {BARK: Look(glossiness=10, specular=.2), **dict.fromkeys(("gloom1", "gloom2"), Look(True, glossiness=5, specular=.05)), "sprays1": LEAFY, "sprays2": LEAFY}
-MODELS = {"vr_tree1": partial(tree, page="280_2", seed=1), "vr_tree2": partial(tree, page="280_3", seed=2)}
+LOOKS = {BARK: Look(glossiness=10, specular=.2), **dict.fromkeys(("gloom1", "gloom2"), Look(True, glossiness=5, specular=.05)), "sprays1": LEAFY, "sprays2": LEAFY, "ivy": LEAFY, "426_8": Look(True, glossiness=10, specular=.15), "red bark": Look(True, glossiness=10, specular=.2)}
+MODELS = {"vr_tree1": partial(tree, page="280_2", seed=1), "vr_tree2": partial(tree, page="280_3", seed=2), "ctre0000": stump}
 FAMILY = Family("vile_trees", MODELS, SKINS, LOOKS, reach=150.0, shade=.40, thin=.4)
 
 if __name__ == "__main__":

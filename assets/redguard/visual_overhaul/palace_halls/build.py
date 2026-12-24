@@ -12,14 +12,15 @@ sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 from building import house, offsets, one_door, settled, shallower, sloped
 import pages
 from refine import Shell, crosses, unit
+from palace_halls import portal
 from relief import emboss
 from remodel import Family, Look, Model, run
 from setpiece import add_faces, boxed, plain
 
 #: The palace is drawn at two units a texel, so what stands off its walls does so twice as far as in the town.
 SCALE = 1.8
-LAYERS = {page: tuple(replace(layer, height=layer.height * SCALE) for layer in layers) for page, layers in pages.LAYERS.items()}
-SKINS = pages.SKINS | {"clay": partial(plain, (92, 40, 28))}
+LAYERS = {page: tuple(replace(layer, height=layer.height * SCALE) for layer in layers) for page, layers in (pages.LAYERS | portal.LAYERS).items()}
+SKINS = pages.SKINS | portal.SKINS | {"clay": partial(plain, (92, 40, 28))}
 FITTINGS = shallower(pages.FITTINGS, SCALE)
 #: The stone walls seen from behind as well, through the gaps between the hall's piers.
 BACKED = ("111_0", "111_4", "111_7", "127_0")
@@ -76,10 +77,10 @@ def domed(shell):
     return hall(settled(shell).rounded(50, .9, 70, .2))
 
 
-NAMES = ("pearmytw", "peballr0", "peballrm", "pekitchn", "pemnbslt", "pemnbsrt", "pemndmlt", "pemndmrt", "pemntwt1", "pemntwtp", "pestable")
+NAMES = ("pefrltbs", "pefrrtbs", "pearmytw", "peballr0", "peballrm", "pekitchn", "pemnbslt", "pemnbsrt", "pemndmlt", "pemndmrt", "pemntwt1", "pemntwtp", "pestable")
 #: The walls round the palace, their buttresses and back stairs; and what has a curved cap or dome.
 WALLS = ("pekingbt", "pelwbkbt", "pelwftbt", "peshbaly", "peupbkbt", "peupftbt", "pebkbrbs", "pebkwal0", "pebkwall", "peinwall", "penhwall", "pertwall", "pebgtowr")
-DOMES = ("pebktowr", "pecrnrtw", "pesmdome")
+DOMES = ("pebktowr", "pecrnrtw", "pesmdome", "pefrcrbs", "pesmtowr")
 GLASS = Look(True, glossiness=60, specular=.8)
 LOOKS = {page: Look(True, glossiness=12, specular=.2) for page in SKINS} | dict.fromkeys(("111_2", "111_3", "111_5", "111_8"), GLASS) | {"110_13": Look(True, glossiness=35, specular=.45)}
 FAMILY = Family("palace_halls", dict.fromkeys((*NAMES, *WALLS), hall) | dict.fromkeys(DOMES, domed) | dict.fromkeys(("pearmbal", "pebalcny"), slabs) | {"pearmory": tiled}, SKINS, LOOKS, reach=120.0, shade=.6)

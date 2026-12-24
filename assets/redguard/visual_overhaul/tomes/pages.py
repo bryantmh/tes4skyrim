@@ -297,6 +297,15 @@ def note(key, seed, ring=None):
     return skin
 
 
+def souls(key, title, number, seed, gutter):
+    """N'Gasta's book of soul gems, one page: a heading in red over a large, black hand."""
+    sheet = Sheet(None, image=Image.new("RGB", (150, 256), (232, 214, 158)))
+    sheet.line(title, 75, 24, 17, GOTHIC, "mm", "red")
+    sheet.column(TEXTS[key], 14, 137, 52, 14.5, 18.4, "MTCORSVA.TTF", even=False)
+    sheet.line(number, 75, 243, 10, "MTCORSVA.TTF", "mm")
+    return sheet.printed(seed, (.80, .70, .46), gutter, burnt=.25)
+
+
 def keep_out():
     """Richton's order that closes an area, stamped with the Empire's dragon."""
     sheet = Sheet("380_2")
@@ -379,6 +388,7 @@ BOARDS = {
     "verse_front": partial(board, "377_3", 1, TAN, (), (54, 38, 140, 134), leaf=(.045, .022, .012), seed=11, shine=.2),
     "verse_spine": partial(board, "377_6", 0, TAN, (), (28, 8, 66, 40), leaf=(.045, .022, .012), seed=12, shine=.2)}
 SKINS = {
+    "souls_left": partial(souls, "souls_left", "Of Gems", "31", 91, 1), "souls_right": partial(souls, "souls_right", "Of Names", "32", 92, 0),
     "letter": letter, "lore_left": partial(runes, "364_2", "lore_left", "64", 0), "lore_right": partial(runes, "364_3", "lore_right", "65", 1), "elven_left": flask_story, "elven_right": flask_lost,
     "red_left": hunding, "red_right": leki, "flora_left": aloe, "flora_right": herbs, "stars_left": warrior, "stars_right": serpent, "verse_left": daedric, "verse_right": verse,
     "hand_left": partial(journal, "368_9", 63, 1), "hand_right": partial(journal, "368_10", 64, 0), "scrap_long": partial(scrap, "370_4", 72, (6, 40, 200, 174)), "scrap_back": partial(scrap, "370_5", 73, (140, 14, 236, 104)), "scrap_mark": partial(scrap, "370_6", 74, (44, 24, 206, 176), mark=True),

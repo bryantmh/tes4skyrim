@@ -172,7 +172,7 @@ def keystone_skin():
 SKINS = {
     **{page: town.SKINS[page] for page in ("131_0", "131_2", "132_0")}, "134_2": keystone_skin,
     "83_2": partial(surface, "83_2", town.IRON, scale=16, blur=2.0),
-    "90_0": partial(masonry, "90_0", town.WALL_STONES), "90_1": partial(masonry, "90_1", town.LAID),
+    "88_2": partial(surface, "88_2", town.ROCK, scale=16, blur=3.0), "90_0": partial(masonry, "90_0", town.WALL_STONES), "90_1": partial(masonry, "90_1", town.LAID),
     "90_2": partial(masonry, "90_2", town.LAID, keep=1.0), "90_5": partial(masonry, "90_5", STONES), "90_6": town.SKINS["90_6"],
     "88_0": partial(masonry, "88_0", STONES), **{page: town.SKINS[page] for page in ("16_7", "133_1")},
     "90_8": tile_skin, "coping": coping_skin,

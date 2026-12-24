@@ -50,8 +50,9 @@ def small_panel(right, down):
 COLUMN = (sunk(2.4, *(box(x, y, x + 4, y + 15) for x in (39, 46, 53, 60) for y in (3, 24, 45, 67, 88, 109)), *(box(76, y, 86, y + tall) for y, tall in ((8, 9), (26, 25), (72, 9), (90, 25))), color=BLACKED),
           plate(2.4, *(rim(box(72, y, 96, y + 60), 2.0) for y in (2, 66)), color=(176, 100, 40)), plate(1.4, box(36, -9, 98, 137), color=(128, 58, 24)))
 EYE = (62.5, 75)
-#: The furnace door's glowing ribs.
-RIBS = tuple(stroke(9, (-20, y), (150, y + 78)) for y in (-60, -32, -6, 20, 46, 74, 102))
+#: The furnace door's three slots, and the frame round each: (left, top, right, bottom).
+SLOTS = ((26.5, 34.5, 37.5, 102), (57.5, 34.5, 69.5, 102), (89.5, 34.5, 102.5, 102))
+FRAMES = ((16, 21, 48, 112), (48, 21, 80, 112), (80, 21, 112, 112))
 HEXAGON = polygon((56, -1), (112, 32), (112, 98), (56, 133), (0, 98), (0, 32))
 
 
@@ -101,7 +102,8 @@ LAYERS = {
     "15_2": (sunk(3, *(box(17 + 9.6 * i, 19, 22 + 9.6 * i, 36) for i in range(10)), color=BLACKED), plate(2.6, box(12, 16, 117, 38), color=(196, 156, 76)), *HEAD, plate(3.4, rim(oval(*EYE, 23), 4.6), color=(176, 92, 32), dome=5.0),
              plate(2, box(33, 45, 97, 107), color=(146, 72, 28)), sunk(2.4, box(16, 46, 30, 118), box(104, 46, 112, 118), color=(48, 14, 8)), plate(1.6, rim(box(5, 41, 123, 126), 3.0), color=(140, 66, 24))),
     "15_3": (plate(2.4, box(10, 12, 118, 118), dome=6.0),), "15_4": red_plate(),
-    "15_5": (plate(2.0, *RIBS, color=(190, 112, 34), dome=8.0),),
+    "15_5": (*(sunk(5, box(*slot), color=color) for slot, color in zip(SLOTS, ((255, 158, 44), (255, 196, 104), (255, 158, 44)))), plate(-1.5, *(rim(box(x0 - 3, y0 - 3, x1 + 3, y1 + 3), 3.0) for x0, y0, x1, y1 in SLOTS), color=(120, 56, 18)),
+             plate(2.4, *(rim(box(*frame), 3.4) for frame in FRAMES), color=(176, 88, 28)), sunk(3.0, box(*FRAMES[0][:2], *FRAMES[2][2:]), color=(104, 24, 8)), sunk(3.0, box(10, 13, 117, 119), color=(128, 28, 10)), plate(2.0, rim(box(3, 5, 124, 125), 7.0), color=(140, 58, 18), dome=3.0)),
     "15_6": (plate(2.4, rim(HEXAGON, 6.0), color=(150, 92, 34)), sunk(1.8, *(within(box(-9, y, 121, y + 11), HEXAGON) for y in (33, 64, 100)), color=BAND)),
     "15_7": (plate(1.6, lead(37.5, 52), color=(150, 120, 44), dome=4.0),),
     "17_0": (sunk(1.6, box(-9, -9, 6, 137), box(122, -9, 137, 137), color=BAND),), "17_1": COLUMN,
@@ -136,14 +138,18 @@ def painted(page):
     small, ground = min(source_image(page).size), ENAMEL if page in RED else STEEL if page in STEELS else GOLD
     how = {"blur": 4.0, "form": .35}
     if page == "249_0":
-        how = {"color": (138, 22, 12)}
+        how = {"blur": 1.2, "form": .5}
     elif page in ("18_0", "18_5", "18_6", *ZODIAC):
         how = {"blur": 3.0, "form": .8 if page.startswith("18") else .3, "tiling": False}
     elif page == "15_7":
         how = {"color": (60, 150, 205), "tiling": False}
     elif page in RUNES:
         how = {"color": (40, 22, 12)}
-    return carved(page, ground, LAYERS[page], scale=24 if small <= 32 and page in RUNES else 16 if small <= 32 else 8, **how)
+    skin = carved(page, ground, LAYERS[page], scale=24 if small <= 32 and page in RUNES else 16 if small <= 32 else 8, **how)
+    if page == "15_5":
+        down, across = np.mgrid[:len(skin.color), :len(skin.color)] * 128 / len(skin.color)
+        skin.light = skin.color * sum((across > x0) & (across < x1) & (down > y0) & (down < y1) for x0, y0, x1, y1 in SLOTS)[..., None]
+    return skin
 
 
 def heavens(page):

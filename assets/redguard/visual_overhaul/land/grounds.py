@@ -263,6 +263,16 @@ def shoal_top():
     return over(mud, lay(Cut("Ground103", (74, 64, 54), relief=2.4)), patches(.6, 9, 105), .6, .5)
 
 
+def vile_meadow():
+    """The deep green turf of Clavicus Vile's island."""
+    return over(lay(Cut("Grass001", (34, 60, 24), 2, relief=3.0, gloss=.12)), lay(Cut("Grass004", (44, 72, 30), 2, 1, 3.4, hue=.6, gloss=.12)), patches(.5, 13, 111), .6, .3)
+
+
+def vile_earth():
+    """The red-brown earth the island hangs by, stones and roots' ends in it."""
+    return over(lay(Cut("Ground103", (98, 62, 38), relief=5.0, hue=.6)), lay(Cut("Ground108", (112, 74, 48), 2, relief=6.0, hue=.4)), patches(.4, 9, 113), .8, .3)
+
+
 def mire():
     """N'Gasta's isle: sickly moss over black earth."""
     grown = over(lay(MIRE), lay(Cut("Grass002", (52, 68, 52), 2, gloss=.14)), patches(.4, 5, 83), .5, .4)
@@ -305,7 +315,8 @@ PAGES = {
 
 
 #: {texture below the mod's own folder: its page} for the ground models.
-OWN = {"ground_models/boulder": boulder, "ground_models/shoal": shoal, "ground_models/shoal_top": shoal_top}
+OWN = {"ground_models/boulder": boulder, "ground_models/shoal": shoal, "ground_models/shoal_top": shoal_top,
+       "ground_models/vile_meadow": vile_meadow, "ground_models/vile_earth": vile_earth}
 
 
 def page_for(palette, tile, twin):

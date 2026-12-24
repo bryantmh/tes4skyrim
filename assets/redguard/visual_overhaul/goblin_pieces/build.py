@@ -1,4 +1,4 @@
-"""Build the goblin caverns' brazier of three swords, broken cage, rusted gate and jawbone throne."""
+"""Build the goblin caverns' brazier of three swords, iron cages and their door and chain, rusted gate and jawbone throne."""
 from functools import partial
 from pathlib import Path
 import sys
@@ -81,42 +81,73 @@ def brazier(shell):
     return model
 
 
+def plate(model, low, high):
+    """A thick iron plate between two corners, rivets along its narrow sides."""
+    model.box("rust", low, high, 0, bevel=2.2, stations=9, worn=.45, tile=150)
+    low, high = np.array(low, float), np.array(high, float)
+    thin = int((high - low).argmin())
+    for axis in {0, 1, 2} - {thin}:
+        other = 3 - thin - axis
+        for spot in np.linspace(low[axis] + 13, high[axis] - 13, round((high[axis] - low[axis]) / 26)):
+            for face in (0, 1):
+                at = np.empty(3)
+                at[axis], at[thin], at[other] = spot, (low[thin] + high[thin]) / 2, (low, high)[face][other]
+                model.rivets("stud", [at], np.eye(3)[other] * (2 * face - 1), 2.6)
+
+
 def cage(shell):
     """The broken cage: plates for its roof and floor, a torn back plate hanging from it, angled bars with rivets."""
     model = Joiner(seed=9, vary=.08)
     for low, high in (((-104, -96, -16), (104, 96, 0)), ((-96, -104, -288), (96, 104, -272)), ((-96, 88, -520), (96, 104, -284))):
-        model.box("rust", low, high, 0, bevel=2.2, stations=9, worn=.45, tile=150)
-        low, high = np.array(low, float), np.array(high, float)
-        thin = int((high - low).argmin())
-        for axis in {0, 1, 2} - {thin}:
-            other = 3 - thin - axis
-            for spot in np.linspace(low[axis] + 13, high[axis] - 13, round((high[axis] - low[axis]) / 26)):
-                for face in (0, 1):
-                    at = np.empty(3)
-                    at[axis], at[thin], at[other] = spot, (low[thin] + high[thin]) / 2, (low, high)[face][other]
-                    model.rivets("stud", [at], np.eye(3)[other] * (2 * face - 1), 2.6)
+        plate(model, low, high)
     for x, y, foot, top, look, *broken in BARS:
-        bar(model, x, y, foot, top, look, broken)
+        bar(model, (x, y), foot, top, (0, look), broken)
     return model
 
 
-def bar(model, x, y, foot, top, look, broken):
-    """One of the cage's bars, three-sided, its ridge toward `look` on y; an end that is broken off is torn and thinned."""
-    section = np.array(((-9, -8.2), (-7.6, -9), (7.6, -9), (9, -8.2), (1.2, 8.6), (-1.2, 8.6))) * (1, look)
+def pen(near, bars, shell):
+    """A whole cage from x = `near` to 96: a roof and a floor held apart by `bars`; the larger one has a plate for its back."""
+    model = Joiner(seed=12, vary=.08)
+    for foot in (-288, -16):
+        plate(model, (near, -96, foot), (96, 96, foot + 16))
+    if near == -96:
+        plate(model, (80, -96, -273), (96, 96, -15))
+    for spot in bars:
+        bar(model, spot, -273, -15, (1, 0), (0, 0))
+    return model
+
+
+def cage_door(shell):
+    """A cage's door: one thick riveted plate."""
+    model = Joiner(seed=13, vary=.08)
+    plate(model, shell.points.min(0), shell.points.max(0))
+    return model
+
+
+def chain(shell):
+    """The chain a cage hangs by, its links forged of round iron."""
+    model = Joiner(seed=14, vary=.1)
+    model.chain("iron", (0, 0, -107), (0, 0, 107), 1.5, 9.0, 5.4)
+    return model
+
+
+def bar(model, spot, foot, top, out, broken):
+    """A cage's bar at `spot`, three-sided, its ridge pointing `out`; an end that is broken off is torn and thinned."""
+    out, side = np.array(out, float), np.array((abs(out[1]), abs(out[0])), float)
+    section = np.array(((-9, -8.2), (-7.6, -9), (7.6, -9), (9, -8.2), (1.2, 8.6), (-1.2, 8.6))) @ np.array((side, out))
     places, loops = np.linspace(foot, top, max(4, round((top - foot) / 18))), []
     for i, z in enumerate(places):
         size, tear = 1 + model.rng.uniform(-.035, .035, (6, 1)), np.zeros(6)
         for end, torn in zip((0, len(places) - 1), broken):
             if torn and i == end:
                 tear, size = np.array((6, -5, 3, -7, 8, -2)) * (1 if end else -1), size * .72
-        loops.append(np.column_stack([section * size + (x, y), z + tear]))
+        loops.append(np.column_stack([section * size + spot, z + tear]))
     model.lay("rust", loft, loops, crease=35.0, tile=110)
-    outer = y - 9 * look
-    model.rivets("stud", [(x, outer, z) for z in np.arange(foot + 14, top - 9, 27)], (0, -look, 0), 2.4)
-    slope = unit(np.array((17.6, 7.8 * look)))
+    model.rivets("stud", [(*(spot - 9 * out), z) for z in np.arange(foot + 14, top - 9, 27)], (*-out, 0), 2.4)
+    slope = unit(np.array((17.6, 7.8)))
     for z in np.arange(foot + 27, top - 9, 54):
-        for side in (-1, 1):
-            model.rivets("stud", [(x + side * 5.1, y, z)], (side * slope[0], slope[1], 0), 2.0)
+        for hand in (-1, 1):
+            model.rivets("stud", [(*(spot + hand * 5.1 * side), z)], (*(hand * slope[0] * side + slope[1] * out), 0), 2.0)
 
 
 def front(shell, x, z):
@@ -198,11 +229,12 @@ def throne(shell):
     return model
 
 
-SKINS = {"rust": partial(patchy, RUST, (88, 62, 52), (((108, 56, 28), .22, .7), ((44, 36, 34), .3, .85), ((96, 94, 90), .1, .6)), 1, 1024, .15, (4, 4)), "stud": partial(material, RUST, (128, 116, 104), 2, 256), "gold": partial(patchy, GILT, (168, 110, 26), (((84, 50, 14), .34, .75), ((44, 28, 12), .14, .8), ((206, 158, 52), .14, .6)), 3, 1024, .3, (7, 7), 1.5),
+SKINS = {"iron": partial(patchy, RUST, (66, 60, 58), (((98, 54, 30), .2, .6),), 6, 256, .2), "rust": partial(patchy, RUST, (88, 62, 52), (((108, 56, 28), .22, .7), ((44, 36, 34), .3, .85), ((96, 94, 90), .1, .6)), 1, 1024, .15, (4, 4)), "stud": partial(material, RUST, (128, 116, 104), 2, 256), "gold": partial(patchy, GILT, (168, 110, 26), (((84, 50, 14), .34, .75), ((44, 28, 12), .14, .8), ((206, 158, 52), .14, .6)), 3, 1024, .3, (7, 7), 1.5),
          "bone": partial(patchy, BONE, (178, 160, 122), (((112, 86, 64), .34, .6), ((44, 36, 34), .15, .75)), 4, 2048, .4, (6, 8), 1.7), "tooth": partial(patchy, BONE, (186, 170, 132), (((104, 80, 56), .3, .5),), 5, 512, .3, (3, 3), 1.6), "wood": partial(material, WOOD, (74, 38, 26), 6)}
 IRON, DULL = Look(True, glossiness=22, specular=.45), Look(glossiness=26, specular=.25)
-LOOKS = {"rust": IRON, "stud": IRON, "gold": Look(True, glossiness=50, specular=1.0, mirror=.5), "bone": DULL, "tooth": Look(glossiness=40, specular=.4), "wood": Look(glossiness=16, specular=.2)}
-MODELS = {"cv_brazr": brazier, "cv_cage2": cage, "cv_dor05": gate, "cv_skul2": throne}
+LOOKS = {"rust": IRON, "iron": IRON, "stud": IRON, "gold": Look(True, glossiness=50, specular=1.0, mirror=.5), "bone": DULL, "tooth": Look(glossiness=40, specular=.4), "wood": Look(glossiness=16, specular=.2)}
+MODELS = {"cv_brazr": brazier, "cv_cage2": cage, "cv_cage3": partial(pen, -96, ((-78, -28), (-78, 24), (-76, -82), (-76, 82), (-18, -82), (-18, 82), (40, -82), (40, 82))),
+          "newcage": partial(pen, -80, ((-60, -82), (-60, 82), (56, -82), (56, 82))), "cv_cageb": cage_door, "cv_cgchn": chain, "cv_dor05": gate, "cv_skul2": throne}
 FAMILY = Family("goblin_pieces", MODELS, SKINS, LOOKS, reach=30.0, shade=.6, thin=(.25, .8, 1.6, 1.6))
 
 if __name__ == "__main__":

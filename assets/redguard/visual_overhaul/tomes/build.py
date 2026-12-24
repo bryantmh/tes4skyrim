@@ -33,6 +33,28 @@ def open_book(pages, hide, shell):
     return model
 
 
+def soul_book(shell):
+    """N'Gasta's open book, propped up: its leaves are laid out anew, for the source draws them upside down and twice over."""
+    fine, model = shell.rounded(crease=38.0, pull=.8, longest=1.9).softened(1, .22, 38.0), Model()
+    leaf, corners = np.isin(fine.page, ("271_7", "271_8")), fine.points[fine.faces]
+    right = corners[..., 0].mean(1) > -.6
+    across = np.where(right[:, None], (corners[..., 0] + .6) / 14.6, (corners[..., 0] + 14) / 13.4)
+    placed = Shell(fine.points, fine.faces, np.dstack([across, (12.2 - corners[..., 2]) / 24.6]).clip(.002, .998), fine.page)
+    for skin, on in (("souls_left", leaf & ~right), ("souls_right", leaf & right)):
+        model.add(skin, placed.pick(on).rows(70.0))
+    model.add("rust_hide", fine.pick(~leaf).rows(40.0))
+    return model
+
+
+def folded(shell):
+    """A letter folded once and stood on its edge, its panels bowed a little and its corners soft."""
+    fine, model = shell.split(1.6).softened(1, .3, 40.0), Model()
+    x, y, z = fine.points.T
+    points = fine.points + np.column_stack([0 * x, np.sign(y) * .45 * np.sin(np.pi * (x + 4) / 8) + .18 * np.sin(.5 * z + x), .22 * np.sin(1.1 * x + .9 * y)])
+    model.add("blank", Shell(points, fine.faces, fine.uv, fine.page).rows(35.0))
+    return model
+
+
 def rim_of(shell):
     """The points along a sheet's edges, where its printed side meets its back."""
     way, rim = unit(crosses(shell.points, shell.faces)), []
@@ -192,6 +214,7 @@ JOURNAL = partial(closed, (7.3, 8.5, 1.6), ("rose_clasped", "vines", "rose_spine
 SCRAP = partial(loose, .16, .06, .35, "scorched")
 PAPER = partial(loose, .03, .045, .45, "blank")
 MODELS = {
+    "ncbook01": soul_book, "ncitem03": folded,
     "rgitem27": partial(open_book, {"364_2": "lore_left", "364_3": "lore_right", "364_0": "lore_front", "364_6": "lore_spine"}, "rust_hide"),
     "rgitem35": partial(open_book, {"365_2": "elven_left", "365_3": "elven_right", "365_0": "elven_front", "365_6": "elven_spine"}, "wine_hide"),
     "rgitem37": partial(open_book, {"367_2": "red_left", "367_3": "red_right", "367_0": "red_front", "367_6": "red_spine"}, "slate_hide"),

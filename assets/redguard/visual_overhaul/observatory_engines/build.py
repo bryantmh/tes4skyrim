@@ -24,7 +24,7 @@ from setpiece import BULGE, add_faces, boxed
 DRAWING = Drawing(pages.LAYERS | {"234_1": (), "20_3": ()} | dict.fromkeys(pages.STARS, ()), {page: plates.FITTINGS[page] for page in ("20_3",)}, pages.DOMES)
 #: Flat colors that are real faces, and the page each is drawn with; any other is a marker the source's makers left.
 CAPS = {"3d210a": "247_2", "b5b5b5": "247_6"}
-ROUND = ("249_0", *pages.STARS)
+ROUND, FURNACE = ("249_0", *pages.STARS), "15_5"
 
 
 def plain_shell(shell):
@@ -46,7 +46,9 @@ def machine(shell, fineness=7.0, under=0, high=1.0):
     if (~curved).any():
         drawing = replace(DRAWING, layers={page: tuple(replace(layer, height=high * layer.height) for layer in layers) for page, layers in DRAWING.layers.items()},
                           domes={page: (skin, tuple((*dome[:4], high * dome[4]) for dome in domes)) for page, (skin, domes) in DRAWING.domes.items()})
-        carve(model, shell.pick(~curved), drawing, fineness, tuple(fineness * share for share in (1.0, .5, .32, .3)))
+        close = shell.page == FURNACE
+        for part, size in ((~curved & ~close, fineness), (close, min(fineness, 5.0))):
+            carve(model, shell.pick(part), drawing, size, tuple(size * share for share in (1.0, .5, .32, .3)))
     return model
 
 
@@ -84,10 +86,10 @@ COARSE = {"ob_eng00": 150.0, "ob_eng01": 34.0, "ob_eng02": 16.0, "ob_eng03": 24.
 MODELS = {**dict.fromkeys([f"ob_eng{number:02}" for number in (2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27, 29, 30)], machine),
           **dict.fromkeys([f"ob_eng{number}" for number in range(31, 37)], pipe), **dict.fromkeys(("ob_int00", "ob_int01", "ob_int04", "ob_int07", "ob_tel04"), GREAT),
           **dict.fromkeys(("ob_plt02", "ob_plt3a", "ob_plt4a", "ob_plt06"), SMALL),
-          **dict.fromkeys(("ob_int02", "ob_int06", "ob_tel02", "ob_tel03", "ob_angle", *(f"ob_run{number:02}" for number in range(1, 13))), TINY), "ob_win01": SMALL, **{name: partial(machine, fineness=size) for name, size in COARSE.items()}}
+          **dict.fromkeys(("ob_int02", "ob_int06", "ob_tel02", "ob_tel03", "ob_angle", *(f"ob_run{number:02}" for number in range(1, 13))), TINY), "ob_win01": SMALL, "newob_37": machine, **{name: partial(machine, fineness=size) for name, size in COARSE.items()}}
 SKINS = pages.SKINS | {page: plates.SKINS[page] for page in ("234_1", "20_3")} | {"lens": partial(material, Stuff("Metal023", relief=.15, contrast=.3, gloss=.95, hue=.1), (20, 24, 32), 4, 256)}
 METAL, GLASS = Look(True, glossiness=45, specular=.8, mirror=.35), Look(True, glossiness=90, specular=1.2, mirror=.2)
-LOOKS = {**dict.fromkeys(SKINS, METAL), **dict.fromkeys(pages.RED, Look(True, glossiness=50, specular=.7, mirror=.15)), "lens": GLASS, "15_7": Look(True, glossiness=80, specular=1.0, glow=.9),
+LOOKS = {**dict.fromkeys(SKINS, METAL), **dict.fromkeys(pages.RED, Look(True, glossiness=50, specular=.7, mirror=.15)), "lens": GLASS, "15_5": Look(True, glossiness=45, specular=.6, glow=1.4, mapped=True), "249_0": Look(True, glossiness=80, specular=1.0, mirror=.1, glow=.25), "15_7": Look(True, glossiness=80, specular=1.0, glow=.9),
          **dict.fromkeys(pages.STARS, Look(True, glossiness=80, specular=.6, glow=1.0)), **dict.fromkeys(pages.RUNES, Look(True, glossiness=40, specular=.6, glow=.5))}
 FAMILY = Family("observatory_engines", MODELS, SKINS, LOOKS, reach=30.0, shade=.6, thin=(1.6, 2, 2, 2))
 
