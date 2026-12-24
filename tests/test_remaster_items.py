@@ -1,11 +1,15 @@
 """Oblivion Remastered's item models: finding the game, unpacking it, and when the step has work."""
 import struct
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
-from asset_convert.remaster import game_files, install
+from asset_convert.nif.sse_nif import NifFormat
+from asset_convert.remaster import game_files, install, item_models
+from asset_convert.remaster.materials import MASTER, Look, Materials, texture_key
 from convert_cli import build_parser, selected_steps, unscoped_steps
 from core.gui import remaster
 
@@ -115,3 +119,78 @@ def test_a_texture_is_read_at_the_mip_just_large_enough(tmp_path):
     for side, shown, color in ((64, 64, (255, 0, 0)), (32, 32, (0, 255, 0)), (20, 32, (0, 255, 0)), (4, 16, (0, 0, 255))):
         pixels = game_files.texture_pixels(file, side)
         assert pixels.shape == (shown, shown, 4) and tuple(pixels[0, 0, :3]) == color
+
+
+def test_mesh_sections_are_read_in_any_order_but_must_draw_the_whole_mesh():
+    """Unreal need not save sections by first index; a set that leaves triangles out is not the mesh."""
+    def body(*rows):
+        """A section list as saved, and the offset of the position buffer after it."""
+        saved = b''.join(struct.pack('<5i', *row, 0, 0).ljust(game_files.SECTION, b'\0') for row in rows)
+        data = bytes(64) + struct.pack('<i', len(rows)) + saved + bytes(game_files.SECTION_TAIL)
+        return data, len(data)
+
+    data, at = body((1, 30, 5), (0, 0, 10))
+    assert game_files.sections(data, at, 45) == [(1, 30, 5), (0, 0, 10)]
+    with pytest.raises(ValueError):
+        game_files.sections(data, at, 60)
+
+
+def test_a_model_gets_the_mesh_most_of_its_items_use_alone():
+    """One odd item does not keep 139 potions old; a chest put together from body and lid is no single mesh."""
+    bottle, brandy = frozenset({'SM_potion01'}), frozenset({'SM_potion01', 'SM_brandybottle'})
+    assert item_models.drawn_mesh([bottle] * 139 + [brandy]) == 'SM_potion01'
+    assert not item_models.drawn_mesh([brandy])
+    assert not item_models.drawn_mesh([bottle, frozenset({'SM_other'})])
+
+
+def test_a_model_that_moves_burns_or_glows_is_left_alone():
+    """Only lit shapes that never move are redrawn; flames, billboards, hinges, animation and glow would be lost."""
+    def model(*blocks, glow=0):
+        """A root holding one lit shape and `blocks`."""
+        root, shape, shader = NifFormat.BSFadeNode(), NifFormat.NiTriShape(), NifFormat.BSLightingShaderProperty()
+        shader.shader_flags_1.slsf_1_own_emit, shader.emissive_multiple = glow, 1.0
+        shape.bs_properties[0] = shader
+        root.set_children([shape, *blocks])
+        return root
+
+    assert item_models.still(model()) and item_models.still(model(NifFormat.NiNode()))
+    assert not item_models.still(model(glow=1))
+    animated = NifFormat.NiNode()
+    animated.controller = NifFormat.NiTransformController()
+    for block in (NifFormat.NiParticleSystem(), NifFormat.NiBillboardNode(), animated):
+        assert not item_models.still(model(block))
+    hinged = model()
+    hinged.collision_object = NifFormat.bhkCollisionObject()
+    hinged.collision_object.body = NifFormat.bhkRigidBody()
+    assert item_models.still(hinged)
+    hinged.collision_object.body.num_constraints = 1
+    hinged.collision_object.body.constraints.update_size()
+    hinged.collision_object.body.constraints[0] = NifFormat.bhkLimitedHingeConstraint()
+    assert not item_models.still(hinged)
+
+
+def _materials(values: dict, shaders: bytes) -> Materials:
+    """Materials holding one instance `m` with `values`, whose master draws with `shaders`."""
+    out = Materials(SimpleNamespace(references=lambda name: []))
+    out.read = {'m': (MASTER, {'BaseColor Map': 'a/T_x_D', 'NNRM Map': 'a/T_x_NNRM', **values}, b''), MASTER: ('', {}, shaders)}
+    return out
+
+
+def test_a_recolor_counts_only_when_the_drawing_shaders_name_it():
+    """The pewter tableware sets a dark tint that its shaders never use; an unread recolor keeps the original."""
+    maps, tint = b'BaseColor Map NNRM Map ', {'BaseTint': (0.5, 0.5, 0.5, 1.0)}
+    assert not _materials(tint, maps).look('m').recolored
+    assert _materials(tint, maps + b'BaseTint').look('m').tint == (0.5, 0.5, 0.5)
+    odd = {'Base Color Adjustment': (0.9, 1.0, 0.0, 1.0)}
+    with pytest.raises(ValueError, match='recolors'):
+        _materials(odd, maps + b'Base Color Adjustment').look('m')
+
+
+def test_desaturated_gold_is_gray_and_has_a_texture_of_its_own():
+    """The silver nugget is the gold one without its color; both may share a sheet but not a file."""
+    gold = Look('a/T_nugget_D', 'a/T_nugget_NNRM', False)
+    silver = replace(gold, desaturation=1.0)
+    pixel = silver.recolor(np.array([[[200.0, 160.0, 40.0]]]))[0, 0]
+    assert np.ptp(pixel) < 0.01 and 40 < pixel[0] < 200
+    assert np.allclose(gold.recolor(np.array([[[200.0, 160.0, 40.0]]])), [200, 160, 40], atol=0.01)
+    assert texture_key(gold) == 'nugget' != texture_key(silver)

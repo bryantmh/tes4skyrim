@@ -54,8 +54,7 @@ def replace_geometry(raw, shapes):
     stream = io.BytesIO()
     data.write(stream)
     replacement = stream.getvalue()
-    baseline = collision_blocks(raw)
-    if not baseline or collision_blocks(replacement) != baseline:
+    if collision_blocks(replacement) != collision_blocks(raw):
         raise ValueError("Source collision changed during NIF serialization")
     return replacement
 

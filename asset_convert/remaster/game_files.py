@@ -22,8 +22,6 @@ from core.subprocess_flags import POPEN_FLAGS
 UNIT_CM = 1.42875
 #: Bytes of one saved mesh section, and of what lies between the last section and the position buffer.
 SECTION, SECTION_TAIL = 40, 14
-#: A material parameter that changes the drawn color, or draws a liquid.
-RECOLOR = re.compile(r'^(?!SubSurface|Emissive|Opacity|Specular).*(Tint|Adjustment|Desaturation|Control|ColorA|Liquid|Summon)')
 #: Unreal's stand-in for a slot nobody filled, below Content.
 UNSET_MATERIAL = '/Engine/EngineMaterials/WorldGridMaterial'
 #: What a saved material slot starts with.
@@ -101,10 +99,6 @@ class Remaster:
         """The game packages the package `name` imports, below Content."""
         return [n.removeprefix('/Game/') for n, _ in Package(self.path(name)).imports if n.startswith('/Game/')]
 
-    def recolored(self, name: str) -> bool:
-        """Whether the material `name` sets a parameter that changes the color its texture is drawn with."""
-        return any(RECOLOR.search(n) for n in Package(self.path(name)).names if '/' not in n)
-
 
 # ----------------------------------------------------------------------------
 #  Textures
@@ -157,7 +151,7 @@ def static_mesh(file: Path) -> list:
     of the static mesh `file`, one entry a section, in NIF units and axes; raises when that LOD lacks a whole part.
     """
     package = Package(file)
-    body = package.largest_body()
+    body = package.body()
     at = _position_buffer(body)
     points, count, at_uv = _bulk(body, at + 8)
     points = np.frombuffer(points, '<f4').reshape(-1, 3)
@@ -173,21 +167,22 @@ def static_mesh(file: Path) -> list:
     wide = struct.unpack_from('<I', body, after)[0]
     index = np.frombuffer(_bulk(body, after + 4)[0], '<u4' if wide else '<u2').astype(int)
     rows = np.hstack([points * (1, -1, 1) / UNIT_CM, normals * (1, -1, 1), uvs])
-    materials, sections = _materials(package, body), _sections(body, at)
+    materials, sections = _materials(package, body), sections(body, at, len(index))
     if set(materials) - {materials[m] for m, *_ in sections} - {UNSET_MATERIAL}:
         raise ValueError('its plain mesh leaves out a part')
     return [(materials[m], rows, _facing(rows, index[first:first + 3 * n].reshape(-1, 3))) for m, first, n in sections]
 
 
-def _sections(body: bytes, at: int) -> list:
-    """[(material index, first index, triangles)] of the sections saved before the position buffer at `at`."""
+def sections(body: bytes, at: int, indices: int) -> list:
+    """[(material index, first index, triangles)] of the sections saved, in any order, before the position buffer at
+    `at`; together they draw all the `indices` of the mesh."""
     for count in range(1, 17):
         start = at - SECTION_TAIL - SECTION * count
         if start < 4:
             break
         rows = [struct.unpack_from('<5i', body, start + SECTION * i)[:3] for i in range(count)]
-        ends = [first + 3 * triangles for _, first, triangles in rows]
-        if struct.unpack_from('<i', body, start - 4)[0] == count and [r[1] for r in rows] == [0] + ends[:-1]:
+        spans = sorted((first, first + 3 * triangles) for _, first, triangles in rows)
+        if struct.unpack_from('<i', body, start - 4)[0] == count and [s[0] for s in spans] + [indices] == [0] + [s[1] for s in spans]:
             return rows
     raise ValueError('no mesh sections')
 
@@ -222,10 +217,9 @@ def _materials(package: Package, body: bytes) -> list:
     count, at = struct.unpack_from('<i', body, first - 4)[0], first
     out = []
     while len(out) < count:
-        number = struct.unpack_from('<i', body, at + 2)[0]
-        outer = package.imports[-number - 1][1] if -len(package.imports) <= number < 0 else 0
-        if outer:
-            out.append(package.imports[-outer - 1][0].removeprefix('/Game/'))
+        material = package.imported(struct.unpack_from('<i', body, at + 2)[0])
+        if material:
+            out.append(material)
         at = body.find(SLOT, at + 2)
         if at < 0 and len(out) < count:
             raise ValueError('a material slot without a material')

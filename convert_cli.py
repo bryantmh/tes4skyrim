@@ -53,7 +53,7 @@ _ONLY_FLAGS = (
     ("--modify-body-meshes", "Write the body-slot patch over a Skyrim load order"),
     ("--scripts-only", "Convert TES4 scripts to Papyrus .psc source"),
     ("--pack-only", "Pack output assets into Skyrim SE BSA archives"),
-    ("--remaster-only", "Redraw Oblivion's or Nehrim's ingredients and misc items with "
+    ("--remaster-only", "Redraw Oblivion's or Nehrim's items and clutter with "
                         "Oblivion Remastered's models, or undo it (--item-models)"),
     ("--pack-zip-only", "Zip converted plugin/BSA files for distribution"),
 )
@@ -187,7 +187,7 @@ def _add_run_args(parser) -> None:
                         help="Redguard's own models or the visual overhaul's (downloaded), for this run only, "
                              "instead of the choice made in the window.")
     parser.add_argument("--item-models", choices=(remaster.ITEMS_ORIGINAL, remaster.ITEMS_REMASTER),
-                        help="Oblivion's and Nehrim's own ingredients and misc items, or Oblivion Remastered's, "
+                        help="Oblivion's and Nehrim's own items and clutter, or Oblivion Remastered's, "
                              "for this run only, instead of the choice made in the window.")
     parser.add_argument("--remaster-dir", metavar="PATH",
                         help="Oblivion Remastered's install folder, for this run only (default: the one "

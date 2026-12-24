@@ -36,6 +36,7 @@ class Package:
     def __init__(self, header: Path):
         """Read the header `header` and the export data beside it."""
         raw = header.read_bytes()
+        self.title = header.stem.lower()
         self.data = header.with_suffix('.uexp').read_bytes()
         r = _Reader(raw)
         if r.unpack('<I') != PACKAGE_TAG:
@@ -91,7 +92,12 @@ class Package:
             r.at += 4 * 13
         return out
 
-    def largest_body(self) -> bytes:
-        """The saved bytes of the largest export: a mesh package's mesh."""
-        _, size, offset = max(self.exports, key=lambda e: e[1])
+    def imported(self, number: int) -> str:
+        """The game package, below Content, holding the object the saved reference `number` names; '' for none."""
+        outer = self.imports[-number - 1][1] if -len(self.imports) <= number < 0 else 0
+        return self.imports[-outer - 1][0].removeprefix('/Game/') if outer else ''
+
+    def body(self) -> bytes:
+        """The saved bytes of the export the package is named after: its mesh or its material."""
+        _, size, offset = next(e for e in self.exports if e[0].lower() == self.title)
         return self.data[offset - self.header_size:][:size]

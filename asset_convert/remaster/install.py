@@ -1,4 +1,4 @@
-"""Whether a game's ingredients and misc items use Oblivion Remastered's models, where that game is installed, and the
+"""Whether a game's items and clutter use Oblivion Remastered's models, where that game is installed, and the
 tool that unpacks it.
 
 Imports nothing heavy: the window reads this at startup. See: docs/commentary/asset_convert_remaster.md#step

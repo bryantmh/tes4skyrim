@@ -1,13 +1,14 @@
-"""Redraw a converted game's ingredients and misc items with Oblivion Remastered's models, as a loose mod over its archives.
+"""Redraw a converted game's items and clutter with Oblivion Remastered's models, as a loose mod over its archives.
 
 Only what is drawn changes: a model keeps its converted collision, inventory marker and flags, and stays as it is when
-its remade mesh has another size, or a material this cannot carry over.
+it moves, burns or glows, or its remade mesh has another size or a material this cannot carry over.
 See: docs/commentary/asset_convert_remaster.md#items
 """
 import mmap
 import re
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from multiprocessing import cpu_count
 from pathlib import Path
 
@@ -20,23 +21,21 @@ from asset_convert.nif.shape_export import build_shape, cut_out, lighting
 from asset_convert.nif.sse_nif import NifFormat, read_nif
 from asset_convert.remaster import install
 from asset_convert.remaster.game_files import Remaster, static_mesh, texture_pixels
+from asset_convert.remaster.materials import PLAIN, Look, Materials, texture_key
 from asset_convert.sources import output_files
 from asset_convert.texture.image_transcode import encode_dds
 from output_layout import plugin_out_root, record_dir
 from tes4_export.tes4_reader import detect_header_size, get_string, get_subrecord, read_group_records
 
-#: The record types redrawn.
-TYPES = (b'INGR', b'MISC')
-#: The normal map kinds read: normal x, normal y and roughness, then nothing, metal, glow, translucency or scatter.
-NORMAL_KINDS = ('NNR', 'NNRM', 'NNRE', 'NNRT', 'NNRS')
-#: The game's stand-ins for a texture a material leaves out, below their folder and `T_`.
-DEFAULTS = ('/NNRE', '/NNR', '/NNRM')
+#: The record types redrawn, and what a model's path must hold: of the statics, only clutter.
+TYPES = {b'INGR': '', b'MISC': '', b'ALCH': '', b'STAT': 'clutter/'}
+#: All a model may hold to be redrawn, besides one Havok body: anything else moves, burns, or faces the camera.
+STILL = {'BSFadeNode', 'NiNode', 'NiTriShape', 'NiTriShapeData', 'BSLightingShaderProperty', 'BSShaderTextureSet',
+         'NiAlphaProperty', 'BSInvMarker', 'BSXFlags', 'NiStringExtraData'}
 #: Vanilla Skyrim's reflection for metal.
 METAL_CUBEMAP = 'textures/cubemaps/shinydull_e.dds'.replace('/', chr(92))
 #: The share of a model's diagonal a side of its box may move, and what a tiny one's may in units.
 FIT_SHARE, FIT_UNITS = 0.15, 0.75
-#: Why a model with a layered, crystal or liquid material keeps its original.
-PLAIN = 'its material is not one color and one normal texture'
 #: Pixels a side for the part of a texture a model uses.
 TEXTURE_SIDE = 1024
 
@@ -49,33 +48,54 @@ def item_models(master: Path) -> dict:
     """{model path (lower case, below meshes): EditorIDs, lower case, of the items of the plugin `master` it draws}."""
     found = {}
     with open(master, 'rb') as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        for kind in TYPES:
+        for kind, folder in TYPES.items():
             for record in read_group_records(data, len(data), detect_header_size(data), kind):
-                model = get_string(get_subrecord(record, 'MODL')).lower()
-                if model.endswith('.nif'):
-                    path = re.sub(r'[\\/]+', '/', model)
+                path = re.sub(r'[\\/]+', '/', get_string(get_subrecord(record, 'MODL'))).lower()
+                if path.endswith('.nif') and folder in path:
                     found.setdefault(path, []).append(get_string(get_subrecord(record, 'EDID')).lower())
     return dict(sorted(found.items()))
 
 
+def drawn_mesh(drawn: list) -> str:
+    """The mesh more than half of the forms use, and use alone, by their sets of meshes `drawn`; '' without one."""
+    meshes, count = Counter(drawn).most_common(1)[0]
+    return min(meshes) if len(meshes) == 1 and count * 2 > len(drawn) else ''
+
+
 def remade_meshes(remaster: Remaster, models: dict) -> dict:
-    """{model: the one mesh the game's own forms draw its items with, else the remade mesh of its name}; a model whose
-    forms draw several is left out.
+    """{model: the mesh the game's own forms draw most of its items with, or without such forms the remade mesh of its
+    name}; a model that forms put together from several meshes is left out.
     """
-    forms = {name.rsplit('/bp_', 1)[1]: name for name in remaster.packages if name.startswith('forms/items/') and '/bp_' in name}
+    forms = {name.rsplit('/bp_', 1)[1]: name for name in remaster.packages if name.startswith('forms/') and '/bp_' in name}
     remaster.unpack(forms[e] for editors in models.values() for e in editors if e in forms)
     out = {}
     for model, editors in models.items():
-        drawn = {n for e in editors if e in forms for n in remaster.references(forms[e]) if '/SM_' in n}
-        named = remaster.remade.get(Path(model).stem)
-        if len(drawn) == 1 or not drawn and named:
-            out[model] = drawn.pop() if drawn else named
+        drawn = [frozenset(n for n in remaster.references(forms[e]) if '/SM_' in n) for e in editors if e in forms]
+        mesh = drawn_mesh([d for d in drawn if d]) if any(drawn) else remaster.remade.get(Path(model).stem)
+        if mesh:
+            out[model] = mesh
     return out
 
 
-def apart(raw: bytes, parts: list) -> tuple:
+def still(root) -> bool:
+    """Whether the model under `root` is only lit shapes that never move: no flame, animation, glow, hinge or second body."""
+    blocks = list(root.tree())
+    havok = [type(b).__name__ for b in blocks if type(b).__name__.startswith('bhk')]
+    if {type(b).__name__ for b in blocks} - STILL - set(havok) or any('Constraint' in name for name in havok):
+        return False
+    glows = any(b.shader_flags_1.slsf_1_own_emit and b.emissive_multiple for b in blocks
+                if isinstance(b, NifFormat.BSLightingShaderProperty))
+    return not glows and sum(name.startswith('bhkRigidBody') for name in havok) <= 1
+
+
+def two_sided(root) -> bool:
+    """Whether any shape under `root` shows its back, as cloth does."""
+    return any(b.shader_flags_2.slsf_2_double_sided for b in root.tree() if isinstance(b, NifFormat.BSLightingShaderProperty))
+
+
+def apart(data, parts: list) -> tuple:
     """(units the farthest side of the remade mesh's box lies from the converted model's, that model's diagonal)."""
-    shapes = shapes_of(read_nif(raw))
+    shapes = shapes_of(data)
     if not shapes:
         raise ValueError('it has no drawn shape')
     ours = np.vstack([points_of(s) for s in shapes])
@@ -88,47 +108,22 @@ def apart(raw: bytes, parts: list) -> tuple:
 #  Materials and textures
 # ----------------------------------------------------------------------------
 
-def material(remaster: Remaster, name: str) -> dict:
-    """The textures of the material `name`: {'color', 'normal', 'kind', 'leaf'}; raises when it is not a plain one.
-
-    A texture the material does not set is its parent's.
-    """
-    named = remaster.references(name)
-    textures = [n for n in named if '/T_' in n and '/' + n.rsplit('/T_', 1)[1] not in DEFAULTS]
-    color = [n for n in textures if n.endswith('_D')]
-    normal = [n for n in textures if n.rsplit('_', 1)[-1] in NORMAL_KINDS]
-    parent = [n for n in named if '/MIC_' in n and '/MIC_T_' not in n]
-    if parent and not (color and normal):
-        above = material(remaster, parent[0])
-        color, normal = color or [above['color']], normal or [above['normal']]
-    if remaster.recolored(name):
-        raise ValueError('its material recolors the texture')
-    if len(color) != 1 or len(normal) != 1 or set(textures) - {*color, *normal}:
-        raise ValueError(PLAIN)
-    return {'color': color[0], 'normal': normal[0], 'kind': normal[0].rsplit('_', 1)[1],
-            'leaf': any('Foliage' in n or 'Bush' in n for n in named)}
-
-
 def looks_of(remaster: Remaster, meshes: list) -> tuple:
-    """({material: look}, {material: why it cannot be read}) of every material the unpacked `meshes` name."""
+    """({material: Look}, {material: why it cannot be read}) of every material the unpacked `meshes` name."""
     names = {n for mesh in meshes for n in remaster.references(mesh) if '/M' in n and '/SM_' not in n}
-    remaster.unpack(names)
-    remaster.unpack({n for name in names for n in remaster.references(name) if '/MIC_' in n})
+    materials = Materials(remaster)
+    materials.unpack(names)
     looks, bad = {}, {}
-    for name in sorted(names):
+    for name in sorted(n.lower() for n in names):
         try:
-            looks[name.lower()] = material(remaster, name)
+            looks[name] = materials.look(name)
         except (ValueError, KeyError) as error:
-            bad[name.lower()] = str(error)
-    remaster.unpack({look[k] for look in looks.values() for k in ('color', 'normal')})
-    for look in looks.values():
-        look['metal'] = look['kind'] == 'NNRM' and bool(texture_pixels(remaster.path(look['normal']), 64)[..., 3].mean() > 25)
+            bad[name] = str(error) if isinstance(error, ValueError) else PLAIN
+    remaster.unpack({texture for look in looks.values() for texture in (look.color, look.normal)})
+    for name, look in looks.items():
+        if look.kind == 'NNRM' and texture_pixels(remaster.path(look.normal), 64)[..., 3].mean() > 25:
+            looks[name] = replace(look, metal=True)
     return looks, bad
-
-
-def texture_key(look: dict) -> str:
-    """The file stem of a material's textures."""
-    return look['color'].rsplit('/', 1)[1].lower().removeprefix('t_').removesuffix('_d')
 
 
 def covered(rows: np.ndarray, triangles: np.ndarray) -> float:
@@ -154,10 +149,12 @@ def write_textures(job: tuple) -> None:
     x, y = (normal[..., i] / 127.5 - 1 for i in range(2))
     z = np.sqrt(np.clip(1 - x * x - y * y, 0, 1))
     shine = np.minimum((1 - normal[..., 2] / 255) ** 1.5 * 255, 249)
-    if not look['leaf']:
+    if look.recolored:
+        color[..., :3] = look.recolor(color[..., :3])
+    if not look.leaf:
         color[..., 3] = 255
     files = {'': color, '_n': np.dstack([normal[..., 0], normal[..., 1], (z + 1) * 127.5, shine])}
-    if look['metal']:
+    if look.metal:
         mask = normal[..., 3] * np.clip(1.15 - normal[..., 2] / 255, 0, 1)
         files['_m'] = np.dstack([mask] * 3 + [np.full_like(mask, 255)])
     for suffix, pixels in files.items():
@@ -170,16 +167,16 @@ def write_textures(job: tuple) -> None:
 #  Models
 # ----------------------------------------------------------------------------
 
-def shape_of(name: str, look: dict, rows: np.ndarray, triangles: np.ndarray, textures: Path):
-    """The render shape of one mesh section."""
+def shape_of(name: str, look: Look, rows: np.ndarray, triangles: np.ndarray, textures: Path, backs: bool):
+    """The render shape of one mesh section, drawn from behind too with `backs`."""
     a, b, c = (rows[triangles[:, i], :3] for i in range(3))
     triangles = triangles[np.linalg.norm(np.cross(b - a, c - a), axis=1) > 2e-5]
     used, index = np.unique(triangles, return_inverse=True)
     payload = {'verts': rows[used].tolist(), 'tris': index.reshape(-1, 3).tolist()}
-    shader = lighting(textures, texture_key(look), look['leaf'], 60.0, 1.0,
-                      cubemap=METAL_CUBEMAP if look['metal'] else None)
+    shader = lighting(textures, texture_key(look), look.leaf or backs, 60.0, 1.0,
+                      cubemap=METAL_CUBEMAP if look.metal else None)
     shape = build_shape(name, payload, shader)
-    if look['leaf']:
+    if look.leaf:
         cut_out(shape)
     return shape
 
@@ -189,20 +186,25 @@ def redraw(job: tuple) -> dict:
     model, raw, mesh, looks, bad, folder, textures = job
     row = {'model': model}
     try:
+        data = read_nif(raw)
+        root = data.roots[0]
+        if not still(root):
+            raise ValueError('it moves, burns or glows')
+        backs = two_sided(root)
+        nodes = [c.name.decode('latin1') for c in root.children if not isinstance(c, NifFormat.NiTriShape)]
         parts = static_mesh(mesh)
-        gap, size = apart(raw, parts)
+        gap, size = apart(data, parts)
         if gap > max(FIT_UNITS, FIT_SHARE * size):
             raise ValueError('another size')
         unread = [bad.get(name.lower(), PLAIN) for name, *_ in parts if name.lower() not in looks]
         if unread:
             raise ValueError(unread[0])
-        shapes = [shape_of(f'{Path(model).stem}:{i}', looks[name.lower()], rows, tris, textures)
+        shapes = [shape_of(f'{Path(model).stem}:{i}', looks[name.lower()], rows, tris, textures, backs)
                   for i, (name, rows, tris) in enumerate(parts)]
-        nodes = [c.name.decode('latin1') for c in read_nif(raw).roots[0].children if not isinstance(c, NifFormat.NiTriShape)]
-        data = replace_geometry(raw, {'': shapes, **{node: [] for node in nodes}})
+        redrawn = replace_geometry(raw, {'': shapes, **{node: [] for node in nodes}})
         target = folder / model
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        target.write_bytes(redrawn)
         row.update(built=True, covers={name.lower(): covered(rows, tris) for name, rows, tris in parts})
     except ValueError as error:
         row['kept'] = str(error)
@@ -221,7 +223,7 @@ def build(remaster: Remaster, source: Path, folder: Path, models: dict) -> list:
     with ProcessPoolExecutor(max(1, cpu_count() - 1)) as pool:
         rows = list(pool.map(redraw, jobs))
         list(pool.map(write_textures, (
-            (key, look, remaster.path(look['color']), remaster.path(look['normal']), folder / textures, side)
+            (key, look, remaster.path(look.color), remaster.path(look.normal), folder / textures, side)
             for key, (look, side) in texture_sides(rows, looks).items())))
     return rows + [{'model': m, 'kept': 'no single remade mesh'} for m in models if m not in found]
 

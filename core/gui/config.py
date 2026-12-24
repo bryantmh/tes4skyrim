@@ -65,7 +65,7 @@ STEPS = [
     ("scripts",            "--scripts-only",       "7. Scripts",
      "Convert source scripts to Papyrus",        True,  True),
     ("remaster",           "--remaster-only",      "8. Remastered Items",
-     "Draw ingredients and misc items with Oblivion Remastered's models", True,  True),
+     "Draw items and clutter with Oblivion Remastered's models", True,  True),
 ]
 
 def step_names(keys) -> str:
