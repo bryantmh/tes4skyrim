@@ -570,23 +570,25 @@ def _needs_havok_release(ctx, call) -> bool:
 def set_pos(ctx, call) -> str:
     """SetPos / SetAngle -- one axis, written through the three-axis native.
 
-    The other two axes are read back from the reference.  The axis may be
-    followed by a comma (`SetPos Z, PlacePosZ`).  Inside a poll body the step
+    The other two axes are read back.  The axis may be followed by a
+    comma (`SetPos Z, PlacePosZ`).  Inside a poll body the step
     is a `GlideAxis` glide instead, since the native fades the 3D back in; a
     step taken from the object's own pose is a per-frame rate, which
-    `SpinAxis` hands to TESRuntime as a rate per second.
+    `SpinAxis` hands to TESRuntime as a rate per second.  A turn of the player
+    to a fixed angle keeps the native: a glide holds the position too.
 
-    See: docs/commentary/morrowind_runtime.md#move-and-rotate-are-rates
+    See: docs/commentary/script_convert.md#the-player-turns-without-a-glide
     """
     axis = call.source(0, 'X').strip().strip(',').upper()
     if axis not in ('X', 'Y', 'Z'):
         axis = 'X'
     value = call.arg(1, '0')
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    if ctx.sc.glide_secs:
+    rate = _step_rate(ctx, call) if ctx.sc.glide_secs else ''
+    turns_player = call.name == 'setangle' and ref == 'Game.GetPlayer()' and not rate
+    if ctx.sc.glide_secs and not turns_player:
         slot = 'XYZ'.index(axis) + (3 if call.name == 'setangle' else 0)
         glide = (f'TES4_GlideRefs, TES4_GlideGoals, {ctx.sc.glide_secs})')
-        rate = _step_rate(ctx, call)
         if rate:
             return f'TES4Polyfill.SpinAxis({ref}, {slot}, {value}, {rate}, {glide}'
         return f'TES4Polyfill.GlideAxis({ref}, {slot}, {value}, {glide}'

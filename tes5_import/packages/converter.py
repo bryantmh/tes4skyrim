@@ -29,6 +29,7 @@ import struct
 
 from .ambush_near import ambush_template, place_reference
 from .sit_at import sit_at_template
+from .stand_at import stand_at_template, stands_at_its_place
 from .fragments_falloutnv import package_vmad, stash_scene_vmad
 from .conversations_falloutnv import (CONVERSATION_SCENE, HOLD_HERE, conversation_flags, conversation_guard,
                                       conversation_vmad, count_guard)
@@ -37,7 +38,7 @@ from .types_falloutnv import (FNV_DIALOGUE, FNV_PATROL, LINKED_LOCATION, LINKED_
                               is_player_conversation, linked_gate, patrol_inputs, says_to_player, travel_goal, trigger_place)
 from .use_weapon_falloutnv import FNV_USE_WEAPON, OBJECT_ID, target_two, use_weapon_inputs
 from .escort_when_near import NPC_NEAR_RADIUS, NPC_WAIT, escort_template, lead_template
-from .greet_once import greet_once_template, is_force_greet
+from .greet_once import greet_then_wait_template, is_force_greet
 from .templates import (
     ACQUIRE,
     EAT,
@@ -64,7 +65,7 @@ from .templates import (
     USE_MAGIC,
     Template,
 )
-from ..base.conditions import GET_VM_SCRIPT_VARIABLE, convert_ctda_list_with_strings
+from ..base.conditions import GET_SCRIPT_VARIABLE, GET_VM_SCRIPT_VARIABLE, convert_ctda_list_with_strings
 from ..base.owned_records import DIALOGUE_OPEN_GLOBAL, WELL_KNOWN_PROPERTIES
 from .interrupt_falloutnv import fallout_interrupt
 from .interrupt_morrowind import morrowind_interrupt
@@ -894,6 +895,11 @@ def _has_location(rec: dict) -> bool:
     return get_int(rec, 'PLDT.Type', -1) >= 0
 
 
+def _around_player(rec: dict) -> bool:
+    """Is the package's location "near reference: the player"?"""
+    return get_int(rec, 'PLDT.Type', -1) == 0 and get_formid(rec, 'PLDT.Location') & 0xFFFFFF == PLAYER_FID
+
+
 def _has_target(rec: dict) -> bool:
     return get_int(rec, 'PTDT.Type', -1) >= 0
 
@@ -1063,6 +1069,17 @@ def _pick_travel(p: _Pick) -> Inputs:
     return i
 
 
+def _stand_at(p: _Pick) -> Inputs:
+    """TES4StandAt at the reference the package names; without one the actor holds where it is."""
+    marker = get_formid(p.rec, 'PLDT.Location') if get_int(p.rec, 'PLDT.Type', -1) == 0 else 0
+    i = Inputs(stand_at_template() if marker else HOLD_POSITION)
+    i.set('location', p.loc)
+    if marker:
+        alias = p.ctx.alias_for(p.pack_fid, marker)
+        i.set('marker', build_target(0, marker) if alias is None else build_alias_target(alias))
+    return i
+
+
 def _pick_wander(p: _Pick) -> Inputs:
     """Wander -> Sandbox within a radius, or the actor's own animation file's stand-in.
 
@@ -1070,7 +1087,7 @@ def _pick_wander(p: _Pick) -> Inputs:
     animation files became vanilla furniture (SitTarget on the linked marker)
     or vanilla idles (DoNothing, so the actor stays where MorrowindRuntime
     holds it and plays them). A Morrowind wander of distance 0 never moves its
-    actor in OpenMW, so it is DoNothing too.
+    actor in OpenMW, so it is DoNothing too. A radius under 60 stands (stand_at.py).
     See: docs/commentary/asset_convert_animation.md#vanilla-markers-for-npc-animation-files
     """
     kind = get_str(p.rec, MARKER_KEY)
@@ -1081,6 +1098,8 @@ def _pick_wander(p: _Pick) -> Inputs:
         return i
     if kind == MARKER_IDLE or standing_wander_location(p.rec):
         return Inputs(DO_NOTHING)
+    if stand_at_template() and stands_at_its_place(p.rec):
+        return _stand_at(p)
     return _sandbox(p.loc, allow_wandering=1, allow_sitting=1,
                     allow_idle_markers=1, allow_conversation=1,
                     allow_eating=0, allow_sleeping=0)
@@ -1206,8 +1225,8 @@ def force_greet_inputs(topic, radius: float = 0, anywhere: bool = False, templat
 
 
 def _greet_template(p: _Pick) -> Template:
-    """ForceGreet, or the root that greets once when every line at the package's stage ends the talk."""
-    return greet_once_template() if p.pack_fid in p.ctx.goodbye_greets else FORCE_GREET
+    """ForceGreet, or the root that greets once and waits when every line at the package's stage ends the talk."""
+    return greet_then_wait_template() if p.pack_fid in p.ctx.goodbye_greets else FORCE_GREET
 
 
 def _pldt_radius_f(rec: dict) -> float:
@@ -1368,11 +1387,11 @@ def _pick_find(p: _Pick) -> Inputs:
     """Find: force-greet, operate, sit, acquire, seek, or sandbox.
 
     One TES4 type covering five idioms; the target decides which. With no
-    location the player is sought anywhere.
+    location, or one around the player, the player is sought anywhere.
     See: docs/commentary/tes5_import_package.md#find-the-player-anywhere
     """
     if _targets_player(p.rec):
-        return force_greet_inputs(p.greet_topic or 0, _pldt_radius_f(p.rec), not _has_location(p.rec),
+        return force_greet_inputs(p.greet_topic or 0, _pldt_radius_f(p.rec), not _has_location(p.rec) or _around_player(p.rec),
                                   _greet_template(p))
     if _waits_at_a_lock(p.rec, p.ctx):
         return _pick_travel(p)
@@ -1531,7 +1550,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
     hostile = not (is_forcegreet or _approaches_ref(rec, ptype))
     flags, speed = convert_flags(get_int(rec, 'PKDT.Flags'), ptype, hostile,
                                  quest_gated=ctx.quest_of(pack_fid) is not None or bool(done_gate))
-    flags = _held_pick(pack_fid, conversation_flags(pack_fid, flags, T5_MUST_COMPLETE), ctx)
+    flags = _held_pick(pack_fid, conversation_flags(pack_fid, _variable_ends_it(rec, flags), T5_MUST_COMPLETE), ctx)
     is_activate = _operate_target(rec, ctx)
     if is_forcegreet:
         flags, speed, interrupt = _forcegreet_flags(rec, flags, bool(done_gate)), SPEED_RUN, FORCEGREET_INTERRUPT
@@ -1746,6 +1765,17 @@ _QUEST_PARAM_FUNCS = frozenset({
     79,    # GetQuestVariable
     62,    # GetQuestRunning
 })
+
+
+def _variable_ends_it(rec: dict, flags: int) -> int:
+    """`flags`, less Continue If PC Near on a TES4 package picked by a script variable: the variable ends it too.
+
+    See: docs/commentary/tes5_import_package.md#a-script-variable-ends-the-package-it-picks
+    """
+    tests = (bytes.fromhex(get_str(rec, f'Condition[{i}].Raw')) for i in range(get_int(rec, 'ConditionCount')))
+    if is_fallout_source() or not any(struct.unpack_from('<H', raw, 8)[0] == GET_SCRIPT_VARIABLE for raw in tests):
+        return flags
+    return flags & ~T5_CONTINUE_IF_PC_NEAR
 
 
 def _forcegreet_flags(rec: dict, flags: int, gated: bool) -> int:

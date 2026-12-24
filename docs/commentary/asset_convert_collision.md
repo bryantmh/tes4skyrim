@@ -297,6 +297,27 @@ placed actor. An unfiltered `OnTrigger`, an object filter, `OnHit*`, `OnMagicEff
 keeps the original (`spelltarget` boxes exist to be hit by spells). Fires, gas clouds and tripwires draw something
 or have a body, so they never match.
 
+## <a id="idle-trap-twin"></a>A trap volume without a trap script touches nothing (2026-12-23)
+
+**Code:** `asset_convert/nif/trigger_volume.py` (`write_idle_trap_twin`), `tes5_import/base/actor_triggers.py`
+
+**The crash.** `SkyrimSE+0x3FF101` (1.6.1170), a read through a freed collidable in `TESTrapListener`. The listener keeps
+one entry per trap volume an actor touches and drops it when the actor's contact ends or the volume's body is removed.
+An actor who leaves through a load door while inside the volume ends no contact, and a phantom's removal is not
+reported (the listener hears entities only), so the entry outlives the volume and the next pass over it faults.
+Nehrim's MQ13: `MQ13MagiegeschossWolke` (`obcloud01.nif`, scale 3.03) covers the sewer grate `MQ13CahbaetKanaltuer`, so
+every player leaves the town inside it. The entry read from memory was still there 9 s after the door; two rounds of
+grate, sewer and far away ended the game 3 times out of 3.
+
+**What the source does.** A volume on TRAP (14) or CLOUD TRAP (16) hurts through its script's `fTrapDamage`
+([physical-trap damage](script_convert.md#trap-damage)). Without that script it does nothing in TES4, and in Skyrim too,
+but Skyrim still makes the entry. Such volumes are common decoration: magic clouds (`OBCloud01B`, 372 placed in
+Nehrim), teleport effects, the MQ09 barriers.
+
+**The rule.** The converter writes `<name>_idletrap.nif` beside every mesh with a phantom on 14 or 16, those phantoms on
+15 (NONCOLLIDABLE). An ACTI whose script does not declare `fTrapDamage` takes it. The mesh itself is unchanged, and so
+is a real trap: a player who leaves one through a load door while inside it still meets the engine's fault.
+
 ## <a id="two-sided-collision"></a>Two-sided collision (every plugin but Oblivion's own, or the toggle)
 
 **Code:** `cms_builder.two_sided_mesh`, `cms_builder._add_reverse_faces`, `cms.decode_cms_authored`,
@@ -1389,7 +1410,7 @@ drawbridges, torture cages, traps, Rivet City's bridge, the Liberty Prime elevat
 
 ## <a id="float32-collinear-triangles"></a>A triangle collinear at float32 precision crashes the crosshair pick
 
-**Code:** `asset_convert/collision/cms_builder.py` (`_float32_collinear`, called from `_quantize_bucket` and `_add_big_tris`)
+**Code:** `asset_convert/collision/cms_builder.py` (`float32_collinear`, called from `_quantize_bucket` and `_add_big_tris`)
 
 Havok's closest-point-on-triangle (`hkpCollideTriangleUtil`, cache setup at
 1.6.1170 RVA `0xc79720`) computes `det = |Q|^2 |R|^2 - (Q.R)^2` in float32 and
@@ -1434,6 +1455,16 @@ key `0x40282` (triangle 642/3 = 214, one of the 8) on a compressed mesh whose
 bounds are the rack's plus the 0.005 shell. The rack rebuilt with this test
 (412 triangles, the shipped 420 less exactly those 8), loaded loose, survived
 the same view and a sweep of the pitch over 40 to 70 degrees.
+
+**A margin, not a replay (2026-12-23).** Replaying the engine's float32 steps for one rounding order let slivers
+through. Nehrim's `treewhitepinefree.nif` key `0x8064b` is 1.66 hu long and one 0.001 quantum wide (sin^2 1.2e-7);
+its replayed determinant is positive at all three corners, two rounding steps above 0, yet the dump of a silent game
+exit (`+0x7D4C4B`, test run mc151) holds a NaN hit with that key. `float32_collinear` now drops every triangle with a
+corner whose exact sin^2 is at most 1e-6, the relative rounding noise of the determinant. The solid trees
+([which trees are solid](asset_convert_speedtree.md#which-trees-are-solid)) are where these are common: 137 of
+Nehrim's 152 solid trees and 90 of Oblivion's 142 had some, against 127 of Nehrim's 5,791 other collision meshes.
+In game (MQ13's way to the camp, tree `001EC6E6`) the old tree closed the game in 4 of 4 sweeps of the view, before
+the 357th look; the rebuilt one ran all 6,273.
 
 ### How the bad triangle becomes a crash
 
@@ -1646,7 +1677,34 @@ would have carried the reference's root node with it.
 Constrained trap islands (ctrapswingmacelong01, ctrapswingloglong01) are
 the other held case, keyed on the constraints (`_node_is_held_trap`).
 
-### <a id="motion-system-cases"></a>How an Oblivion MO_SYS_KEYFRAMED (6) body converts
+### <a id="a-loose-body-enabled-in-the-air"></a>A loose body enabled in the air falls
+
+**Code:** `tes5_import/record_types/loose_bodies.py`, `script_convert/static_scripts/TES4_LooseBody.psc`.
+
+Nehrim's MQ14 swaps the great bell of Erothin's belfry for a loose one (`0000DC58`, `BellHavok.nif`: a dynamic body, mass
+95) and waits until it is near the courtyard. Oblivion starts such a body awake. Skyrim loads a dynamic body asleep, so the
+bell stood in its window and stage 24 never came. The CK wiki (`SetMotionType`, `ApplyHavokImpulse`): a dynamic object may
+hang in the air until bumped, and an impulse of magnitude zero wakes it. A placement that starts disabled, on an activator
+or static whose mesh has a free simulated body (`physics_flags_from_data` bit 0), carries `TES4_LooseBody`, which gives it
+that impulse when it loads.
+
+**And a blast throws it.** The bell falls onto the belfry's floor; the scene then casts a 90-foot area spell behind it,
+and that throws it out of the window. Oblivion.exe (`0x6997a0`, power `0x548cd0`) gives every loose object in the area
+min(`fMagicExplosionPowerMax` 100, `PowerBase` 100 + `PowerMult` 0.4 x magnitude x falloff) x `ClutterMult` 6.5 = 650
+units a second away from the center, plus half that upward, times its mass: the speed does not depend on mass. Skyrim's
+explosion (1.6.1170 `0x7d3430`, scale `0x3fd450`) gives speed = force x 150 x min(1, mass / 5) / mass, and
+`fExplosionMaxImpulse` 8000 caps the impulse, so the bell (GetMass 58.9 at its 0.62 scale) could get 136 at most. Papyrus
+`ApplyHavokImpulse` (`0xa2c3d0`) uses the same scale without the cap, so `TES4_LooseBody` answers `OnHit` by an Explosion
+with 650 / 150 x max(mass, 5) from the explosion reference. Measured in game: the bell flies out and lands in the
+courtyard (-38053 100552 3692), stage 24 comes. Our `EXPL` records still have force 0 (`magic_art.explosion`), so area
+spells do not move other clutter: open, force 21.7 would give light clutter the same 650.
+
+Locals named `x`, `y`, `z` abort a script on a reference: SKSE's `ObjectReference` has read-only `X`, `Y`, `Z` properties.
+
+Placements with the script: Nehrim 201 of 1,785 disabled ones (181 burning shingles and boards, 7 crates, the bell, signs),
+Oblivion 5 of 1,778, Knights 0. Fallout 3 (3) and New Vegas (22, among them planted C4) are left out: not checked there.
+
+<a id="motion-system-cases"></a>How an Oblivion MO_SYS_KEYFRAMED (6) body converts
 
 Oblivion's ms=6 means different things depending on context; `_convert_collision`
 decides per body:

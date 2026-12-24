@@ -107,6 +107,8 @@ struct TestBackend {
     void (*placeHere)(const std::string& ref, float x, float y, float z, float zRot) = nullptr;
     // `follow <npc> <distance> setpos`: the player's position set without a teleport; false when it needs one.
     bool (*nudge)(float x, float y, float z, float zRot) = nullptr;
+    // Frees a followed NPC who stands still because of a long step; false when nothing of the kind holds it.
+    bool (*freeLeader)(const std::string& ref) = nullptr;
     // `follow` fills in the followed NPC's trail between two looks. Off (the default) leaves
     // `follow` exactly as it is for the game that does not set it.
     bool fillTrail = false;
@@ -169,8 +171,8 @@ bool TestCasesRequested(const char* prefix = "TES_TEST_");
 //   sign> / close <menu> / take <ref> / equip <item> / console <Skyrim console command> /
 //   persuade <admire|intimidate|taunt|bribe10|bribe100|bribe1000> [until <condition>] /
 //   sleep <hours> / walk <x y z | ref> / steer <x y z> [walk] /
-//   follow <npc> [distance [setpos]] (keeps the player on the NPC's trail, `distance` back if given,
-//   moved by SetPos outdoors with `setpos`; a bare `follow` stops) /
+//   follow <npc> [distance [setpos | close]] (keeps the player on the NPC's trail, `distance` back if given,
+//   moved by SetPos outdoors with `setpos`, hard on its heels with `close`; a bare `follow` stops) /
 //   defend (the player kills whatever attacks it, as `follow` also does, for
 //   the rest of the case) / punch <n> <npc> (up to n bare-fisted punches; a
 //   greeting ends it) / rest <max> <bed | -> <condition> / approach <npc> (the

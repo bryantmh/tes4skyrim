@@ -46,6 +46,7 @@ console player.moveto 0021FCF5
 activate 0021FCF5
 until 900 player.GetInCell AUArkanesSanktumHalle
 walk MQ08PlayerMarkerRef
+wait 60
 hear 900 MerzulSanktumRef Es ist gut zu sehen
 until 1800 GetStageDone MQ08 70
 shot main look MerzulSanktumRef back 500 -- stage 70: Merzul has walked to the sealed door and casts on it

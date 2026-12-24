@@ -94,6 +94,11 @@ constexpr float kJostled = 16.0f;
 // See: docs/commentary/headless_testing.md#a-stopped-escort-is-left-and-met-again
 constexpr int kStepBacks = 3;
 constexpr int kAwayTicks = 120;
+// A trail that never leaves the NPC (a cell just entered) gives no way off: the player then backs off this far in a
+// straight line, walls or not, for so few ticks that they fall nowhere.
+// See: docs/commentary/headless_testing.md#a-walk-off-without-a-trail
+constexpr float kOffLine = 300.0f;
+constexpr int kOffLineTicks = 15;
 // Ticks a player who stepped aside or back stays put, unless the NPC gets kHoldLead x slack (+ kStepBack) ahead: put
 // straight back on a trail point at the NPC's feet (SE02 Jayred at the foot of a climb; FO3 Fawkes at a stair top,
 // fo3 m9_2), the player landed in its way again every tick and the NPC never walked on.
@@ -101,6 +106,7 @@ constexpr int kAsideHoldTicks = 45;
 // Ticks a player who stepped back waits for the NPC to walk off (FO3 Fawkes restarted only after the hold above).
 constexpr int kBackHoldTicks = 600;
 constexpr float kHoldLead = 3.0f;
+constexpr float kCloseLead = 1.5f;
 constexpr std::size_t kTrailPoints = 24;
 constexpr float kFollowBehind = 120.0f;
 // Ticks (one second) a dialogue step waits for a posted conversation to open.
@@ -172,12 +178,16 @@ struct Progress {
     std::size_t heardStart = 0;  // the first line begun since the case started
     std::string follow;          // the NPC `follow` keeps the player behind, or empty
     bool followSetPos = false;   // `follow <npc> <distance> setpos`: the player is moved without a teleport
+    bool followClose = false;    // `follow <npc> <distance> close`: a step aside ends as soon as the NPC walks on
     float followGap = 0.0f;      // `follow <npc> <distance>`: how far behind it the player trails; 0 = the game's
     std::deque<Spot> trail;      // where that NPC has stood, oldest first
     Spot followStill;            // where the followed NPC stood when it last moved
     int followStillTicks = 0;    // ticks it has stood there
     int followHoldTicks = 0;     // ticks the player stays where a step aside put them
     int followBacks = 0;         // step-backs since the followed NPC last moved
+    Spot followFrom;             // where the trail began: a place the followed NPC could walk from
+    bool leaderLost = false;     // no step back got the followed NPC going: ask whether it is off the navmesh
+    bool leaderAsked = false;    // the harness has been asked
     int followAwayTicks = 0;     // ticks the player still stays away from an NPC no step back got going
     int talkWait = 0;            // ticks a dialogue step has waited for the menu to open
     int boxUp = 0;               // ticks a `button` step has seen its MessageBox open
@@ -598,7 +608,8 @@ void RestEnded(const TestCase& test, const std::string& condition, int verdict, 
 // the bed, up to `max` times, until the condition holds -- as a player sleeps
 // until something happens. Each sleep counts once, when its menu closes. A
 // message box between sleeps (a wake-up notice) is dismissed. A bed of `-`
-// waits on the spot instead, as the Wait key does.
+// waits on the spot instead, as the Wait key does. The condition may come true
+// just as the bed is used again: that menu is closed before the step ends.
 bool Rested(const TestCase& test, const TestStep& step) {
     const std::size_t count = step.text.find(' ');
     const std::size_t times = step.text.find('x');
@@ -619,6 +630,10 @@ bool Rested(const TestCase& test, const TestStep& step) {
     if (!menu) g_case.asleep = false;
     if (g_case.asleep) g_case.ticksLeft = kRestSettleTicks + 1;
     const bool settled = --g_case.ticksLeft <= 0;
+    if (verdict == 1 && !g_case.asleep && g_game.closeMenu && (menu || (g_case.restTries > 0 && !settled))) {
+        if (menu) g_game.closeMenu(kSleepWaitMenu);
+        return false;
+    }
     if (verdict == 1 || g_case.restTries > kRestRefusals || (settled && g_case.rests >= step.number)) {
         RestEnded(test, condition, verdict, left, step.number);
         return true;
@@ -905,6 +920,22 @@ bool SaidCheck(const TestStep& step) {
     return true;
 }
 
+// Asks the harness whether `walker` stands off the navmesh, and where to put it on its way to `to`.
+void AskMesh(const std::string& walker, const Spot& to) {
+    const bool inside = g_game.inInterior && g_game.inInterior() && g_game.cell;
+    char line[160];
+    std::snprintf(line, sizeof(line), "{\"onmesh\":[%g,%g,%g],\"to\":[%g,%g,%g],\"cell\":", g_game.position(walker, 0),
+                  g_game.position(walker, 1), g_game.position(walker, 2), to.x, to.y, to.z);
+    WriteLine(line + Json(inside ? g_game.cell() : "") + "}");
+    g_awaitedAck = g_written;
+}
+
+// The spot the harness answered; false for 'none', a walker that stands on the mesh.
+bool MeshAnswer(Spot* on) {
+    std::ifstream in(g_resultsPath + ".answer");
+    return static_cast<bool>(in >> on->x >> on->y >> on->z);
+}
+
 // A `walk` whose player stalled off the navmesh -- slid down a slope past the mesh's edge, where the
 // engine's Travel never moves it again -- is put back on the mesh a little further along its route
 // (the harness picks the point from the built ESM; it answers 'none' when the player stands on the mesh,
@@ -913,15 +944,14 @@ bool SaidCheck(const TestStep& step) {
 bool RescuedSlide(float x, float y, float z) {
     if (g_case.rescueAsked) {
         g_case.rescueAsked = false;
-        float ax = 0.0f, ay = 0.0f, az = 0.0f;
-        std::ifstream in(g_resultsPath + ".answer");
-        if (!(in >> ax >> ay >> az)) {
+        Spot on;
+        if (!MeshAnswer(&on)) {
             g_case.rescues = kWalkRescues;
             return false;
         }
-        Log("test: the player slid off the navmesh -- put back on it at (%g, %g, %g)", ax, ay, az);
+        Log("test: the player slid off the navmesh -- put back on it at (%g, %g, %g)", on.x, on.y, on.z);
         if (g_game.walkStop) g_game.walkStop();
-        g_game.placeHere("player", ax, ay, az, 0.0f);
+        g_game.placeHere("player", on.x, on.y, on.z, 0.0f);
         ++g_case.rescues;
         g_case.ticksLeft = -1;
         return true;
@@ -930,13 +960,26 @@ bool RescuedSlide(float x, float y, float z) {
         !g_game.placeHere) {
         return false;
     }
-    const bool inside = g_game.inInterior && g_game.inInterior() && g_game.cell;
-    char line[160];
-    std::snprintf(line, sizeof(line), "{\"onmesh\":[%g,%g,%g],\"to\":[%g,%g,%g],\"cell\":", g_game.position("player", 0),
-                  g_game.position("player", 1), g_game.position("player", 2), x, y, z);
-    WriteLine(line + Json(inside ? g_game.cell() : "") + "}");
-    g_awaitedAck = g_written;
+    AskMesh("player", Spot{x, y, z});
     g_case.rescueAsked = true;
+    return true;
+}
+
+// A followed NPC no step back got going, thrown off the navmesh by a long step, is put back on it, on the way to
+// where its trail began. True on the tick that asks: no step may ask the harness anything beside it.
+// See: docs/commentary/headless_testing.md#a-leader-off-the-navmesh
+bool AsksForLeader() {
+    if (g_case.leaderAsked) {
+        g_case.leaderAsked = g_case.leaderLost = false;
+        Spot on;
+        if (!MeshAnswer(&on) || g_case.follow.empty()) return false;
+        Log("follow: %s is off the navmesh -- put back on it at (%g, %g, %g)", g_case.follow.c_str(), on.x, on.y, on.z);
+        g_game.placeHere(g_case.follow, on.x, on.y, on.z, 0.0f);
+        return false;
+    }
+    if (!g_case.leaderLost || g_case.asked || g_case.follow.empty()) return false;
+    AskMesh(g_case.follow, g_case.followFrom);
+    g_case.leaderAsked = true;
     return true;
 }
 
@@ -1051,6 +1094,14 @@ bool AtShotStep(const TestCase& test) {
            g_case.step == (std::max)(std::size_t{1}, (std::min)(g_shotStep, test.steps.size()));
 }
 
+// Takes the trailing ` <word>` off `text`; whether it was there.
+bool TakeLastWord(std::string* text, const std::string& word) {
+    const std::string tail = " " + word;
+    if (text->size() <= tail.size() || text->compare(text->size() - tail.size(), tail.size(), tail) != 0) return false;
+    text->resize(text->size() - tail.size());
+    return true;
+}
+
 // `follow` and `defend` switch on for the rest of the case; false when the game cannot do them.
 bool Switched(const TestStep& step) {
     if (step.kind == Kind::kDefend) {
@@ -1060,12 +1111,10 @@ bool Switched(const TestStep& step) {
         if (!step.text.empty() && !g_game.killAttackersOf) g_case.error = "no defend-an-ally hook";
         return true;
     }
-    // `follow <npc> <distance> [setpos]`: a trailing number is how far back the player keeps.
-    static const std::string kSetPos = " setpos";
+    // `follow <npc> <distance> [setpos | close]`: a trailing number is how far back the player keeps.
     std::string text = step.text;
-    g_case.followSetPos = text.size() > kSetPos.size() &&
-                          text.compare(text.size() - kSetPos.size(), kSetPos.size(), kSetPos) == 0;
-    if (g_case.followSetPos) text.resize(text.size() - kSetPos.size());
+    g_case.followSetPos = TakeLastWord(&text, "setpos");
+    g_case.followClose = TakeLastWord(&text, "close");
     const std::size_t space = text.find_last_of(' ');
     char* end = nullptr;
     const float gap = space == std::string::npos ? 0.0f : std::strtof(text.c_str() + space + 1, &end);
@@ -1197,6 +1246,10 @@ bool StepAside(const std::deque<Spot>& trail, const Spot& at, float gap, float s
 // kStepBack behind him stood inside it and held him for good (fo3 m11_16 .. m11_25). With no trail that far
 // back (he had not moved since the player was put beside him, m11_26), the player backs off along their own line.
 bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float slack, Spot* out) {
+    const auto offLine = [&at](const Spot& me, float by) {
+        const float from = (std::max)(Apart(me, at), 1.0f);
+        return Spot{at.x + (me.x - at.x) / from * by, at.y + (me.y - at.y) / from * by, at.z};
+    };
     if (!g_game.fillTrail) return false;
     if (Apart(g_case.followStill, at) >= kJostled) {
         g_case.followStill = at;
@@ -1206,13 +1259,15 @@ bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float sl
     }
     if (++g_case.followStillTicks < kBlockedTicks || gap >= 2.0f * slack || trail.empty()) return false;
     g_case.followStillTicks = 0;
+    const Spot me{g_game.position("player", 0), g_game.position("player", 1), 0.0f};
     if (++g_case.followBacks > kStepBacks) {
+        const bool leaves = Apart(trail.front(), at) >= kStepBack;
         g_case.followBacks = 0;
-        g_case.followAwayTicks = kAwayTicks;
-        *out = trail.front();
+        g_case.leaderLost = true;
+        g_case.followAwayTicks = leaves ? kAwayTicks : kOffLineTicks;
+        *out = leaves ? trail.front() : offLine(me, kOffLine);
         return true;
     }
-    const Spot me{g_game.position("player", 0), g_game.position("player", 1), 0.0f};
     const float least = (std::max)(kStepBack, g_case.followGap);
     const Spot* back = nullptr;
     const Spot* away = nullptr;
@@ -1225,8 +1280,7 @@ bool StepBack(const std::deque<Spot>& trail, const Spot& at, float gap, float sl
         }
     }
     if (!back && g_case.followGap > 0.0f) {
-        const float from = (std::max)(Apart(me, at), 1.0f);
-        *out = {at.x + (me.x - at.x) / from * least, at.y + (me.y - at.y) / from * least, at.z};
+        *out = offLine(me, least);
         return true;
     }
     *out = away ? *away : back ? *back : trail.front();
@@ -1251,6 +1305,7 @@ void KeepFollowing() {
     const float slack = g_case.followGap > 0.0f ? g_case.followGap : gameSlack;
     Spot aside;
     if (g_game.fillTrail) FillTrail(trail, at);
+    if (trail.empty()) g_case.followFrom = at;
     if (trail.empty() || Apart(trail.back(), at) >= kTrailStep) trail.push_back(at);
     while (trail.size() > kTrailPoints) trail.pop_front();
     if (g_case.followAwayTicks > 0) {
@@ -1264,15 +1319,18 @@ void KeepFollowing() {
         return;
     }
     if (StepBack(trail, at, gap, slack, &aside)) {
+        if (g_game.freeLeader && g_game.freeLeader(npc)) return;
         Log("follow: %s has stood still with the player %g from it -- the player %s", npc.c_str(), gap,
             g_case.followAwayTicks > 0 ? "walks off and comes back" : "steps back out of its way");
         MovePlayerTo(aside, at);
-        g_case.followHoldTicks = kBackHoldTicks;
+        g_case.followHoldTicks = g_case.followAwayTicks == kOffLineTicks ? 0 : kBackHoldTicks;
         return;
     }
     const float gameBehind = g_game.followBehind > 0.0f ? g_game.followBehind : kFollowBehind;
     const float behind = g_case.followGap > 0.0f ? g_case.followGap : gameBehind;
-    if (g_case.followHoldTicks > 0 && gap < kHoldLead * slack + kStepBack) {
+    // See: docs/commentary/headless_testing.md#a-follower-on-a-short-leash
+    const float lead = g_case.followClose ? kCloseLead * slack : kHoldLead * slack + kStepBack;
+    if (g_case.followHoldTicks > 0 && gap < lead) {
         --g_case.followHoldTicks;
         return;
     }
@@ -1583,6 +1641,7 @@ void TickTestRunner() {
         }
     }
     if (!held && !Talking()) KeepFollowing();
+    if (AsksForLeader()) return;
     RunSteps(test, held);
     if (g_case.step < test.steps.size() && g_case.error.empty()) return;
     Report(test);

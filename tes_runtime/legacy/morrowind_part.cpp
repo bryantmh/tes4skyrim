@@ -25,6 +25,7 @@
 #include "part.h"
 #include "paths.h"
 #include "peers.h"
+#include "past_follower.h"
 #include "player_strike.h"
 #include "redguard_rope.h"
 #include "script_tables.h"
@@ -130,6 +131,7 @@ void FillPeers() {
         return true;
     };
     peers.combatTarget = gamecalls::CombatTargetOf;
+    peers.reevaluate = gamecalls::ReevaluatePackage;
     peers.gamePaused = [] {
         const auto paused = Hooks().gamePaused;
         return paused && paused();
@@ -155,6 +157,7 @@ void FillPeers() {
         const auto punch = Hooks().playerPunch;
         return target && punch && punch(target);
     };
+    peers.pastFollower = gamecalls::PlayerPastFollower;
     peers.position = [](std::uint32_t ref, int axis) {
         const auto position = Hooks().testPosition;
         return position ? position(ref, axis) : 0.0f;

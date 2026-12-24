@@ -79,6 +79,9 @@ bool PlayerLandingSpot(void** place, float* at);
 // A TES3 exterior cell's width, and the grid index a coordinate falls in.
 constexpr float kTes3CellSize = 8192.0f;
 int Tes3GridIndex(float v);
+// Whether `ref` stands in the TES3 cell that (`place`, x, y) names: the same interior, or the same exterior grid
+// square of that worldspace. game_calls_move.cpp.
+bool InTes3Cell(void* ref, void* place, float x, float y);
 // The cell the player stands in, or null before a game is loaded.
 void* PlayerCell();
 bool PlayerInInterior();

@@ -39,7 +39,7 @@ culprit was a rotated-root mesh converted to bhkRigidBodyT + CMS).
 """
 import numpy as np
 
-from asset_convert.collision.cms import ERROR_F32, WELD_NONE, decode_cms, f32
+from asset_convert.collision.cms import ERROR_F32, WELD_NONE, decode_cms
 from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.collision.collision_original import is_morroblivion_mesh
 from core.collision_options import two_sided_enabled
@@ -166,40 +166,23 @@ def _add_big_tris(data, big):
         bt.unknown_short_1 = 0
 
 
-#: float64 sin^2 below which a corner gets the exact float32 replay; float32 noise on the determinant is ~1e-6
-_COLLINEAR_SIN2 = 1e-5
-
-
-def _dot_f32(u, v):
-    """u.v summed in float32, in the order Havok's SIMD dot3 adds the lanes."""
-    return f32(f32(f32(u[0] * v[0]) + f32(u[1] * v[1])) + f32(u[2] * v[2]))
+#: sin^2 of a corner the engine's float32 determinant cannot tell from 0 (its rounding noise, relative)
+_COLLINEAR_SIN2 = 1e-6
 
 
 def float32_collinear(tri):
-    """True when the engine cannot tell `tri` from a line: its float32 edge cross product is zero (a NaN
-    normal), or Havok's float32 determinant |Q|^2|R|^2 - (Q.R)^2 is not positive at some corner.
+    """True when the engine may not tell `tri` from a line: at some corner |Q x R|^2 is within the float32
+    rounding noise of |Q|^2|R|^2, so its determinant or normal can come out as 0 (a NaN contact).
     `tri` holds the vertices as the engine decodes them.
     See: docs/commentary/asset_convert_collision.md#float32-collinear-triangles
     """
     a, b, c = tri
-    q = [f32(f32(b[i]) - f32(a[i])) for i in range(3)]
-    r = [f32(f32(c[i]) - f32(a[i])) for i in range(3)]
-    if all(f32(q[j] * r[k]) == f32(q[k] * r[j]) for j, k in ((1, 2), (2, 0), (0, 1))):
-        return True
-    for p, o, n in ((a, b, c), (b, c, a), (c, a, b)):
-        q = [p[i] - o[i] for i in range(3)]
-        r = [n[i] - o[i] for i in range(3)]
-        qq = q[0] * q[0] + q[1] * q[1] + q[2] * q[2]
-        rr = r[0] * r[0] + r[1] * r[1] + r[2] * r[2]
-        qr = q[0] * r[0] + q[1] * r[1] + q[2] * r[2]
-        if qq * rr - qr * qr > _COLLINEAR_SIN2 * qq * rr:
-            continue
-        q = [f32(f32(p[i]) - f32(o[i])) for i in range(3)]
-        r = [f32(f32(n[i]) - f32(o[i])) for i in range(3)]
-        qr = _dot_f32(r, q)
-        if f32(_dot_f32(q, q) * _dot_f32(r, r)) - f32(qr * qr) <= 0.0:
-            return True
-    return False
+    q = [b[i] - a[i] for i in range(3)]
+    r = [c[i] - a[i] for i in range(3)]
+    s = [c[i] - b[i] for i in range(3)]
+    cross2 = sum((q[j] * r[k] - q[k] * r[j]) ** 2 for j, k in ((1, 2), (2, 0), (0, 1)))
+    lengths = sorted(sum(d * d for d in edge) for edge in (q, r, s))
+    return cross2 <= _COLLINEAR_SIN2 * lengths[1] * lengths[2]
 
 
 def _quantize_bucket(bucket):

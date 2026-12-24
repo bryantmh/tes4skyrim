@@ -81,6 +81,14 @@ when the plugin or a master exports `GameDaysPassed` as Short. FalloutNV.esm
 declares it Float (`FNAM.Type=f`), so FO3/FNV conditions keep reading Skyrim's.
 A dependent plugin adopts its master's global by EditorID.
 
+**A plugin without the record (Nehrim, 2026-12-24).** Nehrim.esm carries no GLOB 0x39; `Oblivion.exe` makes the
+global itself (0x44c98e: FormID 0x39, value 1.0) and still counts whole days (xOBSE: total hours are
+`GameDaysPassed * 24 + GameHour`). The script reader's branch for a clock global with no record
+(`script_convert/resolve_name.py`) skipped the `as Int`, so `GameDaysPassed + GameHour / 24` counted the hours twice
+and dropped a day at midnight: MQ12's train ride of 12 hours took 6, or 18 when boarded in the evening. 23 reads in 9
+Nehrim scripts, none in Oblivion (it has the record). FO3/FNV keep the fraction: their global is a float. No Nehrim
+condition names the global, so the importer's day clock is not made there.
+
 ## <a id="engine-evaluation"></a>How the engine evaluates conditions and builds the topic list
 
 Read from SkyrimSE 1.6.1170 (unpacked). Stable ids are Address Library ids.

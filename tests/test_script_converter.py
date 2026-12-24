@@ -2419,6 +2419,33 @@ class TestLastActivator:
         assert 'TES4_LastActivator' not in out
 
 
+class TestItemPickedUpOnce:
+    """An item's OnActivate that lets the click through must not pick the item up a second time."""
+
+    SOURCE = 'scn Stone\nBegin OnActivate Player\n sms Glow\n Activate\nEnd\n'
+
+    def _convert(self, converter, source, picked_up=True):
+        """The converted script of an item (or of something else)."""
+        converter.sc.picked_up = picked_up
+        return converter.convert_standalone('Stone', source, 'ObjectReference', 'Stone')
+
+    def test_passthrough_leaves_the_pick_up_to_the_engine(self, converter):
+        """Treomar's stones: the engine's own activation is the only one."""
+        out = self._convert(converter, self.SOURCE)
+        assert '(akActionRef, true)' not in out
+        assert 'Event OnActivate(' in out
+
+    def test_anything_else_keeps_its_activate(self, converter):
+        """A door or an actor converts as before."""
+        assert 'Activate(akActionRef, true)' in self._convert(converter, self.SOURCE, picked_up=False)
+
+    def test_a_blocked_item_keeps_its_activate(self, converter):
+        """A conditional `Activate` is the only pick-up once the default is blocked."""
+        source = 'scn Stone\nshort x\nBegin OnActivate\n if x == 1\n  Activate\n endif\nEnd\n'
+        out = self._convert(converter, source)
+        assert 'BlockActivation(true)' in out and 'Activate(akActionRef, true)' in out
+
+
 class TestObseBlockAndCallFixes:
     """Nehrim's AAGeneralUpdateQuest: a forEach, a nested Call argument, misc stats."""
 
@@ -3565,6 +3592,17 @@ class TestGameHourFractional:
         assert conv_expr(conv, 'MyFloatGlobal', 'ObjectReference') \
             == 'MyFloatGlobal.GetValue()'
 
+    def test_day_count_without_a_record_is_whole_days(self, converter):
+        """Nehrim.esm has no GameDaysPassed record; Oblivion.exe makes one that counts whole days."""
+        out = conv_expr(converter, 'GameDaysPassed + GameHour / 24', 'ObjectReference')
+        assert 'GameDaysPassed.GetValue() as Int' in out
+        assert 'GameHour.GetValue() as Int' not in out
+
+    def test_fallout_day_count_keeps_its_fraction(self, converter, monkeypatch):
+        """FO3/FNV declare GameDaysPassed float."""
+        monkeypatch.setattr(converter, 'fallout_source', True)
+        assert conv_expr(converter, 'GameDaysPassed', 'ObjectReference') == 'GameDaysPassed.GetValue()'
+
 
 class TestEnumActorValues:
     """TES4 stores Aggression/Confidence on 0-100; TES5 defines them as small
@@ -4176,6 +4214,22 @@ class TestStartCombatIsForced:
         assert 'now - StoppedAt[i] < 1.0' in note and 'StoppedFoes[i] == akActor || akFoe == other' in note
         assert 'akActor != player && other != player' in note
         assert 'akActor.StopCombatAlarm()' in note and 'other.StopCombatAlarm()' in note
+
+    def test_a_raised_attacker_calms_down_once_its_targets_are_dead(self):
+        """Only an attacker the queue raised from 0, out of combat, all its targets dead, never the player's enemy.
+
+        See: docs/commentary/script_convert.md#a-forced-attacker-calms-down
+        """
+        src = open('script_convert/static_scripts/TES4_CombatQueue.psc', encoding='utf-8').read()
+        update = src[src.index('Event OnUpdate()'):src.index('EndEvent')]
+        assert update.index('GetActorValue("Aggression") < 1.0') < update.index('ForceCombatNow(')
+        settle = src[src.index('Bool Function SettleRaised('):]
+        settle = settle[:settle.index('EndFunction')]
+        assert 'owner.IsInCombat() || !FightOver(n)' in settle
+        assert settle.index('IsInCombat()') < settle.index('SetActorValue("Aggression", 0)') < settle.index('ClearSlot(n)')
+        over = src[src.index('Bool Function FightOver('):]
+        over = over[:over.index('EndFunction')]
+        assert '0x06E02D' in over and '!SlotTargets[i].IsDead()' in over and 'Return given' in over
 
     def test_equipitem_equips_only_a_carried_item(self, converter):
         """TES4 EquipItem goes through EquipOwned (no add), lock flag kept, NS variants silent.
@@ -5490,6 +5544,23 @@ class TestInfoFragmentSkipping:
         assert out.index('  While TES4_stepped <= 0 && TES4_waits < 40') < out.index('  If MQ.n == 3')
         assert 'Int TES4_stepped' in out
 
+    def test_a_line_of_several_responses_counts_once(self):
+        """Without a menu every response fires OnBegin; only the first may count, or the result runs once for each.
+
+        See: docs/commentary/script_convert.md#one-begin-per-response
+        """
+        from script_convert import pipeline
+        begin = ['Function Fragment_1(ObjectReference akSpeakerRef)', '  TES4_firstSay = own.GetValue() == 0',
+                 'EndFunction', '']
+        end = ['Function Fragment_0(ObjectReference akSpeakerRef)', '  Player.AddItem(Map, 1)', '  Done()',
+               'EndFunction', '']
+        out = pipeline._end_watch(begin, end, 95.0, 7)
+        again = out.index('  If TES4_pending > 0 && TES4_speaker == akSpeakerRef')
+        assert out[again + 1] == '    Return'
+        assert again < out.index('  TES4_pending += 1') < out.index('  TES4_firstSay = own.GetValue() == 0')
+        assert 'ObjectReference TES4_speaker' in out
+        assert not any('TES4_speaker' in line for line in pipeline._end_watch(begin, end, 95.0))
+
     def _emit(self, tmp_path, rec, say_topics=(), info_reveals=None,
               service_topics=None):
         from script_convert import pipeline
@@ -5792,6 +5863,22 @@ class TestQuestStartDoesNotClobberSeededWrites:
         assert split_choice_writes(['  Foo()', stage], tested) == ([], ['  Foo()', stage])
         other = '  TES4_MQ11Script.TES4SetStage(MQ11 as TES4_MQ11Script, 30)'
         assert split_choice_writes([other], tested) == ([], [other])
+
+    def test_a_said_line_moves_its_topics_global_at_begin(self):
+        """MQ11Conversation: Callisto's line sets storyvar 102, which Akarus's next line needs before hers is over.
+
+        See: docs/commentary/script_convert.md#a-said-lines-global-moves-at-begin
+        """
+        from script_convert.conversation_sequence import begin_tests, split_choice_writes
+        gate = struct.pack('<BxxxfHxxII', 0, 102.0, 74, 0x193BA9, 0).hex()
+        by_type = {'GLOB': [{'FormID': '00193BA9', 'EditorID': 'storyvar'}],
+                   'INFO': [{'FormID': '001D870E', 'ParentDIAL': '001D870C'},
+                            {'FormID': '001D870F', 'ParentDIAL': '001D870C', 'Condition[0].Raw': gate}]}
+        assert begin_tests(by_type, {}, {}, set()) == {}
+        tested = begin_tests(by_type, {}, {}, {'001D870C'})
+        assert tested == {0x1D870E: {'global:storyvar'}}
+        lines = ['  Storyvar.SetValue(102)', '  EP.SetValue(5)']
+        assert split_choice_writes(lines, tested[0x1D870E]) == (lines[:1], lines[1:])
 
     def test_a_begin_write_of_its_own_gate_waits_for_the_end(self):
         """Sarah (FO3 MQ01): the greeting, gated GetStage MQ01 < 60, sets 60 in its Begin script and offers three
@@ -6606,6 +6693,14 @@ def test_sayto_with_a_comma_names_its_topic():
     assert scan_say_topics(by_type) == {'se11sheogorathfarewell1', 'hello'}
 
 
+def test_a_quoted_say_target_still_names_the_topic():
+    """Nehrim's Akarus: `SayTo "CalistoRef" MQ11Conversation 1`; the topic may be the quoted name too."""
+    from script_convert.pipeline import scan_say_topics
+    text = 'AkarusRef.SayTo "CalistoRef" MQ11Conversation 1\nSay "MQ23Talk" 2'
+    by_type = {'DIAL': [{'EditorID': 'MQ11Conversation'}, {'EditorID': 'MQ23Talk'}], 'SCPT': [{'SCTX': text}]}
+    assert scan_say_topics(by_type) == {'mq11conversation', 'mq23talk'}
+
+
 def test_a_ref_tested_against_a_marker_is_not_promoted_to_actor(converter):
     """SEObeliskNewSCRIPT: `myActivator` holds the SEObeliskTurnOn marker too, so it stays an ObjectReference.
 
@@ -6678,6 +6773,16 @@ class TestGameModeStepsAreRates:
                'SetAngle Z (GetAngle Z + 40 * GetSecondsPassed)\nend\n')
         out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
         assert '/ TES4_SecondsPassed, TES4_GlideRefs' in out
+
+    def test_a_player_turned_to_a_fixed_angle_does_not_glide(self, converter):
+        """A glide would hold the player's position too, through the script's own MoveTo.
+
+        See docs/commentary/script_convert.md#the-player-turns-without-a-glide.
+        """
+        src = 'scn K\nbegin GameMode\nPlayer.SetAngle, Z 0\nPlayer.SetPos Z 50\nend\n'
+        out = converter.convert_standalone('K', src, 'ObjectReference', 'K')
+        assert 'Game.GetPlayer().SetAngle(Game.GetPlayer().GetAngleX(), Game.GetPlayer().GetAngleY(), 0)' in out
+        assert 'GlideAxis(Game.GetPlayer(), 2, 50,' in out
 
     def test_rotate_in_gamemode_spins_at_its_rate(self, converter):
         """TES4 `Rotate z 10` is ten degrees a SECOND, handed over as that rate."""

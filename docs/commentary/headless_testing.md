@@ -487,7 +487,7 @@ A case is a list of steps, run in file order:
 | `bye if open` / `bye if not <npc>` | closes a greeting met on the way, if any; the second leaves a conversation with `<npc>` open |
 | `button <n>` | clicks button `n` of the open MessageBox once it has been up 2 ticks, then waits (up to 30 ticks) for that box to close, so the next `button` never clicks a box that is still closing. MorrowindRuntime's class quiz raises its next box at once; before the wait, one `button` answered two questions (2026-11-17) |
 | `activate <ref>` | activates the reference as the player does, without waiting for a conversation |
-| `until <ticks> <condition>` | waits for the condition to hold; fails the case after `ticks` with the condition's `left`. A TES4 condition takes ` \|\| ` alternatives of ` && ` parts, judged in the same tick (three blades hidden at once: separate `until`s let the first show again by the third) |
+| `until <ticks> <condition>` | waits for the condition to hold; fails the case after `ticks` with the condition's `left`. On a machine short of time the wait also lasts 0.5 s of game a tick, up to six times the ticks (`catacomb_exit` got 216 s of game for its 1500). A TES4 condition takes ` \|\| ` alternatives of ` && ` parts, judged in the same tick (three blades hidden at once: separate `until`s let the first show again by the third) |
 | `rest <max>[x<hours>] <bed\|-> <condition>` | sleeps `hours` (default 1) in the bed, or waits on the spot for `-`, up to `max` times until the condition holds; each sleep counts once, when its Sleep/Wait menu closes. A script that counts `Day` changes (stronghold builders, Boethiah's shrine) takes `x24`: one day per sleep, seconds instead of ~30 min of 1-hour sleeps |
 
 An action with no `wait` after it settles for 2 ticks. An action that fails
@@ -585,7 +585,7 @@ frame advances the game a fixed 1/N s however long it took to draw. The
 instance draws about 60 frames a second, so the speed is about 60/N, measured
 2026-10-24 in QASmoke: N=15 4.19×, N=6 11.18×, N=3 24.5×. The cost did not
 change with it: about 1.3 cores of 32 and 2 GB at 1× and at 10×. `--fast`
-sets N=60 with vsync and the frame lock off (`FAST_INI`): uncapped frames of
+sets N=60 with vsync and the frame lock off (`FAST_INI`, which also lifts the path queue cap 25x): uncapped frames of
 1/60 s each, 27× in QASmoke. The runtime's pace governor
 (`game_calls_query.cpp` `PaceFrames`) then steers that fixed step toward 25×
 real time.
@@ -638,6 +638,15 @@ Oblivion chargen to 4× (100 ms steps, 5 rounds each) and cost
 ambush_a_baurus_warns; the real-time share fixed it. The swept distance
 (script_convert.md) and `StepTo` stay: TES4 tests every frame, and a 0.9 s pass
 still overshoots a fast mover.
+
+### <a id="glides-tick-on-game-time"></a>Glides tick on game time
+
+A script's per-frame SetPos is a glide the runtime re-aims 30 times a real second (`legacy/spin.cpp`), which at 25x is
+0.8 s of game time: Nehrim's signal beam (`MQ14Strahl01Script`) trailed its script by 1-2 s or more, and the script,
+which must see it above 5300 within 2.3 s, froze and left MQ14 at 15 (runs mc120, mc121, 2026-12-23). The case
+runner's 1 ms call (`HeldTick`, `legacy/test_game.cpp`) ticks the glides once per 1/30 s of game time as well, the rate
+play gives them. The glides' own clock is the frame clock in every game
+([script_convert](script_convert.md#gamemode-steps-are-rates)).
 
 ### <a id="the-dialogue-menu-fades-on-game-time"></a>The dialogue menu fades on game time
 
@@ -693,6 +702,80 @@ The cage's collision is not at fault: its five bodies are closed convex boxes (t
 moves at 60 units a second at most), so two-sided triangles cannot matter, and a two-sided build of it is identical byte
 for byte. A game needs under 10 frames a second to show the fall.
 
+### <a id="a-leader-off-the-navmesh"></a>A leader off the navmesh is put back on it
+
+**Code:** `tes_runtime/common/test_runner.cpp` (`AsksForLeader`), `tools/navmesh/navmesh_rescue.py`.
+
+Nehrim MQ05 (full17, 2026-12-23, 90 ms steps): Narel and a guard he fought ran off the walled street into the pool 475
+below it, which holds no navmesh, and swam there "fighting" for the rest of the case. Put back on the street by hand he
+killed the guard, left combat and ran to his next marker. When three step-backs did not get a followed NPC going, the
+runner asks the harness the question a stalled `walk` asks, and an NPC off the mesh is put on the nearest mesh that has a
+route to where its trail began. That route matters: the bank beside the pool is an island of 3,269 triangles.
+An NPC on the mesh is left where it is.
+
+Only MorrowindRuntime's runner sent the player's interior. A TES4 run sent none, so inside a building the tool answered from
+the outdoor mesh at the same coordinates: Dratis, pressed against a floor candlestick in CahbaetBurgPart02 (2026-12-24),
+was put 100 under the floor and fell for good, although he stood on the mesh (3 of 17 runs reached that rescue). The
+harness now asks the game for the player's cell (`player_interior`). A name alone is not enough either: 68 names in Nehrim
+cover 162 interiors, so `cell_of` takes the one whose mesh holds the start of the trail.
+
+### <a id="an-actor-in-the-cameras-way"></a>An actor in the camera's way cannot use a door
+
+**Code:** `tes_runtime/legacy/test_camera.cpp` (`KeepActorsUnfaded`).
+
+Skyrim's third-person camera fades out an actor who stands between it and the player (1.6.1170 0x8e4eb4: fade state 2).
+An actor going through a load door fades out too (state 4, with the door), and a door does that only for an actor whose
+fade state is 0 (0x27df2d): one the camera has faded gets nothing. The path asks the door once
+(`MovementMessageActivateDoor`), so the actor then stands there for good. In play the camera is rarely still at that
+moment; the runner's player stands dead still behind whoever leads. Melvin outside the sanctum (Nehrim MQ06, full26,
+2026-12-24): on his package, path "following", at the door's own path point, invisible (state 2, alpha 0). The state
+is saved, so the checkpoint reproduced it every time. With the state set back to 0 by hand he still stood (nothing
+asks the door again); with a fresh path he went in. In a test run the camera now fades out no actor. A first fix, the
+player looking aside after 90 ticks, cannot work: the door is not asked again.
+
+### <a id="rest-closes-its-menu"></a>`rest` closes the menu it opened
+
+**Code:** `tes_runtime/common/test_runner.cpp` (`Rested`).
+
+Nehrim MQ07 (full16, 2026-12-23): stage 75 was set in the ticks between `rest` using the bed again and the new
+Sleep/Wait menu being up. The step ended on its condition and left the menu open, which pauses the game for good. While
+the condition holds and the bed was just used, `rest` now waits for that menu and closes it.
+
+### <a id="a-walk-off-without-a-trail"></a>A walk-off without a trail
+
+**Code:** `tes_runtime/common/test_runner.cpp` (`StepBack`, `kOffLine`).
+
+Nehrim MQ01 (full14, 2026-12-23): Porim stood at the mine door's landing, walking on the spot on a path 17 units long,
+with the player 45 from him in his way. "The player walks off and comes back" was logged 22 times and moved nobody: the
+trail starts anew in each cell and held only the spot beside him. The player set 300 aside by hand for half a second
+was enough: Porim walked his whole way. Without a trail point 150 or more from the NPC the player now backs off 300 in a
+straight line for 15 ticks.
+
+### <a id="a-leader-held-by-a-long-step"></a>A leader held by a long step
+
+**Code:** `tes_runtime/legacy/test_game.cpp` (`FreeLeader`), `tes_runtime/common/test_runner.cpp` (`KeepFollowing`).
+
+When the followed NPC has stood still, `follow` first undoes what a long step may have done to it, then moves the player.
+
+**A swing whose end was lost.** Nehrim MQ05 (full13, 2026-12-23, 90 ms): Narel killed the last guard and stood for 79
+game minutes in his fighting stance, combat state 1 without a target. His attack state stayed 4 (next attack) although
+the graph had left the swing (it refused `attackStop`), and the engine does not end a fight during a swing. Clearing the
+state in the kept game ended the fight at once and he ran on to his next marker. Graph and code are Skyrim's own. `follow`
+undoes both of these only for an NPC with nobody to fight: full17 put a fighting Narel onto the goal of a combat path.
+
+**A step aside that never ends.** Nehrim MQ01 (full19, 2026-12-23): Porim ran the engine's own step-aside package (type
+32, id `FF`) for 5 minutes: its path was 36 units long, he stood 4 past its last point, and it stayed "following" with the
+player 1,300 away and with him set on that point. A package re-check freed him at once, as it did Narel (n78). `follow`
+re-checks the package of a still leader only while it runs this one: an NPC that needs a re-check on a converted package
+is a conversion bug to find.
+
+**A run past the goal.** At 90 ms a running NPC cannot stop where its path ends. Nehrim MQ05 (full12, 2026-12-23): Narel's flight took him over
+MQ05NarelMarker06 and on to a wall 247 units behind it, and 208 in a second run; his script wants him within 150 when it
+looks, twice a second. The path is then complete, and Skyrim never starts a finished Travel again (neither `evp` nor
+moving him made him walk), so the chase stood still for good. In play he stops on the marker. When the followed NPC has
+stood still and its finished path led to its goal, but it stands 64 to 400 units away, `follow` now puts it on the goal.
+A path that ended short of its goal is left alone: that is a stall to look at.
+
 ### <a id="a-walk-dropped-on-a-slope"></a>A walk the engine drops is asked for again
 
 **Code:** `tes_runtime/legacy/test_game.cpp` (`RetryPath`, `PathDropped`).
@@ -720,6 +803,31 @@ OPEN: with the step rewritten to 16 ms from outside while the governor kept rais
 and 32 or more), the same NPC stopped on the ramp in 8 of 12 climbs in one load and 0 of 7 in the next, and stood up to 85
 game seconds there in combat. Uneven steps are not normal play, so this is not yet evidence of a bug a player meets.
 
+### <a id="a-follower-in-the-way"></a>A walk stalled behind a follower steps past it
+
+Morrowind b2_escort walks the player through shallow water with Sinnammu following. The walk stalled at
+(94161, 163383): the player's Travel stood still with Sinnammu 65 units ahead on the walk line, out of combat, on her
+follow package. A player walks round a companion who stops in front of them; the AI-driven player waits for good,
+and the slide rescue answers "on the mesh". `legacy/game_calls_ai.cpp` `StepPastFollower`: once an AI walk has
+stood still `kSteerStallTicks`, a follower of the player's within 160 that stands ahead within 64 of the walk
+line has the player placed 110 past it on that line, and the walk's Travel is issued again; three times a walk.
+
+The TES4 walk (`legacy/test_game.cpp`) had no such rule until 2026-12-22. Nehrim's walk to Stormwend stalled twice with
+Kim 44 units ahead on the line: at (-32152, 186492) both stood still for 4.5 minutes, and at (-33200, 187450) the
+player shuffled round her for five, never still long enough to count. So it measures headway: under 1,000 units in 150
+ticks. The follower comes from the engine's own list on the player (`ExtraFollower`), as a TES4 companion fills none of
+the runtime's follow slots. It passed with three steps past her in 28,000 units, so a TES4 walk may take ten.
+The step goes to the follower's far side. In the Stormwend vault the walk's end lies southwest of the ladder while the
+route leaves north past Kim: a step toward the end put the player in a dead-end pocket, and the held player's own
+heading pointed south too.
+
+OPEN: a companion in body contact on a narrow stair stops the steered player for good. In Nehrim's ErothinKerker02
+(2026-12-22) every ask failed with Melvin 45 to 59 away; with him parked elsewhere, nothing else changed, the player set off
+in 1 to 4 seconds, 3 of 3. The step past him landed behind a wall twice and the player fell out of the world. Four remedies
+failed in game and were removed: stepping only while the engine has a path, going back along the walk's trail, taking the
+follower's spot (the engine shoves the player back out), and asking after 2 ticks. The settings bUseActorAvoidBox,
+bUseActorAvoidance, bUseVelocityObstacles, fMaxTimeBlockedByActors and the command SetNoAvoidance changed nothing.
+
 At 10× and 24×, 4 of 186 cases fail because the case assumes time: `==` on
 magicka and fatigue that regenerate, an angle read across ticks, and a fight
 expected to end within 30 ticks. Not engine faults; they want ranges or
@@ -742,6 +850,16 @@ new heading at its own height. In SE02 (12-21) Jayred turned on the ledge above 
 (-48113, 262): right after the step aside the trail dropped from z 1156 to 976, and he ended on the far lip
 (-47804, 147), where he stood until the case failed. The spot is now the point of the NPC's own trail behind it, up
 to the follow distance; with none farther off than the player already is, the player stays.
+
+### <a id="a-follower-on-a-short-leash"></a>`follow <npc> <distance> close`: a short leash
+
+**Code:** `test_runner.cpp` `KeepFollowing` (`kCloseLead`)
+
+A player who stepped aside stays put until the NPC is 3 distances and 150 ahead (330 at the TES4 default of 60), so
+that one starting to walk is not blocked again. Nehrim MQ09 forbids that: a soldier who sees the prisoner more than
+270 from Reman ends the escape (`MQ09SoldatenScript`). Reman turns at Wolff's desk, walks onto the player, and the
+case was lost whenever that happened in a soldier's sight (mc202, 2026-12-24). With `close` the player is after him
+again at 1.5 distances. It is opt-in: Jayred (SE02) and Fawkes (Fallout 3) need the long hold.
 
 ### <a id="a-follow-move-is-a-setpos-outdoors"></a>`follow <npc> <distance> setpos`: no teleport outdoors
 
@@ -848,6 +966,35 @@ It is the engine's, not the converted floor's: on vanilla floors (RiverwoodSleep
 BleakFallsBarrow01) the same landing sinks the player 27-48 units on 5 of 10 tries. The harness therefore
 lands the player 80 units in front of the actor, as `approach` does. A `moveto` with an offset of its own,
 or onto anything but a placed actor, goes to the game as written.
+
+### <a id="results-of-any-length"></a>A run's results of any length
+
+**Code:** `tools/live/result_lines.py` (`ResultReader`), `tools/live/test_instance.py` (`wait_results`).
+
+`wait_results` used to read the last 10,000 lines of `mwtest.jsonl` on every poll and handled the lines past the number
+it had seen. From line 10,001 on that number never grew: no request was answered, so the runner waited for good
+and the failure under way was never reported ("RUN STALLED after 10000 result line(s)", a full Nehrim chain at
+its 115th case, 2026-12-24). It now reads on from the last byte it read.
+
+### <a id="a-scripted-game-over"></a>`expect GameOver == 0`: a scripted game over
+
+**Code:** `tes4_cases.PapyrusLog.game_overs`
+
+A quest's failure state (`EssentialDeathReload`) kills the player. Under the test's god mode the player lives on, the
+box is clicked away and the case can pass: Nehrim's `mq09_past_wolff` passed for days while the soldiers discovered
+the player in nearly every run (2026-12-24, a pinched stair). The condition counts the Papyrus line the refused kill
+leaves, since the case before ended; give the log a moment (`wait 60`) first.
+
+### <a id="a-cast-is-aimed"></a>A cast is aimed
+
+**Code:** `tes4_cases.aim_cast`
+
+`player.cast <spell> <actor>` flies where the player faces, whatever actor the line names. The runner's
+`approach` turns the player by Papyrus `SetAngle`, which drops an actor's pitch: the player always looked
+level. With Reman 76 lower and 110 away (reman_memory_spell, full24) a level cast flew over him into the
+house behind; with the console's pitch from the player's feet to his, it hit him at the same spot. The harness
+turns the player both ways on the bridge call before the cast. Only an actor is aimed at: a shooting target's
+origin says nothing about its height, and those casts (`fallout3_main`, cg02) stay as the case faces them.
 
 ### <a id="stepping-out-of-the-line-of-fire"></a>Stepping out of the line of fire
 
@@ -963,7 +1110,7 @@ menus as a player does:
 | `bye` | its `CloseMenu` callback (id 51511), what leaving the conversation runs |
 | `button` | MessageBoxMenu's `buttonPress` (id 52279), so `Message.Show` gets its answer |
 | `take` | `AddItem(ref)` on the player |
-| `equip <item>` | the Inventory Menu's equip: `ActorEquipManager::EquipObject` (id 38894) with the player's stack's own ExtraDataList ([why](#equip-is-the-inventory-menus)) |
+| `equip <item \| Skyrim:hex>` | (`Skyrim:01D4EC` is a Skyrim.esm form, here its torch) the Inventory Menu's equip: `ActorEquipManager::EquipObject` (id 38894) with the player's stack's own ExtraDataList ([why](#equip-is-the-inventory-menus)) |
 | `pick` | MorrowindRuntime's `TESTestPick` export, the same row pick its own cases use: a converted chargen's birthsign and class asks (`TES4_Chargen.Ask`) open that runtime's menus, and `Message.Show` is only the fallback |
 | `walk <ref \| x y z>` | the player is AI-driven (`Game.SetPlayerAIDriven`, third person) and given the path request `Actor.PathToReference` makes (id 37893), to the ref or a placed XMarker; asked again every 300 ticks, done within 128 units |
 | `strike <n> <npc>` | `punch` with the weapon in hand: stands in front of the NPC, draws, and swings n times, one swing per 1.5 seconds of the game's clock, so a blow lands inside a short window of a fight at any test speed (MQ06's golems freeze for 8 s and only the Golemdolch opens them) |
@@ -1316,6 +1463,18 @@ game-second timers had already set MQ03 15 and opened Merzul's next conversation
 before it (1 run) or was lost (2 runs). At 1x the line starts within ~0.3 s of 8 s. The conversion-side
 replacement above must cover plain Says too; the case does not hear-check that line meanwhile.
 
+<a id="a-cut-line-ends-on-game-time"></a>**A cut line ends on game time (2026-12-23).** `tes_runtime/legacy/test_voices.cpp`,
+test runs only. A `Say` over a line the actor is speaking stops the old line and is itself dropped: the engine starts
+no line until the flags "sound done" and "voice file done" (actor `+0xE8`, bits 7 and 8) are both set (1.6.1170 RVA
+`0x662a90`), and after a cut they come back only when the old sound's audio has ended, in REAL time. Measured on
+Nehrim's Dratis (a 3.7 s line, cut at 25x): mute for 3.8 s real, about 95 s of game, so all nine asks of
+`SayUntilBegun` fell into it and MQ13 100 never came. A line cut while its file was still being read never starts and
+never ends: its speaker was mute for good. The harness now stops a cut line's sound once its own length of GAME time
+has passed, and sets the two flags a game second later when the sound is still there. After: 0.1 s real. In normal
+play the audio and the scripts share one clock, so a cut line costs at most its own length. (`IsTalking` reads the
+same test and answers 1 for an actor that never spoke, so it does not tell a stuck voice.) A line spoken in the
+dialogue menu, or still being read from disk, looks the same but holds a dialogue item (high process `+0x360`): the
+first version stopped Melvin's greeting in `mq09_cell`, so a line with an item, and any talk in the menu, is left alone.
 
 ## The gun range and the gun sweep
 <a id="gun-sweep"></a>

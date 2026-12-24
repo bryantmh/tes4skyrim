@@ -92,8 +92,12 @@ Event OnUpdate()
         attackerFaction = SlotFactions.GetAt(2 * slot) as Faction
         victimFaction = SlotFactions.GetAt(2 * slot + 1) as Faction
       EndIf
+      Bool passive = attacker.GetActorValue("Aggression") < 1.0
       If TES4Polyfill.ForceCombatNow(attacker, target, attackerFaction, victimFaction, adds)
         NoteVictim(slot, target)
+        If passive && slot >= 0
+          Raised[slot] = True
+        EndIf
         If adds
           Release(attacker)
           attacker.EvaluatePackage()
@@ -112,7 +116,8 @@ Event OnUpdate()
     EndIf
   EndWhile
   Draining = False
-  If RetryHeld()
+  Bool settling = SettleRaised()
+  If RetryHeld() || settling
     RegisterForSingleUpdate(3.0)
   EndIf
 EndEvent
@@ -269,6 +274,54 @@ Actor[] SlotOwners
 Actor[] SlotTargets
 Int[] TargetSlots
 
+; Slots whose attacker ForceCombatNow raised from Aggression 0, which TES4 never does.
+Bool[] Raised
+
+; Give every raised attacker whose fight is over its Aggression 0 back, as an actor of TES4 Aggression 5
+; or less starts no fight itself; True while a loaded one still fights.
+; See docs/commentary/script_convert.md#a-forced-attacker-calms-down
+Bool Function SettleRaised()
+  Bool waiting = False
+  Int n = 0
+  While Raised && n < Pairs
+    If Raised[n]
+      Actor owner = SlotOwners[n]
+      If !owner || owner.IsDead()
+        Raised[n] = False
+      ElseIf owner.IsInCombat() || !FightOver(n)
+        waiting = waiting || owner.Is3DLoaded()
+      Else
+        If owner.GetActorValue("Aggression") == 1.0
+          owner.SetActorValue("Aggression", 0)
+        EndIf
+        Release(owner)
+        ClearSlot(n)
+      EndIf
+    EndIf
+    n += 1
+  EndWhile
+  Return waiting
+EndFunction
+
+; True when slot `aiSlot`'s attacker was given targets and all are dead; never for an enemy of the player.
+Bool Function FightOver(Int aiSlot)
+  If SlotOwners[aiSlot].IsInFaction(Game.GetFormFromFile(0x06E02D, "Skyrim.esm") as Faction)
+    Return False
+  EndIf
+  Bool given = False
+  Int i = 0
+  While i < 128
+    If SlotTargets[i] && TargetSlots[i] == aiSlot
+      If !SlotTargets[i].IsDead()
+        Return False
+      EndIf
+      given = True
+    EndIf
+    i += 1
+  EndWhile
+  Return given
+EndFunction
+
 ; `akAttacker`'s slot: its own, else a free one, else one whose attacker is dead (emptied first);
 ; -1 for the player, without SlotFactions, or with every slot held by a live attacker.
 Int Function SlotOf(Actor akAttacker)
@@ -279,6 +332,9 @@ Int Function SlotOf(Actor akAttacker)
     SlotOwners = new Actor[32]
     SlotTargets = new Actor[128]
     TargetSlots = new Int[128]
+  EndIf
+  If !Raised
+    Raised = new Bool[32]
   EndIf
   Int n = SlotOwners.Find(akAttacker)
   If n >= 0
@@ -330,6 +386,9 @@ Function ClearSlot(Int aiSlot)
     SlotOwners[aiSlot].RemoveFromFaction(SlotFactions.GetAt(2 * aiSlot) as Faction)
   EndIf
   SlotOwners[aiSlot] = None
+  If Raised
+    Raised[aiSlot] = False
+  EndIf
   Int i = 0
   While i < 128
     If SlotTargets[i] && TargetSlots[i] == aiSlot

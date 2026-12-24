@@ -1,7 +1,5 @@
 #include "spin.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -17,6 +15,7 @@
 #include "glide.h"
 #include "log.h"
 #include "mod_event.h"
+#include "peers.h"
 
 namespace tesruntime {
 
@@ -90,15 +89,10 @@ std::mutex g_lock;
 std::vector<Request> g_pending;
 std::unordered_map<std::uint32_t, Spin> g_spins;  // game thread only
 
+// Seconds on the engine's frame clock, which stands in a menu as the scripts' passes do. Never the wall clock.
 double Now() {
-    static const double perSecond = [] {
-        LARGE_INTEGER f;
-        QueryPerformanceFrequency(&f);
-        return static_cast<double>(f.QuadPart);
-    }();
-    LARGE_INTEGER t;
-    QueryPerformanceCounter(&t);
-    return static_cast<double>(t.QuadPart) / perSecond;
+    const auto clock = PeerCalls().gameMs;
+    return clock ? clock() / 1000.0 : 0.0;
 }
 
 // The live object reference behind `formId`, or null when it is gone or is
@@ -170,9 +164,9 @@ void Apply(const Request& req) {
 
 // A turning axis chains from its own goal, but never runs more than two steps
 // ahead of the 3D -- a paused game or a stalled glide would otherwise bank a
-// jump.
-void StepRate(float& goal, const Axis& axis, float live, int index) {
-    const float step = axis.rate * kTickDelta;
+// jump. A tick that covers more than one delta of game time turns that many.
+void StepRate(float& goal, const Axis& axis, float live, int index, float deltas) {
+    const float step = axis.rate * kTickDelta * deltas;
     if (std::fabs(Span(index, live, goal)) > 2.0f * std::fabs(step)) goal = live;
     goal += step;
     if (index >= kPoseAxes) goal = std::remainder(goal, 360.0f);
@@ -180,12 +174,12 @@ void StepRate(float& goal, const Axis& axis, float live, int index) {
 
 // Advances one axis a tick. A still angle follows the 3D; a still position
 // keeps its goal, since the rotation's Z nudge moves the 3D.
-void StepAxis(Spin& spin, void* ref, int index, double now) {
+void StepAxis(Spin& spin, void* ref, int index, double now, float deltas) {
     float& goal = GoalAxis(spin, index);
     const Axis& axis = spin.axes[index];
     const float live = LiveAxis(ref, index);
     if (axis.mode == Mode::kRate) {
-        StepRate(goal, axis, live, index);
+        StepRate(goal, axis, live, index, deltas);
     } else if (axis.mode == Mode::kTrack) {
         const double done = std::clamp((now - axis.start) / axis.seconds, 0.0, 1.0);
         goal = axis.from + Span(index, axis.from, axis.to) * static_cast<float>(done);
@@ -210,14 +204,20 @@ bool ExpireAxes(Spin& spin, double now) {
     return moving;
 }
 
-void Tick() {
+}  // namespace
+
+void TickSpins() {
     std::vector<Request> batch;
     {
         std::lock_guard<std::mutex> hold(g_lock);
         batch.swap(g_pending);
     }
     for (const Request& req : batch) Apply(req);
+    static double last = 0.0;
     const double now = Now();
+    const auto passed = static_cast<float>(now - last) / kTickDelta;
+    const float deltas = passed < 2.0f ? 1.0f : passed;
+    last = now;
     for (auto it = g_spins.begin(); it != g_spins.end();) {
         void* ref = LiveRef(it->first);
         float here[kPoseAxes];
@@ -225,11 +225,13 @@ void Tick() {
             it = g_spins.erase(it);
             continue;
         }
-        for (int axis = 0; axis < kAxes; ++axis) StepAxis(it->second, ref, axis, now);
+        for (int axis = 0; axis < kAxes; ++axis) StepAxis(it->second, ref, axis, now, deltas);
         GlideTo(g_api.vm, ref, it->second.goal, kTickDelta);
         it = std::next(it);
     }
 }
+
+namespace {
 
 // Runs on the Papyrus thread that sent the event: queue it for the tick.
 int SpinSink::ReceiveEvent(const ModEvent* event, void*) {
@@ -257,7 +259,7 @@ bool InstallSpin(SKSEMessagingInterface* messaging) {
         Log("spin: a position, angle or TranslateTo native is unresolved");
         return false;
     }
-    if (!StartMainThreadTick(kTickMs, Tick)) return false;
+    if (!StartMainThreadTick(kTickMs, TickSpins)) return false;
     return AddModEventSink(messaging, &g_sink, "spin");
 }
 

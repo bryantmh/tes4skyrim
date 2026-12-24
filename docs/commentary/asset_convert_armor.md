@@ -21,6 +21,21 @@ The same rule governs the body-splice fill: a fill partition takes the piece's
 primary biped slot, because an ARMA only renders partitions for slots it claims
 — a slot-49 pants ARMA culls a partition-32 fill, leaving invisible skin holes.
 
+## <a id="clothing-in-the-shield-slot"></a>Clothing in the shield slot (2026-12-22)
+
+**Code:** `asset_convert/character/worn_flags.py`, read by `equipment.convert_ARMO` and `wearable_plan`
+
+Five pieces of Nehrim's eyewear (Dorian's gold monocle, goggles, spectacles, two eyepatches; all CLOT) sit in TES4's Shield
+slot, so they can be worn under a hood or helmet. The meshes are skinned to the head. Skyrim's loader for slot 39 takes the
+model's first child as a node, not a skinned shape: loading Dorian in Erothin's dungeon (`ErothinKerker01`, the first
+cell of MQ09) read the child list of the shape "Arms" and crashed the game (1.6.1170, `SkyrimSE+0x21A197`, null read).
+
+A shield is an ARMO in every plugin; clothing never is one. So a CLOT's shield bit is read as the Left Ring bit, in the
+ARMO/ARMA slots and in the mesh's skin partition alike, and the item no longer takes the left hand. Nehrim wears about 55
+other pieces of the same eyewear set in the ring slots, one of them on the very mesh Dorian's monocle uses, and a mesh
+has one partition; a slot of its own (44 was tried) left the monocle on a partition its armature does not claim. Census:
+Nehrim 5, Morrowind_ob 1 (`fbmwbmdraugrcloth`, a whole-body costume that lists every slot), Oblivion and Knights 0.
+
 ## <a id="biped-slot-conversion"></a>Biped slots: equipment conflicts vs body coverage
 
 **Code:** `tes5_import/record_types/common.py` `_convert_biped_flags`

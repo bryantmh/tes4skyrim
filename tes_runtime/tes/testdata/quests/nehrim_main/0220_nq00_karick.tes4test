@@ -20,6 +20,8 @@ end
 # follows it (a Goodbye greeting closes the menu: DialogMenu::SetGoodbyeState, fnv_decomp, Oblivion's lineage). Porim,
 # beside her after the escort, answers "Seife" at stage 10 (INFO 001A9DA9) and sets stage 15.
 case karick_merre_suggests_soap
+approach MerreRef
+wait 30
 activate MerreRef
 hear 300 MerreRef Seife versuchen
 talk MQ01PorimRef
@@ -62,7 +64,7 @@ case karick_collect_soap
 take 0000A476
 take 0000A475
 until 300 GetStageDone NQ00Karick 30
-expect player.GetItemCount Seife >= 2
+until 60 player.GetItemCount Seife >= 2
 end
 
 # Back to Karick: "Seife" (INFO 0000B47F) sets stage 35 and takes the soap; his next greeting (INFO 0000B481, "Es hat
@@ -76,7 +78,7 @@ talk Karickref
 ask "Seife"
 hear 300 Karickref Ihr habt Seife
 until 600 GetStageDone NQ00Karick 35
-expect player.GetItemCount Seife == 0
+until 60 player.GetItemCount Seife == 0
 hear 900 Karickref Es hat geklappt
 until 600 GetStageDone NQ00Karick 40
 button 0

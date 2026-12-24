@@ -34,6 +34,7 @@ from asset_convert.character.morrowind_coverage import (SkinFill, covered_partit
                                                         hidden_skin, part_slots, sided_slot)
 from asset_convert.character.skyrim_overrides import SBP_35_AMULET, SBP_36_RING
 from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, cap_bodies, uses_weight_slider
+from asset_convert.character.worn_flags import worn_flags
 from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS, HAND_TO_HAND_TYPE, HOLSTER_NODE
 
@@ -67,7 +68,7 @@ def build_skin_fill(export_dir) -> dict:
         if not slots:
             continue
         sided = sided_slot(rec)
-        flags = int(rec.get('BMDT.BipedFlags', '0') or 0)
+        flags = worn_flags(rec)
         own = {sided} if sided else set(body_parts_for_flags(flags)) | head_slots(flags)
         hidden = hidden_skin(covered_partitions(slots) | frozenset(own))
         for model in _worn_models(rec) if hidden else ():
@@ -180,10 +181,7 @@ def build_biped_flags(export_dir) -> dict:
     export_dir = Path(export_dir)
     claims: dict = {}
     for rec in _wearables(export_dir):
-        try:
-            bf = int(rec.get('BMDT.BipedFlags', '0') or 0)
-        except ValueError:
-            continue
+        bf = worn_flags(rec)
         if not bf:
             continue
         for k in _worn_models(rec):

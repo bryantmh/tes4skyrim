@@ -16,7 +16,7 @@ import pytest
 import source_paths
 from asset_convert.speedtree.spt_parser import parse_spt, SptParseError, BezierSpline
 from asset_convert.sources import source_files
-from asset_convert.speedtree import spt_engine_geom, spt_generator
+from asset_convert.speedtree import spt_engine_geom, spt_generator, spt_solid
 from asset_convert.nif.nifcore import NifFormat
 
 _EXPORT = Path('export/Oblivion.esm/trees')
@@ -164,6 +164,21 @@ class TestGenerator:
 
 
 # ---------------------------------------------------------------------------
+# Which trees are solid
+# ---------------------------------------------------------------------------
+
+def test_solid_needs_a_clear_trunk_over_64(tmp_path):
+    """Exactly 64 is not enough; the tree's own collision NIF always is."""
+    spt = tmp_path / 'trees' / 'oak.spt'
+    assert not spt_solid.is_solid(spt, 64.0)
+    assert spt_solid.is_solid(spt, 64.1)
+    own = tmp_path / 'meshes' / 'trees' / 'oak.nif'
+    own.parent.mkdir(parents=True)
+    own.write_bytes(b'nif')
+    assert spt_solid.is_solid(spt, 0.0)
+
+
+# ---------------------------------------------------------------------------
 # NIF builder
 # ---------------------------------------------------------------------------
 
@@ -200,6 +215,17 @@ class TestNifBuilder:
         assert cms.target is root                 # target the BSLeafAnimNode
         assert body.__class__ is NifFormat.bhkRigidBody   # identity, not T
         assert body.motion_system == 5            # static
+
+    @pytest.mark.parametrize('stem', ['shrubvinemaplesu', 'shrubeuonymussu', 'treeenglishoaksaplingsu'])
+    def test_short_clear_trunk_is_not_solid(self, stem, tmp_path):
+        """A plant whose bare trunk is 64 units or less has neither collision nor BSXFlags."""
+        root = self._nif(stem, tmp_path).roots[0]
+        assert root.collision_object is None
+        assert not [e for e in root.extra_data_list if isinstance(e, NifFormat.BSXFlags)]
+
+    def test_own_collision_nif_keeps_a_tree_solid(self, tmp_path):
+        """The cottonwood branches from its base but ships Meshes/Trees/TreeCottonWoodSU.NIF."""
+        assert self._nif('treecottonwoodsu', tmp_path).roots[0].collision_object is not None
 
     def test_leaf_shader_flags(self, tmp_path):
         data = self._nif('treeenglishoakforestsu', tmp_path)

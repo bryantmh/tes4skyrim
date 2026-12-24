@@ -1,0 +1,51 @@
+# MQ10 "In sicheren Haenden": the order's mountain monastery. Stages are TES4 numbers: 10 the player before the
+# drawbridge (MQ09 255); 30 the bridge down (BergklosterZugbrueckeSCRIPT); 40 Akarus lets the player in; 50 Kim's
+# greeting; 60 to 80 Akarus and Callisto; 90 "Merzul ist tot."; 100 the soldiers; 105 the fight; 110 all six dead;
+# 120 Callisto's "Das waren alle"; 130 back inside, the quest's end.
+
+# The guard calls down, the bridge falls and his greeting asks who comes.
+case mq10_drawbridge
+until 1800 GetStageDone MQ10 30
+hear 1800 AkarusRef Aus welchem Grund wollt Ihr das Kloster betreten
+shot main look AkarusRef back 260 -- Akarus has crossed the lowered bridge and greets the player
+ask "Ich muss zu Callisto. Merzul schickt mich."
+until 900 GetStageDone MQ10 40
+end
+
+# Akarus leads to the door and unlocks it; inside, Kim greets the player (50) and Callisto is told of them (60, 70, 80).
+case mq10_kim_and_callisto
+follow AkarusRef
+until 5400 AkarusRef.GetInCell BergklosterKloster
+follow
+approach BergklosterTuer01
+activate BergklosterTuer01
+until 900 player.GetInCell BergklosterKloster
+hear 1800 KimFermaleRef du bist zur
+ask "Ich freue mich auch, dich wiederzusehen."
+until 900 GetStageDone MQ10 50
+until 1800 GetStageDone MQ10 60
+approach CalistoRef
+until 1800 GetStageDone MQ10 70
+until 1800 GetStageDone MQ10 80
+ask "Merzul schickt mich."
+ask "Merzul ist tot."
+until 900 GetStageDone MQ10 90
+until 1800 GetStageDone MQ10 100
+end
+
+# The soldiers have followed the player: outside, all six must die; then Callisto speaks (120).
+case mq10_soldiers
+approach 001A5E89
+activate 001A5E89
+until 900 player.GetInWorldspace NehrimWorldspace
+run
+player.setpos x -136800
+player.setpos y 23910
+player.setpos z 16540
+until 3600 GetStageDone MQ10 105
+defend
+until 7200 GetStageDone MQ10 110
+hear 3600 CalistoRef Das waren alle
+until 900 GetStageDone MQ10 120
+until 3600 GetStageDone MQ10 130
+end

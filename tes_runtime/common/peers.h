@@ -30,6 +30,10 @@ struct Peers {
     float (*position)(std::uint32_t ref, int axis) = nullptr;
     float (*distance)(std::uint32_t from, std::uint32_t to) = nullptr;
     void (*placeHere)(std::uint32_t ref, float x, float y, float z, float zRot) = nullptr;
+    // The actor picks its package again.
+    void (*reevaluate)(void* actor) = nullptr;
+    // Carries the player past a follower standing on the way to (x, y); false when none does.
+    bool (*pastFollower)() = nullptr;
     // The test runner's `pick` on a menu of a part's own: the class and
     // birthsign menus (Morrowind part), the terminal screen (Fallout part).
     bool (*pickMenu)(const char* name) = nullptr;

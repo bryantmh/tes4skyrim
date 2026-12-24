@@ -85,3 +85,36 @@ def test_index_points_the_activator_at_the_twin(monkeypatch):
                         for i, s in ((1, 'A'), (2, 'B'))]}
     assert actor_triggers.index_actor_triggers(by_type, None, []) == 1
     assert [actor_triggers.trigger_model(r) for r in by_type['ACTI']] == ['T/zone_actorzone.nif', 'T/zone.nif']
+
+
+def _phantom_layers(data) -> list:
+    return [int(b.havok_col_filter.layer) for b in data.blocks if isinstance(b, NifFormat.bhkSimpleShapePhantom)]
+
+
+@pytest.mark.parametrize('layer', [14, 16])
+def test_idle_trap_twin_touches_nothing(tmp_path, layer):
+    """A trap volume gets a non-colliding twin and keeps its own layer."""
+    data = _volume(layer=layer, drawn=b'Cloud')
+    assert trigger_volume.write_idle_trap_twin(data, str(tmp_path / 'cloud.nif'))
+    twin = NifFormat.Data()
+    twin.read(io.BytesIO((tmp_path / 'cloud_idletrap.nif').read_bytes()))
+    assert (_phantom_layers(data), _phantom_layers(twin)) == ([layer], [15])
+
+
+def test_a_trigger_box_gets_no_idle_twin(tmp_path):
+    """Only the trap layers do."""
+    assert not trigger_volume.write_idle_trap_twin(_volume(), str(tmp_path / 'zone.nif'))
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_trap_volume_without_a_trap_script_takes_the_idle_twin(monkeypatch):
+    """No script, or one without fTrapDamage, is idle; a declared trap keeps its mesh."""
+    monkeypatch.setattr(actor_triggers, '_mesh_is',
+                        lambda test, model, roots: test is actor_triggers.has_trap_volume_nif)
+    by_type = {'SCPT': [{'FormID': '0000000A', 'SCTX': 'float fTrapDamage\nbegin OnActivate\nend'},
+                        {'FormID': '0000000B', 'SCTX': 'short x\n;float fTrapDamage\nbegin GameMode\nend'}],
+               'ACTI': [{'FormID': f'0000000{i}', 'SCRI': s, 'Model.MODL': 'T/cloud.nif'}
+                        for i, s in ((1, '0000000A'), (2, '0000000B'), (3, ''))]}
+    assert actor_triggers.index_actor_triggers(by_type, None, []) == 2
+    assert [actor_triggers.trigger_model(r) for r in by_type['ACTI']] == [
+        'T/cloud.nif', 'T/cloud_idletrap.nif', 'T/cloud_idletrap.nif']

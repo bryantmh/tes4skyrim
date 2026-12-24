@@ -830,7 +830,7 @@ class TestConverters:
         race, variants, _vnam = cr._build_race_chain(
             writer, founder, key[0], list(key[1]), proj, key, {key: [founder, black, twin]},
             set(), cr._VNAM_BASE)
-        black_shape = (42, 0, False)
+        black_shape = (42, 0, False, 0)
         assert list(variants) == [black_shape] and variants[black_shape] != race
         reach = {struct.unpack('<I', d[12:16])[0]:
                  struct.unpack_from('<f', self._get_subrecord_data(d, 'DATA'), 100)[0]

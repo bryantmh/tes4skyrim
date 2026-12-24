@@ -36,6 +36,7 @@ from script_convert.movie_last import movie_last
 from script_convert.remote_adds import pass_start, pass_waits, remote_adders
 from script_convert.redress import armor_names, redress_runs
 from script_convert.resolve import resolve_property_formid
+from script_convert.held_package import end_holds
 from script_convert.release_order import release_into_package
 from script_convert.evp_window import pick_before_flip
 from script_convert.poll_wake import wake_parts, wake_readers
@@ -84,6 +85,7 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
     if conv.xref:
         body = wake_readers(pick_before_flip(hold_runs(body, conv.xref.holds), conv.xref, conv.sc.edid),
                             conv, extends)
+        body = end_holds(conv, body)
     body = pass_while_away(body, extends) + remote_adders(conv, tree, editor_id)
 
     out = list(header(conv, name, extends, editor_id))
@@ -616,7 +618,7 @@ def _block_body(conv, tree, block, extends: str, event: str) -> list:
     """One block's statements, emitted inside `event`, whose parameters name what a bare `GetActionRef` means."""
     conv._current_event = event
     goals = load_glides(conv.sc, block, extends)
-    body = _script.emit_body(conv, block.body, extends, 1)
+    body = _script.emit_body(conv, _picked_up_once(conv, tree, block), extends, 1)
     conv._current_event = conv.sc.glide_secs = ''
     return goals + body if body else body
 
@@ -639,7 +641,6 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
             # bare bookkeeping bodies, `sleep_listener` takes the sleep idiom,
             # and a menu-ID block has no convertible trigger at all.
             continue
-        body = _script.emit_body(conv, block.body, extends, 1)
         consumes = (block.btype.lower() == 'onactivate'
                     and _consumes_activation(conv, tree))
         body = _block_body(conv, tree, block, extends, header[0])
@@ -724,6 +725,16 @@ def _without_self_activate(stmts: list) -> list:
             st = replace(st, body=_without_self_activate(st.body))
         out.append(st)
     return out
+
+
+def _picked_up_once(conv, tree, block) -> list:
+    """The block's body, less the `Activate` that would pick an item up again.
+
+    See: docs/commentary/script_convert.md#an-item-is-picked-up-once
+    """
+    if block.btype.lower() != 'onactivate' or not conv.sc.picked_up or _consumes_activation(conv, tree):
+        return block.body
+    return _without_self_activate(block.body)
 
 
 def _carried_read(conv, tree, extends: str, merged: dict, order: list) -> list:

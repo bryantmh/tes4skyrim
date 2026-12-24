@@ -34,6 +34,7 @@ static const uintptr_t VA_LOADTREE    = 0x78df90;  // __thiscall (void* buf, int
 static const uintptr_t VA_COMPUTE     = 0x78cca0;  // CSpeedTreeRT::Compute
 static const uintptr_t VA_GETGEOMETRY = 0x78c6f0;  // CSpeedTreeRT::GetGeometry
 static const uintptr_t VA_SETTREESIZE = 0x78b0e0;  // CSpeedTreeRT::SetTreeSize
+static const uintptr_t VA_TRUNKLENGTH = 0x787140;  // CSpeedTreeRT::GetTrunkLength (call at 0x5608a8)
 static const uintptr_t IMAGE_BASE     = 0x400000;
 
 static void* g_image = nullptr;
@@ -1618,6 +1619,14 @@ int main(int argc, char** argv)
         }
         logf("[spt_engine] wrote %u leaf centers\n", written);
     }
+
+    // Last 8 bytes: 'SPTK' and the clear trunk (below the lowest branch) the game
+    // tests for collision.
+    typedef float (__thiscall *fnTrunkLength)(void* self);
+    float trunk = ((fnTrunkLength)VA_TRUNKLENGTH)(self);
+    fwrite("SPTK", 1, 4, o);
+    fwrite(&trunk, 4, 1, o);
+    logf("[spt_engine] trunk length %g\n", trunk);
 
     fclose(o);
     logf("[spt_engine] wrote %s\n", outp);

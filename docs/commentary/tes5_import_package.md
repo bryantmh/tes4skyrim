@@ -1149,6 +1149,33 @@ used (below); the hold is now started by the one event that precedes the dead st
 escorts moved to it the check still knew only the old root, and Porim stood dead inside Part07 again until the player
 went beyond the radius for 1.5 s and came back. Both roots carry the hold gate now and the script knows both.
 
+### A leader waits past a load door
+<a id="a-leader-waits-past-a-load-door"></a>
+
+**Code:** `TES4_StagePackageAlias.psc` (`OnUnload`, `OnCellDetach`, `WalkOn`).
+
+Nehrim MQ13 (2026-12-23): Dratis leads the player out of Taranor's castle and takes the outer door first. The town is not
+loaded until the player follows, and an unloaded actor's Travel tests no branch condition of the package tree: he walked
+on alone, the whole 16,000 to the sewer in 45 game seconds, or stood on a balcony without a way down when the cells
+loaded around him (stage 50 never came). `evp` out there puts him at the goal at once; so does the hold faction with it.
+TES4's engine waits: `LowProcess::ProcessEscort` (fnv_decomp, 0x00909430) paths an unloaded escort only while its target
+is within the wait distance, or while the escort is farther from the goal than the target.
+
+So an actor on `TES4LeadWhenNear` who leaves the loaded area by himself is restrained where he comes out, until his cell
+attaches or a stage gives him another package. `OnUnload` without `OnCellDetach` is that moment: when the player leaves
+instead, `OnCellDetach` comes at the same instant, before or after it (traced), so the
+script looks 0.1 s later. Holding him first and letting go at `OnCellDetach` is not the same: he then stood where he was. `OnDetachedFromCell` never arrived.
+
+A cell still in memory sends no `OnUnload` (2026-12-24, traced). With the town visited earlier in the session, Dratis keeps
+his 3D past the castle door while his cell is not attached, and runs on in a straight line whose height is
+wrong by up to 480: 2,300 units in the seven seconds before the player came, once down onto a balcony with no way off
+(MQ13 50 never came). So while a `TES4LeadWhenNear` package runs (`OnPackageStart`, which does reach an alias), the script
+looks every 0.25 s whether his cell is attached. After: held 205 units past the door (one run traced).
+
+An `OnCellAttach` inside that 0.1 s cancels the hold. MQ06 moves Melvin out of the sanctum and the player right after
+(`MelvinRef.MoveTo`, `Player.MoveTo`): his cell attached before the look, and he was restrained in the loaded town for
+good (stage 15 never came; one run of three, by load time).
+
 ## A quest package that ran today steps aside
 <a id="script-packages-go-first"></a>
 
@@ -1299,6 +1326,13 @@ radius, which never holds for a player in another cell: in Nehrim MQ01Porim (sta
 SchattenrufMinePart07, never left while the player waited outside (2026-12-18). The 12 with a
 location keep the default.
 
+A location "near reference: the player" limits nothing either, so it counts as none
+(`_around_player`, 2026-12-22). Nehrim's `MQ11KalradorFindPlayer` (near the player, 200) kept the
+default: Kalrador appeared 1,710 from the player and stood there two minutes, MQ11 40 never came. Such
+packages: Nehrim 14 (MQ07 5, MQ11 4, MQ12 3, MQ15 2), Oblivion 3 (`huntPlayer`, `ChasePlayer`,
+`XXXGoblinSkirmisherExplore1`; only the creature `sewerHomingRat` uses one), Fallout 3 1
+(`MS08RailroadFindPlayer`), New Vegas, Knights and the DLCs 0.
+
 <a id="start-conversation-seeks-the-player"></a>
 ### StartConversation seeks the player wherever they are
 
@@ -1381,7 +1415,7 @@ in dialogue, never for an actor that already held a slot, whose greeting may be 
 
 **Continue If PC Near (PKDT 0x200) holds an actor the same way.** Both engines' own re-checks keep a package with this
 flag, finished or not, while the player shares the actor's cell (outdoors the same grid cell); a scripted `evp` ends it
-only in TES4. What else escapes it is decided by the NEW
+only in TES4 ([below](#an-evp-ends-a-continue-if-pc-near-hold)). What else escapes it is decided by the NEW
 package's type: TES4's one-time script packages do; in Skyrim (1.6.1170, 0x6DA569 calling 0x494FB0) only the
 engine-made types 20-25, 27-29 and 31-38, and every converted package is type 18. Nehrim's Merzul (2026-12-22) stayed on
 MQ08PMerzulHalle while holding the slot that sends him to the Sanctum's sealed door; toggling his AI changed nothing,
@@ -1391,6 +1425,39 @@ The actor's own `IsInDialogueWithPlayer` is tested too. `PlayerIsInDialogue` ask
 until the new conversation's first line begins that is someone else. SE03A's Kiliban after chamber three
 (2026-12-21): his greeting opened within the 0.1 s, `GetCurrentPackage` still gave the package before it, the guard
 answered False while his own answer was True, and the reset closed the menu 14 ticks later with no line said (3 of 3).
+
+## An evp ends a Continue If PC Near hold
+<a id="an-evp-ends-a-continue-if-pc-near-hold"></a>
+
+**Code:** `script_convert/held_package.py`, `packages/held_list.py`, `TES4Polyfill.PickAgain`. 2026-12-22.
+
+Oblivion.exe's `EvaluatePackage` command (0x50AF90) calls `Actor::EvaluatePackage` (0x601B80), which sets the process's
+current package to none (`[process+8] = 0`, at 0x601D41, unless the engine's own flag 0x4000 is on it) and only then
+runs `CheckForNewPackage` (0x649340). With no previous package there is nothing for Continue If PC Near or Must Complete
+to hold, so a script's `evp` always picks afresh. Skyrim's `EvaluatePackage` keeps both holds; its `ResetAI` is the
+function that clears first. Nehrim MQ09: Melvin opened the player's cell on MQ09MelvinZurZelleSpieler (0x200,
+GetStage 40); stage 55 and its `evp` came, and he never left for the stairs (stage 60).
+
+So the converter writes `TES4Polyfill.PickAgain(actor, TES4HeldPackages)` for an `evp` on an actor that lists a
+Continue If PC Near package. It resets the actor when the package it runs is on the list, which holds every package
+written with the flag, its Keep and OwnList copies included; otherwise, and in combat or in dialogue with the player, it
+is a plain `EvaluatePackage`. The flag itself stays: between evps it is what keeps a shopkeeper serving. FO3/FNV keep the
+plain call: FalloutNV.exe's command takes the path that does not clear (fnv_decomp 0x008a6ce0).
+
+## A script variable ends the package it picks
+<a id="a-script-variable-ends-the-package-it-picks"></a>
+
+**Code:** `converter._variable_ends_it`. 2026-12-22.
+
+Nehrim's Melvin waits beside the clerk Wolff on MQ09MelvinBeiWolff (0x200, own `state == 18`). Wolff's script sets
+stage 105 and `evp`s Melvin in one block; Melvin's own script then sets `state` to 19, with no evp after it, and his
+next package, MQ09MelvinFolgtReman, needs `state != 18`. So the evp comes before the variable turns, picks
+MQ09MelvinBeiWolff again, and in Skyrim the hold kept him beside Wolff for good (stage 120 never came).
+A TES4 package picked by a script variable (GetScriptVariable, 53) is therefore written without Continue If PC Near.
+**What releases him in Oblivion.exe was not found**: read statically, its re-check (0x649340) would hold him too, and
+neither `SayTo` (0x511AB0) nor the line's result script clears his package. The rule rests on the authored packages,
+which cannot follow one another otherwise. Census: Nehrim 4 packages (Melvin's two, Marius' two patrols), Oblivion 21
+(10 are XXXKvatchArcherExplore leftovers), Knights 1; Morrowind_ob 0. FO3/FNV keep the flag.
 
 ## A force greet never holds its actor
 <a id="a-force-greet-never-holds-its-actor"></a>
@@ -1415,9 +1482,28 @@ package type and keep theirs (10 in FNV).
 The second greet branch of vanilla's ForceGreet root ([below](#a-scripted-greeting-is-given-once)) reaches authored Find
 and Ambush packages too. Nehrim MQ09 (2026-12-22): Melvin's only line at stage 10 ends the conversation and sets 20; the
 other branch then greeted with the next line it found, his farewell from the cave-in, and left a menu holding only
-"Persuasion" open, with his script waiting on it. A package whose stage has only Goodbye lines in GREETING therefore uses
-`TES4ForceGreetOnce`: 13 of Nehrim's 34, 2 of Oblivion's 73 (`SE10DyloraForceGreetPlayerDeath`, `TG00DeliverNote`), none
-in Knights or Morrowind_ob.
+"Persuasion" open, with his script waiting on it. A package whose stage has only Goodbye lines in GREETING therefore greets
+once, on a root of its own ([below](#a-goodbye-greeting-waits-for-its-result)): 21 packages in Nehrim, 7 in Oblivion, none in Knights or Morrowind_ob.
+
+Until 2026-12-23 the rule named type 7 (Accompany) for Ambush (9), so 8 of Nehrim's and 5 of Oblivion's
+(`BolorSavelTalktoPlayer`, `MQ10BurdFindPlayer`, `MQ15KathutetWaitForPlayer`, `MQ16MartinWaitInTemple`,
+`MQ16OcatoGreetPlayerInElderCouncil`) kept vanilla's root. Narel's goodbye greeting in Reman's house (MQ05) then left the
+topic menu open now and then: his script never ran, and he never fled.
+
+## A goodbye greeting waits for its result
+<a id="a-goodbye-greeting-waits-for-its-result"></a>
+
+**Code:** `packages/greet_once.py` (`TES4ForceGreetThenWait`), `converter._greet_template`
+
+Greeting once per run of the package was not enough. Nehrim MQ05 (2026-12-23), Narel in Reman's house: his one line at
+stage 15 ends the talk and its result sets 20. A breakpoint on the greet step (1.6.1170 0x46b7b0) hit twice for the same
+step, a second apart: the engine starts a finished package over at once if its conditions still hold, and they do until
+Papyrus has run the line's result (and the package's own rest latch) a few frames later. The second greeting finds no line
+and opens a bare topic menu; his script does not run behind it, so he never fled. Fresh games, player arriving beside him:
+about 7 of 9 stuck; with Must Complete (0x4) cleared, 1 of 6, so the flag is not the cause.
+
+The goodbye greetings (above) therefore use a root of their own whose sequence ends in a 1-second Wait; the flag "success
+completes package" moves from the greet step to the Wait. The scripted greetings keep `TES4ForceGreetOnce`.
 
 ## A greeting waits for its script's own check
 <a id="a-greeting-waits-for-its-scripts-own-check"></a>
@@ -1450,6 +1536,29 @@ in every menu run, in different nodes of the package's tree; one in the clean ru
 
 Ruled out, each by a run: the slot emptied late or never (`TES4_ForceGreetDone` patched), `ResetAI` from
 `TES4Polyfill.ForceGreet` (never called), an `evp` or SetAlert during the line, and Must Complete on the keep copies.
+
+## A greeting under way outlasts the distance
+<a id="a-greeting-under-way-outlasts-the-distance"></a>
+
+**Code:** `packages/greet_once.py` `_tree`
+
+Vanilla's ForceGreet step also requires the player within the greeting distance. Skyrim re-evaluates a package now and
+then, or on `evp`, and a sequence then tests the running step again (1.6.1170 0x483e40): a step whose conditions fail
+is dropped, and the sequence starts over from the approach. A normal greeting has its menu open, so its player cannot
+leave; a Goodbye line opens none. A player who walks off while it is spoken is followed and greeted again as the line
+ends, with no line left: a bare topic menu, and Melvin never enters the sanctum (Nehrim MQ06, 2026-12-24).
+
+| Melvin's "Exzellent!" is being said | Bare menu |
+|---|---:|
+| player moved 700 away, `evp` | 2/2 |
+| player stays, `evp` | 0/1 |
+| player moved 700 away, no `evp` | 0/1 |
+
+TES4's `StartConversation` tests no distance once the line runs. These roots' greeting step therefore leaves that one
+condition out; the approach before it still brings the speaker into range. Vanilla's root keeps it.
+
+Ruled out: the slot emptied late (`TES4_ForceGreetDone` delayed by 2 seconds, no menu), a blow at the dead golem
+during the line, and creatures fighting the speaker.
 
 ## A force greet opens the GREETING pool when another quest outranks its own
 <a id="a-force-greet-opens-the-greeting-pool"></a>
@@ -1676,6 +1785,37 @@ stood against the player for 5 to 18 game seconds, and was then put down his 11,
 `MQ05NarelMarker01` in about 1 game second (message and stack read in the debugger, 2026-12-21). His escape test
 (`GetDistance Player > 3500`) fired. With the player a few steps inside he walks out at about 400 units/s. Nothing
 in the conversion moves him; a test must not park the player on a door's arrival spot.
+
+<a id="a-wander-under-60-stands"></a>
+### A Wander with a radius under 60 stands at its place (2026-12-24)
+
+**Code:** `packages/stand_at.py` (root `TES4StandAt`), `packages/converter.py` (`_pick_wander`).
+
+Oblivion's Wander tests its radius before anything else (Oblivion.exe 0x63866D compares it with 60.0; the same
+procedure in FalloutNV.exe is `HighProcess::ProcessWander`, @fnv 0x008ed420): under 60 units, unless the place is a
+whole cell, the actor walks back to the place when it is off it, turns to the marker's angle when the place is a
+heading marker, and does nothing else. No wandering, sitting or idle markers. Authors use it for "stand here, facing
+this way": 168 of Nehrim's 192 references are XMarkerHeading, 51 of Oblivion's 79.
+
+A radius-0 Skyrim Sandbox does not stand. Distance from the marker, four Nehrim actors, 12 samples each:
+
+| package | Gervasius' guard | Sarah | Roland's mule | Roland |
+|---|---|---|---|---|
+| Sandbox as before | 44 | 49 | 41-48 (115 in the run below) | 40-108 |
+| Sandbox, wander / sit / idle / furniture off | 48 | 16-71 | 47-64 | 22-73 |
+| HoldPosition alone | 100 (never goes to the marker, no heading) | 42 | 6 | 50 |
+| Travel alone | 5-121 | 35, right heading | 6, right heading | 5-98 |
+
+So the root is vanilla's `HoldPositionWithTravel512` shape with the source's own reach: Stacked { HoldPosition while
+within 20 units of the marker ; Travel to it }, repeat when complete. Travel brings the actor to the marker and its
+heading, HoldPosition keeps it there: mule 6, guard 1-5, Sarah 45 (facing 82, marker 79), Roland 49. The 20 units
+are `TESPackage::IsActorWithinPackageRadius`'s for a marker (@fnv 0x006768d0). Tried and dropped: Sequence { Travel ;
+HoldPosition } (the Travel counts as done while the cell loads and is never tried again: the guard stayed 100 away),
+and the same Stacked branch without its repeat flag (the package ends with the Travel and the actor strolls off).
+A place that is not a reference (editor or current location) is plain HoldPosition. An actor whose marker the player
+stands on steps aside and comes back; that is the engine making room, not the package. Found when Roland's mule walked into the exit of the dwarven mine and Haimon
+stood behind it for good (MQ12). Packages it changes: Nehrim 225, Oblivion 185, Knights 17, New Vegas 12, Fallout 3
+6. A Morrowind wander has its own rule ([location_morrowind.py](../../tes5_import/packages/location_morrowind.py)).
 
 <a id="current-location-radius-0-is-near-self"></a>
 ## A radius-0 current location is near self

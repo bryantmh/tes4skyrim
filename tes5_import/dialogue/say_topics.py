@@ -191,7 +191,8 @@ def build_force_flee_slots(by_type: dict) -> dict:
 
 def _scan_say_line(line: str, votes: dict, dial_by_edid: dict,
                    target_fid) -> None:
-    """Add one script line's SayTo / StartConversation / Say votes to `votes`."""
+    """Add one script line's SayTo / StartConversation / Say votes to `votes`; a name may stand in quotes."""
+    line = line.replace('"', '')
     for m in _SAYTO_RE.finditer(line):
         d = dial_by_edid.get(m.group(2).lower())
         if d is not None:

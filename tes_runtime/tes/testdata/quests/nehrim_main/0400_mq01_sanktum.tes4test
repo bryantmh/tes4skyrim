@@ -14,7 +14,7 @@ bye
 until 600 GetStageDone MQ00 65
 until 600 GetStageDone MQ01 5
 until 600 GetStageDone NQ05 5
-expect player.GetItemCount MQ00Brief == 0
+until 60 player.GetItemCount MQ00Brief == 0
 end
 
 # The way to the Sanktum is a long road east (Giliad, then the eastern mountains): moveto Vanmiria's ref stands in for

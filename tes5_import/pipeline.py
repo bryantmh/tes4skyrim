@@ -86,11 +86,12 @@ from .packages.use_weapon_command import write_use_weapon_quest
 from .packages.actor_wiring import set_stand_still_list
 from .packages.keep_current import kept_list
 from .packages.stand_still import create_stand_still
+from .packages.held_list import held_list
 from .packages.hosts import PackageHosts, forced_lists
 from .packages.continue_in_combat_falloutnv import load_continue_in_combat
 from .packages.aliases import initially_disabled, keyless_locks, masters_then_own
 from script_convert.evp_window import held_picks
-from script_convert.cross_ref import hosted_script_type, index_record_details
+from script_convert.cross_ref import hosted_script_type, index_record_details, scan_pack
 from script_convert.constants import TALKING_LISTS_PROPERTY
 from .dialogue.talking_as_falloutnv import TALKING_LIST
 from .dialogue.scripted_greetings import GreetingIndex, plan_scripted_greetings
@@ -373,8 +374,8 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
                                                   getattr(ctx, 'master_index', None), is_tes3_export(export_dir)))
     load_contact_settings(by_type, getattr(ctx, 'master_export', None))
     if tes4_source:
-        WELL_KNOWN_PROPERTIES.update(create_misc_stat_globals(
-            writer, getattr(ctx, 'master_index', None), by_type))
+        WELL_KNOWN_PROPERTIES.update(create_misc_stat_globals(writer, getattr(ctx, 'master_index', None), by_type),
+                                     **held_list(writer, by_type, getattr(ctx, 'master_index', None)))
     create_combat_styles(writer, by_type, getattr(ctx, 'master_export', None),
                          getattr(ctx, 'master_index', None), wanted=tes4_source or is_fallout_export(by_type))
     WELL_KNOWN_PROPERTIES.update(create_combat_approach(writer, getattr(ctx, 'master_index', None)))
@@ -621,7 +622,7 @@ def _index_xref_record(xref, fid_str: str, rec: dict, rekey) -> None:
         if packs:
             xref.actor_packages[fid_str] = packs
     if sig == 'PACK':
-        _index_xref_pack(xref, fid_str, rec)
+        scan_pack(rec, fid_str, edid_str, vars(xref))
     if sig == 'CELL':
         _index_xref_cell(xref, fid_str, rec,
                          rekey(rec.get('ParentWRLD', ''), own_raw, own_key))
@@ -629,17 +630,6 @@ def _index_xref_record(xref, fid_str: str, rec: dict, rekey) -> None:
         name_fid = rekey(rec.get('NAME', ''), own_raw, own_key)
         if name_fid:
             xref.record_base[fid_str] = name_fid
-
-
-def _index_xref_pack(xref, fid_str: str, rec: dict) -> None:
-    """Record a PACK's procedure type for GetCurrentAIPackage conversion."""
-    pkdt = rec.get('PKDT.Type')
-    if pkdt is None:
-        return
-    try:
-        xref.pack_type[fid_str] = int(pkdt)
-    except ValueError:
-        pass
 
 
 def _xclc(rec: dict, key: str):

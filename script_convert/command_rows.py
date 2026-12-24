@@ -172,8 +172,8 @@ COMMAND_ROWS = {
     'messageex': Cmd('Debug.MessageBox({fmt})'),
 
     #: The animation graph answers this natively; no SKSE dependency.
-    'iscasting': Cmd('({ref}.GetAnimationVariableBool("bIsCastingRight") || '
-                     '{ref}.GetAnimationVariableBool("bIsCastingLeft"))', ACTOR, flags='bare_bool zero_arg'),
+    'iscasting': Cmd('({ref}.GetAnimationVariableBool("IsCastingRight") || '
+                     '{ref}.GetAnimationVariableBool("IsCastingLeft"))', ACTOR, flags='bare_bool zero_arg'),
 
     #: Value only, AV implicit. See: docs/commentary/script_convert.md#argument-that-looks-ignorable
     'setcurrenthealth': Cmd('{ref}.SetActorValue("Health", {a0})', RAW,

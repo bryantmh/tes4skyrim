@@ -14,9 +14,11 @@ from asset_convert.audio.voice_races import load_race_voices, vtyp_edid
 
 from ..packages.ambush_near import AMBUSH_NEAR_EDID, set_ambush_template_fid
 from ..packages.sit_at import SIT_AT_EDID, set_sit_at_template_fid
+from ..packages.stand_at import STAND_AT_EDID, set_stand_at_fid
 from ..packages.escort_when_near import (ESCORT_HOLD_EDID, ESCORT_WHEN_NEAR_EDID, LEAD_WHEN_NEAR_EDID,
                                          set_escort_hold_fid, set_escort_template_fid, set_lead_template_fid)
-from ..packages.greet_once import GREET_ONCE_EDID, set_greet_once_fid
+from ..packages.greet_once import (GREET_ONCE_EDID, GREET_THEN_WAIT_EDID, set_greet_once_fid,
+                                   set_greet_then_wait_fid)
 from .equivalents import CUSTOM_VTYP_EDIDS, set_voice_type
 from .owned_records import PLAYER_ATTRIBUTE_GLOBALS, WELL_KNOWN_PROPERTIES
 
@@ -80,7 +82,9 @@ def adopt_master_special_records(ctx, master_dirs) -> int:
     set_escort_hold_fid(WELL_KNOWN_PROPERTIES[ESCORT_HOLD_EDID] or 0)
     set_ambush_template_fid(index.find_by_edid(b'PACK', AMBUSH_NEAR_EDID))
     set_greet_once_fid(index.find_by_edid(b'PACK', GREET_ONCE_EDID))
+    set_greet_then_wait_fid(index.find_by_edid(b'PACK', GREET_THEN_WAIT_EDID))
     set_sit_at_template_fid(index.find_by_edid(b'PACK', SIT_AT_EDID))
+    set_stand_at_fid(index.find_by_edid(b'PACK', STAND_AT_EDID))
     if found:
         print(f"  Adopted {found} synthesized master records "
               f"(TES4ControlsDisabled, TES4Fame, ...)")

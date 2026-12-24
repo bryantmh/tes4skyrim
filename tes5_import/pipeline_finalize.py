@@ -47,6 +47,7 @@ from .dialogue.groups import build_dialog_groups, register_unemitted_topics
 from .dialogue.converter import GREET_TOPIC_BY_QUEST
 from .dialogue.scripted_greetings import patch_scripted_greetings
 from .dialogue.voice_gate import load_recordings
+from .packages.held_list import write_held_list
 from .packages.keep_current import add_keep_copies
 from .packages.rest_travel import add_rest_travel
 from .actors.creature_body_parts import (build_creature_body_parts, creature_body_part_sources,
@@ -256,6 +257,7 @@ def _finalize_records(st) -> None:
     if getattr(st, 'pack_ctx', None) is not None:
         keeps = add_keep_copies(st.writer, st.by_type, st.pack_ctx)
         add_rest_travel(st.writer, st.by_type, st.ctx, keeps)
+        write_held_list(st.writer, getattr(st.ctx, 'master_index', None))
 
 
 def run_finalize_phases(st, export_dir: str, phase_done, is_esm: bool) -> tuple:

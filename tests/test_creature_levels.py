@@ -152,7 +152,7 @@ def test_a_fixed_level_creature_lands_on_its_authored_health(caster, per_level):
     assert cl.level_ability(rec, _Writer()) == 0
 
 
-@pytest.mark.parametrize('health, level', [(65200, 5), (300, 900), (1, 7), (20, 32767)])
+@pytest.mark.parametrize('health, level', [(300, 900), (1, 7), (20, 32767)])
 def test_an_extreme_creature_still_fits_its_offset(health, level):
     """The level moves only as far as the int16 offset needs, and the pool stays exact."""
     offset, level = cl.health_and_level(_crea(level, 0, 0, health=health, flags=0), 50.0, False)
@@ -172,3 +172,12 @@ def test_fallout_levels_are_a_multiple_of_the_players(monkeypatch):
     monkeypatch.setattr(cl, 'is_fallout_source', lambda: True)
     assert [cl.source_level(_crea(1500, 2, 20), player) for player in (1, 10, 50)] == [2, 15, 20]
     assert cl.health_and_level(_crea(1500, 2, 20), 50.0, False)[1] == 1500
+
+
+def test_health_no_auto_calc_actor_can_have_comes_from_the_race():
+    """An outsize pool leaves the level alone and is the race's start; one that fits is not outsize."""
+    golem = _crea(17, 1, 0, health=51000, flags=0x340)
+    assert cl.outsize_pool(golem) == 51000
+    assert cl.health_and_level(golem, 51000.0, False) == (0, 17)
+    assert cl.outsize_pool(_crea(17, 1, 0, health=32767, flags=0x340)) == 0
+    assert cl.outsize_pool(_crea(17, 1, 0, health=51000)) == 0

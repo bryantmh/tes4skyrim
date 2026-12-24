@@ -199,7 +199,7 @@ def _quest_has_journal(rec: dict) -> bool:
 _FUNC_GET_STAGE = 58
 _FUNC_GET_STAGE_DONE = 59
 
-_CTDA_OPS = {
+CTDA_OPS = {
     0x00: lambda a, b: a == b,
     0x20: lambda a, b: a != b,
     0x40: lambda a, b: a > b,
@@ -219,7 +219,7 @@ def _stage_gate_value(raw: bytes, stage_idx: int, quest_fid: 'int | None'):
     if func not in (_FUNC_GET_STAGE, _FUNC_GET_STAGE_DONE) or (
             quest_fid is not None and param1 != quest_fid):
         return None
-    op = _CTDA_OPS.get(raw[0] & 0xE0)
+    op = CTDA_OPS.get(raw[0] & 0xE0)
     if op is None:
         return True
     value = (float(stage_idx) if func == _FUNC_GET_STAGE

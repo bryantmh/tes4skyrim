@@ -119,7 +119,7 @@ take 001AB57C
 take 001AB57B
 take 001AB579
 until 300 GetStageDone MQ00 28
-expect player.GetItemCount TorchSchattenruf == 4
+until 60 player.GetItemCount TorchSchattenruf == 4
 end
 
 # The player opens the grate again and sets a torch into each of the four posts
@@ -170,7 +170,14 @@ end
 # Merzul and his fire wall kill the trolls (stage 45 is only the journal line his combat spell writes the first time
 # it hits a troll, SpellMQ00Merzul01Script; nothing waits on it); when all twelve of MQ00troll01Ausgang are dead the
 # trigger script disables the controls and Merzul starts a conversation with the player.
+# Merzul can be left in the pit under a ledge he cannot climb, the last troll out of his sight (1 run in 20): the player
+# then goes over to him and helps.
 case mq00_merzul_arrives
+until 3600 GetDeadCount MQ00troll01Ausgang >= 11
+wait 300
+run
+when GetDeadCount MQ00troll01Ausgang < 12: player.moveto MQ00MerzulRef
+defend MQ00MerzulRef
 until 3600 GetDeadCount MQ00troll01Ausgang >= 12
 hear 1800 MQ00MerzulRef Der Magie zu Ehren
 end
@@ -183,17 +190,17 @@ ask "Stammte dieser Brief von Euch?"
 hear 300 MQ00MerzulRef mehr oder weniger
 bye
 until 300 GetStageDone MQ00 55
-expect GetStageDone MQ01Tate 1
-expect player.GetItemCount MQ00Brief >= 1
-expect player.GetItemCount MQ00Wegbeschreibung >= 1
+until 60 GetStageDone MQ01Tate 1
+until 60 player.GetItemCount MQ00Brief >= 1
+until 60 player.GetItemCount MQ00Wegbeschreibung >= 1
 expect player.GetInFaction NehrimOrdenFaction
 end
 
 # MQ00ExploreMusic sets stage 60 once stage 55 is reached; the teleport marker is disabled by the stage-55 result.
 case mq00_merzul_gone
 wait 300
-expect GetStageDone MQ00 60
-expect MQ00MerzulTeleportMarkerRef.GetDisabled
+until 60 GetStageDone MQ00 60
+until 60 MQ00MerzulTeleportMarkerRef.GetDisabled
 end
 
 # The exit door (MQ00Exitdoor01, 00007218) only opens once MQ00 >= 55 (MQ00ExitdoorScn) and leads out of the mine.

@@ -19,8 +19,8 @@ _QUEST_SITE, _PACK_SITE = 'TOUCH_CAST_QUST', 'TOUCH_CAST_PACK'
 #: The package's fragment script.
 _SCRIPT = 'TES4_TouchCast'
 
-#: How near the target the walk ends: Oblivion's fCombatDistance, inside its 256 touch distance.
-_ARRIVE_WITHIN = 128
+#: How near the target the walk ends: inside Oblivion's fMagicDefaultTouchDistance (256), clear of the target's body.
+_ARRIVE_WITHIN = 200
 
 #: PLDT type 0: near a reference.
 _NEAR_REF = 0

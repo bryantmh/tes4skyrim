@@ -15,8 +15,10 @@ end
 
 # The player sits in MQ01BootPlayerStuhl; when Porim is in his chair too, two seconds later stage 16 starts the 63 s
 # crossing (MQ01BootScript) and Porim tells of the mages (MQ01Boot01 .. 07). Stage 20 on landing gives the player
-# control again and sends Porim off to the abbey.
+# control again and sends Porim off to the abbey. Nobody can sit down in a fight: whatever attacks at the shore comes first
+# (full22: the chair refused the player, seconds before the last attacker died).
 case porim_boat_ride
+until 3600 player.GetCombatState == 0
 activate MQ01BootPlayerStuhl
 until 900 GetStageDone MQ01Porim 16
 hear 900 MQ01PorimRef Diese Hexer
@@ -30,7 +32,7 @@ case porim_abbey_reached
 follow MQ01PorimRef
 hear 3600 MQ01PorimRef Abtei von Tirin
 follow
-expect GetStageDone MQ01Porim 21
+until 60 GetStageDone MQ01Porim 21
 until 300 GetStageDone MQ01Porim 25
 console player.moveto 000017BB
 activate 000017BB

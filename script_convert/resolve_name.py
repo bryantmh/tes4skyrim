@@ -144,7 +144,7 @@ def resolve(conv, expr: str, extends: str) -> str:
     if low in KNOWN_GLOBALS:
         canonical = _canonical_global(expr)
         conv.sc.property_refs[canonical] = 'GlobalVariable'
-        return f'{canonical}.GetValue()'
+        return f'{canonical}.GetValue()' if conv.fallout_source else conv._global_read(canonical)
     if low in ACTOR_VALUE_MAP_LOW:
         return ACTOR_VALUE_MAP_LOW[low]
     return _unresolved(conv, expr, low)

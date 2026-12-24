@@ -523,6 +523,13 @@ bool PlayerLandingSpot(void** place, float* at) {
     return true;
 }
 
+bool InTes3Cell(void* ref, void* place, float x, float y) {
+    if (PlaceOf(ref) != place) return false;
+    const std::uint8_t type = static_cast<const std::uint8_t*>(place)[ids::kOffFormType];
+    return type == ids::kFormTypeCell || (Tes3GridIndex(RefPosition(ref, 0)) == Tes3GridIndex(x) &&
+                                          Tes3GridIndex(RefPosition(ref, 1)) == Tes3GridIndex(y));
+}
+
 // 🛑 An interior is named by its CELL and an exterior by its WORLDSPACE, where
 // the position picks the cell -- an unloaded exterior CELL is not a live form.
 bool MoveInto(void* ref, void* place, float x, float y, float z, float zRot) {
@@ -541,9 +548,7 @@ bool MoveInto(void* ref, void* place, float x, float y, float z, float zRot) {
         g_landing = {place, {x, y, z}, TicksRun()};
         LeaveFollowersBehind(place, x, y, z);
     }
-    const bool leftCell = PlaceOf(ref) != place || (!interior &&
-        (Tes3GridIndex(RefPosition(ref, 0)) != Tes3GridIndex(x) ||
-         Tes3GridIndex(RefPosition(ref, 1)) != Tes3GridIndex(y)));
+    const bool leftCell = !InTes3Cell(ref, place, x, y);
     g_moveToCell(ref, &noTarget, interior ? place : nullptr,
                  interior ? nullptr : place, position, rotation);
     AiAfterScriptMove(ref, place, x, y, z, leftCell);

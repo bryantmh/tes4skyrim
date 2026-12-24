@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tes5_import.base.tes5_reader import REC_HDR, walk
 from tes5_import.navmesh.navi import PATHING_DOOR_CRC
+from tes5_import.base.navmesh_islands import pack_outline
 from tools.navmesh.navm_patch import (
     carry_doors, carry_water_flags, drop_links_to, enclosing_groups,
     grid_of, nvmi_relinked, records_of, remap, seam_plane, splice, xndp_edits,
@@ -229,17 +230,33 @@ def test_grid_is_read_y_first_and_signed():
 # The navmesh index
 # ---------------------------------------------------------------------------
 
+#: A square as an island outline.
+_SQUARE = ([(0.0, 0.0, 0.0), (8.0, 0.0, 0.0), (8.0, 8.0, 0.0), (0.0, 8.0, 0.0)], [(0, 1, 2), (0, 2, 3)])
+
+
 def _nvmi(fid, links, preferred, doors):
     """One NVMI body with the given link lists and a recognizable tail."""
     out = struct.pack('<IIffff', fid, 0, 1.0, 2.0, 3.0, 0.0)
     out += struct.pack('<I%dI' % len(links), len(links), *links)
     out += struct.pack('<I%dI' % len(preferred), len(preferred), *preferred)
     out += struct.pack('<I', len(doors)) + b''.join(struct.pack('<II', PATHING_DOOR_CRC, d) for d in doors)
-    return out + b'tail'
+    return out + bytes(1) + b'tail'
 
 
 def test_the_index_lists_the_links_and_doors_of_a_merged_mesh():
     """A mesh that took over another's doors lists them; its preferred links and tail stay."""
     old = _nvmi(5, [9], [7, 8], [0xA1])
-    assert nvmi_relinked(old, {5: ([3, 4], [0xA1, 0xB2])}) == _nvmi(5, [3, 4], [7, 8], [0xA1, 0xB2])
-    assert nvmi_relinked(old, {6: ([], [])}) == old
+    meta = {'edge_link_fids': [3, 4], 'door_refs': [0xA1, 0xB2], 'is_exterior': False, 'outline': _SQUARE}
+    assert nvmi_relinked(old, {5: meta}, set()) == _nvmi(5, [3, 4], [7, 8], [0xA1, 0xB2])
+    assert nvmi_relinked(old, {6: meta}, set()) == old
+
+
+def test_a_patched_island_gets_its_new_outline_and_can_become_the_main_mesh():
+    """An island's entry is rebuilt around the new outline; named main again, it drops flag and outline."""
+    plain = _nvmi(5, [], [], [])
+    meta = {'edge_link_fids': [], 'door_refs': [], 'is_exterior': False, 'outline': _SQUARE}
+    island = nvmi_relinked(plain, {5: meta}, {5})
+    assert struct.unpack_from('<I', island, 4)[0] == 0x20
+    assert island == plain[:4] + struct.pack('<I', 0x20) + plain[8:-5] + bytes([1]) + pack_outline(_SQUARE) + b'tail'
+    assert nvmi_relinked(island, {5: meta}, {5}) == island
+    assert nvmi_relinked(island, {5: meta}, set()) == plain

@@ -2063,6 +2063,21 @@ fewer duplicates, or the wider any-revealer gate, e.g. MQ13BattleReady, SE42,
 Dark19), FO3 103 of 419, Nehrim 4 of 103, FNV 70 of 1,095. Revealer gates with
 OR flags of their own keep the old rule.
 
+### <a id="a-greeting-that-moves-its-own-quest-on"></a>A greeting that moves its own quest on
+
+**Code:** `tes5_import/dialogue/own_stage.py` (`revealer_gates`)
+
+A greeting's result can set the very stage its own window ends at. Callisto's "Da seid Ihr ja endlich. Was habt Ihr
+gefunden?" (Nehrim INFO 001D8706, `MQ11 >= 40` and `< 50`) sets MQ11 50, and its choice "Dieses Schriftstück."
+inherited the window: whether it was offered hung on the menu listing its topics before the result script had run.
+In MQ11 it lost (2026-12-22): the menu held only "Persuasion" and two lines of a later quest. TES4 tests a choice by
+its own conditions alone, so such a greeting now reveals its choices in two windows, its own and the same with
+`GetStage == N` for the stage it sets; they join as two revealers do ([above](#conditions-a-choice-target-inherits)).
+
+Census (greetings with choices whose own `SetStage` closes their window): Nehrim 5 of 103 (MQ07 2, MQ11, MQ19, MQ21),
+Oblivion 14 of 930, Knights 0 of 47; Fallout exports do not use this gate. A window on a quest VARIABLE the result
+sets is not covered.
+
 ### <a id="stage-log-entry-conditions"></a>Stage log entry conditions
 
 An Oblivion stage log entry carries its own CTDAs, between QSDT and CNAM, that

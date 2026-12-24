@@ -29,6 +29,11 @@ _GET_QUEST_VARIABLE = 79
 _STAGE_FUNCS = (58, 59)
 #: Prefix of a `tested` entry that stands for a quest's stage rather than a variable.
 _STAGE_KEY = 'stage:'
+#: TES4 GetGlobalValue, and the prefix of a `tested` entry that stands for a global.
+_GET_GLOBAL_VALUE = 74
+_GLOBAL_KEY = 'global:'
+#: A literal write to a global.
+_GLOBAL_WRITE_RE = re.compile(r'^\s*(\w+)\.SetValue\([-+]?[\d.]+\)\s*(;.*)?$')
 #: CTDA compare operator (type byte >> 5): ==, !=, >, >=, <, <=.
 _COMPARES = (operator.eq, operator.ne, operator.gt, operator.ge, operator.lt, operator.le)
 
@@ -178,17 +183,53 @@ def choice_tested_vars(infos: list, script_vars: dict, names: dict) -> dict:
     return out
 
 
+def _global_tests(rec: dict, names: dict) -> set:
+    """`global:<name>` for each global the conditions of `rec` read."""
+    tested, i = set(), 0
+    while (raw := rec.get(f'Condition[{i}].Raw')) is not None:
+        i += 1
+        d = bytes.fromhex(raw)
+        if len(d) >= 16 and struct.unpack_from('<H', d, 8)[0] == _GET_GLOBAL_VALUE:
+            tested.add(_GLOBAL_KEY + names.get(struct.unpack_from('<I', d, 12)[0] & 0xFFFFFF, '').lower())
+    return tested - {_GLOBAL_KEY}
+
+
+def said_sequence_globals(by_type: dict, said: set) -> dict:
+    """INFO fid24 -> the globals the OTHER lines of its topic test, for the topics scripts say (`said`, upper hex).
+
+    See: docs/commentary/script_convert.md#a-said-lines-global-moves-at-begin
+    """
+    names = {int(r['FormID'], 16) & 0xFFFFFF: r.get('EditorID') or '' for r in by_type.get('GLOB', ())}
+    topics = {}
+    for rec in by_type.get('INFO', ()):
+        if (rec.get('ParentDIAL') or '').upper() in said:
+            topics.setdefault(rec['ParentDIAL'], []).append((int(rec['FormID'], 16) & 0xFFFFFF, _global_tests(rec, names)))
+    return {fid: tests for lines in topics.values() for fid, _ in lines
+            if (tests := set().union(*(own for other, own in lines if other != fid)))}
+
+
+def begin_tests(by_type: dict, script_vars: dict, names: dict, said: set) -> dict:
+    """INFO fid24 -> every variable, stage and global whose write by that line runs as the line begins."""
+    out = choice_tested_vars(by_type.get('INFO', []), script_vars, names)
+    for fid, tests in said_sequence_globals(by_type, said).items():
+        out[fid] = out.get(fid, set()) | tests
+    return out
+
+
 def _offered_tests(rec: dict, prefix: str, tests: dict) -> set:
     """What the lines of the topics `rec` names under `prefix` (`Choice[` / `AddTopic[`) test."""
     return set().union(*(tests.get(int(rec[k], 16) & 0xFFFFFF, set()) for k in rec if k.startswith(prefix) and rec[k]))
 
 
 def _written_name(line: str, tested) -> str:
-    """The lower-case name `line` writes among `tested` (a variable, or a quest whose stage it sets), else ''."""
+    """The lower-case name `line` writes among `tested` (a variable, a global, or a quest whose stage it sets), else ''."""
     stage = _STAGE_ADVANCE_RE.match(line)
     if stage:
         quest = (stage.group('quest') or stage.group('wrapped')).lower()
         return quest if _STAGE_KEY + quest in tested else ''
+    written = _GLOBAL_WRITE_RE.match(line)
+    if written:
+        return written[1].lower() if _GLOBAL_KEY + written[1].lower() in tested else ''
     found = _STATE_WRITE_RE.match(line)
     hit = found.group('lhs') if found and found.group('base') is None and found.group('lhs') in tested else None
     hit = hit or next((var for var in tested if _step_delta(line, var) is not None), None)

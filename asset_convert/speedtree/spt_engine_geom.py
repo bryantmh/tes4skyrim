@@ -214,6 +214,14 @@ def read_leaf_centers(path: Path) -> np.ndarray | None:
     return np.frombuffer(d, np.float32, n * 3, i + 8).reshape(n, 3).copy()
 
 
+def read_clear_trunk(path: Path) -> float:
+    """The bare trunk below the lowest branch, in world units: the dump's closing 'SPTK' chunk."""
+    tail = Path(path).read_bytes()[-8:]
+    if tail[:4] != b'SPTK':
+        raise EngineUnavailable(f'{path}: no clear trunk in the dump')
+    return struct.unpack('<f', tail[4:])[0] * ENGINE_TO_WORLD
+
+
 def _rebase_uv(uv: np.ndarray, tris: np.ndarray | None = None) -> np.ndarray:
     """Strip the wasted whole-tile offset from bark UVs, PER TRIANGLE ISLAND.
 
@@ -683,11 +691,33 @@ def _dump_dir(spt_path: Path) -> Path:
 
 
 def dump_name(spt_path: Path, seed: int) -> str:
-    """The dump's file name: stem, seed and a digest of the .spt bytes, so a changed source never reuses a dump.
+    """The dump's file name: stem, seed, a digest of the .spt bytes, and `k` for the clear-trunk format.
 
     See: docs/commentary/asset_convert_speedtree.md#dump-cache-keyed-by-bytes
     """
-    return f'{spt_path.stem}_{seed}_{hashlib.sha1(source_files.read_bytes(spt_path)).hexdigest()[:12]}.bin'
+    return f'{spt_path.stem}_{seed}_{hashlib.sha1(source_files.read_bytes(spt_path)).hexdigest()[:12]}_k.bin'
+
+
+def _current_dump(spt_path: Path, seed: int, exe: str, cache_dir: Path | None) -> Path:
+    """This tree's dump, made now when absent.
+
+    Raises `EngineUnavailable` before looking at the cache, so a leftover dump never hides a missing engine.
+    A finished dump is moved into place, as workers whose trees share an .spt and seed share it; when the move
+    is refused, another worker is already reading its own copy.
+    """
+    if not HARNESS.is_file():
+        raise EngineUnavailable(f'harness not built: {HARNESS}')
+    if not (exe or find_oblivion_exe()):
+        raise EngineUnavailable('no configured Oblivion.exe '
+                                '(set tes4DataPath in conversion_config.json)')
+    dump = Path(cache_dir or _dump_dir(spt_path)) / dump_name(spt_path, seed)
+    if not dump.is_file():
+        fresh = run_dump(spt_path, dump.with_suffix(f'.{os.getpid()}.tmp'), seed=seed, exe=exe)
+        try:
+            os.replace(fresh, dump)
+        except PermissionError:
+            fresh.unlink()
+    return dump
 
 
 def build_tree_engine(tree, spt_path: Path, seed: int | None = None,
@@ -702,21 +732,7 @@ def build_tree_engine(tree, spt_path: Path, seed: int | None = None,
     See: docs/commentary/asset_convert_speedtree.md#6aa-no-leaf-chunk-vs
     """
     spt_path = Path(spt_path)
-    # Availability is checked BEFORE the cache lookup: a stale dump left over
-    # from an earlier run must not make an unavailable engine look available,
-    # or the caller silently keeps using engine geometry it can no longer
-    # regenerate (and the fallback never fires).
-    if not HARNESS.is_file():
-        raise EngineUnavailable(f'harness not built: {HARNESS}')
-    if not (exe or find_oblivion_exe()):
-        raise EngineUnavailable('no configured Oblivion.exe '
-                                '(set tes4DataPath in conversion_config.json)')
-    sd = 1 if seed is None else int(seed)
-    cache_dir = Path(cache_dir) if cache_dir else _dump_dir(spt_path)
-    dump = cache_dir / dump_name(spt_path, sd)
-    if not dump.is_file():
-        run_dump(spt_path, dump, seed=sd, exe=exe)
-
+    dump = _current_dump(spt_path, 1 if seed is None else int(seed), exe, cache_dir)
     co, no, uv, strips = read_dump(dump)
     tris = strips_to_triangles(strips)
     # Re-attach vertex blocks the strip list never references (see
@@ -728,6 +744,7 @@ def build_tree_engine(tree, spt_path: Path, seed: int | None = None,
         raise EngineUnavailable(f'{spt_path.name}: engine produced no triangles')
 
     geo = geometry_from_dump(dump)
+    geo.clear_trunk = read_clear_trunk(dump)
 
     # Collision needs the same re-index the geometry used.
     used = np.unique(tris)

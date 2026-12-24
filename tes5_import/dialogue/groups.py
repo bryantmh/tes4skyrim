@@ -12,7 +12,8 @@ import struct
 from collections import Counter, defaultdict
 from ..base.text_reader import get_formid_index_offset, info_result_script
 from .quest import (bark_choice_gate_bytes, compute_quest_priorities,
-                    has_quest_state_condition, quest_state_ctdas)
+                    has_quest_state_condition)
+from .own_stage import quest_ids, revealer_gates
 from ..base.vanilla_quests import engine_quest_edid
 from ..base.writer import pack_group
 from .arrest import force_greet_topic
@@ -281,7 +282,7 @@ def _conversation_choices(info_rec: dict, bark_dial_fids) -> list:
     return [fid for fid in choice_fids(info_rec) if fid and fid not in bark_dial_fids]
 
 
-def _scan_bark_choice_links(dials, infos, offset, script_vars):
+def _scan_bark_choice_links(dials, infos, offset, script_vars, quests):
     """Bark topics and the conversation topics their choices reveal.
 
     Returns (bark_dial_fids, bark_choice_targets, bark_choice_gate).  A target
@@ -307,13 +308,13 @@ def _scan_bark_choice_links(dials, infos, offset, script_vars):
         if not is_bark_info:
             conv_choice_targets.update(targets_here)
             continue
-        gate = quest_state_ctdas(info_rec, offset, script_vars)
+        gates = revealer_gates(info_rec, offset, script_vars, quests)
         for cfid in targets_here:
-            bark_choice_gate[cfid].append(gate)
+            bark_choice_gate[cfid] += gates
             revealers[cfid].append(info_rec)
     for cfid, recs in revealers.items():
         if len(recs) == 1:
-            bark_choice_gate[cfid] = [quest_state_ctdas(recs[0], offset, script_vars, place=True)]
+            bark_choice_gate[cfid] = revealer_gates(recs[0], offset, script_vars, quests, place=True)
 
     for cfid, gates in bark_choice_gate.items():
         if cfid in conv_choice_targets:
@@ -476,7 +477,8 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
     info_by_dial = _infos_by_topic(dials, infos)
     tclt_targets = collect_tclt_target_fids(by_type)
     bark_dial_fids, bark_choice_targets, bark_choice_gate = \
-        _scan_bark_choice_links(dials, [] if is_fallout_export(by_type) else infos, offset, script_vars)
+        _scan_bark_choice_links(dials, [] if is_fallout_export(by_type) else infos, offset, script_vars,
+                                quest_ids(by_type.get('QUST', [])))
     unlock_plan = unlock_plan or {'gated': {}, 'info_reveals': {},
                                   'stage_reveals': {}}
     unlock_globals = unlock_globals or {}

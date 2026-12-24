@@ -122,6 +122,7 @@ class TreeGeometry:
     trunk_capsule: tuple = None         # (p0, p1, radius) world units (fallback)
     collision_verts: list = field(default_factory=list)  # (N,3) arrays, world
     collision_tris: list = field(default_factory=list)   # (M,3) index arrays
+    clear_trunk: float = 0.0
     height: float = 0.0
     radius: float = 0.0                 # horizontal extent
     n_leaves: int = 0
@@ -511,7 +512,6 @@ def build_tree(tree: SptTree, seed: int | None = None,
     leaf_level = levels[-1]
     branch_levels = levels[:-1]     # trunk + branch levels
 
-    geo = TreeGeometry()
     all_v, all_n, all_uv, all_c, all_t = [], [], [], [], []
     vbase = 0
 
@@ -519,6 +519,7 @@ def build_tree(tree: SptTree, seed: int | None = None,
     trunk = branch_levels[0]
     trunk_stored_len = float(trunk.length.eval_var(0.0, rng))
     trunk_len = max(trunk_stored_len * K, 1.0)
+    geo = TreeGeometry(clear_trunk=trunk_len * trunk.child_first)
     trunk_rad = max(float(trunk.radius.eval_var(0.0, rng)) * K, 0.5)
     n_rings = int(np.clip(trunk.length_segments, 3, _RING_CAP[0]))
     n_az = int(np.clip(trunk.cross_segments, 4, _CROSS_CAP[0]))

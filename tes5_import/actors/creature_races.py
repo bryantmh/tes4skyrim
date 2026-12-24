@@ -48,7 +48,7 @@ from .attack_score import WEAPON_AND_SHIELD
 from .combat_style import actor_combat_style, no_magic_style
 from .creature_dissolve import dissolve_abilities
 from .creature_dissolve import reset as reset_dissolve_abilities
-from .creature_levels import reset as reset_level_abilities
+from .creature_levels import outsize_pool, reset as reset_level_abilities
 from .creature_projects import (bodies_of, folder_of,
                                 folders_built_by_master, load_projects)
 from .creature_speakers import talking_creatures
@@ -344,6 +344,8 @@ CREATURE_RACE_BASE_HEALTH = 50.0
 def start_health(rec: dict) -> float:
     """The starting health of the race a CREA wears: a vanilla race's own, else the generated base."""
     entry = _CREA_RACE_MAP.get(get_formid(rec, 'FormID') & 0x00FFFFFF)
+    if entry and entry[1]:
+        return float(outsize_pool(rec)) or CREATURE_RACE_BASE_HEALTH
     return START_HEALTH.get(entry[0], CREATURE_RACE_BASE_HEALTH) if entry else CREATURE_RACE_BASE_HEALTH
 
 
@@ -569,12 +571,11 @@ def _attack_reach(rec: dict) -> int:
 
 
 def _race_data(rec: dict, race_recs: list = None, reach: int = None,
-               talks: bool = False) -> bytes:
+               talks: bool = False, health: float = CREATURE_RACE_BASE_HEALTH) -> bytes:
     """The 164-byte RACE DATA: DogRace template with CREA stat patches.
 
-    Starting Health is the flat CREATURE_RACE_BASE_HEALTH, NOT this creature's
-    pool: the race is shared by every CREA with the same mesh folder and body
-    set, so per-creature health belongs in ACBS.HealthOffset instead (see
+    Starting Health is the flat `health`, NOT this creature's pool: the race is
+    shared, so per-creature health belongs in ACBS.HealthOffset instead (see
     creature_levels).  Unarmed reach is `reach`, else `rec`'s own.
     Allow PC Dialogue is set only when `talks`.
     See: docs/commentary/tes5_import_actors.md#creature-talk-prompt
@@ -590,7 +591,7 @@ def _race_data(rec: dict, race_recs: list = None, reach: int = None,
     if talks:
         flags |= _RACE_ALLOW_PC_DIALOGUE
     struct.pack_into('<I', data, 32, flags)
-    struct.pack_into('<f', data, 36, CREATURE_RACE_BASE_HEALTH)
+    struct.pack_into('<f', data, 36, health)
     # Starting Magicka is 0 for the same shared-race reason as health: the
     # actor's whole TES4 SpellPoints pool ships as ACBS.MagickaOffset (see
     # actors._crea_acbs) — the founding record's pool here would double it
@@ -753,9 +754,10 @@ def _race_body_subs(proj: dict) -> bytes:
 def _build_race(writer, rec, folder: str, bodies: list, proj: dict,
                 race_fid: int, skin_fid: int, edid: str, full: str,
                 rig_flags: int, equip_flags: int, race_recs: list = None,
-                reach: int = None, talks: bool = False) -> None:
+                reach: int = None, talks: bool = False,
+                health: float = CREATURE_RACE_BASE_HEALTH) -> None:
     subs = _race_head_subs(rec, folder, proj, skin_fid, edid, full,
-                           _race_data(rec, race_recs, reach, talks),
+                           _race_data(rec, race_recs, reach, talks, health),
                            dissolve_abilities(writer, folder, proj))
     from ..record_types.actor_common import resolve_actor_voice
     subs += pack_subrecord('VTCK', struct.pack(
@@ -887,27 +889,29 @@ def _race_is_armed(vnam: int) -> bool:
 
 
 def _race_shape(rec: dict) -> tuple:
-    """What splits a race: (attack reach, authored body part data source FormID or 0, carries arms it never uses)."""
+    """What splits a race: (attack reach, body part data source FormID or 0, unused arms, outsize health pool or 0)."""
     return (_attack_reach(rec), int(get_str(rec, _PARTS_KEY, '0'), 16),
-            not _wields_arms(rec) and bool(_carried_arms(rec)))
+            not _wields_arms(rec) and bool(_carried_arms(rec)), outsize_pool(rec))
 
 
 def _variant_suffix(shape: tuple, founder: tuple) -> str:
-    """The EDID suffix of a variant race: Reach<r>, Parts<source BPTD> and Bare or Armed; '' for the founder."""
+    """A variant race's EDID suffix: Reach<r>, Parts<BPTD>, Bare or Armed, Health<pool>; '' for the founder."""
     reach = f'Reach{shape[0]}' if shape[0] != founder[0] else ''
     parts = f'Parts{shape[1]:08X}' if shape[1] != founder[1] else ''
     arms = ('Bare' if shape[2] else 'Armed') if shape[2] != founder[2] else ''
-    return reach + parts + arms
+    return reach + parts + arms + (f'Health{shape[3]}' if shape[3] else '')
 
 
 def _variant_race(writer, edid: str, key, shape: tuple, founder: tuple) -> int:
     """A variant race's FormID; a reach-only variant keeps its (key, reach) id, a body part one its (key, shape)."""
     edid += _variant_suffix(shape, founder)
+    if shape[3]:
+        return generated_formid(writer, 'RACE', edid, 'CREA_RACE_HEALTH', (key, shape))
     if shape[1:] == founder[1:]:
         return generated_formid(writer, 'RACE', edid, 'CREA_RACE_REACH', (key, shape[0]))
     if shape[2] == founder[2]:
         return generated_formid(writer, 'RACE', edid, 'CREA_RACE_PARTS', (key, shape[:2]))
-    return generated_formid(writer, 'RACE', edid, 'CREA_RACE_ARMS', (key, shape))
+    return generated_formid(writer, 'RACE', edid, 'CREA_RACE_ARMS', (key, shape[:3]))
 
 
 def _masters_serve(index, name: str, needed: dict) -> bool:
@@ -940,7 +944,7 @@ def _build_race_chain(writer, rec, folder: str, bodies: list, proj: dict,
                       key, race_recs: dict, talkers: set, rig_flags: int) -> tuple:
     """Emit the RACE + skin ARMA/ARMO pair for one (folder, bodies) key.
 
-    The race takes the founding record's shape (`_race_shape`); every other
+    The race takes the founding record's shape (`_race_shape`) less its outsize health; every other
     shape among the CREA sharing it gets a variant race, sharing the skin.
     FormIDs derive from authored data, never walk order.  Every race allows
     PC dialogue when any sharing CREA is in `talkers`.  Returns
@@ -952,7 +956,7 @@ def _build_race_chain(writer, rec, folder: str, bodies: list, proj: dict,
     recs = race_recs.get(key, [rec])
     in_use = _creature_equip_flags(recs)
     bare = in_use & (_VNAM_BASE | _VNAM_HAND_TO_HAND | _VNAM_SPELL | _VNAM_SHIELD | _VNAM_TORCH)
-    founder = _race_shape(rec)
+    founder = _race_shape(rec)[:3] + (0,)
     shapes = sorted({_race_shape(x) for x in recs} | {founder})
     edid_base = _chain_name(writer, ''.join(c for c in edid if c.isalnum()) or folder,
                             {_variant_suffix(s, founder): _equip_slots(bare if s[2] else in_use) for s in shapes})
@@ -965,7 +969,8 @@ def _build_race_chain(writer, rec, folder: str, bodies: list, proj: dict,
         _build_race(writer, rec, folder, bodies, proj, fid, skin_fid,
                     f'TES4{edid_base}Race{_variant_suffix(shape, founder)}', full,
                     rig_flags, bare if shape[2] else in_use, race_recs=recs,
-                    reach=shape[0] if shape != founder else None, talks=talks)
+                    reach=shape[0] if shape != founder else None, talks=talks,
+                    health=float(shape[3]) or CREATURE_RACE_BASE_HEALTH)
         _RACE_BODY_PARTS[fid] = (folder, parts[shape[1]])
     build_unarmed_abilities(writer, key, recs, f'TES4{edid_base}')
     _build_skin(writer, folder, bodies, race_fid, skin_fid,

@@ -70,7 +70,7 @@ def _new_scan_out() -> dict:
         'gate_scripts': set(),
         'mgef_shaders': {}, 'spell_effects': {},
         'global_types': {}, 'global_values': {},
-        'pack_type': {}, 'once_per_day_packs': set(), 'actor_packages': {},
+        'pack_type': {}, 'once_per_day_packs': set(), 'near_packs': set(), 'actor_packages': {},
         'actor_speed': {}, 'move_gmsts': {},
         'record_model': {},
         # CELL geometry, for GetInCell: {formid: (is_interior, wrld_fid, x, y)}.
@@ -226,13 +226,16 @@ def _scan_actor(rec: dict, formid: str, _edid: str, out: dict) -> None:
         out['actor_packages'][formid] = packs
 
 
-def _scan_pack(rec: dict, formid: str, _edid: str, out: dict) -> None:
-    """A package's procedure type, and whether it is Once Per Day (PKDT flag 0x400)."""
+def scan_pack(rec: dict, formid: str, _edid: str, out: dict) -> None:
+    """A package's procedure type, and whether it is Once Per Day (PKDT flag 0x400) or Continue If PC Near (0x200)."""
     pkdt_type = _int_field(rec, 'PKDT.Type')
     if pkdt_type is not None:
         out['pack_type'][formid] = pkdt_type
-    if (_int_field(rec, 'PKDT.Flags', 0) or 0) & 0x400:
+    flags = _int_field(rec, 'PKDT.Flags', 0) or 0
+    if flags & 0x400:
         out['once_per_day_packs'].add(formid)
+    if flags & 0x200:
+        out['near_packs'].add(formid)
 
 
 def _scan_qust(rec: dict, _formid: str, edid: str, out: dict) -> None:
@@ -262,7 +265,7 @@ def _scan_door(rec: dict, _formid: str, _edid: str, out: dict) -> None:
 
 #: Signature -> the indexer for the fields only that record type carries.
 _SIG_SCANNERS = {'SCPT': _scan_scpt, 'CELL': _scan_cell, 'NPC_': _scan_actor,
-                 'CREA': _scan_actor, 'PACK': _scan_pack, 'QUST': _scan_qust, 'DOOR': _scan_door}
+                 'CREA': _scan_actor, 'PACK': scan_pack, 'QUST': _scan_qust, 'DOOR': _scan_door}
 
 
 #: The fields of a record that hold a FormID, beside its own and every `AIPackage[n]`.
@@ -469,6 +472,8 @@ class CrossRefGraph:
         self.pack_type: dict[str, int] = {}
         #: PACK FormIDs flagged Once Per Day.
         self.once_per_day_packs: set[str] = set()
+        #: PACK FormIDs flagged Continue If PC Near.
+        self.near_packs: set[str] = set()
         #: NPC_/CREA FormID -> [PACK FormID, ...] in AIPackage[n] order.
         self.actor_packages: dict[str, list] = {}
         #: NPC_/CREA FormID -> authored DATA.Speed attribute.
@@ -565,6 +570,7 @@ class CrossRefGraph:
         self.global_values.update(out['global_values'])
         self.pack_type.update(out['pack_type'])
         self.once_per_day_packs.update(out['once_per_day_packs'])
+        self.near_packs.update(out['near_packs'])
         self.actor_packages.update(out['actor_packages'])
         self.actor_speed.update(out['actor_speed'])
         self.move_gmsts.update(out['move_gmsts'])

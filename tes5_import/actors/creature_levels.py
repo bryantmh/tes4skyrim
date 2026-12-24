@@ -24,6 +24,8 @@ TES5_HEALTH_LEVEL_BONUS = 5
 _PREDATOR_HEALTH, _CASTER_HEALTH = 5, 4
 #: The HealthOffset of a corpse prop, whose authored pool is 0.
 _DEAD = -32768
+#: The most health the engine can sum for an auto-calc actor: it adds in 16 bits and reads the total back signed.
+_MOST_CALCULATED = 32767
 #: ACBS.Level for "the player's level x 1.0", the only multiplier a TES4 level offset can become.
 _PLAYER_LEVEL = 1000
 #: The player levels an ability follows; a creature stops growing at the last.
@@ -65,19 +67,25 @@ def levels_with_player(rec: dict) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def outsize_pool(rec: dict) -> int:
+    """A fixed-level CREA's health when no auto-calc actor can have that much, else 0.
+
+    See: docs/commentary/tes5_import_actors.md#outsize-health
+    """
+    health = get_int(rec, 'DATA.Health', 50)
+    return health if health > _MOST_CALCULATED and not levels_with_player(rec) else 0
+
+
 def _fixed_level(rec: dict, surplus: int, per_level: int) -> int:
-    """ACBS.Level, moved only when no int16 offset can cancel or carry its health term."""
-    level = max(1, min(get_int(rec, 'ACBS.Level', 1), 65535, (surplus + 32768) // per_level + 1))
-    if surplus > 32767:
-        level = max(level, min(65535, -(-(surplus - 32767) // per_level) + 1))
-    return level
+    """ACBS.Level, lowered only when no int16 offset can cancel its health term."""
+    return max(1, min(get_int(rec, 'ACBS.Level', 1), 65535, (surplus + 32768) // per_level + 1))
 
 
 def health_and_level(rec: dict, start: float, caster: bool) -> tuple:
     """(ACBS.HealthOffset, ACBS.Level) putting a CREA of a race starting at `start` on its source health.
 
     A fixed-level creature's class (`caster` or predator) and the engine's
-    level bonus are solved out. One that levels with the player gets the least
+    level bonus are solved out; an `outsize_pool` has neither. One that levels with the player gets the least
     health it can have at any level; `level_ability` adds the rest.
     See: docs/commentary/tes5_import_actors.md#creature-levels
     """
@@ -85,11 +93,13 @@ def health_and_level(rec: dict, start: float, caster: bool) -> tuple:
     if levels_with_player(rec):
         return int(_least_health(rec) - start) if health > 0 else _DEAD, _multiplier(rec)
     surplus = int(health - start)
+    if outsize_pool(rec):
+        return min(surplus, 32767), max(1, min(get_int(rec, 'ACBS.Level', 1), 65535))
     per_level = TES5_HEALTH_LEVEL_BONUS + (_CASTER_HEALTH if caster else _PREDATOR_HEALTH)
     level = _fixed_level(rec, surplus, per_level)
     if health <= 0:
         return _DEAD, level
-    return max(-32768, min(surplus - (level - 1) * per_level, 32767)), level
+    return max(-32768, surplus - (level - 1) * per_level), level
 
 
 def base_magicka(rec: dict) -> int:

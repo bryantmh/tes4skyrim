@@ -140,6 +140,36 @@ def test_run_body_stops_at_the_first_rejected_line():
     assert reply.startswith('0 "bogus thing: Script command')
 
 
+def test_a_scripted_game_over_is_counted_and_its_line_kept(tmp_path):
+    """The kill god mode refuses is counted; the case's errors still list it, and the next case starts at none."""
+    path = tmp_path / 'Papyrus.0.log'
+    path.write_text('')
+    log = tes4_cases.PapyrusLog(str(path))
+    path.write_text('[x] error:  (00000014): is invulnerable and cannot be killed..\n[x] error: other\n')
+    assert log.game_overs() == 1 and len(log.new_errors()) == 2 and log.game_overs() == 0
+
+
+def test_a_cast_at_an_actor_is_aimed_at_it():
+    """The player turns to the actor, down a slope too; a cast at a plain reference goes as the case faces it."""
+    spots = {'GetPos x': 'GetPos: X >> 100.00', 'GetPos y': 'GetPos: Y >> 0.00', 'GetPos z': 'GetPos: Z >> -100.00'}
+
+    class Slope(FakeBridge):
+        """The player at the origin, every other reference east of it and lower."""
+
+        def console(self, command, ref=None):
+            """`GetPos` by reference; every other line is recorded and accepted."""
+            if command in spots:
+                return 'GetPos: >> 0.00' if ref == tes4_cases.PLAYER else spots[command]
+            sent.append(command)
+            return ''
+
+    sent = []
+    tes4_cases.console(Slope({}), 'player.cast 05000505 BaurusRef right', names())
+    tes4_cases.console(Slope({}), 'player.cast 05000505 Cell_Door right', names())
+    assert sent == ['player.setangle z 90.0', 'player.setangle x 45.0', 'player.cast 05000505 05000303 right',
+                    'player.cast 05000505 05000404 right']
+
+
 def test_a_move_onto_an_actor_lands_in_front_of_it():
     """The player never lands inside an actor; an offset the case names, and a move to a plain ref, stay as written."""
     bridge = FakeBridge({'GetAngle z': 'GetAngle: Z >> 90.00', 'player.moveto 05000303 80 0 0': '',

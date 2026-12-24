@@ -5,13 +5,12 @@
 # Run: python -m tools.live.test_instance mwtest --cases <this folder> --new-game 2 --fast --checkpoints --stop-on-fail
 # See docs/commentary/headless_testing.md#quest-runs
 
-case chargen_ship
+# The guard walks up, tells the player to come along, and shows how to move. One case from New Game: chargen keeps
+# the controls disabled until the tip is answered, so a checkpoint save queued on the ship waits until then and the
+# tip box came up (and was answered) before a separate tip case ran (12-19).
+case chargen_walk_tip
 until 900 CharGenState == 10
 until 300 GetPCCell "Imperial Prison Ship" == 1
-end
-
-# The guard walks up, tells the player to come along, and shows how to move.
-case chargen_walk_tip
 button 0
 expect "chargen boat guard 2".state >= 40
 end

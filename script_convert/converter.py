@@ -23,6 +23,7 @@ from script_convert.command_rows import (
 )
 from script_convert import resolve_name as _resolve_name
 from script_convert import assemble as _assemble
+from script_convert.held_package import end_holds
 from script_convert import commands as _commands
 from script_convert import package_tests as _package_tests
 from script_convert.context import ScriptContext
@@ -530,7 +531,8 @@ class ScriptConverter:
         self.sc = ScriptContext(property_refs=dict(prev.property_refs),
                                 scro_aliases=dict(prev.scro_aliases),
                                 quest_delay=prev.quest_delay,
-                                on_book=prev.on_book, on_item=prev.on_item, on_object=prev.on_object)
+                                on_book=prev.on_book, on_item=prev.on_item, on_object=prev.on_object,
+                                picked_up=prev.picked_up)
         return _assemble.build(self, name, source, extends, editor_id)
 
     def convert_fragment(self, source: str, extends: str = 'Quest') -> list[str]:
@@ -572,7 +574,7 @@ class ScriptConverter:
         for var in tree.variables:
             self.sc.local_vars.add(var.name.lower())
             self.sc.var_types[var.name.lower()] = TYPE_MAP.get(var.vtype.lower(), 'Int')
-        body = _script.emit_body(self, tree.body, extends, 1)
+        body = end_holds(self, _script.emit_body(self, tree.body, extends, 1))
         return [_script.fragment_local(self, v) for v in tree.variables] + body
 
 

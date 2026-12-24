@@ -19,12 +19,14 @@ from ..base.constants import FALLOUT_KEY_LEVEL
 from ..base.master_export import values_of
 from ..base.actor_triggers import index_actor_triggers
 from ..base.obstacles import index_obstacles
+from ..base.path_floors import index_path_floors
 from ..base.scripted_locks import index_scripted_locks
 from .creature_races import build_creature_races
 from .starts_dead import index_starts_dead
 from ..record_types.actors_falloutnv import flatten_actor_templates
 from ..record_types.common import reset_emitted_regions
 from ..record_types.items import load_door_model_sounds
+from ..record_types.loose_bodies import index_loose_bodies
 from ..record_types.sound import (load_soun_identity, reset_sound_descriptors,
                                  reset_soun_identity)
 from ..record_types.impact_falloutnv import flatten_blast_areas
@@ -46,12 +48,17 @@ def _load_door_sounds(by_type: dict, export_dir: str) -> None:
     load_door_model_sounds(str(assets_for(export_dir) / 'meshes'), by_type)
 
 
+def _mesh_roots(export_dir: str) -> list:
+    """The mesh trees a model of this plugin may lie in: its own, its masters', then the borrowed ones."""
+    return ([str(assets_for(d) / 'meshes') for d in [export_dir] + master_dirs(export_dir)]
+            + [str(r) for r in borrowed_roots('meshes')])
+
+
 def _index_actor_triggers(by_type: dict, export_dir: str, master_export: dict) -> None:
-    """Find the trigger activators only actors set off; their meshes may be a master's."""
-    roots = [str(assets_for(d) / 'meshes') for d in [export_dir] + master_dirs(export_dir)]
-    n_triggers = index_actor_triggers(by_type, master_export, roots + [str(r) for r in borrowed_roots('meshes')])
+    """Find the activators that take a mesh twin; their meshes may be a master's."""
+    n_triggers = index_actor_triggers(by_type, master_export, _mesh_roots(export_dir))
     if n_triggers:
-        print(f'  Actor triggers: {n_triggers} trigger box(es) only an actor sets off')
+        print(f'  Mesh twins: {n_triggers} trigger box(es) only an actor sets off or idle trap volume(s)')
 
 
 def _load_sound_identity(by_type: dict, master_export: dict) -> None:
@@ -82,6 +89,9 @@ def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) 
     n_held = register_held_lights(by_type, export_dir, master_export)
     if n_held:
         print(f'  TES3 held lights: {n_held} base(s) whose placements turn back from the hand pose')
+    n_loose = index_loose_bodies(by_type, master_export)
+    if n_loose:
+        print(f'  Loose bodies: {n_loose} disabled placement(s) fall once enabled')
     n_moved = register_script_moved_statics(by_type, export_dir)
     if n_moved:
         print(f'  Script-moved statics: {n_moved} STAT base(s) written as MSTT')
@@ -128,6 +138,9 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
     n_obstacles = index_obstacles(by_type, master_export)
     if n_obstacles:
         print(f'  Navmesh obstacles: {n_obstacles} script(s) only ever disable their own object')
+    n_floors = index_path_floors(by_type, _mesh_roots(export_dir))
+    if n_floors:
+        print(f'  Path floors: {n_floors} path-toggling base(s) carry people and cut no navmesh')
     n_locked = index_scripted_locks(by_type, master_export, FALLOUT_KEY_LEVEL if is_fallout_source() else 0)
     if n_locked:
         print(f'  Scripted locks: {n_locked} door(s) a script locks stay passable to the AI')

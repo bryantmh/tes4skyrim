@@ -12,6 +12,7 @@ import struct
 
 from ..navmesh.from_pgrd import pack_navm_record, pack_nvnm
 from ..navmesh.edge_links import NavMeshView
+from ..base.navmesh_islands import outline_of
 from ..base.text_reader import get_hex_bytes, remap_formid
 from ..base.writer import pack_string_subrecord, pack_subrecord
 from .common import get_formid, get_int, get_str
@@ -161,6 +162,7 @@ def convert_NAVM(rec: dict, writer=None, cell_rec: dict = None,
         'base_objects': [],
         'geom_cached': False,
         'geometry': (verts, tris, []),
+        'outline': outline_of(verts, tris),
         'geom_hash': None,
         'door_refs': sorted({fid for (_t, fid) in door_tris}),
         'door_xndp': {fid: (navm_fid, ti) for (ti, fid) in door_tris},

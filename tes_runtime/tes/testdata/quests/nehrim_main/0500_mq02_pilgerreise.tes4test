@@ -23,7 +23,10 @@ end
 
 # Sarantha02 in the shadow world; her greeting sets MQ02 10 and lets teleporting work again. It is a Goodbye line
 # (INFO 001EE24D flags 5: Goodbye + Say Once), so its ten responses play with no topic list, as Merre's do.
+# The wait lets her fade in first: the engine ignores a click on someone the player has only just turned to (full4).
 case pilgrimage_shadow_world
+approach Sarantha02
+wait 30
 activate Sarantha02
 hear 300 Sarantha02 Na, ein wenig
 until 1800 GetStageDone MQ02 10

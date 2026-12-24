@@ -16,11 +16,13 @@
 #include <utility>
 #include <vector>
 
+#include "engine.h"
 #include "engine_ids.h"
 #include "glide.h"
 #include "ids.h"
 #include "log.h"
 #include "main_thread.h"
+#include "past_follower.h"
 #include "filter.h"
 #include "addresses.h"
 #include "hook.h"
@@ -843,19 +845,24 @@ void* SlotDestination(const std::string& kind, const std::string& slot) {
 
 // 🛑 TES3 AI never leaves the actor's cell, and Skyrim's walks through doors.
 // OpenMW's AiWander with distance 0 never walks (execute and fastForward both
-// skip it), so its marker goes with the moved actor. An AiTravel or AiEscort
-// whose goal is now in another cell or out of range idles there in OpenMW, so
-// the actor leaves its slot; the destination is kept, and the package stays
-// unfinished.
+// skip it), so its marker goes with the moved actor. A ranged AiWander keeps its
+// centre, and in another cell finds no point to walk to (Mehra Milo walked from
+// Holamayan back to the Library of Vivec); an AiTravel or AiEscort whose goal is
+// now in another cell or out of range idles there too. Those leave their slot;
+// the destination is kept, and the package stays unfinished.
 bool AfterMoveIn(const std::string& kind, const std::string& slot, void* actor,
                  void* place, float x, float y, float z) {
     void* marker = SlotDestination(kind, slot);
     if (!marker) return false;
     if (kind == "wander") {
-        if (!State().HasVar(kStillWanderOwner, MarkerKey(marker))) return false;
-        MoveInto(marker, place, x, y, z, 0.0f);
-        Log("ai: %08X's AiWander 0 marker moves with it", FormIdOf(actor));
-        return false;
+        if (State().HasVar(kStillWanderOwner, MarkerKey(marker))) {
+            MoveInto(marker, place, x, y, z, 0.0f);
+            Log("ai: %08X's AiWander 0 marker moves with it", FormIdOf(actor));
+            return false;
+        }
+        if (InTes3Cell(marker, place, x, y)) return false;
+        Log("ai: %08X was moved away from its AiWander centre -- it idles there", FormIdOf(actor));
+        return true;
     }
     const float dx = RefPositionAxis(PapyrusVm(), marker, 0) - x;
     const float dy = RefPositionAxis(PapyrusVm(), marker, 1) - y;
@@ -995,6 +1002,8 @@ struct PendingWalk {
     bool backing = false, backedOff = false;
     // A steered walk that reached its point: the next leg's line starts there.
     bool arrived = false;
+    // Times an AI walk stopped behind one of the player's followers and was carried past it.
+    int pastFollowers = 0;
 };
 
 // A steered player stops this close to its point: nothing parks it short, so
@@ -1218,6 +1227,49 @@ bool AiWalkSettledNear(PendingWalk& walk) {
     return ++walk.stillTicks >= kSteerStallTicks && std::hypot(px - walk.x, py - walk.y) <= kSettledArrival;
 }
 
+// An AI walk stalled with one of the player's own followers standing in its way is carried past it, as a
+// player walks round a companion who stops in front of them; kPastFollowers times a walk at most.
+// See: docs/commentary/headless_testing.md#a-follower-in-the-way
+constexpr int kPastFollowers = 3;
+constexpr float kFollowerInTheWay = 160.0f;
+constexpr float kFollowerAside = 64.0f;
+constexpr float kPastFollower = 110.0f;
+constexpr float kPastAhead = 100.0f;
+
+// Places the player past `follower` when it stands within reach on the line to (toX, toY).
+bool CarriedPast(void* follower, float toX, float toY) {
+    void* player = PlayerRef();
+    if (!player || !follower) return false;
+    const float px = RefPositionAxis(PapyrusVm(), player, 0), py = RefPositionAxis(PapyrusVm(), player, 1);
+    const float len = std::hypot(toX - px, toY - py);
+    if (len <= kPastFollower) return false;
+    const float ux = (toX - px) / len, uy = (toY - py) / len;
+    const float fx = RefPositionAxis(PapyrusVm(), follower, 0) - px;
+    const float fy = RefPositionAxis(PapyrusVm(), follower, 1) - py;
+    const float along = fx * ux + fy * uy;
+    if (along <= 0.0f || std::hypot(fx, fy) > kFollowerInTheWay || std::fabs(fx * uy - fy * ux) > kFollowerAside) {
+        return false;
+    }
+    const float z = RefPositionAxis(PapyrusVm(), follower, 2);
+    const float x = px + ux * (along + kPastFollower), y = py + uy * (along + kPastFollower);
+    Log("test: the walk stalled behind follower %08X -- the player steps past it to (%g, %g, %g)",
+        FormIdOf(follower), x, y, z);
+    PlaceAt(player, x, y, z, 0.0f);
+    return true;
+}
+
+bool StepPastFollower(PendingWalk& walk) {
+    if (walk.steered || walk.pastFollowers >= kPastFollowers || walk.stillTicks < kSteerStallTicks) return false;
+    for (void* follower : PlayerFollowersWithin(kFollowerInTheWay)) {
+        if (!CarriedPast(follower, walk.x, walk.y)) continue;
+        ++walk.pastFollowers;
+        walk.stillTicks = 0;
+        walk.settleTicks = kWalkSettleTicks;
+        return true;
+    }
+    return false;
+}
+
 // Whether the walk has arrived, which ends it.
 bool PlayerWalkDone() {
     PendingWalk& walk = Walk();
@@ -1255,6 +1307,7 @@ bool PlayerWalkDone() {
         PlayerWalkStop();
         return true;
     }
+    if (StepPastFollower(walk)) return false;
     if (walk.steered ? !ReachedSteerPoint(walk) : !ReachedAiDestination(kPlayerId)) {
         if (walk.backing) SteerTick(true, walk.startX, walk.startY, walk.startX, walk.startY);
         else if (walk.steered) SteerTick(true, walk.startX, walk.startY, walk.x, walk.y);
@@ -1262,6 +1315,26 @@ bool PlayerWalkDone() {
     }
     PlayerWalkStop();
     return true;
+}
+
+// The TES4 walk's step past a follower: any actor on the engine's own list of the player's followers. It is passed
+// to its far side: a held walker's route and heading both may point elsewhere.
+bool PlayerPastFollower() {
+    void* player = PlayerRef();
+    void* list = player ? ExtraOfType(player, ids::kExtraFollower) : nullptr;
+    const std::uint32_t n = list ? At<std::uint32_t>(list, 0x20) : 0;
+    char* entries = list ? At<char*>(list, 0x10) : nullptr;
+    bool carried = false;
+    for (std::uint32_t i = 0; entries && i < n && !carried; ++i) {
+        void* ref = RefFromHandle(*reinterpret_cast<std::uint32_t*>(entries + 8 * i));
+        if (ref) {
+            const float px = RefPositionAxis(PapyrusVm(), player, 0), py = RefPositionAxis(PapyrusVm(), player, 1);
+            carried = CarriedPast(ref, px + kPastAhead * (RefPositionAxis(PapyrusVm(), ref, 0) - px),
+                                  py + kPastAhead * (RefPositionAxis(PapyrusVm(), ref, 1) - py));
+        }
+        if (ref) ReleaseRef(ref);
+    }
+    return carried;
 }
 
 void InstallAiCalls(GameHooks& hooks) {

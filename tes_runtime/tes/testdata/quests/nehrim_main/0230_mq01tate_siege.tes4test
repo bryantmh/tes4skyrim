@@ -22,7 +22,7 @@ ask "Aufgaben"
 hear 300 WachsoldatTate Verst
 bye
 until 300 GetStageDone MQ01Tate 15
-expect player.GetItemCount MQ01TateKey01 >= 1
+until 60 player.GetItemCount MQ01TateKey01 >= 1
 end
 
 # The shovels lie in SchattenrufMinePart06 (door 00001BCB in the world). MQ01TateScript sets stage 20 once the player
@@ -38,11 +38,13 @@ end
 
 # Back on the road, within 900 of Tate, a bolt kills Branick (MQ01TateScript, needs NQ00Karick 25 from karick_provoke_mage);
 # 0.7 s later the mages attack the gate (stage 30) and Tate shouts "Sie kommen durch!".
+# The player walks up from the mine door as in play: put beside Tate at once, the outside was still loading and the shout
+# was lost (chain full18).
 case siege_mages_attack
 console player.moveto 0000F003
 activate 0000F003
 until 600 player.GetInCell SchattenrufMinePart06 == 0
-approach WachsoldatTateRef
+walk WachsoldatTateRef
 until 1800 GetStageDone MQ01Tate 30
 hear 300 WachsoldatTate Sie kommen durch
 # Bartulus's soldiers (Malte, Kelrim, Laurus) follow him to MQ01TateStage30BartulusMarkerRef; within 2500 of it the
@@ -59,9 +61,9 @@ hear 600 WachsoldatTate Die Verst
 until 300 MQ01TateMinenWallTorRef.GetLocked == 0
 console MQ01Kampfmagier05Ref.kill
 until 5400 GetStageDone MQ01Tate 40
-expect GetStageDone MQ01 1
-expect GetStageDone MQ02 1
-expect GetStageDone MQ01Porim 10
+until 60 GetStageDone MQ01 1
+until 60 GetStageDone MQ02 1
+until 60 GetStageDone MQ01Porim 10
 hear 3600 MQ01PorimRef Na, was hab ich gesagt
 ask "Gehen wir."
 hear 300 MQ01PorimRef ein Boot

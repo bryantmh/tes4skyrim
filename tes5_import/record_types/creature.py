@@ -8,7 +8,7 @@ See: docs/commentary/tes5_import_actors.md
 import struct
 
 from ..base.constants import TES5_SKILL_ORDER
-from ..actors.creature_levels import (base_magicka, health_and_level, level_ability, level_class,
+from ..actors.creature_levels import (base_magicka, health_and_level, level_ability, level_class, outsize_pool,
                                        levels_with_player)
 from ..actors.creature_races import (race_attacks, start_health,
                                      spell_record)
@@ -250,7 +250,7 @@ def _crea_flags(tes4_flags: int) -> int:
     """TES4 CREA ACBS flags → TES5 NPC_ ACBS flags, translated by MEANING.
 
     Only bits whose meaning genuinely carries over are set. Autocalc is always
-    set: a creature has no TES4 attribute block, so Skyrim derives its stats
+    set (`crea_acbs` clears it for an outsize pool): a creature has no TES4 attribute block, so Skyrim derives its stats
     from race, level and the crea_acbs offsets.
 
     See: docs/commentary/tes5_import_actors.md#acbs-flag-collision
@@ -290,7 +290,7 @@ def crea_acbs(rec: dict) -> bytes:
     tes4_flags = get_int(rec, 'ACBS.Flags')
     calc_min = get_int(rec, 'ACBS.CalcMin', 1)
     calc_max = get_int(rec, 'ACBS.CalcMax', 100)
-    tes5_flags = _crea_flags(tes4_flags)
+    tes5_flags = _crea_flags(tes4_flags) & (~T5_AUTOCALC if outsize_pool(rec) else ~0)
     health_offset, tes5_level = health_and_level(rec, start_health(rec), _is_caster(rec))
     return struct.pack('<IhhHHHHhHhH',
                        tes5_flags, base_magicka(rec), 0, tes5_level,

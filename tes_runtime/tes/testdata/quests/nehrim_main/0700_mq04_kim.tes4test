@@ -27,12 +27,16 @@ ask "Auf Brief ansprechen"
 hear 300 KimFermaleRef Wir k
 bye
 until 600 GetStageDone MQ04 15
+defend KimFermaleRef
 walk MQ04KimMarkerRef
 until 1800 GetStageDone MQ04 16
 end
 
 # At the hiding place Kim's MQ04 16 greeting offers "Ich bringe Euch ins Sanktum." (sets 20).
+# Kobolds and wolves chase deer into the village at times (full5); the player helps Kim, then they talk.
 case sildren_kim_hiding
+defend KimFermaleRef
+until 3600 KimFermaleRef.GetCombatState == 0
 talk KimFermaleRef
 hear 300 KimFermaleRef Also, der Brief
 ask "Ich bringe Euch ins Sanktum."
@@ -82,7 +86,7 @@ until 3600 GetStageDone MQ04 50
 until 3600 GetStageDone MQ04 55
 hear 3600 KimFermaleRef Wir haben es geschafft
 bye if open
-expect GetStageDone MQ04 60
+until 600 GetStageDone MQ04 60
 end
 
 # At MQ04KimMarker03 Kim points out the chest with the player's things and the old passage behind the crates
@@ -101,12 +105,12 @@ end
 # holds (tes5_import_package.md#an-actor-keeps-its-package). The long road from the fortress to the Sanktum is fast travel for a
 # player, which brings a follower along: moveto of the player and then of Kim stands in for it, as Oblivion's
 # mq04_cloud_ruler does. The player then takes the house door 00004533 with Kim behind.
+# Both move at once: left behind for a while Kim sets out on foot, and a moveto then can be undone (full10).
 case kim_to_sanktum
 console player.moveto 00004533
-wait 120
 console KimFermaleRef.moveto 00004533
 console KimMaleRef.moveto 00004533
-wait 60
+wait 120
 activate 00004533
 until 600 player.GetInCell AUHausDerTempler
 until 1800 GetStageDone MQ04 65

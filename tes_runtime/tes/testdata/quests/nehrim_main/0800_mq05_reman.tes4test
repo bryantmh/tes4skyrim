@@ -17,26 +17,47 @@ hear 300 AUAcoriasRef verzwickter
 until 600 GetStageDone MQ04 75
 bye
 until 600 GetStageDone MQ05 6
-expect player.HasSpell MQ05SpellPlayer
+until 60 player.HasSpell MQ05SpellPlayer
 end
 
 # Reman is a guard of Erothin (RemanRef, at home in ErothinRemansHaus or on his rounds). The way to Erothin is a long
 # road; moveto Reman stands in for it. The player casts the memory spell at him (player.cast stands in for aiming it).
 # At test speed Reman walks his schedule on while a `wait` runs (7,400 away after 60 ticks, run n55): `approach`
 # stands the player in front of him and the cast follows at once.
+# player.cast flies where the player faces, and a landing undoes a turn (full3: every cast hit the furniture): the player
+# lands first and turns to him (approach) before each cast. He walks about, so a cast can still miss: cast again.
+# At home (17 to 08) he fights Narel, who comes at stage 10, and Narel never greets (full8): go by day, on his rounds.
 case reman_memory_spell
+console set gamehour to 12
+until 5400 RemanRef.GetInCell ErothinRemansHaus == 0
+wait 30
 console player.moveto RemanRef
+wait 10
 approach RemanRef
-console player.cast MQ05SpellPlayer RemanRef right
+run
+when GetStageDone MQ05 10 == 0: player.cast MQ05SpellPlayer RemanRef right
+wait 30
+approach RemanRef
+run
+when GetStageDone MQ05 10 == 0: player.cast MQ05SpellPlayer RemanRef right
+wait 30
+approach RemanRef
+run
+when GetStageDone MQ05 10 == 0: player.cast MQ05SpellPlayer RemanRef right
+wait 30
+approach RemanRef
+run
+when GetStageDone MQ05 10 == 0: player.cast MQ05SpellPlayer RemanRef right
+wait 30
 until 600 GetStageDone MQ05 10
-expect NarelRef.GetDisabled == 0
+until 60 NarelRef.GetDisabled == 0
 end
 
 # While the spell holds, activating Reman gives his key (MQ05RemanScript sets 15).
 case reman_key
 activate RemanRef
 until 300 GetStageDone MQ05 15
-expect player.GetItemCount RemansSchluessel >= 1
+until 60 player.GetItemCount RemansSchluessel >= 1
 end
 
 # Reman's house (door 001952CE in Erothin): the thief Narel is inside; his MQ05 15 greeting ("Was zum? Was sucht Ihr
@@ -56,14 +77,21 @@ end
 # house left with him inside unloads, and he stands at its door for good. Only his greeting leads to 25 (its result
 # sets 20), so the case waits on that stage: at test speed its subtitle was missed once in about 15 runs.
 # The player looks into the room, at the stairs he comes down: the engine holds his greeting until he has been on
-# screen, and with the player facing the door he stood silent behind them (n63).
+# screen, and with the player facing the door he stood silent behind them (n63). One he has walked right up to unseen
+# (9 units away, full9) steps back and looks: he greets at once.
+# Reman gives his key wherever he was met, at home too: the player is put at the street door (mc135).
 case narel_chase
-walk 001952CE
+approach 001952CE
 activate 001952CE
 until 600 player.GetInCell ErothinRemansHaus
 console player.setpos x 1000
 console player.setpos y 2418
 console player.setangle z 280
+until 900 GetStageDone MQ05 25 || player.GetDistance NarelRef < 60
+run
+when GetStageDone MQ05 20 == 0: player.setpos x 1130
+run
+when GetStageDone MQ05 20 == 0: player.setangle z 270
 until 900 GetStageDone MQ05 25
 until 600 NarelRef.GetInCell ErothinRemansHaus == 0
 activate 00195241
@@ -87,7 +115,7 @@ hear 900 NarelRef ich gebe auf
 ask "Abgemacht."
 hear 300 NarelRef da habt Ihr den Brief
 until 600 GetStageDone MQ05 66
-expect player.GetItemCount MQ05Brief >= 1
+until 60 player.GetItemCount MQ05Brief >= 1
 end
 
 # Narel leads the way to the thieves' hideout (MQ05MarkerLager, ErothinKanalisationSueden; 80) and greets the player
@@ -114,9 +142,10 @@ end
 case reman_report
 console player.moveto AUAcoriasRef
 approach AUAcoriasRef
+wait 30
 activate AUAcoriasRef
 hear 300 AUAcoriasRef Remans Ged
 until 600 GetStageDone MQ05 90
-expect GetStageDone MQ06 5
-expect player.GetItemCount MQ05Brief == 0
+until 60 GetStageDone MQ06 5
+until 60 player.GetItemCount MQ05Brief == 0
 end

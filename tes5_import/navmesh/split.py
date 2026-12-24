@@ -49,6 +49,7 @@ build_edge_links, and same-cell teleport pairs are an interior idiom.
 
 import struct
 
+from ..base.navmesh_islands import outline_of
 from ..base.tes5_reader import REC_HDR, decompress, subrecords
 from ..base.writer import pack_subrecord, pack_string_subrecord
 from .lookup_grid import build_navmesh_grid
@@ -311,6 +312,7 @@ def _split_one_mesh(nv, comp, ncomp, key, meta, writer) -> tuple:
     meta = dict(meta)
     meta['center'] = root_center
     meta['door_refs'] = root_refs
+    meta['outline'] = outline_of(nv.verts, [nv.tris[ti] for ti in comp_tris[0]])
     meta['door_xndp'] = door_xndp
     meta['edge_link_fids'] = [f for f in root_links if f != root_fid]
     extras = []
@@ -325,6 +327,7 @@ def _split_one_mesh(nv, comp, ncomp, key, meta, writer) -> tuple:
             'is_exterior': False,
             'center': center,
             'door_refs': door_refs,
+            'outline': outline_of(nv.verts, [nv.tris[ti] for ti in comp_tris[c]]),
             'edge_link_fids': [f for f in link_fids if f != fids[c]],
         }))
     meta['extra_navms'] = extras

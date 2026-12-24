@@ -53,6 +53,7 @@ from .item_ui_keywords import item_keywords
 from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, arma_coverage_table, armor_rating, biped_addons,
                                   embedded_node_subs, first_addon_write, gun_flags2, gun_speed, weapon_flags)
 from asset_convert.character.wearable_plan_falloutnv import uses_weight_slider
+from asset_convert.character.worn_flags import worn_flags
 from .race_falloutnv import SKYRIM_CHILD_RACES, child_wears
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
 from .thrown_morrowind import add_thrown_round, arrow_projectile
@@ -152,7 +153,7 @@ def _own_slots(rec: dict) -> int:
     sided = sided_slot(rec)
     if sided:
         return 1 << (sided - _FIRST_SLOT)
-    return _convert_biped_flags(get_int(rec, 'BMDT.BipedFlags'))
+    return _convert_biped_flags(worn_flags(rec))
 
 
 #: BOD2 bit of slot 33, the left hand: the Pip-Boy glove's, so an outfit's own left gauntlet never claims it.
@@ -635,8 +636,7 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
     if female_world:
         subs += pack_string_subrecord('MOD4', prefix_path(female_world))
 
-    # BOD2 (Biped Object Data) replaces BMDT — shared with the override path
-    tes4_biped = get_int(rec, 'BMDT.BipedFlags')
+    tes4_biped = worn_flags(rec)
     tes5_biped = armo_slots(rec)
     armor_type = _armo_armor_type(rec, is_clothing)
     subs += pack_subrecord('BOD2', struct.pack('<II', tes5_biped, armor_type))

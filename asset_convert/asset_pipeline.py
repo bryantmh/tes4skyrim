@@ -470,7 +470,8 @@ def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
         spt_src, plugin_dir / 'meshes' / ns / 'speedtrees', export_dir=rec_dir,
         master_tree_dirs=_master_tree_dirs(extract_dir, rec_dirs, spt_src),
         use_engine=use_engine,
-        manifest=spt_converter.merge_tree_manifests(map(spt_converter.load_tree_manifest, rec_dirs)))
+        manifest=spt_converter.merge_tree_manifests(map(spt_converter.load_tree_manifest, rec_dirs)),
+        scan_dir=spt_src.parent)
     if counts['fail'] == 0:
         stage_stamp.record(plugin_dir, *stamp)
     return spt_stats

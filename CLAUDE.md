@@ -107,8 +107,9 @@ doesn't apply to you, STOP.
   .esp files. Test runs keep `morroblivion` mode.
 - 🛑 **A failed case is never resumed or rerun to "see if it repeats".** Fix the cause or harden the case so
   it cannot fail that way again, prove it, then go on. A flake is a bug, never luck.
-- 🛑 **Never slow the test game: no `pace` step in any case, any value.** A failure only at test speed is a
-  conversion timing bug to find.
+- 🛑 **Never slow the test game below 20x: no `pace` step, no 1x diagnostic run.** A failure only at test speed is a
+  conversion bug only where the harness matched normal play; one from a harness divergence (long steps, real-time
+  audio) is a harness bug: fix it there at 20x+, never in the conversion. Verify which before changing either.
 - **Two failed attempts on one theory = the theory is wrong.** No variant without
   new evidence; find a different mechanism and say the old explanation was wrong.
 - **Gains in one place with regressions in another = the idea is wrong.** Drop it.

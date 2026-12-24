@@ -15,10 +15,12 @@ from .master_export import values_of
 from ..overrides.adoption import adopted_formid, generated_formid
 from ..packages.ambush_near import AMBUSH_NEAR_EDID, ambush_root_record, set_ambush_template_fid
 from ..packages.sit_at import SIT_AT_EDID, set_sit_at_template_fid, sit_at_root_record
+from ..packages.stand_at import STAND_AT_EDID, set_stand_at_fid, stand_at_root_record
 from ..packages.escort_when_near import (ESCORT_HOLD_EDID, ESCORT_WHEN_NEAR_EDID, LEAD_WHEN_NEAR_EDID,
                                          escort_root_record, lead_root_record, set_escort_hold_fid,
                                          set_escort_template_fid, set_lead_template_fid)
-from ..packages.greet_once import GREET_ONCE_EDID, greet_once_root_record, set_greet_once_fid
+from ..packages.greet_once import (GREET_ONCE_EDID, GREET_THEN_WAIT_EDID, greet_once_root_record,
+                                   greet_then_wait_root_record, set_greet_once_fid, set_greet_then_wait_fid)
 from .constants import AMBIENT_GMST_OVERRIDES, ENGINE_GLOBAL_FORMIDS
 from .equivalents import (CUSTOM_VTYP_EDIDS, SPELL_EQUIP_EITHER_HAND,
                           VTYP_EDID_BY_FID, set_voice_type)
@@ -149,7 +151,10 @@ def create_tes4_special_records(writer: PluginWriter):
                                                  set_ambush_template_fid)
     made[GREET_ONCE_EDID] = _emit_template_root(writer, GREET_ONCE_EDID, greet_once_root_record,
                                                 set_greet_once_fid)
+    made[GREET_THEN_WAIT_EDID] = _emit_template_root(writer, GREET_THEN_WAIT_EDID, greet_then_wait_root_record,
+                                                     set_greet_then_wait_fid)
     made[SIT_AT_EDID] = _emit_template_root(writer, SIT_AT_EDID, sit_at_root_record, set_sit_at_template_fid)
+    made[STAND_AT_EDID] = _emit_template_root(writer, STAND_AT_EDID, stand_at_root_record, set_stand_at_fid)
     print('  Created TES4 special records: '
           + ', '.join(f'{k}={v:08X}' for k, v in made.items()))
 

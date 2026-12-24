@@ -55,7 +55,7 @@ def test_the_slots_package_travels_to_the_target():
     assert (pack_sig, quest_sig) == ('PACK', 'QUST')
     subs = _subrecords(pack)
     place = struct.unpack('<iIi', _first(subs, 'PLDT'))
-    assert (place[0], place[1] & 0xFFFFFF, place[2]) == (0, 0xC1, 128)
+    assert (place[0], place[1] & 0xFFFFFF, place[2]) == (0, 0xC1, 200)
     assert b'TES4_TouchCast' in _first(subs, 'VMAD')
     assert [s for s, _ in _subrecords(quest)].count('ALST') == 1
 

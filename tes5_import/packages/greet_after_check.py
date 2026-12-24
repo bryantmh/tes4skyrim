@@ -10,7 +10,7 @@ from ..base.obstacles import code_lines
 from ..base.text_reader import get_formid, get_int, get_str
 
 #: GetStage's CTDA function index, and the package types that greet: Find and Ambush.
-_GET_STAGE, _GREETS = 58, (0, 7)
+_GET_STAGE, _GREETS = 58, (0, 9)
 
 #: The player's reference, the only target of a greeting, and the GREETING topic.
 _PLAYER, _GREETING = 0x14, 0xC8

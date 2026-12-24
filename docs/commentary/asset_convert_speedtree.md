@@ -240,10 +240,40 @@ seed-0 dumps measured 2026-12-13 for `shrubvinemaplesu`: 259,360, 264,348 and
 so random seed-0 geometry gave every downloader cache misses around them.
 
 <a id="dump-cache-keyed-by-bytes"></a>**A dump is named
-`<stem>_<seed>_<sha1 of the .spt bytes>.bin`.** Named by stem and seed only, a
+`<stem>_<seed>_<sha1 of the .spt bytes>_k.bin`.** Named by stem and seed only, a
 dump made from a loose override (a Vortex mod deploys
 `Trees\ShrubVineMapleSU.SPT`, same size, different bytes) was reused for the
 archived `.spt`, so an archives-only conversion still built the mod's tree.
+
+### <a id="which-trees-are-solid"></a>Which trees are solid
+
+**Code:** `asset_convert/speedtree/spt_solid.py`. The source game (Oblivion.exe `0x5637de`; FNV
+`BSTreeModel::CreateGeometry` 0x00667190) takes a tree's collision from `Data\Meshes\Trees\<spt stem>.nif` when that
+file exists. Otherwise it builds one trunk capsule, and only when `CSpeedTreeRT::GetTrunkLength()` exceeds **64.0**
+(`0x5638d8`). A tree that fails both has no collision.
+
+**"Trunk length" is the bare trunk below the lowest branch**, not the whole trunk: the branch builder stores
+`level0[+8] * length` (`0x792dc0`), and `+8` is the trunk's branch-generation First (`child_first`). Measured
+2026-12-22 on all 162 distinct `.spt` files of Oblivion and Nehrim: the engine returns 0 for exactly the 52 whose
+trunk has `child_first` 0, and that is the only one of 111 authored fields that separates them. All 17 converted trees
+that ship their own collision NIF fail the 64 test, and Bethesda placed `LandscapeTreeEnglishOakUnique01Collision` at
+Chorrol's Great Oak, which also reads 0.
+
+We use the rule only to decide **whether** a tree is solid. A solid tree keeps the bark mesh (strips of radius 5 or
+more), which is better than the source's pole. A tree that is not solid ships no collision and no `BSXFlags`, like all
+57 vanilla `BSLeafAnimNode` landscape plants without collision.
+
+The harness writes the engine's value as the dump's last 8 bytes (`SPTK`, float32, engine units); `_k` in the dump's name
+marks that format. Workers whose trees share an `.spt` and seed share the dump, so it is written under a temporary name
+and moved into place (read half-written, it failed `treejuniper01` on 2026-12-22). The rest of the dump is unchanged: all 387 tree variants compared byte for byte equal.
+
+| | Tree variants losing collision | Placed references | Cells |
+|---|---|---|---|
+| Nehrim.esm | 93 of 245 | 32,212 of 94,582 | 2,206 |
+| Oblivion.esm | 48 of 142 | 40,467 of 141,612 | 4,819 |
+
+Before this, every tree was solid, so plants the player walks through in the source blocked them and the test walks
+(Arktwend, cell 001B38DE).
 
 ### 3.4 Scale — `WORLD_SCALE = 10.0` CONFIRMED
 

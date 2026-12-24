@@ -45,6 +45,8 @@ TOKEN = re.compile(r'#?\w+')
 MOVE_ONTO = re.compile(r'^player\.moveto ([0-9A-F]{8})$', re.I)
 #: A resolved `player.moveto <target> aside <caster>`.
 MOVE_ASIDE = re.compile(r'^player\.moveto ([0-9A-F]{8}) aside ([0-9A-F]{8})$', re.I)
+#: A resolved `player.cast <spell> <target> <hand>`.
+CAST_AT = re.compile(r'^player\.cast [0-9A-F]{8} ([0-9A-F]{8})\b', re.I)
 #: How far off the caster's line the player steps.
 ASIDE = 120.0
 #: How far in front of an actor the player lands: the runner's `kTalkStandOff`.
@@ -289,9 +291,24 @@ def resolved_line(text: str, names: Names) -> str:
     return command if ref is None else '%s.%s' % (ref, command)
 
 
-def ground_spot(bridge: Bridge, ref: int) -> tuple:
-    """(x, y) of a reference in the running game."""
-    return tuple(float(NUMBER.search(bridge.console('GetPos %s' % axis, ref=ref)).group(1)) for axis in 'xy')
+def ground_spot(bridge: Bridge, ref: int, axes: str = 'xy') -> tuple:
+    """The position of a reference in the running game, on `axes`."""
+    return tuple(float(NUMBER.search(bridge.console('GetPos %s' % axis, ref=ref)).group(1)) for axis in axes)
+
+
+def aim_cast(bridge: Bridge, command: str, names: Names) -> None:
+    """Turns the player to the actor a `player.cast <spell> <actor>` goes at, up or down as well.
+
+    See: docs/commentary/headless_testing.md#a-cast-is-aimed
+    """
+    cast = CAST_AT.match(command)
+    target = int(cast.group(1), 16) if cast else PLAYER
+    if target == PLAYER or target not in names.actors():
+        return
+    (tx, ty, tz), (px, py, pz) = (ground_spot(bridge, ref, 'xyz') for ref in (target, PLAYER))
+    away = math.hypot(tx - px, ty - py)
+    bridge.console('player.setangle z %.1f' % (math.degrees(math.atan2(tx - px, ty - py)) % 360))
+    bridge.console('player.setangle x %.1f' % math.degrees(math.atan2(pz - tz, away)))
 
 
 def step_aside(bridge: Bridge, target: int, caster: int) -> str:
@@ -348,6 +365,7 @@ def console(bridge: Bridge, text: str, names: Names) -> tuple:
         """The engine's output for the resolved line."""
         ref, command = resolved(text, names)
         command = clear_landing(bridge, command, names)
+        aim_cast(bridge, command, names)
         return bridge.console(command, ref=None if ref is None else int(ref, 16))
 
     try:
@@ -442,6 +460,12 @@ def answer(bridge: Bridge, request: dict, names: Names) -> str:
     return verdict
 
 
+#: What Papyrus says when a script kills the player under god mode.
+PLAYER_KILLED = '(00000014): is invulnerable and cannot be killed'
+#: The condition that counts those kills in the running case.
+GAME_OVER = re.compile(r'^GameOver\s*==\s*0$', re.I)
+
+
 class PapyrusLog:
     """The Papyrus log's error lines, read as they arrive."""
 
@@ -449,6 +473,16 @@ class PapyrusLog:
         """Starts at the log's current end."""
         self.path = path
         self.offset = os.path.getsize(path) if os.path.exists(path) else 0
+
+    def game_overs(self) -> int:
+        """How often a script has killed the player, whom god mode keeps alive, since the last case's errors were read.
+
+        See: docs/commentary/headless_testing.md#a-scripted-game-over
+        """
+        seen = self.offset
+        kills = sum(PLAYER_KILLED in line for line in self.new_errors())
+        self.offset = seen
+        return kills
 
     def new_errors(self) -> list:
         """The error lines written since the last call."""

@@ -21,4 +21,7 @@ namespace tesruntime {
 // messaging interface, task interface or a native is missing.
 bool InstallSpin(SKSEMessagingInterface* messaging);
 
+// One tick of every reference being turned or moved, on the game thread.
+void TickSpins();
+
 }  // namespace tesruntime

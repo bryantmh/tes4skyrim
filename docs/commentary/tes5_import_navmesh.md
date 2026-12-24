@@ -2265,6 +2265,29 @@ the per-plugin copy**, so after an import-side change the game still loads the
 older AutoConvertLOD mesh until a LOD run regenerates it. Verify the copy that
 actually wins before concluding a cloud-bank change had no effect.
 
+## <a id="one-main-mesh-per-cell"></a>One main mesh per cell, the others are islands (2026-12-23, confirmed in game)
+
+**Code:** `tes5_import/base/navmesh_islands.py`, `tes5_import/navmesh/navi.py`, `tools/navmesh/navm_patch.py`
+
+**Symptom:** Nehrim MQ12, Haimon stands on the mine-cart platform for good instead of leading the player through
+`ZwergenMine` to the lift. His route needs two load doors, and the cell between them (`ZwergenMine`, two navmeshes)
+is unloaded. A target one door away works, and so does the full route once the player has visited the middle cell.
+
+**Cause:** while a cell is unloaded the engine has only its NAVI entries to plan with. Vanilla `Skyrim.esm` gives
+every pathing cell exactly ONE entry that is not an island: 582 of 582 interiors (180 of them hold several meshes)
+and 6,215 of 6,215 exterior squares. Every other mesh (8,664 entries) has flag `0x20` and its Island Data: bounds,
+triangles, vertices. We wrote every mesh as a main one, so 99 Nehrim interiors had two or more.
+
+**Rule:** the main mesh is the one with the most triangles among those with a door, else the one with the most
+triangles; the others become islands with their own outline. Nothing authored names the main mesh. On vanilla's 180
+interiors this picks the same mesh in 159; the largest area alone picks it in 157. No navmesh record changes, only NAVI.
+
+**In game** (an NPC told to walk through two load doors, the middle cell unloaded): Haimon crosses both doors to the
+lift; `Schattenzitadelle04` went from 4-95 units to 325, the mine station from 1 to 449.
+
+**Not the cause of this:** our Door Links also name ordinary doors (930 in Nehrim, 2,252 in Oblivion; vanilla 0 of
+1,703). Removing them everywhere left Haimon standing.
+
 ## <a id="split-only-the-meshes-that-need-it"></a>Split only the interiors that actually need it
 
 **Code:** `navmesh/split.py` — `split_disconnected_interiors`,
@@ -4719,7 +4742,37 @@ These bases are NOT left out of the navmesh build the way a self-removing base i
 stair is a floor in one of its states, and vanilla's bridges keep their navmesh and only carry the flag.
 So the generated navmesh does not change; only the base records do.
 
-### <a id="a-removed-obstacle-is-bridged"></a>The pathgrid is bridged across a removed obstacle
+### <a id="a-path-toggle-that-is-a-floor"></a>A path-toggling base people walk on is no obstacle
+
+**Code:** `asset_convert/collision/end_pose.py`, `base/path_floors.py`, `base/obstacles.set_floor_bases`
+
+The engine cuts an Obstacle's whole footprint while it is enabled, whatever its pose. A lowered drawbridge
+therefore closed the way it carries for good. Nehrim's MQ10 monastery bridge (`BergklosterZugbruecke`): the guard
+Akarus walked to the edge of the lowered deck and stood there (engine package 36, movement blocked) and never
+greeted the player. Measured on the same build: flag cleared on that base alone, he crosses and greets; the two
+side posts without collision, still blocked; the navmesh lifted 10 units off the deck, still blocked.
+
+The pathgrid says which bases are floors. It links points to the object (`RefMap`, TES4 PGRL). At a gate they stand
+on the ground in front of it; on a bridge or stair they stand on the object. So a path-toggling base loses the flag
+when a quarter of its linked points stand on its own collision at the end of one of its clips: the surface lies from 96
+below to 16 above the point (points float over the floor) and reaches 24 units round it (a wall sunk flush into
+the floor has only a thin top). Shares measured: bridges, stairs and trap floors 28% to 100%, strays at a secret door, the obelisk
+crystals and a bridge gate 3% to 14%. A base with no linked points keeps the flag. It loses the flag on 4 of
+Nehrim's 60 path-toggling bases, 10 of Oblivion's 85 and 2 of Knights' 9.
+
+#**A cut takes a false drop link off a frozen cell (2026-12-23).** A frozen patch does not remove the generator's
+drop links: `_carry_ledges` moves each to its heir. Nehrim's `ErothinKerker02` kept one from the side of the spiral
+stair (-442, 3134, 6967) to the floor 240 below, into the gap between stair and pillar, and Melvin wedged there
+(MQ09 160). A `cuts` row over the generated lip triangle drops the link before the frozen triangles go back in, so the
+mesh itself is unchanged (1,523 triangles, links 2 -> 0).
+
+**A pinned tunnel: Nehrim's `CahbaetKanalisationPart01` (2026-12-23).** The generated mesh of the sewer MQ13 leads
+through ended in two pieces 88 units apart at the bend near (3950, -415, 230), where the floor is continuous, and was
+only 17 to 30 units wide at x 2032 to 2145 and x 3415 to 3907. The only route from the entrance to the gate left the
+cell, so Dratis and the player never got there (stage 60). Three `pin_region.py` patches join and widen it over
+measured floor (wall clearance 26 or more); `mesh_clean.py` 0/0/0/0; `mq13_sewer` passes in 285 ticks.
+
+## <a id="a-removed-obstacle-is-bridged"></a>The pathgrid is bridged across a removed obstacle
 
 **Code:** `navmesh/obstacle_bridge.py`, `pool._obstacles_by_cell`, `from_pgrd._cell_geometry`
 

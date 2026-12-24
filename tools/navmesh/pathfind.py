@@ -55,6 +55,7 @@ class World(object):
         with open(esm, 'rb') as fh:
             data = fh.read()
         self.navs, self.by_grid, self.by_cell, self.cell_names = {}, defaultdict(list), defaultdict(list), {}
+        self.cells_named = defaultdict(list)
         self.xtel, self.door_tri, self.tri_door, self.interior_of = {}, {}, {}, {}
         world_names = {}
         for rec, stack in walk(data, b'WRLD', b'NAVM', b'CELL', b'REFR'):
@@ -65,7 +66,9 @@ class World(object):
             if rec.sig == b'CELL':
                 for name in (subs.get(b'EDID'), subs.get(b'FULL')):
                     if name and not stack.worldspace:
-                        self.cell_names[name.split(b'\0')[0].decode('cp1252', 'replace').lower()] = rec.form_id
+                        low = name.split(b'\0')[0].decode('cp1252', 'replace').lower()
+                        self.cell_names[low] = rec.form_id
+                        self.cells_named[low].append(rec.form_id)
                 continue
             if rec.sig == b'REFR':
                 if b'XTEL' in subs:
@@ -92,7 +95,9 @@ class World(object):
             self.tri_door[(nav.fid, ti)] = ref
 
     def meshes_at(self, x, y, interior=None):
-        """The interior's navmeshes, else the exterior grid square's."""
+        """The interior's navmeshes (its name or FormID), else the exterior grid square's."""
+        if isinstance(interior, int):
+            return self.by_cell.get(interior, [])
         if interior:
             return self.by_cell.get(self.cell_names.get(interior.lower()), [])
         return self.by_grid.get((int(x // CELL), int(y // CELL)), [])

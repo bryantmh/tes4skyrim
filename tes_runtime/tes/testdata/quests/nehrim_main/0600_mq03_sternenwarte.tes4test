@@ -19,6 +19,8 @@ end
 # chargen menu: `pick` names a BSGN FULL), says MQ03Merzul01, sets 11, casts the
 # weather spell (SpellMQ03Wetteraenderung sets 15) and starts a conversation with the player.
 case observatory_merzul_greets
+approach MerzulSanktumRef
+wait 30
 activate MerzulSanktumRef
 hear 300 MerzulSanktumRef da seid Ihr ja
 pick Der Paladin

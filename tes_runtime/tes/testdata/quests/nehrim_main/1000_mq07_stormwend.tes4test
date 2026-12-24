@@ -29,6 +29,7 @@ case mq07_kim_joins
 console player.moveto MQ07KimStartMarker
 wait 60
 approach KimFermaleRef
+wait 30
 activate KimFermaleRef
 hear 300 KimFermaleRef Ah, da seid Ihr
 until 600 GetStageDone MQ07 10
@@ -92,6 +93,7 @@ case mq07_to_the_ship
 console player.moveto MQ07BessYKapitaenMarker
 until 3600 GetStageDone MQ07 60
 approach MaatChristianRef
+wait 30
 activate MaatChristianRef
 hear 300 MaatChristianRef hab ihrs also doch geschafft
 until 600 GetStageDone MQ07 65
@@ -125,6 +127,7 @@ console player.moveto MQ07BessyDoorArktwend
 activate MQ07BessyDoorArktwend
 until 900 player.GetInCell MQ07Bessy == 0
 walk KaeptnBleiRef
+wait 30
 activate KaeptnBleiRef
 hear 600 KaeptnBleiRef Das ist also Arktwend
 until 600 GetStageDone MQ07 85

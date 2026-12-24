@@ -42,7 +42,6 @@ CTDA condition translation lives in dialog_conditions.py.
 
 import re
 import struct
-from collections import defaultdict
 
 from ..base.master_export import records_of
 from ..base.text_reader import (get_formid_index_offset, info_result_script,
@@ -104,32 +103,6 @@ DIAL_TYPE_MISC = 6
 # ===========================================================================
 # QUST conversion
 # ===========================================================================
-
-
-
-
-
-
-
-
-
-
-
-
-
-""" TES4 CTDA function indices used when resolving quest-target stage gates. """
-_FUNC_GET_STAGE = 58
-_FUNC_GET_STAGE_DONE = 59
-
-# CTDA operator = the top 3 bits of the type byte.
-_CTDA_OPS = {
-    0x00: lambda a, b: a == b,
-    0x20: lambda a, b: a != b,
-    0x40: lambda a, b: a > b,
-    0x60: lambda a, b: a >= b,
-    0x80: lambda a, b: a < b,
-    0xA0: lambda a, b: a <= b,
-}
 
 
 

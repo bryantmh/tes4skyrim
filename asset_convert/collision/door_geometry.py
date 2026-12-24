@@ -101,7 +101,7 @@ def _interp_pose(itp):
     if dr is not None and abs(getattr(dr, 'w', 3e38)) < 1e30:
         R = quat_mat(dr.w, dr.x, dr.y, dr.z)
     d = getattr(itp, 'data', None)
-    if d is not None:
+    if d is not None and hasattr(d, 'translations'):
         rot = _final_key_rotation(d)
         if rot is not None:
             R, keyed = rot, True
@@ -112,13 +112,12 @@ def _interp_pose(itp):
     return R, T, keyed
 
 
-def _close_pose_overrides(data):
-    """{node name: (R|None, T|None, keyed)}: each node's local transform in the CLOSED pose.
+def end_pose(seq):
+    """{node name: (R|None, T|None, keyed)}: each node's local transform at the END of a sequence (None: no sequence).
 
-    Read off the 'Close' sequence's final key values, else the interpolator's
-    own finite transform; `keyed` marks the moving leaf, not a retargeted frame.
+    Read off the final key values, else the interpolator's own finite transform; `keyed` marks a
+    moving node, not a retargeted frame.
     """
-    seq = _close_sequence(data)
     out = {}
     for cb in (getattr(seq, 'controlled_blocks', None) or []) if seq is not None else ():
         nn = pal_name(getattr(cb, 'string_palette', None),
@@ -132,8 +131,8 @@ def _close_pose_overrides(data):
     return out
 
 
-def _node_local(node, o):
-    """(local rotation, local translation) of `node`; the Close-pose override `o` wins.
+def node_local(node, o):
+    """(local rotation, local translation) of `node`; the pose override `o` wins.
 
     A node's stored rows are the row-vector form (`v @ R`), so they are
     transposed into the column-vector form `quat_mat` and `_shape_box` use.
@@ -176,7 +175,7 @@ def _door_shapes(node, frame, keyed, ovr, out):
         name = name.decode('ascii', 'replace')
     o = ovr.get(name)
     keyed = keyed or bool(o and o[2])
-    lr, lt = _node_local(node, o)
+    lr, lt = node_local(node, o)
     Tw = [R[i][0] * lt[0] * s + R[i][1] * lt[1] * s + R[i][2] * lt[2] * s + T[i]
           for i in range(3)]
     Rw, sw = mat_mul(R, lr), s * (getattr(node, 'scale', 1.0) or 1.0)
@@ -223,7 +222,7 @@ def door_closed_geometry(data):
 
     See: docs/commentary/tes5_import_navmesh.md#door-closed-pose-cache
     """
-    ovr = _close_pose_overrides(data)
+    ovr = end_pose(_close_sequence(data))
     shapes = []
     for r in data.roots:
         try:

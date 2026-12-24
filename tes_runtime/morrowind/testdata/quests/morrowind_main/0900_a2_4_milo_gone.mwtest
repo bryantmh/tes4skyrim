@@ -45,6 +45,8 @@ end
 
 # Once the player is out, her script moves her to Holamayan, where Gilvas
 # Barelo gives the books. His result adds 50 then 49; the journal only rises.
+# She stays there: her script-given AiWander keeps its centre in the Library,
+# and once walked her back across Vvardenfell within ~300 ticks of the move.
 case a2_4_prophecies
 run
 player->PositionCell 1099 246 -610 0 "Holamayan Monastery"
@@ -56,4 +58,6 @@ choose 1
 expect GetJournalIndex A2_4_MiloGone == 50
 expect player->GetItemCount bk_TheLostProphecy == 1
 bye
+wait 300
+expect "mehra milo"->GetDistance player < 2000
 end

@@ -47,6 +47,7 @@ from tools.disasm import address_lib
 from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
                         silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
+from tools.live.result_lines import ResultReader
 from PIL import Image
 from tools.navmesh import navmesh_rescue
 from asset_convert.ui.menu_art import ICON_SETS, STYLES
@@ -57,7 +58,11 @@ from tools.release.runtime_files import MOD_NAME, MODS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 #: Commit a game must find free to start: the most one was measured to hold (7.4 GB), and room beside it.
-GAME_COMMIT_MB = 8 * 1024
+GAME_COMMIT_MB = int(os.environ.get('TES_TEST_COMMIT_MB') or 8 * 1024)
+#: Address Library ids (tes_runtime/tes/ids.h): TESForm lookup, ObjectReference.GetParentCell, Cell.IsInterior.
+LOOKUP_FORM, REF_PARENT_CELL, CELL_IS_INTERIOR = 14617, 56632, 56056
+#: The player's reference, and where a form keeps its FormID.
+PLAYER_REF, FORM_ID_OFFSET = 0x14, 0x14
 #: Instance 1's folder; instance N > 1 lives in "<this> N" with its own pipe and desktop.
 FIRST_INSTANCE = r'C:\Other Games\Skyrim Test'
 INSTANCE = FIRST_INSTANCE
@@ -1081,7 +1086,7 @@ def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, g
     """The result lines in `path` once its `done` line lands, the game exits or hangs (its runtime log
     unchanged for HUNG_SECONDS and no answer to a console line), or `seconds` pass, answering the runner's requests (`game.respond`)."""
     deadline = time.time() + seconds
-    lines, handled = [], 0
+    lines, handled, reader = [], 0, ResultReader(path, game.encoding)
     respond = game.respond(bridge) if game.respond else None
     log_path = os.path.join(MY_GAMES, 'SKSE', game.log)
     log_state, log_moved = file_state(log_path), time.time()
@@ -1090,7 +1095,7 @@ def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, g
         low = min(low, free_commit_mb())
         if file_state(path) != seen:
             seen = file_state(path)
-            lines = [json.loads(l) for l in tail(path, 10000, game.encoding) if l.strip()]
+            lines += reader.new_lines()
             handled = handle_lines(bridge, path, lines, handled, checkpoints, respond)
         if bridge.unanswered:
             print('GAME HUNG after %d result line(s): no reply to %s' % (len(lines), bridge.unanswered))
@@ -1352,6 +1357,17 @@ class CaseGame:
     encoding: str = 'utf-8'
 
 
+def player_interior(bridge: Bridge) -> int:
+    """Runtime FormID of the interior the player is in, 0 outdoors: only MorrowindRuntime's runner names the cell.
+    See: docs/commentary/headless_testing.md#a-leader-off-the-navmesh"""
+    player = int(bridge.call(id=LOOKUP_FORM, args_=[PLAYER_REF])['result'])
+    cell = int(bridge.call(id=REF_PARENT_CELL, args_=[0, 0, player])['result'])
+    if not cell or not int(bridge.call(id=CELL_IS_INTERIOR, args_=[0, 0, cell])['result']) & 0xFF:
+        return 0
+    data = bridge.readmem(address=cell + FORM_ID_OFFSET, length=4)['hex'].replace(' ', '')
+    return int.from_bytes(bytes.fromhex(data), 'little')
+
+
 def mw_respond(_bridge: Bridge):
     """The line handler for one MorrowindRuntime run: answers a stalled walk's `onmesh` request.
     See: docs/commentary/headless_testing.md#quest-runs"""
@@ -1399,13 +1415,19 @@ def tes4_game() -> CaseGame:
         """The line handler for one run; reads the Papyrus log from its start."""
         papyrus = tes4_cases.PapyrusLog(os.path.join(MY_GAMES, 'Logs', 'Script', 'Papyrus.0.log'))
         quiet = silences.Silences(lengths)
+        on_mesh = mw_respond(bridge)
 
         def reply(line: dict):
             """A request's answer; None for every other line, printing spoken lines, naming a `console` line's
             records by runtime FormID, and noting a case's Papyrus errors and its silences."""
+            if 'onmesh' in line:
+                return on_mesh({**line, 'cell': player_interior(bridge)})
             quiet.note(line)
             if 'judge' in line and silences.QUIET.match(line['judge']):
                 return quiet.judge(line['judge'])
+            if 'judge' in line and tes4_cases.GAME_OVER.match(line['judge']):
+                kills = papyrus.game_overs()
+                return '%d %d' % (not kills, kills)
             if 'speaker' in line:
                 tes4_cases.print_spoken(line, names)
             if 'console' in line:

@@ -1436,6 +1436,20 @@ health, magicka and stamina 3/0/3 (`EncClassAnimalPredator`: 5 health a level) a
 offset used to solve out only the engine's own 5 a level, so a level-10 mountain lion had 205 health instead of 160, and the
 median creature above level 1 had 21 to 32 percent too much, by plugin. The wizard class's 6 magicka a level still comes on top.
 
+### <a id="outsize-health"></a>More than 32,767 health needs a race of its own
+
+**Code:** `tes5_import/actors/creature_levels.py` (`outsize_pool`), `creature_races.py` (`_race_shape`, `start_health`)
+
+An auto-calc actor's health is summed in 16 bits (1.6.1170 `0x3bf8ce`: `add ax`, race start + offset + level bonus, stored
+at `TESNPC+0x1b4`) and read back signed (`0x3c01c5`: `movsx`), so none can have more than 32,767. Raising the level until the
+bonus made up the pool, the old rule, summed to the right number and wrapped: Nehrim's 51,000-health arcane golems read
+-14,536 and loaded dead, so MQ06 stopped at stage 21. Before the class share was solved out they had read about 3,600, alive
+by luck. Without auto-calc the engine reads the race's start as a FLOAT plus the offset (`0x3c01e6`), so such a creature
+clears the flag, keeps its authored level, and wears a variant race `TES4<Edid>RaceHealth<pool>` that starts at its pool.
+The group's own race keeps 50 and its FormID. Nehrim has 13 (the six golems and Melvin's summoned creature of MQ06, the MQ16
+rat, five late bosses); Oblivion and Knights none. A creature with no converted project wears a vanilla race and stops at
+that race's start + 32,767 (MQ34Seelenlicht and MQ38Seelenlicht, 43,136; MQ34Eliath, 34,464).
+
 **Testing by level:** a level-up opens the Morrowind character sheet's level-up screen, which pauses the world, and a creature
 spawned while it is open never gets its abilities. Set `[CharacterSheet] Enabled=0` in the instance's LegacyRuntime.ini first.
 

@@ -906,7 +906,7 @@ def fold_mesh_entries(mesh_dir: str, collision_cache: str, bounds_cache: str,
     """Layer producer entries over both CURRENT caches, parsing no NIF.
 
     Keeps only meshes still on disk, so a removed file drops out as it would
-    from a full scan.
+    from a full scan; a mesh rebuilt without collision loses its old soup.
     See: docs/commentary/tes5_import_pipeline.md#producer-emitted-mesh-entries
     """
     on_disk = {key for _path, key in _list_nifs(os.path.normpath(mesh_dir))}
@@ -914,7 +914,7 @@ def fold_mesh_entries(mesh_dir: str, collision_cache: str, bounds_cache: str,
         bounds = {k: tuple(v) for k, v in json.load(fh).items()
                   if k != _BOUNDS_SCHEMA_KEY}
     with open(collision_cache, 'rb') as fh:
-        collision = _deserialize(fh.read())
+        collision = {k: v for k, v in _deserialize(fh.read()).items() if k not in seed_bounds}
     bounds.update(seed_bounds)
     collision.update(seed_collision)
     _write_mesh_caches({k: v for k, v in collision.items() if k in on_disk},

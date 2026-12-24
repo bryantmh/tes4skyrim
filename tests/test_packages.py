@@ -676,6 +676,14 @@ def test_a_force_greet_never_holds_its_actor():
     assert _pkdt_flags(_pack(0, **find, **{'PTDT.Target': '00001234'}), PackContext()) & 0x200
 
 
+def test_a_script_variable_ends_the_package_it_picks():
+    """MQ09MelvinBeiWolff (own state == 18) drops Continue If PC Near; one picked by a stage keeps it."""
+    by_state = {'ConditionCount': 1, 'Condition[0].Raw': '00000000000090413500000082331d000100000000000000'}
+    by_stage = {'ConditionCount': 1, 'Condition[0].Raw': '00000000000020423a000000c93b1d000000000000000000'}
+    assert not _pkdt_flags(_pack(6, **{'PKDT.Flags': 0x206}, **by_state), PackContext()) & 0x200
+    assert _pkdt_flags(_pack(6, **{'PKDT.Flags': 0x206}, **by_stage), PackContext()) & 0x200
+
+
 def _pkdt_interrupt(rec: dict) -> int:
     """The PKDT interrupt flags convert_PACK writes for `rec`."""
     return struct.unpack_from('<H', _first(_subrecords(convert_PACK(rec, PackContext())), 'PKDT'), 8)[0]
@@ -784,6 +792,22 @@ def test_a_force_greet_holds_the_exit_on_begin():
     vmad = _vmad(convert_PACK(greet, PackContext()))
     assert b'TES4_ForceGreetHold' in vmad and b'Fragment_0' in vmad
     assert _vmad(convert_PACK(walk, PackContext())) == b''
+
+
+def test_a_find_around_the_player_seeks_anywhere():
+    """No location, or one around the player, puts the trigger on the player; a place elsewhere keeps the default."""
+    from tes5_import.packages.converter import NPC_NEAR_RADIUS
+    anywhere = struct.pack('<iIi', 0, 0x14, int(NPC_NEAR_RADIUS))
+
+    def seeks(**place):
+        """Does a Find of the player with this location carry the anywhere trigger?"""
+        rec = _pack(0, **{'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 0, **place})
+        return anywhere in convert_PACK(rec, PackContext())
+
+    assert seeks()
+    assert seeks(**{'PLDT.Type': 0, 'PLDT.Location': '00000014', 'PLDT.Radius': 200})
+    assert not seeks(**{'PLDT.Type': 0, 'PLDT.Location': '00019AB0', 'PLDT.Radius': 2048})
+    assert not seeks(**{'PLDT.Type': 2, 'PLDT.Location': '00000000', 'PLDT.Radius': 4000})
 
 
 def test_hold_fragment_sits_beside_the_done_fragment():

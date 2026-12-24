@@ -25,6 +25,8 @@ from .world_morrowind import (actor_placement_z, held_light_vmad, is_tes3_source
 from .vendor_stock_morrowind import stock_owner
 from .npc_markers_morrowind import final_base, linked_ref_subrecord
 from .items import get_base_origin_shift
+from .loose_bodies import loose_body_vmad
+from .lost_placements import placement_flags
 from ..actors.corpse_pose import ragdoll_subrecord
 from ..actors.starts_dead import STARTS_DEAD_FLAG, starts_dead
 from ..base.land_vertices import vertex_pairs
@@ -998,7 +1000,8 @@ def _refr_head(rec: dict) -> bytes:
     if edid:
         subs += pack_string_subrecord('EDID', edid)
     from ..base.object_scripts import authored_vmad, get_object_vmad
-    subs += held_light_vmad(rec) or authored_vmad(rec) or get_object_vmad(get_formid(rec, 'FormID'))
+    subs += (held_light_vmad(rec) or authored_vmad(rec) or get_object_vmad(get_formid(rec, 'FormID'))
+             or loose_body_vmad(rec))
     vanilla = skyrim_form(rec.get('NAME'))
     name_raw = 0 if vanilla else int(rec.get('NAME', '0') or '0', 16)
     name_fid = vanilla or _refr_base_formid(rec, name_raw)
@@ -1080,7 +1083,7 @@ def convert_REFR(rec: dict) -> bytes:
 
     subs += _refr_data(rec, scale)
 
-    flags = get_int(rec, 'RecordFlags')
+    flags = placement_flags(rec)
     if is_map_marker:
         # Map markers must be persistent references — the map/fast-travel system
         # resolves them outside the loaded cell.  All 397 vanilla markers set it.
@@ -1150,7 +1153,7 @@ def convert_ACHR(rec: dict) -> bytes:
         subs += pack_float_subrecord('XSCL', scale)
     subs += activate_parent_subrecords(rec) + _achr_data(rec)
 
-    flags = get_int(rec, 'RecordFlags')
+    flags = placement_flags(rec)
     if starts_dead(get_str(rec, 'FormID')):
         flags |= STARTS_DEAD_FLAG
     return pack_record('ACHR', get_formid(rec, 'FormID'), flags, subs)

@@ -41,6 +41,10 @@ from core.worker_budget import worker_count
 
 from asset_convert.speedtree.spt_parser import parse_spt, SptTree
 from asset_convert.speedtree.spt_generator import build_tree, TreeGeometry
+from asset_convert.speedtree.spt_solid import drop_collision, is_solid
+from asset_convert.collision.collision_extract import read_nif_data
+from asset_convert.collision.mesh_scan_fragments import close_fragments, set_fragment_dir
+from asset_convert.nif.mesh_scan_emit import record_scan_entry
 from asset_convert.collision.collision_material import set_havok_material
 from asset_convert.nif.nif_flags import BSX_FLAGS_STATIC
 from asset_convert.sources import source_files
@@ -320,6 +324,16 @@ def _make_collision(root, geo: TreeGeometry):
     return co
 
 
+def _add_static_bsx(root) -> None:
+    """Give `root` the BSXFlags of a solid static; vanilla plants without collision carry none."""
+    bsx = NifFormat.BSXFlags()
+    bsx.name = b'BSX'
+    bsx.integer_data = BSX_FLAGS_STATIC
+    root.num_extra_data_list = 1
+    root.extra_data_list.update_size()
+    root.extra_data_list[0] = bsx
+
+
 def build_tree_nif(geo: TreeGeometry, name: str,
                    bark_tex: str, bark_norm: str, leaf_tex: str,
                    tex_idx: dict | None = None) -> bytes:
@@ -330,16 +344,10 @@ def build_tree_nif(geo: TreeGeometry, name: str,
     root.name = name.encode()
     root.flags = NIF_FLAGS
 
-    bsx = NifFormat.BSXFlags()
-    bsx.name = b'BSX'
-    bsx.integer_data = BSX_FLAGS_STATIC
-    root.num_extra_data_list = 1
-    root.extra_data_list.update_size()
-    root.extra_data_list[0] = bsx
-
     co = _make_collision(root, geo)
     if co is not None:
         root.collision_object = co
+        _add_static_bsx(root)
 
     shapes = [make_shape((name + ':Bark').encode(),
                           geo.bark_verts, geo.bark_normals, geo.bark_uvs,
@@ -457,6 +465,8 @@ def convert_one(spt_path: Path, out_path: Path, icon: str = '',
             geo = None
     if geo is None:
         geo = build_tree(tree, seed=seed)
+    if not is_solid(spt_path, geo.clear_trunk):
+        drop_collision(geo)
 
     bark_stem = Path(tree.bark_texture.replace('\\', '/')).stem.lower()
     tex_idx = tex_idx or {}
@@ -484,6 +494,7 @@ def _convert_job(args):
     try:
         convert_one(Path(spt_path), Path(out_path), icon=icon, seed=seed,
                     tex_idx=tex_idx, name=out_name, use_engine=use_engine)
+        record_scan_entry(read_nif_data(Path(out_path).read_bytes()), '/'.join(Path(out_path).parts[-3:]))
         return (out_name, True, None)
     except Exception as e:
         return (out_name, False, f'{Path(spt_path).name}: {e}')
@@ -541,18 +552,25 @@ def _tree_jobs(spt_files, manifest: dict, dst_dir: Path, tex_idx: dict, use_engi
     return jobs
 
 
-def _run_tree_jobs(jobs: list, workers: int) -> dict:
+def _init_worker(namespace: str, scan_dir) -> None:
+    """Give a worker the run's asset namespace and the folder for its mesh-scan fragment."""
+    set_namespace(namespace)
+    set_fragment_dir(scan_dir)
+
+
+def _run_tree_jobs(jobs: list, workers: int, scan_dir) -> dict:
     """Convert every job across `workers` processes; {'ok', 'fail', 'skip'} counts."""
     counts = {'ok': 0, 'fail': 0, 'skip': 0}
     if workers == 1:
-        results = map(_convert_job, jobs)
-        for _name, ok, err in results:
+        set_fragment_dir(scan_dir)
+        for _name, ok, err in map(_convert_job, jobs):
             counts['ok' if ok else 'fail'] += 1
             if err:
                 print(f'  [SPT] ERROR {err}')
+        close_fragments()
         return counts
-    with ProcessPoolExecutor(max_workers=workers, initializer=set_namespace,
-                             initargs=(current_namespace(),)) as pool:
+    with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker,
+                             initargs=(current_namespace(), scan_dir)) as pool:
         for _name, ok, err in pool.map(_convert_job, jobs, chunksize=1):
             counts['ok' if ok else 'fail'] += 1
             if err:
@@ -565,13 +583,14 @@ def convert_spt_directory(src_dir: Path, dst_dir: Path,
                           workers: int | None = None,
                           master_tree_dirs=None,
                           use_engine: bool = True,
-                          manifest: dict | None = None) -> dict:
+                          manifest: dict | None = None,
+                          scan_dir=None) -> dict:
     """Convert all .spt files under `src_dir` into NIFs in `dst_dir`, across processes.
 
-    One NIF per TREE record (named <editorid>.nif, seeded and textured from the record), plus one
-    <sptstem>.nif for unreferenced SPT files. `export_dir` holds TREE.txt and its asset folder the
-    textures (default: `src_dir`'s parent); `manifest` replaces its TREE table. `master_tree_dirs` are
-    searched for .spt its TREE records name but it does not ship. `use_engine`: see convert_one.
+    One <editorid>.nif per TREE record, plus one <sptstem>.nif per unreferenced SPT. `export_dir` (default:
+    `src_dir`'s parent) holds TREE.txt and the textures; `manifest` replaces its TREE table. `master_tree_dirs`
+    are searched for .spt files it names but lacks. `use_engine`: see convert_one. `scan_dir` takes the new bounds
+    and collision for the import (`mesh_scan_fragments`).
     """
     src_dir, dst_dir = Path(src_dir), Path(dst_dir)
     export_dir = Path(export_dir) if export_dir else src_dir.parent
@@ -590,7 +609,7 @@ def convert_spt_directory(src_dir: Path, dst_dir: Path,
     print(f'  [SPT] {len(spt_files)} SPT files, {len(jobs)} tree variants '
           f'({n_records} from TREE records) with {workers} workers...')
     dst_dir.mkdir(parents=True, exist_ok=True)
-    counts = _run_tree_jobs(jobs, workers)
+    counts = _run_tree_jobs(jobs, workers, scan_dir)
     print(f"  [SPT] Done: {counts['ok']} ok, {counts['fail']} fail")
     return counts
 

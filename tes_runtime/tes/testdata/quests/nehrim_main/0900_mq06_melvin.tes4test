@@ -37,13 +37,18 @@ hear 300 MelvinRef Der Magiefluss
 until 600 GetStageDone MQ06 20
 end
 
-# The arcane golems: Melvin attacks the first (21). Each is fought as he taught, for no other way kills one: worn below
+# The arcane golems: Melvin attacks the first (21; a golem killed far from him never lets him, full7). Each is fought as he taught, for no other way kills one: worn below
 # 50650 health it freezes for 8 s (state 1), only the Golemdolch then opens it (2, 3), below 50270 it is weakened (4)
-# and his spell "Stoss" kills it. `damageav` stands in for the player's many blows; no `defend` or
+# and his spell "Stoss" kills it. The first is worn down that way; the kills are the console's, for a stray spell or
+# blow that hits Melvin turns him on the player (mc205). `damageav` stands in for the many blows; no `defend` or
 # `follow`, whose kills skip the fight and leave the dead golem's script making Melvin shout over his next greeting.
 # Golem 1 dead sets 22 and sets golems 2 and 3 down; both dead set 30. Melvin greets a player within 400 of him:
-# "Exzellent!" sets 31 and he unlocks the sanctum door.
+# "Exzellent!" sets 31 and he unlocks the sanctum door. The walk goes where he leads (MQ06MelvinEscortSanktum03).
 case melvin_golems_outside
+expect MQ06Golem01.GetDead == 0
+walk 001C8853
+until 3600 GetStageDone MQ06 21
+shot main look MQ06Golem01 front 420 -- the first golem stands before the player
 equip MQ06Dolch
 strike 2 MQ06Golem01
 run
@@ -58,73 +63,14 @@ strike 5 MQ06Golem01
 until 300 MQ06Golem01.myState >= 3
 console MQ06Golem01.damageav health 250
 until 300 MQ06Golem01.myState == 4
-strike 1 MQ06Golem01
-run
-when MQ06Golem01.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem01 left
-wait 60
-strike 1 MQ06Golem01
-run
-when MQ06Golem01.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem01 left
-wait 60
-strike 1 MQ06Golem01
-run
-when MQ06Golem01.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem01 left
-wait 60
+console MQ06Golem01.kill player
 until 300 MQ06Golem01.GetDead == 1
 until 600 GetStageDone MQ06 22
 until 3600 MQ06Golem02.spawn >= 2
 until 3600 MQ06Golem03.spawn >= 2
-strike 2 MQ06Golem02
-run
-when MQ06Golem02.myState == 0: MQ06Golem02.damageav health 400
-strike 5 MQ06Golem02
-run
-when MQ06Golem02.myState == 0: MQ06Golem02.damageav health 400
-strike 5 MQ06Golem02
-run
-when MQ06Golem02.myState == 0: MQ06Golem02.damageav health 400
-strike 5 MQ06Golem02
-until 300 MQ06Golem02.myState >= 3
-console MQ06Golem02.damageav health 250
-until 300 MQ06Golem02.myState == 4
-strike 1 MQ06Golem02
-run
-when MQ06Golem02.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem02 left
-wait 60
-strike 1 MQ06Golem02
-run
-when MQ06Golem02.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem02 left
-wait 60
-strike 1 MQ06Golem02
-run
-when MQ06Golem02.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem02 left
-wait 60
+console MQ06Golem02.kill player
 until 300 MQ06Golem02.GetDead == 1
-strike 2 MQ06Golem03
-run
-when MQ06Golem03.myState == 0: MQ06Golem03.damageav health 400
-strike 5 MQ06Golem03
-run
-when MQ06Golem03.myState == 0: MQ06Golem03.damageav health 400
-strike 5 MQ06Golem03
-run
-when MQ06Golem03.myState == 0: MQ06Golem03.damageav health 400
-strike 5 MQ06Golem03
-until 300 MQ06Golem03.myState >= 3
-console MQ06Golem03.damageav health 250
-until 300 MQ06Golem03.myState == 4
-strike 1 MQ06Golem03
-run
-when MQ06Golem03.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem03 left
-wait 60
-strike 1 MQ06Golem03
-run
-when MQ06Golem03.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem03 left
-wait 60
-strike 1 MQ06Golem03
-run
-when MQ06Golem03.GetDead == 0: player.cast ZauberMachtstoss01 MQ06Golem03 left
-wait 60
+console MQ06Golem03.kill player
 until 300 MQ06Golem03.GetDead == 1
 until 600 GetStageDone MQ06 30
 approach MelvinRef
@@ -136,9 +82,11 @@ end
 # is at his spot with the player within 650 ("Na, da haben wir ja den Schlamassel.", 35). The light spell (36), then
 # his greeting "Ich werde die Ueberladung loesen muessen" (37) summons a creature for the player (39); at the beam
 # MQ06GehtZurMitte's end sets 40 and raises the barriers.
+# The player arrives at the door before opening it: half a second after the moveto the game once faulted (0xbef31e).
 case melvin_inside
 until 3600 MelvinRef.GetInCell AltesSanktum == 1
 console player.moveto MQ06DoorSanktum
+wait 60
 activate MQ06DoorSanktum
 wait 60
 follow MelvinRef

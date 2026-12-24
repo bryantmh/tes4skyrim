@@ -568,3 +568,14 @@ literal, which `%.4f` expands to 40 digits), and the worldspace baked zero `.bto
 
 FLT_MAX is finite, so `isfinite()` alone does not catch it. Clamping at this one choke point fixes
 every float consumer at once.
+
+## <a id="a-placement-outside-the-world"></a>A placement outside the world is written disabled
+
+**Code:** `tes5_import/record_types/lost_placements.py`
+
+Nehrim authors 23 references at impossible positions (22 REFR and one ACHR, mostly Y = 8.94e17 from a slip in the CS), Fallout 3
+one, the other games none (2026-12-23 census of every export). Oblivion never shows them. Skyrim does not accept such a
+position: it puts the reference on a marker of the cell. In `ZwergenHalle` the cave wall `001E57C4` landed across the king's
+archway, solid, so Haimon ran his greeting package against it and MQ12 stopped at stage 50. Whether and where one lands
+differs from game to game, so the case had passed many times. The record is kept with its position and gets Initially
+Disabled. No script, package or link names any of them.

@@ -28,9 +28,12 @@
 #include "log.h"
 #include "movie.h"
 #include "peers.h"
+#include "spin.h"
+#include "test_camera.h"
 #include "test_list_locks.h"
 #include "test_menu_clock.h"
 #include "test_runner.h"
+#include "test_voices.h"
 #include "ui_message.h"
 
 namespace tesruntime {
@@ -75,9 +78,28 @@ constexpr int kWalkStillTicks = 10;
 constexpr int kWalkRetryTicks = 300;
 // An actor's movement controller, the controller's interface of its path arbiter, and the arbiter's state (1.6.1170).
 constexpr std::size_t kOffMovement = 0x150, kOffArbiter = 0xB8, kOffPathState = 0x48;
+// The arbiter's request and path, the request's goal, and the path's points: array, count, size of one.
+constexpr std::size_t kOffPathRequest = 0x50, kOffPath = 0x58, kOffPathGoal = 0x58, kOffPathPoints = 0x90,
+                      kOffPathCount = 0xA0, kPathPointSize = 72;
+constexpr std::int32_t kPathComplete = 3;
+// How near its goal a path ends, and how far past it a long step carries the walker.
+constexpr float kAtGoal = 64.0f, kOverrunMost = 400.0f;
+// The melee attack state in ActorState1: 0 none, 2 swing, 4 next attack.
+// The engine's own package that takes an NPC out of the player's way: its type, where a package keeps that, where an
+// actor keeps its process, and the call that names the package a process runs.
+constexpr std::uint8_t kStepAsidePackage = 32;
+constexpr std::size_t kOffPackageType = 0x24, kOffProcess = 0xF8;
+constexpr std::uint64_t kRunningPackage = 39155;
+constexpr std::uint32_t kSwingShift = 28, kSwinging = 0xFu << kSwingShift;
 constexpr std::int32_t kPathFailed = 0;
 // Units the player moves in a tick that count as walking.
 constexpr float kWalkMoved = 2.0f;
+// A walk still within kWalkHeadway of where it was kWalkHeldTicks ago (a walker covers that in 3) is held; a follower
+// in the way is stepped past, kWalkPasts times a walk at most.
+// See: docs/commentary/headless_testing.md#a-follower-in-the-way
+constexpr float kWalkHeadway = 1000.0f;
+constexpr int kWalkHeldTicks = 150;
+constexpr int kWalkPasts = 10;
 // Full speed: the player runs, as a player does.
 constexpr float kWalkSpeed = 1.0f;
 // `approach`, as MorrowindRuntime's: no move within talking reach; otherwise
@@ -116,6 +138,7 @@ struct Calls {
     RefCallFn startSneaking = nullptr;
     RefFormFn currentPackage = nullptr;
     RefIntFn combatState = nullptr;
+    void* (*runningPackage)(void* process) = nullptr;
     char* boxQueue = nullptr;
     void (*toggleSleep)(bool sleeping) = nullptr;
 };
@@ -149,6 +172,10 @@ struct Walk {
     float last[3] = {};
     int still = 0;
     int wait = kWalkStillTicks;
+    // Where the player last made headway, the ticks since, and the followers stepped past.
+    float headway[2] = {};
+    int held = 0;
+    int past = 0;
 };
 
 Walk g_walk;
@@ -331,7 +358,8 @@ void* StackList(void* actor, void* item) {
 }
 
 // The player equips `id` (an item base) from their own inventory as a click in the Inventory Menu does: with the
-// stack's ExtraDataList, so the item's own script hears OnEquipped.
+// stack's ExtraDataList, so the item's own script hears OnEquipped, and not queued (0x6ca7de passes 0): a queued
+// equip of a MISC is lost.
 void Equip(const std::string& id) {
     void* item = RefNamed(id);
     void* player = Player();
@@ -346,7 +374,7 @@ void Equip(const std::string& id) {
     }
     void* list = StackList(player, item);
     Log("test: equip %s (stack list %s)", id.c_str(), list ? "found" : "none");
-    g_c.equipObject(manager, player, item, list, 1, nullptr, true, false, true, false);
+    g_c.equipObject(manager, player, item, list, 1, nullptr, false, false, true, false);
 }
 
 void PressButton(int button) {
@@ -723,15 +751,37 @@ void WalkStop() {
     g_walk = Walk{};
 }
 
-// Whether the engine has given the player's path up. A player held by an obstacle still has a path, and stays held.
-bool PathDropped(void* player) {
-    void* movement = At<void*>(player, kOffMovement);
+// The path arbiter of `actor`, or null while it is not loaded.
+char* PathArbiter(void* actor) {
+    void* movement = At<void*>(actor, kOffMovement);
     void* arbiter = movement ? At<void*>(movement, kOffArbiter) : nullptr;
-    if (!arbiter) return false;
+    if (!arbiter) return nullptr;
     // The run-time type locator in front of the interface's vtable holds the interface's offset in its object.
     void* locator = At<void**>(arbiter, 0)[-1];
-    const std::int32_t inside = At<std::int32_t>(locator, 4);
-    return At<std::int32_t>(static_cast<char*>(arbiter) - inside, kOffPathState) == kPathFailed;
+    return static_cast<char*>(arbiter) - At<std::int32_t>(locator, 4);
+}
+
+// Whether the engine has given the player's path up. A player held by an obstacle still has a path, and stays held.
+bool PathDropped(void* player) {
+    char* arbiter = PathArbiter(player);
+    return arbiter && At<std::int32_t>(arbiter, kOffPathState) == kPathFailed;
+}
+
+// Whether `actor` finished a path that led to its goal and stands past it; `goal` gets the goal. A step of 90 ms
+// carries a runner 200 units on, and a finished Travel never starts again.
+bool Overran(void* actor, float goal[3]) {
+    char* arbiter = PathArbiter(actor);
+    if (!arbiter || At<std::int32_t>(arbiter, kOffPathState) != kPathComplete) return false;
+    void* request = At<void*>(arbiter, kOffPathRequest);
+    void* path = At<void*>(arbiter, kOffPath);
+    const auto count = path ? At<std::uint32_t>(path, kOffPathCount) : 0u;
+    if (!request || count == 0) return false;
+    const char* last = At<const char*>(path, kOffPathPoints) + (count - 1) * kPathPointSize;
+    std::memcpy(goal, static_cast<char*>(request) + kOffPathGoal, 3 * sizeof(float));
+    const auto* end = reinterpret_cast<const float*>(last);
+    if (std::hypot(end[0] - goal[0], end[1] - goal[1]) > kAtGoal) return false;
+    const float past = std::hypot(RefPositionAxis(g_api.vm, actor, 0) - goal[0], RefPositionAxis(g_api.vm, actor, 1) - goal[1]);
+    return past > kAtGoal && past < kOverrunMost;
 }
 
 // Asks for the path again once the player has stood still, its path dropped, for the walk's wait.
@@ -755,6 +805,23 @@ void RetryPath(void* player) {
     }
 }
 
+// Whether a held walk was carried past the follower in its way; its path is then asked for anew.
+bool PastFollower(void* player) {
+    const float x = RefPositionAxis(g_api.vm, player, 0), y = RefPositionAxis(g_api.vm, player, 1);
+    if (std::hypot(x - g_walk.headway[0], y - g_walk.headway[1]) > kWalkHeadway) {
+        g_walk.headway[0] = x;
+        g_walk.headway[1] = y;
+        g_walk.held = 0;
+        return false;
+    }
+    const auto past = PeerCalls().pastFollower;
+    if (++g_walk.held < kWalkHeldTicks || g_walk.past >= kWalkPasts || !past || !past()) return false;
+    ++g_walk.past;
+    g_walk.held = 0;
+    g_walk.settleTicks = kWalkSettleTicks;
+    return true;
+}
+
 // Whether the walk has arrived, which ends it.
 bool WalkDone() {
     void* player = Player();
@@ -767,6 +834,7 @@ bool WalkDone() {
         WalkStop();
         return true;
     }
+    if (PastFollower(player)) return false;
     if (++g_walk.ticks % kWalkRetryTicks == 0) RequestPath(player);
     else RetryPath(player);
     return false;
@@ -1030,6 +1098,35 @@ void PlaceHere(const std::string& ref, float x, float y, float z, float zRot) {
     if (place) place(RuntimeId(ref), x, y, z, zRot);
 }
 
+// Undoes what a long step did to a leader who stands still: a swing whose end was lost (it holds the actor in combat
+// with nobody for good) is over, a step out of the player's way that ran past its end ends, and a runner past its goal
+// goes back onto it. False: nothing of the kind holds it, or it fights.
+// See: docs/commentary/headless_testing.md#a-leader-held-by-a-long-step
+bool FreeLeader(const std::string& id) {
+    void* actor = RefNamed(id);
+    if (!actor || At<std::uint8_t>(actor, kFormType) != kFormTypeActor) return false;
+    auto& state = *reinterpret_cast<std::uint32_t*>(static_cast<char*>(actor) + ids::kOffActorState1);
+    const auto combatTarget = PeerCalls().combatTarget;
+    if (!combatTarget || combatTarget(actor)) return false;
+    if (state & kSwinging) {
+        Log("follow: %s is held in swing %u with nobody to fight -- the swing is over", id.c_str(), state >> kSwingShift);
+        state &= ~kSwinging;
+        return true;
+    }
+    void* process = At<void*>(actor, kOffProcess);
+    void* package = process && g_c.runningPackage ? g_c.runningPackage(process) : nullptr;
+    if (package && At<std::uint8_t>(package, kOffPackageType) == kStepAsidePackage && PeerCalls().reevaluate) {
+        Log("follow: %s never ends its step out of the player's way -- its package is picked again", id.c_str());
+        PeerCalls().reevaluate(actor);
+        return true;
+    }
+    float goal[3];
+    if (!Overran(actor, goal)) return false;
+    Log("follow: %s ran past its goal -- back onto (%g, %g, %g)", id.c_str(), goal[0], goal[1], goal[2]);
+    PlaceHere(id, goal[0], goal[1], goal[2], 0.0f);
+    return true;
+}
+
 void HookSubtitles() {
     const std::uintptr_t add = Resolve("SubtitleManager::AddSubtitle", ids::kAddSubtitle, nullptr);
     g_c.addSubtitle = reinterpret_cast<AddSubtitleFn>(add);
@@ -1069,6 +1166,7 @@ bool ResolveCalls() {
     Bind(g_c.moveTo, "ObjectReference.MoveTo", ids::kRefMoveTo);
     Bind(g_c.startSneaking, "Actor.StartSneaking", ids::kActorStartSneaking);
     Bind(g_c.currentPackage, "Actor.GetCurrentPackage", ids::kActorCurrentPackage);
+    Bind(g_c.runningPackage, "AIProcess running package", kRunningPackage);
     Bind(g_c.combatState, "Actor.GetCombatState", ids::kActorCombatState);
     Bind(g_c.boxQueue, "message box queue", ids::kMessageBoxQueue);
     Bind(g_c.toggleSleep, "SleepWaitMenu toggle", ids::kToggleSleepWaitMenu);
@@ -1137,6 +1235,7 @@ void InstallTestRunner() {
     game.distance = Distance;
     game.placeHere = PlaceHere;
     game.nudge = Nudge;
+    game.freeLeader = FreeLeader;
     game.talkingWith = TalkingWith;
     game.dismissNotice = DismissNotice;
     game.talkClicks = 2;
@@ -1152,6 +1251,7 @@ void InstallTestRunner() {
     game.gameMs = GameMs;
     HookSubtitles();
     InstallListLockGuard();
+    KeepActorsUnfaded();
     test::SetTestBackend(game);
     const bool ticking = StartMainThreadTick(kTickMs, test::TickTestRunner) && StartMainThreadTick(1, HeldTick);
     Log("test: runner %s", ticking ? "ticking" : "NOT started (no task interface)");

@@ -1002,6 +1002,22 @@ Function EvaluatePackage(Actor akActor) Global
   akActor.EvaluatePackage()
 EndFunction
 
+; TES4 `evp` drops the running package and picks afresh; Skyrim's EvaluatePackage
+; keeps a Continue If PC Near package (`akHeld`) while the player is in the cell,
+; so an actor on one is reset (SKSE ResetAI) unless it fights or talks to the player.
+; See docs/commentary/tes5_import_package.md#an-evp-ends-a-continue-if-pc-near-hold
+Function PickAgain(Actor akActor, FormList akHeld) Global
+  If !akActor
+    Return
+  EndIf
+  Package running = akActor.GetCurrentPackage()
+  If running && akHeld && akHeld.HasForm(running) && !akActor.IsInCombat() && !akActor.IsInDialogueWithPlayer()
+    akActor.ResetAI()
+  Else
+    akActor.EvaluatePackage()
+  EndIf
+EndFunction
+
 ; From a package's OnEnd fragment: re-checks `akActor`'s packages once `akEnded`
 ; is no longer its current one (at most 2 s later). A re-check made inside the
 ; end left the next package chosen but never started (Baurus at the sewer gate

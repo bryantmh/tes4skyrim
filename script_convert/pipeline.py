@@ -22,7 +22,7 @@ from script_convert.constants import (sanitize_name, papyrus_script_name,
                                      SERVICE_MENU_CALL, UDF_WIDE_TYPES,
                                      is_generated_script_type, script_prefix)
 from script_convert.conversation_sequence import (
-    choice_tested_vars,
+    begin_tests,
     order_writes,
     sequence_gate,
     split_counter_step,
@@ -282,7 +282,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
                     + deploy_export_papyrus(export_dir, output_dir))
     xref = build_xref(export_dir)
     by_type = load_records(export_dir, ('DIAL', 'INFO', 'QUST', 'SCPT', 'NPC_',
-                                        'MESG', 'PACK', 'TERM'))
+                                        'MESG', 'PACK', 'TERM', 'GLOB'))
     _index_lines(by_type, xref)
     _index_script_reads(export_dir, xref)
     unlock_plan = build_unlock_plan(by_type)
@@ -325,7 +325,8 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
                 conversation_starts,
                 build_force_greet_slots(by_type),
                 build_force_flee_slots(by_type),
-                choice_tested_vars(by_type.get('INFO', []), quest_script_vars, quest_edids),
+                begin_tests(by_type, quest_script_vars, quest_edids,
+                            set() if is_fallout_export(by_type) else say_topics),
                 say_to_done_hooks(by_type, say_topics),
                 is_fallout_export(by_type),
                 objective_mirrors(by_type),
@@ -626,6 +627,7 @@ def primed_converter(rec: dict, xref: CrossRefGraph, source: str) -> ScriptConve
     attached = xref.attached_signatures(formid)
     conv.sc.on_book = attached == {'BOOK'}
     conv.sc.on_item = bool(attached & CARRIED_SIGNATURES)
+    conv.sc.picked_up = bool(attached) and attached <= CARRIED_SIGNATURES - {'BOOK'}
     conv.sc.on_object = bool(attached - {'', 'NPC_', 'CREA'})
     return conv
 
@@ -782,26 +784,32 @@ _END_GRACE = 3.0
 _UNVOICED_WAIT = 12.0
 
 
-def _end_watch(begin: list, end: list, length: float) -> list:
+#: OnBegin's opening when a line has several responses: a begin by the pending speaker is only his next response.
+_NEXT_RESPONSE = ['  If TES4_pending > 0 && TES4_speaker == akSpeakerRef', '    Return', '  EndIf',
+                  '  TES4_speaker = akSpeakerRef']
+
+
+def _end_watch(begin: list, end: list, length: float, responses: int = 1) -> list:
     """The two fragments, with OnBegin running a non-empty OnEnd itself when the engine never does.
 
-    Skyrim fires no OnEnd for a line spoken out of the player's earshot,
-    and Oblivion's result script did not depend on being heard. A count of
-    lines begun and not yet ended keeps one INFO's overlapping speakers apart;
-    OnEnd waits (2 s at most) until OnBegin's own steps are done, as a cut line's
-    OnEnd can run while they are under way.
+    A count of lines begun and not yet ended keeps one INFO's overlapping
+    speakers apart; a line of several `responses` counts once. OnEnd waits (2 s
+    at most) until OnBegin's own steps are done, as a cut line's OnEnd can run
+    while they are under way.
     See: docs/commentary/script_convert.md#lost-line-ends
     """
     if len(end) <= 4:
         return begin + end
     wait = length + _END_GRACE if length > 0 else _UNVOICED_WAIT
-    begun = [begin[0], '  TES4_pending += 1', *begin[1:-2], '  TES4_stepped += 1',
+    several = responses > 1
+    begun = [begin[0], *(_NEXT_RESPONSE if several else ()), '  TES4_pending += 1', *begin[1:-2], '  TES4_stepped += 1',
              f'  Utility.Wait({wait:g})', '  If TES4_pending > 0',
              '    Fragment_0(akSpeakerRef)  ; its OnEnd never came', '  EndIf', *begin[-2:]]
     ended = [end[0], '  If TES4_pending <= 0', '    Return', '  EndIf', '  TES4_pending -= 1',
              '  Int TES4_waits = 0', '  While TES4_stepped <= 0 && TES4_waits < 40', '    Utility.Wait(0.05)',
              '    TES4_waits += 1', '  EndWhile', '  TES4_stepped -= 1', *end[1:]]
-    return ['Int TES4_pending', 'Int TES4_stepped', ''] + begun + ended
+    held = ['ObjectReference TES4_speaker'] if several else []
+    return ['Int TES4_pending', 'Int TES4_stepped', *held, ''] + begun + ended
 
 
 def _info_batch(records: list, output_dir: str, xref: CrossRefGraph,
@@ -927,7 +935,7 @@ def _info_fragment_psc(rec: dict, xref: CrossRefGraph, reveals: list,
         service_kind, length,
         fragment_calls((_WORKER_CTX.get('say_to_done') or {}).get((rec.get('ParentDIAL') or '').upper(), ()))
         + goodbye_says(reveals))
-    out += _end_watch(begin, end, length)
+    out += _end_watch(begin, end, length, int(rec.get('ResponseCount') or 1))
     if conv is not None:
         out.extend(conv.get_cell_family_helpers())
     return script_name, '\n'.join(out)
@@ -1129,9 +1137,9 @@ def scan_say_topic_fids(by_type: dict) -> set:
 
 
 def _said_topics(line: str, dial_edids: set) -> set:
-    """The topic EditorIDs (lowercase) one script line's Say / SayTo calls name; SayTo names the target first."""
+    """The topic EditorIDs (lowercase) one script line's Say / SayTo calls name, quoted or not; SayTo names the target first."""
     out = set()
-    for m in _TES4_SAY_RE.finditer(line):
+    for m in _TES4_SAY_RE.finditer(line.replace('"', '')):
         first, second = m.group(2), m.group(3) or m.group(4)
         cand = next((c for c in ((second, first) if m.group(1) else (first,)) if c and c.lower() in dial_edids), '')
         if cand:
