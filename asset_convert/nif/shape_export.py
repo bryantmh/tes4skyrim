@@ -49,6 +49,13 @@ def cut_out(shape, threshold=110):
     shape.bs_properties[1].flags, shape.bs_properties[1].threshold = 4844, threshold
 
 
+def seen_through(shape, solid):
+    """Blend a glass shape over what is behind it, `solid` 0 to 1."""
+    shape.bs_properties[1] = NifFormat.NiAlphaProperty()
+    shape.bs_properties[1].flags, shape.bs_properties[0].alpha = 4333, solid
+    shape.bs_properties[0].shader_flags_2.slsf_2_z_buffer_write = 0
+
+
 def build_shape(name, payload, shader, flags=14):
     """Write normal, UV and indexed triangle arrays for one Blender material."""
     vertices, tris = payload["verts"], payload["tris"]

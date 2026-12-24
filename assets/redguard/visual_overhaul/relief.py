@@ -8,12 +8,12 @@ from functools import lru_cache
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, cKDTree
 
-from building import LONGEST, fanned, raised, sliced, welded
+from building import LONGEST, fanned, raised, settled, sliced, welded
 from inlay import divided, magnified, split_along
 from overhaul_build import source_image
-from refine import corner_normals, unit
+from refine import corner_normals, crosses, unit
 from remodel import Model
 from scans import Stuff, aged, cut, drawn_lines, leveled, smooth_colors
 from setpiece import add_faces
@@ -115,22 +115,27 @@ def mirrored(shape, middle, axis=0):
 
 
 @lru_cache(None)
-def inked(page, ink, ground, level, soft=.32):
-    """How deep each spot of `page` lies in what is painted in the color `ink` over `ground`, in source pixels."""
+def inked(page, ink, ground, level, soft=.32, even=0.0):
+    """How deep each spot of `page` lies in what is painted in the color `ink` over `ground`, in source pixels.
+
+    `even` takes out light and dark broader than that many pixels first.
+    """
     pixels, way = source_pixels(source_image(page)), (np.array(ink) - ground) / 255.0
+    if even:
+        pixels = pixels * (np.array(ground) / 255) / gaussian_filter(pixels, (even, even, 0))
     share = np.clip((pixels - np.array(ground) / 255) @ way / (way @ way), 0, 1)
     on = magnified(gaussian_filter(share, soft), tuple(n * SHARP for n in share.shape)) > level
     away = distance_transform_edt(on) - distance_transform_edt(~on)
     return gaussian_filter(away.astype(np.float32), .3 * SHARP) / FINE
 
 
-def traced(page, ink, ground, level, *areas):
-    """What `page` paints in `ink`, inside the boxes `areas`, as a shape of the carving tools."""
+def traced(page, ink, ground, level, *areas, even=0.0):
+    """What `page` paints in `ink`, inside the boxes `areas`, as a shape of the carving tools; `even` as for `inked`."""
     inside = every(*(box(*area) for area in areas))
 
     def depth(x, y):
         """Distance inside the paint."""
-        found = map_coordinates(inked(page, ink, ground, level), [np.ravel(y) * SHARP - .5, np.ravel(x) * SHARP - .5], order=1, mode="nearest")
+        found = map_coordinates(inked(page, ink, ground, level, even=even), [np.ravel(y) * SHARP - .5, np.ravel(x) * SHARP - .5], order=1, mode="nearest")
         return np.minimum(found.reshape(np.shape(x)), inside(x, y))
     return depth
 
@@ -247,6 +252,21 @@ def emboss(model, shell, page, layers, fineness=5.0, ground=0.0, stain=.05, limi
         whole.rows.setdefault(skin, []).append(rows)
 
 
+def slab(layers, fineness, limit, shell):
+    """A slab with its broad faces carved with `layers` ({page: layers}) and its narrow ones left dressed."""
+    model, shell = Model(), settled(shell)
+    way = np.abs(crosses(shell.points, shell.faces)).argmax(1)
+    broad = way == np.ptp(shell.points, axis=0).argmin()
+    for page in np.unique(shell.page):
+        cut_here = (shell.page == page) & broad & (page in layers)
+        if cut_here.any():
+            emboss(model, shell.pick(cut_here), page, layers[page], fineness, limit=limit)
+        rest = shell.pick((shell.page == page) & ~cut_here)
+        if len(rest.faces):
+            add_faces(model, rest.split(40), 40, .04)
+    return model
+
+
 # ---------------------------------------------------------------------------
 # Ruins
 # ---------------------------------------------------------------------------
@@ -360,3 +380,18 @@ def evened(model, longest):
     """`model` with long edges split, so its baked shading falls off from the corners instead of filling the faces."""
     model.rows = {skin: [split_near(np.concatenate(parts), lambda middles: np.ones(len(middles), bool), longest)] for skin, parts in model.rows.items()}
     return model
+
+
+def loose_stone(spot, size, rng):
+    """A loose stone about `size` across from its middle, sunk a third into the ground at `spot`: a chipped block with its corners off."""
+    ways = np.array(np.meshgrid((-1, 0, 1), (-1, 0, 1), (-1, 0, 1))).reshape(3, -1).T
+    ways = ways[np.abs(ways).sum(1) > 0] / np.linalg.norm(ways[np.abs(ways).sum(1) > 0], axis=1)[:, None]
+    points = ways * rng.uniform(.72, 1.05, (len(ways), 1)) * size * rng.uniform(.6, 1.1, 3)
+    hull = ConvexHull(points)
+    corners = points[hull.simplices]
+    flip = np.einsum("ij,ij->i", np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), corners.mean(1)) < 0
+    corners[flip] = corners[flip][:, ::-1]
+    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normal = np.repeat(normal / np.linalg.norm(normal, axis=1)[:, None], 3, 0)
+    flat = corners.reshape(-1, 3)
+    return np.column_stack([flat + spot + (0, 0, .3 * size), normal, (flat[:, :2] + flat[:, 2:]) / 60 + rng.random(2)])

@@ -1,7 +1,7 @@
 """Picture a remodel beside its source, from the shipped NIF and textures, and measure how well the outlines agree.
 
 Run: python assets/redguard/visual_overhaul/review.py <model>... --out <folder> [--views 30:8,120:8,210:25]
-     [--focus x,y,z,size] [--size 900] [--only-new]
+     [--focus x,y,z,size] [--inside] [--size 900] [--only-new]
 Writes <folder>/<model>.png: the source above, the remodel below, one column per yaw:pitch view.
 """
 import argparse
@@ -64,7 +64,7 @@ def unpack(raw, tag, folder):
         names = [PureWindowsPath(t.decode()).as_posix().lower() for t in shader.texture_set.textures[:2]]
         shapes.append({"file": f"{tag}_{i}.npz", "color": save_texture(names[0], folder),
                        "normal": save_texture(names[1], folder) if tag == "new" and names[1] else None,
-                       "both_sides": bool(shader.shader_flags_2.slsf_2_double_sided)})
+                       "both_sides": bool(shader.shader_flags_2.slsf_2_double_sided), "solid": float(shader.alpha)})
     return shapes
 
 
@@ -83,7 +83,7 @@ def review(name, args):
     rel, raw = sorted(model_references(ARCHIVE, [name]).items())[0]
     plan = {"old": unpack(raw, "old", folder), "new": unpack((OUTPUT / rel).read_bytes(), "new", folder),
             "views": [[float(x) for x in view.split(":")] for view in args.views.split(",")],
-            "focus": [float(x) for x in args.focus.split(",")] if args.focus else None, "size": args.size}
+            "focus": [float(x) for x in args.focus.split(",")] if args.focus else None, "size": args.size, "inside": args.inside}
     (folder / "plan.json").write_text(json.dumps(plan))
     subprocess.run([str(BLENDER), "--background", "--factory-startup", "--python-exit-code", "1", "--python",
                     str(SOURCE / "review_blender.py"), "--", str(folder)], check=True, stdout=subprocess.DEVNULL,
@@ -107,6 +107,7 @@ def main():
     parser.add_argument("--out", default=str(WORK / "review"))
     parser.add_argument("--views", default="30:8,120:8,210:25", help="yaw:pitch pairs in degrees")
     parser.add_argument("--focus", help="x,y,z,size of a close-up instead of the whole model")
+    parser.add_argument("--inside", action="store_true", help="Stand at the focus, in a room, and look out of it")
     parser.add_argument("--size", type=int, default=800, help="Pixels per picture side")
     parser.add_argument("--only-new", action="store_true", help="Leave the source out of the sheet")
     args = parser.parse_args()

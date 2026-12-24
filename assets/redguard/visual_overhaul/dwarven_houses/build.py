@@ -14,7 +14,7 @@ import pages
 from plated import Drawing, carve
 from relief import broken
 from remodel import Family, Look, Model, run
-from setpiece import BULGE, boxed, plain
+from setpiece import BULGE, add_faces, boxed, plain
 
 #: Colors without a drawing: openings stay dark, the rest is bare rock the source left unpainted.
 OPENINGS, BARE = ("080808", "0c0f13"), ("0606c2", "4848ff", "331203", "85c4b7")
@@ -57,6 +57,29 @@ def long_house(shell):
     return building(60.0, shell, 150.0, LONG)
 
 
+#: The drawing at the size of a door a man walks through: a third as deep, and nothing on its edges.
+NEAR = Drawing({page: tuple(replace(layer, height=.34 * layer.height) for layer in layers) for page, layers in DRAWING.layers.items()} | {"23_2": ()})
+
+
+def leaf(shell):
+    """A rune door or a paneled one, seen close: cut finely."""
+    model = Model()
+    carve(model, settled(shell), NEAR, 5.0, (4, 2.4, 1.6, 1.6))
+    return model
+
+
+def steps(shell):
+    """A flight of stone steps, or a slab: its edges worn round by feet, its faces a little uneven."""
+    model = Model()
+    add_faces(model, settled(boxed(shell, BARE, "230_0")).split(30).softened(2, .25, 40), 40, .06)
+    return model
+
+
+def piers(shell):
+    """The two green piers that held the bridge, under what is left of its deck."""
+    return building(16.0, boxed(shell, ("220_1",), "230_0"), 90.0)
+
+
 def basin(shell):
     """The dry fountain: its rim of rough blocks, its scrolled inner wall and the floor cut, nothing torn."""
     model = Model()
@@ -66,7 +89,7 @@ def basin(shell):
 
 STONE, BRONZE = Look(True, glossiness=16, specular=.3), Look(True, glossiness=45, specular=.8, mirror=.35)
 SKINS = pages.SKINS | {page: partial(plain, (8, 8, 8), "smooth", .05) for page in OPENINGS}
-FAMILY = Family("dwarven_houses", {"dr_exen1": partial(building, 12.0), "dr_exhs1": partial(building, 14.0), "dr_exhs2": long_house, "dr_exfnt": basin, "dr_extw1": partial(building, 14.0), "dr_extw2": partial(building, 12.0)},
+FAMILY = Family("dwarven_houses", {"dr_exen1": partial(building, 12.0), "dr_exhs1": partial(building, 14.0), "dr_exhs2": long_house, "dr_exfnt": basin, "dr_brg02": piers, "dr_beam1": partial(building, 14.0), **dict.fromkeys(("dr_step1", "dr_exst1", "dr_exst2"), steps), **dict.fromkeys(("dr_edra1", "dr_edra2", "dr_xdoo2", "dr_exrb1", "dr_exrb2", "dr_exrb3", "dr_exrb4"), leaf), "dr_extw1": partial(building, 14.0), "dr_extw2": partial(building, 12.0)},
                 SKINS, {page: BRONZE if page.startswith("20_") else STONE for page in SKINS}, reach=90.0, shade=.7, thin=(4, 3, 2, 3))
 
 if __name__ == "__main__":

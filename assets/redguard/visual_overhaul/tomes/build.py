@@ -44,7 +44,7 @@ def rim_of(shell):
 
 def loose(torn, ripple, curl, back, pages, shell):
     """A sheet of paper or hide: the source's folds, `ripple` high waves, corners lifted by `curl`, its edge `torn` uneven, `back` its other side."""
-    fine, model = shell.split(1.05), Model()
+    fine, model = shell.split(max(1.05, np.ptp(shell.points, axis=0).max() / 16)), Model()
     points, half = fine.points.copy(), np.abs(fine.points[:, :2]).max(0)
     x, y = points[:, 0], points[:, 1]
     wave = np.sin(.62 * x + .31 * y + .6) + .8 * np.sin(-.27 * x + .74 * y + 2.1) + .5 * np.sin(1.35 * x - .9 * y) + .4 * np.sin(1.1 * x + 1.7 * y + 1.0)
@@ -160,6 +160,34 @@ def plate(shell):
     return model
 
 
+def hung(pages, shell):
+    """A sheet hung on a wall, its printed side toward -y."""
+    flat = Shell(shell.points[:, [0, 2, 1]] * (1, 1, -1), shell.faces, shell.uv, shell.page)
+    model = PAPER(pages, flat)
+    for parts in model.rows.values():
+        for rows in parts:
+            for at in (0, 3):
+                rows[:, at:at + 3] = rows[:, [at, at + 2, at + 1]] * (1, -1, 1)
+    return model
+
+
+def notes(order, shell):
+    """Two sheets of the observer's notes, one lying across the other; `order` gives the lower and the upper."""
+    model, (across, down) = Model(), np.meshgrid(np.linspace(0, 1, 9), np.linspace(0, 1, 9), indexing="ij")
+    for number, name in enumerate(order):
+        corner, right, foot = SHEETS[name]
+        wave = np.sin(3.1 * across + 2.2 * down + number) * np.sin(2.7 * down - across + 2)
+        curl = np.clip(np.abs(across - .5) + np.abs(down - .5) - .72, 0, 1) * (1 + np.sin(4 * across + number)) * (.8 if number else .25)
+        spots = np.array(corner) + across[..., None] * np.array(right) + down[..., None] * np.array(foot)
+        points, uv = np.dstack([spots, .10 + .16 * number + .05 * wave + curl]), np.dstack([across, down])
+        for skin, side in ((name, 1), ("blank", -1)):
+            rows = sheet(points + (0, 0, .015 * side), uv)
+            model.add(skin, rows if rows[:, 5].mean() * side > 0 else sheet(points + (0, 0, .015 * side), uv, True))
+    return model
+
+
+#: Each note sheet's upper left corner, and the ways to its right and lower edges.
+SHEETS = {"note_ring": ((7, -14), (-19, 0), (0, 26)), "note_stars": ((18.6, -4.6), (-19, -6.2), (-7.6, 24.8))}
 JOURNAL = partial(closed, (7.3, 8.5, 1.6), ("rose_clasped", "vines", "rose_spine"), "orange_hide", True)
 SCRAP = partial(loose, .16, .06, .35, "scorched")
 PAPER = partial(loose, .03, .045, .45, "blank")
@@ -175,7 +203,8 @@ MODELS = {
     "rgitem18": partial(PAPER, {"361_2": "letter"}), "rgitem39": partial(PAPER, {"370_1": "maiko"}), "rgitem83": partial(PAPER, {"391_8": "island_west", "391_9": "island_east"}),
     "rgitem84": partial(PAPER, {"380_4": "wanted"}), "rgitem85": partial(PAPER, {"380_12": "plans"}), "rgitem41": partial(SCRAP, {"370_4": "scrap_long"}),
     "rgitem49": partial(SCRAP, {"370_5": "scrap_back", "370_6": "scrap_mark"}), "rgitem50": partial(SCRAP, {"370_3": "scrap_joto"}),
-    "rgitem71": partial(bill, "keep_out", "blank", "blank"), "rgitem72": plate, "xtirsign": partial(bill, "keep_out", "keep_out", "blank")}
+    "rgitem71": partial(bill, "keep_out", "blank", "blank"), "rgitem72": plate, "xwanted": partial(hung, {"380_5": "wanted"}), "xplan": partial(hung, {"380_13": "plans"}),
+    "ob_ers03": partial(notes, ("note_stars", "note_ring")), "ob_ers04": partial(notes, ("note_ring", "note_stars")), "xtirsign": partial(bill, "keep_out", "keep_out", "blank")}
 METAL = Look(glossiness=45, specular=.8, mirror=.45)
 GOLD = Look(glossiness=75, specular=1.1, mirror=.9, cube=CUBES + "ore_gold_e.dds")
 HIDE = Look(glossiness=30, specular=.45)

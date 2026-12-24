@@ -276,6 +276,27 @@ def plans():
     return sheet.printed(92, (.80, .66, .42), tint=.25)
 
 
+def note(key, seed, ring=None):
+    """A sheet of the observatory's notes in a quick hand, its figure drawn below; `ring` is where a cup stood on it."""
+    sheet, words = Sheet(None, image=Image.new("RGB", (190, 256), (225, 210, 180))), TEXTS[key]
+    for number, text in enumerate(words["lines"]):
+        sheet.line(text, 14 + (number * 7) % 3, 22 + 13.4 * number, 11.6, "MTCORSVA.TTF")
+    k, pen = sheet.scale, sheet.draw()
+    stars = [(x * k, y * k) for x, y in words["stars"]]
+    for first, last in words["joined"]:
+        pen.line([stars[first], stars[last]], fill=150, width=3)
+    for number, (x, y) in enumerate(stars):
+        reach = np.where(np.arange(8) % 2, .5, 1.25) * (2.4 if number % 3 else 3.6) * k
+        pen.polygon([(x + r * np.cos(turn), y + r * np.sin(turn)) for r, turn in zip(reach, np.arange(8) * np.pi / 4)], fill=240)
+    skin = sheet.printed(seed, (.82, .74, .58), burnt=.12)
+    if ring:
+        y, x = np.mgrid[:PAGE, :PAGE] / PAGE
+        away = np.hypot((x - ring[0]) * .74, y - ring[1]) + .0022 * noise((PAGE, PAGE), (12, 12), 4, seed + 5)
+        stain = np.exp(-((away - .125) / .0075) ** 2) * np.clip(.75 + .4 * noise((PAGE, PAGE), (5, 5), 3, seed + 6), .2, 1) + .16 * (away < .125)
+        skin.color[:] = skin.color * (1 - stain[..., None] * np.array((.62, .78, .86)))
+    return skin
+
+
 def keep_out():
     """Richton's order that closes an area, stamped with the Empire's dragon."""
     sheet = Sheet("380_2")
@@ -361,7 +382,7 @@ SKINS = {
     "letter": letter, "lore_left": partial(runes, "364_2", "lore_left", "64", 0), "lore_right": partial(runes, "364_3", "lore_right", "65", 1), "elven_left": flask_story, "elven_right": flask_lost,
     "red_left": hunding, "red_right": leki, "flora_left": aloe, "flora_right": herbs, "stars_left": warrior, "stars_right": serpent, "verse_left": daedric, "verse_right": verse,
     "hand_left": partial(journal, "368_9", 63, 1), "hand_right": partial(journal, "368_10", 64, 0), "scrap_long": partial(scrap, "370_4", 72, (6, 40, 200, 174)), "scrap_back": partial(scrap, "370_5", 73, (140, 14, 236, 104)), "scrap_mark": partial(scrap, "370_6", 74, (44, 24, 206, 176), mark=True),
-    "scrap_joto": partial(scrap, "370_3", 75, (134, 88, 226, 166)), "maiko": maikos_map, "island_west": partial(island, 0), "island_east": partial(island, 1), "wanted": wanted, "plans": plans, "keep_out": keep_out, "plaque": plaque, **BOARDS,
+    "scrap_joto": partial(scrap, "370_3", 75, (134, 88, 226, 166)), "maiko": maikos_map, "island_west": partial(island, 0), "island_east": partial(island, 1), "wanted": wanted, "plans": plans, "note_ring": partial(note, "note_ring", 98, (.74, .30)), "note_stars": partial(note, "note_stars", 99), "keep_out": keep_out, "plaque": plaque, **BOARDS,
     **{name: partial(material, LEATHER, tuple(255 * c for c in tone), 20 + len(name), PAGE, .35) for name, tone in HIDES.items()},
     "rose": partial(filigree, "368_2"), "rose_clasped": partial(filigree, "368_1"), "vines": partial(filigree, "368_0", False), "rose_spine": partial(filigree, "368_3", False), "gold": cast_gold, "leaves": leaves,
     "blank": partial(bare, 96, (.79, .66, .45), 0), "scorched": partial(bare, 97, (.76, .60, .36), .95), "bronze": partial(pitted, (.50, .32, .11), 98, 0, (512, 512))}

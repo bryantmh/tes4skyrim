@@ -88,7 +88,7 @@ def orb(size=1024):
 
 SKINS = {"redliquid": partial(liquid, (.50, .022, .016), (.27, .008, .008), (.92, .45, .28), 1), "yellowliquid": partial(liquid, (.74, .62, .05), (.58, .36, .03), (.98, .92, .62), 5),
          "blueliquid": partial(liquid, (.055, .09, .52), (.022, .025, .24), (.55, .72, .95), 9), "greenliquid": partial(liquid, (.035, .20, .025), (.012, .075, .010), (.78, .80, .42), 13),
-         "crystal": crystal, "dark": bottle_glass, "withwater": partial(bottle_glass, (.20, .21, .24)), "withaloe": partial(bottle_glass, (.24, .19, .12)), "powder": half_full,
+         "crystal": crystal, "pane": crystal, "dregs": partial(liquid, (.10, .19, .12), (.05, .10, .06), (.3, .42, .3), 23, 256), "dark": bottle_glass, "withwater": partial(bottle_glass, (.20, .21, .24)), "withaloe": partial(bottle_glass, (.24, .19, .12)), "powder": half_full,
          "cork": partial(material, Stuff("Rock030", .5, relief=1.2, contrast=.6, gloss=.08), (150, 100, 58), 3, 256), "dust": dust_jar, "beaker": engraved, "orb": orb,
          "cloth": partial(material, Stuff("Fabric036", .5, relief=1.6, contrast=1.0, gloss=.1), (74, 92, 56), 81, 512, .3), "cord": partial(material, Stuff("Fabric030", .5, relief=1.4, contrast=.9, gloss=.1), (140, 124, 92), 82, 256),
          "silver": partial(material, Stuff("Metal009", .4, relief=.6, contrast=.7, gloss=.75, hue=.15), (150, 150, 146), 83, 512), "enamel": partial(liquid, (.18, .36, .22), (.12, .26, .15), (.3, .5, .36), 17, 256),

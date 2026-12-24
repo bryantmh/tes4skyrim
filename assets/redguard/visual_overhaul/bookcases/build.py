@@ -8,7 +8,7 @@ import numpy as np
 SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
-from joinery import Joiner, material
+from joinery import Joiner, material, moved, shaped, turned_about
 from remodel import Family, Look, run
 from scans import Stuff
 
@@ -81,6 +81,19 @@ def placed(shell, turn=False, **how):
     return model
 
 
+def bent(shell):
+    """Two bookcases meeting at a blunt corner, a post filling the gap between their backs."""
+    model = Joiner(seed=7)
+    for side in (-1, 1):
+        half = bookcase(shell, half=106.0, deep=64.0, tall=112.0, shelves=((56, 8), (8, 8), (-40, 8)), back=48.0)
+        for skin, parts in half.rows.items():
+            for part in parts:
+                turned_part = moved(turned_about(part[:, :8], -side * 10.9), (side * 104, -17, 0))
+                model.rows.setdefault(skin, []).append(np.column_stack([turned_part, part[:, 8:]]))
+    model.lay("red", shaped, ((-1, 4), (1, 4), (12.6, 67), (-12.6, 67)), -112, 111.6, 2, bevel=.5)
+    return model
+
+
 def post_shelf(shell):
     """Two broad boards let into a pair of square posts, pegged from the side."""
     model = Joiner(seed=4, vary=.12)
@@ -107,7 +120,8 @@ def wall_shelf(shell):
     return model
 
 
-MODELS = {"mg_shlf1": partial(placed, turn=True, half=112.0, deep=64.0, tall=112.0, shelves=((56, 8), (8, 8), (-40, 8)), back=48.0),
+MODELS = {"nccase01": bent, "nccase03": partial(placed, half=128.0, deep=64.0, tall=112.0, shelves=((56, 8), (8, 8), (-40, 8)), back=48.0),
+          "mg_shlf1": partial(placed, turn=True, half=112.0, deep=64.0, tall=112.0, shelves=((56, 8), (8, 8), (-40, 8)), back=48.0),
           "nccase02": partial(placed, half=104.0, deep=64.0, tall=80.0, shelves=((32, 8), (-16, 8)), back=48.0),
           "shelves": post_shelf, "ss_shelf": wall_shelf}
 FAMILY = Family("bookcases", MODELS, SKINS, {name: Look(True, glossiness=45, specular=.55) for name in SKINS}, reach=30.0, shade=.6)

@@ -172,6 +172,15 @@ def pot(source):
     return model
 
 
+def larger(source, build, size):
+    """The same vessel cast `size` times as large, its iron as fine as the small one's."""
+    model = build(source)
+    for parts in model.rows.values():
+        for rows in parts:
+            rows[:, [0, 1, 2, 6, 7]] *= size
+    return model
+
+
 SKINS = {"gray": partial(material, ROCK, (160, 158, 152), 1), "marble": partial(material, MARBLE, (128, 136, 128), 2), "pale": partial(material, MARBLE, (158, 158, 154), 3),
          "clay": partial(material, CLAY, (166, 138, 120), 4), "mortar": partial(material, CLAY, (146, 138, 124), 5, 512), "iron": partial(material, IRON, (50, 52, 58), 6), "cast": partial(material, IRON, (47, 45, 40), 13), "rust": partial(material, IRON, (88, 52, 36), 11, 512, .4), "grip": partial(material, Stuff("Wood051", .5, relief=1.6, contrast=.9, gloss=.35), (74, 38, 24), 12, 256),
          "ash": partial(material, Stuff("Ground054", .6, relief=2.4, contrast=1.1, gloss=.06, hue=.2), (62, 56, 52), 7, 512),
@@ -180,7 +189,7 @@ SKINS = {"gray": partial(material, ROCK, (160, 158, 152), 1), "marble": partial(
          "log": partial(material, Stuff("Bark012", .5, relief=3.4, contrast=1.5, gloss=.08, hue=.4), (44, 33, 28), 10, 512)}
 LOOKS = {**{page: Look(glossiness=16, specular=.25) for page in SKINS}, "ember": Look(glossiness=10, specular=.1, glow=1.5),
          **{page: Look(True, glossiness=40, specular=.8, mirror=.2, cube=STEEL) for page in ("iron", "cast", "rust")}, "marble": Look(glossiness=50, specular=.6), "pale": Look(glossiness=35, specular=.45)}
-MODELS = {"furnpan0": pan, "furnpan2": pot, "picookgr": cooking_pit, "pifrgrt1": partial(grate, line=((-56, -19), (-40, -26), (48, -26), (96, -4)), half=88, posts=48.5, fronts=((-44, 8), (84, 72))),
+MODELS = {"furnpan0": pan, "furnpan1": partial(larger, build=pan, size=1.4), "furnpan2": pot, "furnpan3": partial(larger, build=pot, size=1.46), "picookgr": cooking_pit, "pifrgrt1": partial(grate, line=((-56, -19), (-40, -26), (48, -26), (96, -4)), half=88, posts=48.5, fronts=((-44, 8), (84, 72))),
           "pifrgrte": partial(grate, line=((-56, -19), (-40, -26), (8, -26), (56, -4)), half=104, posts=64, fronts=((-44, 24), (44, 72)))}
 FAMILY = Family("palace_kitchen", MODELS, SKINS, LOOKS, reach=24.0, shade=.6, thin=(.5, .9, 1.5, 1.6))
 

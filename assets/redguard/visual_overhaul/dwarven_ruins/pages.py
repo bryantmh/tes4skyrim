@@ -84,7 +84,18 @@ def beast():
     return (Layer(rim(oval(64, 62, 58), 5.5), 1.5, CARVED), Layer(leaf, 1.8, CARVED, dome=8.0, flat=True))
 
 
-LAYERS = {"283_4": filigree(), "236_1": lattice(), "283_0": beast(), "224_1": framed(), "224_2": tapered(), "238_0": ring_band(1) + ring_band(197), "283_3": roundel()}
+def medallion():
+    """The arch's gilded shield: a rim, a dome in a rolled ring, four studs, a bow over it and the rune under it."""
+    outline = polygon((48, -1), (97, 24), (97, 76), (46, 118), (-1, 76), (-1, 24))
+    runes = every(stroke(2.2, (41, 103), (42, 87), (53, 87), (50, 103)), stroke(1.6, (11, 59), (12, 52), (17, 52), (16, 59)), stroke(1.6, (78, 50), (84, 54), (81, 59)))
+    gold = (168, 102, 24)
+    return (Layer(rim(outline, 5.0), 3.0, GOLD, gold, dome=4.0), Layer(oval(48.5, 51, 12, 12), 8.0, GOLD, (190, 122, 30), dome=40.0),
+            Layer(rim(oval(48.5, 55, 28, 28), 7.0), 5.0, GOLD, (138, 76, 20), dome=16.0), Layer(rim(oval(48.5, 54, 19, 19), 3.0), 2.6, GOLD, gold, dome=6.0),
+            Layer(every(*(oval(x, y, 3.0) for x, y in ((30, 26.5), (67, 26.5), (23, 81), (70, 81)))), 3.4, GOLD, gold, dome=14.0),
+            Layer(stroke(1.8, (31, 24), (38, 19), (48.5, 17.5), (59, 19), (66, 24)), 1.6, GOLD, gold, dome=3.0), Layer(runes, -1.4, GOLD, (52, 26, 8)))
+
+
+LAYERS = {"21_3": medallion(), "283_4": filigree(), "236_1": lattice(), "283_0": beast(), "224_1": framed(), "224_2": tapered(), "238_0": ring_band(1) + ring_band(197), "283_3": roundel()}
 
 
 def drawn(stem, ground, **how):
@@ -97,7 +108,7 @@ def from_bridge(page):
     return run_path(str(Path(__file__).resolve().parents[1] / "dwarven_bridge/pages.py"))["SKINS"][page]()
 
 
-SKINS = {"224_1": partial(drawn, "224_1", ENAMEL, color=DARK), "224_2": partial(drawn, "224_2", ENAMEL, color=DARK),
+SKINS = {"21_3": partial(drawn, "21_3", GOLD, color=(176, 104, 24), scale=12), "224_1": partial(drawn, "224_1", ENAMEL, color=DARK), "224_2": partial(drawn, "224_2", ENAMEL, color=DARK),
          "238_0": partial(drawn, "238_0", STONE, blur=1.0, form=1.0), "283_3": partial(drawn, "283_3", CARVED, scale=16, blur=4.0),
          "283_5": partial(surface, "283_5", CARVED, blur=4.0),
          "223_0": partial(surface, "223_0", STONE, blur=1.2, form=1.2), "223_1": partial(surface, "223_1", STONE, blur=1.2, form=1.2),

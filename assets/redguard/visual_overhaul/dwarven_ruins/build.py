@@ -3,7 +3,6 @@ from pathlib import Path
 import sys
 
 import numpy as np
-from scipy.spatial import ConvexHull
 
 SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
@@ -12,13 +11,13 @@ from building import settled
 import pages
 from parts import lathe
 from remodel import Family, Look, Model, run
-from relief import broken, emboss, evened
+from relief import broken, emboss, evened, loose_stone
 from setpiece import add_faces, boxed
 
 #: The pages that show torn stone or the dirt round a fallen piece.
 TORN = ("223_0", "223_1", "237_0")
 ROUGH = ("220_1", "230_0", "244_0", "283_6")
-FLAT = ("0606c2", "b4705e", "080808", "85c4b7")
+FLAT = ("030d10", "0606c2", "b4705e", "080808", "85c4b7")
 NAMES = ("dr_pil1a", "dr_pil1b", "dr_pil1c", "dr_pil1d", "dr_pil2", "dr_pil3a", "dr_pil3b", "dr_pil3c", "dr_pil4b", "dr_pil4c", "dr_pil4d",
          "dr_pil4e", "dr_pil8", "dr_pil8a", "dr_pil8b", "dr_pil8e")
 #: Where the shaft's page draws its gilded rings (texels down), and the pages without them.
@@ -93,6 +92,22 @@ def rubble(shell):
     return scattered(model, shell.on("237_0")) if (shell.page == "237_0").all() else model
 
 
+def arch(shell):
+    """The gate of rough stone, its gilded shield cut finely."""
+    model = pillar(shell.pick(shell.page != "21_3"))
+    emboss(model, shell, "21_3", pages.LAYERS["21_3"], 5.0, limit=(4, 2.4, 1.6, 1.6))
+    return model
+
+
+def viaduct(shell):
+    """The great fallen bridge, built coarsely for its size: its roundels cut, its slabs torn along their edges."""
+    shell, model = settled(boxed(shell, FLAT, "223_0")), Model()
+    emboss(model, shell, "283_3", pages.LAYERS["283_3"], 40.0, limit=(30, 14, 8, 8))
+    for page in ("220_1", "230_0"):
+        add_faces(model, shell.on(page).split(170), 30)
+    return broken(model, shell.on(*ROUGH).split(120).points, 9.0, 60.0, 90.0, 180.0)
+
+
 def scattered(model, ground):
     """`model` with loose stones lying over the gravel of `ground`, the large ones few."""
     rng = np.random.default_rng(len(ground.faces))
@@ -101,28 +116,13 @@ def scattered(model, ground):
     for face in rng.choice(len(corners), 60, p=area / area.sum()):
         share = rng.dirichlet((1.4, 1.4, 1.4))
         size = 1.4 + 6 * rng.random() ** 4
-        model.add("237_0", stone(share @ corners[face], size, rng), rng.uniform(.6, 1.0))
+        model.add("237_0", loose_stone(share @ corners[face], size, rng), rng.uniform(.6, 1.0))
     return model
 
 
-def stone(spot, size, rng):
-    """A loose stone about `size` across from its middle, sunk a third into the ground at `spot`: a chipped block with its corners off."""
-    ways = np.array(np.meshgrid((-1, 0, 1), (-1, 0, 1), (-1, 0, 1))).reshape(3, -1).T
-    ways = ways[np.abs(ways).sum(1) > 0] / np.linalg.norm(ways[np.abs(ways).sum(1) > 0], axis=1)[:, None]
-    points = ways * rng.uniform(.72, 1.05, (len(ways), 1)) * size * rng.uniform(.6, 1.1, 3)
-    hull = ConvexHull(points)
-    corners = points[hull.simplices]
-    flip = np.einsum("ij,ij->i", np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), corners.mean(1)) < 0
-    corners[flip] = corners[flip][:, ::-1]
-    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    normal = np.repeat(normal / np.linalg.norm(normal, axis=1)[:, None], 3, 0)
-    flat = corners.reshape(-1, 3)
-    return np.column_stack([flat + spot + (0, 0, .3 * size), normal, (flat[:, :2] + flat[:, 2:]) / 60 + rng.random(2)])
-
-
 METAL, STONE = Look(True, glossiness=45, specular=.9, mirror=.35), Look(True, glossiness=15, specular=.3)
-FAMILY = Family("dwarven_ruins", dict.fromkeys(NAMES, pillar) | {f"dr_expl{kind}": column for kind in "abcdef"} | dict.fromkeys(RUBBLE, rubble), pages.SKINS,
-                {page: METAL if page in ("224_1", "224_2", "238_0", "283_4") else STONE for page in pages.SKINS}, reach=60.0, shade=.75, thin=(3, 3, 2, 2.5))
+FAMILY = Family("dwarven_ruins", dict.fromkeys(NAMES, pillar) | {f"dr_expl{kind}": column for kind in "abcdef"} | {"dr_arch1": arch, "dr_flr2": pillar, "dr_brg01": viaduct} | dict.fromkeys((*RUBBLE, "dr_pulp1", *(f"dr_blc0{number}" for number in range(1, 7)), "dr_brg03", "dr_brg04", "dr_brg05", "dr_brg06", "dr_brg07"), rubble), pages.SKINS,
+                {page: METAL if page in ("21_3", "224_1", "224_2", "238_0", "283_4") else STONE for page in pages.SKINS}, reach=60.0, shade=.75, thin=(3, 3, 2, 2.5))
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

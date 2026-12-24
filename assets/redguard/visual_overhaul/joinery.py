@@ -184,7 +184,7 @@ def box(low, high, grain=0, **how):
     return board(start, end, size[across], size[up], np.eye(3)[up], **how)
 
 
-def shaped(outline, low, high, axis, seed=0, bevel=.6, crease=48.0, upright=False):
+def shaped(outline, low, high, axis, seed=0, bevel=.6, crease=48.0, upright=False, tile=TILE):
     """A board cut to a flat `outline` ((k,2) places on the two other axes, in order), from `low` to `high` on `axis`.
 
     The grain runs along the first of the two other axes, or the second when `upright`.
@@ -196,10 +196,10 @@ def shaped(outline, low, high, axis, seed=0, bevel=.6, crease=48.0, upright=Fals
     loops = np.empty((4, len(outline), 3))
     for loop, ring, place in zip(loops, (small, outline, outline, small), (low, low + bevel, high - bevel, high)):
         loop[:, others], loop[:, axis] = ring, place
-    shell_rows = loft(loops, seed, crease=crease)
+    shell_rows = loft(loops, seed, crease=crease, tile=tile)
     offset = np.random.default_rng(seed).random(2)
     flat = np.abs(shell_rows[:, 3 + axis]) > .8
-    shell_rows[flat, 6:] = shell_rows[flat][:, others[::-1] if upright else others] / TILE + offset
+    shell_rows[flat, 6:] = shell_rows[flat][:, others[::-1] if upright else others] / tile + offset
     return shell_rows
 
 

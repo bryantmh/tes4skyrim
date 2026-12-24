@@ -17,7 +17,7 @@ import numpy as np
 from asset_convert.nif.render_shapes import replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
 from core.subprocess_flags import POPEN_FLAGS
-from asset_convert.nif.shape_export import build_shape, cut_out, lighting
+from asset_convert.nif.shape_export import build_shape, cut_out, lighting, seen_through
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
 from asset_convert.nif.rigged import rig_geometry
@@ -33,7 +33,7 @@ BRONZE = "textures" + chr(92) + "cubemaps" + chr(92) + "bronze_e.dds"
 class Look:
     """How a skin is lit: seen from both sides, glossiness, specular strength, light let through, reflection and its map, glow.
 
-    With `cutout` its texture's clear parts are not drawn. `files` (color, normal) are textures of Skyrim's or the swaps', named instead of painted.
+    With `cutout` its texture's clear parts are not drawn; under 1 `solid` it is clear glass. `files` (color, normal) are textures of Skyrim's or the swaps', named instead of painted.
     """
 
     both_sides: bool = False
@@ -45,6 +45,7 @@ class Look:
     files: tuple = ()
     glow: float = 0.0
     cutout: bool = False
+    solid: float = 1.0
 
 
 @dataclass
@@ -141,6 +142,8 @@ def build_shapes(family, name, rows):
             shapes[node].append(build_shape(f"{name}_{skin}", payload, shader))
             if look.cutout:
                 cut_out(shapes[node][-1])
+            if look.solid < 1:
+                seen_through(shapes[node][-1], look.solid)
     every = [shape for part in shapes.values() for shape in part]
     print(f"{name}: {sum(s.data.num_triangles for s in every):,} triangles, "
           f"{sum(s.data.num_vertices for s in every):,} vertices, {len(every)} shapes", flush=True)

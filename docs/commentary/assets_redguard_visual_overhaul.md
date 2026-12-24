@@ -64,7 +64,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `catacomb` | `ctpill01`-`07`, `51`, `b1`, `b3`, `f1`-`f3`, `g1`, `g2`, `torchh01` (the torches' beaded wall plate), the urn pillars `cc#pill1`, `cc#pillb`, `cc#pills`, `ctpil65a`-`c`, `ctpil72a` | in the overhaul, [set piece](#set-pieces) |
 | `tableware` | `ss_obj02`, `ss_obj06` (silver jars), `tv_bottl`, `tv_bmugg` | in the overhaul, [joinery](#joinery) |
 | `graves` | `ncgrav02`, `ncgrav04` | in the overhaul, [joinery](#joinery) |
-| `woven` | `basket01`, `basket02`, `avk_bskt`, `grainstk` (stacked sacks) | in the overhaul, [joinery](#joinery) |
+| `woven` | `avk_bskt`, `basket01`, `basket02`, `grainst1`, `grainstk`, `mkcarp1` | in the overhaul, [joinery](#joinery) |
 | `cooperage` | `mkcrate1`, `barrel`, `cv_brl01` (powder barrel), `tv_barrl` (great cask) | in the overhaul, [joinery](#joinery) |
 | `crossbow` | `dr_xbow`, `campw1`-`6`, `dr_arrow` | in the overhaul, [plates cut like a house's fittings](#houses) |
 | `skeleton` | `skelhead`, `skelvrt1`-`3`, `skelvrt5`-`9`, `skelvrx1`-`7` | in the overhaul, [statue](#statues) |
@@ -72,8 +72,8 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `wagons` | `gypcart`, `gypwheel`, `gypshutr`, `bwaga001`, `gyptent`, `mktent1` | in the overhaul: a [house](#houses) on wheels, [joinery](#joinery), and cloth hung between its seams |
 | `dark_pillars` | `ncpiller`, `ncpillr1`, `ncpill01`, `ncpill02` (Necromancer's Isle) | in the overhaul, [statue](#statues) |
 | `hideout` | `hi_bld1`-`7` with their parts, `hi_int00`-`01` (the cavern), `hi_dock1`, `hi_catw1`-`3`, `hi_dpol1`-`3`, `hi_plnk1`, `hi_pole1`-`4`, `hi_ramp1`, `hi_hst1`, `hi_buoy1`, `window` (smugglers' hideout) | in the overhaul, [houses](#houses) |
-| `furniture` | `tv_seat`, `camp3`, `furnchr1`, `alchair1`, `furntab1`, `furntbl2`, `tv_table`, `alctab01`, `newbed`, `ar_bunk`, `jailbunk`, `ar_chest`, `rr_chest`, `rr_chlid`, `rr_lidded`, `ss_armr` | in the overhaul, [joinery](#joinery) |
-| `dwarven_ruins` | `dr_expla`, `dr_explb`, `dr_explc`, `dr_expld`, `dr_exple`, `dr_explf`, `dr_pil1a`, `dr_pil1b`, `dr_pil1c`, `dr_pil1d`, `dr_pil2`, `dr_pil3a`, `dr_pil3b`, `dr_pil3c`, `dr_pil4b`, `dr_pil4c`, `dr_pil4d`, `dr_pil4e`, `dr_pil8`, `dr_pil8a`, `dr_pil8b`, `dr_pil8e`, `dr_ruba1`-`dr_ruba4`, `dr_rubb1`-`dr_rubb5`, `dr_rubc1`-`dr_rubc3`, `dr_rubd2`, `dr_rubd3`, `dr_rube1`-`dr_rube3`, `dr_rubf1`-`dr_rubf4`, `dr_rubg1`-`dr_rubg3`, `dr_rubh1`-`dr_rubh6` | in the overhaul, [carved pages](#carved-pages) |
+| `furniture` | `alchair1`, `alctab01`, `ar_bunk`, `ar_chest`, `camp3`, `furnchr1`, `furntab1`, `furntbl2`, `island_camp3`, `island_furnchr1`, `island_tv_seat`, `jailbunk`, `mg_chr00`, `mg_chr01`, `mg_chst1`, `mg_chst2`, `necro_jailbunk`, `newbed`, `observat_newbed`, `palace00_ar_bunk`, `palace00_furnchr1`, `redcave_mg_chr00`, `redcave_mg_chr01`, `rr_chest`, `rr_chlid`, `rr_lidded`, `ss_armr`, `tv_seat`, `tv_table` | in the overhaul, [joinery](#joinery) |
+| `dwarven_ruins` | `dr_arch1`, `dr_blc01`-`dr_blc06`, `dr_brg01`, `dr_brg03`-`dr_brg07`, `dr_expla`, `dr_explb`, `dr_explc`, `dr_expld`, `dr_exple`, `dr_explf`, `dr_flr2`, `dr_pil1a`, `dr_pil1b`, `dr_pil1c`, `dr_pil1d`, `dr_pil2`, `dr_pil3a`, `dr_pil3b`, `dr_pil3c`, `dr_pil4b`, `dr_pil4c`, `dr_pil4d`, `dr_pil4e`, `dr_pil8`, `dr_pil8a`, `dr_pil8b`, `dr_pil8e`, `dr_pulp1`, `dr_ruba1`-`dr_ruba4`, `dr_rubb1`-`dr_rubb5`, `dr_rubc1`-`dr_rubc3`, `dr_rubd2`, `dr_rubd3`, `dr_rube1`-`dr_rube3`, `dr_rubf1`-`dr_rubf4`, `dr_rubg1`-`dr_rubg3`, `dr_rubh1`-`dr_rubh6` | in the overhaul, [carved pages](#carved-pages) |
 | `palace_doors` | `pidoor00`-`06` | in the overhaul, [carved pages](#carved-pages) |
 | `necropolis` | `ncgazeb1`-`3`, `ncgaztop`, `nccript1`, `ncwalls`, `ncwalls1`, `ncwalls2` | in the overhaul, [sculpted pages](#sculpted-pages) |
 | `potions` | `xhealth`, `xironsk`, `xstrenth` | in the overhaul, [joinery](#joinery) |
@@ -81,10 +81,10 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `candles` | `candbot1`, `candbot2`, `candtop1` | in the overhaul, [joinery](#joinery) |
 | `mushrooms` | `cv_mush1`, `cv_mush2`, `cv_expl1` | in the overhaul, turned caps with gills |
 | `mages_guild` | `mg_mirr`, `mg_pend1`, `mg_pend2`, `mg_stand`, `mg_tbl00`-`02` | in the overhaul, [joinery](#joinery) |
-| `piers` | `hbdock02`-`08`, `hbdock10` | in the overhaul, [houses](#houses) |
+| `piers` | `hbdock02`-`hbdock08`, `hbdock10`, `ncdock01` | in the overhaul, [houses](#houses) |
 | `plank_doors` | `jaildor1`, `pidoor08`, `pebgdor0`, `pebgdor1` | in the overhaul, [houses](#houses) |
 | `crypt_doors` | `ctdoor01`-`05`, `58`, `b1`, `c1`, `d1`, `cc#39` (tunnel) | in the overhaul, [carved pages](#carved-pages) |
-| `bookcases` | `mg_shlf1`, `nccase02`, `shelves`, `ss_shelf` | in the overhaul, [joinery](#joinery) |
+| `bookcases` | `mg_shlf1`, `nccase01`-`nccase03`, `shelves`, `ss_shelf` | in the overhaul, [joinery](#joinery) |
 | `garden_walls` | `pkwall01`-`05` | in the overhaul, [carved pages](#carved-pages) |
 | `dwarven_bridge` | `drbrida1`, `drbrida2`, `drwall1`-`6`, `drwallr1`, `drwallr2` | in the overhaul, [carved pages](#carved-pages) |
 | `lanterns` | `lantern1`-`5`, `lanthol1` | in the overhaul, glowing glass |
@@ -93,7 +93,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `pavilions` | `plcenter`, `well01` | in the overhaul, [carved pages](#carved-pages) |
 | `tavern_fittings` | `tv_bar`, `tv_kegs`, `tv_rail1`, `tv_rail2` | in the overhaul, [joinery](#joinery) |
 | `trophy` | `pipiggie`, `tv_head` | in the overhaul, [sculpted](#statues) |
-| `palace_kitchen` | `furnpan0`, `furnpan2`, `picookgr`, `pifrgrt1`, `pifrgrte` | in the overhaul, [carved pages](#carved-pages) |
+| `palace_kitchen` | `furnpan0`-`furnpan3`, `picookgr`, `pifrgrt1`, `pifrgrte` | in the overhaul, [carved pages](#carved-pages) |
 | `thassad` | `thashead`, `thassad` | in the overhaul, [sculpted](#statues) |
 | `fire_bowls` | `jc_braze`, `pyre1`, `pyre2` | in the overhaul, [joinery](#joinery) |
 | `vile_trees` | `vr_tree1`, `vr_tree2` | in the overhaul, alpha-tested leaves |
@@ -101,16 +101,16 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `books` | `books01`-`05` | in the overhaul, [joinery](#joinery) |
 | `palace_stairs` | `pifrrail`, `piintbal`, `pintbrst`, `pintcrrl`, `pistbrst`, `pistcrrl` | in the overhaul, [joinery](#joinery) |
 | `rigging` | `hi_chest`, `hi_coil`, `hi_hook`, `hi_line2` | in the overhaul, [joinery](#joinery) |
-| `papers` | `cg_map`, `cg_map1`, `cg_roll`, `mg_book`, `opnbook` | in the overhaul, [maps](#maps) |
+| `papers` | `cg_map`, `cg_map1`, `cg_map2`, `cg_roll`, `mg_book`, `opnbook` | in the overhaul, [maps](#maps) |
 | `counters` | `camp2`, `cg_draft`, `gr_displ`, `ss_count`, `stand` | in the overhaul, [joinery](#joinery) |
 | `pikes` | `rdpike` | in the overhaul, [joinery](#joinery) |
 | `orrery` | `ob_ory00`-`12`, `ob_ory14`-`16` | in the overhaul, [plated machines](#plated-machines) |
 | `scarab` | `scb_*` (15 parts) | in the overhaul, [plated machines](#plated-machines) |
 | `signs` | `sign01`-`08` | in the overhaul, [carved pages](#carved-pages) |
-| `dwarven_houses` | `dr_exen1`, `dr_exfnt`, `dr_exhs1`, `dr_exhs2`, `dr_extw1`, `dr_extw2` | in the overhaul, [plated machines](#plated-machines) |
+| `dwarven_houses` | `dr_beam1`, `dr_brg02`, `dr_edra1`, `dr_edra2`, `dr_exen1`, `dr_exfnt`, `dr_exhs1`, `dr_exhs2`, `dr_exrb1`-`dr_exrb4`, `dr_exst1`, `dr_exst2`, `dr_extw1`, `dr_extw2`, `dr_step1`, `dr_xdoo2` | in the overhaul, [plated machines](#plated-machines) |
 | `ngasta_tower` | `nt_tower` | in the overhaul, [houses](#houses) and [carved pages](#carved-pages) |
 | `armory` | `ar-hlbrd`, `ar_spear`, `ar_sheld` | in the overhaul, [joinery](#joinery) |
-| `dwarven_doors` | `dr_dor01`, `dr_dorc` | in the overhaul, [plated machines](#plated-machines) |
+| `dwarven_doors` | `dr_dor01`, `dr_dorb1`, `dr_dorb2`, `dr_dorc`, `dr_dorf1`, `dr_dorf2` | in the overhaul, [plated machines](#plated-machines) |
 | `vile_realm` | `vr_bridg`, `vr_door`, `vr_oht` | in the overhaul, [carved pages](#carved-pages) |
 | `palace_walks` | `plwlkfb`, `plwlkrl` | in the overhaul, [carved pages](#carved-pages) |
 | `camp_tents` | `camp1` | in the overhaul, [joinery](#joinery) |
@@ -125,10 +125,10 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `charms` | `rgitem05`, `rgitem06`, `rgitem44`, `rgitem54`, `rgitem68`, `rgitem69`, `xstarrok` | in the overhaul, [statue](#statues) |
 | `dwarven_banners` | `ball0000`, `dr_bnr1b`, `dr_bnr2a`, `dr_bnr2b` | in the overhaul, [dwarven plates](#plates) |
 | `dwarven_clock` | `dr_clok1`-`dr_clok6`, `dr_eye1`, `dr_eye2` | in the overhaul, [joinery](#joinery) |
-| `dwarven_dials` | `dr_flwr1`-`dr_flwr3`, `dr_flwr5`, `dr_flwr6`, `dr_flwr8`, `dr_flwr9` | in the overhaul, [carved pages](#carved-pages) |
+| `dwarven_dials` | `dr_dora1`-`dr_dora6`, `dr_flwr1`-`dr_flwr3`, `dr_flwr5`, `dr_flwr6`, `dr_flwr8`, `dr_flwr9`, `dr_laser`, `dr_pad01` | in the overhaul, [carved pages](#carved-pages) |
 | `dwarven_furnace` | `dr_frnc` | in the overhaul, [dwarven plates](#plates) |
 | `dwarven_masks` | `dr_mask0`, `dr_mask1` | in the overhaul, [refined](#refining) |
-| `dwarven_pipes` | `dr_exmb`, `dr_exmc`, `dr_expp`, `dr_fit01`-`dr_fit16`, `dr_pip01`-`dr_pip05`, `dr_spike` | in the overhaul, [dwarven plates](#plates) |
+| `dwarven_pipes` | `dr_exmb`, `dr_exmc`, `dr_expp`, `dr_fit01`-`dr_fit16`, `dr_pip01`-`dr_pip05`, `dr_spike`, `dr_stm01` | in the overhaul, [dwarven plates](#plates) |
 | `goblin_lamps` | `cv_lamp1`-`cv_lamp5` | in the overhaul, [joinery](#joinery) |
 | `goblin_pieces` | `cv_brazr`, `cv_cage2`, `cv_dor05`, `cv_skul2` | in the overhaul, [joinery](#joinery) |
 | `hand_pump` | `pump` | in the overhaul, [joinery](#joinery) |
@@ -152,10 +152,29 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `stone_crown` | `crown` | in the overhaul, [refined](#refining) |
 | `tabernacle` | `t_taber` | in the overhaul, [joinery](#joinery) |
 | `temple_braziers` | `t_braze`, `t_holder` | in the overhaul, [joinery](#joinery) |
-| `tomes` | `rgitem18`, `rgitem27`, `rgitem35`, `rgitem37`-`rgitem39`, `rgitem41`, `rgitem49`, `rgitem50`, `rgitem53`, `rgitem55`, `rgitem56`, `rgitem61`, `rgitem62`, `rgitem71`, `rgitem72`, `rgitem83`-`rgitem85`, `xiszbook`, `xtirsign` | in the overhaul, [joinery](#joinery) |
+| `tomes` | `ob_ers03`, `ob_ers04`, `rgitem18`, `rgitem27`, `rgitem35`, `rgitem37`-`rgitem39`, `rgitem41`, `rgitem49`, `rgitem50`, `rgitem53`, `rgitem55`, `rgitem56`, `rgitem61`, `rgitem62`, `rgitem71`, `rgitem72`, `rgitem83`-`rgitem85`, `xiszbook`, `xplan`, `xtirsign`, `xwanted` | in the overhaul, [joinery](#joinery) |
 | `trinkets` | `gr_comp`, `rgitem14`, `rgitem33`, `xbuckete`, `xcog`, `xcrowrun`, `xeyeglas`, `xflag`, `xflask`, `xhunding`, `xlocket`, `xpouch`, `xrune`, `xship`, `xweight` | in the overhaul, [joinery](#joinery) |
-| `vials` | `mg_jar1`, `mg_jar2`, `ncelix01`, `ncelix02`, `ncitem01`, `ncitem02`, `potnbl01`, `potnbl02`, `potngr01`, `potngr02`, `potnrd01`, `potnrd02`, `potnyl01`, `potnyl02`, `powdor02`, `powdwt01`, `rgitem29`, `rgitem65`, `rgitem66`, `xwater1` | in the overhaul, [joinery](#joinery) |
+| `vials` | `alcbrok1`-`alcbrok4`, `mg_brok1`-`mg_brok4`, `mg_jar1`, `mg_jar2`, `ncelix01`, `ncelix02`, `ncitem01`, `ncitem02`, `potnbl01`, `potnbl02`, `potngr01`, `potngr02`, `potnrd01`, `potnrd02`, `potnyl01`, `potnyl02`, `powdor02`, `powdwt01`, `rgitem29`, `rgitem65`, `rgitem66`, `xwater1` | in the overhaul, [joinery](#joinery) |
 | `weapons` | `atorswrd`, `cyswd1`, `cyswd2`, `drmswrd1`, `fireswor`, `gsword`, `gsword1a`, `ogax0000` | in the overhaul, [joinery](#joinery) |
+| `anchor` | `ht_ankor` | in the overhaul, [joinery](#joinery) |
+| `bones` | `ncbone01`, `ncbone02`, `ncchest` | in the overhaul, [grown things](#organic) |
+| `caravan_stone` | `gypgrave`, `gypknob`, `gyppuzle`, `island_gypbench` | in the overhaul, [set piece](#set-pieces) |
+| `cask_tap` | `icasktap` | in the overhaul, [joinery](#joinery) |
+| `catacomb_relics` | `cc#80dr1`-`cc#80dr4`, `ctdial01`-`ctdial03`, `ctdoor73`, `ctdoor86`, `ctdorw01`, `cthand01`, `cthand02`, `cthead01`, `ctlock01`, `ctpad01`, `ctpad02`, `ctpad04`, `ctpad05`, `ctpada1`, `cv_trap1` | in the overhaul, [carved pages](#carved-pages) |
+| `catacomb_rooms` | `access`, `catador2`, `cavfak01`, `cc#1`, `cc#11`-`cc#16`, `cc#1718`, `cc#1a`, `cc#20`-`cc#29`, `cc#31`-`cc#38`, `cc#40`-`cc#42`, `cc#42b`, `cc#43`, `cc#44`, `cc#44clw`, `cc#45`-`cc#49`, `cc#5`, `cc#50`-`cc#59`, `cc#5a`, `cc#5b`, `cc#6`, `cc#65`, `cc#66`, `cc#7`, `cc#72`-`cc#79`, `cc#8`, `cc#80`, `cc#81`, `cc#83`, `cc#84`, `cc#86`, `cc#88`, `cc#9`, `cc#90`, `cc#9192`, `cc#93`-`cc#97`, `cc#comb`, `cc#gold1`-`cc#gold5`, `ct_wtpzl`, `ctblock1`, `ctblock2`, `cthal73a`, `cthall02`-`cthall10`, `ctledg01`-`ctledg03`, `ctledge1`-`ctledge3`, `ctledgf1`, `ctledgf2`, `ctring01`, `ctroof01`, `ctroof02`, `ctroom02`-`ctroom09`, `ctscrd01`, `ctsupp03` | in the overhaul, [rooms](#rooms) |
+| `docks` | `gangway`, `ncdockb1`, `pebridge` | in the overhaul, [joinery](#joinery) |
+| `dwarven_halls` | `dr_expad`, `dr_hall1`, `dr_int00`-`dr_int15`, `dr_int17`-`dr_int21`, `dr_step2` | in the overhaul, [rooms](#rooms) |
+| `dwarven_works` | `dr_cart`, `dr_catw1`, `dr_chn01`, `dr_exgr1`, `dr_exma`, `dr_flr1`, `dr_flr3`-`dr_flr5`, `dr_load1`-`dr_load3`, `dr_mask2`, `dr_rail1`, `dr_rail2`, `dr_sign`, `dr_sign2`, `dr_sign3`, `dr_trak1`-`dr_trak3` | in the overhaul, [plated machines](#plated-machines) |
+| `goblin_bridge` | `cv_brdg1`, `cv_brdg2` | in the overhaul, [joinery](#joinery) |
+| `goblin_engine` | `cv_gear1`, `cv_hook1`-`cv_hook3` | in the overhaul, [plated machines](#plated-machines) |
+| `goblin_gates` | `cv_dor01`-`cv_dor04`, `cv_dor06`, `cv_spdr1`, `cv_spdr2` | in the overhaul, [plated machines](#plated-machines) |
+| `goblin_huts` | `cv_hous1`-`cv_hous5`, `cv_house`, `cv_post1`, `cv_post2`, `cv_roof`, `cv_stand` | in the overhaul, [joinery](#joinery) |
+| `observatory_engines` | `ob_angle`, `ob_eng00`-`ob_eng08`, `ob_eng10`-`ob_eng13`, `ob_eng15`-`ob_eng20`, `ob_eng22`-`ob_eng27`, `ob_eng29`-`ob_eng36`, `ob_int00`-`ob_int04`, `ob_int06`, `ob_int07`, `ob_plt01`, `ob_plt02`, `ob_plt06`, `ob_plt3a`, `ob_plt4a`, `ob_run01`-`ob_run12`, `ob_tel00`-`ob_tel04`, `ob_win01` | in the overhaul, [plated machines](#plated-machines) |
+| `observatory_goods` | `ob_ers00`-`ob_ers02`, `ob_ers06`-`ob_ers10` | in the overhaul, [plated machines](#plated-machines) |
+| `pool_basins` | `plpool`, `plpool2` | in the overhaul, [set piece](#set-pieces) |
+| `road_signs` | `alcsign`, `alcsign2`, `jailsign`, `rdpost`, `rdsign1a`, `rdsign1b`, `rdsign2b`, `rdsign2c` | in the overhaul, [joinery](#joinery) |
+| `rubble` | `oq_rubbl` | in the overhaul, [carved pages](#carved-pages) |
+| `water_puzzle` | `ct_pully`, `ct_wtpd1`, `ct_wtpd2`, `ctwblade`, `ctwtchan`, `ctwtdoor` | in the overhaul, [joinery](#joinery) |
 | `creatures` | `sealow` (gull), `bat`, `prrta001` (parrot), `dolphin`, `sharkfin`, `tenta001` (swamp tentacle), `snaka01` (cobra), `megafish` | in the overhaul, [creatures](#creatures) |
 | `ngasta` | `ncstatue`, `ncsthead` (the crouching giant and its turning head) | in the overhaul, [cage sculpting](#cage-sculpting), its relief read from the painted light |
 | `hunding` | `hunding` (statue with its chamber) | in the overhaul, by [cage sculpting](#cage-sculpting); its piece of the approach wall is refined |
@@ -480,7 +499,7 @@ For panels, rings and carving that are neither rows of stones ([compose](#scanne
 list of layers, each a shape given as a distance function in source pixels. `emboss` cuts the model along each shape's outline and raises
 or sinks it, and `carved` paints the same shapes, so the model and the texture can't disagree. The first layer wins where two overlap.
 
-Two finishes a `Look` can add in any family: `glow` lights glass with its own colors (the lamp cage and amber glass shared by the lanterns
+`Look(solid=.4)` is clear glass: blended over what is behind it, without writing depth, as the vials are. Two finishes a `Look` can add in any family: `glow` lights glass with its own colors (the lamp cage and amber glass shared by the lanterns
 and the tavern bar are in `lanterns/lamps.py`), and `cutout` drops the texture's clear parts (the leaves of `vile_trees/`).
 
 - **Torn stone** (`broken`): a source pillar breaks off in two or three flat faces. The finished model is warped round them by one field
@@ -548,6 +567,22 @@ ragged; the pages only fill them.
   paths in `repeats.json`; unpacking writes them all.
 
 Steep land still stretches its texture downhill, as Skyrim's own does: the land's texture is laid from above.
+
+## <a id="rooms"></a>Rooms: halls, tunnels and caves seen from inside
+
+`dwarven_halls` and `catacomb_rooms` hold whole rooms. Their walls face inward, so the outside pictures say little:
+
+- Look at them with `review.py <model> --inside --focus x,y,z,1 --views yaw:pitch,...`, which stands at that spot with a wide
+  lens and a light without shadows.
+- Pages with a pattern (bands, arches, panels, floor stones) are cut by `plated.carve` and stay flat; bare rock is curved by
+  `Shell.rounded` and then torn by `relief.broken`. Floors are left out of the tearing, so feet stay on the source's collision.
+- A room is budgeted as a room: 5,000 to 90,000 triangles, with `fineness` and `longest` larger for the great ones. At the size
+  of a small room a shaft 3,600 units wide came to 163,000; at 24 and 80 it is 72,000.
+- **A page can differ by scene.** `206_0` is brown rock in the catacombs and blue on the island, because each scene has its own
+  palette. A painter names the scene in the stem (`catacomb/206_0`), which `source_image` understands.
+- In a drawing the first layer that covers a spot wins, so a plate on a sunken ground is listed before the ground.
+- A passage the source closes with a picture of fallen stones is closed with stones (`rockfall`), and a heap of gold is a slumped
+  heap of painted coins with loose ones lying on it (`hoard`).
 
 ## <a id="ground-models"></a>Ground models
 

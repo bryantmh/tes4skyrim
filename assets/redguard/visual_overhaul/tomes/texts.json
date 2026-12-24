@@ -1,5 +1,20 @@
 {
-  "letter": ["Cyrus \u2014", "I hope this letter finds", "your hands, friend.", "My latest travels have", "brought me to Stros M'Kai", "and no one here has seen", " your sister for three", "months. I fear the worst.", "I feel obligated to stay for", "a few weeks. I will be at", "the Draggin Tale Inn", "should you return.", "", "Tobias"],
+  "letter": [
+    "Cyrus —",
+    "I hope this letter finds",
+    "your hands, friend.",
+    "My latest travels have",
+    "brought me to Stros M'Kai",
+    "and no one here has seen",
+    " your sister for three",
+    "months. I fear the worst.",
+    "I feel obligated to stay for",
+    "a few weeks. I will be at",
+    "the Draggin Tale Inn",
+    "should you return.",
+    "",
+    "Tobias"
+  ],
   "lore_left": [
     "This rune, a long shadow, represents the splitting of the fence down to hell by the Arrow of Orkh, or the unseen of Mundus. The interpretation is usually that of a great movement from one place or state of mind to another, generally bad.",
     "Syl gareth is the incantational name of the goddess Yl Thules. It is used primarily in ceremonies to welcome the midwinter dawn.",
@@ -27,9 +42,188 @@
   "hunding": "beginning of recorded time in High Desert and were craftsmen and mystics.\nHis grandfather was a retainer of Mansel Sesnit, the Elden Yokudan, and led many of the battles of unification prior to Sesnit's assassination. When he was 14, Hunding's father died in one of the region's many insurrections, and he was left to support his mother and four brothers. His prowess",
   "aloe": "The ancients know well the efficacy of the Aloe. It is a wondrous herb, useful in stanching the flow of blood and in promoting the healing of wounds. It has also been found to lessen the effect of the pox. An elixir may be simply made by combining the liquor from a crushed leaf with purest water.",
   "angelica": "Angelica is known among those who dwell in Hammerfell as a delicacy when crystalised. It has been used to cure the flatulence.",
-  "basil": ["This herb is beneficial for reducing swelling in the proboscus. It is applied as a poultice over the affected area.", "As a precautionary measure, straws should be placed in the nostrils prior to application."],
+  "basil": [
+    "This herb is beneficial for reducing swelling in the proboscus. It is applied as a poultice over the affected area.",
+    "As a precautionary measure, straws should be placed in the nostrils prior to application."
+  ],
   "warrior": "The Warrior is a Guardian Constellation, and thus protects his Charges from the Serpent during his Season. His Charges are the Lady, the Steed, and the Lord, Minor Constellations which share his Quadrant of the Heavens.",
-  "serpent": ["The Serpent threatens Different Charges during Different Seasons, and the Warrior's Very Aspect will Change according to the Times. If, for Example, His Lady is being threatened the Warrior will seem as if he is looking to His Left,", "Eyes blazing towards that Part of the Sky wherein she resides. Thus, to find the Serpent during the Warrior's Season look to where he looks, for that is where the Coiled Beast is Active."],
-  "verse": ["The jacinth wakes the rising sun,", "and snow blankets the grass.", "But night o'ertakes the mid-day sky,", "and the gate is opened last."],
-  "wanted": ["REDGUARD MALE  1.85 M.  80 K.  28-30 YRS.", "A REWARD OF 100 GOLD PIECES WILL BE GIVEN", "FOR INFORMATION LEADING TO THE ARREST", "OF THIS CRIMINAL.  BE IT KNOWN THAT,", "BY ORDER OF THE EMPEROR, ANY PERSON", "HARBOURING A FUGITIVE WILL BE HANGED"]
+  "serpent": [
+    "The Serpent threatens Different Charges during Different Seasons, and the Warrior's Very Aspect will Change according to the Times. If, for Example, His Lady is being threatened the Warrior will seem as if he is looking to His Left,",
+    "Eyes blazing towards that Part of the Sky wherein she resides. Thus, to find the Serpent during the Warrior's Season look to where he looks, for that is where the Coiled Beast is Active."
+  ],
+  "verse": [
+    "The jacinth wakes the rising sun,",
+    "and snow blankets the grass.",
+    "But night o'ertakes the mid-day sky,",
+    "and the gate is opened last."
+  ],
+  "wanted": [
+    "REDGUARD MALE  1.85 M.  80 K.  28-30 YRS.",
+    "A REWARD OF 100 GOLD PIECES WILL BE GIVEN",
+    "FOR INFORMATION LEADING TO THE ARREST",
+    "OF THIS CRIMINAL.  BE IT KNOWN THAT,",
+    "BY ORDER OF THE EMPEROR, ANY PERSON",
+    "HARBOURING A FUGITIVE WILL BE HANGED"
+  ],
+  "note_ring": {
+    "lines": [
+      "The dome turns once more!",
+      "Steam from the lower halls",
+      "drives the ring, and the",
+      "ring drives the glass.",
+      "Masser rose at the second",
+      "bell, Secunda close behind.",
+      "The Serpent is not where",
+      "the Firmament puts him.",
+      "Three nights now I have",
+      "marked his unstars. He",
+      "moves against the rest,",
+      "toward the Lord."
+    ],
+    "stars": [
+      [
+        28,
+        212
+      ],
+      [
+        48,
+        200
+      ],
+      [
+        66,
+        214
+      ],
+      [
+        86,
+        228
+      ],
+      [
+        108,
+        220
+      ],
+      [
+        128,
+        204
+      ],
+      [
+        150,
+        214
+      ]
+    ],
+    "joined": [
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        3,
+        4
+      ],
+      [
+        4,
+        5
+      ],
+      [
+        5,
+        6
+      ]
+    ]
+  },
+  "note_stars": {
+    "lines": [
+      "Of the Guardians I have",
+      "found all three in the glass:",
+      "the Warrior, the Mage and",
+      "the Thief, each with his",
+      "Charges about him.",
+      "The Steed stands highest",
+      "in Mid Year. The Tower is",
+      "dim and wants a clearer",
+      "night, or cleaner glass."
+    ],
+    "stars": [
+      [
+        40,
+        176
+      ],
+      [
+        60,
+        166
+      ],
+      [
+        84,
+        172
+      ],
+      [
+        104,
+        162
+      ],
+      [
+        122,
+        176
+      ],
+      [
+        98,
+        196
+      ],
+      [
+        70,
+        200
+      ],
+      [
+        52,
+        222
+      ],
+      [
+        112,
+        220
+      ]
+    ],
+    "joined": [
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        3,
+        4
+      ],
+      [
+        2,
+        6
+      ],
+      [
+        4,
+        5
+      ],
+      [
+        5,
+        6
+      ],
+      [
+        6,
+        7
+      ],
+      [
+        5,
+        8
+      ]
+    ]
+  }
 }

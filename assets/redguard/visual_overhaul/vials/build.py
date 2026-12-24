@@ -1,4 +1,4 @@
-"""Build the alchemists' glass: the red, yellow, blue and green bottles, vials, water bottles, powder jars, a beaker and the crystal ball.
+"""Build the alchemists' glass: the red, yellow, blue and green bottles, vials, water bottles, powder jars, a beaker, the crystal ball and broken glass.
 
 The cut of each bottle is that of Redguard's own detailed inventory model; its size is that of the bottle in the world.
 """
@@ -15,6 +15,7 @@ from joinery import Joiner, loft, turned_over
 from parts import circle, lathe, resampled, sweep
 from refine import Shell
 from remodel import Family, Look, run
+from vials.broken import CLEAR, SMOKED, foot, neck, shard
 from vials.pages import SKINS
 
 CUBES = "textures" + chr(92) + "cubemaps" + chr(92)
@@ -214,12 +215,13 @@ def crystal_ball(source):
 
 
 GLASS, STONE = Look(glossiness=150, specular=1.7, mirror=.85, cube=CUBES + "shinyglass_e.dds"), Look(glossiness=25, specular=.4)
-LOOKS = {**{skin: GLASS for skin in ("redliquid", "yellowliquid", "blueliquid", "greenliquid", "crystal", "dark", "withwater", "withaloe", "powder", "orb", "enamel")},
-         **{skin: Look(glossiness=80, specular=1.2, mirror=1.0, cube=CUBES + "ore_silver_e.dds") for skin in ("silver", "beaker")}, "dust": Look(glossiness=50, specular=.6), "moss": STONE, "cork": STONE,
+LOOKS = {**{skin: GLASS for skin in ("redliquid", "yellowliquid", "blueliquid", "greenliquid", "crystal", "dark", "withwater", "withaloe", "powder", "orb", "enamel", "dregs")},
+         **{skin: Look(glossiness=80, specular=1.2, mirror=1.0, cube=CUBES + "ore_silver_e.dds") for skin in ("silver", "beaker")}, "dust": Look(glossiness=50, specular=.6), "moss": STONE, "cork": STONE, "pane": Look(True, glossiness=150, specular=1.7, mirror=.9, cube=CUBES + "shinyglass_e.dds", solid=.5),
          "cloth": Look(glossiness=12, specular=.2), "cord": Look(glossiness=12, specular=.2)}
 MODELS = {"potnrd01": red, "potnrd02": red, "potnyl01": yellow, "potnyl02": yellow, "potnbl01": blue, "potnbl02": blue, "potngr01": green, "potngr02": green, "ncelix01": vial, "rgitem29": vial,
           "xwater1": water, "rgitem65": partial(water, skin="withwater"), "rgitem66": partial(water, skin="withaloe"), "powdor02": jar, "powdwt01": lich_dust, "ncelix02": inkwell,
-          "ncitem01": beaker, "ncitem02": crystal_ball, "mg_jar1": mage_jar, "mg_jar2": decanter}
+          "ncitem01": beaker, "ncitem02": crystal_ball, "mg_jar1": mage_jar, "mg_jar2": decanter,
+          **{f"{kind}{number}": partial(build, tint=tint) for kind, tint in (("mg_brok", CLEAR), ("alcbrok", SMOKED)) for number, build in enumerate((foot, neck, foot, shard), 1)}}
 FAMILY = Family("vials", MODELS, SKINS, LOOKS, reach=5.0, shade=.5, thin=(.15, .6, 1.5, 2.0))
 
 if __name__ == "__main__":

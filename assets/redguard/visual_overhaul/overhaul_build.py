@@ -40,7 +40,8 @@ def archive_files(archive, paths):
 
 @lru_cache(None)
 def source_image(stem, folder="island"):
-    """The converted source texture `stem` as an RGB image, from scene `folder` when it has one there."""
+    """The converted source texture `stem` as an RGB image, from scene `folder` when it has one there; "scene/stem" names the scene."""
+    folder, stem = stem.split("/") if "/" in stem else (folder, stem)
     paths = [name.lower().replace(chr(92), "/") for name, *_ in list_entries(ARCHIVE)[2]]
     found = sorted((p for p in paths if p.endswith(f"/{stem}.dds")), key=lambda p: f"/{folder}/" not in p)
     with Image.open(io.BytesIO(archive_files(ARCHIVE, found[:1])[found[0]])) as image:

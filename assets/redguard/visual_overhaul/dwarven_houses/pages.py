@@ -3,9 +3,9 @@ from functools import partial
 
 from building import Fitting
 from compose import Piece
-from dwarven_bridge.pages import CARVED, CARVING, DIM, HOW, JADE, PALE, ROUGH, STONE, raised, LAYERS as BRIDGE
+from dwarven_bridge.pages import CARVED, CARVING, DIM, GRAY, HOW, JADE, PALE, ROUGH, STONE, raised, LAYERS as BRIDGE
 from observatory.plates import SKINS as BRONZE
-from relief import Layer, box, carved, every, less, polygon, rim, traced, within
+from relief import Layer, box, carved, every, less, mirrored, polygon, rim, stroke, traced, within
 from scans import surface
 
 NIGHT = (22, 27, 27)
@@ -31,7 +31,22 @@ COURSES = (grooved(9, box(-40, -40, 296, 6), *(shape for middle in (36, 121, 206
                    box(-40, 54, 296, 62, 2), *(box(left, 72, right, 115, 5) for left, right in ((-60, 57), (67, 130), (140, 188), (198, 316))), box(-40, 125, 296, 151, 3), box(-40, 158, 296, 300, 3)),)
 DOOR = polygon((13, 223), (4, 112), (16, 28), (34, 2), (166, 2), (184, 28), (197, 112), (187, 223))
 LEAF = polygon((2, 187), (2, 32), (22, 6), (48, 0), (76, 6), (94, 32), (94, 187))
+#: The rune door's six signs and the two eyes of its foot panel, and the ribs of the piers' spreading heads.
+SIGNS = every(*(stroke(3.0, *line) for line in (((22, 53), (42, 53), (45, 62), (36, 76)), ((24, 63), (39, 60)), ((82, 38), (74, 48), (58, 50), (57, 60), (65, 72)), ((22, 89), (42, 89), (41, 108), (30, 126), (22, 118), (22, 89)),
+                                               ((59, 90), (68, 100), (80, 93)), ((68, 100), (80, 110), (64, 122), (81, 128)), ((48, 136), (33, 146), (24, 172), (34, 160)), ((40, 150), (42, 172)),
+                                               ((80, 146), (62, 146), (64, 160), (86, 164)), ((66, 170), (88, 168), (96, 174)))))
+EYES = every(*(shape for x in (43, 85) for shape in (rim(polygon((x, 205), (x + 13, 220), (x, 235), (x - 13, 220)), 3), polygon((x, 214), (x + 5, 220), (x, 226), (x - 5, 220)))),
+             *(stroke(2.6, (x, 200), (x + side * 9, 220), (x, 240)) for x, side in ((14, 1), (64, 1), (64, -1), (114, -1))))
+#: The six signs cut in the paneled door, and the fan and sagging band over them.
+CUTS = every(*(stroke(3.4, *line) for line in (((14, 44), (14, 62), (28, 82)), ((12, 132), (12, 100), (38, 100), (38, 118), (26, 132)), ((15, 180), (15, 147), (38, 147), (32, 180)),
+                                              ((60, 66), (60, 53), (86, 53), (86, 72), (72, 86)), ((63, 132), (63, 102), (87, 102), (80, 132)), ((61, 180), (61, 150), (84, 163), (72, 180)))))
+FAN = every(stroke(4, (7, 33), (30, 40), (48, 44), (67, 40), (90, 33)), stroke(3, (48, 9), (18, 33)), stroke(3, (48, 9), (78, 33)))
+RIBS = every(stroke(5, (-9, 2.5), (189, 2.5)), mirrored(every(stroke(5, (68, 4), (42, 38)), stroke(6, (-4, 31), (30, 37), (48, 50), (62, 75), (67, 110)), stroke(4, (82, 40), (90, 62))), 90),
+             stroke(4, (82, 40), (98, 40)), stroke(4, (90, 62), (90, 110)))
 LAYERS = {
+    "287_0": (raised(SIGNS, 5, GRAY), raised(box(98, 97, 134, 158, 1), 6, (124, 126, 128)), raised(every(rim(box(3, 192, 125, 247), 3.5), EYES), 5, GRAY), raised(box(-9, 186, 137, 191), 6, GRAY),
+              Layer(within(box(9, 24, 119, 184), less(box(-9, -9, 137, 270), box(92, 91, 140, 164))), -1.6, STONE, (62, 68, 74), lift=9.0, wear=.0)),
+    "225_3": (raised(RIBS, 7, JADE, STONE),),
     "22_0": COURSES, "23_0": (raised(rim(box(3, 5, 253, 251), 14), 6, DIM, STONE),), "23_1": (raised(rim(box(1, 1, 63, 127), 6), 8, JADE, STONE), raised(box(8, 33, 57, 40, 1), 5, JADE, STONE)),
     "23_2": BRIDGE["23_2"], "23_3": (raised(box(24, -2, 33, 66), 7, JADE, STONE),), "23_4": BRIDGE["23_4"], "231_0": BRIDGE["231_0"], "25_0": BRIDGE["25_0"],
     "24_0": (raised(box(-2, 32, 126, 38), 5, DIM, STONE),), "24_1": (raised(rim(polygon((8, 24), (102, 24), (98, 106), (10, 106)), 5), 7, JADE, STONE), Layer(box(-2, 13, 110, 21), -5, STONE, NIGHT)),
@@ -39,7 +54,7 @@ LAYERS = {
     "24_4": (Layer(box(11, 21, 53, 228), -6, ROUGH, (48, 50, 58), lift=12.0),), "24_5": (),
     "25_1": (raised(rim(box(3, 3, 253, 61), 4), 5, (120, 104, 94)), runes("25_1", (12, 8, 246, 54))), "26_1": (raised(every(box(-9, 2, 265, 6), box(-9, 55, 265, 60)), 5, (120, 108, 98)), runes("26_1", (10, 14, 246, 48))),
     "25_2": (Layer(every(box(-9, 7, 265, 9.5), box(-9, 32, 265, 34)), -3, ROUGH, (56, 54, 50)),),
-    "27_0": (raised(every(rim(LEAF, 6), box(44, 20, 53, 187)), 5, PALE), hollows("27_0", 4, .5, (6, 34, 42, 182), (56, 34, 92, 182))), "27_1": (raised(rim(polygon((3, 2), (81, 2), (68, 54), (16, 54)), 5), 5, PALE), hollows("27_1", 4, .5, (20, 8, 66, 48))),
+    "27_0": (raised(every(rim(LEAF, 6), box(44, 42, 53, 187)), 5, GRAY), raised(FAN, 4, GRAY), Layer(CUTS, -4, STONE, NIGHT, lift=10.0, wear=.0)), "27_1": (raised(rim(polygon((3, 2), (81, 2), (68, 54), (16, 54)), 5), 5, PALE), hollows("27_1", 4, .5, (20, 8, 66, 48))),
     "27_2": (raised(rim(DOOR, 6), 7, PALE), raised(every(rim(box(82, 26, 117, 94), 4), rim(box(82, 150, 117, 218), 4), box(68, 30, 80, 216, 1), box(119, 30, 131, 216, 1)), 5, (112, 114, 120)),
              Layer(within(hollows("27_2", 4, .5, (18, 28, 66, 216), (133, 28, 182, 216), (84, 96, 115, 148)).shape, DOOR), -5, STONE, NIGHT, lift=12.0, wear=.0)),
     "231_1": (), "231_3": (), "231_5": (), "283_5": (), "283_6": (), "230_0": (), "20_1": (), "20_4": (), "20_5": ()}
@@ -57,7 +72,7 @@ JOINTS = (*(Piece(-1, top, 257, bottom) for top, bottom in ((6, 16), (62, 72), (
 FITTINGS = {"22_0": Fitting(0.0, holes=((JOINTS, 9.0),)), "231_1": Fitting(0.0, ((bars(8, 6, 120, 122, 24), 9.0), ((Piece(44, 48, 92, 92),), 9.0))), "231_3": Fitting(0.0, ((bars(3, 3, 61, 61, 12), 8.0), ((Piece(28, 28, 37, 38),), 5.0))),
             "231_5": Fitting(0.0, ((bars(3, 3, 61, 61, 11), 5.0), ((Piece(23, 23, 41, 45),), 5.0)))}
 #: The pages whose carving is too fine to build: the source's own drawing, kept as low relief.
-SCROLLED = ("23_1", "23_2", "23_3", "23_4", "24_0", "24_1", "24_2", "24_3", "27_0", "27_1", "27_2")
+SCROLLED = ("225_3", "287_0", "23_1", "23_2", "23_3", "23_4", "24_0", "24_1", "24_2", "24_3", "27_0", "27_1", "27_2")
 
 
 def drawn(stem):

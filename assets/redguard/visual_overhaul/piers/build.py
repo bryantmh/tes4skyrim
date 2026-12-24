@@ -1,4 +1,4 @@
-"""Build the harbor piers: decks of separate boards, the broad gangway, the stairs and the iron-bound mooring posts."""
+"""Build the harbor piers and the necromancers' dock: decks of separate boards, the broad gangway, the stairs and the iron-bound mooring posts."""
 from functools import partial
 from pathlib import Path
 import sys
@@ -49,7 +49,7 @@ def stairs(shell):
     return model
 
 
-NAMES = ("hbdock02", "hbdock03", "hbdock04", "hbdock05", "hbdock06", "hbdock07", "hbdock10")
+NAMES = ("hbdock02", "hbdock03", "hbdock04", "hbdock05", "hbdock06", "hbdock07", "hbdock10", "ncdock01")
 FAMILY = Family("piers", dict.fromkeys(NAMES, PIER) | {"hbdock08": stairs}, pages.SKINS,
                 {**{page: Look(True, glossiness=12, specular=.25) for page in pages.SKINS}, "16_8": Look(True, glossiness=35, specular=.6)},
                 reach=70.0, shade=.6)

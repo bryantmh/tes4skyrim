@@ -9,6 +9,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 from joinery import material
+from mages import CHAIRS as VELVET, CHEST
 from remodel import Family, Look, run
 from scans import LIFT, Stuff, aged, cut
 from seats import broken_chair, burnt_table, chair, long_table, plank_table, round_table
@@ -18,6 +19,7 @@ from storage import bed, bunk, hinged_chest, loose_lid, open_chest, palace_chest
 FINE, ROUGH = Stuff("Wood067", .9, relief=2.0, contrast=1.0, gloss=.24), Stuff("Wood062", .9, relief=2.6, contrast=.95, gloss=.13)
 WARM = Stuff("Wood066", .9, relief=2.0, contrast=.9, gloss=.22)
 IRON = Stuff("Metal023", .8, relief=1.6, contrast=.6, gloss=.5, hue=.4)
+VELOUR = Stuff("Fabric030", .25, relief=.6, contrast=.5, gloss=.12)
 LINEN = Stuff("Fabric036", .5, relief=1.4, contrast=.9, gloss=.06, hue=.2)
 
 
@@ -39,10 +41,13 @@ SKINS = {"walnut": partial(material, FINE, (88, 46, 30), 1), "umber": partial(ma
          "char": partial(material, ROUGH, (56, 34, 25), 5), "chestnut": partial(material, FINE, (92, 45, 26), 6),
          "redwood": partial(material, WARM, (94, 53, 32), 7), "iron": partial(material, IRON, (70, 70, 71), 8),
          "bronze": partial(material, Stuff("Metal017", .8, relief=1.2, contrast=.8, gloss=.45, hue=.35), (80, 104, 87), 9),
-         "keyhole": partial(material, IRON, (14, 13, 12), 10, 256), "ticking": ticking}
+         "keyhole": partial(material, IRON, (14, 13, 12), 10, 256), "ticking": ticking,
+         "mahogany": partial(material, FINE, (52, 20, 13), 11), "oxblood": partial(material, WARM, (84, 40, 22), 12),
+         "velvet": partial(material, VELOUR, (150, 16, 12), 13, 512, .3), "gilt": partial(material, IRON, (176, 128, 34), 14, 256)}
 METAL = Look(glossiness=45, specular=.9, mirror=.35, cube="textures" + chr(92) + "cubemaps" + chr(92) + "shinydull_e.dds")
-LOOKS = {"iron": METAL, "bronze": METAL, "ticking": Look(glossiness=10, specular=.1)}
-LOOKS |= dict.fromkeys(("walnut", "umber", "orange", "chestnut", "redwood"), Look(glossiness=28, specular=.5))
+LOOKS = {"iron": METAL, "bronze": METAL, "ticking": Look(glossiness=10, specular=.1), "velvet": Look(glossiness=14, specular=.25),
+         "mahogany": Look(glossiness=45, specular=.7), "gilt": Look(glossiness=70, specular=1.0, mirror=.8, cube="textures" + chr(92) + "cubemaps" + chr(92) + "ore_gold_e.dds")}
+LOOKS |= dict.fromkeys(("walnut", "umber", "orange", "chestnut", "redwood", "oxblood"), Look(glossiness=28, specular=.5))
 #: The source stands each thing people sit or sleep on on a FURN with a mesh of its own, named for its scene.
 CHAIRS = {name: partial(chair, skin="walnut", seed=seed) for seed, name in enumerate(("tv_seat", "camp3", "island_tv_seat", "island_camp3"), 1)}
 CHAIRS |= {name: partial(chair, skin="orange", turn=90, seed=6) for name in ("furnchr1", "island_furnchr1", "palace00_furnchr1")}
@@ -51,7 +56,7 @@ BEDS = {"newbed": bed, "observat_newbed": bed, "ar_bunk": bunk, "palace00_ar_bun
 TABLES = {"furntab1": long_table, "furntbl2": plank_table, "tv_table": round_table, "alctab01": burnt_table, "alchair1": broken_chair}
 CHESTS = {"ar_chest": palace_chest, "rr_lidded": hinged_chest, "rr_chest": open_chest,
           "rr_chlid": loose_lid, "ss_armr": wardrobe}
-FAMILY = Family("furniture", CHAIRS | BEDS | TABLES | CHESTS, SKINS, LOOKS, reach=12.0, shade=.6, thin=(.6, 1.6, 2.0, 1.6))
+FAMILY = Family("furniture", CHAIRS | BEDS | TABLES | CHESTS | VELVET | CHEST, SKINS, LOOKS, reach=12.0, shade=.6, thin=(.6, 1.6, 2.0, 1.6))
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

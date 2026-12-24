@@ -140,10 +140,10 @@ HERBAL_LEAVES = ((-32.3, -2.6), (-30.4, .1), (-27.4, 1.9), (-22, 3.2), (-15.4, 3
 HERBAL_BOARDS = ((-34.5, -2.7), (-1.5, -2.7), (1.5, -2.7), (34.5, -2.7))
 SPELL_LEAVES = ((-21.4, 7.9), (-19, 7.6), (-14, 6.1), (-8, 3.9), (-3.4, 1.6), (-1, -.1), (0, -1.2), (1, -.1), (3.4, 1.6), (8, 3.7), (14, 5.7), (19, 7.0), (21.4, 7.2))
 SPELL_BOARDS = ((-24.6, 3.0), (-1.6, -6.4), (1.6, -6.4), (24.6, 3.0))
-MODELS = {"cg_map": partial(map_sheet, "summurset", 1), "cg_map1": partial(map_sheet, "hammerfell", 2), "cg_roll": scroll,
+MODELS = {"cg_map": partial(map_sheet, "summurset", 1), "cg_map1": partial(map_sheet, "hammerfell", 2), "cg_map2": partial(map_sheet, "isles", 5), "cg_roll": scroll,
           "opnbook": partial(open_book, HERBAL_LEAVES, HERBAL_BOARDS, (-16, 16), lying, (("herbal", 0, 8, 0, 1), ("root", 8, 16, 0, 1))),
           "mg_book": partial(open_book, SPELL_LEAVES, SPELL_BOARDS, (-20, 26), facing, (("grimoire", 0, 6, 0, .5), ("grimoire", 6, 12, .5, 1)))}
-SKINS = {"summurset": partial(charts.chart, charts.SUMMURSET), "hammerfell": partial(charts.chart, charts.HAMMERFELL), "back": rolled,
+SKINS = {"summurset": partial(charts.chart, charts.SUMMURSET), "hammerfell": partial(charts.chart, charts.HAMMERFELL), "isles": partial(charts.isles, "61_12"), "back": rolled,
          "herbal": pages.herbal, "root": pages.dragons_tongue, "grimoire": pages.grimoire, "edges": edges,
          "leather": partial(material, LEATHER, (84, 22, 14), 4, dirt=.4),
          "cord": partial(material, Stuff("Fabric030", .5, relief=1.2, contrast=.8, gloss=.1), (96, 22, 18), 5, 256)}

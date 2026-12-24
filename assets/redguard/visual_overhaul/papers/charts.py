@@ -7,10 +7,12 @@ See: docs/commentary/assets_redguard_visual_overhaul.md#maps
 import json
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.ndimage import binary_fill_holes, distance_transform_edt, gaussian_filter
 
+from overhaul_build import source_image
 from skins import Skin, noise, step
 
 INK, PURPLE = np.array((.105, .075, .055)), np.array((.27, .07, .13))
@@ -50,6 +52,8 @@ CASTLES = {SUMMURSET: ((1078, 903), (928, 955), (1192, 854), (1288, 958)),
 #: The ranges of the Dragontail Mountains: (start, end, how many rows of peaks).
 RANGES = {SUMMURSET: (), HAMMERFELL: (((1385, 273), (1482, 261), 2), ((1480, 264), (1606, 246), 4), ((1258, 324), (1332, 312), 2), ((1328, 309), (1398, 299), 3), ((1398, 308), (1440, 297), 1))}
 SHIP = (935, 556)
+#: The names on the third map: (text, middle in drawn texels, letter height, degrees counterclockwise).
+ISLES = (("NALONGA", (1230, 246), 84, 11), ("RAVAN", (1372, 1045), 84, 8))
 TRACED = json.loads((Path(__file__).parent / "west_tamriel.json").read_text(encoding="utf-8"))
 
 
@@ -212,6 +216,30 @@ def chart(window):
     shore = .95 * gaussian_filter(hachures(deep, seed) * (deep > 0), .6)
     ink = np.maximum.reduce([lettering * 1.3, coast * clear, shore * clear, .9 * gaussian_filter(sheet.lines("rivers", 5), .8)])
     lay_ink(color, ink * faded, INK)
+    return pressed(color, height - 1.0 * ink, wash)
+
+
+def isles(stem):
+    """The mapmaker's third map: the isles of the source's page `stem` with their coasts inked and hachured anew."""
+    gray = np.asarray(source_image(stem).convert("L"), np.float32).copy()
+    long, tall = gray.shape[1] / 128, gray.shape[0] / 64
+    name, clean = (tuple(slice(int(a * s), int(b * s)) for (a, b), s in ((rows, tall), (across, long))) for rows, across in (((5, 17), (62, 86)), ((5, 17), (90, 114))))
+    gray[name] = gray[clean]
+    dark = cv2.resize(gaussian_filter(gray, .8 * tall), DRAWN[::-1], interpolation=cv2.INTER_CUBIC)
+    land = gaussian_filter((dark < .68 * np.median(dark)).astype(np.float32), 13) + .24 * noise(DRAWN, (44, 64), 4, 71, .7) > .5
+    _, label, sizes, _ = cv2.connectedComponentsWithStats(land.astype(np.uint8))
+    land = binary_fill_holes(land & (sizes[label, cv2.CC_STAT_AREA] > 9000))
+    deep = distance_transform_edt(land) - distance_transform_edt(~land)
+    (color, height), wash = paper(DRAWN, 61, (.82, .62, .36)), noise(DRAWN, (12, 18), 4, 66)
+    color = color * (1 - step(-2, 2, deep)[..., None] * (np.array((.34, .37, .38)) * (1 + .2 * wash[..., None])))
+    sheet = Chart((0, 0, 128, 88))
+    for words, spot, size, turn in ISLES:
+        sheet.letters(words, ImageFont.truetype("palab.ttf", size), spot, turn)
+    lettering = gaussian_filter(np.asarray(sheet.ink, np.float32) / 255, .7)
+    clear = 1 - np.clip(2.2 * gaussian_filter(lettering, 4), 0, .85)
+    coast = np.exp(-(np.abs(deep) / (5.4 + 1.2 * np.clip(wash, -2, 2))) ** 4)
+    ink = np.maximum.reduce([1.3 * lettering, coast * clear, .95 * gaussian_filter(hachures(deep, 61) * (deep > 0), .6) * clear])
+    lay_ink(color, ink * np.clip(1 + .22 * noise(DRAWN, (90, 130), 3, 70), .5, 1.2), INK)
     return pressed(color, height - 1.0 * ink, wash)
 
 

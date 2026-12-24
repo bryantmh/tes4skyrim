@@ -51,6 +51,8 @@ def material(folder, shape, painted):
         solid.operation, solid.inputs[1].default_value = "GREATER_THAN", .43
         tree.links.new(color.node.outputs[1], solid.inputs[0])
         tree.links.new(solid.outputs[0], surface.inputs["Alpha"])
+    elif shape["solid"] < 1:
+        surface.inputs["Alpha"].default_value = shape["solid"]
     if painted:
         tint, mix = tree.nodes.new("ShaderNodeVertexColor"), tree.nodes.new("ShaderNodeMixRGB")
         tint.layer_name, mix.blend_type, mix.inputs[0].default_value = "tint", "MULTIPLY", 1.0
@@ -118,6 +120,8 @@ def main(folder):
     if plan["focus"]:
         middle, size = plan["focus"][:3], plan["focus"][3]
     sun, camera = light_scene()
+    if plan.get("inside"):
+        size, camera.data.lens, sun.data.use_shadow = 0, 20, False
     scene = bpy.context.scene
     scene.render.resolution_x = scene.render.resolution_y = plan["size"]
     for i, (yaw, pitch) in enumerate(plan["views"]):
