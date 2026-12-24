@@ -20,6 +20,7 @@ from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
 from .redguard_chests import CHESTS, REPLACED
+from .redguard_creatures import manners, speaks
 from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
@@ -299,9 +300,11 @@ def _attach(att: Attach, scene: str, placed: tuple, groups: dict) -> None:
     fid, kind = att.carriers[(scene, index)]
     output = att.s.outputs[(scene, actor)]
     program = att.run.library.scripts(scene)[0][actor]
-    props = entry_props(att, scene, actor, output, program) + speak_as_props(att, fid, output.cyrus_lines)
+    props = entry_props(att, scene, actor, output, program)
+    props += speak_as_props(att, _speaking_place(att, scene, placed) if output.cyrus_lines else fid, output.cyrus_lines)
     if kind == 'actor' and output.global_locals:
         props.append(('Talks', 'bool', '1'))
+    props += manners(att.run.table, actor, att.refs[fid]) if kind == 'actor' else []
     light = att.run.derived.get(f'{scene}:mpob-light:{index}:0'.lower())
     light = att.persistent(light) if light in att.refs else _script_light(att, scene, index, obj)
     props += [('MyLight', 'object', light)] if light else []
@@ -313,6 +316,18 @@ def _attach(att: Attach, scene: str, placed: tuple, groups: dict) -> None:
         values = [v for p in points for v in place_point(p, att.s.sites[scene])]
         props.append(('Locations', 'floats', ','.join(f'{v:.2f}' for v in values)))
     att.refs[fid].extend(papyrus_lines(output.script_name, props))
+
+
+def _speaking_place(att: Attach, scene: str, placed: tuple) -> str:
+    """The reference Cyrus's lines in an object's script are said at: its carrier, or a marker by a creature that has no
+    voice of its own (the import makes a speaker of an object only)."""
+    index, obj = placed
+    fid, kind = att.carriers[(scene, index)]
+    if kind != 'actor' or speaks(att.run.table, obj.script.upper()):
+        return fid
+    site = att.s.sites[scene]
+    at = place_point(obj.position, site)
+    return att.new_ref(f'{scene}:mpob-speaker:{index}', XMARKER, site.cell_at(at), at)
 
 
 def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:

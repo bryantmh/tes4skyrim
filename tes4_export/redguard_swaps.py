@@ -5,7 +5,7 @@ Skyrim. A static keeps its converted collision and takes Skyrim's shapes, turned
 an item is Skyrim's whole file, physics included, at its own size.
 
 redguard_swaps.json gives each its `mesh` and, where needed: `scale`, `turn` (degrees about z), `lean` (about x, first),
-`lay` (a matrix instead), `parts` (the shapes' names), `fit`, `color` (its mean) with `keep_hue`, `emblem`, `liquid`.
+`lay` (a matrix instead), `parts` (the shapes' names), `fit`, `color` (its mean) with `keep_hue`, `emblem`, `liquid`, `animal`.
 See: docs/commentary/assets_redguard_visual_overhaul.md#skyrim-swaps
 """
 import io
@@ -19,12 +19,14 @@ from PIL import Image
 
 from asset_convert.nif.render_shapes import (bake, diffuse_of, lighting_of, nif_bytes, place, points_of,
                                              replace_geometry, shapes_of)
+from asset_convert.nif.rigged import rig_geometry
 from asset_convert.nif.sse_nif import read_nif
 from asset_convert.sources import output_files
 from asset_convert.sources.skyrim_assets import get_asset_bytes
 from asset_convert.texture.image_transcode import encode_dds
 
 from .redguard_emblem import drawn_with, engraved
+from .redguard_swap_animals import ANIMALS
 
 #: The swaps, `statics` and `items`, by model name.
 TABLE = json.loads(Path(__file__).with_name('redguard_swaps.json').read_text(encoding='utf-8'))
@@ -74,6 +76,8 @@ def static_swap(name: str, how: dict, raw: bytes, model: Path, files: dict) -> b
     """The converted `model` with Skyrim's shapes for its own, standing where it stood."""
     source, parts = output_files.read_bytes(model), how.get('parts')
     old = shapes_of(read_nif(source))
+    if 'animal' in how:
+        return animal_swap(how, raw, source, old, files)
     shapes = [s for s in shapes_of(read_nif(raw)) if parts is None or s.name.decode('latin1') in parts]
     place(shapes, turn_of(how) * how.get('scale', 1.0), np.vstack([points_of(s) for s in old]), how.get('fit', 'base'))
     for shape in shapes:
@@ -88,6 +92,16 @@ def static_swap(name: str, how: dict, raw: bytes, model: Path, files: dict) -> b
     if 'liquid' in how:
         shapes.append(liquid(old, how['liquid']))
     return replace_geometry(source, shapes)
+
+
+def animal_swap(how: dict, raw: bytes, source: bytes, old: list, files: dict) -> bytes:
+    """The converted file `source` drawn with one of Skyrim's animals, moving by itself where the shapes `old` stood."""
+    shaped, rigged = ANIMALS[how['animal']]
+    shapes = shaped(raw)
+    place(shapes, turn_of(how) * how.get('scale', 1.0), np.vstack([points_of(s) for s in old]), how.get('fit', 'base'))
+    for shape in shapes:
+        recolored(shape, how, files)
+    return rig_geometry(source, shapes, rigged(shapes))
 
 
 def liquid(old: list, how: dict):
@@ -110,10 +124,10 @@ def turn_of(how: dict):
 
 
 def recolored(shape, how: dict, files: dict) -> None:
-    """Point a shape at its texture brought to the table's `color`, adding that texture to `files`."""
-    if 'color' not in how:
-        return
+    """Point a shape at its texture brought to the table's `color`, adding that texture to `files` (once, if shapes share it)."""
     path = diffuse_of(shape)
+    if 'color' not in how or path.startswith(TEX_DIR):
+        return
     rel = f'{TEX_DIR}/{Path(path).stem}_{"%02x%02x%02x" % tuple(how["color"])}.dds'
     if rel not in files:
         files[rel] = dds(tinted(picture(get_asset_bytes(path)), how['color'], how.get('keep_hue', KEEP_HUE)))

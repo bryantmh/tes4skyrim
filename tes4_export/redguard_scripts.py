@@ -17,6 +17,7 @@ from script_convert.context_setup import EXPORT_PAPYRUS
 
 from .redguard_actors import CYRUS
 from .redguard_chests import REPLACED
+from .redguard_creatures import speaks
 from .redguard_doors import door_actors
 from .redguard_papyrus import Translator, def_info, load_library
 from .redguard_routes import talk_starts
@@ -113,7 +114,9 @@ class SceneContext:
     def line(self, tag: int, cyrus: bool, other: str = '') -> tuple:
         """(index, text, seconds) of a line Cyrus, the object the call acts on (`other`) or the program's object says."""
         made = self.scripts.people.made
-        speaker = made.get(other.upper()) if other else self.speaker
+        speaker = self.speaker
+        if other:
+            speaker = made.get(other.upper()) if speaks(self.scripts.run.table, other.upper()) else None
         return self.scripts.line(tag, made.get(CYRUS) if cyrus else speaker)
 
     def has_rtx(self, tag: int) -> bool:
@@ -179,7 +182,8 @@ def _translate(scripts: Scripts, scene: str, actor: str, program) -> None:
                                          for c in calls) and bool(talk_starts(
         program.body, library.function_id('PlayerLineUp'), library.function_id('menuNew')))
     placed = [o for o in library.scene(scene).objects if o.script.upper() == actor]
-    speaker = people.made.get(actor) if any(not o.model for o in placed) else None
+    alive = any(not o.model for o in placed) and speaks(scripts.run.table, actor)
+    speaker = people.made.get(actor) if alive else None
     name = f'TMRg{_sanitize(scene)}_{_sanitize(actor)}'
     context = SceneContext(scripts, scene, actor, speaker)
     global_locals = range(len(program.locals)) if talks else ()

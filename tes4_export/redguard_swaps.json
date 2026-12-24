@@ -24,7 +24,10 @@
   "ncgrav07": {"mesh": "architecture/solitude/clutter/sgravestone01", "scale": 0.95, "turn": 90},
   "ncgrav08": {"mesh": "clutter/tombstones/tombstone03", "scale": 0.95, "turn": -90},
   "ss_obj01": {"mesh": "clutter/silver/silverbowl01", "scale": 0.47, "color": [175, 178, 186], "keep_hue": 0},
-  "ss_obj05": {"mesh": "clutter/silver/silverplate01", "scale": 0.65, "color": [175, 178, 186], "keep_hue": 0}
+  "ss_obj05": {"mesh": "clutter/silver/silverplate01", "scale": 0.65, "color": [175, 178, 186], "keep_hue": 0},
+  "cv_fish": {"mesh": "actors/slaughterfish/character assets/slaughterfish", "animal": "fish", "lay": [[8.6, 0, 0], [0, 7.4, 0], [0, 0, 6.6]], "fit": "top", "color": [84, 60, 44], "keep_hue": 0.45},
+  "cv_ffly": {"mesh": "critters/firefly/firefly", "animal": "firefly", "scale": 0.45, "fit": "center"},
+  "cv_ffly2": {"mesh": "critters/firefly/firefly", "animal": "firefly", "scale": 0.45, "fit": "center"}
  },
  "items": {
   "ss_obj03": {"mesh": "clutter/silver/silvergoblet02", "color": [175, 178, 186], "keep_hue": 0},

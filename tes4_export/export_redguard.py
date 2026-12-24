@@ -33,6 +33,7 @@ from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_chests import export_chests
 from .redguard_clutter import export_clutter
 from .redguard_containers import export_containers
+from .redguard_creatures import without_bodies
 from .redguard_crime import drop_old_law, export_crime
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
@@ -207,7 +208,8 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
     lights = []
     for kind, placed in (('mpso', data.statics), ('mpob', data.objects)):
         for index, item in enumerate(placed):
-            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', body_model(item, bodies))
+            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}',
+                         without_bodies(run.table, body_model(item, bodies)))
             if kind == 'mpob' and item.kind == LOCAL_LIGHT:
                 _, radius, *color = item.light
                 lights.append((f'{scene}:mpob-light:{index}', color, radius, item.position))

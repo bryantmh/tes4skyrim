@@ -34,9 +34,12 @@ temple (12), the swamp trees (7), the observatory's exterior (22), the two fount
 
 ## <a id="creatures"></a>Skipped: better as creatures or skinned meshes
 
-Leaping dolphins (`dolphin`), bats (`bat`), the giant fish (`megafish`), the serpent (`x_serpnt`, `serpa001`), N'Gasta's
-statue (`ncstatue`, `ncsthead`; an actor in Redguard) and the catacomb dragon (`nfara001`, `deadnfar`). They keep their
-converted models until they are made as creatures.
+Still skipped: the serpent (`x_serpnt`, `serpa001`). It keeps its converted model until it is made as a creature.
+
+Done 2026-12-23: gulls, dolphins (`dolphin`), sharks, bats (`bat`), tentacles, the parrot, the cobra, fireflies, the giant
+fish (`megafish`) and the cavern river fish are [rigged models](../commentary/assets_redguard_visual_overhaul.md#creatures),
+N'Gasta's statue (`ncstatue`, `ncsthead`) is remodeled, and the catacomb dragon (`nfara001`, `deadnfar`), the bull and the
+dead creatures are [actors](../commentary/tes4_export_redguard.md#dead-creatures).
 
 Measured 2026-12-16 from `export/Redguard.esm`.
 
@@ -249,12 +252,8 @@ sacks `grainstk` follow the sack.
 have enough detail for good replicas), barrels, crates, baskets, lanterns and lamps, the carved torch holder, gold candlesticks, wine
 bottle, mug and potion bottles. Baskets, the bottle, the mug and the jars become real items.
 
-**The dragon is an actor.** In Redguard, `nfara001` is the dragon's animated body; its script
-(`TMRgCATACOMB_DRAGON`) breathes fire (`S_DragonBreath`), tests `S_isDead`, and on death shows `deadnfar` at
-its home position and hides itself. The converter makes it a prop frozen at its first frame (one of the 346
-scripted actors in [tes4_export_redguard.md](../commentary/tes4_export_redguard.md) converted as props).
-A vanilla dragon mesh on the prop is the simple swap; a real Skyrim dragon actor driven by the script would
-breathe and die, but must be kept from flying (Redguard's dragon stays in place). That is a converter change.
+**The dragon is an actor** (done 2026-12-23): Skyrim's own, kept from flying and on his vault, driven by Redguard's
+script ([how](../commentary/tes4_export_redguard.md#dead-creatures)).
 
 Kept for remodeling because vanilla has no real match: palms (none in vanilla), tropical plants (vanilla has
 ferns), swamp trees (the closest are dead pines), the rope bridge, bats (no vanilla bat mesh; also an actor in

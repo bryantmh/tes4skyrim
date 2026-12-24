@@ -1407,6 +1407,35 @@ own script on its reference. A creature that talks (Barbas, Clavicus Vile)
 has its template's voice type, which no recording is filed under (the
 recordings go by race folder), so its lines show as subtitles only.
 
+<a id="dead-creatures"></a>**The dragon, the bull and the dead.** (`tes4_export/redguard_creatures.py`) Until 2026-12-23
+Nafaalilargus and the ox were props of their first frame. Combat and death calls do nothing to a prop, so the dragon could not
+be fought, never died, and the vault doors his death turns stayed shut.
+
+| Kind | Stands on | In the table |
+|---|---|---|
+| Dragon | `MQLCharDragonFire`, Skyrim's leveled fire dragons without the soul script | `outfit` `DragonOdahviingSkinOutfit` (the red one; Skyrim colors its dragons by a skin in their outfit), `grounded`, `corpse`, `recorded` |
+| Bull | `EncCow` | `wear` a body of our own, `answers`, `recorded` |
+| Clavicus Vile | a Breton child | `wear` two horns with the child's clothes |
+
+- **`still`** gives the actor the default package list that stands an actor still (`StandsStill`, as the people have), in place of its
+  template's. A dragon takes off because its default package tells it to: in the first build he was 1,800 units above his vault a
+  few seconds after the cell loaded. Skyrim keeps its own Blackreach dragon down the same way (`dunBlackreachDragonStayOnGround`).
+- **`grounded`** keeps him down in combat, where no package runs: the creature's own script calls `Actor.SetAllowFlying(False)`
+  whenever it loads and in its rounds beside the player. His script also puts him back
+  where he was placed while he isn't fighting (`HoldPlace`): the roof of his vault has no navmesh, and Skyrim loads an actor onto
+  the nearest there is, the floor inside the vault, 536 units below (2026-12-23).
+  The place is the export's (`Roost`): what `GetPosition` tells the script at its start is already the floor as often as not.
+- **`recorded`** keeps a creature's lines as sounds. A line an actor says itself is looked up by voice type, and a dragon's or cow's
+  has no recordings of ours.
+- **`answers`** lets a creature without dialogue be used, as the script's ACTIVATE asks (`Actor.AllowPCDialogue`, with its own
+  activation blocked).
+- **`wear`** becomes an ARMO and ARMA of the NPC's own in an outfit of its own (`tes5_import/actors/stand_in_wear.py`), so race, voice
+  and stats still come from the template.
+- **`corpses`** are scripted objects that show a dead creature: the goblin with the Bone Key (`CV_KEY`) is an actor that starts dead,
+  with the same script on it.
+- **`bodies`** are what Redguard shows in place of something just killed (`GOLMDEAD`, `DEADNAFR`). The killed actor's own corpse lies
+  there already, so they draw nothing; their scripts run on. `corpse` keeps the dragon's script from hiding him once dead.
+
 <a id="oblivion-creatures"></a>**Oblivion's creatures.** (`tes4_export/redguard_oblivion.py`) Four kinds have a
 closer match in Oblivion than in Skyrim. With Oblivion converted they are Oblivion's, and `Oblivion.esm` is a master of
 `Redguard.esm`:

@@ -73,6 +73,8 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `dark_pillars` | `ncpiller`, `ncpillr1`, `ncpill01`, `ncpill02` (Necromancer's Isle) | in the overhaul, [statue](#statues) |
 | `hideout` | `hi_bld1`-`7` with their parts, `hi_int00`-`01` (the cavern), `hi_dock1`, `hi_catw1`-`3`, `hi_dpol1`-`3`, `hi_plnk1`, `hi_pole1`-`4`, `hi_ramp1`, `hi_hst1`, `hi_buoy1` (smugglers' hideout) | in the overhaul, [houses](#houses) |
 | `furniture` | `tv_seat`, `camp3`, `furnchr1`, `alchair1`, `furntab1`, `furntbl2`, `tv_table`, `alctab01`, `newbed`, `ar_bunk`, `jailbunk`, `ar_chest`, `rr_chest`, `rr_chlid`, `rr_lidded`, `ss_armr` | in the overhaul, [joinery](#joinery) |
+| `creatures` | `sealow` (gull), `bat`, `prrta001` (parrot), `dolphin`, `sharkfin`, `tenta001` (swamp tentacle), `snaka01` (cobra), `megafish` | in the overhaul, [creatures](#creatures) |
+| `ngasta` | `ncstatue`, `ncsthead` (the crouching giant and its turning head) | in the overhaul, [cage sculpting](#cage-sculpting), its relief read from the painted light |
 | `hunding` | `hunding` (statue with its chamber) | in the overhaul, by [cage sculpting](#cage-sculpting); its piece of the approach wall is refined |
 
 ## <a id="refining"></a>Refining: the source's own triangles, split and rounded
@@ -223,6 +225,41 @@ sacks, cell door, torches, shovel, key, soul gem, mace, coin bag, six of the eig
 - **A copied shape needs its own data block.** The emblem's front once shared the stone's `NiTriShapeData`: the stone lost its other faces,
   and with that file in the build the game never finished loading the Necromancer's Isle (12-23); with separate blocks it loads
   (each seen once; the item archive was also rebuilt between the two).
+
+## <a id="creatures"></a>Creatures: small animals that move by themselves
+
+**Code:** `creatures/` (`forms.py`, `coats.py`, `flyers.py`, `swimmers.py`, `cobra.py`), `asset_convert/nif/rigged.py`,
+`tes4_export/redguard_bodies.py`.
+
+Gulls, bats, dolphins, sharks, swamp tentacles, the parrot and the cobra are scenery: a script carries each along its
+path as one still model. They stay scripted props, so no path or script changes, and get a new model with a motion of
+its own.
+
+- **Form.** Lofted bodies, foils and feathers laid along the source's own outline, sizes and colors measured from it. The
+  source shark is only a fin; the rest of the shark hangs below the water line from it.
+- **Motion.** The model is a skin over a few bones, and one loop starts when it loads: Skyrim's shared self-playing graph
+  (`GenericBehaviors\Autoplay.hkx`) plays the sequences `AutoPlay` and `AutoLoop`. Where Redguard's model has frames
+  (gull, bat, parrot, tentacle, cobra) the bones follow them at its 12.14 frames a second; the dolphin and shark, still in
+  Redguard, beat their tails.
+- **The converted collision is kept,** as in every remodel (`rig_geometry` compares its shape data).
+
+**Made from Skyrim's animals.** These are made by the Meshes step from the player's own game, like the
+[swaps](#skyrim-swaps), and are never in the pack:
+
+| Redguard | Skyrim's | Changes |
+|---|---|---|
+| `cv_ffly`, `cv_ffly2` | firefly | its wings beat |
+| `cv_fish` (cavern river) | slaughterfish | mouth shut, snout drawn in, no teeth, six times the size, brown; its tail sways. It never attacks: it is scenery on a script's path |
+| bull (an actor) | highland cow | short coat, no udder, short horns pointing up, gray-brown |
+| Clavicus Vile (an actor) | the Breton child he stands on | two tall horns |
+
+The bull and Vile are actors in every choice of models, so their meshes go into `Redguard.esm`'s own output
+([wear](tes4_export_redguard.md#dead-creatures)).
+
+### <a id="future-pass"></a>Saved for a separate pass
+
+The user's decision of 2026-12-23: **schools of small fish** in the sea and rivers, and **more rocks and plants placed**
+around the island (new placements, not new models of placed things) are left for a later pass of their own.
 
 ## <a id="joinery"></a>Joinery: small things put together of boards
 

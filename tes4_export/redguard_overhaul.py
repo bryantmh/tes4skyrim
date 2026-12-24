@@ -13,6 +13,7 @@ from asset_convert.sources.source_view import GENERATED
 from core.release_assets import download_allowed, has_pack, pinned_pack, read_pin
 from output_layout import DATA_ROOT, asset_root, forget_summary, ledger_file
 
+from .redguard_bodies import write_bodies
 from .redguard_swaps import write_swaps
 
 #: conversion_config.json key for the choice; absent until the user makes it, and then no output is touched.
@@ -119,6 +120,7 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
     """Give the output the models `config` chose; False when the overhaul was chosen but its pack cannot be had."""
     choice, folder = config.get(MODELS_KEY), Path(output_dir) / MOD_NAME
     done = True
+    write_bodies(Path(output_dir) / 'Redguard.esm')
     if choice == MODELS_OVERHAUL:
         done = unpack_overhaul(folder, Path(asset_root(export_dir, 'Redguard.esm')) / GENERATED / 'meshes')
         if done:

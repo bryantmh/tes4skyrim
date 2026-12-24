@@ -32,6 +32,8 @@ import struct
 
 from ..base.master_export import records_of
 from .creature_races import get_creature_race
+from ..packages.actor_wiring import stand_still_list
+from .stand_in_wear import outfit_of
 from .vanilla_creature_swap import stand_in_race
 from ..base.race_lookup import tes4_race_edid
 from ..base.text_reader import get_formid, get_int, get_str
@@ -52,6 +54,8 @@ _USE_SCRIPT = 1 << 9
 
 #: Template Flags bits: Factions, AI Data and Base Data (name, flags), which a named stand-in may keep as its own.
 _USE_FACTIONS, _USE_AI_DATA, _USE_BASE_DATA = 1 << 2, 1 << 4, 1 << 7
+#: Template Flags bits: Inventory (the outfit with it) and Default Package List.
+_USE_INVENTORY, _USE_DEFAULT_PACKAGES = 1 << 8, 1 << 10
 
 _CLAS_DEFAULT = 0x00017008      # CLAS EncClassDremoraMelee (vanilla shell class)
 _NAM8_SOUND_LEVEL = 1           # Normal
@@ -156,7 +160,7 @@ def _shell_race(lvlc_rec: dict, crea_by_fid: dict, npc_by_fid: dict,
 
 
 def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
-                 edid: str, own_script: bool = False, own: tuple = ('', _TEMPLATE_FLAGS, ())) -> bytes:
+                 edid: str, own_script: bool = False, own: tuple = ('', _TEMPLATE_FLAGS, (), 0, 0)) -> bytes:
     """Pack one shell NPC_.
 
     Subrecord order follows the TES5 NPC_ definition (EDID OBND ACBS ... TPLT
@@ -185,24 +189,28 @@ def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
     subs += pack_subrecord('NAM6', struct.pack('<f', 1.0))
     subs += pack_subrecord('NAM7', struct.pack('<f', 1.0))
     subs += pack_subrecord('NAM8', struct.pack('<I', _NAM8_SOUND_LEVEL))
+    subs += b''.join(pack_formid_subrecord(sig, fid) for sig, fid in zip(('DOFT', 'DPLT'), own[3:]) if fid)
     subs += pack_subrecord('QNAM', struct.pack('<fff', 0.0, 0.0, 0.0))
     return pack_record('NPC_', shell_fid, 0, subs)
 
 
-def template_npc(rec: dict) -> bytes:
+def template_npc(rec: dict, writer=None) -> bytes:
     """An exported NPC_ standing on another actor (`Template`): a shell inheriting all but its name and flags (Base
-    Data; inherited too when it has no name), its own factions when it lists any, and, with
+    Data; inherited too when it has no name), its own factions and outfit when it lists any, the
+    packages that stand it still with `StandsStill=1`, and, with
     `TemplatePeaceful=1`, its AI data (the shell's own is unaggressive).
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
     factions = tuple(get_formid(rec, f'Faction[{i}].FormID') for i in range(get_int(rec, 'FactionCount')))
     name = get_str(rec, 'FULL')
+    outfit = outfit_of(rec, writer)
+    standing = stand_still_list() if get_int(rec, 'StandsStill') else 0
     flags = (_TEMPLATE_FLAGS & ~(_USE_BASE_DATA if name else 0) & ~(_USE_AI_DATA if get_int(rec, 'TemplatePeaceful') else 0)
-             & ~(_USE_FACTIONS if factions else 0))
+             & ~(_USE_FACTIONS if factions else 0) & ~(_USE_INVENTORY if outfit else 0) & ~(_USE_DEFAULT_PACKAGES if standing else 0))
     from ..base.constants import DEFAULT_RACE
     return _build_shell(get_formid(rec, 'FormID'), get_formid(rec, 'Template'), DEFAULT_RACE,
-                        get_str(rec, 'EditorID'), own=(name, flags, factions))
+                        get_str(rec, 'EditorID'), own=(name, flags, factions, outfit, standing))
 
 
 def pack_voice_npc(fid: int, edid: str, name: str, vtyp_fid: int, race_fid: int) -> bytes:

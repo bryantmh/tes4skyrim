@@ -351,7 +351,7 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
     PNAM[] HCLF ZNAM GNAM NAM5 NAM6 NAM7 NAM8 DOFT SOFT ...
     """
     if rec.get('Template'):
-        return template_npc(rec)
+        return template_npc(rec, writer)
     race_edid, skyrim_race, gender = resolve_npc_race(rec)
 
     subs = b''

@@ -474,7 +474,42 @@
       "prefix": "VILEKID",
       "name": "Clavicus Vile",
       "template": "019A2C",
-      "hostile": false
+      "hostile": false,
+      "wear": {
+        "model": "redguard\\bodies\\vilehorns.nif",
+        "race": "Skyrim:02C65C",
+        "slots": 4096,
+        "with": ["0467C0", "0E80A8"]
+      }
+    },
+    {
+      "prefix": "BULL",
+      "name": "Bull",
+      "template": "023A90",
+      "hostile": false,
+      "still": true,
+      "answers": true,
+      "recorded": true,
+      "wear": {
+        "model": "redguard\\bodies\\bull.nif",
+        "race": "Skyrim:04E785",
+        "slots": 4
+      }
+    },
+    {
+      "prefix": "DRAGON",
+      "name": "Nafaalilargus",
+      "template": "0FEA9C",
+      "hostile": false,
+      "outfit": "0EBC0C",
+      "still": true,
+      "grounded": true,
+      "corpse": true,
+      "recorded": true
     }
-  ]
+  ],
+  "corpses": {
+    "CV_KEY": "GOBLIN"
+  },
+  "bodies": ["GOLMDEAD", "DEADNAFR"]
 }

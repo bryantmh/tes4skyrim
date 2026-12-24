@@ -20,6 +20,7 @@ from core.subprocess_flags import POPEN_FLAGS
 from nif_export import build_shape, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
+from asset_convert.nif.rigged import rig_geometry
 from thin import thinned
 
 BLENDER = ROOT / "temp/blender-4.5.17-windows-x64/blender.exe"
@@ -46,7 +47,10 @@ class Look:
 
 @dataclass
 class Family:
-    """One remodel family: texture folder, model builders, skin painters, looks, occlusion distance and depth, thinning."""
+    """One remodel family: texture folder, model builders, skin painters, looks, occlusion distance and depth, thinning.
+
+    `rigs` holds the bones and motion of each model that moves by itself.
+    """
 
     folder: str
     models: dict
@@ -55,6 +59,7 @@ class Family:
     reach: float = 60.0
     shade: float = .75
     thin: object = 1.0
+    rigs: dict = field(default_factory=dict)
 
     @property
     def tex_dir(self):
@@ -193,6 +198,12 @@ def finish_job(job):
     return thinned(lit, thin)
 
 
+def redrawn(family, name, raw, shapes):
+    """The source NIF `raw` drawn with `shapes`, on their bones when the family gives the model some."""
+    rig = family.rigs.get(name)
+    return rig_geometry(raw, shapes[""], rig) if rig else replace_geometry(raw, shapes)
+
+
 def model_files(family, names, sources, blender):
     """({relative path: NIF bytes}, skins used) of the models `names`, over their `sources` ({path: NIF bytes})."""
     first = {Path(rel).stem: raw for rel, raw in sorted(sources.items(), reverse=True)}
@@ -204,7 +215,7 @@ def model_files(family, names, sources, blender):
     for name, rows in zip(models, finished):
         shapes = build_shapes(family, name, rows)
         used |= {key.rpartition("/")[2] for key in rows}
-        files.update({Path(rel): replace_geometry(raw, shapes) for rel, raw in sources.items()
+        files.update({Path(rel): redrawn(family, name, raw, shapes) for rel, raw in sources.items()
                       if Path(rel).stem == name})
     return files, used
 

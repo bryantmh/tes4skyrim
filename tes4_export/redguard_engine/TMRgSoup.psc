@@ -27,6 +27,13 @@ FormList Property Markers Auto
 {The scene's markers (MPMK), by index.}
 ObjectReference[] Property Places Auto
 {Where this script's LoadWorld calls lead, by call.}
+Bool Property Unseen Auto
+{The object stays though its script hides it: a creature whose own corpse lies where Redguard shows another.}
+; What a creature's stand-in must be told (docs/commentary/tes4_export_redguard.md#dead-creatures).
+Float[] Property Roost Auto
+{Where a creature that never takes to the air was placed (x, y, z): it stands there until it fights.}
+Bool Property Answers = False Auto
+{The player uses it like an object: it has no dialogue.}
 Float[] Property Locations Auto
 {This object's locations (x, y, z each, Skyrim units): 0 its start, then RALC's offsets.}
 Int[] Property UseItems Auto
@@ -205,8 +212,29 @@ Event OnCellDetach()
   AmbientRun()
 EndEvent
 
+; What a creature's actor is told; no save keeps it, so its rounds give it again.
+Function Manners()
+  Actor me = (Self as ObjectReference) as Actor
+  If Answers && me
+    me.AllowPCDialogue(True)
+    me.BlockActivation(True)
+  EndIf
+  If Roost && me
+    me.SetAllowFlying(False)
+  EndIf
+EndFunction
+
+; Skyrim loads an actor onto the nearest navmesh: the dragon of the vault's roof, which has none, came up inside the vault.
+Function HoldPlace()
+  Actor me = (Self as ObjectReference) as Actor
+  If GetPositionZ() < Roost[2] - 128.0 && !me.IsInCombat() && !me.IsDead()
+    SetPosition(Roost[0], Roost[1], Roost[2])
+  EndIf
+EndFunction
+
 Function Begin()
   Setup()
+  Manners()
   If !loaded && !killed
     loaded = True
     ; A place's objects all load in the same moment (Stros M'Kai: 440 scripts): those near the player start at once,
@@ -255,6 +283,10 @@ Event OnUpdate()
     talked = True
     RegisterForSingleUpdate(0.25)
     Return
+  EndIf
+  Manners()
+  If Roost
+    HoldPlace()
   EndIf
   AmbientRun()
   Tick()
@@ -1491,6 +1523,9 @@ EndFunction
 ; ---- visibility and life ----
 
 Int Function S_HideMe()
+  If Unseen && Who == Self
+    Return 0
+  EndIf
   Who.Disable()
   Return 0
 EndFunction
@@ -1805,8 +1840,9 @@ Int Function S_shootPlayer(Int a, Int b, Int c, Int d)
   Return S_shoot(a, b, c, d, 0, 0, 0)
 EndFunction
 
+; A living dragon breathes when his own combat has him do it; the script's per-step call only moved Redguard's flames.
 Int Function S_DragonBreath()
-  If RG.Breath
+  If RG.Breath && !(Who as Actor)
     RG.Breath.Cast(Who, Game.GetPlayer())
   EndIf
   Return 0

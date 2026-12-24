@@ -99,6 +99,18 @@ def triangles_of(shape):
     return np.array([(t.v_1, t.v_2, t.v_3) for t in shape.data.triangles])
 
 
+def uv_of(shape):
+    """A shape's first texture coordinates as an (n, 2) array."""
+    return np.array([(t.u, t.v) for t in shape.data.uv_sets[0]])
+
+
+def set_points(shape, points) -> None:
+    """Move a shape's points to `points`, its skin and transform untouched."""
+    for vertex, (x, y, z) in zip(shape.data.vertices, points.tolist()):
+        vertex.x, vertex.y, vertex.z = x, y, z
+    shape.data.update_center_radius()
+
+
 def bake(shape, matrix, offset) -> None:
     """Move a shape's own points and normals by `matrix` and `offset`, leaving it no transform."""
     turn = matrix / np.cbrt(abs(np.linalg.det(matrix)))

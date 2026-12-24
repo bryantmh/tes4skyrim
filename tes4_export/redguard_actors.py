@@ -11,10 +11,12 @@ See: docs/commentary/tes4_export_redguard.md#people
 
 import struct
 from dataclasses import dataclass
+from functools import partial
 from statistics import median
 
 from .record_types.common import escape_value
 from .record_types.morrowind_actors import RACE_FORMIDS
+from .redguard_creatures import own_lines, place_corpses
 from .redguard_crime import TOWN_GUARDS, guard_lines
 from .redguard_scene import to_skyrim_dir
 from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
@@ -277,7 +279,7 @@ def _creature(run, kind: dict) -> str:
         lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind',
                  *([] if borrowed and not kind.get('named') else [f'FULL={escape_value(kind["name"])}']),
                  f'Template={run.oblivion[kind["oblivion"]] if borrowed else "Skyrim:" + kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
-        run.out['NPC_'].append((run.form_id(key), lines + faction_lines(run, kind['hostile'])))
+        run.out['NPC_'].append((run.form_id(key), lines + own_lines(kind) + faction_lines(run, kind['hostile'])))
     return run.form_id(key)
 
 
@@ -323,4 +325,5 @@ def export_people(run, sites: dict) -> People:
     order = sorted(sites, key=lambda s: min(m.map_id for m in run.library.world_ini.maps.values() if m.scene == s))
     for scene in order:
         place_people(run, scene, sites[scene], people)
+        place_corpses(run, scene, sites[scene], partial(_creature, run))
     return people
