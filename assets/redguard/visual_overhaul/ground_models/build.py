@@ -24,12 +24,19 @@ from remodel import BLENDER, WORK, bake_openness, build_shapes, finish_job, payl
 from terrain import Terrain, placements
 from town.build import FAMILY as TOWN
 import tufts
-from works import ROCK, Work, land_uv, layers, materials, mossed, roughened
+from works import ROCK, Work, land_uv, layers, materials, mossed, paged, roughened
 
 CLIFF = Work(105.0, 40.0, calm=300.0)
 #: Boulders, which stand in many places: worked alone, mossy where they face up.
-BOULDERS = dict.fromkeys(("rock1", "rock2", "rock3", "rock4", "rock5"), Work(24.0, 6.0, 4.0))
-STONE, GROWTH = "ground_models/boulder", "island/302_28"
+BOULDERS = dict.fromkeys(("rock1", "rock2", "rock3", "rock4", "rock5"), Work(24.0, 6.0, 4.0)) | {
+    "watrock1": Work(14.0, 3.5, 2.0), "ncrock00": Work(70.0, 12.0, 5.0)}
+#: The shoals off N'Gasta's isle, large and small, and the textures of their two pages.
+SHOALS = {**{f"ncshol{n:02d}": Work(84.0, 13.0, 4.0) for n in (1, 2, 3, 4, 5, 6, 7, 9, 10)}, "ncshols1": Work(44.0, 13.0, 5.0), "ncshols2": Work(44.0, 13.0, 5.0)}
+BOULDERS |= SHOALS
+SHORE = {"261_2": "ground_models/shoal", "264_13": "ground_models/shoal_top"}
+#: {boulder: its stone, what grows on it, up to how much}.
+LOOKS = dict.fromkeys(BOULDERS, ("ground_models/boulder", "island/302_28", .8)) | {
+    "watrock1": ("ground_models/boulder", "island/302_28", 0)}
 WORKS = {"cave": Work(42.0, 13.0), "cavfak": Work(64.0, 6.0, 1.5, ("302_2", "302_49", "302_63")), "dr_ext1": Work(140.0, 85.0, calm=600.0),
          "dr_ext2a": CLIFF, "dr_ext2b": CLIFF, "dr_ext2c": CLIFF, "dr_ext2d": CLIFF,
          "waterfal": Work(40.0, 12.0), "waterpat": Work(30.0, 7.0), **BOULDERS}
@@ -123,7 +130,8 @@ def worked_boulder(name, shell):
     rows = stone.rows(50.0)
     stone.uv = land_uv(stone, place, rows[:, 3:6].reshape(-1, 3, 3))
     rows[:, 6:8] = stone.uv.reshape(-1, 2)
-    return name, stone, mossed(stone, STONE, GROWTH), {}, rows, {}, STONE, place
+    shares = paged(stone, SHORE, "ground_models/shoal") if name in SHOALS or name == "ncrock00" else mossed(stone, *LOOKS[name])
+    return name, stone, shares, {}, rows, {}, next(iter(shares)), place
 
 
 class Placed:

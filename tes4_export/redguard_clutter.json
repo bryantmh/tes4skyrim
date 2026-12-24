@@ -10,7 +10,18 @@
   "basket02": {"name": "Lidded Basket", "value": 1, "weight": 0.5},
   "avk_bskt": {"name": "Small Basket", "value": 1, "weight": 0.5},
   "tv_bottl": {"name": "Wine Bottle", "value": 1, "weight": 0.5, "scripts": ["TMRgROLLOS_TV_BOTTL"]},
-  "tv_bmugg": {"name": "Wooden Mug", "value": 1, "weight": 0.5}
+  "tv_bmugg": {"name": "Wooden Mug", "value": 1, "weight": 0.5},
+  "furnpan2": {"name": "Cast Iron Pot", "value": 8, "weight": 6.0},
+  "ncelix02": {"name": "Small Glass Jar", "value": 1, "weight": 0.5},
+  "ncitem01": {"name": "Beaker", "value": 1, "weight": 0.5},
+  "powdor02": {"name": "Powder Jar", "value": 1, "weight": 0.5},
+  "mg_jar1": {"name": "Glass Jar", "value": 1, "weight": 1.0},
+  "mg_jar2": {"name": "Glass Decanter", "value": 1, "weight": 0.5},
+  "potnbl01": {"name": "Blue Bottle", "value": 1, "weight": 0.5},
+  "potngr01": {"name": "Green Bottle", "value": 1, "weight": 0.5},
+  "potnyl01": {"name": "Yellow Bottle", "value": 1, "weight": 0.5},
+  "xhealth": {"is": "RGItem04HealthPotion"},
+  "xstrenth": {"is": "RGItem67StrengthPotion"}
  },
  "owners": {
   "RGSILVER1": "RGKRISAND", "RGSILVER2": "RGKRISAND", "RGGERRICKS": "RGGERRICK", "RGTAVERN": "RGDREEKIUS",

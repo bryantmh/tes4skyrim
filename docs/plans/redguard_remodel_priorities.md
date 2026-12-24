@@ -83,7 +83,7 @@ Exterior cells: `RGISLAND*`, `RGNECRISLE*`, `RGEXTPALAC*`, `RGSTART*`; everythin
 | 11 | Dwarven statue: `dr_statu` with its arms and sword `dr_rtaro`, `dr_lfari`, `dr_lfaro`, `dr_swor1` | 5 | 16 |
 | 12 | Temple exterior: `temple` | 1 | 1 |
 | 13 | Catacomb pillars: `ctpill01`–`07`, `ctpill51`, `ctpillb1`/`b3`, `ctpillf1`–`f3`, `ctpillg1`/`g2` | 15 | 141 |
-| 14 | Caverns stone stubs: `cv_stau1`/`2`, `cv_stad1`/`2` (plain five-sided rocks, no statue) | 4 | 4 |
+| ~~14~~ | **Done.** Caverns stone stubs: `cv_stau1`/`2`, `cv_stad1`/`2` (plain five-sided rocks, no statue) | 4 | 4 |
 | 15 | Boats: `boat1`, `boat1upr`, `boat2`, `boat2up`, `boat3up`, `boat4up`, `boat5` | 7 | 10 |
 | 16 | Giant fish: `megafish` (2,677 units) ([skipped](#creatures)) | 1 | 1 |
 | 17 | Swamp horns: `nchorn1`, `nchorn2` | 2 | 43 |
@@ -256,55 +256,123 @@ placed models (18.6%) and 2,754 of 6,097 placed objects (45.2%). With these 479 
 | ~~49~~ | **Done.** Clavicus Vile's realm: Oblivion symbols, bridge and bench: `vr_bridg`, `vr_door`, `vr_oht` | 3 | 5 | 11 |
 | ~~50~~ | **Done.** Palace walks: towered walls with golden caps: `plwlkfb`, `plwlkrl` | 2 | 4 | 11 |
 | ~~51~~ | **Done.** Canvas camp tents with an awning: `camp1` | 1 | 4 | 11 |
-| 52 | Shoals and loose rocks along the shores: `ncrock00`, `ncshol01`, `ncshol02`, `ncshol03`, `ncshol04`, `ncshol05`, `ncshol06`, `ncshol07`, `ncshol09`, `ncshol10`, `ncshols1`, `ncshols2`, `rock1`, `rock2`, `rock3`, `rock4`, `rock5`, `watrock1` | 18 | 92 | 11 |
-| 53 | Levers and the wall boxes they stand in: `ctlev01`, `ctlev02`, `lever` | 3 | 25 | 11 |
-| 54 | Marble slabs and altars of the necromancers' isle: `ncaltar2`, `ncbench` | 2 | 15 | 11 |
-| 55 | Dwarven banded posts and curved, studded machine parts: `dr_flwr1`, `dr_flwr2`, `dr_flwr3`, `dr_flwr5`, `dr_flwr6`, `dr_flwr8`, `dr_flwr9` | 7 | 40 | 10 |
-| 56 | Palace building works: timber hoist, crane, cage, hook and weight: `pelever0`, `pelever1`, `pelever2`, `pelever3`, `pelever4`, `pelift00`, `pelift01`, `pelift02`, `pelift03`, `pelift04`, `pelift05`, `pelift06`, `pelift07` | 13 | 26 | 10 |
-| 57 | Palace outside: ballroom, armory, stables, kitchen and main halls: `pearmory`, `pearmytw`, `peballr0`, `peballrm`, `pekitchn`, `pemnbslt`, `pemnbsrt`, `pemndmlt`, `pemndmrt`, `pemntwt1`, `pemntwtp`, `pestable` | 12 | 24 | 10 |
-| 58 | Goblin hanging lanterns: green glass in an iron frame, on bent rib-bone arms: `cv_lamp1`, `cv_lamp2`, `cv_lamp3`, `cv_lamp4`, `cv_lamp5` | 5 | 23 | 10 |
-| 59 | Cavern set pieces: arrow signs, mill wheel, fish, teleport seats: `cv_fish`, `cv_sign`, `cv_tele2`, `cv_tele3`, `cv_wheel` | 5 | 8 | 10 |
-| 60 | Dwarven clockwork: the clock, its arms and its weights: `dr_clok1`, `dr_clok2`, `dr_clok3`, `dr_clok4`, `dr_clok5`, `dr_clok6` | 6 | 6 | 10 |
-| 61 | Old quarter gate: walls, dome, sunburst and a corner turret: `oqgate01`, `oqgate02`, `oqgate03`, `oqgate04`, `oqgate05` | 5 | 5 | 10 |
-| 62 | Fallen dwarven faces: mask halves and the great eye: `dr_eye1`, `dr_eye2`, `dr_mask0`, `dr_mask1` | 4 | 5 | 10 |
-| 63 | Hermit's shack: `shack01` | 1 | 1 | 10 |
-| 64 | Temple tabernacle: a carved altar with a gilded roof: `t_taber` | 1 | 1 | 10 |
-| 65 | Large carved fountain: `jc_water` | 1 | 1 | 10 |
-| 66 | Dwarven furnace pair: `dr_frnc` | 1 | 1 | 10 |
-| 67 | Imperial banners and their poles: `flag_01a`, `flag_02`, `flag_05`, `flag_06`, `flaga01`, `flagpole` | 6 | 46 | 10 |
-| 68 | Horn torches of the necromancers' isle: `nclight1` | 1 | 4 | 10 |
-| 69 | Great open casks in the palace cellar: `picask00`, `picaskst` | 2 | 3 | 10 |
-| 70 | Stone bridges of the harbor and the town: `hbbridge`, `twnbrdg` | 2 | 2 | 10 |
-| 71 | Shipwreck ribs: `shipwrk1`, `shipwrk2` | 2 | 2 | 10 |
-| 72 | Market carts with a roofed stall: `mkcart1` | 1 | 2 | 10 |
-| 73 | Rough stone torch holders: `cv_trch1`, `cv_trch2`, `cv_trch3`, `cv_trch4` | 4 | 30 | 10 |
-| 74 | Stone fire bowl on the cavern walls: `cv_lite8` | 1 | 26 | 10 |
-| 75 | Observatory foot plates: `ob_eng21` | 1 | 6 | 10 |
-| 76 | Shrine platforms with a carved feather: `shrine01`, `shrine02`, `shrine03`, `shrine04` | 4 | 4 | 10 |
-| 77 | Bronze hand wheels the player turns: `ncwheel`, `ts_wheel`, `wheel` | 3 | 18 | 9 |
-| 78 | Palace chandeliers: a wooden ring on ropes: `pichndlr` | 1 | 9 | 9 |
-| 79 | Temple hanging braziers on chains, with their gold wall hooks: `t_braze`, `t_holder` | 2 | 8 | 9 |
-| 80 | Market awnings: cloth on leaning poles: `canaa002` | 1 | 4 | 9 |
-| 81 | Goblin set pieces: bone brazier, jawbone throne, rusted door and cage: `cv_brazr`, `cv_cage2`, `cv_dor05`, `cv_skul2` | 4 | 4 | 9 |
-| 82 | Harbor tower: the lookout's high chair, telescope and ship's wheel: `ht_chair`, `ht_tele`, `ht_wheel` | 3 | 3 | 9 |
-| 83 | Catacomb set pieces: a jointed tripod brazier, and the gold soul-gem stand: `cc#80brz`, `sg_pdstl` | 2 | 2 | 9 |
-| 84 | Dwarven pipes, elbows and fittings: `dr_exmb`, `dr_exmc`, `dr_expp`, `dr_fit01`, `dr_fit02`, `dr_fit03`, `dr_fit04`, `dr_fit05`, `dr_fit06`, `dr_fit07`, `dr_fit08`, `dr_fit09`, `dr_fit10`, `dr_fit11`, `dr_fit12`, `dr_fit13`, `dr_fit14`, `dr_fit15`, `dr_fit16`, `dr_pip01`, `dr_pip02`, `dr_pip03`, `dr_pip04`, `dr_pip05`, `dr_pip07`, `dr_pip08`, `dr_pip09`, `dr_pip10` | 28 | 45 | 9 |
-| 85 | Catacomb saw blades and dwarven spike traps: `ctblad02`, `ctblade`, `dr_spike` | 3 | 43 | 9 |
-| 86 | Palace outside: stone buttresses and balconies: `pearmbal`, `pebalcny`, `pekingbt`, `pelwbkbt`, `pelwftbt`, `peshbaly`, `peupbkbt`, `peupftbt` | 8 | 40 | 9 |
-| 87 | Dwarven ruin columns outside, whole and broken: `dr_expla`, `dr_explb`, `dr_explc`, `dr_expld`, `dr_exple`, `dr_explf` | 6 | 25 | 9 |
-| 88 | Palace outside: walls, towers and domes: `pebgtowr`, `pebkbrbs`, `pebktowr`, `pebkwal0`, `pebkwall`, `pecrnrtw`, `peinwall`, `penhwall`, `pertwall`, `pesmdome` | 10 | 20 | 9 |
-| 89 | Tapestries, the tavern's banner and washing on the lines: `hbcloth1`, `hbcloth2`, `hbcloth3`, `hbcloth4`, `hbcloth5`, `tapstry`, `tv_bannr` | 7 | 17 | 9 |
-| 90 | Tavern windows set in stone: `window` | 1 | 4 | 9 |
-| 91 | Jail front with its steps: `jailfr00` | 1 | 1 | 9 |
-| 92 | Catacomb entrance with its grate: `ccgrate` | 1 | 1 | 9 |
-| 93 | Dwarven dry fountain: `dr_exfnt` | 1 | 1 | 9 |
-| 94 | Stalagmites, 44 to 2,060 units tall: `cv_stl01`, `cv_stl02`, `cv_stl03`, `cv_stl04`, `cv_stl05`, `cv_stl06`, `cv_stl07`, `cv_stl08`, `cv_stl09`, `cv_stl11`, `cv_stl12` | 11 | 80 | 9 |
-| 95 | N'Gasta's bone boat, with a skeletal prow: `ncboat` | 1 | 2 | 8 |
-| 96 | Catacomb stone seats and torch pillars: `cc#80a`, `cc#80pil` | 2 | 12 | 8 |
-| 97 | Water pump: `pump` | 1 | 1 | 8 |
-| 98 | Stone crown in the catacombs: `crown` | 1 | 1 | 8 |
-| 99 | Dwarven metal banners with a round boss: `dr_bnr1b`, `dr_bnr2a`, `dr_bnr2b` | 3 | 7 | 7 |
-| 100 | Dwarven spheres in the palace: `ball0000` | 1 | 3 | 7 |
+| ~~52~~ | **Done.** Shoals and loose rocks along the shores: `ncrock00`, `ncshol01`, `ncshol02`, `ncshol03`, `ncshol04`, `ncshol05`, `ncshol06`, `ncshol07`, `ncshol09`, `ncshol10`, `ncshols1`, `ncshols2`, `rock1`, `rock2`, `rock3`, `rock4`, `rock5`, `watrock1` | 18 | 92 | 11 |
+| ~~53~~ | **Done.** Levers and the wall boxes they stand in: `ctlev01`, `ctlev02`, `lever` | 3 | 25 | 11 |
+| ~~54~~ | **Done.** Marble slabs and altars of the necromancers' isle: `ncaltar2`, `ncbench` | 2 | 15 | 11 |
+| ~~55~~ | **Done.** Dwarven banded posts and curved, studded machine parts: `dr_flwr1`, `dr_flwr2`, `dr_flwr3`, `dr_flwr5`, `dr_flwr6`, `dr_flwr8`, `dr_flwr9` | 7 | 40 | 10 |
+| ~~56~~ | **Done.** Palace building works: timber hoist, crane, cage, hook and weight: `pelever0`, `pelever1`, `pelever2`, `pelever3`, `pelever4`, `pelift00`, `pelift01`, `pelift02`, `pelift03`, `pelift04`, `pelift05`, `pelift06`, `pelift07` | 13 | 26 | 10 |
+| ~~57~~ | **Done.** Palace outside: ballroom, armory, stables, kitchen and main halls: `pearmory`, `pearmytw`, `peballr0`, `peballrm`, `pekitchn`, `pemnbslt`, `pemnbsrt`, `pemndmlt`, `pemndmrt`, `pemntwt1`, `pemntwtp`, `pestable` | 12 | 24 | 10 |
+| ~~58~~ | **Done.** Goblin hanging lanterns: green glass in an iron frame, on bent rib-bone arms: `cv_lamp1`, `cv_lamp2`, `cv_lamp3`, `cv_lamp4`, `cv_lamp5` | 5 | 23 | 10 |
+| ~~59~~ | **Done.** Cavern set pieces: arrow signs, mill wheel, fish, teleport seats: `cv_fish`, `cv_sign`, `cv_tele2`, `cv_tele3`, `cv_wheel` | 5 | 8 | 10 |
+| ~~60~~ | **Done.** Dwarven clockwork: the clock, its arms and its weights: `dr_clok1`, `dr_clok2`, `dr_clok3`, `dr_clok4`, `dr_clok5`, `dr_clok6` | 6 | 6 | 10 |
+| ~~61~~ | **Done.** Old quarter gate: walls, dome, sunburst and a corner turret: `oqgate01`, `oqgate02`, `oqgate03`, `oqgate04`, `oqgate05` | 5 | 5 | 10 |
+| ~~62~~ | **Done.** Fallen dwarven faces: mask halves and the great eye: `dr_eye1`, `dr_eye2`, `dr_mask0`, `dr_mask1` | 4 | 5 | 10 |
+| ~~63~~ | **Done.** Hermit's shack: `shack01` | 1 | 1 | 10 |
+| ~~64~~ | **Done.** Temple tabernacle: a carved altar with a gilded roof: `t_taber` | 1 | 1 | 10 |
+| ~~65~~ | **Done.** Large carved fountain: `jc_water` | 1 | 1 | 10 |
+| ~~66~~ | **Done.** Dwarven furnace pair: `dr_frnc` | 1 | 1 | 10 |
+| ~~67~~ | **Done.** Imperial banners and their poles: `flag_01a`, `flag_02`, `flag_05`, `flag_06`, `flaga01`, `flagpole` | 6 | 46 | 10 |
+| ~~68~~ | **Done.** Horn torches of the necromancers' isle: `nclight1` | 1 | 4 | 10 |
+| ~~69~~ | **Done.** Great open casks in the palace cellar: `picask00`, `picaskst` | 2 | 3 | 10 |
+| ~~70~~ | **Done.** Stone bridges of the harbor and the town: `hbbridge`, `twnbrdg` | 2 | 2 | 10 |
+| ~~71~~ | **Done.** Shipwreck ribs: `shipwrk1`, `shipwrk2` | 2 | 2 | 10 |
+| ~~72~~ | **Done.** Market carts with a roofed stall: `mkcart1` | 1 | 2 | 10 |
+| ~~73~~ | **Done.** Rough stone torch holders: `cv_trch1`, `cv_trch2`, `cv_trch3`, `cv_trch4` | 4 | 30 | 10 |
+| ~~74~~ | **Done.** Stone fire bowl on the cavern walls: `cv_lite8` | 1 | 26 | 10 |
+| ~~75~~ | **Done.** Observatory foot plates: `ob_eng21` | 1 | 6 | 10 |
+| ~~76~~ | **Done.** Shrine platforms with a carved feather: `shrine01`, `shrine02`, `shrine03`, `shrine04` | 4 | 4 | 10 |
+| ~~77~~ | **Done.** Bronze hand wheels the player turns: `ncwheel`, `ts_wheel`, `wheel` | 3 | 18 | 9 |
+| ~~78~~ | **Done.** Palace chandeliers: a wooden ring on ropes: `pichndlr` | 1 | 9 | 9 |
+| ~~79~~ | **Done.** Temple hanging braziers on chains, with their gold wall hooks: `t_braze`, `t_holder` | 2 | 8 | 9 |
+| ~~80~~ | **Done.** Market awnings: cloth on leaning poles: `canaa002` | 1 | 4 | 9 |
+| ~~81~~ | **Done.** Goblin set pieces: bone brazier, jawbone throne, rusted door and cage: `cv_brazr`, `cv_cage2`, `cv_dor05`, `cv_skul2` | 4 | 4 | 9 |
+| ~~82~~ | **Done.** Harbor tower: the lookout's high chair, telescope and ship's wheel: `ht_chair`, `ht_tele`, `ht_wheel` | 3 | 3 | 9 |
+| ~~83~~ | **Done.** Catacomb set pieces: a jointed tripod brazier, and the gold soul-gem stand: `cc#80brz`, `sg_pdstl` | 2 | 2 | 9 |
+| ~~84~~ | **Done.** Dwarven pipes, elbows and fittings: `dr_exmb`, `dr_exmc`, `dr_expp`, `dr_fit01`, `dr_fit02`, `dr_fit03`, `dr_fit04`, `dr_fit05`, `dr_fit06`, `dr_fit07`, `dr_fit08`, `dr_fit09`, `dr_fit10`, `dr_fit11`, `dr_fit12`, `dr_fit13`, `dr_fit14`, `dr_fit15`, `dr_fit16`, `dr_pip01`, `dr_pip02`, `dr_pip03`, `dr_pip04`, `dr_pip05`, `dr_pip07`, `dr_pip08`, `dr_pip09`, `dr_pip10` | 28 | 45 | 9 |
+| ~~85~~ | **Done.** Catacomb saw blades and dwarven spike traps: `ctblad02`, `ctblade`, `dr_spike` | 3 | 43 | 9 |
+| ~~86~~ | **Done.** Palace outside: stone buttresses and balconies: `pearmbal`, `pebalcny`, `pekingbt`, `pelwbkbt`, `pelwftbt`, `peshbaly`, `peupbkbt`, `peupftbt` | 8 | 40 | 9 |
+| ~~87~~ | **Done.** Dwarven ruin columns outside, whole and broken: `dr_expla`, `dr_explb`, `dr_explc`, `dr_expld`, `dr_exple`, `dr_explf` | 6 | 25 | 9 |
+| ~~88~~ | **Done.** Palace outside: walls, towers and domes: `pebgtowr`, `pebkbrbs`, `pebktowr`, `pebkwal0`, `pebkwall`, `pecrnrtw`, `peinwall`, `penhwall`, `pertwall`, `pesmdome` | 10 | 20 | 9 |
+| ~~89~~ | **Done.** Tapestries, the tavern's banner and washing on the lines: `hbcloth1`, `hbcloth2`, `hbcloth3`, `hbcloth4`, `hbcloth5`, `tapstry`, `tv_bannr` | 7 | 17 | 9 |
+| ~~90~~ | **Done.** Tavern windows set in stone: `window` | 1 | 4 | 9 |
+| ~~91~~ | **Done.** Jail front with its steps: `jailfr00` | 1 | 1 | 9 |
+| ~~92~~ | **Done.** Catacomb entrance with its grate: `ccgrate` | 1 | 1 | 9 |
+| ~~93~~ | **Done.** Dwarven dry fountain: `dr_exfnt` | 1 | 1 | 9 |
+| ~~94~~ | **Done.** Stalagmites, 44 to 2,060 units tall: `cv_stl01`, `cv_stl02`, `cv_stl03`, `cv_stl04`, `cv_stl05`, `cv_stl06`, `cv_stl07`, `cv_stl08`, `cv_stl09`, `cv_stl11`, `cv_stl12` | 11 | 80 | 9 |
+| ~~95~~ | **Done.** N'Gasta's bone boat, with a skeletal prow: `ncboat` | 1 | 2 | 8 |
+| ~~96~~ | **Done.** Catacomb stone seats and torch pillars: `cc#80a`, `cc#80pil` | 2 | 12 | 8 |
+| ~~97~~ | **Done.** Water pump: `pump` | 1 | 1 | 8 |
+| ~~98~~ | **Done.** Stone crown in the catacombs: `crown` | 1 | 1 | 8 |
+| ~~99~~ | **Done.** Dwarven metal banners with a round boss: `dr_bnr1b`, `dr_bnr2a`, `dr_bnr2b` | 3 | 7 | 7 |
+| ~~100~~ | **Done.** Dwarven spheres in the palace: `ball0000` | 1 | 3 | 7 |
+
+## <a id="next-150"></a>Fifty more, 2026-12-23
+
+Follows [the next 100](#next-100), from the models that list leaves out, and is scored the same way. Entries 1-51 are done that day: 572 of 1,525 placed models (37.5%) and 4,246 of 6,093 placed objects (69.7%).
+With the rest of the next 100: 777 of 1,525 placed models (51.0%) and 4,979 of 6,093 placed objects (81.7%).
+With these fifty as well: 1,070 of 1,525 placed models (70.2%) and 5,449 of 6,093 placed objects (89.4%).
+
+**Rooms count now.** The first lists left out one-off rooms as a set rebuild. The furniture, doors and small things in them are remodeled, so the bare
+walls round them are what still looks old. The shops, halls and homes the player walks through are in; the catacombs, caverns and dwarven halls are not.
+
+**Carried things are scored by hand.** The uses and distances count objects placed in the world, so a weapon the player holds or an enemy
+carries counts as nothing. The weapons (101) were missed that way, but for the one saber lying in the catacombs.
+
+| # | Entry | Models | Uses | Distance | Score |
+|---|---|---|---|---|---|
+| ~~101~~ | **Done.** Weapons in hand: Cyrus's saber (and its copy lying in the catacombs), the guards', goblins', fire and Dram's sabers, the Soul Sword, the Ogre's Axe: `cyswd1`, `cyswd2`, `gsword1a`, `gsword`, `fireswor`, `drmswrd1`, `atorswrd`, `ogax0000` | 8 | carried | in hand | 5+5+5 = 15 |
+| 102 | N'Gasta's ribbed bone chests, loose bones and bone lever: `ncchest`, `ncbone01`, `ncbone02`, `nclevr01` | 4 | 37 | 62 | 5+5+4 = 14 |
+| 103 | Mages Guild's rooms: green stone, gilded balconies, rails and iron-strapped doors: `mg_int00`, `mg_dor2`, `mg_rail1`, `mg_rail2`, `mg_dor1a`, `mg_dor1b`, `mg_dor1c`, `mg_dor1` | 8 | 8 | 52 | 3+5+5 = 13 |
+| 104 | Tavern's room: timbered plaster walls, stone hearth, arched plank doors and firewood: `tavint`, `tv_hood`, `tv_flogs`, `innwalls`, `inndoor` | 5 | 6 | 3 | 3+5+5 = 13 |
+| 105 | Palace throne hall: glass dome, gilded throne platform, column and pit: `railing`, `pithrpit`, `pithrtop`, `pithplt0`, `pithcol0`, `pithroom` | 6 | 6 | 49 | 3+5+5 = 13 |
+| 106 | Temple's room under its star dome, with the carved altar, bench and tiered table: `tempint`, `t_tier`, `altarlid`, `altar`, `t_bench` | 5 | 5 | 25 | 3+5+5 = 13 |
+| ~~107~~ | **Done.** N'Gasta's bottles and vials (Orc's Blood, Hist Sap, Lich Dust), glass, crystal ball and great red jewel: `ncjewel`, `ncelix02`, `ncitem02`, `ncitem01`, `powdor02`, `potnbl01`, `potnrd01`, `powdwt01`, `potnyl01`, `potngr01`, `ncelix01`, `potngr02`, `xwater1`, `potnbl02`, `potnyl02`, `potnrd02` | 16 | 25 | 117 | 5+4+4 = 13 |
+| ~~108~~ | **Done.** Quest items: Dwarven Gear, Monocle, Flask of Lillandril, Flag, Talisman, runes, Izsara's Journal, pouch, key: `xrune`, `xcrowrun`, `xweight`, `xkriskey`, `xcog`, `xtirsign`, `xeyeglas`, `xflag`, `xflask`, `xhunding`, `xpouch`, `xstarrok`, `xiszbook` | 13 | 24 | 113 | 5+4+4 = 13 |
+| 109 | Jeffers' bookshop: its room, corner bookcase and carved rails: `bk_jffr`, `bk_rail1`, `bk_rail2`, `jfrbook` | 4 | 10 | 31 | 4+5+4 = 13 |
+| 110 | Jail: cells, passages, cell door, wall lights and roof timbers: `jail_rsw`, `jail_rwt`, `jail_rst`, `jail_007`, `jail_000`, `jail_010`, `jail_018`, `jail_011`, `jail_012`, `jail_009`, `jail_013`, `jail_rft`, `jaillite`, `jail_lsw`, `jail_lwt`, `jail_lst`, `jail_005`, `jail_rsb`, `jail_001`, `jail_014`, `jail_016`, `jail_015`, `jail_017`, `jail_002`, `jail_les`, `jail_res`, `jail_004`, `jail_003`, `jailcelldoor`, `jail_lsb`, `jailp1` | 31 | 52 | 47 | 5+5+3 = 13 |
+| 111 | Broken bottles, jars and their shards, and the smashed chest: `mg_chst2`, `mg_brok1`, `mg_brok4`, `mg_brok2`, `mg_brok3`, `mg_chst1`, `mg_jar1`, `mg_jar2`, `alcbrok4`, `alcbrok1`, `alcbrok2`, `alcbrok3` | 12 | 30 | 76 | 5+5+3 = 13 |
+| 112 | Palace entrance hall and the king's chamber: `pikgchbr`, `pientbas` | 2 | 2 | 2 | 2+5+5 = 12 |
+| 113 | N'Gasta's carved stone doors: a horned figure and a winged crest: `ncdoort1`, `ncdoor1` | 2 | 2 | 15 | 2+5+5 = 12 |
+| 114 | Carved stone head, and the hexagonal rings and blocks near it: `cthand01`, `cthand02`, `cthead01` | 3 | 10 | 120 | 4+4+4 = 12 |
+| 115 | Palace kitchen: brick walls, stone cooking hood, curved plank gallery and stairs: `pikitchn`, `piktstrs`, `piktplat`, `piktplt1`, `picookhd`, `piktrail`, `piktsstr` | 7 | 7 | 4 | 3+5+4 = 12 |
+| 116 | Great catacomb doors: planks with iron bands, and halves of a carved sun: `ctdorw01`, `ctdoor86`, `ctdoor73`, `cc#80dr4`, `cc#80dr3`, `cc#80dr1`, `cc#80dr2` | 7 | 7 | 70 | 3+5+4 = 12 |
+| 117 | Catacomb dial: its ring of letters, wooden pointer, and the keyhole: `ctdial03`, `ctdial02`, `ctlock01`, `ctdial01` | 4 | 5 | 96 | 3+5+4 = 12 |
+| 118 | High-backed red Mages Guild chairs (row 91 of the [list above](#next-50), left out of the next 100): `redcave_mg_chr00`, `redcave_mg_chr01` | 2 | 5 | 62 | 3+5+4 = 12 |
+| 119 | Palace armory: timber walls, brick forge and weapon racks: `ar_rack`, `piarmory`, `piswgarm`, `ar_forge` | 4 | 4 | 66 | 3+5+4 = 12 |
+| ~~120~~ | **Done.** N'Gasta's altars: a molded slab, a lid covered in carving, stone blocks: `ncblock2`, `ncblock3`, `ncaltar`, `ncaltlid` | 4 | 4 | 34 | 3+5+4 = 12 |
+| 121 | Catacomb pressure plates with an eight-pointed star, and the caverns' spike traps: `ctpada1`, `ctpad04`, `ctpad05`, `ctpad02`, `ctpad01`, `cv_trap1` | 6 | 17 | 7 | 4+5+3 = 12 |
+| 122 | Observatory furniture: bench, potted plant, quills, brass stands and canister: `ob_ers07`, `ob_ers09`, `ob_ers01`, `ob_ers02`, `ob_ers00`, `ob_ers10`, `ob_ers08`, `ob_ers06` | 8 | 15 | 94 | 4+5+3 = 12 |
+| 123 | Pans, pots, bucket, cask tap and grain stacks: `furnpan3`, `grainst1`, `furnpan0`, `furnpan1`, `furnpan2`, `icasktap`, `xbuckete` | 7 | 14 | 64 | 4+5+3 = 12 |
+| 124 | Observatory engines: bronze and red bowls, boilers and pistons: `ob_eng31`, `ob_eng16`, `ob_eng30`, `ob_eng27`, `ob_eng32`, `ob_eng06`, `ob_eng15`, `ob_eng35`, `ob_eng03`, `ob_eng34`, `ob_eng12`, `ob_eng11`, `ob_eng13`, `ob_eng01`, `ob_eng36`, `ob_eng33` | 16 | 16 | 414 | 4+2+5 = 11 |
+| 125 | Blue mosaic passages between the palace halls: `pibrthrn`, `piktthrn`, `pienthrn` | 3 | 3 | 9 | 2+5+4 = 11 |
+| 126 | Harbor tower's rooms: stone and plaster with timber stairs: `ht_001`, `ht_002` | 2 | 2 | 3 | 2+5+4 = 11 |
+| 127 | Brennan's cabin in the ship: `boatint`, `boatint2` | 2 | 2 | 29 | 2+5+4 = 11 |
+| 128 | Clavicus Vile's cottage, thatched, with the tree stump by it: `vr_house`, `ctre0000` | 2 | 2 | 16 | 2+5+4 = 11 |
+| 129 | Dwarven inner doors: bronze-framed quarters, stone leaves, and a jeweled arch: `dr_arch1`, `dr_dorf2`, `dr_dorf1`, `dr_dorb2`, `dr_dorb1`, `dr_dora6`, `dr_dora5`, `dr_dora4`, `dr_dora3`, `dr_dora2`, `dr_dora1`, `dr_edra2`, `dr_edra1`, `dr_xdoo2` | 14 | 14 | 130 | 4+4+3 = 11 |
+| ~~130~~ | **Done.** N'Gasta's ingredients: Unicorn's Horn, Daedra Heart, Spriggan's Ear, Amber, Salamander, Pig's Sac, Saint's Hair: `xear`, `xsthair`, `xamber`, `xsally`, `xheart`, `xhorn`, `xpigsac` | 7 | 11 | 114 | 4+4+3 = 11 |
+| 131 | Patterned carpets: `mkcarp1` | 1 | 7 | 10 | 3+5+3 = 11 |
+| 132 | Dwarven stone bridges and their piers: `dr_brg05`, `dr_brg07`, `dr_brg01`, `dr_brg06`, `dr_brg04`, `dr_brg03`, `dr_brg02` | 7 | 7 | 12 | 3+5+3 = 11 |
+| 133 | Goblin rope bridge and its posts: `cv_brdg2`, `cv_brdg1` | 2 | 5 | 38 | 3+5+3 = 11 |
+| 134 | Gerrick's, the mapmaker's, Rollo's and the smugglers' den: walls, beams and tile borders: `gr_shop`, `cg_shop`, `sd_den`, `rr_rollo` | 4 | 4 | 4 | 3+5+3 = 11 |
+| 135 | Caravan camp: the round puzzle stone, the grave, the knob and the bench: `island_gypbench`, `gypgrave`, `gypknob`, `gyppuzle` | 4 | 4 | 91 | 3+5+3 = 11 |
+| 136 | Wanted posters, the mapmaker's third map, the plans and the loose notes: `xwanted`, `xplan`, `ob_ers04`, `ob_ers03`, `cg_map2` | 5 | 11 | 97 | 4+5+2 = 11 |
+| 137 | Dwarven light weapon, turning pad and steam pipe: `dr_pulp1`, `dr_stm01`, `dr_laser`, `dr_pad01` | 4 | 4 | 199 | 3+3+4 = 10 |
+| 138 | Great iron anchor: `ht_ankor` | 1 | 2 | 155 | 2+4+4 = 10 |
+| 139 | Road signs, the alchemist's sign and the jail's, with their lettering: `rdpost`, `rdsign1a`, `rdsign2c`, `alcsign`, `alcsign2`, `rdsign1b`, `rdsign2b`, `jailsign` | 8 | 9 | 138 | 3+4+3 = 10 |
+| 140 | Goblin gates: riveted planks and rusted iron frames: `cv_dor06`, `cv_spdr1`, `cv_spdr2`, `cv_dor02`, `cv_dor04`, `cv_dor03`, `cv_dor01` | 7 | 7 | 165 | 3+4+3 = 10 |
+| 141 | Goblin machine: cogwheel and three stone claws: `cv_hook2`, `cv_hook1`, `cv_hook3`, `cv_gear1` | 4 | 6 | 156 | 3+4+3 = 10 |
+| 142 | Silversmith's shop and back room: `ss_shop`, `ss_room` | 2 | 2 | 5 | 2+5+3 = 10 |
+| 143 | N'Gasta's bookcases, straight and bent: `nccase01`, `nccase03` | 2 | 2 | 32 | 2+5+3 = 10 |
+| 144 | Burnt rubble of the old quarter: `oq_rubbl` | 1 | 9 | 11 | 3+5+2 = 10 |
+| 145 | Gangway, the necromancers' dock and the palace footbridge: `ncdock01`, `gangway`, `pebridge`, `ncdockb1` | 4 | 5 | 25 | 3+5+2 = 10 |
+| 146 | Basins of the palace pools: `plpool2`, `plpool` | 2 | 4 | 12 | 3+5+2 = 10 |
+| 147 | Observatory telescope, its housing and the control seats: `ob_plt06`, `ob_tel01`, `ob_tel00`, `ob_plt3a`, `ob_plt02`, `ob_plt01`, `ob_plt4a`, `ob_tel03`, `ob_tel02` | 9 | 9 | 486 | 3+1+5 = 9 |
+| 148 | N'Gasta's tower rooms and their roof beams: `ncbeams`, `nctowr00` | 2 | 2 | 341 | 2+2+5 = 9 |
+| 149 | Catacomb water puzzle: channel, sun plates, pulley and blades: `ct_wtpzl`, `ct_pully`, `ctwtchan`, `ctwblade`, `ct_wtpd1`, `ct_wtpd2`, `ctwtdoor` | 7 | 13 | 3,312 | 4+1+4 = 9 |
+| 150 | Goblin huts and lookouts: green hide on yellow poles: `cv_stand`, `cv_roof`, `cv_post2`, `cv_house`, `cv_hous2`, `cv_hous3`, `cv_hous4`, `cv_hous5`, `cv_hous1`, `cv_post1` | 10 | 12 | 1,074 | 4+1+4 = 9 |
+
+**Just missed** (9 points or fewer, most of them far from any path): wrecked ship in the caverns; heaps of gold in the catacombs; Dwarven mine cart, its track and loader; white banded pillars the player jumps between; bell tower's room, with its iron rings, board and ropes; harbor walls of red rock blocks; ring of campfire stones; Catacomb arches, tiled roof rings and fire pans; Dwarven ruin blocks, steps and cannon outside; Dwarven catwalks, rails, steps and chains; Palace district's walls, chimneys and fallen roof pieces; Palace rafters and roof posts.
+The bodies of dead people ([creatures](#creatures)), water and falls are left out.
 
 ## <a id="replaced-by-vanilla-skyrim-instead"></a>Replaced by vanilla Skyrim instead
 

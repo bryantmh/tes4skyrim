@@ -33,7 +33,7 @@ DOOR = polygon((13, 223), (4, 112), (16, 28), (34, 2), (166, 2), (184, 28), (197
 LEAF = polygon((2, 187), (2, 32), (22, 6), (48, 0), (76, 6), (94, 32), (94, 187))
 LAYERS = {
     "22_0": COURSES, "23_0": (raised(rim(box(3, 5, 253, 251), 14), 6, DIM, STONE),), "23_1": (raised(rim(box(1, 1, 63, 127), 6), 8, JADE, STONE), raised(box(8, 33, 57, 40, 1), 5, JADE, STONE)),
-    "23_2": BRIDGE["23_2"], "23_3": (raised(box(24, -2, 33, 66), 7, JADE, STONE),), "23_4": BRIDGE["23_4"], "25_0": BRIDGE["25_0"],
+    "23_2": BRIDGE["23_2"], "23_3": (raised(box(24, -2, 33, 66), 7, JADE, STONE),), "23_4": BRIDGE["23_4"], "231_0": BRIDGE["231_0"], "25_0": BRIDGE["25_0"],
     "24_0": (raised(box(-2, 32, 126, 38), 5, DIM, STONE),), "24_1": (raised(rim(polygon((8, 24), (102, 24), (98, 106), (10, 106)), 5), 7, JADE, STONE), Layer(box(-2, 13, 110, 21), -5, STONE, NIGHT)),
     "24_2": (raised(box(-2, 68, 110, 74), 6, DIM, STONE), raised(box(-2, 30, 110, 35), 6, DIM, STONE)), "24_3": (raised(box(-2, 60, 74, 65), 5, DIM, STONE),),
     "24_4": (Layer(box(11, 21, 53, 228), -6, ROUGH, (48, 50, 58), lift=12.0),), "24_5": (),
@@ -69,5 +69,5 @@ def drawn(stem):
     return carved(stem, STONE if stem in ("22_0", "23_0") else ROUGH, LAYERS[stem], blur=2.2, form=1.0, bright=1.1)
 
 
-SKINS = {page: partial(drawn, page) for page in LAYERS if page[:3] not in ("20_", "230", "231", "283")} | {page: BRONZE[page] for page in ("20_1", "20_4", "20_5")} | {
+SKINS = {page: partial(drawn, page) for page in LAYERS if page[:3] not in ("20_", "230", "231", "283")} | {page: BRONZE[page] for page in ("20_1", "20_4", "20_5")} | {"231_0": partial(drawn, "231_0")} | {
     page: partial(surface, page, ROUGH, blur=1.4, form=1.2) for page in ("230_0", "231_1", "231_3", "231_5", "283_5", "283_6")}

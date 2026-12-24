@@ -6,6 +6,8 @@
 
 `hbarch`, `hbgate` and the portcullises `hbgate1` and `hbgate2` (`harbor.py`) use the same masonry and emblem.
 
+`oqgate01`â€“`oqgate05`, the old quarter's gate and wall (`wall.py`), are the same dressed stone.
+
 ```powershell
 python assets/redguard/visual_overhaul/harbor_wall/build.py
 ```

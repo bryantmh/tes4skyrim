@@ -24,7 +24,7 @@ from core.subprocess_flags import POPEN_FLAGS
 from asset_convert.nif.shape_export import build_shape, corner_payload, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
-from remodel import BLENDER, BRONZE, model_shapes, skin_files
+from remodel import BLENDER, BRONZE, doubled_area, model_shapes, skin_files
 from surface_nets import mesh_form
 
 WORK = ROOT / "temp/redguard_remodels/statues"
@@ -218,9 +218,15 @@ def amounts(form, points):
     return np.column_stack([form(points).material, form.statue.tones(points / form.statue.size)]).astype(np.float32)
 
 
+#: The most vertices a sculpt may have; the largest sound one so far has 3.8 million.
+MOST = 6_000_000
+
+
 def sculpted(form, bounds, step, out):
     """Mesh `form` at `step` and store vertices, quads and material amounts in `out`."""
     verts, quads = mesh_form(form, bounds, step)
+    if len(verts) > MOST:
+        raise ValueError(f"{len(verts):,} vertices at step {step}: a sound sculpt has under {MOST:,}, and baking this one would use up the memory")
     with ProcessPoolExecutor(max(1, os.cpu_count() - 1)) as pool:
         tint = np.concatenate(list(pool.map(partial(amounts, form), np.array_split(verts, len(verts) // 20000 + 1))))
     np.savez(out, verts=verts.astype(np.float32), quads=quads.astype(np.int32), material=tint[:, 0], region=tint[:, 1:])
@@ -240,7 +246,8 @@ def bake(name, statue, raw, blender):
     work = WORK / name
     work.mkdir(parents=True, exist_ok=True)
     shell = read_shell(raw)
-    tris = capped(np.round(shell.points[shell.faces], 1)) * statue.size
+    corners = np.round(shell.points[shell.faces], 1)
+    tris = capped(corners[doubled_area(corners) > 1e-6]) * statue.size
     form, bounds = Form(caged(work, tris), statue), (tris.min((0, 1)) - 40, tris.max((0, 1)) + 40)
     meshes = [str(work / f"{kind}.npz") for kind in ("base", "detail")]
     for path, step in zip(meshes, (statue.detail * 1.7, statue.detail)):

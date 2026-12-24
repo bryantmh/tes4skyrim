@@ -10,8 +10,9 @@ sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 from building import settled
 import pages
+from parts import lathe
 from remodel import Family, Look, Model, run
-from relief import broken, emboss
+from relief import broken, emboss, evened
 from setpiece import add_faces, boxed
 
 #: The pages that show torn stone or the dirt round a fallen piece.
@@ -20,24 +21,62 @@ ROUGH = ("220_1", "230_0", "244_0", "283_6")
 FLAT = ("0606c2", "b4705e", "080808", "85c4b7")
 NAMES = ("dr_pil1a", "dr_pil1b", "dr_pil1c", "dr_pil1d", "dr_pil2", "dr_pil3a", "dr_pil3b", "dr_pil3c", "dr_pil4b", "dr_pil4c", "dr_pil4d",
          "dr_pil4e", "dr_pil8", "dr_pil8a", "dr_pil8b", "dr_pil8e")
+#: Where the shaft's page draws its gilded rings (texels down), and the pages without them.
+RINGS = ((3, 9.5), (52.5, 59), (199, 205.5), (248.5, 255))
+BARE = pages.LAYERS | {"238_0": tuple(layer for layer in pages.LAYERS["238_0"] if layer.height != 6.0)}
 #: Fallen blocks and slabs by kind: how many pieces of each.
 RUBBLE = [f"dr_rub{kind}{number}" for kind, numbers in {"a": (1, 2, 3, 4), "b": (1, 2, 3, 4, 5), "c": (1, 2, 3), "d": (2, 3), "e": (1, 2, 3),
                                                         "f": (1, 2, 3, 4), "g": (1, 2, 3), "h": (1, 2, 3, 4, 5, 6)}.items() for number in numbers]
 
 
-def pillar(shell):
+def pillar(shell, layers=pages.LAYERS):
     """One pillar or piece of one: its plates and rings built, its broken faces torn."""
     shell = settled(boxed(shell, FLAT, "223_0"))
-    model, torn = pillar_faces(shell), shell.on(*TORN)
+    model, torn = pillar_faces(shell, layers), shell.on(*TORN)
     return broken(model, torn.split(12).points, 6.5, 20.0, 13.0) if len(torn.faces) else model
 
 
-def pillar_faces(shell):
+def column(shell):
+    """A column outside, whole or broken: built as a pillar, then its eight flat sides bent to a round shaft."""
+    model, shaft = evened(pillar(shell, BARE), 26.0), shell.on("238_0")
+    spots = shaft.points[np.unique(shaft.faces)]
+    out = np.linalg.norm(spots[:, :2], axis=1)
+    corner = np.arctan2(*spots[out.argmax(), 1::-1])
+    for skin, parts in model.rows.items():
+        rows = np.concatenate(parts)
+        reach, turn = np.linalg.norm(rows[:, :2], axis=1), np.arctan2(rows[:, 1], rows[:, 0]) - corner
+        off = turn % (np.pi / 4) - np.pi / 8
+        near = (reach < out.max() + 9) & (np.abs(rows[:, 5]) < .9) & np.isin(skin, ("238_0", "237_0"))
+        rows[near, :2] *= (np.cos(off) / np.cos(np.pi / 8))[near, None]
+        x, y, cos, sin = rows[near, 3], rows[near, 4], np.cos(off[near]), np.sin(off[near])
+        rows[near, 3], rows[near, 4] = x * cos - y * sin, x * sin + y * cos
+        model.rows[skin] = [rows]
+    return gilded(model, shaft, shell.on(*TORN), out.max())
+
+
+def gilded(model, shaft, torn, wide):
+    """`model` with whole gilded rings turned round its `shaft` where its page draws them, up to where it is `torn`."""
+    high, down = shaft.points[shaft.faces][..., 2].ravel(), 256 * shaft.uv[..., 1].ravel()
+    slope, start = np.polyfit(down, high, 1)
+    top = torn.points[torn.faces][..., 2].min() if len(torn.faces) else high.max()
+    for repeat in range(int(down.max() // 256) + 1):
+        for first, last in RINGS:
+            low, up = sorted(start + slope * (256 * repeat + v) for v in (first, last))
+            if low < high.min() - 1 or up > top + 1:
+                continue
+            third = (up - low) / 4
+            rows = lathe((0, 0, 0), (0, 0, 1), ((low, wide - 1), (low, wide + 1.8), (low + third, wide + 3), (up - third, wide + 3), (up, wide + 1.8), (up, wide - 1)), 48, (8.0, 60.0))
+            rows[:, 7] = (first + 1 + (rows[:, 2] - low) / (up - low) * (last - first - 2)) / 256
+            model.add("238_0", rows)
+    return model
+
+
+def pillar_faces(shell, layers=pages.LAYERS):
     """The faces of a piece: its carved pages built, the others split and weathered."""
     model = Model()
     for page in np.unique(shell.page):
-        if page in pages.LAYERS:
-            emboss(model, shell, page, pages.LAYERS[page], 9.0, limit=(12, 5, 3, 3))
+        if page in layers:
+            emboss(model, shell, page, layers[page], 9.0, limit=(12, 5, 3, 3))
         else:
             add_faces(model, shell.on(page).split(56), 30)
     return model
@@ -82,7 +121,7 @@ def stone(spot, size, rng):
 
 
 METAL, STONE = Look(True, glossiness=45, specular=.9, mirror=.35), Look(True, glossiness=15, specular=.3)
-FAMILY = Family("dwarven_ruins", dict.fromkeys(NAMES, pillar) | dict.fromkeys(RUBBLE, rubble), pages.SKINS,
+FAMILY = Family("dwarven_ruins", dict.fromkeys(NAMES, pillar) | {f"dr_expl{kind}": column for kind in "abcdef"} | dict.fromkeys(RUBBLE, rubble), pages.SKINS,
                 {page: METAL if page in ("224_1", "224_2", "238_0", "283_4") else STONE for page in pages.SKINS}, reach=60.0, shade=.75, thin=(3, 3, 2, 2.5))
 
 if __name__ == "__main__":

@@ -803,7 +803,10 @@ candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bott
   rested (`standing`), and the crowded shelves of the silver shop are spaced out (`moved`).
 - **Owners** go by cell. Taking from a shop, the tavern or the palace is stealing; the market's baskets are nobody's.
 - The breakable bottles keep their script (they shatter when hit) and can be taken as well.
-- The two shovels at Gerrick's stay scenery: the one he sells opens the treasure, and a second "Shovel" that doesn't
+- **Later the same day: the last loose glass.** N'Gasta's beakers and jars, the mages' two, the Red Cave's three bottles and
+  the kitchen's pot are MISC at Skyrim's prices (1 for empty glass, 8 for its cast iron pot). Their bottles carry plain names:
+  the reagents N'Gasta asks for are other items. The cave's five unscripted potions are the real ones (`is`).
+- The two shovels and the two compasses at Gerrick's stay scenery: the one he sells opens the treasure, and a second "Shovel" that doesn't
   would mislead.
 
 ### <a id="inn"></a>The Draggin' Tale's rooms
@@ -1587,9 +1590,24 @@ ALCH (its use script is attached with the scripts), a name with KEY a key, a
 book, journal, map, letter, plans, poster, spell, parchment or note (or an
 `Ibook` inventory model) a BOOK whose text is the item's description, the rest
 MISC. Names are the RTX name in title case (items sharing a copied name tag
-take TamrielMerge's name for their inventory model); the model is the item's
-game model, else its inventory model shrunk so its longest side is at most 40
-units.
+take TamrielMerge's name for their inventory model); the model is [below](#item-art).
+
+### <a id="item-art"></a>One model per item
+
+**Code:** `tes4_export/redguard_item_art.py`, `redguard_item_art.json`
+
+Redguard drew its items twice: `game_object_file` (12 to 60 points, for the world) and `inventory_object_file` (up to 463
+points, turned toward the player and about 200 units long). The second kind is in a scene of its own, `INVENTRY.ROB`, 72
+models. Until 2026-12-23 the export looked for them in the island's archive and found none, so every item with no game
+object (rings, amulet, soul gem, letter, maps, most journals, signs, bandages, Starstone) had no model: nothing in the inventory, and
+invisible when dropped.
+
+An item now has one model for the world, the inventory and the ground: what the world places where the game object is only a
+smaller copy of it (`world`: the potions and flasks), else its game object, else its inventory model. Ten slots (`own`) name a plain blue block (four books) or another
+thing's game object (the aloe a Spriggan's ear, the island map a bone, two journals a mug and a claw, a sign a mug) and show their inventory model. An inventory model is laid
+flat with its printed side up and given a natural size (`size`). A model closed all round has no
+front by area, so eleven are named in `over` and turned: the amulet lay with its dragon down, two open books with their pages down, a journal with its rose
+cover down, and the letter, three maps, the League's insignia, the wanted poster and the plans with their printing down (measured by the way each page's faces look).
 
 ## <a id="dialogue"></a>Dialogue
 

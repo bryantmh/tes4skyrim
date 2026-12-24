@@ -5,12 +5,13 @@ repeats every TILE units and its grain runs across it (u), so every part is as s
 See: docs/commentary/assets_redguard_visual_overhaul.md#joinery
 """
 import numpy as np
+from scipy.ndimage import gaussian_filter
 
 from parts import beam, lathe, runs, sheet, sweep
 from refine import Shell, unit
 from remodel import Model
 from scans import aged, cut, leveled
-from skins import Skin, grime
+from skins import Skin, grime, noise
 
 #: World units one repeat of a material's texture covers.
 TILE = 72.0
@@ -22,6 +23,21 @@ def material(stuff, paint, seed=0, size=1024, dirt=.15):
     paint = np.array(paint, float) / 255
     skin = Skin(aged(paint * tone, relief, seed), relief, np.full((size, size), stuff.gloss, np.float32))
     return leveled(grime(skin, dirt, seed + 9), paint)
+
+
+def patchy(stuff, paint, patches, seed=0, size=1024, dirt=.15, cells=(5, 5), edge=.32):
+    """A `material` with stains grown over it: `patches` are (color 0..255, share of the page covered, how solid);
+    `edge` is how gradually a stain fades out."""
+    skin = material(stuff, paint, seed, size, dirt)
+    tone = skin.color.mean(-1, keepdims=True) / skin.color.mean()
+    low = np.clip((gaussian_filter(skin.height, 6, mode="wrap") - skin.height) / 4, -.5, .5)
+    for number, (color, share, solid) in enumerate(patches):
+        cloud = noise((size, size), cells, 6, seed + 40 + number, .62) + .35 * low
+        start = np.quantile(cloud, 1 - share)
+        cover = np.clip((cloud - start) / edge + .5, 0, 1)[..., None] * solid
+        skin.color = skin.color * (1 - cover) + np.array(color, float) / 255 * tone ** .8 * cover
+        skin.height = skin.height - .6 * cover[..., 0]
+    return skin
 
 
 class Joiner(Model):
@@ -53,6 +69,17 @@ class Joiner(Model):
         """Nail or rivet heads at `spots`."""
         for spot in spots:
             self.add(skin, rivet(spot, way, radius), tint * (1 + self.rng.uniform(-.12, .12)))
+
+    def chain(self, skin, start, end, thick, reach, wide):
+        """Forged links from `start` to `end`, each `reach` by `wide` in half size and turned across the last."""
+        start, end = np.asarray(start, float), np.asarray(end, float)
+        way, long = unit(end - start), np.linalg.norm(end - start)
+        across, turn = unit(np.cross(way, (0, 1, 0) if abs(way[1]) < .9 else (1, 0, 0))), np.linspace(0, 2 * np.pi, 11)
+        for number, at in enumerate(np.linspace(reach, long - reach, max(2, round((long - 2 * reach) / (2 * reach - 2.6 * thick)) + 1))):
+            side = across if number % 2 else np.cross(way, across)
+            bend = np.sign(np.sin(turn)) * np.abs(np.sin(turn)) ** .7
+            loop = start + way * (at + reach * np.cos(turn))[:, None] + side * (wide * bend)[:, None]
+            self.add(skin, sweep(loop, thick, 6, (.2, 40.0)), 1 + self.rng.uniform(-.1, .1))
 
 
 def loft(loops, seed=0, turned=False, caps=(True, True), crease=48.0, tile=TILE):
@@ -287,6 +314,12 @@ def turned_about(rows, degrees, axis=2, center=(0, 0, 0)):
     out[:, :3] = (rows[:, :3] - center) @ turn.T + center
     out[:, 3:6] = rows[:, 3:6] @ turn.T
     return out
+
+
+def half_round(model):
+    """`model` turned half round about z, to lie as its source does."""
+    model.rows = {skin: [turned_about(rows, 180) for rows in parts] for skin, parts in model.rows.items()}
+    return model
 
 
 def moved(rows, by):

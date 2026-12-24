@@ -8,10 +8,10 @@ See: docs/commentary/tes4_export_redguard.md#items
 
 import json
 import re
-from dataclasses import replace
 from pathlib import Path
 
 from .record_types.common import escape_value
+from .redguard_item_art import item_model
 from .redguard_nif import model_nif
 from .redguard_script import sentence_case, title_case
 from .redguard_weapons import ITEM_SCENE, model_stem
@@ -20,8 +20,6 @@ from .redguard_weapons import ITEM_SCENE, model_stem
 GOLD_INDEX, GOLD, GOLD_NAME = 2, '0000000F', 'Gold001'
 #: The generic "I can't use this by itself" use script; any other makes the item usable.
 NO_USE = 'INOUSE'
-#: An inventory model is shrunk so its longest side is at most this (they are drawn large).
-MAX_SIZE = 40
 #: Items whose name tag is copied from another item: the name of each, by inventory model (TamrielMerge).
 NAMES_BY_MODEL = {'ISIGNT': 'Tavern Sign', 'ISIGND': 'Dwarven Sign', 'IWANTED': 'Wanted Poster', 'IPLAN': 'Plans'}
 #: Name words that make an item a book (the note words make it read as a note).
@@ -128,16 +126,9 @@ def _reagent_lines(reagent: dict) -> list:
 
 
 def _model_lines(run, index: int, fields: dict) -> list:
-    """Model.MODL of the item's game model, else its inventory model shrunk to MAX_SIZE; [] when it has neither."""
-    for key, shrink in (('game_object_file', False), ('inventory_object_file', True)):
-        stem = model_stem(fields.get(key, ''))
-        model = run.library.model(ITEM_SCENE, stem) if stem else None
-        if model is None or not model.vertices:
-            continue
-        if shrink:
-            longest = max(max(v[k] for v in model.vertices) - min(v[k] for v in model.vertices) for k in range(3))
-            if longest > MAX_SIZE:
-                model = replace(model, vertices=[tuple(c * MAX_SIZE / longest for c in v) for v in model.vertices])
-        rel = run.write_mesh(f'items\\rgitem{index:02d}.nif', model_nif(model, ITEM_SCENE, run.textures))
-        return [f'Model.MODL={escape_value(rel)}']
-    return []
+    """Model.MODL of the item's one model (redguard_item_art); [] when it has none."""
+    model = item_model(run.library, index, fields)
+    if model is None:
+        return []
+    rel = run.write_mesh(f'items\\rgitem{index:02d}.nif', model_nif(model, ITEM_SCENE, run.textures))
+    return [f'Model.MODL={escape_value(rel)}']

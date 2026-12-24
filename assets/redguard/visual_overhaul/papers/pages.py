@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import gaussian_filter
 
-from charts import INK, lay_ink, paper
+from papers.charts import INK, lay_ink, paper
 from skins import Skin, noise
 
 PAGE = 1024

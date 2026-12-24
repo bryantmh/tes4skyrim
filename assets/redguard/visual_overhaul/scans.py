@@ -5,6 +5,9 @@ See: docs/commentary/assets_redguard_visual_overhaul.md#scanned-materials
 from dataclasses import dataclass
 from functools import lru_cache
 import io
+from pathlib import Path
+import shutil
+import tempfile
 import urllib.request
 import zipfile
 
@@ -32,9 +35,14 @@ def scan(name, size="1K"):
         with urllib.request.urlopen(asked, timeout=120) as answer:
             with zipfile.ZipFile(io.BytesIO(answer.read())) as archive:
                 maps = {kind: archive.read(f"{name}_{size}-JPG_{kind}.jpg") for kind in ("Color", "Displacement")}
-        folder.mkdir(parents=True)
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        whole = Path(tempfile.mkdtemp(prefix=f"{name}_", dir=folder.parent))
         for kind, raw in maps.items():
-            (folder / f"{kind}.jpg").write_bytes(raw)
+            (whole / f"{kind}.jpg").write_bytes(raw)
+        try:
+            whole.rename(folder)
+        except FileExistsError:
+            shutil.rmtree(whole)
     color, height = (np.asarray(Image.open(folder / f"{kind}.jpg").convert("RGB"), np.float32) / 255
                      for kind in ("Color", "Displacement"))
     color, height = (np.tile(a, (a.shape[1] // a.shape[0] or 1, a.shape[0] // a.shape[1] or 1, 1)) for a in (color, height))
@@ -110,6 +118,30 @@ def surface(stem, stuff, scale=8, blur=5.0, joints=0.0, form=0.0, sharp=.75, see
     dark = dark if joints else np.zeros(shape)
     color = base * tone * (1 - .7 * dark[..., None]) * (1 + .16 * min(form, 1) * np.tanh(drawn))[..., None]
     height = relief * (1 - dark) - joints * dark + 5 * form * np.tanh(drawn)
+    return leveled(Skin(aged(color, height, seed), height, np.full(shape, stuff.gloss, np.float32)), pixels)
+
+
+def unlit(light, way=(0, -1), least=.12):
+    """The height (about 0) whose slopes, lit from `way` (right, down) in the page, give the painted `light`; swells broader
+    than 1 / `least` pixels are left out."""
+    down, across = np.meshgrid(*(np.fft.fftfreq(n) for n in light.shape), indexing="ij")
+    slope = -2j * np.pi * (across * way[0] + down * way[1])
+    low = (2 * np.pi * least) ** 2
+    return np.fft.ifft2(np.fft.fft2(light - light.mean()) * np.conj(slope) / (np.abs(slope) ** 2 + low)).real
+
+
+def carving(stem, stuff, deep=26.0, scale=8, blur=5.0, seed=0, way=(0, -1), sharp=.5):
+    """A page whose picture is stone carving lit from `way`: its forms as real relief `deep` texels high, in even light."""
+    pixels = source_pixels(source_image(stem))
+    shape = tuple(n * scale for n in pixels.shape[:2])
+    form = unlit(gaussian_filter(pixels.mean(-1), sharp, mode="wrap"), way)
+    strength = np.sqrt(gaussian_filter(form ** 2, 4, mode="wrap"))
+    form = np.tanh(form / (1.6 * form.std())) * step(.25, .6, strength / np.percentile(strength, 95))
+    form = enlarge(form, shape, .4)
+    base = np.dstack([enlarge(layer, shape) for layer in np.moveaxis(smooth_colors(pixels, blur), -1, 0)])
+    tone, relief = cut(stuff, shape, seed, tiling=True)
+    height = relief + deep * form
+    color = base * tone * (1 + .42 * np.tanh(2 * form))[..., None]
     return leveled(Skin(aged(color, height, seed), height, np.full(shape, stuff.gloss, np.float32)), pixels)
 
 

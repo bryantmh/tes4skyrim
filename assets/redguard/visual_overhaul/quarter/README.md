@@ -8,6 +8,8 @@ for its texture and for its model.
 
 `ruins.py` builds the burnt old quarter: `oq_ruin`, `oq_ruin2` and the charred `oq_beam`.
 
+`jailfr00` is the front of the jail.
+
 ```powershell
 python assets/redguard/visual_overhaul/quarter/build.py
 python assets/redguard/visual_overhaul/quarter/build.py --models jc_bl000 --meshes-only

@@ -38,17 +38,21 @@ def replace_geometry(raw, shapes):
     """Replace the render shapes, retaining the root, its moving nodes and the collision.
 
     `shapes` is a list, or {node name: list} with '' for the root; every shape is given in the root's own space.
+    A list goes into the one node a weapon or an item hangs all its shapes on.
     """
     data = read_nif(raw)
     root = data.roots[0]
     parts = shapes if isinstance(shapes, dict) else {'': shapes}
     nodes = [child for child in root.children if not isinstance(child, NifFormat.NiTriShape)]
+    if set(parts) == {''} and len(nodes) == len(root.children) == 1:
+        parts = {nodes[0].name.decode('latin1'): parts['']}
     if {node.name.decode('latin1') for node in nodes} != set(parts) - {''}:
         raise ValueError("The source NIF contains an unexpected render child")
     for node in nodes:
         own = parts[node.name.decode('latin1')]
         for shape in own:
-            bake(shape, np.eye(3), -np.array(node.translation.as_list()))
+            turn = np.array(node.rotation.as_list()) / node.scale
+            bake(shape, turn, -turn @ np.array(node.translation.as_list()))
         node.set_children(list(own))
     root.set_children(list(parts.get('', ())) + nodes)
     stream = io.BytesIO()

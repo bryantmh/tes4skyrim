@@ -1,4 +1,4 @@
-"""Build the palace's cooking pit, with its corner posts, grill and spit forks, and the two hearth grates full of burning logs."""
+"""Build the palace's cooking pit, with its posts, grill and spit forks, the two hearth grates full of burning logs, the pan and the pot."""
 from functools import partial
 from itertools import product
 from pathlib import Path
@@ -140,15 +140,47 @@ def grate(shell, line, half, posts, fronts):
     return model
 
 
+def pan(source):
+    """The frying pan: a black iron dish with a rolled lip, an oak grip riveted to its tang, and a ring to hang it by."""
+    model = Joiner(seed=21, vary=.05)
+    model.add("cast", lathe((0, 0, 0), (0, 0, 1), ((.25, .02), (0, 9), (0, 12.6), (.5, 13.4), (6.8, 15.5), (7.4, 15.9), (7.9, 15.9), (8.1, 15.5), (7.9, 15.1), (7.2, 14.9), (1.6, 12.9), (1.1, 12.2), (1.0, .02)), 32, (4.0, 14.0)))
+    tang = np.array([(0, -13.6, 4.4), (0, -15.4, 5.4), (0, -18.0, 6.0), (0, -22.0, 6.1)])
+    model.add("cast", sweep(resampled(tang, 6), np.linspace(1.25, .9, 6), beam(1.7, .42, .5), (.3, 14.0), np.array((0, 0, 1.0)), turned=True))
+    grip = np.array([(0, -18.6, 6.05), (0, -20.0, 6.1), (0, -24.0, 6.15), (0, -28.0, 6.1), (0, -30.2, 6.0), (0, -30.8, 6.0)])
+    model.add("grip", sweep(resampled(grip, 10), np.interp(np.linspace(0, 1, 10), (0, .1, .5, .85, 1), (.72, 1.0, .92, 1.12, .7)), beam(1.75, 1.15, .7), (.5, 20.0), np.array((0, 0, 1.0))))
+    for y in (-14.6, -20.2, -26.5):
+        model.rivets("cast", [(0, y, 7.2 if y < -18 else 5.4)], (0, 0, 1), .42)
+    turn = np.linspace(0, 2 * np.pi, 15)
+    model.add("cast", sweep(np.column_stack([1.15 * np.cos(turn), -31.6 + 1.15 * np.sin(turn), np.full(15, 6.0)]), .28, 6, (.1, 10.0)))
+    return model
+
+
+def pot(source):
+    """The big iron pot: a belly drawn in under a rolled lip, three stub feet, and two rusty ears riveted under the lip."""
+    model = Joiner(seed=22, vary=.05)
+    model.add("cast", lathe((0, 0, 0), (0, 0, 1), ((1.3, .02), (1.1, 14), (1.6, 18.2), (3.2, 20.8), (8, 22.9), (16, 23.6), (25, 23.0), (31, 21.8), (33.4, 21.7), (34.6, 23.0), (35.4, 23.6), (36, 23.2), (35.9, 22.3), (34.2, 20.7), (31, 20.4),
+                                                        (24, 21.6), (15, 22.2), (8, 21.4), (4.4, 19.2), (3.2, 16), (3.0, .02)), 36, (6.0, 14.0)))
+    for turn in np.radians((30, 150, 270)):
+        foot = np.array((np.cos(turn), np.sin(turn), 0)) * 16.5
+        model.add("cast", lathe(foot, (0, 0, 1), ((0, 1.2), (.3, 1.6), (2.6, 2.4)), 8, (.8, 14.0)))
+    for side in (-1, 1):
+        for x in (-4.2, 4.2):
+            model.add("rust", sweep(resampled(np.array([(x, side * 20.9, 27.5), (x, side * 21.8, 30.5), (x, side * 22.1, 33.0)]), 4), 1.0, beam(1.3, .5, .5), (.3, 14.0), np.array((0, side, 0.0)), turned=True))
+            model.rivets("rust", [(x, side * 22.8, 29.4)], (0, side, .15), .6)
+        ear = np.array([(-4.2, side * 21.9, 32.6), (-4.6, side * 23.4, 33.8), (-3.0, side * 24.6, 34.2), (0, side * 24.9, 34.3), (3.0, side * 24.6, 34.2), (4.6, side * 23.4, 33.8), (4.2, side * 21.9, 32.6)])
+        model.add("rust", sweep(resampled(ear, 15), .75, 8, (.4, 14.0)))
+    return model
+
+
 SKINS = {"gray": partial(material, ROCK, (160, 158, 152), 1), "marble": partial(material, MARBLE, (128, 136, 128), 2), "pale": partial(material, MARBLE, (158, 158, 154), 3),
-         "clay": partial(material, CLAY, (166, 138, 120), 4), "mortar": partial(material, CLAY, (146, 138, 124), 5, 512), "iron": partial(material, IRON, (50, 52, 58), 6),
+         "clay": partial(material, CLAY, (166, 138, 120), 4), "mortar": partial(material, CLAY, (146, 138, 124), 5, 512), "iron": partial(material, IRON, (50, 52, 58), 6), "cast": partial(material, IRON, (47, 45, 40), 13), "rust": partial(material, IRON, (88, 52, 36), 11, 512, .4), "grip": partial(material, Stuff("Wood051", .5, relief=1.6, contrast=.9, gloss=.35), (74, 38, 24), 12, 256),
          "ash": partial(material, Stuff("Ground054", .6, relief=2.4, contrast=1.1, gloss=.06, hue=.2), (62, 56, 52), 7, 512),
          "coal": partial(material, Stuff("Rock030", .5, relief=3.0, contrast=1.6, gloss=.1, hue=.3), (32, 28, 27), 8, 256),
          "ember": partial(material, Stuff("Rock030", .5, relief=3.0, contrast=2.2, gloss=.1, hue=.3), (150, 46, 10), 9, 256),
          "log": partial(material, Stuff("Bark012", .5, relief=3.4, contrast=1.5, gloss=.08, hue=.4), (44, 33, 28), 10, 512)}
 LOOKS = {**{page: Look(glossiness=16, specular=.25) for page in SKINS}, "ember": Look(glossiness=10, specular=.1, glow=1.5),
-         "iron": Look(True, glossiness=40, specular=.8, mirror=.2, cube=STEEL), "marble": Look(glossiness=50, specular=.6), "pale": Look(glossiness=35, specular=.45)}
-MODELS = {"picookgr": cooking_pit, "pifrgrt1": partial(grate, line=((-56, -19), (-40, -26), (48, -26), (96, -4)), half=88, posts=48.5, fronts=((-44, 8), (84, 72))),
+         **{page: Look(True, glossiness=40, specular=.8, mirror=.2, cube=STEEL) for page in ("iron", "cast", "rust")}, "marble": Look(glossiness=50, specular=.6), "pale": Look(glossiness=35, specular=.45)}
+MODELS = {"furnpan0": pan, "furnpan2": pot, "picookgr": cooking_pit, "pifrgrt1": partial(grate, line=((-56, -19), (-40, -26), (48, -26), (96, -4)), half=88, posts=48.5, fronts=((-44, 8), (84, 72))),
           "pifrgrte": partial(grate, line=((-56, -19), (-40, -26), (8, -26), (56, -4)), half=104, posts=64, fronts=((-44, 24), (44, 72)))}
 FAMILY = Family("palace_kitchen", MODELS, SKINS, LOOKS, reach=24.0, shade=.6, thin=(.5, .9, 1.5, 1.6))
 

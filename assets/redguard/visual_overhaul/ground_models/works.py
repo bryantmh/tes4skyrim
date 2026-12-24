@@ -109,11 +109,22 @@ def materials(shell, place, turn, terrain):
     return out
 
 
-def mossed(shell, stone, growth):
-    """{texture: its share at every point} of a boulder: `stone`, with `growth` on what faces up."""
+def mossed(shell, stone, growth, most=.8):
+    """{texture: its share at every point} of a boulder: `stone`, with up to `most` of `growth` on what faces up."""
     way = unit(shell.averaged(corner_normals(shell.points, shell.faces, 180.0).reshape(-1, 3)))
-    cap = .8 * step(.55, 1.0, way[:, 2] + .3 * roughness(shell.points * 3, 31))
+    cap = most * step(.55, 1.0, way[:, 2] + .3 * roughness(shell.points * 3, 31))
     return {stone: 1 - cap, growth: cap}
+
+
+def paged(shell, looks, under):
+    """{texture: its share at every point} by the page each face had, `under` first; the borders between two run ragged."""
+    kinds = np.array([looks.get(page, under) for page in shell.page])
+    ragged = .22 * roughness(shell.points * 2, 37)
+    shares = {}
+    for kind in sorted(set(kinds) - {under}):
+        near = shell.averaged(np.repeat(kinds == kind, 3)[:, None].astype(float))[:, 0]
+        shares[kind] = step(.3, .7, near + ragged * step(0, .2, near) * step(1, .8, near))
+    return {under: 1 - np.clip(sum(shares.values(), np.zeros(len(shell.points))), 0, 1)} | shares
 
 
 def sum_by(terrain, shares, scale):

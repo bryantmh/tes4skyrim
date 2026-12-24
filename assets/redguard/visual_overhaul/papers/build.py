@@ -13,8 +13,7 @@ from parts import sheet, sweep
 from remodel import Family, Look, run
 from scans import Stuff
 from skins import Skin, noise
-import charts
-import pages
+from papers import charts, pages
 
 LEATHER = Stuff("Leather026", .5, relief=1.3, contrast=.9, gloss=.34, hue=.25)
 

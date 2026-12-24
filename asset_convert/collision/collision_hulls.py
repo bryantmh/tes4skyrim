@@ -268,6 +268,14 @@ def set_box_inertia(body, tris, mass) -> None:
     body.inertia.m_33 = k * (dx * dx + dy * dy)
 
 
+def _thickened(pts):
+    """The points of a flat thing (a page, a feather) on both faces of a slab as thick as its inertia assumes."""
+    import numpy as np
+
+    normal = np.linalg.svd(pts - pts.mean(0), full_matrices=False)[2][2]
+    return np.vstack([pts + normal * side * _MIN_INERTIA_EXTENT / 2 for side in (-1, 1)])
+
+
 def build_clutter_hull(tris_hk, sk_material):
     """A convex shape over triangles ALREADY in Havok units, or None.
 
@@ -291,7 +299,8 @@ def build_clutter_hull(tris_hk, sk_material):
                           for p in pieces) if s is not None]
     if not shapes:
         shapes = [s for s in [build_convex_shape(
-            pts, _SYNTH_HULL_RADIUS, sk_material)] if s is not None]
+            cloud, _SYNTH_HULL_RADIUS, sk_material) for cloud in (pts, _thickened(pts))]
+                  if s is not None][:1]
     if not shapes:
         return None
     return shapes[0] if len(shapes) == 1 else list_shape_over(shapes,

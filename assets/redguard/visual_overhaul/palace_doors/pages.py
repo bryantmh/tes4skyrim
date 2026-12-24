@@ -135,7 +135,7 @@ def planked():
     """The doors' edges: a rail over upright boards."""
     boards = tuple(Piece(left, 16, right, 260) for left, right in zip((-3, 11, 29, 47, 65, 83, 96, 112), (11, 29, 47, 65, 83, 96, 112, 131)))
     how = {"lift": 10.0, "corner": 2.0, "bevel": 5.0, "gap": 2.5, "ragged": 1.5, "keep": .8}
-    return composed("112_0", [Set(PLANKS, WOOD, **how), Set(boards, WOOD, **how)], TOWN["MORTAR"], fill=(40, 26, 14))
+    return composed("112_0", [Set(PLANKS, TOWN["WOOD"], **how), Set(boards, TOWN["WOOD"], **how)], TOWN["MORTAR"], fill=(40, 26, 14))
 
 
 SKINS = {"110_9": partial(drawn, "110_9", PAINTED), "112_8": partial(drawn, "112_8", PAINTED), "112_7": partial(drawn, "112_7", (150, 110, 68)),

@@ -97,6 +97,10 @@ Havok simulates in vanilla. Convex shapes (ConvexVertices + List = 128 of 248)
 dominate; the 15 Mopp entries are the reason a synthesized dynamic body is built
 from `build_clutter_hull` rather than the static MOPP path.
 
+A thing with no thickness at all (a poster, a feather) has no hull: until 2026-12-23 it got no body and could not be
+dropped or moved. Its points are now set on both faces of a slab as thick as its inertia already assumes
+(`_MIN_INERTIA_EXTENT`); anything that had a hull keeps it.
+
 ## Morrowind stand-in boxes: a shelf's collision that ejects its own books
 <a id="morrowind-stand-in-boxes"></a>
 **Code:** `asset_convert/collision/resting_items_plan.py`,

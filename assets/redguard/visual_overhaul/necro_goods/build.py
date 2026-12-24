@@ -1,4 +1,4 @@
-"""Build N'Gasta's furnishings: the stone eye and its stand, the antler podiums, the inlaid counter and the marble table."""
+"""Build N'Gasta's furnishings: the stone eye and its stand, the antler podiums, the inlaid counter, the marble table and the marble benches."""
 from functools import partial
 from pathlib import Path
 import sys
@@ -9,7 +9,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 from building import settled
-from joinery import Joiner, material
+from joinery import Joiner, loft, material
 from parts import lathe, resampled, sweep
 from relief import Layer, box, carved, emboss, every, less, oval, polygon, rim
 from remodel import Family, Look, Model, run
@@ -94,6 +94,19 @@ def counter(shell):
     return model
 
 
+def horn_light(shell):
+    """The wall light: half a gnarled wooden horn, its lip flaring round a hollow for the flame."""
+    model, turn = Joiner(seed=8), np.linspace(-np.pi / 2, np.pi / 2, 15)
+    rng = np.random.default_rng(12)
+    ribs, loops = rng.uniform(0, 2 * np.pi, 4), []
+    outline = ((-66, .4, .4), (-52, 1.6, 2.0), (-34, 3.0, 3.9), (-9, 5, 6), (16, 7.4, 10.2), (40, 10.5, 15.5), (52, 13.6, 20.6), (60, 18.5, 27), (64.6, 24.4, 36), (66, 26, 38.6), (65.4, 23.6, 34.4), (61.5, 14, 19), (58, 2, 3))
+    for z, wide, out in outline:
+        knurl = 1 + .045 * np.sin(5 * turn + ribs[0] + z / 23) + .03 * np.sin(9 * turn + ribs[1] - z / 31)
+        loops.append(np.column_stack([-18 + out * np.cos(turn) * knurl, wide * np.sin(turn) * knurl, np.full(15, z) + .5 * np.sin(4 * turn + ribs[2]) * (abs(z - 64) < 4)]))
+    model.add("132_1", loft(np.array(loops), 3, crease=70.0, tile=60.0))
+    return model
+
+
 def inlays():
     """The counter's bone inlay: long bars and corner wedges round the edge, a split boss on each side and small triangles."""
     bars = [polygon((13, 1.5), (40, 1.5), (33, 10.5), (13, 10.5)), polygon((88, 1.5), (115, 1.5), (115, 10.5), (95, 10.5))]
@@ -142,7 +155,7 @@ SKINS = {"gold": partial(material, Stuff("Metal007", .6, relief=1.4, contrast=1.
          "267_7": partial(surface, "267_7", STONE, blur=2.0), **{page: partial(surface, page, STONE, blur=1.6, form=.9) for page in ("266_4", "274_1", "274_2")},
          **{page: partial(surface, page, MARBLE, blur=.9, form=.5) for page in ("264_7", "264_8")}}
 LOOKS = {**{page: Look(True, glossiness=26, specular=.45) for page in SKINS}, "gold": Look(True, glossiness=60, specular=1.1, mirror=.5), "274_0": Look(True, glossiness=110, specular=1.0)}
-MODELS = {"nceye01": rounded, "nceye02": dressed, "ncpodi01": gold_podium, "ncpodi02": bone_podium, "nctabl01": counter, "nctabl02": partial(rounded, crease=40.0, longest=9.0)}
+MODELS = {"nclight1": horn_light, "nceye01": rounded, "nceye02": dressed, "ncbench": dressed, "ncpodi01": gold_podium, "ncpodi02": bone_podium, "nctabl01": counter, "nctabl02": partial(rounded, crease=40.0, longest=9.0)}
 FAMILY = Family("necro_goods", MODELS, SKINS, LOOKS, reach=25.0, shade=.55, thin=(.5, .9, 1.5, 1.8))
 
 if __name__ == "__main__":

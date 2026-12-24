@@ -85,6 +85,10 @@ class Courses:
         return np.unique(np.add.outer(shifts, spots).ravel())
 
 
+#: The rows and the tiles of the clay roof page 133_1.
+CLAY_TILES = Courses((.039, .242, .445, .664, .875), (.05, .2, .345, .5, .655, .8, .95), 7.0, 5.0)
+
+
 def loose(corners, page=""):
     """(n,3,5) corner rows of position and uv as a Shell with no shared points."""
     return Shell(corners[..., :3].reshape(-1, 3), np.arange(len(corners) * 3).reshape(-1, 3), corners[..., 3:],
@@ -266,6 +270,13 @@ def once(pieces, size):
 def inside(ring, far):
     """[the part of the convex polygon `ring` where `far`, its corners' distances from a line, is positive]."""
     return [halves(ring, far)[0]] if far.max() > 1e-3 else []
+
+
+def one_door(shell):
+    """`shell` with its left door leaf (16_6) drawn by the right one's page, turned over."""
+    left, uv = shell.page == "16_6", shell.uv.copy()
+    uv[left, :, 0] *= -1
+    return replace(shell, uv=uv, page=np.where(left, "16_7", shell.page))
 
 
 def fit(model, shell, page, fitting):

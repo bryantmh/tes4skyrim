@@ -354,3 +354,9 @@ def broken(model, spots, amount=6.0, reach=26.0, longest=9.0, wide=46.0, seed=0,
         normal = unit(rows[:, 3:6] + np.clip(2 * share, 0, 1) * (turned - rows[:, 3:6]))
         worn.rows[skin] = [np.column_stack([moved_to, normal, rows[:, 6:]])]
     return worn
+
+
+def evened(model, longest):
+    """`model` with long edges split, so its baked shading falls off from the corners instead of filling the faces."""
+    model.rows = {skin: [split_near(np.concatenate(parts), lambda middles: np.ones(len(middles), bool), longest)] for skin, parts in model.rows.items()}
+    return model

@@ -57,9 +57,16 @@ def long_house(shell):
     return building(60.0, shell, 150.0, LONG)
 
 
+def basin(shell):
+    """The dry fountain: its rim of rough blocks, its scrolled inner wall and the floor cut, nothing torn."""
+    model = Model()
+    carve(model, settled(shell), DRAWING, 9.0, (14, 6, 4, 3))
+    return model
+
+
 STONE, BRONZE = Look(True, glossiness=16, specular=.3), Look(True, glossiness=45, specular=.8, mirror=.35)
 SKINS = pages.SKINS | {page: partial(plain, (8, 8, 8), "smooth", .05) for page in OPENINGS}
-FAMILY = Family("dwarven_houses", {"dr_exen1": partial(building, 12.0), "dr_exhs1": partial(building, 14.0), "dr_exhs2": long_house, "dr_extw1": partial(building, 14.0), "dr_extw2": partial(building, 12.0)},
+FAMILY = Family("dwarven_houses", {"dr_exen1": partial(building, 12.0), "dr_exhs1": partial(building, 14.0), "dr_exhs2": long_house, "dr_exfnt": basin, "dr_extw1": partial(building, 14.0), "dr_extw2": partial(building, 12.0)},
                 SKINS, {page: BRONZE if page.startswith("20_") else STONE for page in SKINS}, reach=90.0, shade=.7, thin=(4, 3, 2, 3))
 
 if __name__ == "__main__":

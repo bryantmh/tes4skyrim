@@ -1,5 +1,7 @@
 """The dwarven pillars' texture pages: red enameled plates in copper frames, gilded rings with inlay, carved stone feet."""
 from functools import partial
+from pathlib import Path
+from runpy import run_path
 
 from relief import Layer, box, carved, every, less, mirrored, oval, polygon, rim, stroke, within
 from scans import Stuff, surface
@@ -90,10 +92,16 @@ def drawn(stem, ground, **how):
     return carved(stem, ground, LAYERS[stem], **how)
 
 
+def from_bridge(page):
+    """A page the dwarven bridge draws as well."""
+    return run_path(str(Path(__file__).resolve().parents[1] / "dwarven_bridge/pages.py"))["SKINS"][page]()
+
+
 SKINS = {"224_1": partial(drawn, "224_1", ENAMEL, color=DARK), "224_2": partial(drawn, "224_2", ENAMEL, color=DARK),
          "238_0": partial(drawn, "238_0", STONE, blur=1.0, form=1.0), "283_3": partial(drawn, "283_3", CARVED, scale=16, blur=4.0),
          "283_5": partial(surface, "283_5", CARVED, blur=4.0),
          "223_0": partial(surface, "223_0", STONE, blur=1.2, form=1.2), "223_1": partial(surface, "223_1", STONE, blur=1.2, form=1.2),
+         "231_0": partial(from_bridge, "231_0"),
          "237_0": partial(surface, "237_0", STONE, blur=1.2, form=.8),
          "283_4": partial(drawn, "283_4", ENAMEL, color=(104, 34, 14), scale=16), "236_1": partial(drawn, "236_1", STONE, blur=3.0, form=.6),
          "283_0": partial(drawn, "283_0", CARVED, blur=2.0, form=1.6), "225_0": partial(surface, "225_0", STONE, blur=1.2, form=1.6),

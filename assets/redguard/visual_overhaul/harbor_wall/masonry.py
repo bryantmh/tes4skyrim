@@ -174,6 +174,7 @@ SKINS = {
     "83_2": partial(surface, "83_2", town.IRON, scale=16, blur=2.0),
     "90_0": partial(masonry, "90_0", town.WALL_STONES), "90_1": partial(masonry, "90_1", town.LAID),
     "90_2": partial(masonry, "90_2", town.LAID, keep=1.0), "90_5": partial(masonry, "90_5", STONES), "90_6": town.SKINS["90_6"],
+    "88_0": partial(masonry, "88_0", STONES), **{page: town.SKINS[page] for page in ("16_7", "133_1")},
     "90_8": tile_skin, "coping": coping_skin,
     "94_0": emblem_skin, "90_7": vine_skin,
     "147_0": partial(composed, "147_0", [Set((*RAILS, *STILE), town.SANDSTONE, paint=(134, 74, 58), **town.FLUSH), gilt(*SMALL_CROWN)],

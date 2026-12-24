@@ -251,6 +251,18 @@ def boulder():
     return lay(Cut("Rock030", (104, 100, 93), relief=8.0, hue=.5))
 
 
+def shoal():
+    """The shoals round N'Gasta's isle: brown sea rock, streaked and furred with weed."""
+    wall = over(lay(Cut("Rock061", (92, 62, 32), relief=8.0, hue=.7, gloss=.28)), lay(Cut("Rock030", (58, 42, 26), relief=8.0, hue=.6, gloss=.28)), patches(.5, 5, 107, .8), .9, .5)
+    return over(wall, lay(Cut("Ground037", (50, 45, 22), relief=2.0, gloss=.2)), patches(.24, 9, 101, .8), .6, .3, 3)
+
+
+def shoal_top():
+    """The level tops of the shoals: dark mud cracked by the sun, small stones in it."""
+    mud = paved(lay(Cut("Ground067", (82, 72, 62), relief=3.0, hue=.4)), lay(Cut("Ground103", (52, 45, 39))), 256, 103, .005)
+    return over(mud, lay(Cut("Ground103", (74, 64, 54), relief=2.4)), patches(.6, 9, 105), .6, .5)
+
+
 def mire():
     """N'Gasta's isle: sickly moss over black earth."""
     grown = over(lay(MIRE), lay(Cut("Grass002", (52, 68, 52), 2, gloss=.14)), patches(.4, 5, 83), .5, .4)
@@ -293,7 +305,7 @@ PAGES = {
 
 
 #: {texture below the mod's own folder: its page} for the ground models.
-OWN = {"ground_models/boulder": boulder}
+OWN = {"ground_models/boulder": boulder, "ground_models/shoal": shoal, "ground_models/shoal_top": shoal_top}
 
 
 def page_for(palette, tile, twin):

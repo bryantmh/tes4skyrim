@@ -1,4 +1,4 @@
-"""Build the two fountains: rounded basins and columns in carved stone, with rusted horns."""
+"""Build the two fountains and the market's water basin: rounded basins and columns in carved stone, with rusted horns."""
 from functools import partial
 from pathlib import Path
 import sys
@@ -65,7 +65,7 @@ SKINS = {
     "267_0": partial(surface, "267_0", JADE, blur=6.0, form=.5), "267_1": partial(surface, "267_1", JADE, blur=6.0, form=.5),
     "267_2": partial(carved, "267_2", *LOTUS), "267_3": partial(carved, "267_3", *ZIGZAG),
     "260_3": partial(surface, "260_3", RUST, blur=5.0),
-    "02719b": partial(plain, (22, 74, 88), "smooth", .95), "trim": partial(plain, (104, 122, 106), seed=7),
+    "0c0f13": partial(plain, (12, 15, 19)), "02719b": partial(plain, (22, 74, 88), "smooth", .95), "trim": partial(plain, (104, 122, 106), seed=7),
     "gray": partial(plain, (112, 112, 112), seed=8)}
 CITY = [Band("267_1", 1, (.27, .52, .77), "trim", (2.5, 2.5))]
 MARKET = [Band("119_16", 1, (.07, .95), "gray", (4.5, 4))]
@@ -77,7 +77,7 @@ def fountain(shell, bands):
     return house(shell.rounded(36, .8, 60, .13), SKINS, fittings=FITTINGS, bands=bands, deep=0.0, wear=.2)
 
 
-FAMILY = Family("fountains", {"ncfount1": partial(fountain, bands=CITY), "jc_fount": partial(fountain, bands=MARKET)}, SKINS,
+FAMILY = Family("fountains", {"ncfount1": partial(fountain, bands=CITY), **dict.fromkeys(("jc_fount", "jc_water"), partial(fountain, bands=MARKET))}, SKINS,
                 {**{page: Look(True, glossiness=16, specular=.35) for page in SKINS}, "02719b": Look(True, 90, 1.0)},
                 reach=60.0, shade=.75)
 
