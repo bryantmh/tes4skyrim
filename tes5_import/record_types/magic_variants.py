@@ -18,7 +18,7 @@ from ..base.writer import (pack_formid_subrecord, pack_record,
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from ..overrides.adoption import generated_formid
 from .magic import (
-    A_BOUND_WEAPON, A_SCRIPT, AV_NONE, F_HOSTILE, MENU_ART_GENERIC, O_ARCHETYPE, O_ASSOC_ITEM,
+    A_BOUND_WEAPON, A_LOCK, A_OPEN, A_SCRIPT, AV_NONE, F_HOSTILE, MENU_ART_GENERIC, O_ARCHETYPE, O_ASSOC_ITEM,
     O_CASTING_TYPE, O_COUNTER_COUNT, O_EXPLOSION, O_FLAGS, O_HIT_EFFECT_ART, O_HIT_SHADER,
     build_data, code_to_fid, effect_keywords,
     fit_delivery, get_archetype, is_derived, known_sigs, menu_display_object,
@@ -50,6 +50,10 @@ MGEF_CAST_FOR_OWNER = {0: 0, 1: 1, 2: 2, 3: 1}
 _CAST_NAMES = ('Constant', 'FF', 'Conc')
 _DELIVERY_NAMES = ('Self', 'Contact', 'Aimed', 'TargetActor', 'TargetLocation')
 _REACH_NAME = 'AimedTouch'
+#: Oblivion.exe's fMagicDefaultTouchDistance, which no plugin overrides; Fallout's engine keeps the setting.
+TES4_TOUCH = 256.0
+#: Morrowind's fCombatDistance, measured there between the two actors' bodies, plus a person's half width for each.
+TES3_TOUCH = 128.0 + 2 * 28.48
 
 
 # ---------------------------------------------------------------------------
@@ -151,8 +155,28 @@ def written_once(site: str, key, writer, build) -> int:
 # Casting type and delivery follow the owner
 # ---------------------------------------------------------------------------
 
+def touch_distance(rec: dict, i: int) -> float:
+    """The touch distance of the game effect slot ``i`` was authored for."""
+    return TES3_TOUCH if get_str(rec, f'Effect[{i}].MorrowindIndex') else TES4_TOUCH
+
+
+def _works_a_lock(rec: dict, i: int) -> bool:
+    """Whether effect slot ``i`` opens or locks what it touches."""
+    code = get_str(rec, f'Effect[{i}].EFID')
+    return (get_str(rec, f'Effect[{i}].Type') == 'Touch'
+            and get_archetype(code, source_record(code_to_fid.get(code))) in (A_OPEN, A_LOCK))
+
+
 def slot_reach(rec: dict, i: int) -> float:
-    """How far effect slot ``i`` of an actor's touch copy reaches; 0 for any other effect."""
+    """How far effect slot ``i`` flies as a touch missile, 0 for any other effect.
+
+    An actor's touch copy says it; a touch spell that works a lock has it too, as Skyrim's touch finds only actors.
+    See: docs/commentary/tes5_import_magic.md#open-and-lock
+    """
+    if get_str(rec, f'Effect[{i}].Type') != 'Touch':
+        return 0.0
+    if any(_works_a_lock(rec, j) for j in range(get_int(rec, 'EffectCount'))):
+        return touch_distance(rec, i)
     return get_float(rec, f'Effect[{i}].{REACH_KEY}')
 
 
@@ -265,11 +289,11 @@ def ability_variant(fid: int, code: str, magnitude: int, writer) -> int:
 # Per-actor-value variants
 # ---------------------------------------------------------------------------
 
-_ATTR_NAMES = {
+ATTRIBUTE_NAMES = {
     0: 'Strength', 1: 'Intelligence', 2: 'Willpower', 3: 'Agility',
     4: 'Speed', 5: 'Endurance', 6: 'Personality', 7: 'Luck',
 }
-_SKILL_NAMES = {
+SKILL_NAMES = {
     12: 'Armorer', 13: 'Athletics', 14: 'Blade', 15: 'Block', 16: 'Blunt',
     17: 'HandToHand', 18: 'HeavyArmor', 19: 'Alchemy', 20: 'Alteration',
     21: 'Conjuration', 22: 'Destruction', 23: 'Illusion', 24: 'Mysticism',
@@ -278,9 +302,9 @@ _SKILL_NAMES = {
 }
 
 
-def _wanted_av_pairs(by_code: dict, effect_records: list) -> list:
-    """Every (code, TES4 actor value) an item uses, sorted so FormIDs stay reproducible."""
-    wanted = set()
+def _wanted_av_pairs(by_code: dict, effect_records: list, spellmaking=()) -> list:
+    """Every (code, TES4 actor value) an item or `spellmaking` uses, sorted so FormIDs stay reproducible."""
+    wanted = {pair for pair in spellmaking if pair[0] in by_code}
     for rec in effect_records:
         for i in range(get_int(rec, 'EffectCount')):
             code = get_str(rec, f'Effect[{i}].EFID')
@@ -289,12 +313,13 @@ def _wanted_av_pairs(by_code: dict, effect_records: list) -> list:
     return sorted(wanted)
 
 
-def build_av_variants(mgef_records: list, effect_records: list, writer) -> int:
+def build_av_variants(mgef_records: list, effect_records: list, writer, spellmaking=()) -> int:
     """Emit one MGEF per (actor-value-derived code, actor value) the plugin uses.
 
     Oblivion names the attribute or skill on each item's effect entry and
     Skyrim on the MGEF, so one DGAT becomes Damage Strength, Damage
-    Endurance, and so on.  Returns the number written.
+    Endurance, and so on; ``spellmaking`` adds the pairs a custom spell can
+    use.  Returns the number written.
     """
     _av_variants.clear()
     if writer is None:
@@ -302,17 +327,17 @@ def build_av_variants(mgef_records: list, effect_records: list, writer) -> int:
     by_code = {get_str(r, 'EditorID'): r for r in mgef_records
                if get_str(r, 'EditorID') and is_derived(get_str(r, 'EditorID'), r)}
     written = 0
-    for code, av in _wanted_av_pairs(by_code, effect_records):
+    for code, av in _wanted_av_pairs(by_code, effect_records, spellmaking):
         src = by_code[code]
         tes5_av = resolve_actor_value(code, av, src)
-        name = _ATTR_NAMES.get(av) or _SKILL_NAMES.get(av)
+        name = ATTRIBUTE_NAMES.get(av) or SKILL_NAMES.get(av)
         runtime = runtime_attribute_index(morrowind_index(src), code, av) >= 0
         if (tes5_av == AV_NONE and not runtime) or not name:
             continue
         edid = av_variant_editor_id(code, av)
         fid = generated_formid(writer, 'MGEF', edid, 'MGEF_AV', (code, av))
         full = get_str(src, 'FULL')
-        head = pack_string_subrecord('FULL', _variant_name(full, name)) if full else b''
+        head = pack_string_subrecord('FULL', variant_name(full, name)) if full else b''
         archetype, tes5_av = (A_SCRIPT, AV_NONE) if runtime else (get_archetype(code, src), tes5_av)
         data = build_data(src, code, archetype, tes5_av, 0)
         head += pack_formid_subrecord('MDOB', menu_display_object(data))
@@ -325,10 +350,10 @@ def build_av_variants(mgef_records: list, effect_records: list, writer) -> int:
 
 def av_variant_editor_id(code: str, effect_av: int) -> str:
     """`code`'s variant EditorID for one TES4 attribute or skill: TES4DGATStrength."""
-    return f'TES4{code}{_ATTR_NAMES.get(effect_av) or _SKILL_NAMES.get(effect_av)}'
+    return f'TES4{code}{ATTRIBUTE_NAMES.get(effect_av) or SKILL_NAMES.get(effect_av)}'
 
 
-def _variant_name(base_full: str, stat_name: str) -> str:
+def variant_name(base_full: str, stat_name: str) -> str:
     """"Damage Attribute" + "Strength" -> "Damage Strength"."""
     for tail in (' Attribute', ' Skill'):
         if base_full.endswith(tail):
@@ -457,16 +482,23 @@ def authored_effect(rec: dict, index: int, writer, cast: int = 1) -> int:
         return 0
     if jump:
         return _jump_effect(writer, cast)
-    edid = f'{get_str(rec, "EditorID")}Effect{index}'
-    fid = generated_formid(writer, 'MGEF', edid, 'MGEF_AUTHORED', (get_str(rec, 'FormID'), index))
+    return script_effect(writer, f'{get_str(rec, "EditorID")}Effect{index}', (get_str(rec, 'FormID'), index), vmad,
+                         get_str(rec, 'FULL'))
+
+
+def script_effect(writer, edid: str, key, vmad: bytes, full: str, delivery: int = 0, family: int = 0) -> int:
+    """A fire and forget Script-archetype MGEF of the converter's own, written on first use: its script `vmad`, its name
+    and the family keyword `family` it carries."""
+    fid = generated_formid(writer, 'MGEF', edid, 'MGEF_AUTHORED', key)
     with _lock:
         if fid not in _parts:
             data = bytearray(build_data({}, '', A_SCRIPT, AV_NONE, 0))
-            fit_delivery(data, 1, 0)
-            full = get_str(rec, 'FULL')
+            fit_delivery(data, 1, delivery)
             head = vmad + (pack_string_subrecord('FULL', full) if full else b'')
             head += pack_formid_subrecord('MDOB', menu_display_object(data))
-            _emit(writer, fid, edid, head, bytes(data), rec={})
+            if family:
+                MGEF_FAMILY_KEYWORDS[fid] = family
+            _emit(writer, fid, edid, head, bytes(data), rec={}, family=fid)
     return fid
 
 

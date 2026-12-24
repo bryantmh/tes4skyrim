@@ -101,8 +101,16 @@ if errorlevel 1 (
     echo [build] ERROR: condition_test failed
     exit /b 1
 )
+echo [build] compiling spellmaking's test...
+cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG spellmaking_math.cpp spellmaking_test.cpp ^
+   /Fo:objt\ /Fe:spellmaking_test.exe
+if errorlevel 1 (
+    popd
+    echo [build] ERROR: spellmaking_test failed
+    exit /b 1
+)
 popd
-echo [build] OK -^> old_cosave_test.exe, radiation_test.exe, condition_test.exe
+echo [build] OK -^> old_cosave_test.exe, radiation_test.exe, condition_test.exe, spellmaking_test.exe
 exit /b 0
 
 :tesfail

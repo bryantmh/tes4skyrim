@@ -1363,6 +1363,24 @@ python -m tools.live.creature_sheet temp/<task>/sweep [--flagged]               
   proven on repeated runs with the loadout forced (`additem` / `equipitem`), never on a single A/B.
 - Several copies at once do not help: a combat group takes turns attacking.
 
+## <a id="spell-sweep"></a>Spell sweep: every magic effect, cast by hand
+
+**Code:** `tools/live/spell_plan.py`, `tools/live/spell_sweep.py`
+
+```bash
+python -m tools.live.spell_plan Oblivion.esm Nehrim.esm --out temp/<task>/plan.json    # reads the built plugins
+python -m tools.live.creature_sweep start --instance N
+python -m tools.live.spell_sweep run --instance N --plan temp/<task>/plan.json --out temp/<task>/sweep
+python -m tools.live.spell_sweep sheet temp/<task>/sweep [--flagged]
+```
+
+- A row is one source effect, delivery and set of visuals. Attribute and skill copies that look alike are cast once.
+  Constant effects (worn or innate) are never cast; the plan counts them.
+- The last blank spell of LegacyRuntime.esp holds each effect in turn, written as
+  [spellmaking](tes_runtime_spellmaking.md) writes one, with the numbers of the effect's strongest authored use.
+- A weapon's Contact effect is cast as a touch: it shows what the effect does to a target, not the blow.
+- The run takes the rows of the plugins the instance has loaded, so one plan covers every game.
+
 ## Known limits
 
 - One instance at a time (one pipe, `\\.\pipe\tes_test_bridge`, and one

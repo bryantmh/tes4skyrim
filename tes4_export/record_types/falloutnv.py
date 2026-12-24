@@ -14,6 +14,7 @@ from ..tes4_reader import (Record, get_all_subrecords,
                            get_formid_str, get_string,
                            get_subrecord)
 from .destruction_falloutnv import emit_destruction
+from .effect_shader_falloutnv import emit_effect_shader_deltas
 from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
 from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_radiation, emit_water_deltas,
@@ -608,6 +609,7 @@ _DELTA_DISPATCH = {
     "QUST": emit_quest_deltas,
     "IDLE": _emit_idle_deltas,
     "PACK": emit_package_deltas,
+    "EFSH": emit_effect_shader_deltas,
     "MGEF": emit_mgef_deltas,
     "WATR": emit_water_deltas,
     "ACTI": emit_activator_deltas,

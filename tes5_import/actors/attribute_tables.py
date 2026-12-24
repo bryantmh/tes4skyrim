@@ -300,12 +300,13 @@ def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, ma
 
 def _fallout_start_tables(plugin: str, masters: list) -> dict:
     """A FO3/FNV plugin's SKIL rows, its player's start (every attribute at the
-    shared start) and its attribute-screen request row, by table.
+    shared start), its SPECIAL effects and its attribute-screen request row, by table.
     See: docs/plans/character_sheet.md#special
     """
     start = {'EditorID': 'Player', **{f'DATA.{name}': START_ATTRIBUTE for name in TES4_ATTRIBUTE_NAMES}}
     request = WELL_KNOWN_PROPERTIES.get(CHARGEN_REQUEST_GLOBAL, 0)
     return {SKILLS_TABLE: skill_rows(),
+            TELEPORTS_TABLE: copy_rows(plugin, len(masters)),
             ACTORS_TABLE: [_actor_line(start, [0] * len(MW_SKILL_TO_TES4))],
             CHARGEN_TABLE: [owner_row('form.request', request, plugin, masters)] if request else []}
 

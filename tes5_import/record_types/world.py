@@ -1475,179 +1475,93 @@ def _particle_count(ratio: float) -> float:
     return ratio * EFSH_PARTICLES_PER_RATIO if ratio <= 1.0 else ratio
 
 
-def convert_EFSH(rec: dict) -> bytes:
-    """EFSH — Effect Shader.
+#: EFSH DATA: where FO3/FNV's fields past TES4's begin, and the Addon Models DEBR among them.
+_SHADER_TAIL, _SHADER_ADDON = 224, 244
 
-    TES5 DATA is 400 bytes and prefix-compatible with TES4's 224: every field
-    up to and including the three color keys sits at an identical offset in
-    both games, so the source block is copied field-for-field and only the
-    TES5-only tail (holes, addon models, particle rotation, animated frames,
-    the widened U32 flags, texture scales) is filled with vanilla defaults.
 
-    Writing a short DATA is not an option: vanilla Skyrim ships 400 bytes on
-    152 of 169 records, and the engine reads the tail regardless of the
-    subrecord's declared length.
+def _put_shader_tail(data: bytearray, tail: str) -> None:
+    """Copy a FO3/FNV shader's own fields past TES4's (hex) over the defaults; its debris is not a converted record.
+
+    See: docs/commentary/tes5_import_magic.md#effect-shader-tail
     """
-    subs = b''
-    edid = get_str(rec, 'EditorID')
-    if edid:
-        subs += pack_string_subrecord('EDID', edid)
+    if tail:
+        raw = bytes.fromhex(tail)
+        data[_SHADER_TAIL:_SHADER_TAIL + len(raw)] = raw
+        struct.pack_into('<I', data, _SHADER_ADDON, 0)
 
-    flags8 = get_int(rec, 'DATA.Flags')
-    icon = get_str(rec, 'ICON')
-    ico2 = get_str(rec, 'ICO2')
-    nam8 = ''
-    nam9 = ''
-    # Converted TES4 textures live under our own tes4\ namespace; substituted
-    # ones are vanilla Skyrim assets that ship in Skyrim's BSAs, so prefixing
-    # those would point at files we never wrote and render black all over
-    # again.  `borrowed` tracks which case this record is in.
-    borrowed = False
-    if not icon and not ico2:
-        tx = _substitute_textures(edid, flags8)
-        if tx:
-            icon, ico2, nam8, nam9 = tx
-            borrowed = True
 
-    def _tex(p):
-        if not p:
-            return ''
-        return p if borrowed else prefix_path(p)
+#: EFSH DATA fields both games keep at one offset -> (key, default): floats, then unsigned integers.
+_SHADER_FLOATS = {
+    20: ('FillAlphaFadeInTime', 0.0), 24: ('FillAlphaFull', 0.0), 28: ('FillAlphaFadeOutTime', 0.0),
+    32: ('FillAlphaPersistPercent', 0.0), 36: ('FillAlphaPulseAmp', 0.0), 40: ('FillAlphaPulseFreq', 1.0),
+    44: ('FillTextureAnimSpeedU', 0.0), 48: ('FillTextureAnimSpeedV', 0.0), 52: ('EdgeEffectWidth', 1.0),
+    60: ('EdgeAlphaFadeInTime', 0.0), 64: ('EdgeAlphaFull', 0.0), 68: ('EdgeAlphaFadeOutTime', 0.0),
+    72: ('EdgeAlphaPersistPercent', 0.0), 76: ('EdgeAlphaPulseAmp', 0.0), 80: ('EdgeAlphaPulseFreq', 1.0),
+    84: ('FillFullAlphaRatio', 1.0), 88: ('EdgeFullAlphaRatio', 1.0), 112: ('PartBirthRampUp', 0.0),
+    116: ('PartFullBirthTime', 0.0), 120: ('PartBirthRampDown', 0.0), 132: ('PartLifetime', 1.0),
+    136: ('PartLifetimeDelta', 0.0), 140: ('PartInitSpeedNormal', 0.0), 144: ('PartAccelNormal', 0.0),
+    148: ('PartInitVel1', 0.0), 152: ('PartInitVel2', 0.0), 156: ('PartInitVel3', 0.0), 160: ('PartAccel1', 0.0),
+    164: ('PartAccel2', 0.0), 168: ('PartAccel3', 0.0), 172: ('PartScaleKey1', 1.0), 176: ('PartScaleKey2', 1.0),
+    180: ('PartScaleKey1Time', 0.0), 184: ('PartScaleKey2Time', 1.0), 200: ('ColorKey1Alpha', 1.0),
+    204: ('ColorKey2Alpha', 1.0), 208: ('ColorKey3Alpha', 1.0), 212: ('ColorKey1Time', 0.0),
+    216: ('ColorKey2Time', 0.5), 220: ('ColorKey3Time', 1.0), 264: ('EdgeEffectWidth', 1.0)}
+_SHADER_INTEGERS = {
+    4: ('MemSBlend', 5), 8: ('MemBlendOp', 1), 12: ('MemZFunc', 3), 92: ('MemDestBlend', 6), 96: ('PartSBlend', 5),
+    100: ('PartBlendOp', 1), 104: ('PartZFunc', 4), 108: ('PartDestBlend', 6)}
 
-    # ICON/ICO2 are SetRequired on the TES4 record and present on every vanilla
-    # TES5 one; NAM7 (holes) has no TES4 source and stays empty.
-    subs += pack_string_subrecord('ICON', _tex(icon))
-    subs += pack_string_subrecord('ICO2', _tex(ico2))
-    subs += pack_string_subrecord('NAM7', '')
-    if nam8:
-        subs += pack_string_subrecord('NAM8', _tex(nam8))
-    if nam9:
-        subs += pack_string_subrecord('NAM9', _tex(nam9))
+#: Offset -> the color written there; Skyrim's fill keys 2 and 3 repeat TES4's one fill color, so it stays steady.
+_SHADER_COLORS = {16: 'FillColor', 56: 'EdgeColor', 188: 'ColorKey1', 192: 'ColorKey2', 196: 'ColorKey3',
+                  268: 'EdgeColor', 312: 'FillColor', 316: 'FillColor'}
 
+#: The two particle counts TES4 may write as ratios. See: docs/commentary/tes5_import_magic.md#effect-shader-particles
+_SHADER_COUNTS = {124: 'PartFullBirthRatio', 128: 'PartPersistBirthRatio'}
+
+#: Skyrim-only floats at vanilla's defaults: addon models, fill key scales and times, color and texture scales.
+_SHADER_DEFAULTS = {**dict.fromkeys((284, 288, 292, 296, 300, 304, 320, 324, 328, 340, 344, 388, 392), 1.0), 336: 0.5}
+
+#: The sprite sheet's Texture Count U and V, and the 32-bit flags Skyrim reads.
+_SHADER_SHEET, _SHADER_FLAGS = (276, 280), 384
+
+
+def _shader_textures(rec: dict, edid: str, flags: int) -> bytes:
+    """An EFSH's texture subrecords; a record with none borrows vanilla ones, whose paths take no prefix."""
+    names = {sig: get_str(rec, sig) for sig in ('ICON', 'ICO2', 'NAM7')}
+    borrowed = _substitute_textures(edid, flags) if not (names['ICON'] or names['ICO2']) else None
+    if borrowed:
+        names = {**dict(zip(('ICON', 'ICO2', 'NAM8', 'NAM9'), borrowed)), 'NAM7': ''}
+    else:
+        names = {sig: prefix_path(name) if name else '' for sig, name in names.items()}
+    return b''.join(pack_string_subrecord(sig, names.get(sig) or '') for sig in ('ICON', 'ICO2', 'NAM7', 'NAM8', 'NAM9')
+                    if names.get(sig) or sig in ('ICON', 'ICO2', 'NAM7'))
+
+
+def _shader_data(rec: dict, flags: int) -> bytes:
+    """An EFSH's 400-byte DATA: the source's fields at their own offsets, vanilla defaults for the rest.
+
+    Ambient Sound (308) and Frame Count (376) stay 0: no sound, and a sheet whose frames are not played in order.
+    """
     data = bytearray(400)
+    data[0] = flags & 0xFF
+    for off, (key, default) in _SHADER_FLOATS.items():
+        struct.pack_into('<f', data, off, get_float(rec, f'DATA.{key}', default))
+    for off, (key, default) in _SHADER_INTEGERS.items():
+        struct.pack_into('<I', data, off, get_int(rec, f'DATA.{key}', default))
+    for off, key in _SHADER_COLORS.items():
+        data[off:off + 3] = bytes(get_int(rec, f'DATA.{key}{part}') & 0xFF for part in 'RGB')
+    for off, key in _SHADER_COUNTS.items():
+        struct.pack_into('<f', data, off, _particle_count(get_float(rec, f'DATA.{key}', 1.0)))
+    for off, value in _SHADER_DEFAULTS.items():
+        struct.pack_into('<f', data, off, value)
+    for off in _SHADER_SHEET:
+        struct.pack_into('<I', data, off, 1)
+    struct.pack_into('<I', data, _SHADER_FLAGS, flags & 0xFF)
+    _put_shader_tail(data, get_str(rec, 'DATA.Tail'))
+    return bytes(data)
 
-    def put_f(off, key, default=0.0):
-        struct.pack_into('<f', data, off, get_float(rec, key, default))
 
-    def put_u(off, key, default=0):
-        struct.pack_into('<I', data, off, get_int(rec, key, default))
-
-    def put_rgb(off, key):
-        data[off] = get_int(rec, key + 'R') & 0xFF
-        data[off + 1] = get_int(rec, key + 'G') & 0xFF
-        data[off + 2] = get_int(rec, key + 'B') & 0xFF
-        data[off + 3] = 0
-
-    data[0] = flags8 & 0xFF
-    # Membrane shader blend state.  Defaults are the xEdit-documented ones, so
-    # a truncated 96-byte source still yields a sane membrane.
-    put_u(4, 'DATA.MemSBlend', 5)
-    put_u(8, 'DATA.MemBlendOp', 1)
-    put_u(12, 'DATA.MemZFunc', 3)
-    put_rgb(16, 'DATA.FillColor')
-    put_f(20, 'DATA.FillAlphaFadeInTime')
-    put_f(24, 'DATA.FillAlphaFull')
-    put_f(28, 'DATA.FillAlphaFadeOutTime')
-    put_f(32, 'DATA.FillAlphaPersistPercent')
-    put_f(36, 'DATA.FillAlphaPulseAmp')
-    put_f(40, 'DATA.FillAlphaPulseFreq', 1.0)
-    put_f(44, 'DATA.FillTextureAnimSpeedU')
-    put_f(48, 'DATA.FillTextureAnimSpeedV')
-    put_f(52, 'DATA.EdgeEffectWidth', 1.0)
-    put_rgb(56, 'DATA.EdgeColor')
-    put_f(60, 'DATA.EdgeAlphaFadeInTime')
-    put_f(64, 'DATA.EdgeAlphaFull')
-    put_f(68, 'DATA.EdgeAlphaFadeOutTime')
-    put_f(72, 'DATA.EdgeAlphaPersistPercent')
-    put_f(76, 'DATA.EdgeAlphaPulseAmp')
-    put_f(80, 'DATA.EdgeAlphaPulseFreq', 1.0)
-    put_f(84, 'DATA.FillFullAlphaRatio', 1.0)
-    put_f(88, 'DATA.EdgeFullAlphaRatio', 1.0)
-    put_u(92, 'DATA.MemDestBlend', 6)
-    # Particle shader
-    put_u(96, 'DATA.PartSBlend', 5)
-    put_u(100, 'DATA.PartBlendOp', 1)
-    put_u(104, 'DATA.PartZFunc', 4)
-    put_u(108, 'DATA.PartDestBlend', 6)
-    put_f(112, 'DATA.PartBirthRampUp')
-    put_f(116, 'DATA.PartFullBirthTime')
-    put_f(120, 'DATA.PartBirthRampDown')
-    for off, key in ((124, 'DATA.PartFullBirthRatio'), (128, 'DATA.PartPersistBirthRatio')):
-        struct.pack_into('<f', data, off, _particle_count(get_float(rec, key, 1.0)))
-    put_f(132, 'DATA.PartLifetime', 1.0)
-    put_f(136, 'DATA.PartLifetimeDelta')
-    put_f(140, 'DATA.PartInitSpeedNormal')
-    put_f(144, 'DATA.PartAccelNormal')
-    put_f(148, 'DATA.PartInitVel1')
-    put_f(152, 'DATA.PartInitVel2')
-    put_f(156, 'DATA.PartInitVel3')
-    put_f(160, 'DATA.PartAccel1')
-    put_f(164, 'DATA.PartAccel2')
-    put_f(168, 'DATA.PartAccel3')
-    put_f(172, 'DATA.PartScaleKey1', 1.0)
-    put_f(176, 'DATA.PartScaleKey2', 1.0)
-    put_f(180, 'DATA.PartScaleKey1Time')
-    put_f(184, 'DATA.PartScaleKey2Time', 1.0)
-    put_rgb(188, 'DATA.ColorKey1')
-    put_rgb(192, 'DATA.ColorKey2')
-    put_rgb(196, 'DATA.ColorKey3')
-    put_f(200, 'DATA.ColorKey1Alpha', 1.0)
-    put_f(204, 'DATA.ColorKey2Alpha', 1.0)
-    put_f(208, 'DATA.ColorKey3Alpha', 1.0)
-    put_f(212, 'DATA.ColorKey1Time')
-    put_f(216, 'DATA.ColorKey2Time', 0.5)
-    put_f(220, 'DATA.ColorKey3Time', 1.0)
-
-    # --- TES5-only tail (offset 224+): no TES4 source, vanilla defaults. ---
-    # Particle rotation (224-240) and Addon Models (244) stay 0/absent.
-    #
-    # OFFSETS ARE FROM THE xEdit TES5 EFSH STRUCT, verified field-by-field
-    # against 152 real Skyrim.esm records.  Every field from 260 up used to sit
-    # 4 bytes too high, which put float 1.0 (0x3F800000) into 'Ambient Sound'
-    # at 308; the CK read its low 3 bytes as an object id and reported
-    # "Could not find shader effect sound (01800000)" on all 102 records.
-    # Holes - End Val: 0.0 on 143 of 152 vanilla records.
-    struct.pack_into('<f', data, 260, 0.0)   # Holes - End Val
-    # Edge width in alpha units + its color mirror the edge block above, which
-    # is what vanilla shaders carrying an edge effect do.
-    struct.pack_into('<f', data, 264, get_float(rec, 'DATA.EdgeEffectWidth', 1.0))
-    data[268] = get_int(rec, 'DATA.EdgeColorR') & 0xFF
-    data[269] = get_int(rec, 'DATA.EdgeColorG') & 0xFF
-    data[270] = get_int(rec, 'DATA.EdgeColorB') & 0xFF
-    # 272 Explosion Wind Speed stays 0.
-    struct.pack_into('<I', data, 276, 1)     # Texture Count U
-    struct.pack_into('<I', data, 280, 1)     # Texture Count V
-    struct.pack_into('<f', data, 284, 1.0)   # Addon Models - Fade In Time
-    struct.pack_into('<f', data, 288, 1.0)   # Addon Models - Fade Out Time
-    struct.pack_into('<f', data, 292, 1.0)   # Addon Models - Scale Start
-    struct.pack_into('<f', data, 296, 1.0)   # Addon Models - Scale End
-    struct.pack_into('<f', data, 300, 1.0)   # Addon Models - Scale In Time
-    struct.pack_into('<f', data, 304, 1.0)   # Addon Models - Scale Out Time
-    # 308 Ambient Sound (SNDR FormID): TES4 EFSH has no sound field, and 95 of
-    # 152 vanilla records leave it null.  Must stay 0 — anything else is read
-    # as an object id.
-    # Fill color keys 2 and 3: TES4 has one fill color, so all three keys
-    # carry it and the membrane holds a steady color instead of fading to
-    # black across the key ramp.
-    put_rgb(312, 'DATA.FillColor')
-    put_rgb(316, 'DATA.FillColor')
-    struct.pack_into('<f', data, 320, 1.0)   # Color key 1 scale
-    struct.pack_into('<f', data, 324, 1.0)   # Color key 2 scale
-    struct.pack_into('<f', data, 328, 1.0)   # Color key 3 scale
-    struct.pack_into('<f', data, 332, 0.0)   # Color key 1 time
-    struct.pack_into('<f', data, 336, 0.5)   # Color key 2 time
-    struct.pack_into('<f', data, 340, 1.0)   # Color key 3 time
-    struct.pack_into('<f', data, 344, 1.0)   # Color Scale
-    # Frame Count 0 = not a frame-animated texture, which is what 108 of 152
-    # vanilla records carry; a TES4 shader has no frame data to convert.
-    struct.pack_into('<I', data, 376, 0)     # Frame Count
-    # The U32 flags field is what TES5 actually reads; the U8 at offset 0 is
-    # marked unused in the TES5 definition.  TES4 bits 0/3/4/5 keep their
-    # meaning, so the low byte carries over directly.
-    struct.pack_into('<I', data, 384, flags8 & 0xFF)
-    struct.pack_into('<f', data, 388, 1.0)   # Texture Scale U
-    struct.pack_into('<f', data, 392, 1.0)   # Texture Scale V
-
-    subs += pack_subrecord('DATA', bytes(data))
-
+def convert_EFSH(rec: dict) -> bytes:
+    """EFSH: an effect shader. Vanilla's DATA is 400 bytes and TES4's 224 are its prefix, so fields keep their offsets."""
+    edid, flags = get_str(rec, 'EditorID'), get_int(rec, 'DATA.Flags')
+    subs = pack_string_subrecord('EDID', edid) if edid else b''
+    subs += _shader_textures(rec, edid, flags) + pack_subrecord('DATA', _shader_data(rec, flags))
     return pack_record('EFSH', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)

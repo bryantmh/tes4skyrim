@@ -7,17 +7,18 @@ from ..base.text_reader import get_int, get_str
 from .magic import A_SUMMON_CREATURE, get_archetype
 from .magic_variants import get_mgef_formid, is_hostile
 
-#: Key prefix of effect slot `i`.
-_SLOT = 'Effect[{}].'
+#: Key prefixes of effect slot `i`: the effect, and the script a script effect names.
+_SLOTS = ('Effect[{}].', 'ScriptEffect[{}].')
 
 
-def _with_slots(rec: dict, slots: list, suffix: str) -> dict:
+def with_slots(rec: dict, slots: list, suffix: str) -> dict:
     """``rec`` keeping only effect ``slots``, renumbered, its EditorID ending in ``suffix``."""
-    out = {key: value for key, value in rec.items() if not key.startswith('Effect[')}
+    out = {key: value for key, value in rec.items() if not key.startswith(('Effect[', 'ScriptEffect['))}
     for new, old in enumerate(slots):
-        prefix = _SLOT.format(old)
-        out.update((_SLOT.format(new) + key[len(prefix):], value)
-                   for key, value in rec.items() if key.startswith(prefix))
+        for slot in _SLOTS:
+            prefix = slot.format(old)
+            out.update((slot.format(new) + key[len(prefix):], value)
+                       for key, value in rec.items() if key.startswith(prefix))
     return dict(out, EditorID=get_str(rec, 'EditorID') + suffix, EffectCount=str(len(slots)))
 
 
@@ -31,4 +32,4 @@ def summon_and_strike(rec: dict) -> tuple:
         get_mgef_formid(codes[i], get_int(rec, f'Effect[{i}].ActorValue', -1))) for i in rest)
     if not (summons and strikes):
         return ()
-    return _with_slots(rec, summons, 'Summon'), _with_slots(rec, rest, 'Strike')
+    return with_slots(rec, summons, 'Summon'), with_slots(rec, rest, 'Strike')

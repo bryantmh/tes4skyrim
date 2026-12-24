@@ -34,10 +34,6 @@ namespace {
 
 constexpr UInt32 kPluginVersion = 1;
 
-// The co-save id: MorrowindRuntime's, kept so the state of every save made
-// with it loads as before.
-constexpr UInt32 kSerializationId = 'MWRT';
-
 // The id TESRuntime saved its journal records under, read back from the file
 // of a save made before LegacyRuntime (old_cosave.h).
 constexpr UInt32 kOldTesId = 'TES4';
@@ -47,7 +43,7 @@ std::string g_saveName;
 
 const std::vector<const Part*>& Parts() {
     static const std::vector<const Part*> parts = {&TesPart(), &FalloutPart(), &MorrowindPart(),
-                                                &ConditionPart()};
+                                                &ConditionPart(), &SpellmakingPart(), &LockSpellsPart()};
     return parts;
 }
 
@@ -140,7 +136,7 @@ void QueryInterfaces(const SKSEInterface* skse) {
     g_api.task = static_cast<SKSETaskInterface*>(skse->QueryInterface(kInterface_Task));
     auto* ser = static_cast<SKSESerializationInterface*>(skse->QueryInterface(kInterface_Serialization));
     if (ser) {
-        ser->SetUniqueID(handle, kSerializationId);
+        ser->SetUniqueID(handle, kRuntimeCoSaveId);
         ser->SetSaveCallback(handle, OnSave);
         ser->SetLoadCallback(handle, OnLoad);
         ser->SetRevertCallback(handle, OnRevert);

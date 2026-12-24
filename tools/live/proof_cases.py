@@ -10,6 +10,7 @@ the case and step in the manifest. Case step syntax:
 See: docs/plans/e2e_blast_radius_and_proof.md#case-steps-shot-and-clip
 """
 import json
+import os
 
 from tools.live import look, proof_capture, proof_store
 
@@ -80,6 +81,29 @@ def capturing(respond, task: str, phase: str, fingerprint: str):
             if phase == 'before' and line.get('ok') is False:
                 failed(bridge, task, fingerprint, line)
             return inner(line) if inner else None
+        return reply
+    return factory
+
+
+def saving_shots(respond, folder: str):
+    """Wraps a game's `respond(bridge)` so each `shot` step's frame lands in `folder`, with no proof task."""
+    def factory(bridge):
+        """The line handler for one run."""
+        inner = respond(bridge) if respond else None
+
+        def reply(line: dict):
+            """Saves the frame a `shot` asks for; hands any other line to the game's own handler."""
+            if line.get('capture') != 'shot' or line['what'] == 'at_step':
+                return inner(line) if inner and 'capture' not in line else None
+            words, _shows = split_shows(line['what'])
+            ref, view, dist = look.parse(words)
+            path = os.path.join(folder, words[0] + '.png')
+            if ref:
+                proof_capture.framed(bridge, path, (int(ref, 16), view, dist))
+            else:
+                proof_capture.frame(bridge, path)
+            print('saved %s' % path)
+            return None
         return reply
     return factory
 

@@ -28,8 +28,9 @@ import struct
 
 from tes4_export.record_types.morrowind import MW_ENCHANT_SKILL
 
-from . import magic_art, magic_art_morrowind
+from . import magic_art, magic_art_morrowind, magic_command, magic_shield
 from .common import pack_keywords
+from .magic_values import base_cost, lowers_value
 from ..actors.radiation_falloutnv import PLAYER_NPC, effect_vmad
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from ..base.constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
@@ -37,6 +38,7 @@ from ..base.conditions import (FUNC_GET_GLOBAL_VALUE, FUNC_GET_IS_ID, FUNC_GET_P
                                FUNC_HAS_MAGIC_EFFECT_KEYWORD, FUNC_IS_IN_INTERIOR,
                                build_ctda)
 from ..base.owned_records import MGEF_FAMILY_KEYWORDS, WELL_KNOWN_PROPERTIES
+from .world_falloutnv import is_fallout_source
 from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..base.writer import (
     pack_formid_subrecord,
@@ -64,7 +66,6 @@ O_SPELLMAKING_AREA = 44
 O_SPELLMAKING_TIME = 48
 O_TAPER_CURVE = 52
 O_TAPER_DURATION = 56
-O_SECOND_AV_WEIGHT = 60
 O_ARCHETYPE = 64
 O_ACTOR_VALUE = 68
 O_PROJECTILE = 72
@@ -138,11 +139,9 @@ A_SCRIPT = 1
 A_DISPEL = 2
 A_CURE_DISEASE = 3
 A_ABSORB = 4
-A_DUAL_VALUE_MODIFIER = 5
 A_CALM = 6
 A_DEMORALIZE = 7
 A_FRENZY = 8
-A_COMMAND_SUMMONED = 10
 A_INVISIBILITY = 11
 A_LIGHT = 12
 A_LOCK = 15
@@ -158,7 +157,6 @@ A_TURN_UNDEAD = 24
 A_CURE_PARALYSIS = 27
 A_CURE_POISON = 29
 A_PEAK_VALUE_MODIFIER = 34
-A_CLOAK = 35
 A_RALLY = 38
 
 # Archetypes whose Assoc. Item the engine reads (wbMGEFAssocItemDecider).
@@ -171,7 +169,6 @@ ARCHETYPE_ASSOC_KIND = {
     A_SUMMON_CREATURE: 'NPC_',
     25: 'HAZD',                    # Guide
     A_PEAK_VALUE_MODIFIER: 'KYWD',
-    A_CLOAK: 'SPEL',
     36: 'RACE',                    # Werewolf
     39: 'ENCH',                    # Enhance Weapon
     40: 'HAZD',                    # Spawn Hazard
@@ -180,6 +177,8 @@ ARCHETYPE_ASSOC_KIND = {
 
 # --- TES5 actor values (xEdit wbActorValueEnum) --------------------------
 AV_NONE = -1
+#: What Calm, Frenzy, Demoralize, Rally and Turn Undead move. See: docs/commentary/tes5_import_magic.md#influence
+AV_AGGRESSION, AV_CONFIDENCE = 0, 1
 AV_ONE_HANDED = 6
 AV_TWO_HANDED = 7
 AV_ARCHERY = 8
@@ -223,6 +222,9 @@ AV_DETECT_LIFE_RANGE = 56
 AV_WATER_BREATHING = 57
 AV_WATER_WALKING = 58
 AV_JUMPING_BONUS = 62
+AV_ABSORB_CHANCE = 83
+AV_MAGICKA_RATE_MULT = 156
+AV_REFLECT_DAMAGE = 163
 
 # TES4 magic school (DATA.School) → TES5 skill actor value.
 # Mysticism has no Skyrim counterpart; Oblivion's mysticism effects (Dispel,
@@ -335,13 +337,12 @@ EFFECT_ARCHETYPES = {
         'MYHL', 'MYTH',
     )},
 
-    # -- Alteration ---------------------------------------------------------
-    'BRDN': (A_VALUE_MODIFIER, AV_CARRY_WEIGHT),     # Burden (detrimental)
-    'FTHR': (A_VALUE_MODIFIER, AV_CARRY_WEIGHT),     # Feather
-    'FISH': (A_DUAL_VALUE_MODIFIER, AV_DAMAGE_RESIST),   # Fire Shield
-    'FRSH': (A_DUAL_VALUE_MODIFIER, AV_DAMAGE_RESIST),   # Frost Shield
-    'LISH': (A_DUAL_VALUE_MODIFIER, AV_DAMAGE_RESIST),   # Shock Shield
-    'SHLD': (A_VALUE_MODIFIER, AV_DAMAGE_RESIST),    # Shield
+    'BRDN': (A_PEAK_VALUE_MODIFIER, AV_CARRY_WEIGHT),     # Burden (detrimental)
+    'FTHR': (A_PEAK_VALUE_MODIFIER, AV_CARRY_WEIGHT),     # Feather
+    'FISH': (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),   # Fire Shield
+    'FRSH': (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),   # Frost Shield
+    'LISH': (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),   # Shock Shield
+    'SHLD': (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),    # Shield
     'LOCK': (A_LOCK, AV_NONE),
     'OPEN': (A_OPEN, AV_NONE),
     'WABR': (A_PEAK_VALUE_MODIFIER, AV_WATER_BREATHING),
@@ -349,7 +350,7 @@ EFFECT_ARCHETYPES = {
 
     # -- Conjuration --------------------------------------------------------
     'REAN': (A_REANIMATE, AV_NONE),
-    'TURN': (A_TURN_UNDEAD, AV_NONE),
+    'TURN': (A_TURN_UNDEAD, AV_CONFIDENCE),
 
     # -- Destruction: damage / drain ----------------------------------------
     # Damage is a one-shot subtraction (Value Modifier); Drain is a temporary
@@ -376,9 +377,8 @@ EFFECT_ARCHETYPES = {
     # consequence: less armor rating / less melee damage while it lasts.
     'DIAR': (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),
     'DIWE': (A_PEAK_VALUE_MODIFIER, AV_MELEE_DAMAGE),
-    # Stunted Magicka suppressed regeneration entirely.
-    'STMA': (A_PEAK_VALUE_MODIFIER, AV_MAGICKA_RATE),
-    'VAMP': (A_PEAK_VALUE_MODIFIER, AV_HEALTH),
+    'STMA': (A_PEAK_VALUE_MODIFIER, AV_MAGICKA_RATE_MULT),
+    'VAMP': (A_SCRIPT, AV_NONE),
 
     # -- Destruction: weaknesses (negative resistance) ----------------------
     'WKFI': (A_PEAK_VALUE_MODIFIER, AV_RESIST_FIRE),
@@ -389,14 +389,13 @@ EFFECT_ARCHETYPES = {
     'WKDI': (A_PEAK_VALUE_MODIFIER, AV_RESIST_DISEASE),
     'WKNW': (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),
 
-    # -- Illusion -----------------------------------------------------------
-    'CALM': (A_CALM, AV_NONE),
-    'CHRM': (A_CALM, AV_NONE),          # Charm raised disposition → pacify
-    'DEMO': (A_DEMORALIZE, AV_NONE),
-    'FRNZ': (A_FRENZY, AV_NONE),
-    'RALY': (A_RALLY, AV_NONE),
-    'COCR': (A_COMMAND_SUMMONED, AV_NONE),
-    'COHU': (A_COMMAND_SUMMONED, AV_NONE),
+    'CALM': (A_CALM, AV_AGGRESSION),
+    'CHRM': (A_CALM, AV_AGGRESSION),          # Charm raised disposition → pacify
+    'DEMO': (A_DEMORALIZE, AV_CONFIDENCE),
+    'FRNZ': (A_FRENZY, AV_AGGRESSION),
+    'RALY': (A_RALLY, AV_CONFIDENCE),
+    'COCR': (A_SCRIPT, AV_NONE),
+    'COHU': (A_SCRIPT, AV_NONE),
     'INVI': (A_PEAK_VALUE_MODIFIER, AV_INVISIBILITY),
     'CHML': (A_PEAK_VALUE_MODIFIER, AV_INVISIBILITY),
     'LGHT': (A_LIGHT, AV_NONE),
@@ -412,9 +411,9 @@ EFFECT_ARCHETYPES = {
     'DTCT': (A_DETECT_LIFE, AV_DETECT_LIFE_RANGE),
     'TELE': (A_TELEKINESIS, AV_NONE),
     'STRP': (A_SOUL_TRAP, AV_NONE),
-    'SABS': (A_PEAK_VALUE_MODIFIER, AV_RESIST_MAGIC),
+    'SABS': (A_PEAK_VALUE_MODIFIER, AV_ABSORB_CHANCE),
     'RFLC': (A_PEAK_VALUE_MODIFIER, AV_RESIST_MAGIC),
-    'REDG': (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),
+    'REDG': (A_PEAK_VALUE_MODIFIER, AV_REFLECT_DAMAGE),
 
     # -- Restoration: restore / fortify / absorb ----------------------------
     'REHE': (A_VALUE_MODIFIER, AV_HEALTH),
@@ -455,13 +454,6 @@ EFFECT_ARCHETYPES = {
     'SEFF': (A_SCRIPT, AV_NONE),
 }
 
-#: Dual Value Modifier code -> its second actor value, raised by the same magnitude as the armor rating.
-SECOND_ACTOR_VALUES = {
-    'FISH': AV_RESIST_FIRE,
-    'FRSH': AV_RESIST_FROST,
-    'LISH': AV_RESIST_SHOCK,
-}
-
 # Effects whose TES4 school is misleading once the archetype is chosen.
 # (Oblivion filed Turn Undead under Conjuration and Burden under Alteration;
 # Skyrim's equivalents live in different schools.)
@@ -478,7 +470,9 @@ SCHOOL_OVERRIDES = {
 _MARKER_CODES = frozenset({'POSN', 'DISE', 'DUMY', 'VAMP', 'DARK'})
 
 #: Archetypes whose engine constructor forces magnitude 1.0 under No Magnitude (1.6.1170 0x5d8210).
-VALUE_MODIFIER_ARCHETYPES = frozenset({A_VALUE_MODIFIER, A_DUAL_VALUE_MODIFIER, A_PEAK_VALUE_MODIFIER})
+VALUE_MODIFIER_ARCHETYPES = frozenset({A_VALUE_MODIFIER, A_PEAK_VALUE_MODIFIER})
+#: Every archetype that moves the actor value it names.
+VALUE_ARCHETYPES = VALUE_MODIFIER_ARCHETYPES | {A_ABSORB}
 
 #: On/off actor values, where that forced 1.0 is the intended "on".
 SWITCH_ACTOR_VALUES = frozenset({AV_PARALYSIS, AV_INVISIBILITY, AV_NIGHT_EYE,
@@ -486,11 +480,12 @@ SWITCH_ACTOR_VALUES = frozenset({AV_PARALYSIS, AV_INVISIBILITY, AV_NIGHT_EYE,
 
 
 def magnitude_flag_allowed(archetype: int, actor_value: int) -> bool:
-    """True unless No Magnitude would make the engine apply a value of 1.
+    """True unless No Magnitude would make the engine apply a value of 1, or raise no corpse.
 
-    See: docs/commentary/tes5_import_magic.md#no-magnitude-forces-one
+    See: docs/commentary/tes5_import_magic.md#no-magnitude-forces-one, #reanimate
     """
-    return archetype not in VALUE_MODIFIER_ARCHETYPES or actor_value in SWITCH_ACTOR_VALUES
+    return archetype != A_REANIMATE and (
+        archetype not in VALUE_MODIFIER_ARCHETYPES or actor_value in SWITCH_ACTOR_VALUES)
 
 
 def is_derived(code: str, rec: dict) -> bool:
@@ -543,32 +538,36 @@ def morrowind_index(rec: dict) -> int:
 def get_archetype(code: str, rec: dict = None) -> int:
     """TES5 archetype for one effect (Value Modifier if unknown).
 
-    Imported in-function to break the cycle with magic_morrowind, which
-    reads this module's archetype constants at import time.
+    Imported in-function to break the cycle with magic_morrowind and
+    magic_falloutnv, which read this module's archetype constants at import time.
     """
+    from .magic_falloutnv import fallout_effect
     from .magic_morrowind import mw_archetype
 
     index = morrowind_index(rec) if rec else -1
     if index >= 0:
         return mw_archetype(index)
-    if rec and get_int(rec, 'DATA.Archetype', -1) == A_SCRIPT:
-        return A_SCRIPT
+    authored = fallout_effect(rec) if rec else None
+    if authored:
+        return authored[0]
     entry = EFFECT_ARCHETYPES.get(code)
     return entry[0] if entry else A_VALUE_MODIFIER
 
 
-def _effect_flags(rec: dict) -> int:
+def effect_flags(rec: dict) -> int:
     """This record's DATA.Flags in the TES4 bit layout.
 
     A Morrowind MGEF stores TES3's own bits, whose meanings diverge from the
     range flags onward, so they are translated before any reader sees them.
+    Detrimental says which way the Skyrim actor value moves.
     """
     from .magic_morrowind import mw_tes4_flags
 
     flags = get_int(rec, 'DATA.Flags')
     if morrowind_index(rec) >= 0:
-        return mw_tes4_flags(flags)
-    return flags
+        flags = mw_tes4_flags(flags)
+    lowers = lowers_value(source_effect(rec), bool(flags & T4_DETRIMENTAL))
+    return flags & ~T4_DETRIMENTAL | (T4_DETRIMENTAL if lowers else 0)
 
 
 def _base_actor_value(code: str, rec: dict) -> int:
@@ -579,6 +578,7 @@ def _base_actor_value(code: str, rec: dict) -> int:
     for.  The base record keeps AV_NONE so a variant is always what an item
     actually references.
     """
+    from .magic_falloutnv import fallout_effect
     from .magic_morrowind import MW_EFFECT_ARCHETYPES, NATIVE_NONE
 
     index = morrowind_index(rec)
@@ -587,6 +587,9 @@ def _base_actor_value(code: str, rec: dict) -> int:
         if entry is None or entry[1] in (DERIVE_AV, NATIVE_NONE):
             return AV_NONE
         return entry[1]
+    authored = fallout_effect(rec)
+    if authored:
+        return authored[1]
     entry = EFFECT_ARCHETYPES.get(code)
     return entry[1] if entry and entry[1] != DERIVE_AV else AV_NONE
 
@@ -596,14 +599,11 @@ def is_known_code(code: str) -> bool:
 
 
 def _convert_flags(t4: int, code: str, archetype: int, actor_value: int) -> int:
-    """TES4 MGEF DATA.Flags → TES5 MGEF DATA.Flags.
+    """TES4 MGEF DATA.Flags -> TES5 MGEF DATA.Flags.
 
-    The bit meanings diverge from bit 3 onward (TES4 0x8 is Magnitude Is
-    Percent; TES5 0x8 is Snap to Navmesh), so this is a translation, never a
-    mask-and-copy.  The TES4 Self/Touch/Target bits are NOT flags in TES5 —
-    they become the Delivery field — and the Spellmaking/Enchanting/
-    UseWeapon/UseArmor/UseCreature/UseSkill/UseAttribute bits describe how the
-    CS editor treated the effect, which TES5 encodes in the archetype instead.
+    The bit meanings diverge from bit 3 onward, so this is a translation, never a mask-and-copy. The TES4 range
+    bits become the Delivery field, and the bits on how the CS edits the effect live in the archetype. An archetype
+    whose class takes no magnitude and no area carries both suppression bits, as vanilla's do.
     """
     out = 0
     if t4 & T4_HOSTILE:
@@ -625,11 +625,7 @@ def _convert_flags(t4: int, code: str, archetype: int, actor_value: int) -> int:
     if t4 & T4_PERSIST_ON_DEATH:
         out |= F_NO_DEATH_DISPEL
 
-    # Archetypes the engine drives entirely from the archetype class carry no
-    # meaningful magnitude/area; vanilla sets the suppression bits so the item
-    # card doesn't print "0 points".
-    if archetype in (A_SUMMON_CREATURE, A_BOUND_WEAPON, A_LIGHT, A_CLOAK,
-                     A_TELEKINESIS, A_OPEN, A_LOCK, A_DISPEL,
+    if archetype in (A_SUMMON_CREATURE, A_BOUND_WEAPON, A_LIGHT, A_TELEKINESIS,
                      A_CURE_DISEASE, A_CURE_POISON, A_CURE_PARALYSIS):
         out |= F_NO_MAGNITUDE | F_NO_AREA
 
@@ -742,7 +738,7 @@ MENU_ART_GENERIC = 0x000435A5
 MENU_ART_BY_ARCHETYPE = {
     A_CALM: 0x000A59AD, A_RALLY: 0x000A59AD,
     A_DEMORALIZE: 0x000A59AE, A_FRENZY: 0x000A59AE,
-    A_COMMAND_SUMMONED: 0x001097CD, A_SOUL_TRAP: 0x001097CD,
+    A_SOUL_TRAP: 0x001097CD,
     A_INVISIBILITY: 0x00109AC3, A_LIGHT: 0x000A0E7F,
     A_BOUND_WEAPON: 0x0010AB43, A_SUMMON_CREATURE: 0x000A6459,
     A_DETECT_LIFE: 0x00104F70, A_TELEKINESIS: 0x001097CB,
@@ -773,6 +769,11 @@ _mgef_sources: dict = {}
 def source_record(fid: int):
     """The export record a base MGEF of this plugin converts from, or None."""
     return _mgef_sources.get(fid)
+
+
+def source_effects() -> list:
+    """Every source MGEF record this run indexed, a master's included."""
+    return list(_mgef_sources.values())
 
 
 def _vanilla_projectile(data) -> int:
@@ -934,21 +935,29 @@ def build_data(rec: dict, code: str, archetype: int, actor_value: int,
     CK reads garbage counter slots.  TES4 ResistValue 0xFFFFFFFF means none.
     The projectile is mandatory for Aimed delivery (see _resolve_projectile);
     Dual Cast Scale is 1.0 on every vanilla MGEF, and 0.0 makes dual casting
-    collapse the effect to nothing.
+    collapse the effect to nothing.  A value modifier that names no value
+    becomes a script effect: the engine would move Health.
+    See: docs/commentary/tes5_import_magic.md#no-actor-value
     """
-    t4_flags = _effect_flags(rec)
+    from .magic_falloutnv import fallout_resist
+
+    if actor_value == AV_NONE and archetype in VALUE_ARCHETYPES:
+        archetype = A_SCRIPT
+    t4_flags = effect_flags(rec)
     cast_type, delivery = _delivery_and_cast(t4_flags)
 
     data = bytearray(MGEF_DATA_SIZE)
     struct.pack_into('<I', data, O_FLAGS,
                      _convert_flags(t4_flags, code, archetype, actor_value))
-    struct.pack_into('<f', data, O_BASE_COST, get_float(rec, 'DATA.BaseCost'))
+    struct.pack_into('<f', data, O_BASE_COST, base_cost(source_effect(rec), get_float(rec, 'DATA.BaseCost')))
     struct.pack_into('<I', data, O_ASSOC_ITEM,
                      _resolve_assoc_item(get_formid(rec, 'DATA.AssocItem'),
                                          archetype, t4_flags))
     struct.pack_into('<i', data, O_MAGIC_SKILL, mgef_school(rec, code))
     resist = TES4_RESIST_AV_TO_TES5.get(
         get_int(rec, 'DATA.ResistValue', 0xFFFFFFFF), AV_NONE)
+    if is_fallout_source():
+        resist = fallout_resist(rec)
     struct.pack_into('<i', data, O_RESIST_VALUE, resist)
     struct.pack_into('<II', data, O_CASTING_ART, magic_art.casting_art(rec),
                      magic_art.hit_art(rec))
@@ -962,10 +971,7 @@ def build_data(rec: dict, code: str, archetype: int, actor_value: int,
     struct.pack_into('<i', data, O_ACTOR_VALUE, actor_value)
     fit_delivery(data, cast_type, delivery,
                  magic_art.projectile(rec) if delivery in (2, 4) else 0)
-    second_av = SECOND_ACTOR_VALUES.get(code, AV_NONE)
-    struct.pack_into('<i', data, O_SECOND_AV, second_av)
-    if second_av != AV_NONE:
-        struct.pack_into('<f', data, O_SECOND_AV_WEIGHT, 1.0)
+    struct.pack_into('<i', data, O_SECOND_AV, AV_NONE)
     struct.pack_into('<f', data, O_DUAL_CAST_SCALE, 1.0)
     struct.pack_into('<I', data, O_PERK_TO_APPLY, _morrowind_perk(rec))
     return bytes(data)
@@ -979,6 +985,12 @@ def _morrowind_perk(rec: dict) -> int:
     return mw_effect_perk(index) if index >= 0 else 0
 
 
+def source_effect(rec: dict):
+    """What a source MGEF is named by: its Morrowind index, else its TES4 code."""
+    index = morrowind_index(rec)
+    return index if index >= 0 else get_str(rec, 'EditorID')
+
+
 def mgef_parts(rec: dict) -> tuple:
     """(EditorID, subrecords before DATA, DATA, subrecords after ESCE) of one source MGEF.
 
@@ -989,7 +1001,9 @@ def mgef_parts(rec: dict) -> tuple:
 
     code = get_str(rec, 'EditorID')
     radiation = effect_vmad(rec)
-    head = radiation or get_object_vmad(get_formid(rec, 'FormID'))
+    effect = source_effect(rec)
+    head = (radiation or magic_command.command_vmad(effect) or magic_shield.shield_vmad(effect)
+            or get_object_vmad(get_formid(rec, 'FormID')))
     full = get_str(rec, 'FULL')
     if full:
         head += pack_string_subrecord('FULL', full)
@@ -1011,7 +1025,7 @@ def mgef_tail(rec: dict) -> bytes:
         tail += SUN_CONDITIONS
     if code in WEAR_CODES:
         tail += WEAR_CONDITIONS
-    return tail
+    return tail + magic_command.command_conditions(source_effect(rec))
 
 
 #: Skyrim.esm KYWD ImmuneParalysis: what a Resist Paralysis effect grants instead of an actor value.

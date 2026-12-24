@@ -6612,6 +6612,19 @@ class TestMgefConversion:
             data = _find_subrecord(convert_EFSH(rec), b'DATA')
             assert struct.unpack_from('<ff', data, 124) == counts
 
+    def test_fallout_shader_keeps_its_sprite_sheet(self):
+        """A FO3/FNV shader's tail replaces the defaults, less the debris it names.
+        See: docs/commentary/tes5_import_magic.md#effect-shader-tail
+        """
+        from tes5_import.record_types.world import convert_EFSH
+
+        tail = bytearray(84)
+        struct.pack_into('<I', tail, 20, 0x1234)
+        struct.pack_into('<II', tail, 52, 4, 2)
+        data = _find_subrecord(convert_EFSH({'EditorID': 'F', 'FormID': '00001234', 'DATA.Tail': tail.hex()}), b'DATA')
+        assert struct.unpack_from('<II', data, 276) == (4, 2) and struct.unpack_from('<I', data, 244) == (0,)
+        assert len(data) == 400
+
 
 class _RecordingWriter:
     """Writer double: derived FormIDs stable per (site, key), records kept in order."""

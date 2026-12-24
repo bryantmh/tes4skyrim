@@ -751,8 +751,8 @@ vs a 3D terrain render).
   and `BSGN` are in `SKIP_TYPES`, and `message_menus.build_chargen_menus`
   states the class menu is "choice-and-pacing only".
 * The **level-up menu** (pick three attributes with multipliers).
-* **Spellmaking** and **enchanting** altars — `ShowSpellMaking` /
-  `ShowEnchantment` convert to no-ops because the systems do not exist.
+* The **enchanting** altar: `ShowEnchantment` converts to a no-op.
+  Spellmaking has [its own window](tes_runtime_spellmaking.md).
 * **Lockpicking** and the **persuasion wheel** — different minigames,
   engine-side.
 

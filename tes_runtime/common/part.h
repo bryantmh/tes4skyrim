@@ -48,5 +48,7 @@ const Part& TesPart();
 const Part& FalloutPart();
 const Part& MorrowindPart();
 const Part& ConditionPart();
+const Part& SpellmakingPart();
+const Part& LockSpellsPart();
 
 }  // namespace tesruntime

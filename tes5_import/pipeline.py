@@ -825,6 +825,7 @@ def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
     from .record_types.magic import set_assoc_item_index
     from .record_types.magic_morrowind import is_morrowind_effect, register_effect_perks
     from .record_types.magic_variants import build_av_variants, build_seff_variants
+    from .record_types.spellmaking import spellmaking_stats
     from .base.object_scripts import build_magic_effect_script_plan
 
     magic_art.begin(writer, assets_for(export_dir) / 'meshes', by_type.get('SOUN', []),
@@ -837,7 +838,7 @@ def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
 
     _effect_recs = [r for sig in ('SPEL', 'ENCH', 'ALCH', 'INGR', 'SGST')
                     for r in by_type.get(sig, [])]
-    n_av = build_av_variants(_mgefs, _effect_recs, writer)
+    n_av = build_av_variants(_mgefs, _effect_recs, writer, spellmaking_stats(by_type.get('MGEF', [])))
     n_mescript = build_magic_effect_script_plan(by_type, xref, fid_to_edid,
                                                 _scpt_master_export)
     n_seff = build_seff_variants(_mgefs, _effect_recs, writer,

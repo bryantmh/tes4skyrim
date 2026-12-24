@@ -166,3 +166,9 @@ kActorMovementController
 kMovementControllerDrain
 kUpdateNonHighActors
 kLowMessagesJob
+
+# Open and Lock spells (legacy/lock_spells.cpp): the table row by archetype number, the MagicTarget virtual that gives
+# its reference (slot 2, called at the same slot by both checks), and the reference's base form at +0x40.
+kArchetypeChecks
+kLockCheck
+kOpenCheck

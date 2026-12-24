@@ -461,7 +461,8 @@ COMMAND_ROWS = {
     'setshowquestitems': Cmd(note='{f}'),
     'showdialogsubtitles': Cmd(note='{f}'),
     'showenchantment': Cmd(note='{f}'),
-    'showspellmaking': Cmd(note='{f}'),
+    #: ShowSpellMaking: LegacyRuntime's spellmaking window.
+    'showspellmaking': Cmd('Game.GetPlayer().SendModEvent("LegacyRuntimeSpellmaking")'),
     'stopsound': Cmd(note='StopSound has no Papyrus equivalent'),
     'trapupdate': Cmd(note='{f}'),
     #: Wait → no-op (TES4 Wait is a package instruction, not a time delay)

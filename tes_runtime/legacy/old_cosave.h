@@ -12,6 +12,10 @@
 
 namespace tesruntime {
 
+// The co-save id LegacyRuntime saves under: MorrowindRuntime's, kept so the state of every save made with it
+// loads as before.
+constexpr std::uint32_t kRuntimeCoSaveId = 'MWRT';
+
 struct CoSaveRecord {
     std::uint32_t type = 0;
     std::uint32_t version = 0;

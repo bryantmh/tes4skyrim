@@ -28,7 +28,11 @@ from ..base.equivalents import (
     WEAPON_ANIM_VNAM,
     weapon_skill_stagger,
 )
-from .magic_variants import (DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER,
+from .magic_command import level_cap
+from .magic_values import slot_magnitude
+from .magic_falloutnv import magnitude_scale
+from .self_half import to_caster
+from .magic_variants import (DELIVERY_AIMED, DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER,
                              UNCASTABLE_SPELL_TYPES, ability_variant, authored_effect,
                              bound_assoc_is_armor,
                              bound_item_assoc, bound_script_variant,
@@ -331,7 +335,7 @@ def _book_teaches(rec: dict) -> int:
     return TES4_SKILL_TO_TES5_INDEX.get(teaches, -1)
 
 
-def _slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
+def slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
                owner: tuple) -> int:
     """The MGEF effect slot ``i`` references, 0 when its code has none.
 
@@ -352,12 +356,22 @@ def _slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
     if delivery is None:
         delivery = slot_delivery(rec, i)
     mgef_fid = delivery_variant(mgef_fid, owner[0], delivery, writer,
-                                area=get_int(rec, f'Effect[{i}].Area') > 0, reach=slot_reach(rec, i))
+                                area=get_int(rec, f'Effect[{i}].Area') > 0,
+                                reach=slot_reach(rec, i) if delivery == DELIVERY_AIMED else 0)
     note_skill_effect(mgef_fid, base_fid, effect_av)
     if (spell_type != SPELL_TYPE_ABILITY or is_fallout_source()
             or get_str(rec, f'Effect[{i}].MorrowindIndex')):
         return mgef_fid
     return ability_variant(mgef_fid, code, get_int(rec, f'Effect[{i}].Magnitude'), writer)
+
+
+def slot_area(rec: dict, i: int, fixed_delivery) -> int:
+    """Effect slot ``i``'s area, 0 on the caster: Skyrim gives that area to all but them.
+
+    See: docs/commentary/tes5_import_magic.md#self-area
+    """
+    delivery = slot_delivery(rec, i) if fixed_delivery is None else fixed_delivery
+    return get_int(rec, f'Effect[{i}].Area') if delivery else 0
 
 
 def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
@@ -368,12 +382,14 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
 
     A null EFID crashes the menu, so an empty list (or one short of
     ``pad_to``) takes zero-magnitude fillers.  Every slot is fitted to
-    ``owner`` and ``spell_type`` (see _slot_mgef); a filler takes
+    ``owner`` and ``spell_type`` (see slot_mgef); a filler takes
     ``delivery`` when the owner fixes none, no hit visuals on an
     Ability.  ``self_only`` keeps only Self-range effects.  The effects of
     the disease named ``disease`` carry its contraction (contact_effect).
     See: docs/commentary/tes5_import_magic.md#aimed-ench-null-projectile
     """
+    if not self_only:
+        rec = to_caster(rec, owner, writer, lambda half, edid: _spell_subrecords(half, edid, writer))
     effects = []
     for i in range(get_int(rec, count_key)):
         if pad_to and len(effects) >= pad_to:
@@ -381,16 +397,17 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
         if self_only and get_str(rec, f'Effect[{i}].Type') not in ('', 'Self'):
             continue
         code = get_str(rec, f'Effect[{i}].EFID')
-        mgef_fid = skyrim_form(code) or authored_effect(rec, i, writer, owner[0]) or (_slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0)
+        mgef_fid = skyrim_form(code) or authored_effect(rec, i, writer, owner[0]) or (slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0)
         if mgef_fid and disease:
             mgef_fid = contact_effect(mgef_fid, disease, len(effects),
                                       effects[0][0] if effects else 0, writer)
         if mgef_fid:
-            effects.append((mgef_fid, float(get_int(rec, f'Effect[{i}].Magnitude')),
-                            get_int(rec, f'Effect[{i}].Area'),
+            effects.append((mgef_fid, slot_magnitude(rec, i) * magnitude_scale(code),
+                            slot_area(rec, i, owner[1]),
                             effect_duration(code, get_int(rec, f'Effect[{i}].Duration'), owner[0]),
                             b''.join(pack_subrecord('CTDA', ctda)
-                                     for ctda in convert_ctda_list(rec, prefix=f'Effect[{i}].'))))
+                                     for ctda in convert_ctda_list(rec, prefix=f'Effect[{i}].'))
+                            + level_cap(rec, i)))
 
     used = {fid for fid, *_ in effects}
     fillers = iter(fid for fid in _FILLER_EFFECTS if fid not in used)

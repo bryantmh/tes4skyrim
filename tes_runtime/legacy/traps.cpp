@@ -204,14 +204,7 @@ const ProbeRow* ProbeOf(void* weapon) {
     return nullptr;
 }
 
-// SKSE's own events, as its PapyrusEvents.h lays them out.
-struct ActionEvent {
-    std::uint32_t type;
-    void* actor;
-    void* source;
-    std::uint32_t slot;
-};
-constexpr std::uint32_t kWeaponSwing = 0;
+// SKSE's crosshair event, as its PapyrusEvents.h lays it out.
 struct CrosshairEvent {
     void* ref;
 };

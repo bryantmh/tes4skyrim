@@ -8,6 +8,7 @@ and `judge` requests through the bridge console.
 
 See: docs/commentary/headless_testing.md#tes4-quest-cases
 """
+import glob
 import math
 import os
 import re
@@ -24,6 +25,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 VANILLA_MASTERS = ('skyrim.esm', 'update.esm', 'dawnguard.esm', 'hearthfires.esm', 'dragonborn.esm')
 #: The TES4 header flag that makes a plugin light: it takes no full load index.
 LIGHT_FLAG = 0x200
+#: The runtime's own plugin, which ships inside its mod's folder; no case numbers its records.
+RUNTIME_PLUGIN = os.path.join('TESRuntime', 'LegacyRuntime.esp')
 #: The TES4 header flag that loads a plugin among the masters, before every plain plugin.
 MASTER_FLAG = 0x1
 #: Steps whose argument is a single reference the runner acts on.
@@ -143,11 +146,11 @@ def converted_esm(name: str) -> str:
 
 
 def header_flags(name: str) -> int:
-    """The TES4 header flags of converted plugin `name` (0 when it was not converted here)."""
-    path = converted_esm(name)
-    if not path:
+    """The TES4 header flags of plugin `name`, from whichever output folder ships it (0 when none does)."""
+    paths = glob.glob(os.path.join(REPO, 'output', '*', glob.escape(name)))
+    if not paths:
         return 0
-    with open(path, 'rb') as f:
+    with open(paths[0], 'rb') as f:
         return struct.unpack('<I', f.read(12)[8:12])[0]
 
 
@@ -182,9 +185,11 @@ def index_plugin(names: Names, path: str, order: list) -> None:
 
 
 def build_names(plugins_txt: str) -> Names:
-    """The name index for every converted plugin the instance loads."""
+    """The name index for the runtime's plugin and every converted one the instance loads."""
     names = Names()
     order = load_order(plugins_txt)
+    if os.path.basename(RUNTIME_PLUGIN).lower() in order:
+        index_plugin(names, os.path.join(REPO, 'output', RUNTIME_PLUGIN), order)
     for name in order:
         path = converted_esm(name)
         if path:

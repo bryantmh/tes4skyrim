@@ -51,7 +51,10 @@ LEGACY = Path('tes_runtime/legacy')
 
 #: Rows no anchor reaches, proven by hand. See: docs/reference/address_library_formats.md#hand-proven
 HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
+               'kArchetypeChecks': {SE_VERSION: 0x2f26050, 'VR': 0x2feab00},
                'kCombatRangedItem': {SE_VERSION: 0x7784a0, 'VR': 0x7a37f0},
+               'kLockCheck': {SE_VERSION: 0x54bfd0, 'VR': 0x5501e0},
+               'kOpenCheck': {SE_VERSION: 0x55a8b0, 'VR': 0x5607a0},
                'kMenuManagerRegister': {SE_VERSION: 0xebf9c0, 'VR': 0xf1be20},
                'kControlMapAllowTextInput': {SE_VERSION: 0xc11f30, 'VR': 0xc4e8d0},
                'kControlMapSingleton': {SE_VERSION: 0x2ec5bd0, 'VR': 0x2f8aaa0},

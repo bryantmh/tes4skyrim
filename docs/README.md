@@ -120,6 +120,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes5_import_weather.md](commentary/tes5_import_weather.md) | tes5_import/record_types/world.py - weather and climate |
 | [tesgameselect.md](commentary/tesgameselect.md) | tools/release/make_game_select_esp.py, TESGameSelect/ - the new-game menu, held openings, starting gear and the Elder Scroll travel item |
 | [tes_runtime_alchemy.md](commentary/tes_runtime_alchemy.md) | tes_runtime/tes/alchemy*.cpp, tes_runtime/tes/crafting.cpp, tes5_import/record_types/apparatus.py - alchemy apparatus open Skyrim's menu and scale the potion; the shared crafting bench |
+| [tes_runtime_spellmaking.md](commentary/tes_runtime_spellmaking.md) | tes_runtime/legacy/spellmaking*.cpp, tes5_import/record_types/spellmaking.py - one spellmaking window for every game: blank spells, which effects are listed, each game's costs, saving |
 | [tes_runtime_condition.md](commentary/tes_runtime_condition.md) | tes_runtime/legacy/condition*.cpp, repair*.cpp, tes5_import/record_types/weapon_condition.py, repair_service.py - weapon condition, wear, repair tools and sellers |
 | [tes_runtime_anim.md](commentary/tes_runtime_anim.md) | tes_runtime/legacy/anim_playing.cpp - TES4 IsAnimPlaying answered from an object's own NIF sequences |
 | [tes_runtime_archives.md](commentary/tes_runtime_archives.md) | tes_runtime/archive_loader/ (ArchiveLoader.dll) - mounts each active plugin's "<stem> - Part N.bsa" archives in the engine's own per-plugin mount |
@@ -198,6 +199,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [quest.md](audits/quest.md) | Quest Completability Audit — Oblivion.esm conversion |
 | [quest_script_conversion.md](audits/quest_script_conversion.md) | Quest Script Conversion Audit |
 | [skse_conversion.md](audits/skse_conversion.md) | SKSE / OBSE Convertibility Audit — Grounded in the Original Nehrim Scripts |
+| [magic_effect_sweep_2026-12-23.md](audits/magic_effect_sweep_2026-12-23.md) | Every distinct magic effect of the converted games cast in game: what worked, looked right, and was fixed |
 | [worn_armor_sweep_2026-12-22.md](audits/worn_armor_sweep_2026-12-22.md) | Every worn mesh of five games checked for holes and skin poke-through, before and after |
 | [worldspace_havok_range.md](audits/worldspace_havok_range.md) | Worldspace extents vs the Havok ±64-cell band; why recentering does not help |
 

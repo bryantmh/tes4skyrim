@@ -1329,3 +1329,5 @@ Mesmetron did nothing. The object-script plan reads the associated item as the r
 (`object_scripts.script_id`), the record is written with archetype 1, and every range variant copies
 both.
 
+The value-modifier effects (172 in New Vegas) name their value the same way
+([Fallout's effects name their own value](tes5_import_magic.md#fallout-values)).

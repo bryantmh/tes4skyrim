@@ -22,6 +22,8 @@ constexpr IdRva kBuild1597[] = {
     {17201, 0x2130f0},  // kLookupByHandle
     {23896, 0x33a7c0},  // kQuestInstanceText
     {25659, 0x391310},  // kInfoChoices
+    {34396, 0x54bfd0},  // kLockCheck
+    {34723, 0x55a8b0},  // kOpenCheck
     {35182, 0x56b600},  // kAddEventSink
     {37476, 0x5e2b60},  // kActorGetHandle
     {37792, 0x5ff590},  // kActorMovementController
@@ -92,6 +94,7 @@ constexpr IdRva kBuild1597[] = {
     {400327, 0x1ebeb20},  // kMenuManagerSingleton
     {401099, 0x2eff988},  // kMenuTopicManager
     {402638, 0x2f25250},  // kUserEventsSingleton
+    {402940, 0x2f26050},  // kArchetypeChecks
     {403521, 0x2f26ef8},  // kPlayerSingleton
     {404447, 0x2f3c910},  // kMovementQueue
     {404452, 0x2f40920},  // kMovementPool
@@ -112,6 +115,8 @@ constexpr IdRva kBuildVR[] = {
     {17201, 0x224a70},  // kLookupByHandle
     {23896, 0x34a080},  // kQuestInstanceText
     {25659, 0x3a0b90},  // kInfoChoices
+    {34396, 0x5501e0},  // kLockCheck
+    {34723, 0x5607a0},  // kOpenCheck
     {35182, 0x571c00},  // kAddEventSink
     {37476, 0x5eb200},  // kActorGetHandle
     {37792, 0x607da0},  // kActorMovementController
@@ -182,6 +187,7 @@ constexpr IdRva kBuildVR[] = {
     {400327, 0x1f83200},  // kMenuManagerSingleton
     {401099, 0x2fc4878},  // kMenuTopicManager
     {402638, 0x2fea140},  // kUserEventsSingleton
+    {402940, 0x2feab00},  // kArchetypeChecks
     {403521, 0x2feb9f0},  // kPlayerSingleton
     {404447, 0x3001ba0},  // kMovementQueue
     {404452, 0x3005bb0},  // kMovementPool

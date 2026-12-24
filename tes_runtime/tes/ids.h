@@ -517,4 +517,15 @@ constexpr std::uint64_t kUpdateNonHighActors = 41301;
 // runs about 60 times a second, every frame, while 41301 is the path the table's jobs do not take.
 constexpr std::uint64_t kLowMessagesJob = 380536;
 
+// ---------------------------------------------------------------------------
+// Open and Lock spells (legacy/lock_spells.cpp)
+// ---------------------------------------------------------------------------
+
+// The table of one function per effect archetype that says whether an effect may land on a target (1.6.1170
+// 0x3169ad0, called by 0x5c30c0 with {MagicTarget*, ...}), and its Lock (0x5bb380) and Open (0x5caf40) rows. Both pass
+// the constants 0x1d and 0x1c to 0x2dd500, which tests for 0x3d..0x46, so both refuse every target.
+constexpr std::uint64_t kArchetypeChecks = 402940;
+constexpr std::uint64_t kLockCheck = 34396;
+constexpr std::uint64_t kOpenCheck = 34723;
+
 }  // namespace tesruntime::ids

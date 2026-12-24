@@ -2,6 +2,8 @@
 // how converted Papyrus hands a runtime DLL a request without a native call.
 #pragma once
 
+#include <cstdint>
+
 #include "skse_abi.h"
 
 namespace tesruntime {
@@ -22,6 +24,16 @@ public:
     virtual ~ModEventSink() = default;
     virtual int ReceiveEvent(const ModEvent* event, void* dispatcher) = 0;
 };
+
+// SKSE's action event, as its PapyrusEvents.h lays it out: a weapon swung, a hand spell let go. It arrives inside
+// the animation's own update.
+struct ActionEvent {
+    std::uint32_t type;
+    void* actor;
+    void* source;
+    std::uint32_t slot;
+};
+constexpr std::uint32_t kWeaponSwing = 0, kSpellFire = 2;
 
 // Registers `sink`, a BSTEventSink of dispatcher `id`'s event (skse_abi.h's
 // kDispatcher ids). False, logged under `who`, when a part does not resolve.

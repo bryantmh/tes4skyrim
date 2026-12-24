@@ -27,6 +27,7 @@ from tools.live.game_bridge import Bridge, BridgeError
 from tools.live.graph_trace import graph_model, read_records
 from tools.live.graph_vars import Mem, actor_ptr, behavior_graph, value_set
 from tools.live.proof_capture import frame
+from tools.live.tes4_cases import load_order
 
 #: Papyrus ObjectReference.PlaceAtMe's native (vm, stack, ref, base, count, persist, disabled).
 PLACE_AT_ME_RVA = 0x00A2E330
@@ -59,8 +60,6 @@ DRIFT = 40.0
 #: Height the player is put at in the water arena, the Sea of Ghosts, 200 under its surface.
 SWIM_HEIGHT = -14200.0
 FIGHT_OFFSET, CHASE_OFFSET = (0, 700), (0, -1500)
-#: Skyrim masters in every instance's load order before the first converted plugin.
-FIRST_INDEX = 5
 
 
 class Arena:
@@ -328,7 +327,7 @@ def shipped_graph(row: dict) -> str:
 def load_index(plugin: str) -> int:
     """The load-order slot of the plugin inside output folder `plugin`."""
     names = [name.lower() for name in ti.plugins_of([plugin])]
-    return FIRST_INDEX + next(i for i, name in enumerate(active_plugins()) if name in names)
+    return next(i for i, name in enumerate(load_order(ti.plugins_txt())) if name in names)
 
 
 def chosen(args, done: set) -> list:

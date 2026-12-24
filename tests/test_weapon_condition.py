@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from tes5_import.base.object_scripts import script_id
-from tes5_import.record_types import repair_service
+from tes5_import.record_types import magic_falloutnv, repair_service
 from tes5_import.record_types.magic import A_SCRIPT, get_archetype
 from tes5_import.record_types.weapon_condition import (ELECTRONICS, HAMMER, METAL, SPARE, write_condition_sidecar)
 
@@ -87,9 +87,10 @@ def test_only_service_bit_17_sells_repairs():
     assert not repair_service.offers_repair({'AIDT.Services': '1'})
 
 
-def test_a_fallout_effect_runs_its_associated_script():
+def test_a_fallout_effect_runs_its_associated_script(monkeypatch):
     """Archetype 1 names the script on the effect; any other archetype's associated item is no script."""
     scripted = {'DATA.Archetype': '1', 'DATA.AssocItem': '0016C42C'}
     assert script_id(scripted) == '0016C42C'
     assert script_id({**scripted, 'DATA.Archetype': '0'}) == ''
+    monkeypatch.setattr(magic_falloutnv, 'is_fallout_source', lambda: True)
     assert get_archetype('RepairKitEffect', scripted) == A_SCRIPT

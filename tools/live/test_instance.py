@@ -1460,6 +1460,9 @@ def run_cases(args, game: CaseGame) -> int:
         env.update(proof_cases.shot_at(args.proof, game.prefix) if args.phase == 'after' else {})
         game = dataclasses.replace(game, respond=proof_cases.capturing(game.respond, args.proof, args.phase,
                                                                        fingerprint))
+    elif args.shots:
+        os.makedirs(args.shots, exist_ok=True)
+        game = dataclasses.replace(game, respond=proof_cases.saving_shots(game.respond, args.shots))
     if args.record:
         env[SANDBOX_MUTE] = SANDBOX_QUIET
     with recording(args.record):
@@ -1602,6 +1605,7 @@ def _case_options(parser) -> None:
                         help='allow a run of more than one case: questline progress, or a regression the user asked for')
     parser.add_argument('--proof', metavar='TASK', help='capture `shot`/`clip` steps (and the failure) into TASK')
     parser.add_argument('--phase', choices=('before', 'after'), default='before', help='which half of --proof')
+    parser.add_argument('--shots', metavar='DIR', help='without --proof: save each `shot` step as DIR/<name>.png')
     parser.add_argument('--record', metavar='DIR', help='record the run with OBS at 1440p60, High preset, into DIR')
     parser.add_argument('--crash-capture', metavar='DIR',
                         help="attach cdb: a fault's stack and full dump, and --break hits, land in DIR/run.*")

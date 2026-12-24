@@ -10,14 +10,24 @@
 - [Casting type and delivery follow the owner](#owner-casting-type)
 - [An Ability draws almost no hit visuals](#ability-hit-visuals)
 - [Effect families: HasMagicEffect tests a keyword](#effect-families)
+- [An effect on the caster takes no area](#self-area)
 - [Magic art](#magic-art)
 - [Effect shader particle counts](#effect-shader-particles)
+- [Fallout's effect shaders](#effect-shader-tail)
 - [Impact data](#impact-data)
 - [Menu display object](#menu-display-object)
 - [Rules for working in this area](#rules-working-this-area)
 - [Enchantment charge (ANAM to EAMT)](#enchantment-charge-eamt)
 - [Weapon skill and stagger](#weapon-skill-and-stagger)
 - [No Magnitude makes a value modifier apply 1.0](#no-magnitude-forces-one)
+- [Which way a value effect moves, and how far](#value-direction)
+- [Casting a buff again replaces it](#recast)
+- [Open, Lock and Dispel work at their authored strength](#open-and-lock)
+- [Reanimate raises a humanoid of any level](#reanimate)
+- [Morrowind's elemental shields](#elemental-shields)
+- [A Self effect of a spell cast at someone else](#self-half)
+- [An effect that names no value moves Health](#no-actor-value)
+- [Fallout's effects name their own value](#fallout-values)
 
 Status as of 2026-07-31. Measured with `python tools/audit/magic_audit.py export/<Plugin>`
 (written alongside this doc; re-run it after every change in this area).
@@ -761,6 +771,104 @@ instead, each at the source's cost, and the AI casts them one after the other. C
 Morrowind-format plugins: those two spells are the only ones an actor carries (Nehrim's `01SetBonusSpellRoterberg` belongs to an
 armor set). The player's own copy stays whole. The halves are hashed at `SPEL_HALF`, so no FormID moves.
 
+## <a id="influence"></a>Calm, Frenzy, Demoralize, Rally and Turn Undead name the value they move
+
+**Code:** `tes5_import/record_types/magic.py` (`AV_AGGRESSION`, `AV_CONFIDENCE`), `magic_morrowind.py`
+
+All 64 influence effects of Skyrim.esm name Aggression (Calm 13, Frenzy 10) or Confidence (Demoralize 21, Rally 7,
+Turn Undead 13) in DATA's Actor Value. Ours wrote -1, and the engine then wrote the change to a value that is not
+there. Measured with `spell_sweep` on a bandit of 35 health hurt by 10: Calm, Charm and Demoralize killed it, Frenzy
+left 3 health and Rally 4, and neither value moved. With the right value poked into the running effect all five left
+25 health, and Aggression or Confidence moved as it should. Every Oblivion, Nehrim, Morrowind and Arktwend build
+before 2026-12-24 is affected.
+
+## <a id="self-half"></a>A Self effect of a spell cast at someone else
+
+**Code:** `tes5_import/record_types/self_half.py`, `script_convert/static_scripts/TES4_SelfHalfEffect.psc`
+
+TES3 and TES4 choose a range for each effect, so a spell can hurt its target and heal its caster. Skyrim has one
+delivery for the whole spell and gives every effect to its target (measured in game with a made spell). Vampire's Kiss
+healed the victim, Lover's Kiss tired the target instead of the player, and a weapon's Self enchantment blessed
+whoever it struck. Converted that way until 2026-12-23, by plugin:
+
+| Plugin | Mixed spells | Mixed enchantments | Weapons whose enchantment has a Self effect |
+|---|---|---|---|
+| Oblivion.esm | 5 | 4 | 1 |
+| Nehrim.esm | 6 | 4 | 1 |
+| Morrowind.esm | 8 | 15 | 64 |
+| Tribunal.esm | 1 | 3 | 5 |
+| Bloodmoon.esm | 0 | 3 | 5 |
+| Arktwend_English.esm | 9 | 22 | 81 |
+| Morrowind_ob.esm | 9 | 17 | 12 |
+
+The Self effects of such an item now make a free Self spell `<EditorID>Self`, and one Script effect in their place
+casts it on the caster when the rest reaches a target. On a weapon that is TES3's own rule. A bolt that hits nobody
+gives its caster nothing, where the source games give it at the cast. Diseases, abilities, worn enchantments, potions
+and Fallout's items are not split, nor are sigil stones: their Self effects are for apparel and their Touch effects
+for a weapon, never one cast. The script effect is named after what it does ("Restore Health on Self") and
+carries the keyword `TES4FX_selfhalf`, which the spellmaking sidecar lists as closed.
+
+New records are hashed at `SPEL_SELF`, `MGEF_AUTHORED` and `KYWD_SELF_HALF`. A delivery clone only a Self slot used is
+no longer written.
+
+## <a id="no-actor-value"></a>An effect that names no value moves Health
+
+**Code:** `tes5_import/record_types/magic.py` (`build_data`, `VALUE_ARCHETYPES`)
+
+The engine moves Health for a Value Modifier, Peak, Dual or Absorb effect whose Actor Value is -1 (the CK says so too:
+`invalid primary Actor Value! HEALTH used.`). Skyrim.esm has no such effect. Ours had been written that way for every
+value without a Skyrim counterpart, on the belief that it did nothing. Measured with `spell_sweep` on a bandit:
+Morrowind's Disintegrate Weapon and Disintegrate Armor (30 points for 3 seconds) took 106 to 148 health in all eight
+copies. `build_data` now writes them as Script effects without a script, which the engine keeps on the actor for their
+duration and which move nothing.
+
+## <a id="fallout-values"></a>Fallout's effects name their own value
+
+**Code:** `tes5_import/record_types/magic_falloutnv.py`, `equipment._pack_effects` (`magnitude_scale`),
+`dialogue/morrowind_teleport.py` (`special_effects`)
+
+FO3/FNV write the archetype and the actor value on the MGEF. Until 2026-12-23 only scripted and radiation effects read
+them; the other 172 of New Vegas named no value and so [moved Health](#no-actor-value). Measured in game: Med-X healed
+25, Buffout 65, Jet 15, Mentats 5, and none gave what it names.
+
+| Authored value | FNV effects (uses) | FO3 effects (uses) | Becomes |
+|---|---|---|---|
+| one Skyrim has (`FALLOUT_AV_TO_TES5`) | 54 (469) | 44 (298) | that value: Peak with Recover, else Value Modifier |
+| SPECIAL | 66 (248) | 48 (121) | the shared attribute, ten points for one, as the runtime's Fortify, Drain, Restore or Damage Attribute |
+| a custom skill (Guns, Explosives, Science) | 4 more (33) | 2 more (21) | the runtime's `fortify.` and `damage.` rows |
+| Rad Level, Rad Resistance | 10 (151) | 8 (94) | [radiation](tes_runtime_radiation.md#effects), unchanged |
+| none of these | 39 (257) | 17 (22) | a Script effect that moves nothing |
+
+The last row is Action Points, limb condition, Damage Threshold, Survival, energy and EMP resistance, the hardcore
+needs, Turbo, Bloody Mess and the `DummyNV` markers, which scripts read as inert too
+([names](script_convert.md#fallout-actor-value-names)). Stimpak (34) heals, Invisibility (12), Light (13) and
+Paralysis (24) have Skyrim twins; Cure Addiction, Concussion and Restore Limbs do not.
+
+A Damage Resistance magnitude is a percentage, so it is divided by 0.12, as an [armor's DR](tes4_export_falloutnv.md#armor-dr)
+is: Med-X's 25 becomes 208 armor points, which stop 25% of a hit.
+
+## <a id="command"></a>Command Creature and Command Humanoid
+
+**Code:** `tes5_import/record_types/magic_command.py`
+
+They were Skyrim's Command Summoned archetype, which takes conjured creatures only: 0 of 3 casts took hold of a level 1
+bandit. Skyrim takes over the living with Animal Allegiance: `VoiceCharmFactionScript` puts the target in
+`VoiceAnimalAllegianceFaction`, makes it a teammate, and undoes both at the end. The effect carries that script. Its
+conditions are the source games' rules: a creature or a humanoid (`ActorTypeNPC`), of at most the magnitude in level
+(a condition on the spell's own effect slot, since only that knows the magnitude), and never someone who already
+follows the player, whom the end of the effect would dismiss. Only the player can command: the script knows no other
+side. A spell made at a spellmaker carries no slot condition, so there Command has no level limit.
+
+## <a id="self-area"></a>An effect on the caster takes no area
+
+**Code:** `tes5_import/record_types/equipment.py` (`slot_area`)
+
+Skyrim gives a Self effect with an area to everyone around the caster and not to the caster (Bane of the Undead,
+Harmony, Detect Life: 108 such slots in Skyrim.esm). Measured in game with `spell_sweep` on Fortify Magicka
+Multiplier, Sun Damage and Detect Life: with an area of 0 each takes hold of the caster, with 10 or more never, five
+casts each. Oblivion ignores the number on a Self effect, and its data holds junk there: `LpWelkyndStone` 28401512,
+`LpBoundDagger` 1599894386. 9 slots of Oblivion.esm and 4 of Nehrim.esm are affected.
+
 ## <a id="effect-families"></a>Effect families: HasMagicEffect tests a keyword
 
 **Code:** `tes5_import/record_types/magic.py` (`settle_family_keywords`), `record_types/magic_variants.py` (`_emit`), `tes5_import/base/conditions.py` (`_effect_family`), `script_convert/commands.py` (`has_magic_effect`, `is_spell_target`)
@@ -902,6 +1010,17 @@ The factor was 300 until 2026-12-21, taken from the one record `LifeDetected`, w
 Bethesda redesigned rather than ported, and it was applied to every value. A flame
 atronach's additive fire (300 particles of 30 to 36 units) was a white blob with no
 creature in it, and New Vegas's 1200-particle shaders asked for 360,000.
+
+## <a id="effect-shader-tail"></a>Fallout's effect shaders carry a sprite sheet
+
+**Code:** `tes4_export/record_types/effect_shader_falloutnv.py`, `tes5_import/record_types/world.py` (`_put_shader_tail`)
+
+FO3/FNV's EFSH DATA is 308 bytes, and every field up to there has Skyrim's offset. The export read TES4's 224, so 63
+shaders (35 New Vegas, 28 Fallout 3) lost their particle rotation, holes, second edge block and Texture Count U and V.
+`Flames01` draws from a sheet of 4 by 2 flames, and with counts of 1 each particle showed all eight, a block of small
+flames in rows. The rest of the block is now copied over the defaults. The Frame Count stays 0, with which vanilla's
+own 4 by 2 fire atlas gives each particle one frame. Addon Models names a DEBR, which has no converted record, so it
+stays empty.
 
 ## <a id="impact-data"></a>Impact data
 
@@ -1189,9 +1308,87 @@ so each 10 s cast healed 1 HP/s. About 27 copies overlapped, for roughly
 Health 8/s, paired with his Regeneration 8/s on every level) could never catch
 up.
 
-**Still open:** Silence (`SLNC`, Peak Magicka) and Stunted Magicka (`STMA`, Peak
-MagickaRate) have no authored amount. They now apply 0 instead of the engine's
-1, and neither works until each gets a real Skyrim mechanism.
+Silence, Stunted Magicka and Reanimate: [no amount](#value-direction).
+
+## <a id="value-direction"></a>Which way a value effect moves, and how far
+
+**Code:** `tes5_import/record_types/magic_values.py`, `magic.py` (`effect_flags`, `EFFECT_ARCHETYPES`)
+
+The Detrimental bit says whether an effect lowers its actor value. The converter copied it although some effects land
+on a different value than the source's, where the direction is the opposite. Measured in game on 2026-12-24:
+
+| Effect | Source value | Skyrim value | Until then |
+|---|---|---|---|
+| Feather, Burden (TES4) | encumbrance | CarryWeight | Feather 150 took 150 carry weight, Burden 1000 gave 1000 |
+| Silence (TES4) | none | Magicka | nothing happened |
+| Stunted Magicka | none | MagickaRateMult | nothing happened |
+| Blind (Morrowind) | none | Blindness | lowered; vanilla's `AbBlind` raises it |
+| Sun Damage (Morrowind) | health | Health | healed the vampire: TES3 does not mark it harmful |
+
+**No amount.** Silence, Stunted Magicka and [Reanimate](#reanimate) take everything and author no magnitude, so theirs
+is 0xFFFF. Magicka comes back when a Silence ends, and the engine stops regeneration at zero however low the
+multiplier goes. Skyrim's costs and prices are the base cost times magnitude to the power of 1.1, so the MGEF's base
+cost is divided by that and every spell, potion and enchantment costs what it did.
+
+**Other values.** Spell Absorption is Skyrim's own AbsorbChance and Reflect Damage its ReflectDamage; they were Magic
+Resistance and armor. Without the first, a character with Stunted Magicka had no way to refill it. Morrowind's Reflect
+bounces spells, so it is Magic Resistance like Oblivion's Reflect Spell, not ReflectDamage, which is for melee hits.
+Vampirism and Corprus only name the state: Oblivion's Vampirism gave its magnitude, up to 100, as health.
+
+## <a id="recast"></a>Casting a buff again replaces it
+
+**Code:** `tes5_import/record_types/magic_shield.py`, `script_convert/static_scripts/TES4_SecondValueEffect.psc`
+
+A Value Modifier adds up on every cast; a Peak Value Modifier keeps one copy of an effect. Shield 40 cast three times
+gave 120 armor. Shield, Feather, Burden and Morrowind's elemental shields are the peak kind now.
+
+Oblivion's Fire, Frost and Shock Shield raise armor and a resistance. One effect raises two values only as the Dual
+kind, and that one adds up. They are the peak kind on armor, with a script that holds the resistance while the effect
+lasts. Two other ways failed or do not fit: vanilla's "dispel effects with these keywords" flag ends the copies of
+other spells but not of the same one (measured: 30, then 60), and a second effect for the resistance has no room on an
+ingredient, which holds exactly four.
+
+## <a id="open-and-lock"></a>Open, Lock and Dispel work at their authored strength
+
+**Code:** `tes5_import/record_types/magic.py` (`_convert_flags`), `magic_variants.py` (`slot_reach`), `tes_runtime/legacy/lock_spells.cpp`
+
+Until 2026-12-24 no Open or Lock spell worked in any converted game, and a Dispel left strong spells running.
+
+**Strength.** All three archetypes read the effect's magnitude: Open (1.6.1170 `0x5caeb0`) unlocks when the level its
+magnitude reaches is at least the lock's, Lock (`0x5bb2d0`) writes it as the lock level, and Dispel (`0x5b7bb0`) ends
+every spell of type Spell or 13 whose magicka cost is at most `fMagicDispelMagnitudeMult` (5) × magnitude, which is
+Oblivion's own rule (UESP). The converter put No Magnitude on them. The source's own flags decide now.
+
+**Target.** The engine asks a per-archetype function whether an effect may land (`0x3169ad0`). Lock's (`0x5bb380`) and
+Open's (`0x5caf40`) pass the constants 0x1D (door) and 0x1C (container) to a test for 0x3D..0x46 (reference types), so
+they refuse every target. No record or script gets past it: the effect is never added, and a script effect on an object
+is given no target. LegacyRuntime puts a check in both rows that asks the target's base form.
+
+**Touch.** Skyrim's Target Actor delivery finds only actors, so a touch spell that works a lock flies the unseen touch
+missile an actor's touch copy uses ([actor touch reach](#actor-touch-reach)), as far as its game's touch.
+
+**Morrowind's Dispel** is a chance of magnitude percent for each spell. Skyrim compares magnitude with cost instead.
+
+## <a id="reanimate"></a>Reanimate raises a humanoid of any level
+
+**Code:** `tes5_import/record_types/magic_command.py` (`slot_magnitude`, `command_conditions`), `magic.py` (`magnitude_flag_allowed`)
+
+Skyrim raises a corpse only when its level is at most the effect's magnitude (1.6.1170 `0x5cc230`, `0x5abe20`).
+Oblivion has no such limit and authors no magnitude, so until 2026-12-24 the Staff of Worms and Risen Flesh raised
+nobody. The magnitude is now [above any level](#value-direction), and No Magnitude is dropped, which had read it as 0. UESP:
+the effect does not work on creatures, so it asks for ActorTypeNPC.
+
+## <a id="elemental-shields"></a>Morrowind's elemental shields
+
+**Code:** `tes5_import/record_types/magic_shield.py`, `script_convert/static_scripts/TES4_ElementalShieldEffect.psc`
+
+Fire, Lightning and Frost Shield add their magnitude to the bearer's resistance to the element (OpenMW
+`spellresistance.cpp`), and a melee striker loses `fElementalShieldMult` (0.1) x magnitude x (1 - 0.01 x resisted)
+health (`combat.cpp`, `applyElementalShields`). They were a Cloak that named no spell, so they did nothing until
+2026-12-24. The effect is now a value modifier on the resistance, and its script answers a melee hit. What the striker
+resists is 1.25 x Destruction x stamina share less a 0-99 roll, plus the resistance. Morrowind also counts a fifth of
+Willpower and a tenth of Luck there, which the script leaves out. Oblivion's shields hurt nobody and raise armor
+and resistance, as they convert.
 
 ## <a id="resist-paralysis"></a>Resist Paralysis is a keyword, never the Paralysis actor value
 
@@ -1276,25 +1473,24 @@ never defined:
 | Blind | 84 Blindness | `AbBlind` |
 | Sound | 92 Movement Noise Mult | `AbVampireMuffle` |
 | SpellAbsorption | 83 Absorb Chance | `RaceBretonAbsorbSpellChance` |
-| Reflect | 163 Reflect Damage | `PerkReflectBlows` |
 | Jump | 62 Jumping Bonus | `wbActorValueEnum` |
 
 Vampirism (index 133) is the instructive case, and it cuts both ways. Skyrim
 ships an entire vampire system, so reimplementing one would be waste -- but
 `VampireChangeEffect` is **archetype 1 (Script)** with a null Assoc. Item: the
 transformation lives in attached Papyrus, not in the archetype, so copying the
-archetype alone would convert to a no-op. What Skyrim *does* model natively is
-the drain, as `DisDamageHealthVampire` (archetype 34 on Health), and that is
-what Vampirism and Corprus map to. Attaching the full vampire quest chain is
-runtime work, not record work.
+archetype alone would convert to a no-op. Vampirism and Corprus are script-less Script
+effects that only name the state ([value direction](#value-direction)). Attaching the full
+vampire quest chain is runtime work, not record work.
 
 The 13 with no Skyrim mechanism carry `NATIVE_NONE`. Eight convert as a
 script-less Script effect that MorrowindRuntime acts on: Mark, Recall and the
 two Interventions ([teleport effects](morrowind_runtime.md#teleport-effects)),
 and SwiftSwim, Levitate, SlowFall and Sanctuary (below). The other five (Disintegrate
 Weapon/Armor 37/38, Detect Enchantment/Key 65/66, ExtraSpell 126) still
-convert as an inert Value Modifier: present, addressable by a script, doing
-nothing.
+convert as a script-less Script effect: present, addressable by a script, doing
+nothing. (Until 2026-12-23 they were Value Modifiers with no value, which
+[took health](#no-actor-value).)
 
 The five attribute effects (Drain, Damage, Restore, Fortify, Absorb Attribute;
 `MW_ATTRIBUTE_EFFECTS`) are Script effects too, but keep one variant per

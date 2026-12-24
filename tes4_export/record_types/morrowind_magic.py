@@ -103,6 +103,12 @@ def effect_editor_id(index: int) -> str:
     return f'MW{index:03d}{effect_name(index)}'
 
 
+def display_name(index: int, settings: dict) -> str:
+    """The name players see, the plugin chain's `sEffect<name>` GMST (`settings`), else the canonical one."""
+    name = effect_name(index)
+    return (settings or {}).get(f'seffect{name.lower()}') or name
+
+
 def _actor_value(skill: int, attribute: int) -> int:
     """The TES4 actor value one ENAM targets, or -1 when it targets none.
 
@@ -179,7 +185,7 @@ def export_MGEF(rec: Tes3Record, ctx) -> list:
         return []
     lines = [f'EditorID={effect_editor_id(index[0])}',
              f'MorrowindEffectIndex={index[0]}',
-             f'FULL={escape_value(effect_name(index[0]))}']
+             f'FULL={escape_value(display_name(index[0], getattr(ctx, "game_settings", None)))}']
     emit_str(lines, 'DESC', rec, 'DESC')
     emit_icon(lines, rec, 'ITEX')
     data = unpack(rec, 'MEDT', '<ifiiiifff')
@@ -352,7 +358,7 @@ def authored_indices(records) -> set:
     return found
 
 
-def synthesized_effects(authored: set, ranges: dict = None) -> list:
+def synthesized_effects(authored: set, ranges: dict = None, settings: dict = None) -> list:
     """`(index, lines)` for every effect index no MGEF record supplies.
 
     Morrowind.esm authors 137 of the 143, and a plugin that overrides none at
@@ -365,7 +371,7 @@ def synthesized_effects(authored: set, ranges: dict = None) -> list:
             continue
         lines = [f'EditorID={effect_editor_id(index)}',
                  f'MorrowindEffectIndex={index}',
-                 f'FULL={escape_value(effect_name(index))}']
+                 f'FULL={escape_value(display_name(index, settings))}']
         lines.append(f'DATA.Flags={_engine_flags(index) | (ranges or {}).get(index, 0)}')
         resist = _RESIST_AV.get(index)
         if resist is not None:

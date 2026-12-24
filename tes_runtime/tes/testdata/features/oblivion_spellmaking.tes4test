@@ -1,0 +1,130 @@
+# Spellmaking in a converted Oblivion (docs/commentary/tes_runtime_spellmaking.md): the Arcane University's altar
+# opens the runtime's window; spells of Skyrim's and Oblivion's effects are made, cast, saved, refused and deleted.
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast --sweep --checkpoints
+
+case altar_opens
+run
+player.additem f 5000
+player.setav destruction 100
+player.setav alteration 100
+player.setav illusion 100
+player.setav restoration 100
+player.addspell StandardFireDamageTarget1Novice
+player.addspell StandardFortifyAttribStrength2Apprentice
+player.addspell StandardInvisibility3Journeyman
+player.addspell StandardRestoreHealth2Apprentice
+coc ICArcaneUniversitySpellmaker
+wait 200
+# Skyrim's Firebolt.
+console player.addspell 12FD0
+wait 10
+approach SpellmakingStationRef
+activate SpellmakingStationRef
+wait 60
+shot altar -- the spellmaking window the altar opens
+pick "Firebolt"
+pick "Magnitude=20"
+pick "Fire Damage"
+pick "Magnitude=5"
+pick "Duration=10"
+pick "Range=Target"
+pick "Name=Twin Flame"
+wait 30
+shot spell_ready -- the finished spell with both games' fire, its cost and price
+pick "Create"
+wait 60
+expect player.hasspell LegacyRuntimeSpell000 == 1
+expect player.getitemcount f < 5000
+end
+
+# A spell whose two effects have different ranges, one of them on an attribute.
+case mixed_ranges
+run
+coc ICArcaneUniversitySpellmaker
+wait 200
+approach SpellmakingStationRef
+activate SpellmakingStationRef
+wait 60
+pick "Fire Damage"
+pick "Range=Target"
+pick "Fortify Attribute"
+pick "Affects=Speed"
+pick "Magnitude=30"
+pick "Duration=60"
+pick "Name=Burning Haste"
+wait 30
+shot mixed_ready -- fire at the target and Fortify Speed on the caster in one spell
+pick "Create"
+wait 60
+expect player.hasspell LegacyRuntimeSpell001 == 1
+end
+
+# The engine gives a spell's every effect to its target; the Self one must reach the caster. The first press raises
+# the hands when a load left them down. What a made spell does to a target is measured on the arena (spell_sweep).
+case cast_mixed
+run
+player.equipspell LegacyRuntimeSpell001 right
+wait 60
+press 2 Right Attack/Block
+wait 90
+press 20 Right Attack/Block
+wait 4
+expect player.hasmagiceffect TES4FOATSpeedFFSelf == 1
+end
+
+# The blank spells are filled again from the save.
+case after_load
+expect player.hasspell LegacyRuntimeSpell000 == 1
+expect player.hasspell LegacyRuntimeSpell001 == 1
+end
+
+# A spell without a name, then one beyond the player's skill, are refused; a made one is deleted.
+case refuse_and_delete
+run
+player.setav destruction 20
+coc ICArcaneUniversitySpellmaker
+wait 200
+approach SpellmakingStationRef
+activate SpellmakingStationRef
+wait 60
+pick "Fire Damage"
+pick "Create"
+wait 30
+shot no_name -- the window stays open and says the spell needs a name
+expect player.hasspell LegacyRuntimeSpell002 == 0
+pick "Name=Too Hard"
+pick "Magnitude=60"
+pick "Create"
+wait 30
+shot no_skill -- the window says which skill the spell needs
+expect player.hasspell LegacyRuntimeSpell002 == 0
+pick "Your spells"
+wait 20
+pick "Twin Flame"
+wait 20
+shot made -- the made spells, one chosen for deleting
+pick "Remove"
+wait 60
+expect player.hasspell LegacyRuntimeSpell000 == 0
+expect player.hasspell LegacyRuntimeSpell001 == 1
+pick "Cancel"
+end
+
+# Silence takes no magnitude in Oblivion: the spell gets all of it, or it would do nothing.
+case silence_has_an_amount
+run
+player.addspell StandardSilence3Journeyman
+coc ICArcaneUniversitySpellmaker
+wait 200
+approach SpellmakingStationRef
+activate SpellmakingStationRef
+wait 60
+pick "Silence"
+pick "Range=Target"
+pick "Duration=20"
+pick "Name=Quiet"
+wait 30
+pick "Create"
+wait 60
+expect player.hasspell LegacyRuntimeSpell000 == 1
+end

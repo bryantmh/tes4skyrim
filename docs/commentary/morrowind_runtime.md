@@ -4080,8 +4080,8 @@ nothing, as in vanilla.
 
 Still inert: the `NATIVE_NONE` entries of `MW_EFFECT_ARCHETYPES`. Those are
 Disintegrate Weapon/Armor 37/38, Detect Enchantment/Key 65/66 and ExtraSpell
-126. Each converts as an inert Value Modifier (the teleports as a script-less
-Script effect), and every effect record it lands as already reaches the
+126. Each converts as a script-less Script effect, like the teleports,
+and every effect record it lands as already reaches the
 runtime's apply sink. Adding one takes these steps, in this order:
 
 1. **Runtime.** An instant effect is handled by index in

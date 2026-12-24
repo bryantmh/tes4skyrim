@@ -38,7 +38,7 @@ from .weapon_mod_falloutnv import mod_rows
 from .world_falloutnv import is_fallout_source
 
 #: Skyrim.esm fArmorScalingFactor: the percent of a hit each armor point takes off (capped at fMaxArmorRating 80).
-_SKYRIM_PERCENT_PER_POINT = 0.12
+SKYRIM_PERCENT_PER_POINT = 0.12
 
 def is_gun(rec: dict) -> bool:
     """Whether the WEAP is a FO3/FNV firearm: its authored anim type has a gun class (FalloutRuntime routes it).
@@ -339,7 +339,7 @@ def armor_rating(rec: dict) -> int:
 
     See: docs/commentary/tes4_export_falloutnv.md#armor-dr
     """
-    return round(get_int(rec, 'DNAM.DR') / _SKYRIM_PERCENT_PER_POINT)
+    return round(get_int(rec, 'DNAM.DR') / SKYRIM_PERCENT_PER_POINT)
 
 
 #: FLST FormID -> its LNAM FormIDs, and ARMA FormID -> record, in the export's FormID space; filled per run.

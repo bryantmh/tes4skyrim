@@ -1305,10 +1305,10 @@ def build_vmad_scene_fragment(script_name: str, object_props: dict = None, on_be
     return buf + struct.pack('<H', 0)
 
 
-#: VMAD property type codes (objectFormat 2): Object, Int32, Float, Bool, Object array.
-_VMAD_PROP_OBJECT, _VMAD_PROP_INT, _VMAD_PROP_FLOAT, _VMAD_PROP_BOOL, _VMAD_PROP_OBJECT_ARRAY = 1, 3, 4, 5, 11
-#: VMAD array type codes: String, Int32 and Float arrays.
-_VMAD_PROP_STRING_ARRAY, _VMAD_PROP_INT_ARRAY, _VMAD_PROP_FLOAT_ARRAY = 12, 13, 14
+#: VMAD property type codes (objectFormat 2): Object, String, Int32, Float, Bool.
+_VMAD_PROP_OBJECT, _VMAD_PROP_STRING, _VMAD_PROP_INT, _VMAD_PROP_FLOAT, _VMAD_PROP_BOOL = 1, 2, 3, 4, 5
+#: VMAD array type codes: Object, String, Int32 and Float arrays.
+_VMAD_PROP_OBJECT_ARRAY, _VMAD_PROP_STRING_ARRAY, _VMAD_PROP_INT_ARRAY, _VMAD_PROP_FLOAT_ARRAY = 11, 12, 13, 14
 
 
 def build_vmad_object_script(script_name: str,
@@ -1360,6 +1360,8 @@ def _property_value(kind: str, value) -> bytes:
         return struct.pack('<BBf', _VMAD_PROP_FLOAT, 1, float(value))
     if kind == 'bool':
         return struct.pack('<BBB', _VMAD_PROP_BOOL, 1, 1 if value else 0)
+    if kind == 'string':
+        return struct.pack('<BB', _VMAD_PROP_STRING, 1) + _pack_wstring(value)
     if kind == 'object':
         return struct.pack('<BBHhI', _VMAD_PROP_OBJECT, 1, 0, -1, value)
     if kind == 'objects':

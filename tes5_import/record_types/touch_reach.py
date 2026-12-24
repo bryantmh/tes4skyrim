@@ -6,13 +6,9 @@ actor's list names is Aimed instead, on an unseen projectile that flies only as 
 See: docs/commentary/tes5_import_magic.md#actor-touch-reach
 """
 
-from .magic_variants import REACH_KEY, get_mgef_formid, is_hostile
+from .magic_variants import REACH_KEY, get_mgef_formid, is_hostile, touch_distance
 from ..base.text_reader import get_int, get_str
 
-#: Oblivion.exe's fMagicDefaultTouchDistance, which no plugin overrides; Fallout's engine keeps the setting.
-TES4_TOUCH = 256.0
-#: Morrowind's fCombatDistance, measured there between the two actors' bodies, plus a person's half width for each.
-TES3_TOUCH = 128.0 + 2 * 28.48
 #: SPIT.Type of what an actor casts: Spell, Power, Lesser Power.
 _CAST_TYPES = frozenset({0, 2, 3})
 
@@ -29,15 +25,10 @@ def at_touch_reach(rec: dict) -> dict:
     touches = [i for i in slots if ranges[i] == 'Touch']
     if not any(_hostile(rec, i) for i in touches):
         return rec
-    return {**rec, **{f'Effect[{i}].{REACH_KEY}': str(_reach(rec, i)) for i in touches}}
+    return {**rec, **{f'Effect[{i}].{REACH_KEY}': str(touch_distance(rec, i)) for i in touches}}
 
 
 def _hostile(rec: dict, i: int) -> bool:
     """Whether effect slot ``i`` harms its target."""
     code, actor_value = get_str(rec, f'Effect[{i}].EFID'), get_int(rec, f'Effect[{i}].ActorValue', -1)
     return is_hostile(get_mgef_formid(code, actor_value))
-
-
-def _reach(rec: dict, i: int) -> float:
-    """The touch distance of the game effect slot ``i`` was authored for."""
-    return TES3_TOUCH if get_str(rec, f'Effect[{i}].MorrowindIndex') else TES4_TOUCH

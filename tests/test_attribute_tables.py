@@ -489,7 +489,7 @@ def test_fallout_skill_effect_rows(monkeypatch):
 
 def test_fallout_effect_keeps_its_conditions(monkeypatch):
     """Each FO3/FNV effect is followed by its own CTDAs, so a magazine applies one of its four gated variants."""
-    monkeypatch.setattr(equipment, '_slot_mgef', lambda rec, i, code, *args: 0x1031D71)
+    monkeypatch.setattr(equipment, 'slot_mgef', lambda rec, i, code, *args: 0x1031D71)
     gated = '200000000000803FC10100009EF01000000000000000000000000000'
     rec = {'EffectCount': '2', 'Effect[0].EFID': 'IncreaseSkillScience', 'Effect[0].Magnitude': '10',
            'Effect[0].ConditionCount': '1', 'Effect[0].Condition[0].Raw': gated,
