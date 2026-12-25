@@ -5,7 +5,7 @@
 ## Contents
 
 - [Baked faces](#baked-faces), [age and dirt](#age-and-dirt)
-- [Fallout head parts](#fallout-head-parts), [the Ghoul's skin](#own-skin), [flat hair](#hair-normal-maps), [the neck and weight](#neck-weight), [the shipped faces](#shipped-faces), [the skin](#face-skin), [hair and beard shapes](#worn-parts)
+- [Fallout head parts](#fallout-head-parts), [race beards](#race-beards), [the Ghoul's skin](#own-skin), [flat hair](#hair-normal-maps), [the neck and weight](#neck-weight), [the shipped faces](#shipped-faces), [the skin](#face-skin), [hair and beard shapes](#worn-parts)
 - [The .egt texture basis](#egt-facegen-texture-basis), [the skin tint blend](#skin-tint-blend)
 - [History: dark skin](#symptom), [the old census mechanism](#old-mechanism-why-failed)
 - [Where the color lives](#where-color-actually-lives), [ruled out](#ruled-out-measurement)
@@ -302,6 +302,24 @@ the faces use (`HeadTransfer.seated`): each vertex keeps its distance and direct
 The head it was modeled on is the one its vertices lie closest to, so the `Old` beards sit on the elder head.
 Skyrim's head has its triangles elsewhere, so skin poked through Dad's thin beard; the bake raises a beard or brow
 until its whole surface, not only its corners, stands off the skin.
+
+## <a id="race-beards"></a>A beard in the tongue's slot
+
+**Code:** `asset_convert/character/race_parts.py`, `tes5_import/record_types/race_parts.py`, `head_parts.py`
+
+Oblivion has no facial hair part, so a bearded race hangs the beard in a slot of its mouth: Sheogorath's is his race's
+tongue (`FacePart[6]`, `Characters\Sheogorath\Beard.NIF`), and five Nehrim races, worn by 56 NPCs, have one for upper
+teeth (`FacePart[5]`, `beard01Grey` to `beard04` and `mustache01`). The mouth comes from Skyrim's head, so all were
+beardless.
+
+A mouth slot's model is worn if most of it shows with the mouth shut: a ray forward from each vertex meets no triangle of
+the race's head. The five beards score 0.86 to 0.96; every mouth, tooth and tongue of the two games scores 0.35
+or less (the Orc's tusks). Alpha says nothing, as teeth are blended and Sheogorath's beard is not, and nor does lying outside
+the skin, as teeth do too. Each such model and texture becomes a facial hair HDPT (`TES4race_beard`), named by the
+NPCs of the race, not playable, and seated and bent like a Fallout beard. The texture is the RACE's (`beard04.nif` is
+drawn with `beard03.dds`). The source does not tint a mouth part, so it keeps its own color.
+
+Nehrim ships no `mustache01.nif`: Taranor and Elward have none there either.
 
 ## <a id="age-and-dirt"></a>Age, dirt and the head texture set
 

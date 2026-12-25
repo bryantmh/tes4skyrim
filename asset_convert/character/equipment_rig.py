@@ -713,7 +713,7 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
     stats['bones_remapped'] += remap_bone_names(data)
 
     claimed, body_nibs = {authored_bp, *(authored_allowed or ())}, {}
-    if not mesh_is_childs():
+    if not mesh_is_childs() and not hair:
         body_nibs = collect_skin_info(data, src_path, bool(claimed & _BODY_SLOTS))
         strip_body_skin_geometry(data)
 

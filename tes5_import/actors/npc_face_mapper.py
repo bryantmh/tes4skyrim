@@ -37,6 +37,7 @@ from ..base.vanilla_races import LINED_AGE, NORD_CHILD, REDGUARD, child_tint, fa
 from ..base.text_reader import get_formid, get_int, get_str
 from ..base.writer import pack_formid_subrecord, pack_subrecord
 from ..record_types.race_falloutnv import fallout_race, races
+from ..record_types.race_parts import race_part_subs
 
 # See: docs/commentary/asset_convert_facegen.md#skin-tint-blend
 
@@ -360,15 +361,15 @@ def build_pnam_subs(rec: dict, race_edid: str, gender: str = 'Male',
     """Build PNAM[] subrecords for NPC_ head parts.
 
     Writes (in order):
-      • A Fallout NPC's own head parts (beards, brows)
-      • Hair HDPT  — TES4 HAIR FormID mapped to Skyrim HDPT via race+gender table
+      • A Fallout NPC's own head parts (beards, brows), and those its race wears
+      • Hair HDPT  — the TES4 HAIR's, by race and gender
       • Eyes HDPT  — mapped from TES4 EYES FormID or race override;
         a child keeps its race's, the only ones its size
 
     A FaceGen face without hair names Skyrim's empty one, or the game expects the race's default and
     draws it black. See: docs/commentary/asset_convert_facegen.md#bald
     """
-    subs = b''
+    subs = race_part_subs(rec)
 
     i = 0
     while part := get_formid(rec, f'HeadPart[{i}]'):

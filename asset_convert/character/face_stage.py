@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from asset_convert.character import face_bake, face_paint
+from asset_convert.character import face_bake, face_paint, race_parts
 from asset_convert.character.face_heads import converted_mesh, head_transfer, ships, target_head, uv_box, worn_shapes
 from asset_convert.character.facegen_ctl import load_age_axis
 from asset_convert.character.facegen_shape import HeadTransfer
@@ -90,25 +90,29 @@ def source_races(dirs: list) -> dict:
 
 
 def _wardrobe(dirs: list) -> tuple:
-    """({eye id: texture}, {hair id: (model, texture)}, {head part id: (lowercase EditorID, model)}) over export `dirs`."""
-    eyes, hairs, parts = {}, {}, {}
+    """Over export `dirs`: ({eye id: texture}, {hair id: (model, texture)}, {head part id: (lowercase EditorID, model)},
+    {race id: [such a pair for each part it wears]})."""
+    eyes, hairs, parts, races = {}, {}, {}, {}
     for folder in dirs:
         read = lambda name: ((_low(rec['FormID']), rec) for rec in iter_records(str(Path(folder) / name)))
         eyes.update({fid: slashed(rec.get('ICON') or '') for fid, rec in read('EYES.txt')})
         hairs.update({fid: (slashed(rec.get('Model.MODL') or ''), slashed(rec.get('ICON') or '')) for fid, rec in read('HAIR.txt')})
         parts.update({fid: (rec.get('EditorID', '').lower(), slashed(rec.get('Model.MODL') or '')) for fid, rec in read('HDPT.txt')})
-    return eyes, hairs, parts
+        races.update({race: [(part.edid.lower(), part.model) for part in worn]
+                      for race, worn in race_parts.worn_parts(folder).items()})
+    return eyes, hairs, parts, races
 
 
 def _worn(rec: dict, wardrobe: tuple) -> dict:
     """What an NPC wears on its head: 'eyes' texture, hair 'length' and texture 'strands', 'parts' {HAIR or lowercase EditorID: model}."""
-    eyes, hairs, parts = wardrobe
+    eyes, hairs, parts, races = wardrobe
     own = dict(parts[_low(v)] for k, v in rec.items() if k.startswith('HeadPart[') and _low(v) in parts)
+    own.update(races.get(_low(rec.get('RNAM.Race')), ()))
     own[face_bake.HAIR], strands = hairs.get(_low(rec.get('HNAM.Hair')), ('', ''))
     return {'strands': strands, 'eyes': eyes.get(_low(rec.get('ENAM.Eyes'))) or _PLAIN_EYES, 'length': float(rec.get('LNAM.HairLength') or 0), 'parts': own}
 
 
-def _people(export_dir, races: dict, wardrobe: tuple = ({}, {}, {})) -> list:
+def _people(export_dir, races: dict, wardrobe: tuple = ({}, {}, {}, {})) -> list:
     """[(NPC (owning plugin, low id), race entry, female, shape, tone, worn)] of one export; the plugin itself is ''."""
     load, out = [*map(str.lower, masters_from_export_header(str(export_dir))), ''], []
     for rec in iter_records(str(Path(export_dir) / 'NPC_.txt')):

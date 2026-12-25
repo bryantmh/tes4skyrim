@@ -59,7 +59,7 @@ meshes carry partitions [141, 131]. Vanilla helmets are modelled around that
 hairline but tight Oblivion helms are not (crown hidden, sides poke through the
 shell). Covering 41 suppresses the partition-141 geometry so all hair is hidden:
 `BIPED_SLOT_EXTRA` (ARMO) and `ARMA_BODY_COVERAGE_EXTRA` (ARMA), Hair-slot helm
-ARMA adds 41 + 43-Ears.
+ARMA adds 41, and [43-Ears](#ears-slot) where the mesh covers them.
 
 When two worn addons claim one slot, the higher ARMA DNAM priority draws it
 (CK wiki `ArmorAddon`: naked body 0, torso 5, gloves over sleeves 10).
@@ -84,6 +84,19 @@ Which table supplies the bits depends on the source game: Oblivion's 16-bit
 set uses `BIPED_SLOT_MAP`, FO3/FNV's 20-bit set `FNV_BIPED_SLOT_MAP` — they
 share only bits 0-2, see
 [tes4_export_falloutnv.md](tes4_export_falloutnv.md#fnv-biped-slots).
+
+### <a id="ears-slot"></a>The Ears slot goes to gear that covers the ears
+
+**Code:** `asset_convert/character/ear_cover.py`, `_hides_ears` in `equipment.py`.
+
+Slot 43 hides partition 143 of Skyrim's head mesh, the upper half of both ears. Every converted hat claimed it, so the sky
+showed through Boone's head under his beret, and likewise under every cowboy hat, fedora and party hat.
+
+A hat claims it when at least half of that partition's 50 points have the fitted mesh beside them (a ray straight out from
+each). Vanilla does the same: over its 64 human head gear armatures the 26 that claim slot 43 cover 0.56 to 1.00 of the
+points (Yngol's helmet, skinned elsewhere, aside) and the 10 open hats that cover none do not. By this rule 22 of 61
+hats of New Vegas free the ears, 5 of 20 of Fallout 3, 5 of 107 of Nehrim and none of Oblivion's 46. Morrowind gear, whose part list
+names what it covers, is not measured.
 
 ## <a id="arma-race-lists"></a>Armature race lists: every race AND its vampire race
 
@@ -921,6 +934,19 @@ were dropped: 6 to 66 per raider outfit, the see-through holes in the bare back
 of `ArmorRaider01` and `ArmorRaider02`. It is now the distance to the surface.
 Sampled effect: 19 of 20 Fallout 3 body pieces with skin gained triangles, 0 of
 12 in Oblivion, 1 of 8 in Nehrim (8 triangles).
+
+## <a id="neck-fill"></a>A collar cut for the source game's longer neck
+
+**Code:** `asset_convert/character/neck_fill.py`, `_splice_nif` in `skin_replacement.py`.
+
+The head mesh brings the neck in every game, but Fallout's reaches down to z 105.4 in front and Oblivion's to 106.8,
+where Skyrim's ends at 109.3. Boone's and Gob's shirt (`WastelandClothing05`, collar at 106.8) covers the end of
+Fallout's neck; fitted to Skyrim's body its collar sits at 108.4, 0.9 under the neck, and the ground showed through the
+ring between them. The naked body has the skin that belongs there, but an outfit hides it with slot 32.
+
+An outfit that hides the body therefore gets the band of Skyrim's body within 3.9 units of the neck's edge, the
+difference between the two games' necks. It is left out where the armor covers all of it, and trimmed under the collar
+like every spliced skin. Morrowind outfits state their neck in the part list and children have their own body.
 
 ## <a id="ringed-skin"></a>A patch of skin ringed by kept skin is kept
 

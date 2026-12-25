@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from asset_convert.character import face_bake, face_skin, face_stage, facegen_shape, hair_layers
+from asset_convert.character import ear_cover, face_bake, face_skin, face_stage, facegen_shape, hair_layers, race_parts
 from asset_convert.character.facegen_ctl import read_age_axis
 from asset_convert.character.facegen_egt import own_texture_tint
 from asset_convert.character.race_skin_falloutnv import own_skin_folder
@@ -215,3 +215,27 @@ def test_a_skin_tint_keeps_to_the_tones_skyrim_offers():
     dark, inside = (vanilla_races.within_tones(rgb, rf.NORD, False) for rgb in ((28, 14, 0), (171, 137, 108)))
     assert inside == (171, 137, 108)
     assert sum(dark) / 3 >= 33 and dark[2] / dark[0] > 0.4
+
+
+def test_a_part_that_shows_with_the_mouth_shut_is_worn(tmp_path, monkeypatch):
+    """A race's beard in the tongue's slot becomes a part; its teeth behind the face do not."""
+    corner = lambda y: SimpleNamespace(data=SimpleNamespace(vertices=[SimpleNamespace(x=0.2, y=y, z=0.2)]))
+    wall = np.array([[-5, 0, -5], [5, 0, -5], [0, 0, 9]], dtype=float)
+    monkeypatch.setattr(race_parts.face_heads, 'drawn', lambda *_a: SimpleNamespace(verts=wall, faces=np.array([[0, 1, 2]])))
+    monkeypatch.setattr(race_parts.face_heads, 'textured', lambda _f, model: [corner(1.0 if 'beard' in model else -1.0)])
+    lines = ['---RECORD_BEGIN---', 'Signature=RACE', 'FormID=0005308E', 'FacePart[0].Model=a/Head.nif', 'FacePart[5].Model=a/Teeth.nif',
+             'FacePart[6].Model=a/Beard04.nif', 'FacePart[6].Texture=a/Beard03.dds', '---RECORD_END---', '']
+    (tmp_path / 'RACE.txt').write_text(chr(10).join(lines))
+    assert race_parts.worn_parts(tmp_path) == {
+        0x5308E: [race_parts.RacePart('TES4race_beard04_beard03', 'a/beard04.nif', 'a/beard03.dds', 'race_beard04_beard03')]}
+
+
+def test_gear_hides_the_ears_only_where_it_covers_them(monkeypatch):
+    """A wall beside the ears covers them, one above them does not, and a missing mesh is taken to."""
+    ears, side = np.array([[6.0, 0, 0], [-6.0, 0, 0]]), lambda x, z: [[x, -9, z], [x, 9, z], [x, 0, z + 9]]
+    meshes = {'hood': np.array(side(8.0, -2) + side(-8.0, -2)), 'cap': np.array(side(8.0, 5) + side(-8.0, 5))}
+    monkeypatch.setattr(ear_cover, '_ears', lambda _race: ears)
+    monkeypatch.setattr(ear_cover.source_files, 'exists', lambda path: path in meshes)
+    monkeypatch.setattr(ear_cover, 'head_space', lambda path: (meshes[path], np.arange(6).reshape(2, 3)))
+    monkeypatch.setattr(ear_cover.head_fit, 'field_deltas', lambda verts, *_a, **_k: np.zeros_like(verts))
+    assert [ear_cover._share(name, None, 'test') for name in ('hood', 'cap', 'gone')] == [1.0, 0.0, 1.0]

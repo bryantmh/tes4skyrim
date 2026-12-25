@@ -52,6 +52,7 @@ from asset_convert.nif.trigger_volume import (LIVING_ONLY_EXTRA, write_actor_twi
 from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path, texture_rel_path
 from asset_convert.nif.shaders import CREATURE_MESH, master_texture_roots, resolve_source_texture
 from asset_convert.character.child_skin_falloutnv import wear_child_skin
+from asset_convert.character.neck_fill import with_neck
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                      collect_skin_info,
                                                      splice_body_geometry,
@@ -121,6 +122,7 @@ from asset_convert.character.skyrim_overrides import (
     ARMOR_DEFAULT_BODY_PART,
     ARMOR_GEOMETRY_BODY_PARTS,
     ARMOR_GND_INV_MARKER_ROT_X,
+    SBP_32_BODY,
     ARMOR_GND_INV_MARKER_ROT_Y,
     ARMOR_GND_INV_MARKER_ROT_Z,
     ARMOR_GND_INV_MARKER_ZOOM,
@@ -1048,6 +1050,8 @@ def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset, race=None
     fill = wp.mesh_skin_fill()
     if not body_nibs:
         seat_over_body(data, fill, mesh_is_female(src_path))
+    if not fill and SBP_32_BODY in {cls['authored_bp'], *(cls['authored_allowed'] or ())}:
+        body_nibs = with_neck(body_nibs, 'femalebody_0.nif' if mesh_is_female(src_path) else 'malebody_0.nif')
     if body_nibs or fill:
         fill_bp = (cls['authored_bp'] if cls['single_slot'] else slot_for_offset) or 32
         splice_body_geometry(data, body_nibs, fill_body_part=fill_bp, fill=fill,

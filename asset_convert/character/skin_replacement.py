@@ -10,6 +10,7 @@ from scipy.spatial import cKDTree
 
 from asset_convert import paths
 from asset_convert.character.body_cutouts import armor_cloud, covered, find_openings, ringed_patches, opening_fills
+from asset_convert.character.neck_fill import cloth, neck_band
 from asset_convert.character.body_slots import HEAD_NECKS, is_skin_shape, set_vectors, slot_shapes, write_weights
 from asset_convert.character.mesh_cut import cut
 from asset_convert.character.morrowind_coverage import NECK_PART
@@ -269,13 +270,13 @@ def _shod(clip_result, surface: np.ndarray, shift: np.ndarray):
 
 
 def clip_body_geom(ss, section_tris: list = None, proximity_threshold: float = 6.0,
-                   partitions=None, field=None, ringed=None):
+                   partitions=None, field=None, ringed=None, band=None):
     """Clip a skin shape (a body_slots.SlotShape) to the region matching removed body skin.
 
-    `section_tris` (post-retarget triangle corners) keeps triangles whose verts
-    all lie within `proximity_threshold` of them, and by `ringed` (keep mask -> patch mask) patches they ring; `partitions` keeps only
-    triangles in those body parts; `field(points)` then cuts the rest exactly
-    at its zero line, keeping the negative.
+    `section_tris` (post-retarget triangle corners) keeps triangles all within
+    `proximity_threshold` of them, by `ringed` (keep mask -> patch mask) patches they ring, and the mask `band`;
+    `partitions` keeps only triangles in those body parts;
+    `field(points)` then cuts the rest at its zero line, keeping the negative.
     Returns (verts, normals, uvs, tris, kept_weights, bi_to_name) or None.
     See: docs/commentary/asset_convert_armor.md#exact-skin-cut
     """
@@ -284,6 +285,8 @@ def clip_body_geom(ss, section_tris: list = None, proximity_threshold: float = 6
     keep = _proximity_mask(points, section_tris, proximity_threshold)[ss.tris].all(axis=1)
     if section_tris and ringed is not None and keep.any():
         keep |= ringed(keep) & _proximity_mask(points, section_tris, _RINGED_REACH)[ss.tris].all(axis=1)
+    if band is not None:
+        keep = keep | band if section_tris else band
     if partitions:
         keep &= np.isin(ss.parts, list(partitions))
     arrays, tris = ss.arrays, ss.tris[keep]
@@ -766,16 +769,20 @@ def _skins(nif_name: str) -> tuple:
 def _splice_nif(nif_name: str, info: dict, armor, sk_skel, fill_body_part) -> list:
     """Splice one Skyrim body NIF's clipped, trimmed shapes, and the underwear over any opening left bare.
 
-    `armor` is (root, bone map, occlusion surface, armor cloud, claimed body parts). Returns the shapes added.
+    `armor` is (root, bone map, occlusion surface, armor cloud, its triangles, claimed body parts). Returns the shapes added.
     """
-    armor_root, bone_map, armor_surf, cloud, claimed = armor
+    armor_root, bone_map, armor_surf, cloud, corners, claimed = armor
     section_tris = info.get('section_tris', []) or None
     spliced = []
     for ss, openings, underwear in _skins(nif_name):
         bare = ~covered(ss, cloud) if section_tris else None
+        band = neck_band(ss, openings, corners) if info.get('neck') else None
+        if info.get('neck') and band is None and not section_tris:
+            continue
         clip_result = clip_body_geom(ss, section_tris=section_tris, proximity_threshold=3.8,
                                      partitions=info.get('partitions'), field=info.get('field'),
-                                     ringed=lambda keep: ringed_patches(openings, keep) & bare[ss.tris].any(axis=1))
+                                     ringed=lambda keep: ringed_patches(openings, keep) & bare[ss.tris].any(axis=1),
+                                     band=band)
         if clip_result is None:
             continue
         t = ss.shape.translation
@@ -822,7 +829,7 @@ def splice_body_geometry(data, skin_info: dict, fill_body_part: int = 32,
     armor_shapes = [b for b in armor_root.tree() if isinstance(b, NifFormat.NiTriShape)
                     and b.skin_instance is not None and b.skin_instance.num_bones > 1]
     cloud = armor_cloud((geom_world(b, root)[0], geom_triangles(b)) for b, root in iter_skinned_geoms(data))
-    armor = (armor_root, bone_map, _armor_surface(armor_root), cloud, claimed)
+    armor = (armor_root, bone_map, _armor_surface(armor_root), cloud, cloth(data), claimed)
     sk_skel_m, sk_skel_f = _skyrim_skeletons()
     spliced = []
     for nif_name, info in sorted(skin_info.items()):

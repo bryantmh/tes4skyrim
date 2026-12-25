@@ -27,7 +27,7 @@ from asset_convert.game_paths import (active_borrowed, ascii_dest, namespace_for
 from asset_convert.sources import base_plugins, source_files, source_registry, stage_stamp
 from asset_convert.nif import grass_profile
 from asset_convert.nif import morroblivion_textures
-from asset_convert.character import hair_layers, hair_pipeline, head_parts_falloutnv
+from asset_convert.character import hair_layers, hair_pipeline, head_parts
 from asset_convert.texture import landscape_normals
 from asset_convert.collision import mesh_scan_fragments
 from asset_convert.nif import magic_art, nif_batch
@@ -394,7 +394,7 @@ def _profile_hair_and_grass(rec_dir, plugin_dir, stats, skip_hair,
     print("  Hair and grass...")
     if not skip_hair:
         stats['hair'] = hair_pipeline.run(rec_dir, plugin_dir / 'meshes')
-        stats['head_parts'] = head_parts_falloutnv.run(rec_dir, plugin_dir / 'meshes')
+        stats['head_parts'] = head_parts.run(rec_dir, plugin_dir / 'meshes')
     processed, modified, missing = grass_profile.run(
         rec_dir, plugin_dir / 'meshes', master_meshes,
         plugin_dir.parent / MOD_NAME / 'meshes' if is_hybrid(rec_dir) else None)

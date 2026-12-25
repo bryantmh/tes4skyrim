@@ -447,14 +447,14 @@ def _bake_one(job):
 
 
 def emit_variant(baked_nif, baked_tri, rel, out_stems, out_dir, src_root,
-                  src_tex_root):
+                 src_tex_root, tint=True):
     """Convert one baked mesh and write every out_stem that shares it.
 
-    The names after the first are COPIES: convert_nif and _retype_hair_shader
-    read only the baked bytes, so a copy is byte-identical to re-running them
+    The names after the first are copies, byte-identical to converting again
     under the other name.  A name REPEATED in `out_stems` is one file on disk
     (several records can ask for the same variant) but still counts once
-    each, so the stage reports the variants the plugin asked for.
+    each, so the stage reports the variants the plugin asked for.  Without
+    `tint` the part keeps its own color instead of taking the hair's.
     """
     import shutil
     import tempfile
@@ -479,10 +479,7 @@ def emit_variant(baked_nif, baked_tri, rel, out_stems, out_dir, src_root,
     finally:
         _rmtree_quiet(tmp_dir)
 
-    # Retype to the Hair Tint shader.  Runs on the CONVERTED file so it lands
-    # after the generic property conversion has built the
-    # BSLightingShaderProperty; doing it earlier would just be overwritten.
-    tinted = _retype_hair_shader(dst_nif, src_tex_root)
+    tinted = _retype_hair_shader(dst_nif, src_tex_root) if tint else 0
 
     dst_tri = os.path.join(out_dir, out_stem + '.tri')
     if baked_tri:

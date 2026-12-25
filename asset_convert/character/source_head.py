@@ -28,9 +28,8 @@ def head_bone_origin(shape) -> np.ndarray:
     return np.zeros(3)
 
 
-@lru_cache(maxsize=None)
-def read_head(path: str):
-    """(verts, tris) of a source head mesh about its head bone, read once per process."""
+def head_space(path: str) -> tuple:
+    """(verts, tris) of a source head or head gear mesh about its head bone."""
     data = read_nif(path)
     parts = [(np.array([[v.x, v.y, v.z] for v in b.data.vertices], dtype=np.float64) - head_bone_origin(b),
               geom_triangles(b))
@@ -40,6 +39,12 @@ def read_head(path: str):
     offs = np.cumsum([0] + [len(v) for v, _t in parts])
     return (np.vstack([v for v, _t in parts]),
             np.vstack([t + offs[i] for i, (_v, t) in enumerate(parts)]))
+
+
+@lru_cache(maxsize=None)
+def read_head(path: str) -> tuple:
+    """`head_space` of a source head, read once per process."""
+    return head_space(path)
 
 
 def fit_race(female: bool, source_head, race=None, group=None) -> tuple:

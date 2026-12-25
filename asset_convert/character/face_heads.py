@@ -78,7 +78,7 @@ def target_head(rel: str, out_dir: str) -> Tri:
     return Tri(converted_mesh(rel, out_dir))
 
 
-def _drawn(folder: str, stem: str):
+def drawn(folder: str, stem: str):
     """The `.tri` of a source head standing as its mesh does, which is what the engine bends; None without a .tri.
 
     See: docs/commentary/asset_convert_facegen.md#shipped-faces
@@ -102,14 +102,14 @@ _HAIR_SHAPES, _LENGTHEN = ('hat', 'nohat'), 'hairmorph'
 
 def _skin_modes(folder: str, stem: str, verts: np.ndarray) -> np.ndarray:
     """The FaceGen modes of points that follow the skin of the source head `stem` under them; none without a head."""
-    head, egm = (_drawn(folder, stem), source_file(folder, stem, '.egm')) if stem else (None, None)
+    head, egm = (drawn(folder, stem), source_file(folder, stem, '.egm')) if stem else (None, None)
     if head is None or not egm:
         return np.zeros((0, 0, 3))
     ids, weights = nearest_on(verts, head.verts, head.faces)
     return np.einsum('vk,mvkc->mvc', weights, read_egm(egm)[:, ids])
 
 
-def _textured(folder: str, model: str) -> list:
+def textured(folder: str, model: str) -> list:
     """The shapes with UVs of a source mesh; none when the game does not ship it."""
     mesh, data = source_file(folder, model.rsplit('.', 1)[0], '.nif'), NifFormat.Data()
     if not mesh:
@@ -126,7 +126,7 @@ def _uvs(shape) -> np.ndarray:
 @lru_cache(maxsize=None)
 def uv_box(folder: str, model: str):
     """(low corner, size) of the part of its texture a source mesh shows; None without the mesh."""
-    shapes = _textured(folder, model)
+    shapes = textured(folder, model)
     if not shapes:
         return None
     low, high = _uvs(shapes[0]).min(axis=0), _uvs(shapes[0]).max(axis=0)
@@ -140,7 +140,7 @@ def _worn(folder: str, model: str, head: str = '') -> list:
     One that ships no FaceGen modes takes those of the skin of the head `head` (a path without extension) under it.
     """
     stem, out = model.rsplit('.', 1)[0], []
-    for shape in _textured(folder, model):
+    for shape in textured(folder, model):
         name = shape.name.decode('latin-1').split(':')[0].lower()
         own = stem + (name if name in _HAIR_SHAPES else '')
         egm = source_file(folder, own, '.egm') or source_file(folder, stem, '.egm')
@@ -169,10 +169,10 @@ def worn_shapes(folder: str, model: str, coefficients: np.ndarray, length: float
 def head_transfer(folder: str, head: str, female: int, target: str, out_dir: str, ears: str = ''):
     """The mapping from a source head, its `ears` mesh beside it, onto a Skyrim head; None without FaceGen files."""
     stem = gendered(folder, 'meshes', head.rsplit('.', 1)[0], female, '.nif')
-    source, egm = _drawn(folder, stem), source_file(folder, stem, '.egm')
+    source, egm = drawn(folder, stem), source_file(folder, stem, '.egm')
     if source is None or not egm:
         return None
-    base = None if _CHILD in stem.lower() else _drawn(folder, stem.rsplit('/', 1)[0] + '/' + _PLAIN_HEADS[female])
+    base = None if _CHILD in stem.lower() else drawn(folder, stem.rsplit('/', 1)[0] + '/' + _PLAIN_HEADS[female])
     if base is not None and not np.array_equal(base.faces, source.faces):
         base = None
     beside = next(((verts, modes) for _uvs, verts, modes, _longer in _worn(folder, ears)), None) if ears else None

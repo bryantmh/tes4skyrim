@@ -43,7 +43,9 @@ from asset_convert.character.skin_replacement import (
     is_torso_skin,
 )
 from asset_convert.character.body_slots import HEAD_NECKS, is_skin_shape, skin_bytes
+from asset_convert.character.body_cutouts import find_openings
 from asset_convert.character.fill_weight import carry_to_weight1
+from asset_convert.character.neck_fill import neck_band
 from asset_convert.character.wrap_mesh import block_name, geom_world, iter_skinned_geoms, read_nif
 from asset_convert.character.head_gear import remap_bone_names
 from asset_convert.character.prn_skin import upgrade_skin_instances
@@ -2160,3 +2162,16 @@ def test_proximity_reaches_the_middle_of_a_large_source_triangle():
     face = np.array([[[0.0, 0.0, 0.0], [12.0, 0.0, 0.0], [0.0, 12.0, 0.0]]])
     points = np.array([[4.0, 4.0, 0.5], [4.0, 4.0, 9.0]])
     assert _proximity_mask(points, [face], 3.8).tolist() == [True, False]
+
+
+def test_the_neck_is_filled_unless_the_collar_hides_it():
+    """The band of body skin at the head's edge is taken where a look down past the collar sees it."""
+    ring = np.array([(4 * np.cos(a), 4 * np.sin(a)) for a in np.arange(8) * np.pi / 4])
+    verts = np.vstack([np.c_[ring, np.full(8, z)] for z in (112.0, 109.0, 95.0)])
+    tris = np.array([t for row in (0, 8) for i in range(8)
+                     for t in ((row + i, row + (i + 1) % 8, row + 8 + i), (row + (i + 1) % 8, row + 8 + (i + 1) % 8, row + 8 + i))])
+    skin = SimpleNamespace(shape=SimpleNamespace(translation=SimpleNamespace(x=0, y=0, z=0)), arrays={'verts': verts}, tris=tris)
+    openings = find_openings(skin, ())
+    assert neck_band(skin, openings, np.zeros((0, 3, 3))).sum() > 16
+    hood = np.array([[[-90, -90, 114], [90, -90, 114], [0, 180, 114]]], dtype=float)
+    assert neck_band(skin, openings, hood) is None

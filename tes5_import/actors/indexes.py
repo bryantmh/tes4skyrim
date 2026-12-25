@@ -10,6 +10,7 @@ Extracted from import_plugin, which is over the size the code rules allow.
 See: docs/commentary/tes5_import_falloutnv_actors.md
 """
 
+from asset_convert.character.ear_cover import EarCover
 from asset_convert.game_paths import borrowed_roots
 from core.plugin_masters import master_dirs
 from output_layout import assets_for
@@ -34,6 +35,7 @@ from ..record_types.projectile_falloutnv import index_gun_projectiles
 from .junk_gun_falloutnv import attach_junk_guns
 from ..record_types.weapon_mod_falloutnv import add_modded_weapons
 from ..record_types.reference_falloutnv import index_convertible_records
+from ..record_types.equipment import load_ear_cover
 from ..record_types.race_falloutnv import register_races
 from ..packages.aliases import masters_then_own
 from ..record_types.world_falloutnv import is_fallout_source, register_fallout_source, register_terminal_locks
@@ -78,6 +80,7 @@ def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) 
     if n_terminals:
         print(f'  FO3/FNV terminals: {n_terminals} locked base(s) lock their placements')
     register_races(by_type, master_export)
+    load_ear_cover(EarCover(export_dir, _mesh_roots(export_dir)))
     n_locks = register_tes3_locks(by_type, export_dir, master_export)
     if n_locks:
         print(f'  TES3 door locks: {n_locks} exit-only lock(s) dropped')

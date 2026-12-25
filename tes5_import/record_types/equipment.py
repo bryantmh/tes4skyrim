@@ -182,7 +182,25 @@ def armo_slots(rec: dict) -> int:
     return _own_slots(rec) | (addon_slots(rec) & ~_LEFT_HAND)
 
 
-def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int) -> int:
+#: The Ears slot's BOD2 bit, and the test of this run's head gear against the ears.
+_EARS, _EAR_COVER = 13, []
+
+
+def load_ear_cover(cover) -> None:
+    """Take the run's `ear_cover.EarCover`."""
+    _EAR_COVER[:] = [cover]
+
+
+def _hides_ears(rec: dict, beast_race) -> bool:
+    """Whether the wearable's mesh covers the ears; so taken without a run's test or a mesh.
+
+    See: docs/commentary/asset_convert_armor.md#ears-slot
+    """
+    model = get_str(rec, 'Male.BipedModel.MODL') or get_str(rec, 'Female.BipedModel.MODL')
+    return not _EAR_COVER or not model or _EAR_COVER[0].hides(model, beast_race)
+
+
+def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int, beast_race=None) -> int:
     """The ARMA's BOD2: the ARMO's slots plus the body regions its mesh covers.
 
     A Morrowind wearable states its body coverage in its part list; every
@@ -200,6 +218,8 @@ def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int) -> int:
             continue
         for extra_bit in extras:
             if slots and extra_bit + _FIRST_SLOT in BODY_PARTITIONS:
+                continue
+            if extra_bit == _EARS and not slots and not _hides_ears(rec, beast_race):
                 continue
             if is_clothing and extra_bit == 4:
                 continue
@@ -848,7 +868,7 @@ def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
     suffix = '_' + beast_race.capitalize() + 'AA' if beast_race else '_AA'
     if owner is not None:
         suffix = f'_{owner:X}' + suffix
-    bod2 = _arma_bod2(rec, tes5_biped, armor_type)
+    bod2 = _arma_bod2(rec, tes5_biped, armor_type, beast_race)
     subs = pack_string_subrecord('EDID', edid + suffix)
     subs += pack_subrecord('BOD2', struct.pack('<II', bod2, armor_type))
     subs += pack_formid_subrecord(

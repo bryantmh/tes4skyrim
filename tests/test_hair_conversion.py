@@ -203,6 +203,11 @@ def test_lookup_ignores_the_load_order_index_byte():
 # Hair color: the Hair Tint shader and the generated CLFM palette
 # ---------------------------------------------------------------------------
 
+def _is_hair(name):
+    """Whether a built file is a hair mesh, not a race's own beard or horns."""
+    return name.lower().endswith('.nif') and not name.startswith('race_')
+
+
 @_needs_source
 def test_converted_hair_uses_the_hair_tint_shader():
     """Type 6 is what makes the tint apply at all.
@@ -217,7 +222,7 @@ def test_converted_hair_uses_the_hair_tint_shader():
                          'characters', 'hair')
     if not os.path.isdir(built):
         pytest.skip('converted hair not built')
-    nifs = [f for f in os.listdir(built) if f.lower().endswith('.nif')]
+    nifs = [f for f in os.listdir(built) if _is_hair(f)]
     if not nifs:
         pytest.skip('no converted hair meshes')
 
@@ -551,7 +556,8 @@ def test_built_hair_is_fitted_not_a_passthrough():
     so the two gendered outputs of a unisex hair must differ from the source
     AND from each other.
     """
-    if not (os.path.isdir(_BUILT) and source_files.is_dir(_HAIR_DIR)):
+    if not (os.path.isdir(_BUILT) and any(map(_is_hair, os.listdir(_BUILT)))
+            and source_files.is_dir(_HAIR_DIR)):
         pytest.skip('converted hair not built')
 
     checked = 0
@@ -892,13 +898,13 @@ def test_hair_alpha_tests_rather_than_blends():
     assert not HAIR_ALPHA_FLAGS & 0x01
     assert HAIR_ALPHA_FLAGS & 0x200
 
-    if not os.path.isdir(_BUILT):
+    if not (os.path.isdir(_BUILT) and any(map(_is_hair, os.listdir(_BUILT)))):
         pytest.skip('converted hair not built')
 
 
     checked = 0
     for name in sorted(os.listdir(_BUILT))[:40]:
-        if not name.lower().endswith('.nif'):
+        if not _is_hair(name):
             continue
         data = NifFormat.Data()
         with open(os.path.join(_BUILT, name), 'rb') as fh:
