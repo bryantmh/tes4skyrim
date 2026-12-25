@@ -34,7 +34,7 @@ from ..record_types.projectile_falloutnv import index_gun_projectiles
 from .junk_gun_falloutnv import attach_junk_guns
 from ..record_types.weapon_mod_falloutnv import add_modded_weapons
 from ..record_types.reference_falloutnv import index_convertible_records
-from ..record_types.race_falloutnv import register_child_wear
+from ..record_types.race_falloutnv import register_races
 from ..packages.aliases import masters_then_own
 from ..record_types.world_falloutnv import is_fallout_source, register_fallout_source, register_terminal_locks
 from ..record_types.world_morrowind import (persist_script_named_refs, register_held_lights,
@@ -70,16 +70,14 @@ def _load_sound_identity(by_type: dict, master_export: dict) -> None:
 
 
 def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) -> None:
-    """Record the source game and its per-run rules: Fallout children's items, TES3 locks, named refs, held
+    """Record the source game and its per-run rules: Fallout races, TES3 locks, named refs, held
     lights, script-moved statics."""
     register_fallout_source(by_type)
     flatten_blast_areas(by_type)
     n_terminals = register_terminal_locks(masters_then_own(by_type, master_export, 'TERM'))
     if n_terminals:
         print(f'  FO3/FNV terminals: {n_terminals} locked base(s) lock their placements')
-    n_child = register_child_wear(by_type)
-    if n_child:
-        print(f'  FO3/FNV children: {n_child} carried item(s) fit the child races')
+    register_races(by_type, master_export)
     n_locks = register_tes3_locks(by_type, export_dir, master_export)
     if n_locks:
         print(f'  TES3 door locks: {n_locks} exit-only lock(s) dropped')

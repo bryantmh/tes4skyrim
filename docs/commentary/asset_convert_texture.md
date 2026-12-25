@@ -1100,6 +1100,11 @@ one texture that fails to ship.
 
 **Code:** `asset_convert/texture/image_transcode.py`
 
+Pillow weighs color by alpha when it shrinks an RGBA image. That is right where alpha is opacity, and wrong for a normal
+map, whose alpha is its shine: near 0 the color rounds away, and every mip but the first became noise (faces in game were
+speckled with sunlight, while the full-size level looked right in every viewer). `coverage=False` shrinks the bands apart;
+a transcoded `_n` file and the made face textures use it.
+
 `tex_paths.as_dds` rewrites every `.tga`/`.bmp` reference in a converted NIF to
 `.dds`, because Morrowind and Oblivion both name the artist's source file while
 their archives ship the DDS and substitute the extension at load. Skyrim does

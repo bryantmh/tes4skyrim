@@ -69,6 +69,7 @@ from .actors.radiation_falloutnv import create_radiation_records
 from .actors.water_source_falloutnv import attach_water_sources
 from .actors.stat_factions import create_stat_factions
 from .actors.special_falloutnv import index_constant_globals
+from .record_types.race_falloutnv import build_races
 from .record_types.recipe_falloutnv import create_recipe_benches, create_recipes
 from .record_types.note_falloutnv import create_note_records
 from .actors.brawl import create_brawl_ability
@@ -1109,11 +1110,15 @@ def _prescan_outfits_hair_skin(by_type: dict, ctx, export_dir: str, writer):
         _m_races = values_of(getattr(ctx, 'master_export', None), 'RACE')
         if _m_races:
             _skin_by_type['RACE'] = _m_races + (by_type.get('RACE') or [])
+        _skin_by_type['NPC_'] = [*values_of(getattr(ctx, 'master_export', None), 'NPC_'), *(by_type.get('NPC_') or [])]
         load_race_skin_tones(_skin_by_type, _skin_dirs)
         print(f"  Race skin tones: {len(RACE_SKIN_RGB)} races resolved "
               f"from authored textures")
     except Exception as _skin_exc:
         print(f"  WARNING: race skin tone index unavailable: {_skin_exc}")
+    n_races = build_races(by_type, writer)
+    if n_races:
+        print(f"  Fallout races: {n_races} written as races of their own")
     _measure_morrowind_heads(by_type, ctx, export_dir)
 
 

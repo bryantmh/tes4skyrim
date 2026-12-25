@@ -364,8 +364,8 @@ _SKY_EYE_BY_COLOR: dict[str, tuple[int, int]] = {
     'hazel_brown':   (0x0002424F, 0x00051548),   # MaleEyesHumanHazelBrown / FemaleEyesHumanHazelBrown
     'blue':          (0x00024259, 0x00040208),   # MaleEyesHumanDarkBlue / FemaleEyesHumanDarkBlue
     'ice_blue':      (0x00024244, 0x00040228),   # MaleEyesHumanIceBlue / FemaleEyesHumanIceBlue
-    'green':         (0x00023FE1, 0x00040210),   # MaleEyesHumanGreenHazelLeft / FemaleEyesHumanGreenHazel
-    'bright_green':  (0x00023FE1, 0x0007291A),   # / FemaleEyesHumanBrightGreen
+    'green':         (0x000E7AED, 0x00040210),   # MaleEyesHumanBrightGreen / FemaleEyesHumanGreenHazel
+    'bright_green':  (0x000E7AED, 0x0007291A),   # / FemaleEyesHumanBrightGreen
     'grey':          (0x0002425C, 0x00040211),   # MaleEyesHumanGrey / FemaleEyesHumanGrey
     'light_grey':    (0x0002425B, 0x00040227),   # MaleEyesHumanLightGrey / FemaleEyesHumanLightGrey
     'darkelf_red':   (0x00051625, 0x00051540),   # MaleEyesDarkElfRed / FemaleEyesDarkElfRed

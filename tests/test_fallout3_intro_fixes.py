@@ -13,7 +13,7 @@ from asset_convert.nif.geometry_shader import _effect_emissive, _set_emissive
 from asset_convert.nif.shaders import collect_shader_inputs
 from asset_convert.nif.uv_transform import apply_static_uv
 from tes5_import.actors import starts_dead as sd
-from tes5_import.record_types import race_falloutnv as rf
+from tes5_import.record_types import equipment, race_falloutnv as rf
 from tes5_import.record_types.actor_common import build_aidt
 from tes5_import.record_types.actors_falloutnv import npc_health
 from tes5_import.record_types.world import convert_ACHR
@@ -106,12 +106,13 @@ def test_fallout_emissive_multiplier_scales_the_glow():
 
 
 def test_fallout_child_race_and_its_clothing(fallout):
-    """A Fallout child race takes its ethnicity's Skyrim child race; what children carry fits them."""
-    assert rf.fallout_child_race(0x000042C4) == rf.SKYRIM_CHILD_RACES['Imperial']
-    assert rf.fallout_child_race(0x000042C2) == rf.SKYRIM_CHILD_RACES['Nord']
-    assert rf.fallout_child_race(0x000038E5) is None
-    rf.register_child_wear({'NPC_': [{'RNAM.Race': '000042C4', 'ItemCount': '1', 'Item[0].FormID': '000A1B2C'}]})
-    assert rf.child_wears({'FormID': '000A1B2C'}) and not rf.child_wears({'FormID': '000A1B2D'})
+    """A race with Fallout's child flag copies Skyrim's child race; every armature fits children and elders."""
+    rf.register_races({'RACE': [{'FormID': '000042C4', 'DATA.Flags': '4', 'MalePart[0].Model': 'HeadChild.NIF'},
+                                {'FormID': '000038E5', 'DATA.Flags': '1', 'MalePart[0].Model': 'HeadHuman.NIF'}]}, None)
+    kinds = sorted(race.vanilla for race in rf.races().values())
+    assert kinds == sorted((rf.NORD, rf.NORD_CHILD))
+    worn = equipment._arma_races(None, False)
+    assert all(struct.pack('<I', child) in worn for child in rf.WEARER_RACES)
 
 
 def test_fallout_npc_health_formula():

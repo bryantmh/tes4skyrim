@@ -928,77 +928,41 @@ terrain LOD still treats a TES4 child as borrowing the parent's grid; see
 [asset_convert_terrain.md](asset_convert_terrain.md#child-worldspaces-with-their-own-lod).
 
 
-## <a id="humanoid-races"></a>Humanoid races map onto Skyrim playable races
+## <a id="humanoid-races"></a>Fallout's human races become races of their own
 
-**Code:** `tes5_import/record_types/race_falloutnv.py`
+**Code:** `tes5_import/record_types/race_falloutnv.py`, `tes5_import/base/vanilla_races.py`
 
-FNV ships 22 RACE records and shares no FormID with Oblivion, so
-`TES4_RACE_FID_TO_EDID` missed on every one and all 3,816 FalloutNV.esm NPCs
-resolved to a single race. Two paths produced that: FNV `Caucasian` is
-`0x00000019`, which Oblivion's table already spends on `VampireRace -> Imperial`,
-so 1,815 actors hit it by collision; the other 2,001 fell to `DEFAULT_RACE`
-(Nord). The collision is why FNV needs its own dict rather than extra entries
-in the Oblivion one.
+Fallout 3 and New Vegas each ship 22 humanoid RACE records: Caucasian, AfricanAmerican, Hispanic and Asian, each
+plain and as `Raider`, `Old`, `OldAged` and `Child`, plus the Ghoul (55 of New Vegas's 3,816 NPCs). They used to
+be mapped onto Skyrim's playable races by skin tone. Each is now a Skyrim RACE at its own id, a copy of the
+vanilla race its record describes:
 
-The miss also silently emptied every downstream race-keyed table: `FTST` was
-written 0 times, and `_resolve_eyes_hdpt` returned 2 head parts for all 3,816
-actors. Hair was unaffected -- `convert_HAIR` keys on the source FormID, so
-2,767 converted FNV hairstyles resolved correctly throughout.
+| The record says | Copied from |
+|---|---|
+| child flag (`DATA.Flags` bit 2) | NordRaceChild |
+| elder head mesh (`HeadOld`): the `OldAged` races | ElderRace |
+| anything else | NordRace |
 
-Measured population (`export/FalloutNV.esm/NPC_.txt`, 3,816 NPCs):
+`RNAM` and `NAM8` name the copied race, as Dragonborn's `DLC2MiraakRace` does, so all armor made for it fits. The
+faces come from the baked heads, the skin tone from the race's own FaceGen texture vector
+([faces](asset_convert_facegen.md#baked-faces)). `Old` is not the elder: it is the normal head with aged skin (Dad,
+Doc Mitchell; [age and dirt](asset_convert_facegen.md#age-and-dirt)). `Raider` is the human head with a dirty
+texture and wears dirt masks. The Ghoul wears a repainted skin ([own skin](asset_convert_facegen.md#own-skin)).
+None is playable. `GetIsRace` conditions go through marker factions, so they needed no change.
 
-| Race | NPCs | Race | NPCs |
-|---|---:|---|---:|
-| Caucasian | 1,815 | Ghoul | 55 |
-| AfricanAmerican | 509 | Old (4 races) | 145 |
-| Hispanic | 412 | OldAged (4 races) | 31 |
-| Asian | 274 | Child (4 races) | 37 |
-| Raider (4 races) | 538 | | |
+### <a id="fallout-children"></a>Children, and what they wear
 
-The four ethnicities plus their Raider variants are 3,548 of 3,816 (93%).
+**Code:** `race_falloutnv._describe`, `equipment._arma_races`
 
-Ethnicity choice is by skin tone, the only axis Skyrim races vary on that FNV
-also authors (`_SKIN_FALLBACK_RGB` in `npc_face_mapper.py`): Nord (234,162,145)
-is the lightest human race, Redguard (118,60,35) by far the darkest, Imperial
-(186,120,80) the mid-brown between. Skyrim has no Asian race; Breton
-(224,164,120) is chosen to keep four ethnicities on four distinct tints rather
-than collapsing Asian and Hispanic onto Imperial together (686 actors).
+A child race copies NordRaceChild, which shares the grown skeleton, so converted clothing needs no retarget, only a
+race: a child in an armature that does not list its race renders nothing. In Fallout every outfit fits every
+race, so every Fallout armature lists NordRaceChild and ElderRace (Elder Lyons stood naked without it). An earlier rule listed them only on items
+a child NPC carries directly; New Vegas's children also draw `OutfitWasteland01` to `03`, `OutfitMerc05` and others from
+leveled lists.
 
-Skyrim's human races differ in tint and head texture, not bone geometry, so this
-restores variety and tone, not facial structure. Only converted FNV head meshes
-would do that, and FNV `HDPT` does not decode yet (exported as
-`# Unknown record type: HDPT`, 61 records, sizes only).
-
-Raider/Old/OldAged resolve to their base ethnicity: they differ from it by
-texture paths and FaceGen coefficients, not skeleton or head structure, and the
-per-actor face already rides on `NPC_.FGGS` -> `NAM9`, which needs no race table
-(3,027 FNV actors already carried non-neutral morphs before this change).
-
-Ghoul is deliberately left unmapped -- it falls through to the Oblivion default.
-Aliasing it to a human race makes ghouls look human, which is worse than a wrong
-ethnicity; it needs `HeadGhoul.NIF` registered as a `head_fit.py` race pack.
-Child likewise: FNV children are a 0.8-scale variant with `DATA.Flags` bit 2 and
-child head/body meshes, and Skyrim's child races carry their own skeleton and
-armor-race handling.
-
-### <a id="fallout-children"></a>Children take Skyrim's child races
-
-**Code:** `race_falloutnv.fallout_child_race`, `register_child_wear`,
-`equipment._arma_races` (ported from the ThyMrMan fork, `3f8d112c`)
-
-FO3/FNV children are a 0.8-scale race variant (`...Child`, `DATA.Flags` bit 2)
-with child meshes. The suffix was stripped with the others, so each child took
-its ethnicity's adult race and Fallout 3's birthday party (CG02: `CG02Amata`
-`HispanicChild`, `CG02Butch` `CaucasianChild`) was a room of adults. Each child
-race now takes its ethnicity's Skyrim child race: `ImperialRaceChild`
-`0002C659`, `RedguardRaceChild` `0002C65A`, `NordRaceChild` `0002C65B`,
-`BretonRaceChild` `0002C65C` (checked against `references/Skyrim.esm`).
-Skyrim's child races share the adult skeleton, so converted clothing needs no
-retarget, only a race: an ARMA lists the ten adult races, and a child wearing it
-renders nothing. `register_child_wear` records every item a child-race NPC
-carries (`KIDVaultSuitChild101`, `KIDHatPartyChild`, ...), and those ARMAs add
-the four child races. Items children get only from leveled lists are not
-covered.
+Fallout's child races name the grown `LeftHand.nif` and `RightHand.nif`, and outfits show grown arms where they are
+bare. Skyrim's child hands start about 5 units further out, so the hands of a child in `KIDOutfitWastelandChild01`
+floated off its arms. The child races wear a skin of their own: Skyrim's child torso and feet, and its grown hands.
 
 ## <a id="voice-files"></a>Voice files: no gender level, Ogg Vorbis
 

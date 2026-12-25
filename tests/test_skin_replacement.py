@@ -21,6 +21,7 @@ Verifies that:
 import os
 import sys
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -34,6 +35,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)
 
 from asset_convert.character.skin_replacement import (
+    body_nifs,
     is_body_skin_geometry,
     collect_skin_info,
     load_body_geom,
@@ -373,6 +375,17 @@ class TestTorsoSkinOverride:
 
     def test_an_empty_skin_is_not_a_torso(self):
         assert not is_torso_skin(self._Skin([]))
+
+
+def test_body_skin_with_toes_brings_skyrims_feet():
+    """Fallout paints feet on the body texture; skin that stops at the calf keeps to the body file."""
+    def skin(bone):
+        """A skin weighted to one bone."""
+        return SimpleNamespace(bones=[SimpleNamespace(name=bone)], num_bones=1,
+                               data=SimpleNamespace(bone_list=[SimpleNamespace(num_vertices=3)]))
+    texture = 'textures/characters/female/upperbodyfemale.dds'
+    assert body_nifs(texture, skin(b'NPC L Toe0 [LToe]'), True) == {'femalebody_0.nif', 'femalefeet_0.nif'}
+    assert body_nifs(texture, skin(b'NPC L Calf [LClf]'), True) == {'femalebody_0.nif'}
 
 
 class TestLoadBodyGeom:

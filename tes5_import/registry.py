@@ -100,6 +100,7 @@ def _init_dispatch() -> None:
     from .navmesh.from_pgrd import convert_PGRD
     from .record_types.talking_activator_falloutnv import convert_TACT
     from .record_types.note_falloutnv import convert_NOTE
+    from .record_types.face_falloutnv import convert_HDPT
 
     IMPORT_DISPATCH.update({sig: (convert_STAT if kind == 'STAT' else convert_ACTI)
                             for sig, kind in FALLOUT_BASE_TYPES.items()})
@@ -150,6 +151,7 @@ def _init_dispatch() -> None:
         'FACT': convert_FACT,
         'EYES': convert_EYES,
         'HAIR': convert_HAIR,
+        'HDPT': convert_HDPT,
         'CLAS': convert_CLAS,
         'GLOB': convert_GLOB,
         'GMST': convert_GMST,

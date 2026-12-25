@@ -717,6 +717,18 @@ def phase_import(file_name: str, tes4_data: str, tes5_data: str,
     return ok
 
 
+def phase_faces(file_name: str, export_dir: str, output_dir: str = None) -> bool:
+    """Bake the faces of the plugin an import just wrote, once that import's memory is given back.
+
+    See: docs/commentary/asset_convert_facegen.md#face-memory
+    """
+    from asset_convert.character import faces
+    _use_plugin_namespace(file_name)
+    out_root = output_dir or str(DATA_ROOT / "output")
+    faces.run(str(record_dir(export_dir, file_name)), paths(file_name, export_dir, out_root).esm, export_dir, out_root)
+    return True
+
+
 def _import_companion(file_name: str, export_dir: str, out_root: str) -> bool:
     """Import `file_name`'s hybrid companion beside it, or delete a stale converted one.
 
@@ -1161,6 +1173,8 @@ def _run_steps(steps, order, run) -> tuple:
         for fn in targets:
             ok = (run_in_child(step, fn) if step in CHILD_STEPS else
                   _run_phase(runners[step], fn, run.export_dir if step in SOURCE_STEPS else None))
+            if ok and step == 'import':
+                ok = _run_phase(lambda name: phase_faces(name, run.export_dir, run.output_dir), fn, run.export_dir)
             success = success and ok
             if not (step == 'meshes' and run.args.mesh_subdirs):
                 step_ok.setdefault(key, {})[fn] = ok
@@ -1339,4 +1353,3 @@ def _version_string() -> str:
         return _v.current_version()
     except Exception:
         return ""
-

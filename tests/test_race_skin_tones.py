@@ -46,7 +46,7 @@ def test_a_body_texture_spelled_in_another_case_is_found(tmp_path, sampled):
     mapper.load_race_skin_tones({'RACE': [RACE]}, [str(tmp_path)])
     _is(sampled, tex)
     assert mapper.RACE_SKIN_RGB == {'TestImperial': {'Male': (10, 20, 30)}}
-    assert mapper._pick_skin_tone('TestImperial', 'Male', 0)[1] == (10, 20, 30)
+    assert mapper._pick_skin_tone('TestImperial', 'Male') == (10, 20, 30)
 
 
 def test_the_head_egt_is_found_under_meshes(tmp_path, sampled, monkeypatch):
@@ -55,7 +55,7 @@ def test_the_head_egt_is_found_under_meshes(tmp_path, sampled, monkeypatch):
     egt = _file(tmp_path, 'meshes', 'characters', 'imperial', 'headhuman.egt')
     read = []
     monkeypatch.setattr(facegen_egt, 'load_egt_mode_means',
-                        lambda path: read.append(path) or [(4.0, 8.0, 12.0)])
+                        lambda path: read.append(path) or [(1.0, 2.0, 3.0)])
     race = dict(RACE, FGTS=struct.pack('<50f', 1.0, *[0.0] * 49).hex())
     race['FacePart[0].Model'] = 'Characters\\Imperial\\HeadHuman.NIF'
     mapper.load_race_skin_tones({'RACE': [race]}, [str(tmp_path)])
@@ -93,5 +93,5 @@ def test_a_texture_that_is_not_shipped_leaves_the_fallback_colour(tmp_path, samp
     _file(tmp_path, 'textures', 'characters', 'imperial', 'upperbodyhumanmale2.dds')
     mapper.load_race_skin_tones({'RACE': [RACE]}, [str(tmp_path)])
     assert sampled == [] and mapper.RACE_SKIN_RGB == {}
-    assert mapper._pick_skin_tone('TestImperial', 'Male', 0)[1] == \
+    assert mapper._pick_skin_tone('TestImperial', 'Male') == \
         mapper._SKIN_FALLBACK_RGB['Imperial']

@@ -19,12 +19,13 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-from asset_convert.character import head_fit
+from asset_convert.character import face_heads, head_fit
 from asset_convert.character.source_head import fit_race
 from asset_convert.character.facegen_tri import TriFile, TriError, build_skyrim_hair_tri
-from asset_convert.character.hair_plan import (FIT_ARGS, build_plan, bucket_weight,
+from asset_convert.character.hair_plan import (CHILD, FIT_ARGS, build_plan, bucket_weight,
                                                mesh_family, mesh_name_family,
                                                norm_model, out_rel_dir, variant_stem)
+from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.nif.tex_paths import path_bytes, path_text
 from asset_convert.sources import source_files
 from asset_convert.nif.nifcore import NifFormat
@@ -33,6 +34,9 @@ from core.worker_budget import worker_count
 from output_layout import assets_for
 
 _WORKERS = worker_count()
+
+#: The head every Skyrim child wears, boy or girl.
+_CHILD_HEAD = 'Actors/Character/Character Assets/ChildHead.tri'
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +135,8 @@ def _fit_blocks_to_head(blocks, female: bool, race=None, group=None,
     (source_head.fit_race); without fit data the geometry passes
     through untouched.
     """
+    if race == CHILD:
+        return _seat_on_child(blocks, female, source_head)
     if not blocks or not head_fit.fit_available(female):
         return False
     race, group = fit_race(female, source_head, race, group)
@@ -138,9 +144,26 @@ def _fit_blocks_to_head(blocks, female: bool, race=None, group=None,
                                     group=group, cover_ears=True, hug=True)
     if fitted is None:
         return False
-    for block, new_v in zip(blocks, fitted):
+    _place(blocks, fitted)
+    return True
+
+
+def _place(blocks, positions) -> None:
+    """Write each block's vertices."""
+    for block, new_v in zip(blocks, positions):
         for v, p in zip(block.data.vertices, new_v):
             v.x, v.y, v.z = float(p[0]), float(p[1]), float(p[2])
+
+
+def _seat_on_child(blocks, female: bool, source_head) -> bool:
+    """Carry hair from the source child's head to Skyrim's, keeping how far it stands off; whether it could.
+
+    See: docs/commentary/asset_convert_armor.md#children-hair
+    """
+    transfer = source_head and face_heads.head_transfer(*source_head, int(female), _CHILD_HEAD, '')
+    if not transfer:
+        return False
+    _place(blocks, [transfer.seated(verts) for verts, _tris in _block_arrays(blocks)])
     return True
 
 
@@ -287,6 +310,7 @@ def apply_hair_shader(data, tint=None, spec_strength=None):
         if not isinstance(block, NifFormat.BSLightingShaderProperty):
             continue
         block.skyrim_shader_type = SHADER_TYPE_HAIR_TINT
+        _stop_glow(block)
         block.shader_flags_1.slsf_1_hair_soft_lighting = 1
         block.shader_flags_1.slsf_1_own_emit = 1
         block.shader_flags_2.slsf_2_assume_shadowmask = 1
@@ -372,6 +396,18 @@ def morph_applies(src_nif_path, src_tri_path) -> bool:
     return False
 
 
+def _stop_glow(prop) -> None:
+    """Drop the glow the converter reads from Fallout's strand layer, which sits in the glow map's slot.
+
+    See: docs/commentary/asset_convert_facegen.md#hair-strand-layer
+    """
+    prop.shader_flags_2.slsf_2_glow_map = 0
+    prop.emissive_color.r = prop.emissive_color.g = prop.emissive_color.b = 0.0
+    prop.emissive_multiple = 1.0
+    if prop.texture_set:
+        prop.texture_set.textures[2] = b''
+
+
 def _bake_one(job):
     """Bake + convert one hair variant, writing every name that shares it.
 
@@ -406,11 +442,11 @@ def _bake_one(job):
     except Exception as exc:
         return out_stem, 0, 0, 'bake failed: %s' % exc
 
-    return _emit_variant(baked_nif, baked_tri, rel, out_stems, out_dir,
+    return emit_variant(baked_nif, baked_tri, rel, out_stems, out_dir,
                          src_root, src_tex_root)
 
 
-def _emit_variant(baked_nif, baked_tri, rel, out_stems, out_dir, src_root,
+def emit_variant(baked_nif, baked_tri, rel, out_stems, out_dir, src_root,
                   src_tex_root):
     """Convert one baked mesh and write every out_stem that shares it.
 
@@ -434,8 +470,8 @@ def _emit_variant(baked_nif, baked_tri, rel, out_stems, out_dir, src_root,
         with open(staged, 'wb') as fh:
             fh.write(baked_nif)
         dst_nif = os.path.join(out_dir, out_stem + '.nif')
-        result = convert_nif(staged, dst_nif, src_meshes_dir=src_root,
-                             hair=True)
+        result = convert_nif(staged, dst_nif, src_meshes_dir=src_root, hair=True,
+                             tex_fallback=(src_tex_root,))
         if result.get('error'):
             return out_stem, 0, 0, 'convert failed: %s' % result['error']
         if not os.path.isfile(dst_nif):
@@ -481,7 +517,7 @@ def _entry_sources(entry: dict) -> tuple:
             os.path.join(root, 'textures'))
 
 
-def _variant_jobs(entry, src, out_dir, heads, shared, order, morphed) -> int:
+def _variant_jobs(entry, src, out_dir, plan, shared, order, morphed) -> int:
     """Fold one hair's planned variants into `shared`/`order`; returns how many.
 
     A variant whose bake inputs match an earlier one only adds its NAME to that
@@ -493,11 +529,12 @@ def _variant_jobs(entry, src, out_dir, heads, shared, order, morphed) -> int:
     for v in sorted(entry['variants']):
         fam = mesh_family(v.family)
         weight = bucket_weight(v.bucket) if morphed else 0.0
-        key = (src[0], weight, v.female, fam, heads[v.female])
+        head = (plan.child_heads if fam == CHILD else plan.heads)[v.female]
+        key = (src[0], weight, v.female, fam, head)
         if key not in shared:
             shared[key] = []
             order.append((rel, src[0], src[1], weight, v.female) + FIT_ARGS[fam]
-                         + (heads[v.female], shared[key], out_dir, src[2], src[3]))
+                         + (head, shared[key], out_dir, src[2], src[3]))
         shared[key].append(variant_stem(stem, v.bucket, v.female,
                                         mesh_name_family(v, entry)))
     return len(entry['variants'])
@@ -526,7 +563,7 @@ def _plan_jobs(plan, out_dir, stats, verbose: bool) -> list:
         stats['hairs'] += 1
         if src[0] not in morphed:
             morphed[src[0]] = morph_applies(src[0], src[1])
-        stats['variants'] += _variant_jobs(entry, src, out_dir, plan.heads,
+        stats['variants'] += _variant_jobs(entry, src, out_dir, plan,
                                            shared, order, morphed[src[0]])
     order.sort(key=lambda job: _job_cost(job[1]), reverse=True)
     return order
@@ -698,7 +735,7 @@ def _spec_strength_for_normal(path):
 
 
 def _fix_hair_textures(data, textures_root):
-    """Repair broken diffuse paths; return the tint for the texture in use."""
+    """Repair broken diffuse paths; return the tint and shine for the texture in use. Fallout's hair shader has no shine."""
 
     diffuse_rel = None
     for block in data.blocks:
@@ -725,9 +762,9 @@ def _fix_hair_textures(data, textures_root):
     path = os.path.join(str(textures_root), *norm.split('/'))
     if not source_files.exists(path):
         return None, _SPEC_STRENGTH_BASE
-    spec = _SPEC_STRENGTH_BASE
+    spec = 0.0 if is_fallout_source() else _SPEC_STRENGTH_BASE
     npath = os.path.splitext(path)[0] + '_n.dds'
-    if source_files.exists(npath):
+    if spec and source_files.exists(npath):
         spec = _spec_strength_for_normal(npath)
     return hair_tint_for_texture(path), spec
 

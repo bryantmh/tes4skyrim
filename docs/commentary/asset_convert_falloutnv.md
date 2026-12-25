@@ -159,6 +159,23 @@ through cloth 2562 -> 1624 square units, holes 1266 -> 919 (the last figures wit
 they keep Oblivion's. Splitting the reference triangles in four before the fit followed the skin more closely but
 left the men no better (1570). Dropping the sleeve rule below for the new field raised the pieces over 6 from 107 to 111.
 
+### <a id="childrens-clothes"></a>Children's clothes keep their own skin
+
+**Code:** `child_skin_falloutnv.py`, `wearable_plan_falloutnv.with_childrens`, `equipment_rig.retarget_worn_armor`
+
+Every outfit's bare skin was cut out and Skyrim's grown body spliced in. On a child the game then puts the child race's
+skin texture on it, whose layout is another: `FemaleChild/UpperBodyFemale.dds` has an undershirt painted on, which came out as a
+dark band over the girls' shoulders. The splice also gave girls a grown woman's figure.
+
+Skyrim's child textures keep the layout of Fallout's own body. So clothes only children wear keep the skin they shipped with,
+under the shader of Skyrim's `ChildBody.nif`, and are only posed on the skeleton, not stretched onto a grown body: `ChildBody` has the
+proportions of Fallout's children (median gap 0.6 to 1.1 units; through the men's field 1.2 to 1.4, with a man's arms). "Only children" is a record
+whose EditorID starts with `KID`, or one sharing the men's mesh of such a record (`MQ04PlayerOutfit`). MacCready's outfit names a
+grown woman's vault suit for girls; that mesh stays grown.
+
+The refit moves the skin's neck edge 0.6 to 2 units off the head's, a thin see-through crack at the collarbone, so the edge is
+drawn onto the foot of Skyrim's `ChildHead.nif`. Children have one weight: `_1` is the same mesh as `_0`.
+
 ### <a id="fnv-push-clearance"></a>Sleeves: authored clearance from the posed arm
 
 **Code:** `body_wrap._authored_clearance`, `_arm_fraction`.

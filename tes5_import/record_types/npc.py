@@ -312,9 +312,9 @@ def _identity_subs(rec: dict, skyrim_race: int, gender: str, carried: list,
 def _face_tail(rec: dict, race_edid: str, gender: str, skyrim_race: int) -> bytes:
     """FTST..TIAS, with a Morrowind NPC's measured sliders and head-texture skin."""
     if not morrowind_faces.is_morrowind_face(rec):
-        return build_face_tail_subs(rec, race_edid, gender)
+        return build_face_tail_subs(rec, race_edid, gender, skyrim_race)
     return build_face_tail_subs(
-        rec, race_edid, gender,
+        rec, race_edid, gender, skyrim_race,
         morrowind_faces.face_morphs(rec, skyrim_race, gender == 'Female'),
         morrowind_faces.skin_color(rec))
 
@@ -406,6 +406,7 @@ HDPT_RNAM_KHAJIIT = 0x000A8036
 HDPT_RNAM_REDGUARD = 0x000A803B
 HDPT_RNAM_DREMORA = 0x000A8027
 HDPT_RNAM_ALL_MINUS_BEAST = 0x000A803F
+HDPT_RNAM_CHILDREN = 0x000A803C
 
 #: EditorID token -> its RNAM list; specific elf races precede bare 'elf'.
 _HDPT_RNAM_BY_EDID = (
@@ -447,7 +448,8 @@ _HUMAN_HAIR_TOKENS = ('nord', 'imperial', 'breton')
 #: Hair head family -> the Valid Races FLST its variants carry (see hair_plan).
 FAMILY_RNAM = {'human': HDPT_RNAM_HUMANS, 'dremora': HDPT_RNAM_DREMORA,
                'elves': HDPT_RNAM_ELVES, 'orc': HDPT_RNAM_ORC,
-               'khajiit': HDPT_RNAM_KHAJIIT, 'argonian': HDPT_RNAM_ARGONIAN}
+               'khajiit': HDPT_RNAM_KHAJIIT, 'argonian': HDPT_RNAM_ARGONIAN,
+               'child': HDPT_RNAM_CHILDREN}
 
 #: CLFM.FNAM 'Playable' -- vanilla hair colors are all playable.
 _CLFM_PLAYABLE = 1

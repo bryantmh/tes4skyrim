@@ -35,7 +35,7 @@ from .common import (
     pack_subrecord,
     pack_uint32_subrecord,
 )
-from .race_falloutnv import fallout_child_race, fallout_race_edid
+from .race_falloutnv import STAND_IN, fallout_race
 from .repair_service import create_repair_records
 from .trainers_morrowind import morrowind_trainers
 from .vendor_chests import mint_chest, own_placements, reset_vendor_chests
@@ -887,14 +887,14 @@ def npc_vtyp(actor_fid: int) -> int:
 def _actor_race_edid(rec: dict) -> str:
     """Oblivion race EditorID for an actor, FNV and plugin-authored races included."""
     fid = get_formid(rec, 'RNAM.Race')
-    return fallout_race_edid(fid) or tes4_race_edid(fid, 'Imperial')
+    return STAND_IN if fallout_race(fid) else tes4_race_edid(fid, 'Imperial')
 
 
 def resolve_npc_race(rec: dict):
-    """Resolve TES4 race FormID to (race_edid, skyrim_race_fid, gender_str)."""
+    """Resolve TES4 race FormID to (race_edid, output race FormID, gender_str); a Fallout race is its own."""
     race_edid = _actor_race_edid(rec)
-    skyrim_race = (fallout_child_race(get_formid(rec, 'RNAM.Race'))
-                   or RACE_MAP.get(race_edid, DEFAULT_RACE))
+    own = get_formid(rec, 'RNAM.Race')
+    skyrim_race = own if fallout_race(own) else RACE_MAP.get(race_edid, DEFAULT_RACE)
     tes4_flags = get_int(rec, 'ACBS.Flags')
     gender = 'Female' if (tes4_flags & 1) else 'Male'
     return race_edid, skyrim_race, gender

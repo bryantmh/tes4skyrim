@@ -145,15 +145,17 @@ def read_source(src) -> bytes:
 class SourceView:
     """The source files of one plugin, keyed by normalized Data-relative path."""
 
-    def __init__(self, plugin: str, own: dict, masters: list, names=None):
+    def __init__(self, plugin: str, own: dict, masters: list, names=None, replaced=None):
         """`own` is {key: source} the plugin owns, highest layer applied; `masters` their views.
 
-        `names` is {key: the path as its source spells it}, for keys whose case differs.
+        `names` is {key: the path as its source spells it}, for keys whose case differs;
+        `replaced` {key: Member} the archived files a loose one stands in front of.
         """
         self.plugin = plugin
         self.own = own
         self.masters = masters
         self.names = names or {}
+        self.replaced = replaced or {}
 
     def name(self, key: str) -> str:
         """`key` spelled as its source spells it (an owned key; the key itself when unknown)."""
@@ -165,6 +167,17 @@ class SourceView:
         if key in self.own:
             return self.own[key]
         return next((src for view in self.masters if (src := view.source(key)) is not None), None)
+
+    def shipped(self, key: str):
+        """The source of `key` as the game shipped it: an archived file before a loose replacer; None when absent."""
+        key = asset_refs.normalize(key)
+        if key in self.own:
+            return self.replaced.get(key, self.own[key])
+        return next((src for view in self.masters if (src := view.shipped(key)) is not None), None)
+
+    def archived(self, key: str) -> bool:
+        """Whether an archive holds `key`, a loose file in front of it or not."""
+        return isinstance(self.shipped(key), Member)
 
     def exists(self, key: str) -> bool:
         """Whether any layer holds `key`."""
@@ -311,13 +324,14 @@ def read_owned(record_folder):
     return {line for line in path.read_text(encoding='utf-8').splitlines() if line}
 
 
-def own_sources(plugin: str, data_dir, export_dir, names=None) -> dict:
+def own_sources(plugin: str, data_dir, export_dir, names=None, replaced=None) -> dict:
     """{key: source} the plugin owns in `data_dir`: claimed archives, then its owned loose files over them.
 
     The loose set is what `prepare` kept; computed and kept here when it has not run.
-    Each source's spelling of its key goes into `names` when given.
+    Each source's spelling of its key goes into `names`, each archived file a loose one hides into `replaced`, when given.
     """
     names = {} if names is None else names
+    replaced = {} if replaced is None else replaced
     rec_dir = record_dir(export_dir, plugin)
     own = claimed_members(data_dir, plugin, rec_dir, names)
     if archives_only():
@@ -328,6 +342,8 @@ def own_sources(plugin: str, data_dir, export_dir, names=None) -> dict:
         write_owned(rec_dir, loose)
     index = loose_assets.loose_index(data_dir)
     for key in loose & index.keys():
+        if key in own:
+            replaced[key] = own[key]
         own[key] = str(index[key])
         names[key] = asset_refs.spell(os.path.relpath(own[key], str(data_dir)))
     for key in [k for k, name in names.items() if name == k or len(name) != len(k)]:
@@ -549,9 +565,9 @@ def view_for(export_dir, plugin: str) -> SourceView:
     key = _view_key(export_dir, plugin)
     if key not in _VIEWS and not _load_snapshot(key):
         data_dir = source_registry.directory_for(export_dir, plugin)
-        names, entry = {}, None if data_dir else _imported_entry(export_dir, plugin)
+        names, replaced, entry = {}, {}, None if data_dir else _imported_entry(export_dir, plugin)
         if data_dir:
-            own = own_sources(plugin, data_dir, export_dir, names)
+            own = own_sources(plugin, data_dir, export_dir, names, replaced)
         elif plugin == VANILLA_ROOT:
             own = vanilla_sources(export_dir, names)
         else:
@@ -560,7 +576,7 @@ def view_for(export_dir, plugin: str) -> SourceView:
         own.update(generated_sources(asset_root(export_dir, plugin), names))
         masters = [view_for(export_dir, m)
                    for m in masters_from_export_header(str(record_dir(export_dir, plugin)))]
-        _VIEWS[key] = SourceView(plugin, own, masters, names)
+        _VIEWS[key] = SourceView(plugin, own, masters, names, replaced)
         if multiprocessing.parent_process() is None:
             _write_snapshot()
     return _VIEWS[key]

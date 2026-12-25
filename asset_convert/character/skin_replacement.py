@@ -64,6 +64,9 @@ _HANDS_FEET_NIFS = frozenset({
     'malefeet_0.nif', 'femalefeet_0.nif',
 })
 
+#: Skyrim's feet files.
+_FEET_NIFS = frozenset(_BODY_NIF_PARTITIONS[2][:2])
+
 #: Bone -> the bones Skyrim's body splits its limb with.
 _BONE_EXPANSIONS = {
     'NPC R UpperArm [RUar]':       ('NPC R Clavicle [RClv]', 'NPC R UpperarmTwist2 [RUt2]'),
@@ -129,9 +132,16 @@ def _diffuse(block) -> str:
     return ''
 
 
-def _body_nifs(texture: str, skin, hides_body: bool) -> set:
-    """The Skyrim body files a source skin shape is replaced from: the one its texture names, and the body itself
-    when the piece hides the body or the shape has torso bones.
+def _weighted_to(skin, part: bytes) -> bool:
+    """True if any vertex of this skin is weighted to a bone with `part` in its name."""
+    return any(bone is not None and part in bytes(bone.name) and weights.num_vertices
+               for bone, weights in zip(skin.bones, skin.data.bone_list))
+
+
+def body_nifs(texture: str, skin, hides_body: bool) -> set:
+    """The Skyrim body files a source skin shape is replaced from: the one its texture names, the body itself when
+    the piece hides the body or the shape has torso bones, and the feet when the body's
+    skin has toes.
 
     See: docs/commentary/asset_convert_armor.md#body-splice-files
     """
@@ -139,9 +149,13 @@ def _body_nifs(texture: str, skin, hides_body: bool) -> set:
     named = next((nifs[female] for keyword, *nifs in _SKIN_TEX_TO_BODY_NIF if keyword in texture), None)
     if named is None:
         return set()
+    body, _, feet = (nifs[female] for nifs in _BODY_NIF_PARTITIONS)
+    files = {named}
     if named in _HANDS_FEET_NIFS and (hides_body or is_torso_skin(skin)):
-        return {named, _BODY_NIF_PARTITIONS[0][female]}
-    return {named}
+        files.add(body)
+    if named == body and _weighted_to(skin, b'Toe0'):
+        files.add(feet)
+    return files
 
 
 def _with_neighbors(bones: set) -> set:
@@ -153,7 +167,8 @@ def collect_skin_info(data, src_path: str = '', hides_body: bool = False) -> dic
     """The source body skin of a retargeted piece, by the Skyrim body file that replaces it.
 
     Runs after the bone rename, on Skyrim names and places. `hides_body`: the piece claims the torso or legs.
-    Each file maps to {'bones', 'sections' (bones per shape), 'section_tris' (corners per shape)}.
+    Each file maps to {'bones', 'sections' (bones per shape), 'section_tris' (corners per shape), 'shod' (feet to draw
+    onto the source's, which the body's texture covered)}.
     """
     result: dict = {}
     for block in (b for root in data.roots if root is not None for b in root.tree() if is_body_skin_geometry(b)):
@@ -163,9 +178,10 @@ def collect_skin_info(data, src_path: str = '', hides_body: bool = False) -> dic
         if not bones:
             continue
         verts = _forward_skin_verts(block)
-        for nif_name in _body_nifs(_diffuse(block), skin, hides_body):
+        for nif_name in body_nifs(_diffuse(block), skin, hides_body):
             entry = result.setdefault(nif_name, {'bones': set(), 'sections': [], 'section_tris': []})
             entry['bones'] |= _with_neighbors(bones)
+            entry['shod'] = 'foot' not in _diffuse(block) and nif_name in _FEET_NIFS
             entry['sections'].append(set(bones))
             if verts:
                 entry['section_tris'].append(np.array(verts)[geom_triangles(block)])
@@ -212,6 +228,9 @@ def partition_skin_info(fill, female: bool, race=None) -> dict:
 #: Source triangles compared per chunk in the proximity clip, bounding its memory.
 _SURFACE_CHUNK = 256
 
+#: Height over which a foot drawn onto the source's eases back to Skyrim's below the leg seam.
+_ANKLE = 4.0
+
 #: How far off the source skin a patch ringed by kept skin may lie. See: docs/commentary/asset_convert_armor.md#ringed-skin
 _RINGED_REACH = 10.0
 
@@ -231,6 +250,22 @@ def _proximity_mask(points, section_tris, threshold: float) -> np.ndarray:
         closest = closest_point_on_triangles(pts, chunk[None, :, 0], chunk[None, :, 1], chunk[None, :, 2])
         near[left] = (((closest - pts) ** 2).sum(axis=2) < threshold ** 2).any(axis=1)
     return near
+
+
+def _shod(clip_result, surface: np.ndarray, shift: np.ndarray):
+    """A clipped foot drawn onto the source's own foot skin (`surface`, (n,3,3) corners), so it fits the shoe.
+
+    Its top `_ANKLE` units ease back to Skyrim's foot, which meets the leg there. `shift` places the clip's vertices.
+    See: docs/commentary/asset_convert_armor.md#body-splice-files
+    """
+    points = np.array(clip_result[0]) + shift
+    closest = np.empty_like(points)
+    for i, point in enumerate(points):
+        near = closest_point_on_triangles(point[None], surface[:, 0], surface[:, 1], surface[:, 2])
+        closest[i] = near[((near - point) ** 2).sum(axis=1).argmin()]
+    share = ((points[:, 2].max() - points[:, 2]) / _ANKLE).clip(0, 1)[:, None]
+    fitted = points + (closest - points) * share - shift
+    return ([tuple(v) for v in fitted.tolist()], *clip_result[1:])
 
 
 def clip_body_geom(ss, section_tris: list = None, proximity_threshold: float = 6.0,
@@ -744,6 +779,8 @@ def _splice_nif(nif_name: str, info: dict, armor, sk_skel, fill_body_part) -> li
         if clip_result is None:
             continue
         t = ss.shape.translation
+        if info.get('shod') and section_tris:
+            clip_result = _shod(clip_result, np.concatenate(section_tris), np.array([t.x, t.y, t.z]))
         clip_result = drop_armor_covered_tris(clip_result, armor_surf, (t.x, t.y, t.z))
         parts = []
         if section_tris:

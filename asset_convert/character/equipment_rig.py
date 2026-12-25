@@ -34,7 +34,7 @@ from asset_convert.character.prn_skin import (BODY_PART_FALLBACK_PRN_BONE,
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                       collect_skin_info,
                                                       strip_body_skin_geometry)
-from asset_convert.character.wearable_plan import (HELD_PRN, mesh_is_ammo, mesh_is_female, mesh_is_fist_weapon,
+from asset_convert.character.wearable_plan import (HELD_PRN, mesh_is_ammo, mesh_is_childs, mesh_is_female, mesh_is_fist_weapon,
                                                    mesh_weapon_prn)
 from asset_convert.character.skin_retarget import (dominant_body_part, local_for_world, m44_to_np,
                                                    regen_skin_partition,
@@ -712,9 +712,10 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
                             morrowind=morrowind)
     stats['bones_remapped'] += remap_bone_names(data)
 
-    claimed = {authored_bp, *(authored_allowed or ())}
-    body_nibs = collect_skin_info(data, src_path, bool(claimed & _BODY_SLOTS))
-    strip_body_skin_geometry(data)
+    claimed, body_nibs = {authored_bp, *(authored_allowed or ())}, {}
+    if not mesh_is_childs():
+        body_nibs = collect_skin_info(data, src_path, bool(claimed & _BODY_SLOTS))
+        strip_body_skin_geometry(data)
 
     prn_head_ids = set()
     if prn_block_ids and not hair:

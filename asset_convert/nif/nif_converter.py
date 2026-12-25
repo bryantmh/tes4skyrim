@@ -51,6 +51,7 @@ from asset_convert.nif.trigger_volume import (LIVING_ONLY_EXTRA, write_actor_twi
                                               write_living_only_twin)
 from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path, texture_rel_path
 from asset_convert.nif.shaders import CREATURE_MESH, master_texture_roots, resolve_source_texture
+from asset_convert.character.child_skin_falloutnv import wear_child_skin
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                      collect_skin_info,
                                                      splice_body_geometry,
@@ -1040,6 +1041,9 @@ def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset, race=None
     See: docs/commentary/asset_convert_armor.md#morrowind-skin-fill
     """
     if body_nibs is None:
+        return
+    if wp.mesh_is_childs():
+        wear_child_skin(data)
         return
     fill = wp.mesh_skin_fill()
     if not body_nibs:

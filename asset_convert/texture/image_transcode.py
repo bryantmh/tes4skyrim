@@ -50,13 +50,22 @@ def _rect_header(w, h, linear_size, mip_count, fourcc):
     return bytes(hdr)
 
 
-def encode_dds(img: Image.Image) -> bytes:
+def _halved(img: Image.Image, coverage: bool) -> Image.Image:
+    """The next mip level; color is weighted by alpha only when alpha is `coverage`."""
+    size = max(1, img.size[0] // 2), max(1, img.size[1] // 2)
+    if coverage:
+        return img.resize(size, Image.LANCZOS)
+    return Image.merge('RGBA', [band.resize(size, Image.LANCZOS) for band in img.split()])
+
+
+def encode_dds(img: Image.Image, coverage: bool = True) -> bytes:
     """DXT1/DXT5 DDS bytes with a full mip chain, from any PIL image.
 
     DXT5 is chosen only when the alpha channel carries real transparency; an
     opaque or alpha-less source halves in size as DXT1. A side that is not a
     multiple of 4 is resampled up to one, as Skyrim's D3D11 rejects such a
-    block-compressed texture. See: docs/commentary/asset_convert_texture.md#loose-tgabmp-textures
+    block-compressed texture. `coverage` is False when alpha is data, not opacity
+    (a normal map's shine), so color stays unweighted. See: docs/commentary/asset_convert_texture.md#loose-tgabmp-textures
     """
     rgba = img.convert('RGBA')
     size = tuple((side + 3) & ~3 for side in rgba.size)
@@ -72,8 +81,7 @@ def encode_dds(img: Image.Image) -> bytes:
         mips.append(_encode_mip(np.asarray(cur, dtype=np.uint8), with_alpha))
         if cur.size == (1, 1):
             break
-        cur = cur.resize((max(1, cur.size[0] // 2), max(1, cur.size[1] // 2)),
-                         Image.LANCZOS)
+        cur = _halved(cur, coverage)
 
     return _joined(w, h, mips, with_alpha)
 
@@ -108,7 +116,7 @@ def transcode_bytes(data: bytes, name: str) -> 'bytes | None':
     """The DDS of the .tga/.bmp bytes `data`; None, reported under `name`, when it cannot be decoded."""
     try:
         with Image.open(io.BytesIO(data)) as img:
-            return encode_dds(img)
+            return encode_dds(img, not name.lower().rsplit('.', 1)[0].endswith('_n'))
     except Exception as exc:
         print(f"    {name}: {exc}")
         return None

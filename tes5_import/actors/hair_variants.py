@@ -8,7 +8,7 @@ variants it only adds where the master's plan lacks them).
 See: docs/commentary/asset_convert_armor.md#hair-variants-follow-the-wearer
 """
 
-from asset_convert.character.hair_plan import (RACE_FAMILY, build_plan, hair_entry,
+from asset_convert.character.hair_plan import (CHILD, RACE_FAMILY, build_plan, hair_entry,
                                                is_own, wearer_variant)
 from ..base.text_reader import get_float, get_formid
 
@@ -16,13 +16,18 @@ from ..base.text_reader import get_float, get_formid
 _PLAN: dict = {}
 #: this run's export folder, as build_plan was given it.
 _EXPORT: list = []
+#: 24-bit FormIDs of the source's child races, for this run.
+_CHILDREN: set = set()
 
 
 def load(export_dir) -> dict:
     """Index this plugin's hair plan (masters included); returns it."""
     _PLAN.clear()
     _EXPORT[:] = [export_dir]
-    _PLAN.update(build_plan(export_dir).hairs)
+    plan = build_plan(export_dir)
+    _PLAN.update(plan.hairs)
+    _CHILDREN.clear()
+    _CHILDREN.update(fid for fid, race in plan.races.items() if race.family == CHILD)
     return _PLAN
 
 
@@ -43,8 +48,9 @@ def owned_here(e: dict) -> bool:
 
 def npc_variant(e: dict, rec: dict, race_edid: str, gender: str):
     """The variant an NPC_ record wears: its length, gender and race's head family."""
-    return wearer_variant(e, get_float(rec, 'LNAM.HairLength', 0.0),
-                          gender == 'Female', RACE_FAMILY.get(race_edid, 'human'))
+    child = get_formid(rec, 'RNAM.Race') & 0x00FFFFFF in _CHILDREN
+    return wearer_variant(e, get_float(rec, 'LNAM.HairLength', 0.0), gender == 'Female',
+                          CHILD if child else RACE_FAMILY.get(race_edid, 'human'))
 
 
 def master_extras() -> dict:

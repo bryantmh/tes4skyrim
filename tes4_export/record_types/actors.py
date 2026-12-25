@@ -296,6 +296,7 @@ def export_FACT(rec: Record) -> list:
 
 
 def export_RACE(rec: Record) -> list:
+    """A RACE's KEY=VALUE lines."""
     lines = []
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
@@ -372,17 +373,18 @@ def export_RACE(rec: Record) -> list:
 
     _emit_race_parts(lines, rec)
 
-    # FGGS/FGGA/FGTS - race-level FaceGen vectors.  A race either ships its
-    # own skin textures (FGTS all zero) or shares another race's textures and
-    # recolors them with a non-zero FGTS.  This is the authored source for
-    # the skin tone of every shared-texture race (High Elf gold, Redguard
-    # brown, Nord pale...), so it must survive export.
-    for sig in ("FGGS", "FGGA", "FGTS"):
-        sub = get_subrecord(rec, sig)
-        if sub and sub.data:
-            lines.append(f"{sig}={sub.data.hex()}")
-
+    _emit_race_facegen(lines, rec)
     return lines
+
+
+def _emit_race_facegen(lines: list, rec: Record) -> None:
+    """The race's mean face (raw hex): Oblivion has one, Fallout a male then a female one (`Female.FGGS`...).
+
+    See: docs/commentary/asset_convert_facegen.md#where-color-actually-lives
+    """
+    for sig in ("FGGS", "FGGA", "FGTS"):
+        faces = [sub.data.hex() for sub in get_all_subrecords(rec, sig) if sub.data]
+        lines.extend(f"{key}={face}" for key, face in zip((sig, f"Female.{sig}"), faces))
 
 
 def _emit_race_parts(lines: list, rec: Record):
@@ -391,10 +393,11 @@ def _emit_race_parts(lines: list, rec: Record):
     The layout is positional, not keyed: NAM0 opens the face-part block and
     NAM1 the body-part block, the latter split into MNAM (male) and FNAM
     (female) sections.  Within a block each part is INDX followed by its
-    MODL/ICON, so the subrecords must be walked in order.
+    MODL/ICON, so the subrecords must be walked in order.  Fallout splits
+    both blocks; its body parts are `MaleBody`/`FemaleBody`.
     """
     section = None   # 'face' | 'male' | 'female'
-    index = None
+    index, gendered_face, kind = None, False, 'Part'
     for sub in rec.subrecords:
         t = sub.type
         if t == "NAM0":
@@ -402,8 +405,10 @@ def _emit_race_parts(lines: list, rec: Record):
             continue
         if t == "NAM1":
             section, index = None, None
+            kind = 'Body' if gendered_face else 'Part'
             continue
         if t == "MNAM":
+            gendered_face = gendered_face or section == 'face'
             section, index = "male", None
             continue
         if t == "FNAM":
@@ -420,7 +425,7 @@ def _emit_race_parts(lines: list, rec: Record):
             val = get_string(sub)
             if val:
                 key = "Model" if t == "MODL" else "Texture"
-                lines.append(f"{section.capitalize()}Part[{index}].{key}"
+                lines.append(f"{section.capitalize()}{kind}[{index}].{key}"
                              f"={escape_value(val)}")
 
 

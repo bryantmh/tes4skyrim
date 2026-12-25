@@ -610,7 +610,7 @@ class TestConverters:
         from tes5_import.actors.npc_face_mapper import _pick_skin_tone
 
         def tone(race, gender='Male'):
-            _, rgb, _ = _pick_skin_tone(race, gender, 0x00000500)
+            rgb = _pick_skin_tone(race, gender)
             h, s, _v = colorsys.rgb_to_hsv(*[c / 255.0 for c in rgb])
             luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
             return rgb, h * 360.0, s, luma

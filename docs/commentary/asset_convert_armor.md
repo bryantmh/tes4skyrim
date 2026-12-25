@@ -253,6 +253,18 @@ filled by `hair_plan.plugin_source_heads`), and both the skinned path
 (`body_wrap._fit_head_gear`) and the rigid Prn path
 (`head_gear.fit_prn_head_blocks`) fit through it when the destination is Skyrim.
 
+### <a id="children-hair"></a>Children's hair sits on Skyrim's child head
+
+Fallout's child races (RACE `DATA` flag 0x4: Caucasian, Hispanic, Asian and African
+American child) wear hair modeled on `HeadChild.NIF`/`HeadChildFemale.NIF`. Fitted to
+the grown Skyrim head like every other hair, it sank into `ChildHead.nif`: Little
+Lamplight's girls were bald with a few dark patches. A child is now a head family of
+its own (`hair_plan.CHILD`), so a hair a child wears gets an extra variant (`__ch`,
+EditorID suffix `Kid`: `HairMessy01Child` is a hair of its own, valid races `HeadPartsChildren` 0x000A803C). Its mesh is
+carried by the same head-to-head mapping the baked faces use
+(`HeadTransfer.seated`), which keeps each vertex's distance from the skin. The hairs
+grown people share with children (`HairBun`, `HairDefault`) keep their grown variant.
+
 ### <a id="race-packs"></a>Race packs: beast hair fits through its own head pair
 
 **Code:** `asset_convert/character/race_packs.py` (read by `head_fit` and `hair_plan`).
@@ -971,7 +983,7 @@ visible fault was traced to it: the white or blue skin on the enchanted arena ra
 
 ## <a id="body-splice-files"></a>Which body file replaces a source skin shape
 
-**Code:** `_body_nifs` in `skin_replacement.py`.
+**Code:** `body_nifs` in `skin_replacement.py`.
 
 The skin's texture names the file (`upperbody`, `leg`, `hand`, `foot`), but Oblivion textures whole legs, and Nehrim
 whole torsos, with `footmale.dds`/`footfemale.dds`. Taken literally the splice brought back only Skyrim's feet:
@@ -979,6 +991,14 @@ whole torsos, with `footmale.dds`/`footfemale.dds`. Taken literally the splice b
 texture also draws from the body file when the piece claims slot 32 or 49 (it hides that body, so what the source
 showed of it must come back), or when its bones are torso bones. Gauntlets and boots claim neither, and keep to the
 named file: calf skin baked into boots would show through greaves.
+
+Fallout paints the feet on the body texture (`UpperBodyMale.dds`), and Skyrim's body file ends at the ankle, so an
+outfit showing bare feet got none: Little Lamplight's sandals walked on their own below cut-off ankles. A body-textured
+skin with vertices on the toe bones therefore draws from the feet file too. That is 21 worn meshes of Fallout 3 and 31
+of New Vegas (children's outfits, raider armor 03 and 04, Doctor Li, the 1950s dresses, underwear) and none of
+Oblivion's 968, whose toe skin always carries a foot texture. Skyrim's foot is larger than a child's
+shoe and showed through it, so such a foot is drawn onto the source's own foot skin (`_shod`), which its shoe was
+modeled around, and eases back to Skyrim's over the top 4 units, where it meets the leg.
 
 ## <a id="exact-skin-cut"></a>Exact cut along a reference body's part border
 

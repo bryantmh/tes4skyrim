@@ -27,7 +27,7 @@ from asset_convert.game_paths import (active_borrowed, ascii_dest, namespace_for
 from asset_convert.sources import base_plugins, source_files, source_registry, stage_stamp
 from asset_convert.nif import grass_profile
 from asset_convert.nif import morroblivion_textures
-from asset_convert.character import hair_pipeline
+from asset_convert.character import hair_layers, hair_pipeline, head_parts_falloutnv
 from asset_convert.texture import landscape_normals
 from asset_convert.collision import mesh_scan_fragments
 from asset_convert.nif import magic_art, nif_batch
@@ -394,6 +394,7 @@ def _profile_hair_and_grass(rec_dir, plugin_dir, stats, skip_hair,
     print("  Hair and grass...")
     if not skip_hair:
         stats['hair'] = hair_pipeline.run(rec_dir, plugin_dir / 'meshes')
+        stats['head_parts'] = head_parts_falloutnv.run(rec_dir, plugin_dir / 'meshes')
     processed, modified, missing = grass_profile.run(
         rec_dir, plugin_dir / 'meshes', master_meshes,
         plugin_dir.parent / MOD_NAME / 'meshes' if is_hybrid(rec_dir) else None)
@@ -416,7 +417,8 @@ def _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir):
 
     Uncompressed formats Skyrim cannot read become BGRA, truncated mip chains
     keep their whole levels, DXT1 landscape normals gain a real alpha mask,
-    and a diffuse whose alpha became a `_p` height map drops to DXT1. Only the
+    a diffuse whose alpha became a `_p` height map drops to DXT1, and hair gets
+    its strand layer. Only the
     namespace's ROOT plugin writes the shared `default_n.dds`. Every pass runs
     AFTER the copy, so a re-copy cannot resurrect the originals and re-running
     is a no-op.
@@ -430,6 +432,7 @@ def _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir):
     stats['textures_copied'] = len(jobs)
     print(f"  Textures: {len(jobs)} files -> {tex_dst}")
     copy_repaired(jobs, tex_dst, stats)
+    stats['hair_layers'] = hair_layers.run(tex_src, tex_dst)
     if owns_namespace(rec_dir):
         landscape_normals.write_default_normal(tex_dst.parent)
 
@@ -522,4 +525,3 @@ if __name__ == '__main__':
                     extract_dir=args.extract_dir, output_dir=args.output_dir)
     else:
         parser.print_help()
-

@@ -120,6 +120,22 @@ def owned_source(path):
     return next((view.own[key] for view in views if key in view.own), None)
 
 
+def shipped(path):
+    """The bytes of `path` as its game shipped it, a mod's loose replacer passed over; None if absent.
+
+    See: docs/commentary/asset_convert_facegen.md#shipped-faces
+    """
+    views, key = locate(path)
+    src = next((src for view in views if (src := view.shipped(key)) is not None), None)
+    return None if src is None else read_source(src)
+
+
+def archived(path) -> bool:
+    """Whether the game's own archives hold `path`."""
+    views, key = locate(path)
+    return any(view.archived(key) for view in views)
+
+
 def exists(path) -> bool:
     """Whether `path` is a real file or a source the plugin's view holds."""
     return source(path) is not None

@@ -146,9 +146,8 @@ def _shell_race(lvlc_rec: dict, crea_by_fid: dict, npc_by_fid: dict,
 
         npc = npc_by_fid.get(fid)
         if npc is not None:
-            from ..base.constants import DEFAULT_RACE, RACE_MAP
-            edid = tes4_race_edid(get_formid(npc, 'RNAM.Race'), 'Imperial')
-            return RACE_MAP.get(edid, DEFAULT_RACE)
+            from ..record_types.actor_common import resolve_npc_race
+            return resolve_npc_race(npc)[1]
 
         child = lvlc_by_fid.get(fid)
         if child is not None:

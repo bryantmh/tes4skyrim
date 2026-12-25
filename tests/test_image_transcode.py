@@ -18,3 +18,11 @@ def test_sides_round_up_to_whole_blocks():
     for size, want in (((219, 96), (220, 96)), ((44, 63), (44, 64)), ((1, 1), (4, 4)), ((64, 32), (64, 32))):
         img = Image.fromarray(np.full((size[1], size[0], 4), 200, np.uint8), 'RGBA')
         assert _dims(encode_dds(img)) == want
+
+
+def test_a_normal_maps_color_does_not_fade_with_its_shine():
+    """Alpha that is data leaves every mip's color as it was; weighted by it, a matte normal map turned to noise."""
+    flat = Image.new('RGBA', (16, 16), (128, 128, 255, 1))
+    data = encode_dds(flat, coverage=False)
+    last = np.frombuffer(data[-16:], '<u2')[4]
+    assert (last >> 11, last & 31) == (16, 31)

@@ -284,3 +284,11 @@ def test_each_real_path_copy_of_an_archived_source_is_its_own_file(tmp_path):
     first, second = (source_files.real_path(path, tmp_path / 'scratch') for _ in range(2))
     assert first != second and first.read_bytes() == second.read_bytes() == b'archived b'
     source_files.forget()
+
+
+def test_a_shipped_file_passes_over_its_loose_replacer():
+    """`source` gives the mod's file, `shipped` the archive's; a master's archive is found the same way."""
+    master = source_view.SourceView('Base.esm', {'meshes\\head.tri': 'loose'}, [], None, {'meshes\\head.tri': 'archived'})
+    view = source_view.SourceView('Add.esp', {}, [master])
+    assert (view.source('meshes/head.tri'), view.shipped('meshes/head.tri')) == ('loose', 'archived')
+    assert view.shipped('meshes/other.tri') is None

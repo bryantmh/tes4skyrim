@@ -15,6 +15,7 @@ from ..tes4_reader import (Record, get_all_subrecords,
                            get_subrecord)
 from .destruction_falloutnv import emit_destruction
 from .effect_shader_falloutnv import emit_effect_shader_deltas
+from .face_falloutnv import emit_npc_head_parts, export_HEADPART
 from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
 from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_radiation, emit_water_deltas,
@@ -455,6 +456,7 @@ def _emit_npc_deltas(lines: list, rec: Record):
     _emit_actor_acbs(lines, rec)
     _emit_actor_aidt(lines, rec)
     _emit_actor_template(lines, rec)
+    emit_npc_head_parts(lines, rec)
     data = get_subrecord(rec, "DATA")
     if not data or len(data.data) < 11:
         return
@@ -1023,6 +1025,7 @@ FALLOUT_BASE_EXPORTERS = {
     "AVIF": export_ACTOR_VALUE,
     "BPTD": export_BODYPARTDATA,
     "DEBR": export_DEBRIS,
+    "HDPT": export_HEADPART,
     "LVLN": export_LEVELED_NPC,
     "MESG": export_MESSAGE,
     "PROJ": export_PROJECTILE,

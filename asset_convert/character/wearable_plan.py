@@ -33,7 +33,8 @@ from pathlib import Path
 from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, head_slots,
                                                         hidden_skin, part_slots, sided_slot)
 from asset_convert.character.skyrim_overrides import SBP_35_AMULET, SBP_36_RING
-from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, cap_bodies, uses_weight_slider
+from asset_convert.character.wearable_plan_falloutnv import (biped_bit_body_parts, cap_bodies, uses_weight_slider,
+                                                             with_childrens)
 from asset_convert.character.worn_flags import worn_flags
 from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS, HAND_TO_HAND_TYPE, HOLSTER_NODE
@@ -97,6 +98,8 @@ FEMALE = 16
 MALE = 32
 #: Named as an AMMO model: hangs on the QUIVER node when its NIF carries no Prn.
 QUIVER = 64
+#: Worn by children alone: fitted flat, its own skin kept.
+CHILD = 128
 
 #: Morrowind WPDT type -> Prn (Oblivion's vocabulary). See: docs/commentary/asset_convert_armor.md#morrowind-weapons
 MORROWIND_WEAPON_PRN = {0: 'WeaponDagger', 1: 'WeaponSword', 2: 'BackWeapon',
@@ -329,11 +332,11 @@ def merge_sibling(plan: dict, sibling: dict) -> None:
             plan[k] = plan.get(k, 0) | v
 
 
-def _want_wearable(rec: dict, want) -> None:
+def _want_wearable(rec: dict, want, childs: bool = False) -> None:
     """Ask `want` for one wearable record's meshes.
 
     Worn models get `_0`/`_1` when the slider applies, else the plain mesh, always with WORN and
-    the gender; the ground model is the plain mesh, falling back across genders to the worn one
+    the gender, or CHILD for a child's (`childs`); the ground model is the plain mesh, falling back across genders to the worn one
     exactly as `convert_ARMO` picks it.
     """
     male_biped = rec.get('Male.BipedModel.MODL', '').strip()
@@ -341,8 +344,9 @@ def _want_wearable(rec: dict, want) -> None:
     male_world = rec.get('Male.WorldModel.MODL', '').strip()
     female_world = rec.get('Female.WorldModel.MODL', '').strip()
     worn_flags = WORN | ((W0 | W1) if uses_weight_slider(rec) else BASE)
-    want(male_biped, worn_flags | MALE)
-    want(female_biped or male_biped, worn_flags | FEMALE)
+    male, female = (CHILD, CHILD) if childs else (MALE, FEMALE)
+    want(male_biped, worn_flags | male)
+    want(female_biped or male_biped, worn_flags | female)
     want(male_world or male_biped or female_world or female_biped, BASE)
     want(female_world, BASE)
 
@@ -395,8 +399,8 @@ def build_plan(export_dir, _seen=None) -> dict:
             key = norm_model_path(path)
             plan[key] = plan.get(key, 0) | flags
 
-    for rec in _wearables(export_dir):
-        _want_wearable(rec, want)
+    for rec, childs in with_childrens(_wearables(export_dir)):
+        _want_wearable(rec, want, childs)
 
     _want_ammo(export_dir, want)
     _want_cap_bodies(export_dir, want)
@@ -487,6 +491,11 @@ def mesh_is_female(src_path) -> bool:
     v = _LATCH[0]
     female = bool(v & FEMALE) and not v & MALE
     return female or '/f/' in str(src_path).replace(chr(92), '/').lower()
+
+
+def mesh_is_childs() -> bool:
+    """True if only children wear the NIF being converted."""
+    return bool(_LATCH[0] & CHILD) and not _LATCH[0] & (MALE | FEMALE)
 
 
 def mesh_is_ammo() -> bool:

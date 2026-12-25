@@ -60,7 +60,7 @@ from asset_convert.character.skyrim_overrides import (
 # ---------------------------------------------------------------------------
 from asset_convert.character.skyrim_overrides_falloutnv import (
     FALLOUT_SKELETON_MARKERS, bone_map_for, is_fallout_skeleton)
-from asset_convert.character.wearable_plan import mesh_is_female
+from asset_convert.character.wearable_plan import mesh_is_childs, mesh_is_female
 from asset_convert.character.dismember_falloutnv import authored_cap_partitions
 
 _GENERATED_DIR = paths.GENERATED
@@ -1255,7 +1255,7 @@ def retarget_skin_to_skyrim(data, src_path: str = '', prn_out: set | None = None
     bake_geoms_to_bind_pose(skinned_geoms, skel_root, ob_skel)
     bind = _morrowind_arm_fit().bind_vertices(skinned_geoms, skel_root) if morrowind else None
     _deform_vertices(skinned_geoms, skel_root, ob_skel, female, morrowind,
-                     (allow_wrap, weight, race))
+                     (allow_wrap and not mesh_is_childs(), weight, race))
     if morrowind:
         _morrowind_arm_fit().seat_arms(skinned_geoms, skel_root, bind, (ob_skel, sk_skel),
                                        load_animation_deltas(ob_skel))

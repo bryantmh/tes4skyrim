@@ -32,7 +32,7 @@ def race_faction(race_fid: int) -> int:
     return _faction_by_race.get(race_fid, 0)
 
 
-def _races(by_type: dict, master_export: dict) -> dict:
+def races_in_scope(by_type: dict, master_export: dict) -> dict:
     """{output-space FormID: RACE record}, this plugin's own overriding its masters'."""
     races = {remap_formid(int(k, 16), is_own_id=True): r
              for k, r in records_of(master_export, 'RACE')}
@@ -63,7 +63,7 @@ def build_race_factions(by_type: dict, ctx, writer) -> None:
     _faction_by_race.clear()
     master_index = getattr(ctx, 'master_index', None)
     by_edid = {}
-    for race_fid, rec in sorted(_races(by_type, getattr(ctx, 'master_export', None)).items()):
+    for race_fid, rec in sorted(races_in_scope(by_type, getattr(ctx, 'master_export', None)).items()):
         edid = get_str(rec, 'EditorID')
         if not edid or not is_authored_race(race_fid):
             continue

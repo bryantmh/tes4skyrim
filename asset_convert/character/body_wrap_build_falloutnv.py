@@ -38,7 +38,7 @@ _BUST_WHOLE, _BUST_END = 4.0, 9.0
 _BUST_LIFT = 1.7
 
 
-def _read_body(path):
+def read_body(path):
     """A body NIF without its gore-cap shapes."""
     data = read_nif(source_files.read_bytes(str(path)))
     caps = [b for b, _r in iter_skinned_geoms(data) if is_cap_skin(b.skin_instance)]
@@ -51,7 +51,7 @@ def _read_body(path):
 
 def body_groups(gender: str) -> dict:
     """{wrap group: [(name, factory of a fresh Data)]} of the female body, feet uncut; {} for the male."""
-    return {group: [(name, partial(_read_body, _BODY_DIR / name)) for name in names]
+    return {group: [(name, partial(read_body, _BODY_DIR / name)) for name in names]
             for group, names in _BODY_PARTS.items() if gender == 'female'}
 
 

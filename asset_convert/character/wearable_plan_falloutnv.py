@@ -46,6 +46,22 @@ def uses_weight_slider(rec: dict) -> bool:
     return bool(flags & (_SLIDER_BITS['DNAM.DR' in rec] | _AMULET_BIT * morrowind))
 
 
+#: What the EditorID of a Fallout child's outfit starts with.
+_KID = 'KID'
+
+
+def with_childrens(wearables) -> list:
+    """[(record, whether only children wear it)]: named a KID's, or sharing the men's mesh of one that is (the player's
+    child outfit in Tranquility Lane).
+
+    See: docs/commentary/asset_convert_falloutnv.md#childrens-clothes
+    """
+    wearables = list(wearables)
+    model = lambda rec: rec.get('Male.BipedModel.MODL', '').lower()
+    kids = {model(rec) for rec in wearables if rec.get('EditorID', '').startswith(_KID)} - {''}
+    return [(rec, model(rec) in kids) for rec in wearables]
+
+
 #: FO3/FNV RACE DATA flag bit 0: playable.
 _RACE_PLAYABLE = 1
 

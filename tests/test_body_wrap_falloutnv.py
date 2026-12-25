@@ -5,6 +5,7 @@ See: docs/commentary/asset_convert_falloutnv.md#fnv-body-fitting
 
 import numpy as np
 
+from asset_convert.character.wearable_plan_falloutnv import with_childrens
 from asset_convert.character import body_wrap
 from asset_convert.character.body_wrap_build_falloutnv import match_bust, split_feet
 from asset_convert.character.skin_retarget import (SKEL_FALLOUT, SKEL_OBLIVION, load_skeleton, source_game)
@@ -48,3 +49,11 @@ def test_fitted_bust_sits_as_high_as_skyrims():
     chest = np.flatnonzero(body & (src[:, 0] > 2) & (src[:, 0] < 9) & (src[:, 2] > 88))
     peak = chest[src[chest, 1] > src[chest, 1].max() - 0.6]
     assert 97.0 < dst[peak, 2].mean() < 101.0
+
+
+def test_only_a_kids_outfit_is_a_childs():
+    """A KID record and one sharing its men's mesh are a child's; the grown suit it lends a girl is not."""
+    suit = {'EditorID': 'VaultSuit101', 'Male.BipedModel.MODL': 'suitm.nif', 'Female.BipedModel.MODL': 'suitf.nif'}
+    kid = {'EditorID': 'KIDOutfit', 'Male.BipedModel.MODL': 'Kid.nif', 'Female.BipedModel.MODL': 'suitf.nif'}
+    player = {'EditorID': 'MQ04PlayerOutfit', 'Male.BipedModel.MODL': 'kid.NIF'}
+    assert [childs for _rec, childs in with_childrens([suit, kid, player])] == [False, True, True]

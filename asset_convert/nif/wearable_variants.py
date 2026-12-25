@@ -67,7 +67,9 @@ def write_weight_variants(data, buf, src_path, dst_path, src_meshes_dir,
 
 
 def _to_weight1(data, src_path, female: bool) -> bool:
-    """Move the weight-0 mesh onto the weight-1 body, topology unchanged; False when nothing moved."""
+    """Move the weight-0 mesh onto the weight-1 body, topology unchanged; False when nothing moved, as for a child's."""
+    if wp.mesh_is_childs():
+        return False
     if is_pendant(src_path):
         return pendant_to_weight1(data, female)
     on_skin = skin_places(data, female)

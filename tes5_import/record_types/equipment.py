@@ -55,7 +55,7 @@ from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, arma_coverage_tab
                                   embedded_node_subs, first_addon_write, gun_flags2, gun_speed, weapon_flags)
 from asset_convert.character.wearable_plan_falloutnv import uses_weight_slider
 from asset_convert.character.worn_flags import worn_flags
-from .race_falloutnv import SKYRIM_CHILD_RACES, child_wears
+from .race_falloutnv import WEARER_RACES
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
 from .thrown_morrowind import add_thrown_round, arrow_projectile
 from .thrown_morrowind import refine_anim_type as refine_thrown_anim_type
@@ -784,16 +784,16 @@ def _arma_models(rec: dict, beast_race, use_slider: bool) -> bytes:
         for sig, path, beast in models if path)
 
 
-def _arma_races(beast_race, exclude_beast_races: bool, child: bool = False) -> bytes:
-    """MODL[]: the additional races that can wear the armature; `child` adds Skyrim's child races."""
+def _arma_races(beast_race, exclude_beast_races: bool) -> bytes:
+    """MODL[]: the additional races that can wear the armature; in Fallout children and elders wear anything."""
     if beast_race:
         race_list = ARMA_BEAST_RACES[beast_race][1]
     elif exclude_beast_races:
         race_list = ARMA_ADDITIONAL_RACES_NONBEAST
     else:
         race_list = ARMA_ADDITIONAL_RACES
-    if child:
-        race_list = [*race_list, *SKYRIM_CHILD_RACES.values()]
+    if is_fallout_source() and not beast_race:
+        race_list = [*race_list, *WEARER_RACES]
     return b''.join(pack_formid_subrecord('MODL', race_fid) for race_fid in race_list)
 
 
@@ -858,8 +858,7 @@ def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
     priority = arma_priority(tes5_biped)
     subs += _arma_dnam(use_slider, priority)
     subs += _arma_models(rec, beast_race, use_slider)
-    subs += _arma_races(beast_race, exclude_beast_races,
-                        not beast_race and child_wears(rec))
+    subs += _arma_races(beast_race, exclude_beast_races)
     if tes4_biped & _TES4_FOOT:
         subs += pack_formid_subrecord('SNDD', _FOOTSTEP_SETS.get(armor_type, CLOTHING_FOOTSTEP_SET))
     return pack_record('ARMA', arma_fid, 0, subs)
