@@ -10,8 +10,8 @@ _PLAYABLE_RACE = 0x8000025C
 
 
 def test_races_draw_right_hand_and_pauldrons_in_first_person():
-    """A race drawing hands in first person gains 59 and the pauldrons' 57/58, nothing else."""
-    assert extended(_PLAYABLE_RACE, EXTRAS['RACE']) == _PLAYABLE_RACE | (1 << 27) | (1 << 28) | (1 << 29)
+    """A race drawing hands in first person gains 59, the right forearm 60 and the pauldrons' 57/58, nothing else."""
+    assert extended(_PLAYABLE_RACE, EXTRAS['RACE']) == _PLAYABLE_RACE | (1 << 27) | (1 << 28) | (1 << 29) | (1 << 30)
 
 
 def test_items_never_gain_pauldron_slots():

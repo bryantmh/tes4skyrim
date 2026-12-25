@@ -119,6 +119,7 @@ PHASE_STEPS: dict[str, list[str]] = {
     "phase_speedtrees":         ["3. SpeedTrees"],
     "phase_creatures":          ["4. Creatures"],
     "phase_import":             ["5. Import"],
+    "phase_faces":              ["5. Import"],
     "phase_sounds":             ["6. Sounds"],
     "phase_scripts":            ["7. Scripts"],
     "phase_compile":            ["7. Scripts"],

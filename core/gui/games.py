@@ -19,10 +19,11 @@ import version as version_info
 from asset_convert.sources import mod_ingest, source_files, source_registry
 from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_folders
 from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_index
+from core import gauntlet_option
 from core.collision_options import OBLIVION_PLUGINS
 from core.gui import eta, mods, remaster
 from core.gui.config import EXPORT_DIR, STEPS, load_config, scan_plugins
-from output_layout import FINISHED_DIR_NAME, asset_root, paths
+from output_layout import record_dir, FINISHED_DIR_NAME, asset_root, paths
 from source_paths import find_game_path, installed_game_dirs
 from tes4_export.export_redguard import CONFIG_KEY as REDGUARD_KEY
 from tes4_export.export_redguard import REDGUARD_NAME
@@ -322,6 +323,10 @@ def _row(name: str, path, origin: str, mod, base: bool, root: bool, tes3: bool,
          parts: bool = False) -> dict:
     """One plugin's row: out of date only when it owes a step it can and would run."""
     status, owed = _plan_status(name)
+    changed = [] if tes3 or status == "new" else gauntlet_option.owed(
+        record_dir(EXPORT_DIR, name), load_config().get(gauntlet_option.CONFIG_KEY) is True)
+    if set(changed) - set(owed):
+        status, owed = "out", [k for k in STEP_KEYS if k in {*owed, *changed}]
     available = _available(name, mod, tes3)
     if status == "out" and not set(owed) & available:
         status = "ok"

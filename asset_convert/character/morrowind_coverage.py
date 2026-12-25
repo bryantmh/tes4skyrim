@@ -22,13 +22,13 @@ from typing import NamedTuple
 from asset_convert.character.skyrim_overrides import (SBP_30_HEAD, SBP_32_BODY, SBP_33_HANDS, SBP_34_FOREARMS,
                                                       SBP_37_FEET, SBP_38_CALVES,
                                                       SBP_49_LOWER_BODY, SBP_57_LEFT_PAULDRON,
-                                                      SBP_58_RIGHT_PAULDRON, SBP_59_RIGHT_HAND)
+                                                      SBP_58_RIGHT_PAULDRON, SBP_59_RIGHT_HAND, SBP_60_RIGHT_FOREARM)
 
 #: INDX body-part slot -> the Skyrim body partitions its skin overlaps, measured on malebody_0.
 PART_PARTITIONS = {2: (SBP_32_BODY,), 3: (SBP_32_BODY,), 4: (SBP_49_LOWER_BODY,),
                    5: (SBP_49_LOWER_BODY,), 6: (SBP_59_RIGHT_HAND,), 7: (SBP_33_HANDS,),
-                   8: (SBP_34_FOREARMS,), 9: (SBP_34_FOREARMS,),
-                   11: (SBP_32_BODY, SBP_34_FOREARMS), 12: (SBP_32_BODY, SBP_34_FOREARMS),
+                   8: (SBP_60_RIGHT_FOREARM,), 9: (SBP_34_FOREARMS,),
+                   11: (SBP_32_BODY, SBP_60_RIGHT_FOREARM), 12: (SBP_32_BODY, SBP_34_FOREARMS),
                    13: (SBP_32_BODY,), 14: (SBP_32_BODY,), 15: (SBP_37_FEET,),
                    16: (SBP_37_FEET,), 17: (SBP_38_CALVES,), 18: (SBP_38_CALVES,),
                    19: (), 20: (), 21: (SBP_49_LOWER_BODY,),
@@ -42,7 +42,7 @@ FILL_REACH = {2: (SBP_30_HEAD,), 4: (SBP_32_BODY,), 19: (SBP_38_CALVES,), 20: (S
 BODY_PARTITIONS = frozenset(p for parts in PART_PARTITIONS.values() for p in parts)
 
 #: (the slot hiding it, the partitions it holds) per skin file: torso, legs, calves, hands, feet, head.
-SKIN_FILES = ((SBP_32_BODY, frozenset({SBP_32_BODY, SBP_34_FOREARMS})),
+SKIN_FILES = ((SBP_32_BODY, frozenset({SBP_32_BODY, SBP_34_FOREARMS, SBP_60_RIGHT_FOREARM})),
               (SBP_49_LOWER_BODY, frozenset({SBP_49_LOWER_BODY})), (SBP_38_CALVES, frozenset({SBP_38_CALVES})),
               (SBP_33_HANDS, frozenset({SBP_33_HANDS})), (SBP_59_RIGHT_HAND, frozenset({SBP_59_RIGHT_HAND})),
               (SBP_37_FEET, frozenset({SBP_37_FEET})), (SBP_30_HEAD, frozenset({SBP_30_HEAD})))

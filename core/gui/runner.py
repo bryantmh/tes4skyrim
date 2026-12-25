@@ -28,7 +28,7 @@ from pathlib import Path
 
 import version as version_info
 from asset_convert.sources import source_registry
-from core import run_log
+from core import gauntlet_option, run_log
 from core.python_cmd import python_cmd
 from core.gui.config import EXPORT_DIR, GLOBAL_ACTIONS, REPO_ROOT, STEPS, load_config, navmesh_pins_dir, run_process
 from core.phase_info import STEP_BY_BANNER
@@ -425,13 +425,10 @@ def _cmd_create_lod(session) -> list:
 
 
 def _cmd_body_patch(session) -> list:
-    """Build the slot-44 body patch for the chosen Skyrim plugins."""
+    """Build the body-slot patch for the chosen Skyrim plugins, always named: alone it covers Skyrim.esm only."""
     cmd = _with_out(_tool("convert.py") + ["--modify-body-meshes"], session.output)
-    pairs = session.selection.patch_plugins
-    chosen = [n for n, on in pairs if on]
-    if chosen and chosen != [n for n, _ in pairs]:
-        cmd += ["--patch-plugins"] + chosen
-    return cmd
+    chosen = [n for n, on in session.selection.patch_plugins if on]
+    return cmd + (["--patch-plugins"] + chosen if chosen else [])
 
 
 #: Load-order action -> the function building its argv.
@@ -665,6 +662,7 @@ def _stamp_converted_set(session, key: str) -> str:
     parts = converted_names(session.out_root())
     if key == "modify_body_meshes":
         parts += ["|"] + sorted(n for n, on in session.selection.patch_plugins if on)
+        parts += ["split gauntlets"] if session.cfg.get(gauntlet_option.SKYRIM_KEY) is True else []
     if key == "create_lod":
         parts += _lod_extra(session)
     return SEP.join(parts)

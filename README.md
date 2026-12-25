@@ -303,6 +303,7 @@ python convert.py -f Oblivion.esm --scripts-only       # Transpile scripts → P
 python convert.py -f Oblivion.esm --pack-only          # Pack output assets into Skyrim BSAs
 python convert.py -f Oblivion.esm --pack-zip-only      # Zip plugin + BSAs → output/Finished Mods/
 python convert.py --modify-body-meshes                 # Build the body slot patch (takes no -f)
+python convert.py --modify-body-meshes --split-skyrim-gauntlets  # ... and make Skyrim's gauntlets a left and a right item
 python tools/release/create_lod.py --worldspaces TES4Tamriel   # Bake distant LOD (no --worldspaces: all)
 python tools/release/package_runtime_dll.py            # Build the TESRuntime mod folder
 python tools/release/package_start_mod.py              # Build the TESGameSelect starter mod folder

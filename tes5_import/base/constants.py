@@ -75,8 +75,9 @@ BIPED_SLOT_EXTRA = {
 
 #: ARMA-only body coverage beyond the equip slot. See: docs/commentary/asset_convert_armor.md#biped-slot-conversion
 ARMA_BODY_COVERAGE_EXTRA = {
-    2: [4],      # Body (cuirass) → also 34-ForeArms
-    3: [4],      # Hands (gauntlets) → also 34-ForeArms
+    2: [4, 30],  # Body (cuirass): also both forearms, 34 left and 60 right
+    3: [4],      # Left hand (gauntlets): also the left forearm
+    29: [30],    # Right hand: also the right forearm
     7: [8],      # Feet (boots) → also 38-Calves
     19: [8],     # LowerBody (greaves) → also 38-Calves
     # Hair (helmet ARMA slot) → also 41-LongHair + 43-Ears.  LongHair hides

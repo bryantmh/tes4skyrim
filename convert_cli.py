@@ -6,6 +6,7 @@ Split out of convert.py.  Nothing here runs a phase.
 import argparse
 
 from asset_convert.remaster import install as remaster
+from core import gauntlet_option
 from core.collision_options import OBLIVION_PLUGINS
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
 from tes4_export import redguard_overhaul, text_encoding
@@ -116,6 +117,10 @@ def apply_config_overrides(args, config: dict) -> None:
         config[MORROWIND_SOURCE_KEY] = args.morrowind_source
     if args.redguard_models:
         config[redguard_overhaul.MODELS_KEY] = args.redguard_models
+    if args.split_gauntlets is not None:
+        config[gauntlet_option.CONFIG_KEY] = args.split_gauntlets
+    if args.split_skyrim_gauntlets is not None:
+        config[gauntlet_option.SKYRIM_KEY] = args.split_skyrim_gauntlets
     if args.item_models:
         config[remaster.ITEMS_KEY] = args.item_models
     if args.remaster_groups:
@@ -188,6 +193,12 @@ def _add_run_args(parser) -> None:
                         choices=(redguard_overhaul.MODELS_VANILLA, redguard_overhaul.MODELS_OVERHAUL),
                         help="Redguard's own models or the visual overhaul's (downloaded), for this run only, "
                              "instead of the choice made in the window.")
+    parser.add_argument("--split-gauntlets", action=argparse.BooleanOptionalAction, default=None,
+                        help="Export step: make each of Oblivion's and Nehrim's two-handed gauntlets a left and a right "
+                             "item, for this run only, instead of the choice made in the window.")
+    parser.add_argument("--split-skyrim-gauntlets", action=argparse.BooleanOptionalAction, default=None,
+                        help="With --modify-body-meshes: do the same to the gauntlets of the patched Skyrim plugins, for "
+                             "this run only, instead of the choice made in the window.")
     parser.add_argument("--item-models", choices=(remaster.ITEMS_ORIGINAL, remaster.ITEMS_REMASTER),
                         help="Oblivion's and Nehrim's own items, furniture and clutter, or Oblivion Remastered's, "
                              "for this run only, instead of the choice made in the window.")
@@ -209,8 +220,8 @@ def _add_run_args(parser) -> None:
                              "--creatures-only: creature folder names "
                              "(e.g. rat mudcrab). Any other stage refuses it.")
     parser.add_argument("--patch-plugins", nargs="+", metavar="PLUGIN",
-                        help="Skyrim plugin filenames to generate a slot-44 "
-                             "patch for (e.g. Skyrim.esm Dawnguard.esm). "
+                        help="Skyrim plugin filenames, in load order, to write the "
+                             "body-slot patch over (e.g. Skyrim.esm Dawnguard.esm). "
                              "Default: Skyrim.esm only.")
 
 

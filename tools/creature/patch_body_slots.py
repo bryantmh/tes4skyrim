@@ -28,31 +28,37 @@ import argparse
 import os
 import struct
 import sys
-from typing import NamedTuple
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _REPO_ROOT)
 
 import tools.esm.tes5_esm_reader as t5r
 from asset_convert import paths
-from asset_convert.sources.bsa_extract import read_bsa_files
 from asset_convert.character.body_slots import SECTIONS, SPLIT_STEMS, split_mesh_path, write_split_meshes
 from output_layout import BODY_SLOTS_PATCH
-from tes5_import.base.tes5_reader import subrecords
+from tes4_export.derived_formids import derive_unique
 from tes5_import.base.writer import (
     FORM_VERSION_SSE,
     HEDR_VERSION_SSE,
+    count_records_and_groups,
+    pack_group,
     pack_record,
     pack_string_subrecord,
     pack_subrecord,
     pack_top_group,
 )
+from tools.creature.formid_layout import formid_tops, remap
+from tools.creature.patch_gauntlets import GauntletSplit, LoadOrder
+from tools.creature.patch_models import WORN
+from tools.creature.patch_records import (PATCH_LOCAL, Source, biped_flags, header_masters, load_string_tables, localized,
+                                         merged_id, merged_refs, with_biped_flags, zstring)
+from tools.creature.patch_sleeves import split_sleeve_models
 
 #: Header author of the conversion's own plugins, which already use the layout.
 CONVERTER_AUTHOR = 'TES4-to-TES5 Converter'
 
-#: BOD2 bits of slots 32, 33, 38, 49 and 59.
-_SLOT_32, _SLOT_33, _SLOT_38, _SLOT_49, _SLOT_59 = (1 << 2, 1 << 3, 1 << 8, 1 << 19, 1 << 29)
+#: BOD2 bits of slots 32, 33, 34, 38, 49, 59 and 60.
+_SLOT_32, _SLOT_33, _SLOT_34, _SLOT_38, _SLOT_49, _SLOT_59, _SLOT_60 = (1 << slot - 30 for slot in (32, 33, 34, 38, 49, 59, 60))
 
 #: BOD2 bits of the pauldron slots 57 and 58.
 _PAULDRONS = (1 << 27) | (1 << 28)
@@ -63,8 +69,12 @@ _ADDON_SPLITS = {'legs': (_SLOT_49, 'Legs'), 'calves': (_SLOT_38, 'Calves'), 'ri
 #: (slot an item claims, the slot it then also claims).
 _ITEM_EXTRAS = ((_SLOT_32, _SLOT_49), (_SLOT_33, _SLOT_59))
 
-#: Record type -> its extras; a race's slots are the ones it draws in first person, so it gains 59 and 57/58.
-EXTRAS = {'ARMO': _ITEM_EXTRAS, 'ARMA': _ITEM_EXTRAS, 'RACE': ((_SLOT_33, _SLOT_59 | _PAULDRONS),)}
+#: The right forearm, for what draws it: an addon and a race.
+_FOREARM_EXTRA = (_SLOT_34, _SLOT_60)
+
+#: Record type -> its extras; a race's slots are the ones it draws in first person, so it gains 59, 60 and 57/58.
+EXTRAS = {'ARMO': _ITEM_EXTRAS, 'ARMA': (*_ITEM_EXTRAS, _FOREARM_EXTRA),
+          'RACE': ((_SLOT_33, _SLOT_59 | _PAULDRONS), _FOREARM_EXTRA)}
 
 #: Record flag of a zlib-compressed record; the patch writes every record uncompressed.
 _FLAG_COMPRESSED = 0x00040000
@@ -76,141 +86,21 @@ _MODEL_HASHES = frozenset({'MO2T', 'MO3T', 'MO4T', 'MO5T'})
 #: Records the patch reads: the armor, and the races and NPCs naming their skins (WNAM).
 _READ_TYPES = {'ARMO', 'ARMA', 'RACE', 'NPC_'}
 
-#: Master-index byte the patch's own new records carry until they are remapped.
-_PATCH_LOCAL = 0xFE
-
 FLAG_ESL = 0x00000200
 
-#: Localized-string subrecords of an ARMO -> the string table holding them.
-_LSTRING_SUBS = {'FULL': 'strings', 'DESC': 'dlstrings'}
+#: The patch's top groups, in the order the game's own files hold them.
+_GROUP_ORDER = ('RACE', 'ARMO', 'CONT', 'NPC_', 'COBJ', 'LVLI', 'CELL', 'WRLD', 'ARMA', 'OTFT')
 
-#: Subrecords that are FormIDs or FormID arrays, by record type (xEdit wbDefinitionsTES5).
-_FORMID_SUBS = {
-    'ARMO': {'EITM', 'BIDS', 'BAMT', 'RNAM', 'TNAM', 'MODL', 'KWDA', 'YNAM', 'ZNAM'},
-    'ARMA': {'RNAM', 'NAM0', 'NAM1', 'NAM2', 'NAM3', 'SNDD', 'ONAM', 'MODL'},
-    'RACE': {'WNAM', 'SPLO', 'KWDA', 'VTCK', 'DNAM', 'HCLF', 'ATKR', 'HNAM', 'ENAM', 'GNAM',
-             'NAM4', 'NAM5', 'NAM7', 'ONAM', 'LNAM', 'MTYP', 'QNAM', 'UNES', 'WKMV', 'RNMV',
-             'SWMV', 'FLMV', 'SNMV', 'SPMV', 'HEAD', 'RPRM', 'RPRF', 'AHCM', 'AHCF', 'FTSM',
-             'FTSF', 'DFTM', 'DFTF', 'TIND', 'TINC', 'NAM8', 'RNAM'},
-}
-
-#: Struct subrecords holding one FormID at a byte offset: a race's attack spell.
-_FORMID_AT = {'ATKD': 8}
-
-#: Alternate-texture lists: a count, then per entry a sized name, a TXST FormID and an index.
-_ALT_TEXTURES = frozenset({'MODS', 'MO2S', 'MO3S', 'MO4S', 'MO5S'})
-
-
-class _Source(NamedTuple):
-    """A load-order-winning record and how to read it: its plugin's master map and strings."""
-
-    rec: object
-    plugin: str
-    to_merged: dict
-    tables: dict
-    localized: bool
-
-
-# ---------------------------------------------------------------------------
-# String tables (.strings / .dlstrings, loose or in a BSA)
-# ---------------------------------------------------------------------------
-
-def _parse_strings_file(raw: bytes, length_prefixed: bool) -> dict:
-    """Parse a Bethesda .strings/.dlstrings blob -> {id: bytes}."""
-    count, _data_size = struct.unpack_from('<II', raw, 0)
-    data_start = 8 + count * 8
-    table = {}
-    for i in range(count):
-        sid, off = struct.unpack_from('<II', raw, 8 + i * 8)
-        pos = data_start + off
-        if length_prefixed:
-            if pos + 4 > len(raw):
-                continue
-            (slen,) = struct.unpack_from('<I', raw, pos)
-            table[sid] = raw[pos + 4:pos + 4 + slen].split(b'\x00')[0]
-        else:
-            end = raw.find(b'\x00', pos)
-            table[sid] = raw[pos:end if end >= 0 else len(raw)]
-    return table
-
-
-def _string_langs(language: str) -> list:
-    """`language` first, then every other shipped language as a fallback."""
-    langs = [language.lower()]
-    for fallback in ('english', 'french', 'german', 'italian', 'spanish',
-                     'polish', 'russian', 'japanese', 'chinese'):
-        if fallback not in langs:
-            langs.append(fallback)
-    return langs
-
-
-def _bsa_strings(plugin_dir: str, stem: str, langs: list, missing: list) -> dict:
-    """{ext: raw table} found in the BSAs beside the plugin, language order first."""
-    found_raw = {}
-    wanted = [f'strings\\{stem}_{lang}.{ext}' for ext in missing for lang in langs]
-    bsas = sorted((f for f in os.listdir(plugin_dir) if f.lower().endswith('.bsa')),
-                  key=lambda n: ('interface' not in n.lower(),
-                                 not n.lower().startswith(stem.lower()), n.lower()))
-    for bsa in bsas:
-        try:
-            found = read_bsa_files(os.path.join(plugin_dir, bsa), wanted)
-        except Exception:
-            continue
-        for ext in missing:
-            for lang in langs:
-                key = f'strings\\{stem}_{lang}.{ext}'.lower()
-                if ext not in found_raw and key in found:
-                    found_raw[ext] = found[key]
-        if all(ext in found_raw for ext in missing):
-            break
-    return found_raw
-
-
-def _load_string_tables(plugin_path: str, language: str) -> dict:
-    """{'strings': {id: bytes}, 'dlstrings': {id: bytes}} for a localized plugin; empty when absent."""
-    plugin_dir = os.path.dirname(os.path.abspath(plugin_path))
-    stem = os.path.splitext(os.path.basename(plugin_path))[0]
-    langs = _string_langs(language)
-    raws = {}
-    for ext in ('strings', 'dlstrings'):
-        for lang in langs:
-            loose = os.path.join(plugin_dir, 'Strings', f'{stem}_{lang}.{ext}')
-            if ext not in raws and os.path.exists(loose):
-                with open(loose, 'rb') as f:
-                    raws[ext] = f.read()
-    missing = [ext for ext in ('strings', 'dlstrings') if ext not in raws]
-    if missing:
-        raws.update(_bsa_strings(plugin_dir, stem, langs, missing))
-    return {'strings': _parse_strings_file(raws['strings'], False) if 'strings' in raws else {},
-            'dlstrings': (_parse_strings_file(raws['dlstrings'], True)
-                          if 'dlstrings' in raws else {})}
-
+#: Group types: a worldspace's children and a cell's.
+_WORLD_CHILDREN, _CELL_CHILDREN = 1, 6
 
 # ---------------------------------------------------------------------------
 # Record helpers
 # ---------------------------------------------------------------------------
 
-def _zstring(data: bytes) -> str:
-    """A null-terminated subrecord string."""
-    return data.rstrip(b'\x00').decode('cp1252', errors='replace')
-
-
-def _biped_flags(rec):
-    """(slot flags, the BOD2/BODT subrecord), or (None, None)."""
-    sub = next((s for s in rec.subrecords if s.type in ('BOD2', 'BODT')), None)
-    if sub is None or len(sub.data) < 4:
-        return None, None
-    return struct.unpack_from('<I', sub.data, 0)[0], sub
-
-
-def _with_biped_flags(sub, flags: int) -> bytes:
-    """BOD2/BODT data with its slot flags replaced."""
-    return struct.pack('<I', flags) + sub.data[4:]
-
-
 def _mesh(sub):
     """(stem, weight) of a worn model `<stem>_<weight>.nif`, or None."""
-    base = _zstring(sub.data).lower().replace('/', '\\').rsplit('\\', 1)[-1]
+    base = zstring(sub.data).lower().replace('/', '\\').rsplit('\\', 1)[-1]
     stem, _, weight = os.path.splitext(base)[0].rpartition('_')
     return (stem, int(weight)) if stem and weight.isdigit() else None
 
@@ -237,7 +127,7 @@ def _arma_sub_data(sub, flags: int, suffix: str, edid):
     if sub.type == 'EDID' and edid:
         return edid.encode('cp1252') + b'\x00'
     if sub.type in ('BOD2', 'BODT'):
-        return _with_biped_flags(sub, flags)
+        return with_biped_flags(sub, flags)
     if sub.type in _MODEL_SUBS:
         return _model_data(sub, suffix)
     return None if sub.type in _MODEL_HASHES else sub.data
@@ -256,78 +146,13 @@ def extended(flags: int, extras=_ITEM_EXTRAS) -> int:
     return flags
 
 
-def _localized(sub, src: _Source, warnings: list):
-    """Subrecord data with a FULL/DESC string index inlined; None drops an unnamed FULL."""
-    if not (src.localized and sub.type in _LSTRING_SUBS and len(sub.data) == 4):
-        return sub.data
-    (sid,) = struct.unpack_from('<I', sub.data, 0)
-    text = src.tables[_LSTRING_SUBS[sub.type]].get(sid, b'') if sid else b''
-    if sid and not text:
-        warnings.append(f'{src.rec.type} {src.rec.form_id:08X}: {sub.type} string '
-                        f'{sid:08X} not found in string tables -- emitting empty')
-    if sub.type == 'FULL' and not text:
-        return None
-    return text + b'\x00'
-
-
-def _alt_texture_offsets(data: bytes) -> list:
-    """Byte offsets of the TXST FormIDs in an alternate-texture list."""
-    offsets, pos = [], 4
-    for _ in range(struct.unpack_from('<I', data, 0)[0] if len(data) >= 4 else 0):
-        pos += 4 + struct.unpack_from('<I', data, pos)[0]
-        offsets.append(pos)
-        pos += 8
-    return offsets
-
-
-def _formid_offsets(rec_type: str, sig: str, data: bytes) -> list:
-    """Byte offsets of the non-null FormIDs in one subrecord."""
-    if sig in _FORMID_SUBS.get(rec_type, ()) and len(data) % 4 == 0:
-        offsets = range(0, len(data), 4)
-    elif rec_type == 'RACE' and sig in _FORMID_AT and len(data) >= _FORMID_AT[sig] + 4:
-        offsets = [_FORMID_AT[sig]]
-    else:
-        offsets = _alt_texture_offsets(data) if sig in _ALT_TEXTURES else []
-    return [o for o in offsets if struct.unpack_from('<I', data, o)[0]]
-
-
-def _remap(rec_bytes: bytes, slot_map: dict) -> bytes:
-    """A packed record with its own FormID and every FormID it holds moved through slot_map."""
-    rec_type = rec_bytes[:4].decode('ascii')
-    flags, form_id = struct.unpack_from('<II', rec_bytes, 8)
-    form_version = struct.unpack_from('<H', rec_bytes, 20)[0]
-    form_id = (slot_map.get(form_id >> 24, form_id >> 24) << 24) | (form_id & 0xFFFFFF)
-    out = b''
-    for tag, data in subrecords(rec_bytes[24:]):
-        sig = tag.decode('ascii')
-        data = bytearray(data)
-        for off in _formid_offsets(rec_type, sig, data):
-            data[off + 3] = slot_map.get(data[off + 3], data[off + 3])
-        out += pack_subrecord(sig, bytes(data))
-    return pack_record(rec_type, form_id, flags, out, form_version or FORM_VERSION_SSE)
-
-
-def _formid_tops(rec_bytes: bytes) -> set:
-    """The master-index bytes a packed record's own FormID and the FormIDs it holds use."""
-    rec_type = rec_bytes[:4].decode('ascii')
-    tops = {struct.unpack_from('<I', rec_bytes, 12)[0] >> 24}
-    for tag, data in subrecords(rec_bytes[24:]):
-        tops.update(data[off + 3] for off in _formid_offsets(rec_type, tag.decode('ascii'), data))
-    return tops
-
-
 # ---------------------------------------------------------------------------
 # Load order
 # ---------------------------------------------------------------------------
 
-def _header_masters(header) -> list:
-    """A plugin header's MAST list."""
-    return [_zstring(s.data) for s in header.subrecords if s.type == 'MAST']
-
-
 def _is_converted(header) -> bool:
     """True for the conversion's own plugins and an earlier patch."""
-    return any(s.type == 'CNAM' and _zstring(s.data) == CONVERTER_AUTHOR
+    return any(s.type == 'CNAM' and zstring(s.data) == CONVERTER_AUTHOR
                for s in header.subrecords)
 
 
@@ -335,45 +160,28 @@ def _merged_masters(plugins: list) -> list:
     """Every plugin's masters and the plugin itself, each after its own masters."""
     merged = []
     for path, header in plugins:
-        for name in _header_masters(header) + [os.path.basename(path)]:
+        for name in header_masters(header) + [os.path.basename(path)]:
             if name not in merged:
                 merged.append(name)
     return merged
 
 
-def _merged(raw: int, to_merged: dict):
-    """A FormID in a plugin's own master space moved to merged space, or None."""
-    top = to_merged.get(raw >> 24)
-    return None if top is None else (top << 24) | (raw & 0xFFFFFF)
-
-
 def _resolve(plugins: list, merged: list, language: str) -> tuple:
-    """(merged FormID -> _Source of every ARMO/ARMA/RACE's load-order winner, the skins RACE/NPC_ name)."""
+    """(merged FormID -> Source of every ARMO/ARMA/RACE's load-order winner, the skins RACE/NPC_ name)."""
     resolved, skins = {}, set()
     for path, _header in plugins:
         header, records, localized = t5r.read_tes5_file(path, parse_types=_READ_TYPES)
-        own = _header_masters(header)
+        own = header_masters(header)
         to_merged = {i: merged.index(m) for i, m in enumerate(own)}
         to_merged[len(own)] = merged.index(os.path.basename(path))
-        tables = _load_string_tables(path, language) if localized else {}
+        tables = load_string_tables(path, language) if localized else {}
         for rec in records:
             if rec.type in EXTRAS:
-                resolved[_merged(rec.form_id, to_merged)] = _Source(
+                resolved[merged_id(rec.form_id, to_merged)] = Source(
                     rec, os.path.basename(path), to_merged, tables, localized)
-            skins.update(_merged(struct.unpack_from('<I', s.data)[0], to_merged)
+            skins.update(merged_id(struct.unpack_from('<I', s.data)[0], to_merged)
                          for s in rec.subrecords if s.type == 'WNAM' and len(s.data) == 4)
     return resolved, skins
-
-
-def _merged_refs(src: _Source) -> list:
-    """The merged FormIDs of an ARMO's armature (MODL) list."""
-    out = []
-    for sub in src.rec.subrecords:
-        if sub.type == 'MODL' and len(sub.data) == 4:
-            raw = struct.unpack_from('<I', sub.data)[0]
-            if (raw >> 24) in src.to_merged:
-                out.append((src.to_merged[raw >> 24] << 24) | (raw & 0xFFFFFF))
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -392,32 +200,47 @@ class _Patch:
         """Empty patch over `resolved`; its own records take merged master index `patch_index`."""
         self.resolved = resolved
         self.patch_index = patch_index
-        self.records = {'RACE': [], 'ARMO': [], 'ARMA': []}
+        self.records = {}
+        self.cells, self.worlds = [], {}
         self.next_id = 0x800
+        self.minted, self.derived = set(), {}
         self.warnings = []
 
-    def emit(self, src: _Source, form_id: int, subs: bytes) -> None:
-        """Queue a record built in `src`'s own master space."""
-        rec_bytes = pack_record(src.rec.type, form_id, src.rec.flags & ~_FLAG_COMPRESSED, subs,
-                                src.rec.form_version or FORM_VERSION_SSE)
-        self.records[src.rec.type].append((rec_bytes, {**src.to_merged, _PATCH_LOCAL: self.patch_index}))
+    def packed(self, src: Source, form_id: int, subs: bytes, sig: str = None) -> tuple:
+        """(a record built in `src`'s own master space, the map of that space); of `src`'s type and flags unless `sig`."""
+        flags = 0 if sig else src.rec.flags & ~_FLAG_COMPRESSED
+        rec_bytes = pack_record(sig or src.rec.type, form_id, flags, subs, src.rec.form_version or FORM_VERSION_SSE)
+        return rec_bytes, {**src.to_merged, PATCH_LOCAL: self.patch_index}
+
+    def emit(self, src: Source, form_id: int, subs: bytes, sig: str = None) -> None:
+        """Queue a `packed` record in its type's group."""
+        self.records.setdefault(sig or src.rec.type, []).append(self.packed(src, form_id, subs, sig))
+
+    def new_id(self, key: str) -> int:
+        """The FormID of the record `key` names: the same whatever else the load order holds."""
+        return int(derive_unique(key, PATCH_LOCAL, self.minted, self.derived), 16)
+
+    def every_record(self) -> list:
+        """Every queued record: the plain groups', then the cells', references' and worldspaces'."""
+        placed = [row for cell, _world, _blocks, refs in self.cells for row in (cell, *(ref for _kind, ref in refs))]
+        return [row for group in self.records.values() for row in group] + placed + list(self.worlds.values())
 
     def split_skins(self) -> dict:
         """Split every skin addon wearing a split mesh; {its merged FormID: [(new addon's local id, its bit)]}."""
         added = {}
         for fid, src in self.resolved.items():
             kind = _skin_split(src.rec) if src.rec.type == 'ARMA' else None
-            flags, _bod = _biped_flags(src.rec)
+            flags, _bod = biped_flags(src.rec)
             if kind is None or flags is None:
                 continue
             splits = [_ADDON_SPLITS[suffix] + (suffix,) for suffix in SECTIONS[kind] if suffix]
             drop = sum(bit for bit, _tag, _suffix in splits)
-            self.emit(src, src.rec.form_id, _arma_subs(src.rec, flags & ~drop, ''))
-            edid = next((_zstring(s.data) for s in src.rec.subrecords if s.type == 'EDID'),
+            self.emit(src, src.rec.form_id, _arma_subs(src.rec, extended(flags, (_FOREARM_EXTRA,)) & ~drop, ''))
+            edid = next((zstring(s.data) for s in src.rec.subrecords if s.type == 'EDID'),
                         f'{src.rec.form_id:08X}')
             added[fid] = []
             for bit, tag, suffix in splits:
-                new_id = (_PATCH_LOCAL << 24) | self.next_id
+                new_id = (PATCH_LOCAL << 24) | self.next_id
                 self.next_id += 1
                 self.emit(src, new_id, _arma_subs(src.rec, bit, suffix, f'TES4{edid}{tag}'))
                 added[fid].append((new_id, bit))
@@ -433,9 +256,9 @@ class _Patch:
         """
         patched = set()
         for fid, src in self.resolved.items():
-            refs = [ref for r in _merged_refs(src) if r in added for ref in added[r]] \
+            refs = [ref for r in merged_refs(src) if r in added for ref in added[r]] \
                 if src.rec.type == 'ARMO' else []
-            flags, bod = _biped_flags(src.rec)
+            flags, bod = biped_flags(src.rec)
             if not refs or flags is None:
                 continue
             flags = extended(flags)
@@ -444,7 +267,7 @@ class _Patch:
             last = [s for s in src.rec.subrecords if s.type == 'MODL'][-1]
             subs = b''
             for sub in src.rec.subrecords:
-                data = _with_biped_flags(sub, flags) if sub is bod else _localized(sub, src, self.warnings)
+                data = with_biped_flags(sub, flags) if sub is bod else localized(sub, src, self.warnings)
                 if data is not None:
                     subs += pack_subrecord(sub.type, data)
                 if sub is last:
@@ -453,20 +276,22 @@ class _Patch:
             patched.add(fid)
         return patched
 
-    def extend_items(self, skip: set) -> int:
-        """Give every record its `EXTRAS`, skins aside; how many changed.
+    def extend_items(self, skip: set, sleeves: dict) -> int:
+        """Give every record its `EXTRAS`, skins aside, and an addon its models in `sleeves`; how many changed.
 
         See: docs/commentary/asset_convert_armor.md#body-slot-layout
         """
         changed = 0
         for fid, src in self.resolved.items():
-            flags, bod = _biped_flags(src.rec)
+            flags, bod = biped_flags(src.rec)
             new = flags if fid in skip or flags is None else extended(flags, EXTRAS[src.rec.type])
             if new == flags:
                 continue
-            subs = b''.join(pack_subrecord(s.type, _with_biped_flags(s, new) if s is bod else d)
+            models = {sig: model.encode('cp1252') + b'\x00' for sig, model in sleeves.get(fid, {}).items()}
+            stale = {WORN[sig][0] for sig in models}
+            subs = b''.join(pack_subrecord(s.type, with_biped_flags(s, new) if s is bod else models.get(s.type, d))
                             for s in src.rec.subrecords
-                            if (d := _localized(s, src, self.warnings)) is not None)
+                            if s.type not in stale and (d := localized(s, src, self.warnings)) is not None)
             self.emit(src, src.rec.form_id, subs)
             changed += 1
         return changed
@@ -477,25 +302,51 @@ def _skin_parts(resolved: dict, skins: set) -> set:
     parts = set(skins)
     for fid in skins:
         if fid in resolved:
-            parts.update(_merged_refs(resolved[fid]))
+            parts.update(merged_refs(resolved[fid]))
     return parts
 
 
 def _finalize(patch: _Patch, merged: list) -> tuple:
-    """(final masters, {group signature: record bytes}) with unreferenced masters dropped."""
-    used = set()
-    for group in patch.records.values():
-        for rec_bytes, to_merged in group:
-            used |= {to_merged.get(top, top) for top in _formid_tops(rec_bytes)}
+    """(final masters, the packed top groups) with unreferenced masters dropped."""
+    used = {to_merged.get(top, top) for rec_bytes, to_merged in patch.every_record() for top in formid_tops(rec_bytes)}
     final = [m for i, m in enumerate(merged) if i in used]
     to_final = {old: new for new, old in enumerate(i for i in range(len(merged)) if i in used)}
     to_final[patch.patch_index] = len(final)
     if len(final) > 254:
         raise SystemExit(f'ERROR: the patch needs {len(final)} masters; a plugin can have 254. '
                          f'Deselect plugins that carry no armor.')
-    return final, {sig: b''.join(_remap(r, {src: to_final[m] for src, m in to_merged.items() if m in to_final})
-                                 for r, to_merged in group)
-                   for sig, group in patch.records.items()}
+
+    def moved(packed: tuple) -> bytes:
+        """A queued record in the final master space."""
+        return remap(packed[0], {src: to_final[m] for src, m in packed[1].items() if m in to_final})
+
+    groups = {sig: b''.join(map(moved, group)) for sig, group in patch.records.items()}
+    groups |= _cell_groups([(moved(cell), world, blocks, [(kind, moved(ref)) for kind, ref in refs])
+                            for cell, world, blocks, refs in patch.cells],
+                           {fid: moved(world) for fid, world in patch.worlds.items()})
+    return final, b''.join(pack_top_group(sig, groups[sig]) for sig in _GROUP_ORDER if groups.get(sig))
+
+
+def _cell_groups(cells: list, worlds: dict) -> dict:
+    """{'CELL': interior cells, 'WRLD': worldspaces} as group contents, from final records in the blocks they came from."""
+    tree = {}
+    for cell, world, blocks, refs in cells:
+        label = cell[12:16]
+        inner = b''.join(pack_group(kind, label, b''.join(ref for at, ref in refs if at == kind))
+                         for kind in sorted({at for at, _ref in refs}))
+        tree.setdefault(world, {}).setdefault(tuple(blocks), []).append(cell + pack_group(_CELL_CHILDREN, label, inner))
+    out = {'CELL': _blocks(tree.pop(None, {})), 'WRLD': b''}
+    for world, held in tree.items():
+        out['WRLD'] += worlds[world] + pack_group(_WORLD_CHILDREN, worlds[world][12:16], _blocks(held))
+    return out
+
+
+def _blocks(held: dict) -> bytes:
+    """Packed cells inside their blocks and sub-blocks; a worldspace's persistent cell, in neither, comes first."""
+    out, blocks = b''.join(held.get((), [])), {}
+    for path, cells in sorted(row for row in held.items() if row[0]):
+        blocks.setdefault(path[0], []).append(pack_group(*path[1], b''.join(cells)))
+    return out + b''.join(pack_group(*block, b''.join(parts)) for block, parts in blocks.items())
 
 
 def _pack_header(masters: list, num_records: int, next_object_id: int, esl: bool,
@@ -512,8 +363,13 @@ def _pack_header(masters: list, num_records: int, next_object_id: int, esl: bool
 
 
 def patch_plugins(input_paths: list, output_path: str, language: str = 'english',
-                  esl: bool = True) -> int:
-    """Write ONE body-slot patch over `input_paths` (load order); how many records it holds."""
+                  esl: bool = True, meshes_root=None, gauntlets: bool = False) -> int:
+    """Write ONE body-slot patch over `input_paths` (load order); how many records it holds.
+
+    `meshes_root`: the folder the sleeves' and gauntlets' models are written under, neither split without it. A patch
+    that splits the `gauntlets` is never light: a light plugin has too few ids for its records to keep theirs in every
+    rebuild.
+    """
     plugins = []
     for path in input_paths:
         header = t5r.read_tes5_file(path, parse_types=set())[0]
@@ -526,19 +382,27 @@ def patch_plugins(input_paths: list, output_path: str, language: str = 'english'
     patch = _Patch(resolved, len(merged))
     added = patch.split_skins()
     rearmatured = patch.rearmature(added)
-    items = patch.extend_items(_skin_parts(resolved, skins) | set(added) | rearmatured)
+    done = _skin_parts(resolved, skins) | set(added) | rearmatured
+    files = os.path.dirname(input_paths[0]), [os.path.basename(path) for path in input_paths], meshes_root
+    if gauntlets:
+        split = GauntletSplit(patch, LoadOrder(plugins, merged, language))
+        split.choose(done, *files)
+        split.run()
+        done |= set(split.items)
+    items = patch.extend_items(done, split_sleeve_models(resolved, done, *files) if meshes_root else {})
     for warning in patch.warnings[:20]:
         print(f'  WARNING: {warning}')
-    total = sum(len(g) for g in patch.records.values())
+    total = len(patch.every_record())
     print(f'{len(added)} skin addons split, {len(rearmatured)} skins re-armatured, '
           f'{items} items given the split slots, {total} records')
     if not total:
         return 0
     masters, groups = _finalize(patch, merged)
-    out = _pack_header(masters, total, patch.next_id, esl,
+    next_id = max([patch.next_id] + [(int(fid, 16) & 0xFFFFFF) + 1 for fid in patch.minted])
+    out = _pack_header(masters, count_records_and_groups(groups), next_id, esl and not gauntlets,
                        'TES4 conversion body-slot patch over '
                        + ', '.join(os.path.basename(p) for p, _h in plugins) + '.')
-    out += b''.join(pack_top_group(sig, data) for sig, data in groups.items() if data)
+    out += groups
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     with open(output_path, 'wb') as f:
         f.write(out)
@@ -554,11 +418,15 @@ def main():
     parser.add_argument('-o', '--output', default=None,
                         help=f'patch path (default: output/<finished mods>/{BODY_SLOTS_PATCH}.esp)')
     parser.add_argument('--meshes-root', default=None,
-                        help='also write the split skin meshes under this meshes folder')
+                        help='also write the split skin meshes, and sleeves with their arms apart, under this folder')
     parser.add_argument('--language', default='english',
                         help='string-table language for localized masters (default: english)')
     parser.add_argument('--no-esl', action='store_true', help='do not flag the patch ESL')
+    parser.add_argument('--split-gauntlets', action='store_true',
+                        help='also split gauntlets into a left and a right item; needs --meshes-root')
     args = parser.parse_args()
+    if args.split_gauntlets and not args.meshes_root:
+        parser.error('--split-gauntlets needs --meshes-root')
     missing = [p for p in args.plugins if not os.path.exists(p)]
     if missing:
         print(f'ERROR: plugin not found: {missing[0]}')
@@ -567,7 +435,8 @@ def main():
         written = write_split_meshes(args.meshes_root)
         print(f'{len(written)} split skin meshes written under {args.meshes_root}')
     out = args.output or os.path.join(paths.OUTPUT, BODY_SLOTS_PATCH, f'{BODY_SLOTS_PATCH}.esp')
-    patch_plugins(args.plugins, out, language=args.language, esl=not args.no_esl)
+    patch_plugins(args.plugins, out, language=args.language, esl=not args.no_esl,
+                  meshes_root=args.meshes_root, gauntlets=args.split_gauntlets)
     return 0
 
 

@@ -9,13 +9,14 @@ import os
 import struct
 import zipfile
 
+from asset_convert.sources.load_order_files import archive_rank
 from asset_convert.ui.avm1 import UNDEFINED, Register, assemble
 from asset_convert.ui.journal_patch import (KIND_QJO, KIND_QUESTS_PAGE, MARKER,
                                             is_patched, patch_movie)
 from asset_convert.ui.swf import (TAG_DO_ACTION, TAG_DO_INIT_ACTION, TAG_END,
                                   TAG_SHOW_FRAME, TWIPS, Swf, Tag, pack_rect)
 from core.gui.journal import (FAILED, MOD_NAME, PATCHED, SKIPPED,
-                              _archive_rank, build_journal_mod, report_status)
+                              build_journal_mod, report_status)
 from output_layout import write_mod_zip
 from tools.disasm.swf_as2_disasm import disassemble
 
@@ -163,6 +164,6 @@ def test_mod_zip_swaps_in_whole(tmp_path):
 def test_archive_belongs_to_its_plugin():
     """`X.bsa` and `X - Part.bsa` both load with plugin X."""
     ranks = {'skyui_se': 40, 'skyrim': 0}
-    assert _archive_rank('SkyUI_SE.bsa', ranks) == 40
-    assert _archive_rank('Skyrim - Interface.bsa', ranks) == 0
-    assert _archive_rank('Loose Textures.bsa', ranks) == -1
+    assert archive_rank('SkyUI_SE.bsa', ranks) == 40
+    assert archive_rank('Skyrim - Interface.bsa', ranks) == 0
+    assert archive_rank('Loose Textures.bsa', ranks) == -1

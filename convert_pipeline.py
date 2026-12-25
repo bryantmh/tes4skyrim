@@ -50,6 +50,7 @@ from core.plugin_masters import (binary_master_chain, get_masters_from_binary,
                                  is_master_export, masters_first,
                                  masters_from_export_header, topological_order)
 import core.run_log as run_log
+from core import gauntlet_option
 from core.phase_info import PHASE_INFO
 from core.python_cmd import python_cmd
 
@@ -470,19 +471,28 @@ def phase_export(file_name: str, tes4_data: str, export_dir: str, config: dict) 
     folders are its source and stay.
     See: docs/plans/source_view.md#pointers
     """
-    from asset_convert.sources.export_sources import clear_sources, settle_sources
+    from asset_convert.sources.export_sources import clear_sources
+    from tes4_export.gauntlet_pairs import split_export
 
     clear_sources(file_name, export_dir)
     if not _export_records(file_name, tes4_data, export_dir, config):
         return False
     cell_spans.write(str(record_dir(export_dir, file_name)))
-    if file_name in (PATCH_NAME, REDGUARD_NAME):
-        return True
-    source = resolve_plugin_path(file_name, tes4_data, export_dir)
-    data_dir = None if source_registry.get(export_dir, file_name) else _plugin_data_dir(file_name, tes4_data, export_dir)
-    settle_sources(file_name, data_dir, export_dir, os.path.isfile(source) and is_tes3(source))
+    tes3 = file_name not in (PATCH_NAME, REDGUARD_NAME) and _settle(file_name, tes4_data, export_dir)
+    if not tes3 and split_export(export_dir, file_name, config.get(gauntlet_option.CONFIG_KEY) is True):
+        cell_spans.write(str(record_dir(export_dir, file_name)))
     return True
 
+
+def _settle(file_name: str, tes4_data: str, export_dir: str) -> bool:
+    """Settle the sources of a freshly exported plugin; whether it is a TES3 file."""
+    from asset_convert.sources.export_sources import settle_sources
+
+    source = resolve_plugin_path(file_name, tes4_data, export_dir)
+    data_dir = None if source_registry.get(export_dir, file_name) else _plugin_data_dir(file_name, tes4_data, export_dir)
+    tes3 = os.path.isfile(source) and is_tes3(source)
+    settle_sources(file_name, data_dir, export_dir, tes3)
+    return tes3
 
 
 def _plugin_data_dir(file_name: str, tes4_data: str, export_dir: str) -> str:
@@ -843,13 +853,14 @@ def phase_scripts(file_name: str, config: dict, output_dir: str = None):
 # ===========================================================================
 
 def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
-                             output_dir: str = None):
+                             output_dir: str = None, split_gauntlets: bool = False):
     """Write the body-slot patch over the selected Skyrim load order, as one mod folder.
 
     The folder (output/Body Slots Patch) holds the patch plugin (tools/creature/patch_body_slots.py) and
     the split skin meshes it points the vanilla skin addons at. `plugins`
     defaults to Skyrim.esm; the GUI passes the whole selected load order, and
-    a plugin missing from tes5_data is skipped with a warning.
+    a plugin missing from tes5_data is skipped with a warning. `split_gauntlets`
+    also makes their gauntlets a left and a right item.
     See: docs/commentary/asset_convert_armor.md#body-slot-layout
     """
     if not tes5_data:
@@ -869,7 +880,8 @@ def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
     shutil.rmtree(stage, ignore_errors=True)
     ret = subprocess.run(
         python_cmd(SCRIPT_DIR / "tools" / "creature" / "patch_body_slots.py",
-                   *plugin_paths, "-o", stage / f"{BODY_SLOTS_PATCH}.esp", "--meshes-root", stage / "meshes"),
+                   *plugin_paths, "-o", stage / f"{BODY_SLOTS_PATCH}.esp", "--meshes-root", stage / "meshes",
+                   *(["--split-gauntlets"] if split_gauntlets else [])),
         cwd=str(SCRIPT_DIR), capture_output=True, text=True, **_POPEN_FLAGS)
     print(ret.stdout + ret.stderr, end="")
     if ret.returncode == 0:
@@ -1100,7 +1112,8 @@ def _phase_runners(run) -> dict:
                                and phase_compile(fn, cfg, output_dir=out)),
         'lod': lambda _fn: _create_lod(out),
         'skyrim_patch': lambda _fn: phase_modify_body_meshes(
-            run.tes5_data, plugins=a.patch_plugins, output_dir=out),
+            run.tes5_data, plugins=a.patch_plugins, output_dir=out,
+            split_gauntlets=cfg.get(gauntlet_option.SKYRIM_KEY) is True),
         'pack_bsa': lambda fn: phase_pack(fn, cfg, output_dir=out),
         'remaster': lambda fn: phase_remaster(fn, cfg, output_dir=out),
         'pack_zip': lambda fn: phase_pack_zip(fn, cfg, output_dir=out),

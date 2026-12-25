@@ -28,6 +28,9 @@ _NAME = re.compile(r'(?<![\w.])[0-9]*[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z
 #: A form operand in compiled script data: `r` and the 1-based ref-list slot it reads.
 _SLOT_READ = re.compile(rb'r(..)', re.S)
 
+#: Ends a script line the export added, which no compiled statement stands for.
+ADDED_MARK = ';TES4 left hand'
+
 #: The opcode prefixing a `ref.Command` statement; the ref's slot follows it.
 _REF_CALL = 0x1C
 
@@ -143,7 +146,7 @@ def _code_lines(body: str) -> tuple:
     """(lines that compile to a statement, the names the body declares as locals)."""
     lines, local = [], set()
     for raw in body.splitlines():
-        code = raw.split(';', 1)[0].strip()
+        code = '' if raw.endswith(ADDED_MARK) else raw.split(';', 1)[0].strip()
         declared = _DECLARATION.match(code)
         if declared:
             local.add(declared.group(1).lower())

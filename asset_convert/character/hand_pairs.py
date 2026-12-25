@@ -29,6 +29,11 @@ def split_paths(model: str, suffix: str = '') -> tuple:
     return tuple(f'{SPLIT_DIR}{chr(92)}{stem}_{side}{suffix}.nif' for side in ('left', 'right'))
 
 
+def half_paths(key: str, model: str) -> tuple:
+    """(left, right) paths of the halves `split_models` writes for the `model` of the export key `key`."""
+    return split_paths(model, GROUND_SUFFIX if key in GROUND_KEYS else '')
+
+
 def split_models(models: dict, roots, out_meshes, log=print) -> dict:
     """{export key: (left path, right path)} for every worn and ground model in `models` ({export key: path}).
 
@@ -39,9 +44,9 @@ def split_models(models: dict, roots, out_meshes, log=print) -> dict:
     out = _split_worn(models, roots, out_meshes, log)
     for key, worn_key in GROUND_KEYS.items() if out else ():
         model = models.get(key)
-        ground = _find(model, roots)
-        worn = _find(models.get(worn_key) or models.get(WORN_KEYS[0]), roots)
-        halves = split_paths(model or '', GROUND_SUFFIX)
+        ground = find_model(model, roots)
+        worn = find_model(models.get(worn_key) or models.get(WORN_KEYS[0]), roots)
+        halves = half_paths(key, model or '')
         if ground and worn and write_ground_halves(ground, worn, _targets(halves, out_meshes)):
             out[key] = halves
         elif model:
@@ -56,8 +61,8 @@ def _split_worn(models: dict, roots, out_meshes, log) -> dict:
         model = models.get(key)
         if not model:
             continue
-        source = _find(model, roots)
-        halves = split_paths(model)
+        source = find_model(model, roots)
+        halves = half_paths(key, model)
         if source is None or not all(write_hand_side(source, target, right)
                                      for target, right in zip(_targets(halves, out_meshes),
                                                               (False, True))):
@@ -78,7 +83,7 @@ def _rel(model: str) -> str:
     return rel[len('meshes' + chr(92)):] if rel.startswith('meshes' + chr(92)) else rel
 
 
-def _find(model, roots):
+def find_model(model, roots):
     """The bytes of the meshes-relative `model` under the first of `roots` holding it, or None (also for no model)."""
     if not model:
         return None

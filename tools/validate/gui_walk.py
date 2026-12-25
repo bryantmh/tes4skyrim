@@ -46,6 +46,8 @@ WALK_LIMIT = 900
 ERROR_LABELS = ("Something went wrong", "Traceback", "WinError", "invalid handle")
 #: Seconds a step waits for its expected labels.
 STEP_WAIT = 8.0
+#: Seconds a page may take that lists every source archive again after one changed.
+PAGE_LIMIT = 180.0
 #: Pixels from a dropdown's caption down to the dropdown itself.
 DROPDOWN_BELOW = 30
 #: Control ids of a common open-file dialog's file-name box (cmb13) and its Open button (IDOK).
@@ -261,9 +263,9 @@ def list_labels(win: Window, clicks: list, out: Path) -> None:
 #  Walking
 # ---------------------------------------------------------------------------
 
-def wait_for(win: Window, expect: tuple) -> list:
-    """Wait until every expected label shows and every `!label` is gone (or STEP_WAIT passes); returns the misses."""
-    deadline = time.monotonic() + STEP_WAIT
+def wait_for(win: Window, expect: tuple, limit: float = STEP_WAIT) -> list:
+    """Wait until every expected label shows and every `!label` is gone (or `limit` passes); returns the misses."""
+    deadline = time.monotonic() + limit
     while True:
         texts = [text for text, _pos in win.labels()]
         missing = [e for e in expect if (any(e[1:] in t for t in texts) if e.startswith("!")
@@ -330,6 +332,14 @@ def taps(*labels):
                 return False
             time.sleep(0.6)
         return True
+    return _do
+
+
+def tap_read(label: str, shown: str):
+    """An action opening a page that reads the sources first (PAGE_LIMIT), until `shown` is on it."""
+    def _do(win):
+        """Click it and wait; False when the page never showed."""
+        return win.click(label) and not wait_for(win, (shown,), PAGE_LIMIT)
     return _do
 
 
@@ -718,8 +728,10 @@ STEPS = [
     ("convert open", tap("Convert"), ("Log", "Full log")),
     ("convert clear log", tap("Clear"), ()),
     ("convert back to choose", taps("Convert", "Choose#1"), ("PLUGIN",)),
-    ("load order open", tap("Shared mods"), ("Built once and used by every converted game.", "Distant LOD")),
+    ("load order open", tap_read("Shared mods", "Distant LOD"), ("Built once and used by every converted game.", "Distant LOD")),
     ("load order body plugins", tap("Plugins"), ("Body slot patch", "Skyrim.esm")),
+    ("load order body split on", toggle("Split gauntlets into a left and a right one"), ()),
+    ("load order body split off", toggle("Split gauntlets into a left and a right one"), ()),
     ("load order body cancel", tap("Cancel"), ("!Your active Skyrim plugins are ticked.",)),
     ("load order masters", tap("Choose", 1), ("Masters", "Apply")),
     ("load order masters cancel", tap("Cancel"), ("!Ticking a plugin ticks the masters",)),

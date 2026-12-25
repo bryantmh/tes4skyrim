@@ -74,7 +74,7 @@ PIXEL = 0.5
 _SEAM = 1
 
 #: Skin file stem -> the body partitions it holds, as the body patch splits them.
-BODY_FILES = {'malebody': (32, 34), 'malebodylegs': (49,), 'malebodycalves': (38,), 'malehands': (33,),
+BODY_FILES = {'malebody': (32, 34, 60), 'malebodylegs': (49,), 'malebodycalves': (38,), 'malehands': (33,),
               'malehandsright': (59,), 'malefeet': (37,), 'malehead': (30,)}
 
 #: Output folders searched for a plugin's meshes after its own.

@@ -390,6 +390,16 @@ def test_body_skin_with_toes_brings_skyrims_feet():
     assert body_nifs(texture, skin(b'NPC L Calf [LClf]'), True) == {'femalebody_0.nif'}
 
 
+def test_foot_texture_on_fingers_brings_hands():
+    """Oblivion paints some gloves' bare hands with the feet texture; the finger bones say they are hands."""
+    def skin(bone):
+        return SimpleNamespace(bones=[SimpleNamespace(name=bone)], num_bones=1,
+                               data=SimpleNamespace(bone_list=[SimpleNamespace(num_vertices=3)]))
+    texture = 'textures/characters/imperial/male/footmale.dds'
+    assert body_nifs(texture, skin(b'NPC L Finger01 [LF01]'), False) == {'malefeet_0.nif', 'malehands_0.nif'}
+    assert body_nifs(texture, skin(b'NPC L Foot [Lft ]'), False) == {'malefeet_0.nif'}
+
+
 class TestLoadBodyGeom:
     def test_malebody_loads(self):
         assert len(load_body_geom("malebody_0.nif")) > 0

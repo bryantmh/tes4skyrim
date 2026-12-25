@@ -114,7 +114,7 @@ def _parse_subrecords(data: bytes) -> list:
             for t, d in subrecords(data)]
 
 
-def _shape(rec, wrld: int, cell: int, dial: int, parse: bool) -> TES5Record:
+def restated(rec, wrld: int = 0, cell: int = 0, dial: int = 0, parse: bool = True) -> TES5Record:
     """One shared-reader Record restated as this tool's TES5Record."""
     out = TES5Record(type=rec.sig.decode('ascii', errors='replace'),
                      data_size=rec.size, flags=rec.flags,
@@ -156,7 +156,7 @@ def read_tes5_file(filepath: str, parse_types=None):
     records = []
     for rec, stack in walk(raw, bodies=want):
         topic = stack.of_type(GRP_TOPIC_CHILDREN)
-        records.append(_shape(
+        records.append(restated(
             rec, stack.worldspace or 0, stack.cell or 0,
             0 if topic is None else topic.label_fid,
             want is None or rec.sig in want))

@@ -117,6 +117,15 @@ component PickDialog inherits Sheet {
         Btn { text: "None"; small: true; clicked => { Ui.pick-all(false); } }
     }
     PickList { rows: Ui.pick-rows; toggled(i, on) => { Ui.pick-toggle(i, on); } }
+    if Ui.pick-option != "": HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: start; Tick { checked: Ui.pick-option-on; label: Ui.pick-option; toggled(on) => { Ui.pick-option-toggled(on); } } }
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: Ui.pick-option; color: Theme.fg; font-size: 13px; }
+            Text { text: Ui.pick-option-detail; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        }
+    }
     if Ui.pick-warn != "": Text { text: Ui.pick-warn; color: Theme.warn; font-size: 12.5px; wrap: word-wrap; }
     Footer {
         if Ui.pick-extra != "": Btn { text: Ui.pick-extra; clicked => { Ui.pick-extra-clicked(); } }
@@ -370,6 +379,12 @@ component AdvancedDialog inherits Sheet {
                 title: "Textures only";
                 detail: "For PGPatcher: textures and height maps, no meshes. Needs parallax.";
                 Tick { checked: Ui.tex-only; label: "Textures only"; enabled: Ui.parallax == 1; toggled(on) => { Ui.set-tex-only(on); } }
+            }
+            Divider { }
+            Option {
+                title: "Gauntlets";
+                detail: "Oblivion and Nehrim: worn as a pair, or a left and a right one. A change runs Export, Import, Meshes and Scripts again.";
+                Seg { options: ["Pairs", "Left and right"]; current: Ui.split-gauntlets; selected(i) => { Ui.set-split-gauntlets(i); } }
             }
             Divider { }
             Option {

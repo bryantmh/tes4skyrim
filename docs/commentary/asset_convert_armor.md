@@ -1018,6 +1018,11 @@ texture also draws from the body file when the piece claims slot 32 or 49 (it hi
 showed of it must come back), or when its bones are torso bones. Gauntlets and boots claim neither, and keep to the
 named file: calf skin baked into boots would show through greaves.
 
+The same feet texture also paints bare hands: the male Leather Bracers, wrist irons, Fur, Orcish, Blackwood and MQ15
+bracers, the arena raiments, and the Shivering Isles robes, shirts and finery (22 meshes of Oblivion, 9 of Nehrim). They
+were worn with no hands at all. Foot skin with vertices on the finger bones therefore draws from the hands file; every item
+using these meshes claims the hand slot.
+
 Fallout paints the feet on the body texture (`UpperBodyMale.dds`), and Skyrim's body file ends at the ankle, so an
 outfit showing bare feet got none: Little Lamplight's sandals walked on their own below cut-off ankles. A body-textured
 skin with vertices on the toe bones therefore draws from the feet file too. That is 21 worn meshes of Fallout 3 and 31
@@ -1025,6 +1030,82 @@ of New Vegas (children's outfits, raider armor 03 and 04, Doctor Li, the 1950s d
 Oblivion's 968, whose toe skin always carries a foot texture. Skyrim's foot is larger than a child's
 shoe and showed through it, so such a foot is drawn onto the source's own foot skin (`_shod`), which its shoe was
 modeled around, and eases back to Skyrim's over the top 4 units, where it meets the leg.
+
+## <a id="split-gauntlets"></a>Oblivion gauntlets split into a left and a right item
+
+**Code:** `tes4_export/gauntlet_pairs.py`, `core/gauntlet_option.py`, `asset_convert/character/hand_pairs.py`.
+
+Optional and off by default (Advanced > Meshes > Gauntlets, `--split-gauntlets`, config key `splitGauntlets`). It covers
+Oblivion, Nehrim and the plugins that depend on them. Fallout is left alone, and Morroblivion's compatibility patch
+already splits its own pairs.
+
+The split is the last thing an export does: it rewrites the exported text. The import, meshes, scripts, outfits and
+dependent plugins then see ordinary one-sided gloves (`MorrowindWearableType`), as they do in Morroblivion mode.
+
+- **The item.** The authored record becomes the right hand and keeps its FormID, EditorID and enchantment, so whatever
+  asks about the item still finds it. The left hand is a new record without the enchantment, which would otherwise count
+  twice. Weight, value and armor rating are halved, the odd point going to the right.
+- **Who holds it.** Actors, creatures and containers get both hands. A leveled list gets a "use all" list
+  (`TES4HandPair<FormID>`), so one roll still gives one pair.
+- **Placed pairs.** The left hand is a new reference level with the right one, along the model's x or y. A pair leaning on
+  something would otherwise have one hand inside the table. The hands part evenly around the pair's middle, on the sides
+  where their hulls come nearest (iron: 10 units with the left hand on the one side, 15 on the other), so neither hangs
+  over a shelf's edge. They start 2 units apart and 2 above the pair's bottom: each half's collision reaches 0.7 units
+  past the glove, and hands that touch at the start are thrown apart.
+- **Scripts.** `additem`, `removeitem`, `equipitem` and their variants are repeated for the left hand. The added line ends
+  in `;TES4 left hand`, which `scro_refs.py` skips when it matches source lines to compiled statements.
+- **What stays whole.** Items with a script, quest items, items a record other than a script names (a bound weapon's
+  effect, a package's target), and meshes that do not separate into two hands.
+
+New FormIDs are hashed from the authored one and stay under the plugin's highest id, so no other generated id moves.
+`_HAND_PAIRS.json` beside the records lists what split. A dependent plugin reads its masters' tables, and the Choose
+screen compares the file with the option to know which plugins to convert again.
+
+| Export | Items split | Whole | Actors, containers | Leveled lists | Scripts | Placed pairs |
+|---|---|---|---|---|---|---|
+| Oblivion.esm | 128 | 3 | 555 | 67 | 8 | 79 |
+| Nehrim.esm | 171 | 1 | 665 | 17 | 4 | 76 |
+
+Each half hides its own [forearm](#forearm-slots).
+
+## <a id="split-skyrim-gauntlets"></a>Skyrim's own gauntlets split by the body patch
+
+**Code:** `tools/creature/patch_gauntlets.py`, `asset_convert/character/gauntlet_files.py`.
+
+Optional and off by default (a checkbox in the body patch's plugin list, `--split-skyrim-gauntlets`, config key
+`splitSkyrimGauntlets`). It does to the user's Skyrim load order what `--split-gauntlets` does to a converted game, on
+the winning version of every record:
+
+- The original record becomes the right hand (slot 59), so quests, conditions and the enchantment stay with it. The left
+  hand (slot 33) is new. An enchanted pair made from a template uses the template's plain left hand.
+- Containers, actors, outfits and leveled lists give both hands. Formlists are left alone: vanilla's three pair up with
+  other lists by position.
+- A recipe becomes one per hand and shares the ingredients, the odd one going to the right. Improving at a workbench
+  costs its full material per hand. A recipe that uses up a pair takes both hands.
+- Placed pairs get their left hand beside them, inside copies of the winning CELL and WRLD records. WRLD copies leave
+  out `OFST` and `RNAM`, which index into their own file.
+- Each worn model is split by its bones, each weight file by its own, and the halves must match in size because the game
+  blends the two files. (Vanilla's first-person glass, Forsworn and Thalmor gloves list their vertices in a different order
+  in each weight file.) BodySlide's morph file (`BODYTRI`) is renumbered to the vertices each half keeps.
+
+<a id="split-leveled-references"></a>**References that place an item from a leveled list** (`XLIB`; 106 in vanilla can
+place gauntlets) take a single item, and the engine gave them nothing when the entry chosen was the list giving both
+hands: three of four spots shot in game were empty. They name a copy of their list that gives right hands, and get a
+reference beside them with the left-hand copy when the list gives nothing but gauntlets (102 of 106), spaced for the
+largest it can give. Each hand is chosen on its own, so a list of several materials can place an unmatched pair. A quest alias makes one item from a list the same
+way: the gauntlets of a list with nothing else (the Nightingale set's) stay pairs, and a mixed one (one in vanilla, the
+bandit loot of `WE25`) gives right hands wherever it is used.
+
+A ground half built from the worn model (15 of vanilla's 48) hangs from the original ground model's `BSFadeNode` root,
+drops bare-skin fingers, and has its shader's skinned flag cleared: with that flag on an unskinned shape, Hide gauntlets
+lay on the table and drew nothing.
+
+An item stays a pair when it is unplayable, has a script, is named by a script property or a quest alias, or when a
+model has unskinned parts, a piece reaching both hands, or cannot be read. In vanilla all 165 worn models and all 50
+ground models split, and no triangle is weighted to both arms.
+
+The patch with this option is not light (ESL): a light plugin has too few FormIDs for hashed ones, which are what keep
+ids the same when the load order changes.
 
 ## <a id="exact-skin-cut"></a>Exact cut along a reference body's part border
 
@@ -1050,7 +1131,7 @@ leaving holes on one side and skin poking through armor on the other.
 
 | Slot | Body section | Skyrim | Oblivion | Morrowind |
 |---|---|---|---|---|
-| 32 | torso, forearm ring (34) | cuirass, clothes | upper body | cuirass, shirt, robe |
+| 32 | torso, forearms (34 left, 60 right) | cuirass, clothes | upper body | cuirass, shirt, robe |
 | 49 | pelvis, thighs, calves (38) | slot-32 items, by the patch | lower body | greaves, pants, skirt, robe |
 | 33 | left hand | gauntlets | hands | left gauntlet, bracer, glove |
 | 59 | right hand | gauntlets, by the patch | hands | right gauntlet, bracer, glove |
@@ -1111,6 +1192,24 @@ the 8-bit index (`struct.error` in `pack_record`).
 The waist is cut along the border between Oblivion's `upperbody` and
 `lowerbody` fitted onto the Skyrim body; the hands split by the side of the
 bones each triangle is weighted to.
+
+### <a id="forearm-slots"></a>Each arm has its own forearm slot
+
+**Code:** `body_slots.split_arms` and `split_sleeves`, `tools/creature/patch_sleeves.py`, `ARMA_BODY_COVERAGE_EXTRA`,
+`morrowind_coverage.PART_PARTITIONS`.
+
+Skyrim has one forearm slot (34) for both arms. A left gauntlet claiming it bared the right wrist, and one leaving it
+alone let the sleeves of Skyrim's clothes poke through the gauntlet (fine clothes under split iron gauntlets). Now 34 is
+the left forearm and 60 the right, as 33 and 59 are for the hands. Nothing in vanilla or a converted plugin used 60 but
+Fallout's Body AddOn 3 (one addon each in FO3 and FNV), which moved to 54.
+
+- The body's forearm ring is cut by the side of the bones, like the hands. The torso addon claims both slots.
+- A gauntlet claims the forearm of each hand it covers; cuirasses claim both. Races gain 60 so it draws in first person.
+- Skyrim's own sleeves are one partition for both arms, so the body patch ships a copy of every sleeved model of the load
+  order with only its partitions changed, and points the addon at it. Shapes, vertex order and body-morph files stay as
+  they were. Vanilla: 366 of 424 forearm-claiming models, 137 MB. After such a model is rebuilt (BodySlide), the patch
+  needs building again.
+- Converted clothes and cuirasses need no copy: their sleeves lie in the torso partition.
 
 ## <a id="split-pair-gauntlets"></a>Two-handed wearables split into left and right halves
 

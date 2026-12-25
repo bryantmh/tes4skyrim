@@ -55,7 +55,7 @@ _SKIN_TEX_TO_BODY_NIF = [
 
 #: (male NIF, female NIF, the body partitions it holds) for the Skyrim body, hands and feet.
 _BODY_NIF_PARTITIONS = (
-    ('malebody_0.nif', 'femalebody_0.nif', frozenset({32, 34, 38, 49})),
+    ('malebody_0.nif', 'femalebody_0.nif', frozenset({32, 34, 38, 49, 60})),
     ('malehands_0.nif', 'femalehands_0.nif', frozenset({33, 59})),
     ('malefeet_0.nif', 'femalefeet_0.nif', frozenset({37})),
 )
@@ -141,8 +141,8 @@ def _weighted_to(skin, part: bytes) -> bool:
 
 def body_nifs(texture: str, skin, hides_body: bool) -> set:
     """The Skyrim body files a source skin shape is replaced from: the one its texture names, the body itself when
-    the piece hides the body or the shape has torso bones, and the feet when the body's
-    skin has toes.
+    the piece hides the body or the shape has torso bones, the feet when the body's skin has toes, and the hands when
+    the feet's skin has fingers.
 
     See: docs/commentary/asset_convert_armor.md#body-splice-files
     """
@@ -150,12 +150,14 @@ def body_nifs(texture: str, skin, hides_body: bool) -> set:
     named = next((nifs[female] for keyword, *nifs in _SKIN_TEX_TO_BODY_NIF if keyword in texture), None)
     if named is None:
         return set()
-    body, _, feet = (nifs[female] for nifs in _BODY_NIF_PARTITIONS)
+    body, hands, feet = (nifs[female] for nifs in _BODY_NIF_PARTITIONS)
     files = {named}
     if named in _HANDS_FEET_NIFS and (hides_body or is_torso_skin(skin)):
         files.add(body)
     if named == body and _weighted_to(skin, b'Toe0'):
         files.add(feet)
+    if named == feet and _weighted_to(skin, b'Finger'):
+        files.add(hands)
     return files
 
 

@@ -304,7 +304,7 @@ FNV_BIPED_SLOT_MAP = {
     16: 13,  # Mouth Object -> 43-Ears
     17: 17,  # Body AddOn 1 -> 47-Unnamed
     18: 18,  # Body AddOn 2 -> 48-Unnamed
-    19: 30,  # Body AddOn 3 -> 60-Misc (49 is the lower body)
+    19: 24,  # Body AddOn 3 -> 54-Unnamed (49 is the lower body, 60 the right forearm)
 }
 
 
@@ -323,7 +323,7 @@ def biped_slot_tables(oblivion_map: dict, oblivion_extra: dict) -> tuple:
 
 
 #: FO3/FNV ARMA coverage: a hand piece ends at the wrist, since the forearm is the Pip-Boy's slot.
-_FNV_COVERAGE_EXTRA = {3: []}
+_FNV_COVERAGE_EXTRA = {3: [], 29: []}
 
 
 def arma_coverage_table(oblivion_coverage: dict) -> dict:

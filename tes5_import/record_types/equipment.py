@@ -174,6 +174,10 @@ def unclaimed_addon_slots(rec: dict) -> int:
     return addon_slots(rec) & ~armo_slots(rec)
 
 
+#: BOD2 bits of the left and the right forearm.
+_FOREARM_BITS = (4, 30)
+
+
 def armo_slots(rec: dict) -> int:
     """The ARMO's BOD2 slots: its own and its `BIPL` addons', less the left hand, which FalloutRuntime draws.
 
@@ -221,7 +225,7 @@ def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int, beast_race=None) -> 
                 continue
             if extra_bit == _EARS and not slots and not _hides_ears(rec, beast_race):
                 continue
-            if is_clothing and extra_bit == 4:
+            if is_clothing and extra_bit in _FOREARM_BITS:
                 continue
             if extra_bit == 8 and bit == 7 and not is_boot and is_clothing:
                 continue
