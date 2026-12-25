@@ -58,6 +58,10 @@ BenchSpec*   g_pending = nullptr;
 BenchSession g_pendingSession;
 // The session whose sub-menu is open, told when the menu closes.
 BenchSession g_open;
+bool         g_built = false;
+
+using GetHandleFn = std::uint32_t* (*)(void* actor, std::uint32_t* out);
+GetHandleFn g_getHandle = nullptr;
 
 // What the bench's case of CraftingMenu's switch does, on the vanilla bench.
 bool BuildSubMenu(void* menu, const BenchSpec& bench) {
@@ -84,6 +88,7 @@ bool BuildSubMenu(void* menu, const BenchSpec& bench) {
 void EndSession() {
     const BenchSession ended = g_open;
     g_open = {};
+    g_built = false;
     if (ended.closed) ended.closed();
 }
 
@@ -91,7 +96,7 @@ std::uint32_t CraftingProcessMessage(void* menu, char* message) {
     const std::uint32_t type =
         *reinterpret_cast<std::uint32_t*>(message + ids::kMessageTypeOffset);
     const std::uint32_t result = g_original(menu, message);
-    if (type == kMessageClose) EndSession();
+    if (type == kMessageClose || type == kMessageForceHide) EndSession();
     if (type != kMessageOpen) return result;
     BenchSpec* wanted = g_pending;
     const BenchSession session = g_pendingSession;
@@ -101,8 +106,16 @@ std::uint32_t CraftingProcessMessage(void* menu, char* message) {
     if (!BuildSubMenu(menu, *wanted)) return result;
     Log("crafting: %s sub-menu built", wanted->name);
     g_open = session;
+    g_built = true;
     if (session.opened) session.opened();
     return ids::kResultHandled;
+}
+
+// The handle of the furniture `actor` uses, in its middle-high process; null without one.
+std::uint32_t* FurnitureOf(void* actor) {
+    void* process = actor ? At<void*>(actor, ActorField(ids::kOffActorProcess)) : nullptr;
+    void* middleHigh = process ? At<void*>(process, ids::kOffProcessMiddleHigh) : nullptr;
+    return middleHigh ? &At<std::uint32_t>(middleHigh, ids::kOffOccupiedFurniture) : nullptr;
 }
 
 template <typename Fn>
@@ -126,7 +139,8 @@ void InstallCrafting() {
     g_help = Address<HelpFn>("crafting help", ids::kCraftingHelpId);
     g_delegateAdd = Address<DelegateAddFn>("FxDelegate add handler",
                                            ids::kDelegateAddHandler);
-    bool ready = g_allocator && g_help && g_delegateAdd;
+    g_getHandle = Address<GetHandleFn>("Actor::GetHandle", ids::kActorGetHandle);
+    bool ready = g_allocator && g_help && g_delegateAdd && g_getHandle;
     for (BenchSpec& bench : g_benches) {
         bench.ctor = Address<SubMenuCtorFn>(bench.name, bench.ctorId);
         bench.furniture = FormFromFile(bench.workbench, ids::kSkyrimMaster);
@@ -142,6 +156,18 @@ void InstallCrafting() {
             reinterpret_cast<void*>(&CraftingProcessMessage)));
     }
     Log("crafting: bench menus %s", g_original ? "hooked" : "NOT hooked");
+}
+
+void LendBench(void* player) {
+    std::uint32_t* furniture = g_built ? FurnitureOf(player) : nullptr;
+    if (!furniture || *furniture) return;
+    std::uint32_t scratch = 0;
+    const std::uint32_t lent = *g_getHandle(player, &scratch);
+    *furniture = lent;
+    PostToUiTask([player, lent] {
+        std::uint32_t* now = FurnitureOf(player);
+        if (now && *now == lent) *now = 0;
+    });
 }
 
 bool CraftingInstalled() { return g_original != nullptr; }

@@ -22,6 +22,7 @@ from ..base.text_reader import get_float, get_formid, get_str
 from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
                            pack_subrecord)
 from .common import prefix_path
+from .magic_art_morrowind import area_burst
 from .sound import master_subrecord, master_sound_descriptor
 
 #: ARTO DNAM art type: 0 Magic Casting, 1 Magic Hit Effect.
@@ -36,6 +37,9 @@ BOLT_RANGE = 10000.0
 TOUCH_SPEED = 10000.0
 #: HealFakeProjectile's model, an empty object.
 _UNSEEN_MODEL = 'Effects\\FXEmptyObject.nif'
+
+#: Offset of the Explosion in the MGEF DATA.
+_DATA_EXPLOSION = 76
 
 #: MGEF SNDD sound types (xEdit wbMagicEffectSounds): 3 Release, 5 On Hit.
 SOUND_RELEASE = 3
@@ -190,22 +194,27 @@ def touch_projectile(reach: float) -> int:
 
 
 def explosion(rec: dict) -> int:
-    """EXPL playing the model's AreaEffect phase; 0 when it has none.
+    """EXPL playing the model's AreaEffect phase or a Morrowind effect's burst; 0 when it has neither.
 
     Visual only, as Skyrim applies an area effect through the effect's own
     area: vanilla FireBallExp01's DATA with no force, since Oblivion spells
     push nothing.
+    See: docs/commentary/tes5_import_magic.md#area-bursts
     """
     model = _model(rec)
-    if PHASE_AREA not in phases_for(model):
-        return 0
+    if PHASE_AREA in phases_for(model):
+        mesh = prefix_path(phase_mesh(model, PHASE_AREA))
+    else:
+        model = mesh = area_burst(rec)
+    if not mesh:
+        return _master_explosion(rec)
     sound = _sndr(rec, 'DATA.AreaSound')
 
     def build(fid):
         """The packed EXPL: EDID OBND MODL DATA (52 bytes)."""
         subs = pack_string_subrecord('EDID', _edid(model, f'Explosion{fid & 0xFFFFFF:06X}'))
         subs += pack_obnd()
-        subs += pack_string_subrecord('MODL', prefix_path(phase_mesh(model, PHASE_AREA)))
+        subs += pack_string_subrecord('MODL', mesh)
         subs += pack_subrecord('DATA', struct.pack(
             '<6I5f2I', 0, sound, 0, 0, 0, 0, 0.0, 0.0, 320.0, 1024.0, 0.0,
             0x41, 1))
@@ -226,6 +235,16 @@ def _master_effect(rec: dict) -> int:
     if not index or not code or code in _own_effects:
         return 0
     return index.find_by_edid(b'MGEF', code)
+
+
+def _master_explosion(rec: dict) -> int:
+    """The EXPL a master's own aimed area copy of this effect bursts with, 0 for none: its meshes are the master's."""
+    if not _master_effect(rec):
+        return 0
+    index = _state['master_index']
+    copy = index.find_by_edid(b'MGEF', f'TES4{get_str(rec, "EditorID")}FFAimedArea')
+    data = master_subrecord(index, copy, b'MGEF', b'DATA') if copy else None
+    return struct.unpack_from('<I', data, _DATA_EXPLOSION)[0] if data else 0
 
 
 def master_signature(fid: int) -> str:

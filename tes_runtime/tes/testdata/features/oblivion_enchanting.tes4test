@@ -1,0 +1,16 @@
+# The Arcane University's Altar of Enchanting opens Skyrim's enchanting menu
+# (docs/commentary/tes_runtime_enchanting.md#altar).
+
+case enchanting_altar
+run
+player.additem WeapIronDagger 1
+player.additem WeapSteelDagger 1
+player.additem 2E4FF 2
+player.setav enchanting 50
+coc ICArcaneUniversityEnchantingCenter
+wait 200
+approach EnchantingStationRef
+activate EnchantingStationRef
+wait 90
+shot enchant_altar -- what activating the Altar of Enchanting opens
+end

@@ -40,6 +40,7 @@ constexpr IdRva kBuild1597[] = {
     {51242, 0x866e20},  // kEnchantMenuCtor
     {51289, 0x868ec0},  // kEffectivenessApply
     {51377, 0x86ebb0},  // kAlchemyMenuUserEvent
+    {51379, 0x86ee80},  // kEnchantMenuUserEvent
     {51850, 0x88db20},  // kInventoryMenuAccept
     {51855, 0x88e1a0},  // kInventoryCloseTween
     {51856, 0x88e1f0},  // kInventoryItemSelect
@@ -85,6 +86,7 @@ constexpr IdRva kBuild1597[] = {
     {190265, 0x1569fc8},  // kRefGraphHolderVtable
     {208040, 0x16635e0},  // kPlayerVtable
     {215111, 0x16af780},  // kCraftingMenuVtable
+    {215180, 0x16afed0},  // kEnchantMenuVtable
     {215208, 0x16b00c0},  // kEffectivenessVtable
     {215210, 0x16b00d8},  // kAlchemyMenuVtable
     {215494, 0x16b4600},  // kInventoryMenuVtable
@@ -133,6 +135,7 @@ constexpr IdRva kBuildVR[] = {
     {51242, 0x8923d0},  // kEnchantMenuCtor
     {51289, 0x894450},  // kEffectivenessApply
     {51377, 0x89a140},  // kAlchemyMenuUserEvent
+    {51379, 0x89a410},  // kEnchantMenuUserEvent
     {51850, 0x8bb2a0},  // kInventoryMenuAccept
     {51855, 0x8bb970},  // kInventoryCloseTween
     {51856, 0x8bb9c0},  // kInventoryItemSelect
@@ -178,6 +181,7 @@ constexpr IdRva kBuildVR[] = {
     {190265, 0x15e1d48},  // kRefGraphHolderVtable
     {208040, 0x16e2230},  // kPlayerVtable
     {215111, 0x1732e60},  // kCraftingMenuVtable
+    {215180, 0x1733620},  // kEnchantMenuVtable
     {215208, 0x1733810},  // kEffectivenessVtable
     {215210, 0x1733828},  // kAlchemyMenuVtable
     {215494, 0x1738890},  // kInventoryMenuVtable

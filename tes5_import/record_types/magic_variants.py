@@ -209,8 +209,8 @@ def delivery_variant(fid: int, cast: int, delivery: int, writer,
 
     A slot needs its owner's casting type and delivery (vanilla matches them
     on 2138 of 2146 slots; an ability whose effects are Fire and Forget
-    applies them once and lets them expire), and a bolt with an area needs
-    the model's area burst, which no other use of the effect may play.
+    applies them once and lets them expire), and an effect with an area that
+    lands on others needs its burst, which no other use of it may play.
     ``reach`` flies the unseen touch projectile that far instead of a bolt.
     """
     src = _parts_of(fid)
@@ -218,7 +218,7 @@ def delivery_variant(fid: int, cast: int, delivery: int, writer,
         return fid
     rec = _source_rec(fid)
     own_art = delivery in (2, 4) and rec is not None
-    burst = explosion(rec) if area and own_art else 0
+    burst = explosion(rec) if area and delivery and rec is not None else 0
     if (not reach and struct.unpack_from('<II', src[2], O_CASTING_TYPE) == (cast, delivery)
             and struct.unpack_from('<I', src[2], O_EXPLOSION)[0] == burst):
         return fid
@@ -360,6 +360,17 @@ def variant_name(base_full: str, stat_name: str) -> str:
         if base_full.endswith(tail):
             return f'{base_full[:-len(tail)]} {stat_name}'
     return f'{base_full} ({stat_name})'
+
+
+def effect_name(rec: dict, i: int) -> str:
+    """What effect slot ``i`` is called, with its attribute or skill; '' for an effect without a name.
+
+    See: docs/commentary/tes5_import_magic.md#enchantment-names
+    """
+    code, stat = get_str(rec, f'Effect[{i}].EFID'), get_int(rec, f'Effect[{i}].ActorValue', -1)
+    effect = source_record(code_to_fid.get(code)) or {}
+    name, stat = get_str(effect, 'FULL'), ATTRIBUTE_NAMES.get(stat) or SKILL_NAMES.get(stat)
+    return variant_name(name, stat) if name and stat and is_derived(code, effect) else name
 
 
 def get_mgef_formid(code: str, effect_av: int = -1) -> int:

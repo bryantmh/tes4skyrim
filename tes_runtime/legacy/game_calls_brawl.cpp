@@ -215,6 +215,14 @@ void TireBrawler(std::uint32_t target) {
     Log("brawl: %08X loses %g stamina to a punch", target, punch);
 }
 
+void TakeStamina(std::uint32_t target, float amount) {
+    void* actor = RefByRuntimeId(target);
+    void* stamina = nullptr;
+    if (IsActorRef(actor) && g_damageValue && FixedString(&stamina, "Stamina")) {
+        g_damageValue(PapyrusVm(), 0, actor, &stamina, amount);
+    }
+}
+
 void BreakBrawl(std::uint32_t target) {
     void* actor = RefByRuntimeId(target);
     void* faction = RefByRuntimeId(kBrawlFaction);

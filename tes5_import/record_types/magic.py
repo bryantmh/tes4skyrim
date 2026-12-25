@@ -157,6 +157,7 @@ A_TURN_UNDEAD = 24
 A_CURE_PARALYSIS = 27
 A_CURE_POISON = 29
 A_PEAK_VALUE_MODIFIER = 34
+A_SLOW_TIME = 37
 A_RALLY = 38
 
 # Archetypes whose Assoc. Item the engine reads (wbMGEFAssocItemDecider).

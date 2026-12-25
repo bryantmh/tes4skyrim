@@ -48,7 +48,7 @@ constexpr std::uint8_t kTypeUnarmed = 0, kTypeStaff = 8, kTypeCrossbow = 9;
 struct Sidecar {
     std::string rules;
     std::map<std::string, float> settings;
-    std::vector<std::pair<std::string, Json>> weapons, armor, tools;
+    std::vector<std::pair<std::string, Json>> weapons, armor, tools, ammo;
     std::map<std::string, std::vector<std::string>> lists;
     std::string repairGlobal, conditionGlobal;
 };
@@ -58,6 +58,7 @@ std::list<Rules> g_rules;
 std::unordered_map<std::uint32_t, Kind> g_kinds;       // converted weapons
 std::unordered_map<std::uint32_t, Kind> g_skyrim;      // every other weapon, made when first asked for
 std::unordered_map<std::uint32_t, Tool> g_tools;
+std::unordered_map<std::uint32_t, Ammo> g_ammo;
 std::vector<void*> g_toolForms;
 std::vector<void*> g_repairGlobals, g_conditionGlobals, g_smithGlobals;
 void* g_skyrimHammer = nullptr;
@@ -74,6 +75,7 @@ void ReadSidecar(const std::string& name, const Json& doc) {
     for (const auto& kv : doc["settings"].fields()) side.settings[kv.first] = static_cast<float>(kv.second.asNumber());
     for (const auto& kv : doc["weapons"].fields()) side.weapons.emplace_back(kv.first, kv.second);
     for (const auto& kv : doc["armor"].fields()) side.armor.emplace_back(kv.first, kv.second);
+    for (const auto& kv : doc["ammo"].fields()) side.ammo.emplace_back(kv.first, kv.second);
     for (const auto& kv : doc["tools"].fields()) side.tools.emplace_back(kv.first, kv.second);
     for (const auto& kv : doc["repair_lists"].fields()) {
         for (const Json& member : kv.second.items()) side.lists[kv.first].push_back(member.asString());
@@ -168,6 +170,7 @@ Kind ReadKind(const Sidecar& side, const Json& row, const Rules* rules, float we
     kind.weapon.means = row["means"].asInt(kHammer);
     kind.weapon.gun = row["gun"].asBool();
     kind.crossbow = row["crossbow"].asBool();
+    kind.clip = row["clip"].asInt();
     kind.threshold = static_cast<float>(row["threshold"].asNumber());
     const auto list = side.lists.find(row["repair_list"].asString());
     if (list == side.lists.end()) return kind;
@@ -177,7 +180,26 @@ Kind ReadKind(const Sidecar& side, const Json& row, const Rules* rules, float we
     return kind;
 }
 
+Change ReadChange(const Json& pair) {
+    Change change;
+    if (pair.items().size() != 2) return change;
+    change.multiply = static_cast<float>(pair.items()[0].asNumber());
+    change.add = static_cast<float>(pair.items()[1].asNumber());
+    return change;
+}
+
+void ResolveAmmo(const Sidecar& side) {
+    for (const auto& row : side.ammo) {
+        void* form = FormFromRef(row.first);
+        if (!form) continue;
+        g_ammo[IdOf(form)] = {ReadChange(row.second["damage"]), ReadChange(row.second["threshold"]),
+                              ReadChange(row.second["spread"]), ReadChange(row.second["wear"]),
+                              ReadChange(row.second["fatigue"])};
+    }
+}
+
 void ResolveSidecar(const Sidecar& side) {
+    ResolveAmmo(side);
     g_rules.push_back(RulesOf(side));
     const float wear = WearOf(side);
     for (const auto* rows : {&side.weapons, &side.armor}) {
@@ -257,7 +279,8 @@ bool ResolveRules() {
         PublishSellers();
         Log("condition: wear %s", g_enabled ? "on" : "off");
     });
-    Log("condition: %zu weapons and pieces of armor, %zu tools resolved", g_kinds.size(), g_tools.size());
+    Log("condition: %zu weapons and pieces of armor, %zu tools, %zu kinds of ammunition resolved", g_kinds.size(),
+        g_tools.size(), g_ammo.size());
     return true;
 }
 
@@ -269,6 +292,12 @@ void PublishSellers() {
 void PublishHeldCondition(float condition) { SetGlobals(g_conditionGlobals, condition * 100.0f); }
 
 bool Enabled() { return g_enabled; }
+
+const Ammo& AmmoOf(void* round) {
+    static const Ammo plain;
+    const auto found = g_ammo.find(IdOf(round));
+    return found == g_ammo.end() ? plain : found->second;
+}
 
 const Kind* KindOf(void* form) {
     if (!g_enabled || !form) return nullptr;

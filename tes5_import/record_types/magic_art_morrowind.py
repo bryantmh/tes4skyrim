@@ -68,9 +68,35 @@ HIT_DONORS = {
 #: Engine effect index of Fire, Shock and Frost Damage -> the element's own vanilla effect.
 DAMAGE_DONORS = {14: FIRE, 15: SHOCK, 16: FROST}
 
+#: Vanilla explosion meshes: FireBallExp01, MAGIceSpikeVolleyExplosion, ExplosionStormAtronachPowerAttack.
+FIRE_BURST = 'Magic\FireBallExp01.nif'
+FROST_BURST = 'Magic\MAGIceSpikeVolleyExplosion.nif'
+SHOCK_BURST = 'Magic\explosionAtronachStormAttack.nif'
+#: ExplosionIllusionLight01 (green), ExplosionIllusionDark01 (red) and ExplosionTurnUndeadMass01 (blue).
+GREEN_BURST = 'Magic\ExplosionIllusionLight01.nif'
+RED_BURST = 'Magic\ExplosionIlusionDark01.nif'
+BLUE_BURST = 'Magic\TurnUndeadMassExplosion.nif'
+
+#: Area VFX ID (lowercase) -> the vanilla explosion mesh that stands in.
+AREA_BURSTS = {
+    'vfx_destructarea': RED_BURST, 'vfx_drain': RED_BURST, 'vfx_poisonarea': GREEN_BURST,
+    'vfx_frostarea': FROST_BURST, 'vfx_lightningarea': SHOCK_BURST, 'vfx_illusionarea': GREEN_BURST,
+    'vfx_alterationarea': BLUE_BURST, 'vfx_conjurearea': BLUE_BURST,
+    'vfx_mysticismarea': BLUE_BURST, 'vfx_restorationarea': BLUE_BURST,
+}
+#: Engine effect index of Fire Damage, whose area VFX is the generic destruction one.
+_FIRE_DAMAGE = 14
+
 #: Every donor, which the vanilla MGEF table must carry.
 DONORS = frozenset({*CAST_DONORS.values(), *HIT_DONORS.values(),
                     *DAMAGE_DONORS.values()})
+
+
+def area_burst(rec: dict) -> str:
+    """The vanilla explosion mesh a Morrowind effect bursts with, '' for any other effect."""
+    if get_int(rec, 'MorrowindEffectIndex', -1) == _FIRE_DAMAGE:
+        return FIRE_BURST
+    return AREA_BURSTS.get(get_str(rec, 'MorrowindArt.Area').lower(), '')
 
 
 def donors(rec: dict) -> list:

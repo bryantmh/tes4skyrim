@@ -4,7 +4,7 @@
 // builds the sub-menu the way that bench's case of its switch does.
 //
 // ONE owner for the swap: a vtable slot swapped once is refused a second
-// time. tes/crafting.cpp is the hook; every part of LegacyRuntime opens a
+// time. legacy/crafting.cpp is the hook; every part of LegacyRuntime opens a
 // bench through it.
 // See: docs/commentary/tes_runtime_alchemy.md#crafting-bench
 
@@ -25,6 +25,11 @@ struct BenchSession {
 // Posts the crafting menu's open; that open builds `bench`. False when the
 // hook is not installed, in which case nothing is posted.
 bool OpenBench(Bench bench, const BenchSession& session = {});
+
+// Making an item reports the furniture the player uses, unchecked, and a bench opened here has none: the player
+// stands in for it until the step is over. Called as the craft trains the skill, just before that read.
+// See: docs/commentary/tes_runtime_alchemy.md#lent-bench
+void LendBench(void* player);
 
 // True once the swap went in.
 bool CraftingInstalled();

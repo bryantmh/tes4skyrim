@@ -119,7 +119,8 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes5_import_world.md](commentary/tes5_import_world.md) | tes5_import/record_types/world.py - CELL, WRLD and placed references |
 | [tes5_import_weather.md](commentary/tes5_import_weather.md) | tes5_import/record_types/world.py - weather and climate |
 | [tesgameselect.md](commentary/tesgameselect.md) | tools/release/make_game_select_esp.py, TESGameSelect/ - the new-game menu, held openings, starting gear and the Elder Scroll travel item |
-| [tes_runtime_alchemy.md](commentary/tes_runtime_alchemy.md) | tes_runtime/tes/alchemy*.cpp, tes_runtime/tes/crafting.cpp, tes5_import/record_types/apparatus.py - alchemy apparatus open Skyrim's menu and scale the potion; the shared crafting bench |
+| [tes_runtime_alchemy.md](commentary/tes_runtime_alchemy.md) | tes_runtime/tes/alchemy*.cpp, tes_runtime/legacy/crafting.cpp, tes5_import/record_types/apparatus.py - alchemy apparatus open Skyrim's menu and scale the potion; the shared crafting bench |
+| [tes_runtime_enchanting.md](commentary/tes_runtime_enchanting.md) | tes_runtime/legacy/enchanting.cpp - Oblivion's enchanting altar and Morrowind's enchanters on Skyrim's menu: whose skill, the price, no skill gain |
 | [tes_runtime_spellmaking.md](commentary/tes_runtime_spellmaking.md) | tes_runtime/legacy/spellmaking*.cpp, tes5_import/record_types/spellmaking.py - one spellmaking window for every game: blank spells, which effects are listed, each game's costs, saving |
 | [tes_runtime_condition.md](commentary/tes_runtime_condition.md) | tes_runtime/legacy/condition*.cpp, repair*.cpp, tes5_import/record_types/weapon_condition.py, repair_service.py - weapon condition, wear, repair tools and sellers |
 | [tes_runtime_anim.md](commentary/tes_runtime_anim.md) | tes_runtime/legacy/anim_playing.cpp - TES4 IsAnimPlaying answered from an object's own NIF sequences |

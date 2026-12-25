@@ -12,6 +12,7 @@
 #include "condition_internal.h"
 #include "condition_ui.h"
 #include "engine.h"
+#include "fire.h"
 #include "game_calls_internal.h"
 #include "hit_hook.h"
 #include "hook.h"
@@ -46,6 +47,9 @@ constexpr std::uint32_t kUnarmedWeapon = 0x1F4;
 
 // Oblivion's pick of the piece a blow lands on tries again this often while it finds a bare spot.
 constexpr int kArmorTries = 7;
+
+// The converter's index of the effects that raise New Vegas's damage threshold (magic_falloutnv.py).
+constexpr int kThresholdEffect = 1001;
 
 // Actor values of the two armor skills, by TESObjectARMO's weight class.
 constexpr int kHeavyArmorSkill = 11, kLightArmorSkill = 12;
@@ -336,18 +340,38 @@ bool StruckLeft(void* actor, void* weapon) {
     return left && left->form == weapon && !(right && right->form == weapon);
 }
 
-// New Vegas's damage threshold, which Skyrim has no place for: every worn piece's, by its condition, comes off the
-// hit before it lands. The part of it that wears the armor.
+// The round in the gun that hit, which New Vegas too reads as the hit lands; plain for any other weapon.
+const Ammo& HitAmmo(void* hitData, const Kind* kind) {
+    void* attacker = kind && kind->weapon.gun ? RefFromHandle(At<std::uint32_t>(hitData, kHitAggressor)) : nullptr;
+    if (!attacker) return AmmoOf(nullptr);
+    const bool actor = At<std::uint8_t>(attacker, kFormType) == kFormTypeActor;
+    const Ammo& ammo = AmmoOf(actor ? CurrentAmmo(attacker) : nullptr);
+    ReleaseRef(attacker);
+    return ammo;
+}
+
+// New Vegas's damage threshold, which Skyrim has no place for: every worn piece's, by its condition, and what
+// effects add to it come off the hit before it lands, by the round's rules. The part of it that wears the armor.
+// See: docs/commentary/tes_runtime_condition.md#ammunition
 float TakeThreshold(void* actor, void* hitData) {
-    float threshold = 0.0f, stopped = 0.0f;
-    const Rules* rules = nullptr;
+    float threshold = mw::gamecalls::ActiveMagnitude(actor, kThresholdEffect), stopped = 0.0f;
+    const Kind* kind = KindOf(At<void*>(hitData, kHitWeapon));
+    const Rules* rules = kind && kind->rules->game == Game::kFallout ? kind->rules : nullptr;
     for (const Carried& item : WornArmor(actor)) {
         if (item.kind->threshold <= 0.0f) continue;
         rules = item.kind->rules;
         threshold += item.kind->threshold * ArmorFactor(*rules, item.condition);
     }
     float& damage = At<float>(hitData, kHitTotalDamage);
-    if (rules && damage > 0.0f) damage = PastThreshold(*rules, damage, threshold, &stopped);
+    if ((!rules && threshold <= 0.0f) || damage <= 0.0f) return 0.0f;
+    const Ammo& ammo = HitAmmo(hitData, kind);
+    const float before = damage;
+    damage = PastThreshold(rules ? *rules : Rules{}, ammo, kind ? kind->clip : 0, damage, threshold, &stopped);
+    if (damage != before) Log("condition: a hit of %.1f lands as %.1f, threshold %.1f", before, damage, threshold);
+    const float fatigue = ammo.fatigue(0.0f);
+    if (fatigue > 0.0f) {
+        PostToMainThread([id = mw::FormIdOf(actor), fatigue] { mw::gamecalls::TakeStamina(id, fatigue); });
+    }
     return stopped;
 }
 
@@ -512,7 +536,7 @@ void Tick() {
 
 void OnShot(void* actor, void* weapon, bool left) {
     const Kind* kind = KindOf(weapon);
-    if (kind) PostWear(actor, weapon, left, kind->weapon.use);
+    if (kind) PostWear(actor, weapon, left, AmmoOf(CurrentAmmo(actor)).wear(kind->weapon.use));
 }
 
 float ConditionInHand(void* actor, void* weapon) {

@@ -84,6 +84,9 @@ struct Made {
 // The effects the player can use now, in name order. Game thread.
 std::vector<Row> KnownEffects();
 
+// What a converted effect costs in its own game, or null for any other effect.
+const Pricing* PricingOf(void* effect);
+
 // Game thread.
 Quote PriceOf(const std::vector<Part>& parts, const Seller& seller);
 

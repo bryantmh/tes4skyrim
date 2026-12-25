@@ -24,6 +24,9 @@ int main() {
     Near("Oblivion fire at a target", EffectCost(oblivionFire, {6, 6, 0}, true), 66.9f);
     // OpenMW calcEffectCost: 0.5 x (10 x 0.1 x 5 x (1 + 1) + 0.05 x 1 x 5).
     Near("Morrowind fire 10 for 1 s", EffectCost(morrowindFire, {10, 1, 0}, false), 5.125f);
+    // OpenMW Enchanting::getEffectCosts: ((10 + 10) x 1 + 1) x 5 x 0.5 x 0.05, and 100 seconds when worn.
+    Near("Morrowind strike of fire 10", MorrowindEnchantCost(morrowindFire, {10, 1, 0}, false), 2.625f);
+    Near("Morrowind worn fortify 10", MorrowindEnchantCost({Rules::kMorrowind, 1.0f}, {10, 0, 0}, true), 50.025f);
     // Skyrim.esm: Firebolt, FireDamageFFAimed (base 1.2) at 25, is stored at 41.
     Near("Skyrim Firebolt", std::floor(EffectCost({Rules::kSkyrim, 1.2f, true, false, false}, {25, 0, 0}, true)),
          41.0f);

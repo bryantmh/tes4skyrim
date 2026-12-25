@@ -26,6 +26,7 @@ struct Kind {
     const Rules* rules = nullptr;
     bool armor = false;                   // its condition scales its armor rating
     float threshold = 0.0f;               // New Vegas armor's damage threshold
+    int clip = 0;                         // an automatic melee weapon's magazine, else 0
     bool crossbow = false;                // any other crossbow mends it too
     std::vector<std::uint32_t> spares;    // its Repair List's weapons, runtime FormIDs
 };
@@ -72,6 +73,9 @@ bool Enabled();
 
 // How `form` wears, or null: neither weapon nor armor, or one that never does.
 const Kind* KindOf(void* form);
+
+// What a round does to its shot; nothing for one without effects.
+const Ammo& AmmoOf(void* round);
 
 // `form` as a repair tool, or null.
 const Tool* ToolOf(void* form);

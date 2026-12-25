@@ -17,6 +17,7 @@
 // See: docs/commentary/morrowind_runtime.md#attribute-effects
 // See: docs/commentary/morrowind_runtime.md#skill-cap
 
+#include "enchanting.h"
 #include "game_calls_internal.h"
 
 #include <algorithm>
@@ -33,6 +34,7 @@
 
 #include "actor_stats.h"
 #include "attribute_screen.h"
+#include "crafting.h"
 #include "karma.h"
 #include "engine_ids.h"
 #include "hook.h"
@@ -221,6 +223,8 @@ float AttributeEffect(const std::string& actor, int tes3Index) {
 // See: docs/commentary/tes_runtime_custom_skills.md#engine-facts-161170
 void AdvanceSkillHook(void* player, std::uint32_t skill, float points, void* form,
                       std::uint32_t unk) {
+    LendBench(player);
+    if (enchanting::TakeSkillUse()) return;
     CustomSkill custom;
     if (WeaponTrainsSkill(form, skill, &custom) && CustomSkillActive(custom)) {
         // Explosives trains from its blasts' hits (NoteSkillHit), so its impact pays nothing twice.

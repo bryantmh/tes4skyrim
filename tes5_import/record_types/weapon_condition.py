@@ -32,6 +32,12 @@ _FO_LAST_MELEE, _FO_ENERGY, _FO_LAUNCHER, _FO_FIRST_THROWN = 2, (4, 7), 9, 10
 #: DNAM Flags1 bit 1 Automatic; Flags2 bit 7: the weapon's own damage-to-weapon multiplier replaces the setting.
 _FO_AUTOMATIC, _FO_OWN_WEAR = 0x02, 0x80
 
+#: What an AMEF changes, by its DATA.Type; type 1, Damage Resistance, is on no ammunition.
+_AMMO_EFFECTS = {0: 'damage', 2: 'threshold', 3: 'spread', 4: 'wear', 5: 'fatigue'}
+
+#: AMEF operations: add, multiply, subtract.
+_AMMO_MULTIPLY, _AMMO_SUBTRACT = 1, 2
+
 #: Oblivion's engine-fixed Repair Hammer, whatever the plugin names it.
 _TES4_HAMMER = 0x0000000C
 
@@ -95,6 +101,8 @@ def _fallout_weapon(rec: dict, settings: dict, ref) -> 'dict | None':
     repair_list = get_formid(rec, 'REPL')
     if repair_list:
         row['repair_list'] = ref(repair_list)
+    if anim <= _FO_LAST_MELEE and get_int(rec, 'DNAM.Flags1') & _FO_AUTOMATIC:
+        row['clip'] = max(1, get_int(rec, 'DATA.ClipSize'))
     return row
 
 
@@ -128,6 +136,30 @@ def armor_rows(records: list, game: str, ref) -> dict:
         if get_float(rec, 'DNAM.DT'):
             row['threshold'] = get_float(rec, 'DNAM.DT')
         rows[ref(get_formid(rec, 'FormID'))] = row
+    return rows
+
+
+def ammo_rows(records: list, effects: list, ref) -> dict:
+    """`{form ref: {what: [multiplier, addend]}}` for every AMMO with effects; multipliers come first, as in New Vegas.
+
+    See: docs/commentary/tes_runtime_condition.md#ammunition
+    """
+    named = {get_formid(rec, 'FormID'): rec for rec in effects}
+    rows = {}
+    for rec in records:
+        row = {}
+        for i in range(get_int(rec, 'RCIL.Count')):
+            effect = named.get(get_formid(rec, f'RCIL[{i}]'), {})
+            what = _AMMO_EFFECTS.get(get_int(effect, 'DATA.Type', -1))
+            if what:
+                change = row.setdefault(what, [1.0, 0.0])
+                value, operation = get_float(effect, 'DATA.Value'), get_int(effect, 'DATA.Operation')
+                if operation == _AMMO_MULTIPLY:
+                    change[0] *= value
+                else:
+                    change[1] += -value if operation == _AMMO_SUBTRACT else value
+        if row:
+            rows[ref(get_formid(rec, 'FormID'))] = row
     return rows
 
 
@@ -197,14 +229,17 @@ def write_condition_sidecar(by_type: dict, writer, output_path: str, tes3: bool,
     tools = {ref(get_formid(rec, 'FormID')): tool for rec in by_type.get('MISC', [])
              for tool in [_tool(rec, game)] if tool}
     armor = armor_rows(by_type.get('ARMO', []), game, ref)
-    if not weapons and not tools and not armor:
+    ammo = ammo_rows(by_type.get('AMMO', []), values_of(master_export, 'AMEF') + by_type.get('AMEF', []), ref)
+    if not weapons and not tools and not armor and not ammo:
         return 0
     lists = _repair_lists(by_type.get('FLST', []), [*weapons.values(), *armor.values()], ref)
     _share_mods(weapons, lists, [[ref(gun) for gun in family.values()]
                                  for family in mod_families(by_type.get('WEAP', [])).values()])
     write_runtime_sidecar(os.path.dirname(output_path), plugin, 'condition', {
         'rules': game, 'settings': settings, 'weapons': weapons, 'armor': armor, 'tools': tools,
+        'ammo': ammo,
         'repair_lists': lists,
         'repair_global': ref(repair_global_fid()), 'condition_global': ref(condition_global_fid())})
-    print(f'  Weapon condition: {len(weapons)} weapons, {len(armor)} pieces of armor, {len(tools)} tools ({game} rules)')
+    print(f'  Weapon condition: {len(weapons)} weapons, {len(armor)} pieces of armor, {len(tools)} tools, '
+          f'{len(ammo)} kinds of ammunition ({game} rules)')
     return 1

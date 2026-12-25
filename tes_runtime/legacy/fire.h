@@ -52,6 +52,9 @@ struct GunTraits {
 // the projectile it fires whatever the ammo names (null: the ammo's).
 void RegisterGunAmmo(void* weapon, std::vector<void*> ammo, void* projectile, const GunTraits& traits);
 
+// The ammo an actor has equipped, or null.
+void* CurrentAmmo(void* actor);
+
 // The traits of the gun `actor` holds; null without one.
 const GunTraits* HeldGun(void* actor);
 

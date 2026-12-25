@@ -270,6 +270,8 @@ void* EquippedWeapon(void* actor, bool left);
 // See: docs/commentary/morrowind_runtime.md#brawls
 void InstallBrawlCalls(GameHooks& hooks);
 void TireBrawler(std::uint32_t target);
+// Takes `amount` of an actor's Stamina. Game thread. legacy/game_calls_brawl.cpp.
+void TakeStamina(std::uint32_t target, float amount);
 // A player's hit with anything but fists: the brawl becomes a real fight.
 void BreakBrawl(std::uint32_t target);
 // Skyrim.esm's Unarmed WEAP, the source a bare-fisted hit reports.

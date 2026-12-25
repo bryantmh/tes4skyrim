@@ -11,7 +11,7 @@ import pytest
 from tes5_import.base.object_scripts import script_id
 from tes5_import.record_types import magic_falloutnv, repair_service
 from tes5_import.record_types.magic import A_SCRIPT, get_archetype
-from tes5_import.record_types.weapon_condition import (ELECTRONICS, HAMMER, METAL, SPARE, armor_rows,
+from tes5_import.record_types.weapon_condition import (ELECTRONICS, HAMMER, METAL, SPARE, ammo_rows, armor_rows,
                                                        write_condition_sidecar)
 
 _WEAR_SETTING = {'Signature': 'GMST', 'FormID': '00000900', 'EditorID': 'fDamageToWeaponValue', 'DATA.Value': '0.3'}
@@ -104,3 +104,12 @@ def test_armor_wears_in_every_game_and_names_what_mends_it():
     assert armor_rows([plain], 'morrowind', str) == {str(0x01000001): {'health': 300, 'means': HAMMER}}
     assert armor_rows([listed], 'falloutnv', str) == {
         str(0x01000002): {'health': 100, 'means': SPARE, 'repair_list': str(0x01000009), 'threshold': 12.0}}
+
+
+def test_ammunition_multiplies_before_it_adds():
+    """Each AMEF of a round lands under what it changes; plain rounds and unknown types leave no row."""
+    effects = [{'FormID': f'0000080{i}', 'DATA.Type': str(kind), 'DATA.Operation': str(op), 'DATA.Value': str(value)}
+               for i, (kind, op, value) in enumerate([(0, 1, 0.95), (2, 2, 15.0), (2, 1, 3.0), (1, 0, 9.0)])]
+    piercing = {'FormID': '00000810', 'RCIL.Count': '4', **{f'RCIL[{i}]': f'0000080{i}' for i in range(4)}}
+    rows = ammo_rows([piercing, {'FormID': '00000811', 'RCIL.Count': '0'}], effects, str)
+    assert rows == {str(0x810): {'damage': [0.95, 0.0], 'threshold': [3.0, -15.0]}}

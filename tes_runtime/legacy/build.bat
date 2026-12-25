@@ -68,7 +68,7 @@ echo [build] compiling the shared part...
 pushd "%RT%\tes"
 cl %FLAGS% /I"%RT%\tes" /I"%RT%\legacy" ^
    tes_part.cpp crime.cpp journal_objectives.cpp journal_log.cpp ^
-   crafting.cpp alchemy.cpp "%RT%\legacy\alchemy_hooks.cpp" "%RT%\legacy\inventory_use.cpp" "%RT%\legacy\condition_ui.cpp" "%RT%\legacy\spin.cpp" "%RT%\legacy\test_camera.cpp" "%RT%\legacy\test_game.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\test_voices.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
+   "%RT%\legacy\crafting.cpp" alchemy.cpp "%RT%\legacy\alchemy_hooks.cpp" "%RT%\legacy\inventory_use.cpp" "%RT%\legacy\condition_ui.cpp" "%RT%\legacy\spin.cpp" "%RT%\legacy\test_camera.cpp" "%RT%\legacy\test_game.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\test_voices.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
    no_rumors.cpp item_icons.cpp "%RT%\legacy\movement_queue.cpp" "%RT%\legacy\lock_spells.cpp" /Fo:"%~dp0obj\tes\\"
 set ERR=%errorlevel%
 popd
@@ -167,7 +167,7 @@ if errorlevel 1 (
 echo [build] compiling spellmaking...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\spellmaking.cpp" "%RT%\legacy\spellmaking_forms.cpp" "%RT%\legacy\spellmaking_math.cpp" ^
-   "%RT%\legacy\spellmaking_menu.cpp" /Fo:obj\morrowind\
+   "%RT%\legacy\spellmaking_menu.cpp" "%RT%\legacy\enchanting.cpp" /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: spellmaking failed to compile
     exit /b 1

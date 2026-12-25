@@ -53,8 +53,12 @@ float ArmorWear(const Rules& rules, float stopped, float skill) {
 }
 
 // HitData::ReduceDamage.
-float PastThreshold(const Rules& rules, float damage, float threshold, float* stopped) {
-    const float least = damage * rules.leastDamage, past = damage - threshold;
+float PastThreshold(const Rules& rules, const Ammo& ammo, int clip, float damage, float threshold, float* stopped) {
+    threshold = std::max(0.0f, ammo.threshold(threshold));
+    const float least = damage * rules.leastDamage;
+    const float kept = clip > 0 ? damage * std::max(0.0f, 1.0f - threshold / static_cast<float>(clip))
+                                : damage - threshold;
+    const float past = ammo.damage(kept);
     *stopped = std::max(0.0f, std::min(threshold, past - least));
     return std::max(past, least);
 }

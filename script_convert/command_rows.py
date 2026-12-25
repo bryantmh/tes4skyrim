@@ -460,7 +460,8 @@ COMMAND_ROWS = {
     'setsceneiscomplex': Cmd(note='{f}'),
     'setshowquestitems': Cmd(note='{f}'),
     'showdialogsubtitles': Cmd(note='{f}'),
-    'showenchantment': Cmd(note='{f}'),
+    #: ShowEnchantment: LegacyRuntime opens Skyrim's enchanting menu.
+    'showenchantment': Cmd('Game.GetPlayer().SendModEvent("LegacyRuntimeEnchanting")'),
     #: ShowSpellMaking: LegacyRuntime's spellmaking window.
     'showspellmaking': Cmd('Game.GetPlayer().SendModEvent("LegacyRuntimeSpellmaking")'),
     'stopsound': Cmd(note='StopSound has no Papyrus equivalent'),

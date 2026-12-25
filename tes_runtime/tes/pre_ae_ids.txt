@@ -167,6 +167,11 @@ kMovementControllerDrain
 kUpdateNonHighActors
 kLowMessagesJob
 
+# Enchanters (legacy/enchanting.cpp): the menu's user-event handler reads the same fields at the same offsets on
+# every build (tes/ids.h kEnchantMenuVtable).
+kEnchantMenuVtable
+kEnchantMenuUserEvent
+
 # Open and Lock spells (legacy/lock_spells.cpp): the table row by archetype number, the MagicTarget virtual that gives
 # its reference (slot 2, called at the same slot by both checks), and the reference's base form at +0x40.
 kArchetypeChecks

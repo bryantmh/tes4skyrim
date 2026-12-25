@@ -37,7 +37,7 @@ from .magic_variants import (DELIVERY_AIMED, DELIVERY_CONTACT, MGEF_CAST_FOR_OWN
                              UNCASTABLE_SPELL_TYPES, ability_variant, authored_effect,
                              bound_assoc_is_armor,
                              bound_item_assoc, bound_script_variant,
-                             delivery_variant, get_mgef_formid,
+                             delivery_variant, effect_name, get_mgef_formid,
                              get_seff_variant, menu_object, owner_delivery,
                              slot_delivery, slot_reach, written_once)
 from .book_text import fix_book_html, plain_text
@@ -313,6 +313,12 @@ HAND_CAST_POWER_TYPES = frozenset({2, 3})
 AI_CAST_TYPE = {3: 0}
 #: TES4 SPIT flag Manual Spell Cost: the cost field is used as is.
 TES4_MANUAL_COST = 0x01
+#: TES5 SPIT charge time of a one-shot hand spell, as vanilla's; at 0 the magic menu calls its cost "per sec".
+HAND_CHARGE_TIME = 0.5
+#: The least area a strike may have, in feet: Skyrim misses even the one struck under 6.
+STRIKE_AREA = 8
+#: TES4 ENCH types that pay per use from a charge pool: a staff, a weapon.
+_CHARGED_ENCHANTMENTS = frozenset({1, 2})
 #: A subrecord's type and size precede its data: 6 bytes.
 _SUBRECORD_HEADER = 6
 #: (TES4 SPIT flag, TES5 SPIT flag) pairs with one meaning in both games (xEdit SPIT definitions).
@@ -358,7 +364,7 @@ def slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
     if delivery is None:
         delivery = slot_delivery(rec, i)
     mgef_fid = delivery_variant(mgef_fid, owner[0], delivery, writer,
-                                area=get_int(rec, f'Effect[{i}].Area') > 0,
+                                area=slot_area(rec, i, delivery) > 0,
                                 reach=slot_reach(rec, i) if delivery == DELIVERY_AIMED else 0)
     note_skill_effect(mgef_fid, base_fid, effect_av)
     if (spell_type != SPELL_TYPE_ABILITY or is_fallout_source()
@@ -368,12 +374,16 @@ def slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
 
 
 def slot_area(rec: dict, i: int, fixed_delivery) -> int:
-    """Effect slot ``i``'s area, 0 on the caster: Skyrim gives that area to all but them.
+    """Effect slot ``i``'s area: 0 on the caster, and wide enough on a strike to hold the one struck.
 
     See: docs/commentary/tes5_import_magic.md#self-area
+    See: docs/commentary/tes5_import_magic.md#strike-area
     """
     delivery = slot_delivery(rec, i) if fixed_delivery is None else fixed_delivery
-    return get_int(rec, f'Effect[{i}].Area') if delivery else 0
+    area = get_int(rec, f'Effect[{i}].Area') if delivery else 0
+    if delivery != DELIVERY_CONTACT or area == 0:
+        return area
+    return max(area, STRIKE_AREA) if area > 1 else 0
 
 
 def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
@@ -510,22 +520,27 @@ def _weapon_model_and_sounds(rec: dict, writer, anim_type: int,
     return subs
 
 
+def enchantment_charge(rec: dict) -> int:
+    """An enchanted weapon's charge pool: its own ANAM, or its enchantment's charge for a Morrowind weapon.
+
+    See: docs/commentary/tes5_import_magic.md#enchantment-charge-eamt
+    """
+    morrowind = _ENCH_BY_FID.get(get_str(rec, 'ENAM').upper()) if get_str(rec, 'MorrowindWeaponType') else None
+    return min(get_int(morrowind, 'ENIT.Charge') if morrowind else get_int(rec, 'ANAM'), 0xFFFF)
+
+
 def _enchantment_subs(rec: dict) -> bytes:
     """EITM and its EAMT charge pool, or nothing when the weapon is plain.
 
-    TES4 authors the pool as ANAM beside ENAM and TES5 as EAMT beside EITM --
-    the same u16 second member of one enchantment struct in both games, so the
-    value carries across unchanged. Without EAMT a converted staff has a zero
-    charge pool and every cast fails.
-
+    TES4 authors the pool as ANAM beside ENAM and TES5 as EAMT beside EITM.
+    Without EAMT a converted staff has a zero charge pool and every cast fails.
     See: docs/commentary/tes5_import_magic.md#enchantment-charge-eamt
     """
     enam = get_formid(rec, 'ENAM')
     if not enam:
         return b''
-    charge = min(get_int(rec, 'ANAM'), 0xFFFF)
     return (pack_formid_subrecord('EITM', enam)
-            + pack_subrecord('EAMT', struct.pack('<H', charge)))
+            + pack_subrecord('EAMT', struct.pack('<H', enchantment_charge(rec))))
 
 
 def _weapon_dnam(rec: dict, anim_type: int, speed: float, reach: float) -> bytes:
@@ -943,13 +958,16 @@ def convert_BOOK(rec: dict, writer=None, vmad: bytes = b'') -> bytes:
 
 
 def convert_ENCH(rec: dict, writer=None) -> bytes:
-    """ENCH — Enchantment. ENIT completely restructured for TES5."""
+    """ENCH, its ENIT restructured for TES5; one that spends a charge keeps its authored cost (No Auto-Calc).
+
+    See: docs/commentary/tes5_import_magic.md#enchantment-charge-eamt
+    """
     subs = b''
     edid = get_str(rec, 'EditorID')
     if edid:
         subs += pack_string_subrecord('EDID', edid)
     subs += pack_obnd()
-    full = get_str(rec, 'FULL')
+    full = get_str(rec, 'FULL') or effect_name(rec, 0)
     if full:
         subs += pack_string_subrecord('FULL', full)
 
@@ -957,16 +975,13 @@ def convert_ENCH(rec: dict, writer=None) -> bytes:
     tes4_type = get_int(rec, 'ENIT.Type')
     charge = get_int(rec, 'ENIT.Charge', 100)
     cost = get_int(rec, 'ENIT.Cost')
-    tes4_flags = get_int(rec, 'ENIT.Flags')
 
     tes5_type = ENCH_TYPE_MAP.get(tes4_type, 6)
     cast_type = ENCH_CAST_TYPE_MAP.get(tes4_type, 2)
     fixed = ENCH_FIXED_DELIVERY.get(tes4_type, 0 if cast_type == 0 else None)
     target_type = owner_delivery(rec) if fixed is None else fixed
 
-    tes5_flags = 0
-    if tes4_flags & 0x08:  # No Auto-Calc
-        tes5_flags |= 0x01
+    tes5_flags = int(cost > 0 and tes4_type in _CHARGED_ENCHANTMENTS)
 
     enit = bytearray(36)
     struct.pack_into('<I', enit, 0, cost)          # Enchantment cost
@@ -1089,8 +1104,9 @@ def _spell_subrecords(rec: dict, edid: str, writer, delivery: int = None,
     for tes4_bit, tes5_bit in SPELL_FLAG_MAP:
         if tes4_flags & tes4_bit:
             tes5_flags |= tes5_bit
+    charge_time = HAND_CHARGE_TIME if tes5_type == 0 and cast_type == 1 else 0.0
     subs += pack_subrecord('SPIT', struct.pack(
-        '<IIIfII12x', get_int(rec, 'SPIT.Cost'), tes5_flags, tes5_type, 0.0,
+        '<IIIfII12x', get_int(rec, 'SPIT.Cost'), tes5_flags, tes5_type, charge_time,
         cast_type, target_type))
     return subs + effects
 

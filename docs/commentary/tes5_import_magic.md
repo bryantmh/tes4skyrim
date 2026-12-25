@@ -837,10 +837,15 @@ them; the other 172 of New Vegas named no value and so [moved Health](#no-actor-
 | SPECIAL | 66 (248) | 48 (121) | the shared attribute, ten points for one, as the runtime's Fortify, Drain, Restore or Damage Attribute |
 | a custom skill (Guns, Explosives, Science) | 4 more (33) | 2 more (21) | the runtime's `fortify.` and `damage.` rows |
 | Rad Level, Rad Resistance | 10 (151) | 8 (94) | [radiation](tes_runtime_radiation.md#effects), unchanged |
-| none of these | 39 (257) | 17 (22) | a Script effect that moves nothing |
+| Action Points, Fatigue | 6 (25) | | Stamina, point for point: what an action spends, and what a stun takes |
+| Damage Threshold | 1 (23) | | the runtime's own index 1001, added to what [worn armor stops](tes_runtime_condition.md#armor) |
+| Turbo | 1 (2) | | Slow Time at `fTurboTimeMultiplier` (0.35, `FalloutNV.exe` 0x1021f44) |
+| none of these | the rest | the rest | a Script effect that moves nothing |
 
-The last row is Action Points, limb condition, Damage Threshold, Survival, energy and EMP resistance, the hardcore
-needs, Turbo, Bloody Mess and the `DummyNV` markers, which scripts read as inert too
+The last row does nothing in New Vegas either, or has nothing to act on here: energy and EMP resistance are
+registered and never read; the hardcore needs act in hardcore mode alone; the `DummyNV` markers are text; Bloody Mess
+comes from perks, which are not converted; Survival is a skill the conversion does not have. Limb condition (12
+effects: Doctor's Bag, Hydra, the dart gun) needs crippled limbs, which Skyrim lacks. Scripts read them as inert too
 ([names](script_convert.md#fallout-actor-value-names)). Stimpak (34) heals, Invisibility (12), Light (13) and
 Paralysis (24) have Skyrim twins; Cure Addiction, Concussion and Restore Limbs do not.
 
@@ -1182,10 +1187,27 @@ Measured evidence:
   Nehrim staves** with an `ENAM` also carry `ANAM`, as do 720/721 and
   559/560 enchanted weapons of all types respectively.
 
+<a id="enchantment-names"></a>
+**A nameless enchantment is called by its first effect.** Skyrim's enchanting menu
+lists what the player has learned by the enchantment's own name. Morrowind and most
+of Oblivion and Nehrim give none (708 of 708, 1502 of 1542, 1721 of 1734), so
+a learned one was a blank line.
+
 ARMO deliberately does **not** get this field: 0 of 2167 enchanted vanilla
 `ARMO` records carry `EAMT`, because apparel enchantments in Skyrim are
 permanent while worn rather than charge-consuming. The TES4 `ANAM` on an
 armor record has no TES5 counterpart and is correctly discarded.
+
+**A Morrowind weapon's number is something else.** `WPDT` stores how much the
+weapon can be enchanted with; the pool is its enchantment's own charge (`ENDT`).
+Read as the pool, 253 of Morrowind.esm's 282 enchanted weapons came out short:
+the Hellfire Staff had 14 for a cost of 16, not 200, and ran dry on its first strike.
+
+**The cost is the authored one.** A weapon's or staff's enchantment is written
+No Auto-Calc with the source's `ENIT` cost, which both editors store for computed
+costs too. Skyrim's own formula on the converted effects gave 0.3 to 12 times
+Oblivion's cost, so a pool lasted the wrong number of uses. A cost of 0
+stays computed.
 
 The u16 clamp is real, not defensive: the field is 2 bytes on disk, so an
 authored `ANAM` above 65535 must saturate rather than wrap to a near-zero
@@ -1612,12 +1634,31 @@ the texture. The donors' DATA is baked into `vanilla_mgef_data.py`.
 
 - **Bolts** already come from the element/school projectile rule, which
   splits the same way Morrowind's 9 bolt records do.
-- **Area explosions are not written yet.** An explosion is part of the
-  `MGEF_DELIVERY` variant key, so adding one renumbers existing variant
-  FormIDs ([FormID drift](../../CLAUDE.md#formid-drift)).
+- **Area bursts** take a vanilla explosion's mesh by area VFX, with the
+  effect's own area sound ([area bursts](#area-bursts)).
 - **What does not map:** Mysticism has no Skyrim school (Soul Trap's art
   stands in); Levitate borrows Waterbreathing, Poison the Absorb Stamina hand
   and the generic damage hit; the 35 per-effect tints are lost.
+
+<a id="area-bursts"></a>
+**Area bursts.** Skyrim hurts everyone inside an effect's area with or without
+an explosion. On the arena a person 120 units aside lost the same health as the
+one hit, for an aimed, a touch and an on-strike effect of area 10, and one 700
+units aside lost none. The explosion is only the picture and the sound, so
+`magic_art.explosion` writes one with no force, for every effect with an area
+that lands on others (Skyrim plays a touch effect's too). Oblivion's comes from
+the model's AreaEffect phase; its frost cloud authors none, so frost areas have
+no burst there either. A Morrowind effect takes the mesh of a vanilla explosion
+by its `AVFX` (`magic_art_morrowind.AREA_BURSTS`), Fire Damage the fireball's.
+
+<a id="strike-area"></a>
+**A strike's area must hold the one struck.** Skyrim measures a strike's area
+from the point the weapon hits, about chest height, to each person's feet. On the
+arena a Contact effect of area 1 to 5 did nothing at all, not even to the person
+struck, and spent no charge; from 6 it worked every time. Morrowind's Hellfire Staff
+(area 5) and Oblivion's Mace of Sunfire never fired. So an area of 1, which
+reaches nobody else, is written 0, and any other is at least 8, which leaves room
+for a large creature. Aimed and touch effects always reach the one they hit.
 
 <a id="summons-need-hit-art"></a>
 **Summons need hit art.** Skyrim shows a conjured creature only through the

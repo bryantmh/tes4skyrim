@@ -19,7 +19,7 @@
 #include "conversation_modal.h"
 #include "conversation_persuasion.h"
 #include "conversation_travel.h"
-#include "crafting.h"
+#include "enchanting.h"
 #include "travel.h"
 #include "dialogue_state.h"
 #include "game_actor.h"
@@ -724,14 +724,13 @@ void Spellmaking() {
     spellmaking::Open(seller);
 }
 
-// DialogueWindow::onSelectListItem for sEnchanting: Skyrim's enchanting
-// menu, the player enchanting as at a table, through TESRuntime's bench.
-// See: docs/commentary/tes_runtime_alchemy.md#crafting-bench
+// DialogueWindow::onSelectListItem for sEnchanting: Skyrim's enchanting menu, at this NPC's skill and prices.
+// See: docs/commentary/tes_runtime_enchanting.md
 void Enchanting() {
-    if (Refused(kServiceEnchanting) || !CraftingInstalled()) return;
-    Log("conversation: enchanting with '%s'", g_speaker.c_str());
+    if (Refused(kServiceEnchanting)) return;
+    const spellmaking::Seller seller{g_speaker, FormIdOf(gamecalls::SpeakerRef())};
     CloseMenu();
-    OpenBench(Bench::kEnchanting);
+    enchanting::Open(seller);
 }
 
 // DialogueWindow::onSelectListItem for sTravel: the destinations. The window

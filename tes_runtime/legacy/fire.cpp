@@ -14,6 +14,7 @@
 
 #include "addresses.h"
 #include "attack_loop.h"
+#include "condition.h"
 #include "engine.h"
 #include "gun_bash.h"
 #include "gun_casing.h"
@@ -178,11 +179,6 @@ bool Throttled() {
     if (now - g_lastLog < 1000) return true;
     g_lastLog = now;
     return false;
-}
-
-// The ammo the actor has equipped, or null.
-void* CurrentAmmo(void* actor) {
-    return VCall<void* (*)(void*)>(actor, IsVr() ? kVtGetCurrentAmmoVr : kVtGetCurrentAmmo)(actor);
 }
 
 // What the actor `process` runs holds in one hand, or null.
@@ -407,7 +403,7 @@ void FireRound(void* weapon, void* actor, void* round, const Gun& gun, bool left
     void*& launched = At<void*>(round, kAmmoProjectile);
     void* const loaded = launched;
     if (gun.projectile) launched = gun.projectile;
-    g_shotSpread = GunSpreadRadians(actor, weapon, IsPlayer(actor));
+    g_shotSpread = condition::AmmoOf(round).spread(GunSpreadRadians(actor, weapon, IsPlayer(actor)));
     g_firingGun = true;
     g_fire(weapon, actor, round, nullptr, nullptr);
     g_firingGun = false;
@@ -1152,6 +1148,10 @@ bool InstallFire() {
 }
 
 bool IsPlayerActor(void* actor) { return IsPlayer(actor); }
+
+void* CurrentAmmo(void* actor) {
+    return VCall<void* (*)(void*)>(actor, IsVr() ? kVtGetCurrentAmmoVr : kVtGetCurrentAmmo)(actor);
+}
 
 void* HeldForm(void* actor, bool left) { return ProcessHeld(At<void*>(actor, ActorField(kActorProcess)), left); }
 

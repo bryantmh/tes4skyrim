@@ -8,10 +8,10 @@ import struct
 import pytest
 
 from tes5_import.record_types import magic, magic_falloutnv, world_falloutnv
-from tes5_import.record_types.magic import (A_PARALYSIS, A_PEAK_VALUE_MODIFIER, A_SCRIPT, A_VALUE_MODIFIER, AV_NONE,
-                                            O_ACTOR_VALUE, O_ARCHETYPE, O_RESIST_VALUE)
+from tes5_import.record_types.magic import (A_PARALYSIS, A_PEAK_VALUE_MODIFIER, A_SCRIPT, A_SLOW_TIME, A_VALUE_MODIFIER,
+                                            AV_NONE, O_ACTOR_VALUE, O_ARCHETYPE, O_RESIST_VALUE)
 
-HEALTH, DAMAGE_RESIST, SNEAK, POISON_RESIST = 24, 39, 15, 40
+HEALTH, STAMINA, DAMAGE_RESIST, SNEAK, POISON_RESIST = 24, 26, 39, 15, 40
 
 
 @pytest.fixture
@@ -40,12 +40,15 @@ def written(rec: dict) -> tuple:
     (effect(42), (A_PEAK_VALUE_MODIFIER, SNEAK)),
     (effect(5), (A_SCRIPT, AV_NONE)),
     (effect(41), (A_SCRIPT, AV_NONE)),
-    (effect(12), (A_SCRIPT, AV_NONE)),
+    (effect(12), (A_PEAK_VALUE_MODIFIER, STAMINA)),
+    (effect(22, flags=0x75), (A_VALUE_MODIFIER, STAMINA)),
+    (effect(51), (A_SLOW_TIME, AV_NONE)),
+    (effect(76), (A_SCRIPT, AV_NONE)),
     (effect(47, archetype=24), (A_PARALYSIS, 53)),
     (effect(-1, archetype=1), (A_SCRIPT, AV_NONE)),
 ])
 def test_effect_moves_the_value_it_authors(fallout, rec, want):
-    """Health, a resistance, a skill, SPECIAL, a custom skill, action points, paralysis and a script."""
+    """Each kind of authored value, and a script, lands on its own archetype and value."""
     assert written(rec) == want
 
 
@@ -75,3 +78,8 @@ def test_a_value_effect_without_a_value_is_a_script_effect():
     assert not world_falloutnv.is_fallout_source()
     data = magic.build_data({'MorrowindEffectIndex': '38'}, '', A_VALUE_MODIFIER, AV_NONE, 0)
     assert struct.unpack_from('<I', data, O_ARCHETYPE)[0] == A_SCRIPT
+
+
+def test_damage_threshold_is_summed_by_the_runtime(fallout):
+    """The threshold effect is listed under the runtime's own index."""
+    assert magic_falloutnv.special_effects([effect(76), effect(12)]) == {'Fx': '1001'}

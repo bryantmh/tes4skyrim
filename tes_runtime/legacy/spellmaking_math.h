@@ -27,6 +27,9 @@ Numbers Limits(Rules rules);
 // One effect's magicka before the caster's skill; `target` when it flies at its target.
 float EffectCost(const Pricing& pricing, const Numbers& numbers, bool target);
 
+// One Morrowind effect's cost in an enchantment, OpenMW's Enchanting::getEffectCosts; `worn` is a constant effect.
+float MorrowindEnchantCost(const Pricing& pricing, const Numbers& numbers, bool worn);
+
 // The school skill a spell of that cost needs, and its gold before bartering.
 int SkillNeeded(float cost);
 int GoldPrice(float cost);

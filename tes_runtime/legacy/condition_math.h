@@ -49,6 +49,18 @@ struct Weapon {
     bool gun = false;
 };
 
+// One change a round makes: New Vegas multiplies first, then adds or takes away.
+struct Change {
+    float multiply = 1.0f, add = 0.0f;
+    float operator()(float value) const { return value * multiply + add; }
+};
+
+// A round's effects on its shot: the damage left after armor, the threshold it meets, its cone, the gun's wear, and
+// the fatigue it deals.
+struct Ammo {
+    Change damage, threshold, spread, wear, fatigue;
+};
+
 // Who is repairing: skill 0-100, Strength, Luck, and stamina's share of full.
 struct Repairer {
     float skill = 15.0f, strength = 50.0f, luck = 50.0f, stamina = 1.0f;
@@ -61,8 +73,9 @@ float HitWear(const Rules& rules, const Weapon& weapon, float damage);
 // in that weight of armor.
 float ArmorWear(const Rules& rules, float stopped, float skill);
 
-// What a hit keeps against a New Vegas damage threshold, and in `stopped` the part of it that wears the armor.
-float PastThreshold(const Rules& rules, float damage, float threshold, float* stopped);
+// What a hit keeps against a New Vegas damage threshold, and in `stopped` the part of it that wears the armor. `clip`
+// is an automatic melee weapon's magazine, which its blows share the threshold among; 0 for any other.
+float PastThreshold(const Rules& rules, const Ammo& ammo, int clip, float damage, float threshold, float* stopped);
 
 // The share of its rating a worn piece gives.
 float ArmorFactor(const Rules& rules, float condition);

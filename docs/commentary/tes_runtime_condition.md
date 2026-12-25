@@ -225,14 +225,32 @@ A blow that armor softened wears one piece by a share of what the armor kept off
 - **New Vegas's damage threshold:** 207 of its pieces protect by a threshold and not by a rating, which Skyrim has no
   place for. The hit hook takes the worn pieces' total, each by its condition, off the hit, which keeps at least
   `fMinDamMultiplier` 0.2 of its damage (`HitData_ReduceDamage`). The armor wears by the smaller of the threshold and
-  what the hit kept above that fifth, so a blow it turned away costs it nothing. Not carried over: ammunition that
-  ignores part of a threshold, and the chainsaw's rule.
+  what the hit kept above that fifth, so a blow it turned away costs it nothing. An effect that raises the threshold
+  (a radscorpion's shell, Rex, Nerd Rage; 23 uses) adds to it, on anyone. An automatic melee weapon, the chainsaw or the
+  Ripper, deals `1 - threshold / clip size` of its damage instead, as its blows share the threshold.
 - **Which piece:** by the source game's own chances. Morrowind: cuirass 30, shield, helmet, greaves, boots and
   each pauldron 10, each gauntlet 5, and a roll on a bare spot wears nothing. The others: shield 30, cuirass 25,
   greaves 15, helmet, gauntlets and boots 10, up to 7 rolls until one hits something worn.
 - **Morrowind also:** a blocked blow wears the shield by what it blocked, and bare hands and claws wear no armor.
 - **At 0** the player's piece comes off and cannot be worn until it is mended. An NPC's stops at its last point.
 - In New Vegas only the player's armor wears. Here everyone's does, as every game's weapons do.
+
+### <a id="ammunition"></a>Ammunition
+
+New Vegas's 54 `AMEF` records change what 58 kinds of ammunition do. The sidecar's `ammo` gives each AMMO its
+multiplier and addend for each value: `ComputeAmmoEffectValue` runs every multiplication before any addition.
+
+| Type | Changes | Where the runtime applies it |
+|---|---|---|
+| 0 | the damage left after the threshold (hollow point 1.75) | the hit hook |
+| 2 | the threshold the hit meets (armor piercing -15, hollow point x3) | the hit hook |
+| 3 | the cone of the shot, in degrees | `FireRound` |
+| 4 | the gun's wear for a shot | the shot |
+| 5 | Fatigue the hit deals (bean bag 250) | the target's Stamina |
+
+As in `HitData_ReduceDamage`, the round is the one in the attacker's gun when the hit lands, and the hit keeps
+`fMinDamMultiplier` of what it had before either change. Fallout 3 has no `AMEF`. No ammunition uses type 1
+(Damage Resistance).
 
 Sources: OpenMW `files/data-mw/scripts/omw/combat/local.lua`; `Oblivion.exe` 0x547260, 0x5e5a00, 0x5f3870 and
 0x5ffc1b; the New Vegas decompilation (`CombatFormulas_CalcDamageToArmor`, `HitData_ReduceDamage`,

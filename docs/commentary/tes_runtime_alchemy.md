@@ -1,12 +1,10 @@
 # TESRuntime: alchemy apparatus and the crafting bench
 
 **Code:** `tes_runtime/tes/alchemy.cpp`, `tes_runtime/legacy/alchemy_hooks.cpp`, `tes_runtime/legacy/inventory_use.cpp`,
-`tes_runtime/tes/crafting.cpp`, `tes_runtime/common/crafting.h`,
-`tes_runtime/common/crafting_client.cpp`,
+`tes_runtime/legacy/crafting.cpp`, `tes_runtime/common/crafting.h`,
 `tes5_import/record_types/apparatus.py`.
 
-**Played in game while it lived in MorrowindRuntime; the move into TESRuntime
-is not yet played.**
+**Played in game:** a brew with a mortar, start to finish (2026-12-24).
 
 ## <a id="alchemy-apparatus"></a>Alchemy apparatus open Skyrim's own menu
 
@@ -135,10 +133,16 @@ vanilla bench (`CraftingAlchemyWorkbench` `000BAD0C`, `WBDT 05 10`;
 `CraftingEnchantingWorkbench` `000BAD0D`). The sub-menu keeps the base at
 `+0x20`; no reference is placed.
 
-Two callers open a bench: the apparatus (alchemy), and MorrowindRuntime's
-enchanting service (`conversation.cpp`). `SwapVtableSlot` refuses a slot that
-no longer holds the vanilla function, so only one DLL can own the swap.
-TESRuntime owns it and exports `TESRuntime_OpenBench(bench, opened, closed)`
-and `TESRuntime_BenchReady()`; `common/crafting_client.cpp` finds them with
-`GetModuleHandle("TESRuntime.dll")` / `GetProcAddress`, so the enchanting
-service needs TESRuntime loaded, and does nothing without it.
+Three callers open a bench: the apparatus (alchemy), Morrowind's enchanters and Oblivion's altars
+([enchanting](tes_runtime_enchanting.md)). `SwapVtableSlot` refuses a slot that no longer holds the vanilla
+function, so the swap has one owner, and every part of LegacyRuntime opens a bench through it (`common/crafting.h`).
+
+### <a id="lent-bench"></a>The player stands in for the bench while an item is made
+
+Making anything crashed until 2026-12-24. After the item is in the inventory, each menu sends Skyrim's Craft Item
+story event with the furniture in use: the handle at `actor.process +8 +0x208` (read by `0x7127c0`), looked up, then
+its location asked for (`0x2ed5e0`) with no null check. A menu opened without furniture faulted there: enchanting at
+`0x90aac7`, alchemy at `0x909cb4`. Just before it, both call the player's `AdvanceSkill`, already hooked, so the hook
+calls `LendBench`: with one of our benches open and no furniture in use, the player's own handle goes in, which
+`0x2ed5e0` accepts (it answers with the player's location), and the next UI task takes it out. The offset is the same
+on 1.5.97, 1.6.659, 1.6.1170, 1.7.104 and VR.

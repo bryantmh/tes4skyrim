@@ -62,10 +62,19 @@ void TestArmor() {
     Check(Near(ArmorFactor(fallout, 0.5f), 1.0f), "Fallout: full protection down to half");
     Check(Near(ArmorFactor(fallout, 0.1f), 0.6f), "Fallout: 60% at a tenth");
     float stopped = 0.0f;
-    Check(Near(PastThreshold(fallout, 40.0f, 12.0f, &stopped), 28.0f) && Near(stopped, 12.0f),
+    Check(Near(PastThreshold(fallout, {}, 0, 40.0f, 12.0f, &stopped), 28.0f) && Near(stopped, 12.0f),
           "New Vegas: the threshold comes off the hit and wears the armor");
-    Check(Near(PastThreshold(fallout, 10.0f, 12.0f, &stopped), 2.0f) && Near(stopped, 0.0f),
+    Check(Near(PastThreshold(fallout, {}, 0, 10.0f, 12.0f, &stopped), 2.0f) && Near(stopped, 0.0f),
           "New Vegas: a hit keeps a fifth, and one the armor turned away does not wear it");
+    Ammo hollow, piercing;
+    hollow.damage.multiply = 1.75f;
+    hollow.threshold.multiply = 3.0f;
+    piercing.damage.multiply = 0.95f;
+    piercing.threshold.add = -15.0f;
+    Check(Near(PastThreshold(fallout, hollow, 0, 40.0f, 0.0f, &stopped), 70.0f), "hollow point on bare skin");
+    Check(Near(PastThreshold(fallout, hollow, 0, 40.0f, 12.0f, &stopped), 8.0f), "hollow point on armor");
+    Check(Near(PastThreshold(fallout, piercing, 0, 40.0f, 12.0f, &stopped), 38.0f), "armor piercing on armor");
+    Check(Near(PastThreshold(fallout, {}, 60, 40.0f, 12.0f, &stopped), 32.0f), "a chainsaw's blow shares it");
     for (const Rules& rules : {morrowind, Rules{}}) {
         int total = 0;
         for (int part = 0; part < kArmorParts; ++part) total += ArmorChance(rules, static_cast<ArmorPart>(part));

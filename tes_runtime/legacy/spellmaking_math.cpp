@@ -9,6 +9,8 @@ namespace {
 
 constexpr float kTargetMult = 1.5f;
 constexpr float kGoldPerMagicka = 3.0f;
+// Morrowind's fEnchantmentConstantDurationMult: a constant effect costs as much as this many seconds.
+constexpr float kWornDuration = 100.0f;
 
 // Oblivion's: base / 10 x magnitude^1.28 x duration x area x 0.15, each at least 1.
 float OblivionCost(const Pricing& p, const Numbers& n) {
@@ -44,6 +46,13 @@ float EffectCost(const Pricing& pricing, const Numbers& numbers, bool target) {
     const float cost = pricing.rules == Rules::kOblivion ? OblivionCost(pricing, numbers)
                                                          : MorrowindCost(pricing, numbers);
     return target ? cost * kTargetMult : cost;
+}
+
+float MorrowindEnchantCost(const Pricing& p, const Numbers& n, bool worn) {
+    const float magnitude = std::max(1.0f, n.magnitude);
+    const float duration = worn ? kWornDuration : static_cast<float>(n.duration);
+    const float area = static_cast<float>(std::max(1, n.area));
+    return std::max(1.0f, (2.0f * magnitude * duration + area) * p.baseCost * 0.5f * 0.05f);
 }
 
 int SkillNeeded(float cost) {

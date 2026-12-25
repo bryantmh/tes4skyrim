@@ -17,7 +17,7 @@ Everything is in namespace `tesruntime`; the Morrowind part's own code is in
 | `ui_message.*` | opening and closing a registered menu by name |
 | `test_runner.*` | headless test cases: the grammar, step loop and harness handshake; each runtime supplies a `TestBackend` |
 | `gamebryo_sequence.*` | playing a mesh's own `NiControllerSequence` by name, as `PlayGamebryoAnimation` does: FNV gun parts, Morrowind `PlayGroup` |
-| `crafting.h` | the crafting-bench API; the shared part owns the hook (`tes/crafting.cpp`) |
+| `crafting.h` | the crafting-bench API; the shared part owns the hook (`legacy/crafting.cpp`) |
 | `part.h` | what LegacyRuntime's entry point (`legacy/plugin.cpp`) calls on each of its parts |
 | `peers.*` | the calls one part of LegacyRuntime offers another, null while that part is off |
 | `msvc.bat` | puts MSVC x64 on the environment; every `build.bat` calls it |

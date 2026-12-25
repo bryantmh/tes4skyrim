@@ -51,7 +51,7 @@ def _range_forms(code: str, stat: int, ranges: list, area: bool, writer, ref) ->
     game = {'Effect[0].MorrowindIndex': str(index)} if index >= 0 else {}
     for name in ranges:
         slots = [{**game, 'EffectCount': '1', 'Effect[0].EFID': code, 'Effect[0].Type': name, 'Effect[0].ActorValue': str(stat),
-                  'Effect[0].Area': str(size)} for size in ((0, 10) if area and name == 'Target' else (0,))]
+                  'Effect[0].Area': str(size)} for size in ((0, 10) if area and name != 'Self' else (0,))]
         found = [ref(slot_mgef(slot, 0, code, writer, 0, (_CAST, None))) for slot in slots]
         if found[0]:
             forms[name] = found

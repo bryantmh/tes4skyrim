@@ -12,8 +12,8 @@ from ..actors.stat_factions import FALLOUT_SKILL_AVS
 from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..base.text_reader import get_int, get_str
 from .equipment_falloutnv import SKYRIM_PERCENT_PER_POINT
-from .magic import (A_LIGHT, A_PARALYSIS, A_PEAK_VALUE_MODIFIER, A_SCRIPT, A_VALUE_MODIFIER, AV_INVISIBILITY, AV_NONE,
-                    AV_PARALYSIS, code_to_fid, source_record)
+from .magic import (A_LIGHT, A_PARALYSIS, A_PEAK_VALUE_MODIFIER, A_SCRIPT, A_SLOW_TIME, A_VALUE_MODIFIER,
+                    AV_INVISIBILITY, AV_NONE, AV_PARALYSIS, AV_STAMINA, code_to_fid, source_record)
 from .world_falloutnv import is_fallout_source
 
 #: FO3/FNV MGEF archetypes that move the authored value: Value Modifier and Stimpak.
@@ -28,6 +28,15 @@ _RECOVER, _DETRIMENTAL = 0x2, 0x4
 #: FO3/FNV actor value Damage Resistance: a percentage, where Skyrim's is an armor rating.
 _AV_DAMAGE_RESISTANCE = 18
 
+#: Values only an effect moves: Action Points and Fatigue are spent as Skyrim's Stamina is.
+_EFFECT_AVS = {12: AV_STAMINA, 22: AV_STAMINA}
+
+#: FO3/FNV actor value Turbo, and fTurboTimeMultiplier, the pace of time while it is above 0 (FalloutNV.exe 0x1021f44).
+_AV_TURBO, _TURBO_TIME = 51, 0.35
+
+#: FO3/FNV actor value Damage Threshold, and the index the runtime sums its effects by.
+_AV_DAMAGE_THRESHOLD, _THRESHOLD_INDEX = 76, 1001
+
 #: (Recover, Detrimental) -> the TES3 attribute effect the runtime runs it as: Fortify, Drain, Restore, Damage.
 _ATTRIBUTE_EFFECT = {(True, False): 79, (True, True): 17, (False, False): 74, (False, True): 22}
 
@@ -40,7 +49,9 @@ def fallout_effect(rec: dict) -> 'tuple | None':
     if archetype not in _VALUE_ARCHETYPES:
         return _TWINS.get(archetype, (A_SCRIPT, AV_NONE))
     value = get_int(rec, 'DATA.ActorValue', -1)
-    native = AV_NONE if value in FALLOUT_SKILL_AVS else FALLOUT_AV_TO_TES5.get(value, AV_NONE)
+    if value == _AV_TURBO:
+        return A_SLOW_TIME, AV_NONE
+    native = AV_NONE if value in FALLOUT_SKILL_AVS else FALLOUT_AV_TO_TES5.get(value, _EFFECT_AVS.get(value, AV_NONE))
     if native == AV_NONE:
         return A_SCRIPT, AV_NONE
     lasting = get_int(rec, 'DATA.Flags') & _RECOVER
@@ -64,17 +75,23 @@ def magnitude_scale(code: str) -> float:
     """What an item's authored magnitude of the effect named `code` is multiplied by.
 
     A SPECIAL point is ten attribute points; a percent of Damage Resistance is the armor rating that stops as much.
+    Slow Time's magnitude is the pace of time.
     """
     value = _moved_value(source_record(code_to_fid.get(code, 0)))
     if value in SPECIAL_AVS:
         return SPECIAL_SCALE
+    if value == _AV_TURBO:
+        return _TURBO_TIME
     return 1 / SKYRIM_PERCENT_PER_POINT if value == _AV_DAMAGE_RESISTANCE else 1
 
 
 def special_effects(effects) -> dict:
-    """{EditorID: `TES3 effect:attribute`} of each SPECIAL effect among the source MGEF records `effects`."""
+    """{EditorID: table value} of each effect among the source MGEF records `effects` that the runtime sums:
+    `TES3 effect:attribute` for SPECIAL, its own index for Damage Threshold."""
     rows = {}
     for rec in effects:
+        if _moved_value(rec) == _AV_DAMAGE_THRESHOLD:
+            rows[get_str(rec, 'EditorID')] = str(_THRESHOLD_INDEX)
         attribute = SPECIAL_AVS.get(_moved_value(rec))
         if attribute is not None:
             flags = get_int(rec, 'DATA.Flags')

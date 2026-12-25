@@ -1,0 +1,17 @@
+# Enchanting by a Morrowind enchanter (docs/commentary/tes_runtime_enchanting.md): Galbedir's service row opens
+# Skyrim's enchanting menu at Galbedir's skill and prices.
+
+case enchanting_service
+run
+player->AddItem Gold_001 5000
+player->AddItem fireblade 1
+player->AddItem "iron dagger" 2
+player->AddItem "chitin dagger" 1
+player->PositionCell -60 -1140 -730 0 "Balmora, Guild of Mages"
+wait 120
+console player.additem 2E4FF 3
+talk galbedir
+ask Enchanting
+wait 90
+shot enchanter_menu -- the menu an enchanter's service row opens
+end

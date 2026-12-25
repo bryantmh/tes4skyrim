@@ -751,7 +751,7 @@ vs a 3D terrain render).
   and `BSGN` are in `SKIP_TYPES`, and `message_menus.build_chargen_menus`
   states the class menu is "choice-and-pacing only".
 * The **level-up menu** (pick three attributes with multipliers).
-* The **enchanting** altar: `ShowEnchantment` converts to a no-op.
+* The **enchanting** altar opens Skyrim's own enchanting menu ([enchanting](tes_runtime_enchanting.md)).
   Spellmaking has [its own window](tes_runtime_spellmaking.md).
 * **Lockpicking** and the **persuasion wheel** — different minigames,
   engine-side.

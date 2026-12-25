@@ -94,7 +94,7 @@ save; you just lose these behaviors.
   `applyTools`, taken as a ratio. Read from the `<plugin>.apparatus.json`
   sidecars `tes5_import/record_types/apparatus.py` writes.
   [tes_runtime_alchemy.md](../../docs/commentary/tes_runtime_alchemy.md#alchemy-apparatus)
-- **Crafting bench** (`crafting.cpp`, API in `../common/crafting.h`): owns the
+- **Crafting bench** (`../legacy/crafting.cpp`, API in `../common/crafting.h`): owns the
   CraftingMenu swap and opens a bench for every part, the Morrowind part's
   enchanting service included.
   [tes_runtime_alchemy.md](../../docs/commentary/tes_runtime_alchemy.md#crafting-bench)

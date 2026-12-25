@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "condition.h"
+#include "enchanting.h"
 #include "engine.h"
 #include "game_calls_internal.h"
 #include "ids.h"
@@ -508,6 +509,7 @@ void Install() {
     Log("spellmaking: %s", g_ready ? "ready" : "OFF (an address or LegacyRuntime.esp is missing)");
     if (!g_ready) return;
     InstallMenu(g_messaging);
+    enchanting::Install(g_messaging);
     AddSkseEventSink(g_messaging, SKSEMessagingInterface::kDispatcher_ActionEvent, &g_fireSink, "spellmaking");
 }
 
@@ -544,6 +546,7 @@ bool LoadRecord(SKSESerializationInterface*, std::uint32_t type, std::uint32_t v
 }
 
 void Revert() {
+    enchanting::Revert();
     if (g_ready && !g_loading) BlankAll();
 }
 
@@ -590,6 +593,11 @@ std::vector<Row> KnownEffects() {
     }
     Label(&rows);
     return rows;
+}
+
+const Pricing* PricingOf(void* effect) {
+    const Family* family = effect ? FamilyOf(effect) : nullptr;
+    return family && !family->row.stats.empty() ? &family->row.stats[0].ranges[0].pricing : nullptr;
 }
 
 Quote PriceOf(const std::vector<Part>& parts, const Seller& seller) {

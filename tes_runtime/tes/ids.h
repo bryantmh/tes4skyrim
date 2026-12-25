@@ -238,6 +238,22 @@ constexpr std::uint64_t kAlchemyMenuUserEvent = 51377;
 constexpr std::size_t kUserEventSlot = 0x28;
 constexpr std::uint64_t kUserEventsSingleton = 402638;
 
+// EnchantConstructMenu's vtable (0x18f5650) and slot 5 (0x90d2d0), its user-event handler. The craft event asks
+// sEnchantItem when an item (+0x170), a soul gem (+0x178) and enchantments (array +0x180, count +0x190) are chosen
+// on a page other than 0, Disenchant (+0x20c). Yes runs 0x90a7e0: an item entry's kind (+0xc) is 1 for a weapon and
+// 4 for armor, the effects are the array of EffectItem at +0x1b8, and the last step is the player's AdvanceSkill.
+// The same offsets on 1.5.97 (0x86ee80), VR (0x89a410) and 1.7.104 (0x923350).
+constexpr std::uint64_t kEnchantMenuVtable = 215180;
+constexpr std::uint64_t kEnchantMenuUserEvent = 51379;
+constexpr std::size_t kOffEnchantItem = 0x170;
+constexpr std::size_t kOffEnchantSoul = 0x178;
+constexpr std::size_t kOffEnchantChosen = 0x190;
+constexpr std::size_t kOffEnchantEffects = 0x1b8;
+constexpr std::size_t kOffEnchantPage = 0x20c;
+constexpr std::size_t kOffEnchantItemKind = 0xc;
+constexpr std::uint32_t kEnchantItemArmor = 4;
+constexpr std::size_t kOffArrayCount = 0x10;
+
 // The test runner's `press` (harness only; AE ids, as tools/live/attack_button.py): the input event source
 // POINTER, whose sinks (PlayerControls, MenuControls, SKSE's) are a BSTArray at +0 (data) with its count at
 // +0x10; each sink's ProcessEvent is vtable slot 1, (sink, InputEvent* const*, source). A ButtonEvent: device
@@ -398,6 +414,9 @@ constexpr std::uint64_t kInfoChoices = 25659;
 // fAIInDialogueModewithPlayerTimer when a conversation starts (0x66085e) and on each new topic (0x67a307), and
 // the conversation ends when it runs out.
 constexpr std::size_t kOffActorProcess = 0xf8;
+// AIProcess::middleHigh, and the handle of the furniture the actor uses in it (0x7127c0; +0x208 on SE, VR, 1.7 too).
+constexpr std::size_t kOffProcessMiddleHigh = 0x8;
+constexpr std::size_t kOffOccupiedFurniture = 0x208;
 constexpr std::uint64_t kDialogueIdleLeft = 39301;
 constexpr std::uint64_t kDialogueIdleAdd = 39302;
 constexpr std::uint32_t kHandleIndexMask = 0xfffff;
