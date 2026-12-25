@@ -53,6 +53,9 @@ std::vector<void*> FormsOfType(std::size_t type);
 std::string FileOf(void* form);
 std::string RefOf(void* form);
 
+// Gives a spell another name until the game closes.
+void SetName(void* spell, const std::string& name);
+
 // The BSFixedString at `offset`, and a field of an effect's DATA.
 std::string TextAt(void* form, std::size_t offset);
 template <typename T>

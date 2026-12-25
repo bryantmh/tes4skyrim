@@ -30,6 +30,14 @@ struct Rules {
     float reloadJam[10] = {1, .75f, .5f, .25f, .1f, 0, 0, 0, 0, 0};
     float jam[10] = {};
     float rateOfFire[10] = {.82f, .84f, .86f, .88f, .9f, .92f, .94f, .96f, .98f, 1};
+    float armorWear = 9.0f;  // fDamageToArmorPercentage: points a piece loses for each point of damage armor stopped
+    float leastDamage = 0.2f;  // fMinDamMultiplier: the share of a hit New Vegas's damage threshold never takes
+};
+
+// The parts of the body armor covers, in the order OpenMW's Disintegrate Armor takes them.
+enum ArmorPart {
+    kShield, kCuirass, kLeftPauldron, kRightPauldron, kLeftGauntlet, kRightGauntlet, kHelmet, kGreaves, kBoots,
+    kArmorParts
 };
 
 // One weapon as its plugin wrote it. Wear is in points of `health`: `use` a
@@ -48,6 +56,19 @@ struct Repairer {
 
 // Points a blow of `damage` costs the weapon that struck it.
 float HitWear(const Rules& rules, const Weapon& weapon, float damage);
+
+// Points a blow costs the piece of armor it lands on, when armor `stopped` that much of it. `skill` is the wearer's
+// in that weight of armor.
+float ArmorWear(const Rules& rules, float stopped, float skill);
+
+// What a hit keeps against a New Vegas damage threshold, and in `stopped` the part of it that wears the armor.
+float PastThreshold(const Rules& rules, float damage, float threshold, float* stopped);
+
+// The share of its rating a worn piece gives.
+float ArmorFactor(const Rules& rules, float condition);
+
+// The percent chance that a blow lands on what covers `part`.
+int ArmorChance(const Rules& rules, ArmorPart part);
 
 // What the weapon's damage is multiplied by.
 float DamageFactor(const Rules& rules, const Weapon& weapon, float condition);

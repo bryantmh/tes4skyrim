@@ -4,6 +4,30 @@
 # condition, 0-100 (GetWeaponHealthPerc).
 # Run: python -m tools.live.test_instance questtest --cases <this file> --fast
 
+# The reinforced metal armor on the Westside pawn shop's shelf is at 40%. A plain Metal Armor is on its Repair List,
+# so it is the spare that mends it, and is used up.
+case armor_spare
+run
+player.additem ArmorMetal 1
+player.additem SpareParts 1
+coc WestsidePawnShopInterior
+wait 200
+take 001777D1
+wait 60
+equip ArmorMetalReinforced
+wait 60
+equip SpareParts
+wait 60
+shot armor_row -- the worn metal armor in the repair window, with the spare that mends it
+pick "Metal Armor, Reinforced"
+wait 30
+pick "OK"
+until 120 player.getitemcount ArmorMetal == 0
+expect player.getitemcount ArmorMetalReinforced == 1
+run
+player.removeitem SpareParts 1
+end
+
 # A mod kit clicked in the pack goes onto the rifle it fits (the scoped rifle comes to hand, the plain one and the
 # kit are gone), and a second kit goes onto the rifle that already has the first.
 case mod_kits

@@ -4266,8 +4266,37 @@ actor or container carrying one.
 - 🛑 **Skyrim drops a used enchantment on anything but a staff.** 383 of
   `Morrowind.esm`'s weapons, armor and clothing carry one ("cast when used", ENIT
   type 12), and the loaded form's enchantment is null. `<plugin>.enchanted.json`
-  lists them for the detection. Using such an item casts nothing yet
-  ([TODO](../../TODO.txt)).
+  lists them for the detection, and [their own spell](#items-cast-when-used) casts
+  it.
+
+### <a id="items-cast-when-used"></a>Items cast when used
+
+**Code:** `tes5_import/record_types/enchanted_items.py`, `tes_runtime/legacy/used_items.cpp`,
+`tes_runtime/legacy/condition.cpp` (the charge)
+
+Skyrim has no enchantment that a weapon, a piece of armor or a ring casts when used, so
+each such item gets a spell of its own: `<EditorID>Used`, free, for either hand, with the
+enchantment's effects and the item's name. The sidecar's `items` maps each item to
+`{spell, cost, charge}`, the cost and charge verbatim from `ENDT`.
+
+- **Who has it:** whoever carries the item. The player is looked at every 8 ticks, every
+  other actor nearby once a second; the spell goes when the item does. NPCs then choose it
+  as they choose any spell.
+- **The magic menu** shows the charge after the name, `(77/95)`, as Morrowind's does.
+  Choosing the spell puts wearable items on (OpenMW `onEnchantedItemSelected`). A weapon
+  stays where it is: Skyrim's hand holds the spell.
+- **Paying:** the cast asks and pays the item's charge, never magicka. The hooks are
+  `ActorMagicCaster`'s own `CheckCast` and `SpellCast` (vtable slots 10 and 9), so every
+  way of casting goes through them. The cost is `cost - cost / 100 * (Enchanting - 10)`,
+  at least 1 (`getEffectiveEnchantmentCastCost`). Too little charge refuses the cast with
+  the engine's own reason 5, and Skyrim says "Your item has insufficient charge".
+- **Recharging:** `fMagicItemRechargePerSecond` (0.05) a second, and the seconds waited,
+  slept or traveled.
+- **One charge per item:** kept by the item's identity, beside its
+  [condition](tes_runtime_condition.md#one-condition-per-item), so it follows the item into
+  a chest, onto the ground and back. Co-save records `CHRG` and, for an item with no extra
+  data of its own, `CHRF` by owner and form.
+- **Not done:** using an item teaches no Enchanting (Morrowind gives a tenth of the usual).
 
 ### <a id="jump-and-acrobatics"></a>Jump and Acrobatics
 

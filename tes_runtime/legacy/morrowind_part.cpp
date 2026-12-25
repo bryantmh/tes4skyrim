@@ -199,6 +199,7 @@ const Part& MorrowindPart() {
         p.loaded = [](bool found) {
             mw::FinishStateLoad(found);
             mw::gamecalls::ForgetDetected();
+            mw::gamecalls::ForgetUsedItems();
         };
         p.revert = [] {
             mw::RevertState();

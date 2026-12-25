@@ -56,8 +56,8 @@ std::unordered_set<void*> g_dropped;
 
 void ReadDropped() {
     ForEachSidecar("enchanted.json", [](const std::string&, const Json& doc) {
-        for (const Json& item : doc["items"].items()) {
-            if (void* form = FormFromRef(item.asString())) g_dropped.insert(form);
+        for (const auto& item : doc["items"].fields()) {
+            if (void* form = FormFromRef(item.first)) g_dropped.insert(form);
         }
     });
     Log("detect: %zu enchanted items the engine keeps no enchantment on", g_dropped.size());

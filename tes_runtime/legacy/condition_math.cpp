@@ -18,6 +18,20 @@ constexpr float kApprentice = 25.0f;
 constexpr float kApprenticeMult = 0.5f;
 constexpr float kMaster = 100.0f;
 
+// Oblivion's armor skill: a Novice's wears faster, a Journeyman's slower (fPerkHeavyArmorNoviceDamageMult and
+// fPerkHeavyArmorJourneymanDamageMult, and the same two for light armor).
+constexpr float kNoviceWear = 1.5f;
+constexpr float kJourneyman = 50.0f;
+constexpr float kJourneymanWear = 0.5f;
+
+// Fallout's armor protects in full down to half its health (GetArmorConditionFactor).
+constexpr float kFalloutFull = 0.5f;
+
+// Where a blow lands, by ArmorPart: OpenMW's pickRandomArmor, and the iArmorDamage*Chance settings Oblivion and both
+// Fallouts start with.
+constexpr int kMorrowindChance[kArmorParts] = {10, 30, 10, 10, 5, 5, 10, 10, 10};
+constexpr int kChance[kArmorParts] = {30, 25, 0, 0, 10, 0, 10, 15, 10};
+
 // Morrowind's fatigue term: fFatigueBase 1.25 - fFatigueMult 0.5 * (1 - stamina).
 constexpr float kFatigueBase = 1.25f;
 constexpr float kFatigueMult = 0.5f;
@@ -29,6 +43,29 @@ float Clamp01(float value) { return std::clamp(value, 0.0f, 1.0f); }
 float HitWear(const Rules& rules, const Weapon& weapon, float damage) {
     const float wear = weapon.flat + weapon.hit * std::max(0.0f, damage);
     return rules.game == Game::kMorrowind ? std::floor(std::max(1.0f, wear)) : wear;
+}
+
+float ArmorWear(const Rules& rules, float stopped, float skill) {
+    const float wear = rules.armorWear * std::max(0.0f, stopped);
+    if (rules.game == Game::kMorrowind) return std::ceil(wear);
+    if (rules.game == Game::kFallout) return wear;
+    return wear * (skill < kApprentice ? kNoviceWear : skill >= kJourneyman ? kJourneymanWear : 1.0f);
+}
+
+// HitData::ReduceDamage.
+float PastThreshold(const Rules& rules, float damage, float threshold, float* stopped) {
+    const float least = damage * rules.leastDamage, past = damage - threshold;
+    *stopped = std::max(0.0f, std::min(threshold, past - least));
+    return std::max(past, least);
+}
+
+float ArmorFactor(const Rules& rules, float condition) {
+    const float c = Clamp01(condition);
+    return rules.game == Game::kFallout ? std::min(1.0f, 1.0f - kFalloutFull + c) : c;
+}
+
+int ArmorChance(const Rules& rules, ArmorPart part) {
+    return rules.game == Game::kMorrowind ? kMorrowindChance[part] : kChance[part];
 }
 
 float DamageFactor(const Rules& rules, const Weapon& weapon, float condition) {

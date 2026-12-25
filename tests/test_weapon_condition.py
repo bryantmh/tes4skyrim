@@ -97,8 +97,10 @@ def test_a_fallout_effect_runs_its_associated_script(monkeypatch):
     assert get_archetype('RepairKitEffect', scripted) == A_SCRIPT
 
 
-def test_armor_has_its_own_health_except_in_fallout():
-    """TES armor wears by its own health; Fallout's is listed at 0, which never does."""
-    records = [{'FormID': '01000001', 'DATA.Health': '300'}]
-    assert armor_rows(records, 'morrowind', str) == {str(0x01000001): 300}
-    assert armor_rows(records, 'falloutnv', str) == {str(0x01000001): 0}
+def test_armor_wears_in_every_game_and_names_what_mends_it():
+    """A hammer mends Elder Scrolls armor, another like it Fallout's, or any of its Repair List."""
+    plain, listed = ({'FormID': '01000001', 'DATA.Health': '300'},
+                     {'FormID': '01000002', 'DATA.Health': '100', 'REPL': '01000009', 'DNAM.DT': '12.0'})
+    assert armor_rows([plain], 'morrowind', str) == {str(0x01000001): {'health': 300, 'means': HAMMER}}
+    assert armor_rows([listed], 'falloutnv', str) == {
+        str(0x01000002): {'health': 100, 'means': SPARE, 'repair_list': str(0x01000009), 'threshold': 12.0}}

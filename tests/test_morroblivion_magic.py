@@ -28,11 +28,10 @@ def _corpus(*texts) -> mm._Corpus:
 
 
 def test_an_effect_converts_when_skyrim_or_the_runtime_carries_it():
-    """Teleports, SwiftSwim and Levitate convert; Disintegrate Weapon waits for the runtime; Fortify Health is native."""
+    """Teleports, SwiftSwim, Levitate and Disintegrate Weapon convert through the runtime; Fortify Health is native."""
     assert all(mw_converts(index, -1) for index in MW_RUNTIME_EFFECTS)
     assert mw_converts(1, -1) and mw_needs_runtime(1)
     assert mw_converts(10, -1)
-    assert not mw_converts(37, -1)
     assert mw_converts(80, -1)
     assert not mw_converts(83, -1)
     assert mw_converts(83, _ACROBATICS)

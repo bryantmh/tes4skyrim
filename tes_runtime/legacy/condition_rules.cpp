@@ -31,6 +31,9 @@ constexpr float kSkyrimHealthPerRating = 57.0f;
 constexpr float kSkyrimHealthPerDamage = 20.0f;
 constexpr float kOblivionWear = 0.06f;
 
+// Fallout 3 and New Vegas both write fDamageToArmorPercentage so.
+constexpr float kFalloutArmorWear = 0.35f;
+
 // ARMO keeps its rating in hundredths.
 constexpr float kRatingScale = 100.0f;
 
@@ -45,7 +48,7 @@ constexpr std::uint8_t kTypeUnarmed = 0, kTypeStaff = 8, kTypeCrossbow = 9;
 struct Sidecar {
     std::string rules;
     std::map<std::string, float> settings;
-    std::vector<std::pair<std::string, Json>> weapons, tools, armor;
+    std::vector<std::pair<std::string, Json>> weapons, armor, tools;
     std::map<std::string, std::vector<std::string>> lists;
     std::string repairGlobal, conditionGlobal;
 };
@@ -87,6 +90,7 @@ Rules MorrowindRules() {
     rules.game = Game::kMorrowind;
     rules.damageBase = 0.0f;
     rules.damageMult = 1.0f;
+    rules.armorWear = 1.0f;
     rules.repairAmount = mw::GmstNumber("fRepairAmountMult", 3.0f);
     rules.sellerMult = mw::GmstNumber("fRepairMult", 1.0f);
     return rules;
@@ -107,6 +111,7 @@ Rules OblivionRules(const Sidecar& side) {
     Set(side, "fRepairSkillBreakBase", &rules.breakBase);
     Set(side, "fRepairSkillBreakMult", &rules.breakSkill);
     Set(side, "fRepairCostMult", &rules.sellerMult);
+    Set(side, "fDamageToArmorPercentage", &rules.armorWear);
     return rules;
 }
 
@@ -114,6 +119,9 @@ Rules OblivionRules(const Sidecar& side) {
 Rules FalloutRules(const Sidecar& side) {
     Rules rules;
     rules.game = Game::kFallout;
+    rules.armorWear = kFalloutArmorWear;
+    Set(side, "fDamageToArmorPercentage", &rules.armorWear);
+    Set(side, "fMinDamMultiplier", &rules.leastDamage);
     Set(side, "fDamageGunWeapCondBase", &rules.gunBase);
     Set(side, "fDamageGunWeapCondMult", &rules.gunMult);
     Set(side, "fDamageMeleeWeapCondBase", &rules.damageBase);
@@ -160,6 +168,7 @@ Kind ReadKind(const Sidecar& side, const Json& row, const Rules* rules, float we
     kind.weapon.means = row["means"].asInt(kHammer);
     kind.weapon.gun = row["gun"].asBool();
     kind.crossbow = row["crossbow"].asBool();
+    kind.threshold = static_cast<float>(row["threshold"].asNumber());
     const auto list = side.lists.find(row["repair_list"].asString());
     if (list == side.lists.end()) return kind;
     for (const std::string& ref : list->second) {
@@ -168,23 +177,16 @@ Kind ReadKind(const Sidecar& side, const Json& row, const Rules* rules, float we
     return kind;
 }
 
-Kind ArmorKind(float health, const Rules* rules) {
-    Kind kind;
-    kind.rules = rules;
-    kind.weapon.health = health;
-    kind.armor = true;
-    return kind;
-}
-
 void ResolveSidecar(const Sidecar& side) {
     g_rules.push_back(RulesOf(side));
     const float wear = WearOf(side);
-    for (const auto& row : side.weapons) {
-        if (void* form = FormFromRef(row.first)) g_kinds[IdOf(form)] = ReadKind(side, row.second, &g_rules.back(), wear);
-    }
-    for (const auto& row : side.armor) {
-        void* form = FormFromRef(row.first);
-        if (form) g_kinds[IdOf(form)] = ArmorKind(static_cast<float>(row.second.asNumber()), &g_rules.back());
+    for (const auto* rows : {&side.weapons, &side.armor}) {
+        for (const auto& row : *rows) {
+            void* form = FormFromRef(row.first);
+            if (!form) continue;
+            Kind& kind = g_kinds[IdOf(form)] = ReadKind(side, row.second, &g_rules.back(), wear);
+            kind.armor = rows == &side.armor;
+        }
     }
     for (const auto& row : side.tools) {
         void* form = FormFromRef(row.first);
@@ -207,9 +209,11 @@ const Kind* SkyrimKind(void* form) {
     const auto made = g_skyrim.find(IdOf(form));
     if (made != g_skyrim.end()) return made->second.weapon.health > 0.0f ? &made->second : nullptr;
     if (At<std::uint8_t>(form, kFormType) == ids::kFormTypeArmor) {
-        const float rating = At<std::uint16_t>(form, ids::kOffArmorRating) / kRatingScale;
-        const Kind& kept = g_skyrim[IdOf(form)] = ArmorKind(kSkyrimHealthPerRating * rating, &g_skyrimRules);
-        return kept.weapon.health > 0.0f ? &kept : nullptr;
+        Kind& piece = g_skyrim[IdOf(form)];
+        piece.rules = &g_skyrimRules;
+        piece.armor = true;
+        piece.weapon.health = kSkyrimHealthPerRating * At<std::uint16_t>(form, ids::kOffArmorRating) / kRatingScale;
+        return piece.weapon.health > 0.0f ? &piece : nullptr;
     }
     Kind kind;
     kind.rules = &g_skyrimRules;
@@ -246,14 +250,14 @@ bool ResolveRules() {
     WatchSetting(kConditionSkyrim, [](int on) {
         g_skyrimOn = on != 0;
         PublishSellers();
-        Log("condition: Skyrim's own weapons %s", g_skyrimOn ? "wear" : "do not wear");
+        Log("condition: Skyrim's own weapons and armor %s", g_skyrimOn ? "wear" : "do not wear");
     });
     WatchSetting(kConditionEnabled, [](int on) {
         g_enabled = on != 0;
         PublishSellers();
-        Log("condition: weapon wear %s", g_enabled ? "on" : "off");
+        Log("condition: wear %s", g_enabled ? "on" : "off");
     });
-    Log("condition: %zu weapons, %zu tools resolved", g_kinds.size(), g_tools.size());
+    Log("condition: %zu weapons and pieces of armor, %zu tools resolved", g_kinds.size(), g_tools.size());
     return true;
 }
 

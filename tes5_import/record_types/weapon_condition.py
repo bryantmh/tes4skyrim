@@ -42,12 +42,12 @@ _FO_TOOLS = {'Hammer01': HAMMER, 'SpareParts': METAL, 'ScrapElectronics': ELECTR
 _TES4_SETTINGS = {
     'fDamageWeaponConditionBase': 0.5, 'fDamageWeaponConditionMult': 0.5, 'fDamageToWeaponPercentage': 0.01,
     'fRepairArmorerBase': 0.0, 'fRepairArmorerMult': 3.0, 'fRepairStrengthMult': 0.1, 'fRepairSkillBreakBase': 30.0,
-    'fRepairSkillBreakMult': -0.2, 'fRepairCostMult': 0.9}
+    'fRepairSkillBreakMult': -0.2, 'fRepairCostMult': 0.9, 'fDamageToArmorPercentage': 0.5}
 _FALLOUT_SETTINGS = {
     'fDamageGunWeapCondBase': 0.66, 'fDamageGunWeapCondMult': 0.34, 'fDamageMeleeWeapCondBase': 0.5,
     'fDamageMeleeWeapCondMult': 0.5, 'fItemConditionValueBase': 0.25, 'fItemConditionValueMult': 0.0316,
     'fItemConditionValueExp': 1.5, 'fRepairMin': 0.5, 'fRepairMax': 2.0, 'fRepairSkillBase': 4.0,
-    'fRepairSkillMax': 9.0, 'fItemRepairCostMult': 1.0,
+    'fRepairSkillMax': 9.0, 'fItemRepairCostMult': 1.0, 'fDamageToArmorPercentage': 0.5, 'fMinDamMultiplier': 0.2,
     **{f'fWeaponConditionReloadJam{i + 1}': v for i, v in enumerate((1, .75, .5, .25, .1, 0, 0, 0, 0, 0))},
     **{f'fWeaponConditionJam{i + 1}': v for i, v in enumerate((.4, .2, .1, .05, 0, 0, 0, 0, 0, 0))},
     **{f'fWeaponConditionRateOfFire{i + 1}': 1.0 for i in range(10)}}
@@ -119,9 +119,16 @@ def _weapon_rows(records: list, game: str, settings: dict, ref) -> dict:
 
 
 def armor_rows(records: list, game: str, ref) -> dict:
-    """`{form ref: health}` for every ARMO; 0, which never wears, for Fallout's."""
-    return {ref(get_formid(rec, 'FormID')): 0 if game.startswith('fallout') else get_int(rec, 'DATA.Health')
-            for rec in records}
+    """`{form ref: row}` for every ARMO: a hammer mends it, or in Fallout another like it or of its Repair List."""
+    rows = {}
+    for rec in records:
+        row = {'health': get_int(rec, 'DATA.Health'), 'means': SPARE if game.startswith('fallout') else HAMMER}
+        if get_formid(rec, 'REPL'):
+            row['repair_list'] = ref(get_formid(rec, 'REPL'))
+        if get_float(rec, 'DNAM.DT'):
+            row['threshold'] = get_float(rec, 'DNAM.DT')
+        rows[ref(get_formid(rec, 'FormID'))] = row
+    return rows
 
 
 def _tool(rec: dict, game: str) -> 'dict | None':
@@ -136,9 +143,9 @@ def _tool(rec: dict, game: str) -> 'dict | None':
     return {'means': means} if means else None
 
 
-def _repair_lists(records: list, weapons: dict, ref) -> dict:
-    """`{list ref: [weapon refs]}` for every Repair List a weapon names, the lists inside one opened up."""
-    wanted = {row['repair_list'] for row in weapons.values() if 'repair_list' in row}
+def _repair_lists(records: list, items: list, ref) -> dict:
+    """`{list ref: [item refs]}` for every Repair List one of the rows `items` names, the lists inside one opened up."""
+    wanted = {row['repair_list'] for row in items if 'repair_list' in row}
     members = {ref(get_formid(rec, 'FormID')): [ref(get_formid(rec, key)) for key in rec if key.startswith('LNAM[')]
                for rec in records}
 
@@ -192,7 +199,7 @@ def write_condition_sidecar(by_type: dict, writer, output_path: str, tes3: bool,
     armor = armor_rows(by_type.get('ARMO', []), game, ref)
     if not weapons and not tools and not armor:
         return 0
-    lists = _repair_lists(by_type.get('FLST', []), weapons, ref)
+    lists = _repair_lists(by_type.get('FLST', []), [*weapons.values(), *armor.values()], ref)
     _share_mods(weapons, lists, [[ref(gun) for gun in family.values()]
                                  for family in mod_families(by_type.get('WEAP', [])).values()])
     write_runtime_sidecar(os.path.dirname(output_path), plugin, 'condition', {

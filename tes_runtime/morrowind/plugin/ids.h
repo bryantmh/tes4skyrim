@@ -1265,6 +1265,16 @@ constexpr std::size_t kOffContainerItems = 0x38;
 constexpr std::size_t kOffNpcItems = 0x90;
 constexpr std::size_t kOffContainerItemForm = 0x8;
 constexpr std::size_t kOffRefPosition = 0x54;
+// ActorMagicCaster (vtable 0x187b8b0), the same two slots on every build: SpellCast(bool cast, count, MagicItem*)
+// (0x5b1290) takes the magicka of a spell that left the hand, and CheckCast(MagicItem*, bool dual, float* strength,
+// CannotCastReason*, bool base) (0x5b1610) says whether one may. A null item is the caster's current spell.
+constexpr std::uint64_t kActorCasterVtable = 205828;
+constexpr std::uint64_t kActorCasterSpellCast = 34144;
+constexpr std::uint64_t kActorCasterCheckCast = 34145;
+constexpr std::size_t kCasterSpellCastSlot = 9;
+constexpr std::size_t kCasterCheckCastSlot = 10;
+constexpr std::size_t kOffCasterSpell = 0x28;
+constexpr std::size_t kOffCasterActor = 0xb8;
 // EffectShader.Play(ref, seconds) (0xa1b520) and Stop(ref) (0xa1b650), members.
 constexpr std::uint64_t kEffectShaderPlay = 55778;
 constexpr std::uint64_t kEffectShaderStop = 55779;

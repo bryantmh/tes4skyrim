@@ -256,6 +256,10 @@ void TickWearEffects(void* player);
 void TickDetection(void* player);
 // A save was loaded: what its shaders lit is searched for anew.
 void ForgetDetected();
+// The spells of the items cast when used, and their charge. Game thread. legacy/used_items.cpp.
+void TickUsedItems(void* player);
+// A save was loaded: who carries what is looked at anew.
+void ForgetUsedItems();
 // Whether `ref` is a placed actor: an id saved in one session may name
 // something else in the next.
 bool IsActorRef(void* ref);

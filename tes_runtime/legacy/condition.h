@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,7 @@ struct Kind {
     Weapon weapon;
     const Rules* rules = nullptr;
     bool armor = false;                   // its condition scales its armor rating
+    float threshold = 0.0f;               // New Vegas armor's damage threshold
     bool crossbow = false;                // any other crossbow mends it too
     std::vector<std::uint32_t> spares;    // its Repair List's weapons, runtime FormIDs
 };
@@ -45,6 +47,25 @@ struct Carried {
     bool worn = false;
     float condition = 1.0f;
 };
+
+// One stack a reference carries: `list` as in Carried, and `worn` in a hand or on the body.
+struct Stack {
+    void* form = nullptr;
+    void* list = nullptr;
+    int count = 1;
+    bool worn = false;
+};
+
+// Every stack `ref` carries of the forms `wanted` accepts. Game thread.
+void ForEachStack(void* ref, const std::function<bool(void*)>& wanted, const std::function<void(const Stack&)>& fn);
+
+// The points of its charge an item cast when used has spent (used_items.cpp), kept by the same identity as a
+// condition whether or not anything wears. An item without a list of its own keeps it by owner and form.
+float SpentCharge(void* ref, const Stack& item);
+void SpendCharge(void* ref, const Stack& item, float points);
+
+// Gives every such item in the game `points` of its charge back.
+void Recharge(float points);
 
 // [Condition] Enabled, and something that wears is loaded.
 bool Enabled();

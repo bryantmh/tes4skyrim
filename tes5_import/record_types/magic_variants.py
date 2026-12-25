@@ -18,7 +18,7 @@ from ..base.writer import (pack_formid_subrecord, pack_record,
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from ..overrides.adoption import generated_formid
 from .magic import (
-    A_BOUND_WEAPON, A_LOCK, A_OPEN, A_SCRIPT, AV_NONE, F_HOSTILE, MENU_ART_GENERIC, O_ARCHETYPE, O_ASSOC_ITEM,
+    A_BOUND_WEAPON, A_LOCK, A_OPEN, A_SCRIPT, A_SUMMON_CREATURE, AV_NONE, F_HOSTILE, MENU_ART_GENERIC, O_ARCHETYPE, O_ASSOC_ITEM,
     O_CASTING_TYPE, O_COUNTER_COUNT, O_EXPLOSION, O_FLAGS, O_HIT_EFFECT_ART, O_HIT_SHADER,
     build_data, code_to_fid, effect_keywords,
     fit_delivery, get_archetype, is_derived, known_sigs, menu_display_object,
@@ -265,11 +265,12 @@ def ability_variant(fid: int, code: str, magnitude: int, writer) -> int:
 
     Oblivion keeps only the hit shader, and only for ABILITY_SHOWN_CODES under
     magnitude 100; Skyrim draws a Constant effect's hit shader and hit art for
-    as long as it lasts.  Returns ``fid`` itself when it carries nothing to drop.
+    as long as it lasts.  Returns ``fid`` itself when it carries nothing to drop,
+    or summons, which shows its creature through the hit art.
     See: docs/commentary/tes5_import_magic.md#ability-hit-visuals
     """
     src = _parts_of(fid)
-    if src is None:
+    if src is None or struct.unpack_from('<I', src[2], O_ARCHETYPE)[0] == A_SUMMON_CREATURE:
         return fid
     keep_shader = code in ABILITY_SHOWN_CODES and magnitude < ABILITY_SHOWN_MAX_MAGNITUDE
     dropped = (O_HIT_EFFECT_ART,) if keep_shader else (O_HIT_EFFECT_ART, O_HIT_SHADER)

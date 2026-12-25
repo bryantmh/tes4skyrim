@@ -1619,6 +1619,24 @@ the texture. The donors' DATA is baked into `vanilla_mgef_data.py`.
   stands in); Levitate borrows Waterbreathing, Poison the Absorb Stamina hand
   and the generic damage hit; the 35 per-effect tints are lost.
 
+<a id="summons-need-hit-art"></a>
+**Summons need hit art.** Skyrim shows a conjured creature only through the
+effect's Hit Effect Art (offset 96). Without it the cast is paid and the effect
+runs its 60 seconds with no creature: on the arena a scamp came 0 of 3 times
+without and 3 of 3 with Skyrim's own (ARTO 0003F811, every vanilla conjuration's),
+whatever the delivery or flags. No Morrowind summon names an `HVFX`: the engine
+draws `VFX_Summon_Start` on its own (OpenMW `summoning.cpp`). So any Summon
+Creature effect left without one takes `SummonFlameAtronach`'s, and the ability
+copy that drops hit visuals leaves a summon alone.
+
+**And the No Hit Effect flag (`0x08000000`).** Without it the caster plays the art
+too, and each playing conjures: counted in the engine's list of nearby actors, 5
+of 10 casts paid once and brought two creatures, one of which stayed behind when
+the spell ended. With the flag alone it was one in 5 of 5. All 34 vanilla summon
+effects set it and none of ours did, so every Summon Creature effect now does.
+Oblivion's, which play their own converted art, brought one creature in 6 of 6
+with the flag and in 6 of 6 without.
+
 **Sounds.** Only 14 of the 137 effects author `CSND`/`BSND`/`HSND`/`ASND`.
 An unset one plays the school's default, the SOUN `"<school> cast"` (and
 `bolt`, `hit`, `area`) (OpenMW `mwworld/store.cpp`, `spellcasting.cpp`), so

@@ -1,4 +1,4 @@
-# tes_runtime/legacy/condition*.cpp, repair*.cpp - weapon condition and repair
+# tes_runtime/legacy/condition*.cpp, repair*.cpp - weapon and armor condition, and repair
 
 **Code:** `tes_runtime/legacy/condition_math.{h,cpp}` (the rules), `condition.{h,cpp}` (the store
 and the engine hooks), `condition_ui.{h,cpp}` (the item menus), `repair.{h,cpp}` and
@@ -190,7 +190,8 @@ Without the runtime the global stays at 100 and the events reach nobody.
 <a id="skyrims-own-weapons"></a>
 ## Skyrim's own weapons
 
-Off by default (`SkyrimWeapons` in `LegacyRuntime.ini`, "Skyrim's own weapons wear" in the MCM). On, every weapon no
+Off by default (`SkyrimWeapons` in `LegacyRuntime.ini`, one switch for Skyrim's own weapons and
+[armor](#armor)). On, every weapon no
 sidecar names, a mod's included, follows Oblivion's rules on a health of 20 points per point of base
 damage, the median of Oblivion's 1,156 weapons (about 330 hits). Bound weapons, staves and fists
 never wear. A sidecar lists the converted weapons that never wear too, at health 0, so they are not
@@ -206,16 +207,48 @@ taken for Skyrim's.
 <a id="armor"></a>
 ## Armor
 
-The same store keeps armor's condition. Morrowind's
-[Disintegrate Armor](morrowind_runtime.md#disintegrate-and-extraspell) is what lowers it; ordinary blows do not
-wear armor. The sidecar's `armor` lists each ARMO's authored health (Fallout's as 0: its armor does not
-wear), and Skyrim's own armor, when it wears, has 57 points per point of rating, the median of Oblivion's 972 pieces.
+Armor is one system with weapons and one for every game: the same store, hit hook, tools, sellers,
+window and switches. Each item brings only its own game's numbers, so a New Vegas vest and a
+Morrowind cuirass wear side by side by their own rules, in any game. The sidecar's `armor` lists each
+ARMO's authored health, what mends it and, for Fallout, its Repair List.
 
-A piece gives its rating times its condition: OpenMW `Npc::getArmorRating`, and Oblivion's
+A blow that armor softened wears one piece by a share of what the armor kept off the wearer (HitData
+`+0x60`):
+
+| | Points lost | Protection at condition `c` |
+|---|---|---|
+| Morrowind | all of the damage kept off, a whole number, at least 1 | `c` |
+| Oblivion, Nehrim | `fDamageToArmorPercentage` times it (Oblivion.esm 9, `Oblivion.exe` 0.5); half more below skill 25 in that weight, half as much from 50 | `c` |
+| Fallout 3, New Vegas | `fDamageToArmorPercentage` 0.35 times it | `min(1, 0.5 + c)` |
+| Skyrim's own, when switched on | Oblivion's rules, 57 points of health per point of rating (the median of Oblivion's 972 pieces) | `c` |
+
+- **New Vegas's damage threshold:** 207 of its pieces protect by a threshold and not by a rating, which Skyrim has no
+  place for. The hit hook takes the worn pieces' total, each by its condition, off the hit, which keeps at least
+  `fMinDamMultiplier` 0.2 of its damage (`HitData_ReduceDamage`). The armor wears by the smaller of the threshold and
+  what the hit kept above that fifth, so a blow it turned away costs it nothing. Not carried over: ammunition that
+  ignores part of a threshold, and the chainsaw's rule.
+- **Which piece:** by the source game's own chances. Morrowind: cuirass 30, shield, helmet, greaves, boots and
+  each pauldron 10, each gauntlet 5, and a roll on a bare spot wears nothing. The others: shield 30, cuirass 25,
+  greaves 15, helmet, gauntlets and boots 10, up to 7 rolls until one hits something worn.
+- **Morrowind also:** a blocked blow wears the shield by what it blocked, and bare hands and claws wear no armor.
+- **At 0** the player's piece comes off and cannot be worn until it is mended. An NPC's stops at its last point.
+- In New Vegas only the player's armor wears. Here everyone's does, as every game's weapons do.
+
+Sources: OpenMW `files/data-mw/scripts/omw/combat/local.lua`; `Oblivion.exe` 0x547260, 0x5e5a00, 0x5f3870 and
+0x5ffc1b; the New Vegas decompilation (`CombatFormulas_CalcDamageToArmor`, `HitData_ReduceDamage`,
+`Actor_GetRandomWornArmor`).
+
+Morrowind's [Disintegrate Armor](morrowind_runtime.md#disintegrate-and-extraspell) lowers the same condition.
+
+A piece gives its rating times its protection: OpenMW `Npc::getArmorRating`, and Oblivion's
 `fArmorRatingConditionBase 0` and `Mult 1`, the values `Oblivion.exe` starts them at. The runtime wraps
 the engine's rating of one worn piece (16017), whose two callers total what an actor wears. The actor
 keeps that total at `+0x270` and works it out anew only while it is below 0, so a change of condition
 resets it. Measured on a bandit in Morrowind's iron under Disintegrate Armor 60: the rating falls to 0
 piece by piece, shield first.
 
-A hammer and every seller of repairs mend armor as they do weapons.
+Measured on the player in Morrowind's iron, struck by a bandit's sword for 20 s: 66 falls to 58, the cuirass
+at 97% and the greaves at 81%.
+
+A hammer and every seller of repairs mend armor as they do weapons; Fallout's takes another of its kind, or one of
+its Repair List.

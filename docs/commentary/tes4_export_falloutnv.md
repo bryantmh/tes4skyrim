@@ -882,8 +882,8 @@ fMaxArmorRating 85); Skyrim takes fArmorScalingFactor 0.12 percent per armor
 point (capped at 80). The Skyrim rating is DR / 0.12, so each piece takes the
 same share off a hit as in the source game (Fallout 3's combat armor, DR 32, becomes 267).
 Both games store the value x100, so `armor_rating` divides the raw numbers.
-New Vegas's damage threshold (DT) has no Skyrim counterpart and is exported
-but not converted.
+New Vegas's damage threshold (DT) has no Skyrim counterpart: the runtime takes it off
+each hit ([armor condition](tes_runtime_condition.md#armor)).
 
 ## <a id="child-worldspaces"></a>Child worldspaces: the engine defaults PNAM to *everything*
 

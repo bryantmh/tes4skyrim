@@ -268,12 +268,6 @@ std::string WithNumbers(std::string text, const Numbers& numbers) {
 
 // ------------------------------------------------------- the blank spells ----
 
-void SetName(void* spell, const std::string& name) {
-    void* text = &At<void*>(spell, kSpellName);
-    g_api.fixedStringDtor(text);
-    g_api.fixedStringCtor(text, name.c_str());
-}
-
 void Blank(const Slot& slot) {
     if (!slot.spell) return;
     *slot.items[0] = {0.0f, 0, 0, 0, slot.items[0]->effect, 0.0f, 0, nullptr};

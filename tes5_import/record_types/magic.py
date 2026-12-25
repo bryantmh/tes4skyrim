@@ -604,6 +604,7 @@ def _convert_flags(t4: int, code: str, archetype: int, actor_value: int) -> int:
     The bit meanings diverge from bit 3 onward, so this is a translation, never a mask-and-copy. The TES4 range
     bits become the Delivery field, and the bits on how the CS edits the effect live in the archetype. An archetype
     whose class takes no magnitude and no area carries both suppression bits, as vanilla's do.
+    See: docs/commentary/tes5_import_magic.md#summons-need-hit-art
     """
     out = 0
     if t4 & T4_HOSTILE:
@@ -620,7 +621,7 @@ def _convert_flags(t4: int, code: str, archetype: int, actor_value: int) -> int:
         out |= F_NO_AREA
     if t4 & T4_FX_PERSIST:
         out |= F_FX_PERSIST
-    if t4 & T4_NO_HIT_EFFECT:
+    if t4 & T4_NO_HIT_EFFECT or archetype == A_SUMMON_CREATURE:
         out |= F_NO_HIT_EFFECT
     if t4 & T4_PERSIST_ON_DEATH:
         out |= F_NO_DEATH_DISPEL
@@ -910,6 +911,16 @@ _BORROWED_FIELDS = {'cast': (O_CASTING_ART, O_CASTING_LIGHT),
 _INHERITED_FIELDS = (O_ASSOC_ITEM, O_CASTING_ART, O_HIT_EFFECT_ART, O_PROJECTILE)
 
 
+def _fill_summon_art(data: bytearray) -> None:
+    """The engine shows a summoned creature only through hit art, so a summon without any takes Skyrim's own.
+
+    See: docs/commentary/tes5_import_magic.md#summons-need-hit-art
+    """
+    if not struct.unpack_from('<I', data, O_HIT_EFFECT_ART)[0]:
+        donor = bytes.fromhex(VANILLA_MGEF_DATA[magic_art_morrowind.CONJURE][1])
+        data[O_HIT_EFFECT_ART:O_HIT_EFFECT_ART + 4] = donor[O_HIT_EFFECT_ART:O_HIT_EFFECT_ART + 4]
+
+
 def _fill_art(data: bytearray, rec: dict) -> None:
     """A master's effect takes its art and item from the master's conversion; a Morrowind one fills gaps from its donors.
 
@@ -966,6 +977,8 @@ def build_data(rec: dict, code: str, archetype: int, actor_value: int,
     struct.pack_into('<I', data, O_HIT_SHADER, get_formid(rec, 'DATA.EffectShader'))
     struct.pack_into('<I', data, O_ENCHANT_SHADER, get_formid(rec, 'DATA.EnchantEffect'))
     _fill_art(data, rec)
+    if archetype == A_SUMMON_CREATURE:
+        _fill_summon_art(data)
     struct.pack_into('<f', data, O_SPELLMAKING_TIME, 0.5)
     struct.pack_into('<I', data, O_ARCHETYPE, archetype)
     struct.pack_into('<i', data, O_ACTOR_VALUE, actor_value)

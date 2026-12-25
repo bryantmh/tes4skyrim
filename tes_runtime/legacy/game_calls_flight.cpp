@@ -121,6 +121,7 @@ void EffectTick() {
     TickAttributeEffects(player);
     TickWearEffects(player);
     TickDetection(player);
+    TickUsedItems(player);
     TickPlayerFollowers();
 }
 

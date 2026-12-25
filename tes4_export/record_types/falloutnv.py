@@ -561,8 +561,9 @@ def _emit_idle_deltas(lines: list, rec: Record):
 
 def _emit_armo_deltas(lines: list, rec: Record):
     """ARMO/ARMA BIPL (the addon list), DATA (Value, Health, Weight) and DNAM DR (hundredths of a percent;
-    FNV adds DT), which TES4 lays out differently (xEdit wbDefinitionsFO3/FNV ARMO)."""
+    FNV adds DT), which TES4 lays out differently, and REPL, the Repair List (xEdit wbDefinitionsFO3/FNV ARMO)."""
     emit_formid(lines, "BIPL", get_subrecord(rec, "BIPL"))
+    emit_formid(lines, "REPL", get_subrecord(rec, "REPL"))
     data = get_subrecord(rec, "DATA")
     if data and len(data.data) >= 12:
         value, health, weight = struct.unpack_from('<iif', data.data, 0)

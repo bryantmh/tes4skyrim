@@ -147,7 +147,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
    "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_rope_anim.cpp" ^
    "%RT%\legacy\traps.cpp" ^
-   "%RT%\legacy\cell_refs.cpp" "%RT%\legacy\game_calls_detect.cpp" "%RT%\legacy\game_calls_wear.cpp" ^
+   "%RT%\legacy\cell_refs.cpp" "%RT%\legacy\game_calls_detect.cpp" "%RT%\legacy\game_calls_wear.cpp" "%RT%\legacy\used_items.cpp" ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: radiation or the character sheet's legacy files failed to compile

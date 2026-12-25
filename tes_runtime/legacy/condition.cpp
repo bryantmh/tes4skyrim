@@ -1,9 +1,11 @@
 #include "condition.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <random>
 #include <utility>
 
 #include "addresses.h"
@@ -32,10 +34,22 @@ using mw::PostToMainThread;
 using mw::gamecalls::PlayerRef;
 
 constexpr std::uint32_t kSaveRecord = 'COND';
+constexpr std::uint32_t kChargeRecord = 'CHRG';
+constexpr std::uint32_t kPlainRecord = 'CHRF';
 constexpr std::uint32_t kSaveVersion = 1;
 
 // The player's hands are looked at this often: a broken weapon leaves them.
 constexpr int kTickMs = 250;
+
+// The engine's fists, a weapon record of their own.
+constexpr std::uint32_t kUnarmedWeapon = 0x1F4;
+
+// Oblivion's pick of the piece a blow lands on tries again this often while it finds a bare spot.
+constexpr int kArmorTries = 7;
+
+// Actor values of the two armor skills, by TESObjectARMO's weight class.
+constexpr int kHeavyArmorSkill = 11, kLightArmorSkill = 12;
+constexpr std::uint32_t kHeavyClass = 1;
 
 // RemoveItem's reason for an item put into another inventory.
 constexpr std::uint32_t kReasonStore = 4;
@@ -43,6 +57,9 @@ constexpr std::uint32_t kReasonStore = 4;
 // An item's identity: its owner's FormID and the id the owner gave it. An item lying in the world is its own
 // owner, under id 0.
 using Identity = std::pair<std::uint32_t, std::uint16_t>;
+
+// What is kept by identity: a condition from 0 to 1, or points of charge spent.
+using Store = std::map<Identity, float>;
 
 // TESUniqueIDChangeEvent.
 struct UniqueIdChange {
@@ -109,7 +126,10 @@ struct Engine {
 
 Engine g_engine;
 SKSEMessagingInterface* g_messaging = nullptr;
-std::map<Identity, float> g_conditions;
+Store g_conditions;
+Store g_spent;
+// The charge spent by items without a list of their own, by {owner, form}.
+std::map<std::pair<std::uint32_t, std::uint32_t>, float> g_spentPlain;
 std::mutex g_lock;
 // The factor of the bow or gun whose projectile this thread is setting up.
 thread_local float t_launcherFactor = 1.0f;
@@ -186,7 +206,8 @@ void PickUpHook(void* changes, void* ref, std::uint32_t count, bool told, bool w
     bool known = false;
     if (ref) {
         std::lock_guard<std::mutex> lock(g_lock);
-        known = g_conditions.count({mw::FormIdOf(ref), 0}) > 0;
+        const Identity lying{mw::FormIdOf(ref), 0};
+        known = g_conditions.count(lying) > 0 || g_spent.count(lying) > 0;
     }
     if (known) At<std::uint32_t>(ref, kFormFlags) |= kFormFlagScripted;
     g_engine.pickUp(changes, ref, count, told, worn);
@@ -204,10 +225,10 @@ float LauncherHealthHook(void* entry) {
 }
 
 
-// Every TES game's own rule: a piece at half its health protects half as well.
 float EntryArmorHook(void* entry, float perks, float skill) {
     const float rating = g_engine.entryArmor(entry, perks, skill);
-    return entry && KindOf(static_cast<Entry*>(entry)->form) ? rating * EntryCondition(entry) : rating;
+    const Kind* kind = entry ? KindOf(static_cast<Entry*>(entry)->form) : nullptr;
+    return kind ? rating * ArmorFactor(*kind->rules, EntryCondition(entry)) : rating;
 }
 
 std::int32_t EntryValueHook(void* entry) {
@@ -225,19 +246,81 @@ void Notify(const char* gmst, const char* fallback, const std::string& name) {
     mw::gamecalls::Notify(at == std::string::npos ? format : format.substr(0, at) + name + format.substr(at + 2));
 }
 
-// Wears the weapon in `actor`'s hand by `points`. Only the player's can break:
+// Wears one item of `actor` by `points`. Only the player's can break:
 // an NPC's stops at its last point, since nobody would mend it.
+void WearItem(void* actor, const Carried& item, float points) {
+    if (points <= 0.0f || !item.list) return;
+    const float health = item.kind->weapon.health;
+    const float least = actor == PlayerRef() ? 0.0f : std::min(1.0f, item.condition * health);
+    const float after = std::max(least, item.condition * health - points);
+    SetCondition(actor, item, after / health);
+    if (actor == PlayerRef()) {
+        Log("condition: %s wears %.2f, %.1f of %.0f left", ItemName(item).c_str(), points, after, health);
+    }
+}
+
 void Wear(std::uint32_t actorId, std::uint32_t weaponId, bool left, float points) {
     void* actor = mw::gamecalls::RefByRuntimeId(actorId);
-    Carried held = HeldWeapon(actor, left);
-    if (!held.kind || !held.list || mw::FormIdOf(held.form) != weaponId) return;
-    const float health = held.kind->weapon.health;
-    const float least = actor == PlayerRef() ? 0.0f : 1.0f;
-    const float after = std::max(least, held.condition * health - points);
-    SetCondition(actor, held, after / health);
-    if (actor == PlayerRef()) {
-        Log("condition: %s wears %.2f, %.1f of %.0f left", ItemName(held).c_str(), points, after, health);
+    const Carried held = HeldWeapon(actor, left);
+    if (held.kind && mw::FormIdOf(held.form) == weaponId) WearItem(actor, held, points);
+}
+
+// OpenMW's turns for Disintegrate Armor as Skyrim slots, by ArmorPart.
+constexpr std::uint32_t kPartSlots[kArmorParts] = {1u << 9, 1u << 2,  1u << 27,          1u << 28, 1u << 3,
+                                                   1u << 29, 0x1003, 1u << 19 | 1u << 8, 1u << 7};
+
+int PartOf(void* armor) {
+    const std::uint32_t slots = At<std::uint32_t>(armor, ids::kOffArmorSlots);
+    int part = 0;
+    while (part < kArmorParts && !(slots & kPartSlots[part])) ++part;
+    return part;
+}
+
+std::vector<Carried> WornArmor(void* ref) {
+    std::vector<Carried> worn = CarriedItems(ref);
+    worn.erase(std::remove_if(worn.begin(), worn.end(), [](const Carried& item) {
+        return !item.kind->armor || !item.worn || item.condition <= 0.0f || PartOf(item.form) == kArmorParts;
+    }), worn.end());
+    return worn;
+}
+
+// The worn piece a blow lands on, or null for a bare spot, which Morrowind's rules leave at that.
+const Carried* StruckPiece(const std::vector<Carried>& worn) {
+    static std::mt19937 engine{std::random_device{}()};
+    for (int tries = 0; tries < kArmorTries; ++tries) {
+        int roll = std::uniform_int_distribution<int>(0, 99)(engine);
+        bool once = false;
+        for (const Carried& item : worn) {
+            const Rules& rules = *item.kind->rules;
+            roll -= ArmorChance(rules, static_cast<ArmorPart>(PartOf(item.form)));
+            if (roll < 0) return &item;
+            once = once || rules.game == Game::kMorrowind;
+        }
+        if (once) break;
     }
+    return nullptr;
+}
+
+float ArmorSkill(void* actor, void* armor) {
+    const bool heavy = At<std::uint32_t>(armor, ids::kOffArmorWeight) == kHeavyClass;
+    void* values = static_cast<char*>(actor) + ActorField(ids::kOffActorValueOwner);
+    return VCall<float (*)(void*, int)>(values, 1)(values, heavy ? kHeavyArmorSkill : kLightArmorSkill);
+}
+
+// One blow on `actorId`: what armor `stopped` wears the piece it lands on, and what a block kept off wears a
+// Morrowind shield. `armed` false is a creature's claws, which do not wear Morrowind's armor (OpenMW applyArmor).
+void WearArmor(std::uint32_t actorId, float stopped, float blocked, bool armed) {
+    void* actor = mw::gamecalls::RefByRuntimeId(actorId);
+    if (!actor || !Enabled()) return;
+    const std::vector<Carried> worn = WornArmor(actor);
+    for (const Carried& item : worn) {
+        if (blocked <= 0.0f || PartOf(item.form) != kShield || item.kind->rules->game != Game::kMorrowind) continue;
+        WearItem(actor, item, std::floor(blocked));
+        return;
+    }
+    const Carried* piece = stopped > 0.0f ? StruckPiece(worn) : nullptr;
+    if (!piece || (!armed && piece->kind->rules->game == Game::kMorrowind)) return;
+    WearItem(actor, *piece, ArmorWear(*piece->kind->rules, stopped, ArmorSkill(actor, piece->form)));
 }
 
 void PostWear(void* actor, void* weapon, bool left, float points) {
@@ -253,7 +336,36 @@ bool StruckLeft(void* actor, void* weapon) {
     return left && left->form == weapon && !(right && right->form == weapon);
 }
 
-void OnHit(void*, void* hitData) {
+// New Vegas's damage threshold, which Skyrim has no place for: every worn piece's, by its condition, comes off the
+// hit before it lands. The part of it that wears the armor.
+float TakeThreshold(void* actor, void* hitData) {
+    float threshold = 0.0f, stopped = 0.0f;
+    const Rules* rules = nullptr;
+    for (const Carried& item : WornArmor(actor)) {
+        if (item.kind->threshold <= 0.0f) continue;
+        rules = item.kind->rules;
+        threshold += item.kind->threshold * ArmorFactor(*rules, item.condition);
+    }
+    float& damage = At<float>(hitData, kHitTotalDamage);
+    if (rules && damage > 0.0f) damage = PastThreshold(*rules, damage, threshold, &stopped);
+    return stopped;
+}
+
+void PostArmorWear(void* actor, void* hitData) {
+    const float stopped = At<float>(hitData, kHitResisted) + TakeThreshold(actor, hitData);
+    const float share = At<float>(hitData, kHitBlocked);
+    const float landed = stopped + At<float>(hitData, kHitTotalDamage);
+    const float blocked = share > 0.0f && share < 1.0f ? landed * share / (1.0f - share) : 0.0f;
+    if (stopped <= 0.0f && blocked <= 0.0f) return;
+    void* weapon = At<void*>(hitData, kHitWeapon);
+    const bool armed = weapon && mw::FormIdOf(weapon) != kUnarmedWeapon;
+    const std::uint32_t actorId = mw::FormIdOf(actor);
+    PostToMainThread([=] { WearArmor(actorId, stopped, blocked, armed); });
+}
+
+void OnHit(void* actor, void* hitData) {
+    if (!Enabled()) return;
+    if (actor && At<std::uint8_t>(actor, kFormType) == kFormTypeActor) PostArmorWear(actor, hitData);
     void* weapon = At<void*>(hitData, kHitWeapon);
     const Kind* kind = KindOf(weapon);
     if (!kind || kind->armor) return;
@@ -268,18 +380,22 @@ void OnHit(void*, void* hitData) {
 
 // ----------------------------------------------------------- the engine ----
 
+void Move(Store& store, const UniqueIdChange& change, const char* what) {
+    const auto found = store.find({change.oldOwner, change.oldId});
+    if (found == store.end()) return;
+    const float kept = found->second;
+    store.erase(found);
+    if (change.newOwner) store[{change.newOwner, change.newId}] = kept;
+    Log("condition: item %08X moves from %08X #%u to %08X #%u, %s %.3f", change.form, change.oldOwner, change.oldId,
+        change.newOwner, change.newId, what, kept);
+}
+
 int UniqueIdHook(void* sink, const void* event, void* source) {
     const auto* change = static_cast<const UniqueIdChange*>(event);
     if (change) {
         std::lock_guard<std::mutex> lock(g_lock);
-        const auto found = g_conditions.find({change->oldOwner, change->oldId});
-        if (found != g_conditions.end()) {
-            const float condition = found->second;
-            g_conditions.erase(found);
-            if (change->newOwner) g_conditions[{change->newOwner, change->newId}] = condition;
-            Log("condition: item %08X moves from %08X #%u to %08X #%u at %.3f", change->form, change->oldOwner,
-                change->oldId, change->newOwner, change->newId, condition);
-        }
+        Move(g_conditions, *change, "condition");
+        Move(g_spent, *change, "charge spent");
     }
     return g_engine.uniqueIdSink(sink, event, source);
 }
@@ -465,24 +581,31 @@ int CountOf(void* ref, void* form) {
     return ref && form && g_engine.itemCount ? g_engine.itemCount(g_api.vm, 0, ref, form) : 0;
 }
 
-std::vector<Carried> CarriedItems(void* ref) {
-    std::vector<Carried> found;
+void ForEachStack(void* ref, const std::function<bool(void*)>& wanted, const std::function<void(const Stack&)>& fn) {
     void* changes = ChangesOf(ref);
     for (auto* node = changes ? At<ListNode*>(changes, 0) : nullptr; node; node = node->next) {
         const auto* entry = static_cast<const Entry*>(node->list);
-        const Kind* kind = entry ? KindOf(entry->form) : nullptr;
-        int plain = kind ? CountOf(ref, entry->form) : 0;  // the entry's own count is relative to the base record
+        // The entry's own count is relative to the base record.
+        int plain = entry && entry->form && wanted(entry->form) ? CountOf(ref, entry->form) : 0;
         if (plain <= 0) continue;
         for (const ListNode* item = entry->lists; item; item = item->next) {
             if (!item->list) continue;
             const int count = g_engine.listCount ? std::max(1, g_engine.listCount(item->list)) : 1;
             const bool worn = g_engine.hasType(item->list, ids::kExtraWorn) ||
                               g_engine.hasType(item->list, ids::kExtraWornLeft);
-            found.push_back({entry->form, item->list, kind, count, worn, ListCondition(item->list)});
+            fn({entry->form, item->list, count, worn});
             plain -= count;
         }
-        if (plain > 0) found.push_back({entry->form, nullptr, kind, plain, false, 1.0f});
+        if (plain > 0) fn({entry->form, nullptr, plain, false});
     }
+}
+
+std::vector<Carried> CarriedItems(void* ref) {
+    std::vector<Carried> found;
+    ForEachStack(ref, [](void* form) { return KindOf(form) != nullptr; }, [&found](const Stack& item) {
+        found.push_back({item.form, item.list, KindOf(item.form), item.count, item.worn,
+                         item.list ? ListCondition(item.list) : 1.0f});
+    });
     return found;
 }
 
@@ -528,25 +651,54 @@ void SetCondition(void* ref, const Carried& item, float condition) {
     if (item.kind->armor && actor) At<float>(ref, ActorField(ids::kOffActorArmorRating)) = ids::kArmorRatingUnknown;
 }
 
-// OpenMW's turns for Disintegrate Armor as Skyrim slots: shield, cuirass, left and right pauldron, left and right
-// gauntlet, helmet, greaves, boots.
-constexpr std::uint32_t kArmorTurns[] = {1u << 9, 1u << 2,  1u << 27,          1u << 28, 1u << 3,
-                                         1u << 29, 0x1003, 1u << 19 | 1u << 8, 1u << 7};
+float SpentCharge(void* ref, const Stack& item) {
+    std::uint16_t id = 0;
+    std::uint32_t owner = 0;
+    if (item.list && g_engine.getIdentity) g_engine.getIdentity(item.list, &id, &owner);
+    std::lock_guard<std::mutex> lock(g_lock);
+    if (id) {
+        const auto found = g_spent.find({owner, id});
+        if (found != g_spent.end()) return found->second;
+    }
+    const auto plain = g_spentPlain.find({mw::FormIdOf(ref), mw::FormIdOf(item.form)});
+    return plain != g_spentPlain.end() ? plain->second : 0.0f;
+}
 
-static std::size_t ArmorTurn(void* armor) {
-    const std::uint32_t slots = At<std::uint32_t>(armor, ids::kOffArmorSlots);
-    std::size_t turn = 0;
-    while (turn < std::size(kArmorTurns) && !(slots & kArmorTurns[turn])) ++turn;
-    return turn;
+void SpendCharge(void* ref, const Stack& item, float points) {
+    const float spent = SpentCharge(ref, item) + points;
+    std::uint16_t id = 0;
+    std::uint32_t owner = 0;
+    const bool own = Identify(ref, item.form, item.list, &owner, &id);
+    std::lock_guard<std::mutex> lock(g_lock);
+    const std::pair plain{mw::FormIdOf(ref), mw::FormIdOf(item.form)};
+    if (own) {
+        g_spentPlain.erase(plain);
+        g_spent[{owner, id}] = spent;
+    } else {
+        g_spentPlain[plain] = spent;
+    }
+}
+
+template <typename Map>
+static void Reduce(Map& spent, float points) {
+    for (auto it = spent.begin(); it != spent.end();) {
+        it->second -= points;
+        it = it->second <= 0.0f ? spent.erase(it) : std::next(it);
+    }
+}
+
+void Recharge(float points) {
+    std::lock_guard<std::mutex> lock(g_lock);
+    Reduce(g_spent, points);
+    Reduce(g_spentPlain, points);
 }
 
 static Carried FirstWornArmor(void* ref) {
-    Carried first;
-    for (const Carried& item : CarriedItems(ref)) {
-        if (!item.kind->armor || !item.worn || item.condition <= 0.0f) continue;
-        if (!first.form || ArmorTurn(item.form) < ArmorTurn(first.form)) first = item;
-    }
-    return first;
+    const std::vector<Carried> worn = WornArmor(ref);
+    const auto first = std::min_element(worn.begin(), worn.end(), [](const Carried& a, const Carried& b) {
+        return PartOf(a.form) < PartOf(b.form);
+    });
+    return first != worn.end() ? *first : Carried{};
 }
 
 void Disintegrate(void* ref, bool armor, float points) {
@@ -589,6 +741,8 @@ namespace {
 void Revert() {
     std::lock_guard<std::mutex> lock(g_lock);
     g_conditions.clear();
+    g_spent.clear();
+    g_spentPlain.clear();
 }
 
 void Load(const PartStart& start) {
@@ -632,24 +786,31 @@ bool OwnerGone(const Identity& identity) {
     return identity.second && (identity.first >> 24) == 0xff && g_api.lookupForm && !g_api.lookupForm(identity.first);
 }
 
-// The conditions as {owner, id, condition} rows.
+void WriteRow(SKSESerializationInterface* intfc, std::uint32_t owner, std::uint32_t id, float value) {
+    const std::uint32_t row[2] = {owner, id};
+    intfc->WriteRecordData(row, sizeof(row));
+    intfc->WriteRecordData(&value, sizeof(value));
+}
+
+void SaveStore(SKSESerializationInterface* intfc, std::uint32_t type, Store& store) {
+    for (auto it = store.begin(); it != store.end();) it = OwnerGone(it->first) ? store.erase(it) : std::next(it);
+    if (store.empty() || !intfc->OpenRecord(type, kSaveVersion)) return;
+    for (const auto& kv : store) WriteRow(intfc, kv.first.first, kv.first.second, kv.second);
+    Log("condition: saved %zu items as %.4s", store.size(), reinterpret_cast<const char*>(&type));
+}
+
+// Both stores as {owner, id, value} rows, and the spent charge kept by form as {owner, form, points}.
 void Save(SKSESerializationInterface* intfc) {
     std::lock_guard<std::mutex> lock(g_lock);
-    for (auto it = g_conditions.begin(); it != g_conditions.end();) {
-        it = OwnerGone(it->first) ? g_conditions.erase(it) : std::next(it);
-    }
-    if (g_conditions.empty() || !intfc->OpenRecord(kSaveRecord, kSaveVersion)) return;
-    for (const auto& kv : g_conditions) {
-        const std::uint32_t row[2] = {kv.first.first, kv.first.second};
-        intfc->WriteRecordData(row, sizeof(row));
-        intfc->WriteRecordData(&kv.second, sizeof(kv.second));
-    }
-    Log("condition: saved %zu worn items", g_conditions.size());
+    SaveStore(intfc, kSaveRecord, g_conditions);
+    SaveStore(intfc, kChargeRecord, g_spent);
+    if (g_spentPlain.empty() || !intfc->OpenRecord(kPlainRecord, kSaveVersion)) return;
+    for (const auto& kv : g_spentPlain) WriteRow(intfc, kv.first.first, kv.first.second, kv.second);
 }
 
 bool LoadRecord(SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
                 const std::string& body) {
-    if (type != kSaveRecord) return false;
+    if (type != kSaveRecord && type != kChargeRecord && type != kPlainRecord) return false;
     constexpr std::size_t kRow = 2 * sizeof(std::uint32_t) + sizeof(float);
     std::lock_guard<std::mutex> lock(g_lock);
     for (std::size_t at = 0; version == kSaveVersion && at + kRow <= body.size(); at += kRow) {
@@ -657,10 +818,16 @@ bool LoadRecord(SKSESerializationInterface* intfc, std::uint32_t type, std::uint
         float condition = 1.0f;
         std::memcpy(row, body.data() + at, sizeof(row));
         std::memcpy(&condition, body.data() + at + sizeof(row), sizeof(condition));
-        std::uint32_t owner = 0;
-        if (intfc->ResolveFormId(row[0], &owner)) g_conditions[{owner, static_cast<std::uint16_t>(row[1])}] = condition;
+        std::uint32_t owner = 0, form = 0;
+        if (!intfc->ResolveFormId(row[0], &owner)) continue;
+        if (type != kPlainRecord) {
+            (type == kSaveRecord ? g_conditions : g_spent)[{owner, static_cast<std::uint16_t>(row[1])}] = condition;
+        } else if (intfc->ResolveFormId(row[1], &form)) {
+            g_spentPlain[{owner, form}] = condition;
+        }
     }
-    Log("condition: loaded %zu worn items", g_conditions.size());
+    Log("condition: loaded %zu worn items, %zu with charge spent", g_conditions.size(),
+        g_spent.size() + g_spentPlain.size());
     return true;
 }
 

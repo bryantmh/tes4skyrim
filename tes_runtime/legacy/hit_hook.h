@@ -15,6 +15,8 @@ constexpr std::size_t kHitAggressor = 0x18;    // handle
 constexpr std::size_t kHitAttackData = 0x28;   // BGSAttackData*
 constexpr std::size_t kHitWeapon = 0x30;       // TESObjectWEAP*
 constexpr std::size_t kHitTotalDamage = 0x50;  // float: the health the hit takes off (measured: health drops by it)
+constexpr std::size_t kHitBlocked = 0x5c;      // float: the share of the blow a block kept off
+constexpr std::size_t kHitResisted = 0x60;     // float: the damage armor kept off
 
 using ApplyHitFn = void (*)(void* actor, void* hitData);
 

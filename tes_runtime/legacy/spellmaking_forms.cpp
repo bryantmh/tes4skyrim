@@ -37,6 +37,12 @@ std::string TextAt(void* form, std::size_t offset) {
     return text ? text : "";
 }
 
+void SetName(void* spell, const std::string& name) {
+    void* text = &At<void*>(spell, kSpellName);
+    g_api.fixedStringDtor(text);
+    g_api.fixedStringCtor(text, name.c_str());
+}
+
 std::string FileOf(void* form) {
     void* files = At<void*>(form, kFormFiles);
     void** list = files ? At<void**>(files, 0) : nullptr;

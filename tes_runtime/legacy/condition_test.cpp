@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 
 using namespace tesruntime::condition;
 
@@ -45,6 +46,31 @@ void TestWear() {
     Check(Near(HitWear(Rules{}, oblivion, 10.0f), 0.6f), "Oblivion: 6% of the damage");
     const Weapon bat{100.0f, 0.0f, 0.0f, 0.2f};
     Check(Near(HitWear(Fallout(), bat, 500.0f), 0.2f), "New Vegas: 0.2 a blow whatever it dealt");
+}
+
+void TestArmor() {
+    Rules morrowind = Morrowind();
+    morrowind.armorWear = 1.0f;
+    Rules fallout = Fallout();
+    fallout.armorWear = 0.35f;
+    Check(Near(ArmorWear(morrowind, 7.2f, 30.0f), 8.0f), "Morrowind: what the armor stopped, in whole points");
+    Check(Near(ArmorWear(Rules{}, 2.0f, 30.0f), 18.0f), "Oblivion: 9 points for each stopped");
+    Check(Near(ArmorWear(Rules{}, 2.0f, 5.0f), 27.0f), "Oblivion: half again for a Novice");
+    Check(Near(ArmorWear(Rules{}, 2.0f, 50.0f), 9.0f), "Oblivion: half from Journeyman");
+    Check(Near(ArmorWear(fallout, 10.0f, 5.0f), 3.5f), "Fallout: 0.35 of what was stopped, whatever the skill");
+    Check(Near(ArmorFactor(Rules{}, 0.5f), 0.5f), "TES: half condition protects half");
+    Check(Near(ArmorFactor(fallout, 0.5f), 1.0f), "Fallout: full protection down to half");
+    Check(Near(ArmorFactor(fallout, 0.1f), 0.6f), "Fallout: 60% at a tenth");
+    float stopped = 0.0f;
+    Check(Near(PastThreshold(fallout, 40.0f, 12.0f, &stopped), 28.0f) && Near(stopped, 12.0f),
+          "New Vegas: the threshold comes off the hit and wears the armor");
+    Check(Near(PastThreshold(fallout, 10.0f, 12.0f, &stopped), 2.0f) && Near(stopped, 0.0f),
+          "New Vegas: a hit keeps a fifth, and one the armor turned away does not wear it");
+    for (const Rules& rules : {morrowind, Rules{}}) {
+        int total = 0;
+        for (int part = 0; part < kArmorParts; ++part) total += ArmorChance(rules, static_cast<ArmorPart>(part));
+        Check(total == 100, "every blow lands somewhere");
+    }
 }
 
 void TestDamage() {
@@ -97,6 +123,7 @@ void TestSeller() {
 int main() {
     std::printf("weapon condition\n");
     TestWear();
+    TestArmor();
     TestDamage();
     TestValue();
     TestSteps();

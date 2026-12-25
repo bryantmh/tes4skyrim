@@ -6,7 +6,7 @@ import struct
 from types import SimpleNamespace
 
 from asset_convert.nif.nifcore import NifFormat
-from tes4_export.record_types.morrowind_magic import (_emit_bound_item, _emit_sounds,
+from tes4_export.record_types.morrowind_magic import (_emit_conjured, _emit_sounds,
                                                       _engine_flags, _spell_flags,
                                                       game_settings)
 from tes4_export.tes3_reader import Tes3Record
@@ -16,9 +16,9 @@ from tes5_import.generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from tes5_import.record_types import magic_art
 from tes5_import.record_types.enchanted_items import write_enchanted_sidecar
 from tes5_import.record_types.equipment import actor_spells, attack_spell, convert_ENCH, hand_spell
-from tes5_import.record_types.magic import (MGEF_DATA_SIZE, O_CASTING_ART,
-                                            O_CASTING_LIGHT, O_HIT_SHADER, SUN_CONDITIONS,
-                                            _fill_art, code_to_fid, mgef_tail,
+from tes5_import.record_types.magic import (A_SUMMON_CREATURE, AV_NONE, F_NO_HIT_EFFECT, MGEF_DATA_SIZE, O_CASTING_ART,
+                                            O_CASTING_LIGHT, O_FLAGS, O_HIT_EFFECT_ART, O_HIT_SHADER, SUN_CONDITIONS,
+                                            _fill_art, build_data, code_to_fid, mgef_tail,
                                             register_mgef_formids)
 from tes5_import.record_types.magic_art_morrowind import FIRE
 from tes5_import.record_types.magic_morrowind import mw_duration, mw_tes4_flags
@@ -73,8 +73,18 @@ def test_bound_effect_names_the_item_its_gmst_names():
                       subrecords=[Subrecord(type='STRV', data=b'bound_battle_axe')])
     ctx = _ctx({('bound_battle_axe', 'WEAP'): '01100167'}, game_settings([gmst]))
     lines = []
-    _emit_bound_item(lines, 123, ctx)
+    _emit_conjured(lines, 123, ctx)
     assert lines == ['DATA.AssocItem=01100167']
+
+
+def test_summon_effect_names_the_creature_its_gmst_names():
+    """A summon with no creature conjures nothing."""
+    gmst = Tes3Record(type='GMST', flags=0, record_id='sMagicSkeletalMinionID',
+                      subrecords=[Subrecord(type='STRV', data=b'Skeleton_summon')])
+    ctx = _ctx({('skeleton_summon', 'CREA'): '01000107'}, game_settings([gmst]))
+    lines = []
+    _emit_conjured(lines, 107, ctx)
+    assert lines == ['DATA.AssocItem=01000107']
 
 
 def test_unset_sound_is_the_school_default():
@@ -101,6 +111,13 @@ def test_morrowind_effect_borrows_vanilla_art(tmp_path):
     src = bytes.fromhex(VANILLA_MGEF_DATA[FIRE][1])
     for offset in (O_CASTING_ART, O_CASTING_LIGHT, O_HIT_SHADER):
         assert _field(data, offset) == _field(src, offset) != 0
+
+
+def test_a_summon_always_has_hit_art():
+    """Skyrim conjures through the hit art, once: a summon has one, and its caster does not play it too."""
+    data = build_data({'MorrowindEffectIndex': '102'}, 'MW102SummonScamp', A_SUMMON_CREATURE, AV_NONE, 0)
+    assert _field(data, O_HIT_EFFECT_ART) == 0x0003F811
+    assert _field(data, O_FLAGS) & F_NO_HIT_EFFECT
 
 
 def test_engine_flags_make_damage_hostile():
@@ -258,16 +275,21 @@ def test_lasting_runtime_effects_run_at_least_a_second():
     assert mw_duration(rec, 0, 0) == 0
 
 
-def test_used_enchantments_are_listed_for_detection(tmp_path):
-    """An item cast when used is listed, its enchantment being dropped by Skyrim; a staff and a worn one keep theirs."""
-    by_type = {'ENCH': [{'FormID': '01000001', 'ENIT.Type': '1'}, {'FormID': '01000002', 'ENIT.Type': '3'}],
-               'WEAP': [{'Signature': 'WEAP', 'FormID': '01000010', 'ENAM': '01000001', 'DATA.Type': '0'},
+def test_used_items_are_listed_with_a_free_spell_and_their_charge(tmp_path):
+    """An item cast when used casts a free hand spell for its own charge; a staff and a worn one keep theirs."""
+    used = {'FormID': '01000001', 'ENIT.Type': '1', 'ENIT.Cost': '18', 'ENIT.Charge': '95', 'EffectCount': '0'}
+    by_type = {'ENCH': [used, {'FormID': '01000002', 'ENIT.Type': '3'}],
+               'WEAP': [{'Signature': 'WEAP', 'FormID': '01000010', 'EditorID': 'blade', 'ENAM': '01000001',
+                         'DATA.Type': '0'},
                         {'Signature': 'WEAP', 'FormID': '01000011', 'ENAM': '01000001', 'DATA.Type': '4'}],
                'CLOT': [{'Signature': 'CLOT', 'FormID': '01000012', 'ENAM': '01000002'}]}
-    writer = SimpleNamespace(masters=['Skyrim.esm'])
+    writer = _Writer()
+    writer.masters = ['Skyrim.esm']
     assert write_enchanted_sidecar(by_type, writer, str(tmp_path / 'M.esm' / 'M.esm')) == 1
-    found = next(tmp_path.rglob('*.enchanted.json'))
-    assert [item[-6:] for item in json.loads(found.read_text())['items']] == ['000010']
+    items = json.loads(next(tmp_path.rglob('*.enchanted.json')).read_text())['items']
+    assert [(item[-6:], row['cost'], row['charge']) for item, row in items.items()] == [('000010', 18, 95)]
+    (sig, spell), = writer.records
+    assert sig == 'SPEL' and b'bladeUsed' in spell and struct.unpack_from('<I', _sub(spell, b'SPIT'))[0] == 0
 
 
 def test_detect_lights_show_through_walls():

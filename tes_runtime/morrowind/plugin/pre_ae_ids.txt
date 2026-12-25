@@ -409,3 +409,6 @@ kSpinLock
 kWorldPersistentCell
 kEffectShaderPlay
 kEffectShaderStop
+kActorCasterVtable
+kActorCasterSpellCast
+kActorCasterCheckCast

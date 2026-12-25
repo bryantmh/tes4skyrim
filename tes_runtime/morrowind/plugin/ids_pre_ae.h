@@ -71,6 +71,8 @@ constexpr IdRva kBuild1597[] = {
     {26410, 0x3bdf20},  // kWeaponDamage
     {27284, 0x3e5250},  // kWeaponSkillValue
     {28644, 0x40e370},  // kFollowProcedureUpdate
+    {34144, 0x542470},  // kActorCasterSpellCast
+    {34145, 0x5427b0},  // kActorCasterCheckCast
     {34517, 0x5530d0},  // kMagicTargetHasMagicEffect
     {35182, 0x56b600},  // kAddEventSink
     {35293, 0x570660},  // kGetSpeaker
@@ -262,6 +264,7 @@ constexpr IdRva kBuild1597[] = {
     {189786, 0x155c7e0},  // TESObjectWEAP vtable
     {189850, 0x155d498},  // TESSoulGem vtable
     {195816, 0x159fcd0},  // TESNPC vtable
+    {205828, 0x1637490},  // kActorCasterVtable
     {208040, 0x16635e0},  // kPlayerVtable
     {215975, 0x16bc168},  // kPerksHandlerVtable
     {217073, 0x16cdeb0},  // kVmContainerSink
@@ -352,6 +355,8 @@ constexpr IdRva kBuildVR[] = {
     {26410, 0x3cd7a0},  // kWeaponDamage
     {27284, 0x3f4da0},  // kWeaponSkillValue
     {28644, 0x41dec0},  // kFollowProcedureUpdate
+    {34144, 0x546260},  // kActorCasterSpellCast
+    {34145, 0x5465a0},  // kActorCasterCheckCast
     {34517, 0x557380},  // kMagicTargetHasMagicEffect
     {35182, 0x571c00},  // kAddEventSink
     {35293, 0x576c00},  // kGetSpeaker
@@ -543,6 +548,7 @@ constexpr IdRva kBuildVR[] = {
     {189786, 0x15d4400},  // TESObjectWEAP vtable
     {189850, 0x15d50d8},  // TESSoulGem vtable
     {195816, 0x1616e60},  // TESNPC vtable
+    {205828, 0x16aef00},  // kActorCasterVtable
     {208040, 0x16e2230},  // kPlayerVtable
     {215975, 0x1741c68},  // kPerksHandlerVtable
     {217073, 0x1756398},  // kVmContainerSink

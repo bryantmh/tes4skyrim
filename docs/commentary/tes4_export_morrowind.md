@@ -2985,9 +2985,9 @@ cost is TES3's own computed one: Morrowind.esm's 695 autocalc spells all store a
 non-zero cost. So the export always sets Manual Spell Cost, and PCStart becomes
 Player Start Spell. Always Succeeds has no counterpart; no Skyrim spell fails.
 
-### <a id="bound-items"></a>A bound effect's item is named by a GMST
+### <a id="bound-items"></a>What a bound or summon effect conjures is named by a GMST
 
-**Code:** `record_types/morrowind_magic.py` (`_emit_bound_item`, `game_settings`)
+**Code:** `record_types/morrowind_magic.py` (`_emit_conjured`, `game_settings`)
 
 A TES3 bound effect (indices 120-125 weapons, 127-131 armor) carries no item.
 The engine reads the item's ID from a GMST: `sMagicBoundDaggerID` through
@@ -2999,6 +2999,15 @@ bound effect converted as a Bound Weapon with a null item, and casting one
 crashed in `BoundItemEffect` (`cmp byte ptr [rcx+0x1A], 0x29`, the WEAP form
 type, on a null form). Bound Gloves takes the right gauntlet: both pieces land
 in Skyrim's one Hands slot, so only one can be worn.
+
+The 22 summons (102-116, 134, 137-142) name their creature the same way:
+`sMagicScampID` = `Scamp_summon`, `sMagicSkeletalMinionID` = `Skeleton_summon`
+(OpenMW `mwmechanics/summoning.cpp`). Morrowind.esm sets 16; Tribunal adds the
+Fabricant and Bloodmoon the wolf, the bear and the bone wolf
+(`sMagicCreature01ID` to `03`). `sMagicCreature04ID` and `05` name themselves
+and resolve to nothing. A summon without a creature conjures nothing, and one
+without hit art shows nothing
+([why](tes5_import_magic.md#summons-need-hit-art)).
 
 The patch reads the GMSTs from the vanilla masters in `collect_magic_effects`;
 an authored-masters export reads its own.

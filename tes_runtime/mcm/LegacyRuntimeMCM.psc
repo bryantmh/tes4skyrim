@@ -34,7 +34,7 @@ Event OnPageReset(string a_page)
 	AddSetting(10)
 	AddHeaderOption("Fallout dismemberment")
 	AddSetting(5)
-	AddHeaderOption("Weapon condition and repair")
+	AddHeaderOption("Weapon and armor condition")
 	AddSetting(7)
 	AddSetting(8)
 	AddSetting(9)
@@ -151,9 +151,9 @@ string Function SettingLabel(int i)
 	elseif i == 5
 		return "Dismemberment"
 	elseif i == 7
-		return "Weapons wear out"
+		return "Weapons and armor wear out"
 	elseif i == 8
-		return "Skyrim's own weapons too"
+		return "Skyrim's own too"
 	elseif i == 9
 		return "Repair key"
 	elseif i == 10
@@ -176,9 +176,9 @@ string Function SettingInfo(int i)
 	elseif i == 5
 		return "A killing blow from a Fallout weapon can sever or blow off the limb it struck, as the weapon allows. Off: bodies stay whole."
 	elseif i == 7
-		return "Weapons of converted games wear with use, deal less and sell for less, and break at 0 until repaired with a hammer, parts, a spare or by a smith. Tempering is separate and unchanged."
+		return "Weapons and armor of converted games wear with use, deal or protect less and sell for less, and break at 0 until repaired with a hammer, parts, a spare or by a smith. Tempering is separate and unchanged."
 	elseif i == 8
-		return "Skyrim's own weapons wear as well, by Oblivion's rules. A repair hammer or a blacksmith mends them."
+		return "Skyrim's own weapons and armor wear as well, by Oblivion's rules. A repair hammer or a blacksmith mends them."
 	elseif i == 9
 		return "Opens your repairs from the inventory. Using a repair hammer there does the same."
 	elseif i == 10

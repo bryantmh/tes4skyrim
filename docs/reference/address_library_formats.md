@@ -213,6 +213,8 @@ What those checks found:
 | NiAVObject GetObjectByName slot; local scale | 42; `+0x78` | same | **43** (VR inserts a slot before it; same body, children `+0x140`/`+0x14a`); `+0x78` (local, world and previous-world transforms at the same offsets: NiNode's update copies `+0x7c..+0xac` to `+0xb0..` on SE and VR alike) |
 | BSGeometry skin; BSDismemberSkinInstance partition count, array, summary | `+0x130`; `+0x88`, `+0x90`, `+0x98` | same | `+0x170`; `+0x68`, `+0x70`, `+0x78` (the partition walk, AE 37641 / SE `0x5f2da0` / VR `0x5fb4e0`, and its setter SE `0x1cdd40` / VR `0x1de820`) |
 | HitData aggressor, then the `+0x30` read (ApplyHit) | `+0x18`, `+0x30` | same | same, in the same order |
+| HitData share blocked, damage armor kept off (HitData setup SE 42832, its armor step) | `+0x5c`, `+0x60` (step `0x7dbd20`) | same (`0x743510`) | same (`0x76e110`) |
+| ActorMagicCaster current spell, actor (CheckCast, slot 10) | `+0x28`, `+0xb8` | same | same |
 | Hit armor experience: call of the armor roll helper; points | inlined | `+0x351`; `[rsp+0x94]` | same (helper SE `0x623fc0`, VR `0x62cd70`: 12 Light, 11 Heavy, -1 uncovered) |
 | StatsMenu MenuEventHandler base | `+0x30` | same | `+0x58` (VR's StatsMenu is a WorldSpaceMenu with two more event-sink bases) |
 | Scaleform state-bag log | used | not checked; skipped | not checked; skipped |

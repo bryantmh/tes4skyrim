@@ -51,13 +51,13 @@ _ICON_DEPTH = 1
 #: Name of the row-owned clip the hook draws our icon in.
 _ROW_CLIP = 'TESRT_Icon'
 
-#: The row member holding a weapon's condition in percent (tes_runtime/legacy/condition_ui.cpp), and its column.
+#: The row member holding a weapon's or armor's condition in percent (tes_runtime/legacy/condition_ui.cpp), and its column.
 CONDITION_MEMBER = 'TESRT_condition'
 CONDITION_LABEL = 'CND'
 _CONDITION_COLUMN = 'TESRT_conditionColumn'
 
-#: SkyUI's list views that show it: the weapons, and every item together.
-_CONDITION_VIEWS = ('weaponView', 'defaultItemView')
+#: SkyUI's list views that show it: the weapons, the armor, and every item together.
+_CONDITION_VIEWS = ('weaponView', 'armorView', 'defaultItemView')
 
 #: Flash's Array.sortOn options, as SkyUI's own number columns combine them.
 _ANY_CASE = 1
