@@ -35,7 +35,7 @@ This is a full data-conversion pipeline. It takes an `.esm`/`.esp` (plus its BSA
 
 ### Which games
 
-Four source games are supported: **Morrowind**, **Oblivion**, **Fallout 3** and **Fallout: New Vegas**. Total conversions such as **Nehrim** and **Arktwend** are also supported. **Redguard** (1998) is **experimental**: it converts from its installed folder or its install disc as `Redguard.esm`, and Cyrus's quest is tested through the opening, N'Gasta's amulet and the palace into the catacombs, but expect it to break past that.
+Four source games are supported: **Morrowind**, **Oblivion**, **Fallout 3** and **Fallout: New Vegas**. Total conversions such as **Nehrim** and **Arktwend** are also supported. **Redguard** (1998) is **experimental**: it converts from its installed folder or its install disc as `Redguard.esm`, and its main quest is tested from the opening to the ending. The two side quests are untested.
 
 Morrowind is the odd one out and has [its own section](#morrowind) below.
 
@@ -112,12 +112,12 @@ An untested quest is not an unconverted one. Every quest in a game runs on the s
 | Tamriel Rebuilt | 37 / 1,322 (3%) | high | ✅ Great House Telvanni 31/41, Misc 6/723 |
 | Fallout 3 | 15 / 33 (45%) | medium | ✅ Main quest 14/14, Misc 1/19 |
 | Fallout: New Vegas | 2 / 123 (2%) | low | Main quest 2/10 |
-| Redguard (experimental) | 3 / 13 (23%) | low | Main quest 3/11 |
-| **All games** | **371 / 3,308 (11%)** | | |
+| Redguard (experimental) | 11 / 13 (85%) | medium | ✅ Main quest 11/11 |
+| **All games** | **379 / 3,308 (11%)** | | |
 <!-- quest-coverage:end -->
 
 **Known blockers:**
-- **Redguard:** in the catacombs, the lava room's first rope is just past the reach of a Skyrim running jump, and the step past the Great Hall's center door needs a climbing mod such as SkyParkour.
+- **Redguard:** Skyrim has no ledge climbing, so the catacombs need a Potion of Leaping, which Falicia sells for about 372 gold. Buy one before going in: a player who enters without one can get stuck there.
 - **Shivering Isles:** two quests still fail in every full playthrough. *The Lady of Paranoia* stops after the torture scene, because Herdir doesn't follow the player into Anya's cell for her line. *Ritual of Dementia* stops at the ambush in the chambers, because the quest has already moved past the stage the ambush needs by the time the player gets there.
 
 Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md).

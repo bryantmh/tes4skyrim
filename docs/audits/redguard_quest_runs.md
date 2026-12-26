@@ -148,7 +148,7 @@ Not yet a case: Richton's audience (PALACE `SCENE1`, lines 892-915), the fight w
     12 Arktwend, 2 MA_RoK interiors (`temp/redguard_cases/flood_sweep.txt`); lifting it adds mesh with defects
     (Nehrim GameplayFallen steep 1->27).
 
-## Escape the Catacombs -- 🟡 IN PROGRESS (target: the ropes at point R)
+## Escape the Catacombs -- 🟢 every case passes (`0600`)
 `0600_catacomb_cell`: `catacomb_prisoner` (his topics, the rusty key, log 48090) 3/3, `catacomb_block` (the key used three times, the block falls under rope 2) 3/3; `catacomb_rope_climb` (jump to rope 2, climb, jump into hallway B) 3/3, `catacomb_rope_up` (rope 1 to the upper hallway C) 3/3; `catacomb_equipment` (E: CT_STUFF, flag 165, the sabre back) 3/3. `0700_great_hall`: `great_hall_plates` (pads 01+03 open door A), `great_hall_door_a` pass. `0710_center_door`: `great_hall_door_b` (pads 01+02, door B; ends in its doorway: the 210-high step past it needs a climbing mod such as SkyParkour since ledge climbing was removed, USER 12-18) pass. `0720_rope_five` (M: rope 5 up to the corridor to the lava room) pass. `0725_lava_ropes` (N: rope 6, pumping, rope 7) blocked (Open: jump reach). `0730_rune_right` fails (claw desync, Open).
 UESP order: cell (prisoner, rusty key, stone block, climb the rope) -> hallways -> equipment room (E) -> Great Hall
 buttons (F: 1 clears, 2+3 right, 3+4 center, 4+2 left) -> three runes (G right, M center, P left) -> rune door ->
@@ -407,11 +407,26 @@ its far edge and a second leap.
 - r318 (new game) never launched: another session's module was half saved. r319 (new game) passed 36 and stopped at
   `bell_tower_eyepiece`: the wall at y 65 takes the swing's speed on every pass, so the case's even pumping settled just under the
   235 units a second it asked for and never let go. The jump lands from 141 on; it asks for 170 now, still above one pump's 125. 6/6.
+- r320 (new game, commit 1a0eaf7a) passed 127 and stopped at `caverns_ogre`: the ogre stood at the entrance, a column between him and
+  the spot where the case shows Cyrus, for all 60 tries. Out of sight every fighter stands: a vanilla giant and a draugr put beside him
+  did the same, and the navmesh there is whole. The case goes up to him first now. 6/6.
+- r321 44/44 from `caverns_voa` to the ending. **r322 (12-25, 23:06 to 23:33): a clean new game, 172 of 172.**
+- r323 (new game) passed 102 and stopped at `caverns_arrive`, on the cave floor: RUNTIME, a search for ropes still on from a hop outside
+  took the way through the door for one step of flight and caught a rope of the island on the line between
+  ([ropes](../commentary/tes4_export_redguard.md#rope-let-go)). With a hop before the door 2 of 3 failed, after the fix 6/6; the case hops now.
+- r324 passed 36 and stopped at `gem_blades`: CONVERTER, a flying blade killed him 58 past its line, 203 from him: the touch test mixed an
+  old x with a new y ([seen twice](../commentary/tes4_export_redguard.md#touch-twice)). 5 deaths in 48 crossings before, 0 in 240 after. r325
+  33/33 to the ending.
+- **r326 (12-26, to 01:00): a clean new game with both fixes, 172 of 172. The user counts the main quest as complete with it.**
+- r327 (new game) linked an archive caught in the middle of another session's build, without one compiled script: nothing ran, no finding.
+- r328 (new game, the 01:10 build with other sessions' work in it) passed 52 and stopped at `jail_window`, 3 of 3 again from the
+  checkpoint: OPEN, the new gremlin body (race height .171) jumps 8 instead of 76, as Skyrim scales a jump by size, and cannot get
+  into the Jail. With the session that makes the gremlin; the whole quest has to pass once more on its fixed build.
 
 ## Open side findings (12-23)
 - FIXED 12-25: the catacombs' 35 rats left `PathToReference` calls waiting for good (130, later 535): one call for each walker
   ([one call](../commentary/tes4_export_redguard.md#one-walk-call)); 205 to 256 over six minutes, no longer climbing.
-- The ogre of the caverns, once he loses sight of Cyrus standing behind a column, waits until Cyrus shows himself.
+- The ogre of the caverns, once he loses sight of Cyrus standing behind a column, waits until Cyrus shows himself (as vanilla fighters do, r320).
 - The test game quit twice while loading (15:36, 17:33): no fault, WinMain returned; free commit was down to 3.3 GB the
   second time. Cause not proven. A third time at 20:06 on 12-25 (r311), as New Game was clicked: no fault in the event log, no
   session closed it; the harness polled the dead game for minutes and lost its exit code. It stops at once and prints the code now.

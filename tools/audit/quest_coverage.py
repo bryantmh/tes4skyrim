@@ -193,16 +193,16 @@ GAMES = (
     ('Fallout: New Vegas', 'FalloutNV.esm', '', (('Main quest', r'v(mq|cg)\d'),), 'low'),
 )
 #: (game, case stage, confidence) of Redguard, whose data holds no quests (one log; ours are redguard_quests.json).
-STORY_GAME = ('Redguard (experimental)', 'redguard', 'low')
+STORY_GAME = ('Redguard (experimental)', 'redguard', 'medium')
 #: (questline, quest, prefixes of its case files) per UESP Redguard:Quests, its walkthrough split of the story.
 STORY_QUESTS = (
     ('Main quest', 'Starting Out', ('00', '01', '02')),
     ('Main quest', "N'Gasta's Amulet", ('03', '04', '05')),
     ('Main quest', 'Escape the Catacombs', ('06', '07')),
-    ('Main quest', 'Contact the League', ()), ('Main quest', 'A Legendary Flask', ()),
-    ('Main quest', "The Archmage's Ring", ()), ('Main quest', 'Investigate the Ruins', ()),
-    ('Main quest', 'Rescue Iszara', ()), ('Main quest', "Save Hayle's Soul", ()),
-    ('Main quest', 'Recover the Soul Gem', ()), ('Main quest', 'Raze the Palace', ()),
+    ('Main quest', 'Contact the League', ('08',)), ('Main quest', 'A Legendary Flask', ('090',)),
+    ('Main quest', "The Archmage's Ring", ('12',)), ('Main quest', 'Investigate the Ruins', ('10',)),
+    ('Main quest', 'Rescue Iszara', ('095',)), ('Main quest', "Save Hayle's Soul", ('11',)),
+    ('Main quest', 'Recover the Soul Gem', ('13',)), ('Main quest', 'Raze the Palace', ('14',)),
     ('Side quests', "A Parrot's Riddle", ()), ('Side quests', 'Find the Talisman of Hunding', ()),
 )
 #: (game, questline) with its own case folder run complete and clean.
@@ -210,7 +210,7 @@ DONE = (('Oblivion', 'Main quest'), ('Morrowind', 'Main quest'), ('Morrowind', '
         ('Morrowind', 'Thieves Guild'), ('Morrowind', 'Tribunal Temple'), ('Morrowind', 'Daedric shrines'),
         ('Morrowind', 'Vampire clans'), ('Tribunal', 'Main quest'), ('Bloodmoon', 'Main quest'),
         ('Bloodmoon', 'Raven Rock'), ('Arktwend', 'Main quest'), ('Tamriel Rebuilt', 'Great House Telvanni'),
-        ('Fallout 3', 'Main quest'))
+        ('Fallout 3', 'Main quest'), ('Redguard (experimental)', 'Main quest'))
 #: The README comments that bracket the generated block.
 README_MARKS = ('<!-- quest-coverage:start -->', '<!-- quest-coverage:end -->')
 

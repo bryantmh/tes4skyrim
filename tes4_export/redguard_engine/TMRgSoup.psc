@@ -2741,6 +2741,12 @@ Bool Function OverFootprint(Float east, Float north, Float turned, Float slack)
   Return True
 EndFunction
 
+; One look at whether the player touches the object's model. Its readings are some frames apart, so one look can mix two
+; places: a touch is one that the next look sees too. See: docs/commentary/tes4_export_redguard.md#touch-twice
+Bool Function Touches(Actor p)
+  Return OnModel(p.GetPositionX() - Who.GetPositionX(), p.GetPositionY() - Who.GetPositionY(), p.GetPositionZ() - Who.GetPositionZ(), p.GetHeight())
+EndFunction
+
 ; Touching the object: the player's body, 22 round and as tall as he is, meets its model's outline and height; without an
 ; outline, its widest side's circle. Redguard collides with the model itself: the catacombs' blade claws (CTBLADE1, a flat
 ; 184-long claw sweeping at the ring's height) hit a player on the ring, never one on the rune's raised center 78
@@ -2748,7 +2754,7 @@ EndFunction
 Int Function S_PlayerCollide()
   Actor p = Game.GetPlayer()
   If Footprint && Heights && Who == Home()
-    Return B(OnModel(p.GetPositionX() - Who.GetPositionX(), p.GetPositionY() - Who.GetPositionY(), p.GetPositionZ() - Who.GetPositionZ(), p.GetHeight()))
+    Return B(Touches(p) && Touches(p))
   EndIf
   Float reach = Who.GetWidth()
   If Who.GetLength() > reach

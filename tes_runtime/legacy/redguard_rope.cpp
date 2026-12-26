@@ -441,7 +441,8 @@ void StartSeek(void* controller, std::uint32_t left, float reach = kReach) {
     Reaching(controller, g_seek.hands);
 }
 
-// Counts the fall as of this step: from its highest point, from here on the ground or just moved here.
+// Counts the fall as of this step: from its highest point, from here on the ground or just moved here. A flight that
+// catches ropes ends with a move: the line from the old place to the new crossed a rope outside the door (r323).
 void TrackFall(void* controller) {
     constexpr float kDoor = 500.0f;
     float feet[3];
@@ -450,6 +451,7 @@ void TrackFall(void* controller) {
     g_fall.moved = std::hypot(feet[0] - g_fall.feet[0], feet[1] - g_fall.feet[1]) > kDoor;
     const bool inAir = At<std::uint32_t>(controller, kOffControllerState) == kStateInAir;
     g_fall.top = inAir && !g_fall.moved ? std::max(g_fall.top, feet[2]) : feet[2];
+    if (g_fall.moved) g_seek.on = false;
     std::memcpy(g_fall.feet, feet, sizeof feet);
 }
 

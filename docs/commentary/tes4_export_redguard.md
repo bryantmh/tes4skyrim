@@ -1310,6 +1310,8 @@ The opening scene (START) gets no ropes.
 A rope held through a door is waited for: `TMRgMove` names the ropes in rounds, and a hold is only judged gone once a
 round begun after the door has ended (`g_begun`, `g_named`); the end of a round begun before it used to drop him. At most 6 seconds, counted no faster than the wall clock, by which
 Papyrus runs: a test game at 20 times normal speed let him fall into the Goblin Caverns after 0.3 s (2026-12-25).
+A search under way (a hop, a drop) ends where the player is moved (`TrackFall`): the 10,744 units from the island's door to the
+Caverns counted as one step of flight, crossed a rope outside, and he fell past the one under the hole (2026-12-25).
 
 <a id="edge-touch"></a>**A brushed edge ends no flight.** A jump looks for a rope within 100, a plain fall within 50. The first
 step on the ground used to end the jump's search. The Dwarven Ruins' ledge has a curb 55 high that a plain jump just clears or just
@@ -1797,6 +1799,12 @@ from the sigil added up.
 His x, y and z are three calls, and a jump between two of them mixes the old place with the new: sent from beside Vile to
 the first guard (r303, 2026-12-25), Cyrus's old x and new y met at the wrong door's sigil, 400 from both places, and Vile
 killed him. The straight distance is one call, so the sum is never taken as less than it, minus the 23 above.
+
+<a id="touch-twice"></a>**A touch is seen twice** (`Touches`, 2026-12-26). The outline test reads the player's and the object's x, y and
+z in six calls some frames apart. The catacombs' flying blades (`CTBLADE`, 256 long, 8 thick, 1,024 a second) killed Cyrus as he
+crossed their line behind them: x was read as the blade flew by, y a quarter second of game later on the line, the blade 203 past him.
+5 deaths in 48 crossings, 0 in 240 since; standing in the way still kills. The next look starts with a new x, so a mixed one is never seen twice. Failed first: a limit by
+`GetDistance`, which cannot tell 203 from a touch once the blade has turned over (3 deaths in 273).
 
 ### <a id="shown-over-nothing"></a>An actor shown over nothing waits there
 

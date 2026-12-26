@@ -5,6 +5,8 @@
 # "Drop through the hole and you will enter at A, hanging from a rope. Slide down the rope": 720 over the bridge.
 case caverns_arrive
 approach 01B1D833
+# With a hop: a search for ropes under way was carried through the door, and caught one outside on the line between (r323).
+press 1 Jump
 activate 01B1D833
 until 900 player.GetInCell RGCAVERNS == 1
 wait 30
@@ -581,8 +583,12 @@ expect 0098F4CA.GetDead == 0
 steer 8120 -5060 -1214
 shot column -- the column between Cyrus and the ogre
 attempt
-# Out where he sees him first: an ogre who has lost sight of Cyrus stands and waits. Placed: the drums of a try before
-# lie across the way back (r315).
+# Up to him first and then into the open beside the column: out of sight he stands and waits, as Skyrim's own giants and
+# draugr do, and he may stand where the column hides him (r320). Placed: a try's fallen drums lie across the way (r315).
+approach 0098F4CA
+wait 2
+place 7870 -5374 -1240
+wait 2
 place 8120 -5060 -1204
 wait 2
 cover 004BF07C 0098F4CA 130
