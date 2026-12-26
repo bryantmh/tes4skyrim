@@ -3,8 +3,7 @@
 #include <windows.h>
 
 #include <cstdint>
-#include <cstdio>
-#include <cstring>
+#include <mutex>
 #include <string>
 
 #include "addresses.h"
@@ -37,6 +36,26 @@ constexpr const char* kCounterPlay = "_root.HUDMovieBaseInstance.ArrowInfoInstan
 constexpr const char* kCounterStop = "_root.HUDMovieBaseInstance.ArrowInfoInstance.gotoAndStop";
 constexpr const char* kCounterFade = "_root.HUDMovieBaseInstance.ArrowInfoInstance.PlayReverse";
 constexpr double kCounterShownFrame = 15.0;
+// The left gun's counter: a copy of the engine's, inside the same clip, so it shows, hides
+// and fades with it. It is mirrored about the HUD's bottom corners, its digits turned back.
+// See: docs/commentary/tes_runtime_guns.md#hud-pair
+#define COUNTER_CLIP "_root.HUDMovieBaseInstance.ArrowInfoInstance"
+constexpr const char* kCopyCounter = COUNTER_CLIP ".ArrowCountInstance.duplicateMovieClip";
+constexpr const char* kRightX = COUNTER_CLIP ".ArrowCountInstance._x";
+constexpr const char* kRightCorner = COUNTER_CLIP "._x";
+constexpr const char* kLeftCorner = "_root.HUDMovieBaseInstance.BottomLeftLockInstance._x";
+constexpr const char* kLeftName = "ArrowCountLeft";
+constexpr double kLeftDepth = 100.0;
+constexpr const char* kLeftX = COUNTER_CLIP ".ArrowCountLeft._x";
+constexpr const char* kLeftScale = COUNTER_CLIP ".ArrowCountLeft._xscale";
+constexpr const char* kLeftAlpha = COUNTER_CLIP ".ArrowCountLeft._alpha";
+constexpr const char* kLeftRemove = COUNTER_CLIP ".ArrowCountLeft.removeMovieClip";
+constexpr const char* kLeftText = COUNTER_CLIP ".ArrowCountLeft.ArrowNumInstance.htmlText";
+constexpr const char* kLeftTextX = COUNTER_CLIP ".ArrowCountLeft.ArrowNumInstance._x";
+constexpr const char* kLeftTextWidth = COUNTER_CLIP ".ArrowCountLeft.ArrowNumInstance._width";
+constexpr const char* kLeftTextScale = COUNTER_CLIP ".ArrowCountLeft.ArrowNumInstance._xscale";
+constexpr const char* kLeftTextHtml = COUNTER_CLIP ".ArrowCountLeft.ArrowNumInstance.html";
+#undef COUNTER_CLIP
 // The text field the vanilla HUD's ShowArrowCount writes "name (count)" into,
 // and its parents, probed once so the log shows which exist.
 // See: docs/commentary/tes_runtime_guns.md#hud
@@ -63,17 +82,15 @@ bool        g_probed = false;
 void*       g_view = nullptr;
 
 // What the player holds, written into the engine's next counter message.
-bool   g_gun = false;
-int    g_rounds = 0, g_carried = 0;
-std::string g_text;
+struct Shown {
+    std::string right, left;
+};
+Shown      g_shown;
+std::mutex g_shownLock;
 
-// New Vegas's "loaded/reserve": the reserve is the inventory less what is loaded.
-const char* MagazineText() {
-    const int loaded = g_rounds < g_carried ? g_rounds : g_carried;
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "%d/%d", loaded, g_carried - loaded);
-    g_text = buf;
-    return g_text.c_str();
+Shown NowShown() {
+    std::lock_guard<std::mutex> lock(g_shownLock);
+    return g_shown;
 }
 
 // The GFxMovieView behind the engine's Invoke wrapper: its first argument
@@ -102,12 +119,73 @@ void CallCounter(void* movie, const char* method, double frame) {
     VCall<InvokePathFn>(movie, kVtInvokePath)(movie, method, result, arg, frame > 0.0 ? 1 : 0);
 }
 
-// The counter shows the magazine and stays up.
+void SetNumber(char* value, double number) {
+    *reinterpret_cast<std::uint32_t*>(value + kValueType) = kTypeNumber;
+    *reinterpret_cast<double*>(value + kValueData) = number;
+}
+
+void WriteNumber(void* movie, const char* path, double number) {
+    alignas(8) char value[kValueSize] = {};
+    SetNumber(value, number);
+    VCall<SetVariableFn>(movie, kVtSetVariable)(movie, path, value, 0);
+}
+
+void WriteText(void* movie, const char* path, const char* text) {
+    alignas(8) char value[kValueSize] = {};
+    g_setString(value, text);
+    VCall<SetVariableFn>(movie, kVtSetVariable)(movie, path, value, 0);
+}
+
+// False when the movie has no number at `path`.
+bool ReadNumber(void* movie, const char* path, double* number) {
+    alignas(8) char value[kValueSize] = {};
+    if (!VCall<GetVariableFn>(movie, kVtGetVariable)(movie, value, path)) return false;
+    if (*reinterpret_cast<std::uint32_t*>(value + kValueType) != kTypeNumber) return false;
+    *number = *reinterpret_cast<double*>(value + kValueData);
+    return true;
+}
+
+// Makes the left counter; false in a HUD movie without the clips it is copied from or placed by.
+bool MakeLeftCounter(void* movie) {
+    double x = 0.0, right = 0.0, left = 0.0, textX = 0.0, textWidth = 0.0;
+    if (!ReadNumber(movie, kRightX, &x) || !ReadNumber(movie, kRightCorner, &right) ||
+        !ReadNumber(movie, kLeftCorner, &left)) return false;
+    alignas(8) char args[2 * kValueSize] = {};
+    alignas(8) char result[kValueSize] = {};
+    g_setString(args, kLeftName);
+    SetNumber(args + kValueSize, kLeftDepth);
+    VCall<InvokePathFn>(movie, kVtInvokePath)(movie, kCopyCounter, result, args, 2);
+    if (!ReadNumber(movie, kLeftTextX, &textX) || !ReadNumber(movie, kLeftTextWidth, &textWidth)) return false;
+    WriteNumber(movie, kLeftX, left - right - x);
+    WriteNumber(movie, kLeftScale, -100.0);
+    WriteNumber(movie, kLeftAlpha, 100.0);
+    WriteNumber(movie, kLeftTextX, textX + textWidth);
+    WriteNumber(movie, kLeftTextScale, -100.0);
+    WriteNumber(movie, kLeftTextHtml, 1.0);
+    Log("hud: left counter at %.1f (right one %.1f; corners %.1f, %.1f)", left - right - x, x, left, right);
+    return true;
+}
+
+// The left gun's counter, made at a pair's first write and removed with the pair. False when it cannot be shown.
+bool WriteLeft(void* movie, const std::string& text) {
+    double x = 0.0;
+    const bool made = ReadNumber(movie, kLeftX, &x);
+    if (text.empty()) {
+        if (made) CallCounter(movie, kLeftRemove, 0.0);
+        return true;
+    }
+    if (!made && !MakeLeftCounter(movie)) return false;
+    WriteText(movie, kLeftText, ("<p align='left'>" + text + "</p>").c_str());
+    return true;
+}
+
+// The counters show the magazines and stay up; a HUD movie with no place for the left one shows both in one.
 void WriteMagazine(void* movie) {
     if (!g_probed) ProbeMovie(movie);
-    alignas(8) char value[kValueSize] = {};
-    g_setString(value, MagazineText());
-    VCall<SetVariableFn>(movie, kVtSetVariable)(movie, kCountText, value, 0);
+    const Shown shown = NowShown();
+    const bool apart = WriteLeft(movie, shown.left);
+    if (shown.right.empty()) return CallCounter(movie, kCounterFade, 0.0);
+    WriteText(movie, kCountText, (apart ? shown.right : shown.left + "  " + shown.right).c_str());
     CallCounter(movie, kCounterPlay, kCounterShownFrame);
     CallCounter(movie, kCounterStop, kCounterShownFrame);
 }
@@ -118,7 +196,7 @@ bool InvokeHook(void* movie, void* a, void* result, const char* name, void* args
     const bool r = g_origInvoke(movie, a, result, name, args, count, displayObj);
     void* view = MovieView(movie);
     if (counter && view) g_view = view;
-    if (counter && g_gun && view) WriteMagazine(view);
+    if (counter && view && !NowShown().right.empty()) WriteMagazine(view);
     return r;
 }
 
@@ -154,15 +232,13 @@ bool InstallHud() {
     return PatchCall(site, reinterpret_cast<void*>(&InvokeHook), "ShowArrowCount");
 }
 
-void HudSetMagazine(bool gun, int rounds, int carried) {
-    const bool same = gun == g_gun && rounds == g_rounds && carried == g_carried;
-    const bool dropped = g_gun && !gun;
-    g_gun = gun;
-    g_rounds = rounds;
-    g_carried = carried;
-    if (!g_view || same) return;
-    if (gun) PostToUiTask([]() { if (g_gun && g_view) WriteMagazine(g_view); });
-    if (dropped) PostToUiTask([]() { if (!g_gun && g_view) CallCounter(g_view, kCounterFade, 0.0); });
+void HudSetMagazines(const std::string& right, const std::string& left) {
+    {
+        std::lock_guard<std::mutex> lock(g_shownLock);
+        if (right == g_shown.right && left == g_shown.left) return;
+        g_shown = {right, left};
+    }
+    if (g_view) PostToUiTask([]() { WriteMagazine(g_view); });
 }
 
 }  // namespace tesruntime

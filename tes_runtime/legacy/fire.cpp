@@ -16,6 +16,7 @@
 #include "attack_loop.h"
 #include "condition.h"
 #include "engine.h"
+#include "engine_ids.h"
 #include "gun_bash.h"
 #include "gun_casing.h"
 #include "gun_script.h"
@@ -23,6 +24,7 @@
 #include "gun_npc_aim.h"
 #include "gun_npc_fire.h"
 #include "gun_pair.h"
+#include "gun_pair_ammo.h"
 #include "gun_pitch.h"
 #include "gun_spread.h"
 #include "guns.h"
@@ -50,6 +52,8 @@ constexpr std::size_t kGraphHolderOffset = 0x38;  // IAnimationGraphManagerHolde
 constexpr std::size_t kActorProcess = 0xf8;       // AIProcess*
 constexpr std::size_t kVtGetCurrentAmmo = 0x4f0 / 8;
 constexpr std::size_t kVtGetCurrentAmmoVr = kVtGetCurrentAmmo + 1;  // VR inserts a slot before it
+constexpr std::size_t kVtUseAmmo = 0x690 / 8;
+constexpr std::size_t kVtUseAmmoVr = 0x6a0 / 8;
 constexpr std::size_t kVtNotifyGraph = 1;
 constexpr std::size_t kVtRemoveItem = 0x2b0 / 8;  // TESObjectREFR::RemoveItem
 constexpr std::int32_t kRemoveReasonRemove = 0;
@@ -137,7 +141,7 @@ float          g_shotSpread = 0.0f;
 ProcessEventFn g_origProcessEvent[2] = {nullptr, nullptr};
 void**         g_player = nullptr;
 std::unique_ptr<FixedString> g_shotTag, g_drawTag, g_equipTag, g_soundPlay, g_reloadEvent,
-    g_jamEvent, g_jamEndTag, g_fireEvent, g_releaseEvent, g_drawCancelEvent, g_quiverNode, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
+    g_jamEvent, g_jamEndTag, g_fireEvent, g_releaseEvent, g_drawCancelEvent, g_reloadEndTag, g_fireEndTag, g_attackEndTag,
     g_projectileNode, g_partProjectileNode, g_weaponNode, g_shieldNode, g_attachTag, g_loadedRoundNode, g_sheatheTag, g_ejectTag;
 // An actor's one magazine (New Vegas's process ammo entry): the gun it was loaded for and the
 // shots since that gun's last reload, the graph's iGunShots and the HUD magazine.
@@ -223,11 +227,8 @@ void* FindRound(void* actor, const Gun& gun) {
     if (gun.traits.thrown) return !gun.ammo.empty() && g_count(g_api.vm, 0, actor, gun.form) > 0 ? gun.ammo[0] : nullptr;
     void* current = CurrentAmmo(actor);
     if (gun.ammo.empty() || (current && Contains(gun.ammo, current))) return current;
-    // Two pistols may load different rounds, and only one kind can be the equipped one.
-    const bool apart = current && g_rounds.count(current) && HoldsPair(actor);
     for (void* ammo : gun.ammo) {
         if (g_count(g_api.vm, 0, actor, ammo) <= 0) continue;
-        if (apart) return ammo;
         const unsigned long now = GetTickCount();
         auto last = g_lastEquip.find(actor);
         if (last == g_lastEquip.end() || now - last->second >= kEquipSettleMs) {
@@ -238,6 +239,11 @@ void* FindRound(void* actor, const Gun& gun) {
         return ammo;
     }
     return nullptr;
+}
+
+// The round for the gun in one hand: the left gun of a pair has its own beside the equipped one.
+void* RoundFor(void* actor, const Gun& gun, bool left) {
+    return left ? LeftRound(actor, gun.ammo) : FindRound(actor, gun);
 }
 
 // Hands the engine an event as if the actor's graph had raised it.
@@ -264,20 +270,27 @@ bool IsPlayer(void* actor) {
     return g_player && actor == *g_player;
 }
 
-// The rounds the actor carries for the gun: a thrown weapon's own count, else its loaded ammo's.
-int Carried(void* actor, const Gun& gun) {
-    void* item = gun.traits.thrown ? gun.form : CurrentAmmo(actor);
-    return item ? g_count(g_api.vm, 0, actor, item) : 0;
-}
+int Carried(void* actor, void* item) { return item ? g_count(g_api.vm, 0, actor, item) : 0; }
 
-// The player's counter: a thrown weapon holds the one it throws (its AmmoUse), a gun its magazine, a pair both.
+// New Vegas's "loaded/reserve": the reserve is the carried rounds no gun in hand has loaded.
+std::string MagazineText(int loaded, int reserve) { return std::to_string(loaded) + "/" + std::to_string(reserve); }
+
+// The player's counters: a thrown weapon holds the one it throws (its AmmoUse), a gun its magazine.
+// A pair's guns have one each, and share the reserve when they take the same round.
 void ShowMagazine(void* actor, const Gun& gun) {
     if (!IsPlayer(actor)) return;
-    int loaded = gun.traits.thrown ? 1 : gun.traits.clipSize - Shots(actor, gun);
+    void* item = gun.traits.thrown ? gun.form : CurrentAmmo(actor);
+    const int carried = Carried(actor, item);
+    const int loaded = (std::min)(gun.traits.thrown ? 1 : gun.traits.clipSize - Shots(actor, gun), carried);
     void* weapon = nullptr;
     const Gun* left = HoldsPair(actor) ? GunOf(actor, &weapon, true) : nullptr;
-    if (left) loaded += left->traits.clipSize - Shots(actor, *left, true);
-    HudSetMagazine(true, loaded, Carried(actor, gun));
+    if (!left) return HudSetMagazines(MagazineText(loaded, carried - loaded));
+    void* leftItem = LeftRound(actor, left->ammo);
+    const int leftCarried = leftItem == item ? carried - loaded : Carried(actor, leftItem);
+    const int leftLoaded = (std::min)(left->traits.clipSize - Shots(actor, *left, true), leftCarried);
+    const int leftReserve = leftCarried - leftLoaded;
+    HudSetMagazines(MagazineText(loaded, leftItem == item ? leftReserve : carried - loaded),
+                    MagazineText(leftLoaded, leftReserve));
 }
 
 // What hangs under the player's WEAPON bone on one skeleton: "hidden"/"shown", then
@@ -316,13 +329,16 @@ void HudTick() {
     NpcAimTick();
     void* player = g_player ? *g_player : nullptr;
     void* weapon = nullptr;
-    if (player) KeepPair(player);
+    if (player) {
+        KeepPair(player);
+        KeepPairAmmo(player);
+    }
     const Gun* gun = player ? GunOf(player, &weapon) : nullptr;
     if (gun) {
         ShowMagazine(player, *gun);
         NoteHandModel(player);
     } else if (player) {
-        HudSetMagazine(false, 0, 0);
+        HudSetMagazines("");
     }
 }
 
@@ -367,6 +383,39 @@ constexpr std::size_t kLaunchNewBeam = 0x9f;
 // True for the length of a gun's Fire call.
 bool g_firingGun = false;
 
+// Takes `count` of an item, on the main thread.
+void TakeRounds(void* actor, void* item, int count) {
+    std::uint32_t dropped = 0;
+    VCall<RemoveItemFn>(actor, kVtRemoveItem)(actor, &dropped, item, count, kRemoveReasonRemove, nullptr, nullptr,
+                                              nullptr, nullptr);
+}
+
+// Weapon.Fire launches the round it is given but spends the equipped one (Actor::UseAmmo). The guns of a pair may
+// take different rounds, and only one kind can be equipped: while the other gun fires, its own round is spent.
+// See: docs/commentary/tes_runtime_guns.md#pair-rounds
+using UseAmmoFn = int (*)(void* actor, int count);
+using GodModeFn = bool (*)();
+UseAmmoFn g_origUseAmmo = nullptr;
+GodModeFn g_godMode = nullptr;
+thread_local void* t_firedRound = nullptr;
+
+int UseAmmoHook(void* player, int count) {
+    if (!t_firedRound || g_godMode()) return g_origUseAmmo(player, count);
+    TakeRounds(player, t_firedRound, count);
+    return g_count(g_api.vm, 0, player, t_firedRound);
+}
+
+// Only the player holds a pair, so only the player's slot is hooked.
+bool InstallPairRounds() {
+    const std::uintptr_t vtable = Resolve("PlayerCharacter vtable", ids::kPlayerVtable, nullptr);
+    g_godMode = reinterpret_cast<GodModeFn>(Resolve("god mode", ids::kIsGodMode, nullptr));
+    if (!vtable || !g_godMode) return false;
+    void** slots = reinterpret_cast<void**>(vtable);
+    const std::size_t slot = IsVr() ? kVtUseAmmoVr : kVtUseAmmo;
+    g_origUseAmmo = reinterpret_cast<UseAmmoFn>(slots[slot]);
+    return PatchVtableSlot(slots, slot, reinterpret_cast<void*>(&UseAmmoHook), "player's UseAmmo") != nullptr;
+}
+
 // Every Projectile::Launch; a gun's shot rolls its spread, gives a beam a beam of its own, and the
 // handle is noted while a flying round is fired.
 std::uint32_t* LaunchHook(std::uint32_t* out, void* launchData) {
@@ -404,9 +453,11 @@ void FireRound(void* weapon, void* actor, void* round, const Gun& gun, bool left
     void* const loaded = launched;
     if (gun.projectile) launched = gun.projectile;
     g_shotSpread = condition::AmmoOf(round).spread(GunSpreadRadians(actor, weapon, IsPlayer(actor)));
+    t_firedRound = HoldsPair(actor) && round != CurrentAmmo(actor) ? round : nullptr;
     g_firingGun = true;
     g_fire(weapon, actor, round, nullptr, nullptr);
     g_firingGun = false;
+    t_firedRound = nullptr;
     g_firingLeft = false;
     launched = loaded;
     g_catchLaunch = false;
@@ -443,9 +494,7 @@ struct SpendTask : TaskDelegate {
     void* weapon;
     SpendTask(void* a, void* w) : actor(a), weapon(w) {}
     void Run() override {
-        std::uint32_t dropped = 0;
-        VCall<RemoveItemFn>(actor, kVtRemoveItem)(actor, &dropped, weapon, 1, kRemoveReasonRemove, nullptr, nullptr,
-                                                  nullptr, nullptr);
+        TakeRounds(actor, weapon, 1);
         void* held = nullptr;
         if (const Gun* gun = GunOf(actor, &held)) ShowMagazine(actor, *gun);
     }
@@ -462,10 +511,7 @@ struct ExtraRoundsTask : TaskDelegate {
     void Run() override {
         const int carried = g_count(g_api.vm, 0, actor, round);
         const int left = (std::min)(count, carried);
-        std::uint32_t dropped = 0;
-        if (left <= 0 || carried >= before) return;
-        VCall<RemoveItemFn>(actor, kVtRemoveItem)(actor, &dropped, round, left, kRemoveReasonRemove, nullptr, nullptr,
-                                                  nullptr, nullptr);
+        if (left > 0 && carried < before) TakeRounds(actor, round, left);
     }
     void Dispose() override { delete this; }
 };
@@ -491,7 +537,7 @@ void ShootHand(void* actor, bool left) {
         RaiseOnFire(actor, left);
         return;
     }
-    void* round = FindRound(actor, *gun);
+    void* round = RoundFor(actor, *gun, left);
     if (!round) {
         StopAttackLoop(actor);
         DryFire(actor, *gun);
@@ -545,7 +591,7 @@ bool SendToGraph(void* actor, const FixedString& name);
 // iGunAuto holds an automatic weapon's fire only while the button is down.
 // See: docs/commentary/tes_runtime_guns.md#held-fire
 bool Arm(void* actor, const Gun& gun) {
-    if (!FiresNothing(gun) && !FindRound(actor, gun)) {
+    if (!FiresNothing(gun) && !RoundFor(actor, gun, FiringHands(actor) == kLeftHand)) {
         DryFire(actor, gun);
         return false;
     }
@@ -797,12 +843,6 @@ void ShowHeld(void* actor, bool show) {
     for (void* node : nodes) ShowChildren(node, show);
 }
 
-// The equipped ammo hangs off the actor's QUIVER node; a gun has no
-// quiver, so the node is culled for a gun holder and shown otherwise.
-void ShowQuiver(void* actor, bool show) {
-    ShowNode(actor, *g_quiverNode, show);
-}
-
 // The loaded round on the gun model (`##NifRound`) shows while the gun has a round, as New Vegas
 // and Skyrim's own weapon attach decide it; the attach runs before the runtime equips the round.
 // See: docs/commentary/tes_runtime_guns.md#loaded-round
@@ -813,14 +853,13 @@ void ShowLoadedRound(void* actor, const Gun& gun) {
 void OnDraw(void* actor) {
     void* weapon = nullptr;
     const Gun* gun = GunOf(actor, &weapon);
-    ShowQuiver(actor, gun == nullptr);
     if (gun) {
         ApplyGunHand(actor, weapon);
         ShowLoadedRound(actor, *gun);
         SetShots(actor, *gun, Shots(actor, *gun));
         return;
     }
-    if (IsPlayer(actor)) HudSetMagazine(false, 0, 0);
+    if (IsPlayer(actor)) HudSetMagazines("");
     RefuseGunRound(actor);
 }
 
@@ -1084,7 +1123,6 @@ bool InstallFire() {
     g_count = reinterpret_cast<CountFn>(count);
     g_origAction = reinterpret_cast<ActionFn>(action);
     g_objectByName = reinterpret_cast<ObjectByNameFn>(byName);
-    g_quiverNode.reset(new FixedString("QUIVER"));
     g_loadedRoundNode.reset(new FixedString("##NifRound"));
     g_weaponNode.reset(new FixedString("WEAPON"));
     g_shieldNode.reset(new FixedString("SHIELD"));
@@ -1135,6 +1173,7 @@ bool InstallFire() {
         Log("fire: bow nock node not patched; an arrow detach can empty a gun holder's hand");
     }
     if (!InstallHud() || !StartMainThreadTick(kHudTickMs, HudTick)) Log("fire: HUD magazine counter not installed");
+    if (!InstallPairRounds()) Log("fire: UseAmmo not hooked; a pair with two kinds of round spends the equipped one");
     if (!InstallParts()) Log("fire: gun part sequences not installed");
     WatchSetting(kGunsReloadKey, [](int key) { g_reloadKey = key; });
     WatchSetting(kGunsZoomKey, [](int key) { g_zoomKey = key; });
@@ -1148,6 +1187,18 @@ bool InstallFire() {
 }
 
 bool IsPlayerActor(void* actor) { return IsPlayer(actor); }
+
+bool IsGunRound(void* form) { return form && g_rounds.count(form) > 0; }
+
+const std::vector<void*>* HeldRounds(void* actor, bool left) {
+    void* weapon = nullptr;
+    const Gun* gun = actor ? GunOf(actor, &weapon, left) : nullptr;
+    return gun ? &gun->ammo : nullptr;
+}
+
+int CarriedRounds(void* actor, void* round) { return Carried(actor, round); }
+
+void* Player() { return g_player ? *g_player : nullptr; }
 
 void* CurrentAmmo(void* actor) {
     return VCall<void* (*)(void*)>(actor, IsVr() ? kVtGetCurrentAmmoVr : kVtGetCurrentAmmo)(actor);

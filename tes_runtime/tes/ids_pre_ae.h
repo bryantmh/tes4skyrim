@@ -46,6 +46,7 @@ constexpr IdRva kBuild1597[] = {
     {51856, 0x88e1f0},  // kInventoryItemSelect
     {52279, 0x8ab9e0},  // kMessageBoxButtonPress
     {52692, 0x8cfea0},  // kCraftingHelpId
+    {52849, 0x8d5710},  // kInventoryUpdate
     {54778, 0x94dd60},  // kActorStartSneaking
     {54945, 0x958480},  // kActorIsInCombat
     {55377, 0x96ddb0},  // kDebugNotification
@@ -141,6 +142,7 @@ constexpr IdRva kBuildVR[] = {
     {51856, 0x8bb9c0},  // kInventoryItemSelect
     {52279, 0x8d8840},  // kMessageBoxButtonPress
     {52692, 0x8fcf60},  // kCraftingHelpId
+    {52849, 0x903370},  // kInventoryUpdate
     {54778, 0x987fc0},  // kActorStartSneaking
     {54945, 0x992400},  // kActorIsInCombat
     {55377, 0x9a7e90},  // kDebugNotification

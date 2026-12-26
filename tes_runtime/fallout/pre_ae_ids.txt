@@ -18,6 +18,7 @@ kLookupFormByID
 # See: docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves
 kBipedUpdate
 kBipedAttachObject
+kBipedAttachAmmo
 kBipedPlaceAddon
 
 # Papyrus natives, each proven by its own registration block in both builds
@@ -124,6 +125,7 @@ kAnimStringTable
 # +0x18, BGSAction editor id +0x20; the firing node holder's +8; the current ammo
 # is Character slot 158 (159 on VR); a node's children through NodeChildren.
 kWeaponFire
+kIsGodMode
 kProcessEquipped
 kEquipItemNative
 kUnequipItemNative
@@ -149,7 +151,7 @@ kCachedWorldFov
 kCachedFirstFov
 kPlayerCameraUpdate
 
-# HUD magazine counter (fallout/hud.cpp): HUDMenu::ProcessMessage loads the one
+# HUD magazine counter (legacy/hud.cpp): HUDMenu::ProcessMessage loads the one
 # "ShowArrowCount" string into r9 and calls GFxMovieView::Invoke right after, on
 # every build (SE +0x806, VR +0xb59, inside the 0x2000 scan); the movie-view
 # slots 0x10/0x11/0x17 and the 0x18-byte GFxValue are the shared menus' own.
@@ -229,6 +231,8 @@ kUnequipSpellNative
 kCombatRangedItem
 kCombatRangedItemVtable
 kEquipSlotOf
+kPairEquipObject
+kPairEquipManager
 kCombatWeaponRange
 kRangedAttackChance
 kCombatOffensive

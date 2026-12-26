@@ -17,6 +17,7 @@
 #include "log.h"
 #include "part.h"
 #include "peers.h"
+#include "gun_pair_ammo.h"
 #include "pipboy.h"
 #include "sever.h"
 #include "shot_ray.h"
@@ -57,6 +58,7 @@ void OnMessage(SKSEMessagingInterface::Message* msg) {
         ResolveGunForms();
         InstallShotRay();
         InstallGunScripts(g_messaging);
+        InstallPairAmmo();
     }
     if (g_sleevesInstalled) ResolvePipBoyForms();
     if (g_severInstalled) ResolveSeverForms();
@@ -73,10 +75,19 @@ const Part& FalloutPart() {
         p.addPreAe = AddPreAe;
         p.load = Load;
         p.message = OnMessage;
-        p.save = SeverSave;
-        p.loadRecord = SeverLoadRecord;
+        p.save = [](SKSESerializationInterface* intfc) {
+            SeverSave(intfc);
+            PairAmmoSave(intfc);
+        };
+        p.loadRecord = [](SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
+                          const std::string& body) {
+            return PairAmmoLoadRecord(intfc, type, body) || SeverLoadRecord(intfc, type, version, body);
+        };
         p.loaded = SeverLoaded;
-        p.revert = SeverRevert;
+        p.revert = [] {
+            SeverRevert();
+            PairAmmoRevert();
+        };
         return p;
     }();
     return part;

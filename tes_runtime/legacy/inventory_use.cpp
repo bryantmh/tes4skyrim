@@ -7,6 +7,7 @@
 #include "engine.h"
 #include "ids.h"
 #include "log.h"
+#include "skse_abi.h"
 #include "ui_message.h"
 
 namespace tesruntime {
@@ -17,12 +18,14 @@ using AcceptFn = void (*)(void* menu, void* processor);
 using ProcessFn = void (*)(void* processor, void* name, void* callback);
 using CallbackFn = void (*)(void* args);
 using SelectedItemFn = void* (*)(void* itemList);
+using UpdateFn = void (*)(void* owner, void* form);
 
 std::vector<UseItemFn> g_handlers;
 AcceptFn g_accept = nullptr;
 CallbackFn g_itemSelect = nullptr;
 CallbackFn g_closeTween = nullptr;
 SelectedItemFn g_selectedItem = nullptr;
+UpdateFn g_update = nullptr;
 // The click being handled, for LeaveInventory.
 void* g_args = nullptr;
 
@@ -72,6 +75,7 @@ bool Install() {
     g_itemSelect = Address<CallbackFn>("InventoryMenu ItemSelect", ids::kInventoryItemSelect);
     g_closeTween = Address<CallbackFn>("InventoryMenu CloseTweenMenu", ids::kInventoryCloseTween);
     g_selectedItem = Address<SelectedItemFn>("ItemList::GetSelectedItem", ids::kItemListSelected);
+    g_update = Address<UpdateFn>("inventory update message", ids::kInventoryUpdate);
     if (!g_itemSelect || !g_closeTween || !g_selectedItem) return false;
     g_accept = reinterpret_cast<AcceptFn>(SwapVtableSlot(
         "InventoryMenu::Accept", Resolve("InventoryMenu vtable", ids::kInventoryMenuVtable, nullptr), ids::kAcceptSlot,
@@ -94,6 +98,16 @@ bool UseItem(void* form) {
         if (form && handler(form)) return true;
     }
     return false;
+}
+
+bool ClickedLeftHand() {
+    if (!g_args || At<std::uint32_t>(g_args, ids::kOffDelegateArgsCount) == 0) return false;
+    const GFxValue* hand = At<GFxValue*>(g_args, ids::kOffDelegateArgsValues);
+    return (hand->type & ids::kGfxTypeMask) == ids::kGfxTypeNumber && hand->data.number == ids::kSelectLeftHand;
+}
+
+void RefreshInventory(void* owner) {
+    if (g_update) g_update(owner, nullptr);
 }
 
 void LeaveInventory() {

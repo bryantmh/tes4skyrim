@@ -17,6 +17,12 @@ bool OnInventoryUse(UseItemFn handler);
 // Does what a click on `form` in the inventory does; false when no handler takes it.
 bool UseItem(void* form);
 
+// Whether the click being handled is the left hand's equip. From a handler only.
+bool ClickedLeftHand();
+
+// Rebuilds every row of the open inventory.
+void RefreshInventory(void* owner);
+
 // Closes the inventory the way its own full exit does, the TweenMenu under it included. From a handler only.
 void LeaveInventory();
 

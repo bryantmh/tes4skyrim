@@ -71,8 +71,8 @@ Bodies with no stumps of their own (Skyrim's, Oblivion's) borrow New Vegas's. Of
   its own slot over the outfit's parts whatever the equip order, as in New
   Vegas (the placement, `Biped::PlaceAddon`, is wrapped).
   [asset_convert_falloutnv.md](../../docs/commentary/asset_convert_falloutnv.md#pipboy-sleeves)
-- **HUD ammo counter** (`hud.cpp`): compiled; `InstallHud` is not called
-  anywhere yet.
+- **HUD ammo counter** (`../legacy/hud.cpp`): a held gun's "loaded/reserve", and for a
+  pair a second counter on the left for the left gun.
 - **Limb severing** (`../legacy/sever.cpp`, effects in `../legacy/sever_effects.cpp`):
   New Vegas's hit path on every hit, alive or dead: the struck part's limb condition, the
   part's damage multiplier on ranged hits, and after a hit that leaves the body dead the

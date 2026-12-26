@@ -6,7 +6,7 @@ import pytest
 from asset_convert.havok.clip_retarget import Skeleton, compose, source_locals
 from asset_convert.havok.gun_anim_falloutnv import classify_stem
 from asset_convert.havok.gun_pair_falloutnv import (CLAVICLE, FRAME_SECONDS, TORSO, PairComposer, left_name,
-                                                    lower_and_raise, pair_stems)
+                                                    lower_and_raise, pair_stems, straight_ahead)
 from asset_convert.havok.kf_decode import BoneTrack, DecodedClip
 
 HAND = 'NPC R Hand [RHnd]'
@@ -49,6 +49,15 @@ def test_both_hands_mirror_each_other():
         right, left = at[skel.index[bone]], at[skel.index[left_name(bone)]]
         assert left == pytest.approx(right * [-1, 1, 1], abs=1e-6)
     assert abs(at[skel.index[HAND]][1]) > 10
+
+
+@pytest.mark.parametrize('degrees', [-15.0, 0.0, 40.0])
+def test_the_arm_swing_points_the_barrel_ahead(degrees):
+    """The turn from any level aim leaves the barrel (the held bone's x axis) along +y and keeps its height."""
+    angle = np.radians(90.0 + degrees)
+    held = compose((0, 0, 0), np.eye(3))
+    held[0, :3] = [np.cos(angle), np.sin(angle), 0.1]
+    assert held[0, :3] @ straight_ahead([held], 0) == pytest.approx([0.0, 1.0, 0.1], abs=1e-9)
 
 
 def test_the_arm_that_does_not_fire_holds_the_first_frame():

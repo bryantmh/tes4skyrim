@@ -180,6 +180,18 @@ constexpr std::size_t kAcceptSlot = 0x8;
 // hold the menu at +0x18; the menu holds its ItemList at +0x48.
 constexpr std::uint64_t kInventoryItemSelect = 51856;
 constexpr std::size_t kOffDelegateArgsHandler = 0x18;
+// Its values (+0x28) and their count (+0x30): ItemSelect's one is the hand, 0 the right (id 23608's slot, 13F42) and
+// 1 the left (23607's, 13F43); none is a plain activate. A GFxValue's type is masked 0x8f there, a number being 3.
+constexpr std::size_t kOffDelegateArgsValues = 0x28;
+constexpr std::size_t kOffDelegateArgsCount = 0x30;
+constexpr double kSelectLeftHand = 1.0;
+constexpr std::uint32_t kGfxTypeMask = 0x8f;
+constexpr std::uint32_t kGfxTypeNumber = 3;
+
+// void SendInventoryUpdate(TESObjectREFR* owner, TESBoundObject* item) (0x976a80): the message the engine posts to
+// the open item menu after an equip (called from the equip manager, 38929). An item updates that item's row; none
+// rebuilds the list (InventoryMenu::ProcessMessage 51848, message 8, 0x92cf79).
+constexpr std::uint64_t kInventoryUpdate = 52849;
 constexpr std::size_t kOffInventoryItemList = 0x48;
 // VR's InventoryMenu fields sit 0x28 higher: its ItemSelect (0x8bb9c0) tests +0xa8 where AE tests +0x80, and the
 // item handler it jumps to (0x8bd650) loads the ItemList from +0x70. SE 1.5.97 reads +0x48 as AE does.

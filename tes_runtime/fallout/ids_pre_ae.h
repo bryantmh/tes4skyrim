@@ -20,6 +20,7 @@ constexpr IdRva kBuild1597[] = {
     {15619, 0x1c4510},  // kRttiCast
     {15677, 0x1c6c50},  // kBipedPlaceAddon
     {15678, 0x1c6f90},  // kBipedUpdate
+    {15688, 0x1c8d40},  // kBipedAttachAmmo
     {15701, 0x1c9e20},  // kBipedAttachObject
     {17201, 0x2130f0},  // kLookupByHandle
     {17703, 0x224720},  // kActivatorActivateText
@@ -48,12 +49,14 @@ constexpr IdRva kBuild1597[] = {
     {37644, 0x5f3470},  // kReapplyDismember
     {38000, 0x60b7b0},  // kWeaponMoveModel
     {38586, 0x626400},  // kApplyHit
+    {38894, 0x637a80},  // kPairEquipObject
     {39002, 0x63caa0},  // kPerformAction
     {39033, 0x63f810},  // kShouldQueue3DTask
     {39806, 0x67a3e0},  // kProcessEquipped
     {39826, 0x67b0c0},  // kSetFiringNode
     {39828, 0x67b170},  // kBowNockNode
     {39834, 0x67b3b0},  // kCrossbowFiringNode
+    {40501, 0x6a2fc0},  // kIsGodMode
     {44108, 0x74b170},  // kProjectileLaunch
     {44217, 0x754330},  // kProjectileProximityCheck
     {44890, 0x7784a0},  // kCombatRangedItem
@@ -140,6 +143,7 @@ constexpr IdRva kBuild1597[] = {
     {400315, 0x1ebead0},  // kProcessListsSingleton
     {400327, 0x1ebeb20},  // kMenuManagerSingleton
     {400445, 0x1ec0a70},  // kUIManagerSingleton
+    {400636, 0x2ec4838},  // kPairEquipManager
     {400802, 0x2ec59b8},  // kPlayerCamera
     {400863, 0x2ec5bd0},  // kControlMapSingleton
     {402775, 0x2f257a0},  // kGFxLoaderSingleton
@@ -160,6 +164,7 @@ constexpr IdRva kBuildVR[] = {
     {15619, 0x1d4680},  // kRttiCast
     {15677, 0x1d70b0},  // kBipedPlaceAddon
     {15678, 0x1d7450},  // kBipedUpdate
+    {15688, 0x1d94a0},  // kBipedAttachAmmo
     {15701, 0x1da590},  // kBipedAttachObject
     {17201, 0x224a70},  // kLookupByHandle
     {17703, 0x235a50},  // kActivatorActivateText
@@ -188,12 +193,14 @@ constexpr IdRva kBuildVR[] = {
     {37644, 0x5fbba0},  // kReapplyDismember
     {38000, 0x6143a0},  // kWeaponMoveModel
     {38586, 0x62f270},  // kApplyHit
+    {38894, 0x640a90},  // kPairEquipObject
     {39002, 0x645b10},  // kPerformAction
     {39033, 0x6488a0},  // kShouldQueue3DTask
     {39806, 0x683850},  // kProcessEquipped
     {39826, 0x684540},  // kSetFiringNode
     {39828, 0x6845f0},  // kBowNockNode
     {39834, 0x684830},  // kCrossbowFiringNode
+    {40501, 0x6c38a0},  // kIsGodMode
     {44108, 0x776440},  // kProjectileLaunch
     {44217, 0x77f650},  // kProjectileProximityCheck
     {44890, 0x7a37f0},  // kCombatRangedItem
@@ -280,6 +287,7 @@ constexpr IdRva kBuildVR[] = {
     {400315, 0x1f831b0},  // kProcessListsSingleton
     {400327, 0x1f83200},  // kMenuManagerSingleton
     {400445, 0x1f850f8},  // kUIManagerSingleton
+    {400636, 0x2f896d8},  // kPairEquipManager
     {400802, 0x2f8a888},  // kPlayerCamera
     {400863, 0x2f8aaa0},  // kControlMapSingleton
     {402775, 0x2fea518},  // kGFxLoaderSingleton

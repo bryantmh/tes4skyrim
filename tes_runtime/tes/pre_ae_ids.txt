@@ -129,6 +129,7 @@ kScaleformAllocator
 kInventoryMenuVtable
 kInventoryMenuAccept
 kInventoryItemSelect
+kInventoryUpdate
 kInventoryCloseTween
 kItemListSelected
 kAlchemyMenuVtable

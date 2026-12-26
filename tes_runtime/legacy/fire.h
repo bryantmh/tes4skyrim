@@ -71,6 +71,16 @@ void UnequipForm(void* actor, void* form);
 // Whether `actor` is the player.
 bool IsPlayerActor(void* actor);
 
+// Whether a form is a round some converted gun fires.
+bool IsGunRound(void* form);
+
+// The rounds the gun in one of the actor's hands takes (null: no gun there), and how many of one the actor carries.
+const std::vector<void*>* HeldRounds(void* actor, bool left);
+int CarriedRounds(void* actor, void* round);
+
+// The player, or null before a game is loaded.
+void* Player();
+
 // Shows or culls every model attached under `node` (null: nothing).
 void ShowChildren(void* node, bool show);
 

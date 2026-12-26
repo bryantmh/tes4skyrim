@@ -5,6 +5,7 @@
 
 #include "condition.h"
 #include "engine.h"
+#include "gun_pair_ammo.h"
 #include "log.h"
 #include "menu_ids.h"
 #include "movie.h"
@@ -21,8 +22,16 @@ constexpr const char* kSkyUiRowClass = "_global.InventoryListEntry";
 
 constexpr const char* kSkse = "_global.skse";
 
+// The player's own inventory, by its movie: its rows are built before the menu counts as open.
+constexpr const char* kInventoryClass = "_global.InventoryMenu";
+
 void OnRow(void* view, GFxValue* row, void* entry) {
     void* form = entry ? At<void*>(entry, 0) : nullptr;
+    const int hands = MovieDefined(view, kInventoryClass) ? PairRoundState(form) : -1;
+    if (hands >= 0) {
+        GFxValue state = MovieNumber(hands);
+        SetMovieMember(row, "equipState", &state);
+    }
     if (!KindOf(form)) return;
     const int percent = static_cast<int>(std::lround(EntryCondition(entry) * 100.0f));
     GFxValue number = MovieNumber(percent);

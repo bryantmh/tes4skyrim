@@ -471,19 +471,31 @@ clip): drawn with 30 carried `12/18`; three shots `9/18`; reload `12/15`; still
 re-equipped `12/35`; 5 frag grenades equipped `1/4`; one thrown `1/3`. With 5 rounds:
 `5/0`, two shots `3/0`.
 
+### <a id="hud-pair"></a>A counter for each gun of a pair
+
+A pair's magazines were added up in the one counter (`24/76` for two full 10mm pistols), so no shot told which gun ran
+low. The left gun now has a counter of its own on the left. It is a copy of the engine's clip
+(`ArrowCountInstance.duplicateMovieClip`) made inside `ArrowInfoInstance`, so it hides and fades with the original.
+`ArrowInfoInstance` is locked to the bottom right corner exactly as `BottomLeftLockInstance` is to the left one, so the
+copy's place is the original's mirrored between the two, at any screen width. It is scaled by -100 to turn its marker
+round, and its digits by -100 again to read forward. The field is right-aligned, which left the digits far from the
+marker; they are written as `htmlText` in a left-aligned paragraph (`autoSize` changed nothing). The copy is removed with
+the pair. A HUD movie without these clips shows both guns in the one counter.
+
+Two guns that load the same round share the reserve: carried, less what both have loaded.
+
 ## <a id="quiver"></a>No quiver
 
-Skyrim attaches the equipped AMMO's model to the actor's `QUIVER` node;
-with FNV's box model (or the earlier bullet model) that attachment sat at
-a gun holder's feet. On every `weaponDraw` and every ammo equip
-(`reloadStart`, a frame later) the DLL looks the node up on the actor's
-3D with the engine's `GetObjectByName` (id 76207, the lookup
-`Actor::ProcessEvent` uses for its own node events) and sets the
-`NiAVObject` hidden flag (bit 0 of +0xf4) when a gun is in hand, clearing
-it on a non-gun draw so bows keep their quivers. Both skeletons are
-walked, `Get3D(false)` and `Get3D(true)`: `Get3D()` answers for the
-current camera, so a first build hid the quiver on whichever skeleton the
-player was not looking at.
+**Code:** `tes_runtime/legacy/pipboy.cpp` (`ApplyEntry`, `AttachAmmoHook`)
+
+Fallout never shows equipped ammo; Skyrim hangs the AMMO's model on the actor's `QUIVER` node, and a Fallout AMMO's
+model is its box on the ground and in the menus. The biped files worn models in 42 entries, the ammo in the last. The
+engine attaches it through `Biped::AttachAmmo` (id 15688, four callers), or through `Biped::Update` (15678) and
+`Biped::AttachObject` (15701) for a model still loading. All three are hooked, and an entry holding a gun's round has
+its model hidden as it is attached, for every actor and skeleton.
+
+An earlier version hid the `QUIVER` node on `weaponDraw` and on an ammo equip. An actor that had not drawn its gun yet
+wore the box on the hip.
 
 ## <a id="loaded-round"></a>The loaded round: `##NifRound`
 
@@ -624,6 +636,44 @@ BothHands slot for a pistol. NPCs therefore never carry a pair.
 Only a pistol a player can hold gets the slot (`pairs` in the sidecar: neither embedded nor non-playable). With it,
 the five New Vegas rigs whose built-in gun is of a pistol's class (robobrain, eyebot, Mister Gutsy, bloatfly,
 Securitron) never fired, though the AI's read was answered.
+
+### <a id="pair-rounds"></a>Each gun spends its own round
+
+`Weapon.Fire` launches the round it is given but spends the equipped one: after the launch it calls the shooter's
+`UseAmmo(count)` (vtable +0x690, VR +0x6a0), which takes the count from the current ammo unless god mode is on. With a
+10mm pistol and a .44 in hand, every .44 shot cost a 10mm round. The player's slot is hooked, and while the other gun's
+round is being fired, that round is taken instead. (The two `GetCurrentAmmo` reads in `Weapon.Fire` are not the spending:
+one is the aim, one the effects at the muzzle.)
+
+### <a id="pair-ammo"></a>Each gun has its own ammo
+
+**Code:** `tes_runtime/legacy/gun_pair_ammo.cpp`
+
+The engine equips one ammo. That stays the right gun's; the left gun's is kept beside it. In the inventory, the
+left-hand equip gives a round to the left gun and the right-hand equip gives it to the right one, so two guns of one
+caliber can load different rounds. A round only one of them takes goes to that gun with either button. The rows carry
+the engine's own marks (`equipState`: 2 left, 3 right, 4 both), written as SKSE extends each row. Ammo equipped another
+way (a favorite, a script) goes to the gun it fits. Without a choice the left gun takes the equipped round when it fits,
+else the first of its list that is carried.
+
+The left round goes with the left gun: put away, its ammo is no longer equipped, and the right gun's stays. If the left
+gun moves to the empty right hand, it takes its round along.
+
+`ItemSelect` carries the hand as 0 (right) or 1 (left); a plain activate carries none. The engine equips ammo only on
+the plain one, so both hands are answered by the runtime while a pair is held. The list is rebuilt with the engine's
+inventory message (id 52849) sent without an item: with one, only that item's row is patched, and SKSE's row extension,
+where the marks are written, does not run. A right-hand equip lands after its click, so that rebuild waits for the change.
+The rows are built before the menu counts as open, so the inventory is told by its movie's class.
+
+### <a id="pair-load"></a>A pair across a load
+
+The engine loads a save with the left pistol out of the hand (seen with the runtime from before this change too: two
+magazines in the counter before the load, one after). The `PAMO` record holds the left gun and its round. One second after
+the right gun is back, `RestoringPair` equips the left one with `ActorEquipManager::EquipObject` (id 38894), the only
+equip that names a hand.
+
+Checked on the headless instance with a sidecar edited so that the 10mm pistol also takes the .44 round, since no
+Fallout 3 pistol takes two kinds: both marks on one round, one round for each hand, and the choice kept across a load.
 
 ### <a id="force-equip"></a>Changing to a pistol while a weapon is out
 

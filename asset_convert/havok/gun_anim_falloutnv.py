@@ -26,7 +26,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from asset_convert import paths
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
 from asset_convert.sources import output_files, source_files
-from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, VERBATIM_BONES, Skeleton,
+from asset_convert.havok.clip_retarget import (source_locals, TRANSLATED_BONES, VERBATIM_BONES, Skeleton,
                                                fill_missing_tracks,
                                                first_frame_pose,
                                                load_pose_deltas,
@@ -315,7 +315,11 @@ def pair_clip(clip, pair: dict, skeleton_nif: str, fps: float):
     See: docs/commentary/asset_convert_falloutnv.md#gun-pair
     """
     rig = gun_rig(skeleton_nif)
-    composer = PairComposer(rig['dst'], rig['anchor'] is not None)
+    aim_local = None
+    if pair.get('aim'):
+        kf, fills, layer = pair['aim']
+        aim_local = source_locals(retarget_gun_clip(kf, skeleton_nif, fps, fills, layer=layer)[1], rig['dst'], 0)
+    composer = PairComposer(rig['dst'], rig['anchor'] is not None, aim_local)
     if 'draws' not in pair:
         return composer.pair(clip, pair['moves'])
     lower, lift = (composer.pair(retarget_gun_clip(kf, skeleton_nif, fps, fills, layer=layer)[1])

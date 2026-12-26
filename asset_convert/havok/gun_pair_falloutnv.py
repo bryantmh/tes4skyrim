@@ -25,6 +25,8 @@ TORSO = ('NPC Spine [Spn0]', 'NPC Spine1 [Spn1]', 'NPC Spine2 [Spn2]')
 FRAME_SECONDS = 1.0 / 30.0
 #: The first bone of an arm.
 CLAVICLE = 'NPC R Clavicle [RClv]'
+#: The shoulder joint an arm swings about.
+UPPER_ARM = 'NPC R UpperArm [RUar]'
 #: The point the first-person arms mirror about.
 LOOK_NODE = 'NPC LookNode [Look]'
 #: The shots a pair plays, whatever clip its guns name: one shot, and the held fire of an automatic.
@@ -38,15 +40,26 @@ def left_name(name: str) -> str:
     return HELD_BONES[1] if name == HELD_BONES[0] else name.replace('NPC R ', 'NPC L ').replace('[R', '[L')
 
 
+def _subtree(skel: Skeleton, root: str) -> list:
+    """`root`'s index and every bone's under it, parents first."""
+    inside = {skel.index[root]}
+    for i, parent in enumerate(skel.parents):
+        if parent in inside:
+            inside.add(i)
+    return sorted(inside)
+
+
 def arm_pairs(skel: Skeleton) -> list:
     """[(right bone, left bone)] indices of the whole arm, clavicle first."""
-    inside, pairs = {skel.index[CLAVICLE]}, []
-    for i, parent in enumerate(skel.parents):
-        if i in inside or parent in inside:
-            inside.add(i)
-            if left_name(skel.names[i]) in skel.index:
-                pairs.append((i, skel.index[left_name(skel.names[i])]))
-    return pairs
+    return [(i, skel.index[left_name(skel.names[i])]) for i in _subtree(skel, CLAVICLE)
+            if left_name(skel.names[i]) in skel.index]
+
+
+def straight_ahead(world, held: int) -> np.ndarray:
+    """The turn about the vertical that points the barrel of bone `held` straight ahead."""
+    x, y = world[held][0, :2]
+    c, s = np.array([y, x]) / np.hypot(x, y)
+    return np.array([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]])
 
 
 def _unit(m) -> np.ndarray:
@@ -74,15 +87,36 @@ def _halfway(a, b) -> np.ndarray:
 class PairComposer:
     """Turns retargeted one-handed clips into the pair's, on one skeleton."""
 
-    def __init__(self, skel: Skeleton, first_person: bool):
-        """`first_person` keeps the torso, whose skin is not drawn, and mirrors the arm about the look node."""
+    def __init__(self, skel: Skeleton, first_person: bool, aim_local=None):
+        """`first_person` keeps the torso, whose skin is not drawn, and mirrors the arm about the look node.
+        `aim_local`, the one-handed level aim's locals, gives the third-person arms' swing to straight ahead."""
         self.skel, self.first_person = skel, first_person
+        self.swing = None if first_person or aim_local is None else straight_ahead(
+            skel.fk(aim_local), skel.index[HELD_BONES[0]])
         self.pairs = arm_pairs(skel)
         self.arms = {i for pair in self.pairs for i in pair}
         self.mirrors = _bone_mirrors(skel, self.pairs)
         self.torso = [skel.index[n] for n in TORSO]
         self.torso_mirrors = {i: _unit(skel.world[i]) @ np.linalg.inv(_unit(skel.world[i]) @ MIRROR)
                               for i in self.torso}
+
+    def _face_arm(self, world) -> None:
+        """Third person: the right clavicle of `world` turns as the squared torso does, and the arm below swings
+        about its shoulder until the barrel points where the body faces."""
+        if self.first_person:
+            return
+        clavicle = self.skel.index[CLAVICLE]
+        chest = self.torso[-1]
+        now = _unit(world[chest])
+        carried = np.linalg.inv(now) @ _halfway(now, self.torso_mirrors[chest] @ now @ MIRROR)
+        world[clavicle][:3, :3] = world[clavicle][:3, :3] @ carried
+        if self.swing is None:
+            return
+        arm = _subtree(self.skel, UPPER_ARM)
+        shoulder = world[arm[0]][3, :3].copy()
+        for i in arm:
+            world[i][:3, :3] = world[i][:3, :3] @ self.swing
+            world[i][3, :3] = (world[i][3, :3] - shoulder) @ self.swing + shoulder
 
     def _square_torso(self, world, turn: dict) -> None:
         """Adds each torso bone's rotation halfway to its mirror image to `turn`."""
@@ -94,6 +128,8 @@ class PairComposer:
         """One frame's locals: each arm from `local` where it moves, else from `still_local`."""
         skel, out = self.skel, local.copy()
         posed, still = skel.fk(local), skel.fk(still_local)
+        self._face_arm(posed)
+        self._face_arm(still)
         turn = {i: _unit(posed[i]) for i, p in enumerate(skel.parents) if p >= 0 and p in self.torso}
         if not self.first_person:
             self._square_torso(posed, turn)
@@ -192,6 +228,8 @@ def pair_stems(plan: list, classify) -> list:
     See: docs/commentary/asset_convert_falloutnv.md#gun-pair
     """
     by_stem = {p[0]: p for p in plan}
+    level = by_stem.get(f'{PAIR_SOURCE_CLASS}aim')
+    aim = level and (level[1], level[2], level[4])
     out, reload_done = [], set()
     for stem, kf, fills, pose, layer in plan:
         c = classify(stem)
@@ -200,7 +238,7 @@ def pair_stems(plan: list, classify) -> list:
         if c['action'] in ATTACK_ACTIONS and c['action'] not in PAIR_ATTACKS:
             continue
         classes = PAIR_CLASSES if c['action'] in PAIR_ATTACKS else (PAIR_RIGHT,)
-        extra = {'moves': (True, True)}
+        extra = {'moves': (True, True), 'aim': aim}
         if c['action'] == 'reload':
             draws = [by_stem.get(f'{c["prefix"]}{PAIR_SOURCE_CLASS}{a}') or by_stem.get(f'{PAIR_SOURCE_CLASS}{a}')
                      for a in ('unequip', 'equip')]

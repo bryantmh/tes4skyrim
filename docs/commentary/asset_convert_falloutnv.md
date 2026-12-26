@@ -972,8 +972,12 @@ Neither Fallout holds two guns, so no clip of either shows it; every clip is com
   arm's model-space rotations reflected across the body's middle plane, so the left barrel points where the right
   one does. The left gun hangs on `Shield`; its model is not mirrored, so its own side axis is flipped back.
 - **Torso (third person):** FNV's one-handed stance turns the right shoulder forward. Each spine bone goes halfway to
-  its own mirror image, which squares the shoulders; the arms and the head keep their model-space rotations. In first
+  its own mirror image, which squares the shoulders; the head keeps its model-space rotation. In first
   person the torso is not drawn, so it stays, and the left clavicle is placed at the mirror image about the look node.
+- <a id="pair-arms"></a>**Arms (third person):** the clavicle turns with the squared chest, then the whole arm swings
+  about the shoulder until the barrel of `1hpaim` points straight ahead (`PairComposer._face_arm`). While the arms kept
+  the stance's rotations, both barrels turned in 15 degrees and nearly met, and the shoulders stood 18 units apart
+  instead of the single pistol's 26.5, which pushed the elbows out around the chest. Now 26.2, barrels parallel.
 - **Classes:** `2gr`, `2gl` and `2gb` (right gun fires, left gun fires, both) follow the single classes in
   `GUN_CLASSES`. Only the shots differ; `2gl` and `2gb` borrow every other clip from `2gr` (`GunClips.find`).
 - **Reload:** both guns are lowered (`1hpunequip`) and brought back (`1hpequip`), stretched to the length of
@@ -1948,8 +1952,8 @@ Skyrim attaches an equipped AMMO's model to the actor at the node its NIF
 names in the `Prn` NiStringExtraData (Oblivion arrows carry `Quiver`,
 remapped to `QUIVER`); a NIF without one attaches at the skeleton root, so
 FNV's ammo boxes, which never hang on an actor in FNV and carry no `Prn`,
-appeared at the player's feet and outside the QUIVER node FalloutRuntime culls
-for a gun holder. The wearable plan now flags every `AMMO` record's
+appeared at the player's feet. The wearable plan now flags every `AMMO` record's
 `Model.MODL` (`QUIVER`), and `convert_prn` gives such a root without an
 authored `Prn` the value `QUIVER` with no seating transform or inventory
-marker, so the box sits under the node the DLL hides.
+marker, so the box sits under the quiver. LegacyRuntime hides it
+there ([no quiver](tes_runtime_guns.md#quiver)).

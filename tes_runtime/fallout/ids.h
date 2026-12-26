@@ -56,6 +56,8 @@ constexpr std::uint64_t kAnimStringTable = 11437;
 // weapon-type and attack-state checks. A null ammo reads the shooter's
 // current ammo.
 constexpr std::uint64_t kWeaponFire = 18102;
+// bool IsGodMode() (0x737910): the byte `tgm` sets; the player's UseAmmo (vtable +0x690, VR +0x6a0) asks it first.
+constexpr std::uint64_t kIsGodMode = 40501;
 
 // InventoryEntryData* AIProcess::GetEquippedObject(process, bool left)
 // (0x6b37f0): the entry whose first qword is the equipped form.
@@ -84,6 +86,11 @@ constexpr std::uint64_t kUnequipSpellNative = 54669;
 // The combat AI's ranged-weapon item factory, and TESForm -> its BGSEquipSlot, which it files the item under.
 constexpr std::uint64_t kCombatRangedItem = 44890;
 constexpr std::uint64_t kEquipSlotOf = 14219;
+
+// ActorEquipManager::EquipObject(manager, actor, item, ExtraDataList*, count, slot, queue, force, sounds, applyNow)
+// (0x6c9820) and the manager's singleton pointer: the one equip that names a hand (gun_pair_ammo.cpp).
+constexpr std::uint64_t kPairEquipObject = 38894;
+constexpr std::uint64_t kPairEquipManager = 400636;
 // That item's vtable, and the slot that rates it for a CombatController.
 constexpr std::uint64_t kCombatRangedItemVtable = 210299;
 constexpr std::size_t kCombatItemScoreSlot = 0x0c;
@@ -371,6 +378,10 @@ constexpr std::uint64_t kBipedPlaceAddon = 15677;
 // a queued model load's completion (0x18d290, id 13001) attaches each of the
 // 42 slots whose file has loaded through it. One caller, patched.
 constexpr std::uint64_t kBipedAttachObject = 15701;
+
+// Biped::AttachAmmo(Biped*, TESForm* ammo) (0x2154a0): files the equipped ammo in the last
+// entry (41) and attaches its model. Four callers, all patched.
+constexpr std::uint64_t kBipedAttachAmmo = 15688;
 
 // ---------------------------------------------------------------------------
 // Gun scripts (gun_script.cpp, docs/commentary/tes_runtime_guns.md#on-fire)
