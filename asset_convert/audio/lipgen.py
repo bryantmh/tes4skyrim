@@ -110,7 +110,10 @@ class LipWorker:
     def _run_loop(self, wav_path: Path, text: str) -> bool:
         """One job on the live process (started with this job's argv when absent or the frame is too long)."""
         frame = str(wav_path).encode(_ANSI, 'replace') + b'\0' + text.encode(_ANSI, 'replace') + b'\0'
-        return self._loop.run(frame if len(frame) <= FRAME_MAX else None, [self.exe, str(wav_path), text])
+        try:
+            return self._loop.run(frame if len(frame) <= FRAME_MAX else None, [self.exe, str(wav_path), text])
+        except OSError:
+            return False
 
     def close(self) -> None:
         """End the live process, if any."""

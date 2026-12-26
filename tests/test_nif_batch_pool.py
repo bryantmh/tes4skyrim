@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from asset_convert.collision.mopp_bridge import BridgeUnavailable
 from asset_convert.nif import nif_batch
 
 #: Seconds a batch may take before the test calls it hung.
@@ -29,6 +30,13 @@ def die_on_seven(task):
     if task == 7:
         os._exit(3)
     return echo(task)
+
+
+def unavailable(task):
+    """Every task marks itself run in STOP_DIR, then stops the build."""
+    open(os.path.join(os.environ['STOP_DIR'], str(task)), 'w').close()
+    time.sleep(0.05)
+    raise BridgeUnavailable('no bridge')
 
 
 def _run(worker):
@@ -61,3 +69,11 @@ def test_dead_worker_raises():
     if state == 'hung':
         pytest.fail('batch hung after a worker died')
     assert state == 'raised' and isinstance(rest[0], BrokenProcessPool)
+
+
+def test_a_stop_reaches_the_caller_and_cancels_the_queue(tmp_path, monkeypatch):
+    """BridgeUnavailable crosses the pool with its message, and most of the 40 tasks never run."""
+    monkeypatch.setenv('STOP_DIR', str(tmp_path))
+    state, exc = _run(unavailable)
+    assert state == 'raised' and isinstance(exc, BridgeUnavailable) and str(exc) == 'no bridge'
+    assert len(os.listdir(tmp_path)) < 20

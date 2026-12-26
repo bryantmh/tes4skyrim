@@ -1020,6 +1020,27 @@ process; the next job starts a new one, and all 75 real jobs still matched when 
 crashing jobs were mixed in. Another thread, a path outside the ANSI code page, or
 an unknown build runs one process per job as before.
 
+<a id="mopp-bridge-unavailable"></a>
+
+## A bridge that cannot run stops the conversion (2026-12-26)
+
+**Code:** `asset_convert/collision/mopp_bridge.py` (`BridgeUnavailable`), `core/job_loop.py`
+(`JobLoop.run`), `asset_convert/nif/nif_batch.py` (`batch_results`), `convert_pipeline.py` (`main`).
+
+Windows Defender quarantined the patched copy in `<data>/temp` during an Oblivion.esm
+build. Every launch failure read as "this hull has no MOPP", so 216 of 5,393 meshes
+with mesh collision were written without it and the run still reported 0 errors.
+
+- **A job that fails** (degenerate hull, bridge crash) still returns None: the scaled
+  retry and the drop above are unchanged.
+- **An exe that cannot be started** (missing, blocked, quarantined) raises `OSError`
+  from `JobLoop.run`. It is tried again after 0.5 s and 2 s, because a machine short of
+  handles recovers, then `BridgeUnavailable` ends the run with exit code 1.
+- `BridgeUnavailable` is a `BaseException`, as the per-mesh `except Exception` handlers
+  (mesh worker, beast variants, SpeedTree trunks, creature parts, hair) exist to carry
+  on past one bad mesh, and this is not one.
+- The mesh pool cancels its queued meshes, or each would first wait out its own retries.
+
 ## Constrained objects: chains, swinging traps, gates, trigger phantoms (2026-07-15)
 <a id="constrained-objects-chains-swinging-traps"></a>
 Besides the non-T rotation root cause above, the "chains/traps look right but never move when touched/grabbed" cluster had four more independent causes, all in `asset_convert/collision/collision.py`:

@@ -264,7 +264,8 @@ def _run_batch(work_args, stats, skipped_list, mesh_path, workers,
 
 def batch_results(batch, size, scan_dir, worker=None):
     """Each `worker` result (default `_batch_worker`) of one batch, in finishing order: from a gated pool of
-    `size`, or serially when `size` is 1. A worker process that dies raises BrokenProcessPool.
+    `size`, or serially when `size` is 1. A worker process that dies raises BrokenProcessPool; whatever ends the
+    batch early cancels the tasks not yet started.
 
     See: docs/commentary/asset_convert_nif_core.md#dead-worker-hangs-pool
     """
@@ -278,7 +279,11 @@ def batch_results(batch, size, scan_dir, worker=None):
     finished = queue.Queue()
     with init_once_pool(size, nif_log_capture_init, (ns, scan_dir)) as pool:
         threading.Thread(target=_feed, args=(pool, worker, gate, finished), daemon=True).start()
-        yield from _collect(gate, finished)
+        try:
+            yield from _collect(gate, finished)
+        except BaseException:
+            pool.shutdown(cancel_futures=True)
+            raise
 
 
 def _feed(pool, worker, gate, finished) -> None:

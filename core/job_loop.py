@@ -78,14 +78,15 @@ class JobLoop:
 
         `frame` goes to the live process. Without one (or when `frame` is None) a new process
         starts: with `start_argv`, which then carries the job itself, or bare, and is sent `frame`.
+        Raises OSError when the exe cannot be started, which says nothing about the job.
         """
         sent = frame is not None and self._proc is not None and self._proc.poll() is None and self._send(frame)
+        if not sent:
+            self.close()
+            self._start(start_argv or [self.exe])
         try:
-            if not sent:
-                self.close()
-                self._start(start_argv or [self.exe])
-                if start_argv is None and not self._send(frame):
-                    raise OSError('job loop closed its input')
+            if not sent and start_argv is None and not self._send(frame):
+                raise OSError('job loop closed its input')
             done = self._done.get(timeout=self.timeout)
         except (queue.Empty, OSError):
             done = None

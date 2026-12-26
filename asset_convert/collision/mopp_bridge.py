@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 import uuid
 
 from asset_convert import paths
@@ -19,6 +20,8 @@ from core.tool_paths import tool_temp
 
 #: Seconds one bridge job may take.
 BRIDGE_TIMEOUT = 300
+#: Seconds to wait before each new try of a bridge that did not start (a machine briefly out of handles recovers).
+RETRY_WAITS = (0.5, 2.0)
 #: SHA-1 of the bridge build LOOP_PATCH is written for.
 LOOP_BUILD_SHA1 = '1419672e4301187e51159bec9f8e17b9474b7594'
 #: (file offset, bytes) runs of the job loop patch. See: docs/commentary/asset_convert_collision.md#mopp-bridge-job-loop
@@ -39,6 +42,14 @@ FRAME_MAX = 0xbc0
 #: This process's looping bridge: [JobLoop, or False for an unknown build; None until first use].
 _LOOP = [None]
 _LOOP_LOCK = threading.Lock()
+
+
+class BridgeUnavailable(BaseException):
+    """The bridge itself cannot run, so no mesh can get collision and the conversion must stop.
+
+    Not an Exception: the per-mesh handlers would otherwise drop the collision and carry on.
+    See: docs/commentary/asset_convert_collision.md#mopp-bridge-unavailable
+    """
 
 
 def _make_loop():
@@ -72,16 +83,30 @@ def _run_job(tmp_in: str, tmp_out: str) -> bool:
     return result.returncode == 0
 
 
+def _run_job_retrying(tmp_in: str, tmp_out: str) -> bool:
+    """`_run_job`, tried again after each of RETRY_WAITS when the exe cannot run; then BridgeUnavailable."""
+    for wait in (*RETRY_WAITS, None):
+        try:
+            return _run_job(tmp_in, tmp_out)
+        except OSError as exc:
+            if wait is None:
+                raise BridgeUnavailable(
+                    f'The Havok collision tool could not run ({exc}). Without it converted meshes have no '
+                    'collision, so the conversion was stopped. Antivirus software may have blocked or '
+                    f'quarantined it: exclude {paths.DATA_ROOT} (and {paths.MOPP_BRIDGE.parent}), then run '
+                    'this step again.') from exc
+            time.sleep(wait)
+
+
 def run_mopp_bridge(vertices, triangles, shape_keys):
     """Run the Havok MOPP bridge over an indexed triangle soup.
 
     vertices: [(x, y, z), ...] havok units; triangles: [(a, b, c), ...];
     shape_keys: engine shape key per triangle (unique).
     Returns the report dict (mopp_origin/mopp_scale/mopp_data_hex/
-    welding_info), or None on any failure.
+    welding_info), or None when the bridge cannot build this soup.
+    Raises BridgeUnavailable when the bridge itself cannot run.
     """
-    if not paths.MOPP_BRIDGE.exists():
-        return None
     temp_dir = tool_temp(paths.DATA_ROOT / 'temp')
     uid = uuid.uuid4().hex
     tmp_in = os.path.join(temp_dir, f'moppbridge_{uid}.json')
@@ -93,7 +118,7 @@ def run_mopp_bridge(vertices, triangles, shape_keys):
                 'triangles': [i for tri in triangles for i in tri],
                 'shape_keys': list(shape_keys),
             }))
-        if not _run_job(tmp_in, tmp_out) or not os.path.exists(tmp_out):
+        if not _run_job_retrying(tmp_in, tmp_out) or not os.path.exists(tmp_out):
             return None
         with open(tmp_out, 'r', encoding='utf-8') as f:
             report = json.load(f)

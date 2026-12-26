@@ -75,6 +75,7 @@ from asset_convert.sources.mod_pack import pack_companions, pack_remaster
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
+from asset_convert.collision.mopp_bridge import BridgeUnavailable
 from asset_convert.nif.twin_meshes import build_new_twins
 from asset_convert.video_redguard import convert_redguard_movies
 from asset_convert.remaster import install as remaster_install
@@ -1375,6 +1376,9 @@ def main():
     code = 1
     try:
         code = _run_pipeline()
+        return code
+    except BridgeUnavailable as exc:
+        print(f"\nERROR: {exc}\nPipeline stopped.")
         return code
     except SystemExit as exc:
         # argparse exits this way for --help and for a bad flag.  Record the
