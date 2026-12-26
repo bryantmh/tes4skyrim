@@ -75,22 +75,19 @@ def test_no_interface_callback_returns_a_value():
 
 
 def test_a_finished_lod_rescan_never_reopens_a_closed_dialog():
-    """Reset rescans on a worker; pressing Done before it ends, or opening another list, must not show it."""
+    """Reset rescans on a worker; pressing Done before it ends must not show it."""
     from types import SimpleNamespace
 
     from core.gui.loadorder_view import LoadOrderView
 
     painted = []
-    lod, markers = SimpleNamespace(dialog="lod"), SimpleNamespace(dialog="markers")
     view = SimpleNamespace(ctx=SimpleNamespace(ui=SimpleNamespace(dialog="")), edit="old",
                            _paint_lod=lambda: painted.append(True))
-    LoadOrderView._reset_read(view, lod)
+    LoadOrderView._reset_read(view, "new")
     assert (view.ctx.ui.dialog, view.edit, painted) == ("", "old", [])
-    view.ctx.ui.dialog = "markers"
-    LoadOrderView._reset_read(view, lod)
-    assert (view.edit, painted) == ("old", [])
-    LoadOrderView._reset_read(view, markers)
-    assert (view.edit, painted) == (markers, [True])
+    view.ctx.ui.dialog = "lod"
+    LoadOrderView._reset_read(view, "new")
+    assert (view.edit, painted) == ("new", [True])
 
 
 def test_a_plugin_unticked_in_the_lod_dialog_stays_unticked_when_reread(monkeypatch):
@@ -137,28 +134,6 @@ def test_lod_ticks_follow_the_morrowind_mode(monkeypatch):
     assert loadorder.LodPick(hybrid).checked() == ["Morrowind.esm", "Tribunal.esm", "TR_Mainland.esm"]
     morroblivion = Session(cfg={"morrowindSource": "morroblivion", "lodChoice": saved})
     assert loadorder.LodPick(morroblivion).checked() == ["Morrowind_ob.esm", "TR_Mainland.esm"]
-
-
-def test_quest_markers_choose_plugins_as_lod_does(monkeypatch):
-    """Unticking a master greys out its dependents; Done builds only the rest, and the choice survives a launch."""
-    from core.gui import loadorder
-
-    names = ["Morrowind.esm", "Tribunal.esm", "Arktwend_English.esm"]
-    monkeypatch.setattr(loadorder, "tes3_plugin_files",
-                        lambda out: [(n, None, None) for n in names + ["Tamriel_Data.esm"]])
-    monkeypatch.setattr(loadorder, "quest_plugins", lambda out, plugins: [n for n in plugins if n in names])
-    monkeypatch.setattr(loadorder, "create_lod_order", lambda plugins, export: list(plugins))
-    monkeypatch.setattr(loadorder, "_dependents", lambda n: {"Morrowind.esm": {"Tribunal.esm"}})
-    monkeypatch.setattr(loadorder, "masters_first", lambda plugins, masters_of: list(plugins))
-    session = Session(cfg={})
-    pick = loadorder.MarkerPick(session)
-    pick.toggle_plugin(0, False)
-    assert pick.plugin_rows() == [("Morrowind.esm", False, True), ("Tribunal.esm", False, False),
-                                  ("Arktwend_English.esm", True, True)]
-    assert pick.confirm(session) == "" and session.selection.marker_plugins == ["Arktwend_English.esm"]
-    sel = session.selection
-    launched = Session(cfg={"markerChoice": {"order": sel.marker_order, "off": sel.marker_off}})
-    assert loadorder.MarkerPick(launched).checked() == ["Arktwend_English.esm"]
 
 
 def _lod_view(rows, plugin_status):

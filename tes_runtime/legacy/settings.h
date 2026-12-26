@@ -28,6 +28,7 @@ inline constexpr IniSetting kGunsZoomKey{"Guns", "ZoomKey", 0x02, true};      //
 inline constexpr IniSetting kGunsBashKey{"Guns", "BashKey", 'V', true};
 inline constexpr IniSetting kDismembermentEnabled{"Dismemberment", "Enabled", 0, false};
 inline constexpr IniSetting kDeferredMovement{"Stability", "DeferredMovement", 0, false};
+inline constexpr IniSetting kQuestMarkers{"QuestMarkers", "Enabled", 0, false};
 inline constexpr IniSetting kConditionEnabled{"Condition", "Enabled", 1, false};
 inline constexpr IniSetting kConditionSkyrim{"Condition", "SkyrimWeapons", 0, false};
 inline constexpr IniSetting kConditionRepairKey{"Condition", "RepairKey", 'X', true};

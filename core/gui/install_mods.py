@@ -38,7 +38,6 @@ NOT_MODS = frozenset({FINISHED_DIR_NAME.lower(), "zzz merged sibling lod"})
 ROLES = {"TESRuntime": "SKSE runtime", "CreatureRuntime": "Creature runtime", "HavokWorldSize": "Havok world size",
          "TESGameSelect": "Start mod", "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
          "Body Slots Patch": "Body patch", "Quest Journal Stage Text": "Journal patch",
-         "Quest Markers": "Quest markers",
          HYBRID_MOD: "Morroblivion assets", REDGUARD_OVERHAUL: "Redguard models",
          **dict.fromkeys(REMASTERED_ITEMS.values(), "Item models")}
 #: Seconds of slack when a zip's time is compared with its files' (the two clocks differ by under 2 s).

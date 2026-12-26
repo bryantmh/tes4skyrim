@@ -86,8 +86,9 @@ Morrowind's character sheet, level-ups and attributes come along too; they can b
 Morroblivion mode needs a compatibility patch, which TESRACT builds for you from your Morrowind
 `Data Files` (convert `Morrowind_ob.esm` first). Changing the mode later offers to rebuild it.
 
-The optional **Quest markers** mod (under Shared mods) puts a compass marker on the NPC each
-Morrowind journal objective sends you to.
+Morrowind's quests have no compass markers, as in the original. To add them (Morrowind, Tribunal, Bloodmoon,
+Tamriel Rebuilt, Arktwend, Myar Aranath and Redguard), turn on **Quest markers** on the LegacyRuntime MCM page,
+or set `Enabled = 1` under `[QuestMarkers]` in `SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`.
 
 ---
 
@@ -171,16 +172,15 @@ TESRACT walks through five steps, down its left side:
    - **Masters**: flags big converted plugins as masters. A plugin that is not a master has every reference
      always loaded, and past about a million of them the game hangs on the main menu.
    - **Distant LOD**: the distant view of the converted worlds, one mod for every worldspace.
-   - Optional: **Oblivion UI** (message boxes and cursor in Oblivion's art, read from your Oblivion install)
-     and **Quest markers** (see [Morrowind](#morrowind)).
+   - Optional: **Oblivion UI** (message boxes and cursor in Oblivion's art, read from your Oblivion install).
 5. **Install & play** installs every mod into Mod Organizer 2 or Vortex (hardlinked, so it costs no disk
    space on the same drive), or zips them into `output/Finished Mods/` for a manual install. Then start the
    game through SKSE (`skse64_loader.exe`, or your mod manager's SKSE button) and pick your world from the
    new-game menu.
 
 Each converted game or mod is a folder in `output/`; the shared mods are `TESRuntime`, `Body Slots Patch`,
-`TESGameSelect`, `Quest Journal Stage Text`, `AutoConvertLOD` (install it after the mods it covers),
-`Oblivion UI` and `Quest Markers`. The rest of `output/` is working space.
+`TESGameSelect`, `Quest Journal Stage Text`, `AutoConvertLOD` (install it after the mods it covers)
+and `Oblivion UI`. The rest of `output/` is working space.
 
 If you'd like to use modded source-game models or textures, copy your modded files (`meshes/`, `textures/`)
 into `export/<plugin name>/`: a file there wins over the game's own copy.

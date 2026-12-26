@@ -3,10 +3,10 @@
 **Code:** `tes_runtime/legacy/settings.{h,cpp}`, `tes_runtime/mcm/LegacyRuntimeMCM.psc`,
 `tools/release/make_runtime_mcm.py`, `tools/release/package_runtime_dll.py`.
 
-`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds eleven settings: `[CharacterSheet]`
+`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds twelve settings: `[CharacterSheet]`
 `Enabled`, `SkillCap` and `Hotkey`, `[Guns]` `ReloadKey`, `ZoomKey` and `BashKey`, `[Dismemberment]`
-`Enabled`, `[Condition]` `Enabled`, `SkyrimWeapons` and `RepairKey`, and `[Stability]`
-`DeferredMovement`. `settings.h` names each once, with the value it has when unset, and every reader goes
+`Enabled`, `[Condition]` `Enabled`, `SkyrimWeapons` and `RepairKey`, `[Stability]`
+`DeferredMovement`, and `[QuestMarkers]` `Enabled`. `settings.h` names each once, with the value it has when unset, and every reader goes
 through it.
 
 ## <a id="mcm-page"></a>The MCM page
@@ -58,6 +58,7 @@ load and again whenever the MCM writes one, on the Papyrus thread:
 | `Dismemberment.Enabled` | the hooks install either way; off, nothing severs and a 3D load re-severs nothing; back on, loaded actors get their severed parts back ([dismemberment](asset_convert_falloutnv.md#setting)) |
 | `Condition.Enabled`, `Condition.SkyrimWeapons` | read by every hook; off, no weapon or armor wears, every damage, rating and price is the engine's, and the smiths' Repair topics go away. Conditions already worn are kept ([weapon and armor condition](tes_runtime_condition.md)) |
 | `Condition.RepairKey` | the key polled while the inventory is open |
+| `QuestMarkers.Enabled` | written into every loaded `TES4QuestMarkers` global, which the markers are gated on ([quest markers](tes_runtime_quest_markers.md)) |
 | `Stability.DeferredMovement` | the hooks install either way; off, a far-away actor the full movement pool turns away runs inline as the engine does ([movement queue](tes_runtime_movement_queue.md#the-fix)) |
 
 A setting whose feature is not installed (no Morrowind game loaded, so no sheet) still reads

@@ -102,6 +102,7 @@ from .dialogue.talking_lists_falloutnv import build_talking_lists
 from .dialogue.conversation_scenes_falloutnv import plan_conversations
 from .dialogue.converter import build_npc_to_vtyp_map
 from .dialogue.force_greets import dial_index, write_force_greet_quest
+from .dialogue.quest_markers import index_quest_markers
 from core.plugin_masters import is_redguard_export, is_tes3_export
 from .dialogue.say_topics import (FORCE_GREET_SLOTS, build_force_flee_slots,
                                    build_force_greet_slots)
@@ -954,9 +955,8 @@ def _prescan_mesh_caches(export_dir: str, plugin_out_dir: str, _step_done):
     _step_done('mesh bounds + collision caches')
 
 
-def _prescan_furniture_and_actors(by_type: dict, ctx, writer, export_dir: str, _step_done,
-                                  out_root: str = None):
-    """Load furniture seat lists, objective text and the actor indexes.
+def _prescan_furniture_and_actors(by_type: dict, ctx, writer, export_dir: str, _step_done, st):
+    """Load furniture seat lists, objective text, quest marker targets and the actor indexes.
 
     FURN MNAM/FNPR must index the converted NIF's clustered seat
     positions, and re-origined furniture REFRs need z compensation.
@@ -973,7 +973,9 @@ def _prescan_furniture_and_actors(by_type: dict, ctx, writer, export_dir: str, _
     _step_done('objective text')
 
     from .actors.indexes import build_actor_indexes
-    build_actor_indexes(by_type, writer, export_dir, ctx, _step_done, out_root)
+    index_quest_markers(by_type, writer, export_dir, os.path.basename(st.output_path),
+                        getattr(ctx, 'master_export', None))
+    build_actor_indexes(by_type, writer, export_dir, ctx, _step_done, os.path.dirname(st.plugin_out_dir))
 
 
 def _prescan_forced_lists(ctx, writer) -> tuple:
@@ -1398,7 +1400,7 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
                             os.path.basename(st.output_path), st.num_tes4_masters, _step_done)
     _prescan_mesh_caches(export_dir, st.plugin_out_dir, _step_done)
     create_recipes(writer, by_type, getattr(ctx, 'master_export', None))
-    _prescan_furniture_and_actors(by_type, ctx, writer, export_dir, _step_done, os.path.dirname(st.plugin_out_dir))
+    _prescan_furniture_and_actors(by_type, ctx, writer, export_dir, _step_done, st)
     st.pack_plan, st.pack_ctx, st._script_vars = _prescan_package_plan(
         by_type, ctx, writer, st.fid_to_edid, _step_done, lists)
     _attach_pack_xref(st, by_type, ctx)

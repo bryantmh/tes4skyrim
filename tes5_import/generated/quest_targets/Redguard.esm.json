@@ -1,0 +1,118 @@
+{
+ "quests": {
+  "RGQuestStartingOut": {
+   "1": [
+    "RGTOBIAS"
+   ]
+  },
+  "RGQuestArchmagesRing": {
+   "1": [
+    "RGNIDAL"
+   ],
+   "2": [
+    "RGMARIAH"
+   ],
+   "3": [
+    "RGDEADVOAKind"
+   ]
+  },
+  "RGQuestRuins": {
+   "1": [
+    "RGDoorDwarvenRuins52"
+   ]
+  },
+  "RGQuestHaylesSoul": {
+   "1": [
+    "RGCOYLE"
+   ],
+   "2": [
+    "RGCOYLE"
+   ],
+   "3": [
+    "RGAct_ISLAND_GYPPUZLEDownRock"
+   ],
+   "4": [
+    "RGSpotOBSERVE18"
+   ]
+  },
+  "RGQuestNgastasAmulet": {
+   "1": [
+    "RGNGASTA@RGNECRISLEXN3Y1"
+   ],
+   "2": [
+    "RGRICHTON@RGPALACE"
+   ],
+   "3": [
+    "RGKOTARO"
+   ]
+  },
+  "RGQuestCatacombs": {
+   "1": [
+    "RGDoorCatacombs41"
+   ]
+  },
+  "RGQuestLeague": {
+   "1": [
+    "RGAct_ISLAND_LH_PYREPyre",
+    "RGAct_ISLAND_LH_LEVRLever"
+   ],
+   "2": [
+    "RGURIK"
+   ],
+   "3": [
+    "RGLAKENE"
+   ],
+   "4": [
+    "RGChestROLLOCHTown"
+   ],
+   "5": [
+    "RGAct_ISLAND_XEYEGLASGlassMonocleRemoved",
+    "RGPRNELL"
+   ],
+   "6": [
+    "RGURIK"
+   ],
+   "7": [
+    "RGDoorBloodOnJournalLock54"
+   ]
+  },
+  "RGQuestFlask": {
+   "1": [
+    "RGJOTO"
+   ],
+   "3": [
+    "RGDoorStoreroom17"
+   ],
+   "4": [
+    "RGMAIKO"
+   ]
+  },
+  "RGQuestIszara": {
+   "1": [
+    "RGNGASTA@RGNECRTOWR"
+   ],
+   "2": [
+    "RGNGASTA@RGNECRTOWR"
+   ],
+   "3": [
+    "RGVILEKIDKind"
+   ],
+   "4": [
+    "RGISZARA"
+   ]
+  },
+  "RGQuestSoulGem": {
+   "1": [
+    "RGDRAGONKind"
+   ]
+  },
+  "RGQuestRazePalace": {
+   "1": [
+    "RGSABAN"
+   ],
+   "3": [
+    "RGRICHTON@RGEXTPALACX3Y4"
+   ]
+  }
+ }
+}

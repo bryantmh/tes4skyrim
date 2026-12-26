@@ -58,6 +58,7 @@ GLOBALS = (
     ("ConditionSkyrim", "LegacyRuntime_ConditionSkyrim", 0x01000809),
     ("ConditionRepairKey", "LegacyRuntime_ConditionRepairKey", 0x0100080A),
     ("GunsBashKey", "LegacyRuntime_GunsBashKey", 0x01000813),
+    ("QuestMarkers", "LegacyRuntime_QuestMarkers", 0x01000814),
 )
 
 #: The archive paths of the plugin, its .seq and the compiled script.

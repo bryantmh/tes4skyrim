@@ -3188,53 +3188,6 @@ Bloodmoon, 2,599 adjacent page transitions):
 Cross-journal steps prove even less: Mehra Milo's topics are gated only on
 `A1_V_VivecInformants >= 1`, which holds after the first of four informants.
 
-### <a id="quest-markers"></a>Quest markers point at the NPC whose line a page opens up and that moves the journal on
-
-**Code:** `tools/release/build_quest_markers.py`; GUI: Shared mods, optional extra "Quest markers".
-
-An optional shared mod, `output/Quest Markers/`, with one `Quest Markers.esp` that masters every converted
-plugin with TES3 dialogue (and their masters). A journal page's objective gets a target on each NPC with an INFO
-that
-- has an `Actor`;
-- has a journal condition on that journal that holds at the page and fails at the page before
-  (or at 0 for the first page), so the page opens the line up;
-- has a result script that writes a later page of the same journal (comments skipped).
-
-Every part is authored data, and the target is the NPC who takes the quest on. Measured over the
-whole build (MW, Tribunal, Bloodmoon, Arktwend, Sky_Main, TR, the Morroblivion patch): 3,450 of
-13,151 pages get a marker, 2,991 of them on one NPC. Two rules were measured and dropped:
-- **Any line the page opens up** marked 9,154 pages, up to 6+ NPCs each. These were mostly
-  reminders: "Speak with Sul-Matuul" pointed at Caius and Huleeya.
-- **Cross-journal steps** were not used, for the reason in
-  [objective-completion](#objective-completion).
-
-Pages that no step is gated on get no marker. That covers every Mehra Milo page: her lines are
-gated on `A1_V_VivecInformants` or on her script variable `travelDone`.
-
-**Layout.** The plugin overrides each marked journal QUST, copied from the last plugin that loads the
-journal's owner and writes it, as vanilla lays it out:
-- per objective, a `QSTA` (alias index, then 0) right after its `NNAM`;
-- `ANAM` set to the alias count;
-- one forced-reference alias per NPC: `ALST ALID FNAM ALFR VTCK(0) ALED`, vanilla's commonest
-  order (2,113 of Skyrim.esm's forced aliases).
-
-`FNAM` is Optional (0x2), so a reference that cannot fill never stops the journal quest starting.
-The reference is the one the runtime already commands by id (`refs_formid.txt`). Converted NPC
-references are persistent (flag 0x400), so the marker finds them in unloaded cells.
-
-A journal's markers are read over every plugin that loads its owner, so an expansion's lines count
-toward its master's journals. Being one shared plugin, it needs every plugin it masters installed, so it covers only the plugins
-ticked in its Plugins dialog (`--plugins`): Morrowind, Tribunal, Bloodmoon, Tamriel_Data, TR_Mainland
-and Sky_Main mark 1,312 quests with 7 masters, against 1,343 and 12 for every plugin in the output
-(Arktwend and the Morroblivion patch add Dragonborn, Oblivion.esm and Morrowind_ob.esm). The patch
-belongs to Morroblivion mode only: it carries Tribunal's journals under its own name, so building it
-beside the vanilla masters took all 59 of Tribunal's journals away from Tribunal. The GUI reads
-it as out of date when its built masters are not the ticked plugins, or when any plugin it reads, or its staged
-dialogue, is newer than the built mod.
-
-Aliases fill when a quest starts. A quest already running in a save before the mod was installed
-starts with no aliases, so its markers appear only once the quest restarts.
-
 ### <a id="quest-names"></a>A journal with no QSTN takes its name from UESP
 
 **Code:** `quest_morrowind.py:quest_name`, `tools/generators/gen_morrowind_quest_names.py`

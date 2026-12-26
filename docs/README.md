@@ -49,6 +49,7 @@ What a format or contract IS. Stable; no dates, no status.
 | [skyrim_mountable_actor.md](reference/skyrim_mountable_actor.md) | What makes a Skyrim actor mountable |
 | [swf_as2_bytecode.md](reference/swf_as2_bytecode.md) | SWF tag stream and AVM1 actions; how to trace a UI data path |
 | [tes4_record_definitions.md](reference/tes4_record_definitions.md) | TES4 (Oblivion) Complete Binary Record Definitions |
+| [quest_target_guide.md](reference/quest_target_guide.md) | Choosing and checking what a quest marker points at: the rules the writing agents follow |
 | [tes5_import_architecture.md](reference/tes5_import_architecture.md) | `tes5_import/` architecture — read this BEFORE writing any code here |
 | [tes5_binary_format.md](reference/tes5_binary_format.md) | Skyrim SE (TES5/SSE) Binary File Format — Exact Layout |
 | [tes_runtime_fragments.md](reference/tes_runtime_fragments.md) | CreatureRuntime animation cache fragments — the schema any mod emits |
@@ -135,6 +136,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes_runtime_guns.md](commentary/tes_runtime_guns.md) | tes_runtime/legacy/fire.cpp - the gun shot, reload key and ammo restriction in FalloutRuntime |
 | [tes_runtime_movement_queue.md](commentary/tes_runtime_movement_queue.md) | tes_runtime/legacy/movement_queue.cpp - the freeze when more far-away actors move at once than the engine's 1024-node movement pool holds, and the deferred drain that fixes it |
 | [tes_runtime_settings.md](commentary/tes_runtime_settings.md) | tes_runtime/legacy/settings.cpp, tes_runtime/mcm/, tools/release/make_runtime_mcm.py - LegacyRuntime.ini's settings, applied live, and their SkyUI MCM page talking to the DLL by mod events |
+| [tes_runtime_quest_markers.md](commentary/tes_runtime_quest_markers.md) | Quest markers for Redguard and Morrowind-format games: the gate, the MCM switch, how targets are authored |
 | [tes_runtime_terminals.md](commentary/tes_runtime_terminals.md) | tes_runtime/legacy/terminal.cpp, tes_runtime/common/custom_menu.cpp - FO3/FNV terminals on Fallout's terminal screen, per the decompiled ComputersMenu |
 | [tes_runtime_journal.md](commentary/tes_runtime_journal.md) | tes_runtime/tes/journal_objectives.cpp, asset_convert/ui/journal_patch.py - a clicked quest objective shows its stage's text |
 | [version_upgrade_planning.md](commentary/version_upgrade_planning.md) | version.py - which steps a new release owes |

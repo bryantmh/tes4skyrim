@@ -12,7 +12,6 @@ from pathlib import Path
 from core.gui.config import (
     LOD_CHOICE_CONFIG_KEY,
     LOD_DETAIL_CONFIG_KEY,
-    MARKER_CHOICE_CONFIG_KEY,
     NAVMESH_GENERATOR_CONFIG_KEY,
     TWO_SIDED_AUTO,
     TWO_SIDED_CONFIG_KEY,
@@ -47,7 +46,7 @@ class Selection:
     """What the dialogs confirmed for this session; empty means "use the computed default"."""
 
     __slots__ = ("lod_plugins", "lod_order", "lod_off", "lod_worldspaces", "lod_force", "master_plugins",
-                 "marker_plugins", "marker_order", "marker_off", "convert_ui", "patch_plugins", "mesh_subdirs",
+                 "convert_ui", "patch_plugins", "mesh_subdirs",
                  "steps")
 
     def __init__(self):
@@ -58,9 +57,6 @@ class Selection:
         self.lod_worldspaces = []
         self.lod_force = False
         self.master_plugins = []
-        self.marker_plugins = []
-        self.marker_order = []
-        self.marker_off = []
         self.convert_ui = {"messagebox": True, "cursor": False}
         self.patch_plugins = []
         self.mesh_subdirs = []
@@ -103,19 +99,13 @@ class Session:
         self.selection = Selection()
         self.selection.master_plugins = list(cfg.get(MASTERS_CONFIG_KEY) or [])
         self.load_lod_choice()
-        self._load_order(MARKER_CHOICE_CONFIG_KEY, self.selection.marker_order, self.selection.marker_off)
-
-    def _load_order(self, key: str, order: list, off: list) -> dict:
-        """Fill `order` and `off` from the saved plugin choice `key`; the saved dict, {} when none."""
-        saved = self.cfg.get(key)
-        saved = saved if isinstance(saved, dict) else {}
-        order[:] = [str(n) for n in saved.get("order") or []]
-        off[:] = [str(n) for n in saved.get("off") or []]
-        return saved
 
     def load_lod_choice(self) -> None:
         """The saved LOD order, unticked plugins and Force; nothing saved leaves the computed default."""
-        saved = self._load_order(LOD_CHOICE_CONFIG_KEY, self.selection.lod_order, self.selection.lod_off)
+        saved = self.cfg.get(LOD_CHOICE_CONFIG_KEY)
+        saved = saved if isinstance(saved, dict) else {}
+        self.selection.lod_order[:] = [str(n) for n in saved.get("order") or []]
+        self.selection.lod_off[:] = [str(n) for n in saved.get("off") or []]
         self.selection.lod_force = saved.get("force") is True
 
     def save_lod_choice(self) -> None:
@@ -123,12 +113,6 @@ class Session:
         sel = self.selection
         choice = {"order": list(sel.lod_order), "off": list(sel.lod_off), "force": sel.lod_force}
         self.save(LOD_CHOICE_CONFIG_KEY, choice if sel.lod_order else None)
-
-    def save_marker_choice(self) -> None:
-        """Write the quest marker plugin order and unticked plugins to the config (empty: forget them)."""
-        sel = self.selection
-        self.save(MARKER_CHOICE_CONFIG_KEY,
-                  {"order": list(sel.marker_order), "off": list(sel.marker_off)} if sel.marker_order else None)
 
     def save(self, key: str, value) -> None:
         """Remember one setting and write it to the config file now."""

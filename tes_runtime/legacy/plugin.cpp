@@ -32,7 +32,7 @@ namespace tesruntime {
 
 namespace {
 
-constexpr UInt32 kPluginVersion = 1;
+constexpr UInt32 kPluginVersion = 2;
 
 // The id TESRuntime saved its journal records under, read back from the file
 // of a save made before LegacyRuntime (old_cosave.h).
@@ -43,7 +43,8 @@ std::string g_saveName;
 
 const std::vector<const Part*>& Parts() {
     static const std::vector<const Part*> parts = {&TesPart(), &FalloutPart(), &MorrowindPart(),
-                                                &ConditionPart(), &SpellmakingPart(), &LockSpellsPart()};
+                                                &ConditionPart(), &SpellmakingPart(), &LockSpellsPart(),
+                                                &QuestMarkersPart()};
     return parts;
 }
 

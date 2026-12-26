@@ -383,13 +383,6 @@ def _cmd_runtime_dll(session) -> list:
     return _with_out(_tool("tools", "release", "package_runtime_dll.py"), session.output)
 
 
-def _cmd_quest_markers(session) -> list:
-    """Build the optional shared quest marker plugin over the chosen Morrowind-format plugins."""
-    cmd = _with_out(_tool("tools", "release", "build_quest_markers.py"), session.output)
-    chosen = session.selection.marker_plugins
-    return cmd + ["--plugins"] + list(chosen) if chosen else cmd
-
-
 def _cmd_pack_lod(session) -> list:
     """Zip the baked AutoConvertLOD folder."""
     return _with_out(_tool("tools", "release", "pack_lod.py"), session.output)
@@ -435,7 +428,6 @@ def _cmd_body_patch(session) -> list:
 _CMD_FNS = {
     "package_start_mod": _cmd_start_mod,
     "package_runtime_dll": _cmd_runtime_dll,
-    "build_quest_markers": _cmd_quest_markers,
     "pack_lod": _cmd_pack_lod,
     "convert_ui": _cmd_convert_ui,
     "make_master": _cmd_make_master,
@@ -476,7 +468,6 @@ def _artifact_pack_lod():
 _ARTIFACTS = {
     "package_start_mod": lambda: "TESGameSelect",
     "package_runtime_dll": lambda: MOD_NAME,
-    "build_quest_markers": lambda: "Quest Markers",
     "convert_ui": _artifact_convert_ui,
     "pack_lod": _artifact_pack_lod,
     "modify_body_meshes": lambda: BODY_SLOTS_PATCH,
@@ -501,7 +492,7 @@ def _all_flags_done(stamp: str) -> bool:
 
 
 #: Actions whose result is read back off disk each time: their stamp's parts are `name:flag`.
-_READ_BACK = ("make_master", "package_runtime_dll", "build_quest_markers")
+_READ_BACK = ("make_master", "package_runtime_dll")
 
 
 def global_is_current(session, key: str, last_stamp: dict) -> bool:
@@ -558,14 +549,6 @@ def _stamp_runtime_dll(session) -> str:
     morrowind = bool(source_registry.directory_for(EXPORT_DIR, "Morrowind.esm"))
     parts = [f"{arc}:{int(same)}" for arc, same in packaged_state(folder)]
     return SEP.join(parts + [f"menus:{int(not morrowind or (folder / DIALOGUE_MENU).is_file())}"])
-
-
-def _stamp_quest_markers(session) -> str:
-    """Whether the marker mod was built after each chosen plugin was converted, and over that choice."""
-    from tools.release.build_quest_markers import built_state
-
-    rows = built_state(Path(session.out_root()), session.selection.marker_plugins or None)
-    return SEP.join(f"{name}:{int(done)}" for name, done in rows)
 
 
 def _convert_ui_wanted(ui, cur, ob_dir, sk_dir) -> list:
@@ -672,7 +655,6 @@ def _stamp_converted_set(session, key: str) -> str:
 _STAMP_FNS = {
     "package_start_mod": _stamp_start_mod,
     "package_runtime_dll": _stamp_runtime_dll,
-    "build_quest_markers": _stamp_quest_markers,
     "convert_ui": _stamp_convert_ui,
     "pack_lod": _stamp_pack_lod,
     "make_master": _stamp_make_master,

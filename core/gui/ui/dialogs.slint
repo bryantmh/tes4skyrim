@@ -134,22 +134,6 @@ component PickDialog inherits Sheet {
     }
 }
 
-// The plugin list Distant LOD and Quest markers share: tick, drag to reorder, All, None, Reset, Done.
-component PluginOrder inherits VerticalLayout {
-    spacing: 12px;
-    HorizontalLayout {
-        spacing: 6px;
-        Text { text: "Plugins"; font-weight: 600; color: Theme.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
-        Btn { text: "All"; small: true; clicked => { Ui.lod-all-plugins(true); } }
-        Btn { text: "None"; small: true; clicked => { Ui.lod-all-plugins(false); } }
-    }
-    PickList { rows: Ui.lod-plugins; reorder: true; toggled(i, on) => { Ui.lod-toggle-plugin(i, on); } moved(a, b) => { Ui.lod-move(a, b); } }
-    Footer {
-        Btn { text: "Reset"; clicked => { Ui.lod-reset(); } }
-        Btn { text: "Done"; kind: "primary"; clicked => { Ui.lod-accept(); } }
-    }
-}
-
 component LodDialog inherits Sheet {
     title: "Distant LOD";
     blurb: "Lower in the list wins where two plugins change the same land.";
@@ -164,14 +148,17 @@ component LodDialog inherits Sheet {
         detail: "Also offer worldspaces the plugins never gave distant LOD";
         Tick { checked: Ui.lod-force; label: "Worldspaces without distant land"; toggled(on) => { Ui.lod-set-force(on); } }
     }
-    PluginOrder { }
-}
-
-component MarkerDialog inherits Sheet {
-    title: "Quest markers";
-    blurb: "Lower in the list wins where two plugins change the same quest. The marker plugin needs every ticked plugin installed.";
-    sheet-width: 640px;
-    PluginOrder { }
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: "Plugins"; font-weight: 600; color: Theme.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+        Btn { text: "All"; small: true; clicked => { Ui.lod-all-plugins(true); } }
+        Btn { text: "None"; small: true; clicked => { Ui.lod-all-plugins(false); } }
+    }
+    PickList { rows: Ui.lod-plugins; reorder: true; toggled(i, on) => { Ui.lod-toggle-plugin(i, on); } moved(a, b) => { Ui.lod-move(a, b); } }
+    Footer {
+        Btn { text: "Reset"; clicked => { Ui.lod-reset(); } }
+        Btn { text: "Done"; kind: "primary"; clicked => { Ui.lod-accept(); } }
+    }
 }
 
 component ImportDialog inherits Sheet {
@@ -585,7 +572,6 @@ export component Dialogs {
     if Ui.dialog == "confirm": ConfirmDialog { width: root.width; height: root.height; }
     if Ui.dialog == "pick": PickDialog { width: root.width; height: root.height; }
     if Ui.dialog == "lod": LodDialog { width: root.width; height: root.height; }
-    if Ui.dialog == "markers": MarkerDialog { width: root.width; height: root.height; }
     if Ui.dialog == "import": ImportDialog { width: root.width; height: root.height; }
     if Ui.dialog == "mode": ModeDialog { width: root.width; height: root.height; }
     if Ui.dialog == "advanced": AdvancedDialog { width: root.width; height: root.height; }

@@ -49,7 +49,7 @@ from asset_convert.ui.item_icons import (GLYPH_MOVIE, SCRIPT_MOVIE, icon_movie,
                                          icon_movie_path, script_movie)
 from asset_convert.ui.scope_falloutnv import HOST_MOVIE as SCOPE_HOST_MOVIE, host_movie as scope_host_movie
 from asset_convert.ui.skyrim_skills import SKILL_TABLE, skill_table_text
-from output_layout import DATA_ROOT, write_mod_folder
+from output_layout import DATA_ROOT, FINISHED_DIR_NAME, write_mod_folder
 from core.chargen_source import CHARGEN_SOURCE_KEY, SHARED_CHARGEN, shared_lines
 from tools.generators.gen_morrowind_chargen_swf import (BIRTH_MOVIE, CLASS_MOVIE,
                                                         birth_window, class_window)
@@ -169,6 +169,18 @@ def item_icon_movies() -> list:
             (Path(icon_movie_path(GLYPH_MOVIE)), icon_movie(glyphs()))]
 
 
+def remove_quest_markers_mod(out_root: Path) -> None:
+    """Delete the Quest Markers mod an older build made: its copies of the quests hide the built-in markers.
+
+    See: docs/commentary/tes_runtime_quest_markers.md#old-mod
+    """
+    folder = Path(out_root) / "Quest Markers"
+    (folder / "Quest Markers.esp").unlink(missing_ok=True)
+    (Path(out_root) / FINISHED_DIR_NAME / "Quest Markers.zip").unlink(missing_ok=True)
+    if folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
+
+
 def package(out_root: Path, mod_name: str = MOD_NAME,
             export_root: Path = EXPORT_ROOT, choice: tuple = (None, None), chargen=None) -> int:
     """Write `mod_name`'s files as the mod folder <out_root>/<mod_name>,
@@ -213,6 +225,7 @@ def package(out_root: Path, mod_name: str = MOD_NAME,
         mcm = mcm_files()
         print(f"  MCM page: {'built' if mcm else 'the script did not compile, skipped'}")
         members += [(str(arc), data) for arc, data in mcm or []]
+        remove_quest_markers_mod(out_root)
     folder = write_mod_folder(out_root, mod_name, members, lambda _i, arc: print(f"  + {arc}"))
 
     print()

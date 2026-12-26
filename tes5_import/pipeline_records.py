@@ -41,6 +41,7 @@ from core.spawn_guard import init_once_pool
 from .registry import IMPORT_DISPATCH, TYPE_MAP
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.quest import compute_quest_priorities, convert_QUST, package_host
+from .dialogue.quest_markers import write_marker_sidecar
 from .packages.converter import convert_PACK_records, forces_greet, latches_when_done
 from .record_types.items import is_engine_form
 from .packages.done_latch import create_latch, latch_condition, latch_vmad, rest_vmad, rests_after_greeting
@@ -156,6 +157,7 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
         writer=st.writer,
         master_index=getattr(st.ctx, 'master_index', None) if st.ctx else None)
     tes3 = is_tes3_export(export_dir)
+    staged += write_marker_sidecar(st.output_path, st.writer.masters)
     staged += write_condition_sidecar(st.by_type, st.writer, st.output_path, tes3, is_fallout_source(),
                                       getattr(st.ctx, 'master_export', None))
     staged += write_enchanted_sidecar(st.by_type, st.writer, st.output_path, getattr(st.ctx, 'master_export', None))

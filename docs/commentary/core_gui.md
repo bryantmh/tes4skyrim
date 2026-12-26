@@ -590,19 +590,7 @@ empty.
 ## <a id="load-order"></a>Step 4, Shared mods
 
 The mods built once for every converted game: SKSE runtime, body slot patch, start mod, quest journal
-stage text, masters, distant LOD, and the optional extras: the Oblivion UI and
-[quest markers](morrowind_runtime.md#quest-markers). The quest marker mod is read back off disk: it is
-out of date while any Morrowind-format plugin it reads was converted after it was built, or while its
-plugin masters other plugins than the ticked ones and the masters they pull in. Its Plugins dialog is Distant LOD's plugin list
-(`loadorder.PluginOrder`, Slint `PluginOrder`): tick, reorder, All, None, Reset, Done, a master's
-dependents greyed while it is off, saved as `markerChoice` the way `lodChoice` is. It lists only plugins the Morrowind mode loads
-(`morrowind.mode_loads`: the compatibility patch in Morroblivion mode only, where it replaces Morrowind,
-Tribunal and Bloodmoon) that own a journal with a marker (`build_quest_markers.quest_plugins`). Working that out reads every
-plugin's dialogue, about 3 s, so the screen's background read does it once and keeps the answer for the
-session, keyed to the plugin and dialogue files' size and time; the dialog then opens in 0.3 s and
-closes in 0.1 s (measured in the GUI walk), where each had taken several seconds.
-A master left off the list, such as Tamriel_Data (three one-page `t_rules_*` journals, no marker), is
-still read and mastered when a ticked plugin needs it. Each is up to date while its stamp
+stage text, masters, distant LOD, and the optional Oblivion UI. Each is up to date while its stamp
 (`runner.global_is_current`) matches what it was built from. "Build ready" builds every included mod
 that is out of date, one after another, the journal patch last (in-process, `journal.build_journal_mod`).
 

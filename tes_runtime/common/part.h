@@ -50,5 +50,6 @@ const Part& MorrowindPart();
 const Part& ConditionPart();
 const Part& SpellmakingPart();
 const Part& LockSpellsPart();
+const Part& QuestMarkersPart();
 
 }  // namespace tesruntime

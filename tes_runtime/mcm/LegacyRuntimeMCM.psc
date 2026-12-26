@@ -14,6 +14,7 @@ GlobalVariable Property ConditionEnabled Auto
 GlobalVariable Property ConditionSkyrim Auto
 GlobalVariable Property ConditionRepairKey Auto
 GlobalVariable Property GunsBashKey Auto
+GlobalVariable Property QuestMarkers Auto
 
 int[] optionIds
 
@@ -22,12 +23,14 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[11]
+	optionIds = new int[12]
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	AddHeaderOption("Morrowind character sheet")
 	AddSetting(0)
 	AddSetting(1)
 	AddSetting(2)
+	AddHeaderOption("Morrowind and Redguard quests")
+	AddSetting(11)
 	AddHeaderOption("Fallout guns")
 	AddSetting(3)
 	AddSetting(4)
@@ -108,6 +111,8 @@ GlobalVariable Function SettingGlobal(int i)
 		return ConditionRepairKey
 	elseif i == 10
 		return GunsBashKey
+	elseif i == 11
+		return QuestMarkers
 	endif
 	return DeferredMovement
 EndFunction
@@ -133,6 +138,8 @@ string Function SettingName(int i)
 		return "Condition.RepairKey"
 	elseif i == 10
 		return "Guns.BashKey"
+	elseif i == 11
+		return "QuestMarkers.Enabled"
 	endif
 	return "Stability.DeferredMovement"
 EndFunction
@@ -158,6 +165,8 @@ string Function SettingLabel(int i)
 		return "Repair key"
 	elseif i == 10
 		return "Bash key"
+	elseif i == 11
+		return "Quest markers"
 	endif
 	return "Deferred far-away movement"
 EndFunction
@@ -183,6 +192,8 @@ string Function SettingInfo(int i)
 		return "Opens your repairs from the inventory. Using a repair hammer there does the same."
 	elseif i == 10
 		return "Bashes with the Fallout gun in your hands; held, a power bash."
+	elseif i == 11
+		return "Shows where an objective leads on the compass and the map, in the games that never had quest markers: Redguard, Morrowind and its mods. Other games' markers always show."
 	endif
 	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

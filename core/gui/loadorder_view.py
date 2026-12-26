@@ -31,10 +31,7 @@ ITEMS = (
 )
 #: Optional extras, built only when turned on.
 EXTRAS = (("ui", ("convert_ui",), "Oblivion UI", "Message boxes and menu cursor with Oblivion's art", "",
-           "Set up"),
-          ("markers", ("build_quest_markers",), "Quest markers",
-           "Compass markers on Morrowind journal objectives, on the NPC whose line the objective opens up "
-           "and that moves the quest on", "", "Plugins"))
+           "Set up"),)
 
 # ---------------------------------------------------------------------------
 #  The screen
@@ -86,9 +83,6 @@ class LoadOrderView:
 
         def _read():
             """Which actions are current, the LOD choice, and each worldspace's plugins and staleness."""
-            markers = loadorder.MarkerPick(session)
-            if session.selection.marker_order or session.included("markers"):
-                session.selection.marker_plugins[:] = markers.checked()
             current = {}
             for _k, actions, *_r in ITEMS + EXTRAS:
                 for action in actions:
@@ -210,7 +204,7 @@ class LoadOrderView:
             self.ctx.open_pick(OblivionUi(session, self))
             return
         scanned = {"masters": (loadorder.MasterPick, lambda pick: self.ctx.open_pick(Masters(pick, self))),
-                   "lod": (loadorder.LodPick, self._open_lod), "markers": (loadorder.MarkerPick, self._open_order)}
+                   "lod": (loadorder.LodPick, self._open_lod)}
         if key in scanned:
             read, show = scanned[key]
             self.ctx.work(lambda: read(session), show)
@@ -267,13 +261,9 @@ class LoadOrderView:
         ui.lod_details = model(lod_detail_labels())
         session = self.ctx.session
         ui.lod_detail = session.lod_detail if session.lod_detail >= 0 else LOD_DETAIL_DEFAULT
-        self._open_order(pick)
-
-    def _open_order(self, pick) -> None:
-        """Show the plugin-order dialog `pick` belongs to (Distant LOD or Quest markers)."""
         self.edit = pick
         self._paint_lod()
-        self.ctx.ui.dialog = pick.dialog
+        ui.dialog = "lod"
 
     def _paint_lod(self) -> None:
         """The LOD dialog's plugin list and its force tick."""
@@ -292,14 +282,13 @@ class LoadOrderView:
         self._paint_lod()
 
     def _lod_reset(self) -> None:
-        """Back to the computed order and every plugin (LOD: and no Force)."""
-        kind = type(self.edit)
-        kind.forget(self.ctx.session)
-        self.ctx.work(lambda: kind(self.ctx.session), self._reset_read)
+        """Back to the computed order, every plugin and no Force."""
+        loadorder.LodPick.forget(self.ctx.session)
+        self.ctx.work(lambda: loadorder.LodPick(self.ctx.session), self._reset_read)
 
     def _reset_read(self, pick) -> None:
         """Show the rescanned choice, if the dialog is still open (never reopen one the user closed)."""
-        if self.ctx.ui.dialog == pick.dialog:
+        if self.ctx.ui.dialog == "lod":
             self.edit = pick
             self._paint_lod()
 

@@ -83,8 +83,6 @@ TWO_SIDED_MODES = (TWO_SIDED_AUTO, TWO_SIDED_ON, TWO_SIDED_OFF)
 LOD_DETAIL_CONFIG_KEY = "lodDetail"
 #: conversion_config.json key for the LOD plugin choice: {"order": [...], "off": [...], "force": bool}.
 LOD_CHOICE_CONFIG_KEY = "lodChoice"
-#: conversion_config.json key for the quest marker plugin choice: {"order": [...], "off": [...]}.
-MARKER_CHOICE_CONFIG_KEY = "markerChoice"
 
 #: conversion_config.json key for the navmesh generator (core.navmesh_options.GENERATORS).
 NAVMESH_GENERATOR_CONFIG_KEY = "navmeshGenerator"
@@ -154,10 +152,6 @@ GLOBAL_ACTIONS = [
      "HavokWorldSize, from tes_runtime/dist) as the mod folder "
      "output/TESRuntime, ready to install like any converted plugin",
      "Pack SKSE Mod", 2),
-    ("build_quest_markers", "Build Quest Markers",
-     "Build output/Quest Markers: one optional plugin per converted Morrowind-format plugin, putting a "
-     "compass marker on the NPC each journal objective sends you to",
-     "Quest Markers", None),
     ("convert_ui", "Convert Oblivion UI",
      "Build the standalone Oblivion UI mod: Skyrim's message boxes and menu "
      "cursor reskinned with Oblivion's own art, read from your Oblivion "
