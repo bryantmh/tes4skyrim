@@ -1,0 +1,61 @@
+# MQ27 "Das Ablenkungsmanöver": the player takes the rowing boat to the galleon off Ostian (10 to 20). It leaves only
+# at night (MQ27BootScript: hour above 20.5 or below 6) and with the player on the stool at the stern;
+# he waits for the night in the house, as lions roam the shore.
+case mq27_boat
+until 300 GetStageDone MQ27 10
+rest 24 - GetCurrentTime >= 21
+console player.moveto MQ27Stool
+until 3000 GetStageDone MQ27 20
+end
+
+# Below deck the captain's order names Scotty (30); his key opens the captain's cabin with the powder barrels.
+case mq27_powder
+console player.moveto 001E075E
+activate 001E075E
+until 300 player.GetInCell MQ27SchiffUnterdeck == 1
+console player.moveto 001E06D9
+wait 10
+activate 001E06D9
+until 300 GetStageDone MQ27 30
+close Book Menu
+console player.moveto 001E071E
+activate 001E071E
+until 300 player.GetInCell MQ27SchiffUnteresDeck == 1
+approach MQ27ScottyRef
+console MQ27ScottyRef.kill
+until 300 MQ27ScottyRef.GetDead == 1
+console MQ27ScottyRef.removeitem 001E3172 1
+console player.additem 001E3172 1
+console player.moveto 001E328F
+activate 001E328F
+until 300 player.GetInCell MQ27SchiffUnterdeck == 1
+console player.moveto 001E069E
+activate 001E069E
+wait 60
+console player.moveto 001E0739
+wait 10
+activate 001E0739
+wait 5
+close ContainerMenu
+console 001E0739.removeallitems player
+until 100 player.GetItemCount MQ27Schwarzpulver >= 2
+end
+
+# Powder and a ball in each cannon (40, 50); they fire (70), Ostian fires back (80) and the ship is lost.
+case mq27_cannons
+console MQ27KapitaenRef.kill
+console MQ27MatroseRef.kill
+console player.moveto MQ27Kanone1
+wait 10
+activate MQ27Kanone1
+wait 30
+console player.moveto MQ27Kanone2
+wait 10
+activate MQ27Kanone2
+wait 60
+console 001E05B9.moveto MQ27Kanone1
+until 300 GetStageDone MQ27 40
+console 001E05BA.moveto MQ27Kanone2
+until 300 GetStageDone MQ27 50
+until 1200 GetStageDone MQ27 80
+end

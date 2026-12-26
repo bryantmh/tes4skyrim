@@ -382,9 +382,12 @@ def parse_polygon(text, verts, snap=8.0):
 
 
 def shipped_mesh(esm, box, scope, square=None):
-    """`(verts, tris)` of the shipped NAVM in `scope` (shipped_target's) with the most triangles centred in
-    the box; else, for an exterior `square` (gx, gy), the most in that cell."""
+    """`(verts, tris)` of an interior's whole shipped mesh (it ships one NAVM per unconnected piece), or of the
+    exterior NAVM in `scope` (shipped_target's) with the most triangles centred in the box; else, for an
+    exterior `square` (gx, gy), the most in that cell."""
     meshes = list(navm_arrays(esm, **scope).values())
+    if 'cell' in scope:
+        meshes = [_joined(meshes)]
     best = _most_inside(meshes, box)
     if not best[1] and square is not None:
         gx, gy = square
@@ -392,6 +395,16 @@ def shipped_mesh(esm, box, scope, square=None):
     if not best[1]:
         raise SystemExit('no shipped navmesh in the box')
     return [tuple(float(c) for c in v[:3]) for v in best[1][0]], [tuple(int(k) for k in t[:3]) for t in best[1][1]]
+
+
+def _joined(meshes):
+    """The `(verts, tris)` of every mesh as one."""
+    verts, tris = [], []
+    for more, faces in meshes:
+        at = len(verts)
+        verts += list(more)
+        tris += [[int(k) + at for k in t[:3]] for t in faces]
+    return verts, tris
 
 
 def _most_inside(meshes, box):

@@ -26,6 +26,7 @@ from .vendor_stock_morrowind import stock_owner
 from .npc_markers_morrowind import final_base, linked_ref_subrecord
 from .items import get_base_origin_shift
 from .loose_bodies import loose_body_vmad
+from .moved_twins import moved_twin
 from .lost_placements import placement_flags
 from ..actors.corpse_pose import ragdoll_subrecord
 from ..actors.starts_dead import STARTS_DEAD_FLAG, starts_dead
@@ -1004,7 +1005,7 @@ def _refr_head(rec: dict) -> bytes:
              or loose_body_vmad(rec))
     vanilla = skyrim_form(rec.get('NAME'))
     name_raw = 0 if vanilla else int(rec.get('NAME', '0') or '0', 16)
-    name_fid = vanilla or _refr_base_formid(rec, name_raw)
+    name_fid = vanilla or moved_twin(rec) or _refr_base_formid(rec, name_raw)
     if name_raw == 0x10 and get_str(rec, 'MapMarker') != '1':
         name_fid = 0x0000003B
     if name_fid:

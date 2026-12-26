@@ -15,7 +15,9 @@ import struct
 from ..base.item_entries import item_sub, worn
 from ..base.master_export import records_of, values_of
 from ..actors.confidence import confidence_tier
-from ..actors.disposition import disposition_memberships, hostile_memberships, tes3_rule
+from ..actors.disposition import (disposition_memberships, fighting_aggression, hostile_memberships,
+                                   load_calm_aggression, tes3_rule)
+from ..actors.faction_truce import is_truce, load_truces
 from ..base.constants import (DEFAULT_RACE, RACE_MAP, TES4_SKILL_TO_TES5,
                          TES5_SKILL_ORDER)
 from ..base.equivalents import ATTRIBUTE_SKILL_MAP, VOICE_TYPE_MAP
@@ -194,7 +196,7 @@ def load_faction_player_reactions(by_type: dict, master_export: dict = None) -> 
     masters' first so this plugin's overrides win.
 
     Also indexes the prey and Evil factions and, via `_load_crime_factions`,
-    the factions this plugin's scripts treat as crime factions.
+    the factions this plugin's scripts treat as crime factions, and the truces.
 
     See: docs/commentary/tes5_import_actors.md#faction-player-disposition
     """
@@ -217,6 +219,10 @@ def load_faction_player_reactions(by_type: dict, master_export: dict = None) -> 
                 _FACTION_PLAYER_DISP[fid] = get_int(
                     rec, f'Relation[{i}].Disposition')
                 break
+    actors = values_of(master_export, 'NPC_', 'CREA') + by_type.get('NPC_', []) + by_type.get('CREA', [])
+    tes4 = not tes3_rule() and not is_fallout_source()
+    load_calm_aggression(values_of(master_export, 'GMST') + by_type.get('GMST', []) if tes4 else None)
+    load_truces([rec for _, rec in rows] if tes4 else [], actors, attacks_player_on_sight)
 
 
 #: fid_low24 of every faction whose EditorID marks its members as prey.
@@ -304,7 +310,7 @@ def disposition_ranks(rec: dict) -> list:
     See: docs/commentary/tes5_import_actors.md#tes3-guards-attack-hostile-creatures
     """
     hostile = tes3_rule() and _tes3_fights_player(rec)
-    return (disposition_memberships(player_disposition(rec), get_int(rec, 'AIDT.Aggression'))
+    return (disposition_memberships(player_disposition(rec), fighting_aggression(rec))
             + hostile_memberships(hostile, rec.get('Signature') == 'CREA', _tes3_guard(rec)))
 
 
@@ -334,7 +340,7 @@ def attacks_player_on_sight(rec: dict) -> bool:
     if tes3_rule():
         return _tes3_fights_player(rec)
     return (not is_fallout_source()
-            and _aggression_tier(rec, get_int(rec, 'AIDT.Aggression')) >= 2)
+            and _aggression_tier(rec, fighting_aggression(rec)) >= 2)
 
 
 def build_aidt(rec: dict) -> bytes:
@@ -355,7 +361,7 @@ def build_aidt(rec: dict) -> bytes:
     if is_fallout_source():
         tes5_aggr, tes5_conf = aidt_tiers(rec)
     else:
-        tes5_aggr = _aggression_tier(rec, get_int(rec, 'AIDT.Aggression'))
+        tes5_aggr = _aggression_tier(rec, fighting_aggression(rec))
         tes5_conf = confidence_tier(rec)
     tes5_moral = 3 if resp >= 80 else (2 if resp >= 50 else (1 if resp >= 30 else 0))
     if is_fallout_source():
@@ -922,7 +928,7 @@ def _relation_reaction(rec: dict, i: int, to_self: bool) -> int:
     disp = get_int(rec, f'Relation[{i}].Disposition')
     if disp <= -50:
         return _XNAM_ENEMY
-    if disp >= 50:
+    if disp >= 50 or is_truce(get_formid(rec, 'FormID'), get_formid(rec, f'Relation[{i}].Faction')):
         return _XNAM_ALLY if to_self else _XNAM_FRIEND
     return _XNAM_NEUTRAL
 

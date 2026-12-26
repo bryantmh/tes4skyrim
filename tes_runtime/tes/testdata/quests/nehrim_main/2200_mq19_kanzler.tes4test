@@ -1,0 +1,166 @@
+# MQ19 "Der Sturz des Kanzlers": Arantheal and Callisto go to Erothin on their own packages (10 to 14), so the player is
+# placed at each stop; at the burning farm Arantheal sends the player to Kim (15, 20).
+case mq19_farm
+until 900 GetStageDone MQ19 10
+console player.moveto 001EAC54
+until 6000 GetStageDone MQ19 11
+until 3000 GetStageDone MQ19 12
+console player.moveto 001EAC55
+until 6000 GetStageDone MQ19 13
+console player.moveto 001EAC53
+until 3000 GetStageDone MQ19 14
+until 900 GetStageDone MQ19 15
+talk NarathzulAranthealGefRef
+bye if open
+until 300 GetStageDone MQ19 20
+end
+
+# Kim waits at the bridge with the peasants (25), Narel joins them (26). The player goes ahead over the
+# bridge to the town gate, which falls shut (30); once both have followed there, Narel knows the way through the sewers (35).
+case mq19_gate
+console player.moveto KimFermaleRef
+talk KimFermaleRef
+ask Ja, das war ich.
+ask Arantheal sagte, wir sollen angreifen.
+until 300 GetStageDone MQ19 25
+bye if open
+talk NarelRef
+bye if open
+until 300 GetStageDone MQ19 26
+console player.moveto ErothinTurmwache09Wander01MarkerRef
+until 900 GetStageDone MQ19 30
+until 1800 GetStageDone MQ19 35
+end
+
+# Narel leads the player into the sewers (36), wants revenge on three soldiers (37), and with them dead he leads on through
+# the town into the barracks (39 to 42).
+case mq19_sewers
+follow NarelRef
+until 1800 NarelRef.GetInCell ErothinKanalisationAusgangSueden == 1
+follow
+attempt
+activate 001BF828
+wait 30
+again 5 player.GetInCell ErothinKanalisationAusgangSueden == 1
+follow NarelRef
+until 3000 GetStageDone MQ19 36
+follow
+talk NarelRef
+ask Du sollst deine Rache haben. Angriff!
+until 300 GetStageDone MQ19 37
+console MQ19SoldatRef01.kill
+console MQ19SoldatRef02.kill
+console MQ19SoldatRef03.kill
+until 600 GetStageDone MQ19 39
+follow NarelRef
+until 1800 NarelRef.GetInWorldspace ErothinHinterhof == 1
+follow
+attempt
+activate 00218C18
+wait 30
+again 5 player.GetInWorldspace ErothinHinterhof == 1
+follow NarelRef
+until 1800 NarelRef.GetInWorldspace ErothinHinterhof == 0
+follow
+attempt
+activate 0020DDC3
+wait 30
+again 5 player.GetInWorldspace ErothinHinterhof == 0
+follow NarelRef
+until 3000 GetStageDone MQ19 40
+until 3000 GetStageDone MQ19 41
+until 1800 NarelRef.GetInCell ErothinKaserne == 1
+follow
+attempt
+activate 001BAA82
+wait 30
+again 5 player.GetInCell ErothinKaserne == 1
+follow NarelRef
+until 3000 GetStageDone MQ19 42
+follow
+end
+
+# The door beside two soldiers leads from the barracks onto the gate, where a third has the key for the lever, which opens
+# the gate (43). Back in the barracks a mage blows the passage up before the player (44).
+case mq19_lever
+console MQ19SoldatRef04.kill
+console MQ19SoldatRef05.kill
+attempt
+activate 001E181A
+wait 30
+again 5 player.GetInCell ErothinKaserne == 0
+wait 20
+console MQ19SoldatRef06.kill
+walk 001EAC9A
+console MQ19SoldatRef06.removeallitems player
+wait 5
+activate 001EAC9A
+until 300 GetStageDone MQ19 43
+walk 001E2264
+attempt
+activate 001E2264
+wait 30
+again 5 player.GetInCell ErothinKaserne == 1
+walk 001EAC2D
+until 600 GetStageDone MQ19 44
+console MQ19MagierRef01.kill
+end
+
+# Arantheal waits before the palace (45, 46) and leads the player in; Barateon's mages attack and Barateon flees (47, 48).
+case mq19_palace
+console player.moveto MQ19MarkerAraRef
+until 300 GetStageDone MQ19 45
+talk NarathzulAranthealGefRef
+bye if open
+until 300 GetStageDone MQ19 46
+follow NarathzulAranthealGefRef
+until 3000 NarathzulAranthealGefRef.GetInCell ErothinThronhalle == 1
+follow
+attempt
+activate 001E170A
+wait 30
+again 5 player.GetInCell ErothinThronhalle == 1
+follow NarathzulAranthealGefRef
+until 3000 GetStageDone MQ19 47
+follow
+until 1800 GetStageDone MQ19 48
+end
+
+# The player is alone behind Barateon, from trigger to trigger up through the palace to the door of the roof (49 to 55).
+case mq19_chase
+activate 001941EB
+until 300 player.GetInCell ErothinInnererPalast == 1
+console player.moveto 001EC16F
+until 300 GetStageDone MQ19 49
+console player.moveto 001EC170
+until 300 GetStageDone MQ19 50
+console player.moveto 001EC173
+until 300 GetStageDone MQ19 51
+console player.moveto 001EC172
+until 300 GetStageDone MQ19 52
+console player.moveto 001EC16D
+until 300 GetStageDone MQ19 53
+console player.moveto 001EC16E
+until 300 GetStageDone MQ19 54
+console player.moveto 001EC171
+until 300 GetStageDone MQ19 55
+end
+
+# On the roof Arantheal drives Barateon to the edge and pushes him off (56 to 70); then he takes the player back to the
+# throne hall (75, MQ20 5).
+case mq19_roof
+activate 001EC0A8
+wait 20
+console player.moveto 001EC2ED
+wait 10
+console player.moveto MQ19Dachmarker02
+until 300 GetStageDone MQ19 56
+until 1800 GetStageDone MQ19 58
+until 1800 GetStageDone MQ19 61
+until 1800 GetStageDone MQ19 64
+until 3000 GetStageDone MQ19 70
+talk NarathzulAranthealGefRef
+bye if open
+until 300 GetStageDone MQ19 75
+until 900 player.GetInCell ErothinThronhalle == 1
+end

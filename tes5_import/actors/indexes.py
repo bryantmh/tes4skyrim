@@ -41,6 +41,7 @@ from ..packages.aliases import masters_then_own
 from ..record_types.world_falloutnv import is_fallout_source, register_fallout_source, register_terminal_locks
 from ..record_types.world_morrowind import (persist_script_named_refs, register_held_lights,
                                             register_tes3_locks)
+from ..record_types.moved_twins import register_moved_twins
 from ..record_types.script_moved import register_script_moved_statics
 from ..registry import IMPORT_DISPATCH, SKIP_TYPES, SPECIAL_TYPES
 
@@ -71,7 +72,17 @@ def _load_sound_identity(by_type: dict, master_export: dict) -> None:
     load_soun_identity(by_type.get('SOUN', []))
 
 
-def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) -> None:
+def _register_moved_statics(by_type: dict, export_dir: str, writer) -> None:
+    """Find the STATs a script moves: a base moved everywhere becomes an MSTT, one moved in places gets a twin."""
+    n_moved = register_script_moved_statics(by_type, export_dir)
+    if n_moved:
+        print(f'  Script-moved statics: {n_moved} STAT base(s) written as MSTT')
+    n_twins = register_moved_twins(by_type, export_dir, writer, _mesh_roots(export_dir))
+    if n_twins:
+        print(f'  Movable twins: {n_twins} placement(s) and activator(s) a script moves')
+
+
+def _register_source_rules(by_type: dict, export_dir: str, master_export: dict, writer) -> None:
     """Record the source game and its per-run rules: Fallout races, TES3 locks, named refs, held
     lights, script-moved statics."""
     register_fallout_source(by_type)
@@ -93,9 +104,7 @@ def _register_source_rules(by_type: dict, export_dir: str, master_export: dict) 
     n_loose = index_loose_bodies(by_type, master_export)
     if n_loose:
         print(f'  Loose bodies: {n_loose} disabled placement(s) fall once enabled')
-    n_moved = register_script_moved_statics(by_type, export_dir)
-    if n_moved:
-        print(f'  Script-moved statics: {n_moved} STAT base(s) written as MSTT')
+    _register_moved_statics(by_type, export_dir, writer)
 
 
 def _index_guns(by_type: dict, writer, master_export: dict) -> int:
@@ -116,7 +125,7 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
 
     _load_sound_identity(by_type, master_export)
     reset_emitted_regions()
-    _register_source_rules(by_type, export_dir, master_export)
+    _register_source_rules(by_type, export_dir, master_export, writer)
     modded = add_modded_weapons(writer, by_type, master_export)
     if modded:
         print(f'  FNV weapon mods: {modded} modded guns')

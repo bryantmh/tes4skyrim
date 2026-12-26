@@ -23,7 +23,8 @@ from ..actors.outfits import split_inventory
 from ..packages.actor_wiring import (CLAS_CREATURE_CASTER, CLAS_CREATURE_PREDATOR,
                         CSTY_ANIMAL, CSTY_DEFAULT, DPLT_CREATURE_LIST,
                         PKID_CREATURE_MASTER, authored_packages,
-                        npc_packages)
+                        npc_packages, stand_still_list)
+from ..packages.moved_at_end import MOVED_CREATURE
 from ..base.equivalents import (TES4_RACE_FID_TO_EDID, VOICE_TYPE_MAP,
                                 resolve_creature_race)
 from .actor_common import (NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
@@ -439,7 +440,7 @@ def _crea_outfit_subs(rec: dict, edid: str, outfit_fids: list, writer) -> bytes:
         subs += pack_formid_subrecord(
             'DOFT', build_outfit(writer, (edid or 'CREA') + '_Outfit',
                                  outfit_fids, get_formid(rec, 'FormID')))
-    return subs + pack_formid_subrecord('DPLT', DPLT_CREATURE_LIST)
+    return subs + pack_formid_subrecord('DPLT', stand_still_list() if rec.get(MOVED_CREATURE) else DPLT_CREATURE_LIST)
 
 
 def _crea_keyword_subs(rec: dict) -> bytes:
@@ -458,9 +459,13 @@ def _crea_keyword_subs(rec: dict) -> bytes:
 
 
 def _crea_ai_subs(rec: dict, writer) -> bytes:
-    """AIDT, the PKID list (authored packages, then the creature master), KSIZ/KWDA and CNAM."""
+    """AIDT, the PKID list (authored packages, then the creature master), KSIZ/KWDA and CNAM.
+
+    The master package roams the editor location, so a creature a script moves goes without it.
+    """
     subs = pack_subrecord('AIDT', build_aidt(rec))
-    for pfid in npc_packages(authored_packages(rec)) + [PKID_CREATURE_MASTER]:
+    fallback = [] if rec.get(MOVED_CREATURE) else [PKID_CREATURE_MASTER]
+    for pfid in npc_packages(authored_packages(rec)) + fallback:
         subs += pack_formid_subrecord('PKID', pfid)
     subs += _crea_keyword_subs(rec)
     return subs + pack_formid_subrecord('CNAM', _crea_class(rec, writer))

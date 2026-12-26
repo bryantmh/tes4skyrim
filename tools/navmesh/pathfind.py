@@ -234,13 +234,32 @@ def inset(a, b, by, pull_a, pull_b):
     return a + d * (by * pull_a / n), b - d * (by * pull_b / n)
 
 
-def portals(world, chain, start, goal, radius):
-    """`[(left, right)]` gates for the funnel: the start, each crossed edge kept clear of its ends, the goal.
+def clearance(radius):
+    """How far the engine's smoother (CK 0x28c3aaa) keeps a path from the corridor's corners."""
+    return (radius + 5.0) / 1.01
 
-    The engine's smoother casts rays (radius + 5) / 1.01 wide (CK 0x28c3aaa), so its path keeps that far
-    from the corridor's corners.
+
+def pinches(world, chain, radius):
+    """`[(point, width)]` of each crossed edge walled at both ends and too narrow for the body.
+
+    The game answers a request across one with a partial path, or none, and warps the actor past in the end.
+    See: docs/commentary/tes5_import_navmesh.md#a-pinch-gives-no-path
     """
-    clear = (radius + 5.0) / 1.01
+    out = []
+    for (fid, ti), slot in chain:
+        if slot == DOOR:
+            continue
+        tri, border = world.navs[fid].t[ti], border_verts(world, fid)
+        a, b = edge(world, fid, ti, slot)
+        width = float(np.linalg.norm((b - a)[:2]))
+        if width < 2 * clearance(radius) and {int(tri[slot]), int(tri[(slot + 1) % 3])} <= set(border):
+            out.append(((a + b) / 2.0, width))
+    return out
+
+
+def portals(world, chain, start, goal, radius):
+    """`[(left, right)]` gates for the funnel: the start, each crossed edge kept clear of its ends, the goal."""
+    clear = clearance(radius)
     out = [(start, start)]
     for (fid, ti), slot in chain:
         tri = world.navs[fid].t[ti]
@@ -345,7 +364,8 @@ def plan(world, a, b, interior=None, radius=DEFAULT_RADIUS):
     out = [(funnel(portals(world, part, p, q, radius)), place) for p, part, q, place in legs(world, chain, a, b)]
     if not chain:
         out = [([np.array(a, float), np.array(b, float)], interior)]
-    return out, meshes, 'ok'
+    tight = pinches(world, chain, radius)
+    return out, meshes, 'ok' + ''.join(', pinch %.0f wide at %.0f %.0f %.0f' % ((w,) + tuple(p)) for p, w in tight)
 
 
 def main():

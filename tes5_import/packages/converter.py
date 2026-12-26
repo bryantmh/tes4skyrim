@@ -62,7 +62,6 @@ from .templates import (
     T_TOPIC,
     T_SINGLEREF,
     T_TARGETSEL,
-    USE_MAGIC,
     Template,
 )
 from ..base.conditions import GET_SCRIPT_VARIABLE, GET_VM_SCRIPT_VARIABLE, convert_ctda_list_with_strings
@@ -71,7 +70,7 @@ from .interrupt_falloutnv import fallout_interrupt
 from .interrupt_morrowind import morrowind_interrupt
 from ..record_types.world_falloutnv import is_fallout_source
 from .object_types import object_type_kind, skyrim_object_type
-from .use_magic import spell_item_inputs
+from .use_magic import cast_inputs, spell_item_inputs
 from .location_morrowind import STAY_PUT, standing_wander_location
 from ..base.text_reader import (get_formid, get_int, get_str, remap_formid,
                           PLAYER_REF_FID, PLAYER_BASE_FID)
@@ -1126,9 +1125,12 @@ def _pick_sleep(p: _Pick) -> Inputs:
 
 
 def _follow_destination_reachable(p: _Pick) -> bool:
-    """Whether this Follow's PLDT destination can be walked to from here."""
+    """Whether this Follow's PLDT destination can be walked to from here; the leader itself is none.
+
+    See: docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels
+    """
     dest = get_formid(p.rec, 'PLDT.Location')
-    return bool(_has_location(p.rec) and dest
+    return bool(_has_location(p.rec) and dest and dest != get_formid(p.rec, 'PTDT.Target')
                 and p.ctx.location_reachable(p.pack_fid, dest))
 
 
@@ -1169,15 +1171,17 @@ _TARGET_PLACES = {0: 0, 4: 8}
 
 
 def _follow_across(target: bytes):
-    """(TES4AmbushNear, location of the leader) for a Follow of one actor; None when not installed or no single ref.
+    """(TES4AmbushNear, the leader's place) for a Follow of one actor; None when not installed or no single ref.
+
+    The place has radius 0: a wider travel ends outside the load door it has to take.
     See: docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels
     """
     root = ambush_template()
     t_type, value, _count = struct.unpack('<iIi', target[:12])
     l_type = _TARGET_PLACES.get(t_type)
-    if root is None or l_type is None or not value:
+    if root is None or l_type is None or (t_type == 0 and not value):
         return None
-    return root, _location(l_type, value, int(FOLLOW_ACROSS_RADIUS))
+    return root, _location(l_type, value, 0)
 
 
 def _pick_escort(p: _Pick) -> Inputs:
@@ -1277,11 +1281,7 @@ def keep_within(i: Inputs, reach: float) -> None:
 
 def _pick_cast(p: _Pick) -> Inputs:
     """CastMagic -> UseMagic."""
-    i = Inputs(USE_MAGIC)
-    i.set('location', p.loc)
-    if _has_target(p.rec):
-        i.set('target', p.tgt)
-    return i
+    return cast_inputs(p, Inputs)
 
 
 def _use_item_at_ref(p: _Pick) -> Inputs:
@@ -1550,7 +1550,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
     hostile = not (is_forcegreet or _approaches_ref(rec, ptype))
     flags, speed = convert_flags(get_int(rec, 'PKDT.Flags'), ptype, hostile,
                                  quest_gated=ctx.quest_of(pack_fid) is not None or bool(done_gate))
-    flags = _held_pick(pack_fid, conversation_flags(pack_fid, _variable_ends_it(rec, flags), T5_MUST_COMPLETE), ctx)
+    flags = _held_pick(pack_fid, conversation_flags(pack_fid, _let_go(rec, flags), T5_MUST_COMPLETE), ctx)
     is_activate = _operate_target(rec, ctx)
     if is_forcegreet:
         flags, speed, interrupt = _forcegreet_flags(rec, flags, bool(done_gate)), SPEED_RUN, FORCEGREET_INTERRUPT
@@ -1767,11 +1767,14 @@ _QUEST_PARAM_FUNCS = frozenset({
 })
 
 
-def _variable_ends_it(rec: dict, flags: int) -> int:
-    """`flags`, less Continue If PC Near on a TES4 package picked by a script variable: the variable ends it too.
+def _let_go(rec: dict, flags: int) -> int:
+    """`flags`, less Continue If PC Near on a CastMagic package and on one picked by a script variable.
 
     See: docs/commentary/tes5_import_package.md#a-script-variable-ends-the-package-it-picks
+    See: docs/commentary/tes5_import_package.md#an-evp-leaves-a-cast-alone
     """
+    if get_int(rec, 'PKDT.Type') == T4_CASTMAGIC:
+        return flags & ~T5_CONTINUE_IF_PC_NEAR
     tests = (bytes.fromhex(get_str(rec, f'Condition[{i}].Raw')) for i in range(get_int(rec, 'ConditionCount')))
     if is_fallout_source() or not any(struct.unpack_from('<H', raw, 8)[0] == GET_SCRIPT_VARIABLE for raw in tests):
         return flags

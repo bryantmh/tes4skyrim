@@ -632,7 +632,7 @@ def test_hunt_chain_runs_ahead_of_its_source_on_alias_and_pkid_lists():
 
 
 def test_quest_only_actor_holds_in_place():
-    """An NPC whose every package is quest-owned stands where it is; others keep the sandbox list.
+    """An NPC with no package, or whose every package is quest-owned, stands where it is; others keep the sandbox list.
 
     See: docs/commentary/tes5_import_package.md#quest-only-actors-hold-in-place
     """
@@ -643,7 +643,7 @@ def test_quest_only_actor_holds_in_place():
     try:
         assert default_package_list([0x011EF2D5], DPLT_NPC_LIST) == 0x01ABCDEF
         assert default_package_list([0x011EF2D5, 0x01000D95], DPLT_NPC_LIST) == DPLT_NPC_LIST
-        assert default_package_list([], DPLT_NPC_LIST) == DPLT_NPC_LIST
+        assert default_package_list([], DPLT_NPC_LIST) == 0x01ABCDEF
     finally:
         set_quest_packages(())
         set_stand_still_list(0)
@@ -1014,3 +1014,47 @@ def test_a_find_at_a_keyless_lock_goes_to_its_location():
     assert _find_at_a_door('00000000', **place) == TRAVEL.formid
     assert _find_at_a_door('0001F14C', **place) == ACTIVATE.formid
     assert _find_at_a_door('00000000') == ACTIVATE.formid
+
+
+def test_a_cast_package_without_count_or_place_casts_once_on_the_spot():
+    """Nehrim's Arantheal: PTDT.Count 0 and no PLDT cast the teleport where he stands."""
+    subs = _subrecords(convert_PACK(_pack(11, **{
+        'PTDT.Type': 1, 'PTDT.Target': '001DB261', 'PTDT.Count': 0,
+    }), PackContext()))
+    assert struct.unpack('<iIi', _first(subs, 'PLDT')) == (12, 0, 500)
+    ints = [subs[i + 1][1] for i, (sig, data) in enumerate(subs) if sig == 'ANAM' and data.rstrip(b'\0') == b'Int']
+    assert [struct.unpack('<I', value)[0] for value in ints] == [1, 1]
+
+
+def test_a_cast_package_is_not_held_past_an_evp():
+    """A held package is reset by every `evp`, and a script that repeats it never lets the cast finish."""
+    subs = _subrecords(convert_PACK(_pack(11, **{
+        'PKDT.Flags': 0x200, 'PTDT.Type': 1, 'PTDT.Target': '001DB261',
+    }), PackContext()))
+    assert not struct.unpack_from('<I', _first(subs, 'PKDT'))[0] & 0x200
+
+
+def test_a_follow_located_at_its_leader_has_no_destination():
+    """The leader as the location is no place to arrive at (docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels)."""
+    from tes5_import.packages.converter import PackContext, T4_FOLLOW, _choose
+    from tes5_import.packages.templates import FOLLOW_TO
+
+    rec = {'Signature': 'PACK', 'FormID': '001DBBC4', 'EditorID': 'Follow01', 'PKDT.Type': str(T4_FOLLOW),
+           'PKDT.Flags': '0', 'PLDT.Type': '0', 'PLDT.Location': '00000014', 'PLDT.Radius': '180',
+           'PTDT.Type': '0', 'PTDT.Target': '00000014', 'PTDT.Count': '180'}
+    assert _choose(rec, PackContext(), 0x001DBBC4).t is not FOLLOW_TO
+
+
+def test_a_follow_of_reference_alias_zero_travels_to_its_leader():
+    """Alias 0 is a real target (docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels)."""
+    from tes5_import.packages import ambush_near
+    from tes5_import.packages.converter import _follow_across, build_alias_target
+
+    ambush_near.set_ambush_template_fid(0x01000ABC)
+    try:
+        root, place = _follow_across(build_alias_target(0))
+    finally:
+        ambush_near.set_ambush_template_fid(0)
+    assert root.edid == ambush_near.AMBUSH_NEAR_EDID
+    assert place[8:12] == bytes(4)
+    assert ambush_near.place_reference(place)[:8] == build_alias_target(0)[:8]

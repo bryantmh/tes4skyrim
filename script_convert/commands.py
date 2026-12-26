@@ -33,7 +33,8 @@ from script_convert.symbols import RESTRAINED, SCRIPTED_USES, owned_formlist
 from script_convert.emit.commands import emit_row
 from script_convert.commands_falloutnv import FALLOUT_HANDLERS
 from script_convert.message_menus import PAGE_OPTIONS, parse_button_box, resolve_pipe_box
-from script_convert.poll_motion import axis_key, rate_scale
+from script_convert.poll_motion import rate_scale
+from script_convert.spin_stops import move_key
 from script_convert.say_to_done import waits_on
 from script_convert.say_greeting import say_greeting
 from script_convert.emit import expr as _expr
@@ -584,18 +585,32 @@ def set_pos(ctx, call) -> str:
         axis = 'X'
     value = call.arg(1, '0')
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    rate = _step_rate(ctx, call) if ctx.sc.glide_secs else ''
+    rate = _step_rate(ctx, call.name, call.args, call.ref, call.extends) if ctx.sc.glide_secs else ''
     turns_player = call.name == 'setangle' and ref == 'Game.GetPlayer()' and not rate
     if ctx.sc.glide_secs and not turns_player:
         slot = 'XYZ'.index(axis) + (3 if call.name == 'setangle' else 0)
         glide = (f'TES4_GlideRefs, TES4_GlideGoals, {ctx.sc.glide_secs})')
         if rate:
-            return f'TES4Polyfill.SpinAxis({ref}, {slot}, {value}, {rate}, {glide}'
+            return _spin(ctx, call, f'{ref}, {slot}, {value}, {rate}, ', glide)
         return f'TES4Polyfill.GlideAxis({ref}, {slot}, {value}, {glide}'
     verb = 'Position' if call.name == 'setpos' else 'Angle'
     coords = [value if a == axis else f'{ref}.Get{verb}{a}()'
               for a in ('X', 'Y', 'Z')]
     return f'{ref}.Set{verb}({", ".join(coords)})'
+
+
+@command('getangle')
+def get_angle(ctx, call):
+    """GetAngle in a poll that moves things: 0 to 360 as TES4 gives it; Skyrim's counts on past a full turn.
+
+    Declines elsewhere and for the player, so the command row converts it.
+    See: docs/commentary/script_convert.md#an-angle-stays-within-a-turn
+    """
+    axis = call.source(0, 'X').strip().strip(',').upper()
+    ref = ctx._resolve_objref_ref(call.ref, call.extends)
+    if not ctx.sc.glide_secs or axis not in ('X', 'Y', 'Z') or ref == 'Game.GetPlayer()':
+        return None
+    return f'TES4Polyfill.AxisOf({ref}, {3 + "XYZ".index(axis)})'
 
 
 @command('rotate')
@@ -614,21 +629,55 @@ def rotate(ctx, call):
         return None
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
     rate = call.arg(1, '0')
-    value = f'{ref}.GetAngle{axis}() + ({rate}) * {ctx.sc.glide_secs}'
-    return (f'TES4Polyfill.SpinAxis({ref}, {3 + "XYZ".index(axis)}, {value}, {rate}, '
-            f'TES4_GlideRefs, TES4_GlideGoals, {ctx.sc.glide_secs})')
+    value = f'TES4Polyfill.AxisOf({ref}, {3 + "XYZ".index(axis)}) + ({rate}) * {ctx.sc.glide_secs}'
+    return _spin(ctx, call, f'{ref}, {3 + "XYZ".index(axis)}, {value}, {rate}, ',
+                 f'TES4_GlideRefs, TES4_GlideGoals, {ctx.sc.glide_secs})')
 
 
-def _step_rate(ctx, call) -> str:
-    """The rate per second of a SetPos/SetAngle that steps from its own axis read, else ''."""
-    if len(call.args) < 2:
+def _step_rate(ctx, name: str, args, ref, extends: str) -> str:
+    """The rate per second of a Rotate, or of a SetPos/SetAngle stepping from its own axis read, else ''."""
+    if len(args) < 2:
         return ''
-    key = axis_key(call.name, call.args[0], call.ref or '')
-    step = ctx.sc.relative_sets.get((call.args[1].line, key))
+    if name == 'rotate':
+        return _expr.emit(ctx, args[1], extends)
+    step = ctx.sc.relative_sets.get(move_key(name, args, ref))
     if not step:
         return ''
     sign = '-' if step[2] < 0 else ''
-    return f'{sign}({_expr.emit(ctx, step[1], call.extends)}){rate_scale(step[1])}'
+    return f'{sign}({_expr.emit(ctx, step[1], extends)}){rate_scale(step[1])}'
+
+
+def _spin(ctx, call, moved: str, glide: str) -> str:
+    """A SpinAxis, or the SpinFor that ends where one of the poll's own tests ends the move.
+
+    See: docs/commentary/script_convert.md#a-spin-ends-at-its-limit
+    """
+    spin = f'TES4Polyfill.SpinAxis({moved}{glide}'
+    lines = []
+    for stop in ctx.sc.spin_stops.get(move_key(call.name, call.args, call.ref), ()):
+        left = _spin_left(ctx, stop, call.extends)
+        if not left:
+            continue
+        until = f'TES4Polyfill.SpinFor({moved}{left}, {glide}'
+        if not (stop.others or lines):
+            return until
+        when = ' && '.join(f'({_expr.emit(ctx, other, call.extends)})' for other in stop.others) or 'True'
+        lines += [f'{"ElseIf" if lines else "If"} {when}', f'  {until}']
+    return '\n'.join([*lines, 'Else', f'  {spin}', 'EndIf']) if lines else spin
+
+
+def _spin_left(ctx, stop, extends: str) -> str:
+    """The SpinLeft call timing `stop`'s leading move to its limit, '' when that move is no spin."""
+    lead = stop.lead
+    target = getattr(lead.receiver, 'name', '')
+    rate = _step_rate(ctx, lead.called, lead.args, target, extends)
+    if not rate:
+        return ''
+    kind, axis, _name = move_key(lead.called, lead.args, target)[1]
+    ref = ctx._resolve_objref_ref(target, extends)
+    slot = 'XYZ'.index(axis) + (3 if kind == 'angle' else 0)
+    limit = _expr.emit(ctx, stop.limit, extends)
+    return f'TES4Polyfill.SpinLeft({ref}, {slot}, {rate}, {">" in stop.op}, {limit})'
 
 
 @command('positionworld')
@@ -757,12 +806,42 @@ def mod_disposition(ctx, call) -> str:
     return ctx._force_combat_call(ref, target)
 
 
+def _is_player(ref: str) -> bool:
+    """Is this converted expression the player?"""
+    return ref.lower() in ('player', 'playerref', 'game.getplayer()')
+
+
+def _end_players_glide(ctx, ref: str) -> str:
+    """The statement that ends a glide the poll gave the player, or '' for another actor or a still script."""
+    return f'{ref}.StopTranslation()\n  ' if _is_player(ref) and ctx.sc.moves_in_poll else ''
+
+
+def _hold_pushed_player(ctx, move: str, target: str) -> str:
+    """`move`, repeated until the player this script pushed over has stayed at `target` for a second.
+
+    See: docs/commentary/script_convert.md#a-pushed-player-is-placed-until-they-stay
+    """
+    if not ctx.sc.pushes_player:
+        return move
+    ctx.sc.held_moves += 1
+    held, tries = (f'TES4_{name}{ctx.sc.held_moves}' for name in ('Held', 'Tries'))
+    return '\n'.join([
+        move, f'Int {held} = 0', f'Int {tries} = 0', f'While {held} < 5 && {tries} < 40',
+        '  Utility.Wait(0.2)', f'  {held} += 1', f'  {tries} += 1',
+        f'  If Game.GetPlayer().GetDistance({target}) > 64', f'    {move}', f'    {held} = 0', '  EndIf', 'EndWhile'])
+
+
 @command('pushactoraway')
 def push_actor_away(ctx, call) -> str:
-    """PushActorAway -- the pushed target must be Actor-typed."""
+    """PushActorAway -- the pushed target must be Actor-typed; a player the script glides is let go first.
+
+    See: docs/commentary/script_convert.md#a-teleport-ends-the-glide
+    """
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
     target = _as_actor(ctx, call.arg(0)) if len(call) else 'Game.GetPlayer()'
-    return f'{ref}.PushActorAway({target}, {call.arg(1, "1.0")})'
+    push = f'{ref}.PushActorAway({target}, {call.arg(1, "1.0")})'
+    ctx.sc.pushes_player = ctx.sc.pushes_player or _is_player(target)
+    return _end_players_glide(ctx, target) + push
 
 
 @command('setpcfactionmurder', 'setpcfactionattack', 'setpcfactionsteal')
@@ -1424,12 +1503,11 @@ def move_to(ctx, call) -> str:
     """MoveTo -- relocate a reference onto another one.
 
     MoveTo is declared on ObjectReference, and TES4 moves scenery with it as
-    readily as actors (SEHaskillSummonMarker is a STAT the summon spell
-    relocates), so the SUBJECT must not be promoted to Actor: an `Actor
-    Property` the VM refuses to bind on a STAT left the marker None and it
-    never moved. A non-player subject goes through the polyfill, which holds a
-    restrained actor again after the move.
-    See: docs/commentary/script_convert.md#setrestrained-is-restrained
+    readily as actors, so the SUBJECT must not be promoted to Actor: the VM
+    refuses to bind an `Actor Property` on a STAT. A non-player subject goes
+    through the polyfill, which holds a restrained actor again after the move.
+    A player the script glides is let go first.
+    See: docs/commentary/script_convert.md#a-teleport-ends-the-glide
     """
     parts = ctx.arg_srcs()
     target = call.arg(0, 'None') if parts else 'None'
@@ -1448,7 +1526,8 @@ def move_to(ctx, call) -> str:
     if ref != 'Game.GetPlayer()':
         offsets += ['0'] * (3 - len(offsets))
         return f'TES4Polyfill.MoveTo({ref}, {target}, {", ".join(offsets)}, {owned_formlist(ctx, RESTRAINED)})'
-    return f'{ref}.MoveTo({target}, {", ".join(offsets)})' if offsets else f'{ref}.MoveTo({target})'
+    move = f'{ref}.MoveTo({", ".join([target, *offsets])})'
+    return _end_players_glide(ctx, ref) + (move if offsets else _hold_pushed_player(ctx, move, target))
 
 
 @command('placeatme')
@@ -1788,7 +1867,8 @@ def _unmapped_actor_value(ctx, call, raw: str) -> str:
 
 def _set_aggression(ctx, call, subject: str, tier: str) -> str:
     """TES4Polyfill.SetAggression: the tier, the TES4 value, then the attack rule."""
-    return (f'TES4Polyfill.SetAggression({subject}, {tier}, ({call.arg(1)}) as Int, '
+    value = '5' if tier == '0' and call.source(1).strip(' ,').isdigit() and int(call.source(1).strip(' ,')) > 5 else call.arg(1)
+    return (f'TES4Polyfill.SetAggression({subject}, {tier}, ({value}) as Int, '
             f'{_disposition_factions(ctx)})')
 
 

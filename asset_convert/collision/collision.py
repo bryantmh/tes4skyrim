@@ -25,6 +25,8 @@ from asset_convert.collision.collision_winding import authored_facing
 # Constants
 # ---------------------------------------------------------------------------
 
+#: The friction and restitution NetImmerse's Havok exporter writes when the author leaves them alone.
+_EXPORTER_SURFACE = 0.3
 _HAVOK_SCALE = 0.1
 # Oblivion->game unit scale, used to divide authored ragdoll MASS on creature
 # blend bodies.  Must stay equal to hkx_ragdoll._OB_MASS_DIV: skeleton.nif and
@@ -989,6 +991,14 @@ def _convert_blend_collision(node, coll_obj):
     convert_materials(rb.shape)
 
 
+def _authored_surface(value, standard):
+    """A friction or restitution the author set; the exporter's untouched 0.3 becomes Skyrim's clutter `standard`.
+
+    See: docs/commentary/asset_convert_collision.md#authored-damping
+    """
+    return standard if abs(value - _EXPORTER_SURFACE) < 1e-3 else value
+
+
 def _convert_collision(node, actual_root=None, keep_blend=False):
     """Convert all collision on a NiNode from Oblivion to Skyrim Havok format.
 
@@ -1234,10 +1244,8 @@ def _convert_collision(node, actual_root=None, keep_blend=False):
         rb.deactivator_type = 1
         rb.solver_deactivation = 2
         rb.rolling_friction_multiplier = 0
-        rb.linear_damping  = 0.0996
-        rb.angular_damping = 0.0498
-        rb.friction        = 0.50
-        rb.restitution     = 0.40
+        rb.friction        = _authored_surface(rb.friction, 0.50)
+        rb.restitution     = _authored_surface(rb.restitution, 0.40)
         rb.max_linear_velocity  = 104.4
         rb.max_angular_velocity = 31.57
 

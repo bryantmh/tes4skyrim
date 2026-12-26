@@ -1,0 +1,47 @@
+# MQ18 "Für das Nordreich!": Arantheal, Taranor and Callisto hold council in Cahbaet (5 to 15), and the player picks whom
+# to go with. These cases go with Arantheal to Mortram (20 to 26).
+case mq18_council
+until 300 GetStageDone MQ18 5
+until 900 GetStageDone MQ18 6
+until 1800 GetStageDone MQ18 10
+until 900 GetStageDone MQ18 11
+until 900 GetStageDone MQ18 15
+talk NarathzulAranthealGefRef
+ask Ja.
+until 300 GetStageDone MQ18 20
+end
+
+# He leads the player and the Aeterna to Mortram, so the player walks with him. The light-born's soldiers there die (24),
+# and he goes on to the gate of the north (25, 26).
+case mq18_mortram
+follow NarathzulAranthealGefRef
+until 9000 GetStageDone MQ18 22
+until 1800 GetStageDone MQ18 23
+follow
+console MQ18DarlanRef01.kill
+console MQ18DarlanRef02.kill
+console MQ18DarlanRef03.kill
+console MQ18DarlanRef04.kill
+console MQ18DarlanRef05.kill
+console MQ18DarlanRef06.kill
+console MQ18DarlanRef07.kill
+console MQ18DarlanRef08.kill
+console MQ18DarlanRef09.kill
+console MQ18DarlanRef10.kill
+console MQ18DarlanRef11.kill
+until 600 GetStageDone MQ18 24
+talk NarathzulAranthealGefRef
+bye if open
+until 300 GetStageDone MQ18 25
+follow NarathzulAranthealGefRef
+until 9000 GetStageDone MQ18 26
+follow
+end
+
+# Taranor meets them at the gate with word that Castle Darlan is taken (49, 50).
+case mq18_gate
+talk TaranorRef
+bye if open
+until 300 GetStageDone MQ18 49
+until 900 GetStageDone MQ18 50
+end

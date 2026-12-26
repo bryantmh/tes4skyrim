@@ -1,0 +1,64 @@
+# MQ28 "Das Pulverfass": the rowing boat outside ends MQ27 (90) and Kim waits at the harbor of
+# Ostian (5, 10); she leads the player through the storage caves (11) up to Gabor (15, 16).
+case mq28_harbor
+console player.moveto 001E0567
+activate 001E0567
+until 300 player.GetInCell MQ27SchiffUnterdeck == 0
+until 300 GetStageDone MQ28 5
+approach KimFermaleRef
+talk KimFermaleRef
+bye if open
+until 300 GetStageDone MQ28 10
+follow KimFermaleRef
+until 3000 KimFermaleRef.GetInCell OstianLager02 == 1
+follow
+wait 10
+activate 001EEFD4
+until 300 player.GetInCell OstianLager02 == 1
+follow KimFermaleRef
+until 3000 GetStageDone MQ28 11
+until 3000 KimFermaleRef.GetInCell OstianLager02 == 0
+follow
+wait 10
+activate MQ28Tuer02
+until 300 player.GetInCell OstianLager02 == 0
+follow KimFermaleRef
+until 9000 GetStageDone MQ28 15
+follow
+until 1200 GetStageDone MQ28 16
+end
+
+# The switch on the box blows up the tower (17 to 20); Gabor and Kim have their say (25 to 35).
+case mq28_blast
+talk KimFermaleRef
+bye if open
+until 300 GetStageDone MQ28 17
+console player.moveto MQ28TriggerRef
+wait 10
+activate MQ28TriggerRef
+until 600 GetStageDone MQ28 18
+until 3000 GetStageDone MQ28 20
+talk GaborRef
+bye if open
+until 300 GetStageDone MQ28 25
+until 900 GetStageDone MQ28 30
+talk KimFermaleRef
+bye if open
+until 300 GetStageDone MQ28 35
+end
+
+# In the storage caves Jagal waits with his guards; Kim follows the player there (40, 45). Callisto kills them (46, 47) and falls (50); Jagal dies (55).
+case mq28_jagal
+walk 001EEFD3
+activate 001EEFD3
+until 300 player.GetInCell OstianLager02 == 1
+walk 001EEF8A
+until 1200 GetStageDone MQ28 40
+until 1200 GetStageDone MQ28 41
+until 3000 GetStageDone MQ28 45
+until 1800 GetStageDone MQ28 47
+until 1800 GetStageDone MQ28 50
+console JagalRef.kill
+until 300 GetStageDone MQ28 55
+until 300 GetStageDone MQ29 4
+end

@@ -1,0 +1,40 @@
+# MQ25 "Aus der Hölle": cut off from the others the player flees through the cellar, whose secret door opens (20, 30), and
+# the old mine gives way under the player: into a giant cave worm (35).
+case mq25_cellar
+activate 001DE3BC
+until 300 player.GetInCell MQ24OstianPalastKeller == 1
+console player.moveto MQ25GeheimtuerRef
+until 600 GetStageDone MQ25 20
+activate MQ25GeheimtuerRef
+until 300 GetStageDone MQ25 30
+activate 001F5682
+until 300 player.GetInCell MQ25AlteMinenstollen == 1
+console player.moveto 001DDA53
+until 1800 player.GetInCell MQ25Hoehlenwurm == 1
+console player.moveto 001DEB1B
+until 900 GetStageDone MQ25 35
+end
+
+# A cut gland opens the worm's last muscle, the player falls out into the end of the mine and walks out (40), and finds Kim
+# and Callisto back in Ostian's house (50, 60).
+case mq25_worm
+console player.moveto 001DEAC9
+wait 10
+activate 001DEAC9
+wait 40
+console player.moveto 001DEBF3
+until 900 player.GetInCell MQ25AlteMinenstollenEnde == 1
+activate 0000DA66
+until 300 player.GetInCell MQ25AlteMinenstollenEnde == 0
+until 600 GetStageDone MQ25 40
+end
+
+case mq25_home
+console player.moveto 001DFBCC
+activate 001DFBCC
+until 300 player.GetInCell OstianHausMainquest == 1
+until 900 GetStageDone MQ25 50
+talk KimFermaleRef
+bye if open
+until 300 GetStageDone MQ25 60
+end

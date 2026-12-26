@@ -112,10 +112,8 @@ activate 001AF68E
 until 900 player.GetInWorldspace NehrimWorldspace
 approach 0022CB0F
 wait 60
-walk MQ10Klostermarker01
+console player.moveto MQ10Klostermarker01
 until 900 GetStageDone MQ11 46
-wait 300
-walk -136800 23910 16540
 approach BergklosterTuer01
 activate BergklosterTuer01
 until 900 player.GetInCell BergklosterKloster

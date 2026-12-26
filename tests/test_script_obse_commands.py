@@ -48,8 +48,8 @@ def test_effect_subject_is_the_target_actor():
     """In a magic effect, Self is the effect: SetDestroyed and PlayGroup act on the target."""
     out = _convert('SetDestroyed 1\nPlayGroup Idle 1', 'ActiveMagicEffect',
                    'ScriptEffectStart')
-    assert 'TES4Polyfill.SetDestroyed(GetTargetActor(), TES4DestroyedRefs, true)' in out
-    assert 'Debug.SendAnimationEvent(GetTargetActor(), ' in out
+    assert 'TES4Polyfill.SetDestroyed(akTarget, TES4DestroyedRefs, true)' in out
+    assert 'Debug.SendAnimationEvent(akTarget, ' in out
     assert 'PlayAnimation' not in out
 
 

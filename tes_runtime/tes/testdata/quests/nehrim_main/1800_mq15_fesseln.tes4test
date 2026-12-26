@@ -1,0 +1,117 @@
+# MQ15 "Die Fesseln der Tiefe": down into Arantheal's prison under the eastern island. Stages are TES4 numbers: 5 the
+# key; 10/15 the lift falls; 20 the hall of the shield; 25 the arcane guards shrug off blows; 30 the shield falls;
+# 35 Arantheal free; 40 to 60 Archseraph Arazdor; 65 to 80 Arantheal's teleport.
+
+# Taranor's key opens the tower on the island and, inside it, the door to the shaft.
+case mq15_tower
+until 60 player.GetItemCount MQ15KeyTaranor >= 1
+approach 001AFA6C
+activate 001AFA6C
+until 900 player.GetInCell GefAranthealturmzimmer
+approach MQ15KerkerTuer
+activate MQ15KerkerTuer
+until 900 player.GetInCell GefArantheal01
+end
+
+# The lift sinks for 42 seconds and falls the last stretch (10, 15); the player wakes beside its wreck.
+case mq15_lift
+approach GefAranthealAufzug01Ref
+activate GefAranthealAufzug01Ref
+until 300 GetStageDone MQ15 15
+until 5400 GefAranthealAufzug01Ref.GetDisabled == 1
+until 300 player.GetPos z < -53000
+end
+
+# Two wheels held at once open the sluice; the wheel past it feeds the three beams that hold the shield.
+case mq15_sluice
+approach GefAranthealSchottRad01Ref
+activate GefAranthealSchottRad01Ref
+activate GefAranthealSchottRad02Ref
+wait 200
+approach 001D8C8D
+activate 001D8C8D
+end
+
+# In the hall (20) the arcane guards shrug off blows (three set 25) and die where they cross a beam: the player stands
+# in the first one and lets them come. The other guards and the three mages are the console's kills. With all three mages
+# dead the shield falls (30).
+case mq15_shield
+approach MQ15Spellcaster01
+until 900 GetStageDone MQ15 20
+strike 5 001D942F
+until 600 GetStageDone MQ15 25
+walk -609 -6400 -54135
+until 3600 GetDeadCount MQ15ArkanWacheMagier01 >= 1
+shot main look 001D942F front 420 -- an arcane guard lies dead in the beam
+console 001D942F.kill
+console 001D9430.kill
+console 001D9431.kill
+console 001D942C.kill
+console 001D942D.kill
+console 001D942E.kill
+console 001D942A.kill
+console 001D942B.kill
+console 001D94CB.kill
+until 900 MQ15Barriere01.GetDisabled == 0
+wait 60
+console SeraphimMagier01Ref.kill
+console SeraphimMagier02Ref.kill
+console SeraphimMagier03Ref.kill
+until 600 GetStageDone MQ15 30
+until 600 MQ15Barriere01.GetDisabled == 1
+end
+
+# Behind the hall's door: the gate stone, the lever of his cell, and Arantheal himself, who speaks as the player steps up
+# to him, talks 13 seconds later (35), and leaves his cell armed (40).
+case mq15_arantheal
+approach 0000E769
+activate 0000E769
+until 900 player.GetInCell GefArantheal02
+approach 001AE1E9
+activate 001AE1E9
+wait 90
+approach 001D8DAC
+activate 001D8DAC
+wait 60
+walk -1690 -2590 -55317
+hear 1800 NarathzulAranthealGefRef seit eintausend Jahren
+ask "Barateon hat Merzul getötet."
+until 1800 GetStageDone MQ15 35
+until 60 player.GetItemCount GefAranthealBuch01 >= 1
+bye if open
+until 900 GetStageDone MQ15 40
+end
+
+# Archseraph Arazdor bars the way: Arantheal goes to him, they quarrel (45, 50), Arantheal strikes him down (55), Arazdor
+# passes sentence on both (60) and fights. The console kills him, as a stray blow of the player's could hit Arantheal.
+case mq15_arazdor
+until 3600 MQ15AranthealMarker01.GetDistance NarathzulAranthealGefRef <= 250
+approach ErzseraphArazdorRef
+until 600 GetStageDone MQ15 45
+until 3600 GetStageDone MQ15 50
+until 900 GetStageDone MQ15 55
+hear 1800 ErzseraphArazdorRef Ist euch bewusst
+until 1800 GetStageDone MQ15 60
+wait 120
+console ErzseraphArazdorRef.kill
+until 300 ErzseraphArazdorRef.GetDead == 1
+hear 1800 NarathzulAranthealGefRef Damit geht der letzte Erzseraph
+until 900 GetStageDone MQ15 65
+end
+
+# Arantheal's teleport takes both to the graves on the surface (75, 80), where MQ16 begins.
+case mq15_out
+until 1800 GetStageDone MQ15 80
+until 300 GetStageDone MQ16 5
+until 300 player.GetInWorldspace NehrimWorldspace
+# The teleport ends at Zelara's grave, where he tells of her in two talks he opens himself (MQ16 10, 12). One scene, one
+# case: a save between them would hold a half-spoken scene.
+until 3600 GetStageDone MQ16 10
+bye if open
+hear 1800 NarathzulAranthealGefRef manchmal hasst man den Menschen
+hear 1800 NarathzulAranthealGefRef opfert man sich denen auf
+until 900 GetStageDone MQ16 11
+until 3600 GetStageDone MQ16 12
+bye if open
+until 1800 GetStageDone MQ16 15
+end

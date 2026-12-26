@@ -1270,6 +1270,16 @@ Pins the rule replaced (2026-12-25): the border's rune stone (`SRGrenze`, `12 -1
 of `Ostian`, `-12 -25`); mq21_south 3/3 and mq21_hideout 1/1 without them. Kept: the houses 02 and 03 of Ostian (one path
 link is lost without the pin) and Erothin's plank stair (`-7 22`, `-8 22`: Narel stopped at its foot in 1 of 2 runs).
 
+#### <a id="a-pinch-gives-no-path"></a>A pinch narrower than the body gives no path
+
+**Code:** `tools/navmesh/pathfind.py` (`pinches`).
+
+The engine keeps (radius + 5) / 1.01 clear of the corridor's corners, so an edge walled at both ends must be about 54
+wide for a human (radius 22). Nehrim MQ24 (2026-12-25, `MQ23AlteTempelanlagen`): the mesh was 33 wide in a doorway 100
+wide at x 4600 and 36 wide under an arch at x 4910. Callisto got partial paths of 10 to 130 units, or one of no length,
+alternating with the engine's MovementBlocked package, until the engine warped him 500 units on, after about 20 seconds
+or never. With 80 wide under the arch he got the whole path from every spot on the way. `plan` now names each pinch.
+
 #### <a id="child-worldspaces-walk-the-parents-land"></a>A child worldspace walks on its PARENT's land
 
 **Code:** `navmesh/pool.py::navmesh_land_at`. A job's land used to be

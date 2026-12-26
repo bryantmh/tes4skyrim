@@ -391,6 +391,16 @@ tutorial rats never turned hostile no matter how long the player waited.
   leader too: run full12 (se05_anya), Herdir (SE05HerdirFollowPlayer, Follow of the player, 150)
   stood frozen in another cell after the player went on to Anya Herrick, and her line wants him
   within 3000 of her.
+  A location that is the leader itself is no destination (2026-12-25): Nehrim's MQ20KimPackageFollow01
+  (location and target both the player, 180) was written as FollowTo, and Kim stood outside the door of the
+  forgotten fortress for good while the player was two halls in. Two such packages in all games
+  (Nehrim 001DBBC4, FalloutNV 0010A4C1).
+  A leader named through reference alias 0 is a leader too (2026-12-25): the 0 was read as "no target", so a quest whose
+  alias 0 is the player kept the bare Follow (Nehrim 22 packages, Oblivion 84, Knights 8, FalloutNV 30, Fallout 3 39,
+  Morrowind_ob 19).
+  The travel goes to the leader itself, radius 0 (2026-12-25). The engine measures the radius through the load door too, so
+  a wider one ends outside: with the player inside, Kim stopped 1,987 and 994 units from the door at radius 2048, and 181
+  from it at the authored 180.
 - **Accompany (7)** → `Follow`, `Accompany?=1` — Skyrim models Accompany as a
   Follow input, so this is exact, not an approximation.
 - **Escort (2)** → `TES4EscortWhenNear`, the converter's own root
@@ -402,7 +412,7 @@ tutorial rats never turned hostile no matter how long the player waited.
   flags suppressed; at another actor: `Follow` to `PTDT.Count`; targetless:
   `HoldPosition` at `PLDT` + `Weapon Drawn` + `No Combat
   Alert` ([contract](../reference/package_ai_contracts.md#ambush-is-an-approach-not-an-attack)).
-- **CastMagic (11)** → `UseMagicRepeat`.
+- **CastMagic (11)** → `UseMagic` ([casts once and on the spot](#a-cast-package-casts-once-and-on-the-spot)).
 
 ### 3.3 Reference targets → aliases
 
@@ -1149,6 +1159,20 @@ used (below); the hold is now started by the one event that precedes the dead st
 escorts moved to it the check still knew only the old root, and Porim stood dead inside Part07 again until the player
 went beyond the radius for 1.5 s and came back. Both roots carry the hold gate now and the script knows both.
 
+### A follower is reset when it loads
+<a id="a-follower-is-reset-when-it-loads"></a>
+
+**Code:** `TES4_StagePackageAlias.psc` (`OnLoad`, `OnCellAttach`, `FollowAfresh`), `packages/hosts.py` `_listeners` (`FollowRoot`).
+
+Nehrim MQ20 (2026-12-25): the player is 28,000 units ahead of Kim, and she travels after them unloaded
+([the travel of a follower](#a-follower-left-in-another-cell-travels)). Once her cell is loaded she stays on that dead Travel
+(`GetCurrentAIProcedure` 17, a live Follow shows -1): she stood 989, 400 and 57 units from the player and did not take the
+door after them. `evp` changes nothing; `resetai` puts her on Follow, and she goes through the door at once. So an actor on
+`TES4AmbushNear` is reset (SKSE `ResetAI`, not in combat, not talking to the player) when it loads or its cell attaches.
+
+Unloaded she also stopped for good 100 units before the door into the player's cell, and `resetai` took her through. So an
+unloaded actor on that root is looked at every 5 s (`WatchFollower`) and reset if it has not moved since.
+
 ### A leader waits past a load door
 <a id="a-leader-waits-past-a-load-door"></a>
 
@@ -1371,6 +1395,34 @@ Oblivion.esm has 29 such packages of 751 UseItemAt (Mages Guild practice casting
 experiments, Mraaj-Dar's training); Nehrim.esm none. `SPEL` joins the package indexes' base
 signatures so the item can be told from a carried object.
 
+<a id="a-cast-package-casts-once-and-on-the-spot"></a>
+
+### A CastMagic package casts at least once, and on the spot
+
+**Code:** `tes5_import/packages/use_magic.py` `cast_inputs`, called from `_pick_cast`.
+
+TES4's CastMagic (type 11) with `PTDT.Count` 0 and no PLDT casts its spell where the actor stands. It was written with
+both cast counts 0 and the default location (near the editor location, radius 0). Nehrim's Arantheal
+(`MQ15AranthealCastMagic`, stage 65) therefore left the player beside dead Arazdor, walked 1,700 units back to his cell
+and never cast, so the teleport out of the prison never came (2026-12-24). Now the counts are at least 1 and a package
+without a location gets "near self" with radius 500, as all but two of Skyrim.esm's 20 such packages have it (those two
+are wider). With radius 0 he took the package and stood in it without casting. Nehrim has 10 such packages, Oblivion 5.
+
+<a id="an-evp-leaves-a-cast-alone"></a>
+
+### An evp leaves a cast alone
+
+**Code:** `converter.py` `_let_go`. 2026-12-24.
+
+Nehrim's `ArazdorSCN` runs `NarathzulAranthealGefRef.evp` in every frame of MQ15 stage 65, while Arantheal's
+`MQ15AranthealCastMagic` (0x200, Continue If PC Near) is to cast the teleport. Oblivion lets the cast finish. Our `evp`
+on a held package is `ResetAI` ([why](#an-evp-ends-a-continue-if-pc-near-hold)), ten times a second: the draw, the spell
+and its charge began again and again (measured: charge 0.50 to 0.36 s, then the interrupt; a breakpoint on
+`Actor::EvaluatePackage` 0x66ccf0 named Papyrus `ResetAI`). A CastMagic package is therefore written without the hold,
+so `evp` is Skyrim's plain re-check, which keeps the package it picks again. The cast ends the package, so the hold gave
+it nothing. Five packages in Nehrim, three in Oblivion (Dark10). Ruled out by live tests: the cast and cooldown times
+(vanilla ships ours), and where he stood.
+
 <a id="once-per-day-completion-latch"></a>
 
 **Code:** `packages/done_latch.py`, `static_scripts/TES4_PackageDone.psc`. NOT yet confirmed in game by the
@@ -1421,12 +1473,18 @@ engine-made types 20-25, 27-29 and 31-38, and every converted package is type 18
 MQ08PMerzulHalle while holding the slot that sends him to the Sanctum's sealed door; toggling his AI changed nothing,
 `resetai` sent him there and the scene played on. So `CastTouch` takes its slot through `ReplacePackage` as well.
 
+A finished escort is held as well, and that is the source game's behavior (2026-12-25, Nehrim MQ21): Callisto stands at
+MQ22CalistoTravelVErsteck06Marker in Ostian on his finished escort (0x2200) while the player shares his map cell, though
+stage 89 already allows the next leg and its `evp` is commented out in the source. Oblivion.exe itself compares the two
+parent cells (0x6495CB to 0x649607), as Skyrim does (0x6DA576 to 0x6DA5BD). Measured: with the player placed in the next
+cell he took leg 07 at once, then waited for them as an escort does. Do not "fix" it.
+
 The actor's own `IsInDialogueWithPlayer` is tested too. `PlayerIsInDialogue` asks the speaker of the last line, and
 until the new conversation's first line begins that is someone else. SE03A's Kiliban after chamber three
 (2026-12-21): his greeting opened within the 0.1 s, `GetCurrentPackage` still gave the package before it, the guard
 answered False while his own answer was True, and the reset closed the menu 14 ticks later with no line said (3 of 3).
 
-## An evp ends a Continue If PC Near hold
+## An evp ends a Must Complete or Continue If PC Near hold
 <a id="an-evp-ends-a-continue-if-pc-near-hold"></a>
 
 **Code:** `script_convert/held_package.py`, `packages/held_list.py`, `TES4Polyfill.PickAgain`. 2026-12-22.
@@ -1438,9 +1496,16 @@ to hold, so a script's `evp` always picks afresh. Skyrim's `EvaluatePackage` kee
 function that clears first. Nehrim MQ09: Melvin opened the player's cell on MQ09MelvinZurZelleSpieler (0x200,
 GetStage 40); stage 55 and its `evp` came, and he never left for the stairs (stage 60).
 
+**Must Complete (PKDT 0x4) holds the same way (2026-12-25).** Both engines keep such a package until it is done, whatever
+its conditions say (fnv_decomp `LowProcess::CheckForNewPackage` 0x0090a1a0: with the flag and no duration it asks for a
+new package only once the movement is complete), and in TES4 a script's `evp` ends that too. Nehrim MQ16: the player
+takes the lift before Arantheal reaches the mark of MQ16AraStation03 (0x2004, GetStage 37); the script moves him to the
+next hall and calls `evp` at stages 38 and 41. Ours stayed on the walk back to the old hall, MovementBlocked, and never
+crossed his bridge (stage 42); `resetai` sent him over it at once.
+
 So the converter writes `TES4Polyfill.PickAgain(actor, TES4HeldPackages)` for an `evp` on an actor that lists a
-Continue If PC Near package. It resets the actor when the package it runs is on the list, which holds every package
-written with the flag, its Keep and OwnList copies included; otherwise, and in combat or in dialogue with the player, it
+Must Complete or Continue If PC Near package (`held_package.HOLDS`). It resets the actor when the package it runs is on the list, which holds every package
+written with either flag, its Keep and OwnList copies included; otherwise, and in combat or in dialogue with the player, it
 is a plain `EvaluatePackage`. The flag itself stays: between evps it is what keeps a shopkeeper serving. FO3/FNV keep the
 plain call: FalloutNV.exe's command takes the path that does not clear (fnv_decomp 0x008a6ce0).
 
@@ -1682,8 +1747,27 @@ vanilla's `DefaultHoldPositionCurrentLoc64List` (Skyrim.esm `000A6853`, holding
 `DefaultHoldPositionCurrentLoc64`: HoldPosition, "near package start location",
 radius 64) instead. It holds wherever the actor is when the fallback takes
 over, so it neither pulls back an actor a script `MoveTo`'d nor lets one wander.
+
+<a id="no-package-stands"></a>**An NPC without any package holds in place too (2026-12-25).** Until then it kept the
+sandboxing list, the very case UESP's Kiara describes. In Nehrim MQ32 Tyr has no package: he wandered off from his throne,
+greeted the player from 270 units away, and the script that spares him when the player goes more than 250 units off
+fired at once, so the player never got to choose. NPCs without a package: 823 in Nehrim, 132 in Oblivion, 743 in New
+Vegas and 275 in Fallout 3 (before templates are flattened), 80 in Morrowind_ob, 2 in Knights.
+
 Other NPCs keep `DefaultMasterPackageList`. Creatures are unchanged, since their
 PKID always ends in vanilla's always-valid `DefaultMasterPackageCreature`.
+
+<a id="a-moved-creature-stays"></a>
+### A creature without packages stays where a script puts it
+
+**Code:** `mark_moved_creatures` in `packages/moved_at_end.py`, `_crea_ai_subs` in `record_types/creature.py`
+
+Every creature ends on vanilla's `DefaultMasterPackageCreature`, which roams within 512 units of the EDITOR location. One
+that a script moves therefore walks home. Nehrim MQ18 moves Arantheal's, Taranor's and Callisto's horses
+(`MQ17Pferd0Nc.MoveTo MQ19Pferd0NMarker`) to the gate of the north; the horses walked 73,000 units back to the abbey, and
+their riders, whose MQ19 packages are Use Horse, went after them, so MQ19 never left stage 10. A creature with no
+authored package that a script moves by name now has no master package and the stand-still list: 12 in Nehrim (these
+horses, Barateon's two, Daromith, the chargen cell's trolls), 0 in Oblivion and Knights, 1 marker in Morrowind_ob.
 
 <a id="an-actor-keeps-its-package"></a>
 ## An actor none of whose packages holds goes on with the one it runs

@@ -355,6 +355,16 @@ The data is now rebuilt as a `BSStripPSysData` with the authored strip fields
 prefix, in the source's byte order (a short, then 9 bytes, all zero in every
 Fallout strip mesh).
 
+<a id="mesh-particles"></a>**Mesh particle systems keep a NiMeshPSysData (2026-12-25).** The same two faults, for
+`NiMeshParticleSystem` (Oblivion's and Nehrim's rain): the plain `NiPSysData` ends at 0xA0-odd bytes and the class's
+update (SkyrimSE+0xDD9740) reads the meshes' node at +0xA8, whatever lies there on the heap. Most of the time that did
+no harm; in Nehrim MQ28 it crashed the game as Ostian's tower blew up (`RainHeavy02`, +0xDD976A, r8 = 0x800000008).
+The block now keeps its class and its own fields: pool size (u32), fill flag (u8), generation count (u32) and counts,
+the meshes' node (ref). Vanilla's one mesh with them, `fxdragoncrashfurrow01.nif`, has that very layout after the 70-byte
+prefix (`install_mesh_psys`). The meshes hang off `NiPSysMeshUpdateModifier`, not the scene tree, so the walk visits
+them there (`_walk_particle_meshes`); before, they shipped with no shader. Not seen drawing in game yet: the only placed
+one (Nehrim 0019A37A) hangs 29,000 units up, out of any player's sight.
+
 ### <a id="billboard-axis-fix"></a>Billboards ship as authored — both engines run the same billboard math
 
 A pure-geometry billboard keeps its authored rotation and mode; no axis

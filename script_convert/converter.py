@@ -1729,6 +1729,8 @@ class ScriptConverter:
         Returns None when this is not an enum-valued actor value, or when the
         operand is not a literal (a variable cannot be bucketed at conversion
         time), so the caller falls back to normal expression conversion.
+        The thresholds mirror actor_common.build_aidt: up to the calm line an
+        actor never initiates, from 106 it attacks everyone.
         """
         max_tier = ENUM_ACTOR_VALUES.get(sk_av.lower())
         if max_tier is None:
@@ -1744,9 +1746,8 @@ class ScriptConverter:
             return str(int(raw))
         if raw < 0:
             return '0'
-        # Mirror the record-side thresholds in tes5_import/record_types/
-        # actors.py so a scripted change lands on the same tier the NPC's AIDT
-        # was converted to: <=5 never initiates, >=106 attacks everyone.
+        if sk_av.lower() == 'aggression' and raw <= self.xref.calm_aggression:
+            return '0'
         ladder = ENUM_AV_LADDERS.get(sk_av.lower())
         if ladder is None:
             # Generic 0-100 → 0..max_tier proportional bucket.

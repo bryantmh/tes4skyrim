@@ -41,7 +41,8 @@
 - **Mass**: Keep Oblivion mass as-is. Oblivion clutter (0.1–8.0) is already in Skyrim's range (0.5–100). The legacy converter's `mass *= 6` is WRONG — makes items too heavy and causes them to "hang in the air."
 - **Inertia tensor**: Must scale by `HAVOK_SCALE² = 0.01`. Oblivion inertia (2.3–8.8) is ~100× Skyrim (0.02–0.32) because inertia ∝ mass × distance² and collision shapes are scaled 0.1× for Skyrim Havok units.
   - The full ×0.01 is applied EXACTLY ONCE, in `_convert_collision` (dynamic + keyframed branches) and `_convert_blend_collision`. `scale_constraint_pivots` must NOT rescale again — a leftover ×0.1 there had every constrained body's inertia 10× too small (fixed 2026-07-15).
-- **Skyrim clutter standard values**: friction=0.50, restitution=0.40, linear_damping=0.0996, angular_damping=0.0498, max_linear_velocity=104.4, max_angular_velocity=31.57, deactivator_type=1, solver_deactivation=2
+- **Skyrim clutter standard values**: friction=0.50, restitution=0.40, max_linear_velocity=104.4, max_angular_velocity=31.57, deactivator_type=1, solver_deactivation=2
+- <a id="authored-damping"></a>**What the author set on a moving body stays.** Damping is copied. Friction and restitution are copied when they differ from the exporter's default 0.3/0.3; the default becomes the Skyrim standard above. Census of Nehrim (11,419 meshes, about 3,800 moving bodies): some 3,300 carry the damping default 0.1/0.05, which is also Skyrim's; 62 files do not, all on purpose (chains, hanging lamps, flags, falling crates). The case that showed it: Erothin's falling bell (`BellHavok.nif`: angular damping 4.05, friction 1.0). It appears tilted and slightly sunk into the belfry floor, pops up, rolls, and is then blown out of the window. With the standard values it rolled 70 units toward the jamb first and hit it: MQ14 stopped at stage 23, the bell in the next courtyard. Repeated drops: with damping alone 15 of 20 stayed in the belfry; with friction and restitution as well 0 of 30 did, and most came down by the author's three impact markers. Open: about 1 drop in 8 still comes to rest outside their 900 units.
 
 ## Morrowind dynamic clutter: synthesizing Havok from nothing
 <a id="morrowind-dynamic-clutter"></a>
@@ -296,6 +297,19 @@ an actor raises every one of them: `OnTriggerActor`, `OnTriggerMob`, or `OnTrigg
 placed actor. An unfiltered `OnTrigger`, an object filter, `OnHit*`, `OnMagicEffectHit` or no trigger block at all
 keeps the original (`spelltarget` boxes exist to be hit by spells). Fires, gas clouds and tripwires draw something
 or have a body, so they never match.
+
+### <a id="twins-ship-with-the-import"></a>An import builds the twins it names
+
+**Code:** `asset_convert/nif/twin_meshes.py`
+
+**What broke (12-25).** The importer names a twin, only the meshes stage writes it. Oblivion was imported with
+`--import-only` after the twins came in, so its plugin named 12 meshes no archive held (10 trigger and trap twins, 2
+`_moved`), Fallout 3's 5 and Nehrim's 1. A trigger box without its mesh has no phantom and never fires:
+`mq16_to_temple_district` stopped before stage 29, `se06_battle` at 30, `se08_passwall` at 10.
+
+**Now.** After every import `build_new_twins` converts the twins the plugin names whose original mesh is already
+shipped; a first build has no meshes yet and leaves them to the meshes stage. `python -m
+asset_convert.nif.twin_meshes <plugin>` lists what is missing.
 
 ## <a id="idle-trap-twin"></a>A trap volume without a trap script touches nothing (2026-12-23)
 
@@ -1806,6 +1820,28 @@ z 214 over open water where its deck had been).
 The every-placement rule is what keeps it narrow: counting any moved
 placement would retype Nehrim's `XMarkerHeading` (13,418 placements) and
 Oblivion's `GrommiteStatue` (64) because one named reference of each is moved.
+
+### <a id="moved-twin"></a>A base moved only in places gets a movable twin (2026-12-24)
+
+**Code:** `script_moved.moved_among_others`, `tes5_import/record_types/moved_twins.py`,
+`nif_converter_morrowind.write_moved_twin`.
+
+Nehrim's great cavern (MQ16) raises four bridges out of the lava, three pieces each, with `SetPos`. The pieces stand on
+`MQ16BridgeEnd` (106 placements, 8 moved) and `MQ16BridgeMedium` (92, 4 moved), so the every-placement rule left them
+STATs. Seen in game: the bridge rose 509 units, a player dropped onto any part of it landed at its old height (4821 to
+4841) and the walk across ended in the lava. The way on needs all four.
+
+Each placement a script names, of a base others of which stand still, now stands on an MSTT of its own
+(`derive_formid('MSTT_MOVED', <base FormID>)`, EditorID `<base>Moved`), with the mesh `<name>_moved.nif` that the mesh
+stage writes beside the original with a keyframed root body. The base, its mesh and its other placements are unchanged,
+and the navmesh still reads the export's own base. A base whose source mesh has no rigid body (`XMarkerHeading`, a light
+beam) takes no twin. Census: Nehrim 28 placements, Oblivion 4 (`GrommiteStatue`).
+
+**A moved activator names the twin mesh itself.** The cavern's second lift (`MQ16Lift03`, `elevator01.nif`) is an ACTI
+moved with `MQ16Lift02Ref.SetPos`. It rose from 5,195 to 10,131, and after it had settled there a player dropped onto it
+fell through to 5,195, where its collision still was; the first lift's mesh, already keyframed, carries its rider. An
+activator whose own script moves it, or one placement of which a script names, so takes `<name>_moved.nif` as its model.
+No record is added. In Nehrim 94 such activators had a static body: water wheels, lifts, boats, sliding stones.
 
 ### <a id="moved-body-keyframed"></a>Its mesh gets a keyframed body
 

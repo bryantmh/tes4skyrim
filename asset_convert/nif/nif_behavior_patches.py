@@ -164,6 +164,41 @@ def install_strip_psys(NifFormat):
     strip.get_size, strip.write, strip.read = get_size, write, read
 
 
+def install_mesh_psys(NifFormat):
+    """Give NiMeshPSysData its pool size, fill flag, generations and meshes' node after the Skyrim NiPSysData prefix.
+
+    See: docs/commentary/asset_convert_nif.md#mesh-particles
+    """
+    mesh = NifFormat.NiMeshPSysData
+    base_size, base_write, base_read = mesh.get_size, mesh.write, mesh.read
+
+    def get_size(self, data=None):
+        """The prefix, plus the mesh fields in a Skyrim NIF."""
+        return base_size(self, data=data) + (13 + 4 * len(self.unknown_ints_1) if is_skyrim(data) else 0)
+
+    def write(self, stream, data=None):
+        """Write the prefix, then the mesh fields in a Skyrim NIF."""
+        base_write(self, stream, data=data)
+        if is_skyrim(data):
+            counts = list(self.unknown_ints_1)
+            node = -1 if self.unknown_node is None else data._block_index_dct[self.unknown_node]
+            stream.write(struct.pack('<IBI%dIi' % len(counts), self.unknown_int_2, self.unknown_byte_3,
+                                     len(counts), *counts, node))
+
+    def read(self, stream, data=None):
+        """Read the prefix, then the mesh fields in a Skyrim NIF."""
+        base_read(self, stream, data=data)
+        if is_skyrim(data):
+            self.unknown_int_2, self.unknown_byte_3, count = struct.unpack('<IBI', stream.read(9))
+            self.num_unknown_ints_1 = count
+            self.unknown_ints_1.update_size()
+            for i, value in enumerate(struct.unpack('<%dI' % count, stream.read(4 * count))):
+                self.unknown_ints_1[i] = value
+            data._link_stack.append(struct.unpack('<i', stream.read(4))[0])
+
+    mesh.get_size, mesh.write, mesh.read = get_size, write, read
+
+
 # ---------------------------------------------------------------------------
 # Early blend interpolators
 # ---------------------------------------------------------------------------
@@ -366,6 +401,7 @@ def apply_behavior_patches(NifFormat):
     """Install every read/write override on `NifFormat`."""
     install_psys_serializer(NifFormat)
     install_strip_psys(NifFormat)
+    install_mesh_psys(NifFormat)
     install_blend_interpolator_read(NifFormat)
     install_sse_shape_readers(NifFormat)
     install_sse_skin_partition(NifFormat)

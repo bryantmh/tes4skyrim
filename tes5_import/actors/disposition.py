@@ -17,6 +17,7 @@ See: docs/commentary/tes5_import_actors.md#faction-player-disposition
 import struct
 
 from ..base.owned_records import adopted_or_derived, clamp_rank, hidden_faction, owner_row
+from ..base.text_reader import get_float, get_int, get_str
 from ..base.writer import pack_subrecord
 
 #: The hidden faction whose rank is the actor's disposition toward the player.
@@ -50,6 +51,40 @@ _fids: dict = {}
 
 #: Holds True for a TES3 source's run, which attacks by OpenMW's rule.
 _tes3_run: list = []
+
+
+#: Oblivion.exe's defaults of the settings its attack rule adds up; Oblivion.esm sets fFightAggrBase to -55.
+_FIGHT_DEFAULTS = {'fFightDispBase': 50.0, 'fFightAggrBase': -80.0}
+
+#: The highest Aggression at which Skyrim's Aggression 0 stands, as every rule here writes it.
+_CALM = 5
+
+#: The highest Aggression that never starts a fight in this run's game.
+_run_calm: list = [_CALM]
+
+
+def calm_aggression(settings) -> int:
+    """The highest Aggression that never starts a fight, from the GMST records `settings`, masters first.
+
+    See: docs/commentary/tes5_import_actors.md#calm-aggression
+    """
+    values = dict(_FIGHT_DEFAULTS)
+    for rec in settings:
+        name = get_str(rec, 'EditorID')
+        if name in values:
+            values[name] = get_float(rec, 'DATA.Value', values[name])
+    return -int(sum(values.values()))
+
+
+def load_calm_aggression(settings) -> None:
+    """Take the calm line for this run from its GMST records, or the usual one for None."""
+    _run_calm[:] = [_CALM if settings is None else calm_aggression(settings)]
+
+
+def fighting_aggression(rec: dict) -> int:
+    """The authored Aggression, or at most 5 when this game never lets it start a fight."""
+    aggression = get_int(rec, 'AIDT.Aggression')
+    return aggression if aggression > _run_calm[0] else min(aggression, _CALM)
 
 
 def _faction(fid: int, edid: str) -> bytes:

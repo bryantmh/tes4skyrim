@@ -2130,6 +2130,13 @@ ref that did not move answers its plain distance; a jump of a cell or more (a Mo
 keep it. Only `<`/`<=` against a number with GetDistance on the left change. Sites: Nehrim 81 in 57 scripts
 (gondolas, mine trains, platforms, statues, boats, traps), Fallout 3 1 (MQ11LDPrimeScript), Oblivion and New Vegas 0.
 
+**An actor's own small circle is swept too (2026-12-24).** `MQ16LichtscheueKreatur02Script` kills its creature within 80
+units of the light beam. The script polls every 0.5 s and a charging creature crosses the 160 units in about that, so the
+second of the two ran through and lived. A polling actor's own `GetDistance <placed object> < R` with R up to 125
+(`OWN_SWEEP_RADIUS`, what an actor at 500 units a second crosses in one pass) now uses the same sweep. Actors as the
+target keep the plain test, as the sweep needs a target that stands still. Sites by source census: Nehrim 8, Oblivion 15,
+Knights 9, Fallout 3 7, New Vegas 0; at nearly all of them the actor walks to the marker and stops there.
+
 ## <a id="onload-places-itself"></a>An OnLoad that turns its own object
 
 **Code:** `script_convert/poll_motion.py:load_glides`, `assemble.py:_block_body`.
@@ -2144,6 +2151,25 @@ Sites (non-actor scripts): `EuclidTargetSCRIPT` and `DLC03TeslaChainEffectScript
 `SEBruscusDannusItemSCRIPT` in Oblivion; none in Fallout 3 or Nehrim.
 
 ## GameMode steps are rates (2026-09-26, confirmed in game)
+<a id="a-teleport-ends-the-glide"></a>**A teleport or a push ends the glide.** **Code:** `commands.py:_end_players_glide`, from
+`move_to` and `push_actor_away`. TES4's `SetPos` is over at once, so a `MoveTo` after it wins. A `TranslateTo` still runs
+and takes the player back. Nehrim's prison lift (`GefAufzug`, MQ15) drops the player 33,000 units in 8 seconds, pushes
+them over twice (`PushActorAway`) and teleports them beside its wreck. Traced in game (2026-12-24), two causes threw them
+300 to 1,200 units off, once onto a ledge 385 above the floor: they went on from the falling lift, and the push made a
+ragdoll of a player still falling at 4,000 units a second, which bounced up to 2,300 units off the floor and kept its
+speed through the `MoveTo`. A script that moves anything by `SetPos` in its poll now calls `StopTranslation` on the player
+before `MoveTo` and before `PushActorAway`. Recorded rides: with the first call alone 3 of 3 were thrown, 1 of them more
+than 1,000 up; with both, 6 of 6 end on the hall's floor, but a later case run still ended on the ledge (next entry).
+The same push at a standstill leaves them at the marker, which hid the cause at first.
+
+<a id="a-pushed-player-is-placed-until-they-stay"></a>**A pushed player is placed until they stay.** **Code:**
+`commands.py:_hold_pushed_player`, from `move_to`. `PushActorAway` is queued and takes effect about a frame later, after a
+`MoveTo` in the same pass, so it carries the player off the spot the script had just put them on. In a script that pushed
+the player further up, their `MoveTo` is repeated every 0.2 s until they have stayed within 64 units for 5 checks, at most
+40. Recorded rides of the same lift (2026-12-24) that ended at the marker: this rule 6 of 6; stopping at the first check
+within 64, 4 of 6; one more `MoveTo` after 3 s, 3 of 6; `ForceRemoveRagdollFromWorld` around the `MoveTo`, 8 of 18; no
+repeat, 0 of 6. Reach: `GefAufzug` is the only script in Nehrim that pushes and then moves the player.
+
 <a id="the-player-turns-without-a-glide"></a>**The player turns without a glide.** **Code:** `commands.py:set_pos`.
 A `TranslateTo` holds a position as well as an angle. Nehrim's MQ04ScriptBetaubung sets `Player.SetAngle Z 0` every pass while
 the player is knocked out, then moves them to the fortress in the same pass; now and then the glide put them back at the
@@ -2210,6 +2236,25 @@ comment before, so every object it turned stood still (Nehrim 64 calls,
 Morroblivion 29, Oblivion 9, including MQ09's bridge and the SEXedPuzStatue
 puzzle). Inside a GameMode poll it is now `SpinAxis` at its authored rate; the
 Papyrus fallback turns one pass's worth.
+
+<a id="a-spin-ends-at-its-limit"></a>**A spin ends at its limit (2026-12-24).** **Code:** `script_convert/spin_stops.py`,
+`commands.py:_spin`, `TES4Polyfill.SpinLeft`/`SpinFor`. TES4 tested the angle every frame, so `If rot > 90 ... set activated
+to 0` left the well of Nehrim's MQ16 at 90.1 to 90.3 degrees, and the balls' scripts ask for 89 to 91. Our poll tests ten
+times a second and the object turns on for at least 0.5 s after the last pass: the well stopped at 95.7, no beam ever
+reached its ball, and the main quest ended there, at any game speed. `rot < 1` after a full turn is a window of a tenth of
+a second, which a pass can miss altogether. The converter now pairs each relative move with the tests that end it: an `If`
+comparing a moved axis with a number whose body assigns a variable guarding the move. While the test's other conditions
+hold, the script works out the seconds left (`SpinLeft`, from the axis the test reads), and within three passes of the end
+glides to that very spot, a frame's step past the limit. A move no test names but guarded by the same variable ends with
+the tested one (a bridge's end pieces with its middle, the beam with the well), or the parts would come to rest apart.
+Range tests on the player's view are no stops. Reach: Nehrim only, and its copy of `MQ16Kugel05Script` in Translation.esp;
+0 sites in Oblivion, Knights, New Vegas, Fallout 3 and Morrowind_ob.
+
+<a id="an-angle-stays-within-a-turn"></a>**An angle stays within a turn (2026-12-24).** **Code:** `commands.py:get_angle`,
+`TES4Polyfill.AxisOf`. Skyrim's `GetAngleZ` counts on: the same well read 4479 degrees after twelve turns, so `rot < 1`
+never held and it turned for good. Every angle test in a poll that moves things expects 0 to 360 (Nehrim 23 tests in 9
+scripts, the Shivering Isles' Xeddefen puzzle 18 in 5, Knights' statues 16 in 4), so `GetAngle` in such a poll reads the
+angle within one turn. The player's own angle and every other script keep the native read.
 
 ## Event / timer conversion
 <a id="event-timer-conversion"></a>
@@ -3025,7 +3070,7 @@ The script that enables the reference only runs once the reference is enabled â€
 unbreakable. **200 placed refs in Nehrim** were stranded this way (Kim/MQ04,
 Erik/NQ01, the MQ20 paladins, MQ31 batteries, MQ33 mirages, sound zones).
 
-The fix is `TES4Polyfill.ShouldRunGameMode(akRef)`: 3D-loaded **or** parent cell
+The fix is `TES4Polyfill.SafeGameModeGate(akRef)`: 3D-loaded **or** (alone since 12-25) parent cell
 attached. Oblivion's own rule was cell-scoped, not 3D-scoped â€” GameMode ran for
 every ref in an active cell, disabled ones included, which is precisely what
 makes the self-enable idiom work. Cell attachment preserves the anti-storm
@@ -3042,7 +3087,7 @@ to spawn.
 
 ### <a id="poll-lifecycle"></a>What starts and stops a reference's poll
 
-`assemble.lifecycle` arms an object or actor poll from three events:
+`assemble.lifecycle` arms an object or actor poll from four events:
 
 - **OnCellAttach** fires each time the reference streams into an active cell,
   which confines the loop to when the object is present, like TES4 GameMode.
@@ -3055,6 +3100,8 @@ to spawn.
   block activation) was summoned by MoveTo into the player's loaded cell, which
   fires OnLoad and no OnCellAttach, and its fade / send-back poll never ran
   (run si_9c; Oblivion.esm 117 such scripts, Nehrim 69).
+- **OnAttachedToCell** fires when the reference itself moves from a detached cell into an attached one (an actor
+  coming in after the player), where neither of the other two is promised.
 - **OnInit**, behind the poll gate. OnInit alone is not enough on a placed
   reference because it runs before the 3D exists (that silenced Valen Dreth).
   The gate keeps the anti-storm property: an unconditional OnInit register made
@@ -3077,12 +3124,20 @@ Nellis, Hoover Dam and shared artillery strikes among them), 15 in Fallout 3, no
 <a id="own-distance-after-a-door"></a>**A script's own "farther than" test after its reference went through a
 door** (`emit/expr.py` `_own_far_distance`, `TES4Polyfill.OwnDistance`). Both games answer FLT_MAX for a distance
 across an interior's walls or between worldspaces. TES4 runs no GameMode on a reference whose cell is not active;
-ours can: `SafeGameModeGate` passes on `Is3DLoaded`, and measured 2026-12-21 on Nehrim's Narel in the street with
-the player indoors, `Is3DLoaded` is 1 while his cell's `IsAttached` is 0. A pass also spans frames, so one begun in
+ours could: `SafeGameModeGate` passed on `Is3DLoaded` until 12-25 ([below](#the-street-keeps-its-3d)). A pass also spans frames, so one begun in
 the street can finish past the door. MQ05NarelScript then read `GetDistance Player > 3500` as true as he ran through
 a door ahead of the player and set `EscapedNarrel` ("Der Dieb ist Euch entkommen."). `GetDistance X > R` on the
-script's own reference now reads 0 when the answer is infinite and that reference's cell is not attached. The gate
-itself is unchanged: it decides every reference poll of every plugin.
+script's own reference now reads 0 when the answer is infinite and that reference's cell is not attached.
+
+<a id="the-street-keeps-its-3d"></a>**Loaded 3D opens the gate only where the player is (2026-12-25).** With the
+player indoors Skyrim keeps the street's cells and their 3D (cell state 4), so outdoor scripts went on running. In
+Nehrim MQ30 a marker in Arktwend waits for the player to come back out with the sword and then has Arantheal speak; it
+ran while the player still stood in Tyr's chamber, Arantheal was put beside the player there, spoke, and MQ31 began
+with him shut inside the temple, unable to lead anyone. The gate now passes on `Cell.IsAttached`, or on loaded 3D in the
+player's own interior or worldspace (`WithPlayer`). `IsAttached` alone was tried first: of 121 loaded persistent
+references around the player in Ostian every one sat in an attached cell, but a cell is not attached while it still
+attaches. The guard on Nehrim's mountain dock (MQ32WacheScript, polled every 0.1 s) armed as the player was put there,
+found the gate shut and never ran again, one run in three.
 
 ### <a id="an-idle-never-unseats-an-actor"></a>An idle never unseats an actor (2026-12-22)
 
@@ -8267,9 +8322,29 @@ stage-35 greeting was picked instead (chains of 12-19 and 12-22). The calls that
 greeting said later in the same straight run of calls. Sites whose order changes: Nehrim 1 of 3 `Say Greeting`,
 Oblivion 0 of 2, New Vegas 0 of 11, Fallout 3 0 of 12.
 
+## <a id="a-bool-against-zero-or-one"></a>A yes/no function against 0 or 1
+
+**Code:** `emit/expr.py` (`_bool_literal_cmp`)
+
+Oblivion's `GetDead`, `GetDisabled` and their like answer 0 or 1, and scripts compare that with any operator. The
+converter told only `==` from the rest and read every other operator as `!=`: `GetDead >= 1` became `!IsDead()` and
+`<= 0` became `IsDead()`, both the opposite. Nehrim's MQ33 tests `kopie.GetDead >= 1` to end the first fight; with no
+copy there yet it was true at once, the quest jumped from 20 to 50 as the player arrived, and the last enemy attacked
+during her own speech (2026-12-25). Each comparison is now worked out for 0 and for 1.
+
+## <a id="a-greeting-follows-its-stage"></a>A greeting follows the stage set behind it
+
+**Code:** `script_convert/release_order.py` (`greet_after_stage`)
+
+Nehrim's MQ34 ends the soul hunt with `StartConversation Player` and then `SetStage MQ34 243`; the line he speaks needs
+243. Oblivion ran the block in one frame, so the conversation began at the new stage. `ForceGreet` waits at least 0.1 s
+before the next statement. Arantheal, close to the player, was at them within that time, found no line at 242 and ended
+his greeting: he stood still for good (1 run in 5, 2026-12-25). `ForceGreet` now comes behind the last `SetStage` of the
+straight run of statements after it. Three places in all: two in that script, one in Oblivion's MS23 (Seridur).
+
 ## <a id="an-effect-end-names-its-target"></a>An effect's end names its target
 
-**Code:** `script_convert/effect_end.py`
+**Code:** `script_convert/effect_target.py`
 
 Skyrim detaches an ActiveMagicEffect script from its effect as the effect ends. `GetTargetActor()` inside
 `OnEffectFinish` then fails ("Unable to call GetTargetActor - no native object bound to the script object") and
@@ -8279,7 +8354,14 @@ the end block uses it.
 Seen in Nehrim (2026-12-22): the mages of the mine siege freeze the player with `SpellEinfrieren18Prozent`
 (`SetRestrained 1` at the start, `SetRestrained 0` at the end). The release went to None, and the player stayed
 restrained from `siege_mages_attack` on, through every later save, until a walk in `sildren_meet_kim` could not move
-them. End blocks that read it: Nehrim 18 of 121 effect scripts, Oblivion 33 of 101, New Vegas 12 of 152, Fallout 3
+them.
+
+**The start block too (2026-12-25).** An effect of duration 0 is over before its `OnEffectStart` runs, so the same call
+failed there. Nehrim's MQ34 has the player catch 15 soul fragments with an instant touch spell: every cast hit, no
+fragment was counted or removed, and the quest stopped. The start block now uses `akTarget` as well. Start blocks that
+read it: Nehrim 72 of 124 effect scripts, Oblivion 66 of 104, New Vegas 64 of 155, Fallout 3 27 of 45.
+
+ End blocks that read it: Nehrim 18 of 121 effect scripts, Oblivion 33 of 101, New Vegas 12 of 152, Fallout 3
 8 of 42.
 
 ## <a id="a-call-reads-its-callee-twice"></a>A call reads its callee twice

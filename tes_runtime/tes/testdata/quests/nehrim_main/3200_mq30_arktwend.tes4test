@@ -1,0 +1,56 @@
+# MQ30: Arantheal tells of the other realms (10, 20), Kim runs off (30) and he goes through the portal (40).
+# In Arktwend he speaks again (50) and opens the way to the temple of Tyrat (60).
+case mq30_throne
+until 600 player.GetInCell ErothinThronhalle == 1
+until 3600 GetStageDone MQ30 20
+bye if open
+until 6000 GetStageDone MQ30 40
+console player.moveto MQ30PortalRef
+wait 10
+activate MQ30PortalRef
+until 1200 GetStageDone MQ30 50
+bye if open
+until 600 GetStageDone MQ30 60
+end
+
+# The lever opens the gates and the chamber's door; the sword of the Goths lies inside (70). Arkt speaks (80) and leaves (100).
+case mq30_sword
+console player.moveto MQ30TyratPortal
+wait 10
+activate MQ30TyratPortal
+until 300 player.GetInCell TyratTempelEingangshalle == 1
+console player.moveto 001DC3C7
+activate 001DC3C7
+until 300 player.GetInCell TyratTempel == 1
+console player.moveto 002272CD
+wait 10
+activate 002272CD
+wait 60
+console player.moveto TyratTorRef
+wait 10
+activate TyratTorRef
+until 300 player.GetInCell TyratTempelTyrsKammer == 1
+console player.moveto 001E9EB1
+wait 10
+activate 001E9EB1
+until 300 GetStageDone MQ30 70
+until 3000 GetStageDone MQ30 80
+bye if open
+until 6000 GetStageDone MQ30 100
+end
+
+# Back in Arktwend Arantheal waits at the portal; MQ30 ends and MQ31 begins (110, MQ31 10).
+case mq30_return
+console player.moveto 001DBCE7
+activate 001DBCE7
+until 300 player.GetInCell TyratTempel == 1
+console player.moveto 001DC61E
+activate 001DC61E
+until 300 player.GetInCell TyratTempelEingangshalle == 1
+console player.moveto 001E9F39
+activate 001E9F39
+until 300 player.GetInCell TyratTempelEingangshalle == 0
+until 1200 GetStageDone MQ30 110
+bye if open
+until 300 GetStageDone MQ31 10
+end

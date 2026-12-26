@@ -12,6 +12,7 @@ from script_convert.constants import (
 from script_convert.command_rows import (
     ACTOR_ONLY_FUNCTIONS, OBJREF_SHARED_FUNCTIONS
 )
+from script_convert.held_package import HOLDS
 from script_convert.remote_adds import index_adds
 from tes5_import.base.mesh_bounds import get_mesh_physics_flags
 from tes5_import.base.text_reader import parse_export_file
@@ -70,7 +71,7 @@ def _new_scan_out() -> dict:
         'gate_scripts': set(),
         'mgef_shaders': {}, 'spell_effects': {},
         'global_types': {}, 'global_values': {},
-        'pack_type': {}, 'once_per_day_packs': set(), 'near_packs': set(), 'actor_packages': {},
+        'pack_type': {}, 'once_per_day_packs': set(), 'holding_packs': set(), 'actor_packages': {},
         'actor_speed': {}, 'move_gmsts': {},
         'record_model': {},
         # CELL geometry, for GetInCell: {formid: (is_interior, wrld_fid, x, y)}.
@@ -227,15 +228,15 @@ def _scan_actor(rec: dict, formid: str, _edid: str, out: dict) -> None:
 
 
 def scan_pack(rec: dict, formid: str, _edid: str, out: dict) -> None:
-    """A package's procedure type, and whether it is Once Per Day (PKDT flag 0x400) or Continue If PC Near (0x200)."""
+    """A package's procedure type, and whether it is Once Per Day (PKDT flag 0x400) or holds its actor."""
     pkdt_type = _int_field(rec, 'PKDT.Type')
     if pkdt_type is not None:
         out['pack_type'][formid] = pkdt_type
     flags = _int_field(rec, 'PKDT.Flags', 0) or 0
     if flags & 0x400:
         out['once_per_day_packs'].add(formid)
-    if flags & 0x200:
-        out['near_packs'].add(formid)
+    if flags & HOLDS:
+        out['holding_packs'].add(formid)
 
 
 def _scan_qust(rec: dict, _formid: str, edid: str, out: dict) -> None:
@@ -473,7 +474,7 @@ class CrossRefGraph:
         #: PACK FormIDs flagged Once Per Day.
         self.once_per_day_packs: set[str] = set()
         #: PACK FormIDs flagged Continue If PC Near.
-        self.near_packs: set[str] = set()
+        self.holding_packs: set[str] = set()
         #: NPC_/CREA FormID -> [PACK FormID, ...] in AIPackage[n] order.
         self.actor_packages: dict[str, list] = {}
         #: NPC_/CREA FormID -> authored DATA.Speed attribute.
@@ -484,6 +485,8 @@ class CrossRefGraph:
         self.greetings = None
         #: Script EditorID (lower) -> topics it says and waits on (awaited_lines.awaited_lines), set by the pipeline.
         self.awaited_lines: dict[str, set] = {}
+        #: The highest Aggression that never starts a fight in the source game, set by the pipeline.
+        self.calm_aggression = 5
         #: PACK FormID -> {(script EditorID, variable)} its conditions read (evp_window.package_tests).
         self.package_tests: dict[str, set] = {}
         #: (script, variable) -> {(carrier ref EditorID, reader script)} whose GameMode reads it (poll_wake.watched_reads).
@@ -570,7 +573,7 @@ class CrossRefGraph:
         self.global_values.update(out['global_values'])
         self.pack_type.update(out['pack_type'])
         self.once_per_day_packs.update(out['once_per_day_packs'])
-        self.near_packs.update(out['near_packs'])
+        self.holding_packs.update(out['holding_packs'])
         self.actor_packages.update(out['actor_packages'])
         self.actor_speed.update(out['actor_speed'])
         self.move_gmsts.update(out['move_gmsts'])

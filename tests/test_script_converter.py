@@ -725,6 +725,8 @@ End
         assert 'Event OnUpdate()' in result
         assert 'RegisterForSingleUpdate' in result
         assert 'Event OnCellAttach()' in result
+        moved_in = result.split('Event OnAttachedToCell()', 1)[1].split('EndEvent', 1)[0]
+        assert 'RegisterForSingleUpdate' in moved_in
         assert 'If (TES4Polyfill.SafeGameModeGate(Self)' in result
         assert 'If (Is3DLoaded())' not in result
         assert 'UnregisterForUpdate()' not in result
@@ -744,10 +746,6 @@ End
         The OnInit start MUST stay GATED.  An UNCONDITIONAL OnInit register is
         what once made every scripted object in the game tick at load and
         flooded the engine — that must not come back.
-
-        The gate is currently `Is3DLoaded()` (ScriptConverter._GAMEMODE_GATE).
-        See test_self_enable_deadlock_is_a_known_open_regression below for the
-        cost of that choice and why the cell-attachment form was reverted.
         """
         source = """ScriptName UpdateScript
 
@@ -804,6 +802,7 @@ End
                         encoding='utf-8', errors='replace')
         body = polyfill.split('Bool Function SafeGameModeGate', 1)[1] \
                        .split('EndFunction', 1)[0]
+        assert 'Is3DLoaded() && WithPlayer(' in body, 'the street keeps its 3D while the player is indoors'
         assert 'IsAttached()' in body, \
             'SafeGameModeGate fell back to a 3D-only test — see the ' \
             'self-disable deadlock (Nehrim MQ00, controls never re-enabled)'
@@ -6785,11 +6784,35 @@ class TestGameModeStepsAreRates:
         assert 'Game.GetPlayer().SetAngle(Game.GetPlayer().GetAngleX(), Game.GetPlayer().GetAngleY(), 0)' in out
         assert 'GlideAxis(Game.GetPlayer(), 2, 50,' in out
 
+    def test_a_moving_poll_reads_an_angle_within_one_turn(self, converter):
+        """Skyrim's GetAngleZ counts on past 360; a script that moves nothing keeps the native read."""
+        src = 'scn T\nfloat a\nbegin GameMode\nset a to Well.GetAngle, Z\nWell.Rotate Z 10\nend\n'
+        out = converter.convert_standalone('T', src, 'ObjectReference', 'T')
+        assert 'a = TES4Polyfill.AxisOf(Well, 5)' in out
+        still = converter.convert_standalone('T', src.replace('Well.Rotate Z 10\n', ''), 'ObjectReference', 'T')
+        assert 'a = Well.GetAngleZ()' in still
+
+    def test_a_view_kept_in_a_range_has_no_end(self, converter):
+        """A cutscene pushes the player's view back into a range of angles: no test there ends a move."""
+        src = """scn V
+short look
+float a
+begin GameMode
+set a to Player.GetAngle, Z
+if ( look == 1 ) && ( a > 10 ) && ( a < 20 )
+set a to a - 1
+Player.SetAngle Z a
+set look to 0
+endif
+end
+"""
+        assert 'SpinFor' not in converter.convert_standalone('V', src, 'ObjectReference', 'V')
+
     def test_rotate_in_gamemode_spins_at_its_rate(self, converter):
         """TES4 `Rotate z 10` is ten degrees a SECOND, handed over as that rate."""
         src = 'scn R\nbegin GameMode\nRotate z, -20\nend\n'
         out = converter.convert_standalone('R', src, 'ObjectReference', 'R')
-        assert ('TES4Polyfill.SpinAxis(Self, 5, Self.GetAngleZ() + (-20) * '
+        assert ('TES4Polyfill.SpinAxis(Self, 5, TES4Polyfill.AxisOf(Self, 5) + (-20) * '
                 'TES4_SecondsPassed, -20,') in out
 
     def test_absolute_glide_hands_its_target_to_the_runtime(self):
@@ -6845,6 +6868,14 @@ class TestMovingRefTestedAlongItsPath:
         src = self.RIDE.replace('<= 100', '> 100')
         out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
         assert 'SweptDistance' not in out
+
+    @pytest.mark.parametrize('rtype, radius, swept', [('REFR', 80, True), ('REFR', 300, False), ('ACHR', 80, False)])
+    def test_an_actor_running_through_a_small_circle_is_swept(self, converter, rtype, radius, swept):
+        """Nehrim's creature burns in a beam 160 wide, less than it runs between two passes."""
+        converter.xref.edid_to_formid['beamref'] = '001DD1E4'
+        converter.xref.record_type['001DD1E4'] = rtype
+        src = 'scn C@begin GameMode@if GetDistance BeamRef < %d@kill@endif@end@'.replace('@', '\n') % radius
+        assert ('SweptDistance(Self, BeamRef' in converter.convert_standalone('C', src, 'Actor', 'C')) is swept
 
 
 class TestOwnFarDistance:

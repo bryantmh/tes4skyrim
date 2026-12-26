@@ -1,0 +1,66 @@
+# MQ22 end and MQ23 "Unterirdisch": in Ostian's house Callisto tells the plan (MQ23 10, 15), thinks it over for two days
+# (20), and has an idea (30).
+case mq23_house
+console player.moveto 001DFBCC
+activate 001DFBCC
+until 300 player.GetInCell OstianHausMainquest == 1
+until 300 GetStageDone MQ22 100
+approach CalistoRef
+until 600 GetStageDone MQ23 10
+until 4500 GetStageDone MQ23 15
+bye if open
+rest 72 - GetStageDone MQ23 20
+# He tells it without a menu, so this is one click; then he leaves for the ruin and the player stays inside.
+approach CalistoRef
+activate CalistoRef
+until 1200 GetStageDone MQ23 30
+expect player.GetInCell OstianHausMainquest == 1
+end
+
+# Callisto leads the player and Kim to the first ruin (40, 50) and takes it himself (60, 65).
+case mq23_ruins
+# Callisto goes through the door first; a click while he uses it is lost.
+follow CalistoRef
+until 900 CalistoRef.GetInCell OstianHausMainquest == 0
+follow
+wait 10
+activate 001DF5C9
+until 300 player.GetInCell OstianHausMainquest == 0
+follow CalistoRef
+until 9000 GetStageDone MQ23 40
+# His finished escort holds him at the ruin while the player shares his map cell (see mq21_hideout): one step back.
+wait 100
+follow
+console player.moveto 001D8127
+wait 20
+approach CalistoRef
+follow CalistoRef
+until 9000 GetStageDone MQ23 50
+follow
+talk CalistoRef
+bye if open
+until 300 GetStageDone MQ23 60
+until 900 GetStageDone MQ23 65
+end
+
+# The player goes to the other ruin alone; Kim turns up where the two meet (66, 67, 70) and comes along to the temple's
+# door (80). The signal spell calls Callisto (90), who opens it (100).
+case mq23_temple
+console player.moveto 001DB1DA
+activate 001DB1DA
+until 300 player.GetInCell MQ23AlteTempelanlagen == 1
+until 600 GetStageDone MQ23 66
+console player.moveto 00207FEA
+until 600 GetStageDone MQ23 67
+talk KimFermaleRef
+bye if open
+until 300 GetStageDone MQ23 70
+console player.moveto MQ23TriggerCalistoMarker
+until 600 GetStageDone MQ23 80
+talk KimFermaleRef
+bye if open
+console player.cast MQ23SpielerzauberSpell player right
+until 300 GetStageDone MQ23 90
+until 1200 GetStageDone MQ23 100
+until 1200 MQ24KellertuerRef.GetLocked == 0
+end

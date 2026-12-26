@@ -3350,7 +3350,7 @@ class TestCKWarningFixes:
             inp = _choose(rec, PackContext(), 0x0102A1B2)
             assert inp.t.edid == ambush_near.AMBUSH_NEAR_EDID
             loc = inp.values[inp.t.slots['location']]
-            assert struct.unpack('<iIi', loc[:12])[0] == 0 and struct.unpack('<iIi', loc[:12])[2] == FOLLOW_ACROSS_RADIUS
+            assert struct.unpack('<iIi', loc[:12])[::2] == (0, 0)
             assert inp.values[inp.t.slots['radius']] == FOLLOW_ACROSS_RADIUS
             rec['PTDT.Target'] = '00000014'
             assert _choose(rec, PackContext(), 0x0102A1B2).t.edid == ambush_near.AMBUSH_NEAR_EDID
@@ -7608,7 +7608,7 @@ class TestAggressionTierTargeting:
         from tes5_import.record_types.actor_common import load_faction_player_reactions
         load_faction_player_reactions({'FACT': [
             {'FormID': self.PREY_FID, 'EditorID': 'Prey', 'RelationCount': '0'},
-        ]})
+        ], 'GMST': [{'EditorID': 'fFightAggrBase', 'DATA.Value': '-55.0'}]})
 
     @staticmethod
     def _aggr(aggression, personality, factions=()):
@@ -7621,10 +7621,9 @@ class TestAggressionTierTargeting:
         return build_aidt(rec)[0]
 
     def test_marauder_pet_dog_not_hostile_on_sight(self):
-        """Nehrim's Benno: aggr=30, Personality=10, Marauder+Bandit factions.
+        """Oblivion's CreatureDog: aggr=30, Personality=10, Marauder+Bandit factions.
 
-        Oblivion's own CreatureDog is byte-identical, so this is the general
-        case, not a Nehrim quirk. Must be tier 1, never tier 2.
+        Must be tier 1, never tier 2.
         """
         assert self._aggr(30, 10) == 1
 

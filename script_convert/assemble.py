@@ -27,17 +27,18 @@ from script_convert.command_rows import (
 from script_convert import symbols as _symbols
 from script_convert.conversation_sequence import hold_runs
 from script_convert.poll_motion import GLIDE_GOALS, POLL_GLIDE, load_glides, relative_sets, scale_frame_fades
+from script_convert.spin_stops import spin_stops
 from script_convert.away_polls import pass_while_away
 from script_convert.timer_limits import limit_timer_steps
-from script_convert.effect_end import end_on_event_target
+from script_convert.effect_target import act_on_event_target
 from script_convert.held_receivers import call_on_copies
 from script_convert.line_first import greeting_before_fight
 from script_convert.movie_last import movie_last
 from script_convert.remote_adds import pass_start, pass_waits, remote_adders
 from script_convert.redress import armor_names, redress_runs
-from script_convert.resolve import resolve_property_formid
+from script_convert.resolve import is_placed_object
 from script_convert.held_package import end_holds
-from script_convert.release_order import release_into_package
+from script_convert.release_order import greet_after_stage, release_into_package
 from script_convert.evp_window import pick_before_flip
 from script_convert.poll_wake import wake_parts, wake_readers
 from script_convert.trigger_events import trigger_events
@@ -80,7 +81,8 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
     body += stage_latches(conv)
     body += quest_restart(conv, tree, extends, name)
     body = halt_guards(conv, body)
-    body = movie_last(release_into_package(greeting_before_fight('\n'.join(body).split('\n'))))
+    body = greeting_before_fight('\n'.join(body).split('\n'))
+    body = movie_last(greet_after_stage(release_into_package(body)))
     body = redress_runs(body, armor_names(conv.sc.property_refs))
     if conv.xref:
         body = wake_readers(pick_before_flip(hold_runs(body, conv.xref.holds), conv.xref, conv.sc.edid),
@@ -90,7 +92,7 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
 
     out = list(header(conv, name, extends, editor_id))
     out += properties(conv, tree)
-    out += call_on_copies(end_on_event_target(body), variable_properties(conv, tree))
+    out += call_on_copies(act_on_event_target(body), variable_properties(conv, tree))
     return '\n'.join(out)
 
 
@@ -251,7 +253,7 @@ def _narrow_ref_types(conv, tree) -> None:
     sc.ref_sources = {k: v for k, v in _symbols.assignment_sources(usage).items()
                       if k not in iterators}
     sc.object_refs = {k for k, use in usage.items()
-                      if any(_is_placed_object(conv.xref, n) for n in use.identity_refs)}
+                      if any(is_placed_object(conv.xref, n) for n in use.identity_refs)}
     narrowed = _symbols.resolve_ref_types(
         stmts, refs, conv.type_of, conv._base_record_type, usage)
     for low, ptype in narrowed.items():
@@ -262,15 +264,6 @@ def _narrow_ref_types(conv, tree) -> None:
         safe = safe_property_name(low)
         if safe in sc.property_refs:
             sc.property_refs[safe] = ptype
-
-
-def _is_placed_object(xref, name: str) -> bool:
-    """Is `name` a placed non-actor reference (a REFR, not an ACHR / ACRE)?
-
-    See: docs/commentary/script_convert.md#ref-tested-against-a-marker
-    """
-    fid = resolve_property_formid(xref, name) if xref else ''
-    return bool(fid) and xref.record_type.get(fid) == 'REFR'
 
 
 def _load_facts(conv, tree) -> None:
@@ -336,6 +329,7 @@ def _load_time_facts(sc, tree, called: set, btypes: set) -> None:
                            for b in polls for e in N.walk_exprs_in(b.body))
     sc.counts_effect_frames = counts_effect_frames(polls)
     sc.relative_sets = relative_sets(polls) if sc.moves_in_poll else {}
+    sc.spin_stops = spin_stops(polls) if sc.moves_in_poll else {}
     floats = {v.name.lower() for v in (tree.variables if tree else ()) if v.vtype.lower() == 'float'}
     fades = scale_frame_fades(polls, floats) + limit_timer_steps(polls)
     sc.gsp_realtime = sc.moves_in_poll or fades > 0 or bool(
@@ -866,6 +860,8 @@ def poll(conv, tree, extends: str) -> list:
     body = _poll_body(conv, tree, extends, interval, load_gated)
     sc.poll_return_prefix = ''
     sc.glide_secs = ''
+    if sc.sweep_movers:
+        out = ['Float[] TES4_Sweeps', 'Int TES4_SweepPass = 0', *out]
     out = _walk_guard(sc, out)
     out, body, done = _pass_guard(out, body, passes, _pass_waits(conv, tree, extends),
                                   _arm(conv, rearm, load_gated, '    '))
@@ -1132,12 +1128,11 @@ def _glide_prologue(sc) -> list:
 
 
 def _clock_state(sc, interval: str) -> list:
-    """TES4_SecondsPassed's backing state, and a moving poll's swept-test memo: plain script variables."""
+    """TES4_SecondsPassed's backing state: plain script variables."""
     if not sc.gsp_realtime:
         return []
-    sweeps = ['Float[] TES4_Sweeps', 'Int TES4_SweepPass = 0'] if sc.moves_in_poll else []
     return [f'Float TES4_SecondsPassed = {interval}', 'Float TES4_LastTick = 0.0', 'Float TES4_LastGameTick = 0.0',
-            *sweeps, '']
+            '']
 
 
 def _stopped_quest_skip(sc) -> list:
@@ -1187,7 +1182,7 @@ def lifecycle(conv, tree, extends: str, body: list) -> list:
     """`body` plus the events that START the poll loop, the sleep listener and the menu listeners.
 
     All arm identically from one `start`.  An object or actor arms on
-    OnCellAttach and OnLoad (its own OnLoad block's event when it has one)
+    OnCellAttach, OnAttachedToCell and OnLoad (its own OnLoad block's event when it has one)
     unconditionally and on OnInit behind the poll gate; nothing unregisters on
     OnCellDetach.  A script with only menu blocks still needs this, since
     `OnMenuClose` is inert until registered for.
@@ -1213,7 +1208,8 @@ def lifecycle(conv, tree, extends: str, body: list) -> list:
     if extends not in ('ObjectReference', 'Actor'):
         return body if 'oninit' in declared else body + ['Event OnInit()'] + start + ['EndEvent', '']
 
-    out = ['Event OnCellAttach()'] + start + ['EndEvent', '']
+    out = [line for event in ('OnCellAttach', 'OnAttachedToCell')
+           for line in (f'Event {event}()', *start, 'EndEvent', '')]
     if sleeps:
         out += ['Event OnCellDetach()', '  UnregisterForSleep()', 'EndEvent', '']
     own = next((i for i, line in enumerate(body) if line.strip() == 'Event OnLoad()'), None)

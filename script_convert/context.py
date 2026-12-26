@@ -58,11 +58,17 @@ class ScriptContext:
     uses_last_activator: bool = False
     #: A poll block calls SetPos/SetAngle: TES4 per-frame motion.
     moves_in_poll: bool = False
+    #: A statement so far pushed the player over, so a later MoveTo of the player must outlast the ragdoll.
+    pushes_player: bool = False
+    #: MoveTo calls written with that hold; numbers their loop variables.
+    held_moves: int = 0
     deletes_refs: bool = False
     #: A ScriptEffectUpdate block counts its own passes (poll_interval.counts_effect_frames).
     counts_effect_frames: bool = False
     #: Poll SetPos/SetAngle calls stepping from their own axis read -> (axis, step, sign) (poll_motion.relative_sets).
     relative_sets: dict = field(default_factory=dict)
+    #: Poll moves -> the tests that end them (spin_stops.spin_stops).
+    spin_stops: dict = field(default_factory=dict)
     #: Authored quest-script delay in seconds (FO3/FNV DATA.Delay); 0 = none.
     quest_delay: float = 0.0
     #: Every record the script is attached to is a BOOK, so its OnActivate means "read".

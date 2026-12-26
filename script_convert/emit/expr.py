@@ -17,6 +17,7 @@ bindings.  So every function here takes the converter and may write to it.
 
 from __future__ import annotations
 
+import operator
 
 from script_convert.constants import (
     BASE_FORM_TYPES, EVENT_REF_PARAMS, MISMATCH_TYPES, OP_MAP,
@@ -28,6 +29,7 @@ from script_convert.emit.commands import (
 )
 from script_convert import resolve_name as _resolve
 from script_convert.poll_motion import POLL_GLIDE
+from script_convert.resolve import is_placed_object
 from script_convert.tes4 import lexer as L, nodes as N
 
 # Papyrus binds `as` tighter than the arithmetic operators, so a cast applied
@@ -481,16 +483,26 @@ SWEEP_SLOTS, SWEEP_SITES = 5, 16
 
 _GET_DISTANCE = '.GetDistance('
 
+#: The widest radius a running actor can cross between two passes of a 0.5 s poll, in units.
+OWN_SWEEP_RADIUS = 125.0
+
+
+def _own_sweep(conv, a, b, extends) -> bool:
+    """True for a polling actor's own test against a placed object, in a circle it can run through between passes."""
+    return (extends == 'Actor' and conv._current_event == 'Event OnUpdate()' and a.receiver is None and len(a.args) == 1
+            and is_placed_object(conv.xref, getattr(a.args[0], 'name', '')) and float(getattr(b, 'text', 'inf')) <= OWN_SWEEP_RADIUS)
+
 
 def _swept_distance(conv, a, b, node, extends):
     """`A.GetDistance(B) <= R` in a moving poll -> the distance from B to A's path since this test last ran.
 
-    TES4 tests every frame; a pass samples, so a glided ref skips past a marker.
+    TES4 tests every frame; a pass samples, so a glided ref, or an actor running, skips past a marker.
     See: docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path
     """
     sc = conv.sc
-    if not (sc.glide_secs == POLL_GLIDE and a is node.left and _is_number(b) and len(sc.sweep_movers) < SWEEP_SITES
-            and isinstance(a, N.Call) and a.name.lower() == 'getdistance'):
+    if not (a is node.left and _is_number(b) and len(sc.sweep_movers) < SWEEP_SITES
+            and isinstance(a, N.Call) and a.name.lower() == 'getdistance'
+            and (sc.glide_secs == POLL_GLIDE or _own_sweep(conv, a, b, extends))):
         return None
     text = emit(conv, a, extends)
     if text.startswith(_GET_DISTANCE[1:]):
@@ -553,6 +565,11 @@ def _apply_cmp_rules(conv, node: N.BinOp, extends: str):
     return None
 
 
+#: What each comparison says of two numbers.
+_COMPARE = {'==': operator.eq, '!=': operator.ne, '>': operator.gt, '>=': operator.ge,
+            '<': operator.lt, '<=': operator.le}
+
+
 #: Depth of the `&&`/`||` chain being emitted; only there may a term drop out.
 _CHAIN_DEPTH = [0]
 
@@ -600,7 +617,10 @@ def _bool_literal_cmp(conv, left, right, op: str, extends: str,
         return f'{inner} {op} {emit(conv, right, extends)}'
     if not isinstance(right, N.Literal) or right.text.strip() not in ('0', '1'):
         return f'{_as_number(inner, right)} {op} {emit(conv, right, extends)}'
-    if (op == '==') == (right.text.strip() == '1'):
+    when_false, when_true = (_COMPARE[op](bit, int(right.text)) for bit in (0, 1))
+    if when_false == when_true:
+        return str(when_true)
+    if when_true:
         return inner
     if inner.startswith('(') and L.unwrap_parens(inner) == inner[1:-1].strip():
         return f'!{inner}'

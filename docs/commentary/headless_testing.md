@@ -688,6 +688,14 @@ With `--crash-capture` attached, Nehrim's Narel chase ran at about 2x with 100 m
 between his route and the plank stair; without it, three runs held 24-28x and showed none of that. `proof run`
 therefore attaches the debugger only with `--crash`: use it to catch a crash, never to judge movement.
 
+### <a id="planned-steer-legs"></a>Planned steer legs
+
+**Only when the player has a follower.** With nobody following, a case places the player (`approach`, `moveto`,
+`setpos`, `coc`) at each trigger, plate or talk. MQ16 got 103 steered legs through empty halls (2026-12-24), which
+cost hours and tested nothing of the conversion.
+
+`steer` runs the player in a straight line and needs no navmesh, so it serves the places where the source has no path points on the player's side (Nehrim's soul temple, MQ16). Legs picked by eye off a map clip pits and walls: at x = 1110 one leg ran along the rim of a pit whose floor is 350 units lower. `tools/navmesh/steer_route.py` searches the route on the cell's own collision (a floor within 44 units of the last step, nothing solid within 32 units of the body) and prints the legs. A gate that a script has opened by then is left out with `--open <FormID>`.
+
 ### <a id="the-longest-step"></a>The longest step is 90 ms
 
 **Code:** `tes_runtime/legacy/game_calls_query.cpp` (`kPaceMaxStep`).

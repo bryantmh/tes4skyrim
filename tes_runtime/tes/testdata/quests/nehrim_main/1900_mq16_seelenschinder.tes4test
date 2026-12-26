@@ -1,0 +1,301 @@
+# MQ16 "Der Seelenschinder": with Arantheal from Zelara's grave to the sword. Stages are TES4 numbers: 5 to 15 his talk at
+# the grave; 20/21 Barateon's four mages; 22 to 26 his teleport to the temple; 27 to 30 the great lift; 31 the ways part;
+# 32 to 37 the first temple; 38 to 48 the bridges; 50 to 57 the gas; 58 to 65 the unseen traps; 70 to 85 the two crystals;
+# 90 the creature that shuns light; 91 to 103 Arkt and the sword; 105/110 on to the mountain monastery.
+
+# Four mages of Barateon's come through the air: two for Arantheal, two for the player. The console kills them, as a
+# stray blow of the player's could hit Arantheal (20, 21).
+case mq16_mages
+until 3600 MQ16MagierRef03.GetDistance player <= 1500
+hear 600 NarathzulAranthealGefRef Kinderkram
+console MQ16MagierRef01.kill
+console MQ16MagierRef02.kill
+console MQ16MagierRef03.kill
+console MQ16MagierRef04.kill
+until 300 GetStageDone MQ16 20
+until 600 GetStageDone MQ16 21
+end
+
+# He calls up to Barateon, who watches from the hill (22), and takes the player to the temple's gate (25).
+case mq16_barateon
+until 1800 NarathzulAranthealGefRef.GetDistance MQ16MarkerBarateon <= 600
+approach NarathzulAranthealGefRef
+hear 3600 NarathzulAranthealGefRef Barateon! Dein kleines
+until 3600 GetStageDone MQ16 22
+until 1800 GetStageDone MQ16 25
+until 300 player.GetDistance MQ16TeleportSpieler <= 600
+end
+
+# He leads the player into the temple (26) and onto its great lift, which he sets moving with the player beside him (27 to 29).
+case mq16_temple_lift
+follow NarathzulAranthealGefRef
+until 5400 NarathzulAranthealGefRef.GetInCell MQ16Tempel01
+follow
+approach MQ16SeelenschinderTuer
+activate MQ16SeelenschinderTuer
+until 900 player.GetInCell MQ16Tempel01
+follow NarathzulAranthealGefRef
+until 3600 GetStageDone MQ16 26
+follow
+walk MQ16LiftMarker
+until 3600 GetStageDone MQ16 27
+until 1800 GetStageDone MQ16 29
+until 300 player.GetPos z < -11000
+end
+
+# Where the way forks (30) he explains that each must open the other's doors (31) and takes the left way.
+case mq16_fork
+walk MQ16GabelungRef
+until 1800 GetStageDone MQ16 30
+until 1800 GetStageDone MQ16 31
+bye if open
+until 3600 MQ16DoorLinks.GetLocked == 1
+end
+
+# The right way, which no NPC ever takes (no path points in the source), so the player is steered: the plate that opens
+# his gate (32, 33); 7 seconds later his own plate opens the player's.
+case mq16_first_plate
+walk 2620 -2489 -11456
+steer 2290 -2489 -11456
+steer 2293 -3440 -11470
+hear 900 any verschlossene
+until 300 GetStageDone MQ16 32
+until 300 GetStageDone MQ16 33
+hear 900 any wir beide weitergehen
+end
+
+# The hall of light: the roof opens over the well, five balls rise, and the well's lens turns their beam. At a quarter turn
+# it reaches the ball that lifts the second well, at three quarters the one that lifts the last ball, and back at the
+# start the light falls through all of them and the far wall sinks.
+case mq16_light_hall
+steer 2272 -3940 -11431
+hear 900 NarathzulAranthealGefRef Schaut hoch
+approach 001D5AF4
+activate 001D5AF4
+until 600 MQ16StrahlDach.GetDisabled == 0
+approach 001D59EB
+activate 001D59EB
+until 600 MQ16Strahl01.GetDisabled == 0
+approach 001D5AF9
+activate 001D5AF9
+approach 001D5AFB
+activate 001D5AFB
+approach 001D5AF7
+activate 001D5AF7
+approach 001D5AF8
+activate 001D5AF8
+approach 001D60EF
+activate 001D60EF
+until 600 MQ16Strahl02.GetDisabled == 0
+until 900 MQ16Well02.GetPos z > -11449
+until 600 GetGlobalValue MQ16Var == 0
+activate 001D60EF
+until 600 MQ16Well01.GetAngle z > 180
+until 600 GetGlobalValue MQ16Var == 0
+activate 001D60EF
+until 600 MQ16Strahl03.GetDisabled == 0
+until 900 MQ16Kugel06Ref.GetPos z > -11338
+until 600 GetGlobalValue MQ16Var == 0
+activate 001D60EF
+until 600 GetGlobalValue MQ16Var == 0
+end
+
+# The second plate behind the wall (35), the hall of blades, and the two creatures that die in the light on their way.
+case mq16_second_plate
+steer 1500 -4180 -11431
+steer 1000 -4300 -11431
+steer 1000 -4650 -11431
+steer 900 -4850 -11431
+steer 900 -5900 -11431
+steer 1200 -6350 -11431
+steer 1760 -6500 -11431
+steer 1760 -6980 -11431
+hear 900 any Dort ist ein Schalter
+steer 1776 -7380 -11455
+until 300 GetStageDone MQ16 35
+steer 1700 -7630 -11456
+steer -560 -7630 -11456
+steer -800 -7400 -11400
+steer -800 -6800 -11000
+steer -1000 -6590 -10900
+steer -1440 -6592 -10876
+until 900 001DD1E9.GetDead == 1
+until 900 001DD1EC.GetDead == 1
+end
+
+# The crystal under Arantheal's gallery (37), which makes him open the last gate, and the door to the great cavern (38).
+case mq16_crystal
+steer -3180 -6592 -10812
+steer -3360 -6400 -10816
+steer -3392 -5728 -10816
+steer -3584 -5568 -10816
+steer -4256 -5344 -10828
+steer -4544 -4768 -10828
+approach MQ16Kristall01Ref
+hear 900 NarathzulAranthealGefRef Dieser Kristall
+take MQ16Kristall01Ref
+until 300 GetStageDone MQ16 37
+hear 900 NarathzulAranthealGefRef In Ordnung
+steer -5312 -4256 -10828
+steer -5312 -3808 -10828
+steer -4960 -3520 -10828
+steer -4928 -3488 -10828
+steer -4896 -2176 -10791
+steer -5184 -1984 -10791
+steer -7104 -1952 -11203
+steer -8416 -2016 -10791
+steer -8928 -1216 -10791
+hear 900 any Hier auf meiner Seite
+steer -8992 -384 -10812
+steer -9024 -96 -10816
+steer -9216 64 -10816
+steer -9600 64 -10816
+approach 001DD1E7
+activate 001DD1E7
+until 900 player.GetInCell MQ16Tempel02
+until 300 GetStageDone MQ16 38
+end
+
+# The great cavern: each of the two raises the other's next bridge by standing on a plate (41 to 44); the player, who no one follows, is placed at each plate and on the second lift (45, 46).
+case mq16_bridges
+console player.setpos x -3392
+console player.setpos y 1792
+console player.setpos z 5325
+hear 900 any Kaverne
+console player.setpos x -2699
+console player.setpos y 1773
+console player.setpos z 5325
+until 600 GetStageDone MQ16 41
+until 1500 GetStageDone MQ16 42
+console player.setpos x -928
+console player.setpos y 1760
+console player.setpos z 5350
+until 600 GetStageDone MQ16 43
+until 1500 GetStageDone MQ16 44
+console player.setpos x 4032
+console player.setpos y 1888
+console player.setpos z 5130
+hear 900 any Steigt auf den Lift
+console player.setpos x 4210
+console player.setpos y 2310
+console player.setpos z 5170
+until 300 GetStageDone MQ16 46
+until 600 player.GetPos z > 10080
+wait 10
+expect player.GetPos z > 10080
+end
+
+# The drawbridges stand open 24.5 seconds: hitting the target beside the plate gives the speed to cross them all. The
+# player hits it with a fire bolt; the light gate behind the last bridge takes them to the next hall.
+case mq16_drawbridges
+steer 4170 2440 10095
+steer 4130 2560 10099
+steer 4080 2650 10077
+steer 4030 2720 10095
+expect player.GetPos z > 10050
+steer 4000 2780 10076
+steer 4040 3190 10075
+steer 3985 3400 10075
+steer 3925 3600 10075
+steer 3915 3740 10101
+steer 3925 3870 10091
+expect player.GetPos z > 10050
+hear 900 any Zugbr
+console player.setangle z 76
+console player.setangle x 4
+attempt
+console player.cast 1Feuerpfeil 001DF694 right
+wait 1
+again 6 001DF694.ziel == 1
+steer 3947 4003 10090
+until 60 001DF694.myState >= 1
+steer 4026 4440 10090
+wait 1
+steer 4026 6200 10090 sprint; 3700 6500 10090; 3300 6570 10090; 2000 6785 10090; 1150 6740 10090; 1110 6560 10090; 1130 6420 10090; 1200 6180 10090; 1290 5890 10090; 1340 5760 10090; 1590 5040 10090; 1620 4900 10090; 1675 4700 10090; 1725 4500 10090; 1770 4350 10090; 1810 4240 10090; 1760 4110 10090; 1500 4100 10090; 1200 4040 10090; 1050 3950 10090; 880 3780 10090; 790 3600 10090; 710 3420 10090; 680 3290 10090; 560 3275 10090; 300 3290 10090; -1000 3385 10090; -1300 3410 10090
+expect player.GetPos z > 10050
+steer -1700 3400 10081
+steer -2360 3349 10081
+console player.setangle z 270
+press 6 Forward!x>0
+until 120 001DF5DE.GetDistance player < 300
+end
+
+# A trigger in the doorway sets off fireballs down the bridge. The second light gate, at the top of the terraces, takes the
+# player to Arantheal and the door to the last hall.
+case mq16_fireballs
+console player.moveto 001DF6E5
+wait 10
+console player.moveto 001DF799
+until 120 GetStageDone MQ16 48
+until 120 001DF5D9.GetDistance player < 300
+until 300 NarathzulAranthealGefRef.GetDistance player < 1000
+end
+
+# The last hall: Arantheal is shut in with gas (50) until the player pulls the lever past the crushers and platforms (55),
+# then talks the player through the maze of death traps (56 to 58).
+case mq16_gas
+activate 001DF5D5
+until 300 player.GetInCell MQ16Tempel03 == 1
+console player.moveto 001DFA20
+until 120 GetStageDone MQ16 50
+hear 900 any Verdammt noch eins
+approach 001D765E
+activate 001D765E
+until 60 GetStageDone MQ16 55
+console player.moveto 001DFA17
+until 120 GetStageDone MQ16 56
+until 3000 GetStageDone MQ16 57
+console player.moveto MQ16Marker08
+until 120 GetStageDone MQ16 58
+end
+
+# Arantheal takes his own way to the crystal gate (60 to 72), sets one crystal (75, 76) and the player drops the other one
+# into the hall for him (77 to 85).
+case mq16_two_crystals
+console player.moveto MQ16Marker09
+until 120 GetStageDone MQ16 60
+until 3000 GetStageDone MQ16 61
+console player.moveto MQ16Marker11
+until 120 GetStageDone MQ16 65
+until 3000 GetStageDone MQ16 76
+console player.moveto 0000D7BC
+wait 5
+console player.drop MQ16Kristall01 1
+until 300 GetStageDone MQ16 77
+until 3000 GetStageDone MQ16 82
+until 3000 GetStageDone MQ16 85
+end
+
+# The creature is only mortal once it has stood in the light: the player hurts it, pulls the lever beside the beam and
+# stands behind the light, so it comes through (90). It jumps about; from state 41 its next jump is at the player.
+case mq16_creature
+console player.moveto MQ16Marker13
+until 300 MQ16Kreatur01aRef.GetDisabled == 0
+console MQ16Kreatur01aRef.damageav health 1250
+wait 10
+attempt
+until 300 001DFA1F.myState == 41
+activate 001DF866
+wait 0
+console player.moveto MQ16Kampfmarker01
+wait 12
+again 25 MQ16Kreatur01aRef.myState >= 1
+console MQ16Kreatur01aRef.kill
+until 300 GetStageDone MQ16 90
+end
+
+# Arantheal now follows the player to the gate and leads them to the sword, so the player walks. Arkt appears beside it and argues with Arantheal (91 to 100), who takes it (101 to 105) and brings the player to
+# the besieged abbey (110, MQ17 5).
+case mq16_sword
+walk MQ16Marker14
+until 300 GetStageDone MQ16 91
+follow NarathzulAranthealGefRef
+until 900 GetStageDone MQ16 95
+follow
+until 900 GetStageDone MQ16 100
+until 900 GetStageDone MQ16 105
+ask Wir müssen zuerst das Bergkloster befreien.
+until 600 GetStageDone MQ16 110
+until 900 GetStageDone MQ17 5
+until 900 GetStageDone MQ16 115
+end

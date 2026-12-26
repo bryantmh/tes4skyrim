@@ -44,6 +44,7 @@ from asset_convert.collision import resting_items_plan
 from asset_convert.nif import door_plan
 from asset_convert.nif import fixture_plan
 from asset_convert.nif import furniture_travel
+from asset_convert.nif.moved_twin_meshes import twin_mesh_roots, write_master_twins
 from asset_convert.hybrid_build import build_borrowed
 from asset_convert.sources.hybrid_assets import MOD_NAME, is_hybrid
 from asset_convert.texture.texture_repair import copy_repaired
@@ -183,6 +184,8 @@ def _mesh_plan(rec_dirs: list) -> dict:
     plan[fixture_plan.ANIMATED_KEY] = set().union(
         *map(fixture_plan.build_animated_models, rec_dirs))
     plan[fixture_plan.MOVED_KEY] = set().union(*map(fixture_plan.build_moved_models, rec_dirs))
+    plan[fixture_plan.SHARED_MOVED_KEY] = set().union(
+        *(fixture_plan.build_shared_moved_models(d, twin_mesh_roots(d)) for d in rec_dirs))
     print(f"  Placed fixture plan: {len(plan[fixture_plan.FIXTURE_KEY])} scenery models,"
           f" {len(plan[fixture_plan.MOVED_KEY])} script-moved")
     travels = {}
@@ -291,6 +294,8 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
         _split_magic_art(rec_dir, mesh_src, mesh_dst, stats)
     if mesh_subdirs:
         return stats
+    if not textures_only:
+        stats['master_twins'] = write_master_twins(rec_dir, mesh_dst, plan)
     stats['borrowed'] = build_borrowed(rec_dir, output_dir, plugin_dir, plan, parallax, textures_only)
     if not textures_only:
         _profile_hair_and_grass(

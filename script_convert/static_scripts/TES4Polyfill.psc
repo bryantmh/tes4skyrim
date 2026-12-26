@@ -66,18 +66,25 @@ Bool Function SafeGameModeGate(ObjectReference akRef) Global
   If (akRef == None)
     Return False
   EndIf
-  ; No parent cell => in a container / not placed in the world.  Never call
-  ; Is3DLoaded() on such a reference.
+  ; No parent cell => in a container / not placed in the world.
   Cell parentCell = akRef.GetParentCell()
   If (parentCell == None)
     Return False
   EndIf
-  ; Cell-scoped, matching TES4: an attached cell ticks its refs whether or not
-  ; they are visible.  Is3DLoaded() is checked first only as a fast path.
-  If (akRef.Is3DLoaded())
+  ; Cell-scoped, matching TES4: an attached cell ticks its refs whether or not they
+  ; are visible.  Loaded 3D counts only where the player is (a cell still attaching):
+  ; the street keeps its 3D while the player is indoors.
+  If parentCell.IsAttached()
     Return True
   EndIf
-  Return parentCell.IsAttached()
+  Return akRef.Is3DLoaded() && WithPlayer(akRef, parentCell)
+EndFunction
+
+; Whether `akRef`, in `akCell`, is in the player's interior or worldspace.
+Bool Function WithPlayer(ObjectReference akRef, Cell akCell) Global
+  Actor player = Game.GetPlayer()
+  WorldSpace world = akRef.GetWorldSpace()
+  Return akCell == player.GetParentCell() || (world && world == player.GetWorldSpace())
 EndFunction
 
 ; ==========================================================================
@@ -442,6 +449,73 @@ Function SpinAxis(ObjectReference akRef, Int aiAxis, Float afValue, Float afRate
     akRef.SendModEvent("TES4Spin", aiAxis as String, afRate)
   Else
     GlideAxis(akRef, aiAxis, afValue, akRefs, afGoals, afSeconds)
+  EndIf
+EndFunction
+
+; Seconds until a spin or a move at afRate ends: when akRef's axis is above (or
+; below) afLimit, plus the frame's step TES4 took beyond it; negative when it has
+; run past.  9999 when it moves away from the limit.
+; See: docs/commentary/script_convert.md#a-spin-ends-at-its-limit
+Float Function SpinLeft(ObjectReference akRef, Int aiAxis, Float afRate, Bool abAbove, Float afLimit) Global
+  If akRef == None || afRate == 0.0
+    Return 9999.0
+  EndIf
+  Bool turns = aiAxis > 2
+  Bool rises = afRate > 0.0
+  Float now = AxisOf(akRef, aiAxis)
+  Bool past = (abAbove && now > afLimit) || (!abAbove && now < afLimit)
+  Float togo = afLimit - now
+  If abAbove != rises
+    If !turns && !past
+      Return 9999.0
+    EndIf
+    togo = 0.0 - now
+  EndIf
+  If !rises
+    togo = 0.0 - togo
+  EndIf
+  If turns
+    togo = togo - Math.Floor(togo / 360.0) * 360.0
+    If past
+      togo -= 360.0
+    EndIf
+  EndIf
+  Float seconds = togo / Math.abs(afRate)
+  If past && (seconds > 0.0 || seconds < -1.5)
+    seconds = 0.0 ; it began beyond the limit: TES4 moved it one frame
+  EndIf
+  Return seconds + 1.0 / 30.0
+EndFunction
+
+; A position (0-2) or an angle (3-5), the angle within 0 to 360 as TES4 gave it: Skyrim's
+; counts on when an object is turned past a full turn.
+; See: docs/commentary/script_convert.md#an-angle-stays-within-a-turn
+Float Function AxisOf(ObjectReference akRef, Int aiAxis) Global
+  If akRef == None
+    Return 0.0
+  ElseIf aiAxis == 0
+    Return akRef.GetPositionX()
+  ElseIf aiAxis == 1
+    Return akRef.GetPositionY()
+  ElseIf aiAxis == 2
+    Return akRef.GetPositionZ()
+  EndIf
+  Float angle = akRef.GetAngleZ()
+  If aiAxis == 3
+    angle = akRef.GetAngleX()
+  ElseIf aiAxis == 4
+    angle = akRef.GetAngleY()
+  EndIf
+  Return angle - Math.Floor(angle / 360.0) * 360.0
+EndFunction
+
+; SpinAxis for a move that ends in afLeft seconds (SpinLeft): once that is within
+; three passes, a glide to the very spot it ends at.
+Function SpinFor(ObjectReference akRef, Int aiAxis, Float afValue, Float afRate, Float afLeft, ObjectReference[] akRefs, Float[] afGoals, Float afSeconds) Global
+  If akRef == None || afLeft > 3.0 * afSeconds
+    SpinAxis(akRef, aiAxis, afValue, afRate, akRefs, afGoals, afSeconds)
+  Else
+    GlideAxis(akRef, aiAxis, AxisOf(akRef, aiAxis) + afRate * afLeft, akRefs, afGoals, afSeconds)
   EndIf
 EndFunction
 
@@ -1077,7 +1151,20 @@ EndFunction
 ; actor joins one alias of the topic's pool on the importer's TES4ForceGreets
 ; quest; that alias's ForceGreet package walks over and opens the topic.
 ; See docs/commentary/tes5_import_package.md#start-conversation-replaces-the-running-package
+; A line of the actor's that is about to end is let end first: its result script may choose the greeting.
+; See docs/commentary/tes5_import_dialogue.md#an-ending-line-comes-first
 Function ForceGreet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+  If akActor
+    Float left = akActor.GetActorValue("Variable09")
+    If left > 0.0
+      left = left + akActor.GetActorValue("Variable06") - Utility.GetCurrentRealTime()
+      Float waited = 0.0
+      While left < 2.0 && left > -2.0 && waited < 3.0 && akActor.GetActorValue("Variable09") > 0.0
+        Utility.Wait(0.05)
+        waited += 0.05
+      EndWhile
+    EndIf
+  EndIf
   ReplacePackage(akPool, aiFirst, aiCount, akActor)
 EndFunction
 
@@ -1105,7 +1192,9 @@ EndFunction
 ; Hand `akActor` the package of one alias in aiFirst .. aiFirst+aiCount-1 of
 ; `akPool` (TES4ForceGreets, TES4ForceFlees).  The package's OnEnd fragment
 ; (TES4_ForceGreetDone) empties the alias again.  An actor already holding a
-; slot is only re-evaluated; with every slot busy, the first is taken over.
+; slot is only re-evaluated, unless its greeting is spent: that slot is emptied
+; for another; with every slot busy, the first is taken over.
+; See docs/commentary/tes5_import_dialogue.md#a-spent-greeting-gives-way
 ; True when the actor took a slot it did not already hold.
 Bool Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
   If !akPool || !akActor
@@ -1115,11 +1204,19 @@ Bool Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor
     akPool.Start()
   EndIf
   ReferenceAlias freeSlot = None
+  Bool emptied = False
   Int i = 0
   While i < aiCount
     ReferenceAlias slot = akPool.GetAlias(aiFirst + i) as ReferenceAlias
     ObjectReference held = slot.GetReference()
+    TES4_ForceGreetDone greeting = None
     If held == akActor
+      greeting = akActor.GetCurrentPackage() as TES4_ForceGreetDone
+    EndIf
+    If greeting && greeting.IsSpent()
+      slot.Clear()
+      emptied = True
+    ElseIf held == akActor
       akActor.EvaluatePackage()
       Return False
     ElseIf !held && !freeSlot
@@ -1129,6 +1226,10 @@ Bool Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor
   EndWhile
   If !freeSlot
     freeSlot = akPool.GetAlias(aiFirst) as ReferenceAlias
+    If emptied
+      akActor.EvaluatePackage()
+      Utility.Wait(0.5) ; the spent package's OnEnd empties this very slot
+    EndIf
   EndIf
   freeSlot.ForceRefTo(akActor)
   akActor.EvaluatePackage()

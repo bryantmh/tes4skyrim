@@ -14,9 +14,13 @@ An actor leading the player who takes a door into an unattached cell waits there
 only then does OnUnload come without an OnCellDetach just before or after it. A
 cell still in memory sends no OnUnload, so he is looked at while he leads. A cell
 that attaches in that moment (a script brings the player after) cancels it.
+FollowRoot is the converter's follow root: a follower that traveled to its leader
+while unloaded keeps that dead travel once loaded, so it is reset when it loads.
+Unloaded it stops before the last load door, so one that stands still is reset too.
 See docs/commentary/script_convert.md#setstage-re-evaluates-alias-packages
 See docs/commentary/tes5_import_package.md#an-escort-restarts-when-its-cell-attaches
-See docs/commentary/tes5_import_package.md#a-leader-waits-past-a-load-door}
+See docs/commentary/tes5_import_package.md#a-leader-waits-past-a-load-door
+See docs/commentary/tes5_import_package.md#a-follower-is-reset-when-it-loads}
 
 Quest Property Source1 Auto
 Quest Property Source2 Auto
@@ -29,18 +33,53 @@ Quest Property Source8 Auto
 Quest Property Every Auto
 Package Property EscortRoot Auto
 Package Property LeadRoot Auto
+Package Property FollowRoot Auto
 Faction Property EscortHold Auto
 Bool left
 Bool alone
 Bool waits
+Float wasX
+Float wasY
 
 Event OnCellDetach()
   left = True
+  If FollowRoot
+    RegisterForSingleUpdate(5.0)
+  EndIf
 EndEvent
 
+Event OnLoad()
+  FollowAfresh()
+EndEvent
+
+Function FollowAfresh()
+  Actor who = GetActorReference()
+  If FollowRoot && who && RootOf(who) == FollowRoot && !who.IsInCombat() && !who.IsInDialogueWithPlayer()
+    who.ResetAI()
+  EndIf
+EndFunction
+
 Event OnUnload()
+  WatchFollower()
   WaitIfAlone()
 EndEvent
+
+Function WatchFollower()
+  Actor who = GetActorReference()
+  If FollowRoot && who && !IsHere(who) && RootOf(who) == FollowRoot
+    If who.X == wasX && who.Y == wasY
+      FollowAfresh()
+    EndIf
+    wasX = who.X
+    wasY = who.Y
+    RegisterForSingleUpdate(5.0)
+  EndIf
+EndFunction
+
+Bool Function IsHere(Actor akWho)
+  Cell at = akWho.GetParentCell()
+  Return at && at.IsAttached()
+EndFunction
 
 Event OnPackageStart(Package akNewPackage)
   If LeadRoot && akNewPackage && akNewPackage.GetTemplate() == LeadRoot
@@ -51,12 +90,12 @@ EndEvent
 Event OnUpdate()
   Actor who = GetActorReference()
   If who && !left && !waits && RootOf(who) == LeadRoot
-    Cell at = who.GetParentCell()
-    If at && !at.IsAttached()
+    If who.GetParentCell() && !IsHere(who)
       WaitIfAlone()
     EndIf
     RegisterForSingleUpdate(0.25)
   EndIf
+  WatchFollower()
 EndEvent
 
 Function WaitIfAlone()
@@ -88,6 +127,7 @@ Event OnCellAttach()
   left = False
   alone = False
   WalkOn()
+  FollowAfresh()
   Actor who = GetActorReference()
   If EscortHold && who
     Package root = RootOf(who)

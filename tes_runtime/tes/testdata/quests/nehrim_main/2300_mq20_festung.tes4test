@@ -1,0 +1,81 @@
+# MQ20 "Die vergessene Festung": in the throne hall Arantheal sends the player and Kim for the prophecy (10, 20) and his
+# magic puts both before Nordrak, whose people know the way to the old fortress (30).
+case mq20_task
+talk NarathzulAranthealGefRef
+ask Ja.
+until 300 GetStageDone MQ20 20
+until 900 player.GetInCell ErothinThronhalle == 0
+until 900 player.GetPos z > 20000
+wait 60
+end
+
+# Kim follows the player from here. The two travel to the fortress as the map does (40), and walk through its two halls while
+# old Tealor's voice speaks (80 to 110). In the second hall the floor has broken away: the way on is the jump down through the
+# hole. An undead paladin rises again 4.5 s after his death unless the spell Arantheal taught the player (001DB97F) frees his
+# soul, so Kim may stay behind fighting them; she comes after the player by herself. The fights throw the player about (into
+# the well of the second hall, into alcoves), so the player is placed at each point.
+case mq20_halls
+console player.moveto MQ20FestungDoor
+wait 30
+console player.moveto 001DBBA1
+until 600 GetStageDone MQ20 40
+console player.moveto MQ20FestungDoor
+wait 30
+activate 001D47FF
+until 300 player.GetInCell PaladinFestungPart01 == 1
+until 3000 KimFermaleRef.GetInCell PaladinFestungPart01 == 1
+console player.moveto 001D46F5
+activate 001D46F5
+until 300 player.GetInCell PaladinFestungPart02 == 1
+until 600 KimFermaleRef.GetInCell PaladinFestungPart02 == 1
+console player.moveto 001DD495
+until 600 GetStageDone MQ20 80
+console player.moveto 001DD494
+until 600 GetStageDone MQ20 90
+console player.setpos x 6240
+console player.setpos y -10060
+console player.setpos z 5180
+console player.moveto 001DD493
+until 600 GetStageDone MQ20 100
+console player.moveto 001DD492
+until 600 GetStageDone MQ20 110
+console player.moveto 00007A68
+activate 00007A68
+until 300 player.GetInCell PaladinfestungPart03 == 1
+until 600 GetStageDone MQ20 120
+end
+
+# The floor behind them falls in and the way opens (130). Tealor Arantheal himself guards the prophecy (140 to 170).
+case mq20_tealor
+console player.moveto 001DD461
+until 900 GetStageDone MQ20 130
+wait 60
+console player.setpos x 1885
+console player.setpos y 12700
+console player.setpos z 8290
+until 900 GetStageDone MQ20 140
+until 3000 GetStageDone MQ20 150
+talk TealorRef
+bye if open
+until 300 GetStageDone MQ20 160
+until 900 GetStageDone MQ20 180
+end
+
+# Seven dead paladins rise (190). With them down the player takes the prophecy (200) and Kim brings both home (210, 220).
+case mq20_prophecy
+wait 20
+console MQ20PaladinEndkampf01.kill
+console MQ20PaladinEndkampf02.kill
+console MQ20PaladinEndkampf03.kill
+console MQ20PaladinEndkampf05.kill
+console MQ20PaladinEndkampf06.kill
+console MQ20PaladinEndkampf07.kill
+console MQ20PaladinEndkampf08.kill
+until 900 GetStageDone MQ20 190
+take 001DD469
+until 300 GetStageDone MQ20 200
+talk KimFermaleRef
+bye if open
+until 300 GetStageDone MQ20 210
+until 900 GetStageDone MQ20 220
+end

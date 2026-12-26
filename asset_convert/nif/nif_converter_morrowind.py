@@ -16,28 +16,32 @@ a strided sample of the corpus all carry an EMPTY name string.
 See: docs/commentary/asset_convert_nif.md#morrowind-collision
 """
 
+import io
 import os
 
 from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.collision.cms_builder import GAME_UNITS_PER_HAVOK, build_cms_collision
+from asset_convert.collision.collision_stairs import WORN_TILT_DEG
 from asset_convert.collision.collision_hulls import build_clutter_hull, set_box_inertia
 from asset_convert.collision.clutter_plan import mesh_clutter_mass
 from asset_convert.collision.resting_items_plan import items_rest_inside
 from asset_convert.nif.door_anim_morrowind import (LOAD_DOOR_REACH,
                                                    animate_morrowind_door,
-                                                   give_door_reach, keyframe_moved_body,
+                                                   give_door_reach, keyframe_every_body,
+                                                   keyframe_moved_body,
                                                    source_had_hinge,
                                                    strip_hingeless_swing,
                                                    widen_load_door)
 from asset_convert.nif.door_plan import door_needs_reach, mesh_is_door
-from asset_convert.nif.fixture_plan import latched_fixture, mesh_is_fixture, mesh_is_moved, mesh_uses_anim
+from asset_convert.nif.fixture_plan import latched_fixture, mesh_is_fixture, mesh_is_moved, mesh_takes_moved_twin, mesh_uses_anim
 from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies
 from asset_convert.nif.nif_materials_morrowind import (
-    havok_material, sample_materials)
+    havok_material, own_material, sample_materials)
 from asset_convert.nif.nif_passes import add_bsx_flags
 from asset_convert.nif.shaders import MORROWIND_SOURCE
 from asset_convert.nif.trigger_volume import LIVING_ONLY_EXTRA
+from tes5_import.record_types.script_moved import twin_path
 from asset_convert.nif.object_anim_morrowind import (animate_timeline,
                                                      drop_unplayed_keyframes)
 from asset_convert.nif.particles_morrowind import upgrade_legacy_particles
@@ -235,8 +239,8 @@ def _collision_shapes(node, flags):
         yield from _collision_shapes(child, flags)
 
 
-def collision_triangles(node, root=None, scale: float = _HAVOK_SCALE) -> list:
-    """Every collision triangle under `node`, in havok units in `root`'s frame.
+def collision_triangles(node, root=None, scale: float = _HAVOK_SCALE, own=None) -> list:
+    """Every collision triangle under `node`, in havok units in `root`'s frame; `own` gains each one's own material or None.
 
     Returns [] when the subtree holds no usable geometry, or more than
     `_MAX_COLLISION_TRIS`, which is treated as no collision.
@@ -252,6 +256,8 @@ def collision_triangles(node, root=None, scale: float = _HAVOK_SCALE) -> list:
         for a, b, c in data.get_triangles():
             if a != b and b != c and a != c:
                 out.append((verts[a], verts[b], verts[c]))
+        if own is not None:
+            own += [own_material(block)] * (len(out) - len(own))
         if len(out) > _MAX_COLLISION_TRIS:
             return []
     return out
@@ -283,19 +289,19 @@ def _set_clutter_motion(body, tris, mass) -> None:
     body.havok_col_filter_copy.layer = _SKYL_CLUTTER
 
 
-def build_collision(root, tris, mass=None):
+def build_collision(root, tris, mass=None, own=()):
     """A bhkCollisionObject over `tris`, or None when it cannot build.
 
     Without `mass` the body is the vanilla static block SpeedTree already
     establishes for a generated CMS: identity transform, mass 0, and the
     collision layer every immovable object uses.  With one it is simulated
     clutter, which needs a CONVEX shape -- havok will not simulate the
-    concave MOPP the static path builds.  The material was sampled from the
-    render geometry before the upgrade.
+    concave MOPP the static path builds.  `own`: Redguard's materials, one per triangle.
     See: docs/commentary/asset_convert_nif.md#morrowind-surface-materials
     """
     material = havok_material(root)
     shape = (build_clutter_hull(tris, material) if mass
+             else build_cms_collision(tris, [m or material for m in own], NifFormat, WORN_TILT_DEG) if any(own) and len(own) == len(tris)
              else build_cms_collision(tris, [material] * len(tris), NifFormat))
     if shape is None:
         return None
@@ -392,12 +398,13 @@ def attach_morrowind_collision(root, stats=None) -> bool:
     See: docs/commentary/asset_convert_collision.md#morrowind-dynamic-clutter
     """
     node, generated = collision_source(root)
-    tris = collision_triangles(node, root) if node is not None else []
+    own = []
+    tris = collision_triangles(node, root, own=own) if node is not None else []
     if door_needs_reach() and not source_had_hinge():
         tris = give_door_reach(tris, LOAD_DOOR_REACH * _HAVOK_SCALE)
     built = False
     if tris and getattr(root, 'collision_object', None) is None:
-        obj = build_collision(root, tris, _loose_item_mass(root))
+        obj = build_collision(root, tris, _loose_item_mass(root), own)
         if obj is not None:
             root.collision_object = obj
             _recompute_bsx(root)
@@ -460,6 +467,21 @@ def keyframe_moved(data, stats=None) -> bool:
     moved = mesh_is_moved() and keyframe_moved_body(data)
     _count(stats, 'moved_bodies_keyframed', int(moved))
     return moved
+
+
+def write_moved_twin(blob: bytes, dst_path: str) -> bool:
+    """Write the converted mesh `blob` with a keyframed body beside `dst_path`, for the placements a script moves.
+
+    See: docs/commentary/asset_convert_collision.md#moved-twin
+    """
+    if not mesh_takes_moved_twin():
+        return False
+    data = NifFormat.Data()
+    data.read(io.BytesIO(blob))
+    keyframe_every_body(data)
+    with open(twin_path(dst_path), 'wb') as f:
+        data.write(f)
+    return True
 
 
 def has_animation_kf(src_path: str) -> bool:

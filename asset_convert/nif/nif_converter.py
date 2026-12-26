@@ -44,6 +44,7 @@ from asset_convert.nif.nif_materials_morrowind import carry_havok_material
 from asset_convert.nif.nif_converter_morrowind import (
     animate_doors, attach_morrowind_collision, build_skin_partitions,
     disable_specular, is_marker_shape, is_morrowind, keyframe_moved, latch_root_flags,
+    write_moved_twin,
     opaque_unblended_shapes,
     run_morrowind_fixups, source_root_flags, strip_collision_nodes,
     strip_spinning_doors)
@@ -487,6 +488,17 @@ def _walk_ninode(node, fix_textures, stats):
     _compact_children(node)
 
 
+def _walk_particle_meshes(node, fix_textures, stats):
+    """Convert the meshes a particle system draws: its update modifier holds them, not the scene tree.
+
+    See: docs/commentary/asset_convert_nif.md#mesh-particles
+    """
+    for modifier in node.modifiers:
+        if isinstance(modifier, NifFormat.NiPSysMeshUpdateModifier):
+            for i, mesh in enumerate(modifier.meshes):
+                modifier.meshes[i] = walk_node(node, mesh, fix_textures, stats)
+
+
 def walk_node(parent, node, fix_textures, stats):
     """Convert a node and its children; the node that takes the parent's slot.
 
@@ -499,6 +511,7 @@ def walk_node(parent, node, fix_textures, stats):
 
     if isinstance(node, NifFormat.NiParticleSystem):
         convert_particle_system(node, fix_textures)
+        _walk_particle_meshes(node, fix_textures, stats)
         node.flags = NIF_FLAGS | (int(node.flags) & 1)
         return node
 
@@ -1301,6 +1314,7 @@ def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
     record_scan_entry(data, output_root(dst_path)[2])
     write_actor_twin(data, dst_path)
     write_idle_trap_twin(data, dst_path)
+    write_moved_twin(buf.getvalue(), dst_path)
     if LIVING_ONLY_EXTRA in source_root_flags():
         write_living_only_twin(data, dst_path)
 

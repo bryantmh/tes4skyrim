@@ -1,4 +1,4 @@
-"""A script's evp ends a Continue If PC Near package (docs/commentary/tes5_import_package.md)."""
+"""A script's evp ends a Must Complete or Continue If PC Near package (docs/commentary/tes5_import_package.md)."""
 import struct
 from types import SimpleNamespace
 
@@ -11,7 +11,7 @@ from tes5_import.packages.held_list import held_list, write_held_list
 
 def _conv(fallout: bool = False):
     """A converter whose script sits on Melvin (a 0x200 package); Reman lists none."""
-    xref = SimpleNamespace(near_packs={'A1'}, actor_packages={'MELVIN': ['A0', 'A1'], 'REMAN': ['A0']},
+    xref = SimpleNamespace(holding_packs={'A1'}, actor_packages={'MELVIN': ['A0', 'A1'], 'REMAN': ['A0']},
                            script_owner_actors=lambda _edid: ['MELVIN'], actor_formid=str.upper)
     return SimpleNamespace(xref=xref, fallout_source=fallout, sc=SimpleNamespace(edid='S', property_refs={}))
 
@@ -54,10 +54,10 @@ class _Writer:
 def test_the_list_holds_every_written_package_with_the_flag(monkeypatch):
     """Copies are found by the written flag, so the list needs no names."""
     packs = [pack_record('PACK', fid, 0, pack_subrecord('PKDT', struct.pack('<III', flags, 0x12, 0)))
-             for fid, flags in ((0x01000001, 0x204), (0x01000002, 0x4), (0x01000003, 0x200))]
+             for fid, flags in ((0x01000001, 0x204), (0x01000002, 0x2), (0x01000003, 0x200))]
     writer = _Writer(packs)
     monkeypatch.setitem(WELL_KNOWN_PROPERTIES, 'TES4HeldPackages',
-                        held_list(writer, {'PACK': [{'PKDT.Flags': '512'}]}, None)['TES4HeldPackages'])
+                        held_list(writer, {'PACK': [{'PKDT.Flags': '4'}]}, None)['TES4HeldPackages'])
     write_held_list(writer, None)
     members = [struct.unpack('<I', data)[0] for sig, data in subrecords(writer.added[0][24:]) if sig == b"LNAM"]
     assert members == [0x01000001, 0x01000003]

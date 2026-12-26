@@ -1,0 +1,60 @@
+# MQ26 "Der Feuerkünstler": Callisto sends the player to Gabor, whose storehouse burns (5 to 15).
+case mq26_fire
+until 600 GetStageDone MQ26 5
+talk CalistoRef
+bye if open
+until 300 GetStageDone MQ26 6
+console player.moveto 001E4C53
+activate 001E4C53
+wait 20
+console player.moveto 001E4BE9
+until 300 GetStageDone MQ26 10
+console player.moveto 001E4BE8
+until 600 GetStageDone MQ26 11
+approach GaborRef
+until 1200 GetStageDone MQ26 15
+end
+
+# The player carries the nine powder barrels away from the fire (20), takes the iron bar (35) and pries the beam off (40).
+# Gabor gets out (45 to 50) and agrees to help (55).
+case mq26_barrels
+console MQ26Fass8.moveto MQ26Fassmarker
+console MQ26Fass7.moveto MQ26Fassmarker
+console MQ26Fass9.moveto MQ26Fassmarker
+console MQ26Fass4.moveto MQ26Fassmarker
+console MQ26Fass5.moveto MQ26Fassmarker
+console MQ26Fass6.moveto MQ26Fassmarker
+console MQ26Fass3.moveto MQ26Fassmarker
+console MQ26Fass2.moveto MQ26Fassmarker
+console MQ26Fass1.moveto MQ26Fassmarker
+until 900 GetStageDone MQ26 20
+console player.moveto 001E4C30
+wait 5
+activate 001E4C30
+until 300 GetStageDone MQ26 35
+console player.moveto 001E4C25
+wait 5
+activate 001E4C25
+until 300 GetStageDone MQ26 40
+until 900 GetStageDone MQ26 45
+until 1800 GetStageDone MQ26 46
+activate 001E4BA3
+wait 20
+until 3000 GetStageDone MQ26 50
+talk GaborRef
+ask Ich benötige Euer Können.
+until 300 GetStageDone MQ26 55
+end
+
+# Back in the house Callisto and Kim quarrel, and he leaves (56, 58); Kim and the player go on alone (60).
+case mq26_quarrel
+console player.moveto 001DFBCC
+activate 001DFBCC
+until 300 player.GetInCell OstianHausMainquest == 1
+until 600 GetStageDone MQ26 56
+until 3000 GetStageDone MQ26 58
+talk KimFermaleRef
+ask Du kannst nichts dafür.
+ask Und jetzt?
+until 300 GetStageDone MQ26 60
+end

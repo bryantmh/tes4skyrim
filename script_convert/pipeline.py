@@ -58,6 +58,7 @@ from tes5_import.packages.scripts_falloutnv import package_sections, package_tex
 from script_convert.terminal_plan import item_count, reachable_menus
 from script_convert.terminal_scripts import terminal_psc, terminal_script_name
 from tes5_import.record_types.world_falloutnv import is_fallout_export
+from tes5_import.actors.disposition import calm_aggression
 from tes5_import.base.objectives_falloutnv import objective_mirrors
 from script_convert.quest_fragments import (quest_fragment_psc,
                                             scripted_count, stage_fragments)
@@ -259,8 +260,10 @@ def _chunk(records: list, size: int):
 # High-level conversion functions
 # ===========================================================================
 
-def _index_lines(by_type: dict, xref):
-    """Give `xref` the tables a scripted Say reads: greeting speakers and awaited lines."""
+def _index_lines(by_type: dict, xref, export_dir: str):
+    """Give `xref` what a scripted Say reads (greeting speakers, awaited lines) and the calm Aggression."""
+    if not is_fallout_export(by_type):
+        xref.calm_aggression = calm_aggression(load_chain_records(export_dir, 'GMST'))
     xref.greetings = GreetingIndex(by_type)
     xref.awaited_lines = awaited_lines(by_type)
 
@@ -283,7 +286,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
     xref = build_xref(export_dir)
     by_type = load_records(export_dir, ('DIAL', 'INFO', 'QUST', 'SCPT', 'NPC_',
                                         'MESG', 'PACK', 'TERM', 'GLOB'))
-    _index_lines(by_type, xref)
+    _index_lines(by_type, xref, export_dir)
     _index_script_reads(export_dir, xref)
     unlock_plan = build_unlock_plan(by_type)
     print(f'    AddTopic unlocks: {len(unlock_plan["gated"])} gated topics, '

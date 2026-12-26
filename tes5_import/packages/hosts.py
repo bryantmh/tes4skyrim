@@ -11,6 +11,7 @@ from ..base.owned_records import adopted_or_derived, one_rank_faction
 from ..base.writer import (pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord,
                            pack_uint32_subrecord)
 from ..dialogue.force_greets import pool_quest
+from .ambush_near import ambush_template
 from .custom_roots import in_faction_gate
 from .escort_when_near import escort_hold_fid, escort_template, lead_template
 from .greet_hold import HOLD_FRAGMENT
@@ -85,7 +86,7 @@ def write_forced_lists(writer, fids: dict, armed: dict) -> None:
 
 
 def _listeners(host_fid: int, sources: list) -> dict:
-    """The alias script's properties: its source quests, or `Every` past the slots, and the escort roots and hold.
+    """The alias script's properties: its source quests, or `Every` past the slots, the escort roots and hold, the follow root.
 
     See: docs/commentary/tes5_import_package.md#an-escort-restarts-when-its-cell-attaches
     """
@@ -95,6 +96,8 @@ def _listeners(host_fid: int, sources: list) -> dict:
         props['EscortRoot'] = escort_template().formid
         props['LeadRoot'] = lead_template().formid
         props['EscortHold'] = escort_hold_fid()
+    if ambush_template():
+        props['FollowRoot'] = ambush_template().formid
     return props
 
 

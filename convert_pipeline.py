@@ -70,6 +70,7 @@ from asset_convert.sources import hybrid_assets, output_files, source_registry, 
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
+from asset_convert.nif.twin_meshes import build_new_twins
 from asset_convert.remaster import install as remaster_install
 from convert_cli import (SCOPED_STEPS, apply_config_overrides, build_parser,
                          selected_steps, unscoped_steps)
@@ -713,6 +714,7 @@ def phase_import(file_name: str, tes4_data: str, tes5_data: str,
 
     ok = errors == 0 and _import_companion(file_name, export_dir, out_root)
     ok = ok and (file_name != REDGUARD_NAME or _import_overhaul(export_dir, out_root))
+    ok = ok and build_new_twins(file_name, export_dir, out_root)
     for plugin in (output_path, str(paths(companion_name(file_name), export_dir, out_root).esm)):
         if reflag_if_chosen(plugin, config):
             print(f"  {os.path.basename(plugin)} flagged ESM again (chosen in Masters)")

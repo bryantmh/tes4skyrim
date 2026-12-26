@@ -208,6 +208,21 @@ faction graph (converted faithfully into XNAM Group Combat Reaction) then does
 the targeting exactly as it does in vanilla Skyrim, whose own horses, deer,
 elk, cows, goats, foxes and sabre cats are ALL Aggression 0 for the same reason.
 
+### <a id="calm-aggression"></a>The attack line is a game setting: 5 in Oblivion, 30 in Nehrim
+
+**Code:** `actors/disposition.py` (`calm_aggression`, `fighting_aggression`), `script_convert/converter.py` (`_scale_enum_av`)
+
+Oblivion.exe 0x546190 computes the wish to fight as `fFightDispBase - disposition + fFightAggrBase + aggression +
+fFightDistanceBase - 0.005 * distance` and attacks above 0; aggression 0 never attacks. The exe defaults are 50, -80 and
+1, and 0x5ea800 never returns a disposition below 0. So no actor whose aggression is at most `-(50 + fFightAggrBase)`
+ever starts a fight, whatever its factions say. **Oblivion.esm sets `fFightAggrBase` to -55 (the "aggression - 5" of
+UESP); Nehrim.esm does not set it, so its line is 30.** Such an actor is Aggression 0, and its TES4AggressionFaction rank
+at most 5, the value the shared Papyrus rule compares with.
+
+Found in MQ18 (2026-12-25): Callisto (aggression 7, his faction dislikes `Creatur` by 50) attacked Arantheal's, Taranor's
+and his own horse at the gate of the north, chased one across the country and MQ19 could not go on. Nehrim has 372 actors
+with aggression 6 to 30. A fight with a stated target (`StartCombat`) and defending itself are untouched.
+
 ### Rejected: gating tier 2 on player-enemy factions
 
 Gating tier 2 on "does a faction make the player an enemy" was tried and is
@@ -923,6 +938,15 @@ alongside them" contract. Reserving Ally for a faction's relation to ITSELF
 the assist graph vanilla-shaped; a positive relation to a DIFFERENT faction
 means "friendly", which is Friend. This is what stops a converted plugin from
 silently wiring bystanders into someone else's fight.
+
+<a id="a-weak-liking-that-stops-an-attack"></a>**A weak liking that stops an attack is Friend too.** **Code:**
+`actors/faction_truce.py`. Nehrim's three groups of arcane guards (MQ15GolemFaction01 to 03, Aggression 40, Personality
+10) like each other by 40: 10 + 40 is above 40 - 5, so in Oblivion they never fight each other, while the player at 10
+is attacked on sight. The second puts them on tier 2, which attacks Neutrals, and 40 became Neutral: all nine were
+fighting each other and had set MQ15 to 25 before the player reached the hall (2026-12-24). A relation of 1 to 49 is
+Friend when no tier 2 member of the faction would attack across it by TES4's own rule. It changes 7 relations in
+Nehrim (the 6 guard ones and Dremora to creatures) and 1 in Oblivion (ImperialWatch to
+ImperialLegionFriend). A relation some members would attack across stays Neutral.
 
 **FO3/FNV author the reaction itself**, so the modifier thresholds apply only to
 TES4. Their XNAM carries the same third field (xEdit omits it only for TES4);

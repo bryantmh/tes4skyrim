@@ -1373,6 +1373,23 @@ optional reference aliases per topic:
 
 Any other `StartConversation` target still takes the `Say` path.
 
+<a id="a-spent-greeting-gives-way"></a>**A spent greeting gives way (2026-12-24).** **Code:**
+`TES4_ForceGreetDone.Fragment_Hold`, `TES4Polyfill.FillPoolSlot`. A greeting's package does not end with its conversation:
+the actor stays on it until something re-evaluates them, and that can take long while they speak. At Zelara's grave (Nehrim
+MQ16) Arantheal greets the player, says two lines (35 s) and calls `StartConversation` again. He still held the slot of the
+first greeting, so the call only re-evaluated him; the old package ended, its OnEnd emptied the slot, and he stood mute at
+MQ16 11 (every run). The package now marks itself spent at the first one-second check after its conversation, and a second
+`StartConversation` from a spent one empties that slot and takes another. A greeting still on its way is left alone, as a
+script may call `StartConversation` in every pass of its poll.
+
+<a id="an-ending-line-comes-first"></a>**An ending line comes first (2026-12-24).** **Code:** `TES4Polyfill.ForceGreet`. The
+same scene times its second talk by hand: 10.3 s after a line of 9.67 s whose result sets the stage the talk's greeting
+asks for. Skyrim starts a line 0.15 to 0.31 s after the call and runs its result 0.4 to 0.7 s after its sound, so the
+margin of 0.6 s is gone at normal speed as well; the line before it (24.3 s, timer 24.5) ends late too and takes half a
+second more. When the talk won, it cut the line, the stage was still 10, and he said a
+common greeting ("FÃ¼r die Freiheit der Menschen!") instead of the scene's; MQ16 12 never came. A `StartConversation` now
+waits, at most 3 s, for a line of the same actor that has less than 2 s to go.
+
 ### Speak-as INFOs silently lost their quest-inherited conditions (fixed 2026-08-25)
 
 A speak-as INFO whose owning QUST carries conditions runs its inherited

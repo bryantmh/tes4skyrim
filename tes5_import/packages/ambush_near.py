@@ -27,7 +27,9 @@ def place_reference(location: bytes) -> bytes:
     """The SingleRef PTDA of the reference a PLDT payload names, else SELF_TARGET."""
     loc_type, value, _radius = struct.unpack('<iIi', location[:12])
     t_type = _REF_PLACES.get(loc_type)
-    return struct.pack('<iIi', t_type, value, 0) if t_type is not None and value else SELF_TARGET
+    if t_type is None or (t_type == 0 and not value):
+        return SELF_TARGET
+    return struct.pack('<iIi', t_type, value, 0)
 
 #: EditorID of the root; a dependent plugin adopts its master's copy by this name.
 AMBUSH_NEAR_EDID = 'TES4AmbushNear'

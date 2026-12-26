@@ -1,0 +1,70 @@
+# MQ23 end and MQ24 "Das Gift": Callisto goes ahead into Ostian's palace (MQ23 110), gives everyone a list, and the player
+# looks for the three ingredients (MQ24 10 to 40), unseen by the four guards.
+case mq24_list
+follow CalistoRef
+until 2000 CalistoRef.GetInCell MQ23AlteTempelanlagen == 0
+follow
+wait 10
+activate MQ24KellertuerRef
+until 300 player.GetInCell MQ24OstianPalastKeller == 1
+follow CalistoRef
+until 2000 CalistoRef.GetInCell MQ24OstianPalast == 1
+follow
+wait 10
+activate 001F5688
+until 300 player.GetInCell MQ24OstianPalast == 1
+follow CalistoRef
+until 6000 GetStageDone MQ23 110
+follow
+talk CalistoRef
+bye if open
+until 300 GetStageDone MQ24 10
+until 300 GetStageDone MQ24 20
+end
+
+# The nightmare vine strikes the player off until the alchemists' machine freezes it: two tomatoes in one hatch, frost salt
+# in the other, then the lever. The player carries the three by hand (grabbing and dropping them tried in game, 12-25).
+case mq24_vine
+console player.moveto 001F46E9
+wait 10
+console 001F5910.moveto 001F590F
+console 001F5911.moveto 001F590F
+console 001F590D.moveto 001F590E
+wait 20
+activate 001F46E9
+until 600 GetStageDone MQ24 32
+console player.moveto 00007D5E
+wait 10
+activate 00007D5E
+until 100 player.GetItemCount MQ24Alptraumranke >= 1
+end
+
+case mq24_ingredients
+console player.moveto 001F5923
+wait 10
+take 001F5923
+console player.moveto 001F590C
+wait 10
+activate 001F590C
+wait 5
+close ContainerMenu
+console 001F590C.removeallitems player
+until 100 player.GetItemCount MQ24Kreuzdornoel >= 1
+console player.moveto 001E9FD2
+wait 10
+take 001E9FD2
+until 300 GetStageDone MQ24 40
+end
+
+# He mixes them into the palace's food (50 to 70). Then they are found out (MQ25 10).
+case mq24_kettle
+console player.moveto 001DE6FC
+wait 10
+activate 001DE6FC
+until 100 GetStageDone MQ24 50
+activate 001DE6FD
+until 100 GetStageDone MQ24 60
+activate 001DE6FE
+until 100 GetStageDone MQ24 70
+until 1800 GetStageDone MQ25 10
+end

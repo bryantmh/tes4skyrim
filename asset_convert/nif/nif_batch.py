@@ -482,6 +482,12 @@ def _pin_two_sided_default(src: str) -> None:
         os.environ.update(env_for(default_for_plugin(path.relative_to(export).parts[0])))
 
 
+def activate_plugin(src: str) -> None:
+    """Convert as the pipeline would for the plugin whose export holds `src`."""
+    _activate_plugin_namespace(src)
+    _pin_two_sided_default(src)
+
+
 def main() -> None:
     """Convert one NIF, or every NIF under a folder."""
     parser = argparse.ArgumentParser(description='Convert Oblivion NIFs to Skyrim format')
@@ -489,8 +495,7 @@ def main() -> None:
     parser.add_argument('dst', help='Destination NIF file or directory')
     parser.add_argument('--no-fix-textures', action='store_true')
     a = parser.parse_args()
-    _activate_plugin_namespace(a.src)
-    _pin_two_sided_default(a.src)
+    activate_plugin(a.src)
     if source_files.is_dir(a.src):
         batch_convert(a.src, a.dst, fix_textures=not a.no_fix_textures)
     else:

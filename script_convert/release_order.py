@@ -1,6 +1,7 @@
-"""An actor a block releases and then hands a script package gets both in one polyfill call.
+"""Statements whose order Oblivion did not feel, because a block ran within one frame.
 
 See: docs/commentary/script_convert.md#setrestrained-is-restrained
+See: docs/commentary/script_convert.md#a-greeting-follows-its-stage
 """
 import re
 
@@ -8,6 +9,10 @@ import re
 _RELEASE = re.compile(r'^(?P<pad>\s*)TES4Polyfill\.SetRestrained\((?P<ref>[^,]+), false, (?P<held>\w+)\)\s*$')
 #: A converted AddScriptPackage call on a reference.
 _ADD = re.compile(r'^\s*TES4Polyfill\.AddScriptPackage\((?P<ref>[^,]+), (?P<rest>.*)\)\s*$')
+#: A converted `StartConversation Player`.
+_GREET = re.compile(r'\s*TES4Polyfill\.ForceGreet\(')
+#: A statement that ends a straight run of statements.
+_FLOW = re.compile(r'\s*(If|ElseIf|Else|EndIf|While|EndWhile|Return|EndEvent|EndFunction)\b', re.I)
 
 
 def release_into_package(lines: list) -> list:
@@ -27,4 +32,19 @@ def release_into_package(lines: list) -> list:
             continue
         out.append(lines[i])
         i += 1
+    return out
+
+
+def greet_after_stage(lines: list) -> list:
+    """`lines` with each ForceGreet moved behind the last SetStage of the straight run of statements after it.
+
+    Oblivion opened the conversation after the block, at the stage the block had set.
+    """
+    out = list(lines)
+    for i in reversed(range(len(out))):
+        if not _GREET.match(out[i]):
+            continue
+        end = next((j for j in range(i + 1, len(out)) if _FLOW.match(out[j])), len(out))
+        last = max((j for j in range(i + 1, end) if 'SetStage(' in out[j]), default=i)
+        out.insert(last, out.pop(i))
     return out

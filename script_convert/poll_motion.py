@@ -33,7 +33,7 @@ def axis_key(kind_name: str, axis_node, receiver: str) -> tuple | None:
     return _KINDS[kind_name], axis, (receiver or '').lower()
 
 
-def _read_key(expr) -> tuple | None:
+def read_key(expr) -> tuple | None:
     """The axis a `GetPos`/`GetAngle` call reads, else None."""
     if not isinstance(expr, N.Call) or expr.called not in _READS or not expr.args:
         return None
@@ -42,7 +42,7 @@ def _read_key(expr) -> tuple | None:
 
 def _held_key(expr, reads: dict) -> tuple | None:
     """The axis `expr` reads directly, or through a variable holding a read."""
-    return _read_key(expr) or reads.get(getattr(expr, 'name', '').lower())
+    return read_key(expr) or reads.get(getattr(expr, 'name', '').lower())
 
 
 def step_of(expr, reads: dict) -> tuple | None:
@@ -95,7 +95,7 @@ def _scan(body, reads: dict, steps: dict, found: dict) -> None:
     for st in body or ():
         if isinstance(st, N.Assign) and isinstance(st.target, N.Ident):
             name = st.target.name.lower()
-            read, step = _read_key(st.value), step_of(st.value, reads)
+            read, step = read_key(st.value), step_of(st.value, reads)
             reads.pop(name, None)
             steps.pop(name, None)
             if read:
