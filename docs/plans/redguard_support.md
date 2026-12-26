@@ -345,9 +345,8 @@ considering TamrielMerge's hand-built `TMRgOpening`.
 - **Music:** CD-audio tracks 2-7 of the play disc. Decoding is trivial (raw 44.1 kHz
   stereo PCM). Which track plays where is still to be found; check SOUP functions and
   MENU.INI before inventing a music type mapping.
-- **Movies:** the ten Smacker story movies (MENU.INI `movie_name[n]`) need Bink for
-  Skyrim, through RAD's free encoder, which we do not ship. A later phase; until then
-  `QueueMovie` does nothing and is counted.
+- **Movies:** done (2026-12-25). The eleven Smacker movies are made into Bink by our own
+  encoder in the sounds stage ([its doc](../commentary/asset_convert_redguard_movies.md)).
 
 ## <a id="not-ported"></a>What we do not port
 
@@ -364,9 +363,8 @@ behavior:
 | `TMRgOpening` | try START.RGM's own scripts first |
 
 <a id="reference-retired"></a>**TamrielMerge as a reference (decided 2026-12-15).**
-The only piece of it still to port is `RgMovies` (QueueMovie's ten story movies and the
-intro, from the CD's Smacker files to `.bik` with their lines drawn on). After that,
-stop consulting it for this project: Redguard's own data, UESP and in-game tests are
+Nothing of it is still to port: the movies, the last piece, have their own converter.
+Do not consult it for this project: Redguard's own data, UESP and in-game tests are
 the sources. Its design decisions have proven wrong as often as right (log stages
 numbered by first use, scripts polling every frame and calling one shared quest for
 every flag, line-ups that never released the player, ropes needing a precomputed

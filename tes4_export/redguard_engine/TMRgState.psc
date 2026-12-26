@@ -686,10 +686,21 @@ Function PopPlayer()
   pushedRace = None
 EndFunction
 
-; ---- movies (QueueMovie: MENU.INI's movie_name[n], converted to Bink by the videos step) ----
+; ---- movies (QueueMovie: MENU.INI's movie_name[n], made into Bink by asset_convert/video_redguard.py) ----
 
 Function PlayMovie(Int n)
-  Game.PlayBink("TamrielMerge_RedguardMovie" + n + ".bik", True, True, True, False)
+  Game.PlayBink("Redguard.esm Movie " + n + ".bik", True, True, True, False)
+EndFunction
+
+Bool endingShown = False
+
+; WonGame: the ending (WIN.SMK), once. Redguard ended there; here the island stays open, and Richton's script
+; calls it on every pass after his death.
+Function ShowEnding()
+  If !endingShown
+    endingShown = True
+    PlayMovie(4)
+  EndIf
 EndFunction
 
 ; ---- screen pictures ----

@@ -82,7 +82,7 @@
 
 ## Launch pitfalls
 - `approach` takes a REF FormID; the "activation: X is" log line prints the BASE id (TRACE / ACHR give refs).
-- Launch: mwtest --timeout default 60 (repeat_case sets 3600); --mod Morrowind.esm (not Morrowind);
+- Launch: mwtest --timeout has no default; --mod Morrowind.esm (not Morrowind);
   a folder's first case can't take --from (repeat_case `-- --load <save>`); Bloodmoon stage = MW+BM build
   (refs carry slot 06), MW_ALL puts Bloodmoon at 07.
 - 🛑 An import writes a NEW ESM; instances hard-link the OLD one -> `test_instance build` after every reimport.

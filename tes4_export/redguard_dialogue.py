@@ -20,6 +20,7 @@ from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
 from .redguard_greetings import add_greetings
 from .redguard_merchants import wares
 from .redguard_items import form_number
+from .redguard_media import MOVIE_FILE
 from .redguard_quests import QuestLog
 from .redguard_rig import gesture_state, gestures
 from .redguard_routes import EQ, MAX_ROUTES, Cursor, Talk, follow, menu_items
@@ -327,6 +328,7 @@ class Conversation:
                 lines.append(f'player.MoveTo {place_name(e[1], e[2])}')
         if any(e[0] == 'attack' for e in effects):
             lines.append('StartCombat player')
+        lines += [f'PlayBink "{MOVIE_FILE.format(e[1])}" 1' for e in effects if e[0] == 'movie']
         return '\r\n'.join(lines)
 
 
@@ -342,7 +344,7 @@ def route_segments(events: list) -> list:
             else:
                 segments.append([event[1], [], []])
             continue
-        if kind not in ('npc', 'log', 'set', 'give', 'attack', 'load'):
+        if kind not in ('npc', 'log', 'set', 'give', 'attack', 'load', 'movie'):
             continue
         if not segments:
             segments.append([None, [], []])

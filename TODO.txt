@@ -45,6 +45,9 @@ Confirm in game (a fix landed after the report; not yet seen):
 	Weapon condition and the new gun code on Skyrim SE 1.5.97 and VR: the addresses are mapped, but only 1.6.1170 was run (12-24)
 	The weapon condition page of the MCM, and worn weapons in the favorites menu (12-24)
 
+Redguard:
+	Recreate the end of the opening movie (from 4:54 on, about 2:45: Cyrus and S'rathra in the tavern) in game or in Blender with the new Skyrim character models and the remade meshes; the characters' movements are what is missing. The rest of the movie is pre-rendered and could be upscaled
+
 Morrowind:
 	5 - Dialogue filters on replaced NPCs: vanilla NPCs that Morroblivion replaced run Papyrus, so ~220 TR and Tamriel_Data dialogue filters give the wrong answer when one is the speaker (lost slave and vampire lines; lore topics on NPCs who shouldn't discuss lore)
 	6 - Animated banners can't be targeted: Tamriel_Data's tr_act_banner_inn_01.nif carries Morrowind's NCO marker ("actors walk through, still pickable" in Morrowind, which picks with the visible mesh). fixture_plan.py honors NCO on fixtures by shipping no collision body, so the activator shows no name and can't be activated (Morroblivion's static banner has a bhkBoxShape and works). Fix: for NCO activators, doors and containers, keep a body the crosshair hits but actors don't block on (like the exception carriable items already get). Census vanilla activator meshes for the layer Bethesda uses first; needs a mesh rebuild of the affected Tamriel_Data and TR activators

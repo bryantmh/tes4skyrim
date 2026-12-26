@@ -29,8 +29,8 @@ CATEGORIES = (NATIVE, APPROXIMATE, NO_EFFECT, DIALOGUE)
 MENU_SLOTS = 63
 #: Tasks that may run again until done: a block of their own (TMRgSoup.Retry).
 RETRIED = ('SyncWithGroup', 'SyncWithUser', 'WaitOnTasks', 'WaitNonMulti', 'menuProc')
-#: Calls a conversation's responses already do (redguard_routes' give, attack and load events).
-RESPONDED = ('AddItem', 'DropItem', 'SubItem', 'beginCombat', 'LoadWorld')
+#: Calls a conversation's responses already do (redguard_routes' give, attack, load and movie events).
+RESPONDED = ('AddItem', 'DropItem', 'SubItem', 'beginCombat', 'LoadWorld', 'QueueMovie')
 SPOKEN = ('RTX', 'rtxAnim', 'RTXp', 'RTXpAnim')
 #: (a call, another, what the other becomes in a script that makes the first).
 TOLD_APART = (('S_ResetGlobalFlag(', 'S_TestGlobalFlag(', 'S_TestOwnFlag('),
@@ -810,6 +810,8 @@ def _responded(name: str, call: CallStmt) -> bool:
     if name == 'beginCombat':
         return call.target in (None, 'Me')
     known = [isinstance(a, Num) for a in call.args[:2]]
+    if name == 'QueueMovie':
+        return known == [True]
     return name in RESPONDED and len(known) == 2 and all(known) and (name == 'LoadWorld' or call.args[1].v != 0)
 
 

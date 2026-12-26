@@ -41,7 +41,7 @@ TARGETED = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.(.+)$')
 #: A `run` line that runs only while its condition holds: `when <condition>: <console line>`.
 GUARDED = re.compile(r'^when\s+(.+?):\s+(.+)$', re.I)
 #: Seconds a console line refused as E_LOADING (a loading screen or a game-freezing PlayBink) is offered again.
-LOADING_RETRY_SECONDS = 360
+LOADING_RETRY_SECONDS = 600
 NUMBER = re.compile(r'(?:>>|=|:|Gold is)\s*(-?\d+(?:\.\d+)?)')
 #: A console token: a name or FormID, or `#<token>`, which goes to the game as written (a Skyrim FormID).
 TOKEN = re.compile(r'#?\w+')

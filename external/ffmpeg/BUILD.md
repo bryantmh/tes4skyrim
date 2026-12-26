@@ -33,14 +33,15 @@ lines are Ogg Vorbis** (52,896 of FalloutNV.esm's 52,936), which is why the
 is LGPL, so it does not change this build's licence:
 
 * **Decoders** — `mp3`, `mp3float`, `vorbis`, `pcm_s16le`, `pcm_u8`,
-  `pcm_s24le`, `pcm_s32le`, `pcm_f32le`, `adpcm_ms`
-* **Encoder** — `pcm_s16le`
-* **Demuxers** — `mp3`, `ogg`, `wav`, `aiff` · **Muxer** — `wav`
+  `pcm_s24le`, `pcm_s32le`, `pcm_f32le`, `adpcm_ms`, and `smacker` with its audio
+  `smackaud` for Redguard's movies (`asset_convert/video_redguard.py`)
+* **Encoder** — `pcm_s16le`, `rawvideo`
+* **Demuxers** — `mp3`, `ogg`, `wav`, `aiff`, `smacker` · **Muxers** — `wav`, `rawvideo`, `pcm_s16le`
 * **Filters** — `aresample`, `aformat`, `anull`, `atrim`, `volume`
   (`-ac`/`-ar` build an `aresample` graph internally)
 * **Protocols** — `file` and `pipe` only; the build is `--disable-network`
 
-Anything else — video, every other audio codec, network protocols, devices —
+Anything else — other video, every other audio codec, network protocols, devices —
 is compiled out. Feeding it an unexpected format fails cleanly with
 "Decoder not found" rather than silently producing a broken file.
 

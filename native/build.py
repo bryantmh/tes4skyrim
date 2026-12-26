@@ -34,6 +34,7 @@ MODULES = {
     '_nifcore_native': os.path.join(ROOT, 'native', 'src', 'nifcore'),
     '_meshkit_native': os.path.join(ROOT, 'native', 'src', 'meshkit'),
     '_speedtree_native': os.path.join(ROOT, 'native', 'src', 'speedtree'),
+    '_bink_native': os.path.join(ROOT, 'native', 'src', 'bink'),
 }
 
 

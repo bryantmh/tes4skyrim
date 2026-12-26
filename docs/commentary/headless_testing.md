@@ -231,7 +231,8 @@ table (everything bound later: SKSE, every plugin) and the exe's import slot
 Verified: the player's `skse64.log`, `Skyrim.ini`, `SkyrimPrefs.ini` and
 `Plugins.txt` kept their timestamps across every run.
 
-<a id="sandbox-mute"></a>A recorded run (`--record`) sets `TES_SANDBOX_MUTE=2`: the session is held
+<a id="sandbox-mute"></a>**Every run is muted, a recorded one too**, unless it asks for `--record DIR --sound`: at -40 dB a
+full-level movie is still heard on the user's speakers (user, 2026-12-26). `--sound` sets `TES_SANDBOX_MUTE=2`: the session is held
 unmuted at about -40 dB (level 0.01), and OBS's game capture records the game's
 own audio (`capture_audio`). At level 0.001 (-60 dB) the track sat near -110 dBFS,
 below what its AAC encoding keeps, and a sound could not be matched in it. OBS's capture follows the session's mute and volume:
@@ -1463,6 +1464,28 @@ that never connects, or any other
 bridge error before the cases start, leaves a `nostart_*` dump in
 `temp/crash/`.
 
+### <a id="movies-are-skipped"></a>Movies are skipped in test runs
+
+**Code:** `tools/live/movie_skip.py`.
+
+`questtest` and `mwtest` end each skippable movie as it starts (user, 2026-12-25): four Redguard cases alone held
+20 minutes of film. The player's way out is the Activate key ([skipping](tesgameselect.md#skipping)), whose handler
+sets one byte of the movie player; the runner writes that byte from outside, because a movie freezes the bridge. A
+movie the script made unskippable still plays whole, as it does for a player. Pass `--movies` when the movie itself
+is what is tested.
+
+### <a id="ignored-load"></a>A load the main menu ignores
+
+`load <save>` at the main menu can do nothing: the menu shows its empty save list and stays there. Seen on
+2026-12-25: instances share one `Saves` folder, and another session's run rewrote `mwtest_basil_key` (23:12:11) in
+the seconds this one loaded it. The run then waited at the menu for eight minutes. `start_load` now sends the command
+again while the main menu stays open, and ends the run after `LOAD_TRIES`. The loading screen is no sign of a load:
+a fast one opens and closes within the wait for the Creations prompt.
+
+`--timeout` has no default any more: it was 60 s and ended runs that were fine (a 165 s movie; also rows of the
+Fallout and Oblivion worklogs). A run ends when its cases end, the game exits, or it hangs; `watch_lane` and the
+`RUN STALLED` line report silence and stop nothing.
+
 ### <a id="a-movie-is-not-a-hang"></a>A movie is not a hang
 
 Skyrim's `Game.PlayBink` freezes the main thread, Papyrus and the bridge until
@@ -1478,8 +1501,8 @@ selector's intros play on a script thread while the main thread only waits in
 Main's update (id 36564), and a main-thread walk missed them (2026-12-25). The
 run's own `--timeout` still bounds a movie that never ends.
 
-A new game of Oblivion, Morrowind, Nehrim, Fallout 3, Arktwend or Myar Aranath
-opens with its intro (57 s to 4 min; [intro movies](tesgameselect.md#intro-movies)).
+A new game of Oblivion, Morrowind, Nehrim, Fallout 3, Redguard, Arktwend or Myar Aranath
+opens with its intro (57 s to 7:40; [intro movies](tesgameselect.md#intro-movies)).
 The bridge cannot frame a movie and a window capture blocks until it ends, so
 picture one with OBS (`obs_record.start`), then `proof import --file <clip> --at
 <seconds>`.
@@ -1488,7 +1511,7 @@ A console line sent while the movie plays (or during a long loading screen) is r
 the bridge after its 5 s main-thread wait with `E_LOADING`. In the Oblivion finale the case's
 `run 000C5B42.kill` came right after MQ16 65, whose fragment ends with the outro movie, and
 the case failed on that refusal (mq_final12; also row 538's finale run). `tes4_cases.console`
-now offers an `E_LOADING` line again every second for up to `LOADING_RETRY_SECONDS` (360);
+now offers an `E_LOADING` line again every second for up to `LOADING_RETRY_SECONDS` (600: Redguard's opening is 460 s);
 every other error still fails the line at once. `god_mode_on` uses the same retry (`past_loading`): its `tgm` at the
 start of a New Vegas game met `FNVIntro.bik` (290 s) and ended the run before the first case (12-22).
 

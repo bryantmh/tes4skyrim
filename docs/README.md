@@ -76,6 +76,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [asset_convert_nif_core.md](commentary/asset_convert_nif_core.md) | asset_convert/nif/nifcore.py — native NIF object model (C++ core behind a PyFFI-compatible NifFormat) |
 | [asset_convert_shader.md](commentary/asset_convert_shader.md) | asset_convert/nif/nif_converter.py - shader values |
 | [asset_convert_remaster.md](commentary/asset_convert_remaster.md) | Oblivion Remastered's models for Oblivion's and Nehrim's items, weapons, furniture, containers, plants and clutter: the step, which mesh a model gets, how the game's files are read |
+| [asset_convert_redguard_movies.md](commentary/asset_convert_redguard_movies.md) | asset_convert/video_redguard.py, bink_file.py, native/src/bink/ - Redguard's Smacker movies made into Bink by our own encoder |
 | [asset_convert_speedtree.md](commentary/asset_convert_speedtree.md) | asset_convert/speedtree/, native/src/speedtree/ - SpeedTree conversion |
 | [asset_convert_stage_stamps.md](commentary/asset_convert_stage_stamps.md) | asset_convert/sources/stage_stamp.py - a mod's shared asset work runs once |
 | [asset_convert_terrain.md](commentary/asset_convert_terrain.md) | asset_convert/lod/terrain_lod.py — terrain, LOD and grass |

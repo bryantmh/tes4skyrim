@@ -27,7 +27,7 @@ FACING = ('PlayerArc', 'PlayerLooking', 'PlayerInSight', 'PlayerFacing')
 QUIETLY_ASSUMED = ('PlayerDistance', 'IsHoldingWeapon', 'isFighting', 'ACTIVATE')
 #: Functions a path's calls name.
 CALLS = ('RTX', 'rtxAnim', 'RTXp', 'RTXpAnim', 'AddLog', 'menuNew', 'menuAddItem', 'menuProc', 'menuSelection',
-         'AddItem', 'DropItem', 'SubItem', 'beginCombat', 'PlayerLineUp', 'LoadWorld')
+         'AddItem', 'DropItem', 'SubItem', 'beginCombat', 'PlayerLineUp', 'LoadWorld', 'QueueMovie')
 #: What each line-playing call says.
 SAYS = {'RTX': 'npc', 'rtxAnim': 'npc', 'RTXp': 'player', 'RTXpAnim': 'player', 'AddLog': 'log'}
 
@@ -217,7 +217,7 @@ def _walk(talk: Talk, work: list, path: _Path, start_menu: int) -> Route:
 
 
 def _call(talk: Talk, _work, path: _Path, st: CallStmt, _menu):
-    """A line said, a log written, an item given or taken, an attack, a map change; a new menu ends the path, and the next
+    """A line said, a log written, an item given or taken, an attack, a map change, a movie; a new menu ends the path, and the next
     PlayerLineUp (the talk starting over) ends it as a goodbye."""
     fn = talk.fn
     if st.function == fn['menuNew']:
@@ -235,6 +235,8 @@ def _call(talk: Talk, _work, path: _Path, st: CallStmt, _menu):
         path.events.append(('attack',))
     elif st.function == fn['LoadWorld'] and len(args) >= 2 and None not in args[:2]:
         path.events.append(('load', args[0], args[1], args[2] if len(args) > 2 and args[2] is not None else 0))
+    elif st.function == fn['QueueMovie'] and args and args[0] is not None:
+        path.events.append(('movie', args[0]))
     path.cursor.advance()
     return None
 

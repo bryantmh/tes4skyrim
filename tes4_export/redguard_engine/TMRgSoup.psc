@@ -3757,8 +3757,7 @@ Int Function S_AddLog(Int questNumber, Int stage)
 EndFunction
 
 Int Function S_WonGame()
-  ; The ending (MENU.INI movie 4, WIN.SMK), as Redguard played it on winning.
-  RG.PlayMovie(4)
+  RG.ShowEnding()
   Return 0
 EndFunction
 

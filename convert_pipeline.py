@@ -43,11 +43,11 @@ from tes4_export.morroblivion_companion import export_companion
 from tes4_export.morrowind_patch import (
     PATCH_NAME, register_source as register_patch_source, stage_pair_scripts)
 from tes4_export.morrowind_patch_build import run_patch_export
-from tes4_export.export_redguard import REDGUARD_NAME, run_redguard_export
+from tes4_export.export_redguard import CONFIG_KEY as REDGUARD_SOURCE, REDGUARD_NAME, run_redguard_export
 from tes4_export.redguard_oblivion import redguard_masters
 from tes4_export.redguard_overhaul import MOD_NAME as REDGUARD_OVERHAUL, add_files, apply_models, read_record
 from tes4_export.redguard_overhaul_plugin import PLUGIN as OVERHAUL_PLUGIN
-from core.plugin_masters import (binary_master_chain, get_masters_from_binary,
+from core.plugin_masters import (is_redguard_export, binary_master_chain, get_masters_from_binary,
                                  is_master_export, masters_first,
                                  masters_from_export_header, topological_order)
 import core.run_log as run_log
@@ -71,6 +71,7 @@ from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
 from asset_convert.nif.twin_meshes import build_new_twins
+from asset_convert.video_redguard import convert_redguard_movies
 from asset_convert.remaster import install as remaster_install
 from convert_cli import (SCOPED_STEPS, apply_config_overrides, build_parser,
                          selected_steps, unscoped_steps)
@@ -817,9 +818,12 @@ def phase_sounds(file_name: str, config: dict, output_dir: str = None,
           f"{mstats.get('cached', 0)} cached, "
           f"{mstats.get('failed', 0)} failed, "
           f"{mstats.get('tracks', 0)} tracks)")
-    video.report(file_name, video.convert_videos(
-        file_name, extract_dir, out_dir,
-        _plugin_data_dir(file_name, tes4_data, extract_dir)))
+    if is_redguard_export(str(record_dir(extract_dir, file_name))):
+        video.report(file_name, convert_redguard_movies(file_name, extract_dir, out_dir, config.get(REDGUARD_SOURCE)))
+    else:
+        video.report(file_name, video.convert_videos(
+            file_name, extract_dir, out_dir,
+            _plugin_data_dir(file_name, tes4_data, extract_dir)))
     return True
 
 

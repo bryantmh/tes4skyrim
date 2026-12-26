@@ -126,11 +126,19 @@ game's own ini, beside its Data folder, names the movie:
 | Fallout 3 | `Fallout_default.ini` `sIntroMovie` | `Fallout INTRO Vsk.bik` |
 | Morroblivion | its script's `SetStringIniSetting "SOblivionIntro:General\|mw_intro.bik"` | `mw_intro.bik` |
 | New Vegas | none: its exe never reads the `sIntroMovie` it ships; `VCG00` plays `FNVIntro.bik` | `FNVIntro.bik` |
+| Redguard | `MENU.INI` `movie_name[0]` ([its movies](asset_convert_redguard_movies.md)) | `INTRO.SMK`, made into Bink |
 
 The movie ships as `Video/<plugin> Intro.bik` (`Oblivion.esm Intro.bik`),
 because Oblivion and Nehrim both call theirs `OblivionIntro.bik`. Each
 `Begin...` function plays it, skippable, before anything else of that game
 happens, so the travel scroll's "Begin" shows it too.
+
+<a id="skipping"></a>**The skip key is Activate** (E, or A on a controller), not Escape. `PlayBink`'s
+`abInterruptible` lets the movie player's own input handler (`BGSMoviePlayer`, RVA `0x631ec0` on 1.6.1170) end
+the movie on a fresh press of the user event at `UserEvents` + 0x38, "Activate". Every intro and every Redguard
+movie is skippable; a converted `playbink` keeps the source script's own flag
+([flags](script_convert.md#playbink-flags)). Setting the handler's flag 15 s into Redguard's opening ended it and
+play began (2026-12-25).
 
 ### <a id="letterbox"></a>Letterbox is off for every movie
 

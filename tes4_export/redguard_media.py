@@ -19,6 +19,10 @@ SECTOR_HEADER = 16
 CAB_MAGIC = b'ISc('
 #: The file that marks a folder or archive as holding Redguard's data.
 MARKER = 'WORLD.INI'
+#: The shipped name of movie n (MENU.INI's number), as TMRgState.psc's `PlayMovie` spells it.
+MOVIE_FILE = 'Redguard.esm Movie {}.bik'
+#: Extension of the game's movies, and those of the disc images searched for them.
+MOVIE, DISC_IMAGES = '.smk', ('.bin', '.iso', '.img', '.gog')
 #: InstallShield file flag: the member is stored deflated in u16-sized chunks.
 CAB_COMPRESSED = 4
 
@@ -223,6 +227,50 @@ def _from_disc(bin_path: str) -> RedguardFiles:
         raise FileNotFoundError(f'{bin_path}: no DATA1.CAB, not the Redguard install disc')
     cab = Cabinet(track, files['data1.cab'][0])
     return RedguardFiles(bin_path, cab.members, cab.read, (track.close,))
+
+
+def _movie_images(source: str):
+    """Yield the disc images that may hold the movies: in the source's folder, then in the folders beside it."""
+    home = os.path.abspath(source if os.path.isdir(source) else os.path.dirname(source))
+    parent = os.path.dirname(home)
+    beside = [os.path.join(parent, name) for name in sorted(os.listdir(parent))]
+    for folder in [home, *(f for f in beside if os.path.isdir(f) and f != home)]:
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        yield from (os.path.join(folder, n) for n in names if n.lower().endswith(DISC_IMAGES))
+
+
+def _open_volume(path: str):
+    """The ISO 9660 volume in the image `path` as (track, files), raw or plain sectors; None when it holds none."""
+    for reader in (RawTrack, PlainFile):
+        track = reader(path)
+        try:
+            return track, iso_files(track)
+        except (ValueError, EOFError, struct.error, IndexError):
+            track.close()
+    return None
+
+
+def open_movies(source: str) -> RedguardFiles | None:
+    """The files that include Redguard's movies: the install folder's own, or a disc image near `source`; else None.
+
+    See: docs/commentary/asset_convert_redguard_movies.md#where-they-are
+    """
+    if os.path.isdir(source):
+        files = _from_folder(source)
+        if any(name.endswith(MOVIE) for name in files.names()):
+            return files
+    for image in _movie_images(source):
+        volume = _open_volume(image)
+        if volume is None:
+            continue
+        track, files = volume
+        if any(name.endswith(MOVIE) for name in files):
+            return RedguardFiles(image, files, lambda where, track=track: track.read(*where), (track.close,))
+        track.close()
+    return None
 
 
 def _cue_data_track(cue_path: str) -> str:

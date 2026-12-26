@@ -44,7 +44,7 @@ from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import free_commit_mb, wait_for_commit
 from source_paths import find_game_path
 from tools.disasm import address_lib
-from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input, startup_race,
+from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, movie_skip, obs_record, runtime_input, startup_race,
                         silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
 from tools.live.result_lines import ResultReader
@@ -111,9 +111,9 @@ SKYRIM_INI = (('General', 'bAlwaysActive', '1'), ('General', 'sIntroSequence', '
 PREFS_INI = (('Display', 'bFull Screen', '0'), ('Display', 'bBorderless', '1'),
              ('Display', 'iSize W', '640'), ('Display', 'iSize H', '360'),
              ('AudioMenu', 'fAudioMasterVolume', '1.0000'), ('General', 'bUpsellOwned', '1'), ('General', 'bFreebiesSeen', '1'))
-#: The sandbox's audio switch: '1' muted, '0' unmuted, SANDBOX_QUIET a recorded run's level (game_bridge/sandbox).
+#: The sandbox's audio switch: '1' muted, '0' unmuted, SANDBOX_QUIET the level of `--record --sound` (game_bridge/sandbox).
 SANDBOX_MUTE = 'TES_SANDBOX_MUTE'
-#: A recorded run's game audio: unmuted at about -40 dB, so OBS's capture of the game measures every sound.
+#: The audio of a run recorded with `--sound`: unmuted at about -40 dB, for OBS's capture of the game to measure.
 SANDBOX_QUIET = '2'
 #: The running block's `--ini` settings as (file, (section, key, value)), which `launch` applies last.
 _RUN_INI = []
@@ -1167,6 +1167,10 @@ def cases_from(path: str, first: str, last: str = None) -> str:
 
 #: How long a `load` may take to raise "Creations are currently loaded ... continue loading this save?" (Yes = 0).
 LOAD_PROMPT_SECONDS = 5
+#: Times a `load` the main menu ignores is sent before the run gives up.
+LOAD_TRIES = 5
+#: Seconds a load may take to close the main menu.
+LOAD_START_SECONDS = 30
 
 
 def wait_message_box(bridge: Bridge, seconds: float) -> bool:
@@ -1304,6 +1308,21 @@ def save_to_load(args, cases: str) -> str:
     return checkpoint_name(names[names.index(args.from_case) - 1])
 
 
+def start_load(bridge: Bridge, save: str) -> None:
+    """Loads `save` from the main menu: a `load` that leaves the main menu open is sent again.
+
+    See: docs/commentary/headless_testing.md#ignored-load
+    """
+    for _ in range(LOAD_TRIES):
+        bridge.console('load %s' % save, timeout_ms=300000)
+        if wait_message_box(bridge, LOAD_PROMPT_SECONDS):
+            press_message_button(bridge, 0)
+        if wait_menu_closed(bridge, 'Main Menu', LOAD_START_SECONDS):
+            return
+        print('load %s: still at the main menu; sending it again' % save, flush=True)
+    raise SystemExit('the game never began loading %s' % save)
+
+
 def enter_game(bridge: Bridge, args, cases: str) -> None:
     """Into the world for a run: a sandbox save (`--load`, `--from`), a New Game
     with `--new-game`, else coc `--cell`."""
@@ -1315,10 +1334,7 @@ def enter_game(bridge: Bridge, args, cases: str) -> None:
         dismiss_popups(bridge)
         if args.fast:
             god_mode_on(bridge)
-        bridge.console('load %s' % save, timeout_ms=300000)
-        if wait_message_box(bridge, LOAD_PROMPT_SECONDS):
-            press_message_button(bridge, 0)
-        wait_menu(bridge, LOADING_MENU, LOAD_PROMPT_SECONDS)
+        start_load(bridge, save)
         ready_after_load(bridge, 300)
         wait_menu_closed(bridge, LOADING_MENU, 300)
         bridge.wait_ready(120000)
@@ -1502,12 +1518,12 @@ def run_cases(args, game: CaseGame) -> int:
     elif args.shots:
         os.makedirs(args.shots, exist_ok=True)
         game = dataclasses.replace(game, respond=proof_cases.saving_shots(game.respond, args.shots))
-    if args.record:
+    if args.record and args.sound:
         env[SANDBOX_MUTE] = SANDBOX_QUIET
     shown = (RECORD_SIZE, RECORD_SKYRIM_INI) if args.record else ()
     with recording(args.record):
         try:
-            with startup_race.entered(lambda: (launch(env, *shown), debugger_attach(args)), lambda: connect(300)) as bridge:
+            with startup_race.entered(lambda: (launch(env, *shown), debugger_attach(args)), lambda: connect(300)) as bridge, movie_skip.skipping(bridge, running_pid(), not args.movies):
                 enter_game(bridge, args, cases)
                 lines = wait_results(results, args.timeout, bridge, args.checkpoints, game)
         except BridgeError:
@@ -1630,7 +1646,8 @@ def _launched_parsers(sub) -> None:
 
 def _case_options(parser) -> None:
     """The options every case run takes."""
-    parser.add_argument('--timeout', type=float, default=60, help='seconds to wait for the results')
+    parser.add_argument('--timeout', type=float, default=float('inf'),
+                        help='seconds after which the run is ended; none by default')
     parser.add_argument('--keep', action='store_true', help='leave the instance running afterwards')
     parser.add_argument('--stop-on-fail', action='store_true', help='end the run at the first failing case')
     parser.add_argument('--new-game', type=int, metavar='BUTTON',
@@ -1645,7 +1662,10 @@ def _case_options(parser) -> None:
     parser.add_argument('--proof', metavar='TASK', help='capture `shot`/`clip` steps (and the failure) into TASK')
     parser.add_argument('--phase', choices=('before', 'after'), default='before', help='which half of --proof')
     parser.add_argument('--shots', metavar='DIR', help='without --proof: save each `shot` step as DIR/<name>.png')
+    parser.add_argument('--movies', action='store_true', help='play movies whole; by default each is skipped as it starts')
     parser.add_argument('--record', metavar='DIR', help='record the run with OBS at 1440p60, High preset, into DIR')
+    parser.add_argument('--sound', action='store_true',
+                        help='with --record: the game plays at -40 dB, faintly audible, so the clip has its sound; else muted')
     parser.add_argument('--crash-capture', metavar='DIR',
                         help="attach cdb: a fault's stack and full dump, and --break hits, land in DIR/run.*")
     parser.add_argument('--break', dest='break_at', action='append', default=[], metavar='RVA[|COND[|CMDS]]',

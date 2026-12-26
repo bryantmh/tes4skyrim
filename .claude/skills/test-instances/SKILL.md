@@ -95,8 +95,10 @@ python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --inst
   `Bridge(pipe=test_instance.PIPE).console(...)` / `.call(...)`, seconds per change. Third person:
   `call(id=55565, args_=[0, 0, 0])` (Game.ForceThirdPerson), then `tfc` and move the player in front.
   [Details](../../../docs/commentary/headless_testing.md#adjusting-a-kept-game).
-- A run takes minutes (the whole Morrowind main quest < 10 min); `--timeout` is
-  only a hang cap. A quiet runtime log for 180 s ends the run as "GAME HUNG".
+- Movies are skipped as they start, as with the player's Activate key; `--movies` plays them whole (only to test
+  a movie).
+- A run takes minutes (the whole Morrowind main quest < 10 min); `--timeout` has no
+  default and ends a run only when you pass it. A quiet runtime log for 180 s ends the run as "GAME HUNG".
 - 🛑 **An instance is yours for ONE TURN.** Ending the turn checks it in and closes its game
   (`.claude/hooks/lease_release.py`), a background run included. Do the in-game work inside the turn
   and wait on runs in the foreground; end the turn only when the in-game work is done.

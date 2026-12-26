@@ -577,6 +577,7 @@ Bool Function BeginRedguard()
   If start == None
     Return false
   EndIf
+  PlayIntro(RedguardPlugin)
   HandOff(start, 0, GetRefFrom(RedguardStartMarkerID, RedguardPlugin))
   Return true
 EndFunction
