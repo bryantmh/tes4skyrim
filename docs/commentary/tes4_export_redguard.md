@@ -295,6 +295,22 @@ names, so until 2026-12-25 all 1,846 meshes with a solid collided as stone, and 
   limit is 15 (`WORN_TILT_DEG`); the other games keep 10.
 - The visual overhaul's meshes carry the collision of the converted model they were made from: after a change here they need it copied again.
 
+### <a id="footing"></a>Feet that reach the ground
+
+**Code:** `tes4_export/redguard_footing.py`
+
+Many of Redguard's buildings stand clear of its own land; 320 x 200 hid it. Gerrick's (`MKBLG3A`) has its foot 17 units over
+flat ground at 680, while its door's sill is at 680. Measured 2026-12-25 over the island's placements: 77.4% have their lowest point within
+0 to 8 units of our land, against 43% at best with the land shifted by one or two vertices in any direction. The land
+is where Redguard has it, so neither it nor the references move.
+
+- A static whose whole foot (150 units or wider) stands over 4 and up to 48 units clear gets its lowest points
+  lowered until they end 4 units under the land. Doors, signs and everything hung on the building stay put.
+- The drop goes by model, the largest any placement needs, since the placements share one mesh.
+- The export leaves the table in `_generated/footings.json`. The Meshes step lowers the visual overhaul's meshes by it
+  (`sink_overrides`); a mesh that already reaches down is left alone, so a second run changes nothing.
+- Boats are left out: they float.
+
 ### <a id="ground-blending"></a>Ground blending
 
 **Code:** `tes4_export/redguard_ground.py` (TamrielMerge's RgTileMix and the
@@ -837,7 +853,7 @@ shops, and stay as they are.
 
 ### <a id="silversmith"></a>The silversmith's trade
 
-**Code:** `tes4_export/redguard_silversmith.py`, `redguard_shop_lines.json`
+**Code:** `tes4_export/redguard_trade.py`, `redguard_shop_lines.json`
 
 Krisandra keeps a silversmith's counter in RGSILVER1 and sells nothing in Redguard: she only talks of the smith she took
 over from. The user made her a merchant (2026-12-25). She has no buying menu to follow, so "What do you have for sale?" and
@@ -847,6 +863,21 @@ its three answers are ours, in the quest `RGTrade` on the [Barter topic](#mercha
 
 Her stock is all from `redguard_actors.json`: metal, silver jewelry, the [scimitar](#armor), and Oblivion's iron and
 chainmail when Oblivion is converted.
+
+### <a id="fence"></a>The fence
+
+**Code:** `tes4_export/redguard_trade.py`, `fence` in `redguard_actors.json`
+
+[Taking what is owned](#owners) is stealing, and no shopkeeper buys it. Urik of the Smuggler's Den does (the user,
+2026-12-25): Siona says "There's shady dealings in Maiko's basement", and he says himself that "Everyone needs smugglers".
+Cyrus asks "I've come by some goods. No questions asked?"; his two answers, a first and a usual one, are ours and in
+his own voice ([how](#guard-voices)). `Vendor.Fence=1` on his record makes him
+[Skyrim's kind of fence](tes5_import_actors.md#fences).
+
+His chest has the fences' gold, all five lists: Skyrim's Thieves Guild moves its fences from one list to the next through
+globals, so the first alone (1000 gold) would leave him none. Beside it lie 12 lockpicks, what two of their `TGLockpicks`
+hold. The shops' menus are not read for him (no `services`): the haggle over the insignia looks like one, and it put
+the insignia in his chest. Four of his talk's choices end in a fight; if he dies, nobody buys stolen goods.
 
 ### <a id="armor"></a>Armor Redguard never had
 
@@ -954,8 +985,8 @@ the Dwarven teleporter's seats, also a script's.
 
 **Code:** `tes4_export/redguard_clutter.py`, `redguard_clutter.json`
 
-Redguard's small things are scenery. Eleven models are MISC now (the user, 2026-12-23): six pieces of silver, three
-baskets, the wine bottle and the mug. Values and weights are Skyrim's own for the same thing: bowl, goblet and plate 5,
+Redguard's small things are scenery. Nine models are MISC now (the user, 2026-12-23): six pieces of silver, the small
+basket, the wine bottle and the mug. The two big lidded baskets are [containers](#containers-loot) (the user, 2026-12-25). Values and weights are Skyrim's own for the same thing: bowl, goblet and plate 5,
 candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bottle and a tankard.
 
 - Each has a mesh of its own under `items/`, since the mesh stage gives physics by path: the scripted baskets and mugs
@@ -963,7 +994,7 @@ candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bott
 - **The four pieces the visual overhaul draws with Skyrim's silver** are larger and can't be scaled, so the plugin
   makes room for both: their origin is at the foot in the middle, as Skyrim's is, each comes to rest where Redguard's
   rested (`standing`), and the crowded shelves of the silver shop are spaced out (`moved`).
-- **Owners** go by cell. Taking from a shop, the tavern or the palace is stealing; the market's baskets are nobody's.
+- [Owners](#owners) go by the place, as the containers' do.
 - The breakable bottles keep their script (they shatter when hit) and can be taken as well.
 - **Later the same day: the last loose glass.** N'Gasta's beakers and jars, the mages' two, the Red Cave's three bottles and
   the kitchen's pot are MISC at Skyrim's prices (1 for empty glass, 8 for its cast iron pot). Their bottles carry plain names:
@@ -1023,13 +1054,30 @@ references of their own, not a changed tavern mesh, so they are the same with an
 
 **Code:** `tes4_export/redguard_containers.py`, `redguard_loot.json`
 
-Redguard has no containers: 167 crates, barrels, casks and loose chests are scenery, and its few chests are scripts.
+Redguard has no containers: its crates, barrels, casks, big baskets and loose chests are scenery, and its few chests are scripts.
 Each scenery one whose reference has no script stands on a CONT of the same model. It holds one roll of
 its place's goods (town, smugglers, palace, dwemer, tombs) and does not refill. **One container, one kind of goods**
 (the user, 12-22): several potatoes, or bottles, or a set of odds and ends such as tankards and plates, never a mix.
 A line of `goods` is one kind, for the container `kinds` that carry it, with the amounts it comes in; a line with several
 items is a set, given whole by a Use All list. `none` is the percent left empty. Quest items are never in them (scripts test
 `HaveItem == 1`), and gold is 3 to 5 at a time, as Redguard's pickups stop near 500. The scripted chests are below.
+
+### <a id="owners"></a>Whose it is
+
+**Code:** `tes4_export/redguard_owners.py`, `redguard_owners.json`
+
+Redguard has no ownership. One table gives the beds, the containers and the small things their owners (the user, 2026-12-25:
+the town's containers belong to someone), by the cell and, where a cell holds several people's things, by the spot.
+
+- **Indoors** it is whoever lives or trades there: Krisand's two houses, Gerrick, Dreekius, Rollo, Prnell's harbor tower,
+  Favis's bell tower, Erasmo's observatory, Urik's den, Brennan's ship. The palace and its grounds are Richton's, the
+  hideout Basil's.
+- **In the streets** what stands at a door is that house's, and the baskets beside Avik are Avik's. The rest of the
+  docks and the market is `RGActors`', the faction [every person of the island is in](#one-faction): no name to it, but
+  taking it is stealing. The import marks every faction as one that can own.
+- **Nobody's:** the catacombs, the Necromancer's isle and tower, and the chests far from town.
+- **Scripted chests** are owned only where they hold loot (`roll`). The Silver Boat's and Rollo's hold what a quest sends
+  Cyrus for, and Skyrim would mark it stolen.
 
 ### <a id="scripted-chests"></a>Scripted chests
 
@@ -1420,7 +1468,7 @@ A distance between spectra (LSD) does not hear the buzz; `redguard-voice/scripts
 **Code:** `tes4_export/redguard_guard_voices.py`, `redguard_talk.py` (`Talk`); the pack is made in
 `assets/redguard/guard_voices/`
 
-The pack's speakers are the guards, [Dreekius](#inn), [Krisandra](#silversmith) and the hideout's [four pirates](#greetings); `voices.json` gives each one's lines, prompts and the
+The pack's speakers are the guards, [Dreekius](#inn), [Krisandra](#silversmith), [Urik](#fence) and the hideout's [four pirates](#greetings); `voices.json` gives each one's lines, prompts and the
 recordings its likeness is measured against.
 
 A line of `redguard_crime_lines.json` is either one Redguard recorded (`recorded`, its RTX tag) or generated. Nine are

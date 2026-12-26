@@ -30,6 +30,8 @@ def _run() -> SimpleNamespace:
     names = {i for place in TABLE['loot'].values() for goods in place['goods'] for i in goods['items']}
     known = json.loads((Path('tes4_export') / 'redguard_skyrim_items.json').read_text(encoding='utf-8'))
     out['ALCH'] = [(f'alch:{n}', [f'EditorID={n}']) for n in sorted(names - set(known))]
+    out['NPC_'] = [('npc:krisand', ['EditorID=RGKRISAND'])]
+    out['FACT'] = [('fact:actors', ['EditorID=RGActors'])]
     return SimpleNamespace(out=out, form_id=lambda key: key, meshes=Path('no such folder'))
 
 
@@ -41,6 +43,16 @@ def test_only_unscripted_crates_become_containers():
     held = dict(run.out['CONT'])
     assert (wall, scripted) == (WALL, CRATE) and catacomb != town
     assert all(line_value(held[fid], 'Model.MODL') == 'catacomb\\mkcrate1.nif' for fid in (catacomb, town))
+
+
+def test_a_container_belongs_to_whoever_lives_there():
+    """The crate in Krisand's house is Krisand's, one on the town's docks is everyone's, one in the catacombs nobody's."""
+    run = _run()
+    run.out['CELL'].append(('c3', ['EditorID=RGISLANDX1Y1']))
+    run.out['REFR'].append(('r6', [f'NAME={CRATE}', 'ParentCELL=c3', 'PosX=4652', 'PosY=6653', 'PosZ=0']))
+    redguard_containers.export_containers(run)
+    refs = dict(run.out['REFR'])
+    assert [line_value(refs[r], 'XOWN.Owner') for r in ('r1', 'r2', 'r6')] == ['', 'npc:krisand', 'fact:actors']
 
 
 def test_a_container_holds_one_kind_of_goods():

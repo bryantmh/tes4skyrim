@@ -7,12 +7,10 @@ from functools import lru_cache
 from PIL import Image, ImageDraw
 import numpy as np
 from scipy.ndimage import distance_transform_edt, map_coordinates
-from shapely.affinity import translate
-from shapely.ops import unary_union
 
 from cage_sculpt import smoothstep
 from grain import soft, srgb
-from imperial_banners.pages import dragon, seal
+from imperial_banners.pages import seal
 from wardrobe import cuts
 from wardrobe.cuts import WRIST, armhole, leg_middle, neck_gap, sleeve_gap
 from wardrobe.figure import whose
@@ -25,7 +23,7 @@ NAVY, SKY, INK = srgb(30, 38, 92), srgb(62, 72, 124), srgb(12, 14, 36)
 #: The dragon on a man's breast, a woman's, and the back: (middle across, middle height, units per unit of the drawing).
 BREAST, BACK = ((-6.4, 92.2, .084), (-5.8, 91.0, .080)), (0.0, 99.2, .165)
 #: Dots per unit of the drawing in the dragon's mask, and the drawing's middle and half its size.
-FINE, MIDDLE, SPAN = 8, 58.0, (34, 106)
+FINE, MIDDLE, SPAN = 8, 58.0, (46, 106)
 #: The panel round the dragon on a man's breast and a woman's: left, right, bottom and top.
 PANEL = (-11.2, -1.6, 81.8, 98.6), (-10.0, -1.6, 82.2, 98.0)
 #: The heights of the band the helmet's neck guard hangs from, and of its brow's lower edge.
@@ -42,7 +40,7 @@ BELTS = ((-.32, 4.4), (.32, 4.9))
 def dragon_gap():
     """How far outside the dragon in its diamond every dot of its drawing is."""
     image = Image.new("L", (2 * SPAN[0] * FINE, 2 * SPAN[1] * FINE))
-    shape = unary_union([seal(0, True), translate(dragon(), 0, 56)])
+    shape = seal(0, 5, 153)
     for part in getattr(shape, "geoms", (shape,)):
         for ring, fill in ((part.exterior, 255), *((hole, 0) for hole in part.interiors)):
             ImageDraw.Draw(image).polygon([((x + SPAN[0]) * FINE, (y - MIDDLE + SPAN[1]) * FINE) for x, y in ring.coords], fill=fill)
@@ -209,13 +207,13 @@ def helmet_skin(points):
     """How far places lie outside the helmet's inner form: a skull, straight sides and a flaring skirt."""
     high = points[:, 2]
     level = np.column_stack([points[:, 0], points[:, 1], np.maximum(high, 124.0)])
-    return rounded(level, (0, 2.5, 124.0), (7.9, 9.2, 10.6)) - .34 * np.clip(BAND - high, 0, 9)
+    return rounded(level, (0, 1.4, 124.0), (6.6, 8.9, 8.4)) - .2 * np.clip(BAND - high, 0, 9)
 
 
 def helmet_inside(points):
     """The helmet's outline: open before the face, its skirt ending above the shoulders and lower behind."""
     x, y, z = points.T
-    face = np.where(y > 3, np.minimum(5.3 - .10 * np.clip(126 - z, 0, 12) - np.abs(x), BROW + .02 * x * x - z), -9)
+    face = np.where(y > 3, np.minimum(4.8 - .10 * np.clip(126 - z, 0, 12) - np.abs(x), BROW + .02 * x * x - z), -9)
     rim = 117.4 + .18 * np.clip(y - 2, -9, 0) - z
     corner = np.hypot(np.maximum(face + 1.6, 0), np.maximum(rim + 1.6, 0)) - 1.6
     return np.maximum.reduce([face, rim, corner, np.where(z < 108, 9.0, -9)])
@@ -252,7 +250,7 @@ def helmet_paint(points, material):
 
 def on_helmet(spot, ease):
     """The place `ease` clear of the helmet's inner form on the way from its middle through `spot`."""
-    middle = np.array((0, 2.5, spot[2]))
+    middle = np.array((0, 1.4, spot[2]))
     way = (np.array(spot) - middle) / np.linalg.norm(np.array(spot) - middle)
     out = middle + np.linspace(2, 16, 280)[:, None] * way
     return out[np.argmax(helmet_skin(out) > ease)]

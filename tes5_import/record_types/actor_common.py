@@ -552,12 +552,18 @@ def _vendor_flst_subs(svc_mask: int) -> bytes:
 #: VENV open 0-24h, radius 0: vanilla's anywhere-vendors (ServicesDBBabette).
 _VENV_ALWAYS_OPEN = struct.pack('<HHI4x', 0, 24, 0)
 
+#: A fence, in place of a service bitmask; the list of what a fence refuses (Skyrim.esm VendorItemsMisc).
+_FENCE, _FENCE_REFUSES = -1, 0x0006CB48
+
+#: VENV of Skyrim.esm's fences: any hour, buys stolen goods, and the list is what it refuses.
+_VENV_FENCE = struct.pack('<HHI2B2x', 0, 24, 0, 1, 1)
+
 #: PLVD type 12 Near Self; a vendor faction without PLVD is never selected.
 _PLVD_NEAR_SELF = struct.pack('<iIi', 12, 0, 0)
 
 
 def _write_vendor_faction(writer, edid: str, flst_fid: int, venc_fid: int = 0,
-                          plvd: bytes = _PLVD_NEAR_SELF) -> int:
+                          plvd: bytes = _PLVD_NEAR_SELF, venv: bytes = _VENV_ALWAYS_OPEN) -> int:
     """Create a vendor FACT and return its FormID.
 
     `edid` must be unique per faction and derived from authored data. Fields
@@ -574,7 +580,7 @@ def _write_vendor_faction(writer, edid: str, flst_fid: int, venc_fid: int = 0,
     subs += pack_formid_subrecord('VEND', flst_fid)
     if venc_fid:
         subs += pack_formid_subrecord('VENC', venc_fid)
-    subs += pack_subrecord('VENV', _VENV_ALWAYS_OPEN)
+    subs += pack_subrecord('VENV', venv)
     subs += pack_subrecord('PLVD', plvd)
     writer.add_record('FACT', pack_record('FACT', fact_fid, 0, subs))
     return fact_fid
@@ -618,7 +624,7 @@ def create_vendor_factions(by_type: dict, writer, master_index=None,
 
 
 def _collect_vendor_actors(by_type: dict) -> tuple:
-    """(actor fid, vendor_bits) per vendor, and the set of distinct bitmasks.
+    """(actor fid, vendor_bits) per vendor (_FENCE for a fence), and the set of distinct bitmasks.
 
     Training-only actors (bit 14 with no vendor bits) are handled by CLAS.
     """
@@ -626,7 +632,7 @@ def _collect_vendor_actors(by_type: dict) -> tuple:
     unique_services: set[int] = set()
     for sig in ('NPC_', 'CREA'):
         for rec in by_type.get(sig, []):
-            bits = _vendor_bits(get_int(rec, 'AIDT.Services'))
+            bits = _FENCE if get_int(rec, 'Vendor.Fence') else _vendor_bits(get_int(rec, 'AIDT.Services'))
             if not bits:
                 continue
             unique_services.add(bits)
@@ -636,8 +642,8 @@ def _collect_vendor_actors(by_type: dict) -> tuple:
 
 def _vendor_lists(writer, unique_services: set, master_index) -> dict:
     """One keyword FLST per service bitmask, adopted or emitted; both faction kinds share it."""
-    flst_by_svc: dict[int, int] = {}
-    for svc_mask in sorted(unique_services):
+    flst_by_svc: dict[int, int] = {_FENCE: _FENCE_REFUSES}
+    for svc_mask in sorted(unique_services - {_FENCE}):
         if not _keywords_for_services(svc_mask):
             continue
         flst_fid = _adopted(master_index, b'FLST', f'TES4VendorList_{svc_mask:06X}')
@@ -682,7 +688,8 @@ def _write_merchant_factions(writer, vendor_actors: list, flst_by_svc: dict,
         owned = stock.get(actor_fid)
         fact = _write_vendor_faction(
             writer, edid, flst_fid, chest_by_npc.get(actor_fid) or mint(edid, actor_fid),
-            plvd=plvd_in_cell(owned[0]) if owned else _PLVD_NEAR_SELF)
+            plvd=plvd_in_cell(owned[0]) if owned else _PLVD_NEAR_SELF,
+            venv=_VENV_FENCE if bits == _FENCE else _VENV_ALWAYS_OPEN)
         if owned:
             claim_stock(owned[1], fact)
         _merchant_faction_by_npc[actor_fid] = fact

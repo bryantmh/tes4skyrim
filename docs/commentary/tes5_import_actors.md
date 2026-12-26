@@ -640,6 +640,12 @@ Oblivion merchant chest when it links one, else a minted chest
 one faction per service bitmask, which a shared chest would have turned into
 one shared stock across the map.
 
+### <a id="fences"></a>Fences
+
+An actor whose export says `Vendor.Fence=1` gets the vendor faction of Skyrim.esm's nine fences (`ServicesThievesGuild*`,
+read 2026-12-25): VENV with Only Buys Stolen Items and Not Sell/Buy both 1, and VEND `VendorItemsMisc` (06CB48), whose two
+keywords, `VendorNoSale` and `VendorItemKey`, are then what the fence refuses. No other converted game marks one yet.
+
 ### <a id="vendor-faction-needs-plvd"></a>A vendor faction without PLVD is never selected
 
 `Actor::CalculateCurrentVendorFaction` (ID 37383, 1.6.1170 RVA `0x66c250`)

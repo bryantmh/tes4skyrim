@@ -1,5 +1,7 @@
 [
  {"key": "trade_first", "text": "My own silver, and the metal the old smith left behind. Have a look."},
  {"key": "trade_again", "text": "Of course. Take your time, and look as long as you like."},
- {"key": "trade_cold", "text": "I suppose your gold is as good as anyone's."}
+ {"key": "trade_cold", "text": "I suppose your gold is as good as anyone's."},
+ {"key": "fence_first", "text": "Then you've come to the right place, mate. I don't care whose it was. Let's have a look."},
+ {"key": "fence_again", "text": "Back again, mate? Let's see what you've got."}
 ]

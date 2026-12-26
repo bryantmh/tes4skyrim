@@ -6,16 +6,25 @@ import sys
 import numpy as np
 
 SOURCE = Path(__file__).resolve().parent
-sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
+sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE), str(SOURCE.parent / "creatures")]
 
+from asset_convert.nif.rigged import Rig, chain_turns
+from forms import ramp
 from imperial_banners import pages
 from joinery import Joiner, material, turned_over
 from parts import lathe, sheet, sweep
+from played import frames
 from remodel import Family, Look, run
 from scans import Stuff
+from tes4_export.redguard_groups import FRAME_RATE
 
 #: How far down its page the middle of the forked tail is cut, and its two points.
 FORK, POINTS = 167 / 224, 220 / 224
+#: The ensign's points across it at each step from pole to fly, and the frames its script goes round while it flies.
+COLUMNS = ((23, 24, 25), (20, 21, 22), (17, 18, 19), (14, 15, 16), (11, 12, 13), (8, 9, 10), (5, 6, 7), (2, 3, 4), (0, 1))
+FLYING = range(19, 31)
+#: Half the reach over which two links share the cloth round a joint.
+BLEND = 11.0
 
 
 def cloth(model, skin, spots, uv, thick):
@@ -77,11 +86,26 @@ def pole(shell):
     return model
 
 
+def ensign_rig():
+    """A chain of links out from the pole, turned as the source's frames of the flying ensign turn its cloth."""
+    every = frames("ISLAND", "FLAGA01")[[0, *FLYING, FLYING[0]]]
+    centers = np.stack([every[:, list(column)].mean(1) for column in COLUMNS], 1)
+    joints, names = centers[0, :-1], [f"Fly{k}" for k in range(len(COLUMNS) - 1)]
+
+    def share(points):
+        """Shares by distance out from the pole."""
+        past = [np.ones(len(points)), *(ramp(at - BLEND, at + BLEND, points[:, 1]) for at in joints[1:, 1]), np.zeros(len(points))]
+        return np.column_stack([near - far for near, far in zip(past, past[1:])])
+
+    turns = {name: turn[1:] for name, turn in zip(names, chain_turns(centers))}
+    return Rig(dict(zip(names, joints)), dict(zip(names, ["", *names])), share, turns, np.arange(len(every) - 1) / FRAME_RATE)
+
+
 SKINS = {"banner": pages.banner, "ensign": pages.ensign, "strap": pages.strap, "iron": partial(material, Stuff("Metal023", .5, relief=.8, contrast=1.0, gloss=.4, hue=.3), (62, 60, 58), 3, 512)}
 LOOKS = {**dict.fromkeys(SKINS, Look(True, glossiness=10, specular=.12)), "iron": Look(True, glossiness=40, specular=.7)}
 MODELS = {"flag_01a": partial(hanging, across=(1, -33, 33), down=(0, -57.6, 70.4), deep=1.4, seed=1), "flag_02": partial(hanging, across=(2, -66, 66), down=(0, -115.2, 140.8), seed=2),
           "flag_05": partial(hanging, across=(0, -99, 99), down=(2, 211, -173), deep=3.4, seed=3), "flag_06": small_banner, "flaga01": ensign, "flagpole": pole}
-FAMILY = Family("imperial_banners", MODELS, SKINS, LOOKS, reach=14.0, shade=.45, thin=(.25, .8, 2.0, 2.0))
+FAMILY = Family("imperial_banners", MODELS, SKINS, LOOKS, reach=14.0, shade=.45, thin=(.25, .8, 2.0, 2.0), rigs={"flaga01": ensign_rig()})
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

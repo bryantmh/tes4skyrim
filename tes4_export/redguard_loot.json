@@ -8,7 +8,9 @@
     "picask00": "cask",
     "picaskst": "cask",
     "hi_chest": "chest",
-    "ncchest": "chest"
+    "ncchest": "chest",
+    "basket01": "basket",
+    "basket02": "basket"
   },
   "inside": ["SILVERSS", "ROLLOSL"],
   "chests": {
@@ -36,15 +38,15 @@
       {"items": {"GemDiamond": [1]}}
     ]},
     "town": {"none": 15, "goods": [
-      {"kinds": ["crate", "barrel"], "items": {"FoodPotato": [4, 6]}},
-      {"kinds": ["crate", "barrel"], "items": {"FoodApple": [4, 6]}},
-      {"kinds": ["crate", "barrel"], "items": {"FoodCarrot": [4, 6]}},
-      {"kinds": ["crate", "barrel"], "items": {"FoodCabbage": [2, 3]}},
-      {"kinds": ["crate", "barrel"], "items": {"FoodLeek": [3, 5]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodPotato": [4, 6]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodApple": [4, 6]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodCarrot": [4, 6]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodCabbage": [2, 3]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodLeek": [3, 5]}},
       {"kinds": ["barrel"], "items": {"FoodSalmon": [3, 5]}},
       {"kinds": ["barrel"], "items": {"FoodClamMeat": [4, 6]}},
       {"kinds": ["crate", "barrel"], "items": {"SaltPile": [2, 4]}},
-      {"kinds": ["crate", "barrel"], "items": {"Wheat": [3, 5]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"Wheat": [3, 5]}},
       {"kinds": ["crate"], "items": {"BeeHoneyComb": [2, 3]}},
       {"kinds": ["crate", "barrel"], "items": {"MudcrabChitin": [2, 4]}},
       {"kinds": ["crate", "barrel"], "items": {"Firewood01": [2, 4]}},
@@ -53,7 +55,7 @@
       {"kinds": ["crate"], "items": {"BasicTankard01": [2, 3], "BasicPlate01": [2, 3], "BasicWoodenBowl01": [1, 2]}},
       {"kinds": ["crate"], "items": {"Lantern01": [1, 1], "Charcoal": [2, 3], "Bucket01": [1, 1]}},
       {"kinds": ["crate", "chest"], "items": {"Leather01": [1, 2], "LeatherStrips": [2, 4]}},
-      {"kinds": ["crate", "chest"], "items": {"RuinsLinenPile01": [2, 4]}},
+      {"kinds": ["basket", "crate", "chest"], "items": {"RuinsLinenPile01": [2, 4]}},
       {"kinds": ["chest"], "items": {"Gold001": [5]}},
       {"kinds": ["chest"], "items": {"RGItem04HealthPotion": [1]}}
     ]},
@@ -62,7 +64,7 @@
       {"items": {"Ale": [3, 5]}},
       {"items": {"FoodWineAlto": [2, 3]}},
       {"kinds": ["crate", "barrel"], "items": {"FoodSalmon": [3, 5]}},
-      {"kinds": ["crate", "barrel"], "items": {"FoodPotato": [4, 6]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodPotato": [4, 6]}},
       {"kinds": ["crate", "barrel", "chest"], "items": {"Skooma": [2]}},
       {"kinds": ["crate", "chest"], "items": {"Lockpick": [3]}},
       {"kinds": ["crate", "chest"], "items": {"Scimitar": [1]}},
@@ -73,9 +75,9 @@
     "palace": {"none": 15, "goods": [
       {"items": {"FoodSolitudeSpicedWine": [2, 4]}},
       {"items": {"FoodWineAlto": [2, 4]}},
-      {"kinds": ["crate", "barrel"], "items": {"FoodBread01A": [2, 4]}},
-      {"kinds": ["crate", "barrel"], "items": {"FoodTomato": [4, 6]}},
-      {"kinds": ["crate", "barrel"], "items": {"FoodApple": [4, 6]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodBread01A": [2, 4]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodTomato": [4, 6]}},
+      {"kinds": ["basket", "crate", "barrel"], "items": {"FoodApple": [4, 6]}},
       {"kinds": ["crate", "chest"], "items": {"SilverGoblet01": [1, 2], "SilverGoblet02": [1, 1], "SilverPlate01": [1, 2]}},
       {"kinds": ["chest"], "items": {"GemGarnet": [1]}},
       {"kinds": ["chest"], "items": {"GemAmethyst": [1]}},

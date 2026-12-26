@@ -39,6 +39,7 @@ from .redguard_creatures import without_bodies
 from .redguard_crime import drop_old_law, export_crime
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
+from .redguard_footing import footings, sunk, write_table
 from .redguard_grass import grassy_tiles, plant_grass, write_clear_grass
 from .redguard_merchants import export_merchants
 from .redguard_furniture import export_furniture
@@ -50,13 +51,13 @@ from .redguard_overhaul_plugin import OverhaulPlugin
 from .redguard_scene import to_skyrim_point
 from .redguard_shelves import place_shelves
 from .redguard_hideout import export_hideout
-from .redguard_silversmith import export_silversmith
 from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
 from .redguard_treble import load_treble
 from .redguard_movement import export_movement
 from .redguard_pathgrid import export_pathgrids
+from .redguard_trade import export_trade
 from .redguard_water import dry_model
 from .redguard_world import Site, export_world, ref_lines
 
@@ -93,7 +94,7 @@ class RedguardExport:
         self.missing = set()
         self.table = load_table()
         self.grassy = frozenset()
-        self.clothes = {}
+        self.clothes, self.footings = {}, {}
         self.terrain = frozenset()
         self.masters, self.oblivion = list(masters), oblivion or {}
         self.overhaul = OverhaulPlugin(self)
@@ -126,6 +127,8 @@ class RedguardExport:
 
     def add_static(self, model, palette: str, name: str, collide: bool = True) -> str:
         """Write the model's NIF (with no collision unless `collide`) and its STAT record."""
+        if name.upper() in self.footings:
+            model = sunk(model, self.footings[name.upper()])
         rel = self.write_mesh(f'{palette.lower()}\\{name.lower()}.nif',
                               model_nif(model, palette, self.textures, collide,
                                         living_only() if name.upper() in self.table['pierces'] else None))
@@ -284,7 +287,7 @@ def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
     export_stations(run)
     export_crime(run, dialogue, voices)
     export_inn(run, people, inn_lines(), voices)
-    export_silversmith(run, people, dialogue, shop_lines(), voices)
+    export_trade(run, people, dialogue, shop_lines(), voices)
     export_hideout(run, people, greeting_lines(), voices)
     export_furniture(run)
     export_clutter(run)
@@ -321,8 +324,10 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         run.terrain = frozenset(worlds)
         for scene, entry in worlds.items():
             sites[scene] = export_world(run, scene, entry, export_climate(run, scene))
+            run.footings.update(footings(run.library, scene, sites[scene].land))
             place_scene(run, scene, sites[scene])
         plant_grass(run, grounds)
+        write_table(assets, run.footings)
         export_doors(run, sites)
         export_movement(run, sites, run.form_id(f'qust:{SCRIPTS_QUEST}'))
         people = export_people(run, sites)

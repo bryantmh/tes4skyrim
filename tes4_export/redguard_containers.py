@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 from .redguard_additions import form_named, line_value
+from .redguard_owners import owner_lines
 
 #: The loot table: model kinds, the places (cells by EditorID) and each place's goods, with the amounts each comes in.
 TABLE = json.loads((Path(__file__).parent / 'redguard_loot.json').read_text(encoding='utf-8'))
@@ -20,19 +21,23 @@ def export_containers(run) -> None:
     """Point every unscripted crate, barrel, cask and loose chest at its place's container."""
     models = _models(run.out['STAT'])
     cells = {fid: line_value(lines, 'EditorID') for fid, lines in run.out['CELL']}
-    made, count = {}, 0
+    made, count, owned = {}, 0, 0
     for _, lines in run.out['REFR']:
         static = line_value(lines, 'NAME')
         if static not in models or any(ln.startswith('Papyrus.Script=') for ln in lines):
             continue
         kind, model = models[static]
-        place = place_of(cells[line_value(lines, 'ParentCELL')])
+        cell = cells[line_value(lines, 'ParentCELL')]
+        place = place_of(cell)
         key = (place, model)
         if key not in made:
             made[key] = _container(run, place, kind, model)
         lines[lines.index(f'NAME={static}')] = f'NAME={made[key]}'
+        owner = owner_lines(run, 'goods', cell, lines)
+        lines += owner
+        owned += len(owner)
         count += 1
-    print(f'[Redguard.esm] Containers: {count} placed, {len(made)} kinds')
+    print(f'[Redguard.esm] Containers: {count} placed, {owned} owned, {len(made)} kinds')
 
 
 def place_of(cell: str) -> str:

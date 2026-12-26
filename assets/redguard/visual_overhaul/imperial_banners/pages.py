@@ -1,15 +1,21 @@
 """The Empire's banners as embroidered cloth: the dragon in its diamond, on the red and blue fields the source paints."""
+from functools import lru_cache
+from io import BytesIO
+
+import cv2
 from PIL import Image, ImageDraw
 import numpy as np
-from scipy.interpolate import splev, splprep
 from scipy.ndimage import distance_transform_edt
 from shapely.affinity import affine_transform
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
+from asset_convert.sources.skyrim_assets import get_asset_bytes
 from scans import Stuff, cut
 from skins import Skin, blend, grime, noise, step
 
+#: The sail the seal is traced from, how red its cloth is at least where the gray dye ends, and the smallest piece kept.
+SAIL, DYED, LEAST = "textures/dungeons/ships/shipimperialcloth01.dds", .42, 400
 CLOTH = Stuff("Fabric030", 1.4, relief=1.0, contrast=.9, gloss=.08)
 RED, WINE, NAVY, BLUE, GOLD, SCARLET = (.33, .035, .022), (.17, .022, .018), (.022, .026, .115), (.045, .055, .26), (.62, .37, .11), (.60, .085, .040)
 
@@ -20,32 +26,24 @@ def tapered(line, wide):
     return unary_union([unary_union(pair).convex_hull for pair in zip(spots, spots[1:])])
 
 
-def mirrored(shape, middle):
-    """`shape` turned over left to right about the line x = `middle`."""
-    return Polygon([(2 * middle - x, y) for x, y in shape.exterior.coords])
+@lru_cache(None)
+def traced():
+    """The Imperial dragon seal of Skyrim's ship sails, traced: its middle across at 0, its top at 0, 1 tall, y down."""
+    sail = cv2.GaussianBlur(np.asarray(Image.open(BytesIO(get_asset_bytes(SAIL))).convert("RGB"), np.float32), (0, 0), 2.6)
+    redness = cv2.resize(1 - sail[..., 1] / (sail[..., 0] + 1), None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
+    lines, tree = cv2.findContours((redness < DYED).astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    rings = [Polygon(line[:, 0]).buffer(0) for line in lines if len(line) > 40]
+    holes = [link[3] >= 0 for line, link in zip(lines, tree[0]) if len(line) > 40]
+    shape = unary_union([ring for ring, hole in zip(rings, holes) if not hole]).difference(unary_union([ring for ring, hole in zip(rings, holes) if hole]))
+    whole = max(getattr(shape.buffer(24), "geoms", [shape.buffer(24)]), key=lambda part: part.area)
+    shape = unary_union([part for part in getattr(shape, "geoms", [shape]) if part.within(whole) and part.area > LEAST]).buffer(-3).buffer(6).buffer(-3).simplify(.8)
+    left, top, right, foot = shape.bounds
+    return affine_transform(shape, (1 / (foot - top), 0, 0, 1 / (foot - top), -(left + right) / 2 / (foot - top), -top / (foot - top)))
 
 
-def dragon():
-    """The dragon of the Imperial seal, about its own middle: head up, neck and body in an S, a folded wing on either side."""
-    line, wide = np.array(((2, 32), (-4.4, 26), (-6.6, 19), (-2, 12.4), (4, 7), (5.6, .6), (1.6, -5), (-3, -9), (-2.6, -14))), (7, 6, 5.4, 4.9, 4.7, 4.4, 4.0, 3.5, 3.0)
-    bend, places = splprep(line.T, s=0)[0], np.linspace(0, 1, 40)
-    body = tapered(np.column_stack(splev(places, bend)), np.interp(places, np.linspace(0, 1, 9), wide))
-    head = Polygon(((-4.4, -12.4), (-4.2, -17), (-1.4, -27), (-.3, -18.6), (4.4, -15.8), (1.0, -13.6), (-1, -11.4)))
-    left = tapered(((-9.4, 30), (-11.4, 22), (-11.2, 13), (-9.6, 4), (-7.6, -3)), (3.4, 3.2, 2.8, 2.0, .4))
-    right = tapered(((9.6, 30), (11.4, 22), (11.4, 13), (10, 4), (8.6, -4)), (3.4, 3.2, 2.8, 2.0, .4))
-    claws = [tapered(((side * 10.8, y), (side * 7.6, y + 4.4)), (2.0, .5)) for side, y in ((-1, 6), (1, 11), (1, 19))]
-    return unary_union([body, head, left, right, *claws])
-
-
-def seal(middle, whole):
-    """The diamond round the dragon: a pointed ring, its foot solid; `whole` adds the split tail below."""
-    x = middle
-    left = Polygon(((x - 1.6, 21), (x - 5, 18), (x - 27.4, 76), (x - 27.4, 86), (x - 20, 104), (x, 109), (x, 84), (x - 14.6, 84), (x - 14.6, 70), (x - 11, 50), (x - 6.4, 34)))
-    parts = [left, mirrored(left, x), Polygon(((x, 5), (x + 3.4, 11.6), (x, 18.4), (x - 3.4, 11.6)))]
-    if whole:
-        tail = Polygon(((x - 18, 107), (x - 1.4, 111), (x - 4.4, 124), (x - 3, 140), (x - 1, 158), (x - 6.4, 150), (x - 11, 132)))
-        parts += [tail, mirrored(tail, x)]
-    return unary_union(parts)
+def seal(x, top, tall):
+    """The dragon in its diamond, `tall` high from `top` down, about the middle `x`."""
+    return affine_transform(traced(), (tall, 0, 0, tall, x, top))
 
 
 def lozenge(x, y, wide, tall):
@@ -123,15 +121,11 @@ def banner(scale=9):
         page.stitch(Point(middle + side * 30, 176).buffer(9).difference(Point(middle + side * 30, 176).buffer(7)), GOLD, 3.4)
         page.stitch(lozenge(middle + side * 30, 176, 2.6, 5.6), SCARLET, 4.0)
         page.stitch(lozenge(middle + side * 46, 186, 2.4, 7.0), SCARLET, 4.0)
-    page.stitch(unary_union([seal(middle, True), move(dragon(), middle, 56)]), SCARLET, 9.0, GOLD)
+    page.stitch(seal(middle, 7, 148), SCARLET, 9.0, GOLD)
     page.stitch(frame(116, 224, 5), RED, 7.0)
     page.stitch(LineString(((-2, 221), (58, 165.5), (118, 221))).buffer(3.6, cap_style=2, join_style=2), GOLD, 7.0)
     return page.finished()
 
-
-def move(shape, x, y, size=1.0):
-    """`shape` with its middle at (x, y), `size` as large."""
-    return affine_transform(shape, (size, 0, 0, size, x, y))
 
 
 def beast(x, y, side):
@@ -143,7 +137,7 @@ def beast(x, y, side):
 
 
 def ensign(scale=8):
-    """150_0: the ensign flown outdoors, the seal standing on its lower edge between rows of small beasts."""
+    """150_0: the ensign flown outdoors, the whole seal between rows of small beasts, where the source cuts it off at the lower edge."""
     page = Canvas((172, 104), scale, 47)
     page.dye(Polygon(((0, 0), (172, 0), (172, 104), (0, 104))), BLUE)
     for x, y in ((15, 18), (15, 52), (15, 84), (141, 18), (141, 84)):
@@ -151,8 +145,8 @@ def ensign(scale=8):
         page.stitch(lozenge(x, y, 4, 10), SCARLET, 5.0, GOLD)
     for row in range(5):
         for side in (-1, 1):
-            page.stitch(beast(80 + side * (24 + 5.4 * row), 22.4 + 18 * row, -side), (.40, .08, .15), 3.4)
-    page.stitch(move(unary_union([seal(0, False), move(dragon(), 0, 56)]), 80, 6, .92), SCARLET, 8.0, GOLD)
+            page.stitch(beast(80 + side * (33.5 + 3.2 * row), 22.4 + 18 * row, -side), (.40, .08, .15), 3.4)
+    page.stitch(seal(80, 6, 92), SCARLET, 8.0, GOLD)
     page.stitch(frame(172, 104, 2.6), (.30, .05, .10), 6.0)
     page.stitch(LineString(((168, -2), (145.6, 52), (168, 106))).buffer(1.8, cap_style=2, join_style=2), (.30, .05, .10), 6.0)
     return page.finished(.35)

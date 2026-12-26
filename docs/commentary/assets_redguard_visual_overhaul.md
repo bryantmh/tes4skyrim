@@ -392,6 +392,15 @@ The bull and Vile are actors in every choice of models, so their meshes go into 
 The user's decision of 2026-12-23: **schools of small fish** in the sea and rivers, and **more rocks and plants placed**
 around the island (new placements, not new models of placed things) are left for a later pass of their own.
 
+### <a id="ensign"></a>The Imperial ensign flies
+
+**Code:** `imperial_banners/build.py`
+
+Redguard's `flaga01` has 41 frames: the flag at rest, drooping, then flying, whose loop is frames 19 to 30. The converted model
+keeps only the first. The seal is Skyrim's, traced from its Imperial ship sail (`pages.traced`), and whole: Redguard's page cuts
+it off at the lower edge. The remodel hangs on a chain of eight bones from the pole to the fly end, turned by those twelve
+frames at Redguard's rate, and plays them by itself.
+
 ### <a id="performers"></a>The boatman and the sea serpents
 
 **Code:** `creatures/boatman.py`, `creatures/serpents.py`, `creatures/played.py`, `tes4_export/redguard_performers.py`,
@@ -552,6 +561,14 @@ which is the same on every computer. The Meshes step copies those triangles from
 named `Skyrim:...` so that `pack.py` leaves them out, each in its own part of the body: gauntlets still hide the
 forearms' and boots the calves'. Skyrim's bodies have no skin under their underwear, so where an open vest shows any of it, the whole
 piece is copied. Skin is left out only where the outermost cloth lies under it (`sunk`): counting the lining tore every neckline.
+
+### <a id="headgear-fit"></a>Headgear fits the head
+
+**Code:** `wardrobe/guard.py`, `wardrobe/townsfolk.py`
+
+The male head is 12.6 units wide, 17.5 deep, and its crown is 11.6 above the head bone. The guard's helmet (16.3 wide) and the
+turban (15 wide) clear it by about 2 units. Neither is made larger to clear hair or ears: `biped` hides those, as
+Skyrim's own headgear does. The helmet takes 31, 41, 42 and 43 (its skirt covers the ears), the turban 31, 41 and 42 (the ears show below it).
 
 ### <a id="clothes-as-items"></a>Clothes as items
 

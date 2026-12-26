@@ -1,10 +1,10 @@
-"""Redguard's silverware, baskets, bottles and mugs as things the player picks up, each worth what Skyrim's own is worth.
+"""Redguard's silverware, small baskets, bottles and mugs as things the player picks up, each worth what Skyrim's own is worth.
 
 Redguard draws them as scenery. Each unscripted one, and each of a script the table lets through, stands on a MISC with a
 mesh of its own, so the mesh stage gives it physics and the scenery that stays keeps none.
 
 redguard_clutter.json: `items` by model (name, value, weight, the `scripts` it may carry, and `stands`, the radius and
-height of the larger Skyrim mesh the visual overhaul draws; or what it `is`, a potion the player already carries), `owners` by cell, and what is `moved` apart on a shelf.
+height of the larger Skyrim mesh the visual overhaul draws; or what it `is`, a potion the player already carries), and what is `moved` apart on a shelf.
 See: docs/commentary/tes4_export_redguard.md#clutter
 """
 
@@ -20,9 +20,10 @@ from .redguard_chests import drop_unused, model_stem_of
 from .redguard_furniture import CELL_NAME
 from .redguard_script import TELLS_BLOWS
 from .redguard_nif import model_shapes, nif_bytes
+from .redguard_owners import owner_lines
 from .redguard_scene import skyrim_rotation, to_skyrim_dir
 
-#: The things, their owners and the ones moved.
+#: The things and the ones moved.
 TABLE = json.loads(Path(__file__).with_name('redguard_clutter.json').read_text(encoding='utf-8'))
 #: The palette every item is drawn through.
 PALETTE = 'ISLAND'
@@ -32,7 +33,6 @@ def export_clutter(run) -> None:
     """Stand every one of the table's models on its MISC."""
     models = {fid: line_value(lines, 'Model.MODL') for kind in ('STAT', 'ACTI') for fid, lines in run.out[kind]}
     cells = {fid: line_value(lines, 'EditorID') for fid, lines in run.out['CELL']}
-    owners = {line_value(lines, 'EditorID'): fid for fid, lines in run.out['NPC_']}
     made, bases, count = {}, set(), 0
     for _, lines in run.out['REFR']:
         base = line_value(lines, 'NAME')
@@ -45,8 +45,7 @@ def export_clutter(run) -> None:
             made[stem] = (_carried(run, how['is']), []) if 'is' in how else _item(run, CELL_NAME.match(cell)[1], stem, how)
         lines[lines.index(f'NAME={base}')] = f'NAME={made[stem][0]}'
         _set_down(lines, cell, how, made[stem][1])
-        owner = owners.get(TABLE['owners'].get(cell))
-        lines += [f'XOWN.Owner={owner}'] if owner else []
+        lines += owner_lines(run, 'goods', cell, lines)
         bases.add(base)
         count += 1
     drop_unused(run, bases, models)

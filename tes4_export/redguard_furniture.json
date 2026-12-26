@@ -9,15 +9,5 @@
   "newbed":   {"name": "Bed", "sleep": true, "at": [0, 5], "facing": 180, "floor": -23},
   "ar_bunk":  {"name": "Bunk", "sleep": true, "at": [0, 0], "facing": 0, "floor": -23},
   "jailbunk": {"name": "Bunk", "sleep": true, "at": [0, -19], "facing": 90, "floor": -31}
- },
- "owners": [
-  {"cell": "RGBRENNANS", "owner": "RGBRENNAN", "near": [-192, 506]},
-  {"cell": "RGROLLOS", "owner": "RGROLLO"},
-  {"cell": "RGSILVER2", "owner": "RGKRISAND"},
-  {"cell": "RGOBSERVE", "owner": "RGERASMO"},
-  {"cell": "RGHIDEINTXN1Y0", "owner": "RGBASIL"},
-  {"cell": "RGPALACE", "owner": "RGGUARDTS3"},
-  {"cell": "RGTAVERN", "owner": "RGDREEKIUS", "near": [567, 170]},
-  {"cell": "RGTAVERN", "owner": "RGTOBIAS", "near": [569, -100]}
- ]
+ }
 }

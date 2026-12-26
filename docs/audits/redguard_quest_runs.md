@@ -459,6 +459,9 @@ Whiterun), so `press 5 Ready Weapon` lowers them; Siona as the victim (the brawl
 - USER 12-25: Krisandra is a merchant too, Gerrick sells the islanders' clothes, and there is armor to buy, find and forge
   ([silversmith](../commentary/tes4_export_redguard.md#silversmith), [armor](../commentary/tes4_export_redguard.md#armor),
   [stations](../commentary/tes4_export_redguard.md#stations)). New case `krisandra_barter`.
+- USER 12-25: Urik is the [fence](../commentary/tes4_export_redguard.md#fence). Seen with real key presses: three candlesticks stolen from
+  Krisandra's house are not on her selling list; Urik lists them as stolen and pays 8 for one (140 to 148, his 1000 to 992).
+  Failed first: the shops' menu reading put the League insignia in his chest. New case `urik_fence`, 2/2.
 - 12-25, first run with Oblivion as a master: `gerrick_barter` failed, "I'd like to make a purchase." not listed but Oblivion's
   "What have you got for sale?" and "Rumors". Cause: the importer's fallback line at the end of Oblivion's Barter topic comes
   before every later plugin's line. Fix: PNAM order (`lead_barter`) and the No Rumors flag on Redguard's people.

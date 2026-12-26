@@ -1,4 +1,4 @@
-"""Voice the lines Redguard never recorded (guards on crime, Dreekius on rent, Krisandra on trade) in their own voices, as a pinned pack.
+"""Voice the lines Redguard never recorded (guards on crime, Dreekius on rent, Krisandra and Urik on trade) in their own voices, as a pinned pack.
 
     python assets/redguard/guard_voices/build.py          # speak what is missing, the listening page, the pack, its pin
 

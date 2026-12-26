@@ -140,7 +140,7 @@
       "hair_color": [84, 62, 40],
       "merchant": {
         "services": ["ingredients", "clothing", "magic items", "potions", "apparatus"],
-        "gold": "072AE8",
+        "gold": ["072AE8"],
         "added": {"RGJumpPotion": 5, "RGJumpRing": 1, "RGMortarAndPestle": 1, "HawkBeak": 2,
                   "RGItem21SpidersMilk": 1, "RGItem25HistSap": 1, "Ectoplasm": 1}
       }
@@ -166,7 +166,7 @@
       },
       "merchant": {
         "services": ["weapons", "armor", "clothing", "books", "ingredients", "lights", "apparatus", "misc", "potions"],
-        "gold": "072AE7",
+        "gold": ["072AE7"],
         "added": {
           "RGWeapon77OgresAxe": 1,
           "RGMortarAndPestle": 1,
@@ -253,7 +253,7 @@
       "hair": "000D335B",
       "merchant": {
         "services": ["books"],
-        "gold": "072AEC"
+        "gold": ["072AEC"]
       }
     },
     "JOTO": {
@@ -279,7 +279,7 @@
       "hair_color": [74, 34, 18],
       "merchant": {
         "services": ["weapons", "armor", "clothing", "misc"],
-        "gold": "072AE9",
+        "gold": ["072AE9"],
         "added": {
           "IngotIron": 10,
           "IngotSteel": 8,
@@ -413,7 +413,12 @@
       "race": "nord",
       "hair": "00051406",
       "beard": "000C3CC0",
-      "hair_color": [222, 196, 140]
+      "hair_color": [222, 196, 140],
+      "merchant": {
+        "fence": true,
+        "gold": ["0D54BF", "0D54C0", "0D54C1", "0D54C2", "0D54C3"],
+        "added": {"Lockpick": 12}
+      }
     },
     "VANDAR": {
       "name": "Vandar",

@@ -222,7 +222,7 @@ class Conversation:
     def _menu(self, menu: int) -> None:
         """A topic per item of `menu`, a response per route its selection takes."""
         kind = 'top' if menu == self.main else 'choice'
-        merchant = menu == self.main and 'merchant' in self.d.people.table['people'].get(self.actor, {})
+        merchant = menu == self.main and 'services' in self.d.people.table['people'].get(self.actor, {}).get('merchant', {})
         for item in menu_items(self.talk, menu):
             stock = wares(self.talk, menu, item) if merchant else {}
             if stock:

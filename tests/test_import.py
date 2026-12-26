@@ -2187,6 +2187,17 @@ class TestServiceConversion:
         for fid in (0x00000501, 0x00000502):
             assert marker in get_vendor_faction_fids_for_actor(fid)
 
+    def test_a_fence_buys_stolen_goods_and_refuses_skyrims_list(self):
+        """Its vendor faction has the VENV and VEND of Skyrim.esm's own fences; any other merchant's buys no stolen goods."""
+        from tes5_import.record_types.actor_common import create_vendor_factions
+        writer = PluginWriter(masters=['Skyrim.esm'])
+        fence = {**self._merchant_npc(fid='00000501', services='0'), 'Vendor.Fence': '1'}
+        create_vendor_factions({'NPC_': [fence, self._merchant_npc(fid='00000502')]}, writer)
+        made = {s['EDID'][0]: s for s in map(self._subrecords, writer._top_groups['FACT'])}
+        ours, other = (made[f'TES4Merchant_{fid:06X}'.encode() + bytes(1)] for fid in (0x501, 0x502))
+        assert ours['VENV'][0].hex() == '000018000000000001010000' and other['VENV'][0][8:10] == bytes(2)
+        assert struct.unpack('<I', ours['VEND'][0])[0] == 0x0006CB48
+
     def test_marker_faction_is_not_a_vendor_faction(self):
         """The marker is a membership tag only. Giving it the Vendor flag would
         make it compete with the real vendor faction the engine resolves for the

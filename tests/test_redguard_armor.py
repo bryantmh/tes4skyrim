@@ -4,7 +4,7 @@ import struct
 from collections import defaultdict
 from types import SimpleNamespace
 
-from tes4_export import redguard_armor, redguard_dialogue, redguard_silversmith
+from tes4_export import redguard_armor, redguard_dialogue, redguard_trade
 from tes4_export.redguard_additions import line_value
 from tes5_import.base.tes5_reader import subrecords
 from tes5_import.dialogue.converter import convert_INFO
@@ -57,15 +57,15 @@ def test_an_improvement_asks_for_the_enchanting_perk_only_of_magic_items():
     assert not [tag for tag, _ in _subs(convert_COBJ(recipe)) if tag == b'CTDA']
 
 
-def test_krisandra_is_cold_only_while_let_down(tmp_path):
-    """Her cold answer comes first and asks two variables, her first is said once, her usual always."""
+def test_only_krisandra_is_ever_cold(tmp_path):
+    """Her cold answer comes first and asks two variables, her first is said once, her usual always; the fence has no cold one."""
     run = SimpleNamespace(out=defaultdict(list), form_id=lambda key: f'01{abs(hash(key)) % 0xFFFFFF:06X}', meshes=tmp_path / 'meshes')
-    people = SimpleNamespace(made={'KRISAND': '01000AAA'}, voices={'KRISAND': ('redguard', True)})
+    people = SimpleNamespace(made={'KRISAND': '01000AAA', 'URIK': '01000AAB'}, voices={'KRISAND': ('redguard', True), 'URIK': ('nord', False)})
     dialogue = SimpleNamespace(global_for=lambda key, initial: key)
-    lines = [{'key': key, 'text': key} for key in ('trade_first', 'trade_again', 'trade_cold')]
-    redguard_silversmith.export_silversmith(run, people, dialogue, lines, {})
+    lines = [{'key': key, 'text': key} for key in ('trade_first', 'trade_again', 'trade_cold', 'fence_first', 'fence_again')]
+    redguard_trade.export_trade(run, people, dialogue, lines, {})
     said = [(line_value(info, 'Response[0].ResponseText'), line_value(info, 'ConditionCount')) for _, info in run.out['INFO']]
-    assert said == [('trade_cold', '3'), ('trade_first', '2'), ('trade_again', '1')]
+    assert said == [('trade_cold', '3'), ('trade_first', '2'), ('trade_again', '1'), ('fence_first', '2'), ('fence_again', '1')]
 
 
 def test_our_barter_lines_come_before_oblivions():

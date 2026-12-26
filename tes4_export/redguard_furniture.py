@@ -21,8 +21,9 @@ from .record_types.common import escape_value
 from .redguard_additions import line_value
 from .redguard_chests import drop_unused, model_stem_of
 from .redguard_nif import model_shapes, nif_bytes
+from .redguard_owners import owner_lines
 
-#: The models and the beds' owners.
+#: The models.
 TABLE = json.loads(Path(__file__).with_name('redguard_furniture.json').read_text(encoding='utf-8'))
 #: TES4 FURN MNAM flags: sat on, slept in.
 SIT, SLEEP = 0x40000000, 0x80000000
@@ -32,8 +33,6 @@ BED_ENTRIES = ((1, 90, 80.0), (2, -90, 80.0))
 SEAT_ENTRIES = ((11, 90, SIT_SIDE_DIST), (12, -90, SIT_SIDE_DIST), (14, 180, SIT_FRONT_DIST))
 #: A reference turned more than this about X or Y (radians) has fallen over: it stays scenery.
 UPRIGHT = 0.1
-#: An owner's `near` spot is within this of the bed.
-NEAR = 64.0
 #: A cell's EditorID: `RG`, its scene, and an exterior cell's grid.
 CELL_NAME = re.compile(r'RG(.+?)(?:XN?\d+YN?\d+)?$')
 
@@ -54,7 +53,7 @@ def export_furniture(run) -> None:
         left.add(base)
         _stand(lines, made[model], how['floor'])
         if 'sleep' in how:
-            lines += owner_lines(run, cell, lines)
+            lines += owner_lines(run, 'beds', cell, lines)
         count += 1
     drop_unused(run, left, models)
     print(f'[Redguard.esm] Furniture: {count} placed, {len(made)} kinds')
@@ -70,14 +69,6 @@ def _stand(lines: list, base: str, floor: float) -> None:
     lines[lines.index(f'NAME={line_value(lines, "NAME")}')] = f'NAME={base}'
     height = line_value(lines, 'PosZ')
     lines[lines.index(f'PosZ={height}')] = f'PosZ={float(height) + floor}'
-
-
-def owner_lines(run, cell: str, lines: list) -> list:
-    """The owner of a bed in `cell`: the first the table gives there, by the spot it names if it names one."""
-    at = [float(line_value(lines, f'Pos{axis}')) for axis in 'XY']
-    owner = next((o['owner'] for o in TABLE['owners']
-                  if o['cell'] == cell and math.dist(o.get('near', at), at) < NEAR), None)
-    return [f'XOWN.Owner={fid}' for fid, npc in run.out['NPC_'] if line_value(npc, 'EditorID') == owner]
 
 
 def _furniture(run, scene: str, model: str) -> str:

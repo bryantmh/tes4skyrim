@@ -11,6 +11,7 @@ from .record_types.common import escape_value
 from .redguard_additions import form_named, line_value
 from .redguard_containers import TABLE, goods_list, place_of
 from .redguard_nif import lidded_nif
+from .redguard_owners import owner_lines
 from .redguard_script import papyrus_lines
 
 #: TES4 lock level that needs a key (Skyrim's Requires Key).
@@ -44,11 +45,13 @@ def export_chests(run, attach, dialogue) -> None:
         if stems[body] == BODY:
             lidded = lidded or _lidded_mesh(run)
             model = lidded
-        place = place_of(cells[line_value(refs[body], 'ParentCELL')])
+        cell = cells[line_value(refs[body], 'ParentCELL')]
+        place = place_of(cell)
         key = (script, place, model)
         if key not in made:
             made[key] = _container(run, script, place, model)
         _fill_reference(run, dialogue, refs[body], made[key], CHESTS[script])
+        refs[body] += owner_lines(run, 'goods', cell, refs[body]) if 'roll' in CHESTS[script] else []
     run.out['REFR'] = [(fid, lines) for fid, lines in run.out['REFR'] if fid not in gone]
     drop_unused(run, bases | {line_value(refs[fid], 'NAME') for fid in gone}, models)
     print(f'[Redguard.esm] Scripted chests: {len(chests)} containers, {len(gone)} loose parts taken in')

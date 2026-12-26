@@ -12,6 +12,7 @@ import pytest
 from asset_convert.nif import furniture_markers
 from tes4_export import redguard_furniture as furniture
 from tes4_export import redguard_inn as inn
+from tes4_export import redguard_owners as owners
 from tes4_export.redguard_additions import line_value
 
 
@@ -51,11 +52,11 @@ def _bed(x: float, y: float) -> list:
 
 def test_a_bed_belongs_to_who_lives_there():
     """Brennan owns the bed beside the table's spot, not the other; a cell the table leaves out has no owner."""
-    run = SimpleNamespace(out={'NPC_': [('01', ['EditorID=RGBRENNAN']), ('02', ['EditorID=RGROLLO'])]})
-    assert furniture.owner_lines(run, 'RGBRENNANS', _bed(-192, 506)) == ['XOWN.Owner=01']
-    assert furniture.owner_lines(run, 'RGBRENNANS', _bed(-192, 765)) == []
-    assert furniture.owner_lines(run, 'RGROLLOS', _bed(5, 5)) == ['XOWN.Owner=02']
-    assert furniture.owner_lines(run, 'RGJAILINT', _bed(0, 0)) == []
+    run = SimpleNamespace(out={'NPC_': [('01', ['EditorID=RGBRENNAN']), ('02', ['EditorID=RGROLLO'])], 'FACT': []})
+    assert owners.owner_lines(run, 'beds', 'RGBRENNANS', _bed(-192, 506)) == ['XOWN.Owner=01']
+    assert owners.owner_lines(run, 'beds', 'RGBRENNANS', _bed(-192, 765)) == []
+    assert owners.owner_lines(run, 'beds', 'RGROLLOS', _bed(5, 5)) == ['XOWN.Owner=02']
+    assert owners.owner_lines(run, 'beds', 'RGJAILINT', _bed(0, 0)) == []
 
 
 def test_a_toppled_chair_stays_scenery():

@@ -65,3 +65,20 @@ hear 600 RGKRISAND Take your time
 close BarterMenu
 bye
 end
+
+# Urik, in the Smuggler's Den, buys what is stolen.
+case urik_fence
+run
+coc RGSMDEN
+wait 120
+talk RGURIK
+ask "I've come by some goods. No questions asked?"
+hear 600 RGURIK the right place
+wait 420
+shot urik_fence -- what the fence offers Cyrus
+close BarterMenu
+ask "I've come by some goods. No questions asked?"
+hear 600 RGURIK Back again
+close BarterMenu
+bye
+end

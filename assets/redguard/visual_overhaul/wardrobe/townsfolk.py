@@ -277,32 +277,32 @@ def head_cloth(brush):
     lay(brush, inside, .8 + creases + gathers + .12 * smoothstep(-.8, -.6, inside), thick=.4, soften=1.6, material=CLOTH)
     knot = sat_on((0, 120.6), 1.1, soften=1.6, behind=True)
     brush.ball(knot, (1.25, .75, 1.0), k=.5, material=CLOTH)
-    for lean, start, end in ((.16, .55, 112.8), (-.24, -.5, 114.9)):
+    for lean, start, end in ((.16, .55, 113.8), (-.24, -.5, 115.3)):
         drop = np.clip(120.6 - z, 0, 9)
         off = np.abs(x - start - lean * drop - .25 * np.sin(.8 * drop)) - .55 - .75 * smoothstep(0, 5, drop)
         tail = np.maximum.reduce([off, z - 120.6, end + .5 * (x - start - lean * drop) - z, y])
-        lay(brush, tail, .95 + .22 * np.cos(2.6 * (x - lean * drop)) + folds(points, (1, 0, .1), 1.1, 8, .25, 914), thick=.4, soften=2.2, material=CLOTH)
+        lay(brush, tail, 1.15 + 1.3 * smoothstep(118, 114.5, z) + .22 * np.cos(2.6 * (x - lean * drop)) + folds(points, (1, 0, .1), 1.1, 8, .25, 914), thick=.4, soften=2.2, material=CLOTH)
 
 
 #: The middle of the head a turban is wound about, and its half axes.
-CROWN, DOME = (0, 1.6, 126.0), (6.6, 8.6, 8.8)
+CROWN, DOME = (0, 1.3, 125.0), (5.6, 8.1, 6.9)
 #: The turns of a turban from the lowest layer up: (height before the brow, rise to the side, half its width).
-TURNS = (126.8, -.06, 2.0), (134.4, .10, 2.2), (132.4, -.32, 2.0), (131.6, .36, 2.0), (129.4, -.42, 2.0), (128.8, .46, 2.0)
+TURNS = (126.4, -.06, 1.8), (132.0, .10, 1.9), (130.6, -.32, 1.7), (130.0, .36, 1.7), (128.3, -.42, 1.7), (127.8, .46, 1.7)
 
 
 def wraps(points):
     """(how far off the head a turban's cloth lies, 1 in the creases between its turns to 0 on top of them)."""
     x, y, _ = points.T
     pleat = np.abs(np.sin((x + .12 * y + .5 * soft(points, 6, 921, 2)) * np.pi / 2.6))
-    room, crease = .8 + .5 * pleat, 1 - pleat
+    room, crease = 1.15 + .3 * pleat, 1 - pleat
     for level, (high, lean, wide) in enumerate(TURNS):
         across = (points[:, 2] - high - lean * x + .10 * (8 - y) - .3 * soft(points, 7, 930 + level, 2)) / wide
         swell = np.sqrt(np.clip(1 - across ** 2, 0, 1))
-        turn = .5 + .14 * level + 1.2 * swell
+        turn = 1.1 + .1 * level + 1.0 * swell
         above = (np.abs(across) < 1) & (turn > room)
         room, crease = np.where(above, turn, room), np.where(above, smoothstep(.75, .1, swell), crease)
     crown = smoothstep(4.5, 1.8, np.hypot(x, y - CROWN[1])) * (points[:, 2] > CROWN[2])
-    return room * (1 - crown) + 1.75 * crown, crease * (1 - crown)
+    return room * (1 - crown) + 1.6 * crown, crease * (1 - crown)
 
 
 def creased(points):
@@ -315,10 +315,10 @@ def turban(brush):
     points = brush.points
     x, y, z = points.T
     inside = np.maximum(125.0 + .26 * np.clip(y, -9, 0) + .05 * np.abs(x) - z, np.where(z < 114, 9.0, -9))
-    lay(brush, inside, wraps(points)[0] + folds(points, (.1, .1, 1), .9, 10, .20, 922), thick=2.0, material=CLOTH, skin=rounded(points, CROWN, DOME))
+    lay(brush, inside, wraps(points)[0] + folds(points, (.1, .1, 1), .9, 10, .16, 922), thick=1.6, material=CLOTH, skin=rounded(points, CROWN, DOME))
     way = np.linspace(4, 16, 240)
     front = np.column_stack([np.zeros(240), way, np.full(240, 128.6)])
-    spot = front[np.argmax(rounded(front, CROWN, DOME) > 2.6)]
+    spot = front[np.argmax(rounded(front, CROWN, DOME) > 2.4)]
     brush.ball(spot, (1.15, .5, 1.5), k=.1, material=METAL)
     brush.ball(spot + (0, .35, 0), (.72, .45, 1.0), k=.05, material=HIDE)
 

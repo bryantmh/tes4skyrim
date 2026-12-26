@@ -17,6 +17,7 @@ from core.release_assets import download_allowed, pinned_pack, read_pin
 from output_layout import DATA_ROOT, asset_root, forget_summary, ledger_file
 
 from .redguard_bodies import write_bodies
+from .redguard_footing import sink_overrides
 from .redguard_performers import write_performers
 from .redguard_swaps import write_swaps
 from .redguard_wardrobe import FOLDER, write_made_for, write_wardrobe
@@ -172,8 +173,10 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
     write_bodies(Path(output_dir) / 'Redguard.esm')
     write_made_for(Path(output_dir) / 'Redguard.esm' / 'meshes' / FOLDER, None)
     if choice == MODELS_OVERHAUL:
-        done = unpack_overhaul(folder, Path(asset_root(export_dir, 'Redguard.esm')) / GENERATED / 'meshes')
+        assets = Path(asset_root(export_dir, 'Redguard.esm')) / GENERATED
+        done = unpack_overhaul(folder, assets / 'meshes')
         if done:
+            sink_overrides(folder, assets)
             add_files(folder, [*write_wardrobe(folder), *write_swaps(folder, Path(output_dir) / 'Redguard.esm'), *write_performers(folder)])
     elif choice == MODELS_VANILLA and (count := remove_overhaul(folder)):
         print(f"  Redguard's own models: {count} visual overhaul files removed from {folder}")

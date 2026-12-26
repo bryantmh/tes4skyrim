@@ -19,6 +19,7 @@ from .redguard_cover import covered_vertices
 from .redguard_detail import SLOPES, TWINS, Details, is_green, rim_quadrants, slope
 from .redguard_drift import drift, lay_trail, lift_trails
 from .redguard_formats import WLD_CELL, WLD_SIZE
+from .redguard_materials import ground_lines
 from .redguard_ground import MAX_GROUNDS, QUAD, WATER_TILES, Crowding, TileMix, ground_shares, whole_shares
 from .redguard_scene import HALF, skyrim_angles, skyrim_matrix, to_skyrim_dir, to_skyrim_point, transform
 from .redguard_shore import SEA_FLOOR, sea_share, shape_shore, vertex_heights
@@ -255,7 +256,7 @@ class WorldExport:
                 icon = self.run.textures.twin(self.palette, TERRAIN_BANK, tile, twin) if twin in TWINS else tex[0]
                 self.run.out['LTEX'].append((form_id, [f'EditorID=RGLand{self.palette}{tile}{twin.title()}',
                                                        'ICON=' + escape_value('textures\\' + icon),
-                                                       'SNAM.Specular=30']))
+                                                       'SNAM.Specular=30', *ground_lines(TERRAIN_BANK, tile)]))
                 self.ltex[key] = form_id
         return self.ltex[key]
 

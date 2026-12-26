@@ -30,7 +30,11 @@
   "9qqd": "Just came in with Yaeli? To talk with Basil? Check over on west dock. Go straight there, and don't get into any trouble.",
   "9ssf": "Look. Basil said not to cross swords with you. But I don't like a blade waved in my face -- so put it away, or use it.",
   "9qqf": "Basil's over on the west dock. Go speak with him. And don't get lost where you don't belong.",
-  "9ssh": "Oh, come on. No swords here, mate. It ain't cordial."
+  "9ssh": "Oh, come on. No swords here, mate. It ain't cordial.",
+  "uoca": "Everyone needs smugglers, like it or not. For instance, Richton likes his Valenwood wine.",
+  "ulgb": "But the League boys must be laying low, I haven't seen any of 'em in weeks. No matter. Smuggling's good business, with or without pirates.",
+  "uh6a": "What can I do you for, mate?",
+  "upka": "Easy, mate. I got a sister of my own, ok? Listen, I can see it's important to you, so you may as well take it. Here. No hard feelings, ok?"
  },
  "prompts": {
   "decree": ["rb17", "zaia"],
@@ -50,7 +54,9 @@
   "pirate1": ["9nna", "9ssb"],
   "pirate2": ["9nnd", "9ood"],
   "pirate3": ["9qqd", "9ssf"],
-  "pirate4": ["9qqf", "9ssh"]
+  "pirate4": ["9qqf", "9ssh"],
+  "smuggler": ["uoca", "ulgb"],
+  "crony": ["uh6a", "upka"]
  },
  "speakers": {
   "guard": ["decree", "shout", "threat", "edict", "stern", "gruff", "official"],
@@ -59,7 +65,8 @@
   "pirate1": ["pirate1"],
   "pirate2": ["pirate2"],
   "pirate3": ["pirate3"],
-  "pirate4": ["pirate4"]
+  "pirate4": ["pirate4"],
+  "urik": ["smuggler", "crony"]
  },
  "lines": {
   "arrest_fine": {"prompt": "decree", "take": 2},
@@ -83,6 +90,8 @@
   "greet_pirate1": {"prompt": "pirate1", "take": 9},
   "greet_pirate2": {"prompt": "pirate2", "take": 9},
   "greet_pirate3": {"prompt": "pirate3", "take": 10},
-  "greet_pirate4": {"prompt": "pirate4", "take": 9}
+  "greet_pirate4": {"prompt": "pirate4", "take": 9},
+  "fence_first": {"prompt": "smuggler", "take": 1},
+  "fence_again": {"prompt": "crony", "take": 14}
  }
 }

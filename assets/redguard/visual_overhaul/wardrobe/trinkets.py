@@ -201,9 +201,10 @@ def eyepatch(brush):
     points = brush.points
     x, y, z = points.T
     band = np.maximum(np.abs(z - 125.0 - .32 * x) - .45, np.where(z < 114, 9.0, -9))
-    lay(brush, band, .8, thick=.35, soften=1.2, material=HIDE)
+    near = beside(points, None, .5) + .4
+    lay(brush, band, 1.15, material=HIDE, skin=near)
     patch = np.maximum(np.hypot((x + 2.9) / 1.75, (z - 124.2) / 1.55) - 1, 2 - y)
-    lay(brush, patch, .8 + .35 * smoothstep(0, -1, patch) + .08 * smoothstep(-.25, -.12, patch), thick=.4, soften=1.6, material=HIDE)
+    lay(brush, patch, 1.2 + .35 * smoothstep(0, -1, patch) + .08 * smoothstep(-.25, -.12, patch), material=HIDE, skin=near)
 
 
 def circlet(brush):
@@ -212,7 +213,7 @@ def circlet(brush):
     x, y, z = points.T
     level = 127.6 - 1.9 * np.exp(-(x / 2.0) ** 2) * (y > 0)
     ring = np.maximum(np.abs(z - level) - .32, np.where(z < 114, 9.0, -9))
-    lay(brush, ring, 1.0 + .10 * np.sin((x + y + 3 * z) * 5), thick=.4, soften=1.6, material=METAL)
+    lay(brush, ring, 1.25 + .10 * np.sin((x + y + 3 * z) * 5), material=METAL, skin=beside(points, None, .6) + .35)
     front = np.column_stack([np.zeros(200), np.linspace(3, 12, 200), np.full(200, 125.4)])
     spot = front[np.argmax(beside(front, None, 1.2) > .7)]
     brush.ball(spot, (.85, .42, 1.15), k=.05, material=METAL)

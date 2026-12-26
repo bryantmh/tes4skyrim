@@ -2,7 +2,7 @@
 
 A person the table gives `merchant` sells what their own buying menus can sell: `wares` follows those menus from the
 main-menu item that opens them, so goods and prices are Redguard's. The goods go into a respawning chest under the
-shopkeeper, with Skyrim's gold for that kind of shop. Beside them stand the items the table adds (`added`; `oblivion`:
+shopkeeper, with Skyrim's gold for that kind of shop. A `fence` buys what is stolen, and anything else. Beside them stand the items the table adds (`added`; `oblivion`:
 only those made, which needs Oblivion converted; `overhaul`: only with the visual overhaul), all that a person without such
 menus sells.
 See: docs/commentary/tes4_export_redguard.md#merchants
@@ -85,7 +85,8 @@ def export_merchants(run, people, dialogue) -> None:
     for actor, trade in sorted(trades.items()):
         stock = dialogue.shops.get(actor, {})
         lines = _lines_of(run, 'NPC_', people.made[actor])
-        lines.append(f'AIDT.Services={sum(1 << SERVICES[s] for s in trade["services"])}')
+        lines.append('Vendor.Fence=1' if trade.get('fence') else
+                     f'AIDT.Services={sum(1 << SERVICES[s] for s in trade["services"])}')
         _place_chest(run, people, actor, stock, trade)
         for ware in stock.values():
             _price(run, people.items[ware.item][0], ware)
@@ -101,13 +102,13 @@ def _lines_of(run, kind: str, fid: str) -> list:
 
 
 def _place_chest(run, people, actor: str, stock: dict, trade: dict) -> None:
-    """The shop's respawning chest, holding its wares, the table's `added` items and Skyrim's `gold` list, linked from
+    """The shop's respawning chest, holding its wares, the table's `added` items and Skyrim's `gold` lists, linked from
     the keeper's reference."""
     keeper = next(lines for _, lines in run.out['ACHR'] if f'NAME={people.made[actor]}' in lines)
     held = [(people.items[w.item][0], w.count if w.once else w.count * RESTOCKED) for w in stock.values()]
     held += [(form_named(run, item), n) for item, n in trade.get('added', {}).items()]
     held += [(run.oblivion[item], n) for item, n in trade.get('oblivion', {}).items() if run.oblivion]
-    held.append((f'Skyrim:{trade["gold"]}', 1))
+    held += [(f'Skyrim:{gold}', 1) for gold in trade['gold']]
     base, chest = run.form_id(f'cont:merchant:{actor}'), run.form_id(f'refr:merchant:{actor}')
     garments = {line_value(lines, 'EditorID'): fid for kind in ('ARMO', 'CLOT') for fid, lines in run.overhaul.out[kind]}
     if 'overhaul' in trade:

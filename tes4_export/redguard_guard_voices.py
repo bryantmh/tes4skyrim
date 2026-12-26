@@ -1,4 +1,4 @@
-"""The lines the conversion adds (the town guards' on crime, Dreekius's on rent, Krisandra's on trade, four greetings) and their voices: those Redguard
+"""The lines the conversion adds (the town guards' on crime, Dreekius's on rent, Krisandra's and Urik's on trade, four greetings) and their voices: those Redguard
 recorded, the rest a downloaded pack in the speakers' own voices.
 
 See: docs/commentary/tes4_export_redguard.md#guard-voices
@@ -21,7 +21,7 @@ from output_layout import DATA_ROOT
 LINES = Path(__file__).with_name('redguard_crime_lines.json')
 #: The innkeeper's lines, all generated: key and text.
 INN_LINES = Path(__file__).with_name('redguard_inn_lines.json')
-#: The silversmith's lines, all generated: key and text.
+#: The silversmith's and the fence's lines, all generated: key and text.
 SHOP_LINES = Path(__file__).with_name('redguard_shop_lines.json')
 #: The hideout pirates' greetings, all generated: key, who and text.
 GREETING_LINES = Path(__file__).with_name('redguard_greeting_lines.json')
@@ -50,7 +50,7 @@ def inn_lines() -> list:
 
 
 def shop_lines() -> list:
-    """The silversmith's lines on trading."""
+    """The silversmith's and the fence's lines on trading."""
     return json.loads(SHOP_LINES.read_text('utf-8'))
 
 
@@ -108,7 +108,7 @@ def _pack_voices(config: dict) -> dict:
     """{line key: .wav bytes} of the pack's lines; {} (reason printed) without it."""
     path = pinned_pack(PACK_PIN, pack_path(), 'Guard voices', download_allowed(config))
     if path is None:
-        print('  Added voices: the guards speak of crime, Dreekius of rent, Krisandra of trade and four pirates greet, in subtitles only in this export.')
+        print('  Added voices: the guards speak of crime, Dreekius of rent, Krisandra and Urik of trade and four pirates greet, in subtitles only in this export.')
         return {}
     with zipfile.ZipFile(path) as pack:
         said = json.loads(pack.read(PLAN_NAME))
