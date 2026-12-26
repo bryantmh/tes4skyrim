@@ -10,6 +10,7 @@ import numpy as np
 
 from asset_convert.nif.render_shapes import points_of, shapes_of, triangles_of
 from asset_convert.nif.sse_nif import read_nif
+from asset_convert.sources import output_files
 from overhaul_build import OUTPUT
 from refine import crosses
 from tes4_export.redguard_grass import load_grounds
@@ -27,7 +28,7 @@ SINK = 4.0
 @lru_cache(None)
 def plant(name):
     """(points, triangles, uv) of a grass model of grass/build.py."""
-    shape = shapes_of(read_nif((OUTPUT / f"meshes/landscape/grass/redguard_{name}.nif").read_bytes()))[0]
+    shape = shapes_of(read_nif(output_files.read_bytes(OUTPUT / f"meshes/landscape/grass/redguard_{name}.nif")))[0]
     return points_of(shape), triangles_of(shape), np.array([(t.u, t.v) for t in shape.data.uv_sets[0]])
 
 

@@ -20,6 +20,7 @@ from asset_convert.texture.image_transcode import encode_dds
 from core.subprocess_flags import POPEN_FLAGS
 from asset_convert.nif.shaders import GLOW_SLOT
 from asset_convert.nif.shape_export import build_shape, cut_out, lighting, seen_through
+from asset_convert.sources import output_files
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
 from asset_convert.nif.rigged import rig_geometry
@@ -256,10 +257,10 @@ def build(family, args):
 
 def drop_stale(folder, files):
     """Delete the textures in the family's own `folder` that the full build no longer writes."""
-    keep = {Path(rel).name for rel in files}
-    for old in folder.glob("*.dds"):
-        if old.name not in keep:
-            old.unlink()
+    keep = {Path(rel).name.lower() for rel in files}
+    for old in output_files.files_under(folder, ".dds"):
+        if chr(92) not in old and old not in keep:
+            output_files.discard(folder / old)
 
 
 def run(family, doc):

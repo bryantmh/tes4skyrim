@@ -21,7 +21,7 @@ GROUPS = (('weapons', 'Weapons'), ('containers', 'Containers'), ('furniture', 'F
           ('ingredients', 'Ingredients'), ('alchemy', 'Potions, apparatus and soul gems'), ('clutter', 'Clutter, gems, keys and other items'))
 #: conversion_config.json key for the remaster's install folder; absent means the one Steam has.
 ROOT_KEY = 'remasterPath'
-#: The plugins with the choice, and the loose mod each one's remastered items are written to.
+#: The plugins with the choice, and the mod each one's remastered items are written to.
 MOD_NAMES = {'Oblivion.esm': 'Oblivion Remastered Items', 'Nehrim.esm': 'Nehrim Remastered Items'}
 #: The remaster's folder in a Steam library.
 STEAM_FOLDER = 'Oblivion Remastered'

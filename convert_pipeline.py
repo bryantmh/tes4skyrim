@@ -69,6 +69,7 @@ from tools.esm.make_master import reflag_if_chosen
 from source_paths import (get_paths, is_asset_only,
                           load_config, resolve_plugin_path)
 from asset_convert.sources import hybrid_assets, output_files, source_registry, source_view
+from asset_convert.sources.mod_pack import pack_companions, pack_remaster
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
@@ -914,7 +915,8 @@ def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
 # ===========================================================================
 
 def phase_pack(file_name: str, config: dict, output_dir: str = None):
-    """Pack converted output assets into Skyrim SE BSA archives, then delete their loose copies.
+    """Pack converted output assets into Skyrim SE BSA archives, then delete their loose copies; so too the shared
+    mods the plugin's stages write to (`pack_companions`).
 
     Blacklisted textures are left out of the archives, and their loose copies
     are deleted with the rest. `"deleteLooseAfterPack": false` (or `--keep-loose`) keeps every
@@ -935,7 +937,7 @@ def phase_pack(file_name: str, config: dict, output_dir: str = None):
         files, freed = delete_packed_loose(file_name, out_dir, str(DATA_ROOT / "export"))
         print(f"[{file_name}] Loose copies of packed files deleted: {files} files, "
               f"{freed / 1_073_741_824:.2f} GB freed")
-    return errors == 0
+    return pack_companions(file_name, config, DATA_ROOT / "export", out_dir) and errors == 0
 
 
 # ===========================================================================
@@ -949,7 +951,9 @@ def phase_remaster(file_name: str, config: dict, output_dir: str = None):
     """
     from asset_convert.remaster.item_models import convert_items
 
-    return convert_items(file_name, config, str(DATA_ROOT / "export"), output_dir or str(DATA_ROOT / "output"))
+    out_dir = output_dir or str(DATA_ROOT / "output")
+    return (convert_items(file_name, config, str(DATA_ROOT / "export"), out_dir)
+            and pack_remaster(file_name, config, out_dir))
 
 
 # ===========================================================================

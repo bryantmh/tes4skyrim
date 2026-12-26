@@ -19,6 +19,7 @@ sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent)]
 from asset_convert.character.worn import HEAD_HIGH
 from asset_convert.nif.render_shapes import points_of, shapes_of, triangles_of
 from asset_convert.nif.sse_nif import read_nif
+from asset_convert.sources import output_files
 from overhaul_build import OUTPUT
 from wardrobe.build import MESHES, WARDROBE, outward, samples
 from wardrobe.figure import TURNS, body_shapes
@@ -36,7 +37,7 @@ BODIES = [(sex, weight) for sex in "mf" for weight in (0, 1)]
 
 def cloth_of(folder, name, sex, weight):
     """(points, triangles) of a garment's own cloth with the ground at 0."""
-    shape = shapes_of(read_nif(folder / MESHES / f"{name}_{sex}_{weight}.nif"))[0]
+    shape = shapes_of(read_nif(output_files.read_bytes(folder / MESHES / f"{name}_{sex}_{weight}.nif")))[0]
     return np.asarray(points_of(shape), float) + (0, 0, HEAD_HIGH), np.asarray(triangles_of(shape))
 
 

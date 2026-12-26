@@ -9,7 +9,7 @@ from pathlib import Path
 from core.release_assets import download_allowed, pinned_pack, read_pin
 from output_layout import DATA_ROOT, ledger_file
 
-#: The overhaul's folder in the output root; it ships loose, with a plugin of its own.
+#: The overhaul's folder in the output root; it ships packed, with a plugin of its own.
 MOD_NAME = 'Redguard Visual Overhaul'
 #: The packs the overhaul is split into, since a release file must stay under 2 GiB.
 PARTS = tuple(f'redguard_overhaul_{letter}' for letter in 'abcd')

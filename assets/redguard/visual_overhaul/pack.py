@@ -14,6 +14,7 @@ import zipfile
 SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[2]), str(SOURCE)]
 
+from asset_convert.sources import output_files
 from overhaul_build import OUTPUT
 from tes4_export.redguard_overhaul import REPEATS
 from tes4_export.redguard_pack import PACK_PINS, pack_path, part_of, write_record
@@ -33,7 +34,7 @@ def held_once(names, files):
     first, out = {}, {}
     for name, path in zip(names, files):
         if name.startswith("textures/"):
-            member = first.setdefault(hashlib.sha256(path.read_bytes()).digest(), name)
+            member = first.setdefault(hashlib.sha256(output_files.read_source(path)).digest(), name)
             if member != name:
                 out[name] = member
     return out
@@ -57,16 +58,18 @@ def write_part(pin, files, same):
         for name, raw in members:
             pack.writestr(zipfile.ZipInfo(name, ZIP_DATE), raw, zipfile.ZIP_DEFLATED)
         for name, path in files.items():
-            raw = None if name in same or part_of(name) != part else member(name, path.read_bytes())
+            raw = None if name in same or part_of(name) != part else member(name, output_files.read_source(path))
             if raw is not None:
                 pack.writestr(zipfile.ZipInfo(name, ZIP_DATE), raw, zipfile.ZIP_DEFLATED)
 
 
 def main():
     """Zip, pin, and record the output folder as these packs'."""
-    files = sorted(p for part in ("meshes", "textures") for p in (OUTPUT / part).rglob("*")
-                   if p.is_file() and GRAPH_FOLDER not in p.as_posix() and not is_swap(p.relative_to(OUTPUT).as_posix()))
-    names = [p.relative_to(OUTPUT).as_posix().lower() for p in files]
+    output_files.unpack(OUTPUT / "meshes")
+    held = {f"{part}/{rel}".replace(chr(92), "/"): source for part in ("meshes", "textures")
+            for rel, source in output_files.files_under(OUTPUT / part).items()}
+    names = sorted((n for n in held if GRAPH_FOLDER.lower() not in n and not is_swap(n)), key=lambda n: n.split("/"))
+    files = [held[name] for name in names]
     if not any(name.startswith("meshes/") for name in names):
         raise SystemExit(f"{OUTPUT} holds no models: build the families first")
     same = held_once(names, files)

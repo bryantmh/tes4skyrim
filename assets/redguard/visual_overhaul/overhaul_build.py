@@ -10,6 +10,7 @@ import re
 
 from PIL import Image
 
+from asset_convert.sources import output_files
 from asset_convert.sources.bsa_extract import list_entries, read_bsa_files
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -53,10 +54,10 @@ def publish(output, files, names):
     patterns = [model_path(name) for name in names]
     keep = {Path(rel).as_posix().lower() for rel in files}
     meshes = Path(output) / "meshes"
-    for old in meshes.rglob("*.nif") if meshes.is_dir() else ():
-        rel = old.relative_to(output).as_posix().lower()
+    for old in output_files.files_under(meshes, ".nif"):
+        rel = "meshes/" + old.replace(chr(92), "/")
         if rel not in keep and any(pat.fullmatch(rel) for pat in patterns):
-            old.unlink()
+            output_files.discard(Path(output) / rel)
     for rel, raw in files.items():
         target = Path(output) / rel
         target.parent.mkdir(parents=True, exist_ok=True)

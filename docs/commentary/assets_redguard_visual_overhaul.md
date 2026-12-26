@@ -17,8 +17,9 @@ Which models to remodel, and which a vanilla Skyrim mesh should replace instead,
 
 ## <a id="how"></a>How a remodel replaces a model
 
-- **Loose overrides.** The overhaul is its own mod, `output/Redguard Visual Overhaul`: loose `meshes/` and
-  `textures/` that win over `Redguard.bsa`. Its [plugin](#overhaul-plugin) holds only its clothes.
+- **Overrides.** The overhaul is its own mod, `output/Redguard Visual Overhaul`: `meshes/` and `textures/` in
+  [archives](asset_convert_bsa.md#shared-mods) that win over `Redguard.bsa`, since its plugin loads later. A family's build
+  writes loose files, which win over those archives until the next pack takes them in. Its [plugin](#overhaul-plugin) holds only its clothes.
 - **Same path, new render geometry, original collision.** Each family's `build.py` reads the converted NIF from
   `output/Redguard.esm/Redguard.bsa` (`model_references`) as its base form, and `render_shapes.replace_geometry` swaps
   its render shapes for the remodel while keeping the converted Havok collision byte for byte. The player still
@@ -670,7 +671,7 @@ creature's race and no face or hair; his name, stats, voice and lines stay a per
 **Talking.** All 79 of his lines to Cyrus are said through `rtxAnim(line, first, middle, last)`: 153-155-153, 153-10-153,
 153-11-153, 155-154-153 or 153-154-153. Each of the five is a [gesture](asset_convert_creature.md#gestures) its responses name.
 
-Without the overhaul the same bones carry the source's own figure (`own_body`). The overhaul's file, a loose one at the converted
+Without the overhaul the same bones carry the source's own figure (`own_body`). The overhaul's file, at the converted
 body's path, wins over it; bodies stand in no scene, so the pack's own paths hold (`OWN_PATHS`).
 
 ### <a id="painted-sculpts"></a>Painted sculpts

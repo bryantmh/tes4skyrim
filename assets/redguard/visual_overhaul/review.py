@@ -18,6 +18,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[2]), str(SOURCE)]
 
 from asset_convert.nif.sse_nif import NifFormat, read_nif
+from asset_convert.sources import output_files
 from asset_convert.sources.skyrim_assets import get_asset_bytes
 from core.subprocess_flags import POPEN_FLAGS
 from overhaul_build import ARCHIVE, OUTPUT, archive_files, model_references
@@ -38,9 +39,8 @@ def shape_arrays(shape):
 
 def texture_bytes(path):
     """DDS bytes of a Data-relative texture: the overhaul's own file, else the converted archive's, else Skyrim's."""
-    loose = OUTPUT / path
-    if loose.exists():
-        return loose.read_bytes()
+    if output_files.exists(OUTPUT / path):
+        return output_files.read_bytes(OUTPUT / path)
     return next(iter(archive_files(ARCHIVE, {path}).values()), None) or get_asset_bytes(path)
 
 
@@ -81,7 +81,7 @@ def review(name, args):
     for old in folder.glob("*"):
         old.unlink()
     rel, raw = sorted(model_references(ARCHIVE, [name]).items())[0]
-    plan = {"old": unpack(raw, "old", folder), "new": unpack((OUTPUT / rel).read_bytes(), "new", folder),
+    plan = {"old": unpack(raw, "old", folder), "new": unpack(output_files.read_bytes(OUTPUT / rel), "new", folder),
             "views": [[float(x) for x in view.split(":")] for view in args.views.split(",")],
             "focus": [float(x) for x in args.focus.split(",")] if args.focus else None, "size": args.size, "inside": args.inside}
     (folder / "plan.json").write_text(json.dumps(plan))

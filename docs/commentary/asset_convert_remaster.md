@@ -10,7 +10,7 @@ furniture, tables, plants that can be picked, and clutter statics are drawn with
 
 `--remaster-only`, chosen by `itemModels` (`original`, `remaster`) and `remasterPath` in the config (the window's Change
 button; `--item-models` and `--remaster-dir` for one run). It runs after the pack, reads the converted meshes from the
-archives, and writes a loose mod for each game, `output/Oblivion Remastered Items` and `output/Nehrim Remastered Items`,
+archives, and writes a mod for each game, [packed with a dummy plugin](asset_convert_bsa.md#shared-mods), `output/Oblivion Remastered Items` and `output/Nehrim Remastered Items`,
 which wins over that game's archives. So turning it on or off never converts the 20,000 other meshes again. Any run with
 the Meshes step runs it too, since a redrawn model carries the converted model's collision. With the original models
 chosen, the step deletes the mod.

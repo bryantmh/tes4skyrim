@@ -929,7 +929,7 @@ grass mod's export take minutes, and was reconverted by every hybrid game under 
 Morroblivion mode never copies either: its dependents name Morroblivion's paths and Morrowind_ob.esm
 converts them once. Hybrid cannot use Morrowind_ob's output, whose archives load only with
 Morrowind_ob.esm active. So each hybrid plugin's Meshes step converts the borrowed files the shared mod
-lacks into `output/Morroblivion Hybrid Assets/`, loose, under the `morroblivion` namespace:
+lacks into `output/Morroblivion Hybrid Assets/`, [packed with a dummy plugin](asset_convert_bsa.md#shared-mods), under the `morroblivion` namespace:
 
 - **Paths route by namespace.** `game_paths.asset_namespace` answers `morroblivion` for a path the
   plugin's chain borrows (the lists of the plugin and its hybrid masters) and the plugin's namespace

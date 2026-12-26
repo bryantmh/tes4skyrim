@@ -24,6 +24,7 @@ sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent)]
 from asset_convert.character.worn import HEAD_HIGH, loose_nif, worn_nif
 from asset_convert.character.worn_skin import skin_triangles
 from asset_convert.nif.shape_export import build_shape, corner_payload, lighting
+from asset_convert.sources import output_files
 from asset_convert.texture.image_transcode import encode_dds
 from overhaul_build import OUTPUT
 from remodel import BLENDER
@@ -469,7 +470,7 @@ def main():
             target = args.output / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
-        skins = json.loads(listed.read_text("utf-8")) if listed.is_file() else {}
+        skins = json.loads(output_files.read_bytes(listed)) if output_files.exists(listed) else {}
         listed.write_text(json.dumps(dict(sorted((skins | {name: bare}).items()))), "utf-8")
 
 

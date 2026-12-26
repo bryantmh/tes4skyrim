@@ -23,7 +23,7 @@ MANIFEST = 'morroblivion_hybrid_assets.txt'
 #: The two-handed items a hybrid export splits into halves, in its record dir.
 SPLITS = 'morroblivion_hybrid_splits.json'
 
-#: The shared mod's folder in the output root; it ships loose, with no plugin.
+#: The shared mod's folder in the output root; it ships packed, with a dummy plugin (`mod_pack`).
 MOD_NAME = 'Morroblivion Hybrid Assets'
 
 #: Morroblivion LOD meshes a kept vanilla mesh takes, `<plugin rel>\t<owner>\t<owner rel>` per line.

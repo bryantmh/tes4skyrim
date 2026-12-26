@@ -1,7 +1,7 @@
 """Which models Stros M'Kai is built with: Redguard's own, or the remodels of the visual overhaul.
 
-The overhaul (`assets/redguard/visual_overhaul/`) is downloaded finished, in PARTS, and unpacked into a loose mod of
-its own that wins over Redguard.bsa. Redguard's Meshes step puts it there, or takes it away for the original models.
+The overhaul (`assets/redguard/visual_overhaul/`) is downloaded finished, in PARTS, and unpacked into a mod of its
+own, whose archives win over Redguard.bsa. Redguard's Meshes step puts it there, or takes it away for the original models.
 See: docs/commentary/assets_redguard_visual_overhaul.md#choosing
 """
 import json
@@ -11,6 +11,8 @@ from contextlib import ExitStack
 from pathlib import Path, PurePosixPath
 
 from asset_convert.nif.trigger_volume import twin_source
+from asset_convert.sources import output_files
+from asset_convert.sources.mod_pack import unpack_mod
 from asset_convert.sources.source_view import GENERATED
 from core.redguard_options import MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA, REDGUARD_NAME
 from output_layout import asset_root, forget_summary, ledger_file
@@ -55,10 +57,12 @@ def repeats(archive) -> dict:
 
 def remove_overhaul(folder: Path) -> int:
     """Delete the files a pack put in `folder`, and the folders that empties; how many files went."""
-    files = [folder / rel for rel in read_record(folder)['files']]
-    gone = [path for path in files if path.is_file()]
-    for path in gone:
-        path.unlink()
+    listed = read_record(folder)['files']
+    files = [folder / rel for rel in listed]
+    gone = [path for path in files if output_files.exists(path)]
+    unpack_mod(folder, files)
+    for path in files:
+        path.unlink(missing_ok=True)
     parents = {up for path in files for up in path.parents if up == folder or folder in up.parents}
     for up in sorted(parents, key=lambda p: -len(p.parts)):
         if up.is_dir() and not any(up.iterdir()):
@@ -80,7 +84,7 @@ def unpack_overhaul(folder: Path, models: Path) -> bool:
             wanted |= repeats(archive)
         record = read_record(folder)
         if (is_current(folder) and set(wanted) <= set(record['files'])
-                and all((folder / rel).is_file() for rel in wanted)):
+                and all(output_files.exists(folder / rel) for rel in wanted)):
             print(f'  Visual overhaul: {len(wanted)} files are already in place')
             return True
         remove_overhaul(folder)
@@ -103,6 +107,7 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
         assets = Path(asset_root(export_dir, REDGUARD_NAME)) / GENERATED
         done = unpack_overhaul(folder, assets / 'meshes')
         if done:
+            output_files.unpack(folder / 'meshes')
             sink_overrides(folder, assets)
             add_files(folder, [*write_wardrobe(folder), *write_swaps(folder, Path(output_dir) / 'Redguard.esm'), *write_performers(folder)])
     elif choice == MODELS_VANILLA and (count := remove_overhaul(folder)):

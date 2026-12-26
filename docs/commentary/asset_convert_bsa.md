@@ -9,6 +9,7 @@
 - [Repacking only what changed](#incremental-repack)
 - [What a pack writes](#pack-layout)
 - [Why textures need no archive of their own](#no-textures-archive)
+- [Mods packed beside a game](#shared-mods)
 - [One archive set per imported mod](#one-archive-set-per-mod)
 - [Reading past the Windows path limit](#staging-past-the-path-limit)
 - [Finding one path by its hash](#bsa-name-hash)
@@ -139,8 +140,8 @@ only by copying stored bytes.
   the pre-group `output/<plugin>/`, which does not exist for an imported mod.
   The pack then aborted with "output directory not found".
 - **Only outputs that ship a plugin.** A folder is packed only when it holds
-  `<stem>.esm`, `.esp` or `.esl` (`ships_plugin`). Everything else stays loose,
-  by the user's decision: the LOD mod (`AutoConvertLOD`), asset-only mods that
+  `<stem>.esm`, `.esp` or `.esl` (`ships_plugin`). The [mods packed beside a
+  game](#shared-mods) are packed too. Everything else stays loose, by the user's decision: the LOD mod (`AutoConvertLOD`), asset-only mods that
   `--import-mod` registers as pseudo-plugins, the UI reskin. The pack logs one
   `SKIP` line and sweeps any archives an older build left there.
 - **Which archives.** Every top-level folder except `SKSE/` and `Video/`
@@ -211,6 +212,30 @@ cubemap (`_e.dds`) read from a mixed archive.
   FalloutNV because it compresses `.fuz` voice files, which vanilla stores raw.
   Every Nehrim file read back byte-identical through `iter_bsa` and through
   BSArch's own `unpack` (42,454 of 42,454, 0 missing, 0 extra, 0 differing).
+
+## <a id="shared-mods"></a>Mods packed beside a game
+
+**Code:** `asset_convert/sources/mod_pack.py`
+
+The user's decision of 2026-12-26: the large mods that ship assets over a converted game are packed like the
+game itself, instead of thousands of loose files. A mod without a plugin gets a dummy, since Skyrim mounts an
+archive only for an active plugin of its name.
+
+| Mod | Plugin | Packed by |
+|---|---|---|
+| `Oblivion Remastered Items`, `Nehrim Remastered Items` | dummy, masters Skyrim.esm and the game | the Remastered Items step (`pack_remaster`) |
+| `Redguard Visual Overhaul` | its own | Redguard.esm's pack (`pack_companions`) |
+| `Morroblivion Hybrid Assets` | dummy, master Skyrim.esm | the pack of each hybrid plugin (`pack_companions`) |
+
+- **The dummy** is `<mod>.esp`: a TES4 header with the light flag (0x200) and no records, so it takes no full load
+  order slot. An `.esp`, because VR mounts archives for `.esp` and `.esm` only.
+- **Winning over the game.** Loose files won by being loose. An archive wins by [load order](tes_runtime_archives.md#part-archives),
+  so the dummy has the game as a master and always loads after it. It must be active: switched off, the game shows
+  its own models. Loose files of other mods now win over these mods.
+- **Reading them.** Whatever reads these folders goes through `output_files`. Redguard's Meshes step finishes the
+  overhaul's meshes in place, so it unpacks `meshes/` first (`output_files.unpack`); unchanged ones keep their
+  recorded time and are not compressed again. `remove_overhaul` unpacks and deletes the archives (`unpack_mod`), so a
+  file the user added to the folder survives.
 
 ## <a id="one-archive-set-per-mod"></a>One archive set per imported mod
 
@@ -433,7 +458,7 @@ After a successful pack, `phase_pack` deletes the loose copies of every file the
 files the archives never take (`_unshipped`: OS junk such as `thumbs.db`, and textures `texture_prune`
 excludes), so nothing is left loose. It is on by default; `"deleteLooseAfterPack": false` in the config,
 or `--keep-loose`, keeps them. Only an output folder that ships its plugin is ever packed (`ships_plugin`),
-so the LOD mod, asset-only mods and the UI reskin stay loose. Never deleted: the plugins and other root
+or that gets a [dummy](#shared-mods), so the LOD mod, asset-only mods and the UI reskin stay loose. Never deleted: the plugins and other root
 files (archives hold only subfolders), `SKSE/` and `Video/` (`LOOSE_ONLY_DIRS`, never packed), a name a
 BSA cannot store (warned at pack), and any packed file whose size or mtime changed since the pack read it.
 Nothing is deleted unless every archive the manifest records is on disk exactly as written.

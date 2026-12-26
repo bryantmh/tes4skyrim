@@ -10,9 +10,11 @@ from types import SimpleNamespace
 import pytest
 
 import output_layout
+from asset_convert.sources import mod_pack, output_files
 from core import release_assets
 from core.gui import redguard
 from tes4_export import redguard_overhaul as overhaul
+from tes4_export import redguard_overhaul_plugin as overhaul_plugin
 from tes4_export import redguard_pack as packs
 
 MEMBERS = {'a': {'meshes/redguard/island/palm.nif': b'island palm', 'meshes/redguard/island/gone.nif': b'gone',
@@ -94,6 +96,22 @@ def test_vanilla_removes_only_what_the_pack_put_there(pack):
     choose(pack, overhaul.MODELS_OVERHAUL)
     choose(pack, overhaul.MODELS_VANILLA)
     assert not pack.mod.exists()
+
+
+def test_a_packed_overhaul_is_in_place_and_can_be_removed(pack):
+    """Packed files count as there, so nothing is unpacked from the packs again; vanilla takes the archives too, and
+    leaves a texture the user added."""
+    choose(pack, overhaul.MODELS_OVERHAUL)
+    want = files(pack)
+    (pack.mod / 'textures/mine.dds').write_bytes(b'mine')
+    (pack.mod / overhaul_plugin.PLUGIN).write_bytes(b'TES4')
+    packs.add_files(pack.mod, [overhaul_plugin.PLUGIN])
+    assert mod_pack.pack_mod(pack.mod, {})
+    assert sorted(files(pack)) == [f'{pack.mod.name}.bsa', overhaul_plugin.PLUGIN]
+    assert choose(pack, overhaul.MODELS_OVERHAUL)
+    assert all(output_files.read_bytes(pack.mod / rel) == raw for rel, raw in want.items())
+    assert not any(path.startswith('textures/') for path in files(pack))
+    assert choose(pack, overhaul.MODELS_VANILLA) and files(pack) == {'textures/mine.dds': b'mine'}
 
 
 def test_no_answer_touches_nothing(pack):

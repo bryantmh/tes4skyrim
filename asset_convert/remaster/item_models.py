@@ -1,4 +1,4 @@
-"""Redraw a converted game's items and clutter with Oblivion Remastered's models, as a loose mod over its archives.
+"""Redraw a converted game's items and clutter with Oblivion Remastered's models, as a mod over its archives.
 
 Only what is drawn changes: a model keeps its converted collision, inventory marker and flags, and stays as it is when
 it moves, burns, or glows where its remade look does not, or that mesh has another size or a material this cannot carry over.
