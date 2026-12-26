@@ -43,7 +43,7 @@ from asset_convert.collision.cms import ERROR_F32, WELD_NONE, decode_cms
 from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.collision.collision_original import is_morroblivion_mesh
 from core.collision_options import two_sided_enabled
-from asset_convert.collision.collision_stairs import stairs_materials
+from asset_convert.collision.collision_stairs import TREAD_TILT_DEG, stairs_materials
 from asset_convert.collision.mopp import walk_mopp
 from asset_convert.collision.mopp_bridge import run_mopp_bridge
 
@@ -382,7 +382,7 @@ def _wrap_shapes(NifFormat, data, report, code):
     return mopp
 
 
-def _classify(tris, materials):
+def _classify(tris, materials, tread_tilt):
     """(palette, big, small) of the finite, non-degenerate triangles, stair materials applied; None when none is left.
 
     big and small hold (triangle, palette index) pairs, split at the chunk extent.
@@ -393,7 +393,7 @@ def _classify(tris, materials):
         return None
     materials = [materials[i] for i in keep]
     tris, extents = [tris[i] for i in keep], extents[keep]
-    materials = stairs_materials(tris, materials, GAME_UNITS_PER_HAVOK)
+    materials = stairs_materials(tris, materials, GAME_UNITS_PER_HAVOK, tread_tilt)
     palette = list(dict.fromkeys(materials))
     index = {m: i for i, m in enumerate(palette)}
     big, small = [], []
@@ -402,7 +402,7 @@ def _classify(tris, materials):
     return palette, big, small
 
 
-def build_cms_collision(tris, materials, NifFormat):
+def build_cms_collision(tris, materials, NifFormat, tread_tilt=TREAD_TILT_DEG):
     """Build a complete bhkMoppBvTreeShape+CMS from a triangle soup.
 
     tris: [((x,y,z), (x,y,z), (x,y,z)), ...] in Skyrim havok units, final
@@ -411,7 +411,7 @@ def build_cms_collision(tris, materials, NifFormat):
     Returns the bhkMoppBvTreeShape (caller sets the CMS target), or None.
     See: docs/commentary/asset_convert_collision.md#two-sided-collision
     """
-    parts = _classify(tris, materials)
+    parts = _classify(tris, materials, tread_tilt)
     if parts is None:
         return None
     palette, big, small = parts

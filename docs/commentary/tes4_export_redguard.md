@@ -279,6 +279,22 @@ Ported from TamrielMerge's BuildTerrain:
 - Each ground tile is an LTEX whose texture is bank 302's picture through the
   scene's palette.
 
+### <a id="surface-materials"></a>What surfaces are made of
+
+**Code:** `tes4_export/redguard_materials.py`, `redguard_materials.json`, `asset_convert/nif/nif_materials_morrowind.py`
+
+Redguard names no material: a face has a texture page's number and nothing else. The Morrowind converter reads materials from texture
+names, so until 2026-12-25 all 1,846 meshes with a solid collided as stone, and all 24 grounds were stone as well.
+
+- The table is made by eye from the pages themselves (672 pages of scenery up to bank 333, and the 24 grounds). A bank or a
+  single page has a word; what is not listed is stone.
+- **Each surface keeps its own material** (`own_material`), so a dock's iron and its boards differ. A flat palette color has no
+  page and takes what most of its mesh is.
+- **Worn stairs.** Redguard's treads slope: the harbor's (`HBDOCK08`) 11 to 14 degrees, the observatory's outer stairs up to 15. The
+  [stairs material](asset_convert_collision.md#stairs-material) went only to treads under 10, so those could not be climbed. Redguard's
+  limit is 15 (`WORN_TILT_DEG`); the other games keep 10.
+- The visual overhaul's meshes carry the collision of the converted model they were made from: after a change here they need it copied again.
+
 ### <a id="ground-blending"></a>Ground blending
 
 **Code:** `tes4_export/redguard_ground.py` (TamrielMerge's RgTileMix and the

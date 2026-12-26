@@ -20,6 +20,7 @@ from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.nif.shaders import base_texture_path
 from tes4_export.record_types.morrowind_materials import material_of
+from tes4_export.redguard_materials import page_material
 
 #: TES4 material enum -> Skyrim havok material CRC; a negative key has no TES4 enum value.
 _SKY_MATERIAL = {
@@ -76,7 +77,7 @@ def _triangle_area(data) -> float:
 
 
 def _root_material(root) -> int:
-    """The havok CRC the render geometry under `root` votes for, or 0."""
+    """The havok CRC the render geometry under `root` votes for, or 0; a Redguard shape also keeps its own."""
     weights = {}
     for shape in root.tree():
         if not isinstance(shape, NifFormat.NiTriBasedGeom) or shape.data is None:
@@ -84,7 +85,10 @@ def _root_material(root) -> int:
         name = _diffuse_name(shape)
         if not name:
             continue
-        material = material_of(name)
+        page = page_material(name)
+        if page is not None:
+            setattr(shape, _STASH, _SKY_MATERIAL[page])
+        material = material_of(name) if page is None else page
         weights[material] = weights.get(material, 0.0) + _triangle_area(shape.data)
     if not weights:
         return 0
@@ -116,6 +120,14 @@ def sample_materials(data, stats=None) -> int:
 def havok_material(root) -> int:
     """The havok material sampled for this root, or the stone fallback."""
     return getattr(root, _STASH, STONE)
+
+
+def own_material(shape):
+    """The material a Redguard shape collides with by itself; None for a shape that takes its mesh's.
+
+    See: docs/commentary/tes4_export_redguard.md#surface-materials
+    """
+    return getattr(shape, _STASH, None)
 
 
 def carry_havok_material(old_root, new_root) -> None:

@@ -12,7 +12,9 @@ from collections import defaultdict
 from asset_convert.collision.collision_material import STAIRS_OF
 
 #: A tread tilts less than this many degrees from level.
-_TREAD_TILT_DEG = 10.0
+TREAD_TILT_DEG = 10.0
+#: The same for Redguard, whose worn treads slope up to 14 degrees.
+WORN_TILT_DEG = 15.0
 #: Two treads this close in height (game units) are one tread (a nosing lip, a rug).
 _MIN_RISE = 4.0
 #: Steepest single step (game units) a flight may climb; Telvanni steps rise up to 44.
@@ -269,7 +271,7 @@ def _landing_lips(steps, treads, members, tread_z, xy):
     return out
 
 
-def _risers(tris, parent, treads, steps, ends, scale):
+def _risers(tris, parent, treads, steps, ends, scale, tread_tilt):
     """Indices of non-level triangles spanning one step of a flight, including
     the step from an end tread onto the floor or landing beside it: their
     height lies within the step's rise (± _MIN_RISE), they come within _GAP
@@ -283,7 +285,7 @@ def _risers(tris, parent, treads, steps, ends, scale):
     out = []
     for j, t in enumerate(tris):
         tilt = _tilt(t)
-        if tilt is None or tilt[0] < _TREAD_TILT_DEG:
+        if tilt is None or tilt[0] < tread_tilt:
             continue
         lo, hi = min(v[2] for v in t) * scale, max(v[2] for v in t) * scale
         spans = [(za, zb, a, b) for za, zb, a, b in bands if za - _MIN_RISE <= lo and hi <= zb + _MIN_RISE]
@@ -303,16 +305,16 @@ def _spans_a_step(p, spans, grid, xy, parent):
                for za, zb, a, b in spans)
 
 
-def stairs_materials(tris, materials, scale):
+def stairs_materials(tris, materials, scale, tread_tilt=TREAD_TILT_DEG):
     """`materials` with every tread and riser of a stepped flight switched to its stairs variant.
 
     tris: triangles in the final shape frame, wound so walkable faces point
     up (+Z); materials: one Skyrim material CRC per triangle; scale: game
-    units per triangle unit.  A triangle whose material has no stairs
+    units per triangle unit; tread_tilt: how many degrees a tread may slope.  A triangle whose material has no stairs
     variant, or already is one, keeps it.
     """
     flat = [i for i, t in enumerate(tris)
-            if (tilt := _tilt(t)) is not None and tilt[1] and tilt[0] < _TREAD_TILT_DEG]
+            if (tilt := _tilt(t)) is not None and tilt[1] and tilt[0] < tread_tilt]
     if len(flat) < 3:
         return list(materials)
     parent, tread_area, steps = _treads_and_steps(flat, tris, scale)
@@ -322,6 +324,6 @@ def stairs_materials(tris, materials, scale):
     ends = _step_ends(tris, flat, parent, steps, scale)
     lips = _landing_lips(steps, treads, *ends[:3])
     out = list(materials)
-    for i in tread_tris + lips + _risers(tris, parent, treads, steps, ends, scale):
+    for i in tread_tris + lips + _risers(tris, parent, treads, steps, ends, scale, tread_tilt):
         out[i] = STAIRS_OF.get(out[i], out[i])
     return out
