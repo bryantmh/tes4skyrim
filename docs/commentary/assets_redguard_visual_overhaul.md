@@ -214,11 +214,10 @@ unit, which is soft underfoot on a deck; a redrawn 128-pixel source page at 1024
    butts against them. `softened` once wore them as corners, and the two Hunding wall pieces each drew back up to 12
    units from their shared line; the sea showed through (2026-12-22). A part that only touched a flat source face needs
    the reverse, an overlap: the bridge rope's ends run 7.5 units into the round binding (`TUCK`).
-2. <a id="redrawn-textures"></a>**Redrawn textures.** `skins.redraw` sorts each source pixel into the materials the page
-   paints (red paint, ochre, gilt, glass), draws every material's outline again smoothly at 8x, and fills it with its own
-   grain, height and gloss. `plank` cuts boards, butt joints and nails; `wear_paint` and `grime` age it. Thin painted
-   seams break the outlines up, so a small median filter (`clean`) removes them first. Where a pattern is too coarse
-   to trace (the cutters' chevrons), it is drawn on the source's own spacing instead.
+2. <a id="redrawn-textures"></a>**Redrawn textures.** Every page is made again at 8x in [scanned materials](#scanned-materials), keeping
+   the source's colors and what it draws. The boats draw their pages' shapes from places ([ship timber](#ship-timber)); the first
+   way, tracing each material's outline from the source's pixels and filling it with generated grain, left ragged edges and
+   looked painted (retired 2026-12-26).
 3. **Laid parts.** `Shell.locate` inverts the UV mapping, so window bars, scrolls, frames and hinges stand as geometry
    exactly where the page paints them. `Shell.border` gives the line where two pages meet (rails, wales) and
    `Shell.contour` a line at any texture value (the skiff's waterline and hoops).
@@ -695,7 +694,7 @@ temple). The town gate, the observatory, the lighthouse and the fountains are bu
 every point is pushed in or out by the height map of the skin drawn there, so the relief is in the outline as well as
 in the normal map. Open edges are pinned ([why](#open-edges)). `deepened` turns a source page into a skin without
 listing its materials: the page is enlarged without its dither, its own light and dark become height, and a grain adds
-what 128 pixels cannot show. Pages with a clear drawing (an emblem, a frame) use `redraw` instead, which keeps the
+what 128 pixels cannot show. Pages with a clear drawing (an emblem, a frame) are drawn from places instead ([ship timber](#ship-timber)), which keeps the
 outlines sharp. Moldings follow the lines where two source pages meet, posts follow the corners of one page, so no
 trim position is invented. A molding a page only paints (`Band`) becomes real along the texture line it is painted on.
 
@@ -787,6 +786,33 @@ of its own (an emblem, a carpet), and a vanilla Skyrim texture may be named by i
   Wood067 replaced them. Grain runs along each board. Iron is dark and pitted (`forged`): rubbed bright only in patches along its
   edges, since an even bright outline and orange rust looked like a cartoon. `aged` settles dirt in the hollows and stains
   every page unevenly.
+
+## <a id="ship-timber"></a>Ship timber
+
+**Code:** `boats/timber.py`, `boats/drawings.py`, `boats/paint.py`.
+
+The boats were first drawn with generated grain (`skins.wood_grain`), before scans were in use, and looked like a cartoon beside
+the rest: smooth stretched noise, a flat shade for each board, even seams (2026-12-25). They keep the source's own designs, now
+in scanned wood:
+
+- **Each board is its own cut** of Wood062 (`deal`), measured from its butt joint, so a page still meets itself at its edges.
+- **Paint wears where it would** (`coated`): off board edges and raised grain first, thin round each bare patch, and the grain
+  shows through it.
+- **Poles and rails take straight pine** (Wood092, `round_timber`), not oak: wrapped round a pole, a scan with pores looked like cork.
+- **Rails, posts and ribs are whole timbers** laid over the boards (`Patch` kind `beam`), with their grain along them and a
+  shadow round them. As mere paint, the hull's seams ran straight across them.
+- **Straight things are drawn, not traced.** Tracing a dithered 128-texel page made ragged blobs of the bulwark's scuppers, the
+  studs and the stern plaque. `drawings.Patch` draws them from the places the page gives. The sail's stripes are traced once along their
+  own bow (`stripes`).
+
+The palms and the Hunding statue were from the same time. The palms' leaf bases are now scanned bark (Bark012) and their leaflets
+scanned fiber (Wood058, `palms/build.py`). The statue's sculpt did not change: its bake lays scanned old bronze over it from all sides
+(`bake_blender.scanned`, `hunding/build.py`), 460 units to a repeat, since its 4096 page holds only about 1.5 texels a unit.
+
+<a id="scanned-leaves"></a>The rope bridge (weathered oak), the island plants and the observatory's ivy followed on 2026-12-26. A broad leaf is one
+leaf lifted out of a scanned set (`foliage.scanned_leaf`: LeafSet023 hearts, LeafSet022 ovals, LeafSet017 ivy), spread row by row
+between its own edges so its veins run as the model's leaf does, in the source's greens. `calm` smooths the edges it is spread by:
+a lobed ivy leaf needs a lot, or its midrib wriggles. Blades and stems are scanned fiber (`blade_skin`, `stem_skin`), shared with the palms.
 
 ## <a id="carved-pages"></a>Carved pages
 

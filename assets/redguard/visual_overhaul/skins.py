@@ -1,15 +1,12 @@
-"""Redraw the source's small palette textures as large color, height and gloss maps.
+"""Large color, height and gloss maps, and the noise, grains, wear and dirt they are painted with.
 
-A source texture is split into the materials it paints; each material's outline is drawn again smoothly at the new
-size and filled with its own grain. See: docs/commentary/assets_redguard_visual_overhaul.md
+See: docs/commentary/assets_redguard_visual_overhaul.md
 """
 from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter, map_coordinates, median_filter
-
-SCALE = 8
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 
 @dataclass
@@ -143,42 +140,9 @@ def enlarge(field, shape, blur=0.0):
     return map_coordinates(field, np.stack(np.meshgrid(*axes, indexing="ij")), order=3, mode="grid-wrap")
 
 
-def outlines(pixels, stuffs, shape, blur=.9, crisp=22):
-    """Per material, its smooth-edged 0..1 cover at the new size, and which material each source pixel shows."""
-    refs = np.array([s.ref for s in stuffs], float) / 255
-    label = ((pixels[:, :, None] - refs) ** 2).sum(-1).argmin(-1)
-    covers = np.stack([enlarge((label == i).astype(np.float32), shape, blur) for i in range(len(stuffs))])
-    covers = np.exp(crisp * (covers - covers.max(0)))
-    return covers / covers.sum(0), label
-
-
-def redraw(image, stuffs, seed=0, scale=SCALE, blur=.9, shading=.45, upright=False, clean=0, covers=None):
-    """(Skin, covers) of a source texture: every material redrawn, and the source's own soft shading kept.
-
-    `clean` pixels of median filter first take thin painted seams out, so they do not break up the outlines;
-    `covers` replaces the traced outlines with drawn ones.
-    """
-    pixels = source_pixels(image)
-    pixels = median_filter(pixels, (clean, 3, 1), mode="wrap") if clean else pixels
-    shape = (pixels.shape[0] * scale, pixels.shape[1] * scale)
-    traced, label = outlines(pixels, stuffs, shape, blur)
-    covers = traced if covers is None else covers
-    color, height, gloss = np.zeros((*shape, 3)), np.zeros(shape), np.zeros(shape)
-    for i, (stuff, cover) in enumerate(zip(stuffs, covers)):
-        extra = {"upright": True} if upright and stuff.grain == "wood" else {}
-        tone, relief = GRAINS[stuff.grain](shape, seed + 11 * i, **extra)
-        own = pixels[label == i]
-        paint = np.array(stuff.paint) / 255 if stuff.paint else (own.mean(0) if len(own) else np.array(stuff.ref) / 255)
-        color += (cover * tone)[..., None] * paint
-        height += cover * (relief + stuff.lift)
-        gloss += cover * (stuff.gloss + .12 * (tone - 1))
-    light = enlarge(pixels.mean(-1), shape, 2.5) / np.maximum(gaussian_filter(color.mean(-1), 20, mode="wrap"), .02)
-    return Skin(tint(color, 1 + shading * (np.clip(light, .5, 1.6) - 1)), height, gloss), covers
-
-
 @dataclass
 class Boards:
-    """How `plank` divides a skin: board count, butt joints per board, gap width, direction, and nails."""
+    """How a page is divided into boards (boats/timber.py): board count, butt joints per board, gap width, direction, and nails."""
 
     count: int
     joints: int = 1
@@ -186,51 +150,6 @@ class Boards:
     upright: bool = False
     nails: bool = True
     seed: int = 0
-
-
-def joint_marks(skin, boards, across, along, cover, size):
-    """The butt joints between board ends (0..1), after driving a pair of nails beside each into `skin`."""
-    long, tall = size
-    rng = np.random.default_rng(boards.seed)
-    apart = np.abs(np.mod(along * boards.joints - rng.random(97)[across[1]] + .5, 1) - .5) * long / boards.joints
-    if boards.nails:
-        nail = step(5.5, 3.5, np.hypot(apart - 16, np.abs(across[0] - .5) * tall / 2)) * cover
-        skin.height += 1.6 * nail
-        skin.color = blend(skin.color, (.10, .08, .07), .75 * nail)
-    return step(5.0, 1.5, apart)
-
-
-def plank(skin, boards, flow=None, cover=1.0):
-    """Divide `skin` into boards: rounded edges, dark seams, butt joints and a tone for each board.
-
-    `flow` replaces the down coordinate (0..1), so boards can follow a painted curve; `cover` limits the work.
-    """
-    shape = skin.height.shape
-    u, v = grid(shape) if not boards.upright else grid(shape)[::-1]
-    long, wide = shape[::-1] if not boards.upright else shape
-    place = (v if flow is None else flow) * boards.count
-    index = np.mod(np.floor(place).astype(int), 97)
-    across, tall = np.abs(place - np.floor(place) - .5) * 2, wide / boards.count
-    seam = step(1 - boards.gap * 2.4, 1 - boards.gap * .4, across)
-    if boards.joints:
-        seam = np.maximum(seam, joint_marks(skin, boards, (across, index), u, cover, (long, tall)))
-    tone = 1 + .30 * (np.random.default_rng(boards.seed + 1).random(97)[index] - .5)
-    skin.color = tint(skin.color, 1 + cover * (tone * (1 - .74 * seam) - 1))
-    skin.height += cover * (tall * .035 * np.sqrt(np.clip(1 - across ** 2, 0, 1)) - 5.5 * seam + 8 * (tone - 1))
-    skin.gloss *= 1 - .6 * seam * cover
-    return skin
-
-
-def wear_paint(skin, cover, bare=(.33, .24, .16), amount=.5, seed=0):
-    """Chip and fade paint where `cover` lies: bare wood shows in streaks that follow the boards."""
-    shape = skin.height.shape
-    chipped = cover * step(1.45 - amount, 1.75 - amount, noise(shape, (26, 7), 5, seed, .7))
-    tone = 1 + .22 * noise(shape, (90, 6), 2, seed + 2)
-    skin.color = blend(skin.color, np.array(bare) * tone[..., None], .85 * chipped)
-    skin.color = tint(skin.color, 1 + .10 * cover * noise(shape, (4, 6), 4, seed + 1))
-    skin.height -= 1.0 * chipped
-    skin.gloss -= .12 * chipped
-    return skin
 
 
 def grime(skin, amount=.25, seed=0, color=(.09, .075, .055)):

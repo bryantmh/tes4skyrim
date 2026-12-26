@@ -26,15 +26,14 @@ SOURCE = "https://ambientcg.com/get?file=%s_%s-JPG.zip"
 LIFT = 1.12
 
 
-@lru_cache(None)
-def scan(name, size="1K"):
-    """(color 0..1, height about 0 in units of its spread) of the scan `name` at `size`, downloaded once."""
+def fetched(name, size, kinds):
+    """The folder of the scan `name` at `size` holding its maps `kinds`, downloaded once."""
     folder = CACHES[size] / name
     if not folder.exists():
         asked = urllib.request.Request(SOURCE % (name, size), headers={"User-Agent": "texture-build/1.0"})
         with urllib.request.urlopen(asked, timeout=120) as answer:
             with zipfile.ZipFile(io.BytesIO(answer.read())) as archive:
-                maps = {kind: archive.read(f"{name}_{size}-JPG_{kind}.jpg") for kind in ("Color", "Displacement")}
+                maps = {kind: archive.read(f"{name}_{size}-JPG_{kind}.jpg") for kind in kinds}
         folder.parent.mkdir(parents=True, exist_ok=True)
         whole = Path(tempfile.mkdtemp(prefix=f"{name}_", dir=folder.parent))
         for kind, raw in maps.items():
@@ -43,8 +42,19 @@ def scan(name, size="1K"):
             whole.rename(folder)
         except FileExistsError:
             shutil.rmtree(whole)
-    color, height = (np.asarray(Image.open(folder / f"{kind}.jpg").convert("RGB"), np.float32) / 255
-                     for kind in ("Color", "Displacement"))
+    return folder
+
+
+def scan_maps(name, size, kinds):
+    """The maps `kinds` of a scan as (h,w,3) arrays 0..1."""
+    folder = fetched(name, size, kinds)
+    return [np.asarray(Image.open(folder / f"{kind}.jpg").convert("RGB"), np.float32) / 255 for kind in kinds]
+
+
+@lru_cache(None)
+def scan(name, size="1K"):
+    """(color 0..1, height about 0 in units of its spread) of the scan `name` at `size`, downloaded once."""
+    color, height = scan_maps(name, size, ("Color", "Displacement"))
     color, height = (np.tile(a, (a.shape[1] // a.shape[0] or 1, a.shape[0] // a.shape[1] or 1, 1)) for a in (color, height))
     height = height.mean(-1)
     return color, (height - height.mean()) / max(height.std(), 1e-6)
@@ -71,6 +81,15 @@ def evenly_lit(name):
     return color / np.maximum(broad, .02)
 
 
+def picked(stuff, rows, cols):
+    """(tone (h,w,3) about 1, relief) of `stuff` at the scan's texels `rows`, `cols`, which wrap."""
+    height = scan(stuff.name)[1]
+    pick = tuple(np.floor(place).astype(int) % size for place, size in zip((rows, cols), height.shape))
+    tone = evenly_lit(stuff.name)[pick]
+    gray = tone.mean(-1, keepdims=True)
+    return np.maximum(1 + (gray + (tone - gray) * stuff.hue - 1) * stuff.contrast, .1), height[pick] * stuff.relief
+
+
 def cut(stuff, shape, seed=0, tiling=False, turn=0.0):
     """(tone (h,w,3) about 1, relief) of a piece `shape` of `stuff`, its grain turned `turn` more degrees.
 
@@ -85,10 +104,7 @@ def cut(stuff, shape, seed=0, tiling=False, turn=0.0):
         rows, cols = (start[i] + np.arange(shape[i]) / stuff.size for i in (0, 1))
     down, across = np.meshgrid(rows, cols, indexing="ij")
     cos, sin = np.round([np.cos(angle), np.sin(angle)], 6)
-    pick = (np.floor(down * cos - across * sin).astype(int) % side, np.floor(down * sin + across * cos).astype(int) % side)
-    tone = evenly_lit(stuff.name)[pick]
-    gray = tone.mean(-1, keepdims=True)
-    return np.maximum(1 + (gray + (tone - gray) * stuff.hue - 1) * stuff.contrast, .1), height[pick] * stuff.relief
+    return picked(stuff, down * cos - across * sin, down * sin + across * cos)
 
 
 def smooth_colors(pixels, blur):

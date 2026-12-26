@@ -8,9 +8,11 @@ import numpy as np
 SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent)]
 
-from foliage import leaf_rows, leaf_skin, leaves, stem_rows, stem_skin
+from foliage import blade_skin, greens, leaf_rows, leaf_skin, leaves, stem_rows, stem_skin
 from remodel import Family, Look, Model, run
 
+#: Scanned leaves: a heart-shaped one, and two oval glossy ones.
+HEART, OVAL, OTHER_OVAL = ("LeafSet023", 2, 1, .03), ("LeafSet022", 2, 0, .03), ("LeafSet022", 4, 0, .03)
 STEMS = {"22b704": "stem_light", "146404": "stem_dark", "125603": "stem_dark"}
 FILL = {"plant000": ((40, .80, .75), (165, .72, 1.15), (285, .66, 1.3)), "plant001": ((48, .78, 1.1), (200, .66, 1.35))}
 
@@ -50,16 +52,21 @@ def leafy(shell, pages, rows=9, across=7):
     return model
 
 
+def blade(stem, seed):
+    """A tuft's broad blade."""
+    return blade_skin(*greens(stem), seed, (1024, 256), ribs=9)
+
+
 FAMILY = Family(
     "island_plants",
     {"plant000": partial(tuft, fill="plant000"), "plant001": partial(tuft, fill="plant001"),
      "plant002": partial(leafy, pages=("351_2", "351_3"), rows=13, across=9),
      "plant003": partial(leafy, pages=("351_4", "351_5")), "plant004": partial(leafy, pages=("351_4", "351_5"))},
-    {"351_0": partial(leaf_skin, "351_0", "blade", 11, 1), "351_1": partial(leaf_skin, "351_1", "blade", 11, 1),
-     "351_2": partial(leaf_skin, "351_2", "feather", 7, 3, light=1.15),
-     "351_3": partial(leaf_skin, "351_3", "feather", 7, 3),
-     "351_4": partial(leaf_skin, "351_4", "feather", 8, 5), "351_5": partial(leaf_skin, "351_5", "feather", 8, 5),
-     "stem_light": partial(stem_skin, (0x22, 0xb7, 0x04), 1), "stem_dark": partial(stem_skin, (0x13, 0x5c, 0x04), 2)},
+    {"351_0": partial(blade, "351_0", 1), "351_1": partial(blade, "351_1", 1),
+     "351_2": partial(leaf_skin, "351_2", HEART, 3, light=1.15),
+     "351_3": partial(leaf_skin, "351_3", HEART, 3),
+     "351_4": partial(leaf_skin, "351_4", OVAL, 5), "351_5": partial(leaf_skin, "351_5", OTHER_OVAL, 5),
+     "stem_light": partial(stem_skin, (0x22, 0xb7, 0x04), 1, .5), "stem_dark": partial(stem_skin, (0x13, 0x5c, 0x04), 2)},
     {key: Look(glossiness=26, specular=.45, through=3.0) for key in ("351_0", "351_1", "351_2", "351_3", "351_4", "351_5")},
     reach=26.0, shade=.6)
 

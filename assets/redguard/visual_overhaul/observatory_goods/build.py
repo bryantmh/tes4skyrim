@@ -232,8 +232,8 @@ def vane(size=256):
 SKINS = {"bronze": partial(material, BRONZE, (128, 74, 16), 1, 512, .3), "dark": partial(material, BRONZE, (60, 38, 16), 2, 512, .3),
          "black": partial(material, BRONZE, (14, 11, 8), 3, 128), "wood": partial(material, FINE, (92, 40, 24), 4), "vane": vane, "quill": partial(material, CLAY, (200, 190, 160), 5, 128),
          "clay": partial(patchy, CLAY, (172, 92, 66), (((196, 150, 124), .22, .5), ((70, 66, 40), .12, .6)), 6, 512, .4), "soil": partial(material, CLAY, (44, 33, 21), 7, 256, .5),
-         "stem": partial(stem_skin, (84, 78, 40), 8), "ivy_light": partial(leaf_skin, "21965e", "feather", 6, 9), "ivy": partial(leaf_skin, "186942", "feather", 6, 10),
-         "ivy_dark": partial(leaf_skin, "135234", "feather", 6, 11)}
+         "stem": partial(stem_skin, (84, 78, 40), 8), "ivy_light": partial(leaf_skin, "21965e", ("LeafSet017", 0, 0, .3), 9, (512, 512)), "ivy": partial(leaf_skin, "186942", ("LeafSet017", 2, 0, .3), 10, (512, 512)),
+         "ivy_dark": partial(leaf_skin, "135234", ("LeafSet017", 2, 0, .3), 11, (512, 512))}
 METAL, GREEN = Look(glossiness=45, specular=.8, mirror=.4), Look(glossiness=30, specular=.4, through=3.0)
 LOOKS = {"bronze": METAL, "dark": METAL, "black": Look(), "wood": Look(glossiness=35, specular=.5), "vane": Look(glossiness=20, specular=.2), **dict.fromkeys(GREENS, GREEN)}
 MODELS = {"ob_ers07": canister, "ob_ers09": guide, "ob_ers01": table, "ob_ers02": quill, "ob_ers00": ivy, "ob_ers10": chained_post, "ob_ers08": swag, "ob_ers06": stand}

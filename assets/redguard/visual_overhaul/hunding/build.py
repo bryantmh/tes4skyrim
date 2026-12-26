@@ -20,12 +20,15 @@ from asset_convert.nif.shape_export import build_shape, corner_payload, lighting
 from overhaul_build import ARCHIVE, OUTPUT, model_references, publish
 from refine import read_shell
 from remodel import BLENDER, Model, build_shapes, skin_files
+from scans import evenly_lit, scan
 from thin import thinned
 import wall
 
 WORK = ROOT / "temp/hunding_build"
 TEX_DIR = Path("textures/redguard/hunding_overhaul")
 CUBEMAP = "textures" + chr(92) + "cubemaps" + chr(92) + "bronze_e.dds"
+#: The scan of old bronze over all of its metal, and how many units one repeat covers.
+METAL, REPEAT = "Metal017", 460
 FINE = [[[-150, -150, 180], [-10, -55, 350]], [[-370, -960, -1340], [-20, -650, -1090]]]
 PARTS = {
     "room": {"base": 2.0, "detail": .8, "triangles": 16000, "texture": 4096, "fine": []},
@@ -33,18 +36,29 @@ PARTS = {
 }
 
 
-def sculpt_and_bake(name, blender, work):
-    """Mesh one part at both resolutions and bake it into `work/<name>`; the room goes first (the skin covers it)."""
+def metal_map(work):
+    """Save the scan's light and dark (half of it being 1) and its height as one picture for the bake; its path."""
+    tone = evenly_lit(METAL).mean(-1)
+    tone = (1 + (tone / tone.mean() - 1) * 1.6).clip(.3) ** 2.2 / 2
+    height = np.clip(.5 + scan(METAL)[1] / 6, 0, 1)
+    path = work / "metal.png"
+    Image.fromarray((np.clip(np.dstack([tone, height, height]), 0, 1) * 255).astype(np.uint8)).save(path)
+    return path
+
+
+def sculpt_and_bake(name, blender, work, keep):
+    """Mesh one part at both resolutions (or `keep` the last meshes) and bake it into `work/<name>`."""
     plan, out = PARTS[name], work / name
     out.mkdir(parents=True, exist_ok=True)
     meshes = []
     for kind in ("base", "detail"):
         meshes.append(str(work / f"{name}_{kind}.npz"))
-        subprocess.run([sys.executable, str(SOURCE / "sculpt/preview.py"), name, meshes[-1], str(plan[kind])],
-                       check=True, **POPEN_FLAGS)
+        if not (keep and Path(meshes[-1]).exists()):
+            subprocess.run([sys.executable, str(SOURCE / "sculpt/preview.py"), name, meshes[-1], str(plan[kind])],
+                           check=True, **POPEN_FLAGS)
     subprocess.run([str(blender), "--background", "--factory-startup", "--python-exit-code", "1", "--python",
                     str(SOURCE.parent / "bake_blender.py"), "--", *meshes, str(out), str(plan["triangles"]),
-                    str(plan["texture"]), json.dumps(plan["fine"])], check=True, **POPEN_FLAGS)
+                    str(plan["texture"]), json.dumps(plan["fine"]), "bronze", "0", str(metal_map(work)), str(REPEAT)], check=True, **POPEN_FLAGS)
 
 
 def part_textures(name, baked):
@@ -62,7 +76,7 @@ def wall_shapes(raw):
     """The piece of approach wall inside the statue's own model, in the harbor wall's masonry."""
     model = Model()
     model.add("90_5", wall.roughened(read_shell(raw).on("90_5")).rows(50))
-    return build_shapes(wall.FAMILY, "hunding_wall", thinned(model.joined()))
+    return build_shapes(wall.FAMILY, "hunding_wall", thinned(model.joined()))[""]
 
 
 def assemble(work, archive):
@@ -88,9 +102,10 @@ def main():
     parser.add_argument("--work", default=WORK, type=Path, help="Scratch directory for meshes and bakes")
     parser.add_argument("--parts", nargs="*", default=list(PARTS), choices=list(PARTS),
                         help="Parts to sculpt again; none only repacks the last bake")
+    parser.add_argument("--keep-sculpt", action="store_true", help="Bake the last sculpts again instead of sculpting")
     args = parser.parse_args()
     for name in args.parts:
-        sculpt_and_bake(name, args.blender, args.work)
+        sculpt_and_bake(name, args.blender, args.work, args.keep_sculpt)
     files = assemble(args.work, args.archive)
     publish(args.output, files, ["hunding"])
     print(f"Wrote {len(files)} loose Hunding files to {args.output}")

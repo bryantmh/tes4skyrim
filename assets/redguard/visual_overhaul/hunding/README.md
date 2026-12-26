@@ -13,6 +13,6 @@ The converted low-polygon statue is the base form: `sculpt/` turns the source me
 python assets/redguard/visual_overhaul/hunding/build.py --blender "C:/path/to/blender.exe"
 ```
 
-`--parts figure` or `--parts room` sculpts only that part again; `--parts` alone repacks the last bake (`temp/hunding_build`).
+`--parts figure` or `--parts room` sculpts only that part again; `--parts` alone repacks the last bake (`temp/hunding_build`), and `--keep-sculpt` bakes the last sculpts again.
 
 `Hunding Statue.blend` (kept out of git) is the earlier from-scratch model; the build does not use it. The approach wall (`hundwl01`) is built by [`harbor_wall`](../harbor_wall/README.md).

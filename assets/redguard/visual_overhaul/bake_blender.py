@@ -1,7 +1,9 @@
 """Blender side of a cage sculpt: reduce the sculpt to a game mesh, unwrap it, and bake its maps from the full detail.
 
 Run: blender -b -P bake_blender.py -- <base.npz> <detail.npz> <out folder> <triangles> <texture size> <fine boxes> <paint>
-The fine boxes, JSON [[low xyz, high xyz], ...], keep more triangles and texels.
+     [<mirrored> [<scan.png> <units>]]
+The fine boxes, JSON [[low xyz, high xyz], ...], keep more triangles and texels. The scan (red: light and dark, half of it
+being 1; green: height) is laid over the metal from all sides, once every `units`.
 Writes low.blend, mesh.npz (corner positions, normals, uv), normal.png, color.png and gloss.png.
 """
 import json
@@ -314,7 +316,17 @@ def surface_wear(g):
     return (*split.outputs, crevice, edge, stain, grain)
 
 
-def aged(paint):
+def scanned(g, scan):
+    """(light and dark, height) of the `scan` (picture path, units to a repeat) laid on the sculpt from all sides."""
+    place = g.node("Mapping", g.node("NewGeometry", out=0), None, None, (1 / float(scan[1]),) * 3)
+    image = bpy.data.images.load(scan[0], check_existing=True)
+    image.colorspace_settings.name = "Non-Color"
+    split = g.tree.nodes.new("ShaderNodeSeparateColor")
+    g.tree.links.new(g.node("TexImage", place, image=image, projection="BOX", projection_blend=.3), split.inputs[0])
+    return split.outputs[0], split.outputs[1]
+
+
+def aged(paint, scan=None):
     """Weathered metal: dark cloth, golden trims, patina in crevices and streaks, bright worn edges."""
     *tones, stained, gathered, lines = PAINTS[paint]
     tones = iter([(*tone, 1) for tone in tones])
@@ -336,16 +348,21 @@ def aged(paint):
     dark = g.math("MAXIMUM", g.math("MULTIPLY", crevice, .88), g.math("MULTIPLY", shade, .9))
     if lines:
         color = g.mix(g.math("MULTIPLY", g.ramp(g.node("NewGeometry", out=7), .495, .43), .9), color, (*lines, 1))
+    if scan:
+        color = g.node("VectorMath", color, scanned(g, scan)[0], operation="MULTIPLY")
+        color = g.node("VectorMath", color, (2.0, 2.0, 2.0), operation="MULTIPLY")
     return g.finish(g.mix(dark, color, (.012, .009, .005, 1)))
 
 
-def cast_metal():
+def cast_metal(scan=None):
     """The sculpt's own surface plus fine casting pits, for the normal map."""
     g = Graph("cast")
     place = g.node("NewGeometry", out=0)
     pits = g.node("TexNoise", place, None, .16, 6.0, .65)
     dents = g.node("TexNoise", place, None, .035, 3.0, .5)
-    bump = g.node("Bump", .55, 1.6, None, g.node("Math", pits, dents, operation="ADD"))
+    height = g.node("Math", pits, dents, operation="ADD")
+    height = g.node("Math", height, scanned(g, scan)[1], operation="ADD") if scan else height
+    bump = g.node("Bump", .55, 1.6, None, height)
     shader = g.tree.nodes.new("ShaderNodeBsdfDiffuse")
     g.tree.links.new(bump, shader.inputs["Normal"])
     g.node("OutputMaterial", shader.outputs[0])
@@ -419,7 +436,7 @@ def save_mesh(mesh, path):
     np.savez(path, corners=np.column_stack([points[index], normals, uv]))
 
 
-def main(base, detail, out, triangles, size, fine="[]", paint="bronze", mirrored="0"):
+def main(base, detail, out, triangles, size, fine="[]", paint="bronze", mirrored="0", *scan):
     """Build the game mesh and all of its maps."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     use_gpu()
@@ -434,9 +451,9 @@ def main(base, detail, out, triangles, size, fine="[]", paint="bronze", mirrored
     low.data.materials.append(slot)
     high = add_mesh("high", np.load(detail), colors=True)
     own = paint == "painted"
-    high.data.materials.append(own_surface() if own else cast_metal())
+    high.data.materials.append(own_surface() if own else cast_metal(scan))
     bake(low, high, "normal", "NORMAL", int(size), out, 4)
-    high.data.materials[0] = painted(.72, 0) if own else aged(paint)
+    high.data.materials[0] = painted(.72, 0) if own else aged(paint, scan)
     bake(low, high, "color", "EMIT", int(size), out, 16)
     high.data.materials[0] = painted(.6, 1) if own else polish()
     bake(low, high, "gloss", "EMIT", int(size), out, 16)

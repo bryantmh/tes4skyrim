@@ -1,4 +1,5 @@
 """Build the swamp rope bridge: its plank, pole, rope and rope binding."""
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 import sys
@@ -8,22 +9,22 @@ import numpy as np
 SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent)]
 
-from overhaul_build import source_image
 from parts import cap, resampled, sheet, sweep
 from remodel import Family, Look, Model, run
-from skins import Skin, Stuff, grid, grime, noise, redraw, rope_skin, step, tint, wood_grain
+from scans import Stuff, cut, surface
+from skins import Skin, grid, grime, noise, rope_skin, step
 
-
+#: The bridge's split, weathered oak.
+OAK = Stuff("Wood062", 1.0, relief=2.8, contrast=1.7, gloss=.14, hue=.3)
 #: How a rope's end enters its binding: units past the source's end, units down, radius (the post's own radius is 6).
 TUCK = np.array([(3.7, .7, 3.9), (7.5, 2.4, 1.4)])
 
 
 def plank_skin():
-    """The source plank with its cracks cut in."""
-    timber = Stuff((112, 88, 54), "wood", gloss=.22)
-    skin, _ = redraw(source_image("132_2"), [timber, Stuff((26, 22, 14), "wood", -7, .08)], seed=3, shading=.8)
+    """The source plank's browns over split, weathered oak."""
+    skin = surface("132_2", OAK, blur=4.0)
     skin.height += 3 * noise(skin.height.shape, (7, 2), 3, 9)
-    return grime(skin, .2, 4, (.08, .07, .04))
+    return grime(skin, .25, 4, (.08, .07, .04))
 
 
 def end_skin():
@@ -33,18 +34,16 @@ def end_skin():
     away, turn = np.hypot(u - .5, v - 1.1), np.arctan2(u - .5, v - 1.1)
     away = away + .012 * noise(shape, (4, 4), 3, 2)
     rings = .5 + .5 * np.sin(away * 170)
-    split = step(.93, 1, np.cos(turn * 26 + noise(shape, (3, 3), 2, 5))) * step(.35, .5, away)
-    tone = .62 + .22 * rings + .07 * noise(shape, (60, 60), 2, 6) - .45 * split
-    color = tint(np.broadcast_to(np.array((.50, .40, .26)), (*shape, 3)), tone)
-    return Skin(color, 1.6 * rings - 5 * split, np.full(shape, .15))
+    split = step(.982, 1, np.cos(turn * 26 + noise(shape, (3, 3), 2, 5))) * step(.35, .5, away)
+    grain, relief = cut(OAK, shape, 6, tiling=True)
+    tone = .74 + .10 * rings - .45 * split
+    skin = Skin(np.array((.46, .37, .25)) * tone[..., None] * grain, 1.2 * rings - 5 * split + relief, np.full(shape, .12))
+    return grime(skin, .3, 7)
 
 
 def pole_skin():
     """Gray, weathered wood running up the pole."""
-    skin, _ = redraw(source_image("267_7"), [Stuff((62, 60, 64), "wood", gloss=.16)], seed=8, upright=True, shading=.5)
-    grain, _ = wood_grain(skin.height.shape, 21, upright=True)
-    skin.color = tint(skin.color, grain ** 2 * 1.3)
-    return grime(skin, .15, 2, (.06, .06, .04))
+    return grime(surface("267_7", replace(OAK, turn=90.0, contrast=1.9), blur=4.0), .2, 2, (.06, .06, .04))
 
 
 def plank(shell):

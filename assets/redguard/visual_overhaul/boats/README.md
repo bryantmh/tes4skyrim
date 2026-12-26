@@ -4,7 +4,9 @@
 
 | File | Holds |
 |---|---|
-| `paint.py` | every hull, sail and spar page of the source redrawn as planking, cloth, glass, iron and gilding |
+| `paint.py` | every hull, sail and spar page of the source in scanned timber, canvas and metal under its own paint |
+| `timber.py` | boards, whole timbers and worn paint, from scanned wood |
+| `drawings.py` | what the pages show: rails, posts, windows, bands, the eagle |
 | `hull.py` | the rounded hulls, and the rails, frames, window bars, scrolls and hinges laid where the pages paint them |
 | `ship.py` | the two large ships: hull, sails with bolt ropes, shrouds with ratlines |
 | `rig.py` | round masts and yards on the source's axes, sails on the source's outlines, shrouds and stays |

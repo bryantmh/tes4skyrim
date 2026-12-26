@@ -5,13 +5,20 @@ new leaf or feathered frond fills exactly that shape. See: docs/commentary/asset
 """
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
+from scipy.ndimage import (binary_erosion, distance_transform_edt, find_objects, gaussian_filter, gaussian_filter1d, label,
+                           map_coordinates)
 
 from overhaul_build import source_image
 from parts import resampled, sheet, sweep
 from refine import crosses, unit
-from skins import Skin, blend, grid, noise, source_pixels, step, tint
+from scans import Stuff, cut, scan_maps
+from skins import Skin, blend, grid, grime, noise, source_pixels, step
+
+#: Straight fine grain, for the fibers of blades and stems, and the color of a withered one.
+FIBER, STRAW = Stuff("Wood058", .5, relief=.8, contrast=1.3, hue=0), (.38, .31, .13)
 
 
 @dataclass
@@ -130,35 +137,78 @@ def muted(color, amount=.30):
     return color * (1 - amount) + amount * gray * np.array((1.15, 1.05, .7))
 
 
-def leaf_skin(stem, kind, count=9, seed=0, size=(1024, 512), light=1.0):
-    """A leaf in the colors of source texture `stem`: veins run along a "blade" or out from a "feather" midrib."""
+@lru_cache(None)
+def scanned_leaf(name, number, turns, calm, shape):
+    """(color, height) of one leaf of the scanned set `name`, spread to fill `shape`: tip up, its edges at the page's sides.
+
+    `number` counts the set's leaves in reading order after `turns` quarter turns to the left; `calm` smooths the outline
+    it is spread by, as a share of its length.
+    """
+    color, height, solid = (np.rot90(a, turns) for a in scan_maps(name, "2K", ("Color", "Displacement", "Opacity")))
+    marks, _ = label(solid.mean(-1) > .5)
+    boxes = [(box, i + 1) for i, box in enumerate(find_objects(marks)) if (marks[box] == i + 1).sum() > marks.size / 400]
+    boxes.sort(key=lambda found: (round(found[0][0].start / marks.shape[0] * 4), found[0][1].start))
+    box, mark = boxes[number]
+    inside = marks[box] == mark
+    wide = inside.sum(1)
+    rows = np.arange(np.argmax(wide > .06 * wide.max()), np.flatnonzero(wide > .34 * wide.max())[-1] + 1)
+    ends = np.array([np.flatnonzero(inside[row])[[0, -1]] for row in rows], float)
+    ends = np.column_stack([gaussian_filter1d(side, calm * len(ends) + 1, mode="nearest") for side in ends.T])
+    nearest = distance_transform_edt(~binary_erosion(inside, iterations=6), return_distances=False, return_indices=True)
+    u, v = grid(shape)
+    down = v * (len(ends) - 1)
+    left, right = (np.interp(down, np.arange(len(ends)), side) for side in ends.T)
+    spot = np.stack([down + rows[0], left + (right - left) * (.03 + .94 * u)])
+    layers = np.dstack([color[box], height[box][..., :1]])[tuple(nearest)]
+    out = np.dstack([map_coordinates(layers[..., i], spot, order=1, mode="nearest") for i in range(4)])
+    return out[..., :3], (out[..., 3] - out[..., 3].mean()) / max(out[..., 3].std(), 1e-6)
+
+
+def greens(stem, mute=.30):
+    """(dark, bright) leaf colors of the source texture `stem`."""
     pixels = source_pixels(source_image(stem)).reshape(-1, 3)
     order = pixels.mean(1).argsort()
-    dark, bright = (muted(pixels[part].mean(0)) for part in (order[:len(order) // 2], order[-len(order) // 5:]))
+    return [muted(pixels[part].mean(0), mute) for part in (order[:len(order) // 2], order[-len(order) // 5:])]
+
+
+def leaf_skin(stem, leaf, seed=0, size=(1024, 512), light=1.0):
+    """A leaf in the colors of source texture `stem`, with the veins and flaws of the scanned `leaf` (scanned_leaf's first four)."""
+    dark, bright = greens(stem)
+    color, height = scanned_leaf(*leaf, size)
+    tone = color / color.mean((0, 1))
+    gray = tone.mean(-1, keepdims=True)
+    tone = np.clip(1 + (gray + .45 * (tone - gray) - 1) * 1.25, .2, 1.9)
+    patch = noise(size, (4, 3), 4, seed)
+    base = blend(np.broadcast_to(dark, (*size, 3)), bright, np.clip(.48 + .12 * patch, 0, 1))
+    relief = 3 * np.clip(height, -2.5, 2.5) + 14 * (gray[..., 0] - gaussian_filter(gray[..., 0], 12))
+    return Skin(base * tone * light, relief, .36 + .05 * patch)
+
+
+def blade_skin(dark, bright, seed=0, size=(512, 128), ribs=0, withered=0.0):
+    """A long leaf of scanned fiber between two greens: a pale fold, `ribs` faint folds beside it, a dry tip and base.
+
+    `withered` 1 is all straw.
+    """
     u, v = grid(size)
-    s = np.abs(2 * u - 1)
-    place = u * count + .5 if kind == "blade" else (v + .20 * s ** 1.4) * count
-    near = np.abs(np.mod(place, 1) - .5) * 2
-    vein = step(.80, 1, near) * (.55 if kind == "blade" else step(1.0, .75, s))
-    ridge = np.sqrt(np.clip(1 - near ** 2, 0, 1))
-    rib = step(.055 * (.35 + .65 * v), .015, s)
-    fiber = noise(size, (3, 60), 3, seed) if kind == "blade" else noise(size, (40, 40), 3, seed)
-    patch = noise(size, (5, 4), 4, seed + 1)
-    color = blend(np.broadcast_to(dark, (*size, 3)), bright, np.clip(.40 + .22 * ridge + .16 * patch + .10 * fiber, 0, 1))
-    color = blend(color, bright * 1.25 + .03, np.maximum(.55 * vein, .85 * rib))
-    dry = step(.93, 1.05, s + .12 * patch) * .5 + step(.05, 0, v + .03 * patch) * .5
-    color = blend(color, (.36, .30, .10), np.clip(dry, 0, .75))
-    height = 9 * ridge * (kind == "blade") + 5 * ridge * (kind != "blade") + 3 * vein + 9 * rib + 1.2 * fiber + 3 * patch
-    return Skin(tint(color, np.full(size, light)), height, .42 + .08 * patch - .2 * np.clip(dry, 0, 1))
+    tone, relief = cut(FIBER, size, seed, tiling=True)
+    side, patch = np.abs(2 * u - 1), noise(size, (5, 2), 4, seed + 1)
+    color = blend(np.broadcast_to(dark, (*size, 3)), bright, np.clip(.42 + .16 * patch, 0, 1))
+    color = blend(color, bright * 1.12, .6 * step(.10, .03, side))
+    folds = np.cos(2 * np.pi * u * ribs) if ribs else 0
+    dry = step(.88, 1.05, side + .08 * patch) * .45 + step(.10, 0, v + .05 * patch) * .7
+    color = blend(color, STRAW, np.maximum(np.clip(dry, 0, .8), withered))
+    skin = Skin(color * tone * (1 + .05 * folds)[..., None] if ribs else color * tone,
+                relief + 7 * step(.35, 0, side) + 1.2 * folds + 2 * patch, np.full(size, .34 - .18 * withered) + .04 * patch)
+    return grime(skin, .12 + .18 * withered, seed + 3)
 
 
-def stem_skin(stem_color, seed=0):
-    """A fibrous green stem in the source's flat stem color (0..255)."""
+def stem_skin(stem_color, seed=0, mute=.3):
+    """A stem of scanned fiber in the source's flat stem color (0..255)."""
     shape = (512, 128)
-    fiber, patch = noise(shape, (3, 16), 4, seed), noise(shape, (6, 2), 3, seed + 1)
-    base = np.broadcast_to(muted(np.array(stem_color) / 255, .3), (*shape, 3))
-    color = blend(tint(base, 1 + .16 * fiber + .10 * patch), (.32, .22, .10), step(.6, 1.6, patch) * .5)
-    return Skin(color, 2 * fiber, .35 + .05 * fiber)
+    tone, relief = cut(FIBER, shape, seed, tiling=True)
+    patch = noise(shape, (6, 2), 3, seed + 1)
+    color = blend(muted(np.array(stem_color) / 255, mute) * (1 + .10 * patch)[..., None], (.32, .24, .11), .5 * step(.6, 1.6, patch))
+    return Skin(color * tone, 1.5 * relief, np.full(shape, .3))
 
 
 def stem_rows(shell, pages, tile=40.0):
