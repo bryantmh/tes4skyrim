@@ -4,7 +4,6 @@ See: docs/commentary/tes4_export_redguard.md#guard-voices
 """
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from .record_types.common import escape_value
 from .redguard_dialogue import START_GAME_ENABLED
@@ -12,9 +11,9 @@ from .redguard_dialogue import START_GAME_ENABLED
 
 @dataclass
 class Speaker:
-    """Who says a talk's lines: the condition that tests for them ((CTDA hex, run-on)) and their voice files' folder."""
-    test: tuple
-    folder: Path
+    """Who says a talk's lines: the conditions that test for them [(CTDA hex, run-on)] and their voice files' folders."""
+    tests: list
+    folders: list
 
 
 class Talk:
@@ -29,8 +28,15 @@ class Talk:
                                              f'DATA.Flags={START_GAME_ENABLED}', f'DATA.Priority={quest[2]}']))
 
     def topic(self, edid: str, name: str, kind: int = 0, flags: int = 0) -> str:
-        """A new topic's FormID."""
+        """The FormID of a new topic, or of another talk's of the same name, which this quest joins."""
         fid = self.run.form_id(f'dial:{edid}')
+        shared = next((lines for made, lines in self.run.out['DIAL'] if made == fid), None)
+        if shared:
+            count = next(line for line in shared if line.startswith('QuestCount='))
+            quests = int(count.split('=')[1])
+            shared[shared.index(count)] = f'QuestCount={quests + 1}'
+            shared.append(f'Quest[{quests}]={self.quest}')
+            return fid
         self.run.out['DIAL'].append((fid, [f'EditorID={edid}', 'QuestCount=1', f'Quest[0]={self.quest}',
                                            f'FULL={escape_value(name)}', f'DATA.Type={kind}', f'DATA.Flags={flags}']))
         return fid
@@ -43,10 +49,10 @@ class Talk:
                  f'QSTI.Quest={self.quest}', 'ResponseCount=1', 'Response[0].EmotionType=1',
                  'Response[0].EmotionValue=50', 'Response[0].ResponseNumber=1',
                  f'Response[0].ResponseText={escape_value(self.lines[key]["text"])}', 'Response[0].ActorNotes=',
-                 *([] if voice else ['Response[0].Silent=1']), f'ConditionCount={len(conditions) + 1}']
-        for i, (raw, run_on) in enumerate([self.speaker.test, *conditions]):
+                 *([] if voice else ['Response[0].Silent=1']), f'ConditionCount={len(conditions) + len(self.speaker.tests)}']
+        for i, (raw, run_on) in enumerate([*self.speaker.tests, *conditions]):
             lines += [f'Condition[{i}].Raw={raw}'] + ([f'Condition[{i}].RunOn={run_on}'] if run_on else [])
         self.run.out['INFO'].append((fid, [*lines, *more]))
-        if voice:
-            self.speaker.folder.mkdir(parents=True, exist_ok=True)
-            (self.speaker.folder / f'{self.edid}_{topic[0]}_{fid}_1.wav').write_bytes(voice)
+        for folder in self.speaker.folders if voice else ():
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f'{self.edid}_{topic[0]}_{fid}_1.wav').write_bytes(voice)

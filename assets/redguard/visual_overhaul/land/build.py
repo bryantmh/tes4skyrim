@@ -14,6 +14,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 from asset_convert.texture.image_transcode import encode_dds
+from core.heavy_lock import hold_heavy_lock
 import grounds
 from overhaul_build import OUTPUT, ROOT, publish
 
@@ -52,6 +53,7 @@ def main():
     args = parser.parse_args()
     jobs = [(page, paths) for page, paths in ground_files(args.export).items()
             if not args.pages or page.__name__ in args.pages]
+    hold_heavy_lock("Redguard land pages")
     with ProcessPoolExecutor(min(WORKERS, max(len(jobs), 1))) as pool:
         for files in pool.map(page_files, jobs):
             publish(args.output, files, [])

@@ -45,7 +45,7 @@ from core.worker_budget import free_commit_mb, wait_for_commit
 from source_paths import find_game_path
 from tools.disasm import address_lib
 from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, movie_skip, obs_record, runtime_input, startup_race,
-                        silences, tes4_cases)
+                        runtime_settings, silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
 from tools.live.result_lines import ResultReader
 from PIL import Image
@@ -566,6 +566,7 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
         link(os.path.join(vanilla, name), os.path.join(data, name))
         linked.add(os.path.normcase(os.path.join(data, name)))
     drop_unbuilt_root_files(data, linked)
+    runtime_settings.silence_player(data)
     if BUILD.address_library:
         link(os.path.join(root, 'Data', BUILD.address_library), os.path.join(data, BUILD.address_library))
     copy_runtime_file(BRIDGE_DLL, os.path.join(data, 'SKSE', 'Plugins', 'TESGameBridge.dll'))

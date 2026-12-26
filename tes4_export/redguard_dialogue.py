@@ -21,9 +21,10 @@ from .redguard_greetings import add_greetings
 from .redguard_merchants import wares
 from .redguard_items import form_number
 from .redguard_media import MOVIE_FILE
+from .redguard_player_voice import write_player_voice
 from .redguard_quests import QuestLog
 from .redguard_rig import gesture_state, gestures
-from .redguard_routes import EQ, MAX_ROUTES, Cursor, Talk, follow, menu_items
+from .redguard_routes import EQ, MAX_ROUTES, Cursor, Talk, flag_jumps, follow, menu_items, talk_from
 from .redguard_script import function_names, sentence_case, tag_string
 
 #: TES4 condition functions and flags.
@@ -31,8 +32,8 @@ GET_ITEM_COUNT, GET_IS_ID, GET_GLOBAL_VALUE, GET_HEALTH_PERCENTAGE = 47, 72, 74,
 OR_FLAG, RUN_ON_TARGET = 0x01, 0x02
 #: TES4 CTDA operators by Redguard comparison (=, !=, <, >, <=, >=).
 OPERATORS = (0x00, 0x20, 0x80, 0x40, 0xA0, 0x60)
-#: TES4 INFO DATA.Flags: goodbye. DIAL DATA.Flags: top-level (listed whenever its conditions pass).
-GOODBYE, TOP_LEVEL = 0x01, 0x02
+#: TES4 INFO DATA.Flags: goodbye, and said once. DIAL DATA.Flags: top-level (listed whenever its conditions pass).
+GOODBYE, SAY_ONCE, TOP_LEVEL = 0x01, 0x04, 0x02
 #: TES4 QUST DATA.Flags: start game enabled.
 START_GAME_ENABLED = 0x01
 DIALOGUE_QUEST = 'RGDialogue'
@@ -84,6 +85,10 @@ class Dialogue:
         self.items = people.items
         #: People with more ways through a topic than are kept.
         self.cut = []
+        #: (INFO FormID, tag) of each response Cyrus's own line is the prompt of.
+        self.picked = []
+        #: (person, flag, value) of each talk a flag puts in place of the person's usual one.
+        self.other_talks = []
         #: {actor: {ITEM.INI index: Ware}} of each shop.
         self.shops = {}
         #: (map, marker, facing) every route's LoadWorld leads to; attach places their markers.
@@ -137,17 +142,20 @@ def export_dialogue(run, people, scenes) -> Dialogue:
     print(f'[Redguard.esm] Dialogue: {made} actors, {len(dialogue.topics)} topics, '
           f'{sum(len(t["infos"]) for t in dialogue.topics)} responses; '
           f'assumed: {dict(dialogue.unhandled.most_common(8))}')
+    print(f'[Redguard.esm] Talks a flag puts in place of the usual: {dialogue.other_talks}')
     if dialogue.cut:
         print(f'[Redguard.esm] WARNING: ways through a topic left out (over {MAX_ROUTES}): {dialogue.cut}')
     return dialogue
 
 
-def write_dialogue(dialogue: Dialogue) -> None:
-    """The dialogue's records into `run.out` and its voice files under the run's assets."""
+def write_dialogue(dialogue: Dialogue, her, remarks: dict, out_dir) -> None:
+    """The dialogue's records into `run.out` with `her` lines (HerLines), its voice files, and Cyrus's lines
+    and `remarks` in `out_dir`."""
     write_records(dialogue)
     lead_barter(dialogue.run)
     write_voices(dialogue)
-    print(f'[Redguard.esm] Dialogue written: {len(dialogue.voices)} voiced lines')
+    cyrus = write_player_voice(dialogue.run.library, voice_root(dialogue.run), out_dir, her.write(dialogue.picked), remarks)
+    print(f'[Redguard.esm] Dialogue written: {len(dialogue.voices)} voiced lines, {cyrus} responses to a line Cyrus says')
 
 
 # ----------------------------------------------------------------------------
@@ -167,24 +175,61 @@ class Conversation:
         self.locals = program.locals
         self.speaker = ctda(GET_IS_ID, int(dialogue.people.made[self.actor], 16))
         self.menus, self.pending, self.link_later, self.main = {}, [], [], -1
+        #: The conditions a whole talk is under: the flag that chooses it from the person's others.
+        self.under = []
+        #: The address of the usual talk's start.
+        self.begins = 0
+        #: The menus of a shop's wares, whose topics stand beside the main menu's.
+        self.wares = set()
 
     def build(self) -> bool:
         """Make the conversation's topics; False when none is found."""
         openings = self._openings()
         if self.main < 0:
             return False
+        opened = self._talk(openings)
+        add_greetings(self)
+        self._fill()
+        self._other_talks(self.menus[self.main] + opened)
+        for info, menu in self.link_later:
+            info['choices'] += [t['edid'] for t in self.menus.get(menu, [])]
+        return True
+
+    def _talk(self, openings: list) -> list:
+        """Start the talk whose main menu is `self.main` with its openings; the topics these are on."""
         self.menu_topics(self.main)
         opened = {}
         for route in sorted(openings, key=lambda r: -len(r.conditions)):
             first = next((e for e in route.events if e[0] in ('npc', 'player')), None)
             if first:
                 self.add_path(opened.get(first) or opened.setdefault(first, self._opening(first)), route, self.main)
-        add_greetings(self)
+        return list(opened.values())
+
+    def _fill(self) -> None:
+        """The topics of every menu named so far, and of those they name."""
         while self.pending:
             self._menu(self.pending.pop(0))
-        for info, menu in self.link_later:
-            info['choices'] += [t['edid'] for t in self.menus.get(menu, [])]
-        return True
+
+    def _other_talks(self, usual: list) -> None:
+        """The talks a flag puts in place of the usual one, whose topics `usual` then ask for the flag's other values.
+
+        See: docs/commentary/tes4_export_redguard.md#other-talks
+        """
+        for atom, to in flag_jumps(self.talk.program.body, max(self.talk.starts, default=self.begins)):
+            at = self.talk.index.at.get(talk_from(self.talk, to))
+            found = follow(self.talk, Cursor(at), {atom.key: atom.value}, []) if at else []
+            menus = Counter(r.events[-1][1] for r in found if r.events[-1][0] == 'menu')
+            if not menus or set(menus) & set(self.menus):
+                continue
+            for topic in usual:
+                for info in topic['infos']:
+                    info['conditions'].append(self.condition(atom.negated(), 0))
+            self.main, self.under = menus.most_common(1)[0][0], [[atom]]
+            for route in found:
+                route.conditions = self.under + route.conditions
+            self._talk(found)
+            self._fill()
+            self.d.other_talks.append((self.actor, atom.key, atom.value))
 
     def _opening(self, first: tuple) -> dict:
         """The topic an opening goes on: the speaker's greeting when they speak first, else a main-menu topic
@@ -205,10 +250,10 @@ class Conversation:
             menus = Counter(r.events[-1][1] for r in found if r.events[-1][0] == 'menu')
             openings = openings or found
             if menus:
-                self.main = menus.most_common(1)[0][0]
+                self.main, self.begins = menus.most_common(1)[0][0], entry
                 return found
         if self.talk.index.menus:
-            self.main = min(self.talk.index.menus)
+            self.main = self.begins = min(self.talk.index.menus)
             return [r for r in openings if r.events[-1][0] == 'menu']
         return openings
 
@@ -221,19 +266,23 @@ class Conversation:
 
     def _menu(self, menu: int) -> None:
         """A topic per item of `menu`, a response per route its selection takes."""
-        kind = 'top' if menu == self.main else 'choice'
+        kind = 'top' if menu == self.main or menu in self.wares else 'choice'
         merchant = menu == self.main and 'services' in self.d.people.table['people'].get(self.actor, {}).get('merchant', {})
         for item in menu_items(self.talk, menu):
             stock = wares(self.talk, menu, item) if merchant else {}
             if stock:
                 self.d.shops[self.actor] = stock
-                self._barter(item, self._routes(item, menu))
+                routes = self._routes(item, menu)
+                self._barter(item, routes)
+                self._ask_of_wares(routes)
                 continue
             topic = self.d.topic(f'RG{sanitize(self.actor)}{sanitize(tag_string(item.tag))}',
                                  self.d.text(item.tag) or tag_string(item.tag), kind)
             pick = pick_global(self.actor, menu)
             self.d.globals[('pick', pick)] = (pick, -1)
             routes = self._routes(item, menu)
+            if menu in self.wares:
+                routes = [r for r in routes if any(e[0] == 'player' for e in r.events)]
             if any(r.events[-1][0] == 'bye' for r in routes):
                 self.d.leaves.setdefault(pick, item.index)
             for route in sorted(routes, key=lambda r: -len(r.conditions)):
@@ -247,7 +296,7 @@ class Conversation:
         """Every route choosing `item` of `menu` takes."""
         known = {item.selection_key: item.index}
         known.update({c[0].key: c[0].value for c in item.conditions if len(c) == 1 and c[0].cmp == EQ})
-        return follow(self.talk, item.after.clone(), known, item.conditions, menu)
+        return follow(self.talk, item.after.clone(), known, item.conditions + (self.under if menu == self.main or menu in self.wares else []), menu)
 
     def _barter(self, item, routes: list) -> None:
         """The shop's item as lines of the Barter topic, whose end opens Skyrim's barter menu: Cyrus's line and the
@@ -263,8 +312,22 @@ class Conversation:
         for (player, lines), (effects, met) in said.items():
             shared = [c for c in met[0] if all(c in other for other in met)
                       and not any(a.key.startswith('FN:HaveItem:') for a in c)]
-            topic['infos'].append({'conditions': self.conditions(shared), 'prompt': self.d.text(player), 'lines': list(lines),
+            topic['infos'].append({'conditions': self.conditions(shared), 'prompt': self.d.text(player), 'player': player, 'lines': list(lines),
                                    'script': self.result_script(effects), 'choices': [], 'goodbye': False})
+
+    def _ask_of_wares(self, routes: list) -> None:
+        """What Cyrus asks of a shop's wares: what he says after the first answer, and the menu of the wares, as topics.
+
+        See: docs/commentary/tes4_export_redguard.md#ware-talk
+        """
+        self.wares |= {r.events[-1][1] for r in routes if r.events[-1][0] == 'menu'} - {self.main}
+        for menu in sorted(self.wares):
+            self.menu_topics(menu)
+        for route in routes:
+            for player, lines, effects in route_segments(route.events)[1:]:
+                topic = self.d.topic(f'RG{sanitize(self.actor)}Ask{sanitize(tag_string(player))}', self.d.text(player), 'top')
+                topic['infos'].append({'conditions': self.conditions(route.conditions), 'prompt': self.d.text(player), 'player': player,
+                                       'lines': lines, 'script': self.result_script(effects), 'choices': [], 'goodbye': False, 'once': True})
 
     def add_path(self, topic: dict, route, menu: int, pick: str = '') -> None:
         """A route as responses: the first on `topic`, each later line of Cyrus's in a child topic it offers.
@@ -272,10 +335,10 @@ class Conversation:
         segments = route_segments(route.events)
         owner = topic
         for s, (player, lines, effects) in enumerate(segments):
-            info = {'conditions': self.conditions(route.conditions) if s == 0 else [(self.speaker, '')],
+            info = {'conditions': self.conditions(route.conditions) if s == 0 else [(self.speaker, '')], 'player': player,
                     'prompt': self.d.text(player) if player is not None else None, 'lines': lines,
                     'script': '\r\n'.join(filter(None, (pick if s == 0 else '', self.result_script(effects)))),
-                    'choices': [], 'goodbye': False}
+                    'choices': [], 'goodbye': False, 'once': menu in self.wares}
             owner['infos'].append(info)
             if s < len(segments) - 1:
                 nxt = segments[s + 1][0]
@@ -285,7 +348,7 @@ class Conversation:
                 owner = child
                 continue
             end = route.events[-1]
-            if end[0] == 'menu' and end[1] != self.main:
+            if end[0] == 'menu' and end[1] != self.main and end[1] not in self.wares:
                 self.menu_topics(end[1])
                 self.link_later.append((info, end[1]))
             info['goodbye'] = end[0] == 'bye'
@@ -389,6 +452,8 @@ def write_records(d: Dialogue) -> None:
         for n, info in enumerate(t['infos']):
             fid = run.form_id(f'info:{t["edid"]}:{n}')
             run.out['INFO'].append((fid, _info_lines(d, parent, info, fids)))
+            if info.get('player') is not None:
+                d.picked.append((fid, info['player']))
             d.voices += [(fid, i + 1, tag, t['edid'], info) for i, tag in enumerate(info['lines'])
                          if tag_string(tag) in d.rtx and d.rtx[tag_string(tag)].audio_len]
     for edid, initial in sorted(d.globals.values()):
@@ -409,7 +474,7 @@ def _dial_lines(d: Dialogue, edid: str, name: str, flags: int, sites=(), kind: i
 def _info_lines(d: Dialogue, parent: str, info: dict, fids: dict) -> list:
     """A response's INFO keys."""
     lines = [f'ParentDIAL={parent}', 'DATA.DialogType=0', 'DATA.NextSpeaker=0',
-             f'DATA.Flags={(GOODBYE if info["goodbye"] else 0) | info.get("random", 0)}', f'QSTI.Quest={d.quest}']
+             f'DATA.Flags={(GOODBYE if info["goodbye"] else 0) | (SAY_ONCE if info.get("once") else 0) | info.get("random", 0)}', f'QSTI.Quest={d.quest}']
     if info['prompt']:
         lines.append(f'RNAM={escape_value(info["prompt"])}')
     said = [d.text(tag) or '' for tag in info['lines']] or ['']
@@ -438,26 +503,27 @@ def _quests(d: Dialogue) -> None:
     d.log.write()
 
 
+def voice_root(run) -> Path:
+    """The folder of the plugin's voice files."""
+    return run.meshes.parent / 'sound' / 'voice' / 'Redguard.esm'
+
+
 def voice_folder(run, race: str, female: bool) -> Path:
     """Where the voice files of a race and sex go."""
-    return run.meshes.parent / 'sound' / 'voice' / 'Redguard.esm' / race.title() / ('f' if female else 'm')
+    return voice_root(run) / race.title() / ('f' if female else 'm')
 
 
 def write_voices(d: Dialogue) -> None:
     """Each recorded response line as `sound/voice/Redguard.esm/<race>/<m|f>/<quest>_<topic>_<INFO>_<n>.wav` for
-    its speaker's race and sex. A creature (its voice type its Skyrim template's) says its lines as subtitles.
+    its speaker's race and sex.
 
-    See: docs/commentary/tes4_export_redguard.md#creatures
+    See: docs/commentary/tes4_export_redguard.md#creature-voices
     """
     speakers = {f.upper(): s for s, f in d.people.made.items()}
     unvoiced = 0
     for fid, n, tag, topic, info in d.voices:
         raw = bytes.fromhex(info['conditions'][0][0])
-        voice = d.people.voices.get(speakers[f'{int.from_bytes(raw[12:16], "little"):08X}'])
-        if voice is None:
-            unvoiced += 1
-            continue
-        folder = voice_folder(d.run, *voice)
+        folder = voice_folder(d.run, *d.people.voice_of(speakers[f'{int.from_bytes(raw[12:16], "little"):08X}']))
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f'{DIALOGUE_QUEST}_{topic}_{fid}_{n}.wav').write_bytes(d.run.library.recording(tag_string(tag)))
     if unvoiced:

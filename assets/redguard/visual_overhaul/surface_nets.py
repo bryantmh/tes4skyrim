@@ -5,6 +5,7 @@ import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
+from core.heavy_lock import hold_heavy_lock
 from core.worker_budget import free_memory_mb, worker_count
 
 TILE, BLOCK = 64, 8
@@ -151,6 +152,7 @@ def mesh_form(form, bounds, step):
 
     `form.guide(points)` is a rough distance; tiles farther than `form.reach` from it are skipped.
     """
+    hold_heavy_lock("Redguard sculpt")
     size = TILE * step
     origin = np.floor(np.asarray(bounds[0]) / size).astype(int)
     count = np.ceil(np.asarray(bounds[1]) / size).astype(int) - origin

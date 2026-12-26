@@ -93,24 +93,32 @@ def recorded_voices(library) -> dict:
 
 
 def line_voices(library, config: dict, export: Path) -> dict:
-    """{line key: .wav bytes} of every line that has a voice saying its present words; the others stay subtitles.
-
-    Their hash joins the voice note load_treble wrote in the folder `export`, so changed ones are converted again.
-    """
+    """{line key: .wav bytes} of every line with a voice that says its present words."""
     voices = {**recorded_voices(library), **_pack_voices(config)}
+    note_voices(voices, export)
+    return voices
+
+
+def note_voices(voices: dict, export: Path) -> None:
+    """Add the hash of `voices` to the voice note in the folder `export`, so that changed ones are converted again."""
     digest = hashlib.sha256(b''.join(key.encode() + voices[key] for key in sorted(voices))).hexdigest()
     with (export / VOICE_SOURCE_NAME).open('a', encoding='utf-8') as note:
         note.write(f' {digest}')
-    return voices
 
 
 def _pack_voices(config: dict) -> dict:
     """{line key: .wav bytes} of the pack's lines; {} (reason printed) without it."""
-    path = pinned_pack(PACK_PIN, pack_path(), 'Guard voices', download_allowed(config))
-    if path is None:
+    voices = pack_lines(PACK_PIN, pack_path(), 'Guard voices', config, {line['key']: line['text'] for line in added_lines()})
+    if not voices:
         print('  Added voices: the guards speak of crime, Dreekius of rent, Krisandra and Urik of trade and four pirates greet, in subtitles only in this export.')
+    return voices
+
+
+def pack_lines(pin: Path, path: Path, label: str, config: dict, texts: dict) -> dict:
+    """{key: .wav bytes} of the pinned pack's lines that say their present words, `texts`; {} without the pack."""
+    found = pinned_pack(pin, path, label, download_allowed(config))
+    if found is None:
         return {}
-    with zipfile.ZipFile(path) as pack:
+    with zipfile.ZipFile(found) as pack:
         said = json.loads(pack.read(PLAN_NAME))
-        return {line['key']: pack.read(f'{line["key"]}.wav') for line in added_lines()
-                if said.get(line['key']) == line['text']}
+        return {key: pack.read(f'{key}.wav') for key, text in texts.items() if said.get(key, '').lower() == text.lower()}

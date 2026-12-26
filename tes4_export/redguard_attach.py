@@ -26,6 +26,7 @@ from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
 from .redguard_door_faces import find_spot
 from .redguard_doors import MODEL_DIR, slab_nif
 from .redguard_footprint import floors, footprint, heights, lies_over, seen_from_above
+from .redguard_gremlin import write_gremlin
 from .redguard_groups import PERFORMERS
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
@@ -780,6 +781,7 @@ def write_state(att: Attach) -> None:
     """The quest RGScripts and the lists, globals and Skyrim forms TMRgState reads."""
     s = att.s
     flags = [att.run.form_id(f'glob:{s.dialogue.global_for(f"F{i}", [])}') for i in range(len(s.dialogue.flag_defs))]
+    flags += [att.glob('RGCyrusSilent'), write_gremlin(att.run)]
     items = [s.people.items[i][0] if i in s.people.items else skyrim('XMarker') for i in range(max(s.items) + 1)]
     props = [('Flags', 'object', att.form_list('RGFlags', flags)), ('Items', 'object', att.form_list('RGItems', items)),
              ('KeptItems', 'objects', ','.join(items[i] for i in KEPT_ITEMS)),

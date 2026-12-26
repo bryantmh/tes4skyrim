@@ -50,7 +50,10 @@ COMMON = Path('tes_runtime/common')
 LEGACY = Path('tes_runtime/legacy')
 
 #: Rows no anchor reaches, proven by hand. See: docs/reference/address_library_formats.md#hand-proven
-HAND_PROVEN = {'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
+HAND_PROVEN = {'kAudioManager': {SE_VERSION: 0xbee580, 'VR': 0xc29430},
+               'kSoundHandlePlay': {SE_VERSION: 0xbed530, 'VR': 0xc283e0},
+               'kDialogueTopicClicked': {'VR': 0x8a1a50},
+               'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kArchetypeChecks': {SE_VERSION: 0x2f26050, 'VR': 0x2feab00},
                'kCombatRangedItem': {SE_VERSION: 0x7784a0, 'VR': 0x7a37f0},
                'kIsGodMode': {SE_VERSION: 0x6a2fc0, 'VR': 0x6c38a0},

@@ -863,6 +863,9 @@ ordering around it is load-bearing in two places:
 - **Prune AFTER conversion, never before.** A job that fails never writes its
   output; pruning first would delete the previous run's still-usable file and
   leave nothing in its place.
+- **Keep the `.xwm` of a line whose lip track failed.** `finish_voice` writes such a line as
+  `.xwm` while the run had asked for a `.fuz`, so until 2026-12-26 the prune deleted the file the
+  same run had just written and the speaker was silent (one of Redguard's 7,026 lines).
 
 ## <a id="which-ffmpeg-a-run-uses"></a>Which ffmpeg a run uses
 

@@ -69,6 +69,7 @@ from .actors.radiation_falloutnv import create_radiation_records
 from .actors.water_source_falloutnv import attach_water_sources
 from .actors.stat_factions import create_stat_factions
 from .actors.special_falloutnv import index_constant_globals
+from .record_types.race_copied import build_copied_races
 from .record_types.race_falloutnv import build_races
 from .record_types.race_parts import write_race_parts
 from .record_types.recipe_falloutnv import create_recipe_benches, create_recipes
@@ -99,6 +100,7 @@ from script_convert.constants import TALKING_LISTS_PROPERTY
 from .dialogue.talking_as_falloutnv import TALKING_LIST
 from .dialogue.scripted_greetings import GreetingIndex, plan_scripted_greetings
 from .dialogue.talking_lists_falloutnv import build_talking_lists
+from .dialogue.template_voices import load_template_voices
 from .dialogue.conversation_scenes_falloutnv import plan_conversations
 from .dialogue.converter import build_npc_to_vtyp_map
 from .dialogue.force_greets import dial_index, write_force_greet_quest
@@ -410,6 +412,7 @@ def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _st
                                         ctx.master_export if ctx else None)
     from .record_types.actor_common import set_npc_voice_map
     set_npc_voice_map(npc_to_vtyp)
+    print(f"  Actors with their template's voice: {load_template_voices(by_type.get('NPC_', []), getattr(ctx, 'master_index', None))}")
     talking_lists = build_talking_lists(by_type, writer, npc_to_vtyp)
     if talking_lists:
         WELL_KNOWN_PROPERTIES[TALKING_LISTS_PROPERTY] = talking_lists
@@ -1127,6 +1130,7 @@ def _prescan_outfits_hair_skin(by_type: dict, ctx, export_dir: str, writer):
     n_races = build_races(by_type, writer)
     if n_races:
         print(f"  Fallout races: {n_races} written as races of their own")
+    build_copied_races(by_type, writer)
     _measure_morrowind_heads(by_type, ctx, export_dir)
 
 

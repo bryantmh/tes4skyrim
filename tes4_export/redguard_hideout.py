@@ -16,5 +16,5 @@ def export_hideout(run, people, lines: list, voices: dict) -> None:
     greeting = (SHARED['greeting'], run.form_id(f'dial:{SHARED["greeting"]}'))
     for line in lines:
         who = line['who']
-        talk.speaker = Speaker((ctda(GET_IS_ID, int(people.made[who], 16)), ''), voice_folder(run, *people.voices[who]))
+        talk.speaker = Speaker([(ctda(GET_IS_ID, int(people.made[who], 16)), '')], [voice_folder(run, *people.voices[who])])
         talk.say(line['key'], f'info:{line["key"]}', greeting, 0, [])

@@ -24,6 +24,8 @@ namespace tesruntime::ids {
 // runtime's table. GetPositionX/Y are shared: common/engine_ids.h.
 constexpr std::uint64_t kGetPlayer = 55469;
 constexpr std::uint64_t kRefGetParentCell = 56632;
+// Actor.GetRace (0x9f5340).
+constexpr std::uint64_t kActorGetRace = 54930;
 constexpr std::uint64_t kRefGetWorldSpace = 56636;
 constexpr std::uint64_t kRefIsDisabled = 56639;
 constexpr std::uint64_t kCellIsInterior = 56056;
@@ -458,6 +460,19 @@ constexpr std::size_t kOffBoxBody = 0x10;
 constexpr std::size_t kOffBoxButtonCount = 0x30;
 constexpr std::uint64_t kDialogueTopicClicked = 51509;
 constexpr std::uint64_t kDialogueCloseMenu = 51511;
+// The player's own voice (legacy/player_voice.cpp). TopicClicked calls SelectTopic, then 35283 (0x5e0f10) to start what
+// the node at +0x18 selected; 'SkipText' (0x914840) calls 35290 (0x5e1ba0), both under the lock at manager +0x40.
+// A sound file is played as 0x551ba0 does: its BSResource::ID made from the path (0xd0f4c0), a handle built from that
+// (0xcb0ff0) on the audio manager (0xcb0490), then Play (0xcaf450), Stop (0xcaf520) or a category (0xcaf610).
+constexpr std::uint64_t kDialogueSkipText = 51508;
+constexpr std::uint64_t kStartTopic = 35283;
+constexpr std::uint64_t kSkipResponse = 35290;
+constexpr std::uint64_t kResourceIdFromPath = 69971;
+constexpr std::uint64_t kAudioManager = 67652;
+constexpr std::uint64_t kBuildSoundFromFile = 67664;
+constexpr std::uint64_t kSoundHandlePlay = 67616;
+constexpr std::uint64_t kSoundHandleStop = 67619;
+constexpr std::uint64_t kSoundHandleCategory = 67623;
 constexpr std::uint64_t kMessageBoxButtonPress = 52279;
 constexpr std::size_t kOffFxHandler = 0x18;
 constexpr std::size_t kOffFxArgs = 0x28;

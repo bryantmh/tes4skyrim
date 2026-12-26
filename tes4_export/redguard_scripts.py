@@ -22,6 +22,7 @@ from .redguard_doors import PEOPLE, door_actors
 from .redguard_groups import PERFORMERS, clips, push_name
 from .redguard_rig import CAST, RIGGED
 from .redguard_greetings import is_greeting
+from .redguard_items import description_tags
 from .redguard_papyrus import Translator, def_info, load_library
 from .redguard_routes import talk_starts
 from .redguard_script import function_names, sentence_case, tag_string
@@ -100,10 +101,9 @@ class Scripts:
         return self.pictures.index(rel)
 
     def item_text(self, item: int) -> str:
-        """An item's description line, '' when it has none."""
-        tag = self.items.get(item, {}).get('description', '')
-        entry = self.rtx.get(tag) or next((e for t, e in self.rtx.items() if t.lower() == tag.lower()), None)
-        return sentence_case(entry.text, self.dialogue.nouns) if entry and len(tag) == 4 else ''
+        """The first line of what an item's close-up says, '' when it has none."""
+        tags = description_tags(self.rtx, item, self.items.get(item, {}))
+        return sentence_case(self.rtx[tags[0]].text, self.dialogue.nouns) if tags else ''
 
 
 class SceneContext:

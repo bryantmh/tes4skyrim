@@ -59,6 +59,7 @@ GLOBALS = (
     ("ConditionRepairKey", "LegacyRuntime_ConditionRepairKey", 0x0100080A),
     ("GunsBashKey", "LegacyRuntime_GunsBashKey", 0x01000813),
     ("QuestMarkers", "LegacyRuntime_QuestMarkers", 0x01000814),
+    ("PlayerVoice", "LegacyRuntime_PlayerVoice", 0x01000815),
 )
 
 #: The archive paths of the plugin, its .seq and the compiled script.

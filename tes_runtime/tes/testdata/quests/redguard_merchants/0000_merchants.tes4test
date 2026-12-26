@@ -1,7 +1,7 @@
 # Redguard's three shopkeepers trade through Skyrim's barter menu: Gerrick (general goods, RGGERRICKS), Falicia (the
 # Mage's Guild's potions, RGMGUILD) and J'ffer (books, RGJFFERS). Each keeps Cyrus's own line for it and their own
 # answer; the menu opens when the answer ends. The second `talk` takes an open conversation as it is; when the engine
-# dropped it as it opened (3% at test speed), Cyrus presses use again.
+# dropped it as it opened (3% at test speed), Cyrus presses use again. The talk of each ware stands beside the shop.
 
 case gerrick_barter
 run
@@ -15,6 +15,12 @@ hear 600 RGGERRICK What do you need
 wait 90
 shot gerrick_shop -- what Gerrick's shop offers Cyrus
 close BarterMenu
+run
+player.AddItem "gold_001" 100
+ask "The shovel over there -- how much?"
+hear 600 RGGERRICK A sturdy shovel
+ask "I'll Take it."
+until 600 player.GetItemCount RGItem43Shovel == 1
 bye
 end
 
@@ -29,6 +35,13 @@ hear 600 RGFALICIA Magical potions
 wait 90
 shot falicia_shop -- what the Mage's Guild offers Cyrus
 close BarterMenu
+run
+player.AddItem "gold_001" 100
+ask "What potions do you have?"
+hear 600 RGFALICIA potions of ironskin
+ask "I'm going to need a potion of ironskin."
+hear 600 RGFALICIA Gold please
+ask "Not right now."
 bye
 end
 
@@ -43,6 +56,12 @@ hear 600 RGJFFER wisdom and folly
 wait 90
 shot jffer_shop -- what J'ffer's shop offers Cyrus
 close BarterMenu
+run
+player.AddItem "gold_001" 100
+ask "Is flora of Hammerfell worth buying?"
+hear 600 RGJFFER The authoritative work
+ask "I'll have to think about it."
+hear 600 RGJFFER As you wish
 bye
 end
 

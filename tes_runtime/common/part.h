@@ -51,5 +51,6 @@ const Part& ConditionPart();
 const Part& SpellmakingPart();
 const Part& LockSpellsPart();
 const Part& QuestMarkersPart();
+const Part& PlayerVoicePart();
 
 }  // namespace tesruntime

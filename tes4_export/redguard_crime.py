@@ -172,7 +172,7 @@ def _prison_markers(run, cell: str, placed: dict) -> None:
 def guard_talk(run, dialogue, voices: dict) -> Talk:
     """The town guards' talk of crime, each line asking for their class."""
     voice = next(voice for script, voice in dialogue.people.voices.items() if script in TOWN_GUARDS)
-    speaker = Speaker((ctda(GET_IS_CLASS, int(run.form_id(GUARD_CLASS), 16)), ''), voice_folder(run, *voice))
+    speaker = Speaker([(ctda(GET_IS_CLASS, int(run.form_id(GUARD_CLASS), 16)), '')], [voice_folder(run, *voice)])
     return Talk(run, CRIME_QUEST, speaker, crime_lines(), voices)
 
 

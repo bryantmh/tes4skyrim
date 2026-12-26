@@ -92,10 +92,11 @@ class Names:
 
     def from_tes4(self, hex_id: str) -> int:
         """The runtime FormID of a TES4 FormID of the plugin under test (the last
-        converted one loaded); a converted record keeps its low 24 bits."""
+        converted one loaded); a converted record keeps its low 24 bits, and the
+        player is the same reference in every game."""
         fid = int(hex_id, 16)
-        if not self.tes4_slots:
-            return 0
+        if not self.tes4_slots or fid == PLAYER:
+            return fid if fid == PLAYER else 0
         return (self.tes4_slots[min(fid >> 24, len(self.tes4_slots) - 1)] << 24) | (fid & 0xFFFFFF)
 
     def runtime(self, name: str) -> int:

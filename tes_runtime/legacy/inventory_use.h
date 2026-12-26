@@ -14,6 +14,9 @@ using UseItemFn = bool (*)(void* form);
 // Adds a handler and swaps the callback in with the first one. False when an address is missing.
 bool OnInventoryUse(UseItemFn handler);
 
+// The item the open inventory has highlighted, or null. Works once a handler was added.
+void* HighlightedItem();
+
 // Does what a click on `form` in the inventory does; false when no handler takes it.
 bool UseItem(void* form);
 

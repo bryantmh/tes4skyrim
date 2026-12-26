@@ -33,6 +33,8 @@ REAGENTS = json.loads(Path(__file__).with_name('redguard_ingredients.json').read
 SKYRIM_ITEMS = json.loads(Path(__file__).with_name('redguard_skyrim_items.json').read_text(encoding='utf-8'))
 #: The items that are a Skyrim.esm form, by index. The torch: one lights fires with it in hand, as only a LIGH is held.
 SKYRIM_OWN = {**REAGENTS['skyrim'], '45': 'Torch01'}
+#: What the Examine view says of an item with more to it than its description (the engine's own list).
+SEQUENCES = {36: ('cibe', 'cibl'), 53: tuple(f'iij{n}' for n in range(2, 9)), 55: ('cikj', *(f'ny{n:02d}' for n in range(1, 12)))}
 #: Teaches no skill.
 TEACHES_NOTHING = 255
 
@@ -100,11 +102,17 @@ def _rtx_text(rtx: dict, tag: str):
     return next((e.text for t, e in rtx.items() if t.lower() == tag.lower()), None) if len(tag) == 4 else None
 
 
+def description_tags(rtx: dict, index: int, fields: dict) -> list:
+    """The RTX tags of what Cyrus reads or says as he examines an item, in order."""
+    known = {tag.lower(): tag for tag in rtx}
+    return [known[tag.lower()] for tag in SEQUENCES.get(index, (fields.get('description', ''),)) if tag.lower() in known]
+
+
 def _make_item(run, index: int, fields: dict, nouns: set, shown: str) -> tuple:
     """The item's record by kind, named `shown` to the player; (FormID, EditorID)."""
     rtx = run.library.rtx_entries()
     name = item_name(rtx, index, fields)
-    description = sentence_case(_rtx_text(rtx, fields.get('description', '')) or '', nouns)
+    description = '<br><br>'.join(sentence_case(rtx[tag].text, nouns) for tag in description_tags(rtx, index, fields))
     edid = f'RGItem{index:02d}{re.sub(r"[^A-Za-z0-9]", "", name)}'
     usable = fields.get('use_script', '').upper() not in ('', NO_USE)
     fid = run.form_id(f'item:{index}')

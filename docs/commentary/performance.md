@@ -879,7 +879,8 @@ randomised `hash()` never reaches an id.
 <a id="one-heavy-job-at-a-time"></a>
 
 **Code:** `core/heavy_lock.py`, called from `convert.py:_run_steps` (and the patch
-build) and `tools/release/create_lod.py:main`.
+build) and `tools/release/create_lod.py:main`; the Redguard asset scripts call it where their work starts
+(`guard_voices/build.py:stage`, `surface_nets.py:mesh_form`, `cage_sculpt.py:cage_distance`, `remodel.py`).
 
 Two pooled stages at once exhaust RAM on a 32 GB box. On 2026-09-26 a
 Morrowind_ob navmesh pool (29 workers) died as `BrokenProcessPool` beside
@@ -887,6 +888,10 @@ another session's Nehrim import. A TR_Mainland import then lost 33 ENCH
 records to bare `MemoryError`s (an empty message in the log) and its pool died
 the same way. The written rule ("check load first") did not stop agents from
 launching blind, so the check is now mechanical.
+
+**Anything with a pool, a GPU model or a Blender bake takes it, not only converter stages.** On 2026-12-26 a voice
+script outside the lock held 18 GB of commit (PyTorch's GPU cache counts as Windows commit) beside another session's
+build, which left the machine 2.5 GB.
 
 `hold_heavy_lock` takes the named mutex `Local\TESConversionHeavyJob` for the
 rest of the process. A second `convert.py` or LOD bake WAITS instead of

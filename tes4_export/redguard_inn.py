@@ -188,7 +188,7 @@ def _base(run, kind: str, edid: str, rel: str, *more) -> str:
 
 def _rent_talk(run, people, lines: list, voices: dict) -> None:
     """Dreekius's answers to being asked for a room: rented already, too little gold, or yours for a day."""
-    speaker = Speaker((ctda(GET_IS_ID, int(people.made[KEEPER], 16)), ''), voice_folder(run, *people.voices[KEEPER]))
+    speaker = Speaker([(ctda(GET_IS_ID, int(people.made[KEEPER], 16)), '')], [voice_folder(run, *people.voices[KEEPER])])
     talk = Talk(run, INN_QUEST, speaker, lines, voices)
     topic = ('RGRentRoom', talk.topic('RGRentRoom', f"I'd like to rent a room. ({RENT} gold)", flags=TOP_LEVEL))
 

@@ -181,7 +181,7 @@ Function LetGo()
   RG.SetHanging(None)
   Game.GetPlayer().StopTranslation()
   If !RG.LockedOut()
-    Game.EnablePlayerControls()
+    RG.LetGo()
   EndIf
   RegisterForSingleUpdate(0.5)
 EndFunction

@@ -860,7 +860,11 @@ Redguard sells through its talk menus: "Buy items", a ware, "Buy", and the scrip
 item. The user asked for Skyrim's own trade instead (2026-12-22). A person with `merchant` in
 `redguard_actors.json` (Gerrick, Falicia, J'ffer) keeps Cyrus's line and their recorded answer, as a line of
 Oblivion's Barter topic (DIAL 0x10F), so the importer's [vendor path](tes5_import_actors.md#vendor-factions) makes
-them a vendor and the line ends in the barter menu. The buying menus behind it are not exported.
+them a vendor and the line ends in the barter menu.
+
+<a id="ware-talk"></a>**The talk of the wares** stands beside it (until 2026-12-26 these 53 recorded lines were left out). The menu of
+the wares becomes topics of the shopkeeper's main menu, each asked once: Cyrus asks ("How much for a torch?"), the keeper praises
+the ware, and he takes it at Redguard's price or thinks about it. What a ware's menu offers as "Back" has nothing to say and is no topic.
 
 - **Stock** is what those menus can really sell (`wares`): each choice is followed with the variables the ones
   before it set, to a route that gives an item for gold. Falicia's code can also sell the ring of invisibility and
@@ -1413,6 +1417,63 @@ blades, discs of 72, killed at 112, which covers the whole floor of the third ri
 clear of the nearest (r222). Redguard tests the model itself: the catacombs' CTBLADE1
 claws (`cc#44clw.nif`, 184 long and 2 thick) sweep at the rune platform's ring and hit a player on it, never one on
 the rune's raised center 78 above, whom a distance-only test killed (rg-98).
+
+### <a id="gremlin"></a>The gremlin
+
+**Code:** `tes4_export/redguard_gremlin.py`, `tes5_import/record_types/race_copied.py`, `TMRgState.PushPlayer`
+
+Archmage Jaganvir's spell makes a gremlin of Cyrus until Joto undoes it (`PushPlayer('gremlin')` in MGUILD's SCENE4,
+`PopPlayer` in JAILINT's JOTO). Until 2026-12-26 it did nothing: the race it put on him was never filled in (it was meant to be
+Dragonborn's Riekling, and Redguard.esm has no DLC for a master), and the case checked only the story flag.
+
+- **The body** is Redguard's own (`GREMA001`, 34 units high) as a race copied from RedguardRace. Skyrim's player animations
+  move him: a bone's scale in a race's skeleton.nif outlasts every animation (measured on the running player, 2026-12-26), so
+  `SIZES` gives him his large head, short arms and long trunk on Skyrim's bones, and the race's height (.171) the rest.
+- **The camera** in third person hangs on `Camera3rd [Cam3]`, unscaled: he was filmed from 111 up, 10 under that bone's 121,
+  and stood below the picture. Another height for the bone in his skeleton changes nothing: every animation places it.
+  `LowCamera` moves Skyrim's own `fOverShoulderPosX` and `Z` by 25 and 80 (SKSE's `UpdateThirdPerson` applies them), and back.
+- **His hands in first person** are a mesh of their own on the bones of Skyrim's own bodies (`1stperson.nif`, the armature's
+  `MOD4`/`MOD5`): first person has a person's skeleton whatever the race, and his body's mesh, bound to his own, tore on it. The
+  race's height still shrinks that skeleton, so his fists hung 4 units from the eye and were cut open by what the game leaves out near
+  it. `FullArms` gives `NPC LookNode [Look]`, which all of it hangs on and which stands at the eye, the size 1 / .171: the arms are a
+  person's size and the view does not move (measured on the running game, 2026-12-26). Every load makes the skeleton anew, so
+  `GremlinTick` sets it again.
+- **His jump** is Cyrus's: Skyrim multiplies a jump by the jumper's height, 13 units for him, and the Jail's ledge is 64 up. His
+  race carries an ability, `RGGremlinLeap`, whose jump effect (as the jump potion's) undoes it.
+- **His pace** is Cyrus's too (`attr_forward_speed` 20, `attr_forward_walk` 8 for both), and Skyrim multiplies that by height as
+  well: he ran 57 units a second and fell short of the Jail's ledge. The ability's second effect (`TESPace`, `SpeedMult` + 485)
+  undoes it: measured in game, his speed follows `SpeedMult` exactly, and his stride looks right at 585.
+- **The race is the last of the flag list** (`RGFlags`), which every save already holds: a script running in a save never
+  gets a property added since, so a property for the race stayed empty in an older game (2026-12-26).
+- **Hands empty.** His 29 animation groups (Cyrus has 152) hold no weapon, torch, flask or fight. What Cyrus wears and holds
+  comes off and goes back on with his body; the inventory stays open.
+- **Back again.** Joto's `PopPlayer` stands in the middle of his talk, of which the dialogue keeps only what it says, gives and sets: until
+  2026-12-26 Cyrus left the Jail as a gremlin. `GremlinTick` gives him his body back when the talk clears flag 3 (`gremlin`).
+- **Water kills him**, as UESP says of Redguard.
+
+### <a id="her-lines"></a>Lines said to a woman
+
+**Code:** `tes4_export/redguard_her.py`, `redguard_her_lines.json`, `assets/redguard/her_voices/`
+
+Redguard's player is a man, and 145 lines say so: "sir", "brother", "he", "my boy". Each response that holds one gets a twin with her
+words (`redguard_her_lines.json` holds the pairs, his and hers, by RTX tag), and `GetPCIsSex` decides between the two, as
+Skyrim's own dialogue does it: his copy asks for a man, the twin for a woman, each after the response's other conditions. A
+line the player picks changes the same way. The fact that he is Iszara's brother becomes that she is her sister.
+
+**Her recordings** keep the original wherever they can: the sentence that changes is spoken again in the character's own
+cloned voice, eight times, and only the changed words of a take go into Redguard's recording (`her_voices/splice.py`). The take
+gets the recording's balance of tones and loudness. A cut lies in the quiet beside the word, or where the two sound most alike in
+tone and pitch; a neighboring word goes too only where that saves 2 dB of difference at the join. The best take has the least
+difference at its joins and in pitch, with its words heard and the voice alike. Whole sentences were replaced until 2026-12-26. They ship as a pack (`redguard_her_voices.json` pins it). Without the pack a twin is shown and silent.
+
+### <a id="coc-markers"></a>Where `coc` lands
+
+**Code:** `tes4_export/redguard_doors.py` (`coc_markers`)
+
+`coc` goes to an interior's `COCMarkerHeading` (Skyrim.esm 0x32; 366 of Skyrim's 590 interiors hold exactly one). Without it any
+marker will do, and which one changes with the load order: until 2026-12-26 `coc RGMGUILD` could land on one of the scene's own
+markers that lie off the map (16 in RGCATACOMB, RGMGUILD and RGTEMPLE, held at -28000), in the void. Making those plain markers
+did not help: `coc` then took a plain one. Each interior with a door into it now has a COC marker where the first such door leads.
 
 ### <a id="new-game"></a>New game
 
@@ -2074,6 +2135,25 @@ their death, resurrect and yield; essential, they never died, and the League hid
 A double's script counts for its person: Richton's last fight is `RICHTONP`'s, and until 2026-12-24 that name was not
 looked up, so Richton stayed essential and the game could not be won.
 
+### <a id="shouts"></a>Shouts
+
+**Code:** `tes4_export/redguard_shouts.py`
+
+`COMBAT.INI` lists 379 taunts, `[tauntNN]`, each with a type (its comments name the twelve) and an RTX label. Who says
+which is in the scene file: the ninth short of an actor's 30-byte `RAEX` record is its first taunt, and its attribute
+`attr_num_taunts` how many follow (the town's guards share 50 to 149, each island thug has his own twenty). None of the
+281 recordings only these name was exported until 2026-12-26: every fight was silent.
+
+Each becomes a random line of the Skyrim combat topic its type stands for, under the quest `RGShouts`, asking for any
+of the people who share the range: begin combat `NOTC`, attack `ATCK`, hurt `HIT_`, defend `BLOC`, death `DETH`, after a
+kill `COTN`; hitting the opponent and the talk while moving are taunts (`TAUT`), and so are cutting in on a friend's
+fight and handing it over, which need a friend there (`GetCombatGroupMemberCount` over 1).
+
+<a id="creature-voices"></a>**A creature's lines.** A creature stands on another game's actor and has that actor's voice
+type, so its recordings go in the source folder `creature` and the import files each under the voice types its template
+can have (`tes5_import/dialogue/template_voices.py` follows `TPLT` and leveled lists to `VTCK`). Until 2026-12-26 they
+were subtitles only, Barbas's and Clavicus Vile's talk included.
+
 ### <a id="creatures"></a>Creatures
 
 Redguard's own creature models are not converted, so each kind stands on Skyrim's nearest creature (`creatures` in
@@ -2106,8 +2186,7 @@ unaggressive AI data and takes no AI packages. Inherited, Clavicus Vile kept
 the day of the Skyrim child he stands on and walked out of his realm to a house
 in the Reach. Every script of the kind is placed on it, carrying its
 own script on its reference. A creature that talks (Barbas, Clavicus Vile)
-has its template's voice type, which no recording is filed under (the
-recordings go by race folder), so its lines show as subtitles only. Its lines
+has its template's voice type, and its recordings are filed under that ([voices](#creature-voices)). Its lines
 name it by `GetIsID` and take no voice gate (`build_npc_to_vtyp_map`): gated on
 a voice type guessed from a race it doesn't have, none of them could be said,
 and Vile answered with a Skyrim child's small talk. The Xivilai's race has no
@@ -2333,6 +2412,13 @@ more). A variable three or more constants are written to records a choice (the g
 only have Cyrus say his pick again are skipped, or they would multiply the routes sixfold for each word. At most 200
 routes are kept a topic (`MAX_ROUTES`; 24 cut talks short unnoticed), and the export warns with the names of the people
 whose talk was cut.
+
+<a id="other-talks"></a>**A flag can put another talk in place of the usual one.** Nine people outdoors have a second talk for the gremlin:
+`if gremlin = 1` jumps past the usual talk's start to a menu of its own (Cyrus's six words, and "Joto Magic Please Iszara!"
+once he knows it). Only the first start that reached a menu was exported until 2026-12-26, so no one had a word for the
+gremlin. A jump under one flag's `if` that leads to menus the usual talk never reaches starts such a talk; its topics ask for
+the flag, and the usual talk's for its other values. The jump may come before any of the talk's starts, not only the
+first: Avik's ("Would the little one like a song?") follows his and was missed until 2026-12-26.
 
 <a id="talk-starts"></a>**Where a talk starts.** Every menu of a person's script
 is a conversation: Redguard shows all script menus as the same row of

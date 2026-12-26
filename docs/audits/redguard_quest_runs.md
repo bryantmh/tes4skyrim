@@ -420,8 +420,12 @@ its far edge and a second leap.
 - **r326 (12-26, to 01:00): a clean new game with both fixes, 172 of 172. The user counts the main quest as complete with it.**
 - r327 (new game) linked an archive caught in the middle of another session's build, without one compiled script: nothing ran, no finding.
 - r328 (new game, the 01:10 build with other sessions' work in it) passed 52 and stopped at `jail_window`, 3 of 3 again from the
-  checkpoint: OPEN, the new gremlin body (race height .171) jumps 8 instead of 76, as Skyrim scales a jump by size, and cannot get
-  into the Jail. With the session that makes the gremlin; the whole quest has to pass once more on its fixed build.
+  checkpoint. FIXED 12-26: Skyrim scales a jump and a run by the body's height (.171), so the gremlin jumped 8 instead of 76 and ran
+  57 units a second. Its race carries an ability that undoes both ([the gremlin](../commentary/tes4_export_redguard.md#gremlin)); the
+  harness's own jump correction left out the body's scale too. `joto` left Cyrus a gremlin for good, a talk's end having dropped
+  `PopPlayer`: he changes back as flag 3 clears. 3/3 each: `falicia_gremlin` (now with Mariah's talk to the gremlin), `jail_window`,
+  `joto`, `jail_dram`, `jail_out`. Seen in game: first and third person, idle, run, sneak, hop, gear coming off, death in the sea
+  and Cyrus's own camera after the load. The whole quest has not been run from a new game on this build.
 
 ## Open side findings (12-23)
 - FIXED 12-25: the catacombs' 35 rats left `PathToReference` calls waiting for good (130, later 535): one call for each walker
@@ -485,6 +489,8 @@ Whiterun), so `press 5 Ready Weapon` lowers them; Siona as the victim (the brawl
 - 12-25, seen in game: the player uses every station in the right pose; Skyrim's housecarls, left to sandbox, use the grindstone,
   workbench, anvil, smelter and campfire by themselves. None chose the enchanting table in 36 s. Redguard's own people never
   use one: their scripts place them. In the palace the guards must be calm first, as Skyrim allows no furniture in a fight.
+- 12-26: the [talk of the wares](../commentary/tes4_export_redguard.md#ware-talk) is back beside the barter menu (53 recorded lines had
+  gone with the buying menus): the three barter cases now ask for a shovel and buy it, for ironskin, and for the Flora of Hammerfell.
 
 ## Journal -- 🟢 13 quests in place of Cyrus's Log (2026-12-23)
 - `RGCyrusLog` is gone: its 138 entries are stages of 13 `RGQuest*` quests ([log quests](../commentary/tes4_export_redguard.md#log-quests)).

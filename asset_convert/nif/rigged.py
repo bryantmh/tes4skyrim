@@ -41,7 +41,8 @@ class Rig:
 
     `weigh(points)` gives (points, bones) shares; `turns` holds each moving bone's (frames, 4) w, x, y, z quaternions,
     relative to its parent, at `times` in seconds. `clips` holds the {name: Motion} a script plays instead. `rests` holds
-    the {bone: its axes as rows} of bones that do not rest square, for a skin worn on someone else's skeleton.
+    the {bone: its axes as rows} of bones that do not rest square, for a skin worn on someone else's skeleton; `sizes` the
+    {bone: scale} of those that are not at size 1.
     """
 
     pivots: dict
@@ -51,6 +52,7 @@ class Rig:
     times: np.ndarray = None
     clips: dict = field(default_factory=dict)
     rests: dict = field(default_factory=dict)
+    sizes: dict = field(default_factory=dict)
 
 
 def quaternion(axis, degrees):
@@ -149,11 +151,11 @@ def skinned_to(shape, root, bones, rig):
         skin.bones[i], part = node, bound.bone_list[i]
         moved, rest = part.skin_transform, np.asarray(rig.rests.get(name, np.eye(3)), float)
         set_matrix(moved.rotation, rest.T)
-        moved.scale = 1.0
-        moved.translation.x, moved.translation.y, moved.translation.z = map(float, -rest @ rig.pivots[name])
+        moved.scale = 1.0 / rig.sizes.get(name, 1.0)
+        moved.translation.x, moved.translation.y, moved.translation.z = map(float, -rest @ rig.pivots[name] * moved.scale)
         held = np.flatnonzero(shares[:, i])
         part.num_vertices = len(held)
-        enclose(part, (points[held] - np.asarray(rig.pivots[name], float)) @ rest.T)
+        enclose(part, (points[held] - np.asarray(rig.pivots[name], float)) @ rest.T * moved.scale)
         part.vertex_weights.update_size()
         for entry, index in zip(part.vertex_weights, held.tolist()):
             entry.index, entry.weight = index, float(shares[index, i])

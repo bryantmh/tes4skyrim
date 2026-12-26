@@ -36,6 +36,7 @@ def framed(bridge: Bridge, path: str, subject: tuple) -> str:
     """Saves one frame of `subject` (ref, view, dist) with the world frozen while the camera is placed; `path`.
 
     The first frame asked for can be one drawn before the camera moved, so the second is kept."""
+    look.show_body(bridge, subject[0], True)
     look.free_camera(bridge, freeze=True)
     try:
         look.aim(bridge, *subject)
@@ -43,6 +44,7 @@ def framed(bridge: Bridge, path: str, subject: tuple) -> str:
         return frame(bridge, path)
     finally:
         look.release(bridge)
+        look.show_body(bridge, subject[0], False)
 
 
 def burst(bridge: Bridge, stem: str, count: int, every: float) -> list:
@@ -62,6 +64,7 @@ def clip(bridge: Bridge, path: str, seconds: float, fps: float, subject: tuple =
     os.makedirs(folder, exist_ok=True)
     started, stamps, frames = time.time(), [], []
     if subject:
+        look.show_body(bridge, subject[0], True)
         look.free_camera(bridge, freeze=False)
     while time.time() - started < seconds:
         tick = time.time()
@@ -72,6 +75,7 @@ def clip(bridge: Bridge, path: str, seconds: float, fps: float, subject: tuple =
         time.sleep(max(0.0, 1.0 / fps - (time.time() - tick)))
     if subject:
         look.release(bridge)
+        look.show_body(bridge, subject[0], False)
     write_gif(frames, stamps, path)
     for name in frames:
         os.remove(name)

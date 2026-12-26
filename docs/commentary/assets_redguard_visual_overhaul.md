@@ -632,6 +632,22 @@ against ESO's Sea Sload: drawn folds, leathery plates and pores in the sculpt, a
 - Fur is strips of drawn hairs with see-through tips, as Skyrim's fur trims are; sculpted tufts read as spikes.
 - `Drawn` sculpts have no source model below them; the first stroke clears the clay (`bare`).
 
+### <a id="gremlin"></a>The gremlin
+
+**Code:** `gremlin/head.py`, `gremlin/body.py`, `gremlin/hands.py`, `gremlin/build.py`
+
+What Jaganvir makes of Cyrus, on [the skeleton of his race](tes4_export_redguard.md#gremlin). The guide is his own model
+(`GREMA001`), drawn with its textures on that skeleton: brown-orange skin, a short open crimson vest with a dark scalloped hem, a
+pot belly with a navel, a big bare rump, thin legs, long splayed clawed feet, tiny arms, tall pointed ears, large pale eyes, a
+sharp nose and bright yellow lower teeth. UESP adds the large feet and hands too small for a man's tools.
+
+- He is sculpted at a person's height, where his resized bones stand; the race's height makes him 34 units high in the game.
+- The vest is bound to the trunk's bones alone, so an arm that swings never pulls it along.
+- What he sees of himself (`gremlin/hands.py`) is sculpted on a person's arm bones, for
+  [first person](tes4_export_redguard.md#gremlin): three fingers and a thumb, the middle one on the bones of a person's middle
+  and ring fingers. The claws are short: at 2.6 units they came out of the back of a closed fist.
+- Lids are a shell round the eyeball with an almond cut out of it (`opening`); rolls laid over the eye read as sausages.
+
 ### <a id="ngasta-motion"></a>How N'Gasta moves
 
 **Code:** `tes4_export/redguard_rig.py`, `sload/build.py`, `npc.py` (`RIG`), `TMRgSoup.S_PushCast`

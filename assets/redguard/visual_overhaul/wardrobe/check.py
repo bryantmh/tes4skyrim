@@ -20,6 +20,7 @@ from asset_convert.character.worn import HEAD_HIGH
 from asset_convert.nif.render_shapes import points_of, shapes_of, triangles_of
 from asset_convert.nif.sse_nif import read_nif
 from asset_convert.sources import output_files
+from core.heavy_lock import hold_heavy_lock
 from overhaul_build import OUTPUT
 from wardrobe.build import MESHES, WARDROBE, outward, samples
 from wardrobe.figure import TURNS, body_shapes
@@ -114,6 +115,7 @@ def main():
     parser.add_argument("--output", default=OUTPUT, type=Path, help="Loose mod directory")
     parser.add_argument("--least", default=.15, type=float, help="Units that count")
     args = parser.parse_args()
+    hold_heavy_lock("Redguard clothes check")
     with ProcessPoolExecutor(len(BODIES)) as pool:
         lines = [line for part in pool.map(partial(on_body, args.output, args.least), BODIES) for line in part]
     for line in sorted(lines, key=lambda line: (line[0], -line[4])):

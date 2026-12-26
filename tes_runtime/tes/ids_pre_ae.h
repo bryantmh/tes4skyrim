@@ -25,6 +25,8 @@ constexpr IdRva kBuild1597[] = {
     {34396, 0x54bfd0},  // kLockCheck
     {34723, 0x55a8b0},  // kOpenCheck
     {35182, 0x56b600},  // kAddEventSink
+    {35283, 0x56f8b0},  // kStartTopic
+    {35290, 0x570440},  // kSkipResponse
     {37476, 0x5e2b60},  // kActorGetHandle
     {37792, 0x5ff590},  // kActorMovementController
     {39301, 0x64dea0},  // kDialogueIdleLeft
@@ -41,6 +43,8 @@ constexpr IdRva kBuild1597[] = {
     {51289, 0x868ec0},  // kEffectivenessApply
     {51377, 0x86ebb0},  // kAlchemyMenuUserEvent
     {51379, 0x86ee80},  // kEnchantMenuUserEvent
+    {51508, 0x8761b0},  // kDialogueSkipText
+    {51509, 0x8761f0},  // kDialogueTopicClicked
     {51850, 0x88db20},  // kInventoryMenuAccept
     {51855, 0x88e1a0},  // kInventoryCloseTween
     {51856, 0x88e1f0},  // kInventoryItemSelect
@@ -48,6 +52,7 @@ constexpr IdRva kBuild1597[] = {
     {52692, 0x8cfea0},  // kCraftingHelpId
     {52849, 0x8d5710},  // kInventoryUpdate
     {54778, 0x94dd60},  // kActorStartSneaking
+    {54930, 0x958390},  // kActorGetRace
     {54945, 0x958480},  // kActorIsInCombat
     {55377, 0x96ddb0},  // kDebugNotification
     {55465, 0x972e10},  // kGetFormFromFile
@@ -73,9 +78,15 @@ constexpr IdRva kBuild1597[] = {
     {56639, 0x9ae9a0},  // kRefIsDisabled
     {56740, 0x9b4620},  // kSoundPlay
     {56742, 0x9b48c0},  // kSoundStopInstance
+    {67616, 0xbed530},  // kSoundHandlePlay
+    {67619, 0xbed600},  // kSoundHandleStop
+    {67623, 0xbed6f0},  // kSoundHandleCategory
+    {67652, 0xbee580},  // kAudioManager
+    {67664, 0xbeef00},  // kBuildSoundFromFile
     {68221, 0xc06570},  // kFixedStringHash
     {69161, 0xc28bf0},  // kFixedStringCtor
     {69164, 0xc28d40},  // kFixedStringDtor
+    {69971, 0xc4a420},  // kResourceIdFromPath
     {72463, 0xcc7cb0},  // kSequenceActivate
     {72464, 0xcc7df0},  // kSequenceDeactivate
     {82074, 0xebe150},  // kMenuManagerIsMenuOpen
@@ -121,6 +132,8 @@ constexpr IdRva kBuildVR[] = {
     {34396, 0x5501e0},  // kLockCheck
     {34723, 0x5607a0},  // kOpenCheck
     {35182, 0x571c00},  // kAddEventSink
+    {35283, 0x575e50},  // kStartTopic
+    {35290, 0x5769e0},  // kSkipResponse
     {37476, 0x5eb200},  // kActorGetHandle
     {37792, 0x607da0},  // kActorMovementController
     {39301, 0x6571f0},  // kDialogueIdleLeft
@@ -137,6 +150,8 @@ constexpr IdRva kBuildVR[] = {
     {51289, 0x894450},  // kEffectivenessApply
     {51377, 0x89a140},  // kAlchemyMenuUserEvent
     {51379, 0x89a410},  // kEnchantMenuUserEvent
+    {51508, 0x8a1a10},  // kDialogueSkipText
+    {51509, 0x8a1a50},  // kDialogueTopicClicked
     {51850, 0x8bb2a0},  // kInventoryMenuAccept
     {51855, 0x8bb970},  // kInventoryCloseTween
     {51856, 0x8bb9c0},  // kInventoryItemSelect
@@ -144,6 +159,7 @@ constexpr IdRva kBuildVR[] = {
     {52692, 0x8fcf60},  // kCraftingHelpId
     {52849, 0x903370},  // kInventoryUpdate
     {54778, 0x987fc0},  // kActorStartSneaking
+    {54930, 0x992310},  // kActorGetRace
     {54945, 0x992400},  // kActorIsInCombat
     {55377, 0x9a7e90},  // kDebugNotification
     {55465, 0x9acca0},  // kGetFormFromFile
@@ -169,9 +185,15 @@ constexpr IdRva kBuildVR[] = {
     {56639, 0x9e94d0},  // kRefIsDisabled
     {56740, 0x9ef150},  // kSoundPlay
     {56742, 0x9ef3f0},  // kSoundStopInstance
+    {67616, 0xc283e0},  // kSoundHandlePlay
+    {67619, 0xc284b0},  // kSoundHandleStop
+    {67623, 0xc285a0},  // kSoundHandleCategory
+    {67652, 0xc29430},  // kAudioManager
+    {67664, 0xc29db0},  // kBuildSoundFromFile
     {68221, 0xc413f0},  // kFixedStringHash
     {69161, 0xc6db20},  // kFixedStringCtor
     {69164, 0xc6dc70},  // kFixedStringDtor
+    {69971, 0xc8f4d0},  // kResourceIdFromPath
     {72463, 0xd0e800},  // kSequenceActivate
     {72464, 0xd0e940},  // kSequenceDeactivate
     {82074, 0xf1a3b0},  // kMenuManagerIsMenuOpen

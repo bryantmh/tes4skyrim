@@ -24,10 +24,6 @@ FormList Property Pictures Auto
 {The screen pictures (ViewGXA's images) as notes that show the image, by the scripts' picture number.}
 FormList Property Shells Auto
 {The programs OpenShell runs on their own (activators carrying them), by the translator's number.}
-Race Property GremlinRace Auto
-{The player's body while he is the gremlin (PushPlayer('gremlin') in MGUILD's SCENE4, PopPlayer in JAILINT's JOTO):
-Redguard's GREMLIN actor has no model of its own that Skyrim can animate, so Skyrim's nearest small creature race
-(Dragonborn's Riekling) stands in.}
 TMRgMove Property Mover Auto
 {Ropes and hanging (the quest RGMovement).}
 
@@ -387,9 +383,7 @@ Function Lockout(Bool on, ObjectReference akBy = None)
     lockouts = 1
   ElseIf lockouts > 0
     lockouts = 0
-    If !hangingOn
-      Game.EnablePlayerControls()
-    EndIf
+    LetGo()
   EndIf
   Debug.Trace("[TamrielMerge] Redguard lockout " + on + " by " + akBy + ": " + lockouts + " held")
 EndFunction
@@ -402,8 +396,17 @@ Function MapChanged()
     Debug.Trace("[TamrielMerge] Redguard: a map change released " + lockouts + " lockouts")
   EndIf
   lockouts = 0
-  If !hangingOn
-    Game.EnablePlayerControls()
+  LetGo()
+EndFunction
+
+; The player's controls given back, but for what holds him still: a rope, and the gremlin's empty hands.
+Function LetGo()
+  If hangingOn
+    Return
+  EndIf
+  Game.EnablePlayerControls()
+  If pushedRace
+    Game.DisablePlayerControls(False, True, False, False, False, False, False)
   EndIf
 EndFunction
 
@@ -666,24 +669,149 @@ EndFunction
 ; ---- the gremlin (PushPlayer / PopPlayer) ----
 
 Race pushedRace
+; Whether the player turned Cyrus's voice off (LegacyRuntime sets the global by its setting): his lines are shown only.
+Bool Function CyrusIsSilent()
+  GlobalVariable silent = Flags.GetAt(Flags.GetSize() - 2) as GlobalVariable
+  Return silent && silent.GetValue() != 0.0
+EndFunction
 
-; PushPlayer('gremlin'): the player goes on as the gremlin (his race swapped for GremlinRace; Redguard swaps the
-; player object for the GREMLIN actor); PopPlayer gives Cyrus back.
+; What Cyrus wore, and held in his left and right hand, when he was changed.
+Form[] worn
+Form[] held
+
+; PushPlayer('gremlin'): the player goes on as the gremlin (his race swapped for RGGremlinRace; Redguard swaps the
+; player object for the GREMLIN actor, which has no weapon, no torch and no move to fight with); PopPlayer gives Cyrus
+; and all he wore back. The race ends the list of flags, which every save has: a script already running in a save never
+; gets a new property. See: docs/commentary/tes4_export_redguard.md#gremlin
 Function PushPlayer()
   Actor p = Game.GetPlayer()
-  If !GremlinRace || pushedRace
+  Race gremlin = Flags.GetAt(Flags.GetSize() - 1) as Race
+  If !gremlin || pushedRace
     Return
   EndIf
+  worn = new Form[31]
+  held = new Form[2]
+  held[0] = p.GetEquippedObject(0)
+  held[1] = p.GetEquippedObject(1)
+  Int slot = 1
+  Int i = 0
+  While i < 31
+    Form f = p.GetWornForm(slot)
+    If f && worn.Find(f) < 0
+      worn[i] = f
+    EndIf
+    slot *= 2
+    i += 1
+  EndWhile
   pushedRace = p.GetRace()
-  p.SetRace(GremlinRace)
+  Strip(p)
+  p.SetRace(gremlin)
+  LetGo()
 EndFunction
 
 Function PopPlayer()
   If !pushedRace
     Return
   EndIf
-  Game.GetPlayer().SetRace(pushedRace)
+  Actor p = Game.GetPlayer()
+  p.SetRace(pushedRace)
   pushedRace = None
+  If lockouts == 0
+    LetGo()
+  EndIf
+  Int i = 0
+  While i < worn.Length
+    If worn[i] && p.GetItemCount(worn[i]) > 0
+      p.EquipItem(worn[i], False, True)
+    EndIf
+    i += 1
+  EndWhile
+  Hold(p, held[0], 0)
+  Hold(p, held[1], 1)
+EndFunction
+
+; Puts what a hand held back into it: a spell, or an item he still has.
+Function Hold(Actor p, Form f, Int hand)
+  If f as Spell
+    p.EquipSpell(f as Spell, hand)
+  ElseIf f && p.GetItemCount(f) > 0
+    p.EquipItemEx(f, 2 - hand, False, False)
+  EndIf
+EndFunction
+
+; Takes off all the player wears and holds, spells and shout with it.
+Function Strip(Actor p)
+  p.UnequipAll()
+  Int hand = 0
+  While hand < 3
+    Spell s = p.GetEquippedSpell(hand)
+    If s
+      p.UnequipSpell(s, hand)
+    EndIf
+    hand += 1
+  EndWhile
+EndFunction
+
+; Skyrim hangs the third-person camera at a person's height, whatever the player's own: down to the gremlin's, and back.
+; The settings outlast a load, so the height they stand at says whether they are moved.
+; See: docs/commentary/tes4_export_redguard.md#gremlin
+Function LowCamera(Bool low)
+  Float z = Utility.GetINIFloat("fOverShoulderPosZ:Camera")
+  If low == (z < -60.0)
+    Return
+  EndIf
+  Float way = 1.0
+  If low
+    way = -1.0
+  EndIf
+  Utility.SetINIFloat("fOverShoulderPosZ:Camera", z + 80.0 * way)
+  Utility.SetINIFloat("fOverShoulderPosX:Camera", Utility.GetINIFloat("fOverShoulderPosX:Camera") + 25.0 * way)
+  Game.UpdateThirdPerson()
+EndFunction
+
+; His arms in first person at a person's size: shrunk with his race (.171) they hang four units from the eye, where the
+; game cuts them open. The node they all hang on stands at the eye, so the view itself does not move; it is made anew,
+; at size 1, with every load. See: docs/commentary/tes4_export_redguard.md#gremlin
+Function FullArms(Bool full)
+  Float size = 1.0
+  If full
+    size = 1.0 / 0.171
+  EndIf
+  Actor p = Game.GetPlayer()
+  If Math.Abs(NetImmerse.GetNodeScale(p, "NPC LookNode [Look]", True) - size) > 0.01
+    NetImmerse.SetNodeScale(p, "NPC LookNode [Look]", size, True)
+  EndIf
+EndFunction
+
+; The sound of the spell as Joto undoes it.
+Int Property SPELL_LIFTED = 44 AutoReadOnly
+
+; Whether the story has called the player the gremlin since he was changed (flag 3).
+Bool flagged = False
+
+; Each second as the gremlin: what the player put on since comes off, and water kills him, as it does in Redguard. Joto's
+; talk undoes the spell itself, and a talk keeps only the flags its script sets: he is a man again once flag 3 is down.
+Function GremlinTick()
+  LowCamera(pushedRace != None)
+  FullArms(pushedRace != None)
+  If !pushedRace
+    Return
+  EndIf
+  If (Flags.GetAt(3) as GlobalVariable).GetValueInt() == 1
+    flagged = True
+  ElseIf flagged
+    flagged = False
+    PopPlayer()
+    SoundsSent += 1
+    Game.GetPlayer().SendModEvent("RGFlatSound", "0 0", SPELL_LIFTED * 1024 + 127 + 512)
+    Return
+  EndIf
+  Actor p = Game.GetPlayer()
+  If p.IsSwimming()
+    p.Kill()
+  ElseIf !Utility.IsInMenuMode() && (p.GetWornForm(0x7FFFFFFF) || p.GetEquippedObject(0) || p.GetEquippedObject(1))
+    Strip(p)
+  EndIf
 EndFunction
 
 ; ---- movies (QueueMovie: MENU.INI's movie_name[n], made into Bink by asset_convert/video_redguard.py) ----
@@ -813,6 +941,7 @@ Event OnUpdate()
   EndIf
   ClockTick()
   TorchTick()
+  GremlinTick()
   ; None played in a second: those counted as waiting were lost (a load), and must not keep others out.
   If SoundsDone == soundsSeen
     SoundsSent = SoundsDone

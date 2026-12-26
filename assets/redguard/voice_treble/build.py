@@ -19,6 +19,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 
+from core.heavy_lock import hold_heavy_lock
 from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import worker_count
 from tes4_export.redguard_media import open_redguard
@@ -67,6 +68,7 @@ def main() -> None:
     parser.add_argument('voice_tool', nargs='?', type=Path, default=REPO.parent / 'redguard-voice')
     parser.add_argument('--source', required=True)
     args = parser.parse_args()
+    hold_heavy_lock('Redguard voice treble')
     made = args.voice_tool / 'work' / 'full'
     lines = recordings(args.source)
     ready = [(tag, pcm) for tag, pcm in lines if (made / f'{tag.encode("latin1").hex()}.flac').is_file()]

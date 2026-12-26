@@ -26,6 +26,8 @@ from .redguard_world import PERSISTENT, place_point, ref_lines, site_point
 
 #: Skyrim.esm's AutoLoadDoorMinUse01: loads when walked into, as Redguard's triggers did.
 AUTO_LOAD_DOOR = '000180D8'
+#: Skyrim.esm's COCMarkerHeading: where the console's `coc` puts the player.
+COC_MARKER = '00000032'
 #: Named characters (TamrielMerge's People): their own map change by a scripted map is no door where they stand.
 PEOPLE = frozenset((
     'AVIK', 'BASIL', 'BRENNAN', 'COYLE', 'CRENDAL', 'DRAM', 'DREEKIUS', 'ERASMO', 'FALICIA', 'FAVIS', 'GERRICK',
@@ -151,8 +153,20 @@ class DoorExport:
         triggers = [t for t in self.triggers if t.actor.upper() not in NOT_DOORS]
         doors = [d for d in map(self.place, triggers) if d]
         linked = sum(self.link(d, doors) for d in doors)
+        self.coc_markers(doors)
         self.name_cells()
         return linked, len(doors) - linked, len(triggers) - len(doors)
+
+    def coc_markers(self, doors: list) -> None:
+        """A `coc` marker in every interior, where the first door into it lets the player in.
+
+        See: docs/commentary/tes4_export_redguard.md#coc-markers
+        """
+        for scene, d in {d.to: d for d in reversed(doors) if not self.sites[d.to].world}.items():
+            keys = dict(line.split('=', 1) for line in d.lines if line.startswith('XTEL.'))
+            self.run.out['REFR'].append((self.run.form_id(f'coc:{scene}'), [
+                f'NAME.Final={COC_MARKER}', f'ParentCELL={self.sites[scene].cell_at(d.arrival)}', f'RecordFlags={PERSISTENT}',
+                *(f'{axis}={keys["XTEL." + axis]}' for axis in ('PosX', 'PosY', 'PosZ', 'RotX', 'RotY', 'RotZ'))]))
 
     def place(self, t: Trigger):
         """A trigger's load door where its actor stands, or None without a destination."""

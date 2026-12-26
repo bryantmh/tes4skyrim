@@ -56,6 +56,7 @@ PACKS = (
     *(Pack(part, 'assets/redguard/visual_overhaul', 'pack.py', f'Redguard visual overhaul, part {part[-1].upper()},',
            ('pack.py', 'review.py', 'review_blender.py'), 'redguard_overhaul') for part in PARTS),
     Pack('redguard_voices', 'assets/redguard/guard_voices', 'build.py', 'Redguard guard voices'),
+    Pack('redguard_her_voices', 'assets/redguard/her_voices', 'build.py', 'Redguard lines said to a woman'),
     Pack('redguard_treble', 'assets/redguard/voice_treble', 'build.py', 'Redguard voice treble'),
 )
 

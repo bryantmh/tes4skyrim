@@ -811,6 +811,14 @@ him on the same spot changed it; `resetai` sent him on at once. FO3's Sarah Lyon
 [got up the flight at 33 ms](#speed). When the followed NPC has stood still on such a path, `follow` resets its AI, once a
 spot (`onPath`). An NPC that something really blocks is not moved by this, so it still shows as a stall.
 
+### <a id="cyrus-is-silent"></a>Cyrus is silent
+
+**Code:** `tools/live/test_instance.py` (`silence_player`).
+
+`build` turns [Cyrus's voice](tes_runtime_player_voice.md) off in the instance's own copy of `LegacyRuntime.ini`: a line lasts its real
+seconds, 40 or more of game in a fast run, and the other person answers only after it. To test the voice, set `Enabled=1` under
+`[PlayerVoice]` there after `build`.
+
 ### <a id="a-jump-is-as-high-as-in-play"></a>A jump is as high as in play
 
 **Code:** `tes_runtime/legacy/test_jump.cpp` (`JumpHighAsInPlay`, called by a `press` of Jump).
@@ -818,7 +826,8 @@ spot (`onPath`). An NPC that something really blocks is not moved by this, so it
 The engine takes each step's gravity off the speed before it moves the player, so a jump loses half a step of its
 take-off speed: at 90 ms a jump of 78 rose about 65 (read each millisecond on the Jail's ledge), and a potion's 380
 about 350. Before each Jump press the harness sets `fJumpHeightMin` to the height that rises as high as play's at the
-running step.
+running step. That height counts the body's scale, by which the engine multiplies the setting: Redguard's gremlin (.171)
+rose 67 of his 76 without it and missed the Jail's window.
 
 ### <a id="steering-aims-every-frame"></a>Steering aims every frame
 

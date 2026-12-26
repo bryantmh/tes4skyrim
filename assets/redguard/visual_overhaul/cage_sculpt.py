@@ -13,6 +13,8 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
 
+from core.heavy_lock import hold_heavy_lock
+
 
 def edge_gap(p, a, b):
     """Squared distance from each point to segment ab."""
@@ -51,6 +53,7 @@ def distance_chunk(job):
 
 def cage_distance(points, tris):
     """(signed distance, nearest triangle) per point; the winding number gives the sign, so small holes are fine."""
+    hold_heavy_lock("Redguard sculpt")
     jobs = [(block, tris) for block in np.array_split(points, len(points) // 40000 + 1)]
     with ProcessPoolExecutor(max(1, os.cpu_count() - 1)) as pool:
         dist, near = zip(*pool.map(distance_chunk, jobs))

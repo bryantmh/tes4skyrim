@@ -38,7 +38,8 @@ constexpr unsigned kScanExtended = 0xe000;
 constexpr const IniSetting* kSettings[] = {&kSheetEnabled, &kSheetSkillCap, &kSheetHotkey,
                                            &kGunsReloadKey, &kGunsZoomKey, &kDismembermentEnabled,
                                            &kDeferredMovement, &kConditionEnabled, &kConditionSkyrim,
-                                           &kConditionRepairKey, &kGunsBashKey, &kQuestMarkers};
+                                           &kConditionRepairKey, &kGunsBashKey, &kQuestMarkers,
+                                           &kPlayerVoice};
 
 std::map<const IniSetting*, void (*)(int)> g_apply;
 
@@ -112,7 +113,9 @@ SettingsSink g_sink;
 
 }  // namespace
 
-int SettingValue(const IniSetting& setting) { return IniInt(setting.section, setting.key, setting.fallback); }
+int SettingValue(const IniSetting& setting) {
+    return IniInt(setting.section, setting.key, setting.unset ? setting.unset() : setting.fallback);
+}
 
 void WatchSetting(const IniSetting& setting, void (*apply)(int value)) {
     g_apply[&setting] = apply;

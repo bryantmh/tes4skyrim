@@ -3,10 +3,10 @@
 **Code:** `tes_runtime/legacy/settings.{h,cpp}`, `tes_runtime/mcm/LegacyRuntimeMCM.psc`,
 `tools/release/make_runtime_mcm.py`, `tools/release/package_runtime_dll.py`.
 
-`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds twelve settings: `[CharacterSheet]`
+`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds thirteen settings: `[CharacterSheet]`
 `Enabled`, `SkillCap` and `Hotkey`, `[Guns]` `ReloadKey`, `ZoomKey` and `BashKey`, `[Dismemberment]`
 `Enabled`, `[Condition]` `Enabled`, `SkyrimWeapons` and `RepairKey`, `[Stability]`
-`DeferredMovement`, and `[QuestMarkers]` `Enabled`. `settings.h` names each once, with the value it has when unset, and every reader goes
+`DeferredMovement`, `[QuestMarkers]` `Enabled`, and `[PlayerVoice]` `Enabled`. `settings.h` names each once, with the value it has when unset, and every reader goes
 through it.
 
 ## <a id="mcm-page"></a>The MCM page
@@ -59,6 +59,7 @@ load and again whenever the MCM writes one, on the Papyrus thread:
 | `Condition.Enabled`, `Condition.SkyrimWeapons` | read by every hook; off, no weapon or armor wears, every damage, rating and price is the engine's, and the smiths' Repair topics go away. Conditions already worn are kept ([weapon and armor condition](tes_runtime_condition.md)) |
 | `Condition.RepairKey` | the key polled while the inventory is open |
 | `QuestMarkers.Enabled` | written into every loaded `TES4QuestMarkers` global, which the markers are gated on ([quest markers](tes_runtime_quest_markers.md)) |
+| `PlayerVoice.Enabled` | read at every pick and remark, and each second for the scripts' `RGCyrusSilent`; with no value in the ini, on for a male character and off for a female one, asked anew each time ([the player's voice](tes_runtime_player_voice.md#setting)) |
 | `Stability.DeferredMovement` | the hooks install either way; off, a far-away actor the full movement pool turns away runs inline as the engine does ([movement queue](tes_runtime_movement_queue.md#the-fix)) |
 
 A setting whose feature is not installed (no Morrowind game loaded, so no sheet) still reads

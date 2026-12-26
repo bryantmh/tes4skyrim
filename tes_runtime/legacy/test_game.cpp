@@ -955,7 +955,7 @@ constexpr std::uint32_t kJumpKey = 0x39;
 constexpr Control kControls[] = {{"Forward", 0x11}, {"Back", 0x1F}, {"Strafe Left", 0x1E},
                                  {"Strafe Right", 0x20}, {"Jump", kJumpKey}, {"Ready Weapon", 0x13},
                                  {"Right Attack/Block", 0, 1}, {"Quick Inventory", 0x17},
-                                 {"Sprint", 0x38}};
+                                 {"Sprint", 0x38}, {"Item Zoom", 0x2E}};
 
 // A ButtonEvent as the engine lays one out (ids::kInputEventSource).
 struct ButtonEvent {

@@ -76,6 +76,8 @@ VOICE_PROGRESS_EVERY = 500
 VOICE_OUTPUT_VERSION = 3
 #: After the plugin's name: the ledger file holding the VOICE_OUTPUT_VERSION its voice lines were made with.
 VOICE_VERSION_SUFFIX = '.voiceversion'
+#: The source race folder of the player character's own lines, and the output folder their .xwm files go in by name.
+PLAYER_VOICE = 'Player'
 #: File of an export naming what its recordings were made from; sounds made from anything else are made again.
 VOICE_SOURCE_NAME = 'voice_source.json'
 
@@ -588,6 +590,8 @@ def _resolve_voice_type(race: str, gender: str, fallout: bool,
     """
     if fallout:
         return voice_type_edid(race, fnv_edids)
+    if race.lower() == PLAYER_VOICE.lower():
+        return PLAYER_VOICE
     key = race_voices.folder_key(race)
     if key:
         return _vtyp_edid(key, gender)
@@ -638,6 +642,7 @@ def prune_stale_voice_files(touched_dirs: set, intended: set,
     `plugin_roots` are the `Sound/Voice/<plugin>` directories this run owns;
     their VTYP subfolders are swept too, since a voice-type relocation empties
     the old folder entirely. Only files with a voice extension are removed.
+    The .xwm of an intended .fuz stays while there is no such .fuz: its lip track failed.
     Files only the plugin's archives hold are swept too (`output_files`).
     See: docs/commentary/asset_convert_audio.md#pruning-stale-voice-output
     """
@@ -647,7 +652,9 @@ def prune_stale_voice_files(touched_dirs: set, intended: set,
             if '\\' in rel:
                 sub = Path(root).resolve() / rel.split('\\', 1)[0]
                 sweep.setdefault(os.path.normcase(str(sub)), sub)
-    wanted = {os.path.normcase(str(p)) for p in intended}
+    without_lips = {p.with_suffix('.xwm') for p in map(Path, intended)
+                    if p.suffix.lower() == '.fuz' and not output_files.exists(p)}
+    wanted = {os.path.normcase(str(p)) for p in without_lips.union(intended)}
     removed = []
     for key in sorted(sweep):
         d = sweep[key]
@@ -961,6 +968,9 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
         audio_file = folder / name
         m = VOICE_FILENAME_RE.match(name)
         if name.lower().endswith('.lip') or not source_files.exists(audio_file):
+            continue
+        if voice_type == PLAYER_VOICE:
+            _queue_voice_file(audio_file, out_dir / f'{audio_file.stem}.xwm', (None, None), plan, (0,))
             continue
         if not m:
             plan['stats']['no_match'] += 1

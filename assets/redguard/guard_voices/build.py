@@ -20,6 +20,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path.insert(0, str(SOURCE.parents[2]))
 
 from asset_convert.audio.audio_converter import find_ffmpeg
+from core.heavy_lock import hold_heavy_lock
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import DATA_ROOT, REPO_ROOT
 from tes4_export.redguard_guard_voices import PLAN_NAME, added_lines, crime_lines, pack_path, recorded_voices
@@ -88,7 +89,8 @@ def texts() -> dict:
 
 
 def stage(environment: str, script: str, work: Path) -> None:
-    """Run one of this folder's scripts in a nehrim-voice environment."""
+    """Run one of this folder's scripts in a nehrim-voice environment, once no other heavy job runs."""
+    hold_heavy_lock(f'Redguard voices ({script})')
     python = VOICE_TOOL / 'envs' / environment / 'Scripts' / 'python.exe'
     subprocess.run([sys.executable, '-X', 'utf8', '-c', RUNNER, str(python), str(SOURCE / script), str(work)],
                    check=True, **POPEN_FLAGS)

@@ -163,7 +163,7 @@ its shared core), never a counter.
      taken from UESP (`People` in RgActors.cs). That race is not in the game's data.
      Generic kinds and creatures become vanilla templates (`Kinds`): guards, thugs,
      pirates, goblins, ogres, trolls, skeletons, zombies, rats, golems.
-   - **The gremlin form.** It becomes Dragonborn's Riekling race.
+   - **The gremlin form.** A race of its own with Redguard's body ([the gremlin](../commentary/tes4_export_redguard.md#gremlin)).
    - **Camera shots.** Redguard places the camera by script (`showObj`, `showCyrus`).
      TamrielMerge drives a free camera through its own SKSE plugin (`TMNative`), which
      has 1.7.104 addresses only. The fallback is to turn the player's view toward the

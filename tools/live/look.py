@@ -27,6 +27,8 @@ VIEWS = {'front': (0, 230, 110, 90), 'side': (90, 260, 110, 80), 'back': (180, 2
 LOADED = 20000.0
 #: A camera state's id, and the free camera's.
 OFF_STATE_ID, FREE = 0x18, 3
+#: The player's reference, and the Address Library ids (AE) of Game.ForceFirstPerson and ForceThirdPerson.
+PLAYER, FIRST_PERSON, THIRD_PERSON = 0x14, 55564, 55565
 
 
 class NotInView(Exception):
@@ -41,6 +43,17 @@ def number(text: str) -> float:
     return float(found.group(1))
 
 
+def asked(bridge: Bridge, ref: int, command: str) -> float:
+    """The number the console answers `command` with, asked of reference `ref` or of the player."""
+    return number(bridge.console('player.' + command) if ref == PLAYER else bridge.console(command, ref=ref))
+
+
+def show_body(bridge: Bridge, ref: int, shown: bool) -> None:
+    """Draws the player's own body (third person) before a view of the player, or gives first person back after it."""
+    if ref == PLAYER:
+        bridge.call(id=THIRD_PERSON if shown else FIRST_PERSON, args_=[0, 0, 0])
+
+
 def u64(bridge: Bridge, address: int = None, id: int = None) -> int:
     """8 bytes of the game at `address` (or Address Library `id`)."""
     return struct.unpack('<Q', bytes.fromhex(bridge.readmem(address=address, id=id, length=8)['hex']))[0]
@@ -50,6 +63,12 @@ def is_free(bridge: Bridge) -> bool:
     """Whether the camera's current state is the free camera, read from the game's memory."""
     state = u64(bridge, u64(bridge, id=PLAYER_CAMERA) + OFF_STATE)
     return struct.unpack('<I', bytes.fromhex(bridge.readmem(address=state + OFF_STATE_ID, length=4)['hex']))[0] == FREE
+
+
+def body_scale(bridge: Bridge, ref: int) -> float:
+    """How large `ref` is against a person, when it is smaller: a gremlin is seen from his own height."""
+    said = bridge.console('player.getscale') if ref == PLAYER else bridge.console('getscale', ref=ref)
+    return min(1.0, max(0.15, number(said.replace('with base', '>>').rpartition('(')[2] or said)))
 
 
 def free_camera(bridge: Bridge, freeze: bool) -> None:
@@ -68,9 +87,10 @@ def release(bridge: Bridge) -> None:
     bridge.writemem(u64(bridge, id=MAIN) + OFF_FREEZE_TIME, bytes(1))
 
 
-def pose(where: tuple, facing: float, view: str, dist: float) -> tuple:
-    """(eye x, y, z, pitch, yaw) for `view` of a reference standing at `where` facing `facing` radians."""
+def pose(where: tuple, facing: float, view: str, dist: float, size: float = 1.0) -> tuple:
+    """(eye x, y, z, pitch, yaw) for `view` of a reference standing at `where` facing `facing` radians, `size` a person's."""
     around, default, height, aim = VIEWS[view]
+    default, height, aim = default * size, height * size, aim * size
     side = facing + math.radians(around)
     reach = dist or default
     eye = (where[0] + reach * math.sin(side), where[1] + reach * math.cos(side), where[2] + height)
@@ -85,11 +105,11 @@ def facing_point(eye: tuple, target: tuple) -> tuple:
 
 def aim(bridge: Bridge, ref: int, view: str = 'side', dist: float = 0.0) -> tuple:
     """Places the (already free) camera at `view` of reference `ref`; the pose written."""
-    if number(bridge.console('getdistance player', ref=ref)) > LOADED:
+    if ref != PLAYER and asked(bridge, ref, 'getdistance player') > LOADED:
         raise NotInView('%08X is not in the loaded area around the player' % ref)
-    where = tuple(number(bridge.console('getpos %s' % axis, ref=ref)) for axis in 'xyz')
-    facing = math.radians(number(bridge.console('getangle z', ref=ref)))
-    return place(bridge, pose(where, facing, view, dist))
+    where = tuple(asked(bridge, ref, 'getpos %s' % axis) for axis in 'xyz')
+    facing = math.radians(asked(bridge, ref, 'getangle z'))
+    return place(bridge, pose(where, facing, view, dist, body_scale(bridge, ref)))
 
 
 def place(bridge: Bridge, written: tuple) -> tuple:

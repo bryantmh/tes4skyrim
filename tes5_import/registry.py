@@ -19,7 +19,7 @@ SKIP_TYPES = set()
 
 #: Types converted outside IMPORT_DISPATCH, by their own phases.
 SPECIAL_TYPES = frozenset({'LTEX', 'SOUN', 'WTHR', 'CELL', 'WRLD', 'REFR',
-                           'ACHR', 'ACRE', 'LAND', 'DIAL', 'INFO', 'RCPE', 'RCCT'})
+                           'ACHR', 'ACRE', 'LAND', 'DIAL', 'INFO', 'RCPE', 'RCCT', 'XRAC'})
 
 #: NOT records: runtime data keyed by TES3 string id, never read by the importer.
 RUNTIME_ONLY_TYPES = frozenset({'MWDI', 'MWIN', 'MWSS', 'MWQZ'})

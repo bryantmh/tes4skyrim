@@ -19,6 +19,7 @@ from output_layout import asset_root, forget_summary, ledger_file
 
 from .redguard_bodies import write_bodies
 from .redguard_footing import sink_overrides
+from .redguard_gremlin import write_skeleton
 from .redguard_lighting import write_lit_candles
 from .redguard_pack import MOD_NAME, RECORD, add_files, fetch_packs, is_current, read_record, write_record
 from .redguard_performers import write_performers
@@ -103,6 +104,7 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
     choice, folder = config.get(MODELS_KEY), Path(output_dir) / MOD_NAME
     done = True
     write_bodies(Path(output_dir) / 'Redguard.esm')
+    write_skeleton(Path(output_dir) / 'Redguard.esm')
     write_lit_candles(Path(output_dir) / 'Redguard.esm')
     write_made_for(Path(output_dir) / 'Redguard.esm' / 'meshes' / FOLDER, None)
     if choice == MODELS_OVERHAUL:

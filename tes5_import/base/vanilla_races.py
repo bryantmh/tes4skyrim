@@ -37,8 +37,8 @@ _COPIED_FROM: dict = {}
 
 @lru_cache(maxsize=None)
 def _tables() -> dict:
-    """{signature: {FormID: [(tag, data)]}} of Skyrim.esm's races, texture sets, colors, skins and their armatures."""
-    found = {sig: {} for sig in (b'RACE', b'TXST', b'CLFM', b'ARMO', b'ARMA', b'HDPT')}
+    """{signature: {FormID: [(tag, data)]}} of Skyrim.esm's races, texture sets, colors, skins and their armatures, and its actors' voices."""
+    found = {sig: {} for sig in (b'RACE', b'TXST', b'CLFM', b'ARMO', b'ARMA', b'HDPT', b'NPC_', b'LVLN', b'VTYP')}
     data = find_skyrim_data()
     if data:
         for rec in records((Path(data) / 'Skyrim.esm').read_bytes(), *found):

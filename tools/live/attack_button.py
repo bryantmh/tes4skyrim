@@ -54,7 +54,7 @@ EVENT_HANDLERS = {'Right Attack/Block': ('AttackBlockHandler', 1, 0), 'Left Atta
                   'Jump': ('JumpHandler', 0, 0x39), 'Ready Weapon': ('ReadyWeaponHandler', 0, 0x13), 'Sneak': ('SneakHandler', 0, 0x1D),
                   'Activate': ('ActivateHandler', 0, 0x12),
                   'Right': ('', 0, 0xCD), 'Left': ('', 0, 0xCB), 'Up': ('', 0, 0xC8), 'Down': ('', 0, 0xD0),
-                  'Accept': ('', 0, 0x1C), 'Journal': ('', 0, 0x24),
+                  'Accept': ('', 0, 0x1C), 'Journal': ('', 0, 0x24), 'Item Zoom': (None, 0, 0x2e),
                   'RightEquip': ('', 1, 0), 'LeftEquip': ('', 1, 1)}
 FRAME = 1 / 30
 

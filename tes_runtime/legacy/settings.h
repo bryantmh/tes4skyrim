@@ -10,14 +10,18 @@
 
 namespace tesruntime {
 
+// 1 while the player character is male (player_voice.cpp).
+int PlayerIsMale();
+
 // One ini setting: its [section] and key, the value it has when unset, and
 // whether it is a key (a virtual-key code in the ini, a DirectInput scan code
-// in the MCM).
+// in the MCM). With `unset`, that is asked for the unset value instead.
 struct IniSetting {
     const char* section;
     const char* key;
     int fallback;
     bool keyCode;
+    int (*unset)() = nullptr;
 };
 
 inline constexpr IniSetting kSheetEnabled{"CharacterSheet", "Enabled", 1, false};
@@ -29,6 +33,7 @@ inline constexpr IniSetting kGunsBashKey{"Guns", "BashKey", 'V', true};
 inline constexpr IniSetting kDismembermentEnabled{"Dismemberment", "Enabled", 0, false};
 inline constexpr IniSetting kDeferredMovement{"Stability", "DeferredMovement", 0, false};
 inline constexpr IniSetting kQuestMarkers{"QuestMarkers", "Enabled", 0, false};
+inline constexpr IniSetting kPlayerVoice{"PlayerVoice", "Enabled", 1, false, PlayerIsMale};
 inline constexpr IniSetting kConditionEnabled{"Condition", "Enabled", 1, false};
 inline constexpr IniSetting kConditionSkyrim{"Condition", "SkyrimWeapons", 0, false};
 inline constexpr IniSetting kConditionRepairKey{"Condition", "RepairKey", 'X', true};

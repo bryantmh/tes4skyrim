@@ -424,6 +424,32 @@ def _calls(body: list, function: int) -> list:
     return [st.address for st in _statements(body) if isinstance(st, CallStmt) and st.function == function]
 
 
+def _usual_talks(body: list) -> list:
+    """Where the usual talk starts of each pair `if <flag> = n: end <talk>` followed by `end <usual talk>`."""
+    lists = [body] + [st.body for st in _statements(body) if isinstance(st, IfStmt)]
+    return [after.to for own in lists for test, after in zip(own, own[1:])
+            if isinstance(test, IfStmt) and isinstance(after, JumpStmt) and after.kind == 'end' and after.to > after.address
+            and len(test.conditions) == 1
+            and isinstance(test.conditions[0][0], Flag) and isinstance(test.body[0], JumpStmt) and test.body[0].kind == 'end']
+
+
+def _runs_on(st) -> bool:
+    """Whether the code always goes on to the statement after `st`."""
+    return isinstance(st, (CallStmt, AssignStmt)) or isinstance(st, IfStmt) and all(_runs_on(s) for s in st.body)
+
+
+def _comes_to(body: list, address: int, wanted: list) -> bool:
+    """Whether the code at `address` runs straight on, with no test or jump between, to one of the `wanted` addresses."""
+    for own in [body] + [st.body for st in _statements(body) if isinstance(st, IfStmt)]:
+        at = next((i for i, st in enumerate(own) if st.address == address), None)
+        for st in own[at:] if at is not None else ():
+            if st.address in wanted:
+                return True
+            if not _runs_on(st):
+                return False
+    return False
+
+
 def talk_starts(body: list, line_up: int, menu_new: int) -> list:
     """Where a person's talk starts (statement addresses): each PlayerLineUp; with none, the last jump target
     before its first menu.
@@ -432,10 +458,29 @@ def talk_starts(body: list, line_up: int, menu_new: int) -> list:
     """
     line_ups = _calls(body, line_up)
     if line_ups:
-        return line_ups
+        return sorted(line_ups + [to for to in _usual_talks(body) if not _comes_to(body, to, line_ups)])
     menus = _calls(body, menu_new)
     before = [st.to for st in _statements(body) if isinstance(st, JumpStmt) and menus and st.to < min(menus)]
     return [max(before)] if before else []
+
+
+def flag_jumps(body: list, before: int) -> list:
+    """[(atom, address)] of every jump above `before` that is made while one flag has one value, by its own `if`."""
+    return [(Atom(f'F{st.conditions[0][0].index}', EQ, st.conditions[0][2].v), jump.to)
+            for st in _statements(body) if isinstance(st, IfStmt) and len(st.conditions) == 1
+            and isinstance(st.conditions[0][0], Flag) and st.conditions[0][1] == EQ and isinstance(st.conditions[0][2], Num)
+            for jump in st.body if isinstance(jump, JumpStmt) and jump.kind in ('goto', 'end') and jump.address < before]
+
+
+def talk_from(talk: Talk, to: int) -> int:
+    """Where a talk jumped to at address `to` starts: the PlayerLineUp it comes to first, else `to` itself."""
+    at = talk.index.at.get(to)
+    body, i = at[-1] if at else ([], 0)
+    while i < len(body) and _runs_on(body[i]):
+        if body[i].address in talk.starts:
+            return body[i].address
+        i += 1
+    return to
 
 
 def menu_items(talk: Talk, menu: int) -> list:

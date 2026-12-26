@@ -135,7 +135,7 @@ def test_a_word_left_out_of_a_recording_becomes_a_pause():
 def test_changed_guard_lines_change_the_voice_note(tmp_path, monkeypatch):
     """The sounds stage remakes voices when the note changes: another recording changes it, the same one does not."""
     monkeypatch.setattr(guard_voices, 'pinned_pack', lambda *_: None)
-    monkeypatch.setattr(guard_voices, 'crime_lines', lambda: [{'key': 'attack_1', 'recorded': 'zb34'}])
+    monkeypatch.setattr(guard_voices, 'crime_lines', lambda: [{'key': 'attack_1', 'text': 'Halt!', 'recorded': 'zb34'}])
     notes = []
     for sound in (b'one', b'one', b'two'):
         (tmp_path / 'voice_source.json').write_text('"treble"', 'utf-8')

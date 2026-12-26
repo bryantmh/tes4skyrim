@@ -17,6 +17,7 @@ from PIL import Image
 
 from asset_convert.nif.render_shapes import replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
+from core.heavy_lock import hold_heavy_lock
 from core.subprocess_flags import POPEN_FLAGS
 from asset_convert.nif.shaders import GLOW_SLOT
 from asset_convert.nif.shape_export import build_shape, cut_out, lighting, seen_through
@@ -181,6 +182,7 @@ def paint_job(job):
 def skin_files(family, keys, workers=10):
     """{relative path: DDS bytes} of the family's skins named `keys`."""
     files = {}
+    hold_heavy_lock("Redguard model textures")
     with ProcessPoolExecutor(min(workers, os.cpu_count())) as pool:
         jobs = [(key, family.skins[key], bool(family.looks.get(key, Look()).mirror)) for key in sorted(keys)
                 if key in family.skins]
@@ -199,6 +201,7 @@ def model_job(job):
 def built_models(family, names, first, workers=6):
     """{name: {skin: rows}} of the models `names`, built side by side from their source NIFs `first`."""
     out = {}
+    hold_heavy_lock("Redguard models")
     with ProcessPoolExecutor(min(workers, len(names), os.cpu_count())) as pool:
         for name, rows, seconds in pool.map(model_job, [(name, family.models[name], first[name]) for name in names]):
             print(f"{name}: built in {seconds:.0f} s", flush=True)

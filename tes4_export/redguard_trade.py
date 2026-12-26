@@ -35,8 +35,8 @@ def export_trade(run, people, dialogue, lines: list, voices: dict) -> None:
     """Each trader's answers (`lines`, said by `voices`): a cold one while let down, else the first, else the usual."""
     talk = Talk(run, TRADE_QUEST, None, lines, voices)
     for trader in TRADERS:
-        talk.speaker = Speaker((ctda(GET_IS_ID, int(people.made[trader.name], 16)), ''),
-                               voice_folder(run, *people.voices[trader.name]))
+        talk.speaker = Speaker([(ctda(GET_IS_ID, int(people.made[trader.name], 16)), '')],
+                               [voice_folder(run, *people.voices[trader.name])])
         _answers(run, dialogue, talk, trader)
 
 

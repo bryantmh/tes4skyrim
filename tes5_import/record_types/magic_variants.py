@@ -18,7 +18,8 @@ from ..base.writer import (pack_formid_subrecord, pack_record,
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from ..overrides.adoption import generated_formid
 from .magic import (
-    A_BOUND_WEAPON, A_LOCK, A_OPEN, A_SCRIPT, A_SUMMON_CREATURE, AV_NONE, F_HOSTILE, MENU_ART_GENERIC, O_ARCHETYPE, O_ASSOC_ITEM,
+    A_BOUND_WEAPON, A_LOCK, A_OPEN, A_PEAK_VALUE_MODIFIER, A_SCRIPT, A_SUMMON_CREATURE, AV_NONE, AV_SPEED_MULT, F_HIDE_IN_UI,
+    F_HOSTILE, F_RECOVER, MENU_ART_GENERIC, O_ARCHETYPE, O_ASSOC_ITEM,
     O_CASTING_TYPE, O_COUNTER_COUNT, O_EXPLOSION, O_FLAGS, O_HIT_EFFECT_ART, O_HIT_SHADER,
     build_data, code_to_fid, effect_keywords,
     fit_delivery, get_archetype, is_derived, known_sigs, menu_display_object,
@@ -39,6 +40,8 @@ _seff_variants: dict = {}
 _recs: dict = {}
 _lock = threading.RLock()
 
+#: EFID of a race's own pace: percent points on SpeedMult for as long as its ability is held.
+PACE_EFFECT = 'TESPace'
 #: TES4 effect range -> TES5 delivery (0 Self, 2 Aimed, 3 Target Actor); Contact works only from a weapon.
 RANGE_DELIVERY = {'Self': 0, 'Touch': 3, 'Target': 2}
 DELIVERY_CONTACT = 1
@@ -482,12 +485,14 @@ def bound_script_variant(mgef_fid: int, assoc_item: int, writer) -> int:
 def authored_effect(rec: dict, index: int, writer, cast: int = 1) -> int:
     """A Script-archetype MGEF (fire and forget, self) for effect `index` of `rec` when the export gave it its own
     Papyrus script (`Effect[i].Papyrus.*`, an ActiveMagicEffect), or it is the runtime's jump effect, which has none
-    and is one record for each casting type `cast`; 0 otherwise.
+    and is one record for each casting type `cast`, or a race's pace; 0 otherwise.
 
     See: docs/commentary/script_convert.md#export-papyrus
     """
     from ..base.object_scripts import authored_vmad
 
+    if writer is not None and get_str(rec, f'Effect[{index}].EFID') == PACE_EFFECT:
+        return _pace_effect(writer)
     vmad = authored_vmad(rec, prefix=f'Effect[{index}].')
     jump = get_str(rec, f'Effect[{index}].EFID') == JUMP_HEIGHT_EFFECT
     if writer is None or not (vmad or jump):
@@ -527,4 +532,17 @@ def _jump_effect(writer, cast: int) -> int:
             head = pack_string_subrecord('FULL', 'Leaping') + pack_formid_subrecord('MDOB', menu_display_object(data))
             text = 'Jump <mag>% as high' + ('.' if worn else ' for <dur> seconds.')
             _emit(writer, fid, edid, head, bytes(data), pack_string_subrecord('DNAM', text), rec={})
+    return fid
+
+
+def _pace_effect(writer) -> int:
+    """The constant effect behind PACE_EFFECT, out of sight and undone when its ability is taken away."""
+    fid = generated_formid(writer, 'MGEF', PACE_EFFECT, 'MGEF_AUTHORED', PACE_EFFECT)
+    with _lock:
+        if fid not in _parts:
+            data = bytearray(build_data({}, '', A_PEAK_VALUE_MODIFIER, AV_SPEED_MULT, 0))
+            struct.pack_into('<I', data, O_FLAGS, F_RECOVER | F_HIDE_IN_UI)
+            fit_delivery(data, 0, 0)
+            head = pack_string_subrecord('FULL', 'Pace') + pack_formid_subrecord('MDOB', menu_display_object(data))
+            _emit(writer, fid, PACE_EFFECT, head, bytes(data), rec={})
     return fid

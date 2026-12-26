@@ -29,6 +29,7 @@ from .redguard_nif import TextureWriter, living_only, model_nif
 from .redguard_additions import export_additions
 from .redguard_armor import export_armor
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
+from .redguard_remarks import remarks
 from .redguard_weapons import load_table
 from .redguard_weather import export_climate
 from .redguard_bounce import make_bouncer
@@ -42,6 +43,7 @@ from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
 from .redguard_footing import footings, sunk, write_table
 from .redguard_grass import grassy_tiles, plant_grass, write_clear_grass
+from .redguard_her import HerLines
 from .redguard_merchants import export_merchants
 from .redguard_furniture import export_furniture
 from .redguard_guard_voices import greeting_lines, inn_lines, line_voices, shop_lines
@@ -52,6 +54,7 @@ from .redguard_oblivion import open_oblivion
 from .redguard_overhaul_plugin import OverhaulPlugin
 from .redguard_scene import to_skyrim_point
 from .redguard_shelves import place_shelves
+from .redguard_shouts import export_shouts
 from .redguard_hideout import export_hideout
 from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
@@ -294,6 +297,7 @@ def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
     export_chests(run, attach, dialogue)
     export_stations(run)
     export_crime(run, dialogue, voices)
+    export_shouts(run, people)
     export_inn(run, people, inn_lines(), voices)
     export_trade(run, people, dialogue, shop_lines(), voices)
     export_hideout(run, people, greeting_lines(), voices)
@@ -353,8 +357,8 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         _export_goods(run, people, dialogue, attach,
                       line_voices(run.library, config, record_dir(export_dir, REDGUARD_NAME)))
         export_pathgrids(run, sites)
-        write_dialogue(dialogue)
-    out_dir = str(record_dir(export_dir, REDGUARD_NAME))
-    counts = _write_run(run, scripts, out_dir)
+        out = record_dir(export_dir, REDGUARD_NAME)
+        write_dialogue(dialogue, HerLines(run, people.nouns, config, out), remarks(run, people, scripts.items), out)
+    counts = _write_run(run, scripts, str(out))
     print(f'[{REDGUARD_NAME}] Exported {counts}; models missing: {sorted(run.missing) or "none"}')
     return True

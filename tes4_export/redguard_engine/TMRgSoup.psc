@@ -3186,9 +3186,11 @@ Int Function S_ShowItem(Int n, Int a, Int b, Int c)
   Return 0
 EndFunction
 
-; ShowItem's text (the translator's: the item's description or the call's RTX line) as a line.
-Int Function S_ShowText(String text)
+; ShowItem: the first line of the item's description, shown, and all of it said by Cyrus (LegacyRuntime).
+; See: docs/commentary/tes_runtime_player_voice.md#remarks
+Int Function S_ShowText(String text, Int item)
   Debug.Notification(text)
+  RG.SendModEvent("RGExamine", "", item)
   Return 0
 EndFunction
 
@@ -3420,7 +3422,10 @@ Float Function Line(Int i, String text, Float seconds, Bool cyrus)
   Topic t = f as Topic
   Actor a = Who as Actor
   Int k = -1
-  If SceneLines
+  If cyrus && RG.CyrusIsSilent()
+    f = None
+    t = None
+  ElseIf SceneLines
     k = SceneLines.Find(i)
   EndIf
   If t && a && !cyrus && k < 0

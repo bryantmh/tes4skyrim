@@ -672,14 +672,14 @@ def _ambient_sound(tr: Translator, st: State, _name: str, args: tuple, pre: list
 
 
 def _show_item(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple:
-    """ShowItem: the item viewer's text as a line; the close-up has no counterpart."""
+    """ShowItem: what the item viewer says, always the item's own words; the close-up has no counterpart."""
     a = _Args(tr, st, args, pre)
     a.rest(0)
-    item, tag = a.const(0), a.const(1)
+    item = a.const(0)
     if name == 'ShowItemNoRtx' or item is None:
         return f'S_None() ; {name}: the item close-up', NO_EFFECT
-    text = st.ctx.line(tag, True)[1] if tag and st.ctx.has_rtx(tag) else st.ctx.item_text(item)
-    return (f'S_ShowText("{escape(text)}")', APPROXIMATE) if text else ('S_None() ; ShowItem: no text', NO_EFFECT)
+    text = st.ctx.item_text(item)
+    return (f'S_ShowText("{escape(text)}", {item})', APPROXIMATE) if text else ('S_None() ; ShowItem: no text', NO_EFFECT)
 
 
 def _open_shell(tr: Translator, st: State, name: str, args: tuple, pre: list):

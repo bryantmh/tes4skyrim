@@ -7,6 +7,7 @@
 #include "engine.h"
 #include "ids.h"
 #include "log.h"
+#include "movie.h"
 #include "skse_abi.h"
 #include "ui_message.h"
 
@@ -28,10 +29,11 @@ SelectedItemFn g_selectedItem = nullptr;
 UpdateFn g_update = nullptr;
 // The click being handled, for LeaveInventory.
 void* g_args = nullptr;
+// The inventory last opened: alive while a menu of its name is open.
+void* g_menu = nullptr;
 
 // The form of the entry the inventory has highlighted, or null.
-void* SelectedForm(void* args) {
-    void* menu = At<void*>(args, ids::kOffDelegateArgsHandler);
+void* SelectedIn(void* menu) {
     const std::size_t listOffset = IsVr() ? ids::kVrOffInventoryItemList : ids::kOffInventoryItemList;
     void* list = menu ? At<void*>(menu, listOffset) : nullptr;
     void* entry = list ? g_selectedItem(list) : nullptr;
@@ -40,7 +42,7 @@ void* SelectedForm(void* args) {
 
 void ItemSelect(void* args) {
     g_args = args;
-    const bool taken = UseItem(SelectedForm(args));
+    const bool taken = UseItem(SelectedIn(At<void*>(args, ids::kOffDelegateArgsHandler)));
     g_args = nullptr;
     if (!taken) g_itemSelect(args);
 }
@@ -62,6 +64,7 @@ void ProxyProcess(ProcessorProxy* self, void* name, void* callback) {
 void* g_proxyVtable[] = {reinterpret_cast<void*>(&ProxyDtor), reinterpret_cast<void*>(&ProxyProcess)};
 
 void InventoryAccept(void* menu, void* processor) {
+    g_menu = menu;
     ProcessorProxy proxy{g_proxyVtable, processor};
     g_accept(menu, &proxy);
 }
@@ -92,6 +95,8 @@ bool OnInventoryUse(UseItemFn handler) {
     if (installed) g_handlers.push_back(handler);
     return installed;
 }
+
+void* HighlightedItem() { return MenuIsOpen(ids::kInventoryMenuName) ? SelectedIn(g_menu) : nullptr; }
 
 bool UseItem(void* form) {
     for (UseItemFn handler : g_handlers) {

@@ -16,6 +16,7 @@ sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 import numpy as np
 
 from asset_convert.nif.render_shapes import diffuse_of, replace_geometry, shapes_of
+from core.heavy_lock import hold_heavy_lock
 from asset_convert.nif.sse_nif import NifFormat, read_nif
 from asset_convert.nif.shape_export import build_shape, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
@@ -180,6 +181,7 @@ def main():
     args = parser.parse_args()
     sources = model_references(args.archive, args.models)
     first, where = {Path(rel).stem: raw for rel, raw in sources.items()}, placements(args.export, set(args.models))
+    hold_heavy_lock("Redguard ground models")
     with ProcessPoolExecutor(min(4, len(args.models), os.cpu_count())) as pool:
         results = list(pool.map(worked, [(name, first[name], where.get(name), args.export) for name in args.models]))
     baked = {r[0]: {"ground": np.column_stack([r[4], np.ones((len(r[4]), 3))]), **r[5]} for r in results}

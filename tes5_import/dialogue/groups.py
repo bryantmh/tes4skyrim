@@ -17,6 +17,7 @@ from .own_stage import quest_ids, revealer_gates
 from ..base.vanilla_quests import engine_quest_edid
 from ..base.writer import pack_group
 from .arrest import force_greet_topic
+from .template_voices import TEMPLATE_VOICES
 from .voice_gate import bind_recordings, info_voice_types
 from ..base.equivalents import (CUSTOM_VTYP_EDIDS, VOICE_TYPE_MAP,
                                 VTYP_EDID_BY_FID)
@@ -728,7 +729,7 @@ def record_voice_entry(info_rec, owner_qfid, ctx) -> None:
                                  positive_only=True)
     vt_edids = sorted({
         ctx['vtyp_edid_by_fid'].get(ctx['npc_to_vtyp'][n], '')
-        for n in own_npcs if n in ctx['npc_to_vtyp']} - {''})
+        for n in own_npcs if n in ctx['npc_to_vtyp']}.union(*(TEMPLATE_VOICES.get(n, ()) for n in own_npcs)) - {''})
     if vt_edids:
         prefix = prefix + '\t' + ','.join(vt_edids)
     ctx['voice_map'][info_fid & 0xFFFFFF] = prefix

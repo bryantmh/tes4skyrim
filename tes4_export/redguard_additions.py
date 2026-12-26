@@ -35,10 +35,10 @@ def export_additions(run) -> None:
     bottle = next(lines for _, lines in run.out['ALCH'] if line_value(lines, 'EditorID') == JUMP_BOTTLE)
     run.out['ALCH'].append((run.form_id('added:jump potion'), [
         'EditorID=RGJumpPotion', 'FULL=Potion of Leaping', f'Model.MODL={line_value(bottle, "Model.MODL")}',
-        'DATA.Weight=0.5', f'ENIT.Value={JUMP_VALUE}', 'ENIT.Flags=1', *_jump_effect(JUMP_SECONDS)]))
+        'DATA.Weight=0.5', f'ENIT.Value={JUMP_VALUE}', 'ENIT.Flags=1', *jump_effect(JUMP_PERCENT, JUMP_SECONDS)]))
     enchantment = run.form_id('added:jump enchantment')
     run.out['ENCH'].append((enchantment, ['EditorID=RGJumpRingEnchantment', 'FULL=Leaping', f'ENIT.Type={WORN_ENCHANTMENT}',
-                                          'ENIT.Charge=0', 'ENIT.Cost=0', 'ENIT.Flags=0', *_jump_effect(0)]))
+                                          'ENIT.Charge=0', 'ENIT.Cost=0', 'ENIT.Flags=0', *jump_effect(JUMP_PERCENT)]))
     run.out['CLOT'].append((run.form_id('added:jump ring'), [
         'EditorID=RGJumpRing', 'FULL=Ring of Leaping', f'ENAM={enchantment}', f'BMDT.BipedFlags={RING_FLAGS}',
         'BMDT.GeneralFlags=0', f'Skyrim.GroundModel={escape_value(RING_GROUND)}', f'Skyrim.Armature={RING_WORN}',
@@ -61,9 +61,9 @@ def _show_skyrim_reagent(run, shown: dict) -> None:
                         f'{ln[:5]}0.0' if ln.startswith(('RotX=', 'RotY=')) else ln for ln in lines]
 
 
-def _jump_effect(seconds: int) -> list:
-    """The one effect of a jump item: its strength for `seconds`, 0 while worn."""
-    return ['EffectCount=1', f'Effect[0].EFID={JUMP_EFFECT}', f'Effect[0].Magnitude={JUMP_PERCENT}', 'Effect[0].Area=0',
+def jump_effect(percent: int, seconds: int = 0) -> list:
+    """The one effect of what makes its owner jump `percent` as high: for `seconds`, 0 for as long as it is held."""
+    return ['EffectCount=1', f'Effect[0].EFID={JUMP_EFFECT}', f'Effect[0].Magnitude={percent}', 'Effect[0].Area=0',
             f'Effect[0].Duration={seconds}', 'Effect[0].Type=Self', 'Effect[0].ActorValue=-1']
 
 

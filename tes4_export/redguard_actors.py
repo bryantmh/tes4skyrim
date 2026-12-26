@@ -39,6 +39,10 @@ RAAN_OFFSET, NAME_AT = 41, 4
 RAAN_PATH = 5
 #: Bytes of attributes per actor in RAAT.
 ATTR_BYTES = 256
+#: Bytes per actor in RAEX, and where its first taunt is.
+EXTRA_BYTES, TAUNT_AT = 30, 16
+#: The voice folder of those who stand on another game's actor: the import files it by that actor's voice type.
+CREATURE_VOICE = ('creature', False)
 #: TES4 ACBS flags: female, essential, and never offering Oblivion's Rumors topic.
 FEMALE, ESSENTIAL, NO_RUMORS = 0x1, 0x2, 0x2000
 #: Share of the body's height, from the top, that is its head.
@@ -66,6 +70,8 @@ class Actor:
     """One actor of a scene: its body model and its attribute bytes."""
     body: str
     attrs: bytes
+    #: The first of its COMBAT.INI taunts (attr_num_taunts counts them).
+    first_taunt: int = 0
 
 
 def attribute_names(soup_def: str) -> list:
@@ -82,11 +88,11 @@ def attribute_names(soup_def: str) -> list:
 
 
 def scene_actors(rgm: bytes, sections: dict) -> dict:
-    """{script (upper): Actor} from a scene's RAHD, RAAN and RAAT."""
+    """{script (upper): Actor} from a scene's RAHD, RAAN, RAAT and RAEX."""
     if 'RAHD' not in sections or 'RAAN' not in sections:
         return {}
     rahd, (raan, raan_len) = sections['RAHD'][0], sections['RAAN']
-    raat, raat_len = sections.get('RAAT', (0, 0))
+    (raat, raat_len), (raex, raex_len) = sections.get('RAAT', (0, 0)), sections.get('RAEX', (0, 0))
     out = {}
     for i in range(struct.unpack_from('<i', rgm, rahd)[0]):
         r = rahd + ACTOR_PREFIX + i * ACTOR_SIZE
@@ -95,7 +101,8 @@ def scene_actors(rgm: bytes, sections: dict) -> dict:
         path = rgm[raan + at + RAAN_PATH:raan + min(at + 64, raan_len)].split(b'\0')[0].decode('latin1')
         body = path.replace('\\', '/').rsplit('/', 1)[-1].split('.')[0].upper() if 0 <= at < raan_len else ''
         attrs = rgm[raat + i * ATTR_BYTES:raat + (i + 1) * ATTR_BYTES] if (i + 1) * ATTR_BYTES <= raat_len else b''
-        out.setdefault(name, Actor(body, attrs))
+        extra = raex + i * EXTRA_BYTES + TAUNT_AT if (i + 1) * EXTRA_BYTES <= raex_len else None
+        out.setdefault(name, Actor(body, attrs, struct.unpack_from('<h', rgm, extra)[0] if extra else 0))
     return out
 
 
@@ -119,6 +126,10 @@ class People:
         """An attribute's starting value (0 when the actor has none)."""
         index = self.attr[name]
         return actor.attrs[index] if index < len(actor.attrs) else 0
+
+    def voice_of(self, script: str) -> tuple:
+        """(race, whether a woman's) of a script's recordings: a creature has no race of ours."""
+        return self.voices.get(script) or CREATURE_VOICE
 
     def entry_for(self, script: str):
         """(table entry, kind or None) for an actor's script, or None when the table does not place it.

@@ -16,8 +16,18 @@ ask "Please, Falicia, I think you know why I'm asking."
 until 300 GetGlobalValue RGFlaggremlinscene == 1
 until 6000 player.GetInWorldspace RGISLAND == 1
 expect GetGlobalValue RGFlaggremlin == 1
+until 300 player.GetIsRace RGGremlinRace == 1
+# Redguard's gremlin runs as fast as Cyrus: a body .171 as high needs 585%.
+until 60 player.GetActorValue SpeedMult == 585
 wait 60
 shot gremlin -- Cyrus outside the Mage's Guild as a gremlin
+shot gremlin_body look 00000014 front 0 -- the player's own body: the gremlin, bare of Cyrus's gear
+# Ten people of the town have a talk of their own for the gremlin.
+approach 00804084
+talk RGMARIAH
+ask "Magic!"
+shot gremlin_talk -- Mariah answers the gremlin, whose words are all he has to choose from
+bye
 end
 
 # UESP: "jump onto the ledge to the right of the door and jump again in through the window". The Jail's steps end at
@@ -55,6 +65,9 @@ ask "Mee!"
 until 300 GetGlobalValue RGVarJOTO9 == 4
 ask "Bak!"
 until 300 GetGlobalValue RGFlagCyNoGrem == 1
+# Himself again, his pace with him.
+until 60 player.GetIsRace RGGremlinRace == 0
+until 60 player.GetActorValue SpeedMult == 100
 ask "Thank you. I'm Cyrus --"
 ask "Yes, yes, and I'm here"
 ask "Maybe. But keys are a problem."
