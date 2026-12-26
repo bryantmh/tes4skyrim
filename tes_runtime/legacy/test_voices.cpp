@@ -2,6 +2,7 @@
 
 #include "test_voices.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
@@ -50,13 +51,48 @@ constexpr unsigned kStopMs = 1000;
 // When each cut line's sound was first seen going on, by sound id.
 std::unordered_map<std::int32_t, unsigned> g_cutAt;
 std::unordered_set<std::int32_t> g_stopped;
+// When an actor's next response was due to start on the game clock, and whether one is counting down.
+struct Speech {
+    unsigned due;
+    bool counting;
+};
+std::unordered_map<std::uint32_t, Speech> g_speeches;
+// What a start takes a player at the longest measured (0.31 s), and the shortest countdown left to a response.
+constexpr unsigned kStartMs = 310;
+constexpr float kLeastTimer = 0.1f;
+
+// The actors in high process, each held for the length of the call.
+template <typename Fn>
+void EachHighActor(Fn&& fn) {
+    const void* lists = g_lists ? *g_lists : nullptr;
+    const auto* handles = lists ? Field<const std::uint32_t*>(lists, kOffHighActorHandles) : nullptr;
+    const std::uint32_t count = handles ? Field<std::uint32_t>(lists, kOffHighActorCount) : 0;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        void* actor = RefFromHandle(handles[i]);
+        if (!actor) continue;
+        fn(actor);
+        ReleaseRef(actor);
+    }
+}
+
+const void* HighProcessOf(const void* actor) {
+    const auto* process = Field<const std::uint8_t*>(actor, kOffProcess);
+    return process ? Field<const void*>(process, kOffHighProcess) : nullptr;
+}
+
+void ResolveVoices() {
+    static bool tried = false;
+    if (tried) return;
+    tried = true;
+    g_lists = reinterpret_cast<void* const*>(Resolve("ProcessLists singleton", kProcessLists, nullptr));
+    g_length = reinterpret_cast<VoiceLengthFn>(Resolve("sound handle length", kSoundHandleLength, nullptr));
+}
 
 // The sound of a line `actor` no longer speaks although the engine still waits for the audio; -1 when there is none.
 std::int32_t CutVoice(const void* actor, std::uint32_t* length) {
     if ((Field<std::uint32_t>(actor, kOffActorFlags) & kVoiceDone) == kVoiceDone) return -1;
     if (Field<float>(actor, kOffVoiceTimer) >= 0.0f || Field<std::int8_t>(actor, kOffSayState) != -1) return -1;
-    const auto* process = Field<const std::uint8_t*>(actor, kOffProcess);
-    const auto* high = process ? Field<const std::uint8_t*>(process, kOffHighProcess) : nullptr;
+    const auto* high = static_cast<const std::uint8_t*>(HighProcessOf(actor));
     if (!high || Field<const void*>(high, kOffDialogueItem)) return -1;
     const auto* handle = reinterpret_cast<const std::int32_t*>(high + kOffVoiceHandle);
     *length = *handle == -1 ? 0 : g_length(handle);
@@ -71,20 +107,32 @@ void LetSpeak(void* actor) {
 
 }  // namespace
 
+void StartVoicesOnGameTime(unsigned gameMs) {
+    ResolveVoices();
+    std::unordered_map<std::uint32_t, Speech> going;
+    EachHighActor([&](void* actor) {
+        const void* high = HighProcessOf(actor);
+        if (!high || !Field<const void*>(high, kOffDialogueItem)) return;
+        const auto id = Field<std::uint32_t>(actor, kOffFormId);
+        const auto known = g_speeches.find(id);
+        Speech speech = known == g_speeches.end() ? Speech{gameMs, false} : known->second;
+        float& timer = At<float>(actor, kOffVoiceTimer);
+        if (timer >= 0.0f && !speech.counting) {
+            const unsigned due = speech.due + kStartMs;
+            if (gameMs > due) timer = std::max(kLeastTimer, timer - (gameMs - due) / 1000.0f);
+            speech.due = gameMs + static_cast<unsigned>(timer * 1000.0f);
+        }
+        speech.counting = timer >= 0.0f;
+        going.emplace(id, speech);
+    });
+    g_speeches.swap(going);
+}
+
 void EndCutVoices(unsigned gameMs) {
-    static bool tried = false;
-    if (!tried) {
-        tried = true;
-        g_lists = reinterpret_cast<void* const*>(Resolve("ProcessLists singleton", kProcessLists, nullptr));
-        g_length = reinterpret_cast<VoiceLengthFn>(Resolve("sound handle length", kSoundHandleLength, nullptr));
-    }
-    const void* lists = g_lists && g_length ? *g_lists : nullptr;
-    const auto* handles = lists ? Field<const std::uint32_t*>(lists, kOffHighActorHandles) : nullptr;
-    const std::uint32_t count = handles ? Field<std::uint32_t>(lists, kOffHighActorCount) : 0;
+    ResolveVoices();
+    if (!g_length) return;
     std::unordered_map<std::int32_t, unsigned> still;
-    for (std::uint32_t i = 0; i < count; ++i) {
-        void* actor = RefFromHandle(handles[i]);
-        if (!actor) continue;
+    EachHighActor([&](void* actor) {
         std::uint32_t length = 0;
         const std::int32_t sound = CutVoice(actor, &length);
         const auto seen = g_cutAt.find(sound);
@@ -97,8 +145,7 @@ void EndCutVoices(unsigned gameMs) {
             }
             if (gameMs - since >= length + kStopMs) LetSpeak(actor);
         }
-        ReleaseRef(actor);
-    }
+    });
     g_cutAt.swap(still);
 }
 

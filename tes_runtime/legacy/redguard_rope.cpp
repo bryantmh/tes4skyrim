@@ -12,20 +12,25 @@
 #include "redguard_rope.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
 #include "activation.h"
 #include "addresses.h"
 #include "engine.h"
 #include "engine_ids.h"
 #include "game_calls_internal.h"
+#include "hook.h"
 #include "ids.h"
 #include "log.h"
 #include "mod_event.h"
+#include "redguard_bounce.h"
 #include "redguard_rope_anim.h"
 
 namespace tesruntime {
@@ -35,7 +40,15 @@ namespace {
 namespace mwids = mw::ids;
 
 constexpr const char* kGrabEvent = "RGRopeGrab";
-constexpr const char* kLetGoEvent = "RGRopeLetGo";
+constexpr const char* kActivateEvent = "RGRopeActivate";
+constexpr const char* kNamedEvent = "RGRopesNamed";
+constexpr const char* kNearEvent = "RGRopeNear";
+constexpr const char* kFarEvent = "RGRopeFar";
+constexpr const char* kClearEvent = "RGRopeClear";
+constexpr const char* kThrowEvent = "RGThrow";
+constexpr const char* kTellEvent = "RGRopeTell";
+// A fall this deep catches the ropes it passes.
+constexpr float kLeastFall = 100.0f;
 
 // Skyrim's Havok gravity, 9.8 m/s^2, in game units.
 constexpr float kGravity = 9.8f * mwids::kHavokToGame;
@@ -57,13 +70,27 @@ constexpr float kTurnRate = 1.5f;
 constexpr float kMinHold = 40.0f;
 // A player this far from the hold point was moved by something else (a load, a script): the rope lets go.
 constexpr float kLostDistance = 400.0f;
-// A player this far short of the hold point was stopped by collision: the swing stops where it hit.
+// A player this far short of the hold point, past what the swing itself moves in a step, was stopped by collision: the
+// swing stops where it hit. Without the step's share a fast swing at a long frame counted as a hit and died.
 constexpr float kBlocked = 16.0f;
 // The strafe input that counts as a press.
 constexpr float kPressed = 0.5f;
 constexpr float kDefaultStep = 1.0f / 60.0f;
 // How fast a catch draws the hands to the rope: the share of the way left, per second (e-fold).
 constexpr float kSettleRate = 20.0f;
+// How far from a rope's line the hands catch it, and how far past its end they still close on it. Reach forgives the
+// timing of a leap, not the lack of a swing: the ropes to leap between stand 483 to 638 apart.
+constexpr float kReach = 100.0f;
+// Who only falls past a rope aims at nothing: he takes the one he falls along, not one an arm's length off.
+constexpr float kFallReach = 50.0f;
+constexpr float kEndReach = 24.0f;
+// Hands this near the line take hold without waiting to come nearer.
+constexpr float kAtRope = 24.0f;
+// Hands that sink this many times faster than they move across come no nearer to a rope worth waiting for.
+constexpr float kPlunge = 4.0f;
+// Seconds on the ground after which a flight is over: a jump takes some to leave it, and feet that brush a ledge's edge
+// on the way stand on it for a step.
+constexpr float kTakeOff = 0.5f;
 // The climb input that plays the climbing clips.
 constexpr float kClimbing = 0.1f;
 // The most steps a let-go waits for the controller to reach the air state.
@@ -77,11 +104,24 @@ constexpr int kReleaseSteps = 8;
 //          (0xf01fc2; the fall distance 0xe9eec0 is fall start - z): OnGround
 //          then skips its no-ground ray until the body moves away (0xf025a0)
 //   OnGround's no-ground ray writes want = 2 (InAir) at 0xf027e6
+//   +0x244 seconds in the air: past 1.0 s, InAir lands a body less than 0.1 m
+//          below the top of its flight (0xf01f94)
 constexpr std::size_t kOffControllerState = 0x200;
 constexpr std::size_t kOffControllerWantState = 0x21c;
 constexpr std::size_t kOffControllerLandingHold = 0x31e;
+constexpr std::size_t kOffControllerAirSeconds = 0x244;
 constexpr std::uint32_t kStateInAir = 2;
 constexpr std::size_t kVec4Bytes = 16;
+
+// JumpHandler::ProcessButton(this, ButtonEvent*, PlayerControlsData*), the Jump key while the player has control: slot 4
+// on SE 1.5.97 (0x7090a0), VR 1.4.15 (0x7310b0) and 1.6.1170 (0x79f380); 1.7.104 has two more virtuals ahead (slot 6,
+// 0x7b3150). Each reads the event's value at +0x28 and the seconds it was held at +0x2c.
+constexpr const char* kJumpHandler = ".?AUJumpHandler@@";
+constexpr std::size_t kProcessButtonSlot = 4;
+constexpr std::size_t kProcessButtonSlot17 = 6;
+constexpr std::uint32_t kRuntime17 = 0x01070000u;
+constexpr std::size_t kOffButtonValue = 0x28;
+constexpr std::size_t kOffButtonHeld = 0x2c;
 
 using PositionFn = void (*)(void* controller, float* out, bool applyCenterOffset);
 
@@ -101,21 +141,66 @@ struct Rope {
     int climb = 0;                // 1 up, -1 down, 0 still
     float settle[3] = {};         // what is left of the way from where the hands caught to the rope
     std::uint32_t ref = 0;        // the rope's reference
+    float leap = 0.0f;            // how high a jump off it goes
 };
 
-// Requests from Papyrus wait under the lock for the physics step.
-struct Pending {
-    bool grab = false;
-    bool letGo = false;
-    float leap = 0.0f;
+// A rope that can be caught: its reference, top and length, and how high Skyrim's jump goes.
+struct Hung {
+    std::uint32_t ref = 0;
     float top[3] = {};
     float length = 0.0f;
-    std::uint32_t ref = 0;
+    float leap = 0.0f;
+    int round = 0;  // the round of naming it was last named in
+};
+
+// Requests wait under the lock for the physics step: take hold of `rope`, or of the one within reach (`activate`),
+// either letting go when it is held; let go, leaping `leap` times the usual height; the player jumped off the ground;
+// thrown up this high, going `push` meanwhile (TMRgSoup's BounceObject).
+struct Pending {
+    bool grab = false;
+    bool activate = false;
+    bool letGo = false;
+    bool jumped = false;
+    float leap = 0.0f;
+    float thrown = 0.0f;
+    float push[2] = {};
+    Hung rope;
+};
+
+// A flight that catches ropes: a jump or a let-go, until the landing. `left` is the rope let go of, which this flight
+// does not catch again; `ground` the seconds it was on the ground.
+struct Seek {
+    bool on = false;
+    float ground = 0.0f;
+    std::uint32_t left = 0;
+    float reach = kReach;
+    float hands[3] = {};
 };
 
 std::mutex g_lock;
 Pending g_pending;
+std::vector<Hung> g_ropes;  // the ropes TMRgMove named, under the lock
+int g_round = 0;            // the round of naming, under the lock
+int g_naming = 0;           // rounds begun and not ended: a loading screen closing begins one within another
+bool g_begun = false;       // a round began since the player last came through a door, under the lock
+bool g_named = false;       // that round ended, and every other, under the lock
+// Whether the player hangs on a rope, for the Jump key's thread.
+std::atomic<bool> g_hanging{false};
+// The global the scripts read whether the player hangs from (TMRgSoup's OnRope).
+std::atomic<void*> g_told{nullptr};
+
+void Tell(bool held) {
+    if (void* global = g_told) At<float>(global, mwids::kOffGlobalValue) = held ? 1.0f : 0.0f;
+}
 Rope g_rope;  // physics step only
+Seek g_seek;  // physics step only
+// The player's fall, counted here: the controller's own fall start follows him down after a door out of a rope.
+struct Fall {
+    float feet[3] = {};
+    float top = 0.0f;
+    bool moved = false;  // put elsewhere since the last step, as by a door
+};
+Fall g_fall;  // physics step only
 // A let-go's velocity (havok units). Leaving: given whole each step until the
 // controller is in the air; flying: its horizontal part, until it lands.
 enum class Flight { kNone, kLeaving, kFlying };
@@ -180,7 +265,7 @@ float Gap(const Rope& r, const float at[3]) {
     return std::sqrt(gap);
 }
 
-void Grab(void* controller, const Pending& p) {
+void Grab(void* controller, const Hung& p) {
     Rope r;
     r.held = true;
     r.behind = BehindForView();
@@ -189,6 +274,7 @@ void Grab(void* controller, const Pending& p) {
     r.ref = p.ref;
     std::memcpy(r.top, p.top, sizeof r.top);
     r.length = std::max(p.length, kMinHold);
+    r.leap = p.leap;
     r.yaw = Facing();
     float distance = 0.0f;
     r.angle = AngleAt(r, at, &distance);
@@ -211,6 +297,8 @@ void Steer(Rope& r, float dt) {
     const float forward = controls ? At<float>(controls, mwids::kOffPlayerControlsMoveY) : 0.0f;
     const float hold = std::clamp(r.hold - forward * kClimbSpeed * dt, kMinHold, r.length);
     r.climb = hold == r.hold ? 0 : forward > kClimbing ? 1 : forward < -kClimbing ? -1 : 0;
+    // A longer pendulum turns slower: the angular momentum stays, and a slide down a swinging rope gives no speed.
+    r.speed *= (r.hold / hold) * (r.hold / hold);
     r.hold = hold;
     const int press = strafe > kPressed ? 1 : strafe < -kPressed ? -1 : 0;
     if (press != 0 && press != r.lastStrafe) {
@@ -231,25 +319,42 @@ void Swing(Rope& r, float dt) {
     }
 }
 
-// Let go: the swing's velocity stays with the player, the fall counts from
-// here, and the controller is sent into the air the way OnGround's no-ground
-// ray sends it. The rope fixes the fall start every step, so the engine reads
-// the swing as a body that stopped falling and lands it mid-air. A leap adds
-// Skyrim's jump take-off, as bhkCharacterStateJumping (0xf022b0) adds
-// sqrt(2 |g| height) upward to the velocity, `leap` being that height.
-void LetGo(void* controller, float z, float leap) {
-    float point[3], tangent[3];
-    SwingFrame(g_rope, point, tangent);
-    const float speed = g_rope.speed * g_rope.hold;
-    for (int i = 0; i < 3; ++i) g_release[i] = speed * tangent[i] / mwids::kHavokToGame;
+// Sends the player into the air with g_release, the way OnGround's no-ground
+// ray does; the fall counts from `z`, here. `leap` adds Skyrim's jump take-off,
+// as bhkCharacterStateJumping (0xf022b0) adds sqrt(2 |g| height) upward to the
+// velocity, `leap` being that height.
+void Fly(void* controller, float z, float leap) {
     g_release[2] += std::sqrt(2.0f * kGravity * std::max(leap, 0.0f)) / mwids::kHavokToGame;
     g_flight = Flight::kLeaving;
     g_releaseSteps = kReleaseSteps;
     At<float>(controller, mwids::kOffControllerFallStart) = z;
     At<std::uint8_t>(controller, kOffControllerLandingHold) = 0;
     At<std::uint32_t>(controller, kOffControllerWantState) = kStateInAir;
+}
+
+// Let go: the swing's velocity stays with the player. The rope fixes the fall
+// start every step, so the engine reads the swing as a body that stopped
+// falling and lands it mid-air.
+void LetGo(void* controller, float z, float leap) {
+    float point[3], tangent[3];
+    SwingFrame(g_rope, point, tangent);
+    const float speed = g_rope.speed * g_rope.hold;
+    for (int i = 0; i < 3; ++i) g_release[i] = speed * tangent[i] / mwids::kHavokToGame;
+    Fly(controller, z, leap);
     g_rope.held = false;
     Log("rope: let go at %.0f units a second, swing %.2f rad%s", speed, g_rope.angle, leap > 0.0f ? ", leaping" : "");
+}
+
+// Thrown as he falls onto something, InAir has already made his landing and OnGround drops the rise: he leaves the
+// ground again, with the rise he has a step on.
+bool LeaveAgain(void* controller) {
+    if (--g_releaseSteps <= 0) return false;
+    const float dt = At<float>(controller, mwids::kOffControllerStepSeconds);
+    g_release[2] = Velocity(controller)[2] - kGravity * dt / mwids::kHavokToGame;
+    std::memcpy(Velocity(controller), g_release, sizeof g_release);
+    At<std::uint32_t>(controller, kOffControllerWantState) = kStateInAir;
+    g_flight = Flight::kLeaving;
+    return true;
 }
 
 // The let-go's flight. Skyrim's air step pulls the horizontal velocity to the
@@ -262,6 +367,8 @@ bool Release(void* controller) {
     if (g_flight == Flight::kNone) return false;
     const bool inAir = At<std::uint32_t>(controller, kOffControllerState) == kStateInAir;
     float* v = Velocity(controller);
+    // The seconds on the rope and in the rise are no time spent failing to fall: counted, a leap landed mid-air.
+    if (g_flight == Flight::kLeaving || v[2] > 0.0f) At<float>(controller, kOffControllerAirSeconds) = 0.0f;
     if (g_flight == Flight::kLeaving) {
         std::memcpy(v, g_release, sizeof g_release);
         v[3] = 0.0f;
@@ -271,7 +378,7 @@ bool Release(void* controller) {
     }
     if (!inAir) {
         g_flight = Flight::kNone;
-        return false;
+        return v[2] > 0.0f && LeaveAgain(controller);
     }
     if (v[0] * v[0] + v[1] * v[1] < g_release[0] * g_release[0] + g_release[1] * g_release[1]) {
         v[0] = g_release[0];
@@ -282,6 +389,7 @@ bool Release(void* controller) {
 
 // What the animation shows of the rope as it is after this step.
 void Show(const Rope& r) {
+    if (g_hanging.exchange(r.held) != r.held) Tell(r.held);
     redguard::RopeShow show;
     show.held = r.held;
     show.ref = r.ref;
@@ -294,6 +402,147 @@ void Show(const Rope& r) {
     redguard::ShowRope(show);
 }
 
+// The hands straight over the feet: what the distance to a rope's line is measured from.
+void Reaching(void* controller, float out[3]) { HandsPosition(controller, 0.0f, out); }
+
+// Whether the hands' path from `from` to `to` came within `reach` of rope `r`'s line, between its top and end; `passed`
+// when they come no nearer after it, plunge beside it, or are under its end a step on (a leap that sinks past it on the
+// way in).
+bool Within(const Hung& r, const float from[3], const float to[3], float reach, bool* passed) {
+    const float dx = to[0] - from[0], dy = to[1] - from[1];
+    const float length2 = dx * dx + dy * dy;
+    const float along = length2 > 0.0f ? ((r.top[0] - from[0]) * dx + (r.top[1] - from[1]) * dy) / length2 : 1.0f;
+    const float t = std::clamp(along, 0.0f, 1.0f);
+    const float away = std::hypot(r.top[0] - from[0] - t * dx, r.top[1] - from[1] - t * dy);
+    const float hands = from[2] + t * (to[2] - from[2]);
+    const float lowest = r.top[2] - r.length - kEndReach;
+    const bool plunge = from[2] - to[2] > kPlunge * std::sqrt(length2);
+    *passed = along <= 1.0f || away <= kAtRope || plunge || 2.0f * to[2] - from[2] < lowest;
+    return away <= reach && hands <= r.top[2] && hands >= lowest;
+}
+
+// The rope the hands' path from `from` to `to` catches, but not `left`; `now` also takes one they still come nearer to.
+bool Caught(const float from[3], const float to[3], std::uint32_t left, float reach, bool now, Hung* out) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    for (const Hung& r : g_ropes) {
+        bool passed = false;
+        if (r.ref == left || !Within(r, from, to, reach, &passed) || !(passed || now)) continue;
+        *out = r;
+        return true;
+    }
+    return false;
+}
+
+void StartSeek(void* controller, std::uint32_t left, float reach = kReach) {
+    g_seek = Seek{};
+    g_seek.reach = reach;
+    g_seek.on = true;
+    g_seek.left = left;
+    Reaching(controller, g_seek.hands);
+}
+
+// Counts the fall as of this step: from its highest point, from here on the ground or just moved here.
+void TrackFall(void* controller) {
+    constexpr float kDoor = 500.0f;
+    float feet[3];
+    HandsPosition(controller, 0.0f, feet);
+    feet[2] -= redguard::kHandHeight;
+    g_fall.moved = std::hypot(feet[0] - g_fall.feet[0], feet[1] - g_fall.feet[1]) > kDoor;
+    const bool inAir = At<std::uint32_t>(controller, kOffControllerState) == kStateInAir;
+    g_fall.top = inAir && !g_fall.moved ? std::max(g_fall.top, feet[2]) : feet[2];
+    std::memcpy(g_fall.feet, feet, sizeof feet);
+}
+
+float Fallen() { return g_fall.top - g_fall.feet[2]; }
+
+// A fall of kLeastFall catches ropes too, as a jump does (Cyrus drops into the Goblin Caverns onto one).
+void SeekInFall(void* controller) {
+    if (!g_seek.on && Fallen() >= kLeastFall) StartSeek(controller, 0, kFallReach);
+}
+
+// One step of a flight that catches ropes; true with the rope caught.
+bool SeekRope(void* controller, float dt, Hung* rope) {
+    if (!g_seek.on) return false;
+    float from[3];
+    std::memcpy(from, g_seek.hands, sizeof from);
+    Reaching(controller, g_seek.hands);
+    if (At<std::uint32_t>(controller, kOffControllerState) != kStateInAir) {
+        g_seek.on = (g_seek.ground += dt) <= kTakeOff;
+        return false;
+    }
+    return Caught(from, g_seek.hands, g_seek.left, g_seek.reach, false, rope);
+}
+
+// Throws a player who is on no rope `height` up, and by `push` (x, y) until he is there.
+void Throw(void* controller, float height, const float* push) {
+    float at[3];
+    HandsPosition(controller, 0.0f, at);
+    const float rise = std::sqrt(2.0f * height / kGravity);
+    for (int i = 0; i < 2; ++i) g_release[i] = push[i] / rise / mwids::kHavokToGame;
+    g_release[2] = 0.0f;
+    Fly(controller, at[2] - redguard::kHandHeight, height);
+    Log("throw: %.0f up, %.0f on", height, std::hypot(push[0], push[1]));
+}
+
+// Throws a player who falls onto a bouncing object, before he touches it.
+void ThrowOffBouncer(void* controller, float dt) {
+    if (At<std::uint32_t>(controller, kOffControllerState) != kStateInAir) return;
+    const float* feet = g_fall.feet;
+    const float sink = Velocity(controller)[2] * mwids::kHavokToGame * dt;
+    redguard::Bounce bounce;
+    if (sink >= 0.0f || !redguard::BounceAt(feet, feet[2] + sink, Fallen(), &bounce)) return;
+    const float push[2] = {bounce.on * std::sin(Facing()), bounce.on * std::cos(Facing())};
+    Throw(controller, bounce.height, push);
+}
+
+// Come through a door into the air (the hole over the Goblin Caverns), the player is held once he has fallen
+// kLeastFall, until a rope he can hold is named (TMRgMove's scripts take a moment after a load), all of the place's
+// are, or kMostWait passed: seconds of steps, but none faster than the clock the scripts run by. True when the step's
+// velocity was written.
+bool WaitForRope(void* controller, float dt) {
+    constexpr float kMostWait = 6.0f;
+    static float waited = -1.0f, ground = 0.0f;
+    static std::chrono::steady_clock::time_point last;
+    const auto now = std::chrono::steady_clock::now();
+    const float passed = std::min(dt, std::chrono::duration<float>(now - last).count());
+    last = now;
+    std::lock_guard<std::mutex> hold(g_lock);
+    if (g_fall.moved) {
+        waited = ground = 0.0f;
+        g_begun = g_named = false;
+    }
+    if (waited < 0.0f || g_round == 0) return false;
+    waited += passed;
+    // Off a rope outside, he still counts as standing for a step or two.
+    const std::uint32_t state = At<std::uint32_t>(controller, kOffControllerState);
+    ground = state == kStateInAir ? 0.0f : ground + dt;
+    if (ground > kTakeOff || g_named || waited > kMostWait) {
+        Log("rope: through a door, done waiting for a rope after %.2f s: state %u, %s, %d known", waited, state,
+            g_named ? "all named" : "not all named", static_cast<int>(g_ropes.size()));
+        waited = -1.0f;
+        return false;
+    }
+    // Seconds spent on the rope outside or held here are no time spent failing to fall: counted, he lands mid-air.
+    At<float>(controller, kOffControllerAirSeconds) = 0.0f;
+    if (Fallen() < kLeastFall) return false;
+    std::memset(Velocity(controller), 0, 4 * sizeof(float));
+    return true;
+}
+
+// Takes hold of what Papyrus asked for or a flight caught; false when there is nothing.
+bool TakeHold(void* controller, const Pending& p, float dt) {
+    if (p.jumped) StartSeek(controller, 0);
+    Hung rope = p.rope;
+    float hands[3];
+    Reaching(controller, hands);
+    SeekInFall(controller);
+    if (!p.grab && !(p.activate && Caught(hands, hands, 0, kReach, true, &rope)) && !SeekRope(controller, dt, &rope)) return false;
+    g_flight = Flight::kNone;
+    g_seek.on = false;
+    Grab(controller, rope);
+    return true;
+}
+
 Pending TakePending() {
     std::lock_guard<std::mutex> hold(g_lock);
     Pending p = g_pending;
@@ -301,61 +550,139 @@ Pending TakePending() {
     return p;
 }
 
+// "x|y|z|length", a rope's top and how far it hangs (a throw: how far on, x|y), with the height of a jump as the
+// number.
+Hung RopeOf(const ModEvent* event) {
+    Hung rope;
+    char* end = const_cast<char*>(event->strArg ? event->strArg : "");
+    float values[4] = {};
+    for (float& value : values) {
+        value = std::strtof(end, &end);
+        if (*end == '|') ++end;
+    }
+    std::memcpy(rope.top, values, sizeof rope.top);
+    rope.length = values[3];
+    rope.leap = event->numArg;
+    rope.ref = event->sender ? mw::FormIdOf(event->sender) : 0;
+    return rope;
+}
+
+// The ropes to catch: one more or one less. Called under the lock.
+void Know(const Hung& rope, bool near) {
+    g_ropes.erase(std::remove_if(g_ropes.begin(), g_ropes.end(), [&](const Hung& r) { return r.ref == rope.ref; }),
+                  g_ropes.end());
+    if (near) g_ropes.push_back(rope);
+    if (near) g_ropes.back().round = g_round;
+}
+
 class RopeSink : public ModEventSink {
 public:
     int ReceiveEvent(const ModEvent* event, void*) override {
         if (!event || !event->eventName) return 0;
-        const bool grab = _stricmp(event->eventName, kGrabEvent) == 0;
-        if (!grab && _stricmp(event->eventName, kLetGoEvent) != 0) return 0;
-        // Read before the lock: the physics step waits on it.
-        const float leap = grab ? 0.0f : event->numArg * mw::gamecalls::JumpHeightScale(mw::gamecalls::PlayerRef());
+        const auto is = [event](const char* name) { return _stricmp(event->eventName, name) == 0; };
+        const Hung rope = RopeOf(event);
         std::lock_guard<std::mutex> hold(g_lock);
-        if (!grab) {
-            g_pending.letGo = true;
-            g_pending.leap = leap;
-            return 0;
+        if (redguard::NameBouncer(event, g_round)) return 0;
+        if (is(kGrabEvent)) {
+            g_pending.grab = true;
+            g_pending.rope = rope;
+        } else if (is(kActivateEvent)) {
+            g_pending.activate = true;
+        } else if (is(kThrowEvent)) {
+            g_pending.thrown = rope.leap;
+            std::copy_n(rope.top, 2, g_pending.push);
+        } else if (is(kClearEvent)) {
+            ++g_round;
+            ++g_naming;
+            g_begun = true;
+            if (event->numArg == 0.0f) return 0;
+            g_ropes.clear();
+            redguard::KeepBouncers(g_round);
+        } else if (is(kTellEvent)) {
+            g_told = event->sender;
+            Tell(g_hanging);
+        } else if (is(kNamedEvent)) {
+            // Until the last round ends all the place's known are kept, for him to fall onto; then those it did not name go.
+            g_naming = std::max(0, g_naming - 1);
+            if (g_naming > 0) return 0;
+            g_named = g_begun;
+            std::erase_if(g_ropes, [](const Hung& r) { return r.round != g_round; });
+            redguard::KeepBouncers(g_round);
+        } else if (is(kNearEvent) || is(kFarEvent)) {
+            Know(rope, is(kNearEvent));
+            if (rope.ref) redguard::ForgetBouncer(rope.ref);
         }
-        char* end = const_cast<char*>(event->strArg ? event->strArg : "");
-        float values[4] = {};
-        for (float& value : values) {
-            value = std::strtof(end, &end);
-            if (*end == '|') ++end;
-        }
-        g_pending = Pending{true, false, 0.0f, {values[0], values[1], values[2]}, values[3],
-                            event->sender ? mw::FormIdOf(event->sender) : 0};
         return 0;
     }
 };
 
 RopeSink g_sink;
 
+using ProcessButtonFn = void (*)(void* handler, void* button, void* data);
+ProcessButtonFn g_jumpButton = nullptr;
+
+// The Jump key: on a rope its press leaps off, at once (passed on by a script it came frames late, the swing past its
+// best point); anywhere else it is Skyrim's.
+void JumpButton(void* handler, void* button, void* data) {
+    if (!g_hanging) return g_jumpButton(handler, button, data);
+    if (At<float>(button, kOffButtonValue) == 0.0f || At<float>(button, kOffButtonHeld) != 0.0f) return;
+    const float leap = mw::gamecalls::JumpHeightScale(mw::gamecalls::PlayerRef());
+    std::lock_guard<std::mutex> hold(g_lock);
+    g_pending.letGo = true;
+    g_pending.leap = leap;
+}
+
+bool HookJumpKey() {
+    void** vtable = reinterpret_cast<void**>(VtableNamed(kJumpHandler));
+    const std::size_t slot = g_versionDb.runtime() >= kRuntime17 ? kProcessButtonSlot17 : kProcessButtonSlot;
+    if (!vtable) return false;
+    g_jumpButton = reinterpret_cast<ProcessButtonFn>(vtable[slot]);
+    return PatchVtableSlot(vtable, slot, reinterpret_cast<void*>(&JumpButton), "JumpHandler::ProcessButton") != nullptr;
+}
+
 }  // namespace
 
 namespace redguard {
 
 bool InstallRopes(SKSEMessagingInterface* messaging) {
-    return messaging && InstallRopeAnim() && AddModEventSink(messaging, &g_sink, "rope");
+    return messaging && InstallRopeAnim() && HookJumpKey() && AddModEventSink(messaging, &g_sink, "rope");
 }
 
 void RevertRopes() {
     std::lock_guard<std::mutex> hold(g_lock);
     g_pending = Pending{};
+    g_ropes.clear();
+    g_naming = 0;
+    redguard::KeepBouncers(-1);
+    g_hanging = false;
+    g_told = nullptr;
+    g_seek = Seek{};
+    g_fall = Fall{};
     g_rope = Rope{};
     g_flight = Flight::kNone;
     ForgetRope();
 }
 
+void PlayerJumped() {
+    std::lock_guard<std::mutex> hold(g_lock);
+    if (g_ropes.empty()) return;
+    g_pending.jumped = true;
+}
+
 bool RopeSteer(void* controller) {
     const Pending p = TakePending();
-    if (p.grab) {
-        g_flight = Flight::kNone;
-        Grab(controller, p);
-    }
-    if (!g_rope.held) return Release(controller);
+    float dt = At<float>(controller, mwids::kOffControllerStepSeconds);
+    if (!(dt > 0.0f)) dt = kDefaultStep;
+    const bool wasHeld = g_rope.held;
+    TrackFall(controller);
+    if (!wasHeld && p.thrown > 0.0f) Throw(controller, p.thrown, p.push);
+    else if (!wasHeld) ThrowOffBouncer(controller, dt);
+    if (!wasHeld && !TakeHold(controller, p, dt)) return WaitForRope(controller, dt) || Release(controller);
     float at[3];
     HandsPosition(controller, g_rope.behind, at);
-    if (p.letGo) {
-        LetGo(controller, at[2] - redguard::kHandHeight, p.leap);
+    if (wasHeld && (p.letGo || p.activate || (p.grab && p.rope.ref == g_rope.ref))) {
+        LetGo(controller, at[2] - redguard::kHandHeight, p.leap * g_rope.leap);
+        StartSeek(controller, g_rope.ref);
         Show(g_rope);
         return Release(controller);
     }
@@ -364,14 +691,12 @@ bool RopeSteer(void* controller) {
         g_rope.held = false;
         Show(g_rope);
         Log("rope: the player was moved %.0f units off the rope -- let go", gap);
-        return false;
+        return WaitForRope(controller, dt);
     }
-    if (gap > kBlocked) {
+    if (gap > kBlocked + std::fabs(g_rope.speed) * g_rope.hold * dt) {
         g_rope.angle = AngleAt(g_rope, at, nullptr);
         g_rope.speed = 0.0f;
     }
-    float dt = At<float>(controller, mwids::kOffControllerStepSeconds);
-    if (!(dt > 0.0f)) dt = kDefaultStep;
     Steer(g_rope, dt);
     Swing(g_rope, dt);
     const float behind = g_rope.behind;

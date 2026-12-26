@@ -565,17 +565,75 @@ Skyrim counterpart. The sources and the engine go to the export's
 ([export Papyrus](script_convert.md#export-papyrus)); all 904 and the six
 engine scripts compile.
 
-<a id="opening-motion"></a>**Moves and turns** go through TES4Polyfill as converted Oblivion scripts' do: a
-non-actor's timed move or turn is `TES4Polyfill.GlideAxis` per axis, the carrier's glides kept in one array pair
-until the last one's time is up, so a move and a turn started together, even by its two threads (ISLAND's
-`BOATSTAR` sails 1,200 units while turning), are one `TranslateTo`; two separate ones cancelled each other. A
-pair made afresh each run of a thread let the turn and the sail override each other: the ship stopped at 153.25
-degrees instead of 180 and spun at its berth; sharing the pair, it docks at 180 and stays (2026-12-16). `RotateToAxis` sets one angle and `RotateByAxis` adds to it
-(engine/SOUP.html), Redguard's x, y, z on Skyrim's X, Z, Y (2048ths, turned the other way;
-`TES4Polyfill.GetAngle`). TamrielMerge's version multiplied the start orientation by the turn, so every rock of
-the docked ship (`RotateToAxis(2, Â±2)`) swung its heading back to where it was placed. Exact only while one of an
-object's three angles is non-zero: measured against the placement conversion, a 0.35-degree roll on the ship's
-turned heading is off by 0.006, a 300/300 pitch and roll by 1.59 (rotation matrix entries).
+<a id="moves-and-turns"></a>**Moves and turns** are
+LegacyRuntime's (`tes_runtime/legacy/redguard_motion.cpp`, the sums in `redguard_motion_math.cpp`). Each move or turn is
+a **task that adds its share while it runs**, 30 times a second, on the game's own clock; tasks started together add up.
+The object's Redguard angles are kept, in the co-save too, and every tick turned into Skyrim's. `TMRgSoup` sends each
+task as an `RGMotion` mod event; actors still walk and turn in Papyrus. What the scripts and placements show:
+
+- **Order:** roll, then pitch, then heading (`_read_objects`: Rz Rx Ry), so a pitch is about the object's own side.
+  Skyrim's RotX comes after RotZ, about the world's X.
+- **Direction:** a script's angle turns the way the placed one does: Redguard x, y, z as Skyrim X, -Z, Y. `DOLPHIN`
+  pitches -512 (nose up) and moves forward.
+- **Own-axis moves follow the turn.** `DOLPHIN` turns 168 degrees in 1 s while moving 1,224 units along its axis in
+  1.8 s: an arc of 231 units' radius, out of the sea and back. `SHARK`, `CV_FISH` and the bats make U-turns so.
+- **One run, one moment:** Redguard starts everything a script asks between two waits together. Papyrus sends each
+  request frames apart, so a run numbers its requests (`_run`) and the runtime replays them from the first one's time.
+  Before that `DOLPHIN`'s move began 0.08 s after its turn, and it leaped 177 units, not 231.
+- **Start angles:** two Skyrim triples give one orientation, so an object with two or more angles, or a pitch of 90
+  degrees or more, carries its own (`Angles`; 37 scripted objects are pitched past 90).
+
+Before 2026-12-22 each was a Skyrim angle glided to an absolute value (`TES4Polyfill.GlideAxis`). Measured: the angled
+bridge's rope end rose 15 units off its post (326 of 706 scripted turners have several angles); X and roll turned
+backwards; dolphins dipped, then flew to z 787 and hung there; a pure turn snapped in one frame, as Skyrim ends a turn
+when its position is reached; a turn of 180 degrees or more took the short way, a full one none; the later of two moves
+started together replaced the first. The opening ship needed its moves and turns chained by hand; they now add up.
+
+A save made in an older build while `RunThread` ran can hang or crash on load: the VM resumes the saved code against the
+changed script (2026-12-22; declaring the deleted `glide` variables again did not help). Scripts change between
+versions, so this is accepted (the user, 2026-12-22); test runs remake their checkpoints instead.
+
+<a id="slaves"></a>**Masters and slaves** (`tes4_export/redguard_slaves.py`, `redguard_motion.cpp` `Link`, 2026-12-23).
+SOUP386.DEF gives an actor `attr_master` (25) and `attr_slave` (26): an object with slave number N goes and turns with
+the scene's object that leads N. 103 pairs: the boatman (251) and his boat, the scarab's 12 parts, the
+observatory's orrery, telescope and dome (chains four deep), the catacomb's rings and blades, a cage and its chains, the
+palace's chandeliers, pillar and lever, the flower machines, the guild's sign door. Nothing read them until then: the
+boatman sailed to the Isle of N'Gasta's pier and his boat stayed at sea, Cyrus in it, 2,400 units out. The export writes
+each pair with both authored places (`RGSlaves`, `RGMasters`, `SlavePlaces`; two leaders of one number: the nearer),
+`TMRgState` sends them to the runtime once, and the runtime keeps a slave's own moves as if its master had never left its
+place, then carries the result by where the master has gone since. The links are saved in the co-save (`RGMS`).
+
+<a id="named-places"></a>**An object goes to its own locations.** `MoveToLocation(n)` counts in the list (RALC) of the object it moves. A script
+may move another object, and that one's program can hold a list and no code: the lava room's door has one location, 260 lower, and the
+ledge before it says when to go there. Such a program was not exported and the ledge's own list was used, so the door flew out over
+the lava: an unseen block 134 above where the ledge lies, on which Cyrus, swinging back wide on rope 6, came to stand and hung there (r306,
+2026-12-25). `RGPlaces` keeps the list on it now. The same cure gives the Dwarven Ruins' two crossbows (`DR_WALK1`, `DR_WALK2`) their
+bolts' flight, 2,177 and 2,041 long: they had none. Census: 5 calls in 4 scripts move another object that has no program.
+
+<a id="saved-moves"></a>**A save keeps every move under way.** `SaveMotion` counted what was left of a task from the present
+moment, but saved the object's place as the last tick left it, and dropped the requests no tick had taken up. Each save so
+lost the steps between: Vile's right door had its sigil 16 too high after a reload (143 to 175 instead of 127 to 159), and
+Cyrus, stopped by the stone below it, reaches it only under 129 (r303, 2026-12-25). What is left counts from the place's own
+time now, and the waiting requests are taken up first.
+
+`PlayerOffsettask` is the same for the player: he is fastened to the boatman ([Offset](#offset)) until `KillMyTasks`.
+`Actor.SetVehicle` did it until 2026-12-24 and never worked: it ties his 3D to the vehicle's once, and an object moved by
+`TranslateTo` leaves him hanging where he was tied (measured: x 408 for the whole ride, boat at -1939). `tower_boat`
+passed when the call came late, as the boat lay at the pier. A boatman who takes him to another map also goes back to his
+own start, and his program begins anew when Cyrus returns (`S_LoadWorld`, `afresh`): Redguard loads each scene afresh, its
+first blocks moor the boat by the flags, and on a second trip the isle's boat still lay at its pier.
+
+<a id="offset"></a>**Offset** (`TMRgSoup.S_Offset`, `redguard_motion.cpp` `Fasten`, 2026-12-24). `X.Offset(0, 0, 0)` fastens
+the calling script's object to X from where both stand, until `UnOffset`. RGFX.EXE's handler (0xb4d33) stores the
+distance to X in X's own frame; every tick (0xb4c52) the object stands at X's place plus that distance turned as X is
+turned, plus its own moves. Only the place is carried: unlike a slave, the object does not turn. Fastening again to the
+same X does nothing; `UnOffset` (0xb4f62) leaves it where it is. 18 scripts use it, all with 0, 0, 0: the observatory's
+lift plate (on `OB_PLT08`, at the foot of the telescope's arms), the planks of the island's rope bridges, the ruins'
+`DR_LOAD4`. It did nothing until then: the telescope swung round to another panel and its lift stayed behind, so its
+wheel and eyepiece could not be reached.
+An `Offset` in a script's first round counts from where both objects were placed (op 12, `StartFrame`): Redguard starts
+a scene's scripts in one frame, ours over some seconds, and the telescope swings to its first panel (`F195` is 12, its
+`v2` 0) as the room loads. Fastened 7.7 degrees into that swing, the plate stayed 151 units off for good (2026-12-24).
 
 <a id="cyrus-lines"></a>**Lines.** A person's line is their topic, said by them through `TES4Polyfill.SayLine`,
 as a converted Oblivion poll's timed `Say` is; a line a cutscene script says on another object (`On(Obj(k))`,
@@ -590,6 +648,12 @@ Oblivion's announcer is.
 The engine ships with edits to TamrielMerge's. The first two: camera shots do nothing (the user's decision,
 2026-12-15; TamrielMerge placed Skyrim's free camera through its own SKSE plugin; a pan keeps only its time), and the
 end of the game no longer calls TamrielMerge's `TMStoryOrder`.
+
+<a id="far-lines"></a>**A cutscene's far-off half.** Redguard's camera follows its people anywhere. The palace grounds' scene
+(`EXTPALAC`'s `SCENE11`) ends 8,500 units from the player, held for a minute: thirteen lines, Richton's "We'll take the
+dirigible" among them, were lost. A line said by a person placed over 3,072 units from a script that locks the player out is
+spoken as Cyrus's own are, in his head by a speak-as scene (`_far_lines`). `Say` with its in-head flag on an actor that far
+away does nothing (r233, 2026-12-24).
 
 <a id="no-acting"></a>**Nothing moves the player's view, and no person plays an animation** (the user's decision, 2026-12-16).
 Skyrim has no counterpart to Redguard's animation groups, so for people the engine has no `PushAnimation`, `PlayAnimation`,
@@ -637,7 +701,7 @@ a loop waiting a frame (`EndTo`, 0.01 s) came round every 0.05 s. A fifth edit
 (`TMRgSoup.OnUpdate`) separates a timed task from a poll. A task (a lever's
 0.4 s wait, a 0.8 s turn) runs when it falls due. A loop going round again (a
 jump back to its own block or an earlier one, or a Retry; `polled0`/`polled1`)
-waits the poll interval: 1 s within 1,024 units, 2 s to 3,072, 4 s beyond,
+waits the poll interval: 0.25 s within 256 units, 1 s within 1,024, 2 s to 3,072, 4 s beyond,
 5 s out of range. A sixth edit reads flags without calling `RG`
 (`TMRgSoup.Flag`, `SetFlag`): every call into the one `TMRgState` quest waits
 its turn behind every other script's, and the programs read flags at 2,746
@@ -690,9 +754,15 @@ turns the pages. A carrier's `Menus` holds every menu's pages in order and
 `MenuStarts` where each starts. Identical pages are made once.
 
 A script that compares the selected item with several (`UseItems`) asks
-"Use which item?" (`UseMenu`) on activation: a button per item, shown while
-the player has it (GetItemCount > 0; the sword, item 45, always), then
-"Nothing".
+"Use which item?" (`UseMenus`) on activation: a button per item, shown while
+the player has it (GetItemCount > 0), nine items a page, then "More..." or
+"Nothing"; the torch (item 45) is used by holding it. `Message.Show` answers
+with the button's place among those SHOWN, not among all (measured on the
+rune dial, 2026-12-23: with the first rune gone, choosing the third inserted
+the second), so `AskItem` and `S_menuProc` count the shown ones. Until then a
+lock could try the wrong key when an earlier one was missing.
+Items of one name get the words Redguard's description has after it: the
+dial asked "Rune, Rune, Rune", now "Rune (with 2 lines on it)" (`item_names`).
 
 ### <a id="sound-effects"></a>Sound effects
 
@@ -709,6 +779,16 @@ distance attenuation (Redguard's radius 2304, divisor 3640), a rate offset a
 resampled WAV. `SoundKeys` (as `TMRgState.SoundKey` makes them),
 `SoundRates`, `SoundSeconds`, `SoundReach` and `SoundLoops` find a variant;
 `EffectSeconds` and `EffectLoops` time the base entries.
+
+A script's `Sound` or `FlatSound` starts and is not waited for (`StartSound`, a mod event `TMRgState` plays, 2026-12-24).
+Before, the program stood in `TMRgState`'s queue until its sound had been played, behind every other script's: the
+lighthouse's lever moved 4 to 25 seconds after the pull at test speed (median 11), its flag set after its sound, and the
+ship, which takes a flash of under 10 of its turns as short, saw no signal in 12 tries.
+Played one at a time, about ten frames each, the island's seagulls sent more than were played: from a new game (r242)
+1,800 waited, every script crawled, and the palace audience took 100 seconds of game time a line. A sound is now dropped
+when ten wait already, as many as the channels it could take (Redguard drops one that finds none free), and the sixteen
+channels are tested against one reading of the clock. A placed sound further off than Redguard's radius (2304) is not
+sent at all: most gulls' cries were never heard.
 
 ### <a id="merchants"></a>Merchants
 
@@ -875,6 +955,34 @@ candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bott
 - The two shovels and the two compasses at Gerrick's stay scenery: the one he sells opens the treasure, and a second "Shovel" that doesn't
   would mislead.
 
+### <a id="blows"></a>What a blow does
+
+Every object has the 128 `attr_*` bytes of its scene's RAAT, and four of them decide what a weapon does to it:
+`attr_health` (3), `attr_combat` (14), `attr_hit_sound` (86) and `attr_v_weapon` (102), the ITEM.INI number of the one
+weapon that hurts it. The soup engine applies them in `OnHit`. Skyrim sends that event for an object only when its base
+has destruction data: without it neither the ogre's axe nor Cyrus's sword reached a column's script (2026-12-23), and
+every ore vein of Skyrim.esm, whose script counts pickaxe blows by `OnHit`, has a DEST of health 100 with one stage
+flagged cap damage and ignore external damage. The props that break get the same (`TELLS_BLOWS`), on an activator of their own.
+Even so Skyrim reports a creature's blows on actors alone (the ogre's 395 hits on Cyrus among the columns, none on one):
+a prop with `attr_v_weapon` listens for its wielder's `HitFrame` instead (`Striker`), and breaks when it stands within
+that weapon's reach (`fCombatDistance` x its reach, and half the prop's width) and `fCombatHitConeAngle`.
+
+- **A prop with health breaks.** 18 have health 1 and combat 1 and a script that asks `isDead`: the wine bottles, the
+  candles and the first piece of each of the ogre's three columns. The attachment gives them `Breaks`; one blow plays the hit
+  sound and `isDead` answers 1 from then on.
+- **The rule is the original's** (RGFX.EXE, the hit code before 0x7630b): a blow counts when the victim's attribute 102
+  is 0 or equals the attacker's attribute 23, the item in his hand. `chargeWeapon(1)` (0x4a399) gives item 75
+  (`fireswor.3D`), takes the sabre and selects 75; the same hit code calls `chargeWeapon(0)` after a blow with it, so
+  one heating is one blow. `collidePlayerWeapon` (0x4b452) needs the weapon drawn and within the radius.
+- **Only one weapon hurts these six:** the ogre and his columns (77, his own axe), the soul gem's dragon and the
+  Dwarven giant (75, the sabre heated in the brazier; the giant's script then sets 1, the plain sabre). The actors are
+  made invulnerable to Skyrim's damage (a flag of the base, so they share it with nobody: while the giants, `DRBOT02`,
+  stood on the other automatons' base, the ones on the island's steam works could not be killed either, 2026-12-24),
+  and a blow of the right weapon (or by the one who wields it: the ogre's `attr_weapon` is 77, though in Skyrim he strikes
+  with his arms) takes 10 of their Redguard health, the sabre's
+  damage there (the dragon's 40: four blows, as UESP counts). `setHealth(0)` still kills them, which is how the falling
+  ceiling kills the ogre.
+
 ### <a id="inn"></a>The Draggin' Tale's rooms
 
 **Code:** `tes4_export/redguard_inn.py`, `redguard_inn.json`, `redguard_inn_lines.json`,
@@ -960,6 +1068,9 @@ picture number) whose page is the image; `TMRgState.ShowPicture` places it
 and opens it. TamrielMerge's timed overlay menu (`rgpicture.swf`) is not
 built, so the page always opens (`PicturePaths` stays empty).
 
+The moving objects a script takes about carry `ScriptMoved=1` in the export, so the import and the mesh stage give their
+statics and activators a body that follows ([MSTT](asset_convert_collision.md#script-moved-stat-mstt)).
+
 ### <a id="relighting"></a>Relighting: flames, lamps, interiors, sky
 
 **Code:** `tes4_export/redguard_lighting.py`, `tes5_import/record_types/weather_template.py`
@@ -991,6 +1102,12 @@ the coastal one's washed the sunset orange and the dust olive. Dust stands on th
 SkyrimFogCO's cloud layers read as brown storm clouds, and cumulus on SkyrimCloudy, whose clouds are whiter
 and more broken than SkyrimCloudyCO's. Every night takes SkyrimClear's daytime image space: the night ones tint by
 0.77 to 0.80 and turned the harbor's lamps gray.
+
+<a id="night-map"></a>**The night and sunset maps move the clock** (`TMRgState.MapHour`, 2026-12-23). Flag 0 is the map
+Cyrus is on; six scripts write it: the Jail's outer door 27 (night), Iszara's journal, Saban's ferry and the gremlin
+scene 28 (sunset), Vile's kid 1. The three maps are one worldspace here, so Cyrus left the Jail at whatever hour it
+was. Now the write moves GameHour on to 20:30 or 18:15, the default climate's night and mid-dusk, unless it is already
+that part of the day. The clock then runs on: Redguard's night lasts until a script loads another map.
 
 ### <a id="script-lights"></a>Script lights
 
@@ -1067,6 +1184,22 @@ its top. Redguard's rope constants are not in its data, so these are ours:
 hands 120 above the feet, climbing 100 units/s, 0.5 rad/s per pump, widest
 swing 1.4 rad, loss 0.1 per second, turning 1.5 rad/s, shortest hold 40.
 
+<a id="rope-reach"></a>**How near is near enough.** The hands take a rope they pass within 100 of its line (`kReach`), and
+up to 24 past its end (`kEndReach`). They close on it while it comes nearer and take hold at 24, or where it is
+nearest. The ropes to leap between stand 483 to 638 apart, so a leap from a still rope never arrives: the reach forgives
+a leap's timing, not the lack of a swing (the user, 2026-12-20: looser than Redguard's, not too loose). A fall of 100 or
+more catches the ropes it passes within 50 (`kFallReach`): who only falls aims at nothing. With the leap's 100, Cyrus
+stepping off the middle walk onto the scarab's pincers, 67 to 100 beside a chain, hung on the chain instead (2026-12-25). A body the swing pushes against a wall stops there and loses the swing: in the palace's
+chimney he must hang between 180 and 210, or his head meets the lintel over the opening.
+
+<a id="rope-gather"></a>**Which ropes and bouncing objects are near.** `GatherRopes` goes through a cell's activators when Cyrus comes
+into it and again when a loading screen closes, as a loaded save clears the runtime's list; every door and teleporter
+shows one. Until 2026-12-25 each gather began by forgetting all it knew. For the second or so it took, he fell past
+the rope under the caverns' hole (r293) and through the mushroom in room Q (r294, 4 of 5 entries by the teleporter). Two gathers also ran at
+once: the first one's end forgot what the second had not named yet. A gather of the same place now forgets nothing before
+it ends, and only the end of the last one running counts (`g_naming`). One in another place still begins with an empty list:
+interiors share their coordinates.
+
 <a id="rope-let-go"></a>Letting go must send the controller into the air.
 bhkCharacterStateInAir (1.6.1170 `0xf01f40`) lands a body that has been
 airborne a while without falling (fall distance `0xe9eec0` = fall start minus
@@ -1081,6 +1214,16 @@ gain from `+0x230`); Skyrim's own jump momentum comes from the animation. So
 the swing's horizontal velocity is given again each step until the landing, while it is faster than Skyrim's own air movement: from a still rope, a jump with Forward held carries the player forward as Skyrim's air step does (UESP: at the top of the cell's rope "hold the up arrow key and jump into the hallway"; given the swing's 0, Cyrus dropped back down the hole, rg-63). A jump at a rope is caught at the top of its rise (Skyrim's `fJumpHeightMin`) when it starts, as the 0.1 s checks after it missed the top at test speed (rg-50).
 These fields are the same on AE 1.6.1170 and 1.7.104, SE 1.5.97 and VR 1.4.15.
 The opening scene (START) gets no ropes.
+A rope held through a door is waited for: `TMRgMove` names the ropes in rounds, and a hold is only judged gone once a
+round begun after the door has ended (`g_begun`, `g_named`); the end of a round begun before it used to drop him. At most 6 seconds, counted no faster than the wall clock, by which
+Papyrus runs: a test game at 20 times normal speed let him fall into the Goblin Caverns after 0.3 s (2026-12-25).
+
+<a id="edge-touch"></a>**A brushed edge ends no flight.** A jump looks for a rope within 100, a plain fall within 50. The first
+step on the ground used to end the jump's search. The Dwarven Ruins' ledge has a curb 55 high that a plain jump just clears or just
+brushes: he stood on it for 0.05 to 0.2 s, then passed the rope 52 to its side and fell 800 (r295, about one run in four, 2026-12-25).
+A flight is over after half a second on the ground in all (`kTakeOff`). Slowed by the curb he also stopped 10 short of the rope, and
+the catch waits until he comes no nearer: creeping on by less than a unit a step he fell 700 beside it. Hands that sink four times faster than
+they move across (`kPlunge`) take hold at once.
 
 <a id="rope-animation"></a>**Rope animation.** `asset_convert/havok/rope_clips_redguard.py` poses the clips on
 Skyrim's skeleton (two-bone IK to a grip on the rope), `rope_graph_redguard.py` splices them into both views'
@@ -1109,9 +1252,66 @@ Skyrim's skeleton (two-bone IK to a grip on the rope), `rope_graph_redguard.py` 
   `weaponSheathe`, which the rope pose never does, so the weapon stayed in his fist in state 5; the runtime raises it.
   A catch in the air does not even begin one, so after 0.1 s the runtime sets the sheathing state first.
 
+<a id="standing-on"></a>**Standing on an object** (`S_PlayerStand`, 92 scripts: plates, lifts, roofs, bridges) is over its
+model's outline from above, or within 8 of it (`redguard_footprint.py` writes the convex outline as `Footprint`). Until
+2026-12-23 it was its widest side plus 16, square: the Great Hall's four plates are triangles 17 apart, and the middle
+of plate 02 is in plate 04's box, so stepping on 02 also pressed 04, which clears the others, and 04 never rose again.
+Over the 101 objects the outline covers 29 to 83% of that square (most under half).
+An object turned more than 20 degrees out of its placed pose (the scarab's legs and pincers, 90 degrees over) is tested
+in that pose: the player's offset is turned back with it and lies within 8 of the outline and 32 of `Heights`
+(`AtTipped`; at 32 of the outline the legs folded with him still on the walk, and back again as he fell past them). Tested as placed, Cyrus stood on the scarab's tipped legs and they never folded (2026-12-24).
+
+Redguard looked every frame. A script that has asked looks every 0.1 s while the player is within 256 units (0.25 s
+else): the Goblin Caverns' wheel turns for a Cyrus over its handle for 0.17 s, a beam 24 wide.
+A plate run over also takes its flag back within that quarter second, while the scripts it tells look once a second: the
+catacombs' raising bridge missed the pad before it (r220). A plate's flag stands at least 1.1 s (`HoldPress`; 30 scripts).
+
+Whoever stands on a moving object over a floor does not stand on the floor. The palace's floor `PI_FLR` clears the
+throne's flag while Cyrus stands on it, and its outline covers the round platform (`PI_PLTA`), whose top is 30 above it:
+the platform rose with him, found the flag cleared and sank again (r241, 2026-12-24). An object whose script asks
+`PlayerStand` has in `Above` the scripted movers placed over its outline (`_movers_over`), each with its own outline, and
+answers no while one of them bears him, up to 72 off its floor (it runs a step ahead of him).
+
+<a id="group-sync"></a>**Machines in step** (`SyncWithGroup`, 59 scripts in 22 groups; RGFX.EXE 0x9cb08, 0x9c8d0): a
+member waits at a numbered point. Once every member waits, those at the group's next point go on: the search starts one
+past the point let go last (the kept point's 0x80 bit throws the first look past the marks) and comes to that one last.
+Started at the point itself, the parts that idle at point 1 were let go forever, and the arms, at 2, never
+caught up. Ours first counted arrivals whatever their point, and let everyone go after 10 seconds, so one slow turn put the scarab's 30 parts out of step for good: its arms never pulled the last chain and the round door stayed shut.
+A member that never comes (unloaded) still has to be given up on: after 300 polls, not after 30 seconds. At 26x the shell's
+turn lasts 60 to 90 seconds of the scripts' clock, so the seconds ran out mid turn and one arm of the two counted.
+
+Those let go together look at the flags in the same frame there, and each at its next poll here, up to a second apart. The
+scarab's pad sets its flag 0.25 s after the release: parts that looked before it stayed, later ones went on alone, and the
+middle chain's turn came before the arms had pulled it, so the round door never opened (r207, r208, 2026-12-24; the pad's
+slow sound had held the flag back until then). A member's flag write now waits until every part let go with it has looked
+(`AwaitGroup`, `SyncHeld`).
+
+A lever, plate or handle outside the group writes flags its members read too (eleven scripts in DRINT, one in ISLAND), and
+its write could still land between two members' looks: the scarab's chain saw the wings' lever a round before the arm did,
+passed the point where it takes the arm's flag back, and that flag stood for good (r253, 2026-12-24). The export gives such
+a script the flags and their group (`WatchedFlags`, `WatchedBy`); its write is handed to `TMRgState` and made as the group
+is next let go (`SyncPost`, `SyncWrite`), or after three seconds by itself, where the group isn't running.
+
+<a id="rope-held"></a>**Hanging on a rope** is the object field `rope` (61), which the scarab hall's three chains test:
+the side ones fire the pad's spikes, the north one holds the round door open while he hangs on it. The runtime writes it
+to the global `RGRopeHeld`, which `TMRgMove` names to it (`RGRopeTell`). On a rope he also stands on nothing: caught on
+the north chain, his feet hang within the scarab's folded legs, which took him for standing there and folded out again.
+
+<a id="arcs"></a>**Where the player stands and looks** is an angle and a half width, in 2048ths (RGFX.EXE, disassembled
+2026-12-24). `PlayerArc(center, width)` (0x45378): the direction from Cyrus to the object, against the object's own
+heading less `center`; 1024 is before its face (guards, levers, pipes), 0 behind, 512 its left. `PlayerFacing(angle,
+width)` (0x4530a): Cyrus's heading against the object's plus `angle` (the palace chandeliers swing the way he looks).
+`PlayerLooking(width)` (0x45473): he looks at the object. None tests a distance. Both were read as "left .. right" of
+the object's face until then, in 64 scripts: a guard saw all of his left side and nothing far to his right, and the
+scarab hall's spikes, which cross the pad, killed Cyrus 230 south of it. The object's heading is where its front points
+(`Face`), not Skyrim's Z angle: that is another number once the object has rolled over, and the observatory's wheel took
+one turn only.
+
 <a id="touch"></a>**Touching an object** (`S_PlayerCollide`, `S_PlayerCollideStatic`: the traps' claws, blades and
-hooks, the guild's swing door) is within half its widest side plus 40 across, and its height span (its bound's height
-either side of its origin) overlapping the player's body. Redguard tests the model itself: the catacombs' CTBLADE1
+hooks, the guild's swing door) is the player's body, 22 round, meeting the model's outline and height (`OnModel`, with the
+plates' `Footprint` and `Heights`). Until 2026-12-24 it was a circle of half its widest side plus 40: the turning rings'
+blades, discs of 72, killed at 112, which covers the whole floor of the third ring, and Cyrus died where he landed, 35
+clear of the nearest (r222). Redguard tests the model itself: the catacombs' CTBLADE1
 claws (`cc#44clw.nif`, 184 long and 2 thick) sweep at the rune platform's ring and hit a player on it, never one on
 the rune's raised center 78 above, whom a distance-only test killed (rg-98).
 
@@ -1237,6 +1437,14 @@ What went wrong before:
 | "Of course. Take your time." (Krisandra) | too short: likeness 0.68 to 0.83 with a silent end; with "and look as long as you like" 0.91 |
 | "Stop! Thief!" | no good take; the line is now "Hey, you! Put that back!" |
 
+### <a id="maps-by-time-of-day"></a>Maps by time of day
+
+`LoadWorld`'s map may be flag 0, `timeofday`: 30 calls in 21 scenes. The flag starts at 1 and scripts set it to 27 or 28,
+all three maps of the scene ISLAND (day, [night and sunset](#night-map)), so the flag's starting map is the place. Load doors work it out from
+their neighbors; a script that moves Cyrus itself had no place at all: the boatman's ride home from the Isle of N'Gasta
+sailed to Stros M'Kai's dock on the isle's own map (F232 to 0, F231 to 1, Cyrus stranded), and the scene that ends the soul
+gem's vault (CATACOMB SCENE9) led nowhere. Found 12-24 by riding back instead of leaving by console.
+
 ## <a id="doors"></a>Doors
 
 **Code:** `tes4_export/redguard_doors.py` (TamrielMerge's BuildDoors)
@@ -1301,10 +1509,50 @@ him where it took him, and the opening's last LoadWorld, after its
 new games). A trigger without a label (cave mouths, the
 Dwarven ruin passages, START) stays an automatic load door, as Redguard walked
 the player through. 2026-12-14 export: 74 doors (60 fitted, 2 own model, 12
-automatic); 69 linked both ways, 5 one-way.
+automatic); 66 linked both ways, 4 one-way (Iszara's journal, N'Gasta's tower,
+Vile's exit, Brennan's cabin). A one-way door's partner lies hidden 64 under the arrival and has no lock: Skyrim's two
+ends of a load door share one, so a locked partner kept all four shut (2026-12-23).
 
 In game (Draggin Tale exit, 2026-12-14): the prompt shows on the door and its
 frame edge, never on the wall beside or above it.
+
+### <a id="door-scripts"></a>A door's script decides
+
+A load door the player opens carries its trigger's script (property `Exit`, the door itself): its own activation is
+blocked, the script sees the player use it, and `LoadWorld` becomes `S_OpenDoor`, which opens it. Until 2026-12-23 the
+script stood on an XMarker beside a plain load door and its LoadWorld was `S_None`, so using the door ran nothing: the
+catacombs' way out (EXTCATA1) let Cyrus out without setting flags 1 and 166 or the log entry, the smugglers never asked
+for the password (ENTSMUG1), and doors Redguard keeps locked stood open (Krisandra's, the store, N'Gasta's tower,
+the mages' back room, the palace cellar). 59 of the 74 doors have such a script. An automatic door whose script tests a
+flag (ENTDR01 after the Dwarven door is read, ENTJAIL2) is a hidden door its script opens instead.
+The store's and the smugglers' scripts hide the model that marked their place in the editor (a crate, a dolphin): that
+model starts disabled and the door stays.
+A door's own distance test (128 to 300) passes while the player uses it: Skyrim's reach is not Redguard's.
+
+A person who sends Cyrus to a map their script chose (`PEOPLE`) is no door, for the doors and the translator alike.
+The translator once asked the people table instead, which has no stand-ins: Clavicus Vile's return to the docks was
+dropped as "the load door here does this", and Cyrus stayed in his realm for good.
+
+### <a id="used-spots"></a>Spots used without a model
+
+A script that waits for `ACTIVATE` but has no model, person or load door stood on an XMarker, which no player can
+use: the 37 locked doors of the town, the Dwarven door to read, the observatory's gear slot, the hideout's and the
+palace's doors, the books at J'ffer's. Each is an activator with nothing drawn, a pick box named by its label
+(`meshes/redguard/spot_<scene>_<index>.nif`). The box is the face the spot stands at (`find_spot`) where that is the
+size of a door, or of a small thing within 40, else 80 units each way round the spot. A small thing is at most 128 across
+(J'ffer's books: 32 to 104): the edge of a Palace gate leaf (24 by 309) counted as one, and the gate's keyhole lay in the
+crack between the leaves, where nobody could aim at it (2026-12-25). The reference stays where
+Redguard put it, so the script's distances and turns are its own.
+
+**Objects hidden at once and still used are such spots too** (`unseen_spot`). Redguard's `HideMe` only stops the
+drawing; `ACTIVATE` still answers. Ours disabled the reference, so nobody could use it. Six scripts start with `HideMe`
+on their own object, never show it and wait for `ACTIVATE`: `NCPIT` (the pit of N'Gasta's tower, where the elixir
+is poured, drawn as a dolphin placeholder), `EP_LOCK1` (the Palace gate's keyhole), `MGJAGDR` (the Mages Guild's door),
+`ARKAY` (the shrine), `BELLROPE` and `XDRGEAR` (the giant's Dwarven gear: the giant shows it, and its own next round
+hides it again). Its own hidden model gives the box no shape: the pit's dolphin made one 50 by 6 by 20, which no player
+found in the empty pit (2026-12-24). One 40 each way round the spot could not be used either (12-25): from the rim its middle is
+190 away, and Skyrim's crosshair reaches 180. A spot over a pit (`_hollow`) gets a box out to the pit's walls. The spot's base has nothing
+drawn, and `Unseen` keeps `S_HideMe` from disabling it.
 
 ### <a id="cell-names"></a>Cell names
 
@@ -1369,6 +1617,18 @@ whose `Who` is the player ends the shell (20 shells call it: projectiles and use
 Separately, `PlayerDistance` of an object in another place is the largest Int: `GetDistance`
 there is 3.4e38, whose 256ths cast to Int came out negative, "near".
 
+### <a id="flask-catches"></a>N'Gasta's shots and the Flask of Lillandril
+
+UESP: "Aim the flask at incoming spells and they will be reflected back at him. After five
+successful hits, he dissolves into a blue puddle." `NGASTATW` shoots `ngasball`, a program that
+only flies and bursts, so its `projectileAI` is a bolt from N'Gasta to Cyrus (a program with its
+own effect on Cyrus, Dram's two, keeps that effect and sends no bolt). Using the Flask raises it
+(flag 361) and using it again lowers it. While it is raised and Cyrus is within 45 degrees of
+facing the shooter, the bolt meets a full `AbsorbChance`, Skyrim's spell absorption, and
+`IFLASK`'s `scriptrv` jump is taken: `shoot` from Cyrus sends a bolt back and takes a fifth of
+the shooter's health. `scriptrv` is that jump's condition (a byte, then a `goto`), read before as
+an empty statement: the Flask did nothing, and no shot of N'Gasta's was seen or hurt.
+
 ### <a id="lockout"></a>The lockout is a switch; a flag's step is one at a time
 
 `lockoutPlayer(1)` takes Cyrus's controls, `lockoutPlayer(0)` gives them back, however
@@ -1382,6 +1642,201 @@ go (`MapChanged`).
 `GlobalVariable.Mod` is a read and a write, and the palace's three guards, killed in one
 moment, each added to the old value (`RGFlagPALACEGUARDSDEAD` 2 with all three scripts past
 their count, rg-12).
+
+### <a id="global-flags"></a>A global flag turns over
+
+`SetGlobalFlag(n)` turns flag n over (0 to 1, 1 to 0) and marks it changed; `TestGlobalFlag(n)`
+asks whether it changed; `ResetGlobalFlag(n)` takes the change as seen and leaves the value. The
+scripts show it: `NCSTHEAD` tests flag 228 and *inside* that branch turns the head -512 when its
+value is 1 and +512 when it is 0; `NCROCK01`-`03`, `NCEYE01`, `NCDOOR1`, `NCLEVER1`, `PI_LVRA` and
+`TS_WHEEL` have the same two branches, all dead code were the flag only ever set to 1.
+Used by flags 210, 219, 226-229, 286, 287 and 327.
+
+Up to five objects watch one flag and each takes the change as seen, so ours count changes
+(`TMRgState.FlagChanges`, by the number mod 128, which no two of those flags share): a script that
+resets the flag compares the count with the last it saw itself (`S_TestOwnFlag`, put in by
+`redguard_papyrus.TOLD_APART`); one that only tests (`DOORBAT`, `TS_ROPEH`, `TS_RP`) asks whether
+any script has seen the last change yet.
+
+### <a id="hidden-sleepers"></a>A hidden object's script wakes by the player's cell
+
+A script stops when its object is left (over 10,000 units off, or another place) and starts again
+when the object loads. An object its script hid (`HideMe`, 143 scripts: triggers of scenes, gates,
+music) is disabled, and Skyrim sends a disabled object neither `OnLoad` nor `OnCellAttach`, so it
+never woke: a player who landed on N'Gasta's isle and walked the 15,000 units to the tower found
+its gate trigger (`NECRISLE`'s `NCSCENE1`) asleep and no N'Gasta. Going to sleep, a disabled
+object now listens for `RGPlace`, which `TMRgMove` sends when the player's cell changes, and
+starts when it is near again (`TMRgSoup.Leave`).
+
+The same holds for an object in the player's own world with no 3D of its own: the marker behind the
+isle's locked gate (`NCGATEX`) sits in a cell that is loaded when the boat lands 12,900 units off,
+sleeps because he is past 10,000, and gets no event as he walks up. Using it ran one step and
+stopped. It listens for `RGPlace` too.
+
+### <a id="left-places"></a>A left place's scripts stop, whatever Skyrim keeps in memory
+
+Redguard ran the scripts of the map Cyrus was on. Skyrim keeps the 3D of the last places in memory (its cell buffers), so
+an object asked `Is3DLoaded` first took itself for still there: in the catacombs 373 objects of the town and the palace ran on,
+43% of all script work (ten `DumpPapyrusStacks`, 2026-12-25), and the rune dial asked "Use which item?" after 1 to 5.7
+seconds. The player's place is asked first now (`TMRgSoup.StillHere`); an object left with its 3D kept gets no `OnLoad` when he
+comes back, so it listens for `RGPlace` as a hidden one does.
+
+### <a id="player-distance"></a>`PlayerDistance` adds the axes up
+
+`PlayerDistance()` is |x| + |y| + |z| from the player to the object, in 256ths; `AcuratePlayerDistance()` is the
+straight line. The sand map of the starstones proves it (`GC_DIRT`): its second spot asks for 284 or more from the
+map's middle, to the southeast, while the map is an octagon 264 to 269 wide each way. In a straight line no spot on it
+is far enough, and Hayle's soul could not be freed; added up, 200 out along the diagonal is. Converted as the straight
+line until 2026-12-23, every radius reached up to 1.7 times too far on the diagonals. Past 4096 the straight distance
+stands (one call; the largest a script asks for is 2848). A use (`Used()`) is always near enough: Skyrim's reach is
+its own.
+
+23 comes off the sum along an axis. Redguard's player is a ball of radius 10 and jumps 80; Skyrim's body is stopped 22 from a wall,
+earlier still where the wall leans, and jumps 76. At the Jail's window (`ENTJAIL2`: 112 from its middle, sill 85 over
+the ledge) he stands at x 14137 where the ball stands at 14156: 19 further off, and 4 lower. The window is in reach only
+at the top of a jump against the wall, 0.3 s of it here, and the script looks every quarter second. With 16 off (the
+first try) its reach began at the very top of the jump: 60 jumps, no entry.
+
+The 19 lie along the way to the object, so on a diagonal they count up to 1.4 times in the sum. With 19 flat, Vile's
+right door was out of reach by 3: a stone hangs in its arch at body height, and he stops against it at (-77, 331), 70
+from the sigil added up.
+
+His x, y and z are three calls, and a jump between two of them mixes the old place with the new: sent from beside Vile to
+the first guard (r303, 2026-12-25), Cyrus's old x and new y met at the wrong door's sigil, 400 from both places, and Vile
+killed him. The straight distance is one call, so the sum is never taken as less than it, minus the 23 above.
+
+### <a id="shown-over-nothing"></a>An actor shown over nothing waits there
+
+In Redguard an actor falls once it moves; one just shown hangs where it stands. `YAELIISL` relies on that: the pyre's
+signal (`F348`) shows Yaeli at once at their place on the deck, and `YAELBOAT` needs some 20 s more to sail there
+(`F349`). Skyrim drops an actor the moment it is enabled: Yaeli lay in the sea 364 under the deck and no click opened
+the conversation. So `S_ShowMe` keeps the place; when the actor has sunk 32 below it while its script still only waits
+(the same polling block), `Perch` puts it back and holds it with a translation, let go when the script goes on, or the
+actor fights or dies.
+
+### <a id="steps-end-at-walls"></a>Steps end at walls
+
+(`TMRgSoup.OnWalk`, `mStep`, 2026-12-24). A walk that stops over 48 short
+of a place its script names is ended by a slide, so later puzzles find people where they should be. A step along the
+walker's own heading (`MoveObjectAxis`, `WalkForward`: 51 scripts) names no place, and is not: the catacombs' 30 rats wander
+by random ones, slid through the walls that stopped them and fell for good (13 of 30 within 30 s of the first entry, 28 in
+an hour, 11 million units down; still simulated, they took the test game from 25 times real speed to 0.5, in every save).
+
+### <a id="stuck-steps"></a>A stuck step along one's own heading is over
+
+`MoveObjectAxis` takes an object a way along its heading, no place to reach. An actor stuck on one was sent again after 5,
+10, 20 seconds, each time with a new `PathToReference` that never returned: 134 of them for the catacombs' 30 rats, kept in
+every later save (2026-12-24). A stuck step now ends where the walker stands (`Walking`).
+
+### <a id="skipped-walks"></a>**A walk that takes no step is asked for again.** `PathToReference` can return at once, without an error, for a
+way the engine takes a moment later. The walk then counted as done and the script went on from the wrong place: N'Gasta skipped the last 200
+to his gate and greeted from 350 away (about one run in five with the path queue free, 2026-12-25). `OnWalk` asks up to six more
+times, half a second apart, for a walker to an authored marker who has not taken a step. The far worse form, standing silent for up to 14 s,
+was the test speed's [full path queue](headless_testing.md#wanderers-in-the-path-queue). RULED OUT for both: a skeleton fighting
+Cyrus at the gate, the speaker's fade-in (1.0 all along), the navmesh (whole, the marker well inside).
+
+<a id="dead-walkers"></a>A walk ends when its walker dies or is hidden
+
+`PathToReference` never returns for an actor who is dead or disabled, and the script waited with
+it. The isle's skeletons rise in a scene that locks Cyrus out, walk forward and let him go: one
+killed on that walk kept him locked out, so no lever or door answered him. N'Gasta moves while
+hidden between two shots and stopped after the third. `Walking` now counts such a walk as done, and
+`MoveTo3` puts a hidden actor at his goal at once.
+
+### <a id="one-walk-call"></a>One waiting call for each walker
+
+`PathToReference` returns when its walk ends, but one given to an actor whose last is still waiting takes that one's place, and
+the first never returns. The catacombs' 35 rats step at random all day: 130 calls waited after the first visit and 535 at the
+soul gem (`DumpPapyrusStacks`, 2026-12-25), each kept in every save. The walk's goal is a marker of the slot's own, so a
+walk asked while a call waits only moves the marker, and the call goes on to it (`StartWalk`, `OnWalk`). A call does not outlast
+a loaded save: a step stuck twice with none returned sends a new one, any other walk after 5 seconds without a move. Paces within 0.1
+are one pace (a step's is worked out anew each time, and differs in the last digits). In the rune dial's room the waiting
+calls then stayed between 205 and 256 for six minutes, 11 of 12 watched rats walking, where they had climbed without end.
+
+### <a id="cyrus-walks"></a>A scene that walks Cyrus
+
+Two scenes send Cyrus to a marker (`MoveMarker` on the player): the catacomb dragon's (`SCENE8`) and the Mages Guild's `SCENE4`.
+Until 2026-12-23 the call did nothing for him. `SCENE8` then waits until he is there (`AtNodeMarker`) with his controls taken, so
+it held the player for good, 230 units short, and the dragon never spoke or fought. He now walks as anyone does
+(`PathToReference`), driven by `Game.SetPlayerAIDriven` until the walk ends, is there when it has ended, and
+looks where he looked before it. A walk that gets him nowhere for 5 seconds ends too.
+
+### <a id="pit-explosion"></a>The tower pit's explosion
+
+`BounceObject(160, 40, 1)` in `NC_BOUNC` throws Cyrus off the pit while he is within 256 units of it and the elixir
+explodes (6.4 s after he pours it, for 2.4 s). The engine's launch
+([Redguard Preservation, engine](https://michidk.github.io/redguard-preservation/print.html), "BounceObject"): the lift
+starts at his attribute 32 (`attr_jump_height`, 70 for `CYRUS` in all 26 scenes) a tick and loses (256 - power) / 16 a
+tick, so he rises 70 x 70 x 8 / (256 - 160) = 408 units; he moves (128 - speed) / 3 a tick along his heading, 342 units
+in that time. The lowest broken stair is 356 above the floor, so the throw alone carries him over its edge from the
+stairs' side of the pit. The 256 are across and along [added up](#player-distance), so the pit's edge is near enough on
+the stairs' side and not at its corners: from (112, 281), 263 off, nothing threw him; from (55, 302) it does, 3 of 3. `S_BounceObject` gives the runtime both numbers (`RGThrow`, `redguard_rope.cpp` `Throw`).
+
+Tried and wrong: Skyrim's push (it knocked him down in the pit), and power + 120 for a ledge hang, 280 units with his
+running speed kept (too low by 76: `power` is not a height).
+
+### <a id="bouncing-objects"></a>Mushrooms, awnings and a wagon bounce
+
+An actor with `attr_bounce_power` (attribute 98) throws up whoever falls onto it, by
+[the engine](https://michidk.github.io/redguard-preservation/print.html) and without a script: the fall must be 100 or
+more (`fall_bounce_height` in SYSTEM.INI), and the launch is `BounceObject`'s, with the power, attribute 99 as its speed
+and the falling actor's own lift (70 for Cyrus). 28 objects have it: the Goblin Caverns' 23 mushrooms (powers 130, 100
+and 20: 311, 251 and 166 up), the Old Quarter's four awnings (140: 338 up) and the wagon in the town square (32: 175
+up). `redguard_bounce.py` makes each an activator whose reference carries `RGBounce`: its box and its throw. The script
+names it to the runtime as a rope is named, and `redguard_bounce.cpp` throws the player in the step before he would
+touch it, so the fall ends there and does no damage. He goes on along his heading, which he may turn in the air.
+
+Without it the caverns' way down from the bridge (a drop onto the third mushroom) only landed him on its cap. Left out:
+the half second the mushroom takes to sink before it throws.
+
+A throw comes in a step whose own fall already met the cap: InAir has asked for a landing, the next step runs as OnGround,
+and leaving that drops the rise. Of the 311 units he got 40 to 80, sank back and was thrown again, or slid off the
+mushroom (r254, 2026-12-24). `LeaveAgain` sends him off once more with the rise he has a step on, as a rope's let-go does.
+
+### <a id="half-turns"></a>A half turn has a side
+
+`RotateToAxis` goes the shorter way (RGFX.EXE 0x45ef3, 0x2b057, angles in 2048ths). At exactly half a turn it goes up when
+the target is the larger number and down when it is the smaller; ours let the rounding of the two angles choose. The Goblin
+Caverns' fish turns round that way at its west end, and swam now through the open lake, now through the shore's rock
+(`WayTo`, `redguard_motion_math.cpp`; tested in `redguard_motion_test.cpp`).
+
+### <a id="shelves"></a>Shelves where Cyrus hung
+
+**Code:** `tes4_export/redguard_shelves.py`
+
+[Ledges are not climbed](#no-ledges), and a Potion of Leaping stands in for most of them. It cannot where Cyrus hangs
+from a slit and goes along it round a corner under a low ceiling: the Goblin Caverns' second mushroom room (UESP's
+point Q), the only way to Voa's ring. The slit is 10 to 50 high, too low to stand in; round the wall is about 890, and
+the ceiling (1,200, the slit at 800) cuts any leap there to about 475. The user's answer (2026-12-23) is a static of
+our own: a rock shelf under the slit's lip, about 100 wide, from over the end of the lower ledge to the ledge before
+the south tunnel, drawn with that wall's own texture. The leap onto its open end (215 up) still asks for the potion.
+
+The second stands at the wall over the tunnel beyond the first bridge (UESP's G), under the last 300 of the slit Cyrus
+goes along there, level with the ground by Kithral. Only a running leap from the last 15 units of the near edge touched
+that ground's tip at all: it is 864 off, a leap at 375 a second covers about 848, and Skyrim does not let him jump out
+of a sprint (2026-12-23: Sprint and Jump gave no leap; running leaps passed three runs and then slid off in the next
+three, each aimed better than the last). With the shelf the leap is
+about 620.
+
+A shelf is a model of its own name, so the [visual overhaul](assets_redguard_visual_overhaul.md#how) remodels it.
+
+### <a id="any-hand"></a>Objects take any hand
+
+Redguard's `ACTIVATE` fired only with the sword sheathed and no torch burning. Skyrim's levers,
+chests and doors take the Activate key whatever is held, so ours refused a press with no sign of
+why: the isle's skull lever did nothing for a player who had just fought the skeletons beside it.
+`S_ACTIVATE` asks neither. A script that also asks `TorchActivate` (the lighthouse's pyre) still
+tells the two apart by the torch (`S_BareActivate`, `redguard_papyrus.TOLD_APART`).
+
+### <a id="use-at-a-round"></a>A use reaches its script at the start of a round
+
+Scripts ask `ActiveItem` and then `ACTIVATE` in one round, one instant in Redguard. Skyrim's
+activation arrives on another thread, and "Use which item?" is open for as long as the player looks
+at it, with the script polling behind it: the catacombs' rune dial saw a rune selected (the last one
+picked up), then the use, by then "Nothing", and took item 1, the sabre, for its first rune.
+`OnActivate` now leaves the use and its item for `Tick` to take before it runs any code.
+A use stands for 1.0 second, and until the main program has run 8 times since, at most 3 seconds: N'Gasta's boatman goes round
+three waits before he asks again, and on 90 ms frames the second was over first (r250, r251, 2026-12-24).
 
 ### <a id="engine-clock"></a>The engine's clock runs on across a reload
 
@@ -1508,6 +1963,12 @@ pirates stood barefoot, though their Redguard bodies (`THUGA001`, `VANDA001`) we
 now wear the farm outfits pairing those tunics with their boots. `FarmClothesRandom` (0009D4B5) has boots
 too, but puts a hat on half its wearers. Every other outfit in the table has footwear its wearer's race can wear.
 
+<a id="who-can-die"></a>**Who can die.** A named person is essential unless the table says otherwise or the person's
+script tests its own death: Vandar, Urik, Dram and Brennan, the four who call `beginCombat`. Vandar and Urik wait for
+their death, resurrect and yield; essential, they never died, and the League hideout's duel had no end (2026-12-23).
+A double's script counts for its person: Richton's last fight is `RICHTONP`'s, and until 2026-12-24 that name was not
+looked up, so Richton stayed essential and the game could not be won.
+
 ### <a id="creatures"></a>Creatures
 
 Redguard's own creature models are not converted, so each kind stands on Skyrim's nearest creature (`creatures` in
@@ -1523,16 +1984,31 @@ Skyrim's variants and grows with the player (until 2026-12-22 each was the one l
 | Dwarven golem | `LCharDwarvenCenturion` | 3 centurions (levels 1, 26, 32) |
 | Automaton | `LCharDwarvenSphere` | 3 spheres (levels 1, 26, 32) |
 | Vile's guardian | `LCharDremoraMelee` | 6 Dremora tiers from level 1 to 46 |
+| Vermai | `LCharFalmerMelee` | the goblin's |
 | Troll, rat, Barbas | `EncTroll`, `EncSkeever`, `EncDog` | one each: Skyrim has no list for them |
 | Clavicus Vile | a male Breton child | one |
+
+A kind is hostile when its script calls `beginCombat`. Vile's guardians only talk and the catacombs' 30 rats only run
+about; marked hostile, the guardians attacked Cyrus and their riddle could not be asked. The ruins' centurions
+(`DRBOT02`) and the giant (`DRBOT03`) call it too, but wait for a flag first: the steam (243 at 2) and the fallen doors
+(281). They are peaceful, and their own `beginCombat` starts the fight: hostile, a centurion no weapon could yet hurt
+(`attr_v_weapon` 75 until it wakes) kept Cyrus from the wheel (2026-12-24).
 
 A kind is one NPC_ (`RG<prefix>Kind`) with `Template=Skyrim:<id>`, which the
 import writes as a template shell (`leveled_actors.template_npc`) inheriting
 everything but its name and flags (Base Data); a peaceful kind keeps its own
-unaggressive AI data. Every script of the kind is placed on it, carrying its
+unaggressive AI data and takes no AI packages. Inherited, Clavicus Vile kept
+the day of the Skyrim child he stands on and walked out of his realm to a house
+in the Reach. Every script of the kind is placed on it, carrying its
 own script on its reference. A creature that talks (Barbas, Clavicus Vile)
 has its template's voice type, which no recording is filed under (the
-recordings go by race folder), so its lines show as subtitles only.
+recordings go by race folder), so its lines show as subtitles only. Its lines
+name it by `GetIsID` and take no voice gate (`build_npc_to_vtyp_map`): gated on
+a voice type guessed from a race it doesn't have, none of them could be said,
+and Vile answered with a Skyrim child's small talk. The Xivilai's race has no
+"Allow PC Dialogue" flag, so Vile's guardians had no Talk prompt: a script that
+talks (`Talks`) calls `Actor.AllowPCDialogue(True)` when its actor loads, and
+again in each round beside the player, for no save keeps it.
 
 <a id="dead-creatures"></a>**The dragon, the bull and the dead.** (`tes4_export/redguard_creatures.py`) Until 2026-12-23
 Nafaalilargus and the ox were props of their first frame. Combat and death calls do nothing to a prop, so the dragon could not
@@ -1549,8 +2025,10 @@ be fought, never died, and the vault doors his death turns stayed shut.
   few seconds after the cell loaded. Skyrim keeps its own Blackreach dragon down the same way (`dunBlackreachDragonStayOnGround`).
 - **`grounded`** keeps him down in combat, where no package runs: the creature's own script calls `Actor.SetAllowFlying(False)`
   whenever it loads and in its rounds beside the player. His script also puts him back
-  where he was placed while he isn't fighting (`HoldPlace`): the roof of his vault has no navmesh, and Skyrim loads an actor onto
+  where he was placed while he isn't fighting (`Roosts`): the roof of his vault has no navmesh, and Skyrim loads an actor onto
   the nearest there is, the floor inside the vault, 536 units below (2026-12-23).
+  With no navmesh there he fought from the roof too, 500 above Cyrus and out of a blade's reach (2026-12-24), where Redguard's
+  walk at him off any edge: once in combat he drops to the floor before Cyrus (`ComeDown`).
   The place is the export's (`Roost`): what `GetPosition` tells the script at its start is already the floor as often as not.
 - **`recorded`** keeps a creature's lines as sounds. A line an actor says itself is looked up by voice type, and a dragon's or cow's
   has no recordings of ours.
@@ -1562,7 +2040,7 @@ be fought, never died, and the vault doors his death turns stayed shut.
   with the same script on it. So are Kithral with his journal and Voa with the ring (2026-12-24).
 - **`corpse_models`** name dead bodies by their model: the five Imperial guards of the dwarven ruins, props until 2026-12-24.
   The observatory's dead rat is not one: it is sealed inside the foot of the telescope and only marks where the lift is fastened
-  (`OB_PLT08`). As a skeever's ragdoll it would fall out and take the lift along. The people [keep their poses](#corpse-poses).
+  (`OB_PLT08`, [Offset](#offset)). As a skeever's ragdoll it would fall out and take the lift along. The people [keep their poses](#corpse-poses).
   Voa's red robe is the mesh of Skyrim's one red robe in an item of his own: "Red Robes" are white with a red hem.
   `wear` names the wearer's own race: made for DefaultRace, or at draw priority 0 (Skyrim's robes have 12), the robe was worn and not drawn.
 - **`bodies`** are what Redguard shows in place of something just killed (`GOLMDEAD`, `DEADNAFR`). The killed actor's own corpse lies
@@ -1593,7 +2071,7 @@ mesh a twin on `L_ACTORZONE`, the layer that stops living actors and neither cor
 layer on the mesh a path ran through the spikes. The game goes by the body's first layer, not its copy or the pieces' own.
 Measured with the trap fired: every bone within 7 units of its pin but one hand (14), and body and board both go 128 units out and back.
 
-<a id="oblivion-creatures"></a>**Oblivion's creatures.** (`tes4_export/redguard_oblivion.py`) Four kinds have a
+<a id="oblivion-creatures"></a>**Oblivion's creatures.** (`tes4_export/redguard_oblivion.py`) Five kinds have a
 closer match in Oblivion than in Skyrim. With Oblivion converted they are Oblivion's, and `Oblivion.esm` is a master of
 `Redguard.esm`:
 
@@ -1603,6 +2081,7 @@ closer match in Oblivion than in Skyrim. With Oblivion converted they are Oblivi
 | Zombie | 12 | `LL1UndeadZombie100` | 4 zombies, 4 headless, 4 dread |
 | Ogre | 1 | `CreatureOgre` | one |
 | Vile's guardian | 2 | `LL0Xivilai100` | unarmed, armed |
+| Vermai | 2 | `SELL1Hunger100` | 5 hungers from level 1 up |
 
 The troll stays Skyrim's (the user's choice). The rat, skeleton and dog have good Skyrim matches, and Oblivion has
 nothing for the Dwarven machines. It is on by default: `redguardOblivionCreatures: false` in the config (the GUI's
@@ -1611,7 +2090,7 @@ plugin in the output both exist; else every kind stands on Skyrim's.
 
 The kind's `Template` is the FormID of Oblivion's own list, so its loot, spells, prices and levels are Oblivion's,
 untouched. The variants show their own names ("Goblin Shaman"): a shell with no FULL inherits it. A `named` kind keeps
-Redguard's ("Guardian").
+Redguard's ("Guardian", "Vermai"). The vermai, gaunt clawed Daedra, stood as T-posed props until 2026-12-23.
 
 - <a id="own-greetings"></a>**Its people are not Oblivion's.** A dependent's actors join their masters'
   [origin faction](tes5_import_actors.md#origin-faction), and so get their generic lines. Redguard's must not: Gerrick
@@ -1686,7 +2165,8 @@ NPC's weapon in Redguard, and the dead dropped nothing.
 Scripts name an item by its ITEM.INI index (`AddItem(2, 50)`, `HaveItem(66)`),
 so every index gets a record (`item:<index>` FormID key): item 2 is Skyrim's
 gold (the engine-fixed 0x0F every TES4 export references), swords are the
-weapons above, a [reagent](#reagents) an INGR, an item with a use script other than the generic `inouse` an
+weapons above, the torch (45) Skyrim's own `Torch01` (as MISC it could not be held, so nothing lit the
+lighthouse's pyre, 2026-12-23), a [reagent](#reagents) an INGR, an item with a use script other than the generic `inouse` an
 ALCH (its use script is attached with the scripts), a name with KEY a key, a
 book, journal, map, letter, plans, poster, spell, parchment or note (or an
 `Ibook` inventory model) a BOOK whose text is the item's description, the rest
@@ -1742,6 +2222,13 @@ ENGLISH.RTX). An opening the speaker starts is their GREETING; one Cyrus starts
 is a main-menu topic. Everything lives in the start-game-enabled quest
 `RGDialogue`.
 
+<a id="routes"></a>**Which routes are kept.** An `if` on a value the path has already settled is not split: a route asking for
+one flag both 0 and 1 can never be said (`_Path.decided`; a value set on the way to something unknown settles nothing
+more). A variable three or more constants are written to records a choice (the gremlin's words, 1 to 6); the `if`s that
+only have Cyrus say his pick again are skipped, or they would multiply the routes sixfold for each word. At most 200
+routes are kept a topic (`MAX_ROUTES`; 24 cut talks short unnoticed), and the export warns with the names of the people
+whose talk was cut.
+
 <a id="talk-starts"></a>**Where a talk starts.** Every menu of a person's script
 is a conversation: Redguard shows all script menus as the same row of
 choices, and a person's are talk. Most talks start at `PlayerLineUp`. Some line
@@ -1749,8 +2236,12 @@ Cyrus up by hand: the catacomb prisoner (`SetPos` of the player, then
 `PlayerFaceObj`), the catacomb guards (GUARDSC2, GUARDSC9), the tavern thugs
 (THUGTV1-3) and Rollo. With no `PlayerLineUp`, the talk starts at the last
 jump target before the first menu (the prisoner: the `EndTo` his idle loop
-takes once he is activated). It ends where its code jumps back before that
-start (his `EndTo(13)`). Exporting only the `PlayerLineUp` talks left those
+takes once he is activated). Every talk ends where its code jumps back before
+its start (the prisoner's `EndTo(13)`): that is the person's own rounds. Followed
+on into them, a talk took their tests for its topic's conditions and their barks for
+its answers: Basil's "When and why would have Iszara ever joined you?" asked for
+`talking` both 0 and not 0, so no one was offered it and the League quest stopped
+(2026-12-23). Exporting only the `PlayerLineUp` talks left those
 seven people's conversations as message boxes (2026-12-18).
 
 <a id="greetings"></a>**Greetings are Hello lines.** (`tes4_export/redguard_greetings.py`, `redguard_greetings.json`) In Redguard a
@@ -1787,6 +2278,9 @@ picked), and Cyrus could activate nothing again (rg-29). Now:
   went back to his main menu after the job and waited there for ever (rg-32).
 - Items given or taken, attacks and `LoadWorld` in conversation code are left
   to the responses, which already do them. Otherwise the amulet came twice.
+- The code sets "has talked" right after opening, so it waits until the conversation has begun (`StillOpening`): 10
+  seconds, and on while the speaker still has the greeting to give (an alias of the force greets quest holds him), 120 at
+  most. With the 10 seconds alone a slow game gave N'Gasta his second greeting, without the job (2026-12-24).
 
 <a id="log-stages"></a>**Log stages.** A log entry's stage is ten times one plus
 its place in ENGLISH.RTX's index (4,866 entries, so at most 48,660, inside a

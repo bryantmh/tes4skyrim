@@ -27,10 +27,17 @@ FormList Property Markers Auto
 {The scene's markers (MPMK), by index.}
 ObjectReference[] Property Places Auto
 {Where this script's LoadWorld calls lead, by call.}
+ObjectReference Property Exit Auto
+{The load door this script's LoadWorld opens (S_OpenDoor), this object itself where the player uses the door.}
 Bool Property Performs = False Auto
 {A prop drawn with Redguard's animation groups: it plays its idle one, and those its script pushes.}
+Bool Property Breaks Auto
+{A prop with health: one blow and its script finds it dead.}
+Actor Property Striker Auto
+{Who fights with the one weapon that breaks this prop.}
 Bool Property Unseen Auto
-{The object stays though its script hides it: a creature whose own corpse lies where Redguard shows another.}
+{The object stays though its script hides it: a spot with nothing drawn the player still uses, or a creature whose own
+corpse lies where Redguard shows another.}
 ; What a creature's stand-in must be told (docs/commentary/tes4_export_redguard.md#dead-creatures).
 Float[] Property Roost Auto
 {Where a creature that never takes to the air was placed (x, y, z): it stands there until it fights.}
@@ -38,9 +45,11 @@ Bool Property Answers = False Auto
 {The player uses it like an object: it has no dialogue.}
 Float[] Property Locations Auto
 {This object's locations (x, y, z each, Skyrim units): 0 its start, then RALC's offsets.}
+Float[] Property Angles Auto
+{Redguard's angles (x, y, z, degrees) this object starts with, where Skyrim's alone don't tell them.}
 Int[] Property UseItems Auto
 {Items the script checks the player's selected item against (ActiveItem() = n), and the menu to choose among them.}
-Message Property UseMenu Auto
+Message[] Property UseMenus Auto
 Message[] Property Menus Auto
 {The script's menus (a door that answers, a choice outside Skyrim's dialogue), their pages of nine items one after
 another: a button per item, shown when its RG.MenuShow global is 1, and "More..." on a page with more after it.}
@@ -59,7 +68,19 @@ Int Property SyncGroup = -1 Auto
 {The synchronisation group (its scene's attr_group) as a barrier number on RG, -1 for none.}
 Int Property SyncMembers = 0 Auto
 {How many objects of that group take part (SyncWithGroup waits for them all).}
+Int[] Property WatchedFlags Auto
+{The flags this script writes that a synchronisation group it is not in reads.}
+Int[] Property WatchedBy Auto
+{That group's barrier number on RG, for each of WatchedFlags.}
 Bool Property Hangable = False Auto
+{The player can hang from it (its script tests PlayerHanging): activating it from below (TMRgMove).}
+Float[] Property Footprint Auto
+{Its model's outline from above round its origin (x, y, x, y..., counterclockwise, at heading 0), where its script tests
+PlayerStand (redguard_footprint.py).}
+Float[] Property Floors Auto
+{The heights of its floors over its origin: low, high, low, high...}
+Float[] Property Heights Auto
+{Its model's lowest and highest point over its origin.}
 Int[] Property SceneLines Auto
 {Cyrus's lines (RGLines indexes) this script says, each by its scene in Scenes.}
 Scene[] Property Scenes Auto
@@ -69,7 +90,6 @@ Scene[] Property Scenes Auto
 ; from Redguard's numbers and taken off where one is given back as them. 0 outdoors.
 Float Property OffX = 0.0 Auto
 Float Property OffY = 0.0 Auto
-{The player can hang from it (its script tests PlayerHanging): activating it from below (TMRgMove).}
 
 ; No parameter or local here is named x, y or z: ObjectReference declares Float properties X, Y and Z (its position),
 ; and the compiler resolves those names to the properties, not the parameter (2026-10-29: LineUpAt(x, z, ...) "type
@@ -84,8 +104,9 @@ Bool _retry = False
 Int[] attrs
 Bool syncWaiting = False
 Int syncGen = 0
-Float syncSince = 0.0
-ObjectReference walkMarker
+Int syncPolls = 0
+Int syncIndex = 0
+Int[] syncReleases
 Int thread = 0
 Float due0 = 0.0
 Float due1 = 0.0
@@ -97,9 +118,17 @@ Bool _retried = False
 Float _yield = 0.0
 Bool busy = False
 Bool loaded = False
+Bool afresh = False
 Int myLocks = 0
 Bool activated = False
 Float activatedAt = 0.0
+; The runs the main program has made since: a use stands a second, and until it can have come round to ask for one (8
+; runs), but no more than 3 seconds. The boatman's round outlasted a second of long frames, and he took no fare.
+Int activatedRuns = 0
+; A use and its item, until the next round starts: a round sees one state of both from start to end
+; (docs/commentary/tes4_export_redguard.md#use-at-a-round).
+Bool used = False
+Int usedItem = -1
 Bool hookOn = True
 Int[] stack0
 Int[] stack1
@@ -116,12 +145,14 @@ Int chosenItem = -1
 Int[] menuIndex
 Int menuSel = -1
 Bool killed = False
+Bool broken = False
 ; When the clip a prop was told to play ends (0: it plays its idle one).
 Float clipEnds = 0.0
 ; A spell pushed with S_PushCast is held, its shot not gone yet.
 Bool casting = False
 ; The idle group it plays now (-1: none, as after loading).
 Int idling = -1
+Bool watching = False
 
 ; ---- the engine ----
 
@@ -144,6 +175,9 @@ Function Setup()
   startAX = GetAngleX()
   startAY = GetAngleY()
   startAZ = GetAngleZ()
+  If Exit == Self
+    BlockActivation(True)
+  EndIf
   pc0 = EntryPoint
   pc1 = 0
   stack0 = new Int[16]
@@ -179,9 +213,6 @@ EndEvent
 ; (2026-11-12). Its cell could not tell: a persistent object of a worldspace is in the world's persistent cell, which
 ; never counts as attached.
 Bool Function StillHere()
-  If Is3DLoaded()
-    Return True
-  EndIf
   ; A script holding the player locked out runs to its end wherever it stands. The docks' BOATSTAR is a marker out
   ; at sea, 13,425 units from the player on the quay (read in game, 2026-11-12): past any distance limit, it stopped
   ; with the lockout held and the player could never move again.
@@ -194,58 +225,110 @@ Bool Function StillHere()
   EndIf
   Actor p = Game.GetPlayer()
   Cell pc = p.GetParentCell()
+  If !pc
+    Return Is3DLoaded()
+  EndIf
+  ; The place before the 3D: Skyrim keeps the last places' in memory (docs/commentary/tes4_export_redguard.md#left-places).
   Cell c = GetParentCell()
-  If pc && pc.IsInterior()
+  If pc.IsInterior() || (c && c.IsInterior())
     Return c == pc
   EndIf
-  If c && c.IsInterior()
-    Return False
-  EndIf
-  Return GetWorldSpace() == p.GetWorldSpace() && p.GetDistance(Self) < 10000.0
+  Return GetWorldSpace() == p.GetWorldSpace() && (Is3DLoaded() || p.GetDistance(Self) < 10000.0)
 EndFunction
 
-Event OnUnload()
+; Whether the place is left: the script then sleeps until its object loads again. A hidden object never does, nor one
+; whose 3D was kept, nor one walked up to in a cell that loaded with him far off, so those listen for the
+; player's cell changing (TMRgMove's RGPlace) instead (docs/commentary/tes4_export_redguard.md#hidden-sleepers).
+Bool Function Leave()
   If StillHere()
-    Return
+    Return False
   EndIf
   loaded = Shell
   AmbientRun()
+  If !loaded && (IsDisabled() || Is3DLoaded() || GetWorldSpace() == Game.GetPlayer().GetWorldSpace())
+    RegisterForModEvent("RGPlace", "OnPlace")
+  EndIf
+  Return True
+EndFunction
+
+Event OnPlace(String eventName, String strArg, Float numArg, Form sender)
+  If StillHere()
+    UnregisterForModEvent("RGPlace")
+    Begin()
+  EndIf
+EndEvent
+
+Event OnUnload()
+  Leave()
 EndEvent
 
 Event OnCellDetach()
-  If StillHere()
-    Return
-  EndIf
-  loaded = Shell
-  AmbientRun()
+  Leave()
 EndEvent
 
-; What a creature's actor is told; no save keeps it, so its rounds give it again.
-Function Manners()
-  Actor me = (Self as ObjectReference) as Actor
-  If Answers && me
-    me.AllowPCDialogue(True)
-    me.BlockActivation(True)
+; A talker is one whatever its race says (Vile's guardians: a Xivilai's allows no dialogue). No save keeps this, so
+; the rounds beside the player give it again.
+Function Talkable()
+  Actor talker = (Self as ObjectReference) as Actor
+  If (Talks || Answers) && talker
+    talker.AllowPCDialogue(True)
+    If Answers
+      talker.BlockActivation(True)
+    EndIf
   EndIf
-  If Roost && me
-    me.SetAllowFlying(False)
+  If Roost && talker
+    talker.SetAllowFlying(False)
+  EndIf
+  If talker && attrs[102]
+    Harden(talker, True)
   EndIf
 EndFunction
 
-; Skyrim loads an actor onto the nearest navmesh: the dragon of the vault's roof, which has none, came up inside the vault.
-Function HoldPlace()
+; The dragon's seat, the roof of his vault, has no navmesh. Skyrim loads an actor onto the nearest there is (he came up
+; inside the vault), so he is put back; and he could not walk off it to a fight, as Redguard's fighters do straight at
+; Cyrus, so he drops to the floor before him.
+; See: docs/commentary/tes4_export_redguard.md#dead-creatures
+Function Roosts()
   Actor me = (Self as ObjectReference) as Actor
-  If GetPositionZ() < Roost[2] - 128.0 && !me.IsInCombat() && !me.IsDead()
+  Float below = Roost[2] - GetPositionZ()
+  If me.IsDead() || slid
+    Return
+  ElseIf !me.IsInCombat() && below > 128.0
     SetPosition(Roost[0], Roost[1], Roost[2])
+  ElseIf me.IsInCombat() && below < 128.0
+    ComeDown(me)
   EndIf
+EndFunction
+
+; Lands 300 short of the player, and at least as far out as the drop is deep, in the time of the fall.
+Function ComeDown(Actor me)
+  Actor p = Game.GetPlayer()
+  Float drop = GetPositionZ() - p.GetPositionZ()
+  Float d = GetDistance(p)
+  If drop < 128.0 || d <= drop
+    Return
+  EndIf
+  Float far = Math.sqrt(d * d - drop * drop)
+  Float out = far - 300.0
+  If out < drop
+    out = drop
+  EndIf
+  Float tx = GetPositionX() + (p.GetPositionX() - GetPositionX()) * out / far
+  Float ty = GetPositionY() + (p.GetPositionY() - GetPositionY()) * out / far
+  Slide(me, tx, ty, p.GetPositionZ(), GetAngleZ() + GetHeadingAngle(p), Math.sqrt((out * out + drop * drop) * 343.0 / drop), 0.0)
 EndFunction
 
 Function Begin()
   Setup()
+  watching = False
   idling = -1
-  Manners()
+  Talkable()
   If !loaded && !killed
     loaded = True
+    If afresh
+      afresh = False
+      pc0 = EntryPoint
+    EndIf
     ; A place's objects all load in the same moment (Stros M'Kai: 440 scripts): those near the player start at once,
     ; the rest over the next seconds, so the first runs don't all stand in line together (Papyrus log, 2026-11-12:
     ; 230 stacks waiting at once on arriving on the island).
@@ -264,6 +347,9 @@ EndFunction
 
 Event OnActivate(ObjectReference akActionRef)
   If akActionRef != Game.GetPlayer()
+    If Exit == Self
+      Activate(akActionRef, True)
+    EndIf
     Return
   EndIf
   Actor me = (Self as ObjectReference) as Actor
@@ -274,11 +360,74 @@ Event OnActivate(ObjectReference akActionRef)
   If Hangable && RG.Mover && RG.Mover.HangFrom(Self)
     Return
   EndIf
-  chosenItem = ChooseItem()
-  activated = True
-  activatedAt = Now()
+  usedItem = ChooseItem()
+  used = True
+  Begin()
   Tick()
+  If used
+    RegisterForSingleUpdate(0.05)
+  EndIf
 EndEvent
+
+; A prop with Redguard's health (Breaks) is dead from its first blow; anything with attr_v_weapon is hurt by that weapon
+; alone (the ogre's columns: his axe). See: docs/commentary/tes4_export_redguard.md#blows
+Event OnHit(ObjectReference akAggressor, Form akSource, Projectile akProjectile, Bool abPowerAttack, Bool abSneakAttack, Bool abBashAttack, Bool abHitBlocked)
+  If akAggressor == Game.GetPlayer() && akSource && akSource == ItemForm(75)
+    S_chargeWeapon(0)
+  EndIf
+  Int only = Attributes()[102]
+  If broken || (!Breaks && !only) || (only && akSource != ItemForm(only) && !Wields(akAggressor, only))
+    Return
+  EndIf
+  Actor me = (Self as ObjectReference) as Actor
+  If me
+    Harden(me, False)
+    me.DamageActorValue("Health", MaxHealth(me) * 10.0 / attrs[3])
+    Harden(me, True)
+  Else
+    Shatter()
+  EndIf
+EndEvent
+
+Function Shatter()
+  broken = True
+  S_FlatSound(attrs[86], 128, 0)
+  If loaded
+    RegisterForSingleUpdate(0.05)
+  EndIf
+EndFunction
+
+; Skyrim reports a creature's blow on an actor alone: Striker's swing breaks this prop when it is within his weapon's
+; reach and the angle a blow covers.
+Event OnAnimationEvent(ObjectReference akSource, String asEventName)
+  If broken || akSource != Striker || asEventName != "HitFrame"
+    Return
+  EndIf
+  Float reach = Game.GetGameSettingFloat("fCombatDistance") * (ItemForm(Attributes()[102]) as Weapon).GetReach()
+  Float dx = Striker.GetPositionX() - GetPositionX()
+  Float dy = Striker.GetPositionY() - GetPositionY()
+  Float off = Math.abs(Striker.GetHeadingAngle(Self))
+  If Math.sqrt(dx * dx + dy * dy) <= reach + GetWidth() / 2.0 && off <= Game.GetGameSettingFloat("fCombatHitConeAngle")
+    Shatter()
+  EndIf
+EndEvent
+
+; Whether `by` fights with item `n` (attr_weapon), though Skyrim's creature strikes with its own arms.
+Bool Function Wields(ObjectReference by, Int n)
+  TMRgSoup fighter = by as TMRgSoup
+  Return fighter && fighter.Attributes()[23] == n
+EndFunction
+
+Bool Function IsBroken()
+  Return broken
+EndFunction
+
+; Takes Skyrim's own damage off an actor only one weapon hurts (OnHit gives it that weapon's), or gives it back. The
+; flag is its base's, so such an actor needs a base no other shares (redguard_actors.json: the giants, DRBOT02).
+Function Harden(Actor a, Bool hard)
+  a.GetActorBase().SetInvulnerable(hard)
+  a.GetLeveledActorBase().SetInvulnerable(hard)
+EndFunction
 
 Event OnUpdate()
   If !loaded || killed
@@ -287,15 +436,18 @@ Event OnUpdate()
   ; A talker's script waits while it talks with Cyrus: Redguard ran the conversation in the script itself, so its
   ; other code (facing Cyrus, greeting him, walking its rounds) stood still until it ended. Here Skyrim's dialogue
   ; holds the conversation, and turning the speaker (FacePlayer's SetAngle) closes it at once (Nidal, 2026-12-15).
+  If Striker && !watching && !broken
+    watching = RegisterForAnimationEvent(Striker, "HitFrame")
+  EndIf
   Actor me = (Self as ObjectReference) as Actor
   If Talks && me && me.IsInDialogueWithPlayer()
     talked = True
+    opening = 0.0
     RegisterForSingleUpdate(0.25)
     Return
   EndIf
-  Manners()
   If Roost
-    HoldPlace()
+    Roosts()
   EndIf
   AmbientRun()
   Tick()
@@ -306,7 +458,8 @@ Event OnUpdate()
   Float now = Now()
   ; A loop polls once a second near the player, less often further off (what most wait for is the player coming
   ; close); a timed task runs when it falls due. Polling each frame (EndTo's 0.01 s) or four times a second kept
-  ; hundreds of scripts at once in the VM's queue (DRINT's lever pulled 11 s late, 2026-12-15).
+  ; hundreds of scripts at once in the VM's queue (DRINT's lever pulled 11 s late, 2026-12-15). Within 256 units, where
+  ; only a few ever are, four times a second: the Jail's window has the gremlin in reach for 0.4 s of his jump.
   Float wait = 1.0
   If !Shell
     Float d = Game.GetPlayer().GetDistance(Self)
@@ -317,15 +470,19 @@ Event OnUpdate()
       EndIf
       ; Far off (or no distance to be had: another world): still in the loaded world? (An unload is ignored while the cell is attached, above: this is where
       ; an object the player has really left stops.)
-      If !StillHere()
-        loaded = Shell
-        AmbientRun()
+      If Leave()
         Return
       EndIf
     ElseIf d > 3072.0
       wait = 4.0
     ElseIf d > 1024.0
       wait = 2.0
+    ElseIf d < 256.0
+      wait = 0.25
+      If asksStand
+        wait = 0.1
+      EndIf
+      Talkable()
     EndIf
   EndIf
   Float next = wait
@@ -355,42 +512,145 @@ Function Tick()
   EndIf
   busy = True
   Release(False)
+  If Roost
+    Roosts()
+  EndIf
   Float now = Now()
+  If used
+    used = False
+    chosenItem = usedItem
+    activated = True
+    activatedAt = now
+    activatedRuns = 0
+  EndIf
   If lastTickAt >= 0.0 && now >= lastTickAt
     Float ticks = (now - lastTickAt) * 12.14 + tickCarry
     framesPassed = Math.Floor(ticks)
     tickCarry = ticks - framesPassed
   EndIf
   lastTickAt = now
-  If Interrupt && hookOn && pc1 >= 0 && now >= due1
+  If Interrupt && hookOn && pc1 >= 0 && now >= due1 && OnTheWay(1)
+    due1 = now + 0.25
+  ElseIf Interrupt && hookOn && pc1 >= 0 && now >= due1
     thread = 1
     _pc = pc1
     RunThread()
     pc1 = _pc
   EndIf
-  If pc0 >= 0 && now >= due0 && !killed
+  If pc0 >= 0 && now >= due0 && !killed && OnTheWay(0)
+    due0 = now + 0.25
+  ElseIf pc0 >= 0 && now >= due0 && !killed
     thread = 0
     _pc = pc0
     RunThread()
     pc0 = _pc
+    activatedRuns += 1
   EndIf
-  If activated && Now() - activatedAt > 1.0
-    activated = False
+  If activated
+    Float stood = Now() - activatedAt
+    activated = stood <= 1.0 || (activatedRuns < 8 && stood <= 3.0)
+  EndIf
+  If perched
+    Perch()
   EndIf
   busy = False
 EndFunction
 
-; Glides in flight (TES4Polyfill.GlideAxis): moves and turns either thread starts before the last ends chain into one.
-ObjectReference[] glideRefs
-Float[] glideGoals
-Float glideUntil
+; Redguard's actors fell only once they moved: one shown over nothing hung there while its script waited (Yaeli, on the
+; deck of a ship still far out). Skyrim drops them at once, so one that fell is put back and held until its script goes
+; on from that wait, or it fights or dies.
+; See: docs/commentary/tes4_export_redguard.md#shown-over-nothing
+Bool perched = False
+Int perchPc = -1
+Float perchX = 0.0
+Float perchY = 0.0
+Float perchZ = 0.0
+
+Function Perch()
+  Actor a = (Self as ObjectReference) as Actor
+  If perchPc < 0 && polled0
+    perchPc = pc0
+  EndIf
+  If killed || !a || a.IsDead() || a.IsInCombat() || (perchPc >= 0 && pc0 != perchPc) || (perchPc < 0 && due0 - Now() > 0.1)
+    perched = False
+    If a && slid == a
+      Release(True)
+    EndIf
+    Return
+  EndIf
+  If perchPc < 0 || slid || a.GetPositionZ() > perchZ - 32.0
+    Return
+  EndIf
+  If Math.abs(a.GetPositionX() - perchX) < 64.0 && Math.abs(a.GetPositionY() - perchY) < 64.0
+    Slide(a, perchX, perchY, perchZ, a.GetAngleZ(), 20000.0, 0.0)
+    slidUntil = 1000000000.0
+  EndIf
+EndFunction
+
+; Moves and turns are LegacyRuntime's (redguard_motion.h): each a task that adds its share while it runs, about the
+; object's own axes. An operation, its time, three numbers, and the object's start angles.
+; See: docs/commentary/tes4_export_redguard.md#moves-and-turns
+Int Property MOVE = 0 AutoReadOnly Hidden
+{By a vector.}
+Int Property MOVE_OWN = 1 AutoReadOnly Hidden
+{Along its own axis, by units.}
+Int Property TURN_BY = 2 AutoReadOnly Hidden
+{About an axis, by degrees.}
+Int Property TURN_TO = 3 AutoReadOnly Hidden
+Int Property TURN_BACK = 4 AutoReadOnly Hidden
+{The flagged axes to their start angles, at once.}
+Int Property SET_ANGLE = 5 AutoReadOnly Hidden
+Int Property STOP = 6 AutoReadOnly Hidden
+Int Property MOVE_TO = 7 AutoReadOnly Hidden
+Int Property PLACED = 8 AutoReadOnly Hidden
+{Put somewhere by a script: its tasks go on from there.}
+Int Property FASTEN = 10 AutoReadOnly Hidden
+Int Property LET_GO = 11 AutoReadOnly Hidden
+Int Property FASTEN_AT_START = 12 AutoReadOnly Hidden
+
+; Counts RunThread: Redguard starts every move and turn of one run at the same moment.
+Int _run = 0
+
+Float Function Motion(ObjectReference r, Int op, Float seconds, Float v0, Float v1, Float v2)
+  r.SendModEvent("RGMotion", op + " " + seconds + " " + v0 + " " + v1 + " " + v2 + " " + StartOf(r) + " " + _run, 0.0)
+  Return seconds
+EndFunction
+
+String Function StartOf(ObjectReference r)
+  TMRgSoup carrier = r as TMRgSoup
+  If carrier
+    Return carrier.StartAngles()
+  EndIf
+  Return r.GetAngleX() + " " + (-r.GetAngleZ()) + " " + r.GetAngleY()
+EndFunction
+
+; Where this object, or one with no script of its own, stood at the start: "x y z".
+String Function StartPlace(ObjectReference r)
+  TMRgSoup carrier = r as TMRgSoup
+  If carrier
+    Return carrier.StartPos(0) + " " + carrier.StartPos(1) + " " + carrier.StartPos(2)
+  EndIf
+  Return r.GetPositionX() + " " + r.GetPositionY() + " " + r.GetPositionZ()
+EndFunction
+
+String startAngles_ = ""
+
+; Redguard's angles this object started with, "x y z" in degrees.
+String Function StartAngles()
+  If startAngles_ == ""
+    Setup()
+    If Angles && Angles.Length == 3
+      startAngles_ = Angles[0] + " " + Angles[1] + " " + Angles[2]
+    Else
+      startAngles_ = startAX + " " + (-startAZ) + " " + startAY
+    EndIf
+  EndIf
+  Return startAngles_
+EndFunction
 
 Function RunThread()
+  _run += 1
   _yield = 0.0
-  If Now() >= glideUntil
-    glideRefs = new ObjectReference[8]
-    glideGoals = new Float[96]
-  EndIf
   _retried = False
   Int steps = 0
   While _pc >= 0 && _yield == 0.0 && steps < 300 && !killed
@@ -460,18 +720,31 @@ EndFunction
 ; ---- multitasks (engine/SOUP.html: six task slots an actor's two threads share; a multitask's slot is named by its
 ; call's address) ----
 ; A multitask runs alongside its thread for its time, or, for a person walking somewhere, until they get there (the
-; walk on a thread of its own: PathToReference holds its caller until arrival). Issued again while it runs it doesn't
+; walk on a stack of its own: PathToReference holds its caller until arrival). Issued again while it runs it doesn't
 ; run again (the translator asks TaskRunning first); TaskStop ends it (a walk stops where the person is, a moving
 ; object stops; an ambient sound's task ends, its sound playing on); WaitOnTasks waits for all of them.
 
+; Slots 6 and 7 are the walks the main thread and the interrupt thread wait on: the thread goes on when they end.
 Int[] mSite
 Float[] mDue
 Actor[] mWalker
 ObjectReference[] mMarker
+ObjectReference[] mGoal
+Float[] mSeen
+Float[] mPatience
+Float[] mAtX
+Float[] mAtY
 Float[] mPace
 Bool[] mWalking
+Bool[] mStep
+Bool nextIsStep = False
 ObjectReference[] mMover
 Int[] mGen
+; The PathToReference waiting for each slot's marker: whose, at what pace, which call, and whether it may be lost.
+Actor[] mOut
+Float[] mOutPace
+Int[] mCall
+Bool[] mLost
 Bool nextIsMulti = False
 Int nextSlot = -1
 
@@ -481,12 +754,18 @@ Function Slots()
   EndIf
   mSite = new Int[6]
   mDue = new Float[6]
-  mWalker = new Actor[6]
-  mMarker = new ObjectReference[6]
-  mPace = new Float[6]
-  mWalking = new Bool[6]
+  mWalker = new Actor[8]
+  mMarker = new ObjectReference[8]
+  mPace = new Float[8]
+  mWalking = new Bool[8]
+  mStep = new Bool[8]
   mMover = new ObjectReference[6]
-  mGen = new Int[6]
+  mGoal = new ObjectReference[8]
+  mSeen = new Float[8]
+  mPatience = new Float[8]
+  mAtX = new Float[8]
+  mAtY = new Float[8]
+  mGen = new Int[8]
   Int k = 0
   While k < 6
     mSite[k] = -1
@@ -504,7 +783,7 @@ Bool Function SlotBusy(Int k)
     Return False
   EndIf
   If mWalker[k]
-    Return mWalking[k]
+    Return Walking(k)
   EndIf
   Return Now() < mDue[k]
 EndFunction
@@ -591,6 +870,7 @@ Function EndSlot(Int k)
     EndIf
   ElseIf mMover[k] && !(mMover[k] as Actor) && Now() < mDue[k]
     mMover[k].StopTranslation()
+    Motion(mMover[k], STOP, 0.0, 0.0, 0.0, 0.0)
   EndIf
   mSite[k] = -1
 EndFunction
@@ -617,42 +897,166 @@ Float Function MultiLeft()
   Return left
 EndFunction
 
-; A multitask walk: the person paths to the point on a thread of their own (OnWalk), at the pace given.
-Function WalkAsync(Actor a, Float tx, Float ty, Float tz, Float pace)
-  Int k = nextSlot
-  If k < 0
-    Return
-  EndIf
+; A walk to a point: the person paths to it on a stack of its own (OnWalk), at the pace given.
+Function WalkAsync(Int k, Actor a, Float tx, Float ty, Float tz, Float pace)
   If !mMarker[k]
     mMarker[k] = a.PlaceAtMe(Game.GetFormFromFile(0x0000003B, "Skyrim.esm"), 1, True, False)
   EndIf
   mMarker[k].SetPosition(tx, ty, tz)
-  If a.GetDistance(mMarker[k]) < 16.0
+  mStep[k] = nextIsStep
+  If a.GetDistance(mMarker[k]) >= 16.0
+    StartWalk(k, a, mMarker[k], pace)
+  EndIf
+EndFunction
+
+; A call still waiting for the slot's marker takes him on to where the marker now is. A second one would leave the first
+; waiting for good: the catacombs' rats had 535 of them (docs/commentary/tes4_export_redguard.md#one-walk-call).
+Function StartWalk(Int k, Actor a, ObjectReference goal, Float pace)
+  mGen[k] = mGen[k] + 1
+  mWalker[k] = a
+  mGoal[k] = goal
+  mPace[k] = pace
+  mSeen[k] = Now()
+  mPatience[k] = 5.0
+  mAtX[k] = a.GetPositionX()
+  mAtY[k] = a.GetPositionY()
+  mWalking[k] = True
+  If !mCall
+    mOut = new Actor[8]
+    mOutPace = new Float[8]
+    mCall = new Int[8]
+    mLost = new Bool[8]
+  EndIf
+  Bool own = goal == mMarker[k] && a != Game.GetPlayer()
+  If own && mOut[k] == a && Math.abs(mOutPace[k] - pace) < 0.1
     Return
   EndIf
-  mWalker[k] = a
-  mPace[k] = pace
-  mWalking[k] = True
+  mOut[k] = None
+  If own
+    mOut[k] = a
+  EndIf
+  mOutPace[k] = pace
   SendModEvent(WalkEvent(), "", k)
+EndFunction
+
+; The slot a walk takes: its multitask's (-1: all taken, it is dropped), or its thread's own.
+Int Function WalkSlot()
+  Slots()
+  If nextIsMulti
+    Return nextSlot
+  EndIf
+  _yield = 0.25
+  Return 6 + thread
+EndFunction
+
+; Still on the way. PathToReference's caller is lost when a save made on the way is loaded: everyone who walked at
+; the save stood for good (2026-12-23). A walker who has not moved for 5 seconds is sent again, then after 10, 20...:
+; asked again every 3 seconds, N'Gasta never took a step. One dead or hidden walks no more: a skeleton killed as it
+; rose held Cyrus locked out for good (docs/commentary/tes4_export_redguard.md#dead-walkers).
+Bool Function Walking(Int k)
+  If !mWalking[k]
+    Return False
+  EndIf
+  Actor a = mWalker[k]
+  If a.IsDead() || a.IsDisabled()
+    mWalking[k] = False
+    Return False
+  EndIf
+  Float now = Now()
+  If now - mSeen[k] >= mPatience[k]
+    Float ox = a.GetPositionX()
+    Float oy = a.GetPositionY()
+    If Math.abs(ox - mAtX[k]) + Math.abs(oy - mAtY[k]) < 8.0 && !a.IsInDialogueWithPlayer()
+      If a == Game.GetPlayer()
+        ; Cyrus stands locked out until his walk ends: one that is stuck ends where he is.
+        mGen[k] = mGen[k] + 1
+        mWalking[k] = False
+        Game.SetPlayerAIDriven(False)
+        Return False
+      ElseIf mStep[k]
+        ; A step names no place to reach: stuck, it is over. Asked again, each of the catacombs' 30 rats left some five
+        ; calls waiting for good. Stuck twice with none returned, the call was lost with a loaded save.
+        If mCall && mOut[k]
+          If mLost[k]
+            mOut[k] = None
+          EndIf
+          mLost[k] = !mLost[k]
+        EndIf
+        EndSlot(k)
+        Return False
+      EndIf
+      Float patience = mPatience[k] * 2.0
+      If mCall
+        mOut[k] = None
+      EndIf
+      StartWalk(k, a, mGoal[k], mPace[k])
+      mPatience[k] = patience
+    Else
+      mSeen[k] = now
+      mPatience[k] = 5.0
+      mAtX[k] = ox
+      mAtY[k] = oy
+    EndIf
+  EndIf
+  Return True
+EndFunction
+
+; A thread whose walk is still on the way, or whose conversation has not begun: it looks again in a quarter of a second.
+Bool Function OnTheWay(Int which)
+  Return opener == which && opening > 0.0 && StillOpening() || mSite && Walking(6 + which)
 EndFunction
 
 Event OnWalk(String eventName, String strArg, Float numArg, Form sender)
   Int k = numArg as Int
-  If k < 0 || k >= 6 || !mWalker[k] || !mMarker[k]
+  If k < 0 || k >= 8 || !mWalker[k] || !mGoal[k] || !mCall
     Return
   EndIf
+  mCall[k] = mCall[k] + 1
+  Int call = mCall[k]
   Int gen = mGen[k]
   Actor a = mWalker[k]
-  ObjectReference m = mMarker[k]
+  ObjectReference m = mGoal[k]
   Float start = a.GetDistance(m)
+  Bool cyrus = a == Game.GetPlayer()
+  Float heading = a.GetAngleZ()
+  If cyrus
+    Game.SetPlayerAIDriven(True)
+  EndIf
   a.PathToReference(m, mPace[k])
+  While mGen[k] != gen && mWalking[k] && mCall[k] == call && mOut[k] == a && mGoal[k] == m
+    gen = mGen[k]
+    start = a.GetDistance(m)
+    a.PathToReference(m, mPace[k])
+  EndWhile
+  ; Back at once without a step taken: he has not arrived, he is asked again. N'Gasta skipped the walk to his gate
+  ; (docs/commentary/tes4_export_redguard.md#skipped-walks).
+  Int again = 6
+  While again > 0 && m != mMarker[k] && !cyrus && mGen[k] == gen && mWalking[k] && a.GetDistance(m) > 48.0 && a.GetDistance(m) > start - 16.0
+    again -= 1
+    Utility.Wait(0.5)
+    If mGen[k] == gen && mWalking[k]
+      a.PathToReference(m, mPace[k])
+    EndIf
+  EndWhile
+  If mCall[k] == call
+    mOut[k] = None
+    mLost[k] = False
+  EndIf
+  If cyrus && (mGen[k] == gen || !mWalking[k])
+    Game.SetPlayerAIDriven(False)
+  EndIf
+  If cyrus && mGen[k] == gen
+    a.SetAngle(a.GetAngleX(), 0.0, heading)
+  EndIf
   If mGen[k] != gen
-    ; Stopped (TaskStop, KillMyTasks).
+    ; Stopped (TaskStop, KillMyTasks) or sent again.
     Return
   EndIf
-  If a.GetDistance(m) > 48.0 && a.GetDistance(m) < start + 64.0
-    ; Stuck on the way (no navmesh through a moving part): the rest by a short slide.
-    a.TranslateTo(m.GetPositionX(), m.GetPositionY(), m.GetPositionZ(), a.GetAngleX(), a.GetAngleY(), a.GetAngleZ(), 150.0, 0.0)
+  If m == mMarker[k] && !mStep[k] && a.GetDistance(m) > 48.0 && a.GetDistance(m) < start + 64.0
+    ; Stuck on the way (no navmesh through a moving part): the rest by a short slide, so scripted positions that
+    ; later puzzles depend on are reached. A step along one's own heading (mStep) names no place: slid on through the
+    ; wall that stopped them, the catacombs' rats fell out of the world.
+    Slide(a, m.GetPositionX(), m.GetPositionY(), m.GetPositionZ(), a.GetAngleZ(), 150.0, 0.0)
   EndIf
   mWalking[k] = False
 EndEvent
@@ -738,19 +1142,75 @@ Int Function Flag(Int i)
   Return 0
 EndFunction
 
+; The flag a plate last raised, and when.
+Int pressed = -1
+Float pressedAt = 0.0
+
+; A plate run over in a quarter second raises its flag and takes it back. Redguard's others see it in their next frame;
+; here they look once a second, so the flag stands that long. See: docs/commentary/tes4_export_redguard.md#standing-on
+Function HoldPress(Int i, Int v)
+  If v != 0
+    pressed = i
+    pressedAt = Now()
+  ElseIf i == pressed
+    pressed = -1
+    Float left = pressedAt + 1.1 - Now()
+    If left > 0.0
+      Utility.Wait(left)
+    EndIf
+  EndIf
+EndFunction
+
 Function SetFlag(Int i, Int v)
+  AwaitGroup()
+  If asksStand
+    HoldPress(i, v)
+  EndIf
   GlobalVariable g = FlagGlobal(i)
-  If g
+  If g && !GroupWrite(i, g, v, False)
     g.SetValueInt(v)
+  EndIf
+  If i == 0
+    RG.MapHour(v)
   EndIf
 EndFunction
 
 ; A flag stepped by d in one locked write (GlobalVariable.Mod): two scripts stepping it at once keep both steps.
 Function ModFlag(Int i, Int d)
+  AwaitGroup()
   GlobalVariable g = FlagGlobal(i)
-  If g
+  If g && !GroupWrite(i, g, d, True)
     RG.StepFlag(g, d)
   EndIf
+EndFunction
+
+; A lever's flag that a group's machines read is written as the group is next let go, so all of them see it in the same
+; round. Three seconds at most: a group that isn't running lets nobody go. True once written.
+; See: docs/commentary/tes4_export_redguard.md#group-sync
+Bool Function GroupWrite(Int i, GlobalVariable g, Int v, Bool step)
+  If !WatchedFlags
+    Return False
+  EndIf
+  Int k = WatchedFlags.Find(i)
+  If k < 0
+    Return False
+  EndIf
+  Int group = WatchedBy[k]
+  Int tries = 0
+  While !RG.SyncPost(group, g, v, step)
+    If tries >= 60
+      Return False
+    EndIf
+    Utility.Wait(0.05)
+    tries += 1
+  EndWhile
+  tries = 0
+  While RG.SyncPosted(group) && tries < 60
+    Utility.Wait(0.05)
+    tries += 1
+  EndWhile
+  RG.SyncWrite(group)
+  Return True
 EndFunction
 
 Int Function Div(Int a, Int b)
@@ -822,8 +1282,18 @@ Bool Function Real(ObjectReference r)
   Return r != None
 EndFunction
 
+; Whether the player hangs on a rope, from the global the runtime keeps (legacy/redguard_rope.cpp).
+GlobalVariable ropeGlobal = None
+Bool Function OnRope()
+  If !ropeGlobal
+    ropeGlobal = RG.RopeHeld
+  EndIf
+  Return ropeGlobal && ropeGlobal.GetValue() > 0.0
+EndFunction
+
 ; Redguard's object fields (SOUP386.DEF [refs]) the scripts read and write: 1-3 pos.vx/vy/vz (Redguard's x east, y
-; down, z north, in 256ths of a unit), 4-6 angle.vx/vy/vz (2048ths), 7 hide, 8 dead, 9 torch_timer; others read 0.
+; down, z north, in 256ths of a unit), 4-6 angle.vx/vy/vz (2048ths), 7 hide, 8 dead, 9 torch_timer, 10 rope (the one
+; the object hangs on; the scripts ask only whether Cyrus has one); others read 0.
 ; Positions are the stretched world's (RgWarp): what scripts copy from one object to another stays consistent, and
 ; the translator stretches the places scripts name by number (SetPos).
 Int Function GetField(ObjectReference r, Int field)
@@ -857,6 +1327,8 @@ Int Function GetField(ObjectReference r, Int field)
       Return 60
     EndIf
     Return 0
+  ElseIf field == 10
+    Return B(r == Game.GetPlayer() && OnRope())
   EndIf
   Return 0
 EndFunction
@@ -877,6 +1349,8 @@ Function SetField(ObjectReference r, Int field, Int v)
       py = v / 256.0 - 32768.0 + OffY
     EndIf
     SetPos(r, px, py, pz)
+  ElseIf field >= 4 && field <= 6 && !(r as Actor)
+    Motion(r, SET_ANGLE, 0.0, field - 4, v * 360.0 / 2048.0, 0.0)
   ElseIf field == 4
     r.SetAngle(v * 360.0 / 2048.0, r.GetAngleY(), r.GetAngleZ())
   ElseIf field == 5
@@ -906,6 +1380,9 @@ EndFunction
 Function SetPos(ObjectReference r, Float tx, Float ty, Float tz)
   If r
     r.SetPosition(tx, ty, tz)
+    If !(r as Actor)
+      Motion(r, PLACED, 0.0, tx, ty, tz)
+    EndIf
   EndIf
 EndFunction
 
@@ -914,23 +1391,7 @@ Function SetPosRg(ObjectReference r, Int rx, Int ry, Int rz)
   SetPos(r, rx / 256.0 - 32768.0 + OffX, rz / 256.0 - 32768.0 + OffY, -ry / 256.0)
 EndFunction
 
-; ---- rotation (Skyrim's angles: model to world is RotX(-x) RotY(-y) RotZ(-z), row vectors) ----
-
-Float Function Atan2(Float oy, Float ox)
-  If ox > 0.0
-    Return Math.atan(oy / ox)
-  ElseIf ox < 0.0
-    If oy >= 0.0
-      Return Math.atan(oy / ox) + 180.0
-    EndIf
-    Return Math.atan(oy / ox) - 180.0
-  ElseIf oy > 0.0
-    Return 90.0
-  ElseIf oy < 0.0
-    Return -90.0
-  EndIf
-  Return 0.0
-EndFunction
+; ---- rotation (Skyrim's angles: model to world is RotZ(-z) RotY(-y) RotX(-x), row vectors) ----
 
 ; Skyrim's rotation matrix for angles (degrees), row-major.
 Float[] Function Matrix(Float ax, Float ay, Float az)
@@ -941,41 +1402,35 @@ Float[] Function Matrix(Float ax, Float ay, Float az)
   Float sy = Math.sin(-ay)
   Float cz = Math.cos(-az)
   Float sz = Math.sin(-az)
-  ; RotX * RotY
-  ; RotX = [1 0 0; 0 cx sx; 0 -sx cx], RotY = [cy 0 -sy; 0 1 0; sy 0 cy], RotZ = [cz sz 0; -sz cz 0; 0 0 1]
-  Float a00 = cy
-  Float a01 = 0.0
-  Float a02 = -sy
-  Float a10 = sx * sy
-  Float a11 = cx
-  Float a12 = sx * cy
-  Float a20 = cx * sy
-  Float a21 = -sx
-  Float a22 = cx * cy
-  m[0] = a00 * cz - a01 * sz
-  m[1] = a00 * sz + a01 * cz
-  m[2] = a02
-  m[3] = a10 * cz - a11 * sz
-  m[4] = a10 * sz + a11 * cz
-  m[5] = a12
-  m[6] = a20 * cz - a21 * sz
-  m[7] = a20 * sz + a21 * cz
-  m[8] = a22
+  ; RotZ * RotY, then RotX = [1 0 0; 0 cx sx; 0 -sx cx]
+  Float[] q = new Float[9]
+  q[0] = cz * cy
+  q[1] = sz
+  q[2] = -cz * sy
+  q[3] = -sz * cy
+  q[4] = cz
+  q[5] = sz * sy
+  q[6] = sy
+  q[8] = cy
+  Int i = 0
+  While i < 9
+    m[i] = q[i]
+    m[i + 1] = q[i + 1] * cx - q[i + 2] * sx
+    m[i + 2] = q[i + 1] * sx + q[i + 2] * cx
+    i += 3
+  EndWhile
   Return m
 EndFunction
 
-; Turns Who to angles over a time (seconds), returning the time.
-Float Function TurnTo(Float ax, Float ay, Float az, Float seconds)
+; Who turned right by degrees over a time (seconds), returning the time; an actor at once.
+Float Function TurnRight(Float degrees, Float seconds)
   Actor a = Who as Actor
-  If a
-    If !a.IsInDialogueWithPlayer()
-      a.SetAngle(a.GetAngleX(), a.GetAngleY(), az)
-    EndIf
-    Return seconds
+  If !a
+    Return Motion(Who, TURN_BY, seconds, 1, -degrees, 0.0)
   EndIf
-  Glide(3, ax, seconds)
-  Glide(4, ay, seconds)
-  Glide(5, az, seconds)
+  If !a.IsInDialogueWithPlayer()
+    a.SetAngle(a.GetAngleX(), a.GetAngleY(), a.GetAngleZ() + degrees)
+  EndIf
   Return seconds
 EndFunction
 
@@ -994,41 +1449,22 @@ Float Function MoveTo3(Float tx, Float ty, Float tz, Float seconds)
   Actor a = Who as Actor
   Float dist = Math.sqrt((tx - Who.GetPositionX()) * (tx - Who.GetPositionX()) + (ty - Who.GetPositionY()) * (ty - Who.GetPositionY()) + (tz - Who.GetPositionZ()) * (tz - Who.GetPositionZ()))
   If a
-    ; People walk there (Skyrim's pathing, at the pace the time asks) and stand exactly where the script put them.
-    If a != Game.GetPlayer()
-      If nextIsMulti && nextSlot >= 0
-        ; A multitask walk: alongside the script, until they get there.
-        WalkAsync(a, tx, ty, tz, PaceFor(dist, seconds))
-        Return seconds
+    ; People walk there (Skyrim's pathing, at the pace the time asks) and stand exactly where the script put them. One
+    ; hidden (N'Gasta between two shots) is put there: a disabled actor's walk never ends.
+    If a != Game.GetPlayer() && a.IsDisabled()
+      a.SetPosition(tx, ty, tz)
+    ElseIf a != Game.GetPlayer()
+      Int k = WalkSlot()
+      If k >= 0
+        WalkAsync(k, a, tx, ty, tz, PaceFor(dist, seconds))
       EndIf
-      WalkTo(a, tx, ty, tz, seconds)
-      Return 0.0
+      If !nextIsMulti
+        Return 0.0
+      EndIf
     EndIf
     Return seconds
   EndIf
-  Glide(0, tx, seconds)
-  Glide(1, ty, seconds)
-  Glide(2, tz, seconds)
-  Return seconds
-EndFunction
-
-; A person walking to a point: pathing to a marker put there, at a walk or a run as the time asks (Redguard gives a
-; move its time); stopped short of it (no navmesh through a moving part), the rest by a short slide, so scripted
-; positions that later puzzles depend on are reached.
-Function WalkTo(Actor a, Float tx, Float ty, Float tz, Float seconds)
-  If !walkMarker
-    walkMarker = a.PlaceAtMe(Game.GetFormFromFile(0x0000003B, "Skyrim.esm"), 1, True, False)
-  EndIf
-  walkMarker.SetPosition(tx, ty, tz)
-  Float dist = a.GetDistance(walkMarker)
-  If dist < 16.0
-    Return
-  EndIf
-  a.PathToReference(walkMarker, PaceFor(dist, seconds))
-  If a.GetDistance(walkMarker) > 48.0 && a.GetDistance(walkMarker) < dist + 64.0
-    ; Stuck on the way (no navmesh through a moving part): the rest by a short slide.
-    Slide(a, tx, ty, tz, a.GetAngleZ(), 150.0, 0.0)
-  EndIf
+  Return Motion(Who, MOVE_TO, seconds, tx, ty, tz)
 EndFunction
 
 ; A Redguard vector (fine units, axis 0 x east, 1 y down, 2 z north) along a local axis of Who in world terms.
@@ -1092,61 +1528,32 @@ Float Function S_WaitOnDialog()
 EndFunction
 
 ; RotateByAxis(axis, delta, t) / RotateToAxis(axis, target, t) (engine/SOUP.html): one of Who's angles turned by
-; delta or set to target (2048ths, Redguard's x, y, z as Skyrim's X, Z, Y) over t tenths of a second; a zero time,
-; or a zero delta, changes nothing.
+; delta or set to target (2048ths, Redguard's x, y, z) over t tenths of a second; a zero time, or a zero delta, changes
+; nothing. An actor turns only about y, the upright.
 Float Function S_RotateByAxis(Int axis, Int amount, Int t)
   If amount == 0 || t == 0
     Return 0.0
   EndIf
-  String sky = SkyAxis(axis)
-  Return TurnAxis(sky, TES4Polyfill.GetAngle(Who, sky) - amount * 360.0 / 2048.0, t * 0.1)
+  Float degrees = amount * 360.0 / 2048.0
+  If !(Who as Actor)
+    Return Motion(Who, TURN_BY, t * 0.1, axis, degrees, 0.0)
+  ElseIf axis == 1
+    Return TurnRight(-degrees, t * 0.1)
+  EndIf
+  Return t * 0.1
 EndFunction
 
 Float Function S_RotateToAxis(Int axis, Int amount, Int t)
   If t == 0
     Return 0.0
   EndIf
-  Return TurnAxis(SkyAxis(axis), -Math.LogicalAnd(amount, 2047) * 360.0 / 2048.0, t * 0.1)
-EndFunction
-
-String Function SkyAxis(Int axis)
-  If axis == 0
-    Return "X"
+  Float degrees = amount * 360.0 / 2048.0
+  If !(Who as Actor)
+    Return Motion(Who, TURN_TO, t * 0.1, axis, degrees, 0.0)
   ElseIf axis == 1
-    Return "Z"
+    Return TurnRight(Wrap(-degrees - Who.GetAngleZ()), t * 0.1)
   EndIf
-  Return "Y"
-EndFunction
-
-; Who glided on one axis (0-2 position, 3-5 angle) over a time, into the glide in flight.
-Function Glide(Int axis, Float value, Float seconds)
-  Float ends = Now() + seconds
-  If ends > glideUntil
-    glideUntil = ends
-  EndIf
-  TES4Polyfill.GlideAxis(Who, axis, value, glideRefs, glideGoals, seconds)
-EndFunction
-
-; Who turned on one Skyrim axis to an angle over a time; an actor only about Z (TurnTo).
-Float Function TurnAxis(String sky, Float angle, Float seconds)
-  If Who as Actor
-    If sky == "Z"
-      TurnTo(0.0, 0.0, angle, seconds)
-    EndIf
-    Return seconds
-  EndIf
-  Glide(3 + StringUtil.Find("XYZ", sky), angle, seconds)
-  Return seconds
-EndFunction
-
-Float Function StartAngle(Int i)
-  Setup()
-  If i == 0
-    Return startAX
-  ElseIf i == 1
-    Return startAY
-  EndIf
-  Return startAZ
+  Return t * 0.1
 EndFunction
 
 Float Function StartPos(Int i)
@@ -1161,6 +1568,14 @@ EndFunction
 
 Float Function S_MoveByAxis(Int axis, Int amount, Int t)
   Float d = amount / 256.0
+  If !(Who as Actor)
+    If axis == 0
+      Return Motion(Who, MOVE, t * 0.1, d, 0.0, 0.0)
+    ElseIf axis == 1
+      Return Motion(Who, MOVE, t * 0.1, 0.0, 0.0, -d)
+    EndIf
+    Return Motion(Who, MOVE, t * 0.1, 0.0, d, 0.0)
+  EndIf
   Float px = Who.GetPositionX()
   Float py = Who.GetPositionY()
   Float pz = Who.GetPositionZ()
@@ -1175,9 +1590,15 @@ Float Function S_MoveByAxis(Int axis, Int amount, Int t)
 EndFunction
 
 Float Function S_MoveAlongAxis(Int axis, Int amount, Int t)
-  Float[] v = LocalAxis(axis)
   Float d = amount / 256.0
-  Return MoveTo3(Who.GetPositionX() + v[0] * d, Who.GetPositionY() + v[1] * d, Who.GetPositionZ() + v[2] * d, t * 0.1)
+  If !(Who as Actor)
+    Return Motion(Who, MOVE_OWN, t * 0.1, axis, d, 0.0)
+  EndIf
+  Float[] v = LocalAxis(axis)
+  nextIsStep = True
+  Float took = MoveTo3(Who.GetPositionX() + v[0] * d, Who.GetPositionY() + v[1] * d, Who.GetPositionZ() + v[2] * d, t * 0.1)
+  nextIsStep = False
+  Return took
 EndFunction
 
 Float Function S_MoveObjectAxis(Int axis, Int amount, Int t)
@@ -1220,18 +1641,32 @@ Float Function S_WanderToLocation(Int i, Int t)
   Return S_MoveToLocation(i, t)
 EndFunction
 
+; The locations of another object, whether it runs a program or only keeps its places.
+; See: docs/commentary/tes4_export_redguard.md#named-places
+Float[] Function PlacesOf(ObjectReference r)
+  TMRgSoup other = r as TMRgSoup
+  If other
+    Return other.Locations
+  EndIf
+  RGPlaces kept = r as RGPlaces
+  If kept
+    Return kept.Locations
+  EndIf
+  Return None
+EndFunction
+
 Float[] Function LocationOf(Int i)
-  TMRgSoup other = Who as TMRgSoup
   Float[] locs = Locations
-  If Who != Self && other
-    locs = other.Locations
+  If Who != Self
+    locs = PlacesOf(Who)
   EndIf
   If !locs || i < 0 || i * 3 + 2 >= locs.Length
-    If i == 0
+    TMRgSoup from = Who as TMRgSoup
+    If i == 0 && from
       Float[] start = new Float[3]
-      start[0] = startX
-      start[1] = startY
-      start[2] = startZ
+      start[0] = from.StartPos(0)
+      start[1] = from.StartPos(1)
+      start[2] = from.StartPos(2)
       Return start
     EndIf
     Return None
@@ -1304,12 +1739,11 @@ EndFunction
 Float Function GoTo(Float tx, Float ty, Float tz, Float pace, ObjectReference m)
   Actor a = Who as Actor
   If a
-    If a != Game.GetPlayer()
-      If nextIsMulti && nextSlot >= 0 || !m
-        WalkAsync(a, tx, ty, tz, pace)
-      Else
-        a.PathToReference(m, pace)
-      EndIf
+    Int k = WalkSlot()
+    If k >= 6 && m
+      StartWalk(k, a, m, pace)
+    ElseIf k >= 0
+      WalkAsync(k, a, tx, ty, tz, pace)
     EndIf
     Return 0.0
   EndIf
@@ -1335,7 +1769,8 @@ EndFunction
 
 Int Function S_AtNodeMarker(Int n, Int dist)
   ObjectReference m = Marker(n)
-  If !m
+  ; Cyrus's walk there has ended, as near as his path goes: his feet are 74 below the marker, Redguard's body height.
+  If !m || Who == Game.GetPlayer()
     Return 1
   EndIf
   Return B(Who.GetDistance(m) * 256.0 <= dist)
@@ -1348,32 +1783,20 @@ EndFunction
 ; ResetRotation(x, y, z): the axes flagged go back to the start angle, the others stay (Redguard's x, y, z are
 ; Skyrim's x, z, y).
 Int Function S_ResetRotation(Int ox, Int oy, Int oz)
-  Float ax = Who.GetAngleX()
-  Float ay = Who.GetAngleY()
-  Float az = Who.GetAngleZ()
-  Float sx = startAX
-  Float sy = startAY
-  Float sz = startAZ
-  If Who != Self
-    TMRgSoup other = Who as TMRgSoup
-    If !other
-      Return 0
-    EndIf
-    sx = other.StartAngle(0)
-    sy = other.StartAngle(1)
-    sz = other.StartAngle(2)
+  TMRgSoup carrier = Who as TMRgSoup
+  If !carrier
+    Return 0
+  ElseIf !(Who as Actor)
+    Motion(Who, TURN_BACK, 0.0, ox, oy, oz)
+  ElseIf oy != 0
+    Who.SetAngle(Who.GetAngleX(), Who.GetAngleY(), carrier.StartHeading())
   EndIf
-  If ox != 0
-    ax = sx
-  EndIf
-  If oz != 0
-    ay = sy
-  EndIf
-  If oy != 0
-    az = sz
-  EndIf
-  Who.SetAngle(ax, ay, az)
   Return 0
+EndFunction
+
+Float Function StartHeading()
+  Setup()
+  Return startAZ
 EndFunction
 
 Int Function S_ReloadRotation()
@@ -1407,7 +1830,7 @@ Int Function S_ResetPosition(Int ox, Int oy, Int oz)
   If oy != 0
     pz = sz
   EndIf
-  Who.SetPosition(px, py, pz)
+  SetPos(Who, px, py, pz)
   Return 0
 EndFunction
 
@@ -1422,8 +1845,7 @@ Float Function S_FacePlayer(Int duration)
   If !p || p == Who
     Return 0.0
   EndIf
-  TurnTo(Who.GetAngleX(), Who.GetAngleY(), Who.GetAngleZ() + Who.GetHeadingAngle(p), seconds)
-  Return seconds
+  Return TurnRight(Who.GetHeadingAngle(p), seconds)
 EndFunction
 
 Float Function S_FacePlayerInertia(Int speed)
@@ -1438,8 +1860,7 @@ Float Function FaceRef(ObjectReference r)
   If !r || r == Who
     Return 0.0
   EndIf
-  Float h = Who.GetHeadingAngle(r)
-  Return TurnTo(Who.GetAngleX(), Who.GetAngleY(), Who.GetAngleZ() + h, 0.3)
+  Return TurnRight(Who.GetHeadingAngle(r), 0.3)
 EndFunction
 
 ; An actor slid to a point turned to az, let go by the first tick after the trip's time (Release): an actor's
@@ -1508,35 +1929,61 @@ Int Function S_PopPlayer()
   Return 0
 EndFunction
 
-; Offset(x, y, z) / UnOffset / PlayerOffsettask(x, y, z): the model drawn at an offset from its place. Every call in the
-; game is a zero offset (dump 2026-10-29: Offset(0, 0, 0) 18, UnOffset 8, PlayerOffsettask(0, 0, 0) 4): nothing to do.
+; X.Offset fastens this script's object to X where both stand: it goes with X, unturned, until UnOffset. Every use has
+; the offset 0, 0, 0. LegacyRuntime carries it (RGMotion's FASTEN). Fastened already, nothing happens: planks ask again
+; each round. See: docs/commentary/tes4_export_redguard.md#offset
+ObjectReference fastenedTo = None
+
 Int Function S_Offset(Int ox, Int oy, Int oz)
+  If fastenedTo != Who
+    fastenedTo = Who
+    ; Redguard starts a scene's scripts in one frame, so an Offset in the first round counts from where both were placed:
+    ; here the observatory's telescope already swings when its lift plate's script starts.
+    Int op = FASTEN
+    If _run <= 1
+      op = FASTEN_AT_START
+    EndIf
+    Home().SendModEvent("RGMotion", op + " " + Who.GetFormID() + " " + StartPlace(Who) + " " + StartOf(Who) + " 0 " + StartPlace(Home()) + " " + StartOf(Home()), 0.0)
+  EndIf
   Return 0
 EndFunction
 
 Int Function S_UnOffset()
+  If fastenedTo
+    fastenedTo = None
+    Home().SendModEvent("RGMotion", LET_GO + "", 0.0)
+  EndIf
   Return 0
 EndFunction
 
+; PlayerOffsettask holds the player to the object as it goes, until its tasks are killed: Cyrus aboard the boatman's boat.
+; LegacyRuntime carries him (RGMotion's FASTEN); Skyrim's SetVehicle never follows an object moved by a script.
+; See: docs/commentary/tes4_export_redguard.md#slaves
+Bool carrying = False
+
 Float Function S_PlayerOffsettask(Int ox, Int oy, Int oz)
+  Actor p = Game.GetPlayer()
+  carrying = True
+  p.SendModEvent("RGMotion", FASTEN + " " + Who.GetFormID() + " 0 0 0 " + StartOf(Who) + " 0 0 0 0 " + StartOf(p), 0.0)
   Return 0.0
 EndFunction
 
-; BounceObject(power, speed, steer): the object launched up and forward. Its one use (NECRTOWR's NC_BOUNC, when the
-; tower's explosion flag is set and Cyrus is within 256 units: BounceObject(160, 40, 1)) throws Cyrus; here he is
-; knocked away from the object (Skyrim's push, power 160 as a force of 4).
+; BounceObject(power, speed, steer): Cyrus thrown up and forward. Its lift is his jump height (attribute 32, 70 in all
+; 26 scenes) a tick and loses (256 - power) / 16 a tick; he moves (128 - speed) / 3 a tick, and falls as from a jump.
+; See: docs/commentary/tes4_export_redguard.md#pit-explosion
 Int Function S_BounceObject(Int power, Int speed, Int steer)
-  Actor p = Game.GetPlayer()
-  If p.GetDistance(Who) < 512.0
-    Who.PushActorAway(p, power / 40.0)
-  EndIf
+  Float ticks = 70.0 * 16.0 / (256 - power)
+  Float on = ticks * (128 - speed) / 3.0
+  Float heading = Game.GetPlayer().GetAngleZ()
+  RG.SendModEvent("RGThrow", (on * Math.sin(heading)) + "|" + (on * Math.cos(heading)), ticks * 70.0 / 2.0)
   Return 0
 EndFunction
 
 ; ---- visibility and life ----
 
+; A load door stays: the store's and the smugglers' scripts hide the model marking their place in the editor.
 Int Function S_HideMe()
-  If Unseen && Who == Self
+  If (Exit && Exit == Who) || (Unseen && Who == Self)
     Return 0
   EndIf
   Who.Disable()
@@ -1544,6 +1991,13 @@ Int Function S_HideMe()
 EndFunction
 
 Int Function S_ShowMe()
+  If Who == Self && Who.IsDisabled() && (Who as Actor)
+    perched = True
+    perchPc = -1
+    perchX = Who.GetPositionX()
+    perchY = Who.GetPositionY()
+    perchZ = Who.GetPositionZ()
+  EndIf
   Who.Enable()
   Return 0
 EndFunction
@@ -1578,7 +2032,15 @@ Int Function S_KillMe()
 EndFunction
 
 Int Function S_KillMyTasks()
+  If carrying
+    carrying = False
+    Game.GetPlayer().SendModEvent("RGMotion", LET_GO + "", 0.0)
+    Game.GetPlayer().StopTranslation()
+  EndIf
   Who.StopTranslation()
+  If !(Who as Actor)
+    Motion(Who, STOP, 0.0, 0.0, 0.0, 0.0)
+  EndIf
   Slots()
   Int k = 0
   While k < 6
@@ -1604,7 +2066,7 @@ EndFunction
 ; Redguard's object attributes (SOUP386.DEF attr_*, 0-126): every one is kept on the object (GetAttribute reads it
 ; back) and these act in Skyrim: 2 strength, 3 health, 4 armor and 120 invulnerable as actor values; 29 group (the
 ; barrier SyncWithGroup waits at); 44 panic group, the idle an actor stands in (Skyrim's idle for it); 47-49 the
-; camera's target offset (how high a shot looks at the object); 58 aggression. The rest tune Redguard's own movement,
+; camera's target offset (how high a shot looks at the object); 58 aggression; 102 the one weapon that hurts it. The rest tune Redguard's own movement,
 ; animation and collision.
 Int[] Function AttrsOf(ObjectReference r)
   TMRgSoup other = r as TMRgSoup
@@ -1656,6 +2118,7 @@ Int Function S_SetAttribute(Int attr, Int v)
   If at
     at[attr] = v
   EndIf
+  Idles()
   Actor a = Who as Actor
   If !a
     Return 0
@@ -1672,6 +2135,8 @@ Int Function S_SetAttribute(Int attr, Int v)
     Else
       a.SetActorValue("Aggression", 0)
     EndIf
+  ElseIf attr == 102
+    Harden(a, v != 0)
   ElseIf attr == 120
     a.SetGhost(v != 0)
   EndIf
@@ -1696,44 +2161,64 @@ EndFunction
 
 ; ---- group synchronisation ----
 
-; SyncWithGroup: the group's members wait for one another at each sync point (Redguard's machines turning together),
-; a barrier on RG; one that waits more than 10 seconds for a member that isn't running (unloaded, gone) lets them go.
+; SyncWithGroup: the group's members wait for one another (Redguard's machines turning together): once all of them wait
+; at some point, those at the group's next point go on (TMRgState.SyncRelease). One that polls 300 times, for a
+; member that isn't running (unloaded, gone), lets them go; polls, as seconds pass while a slow part is still turning. The releases are counted in one array every script reads:
+; asked of RG, 30 parts' polls waited their turn behind each other.
+; Where this member stands in SyncHeld, that array, and the hold it was let go from (-1: every member has seen that).
+Int syncSlot = -1
+Int[] syncHeld
+Int syncLeft = -1
+
+; Those let go together look at the flags in one frame there, and each at its next poll here: a flag one of them writes
+; waits until the others have looked, three seconds at most. See: docs/commentary/tes4_export_redguard.md#group-sync
+Function AwaitGroup()
+  Int tries = 0
+  While syncLeft >= 0 && tries < 60
+    If syncHeld.Find(syncLeft, SyncGroup * 32) < 0
+      syncLeft = -1
+    Else
+      Utility.Wait(0.05)
+      tries += 1
+    EndIf
+  EndWhile
+  syncLeft = -1
+EndFunction
+
 Float Function S_SyncWithGroup(Int point)
   If SyncGroup < 0 || SyncMembers <= 1
     Return 0.0
   EndIf
   If !syncWaiting
-    Int g = RG.SyncArrive(SyncGroup, SyncMembers)
-    If g < 0
-      Return 0.0
+    syncIndex = SyncGroup * 8 + point - 1
+    syncGen = RG.SyncJoin(SyncGroup, SyncMembers, point)
+    If syncSlot < 0
+      syncSlot = RG.SyncSlot(SyncGroup)
+      syncHeld = RG.SyncHeld
     EndIf
+    syncHeld[syncSlot] = syncIndex * 1000000 + syncGen
     syncWaiting = True
-    syncGen = g
-    syncSince = Now()
-    Return Retry(0.05)
+    syncPolls = 0
   EndIf
-  If RG.SyncGeneration(SyncGroup) != syncGen
+  If !syncReleases
+    syncReleases = RG.SyncReleases
+  EndIf
+  If syncReleases[syncIndex] != syncGen
     syncWaiting = False
+    syncLeft = syncHeld[syncSlot]
+    syncHeld[syncSlot] = -1
     Return 0.0
   EndIf
-  If Now() - syncSince > 10.0
-    RG.SyncReset(SyncGroup)
-    syncWaiting = False
-    Return 0.0
+  syncPolls += 1
+  If syncPolls > 300
+    RG.SyncRelease(SyncGroup)
+    syncPolls = 0
   EndIf
   Return Retry(0.05)
 EndFunction
 
 Float Function S_SyncWithUser(Int point)
   Return S_SyncWithGroup(point)
-EndFunction
-
-Int Function S_ResetGroupSync()
-  If SyncGroup >= 0
-    RG.SyncReset(SyncGroup)
-  EndIf
-  syncWaiting = False
-  Return 0
 EndFunction
 
 ; ---- combat and health ----
@@ -1767,7 +2252,8 @@ Int Function S_isDead()
   If a
     Return B(a.IsDead())
   EndIf
-  Return B(Who.IsDisabled())
+  TMRgSoup prop = Who as TMRgSoup
+  Return B(Who.IsDisabled() || (prop && prop.IsBroken()))
 EndFunction
 
 ; Health is Redguard's 0-100 (Cyrus's full health is 100): a share of the actor's whole health.
@@ -1807,6 +2293,9 @@ Int Function S_setHealth(Int v)
   Actor a = Who as Actor
   If !a
     Return 0
+  EndIf
+  If v <= 0
+    Harden(a, False)
   EndIf
   Float full = MaxHealth(a)
   Float now = a.GetActorValue("Health")
@@ -1867,10 +2356,18 @@ Int Function S_resurrect()
   Return 0
 EndFunction
 
-; A projectile (fireball, dragon's fire) at the player.
+; A projectile (fireball, dragon's fire) at the player. His own is what the Flask of Lillandril caught, thrown back at
+; who shot it: five kill (docs/commentary/tes4_export_redguard.md#flask-catches).
 Int Function S_shoot(Int a, Int b, Int c, Int d, Int e, Int f, Int g)
-  If RG.Fireball
-    RG.Fireball.Cast(Who, Game.GetPlayer())
+  Actor p = Game.GetPlayer()
+  If Who != p
+    RG.Fireball.Cast(Who, p)
+    Return 0
+  EndIf
+  Actor from = RG.Shooter as Actor
+  If from && !from.IsDead()
+    RG.Fireball.Cast(p, from)
+    from.DamageActorValue("Health", MaxHealth(from) / 5.0 + 1.0)
   EndIf
   Return 0
 EndFunction
@@ -1912,15 +2409,62 @@ Int Function S_ZapPlayer(Int v)
   Return 0
 EndFunction
 
+; CollidePlayerWeapon(x, y, z, radius): whether the player's drawn blade is within radius of that point off this object.
+; The hand is what Skyrim places; the sabre reaches 67 on from it.
 Int Function S_CollidePlayerWeapon(Int a, Int b, Int c, Int d)
-  Return 0
+  Actor p = Game.GetPlayer()
+  If !p.IsWeaponDrawn()
+    Return 0
+  EndIf
+  Float dx = NetImmerse.GetNodeWorldPositionX(p, "WEAPON", False) - Who.GetPositionX() - a / 256.0
+  Float dy = NetImmerse.GetNodeWorldPositionY(p, "WEAPON", False) - Who.GetPositionY() - c / 256.0
+  Float dz = NetImmerse.GetNodeWorldPositionZ(p, "WEAPON", False) - Who.GetPositionZ() + b / 256.0
+  Return B(Math.sqrt(dx * dx + dy * dy + dz * dz) <= d / 256.0 + 67.0)
 EndFunction
 
+; The projectile's flight, in its own program (a shell beside the player): a bolt from who shot it. Raised and turned to
+; it, the Flask catches it as Skyrim's spell absorption does (docs/commentary/tes4_export_redguard.md#flask-catches).
 Int Function S_projectileAI()
+  Actor p = Game.GetPlayer()
+  Actor from = RG.Shooter as Actor
+  If !from
+    Return 0
+  EndIf
+  Bool raised = Flag(361) == 1 && Math.abs(p.GetHeadingAngle(from)) < 45.0
+  If raised
+    p.ModActorValue("AbsorbChance", 100.0)
+  EndIf
+  RG.Fireball.Cast(from, p)
+  If raised
+    Utility.Wait(1.0)
+    p.ModActorValue("AbsorbChance", -100.0)
+    RG.Caught = True
+  EndIf
   Return 0
 EndFunction
 
+; The Flask's script, once a round while it is raised (SOUP's scriptrv): whether it caught a shot to throw back.
+Bool Function Caught()
+  Bool one = RG.Caught
+  RG.Caught = False
+  Return one
+EndFunction
+
+; chargeWeapon(1): the sabre (item 1) becomes the burning one (75) in the player's hand; 0 turns it back, which
+; Redguard's engine does at the first blow that lands. See: docs/commentary/tes4_export_redguard.md#blows
 Int Function S_chargeWeapon(Int a)
+  Actor p = Game.GetPlayer()
+  Form from = ItemForm(75)
+  Form to = ItemForm(1)
+  If a
+    from = ItemForm(1)
+    to = ItemForm(75)
+  EndIf
+  If p.GetItemCount(from) > 0
+    p.AddItem(to, 1, True)
+    p.EquipItem(to, False, True)
+    p.RemoveItem(from, 1, True)
+  EndIf
   Return 0
 EndFunction
 
@@ -1928,25 +2472,36 @@ EndFunction
 
 ; ACTIVATE(label) / TorchActivate(label) (Redguard Preservation engine/hud.html): true on the call made while the
 ; player uses the object (here: activates it in Skyrim, consumed by the first call), unless the player is locked
-; out, has a sword drawn, or the activation hold-off runs; ACTIVATE needs no torch burning, TorchActivate a burning one
-; (a torch in the left hand). Firing starts the hold-off for every object: 22 ticks (1.8 s). A label without an RTX
-; entry never activates (the translator writes 0).
+; out or the activation hold-off runs. Firing starts the hold-off for every object: 22 ticks (1.8 s). A label without an
+; RTX entry never activates (the translator writes 0). Redguard also wanted the sword sheathed and no torch burning; in
+; Skyrim a lever takes any hand (docs/commentary/tes4_export_redguard.md#any-hand).
 Int Function S_ACTIVATE(Int label)
-  Return Activation(False)
+  Return Activation()
+EndFunction
+
+; Where a script also asks TorchActivate, the two are told apart: a use with no torch in the left hand, and one with. A
+; use of the other kind still stands: the lighthouse's pyre takes either, and the first question lost it the second.
+Int Function S_BareActivate(Int label)
+  If Game.GetPlayer().GetEquippedItemType(0) == 11
+    Return 0
+  EndIf
+  Return Activation()
 EndFunction
 
 Int Function S_TorchActivate(Int label)
-  Return Activation(True)
+  If Game.GetPlayer().GetEquippedItemType(0) != 11
+    Return 0
+  EndIf
+  Return Activation()
 EndFunction
 
-Int Function Activation(Bool torch)
+Int Function Activation()
   If !activated
     Return 0
   EndIf
   activated = False
-  Actor p = Game.GetPlayer()
   Float now = Now()
-  If RG.LockedOut() || p.IsWeaponDrawn() || (p.GetEquippedItemType(0) == 11) != torch || now < RG.ActivateHold
+  If RG.LockedOut() || now < RG.ActivateHold
     Return 0
   EndIf
   RG.ActivateHold = now + 22.0 / 12.14
@@ -1961,16 +2516,51 @@ EndFunction
 
 ; In 256ths. A player in another place is as far as an Int goes: GetDistance gives 3.4e38 there, and its 256ths
 ; cast to Int came out negative, "near" (Dram in the palace shot Cyrus in the catacombs again, 2026-12-18).
+; A player using the object is at it and looking at it (Used): Skyrim's reach is its own, and a door 170 off its
+; script, or picked by its edge, would ignore him.
+Bool Function Used()
+  Return activated && Who == Self
+EndFunction
+
+; The distances along the three axes added up, less what Skyrim's body keeps him off; past what any script asks for
+; (2848), the straight one, a single call. Never less than that one: a jump between two of the reads mixes two places.
+; See: docs/commentary/tes4_export_redguard.md#player-distance
 Int Function S_PlayerDistance()
-  Float d = Who.GetDistance(Game.GetPlayer())
+  If Used()
+    Return 256
+  EndIf
+  Actor p = Game.GetPlayer()
+  Float d = Who.GetDistance(p)
   If d >= 8388607.0
     Return 2147483647
+  EndIf
+  If d < 4096.0
+    Float least = d - 23.0
+    Float dx = Math.abs(p.GetPositionX() - Who.GetPositionX())
+    Float dy = Math.abs(p.GetPositionY() - Who.GetPositionY())
+    d = dx + dy + Math.abs(p.GetPositionZ() - Who.GetPositionZ()) - 4.0
+    If dx + dy > 1.0
+      d -= 19.0 * (dx + dy) / Math.sqrt(dx * dx + dy * dy)
+    EndIf
+    If d < least
+      d = least
+    EndIf
+    If d < 0.0
+      d = 0.0
+    EndIf
   EndIf
   Return (d * 256.0) as Int
 EndFunction
 
 Int Function S_AcuratePlayerDistance()
-  Return S_PlayerDistance()
+  If Used()
+    Return 256
+  EndIf
+  Float d = Who.GetDistance(Game.GetPlayer())
+  If d >= 8388607.0
+    Return 2147483647
+  EndIf
+  Return (d * 256.0) as Int
 EndFunction
 
 Int Function S_PlayerInSight()
@@ -1984,50 +2574,187 @@ EndFunction
 
 ; The player looking at the object: within arc (2048ths) of straight at it.
 Int Function S_PlayerLooking(Int arc)
+  If Used()
+    Return 1
+  EndIf
   Float h = Game.GetPlayer().GetHeadingAngle(Who)
   Return B(Math.abs(h) <= arc * 360.0 / 2048.0 + 1.0)
 EndFunction
 
-; The player within the object's arc (-left .. +right, 2048ths) of its facing.
-Int Function S_PlayerArc(Int left, Int right)
-  Float h = Who.GetHeadingAngle(Game.GetPlayer())
-  Return B(h >= -left * 360.0 / 2048.0 && h <= right * 360.0 / 2048.0)
+; Whether a turn (degrees) is within `width` (2048ths) of none.
+Bool Function Within(Float turn, Int width)
+  Return Math.abs(Wrap(turn)) <= width * 360.0 / 2048.0
 EndFunction
 
-Int Function S_PlayerArcTan()
-  Return (Who.GetHeadingAngle(Game.GetPlayer()) * 2048.0 / 360.0) as Int
-EndFunction
-
-Int Function S_PlayerFacing(Int left, Int right)
-  Float h = Game.GetPlayer().GetHeadingAngle(Who)
-  Return B(h >= -left * 360.0 / 2048.0 && h <= right * 360.0 / 2048.0)
-EndFunction
-
-; The player standing on the object: over its footprint and at its top.
-Int Function S_PlayerStand()
-  Actor p = Game.GetPlayer()
-  Float dx = Math.abs(p.GetPositionX() - Who.GetPositionX())
-  Float dy = Math.abs(p.GetPositionY() - Who.GetPositionY())
-  Float half = Who.GetWidth()
-  If Who.GetLength() > half
-    half = Who.GetLength()
+; The heading of the object's front. Its Z angle alone is not that once it has rolled over: Skyrim writes the
+; observatory's wheel, half a turn round, as -180, 0, 237 for a front at 303.
+Float Function Face(ObjectReference r)
+  Float yaw = r.GetAngleZ()
+  Float east = Math.sin(yaw) * Math.cos(r.GetAngleY())
+  Float north = Math.cos(yaw) * Math.cos(r.GetAngleX())
+  Float front = 0.0
+  If Math.abs(north) > Math.abs(east)
+    front = Math.atan(east / north)
+    If north < 0.0
+      front += 180.0
+    EndIf
+  ElseIf east != 0.0
+    front = 90.0 - Math.atan(north / east)
+    If east < 0.0
+      front += 180.0
+    EndIf
+  Else
+    front = yaw
   EndIf
-  half = half / 2.0 + 16.0
-  Float dz = p.GetPositionZ() - Who.GetPositionZ()
-  Return B(dx <= half && dy <= half && dz > -32.0 && dz <= Who.GetHeight() + 48.0)
+  Return front
 EndFunction
 
-; Touching the object: within its reach across, and its height span (its bound's height either side of its origin)
-; overlapping the player's body. Redguard collides with the model itself: the catacombs' blade claws (CTBLADE1, a flat
+; The player round the object within `width` of `center` (2048ths; RGFX.EXE 0x45378): 1024 is before its face, 0 behind.
+Int Function S_PlayerArc(Int center, Int width)
+  Return B(Within(Who.GetHeadingAngle(Game.GetPlayer()) + Who.GetAngleZ() - Face(Who) + 180.0 - center * 360.0 / 2048.0, width))
+EndFunction
+
+; Which way the object is from the player (0x45ab3), 2048ths against the clock.
+Int Function S_PlayerArcTan()
+  Actor p = Game.GetPlayer()
+  Return Math.LogicalAnd(((-p.GetAngleZ() - p.GetHeadingAngle(Who)) * 2048.0 / 360.0) as Int, 2047)
+EndFunction
+
+; The player turned the way the object faces plus `angle` (against the clock), within `width` (2048ths; 0x4530a).
+Int Function S_PlayerFacing(Int angle, Int width)
+  Return B(Within(Game.GetPlayer().GetAngleZ() - Face(Who) + angle * 360.0 / 2048.0, width))
+EndFunction
+
+; The player standing on the object: over its footprint, his feet at one of its floors. On a rope he stands on nothing.
+; Whether it asks for the player's feet: Redguard looked every frame, and the caverns' wheel turns for a Cyrus who only
+; brushes its handle, a beam 24 wide he is over for 0.17 s.
+Bool asksStand = False
+
+Int Function S_PlayerStand()
+  asksStand = True
+  If OnRope()
+    Return 0
+  EndIf
+  Actor p = Game.GetPlayer()
+  Float east = p.GetPositionX() - Who.GetPositionX()
+  Float north = p.GetPositionY() - Who.GetPositionY()
+  Float up = p.GetPositionZ() - Who.GetPositionZ()
+  If Math.abs(Wrap(Who.GetAngleX() - startAX)) + Math.abs(Wrap(Who.GetAngleY() - startAY)) > 20.0
+    Return B(AtTipped(east, north, up, 32.0, 8.0))
+  EndIf
+  Return B(AtFloor(up, 32.0, 48.0) && OverFootprint(east, north, Who.GetAngleZ(), 8.0) && !BorneOver(p))
+EndFunction
+
+; The moving objects placed over this one's model: the player on one of them does not stand on this one. The palace's
+; floor put the throne's flag back while it bore Cyrus up. See: docs/commentary/tes4_export_redguard.md#standing-on
+ObjectReference[] Property Above Auto
+
+Bool Function BorneOver(Actor p)
+  Int i = 0
+  While i < Above.Length
+    TMRgSoup mover = Above[i] as TMRgSoup
+    If mover && mover.Bears(p)
+      Return True
+    EndIf
+    i += 1
+  EndWhile
+  Return False
+EndFunction
+
+; Whether the player is on this object, which may be a step ahead of him.
+Bool Function Bears(Actor p)
+  ObjectReference me = Home()
+  Return AtFloor(p.GetPositionZ() - me.GetPositionZ(), 72.0, 72.0) && OverFootprint(p.GetPositionX() - me.GetPositionX(), p.GetPositionY() - me.GetPositionY(), me.GetAngleZ(), 8.0)
+EndFunction
+
+; Whether the feet touch the object tipped out of the pose Footprint was taken in (the scarab of the Dwarven Ruins and
+; its legs turn over): this offset, turned back with it into that pose, is within `beside` of its model's outline and
+; `over` of its height. At 32 of the outline the legs folded with Cyrus still on the walk before them, and back as he fell past.
+Bool Function AtTipped(Float east, Float north, Float up, Float over, Float beside)
+  If Heights.Length < 2
+    Return False
+  EndIf
+  Float[] now = Matrix(Who.GetAngleX(), Who.GetAngleY(), Who.GetAngleZ())
+  Float vx = east * now[0] + north * now[1] + up * now[2]
+  Float vy = east * now[3] + north * now[4] + up * now[5]
+  Float vz = east * now[6] + north * now[7] + up * now[8]
+  Float[] was = Matrix(startAX, startAY, startAZ)
+  Float height = vx * was[2] + vy * was[5] + vz * was[8]
+  If height < Heights[0] - over || height > Heights[1] + over
+    Return False
+  EndIf
+  Return OverFootprint(vx * was[0] + vy * was[3] + vz * was[6], vx * was[1] + vy * was[4] + vz * was[7], startAZ, beside)
+EndFunction
+
+; Whether a body this tall, its feet at this offset, touches the object's model as it is turned now.
+Bool Function OnModel(Float east, Float north, Float up, Float tall)
+  If Math.abs(Wrap(Who.GetAngleX() - startAX)) + Math.abs(Wrap(Who.GetAngleY() - startAY)) <= 20.0
+    Return up <= Heights[1] && up + tall >= Heights[0] && OverFootprint(east, north, Who.GetAngleZ(), 22.0)
+  EndIf
+  Float at = 0.0
+  While at <= tall
+    If AtTipped(east, north, up + at, 22.0, 22.0)
+      Return True
+    EndIf
+    at += 32.0
+  EndWhile
+  Return False
+EndFunction
+
+; Whether a height over the object's origin is at one of its model's floors: up to 32 under it (a lift on its way up)
+; or 48 over it (one on its way down). The origin itself says nothing: the Palace's lift has its floor 160 below it.
+Bool Function AtFloor(Float dz, Float under, Float over)
+  Int i = 0
+  While i < Floors.Length
+    If dz > Floors[i] - under && dz <= Floors[i + 1] + over
+      Return True
+    EndIf
+    i += 2
+  EndWhile
+  Return False
+EndFunction
+
+; Whether a point this far from the object, turned this way, is over its model, or within `slack` of it. Its bounding box is no answer: the
+; catacombs' plates are triangles 17 apart, and the middle of plate 02 is in plate 04's box, which cleared the others.
+Bool Function OverFootprint(Float east, Float north, Float turned, Float slack)
+  Int n = Footprint.Length
+  If n == 0
+    Return False
+  EndIf
+  Float c = Math.cos(turned)
+  Float s = Math.sin(turned)
+  Float px = east * c - north * s
+  Float py = east * s + north * c
+  Float ax = Footprint[n - 2]
+  Float ay = Footprint[n - 1]
+  Int i = 0
+  While i < n
+    Float ex = Footprint[i] - ax
+    Float ey = Footprint[i + 1] - ay
+    If ex * (py - ay) - ey * (px - ax) < -slack * Math.sqrt(ex * ex + ey * ey)
+      Return False
+    EndIf
+    ax = Footprint[i]
+    ay = Footprint[i + 1]
+    i += 2
+  EndWhile
+  Return True
+EndFunction
+
+; Touching the object: the player's body, 22 round and as tall as he is, meets its model's outline and height; without an
+; outline, its widest side's circle. Redguard collides with the model itself: the catacombs' blade claws (CTBLADE1, a flat
 ; 184-long claw sweeping at the ring's height) hit a player on the ring, never one on the rune's raised center 78
 ; above, whom a plain distance check killed (rg-98).
 Int Function S_PlayerCollide()
   Actor p = Game.GetPlayer()
+  If Footprint && Heights && Who == Home()
+    Return B(OnModel(p.GetPositionX() - Who.GetPositionX(), p.GetPositionY() - Who.GetPositionY(), p.GetPositionZ() - Who.GetPositionZ(), p.GetHeight()))
+  EndIf
   Float reach = Who.GetWidth()
   If Who.GetLength() > reach
     reach = Who.GetLength()
   EndIf
-  reach = reach / 2.0 + 40.0
+  reach = reach / 2.0 + 22.0
   Float dx = p.GetPositionX() - Who.GetPositionX()
   Float dy = p.GetPositionY() - Who.GetPositionY()
   Float feet = p.GetPositionZ()
@@ -2252,17 +2979,39 @@ Int Function S_Rnd(Int bound)
   Return draw % bound
 EndFunction
 
+; SetGlobalFlag turns a flag over and marks it changed; TestGlobalFlag asks whether it changed; ResetGlobalFlag takes
+; the change as seen and leaves the value (docs/commentary/tes4_export_redguard.md#global-flags). RG.Changes holds, by
+; the flag's number mod 128, twice the count of its changes, plus 1 once any script has seen the last.
+Int[] flagChanges
+Int changeSeen = 0
+
+Int[] Function FlagChanges()
+  If !flagChanges
+    flagChanges = RG.FlagChanges()
+  EndIf
+  Return flagChanges
+EndFunction
+
+; Changed, and seen by no script yet: what a script that never takes a change as seen itself goes by.
 Int Function S_TestGlobalFlag(Int i)
-  Return Flag(i)
+  Int n = FlagChanges()[i % 128]
+  Return (n > 0 && n % 2 == 0) as Int
+EndFunction
+
+; Changed since this script last took the change as seen: several scripts watch one flag, each for itself.
+Int Function S_TestOwnFlag(Int i)
+  Return (FlagChanges()[i % 128] / 2 != changeSeen) as Int
 EndFunction
 
 Int Function S_SetGlobalFlag(Int i)
-  SetFlag(i, 1)
+  SetFlag(i, 1 - Flag(i))
+  FlagChanges()[i % 128] = (flagChanges[i % 128] / 2 + 1) * 2
   Return 0
 EndFunction
 
 Int Function S_ResetGlobalFlag(Int i)
-  SetFlag(i, 0)
+  changeSeen = FlagChanges()[i % 128] / 2
+  flagChanges[i % 128] = changeSeen * 2 + 1
   Return 0
 EndFunction
 
@@ -2341,7 +3090,7 @@ Int Function S_SelectItem(Int n)
   Return 0
 EndFunction
 
-; The item the player uses on this object: chosen on activating (UseMenu when several fit), else the best fitting
+; The item the player uses on this object: chosen on activating (UseMenus when several fit), else the best fitting
 ; one carried, else the selected item (the sabre).
 Int Function S_ActiveItem()
   If chosenItem >= 0
@@ -2377,22 +3126,53 @@ Int Function ChooseItem()
   Int last = -1
   Int i = 0
   While i < UseItems.Length
-    If (UseItems[i] == 45 && Game.GetPlayer().GetEquippedItemType(0) == 11) || (UseItems[i] != 45 && S_HaveItem(UseItems[i]) > 0)
+    If Offered(UseItems[i])
       owned += 1
       last = UseItems[i]
     EndIf
     i += 1
   EndWhile
   If owned == 0
+    If UseItems.Find(45) >= 0 && Game.GetPlayer().GetEquippedItemType(0) == 11
+      Return 45
+    EndIf
     Return RG.SelectedItem
-  ElseIf owned == 1 || !UseMenu
+  ElseIf owned == 1 || !UseMenus
     Return last
   EndIf
-  Int pick = UseMenu.Show()
-  If pick >= 0 && pick < UseItems.Length
-    RG.SelectedItem = UseItems[pick]
-    Return UseItems[pick]
-  EndIf
+  Return AskItem(owned)
+EndFunction
+
+; Whether "Use which item?" has a button for an item now: one carried; never the torch (item 45), used by holding it.
+Bool Function Offered(Int n)
+  Return n != 45 && S_HaveItem(n) > 0
+EndFunction
+
+; The pages of "Use which item?", nine items each, past those with nothing carried. Message.Show answers with the place
+; among the buttons shown, the last of them More... or Nothing (the sabre, 1).
+Int Function AskItem(Int owned)
+  Int page = 0
+  While page < UseMenus.Length && owned > 0
+    Int shown = 0
+    Int i = page * 9
+    Int[] items = new Int[9]
+    While i < page * 9 + 9 && i < UseItems.Length
+      If Offered(UseItems[i])
+        items[shown] = UseItems[i]
+        shown += 1
+      EndIf
+      i += 1
+    EndWhile
+    If shown > 0
+      Int pick = UseMenus[page].Show()
+      If pick >= 0 && pick < shown
+        RG.SelectedItem = items[pick]
+        Return items[pick]
+      EndIf
+      owned -= shown
+    EndIf
+    page += 1
+  EndWhile
   Return 1
 EndFunction
 
@@ -2435,11 +3215,12 @@ EndFunction
 ; player: RGShells, by the translator's number).
 Int Function S_OpenShell(Int i)
   If RG.Shells && i >= 0 && i < RG.Shells.GetSize()
+    Form f = RG.Shells.GetAt(i)
+    RG.Shooter = Who
     If casting
       casting = False
       Debug.SendAnimationEvent(Who, "Spell_Release")
     EndIf
-    Form f = RG.Shells.GetAt(i)
     If f as Activator
       Game.GetPlayer().PlaceAtMe(f)
     EndIf
@@ -2467,39 +3248,30 @@ EndFunction
 ; own output model: RgScripts.BuildSounds), started even where that is 0. FlatSound: centred, at the effect's volume
 ; plus the offset. Both at the effect's rate plus the rate offset, owned by this object, from channel 6.
 
-; The entry for a play, and the gain left to apply when no entry was built for its exact offset (a variable's).
-Float soundGain = 1.0
-
-Int Function EntryFor(Int kind, Int n, Int vol, Int rate)
-  soundGain = 1.0
-  Int e = RG.SoundEntry(kind, n, vol, rate)
-  If e >= 0
-    Return e
+; Starts a sound without waiting for it, as Redguard did: TMRgState plays it (OnSound) when its turn comes. Waiting there,
+; a lever's flag was set as late as its sound was played, behind every other sound of the place.
+; Redguard drops a sound that finds none of these ten channels free; here it is dropped when ten already wait their turn.
+; See: docs/commentary/tes4_export_redguard.md#sound-effects
+Function StartSound(String kind, Int n, Int vol, Int rate, ObjectReference at)
+  If RG.SoundsSent - RG.SoundsDone >= 10
+    Return
   EndIf
-  e = RG.SoundEntry(kind, n, 0, rate)
-  If e < 0
-    e = RG.SoundEntry(kind, n, 0, 0)
-  EndIf
-  If e < 0 && kind == 1
-    e = RG.SoundEntry(1, n, 0, 0)
-  EndIf
-  soundGain = (127 + vol) / 127.0
-  Return e
+  RG.SoundsSent += 1
+  at.SendModEvent(kind, rate + " " + GetFormID(), n * 1024 + vol + 512)
 EndFunction
 
 Int Function S_Sound(Int n, Int vol, Int rate)
-  If n < 0 || 127 + vol <= 0
-    Return 0
+  ; No placed sound is heard past Redguard's radius.
+  If n >= 0 && 127 + vol > 0 && Who.GetDistance(Game.GetPlayer()) < 2304.0
+    StartSound("RGSound", n, vol, rate, Who)
   EndIf
-  RG.PlayEntry(EntryFor(0, n, vol, rate), n, Self, Who, 6, soundGain)
   Return 0
 EndFunction
 
 Int Function S_FlatSound(Int n, Int vol, Int rate)
-  If n < 0
-    Return 0
+  If n >= 0
+    StartSound("RGFlatSound", n, vol, rate, Game.GetPlayer())
   EndIf
-  RG.PlayEntry(EntryFor(1, n, vol, rate), n, Self, Game.GetPlayer(), 6, soundGain)
   Return 0
 EndFunction
 
@@ -2545,7 +3317,7 @@ Float Function S_AmbientSound(Int n, Int vol, Int rate, Int site)
   If ambSite.Find(site) >= 0 || n < 0 || 127 + vol <= 0
     Return 0.0
   EndIf
-  Int e = EntryFor(0, n, vol, rate)
+  Int e = RG.EntryFor(0, n, vol, rate)
   If e < 0 || !Heard(Who, e)
     Return 0.0
   EndIf
@@ -2557,7 +3329,7 @@ Float Function S_AmbientSound(Int n, Int vol, Int rate, Int site)
   ambEntry[k] = e
   ambEffect[k] = n
   ambWho[k] = Who
-  ambChan[k] = RG.PlayEntry(e, n, Self, Who, 6, soundGain)
+  ambChan[k] = RG.PlayEntry(e, n, Self, Who, 6, RG.GainFor(0, n, vol, rate))
   Return 0.0
 EndFunction
 
@@ -2631,7 +3403,8 @@ Int Function S_StopAllSounds()
   Return 0
 EndFunction
 
-; A line (RTX): said by Who when it is an actor with a voiced topic; Cyrus's by its speak-as scene (Scenes); else its
+; A line (RTX): said by Who when it is an actor with a voiced topic; Cyrus's, and one said out of his earshot while a
+; cutscene holds him, by its speak-as scene (Scenes); else its
 ; recording played there with the text shown. Returns its length.
 Float Function Line(Int i, String text, Float seconds, Bool cyrus)
   Form f = None
@@ -2641,10 +3414,10 @@ Float Function Line(Int i, String text, Float seconds, Bool cyrus)
   Topic t = f as Topic
   Actor a = Who as Actor
   Int k = -1
-  If cyrus && SceneLines
+  If SceneLines
     k = SceneLines.Find(i)
   EndIf
-  If t && a && !cyrus
+  If t && a && !cyrus && k < 0
     Float said = TES4Polyfill.SayLine(a, t, seconds)
     If said > 0.0
       seconds = said
@@ -2857,11 +3630,16 @@ Float Function S_menuProc(Int menu)
   Int p = 0
   While p < pages && first + p < Menus.Length
     RG.ClearMenu()
+    ; The items of the buttons shown, in order: Message.Show answers with a button's place among those.
+    Int[] items = new Int[9]
+    Int shown = 0
     Int b = 0
     While b < 9
       Int slot = p * 9 + b
       If slot < menuIndex.Length && menuIndex[slot] >= 0
         RG.ShowMenuItem(b)
+        items[shown] = menuIndex[slot]
+        shown += 1
       EndIf
       b += 1
     EndWhile
@@ -2879,11 +3657,11 @@ Float Function S_menuProc(Int menu)
       pick = Menus[first + p].Show()
     EndIf
     RG.ClearMenu()
-    If pick == 9 && more && p + 1 < pages
+    If pick == shown && more && p + 1 < pages
       p += 1
     Else
-      If pick >= 0 && pick < 9 && p * 9 + pick < menuIndex.Length
-        menuSel = menuIndex[p * 9 + pick]
+      If pick >= 0 && pick < shown
+        menuSel = items[pick]
       EndIf
       Return 0.0
     EndIf
@@ -2898,6 +3676,16 @@ EndFunction
 ; PlayerLineUp in a talker's own code: the talker opens the conversation (a force greet), Skyrim's dialogue says it,
 ; and the code after it follows the player's picks (S_TalkMenu). See tes4_export_redguard.md "speaker-starts".
 Bool talked = False
+; Until when, and which thread, waits for the conversation it opened to begin: its code sets "has talked" at once, and
+; N'Gasta's greeting, picked a moment later, was then no longer his first (2026-12-23).
+Float opening = 0.0
+Int opener = 0
+
+; Its first 10 seconds, and on while the greeting is still to come (busy, he takes longer), two minutes at most.
+Bool Function StillOpening()
+  Float late = Now() - opening
+  Return late < 0.0 || late < 110.0 && RG.Greeting((Self as ObjectReference) as Actor)
+EndFunction
 
 Function S_Converse()
   talked = False
@@ -2911,6 +3699,9 @@ Function S_Converse()
   Actor me = Who as Actor
   If me && !me.IsInDialogueWithPlayer()
     RG.Greet(me)
+    opening = Now() + 10.0
+    opener = thread
+    _yield = 0.25
   EndIf
 EndFunction
 
@@ -2941,7 +3732,22 @@ Int Function S_LoadWorld(Int slot)
     Release(True)
     Game.GetPlayer().StopTranslation()   ; a translation holds him where it took him: MoveTo did nothing
     Game.GetPlayer().MoveTo(Places[slot])
+    ; Redguard loads a scene afresh: the boat that took him away is at its start when he comes again, and its program
+    ; begins anew, which moors it where it last landed. See: docs/commentary/tes4_export_redguard.md#slaves
+    If Who == Self && Locations && !(Who as Actor)
+      S_MoveToLocation(0, 0)
+      afresh = True
+    EndIf
   EndIf
+  Return 0
+EndFunction
+
+; LoadWorld at a load door the script minds: opened when the script says so.
+Int Function S_OpenDoor()
+  RG.MapChanged()
+  Release(True)
+  Game.GetPlayer().StopTranslation()
+  Exit.Activate(Game.GetPlayer(), True)
   Return 0
 EndFunction
 

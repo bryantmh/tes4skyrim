@@ -353,6 +353,10 @@ Seeing the player in third person (measured on the hybrid split-gauntlet check):
   Converted NPCs ship no FaceGen, and without `FaceGenFixes.dll` the engine draws their faces dark.
   `build` links it into every instance from the user's mod staging (`FACE_FIX` in `test_instance.py`)
   and warns when it is missing; a dark face on an instance built before 2026-12-15 means rebuild.
+- <a id="startup-race"></a>**A launch that dies at SkyrimSE+0x14ddb9d before the bridge answers is that DLL's race.**
+  `FaceGenFixes.dll` writes its hook while the render thread runs the code under it (2 launches of about 60 on
+  2026-12-24). It is on test instances only. `startup_race.py` reads the Windows event log and starts the game again
+  for that exact fault, once; any other early exit still fails the run.
 - `bridge.call(id=55565, args_=[0, 0, 0])` calls `Game.ForceThirdPerson` by its Address Library id
   (result 1); the camera switches.
 - Then `tfc` frees the camera where it stands, and `player.setpos x ...` / `player.setangle z ...` put the
@@ -604,6 +608,13 @@ trunc(20 x delta) capped at 2, patched to rate 50 / cap 6, about 16 ms pieces)
 changed nothing at 80 ms steps (fo3 p12), so the per-frame difference is not in
 that integrate. Not yet known what it is.
 
+<a id="physics-covers-the-frame"></a>**Physics covers the whole frame.** Skyrim makes at most
+`uMaxNumPhysicsStepsPerUpdate` (3) physics steps of `fMaxTime` (1/60 s) a frame, 50 ms of the governor's 88 ms. A
+keyframed body still reaches its place each frame, so its velocity came out 88/50 too high, and whoever stood on it was
+carried at 1.76 times its speed, thrown up and left in the air (Redguard's cavern fish, 2026-12-23: 88 units a point
+where the fish made 50). `--fast` allows 6 steps (100 ms), and 3 of the 1/30 s steps of a complex scene; each step
+stays as long as in play. A player at 20 frames a second or more never reaches the cap.
+
 The runtime's own tick follows game time, not the wall clock. It still wakes
 30 times a real second, but each wake runs ONE tick covering the game time
 the frame timer advanced since the last wake (id 410196, `+0x20`, a ms clock
@@ -647,6 +658,14 @@ which must see it above 5300 within 2.3 s, froze and left MQ14 at 15 (runs mc120
 runner's 1 ms call (`HeldTick`, `legacy/test_game.cpp`) ticks the glides once per 1/30 s of game time as well, the rate
 play gives them. The glides' own clock is the frame clock in every game
 ([script_convert](script_convert.md#gamemode-steps-are-rates)).
+
+### <a id="wanderers-in-the-path-queue"></a>Wanderers keep to Skyrim's path limit
+**Code:** `tes_runtime/legacy/test_path_queue.cpp`. `--fast` raises [the path queue's cap](tes5_import_package.md#the-pathing-queue-cap)
+from 50 to 1250, and a place with many wanderers fills that as well. A sandboxing creature asks for a path without a goal (its x is FLT_MAX)
+again on every frame until one is solved, and the solver works in real time. The eleven zombies of N'Gasta's isle took the queue from 0 to
+1250 in 1.5 s and held it there: "Could not build path" for N'Gasta, who skipped the last 200 units to his gate in one run of three and once greeted
+Cyrus 14 s (340 s of game time) late (2026-12-25). Test runs now refuse a wanderer's request past Skyrim's own 50, as the game does in
+play, and take everyone else's: 47 to 51 waiting at the gate.
 
 ### <a id="the-dialogue-menu-fades-on-game-time"></a>The dialogue menu fades on game time
 
@@ -783,6 +802,30 @@ looks, twice a second. The path is then complete, and Skyrim never starts a fini
 moving him made him walk), so the chase stood still for good. In play he stops on the marker. When the followed NPC has
 stood still and its finished path led to its goal, but it stands 64 to 400 units away, `follow` now puts it on the goal.
 A path that ended short of its goal is left alone: that is a stall to look at.
+
+**A path the body has lost.** Nehrim MQ21 (2026-12-25, steps of 50 to 80 ms): Callisto, just out of a fight, stood 1.5
+minutes on an open slope at (20279, -54366) with his own package running, a whole path to the marker and the arbiter on
+"following", turning a few degrees back and forth. No collision was near, and neither moving the player, `evp`, nor putting
+him on the same spot changed it; `resetai` sent him on at once. FO3's Sarah Lyons stood the same way on long steps and
+[got up the flight at 33 ms](#speed). When the followed NPC has stood still on such a path, `follow` resets its AI, once a
+spot (`onPath`). An NPC that something really blocks is not moved by this, so it still shows as a stall.
+
+### <a id="a-jump-is-as-high-as-in-play"></a>A jump is as high as in play
+
+**Code:** `tes_runtime/legacy/test_jump.cpp` (`JumpHighAsInPlay`, called by a `press` of Jump).
+
+The engine takes each step's gravity off the speed before it moves the player, so a jump loses half a step of its
+take-off speed: at 90 ms a jump of 78 rose about 65 (read each millisecond on the Jail's ledge), and a potion's 380
+about 350. Before each Jump press the harness sets `fJumpHeightMin` to the height that rises as high as play's at the
+running step.
+
+### <a id="steering-aims-every-frame"></a>Steering aims every frame
+
+`steer x y z` runs the player straight at a point. Its aim is set each frame (`SteerFrame`), not each
+test tick: a tick at test speed is up to several hundred units of running, so the player circled a point
+he had already passed. Arrival is kept once it happens, for the same reason. He stops 30 to 48 short of the point, so
+where a leap needs a line, aim the `steer` that much past it. A `steer` that makes no headway jumps once, as a player at
+a step does; still stuck, he goes round, first to one side, then the other (`WayRound`).
 
 ### <a id="a-walk-dropped-on-a-slope"></a>A walk the engine drops is asked for again
 
@@ -1117,14 +1160,21 @@ menus as a player does:
 | `ask`, `choose` | the Dialogue Menu's `TopicClicked` movie callback (id 51509), with the index of the topic whose text matches |
 | `bye` | its `CloseMenu` callback (id 51511), what leaving the conversation runs |
 | `button` | MessageBoxMenu's `buttonPress` (id 52279), so `Message.Show` gets its answer |
-| `take` | `AddItem(ref)` on the player |
-| `equip <item \| Skyrim:hex>` | (`Skyrim:01D4EC` is a Skyrim.esm form, here its torch) the Inventory Menu's equip: `ActorEquipManager::EquipObject` (id 38894) with the player's stack's own ExtraDataList ([why](#equip-is-the-inventory-menus)) |
+| `take` | `AddItem(ref)` on the player; with an item BASE, `Activate` on the nearest one lying within 500 units (`Game.FindClosestReferenceOfType`), as with the weapon a slain actor dropped |
+| `equip <item \| Skyrim:hex>` | (`Skyrim:01D4EC` is a Skyrim.esm form, here its torch) the Inventory Menu's equip: `ActorEquipManager::EquipObject` (id 38894) with the player's stack's own ExtraDataList ([why](#equip-is-the-inventory-menus)); an item the player does not own is refused, and logged |
 | `pick` | MorrowindRuntime's `TESTestPick` export, the same row pick its own cases use: a converted chargen's birthsign and class asks (`TES4_Chargen.Ask`) open that runtime's menus, and `Message.Show` is only the fallback |
 | `walk <ref \| x y z>` | the player is AI-driven (`Game.SetPlayerAIDriven`, third person) and given the path request `Actor.PathToReference` makes (id 37893), to the ref or a placed XMarker; asked again every 300 ticks, done within 128 units |
 | `strike <n> <npc>` | `punch` with the weapon in hand: stands in front of the NPC, draws, and swings n times, one swing per 1.5 seconds of the game's clock, so a blow lands inside a short window of a fight at any test speed (MQ06's golems freeze for 8 s and only the Golemdolch opens them) |
+| `dies` | the quest itself kills the player and revives them (Nehrim's Eliath, MQ34): from here on a death does not fail the case |
 | `sneak` | Skyrim's `Actor.StartSneaking` (id 54778) on the player, which acts only for the player (the console's `SetForceSneak` flag sneaks an NPC, never the player): a case that eavesdrops crouches as a player does (se05_eavesdrop) |
 | `hear <ticks> <speaker \| any> [text]` | `SubtitleManager::AddSubtitle` (id 52626, 6 call sites patched) queues each begun line with its speaker |
-| `press <ticks> <control>[+<control>[@<tick>]]` | a ButtonEvent for each control, held together (Forward, Back, Strafe Left, Strafe Right, Jump; its keyboard key; `Forward+Jump` is a jump steered forward; `Forward+Jump@2` a running jump: Jump goes down on the step's second tick while Forward stays held, as a step of its own lets go of Forward between, rg-135; `Forward+Jump@x<-9690` sends Jump the first frame the player's x passes -9690, checked each millisecond, as a tick is about 0.8 s of a --fast game, rg-146; each control's held time counts from its own press; a held strafe is also written to the movement axis (PlayerControls +0x24) each millisecond, as Forward is held as Auto-Move: one event a tick left most pumps of a rope unseen, rg-149) handed each tick to every sink of the input event source (id 402776), held seconds counting up, then one release: the [attack button](#attack-button)'s `--dispatch` from inside the runner. Forward is held as Auto-Move instead (PlayerControls +0x48): the input sink zeroes the movement axes each frame and a real held key resends its event every frame, so one event per 33 ms tick moved Cyrus up a rope 6 units in 8 s. The event's vtable is found by its RTTI name, `.?AVButtonEvent@@`. Redguard's rope climb and jumps (`TMRgMove` hears `JumpUp`, the rope reads the forward axis) |
+| `press <ticks> <control>[+<control>[@<tick>]]` | a ButtonEvent for each control, held together (Forward, Back, Strafe Left, Strafe Right, Jump; its keyboard key; `Forward+Jump` is a jump steered forward; `Forward+Jump@2` a running jump: Jump goes down on the step's second tick while Forward stays held, as a step of its own lets go of Forward between, rg-135; `Forward+Jump@x<-9690` sends Jump the first frame the player's x passes -9690, checked each millisecond, as a tick is about 0.8 s of a --fast game, rg-146; a control may carry both: `Control@z>200!x<840` goes down once z passes 200 and up once x passes 840, and `@<ref>.x>N` watches a reference instead; a plain position mark already passed when the press starts sends its control at once; Sprint is a control, though Skyrim ignores Jump in a sprint; a tick of a hold lasts at least 0.5 s of game time; the step after a `press` begins about 2 s of game later, so one leap is one `press`; each control's held time counts from its own press; a held strafe is also written to the movement axis (PlayerControls +0x24) each millisecond, as Forward is held as Auto-Move: one event a tick left most pumps of a rope unseen, rg-149) handed each tick to every sink of the input event source (id 402776), held seconds counting up, then one release: the [attack button](#attack-button)'s `--dispatch` from inside the runner. Forward is held as Auto-Move instead (PlayerControls +0x48): the input sink zeroes the movement axes each frame and a real held key resends its event every frame, so one event per 33 ms tick moved Cyrus up a rope 6 units in 8 s. The event's vtable is found by its RTTI name, `.?AVButtonEvent@@`. Redguard's rope climb and jumps (`TMRgMove` hears `JumpUp`, the rope reads the forward axis) |
+| `place <x> <y> <z> [<heading>]` | the player stands there at once (the engine's own move), for every spot reached without a follower. Three `setpos` commands land a frame apart: half moved he falls through the floor (caverns_spine_back), and the runtime takes the change in height for a fall and holds him in the air for a rope (caverns_lake, 2026-12-25) |
+| `board <ref> <x> <y> <reach> [<near>]` | the player goes to a spot of a moving object, given in the object's own frame, coming after it as it moves, until within `reach`, at most 40 ticks; with `near` first waiting until it comes that near (one near at the start goes by first) (a hole in Redguard's turning rings) |
+| `shot <name>`, `clip <name> <seconds>` | a picture for `--proof` or `--shots`; without either they pass at once. With one the case waits seconds for it, so never put one where the player rides, falls or stands on a moving floor |
+| `ride <ticks> <ref> <x> <y> <condition>` | the player keeps to that spot of a moving object until the condition holds: a `board` and a wait let a floor that turns the other way carry them off between two steps (rg-150). In a try that an `again` judges, one left 250 behind has missed it: at 26x a ring's turn came 240 late in one step and its wall went over Cyrus (r300) |
+| `cover <pillar> <foe> <distance>` | the player runs round the pillar at that distance from its middle until it stands between them and the foe, at most 40 ticks: a fixed spot behind it ends in a `steer` that never arrives once the foe stands on it (Redguard's ogre, rg-131) |
+| `again <times> <condition>` | unless the condition holds, goes back to the case's last `attempt` (a step that only marks where a try starts), else its last `steer`, at most `times` times: a player who misses a jump walks back and jumps again. A 6 fps frame moves him 57 units, so a leap onto a 64-unit block misses now and then (catacomb_rope_climb). A `press` between the two whose position never comes (a block that did not rise: at 90 ms a pad run over is missed 1 time in 4, gem_bridge) is a missed try too, after 150 ticks |
 
 Spoken lines go to the results the tick they begin
 (`{"speaker","text","tick","during"}`) and onto the case line's `said`.
@@ -1136,6 +1186,13 @@ fo3-64). A `hear` takes the first line not yet taken, run-wide, so a
 force-greet that the last stage of the previous case started is still heard.
 Engine text is cp1252: the harness writes the prepared cases and reads
 results in it.
+
+<a id="press-conditions"></a>**A control's condition in `press`.** `Control@x>v` presses it once the player passes x = v,
+`@<ref>.x>v` once that object does (its absolute place, not its distance), `/s` only while it moves at least s a second
+(averaged over four positions, or a long frame misreads a swing), and `!cond` lets go. Two controls on one condition go
+down together (`Pump+Jump@y>-610/150+Forward@y>-610/150`). A runner tick is 0.5 to 0.9 s of a `--fast` game and the step
+stays open for its ticks after the press, so a second `press` for a control needed in the same leap comes too late.
+The death of the player fails a case at once; `ask` waits for the topic list to be filled.
 
 The topic list is MenuTopicManager's (id 401099): a node list at `+0x20`
 whose first node is skipped when byte `+0xb7` is set, each item's text a
@@ -1206,8 +1263,27 @@ counts as facing it.
 <a id="a-game-needs-free-commit"></a>A game started while the machine is short of commit memory (RAM plus page
 file) can exit with no dump and no Windows event. On 2026-12-21 `narel_chase` ended "GAME EXITED" at a load door;
 minutes later 2.2 GB of commit was free with that game gone, and run 45a died the same way. The next such exit (`melvin_traces`, 18:30) printed the lowest free commit of its
-run: 192 MB, with three other games and a 4.8 GB build beside it. `launch` waits for 8 GB (a long run was measured
-holding 7.4), and `GAME EXITED` prints that number: a low one means memory, not the case.
+run: 192 MB, with three other games and a 4.8 GB build beside it. `launch` waits for 8 GB, or for `TES_TEST_COMMIT_MB` (a short run holds about 3; a long run was measured
+holding 7.4), and `GAME EXITED` prints that number: a low one means memory, not the case. It also prints the game's
+exit code: 0 is a kill by `stop`, 1 one by `taskkill`, 0xC0000005 and the like a crash. Two games of 2026-12-24 (00:01,
+01:01) ended within 8 s of their launch, with 26 GB free and no dump or event, while SKSE's DataLoaded message was in
+EngineFixes. The third (04:16) left its code, 0xC0000005, and its last log line, `installed bslightingshader parallax bug
+fix`; a good launch logs `time to main menu` next, and all that runs between them is the reference handle count
+(`bRefHandleLimit`), which walks the handle table while the game loads. The instances run with it off
+(`engine_fixes.QUIET`).
+A fourth (05:24) had it off and stopped later in the same message, in LegacyRuntime's `ResolveCrimeForms`: the count
+was where one run died, not the cause.
+
+<a id="crash-dumps"></a>**Crash dumps** (2026-12-24). None of those left a dump because Git Bash sets the error mode 0x3
+(`SEM_NOGPFAULTERRORBOX`) and every child inherits it, so Windows Error Reporting never ran. `hidden_launch` starts the
+game with `CREATE_DEFAULT_ERROR_MODE`: a crash now leaves an Application event with the faulting address and a minidump
+in `%LOCALAPPDATA%\CrashDumps`. Read it with cdb, then delete it.
+
+<a id="builds-starve-the-game"></a>**Builds starve the game** (2026-12-24). While a build's worker pool filled every core,
+the game fell from 25x to 0.1-0.3x (2 to 3 frames a second), its main thread using 0.1 s of CPU in 10 s: each frame is
+handed through a dozen threads and each waited behind the workers. Scripts count real seconds there, so they ran ahead of
+the machines they time (the Dwarven scarab's round door never opened). `hidden_launch` starts the game above normal
+priority; `test_instance` allows a save's load 420 s.
 
 <a id="hear-looks-round"></a>`hear <ticks> <npc> <words>` turns the player to
 an awaited NPC who has come within 350 and is not drawn. The ForceGreet
@@ -1248,6 +1324,9 @@ at UI time
 
 **Code:** `tools/live/silences.py`; the runner's `Listen` / `NoteMenusOpened` in
 `tes_runtime/common/test_runner.cpp`.
+
+A `hear`'s ticks start again with each line the case has not heard yet: speech plays in real time, so on a busy PC (9x, 2026-12-24)
+the palace audience's 18 lines outlasted 3600 ticks while the scene went on.
 
 `hear` proves a line was said, never how long the silence before the next one
 lasted. The Morroblivion census office's 11 s of silence after Socucius's quiz
@@ -1459,7 +1538,8 @@ on the kept game: a checkpoint load takes under a second, and god mode SURVIVES 
 first `tgm` answered "disabled"). The real gap: the save drops the player into a fight (Menien's tower: the Sigil
 Keeper's first hit 3 s after the load) while the harness was still in its menu waits (up to ~10 s, over a game
 minute at test pace) before `tgm`. So `god_mode_on` now runs BEFORE the `load` as well, and once more after it
-(either answer leaves it on). Note: a console `DamageAV` lowers health even in god mode; combat damage does not.
+(either answer leaves it on). A new game gets it before the selector's answer, too: Redguard opens in a fight, and its two pirates
+killed Cyrus within a second, before `tgm` (r307, 2026-12-25). Note: a console `DamageAV` lowers health even in god mode; combat damage does not.
 
 <a id="a-line-starts-in-real-time"></a>**A line starts in real time (2026-11-29).** ðŸ›‘ **INCORRECT FIX, TO BE REPLACED (user, 2026-11-30).** It breaks two recorded rules: it SLOWS the test game (the frame step is forced to its minimum on every scripted line), and it puts harness-only code in shipped scripts (the two SendModEvent calls in TES4Polyfill.SayLine do nothing for a player). Left in place only so no more time is spent; the replacement must fix the line start on the conversion side, without touching speed and without harness signalling. Its cost was never measured properly (speed log 23.4x / 22.8x mean over two full runs against a 25x target, no same-night baseline). `TES4Polyfill.SayLine`
 waits 0.4 s for the engine to begin a line before calling it refused. The engine begins a line in real
@@ -1491,6 +1571,13 @@ play the audio and the scripts share one clock, so a cut line costs at most its 
 same test and answers 1 for an actor that never spoke, so it does not tell a stuck voice.) A line spoken in the
 dialogue menu, or still being read from disk, looks the same but holds a dialogue item (high process `+0x360`): the
 first version stopped Melvin's greeting in `mq09_cell`, so a line with an item, and any talk in the menu, is left alone.
+
+<a id="a-response-starts-on-game-time"></a>**A response starts on game time (2026-12-24).** `StartVoicesOnGameTime`, test runs
+only. The engine counts a response's length down in game time (actor `+0x110`), but only from when its voice file has been
+read, in real time: 0.05 to 0.1 s real, 1 to 2 s of game per response at 20x, against 0.15 to 0.31 s for a player. Arantheal's
+three-part greeting at Zelara's grave (68.0 s) so ran past 71 s, where its INFO takes the End event for lost and runs the
+result itself; the next `Say` then cut his last sentence and was dropped. The harness now takes what a start cost beyond
+0.31 s off the response's countdown. The game's speed is not touched.
 
 ## The gun range and the gun sweep
 <a id="gun-sweep"></a>

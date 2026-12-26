@@ -32,6 +32,10 @@ RETRIED = ('SyncWithGroup', 'SyncWithUser', 'WaitOnTasks', 'WaitNonMulti', 'menu
 #: Calls a conversation's responses already do (redguard_routes' give, attack and load events).
 RESPONDED = ('AddItem', 'DropItem', 'SubItem', 'beginCombat', 'LoadWorld')
 SPOKEN = ('RTX', 'rtxAnim', 'RTXp', 'RTXpAnim')
+#: (a call, another, what the other becomes in a script that makes the first).
+TOLD_APART = (('S_ResetGlobalFlag(', 'S_TestGlobalFlag(', 'S_TestOwnFlag('),
+              ('S_TorchActivate(', 'S_ACTIVATE(', 'S_BareActivate('),
+              ('S_LoadWorld(', 'S_projectileAI(', 'S_None('), ('S_adjustHealth(', 'S_projectileAI(', 'S_None('))
 CAMERA_NAMES = ('XResetCamera', 'updatePlayerViewAttrib', 'cameraController')
 ENDS = ('return', 'endint')
 OPS = {1: '({} + {})', 2: '({} - {})', 3: '({} * {})', 4: 'Div({}, {})', 5: 'Shl({}, {})', 6: 'Shr({}, {})',
@@ -94,6 +98,7 @@ class Output:
     interrupt: bool
     menus: list = field(default_factory=list)
     cyrus_lines: frozenset = frozenset()
+    others_lines: dict = field(default_factory=dict)
     talk_menus: list = field(default_factory=list)
 
 
@@ -138,7 +143,6 @@ class Addresses:
 @dataclass
 class State:
     """One translation's running state."""
-    actor: str
     strings: list
     ctx: object
     global_locals: frozenset
@@ -159,6 +163,7 @@ class State:
     on_player: bool = False
     on_object: str = ''
     cyrus_lines: set = field(default_factory=set)
+    others_lines: dict = field(default_factory=dict)
     consts: dict = field(default_factory=dict)
     merged: set = field(default_factory=set)
 
@@ -214,7 +219,7 @@ class Translator:
         ins = []
         flatten(program.body, ins)
         addresses = Addresses(ins)
-        st = State(name, program.strings, ctx, frozenset(global_locals), talks=talks)
+        st = State(program.strings, ctx, frozenset(global_locals), talks=talks)
         entry = addresses.index(program.entry) if program.entry > 0 else 0
         starts = self._leaders(ins, addresses, entry)
         talk = self._conversation(st, ins, addresses, entry, program) if talks else set()
@@ -222,10 +227,10 @@ class Translator:
         head = [f'ScriptName {name} extends TMRgSoup', '{' + description.replace('{', '(').replace('}', ')') + '}', '']
         head += self._variables(st, program.locals) + ['', 'Function Dispatch(Int b)']
         _dispatch(head, starts, 0, len(starts) - 1, '  ')
-        source = '\n'.join(head + ['EndFunction', ''] + blocks) + '\n'
+        source = _told_apart('\n'.join(head + ['EndFunction', ''] + blocks) + '\n')
         return Output(name, source, sum(st.counts.values()), st.counts, st.by_function, st.objects, st.places, [],
                       st.global_locals, entry, program.entry > 0, st.menus, frozenset(st.cyrus_lines),
-                      st.talk_menus)
+                      st.others_lines, st.talk_menus)
 
     def _leaders(self, ins: list, addresses: Addresses, entry: int) -> list:
         """Block starts: 0, the entry, and every start an instruction makes."""
@@ -443,6 +448,8 @@ class Translator:
             return f'G{v.index}.GetValueInt()' if v.index in st.global_locals else f'v{v.index}'
         if isinstance(v, FnValue):
             return self._fn_value(st, v, pre)
+        if isinstance(v, Other) and v.what == 'scriptrv':
+            return '(Caught() as Int)'
         found = self.parse_field(v.what) if isinstance(v, Other) else None
         return f'GetField({self.object_expr(st, found[0])}, {found[1]})' if found and found[1] > 0 else '0'
 
@@ -644,6 +651,8 @@ def _line(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple
     index, text, seconds = (-1, '', 0.0) if silent else st.ctx.line(tag, cyrus, st.on_object)
     if cyrus and index >= 0:
         st.cyrus_lines.add(index)
+    elif st.on_object and index >= 0:
+        st.others_lines[index] = st.on_object.upper()
     return f'Line({index}, "{escape(text)}", {number(seconds)}, {cyrus})', NATIVE
 
 
@@ -697,12 +706,18 @@ def _add_log(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> t
 
 
 def _load_world(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """LoadWorld(map, marker, facing): nothing where a load door does it, else a move to the place."""
+    """LoadWorld(map, marker, facing): the load door its script opens, nothing where
+    one does it alone, else a move to the place. A map kept in a flag is the one the flag starts with.
+
+    See: docs/commentary/tes4_export_redguard.md#maps-by-time-of-day
+    """
     a = _Args(tr, st, args, pre)
     held = st.consts.get(key_of(args[0])) if args and a.const(0) is None else None
     the_map = a.const(0) if a.const(0) is not None else held
+    if the_map is None and args and isinstance(args[0], Flag):
+        the_map = st.ctx.flag_start(args[0].index)
     if st.ctx.load_world_is_door(the_map, a.const(1), held is not None):
-        return 'S_None() ; LoadWorld: the load door here does this', NATIVE
+        return 'S_OpenDoor()' if st.ctx.opens_door() else 'S_None() ; LoadWorld: the load door here does this', NATIVE
     st.places.append((the_map, a.const(1), a.const(2)))
     return f'S_LoadWorld({len(st.places) - 1})', NATIVE if the_map is not None else APPROXIMATE
 
@@ -796,6 +811,19 @@ def _responded(name: str, call: CallStmt) -> bool:
         return call.target in (None, 'Me')
     known = [isinstance(a, Num) for a in call.args[:2]]
     return name in RESPONDED and len(known) == 2 and all(known) and (name == 'LoadWorld' or call.args[1].v != 0)
+
+
+def _told_apart(source: str) -> str:
+    """The calls that mean something else in a script which also makes another (TOLD_APART).
+
+    See: docs/commentary/tes4_export_redguard.md#global-flags
+    See: docs/commentary/tes4_export_redguard.md#any-hand
+    See: docs/commentary/tes4_export_redguard.md#flask-catches
+    """
+    for other, call, meant in TOLD_APART:
+        if other in source:
+            source = source.replace(call, meant)
+    return source
 
 
 def _push_animation(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:

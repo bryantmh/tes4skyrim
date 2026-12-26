@@ -52,6 +52,30 @@ bool IsVr() {
 }
 
 
+// ------------------------------------------------------------------- RTTI ----
+
+std::uintptr_t VtableNamed(const char* rtti) {
+    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + At<std::int32_t>(
+        reinterpret_cast<void*>(base), 0x3c));
+    const std::size_t size = nt->OptionalHeader.SizeOfImage;
+    const auto* image = reinterpret_cast<const char*>(base);
+    const std::size_t length = std::strlen(rtti) + 1;
+    std::uint32_t descriptor = 0;
+    for (std::size_t i = 0x10; i + length < size && !descriptor; i += 8) {
+        if (std::memcmp(image + i, rtti, length) == 0) descriptor = static_cast<std::uint32_t>(i - 0x10);
+    }
+    std::uintptr_t locator = 0;
+    for (std::size_t i = 0; descriptor && i + 24 < size && !locator; i += 4) {
+        const auto* col = reinterpret_cast<const std::uint32_t*>(image + i);
+        if (col[0] == 1 && col[1] == 0 && col[3] == descriptor && col[5] == i) locator = base + i;
+    }
+    for (std::size_t i = 0; locator && i + 16 < size; i += 8) {
+        if (*reinterpret_cast<const std::uintptr_t*>(image + i) == locator) return base + i + 8;
+    }
+    return 0;
+}
+
 // ------------------------------------------------------------- signatures ----
 
 namespace {

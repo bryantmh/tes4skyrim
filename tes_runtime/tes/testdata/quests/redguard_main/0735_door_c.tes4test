@@ -1,0 +1,44 @@
+# Escape the Catacombs, the door on the hall's pads 02+03 (UESP's "right door", points G to L): its doors CL and CR, the
+# room with three doors on one plate (H), the way down past three lava pits (K), the rune with two lines (L; CATACOMB
+# CTRUNE17, item 17).
+
+case great_hall_door_c
+defend
+run
+player.moveto 00947882
+until 300 GetGlobalValue RGFlagctpad01 == 0 && GetGlobalValue RGFlagctpad02 == 0
+run
+player.moveto 008048B2
+until 600 GetGlobalValue RGFlagctpad04 == 0
+until 300 GetGlobalValue RGFlagctpad02 == 1
+run
+player.moveto 00E71602
+until 300 GetGlobalValue RGFlagctpad03 == 1
+until 600 00B1548D.GetAngle z > 100
+place -7850 -510 -484
+wait 2
+run
+player.setangle z 290
+wait 30
+press 60 Forward
+expect player.GetPos x < -8000
+end
+
+# The plate in the middle of the room (CTPADA1) opens its three doors at once.
+case three_doors
+defend
+run
+player.moveto 005AB26D
+until 600 GetGlobalValue RGFlagctpada1 == 1
+until 600 003CF04A.GetAngle z < 190
+until 300 00981406.GetAngle z < -80 || 00981406.GetAngle z > 260
+until 300 006AD9C2.GetAngle z > 80
+end
+
+# Past the lava pits (gaps a plain jump clears) to the round room and its rune.
+case rune_lines_only
+defend
+approach 00428362
+activate 00428362
+until 600 player.GetItemCount RGItem17Rune >= 1
+end

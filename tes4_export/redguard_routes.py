@@ -13,7 +13,9 @@ from dataclasses import dataclass, field, replace
 from .redguard_soup import AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, OtherStmt
 
 #: Paths kept per follow, and statements walked per path before it is cut off as a goodbye.
-MAX_ROUTES, MAX_STEPS = 24, 3000
+MAX_ROUTES, MAX_STEPS = 200, 3000
+#: A variable given this many different values by constants alone records a choice (the gremlin's words, 1 to 6).
+CHOICE_VALUES = 3
 #: Comparisons: =, !=, <, >, <=, >=.
 EQ, NE, LT, GT, LE, GE = range(6)
 _NEGATED = {EQ: NE, NE: EQ, LT: GE, GT: LE, LE: GT, GE: LT}
@@ -45,6 +47,11 @@ class Atom:
         """Whether `v` passes."""
         return (v == self.value, v != self.value, v < self.value, v > self.value, v <= self.value,
                 v >= self.value)[self.cmp]
+
+
+def possible(atoms: list) -> bool:
+    """Whether one whole number passes every atom (all of one key)."""
+    return any(all(a.test(n) for a in atoms) for n in {b.value + step for b in atoms for step in (-1, 0, 1)})
 
 
 @dataclass
@@ -131,15 +138,16 @@ class Talk:
     referenced: frozenset = frozenset()
     position: tuple = None
     unhandled: Counter = field(default_factory=Counter)
+    #: Whether some follow stopped at MAX_ROUTES with ways through left.
+    cut: bool = False
 
     def __post_init__(self):
         """Index the program, look up the function ids paths use, and find where the talk starts."""
         self.fn = {name: self.names.index(name) if name in self.names else -1 for name in CALLS}
         self.index = Index(self.program.body, self.fn['menuNew'])
+        self.picks = choice_variables(self.program.body)
         self.starts = [a for a in talk_starts(self.program.body, self.fn['PlayerLineUp'], self.fn['menuNew'])
                        if a in self.index.at]
-        #: No PlayerLineUp: the talk ends where its code jumps back before its start.
-        self.loose = bool(self.starts) and not _calls(self.program.body, self.fn['PlayerLineUp'])
 
     def key(self, value):
         """A flag's or this actor's variable's key, else None."""
@@ -167,6 +175,15 @@ class _Path:
     conditions: list
     events: list
     steps: int = 0
+    #: Variables given a value not known: a condition kept on the old one says nothing of it.
+    changed: frozenset = frozenset()
+
+    def decided(self, atom: Atom):
+        """True or False where the conditions so far settle `atom`, else None."""
+        held = [c[0] for c in self.conditions if len(c) == 1 and c[0].key == atom.key]
+        if not held or atom.key in self.changed or atom.key.startswith('FN:'):
+            return None
+        return False if not possible(held + [atom]) else True if not possible(held + [atom.negated()]) else None
 
     def end(self, event: tuple) -> Route:
         """The path's route, ended by `event`."""
@@ -178,6 +195,7 @@ def follow(talk: Talk, start: Cursor, known: dict, conditions: list, start_menu:
     results, work = [], [_Path(start, dict(known), list(conditions), [])]
     while work and len(results) < MAX_ROUTES:
         results.append(_walk(talk, work, work.pop(), start_menu))
+    talk.cut = talk.cut or bool(work)
     return results
 
 
@@ -236,23 +254,31 @@ def _assign(talk: Talk, _work, path: _Path, st: AssignStmt, _menu):
             path.events.append(('set', key, path.known[key]))
         else:
             path.known.pop(key, None)
+            path.changed |= {key}
     path.cursor.advance()
     return None
 
 
-def _if(talk: Talk, work: list, path: _Path, st: IfStmt, _menu):
-    """Enter or skip a decided if; an undecided one is entered under its conditions and skipped under their negation."""
+def _if(talk: Talk, work: list, path: _Path, st: IfStmt, start_menu: int):
+    """Enter or skip a decided if; an undecided one is entered under its conditions and skipped under their negation,
+    except where Cyrus only says again what he picked before."""
     verdict, atoms, any_or = evaluate(talk, st, path.known)
+    if verdict is None and len(atoms) == 1:
+        verdict = path.decided(atoms[0])
     if verdict is not None:
         if verdict:
             path.cursor.frames.append((st.body, 0))
         else:
             path.cursor.advance()
         return None
+    if start_menu != -1 and _says_pick(talk, st):
+        path.cursor.advance()
+        return None
     skip = path.cursor.clone()
     skip.advance()
     negated = [[a.negated()] for a in atoms] if any_or else ([[a.negated() for a in atoms]] if atoms else [])
-    work.append(_Path(skip, dict(path.known), path.conditions + negated, list(path.events), path.steps))
+    work.append(_Path(skip, dict(path.known), path.conditions + negated, list(path.events), path.steps,
+                      path.changed))
     path.known = dict(path.known)
     if any_or:
         path.conditions = path.conditions + [atoms]
@@ -263,16 +289,39 @@ def _if(talk: Talk, work: list, path: _Path, st: IfStmt, _menu):
     return None
 
 
+def _says_pick(talk: Talk, st: IfStmt) -> bool:
+    """Whether an if has Cyrus say the word a choice variable holds, and nothing else."""
+    lhs, cmp, _, _ = st.conditions[0]
+    if len(st.conditions) > 1 or cmp != EQ or not isinstance(lhs, Local) or lhs.index not in talk.picks:
+        return False
+    says = {talk.fn[name] for name, kind in SAYS.items() if kind == 'player'}
+    acts = {talk.fn[name] for name in CALLS} - says
+    calls = [b.function for b in st.body if isinstance(b, CallStmt)]
+    return (all(isinstance(b, (CallStmt, JumpStmt)) for b in st.body) and not acts.intersection(calls)
+            and bool(says.intersection(calls)))
+
+
+def choice_variables(body: list) -> set:
+    """The indexes of the variables that record a choice: CHOICE_VALUES or more different numbers, never a sum."""
+    values, computed = {}, set()
+    for st in _statements(body):
+        if isinstance(st, AssignStmt) and isinstance(st.target, Local):
+            first = st.formula[0][0] if len(st.formula) == 1 else None
+            if isinstance(first, Num):
+                values.setdefault(st.target.index, set()).add(first.v)
+            else:
+                computed.add(st.target.index)
+    return {i for i, seen in values.items() if len(seen - {0}) >= CHOICE_VALUES} - computed
+
+
 def _jump(talk: Talk, _work, path: _Path, st: JumpStmt, start_menu: int):
-    """goto/end: to a menu ends the path, back before a loose talk's start ends the talk, else on there; gosub:
-    there and back."""
+    """goto/end: to a menu ends the path, back before the talk's start (the person's own rounds) ends the talk, else on
+    there; gosub: there and back."""
     at = talk.index.at
-    if st.kind in ('goto', 'end') and talk.loose and st.to < min(talk.starts):
-        return path.end(('bye',))
     if st.kind in ('goto', 'end'):
         if st.to in talk.index.menus or st.to == start_menu:
             return path.end(('menu', st.to))
-        if st.to not in at:
+        if st.to not in at or (talk.starts and st.to < min(talk.starts)):
             return path.end(('bye',))
         path.cursor.frames = list(at[st.to])
     elif st.kind == 'gosub' and st.to in at:

@@ -68,7 +68,7 @@ echo [build] compiling the shared part...
 pushd "%RT%\tes"
 cl %FLAGS% /I"%RT%\tes" /I"%RT%\legacy" ^
    tes_part.cpp crime.cpp journal_objectives.cpp journal_log.cpp ^
-   "%RT%\legacy\crafting.cpp" alchemy.cpp "%RT%\legacy\alchemy_hooks.cpp" "%RT%\legacy\inventory_use.cpp" "%RT%\legacy\condition_ui.cpp" "%RT%\legacy\spin.cpp" "%RT%\legacy\test_camera.cpp" "%RT%\legacy\test_game.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\test_voices.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
+   "%RT%\legacy\crafting.cpp" alchemy.cpp "%RT%\legacy\alchemy_hooks.cpp" "%RT%\legacy\inventory_use.cpp" "%RT%\legacy\condition_ui.cpp" "%RT%\legacy\spin.cpp" "%RT%\legacy\test_camera.cpp" "%RT%\legacy\test_game.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\test_path_queue.cpp" "%RT%\legacy\test_voices.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
    no_rumors.cpp item_icons.cpp "%RT%\legacy\movement_queue.cpp" "%RT%\legacy\lock_spells.cpp" /Fo:"%~dp0obj\tes\\"
 set ERR=%errorlevel%
 popd
@@ -129,7 +129,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\game_calls_query.cpp" "%RT%\legacy\game_calls_spell.cpp" "%RT%\legacy\game_calls_message.cpp" ^
    "%MWP%\game_calls_control.cpp" "%MWP%\game_calls_state.cpp" "%RT%\legacy\game_calls_crime.cpp" ^
    "%MWP%\game_calls_combat.cpp" "%RT%\legacy\game_calls_teleport.cpp" "%RT%\legacy\game_calls_flight.cpp" ^
-   "%RT%\legacy\game_calls_jump.cpp" "%MWP%\game_calls_still.cpp" ^
+   "%RT%\legacy\game_calls_jump.cpp" "%RT%\legacy\test_jump.cpp" "%MWP%\game_calls_still.cpp" ^
    "%MWP%\game_calls_preload.cpp" "%MWP%\game_calls_sanctuary.cpp" "%MWP%\game_calls_anim.cpp" ^
    "%MWP%\game_calls_owner.cpp" "%RT%\legacy\game_calls_skills.cpp" ^
    "%MWP%\game_calls_werewolf.cpp" "%RT%\legacy\game_calls_brawl.cpp" "%MWP%\game_calls_weather.cpp" ^
@@ -145,8 +145,8 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
    "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" ^
    "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
-   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_rope_anim.cpp" ^
-   "%RT%\legacy\traps.cpp" ^
+   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_bounce.cpp" "%RT%\legacy\redguard_rope_anim.cpp" ^
+   "%RT%\legacy\redguard_motion.cpp" "%RT%\legacy\redguard_motion_math.cpp" "%RT%\legacy\traps.cpp" ^
    "%RT%\legacy\cell_refs.cpp" "%RT%\legacy\game_calls_detect.cpp" "%RT%\legacy\game_calls_wear.cpp" "%RT%\legacy\used_items.cpp" ^
    /Fo:obj\morrowind\
 if errorlevel 1 (

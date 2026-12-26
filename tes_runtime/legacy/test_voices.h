@@ -5,6 +5,10 @@
 
 namespace tesruntime {
 
+// Takes what a response's start cost beyond a player's wait off its countdown: the voice file is read in real time.
+// See: docs/commentary/headless_testing.md#a-response-starts-on-game-time
+void StartVoicesOnGameTime(unsigned gameMs);
+
 // Stops the audio of every line cut short at least its own length ago; `gameMs` is the game clock.
 void EndCutVoices(unsigned gameMs);
 

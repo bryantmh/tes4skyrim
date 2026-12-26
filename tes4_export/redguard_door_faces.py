@@ -39,6 +39,14 @@ VERTICAL = 0.3
 SAME_PLANE = 2.0
 #: Candidates within this of the nearest plane are compared by size.
 PLANE_TIE = 16
+#: A pick slab's half thickness through the door, shell included: it stands out on both sides of the face.
+SLAB_HALF = 10.0
+#: A used spot's face: half sizes at least a door's, or at least a small thing's with its center this near the spot.
+DOOR_HALF, THING_HALF, THING_REACH = (30, 160), (12, 64), 40
+#: A used spot with no such face is a box of this half size round it.
+SPOT_HALF = 40.0
+#: A spot hangs over a pit when the floor is more than a man's height under it and walls stand round it this near.
+MAN_HEIGHT, PIT_WALL = 128.0, 400.0
 
 
 @dataclass
@@ -59,19 +67,20 @@ class Face:
 
 @dataclass
 class DoorShape:
-    """A door's rectangle: center, unit axes (across, through, up) and half width and height, scene coordinates."""
+    """A door's rectangle: center, unit axes (across, through, up), half width and height, and half thickness."""
     center: tuple
     axes: tuple
     half: tuple
     picture: str
+    through: float = SLAB_HALF
 
 
-def scene_faces(library, scene: str, point) -> list:
-    """Every face of the models placed within SEARCH of `point`."""
+def scene_faces(library, scene: str, point, hidden: str = '') -> list:
+    """Every face of the models placed within SEARCH of `point`, but for the model `hidden`, which is not drawn."""
     out = []
     for item in library.scene(scene).statics + library.scene(scene).objects:
         name, origin = item.model.split('.')[0], np.array(to_skyrim_point(item.position))
-        model = name and math.dist(origin[:2], point[:2]) <= SEARCH and library.model(scene, name)
+        model = name and name.strip().upper() != hidden and math.dist(origin[:2], point[:2]) <= SEARCH and library.model(scene, name)
         if not model:
             continue
         m = skyrim_matrix(item.rotation)
@@ -117,16 +126,57 @@ def _searched(point, faces: list):
     return min((c for c in candidates if c[0] <= nearest + PLANE_TIE), key=lambda c: c[1])[2]
 
 
-def find_door(library, scene: str, actor: str, position: tuple):
-    """The DoorShape of the door a trigger stands in (DOOR_FACES first), or None when it stands in none."""
+def find_door(library, scene: str, actor: str, position: tuple, hidden: str = ''):
+    """The DoorShape of the door a trigger stands in (DOOR_FACES first), or None when it stands in none; no face of the
+    model `hidden`, which is not drawn."""
     point = np.array(to_skyrim_point(position), float)
-    faces = scene_faces(library, scene, point)
+    faces = scene_faces(library, scene, point, hidden)
     named = DOOR_FACES.get((scene.upper(), actor.upper()))
     if named:
         leaves = [f for f in faces if f.model == named[0] and f.index in named[1]]
         return _shape([c for f in leaves for c in _grow(f, faces)], leaves)
     face = _searched(point, faces)
     return None if face is None else _shape(_grow(face, faces), [face])
+
+
+def find_spot(library, scene: str, actor: str, position: tuple, hidden: str = '') -> DoorShape:
+    """What the player uses at a model-less spot, or one whose own model `hidden` is not drawn: the face it stands at,
+    else a box round it.
+
+    See: docs/commentary/tes4_export_redguard.md#used-spots
+    """
+    shape, point = find_door(library, scene, actor, position, hidden), to_skyrim_point(position)
+    if shape:
+        low, high = min(shape.half), max(shape.half)
+        near = math.dist(shape.center, point) <= THING_REACH
+        if any(least <= low and high <= most for least, most in (DOOR_HALF,) + ((THING_HALF,) if near else ())):
+            return shape
+    axes = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    faces = scene_faces(library, scene, point, hidden) if hidden else []
+    across, along = _hollow(np.array(point, float), faces)
+    return DoorShape(tuple(point), axes, (across, SPOT_HALF), '', along)
+
+
+def _hollow(point, faces: list) -> tuple:
+    """Half the width and depth of the box round a spot that is not drawn: in the air over a pit, out to the pit's walls,
+    as nobody reaches its middle from the rim; SPOT_HALF anywhere else."""
+    ways = np.array([[0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]], float)
+    down, *walls = (min((_hit(point, way, f) for f in faces), default=math.inf) for way in ways)
+    if down <= MAN_HEIGHT or max(walls) > PIT_WALL:
+        return SPOT_HALF, SPOT_HALF
+    return max(SPOT_HALF, *walls[:2]), max(SPOT_HALF, *walls[2:])
+
+
+def _hit(point, way, face: Face) -> float:
+    """How far from `point` along the unit vector `way` a face is met; infinite when it is not."""
+    normal = face.normal
+    slope = float(way @ normal)
+    away = float((face.corners[0] - point) @ normal) / slope if abs(slope) > 1e-6 else -1.0
+    if away <= 0.0:
+        return math.inf
+    at, corners = point + away * way, face.corners
+    turns = [np.cross(b - a, at - a) @ normal for a, b in zip(corners, corners[1:] + corners[:1])]
+    return away if min(turns) >= -1e-6 or max(turns) <= 1e-6 else math.inf
 
 
 def _grow(face: Face, faces: list) -> list:

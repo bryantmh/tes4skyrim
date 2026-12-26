@@ -1337,6 +1337,19 @@ class TestConverters:
         assert "src='img://textures/tes4/menus/Book/fancy_font/h_62x62.dds'" in result
         result2 = fix_book_html("<IMG src='img://textures/tes4/menus/book/h.dds'>")
         assert result2.count('img://') == 1
+        assert "width='62' height='62'>" in result
+
+    def test_book_picture_fits_the_page(self):
+        """A picture wider or higher than Skyrim's page is scaled down to it, its shape kept."""
+        from tes5_import.record_types.book_text import fix_book_html
+        assert "width='300' height='225'>" in fix_book_html('<IMG src="a.dds" width=440 height=330>')
+        assert "width='235' height='470'>" in fix_book_html('<IMG src="a.dds" width=512 height=1024>')
+
+    def test_book_picture_opening_a_book_follows_a_break(self):
+        """The first thing in a book, a picture gets a line break before it; one after text gets none."""
+        from tes5_import.record_types.book_text import fix_book_html
+        assert '>\r\n<img' in fix_book_html('<DIV align="center"><IMG src="a.dds" width=440 height=330>')
+        assert 'tale<img' in fix_book_html('tale<IMG src="a.dds" width=62 height=62>')
 
     def test_book_html_no_double_br(self):
         """\\r\\n after <br> must not be converted to <br><br>."""

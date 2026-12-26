@@ -21,6 +21,7 @@
 #include "object_script.h"
 #include "object_tick.h"
 #include "peers.h"
+#include "test_runner.h"
 
 namespace tesruntime::mw {
 namespace gamecalls {
@@ -359,6 +360,7 @@ int DeathHook(void* sink, const void* event, void* source) {
         void* killer = *reinterpret_cast<void* const*>(e + ids::kOffDeathKiller);
         Log("death: %08X state %u, killer %08X", FormIdOf(actor), state, killer ? FormIdOf(killer) : 0u);
         if (state == ids::kDeathStateDying) {
+            if (actor == PlayerRef()) tesruntime::test::NotePlayerDied();
             NoteEngineDeath(FormIdOf(actor));
             NoteDeathSpot(actor);
             if (PeerCalls().actorDying) PeerCalls().actorDying(actor);

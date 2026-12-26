@@ -1,0 +1,51 @@
+# Escape the Catacombs, from the rune doors to the exit (UESP points R to V). Room R: two platforms (z -240) over a floor
+# at -560, a balcony round it at 320, two ropes (tops 775, ends 135). In Redguard Cyrus climbs the archway on the west
+# platform (its top 208 up, past Skyrim's jump) and jumps to the nearest rope (00D52A20, -1864 -4199). With a Potion
+# of Leaping he reaches it from the platform's edge, 126 away. From the rope a swing carries him south to the balcony
+# ("it is possible (and not difficult) to jump directly to the guard from the first rope").
+
+case tall_room_rope
+defend
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+place -1985 -4199 -230 90
+wait 30
+expect player.GetPos z > -260
+press 80 Forward!x>-1920+Jump
+wait 20
+expect player.GetPos z > -100
+expect player.GetPos x < -1700
+press 60 Forward!z>340
+run
+player.setangle z 180
+wait 20
+# Under 350 a second he falls short of the opening. Forward from the air on: the potion's leap can meet the wall over the balcony's opening (floor 320 from y -4680), and
+# he goes in under it on his way down. In a step of its own it came too late (rg-163, let go at 188 a second).
+press 12 Pump+Jump@y<-4240/360+Forward@y<-4460!y<-4780
+until 300 player.GetPos y < -4600
+wait 40
+expect player.GetPos z > 300
+end
+
+# Along the balcony's south hall to the lever (CTLEVER2) that opens the doors at T (CTDOORDL, CTDOORDR).
+case tall_room_lever
+defend
+place -3600 -7300 342
+wait 2
+approach 0035DDEB
+activate 0035DDEB
+until 600 GetGlobalValue RGFlagctdoor02 == 1
+until 600 00EE677C.GetAngle z > 80 || 00EE677C.GetAngle z < -80
+end
+
+# The exit (EXTCATA1): its door runs the script, which sets "after the catacombs", logs 47580 and plays the escape scene
+# (SCENE2: Richton and Dram, lines 478 on); that takes Cyrus out by the docks.
+case catacomb_exit
+defend
+approach 0097A741
+activate 0097A741
+until 600 GetGlobalValue RGFlagaftercatacombs == 1
+until 1500 player.GetInWorldspace RGISLAND == 1
+wait 60
+shot outside -- Cyrus outside the catacombs, free to go on
+end

@@ -1,0 +1,318 @@
+# Contact the League, its first half (UESP "Lakene" and "Silver Locket"). The dying prisoner spoke of the League; the way
+# to it goes through the Smuggler's Den, whose password Lakene knows.
+
+# Mariah: Iszara was seen heading for the Cartographer's, over the Smuggler's Den (flag SmugglersDen).
+case mariah_smugglers_den
+approach 00804084
+talk RGMARIAH
+ask "Excuse me miss, can I have a word?"
+ask "Iszara"
+ask "Cartographer"
+hear 900 RGMARIAH Smuggler's Den below
+until 300 GetGlobalValue RGFlagSmugglersDen == 1
+bye
+end
+
+# Krisandra, by the silversmith's own door: Lakene gambled his wife's silver locket away at the den.
+case krisandra_lakene
+approach 00C5EEB8
+activate 00C5EEB8
+until 900 player.GetInCell RGSILVER1 == 1
+wait 60
+talk RGKRISAND
+ask "Greetings, my lady. I am Cyrus."
+ask "Smuggler's Den"
+ask "So you think it's nothing more sinister than that?"
+ask "Lakene"
+ask "What does Lakene have to do with the Smuggler's Den?"
+hear 900 RGKRISAND silver locket
+until 300 GetStageDone RGQuestLeague 48050
+bye
+approach 007A3705
+activate 007A3705
+until 900 player.GetInWorldspace RGISLAND == 1
+end
+
+# Lakene asks Cyrus to talk elsewhere and walks to the cliff in the east (marker 43); there he offers the password for the
+# locket Rollo won from him.
+case lakene_bargain
+approach 00A698B8
+talk RGLAKENE
+ask "Hi. Cyrus. And you are?"
+ask "I know you've been gambling at the Smuggler's Den"
+hear 900 RGLAKENE keep your voice
+until 300 GetGlobalValue RGFlagLakeneMove == 1
+until 3000 GetGlobalValue RGVarLAKENE28 == 1
+approach 00A698B8
+talk RGLAKENE
+ask "Gambling away your wife's silver locket?"
+ask "Then just give me the password"
+hear 900 RGLAKENE silver locket back
+until 300 GetStageDone RGQuestLeague 48000
+bye
+end
+
+# The bell tower's eyepiece: up the rope in the middle of the room (it ends 86 over the floor), a swing, and a leap onto
+# the ledge under the bell (z 392), where it lies.
+case bell_tower_eyepiece
+approach 003B6217
+activate 003B6217
+until 900 player.GetInCell RGBELLTOWR == 1
+wait 60
+defend
+place -60 -8 5 90
+wait 30
+press 5 Forward!x>-5+Jump@x>-40
+wait 20
+expect GetGlobalValue RGRopeHeld > 0
+press 60 Forward!z>375
+run
+player.setangle z 180
+wait 20
+press 6 Pump+Jump@y<-20/170
+wait 60
+expect player.GetPos z > 385
+# Facing it (heading 270 from the ledge's south side): at the very edge of his view its remark began again and again.
+run
+player.setangle z 270
+wait 40
+shot ledge -- Cyrus on the ledge under the bell, Prnell's eyepiece by him
+activate 007DAC65
+until 600 player.GetItemCount RGItem46Monocle >= 1
+end
+
+# Prnell, up in the harbor tower, trades the eyepiece for a wave of his flag. The tower's upper door (UESP: "the actual
+# door is the one up the stairs").
+case prnell_flag
+place -100 -140 5
+wait 30
+approach 0073D08C
+activate 0073D08C
+until 900 player.GetInWorldspace RGISLAND == 1
+wait 60
+approach 00D46DCE
+activate 00D46DCE
+until 900 player.GetInCell RGHARBTOWR == 1
+wait 60
+approach 00720802
+talk RGPRNELL
+ask "Hello, sir. Could I speak to you for a moment?"
+ask "My name is Cyrus. I'd like to ask you a few questions, if you don't mind."
+ask "What are you watching for up there?"
+ask "How come?"
+ask "So you can't see without your eyepiece"
+ask "It might be kind of funny, though."
+ask "I think I may have found your eyepiece. Is this it?"
+until 600 GetGlobalValue RGFlagPrnellFriend == 1
+ask "I think I'll Take you up on that."
+until 600 player.GetItemCount RGItem47Flag >= 1
+end
+
+# Out on the walkway he waves it; Favis rings the bell, and Rollo leaves the chest he sits on for the docks.
+case wave_flag
+approach 00E6FEA9
+activate 00E6FEA9
+until 900 player.GetInWorldspace RGISLAND == 1
+wait 60
+equip RGItem47Flag
+until 900 GetGlobalValue RGFlagbellringing == 1
+shot waving -- Cyrus on the harbor tower's walkway, the bell ringing
+end
+
+# Rollo gone (flag bellringing), his chest opens and holds the locket.
+case rollo_chest
+approach 0094CDA0
+activate 0094CDA0
+until 900 player.GetInCell RGROLLOS == 1
+wait 60
+approach 0080985A
+activate 0080985A
+until 300 0080985A.GetItemCount RGItem48SilverLocket >= 1
+close ContainerMenu
+run
+0080985A.RemoveAllItems player
+wait 5
+expect player.GetItemCount RGItem48SilverLocket == 1
+approach 00CE8A1E
+activate 00CE8A1E
+until 900 player.GetInWorldspace RGISLAND == 1
+end
+
+# The locket for the password: "spoon" (flag Password, stage 47700).
+case lakene_password
+approach 00A698B8
+talk RGLAKENE
+ask "Now tell me the password."
+until 300 GetGlobalValue RGFlagPassword == 1
+until 60 GetStageDone RGQuestLeague 47700 == 1
+bye
+end
+
+# Below the Cartographer's: the voice behind the door asks for the password, and "spoon" opens it.
+case smugglers_den
+approach 004F4EF7
+activate 004F4EF7
+until 900 player.GetInCell RGSMDEN == 1
+end
+
+# Urik: Iszara wanted malachite and left him her League insignia. "You Were Iszara's Friend -- She Would Have Liked You"
+# (UESP) gets it for nothing.
+case urik_insignia
+approach 00C7578B
+talk RGURIK
+ask "I'm looking for Iszara, my sister. Apparently she did business with you occasionally."
+ask "What would Iszara want with that?"
+ask "I could use that insignia Iszara gave you. Can I have it?"
+ask "You claim to be Iszara's friend."
+ask "Because I know my sister."
+until 600 player.GetItemCount RGItem49LeagueInsignia >= 1
+until 60 GetStageDone RGQuestLeague 47680 == 1
+bye
+approach 007A27AE
+activate 007A27AE
+until 900 player.GetInWorldspace RGISLAND == 1
+end
+
+# Saintsport: the prisoner's rusty key opens the lighthouse, a torch lights the pyre, and two short flashes and a long
+# one of the shutter call the League's ship.
+# The key turns only from outside: the door faces into the tower.
+case lighthouse_key
+place 6130 -7794 325 45
+wait 20
+activate 00335ABE
+until 600 00335ABE.GetAngle z < -40
+end
+
+# Up the spiral stairs on foot, on the outer half of the steps (42 inside their rim; 24 to 29 degrees): the inner half is 40 to 46,
+# where the player slides back.
+case lighthouse_stairs
+place 6470 -7135 335
+wait 2
+# The first step has a lip 8 high, which can stop him: he hops onto it.
+steer 6540 -7068 327
+run
+player.setangle z 100
+press 6 Forward!x>6625+Jump
+wait 10
+again 5 player.GetPos z > 340
+place 6620 -7190 1680
+wait 2
+expect player.GetPos z > 1600
+end
+
+# UESP: two short flashes and a long one. The shutter's lever opens it (flag lhshut 1) and shuts it.
+case lighthouse_signal
+# Gerrick sells them.
+console player.additem 1D4EC 2
+equip Skyrim:01D4EC
+approach 00743F44
+activate 00743F44
+until 600 GetGlobalValue RGFlaglhlight == 1
+# Beside the lever and facing it: it springs back, and the shutter falls, once he is over 256 off or looks away.
+steer 6640 -7385 1672
+run
+player.setangle z 100
+wait 10
+# The ship counts each flash and each pause in turns of its script (0.7 s each at test speed): short under 10, long 6 to
+# 35, a pause of up to 10. A plain activate waits 2.4 s after itself.
+attempt
+until 60 GetGlobalValue RGFlaglhshut == 0
+run
+004DD4EA.Activate player 1
+until 60 GetGlobalValue RGFlaglhshut == 1
+run
+004DD4EA.Activate player 1
+until 60 GetGlobalValue RGFlaglhshut == 0
+run
+004DD4EA.Activate player 1
+until 60 GetGlobalValue RGFlaglhshut == 1
+run
+004DD4EA.Activate player 1
+until 60 GetGlobalValue RGFlaglhshut == 0
+run
+004DD4EA.Activate player 1
+until 60 GetGlobalValue RGFlaglhshut == 1
+wait 10
+run
+004DD4EA.Activate player 1
+until 60 GetGlobalValue RGFlaglhshut == 0
+wait 40
+again 12 GetGlobalValue RGFlagYaeliBoat == 1
+until 900 GetGlobalValue RGFlagYaeliBoat == 1
+shot ship -- the League's ship answers the lighthouse's flashes
+end
+
+# Yaeli waits on the ship's deck at the Saintsport dock; the insignia is her proof, and she takes him to the hideout.
+case yaeli_proof
+approach 00E49908
+talk RGYAELIISL
+ask "Where the hell is my sister?"
+ask "I'm Cyrus, Brother of Iszara."
+ask "One of your men, a Prisoner of Richton's"
+ask "I know my sister is in the League."
+ask "Proof? Of what?"
+ask "Here's the proof"
+until 1800 player.GetInWorldspace RGHIDEINT == 1
+wait 60
+shot hideout -- Cyrus set down at the League hideout
+end
+
+case basil_talk
+approach 0070425D
+talk RGBASIL
+ask "That was you?"
+ask "Are you Basil?"
+ask "Listen here, spotlight"
+ask "Where is she?"
+ask "Step Off, shiny."
+ask "I'm Iszara's Brother"
+ask "Shut up."
+ask "When and why would have Iszara"
+ask "I hope that meant something to you"
+ask "What kind of trouble would she be in?"
+ask "Come on!"
+until 600 GetGlobalValue RGFlagvandarfight == 1
+end
+
+# Vander fences with Cyrus (`kill` stands in for the fight, as with the palace guards); he yields at his death, and
+# stands up again.
+case vander_duel
+run
+00D8CA44.kill
+until 900 GetGlobalValue RGFlagstoptalk == 0
+wait 60
+expect 00D8CA44.GetDead == 0
+end
+
+# Basil keeps his word: a bandage, and the key to Iszara's lodge.
+case basil_key
+approach 0070425D
+talk RGBASIL
+ask "I'm done with your bully boy."
+until 600 player.GetItemCount RGItem68Bandage >= 1
+ask "You like breathing, Basil?"
+until 600 player.GetItemCount RGItem60KeytoIszarasLodge >= 1
+until 60 GetStageDone RGQuestLeague 47620 == 1
+end
+
+# The bandage bloodied, the lodge's door, and her blood-sealed journal: Basil's tale plays, then the Saintsport docks.
+case iszara_journal
+equip RGItem68Bandage
+until 600 player.GetItemCount RGItem69BloodyBandage >= 1
+# The key turns only from outside, south of the door.
+approach 00BE510C
+run
+player.setpos y 2690
+player.setangle z 0
+wait 20
+activate 00BE510C
+# "Use which item?": Key to Iszara's Lodge, Rusty Key, Nothing.
+button 0
+until 600 GetGlobalValue RGFlagdooropen == 1
+approach 0040A663
+activate 0040A663
+button 0
+until 600 GetGlobalValue RGFlagafterleague == 1
+until 3000 player.GetInWorldspace RGISLAND == 1
+expect player.GetItemCount RGItem53IzsarasJournal == 1
+end

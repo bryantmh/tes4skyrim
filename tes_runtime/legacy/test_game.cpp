@@ -30,8 +30,10 @@
 #include "peers.h"
 #include "spin.h"
 #include "test_camera.h"
+#include "test_jump.h"
 #include "test_list_locks.h"
 #include "test_menu_clock.h"
+#include "test_path_queue.h"
 #include "test_runner.h"
 #include "test_voices.h"
 #include "ui_message.h"
@@ -44,10 +46,13 @@ using GetPlayerFn = void* (*)(void* vm, std::uint32_t stack, void* tag);
 using RefFormFn = void* (*)(void* vm, std::uint32_t stack, void* ref);
 using RefIntFn = std::int32_t (*)(void* vm, std::uint32_t stack, void* ref);
 using RefBoolFn = bool (*)(void* vm, std::uint32_t stack, void* ref);
+using ClosestRefFn = void* (*)(void* vm, std::uint32_t stack, void* tag, void* base, float x, float y, float z,
+                               float radius);
 using ActivateFn = void (*)(void* vm, std::uint32_t stack, void* ref, void* activator,
                             bool defaultOnly);
 using AddItemFn = void (*)(void* vm, std::uint32_t stack, void* ref, void* item,
                            std::int32_t count, bool silent);
+using ItemCountFn = std::int32_t (*)(void* vm, std::uint32_t stack, void* ref, void* form);
 using FxCallbackFn = void (*)(void* args);
 using AddSubtitleFn = void (*)(void* manager, void* speaker, const char* text, bool force);
 using PathToFn = std::int32_t (*)(void* actor, void* target, float speed);
@@ -81,7 +86,7 @@ constexpr std::size_t kOffMovement = 0x150, kOffArbiter = 0xB8, kOffPathState = 
 // The arbiter's request and path, the request's goal, and the path's points: array, count, size of one.
 constexpr std::size_t kOffPathRequest = 0x50, kOffPath = 0x58, kOffPathGoal = 0x58, kOffPathPoints = 0x90,
                       kOffPathCount = 0xA0, kPathPointSize = 72;
-constexpr std::int32_t kPathComplete = 3;
+constexpr std::int32_t kPathComplete = 3, kPathFollowing = 2;
 // How near its goal a path ends, and how far past it a long step carries the walker.
 constexpr float kAtGoal = 64.0f, kOverrunMost = 400.0f;
 // The melee attack state in ActorState1: 0 none, 2 swing, 4 next attack.
@@ -90,6 +95,8 @@ constexpr float kAtGoal = 64.0f, kOverrunMost = 400.0f;
 constexpr std::uint8_t kStepAsidePackage = 32;
 constexpr std::size_t kOffPackageType = 0x24, kOffProcess = 0xF8;
 constexpr std::uint64_t kRunningPackage = 39155;
+// Game.FindClosestReferenceOfType; test-only, so no pre-AE address.
+constexpr std::uint64_t kFindClosestReferenceOfType = 55458;
 constexpr std::uint32_t kSwingShift = 28, kSwinging = 0xFu << kSwingShift;
 constexpr std::int32_t kPathFailed = 0;
 // Units the player moves in a tick that count as walking.
@@ -109,6 +116,8 @@ constexpr float kTalkReach = 200.0f;
 // A placement of the player this near, outdoors, is a SetPos and not a teleport.
 constexpr float kNudgeReach = 1500.0f;
 constexpr float kTalkStandOff = 80.0f;
+// How far round the player `take <base>` looks for a dropped item.
+constexpr float kPickUpReach = 500.0f;
 constexpr int kMoveLandTicks = 30;
 
 struct Calls {
@@ -118,6 +127,8 @@ struct Calls {
     RefBoolFn is3DLoaded = nullptr;
     ActivateFn activate = nullptr;
     AddItemFn addItem = nullptr;
+    ClosestRefFn closestRef = nullptr;
+    ItemCountFn itemCount = nullptr;
     void** equipManager = nullptr;
     EquipObjectFn equipObject = nullptr;
     ExtraListFn inventoryChanges = nullptr;
@@ -179,6 +190,8 @@ struct Walk {
 };
 
 Walk g_walk;
+// Whether the walk under way is a `steer`, which the Morrowind part's controls make.
+bool g_steering = false;
 
 template <typename T>
 T At(void* base, std::size_t offset) {
@@ -340,9 +353,20 @@ bool Activate(const std::string& id) {
     return true;
 }
 
+// An item BASE names the nearest one lying within reach (a slain actor's dropped weapon): the player picks it up
+// by activating it. A reference goes straight into the player's bags.
 void Take(const std::string& id) {
     void* ref = RefNamed(id);
     void* player = Player();
+    if (ref && player && At<std::uint8_t>(ref, kFormType) != kFormTypeReference) {
+        float at[3] = {};
+        RefPosition(player, at);
+        void* lying = g_c.closestRef ? g_c.closestRef(g_api.vm, 0, nullptr, ref, at[0], at[1], at[2], kPickUpReach)
+                                     : nullptr;
+        Log("test: %s of %s", lying ? "picks up the nearest" : "no loose reference within reach", id.c_str());
+        if (lying) g_c.activate(g_api.vm, 0, lying, player, false);
+        return;
+    }
     if (ref && player && g_c.addItem) g_c.addItem(g_api.vm, 0, player, ref, 1, false);
 }
 
@@ -359,13 +383,17 @@ void* StackList(void* actor, void* item) {
 
 // The player equips `id` (an item base) from their own inventory as a click in the Inventory Menu does: with the
 // stack's ExtraDataList, so the item's own script hears OnEquipped, and not queued (0x6ca7de passes 0): a queued
-// equip of a MISC is lost.
+// equip of a MISC is lost. An item the player does not own is in no menu: equipping it would only empty the hand.
 void Equip(const std::string& id) {
     void* item = RefNamed(id);
     void* player = Player();
     void* manager = g_c.equipManager ? *g_c.equipManager : nullptr;
     if (!item || !player || !manager || !g_c.equipObject || !g_c.inventoryChanges) {
         Log("test: equip %s NOT sent", id.c_str());
+        return;
+    }
+    if (g_c.itemCount && g_c.itemCount(g_api.vm, 0, player, item) <= 0) {
+        Log("test: equip %s NOT sent: the player has none", id.c_str());
         return;
     }
     if (UseItem(item)) {
@@ -442,35 +470,39 @@ bool AskIn(const std::string& topic) {
 
 // The list a click was made in, the topic clicked, and the ticks since: Skyrim keeps showing it while the answer plays.
 void** g_clickedList = nullptr;
+std::vector<std::string> g_clickedTexts;
 std::string g_clickedTopic;
 int g_staleTicks = 0;
 
-// Ticks an ask waits for the list it last clicked in to be replaced before clicking anyway.
+// Ticks an ask waits for the list it last clicked in to be replaced before clicking anyway: the topic just clicked
+// again, and any other.
 constexpr int kRebuildTicks = 300;
+constexpr int kOtherTopicTicks = 20;
 
 // Whether the listed topics are still the ones the last click was made in (the answer still playing).
-bool ListNotRebuilt(void** head) {
-    if (!g_clickedList || head != g_clickedList) {
+bool ListNotRebuilt(void** head, int most) {
+    if (!g_clickedList || head != g_clickedList || Topics() != g_clickedTexts) {
         if (g_clickedList) Log("test: the topic list was rebuilt %d ticks after the click", g_staleTicks);
         g_clickedList = nullptr;
         return false;
     }
-    if (++g_staleTicks < kRebuildTicks) return true;
-    Log("test: the topic list was not rebuilt within %d ticks -- asking in it", kRebuildTicks);
+    if (++g_staleTicks < most) return true;
+    Log("test: the topic list was not rebuilt within %d ticks -- asking in it", most);
     g_clickedList = nullptr;
     return false;
 }
 
-// The listed topic whose text is `topic` (any case), else the one topic containing it. Asking the topic
-// just clicked again waits out the list that click was made in, as a player waits for the answer: the
-// old list still shows it (the psych test's repeated "No opinion."). Any other ask clicks at once.
+// The listed topic whose text is `topic` (any case), else the one topic containing it. An ask waits out the list the
+// last click was made in, as a player waits for the answer: the old list still shows it (the psych test's repeated
+// "No opinion."), or shows its text on another topic (Redguard's Joto, whose words change places every round).
 bool Ask(const std::string& topic) {
     void* manager = g_c.topicManager ? *g_c.topicManager : nullptr;
     void** head = manager ? FirstListedTopic(manager) : nullptr;
-    if (Lower(topic) == g_clickedTopic && ListNotRebuilt(head)) return false;
+    if (ListNotRebuilt(head, Lower(topic) == g_clickedTopic ? kRebuildTicks : kOtherTopicTicks)) return false;
     g_clickedList = nullptr;
+    std::vector<std::string> listed = Topics();
     const bool clicked = AskIn(topic);
-    if (clicked) g_clickedList = head, g_clickedTopic = Lower(topic), g_staleTicks = 0;
+    if (clicked) g_clickedList = head, g_clickedTexts = std::move(listed), g_clickedTopic = Lower(topic), g_staleTicks = 0;
     return clicked;
 }
 
@@ -585,18 +617,28 @@ bool FadedIn(void* actor) {
     return !fadeNode || At<float>(fadeNode, kOffCurrentFade) >= 1.0f;
 }
 
-// Logs what the NPC a step watches (`follow`, `approach`, `hear`) does, each time its package or combat state changes.
+// Logs what the NPC a step watches (`follow`, `approach`, `hear`) does, each time its package or combat state changes or it
+// has gone another 64 units: where it is and how far from the player.
 void NoteDoing(const std::string& id, void* actor) {
     static std::string last;
+    static float at[2];
     if (!actor || At<std::uint8_t>(actor, kFormType) != kFormTypeActor || actor == Player()) return;
     if (!g_c.currentPackage || !g_c.combatState) return;
     void* pack = g_c.currentPackage(g_api.vm, 0, actor);
     char doing[96];
     std::snprintf(doing, sizeof doing, "%s runs PACK %08X, combat state %d", id.c_str(), pack ? At<std::uint32_t>(pack, kFormID) : 0,
                   g_c.combatState(g_api.vm, 0, actor));
-    if (last == doing) return;
+    const auto place = [](void* ref) {  // the position follows the last angle
+        return reinterpret_cast<const float*>(static_cast<std::uint8_t*>(ref) + ids::kOffRefRotZ + sizeof(float));
+    };
+    const float x = place(actor)[0], y = place(actor)[1];
+    const float* player = place(Player());
+    if (last == doing && std::hypot(x - at[0], y - at[1]) < 64.0f) return;
     last = doing;
-    Log("test: %s", doing);
+    at[0] = x;
+    at[1] = y;
+    Log("test: %s, at (%.0f, %.0f), %.0f from the player", doing, x, y,
+        std::hypot(x - player[0], y - player[1]));
 }
 
 // `hear`: a player waiting for someone looks round when they come up. The engine holds a force greet back until
@@ -746,6 +788,11 @@ void RequestPath(void* player) {
 }
 
 void WalkStop() {
+    if (g_steering) {
+        g_steering = false;
+        PeerCalls().steerStop();
+        return;
+    }
     SetPlayerDriven(false);
     if (g_walk.marker && g_c.deleteRef) g_c.deleteRef(g_api.vm, 0, g_walk.marker);
     g_walk = Walk{};
@@ -824,6 +871,10 @@ bool PastFollower(void* player) {
 
 // Whether the walk has arrived, which ends it.
 bool WalkDone() {
+    if (g_steering) {
+        g_steering = !PeerCalls().steerDone();
+        return !g_steering;
+    }
     void* player = Player();
     if (!player) return false;
     if (g_walk.settleTicks > 0) {
@@ -848,6 +899,14 @@ bool Pick(const std::string& name) {
     }
     return false;
 }
+
+// `steer x y z [walk]`: the player goes there at the controls, up stairs the engine's pathing knows no way on.
+void Steer(float x, float y, float z, bool walking) {
+    g_steering = PeerCalls().steer && PeerCalls().steerDone && PeerCalls().steerStop;
+    if (g_steering) PeerCalls().steer(x, y, z, walking);
+}
+
+bool WalkStuck() { return g_steering && PeerCalls().steerStuck && PeerCalls().steerStuck(); }
 
 // `pace <speed>`: the Morrowind part's frame governor steers every converted game, so the speed is set there.
 void Pace(float speed) {
@@ -886,39 +945,17 @@ void Sneak() {
     else Log("test: no sneak -- Actor.StartSneaking did not resolve");
 }
 
-// The vtable of the class whose MSVC RTTI name is `rtti` in the game exe, found through its type descriptor and
-// complete object locator: the same on every exe build. 0 when absent.
-std::uintptr_t VtableNamed(const char* rtti) {
-    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + At<std::int32_t>(
-        reinterpret_cast<void*>(base), 0x3c));
-    const std::size_t size = nt->OptionalHeader.SizeOfImage;
-    const auto* image = reinterpret_cast<const char*>(base);
-    const std::size_t length = std::strlen(rtti) + 1;
-    std::uint32_t descriptor = 0;
-    for (std::size_t i = 0x10; i + length < size && !descriptor; i += 8) {
-        if (std::memcmp(image + i, rtti, length) == 0) descriptor = static_cast<std::uint32_t>(i - 0x10);
-    }
-    std::uintptr_t locator = 0;
-    for (std::size_t i = 0; descriptor && i + 24 < size && !locator; i += 4) {
-        const auto* col = reinterpret_cast<const std::uint32_t*>(image + i);
-        if (col[0] == 1 && col[1] == 0 && col[3] == descriptor && col[5] == i) locator = base + i;
-    }
-    for (std::size_t i = 0; locator && i + 16 < size; i += 8) {
-        if (*reinterpret_cast<const std::uintptr_t*>(image + i) == locator) return base + i + 8;
-    }
-    return 0;
-}
-
 // `press`'s controls: controlmap user event, its keyboard scan code or mouse button, and the device (1 the mouse).
 struct Control {
     const char* event;
     std::uint32_t key;
     std::uint32_t device = 0;
 };
+constexpr std::uint32_t kJumpKey = 0x39;
 constexpr Control kControls[] = {{"Forward", 0x11}, {"Back", 0x1F}, {"Strafe Left", 0x1E},
-                                 {"Strafe Right", 0x20}, {"Jump", 0x39}, {"Ready Weapon", 0x13},
-                                 {"Right Attack/Block", 0, 1}};
+                                 {"Strafe Right", 0x20}, {"Jump", kJumpKey}, {"Ready Weapon", 0x13},
+                                 {"Right Attack/Block", 0, 1}, {"Quick Inventory", 0x17},
+                                 {"Sprint", 0x38}};
 
 // A ButtonEvent as the engine lays one out (ids::kInputEventSource).
 struct ButtonEvent {
@@ -957,6 +994,7 @@ bool SendControl(const std::string& control, bool down, float held) {
     if (!names[k]) names[k] = new FixedString(known->event);
     events[k] = ButtonEvent{vtable, known->device, 0, nullptr, names[k]->ptr, known->key, 0, down ? 1.0f : 0.0f, held};
     cells[k] = &events[k];
+    if (down && held == 0.0f && known->key == kJumpKey) JumpHighAsInPlay();
     void* const from = *source;
     void** sinks = At<void**>(from, 0);
     const std::uint32_t count = At<std::uint32_t>(from, ids::kOffSinkCount);
@@ -982,46 +1020,175 @@ bool HoldForward(bool down) {
     return true;
 }
 
-// The strafe held (-1 left, 1 right, 0 none): HeldTick writes it to the movement axis
-// each millisecond, as the input sink zeroes the axis each frame and one event a tick left most of a rope's pumps
-// unseen (rg-149; rg-3's swing was pumped by holding the axis).
-float g_strafe = 0.0f;
-// PlayerControls' movement axis, x (mw::ids::kOffPlayerControlsMoveX, whose header cannot sit beside tes/ids.h).
-constexpr std::size_t kOffPlayerControlsMoveX = 0x24;
+// The movement axes held by strafe (x: -1 left, 1 right) and Back (y: -1); 0 none. Written right after the player's
+// controls took each frame's input, as a held key's own event is: the sink zeroes the axes first, and a write from a
+// timer between frames was zeroed before the physics step read it (2 of 16 pumps of a rope seen, 2026-12-23).
+float g_held[2] = {};
+// PlayerControls' movement axes (mw::ids::kOffPlayerControlsMoveX and MoveY, whose header cannot sit beside tes/ids.h).
+constexpr std::size_t kOffPlayerControlsMove = 0x24;
 
-// Each millisecond (about each frame of a --fast game): the strafe held, and a control `press` sends the first frame
-// the player's position passes a value (`Jump@x<-9690`), as a runner tick (about 0.8 s of game) is too coarse for a
-// jump at a ledge's end (rg-146).
+using ProcessInputFn = std::int32_t (*)(void* controls, void* const* events, void* source);
+ProcessInputFn g_processInput = nullptr;
+
+std::int32_t ProcessInputHook(void* controls, void* const* events, void* source) {
+    const std::int32_t result = g_processInput(controls, events, source);
+    float* move = reinterpret_cast<float*>(static_cast<std::uint8_t*>(controls) + kOffPlayerControlsMove);
+    for (int axis = 0; axis < 2; ++axis) {
+        if (g_held[axis] != 0.0f) move[axis] = g_held[axis];
+    }
+    return result;
+}
+
+// Puts ProcessInputHook on the player's controls, once.
+void HookInput() {
+    std::uint8_t* controls = g_processInput ? nullptr : PlayerControls();
+    if (!controls) return;
+    // The original first: the game may process input the moment the slot is patched.
+    void** const vtable = At<void**>(controls, 0);
+    g_processInput = reinterpret_cast<ProcessInputFn>(vtable[ids::kProcessEventSlot]);
+    PatchVtableSlot(vtable, ids::kProcessEventSlot, reinterpret_cast<void*>(&ProcessInputHook), "PlayerControls input");
+}
+
+// Each millisecond (about each frame of a --fast game): a control `press` sends the first frame the player's position
+// passes a value (`Jump@x<-9690`), as a runner tick (about 0.8 s of game) is too coarse for a jump at a ledge's end
+// (rg-146); with `/300` only a crossing at 300 units a second or more, so a swing is pumped until it is fast enough.
+// The speed is over the last kSpeedFrames positions (none before all are read): the clock is read up to a frame off its position, and one frame's
+// way read a swing of 249 as over 300 (r244), one of 295 as over 420 (r290).
+constexpr int kSpeedFrames = 4;
 struct Trigger {
-    std::string control;
+    const void* ref = nullptr;  // the object whose position counts (`Forward@009D4A5D.x>-20`); none: the player's
     int axis = -1;
     bool below = true;
     float value = 0.0f;
+    float speed = 0.0f;
     bool sent = false;
+    float last[kSpeedFrames] = {};  // the positions before this frame's, newest first, and the game times they were read at (0: none yet)
+    std::uint64_t lastMs[kSpeedFrames] = {};
 };
-Trigger g_trigger;
+// By the control's name: the ones that go down at a position, and the movement ones held only until the player passes a
+// value (`Forward!z>-175`: up a rope to that height), `sent` once it was let go.
+std::map<std::string, Trigger> g_triggers;
+std::map<std::string, Trigger> g_stops;
 
-void HeldTick() {
-    std::uint8_t* controls = g_strafe != 0.0f ? PlayerControls() : nullptr;
-    if (controls) *reinterpret_cast<float*>(controls + kOffPlayerControlsMoveX) = g_strafe;
-    if (g_trigger.axis < 0 || g_trigger.sent) return;
-    auto* player = static_cast<const std::uint8_t*>(Player());
-    if (!player) return;
-    const float at = *reinterpret_cast<const float*>(player + ids::kOffRefRotZ + 4 + 4 * g_trigger.axis);
-    if (g_trigger.below ? at >= g_trigger.value : at <= g_trigger.value) return;
-    g_trigger.sent = true;
-    g_pressedAt.emplace(g_trigger.control, GetTickCount64());
-    Log("test: pressing %s at %.0f", g_trigger.control.c_str(), at);
-    SendControl(g_trigger.control, true, 0.0f);
+// `Pump`: strafe left and right in turn, as a player swings on a rope (Redguard), changing sides every kPumpMs of game,
+// until the control armed beside it goes down.
+constexpr std::uint64_t kPumpMs = 1200;
+bool g_pump = false;
+
+// Whether the armed control goes down now: the player came past the value since the last frame, fast enough. With
+// `startsPast`, also when the player starts past it: a walk that stopped a step further on spoils no run-up.
+bool Crossed(Trigger& t, float at, bool startsPast) {
+    const std::uint64_t now = GameMs();
+    if (at == t.last[0] && t.lastMs[0]) return false;
+    const bool shortOf = t.lastMs[0] ? (t.below ? t.last[0] >= t.value : t.last[0] <= t.value) : startsPast;
+    const bool past = t.below ? at < t.value : at > t.value;
+    constexpr int kOldest = kSpeedFrames - 1;
+    const bool timed = t.lastMs[kOldest] && now > t.lastMs[kOldest];
+    const float speed = timed ? std::fabs(at - t.last[kOldest]) * 1000.0f / static_cast<float>(now - t.lastMs[kOldest]) : 0.0f;
+    std::copy_backward(t.last, t.last + kOldest, t.last + kSpeedFrames);
+    std::copy_backward(t.lastMs, t.lastMs + kOldest, t.lastMs + kSpeedFrames);
+    t.last[0] = at;
+    t.lastMs[0] = now;
+    return shortOf && past && speed >= t.speed;
 }
 
-// Arms `name@<x|y|z><'<'|'>'><value>` for HeldTick; false when the condition does not parse.
-bool Arm(const std::string& name, const std::string& condition) {
+// The position of `ref` (the player with none) on `axis` (0 x, 1 y, 2 z).
+bool PlaceOf(const void* ref, int axis, float* at) {
+    auto* placed = static_cast<const std::uint8_t*>(ref ? ref : Player());
+    if (placed) *at = *reinterpret_cast<const float*>(placed + ids::kOffRefRotZ + 4 + 4 * axis);
+    return placed != nullptr;
+}
+
+// Moves a control: movement by its axis (Forward by Auto-Move), and any other than Forward by its own event too.
+bool Move(const std::string& control, bool down, float held) {
+    const std::string name = Lower(control);
+    if (name == "forward") return HoldForward(down);
+    const bool back = name == "back";
+    if (back || name == "strafe left" || name == "strafe right") {
+        HookInput();
+        g_held[back] = !down ? 0.0f : name == "strafe right" ? 1.0f : -1.0f;
+    }
+    return SendControl(control, down, held);
+}
+
+// Lets each control held until a position go once it is down and the player is past it.
+void StopTick() {
+    for (auto& [name, stop] : g_stops) {
+        float at = 0.0f;
+        const auto armed = g_triggers.find(name);
+        if (stop.sent || (armed != g_triggers.end() && !armed->second.sent) || !PlaceOf(stop.ref, stop.axis, &at)) continue;
+        if (stop.below ? at >= stop.value : at <= stop.value) continue;
+        stop.sent = true;
+        Move(name, false, 0.0f);
+        Log("test: letting go of %s at %.0f", name.c_str(), at);
+    }
+}
+
+// The glides tick 30 times a real second, 0.8 s of game time apart at 25x: here once per tick's worth of game time,
+// and with them the silence after a line that was cut short.
+// See: docs/commentary/headless_testing.md#glides-tick-on-game-time
+void GlideOnGameTime() {
+    static unsigned last = 0;
+    if (GameMs() - last < static_cast<unsigned>(kTickMs)) return;
+    last = GameMs();
+    TickSpins();
+    StartVoicesOnGameTime(last);
+    if (!Talking()) EndCutVoices(last);
+}
+
+// Logs the way of the player under a `press`, a point each kTraceMs of game, with the game step a frame makes.
+void TraceFlight() {
+    constexpr std::uint64_t kTraceMs = 150;
+    static std::uint64_t last = 0;
+    float at[3] = {};
+    if (g_pressedAt.empty() || GameMs() - last < kTraceMs) return;
+    last = GameMs();
+    for (int axis = 0; axis < 3; ++axis) PlaceOf(nullptr, axis, &at[axis]);
+    Log("test: at (%.0f, %.0f, %.0f) step %.0f ms", at[0], at[1], at[2], FrameStepMs());
+    for (const auto& [name, trigger] : g_triggers) {
+        float to[3] = {};
+        if (!trigger.ref) continue;
+        for (int axis = 0; axis < 3; ++axis) PlaceOf(trigger.ref, axis, &to[axis]);
+        Log("test: from what %s waited for: (%.0f, %.0f, %.0f)", name.c_str(), at[0] - to[0], at[1] - to[1], at[2] - to[2]);
+    }
+}
+
+void HeldTick() {
+    GlideOnGameTime();
+    TraceFlight();
+    StopTick();
+    if (g_pump) g_held[0] = GameMs() / kPumpMs % 2 ? 1.0f : -1.0f;
+    for (auto& [name, trigger] : g_triggers) {
+        float at = 0.0f;
+        if (trigger.sent || !PlaceOf(trigger.ref, trigger.axis, &at) || !Crossed(trigger, at, !trigger.ref && !trigger.speed)) continue;
+        trigger.sent = true;
+        if (g_pump) g_held[0] = 0.0f;
+        g_pump = false;
+        g_pressedAt.emplace(name, GetTickCount64());
+        Log("test: pressing %s at %.0f", name.c_str(), at);
+        Move(name, true, 0.0f);
+    }
+}
+
+// Arms `name@[<ref>.]<x|y|z><'<'|'>'><value>[/<speed>]` (or `name!...`) for HeldTick in `triggers`, once per press;
+// false when the condition does not parse.
+bool Arm(std::map<std::string, Trigger>& triggers, const std::string& name, const std::string& written) {
+    const std::size_t dot = written.find_first_not_of("0123456789abcdefABCDEF");
+    const bool other = dot != std::string::npos && dot > 0 && written[dot] == '.';
+    const std::string condition = other ? written.substr(dot + 1) : written;
+    const void* ref = other ? RefNamed(written.substr(0, dot)) : nullptr;
+    if (other && !ref) return false;
     const std::size_t axis = std::string("xyz").find(condition.empty() ? ' ' : condition[0]);
     if (axis == std::string::npos || condition.size() < 3 || (condition[1] != '<' && condition[1] != '>')) return false;
-    if (g_trigger.axis < 0) Log("test: %s armed for %s", name.c_str(), condition.c_str());
-    g_trigger = Trigger{name, static_cast<int>(axis), condition[1] == '<', std::strtof(condition.c_str() + 2, nullptr),
-                        g_trigger.sent && g_trigger.control == name};
+    if (triggers.count(name)) return true;
+    Log("test: %s armed for %s", name.c_str(), condition.c_str());
+    char* end = nullptr;
+    Trigger& trigger = triggers[name];
+    trigger.ref = ref;
+    trigger.axis = static_cast<int>(axis);
+    trigger.below = condition[1] == '<';
+    trigger.value = std::strtof(condition.c_str() + 2, &end);
+    trigger.speed = *end == '/' ? std::strtof(end + 1, nullptr) : 0.0f;
     return true;
 }
 
@@ -1036,29 +1203,49 @@ bool Press(const std::string& controls, bool down) {
         const std::size_t plus = (std::min)(controls.find('+', at), controls.size());
         std::string control = controls.substr(at, plus - at);
         at = plus + 1;
+        // `Forward@z>-470!x<-5325` goes down past the first position and is let go past the second.
+        const std::size_t stop = control.find('!');
+        const std::string until = stop == std::string::npos ? "" : control.substr(stop + 1);
+        if (stop != std::string::npos) control.resize(stop);
         const std::size_t mark = control.find('@');
+        const std::string name = control.substr(0, mark);
+        if (!until.empty() && down) known = Arm(g_stops, name, until) && known;
+        const auto limit = g_stops.find(name);
+        const bool stopped = limit != g_stops.end() && limit->second.sent;
+        if (!down) g_stops.erase(name);
         if (mark != std::string::npos) {
             const std::string condition = control.substr(mark + 1);
             control.resize(mark);
             if (down) {
-                known = Arm(control, condition) && known;
+                known = Arm(g_triggers, control, condition) && known;
                 continue;
             }
-            const bool sent = g_trigger.sent;
-            g_trigger = Trigger{};
+            const auto armed = g_triggers.find(name);
+            const bool sent = armed != g_triggers.end() && armed->second.sent;
+            g_triggers.erase(name);
             if (!sent) continue;
         }
+        if (down && stopped) continue;
         if (down && g_pressedAt.emplace(control, now).second) Log("test: pressing %s", control.c_str());
         // Read before sending: the first send's vtable scan outlasted a 15.6 ms clock tick, so its first event
         // went out held, which jumps nothing (a jump is a press held 0 s; 1 run in 3 never jumped, rg-70).
         const auto went = g_pressedAt.find(control);
         const float held = went == g_pressedAt.end() ? 0.0f : (now - went->second) / 1000.0f;
-        const std::string name = Lower(control);
-        if (name == "strafe left" || name == "strafe right") g_strafe = down ? (name == "strafe left" ? -1.0f : 1.0f) : 0.0f;
-        known = (name == "forward" ? HoldForward(down) : SendControl(control, down, held)) && known;
+        if (Lower(control) == "pump") {
+            HookInput();
+            g_pump = down && std::none_of(g_triggers.begin(), g_triggers.end(), [](const auto& t) { return t.second.sent; });
+            if (!down) g_held[0] = 0.0f;
+            continue;
+        }
+        known = Move(control, down, held) && known;
     }
     if (!down) g_pressedAt.clear();
     return known;
+}
+
+// Whether the armed control has not gone down yet.
+bool PressWaits() {
+    return std::any_of(g_triggers.begin(), g_triggers.end(), [](const auto& t) { return !t.second.sent; });
 }
 
 // A step's reference for the Morrowind part: its runtime FormID, 0 for the player.
@@ -1069,6 +1256,10 @@ std::uint32_t RuntimeId(const std::string& id) {
 // `follow`: the Morrowind part's own position, distance and placement calls, as its cases use.
 float Position(const std::string& ref, int axis) {
     if (axis == 0) NoteDoing(ref, RefNamed(ref));
+    if (axis == 3) {
+        const auto* placed = static_cast<const std::uint8_t*>(RefNamed(ref));
+        return placed ? *reinterpret_cast<const float*>(placed + ids::kOffRefRotZ) : 0.0f;
+    }
     const auto position = PeerCalls().position;
     return position ? position(RuntimeId(ref), axis) : 0.0f;
 }
@@ -1127,6 +1318,15 @@ bool FreeLeader(const std::string& id) {
     return true;
 }
 
+// See: docs/commentary/headless_testing.md#a-leader-held-by-a-long-step
+bool OnPath(const std::string& id) {
+    void* actor = RefNamed(id);
+    const auto combatTarget = PeerCalls().combatTarget;
+    if (!actor || At<std::uint8_t>(actor, kFormType) != kFormTypeActor || !combatTarget || combatTarget(actor)) return false;
+    char* arbiter = PathArbiter(actor);
+    return arbiter && At<std::int32_t>(arbiter, kOffPathState) == kPathFollowing;
+}
+
 void HookSubtitles() {
     const std::uintptr_t add = Resolve("SubtitleManager::AddSubtitle", ids::kAddSubtitle, nullptr);
     g_c.addSubtitle = reinterpret_cast<AddSubtitleFn>(add);
@@ -1148,6 +1348,8 @@ bool ResolveCalls() {
     Bind(g_c.is3DLoaded, "ObjectReference.Is3DLoaded", ids::kRefIs3DLoaded);
     Bind(g_c.activate, "ObjectReference.Activate", ids::kRefActivate);
     Bind(g_c.addItem, "ObjectReference.AddItem", ids::kRefAddItem);
+    Bind(g_c.closestRef, "Game.FindClosestReferenceOfType", kFindClosestReferenceOfType);
+    Bind(g_c.itemCount, "ObjectReference.GetItemCount", ids::kRefGetItemCount);
     Bind(g_c.equipManager, "ActorEquipManager singleton", ids::kEquipManagerSingleton);
     Bind(g_c.equipObject, "ActorEquipManager::EquipObject", ids::kEquipObject);
     Bind(g_c.inventoryChanges, "ExtraDataList::GetInventoryChanges", ids::kExtraListInventoryChanges);
@@ -1224,6 +1426,7 @@ void InstallTestRunner() {
     game.setPace = Pace;
     game.sneak = Sneak;
     game.press = Press;
+    game.pressWaits = PressWaits;
     game.killPlayerAttackers = KillPlayerAttackers;
     game.punch = Punch;
     game.strike = Strike;
@@ -1236,6 +1439,7 @@ void InstallTestRunner() {
     game.placeHere = PlaceHere;
     game.nudge = Nudge;
     game.freeLeader = FreeLeader;
+    game.onPath = OnPath;
     game.talkingWith = TalkingWith;
     game.dismissNotice = DismissNotice;
     game.talkClicks = 2;
@@ -1246,11 +1450,17 @@ void InstallTestRunner() {
     game.followBehind = 1.0f;
     game.moveLanding = MoveLanding;
     game.walkDone = WalkDone;
+    game.steer = Steer;
+    game.steerThen = [](float x, float y, float z) {
+        if (g_steering && PeerCalls().steerThen) PeerCalls().steerThen(x, y, z);
+    };
+    game.walkStuck = WalkStuck;
     game.walkStop = WalkStop;
     game.spoken = Spoken;
     game.gameMs = GameMs;
     HookSubtitles();
     InstallListLockGuard();
+    InstallPathQueueLimit();
     KeepActorsUnfaded();
     test::SetTestBackend(game);
     const bool ticking = StartMainThreadTick(kTickMs, test::TickTestRunner) && StartMainThreadTick(1, HeldTick);

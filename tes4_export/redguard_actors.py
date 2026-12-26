@@ -19,7 +19,7 @@ from .record_types.morrowind_actors import RACE_FORMIDS
 from .redguard_creatures import own_lines, place_corpses, wear_lines
 from .redguard_crime import TOWN_GUARDS, guard_lines
 from .redguard_scene import to_skyrim_dir
-from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
+from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE, tests_own
 from .redguard_items import export_items
 from .redguard_script import proper_nouns
 from .redguard_rig import RIGGED, rig_id, write_rig
@@ -108,23 +108,26 @@ class People:
         self.table = run.table
         self.attr = {n: i for i, n in enumerate(attribute_names(
             run.library.files.read('soup386/soup386.def').decode('latin1')))}
-        self.made, self.placed, self.colors, self.voices = {}, set(), {}, {}
+        self.made, self.colors, self.voices = {}, {}, {}
         self.items, self.nouns = {}, set()
+        #: The people whose script, or a double's, tests its own death (Vandar's yields after it), in any scene.
+        self.mortal = set()
+        #: {scene: {script: Actor}}, and each script's Actor in the first scene that lists it.
+        self.scenes, self.own = {}, {}
 
     def value(self, actor: Actor, name: str) -> int:
         """An attribute's starting value (0 when the actor has none)."""
         index = self.attr[name]
         return actor.attrs[index] if index < len(actor.attrs) else 0
 
-    def entry_for(self, script: str, scene: str):
-        """(table entry, kind or None) for a script placed in `scene`, or None when it is not placed there."""
-        double = self.table['doubles'].get(script)
-        if double is not None:
-            return self.table['people'][double], None
-        person = self.table['people'].get(script)
+    def entry_for(self, script: str):
+        """(table entry, kind or None) for an actor's script, or None when the table does not place it.
+
+        See: docs/commentary/tes4_export_redguard.md#doubles
+        """
+        person = self.table['people'].get(self.table['doubles'].get(script, script))
         if person is not None:
-            home_ok = person.get('home', scene) == scene
-            return (person, None) if home_ok and script not in self.placed else None
+            return person, None
         kind = next((k for k in self.table['kinds'] + self.table['creatures'] if script.startswith(k['prefix'])), None)
         return (kind, kind) if kind else None
 
@@ -190,7 +193,7 @@ def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Acto
     """An NPC's keys: name, race, sex, stats from its attributes, weapon, outfit and face."""
     data, kind = entry
     female = is_female(people, data, actor)
-    flags = (FEMALE if female else 0) | (ESSENTIAL if kind is None and data.get('essential', True) else 0)
+    flags = (FEMALE if female else 0) | (ESSENTIAL if kind is None and data.get('essential', True) and script not in people.mortal else 0)
     health = people.value(actor, 'attr_health')
     lines = [f'EditorID=RG{script}', f'FULL={escape_value(data["name"])}',
              f'RNAM.Race={RACE_FORMIDS[data["race"]]:08X}', f'ACBS.Flags={flags | NO_RUMORS}',
@@ -252,22 +255,22 @@ def person_doubles(table: dict, actors: list) -> dict:
 def place_people(run, scene: str, site, people: People) -> None:
     """Every person and generic actor `scene` stands, as NPC_ records (made once) and ACHR references."""
     library = run.library
-    actors = scene_actors(library.files.read(f'maps/{scene}.RGM'), library.scene(scene).sections)
+    actors = people.scenes[scene]
     for index, item in enumerate(library.scene(scene).objects):
         script = item.script.upper()
-        entry = people.entry_for(script, scene) if item.kind == ACTOR_KIND and not item.model else None
+        entry = people.entry_for(script) if item.kind == ACTOR_KIND and not item.model else None
         if entry is None or script not in actors:
             continue
         key = people.table['doubles'].get(script, script)
         if key not in people.made and 'template' in entry[0]:
             people.made[key] = _creature(run, entry[0])
         elif key not in people.made:
+            own = people.own.get(key, actors[script])
             people.made[key] = run.form_id(f'npc_:{key}')
-            people.voices[key] = (entry[0]['race'], is_female(people, entry[0], actors[script]))
-            run.out['NPC_'].append((people.made[key], npc_lines(people, key, scene, entry, actors[script])))
+            people.voices[key] = (entry[0]['race'], is_female(people, entry[0], own))
+            run.out['NPC_'].append((people.made[key], npc_lines(people, key, scene, entry, own)))
             _dress(run, people.made[key], key, entry[1])
         people.made[script], people.voices[script] = people.made[key], people.voices.get(key)
-        people.placed.add(script)
         _place_actor(run, site, (scene, index), people.made[script], item, actors[script])
 
 
@@ -324,7 +327,7 @@ def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None
 
 
 def export_people(run, sites: dict) -> People:
-    """Weapons, then every scene's people in WORLD.INI order (a person lives in the first scene listing them)."""
+    """Weapons, then every scene's people in WORLD.INI order (a person stands in every scene that lists them)."""
     items = load_item_ini(run.library.files.read('item.ini').decode('latin1'))
     weapons = export_weapons(run, items)
     people = People(run, weapons)
@@ -337,6 +340,13 @@ def export_people(run, sites: dict) -> People:
     run.out['NPC_'].append((people.made[CYRUS], [f'EditorID=RG{CYRUS}', 'FULL=Cyrus',
                                                  f'RNAM.Race={RACE_FORMIDS["redguard"]:08X}', 'ACBS.Flags=0']))
     order = sorted(sites, key=lambda s: min(m.map_id for m in run.library.world_ini.maps.values() if m.scene == s))
+    dead = run.library.function_id('isDead')
+    people.mortal = {people.table['doubles'].get(name, name) for scene in order for name, program in run.library.scripts(scene)[0].items()
+                     if tests_own(program.body, dead)}
+    people.scenes = {scene: scene_actors(run.library.files.read(f'maps/{scene}.RGM'), run.library.scene(scene).sections)
+                     for scene in order}
+    for actors in people.scenes.values():
+        people.own = actors | people.own
     for scene in order:
         place_people(run, scene, sites[scene], people)
         place_corpses(run, scene, sites[scene], partial(_creature, run))

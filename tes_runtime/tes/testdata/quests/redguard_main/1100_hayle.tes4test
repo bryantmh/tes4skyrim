@@ -1,0 +1,214 @@
+# Redguard (Redguard.esm): Save Hayle's Soul (UESP). Avik the snake charmer tells of the murdered Yokudan lad; his
+# brother Coyle tells of the starstones; the observatory's telescope, mended with the Dwarven gear, shows the Serpent.
+
+# "To talk to him, select gold as your current item and tip him ... Ask him about Stros M'Kai and the murders ... This
+# unlocks the topic 'Yokudan Lad'."
+case hayle_avik
+approach 00D6C1E6
+talk 00D6C1E6
+ask "How has Stros M'Kai fared under Imperial rule?"
+ask "Imperial troops have murdered people in Stros M'Kai?"
+ask "Tell me about this murdered boy."
+until 900 GetGlobalValue RGFlagHayleStory == 1
+bye
+end
+
+# "Travel to the Yokudan camp north of town and talk with the boy ... mention Hayle ... you should also figure out what
+# his mother, Saban, is doing."
+case hayle_coyle
+approach 0099D299
+talk 0099D299
+shot coyle -- Coyle and what can be asked of him
+ask "I've heard about your Brother being killed by the soldiers. I'm sorry."
+ask "Care to talk about it?"
+ask "I'm Cyrus. Again, I'm sorry about your troubles."
+until 900 GetGlobalValue RGFlagCyrusFriend == 1
+ask "What is your mother doing? Is she all right?"
+wait 60
+bye
+end
+
+# "Travel to the Observatory ... talk to Erasmo, who will tell you the telescope is broken and he needs a Dwarven gear
+# ... you now have one and he says to install the gear on the far side of the gear room."
+case observatory_erasmo
+approach 008B6094
+activate 008B6094
+until 900 player.GetInCell RGOBSERVE == 1
+wait 60
+approach 006DE019
+talk 006DE019
+ask "What do you know about the island?"
+ask "What?"
+ask "What is this place?"
+ask "What...?"
+ask "Why did Richton send you here to fix it?"
+ask "Hey, man, stop screaming."
+ask "Calm down. You look like you fixed it."
+ask "You burnt your legs in the gear room?"
+ask "You need another gear to fix the telescope?"
+ask "Here's the dwarven gear you need to fix the telescope."
+ask "I'll give it a try."
+wait 60
+bye
+shot orrery -- the orrery over Erasmo's floor
+end
+
+# "The gear room is down below and can be accessed by stepping on the button next to the large rectangular floor panel
+# ... Take the elevator down and head north down the stairs to Erasmo's room. Turn the wheel here to disable the hot
+# steam."
+case observatory_lift
+# The lift stands at the top for 2.5 seconds, 8 after he presses.
+attempt
+steer 1872 1000 3400
+steer 1852 1165 3410
+wait 9
+steer 1872 1360 3340
+wait 40
+again 8 player.GetPos z < 2900
+steer 1872 1560 2560
+steer 1880 1660 2560
+approach 00CFFC2B
+activate 00CFFC2B
+until 600 GetGlobalValue RGFlagobengine == 1
+wait 60
+end
+
+# "Head south from the elevator. Follow the narrow walkway ... climb up and around the central pillar, and jump to the
+# platform below on the other side ... Drop beneath this to reach the slot where you can insert the gear."
+case observatory_gear
+defend
+place 1872 1260 2802
+wait 2
+expect player.GetPos z > 2780
+place 1880 215 2763
+wait 2
+# The pillar's upper half, 265 over the walkway: the clamber of the original. The moving platform, an open cage,
+# sweeps the lower half; he leaps when it has just passed to the east.
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 180
+wait 1
+until 600 005A572E.GetPos x < 1100
+until 600 005A572E.GetPos x > 2130
+press 5 Jump+Forward@z>2850!y<-220
+until 60 player.GetPos y < -160
+expect player.GetPos z > 3000
+# The ledge past the pillar's neck is 20 wide: a straight run along the neck, which turns him round its corner;
+# whoever creeps slips off.
+run
+player.setangle z 90
+wait 1
+press 3 Forward!x>1915
+wait 2
+run
+player.setangle z 175
+wait 1
+press 3 Forward!y<-440
+wait 2
+expect player.GetPos z > 2990
+steer 2060 -480 3008
+expect player.GetPos z > 2990
+# A running jump beside the hot pipe down to the platform, 410 off and 330 below.
+run
+player.setangle z 180
+press 4 Forward!y<-1100+Jump@y<-560
+until 60 player.GetPos y < -1050
+until 5 player.GetPos z > 2600
+shot platform -- past the hot pipe
+steer 1900 -1380 2678
+steer 1900 -1540 2358
+wait 10
+expect player.GetPos z < 2400
+steer 1900 -1350 2358
+steer 1900 -1200 2358
+steer 1965 -1157 2358
+end
+
+case observatory_slot
+activate 0022CA23
+wait 5
+shot item -- "Use which item?"
+until 5 GetGlobalValue RGFlagobfixed == 1
+end
+
+# "A convenient elevator back upstairs is found to the south through the door." The Lord's panel is the fourth
+# from the left: standing on it swings the telescope over.
+case observatory_lord
+steer 1900 -1200 2358
+steer 1900 -1560 2358
+steer 1888 -1751 2366
+until 600 player.GetPos z > 3380
+wait 10
+place 689 1030 3420
+wait 2
+until 60 GetGlobalValue RGFlagobtelh == 4
+wait 60
+end
+
+# The telescope's own lift, then its wheel.
+case observatory_telescope
+steer 760 1080 3394
+steer 1033 1060 3394
+run
+player.setangle z 180
+wait 1
+press 3 Jump+Forward!y<935
+until 60 player.GetPos z > 3440
+shot plate -- the lift plate at the telescope's foot
+until 900 player.GetPos z > 3900
+wait 60
+steer 960 920 4110
+steer 860 990 4140
+# The wheel faces the ledge along the wall: off the platform and round it.
+steer 790 1100 4170
+steer 740 1180 4118
+steer 645 1160 4118
+activate 007D112F
+until 200 GetGlobalValue RGFlagobtelv == 2
+wait 40
+activate 007D112F
+until 200 GetGlobalValue RGFlagobtelv == 3
+wait 60
+steer 860 940 4140
+activate 00CDBB06
+wait 20
+shot page -- the Serpent beside the Lord through the telescope
+close Book Menu
+until 600 GetGlobalValue RGFlagUseTelescope == 1
+end
+
+# "Return to the Yokudans and place the starstones in the appropriate positions": the Serpent's head and tail, both on
+# the southeast edge of the sand map.
+case starstones
+approach 00A676D6
+wait 60
+steer 6914 24440 575
+activate 00A676D6
+until 900 player.GetItemCount RGItem58Starstone >= 1
+steer 6746 24400 575
+activate 0068D74F
+until 900 player.GetItemCount RGItem58Starstone >= 2
+# The script takes them 90 to 120 degrees round the map, about 205 and 245 out from its center.
+steer 6940 24400 570
+steer 6870 24335 570
+sneak
+run
+player.setangle z 116
+wait 2
+press 6 Forward!x>7050
+wait 10
+activate 00334E5F
+until 300 GetGlobalValue RGFlagrock1down == 1
+expect GetGlobalValue RGFlagrock1atlocation1 == 1
+run
+player.setangle z 151
+wait 2
+press 6 Forward!y<24232
+wait 10
+activate 00334E5F
+until 600 GetGlobalValue RGFlagGypsySolve == 1
+sneak
+wait 200
+shot placed -- both starstones lie on the map
+end

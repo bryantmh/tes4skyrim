@@ -3,6 +3,7 @@
 
 #include "game_calls_internal.h"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1002,6 +1003,8 @@ struct PendingWalk {
     bool backing = false, backedOff = false;
     // A steered walk that reached its point: the next leg's line starts there.
     bool arrived = false;
+    // The points a steered walk goes on to, in order, each in the frame that reaches the one before.
+    std::vector<std::array<float, 3>> then;
     // Times an AI walk stopped behind one of the player's followers and was carried past it.
     int pastFollowers = 0;
 };
@@ -1084,6 +1087,38 @@ void SetSteerPace(bool walking) {
     });
 }
 
+// Marks a steered walk's point reached when the player at `px`, `py` is there, and goes on to its next point.
+void ReachSteerPoint(PendingWalk& walk, float px, float py) {
+    if (walk.backing || std::hypot(px - walk.x, py - walk.y) > kSteerArrived) return;
+    if (walk.then.empty()) {
+        walk.arrived = true;
+        return;
+    }
+    Log("ai: the player is at (%g, %g, %g) and goes on to (%g, %g)", px, py,
+        RefPositionAxis(PapyrusVm(), PlayerRef(), 2), walk.then.front()[0], walk.then.front()[1]);
+    walk.startX = walk.x;
+    walk.startY = walk.y;
+    walk.x = walk.then.front()[0];
+    walk.y = walk.then.front()[1];
+    walk.z = walk.then.front()[2];
+    walk.then.erase(walk.then.begin());
+    walk.stillTicks = 0;
+    walk.backedOff = false;
+}
+
+// Aims a steered player once a frame and lets go at their point: a --fast game's tick is some 300 units of
+// running, which overshot points and swung the player from wall to wall on a stair.
+// See: docs/commentary/headless_testing.md#steering-aims-every-frame
+void SteerFrame() {
+    PendingWalk& walk = Walk();
+    void* player = PlayerRef();
+    if (!walk.steered || walk.arrived || !player) return;
+    const float px = RefPositionAxis(PapyrusVm(), player, 0), py = RefPositionAxis(PapyrusVm(), player, 1);
+    ReachSteerPoint(walk, px, py);
+    const bool back = walk.backing;
+    SteerTick(!walk.arrived, walk.startX, walk.startY, back ? walk.startX : walk.x, back ? walk.startY : walk.y);
+}
+
 // The test runner's `steer x y z`: the player goes there at the controls, in
 // first person with Auto-Move held, straight over land or water, as a player
 // crosses where no navmesh leads. A follower sees a real walk or swim. The
@@ -1101,8 +1136,13 @@ void PlayerSteerTo(float x, float y, float z, bool walking) {
     const bool chained = last.arrived && std::hypot(px - last.x, py - last.y) <= kSteerArrived;
     const float sx = chained ? last.x : px, sy = chained ? last.y : py;
     Walk() = {0, x, y, z, 0, true, px, py, 0, sx, sy};
+    static const bool aiming = StartMainThreadTick(1, SteerFrame);
+    if (!aiming) Log("ai: no main-thread tick; a steered walk keeps its first heading");
     SteerTick(true, sx, sy, x, y);
 }
+
+// Adds a point the steer under way goes on to without a stop.
+void PlayerSteerThen(float x, float y, float z) { Walk().then.push_back({x, y, z}); }
 
 // Whether the player stands within kSteerArrived of the steered point, and
 // counts the ticks it has gone without headway. The first stall turns the
@@ -1111,6 +1151,7 @@ void PlayerSteerTo(float x, float y, float z, bool walking) {
 bool ReachedSteerPoint(PendingWalk& walk) {
     void* player = PlayerRef();
     if (!player) return false;
+    if (walk.arrived) return true;
     const float px = RefPositionAxis(PapyrusVm(), player, 0);
     const float py = RefPositionAxis(PapyrusVm(), player, 1);
     if (std::hypot(px - walk.fromX, py - walk.fromY) > kSteerHeadway) {
@@ -1129,7 +1170,7 @@ bool ReachedSteerPoint(PendingWalk& walk) {
         walk.backing = false;
         walk.stillTicks = 0;
     }
-    walk.arrived = !walk.backing && std::hypot(px - walk.x, py - walk.y) <= kSteerArrived;
+    ReachSteerPoint(walk, px, py);
     return walk.arrived;
 }
 
@@ -1308,11 +1349,7 @@ bool PlayerWalkDone() {
         return true;
     }
     if (StepPastFollower(walk)) return false;
-    if (walk.steered ? !ReachedSteerPoint(walk) : !ReachedAiDestination(kPlayerId)) {
-        if (walk.backing) SteerTick(true, walk.startX, walk.startY, walk.startX, walk.startY);
-        else if (walk.steered) SteerTick(true, walk.startX, walk.startY, walk.x, walk.y);
-        return false;
-    }
+    if (walk.steered ? !ReachedSteerPoint(walk) : !ReachedAiDestination(kPlayerId)) return false;
     PlayerWalkStop();
     return true;
 }
@@ -1344,6 +1381,7 @@ void InstallAiCalls(GameHooks& hooks) {
     g_forceFirstPerson = Native<GlobalCallFn>("Game.ForceFirstPerson", ids::kGameForceFirstPerson);
     hooks.playerWalk = PlayerWalkTo;
     hooks.playerSteer = PlayerSteerTo;
+    hooks.playerSteerThen = PlayerSteerThen;
     hooks.playerWalkStuck = PlayerWalkStuck;
     hooks.playerWalkStalled = PlayerWalkStalled;
     hooks.playerWalkDone = PlayerWalkDone;

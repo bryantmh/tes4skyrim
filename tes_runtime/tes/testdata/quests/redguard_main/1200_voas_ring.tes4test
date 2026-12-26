@@ -1,0 +1,697 @@
+# Redguard (Redguard.esm): The Archmage's Ring (UESP). In behind Hallin Falls; Brother Kithral lies dead in the Goblin
+# Caverns with his journal; past the goblins' door, a teleporter, a wheel, an acid river and an ogre lies Voa's ring;
+# the journal goes to Nidal. Ledge hangs (rooms G and Q) are a Potion of Leaping or a mushroom here.
+
+# "Drop through the hole and you will enter at A, hanging from a rope. Slide down the rope": 720 over the bridge.
+case caverns_arrive
+approach 01B1D833
+activate 01B1D833
+until 900 player.GetInCell RGCAVERNS == 1
+wait 30
+expect player.GetPos z > 1000
+# He hangs on the rope, and lets go over the bridge.
+press 6 Back
+press 1 Jump
+wait 10
+expect player.GetPos z > 1000
+expect player.GetActorValue Health > 95
+shot rope -- Cyrus at the rope over the bridge
+end
+
+# "Stand roughly in the middle where the bridge dips down lowest ... walk forward and the mushroom will save your fall,
+# placing you on the lower ledge."
+case caverns_mushroom
+defend
+steer -128 -704 1080
+steer -224 -512 1081
+steer -550 -400 1021
+console tgm
+run
+player.setangle z 0
+wait 1
+# Off its side crouched, for a fall straight down: the mushroom's cap ends 110 past the bridge's edge, and a running
+# step here is 70.
+sneak
+press 6 Forward!y>-315
+sneak
+run
+player.setangle z 45
+# Thrown, he steers on to the ledge.
+press 6 Forward@z<-100!y>-40
+wait 10
+# Thrown short, he lies at the foot of the ledge's 60 high lip: a hop from there, wherever he came down.
+steer -280 -230 -293
+run
+player.setangle z 0
+wait 1
+press 3 Jump+Forward!y>20
+wait 5
+expect player.GetPos y > -60
+expect player.GetPos z < -200
+expect player.GetActorValue Health > 60
+console tgm
+shot ledge -- he stands on the lower ledge
+end
+
+# From the lower ledge down to the cave floor, and by a Potion of Leaping up to the way to F (343 up).
+case caverns_lower
+defend
+attempt
+place -64 1500 -414
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 270
+wait 1
+press 6 Jump+Forward@z>-75!x<-270
+again 4 player.GetPos z > -120
+place 200 4500 36
+wait 2
+expect player.GetPos z > 0
+shot wall -- the wall Cyrus hung along, over the tunnel to H
+end
+
+# "Grab onto the ledge in the wall and move sideways to the right": the slit is too low to stand in, and a Potion of
+# Leaping carries a running jump past it, over the tunnel to H.
+case caverns_wall_ledge
+defend
+# The leap ends on the shelf under the wall he hung along (docs/commentary/tes4_export_redguard.md#shelves).
+steer 200 4380 30
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 78
+wait 1
+press 8 Forward!x>1200+Jump@x>360
+expect player.GetPos z > -130
+expect player.GetPos x > 1000
+steer 1245 4446 -100
+steer 1345 4470 -102
+expect player.GetPos z > -130
+shot landed -- over the tunnel, on the ground by Kithral
+end
+
+# "Search Kithral's body for a journal", then at the door: "Choose the last option and the door will open."
+case caverns_kithral
+defend
+place 1792 5120 -94
+wait 2
+approach 00B64BDF
+activate 00B64BDF
+# He is searched as any body is; the journal is Cyrus's once that closes. Voa's ring the same.
+wait 5
+close ContainerMenu
+until 600 player.GetItemCount RGItem55KithralsJournal >= 1
+place 1262 5700 -79
+wait 2
+approach 00B1EA80
+activate 00B1EA80
+wait 60
+shot goblin_door -- what Cyrus can say at the goblins' door
+button 3
+until 900 00B1EA80.GetPos z > 390
+wait 10
+end
+
+# "Connecting Tunnel": past the door to the teleporter's room.
+case caverns_door
+defend
+place 1262 5700 -79 323
+wait 2
+press 4 Forward!y>5850
+expect player.GetPos y > 5840
+place 576 6176 -125
+wait 2
+expect player.GetPos x < 700
+end
+
+# Past the teleporter at J and down to the acid lake (L).
+case caverns_lake
+defend
+place -2960 6490 -669
+wait 2
+run
+player.setangle z 225
+wait 1
+press 3 Forward!z<-900
+wait 15
+expect player.GetPos z < -1300
+place -4480 890 -1346
+wait 2
+expect player.GetPos z < -1300
+shot lake -- the acid lake at L
+end
+
+# "Turn right and head up the path against the west wall": two climbs, each a Potion of Leaping, over the tunnel to M.
+case caverns_west_wall
+defend
+attempt
+place -4465 890 -1346
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 270
+wait 1
+press 6 Jump+Forward@z>-1040!x<-4590
+again 3 player.GetPos z > -1120
+place -4960 224 -874
+wait 2
+# Out from under the overhang at a run to the west, and south onto the ledge once above it.
+attempt
+place -4971 193 -882
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 270
+wait 1
+press 5 Forward!x<-5190+Jump@x<-5105+Strafe Left@z>-595!y<40
+again 3 player.GetPos z > -640
+place -4672 -1010 -562
+wait 2
+expect player.GetPos z > -640
+end
+
+# "A very dark room with a large wheel ... Jump onto the handle extending from the wheel to turn it."
+case caverns_wheel
+defend
+run
+player.setangle z 180
+wait 1
+press 3 Forward!y<-1300
+expect player.GetPos z < -700
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+attempt
+place -3965 -3130 -1190
+wait 2
+run
+player.setangle z 180
+wait 1
+# The handle is a beam 24 wide at y -3475, and a frame of the test game takes him 38 on: he lets go and drifts onto it, and
+# jumps again when he passed it with the wheel unturned.
+press 5 Forward!y<-3412+Jump@y<-3257
+again 4 00D5C2DC.GetAngle y > 1
+until 900 00D5C2DC.GetAngle y > 40
+until 1200 0053AE91.GetAngle z > 260
+shot wheel -- the wheel turned, and Cyrus on the ledge below it
+expect player.GetPos z < -1500
+expect player.GetPos z > -1650
+end
+
+# "Turn around and jump over the chasm to a small tunnel ... At the end of the tunnel, turn around once more and climb
+# back into the main room" (208 up: a Potion of Leaping).
+case caverns_chasm
+defend
+place -3998 -3500 -1567
+wait 2
+run
+player.setangle z 0
+wait 1
+press 2 Back!y<-3520
+wait 1
+press 4 Forward!y>-3220+Jump@y>-3485
+wait 5
+expect player.GetPos y > -3290
+expect player.GetPos z < -1600
+attempt
+place -3960 -2050 -1447
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 180
+wait 1
+press 6 Jump+Forward@z>-1235!y<-2350
+again 3 player.GetPos z > -1300
+place -3942 -2826 -1191
+wait 2
+expect player.GetPos z > -1230
+end
+
+# The way back to the teleporter at J: down from the wheel's room to the lake, along the lower hall, and up its ledges.
+case caverns_back
+defend
+place -4690 -1320 -749
+wait 2
+run
+player.setangle z 270
+wait 1
+press 3 Forward!z<-900
+wait 15
+attempt
+place -4530 -410 -1347
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 0
+wait 1
+press 6 Jump+Forward@z>-1200!y>-300
+again 3 player.GetPos z > -1250
+place -2368 5216 -1349
+wait 2
+end
+
+# The ledges under J, 200 each: one Potion of Leaping lasts them all.
+case caverns_ledges
+defend
+attempt
+place -2188 5383 -1349
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 90
+wait 1
+press 6 Jump+Forward@z>-1130!x>-2050
+again 3 player.GetPos z > -1200
+attempt
+place -1985 5418 -1149
+wait 2
+run
+player.setangle z 90
+wait 1
+press 6 Jump+Forward@z>-930!x>-1870
+again 3 player.GetPos z > -1000
+attempt
+place -1824 5467 -947
+wait 2
+run
+player.setangle z 180
+wait 1
+press 6 Jump+Forward@z>-730!y<5320
+again 3 player.GetPos z > -800
+attempt
+place -1817 5345 -745
+wait 2
+run
+player.setangle z 0
+wait 1
+press 6 Jump+Forward@z>-530!y>5600
+again 3 player.GetPos z > -600
+place -1915 6183 -482
+wait 2
+end
+
+# "J: a teleporter that lets you travel to U or O. To activate it, jump on it and stand there for a moment": U's is in
+# its cage and sends him on to O, where he steps off before it sends him on again.
+case caverns_teleport
+defend
+# With the ledges' potion still at work he would jump over it.
+wait 100
+place -1965 6150 -482
+wait 2
+run
+player.setangle z 335
+wait 1
+press 3 Jump+Forward!y>6215
+until 300 player.GetPos x > 3000
+# Turned on U's pad already, for the walk off O's.
+run
+player.setangle z 270
+until 300 player.GetPos z > 1000
+press 2 Forward!x<-930
+wait 20
+expect player.GetPos z > 1000
+shot room_o -- the teleporter's room O
+end
+
+# "Pull the lever beside the gate and head over to the now unlocked door at B", up its two ledges (200 each).
+case caverns_door_b
+defend
+place -929 313 1013
+wait 2
+approach 00EDFF91
+activate 00EDFF91
+until 600 00E0A956.GetAngle z > 80 || 00E0A956.GetAngle z < -80
+wait 30
+# Round the open gate.
+attempt
+place -990 -520 1069
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+player.setangle z 205
+wait 1
+press 6 Jump+Forward@z>1285!y<-650
+again 3 player.GetPos z > 1200
+attempt
+place -998 -595 1272
+wait 2
+run
+player.setangle z 190
+wait 1
+press 6 Jump+Forward@z>1490!y<-760
+again 3 player.GetPos z > 1420
+place -1615 -1060 1544
+wait 2
+expect player.GetPos x < -1550
+shot door_b -- through the great door at B
+end
+
+# "Walk down the path on the left": the mushroom hall (P), to the cliff over the acid lake.
+case caverns_mushroom_hall
+defend
+place -3130 -1470 1048
+wait 2
+run
+player.setangle z 0
+wait 1
+press 3 Forward!z<1000
+wait 10
+place -4040 -1340 858
+wait 2
+shot lake_q -- the acid lake at Q, from the cliff
+end
+
+# "Take a running jump off the side of the cliff and bounce off the mushroom, turning to the south as you land."
+case caverns_bounce
+defend
+# The last potion wears off: plain jumps from here.
+wait 100
+place -4007 -1240 858
+wait 2
+run
+# Facing south already, run and strafe to the southwest: the mushroom throws him the way he faces.
+player.setangle z 200
+wait 1
+press 6 Forward!y<-2220+Strafe Right!x<-4430+Jump@x<-4130
+wait 8
+expect player.GetPos z > 400
+expect player.GetPos y < -2050
+shot lower_ledge -- on the ledge south of the mushroom
+end
+
+# "Jump up and hang from the inner ledge above you, then move sideways to the right until you reach the tunnel": the
+# slit has a shelf under it here; the leap onto its open end (215 up) is a Potion of Leaping's.
+case caverns_shelf
+defend
+attempt
+place -4603 -2400 570
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+player.setangle z 0
+wait 1
+press 6 Jump+Forward@z>795!y>-2310
+again 3 player.GetPos z > 740
+place -4866 -1914 810
+wait 2
+shot shelf -- Cyrus on the shelf under the slit
+place -5230 -2430 863
+wait 2
+expect player.GetPos z > 800
+place -5300 -2775 694
+wait 2
+expect player.GetPos y < -2700
+end
+
+# "The tunnel emerges onto a ledge in a large room with a river of acid": over the bridge and down the slope.
+case caverns_river_room
+defend
+place -4992 -6144 464
+wait 2
+shot river -- the river of acid
+run
+player.setangle z 275
+wait 1
+press 6 Forward!z<-200
+wait 15
+expect player.GetPos z < -300
+end
+
+# "Turn the wheel to close the gates and drain the river" (S).
+case caverns_drain
+defend
+place -7540 -4070 -378
+wait 2
+approach 00671954
+activate 00671954
+until 900 00671954.GetAngle y != 0 || 00671954.GetAngle x != 0
+wait 60
+shot drained -- the wheel of the river gates
+end
+
+# "Descend into the drained canal and walk east to find a goblin corpse holding a bone key."
+case caverns_bone_key
+defend
+place -6240 -5344 -378
+wait 2
+run
+player.setangle z 90
+wait 1
+press 3 Forward!z<-450
+wait 10
+place -3552 -6080 -693
+wait 2
+approach 00C6CDCF
+activate 00C6CDCF
+# He is searched as any body is; the key is Cyrus's once that closes.
+wait 5
+close ContainerMenu
+until 600 player.GetItemCount RGItem74BoneKey >= 1
+end
+
+# Out of the canal (300 up: a Potion of Leaping), and "open the door using the bone key".
+case caverns_bone_door
+defend
+attempt
+place -3425 -6055 -686
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 0
+wait 1
+press 6 Jump+Forward@z>-375!y>-5850
+again 3 player.GetPos z > -400
+place -2745 -5500 -378
+wait 2
+approach 00BCAF17
+activate 00BCAF17
+wait 60
+shot key_menu -- "Use which item?" at the bone door
+button 0
+until 900 00BCAF17.GetAngle z > 80 || 00BCAF17.GetAngle z < -80
+end
+
+# "The ledge curves around a large skull, which acts as an elevator ... Take a running jump over to the skull's jaw and it
+# will automatically lower you": 380 across; a plain jump makes 325, so it is a Potion of Leaping's, onto the skull.
+case caverns_skull
+defend
+place -772 -4735 -174
+wait 2
+shot skull -- the skull over the acid river
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 90
+wait 1
+# In by the window at the skull's side, whose floor has a gap along it (y -4830 to -4742): on to the left, over the jaw.
+press 3 Forward!x>-165+Jump@x>-700+Strafe Left@x>-205!y>-4695
+until 60 GetGlobalValue RGFlagcvskull == 1
+until 600 player.GetPos z < -1300
+shot lowered -- the jaw has let him down
+end
+
+# "You must ride on its back to get to U ... Wait for the creature to come back and time your drop": a leap from the shore,
+# past the end of the slab that hangs before it, as it comes west 250 out. It turns round on the far side and bears him east.
+case caverns_fish
+defend
+# One who slides off swims back and tries once more, when the last potion is over.
+attempt
+place -60 -5560 -1430
+wait 100
+run
+player.setangle z 172
+until 900 009D4A5D.GetPos x > 2000
+# How far back he comes down varies: as it rests two seconds at its west end he sidesteps to a place near its head.
+press 6 Forward@009D4A5D.x<295!y<-5835+Jump@y<-5595+Strafe Right@009D4A5D.x<-440!x<-330
+again 4 player.GetPos z > -1720
+shot riding -- Cyrus on the cavern fish
+# It rests again where it turns back (3327, -5808), before a roof that stands out of the acid: as it swings toward that, a leap
+# off its back, before its head slopes down. A plain jump makes it (7 passes), with less to spare than a step of the test.
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 87
+again 4 player.GetPos z > -1720
+press 12 Forward@009D4A5D.x>3437!x>3950+Jump@009D4A5D.x>3437
+again 4 player.GetPos z > -1740
+shot roof -- Cyrus on the roof that stands out of the acid
+expect player.GetPos x > 3800
+expect player.GetPos z > -1740
+end
+
+# Two slabs rock in the acid between the roof's top and the shore (CV_TILT, 4477 -5670 and 4744 -5328), and the shore
+# is 148 above them: Redguard's Cyrus pulls himself up, here it takes the Potion of Leaping.
+case caverns_slabs
+# The leap off the fish's potion lasts a minute; the slabs are plain jumps.
+wait 120
+steer 4000 -5850 -1640
+steer 4170 -5850 -1605
+run
+player.setangle z 58
+press 8 Forward!x>4390+Jump@x>4230
+expect player.GetPos z > -1795
+run
+player.setangle z 43
+press 8 Forward!x>4715+Jump@x>4465
+expect player.GetPos z > -1795
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 90
+press 20 Jump+Forward!x>5000
+expect player.GetPos z > -1625
+expect player.GetPos x > 4900
+shot shore -- Cyrus on the shore beyond the acid
+end
+
+# From the shore up the mound and the great spine (vertebrae with gaps, rising 460) to the ogre's room: the potion still
+# works, and carries him over each step of it.
+case caverns_spine
+steer 5230 -5340 -1480
+steer 5350 -5370 -1361
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 90
+press 8 Forward!x>5800+Jump@x>5370
+expect player.GetPos z > -1260
+press 8 Forward!x>6400+Jump@x>5870
+expect player.GetPos z > -1060
+steer 6650 -5330 -1034
+steer 6950 -5330 -1094
+steer 7120 -5330 -1094
+expect player.GetPos z > -1110
+shot spine_end -- the end of the spine, over the ogre's room
+end
+
+# UESP point V: no weapon of Cyrus's hurts the ogre. He is lured to strike a column (weapon 77, his axe, is all that breaks
+# one), and the ceiling it held comes down on him. The columns stand at (7736 -4932), (8120 -4932) and (8536 -4932).
+case caverns_ogre
+steer 7330 -5330 -1254
+steer 7700 -5330 -1254
+expect 0098F4CA.GetDead == 0
+# Behind the middle column, and round it as the ogre comes after him, until it falls on the ogre.
+steer 8120 -5060 -1214
+shot column -- the column between Cyrus and the ogre
+attempt
+# Out where he sees him first: an ogre who has lost sight of Cyrus stands and waits. Placed: the drums of a try before
+# lie across the way back (r315).
+place 8120 -5060 -1204
+wait 2
+cover 004BF07C 0098F4CA 130
+# His blow, the fall and his death take their time; a try begun before that ends in the rubble.
+wait 60
+again 60 0098F4CA.GetDead == 1
+shot fallen -- the ogre under the fallen column
+# Out of the rubble before the save: a drum that fell on him pins him in a loaded one.
+# (On foot north and west are open from every place the drums leave him, over them where he must; walked 12-24.)
+place 8064 -4560 -1180 0
+wait 5
+end
+
+# Archmage Voa lies on the dais north of the columns.
+case caverns_voa
+steer 8064 -4430 -1154
+steer 8064 -4290 -1090
+activate 00328219
+wait 5
+close ContainerMenu
+until 600 player.GetItemCount RGItem06VoasRing == 1
+until 600 GetStageDone RGQuestArchmagesRing 47590
+wait 20
+shot ring -- the ring found on Voa
+end
+
+# Back over the spine to the shore: its end is 160 above the room's floor.
+case caverns_spine_back
+attempt
+place 7416 -5311 -1246
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 270
+press 8 Jump+Forward@z>-1090!x<7180
+again 3 player.GetPos z > -1100
+place 4250 -4310 -1610
+wait 2
+expect player.GetPos z > -1640
+end
+
+# "Turn the wheel nearby to bring the cage toward you. Open the door and use the teleporter to get back to O."
+case caverns_cage
+# The last potion wears off: plain jumps from here.
+wait 100
+place 4104 -4267 -1610
+wait 2
+approach 008DAB0C
+activate 008DAB0C
+until 600 00A52860.GetPos x < 3730
+wait 20
+place 4002 -4299 -1610
+wait 2
+activate 0098F02F
+until 600 0098F02F.GetAngle z > 260
+shot cage -- the cage swung over the shore, its door open
+place 3883 -4350 -1610
+wait 2
+run
+player.setangle z 265
+wait 1
+press 3 Jump+Forward!x<3750
+# Straight off the upper pad, his heading kept: it sends back whoever stands on it 3.6 s.
+until 300 player.GetPos z > 1000
+press 2 Forward!x<-930
+wait 20
+expect player.GetPos z > 1000
+end
+
+# Out as he came in: through the gate, which stands open, and up the rope through the hole.
+case caverns_out
+place -50 -860 1088
+wait 2
+press 3 Jump
+until 300 player.GetPos z > 1050
+press 400 Forward!z>2260
+until 900 player.GetInCell RGCAVERNS == 0
+wait 60
+shot outside -- behind Hallin Falls again
+end
+
+# "Return to Nidal at the Temple of Arkay and inform him of Kithral's fate. Give him Kithral's journal": the Prince lies
+# here in stasis, and Voa's ring undoes it (log 47170, 47160).
+case nidal_journal
+run
+coc RGTEMPLE
+wait 120
+talk RGNIDAL
+ask "Brother Nidal, I have bad news. I found Kithral's body in the caverns; he's dead. I'm sorry."
+hear 900 RGNIDAL The caverns
+ask "I found his journal among the remains. You should read it."
+hear 900 RGNIDAL bring you into my confidence
+ask "Go on."
+hear 900 RGNIDAL Prince A'tor is here
+ask "It is?"
+hear 900 RGNIDAL only safe place
+ask "Why?"
+hear 900 RGNIDAL spell of stasis
+ask "Archmage Voa is mentioned in the journal, and his magical ring, which both Kithral and my sister were looking for...."
+hear 900 RGNIDAL enchant the Prince's body
+ask "So they would have used it--"
+hear 900 RGNIDAL dispel
+ask "Why would they do that? That would only serve to send the body along to rot."
+hear 900 RGNIDAL treason, or hubris
+ask "There's something we're not getting yet. Both Iszara and Kithral were Crowns-whatever they had planned for the Prince would only have been for his benefit."
+hear 900 RGNIDAL sure you are right
+until 600 GetStageDone RGQuestArchmagesRing 47150
+expect GetStageDone RGQuestArchmagesRing 47170
+expect GetGlobalValue RGFlagKnowBody
+bye
+end

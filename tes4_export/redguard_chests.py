@@ -10,10 +10,11 @@ import math
 from .record_types.common import escape_value
 from .redguard_additions import form_named, line_value
 from .redguard_containers import TABLE, goods_list, place_of
-from .redguard_doors import KEY_LOCK
 from .redguard_nif import lidded_nif
 from .redguard_script import papyrus_lines
 
+#: TES4 lock level that needs a key (Skyrim's Requires Key).
+KEY_LOCK = 100
 #: What each chest script's chest holds and how it opens, by script name.
 CHESTS = TABLE['chests']
 #: The chest scripts and the scripts of the things inside, whose work the container does (`says` keeps its line).

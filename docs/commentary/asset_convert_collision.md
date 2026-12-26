@@ -1810,7 +1810,8 @@ moved by name: `id->Rotate`/`RotateWorld`/`Move`/`MoveWorld`/`SetPos`/
 
 Redguard's scripts are translated Papyrus, not TES3/TES4 text, so its export
 marks the placement itself: a prop some script moves or turns (its own
-program, or another's by name, `redguard_attach.moved_objects`) with no
+program, or another's by script name or RANM label,
+`redguard_attach.moved_objects`) with no
 activation label keeps its STAT and carries `ScriptMoved=1`, which counts as
 moved here. START's `SBOAT` and ISLAND's `BOATSTAR` ship are such props: as
 activators their decks stayed where they were placed while the ships sailed

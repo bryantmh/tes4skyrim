@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -17,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <set>
 
 #include "log.h"
@@ -121,6 +123,8 @@ constexpr int kBoxGoneTicks = 30;
 constexpr int kPunchTicks = 45;
 // Game milliseconds between a `strike` step's swings.
 constexpr int kStrikeGameMs = 1500;
+// The least game time a runner tick stands for (0.8 s at 25x; a fraction of it on a machine short of time).
+constexpr unsigned kTickGameMs = 500;
 // Times one `walk` may put its player back on the navmesh after a slide off it.
 constexpr int kWalkRescues = 3;
 // Times one `walk` whose player never left its starting spot is issued again, and how far counts as leaving
@@ -145,6 +149,9 @@ bool g_stopOnFail = false;
 // a checkpoint saved after a passing case, a console line run, a judge
 // answered. The runner waits for its own count after any of them.
 bool g_checkpoints = false;
+// `<envPrefix>CAPTURES`: the harness takes the pictures of `shot` and `clip`. Without it they pass at once: an ack takes
+// seconds, in which a player on a moving floor stood still until a blade came (gem_second_ring, 2026-12-25).
+bool g_captures = false;
 // `<envPrefix>SHOT_AT` = "<case><TAB><step>": the harness captures the game when that case's step count reaches
 // <step> (the count a failure reported), so a proof's after shows the moment its before did.
 std::string g_shotCase;
@@ -163,7 +170,9 @@ struct Progress {
     int ticksLeft = -1;        // a wait, talk, walk or in-game until under way; -1 when none is
     unsigned beatFrom = 0;     // the game clock when a `beat` wait began
     long long deadline = -1;   // the tick a harness-judged until or a hear gives up at; -1 when none is
+    unsigned gameFrom = 0;     // the game clock when that wait began
     bool asked = false;        // a harness request for this step is out
+    std::map<std::size_t, int> tries;  // by the step of an `again`: the times it has sent the case back
     int heldTicks = 0;         // ticks a menu has held a step that needs the world
     int loadTicks = 0;         // ticks a talk or activate has waited for its target's 3D
     int approachMoves = 0;     // moves one `approach` has posted without landing in reach
@@ -176,12 +185,14 @@ struct Progress {
     std::string expects;
     std::string said;
     std::size_t heardStart = 0;  // the first line begun since the case started
+    std::size_t heardSeen = 0;   // the lines a `hear` has looked at for a scene that goes on
     std::string follow;          // the NPC `follow` keeps the player behind, or empty
     bool followSetPos = false;   // `follow <npc> <distance> setpos`: the player is moved without a teleport
     bool followClose = false;    // `follow <npc> <distance> close`: a step aside ends as soon as the NPC walks on
     float followGap = 0.0f;      // `follow <npc> <distance>`: how far behind it the player trails; 0 = the game's
     std::deque<Spot> trail;      // where that NPC has stood, oldest first
     Spot followStill;            // where the followed NPC stood when it last moved
+    Spot followReset;            // where a still leader's AI was last reset
     int followStillTicks = 0;    // ticks it has stood there
     int followHoldTicks = 0;     // ticks the player stays where a step aside put them
     int followBacks = 0;         // step-backs since the followed NPC last moved
@@ -192,7 +203,13 @@ struct Progress {
     int talkWait = 0;            // ticks a dialogue step has waited for the menu to open
     int boxUp = 0;               // ticks a `button` step has seen its MessageBox open
     bool defend = false;         // the player kills whatever attacks it
+    bool dies = false;           // the quest itself kills the player and revives it: its death is no failure
     std::string ally;            // `defend <ally>`: and whatever attacks this actor
+    bool wasFar = false;         // `board`: the spot has been out of reach since the step began
+    int hops = 0;                // 1 while the Jump of a stuck `steer` is down, 2 once it is let go; then one more a way round
+    int sprintTap = 0;           // ticks left of a sprinting steer's key tap
+    std::vector<Spot> round;     // the way round what a stuck `steer` stands against, still to go
+    Spot roundFrom;
     int punches = 0;             // punches the current `punch` step has thrown
     int rests = 0;               // sleeps the current `rest` step has taken
     int restTries = 0;           // tries since its last sleep that opened no Sleep/Wait menu
@@ -295,10 +312,34 @@ int AskHarness(const std::string& request, std::string* left) {
     return ReadAnswer(left);
 }
 
+// The player's place against `player.GetPos <axis> <|> <n>`, or several of them joined by ` && `: 1 or 0, -1 for any other
+// condition; `left` gets the last place read. Read here, for the harness's answer takes seconds on a busy machine, and a
+// player on a moving floor is carried into a blade meanwhile, or a teleporter's pad sends him back (2026-12-24, 12-25).
+int PlaceHolds(const std::string& condition, std::string* left = nullptr) {
+    char axis = 0, sign = 0;
+    float bound = 0.0f;
+    int read = 0;
+    const std::size_t joint = condition.find(" && ");
+    const std::string one = condition.substr(0, joint);
+    if (!g_game.position ||
+        sscanf_s(one.c_str(), "player.GetPos %c %c %f %n", &axis, 1u, &sign, 1u, &bound, &read) != 3 ||
+        static_cast<std::size_t>(read) != one.size() || axis < 'x' || axis > 'z' || (sign != '<' && sign != '>')) {
+        return -1;
+    }
+    const float at = g_game.position("player", axis - 'x');
+    if (left) *left = std::to_string(at);
+    const int holds = sign == '<' ? at < bound : at > bound;
+    if (joint == std::string::npos) return holds;
+    const int rest = PlaceHolds(condition.substr(joint + 4), left);
+    return rest < 0 ? -1 : holds && rest;
+}
+
 // 1 when `condition` holds, 0 when it does not, -1 when it did not evaluate,
 // kPending while the harness evaluates it. `left` (optional) gets the left side.
 int Judge(const std::string& actor, const std::string& condition, std::string* left) {
     if (g_game.judge) return g_game.judge(actor, condition, left);
+    const int there = PlaceHolds(condition, left);
+    if (there >= 0) return there;
     std::string answer;
     const int verdict =
         AskHarness("{\"judge\":" + Json(condition) + ",\"actor\":" + Json(actor) + "}", &answer);
@@ -405,6 +446,19 @@ bool Activated(const std::string& id) {
     return true;
 }
 
+// `place x y z [heading]`: the player stands there at once, looking on as before without a heading (degrees). Three
+// `setpos` commands land a frame apart: half moved, he falls through the floor or is held as one falling.
+void Place(const std::string& text) {
+    float x = 0.0f, y = 0.0f, z = 0.0f, heading = 0.0f;
+    const int read = sscanf_s(text.c_str(), "%f %f %f %f", &x, &y, &z, &heading);
+    if (read < 3 || !g_game.placeHere || !g_game.position) {
+        g_case.error = read < 3 ? "place: x y z [heading] wanted" : "no place hook";
+        return;
+    }
+    constexpr float kDegrees = 180.0f / 3.14159265f;
+    g_game.placeHere("player", x, y, z, read > 3 ? heading : g_game.position("player", 3) * kDegrees);
+}
+
 // `approach`: once `npc` resolves, the player is put in front of it if out of
 // reach, and the step ends when the move has landed. True when done or failed.
 // A conversation already open with `npc`, or opening, is left alone: moving the player then closes it, and a
@@ -497,6 +551,23 @@ bool Talked(const std::string& npc) {
     return true;
 }
 
+// Starts the wait of a harness-judged until or a hear, once.
+void StartDeadline(int ticks) {
+    if (g_case.deadline >= 0) return;
+    g_case.deadline = g_tick + ticks;
+    g_case.gameFrom = g_game.gameMs ? g_game.gameMs() : 0;
+}
+
+// Whether that wait of `ticks` still runs: a machine short of time gives a tick a fraction of its usual game time, so
+// the wait also lasts kTickGameMs of game a tick, but no more than kSlowest times its ticks (a paused game).
+bool BeforeDeadline(int ticks) {
+    constexpr int kSlowest = 6;
+    if (g_tick < g_case.deadline) return true;
+    const unsigned game = g_game.gameMs ? g_game.gameMs() : 0;
+    const bool slow = game && game - g_case.gameFrom < static_cast<unsigned>(ticks) * kTickGameMs;
+    return slow && g_tick < g_case.deadline + static_cast<long long>(ticks) * (kSlowest - 1);
+}
+
 // Waits for `step`'s condition to hold, up to its tick budget; true when done.
 // A miss records the condition, with its left side, as a failed expect. A
 // player move still landing would let it judge the old position. A harness
@@ -504,12 +575,12 @@ bool Talked(const std::string& npc) {
 bool Until(const TestCase& test, const TestStep& step) {
     if (MoveLanding()) return false;
     if (g_case.ticksLeft < 0) g_case.ticksLeft = step.number;
-    if (g_case.deadline < 0) g_case.deadline = g_tick + step.number;
+    StartDeadline(step.number);
     std::string left = "null";
     const int verdict = Judge(test.actor, step.text, g_game.judge ? nullptr : &left);
     if (verdict == kPending) return false;
     const bool held = verdict == 1;
-    const bool timeLeft = g_game.judge ? --g_case.ticksLeft > 0 : g_tick < g_case.deadline;
+    const bool timeLeft = g_game.judge ? --g_case.ticksLeft > 0 : BeforeDeadline(step.number);
     if (!held && timeLeft) return false;
     g_case.ticksLeft = -1;
     g_case.deadline = -1;
@@ -811,14 +882,16 @@ bool Punched(const TestStep& step) {
 
 // `press`'s controls down by the step's `tick` (from 1): one written `Jump@3` goes down on the third, while the
 // others stay held (a run's jump: a step of its own would let go of Forward between, rg-135). One written with a
-// position (`Jump@x<-9690`) is the game's to send when the player passes it, and goes as written.
+// position (`Jump@x<-9690`, `Forward@009D4A5D.x>45`) is the game's to send when the player or that object passes it,
+// and goes as written.
 std::string DueControls(const std::string& controls, int tick) {
     std::string due;
     for (std::size_t at = 0; at <= controls.size();) {
         const std::size_t plus = std::min(controls.find('+', at), controls.size());
         const std::string control = controls.substr(at, plus - at);
         const std::size_t mark = control.find('@');
-        const bool timed = mark != std::string::npos && std::isdigit(static_cast<unsigned char>(control[mark + 1]));
+        const bool timed = mark != std::string::npos && std::isdigit(static_cast<unsigned char>(control[mark + 1])) &&
+                           control.find_first_of("<>", mark) == std::string::npos;
         if (!timed) {
             due += (due.empty() ? "" : "+") + control;
         } else if (std::atoi(control.c_str() + mark + 1) <= tick) {
@@ -829,18 +902,51 @@ std::string DueControls(const std::string& controls, int tick) {
     return due;
 }
 
-// `press <ticks> <control>[+<control>[@<tick>]...]`: the controls held down that many ticks, then let go.
-bool Pressed(const TestStep& step) {
-    if (g_case.ticksLeft < 0) g_case.ticksLeft = step.number;
+// Whether a held control's next tick counts: kTickGameMs of game went by since the last that did (right after a load a
+// tick was 0.13 s of game, and Forward was let go halfway through a leap).
+bool HoldTickDue(bool first) {
+    const unsigned now = g_game.gameMs ? g_game.gameMs() : 0;
+    if (!first && now && now - g_case.beatFrom < kTickGameMs) return false;
+    g_case.beatFrom = now;
+    return true;
+}
+
+// Ticks a `press` waits for the player to pass the position a control is due at.
+constexpr int kPressWaitTicks = 900;
+// The same in a try that an `again` after it judges: what never came (a block that did not rise) is a missed try.
+constexpr int kTryWaitTicks = 150;
+
+// Whether step `at` stands between an `attempt` and the `again` that goes back to it.
+bool InTry(const TestCase& test, std::size_t at) {
+    std::size_t from = at, to = at;
+    while (from > 0 && test.steps[from].kind != Kind::kAttempt) --from;
+    while (to < test.steps.size() && test.steps[to].kind != Kind::kAgain && test.steps[to].kind != Kind::kAttempt) ++to;
+    return test.steps[from].kind == Kind::kAttempt && to < test.steps.size() && test.steps[to].kind == Kind::kAgain;
+}
+
+// `press <ticks> <control>[+<control>[@<tick>]...]`: the controls held down that many ticks, then let go. With a
+// control due at a position the ticks count from there, however long a loaded machine takes to bring the player to it.
+bool Pressed(const TestCase& test, const TestStep& step) {
+    const bool first = g_case.ticksLeft < 0;
+    if (first) g_case.ticksLeft = step.number;
     const int tick = step.number - g_case.ticksLeft + 1;
-    const bool down = g_case.ticksLeft-- > 0;
+    const bool due = HoldTickDue(first);
+    const bool down = g_case.ticksLeft > 0 || !due;
+    if (due) --g_case.ticksLeft;
     const std::string controls = DueControls(step.text, down ? tick : std::numeric_limits<int>::max());
     if (down && controls.empty()) return false;
     if (!g_game.press || !g_game.press(controls, down)) {
         g_case.error = g_game.press ? "press: no control " + controls : "no press hook";
+    } else if (down && g_game.pressWaits && g_game.pressWaits()) {
+        if (due) ++g_case.ticksLeft;
+        const bool judged = InTry(test, g_case.step);
+        if (++g_case.loadTicks <= (judged ? kTryWaitTicks : kPressWaitTicks)) return false;
+        g_game.press(controls, false);
+        if (!judged) g_case.error = "press: the player never passed the position of " + controls;
     } else if (down) {
         return false;
     }
+    g_case.loadTicks = 0;
     g_case.ticksLeft = -1;
     return true;
 }
@@ -879,13 +985,25 @@ void Listen(const TestCase& test) {
     }
 }
 
+// Whether a line the case has not heard yet was begun since the last look: the scene a `hear` waits in goes on.
+bool SceneGoesOn() {
+    bool fresh = false;
+    for (std::size_t i = std::max(g_case.heardSeen, g_case.heardStart); i < g_heard.size() && !fresh; ++i) {
+        const auto same = [i](const SpokenLine& line) { return line.text == g_heard[i].text; };
+        fresh = std::none_of(g_heard.begin() + g_case.heardStart, g_heard.begin() + i, same);
+    }
+    g_case.heardSeen = g_heard.size();
+    return fresh;
+}
+
 // `hear <ticks> <speaker | any> [text]`: waits for the speaker to begin a line
 // containing the text; true when heard or timed out.
 bool Heard(const TestStep& step) {
     const std::string speaker = Lower(step.text.substr(0, step.text.find(' ')));
     const std::size_t space = step.text.find(' ');
     const std::string want = Lower(space == std::string::npos ? "" : Trim(step.text.substr(space)));
-    if (g_case.deadline < 0) g_case.deadline = g_tick + step.number;
+    if (SceneGoesOn()) g_case.deadline = -1;
+    StartDeadline(step.number);
     for (std::size_t i = g_heardFrom; i < g_heard.size(); ++i) {
         const SpokenLine& line = g_heard[i];
         if ((speaker == "any" || Lower(line.speaker) == speaker) &&
@@ -895,7 +1013,7 @@ bool Heard(const TestStep& step) {
             return true;
         }
     }
-    if (g_tick < g_case.deadline) {
+    if (BeforeDeadline(step.number)) {
         if (speaker != "any" && g_case.follow.empty() && g_game.lookRound) g_game.lookRound(speaker);
         return false;
     }
@@ -1008,11 +1126,25 @@ bool WalkEnded(bool arrived) {
     return true;
 }
 
+// Hands on the points after a steer's first, as in `steer x y z; x y z; x y z`: the player runs through them all
+// without a stop. False when one of them does not read.
+bool SteerOn(const std::string& text) {
+    for (std::size_t at = text.find(';'); at != std::string::npos; at = text.find(';', at + 1)) {
+        Spot next;
+        if (!g_game.steerThen || sscanf_s(text.c_str() + at + 1, "%f %f %f", &next.x, &next.y, &next.z) != 3) {
+            return false;
+        }
+        g_game.steerThen(next.x, next.y, next.z);
+    }
+    return true;
+}
+
 // Issues the walk or steer `step` names; false when the backend cannot take it.
 bool IssueWalk(const TestStep& step, bool steer, const Spot& to, bool point, const char* pace) {
     if (steer) {
         if (!g_game.steer || !point) return false;
         g_game.steer(to.x, to.y, to.z, std::strcmp(pace, "walk") == 0);
+        if (!SteerOn(step.text)) return false;
     } else if (point && g_game.walk) {
         g_game.walk(to.x, to.y, to.z);
     } else if (g_game.walkTo) {
@@ -1025,12 +1157,40 @@ bool IssueWalk(const TestStep& step, bool steer, const Spot& to, bool point, con
     return true;
 }
 
+// Sends a player still stuck after the jump back out and past what is in the way, on one side and then the other.
+bool WayRound(const Spot& to) {
+    constexpr float kOut = 150.0f;
+    constexpr float kAside = 250.0f;
+    if (g_case.hops < 2 || g_case.hops > 3 || !g_game.position) return false;
+    const float x = g_game.position("player", 0), y = g_game.position("player", 1), z = g_game.position("player", 2);
+    const float apart = (std::max)(std::hypot(to.x - x, to.y - y), 1.0f);
+    const float ahead[2] = {(to.x - x) / apart, (to.y - y) / apart};
+    if (g_case.hops == 2) g_case.roundFrom = {x - kOut * ahead[0], y - kOut * ahead[1], z};
+    const float side = g_case.hops == 2 ? kAside : -kAside;
+    const Spot& out = g_case.roundFrom;
+    g_case.round = {out, {out.x + side * ahead[1], out.y - side * ahead[0], z}, to};
+    ++g_case.hops;
+    Log("test: still stuck; the player goes round by (%g, %g)", g_case.round[1].x, g_case.round[1].y);
+    return true;
+}
+
+// Whether a way round is still being gone: each leg ends where it leads, or where it stops him.
+bool GoingRound(bool stuck) {
+    if (g_case.round.empty()) return false;
+    if (stuck || g_game.walkDone()) {
+        const Spot next = g_case.round.front();
+        g_case.round.erase(g_case.round.begin());
+        g_game.steer(next.x, next.y, next.z, false);
+    }
+    return true;
+}
+
 // `walk x y z` (or, where the backend walks to references, `walk <ref>`): the
 // player walks there, as a player would, so what follows or watches the player
 // sees a walk and not a jump. A greeting that opens on the way ends it there,
 // as a player stops to talk. `steer x y z` goes there at the controls instead,
 // straight over open water; `steer x y z walk` at a walk, as a player edges
-// along a narrow ledge.
+// along a narrow ledge; `steer x y z sprint` taps the sprint key on the way. A steered player who is stuck tries once more with a jump, as over rubble, then goes round.
 bool Walked(const TestStep& step) {
     Spot to;
     char pace[8] = {};
@@ -1044,17 +1204,170 @@ bool Walked(const TestStep& step) {
             g_case.error = "walk needs x y z and the walk hooks";
             return true;
         }
+        g_case.hops = 0;
+        g_case.sprintTap = std::strncmp(pace, "sprint", 6) == 0 ? 2 : 0;
         return false;
     }
+    if (g_case.hops == 1) {
+        ++g_case.hops;
+        g_game.press("Jump", false);
+    }
+    if (g_case.sprintTap && g_game.press) g_game.press("Sprint", --g_case.sprintTap == 1);
+    const bool stuck = g_game.walkStuck && g_game.walkStuck();
+    if (GoingRound(stuck)) return false;
     if (g_game.walkDone()) return WalkEnded(true);
     if (Talking()) return WalkEnded(false);
     if (!steer && (RestartedWalk() || (point && RescuedSlide(to.x, to.y, to.z)))) return false;
-    const bool stuck = g_game.walkStuck && g_game.walkStuck();
     if (--g_case.ticksLeft > 0 && !stuck) return false;
+    const bool chained = step.text.find(';') != std::string::npos;
+    if (stuck && !chained && g_case.hops == 0 && IssueWalk(step, steer, to, point, pace) && g_game.press &&
+        g_game.press("Jump", true)) {
+        Log("test: stuck short of %s; the player jumps on", step.text.c_str());
+        g_case.hops = 1;
+        return false;
+    }
+    if (stuck && steer && !chained && WayRound(to)) return !GoingRound(true);
     WalkEnded(false);
     g_case.error = (stuck ? "steer: the player is stuck short of " : "walk: the player never reached ") +
                    step.text + (g_game.whereIs ? " -- the player " + g_game.whereIs("player") : "");
     return true;
+}
+
+// Where a player rounding `pillar` steers next to get it between them and `foe`, `distance` from its middle: the far
+// side itself once at most kRoundStep off it, else that far on round the pillar, the shorter way. False at the far side.
+bool RoundPillar(const std::string& pillar, const std::string& foe, float distance, Spot* next) {
+    constexpr float kPi = 3.14159265f;
+    constexpr float kRoundStep = kPi / 3.0f;
+    constexpr float kThere = kPi / 8.0f;
+    const float x = g_game.position(pillar, 0);
+    const float y = g_game.position(pillar, 1);
+    const auto bearing = [&](const std::string& ref) {
+        return std::atan2(g_game.position(ref, 1) - y, g_game.position(ref, 0) - x);
+    };
+    const float at = bearing("player");
+    const float off = std::remainder(bearing(foe) + kPi - at, 2.0f * kPi);
+    const float to = at + std::clamp(off, -kRoundStep, kRoundStep);
+    *next = {x + distance * std::cos(to), y + distance * std::sin(to), g_game.position("player", 2)};
+    return std::fabs(off) > kThere;
+}
+
+// `cover <pillar> <foe> <distance>`: the player runs round the pillar until it stands between them and the foe, for at
+// most kCoverTicks, as the foe comes round after them.
+bool Covered(const TestStep& step) {
+    constexpr int kCoverTicks = 40;
+    char pillar[32] = {};
+    char foe[32] = {};
+    float distance = 0.0f;
+    if (!g_game.steer || !g_game.walkDone || !g_game.walkStop || !g_game.position ||
+        sscanf_s(step.text.c_str(), "%31s %31s %f", pillar, static_cast<unsigned>(sizeof(pillar)), foe,
+                 static_cast<unsigned>(sizeof(foe)), &distance) != 3) {
+        g_case.error = "cover needs <pillar> <foe> <distance> and the steer hooks";
+        return true;
+    }
+    if (g_case.ticksLeft < 0) g_case.ticksLeft = kCoverTicks;
+    Spot next;
+    if (!RoundPillar(pillar, foe, distance, &next) || --g_case.ticksLeft <= 0) return WalkEnded(false);
+    g_game.steer(next.x, next.y, next.z, false);
+    return false;
+}
+
+// Where the spot (x, y) of a moving object, in the object's own frame, is now, at the player's height.
+Spot SpotOn(const std::string& ref, float x, float y) {
+    const float turn = g_game.position(ref, 3), c = std::cos(turn), s = std::sin(turn);
+    return {g_game.position(ref, 0) + x * c + y * s, g_game.position(ref, 1) - x * s + y * c, g_game.position("player", 2)};
+}
+
+// `ride <ticks> <ref> <x> <y> <condition>`: the player keeps to that spot of a moving object, tick by tick, until the
+// condition holds: between two walls that move over a floor turning the other way. In a try, a rider left kLostRide
+// behind (a wall that turned late jumped over them) has missed it.
+bool Ridden(const TestCase& test, const TestStep& step) {
+    char ref[32] = {};
+    float x = 0.0f, y = 0.0f;
+    int read = 0;
+    if (!g_game.steer || !g_game.walkStop || !g_game.position ||
+        sscanf_s(step.text.c_str(), "%31s %f %f %n", ref, static_cast<unsigned>(sizeof(ref)), &x, &y, &read) != 3) {
+        g_case.error = "ride needs <ticks> <ref> <x> <y> <condition> and the steer hooks";
+        return true;
+    }
+    TestStep until = step;
+    until.text = step.text.substr(read);
+    const int there = PlaceHolds(until.text);
+    if (there == 0) {
+        if (g_case.ticksLeft < 0) g_case.ticksLeft = step.number;
+        if (--g_case.ticksLeft <= 0) g_case.error = "ride: not true within " + std::to_string(step.number) + " ticks";
+    }
+    if (there == 1 || !g_case.error.empty()) g_case.ticksLeft = -1;
+    if (there < 0 ? Until(test, until) : g_case.ticksLeft < 0) {
+        g_game.walkStop();
+        return true;
+    }
+    constexpr float kLostRide = 250.0f;
+    const Spot to = SpotOn(ref, x, y);
+    if (std::hypot(to.x - g_game.position("player", 0), to.y - g_game.position("player", 1)) > kLostRide &&
+        InTry(test, g_case.step)) {
+        Log("test: left behind on the ride");
+        g_case.ticksLeft = -1;
+        g_game.walkStop();
+        return true;
+    }
+    Log("test: riding at (%.0f, %.0f, %.0f), the spot at (%.0f, %.0f)", g_game.position("player", 0),
+        g_game.position("player", 1), to.z, to.x, to.y);
+    g_game.steer(to.x, to.y, to.z, false);
+    return false;
+}
+
+// `board <ref> <x> <y> <reach> [<near>]`: the player goes to the spot (x, y) of a moving object, in the object's own
+// frame, coming after it as it moves, until within `reach` of it, for at most kBoardTicks; with `near` they first wait,
+// for at most kNearTicks, until it comes that near: one that is near at the start may be on its way off, and goes by.
+bool Boarded(const TestStep& step) {
+    constexpr int kBoardTicks = 40;
+    constexpr int kNearTicks = 900;
+    char ref[32] = {};
+    float x = 0.0f, y = 0.0f, reach = 0.0f, near_ = 0.0f;
+    if (!g_game.steer || !g_game.walkStop || !g_game.position ||
+        sscanf_s(step.text.c_str(), "%31s %f %f %f %f", ref, static_cast<unsigned>(sizeof(ref)), &x, &y, &reach,
+                 &near_) < 4) {
+        g_case.error = "board needs <ref> <x> <y> <reach> [<near>] and the steer hooks";
+        return true;
+    }
+    if (g_case.ticksLeft < 0) g_case.ticksLeft = near_ > 0.0f ? kBoardTicks + kNearTicks : kBoardTicks;
+    const Spot to = SpotOn(ref, x, y);
+    const float off = std::hypot(to.x - g_game.position("player", 0), to.y - g_game.position("player", 1));
+    if (g_case.ticksLeft > kBoardTicks) {
+        --g_case.ticksLeft;
+        if (off > near_) g_case.wasFar = true;
+        if (off > near_ || !g_case.wasFar) return false;
+        g_case.wasFar = false;
+        g_case.ticksLeft = kBoardTicks;
+    }
+    if (off <= reach || --g_case.ticksLeft <= 0) {
+        Log("test: %.0f from the spot at (%.0f, %.0f)", off, to.x, to.y);
+        return WalkEnded(false);
+    }
+    g_game.steer(to.x, to.y, to.z, false);
+    return false;
+}
+
+// `again <times> <condition>`: unless the condition holds, the case goes back to its last
+// `steer`, or to an `attempt` before it, at most `times` times: a player who misses a jump goes back and jumps again.
+bool TriedAgain(const TestCase& test, const TestStep& step) {
+    const int verdict = Judge(test.actor, step.text, nullptr);
+    if (verdict == kPending) return false;
+    if (verdict == 1) return true;
+    const auto last = [&](Kind kind) {
+        std::size_t at = g_case.step;
+        while (at > 0 && test.steps[at].kind != kind) --at;
+        return test.steps[at].kind == kind ? at : g_case.step;
+    };
+    const std::size_t attempt = last(Kind::kAttempt);
+    const std::size_t back = attempt < g_case.step ? attempt : last(Kind::kSteer);
+    if (back == g_case.step || ++g_case.tries[g_case.step] > step.number) {
+        g_case.error = "again: still not true: " + step.text;
+        return true;
+    }
+    Log("test: try %d missed: back to step %zu", g_case.tries[g_case.step], back + 1);
+    g_case.step = back;
+    return false;
 }
 
 // `pace <speed>`: the --fast speed from here on; 0 is the default.
@@ -1102,8 +1415,12 @@ bool TakeLastWord(std::string* text, const std::string& word) {
     return true;
 }
 
-// `follow` and `defend` switch on for the rest of the case; false when the game cannot do them.
+// `follow`, `defend` and `dies` switch on for the rest of the case; false when the game cannot do them.
 bool Switched(const TestStep& step) {
+    if (step.kind == Kind::kDies) {
+        g_case.dies = true;
+        return true;
+    }
     if (step.kind == Kind::kDefend) {
         g_case.defend = true;
         g_case.ally = step.text;
@@ -1154,7 +1471,7 @@ bool Advance(const TestCase& test, const TestStep& step) {
             return true;
         case Kind::kShot:
         case Kind::kClip:
-            Capture(test, step.kind == Kind::kShot ? "shot" : "clip", step.text);
+            if (g_captures) Capture(test, step.kind == Kind::kShot ? "shot" : "clip", step.text);
             return true;
         case Kind::kWalk:
         case Kind::kSteer:
@@ -1165,6 +1482,7 @@ bool Advance(const TestCase& test, const TestStep& step) {
             return Struck(step);
         case Kind::kFollow:
         case Kind::kDefend:
+        case Kind::kDies:
             return Switched(step);
         case Kind::kApproach:
             return Approached(step.text);
@@ -1172,10 +1490,23 @@ bool Advance(const TestCase& test, const TestStep& step) {
             SetPace(std::strtof(step.text.c_str(), nullptr));
             return true;
         case Kind::kPress:
-            return Pressed(step);
+            return Pressed(test, step);
+        case Kind::kCover:
+            return Covered(step);
+        case Kind::kRide:
+            return Ridden(test, step);
+        case Kind::kBoard:
+            return Boarded(step);
+        case Kind::kAgain:
+            return TriedAgain(test, step);
+        case Kind::kAttempt:
+            return true;
         case Kind::kEquip:
             if (g_game.equip) g_game.equip(step.text);
             else g_case.error = "no equip hook";
+            return true;
+        case Kind::kPlace:
+            Place(step.text);
             return true;
         case Kind::kSneak:
             if (g_game.sneak) g_game.sneak();
@@ -1295,6 +1626,9 @@ void MovePlayerTo(const Spot& spot, const Spot& at) {
     g_game.placeHere("player", spot.x, spot.y, spot.z, zRot);
 }
 
+void Console(const std::string& command);
+
+// See: docs/commentary/headless_testing.md#a-leader-held-by-a-long-step
 void KeepFollowing() {
     if (g_case.follow.empty() || !g_game.position || !g_game.distance || !g_game.placeHere) return;
     const std::string& npc = g_case.follow;
@@ -1319,6 +1653,12 @@ void KeepFollowing() {
         return;
     }
     if (StepBack(trail, at, gap, slack, &aside)) {
+        if (g_game.onPath && Apart(g_case.followReset, at) >= kJostled && g_game.onPath(npc)) {
+            g_case.followReset = at;
+            Log("follow: %s stands still on a path the engine still follows -- its AI is reset", npc.c_str());
+            Console(npc + ".resetai");
+            return;
+        }
         if (g_game.freeLeader && g_game.freeLeader(npc)) return;
         Log("follow: %s has stood still with the player %g from it -- the player %s", npc.c_str(), gap,
             g_case.followAwayTicks > 0 ? "walks off and comes back" : "steps back out of its way");
@@ -1359,7 +1699,8 @@ void KeepFollowing() {
 bool IsAction(Kind kind) {
     return kind != Kind::kWait && kind != Kind::kExpect && kind != Kind::kUntil && kind != Kind::kHear &&
            kind != Kind::kUnsaid && kind != Kind::kSaid && kind != Kind::kUnlisted && kind != Kind::kShot &&
-           kind != Kind::kClip;
+           kind != Kind::kClip && kind != Kind::kAgain && kind != Kind::kAttempt &&
+           kind != Kind::kBoard && kind != Kind::kRide;
 }
 
 void Report(const TestCase& test) {
@@ -1392,6 +1733,7 @@ bool Active() {
         }
         g_stopOnFail = !Env(prefix + "STOP_ON_FAIL").empty();
         g_checkpoints = !Env(prefix + "CHECKPOINTS").empty();
+        g_captures = !Env(prefix + "CAPTURES").empty();
         const std::string shotAt = Env(prefix + "SHOT_AT");
         const std::size_t tab = shotAt.find('\t');
         g_shotCase = shotAt.substr(0, tab);
@@ -1445,7 +1787,7 @@ bool RouteCut(const TestCase& test) {
 // already true does not (its verdict and left side go to `verdict`/`left`). A `run`
 // whose harness request is out has run already: only its answer is left to read,
 // and a menu its own command opened (`setlevel` -> the level-up dialog) must not
-// hold it. Only a game without an in-game `run` hook asks the harness.
+// hold it; nor may a menu a `press` opened keep its key down. Only a game without an in-game `run` hook asks the harness.
 bool WaitsOnMenu(const TestCase& test, const TestStep& step, int* verdict, std::string* left) {
     const bool sent = step.kind == Kind::kRun && g_case.asked;
     const bool needsWorld = (step.kind == Kind::kRun && !sent) || step.kind == Kind::kActivate ||
@@ -1456,6 +1798,8 @@ bool WaitsOnMenu(const TestCase& test, const TestStep& step, int* verdict, std::
     if (step.kind == Kind::kUntil) *verdict = Judge(test.actor, step.text, g_game.judge ? nullptr : left);
     return *verdict != 1;
 }
+
+std::atomic<bool> g_playerDied{false};
 
 // Steps the case on: after an action it yields the tick, so the game sees it.
 void RunSteps(const TestCase& test, bool held) {
@@ -1522,7 +1866,7 @@ const std::vector<std::string>& TestStepNames() {
         "run",  "wait",  "expect", "talk", "ask",     "choose",   "bye",   "button",   "activate",
         "until", "pick", "close",  "take", "console", "persuade", "sleep", "walk",     "follow",
         "defend", "punch", "rest", "steer", "approach", "pace", "hear", "unsaid", "said", "unlisted", "sneak",
-        "press", "equip", "shot", "clip", "strike"};
+        "press", "equip", "shot", "clip", "strike", "again", "attempt", "cover", "board", "ride", "place", "dies"};
     return kNames;
 }
 
@@ -1558,7 +1902,8 @@ std::vector<TestCase> ParseTestCases(std::istream& in) {
             continue;
         }
         TestStep step{static_cast<Kind>(at - kinds.begin()), rest, std::max(0, std::atoi(rest.c_str()))};
-        if (word == "until" || word == "punch" || word == "strike" || word == "hear" || word == "press") {
+        if (word == "until" || word == "punch" || word == "strike" || word == "hear" || word == "press" ||
+            word == "again" || word == "ride") {
             step.text = Trim(rest.substr(std::min(rest.size(), rest.find(' '))));
         }
         const bool quoted = rest.size() > 1 && rest.front() == '"' && rest.back() == '"';
@@ -1630,7 +1975,11 @@ void TickTestRunner() {
     Listen(test);
     if (g_awaitedAck && !Acknowledged()) return;
     g_awaitedAck = 0;
-    if (!g_case.started) StartCase(test);
+    if (!g_case.started) {
+        g_playerDied = false;
+        StartCase(test);
+    }
+    if (g_playerDied.exchange(false) && !g_case.dies) g_case.error = "the player died";
     const bool held = g_game.held && g_game.held();
     // A player defending itself, or walking behind a guide, kills its attackers.
     if (!held && !Talking() && (g_case.defend || !g_case.follow.empty()) && g_game.killPlayerAttackers) {
@@ -1651,5 +2000,7 @@ void TickTestRunner() {
     if (failed && g_stopOnFail) Finish();
     if (!failed && g_checkpoints) g_awaitedAck = g_written;
 }
+
+void NotePlayerDied() { g_playerDied = true; }
 
 }  // namespace tesruntime::test

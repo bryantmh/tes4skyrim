@@ -1,13 +1,14 @@
 """Redguard's items (ITEM.INI) as records, one per index, so scripts and dialogue can name any of them.
 
 Ported from TamrielMerge's RgItems.cs, permission granted: gold is Skyrim's gold, swords the weapons
-(redguard_weapons), reagents INGR (redguard_ingredients.json; Ectoplasm is Skyrim's own), usable items ALCH, keys
-KEYM, books and papers BOOK (text: the description), the rest MISC.
+(redguard_weapons), reagents INGR (redguard_ingredients.json), Ectoplasm and the torch Skyrim's own, usable items ALCH,
+keys KEYM, books and papers BOOK (text: the description), the rest MISC.
 See: docs/commentary/tes4_export_redguard.md#items
 """
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 from .record_types.common import escape_value
@@ -30,23 +31,25 @@ SCROLL = 0x01
 REAGENTS = json.loads(Path(__file__).with_name('redguard_ingredients.json').read_text(encoding='utf-8'))
 #: Skyrim.esm forms by EditorID.
 SKYRIM_ITEMS = json.loads(Path(__file__).with_name('redguard_skyrim_items.json').read_text(encoding='utf-8'))
+#: The items that are a Skyrim.esm form, by index. The torch: one lights fires with it in hand, as only a LIGH is held.
+SKYRIM_OWN = {**REAGENTS['skyrim'], '45': 'Torch01'}
 #: Teaches no skill.
 TEACHES_NOTHING = 255
 
 
 def export_items(run, items: dict, weapons: dict, nouns: set) -> dict:
     """A record for every ITEM.INI index; {index: (FormID, EditorID)}."""
-    out = {}
+    out, names = {}, item_names(run.library.rtx_entries(), items)
     for index, fields in sorted(items.items()):
         if index == GOLD_INDEX:
             out[index] = _gold(run, index, fields)
         elif index in weapons:
             out[index] = (weapons[index], _edid_of(run, weapons[index]))
-        elif str(index) in REAGENTS['skyrim']:
-            edid = REAGENTS['skyrim'][str(index)]
+        elif str(index) in SKYRIM_OWN:
+            edid = SKYRIM_OWN[str(index)]
             out[index] = (f'Skyrim:{SKYRIM_ITEMS[edid]}', edid)
         else:
-            out[index] = _make_item(run, index, fields, nouns)
+            out[index] = _make_item(run, index, fields, nouns, names[index])
     return out
 
 
@@ -75,6 +78,21 @@ def item_name(rtx: dict, index: int, fields: dict) -> str:
     return title_case(_rtx_text(rtx, fields.get('name', '')) or f'Item {index}')
 
 
+def item_names(rtx: dict, items: dict) -> dict:
+    """{index: display name}; items of one name that Redguard's descriptions tell apart get the words after it there:
+    "Rune (with 2 lines on it)", "Glass Vial (filled with a golden elixir)"."""
+    names = {index: item_name(rtx, index, fields) for index, fields in items.items()}
+    said = {index: _rtx_text(rtx, fields.get('description', '')) or '' for index, fields in items.items()}
+    for name in {n for n, count in Counter(names.values()).items() if count > 1}:
+        alike = [index for index in names if names[index] == name]
+        if len({said[index] for index in alike}) == 1:
+            continue
+        for index in alike:
+            words = re.fullmatch(rf'AN? (?:\w+ )?{re.escape(name)}\W+(\w.*?)\W*', said[index], re.IGNORECASE)
+            names[index] += f' ({words[1].lower()})' if words else ''
+    return names
+
+
 def _rtx_text(rtx: dict, tag: str):
     """An RTX entry's text by a tag ITEM.INI may write in another case ("?xPI" is "?xpi")."""
     if tag in rtx:
@@ -82,15 +100,15 @@ def _rtx_text(rtx: dict, tag: str):
     return next((e.text for t, e in rtx.items() if t.lower() == tag.lower()), None) if len(tag) == 4 else None
 
 
-def _make_item(run, index: int, fields: dict, nouns: set) -> tuple:
-    """The item's record by kind; (FormID, EditorID)."""
+def _make_item(run, index: int, fields: dict, nouns: set, shown: str) -> tuple:
+    """The item's record by kind, named `shown` to the player; (FormID, EditorID)."""
     rtx = run.library.rtx_entries()
     name = item_name(rtx, index, fields)
     description = sentence_case(_rtx_text(rtx, fields.get('description', '')) or '', nouns)
     edid = f'RGItem{index:02d}{re.sub(r"[^A-Za-z0-9]", "", name)}'
     usable = fields.get('use_script', '').upper() not in ('', NO_USE)
     fid = run.form_id(f'item:{index}')
-    lines = [f'EditorID={edid}', f'FULL={escape_value(name)}'] + _model_lines(run, index, fields)
+    lines = [f'EditorID={edid}', f'FULL={escape_value(shown)}'] + _model_lines(run, index, fields)
     upper = name.upper()
     if str(index) in REAGENTS['ingredients']:
         run.out['INGR'].append((fid, lines + _reagent_lines(REAGENTS['ingredients'][str(index)])))

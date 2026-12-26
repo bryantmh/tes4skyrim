@@ -22,7 +22,8 @@ _WALK_MAP_HEAD = 28
 
 @dataclass
 class Placed:
-    """A placed static (MPSO) or object (MPOB): model, script, position, rotation (row vectors)."""
+    """A placed static (MPSO) or object (MPOB): model, script, position, rotation (row vectors), and an object's own
+    angles (x, y, z in 2048ths)."""
     model: str
     script: str
     position: tuple
@@ -30,6 +31,7 @@ class Placed:
     is_static: bool
     kind: int = 0
     light: tuple = (0, 0, 0, 0, 0)
+    angles: tuple = (0, 0, 0)
 
 
 @dataclass
@@ -132,13 +134,13 @@ def _read_statics(b: bytes, offset: int, length: int, scene: Scene):
 def _read_objects(b: bytes, offset: int, length: int, scene: Scene):
     """MPOB: 66-byte objects with Euler angles in 2048ths of a turn, roll, pitch then yaw."""
     for o in _records(b, offset, length, 66):
-        def angle(at):
-            return (struct.unpack_from('<I', b, o + at)[0] % _TURN) * math.pi / (_TURN / 2)
-        rot = matmul(matmul(_rot_z(-angle(0x2E)), _rot_x(-angle(0x26))), _rot_y(-angle(0x2A)))
+        angles = tuple(angle % _TURN for angle in struct.unpack_from('<3I', b, o + 0x26))
+        x, y, z = (angle * math.pi / (_TURN / 2) for angle in angles)
+        rot = matmul(matmul(_rot_z(-z), _rot_x(-x)), _rot_y(-y))
         pos = (_i24(b, o + 0x1B), _i24(b, o + 0x1F), _u24(b, o + 0x23))
         light = struct.unpack_from('<hh', b, o + 0x34) + struct.unpack_from('<hhh', b, o + 0x3C)
         scene.objects.append(Placed(_name(b, o + 0x0F, 9), _name(b, o + 6, 9), pos, rot,
-                                    b[o + 0x18] != 0, b[o + 4], light))
+                                    b[o + 0x18] != 0, b[o + 4], light, angles))
 
 
 def _read_markers(b: bytes, offset: int, length: int, scene: Scene):

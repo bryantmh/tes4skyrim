@@ -78,7 +78,7 @@ def test_without_oblivion_a_kind_stands_on_skyrims_list(tmp_path):
 
 def test_which_kinds_are_oblivions():
     """Goblin, ogre, zombie and guardian; the troll stays Skyrim's."""
-    assert {k['prefix'] for k in load_table()['creatures'] if 'oblivion' in k} == {'GOBLIN', 'OGRE', 'ZOMBIE', 'VR_GARD'}
+    assert {k['prefix'] for k in load_table()['creatures'] if 'oblivion' in k} == {'GOBLIN', 'OGRE', 'ZOMBIE', 'VR_GARD', 'VERMAI'}
 
 
 def test_redguards_files_keep_their_folder_with_a_master(converted):

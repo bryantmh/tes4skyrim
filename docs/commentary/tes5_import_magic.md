@@ -279,6 +279,13 @@ Two defects surfaced while verifying and were fixed in the same pass:
   entities decoded. Every vanilla SCRL's DESC is empty; the card then shows
   the effect text instead. A BOOK keeps its HTML, which the BookMenu renders
   (`book_text.fix_book_html`).
+  <a id="book-pictures"></a>A picture's `width=440` counts in Oblivion's books without quotes. Skyrim's BookMenu ignores such
+  a value and shows every picture as a stamp some 60 units wide: Redguard's star maps, the Black Horse Courier's headers. The text
+  field of `Interface/book.swf` is 300 by 475, so a size is quoted and scaled down to the page, its shape kept: 54 of
+  Oblivion's 299 pictures, all 3 of Nehrim's and Redguard's 20 are over 100 wide. A picture as wide as the page that opens the book, with no
+  line break before it, is not drawn at all, vanilla's own `DBHand.png` neither (21 forms of page opened in game, 2026-12-25):
+  it gets one. A break after it changes nothing. `<div align>` is not honored (`<p align>` is), so Oblivion's centered titles
+  stand on the left.
 - **`tools/esm/tes5_esm_reader.py` had EFIT Area/Duration swapped**, which made
   every dump of a converted spell look wrong. TES5 EFIT is Magnitude, **Area**,
   **Duration** (xEdit `wbEFIT`); settled by census — all **427 vanilla ALCH

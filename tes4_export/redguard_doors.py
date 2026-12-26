@@ -20,7 +20,8 @@ from asset_convert.nif.nifcore import NifFormat
 
 from .record_types.common import escape_value
 from .redguard_door_faces import DOOR_FACES, find_door
-from .redguard_script import tag_string, title_case
+from .redguard_script import activate_labels, thing_named, title_case
+from .redguard_soup import Flag, IfStmt
 from .redguard_world import PERSISTENT, place_point, ref_lines, site_point
 
 #: Skyrim.esm's AutoLoadDoorMinUse01: loads when walked into, as Redguard's triggers did.
@@ -35,13 +36,8 @@ PEOPLE = frozenset((
 NOT_DOORS = frozenset(('BRENNAN', 'SABAN', 'YAELIISL', 'GUARDTN1', 'BOATMAN', 'BRENDOOR'))
 #: The SOUP functions a walk-in trigger waits on before its LoadWorld: the player using it, or coming near it.
 APPROACH_TESTS = ('ACTIVATE', 'PlayerDistance')
-#: Two-word verbs a label can start with (LabelOf); otherwise its first word is the verb.
-VERBS = ('Talk to', 'Look at', 'Pick up', 'Put in', 'Put on', 'Climb up', 'Climb down', 'Go to', 'Look in',
-         'Look through')
 #: The box shape's convex shell (radius 1.0 at Oblivion's 7 units per havok unit) grows it this much each way.
 SHELL = 7.0
-#: A pick slab's half thickness through the door, shell included: it stands out on both sides of the face.
-SLAB_HALF = 10.0
 #: Oblivion's NIF version and user versions: the meshes stage converts it, phantom and all.
 OB_VERSION, OB_USER = 0x14000005, 11
 #: Folder of the generated pick models under the asset root's meshes folder.
@@ -55,8 +51,6 @@ ONE_WAY_DEPTH = 64
 FACE_MIN = 32
 #: TES4 DOOR flags of the one-way partner: hidden, minimal use.
 ONE_WAY_FLAGS = 0x0C
-#: TES4 lock level that needs a key (Skyrim's Requires Key).
-KEY_LOCK = 100
 
 
 @dataclass(frozen=True)
@@ -94,6 +88,18 @@ def door_actors(library, scene: str) -> set:
     return approached(library, scene) - NOT_DOORS
 
 
+def gated(library, scene: str, actor: str) -> bool:
+    """A script tests one of Redguard's flags in an `if`: its LoadWorld is not always open."""
+    program = library.scripts(scene)[0].get(actor.upper())
+    work = list(program.body) if program else []
+    while work:
+        st = work.pop()
+        work += getattr(st, 'body', [])
+        if isinstance(st, IfStmt) and any(isinstance(part, Flag) for test in st.conditions for part in test):
+            return True
+    return False
+
+
 def find_triggers(library, scenes) -> list:
     """Every scene object's walk-in LoadWorld with a constant marker, once per (scene, actor, map, marker),
     NOT_DOORS too."""
@@ -124,6 +130,7 @@ class DoorExport:
         self.run, self.sites, self.library = run, sites, run.library
         self.one_way, self.bases = None, {}
         self.triggers = find_triggers(self.library, sites)
+        run.load_doors = {}
 
     def scene_of_map(self, map_id: int):
         """The scene WORLD.INI gives a map id, or None."""
@@ -152,21 +159,25 @@ class DoorExport:
         to = self.destination(t)
         if to not in self.sites or t.marker >= len(self.library.scene(to).markers) or (to == t.scene and t.world is None):
             return None
-        label = self.label(t.scene, t.actor)
+        label = thing_named(activate_labels(self.library, t.scene, t.actor))
         if label and t.model and (t.scene.upper(), t.actor.upper()) not in DOOR_FACES:
             form_id, lines = self._own_ref(t, label)
         else:
             form_id, lines = self._new_ref(t, label)
         lines.append(f'RecordFlags={PERSISTENT}')
+        if label or gated(self.library, t.scene, t.actor):
+            self.run.load_doors[(t.scene, t.actor.upper())] = (form_id, bool(label))
         arrival = place_point(self.library.scene(to).markers[t.marker], self.sites[to])
         return Door(t, form_id, lines, to, arrival)
 
     def _new_ref(self, t: Trigger, label) -> tuple:
-        """A model-less trigger's door: a pick slab on its door's faces with a label, else the automatic door."""
+        """A model-less trigger's door: a pick slab on its door's faces with a label, else the automatic door,
+        or a hidden one its script opens where it is gated."""
         form_id = self.run.form_id(f'door:{t.scene}:{t.actor}:{t.world}:{t.marker}')
         shape = label and find_door(self.library, t.scene, t.actor, t.at)
         lines = ref_lines(AUTO_LOAD_DOOR, self.sites[t.scene], t.at)
-        lines[0] = f'NAME.Final={AUTO_LOAD_DOOR}'
+        shut = not label and gated(self.library, t.scene, t.actor)
+        lines[0] = f'NAME={self.hidden_door()}' if shut else f'NAME.Final={AUTO_LOAD_DOOR}'
         if shape:
             pos = site_point(shape.center, self.sites[t.scene])
             lines[:5] = [f'NAME={self.slab_door(t, label, shape)}', f'ParentCELL={self.sites[t.scene].cell_at(pos)}',
@@ -183,24 +194,6 @@ class DoorExport:
         lines[0] = f'NAME={self.door_base(f"door-base:{stat}:{label}", label, model)}'
         return form_id, lines
 
-    def texts(self, scene: str, actor: str) -> list:
-        """The ENGLISH.RTX text of every ACTIVATE("$xyz") in an actor's script, in script order."""
-        activate, rtx = self.library.function_id('ACTIVATE'), self.library.rtx()
-        tags = (tag_string(c.args[0]) for c in self.library.calls(scene) if c.actor.upper() == actor.upper()
-                and c.function == activate and c.args and c.args[0] is not None)
-        return [text for text in map(rtx.get, tags) if text]
-
-    def label(self, scene: str, actor: str):
-        """The name of what a script's first ACTIVATE("$xyz") opens, without its verb; None if it tests none."""
-        texts = self.texts(scene, actor)
-        if not texts:
-            return None
-        label = title_case(texts[0])
-        verb = next((v for v in VERBS if label.lower().startswith(v.lower() + ' ')), None)
-        if verb:
-            return label[len(verb) + 1:]
-        return label.split(' ', 1)[1] if ' ' in label else label
-
     def name_cells(self) -> None:
         """Each interior's FULL: the place its ways in ENTER most often, else the place its ways out EXIT.
 
@@ -208,7 +201,7 @@ class DoorExport:
         """
         votes = {}
         for t in self.triggers:
-            for verb, _, place in (text.partition(' ') for text in self.texts(t.scene, t.actor)):
+            for verb, _, place in (text.partition(' ') for text in activate_labels(self.library, t.scene, t.actor)):
                 scene = self.destination(t) if verb == 'ENTER' else t.scene if verb == 'EXIT' else None
                 if scene in self.sites and place:
                     votes.setdefault(scene, Counter())[(verb == 'ENTER', place)] += 1
@@ -237,7 +230,7 @@ class DoorExport:
         return self.bases[key]
 
     def link(self, d: Door, doors: list) -> bool:
-        """XTEL to the way back arriving nearest this door, else to a hidden locked partner; True if linked."""
+        """XTEL to the way back arriving nearest this door, else to a hidden partner; True if linked."""
         here = place_point(d.trigger.at, self.sites[d.trigger.scene])
         back = min((o for o in doors if o.to == d.trigger.scene and o.trigger.scene == d.to),
                    key=lambda o: math.dist(o.arrival, here), default=None)
@@ -245,17 +238,21 @@ class DoorExport:
         d.lines += xtel_lines(partner, d.arrival, ARRIVAL_LIFT, arrival_facing(d, back, self.sites))
         return back is not None
 
-    def _one_way_partner(self, d: Door, here: tuple) -> str:
-        """A one-way way in's hidden, key-locked partner under its arrival, leading back to it."""
+    def hidden_door(self) -> str:
+        """The DOOR nothing shows of."""
         if self.one_way is None:
             self.one_way = self.run.form_id('door-base:one-way')
             self.run.out['DOOR'].append((self.one_way, ['EditorID=RGOneWayBack', f'FNAM.Flags={ONE_WAY_FLAGS}']))
+        return self.one_way
+
+    def _one_way_partner(self, d: Door, here: tuple) -> str:
+        """A one-way way in's hidden partner under its arrival, leading back to it; no lock: both ends would share it."""
         x, y, z = d.arrival
         site = self.sites[d.to]
         form_id = self.run.form_id(f'door-back:{d.form_id}')
-        lines = [f'NAME={self.one_way}', f'ParentCELL={site.cell_at(d.arrival)}', f'PosX={x}', f'PosY={y}',
+        lines = [f'NAME={self.hidden_door()}', f'ParentCELL={site.cell_at(d.arrival)}', f'PosX={x}', f'PosY={y}',
                  f'PosZ={z - ONE_WAY_DEPTH}', 'RotX=0.0', 'RotY=0.0', 'RotZ=0.0', f'RecordFlags={PERSISTENT}',
-                 f'XLOC.Level={KEY_LOCK}'] + xtel_lines(d.form_id, here, 0, 0.0)
+                 *xtel_lines(d.form_id, here, 0, 0.0)]
         self.run.out['REFR'].append((form_id, lines))
         return form_id
 
@@ -280,15 +277,15 @@ def xtel_lines(door: str, at: tuple, lift: float, facing: float) -> list:
             'XTEL.RotX=0.0', 'XTEL.RotY=0.0', f'XTEL.RotZ={facing}']
 
 
-def slab_nif(shape) -> bytes:
-    """An Oblivion-version NIF of one layer-15 phantom box on a door's rectangle, about the reference's origin."""
+def slab_nif(shape, center=(0.0, 0.0, 0.0)) -> bytes:
+    """An Oblivion-version NIF of one layer-15 phantom box on a shape's rectangle, `center` off the reference's origin."""
     root = NifFormat.NiNode()
     root.name = b'loaddoor'
     root.flags = NIF_FLAGS
-    half = (max(shape.half[0] - SHELL, 1.0), SLAB_HALF - SHELL, max(shape.half[1] - SHELL, 1.0))
+    half = (max(shape.half[0] - SHELL, 1.0), shape.through - SHELL, max(shape.half[1] - SHELL, 1.0))
     root.num_children = 1
     root.children.update_size()
-    root.children[0] = phantom_node(b'Door', box_shape(half, (0.0, 0.0, 0.0), shape.axes))
+    root.children[0] = phantom_node(b'Door', box_shape(half, center, shape.axes))
     add_havok_bsx(root)
     data = NifFormat.Data(version=OB_VERSION, user_version=OB_USER, user_version_2=OB_USER)
     data.roots = [root]

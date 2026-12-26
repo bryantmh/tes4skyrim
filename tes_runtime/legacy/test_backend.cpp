@@ -129,6 +129,7 @@ test::TestBackend Backend() {
     b.press = h.playerPress;
     b.walk = h.playerWalk;
     b.steer = h.playerSteer;
+    b.steerThen = h.playerSteerThen;
     b.walkDone = h.playerWalkDone;
     b.walkStop = h.playerWalkStop;
     b.walkStalled = h.playerWalkStalled;

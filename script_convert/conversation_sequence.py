@@ -31,6 +31,8 @@ _STAGE_FUNCS = (58, 59)
 _STAGE_KEY = 'stage:'
 #: TES4 GetGlobalValue, and the prefix of a `tested` entry that stands for a global.
 _GET_GLOBAL_VALUE = 74
+#: TES4 GetIsID.
+_GET_IS_ID = 72
 _GLOBAL_KEY = 'global:'
 #: A literal write to a global.
 _GLOBAL_WRITE_RE = re.compile(r'^\s*(\w+)\.SetValue\([-+]?[\d.]+\)\s*(;.*)?$')
@@ -208,11 +210,40 @@ def said_sequence_globals(by_type: dict, said: set) -> dict:
             if (tests := set().union(*(own for other, own in lines if other != fid)))}
 
 
-def begin_tests(by_type: dict, script_vars: dict, names: dict, said: set) -> dict:
-    """INFO fid24 -> every variable, stage and global whose write by that line runs as the line begins."""
+def _speakers(rec: dict) -> set:
+    """The form ids the line's GetIsID conditions name."""
+    raws = (bytes.fromhex(rec[k]) for k in rec if k.startswith('Condition[') and k.endswith('.Raw') and rec[k])
+    return {struct.unpack_from('<I', d, 12)[0] for d in raws if len(d) >= 16 and struct.unpack_from('<H', d, 8)[0] == _GET_IS_ID}
+
+
+def speaker_list_globals(by_type: dict) -> dict:
+    """INFO fid24 -> the globals its speaker's lines test, for a line that offers no choices of its own: the list
+    after it is the speaker's topics.
+
+    See: docs/commentary/script_convert.md#choice-gate-writes-run-at-begin
+    """
+    names = {int(r['FormID'], 16) & 0xFFFFFF: r.get('EditorID') or '' for r in by_type.get('GLOB', ())}
+    lines = [(rec, _speakers(rec)) for rec in by_type.get('INFO', ())]
+    tests = {}
+    for rec, speakers in lines:
+        for speaker in speakers:
+            tests.setdefault(speaker, set()).update(_global_tests(rec, names))
+    out = {int(rec['FormID'], 16) & 0xFFFFFF: set().union(*(tests[s] for s in speakers)) for rec, speakers in lines
+           if speakers and not any(k.startswith('Choice[') and rec[k] for k in rec)}
+    return {fid: tested for fid, tested in out.items() if tested}
+
+
+def begin_tests(by_type: dict, script_vars: dict, names: dict, said: set | None) -> dict:
+    """INFO fid24 -> every variable, stage and global whose write by that line runs as the line begins.
+
+    `said`: the topics scripts say; None for a Fallout source, whose lines name their own Begin and End scripts.
+    """
     out = choice_tested_vars(by_type.get('INFO', []), script_vars, names)
-    for fid, tests in said_sequence_globals(by_type, said).items():
-        out[fid] = out.get(fid, set()) | tests
+    if said is None:
+        return out
+    for found in (said_sequence_globals(by_type, said), speaker_list_globals(by_type)):
+        for fid, tests in found.items():
+            out[fid] = out.get(fid, set()) | tests
     return out
 
 

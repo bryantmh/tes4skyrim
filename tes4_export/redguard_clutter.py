@@ -18,6 +18,7 @@ from .record_types.common import escape_value
 from .redguard_additions import line_value
 from .redguard_chests import drop_unused, model_stem_of
 from .redguard_furniture import CELL_NAME
+from .redguard_script import TELLS_BLOWS
 from .redguard_nif import model_shapes, nif_bytes
 from .redguard_scene import skyrim_rotation, to_skyrim_dir
 
@@ -67,7 +68,7 @@ def _item(run, scene: str, stem: str, how: dict) -> tuple:
     fid = run.form_id(f'misc:clutter:{stem}')
     run.out['MISC'].append((fid, [f'EditorID=RGClutter{re.sub(r"[^A-Za-z]", "", how["name"])}', f'FULL={how["name"]}',
                                   f'Model.MODL={escape_value(rel)}', f'DATA.Value={how["value"]}',
-                                  f'DATA.Weight={how["weight"]}']))
+                                  f'DATA.Weight={how["weight"]}', *(TELLS_BLOWS if 'scripts' in how else ())]))
     return fid, points
 
 

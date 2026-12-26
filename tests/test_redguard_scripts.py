@@ -5,11 +5,12 @@ from types import SimpleNamespace
 
 from script_convert.context_setup import EXPORT_PAPYRUS, deploy_export_papyrus
 from tes4_export import redguard_scripts
-from tes4_export.redguard_attach import does_something
+from tes4_export.redguard_attach import does_something, start_angles
 from tes4_export.redguard_menus import Menus
 from tes4_export.redguard_model import Face, Model
 from tes4_export.redguard_movement import rope_model
 from tes4_export.redguard_pictures import read_gxa
+from tes4_export.redguard_scene import Placed
 from tes4_export.redguard_script import papyrus_lines
 from tes4_export.redguard_papyrus import Translator, load_library
 from tes4_export.redguard_scripts import SceneContext
@@ -263,3 +264,13 @@ def test_rope_links_stack_downwards():
     assert min(v[1] for v in model.vertices) == 0 and max(v[1] for v in model.vertices) == 30
     assert model.faces[2].vertices == [6, 7, 8] and model.piece == 2
 
+
+def test_an_object_carries_its_redguard_angles_when_the_placed_ones_are_ambiguous():
+    """One angle reads back from the placed reference; two, or an upside-down pitch, do not."""
+    def placed(*angles):
+        """An object with these angles, in 2048ths."""
+        return Placed('A', 'B', (0, 0, 0), (), False, angles=angles)
+    assert start_angles(placed(0, 512, 0)) == []
+    assert start_angles(placed(128, 0, 0)) == []
+    assert start_angles(placed(1024, 0, 0)) == [('Angles', 'floats', '180.0000,0.0000,0.0000')]
+    assert start_angles(placed(15, 192, 0)) == [('Angles', 'floats', '2.6367,33.7500,0.0000')]

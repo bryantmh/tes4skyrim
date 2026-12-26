@@ -59,6 +59,9 @@
       "kind": "sword"
     }
   },
+  "doubles": {
+    "RICHT11": "RICHTON"
+  },
   "people": {
     "AVIK": {
       "name": "Avik",
@@ -105,7 +108,6 @@
       }
     },
     "DRAM": {
-      "home": "PALACE",
       "name": "Dram",
       "outfit": "00057A29",
       "race": "dark elf",
@@ -350,7 +352,6 @@
       "hair_color": [196, 192, 184]
     },
     "RICHTON": {
-      "home": "PALACE",
       "name": "Amiel Richton",
       "outfit": "0006DEB9",
       "race": "imperial",
@@ -431,7 +432,6 @@
       "hair_color": [22, 20, 24]
     },
     "YAELIISL": {
-      "home": "ISLAND",
       "name": "Yaeli",
       "outfit": "000B0108",
       "race": "redguard",
@@ -550,13 +550,25 @@
       "prefix": "RAT",
       "name": "Rat",
       "template": "023AB7",
-      "hostile": true
+      "hostile": false
     },
     {
       "prefix": "GOLEM",
       "name": "Dwarven Golem",
       "template": "10FCE5",
       "hostile": true
+    },
+    {
+      "prefix": "DRBOT02",
+      "name": "Dwarven Automaton",
+      "template": "10EC8F",
+      "hostile": false
+    },
+    {
+      "prefix": "DRBOT03",
+      "name": "Dwarven Automaton",
+      "template": "10EC8F",
+      "hostile": false
     },
     {
       "prefix": "DRBOT",
@@ -571,12 +583,20 @@
       "hostile": false
     },
     {
+      "prefix": "VERMAI",
+      "name": "Vermai",
+      "template": "01E77D",
+      "oblivion": "SELL1Hunger100",
+      "named": true,
+      "hostile": true
+    },
+    {
       "prefix": "VR_GARD",
       "name": "Guardian",
       "template": "01E79B",
       "oblivion": "LL0Xivilai100",
       "named": true,
-      "hostile": true
+      "hostile": false
     },
     {
       "prefix": "VILEKID",

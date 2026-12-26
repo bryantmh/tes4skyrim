@@ -53,7 +53,7 @@ _TEMPLATE_FLAGS = 0x1FFF
 _USE_SCRIPT = 1 << 9
 
 #: Template Flags bits: Factions, AI Data and Base Data (name, flags), which a named stand-in may keep as its own.
-_USE_FACTIONS, _USE_AI_DATA, _USE_BASE_DATA = 1 << 2, 1 << 4, 1 << 7
+_USE_FACTIONS, _USE_AI_DATA, _USE_AI_PACKAGES, _USE_BASE_DATA = 1 << 2, 1 << 4, 1 << 5, 1 << 7
 #: Template Flags bits: Inventory (the outfit with it) and Default Package List.
 _USE_INVENTORY, _USE_DEFAULT_PACKAGES = 1 << 8, 1 << 10
 
@@ -197,16 +197,18 @@ def template_npc(rec: dict, writer=None) -> bytes:
     """An exported NPC_ standing on another actor (`Template`): a shell inheriting all but its name and flags (Base
     Data; inherited too when it has no name), its own factions and outfit when it lists any, the
     packages that stand it still with `StandsStill=1`, and, with
-    `TemplatePeaceful=1`, its AI data (the shell's own is unaggressive).
+    `TemplatePeaceful=1`, its AI data (the shell's own is unaggressive) and no packages: the template's are the day of
+    somebody in Skyrim.
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
     factions = tuple(get_formid(rec, f'Faction[{i}].FormID') for i in range(get_int(rec, 'FactionCount')))
     name = get_str(rec, 'FULL')
+    peaceful = _USE_AI_DATA | _USE_AI_PACKAGES if get_int(rec, 'TemplatePeaceful') else 0
     outfit = outfit_of(rec, writer)
     standing = stand_still_list() if get_int(rec, 'StandsStill') else 0
-    flags = (_TEMPLATE_FLAGS & ~(_USE_BASE_DATA if name else 0) & ~(_USE_AI_DATA if get_int(rec, 'TemplatePeaceful') else 0)
-             & ~(_USE_FACTIONS if factions else 0) & ~(_USE_INVENTORY if outfit else 0) & ~(_USE_DEFAULT_PACKAGES if standing else 0))
+    flags = _TEMPLATE_FLAGS & ~(peaceful | (_USE_BASE_DATA if name else 0) | (_USE_FACTIONS if factions else 0)
+                                | (_USE_INVENTORY if outfit else 0) | (_USE_DEFAULT_PACKAGES if standing else 0))
     from ..base.constants import DEFAULT_RACE
     return _build_shell(get_formid(rec, 'FormID'), get_formid(rec, 'Template'), DEFAULT_RACE,
                         get_str(rec, 'EditorID'), own=(name, flags, factions, outfit, standing))

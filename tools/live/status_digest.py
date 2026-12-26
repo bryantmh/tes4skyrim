@@ -32,9 +32,9 @@ SAID_CHARS, SAID_MAX = 400, 60
 
 
 def entries(path: str) -> list:
-    """The transcript's JSON lines."""
+    """The transcript's JSON lines; a crash of the PC leaves lines of zero bytes, which are left out."""
     with open(path, encoding='utf-8', errors='replace') as f:
-        return [json.loads(line) for line in f if line.strip()]
+        return [json.loads(line) for line in f if line.lstrip().startswith('{')]
 
 
 def typed_text(entry: dict) -> str:

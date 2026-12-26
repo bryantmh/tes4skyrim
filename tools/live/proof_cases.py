@@ -35,13 +35,15 @@ def split_shows(text: str) -> tuple:
 
 
 def capture(bridge, task: str, phase: str, fingerprint: str, line: dict) -> None:
-    """Takes the frame or clip one `capture` line asks for into the task's proof folder."""
+    """Takes the frame or clip one `capture` line asks for into the task's proof folder; an after with no before, none."""
     words, shows = split_shows(line.get('what', ''))
     where = 'case %s step %d' % (line['in'], line['step'])
     if line['what'] == 'at_step':
         name, shows = FAILED_STEP, '%s (the step the before failed at)' % where
     else:
         name, shows = words[0], shows or where
+    if phase == 'after' and 'before' not in proof_store.load(task).get('shots', {}).get(name, {}):
+        return
     ref, view, dist = look.parse(words)
     framing = (int(ref, 16), view, dist) if ref else None
     if line['capture'] == 'clip':

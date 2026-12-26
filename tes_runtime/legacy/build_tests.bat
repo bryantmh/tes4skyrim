@@ -93,6 +93,14 @@ if errorlevel 1 (
     echo [build] ERROR: radiation_test failed
     exit /b 1
 )
+echo [build] compiling Redguard's moves and turns' test...
+cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG redguard_motion_math.cpp redguard_motion_test.cpp ^
+   /Fo:objt\ /Fe:redguard_motion_test.exe
+if errorlevel 1 (
+    popd
+    echo [build] ERROR: redguard_motion_test failed
+    exit /b 1
+)
 echo [build] compiling weapon condition's test...
 cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG condition_math.cpp condition_test.cpp ^
    /Fo:objt\ /Fe:condition_test.exe
@@ -110,7 +118,7 @@ if errorlevel 1 (
     exit /b 1
 )
 popd
-echo [build] OK -^> old_cosave_test.exe, radiation_test.exe, condition_test.exe, spellmaking_test.exe
+echo [build] OK -^> old_cosave_test.exe, radiation_test.exe, redguard_motion_test.exe, condition_test.exe, spellmaking_test.exe
 exit /b 0
 
 :tesfail

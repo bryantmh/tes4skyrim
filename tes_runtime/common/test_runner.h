@@ -27,7 +27,7 @@ struct TestStep {
         kRun, kWait, kExpect, kTalk, kAsk, kChoose, kBye, kButton, kActivate, kUntil, kPick, kClose,
         kTake, kConsole, kPersuade, kSleep, kWalk, kFollow, kDefend, kPunch, kRest, kSteer, kApproach,
         kPace, kHear, kUnsaid, kSaid, kUnlisted, kSneak, kPress, kEquip, kShot, kClip,
-        kStrike
+        kStrike, kAgain, kAttempt, kCover, kBoard, kRide, kPlace, kDies
     };
     Kind kind = Kind::kRun;
     std::string text;   // the script, condition, reference or topic
@@ -97,18 +97,24 @@ struct TestBackend {
     void (*walk)(float x, float y, float z) = nullptr;
     void (*walkTo)(const std::string& where) = nullptr;
     void (*steer)(float x, float y, float z, bool walking) = nullptr;
+    // Adds a point the steer under way goes on to without a stop.
+    void (*steerThen)(float x, float y, float z) = nullptr;
     bool (*walkDone)() = nullptr;
     void (*walkStop)() = nullptr;
     // The walk's travel has stopped moving the player; the steer is stuck.
     bool (*walkStalled)() = nullptr;
     bool (*walkStuck)() = nullptr;
+    // 0 to 2: x, y, z; 3: the heading in radians.
     float (*position)(const std::string& ref, int axis) = nullptr;
     float (*distance)(const std::string& from, const std::string& to) = nullptr;
+    // `zRot` in degrees.
     void (*placeHere)(const std::string& ref, float x, float y, float z, float zRot) = nullptr;
     // `follow <npc> <distance> setpos`: the player's position set without a teleport; false when it needs one.
     bool (*nudge)(float x, float y, float z, float zRot) = nullptr;
     // Frees a followed NPC who stands still because of a long step; false when nothing of the kind holds it.
     bool (*freeLeader)(const std::string& ref) = nullptr;
+    // Whether the engine still counts `ref`, out of combat, as following a path (asked of a leader who stands still).
+    bool (*onPath)(const std::string& ref) = nullptr;
     // `follow` fills in the followed NPC's trail between two looks. Off (the default) leaves
     // `follow` exactly as it is for the game that does not set it.
     bool fillTrail = false;
@@ -131,6 +137,8 @@ struct TestBackend {
     // `press <ticks> <control>`: the control (a controlmap user event: Forward, Jump...) down this tick, or let go
     // (`down` false); false when the game has no such control. Null (the default): "no press hook".
     bool (*press)(const std::string& control, bool down) = nullptr;
+    // Whether the running `press` still waits for the player to pass a control's position (`Jump@x<-9690`).
+    bool (*pressWaits)() = nullptr;
     // `defend` and `follow`: the player kills whatever attacks it.
     void (*killPlayerAttackers)() = nullptr;
     // `defend <ally>`: the same, and whatever attacks `ally` too (the player fights beside it).
@@ -170,7 +178,7 @@ bool TestCasesRequested(const char* prefix = "TES_TEST_");
 //   button <n> / activate <ref> / until <ticks> <condition> / pick <class or
 //   sign> / close <menu> / take <ref> / equip <item> / console <Skyrim console command> /
 //   persuade <admire|intimidate|taunt|bribe10|bribe100|bribe1000> [until <condition>] /
-//   sleep <hours> / walk <x y z | ref> / steer <x y z> [walk] /
+//   sleep <hours> / walk <x y z | ref> / steer <x y z> [walk | sprint] [; x y z ...] /
 //   follow <npc> [distance [setpos | close]] (keeps the player on the NPC's trail, `distance` back if given,
 //   moved by SetPos outdoors with `setpos`, hard on its heels with `close`; a bare `follow` stops) /
 //   defend (the player kills whatever attacks it, as `follow` also does, for
@@ -201,6 +209,9 @@ std::vector<std::string> UncoveredCommands(const std::vector<TestCase>& cases,
 // One step of the runner; nothing at all when no case file is set or the
 // player is not in the world.
 void TickTestRunner();
+
+// The player died: the running case fails. The game loads its last save next, and the steps after would judge that.
+void NotePlayerDied();
 
 // Forgets the run, so the next tick reads the case file again (headless tests).
 void ResetTestRunner();

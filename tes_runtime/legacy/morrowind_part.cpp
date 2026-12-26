@@ -27,6 +27,7 @@
 #include "peers.h"
 #include "past_follower.h"
 #include "player_strike.h"
+#include "redguard_motion.h"
 #include "redguard_rope.h"
 #include "script_tables.h"
 #include "skyrim_persuasion.h"
@@ -68,6 +69,7 @@ void OnDataLoaded() {
         InstallSkyrimPersuasion(g_messaging) ? "ok" : "FAILED");
     InstallGameCalls();
     Log("rope: Redguard ropes %s", redguard::InstallRopes(g_messaging) ? "listening" : "NOT listening");
+    Log("redguard motion: %s", redguard::InstallMotion(g_messaging) ? "listening" : "NOT listening");
     InstallActivation();
     InstallTraps(g_messaging);
     // Only a converted game with attributes -- one whose sidecar staged its
@@ -140,6 +142,11 @@ void FillPeers() {
         const auto clock = Hooks().frameClockMs;
         return clock ? clock() : 0u;
     };
+    peers.steer = [](float x, float y, float z, bool walking) { Hooks().playerSteer(x, y, z, walking); };
+    peers.steerThen = [](float x, float y, float z) { Hooks().playerSteerThen(x, y, z); };
+    peers.steerDone = [] { return Hooks().playerWalkDone(); };
+    peers.steerStuck = [] { return Hooks().playerWalkStuck(); };
+    peers.steerStop = [] { Hooks().playerWalkStop(); };
     peers.setPace = [](float speed) {
         const auto pace = Hooks().setPaceTarget;
         if (pace) pace(speed);
@@ -194,8 +201,15 @@ const Part& MorrowindPart() {
         p.load = mw::Load;
         p.message = mw::OnMessage;
         p.vm = mw::CaptureVm;
-        p.save = mw::SaveState;
-        p.loadRecord = mw::LoadStateRecord;
+        p.save = [](SKSESerializationInterface* intfc) {
+            mw::SaveState(intfc);
+            redguard::SaveMotion(intfc);
+        };
+        p.loadRecord = [](SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
+                          const std::string& body) {
+            return redguard::LoadMotionRecord(intfc, type, version, body) ||
+                   mw::LoadStateRecord(intfc, type, version, body);
+        };
         p.loaded = [](bool found) {
             mw::FinishStateLoad(found);
             mw::gamecalls::ForgetDetected();
@@ -204,6 +218,7 @@ const Part& MorrowindPart() {
         p.revert = [] {
             mw::RevertState();
             redguard::RevertRopes();
+            redguard::RevertMotion();
         };
         return p;
     }();

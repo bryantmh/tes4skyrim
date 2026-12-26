@@ -22,7 +22,7 @@ from .redguard_merchants import wares
 from .redguard_items import form_number
 from .redguard_quests import QuestLog
 from .redguard_rig import gesture_state, gestures
-from .redguard_routes import EQ, Cursor, Talk, follow, menu_items
+from .redguard_routes import EQ, MAX_ROUTES, Cursor, Talk, follow, menu_items
 from .redguard_script import function_names, sentence_case, tag_string
 
 #: TES4 condition functions and flags.
@@ -81,6 +81,8 @@ class Dialogue:
         self.leaves = {}
         self.topics, self.voices, self.unhandled = [], [], Counter()
         self.items = people.items
+        #: People with more ways through a topic than are kept.
+        self.cut = []
         #: {actor: {ITEM.INI index: Ware}} of each shop.
         self.shops = {}
         #: (map, marker, facing) every route's LoadWorld leads to; attach places their markers.
@@ -128,10 +130,14 @@ def export_dialogue(run, people, scenes) -> Dialogue:
         programs, calls = run.library.scripts(scene)
         for actor in sorted({c.actor.upper() for c in calls if c.function == add}):
             if actor in people.made and actor in programs:
-                made += Conversation(dialogue, scene, programs[actor]).build()
+                conversation = Conversation(dialogue, scene, programs[actor])
+                made += conversation.build()
+                dialogue.cut += [actor] if conversation.talk.cut else []
     print(f'[Redguard.esm] Dialogue: {made} actors, {len(dialogue.topics)} topics, '
           f'{sum(len(t["infos"]) for t in dialogue.topics)} responses; '
           f'assumed: {dict(dialogue.unhandled.most_common(8))}')
+    if dialogue.cut:
+        print(f'[Redguard.esm] WARNING: ways through a topic left out (over {MAX_ROUTES}): {dialogue.cut}')
     return dialogue
 
 

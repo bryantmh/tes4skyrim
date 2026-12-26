@@ -33,11 +33,24 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
 - **Instance build order**: `build --mod Redguard.esm` (TESGameSelect is added) or `--mod TESGameSelect --mod
   Redguard.esm`; both work since the load-order fix.
 
+- **A checkpoint keeps the script properties and variables of every cell entered before it.** After a script or property
+  change, start before the cell was first entered; the soul gem's dragon could not die on an old save (his `AttrInit` was
+  empty there), and the isle's boat lay at its pier.
+- **No checkpoint on a moving floor** (the soul gem's rings, a boat): the save holds the place, not the ride.
+- **`approach` stands Cyrus before an object's face.** A door whose lock is on its other side (`S_PlayerArc(256, 512)`: the
+  lighthouse, Iszara's lodge) must be used from there; the wrong side passed until the arcs were fixed (12-24).
+- **On a rope, let go of Forward as soon as he holds it** (`Forward!z>340`): held on, he climbs to the top, where there is
+  no swing. **Stand 30 clear of the lip or wall over a jump**, or his head takes the height.
+- 🛑 **No follower: place the player** (`setpos`, `approach`) at each trigger, lever or talk (user, 2026-12-25). By hand only
+  the jumps, climbs, ropes, rides and swims whose passability is the question. After a placement check the height
+  (`expect player.GetPos z`), and `wait 100` when a jump potion may still work.
+- `cover`, `board` and `ride` ([steps](../commentary/headless_testing.md)): the ogre's columns, the turning rings.
+
 ## Launch
 - Build: `convert.py -f Redguard.esm` (export, import, scripts stages); install with
   `python -m tools.release.vortex_install Redguard.esm`.
 - Instance: `test_instance build --mod Redguard.esm`, then `questtest --cases
-  tes_runtime/tes/testdata/quests/redguard_main --new-game 7 --fast --checkpoints --stop-on-fail` (button 7 =
+  tes_runtime/tes/testdata/quests/redguard_main --new-game 7 --sweep --fast --checkpoints --stop-on-fail` (button 7 =
   Redguard in TESGameSelect). One case: `--from X --to X` loads the checkpoint of the case before X.
 
 ## Run ledger
@@ -95,7 +108,7 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
 | rg-14 (12-17) | new game `--to delivery_gate`, inst. 1 | 9 | regression for the v2.x frame-directory reader + `RemovesItself` obstacles (69 bases, 320 placements): all pass; N'Gasta's tower navmesh back (690 tris); `NGASDEAD` column checked in game |
 | rope animation (12-21) | catacomb_rope_climb, catacomb_rope_up, rope_five | 3 | the player hangs, climbs and swings in poses of his own and the rope swings with him ([rope animation](../commentary/tes4_export_redguard.md#rope-animation)); he now hangs 17 units behind the rope (32 in first person). Each case `--from X --to X --fast`: PASS. USER: first person showed the insides of the fingers, not the rope -> fist closed on the 4-unit rope and the rope at the hands drawn with the first-person model; the three cases PASS again. `lava_ropes` not rerun (open failure). Proof `redguard_rope_anim` |
 | containers + leap potion (12-22) | catacomb_rope_climb, catacomb_rope_up, rope_five; gerrick_barter, falicia_barter | 5 | rope leap now scales with the jump potion. All PASS (rope_up 3 of 3). CASE rope_up, two faults: `moveto` the rope put his feet 10 under the room's ceiling face (736) and physics now pushed him out on top, every time -> set on its line at z 400; five ticks of Forward were ~0.5 s of game on a loaded machine -> held 25, the hallway's wall stops him. Two launches exited at the script VM's creation with ~6 GB of commit free, no crash log, before the jump hook installs. Falicia hid the added mortar until she had the `apparatus` service. Proofs `redguard_containers`, `redguard_leap_potion`, `redguard_shop_stock` |
-| Oblivion master (12-22) | tobias_greeting, tobias_iszara_temple, catacomb_prisoner, nidal_iszara_kithral, ngasta_amulet | 5 | PASS with the master, on checkpoints made without it. `catacomb_prisoner` runs `--from palace_audience`: its own 12-18 checkpoint crashes on load in `TMRgSoup.Tick`, whose code was rewritten 12-22 while the save holds it mid-run (Papyrus copies a broken array). HARNESS: a case's `00` id is always Redguard's own (`tes4_cases.index_plugin`) |
+| Oblivion master (12-22) | tobias_greeting, tobias_iszara_temple, catacomb_prisoner, nidal_iszara_kithral, ngasta_amulet | 5 | PASS with the master, on checkpoints made without it. `catacomb_prisoner` runs `--from palace_audience`: the 12-18 checkpoint it loaded, `mwtest_palace_audience` (deleted 12-23; `--checkpoints` makes a new one), crashed on load in `TMRgSoup.Tick`, whose code was rewritten 12-22 while the save holds it mid-run (Papyrus copies a broken array). HARNESS: a case's `00` id is always Redguard's own (`tes4_cases.index_plugin`) |
 
 ## Starting Out -- 🟢 COMPLETE (`0000_opening`, `0050_siona`, `0100_tobias`, `0200_nidal`)
 Brennan's boat, the two pirates, Brennan's scene, docks; Siona's directions; Tobias's reunion, Iszara and the temple
@@ -140,6 +153,276 @@ Not yet a case: Richton's audience (PALACE `SCENE1`, lines 892-915), the fight w
 UESP order: cell (prisoner, rusty key, stone block, climb the rope) -> hallways -> equipment room (E) -> Great Hall
 buttons (F: 1 clears, 2+3 right, 3+4 center, 4+2 left) -> three runes (G right, M center, P left) -> rune door ->
 ropes at R, swing to the balcony, lever at S -> exit V.
+
+## Catacombs to the exit -- 🟢 every case passes (`0600` to `0760`)
+- Ropes need no potion. Fixed 12-23: a leap off a rope or a run-up looks for a rope until it lands (it stopped 1 s after
+  take-off), and catches it also when his hands would sink under its end in the next step. The swing stays required.
+- 12-23: the climbing block failed again once jumps rose as high as in play (he ran over its top). CASE: up first,
+  forward from the top (`Jump+Forward@z>-475!x<-5325`).
+- A Potion of Leaping is needed at rune L's platform (140 up), room R's archway (208) and the ring rune (192).
+
+## The Silver Locket, League and Flask -- 🟢 every case passes (`0800`, `0900`)
+- `jail_window` 3/3 (12-23). `PlayerDistance` is the axes added up, less 23 for Skyrim's wider body and lower jump
+  ([why](../commentary/tes4_export_redguard.md#player-distance)). Failed first: 16 off, 60 jumps without an entry.
+- `jail_roof` 3/3: straight up before the tower's door and in over the top; its lintel (z 2514) caught a run-up.
+
+## Rescue Iszara -- 🟢 every case passes (`0950`)
+- `tower_blast` 3/3 from (55, 302): the pit throws within 256 added up, so not from its corners.
+- `vile_riddle` 3/3 on a new game: Vile's `LoadWorld` had no destination on saves made before the fix. The door's sigil
+  is in reach only right at the door.
+
+## Bouncing objects -- 🟡 seen in game 12-23 (`caverns_mushroom`)
+Mushrooms (23), awnings (4) and a wagon throw up whoever falls 100 onto them
+([bounce](../commentary/tes4_export_redguard.md#bouncing-objects)). Proof task `rgmq_bounce` has its before.
+
+## Investigate the Ruins -- 🟢 every case passes (`1000_ruins`)
+`lore_book`, `ruins_door` and `ruins_gem_room` pass. `ruins_mine`: in the air he runs 440 a second, so from the pillar he
+struck the wall over the tunnel's arch; he now goes up first. The lava gap (384, low roof) is a fall onto the shelf under
+its far edge and a second leap.
+- The scarab hall (12-24), UESP's solution: pad twice, off the middle walk onto the pincers' left arm (they are an open
+  arch, the north chain over its middle), pad, the legs, pad, both levers, pad, legs back, pad, pad, legs, pad.
+  - `S_PlayerStand` measured an object as it was placed: the scarab's tipped legs never knew Cyrus stood on them. Now
+    tested in the placed pose (`AtTipped`; proof `rgmq_scarab_legs`).
+  - `PlayerArc` and `PlayerFacing` were read as left..right; the exe says center and half width
+    ([arcs](../commentary/tes4_export_redguard.md#arcs); 64 scripts: every guard, lever, pipe, chandelier). The pad's
+    spikes killed him 230 behind it (proof `rgmq_player_arc`).
+  - The legs drop him, he catches the north chain, and his feet inside their box counted as standing: they folded out
+    again. The runtime now tells scripts he hangs on a rope ([rope](../commentary/tes4_export_redguard.md#rope-held)).
+  - Case rules: at test speed the group's scripts take ~10 real seconds after the levers; the pad fires spikes until
+    then, so the case waits 300 ticks.
+- Giant's doors DR_DORB1/2 want `RGFlagDRSTEAM` 2: boiler on, both slides set, all flowers as they stand (`DR_ST`).
+
+## Voa's Ring (Goblin Caverns) -- 🟢 every case passes once (`1200_voas_ring`)
+- `nidal_journal`: `RGFlagafteriszara` (5) is set by no script of the original either, so Nidal always gives the "treason, or
+  hubris" version (47150); the case expected the dead one.
+- Arrival: Cyrus drops through the hole onto a rope. FIXED 12-23: he fell past it. After a door out of a rope the
+  controller's fall start follows him down (logged each step), so no fall was ever counted. The runtime counts the fall
+  itself (`TrackFall`) and holds him until TMRgMove has named the place's ropes. Failed first: a wait measured from the
+  controller's fall start.
+- `caverns_mushroom`: the mushroom throws him (166 up) onto the lower ledge.
+- Goblins' door ("Ubula"): it rose, its collision stayed. FIXED: a scripted prop with a name is an activator, and only
+  nameless ones were marked `ScriptMoved`, so its mesh kept a fixed body. 38 models (palace doors, weight pads, levers).
+- Ledge hang G (over the tunnel by Kithral): the slit is 44 to 116 high; a running Potion of Leaping covers
+  about 848 of the 864 to the far tip. Three passes were luck; then three better aimed leaps slid off it. A second shelf
+  of ours (`CV_LEDGE`, 12-23) goes along the last 300 of the wall. Sprint is no help: Skyrim ignores Jump in a sprint.
+  `caverns_wall_ledge` passes with it, first try.
+- Open: Cyrus standing where a drum of an ogre's column falls can walk out of it, but a save made there and loaded pins
+  him (d76: at (8477, -4909), eight headings, 1 unit each). The case walks clear first.
+- 2026-12-24 00:01 and 01:01, instance 2: `GAME EXITED` 3 to 8 s into a launch, before any case. No dump, no Windows event, 20 GB of
+  commit free, no second game of that instance. Cause unknown; the log ends at "papyrus: VM".
+- Coming through the hole while holding the rope outside, he fell (d60 to d62): the wait for the inner rope began only
+  when he held none, and he counts as standing for a step or two after the door. FIXED (`WaitForRope`), d63 caught it.
+- Door B stood open and stopped him at x -1347 (d70): the wheel turns its leaves by their RANM labels (`rdoor`), and
+  `acted_on` matched script names only, so they were not `ScriptMoved` and their bodies stayed shut. FIXED: labels count.
+  Six more moved objects, all in CAVERNS; `CV_CRAK2`, `SPIRATE1/2` now removed ones, `OB_GEAR` no longer.
+- Ledge hang Q (second mushroom room): no leap can do it (890 round the wall, 475 possible under the ceiling; from the
+  geometry, not tried in game). A [shelf](../commentary/tes4_export_redguard.md#shelves) of ours goes under the slit
+  (the user's idea, 12-23), with a visual overhaul variant. `caverns_shelf` passes over it in game.
+- The wheel (N) is in reach by two potions over the west wall, without the ship's powder; the ship is not tested.
+- Passed once each 12-23, in order: `caverns_arrive` to `caverns_skull` (22 cases), `caverns_fish`, `caverns_slabs`,
+  `caverns_spine`. The river (S) drains, the bone key comes off the goblin, the skull lift goes up.
+- The fish (T to U): it carries Cyrus as it is; a first run threw him off its back at 1.76 times its speed. That was the
+  test game (3 physics steps for an 88 ms frame), FIXED in `--fast`
+  ([physics covers the frame](../commentary/headless_testing.md#physics-covers-the-frame)); he slips nowhere now.
+- From its back a leap onto the sunken roof, two rocking slabs, then 148 up to the shore (potion), and the spine (potion).
+- The ogre (V): no hit on a column ever reached its script. An object needs destruction data for `OnHit`, and
+  `attr_v_weapon` (only his axe breaks a column, nothing else hurts him) was not converted: see
+  [blows](../commentary/tes4_export_redguard.md#blows). The soul gem's dragon and the Dwarven giant have it too.
+
+## The Soul Gem -- 🟢 every case passes (`1200_voas_ring`, `1300_soul_gem`)
+- Walked from the caverns' chasm to the gem and out, 12-24. Potions: the raised bridge's 91 step to the high tunnel, and
+  the lava pits to the weights room (300 on and 96 up, 300 and 122 up, 290, 380, both ways).
+- The dragon fought from his vault's roof, out of reach: no navmesh up there, and Redguard's fighters go straight at
+  Cyrus. FIXED: he drops to the floor before him ([dead creatures](../commentary/tes4_export_redguard.md#dead-creatures)).
+  Only a heated blade hurts him, and it cools with each hit: the brazier beside him heats it again, as in Redguard.
+- The rings' walls moved past Cyrus only because the harness stood still between steps: `ride` keeps him with them.
+
+## The boat to N'Gasta's isle, second trip -- FIXED 12-24
+- r171: the boat sailed to the pier without Cyrus (4 of 6 runs). `SetVehicle` never follows an object moved by script; it
+  had passed when it tied him late, at the pier. He is fastened by LegacyRuntime now, and a boat that takes him to another
+  map goes back to its start ([slaves](../commentary/tes4_export_redguard.md#slaves)).
+- Ruled out: the runtime build (02:53, 08:47 and mine all fail) and the boatman's moving body (fails without it too).
+- The ride home (`ngasta_back`, new): Cyrus was left at sea off the isle, r184. `LoadWorld`'s map was flag 0, which had no
+  place ([maps by time of day](../commentary/tes4_export_redguard.md#maps-by-time-of-day)). The cases had left the isle by
+  console until 12-24, which hid it. The soul gem's ending scene had the same fault. A place is a ref's property: it
+  needs the import stage, and a checkpoint from before the isle.
+
+## Fixed on the clean run from a new game, 12-24 (r184 to r192)
+- `lighthouse_signal` flaked: the lever's flag came 4 to 25 s after the pull, behind every other sound of the island. Sounds
+  are not waited for now ([sounds](../commentary/tes4_export_redguard.md#sound-effects)): 4.3 to 5.1 s, first try.
+- `joto` listed the plain words: the topic list came up before the greeting's End fragment ran. Such writes run at Begin
+  ([scripts](../commentary/script_convert.md#choice-gate-writes-run-at-begin)). The runner's `ask` also waits out the list
+  it last clicked in, whatever the topic (20 ticks at most).
+- `vile_riddle`: Cyrus slid off the round sigil past the arch; the step stops at the stone and tries again.
+- `ruins_scarab_wings`: the legs had folded back. Their standing test reached 32 past their edge, into the gap; 8 now. What
+  folded them back in r192 was not seen itself; `ruins_scarab_legs` now stops there if it happens.
+- `ruins_scarab_open` (r207, r208): the scarab's parts let go together looked at a flag up to a second apart; a member's
+  flag write now waits for them ([sync](../commentary/tes4_export_redguard.md#group-sync)). `ruins_scarab_wings` waits for its chains and spikes to rest.
+- `observatory_telescope` (r211): the lift plate lay 151 off, fastened while the telescope already swung to its first panel;
+  an `Offset` in the first round counts from both starts ([offset](../commentary/tes4_export_redguard.md#offset)).
+- `caverns_wheel` (r215): Cyrus was over the wheel's 24 wide handle for 0.17 s, between two looks 0.25 s apart; a script that
+  asks for his feet looks every 0.1 s within 256 units. The case brakes on the beam.
+- `gem_bridge` (r220): the pad's flag was up 0.25 s and the block looks once a second; a plate's flag stands 1.1 s now
+  ([plates](../commentary/tes4_export_redguard.md#standing-on)). The case strafes off the block.
+- `gem_second_ring` (r222): a blade 35 away killed Cyrus as he landed on the third ring; touching tests the model's outline
+  now ([touch](../commentary/tes4_export_redguard.md#touch)).
+- Case hardening: `ruins_back` lands past the roof's slanting edge, `ruins_bridge_back` returns to its path after each fight,
+  `caverns_mushroom` creeps off the bridge and hops up the ledge's 60 high lip.
+
+## Raze the Palace -- 🟢 every case passes, to the ending (`1400_palace`)
+- Route: armory, kitchen wheel, chimney chain, ballroom gallery, the pulpit (from the south gallery's rail: 128 up, a
+  potion's height; post at x 2560), Richton's chambers for the silver key, throne lift, tower lever, courtyard lift,
+  Dram, the dirigible's deck (209 over the wing: a potion's height), Richton.
+- Of two keys named "Silver Key" in the palace doors' item box, the palace's own is the first button.
+- The cutscene in the grounds was silent for its far half: `Say` on an actor too far to hear does nothing
+  ([far lines](../commentary/tes4_export_redguard.md#far-lines); r233 fails, r234 all 13 lines).
+- `palace_tower` (r241): the throne lift rose and sank at once, its flag cleared by the room's floor, which took Cyrus on the lift
+  for standing on it. Same cause at the dirigible: its outline covers part of the second scaffold, so the scaffolds fell
+  with Cyrus on them ([standing](../commentary/tes4_export_redguard.md#standing-on)).
+- `palace_richton`: Richton was essential and could not die, so there was no ending ([who can die](../commentary/tes4_export_redguard.md#who-can-die)).
+- A crash at SkyrimSE+0xe2514d on the walk to Saban: clothing meshes whose `_0`/`_1` weights differed (another session's
+  build); gone once rebuilt. A launch crash at +0x14ddb9d is the test instance's FaceGenFixes
+  ([race](../commentary/headless_testing.md#startup-race)).
+- `gem_dragon`: Cyrus waits and strikes again until the dragon falls; the ride's end is judged in game by the runner.
+
+## Clean run 1 from a new game, 12-24
+- `palace_audience` (r242): the sound events' first run from a new game. 1,800 sounds waited their turn in `TMRgState`, Papyrus
+  crawled (177 MB of stack dumps) ([sounds](../commentary/tes4_export_redguard.md#sound-effects)).
+- r244 (new game) to r253: every case to `ruins_scarab_legs` passed. Stops on the way:
+  - `rune_two_lines`: the exit's heading on the platform (case).
+  - `lakene_password`, `joto`: checks made before a stage or topic list was in, right after a 24 s load (cases wait now).
+  - `lighthouse_signal`: Papyrus behind on sounds and stuck walks; passes since the sounds' radius (2304) and
+    [stuck steps](../commentary/tes4_export_redguard.md#stuck-steps).
+  - swinging blows: `/speed` triggers misread the swing on a busy PC (test code: averaged over four positions).
+  - `tower_boat`: the boatman's use was over after 1 s of 90 ms frames, before his script looked. Not the docking moment
+    (first theory, wrong) ([use](../commentary/tes4_export_redguard.md#use-at-a-round)).
+  - `ruins_gem_room`: the walk's heading (case).
+- `ruins_scarab_wings` (r253): the arm's flag 296 stood for good: a lever wrote between two machines' looks
+  ([group](../commentary/tes4_export_redguard.md#group-sync)). r254: the scarab, ruins and observatory pass.
+- `caverns_bounce` (r254): the throw lost its rise in the step it was made
+  ([bounce](../commentary/tes4_export_redguard.md#bouncing-objects)). With the full throw the case aims at the ledge's middle.
+- `caverns_fish` (r255): the fish turned to a random side at its west end
+  ([half turns](../commentary/tes4_export_redguard.md#half-turns)). The case had boarded it on the wrong side's way; now it
+  leaps past the hanging slab's end as the fish comes west, sidesteps while it rests (its x -443, 2 s), and leaps to the roof
+  as it swings round in the east. Failed first: a second lap (thrown off near the roof), a run to the head (it slopes: a
+  jump there is a fall already).
+
+- r258 to r263 (from `caverns_fish`), each stop fixed and passed 3 of 3 before going on:
+  - `caverns_ogre`: the ogre lost sight of Cyrus behind a column and stood; each try shows himself first (case).
+  - `gem_bridge`: at 90 ms steps a pad run over is missed about 1 in 4 (step length); a press that never comes is a missed
+    try now (test code).
+  - `gem_ropes`: the walk to the ropes; every walking leg of `1300` and `1400` is a placement now.
+  - `gem_lava_pits`: the last leap's potion still worked after the placement (case waits it out).
+- `gem_dragon` (r263): the test's `equip` put a sabre in hand that had already become the burning one, which left him with
+  fists. The step now refuses what the player does not own (test code). Failed first: facing the brazier alone (1 of 3),
+  equipping at each try (0 of 1).
+- `palace_chimney` (r264): he hung too high on the chain and his head met the lintel; from 180 to 210 he swings
+  and leaps into the opening. `palace_dirigible` (r265): the wing begins 70 past the scaffold: a plain hop.
+- **r267, 12-25 01:27: the first pass through to the ending** (`palace_richton`).
+- r268 to r275, 12-25 01:28 to 02:57: a new game to the ending, each stop fixed and passed 3 of 3 before going on:
+  - `ruins_scarab_head` (r268): stepping off the walk onto the scarab's pincers, he hung on the chain 67 to 100 beside them.
+    A fall catches a rope within 50 now ([reach](../commentary/tes4_export_redguard.md#rope-reach)).
+  - `caverns_arrive` (r270): he fell past the rope under the hole: the wait for the ropes' names was 6 s of game, 0.3 s of the
+    scripts' at 20 times speed; it runs by the wall clock now ([ropes](../commentary/tes4_export_redguard.md#rope-let-go)).
+  - `caverns_lake` (r271), `caverns_spine_back` (r273): three `setpos` commands land a frame apart; the new step `place` moves
+    him at once ([steps](../commentary/headless_testing.md)). Failed first: "the spot is in the rock", "he hovers
+    because the wait resets his time in the air" (both measured wrong).
+  - `ruins_slide_east`, `caverns_west_wall`, `gem_lava_pits`: lined up by a walk, he stood up to 40 off his mark. Every
+    line-up is a placement now. A runner's `again` after another one looped for good (tries are counted by step now).
+
+- r276 (new game, 12-25 02:57) stopped at `rune_dial_solve`: no "Use which item?" within 10 s. The PC ran at 8 times normal
+  speed (18 in r268) and 373 objects of the places left behind still ran their scripts
+  ([left places](../commentary/tes4_export_redguard.md#left-places)). Not the cause: the sound queue (259 sent, 259 done).
+  Objects of a place he left now stop until he is back; 3/3.
+- r277 to r289 (12-25): the same game went on to the ending (`palace_richton`, 05:23), the second time through. Each stop was
+  fixed and passed 3 of 3 first. All were the cases' own: placements that replaced walks (`tall_room_rope`, `ngasta_fight`,
+  `lore_book`, `observatory_lord`, `caverns_teleport`, `caverns_bounce`, `caverns_river_room`, `caverns_ogre`,
+  `gem_lava_pits`), a limit too short for a slow PC (`gem_weights`), and `gem_first_ring`: placed 350 lower while
+  he still fell through the hole, the whole way counted as one fall and killed him. He lands first now.
+- r290 (new game, 05:23) stopped at `lava_ropes`: `Jump@x<-11200/420` let go at 295. The runner took his speed from two
+  positions right after it was armed; it wants all four now. r291 went on from there to the ending without a stop (06:04).
+- `caverns_fish` failed in a proof run: he came down on the fish's tail (217 behind its middle) and slid off as it left. From 142 to
+  189 behind he stays; within 90 a hump throws him off the side. He sets off at 295 now; Forward and Jump on the way to the roof go
+  down in one frame (run first, he slid off before the jump). 8 of 8.
+- **r292 (12-25, 08:00 to 08:34): the first clean pass, new game to ending, 172 cases, no stop.**
+- r293 and r294 (new games) stopped at `caverns_arrive`, past the rope under the hole, and at `caverns_bounce`, through the
+  mushroom (4 of 5 when he came by the teleporter): the runtime's list of ropes and bouncing objects was emptied at every loading
+  screen and filled again one by one ([which are near](../commentary/tes4_export_redguard.md#rope-gather)). Failed first: "a script
+  reorders the cell's list", "the engine gives the scripts late" (counts of two gathers at once, read as one's).
+- `caverns_door` goes through the opened door again (a placement past it had taken the door's collision out of the test); 3/3.
+- FIXED: the telescope's star map was a stamp in the page's corner, then no picture at all
+  ([book pictures](../commentary/tes5_import_magic.md#book-pictures)); it fills the page's width now, and so do Oblivion's Courier headers.
+- FIXED: two spots of the main quest offered no prompt; the cases use them by command and did not notice
+  ([used spots](../commentary/tes4_export_redguard.md#used-spots)). N'Gasta's pit: its box hung in the middle, 190 from the rim, and
+  the crosshair reaches 180. The Palace gate's keyhole: its box lay in the crack between the leaves. The other 60 spots were checked by casting
+  eye rays at each box against the scene's faces, and in game at the five doors the rays could not settle: all are offered.
+  `tower_blast` 3/3, `palace_gate` 3/3. A changed `_generated` mesh needs its own conversion: export and import alone keep the old one.
+- r295 (new game, 11:25) passed 88 and stopped at `ruins_back`: off the ledge, past the rope, 800 down. He brushed the ledge's curb and
+  that ended the search for a rope; slowed by it he then fell beside the rope for 700 before it was taken
+  ([a brushed edge](../commentary/tes4_export_redguard.md#edge-touch)). Before: about 1 in 4 failed; after: 8 of 8, all caught at 922 to 1038
+  below its top. The case jumped 3 s after its placement as well, once before the room's ropes were named and with the potion on: it waits now.
+- r296 stopped at `ngasta_amulet`: N'Gasta stood 450 off, silent. At test speed eleven wandering zombies fill the engine's path
+  queue, his request was refused and the walk skipped. FIXED: a walker who has not taken a step is asked again
+  ([skipped walks](../commentary/tes4_export_redguard.md#skipped-walks)); the harness refuses goal-less wanders past 50 waiting
+  ([path queue](../commentary/headless_testing.md#wanderers-in-the-path-queue)). 12/12. Ruled out: the skeleton fight, the fade, navmesh, pace.
+- r297 stopped at `ruins_scarab_door`: the case steered over the folded legs; it is placed for the last way down (no follower). 5/5.
+- r298 stopped at `caverns_fish`: a missed leap onto the fish is tried again now, three times. 12/12.
+- r299 stopped at `gem_ropes`: the run-up started too far back; 80 nearer. 6/6.
+- r300 stopped at `gem_second_ring`, Cyrus dead between the walls. HARNESS: a ring's turn came late and its wall jumped over him
+  (`ride` lets a try go now), a `shot` between two rides waited seconds for its ack, and `again` asked the harness for his place while the
+  third ring carried him into a still blade. The runner reads `player.GetPos` itself, and a `shot` waits only when pictures are taken. 12/12.
+- r301 from `gem_third_ring` to the ending: 22 of 22.
+- r302 (new game, 16:31): clean, 172 of 172.
+- r303 (new game) passed 70 and stopped at `vile_riddle`, Cyrus killed for a wrong door he was nowhere near. FIXED: `PlayerDistance`
+  read his place in three calls, and a jump between two mixed two places
+  ([distance](../commentary/tes4_export_redguard.md#player-distance)). The reload then showed a second fault, FIXED in the runtime: a
+  save lost the moves under way, and the door's sigil hung out of reach
+  ([saved moves](../commentary/tes4_export_redguard.md#saved-moves)). 6/6 from the checkpoint.
+- r305 (new game, 17:33): clean, 172 of 172, on the build with both `vile_riddle` fixes.
+- r306 (new game) passed 20 and stopped at `lava_ropes`: swinging back wide on rope 6 he hung still in the air over the entry. FIXED: the
+  door behind him went to the ledge's location instead of its own and stood out over the lava, unseen
+  ([own locations](../commentary/tes4_export_redguard.md#named-places)). Reproduced 4 of 4, after the fix 0 of 7. Ruled out by test: the
+  engine landing him on the air at the swing's still end. The same fix makes the Dwarven Ruins' two walkers shoot: the east one's bolt
+  now crosses the lava and stays as a step (`ruins_bridge` fires it, 4/4); from it the bridge is 150 up, a ledge hang in
+  Redguard, a potion here.
+- r307 (new game) failed at once: the opening's two pirates killed Cyrus before god mode was on. HARNESS: a new game gets it before the
+  selector's answer now.
+- r308 (new game) passed 73 and stopped at `ruins_gem_room`: the second leap set off 15 aside and came down past the pillar. The case leaps
+  from one placed spot now. 10/10.
+- r309 from `ruins_mine` passed 56 and stopped at `caverns_cage`: the upper pad sent him back, as Redguard's does after 3.6 s, while the
+  harness answered a condition. The runner reads several `player.GetPos` joined by `&&` itself; the case walks straight off. 10/10,
+  `caverns_teleport` 6/6.
+- r310 from `caverns_out` to the ending: 41 of 41.
+- r312 (new game) passed 61 and stopped at `isle_figure`: `walk` had ended 400 under the wheel's platform, and the wheel ignores who is not
+  before it. The last 22 walks of the cases are placements now (no follower is along). `isle_figure` 4/4.
+- r313 stopped at `great_hall_plates`: `setpos` one axis at a time threw Cyrus across the map (as rg-88). `place` everywhere now. 5/5.
+- r314 from `great_hall_door_a` passed 93 and stopped at `caverns_wheel`: down on the near edge of the wheel's 24 wide beam, he slid off as it
+  turned. A test frame (87 ms) takes him 38 on, a player's about 7. He drifts onto it now instead of braking, and jumps again when he
+  passed it with the wheel unturned. 7/7.
+- r315 passed 16 and stopped at `caverns_ogre`: a second try walked back into the first try's fallen drums; it is placed now. 5/5, a retry in
+  each.
+- r316 passed 11 and stopped at `gem_blades`: the case stood on a flying blade's own line. It waits before each of the three lines and
+  runs as the blade has passed. 5/5.
+- r317 32/32 from `gem_blades`' checkpoint to the ending: every case has passed on the final files.
+- r318 (new game) never launched: another session's module was half saved. r319 (new game) passed 36 and stopped at
+  `bell_tower_eyepiece`: the wall at y 65 takes the swing's speed on every pass, so the case's even pumping settled just under the
+  235 units a second it asked for and never let go. The jump lands from 141 on; it asks for 170 now, still above one pump's 125. 6/6.
+
+## Open side findings (12-23)
+- FIXED 12-25: the catacombs' 35 rats left `PathToReference` calls waiting for good (130, later 535): one call for each walker
+  ([one call](../commentary/tes4_export_redguard.md#one-walk-call)); 205 to 256 over six minutes, no longer climbing.
+- The ogre of the caverns, once he loses sight of Cyrus standing behind a column, waits until Cyrus shows himself.
+- The test game quit twice while loading (15:36, 17:33): no fault, WinMain returned; free commit was down to 3.3 GB the
+  second time. Cause not proven. A third time at 20:06 on 12-25 (r311), as New Game was clicked: no fault in the event log, no
+  session closed it; the harness polled the dead game for minutes and lost its exit code. It stops at once and prints the code now.
+- The lighthouse's first step (8 units) sometimes stops him; its stairs' inner halves (40 to 46 degrees) slide.
+- Jail stairs: the walk's path catches on a torch pillar. The tower's spiral stairs have no navmesh.
+- Books: `<div align="center">` is not honored by Skyrim's BookMenu (`<p align>` is), so Oblivion's centered titles stand on the left.
+- With 52 gold a player can be stuck in the catacombs: a potion costs about 372.
+- Not tested: scarab and steam machines, the Spine bridges, ISLAND_SERPENT's fight.
+- Cyrus starts without clothes: Redguard's start list has none (his are part of his model there).
+- The PC restarted uncleanly twice on 12-23 (21:06, 21:55; Kernel-Power 41, bugcheck 0), with four test games and builds
+  running; files written in the last minutes came back all zero. `temp/redguard_mainquest/backup/` keeps zips.
 
 ## Containers -- 🟢 crates, barrels and the scripted chests are Skyrim containers
 - USER 12-22: one kind of goods per container, no jump potions in them, a dear jump ring at a shop, scripted chests
@@ -230,12 +513,12 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
   on the stepped floor west of the block (steps -528 / -504 / -480, 24 high; `floor_points` finds no hole). First
   time in ~10 runs through the cell. Not looked at: seams between step collision pieces, or the rat's controller on a
   24-unit riser.
-- ðŸ”´ ENGINE (rg-104..108, 12-18): the right rune's three CTBLADE1 claws (L) drift out of step. Same code, same start
+- 🔴 ENGINE (rg-104..108, 12-18): the right rune's three CTBLADE1 claws (L) drift out of step. Same code, same start
   (EntryPoint 1): Redguard ran every script each frame, so they show and hide together with a 1.8 s gap; ours poll
   each on its own interval, and one of the three shows every ~0.5 s. The rune's pickup holds Cyrus on the ring (where
   the claws sweep; traced: feet -566, claw -566, 69 from its pivot) for 0.9 s, so he dies (adjustHealth -1000 kill).
   `rune_two_lines` (0730) fails on it; it sits after the center path, which does not need it.
-- ðŸ”´ NAVMESH (rg-78, 12-18): RGCATACOMB's circular room D and its north landing are separate NAVMs (`0x123d6b8` z
+- 🔴 NAVMESH (rg-78, 12-18): RGCATACOMB's circular room D and its north landing are separate NAVMs (`0x123d6b8` z
   266-480 with hallway C; `0x14d2a92` z 477-480 with the north hallway and E), with no edge link: the north stair
   flight (about (-3150, 3080) z 266 up to (-2850, 3240) z 480, bearing 48) carries no navmesh, and Redguard's own walk
   map stops at its top too. A `walk` from C to E ends at the dead-end door CTDOORC1 (-4803, 3474), the nearest point
@@ -243,7 +526,7 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
   `dnorth.png`. Needs a generator look (stairs between two floors) with the user in cellview. D's SOUTH flight (floor z 266 up to the rack gate CTRAKDOR at
   (-2746, 2031), the hall's mesh `0x1e313d4` starting past it at (-2800, 1800) z 395) is the same: no walk leaves D
   (rg-84). Cases place Cyrus at the top of each flight (timed presses hit the bent flight's walls, rg-81).
-- ðŸ”´ NAVMESH (rg-85, 12-18): Redguard's scripted doors (statics that swing open by script, `ScriptMoved=1` in the
+- 🔴 NAVMESH (rg-85, 12-18): Redguard's scripted doors (statics that swing open by script, `ScriptMoved=1` in the
   export: the Great Hall's CTDOORAL/AR and the rest) are baked into the navmesh shut, so each splits it: past door A
   is NAVM `0x14ab3a0`, the hall `0x1e313d4`. No NPC paths through an opened one. PROPOSED (not built; a navmesh
   change for the user to review in cellview): generate without a script-moved door's collision and give its base

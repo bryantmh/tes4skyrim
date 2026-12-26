@@ -1,0 +1,636 @@
+# Redguard (Redguard.esm): Investigate the Ruins (UESP). J'ffer sells the book that opens the Dwarven Ruins southwest of
+# the city; within, past Dwarven machines, a mechanical giant carries the gear the observatory needs. The original's
+# ledge hangs (the brass ledge of the red gem's room) are a Potion of Leaping here.
+
+# "Buy the book Dwarven Lore at J'ffer's Books."
+case lore_book
+coc RGJFFERS
+until 900 player.GetInCell RGJFFERS == 1
+wait 40
+approach 0093497A
+talk 0093497A
+ask "I'd like to buy a book."
+wait 40
+expect 00D3F1C6.GetItemCount RGItem27DwarvenLore >= 1
+shot shop -- J'ffer's wares
+close BarterMenu
+wait 20
+bye
+console player.additem RGItem27DwarvenLore 1
+expect player.GetItemCount RGItem27DwarvenLore >= 1
+end
+
+# "With the book in hand ... you can translate the Dwarven writing ... The door opens and you can enter."
+case ruins_door
+player.moveto 004A15B7
+wait 60
+steer -13600 -6080 2800
+activate 004A15B7
+until 900 GetGlobalValue RGFlagopendrdoor == 1
+wait 120
+shot doors -- the Dwarven doors stand open
+steer -13600 -5420 2880
+until 900 player.GetInCell RGDRINT == 1
+end
+
+# "Climb on the northwest pillar by jumping from the nearby rubble. From here you can jump up to ... the brass ledge ...
+# climb into the mine tunnel ... Watch for the lava pit inside the tunnel."
+case ruins_gem_room
+defend
+steer 1700 -8060 -391
+steer 1540 -7970 -391
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+steer 1400 -7900 -391
+run
+player.setangle z 180
+wait 1
+press 5 Jump+Forward!y<-8060
+expect player.GetPos z > -310
+# To the middle of the next one's top (1125, -7950), always from the same spot: the first leap leaves him up to 15 aside.
+place 1400 -8070 -265
+wait 2
+run
+player.setangle z 294
+wait 1
+press 5 Jump+Forward!x<1165
+expect player.GetPos z > -60
+shot pillar -- Cyrus stands on the northwest pillar
+end
+
+# "Point B - Dwarven Mines ... Climb onto the minecart to reach the track and then jump across the gap ... Go through the
+# north tunnel to reach C": the ledge, the lava pit of the tunnel and the mine's track, each one leap.
+case ruins_mine
+defend
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+steer 1165 -7930 -15
+steer 1094 -7980 -15
+# A run-up over the rock: from standing he picks up speed in the air and comes 25 short.
+# With it he meets the wall over the mouth, and steers into the opening as he sinks past it.
+run
+player.setangle z 60
+wait 1
+press 2 Back!x<1112
+wait 1
+press 6 Forward!x>1670+Jump@x>1140+Strafe Left@x>1670!y>-7600
+expect player.GetPos z > 180
+shot ledge -- he stands in the mouth of the mine tunnel, over the brass ledge
+steer 1665 -7560 192
+run
+player.setangle z 0
+press 5 Forward!y>-6900+Jump@y>-7285
+# The gap is 384 under a low roof: he lands on the shelf below its far edge, over the lava, and leaps up from there.
+expect player.GetPos z > -60
+expect player.GetPos y > -6950
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 0
+wait 1
+# A step back first: against the wall the leap rubs on it and ends at the edge.
+press 2 Back!y<-6914
+wait 1
+press 4 Jump+Forward@z>200!y>-6760
+expect player.GetPos z > 180
+steer 1400 -6680 192
+# Between the beams under the roof (y -6600 and -6480): under one, the leap ends at it.
+steer 1110 -6640 192
+steer 1110 -6555 192
+attempt
+steer 1030 -6550 192
+run
+player.setangle z 270
+wait 1
+press 5 Jump+Forward@z>430!x<840
+wait 1
+again 5 player.GetPos z > 505
+until 5 player.GetPos z > 505
+# Over the beam, 48 above this floor.
+run
+player.setangle z 0
+wait 1
+press 4 Jump+Forward@z>564!y>-6420
+expect player.GetPos y > -6460
+steer 800 -6340 512
+steer 800 -6120 512
+steer 800 -5990 320
+until 60 player.GetPos y > -6040
+expect player.GetPos z > 280
+shot chamber -- the Dwarven statue room from its ledge
+end
+
+# "The wheel here opens the final door to O ... You'll recognize the room you emerge into as C". The wheel's corridor
+# opens onto C high in its wall: a leap from the rubble takes him up.
+case ruins_wheel
+defend
+steer 1440 -5930 320
+console player.additem RGJumpPotion 1
+place 1780 -5504 158
+wait 2
+equip RGJumpPotion
+run
+player.setangle z 72
+press 20 Forward!x>2040+Jump
+until 60 player.GetPos z > 440
+expect player.GetPos z > 440
+shot corridor -- he stands in the corridor over the statue room
+place 1696 -4000 603
+wait 2
+# The centurion outside the wheel's room sleeps until the steam is on.
+place 2840 -2990 908
+wait 2
+activate 008F2F72
+until 900 GetGlobalValue RGFlagdrdoorB == 1
+wait 60
+shot wheel -- the wheel is turned
+end
+
+# "Point O": over the clockwork and the broken bridge to the rope (UESP goes by the scarab's outer door instead; the
+# original's bridge hall is reached by the same corridor). The gap of the bridge is 512, a leap and a potion.
+case ruins_bridge
+# "Shoot a bolt across the lava river": the east walker's flies to the far wall and stays there, a halfway step.
+place 1985 2640 690
+run
+player.setangle z 90
+wait 3
+activate 00652E81
+until 60 00B37FA2.GetPos x > 4400
+place 3400 2256 1094
+wait 2
+shot bridge -- the broken bridge
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 90
+press 5 Forward!x>4350+Jump@x>3690
+expect player.GetPos x > 4210
+until 60 player.GetPos z > 1060
+expect player.GetPos z > 1060
+end
+
+# The rope of the shaft by the scarab's hall: up it to the ledge, eight times his height over the floor.
+case ruins_shaft
+place 6688 4270 868
+wait 2
+shot shaft -- the rope of the shaft
+run
+player.setangle z 0
+wait 1
+press 5 Jump+Forward!y>4345
+until 300 player.GetPos z > 905
+press 400 Forward!z>1760
+until 900 player.GetPos z > 1720
+run
+player.setangle z 270
+wait 5
+press 5 Forward+Jump
+until 300 player.GetPos x < 6560
+until 100 player.GetPos z < 1720
+expect player.GetPos z > 1640
+shot top -- he stands on the ledge at the top of the shaft
+end
+
+# "The scarab ... Press the button twice": the pad turns it onto its back, then onto its face.
+case ruins_scarab_face
+place 6698 7030 1518
+wait 2
+until 900 GetGlobalValue RGFlagscbposition == 2
+wait 60
+shot back -- the scarab lies on its back
+# It takes no step before the whole machine has come to rest: off and on again until it does.
+steer 6698 6850 1535
+wait 250
+run
+player.setangle z 0
+wait 1
+press 2 Forward!y>6990
+wait 120
+again 8 GetGlobalValue RGFlagdrscarabturn == 0
+until 900 GetGlobalValue RGFlagscbposition == 1
+wait 60
+shot face -- the scarab stands on its head, its pincers by the middle walk
+end
+
+# "Take the lift to the middle walk and drop onto the pincers": his weight turns its head up.
+case ruins_scarab_head
+place 6450 8480 1540
+wait 2
+steer 6690 8522 1545
+until 900 player.GetPos z > 1960
+wait 40
+shot lift -- the lift has him level with the middle walk
+# Off the walk onto their left arm: an open arch 33 wide, level only 200 out, at (6590, 8182). Elsewhere he slides off.
+attempt
+place 6596 8395 1990 180
+wait 3
+expect player.GetPos z > 1960
+press 6 Forward!y<8270
+wait 20
+again 8 GetGlobalValue RGFlagscbhead == 1
+wait 100
+shot head -- the scarab's head has turned up
+end
+
+# "Press the button again": onto its back, its legs within reach of the middle walk.
+case ruins_scarab_legs
+place 6698 7050 1518
+wait 2
+until 900 GetGlobalValue RGFlagscbposition == 2
+wait 60
+steer 6698 6900 1535
+shot legsup -- on its back again, the legs by the middle walk
+place 6690 8522 1553
+wait 2
+until 900 player.GetPos z > 1960
+wait 40
+steer 6698 8420 1988
+shot walk -- the legs from the middle walk
+# Over the gap to the legs, 45 wide: a `steer` may stop in it.
+run
+player.setangle z 180
+wait 1
+press 2 Forward!y<8285
+until 900 GetGlobalValue RGFlagscblegs == 1
+wait 100
+expect GetGlobalValue RGFlagscblegs == 1
+shot legsdown -- the legs are folded out
+end
+
+# "Press the button again": the scarab stands, and its levers are in reach of the side walks.
+case ruins_scarab_wings
+place 6698 7050 1518
+wait 2
+until 900 GetGlobalValue RGFlagscbposition == 3
+wait 60
+steer 6698 6900 1535
+shot stands -- the scarab stands on its legs
+steer 6500 7200 1530
+steer 6410 7370 1436
+# The lever is as narrow as he is: whoever slides off it rides the lift up and jumps again.
+attempt
+# The lift needs its time to come down again.
+wait 150
+steer 6250 7520 1408
+steer 6194 7633 1430
+until 900 player.GetPos z > 1840
+wait 40
+steer 6180 7760 1860
+steer 6260 7760 1928
+steer 6296 7770 1950
+shot westlever -- the scarab's right lever from the west walk
+# A jump onto its broad part, against the scarab's side: the tip is as narrow as he is, and a bare step slid past it.
+run
+player.setangle z 95
+wait 1
+press 4 Forward!x>6394+Jump@x>6325
+wait 60
+again 4 GetGlobalValue RGFlagscbarmR >= 1
+wait 300
+# Down through the pit to the east lift, and out on the other lever.
+steer 6600 7560 1408
+attempt
+# The lift needs its time to come down again.
+wait 150
+steer 7100 7540 1408
+steer 7205 7631 1430
+until 900 player.GetPos z > 1840
+wait 40
+steer 7220 7760 1860
+steer 7140 7760 1928
+steer 7100 7770 1950
+run
+player.setangle z 265
+wait 1
+press 4 Forward!x<7002+Jump@x<7071
+wait 60
+again 4 GetGlobalValue RGFlagscbarmL >= 1
+# With both arms out the side chains are pulled, which shoots the spikes over the pad: up and down again before a check
+# after this step could see them.
+until 900 GetGlobalValue RGFlagscbchnL == 0 && GetGlobalValue RGFlagscbchnR == 0 && GetGlobalValue RGFlagscbspikes == 0
+wait 300
+shot arms -- both of the scarab's arms are out
+end
+
+# "Push its legs back, and step off at once"; the pad then puts it on its front, on its back for the legs again, and on
+# its feet, and it holds the way out open.
+case ruins_scarab_door
+place 6698 7050 1518
+wait 2
+until 900 GetGlobalValue RGFlagdrscarabturn == 1
+steer 6698 6780 1558
+until 900 GetGlobalValue RGFlagscbposition == 2
+wait 300
+place 6690 8522 1553
+wait 2
+until 900 player.GetPos z > 1960
+wait 40
+# The legs end in two feet, 54 over the walk, with the chain between them: a jump onto the east one.
+steer 6698 8420 1988
+steer 6822 8392 1988
+run
+player.setangle z 180
+wait 1
+press 3 Jump+Forward!y<8345
+until 900 GetGlobalValue RGFlagscblegs == 0
+wait 100
+# Down to the floor, not over the folded legs: they fold out again under him.
+place 6500 7600 1420
+wait 100
+expect GetGlobalValue RGFlagscblegs == 0
+end
+
+# On its front its arms fold; on its back once more its legs come out; and on its feet it pulls the last chain.
+case ruins_scarab_open
+# The machine's parts take their turns by frames, and he crosses the hall in a 26th of a player's: time for all of them.
+wait 1200
+steer 6698 7450 1434
+steer 6698 7150 1536
+steer 6698 7050 1510
+until 900 GetGlobalValue RGFlagdrscarabturn == 0
+steer 6698 6780 1558
+until 900 GetGlobalValue RGFlagscbposition == 1
+until 1800 GetGlobalValue RGFlagscbarmL == 2
+until 1800 GetGlobalValue RGFlagscbarmR == 2
+# It takes no step before the whole machine has come to rest: off and on again until it does.
+steer 6698 6850 1535
+wait 250
+run
+player.setangle z 0
+wait 1
+press 2 Forward!y>6990
+wait 120
+again 8 GetGlobalValue RGFlagdrscarabturn == 1
+steer 6698 6780 1558
+until 900 GetGlobalValue RGFlagscbposition == 2
+wait 1200
+place 6690 8522 1553
+wait 2
+until 900 player.GetPos z > 1960
+wait 40
+steer 6698 8420 1988
+# Over the gap to the legs, 45 wide: a `steer` may stop in it.
+run
+player.setangle z 180
+wait 1
+press 2 Forward!y<8285
+until 900 GetGlobalValue RGFlagscblegs == 1
+wait 100
+place 6698 7050 1518
+wait 2
+until 900 GetGlobalValue RGFlagdrscarabturn == 0
+steer 6698 6780 1558
+until 900 GetGlobalValue RGFlagscbposition == 3
+wait 300
+until 900 GetGlobalValue RGFlagscbdoor == 2
+wait 100
+shot open -- the scarab stands, the round door over the pad's hall is open
+end
+
+# "The door at L": up the ramp of the hall before it, and through the round door the scarab holds open.
+case ruins_way_out
+place 6690 6060 2120
+wait 2
+shot round -- the round door stands open
+steer 6690 6400 2114
+expect player.GetPos y > 6300
+run
+player.setangle z 0
+wait 1
+# The door out takes him up to the wall, 3176: there he stops.
+press 6 Forward!z>3000
+until 900 player.GetInWorldspace RGISLAND == 1
+wait 100
+shot outside -- the wall over the dwarven steam works
+end
+
+# "Slide the pipes": the way out of the scarab's hall ends on the wall of the dwarven steam works; the tower with the
+# first slide is a leap of 320 onto the wall's roof (a ledge hang in the original).
+case ruins_slide_east
+place -13640 2480 3044
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 180
+wait 1
+press 5 Jump+Forward@z>3370!y<2290
+expect player.GetPos z > 3340
+shot roof -- on the roof of the wall, by the east tower
+place -13300 2300 3364
+wait 2
+activate 00A05CA2
+until 900 GetGlobalValue RGFlagdrslider2 == 1
+wait 40
+shot east -- the east slide is set
+end
+
+case ruins_slide_west
+place -16230 2300 3364
+wait 2
+activate 00709180
+until 900 GetGlobalValue RGFlagdrslider1 == 1
+wait 40
+shot west -- the west slide is set
+end
+
+# "Turn on the power machine": the boiler in the yard; steam in both pipes sets the clockwork going.
+case ruins_boiler
+defend
+place -14400 4740 2788
+wait 2
+shot boiler -- the boiler and its wheels
+activate 009857CA
+until 900 GetGlobalValue RGFlagdrboiler == 1
+until 900 GetGlobalValue RGFlagDRSTEAM == 2
+wait 60
+shot steam -- the works are going
+end
+
+# "Return to this large room": back over the wall and in at the scarab's outer door, down past the hall to the shaft.
+case ruins_back
+defend
+place -13728 2700 2788
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 150
+wait 1
+press 5 Jump+Forward@z>3050!y<2440
+wait 20
+expect player.GetPos z > 3020
+place -13640 -1900 3044
+wait 2
+approach 017F1595
+activate 017F1595
+until 900 player.GetInCell RGDRINT == 1
+wait 60
+# By the time he has walked here the potion is over and the room's ropes are known.
+place 6500 4420 1672
+wait 100
+# Out onto the rope, down it, and off it on the floor.
+run
+player.setangle z 95
+wait 1
+press 5 Jump+Forward!x>6640
+until 300 player.GetPos x > 6640
+press 400 Back!z<960
+until 900 player.GetPos z < 1000
+run
+player.setangle z 180
+wait 5
+press 3 Forward+Jump
+expect player.GetPos z < 920
+end
+
+# Westward over the broken bridge, and down through the great room to the wheel's corridor.
+# "The three Dwarven centurions ... will now attack": only Cyrus's sabre hurts them.
+case ruins_bridge_back
+defend
+equip RGWeapon01Sabre
+place 5856 3840 963
+wait 2
+attempt
+strike 8 0074D776
+wait 30
+again 20 0074D776.GetDead == 1
+place 4896 2336 1096
+wait 2
+attempt
+strike 8 00450C10
+wait 30
+again 20 00450C10.GetDead == 1
+place 4480 2270 1094
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 270
+press 5 Forward!x<3600+Jump@x<4260
+expect player.GetPos x < 3740
+until 60 player.GetPos z > 1060
+expect player.GetPos z > 1060
+place 224 2368 871
+wait 2
+attempt
+strike 8 00D5068A
+wait 30
+again 20 00D5068A.GetDead == 1
+place -352 1056 903
+wait 2
+end
+
+# "The three steam machines in the middle of the room should now be functional. Use these and a chain hanging past the last
+# machine to reach the door in the southeast corner": their flowers stand open, discs 440 across. The last leap passes wide
+# of the chain, which would catch him.
+case ruins_flowers
+defend
+# Each flower is a disc 440 across (centers (-95, -39), (-95, -847) and (539, -1214)), open round its pole, with a small ring turning 220 over it: with the potion he comes
+# down on the disc's outer band, clear of the ring. Whoever falls goes round by the stairs.
+attempt
+steer -672 -544 383
+steer -928 -288 383
+steer -992 32 504
+steer -704 448 671
+steer -416 608 798
+steer -288 736 860
+steer -95 840 896
+shot flowers -- the steam machines' flowers stand open
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 180
+wait 1
+press 5 Forward!y<180+Jump@y<615
+wait 8
+again 10 player.GetPos z > 880
+steer -140 125 931
+# The potion wears off first: with it the hop ends in the ring overhead.
+wait 90
+run
+player.setangle z 180
+wait 1
+press 5 Forward!y<-60+Jump@y<70
+wait 8
+again 10 player.GetPos z > 880
+steer -100 -115 931
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 180
+wait 1
+press 5 Forward!y<-625+Jump@y<-200
+wait 8
+again 10 player.GetPos z > 880
+steer 25 -731 927
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 134.5
+wait 1
+press 5 Forward!x>385+Jump@x>70
+wait 8
+again 10 player.GetPos z > 880
+steer 659 -1104 929
+run
+player.setangle z 140
+wait 1
+press 3 Forward!x>830+Jump@x>690
+wait 8
+again 10 GetGlobalValue RGRopeHeld > 0
+shot chain -- he hangs on the chain past the last machine
+# From the chain hanging still he falls 45 short of the ledge: he climbs some way up it and swings first.
+press 60 Forward!z>1230
+run
+player.setangle z 131
+wait 5
+press 6 Pump+Jump@x>880/250
+wait 12
+again 10 player.GetPos z > 880
+shot landing -- he stands at the southeast door
+steer 1230 -1700 895
+steer 1408 -1856 895
+steer 1664 -2304 895
+steer 1664 -2624 895
+attempt
+strike 8 0026016B
+wait 30
+again 20 0026016B.GetDead == 1
+steer 1888 -2880 925
+steer 2080 -2944 925
+steer 2464 -2944 900
+end
+
+# "Try to stay between its legs ... it should topple into pieces and let loose a Dwarven gear ... Once it's defeated, the
+# south door opens and you can leave."
+case ruins_giant
+defend
+place 4400 -4640 -184
+wait 2
+shot giant -- the mechanical giant in its hall
+place 4700 -4640 -512
+wait 2
+until 1800 009FAF85.GetDead == 1
+until 900 GetGlobalValue RGFlagdrgolemdead == 1
+wait 60
+shot wreck -- the giant's wreck and its gear
+approach 00CAABAD
+activate 00CAABAD
+until 600 player.GetItemCount RGItem28DwarvenGear >= 1
+end
+
+case ruins_exit
+place 5344 -5824 -528
+wait 2
+# Only this leaf of the double door opens, as in the original.
+place 5470 -6000 -528
+wait 2
+run
+player.setangle z 185
+wait 1
+press 6 Forward!z>1000
+until 900 player.GetInWorldspace RGISLAND == 1
+wait 60
+expect player.GetPos z > 2500
+end

@@ -330,6 +330,7 @@ void CapturesForProof(const std::string& dir) {
     SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
     SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
     SetEnvironmentVariableA("TES_TEST_SHOT_AT", "shoot\t2");
+    SetEnvironmentVariableA("TES_TEST_CAPTURES", "1");
     TestBackend game;
     game.inWorld = InWorld;
     game.judge = [](const std::string&, const std::string&, std::string*) { return 0; };
@@ -351,6 +352,12 @@ void CapturesForProof(const std::string& dir) {
               lines[3].find("\"ok\":false") != std::string::npos && lines[3].find("\"step\":2") != std::string::npos,
           "a failed case names the step count it stopped at");
     SetEnvironmentVariableA("TES_TEST_SHOT_AT", nullptr);
+    SetEnvironmentVariableA("TES_TEST_CAPTURES", nullptr);
+    ResetTestRunner();
+    Fresh(results);
+    lines = TickUntil(results, 1);
+    Check(!lines.empty() && lines[0].find("\"ok\":true") != std::string::npos,
+          "with no captures asked for, a shot passes at once");
 }
 
 float g_playerAt[2] = {45.0f, 0.0f};
@@ -463,6 +470,36 @@ void RestClosesTheMenuItOpened(const std::string& dir) {
     Check(!lines.empty() && lines.back().find("\"passed\":1") != std::string::npos, "and passes");
 }
 
+int g_places = 0;
+float g_heading = 0.0f;
+
+// Two jumps in one case, each with its own `attempt`: the second one missed every time ends the case after its own
+// tries, though the first is met each time; `place` turns the player by degrees.
+void TriesAreCountedByStep(const std::string& dir) {
+    const std::string cases = dir + "\\again.tes4test";
+    const std::string results = dir + "\\again.jsonl";
+    Write(cases, "case jumps\nattempt\nplace 1 2 3 180\nagain 2 first\nagain 3 second\nend\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.position = [](const std::string&, int) { return 0.0f; };
+    game.placeHere = [](const std::string&, float x, float, float, float heading) {
+        ++g_places;
+        g_playerAt[0] = x;
+        g_heading = heading;
+    };
+    game.judge = [](const std::string&, const std::string& condition, std::string*) { return condition == "first" ? 1 : 0; };
+    SetTestBackend(game);
+    ResetTestRunner();
+    for (int i = 0; i < 300; ++i) TickTestRunner();
+    const std::vector<std::string> lines = ReadLines(results);
+    Check(g_places == 4 && g_playerAt[0] == 1.0f, "an `again` sends the case back its own number of times");
+    Check(g_heading == 180.0f, "`place` hands its heading on in degrees");
+    Check(!lines.empty() && lines.back().find("\"failed\":1") != std::string::npos, "and then fails");
+}
+
 int main() {
     char temp[MAX_PATH];
     GetTempPathA(MAX_PATH, temp);
@@ -479,6 +516,7 @@ int main() {
     AStoppedLeaderIsLeftAlone(dir);
     ACloseFollowerKeepsUpAfterAStepAside(dir);
     RestClosesTheMenuItOpened(dir);
+    TriesAreCountedByStep(dir);
     std::printf("%s\n", g_failures ? "FAILED" : "all passed");
     return g_failures ? 1 : 0;
 }

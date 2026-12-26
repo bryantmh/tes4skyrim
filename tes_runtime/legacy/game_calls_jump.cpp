@@ -21,6 +21,7 @@
 #include "hook.h"
 #include "ids.h"
 #include "log.h"
+#include "redguard_rope.h"
 
 namespace tesruntime::mw {
 namespace gamecalls {
@@ -116,7 +117,10 @@ float Tes3HeightScale(void* actor, const JumpEffects& on) {
 }
 
 // The scale the engine multiplies fJumpHeightMin by, for this jumper only.
-float JumpScaleHook(void* actor) { return g_getScale(actor) * JumpHeightScale(actor); }
+float JumpScaleHook(void* actor) {
+    if (actor == PlayerRef()) redguard::PlayerJumped();
+    return g_getScale(actor) * JumpHeightScale(actor);
+}
 
 // Hook the one scale read within `scan` bytes of the engine function `id`.
 bool HookScaleRead(const char* name, std::uint64_t id, std::size_t scan) {

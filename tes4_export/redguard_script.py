@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 #: Bytes of an RTX recording's header before its PCM.
 AUDIO_HEADER = 27
+#: Skyrim's ore vein DEST: nothing breaks by it, but Skyrim tells only such an object's script of blows.
+TELLS_BLOWS = ('DEST.Health=100', 'DEST.Stage[0].Health=50', 'DEST.Stage[0].Flags=9')
 #: Words TamrielMerge keeps capitalized in sentence case besides the people's names and those learned from the RTX.
 FIXED_NOUNS = ('Cyrus', 'Stros', "M'Kai", 'Iszara', 'Hammerfell', 'Redguard', 'Redguards', 'Imperial', 'Imperials',
                'Empire', 'Tamriel', 'Richton', 'League', 'Tobias', 'Siona', 'Brennan', "N'Gasta", 'Draggin', 'Tale',
@@ -62,6 +64,13 @@ def flag_table(def_text: str) -> list:
     return flags
 
 
+#: Two-word verbs a label can start with (LabelOf); otherwise its first word is the verb.
+VERBS = ('Talk to', 'Look at', 'Pick up', 'Put in', 'Put on', 'Climb up', 'Climb down', 'Go to', 'Look in',
+         'Look through')
+#: The label a script shows while the player holds a key.
+KEY_LABEL = 'PUT KEY'
+#: A Roman numeral of two letters or more, with a title's closing quote.
+NUMERAL = re.compile("[ivx]{2,}'?")
 #: Redguard's names with a capital after the apostrophe; the upper-case RTX text cannot tell them from J'ffer.
 APOSTROPHE_CAPS = {"m'kai": "M'Kai", "n'gasta": "N'Gasta", "n'gasta's": "N'Gasta's"}
 
@@ -110,14 +119,35 @@ def wav_bytes(b: bytes, entry: RtxEntry) -> bytes:
 
 def title_case(text: str) -> str:
     """Redguard's upper-case labels in title case: small words lower, a letter after an apostrophe lower
-    except in APOSTROPHE_CAPS (J'ffer's, M'Kai)."""
+    except in APOSTROPHE_CAPS (J'ffer's, M'Kai), a quoted word's first letter and a numeral upper ('Elven Artifacts VIII')."""
     small = {'of', 'the', 'a', 'an', 'and', 'to', 'in', 'with', 'from'}
     words = text.strip().lower().split()
     for i, word in enumerate(words):
         if i and word in small:
             continue
-        words[i] = APOSTROPHE_CAPS.get(word, word[:1].upper() + word[1:])
+        at = 1 if word[0] == "'" else 0
+        plain = word[:at] + word[at:at + 1].upper() + word[at + 1:]
+        words[i] = word.upper() if NUMERAL.fullmatch(word) else APOSTROPHE_CAPS.get(word, plain)
     return ' '.join(words)
+
+
+def activate_labels(library, scene: str, actor: str) -> list:
+    """The ENGLISH.RTX text of every ACTIVATE("$xyz") in an actor's script, in script order."""
+    activate, rtx = library.function_id('ACTIVATE'), library.rtx_entries()
+    tags = (tag_string(c.args[0]) for c in library.calls(scene) if c.actor.upper() == actor.upper()
+            and c.function == activate and c.args and c.args[0] is not None)
+    return [rtx[tag].text for tag in tags if tag in rtx and rtx[tag].text]
+
+
+def thing_named(labels: list):
+    """What a script's ACTIVATE labels act on, without the verb: the first's, a lock's only where there is no other."""
+    if not labels:
+        return None
+    label = title_case(next((text for text in labels if not text.upper().startswith(KEY_LABEL)), labels[0]))
+    verb = next((v for v in VERBS if label.lower().startswith(v.lower() + ' ')), None)
+    if verb:
+        return label[len(verb) + 1:]
+    return label.split(' ', 1)[1] if ' ' in label else label
 
 
 def proper_nouns(texts, names) -> set:

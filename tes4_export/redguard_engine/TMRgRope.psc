@@ -9,11 +9,16 @@ Float Property RopeLength = 300.0 Auto
 
 Event OnActivate(ObjectReference akActionRef)
   If akActionRef == Game.GetPlayer() && Mover
-    Mover.ToggleRope(Self, RopeLength)
+    Mover.ToggleRope(Self)
   EndIf
 EndEvent
 
-; Caught in the air only while its place is attached (TMRgMove.RopeInReach).
+; Names it to the runtime.
+Function Announce()
+  SendModEvent("RGRopeNear", Mover.Hung(Self), Mover.LeapHeight())
+EndFunction
+
+; Caught in the air only while its place is attached (the runtime's flight).
 Event OnCellAttach()
   Mover.RopeAttached(Self)
 EndEvent

@@ -42,10 +42,7 @@ case catacomb_block
 # The cell's rats (CATACOMB RAT) bite Cyrus all along (12-38 hits a run); in rg-48's third run they knocked him
 # 170 off his spot, no longer facing the block, and the use never counted. A player kills them first.
 defend
-console player.setpos x -5300
-console player.setpos y 2250
-console player.setpos z -500
-console player.setangle z 114
+place -5300 2250 -500 114
 wait 30
 # A use is busy ~3 s (the pry 0.7 s, the push 1 s, then its next poll): an activation meanwhile lapses (rg-45), so
 # each next use waits for the block to have moved, and 2 s more.
@@ -65,18 +62,22 @@ end
 # jumps forward into the lower hallway (its floor at z -48), facing rope 1 (RGRopeCatacomb1, -5557 2251), the next
 # rope up. Keys as a player presses them (`press`; the rope: docs/commentary/tes4_export_redguard.md#movement).
 case catacomb_rope_climb
-# The rats first (rg-53: alive at the jump, Cyrus ended on the floor beside the block): `defend` kills each as it
-# bites, as a player clears the cell before climbing. A rat that dropped through the floor (rg-113: one slipped
-# through the steps at (-5584, 2094), Open) can bite no one either.
+# The cell's rats only wander, as in Redguard (their script never begins a fight); one that is stirred up is killed by
+# `defend`, and a leap one spoils is made again.
 defend
-until 1800 05CC52CB.GetDead == 1 || 05CC52CB.GetPos z < -1000
-until 1800 0548163D.GetDead == 1 || 0548163D.GetPos z < -1000
-# Onto the block's top: setpos one axis a step left Cyrus on the floor beside it (rg-57..60), MoveTo puts him on it.
+# Onto the block's top (63 up) with a jump from where he pushed it. Put there by console he fell inside its shell.
+# From beside it: a leap from 120 away sometimes carried him over it, to the floor behind (x -5414).
+steer -5292 2187 -527
 run
-player.moveto 00A18AF1
+player.setangle z 270
+wait 3
+press 4 Jump+Forward@z>-475!x<-5325
+wait 2
+again 5 player.GetPos z > -475
+run
 player.setangle z 295
-wait 90
-expect player.GetPos z > -470
+wait 5
+expect player.GetPos z > -475
 press 4 Jump
 # Caught, the hold lifts him to hang from the rope's end (feet -464 on the block -> -400). Forward only then: a
 # jump heard late (TMRgMove's event behind a busy VM) after he had walked off found no rope (rg-52).
@@ -99,31 +100,13 @@ end
 # the hole, the floor ~16 below as in the lower hallway).
 case catacomb_rope_up
 defend
-# The leap into the hallway can catch rope 1's end on the way (rg-115: it passes the rope's line), so Cyrus may start
-# hanging from it; a Jump then lets go. Stood down the hallway first (the runtime lets go of a rope the player is
-# moved over 400 off; 357 kept him on it, rg-162), he comes back to it standing: set down the hallway at
-# (-5994, 2416, -32), 468 off (where a ledge marker stood until ledges were removed, 12-18; setpos one axis per step
-# threw him off the map, rg-163, so all three in one `run`, z first). Then under the rope exactly (a rope is caught
-# within 80 of its line; a walk back never moved, rg-164): set on its line at z 400, he drops onto the floor below. Not
-# moved to the rope itself: its top (726) is 10 under the room's ceiling face (736), and physics may push him out above
-# that face, where he stands (12-22, every time).
-run
-player.setpos z -32
-player.setpos x -5994
-player.setpos y 2416
-wait 60
-expect player.GetPos z < 0
-run
-player.setpos z 400
-player.setpos x -5557
-player.setpos y 2251
-player.setangle z 270
-wait 90
-expect player.GetPos z < 0
-# Caught at its end (z 86, 640 below its top): the hands hold 120 over the feet, so Cyrus hangs with his feet on the
-# floor (rg-75: grabbed 638 below its top, z -32) and climbs from there.
+# Back down the hallway to stand under the rope's end (z 86) and jump for it. Until rg-160 he was set on its line at z 400
+# to drop: he caught it on the way, and the jump let go.
+attempt
+steer -5535 2246 -32
 press 4 Jump
-wait 30
+wait 10
+again 4 GetGlobalValue RGRopeHeld > 0
 press 300 Forward
 until 300 player.GetPos z > 520
 # Off the rope onto the upper hallway's floor (z 480, x -5617 to its far wall at about -5780). Forward is held long
@@ -143,15 +126,15 @@ case catacomb_equipment
 defend
 # D's north stairs carry no navmesh (rg-78: the walk to E stalled at the dead-end door CTDOORC1, hallway C and E
 # are separate NAVMs, Open). The flight bends up a 45-degree corridor 82 wide (risers 24, z 266 -> 480); timed Forward
-# presses ran into its north wall (rg-81). Cyrus walks into D and is placed on the landing at its top, as a player
+# presses ran into its north wall (rg-81). Cyrus is placed in D, then on the landing at its top, as a player
 # who climbs the stairs stands there.
-walk -3260 3120 266
-console player.setpos x -2850
-console player.setpos y 3240
-console player.setpos z 490
+place -3260 3120 278
+wait 2
+place -2850 3240 490
 wait 30
 expect player.GetPos z > 470
-walk -4993 4038 541
+place -4993 4038 553
+wait 2
 activate 005F7B24
 until 600 GetGlobalValue RGFlagCatacombsFoundStuff == 1
 until 600 player.GetItemCount RGWeapon01Sabre >= 1

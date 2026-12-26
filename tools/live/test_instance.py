@@ -44,7 +44,7 @@ from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import free_commit_mb, wait_for_commit
 from source_paths import find_game_path
 from tools.disasm import address_lib
-from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
+from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input, startup_race,
                         silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
 from tools.live.result_lines import ResultReader
@@ -509,11 +509,11 @@ def game_select_mods(mods) -> list:
 
 
 def body_patch_mods(mods) -> list:
-    """[the body-slot patch] whenever converted mods are linked and it is built; it loads last.
+    """[the body-slot patch] whenever converted mods are linked without one and it is built; it loads last.
 
     See: docs/commentary/headless_testing.md#body-slots-patch
     """
-    if not mods or BODY_SLOTS_PATCH in mods or not os.path.isdir(os.path.join(REPO, 'output', BODY_SLOTS_PATCH)):
+    if not mods or BODY_SLOTS_PATCH in map(os.path.basename, mods) or not os.path.isdir(os.path.join(REPO, 'output', BODY_SLOTS_PATCH)):
         return []
     return [BODY_SLOTS_PATCH]
 
@@ -596,6 +596,13 @@ def running_pid() -> int:
     if pid and hidden_launch.process_image(pid):
         return pid
     return hidden_launch.pid_running(os.path.join(INSTANCE, BUILD.exe_name))
+
+
+def exit_note() -> str:
+    """The launched game's exit code for a "GAME EXITED" line, '' when another process launched it."""
+    with open(PID_FILE) as f:
+        code = hidden_launch.exit_code(int(f.read().strip() or 0))
+    return ' (exit code %s)' % code if code else ''
 
 
 def slot_running(slot: int) -> bool:
@@ -813,7 +820,8 @@ def connect(seconds: float) -> Bridge:
             return bridge
         except BridgeError:
             if not running_pid():
-                raise BridgeError('GAME EXITED before the bridge came up; lowest free commit %d MB' % low, 'E_EXITED')
+                raise BridgeError('GAME EXITED before the bridge came up%s; lowest free commit %d MB'
+                                  % (exit_note(), low), 'E_EXITED')
             if time.time() > deadline:
                 raise
             time.sleep(1)
@@ -949,9 +957,10 @@ def speed(cell: str, settle: float, commands: list, seconds: float) -> None:
             name, values[len(values) // 2], 1 / max(values[len(values) // 2], 1e-6), values[0], values[-1]))
 
 
-#: Settings `--fast` adds: frames of a fixed game step steered to ~25x real time; the path queue cap x 25 (default 50).
+#: Settings `--fast` adds: frames of a fixed game step steered to ~25x real time; the path queue cap; its physics steps.
 FAST_INI = ['Skyrim.ini:General:iFPSClamp=60', 'Skyrim.ini:Display:iVSyncPresentInterval=0',
-            'Skyrim.ini:Display:bLockFramerate=0', 'Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1250']
+            'Skyrim.ini:Display:bLockFramerate=0', 'Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1250',
+            'Skyrim.ini:HAVOK:uMaxNumPhysicsStepsPerUpdate=6', 'Skyrim.ini:HAVOK:uMaxNumPhysicsStepsPerUpdateComplex=3']
 #: Settings `questtest` adds: subtitles, without which no spoken line is recorded.
 PAPYRUS_INI = ['SkyrimPrefs.ini:Interface:bGeneralSubtitles=1', 'SkyrimPrefs.ini:Interface:bDialogueSubtitles=1']
 
@@ -1109,7 +1118,8 @@ def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, g
                   % (len(lines), STALLED_SECONDS), flush=True)
             runner = Quiet(path)
         if not running_pid():
-            print('GAME EXITED after %d result line(s); lowest free commit in the run %d MB' % (len(lines), low))
+            print('GAME EXITED after %d result line(s)%s; lowest free commit in the run %d MB'
+                  % (len(lines), exit_note(), low))
             break
         if file_state(log_path) != log_state:
             log_state, log_moved = file_state(log_path), time.time()
@@ -1178,13 +1188,16 @@ def wait_menu_closed(bridge: Bridge, menu: str, seconds: float) -> bool:
 
 
 def wait_menu(bridge: Bridge, menu: str, seconds: float) -> bool:
-    """Whether menu `menu` opens within `seconds`; a menu stack read that fails mid-load is retried."""
+    """Whether menu `menu` opens within `seconds`; a menu stack read that fails mid-load is retried,
+    and a game that ended stops the run."""
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
             if any(name == menu for name, _flags in open_menus(bridge)):
                 return True
         except BridgeError as error:
+            if not running_pid():
+                raise SystemExit('the game ended while waiting for %s%s' % (menu, exit_note())) from error
             print('menu stack not readable yet (%s); retrying' % error)
         time.sleep(0.5)
     return False
@@ -1207,8 +1220,8 @@ def ready_after_load(bridge: Bridge, seconds: float) -> None:
             time.sleep(2)
 
 
-def start_new_game(bridge: Bridge, settle: float, game: int) -> None:
-    """Clicks New at the main menu and answers TESGameSelect's prompt with button `game`.
+def start_new_game(bridge: Bridge, settle: float, game: int, fast: bool = False) -> None:
+    """Clicks New at the main menu and answers TESGameSelect's prompt with button `game`, in god mode when `fast`.
 
     The click is sent ONCE: the load it starts can hold the main thread longer
     than the bridge waits (E_LOADING), and a resent click is a second New Game.
@@ -1229,6 +1242,8 @@ def start_new_game(bridge: Bridge, settle: float, game: int) -> None:
     ready_after_load(bridge, 300)
     if not wait_message_box(bridge, 120):
         raise SystemExit('no game selector prompt after New Game; is TESGameSelect.esp linked?')
+    if fast:
+        god_mode_on(bridge)
     answer_selector(bridge, game)
 
 
@@ -1300,7 +1315,7 @@ def enter_game(bridge: Bridge, args, cases: str) -> None:
         dismiss_popups(bridge)
         if args.fast:
             god_mode_on(bridge)
-        bridge.console('load %s' % save)
+        bridge.console('load %s' % save, timeout_ms=300000)
         if wait_message_box(bridge, LOAD_PROMPT_SECONDS):
             press_message_button(bridge, 0)
         wait_menu(bridge, LOADING_MENU, LOAD_PROMPT_SECONDS)
@@ -1308,7 +1323,7 @@ def enter_game(bridge: Bridge, args, cases: str) -> None:
         wait_menu_closed(bridge, LOADING_MENU, 300)
         bridge.wait_ready(120000)
     elif args.new_game is not None:
-        start_new_game(bridge, args.settle, args.new_game)
+        start_new_game(bridge, args.settle, args.new_game, args.fast)
     else:
         enter_cell(bridge, args.cell, args.settle)
     if args.fast:
@@ -1476,7 +1491,8 @@ def run_cases(args, game: CaseGame) -> int:
         sys.exit(SWEEP_REFUSED % len(case_names(chosen)))
     env = {game.prefix + 'CASES': game.prepare(chosen) if game.prepare else chosen,
            game.prefix + 'RESULTS': results}
-    flags = {game.prefix + 'STOP_ON_FAIL': args.stop_on_fail, game.prefix + 'CHECKPOINTS': args.checkpoints}
+    flags = {game.prefix + 'STOP_ON_FAIL': args.stop_on_fail, game.prefix + 'CHECKPOINTS': args.checkpoints,
+             game.prefix + 'CAPTURES': args.proof or args.shots}
     env.update({name: '1' for name, on in flags.items() if on})
     fingerprint = case_ledger.build_fingerprint(os.path.join(INSTANCE, 'Data'))
     if args.proof:
@@ -1488,11 +1504,10 @@ def run_cases(args, game: CaseGame) -> int:
         game = dataclasses.replace(game, respond=proof_cases.saving_shots(game.respond, args.shots))
     if args.record:
         env[SANDBOX_MUTE] = SANDBOX_QUIET
+    shown = (RECORD_SIZE, RECORD_SKYRIM_INI) if args.record else ()
     with recording(args.record):
-        launch(env, RECORD_SIZE if args.record else (), RECORD_SKYRIM_INI if args.record else ())
-        debugger_attach(args)
         try:
-            with connect(300) as bridge:
+            with startup_race.entered(lambda: (launch(env, *shown), debugger_attach(args)), lambda: connect(300)) as bridge:
                 enter_game(bridge, args, cases)
                 lines = wait_results(results, args.timeout, bridge, args.checkpoints, game)
         except BridgeError:
@@ -1522,6 +1537,7 @@ def debugger_report(args) -> int:
         return 0
     log = os.path.join(args.crash_capture, 'run.txt')
     hits, faulted = crash_capture.run_summary(log)
+    faulted = faulted and not startup_race.captured(log)
     print('breakpoint hits: %d; game %s (%s)' % (hits, 'FAULTED' if faulted else 'did not fault', log))
     if faulted:
         crash_capture.report(log, 'MARKER_STACK', 40)

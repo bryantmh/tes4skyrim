@@ -18,7 +18,7 @@ from script_convert.context_setup import EXPORT_PAPYRUS
 from .redguard_actors import CYRUS
 from .redguard_chests import REPLACED
 from .redguard_creatures import speaks
-from .redguard_doors import door_actors
+from .redguard_doors import PEOPLE, door_actors
 from .redguard_groups import PERFORMERS, clips, push_name
 from .redguard_rig import CAST, RIGGED
 from .redguard_greetings import is_greeting
@@ -160,11 +160,18 @@ class SceneContext:
     def load_world_is_door(self, _map, marker, set_by_script: bool) -> bool:
         """A load door where the object stands does LoadWorld; not a person sending Cyrus to a map they chose, nor
         a cutscene (no approach test), nor NOT_DOORS."""
-        person = self.actor in self.scripts.people.table['people']
         library = self.scripts.run.library
         objects = library.scene(self.scene).objects
-        return not (set_by_script and person) and marker is not None and any(
+        return not (set_by_script and self.actor in PEOPLE) and marker is not None and any(
             o.script.upper() == self.actor for o in objects) and self.actor in door_actors(library, self.scene)
+
+    def flag_start(self, index: int) -> int:
+        """The value one of Redguard's flags starts with."""
+        return self.scripts.dialogue.flag_defs[index][1]
+
+    def opens_door(self) -> bool:
+        """The program's own load door opens only when it says so."""
+        return (self.scene, self.actor) in self.scripts.run.load_doors
 
     def place(self, point: tuple) -> tuple:
         """A scene position (Redguard units) in Skyrim."""

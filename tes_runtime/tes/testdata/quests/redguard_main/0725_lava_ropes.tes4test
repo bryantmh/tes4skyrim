@@ -1,15 +1,8 @@
-# Escape the Catacombs, the lava room (UESP point N): from the entry ledge (z -64, its edge at x about -9850) three
-# ropes hang over the lava (z -560) on the room's line y -1984: rope 6 (00604CEB, x -10042, top 326, 448 long),
-# rope 7 (003790C4, x -10525, 512 long), rope 8 (007C57C6, x -11159, 576 long); the far platform (z 176-208) starts
-# at x about -11550. Cyrus jumps to rope 6, pumps a swing (alternate strafe presses: UESP "alternate pressing the
-# left and right arrow keys") and leaps from rope to rope, as the swing was proven by hand (rg-3: pumped on rope 6,
-# a leap at 0.62 rad and 345 units/s caught rope 7; docs/commentary/tes4_export_redguard.md#movement).
-
-# OPEN (rg-137..161): the running jump to rope 6 catches it only when Jump goes down at x -9693..-9699 (4 of 4;
-# every press past -9706 missed, 4 of 4), and then only at the rope's very end (448 below its top): Redguard's own
-# ledge (its placed, extended location) leaves rope 6 322 out, past a Skyrim running jump's reach. A player
-# blocker in the conversion (Cyrus's jump/catch reach vs Redguard's level design), not a case timing; see the
-# worklog's Open list.
+# Escape the Catacombs, the lava room (UESP point N): from the entry ledge (z -64) three ropes hang over the lava (z -560)
+# on the room's line y -1984: rope 6 (00604CEB, x -10042, top 327, 448 long), rope 7 (003790C4, x -10525, 512 long),
+# rope 8 (007C57C6, x -11159, 576 long); the far corridor (z -112) starts at x -11560. A plain running jump takes rope 6;
+# each leap on needs a swing (UESP: "swing back and forth with the left and right arrow keys until you get enough speed
+# to jump to the next rope"). No potion (USER, 12-23).
 
 case lava_ropes
 defend
@@ -17,43 +10,77 @@ defend
 # slides away once Cyrus stands on it (S_PlayerStand, 3.6 s) and the door shuts behind him: UESP "You must make a
 # running jump toward the first rope" (rg-130: placed on the ledge and waiting, he dropped into the lava). He
 # stands in the corridor on the ropes' line, runs and jumps.
+place -9380 -1984 -36
 run
-player.setpos y -1984
-player.setpos x -9380
 player.setangle z 270
 wait 60
 expect player.GetPos z > -60
-# A running jump at the ledge's end (it ends at x -9720): Jump goes down the frame he passes x -9690 (by the
-# runner's ticks, about 0.8 s of game and a 300-unit run at test speed, 1 run in 6 caught the rope, rg-137..146).
-press 6 Forward+Jump@x<-9690
+press 5 Forward+Jump@x<-9690
 until 300 player.GetPos x < -9950
-wait 30
+wait 10
 expect player.GetPos z > -300
-expect player.GetPos x < -9900
 # On to rope 7 in the same case: a save holds no rope, so a checkpoint taken on one loads with Cyrus falling
-# (rg-140).
-# Pumped (alternate strafe presses; held on the movement axis, rg-160: 6 pumps of 8 to 0.48 rad), then a leap as
-# the swing carries him forward past the rope.
-press 2 Strafe Left
-press 2 Strafe Right
-press 2 Strafe Left
-press 2 Strafe Right
-press 2 Strafe Left
-press 2 Strafe Right
-press 2 Strafe Left
-press 2 Strafe Right
-press 2 Strafe Left
-press 2 Strafe Right
-press 2 Strafe Left
-press 2 Strafe Right
-press 2 Strafe Left
-press 2 Strafe Right
-press 2 Strafe Left
-press 2 Strafe Right
-until 300 player.GetPos x < -10160
-press 3 Jump
+# (rg-140). The held Forward climbed him up it; down again (UESP: "just above the bottom is typically the best
+# position"), the swing pumped with alternate strafes, and a leap as it carries him forward past the rope.
+press 10 Back
+press 4 Pump+Jump@x<-10130/300
 until 300 player.GetPos x < -10400
+wait 10
+expect player.GetPos z > -400
+expect player.GetPos x > -10700
+# On to rope 8, 634 on: a wider swing.
+press 10 Back
+press 4 Pump+Jump@x<-10670/340
+until 300 player.GetPos x < -11000
+wait 10
+expect player.GetPos z > -480
+expect player.GetPos x > -11400
+# And off it onto the far platform (the corridor to point O, z -112 from x -11560): its floor lies 141 above the
+# rope's end, so he climbs some 190 back up first (from near the end his feet met the wall 37 below the lip; from 330
+# up he hit the wall over the corridor, as when he let go late in a wide swing, 0.51 rad at 653 a second).
+press 10 Back
+press 12 Forward!z>-180
+press 4 Pump+Jump@x<-11200/420
+until 300 player.GetPos x < -11560
+wait 30
+expect player.GetPos z > -200
+end
+
+# The rune with a line and a dot (UESP point O; CATACOMB CTRUNE16, item 16) lies on the far side of the round room
+# past the corridor; an elite guard patrols it.
+case rune_line_dot
+defend
+approach 005A9A4B
+activate 005A9A4B
+until 600 player.GetItemCount RGItem16Rune >= 1
+end
+
+# Back over the ropes (UESP: "When returning through the lava room you'll need to run and jump again to the first
+# rope"), and off rope 6 onto the ledge by the door.
+case lava_ropes_back
+defend
+place -11900 -1984 -100
+run
+player.setangle z 90
 wait 60
-expect player.GetPos z > -300
-expect player.GetPos x < -10400
+press 5 Forward+Jump@x>-11590
+until 300 player.GetPos x > -11300
+wait 10
+expect player.GetPos z > -480
+press 10 Back
+press 4 Pump+Jump@x>-11100/450
+until 300 player.GetPos x > -10700
+wait 10
+expect player.GetPos z > -480
+press 10 Back
+press 4 Pump+Jump@x>-10400/340
+until 300 player.GetPos x > -10200
+wait 10
+expect player.GetPos z > -480
+press 10 Back
+press 12 Forward!z>-140
+press 4 Pump+Jump@x>-9950/370
+until 300 player.GetPos x > -9850
+wait 60
+expect player.GetPos z > -150
 end

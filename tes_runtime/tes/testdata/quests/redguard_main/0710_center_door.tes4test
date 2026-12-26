@@ -17,16 +17,15 @@ until 300 GetGlobalValue RGFlagctpad01 == 1
 run
 player.moveto 008048B2
 until 300 GetGlobalValue RGFlagctpad02 == 1
-until 600 05267927.GetAngle z < 100
-until 600 05E7EED4.GetAngle z > 400
+until 600 00267927.GetAngle z < 100
+until 600 00E7EED4.GetAngle z > 400
 # Through it as a player walks: the doorway's center is (-7938, -1404), the way on west at bearing 250; Forward stops
 # in the doorway (rg-109: -7915). Past the leaves the floor steps up 210 above the hall, past Skyrim's jump; Redguard's
 # ledge climbing is not converted (USER 12-18), so a player climbs it with a climbing mod such as SkyParkour, and
 # 0720 places Cyrus beyond it.
-walk -7844 -1370 -496
+place -7844 -1370 -484
+wait 2
 run
-player.setpos x -7844
-player.setpos y -1370
 player.setangle z 250
 wait 30
 press 60 Forward

@@ -58,6 +58,12 @@ struct Peers {
     // The player's attribute by its TES3 index (0 Strength .. 7 Luck), 0-100, Fallout's SPECIAL a tenth of it; false
     // while the character sheet is off, when no attribute is real.
     bool (*playerAttribute)(int index, float* out) = nullptr;
+    // The test runner's `steer`: the player goes to a point at the controls; there yet, making no headway, let go.
+    void (*steer)(float x, float y, float z, bool walking) = nullptr;
+    void (*steerThen)(float x, float y, float z) = nullptr;
+    bool (*steerDone)() = nullptr;
+    bool (*steerStuck)() = nullptr;
+    void (*steerStop)() = nullptr;
 };
 
 Peers& PeerCalls();

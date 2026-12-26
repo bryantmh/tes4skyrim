@@ -8121,6 +8121,12 @@ variable in an INFO's set moves to the Begin fragment, unless an earlier line re
 3,353 Oblivion INFOs have choices that test a variable, 1,666 of them write one, 1,656 fragments change; samples read
 (MQ09 ghostTalk, MS16 brotalk, SE10 ConvoVAR, TG04 PChasBloodPrice, the polled DarkConversations / FGD08 chains).
 
+**A line with no choices** (`speaker_list_globals`, 2026-12-24) leads back to its speaker's topics, listed the same way, so
+the globals those lines test are in its set too. Redguard gates every menu item by globals: Joto's "You want something?"
+sets which word is asked for, and once in about four runs the list came up before its End fragment ran, with the plain
+words ("Help!") instead of the goblin ones. Census of lines that write such a global: Redguard 1,112 of 3,438, Oblivion 10,
+Nehrim 9, Knights none; Fallout is left out (its lines name their own Begin and End scripts).
+
 **Stages too** (run 60a, mq10_burd): Burd's greeting 00026EE9 (valid at `GetStage MQ10 == 20`) runs `setstage MQ10, 30`,
 and its choice "Let's go." (0003A853) needs `GetStage MQ10 == 30`; the list was built at 20 and the choice was missing.
 A choice topic's `GetStage` / `GetStageDone` conditions (TES4 functions 58 / 59) enter the tested set as `stage:<quest>`,

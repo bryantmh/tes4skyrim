@@ -75,7 +75,7 @@ def test_a_talk_without_a_line_up_starts_after_its_idle_loop():
     assert talk_starts(body, LINE_UP, MENU_NEW) == [12]
     assert talk_starts([CallStmt(0, LINE_UP, ())] + body[1:], LINE_UP, MENU_NEW) == [0]
     talk = _talk(body)
-    assert talk.loose and talk.starts == [12]
+    assert talk.starts == [12]
     [route] = follow(talk, Cursor(talk.index.at[12]), {}, [])
     assert route.events == [('player', 2), ('npc', 3), ('log', 9), ('bye',)]
 

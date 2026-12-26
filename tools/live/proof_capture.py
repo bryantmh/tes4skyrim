@@ -16,7 +16,7 @@ from tools.live import look
 from tools.live.game_bridge import Bridge, BridgeError
 
 #: A number in a console answer (`GetPos: Z >> 6976.10`).
-NUMBER = re.compile(r'>>\s*(-?[\d.]+)')
+NUMBER = re.compile(r'(?:>>|state:)\s*(-?[\d.]+)')
 
 
 def frame(bridge: Bridge, path: str) -> str:

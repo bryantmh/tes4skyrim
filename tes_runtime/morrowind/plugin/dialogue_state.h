@@ -343,6 +343,7 @@ struct GameHooks {
     // `steer`: the same at the controls, straight there with no navmesh, at a
     // walk when `walking`; `playerWalkStuck` is true once it stops making headway.
     void (*playerSteer)(float x, float y, float z, bool walking) = nullptr;
+    void (*playerSteerThen)(float x, float y, float z) = nullptr;
     bool (*playerWalkStuck)() = nullptr;
     // A `walk` (AI driven) whose player has stopped making headway short of its end.
     bool (*playerWalkStalled)() = nullptr;

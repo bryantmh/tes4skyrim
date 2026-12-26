@@ -3,14 +3,15 @@
 Ported from TamrielMerge's MenuPages and UseMenu (RgScripts.cs), permission granted. A menu is a page of nine buttons
 per nine items, each item's button shown when menuAddItem added it (its RGMenuShow global set), and on a page with
 more after it a tenth, "More...", shown by RGMenuShow9; TMRgSoup.S_menuProc goes through the pages. A script that
-compares the selected item with several asks "Use which item?" first: a button per item the player has, and Nothing.
+compares the selected item with several asks "Use which item?" first: a button per item the player has, nine a page,
+and More... or Nothing.
 See: docs/commentary/tes4_export_redguard.md#script-menus
 """
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_dialogue import GET_GLOBAL_VALUE, GET_ITEM_COUNT, OPERATORS
-from .redguard_items import form_number, item_name
+from .redguard_items import form_number, item_names
 from .redguard_script import tag_string
 
 PAGE = 9
@@ -26,7 +27,8 @@ class Menus:
     def __init__(self, run, dialogue, items: dict, shows: list):
         """`items` ITEM.INI's table; `shows` the ten RGMenuShow globals' FormIDs."""
         self.run, self.dialogue, self.items, self.shows = run, dialogue, items, shows
-        self.pages, self.use_menus = {}, {}
+        self.pages, self.asked = {}, {}
+        self.names = item_names(dialogue.rtx, items)
 
     def menu(self, tags: list) -> list:
         """The FormIDs of a menu's pages, in order."""
@@ -41,20 +43,21 @@ class Menus:
             out.append(self.pages[key])
         return out
 
-    def use_menu(self, item_ids: list) -> str:
-        """"Use which item?" for the items a script takes."""
-        key = tuple(item_ids)
-        if key not in self.use_menus:
-            buttons = []
-            for n in item_ids[:PAGE]:
-                fields = self.items.get(n, {})
-                have = self.dialogue.items.get(n)
-                condition = ([(ctda(GET_ITEM_COUNT, form_number(have[0]), 0, GREATER), '')]
-                             if have and n != NOT_OFFERED else [])
-                buttons.append((item_name(self.dialogue.rtx, n, fields) if fields else f'Item {n}', condition))
-            buttons.append(('Nothing', []))
-            self.use_menus[key] = self._message(f'RGUseMenu{len(self.use_menus)}', 'Use which item?', buttons)
-        return self.use_menus[key]
+    def use_menus(self, item_ids: list) -> list:
+        """The pages of "Use which item?" for the items a script takes, in its order."""
+        key = tuple(n for n in item_ids if n != NOT_OFFERED)
+        if key not in self.asked:
+            name = f'RGUseMenu{len(self.asked)}'
+            starts = range(0, len(key), PAGE)
+            self.asked[key] = [self._message(f'{name}{f"Page{at // PAGE}" if at else ""}', 'Use which item?',
+                                             [self._offer(n) for n in key[at:at + PAGE]]
+                                             + [('Nothing' if at == starts[-1] else 'More...', [])]) for at in starts]
+        return self.asked[key]
+
+    def _offer(self, index: int) -> tuple:
+        """The button of an item: its name, shown while the player has it."""
+        fid = self.dialogue.items[index][0]
+        return self.names[index], [(ctda(GET_ITEM_COUNT, form_number(fid), 0, GREATER), '')]
 
     def _shown(self, slot: int) -> list:
         """A button's condition: its RGMenuShow global is 1."""

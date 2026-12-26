@@ -18,6 +18,10 @@ _U32 = ctypes.WinDLL('user32', use_last_error=True)
 
 CREATE_SUSPENDED = 0x4
 CREATE_UNICODE_ENVIRONMENT = 0x400
+#: Git Bash's inherited error mode keeps a crash unrecorded. See: docs/commentary/headless_testing.md#crash-dumps
+CREATE_DEFAULT_ERROR_MODE = 0x4000000
+#: Ahead of the builds that fill every core. See: docs/commentary/headless_testing.md#builds-starve-the-game
+ABOVE_NORMAL_PRIORITY_CLASS = 0x8000
 MEM_COMMIT_RESERVE = 0x3000
 PAGE_READWRITE = 0x4
 GENERIC_ALL = 0x10000000
@@ -241,6 +245,8 @@ PROCESS_TERMINATE_QUERY = 0x1001
 #: GetExitCodeProcess's value for a process that has not exited.
 STILL_ACTIVE = 259
 SYNCHRONIZE = 0x100000
+#: Each launched pid's process handle, kept open so that its exit code can still be read.
+_KEPT = {}
 _K32.OpenProcess.restype = wintypes.HANDLE
 _K32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
 _K32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
@@ -264,6 +270,13 @@ def process_image(pid: int) -> str:
         return buf.value
     finally:
         _K32.CloseHandle(handle)
+
+
+def exit_code(pid: int) -> str:
+    """The exit code of a `pid` that `launch` started here (0: `terminate`'s), '' while it runs."""
+    code = wintypes.DWORD(STILL_ACTIVE)
+    _K32.GetExitCodeProcess(_KEPT.get(pid), ctypes.byref(code))
+    return '' if code.value == STILL_ACTIVE else '0x%08X' % code.value
 
 
 def pid_running(exe: str) -> int:
@@ -370,7 +383,9 @@ def launch(exe: str, cwd: str, desktop: str, dlls: list, env: dict, args: str = 
     command = ctypes.create_unicode_buffer('"%s" %s' % (exe, args)) if args else None
     try:
         _check(_K32.CreateProcessW(exe, command, None, None, False,
-                                   CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, block, cwd,
+                                   CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_DEFAULT_ERROR_MODE
+                                   | ABOVE_NORMAL_PRIORITY_CLASS,
+                                   block, cwd,
                                    ctypes.byref(info), ctypes.byref(proc)), 'CreateProcessW')
         kept = wintypes.HANDLE()
         _check(_K32.DuplicateHandle(_K32.GetCurrentProcess(), wintypes.HANDLE(desk), proc.hProcess,
@@ -384,9 +399,11 @@ def launch(exe: str, cwd: str, desktop: str, dlls: list, env: dict, args: str = 
             _K32.TerminateProcess(proc.hProcess, 1)
             raise
         _K32.ResumeThread(proc.hThread)
+        _KEPT[proc.dwProcessId] = wintypes.HANDLE(proc.hProcess)
         return proc.dwProcessId
     finally:
-        for handle in (proc.hThread, proc.hProcess):
-            if handle:
-                _K32.CloseHandle(handle)
+        if proc.dwProcessId not in _KEPT and proc.hProcess:
+            _K32.CloseHandle(proc.hProcess)
+        if proc.hThread:
+            _K32.CloseHandle(proc.hThread)
         _U32.CloseDesktop(desk)

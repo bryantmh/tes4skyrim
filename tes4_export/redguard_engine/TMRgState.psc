@@ -57,6 +57,11 @@ Function Greet(Actor a)
   TES4Polyfill.ForceGreet(Greeters, 0, 1, a)
 EndFunction
 
+; Whether that conversation is still to come: the package empties its alias once it ends.
+Bool Function Greeting(Actor a)
+  Return a && (Greeters.GetAlias(0) as ReferenceAlias).GetReference() == a
+EndFunction
+
 ; Gives the player an item. One of KeptItems goes in as the quest's alias 0, a quest object.
 Function Give(Form f, Int count, Bool silent = False)
   Actor p = Game.GetPlayer()
@@ -69,8 +74,22 @@ Function Give(Form f, Int count, Bool silent = False)
   p.AddItem(one, 1, silent)
 EndFunction
 
+Int[] changes
+
+; The one array of flag changes every script shares (TMRgSoup's FlagChanges).
+Int[] Function FlagChanges()
+  If !changes
+    changes = new Int[128]
+  EndIf
+  Return changes
+EndFunction
+
 Int[] potions
 Int Property SelectedItem = 1 Auto Hidden
+ObjectReference Property Shooter Auto Hidden
+{Who last sent a projectile's program at the player (OpenShell).}
+Bool Property Caught = False Auto Hidden
+{Whether the Flask of Lillandril holds a shot it caught.}
 Int lockouts = 0
 Float Property DialogDue = 0.0 Auto Hidden
 Float Property ActivateHold = 0.0 Auto Hidden
@@ -89,6 +108,8 @@ EndFunction
 Event OnInit()
   potions = new Int[32]
   Channels()
+  RegisterForModEvent("RGSound", "OnSound")
+  RegisterForModEvent("RGFlatSound", "OnFlatSound")
   RegisterForSingleUpdate(1.0)
 EndEvent
 
@@ -188,11 +209,16 @@ Bool Function SoundLoopsOf(Int entry)
 EndFunction
 
 Bool Function ChannelPlaying(Int c)
+  Return StillPlaying(c, Now())
+EndFunction
+
+; ChannelPlaying at a time read once for all sixteen: each look at the clock costs a frame.
+Bool Function StillPlaying(Int c, Float at)
   Channels()
   If c < 0 || c >= 16 || chanId[c] < 0
     Return False
   EndIf
-  If chanEnd[c] > 0.0 && Now() >= chanEnd[c]
+  If chanEnd[c] > 0.0 && at >= chanEnd[c]
     ; Played out: a sound looping a number of times is stopped after the last; one played once has ended by itself
     ; (stopping it again was an error each time, 2026-11-04).
     If chanLoop[c]
@@ -215,7 +241,8 @@ Int Function PlaySound(Sound s, Float seconds, Int effect, ObjectReference owner
     Return -1
   EndIf
   Int c = first
-  While c < 16 && ChannelPlaying(c)
+  Float t = Now()
+  While c < 16 && StillPlaying(c, t)
     c += 1
   EndWhile
   If c >= 16
@@ -243,6 +270,55 @@ Int Function PlaySound(Sound s, Float seconds, Int effect, ObjectReference owner
   Return c
 EndFunction
 
+; The entry for a play: the one built for its exact offset, else (a variable's offset) the effect's nearest.
+Int Function EntryFor(Int kind, Int n, Int vol, Int rate)
+  Int e = SoundEntry(kind, n, vol, rate)
+  If e < 0
+    e = SoundEntry(kind, n, 0, rate)
+  EndIf
+  If e < 0
+    e = SoundEntry(kind, n, 0, 0)
+  EndIf
+  Return e
+EndFunction
+
+; The gain left to apply to that entry.
+Float Function GainFor(Int kind, Int n, Int vol, Int rate)
+  If SoundEntry(kind, n, vol, rate) >= 0
+    Return 1.0
+  EndIf
+  Return (127 + vol) / 127.0
+EndFunction
+
+; Sounds the scripts start without waiting (TMRgSoup.StartSound): sender where it plays, the text the rate offset and the
+; owner's form ID, the number the effect and the volume offset.
+; The scripts count those they send, this script those it has played; one lost to two scripts counting at once only
+; lets one more in.
+Int Property SoundsSent = 0 Auto Hidden
+Int Property SoundsDone = 0 Auto Hidden
+Int soundsSeen = 0
+
+Event OnSound(String eventName, String strArg, Float numArg, Form sender)
+  PlayStarted(0, strArg, numArg as Int, sender as ObjectReference)
+EndEvent
+
+Event OnFlatSound(String eventName, String strArg, Float numArg, Form sender)
+  PlayStarted(1, strArg, numArg as Int, sender as ObjectReference)
+EndEvent
+
+Function PlayStarted(Int kind, String text, Int packed, ObjectReference at)
+  Int n = packed / 1024
+  Int vol = packed % 1024 - 512
+  Int gap = StringUtil.Find(text, " ")
+  Int rate = StringUtil.Substring(text, 0, gap) as Int
+  ObjectReference owner = Game.GetFormEx(StringUtil.Substring(text, gap + 1) as Int) as ObjectReference
+  PlayEntry(EntryFor(kind, n, vol, rate), n, owner, at, 6, GainFor(kind, n, vol, rate))
+  SoundsDone += 1
+  If SoundsDone > SoundsSent
+    SoundsDone = SoundsSent
+  EndIf
+EndFunction
+
 Int Function PlayEntry(Int entry, Int effect, ObjectReference owner, ObjectReference at, Int first, Float gain)
   If entry < 0 || entry >= Sounds.GetSize()
     Return -1
@@ -264,8 +340,9 @@ EndFunction
 Function EndSounds(Int effect, ObjectReference owner)
   Channels()
   Int c = 0
+  Float t = Now()
   While c < 16
-    If ChannelPlaying(c) && (effect < 0 || chanEffect[c] == effect) && (!owner || chanOwner[c] == owner)
+    If StillPlaying(c, t) && (effect < 0 || chanEffect[c] == effect) && (!owner || chanOwner[c] == owner)
       StopChannel(c)
     EndIf
     c += 1
@@ -330,6 +407,26 @@ Function MapChanged()
   EndIf
 EndFunction
 
+; Flag 0 is the map Cyrus is on: WORLD.INI's 28 is the island at sunset, 27 the island at night. The hour goes on to
+; that part of the day, by the hours of Skyrim's default climate (dusk 16:00 to 20:30, dawn from 5:30).
+; See: docs/commentary/tes4_export_redguard.md#night-map
+Function MapHour(Int map)
+  GlobalVariable hour = Game.GetFormFromFile(0x38, "Skyrim.esm") as GlobalVariable
+  Float now = hour.GetValue()
+  Float ahead = 0.0
+  If map == 27 && now >= 5.5 && now < 20.5
+    ahead = 20.5 - now
+  ElseIf map == 28 && (now < 16.0 || now >= 20.5)
+    ahead = 18.25 - now
+  EndIf
+  If ahead < 0.0
+    ahead += 24.0
+  EndIf
+  If ahead > 0.0
+    hour.Mod(ahead)
+  EndIf
+EndFunction
+
 ; Cyrus's log (Redguard's AddLog): the entry's stage set on its quest, started if it isn't running; the stage's own
 ; fragment shows and completes the objectives.
 Function AddLog(Int questNumber, Int stage)
@@ -363,6 +460,8 @@ EndFunction
 ; global ClockBase, so every script reads the time itself (a global's value, no call into this quest): Now() called
 ; here by every script's every step queued them all behind this one script (23,294 stacks dumped, rg-34).
 GlobalVariable Property ClockBase Auto
+; 1 while the player hangs on a rope, else 0: the runtime writes it (legacy/redguard_rope.cpp).
+GlobalVariable Property RopeHeld Auto
 Float clockLast = 0.0
 Float Function Now()
   Return Utility.GetCurrentRealTime() + ClockBase.GetValue()
@@ -465,46 +564,103 @@ EndFunction
 
 ; ---- group synchronisation (SyncWithGroup) ----
 
-Int[] syncCount
-Int[] syncGen
+; Per group: how many members wait, and the point it is at. Per group and point (group * 8 + point - 1): how many wait
+; there, and how often they were let go. The most points in a script is 8, the most groups 22.
+Int[] syncWaits
+Int[] syncPoint
+Int[] syncAt
+Int[] Property SyncReleases Auto Hidden
+; Per member (group * 32 + its slot) the hold it still waits in (point and release count), -1 once it has seen its release.
+Int[] Property SyncHeld Auto Hidden
+Int[] syncSlots
 
-Function SyncSetup()
-  If !syncCount
-    syncCount = new Int[128]
-    syncGen = new Int[128]
+Int Function SyncSlot(Int group)
+  If !syncSlots
+    syncSlots = new Int[32]
+    SyncHeld = Utility.CreateIntArray(1024, -1)
+  EndIf
+  Int slot = syncSlots[group]
+  syncSlots[group] = slot + 1
+  Return group * 32 + slot % 32
+EndFunction
+
+; A member waits at a sync point: how often that point's members were let go before it came.
+Int Function SyncJoin(Int group, Int members, Int point)
+  If !syncAt
+    syncWaits = new Int[32]
+    syncPoint = new Int[32]
+    syncAt = Utility.CreateIntArray(256)
+    SyncReleases = Utility.CreateIntArray(256)
+  EndIf
+  Int i = group * 8 + point - 1
+  Int before = SyncReleases[i]
+  syncWaits[group] = syncWaits[group] + 1
+  syncAt[i] = syncAt[i] + 1
+  If syncWaits[group] >= members
+    SyncRelease(group)
+  EndIf
+  Return before
+EndFunction
+
+; What a script outside the group writes to a flag its members read: one write per group, done as the group is let go.
+GlobalVariable[] postFlag
+Int[] postValue
+Bool[] postStep
+
+; False while another write waits for that group.
+Bool Function SyncPost(Int group, GlobalVariable g, Int v, Bool step)
+  If !postFlag
+    postFlag = new GlobalVariable[32]
+    postValue = new Int[32]
+    postStep = new Bool[32]
+  EndIf
+  If postFlag[group]
+    Return False
+  EndIf
+  postValue[group] = v
+  postStep[group] = step
+  postFlag[group] = g
+  Return True
+EndFunction
+
+Bool Function SyncPosted(Int group)
+  Return postFlag[group] != None
+EndFunction
+
+; The write that waits for the group, if any. It is taken before it is made: the call lets other scripts in.
+Function SyncWrite(Int group)
+  If !postFlag || !postFlag[group]
+    Return
+  EndIf
+  GlobalVariable g = postFlag[group]
+  Int v = postValue[group]
+  Bool step = postStep[group]
+  postFlag[group] = None
+  If step
+    StepFlag(g, v)
+  Else
+    g.SetValueInt(v)
   EndIf
 EndFunction
 
-; A member reaching a sync point: the barrier's generation it waits on, or -1 when it was the last to arrive (all go on).
-Int Function SyncArrive(Int group, Int members)
-  SyncSetup()
-  If group < 0 || group >= 128
-    Return -1
-  EndIf
-  syncCount[group] = syncCount[group] + 1
-  If syncCount[group] >= members
-    syncCount[group] = 0
-    syncGen[group] = syncGen[group] + 1
-    Return -1
-  EndIf
-  Return syncGen[group]
-EndFunction
-
-Int Function SyncGeneration(Int group)
-  SyncSetup()
-  If group < 0 || group >= 128
-    Return 0
-  EndIf
-  Return syncGen[group]
-EndFunction
-
-; Releases everyone waiting (ResetGroupSync, or a member that waited too long for one that isn't running).
-Function SyncReset(Int group)
-  SyncSetup()
-  If group >= 0 && group < 128
-    syncCount[group] = 0
-    syncGen[group] = syncGen[group] + 1
-  EndIf
+; Lets go of those at the first point, past the one let go last and round to it again, where any member waits (RGFX.EXE
+; 0x9c8d0): a part that fell a turn behind is waited for until it is level.
+Function SyncRelease(Int group)
+  SyncWrite(group)
+  Int point = syncPoint[group]
+  Int n = 0
+  While n < 8
+    point = point % 8 + 1
+    Int i = group * 8 + point - 1
+    If syncAt[i] > 0
+      syncWaits[group] = syncWaits[group] - syncAt[i]
+      syncAt[i] = 0
+      SyncReleases[i] = SyncReleases[i] + 1
+      syncPoint[group] = point
+      Return
+    EndIf
+    n += 1
+  EndWhile
 EndFunction
 
 ; ---- the gremlin (PushPlayer / PopPlayer) ----
@@ -622,9 +778,35 @@ Function Status(Int i, Bool on)
 EndFunction
 
 ; Every second: the clock, and the torch's burn-out.
+; Redguard's slaves (attr_slave) go and turn with their master (attr_master): the boatman's boat, the scarab's legs.
+; LegacyRuntime carries them (RGMotion's kOpLink, 9: the master's FormID, both places as authored) and keeps the links in
+; the co-save.
+; See: docs/commentary/tes4_export_redguard.md#slaves
+FormList Property Slaves Auto
+FormList Property Masters Auto
+String[] Property SlavePlaces Auto
+Bool linked = False
+
+Function LinkSlaves()
+  linked = True
+  Int i = 0
+  While i < SlavePlaces.Length
+    (Slaves.GetAt(i) as ObjectReference).SendModEvent("RGMotion", "9 " + Masters.GetAt(i).GetFormID() + " " + SlavePlaces[i], 0.0)
+    i += 1
+  EndWhile
+EndFunction
+
 Event OnUpdate()
+  If !linked
+    LinkSlaves()
+  EndIf
   ClockTick()
   TorchTick()
+  ; None played in a second: those counted as waiting were lost (a load), and must not keep others out.
+  If SoundsDone == soundsSeen
+    SoundsSent = SoundsDone
+  EndIf
+  soundsSeen = SoundsDone
   RegisterForSingleUpdate(1.0)
 EndEvent
 

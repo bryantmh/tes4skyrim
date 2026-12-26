@@ -329,7 +329,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
                 build_force_greet_slots(by_type),
                 build_force_flee_slots(by_type),
                 begin_tests(by_type, quest_script_vars, quest_edids,
-                            set() if is_fallout_export(by_type) else say_topics),
+                            None if is_fallout_export(by_type) else say_topics),
                 say_to_done_hooks(by_type, say_topics),
                 is_fallout_export(by_type),
                 objective_mirrors(by_type),

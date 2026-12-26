@@ -122,11 +122,15 @@ def twin_models(export_dir: str, mesh_roots: list) -> set:
 
 
 def moved_models(export_dir: str) -> set:
-    """The Model.MODL of every STAT base a script moves, read straight from the export (the mesh stage's view)."""
-    stats = {rec.get('FormID', '').upper(): rec
-             for rec in export_records(os.path.join(export_dir, 'STAT.txt'), ('FormID', 'EditorID', 'Model.MODL'))}
-    refs = export_records(os.path.join(export_dir, 'REFR.txt'), ('NAME', 'EditorID', 'ScriptMoved'))
-    return {stats[base].get('Model.MODL', '') for base in moved_bases(moved_names(export_dir), stats, refs)} - {''}
+    """The Model.MODL of every base whose body a script moves, read straight from the export (the mesh stage's view):
+    the STATs above, and the activators whose every placement is marked `ScriptMoved=1`."""
+    refs = list(export_records(os.path.join(export_dir, 'REFR.txt'), ('NAME', 'EditorID', 'ScriptMoved')))
+    models = set()
+    for signature, names in (('STAT', moved_names(export_dir)), ('ACTI', set())):
+        records = export_records(os.path.join(export_dir, f'{signature}.txt'), ('FormID', 'EditorID', 'Model.MODL'))
+        bases = {rec.get('FormID', '').upper(): rec for rec in records}
+        models |= {bases[base].get('Model.MODL', '') for base in moved_bases(names, bases, refs)}
+    return models - {''}
 
 
 def is_script_moved(form_id: str) -> bool:

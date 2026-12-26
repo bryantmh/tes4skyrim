@@ -31,8 +31,12 @@ RUNTIME_PLUGIN = os.path.join('TESRuntime', 'LegacyRuntime.esp')
 MASTER_FLAG = 0x1
 #: Steps whose argument is a single reference the runner acts on.
 TARGET_STEPS = ('talk', 'activate', 'take', 'equip', 'approach', 'defend', 'follow')
+#: Steps with several arguments: which of them are references.
+REF_ARGUMENTS = {'punch': (1,), 'strike': (1,), 'cover': (0, 1), 'board': (0,), 'ride': (1,)}
+#: The object whose position a `press` control waits for (`Forward@009D4A5D.x>-20`).
+PRESS_REF = re.compile(r'(?<=[@!])([0-9A-Fa-f]{8})(?=\.[xyz][<>])')
 COMPARE = re.compile(r'^(.*?)\s*(==|!=|>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$')
-QUEST_VAR = re.compile(r'^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$')
+QUEST_VAR = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.([A-Za-z_]\w*)$')
 TARGETED = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.(.+)$')
 #: A `run` line that runs only while its condition holds: `when <condition>: <console line>`.
 GUARDED = re.compile(r'^when\s+(.+?):\s+(.+)$', re.I)
@@ -65,6 +69,8 @@ GAME_ENCODING = 'cp1252'
 CONSOLE_WORDS = frozenset(('player', 'x', 'y', 'z'))
 #: Console commands that find their cell or worldspace by EditorID, so their arguments are never swapped.
 BY_NAME_COMMANDS = frozenset(('coc', 'cow'))
+#: What an export writes before the hex id of a Skyrim.esm form.
+SKYRIM_FORM = 'Skyrim:'
 #: How `sqv` prints a Papyrus bool.
 BOOLS = {'true': 1.0, 'false': 0.0}
 
@@ -114,10 +120,13 @@ class Names:
 
     def target(self, name: str) -> str:
         """The hex runtime FormID of the reference a step acts on: a placed
-        reference's EditorID or TES4 FormID, or a base whose single placement it is.
+        reference's EditorID or TES4 FormID, or a base whose single placement it is;
+        `Skyrim:<hex>`, as an export writes one, is a Skyrim.esm form.
 
         Raises SystemExit naming the problem, before the game is launched.
         """
+        if name.startswith(SKYRIM_FORM):
+            return '%08X' % int(name[len(SKYRIM_FORM):], 16)
         fid = self.from_tes4(name) if HEX_ID.match(name) else self.runtime(name)
         refs = self.placed.get(fid)
         if refs is not None:
@@ -234,7 +243,7 @@ def look_line(word: str, rest: str, names: Names) -> str:
 def prepared_line(line: str, names: Names) -> str:
     """One case-file line with the reference it names as a runtime FormID: a
     `talk`/`activate`/`take` target, a `walk` target that is not `x y z`, a
-    `punch`/`strike` target, a `rest` bed, and a `hear` speaker that is not `any`."""
+    `punch`/`strike` target, `cover`'s pillar and foe, a `board` or `ride` object, a `rest` bed, and a `hear` speaker that is not `any`."""
     word, _, rest = line.strip().partition(' ')
     word, rest = word.lower(), rest.strip()
     if word == 'follow' and len(rest.split()) > 1:
@@ -246,11 +255,14 @@ def prepared_line(line: str, names: Names) -> str:
         return '%s %s\n' % (word, names.target(rest.strip('"')))
     if word == 'bye' and rest.lower().startswith('if not '):
         return 'bye if not %s\n' % names.target(rest[7:].strip().strip('"'))
+    if word == 'press':
+        return 'press %s\n' % PRESS_REF.sub(lambda ref: names.target(ref.group(1)), rest)
     if word == 'walk' and rest and not POINT.match(rest):
         return 'walk %s\n' % names.target(rest.strip('"'))
     parts = rest.split(None, 2)
-    if word in ('punch', 'strike') and len(parts) == 2:
-        return '%s %s %s\n' % (word, parts[0], names.target(parts[1].strip('"')))
+    if word in REF_ARGUMENTS and len(parts) > 1:
+        return '%s %s\n' % (word, ' '.join(names.target(part.strip('"')) if at in REF_ARGUMENTS[word] else part
+                                           for at, part in enumerate(parts)))
     if word == 'rest' and len(parts) == 3 and parts[1] != '-':
         return 'rest %s\n' % ' '.join([parts[0], names.target(parts[1]), parts[2]])
     if word == 'hear' and len(parts) >= 2 and parts[1].lower() != 'any':

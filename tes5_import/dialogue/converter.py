@@ -947,16 +947,13 @@ def _index_race_voices(by_type: dict) -> tuple:
 
 def build_npc_to_vtyp_map(by_type: dict, num_new_masters: int,
                           master_export: dict = None) -> dict:
-    """NPC/CREA FormID (remapped) -> VTYP FormID, from the VOICE the actor used.
-
-    FO3/FNV actors name their voice type outright (NPC_.VTCK); Oblivion resolves
-    it through the RACE record's VNAM per-gender override, not the literal race.
-    `master_export` adds the masters' actors, read FIRST so this plugin's own
-    records overwrite them, and each is keyed on its master_export KEY -- the id
-    in OUR index space, which is what every consumer looks up.
+    """NPC/CREA FormID (remapped) -> VTYP FormID, from the voice the actor used: FO3/FNV's VTCK, else Oblivion's race
+    VNAM per gender. `master_export` adds the masters' actors, read first, keyed on their id in our index space.
+    One standing on another actor (`Template`) has that actor's voice and is left out: its lines take no voice gate.
 
     See: docs/commentary/tes5_import_dialogue.md#voice-types-are-created-from-scratch
     See: docs/commentary/tes4_export_falloutnv.md#voice-files
+    See: docs/commentary/tes4_export_redguard.md#creatures
     """
     from ..base.equivalents import TES4_RACE_FID_TO_EDID, VOICE_TYPE_MAP
     from ..base.owned_records import FALLOUT_VTYP_BY_SOURCE
@@ -970,6 +967,8 @@ def build_npc_to_vtyp_map(by_type: dict, num_new_masters: int,
             remapped = remap_formid(int(fid_str, 16), num_new_masters,
                                     is_own_id=True)
         except (TypeError, ValueError):
+            continue
+        if rec.get('Template'):
             continue
         vtyp = FALLOUT_VTYP_BY_SOURCE.get(get_formid(rec, 'VTCK.Voice'))
         if not vtyp:

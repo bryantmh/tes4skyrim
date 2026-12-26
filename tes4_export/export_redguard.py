@@ -30,6 +30,7 @@ from .redguard_armor import export_armor
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
 from .redguard_weapons import load_table
 from .redguard_weather import export_climate
+from .redguard_bounce import make_bouncer
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
 from .redguard_chests import export_chests
 from .redguard_clutter import export_clutter
@@ -47,6 +48,7 @@ from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
 from .redguard_oblivion import open_oblivion
 from .redguard_overhaul_plugin import OverhaulPlugin
 from .redguard_scene import to_skyrim_point
+from .redguard_shelves import place_shelves
 from .redguard_hideout import export_hideout
 from .redguard_silversmith import export_silversmith
 from .redguard_stations import export_stations
@@ -215,11 +217,14 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
     lights = []
     for kind, placed in (('mpso', data.statics), ('mpob', data.objects)):
         for index, item in enumerate(placed):
-            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}',
-                         without_bodies(run.table, body_model(item, bodies)))
+            model = without_bodies(run.table, body_model(item, bodies))
+            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', model)
+            if kind == 'mpob':
+                make_bouncer(run, scene, f'{scene}:{kind}:{index}', model)
             if kind == 'mpob' and item.kind == LOCAL_LIGHT:
                 _, radius, *color = item.light
                 lights.append((f'{scene}:mpob-light:{index}', color, radius, item.position))
+    place_shelves(run, scene, palette, site)
     lights += [(f'{scene}:mpsl:{index}', color, radius, position)
                for index, (color, position, radius) in enumerate(data.lights)]
     if scene in RELIT:
@@ -307,7 +312,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))), assets, *open_oblivion(config, export_dir))
         interiors, worlds = scenes_by_kind(run.library)
         drop_old_law(run.library, [*interiors, *worlds])
-        run.table['doubles'] = person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
+        run.table['doubles'] |= person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
                                                                     run.library.scene(s).sections)
                                                        for s in [*interiors, *worlds]])
         sites = {scene: export_interior(run, scene, settings) for scene, settings in interiors.items()}
