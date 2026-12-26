@@ -143,11 +143,11 @@ BUTTONS = [
     ("Mojave", (FID_GLOB_FALLOUTNV,),
      "A shallow grave stirs beneath a desert sky.", 'GAME_FALLOUTNV'),
     ("Capital Wasteland", (FID_GLOB_FALLOUT3,),
-     "A child is born behind a vault door that never opens.", 'GAME_FALLOUT3'),
+     "A sealed vault hides from a ruined capital.", 'GAME_FALLOUT3'),
     ("Stros M'Kai", (FID_GLOB_REDGUARD,),
-     "A sailor's boat nears an island where a sister went missing.", 'GAME_REDGUARD'),
+     "Pirates prowl the shores of an occupied isle.", 'GAME_REDGUARD'),
     ("Myar Aranath", (FID_GLOB_MYARARANATH,),
-     "A stranger wakes in a vault beneath Fort Teras, remembering only death.", 'GAME_MYARARANATH'),
+     "Smoke rises over a lonely fort by the sea.", 'GAME_MYARARANATH'),
 ]
 
 #: One prompt MESG per subset of the gated games, so each prologue names only those.

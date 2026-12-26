@@ -20,7 +20,7 @@ Supported games, in menu order:
 | Arktwend | Arktwend's own opening — Melee monastery | `Arktwend_English.esm` |
 | Myar Aranath | Myar Aranath's own opening | `MA_RoK_Eng v0001.esm` (the English translation) |
 | Mojave | FalloutNV's `VCG00` stage 0 — the shallow grave | `FalloutNV.esm` |
-| Capital Wasteland | Fallout 3's `CG00` stage 0 — the birth in Vault 101 | `Fallout3.esm` (vanilla or Tale of Two Wastelands) |
+| Capital Wasteland | Fallout 3's `CG00` stage 0 — the birth at Project Purity | `Fallout3.esm` (vanilla or Tale of Two Wastelands) |
 
 **The TES3 games are the odd ones out.** Every other game is started by
 setting a stage on its character-generation quest. Vanilla Morrowind and
