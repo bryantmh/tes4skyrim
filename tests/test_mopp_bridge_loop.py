@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from asset_convert import paths
 from asset_convert.collision import mopp_bridge
+from core.job_loop import JobLoop
 from core.subprocess_flags import POPEN_FLAGS
 
 pytestmark = pytest.mark.skipif(
@@ -57,3 +58,49 @@ def test_one_process_answers_like_fresh_launches(tmp_path):
         pids.add(mopp_bridge.job_loop().pid)
     assert len(pids) == 1
     assert loop_reports == [_fresh(tmp_path, soup) for soup in soups]
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    """A bridge module with no live loop and no wait between tries, put back afterward."""
+    monkeypatch.setattr(mopp_bridge, 'RETRY_WAITS', (0, 0))
+    monkeypatch.setattr(mopp_bridge, '_LOOP', [None])
+    return monkeypatch
+
+
+def test_unstartable_loop_exe_stops_instead_of_dropping_collision(no_wait, tmp_path):
+    """A patched copy that is gone (quarantined) raises, past any `except Exception`."""
+    gone = tmp_path / 'gone.exe'
+    no_wait.setattr(mopp_bridge, '_LOOP', [JobLoop(gone, 5)])
+    with pytest.raises(mopp_bridge.BridgeUnavailable, match='could not run'):
+        mopp_bridge.run_mopp_bridge(*_box(1.0, 0.0))
+    assert not issubclass(mopp_bridge.BridgeUnavailable, Exception)
+
+
+def test_missing_bridge_stops(no_wait, tmp_path):
+    """No bundled bridge at all raises too."""
+    no_wait.setattr(paths, 'MOPP_BRIDGE', tmp_path / 'missing.exe')
+    with pytest.raises(mopp_bridge.BridgeUnavailable):
+        mopp_bridge.run_mopp_bridge(*_box(1.0, 0.0))
+
+
+def test_a_brief_launch_failure_is_retried(no_wait):
+    """A launch that fails once and then works still gives the report."""
+    real, calls = mopp_bridge._run_job, []
+
+    def flaky(src, out):
+        """Fail the first call as a launch would."""
+        calls.append(src)
+        if len(calls) == 1:
+            raise OSError(1450, 'Insufficient system resources')
+        return real(src, out)
+
+    no_wait.setattr(mopp_bridge, '_run_job', flaky)
+    assert mopp_bridge.run_mopp_bridge(*_box(1.0, 0.0)) is not None
+    assert len(calls) == 2
+
+
+def test_a_failed_job_is_still_only_none(no_wait):
+    """A job the running bridge rejects returns None, so the scaled retry goes on."""
+    no_wait.setattr(mopp_bridge, '_run_job', lambda src, out: False)
+    assert mopp_bridge.run_mopp_bridge(*_box(1.0, 0.0)) is None

@@ -64,6 +64,7 @@ from asset_convert.sources import hybrid_assets, output_files, source_registry, 
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
+from asset_convert.collision.mopp_bridge import BridgeUnavailable
 from convert_cli import (SCOPED_STEPS, apply_config_overrides, build_parser,
                          selected_steps, unscoped_steps)
 import preflight
@@ -1273,6 +1274,9 @@ def main():
     code = 1
     try:
         code = _run_pipeline()
+        return code
+    except BridgeUnavailable as exc:
+        print(f"\nERROR: {exc}\nPipeline stopped.")
         return code
     except SystemExit as exc:
         # argparse exits this way for --help and for a bad flag.  Record the
