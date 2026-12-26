@@ -142,7 +142,9 @@
         "services": ["ingredients", "clothing", "magic items", "potions", "apparatus"],
         "gold": ["072AE8"],
         "added": {"RGJumpPotion": 5, "RGJumpRing": 1, "RGMortarAndPestle": 1, "HawkBeak": 2,
-                  "RGItem21SpidersMilk": 1, "RGItem25HistSap": 1, "Ectoplasm": 1}
+                  "RGItem21SpidersMilk": 1, "RGItem25HistSap": 1, "Ectoplasm": 1,
+                  "RGAmber": 1, "RGLichDust": 1, "RGPigsSac": 2, "RGSalamander": 2, "RGUnicornsHorn": 1,
+                  "RGSaintsHair": 1, "RGSpriggansEar": 2, "DaedraHeart": 1}
       }
     },
     "FAVIS": {
@@ -286,6 +288,9 @@
           "IngotCorundum": 3,
           "ingotSilver": 4,
           "Scimitar": 2,
+          "RGHalberd": 1,
+          "RGSpear": 1,
+          "RGCheckeredShield": 1,
           "JewelryRingSilver": 2,
           "JewelryNecklaceSilver": 1
         },

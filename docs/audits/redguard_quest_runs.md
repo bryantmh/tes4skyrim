@@ -461,6 +461,15 @@ its far edge and a second leap.
 - Reagents are ingredients, Orc's Blood a quest item ([reagents](../commentary/tes4_export_redguard.md#reagents)), two anvils and a spit as
   [stations](../commentary/tes4_export_redguard.md#stations). In game 12-22: all four island bottles picked up; RemoveAllItems
   leaves only Orc's Blood, plain, mixed and after drinking; every station opens its menu.
+- USER 12-26: no [carry limits](../commentary/tes4_export_redguard.md#carry-limits) (500 gold, 100 of a potion), 1000 gold once from each of
+  the six catacomb heaps, Gerrick's compasses and shovels are his wares. In game 12-26: a bag at 2220 gold gave 16; a heap gave 1000 and
+  then nothing; both compasses and a shovel taken (Gerrick, seeing it, takes one back, as Skyrim's people do).
+- USER 12-26: the guild's reagents are [ingredients](../commentary/tes4_export_redguard.md#reagents) (Falicia sells all eight; N'Gasta's
+  stay the quest's activators), the palace's halberds, spears and shields are [arms](../commentary/tes4_export_redguard.md#armory) (Krisandra
+  sells one each), and quills, skulls, rolled maps, pans, pots and crystal balls are items. In game 12-26: one of each of the 18 kinds
+  taken; held, blocked with and sheathed beside Skyrim's own. First build: pans and halberds fell from their hooks once the player came
+  near; Don't Havok Settle alone does not hold them, `TES4_HoldOnLoad` does. falicia_barter and krisandra_barter 3/3; the shop's
+  other three pass. One krisandra run "GAME EXITED 0x8F" was a `timeout 115` around the runner killing the game (msys ends with 143).
 - Open: no potion was brewed in game; Vile's door not opened with the new items.
 
 ## Crime -- 🟢 Skyrim's: bounty, arrest, jail (`redguard_crime/`)

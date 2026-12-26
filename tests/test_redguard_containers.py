@@ -8,10 +8,20 @@ from types import SimpleNamespace
 from tes4_export import redguard_chests, redguard_containers, redguard_stations
 from tes4_export.redguard_additions import line_value
 from tes4_export.redguard_items import REAGENTS
+from tes4_export.redguard_weapons import load_table
 
 CRATE, WALL, CHEST = 'stat:crate', 'stat:wall', 'stat:chest'
 TABLE = redguard_containers.TABLE
 SEP = chr(92) * 2
+#: Our own ingredients, and the effects of Skyrim's that the island's shops, crates and dead hold (Skyrim.esm).
+REAGENT_LIST = [*REAGENTS['ingredients'].values(), *REAGENTS['placed'].values()]
+SKYRIM_REAGENTS = {
+    'Ectoplasm': '03EB17 03EB26 03EAF8 03EB42', 'Wheat': '03EB15 03EAF3 073F2C 10DE5F',
+    'BeeHoneyComb': '03EB16 03EB1C 03EB1F 073F23', 'MudcrabChitin': '03EB16 0AE722 090041 03EAEA',
+    'HawkBeak': '03EB16 03EAEB 03EB01 03EAEC', 'SaltPile': '073F51 03EB28 073F25 03EB07',
+    'BoneMeal': '03A2C6 03EAEA 03EB25 073F23', 'glowDust': '03A2B6 073F2B 03EB26 03EAEC',
+    'PearlSmall': '03EB16 03EB19 03EB28 03EAEB', 'Pearl': '03EB16 03EB1C 03EB17 03EAEC',
+    'DaedraHeart': '03EB15 073F2C 03A2B6 073F20'}
 
 
 def _at(name: str, cell: str, x: float, *more) -> list:
@@ -85,8 +95,22 @@ def test_a_locked_chest_needs_a_key():
 
 def test_every_shop_and_crate_effect_is_known():
     """Each reagent has Skyrim's four effects, all of them known."""
-    for reagent in REAGENTS['ingredients'].values():
+    for reagent in REAGENT_LIST:
         assert len(set(reagent['effects'])) == 4 and set(reagent['effects']) <= set(REAGENTS['effects'])
+
+
+def test_every_effect_can_be_matched():
+    """Each effect of the island's ingredients, ours and Skyrim's, is on two of them."""
+    held = [REAGENTS['effects'][name][0] for reagent in REAGENT_LIST for name in reagent['effects']]
+    held += [form for forms in SKYRIM_REAGENTS.values() for form in forms.split()]
+    assert {form for form in held if held.count(form) < 2} == set()
+
+
+def test_falicia_sells_every_reagent():
+    """What N'Gasta mixes with, and the potion makers' other things, are for sale at the Mages Guild."""
+    added = load_table()['people']['FALICIA']['merchant']['added']
+    names = {'RG' + ''.join(c for c in reagent['name'] if c.isalpha()) for reagent in REAGENTS['placed'].values()}
+    assert names | {'DaedraHeart', 'Ectoplasm'} <= set(added)
 
 
 def test_a_station_stands_by_its_model():

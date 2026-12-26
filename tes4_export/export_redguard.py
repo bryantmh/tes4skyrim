@@ -28,6 +28,7 @@ from .redguard_media import open_redguard
 from .redguard_nif import TextureWriter, living_only, model_nif
 from .redguard_additions import export_additions
 from .redguard_armor import export_armor
+from .redguard_armory import export_armory
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
 from .redguard_remarks import remarks
 from .redguard_weapons import load_table
@@ -48,6 +49,7 @@ from .redguard_merchants import export_merchants
 from .redguard_furniture import export_furniture
 from .redguard_guard_voices import greeting_lines, inn_lines, line_voices, shop_lines
 from .redguard_inn import export_inn
+from .redguard_items import export_reagents
 from .redguard_lighting import RELIT, burns, interior_lines, lit_static, place_flames, place_lights
 from .redguard_music import PlaceMusic
 from .redguard_oblivion import open_oblivion
@@ -291,6 +293,8 @@ def scenes_by_kind(library: RedguardLibrary) -> tuple:
 def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
     """The added items, the shops' stock, what there is to search, use and sleep in, and the talk of it (`voices`)."""
     export_additions(run)
+    export_reagents(run)
+    export_armory(run)
     export_armor(run)
     export_merchants(run, people, dialogue)
     export_containers(run)

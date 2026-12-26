@@ -18,6 +18,7 @@
     "ChainmailShield": {"material": "steel", "made_of": {"IngotSteel": 3, "LeatherStrips": 2}}
   },
   "own": {
+    "RGCheckeredShield": {"material": "iron", "piece": "shield"},
     "RGClothes_guard_helmet": {"material": "imperial light", "piece": "helmet"},
     "RGClothes_guard_cuirass": {"material": "imperial light", "piece": "cuirass"},
     "RGClothes_guard_gauntlets": {"material": "imperial light", "piece": "gauntlets"},

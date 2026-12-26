@@ -968,6 +968,31 @@ scripts too, and the two placed ones are drawn with its mesh.
   `TMRgState.Give` puts it in the quest's alias `Kept`, a quest object (`KeptItemAlias` in the export).
 - **Skyrim's ingredients** beside them: wheat, honeycomb, mudcrab chitin (Gerrick, town crates) and hawk beaks (Falicia).
 
+- **The things N'Gasta mixes with** stand in two places under one script each. Those in his tower are what the three mixes are
+  made at, so they stay activators that give nothing. The five in the Mages Guild only had Cyrus say what they are; each is
+  now the ingredient itself, and Falicia sells all eight (the user, 2026-12-26). Alchemy can't replace the mixing: Skyrim
+  never tells a script which ingredients went into a potion.
+- `placed` holds the seven that are ours (Daedra Heart is Skyrim's), with values of like things of Skyrim's: void salts
+  for the unicorn's horn, vampire dust for the lich dust, an elf's ear for the spriggan's.
+- **Every effect of ours is on two or more ingredients of the island** (the user), which `test_every_effect_can_be_matched`
+  counts. Before them, 12 effects had no partner here, five of them on our own four reagents.
+
+### <a id="armory"></a>The palace's arms
+
+**Code:** `tes4_export/redguard_armory.py`, `redguard_armory.json`
+
+The palace armory's 6 halberds, 4 spears and 5 shields were scenery (the user, 2026-12-26). They are Richton's, so taking
+one is stealing; Krisandra sells one of each. Skyrim has neither spears nor halberds: a halberd is swung as a battleaxe
+(Steel Battleaxe's figures) and a spear as a greatsword (Steel Greatsword's). The shield has the Iron Shield's.
+
+- **Frames.** Redguard stands the shafts upright, the halberd's head turned 31 degrees about its shaft. `held_frame` puts the
+  grip at the origin, the shaft on +Y and the edge at -X, as Skyrim's own axes have it; the reference is turned back by as
+  much, so nothing moves on the wall. The meshes stage turns a two-handed weapon half around (`SHEATHED`), which the written
+  mesh allows for.
+- **The shield** has two meshes: `items/ar_sheld` as it hung, for the world, and one on the arm in Oblivion's worn frame
+  (`worn_frame`), measured on Oblivion's own shields: the forearm on X from 0 to 15, fingers at 24, the back leaning
+  7.4 degrees away from it.
+
 ### <a id="stations"></a>Crafting stations
 
 **Code:** `tes4_export/redguard_stations.py`, `redguard_stations.json`
@@ -1032,8 +1057,31 @@ candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bott
 - **Later the same day: the last loose glass.** N'Gasta's beakers and jars, the mages' two, the Red Cave's three bottles and
   the kitchen's pot are MISC at Skyrim's prices (1 for empty glass, 8 for its cast iron pot). Their bottles carry plain names:
   the reagents N'Gasta asks for are other items. The cave's five unscripted potions are the real ones (`is`).
-- The two shovels and the two compasses at Gerrick's stay scenery: the one he sells opens the treasure, and a second "Shovel" that doesn't
-  would mislead.
+- **Gerrick's two compasses and two shovels are the items he sells** (the user, 2026-12-26), so a stolen shovel
+  opens the treasure as a bought one does, and he owns them. Until then they were scenery Cyrus commented on: the fear was a
+  second "Shovel" that opens nothing. The words he said are the items' own, which the inventory's Examine view still says. His bins
+  of torches, aloe and feathers, the Dwarven artifacts and the books stay as Redguard has them (the user).
+- **Everything else that Skyrim lets one carry** (the user, 2026-12-26): quills, skulls, rolled maps, frying pans, two pots
+  and the crystal balls, with the value and weight of Skyrim's own where it has one. The guild's ball had one comment as its
+  script (`silent`), so the script goes. Two skulls in N'Gasta's tower keep theirs: they blow up (`NCEXPLA`, `NCEXPLB`).
+- **What hangs or leans** (`hung`, and the palace's arms) carries Don't Havok Settle, or it falls as the cell loads: nothing solid
+  holds a pan on its hook, a skull on a post or a halberd in its rack. The flag alone is not enough: in game (2026-12-26) the pans
+  and the halberds dropped once the player stood within about 80 units, untouched. So each also has `TES4_HoldOnLoad`, as
+  Morrowind's [lanterns](asset_convert_armor.md#morrowind-held-lights) do: it stays until hit, grabbed or taken.
+
+### <a id="carry-limits"></a>No limit to what he carries
+
+**Code:** `Translator._carry_limit` in `tes4_export/redguard_papyrus.py`; `_fill_piles` in `tes4_export/redguard_clutter.py`,
+`redguard_engine/RGTreasurePile.psc`
+
+Redguard's purse holds 500 gold and its belt 100 of a potion. Whatever gives one asks first, and past that Cyrus only says "I'd like to, but
+I don't think I can carry anymore gold." In Skyrim's economy that made most loose gold unusable early on (the user, 2026-12-26).
+
+- The limit is told from a price by what follows it: a side of the `if` that says one of `REFUSALS` before it branches. The count then
+  always goes the other way. 23 scripts, 386 references: gold and potions lying about, the gold in guards, goblins and skeletons, and the
+  ogre's and `HEADGOLD`'s 300 (refused from 201 up).
+- The six heaps in the catacombs (`CT_GOLD`) filled the purse up to 500, again and again, so without the limit they would take
+  gold away or never run out. Each gives 1000 once and is scenery from then on.
 
 ### <a id="blows"></a>What a blow does
 
@@ -2352,7 +2400,8 @@ ITEM.INI's 8 type-1 items are weapons, each with a hand model
 bare blade hangs at the hip (approved). The hand models are rigid `.3D` in
 ISLAND.ROB, 56-75 units with the origin at the guard and the blade along
 Redguard's up axis; `weapon_frame` turns them (a proper rotation) so the blade
-runs along +Y and the guard across X, Morrowind/Oblivion's weapon frame, and
+runs along +Y and the guard across X, Morrowind/Oblivion's weapon frame (the ogre's
+axe has its edge where a guard would not lie, so it is turned a quarter further: until 2026-12-26 its flat led the swing), and
 `MorrowindWeaponType` (1 long blade, 8 two-handed axe) gives the meshes stage
 the sheath node ([Morrowind weapons](asset_convert_armor.md#morrowind-weapons)).
 

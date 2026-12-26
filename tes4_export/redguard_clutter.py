@@ -4,7 +4,9 @@ Redguard draws them as scenery. Each unscripted one, and each of a script the ta
 mesh of its own, so the mesh stage gives it physics and the scenery that stays keeps none.
 
 redguard_clutter.json: `items` by model (name, value, weight, the `scripts` it may carry, and `stands`, the radius and
-height of the larger Skyrim mesh the visual overhaul draws; or what it `is`, a potion the player already carries), and what is `moved` apart on a shelf.
+height of the larger Skyrim mesh the visual overhaul draws; or what it `is`, an item made elsewhere), the start of the `cell`s
+it counts in, `silent` when its script only has Cyrus speak and goes, and `hung` when nothing holds it up. Also
+what is `moved` apart on a shelf, and the `gold` in each of the treasure `piles`.
 See: docs/commentary/tes4_export_redguard.md#clutter
 """
 
@@ -17,16 +19,20 @@ from pathlib import Path
 from .record_types.common import escape_value
 from .redguard_additions import line_value
 from .redguard_chests import drop_unused, model_stem_of
+from .redguard_creatures import UNSETTLED
 from .redguard_furniture import CELL_NAME
-from .redguard_script import TELLS_BLOWS
+from .redguard_items import GOLD
+from .redguard_script import TELLS_BLOWS, papyrus_lines
 from .redguard_nif import model_shapes, nif_bytes
 from .redguard_owners import owner_lines
 from .redguard_scene import skyrim_rotation, to_skyrim_dir
 
 #: The things and the ones moved.
 TABLE = json.loads(Path(__file__).with_name('redguard_clutter.json').read_text(encoding='utf-8'))
-#: The palette every item is drawn through.
+#: The palette an item is drawn through when it names no `palette`.
 PALETTE = 'ISLAND'
+#: Skyrim's own way to keep a hung thing up, with the return to its place that Oblivion.esm's scripts add.
+HELD = papyrus_lines('TES4_HoldOnLoad', [('havokOnZKey', 'bool', '1')])
 
 
 def export_clutter(run) -> None:
@@ -38,23 +44,51 @@ def export_clutter(run) -> None:
         base = line_value(lines, 'NAME')
         stem = model_stem_of(models.get(base, ''))
         how = TABLE['items'].get(stem)
-        if how is None or line_value(lines, 'Papyrus.Script') not in ('', *how.get('scripts', ())):
+        cell = cells.get(line_value(lines, 'ParentCELL'), '')
+        if how is None or line_value(lines, 'Papyrus.Script') not in ('', *how.get('scripts', ())) or not cell.startswith(how.get('cell', '')):
             continue
-        cell = cells[line_value(lines, 'ParentCELL')]
         if stem not in made:
             made[stem] = (_carried(run, how['is']), []) if 'is' in how else _item(run, CELL_NAME.match(cell)[1], stem, how)
         lines[lines.index(f'NAME={base}')] = f'NAME={made[stem][0]}'
+        if 'is' in how or how.get('silent'):
+            lines[:] = [ln for ln in lines if not ln.startswith('Papyrus.')]
         _set_down(lines, cell, how, made[stem][1])
+        if how.get('hung'):
+            hang(lines)
         lines += owner_lines(run, 'goods', cell, lines)
         bases.add(base)
         count += 1
     drop_unused(run, bases, models)
-    print(f'[Redguard.esm] Things to pick up: {count} placed, {len(made)} kinds')
+    print(f'[Redguard.esm] Things to pick up: {count} placed, {len(made)} kinds; {_fill_piles(run)} treasure piles')
+
+
+def hang(lines: list) -> None:
+    """Hold a reference that hangs or leans where it is until it is hit, grabbed or taken.
+
+    See: docs/commentary/tes4_export_redguard.md#clutter
+    """
+    flags = int(line_value(lines, 'RecordFlags') or 0) | UNSETTLED
+    lines[:] = [f'RecordFlags={flags}', *(ln for ln in lines if not ln.startswith('RecordFlags=')), *HELD]
+
+
+def _fill_piles(run) -> int:
+    """Give each treasure pile its gold, once, and the scenery it is afterwards; how many there are.
+
+    See: docs/commentary/tes4_export_redguard.md#carry-limits
+    """
+    scenery = {line_value(lines, 'Model.MODL'): fid for fid, lines in run.out['STAT']}
+    models = {fid: line_value(lines, 'Model.MODL') for fid, lines in run.out['ACTI']}
+    piles = [lines for _, lines in run.out['REFR'] if line_value(lines, 'Papyrus.Script') == TABLE['piles']['script']]
+    for lines in piles:
+        emptied = scenery[models[line_value(lines, 'NAME')]]
+        lines[:] = [ln for ln in lines if not ln.startswith('Papyrus.')] + papyrus_lines('RGTreasurePile', [
+            ('Gold', 'object', GOLD), ('Amount', 'int', str(TABLE['piles']['gold'])), ('Emptied', 'object', emptied)])
+    return len(piles)
 
 
 def _carried(run, edid: str) -> str:
-    """The potion `edid`, made already for the player's own things."""
-    return next(fid for fid, lines in run.out['ALCH'] if line_value(lines, 'EditorID') == edid)
+    """The item `edid`, made already."""
+    return next(fid for kind in ('ALCH', 'INGR', 'MISC') for fid, lines in run.out[kind] if line_value(lines, 'EditorID') == edid)
 
 
 def _item(run, scene: str, stem: str, how: dict) -> tuple:
@@ -63,11 +97,11 @@ def _item(run, scene: str, stem: str, how: dict) -> tuple:
     points = [to_skyrim_dir(v) for v in model.vertices]
     if 'stands' in how:
         model = replace(model, vertices=grounded(model.vertices, points))
-    rel = run.write_mesh(f'items\\{stem}.nif', nif_bytes(model_shapes(model, PALETTE, run.textures, 'RGItem')))
+    rel = run.write_mesh(f'items\\{stem}.nif', nif_bytes(model_shapes(model, how.get('palette', PALETTE), run.textures, 'RGItem')))
     fid = run.form_id(f'misc:clutter:{stem}')
     run.out['MISC'].append((fid, [f'EditorID=RGClutter{re.sub(r"[^A-Za-z]", "", how["name"])}', f'FULL={how["name"]}',
                                   f'Model.MODL={escape_value(rel)}', f'DATA.Value={how["value"]}',
-                                  f'DATA.Weight={how["weight"]}', *(TELLS_BLOWS if 'scripts' in how else ())]))
+                                  f'DATA.Weight={how["weight"]}', *(TELLS_BLOWS if 'scripts' in how and not how.get('silent') else ())]))
     return fid, points
 
 

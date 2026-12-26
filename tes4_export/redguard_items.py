@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .record_types.common import escape_value
 from .redguard_item_art import item_model
-from .redguard_nif import model_nif
+from .redguard_nif import model_nif, model_shapes, nif_bytes
 from .redguard_script import sentence_case, title_case
 from .redguard_weapons import ITEM_SCENE, model_stem
 
@@ -35,6 +35,8 @@ SKYRIM_ITEMS = json.loads(Path(__file__).with_name('redguard_skyrim_items.json')
 SKYRIM_OWN = {**REAGENTS['skyrim'], '45': 'Torch01'}
 #: What the Examine view says of an item with more to it than its description (the engine's own list).
 SEQUENCES = {36: ('cibe', 'cibl'), 53: tuple(f'iij{n}' for n in range(2, 9)), 55: ('cikj', *(f'ny{n:02d}' for n in range(1, 12)))}
+#: The scene all the reagents N'Gasta asks for stand in.
+REAGENT_SCENE = 'NECRTOWR'
 #: Teaches no skill.
 TEACHES_NOTHING = 255
 
@@ -134,6 +136,17 @@ def _make_item(run, index: int, fields: dict, nouns: set, shown: str) -> tuple:
     return fid, edid
 
 
+def export_reagents(run) -> None:
+    """An INGR for each thing that stands about as an ingredient and is no item of ITEM.INI, its mesh written."""
+    palette = run.library.scene_palette(REAGENT_SCENE)
+    for stem, reagent in REAGENTS['placed'].items():
+        model = run.library.model(REAGENT_SCENE, stem.upper())
+        rel = run.write_mesh(f'items\\{stem}.nif', nif_bytes(model_shapes(model, palette, run.textures, 'RGItem')))
+        run.out['INGR'].append((run.form_id(f'ingr:placed:{stem}'), [
+            f'EditorID=RG{re.sub(r"[^A-Za-z]", "", reagent["name"])}', f'FULL={escape_value(reagent["name"])}',
+            f'Model.MODL={escape_value(rel)}', *_reagent_lines(reagent)]))
+
+
 def form_number(fid: str) -> int:
     """An item's FormID as a condition holds it: a Skyrim.esm form at index FF, the one before this file's own."""
     return 0xFF000000 | int(fid[7:], 16) if fid.startswith('Skyrim:') else int(fid, 16)
@@ -141,7 +154,8 @@ def form_number(fid: str) -> int:
 
 def _reagent_lines(reagent: dict) -> list:
     """The value and the four alchemy effects of a reagent, and Skyrim's mesh for one Redguard has none for."""
-    lines = [f'DATA.Value={reagent["value"]}', 'DATA.Weight=0.5', 'ENIT.Flags=0', f'EffectCount={len(reagent["effects"])}']
+    lines = [f'DATA.Value={reagent["value"]}', f'DATA.Weight={reagent.get("weight", 0.5)}', 'ENIT.Flags=0',
+             f'EffectCount={len(reagent["effects"])}']
     if 'model' in reagent:
         lines.append(f'Skyrim.GroundModel={escape_value(reagent["model"])}')
     for i, name in enumerate(reagent['effects']):

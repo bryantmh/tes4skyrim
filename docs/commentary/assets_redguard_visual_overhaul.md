@@ -95,6 +95,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `tavern_fittings` | `tv_bar`, `tv_kegs`, `tv_rail1`, `tv_rail2` | in the overhaul, [joinery](#joinery) |
 | `trophy` | `pipiggie`, `tv_head` | in the overhaul, [sculpted](#statues) |
 | `palace_kitchen` | `picookhd`, `pikitchn`, `piktplat`, `piktplt1`, `piktrail`, `piktsstr`, `piktstrs` | in the overhaul, [carved pages](#carved-pages) |
+| `palace_hearth` | `furnpan0`-`furnpan3`, `picookgr`, `pifrgrt1`, `pifrgrte` | in the overhaul, [carved pages](#carved-pages) |
 | `thassad` | `thashead`, `thassad` | in the overhaul, [sculpted](#statues) |
 | `fire_bowls` | `jc_braze`, `pyre1`, `pyre2` | in the overhaul, [joinery](#joinery) |
 | `vile_trees` | `ctre0000`, `vr_tree1`, `vr_tree2` | in the overhaul, alpha-tested leaves |
@@ -110,7 +111,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `signs` | `sign01`-`08` | in the overhaul, [carved pages](#carved-pages) |
 | `dwarven_houses` | `dr_beam1`, `dr_brg02`, `dr_edra1`, `dr_edra2`, `dr_exen1`, `dr_exfnt`, `dr_exhs1`, `dr_exhs2`, `dr_exrb1`-`dr_exrb4`, `dr_exst1`, `dr_exst2`, `dr_extw1`, `dr_extw2`, `dr_step1`, `dr_xdoo2` | in the overhaul, [plated machines](#plated-machines) |
 | `ngasta_tower` | `nt_tower` | in the overhaul, [houses](#houses) and [carved pages](#carved-pages) |
-| `armory` | `ar-hlbrd`, `ar_spear`, `ar_sheld` | in the overhaul, [joinery](#joinery) |
+| `armory` | `rghalberd`, `rgspear`, `rgcheckeredshield` (and its first-person copy), `ar_sheld` | in the overhaul, [joinery](#joinery), [in the hand](#in-the-hand) |
 | `dwarven_doors` | `dr_dor01`, `dr_dorb1`, `dr_dorb2`, `dr_dorc`, `dr_dorf1`, `dr_dorf2` | in the overhaul, [plated machines](#plated-machines) |
 | `vile_realm` | `vr_bridg`, `vr_door`, `vr_oht` | in the overhaul, [carved pages](#carved-pages) |
 | `palace_walks` | `plwlkfb`, `plwlkrl` | in the overhaul, [carved pages](#carved-pages) |
@@ -697,6 +698,21 @@ body's path, wins over it; bodies stand in no scene, so the pack's own paths hol
 The `PAINTS` of statues tint one noise between a few tones, which reads as stone or metal but as a toy on skin and cloth.
 A sculpt with a `painter` gives every point its own color and gloss instead, and the bake only darkens the hollows.
 `grain.py` has what living surfaces need: noise in several sizes, leathery cells, creases along drawn lines.
+
+### <a id="in-the-hand"></a>In the hand
+
+**Code:** `armory/build.py`, `redguard_overhaul.placed`
+
+The palace's halberds, spears and shields became [things to carry](tes4_export_redguard.md#armory) on 2026-12-26, and what
+served on a wall did not serve a hand's breadth from the eye: one mottled page of steel over everything (8 texels a unit),
+wood with its grain across the shaft, a rim open at three corners, and two straps lying along the arm that goes through them.
+
+- **Texels.** What is held has 25 or more a unit: blades have a page of their own along the edge (`weapons.pages.ground`).
+- **Frame.** An item is built over its converted mesh, so its rows are in Skyrim's final frame: `in_hand` and `on_arm` read the
+  exporter's own numbers, and the wall's shield (`ar_sheld`) is the same model upright.
+- **First person** draws a shield from a copy of its own (`1stperson...`). The pack holds it and `placed` puts it beside its
+  model, which the export names without the prefix.
+- **An axe's edge is at -X.** The ogre's was at -Z, so its flat led every swing.
 
 ## <a id="joinery"></a>Joinery: small things put together of boards
 

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .redguard_routes import talk_starts
+from .redguard_script import tag_string
 from .redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, Other, OtherStmt
 
 TABLE = json.loads(Path(__file__).with_name('redguard_papyrus.json').read_text(encoding='utf-8'))
@@ -31,6 +32,8 @@ MENU_SLOTS = 63
 RETRIED = ('SyncWithGroup', 'SyncWithUser', 'WaitOnTasks', 'WaitNonMulti', 'menuProc')
 #: Calls a conversation's responses already do (redguard_routes' give, attack, load and movie events).
 RESPONDED = ('AddItem', 'DropItem', 'SubItem', 'beginCombat', 'LoadWorld', 'QueueMovie')
+#: What Cyrus says at the most he could carry: no more gold, not all of it now, no more of this potion.
+REFUSALS = ('cxgp', 'cgp1', 'cxpt')
 SPOKEN = ('RTX', 'rtxAnim', 'RTXp', 'RTXpAnim')
 #: (a call, another, what the other becomes in a script that makes the first).
 TOLD_APART = (('S_ResetGlobalFlag(', 'S_TestGlobalFlag(', 'S_TestOwnFlag('),
@@ -285,7 +288,7 @@ class Translator:
         if x.kind == 'cond':
             st.count('if', NATIVE)
             pre = []
-            cond = self.condition(st, x.stmt, pre)
+            cond = self.condition(st, x.stmt, pre, self._carry_limit(ins, i))
             false = x.false if x.false < len(ins) else -1
             return pre + [f'  If {cond}', f'    Go({nxt})', '  Else', f'    Go({false})', '  EndIf']
         if x.kind == 'jump':
@@ -428,11 +431,37 @@ class Translator:
         last = parts[-1][1]
         return f'({acc} + 1)' if last == 10 else f'({acc} - 1)' if last == 11 else acc
 
-    def condition(self, st: State, f: IfStmt, pre: list) -> str:
-        """An if's comparisons joined left to right."""
+    def _held(self, value) -> bool:
+        """The value is how many of an item Cyrus holds."""
+        return isinstance(value, FnValue) and self.name(value.function) == 'HaveItem'
+
+    def _carry_limit(self, ins: list, i: int):
+        """Which way an item count in condition `i` always goes, so Cyrus never refuses; None when no limit.
+
+        See: docs/commentary/tes4_export_redguard.md#carry-limits
+        """
+        if not any(self._held(lhs) for lhs, *_ in ins[i].stmt.conditions):
+            return None
+        if self._refuses(ins, i + 1):
+            return False
+        return True if self._refuses(ins, ins[i].false) else None
+
+    def _refuses(self, ins: list, at: int) -> bool:
+        """The code from `at` says one of REFUSALS before it branches."""
+        for x in ins[at:]:
+            if x.kind != 'exec':
+                return False
+            if isinstance(x.stmt, CallStmt) and self.name(x.stmt.function) in SPOKEN:
+                tag = x.stmt.args[0] if x.stmt.args else None
+                return isinstance(tag, Num) and tag_string(tag.v) in REFUSALS
+        return False
+
+    def condition(self, st: State, f: IfStmt, pre: list, limit: bool = None) -> str:
+        """An if's comparisons joined left to right; `limit` stands for a comparison of an item count."""
         acc, conj = None, 0
         for lhs, cmp, rhs, c in f.conditions:
             term = f'({self.expr(st, lhs, pre)} {CMPS[cmp] if cmp < 6 else ">="} {self.expr(st, rhs, pre)})'
+            term = str(limit) if limit is not None and self._held(lhs) else term
             acc = term if acc is None else f'({acc} || {term})' if conj == 2 else f'({acc} && {term})'
             conj = c
         return acc or 'True'

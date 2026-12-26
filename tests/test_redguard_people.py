@@ -48,7 +48,7 @@ def test_item_ini_list_reads_the_live_line():
 def test_every_weapon_is_playable():
     """NPC weapons are lootable: no weapon carries the Non-Playable flag."""
     for index, stats in load_table()['weapons'].items():
-        assert 'DNAM.Flags1=0' in weapon_lines(int(index), 'Sabre', 'weapons/x.nif', stats)
+        assert 'DNAM.Flags1=0' in weapon_lines(f'RGWeapon{index}', 'Sabre', 'weapons/x.nif', stats)
 
 
 def test_everyone_is_dressed():
@@ -75,6 +75,13 @@ def test_weapon_frame_puts_blade_on_y_and_guard_on_x():
     model = Model(version='v2.7', vertices=[(0, -66, 0), (0, 0, 8)])
     tip, guard = (to_skyrim_dir(v) for v in weapon_frame(model).vertices)
     assert tip == (0, 66, 0) and guard == (8, 0, 0)
+
+
+def test_an_axe_swings_edge_first():
+    """The ogre's axe has its edge where a sword's guard is not: it comes to the side the meshes stage turns to -X."""
+    model = Model(version='v2.7', vertices=[(0, -110, 0), (25, -95, 0)])
+    tip, edge = (to_skyrim_dir(v) for v in weapon_frame(model, 'battleaxe').vertices)
+    assert tip == (0, 110, 0) and edge == (25, 95, 0)
 
 
 def test_scene_actors_reads_body_and_attributes():

@@ -14,7 +14,7 @@ from tes4_export.redguard_scene import Placed
 from tes4_export.redguard_script import papyrus_lines
 from tes4_export.redguard_papyrus import Translator, load_library
 from tes4_export.redguard_scripts import SceneContext
-from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, IfStmt, JumpStmt, Num, Other, Program
+from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Num, Other, Program
 from tes5_import.base.object_scripts import authored_vmad
 from tes5_import.base.owned_records import WELL_KNOWN_PROPERTIES
 from tes5_import.dialogue.say_topics import build_force_greet_slots
@@ -152,6 +152,27 @@ def test_an_if_goes_to_its_body_or_past_it():
                          CallStmt(8, LIGHT, (Num(4), Num(5)))])
     assert 'If (Flag(1) == 1)\n    Go(1)\n  Else\n    Go(2)' in source
     assert 'S_Light(2, 3)' in source and 'S_Light(4, 5)' in source
+
+
+def _count_test(cmp: int, limit: int, body: list, after: list) -> str:
+    """The first condition of a program testing `HaveItem(2) <cmp> <limit>` over `body`, then `after`."""
+    names = ['NullFunction', 'HaveItem', 'RTXp', 'AddItem']
+    context = SimpleNamespace(acts_on_player=False, log_mark=lambda _f: None, line=lambda *_a: (0, 'Said.', 1.0))
+    tr = Translator(names, {'rtxp'}, [], load_library('Int Function S_HaveItem(Int n)\nInt Function S_AddItem(Int n, Int c)\n'))
+    test = IfStmt(0, [(FnValue(1, (Num(2),)), cmp, Num(limit), 0)], body)
+    source = tr.translate('TMRgTest_A', 'test', Program('A', [test, *after], [], [], 0), context, False, ()).source
+    return source.split('Function B0()', 1)[1].split('  If ', 1)[1].split('\n', 1)[0]
+
+
+def test_a_carry_limit_always_lets_him_take_it_and_a_price_stays():
+    """A count whose one side only has Cyrus refuse goes the other way; one with another line there is asked."""
+    refusal = CallStmt(4, 2, (Num(struct.unpack('<i', b'cxgp')[0]),), kind=TASK)
+    remark = CallStmt(4, 2, (Num(struct.unpack('<i', b'cmg3')[0]),), kind=TASK)
+    give = [CallStmt(4, 3, (Num(2), Num(5))), JumpStmt(6, 'end', 0)]
+    later = [CallStmt(8, refusal.function, refusal.args, kind=TASK)]
+    assert _count_test(2, 496, give, later) == 'True'
+    assert _count_test(5, 500, [refusal], give) == 'False'
+    assert _count_test(5, 500, [remark], give) == '(S_HaveItem(2) >= 500)'
 
 
 def test_does_something():

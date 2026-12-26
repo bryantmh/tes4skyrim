@@ -23,11 +23,12 @@ def export_armor(run) -> None:
     for edid, piece in TABLE['oblivion'].items() if run.oblivion else ():
         _recipe(run, run, edid, run.oblivion[edid], piece, tempers=False)
         _recipe(run, run, edid, run.oblivion[edid], piece, tempers=True)
-    for fid, lines in run.overhaul.out['ARMO']:
-        edid = line_value(lines, 'EditorID')
-        piece = TABLE['own'][edid.removesuffix('_left').removesuffix('_right')]
-        lines.append(f'Skyrim.Keywords={_keywords(piece, lines)}')
-        _recipe(run, run.overhaul, edid, fid, piece, tempers=True)
+    for plugin in (run, run.overhaul):
+        for fid, lines in plugin.out['ARMO']:
+            edid = line_value(lines, 'EditorID')
+            piece = TABLE['own'][edid.removesuffix('_left').removesuffix('_right')]
+            lines.append(f'Skyrim.Keywords={_keywords(piece, lines)}')
+            _recipe(run, plugin, edid, fid, piece, tempers=True)
     cells = {line_value(lines, 'EditorID'): fid for fid, lines in run.out['CELL']}
     for item in TABLE['found']:
         run.out['REFR'].append((run.form_id(f'refr:found:{item["key"]}'), [

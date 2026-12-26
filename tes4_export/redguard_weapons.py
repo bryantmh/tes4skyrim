@@ -22,8 +22,8 @@ TABLE = Path(__file__).with_name('redguard_actors.json')
 SWORD = 1
 #: The scene whose archive and palette item models are read through.
 ITEM_SCENE = 'ISLAND'
-#: Export kind -> (TES4 DATA.Type, Morrowind WPDT type, reach): a long blade, or a two-handed axe.
-KINDS = {'sword': (0, 1, 1.0), 'battleaxe': (3, 8, 1.3)}
+#: Export kind -> (TES4 DATA.Type, Morrowind WPDT type, reach): a long blade, a two-handed one, or a two-handed axe.
+KINDS = {'sword': (0, 1, 1.0), 'greatsword': (1, 2, 1.3), 'battleaxe': (3, 8, 1.3)}
 
 
 def load_table() -> dict:
@@ -55,9 +55,10 @@ def model_stem(path: str) -> str:
     return path.replace('\\', '/').rsplit('/', 1)[-1].split('.')[0].upper()
 
 
-def weapon_frame(model):
-    """The model turned so Skyrim's axes see its blade along +Y and its guard across X (a proper rotation)."""
-    return replace(model, vertices=[(z, -x, -y) for x, y, z in model.vertices], frames=[])
+def weapon_frame(model, kind: str = 'sword'):
+    """The model turned so Skyrim's axes see its blade along +Y, and a sword's guard or an axe's head across X."""
+    turned = {'battleaxe': lambda x, y, z: (x, z, -y)}.get(kind, lambda x, y, z: (z, -x, -y))
+    return replace(model, vertices=[turned(*v) for v in model.vertices], frames=[])
 
 
 def export_weapons(run, items: dict) -> dict:
@@ -70,18 +71,19 @@ def export_weapons(run, items: dict) -> dict:
         if fields.get('type') != str(SWORD) or stats is None or model is None:
             continue
         rel = run.write_mesh(f'weapons\\{model_stem(fields["hand_object_file"]).lower()}.nif',
-                             model_nif(weapon_frame(model), ITEM_SCENE, run.textures))
+                             model_nif(weapon_frame(model, stats['kind']), ITEM_SCENE, run.textures))
         tag = fields.get('name', '')
         name = stats.get('name') or title_case(rtx.get(tag) or rtx.get(tag.lower()) or f'Weapon {index}')
         made[index] = run.form_id(f'weap:{index}')
-        run.out['WEAP'].append((made[index], weapon_lines(index, name, rel, stats)))
+        edid = f'RGWeapon{index:02d}{re.sub(r"[^A-Za-z0-9]", "", name)}'
+        run.out['WEAP'].append((made[index], weapon_lines(edid, name, rel, stats)))
     return made
 
 
-def weapon_lines(index: int, name: str, model: str, stats: dict) -> list:
+def weapon_lines(edid: str, name: str, model: str, stats: dict) -> list:
     """A weapon's WEAP keys: its kind's type and sheath, vanilla-ladder stats; playable, so the dead drop it as loot."""
     tes4_type, morrowind_type, reach = KINDS[stats['kind']]
-    return [f'EditorID=RGWeapon{index:02d}{re.sub(r"[^A-Za-z0-9]", "", name)}', f'FULL={escape_value(name)}',
+    return [f'EditorID={edid}', f'FULL={escape_value(name)}',
             f'Model.MODL={escape_value(model)}', f'DATA.Type={tes4_type}', 'DATA.Speed=1.0',
             f'DATA.Reach={reach}', 'DATA.Flags=0', 'DNAM.Flags1=0',
             f'MorrowindWeaponType={morrowind_type}', f'DATA.Value={stats["value"]}',

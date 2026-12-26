@@ -1,7 +1,9 @@
 """Redguard's small things as items, and the Skyrim meshes the visual overhaul draws in place of its own."""
 import math
 import sys
+from collections import defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -65,3 +67,56 @@ def test_an_emblems_front_leaves_the_stone_whole():
     front = redguard_emblem.drawn_with(redguard_emblem.cut_out(stone, np.array([True, False]), (np.zeros(3), np.ones(3))), 'textures/emblem')
     assert (stone.data.num_triangles, front.data.num_triangles) == (2, 1)
     assert diffuse_of(stone) == 'textures/marble.dds' and diffuse_of(front) == 'textures/emblem.dds'
+
+
+def _exported(monkeypatch) -> dict:
+    """What `export_clutter` leaves of a compass with its comment, a torch in Gerrick's bin and a treasure heap."""
+    sep = chr(92) * 2
+    models = {'comp': f'island{sep}gr_comp.nif', 'torch': f'catacomb{sep}torch01.nif', 'heap': f'catacomb{sep}cc#gold1.nif'}
+    out = defaultdict(list)
+    out['ACTI'] = [(f'acti:{n}', [f'Model.MODL={m}']) for n, m in models.items()]
+    out['STAT'] = [('stat:heap', [f'Model.MODL={models["heap"]}'])]
+    out['MISC'] = [('misc:compass', ['EditorID=RGItem00Compass', f'Model.MODL={models["comp"]}'])]
+    out['CELL'] = [('c', ['EditorID=RGGERRICKS'])]
+    placed = {'compass': ('acti:comp', 'TMRgGERRICKS_XCOMPASS'),
+              'torch': ('acti:torch', 'TMRgGERRICKS_XTORCH'), 'heap': ('acti:heap', 'TMRgCATACOMB_CT_GOLD')}
+    out['REFR'] = [(n, [f'NAME={base}', 'ParentCELL=c', 'PosX=1.0', 'PosY=2.0', 'PosZ=3.0',
+                        *([f'Papyrus.Script={script}'] if script else [])]) for n, (base, script) in placed.items()]
+    monkeypatch.setattr(clutter, 'owner_lines', lambda *_a: [])
+    monkeypatch.setattr(clutter, 'drop_unused', lambda *_a: None)
+    clutter.export_clutter(SimpleNamespace(out=out, form_id=lambda key: key))
+    return dict(out['REFR'])
+
+
+def test_what_gerrick_shows_is_what_he_sells(monkeypatch):
+    """His compass is the item itself, with no script left; the torch in his bin keeps its comment."""
+    refs = _exported(monkeypatch)
+    assert 'NAME=misc:compass' in refs['compass'] and not any(line.startswith('Papyrus') for line in refs['compass'])
+    assert refs['torch'][0] == 'NAME=acti:torch' and 'Papyrus.Script=TMRgGERRICKS_XTORCH' in refs['torch']
+
+
+def test_a_treasure_heap_gives_a_thousand_and_turns_scenery(monkeypatch):
+    """The heap carries our script with its gold and the scenery of the same model."""
+    heap = _exported(monkeypatch)['heap']
+    assert 'Papyrus.Script=RGTreasurePile' in heap and 'Papyrus.Prop[1].Value=1000' in heap
+    assert 'Papyrus.Prop[2].Value=stat:heap' in heap
+
+
+@pytest.mark.parametrize('cell,taken', [('RGMGUILD', True), ('RGNECRTOWR', False)])
+def test_only_the_guilds_amber_is_an_ingredient(monkeypatch, cell, taken):
+    """N'Gasta's own keeps the script the potions are mixed at; the guild's is the ingredient, with none."""
+    out = defaultdict(list)
+    out['ACTI'], out['CELL'] = [('acti:amber', [f'Model.MODL=necro{chr(92) * 2}xamber.nif'])], [('c', [f'EditorID={cell}'])]
+    out['INGR'] = [('ingr:amber', ['EditorID=RGAmber'])]
+    placed = ['NAME=acti:amber', 'ParentCELL=c', 'PosX=1.0', 'PosY=2.0', 'PosZ=3.0', 'Papyrus.Script=TMRgMGUILD_XAMBER']
+    out['REFR'] = [('amber', list(placed))]
+    monkeypatch.setattr(clutter, 'drop_unused', lambda *_a: None)
+    clutter.export_clutter(SimpleNamespace(out=out, form_id=lambda key: key))
+    assert dict(out['REFR'])['amber'] == (['NAME=ingr:amber', *placed[1:-1]] if taken else placed)
+
+
+def test_what_hangs_is_held_until_touched():
+    """The flag joins those a reference has, and the script keeps the player's coming near from shaking it down."""
+    lines = ['RecordFlags=1024', 'NAME=x']
+    clutter.hang(lines)
+    assert lines == [f'RecordFlags={0x20000400}', 'NAME=x', *clutter.HELD]

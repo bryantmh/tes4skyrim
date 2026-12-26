@@ -15,7 +15,23 @@
     "RestoreHealth": ["03EB15", 5, 0],
     "FortifyHealth": ["03EAF3", 4, 60],
     "CureDisease": ["0AE722", 5, 0],
-    "FortifyOneHanded": ["03EB19", 4, 60]
+    "FortifyOneHanded": ["03EB19", 4, 60],
+    "DamageHealth": ["03EB42", 2, 1],
+    "FortifyLightArmor": ["03EB1F", 2, 60],
+    "ResistPoison": ["090041", 4, 60],
+    "DamageStamina": ["03A2C6", 3, 0],
+    "WeaknessMagic": ["073F51", 2, 30],
+    "FortifyMagickaRegen": ["03EB07", 5, 300],
+    "Fear": ["073F20", 1, 30],
+    "ResistFrost": ["03EAEB", 3, 60],
+    "RestoreMagicka": ["03EB17", 5, 0],
+    "FortifyBlock": ["03EB1C", 4, 60],
+    "FortifyRestoration": ["03EB28", 4, 60],
+    "Invisibility": ["03EB3D", 0, 4],
+    "Paralysis": ["073F30", 0, 1],
+    "FortifySneak": ["03EB22", 4, 60],
+    "Waterbreathing": ["03AC2D", 0, 5],
+    "ResistMagic": ["039E51", 1, 60]
   },
   "ingredients": {
     "21": {"value": 125, "effects": ["Slow", "DamageMagicka", "LingeringDamageMagicka", "RavageHealth"]},
@@ -23,6 +39,22 @@
     "44": {"value": 0, "effects": ["RestoreHealth", "FortifyHealth", "CureDisease", "FortifyOneHanded"]},
     "54": {"value": 0, "effects": ["FortifyMagicka", "FortifyCarryWeight", "FortifyLockpicking", "DamageMagickaRegen"],
            "model": "Clutter\\Ingredients\\HawkFeather01.nif"}
+  },
+  "placed": {
+    "xamber": {"name": "Amber", "value": 100, "weight": 0.2,
+     "effects": ["FortifyMagickaRegen", "ResistMagic", "FortifyBlock", "FortifyIllusion"]},
+    "powdwt01": {"name": "Lich Dust", "value": 25, "weight": 0.2,
+     "effects": ["WeaknessMagic", "RavageHealth", "Fear", "Invisibility"]},
+    "xpigsac": {"name": "Pig's Sac", "value": 15, "weight": 0.5,
+     "effects": ["ResistPoison", "Frenzy", "DamageStamina", "FortifyTwoHanded"]},
+    "xsally": {"name": "Salamander", "value": 10, "weight": 0.2,
+     "effects": ["Waterbreathing", "Paralysis", "ResistFrost", "DamageHealth"]},
+    "xhorn": {"name": "Unicorn's Horn", "value": 125, "weight": 0.2,
+     "effects": ["RestoreMagicka", "ResistMagic", "CureDisease", "Waterbreathing"]},
+    "xsthair": {"name": "Saint's Hair", "value": 20, "weight": 0.1,
+     "effects": ["FortifyRestoration", "FortifyOneHanded", "Invisibility", "FortifySneak"]},
+    "xear": {"name": "Spriggan's Ear", "value": 10, "weight": 0.1,
+     "effects": ["FortifyLightArmor", "Paralysis", "FortifySneak", "FortifyLockpicking"]}
   },
   "skyrim": {"23": "Ectoplasm"},
   "shown": {"name": "Ectoplasm", "model": "Clutter\\Ingredients\\Ectoplasm.nif", "half": 15}

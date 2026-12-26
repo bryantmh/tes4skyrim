@@ -251,7 +251,7 @@ def axe_head(model):
 
 
 def ogre_axe(source):
-    """The Ogre's Axe: a hewn square haft with iron bands and rawhide under a crude forged head, leaning as the source's does."""
+    """The Ogre's Axe: a hewn square haft with iron bands and rawhide under a crude forged head, leaning as the source's does, its edge at -x."""
     model, rng = Joiner(seed=6, vary=.07), np.random.default_rng(6)
     haft = stacked([(y, 1.72 * (1 - .06 * (y > 0)) * (.8 if y < -20 else 1)) for y in np.linspace(-20.2, 86, 13)], deep=1.16)
     haft[..., [0, 2]] += rng.uniform(-.08, .08, (13, 8, 2))
@@ -265,6 +265,9 @@ def ogre_axe(source):
     axe_head(model)
     for skin, parts in model.rows.items():
         model.rows[skin] = [np.column_stack([turned_about(rows[:, :8], -5.98), rows[:, 8:]]) - np.r_[.18, np.zeros(10)] for rows in parts]
+        for rows in model.rows[skin]:
+            for at in (0, 3):
+                rows[:, at], rows[:, at + 2] = rows[:, at + 2].copy(), -rows[:, at]
     return model
 
 

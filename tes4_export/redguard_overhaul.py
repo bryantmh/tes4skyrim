@@ -10,6 +10,7 @@ from collections import defaultdict
 from contextlib import ExitStack
 from pathlib import Path, PurePosixPath
 
+from asset_convert.character.first_person import FIRST_PERSON_PREFIX
 from asset_convert.nif.trigger_volume import twin_source
 from asset_convert.sources import output_files
 from asset_convert.sources.mod_pack import unpack_mod
@@ -35,7 +36,8 @@ OWN_PATHS = ('textures/', f'meshes/{NAMESPACE}/worn/', 'meshes/actors/', 'meshes
 
 
 def placed(names, models: Path) -> dict:
-    """{path in the mod: pack member} for the pack's `names`: each model at every folder of `models` that holds it, or what it is a twin of.
+    """{path in the mod: pack member} for the pack's `names`: each model at every folder of `models` that holds it, or what it is
+    a twin or the first-person copy of.
 
     See: docs/commentary/assets_redguard_visual_overhaul.md#paths
     """
@@ -46,7 +48,7 @@ def placed(names, models: Path) -> dict:
         elif name.startswith('meshes/'):
             by_model[PurePosixPath(name).name.lower()].append(name)
     for model, members in by_model.items():
-        for found in models.glob(f'*/{twin_source(model)}'):
+        for found in models.glob(f'*/{twin_source(model).removeprefix(FIRST_PERSON_PREFIX.lower())}'):
             path = f'meshes/{NAMESPACE}/{found.parent.name.lower()}/{model}'
             out[path] = path if path in members else members[0]
     return out
