@@ -12,7 +12,7 @@ from asset_convert.lod.terrain_lod_textures import decode_land_layers
 from tes5_import.base.land_vertices import pack_land_vertices
 from tes5_import.base.text_reader import (get_formid, get_int, get_str,
                                           parse_file_range)
-from tes5_import.overrides.builder import apply_changes
+from tes5_import.overrides.builder import apply_changes, split_subrecords
 from tes5_import.overrides.diff import diff_records
 from tes5_import.record_types.world import build_land_layers, convert_LAND
 
@@ -194,7 +194,7 @@ def test_override_carries_a_baseless_quadrant():
         convert_LAND(master), diff_records(master, plugin), plugin, master)
 
     assert unmapped == set()
-    assert _subs(out[24:])[1:] == _subs(_packed([
+    assert split_subrecords(out)[1:] == _subs(_packed([
         (0, GRASS, []), (1, None, [(ROCK, {40: 0.5})])]))
 
 

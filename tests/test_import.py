@@ -44,7 +44,8 @@ from tes5_import.base.text_reader import (
     parse_record_block,
     unescape_value,
 )
-from tes5_import.base.tes5_reader import records as reader_records
+from tes5_import.base.tes5_reader import FLAG_COMPRESSED, records as reader_records
+from tes5_import.overrides.builder import split_subrecords
 from tes5_import.base.writer import (
     FORM_VERSION_SSE,
     GROUP_HEADER_SIZE,
@@ -1203,7 +1204,9 @@ class TestConverters:
                'LayerCount': '0', 'VTEXCount': '0'}
         result = convert_LAND(rec)
         self._check_record(result, 'LAND')
-        assert self._has_subrecord(result, 'VHGT')
+        flags = struct.unpack_from('<I', result, 8)[0]
+        assert flags & FLAG_COMPRESSED, 'vanilla ships LAND compressed'
+        assert (b'VHGT', vhgt) in split_subrecords(result)
 
     def test_glob(self):
         rec = {'Signature': 'GLOB', 'FormID': '00003000', 'RecordFlags': '0',
@@ -7000,14 +7003,10 @@ class TestLandOverrides:
         return body + pad
 
     def _subs(self, record):
-        out = []
-        off = 24
-        while off + 6 <= len(record):
-            sig = record[off:off + 4]
-            size = struct.unpack_from('<H', record, off + 4)[0]
-            out.append((sig, record[off + 6:off + 6 + size]))
-            off += 6 + size
-        return out
+        """The record's subrecords; a LAND override is compressed like its master."""
+        assert struct.unpack_from('<I', record, 8)[0] & FLAG_COMPRESSED
+        assert len(record) == 24 + struct.unpack_from('<I', record, 4)[0]
+        return split_subrecords(record)
 
     def _apply(self, master_rec, plugin_rec):
         from tes5_import.overrides.diff import diff_records

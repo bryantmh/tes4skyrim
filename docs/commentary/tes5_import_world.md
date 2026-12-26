@@ -23,6 +23,7 @@ owns it, and what it is linked to. Region decoration (REGN, LSCR, WATR) lives in
 - [Nested interiors inherit a location](#nested-interiors-inherit-location)
 - ["Can't Wait" cells with a bed lose the flag](#cant-wait-cells-with-a-bed)
 - [LAND DATA flags pass through VERBATIM](#land-data-flags-verbatim)
+- [LAND is compressed, and nothing else new is](#land-is-compressed)
 - [LAND quadrants with alpha layers and no base layer](#land-quadrants-without-a-base-layer)
 - [WRLD land and water defaults](#wrld-land-and-water-defaults)
 - [Float poison: NaN and FLT_MAX read as no value](#float-poison)
@@ -409,6 +410,22 @@ value `TWMP_ValenwoodImproved` uses.
 
 Rewriting the flags-12 pair to 28 looked like a fix only because a PARTIAL
 census missed it. `convert_LAND` writes `DATA.Flags` through unchanged.
+
+## <a id="land-is-compressed"></a>LAND is compressed, and nothing else new is
+
+**Code:** `convert_LAND` (`pack_record(..., compress=True)`), `split_subrecords` / `join_subrecords` in
+`tes5_import/overrides/builder.py`.
+
+Census of Skyrim.esm (2026-12-26): LAND 15,563 of 15,564 compressed, NAVM and NPC_ all, CELL 43%, no other large type.
+Ours compressed only NAVM. LAND was 322 MB of Oblivion.esm's 603 MB and 80 MB of Nehrim.esm's 197 MB, and zlib level 6
+takes it to about 49% and 64%. NPC_ would save under 2 MB, CELL nothing, and a REFR (71 bytes on average) grows by a fifth.
+
+The pack runs inside `convert_LAND`, so the LAND pool does it in parallel. An override edits the master's converted
+bytes: `split_subrecords` inflates them and `join_subrecords` packs them again when the header carries the flag. It
+used to return nothing for a compressed record, which would have kept the master's terrain in every plugin that edits it.
+
+`from_pgrd.pack_navm_record` keeps its own copy of the packing: the navmesh cache tag hashes that file, so folding it
+into `pack_record` would throw away every user's navmesh cache.
 
 ## <a id="land-quadrants-without-a-base-layer"></a>LAND quadrants with alpha layers and no base layer
 

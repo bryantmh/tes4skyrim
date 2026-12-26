@@ -1166,7 +1166,7 @@ def convert_ACRE(rec: dict) -> bytes:
 
 
 def convert_LAND(rec: dict) -> bytes:
-    """LAND record — landscape vertex data.
+    """LAND record — landscape vertex data, compressed as vanilla's is.
 
     DATA flags pass through VERBATIM: a LAND clearing bit 0 is the author
     deleting that cell's terrain, and is vanilla-legal.  Do NOT normalize.
@@ -1198,7 +1198,7 @@ def convert_LAND(rec: dict) -> bytes:
     # Texture references are already encoded in BTXT/ATXT FormIDs above.
 
     flags = get_int(rec, 'RecordFlags')
-    return pack_record('LAND', get_formid(rec, 'FormID'), flags, subs)
+    return pack_record('LAND', get_formid(rec, 'FormID'), flags, subs, compress=True)
 
 
 #: TES5's cap on alpha layers per LAND quadrant.

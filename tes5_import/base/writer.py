@@ -16,12 +16,13 @@ import contextlib
 import hashlib
 import struct
 import threading
+import zlib
 
 from core.skyrim_language import text_codec
 
 from .formid_hash import hash_key
-from .tes5_reader import (GRP_HDR, GRP_TEMPORARY_CHILDREN, REC_HDR,
-                          SUB_HDR, walk)
+from .tes5_reader import (FLAG_COMPRESSED, GRP_HDR, GRP_TEMPORARY_CHILDREN,
+                          REC_HDR, SUB_HDR, walk)
 
 # --- Derived FormID region -------------------------------------------------
 # Generated records (ARMA, OTFT, NAVM, ...) get ids hashed from their SOURCE
@@ -95,20 +96,23 @@ def pack_string_subrecord(sig: str, value: str) -> bytes:
     return pack_subrecord(sig, encode_string(value))
 
 
+def compress_body(body: bytes) -> bytes:
+    """`body` as a compressed record stores it; `tes5_reader.decompress` undoes it."""
+    return struct.pack('<I', len(body)) + zlib.compress(body, 6)
+
+
 def pack_record(sig: str, form_id: int, flags: int, subrecords: bytes,
-                form_version: int = FORM_VERSION_SSE) -> bytes:
-    """Pack a complete record: header + subrecord data."""
-    # Clear compressed flag (0x00040000) since we write uncompressed data
-    flags = flags & ~0x00040000
+                form_version: int = FORM_VERSION_SSE, compress: bool = False) -> bytes:
+    """A complete record: 24-byte header plus body, zlib-packed when `compress`.
+
+    The Compressed flag follows `compress`, never the source record's `flags`.
+    """
+    flags &= ~FLAG_COMPRESSED
+    if compress:
+        flags |= FLAG_COMPRESSED
+        subrecords = compress_body(subrecords)
     sig_bytes = sig.encode('ascii')[:4].ljust(4, b'\x00')
-    header = struct.pack('<4sIIIIHH',
-                         sig_bytes,
-                         len(subrecords),  # dataSize
-                         flags,
-                         form_id,
-                         0,  # vcs1
-                         form_version,
-                         0)  # vcs2
+    header = struct.pack('<4sIIIIHH', sig_bytes, len(subrecords), flags, form_id, 0, form_version, 0)
     return header + subrecords
 
 

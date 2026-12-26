@@ -42,7 +42,7 @@ silent.
 import struct
 
 from ..base.text_reader import get_float, get_formid, get_int
-from ..base.tes5_reader import subrecords
+from ..base.tes5_reader import FLAG_COMPRESSED, decompress, subrecords
 from ..dialogue.quest import quest_objectives, quest_targets
 from ..actors.combat_style import actor_combat_style
 from ..actors.outfits import split_inventory
@@ -50,8 +50,7 @@ from ..base.item_entries import coed
 from ..packages.actor_wiring import CSTY_DEFAULT
 from .vmad_swap import SCRIPT_SWAP_KEY, SCRIPTED_TYPES, swap_vmad_script
 
-from ..base.writer import RECORD_HEADER_SIZE, encode_string
-_COMPRESSED_FLAG = 0x00040000
+from ..base.writer import RECORD_HEADER_SIZE, compress_body, encode_string
 
 # Export key -> the output subrecord it writes, for keys whose value is a
 # null-terminated string copied straight through. These cover the overwhelming
@@ -180,18 +179,17 @@ _NPC_SKILL_KEYS = tuple(
 
 
 def split_subrecords(record: bytes) -> list:
-    """[(signature, payload), ...] in file order; [] if unparseable."""
+    """[(signature, payload), ...] in file order, inflated first; [] if unparseable."""
     if len(record) < RECORD_HEADER_SIZE:
         return []
-    if struct.unpack_from('<I', record, 8)[0] & _COMPRESSED_FLAG:
-        return []
+    body = decompress(record[RECORD_HEADER_SIZE:], struct.unpack_from('<I', record, 8)[0])
     out = []
-    off = RECORD_HEADER_SIZE
-    end = len(record)
+    off = 0
+    end = len(body)
     while off + 6 <= end:
-        sig = record[off:off + 4]
-        size = struct.unpack_from('<H', record, off + 4)[0]
-        payload = record[off + 6:off + 6 + size]
+        sig = body[off:off + 4]
+        size = struct.unpack_from('<H', body, off + 4)[0]
+        payload = body[off + 6:off + 6 + size]
         if len(payload) != size:
             return []
         out.append((sig, payload))
@@ -200,8 +198,10 @@ def split_subrecords(record: bytes) -> list:
 
 
 def join_subrecords(header: bytes, subs: list) -> bytes:
-    """Rebuild a record from its 24-byte header and subrecord list."""
+    """Rebuild a record from its 24-byte header and subrecord list, compressed if the header says so."""
     body = b''.join(sig + struct.pack('<H', len(p)) + p for sig, p in subs)
+    if struct.unpack_from('<I', header, 8)[0] & FLAG_COMPRESSED:
+        body = compress_body(body)
     return (header[:4] + struct.pack('<I', len(body))
             + header[8:RECORD_HEADER_SIZE] + body)
 
