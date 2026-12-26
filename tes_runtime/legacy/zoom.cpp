@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "addresses.h"
+#include "camera_frame.h"
 #include "engine.h"
 #include "fire.h"
 #include "gun_pitch.h"
@@ -33,7 +34,6 @@ constexpr unsigned long kLogIntervalMs = 1000;
 using SetFovFn = void (*)(void* state, float fov, bool force, void* camera, bool);
 using RecomputeFovFn = void (*)(float fov);
 using ObjectByNameFn = void* (*)(void* root, void** name, bool recurse);
-using CameraUpdateFn = void (*)(void* camera);
 using SettingChangedFn = void (*)(void* setting);
 
 // The camera the console's `fov` command writes: the two PlayerCamera
@@ -47,7 +47,6 @@ struct Camera {
     float* defaultFirst = nullptr;
     float savedWorld = 0.0f, savedFirst = 0.0f;
     float world = 0.0f, first = 0.0f;   // what the zoom last asked for, 0 when idle
-    CameraUpdateFn update = nullptr;    // PlayerCamera::Update
     SettingChangedFn changed = nullptr; // VR's setting-changed dispatch, null elsewhere
     std::size_t worldField = kCameraWorldFov, firstField = kCameraFirstFov;
 };
@@ -138,10 +137,9 @@ void AlignSights(void* player) {
 // sight alignment and the zoom's FOV again: a camera mod that sets its own FOV inside the update
 // (FirstPersonFOV) would undo the zoom every frame.
 // See: docs/commentary/tes_runtime_guns.md#zoom-camera-mods
-void CameraUpdateHook(void* camera) {
-    g_camera.update(camera);
-    GunPitchTick(g_player ? *g_player : nullptr);
-    AlignSights(g_player ? *g_player : nullptr);
+void CameraFrame(void* player) {
+    GunPitchTick(player);
+    AlignSights(player);
     if (g_zoom.ticking && g_camera.world > 0.0f) ApplyFov(g_camera.world, g_camera.first);
 }
 
@@ -214,12 +212,7 @@ bool InstallZoom() {
     }
     g_sightNode.reset(new FixedString("##SightingNode"));
     g_cameraNode.reset(new FixedString("Camera1st [Cam1]"));
-    g_camera.update = reinterpret_cast<CameraUpdateFn>(Resolve("PlayerCamera::Update", ids::kPlayerCameraUpdate, nullptr));
-    if (!g_camera.update || PatchAllCalls(reinterpret_cast<std::uintptr_t>(g_camera.update),
-                                          reinterpret_cast<void*>(&CameraUpdateHook), "PlayerCamera::Update") <= 0) {
-        g_camera.update = nullptr;
-        Log("zoom: PlayerCamera::Update not hooked; a camera mod's FOV wins over the zoom");
-    }
+    if (!AddCameraFrame(CameraFrame)) Log("zoom: no camera frame; a camera mod's FOV wins over the zoom");
     return true;
 }
 

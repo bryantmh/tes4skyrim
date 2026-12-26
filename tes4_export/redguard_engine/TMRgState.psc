@@ -87,6 +87,7 @@ ObjectReference Property Shooter Auto Hidden
 Bool Property Caught = False Auto Hidden
 {Whether the Flask of Lillandril holds a shot it caught.}
 Int lockouts = 0
+ObjectReference lockedBy = None
 Float Property DialogDue = 0.0 Auto Hidden
 Float Property ActivateHold = 0.0 Auto Hidden
 {Redguard's activation hold-off: no object activates before this real time (22 ticks after one fires; Deactivate
@@ -381,6 +382,7 @@ Function Lockout(Bool on, ObjectReference akBy = None)
       Game.DisablePlayerControls(True, True, False, False, True, True, True)
     EndIf
     lockouts = 1
+    lockedBy = akBy
   ElseIf lockouts > 0
     lockouts = 0
     LetGo()
@@ -397,6 +399,14 @@ Function MapChanged()
   EndIf
   lockouts = 0
   LetGo()
+EndFunction
+
+; The place of a script that locked the player out was left by a door: its lock goes, another script's stays. A save
+; from before the holder was kept (None) lets go too.
+Function LeftBehind(ObjectReference holder)
+  If lockouts > 0 && (lockedBy == holder || !lockedBy)
+    MapChanged()
+  EndIf
 EndFunction
 
 ; The player's controls given back, but for what holds him still: a rope, and the gremlin's empty hands.

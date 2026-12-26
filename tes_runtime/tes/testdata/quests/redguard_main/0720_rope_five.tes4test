@@ -8,13 +8,15 @@ case rope_five
 defend
 # No navmesh joins the ledge past door B to this room (a walk from it never moves, rg-117), so Cyrus is placed on
 # the room's floor, as a player who walks down the corridor stands there; set onto the rope's line he is pushed
-# 120 off it. From there he takes hold by activating it: a standing Forward+Jump at it sometimes rose straight up
+# 120 off it, so he is put 60 from it, in reach. From there he takes hold by activating it: a standing Forward+Jump at it sometimes rose straight up
 # and he walked on past it (rg-118, rg-122).
-place -8854 -1760 -490 62
+place -8800 -1730 -490 64
 wait 60
 expect player.GetPos z < -480
+shot rope_near -- the rope is in reach: how to take hold of it
 activate 0079FC36
 wait 30
+shot rope_held -- hanging on the rope: how to swing, climb, leap off and let go
 press 300 Forward
 until 300 player.GetPos z > 40
 run

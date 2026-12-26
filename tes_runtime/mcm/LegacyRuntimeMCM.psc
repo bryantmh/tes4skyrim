@@ -16,6 +16,7 @@ GlobalVariable Property ConditionRepairKey Auto
 GlobalVariable Property GunsBashKey Auto
 GlobalVariable Property QuestMarkers Auto
 GlobalVariable Property PlayerVoice Auto
+GlobalVariable Property RopeHints Auto
 
 int[] optionIds
 
@@ -24,7 +25,7 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[13]
+	optionIds = new int[14]
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	AddHeaderOption("Morrowind character sheet")
 	AddSetting(0)
@@ -34,6 +35,7 @@ Event OnPageReset(string a_page)
 	AddSetting(11)
 	AddHeaderOption("Redguard")
 	AddSetting(12)
+	AddSetting(13)
 	AddHeaderOption("Fallout guns")
 	AddSetting(3)
 	AddSetting(4)
@@ -118,6 +120,8 @@ GlobalVariable Function SettingGlobal(int i)
 		return QuestMarkers
 	elseif i == 12
 		return PlayerVoice
+	elseif i == 13
+		return RopeHints
 	endif
 	return DeferredMovement
 EndFunction
@@ -147,6 +151,8 @@ string Function SettingName(int i)
 		return "QuestMarkers.Enabled"
 	elseif i == 12
 		return "PlayerVoice.Enabled"
+	elseif i == 13
+		return "Redguard.RopeHints"
 	endif
 	return "Stability.DeferredMovement"
 EndFunction
@@ -176,6 +182,8 @@ string Function SettingLabel(int i)
 		return "Quest markers"
 	elseif i == 12
 		return "Cyrus speaks"
+	elseif i == 13
+		return "Rope control hints"
 	endif
 	return "Deferred far-away movement"
 EndFunction
@@ -205,6 +213,8 @@ string Function SettingInfo(int i)
 		return "Shows where an objective leads on the compass and the map, in the games that never had quest markers: Redguard, Morrowind and its mods. Other games' markers always show."
 	elseif i == 12
 		return "The line you pick is said aloud in Cyrus's own voice before the answer. Skipping ends your line first, then the answer. On from the start for a male character, off for a female one."
+	elseif i == 13
+		return "Shows which keys or controller buttons take hold of a rope, swing, climb, leap off and let go. They are the ones you have bound in Skyrim's own controls."
 	endif
 	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

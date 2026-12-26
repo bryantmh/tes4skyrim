@@ -39,7 +39,7 @@ constexpr const IniSetting* kSettings[] = {&kSheetEnabled, &kSheetSkillCap, &kSh
                                            &kGunsReloadKey, &kGunsZoomKey, &kDismembermentEnabled,
                                            &kDeferredMovement, &kConditionEnabled, &kConditionSkyrim,
                                            &kConditionRepairKey, &kGunsBashKey, &kQuestMarkers,
-                                           &kPlayerVoice};
+                                           &kPlayerVoice, &kRopeHints};
 
 std::map<const IniSetting*, void (*)(int)> g_apply;
 

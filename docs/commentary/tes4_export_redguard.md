@@ -1328,19 +1328,46 @@ A flight is over after half a second on the ground in all (`kTakeOff`). Slowed b
 the catch waits until he comes no nearer: creeping on by less than a unit a step he fell 700 beside it. Hands that sink four times faster than
 they move across (`kPlunge`) take hold at once.
 
+<a id="rope-prompt"></a>**Key hints.** Swinging took guessing, and a rope has no collision, so Skyrim's own activate prompt never names it.
+`redguard_rope_prompt.cpp` shows "Grab rope" to a player who stands where Activate would take hold, and on the rope how to
+swing, climb, leap off and let go (the user's choice, 2026-12-26: hints, not keys of our own in the MCM, since a rope is
+worked by Skyrim's movement, Jump and Activate controls, which Skyrim already lets the player rebind).
+
+- **The keys are the bound ones**, read from the ControlMap's gameplay context for the device used last: keyboard, then
+  mouse, or gamepad. A control bound to nothing we can name (VR's hand controllers) shows its own name.
+- **The device** comes from `JumpHandler::CanProcess`, which PlayerControls asks about every input event.
+- **The icons are Skyrim's**, imported from the player's own `startmenu.swf`, which has one for every key and button; a key
+  without one gets a drawn cap. Skyrim binds only the first name of an ImportAssets tag (the others measured 0 x 0), so
+  each icon has a tag of its own.
+- **Activate** is read at `ActivateHandler::ProcessButton`, the slot Jump's is, and passed on to Skyrim. Told by a script's
+  `OnControlDown` the grab came over 1 s late after a load. VR activates by other handlers and keeps the script's word.
+- **The movie** (`tools/generators/gen_rope_prompt_swf.py`) is an overlay menu. Each physics step tells what the player can
+  do; 0.5 s without one (swimming, a pause) hides it, as do a pausing menu, a loading screen and dialogue.
+- **The setting** is `[Redguard] RopeHints`, "Rope control hints" in the MCM, on by default.
+- **VR's Jump key** never leapt off a rope: its `JumpHandler::ProcessButton` is slot 6 with the value at +0x30, and slot 4,
+  which was hooked, is the thumbstick. Read from VR 1.4.15's code (2026-12-26), not yet tried in VR.
+
 <a id="rope-animation"></a>**Rope animation.** `asset_convert/havok/rope_clips_redguard.py` poses the clips on
 Skyrim's skeleton (two-bone IK to a grip on the rope), `rope_graph_redguard.py` splices them into both views'
 `0_master`, and `tes_runtime/legacy/redguard_rope_anim.cpp` drives them. Cyrus's own rope set (`cyrsa007.3dc`, frames
 654-712 of his animation groups 79-85) plays one still frame (654) for `anim_rope_swing_forward` and `_back`; only
 `anim_rope_up`, `_down` and `_grab` move, so his grip and leg positions are the reference and the swing is ours.
 
-- **Clips.** 35 a view: hang and climb up/down at 7 leans (up to 1.4 rad either way), the hang also at 3 leg kicks. The
-  graph blends them by `fRGRopeLean` (the swing's angle, seen from the way the player faces) and `fRGRopeKick` (its
-  speed), which the runtime sets every 8 ms; it also turns the rope's model about its top, and lets a rope that was
-  let go swing until it is still.
+- **Clips.** 49 a view: hang, climb up/down, take hold and let go at 7 leans (up to 1.4 rad either way), the hang also at 3
+  leg kicks. The graph blends them by `fRGRopeLean<pose>` (the swing's angle, seen from the way the player faces) and
+  `fRGRopeKick` (its speed), which the runtime sets every 8 ms; a rope that was let go swings on until it is still.
+- **Taking hold and letting go** (0.45 s and 0.2 s) bring one hand after the other before the body to the rope, and back;
+  before, both poses were only blended, so the arms swept through the rope.
+- **A pose begins on one clip.** Skyrim reads a clip from disk as a blend first wants it, and meanwhile shows the blend's
+  other clips alone. At a lean of -0.012 the clip for -0.47 (weight 0.026) was shown by itself for 1 to 3 frames at every
+  change of pose, a kick of up to 10 units at the shoulders. With the lean written exactly on a clip no frame jumped. So
+  each pose has its own lean variable: it starts on the nearest clip, stays 0.08 s, then eases to the rope's lean in 0.2 s.
 - **Where he hangs.** The rope is 17 units ahead of the feet in third person and 32 in first (`kBodyBehind`,
   `kBodyBehindFirst`, equal to each `Layout.ahead`): at 17 the first-person camera sat in the rope. The catch eases to
-  that place (`kSettleRate` 20 a second; at 12 the arms reached past the rope for 0.15 s).
+  that place in 0.35 s (`kSettleSeconds`), the rope to his hands with it.
+- **One rope.** The world's rope was turned to the swing's angle before the player's model was moved, so it stood where he
+  was a frame ago: a second rope beside the one in his hands at the fast part of a swing. It is now turned after
+  `PlayerCamera::Update` (`camera_frame.cpp`), from its top through the grip as drawn that frame.
 - **The grip.** The converted rope is 4 units thick. Each finger joint closes until its bone meets the rope's surface,
   and the thumb lies across the near side; the first version closed each joint by a fixed amount round a thinner rope,
   so the fist was shut in front of the rope.
@@ -1349,7 +1376,7 @@ Skyrim's skeleton (two-bone IK to a grip on the rope), `rope_graph_redguard.py` 
   moved 11 to 16 units nearer. A copy of the rope hung under the model's parent changed nothing; one under the model
   itself (`Get3D(true)`) sorts against the fingers. So the runtime hangs a copy there while that model is shown, placed
   by the clips' own grip, and hides all but the shapes within 28 units of the hands, or the copy would show through a
-  ceiling. For that `rope_model` cuts a rope into shapes of `LINKS_A_SHAPE` links, top to bottom.
+  ceiling; the world's rope hides those shapes. For that `rope_model` cuts a rope into shapes of `LINKS_A_SHAPE` links, top to bottom.
 - **The weapon** never stops a catch: it is put away when he takes hold, stays away while he hangs (the draw and attack
   keys do nothing) and is drawn again on landing if it was out. A sheathe only ends when the graph raises
   `weaponSheathe`, which the rope pose never does, so the weapon stayed in his fist in state 5; the runtime raises it.
@@ -1797,6 +1824,15 @@ the talk, and lets go once (`NECRISLE`'s `NGASTA` blocks 3, 31, 1030). Counted (
 TamrielMerge did), one lock outlived the talk and the gate guard's conversation closed the
 moment it opened (rg-13); Redguard's player walks back to the boat. A map change also lets
 go (`MapChanged`).
+
+Skyrim's player also leaves a place by an ordinary door, which calls no `LoadWorld`. The scene's script used to count
+as "still here" for as long as it held the lock, so the lock stayed on for good: a new character beside Hallin Falls
+started the docks' arrival (`BOATSTAR`, 8,800 units off), went down the hole, and Activate took no rope in the caverns
+(the user's Papyrus log, 2026-12-26: lockout TRUE one second after the caverns' autosave, never False). A script now
+keeps its hold only while the player is in its cell or worldspace (`SamePlace`), and lets go of its own lock alone
+(`TMRgState.LeftBehind`), as the new place's scene may have taken one already. The flag says only whose scene holds him;
+whether he may use a thing or a rope is asked of the game (`IsActivateControlsEnabled`), so `enableplayercontrols` or
+another mod's lock counts too.
 
 `ModFlag` steps a flag through `TMRgState.StepFlag`, one script at a time:
 `GlobalVariable.Mod` is a read and a write, and the palace's three guards, killed in one

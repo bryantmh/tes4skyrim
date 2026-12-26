@@ -616,9 +616,10 @@ def find_cxform_alpha(data, offset: int, length: int):
 
 
 def define_sprite(character_id: int, tags: list) -> Tag:
-    """A one-frame sprite wrapping `tags` (which must not include ShowFrame or
-    End -- both are appended here)."""
-    body = bytearray(struct.pack('<HH', character_id, 1))
+    """A sprite wrapping `tags`; its last frame's ShowFrame and the End are
+    appended here, so a one-frame sprite's tags hold neither."""
+    frames = 1 + sum(tag.code == TAG_SHOW_FRAME for tag in tags)
+    body = bytearray(struct.pack('<HH', character_id, frames))
     for tag in list(tags) + [Tag(TAG_SHOW_FRAME, b''), Tag(TAG_END, b'')]:
         n = len(tag.data)
         if n < 0x3F and not tag.force_long:

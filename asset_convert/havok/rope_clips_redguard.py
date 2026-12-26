@@ -2,7 +2,8 @@
 
 Hanging, the hands grip the rope one above the other and the knees clamp it; `kick` throws the legs ahead
 of a forward swing or lets them trail a backward one, and `lean` turns the whole body about the grip, in line
-with the rope. Climbing is hand over hand at the runtime's climbing speed.
+with the rope. Climbing is hand over hand at the runtime's climbing speed. Taking hold, one hand after the other
+comes up before the body and closes; letting go, both open and draw back the same way.
 See: docs/commentary/tes4_export_redguard.md#rope-animation
 """
 
@@ -38,6 +39,13 @@ GRIP_HEIGHT = 120.0
 CLIMB_SPEED = 100.0
 FPS = 30.0
 HANG_SECONDS, CLIMB_SECONDS = 2.4, 0.7
+#: Taking hold (redguard_rope_anim.cpp kGrabSeconds; the body is there after redguard_rope.cpp kSettleSeconds), letting go.
+GRAB_SECONDS, RELEASE_SECONDS = 0.45, 0.4
+#: When each hand starts for the rope and has it, 0..1 through taking hold; and leaves it and is back, through letting go.
+GRAB_HANDS = {'R': (0.0, 0.72), 'L': (0.18, 0.92)}
+RELEASE_HANDS = {'R': (0.12, 1.0), 'L': (0.0, 0.85)}
+#: A free hand's place: outward, ahead of the feet and up; and the share of its way after which it closes.
+FREE_HAND, CLOSES_AT = (15.0, 12.0, 76.0), 0.7
 #: Every lean (radians) and kick a clip is made for; the graph blends between them.
 LEANS = (-1.4, -0.95, -0.47, 0.0, 0.47, 0.95, 1.4)
 KICKS = (-1.0, 0.0, 1.0)
@@ -174,17 +182,38 @@ def _close_thumb(pose: Poser, side: str, closed: float) -> None:
 
 def _grip(pose: Poser, side: str, height: float, off: float = 0.0) -> None:
     """Close a hand on the rope `height` above the feet; `off` holds it that far back from the rope, opening."""
-    s = SIDES[side]
+    palm = np.array([SIDES[side] * off * 0.5, pose.layout.ahead - off, height])
+    _hold(pose, side, palm, 1.0 - min(off / 14.0, 1.0) * 0.6)
+
+
+def _hold(pose: Poser, side: str, palm: np.ndarray, closed: float) -> None:
+    """A hand with its palm at `palm`, `closed` 0..1 round an upright rope there."""
+    s, height = SIDES[side], palm[2]
     hand = _hand_frame(s, np.clip((height - 104.0) / 28.0, 0.0, 1.0))
-    palm = np.array([s * off * 0.5, pose.layout.ahead - off, height])
     wrist = palm - hand[2] * PALM_ALONG + hand[1] * PALM_OUT
     pose.turn(f'{side} Clavicle', (0.0, s, 0.0), -0.012 * max(height - 100.0, 0.0))
     pose.limb(f'{side} UpperArm', f'{side} Forearm', f'{side} Hand', wrist, (s * 1.0, -0.25, -0.75), 1.0)
     pose.rot[pose.names[f'{side} Hand']] = hand
-    closed = 1.0 - min(off / 14.0, 1.0) * 0.6
     for finger in range(1, 5):
         _close_finger(pose, side, finger, palm, closed)
     _close_thumb(pose, side, closed)
+
+
+def _smooth(t: float) -> float:
+    """0..1 eased from rest to rest."""
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _reach(pose: Poser, side: str, height: float, way: float) -> None:
+    """A hand `way` 0..1 from hanging free to its grip `height` up the rope: in before the body first, then up to it."""
+    s, (ahead, up) = SIDES[side], pose.layout.shift
+    free = np.array([s * FREE_HAND[0], FREE_HAND[1] + ahead, FREE_HAND[2] + up])
+    grip = np.array([0.0, pose.layout.ahead, height])
+    inward = 1.0 - (1.0 - way) ** 1.6
+    palm = free + (grip - free) * np.array([inward, way, way])
+    palm[1] -= 5.0 * math.sin(math.pi * way)
+    _hold(pose, side, palm, _smooth((way - CLOSES_AT) / (1.0 - CLOSES_AT)))
 
 
 def _torso(pose: Poser, pelvis, arch: float, sway: float, look: float) -> None:
@@ -207,16 +236,43 @@ def _legs(pose: Poser, ankles, knees) -> None:
         pose.turn(f'{side} Foot', (1.0, 0.0, 0.0), -0.55)
 
 
+def _hang_body(kick: float, a: float) -> tuple:
+    """(pelvis, arch, ankles, knees) of a hold at `kick`, at the angle `a` of its slow sway."""
+    pelvis = _between(PELVIS, kick) + (0.8 * math.sin(a), 0.7 * math.sin(a + 0.6))
+    ankles = _between(ANKLES, kick)
+    ankles[:, 1] += 1.4 * math.sin(a - 0.9)
+    ankles[:, 2] += 0.7 * math.sin(a + 0.6)
+    return pelvis, float(_between(ARCH, kick)) + 0.012 * math.sin(a), ankles, _between(KNEES, kick)
+
+
+def _free_body(skel: Skeleton) -> tuple:
+    """(pelvis, arch, ankles, knees) of a body off the rope: the skeleton's own stand, a little bent at the knee."""
+    at = {n.split(' [')[0].removeprefix('NPC '): skel.world[i][3, :3] for i, n in enumerate(skel.names)}
+    ankles = np.array([(abs(at[f'{s} Foot'][0]), at[f'{s} Foot'][1], at[f'{s} Foot'][2]) for s in 'LR'])
+    return at['COM'][1:3] - (0.0, 1.5), 0.0, ankles, np.array([0.1, 1.0, 0.0])
+
+
+def catch_frame(skel: Skeleton, layout: Layout, hands: dict, phase: float, going: bool) -> np.ndarray:
+    """World pose `phase` 0..1 through taking hold, or with `going` letting go; `hands` times each hand's way."""
+    pose = Poser(skel, layout)
+    on = 1.0 - _smooth(phase) if going else _smooth(phase)
+    pelvis, arch, ankles, knees = (f + (h - f) * on for f, h in zip(_free_body(skel), _hang_body(0.0, 0.0)))
+    _torso(pose, pelvis, arch, 0.0, 0.18 * on)
+    _legs(pose, ankles, knees)
+    for side, height in (('R', layout.right), ('L', layout.left)):
+        start, end = hands[side]
+        way = _smooth((phase - start) / (end - start))
+        _reach(pose, side, height, 1.0 - way if going else way)
+    return pose.world()
+
+
 def hang_frame(skel: Skeleton, layout: Layout, kick: float, phase: float) -> np.ndarray:
     """World pose of a still hold at `kick`, `phase` 0..1 through its slow sway."""
     a = 2.0 * math.pi * phase
     pose = Poser(skel, layout)
-    pelvis = _between(PELVIS, kick) + (0.8 * math.sin(a), 0.7 * math.sin(a + 0.6))
-    _torso(pose, pelvis, float(_between(ARCH, kick)) + 0.012 * math.sin(a), math.sin(a), 0.18)
-    ankles = _between(ANKLES, kick)
-    ankles[:, 1] += 1.4 * math.sin(a - 0.9)
-    ankles[:, 2] += 0.7 * math.sin(a + 0.6)
-    _legs(pose, ankles, _between(KNEES, kick))
+    pelvis, arch, ankles, knees = _hang_body(kick, a)
+    _torso(pose, pelvis, arch, math.sin(a), 0.18)
+    _legs(pose, ankles, knees)
     _grip(pose, 'R', layout.right)
     _grip(pose, 'L', layout.left)
     return pose.world()
@@ -261,12 +317,12 @@ def leaned(world: np.ndarray, skel: Skeleton, layout: Layout, lean: float) -> np
     return out
 
 
-def clip(skel: Skeleton, layout: Layout, name: str, seconds: float, frame, lean: float) -> DecodedClip:
-    """A looping clip of `frame(skel, layout, phase)` leaned by `lean`, as bone tracks."""
+def clip(skel: Skeleton, layout: Layout, name: str, seconds: float, frame, lean: float, loop: bool = True) -> DecodedClip:
+    """A clip of `frame(skel, layout, phase)` leaned by `lean`, as bone tracks; a loop ends as it began."""
     count = int(round(seconds * FPS))
     locals_ = []
     for f in range(count + 1):
-        world = leaned(frame(skel, layout, (f % count) / count), skel, layout, lean)
+        world = leaned(frame(skel, layout, (f % count if loop else f) / count), skel, layout, lean)
         locals_.append([w if p < 0 else w @ np.linalg.inv(world[p]) for w, p in zip(world, skel.parents)])
     local = np.array(locals_)
     tracks = []
@@ -280,7 +336,7 @@ def clip(skel: Skeleton, layout: Layout, name: str, seconds: float, frame, lean:
 
 
 def rope_clips(skel: Skeleton, layout: Layout) -> list:
-    """Every rope clip on `skel`: hanging per kick and lean, climbing up and down per lean."""
+    """Every rope clip on `skel`: hanging per kick and lean, the others per lean."""
     out = []
     for i, lean in enumerate(LEANS):
         for k, kick in enumerate(KICKS):
@@ -289,4 +345,8 @@ def rope_clips(skel: Skeleton, layout: Layout) -> list:
         out.append(clip(skel, layout, f'up_{i}', CLIMB_SECONDS, climb_frame, lean))
         out.append(clip(skel, layout, f'down_{i}', CLIMB_SECONDS,
                         lambda s, v, p: climb_frame(s, v, (1.0 - p) % 1.0), lean))
+        out.append(clip(skel, layout, f'grab_{i}', GRAB_SECONDS,
+                        lambda s, v, p: catch_frame(s, v, GRAB_HANDS, p, False), lean, loop=False))
+        out.append(clip(skel, layout, f'release_{i}', RELEASE_SECONDS,
+                        lambda s, v, p: catch_frame(s, v, RELEASE_HANDS, p, True), lean, loop=False))
     return out

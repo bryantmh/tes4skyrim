@@ -213,27 +213,33 @@ EndEvent
 ; (2026-11-12). Its cell could not tell: a persistent object of a worldspace is in the world's persistent cell, which
 ; never counts as attached.
 Bool Function StillHere()
-  ; A script holding the player locked out runs to its end wherever it stands. The docks' BOATSTAR is a marker out
-  ; at sea, 13,425 units from the player on the quay (read in game, 2026-11-12): past any distance limit, it stopped
-  ; with the lockout held and the player could never move again.
-  If myLocks > 0
-    If RG.LockedOut()
-      Return True
-    EndIf
-    ; A map change let every lockout go.
-    myLocks = 0
-  EndIf
   Actor p = Game.GetPlayer()
   Cell pc = p.GetParentCell()
+  ; A script holding the player locked out runs to its end however far off in his place it stands. The docks' BOATSTAR
+  ; is a marker out at sea, 13,425 units from the player on the quay (read in game, 2026-11-12): past any distance
+  ; limit, it stopped with the lockout held and the player could never move again. Once he is in another place its hold
+  ; ends (docs/commentary/tes4_export_redguard.md#lockout).
+  If myLocks > 0
+    If RG.LockedOut() && (!pc || SamePlace(pc))
+      Return True
+    EndIf
+    myLocks = 0
+    RG.LeftBehind(Self)
+  EndIf
   If !pc
     Return Is3DLoaded()
   EndIf
   ; The place before the 3D: Skyrim keeps the last places' in memory (docs/commentary/tes4_export_redguard.md#left-places).
+  Return SamePlace(pc) && (pc.IsInterior() || Is3DLoaded() || p.GetDistance(Self) < 10000.0)
+EndFunction
+
+; Whether the player, in cell `pc`, is in this object's place: its cell inside, its worldspace outside.
+Bool Function SamePlace(Cell pc)
   Cell c = GetParentCell()
   If pc.IsInterior() || (c && c.IsInterior())
     Return c == pc
   EndIf
-  Return GetWorldSpace() == p.GetWorldSpace() && (Is3DLoaded() || p.GetDistance(Self) < 10000.0)
+  Return GetWorldSpace() == Game.GetPlayer().GetWorldSpace()
 EndFunction
 
 ; Whether the place is left: the script then sleeps until its object loads again. A hidden object never does, nor one
@@ -2501,7 +2507,7 @@ Int Function Activation()
   EndIf
   activated = False
   Float now = Now()
-  If RG.LockedOut() || now < RG.ActivateHold
+  If !Game.IsActivateControlsEnabled() || now < RG.ActivateHold
     Return 0
   EndIf
   RG.ActivateHold = now + 22.0 / 12.14

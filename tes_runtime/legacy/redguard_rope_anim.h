@@ -11,14 +11,16 @@
 
 namespace tesruntime::redguard {
 
-// The hands' height over the feet, and how far the first-person body hangs behind the rope
-// (rope_clips_redguard.py GRIP_HEIGHT and FIRST.ahead).
+// The hands' height over the feet, and how far the body hangs behind the rope, in third and
+// first person (rope_clips_redguard.py GRIP_HEIGHT, THIRD.ahead and FIRST.ahead).
 constexpr float kHandHeight = 120.0f;
+constexpr float kBodyBehind = 17.0f;
 constexpr float kBodyBehindFirst = 32.0f;
 
 // A rope as the physics step leaves it: the angle from vertical (radians,
-// positive toward `yaw`) and its speed, its length, the hands' distance below the top, and
-// the climb under way (1 up, -1 down, 0 still).
+// positive toward `yaw`) and its speed, its length, the hands' distance below the top,
+// the climb under way (1 up, -1 down, 0 still), the share of the way to the rope a catch has
+// left, and the rope's top.
 struct RopeShow {
     bool held = false;
     std::uint32_t ref = 0;
@@ -28,6 +30,8 @@ struct RopeShow {
     float hold = 0.0f;
     float yaw = 0.0f;
     int climb = 0;
+    float settle = 0.0f;
+    float top[3] = {};
 };
 
 // The player's first-person model while it is the one shown, or null.

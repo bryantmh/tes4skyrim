@@ -272,18 +272,17 @@ def define_edit_text(character_id: int, x: int, y: int, w: int, h: int,
     return Tag(TAG_DEFINE_EDIT_TEXT, bytes(body))
 
 
-def import_font(name: str = FONT_NAME) -> Tag:
-    """ImportAssets2 pulling Skyrim's shared face `name` in under `CHAR_FONT`.
+def import_assets(movie: str, names: dict) -> Tag:
+    """ImportAssets2 pulling {character id: export name} in from another of the game's movies."""
+    body = movie.encode('ascii') + bytes([0, 1, 0]) + struct.pack('<H', len(names))
+    for character_id, name in names.items():
+        body += struct.pack('<H', character_id) + name.encode('ascii') + bytes(1)
+    return Tag(TAG_IMPORT_ASSETS2, body)
 
-    The PROBE's font, and FalloutRuntime's terminal's. The real menu EMBEDS
-    OpenMW's own face instead, so it imports nothing.
-    """
-    body = bytearray()
-    body += FONT_LIB.encode('ascii') + b'\x00'
-    body += bytes([1, 0])
-    body += struct.pack('<HH', 1, CHAR_FONT)
-    body += name.encode('ascii') + b'\x00'
-    return Tag(TAG_IMPORT_ASSETS2, bytes(body))
+
+def import_font(name: str = FONT_NAME) -> Tag:
+    """Skyrim's shared face `name` under `CHAR_FONT`; the real Morrowind menu embeds its own."""
+    return import_assets(FONT_LIB, {CHAR_FONT: name})
 
 
 def hello_world() -> Swf:

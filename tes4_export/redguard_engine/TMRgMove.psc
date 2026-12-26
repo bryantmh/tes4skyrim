@@ -64,6 +64,7 @@ EndFunction
 ; A rope (or RGBounce) whose cell attached or whose 3D loaded, or found in the player's cell.
 Function RopeAttached(ObjectReference rope)
   ropesNear = True
+  RegisterForControl("Activate")
   (rope as TMRgRope).Announce()
 EndFunction
 
@@ -118,7 +119,7 @@ Event OnControlDown(String control)
   If Utility.IsInMenuMode() || hanging
     Return
   EndIf
-  If control == "Activate" && !Game.GetPlayer().IsSwimming() && !RG.LockedOut()
+  If control == "Activate" && !Game.GetPlayer().IsSwimming() && Game.IsActivateControlsEnabled()
     SendModEvent("RGRopeActivate")
   EndIf
 EndEvent

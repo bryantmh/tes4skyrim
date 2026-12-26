@@ -32,6 +32,7 @@
 #include "mod_event.h"
 #include "redguard_bounce.h"
 #include "redguard_rope_anim.h"
+#include "redguard_rope_prompt.h"
 
 namespace tesruntime {
 
@@ -59,7 +60,6 @@ constexpr float kGravity = 9.8f * mwids::kHavokToGame;
 // The body hangs this far behind the rope, so the rope passes before the
 // chest, and farther in first person (kBodyBehindFirst), clear of the camera
 // (rope_clips_redguard.THIRD).
-constexpr float kBodyBehind = 17.0f;
 // How fast that distance changes when the view does (e-folds a second).
 constexpr float kViewRate = 8.0f;
 constexpr float kClimbSpeed = 100.0f;
@@ -76,8 +76,8 @@ constexpr float kBlocked = 16.0f;
 // The strafe input that counts as a press.
 constexpr float kPressed = 0.5f;
 constexpr float kDefaultStep = 1.0f / 60.0f;
-// How fast a catch draws the hands to the rope: the share of the way left, per second (e-fold).
-constexpr float kSettleRate = 20.0f;
+// The seconds a catch takes to bring the hands to the rope, from rest to rest (rope_clips_redguard.py closes the hands then).
+constexpr float kSettleSeconds = 0.35f;
 // How far from a rope's line the hands catch it, and how far past its end they still close on it. Reach forgives the
 // timing of a leap, not the lack of a swing: the ropes to leap between stand 483 to 638 apart.
 constexpr float kReach = 100.0f;
@@ -114,14 +114,22 @@ constexpr std::uint32_t kStateInAir = 2;
 constexpr std::size_t kVec4Bytes = 16;
 
 // JumpHandler::ProcessButton(this, ButtonEvent*, PlayerControlsData*), the Jump key while the player has control: slot 4
-// on SE 1.5.97 (0x7090a0), VR 1.4.15 (0x7310b0) and 1.6.1170 (0x79f380); 1.7.104 has two more virtuals ahead (slot 6,
-// 0x7b3150). Each reads the event's value at +0x28 and the seconds it was held at +0x2c.
+// on SE 1.5.97 (0x7090a0) and 1.6.1170 (0x79f380); 1.7.104 (0x7b3150) and VR 1.4.15 (0x730f60) have two more virtuals
+// ahead (slot 6). VR's slot 4 (0x7310b0) is ProcessThumbstick, by which the right stick pushed up jumps: |x| (+0x28)
+// under 0.25 and y (+0x2c) over 0.85.
 constexpr const char* kJumpHandler = ".?AUJumpHandler@@";
+// The Activate key's, laid out alike.
+constexpr const char* kActivateHandler = ".?AUActivateHandler@@";
+// Milliseconds after which a press of Activate no step has seen is forgotten.
+constexpr std::uint64_t kPressLasts = 300;
 constexpr std::size_t kProcessButtonSlot = 4;
-constexpr std::size_t kProcessButtonSlot17 = 6;
+constexpr std::size_t kProcessButtonSlotLate = 6;
+constexpr std::size_t kProcessStickSlotVr = 4;
 constexpr std::uint32_t kRuntime17 = 0x01070000u;
-constexpr std::size_t kOffButtonValue = 0x28;
-constexpr std::size_t kOffButtonHeld = 0x2c;
+constexpr std::size_t kOffStickX = 0x28;
+constexpr std::size_t kOffStickY = 0x2c;
+constexpr float kStickAside = 0.25f;
+constexpr float kStickUp = 0.85f;
 
 using PositionFn = void (*)(void* controller, float* out, bool applyCenterOffset);
 
@@ -137,9 +145,10 @@ struct Rope {
     float speed = 0.0f;
     float yaw = 0.0f;
     int lastStrafe = 0;
-    float behind = kBodyBehind;   // how far the body hangs behind the rope now
+    float behind = redguard::kBodyBehind;   // how far the body hangs behind the rope now
     int climb = 0;                // 1 up, -1 down, 0 still
-    float settle[3] = {};         // what is left of the way from where the hands caught to the rope
+    float settle[3] = {};         // the way from the rope to where the hands caught it
+    float settling = 0.0f;        // seconds since then
     std::uint32_t ref = 0;        // the rope's reference
     float leap = 0.0f;            // how high a jump off it goes
 };
@@ -159,6 +168,7 @@ struct Hung {
 struct Pending {
     bool grab = false;
     bool activate = false;
+    std::uint64_t activated = 0;  // when, in milliseconds
     bool letGo = false;
     bool jumped = false;
     float leap = 0.0f;
@@ -178,6 +188,9 @@ struct Seek {
 };
 
 std::mutex g_lock;
+using ProcessButtonFn = void (*)(void* handler, void* button, void* data);
+ProcessButtonFn g_activateButton = nullptr;  // the Activate key's own handler; null where the key is not hooked
+
 Pending g_pending;
 std::vector<Hung> g_ropes;  // the ropes TMRgMove named, under the lock
 int g_round = 0;            // the round of naming, under the lock
@@ -216,8 +229,8 @@ float Facing() {
 // How far the view the player is in hangs the body behind the rope.
 float BehindForView() {
     void* player = mw::gamecalls::PlayerRef();
-    if (!player) return kBodyBehind;
-    return redguard::FirstPersonShown(player) ? redguard::kBodyBehindFirst : kBodyBehind;
+    if (!player) return redguard::kBodyBehind;
+    return redguard::FirstPersonShown(player) ? redguard::kBodyBehindFirst : redguard::kBodyBehind;
 }
 
 // Where the hands are, from the feet: over them and `behind` before the body.
@@ -253,13 +266,19 @@ float AngleAt(const Rope& r, const float at[3], float* distance) {
     return std::clamp(std::atan2(along, std::max(below, 1.0f)), -kMaxAngle, kMaxAngle);
 }
 
+// The share of the way to the rope a catch has left: 1 at the catch, 0 once he hangs on it.
+float SettleLeft(const Rope& r) {
+    const float t = std::min(r.settling / kSettleSeconds, 1.0f);
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
 // How far hands at `at` are from where they should be now: the hold point, and what is left of the catch.
 float Gap(const Rope& r, const float at[3]) {
     float point[3], tangent[3];
     SwingFrame(r, point, tangent);
     float gap = 0.0f;
     for (int i = 0; i < 3; ++i) {
-        const float d = r.top[i] + point[i] + r.settle[i] - at[i];
+        const float d = r.top[i] + point[i] + r.settle[i] * SettleLeft(r) - at[i];
         gap += d * d;
     }
     return std::sqrt(gap);
@@ -390,6 +409,7 @@ bool Release(void* controller) {
 // What the animation shows of the rope as it is after this step.
 void Show(const Rope& r) {
     if (g_hanging.exchange(r.held) != r.held) Tell(r.held);
+    redguard::TellRopePrompt(r.held ? redguard::RopePrompt::kHeld : redguard::RopePrompt::kNone);
     redguard::RopeShow show;
     show.held = r.held;
     show.ref = r.ref;
@@ -399,6 +419,8 @@ void Show(const Rope& r) {
     show.hold = r.hold;
     show.yaw = r.yaw;
     show.climb = r.climb;
+    show.settle = SettleLeft(r);
+    std::memcpy(show.top, r.top, sizeof show.top);
     redguard::ShowRope(show);
 }
 
@@ -545,10 +567,31 @@ bool TakeHold(void* controller, const Pending& p, float dt) {
     return true;
 }
 
+// Tells the key hints whether Activate would take hold of a rope, for a player who stands.
+void PromptNear(void* controller) {
+    Hung rope;
+    float hands[3];
+    Reaching(controller, hands);
+    const bool stands = At<std::uint32_t>(controller, kOffControllerState) != kStateInAir;
+    const bool near = stands && Caught(hands, hands, 0, kReach, true, &rope);
+    redguard::TellRopePrompt(near ? redguard::RopePrompt::kNear : redguard::RopePrompt::kNone);
+}
+
+std::uint64_t NowMs() {
+    using namespace std::chrono;
+    return static_cast<std::uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+}
+
+void PressActivate() {
+    g_pending.activate = true;
+    g_pending.activated = NowMs();
+}
+
 Pending TakePending() {
     std::lock_guard<std::mutex> hold(g_lock);
     Pending p = g_pending;
     g_pending = Pending{};
+    if (NowMs() - p.activated > kPressLasts) p.activate = false;
     return p;
 }
 
@@ -589,7 +632,7 @@ public:
             g_pending.grab = true;
             g_pending.rope = rope;
         } else if (is(kActivateEvent)) {
-            g_pending.activate = true;
+            if (!g_activateButton) PressActivate();
         } else if (is(kThrowEvent)) {
             g_pending.thrown = rope.leap;
             std::copy_n(rope.top, 2, g_pending.push);
@@ -608,7 +651,9 @@ public:
             g_naming = std::max(0, g_naming - 1);
             if (g_naming > 0) return 0;
             g_named = g_begun;
-            std::erase_if(g_ropes, [](const Hung& r) { return r.round != g_round; });
+            if (const std::size_t gone = std::erase_if(g_ropes, [](const Hung& r) { return r.round != g_round; })) {
+                Log("rope: %d no longer named", static_cast<int>(gone));
+            }
             redguard::KeepBouncers(g_round);
         } else if (is(kNearEvent) || is(kFarEvent)) {
             Know(rope, is(kNearEvent));
@@ -620,24 +665,68 @@ public:
 
 RopeSink g_sink;
 
-using ProcessButtonFn = void (*)(void* handler, void* button, void* data);
 ProcessButtonFn g_jumpButton = nullptr;
+ProcessButtonFn g_jumpStick = nullptr;
 
-// The Jump key: on a rope its press leaps off, at once (passed on by a script it came frames late, the swing past its
-// best point); anywhere else it is Skyrim's.
-void JumpButton(void* handler, void* button, void* data) {
-    if (!g_hanging) return g_jumpButton(handler, button, data);
-    if (At<float>(button, kOffButtonValue) == 0.0f || At<float>(button, kOffButtonHeld) != 0.0f) return;
+void LeapOff() {
     const float leap = mw::gamecalls::JumpHeightScale(mw::gamecalls::PlayerRef());
     std::lock_guard<std::mutex> hold(g_lock);
     g_pending.letGo = true;
     g_pending.leap = leap;
 }
 
+bool JustPressed(void* button) {
+    const std::size_t value = redguard::ButtonValueOffset();
+    return At<float>(button, value) != 0.0f && At<float>(button, value + sizeof(float)) == 0.0f;
+}
+
+// The Activate key takes hold of the rope in reach, or lets go of it, at once: passed on by a script it came up to
+// seconds late while many scripts ran. It goes on to Skyrim too.
+void ActivateButton(void* handler, void* button, void* data) {
+    if (JustPressed(button)) {
+        std::lock_guard<std::mutex> hold(g_lock);
+        if (!g_ropes.empty() || g_hanging) PressActivate();
+    }
+    g_activateButton(handler, button, data);
+}
+
+// The Jump key: on a rope its press leaps off, at once (passed on by a script it came frames late, the swing past its
+// best point); anywhere else it is Skyrim's.
+void JumpButton(void* handler, void* button, void* data) {
+    if (!g_hanging) return g_jumpButton(handler, button, data);
+    if (JustPressed(button)) LeapOff();
+}
+
+// VR's stick that jumps does the same.
+void JumpStick(void* handler, void* stick, void* data) {
+    if (!g_hanging) return g_jumpStick(handler, stick, data);
+    if (std::fabs(At<float>(stick, kOffStickX)) < kStickAside && At<float>(stick, kOffStickY) > kStickUp) LeapOff();
+}
+
+std::size_t ButtonSlot() {
+    return g_versionDb.runtime() >= kRuntime17 || IsVr() ? kProcessButtonSlotLate : kProcessButtonSlot;
+}
+
+// VR activates by handlers of its hand controllers' own: there TMRgMove's word counts.
+void HookActivateKey() {
+    void** vtable = IsVr() ? nullptr : reinterpret_cast<void**>(VtableNamed(kActivateHandler));
+    if (!vtable) return;
+    g_activateButton = reinterpret_cast<ProcessButtonFn>(vtable[ButtonSlot()]);
+    if (!PatchVtableSlot(vtable, ButtonSlot(), reinterpret_cast<void*>(&ActivateButton), "ActivateHandler::ProcessButton")) {
+        g_activateButton = nullptr;
+    }
+}
+
 bool HookJumpKey() {
     void** vtable = reinterpret_cast<void**>(VtableNamed(kJumpHandler));
-    const std::size_t slot = g_versionDb.runtime() >= kRuntime17 ? kProcessButtonSlot17 : kProcessButtonSlot;
+    const std::size_t slot = ButtonSlot();
+    HookActivateKey();
     if (!vtable) return false;
+    if (!redguard::InstallRopePrompt(vtable)) Log("rope: no key hints -- JumpHandler::CanProcess was not hooked");
+    if (IsVr()) {
+        g_jumpStick = reinterpret_cast<ProcessButtonFn>(vtable[kProcessStickSlotVr]);
+        PatchVtableSlot(vtable, kProcessStickSlotVr, reinterpret_cast<void*>(&JumpStick), "JumpHandler::ProcessThumbstick");
+    }
     g_jumpButton = reinterpret_cast<ProcessButtonFn>(vtable[slot]);
     return PatchVtableSlot(vtable, slot, reinterpret_cast<void*>(&JumpButton), "JumpHandler::ProcessButton") != nullptr;
 }
@@ -669,6 +758,7 @@ void PlayerJumped() {
     std::lock_guard<std::mutex> hold(g_lock);
     if (g_ropes.empty()) return;
     g_pending.jumped = true;
+    Log("rope: jumped, %d ropes to catch", static_cast<int>(g_ropes.size()));
 }
 
 bool RopeSteer(void* controller) {
@@ -679,7 +769,10 @@ bool RopeSteer(void* controller) {
     TrackFall(controller);
     if (!wasHeld && p.thrown > 0.0f) Throw(controller, p.thrown, p.push);
     else if (!wasHeld) ThrowOffBouncer(controller, dt);
-    if (!wasHeld && !TakeHold(controller, p, dt)) return WaitForRope(controller, dt) || Release(controller);
+    if (!wasHeld && !TakeHold(controller, p, dt)) {
+        PromptNear(controller);
+        return WaitForRope(controller, dt) || Release(controller);
+    }
     float at[3];
     HandsPosition(controller, g_rope.behind, at);
     if (wasHeld && (p.letGo || p.activate || (p.grab && p.rope.ref == g_rope.ref))) {
@@ -706,12 +799,12 @@ bool RopeSteer(void* controller) {
     const float yaw = Facing();
     at[0] += (g_rope.behind - behind) * std::sin(yaw);
     at[1] += (g_rope.behind - behind) * std::cos(yaw);
-    for (float& left : g_rope.settle) left *= std::exp(-kSettleRate * dt);
+    g_rope.settling += dt;
     float point[3], tangent[3];
     SwingFrame(g_rope, point, tangent);
     float* v = Velocity(controller);
     for (int i = 0; i < 3; ++i) {
-        const float target = g_rope.top[i] + point[i] + g_rope.settle[i];
+        const float target = g_rope.top[i] + point[i] + g_rope.settle[i] * SettleLeft(g_rope);
         v[i] = (target - at[i]) / dt / mwids::kHavokToGame;
     }
     v[3] = 0.0f;

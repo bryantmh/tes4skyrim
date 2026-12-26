@@ -22,6 +22,7 @@
 #include "mod_event.h"
 #include "movie.h"
 #include "player_sound.h"
+#include "redguard_rope_prompt.h"
 #include "ref_handle.h"
 #include "settings.h"
 
@@ -167,7 +168,7 @@ std::int32_t InputHook(void* controls, void* const* events, void* source) {
         if (At<std::uint32_t>(event, kOffEventType) != 0) continue;
         const char* control = At<const char*>(event, kOffUserEvent);
         if (!control || _stricmp(control, kZoomControl) != 0) continue;
-        const std::size_t value = IsVr() ? 0x30 : 0x28;
+        const std::size_t value = redguard::ButtonValueOffset();
         if (At<float>(event, value) > 0.0f && At<float>(event, value + sizeof(float)) == 0.0f) Zoomed();
     }
     return result;

@@ -34,6 +34,7 @@ inline constexpr IniSetting kDismembermentEnabled{"Dismemberment", "Enabled", 0,
 inline constexpr IniSetting kDeferredMovement{"Stability", "DeferredMovement", 0, false};
 inline constexpr IniSetting kQuestMarkers{"QuestMarkers", "Enabled", 0, false};
 inline constexpr IniSetting kPlayerVoice{"PlayerVoice", "Enabled", 1, false, PlayerIsMale};
+inline constexpr IniSetting kRopeHints{"Redguard", "RopeHints", 1, false};
 inline constexpr IniSetting kConditionEnabled{"Condition", "Enabled", 1, false};
 inline constexpr IniSetting kConditionSkyrim{"Condition", "SkyrimWeapons", 0, false};
 inline constexpr IniSetting kConditionRepairKey{"Condition", "RepairKey", 'X', true};

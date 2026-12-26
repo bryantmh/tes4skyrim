@@ -80,7 +80,7 @@ if not "%ERR%"=="0" (
 echo [build] compiling the Fallout part...
 pushd "%RT%\fallout"
 cl %FLAGS% /I"%RT%\fallout" /I"%RT%\legacy" ^
-   "%RT%\legacy\fallout_part.cpp" "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" "%RT%\legacy\hud.cpp" "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\gun_spread.cpp" "%RT%\legacy\gun_jam.cpp" "%RT%\legacy\gun_npc_aim.cpp" "%RT%\legacy\gun_npc_fire.cpp" "%RT%\legacy\gun_bash.cpp" "%RT%\legacy\gun_casing.cpp" "%RT%\legacy\gun_script.cpp" "%RT%\legacy\shot_ray.cpp" "%RT%\legacy\gun_pair.cpp" "%RT%\legacy\gun_pair_ammo.cpp" "%RT%\legacy\gun_holster.cpp" "%RT%\legacy\gun_pitch.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" "%RT%\legacy\sever.cpp" "%RT%\legacy\sever_effects.cpp" "%RT%\legacy\sever_limb.cpp" "%RT%\legacy\hit_hook.cpp" ^
+   "%RT%\legacy\fallout_part.cpp" "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" "%RT%\legacy\hud.cpp" "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\camera_frame.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\gun_spread.cpp" "%RT%\legacy\gun_jam.cpp" "%RT%\legacy\gun_npc_aim.cpp" "%RT%\legacy\gun_npc_fire.cpp" "%RT%\legacy\gun_bash.cpp" "%RT%\legacy\gun_casing.cpp" "%RT%\legacy\gun_script.cpp" "%RT%\legacy\shot_ray.cpp" "%RT%\legacy\gun_pair.cpp" "%RT%\legacy\gun_pair_ammo.cpp" "%RT%\legacy\gun_holster.cpp" "%RT%\legacy\gun_pitch.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" "%RT%\legacy\sever.cpp" "%RT%\legacy\sever_effects.cpp" "%RT%\legacy\sever_limb.cpp" "%RT%\legacy\hit_hook.cpp" ^
    "%RT%\legacy\terminal.cpp" "%RT%\legacy\terminal_hack.cpp" "%RT%\legacy\terminal_lock.cpp" terminal_sound.cpp "%RT%\legacy\mines.cpp" "%RT%\legacy\thrown.cpp" "%RT%\legacy\beam.cpp" "%RT%\legacy\pipboy.cpp" ^
    /Fo:"%~dp0obj\fallout\\"
 set ERR=%errorlevel%
@@ -145,7 +145,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
    "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" ^
    "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
-   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_bounce.cpp" "%RT%\legacy\redguard_rope_anim.cpp" ^
+   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_bounce.cpp" "%RT%\legacy\redguard_rope_anim.cpp" "%RT%\legacy\redguard_rope_prompt.cpp" ^
    "%RT%\legacy\redguard_motion.cpp" "%RT%\legacy\redguard_motion_math.cpp" "%RT%\legacy\traps.cpp" ^
    "%RT%\legacy\cell_refs.cpp" "%RT%\legacy\game_calls_detect.cpp" "%RT%\legacy\game_calls_wear.cpp" "%RT%\legacy\used_items.cpp" ^
    /Fo:obj\morrowind\
