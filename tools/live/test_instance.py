@@ -1069,13 +1069,14 @@ PLAYBINK_ID = 55488
 
 
 def playing_movie(pid) -> bool:
-    """True when `pid`'s main thread is inside Game.PlayBink (a movie is a wait, not a hang).
+    """True when a thread of `pid` is inside Game.PlayBink (a movie is a wait, not a hang): a script's own
+    thread may play it while the main thread waits.
     See: docs/commentary/headless_testing.md#a-movie-is-not-a-hang
     """
     if not pid or BUILD.key != 'ae':
         return False
     db = address_lib.load(address_lib.find_versionlib(BUILD.version))
-    owners = (address_lib.owning_id(db, rva) for rva in crash_capture.main_thread_rvas(pid))
+    owners = (address_lib.owning_id(db, rva) for rva in crash_capture.stack_rvas(pid))
     if any(owner and owner[0] == PLAYBINK_ID for owner in owners):
         print('a movie is playing (Game.PlayBink): waiting for its end', flush=True)
         return True

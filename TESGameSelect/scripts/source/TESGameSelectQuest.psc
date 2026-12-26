@@ -472,11 +472,22 @@ EndFunction
 ; player, move them to that game's start marker, and set the stage its own
 ; author wrote as "the game begins here" — then get out of the way.
 ; ---------------------------------------------------------------------------
+; The movie the source engine played on New Game, before anything of its game.
+; The converter ships it under the plugin's own name; Skyrim freezes until it
+; ends or the player skips it, and a game shipped without one plays nothing.
+; Letterbox is off: on, it fits the movie to the screen's width and cuts its top
+; and bottom on a screen wider than the movie.
+; See: docs/commentary/tesgameselect.md#letterbox
+Function PlayIntro(String plugin)
+  Game.PlayBink(plugin + " Intro.bik", true, true, true, false)
+EndFunction
+
 Bool Function BeginOblivion()
   Quest chargen = GetQuestFrom(OblivionChargenID, OblivionPlugin)
   If chargen == None
     Return false
   EndIf
+  PlayIntro(OblivionPlugin)
   WearOblivionPrisonerSet()
   HandOff(chargen, OblivionChargenStage, \
           GetRefFrom(OblivionStartMarkerID, OblivionPlugin))
@@ -488,6 +499,7 @@ Bool Function BeginMorroblivion()
   If chargen == None
     Return false
   EndIf
+  PlayIntro(MorroblivionPlugin)
   WearOblivionPrisonerSet()
   HandOff(chargen, MorroChargenStage, \
           GetRefFrom(MorroStartMarkerID, MorroblivionPlugin))
@@ -506,6 +518,7 @@ Bool Function BeginNehrim()
   If chargen == None
     Return false
   EndIf
+  PlayIntro(NehrimPlugin)
   WearFrom(NehrimPlugin, NehrimShirtID)
   WearFrom(NehrimPlugin, NehrimPantsID)
   WearFrom(NehrimPlugin, NehrimShoesID)
@@ -553,6 +566,7 @@ Bool Function BeginFallout3()
   If chargen == None
     Return false
   EndIf
+  PlayIntro(Fallout3Plugin)
   HandOff(chargen, Fallout3ChargenStage, \
           GetRefFrom(Fallout3StartMarkerID, Fallout3Plugin))
   Return true
@@ -596,7 +610,7 @@ Bool Function BeginMyarAranath()
     Return true
   EndIf
   String german = MyarAranathGermanPlugin
-  If !BeginTes3(german, MyarAranathChargenStateID)
+  If !BeginTes3(german, MyarAranathChargenStateID, MyarAranathGermanBasePlugin)
     Return false
   EndIf
   WearFrom(german, MyarAranathGermanShirtID)
@@ -616,12 +630,18 @@ EndFunction
 ; set. MorrowindRuntime mirrors the GLOB back into its own global space each
 ; tick, so a write here reaches the scripts polling it.
 ; See: docs/commentary/morrowind_runtime.md#vanilla-morrowind-chargen
-Bool Function BeginTes3(String plugin, Int chargenStateID)
+; The intro is shipped under the game's masterless plugin: `introPlugin` names
+; it where that is not `plugin`.
+Bool Function BeginTes3(String plugin, Int chargenStateID, String introPlugin = "")
   GlobalVariable chargen = \
       Game.GetFormFromFile(chargenStateID, plugin) as GlobalVariable
   If chargen == None
     Return false
   EndIf
+  If introPlugin == ""
+    introPlugin = plugin
+  EndIf
+  PlayIntro(introPlugin)
   chargen.SetValue(1.0)
   Debug.Trace("[TESGameSelect] " + plugin + " CharGenState " + chargen \
               + " set to 1")

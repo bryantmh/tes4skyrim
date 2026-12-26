@@ -1385,9 +1385,17 @@ the movie ends (measured in the Oblivion finale run: 58 s wall clock, 0.06 s of
 line was answered, and `wait_results` called the game hung and killed it
 (`temp/crash/hang_1126_101411.txt`: main thread in Address Library id 55488 +
 0x63 = `Game.PlayBink`). Before calling a quiet game hung, `playing_movie`
-now walks only the main thread's stack (`crash_capture.main_thread_rvas`, cdb
-`-pv`, no dump) and keeps waiting while a frame lies in `Game.PlayBink`. The
+now walks the stacks (`crash_capture.stack_rvas`, cdb `-pv`, no dump) and keeps
+waiting while a frame lies in `Game.PlayBink`. It reads every thread: the game
+selector's intros play on a script thread while the main thread only waits in
+Main's update (id 36564), and a main-thread walk missed them (2026-12-25). The
 run's own `--timeout` still bounds a movie that never ends.
+
+A new game of Oblivion, Morrowind, Nehrim, Fallout 3, Arktwend or Myar Aranath
+opens with its intro (57 s to 4 min; [intro movies](tesgameselect.md#intro-movies)).
+The bridge cannot frame a movie and a window capture blocks until it ends, so
+picture one with OBS (`obs_record.start`), then `proof import --file <clip> --at
+<seconds>`.
 
 A console line sent while the movie plays (or during a long loading screen) is refused by
 the bridge after its 5 s main-thread wait with `E_LOADING`. In the Oblivion finale the case's

@@ -60,16 +60,17 @@ using NotificationFn = void (*)(void* vm, std::uint32_t stack, void* tag,
 
 NotificationFn g_notification = nullptr;
 
-// Game.PlayBink(file, abortOnFocusLost, abortOnEscape, loop, pauseVoice),
-// global, so its self slot is a tag.
+// Game.PlayBink(file, interruptible, muteAudio, muteMusic, letterbox), global,
+// so its self slot is a tag.
 using PlayBinkFn = void (*)(void* vm, std::uint32_t stack, void* tag,
-                            void* file, bool abortOnFocusLost,
-                            bool abortOnEscape, bool loop, bool pauseVoice);
+                            void* file, bool interruptible, bool muteAudio,
+                            bool muteMusic, bool letterbox);
 
 PlayBinkFn g_playBink = nullptr;
 
-// OpenMW's video pauses every other sound and never stops for a lost focus;
-// the engine's player runs on the game thread.
+// OpenMW's video pauses every other sound. The engine's letterbox fits the
+// width, which crops these 4:3 movies on a wide screen; off, it fits the
+// height. See: docs/commentary/tesgameselect.md#letterbox
 void PlayBink(const std::string& file, bool allowSkipping) {
     if (!g_playBink) {
         Log("game: PlayBink '%s' -- Game.PlayBink unresolved", file.c_str());
@@ -78,8 +79,8 @@ void PlayBink(const std::string& file, bool allowSkipping) {
     PostToMainThread([file, allowSkipping]() {
         void* name = nullptr;
         if (!FixedString(&name, file.c_str())) return;
-        g_playBink(PapyrusVm(), 0, nullptr, &name, false, allowSkipping, false,
-                   true);
+        g_playBink(PapyrusVm(), 0, nullptr, &name, allowSkipping, true, true,
+                   false);
     });
 }
 

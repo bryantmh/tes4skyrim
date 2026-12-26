@@ -533,7 +533,7 @@ EndFunction
 ; ---- movies (QueueMovie: MENU.INI's movie_name[n], converted to Bink by the videos step) ----
 
 Function PlayMovie(Int n)
-  Game.PlayBink("TamrielMerge_RedguardMovie" + n + ".bik", True, True, True, True)
+  Game.PlayBink("TamrielMerge_RedguardMovie" + n + ".bik", True, True, True, False)
 EndFunction
 
 ; ---- screen pictures ----

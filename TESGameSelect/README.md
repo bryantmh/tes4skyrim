@@ -92,8 +92,9 @@ so nothing of Helgen runs until you have chosen:
    unconditional, so the menu is never empty. A hidden button does not
    renumber the others, so the button pressed is directly the game id.
 4. **Skyrim:** the vanilla fragment's two lines are replayed and stage 10 runs
-   the opening. **Another game:** its starting equipment is added and worn, the
-   player moves to its start marker, its opening is started, the race menu is
+   the opening. **Another game:** its intro movie plays (if the mod
+   ships one), its starting equipment is added and worn, the player moves to
+   its start marker, its opening is started, and the race menu is
    shown for the TES4 games (the TES4 engine popped it on a new game). `MQ101`
    stays waiting at stage 0, so nothing of Helgen runs until the scroll begins
    Skyrim. It is never stopped: `MQ101` is a Run Once quest, and a stopped one

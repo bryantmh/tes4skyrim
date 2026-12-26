@@ -8121,8 +8121,9 @@ a poll that keeps calling it does nothing more.
   "1 if you want player to be able to escape movie". The row used to pass the skippable flag
   as Skyrim's `abMuteAudio` and always `abInterruptible = false`, so FNV's skippable
   `PlayBink "FNVIntro.bik" 1 1 0 1` became an unskippable movie. Now skippable ->
-  `abInterruptible`, pause audio -> `abMuteAudio`, borders -> `abLetterbox`; fade has no
-  Skyrim argument and `abMuteMusic` stays false as before.
+  `abInterruptible`, pause audio -> `abMuteAudio`; fade has no Skyrim argument and
+  `abMuteMusic` stays false as before. Borders is not passed: `abLetterbox` is
+  [off for every movie](tesgameselect.md#letterbox), since on it crops them.
 
 ## <a id="package-fragments"></a>FO3/FNV package sections become package fragments
 

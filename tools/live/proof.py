@@ -9,7 +9,7 @@
     proof clip   --task T --phase P --name N --instance I --token K --seconds 4 [--fps 10] --shows "..."
     proof sample --task T --phase P --name N --instance I --token K --ref <FormID|player> --read "GetPos z"
                  [--read ...] --seconds 10 [--every 0.5] --shows "..."        (a chart of game values)
-    proof import --task T --phase P --name N --file <png the harness wrote> --shows "..."
+    proof import --task T --phase P --name N --file <png or recording the harness wrote> [--at 14] --shows "..."
     proof add    --task T --phase P --name N --file <png> --kind gui|render --shows "..."  (no game moment)
     proof exempt --task T --why "<why this change has no behavior to show>"
     proof check  --task T
@@ -203,10 +203,16 @@ def frame_build(folder: str, path: str, slot: int) -> str:
 
 
 def import_(args) -> int:
-    """Records a frame the harness itself wrote (a failure snapshot, a case shot)."""
+    """Records a frame the harness itself wrote (a failure snapshot, a case shot), or the one `--at` seconds into
+    its OBS recording: a movie holds the main thread, so nothing else can frame it."""
     slot = harness_instance(args.file)
-    path = proof_store.item_path(args.task, args.phase, args.name, os.path.splitext(args.file)[1].lower())
-    shutil.copyfile(args.file, path)
+    path = proof_store.item_path(args.task, args.phase, args.name,
+                                 os.path.splitext(args.file)[1].lower() if args.at is None else '.png')
+    if args.at is None:
+        shutil.copyfile(args.file, path)
+    else:
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(args.at), '-i', args.file, '-frames:v', '1',
+                        path], check=True, **POPEN_FLAGS)
     return proof_store.record(args.task, args.phase, args.name, path, source='harness',
                               fingerprint=frame_build(proof_store.load(args.task).get('cases', ''), args.file, slot),
                               shows=args.shows, origin=os.path.abspath(args.file))
@@ -282,6 +288,16 @@ def start_parser(sub) -> None:
     s.add_argument('--force', action='store_true', help='start over, dropping the recorded items')
 
 
+def file_parsers(sub) -> None:
+    """Adds `import` and `add`, whose item is a file already on disk."""
+    i = item_parser(sub, 'import', 'a frame the harness wrote (fail snapshot, case shot, recording)', False)
+    i.add_argument('--file', required=True)
+    i.add_argument('--at', type=float, metavar='SECONDS', help='the frame this far into a recording')
+    a = item_parser(sub, 'add', 'an image of work with no game moment', False)
+    a.add_argument('--file', required=True)
+    a.add_argument('--kind', choices=proof_check.NOT_GAME, required=True)
+
+
 def parse_args():
     """The command line."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -308,11 +324,7 @@ def parse_args():
     m.add_argument('--read', action='append', required=True, help='a console read, e.g. "GetPos z"')
     m.add_argument('--seconds', type=float, required=True)
     m.add_argument('--every', type=float, default=0.5)
-    item_parser(sub, 'import', 'a frame the harness wrote (fail snapshot, case shot)', False).add_argument(
-        '--file', required=True)
-    a = item_parser(sub, 'add', 'an image of work with no game moment', False)
-    a.add_argument('--file', required=True)
-    a.add_argument('--kind', choices=proof_check.NOT_GAME, required=True)
+    file_parsers(sub)
     sub.add_parser('exempt', help='no behavior to show (a refactor, a speed-up)').add_argument('--why', required=True)
     sub.add_parser('check', help='verify every pair and print the report links')
     for each in sub.choices.values():

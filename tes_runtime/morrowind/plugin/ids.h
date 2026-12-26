@@ -838,8 +838,8 @@ constexpr std::uint64_t kMenuTopicManagerSingleton = 401099;
 // OpenMW's buttonless messageBox is.
 constexpr std::uint64_t kDebugNotification = 55377;
 
-// Game.PlayBink(string, bool abortOnFocusLost, bool abortOnEscape, bool loop,
-// bool pauseVoice) (0xa0d0b0), global, the callback beside "PlayBink" at its
+// Game.PlayBink(string, bool interruptible, bool muteAudio, bool muteMusic,
+// bool letterbox) (0xa0d0b0), global, the callback beside "PlayBink" at its
 // registration: it reads the file through [r9] and the four flags from
 // [rsp+0x28..0x40] at entry, and plays Bink 1 ("BIK") and Bink 2 ("KB2").
 constexpr std::uint64_t kGamePlayBink = 55488;

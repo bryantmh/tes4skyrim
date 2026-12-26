@@ -412,8 +412,8 @@ COMMAND_ROWS = {
     'opencurrentcontainer': Cmd(note='{f}'),
     'pcb': Cmd(note='{f}'),
     #: PlayBink file [skippable 0] [pause audio 1] [fade 1] [borders 1]. See: docs/commentary/script_convert.md#playbink-flags
-    'playbink': Cmd('Game.PlayBink({a0}, {?11}, {?21}, false, {?41})',
-                    arms=('true', 'false'), defaults={1: '0', 2: '1', 4: '1'}),
+    'playbink': Cmd('Game.PlayBink({a0}, {?11}, {?21}, false, false)',
+                    arms=('true', 'false'), defaults={1: '0', 2: '1'}),
     'purgecellbuffers': Cmd(note='{f}'),
     'refreshtopiclist': Cmd(note='{f}'),
     'removeflames': Cmd(note='{f} has no Skyrim equivalent', flags='zero_arg'),

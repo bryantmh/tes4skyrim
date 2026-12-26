@@ -109,6 +109,42 @@ aliases' update registrations (CK wiki, `RegisterForSingleUpdate`). The travel
 quest repeats the hold on every load until Nehrim is begun, which also repairs
 a save whose opening slipped through.
 
+## <a id="intro-movies"></a>Intro movies
+
+**Code:** `asset_convert/video.py` (`intro_video`), `PlayIntro` in
+`TESGameSelectQuest.psc`.
+
+Morrowind, Oblivion and Fallout 3 play their intro from the engine on New Game,
+not from a script, so scanning scripts for `PlayBink` never found them. The
+game's own ini, beside its Data folder, names the movie:
+
+| Game | Setting | Movie |
+|---|---|---|
+| Morrowind | `Morrowind.ini` `[Movies] New Game` (exe default `mw_intro.bik`) | `mw_intro.bik` |
+| Arktwend, Myar Aranath | the same key in their own `Morrowind.ini` | `arktintro.bik`, `maintro.bik` |
+| Oblivion, Nehrim | `sOblivionIntro` (exe default `OblivionIntro.bik`) | `OblivionIntro.bik` |
+| Fallout 3 | `Fallout_default.ini` `sIntroMovie` | `Fallout INTRO Vsk.bik` |
+| Morroblivion | its script's `SetStringIniSetting "SOblivionIntro:General\|mw_intro.bik"` | `mw_intro.bik` |
+| New Vegas | none: its exe never reads the `sIntroMovie` it ships; `VCG00` plays `FNVIntro.bik` | `FNVIntro.bik` |
+
+The movie ships as `Video/<plugin> Intro.bik` (`Oblivion.esm Intro.bik`),
+because Oblivion and Nehrim both call theirs `OblivionIntro.bik`. Each
+`Begin...` function plays it, skippable, before anything else of that game
+happens, so the travel scroll's "Begin" shows it too.
+
+### <a id="letterbox"></a>Letterbox is off for every movie
+
+`PlayBink`'s letterbox flag picks the scale: on, screen width / movie width;
+off, screen height / movie height, centered (`MoviePlayer::ComputeRatio`,
+`references/fnv_decomp/src/staging/blk_00ec0000_od.cpp`; the same in Skyrim in
+game). On, a movie narrower than the screen loses its top and bottom: a 4:3
+movie on 16:9, a 16:9 movie on 21:9. Off, a movie wider than the screen loses
+its sides instead: a 16:9 movie on 16:10 loses 5% a side. 16:9 on 16:9 is the
+same either way. Every caller passes off (user, 2026-12-25): the intros here,
+converted `PlayBink` calls (`command_rows.py`), Redguard's `PlayMovie` and
+LegacyRuntime's Morrowind `PlayBink`. The screen's shape is no input:
+`GetINIInt` needs SKSE, which this plugin must not.
+
 ## <a id="starting-equipment"></a>Starting equipment
 
 Starting a game adds and equips what that game's own player record carried,
