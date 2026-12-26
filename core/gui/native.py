@@ -15,6 +15,8 @@ from ctypes import wintypes
 
 #: Windows message a window receives when files are dropped on it (DragAcceptFiles).
 WM_DROPFILES = 0x0233
+#: The message its close button, Alt+F4 and the taskbar send.
+WM_CLOSE = 0x0010
 #: Our subclass id; any constant unique to this process works.
 SUBCLASS_ID = 0x7E5A
 #: SHBrowseForFolder flags: file-system folders only, new dialog style, edit box.
@@ -163,7 +165,8 @@ def _dropped_paths(hdrop) -> list:
 
 
 class DropTarget:
-    """Collects files dropped on a window; `take()` returns them on the UI thread.
+    """Collects files dropped on a window; `take()` returns them on the UI thread. While `hold_open` is set,
+    closing the window only sets `close_asked`.
 
     The window toolkit registers its own OLE drop target, which never reports the drop to us,
     so it is revoked and the classic WM_DROPFILES route is used instead.
@@ -173,6 +176,7 @@ class DropTarget:
         """Nothing attached yet."""
         self.paths = queue.Queue()
         self.hwnd = None
+        self.hold_open = self.close_asked = False
         self._proc = None
 
     def attach(self, hwnd) -> bool:
@@ -189,7 +193,10 @@ class DropTarget:
         return bool(comctl.SetWindowSubclass(hwnd, self._proc, SUBCLASS_ID, 0))
 
     def _on_message(self, hwnd, msg, wparam, lparam, _id, _data):
-        """Queue dropped paths; pass every other message on."""
+        """Queue dropped paths, hold back a close while `hold_open`; pass every other message on."""
+        if msg == WM_CLOSE and self.hold_open:
+            self.close_asked = True
+            return 0
         if msg == WM_DROPFILES:
             for path in _dropped_paths(wparam):
                 self.paths.put(path)

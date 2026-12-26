@@ -290,6 +290,13 @@ def _merged(by_type: dict, master_export: dict, sig: str) -> list:
     return [rec for _fid, rec in _records_of(by_type, master_export, (sig,))]
 
 
+def _teleport_doors(by_type: dict, master_export: dict) -> list:
+    """The references a teleport door's landing is read from: each such door and the partner it names."""
+    refrs = _records_of(by_type, master_export, ('REFR',))
+    partners = {get_formid(rec, 'XTEL.Door') for _fid, rec in refrs if rec.get('XTEL.Door')}
+    return [rec for fid, rec in refrs if fid in partners or rec.get('XTEL.Door')]
+
+
 def _is_door_ref(rec: dict, door_fids) -> bool:
     """Is this REFR a teleport door, or a placement of a DOOR base?"""
     if rec.get('XTEL.Door'):
@@ -683,8 +690,8 @@ def gather_navm_jobs(by_type: dict, door_fids: set = None, master_export: dict =
 
     jobs = []
     blocks = _interior_blocks(cells)
-    all_refrs = _merged(by_type, master_export, 'REFR')
-    landings = landings_by_cell(all_refrs)
+    doors = _teleport_doors(by_type, master_export)
+    landings = landings_by_cell(doors)
     master_cells = {get_formid(c, 'FormID') for c in values_of(master_export, 'CELL')}
     for block in sorted(blocks):
         for sub in sorted(blocks[block]):
@@ -696,7 +703,7 @@ def gather_navm_jobs(by_type: dict, door_fids: set = None, master_export: dict =
     every_job = jobs + list(seedable.values())
     _attach_landings(every_job, landings,
                      {get_formid(c, 'FormID'): get_formid(c, 'ParentWRLD') for c in cells if get_formid(c, 'ParentWRLD')})
-    _attach_door_landings(every_job, landing_of_door(all_refrs))
+    _attach_door_landings(every_job, landing_of_door(doors))
     return jobs
 
 

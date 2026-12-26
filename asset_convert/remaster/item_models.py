@@ -8,7 +8,6 @@ import io
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
-from multiprocessing import cpu_count
 from pathlib import Path
 
 import numpy as np
@@ -30,7 +29,9 @@ from asset_convert.remaster.metal import GLOSS, HIGHLIGHT, REFLECTION, cube_map,
 from asset_convert.remaster.plans import Plans, in_groups, item_models
 from asset_convert.remaster.virtual_texture import VirtualTexture, is_virtual
 from asset_convert.sources import output_files
+from asset_convert.texture.dds_rgb import open_image
 from asset_convert.texture.image_transcode import encode_dds, encode_mips
+from core.worker_budget import worker_count
 from output_layout import plugin_out_root, record_dir
 
 #: All a model may hold to be redrawn, besides one Havok body: anything else moves, burns, or faces the camera.
@@ -86,7 +87,7 @@ def _mapped_glow(shape, folder: Path) -> float:
     file = folder / shape.bs_properties[0].texture_set.textures[2].decode('latin1').lower().replace(chr(92), '/')
     if not output_files.exists(file):
         return 1.0
-    image = np.asarray(Image.open(io.BytesIO(output_files.read_bytes(file))).convert('RGB')).max(2) / 255
+    image = np.asarray(open_image(io.BytesIO(output_files.read_bytes(file))).convert('RGB')).max(2) / 255
     places = np.array([(uv.u % 1, uv.v % 1) for uv in shape.data.uv_sets[0]])
     column, row = (places * (image.shape[1] - 1, image.shape[0] - 1)).astype(int).T
     return float(np.percentile(image[row, column], 90))
@@ -362,7 +363,7 @@ def build(remaster: Remaster, source: Path, folder: Path, models: dict) -> list:
     jobs = [(m, output_files.read_bytes(source / m), parts, {p.mesh: remaster.path(p.mesh) for p in parts}, looks, bad,
              source.parents[1], folder / 'meshes' / source.name, textures) for m, parts in found.items()]
     (folder / textures).mkdir(parents=True)
-    with ProcessPoolExecutor(max(1, cpu_count() - 1)) as pool:
+    with ProcessPoolExecutor(worker_count()) as pool:
         rows = list(pool.map(redraw, jobs))
         plain = pool.map(write_textures, (
             (key, look, {t.lower(): remaster.path(t) for t in look.textures}, folder / textures, side)

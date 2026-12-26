@@ -29,11 +29,11 @@ from pathlib import Path
 import version as version_info
 from asset_convert.sources import source_registry
 from core import gauntlet_option, run_log
-from core.python_cmd import python_cmd
+from core.python_cmd import names_args, python_cmd
 from core.gui.config import EXPORT_DIR, GLOBAL_ACTIONS, REPO_ROOT, STEPS, load_config, navmesh_pins_dir, run_process
 from core.phase_info import STEP_BY_BANNER
 from core.process_job import RC_CANCELLED
-from output_layout import BODY_SLOTS_PATCH, FINISHED_DIR_NAME, plugin_esm
+from output_layout import BODY_SLOTS_PATCH, DATA_ROOT, FINISHED_DIR_NAME, plugin_esm
 from tools.release.runtime_files import DIALOGUE_MENU, MOD_NAME, packaged_state
 
 # ---------------------------------------------------------------------------
@@ -396,12 +396,18 @@ def _cmd_convert_ui(session) -> list:
     return cmd + ([] if chosen["cursor"] else ["--no-cursor"])
 
 
-def _cmd_make_master(session) -> list:
-    """Flag the chosen plugins ESM, in dependency order."""
+def _master_plugins(session) -> list:
+    """The plugins to flag ESM, in dependency order: the chosen ones still converted; every converted one without a choice."""
     from core.gui.loadorder import default_master_plugins
 
-    cmd = _tool("tools", "esm", "make_master.py")
-    cmd += session.selection.master_plugins or default_master_plugins(session)
+    names = default_master_plugins(session)
+    chosen = {n.lower() for n in session.selection.master_plugins}
+    return [n for n in names if n.lower() in chosen or not chosen]
+
+
+def _cmd_make_master(session) -> list:
+    """Flag the chosen plugins ESM."""
+    cmd = _tool("tools", "esm", "make_master.py") + _master_plugins(session)
     return _with_out(cmd, session.output)
 
 
@@ -421,7 +427,8 @@ def _cmd_body_patch(session) -> list:
     """Build the body-slot patch for the chosen Skyrim plugins, always named: alone it covers Skyrim.esm only."""
     cmd = _with_out(_tool("convert.py") + ["--modify-body-meshes"], session.output)
     chosen = [n for n, on in session.selection.patch_plugins if on]
-    return cmd + (["--patch-plugins"] + chosen if chosen else [])
+    listed = names_args(chosen, DATA_ROOT / "temp" / "patch_plugins.txt")
+    return cmd + (["--patch-plugins"] + listed if chosen else [])
 
 
 #: Load-order action -> the function building its argv.
@@ -505,7 +512,7 @@ def global_is_current(session, key: str, last_stamp: dict) -> bool:
     except Exception:
         return False
     if key in _READ_BACK:
-        done = _all_flags_done(stamp)
+        done = _all_flags_done(stamp) or (key == "make_master" and not stamp)
         if done:
             last_stamp[key] = stamp
         return done
@@ -592,9 +599,9 @@ def _stamp_pack_lod(session) -> str:
 
 def _stamp_make_master(session) -> str:
     """Each selected plugin's ESM flag, read back off disk."""
-    from core.gui.loadorder import default_master_plugins, esm_flags
+    from core.gui.loadorder import esm_flags
 
-    names = session.selection.master_plugins or default_master_plugins(session)
+    names = _master_plugins(session)
     flags = esm_flags(session, names)
     return SEP.join(f"{n}:{'?' if flags[n] is None else int(flags[n])}" for n in names)
 
@@ -612,16 +619,6 @@ def lod_plugins(session) -> list:
     """The plugins Create LOD reads, in order: the confirmed choice, else every converted one."""
     from core.gui.loadorder import default_lod_plugins
     return list(session.selection.lod_plugins or default_lod_plugins(session))
-
-
-def lod_sources(session) -> tuple:
-    """(worldspaces Create LOD bakes, plugins it reads their land from: the owners and every plugin adding to one)."""
-    from asset_convert.lod.sibling_lod import merge_worldspaces, owner_map, worldspaces_by_plugin
-    names, out = lod_plugins(session), session.out_root()
-    by_plugin = worldspaces_by_plugin(names, EXPORT_DIR, out)
-    worlds = set(session.selection.lod_worldspaces or merge_worldspaces(names, by_plugin))
-    owners = {owner for owner in owner_map(worlds, names, EXPORT_DIR, out).values() if owner}
-    return worlds, sorted(owners | {n for n in names if worlds & set(by_plugin.get(n, ()))})
 
 
 def _lod_extra(session) -> list:

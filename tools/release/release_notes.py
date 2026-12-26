@@ -24,7 +24,7 @@ from pathlib import Path
 
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import DATA_ROOT
-from version import STEP_KEYS
+from version import CHECKLIST_HEADING, STEP_KEYS, scoped_label, split_label
 
 SCRIPT_DIR = Path(__file__).resolve().parent.parent.parent
 #: Where git runs: this checkout, or the checkout a development TESRACT.exe (no .git of its own) reads data from.
@@ -38,6 +38,9 @@ STEP_ORDER = [label for _key, label in STEP_KEYS]
 #: What a packer change re-runs: any producing step ends in a pack, and every plugin with archives has this one.
 REPACK_STEPS = ["5. Import"]
 
+#: Redguard's exporter writes its own meshes, sounds and scripts, so every converting step reads its output.
+REDGUARD_STEPS = ["1. Export", "2. Meshes", "4. Creatures", "5. Import", "6. Sounds", "7. Scripts"]
+
 #: The standalone LOD mod's packager, added only when its one producing step fires.
 LOD_PACKAGING_STEP = "Pack LOD"
 LOD_PRODUCING_STEP = "Create LOD"
@@ -47,6 +50,7 @@ RULES: list[tuple[str, list[str]]] = [
     (r"\.md$",                    []),
     (r"^tes4_export/redguard_overhaul[._]", []),
     (r"^assets/",                 []),
+    (r"^tes4_export/\w*redguard",  REDGUARD_STEPS),
     (r"^tes4_export/",            ["1. Export", "5. Import"]),
     (r"^tes5_import/",            ["5. Import"]),
     (r"^script_convert/",         ["7. Scripts"]),
@@ -54,29 +58,53 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^navmesh_pins/",           ["5. Import"]),
 
     (r"^asset_convert/remaster/",              ["8. Remastered Items"]),
-    (r"^asset_convert/(?:\w+/)*bsa_extract\.py",        ["1. Export"]),
+    (r"^asset_convert/audio/door_sounds\.py", ["5. Import"]),
+    (r"^asset_convert/audio/mp3_length\.py", ["5. Import", "7. Scripts"]),
+    (r"^asset_convert/audio/(voice_races|music_convert)\.py", ["5. Import", "6. Sounds"]),
+    (r"^asset_convert/audio/morrowind_voice\.py", ["1. Export", "6. Sounds"]),
+    (r"^asset_convert/audio/|^asset_convert/(video(_redguard)?|bink_file)\.py", ["6. Sounds"]),
+    (r"^asset_convert/speedtree/", ["3. SpeedTrees"]),
+    (r"^asset_convert/lod/bake_record\.py", []),
+    (r"^asset_convert/lod/mesh_decimate\.py", ["2. Meshes", "Create LOD"]),
+    (r"^asset_convert/texture/landscape_normals\.py", ["2. Meshes", "Create LOD"]),
+    (r"^asset_convert/havok/(kf_decode|hkx_skeleton|hkx_ragdoll\w*|ragdoll_\w+|hkx_animobject|clip_retarget|"
+     r"gun_anim_falloutnv|gun_vocabulary_falloutnv)\.py", ["2. Meshes", "4. Creatures"]),
+    (r"^asset_convert/havok/(behavior_vocabulary|creature_sounds|npc_anim_table|thrown_morrowind)\.py",
+     ["4. Creatures", "5. Import"]),
+    (r"^asset_convert/havok/", ["4. Creatures"]),
+    (r"^asset_convert/character/(face_bake|face_paint|face_skin|face_stage|faces|facegen_ctl|race_skin_falloutnv)\.py",
+     ["5. Import"]),
+    (r"^asset_convert/character/(face_heads|facegen_\w+)\.py", ["2. Meshes", "5. Import"]),
+    (r"^asset_convert/sources/(mod_ingest|archive|source_registry|load_order_files|stage_stamp)\.py", []),
+    (r"^asset_convert/sources/(export_sources|bsa_extract\w*)\.py", ["1. Export"]),
+    (r"^asset_convert/sources/referenced_sounds\.py", ["6. Sounds"]),
+    (r"^asset_convert/sources/tes3_chain\.py", ["5. Import"]),
     (r"^asset_convert/(?:\w+/)*(spt_\w+|flipbook)\.py", ["3. SpeedTrees"]),
     (r"^asset_convert/(?:\w+/)*(creature_pipeline|hkx_\w+|animation_data|"
      r"extract_skeleton_bones|kf_decode|kf_writer)\.py",
                                                ["4. Creatures"]),
     (r"^asset_convert/generated/",             ["4. Creatures"]),
-    (r"^asset_convert/(?:\w+/)*(audio_converter)\.py",  ["6. Sounds"]),
-    (r"^asset_convert/(?:\w+/)*(sibling_lod|lod_gen|lod_far_gen|terrain_lod|"
-     r"terrain_lod_textures|landscape_normals)\.py",
-                                               ["Create LOD"]),
     (r"^asset_convert/(?:\w+/)*worldmap_clouds\.py",    ["5. Import", "Create LOD"]),
+    (r"^asset_convert/lod/", ["Create LOD"]),
     (r"^asset_convert/(?:\w+/)*(body_slots|mesh_cut)\.py", ["2. Meshes", "Body Slot Patch"]),
     (r"^tools/creature/patch_body_slots\.py",           ["Body Slot Patch"]),
     (r"^asset_convert/(?:\w+/)*skin_replacement\.py",   ["2. Meshes", "Body Slot Patch"]),
-    (r"^asset_convert/(?:\w+/)*(bsa_pack|bsa_write)\.py", REPACK_STEPS),
+    (r"^asset_convert/(?:\w+/)*(bsa_pack|bsa_write|mod_pack)\.py", REPACK_STEPS),
     (r"^asset_convert/(?:\w+/)*texture_prune\.py",      ["2. Meshes"]),
     (r"^asset_convert/(?:\w+/)*skyrim_assets\.py",
                                                ["2. Meshes", "4. Creatures",
                                                 "Body Slot Patch"]),
+    (r"^asset_convert/ui/journal_patch\.py$", []),
+    (r"^asset_convert/ui/(?:item_icons|scope_falloutnv|avm1)\.py$", ["5. Import", "Package SKSE Mod"]),
     (r"^asset_convert/ui/(?:ui_menus|ui_cursor|swf)\.py$", ["Convert Oblivion UI"]),
+    (r"^asset_convert/ui/(?!book_inam|__init__)", ["Package SKSE Mod"]),
     (r"^asset_convert/(?:\w+/)*",                       ["2. Meshes"]),
 
-    (r"^native/.*\.txt$|^native/src/launcher/", []),
+    (r"^native/.*\.txt$|^native/src/launcher/|^native/build\.py$|^native/\.gitignore$", []),
+    (r"^native/(src/|dist/_)navgrow", ["5. Import"]),
+    (r"^native/(src/|dist/_)bink", ["6. Sounds"]),
+    (r"^native/(src/|dist/_)speedtree", ["3. SpeedTrees"]),
+    (r"^native/(src/|dist/_)headfit", ["2. Meshes"]),
     (r"^native/",                 ["2. Meshes", "4. Creatures", "Create LOD"]),
     (r"^convert_pipeline\.py$",   ["CONVERT"]),
     (r"^convert\.py$",            []),
@@ -99,6 +127,7 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^\.github/",               []),
     (r"^\.claude/|^\.vscode/",    []),
     (r"^TESGameSelect/",          ["Package Start Mod"]),
+    (r"^tes_runtime/(?:.*/testdata/|.*_test\.cpp$)", []),
     (r"^tes_runtime/",            ["Package SKSE Mod"]),
     (r"^preflight\.py$|^convert_cli\.py$|^source_paths\.py$", []),
     (r"^requirements\.txt$",      []),
@@ -108,6 +137,16 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^[^/]+\.code-workspace$", []),
     (r"^TES Auto-Convert\.cmd$|^skyb_retarget/", []),
 ]
+
+#: (path regex, the one plugin its files change). See: docs/commentary/version_upgrade_planning.md#scoped-steps
+SCOPES: list[tuple[str, str]] = [
+    (r"^navmesh_pins/(.+)\.json$", r"\1"),
+    (r"^tes4_export/\w*redguard|^tes5_import/(\w+/)*redguard|^asset_convert/video_redguard\.py$", "Redguard.esm"),
+]
+
+#: Each step's percent of a full conversion. See: docs/commentary/version_upgrade_planning.md#update-size
+SHARES = {"1. Export": 1, "2. Meshes": 29, "3. SpeedTrees": 1, "4. Creatures": 8, "5. Import": 25, "6. Sounds": 17,
+          "7. Scripts": 1, "Create LOD": 18}
 
 #: The pipeline file whose phase functions the step mapper reads.
 PIPELINE_FILE = "convert_pipeline.py"
@@ -374,22 +413,28 @@ def _rule_steps(mapped: list[str], convert_steps: list[str] | None) -> list[str]
     return [] if "GUI" in mapped else mapped
 
 
-def _with_packaging(steps: set[str]) -> list[str]:
-    """`steps` plus the packaging they imply, in GUI order."""
+def scope_of(path: str) -> str | None:
+    """The one plugin a change to `path` reaches; None when it reaches every plugin."""
+    p = path.replace("\\", "/")
+    return next((m.expand(plugin) for pattern, plugin in SCOPES if (m := re.search(pattern, p))), None)
+
+
+def _with_packaging(steps: dict[str, set]) -> list[str]:
+    """`steps` ({step: its files' scopes}) plus the packaging they imply, as checklist labels in GUI order."""
     if LOD_PRODUCING_STEP in steps:
-        steps.add(LOD_PACKAGING_STEP)
-    return [s for s in STEP_ORDER if s in steps]
+        steps[LOD_PACKAGING_STEP] = {None}
+    return [s if None in steps[s] else scoped_label(s, steps[s]) for s in STEP_ORDER if s in steps]
 
 
 def steps_for_paths(paths: list[str],
                     convert_steps: list[str] | None = None,
                     ) -> tuple[list[str], list[str], bool]:
-    """→ (ordered steps to re-run, paths no rule matched, gui_only_change).
+    """→ (ordered checklist labels, paths no rule matched, gui_only_change).
 
     `convert_steps` is `convert_py_steps`'s answer; None means every step.
     `gui_only_change` is True when the GUI changed but no conversion output did.
     """
-    steps: set[str] = set()
+    steps: dict[str, set] = {}
     unmatched: list[str] = []
     gui_touched = False
     for path in paths:
@@ -398,7 +443,8 @@ def steps_for_paths(paths: list[str],
             unmatched.append(path.replace("\\", "/"))
             continue
         gui_touched |= "GUI" in mapped
-        steps.update(_rule_steps(mapped, convert_steps))
+        for step in _rule_steps(mapped, convert_steps):
+            steps.setdefault(step, set()).add(scope_of(path))
     return _with_packaging(steps), unmatched, (gui_touched and not steps)
 
 
@@ -414,22 +460,30 @@ def _commit_lines(rev_from: str | None, commits: list[tuple[str, str]]) -> list[
     return [head, "", *body, ""]
 
 
-def _empty_checklist_line(gui_only: bool, unmatched: list[str]) -> str:
-    """What the checklist says when no step is owed."""
-    if gui_only:
-        return "  (none -- GUI-only change; relaunch the GUI, no re-run needed)"
-    if unmatched:
-        return "  (none matched -- see the unmapped paths below)"
-    return "  (none -- no conversion code changed)"
+def _percent(steps: list[str], plugin: str = "") -> int:
+    """The share of a full conversion that `steps` cost `plugin` ("": a plugin no step is scoped to)."""
+    return sum(SHARES.get(label, 0) for label, only in map(split_label, steps) if not only or plugin in only)
 
 
-def _step_lines(steps: list[str], gui_only: bool, unmatched: list[str],
-                causes: list[str]) -> list[str]:
-    """The checklist block that version.py parses back, plus why every step fired."""
-    lines = ["Steps to re-run in the GUI:", ""]
-    lines += [f"  [x] {step}" for step in steps]
+def _size_text(percent: int) -> str:
+    """`percent` of a full conversion in words."""
+    return f"about {percent}%" if percent >= 5 else "under 5%"
+
+
+def size_line(steps: list[str]) -> str:
+    """The notes' one line on how long updating takes. See: docs/commentary/version_upgrade_planning.md#update-size"""
+    every = _percent(steps)
+    named = sorted({name for step in steps for name in split_label(step)[1]})
+    more = [f"{name}: {_size_text(size)}" for name in named if (size := _percent(steps, name)) > every]
     if not steps:
-        lines.append(_empty_checklist_line(gui_only, unmatched))
+        return "Converted games need no updating."
+    extra = f" ({', '.join(more)})" if more else ""
+    return f"Updating a converted game takes {_size_text(every)} of the time of a full conversion{extra}."
+
+
+def _step_lines(steps: list[str], causes: list[str]) -> list[str]:
+    """The checklist block that version.py parses back, plus why every step fired."""
+    lines = [CHECKLIST_HEADING, "", *(f"  [x] {step}" for step in steps)]
     if causes:
         lines += ["", "  Every step, because of: " + ", ".join(causes)]
     return lines
@@ -454,14 +508,16 @@ def _live_changes(rev_from: str | None, rev_to: str) -> tuple[list[str], list[st
 
 
 def build_notes(tag: str | None, rev_from: str | None, rev_to: str) -> str:
-    """The full tag message: title, commit list, step checklist, unmapped paths."""
+    """The full tag message: title, commits, how long updating takes, and, in an HTML comment, the app's checklist.
+
+    See: docs/commentary/version_upgrade_planning.md#hidden-checklist
+    """
     paths, convert_steps = _live_changes(rev_from, rev_to)
-    steps, unmatched, gui_only = steps_for_paths(paths, convert_steps)
+    steps, unmatched, _gui_only = steps_for_paths(paths, convert_steps)
     lines = [f"Release {tag}" if tag else "Release notes", ""]
     lines += _commit_lines(rev_from, commits_between(rev_from, rev_to))
-    lines += _step_lines(steps, gui_only, unmatched,
-                         all_steps_causes(paths, convert_steps))
-    lines += _unmatched_lines(unmatched)
+    lines += [size_line(steps), "", "<!--", *_step_lines(steps, all_steps_causes(paths, convert_steps)),
+              *_unmatched_lines(unmatched), "-->"]
     return "\n".join(lines) + "\n"
 
 

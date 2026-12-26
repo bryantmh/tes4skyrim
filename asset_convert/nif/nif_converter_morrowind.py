@@ -36,6 +36,7 @@ from asset_convert.nif.door_anim_morrowind import (LOAD_DOOR_REACH,
 from asset_convert.nif.door_plan import door_needs_reach, mesh_is_door
 from asset_convert.nif.fixture_plan import latched_fixture, mesh_is_fixture, mesh_is_moved, mesh_takes_moved_twin, mesh_uses_anim
 from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies
+from asset_convert.nif.flipbook_morrowind import mark_flipbook
 from asset_convert.nif.nif_materials_morrowind import (
     havok_material, own_material, sample_materials)
 from asset_convert.nif.nif_passes import add_bsx_flags
@@ -64,7 +65,7 @@ _FIRST_CHILD_ONLY = ('NiSwitchNode', 'NiFltAnimationNode')
 
 #: Legacy nodes Skyrim has no RTTI for, rewritten as a plain NiNode.
 _REWRITE_AS_NINODE = ('NiBSAnimationNode', 'NiBSParticleNode',
-                      'NiCollisionSwitch')
+                      'NiCollisionSwitch', 'NiSortAdjustNode', 'NiFltAnimationNode')
 
 #: Subtree collides only when this NiAVObject flag is set on a collision switch.
 _ACTIVE_COLLISION_FLAG = 0x0020
@@ -527,8 +528,8 @@ def strip_helper_nodes(root, stats=None) -> int:
 def _as_ni_node(block):
     """A plain NiNode carrying everything `block` held as a NiNode.
 
-    The legacy types add no fields of their own, so copying the NiNode
-    attributes is lossless.
+    Only NiSortAdjustNode adds a field, its sorting mode, which Skyrim has no
+    use for; for the others copying the NiNode attributes is lossless.
     """
     node = NifFormat.NiNode()
     node.name = block.name
@@ -579,6 +580,8 @@ def convert_legacy_nodes(data, stats=None) -> int:
                 node._mw_no_collision = True
             if name == 'NiBSAnimationNode' and block.flags & _AUTOPLAY_FLAG:
                 node._mw_autoplay = True
+            if name == 'NiFltAnimationNode':
+                mark_flipbook(block, node)
             replaced[id(block)] = (block, node)
     if not replaced:
         return 0

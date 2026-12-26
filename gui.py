@@ -16,10 +16,12 @@ from core.no_wmi import skip_wmi
 skip_wmi()
 
 import argparse
+import ctypes
 import importlib.util
 import os
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
@@ -50,6 +52,12 @@ __all__ = [
 ]
 
 
+def _message(text: str) -> None:
+    """Show `text` in a plain Windows box, for when there is no window of ours to say it."""
+    if sys.platform == "win32":
+        ctypes.windll.user32.MessageBoxW(None, text, "TESRACT", 0x10)
+
+
 def gui_main():
     """Build the converter window and run it; returns an exit code.
 
@@ -59,17 +67,21 @@ def gui_main():
     if importlib.util.find_spec("slint") is None:
         text = f"The window needs Slint, which {sys.executable} lacks.\n\npip install -r requirements.txt"
         print(f"ERROR: {text}")
-        if sys.platform == "win32":
-            import ctypes
-            ctypes.windll.user32.MessageBoxW(None, text, "TESRACT", 0x10)
+        _message(text)
         return 1
     set_app_id()
     splash = Splash()
     splash.show()
-    from core.gui.window import run_window
+    try:
+        from core.gui.window import run_window
 
-    create_pool_job()
-    return run_window(splash)
+        create_pool_job()
+        return run_window(splash)
+    except Exception:
+        report = traceback.format_exc()
+        print(report, file=sys.stderr)
+        _message(f"TESRACT could not start.\n\n{report[-1500:]}\nPress Ctrl+C to copy this message.")
+        return 1
 
 
 def _relaunch_windowless() -> bool:

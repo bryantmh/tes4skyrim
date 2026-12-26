@@ -1,6 +1,7 @@
 """Cross-reference graph for TES4 FormID/EditorID/Script lookups."""
 
 import mmap
+from bisect import bisect_left
 import os
 import re
 import sys
@@ -415,6 +416,8 @@ class CrossRefGraph:
         self.record_type: dict[str, str] = {}
         #: Record FormID -> Model.MODL as authored, so the converter can ask the converted mesh about its physics.
         self.record_model: dict[str, str] = {}
+        #: (sizes of the tables it was made from, sorted CELL EditorIDs) of `_cell_names`.
+        self.cell_names: tuple = (None, [])
         #: CELL FormID -> (is_interior, parent WRLD FormID, grid X, grid Y), for get_cell_family's exteriors.
         self.cell_geom: dict[str, tuple] = {}
         #: BOOK records with an ENAM: written as SCRL, so `Book` would not bind.
@@ -735,18 +738,22 @@ class CrossRefGraph:
         Returns the matching EditorIDs (original case), the exact-name match
         first so a single-cell result keeps its identity.  Empty if unknown.
         """
-        low = cell_name.lower()
-        fids = self.record_type
-        out = []
-        for edid_low, fid in self.edid_to_formid.items():
-            if not edid_low.startswith(low):
-                continue
-            if fids.get(fid, '') != 'CELL':
-                continue
-            out.append(self.formid_to_edid.get(fid, ''))
+        low, names, out = cell_name.lower(), self._cell_names(), []
+        for at in range(bisect_left(names, low), len(names)):
+            if not names[at].startswith(low):
+                break
+            out.append(self.formid_to_edid.get(self.edid_to_formid[names[at]], ''))
         out = [e for e in out if e]
         out.sort(key=lambda e: (e.lower() != low, e.lower()))
         return out
+
+    def _cell_names(self) -> list:
+        """Every CELL's lowercased EditorID, sorted; made again when the graph has taken in more records."""
+        size = len(self.edid_to_formid), len(self.record_type)
+        if self.cell_names[0] != size:
+            self.cell_names = size, sorted(low for low, fid in self.edid_to_formid.items()
+                                           if self.record_type.get(fid) == 'CELL')
+        return self.cell_names[1]
 
     def split_cell_family(self, cell_name: str) -> tuple:
         """get_cell_family split into (interior EditorIDs, exterior grid keys).

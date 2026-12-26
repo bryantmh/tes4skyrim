@@ -15,10 +15,12 @@ from asset_convert.sources import mod_ingest, source_registry
 from core.gui.config import EXPORT_DIR, scan_plugins
 from core.plugin_masters import get_masters_from_binary
 from output_layout import record_dir
-from source_paths import resolve_plugin_path
+from source_paths import is_skyrim_plugin, resolve_plugin_path
 
 #: Missing masters named in the warning before it says "and N more".
 MAX_NAMED_MASTERS = 6
+ALREADY_SKYRIM = ("{} is already made for Skyrim or a later game, so there is nothing to convert. "
+                  "Install it with your mod manager.")
 
 # ---------------------------------------------------------------------------
 #  Reading a mod
@@ -33,10 +35,7 @@ def _staged_plugins(manifest, tmp) -> list:
                 for rel in manifest.plugins]
     members = [f"{root}/{rel}".lstrip('/') for rel in manifest.plugins
                for root in (manifest.payload_root or [''])]
-    try:
-        archive_io.extract_all(manifest.path, tmp, members=members)
-    except Exception:
-        return []
+    archive_io.extract_all(manifest.path, tmp, members=members)
     out = []
     for rel in manifest.plugins:
         want = Path(rel).name.lower()
@@ -48,13 +47,19 @@ def _staged_plugins(manifest, tmp) -> list:
 
 
 def masters_by_plugin(manifest) -> dict:
-    """{plugin member: [masters outside the mod]}, read with one extraction of the archive."""
+    """{plugin member: [masters outside the mod]}, read with one extraction of the archive.
+
+    Raises IngestError when every plugin is already made for Skyrim (or a later game).
+    """
     if not manifest.plugins:
         return {}
     own = {Path(p).name.lower() for p in manifest.plugins}
     out = {}
     with tempfile.TemporaryDirectory(prefix="tesconv_mast_") as tmp:
-        for rel, target in _staged_plugins(manifest, tmp):
+        staged = _staged_plugins(manifest, tmp)
+        if staged and all(is_skyrim_plugin(target) for _rel, target in staged):
+            raise mod_ingest.IngestError(ALREADY_SKYRIM.format(manifest.path.name))
+        for rel, target in staged:
             try:
                 out[rel] = [m for m in get_masters_from_binary(str(target)) if m.lower() not in own]
             except Exception:
@@ -185,11 +190,12 @@ class ImportPick:
 # ---------------------------------------------------------------------------
 
 def added_mods() -> list:
-    """Every added mod as {'id', 'label', 'plugins', 'asset_only', 'entry'}, newest first."""
+    """Every added mod as {'id', 'label', 'plugins', 'asset_only', 'entry'}, newest first; a plugin deleted from the
+    mod's folder is left out while the folder still has another."""
     out = []
     for gid, label, plugs in source_registry.groups(EXPORT_DIR):
         entry = source_registry.get(EXPORT_DIR, plugs[0]) or {} if plugs else {}
-        out.append({"id": gid, "label": label, "plugins": plugs,
+        out.append({"id": gid, "label": label, "plugins": source_registry.present_plugins(EXPORT_DIR, plugs) or plugs,
                     "asset_only": bool(entry) and not entry.get("plugin"), "entry": entry})
     return out
 

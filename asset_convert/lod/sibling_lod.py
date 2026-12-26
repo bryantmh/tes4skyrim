@@ -37,6 +37,7 @@ import struct
 from pathlib import Path
 
 from asset_convert.lod.terrain_lod import shipped_lod_worldspaces
+from core.load_order import plugins_txt
 from core.plugin_masters import export_source
 from core.worldspace_names import converted_worldspace_edid
 from core.plugin_masters import masters_first
@@ -294,31 +295,8 @@ def converted_plugins(out_root: Path) -> list[str]:
 
 
 def plugins_txt_order() -> list[str]:
-    """Plugin names in the user's real Skyrim load order, or [] if unavailable.
-
-    `%LOCALAPPDATA%/Skyrim Special Edition/plugins.txt` is what the game itself
-    reads, so it is the only authoritative answer to "which of these two wins".
-    Names are returned verbatim and in file order; the leading `*` (active
-    flag) is stripped, and inactive entries are kept because they still record
-    a position the user chose.
-    """
-    plugins_txt = (Path(os.environ.get("LOCALAPPDATA", ""))
-                   / "Skyrim Special Edition" / "plugins.txt")
-    if not plugins_txt.exists():
-        return []
-    order: list[str] = []
-    try:
-        with open(plugins_txt, "r", encoding="utf-8-sig", errors="replace") as fh:
-            for raw in fh:
-                line = raw.strip()
-                if not line or line.startswith("#"):
-                    continue
-                name = line.lstrip("*").strip()
-                if name and name not in order:
-                    order.append(name)
-    except OSError:
-        return []
-    return order
+    """Plugin names in the user's real Skyrim load order, inactive ones included; [] if unavailable."""
+    return [name for name, _active in plugins_txt()]
 
 
 def _master_rank(names: list[str], export_root: Path) -> dict[str, int]:

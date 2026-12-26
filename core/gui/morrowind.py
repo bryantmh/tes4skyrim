@@ -18,7 +18,8 @@ from asset_convert.ui.menu_art import (ICONS_FALLOUT, ICONS_MORROWIND, ICONS_OBL
                                        STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM, available, resolve)
 from core.chargen_source import CHARGEN_SOURCE_KEY, candidates, chosen_source
 from core.python_cmd import python_cmd
-from core.gui.config import EXPORT_DIR, REPO_ROOT
+from convert_cli import PATCH_STEPS
+from core.gui.config import EXPORT_DIR, REPO_ROOT, STEPS
 from core.plugin_masters import get_masters_from_binary
 from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA
 from tes4_export.morroblivion import MORROBLIVION_PREFIX, morroblivion_exports
@@ -40,8 +41,6 @@ MODES = (
 )
 #: The plugin whose export hybrid mode borrows Morroblivion's assets from.
 MORROBLIVION_ESM = "Morrowind_ob.esm"
-#: The lane key of the run that exports Morroblivion for hybrid mode.
-HYBRID_EXPORT_STEP = "hybrid_export"
 #: The mode the menus mark as recommended.
 RECOMMENDED = SOURCE_HYBRID
 #: conversion_config.json key: True once the user answered the mode question in this GUI.
@@ -205,10 +204,11 @@ def missing_patch_sources(data_dir: str) -> list:
     return source_paths(data_dir, PATCH_SOURCES)[1]
 
 
-def patch_cmd(session, data_dir: str) -> list:
-    """The command that builds the compatibility patch."""
-    return python_cmd(REPO_ROOT / "convert.py", "--build-morrowind-patch", data_dir,
-                      "--output-dir", session.out_root())
+def patch_items(session, data_dir: str) -> list:
+    """`RunView.start_commands`' items for building the compatibility patch: its steps, in its one command."""
+    cmd = python_cmd(REPO_ROOT / "convert.py", "--build-morrowind-patch", data_dir, "--output-dir", session.out_root())
+    return [(label.split(". ", 1)[-1], cmd, key, [PATCH_NAME]) for key, _flag, label, *_r in STEPS
+            if key.rstrip("_") in PATCH_STEPS]
 
 
 def morroblivion_dir() -> str:
@@ -223,13 +223,14 @@ def add_morroblivion_dir(picked: str) -> str:
     return folder
 
 
-def hybrid_export_cmd(session, data_dir: str) -> list:
-    """Export Morrowind_ob.esm from `data_dir`, with its masters that have no export yet:
-    all hybrid mode borrows from. See: docs/commentary/tes4_export_morrowind.md#hybrid-mode"""
+def hybrid_export_item(session, data_dir: str) -> tuple:
+    """`RunView.start_commands`' item exporting Morrowind_ob.esm from `data_dir`, with its masters that have no export
+    yet: all hybrid mode borrows from. See: docs/commentary/tes4_export_morrowind.md#hybrid-mode"""
     masters = [m for m in get_masters_from_binary(os.path.join(data_dir, MORROBLIVION_ESM))
                if not source_registry.record_dir(str(EXPORT_DIR), m).is_dir()]
-    return python_cmd(REPO_ROOT / "convert.py", "-f", *masters, MORROBLIVION_ESM, "--export-only",
-                      "--data-dir", data_dir, "--output-dir", session.out_root())
+    cmd = python_cmd(REPO_ROOT / "convert.py", "-f", *masters, MORROBLIVION_ESM, "--export-only",
+                     "--data-dir", data_dir, "--output-dir", session.out_root())
+    return f"Export {MORROBLIVION_ESM}", cmd, "export", [*masters, MORROBLIVION_ESM]
 
 
 # ---------------------------------------------------------------------------

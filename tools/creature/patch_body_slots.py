@@ -35,6 +35,7 @@ sys.path.insert(0, _REPO_ROOT)
 import tools.esm.tes5_esm_reader as t5r
 from asset_convert import paths
 from asset_convert.character.body_slots import SECTIONS, SPLIT_STEMS, split_mesh_path, write_split_meshes
+from core.python_cmd import read_names
 from output_layout import BODY_SLOTS_PATCH
 from tes4_export.derived_formids import derive_unique
 from tes5_import.base.writer import (
@@ -51,9 +52,11 @@ from tools.creature.formid_layout import formid_tops, remap
 from tools.creature.patch_gauntlets import GauntletSplit, LoadOrder
 from tools.creature.patch_models import WORN
 from tools.creature.patch_records import (PATCH_LOCAL, Source, biped_flags, header_masters, load_string_tables, localized,
-                                         merged_id, merged_refs, with_biped_flags, zstring)
+                                         master_map,                                         merged_id, merged_refs, with_biped_flags, zstring)
 from tools.creature.patch_sleeves import split_sleeve_models
 
+#: Letters of plugin names the patch's description holds; a field ends at 65,535 bytes.
+LONGEST_LIST = 4000
 #: Header author of the conversion's own plugins, which already use the layout.
 CONVERTER_AUTHOR = 'TES4-to-TES5 Converter'
 
@@ -158,12 +161,27 @@ def _is_converted(header) -> bool:
 
 def _merged_masters(plugins: list) -> list:
     """Every plugin's masters and the plugin itself, each after its own masters."""
-    merged = []
+    merged = {}
     for path, header in plugins:
         for name in header_masters(header) + [os.path.basename(path)]:
-            if name not in merged:
-                merged.append(name)
-    return merged
+            merged.setdefault(name.lower(), name)
+    return list(merged.values())
+
+
+def _patched_plugins(input_paths: list) -> list:
+    """[(path, header)] of the plugins the patch covers: readable, and not already in the layout."""
+    plugins = []
+    for path in input_paths:
+        try:
+            header = t5r.read_header(path)
+        except (OSError, ValueError, struct.error) as exc:
+            print(f'  WARNING: {os.path.basename(path)} cannot be read ({exc}) -- skipped')
+            continue
+        if _is_converted(header):
+            print(f'{os.path.basename(path)}: a converted plugin, already in the layout -- skipped')
+        else:
+            plugins.append((path, header))
+    return plugins
 
 
 def _resolve(plugins: list, merged: list, language: str) -> tuple:
@@ -171,9 +189,7 @@ def _resolve(plugins: list, merged: list, language: str) -> tuple:
     resolved, skins = {}, set()
     for path, _header in plugins:
         header, records, localized = t5r.read_tes5_file(path, parse_types=_READ_TYPES)
-        own = header_masters(header)
-        to_merged = {i: merged.index(m) for i, m in enumerate(own)}
-        to_merged[len(own)] = merged.index(os.path.basename(path))
+        to_merged = master_map(header_masters(header) + [os.path.basename(path)], merged)
         tables = load_string_tables(path, language) if localized else {}
         for rec in records:
             if rec.type in EXTRAS:
@@ -362,28 +378,22 @@ def _pack_header(masters: list, num_records: int, next_object_id: int, esl: bool
     return pack_record('TES4', 0, FLAG_ESL if esl else 0, subs, FORM_VERSION_SSE)
 
 
-def patch_plugins(input_paths: list, output_path: str, language: str = 'english',
-                  esl: bool = True, meshes_root=None, gauntlets: bool = False) -> int:
+def patch_plugins(input_paths: list, output_path: str, language: str = 'english', esl: bool = True, meshes_root=None,
+                  gauntlets: bool = False, folders: list = None) -> int:
     """Write ONE body-slot patch over `input_paths` (load order); how many records it holds.
 
     `meshes_root`: the folder the sleeves' and gauntlets' models are written under, neither split without it. A patch
     that splits the `gauntlets` is never light: a light plugin has too few ids for its records to keep theirs in every
-    rebuild.
+    rebuild. `folders`: where the game's files are, winner first (default: the first plugin's folder).
     """
-    plugins = []
-    for path in input_paths:
-        header = t5r.read_tes5_file(path, parse_types=set())[0]
-        if _is_converted(header):
-            print(f'{os.path.basename(path)}: a converted plugin, already in the layout -- skipped')
-        else:
-            plugins.append((path, header))
+    plugins = _patched_plugins(input_paths)
     merged = _merged_masters(plugins)
     resolved, skins = _resolve(plugins, merged, language)
     patch = _Patch(resolved, len(merged))
     added = patch.split_skins()
     rearmatured = patch.rearmature(added)
     done = _skin_parts(resolved, skins) | set(added) | rearmatured
-    files = os.path.dirname(input_paths[0]), [os.path.basename(path) for path in input_paths], meshes_root
+    files = folders or os.path.dirname(input_paths[0]), [os.path.basename(path) for path in input_paths], meshes_root
     if gauntlets:
         split = GauntletSplit(patch, LoadOrder(plugins, merged, language))
         split.choose(done, *files)
@@ -401,7 +411,7 @@ def patch_plugins(input_paths: list, output_path: str, language: str = 'english'
     next_id = max([patch.next_id] + [(int(fid, 16) & 0xFFFFFF) + 1 for fid in patch.minted])
     out = _pack_header(masters, count_records_and_groups(groups), next_id, esl and not gauntlets,
                        'TES4 conversion body-slot patch over '
-                       + ', '.join(os.path.basename(p) for p, _h in plugins) + '.')
+                       + ', '.join(os.path.basename(p) for p, _h in plugins)[:LONGEST_LIST] + '.')
     out += groups
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     with open(output_path, 'wb') as f:
@@ -415,6 +425,8 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plugins', nargs='+', help='TES5 plugins to patch, in load order')
+    parser.add_argument('--data-folders', nargs='+', default=None,
+                        help="the folders the game reads, winner first (default: the first plugin's)")
     parser.add_argument('-o', '--output', default=None,
                         help=f'patch path (default: output/<finished mods>/{BODY_SLOTS_PATCH}.esp)')
     parser.add_argument('--meshes-root', default=None,
@@ -425,6 +437,7 @@ def main():
     parser.add_argument('--split-gauntlets', action='store_true',
                         help='also split gauntlets into a left and a right item; needs --meshes-root')
     args = parser.parse_args()
+    args.plugins = read_names(args.plugins)
     if args.split_gauntlets and not args.meshes_root:
         parser.error('--split-gauntlets needs --meshes-root')
     missing = [p for p in args.plugins if not os.path.exists(p)]
@@ -436,7 +449,8 @@ def main():
         print(f'{len(written)} split skin meshes written under {args.meshes_root}')
     out = args.output or os.path.join(paths.OUTPUT, BODY_SLOTS_PATCH, f'{BODY_SLOTS_PATCH}.esp')
     patch_plugins(args.plugins, out, language=args.language, esl=not args.no_esl,
-                  meshes_root=args.meshes_root, gauntlets=args.split_gauntlets)
+                  meshes_root=args.meshes_root, gauntlets=args.split_gauntlets,
+                  folders=args.data_folders and read_names(args.data_folders))
     return 0
 
 

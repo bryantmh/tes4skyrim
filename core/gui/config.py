@@ -31,7 +31,7 @@ import os
 from pathlib import Path
 
 from asset_convert.sources import source_files
-from core import process_job
+from core import json_files, load_order, process_job, settings_file
 from core.collision_options import default_for_plugin as _two_sided_default
 from core.run_log import DEFAULT_RUNS_KEPT
 from core.subprocess_flags import configure_multiprocessing
@@ -40,7 +40,7 @@ from output_layout import DATA_ROOT, MANIFEST_SUFFIX, asset_root, ledger_files
 #: The repo root: this file is `<root>/core/gui/config.py`.
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-CONFIG_FILE = DATA_ROOT / "conversion_config.json"
+CONFIG_FILE = settings_file.SETTINGS_FILE
 EXPORT_DIR = DATA_ROOT / "export"
 
 
@@ -175,17 +175,13 @@ def two_sided_enabled_for(mode: str, plugin: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def load_config() -> dict:
-    """The saved config, or {} when nothing has been saved yet."""
-    if not CONFIG_FILE.exists():
-        return {}
-    with open(CONFIG_FILE, encoding="utf-8") as fh:
-        return json.load(fh)
+    """The saved config, or {} when nothing has been saved yet (or it is damaged)."""
+    return settings_file.load(CONFIG_FILE)
 
 
 def save_config(cfg: dict) -> None:
     """Overwrite the saved config with `cfg`."""
-    with open(CONFIG_FILE, "w", encoding="utf-8") as fh:
-        json.dump(cfg, fh, indent=2)
+    json_files.write_object(CONFIG_FILE, cfg)
 
 
 def default_config() -> dict:
@@ -212,21 +208,21 @@ def default_config() -> dict:
 
 
 def write_default_config() -> bool:
-    """Create conversion_config.json from `default_config()`; True if written.
+    """Create conversion_config.json from `default_config()` when there is none to read; True if written.
 
     See: docs/reference/pipeline.md#the-config-file-is-per-install
     """
-    if CONFIG_FILE.exists():
+    if load_config():
         return False
     save_config(default_config())
     return True
 
 
-def save_setting(key: str, value) -> None:
-    """Write one key into the saved config, keeping every other key."""
-    updated = load_config()
-    updated[key] = value
-    save_config(updated)
+def save_setting(key: str, value, known: dict = None) -> None:
+    """Write one key into the saved config, keeping every other key; `known` settings replace a lost or damaged file."""
+    with json_files.changing(CONFIG_FILE) as saved:
+        saved.update({} if saved else known or {})
+        saved[key] = value
 
 
 # ---------------------------------------------------------------------------
@@ -242,11 +238,11 @@ def scan_plugins(data_path: str) -> list:
 
 
 def scan_skyrim_plugins(data_path: str) -> list:
-    """Sorted .esm/.esp/.esl files in `data_path`."""
+    """Every plugin the Skyrim of `data_path` can load, sorted: Data's, and its Mod Organizer 2 mods'."""
     if not data_path or not os.path.isdir(data_path):
         return []
-    return sorted(name for name in os.listdir(data_path)
-                  if name.lower().endswith(('.esm', '.esp', '.esl')))
+    files = load_order.plugin_files(load_order.data_folders(data_path))
+    return sorted(os.path.basename(path) for path in files.values())
 
 
 def _manifest_sources(folder: str) -> set:
@@ -329,30 +325,6 @@ _OFFICIAL_PLUGINS = [
 ]
 
 
-def _plugins_txt_lines() -> list:
-    """Every line of the user's plugins.txt, or [] if it cannot be read."""
-    path = (Path(os.environ.get("LOCALAPPDATA", ""))
-            / "Skyrim Special Edition" / "plugins.txt")
-    try:
-        with open(path, encoding="utf-8-sig", errors="replace") as fh:
-            return fh.readlines()
-    except OSError:
-        return []
-
-
-def _listed_plugin(raw_line: str, installed: dict) -> tuple:
-    """One plugins.txt line as (installed name, is active), or (None, False).
-
-    A leading `*` marks the plugin active; without it the line is merely
-    listing a disabled plugin the user has installed.
-    """
-    line = raw_line.strip()
-    if not line or line.startswith("#"):
-        return None, False
-    active = line.startswith("*")
-    return installed.get(line.lstrip("*").lower()), active
-
-
 def scan_skyrim_load_order(data_path: str) -> tuple:
     """(ordered_names, default_checked) for the Skyrim plugin picker.
 
@@ -370,8 +342,8 @@ def scan_skyrim_load_order(data_path: str) -> tuple:
     seen = set(ordered)
     default_checked = set(ordered)
 
-    for raw_line in _plugins_txt_lines():
-        name, active = _listed_plugin(raw_line, installed)
+    for listed, active in load_order.plugins_txt():
+        name = installed.get(listed.lower())
         if name is None or name in seen:
             continue
         ordered.append(name)

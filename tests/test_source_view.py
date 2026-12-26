@@ -312,3 +312,9 @@ def test_a_shipped_file_passes_over_its_loose_replacer():
     view = source_view.SourceView('Add.esp', {}, [master])
     assert (view.source('meshes/head.tri'), view.shipped('meshes/head.tri')) == ('loose', 'archived')
     assert view.shipped('meshes/other.tri') is None
+
+
+def test_the_first_pointer_makes_the_record_folder(tmp_path):
+    """The Morroblivion patch writes its pointers before any record; without the folder its first build crashed."""
+    source_view.add_aliases(tmp_path / 'New.esp', {'meshes' + BS + 'x.nif': ('Morrowind.bsa', 'meshes' + BS + 'x.nif')})
+    assert (tmp_path / 'New.esp' / source_view.ALIASES_NAME).is_file()

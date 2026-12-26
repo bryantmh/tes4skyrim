@@ -8,6 +8,8 @@
 - [Threads: nothing blocks the window](#threads)
 - [What Windows supplies itself](#native-pieces)
 - [Settings and the current choices](#session)
+- [Damaged files: settings, records, added mods](#damaged-files)
+- [Odd setups: the window on made-up PCs](#odd-setups)
 - [Step 1, Setup](#setup)
 - [Step 2, Choose: games and plugins](#choose)
 - [Games: data folders and added mods](#games)
@@ -186,6 +188,54 @@ key by key through `Session.save`) and the choices that last until the window cl
 LOD worldspaces, the masters to flag, the body-patch plugins, the Oblivion UI menus, the mesh
 folders, and the steps when the user overrides the automatic plan). A load-order mod is included when
 its `include.<key>` setting says so; body patch, start mod and journal are included unless turned off.
+
+## <a id="downloads"></a>Downloads: stalls, drops and resuming
+
+Every download (the navmesh cache, the packs, xWMAEncode, TESRACT's own update) goes through `release_assets.fetch`.
+A user's navmesh cache download sat at 40% for 40 minutes: a socket timeout only fires when NOTHING arrives, and a
+connection that brings a few bytes now and then never trips it. `fetch` drops a connection that brings under 64 KB in
+30 seconds, connects again, and asks for the rest of the file with a Range header, so nothing is fetched twice. Six
+connections in a row that bring nothing new end it with the reason; an answer such as 404 ends it at once. The file
+takes its name only when it is complete.
+
+## <a id="damaged-files"></a>Damaged files: settings, records, added mods
+
+**Code:** `core/json_files.py`, `core/settings_file.py`
+
+`conversion_config.json`, `.conversion_state.json` and `export/sources.json` are read and written through
+`json_files`. Before it, the settings were opened for writing in place, and read by five separate functions.
+Measured on made-up PCs (`gui_setups`, 2026-12-26): a settings file that was cut off, empty, all zero bytes,
+a list, saved by Notepad with a byte order mark, read-only, or replaced by a folder ended the program before
+its window opened, and under `pythonw` or TESRACT.exe nothing said so (8 of 8).
+
+- **Reading** never fails: a file nothing can be read from counts as empty, and `settings_file.TYPES` drops a
+  value of the wrong type, so its default applies.
+- **Writing** goes to a temporary file, is flushed to the disk (`fsync`; without it NTFS can leave a file of zero
+  bytes after a power cut), then replaces the old one. A virus scanner or a sync tool holding the file is waited
+  for; a read-only mark is cleared. A damaged file is kept as `<name>.damaged` first.
+- **Changing** holds a named mutex over the read, the change and the write, so a second window or a running
+  conversion never loses the other's change.
+
+- **Damaged while the window is open:** the next saved setting writes back every setting the window knows.
+- **A folder that cannot be written** (Program Files) used to show an empty game list and no reason. The window now
+  says so at the start and tells the user to move TESRACT. A startup failure shows a Windows message box
+  (`gui._message`), and a failing posted callback is shown and printed (`Ctx.run_posted`).
+
+Files other programs write are read by `core/user_files.py`, which never fails: UTF-8, UTF-16 or the Windows code
+page, and ini lines that make no sense are skipped. `documents_dir` asks Windows where Documents is, since OneDrive
+moves it: Skyrim.ini was looked for in `~/Documents`, so a German player there got English text encoding.
+
+`mesh_decimate` had its own reader, of the program's folder: right from source, wrong in TESRACT.exe, whose
+settings are one folder above `app/`, so the LOD detail setting did nothing there.
+
+## <a id="odd-setups"></a>Odd setups: the window on made-up PCs
+
+`python -m tools.validate.gui_setups [--only NAME ...] [--exe PATH]` opens the real window, on a hidden desktop,
+once for each made-up user PC in `tools/validate/setup_boxes.py`: damaged settings and records, a game or drive
+that is gone, 600 plugins, broken Mod Organizer 2 and Vortex files. `TESRACT_DATA_ROOT`, `APPDATA` and
+`LOCALAPPDATA` point into a sandbox whose name holds a space, an apostrophe, an ampersand and an accent, so
+nothing of this checkout is touched. A setup fails when no window appears, an error shows, an expected label is
+missing, or it opens slower than `--limit`. `--code DIR` runs an older checkout, for a before picture. A new report of a setup that breaks TESRACT becomes a new entry there.
 
 ## <a id="setup"></a>Step 1, Setup
 
@@ -462,6 +512,8 @@ lanes cannot disagree about where one ends.
 | | Generating navmeshes | `Generating N navmeshes` | indoor pathgrids, exterior cells (warm: navmesh cache) |
 | | Writing the plugin | `Phase: navmesh generation` / `Converting N LAND` | records MB |
 | | Morroblivion companion | `… Morroblivion Hybrid.esp] Importing` | hybrid; the plugin's and masters' MB |
+| | Painting face skins | `Painting N face skins` | the skins that many NPCs wear (Oblivion and Fallout) |
+| | Baking faces | `Baking N faces` | NPC records (their `n/N` lines give progress) |
 | Sounds | Voices | step start | voice files (Morrowind: voiced lines) (warm: cached) |
 | | Sounds | `[Non-voice sounds]` | sound files |
 | | Music | `Converting music to xWMA` | music files |
@@ -477,6 +529,49 @@ matching Morroblivion models and ground...` line, printed before `apply_hybrid`,
 copy follows files, not bytes (Tamriel_Data's 4 GB of HD textures copied in 15 s, 1.0-1.6 ms per file across
 all four plugins), and the "silent pre-pass" before Tamriel_Data's NIF batch is the Morrowind armor assembly,
 200 s single-core for 1,732 worn meshes.
+
+<a id="faces-and-redguard"></a>**Faces and Redguard** (2026-12-26). Import bakes every NPC's face after the plugin is
+written, 80-205 s that printed nothing and that no sub-step timed, so "Writing the plugin" stood at 3 to 10 times its
+estimate. It is two sub-steps now, each printing its count. Redguard has no plugin file to measure, so it had no
+estimate at all: seven steps of 1:00, "about 6:54 left" for any selection. There is one Redguard, so its entries
+(format `redguard`) are plain medians of logged runs.
+
+<a id="no-made-up-time"></a>**Every lane has a time of its own** (2026-12-26). A lane nobody could time counted as 60
+seconds: every shared mod but Create LOD, every download, all of Redguard, and every lane of a run in which one plugin
+could not be read. Hiding the time instead was no better: Masters takes 0.2 s, had no time, and so blanked the time left
+of a whole shared-mods run. There is no default any more; `test_everything_the_convert_page_can_run_has_a_time` walks
+what the page can run:
+
+- The other load-order actions and the journal are timed by their last run on this PC, before that by `ACTION_SECONDS`.
+- Morroblivion's patch and its export for hybrid mode run convert.py, so they show its steps, timed like any plugin's.
+- A step with nothing of its kind in the plugin, or whose plugin cannot be opened, takes `IDLE_SECONDS`.
+- Create LOD takes its worldspaces and plugins from the page, which has them; working them out again cost 2-5 s in
+  which the lane had no time.
+- <a id="download-times"></a>A download takes its size over this connection's learned speed (`download_seconds`, 10 MB a
+  second until one has run), then its own `done/total MB` lines. The import's navmesh cache is one:
+  `navmesh_cache.upcoming_download` says beforehand whether it comes and whether it is this code's. Before, a first
+  Oblivion import was timed as building every navmesh and the 572 MB were not mentioned.
+- <a id="release-list"></a>That answer needs GitHub's release list, which allows 60 anonymous requests an hour, and every
+  import without a cache of its own asked for it: 60 mods in an hour, and Oblivion's cache was refused.
+  `release_assets.recent_json` keeps the list for an hour, and uses the old one when GitHub refuses.
+- The bar at the top is the elapsed share of the whole run, not the share of finished steps (0 of 7 for the first
+  quarter hour of a conversion). It never moves back.
+- <a id="queue-wait"></a>While another conversion holds the build queue, the page says so, and how long the run takes once
+  it starts. The wait delays the running
+  lane instead of counting as its work: 72 logged runs had waited, and each taught its step that wait as its speed.
+
+<a id="ended-lanes"></a>**How a lane ends.** `Lane.halt`: after a failure or Cancel the running step reads "Stopped" with
+its time and the later ones "Not started"; all of them used to go back to "Queued". Masters flags the saved choice's
+plugins that are still converted (`runner._master_plugins`): one deleted plugin used to stop the flagging of all others.
+
+<a id="learned-times"></a>**What a PC learns** (`logs/step_speed.json`). Each finished sub-step of 3 s or more moves the
+shared correction `step/sub-step` halfway to what it took, and sets the plugin's own, `plugin|step/sub-step`: the first
+run whole, later ones halfway. A plugin's own wins. Before, only the shared one existed, so a plugin the model misjudges
+skewed all others: Planning stood at 8.5 times and armor assembly at 9.4 for everyone. The shared one is held within 2.5
+times either way, which covers a PC's speed beyond the benchmark; a plugin's own within 10. A sub-step that ran from its
+cache is learned apart (`(cached)`), as the plan had it: asked after the run, a cold run had just filled its cache and
+taught the cached time. Sounds count as cached only while the voice lines' version holds (`voices_current`): Redguard's
+8,239 lines made again took 53-58 s against 5 s estimated. Older files hold only shared corrections and still count.
 
 <a id="morrowind-creature-driver"></a>**Morrowind creatures follow models, not `.kf` files.** A Morrowind plugin
 splits one project per CREA model its own assets ship (the export's `MorrowindModel`), however many `.kf` files
@@ -569,6 +664,43 @@ seven runs at 29 workers (non-negative least squares on relative error, which pu
 Cells were the driver before, at 658 s / 33,639 cells, which made Wasteland 752 s: most of its cells are empty
 wilderness. Counting only the owners' land was tried too: it misses TR_Mainland, most of WrldMorrowind.
 
+### <a id="disk-space"></a>Disk space
+
+Convert asks first when the drive may be too small (`core/gui/disk.py`): 20 GB for a whole game not converted
+yet, 3 GB for anything else. Measured 2026-12-26, output + export: Oblivion 12.5 + 3.6 GB, Nehrim 10.2 + 1.1,
+New Vegas 8.9 + 1.0, Fallout 3 6.6 + 1.0. A run that fails with under 0.5 GB free ends its error summary with
+"The disk is full", because the errors themselves name whichever file happened to be written then.
+
+### <a id="path-room"></a>A folder too deep for Windows
+
+Windows allows 259 characters for a full path unless a registry switch (`LongPathsEnabled`) is on; it ships off, and
+it is on where this was developed, so nobody saw what happens. In a 170-character folder with the limit on, a mesh
+extracted from an archive could not be opened again: one `[RD]` line, "Meshes complete", and the mesh missing from the
+game. Longest path below TESRACT's folder, 2026-12-26: Better Cities 222, the Morroblivion patch 215, Unique
+Landscapes 203, Oblivion and Nehrim 165, New Vegas 152, Redguard 129.
+
+`core/gui/path_room.py` asks Windows whether this process is limited (`RtlAreLongPathsEnabled`) and, if it is, whether
+the ticked plugins' paths fit: exact for the export (the names in the archives), an upper bound for the output (as if
+every mesh had an animation and every plugin a creature). It covers the longest path each of the 21
+plugins converted here really wrote, by 0 to 83 characters. Convert then says how many characters too many there are and what to do. The setup
+`deep_folder` runs on a copy of Python without the `longPathAware` line in its manifest, which Windows holds to the
+limit whatever the switch says.
+
+### <a id="walk-settings"></a>The window walk borrows the settings
+
+`gui_walk` runs the window on this checkout with fake mod manager folders in `conversion_config.json`. It put the real
+settings back in a `finally`, which a killed process never reaches: on 2026-12-26 a time limit ended a walk at step 137,
+the next walk took the fakes for the user's settings, and for 1 h 40 min mods installed into the fake folder, while the
+walk's "Use Vanilla" answer made a Redguard build delete the visual overhaul. The real file now waits in
+`conversion_config.walk_saved.json`; a guard process of its own puts it back when the walk ends in any way, and every
+walk starts by doing the same.
+
+### <a id="close-while-running"></a>Closing the window during a run
+
+The close button, Alt+F4 and the taskbar all send `WM_CLOSE`. While a run is going, `native.DropTarget` (which
+already sees the window's messages) holds it back and the window asks "Stop the conversion?". "Stop and close"
+ends the event loop; the job object then kills convert.py and its workers. Setup: `close_while_running`.
+
 ## <a id="quiet-tasks"></a>Jobs that are not a conversion
 
 Clearing a plugin's output, installing, uninstalling and adding a mod run beside the pages (`core/gui/tasks.py`):
@@ -597,7 +729,11 @@ Creatures needs CREA, a `meshes\creatures\` folder, or FNV WEAP (whose gun clips
 SOUN, DIAL, INFO or MUSC, or a `sound\` or `music\` folder. A plugin whose file cannot be read keeps every step.
 Measured: 1 ms (Tamriel.esp, none of the three) to 64 ms (Morrowind.esm, the record walk).
 
-It runs only for ticked plugins, on the worker that also computes the time estimate (`games.read_idle`, called
+Such a step never runs, so it never gets a record. `games._row` therefore reads the idle steps of an out-of-date
+plugin that owes nothing but idle-able ones (`IDLE_ABLE`); before, it stayed "Out of date" for good while the page
+said "Nothing to do". A plugin whose output folder is gone reads "Not converted", whatever its records say.
+
+Otherwise it runs only for ticked plugins, on the worker that also computes the time estimate (`games.read_idle`, called
 from `ChooseView._estimate`), and the go bar repaints when it returns. Nothing reads it at startup, because
 nothing on screen shows a plugin's steps until it is ticked: reading `eta.content` for all 233 plugins of six
 games in the startup rows took 19.4 of the 19.5 s the rows took, past the splash's wait, so the window opened
@@ -690,6 +826,18 @@ the zip an older build left in `Finished Mods` is deleted, so it never sits ther
 was already a folder and no longer zips itself, and the Distant LOD item runs only Create LOD (Pack LOD stays
 a Build-menu action). An end user upgrading from a zip-only build sees those mods as not built on Load order
 until they are built again; the old installs still uninstall, since that reads only `tesract.json`.
+
+**Which MO2 instance** (`core/mo2.py`): the folder the user picked when it holds a ModOrganizer.ini; otherwise the
+portable instance beside the registered program and those in `%LOCALAPPDATA%/ModOrganizer`, Skyrim Special Edition's
+first, then the one MO2 last opened. The ini holds Qt escapes (`@ByteArray(...)`, `\\`, `\xNN`), undone by
+`user_files.qt_value`.
+
+**The load order with MO2** (`core/load_order.py`): the game's own Data folder and plugins.txt hold none of an MO2
+user's mods, so the body patch listed Skyrim's plugins only, the journal patch patched vanilla's journal instead of
+SkyUI's, and LOD ignored the user's order. `plugins_txt` reads the profile's list, and `data_folders` gives Overwrite
+and the switched-on mods over Data when MO2 runs that same game (its `gamePath`). A user who installs with Vortex or
+by hand keeps the game's own. Plugin lists too long for a Windows command line go through a file
+(`python_cmd.names_args`).
 
 Three ways, saved as `modManager` (a saved `vortex_downloads` falls back to Mod Organizer 2):
 
@@ -969,10 +1117,15 @@ Setup's Update (when a newer release tag exists, `version.check_for_update`) dow
 `TESRACT.zip` asset into `.update/` in the TESRACT folder and unpacks it to `.update/new`
 (`core/gui/exe_update.py`). Windows will not replace a running program's files, so the new copy
 finishes the job: "Restart now" starts `.update/new/app/TESRACT.exe --tesract-run core.gui.exe_update
-finish <folder> <pid>` and closes the window; that process waits for the old one to exit, deletes
-exactly the files the old `tesract_files.txt` lists (and the folders that leaves empty), copies the new
-folder in and starts the updated TESRACT.exe, whose start deletes `.update/`. "Later" does the same
+finish <folder> <pid>` and closes the window; that process waits for the old one to exit, renames
+exactly the files the old `tesract_files.txt` lists into `.update/old`, copies the new folder in and starts the updated TESRACT.exe, whose start deletes `.update/`. "Later" does the same
 when the window closes, without starting TESRACT again.
+
+<a id="update-all-or-nothing"></a>It used to delete the old files one by one. With a second TESRACT window open from
+the same folder (or an antivirus holding one file) that stopped at the first file in use: part of the program was gone,
+nothing new had arrived, and TESRACT no longer started. Windows does rename a running exe and a loaded DLL, so a second
+window no longer matters; a file that cannot even be renamed is waited for 10 s, then every file goes back to its place
+and a message names the file. The same happens when the disk fills while the new files are copied.
 
 Nothing the player made is touched: export, output, logs, settings, `.conversion_state.json` and a
 located xWMAEncode.exe are never in the manifest, so after the update the plugin list marks exactly the

@@ -4,7 +4,7 @@ The program is a folder (the launcher TESRACT.exe and app/, the compiled app) wh
 in MANIFEST. An update unpacks the release zip into `.update/new`, then starts the NEW app there
 (`.update/new/app/TESRACT.exe --tesract-run core.gui.exe_update finish <folder> <pid>`) and closes
 this window. That process waits
-for the old one to exit, deletes exactly the files the old MANIFEST lists, copies the new folder in,
+for the old one to exit, sets aside exactly the files the old MANIFEST lists, copies the new folder in,
 and starts the updated TESRACT.exe; that start deletes `.update`. Export, output, logs, the config and
 a located xWMAEncode.exe are never in the manifest, so they stay, and only the steps the new version
 changed run again. From source there is nothing to replace: Update opens the release page instead.
@@ -17,12 +17,14 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
 
 import version as version_info
 from core.python_cmd import RUN_FLAG, frozen
+from core.release_assets import fetch, progress_line
 
 #: The compiled app's folder inside the install folder (the launcher sits above it).
 APP_DIR = "app"
@@ -34,8 +36,13 @@ UPDATE_DIR = ".update"
 NO_START = "--no-start"
 #: How long the finishing process waits for the old window to close, in milliseconds.
 EXIT_WAIT_MS = 60000
-#: Bytes read per chunk while downloading.
-CHUNK = 1 << 20
+#: How long a program file another program holds is waited for.
+HELD_SECONDS = 10
+#: What the user is told when the update could not be installed.
+NOT_UPDATED = ("The update could not be installed, so this TESRACT stays as it was.\n\n{}\n{}\n\nClose other TESRACT windows "
+               "and anything using that file, check that the disk is not full, then update again.")
+#: MessageBoxW flags: a warning icon, in front of other windows.
+MESSAGE_WARNING = 0x30 | 0x10000
 
 
 def exe_path() -> Path:
@@ -71,18 +78,20 @@ def release_asset(tag: str, timeout: int = 15) -> tuple:
 
 
 def download(url: str, size: int, target: Path, log) -> None:
-    """Stream `url` into `target`, logging every tenth of the way."""
-    request = urllib.request.Request(url, headers={"User-Agent": "TESRACT-update"})
-    done, shown = 0, -1
-    with urllib.request.urlopen(request, timeout=60) as response, open(target, "wb") as out:
-        while chunk := response.read(CHUNK):
-            out.write(chunk)
-            done += len(chunk)
-            tenth = done * 10 // size if size else 0
-            if tenth != shown:
-                shown = tenth
-                log(f"Downloaded {done / 1048576:,.0f} of {size / 1048576:,.0f} MB")
+    """`fetch` `url` into `target`, logging every twentieth of the way; RuntimeError when it is not `size` bytes."""
+    shown = [-1]
+
+    def progress(done: int, _total: int) -> None:
+        """Log each new twentieth."""
+        mark = done * 20 // size if size else 0
+        if mark > shown[0]:
+            shown[0] = mark
+            log(progress_line("Downloaded", done, size))
+
+    fetch(url, target, progress, log)
+    done = target.stat().st_size
     if size and done != size:
+        target.unlink()
         raise RuntimeError(f"Download stopped at {done:,} of {size:,} bytes.")
 
 
@@ -147,9 +156,13 @@ def program_files(folder: Path) -> list:
 
 def finish(folder: Path, pid: int, new: Path, start: bool = True) -> None:
     """Replace `folder`'s program files with `new`'s once process `pid` has exited, then (with `start`)
-    start the result."""
+    start the result; says so when the old program had to stay."""
     wait_for_exit(pid)
-    replace_program(folder, new)
+    try:
+        replace_program(folder, new)
+    except OSError as exc:
+        ctypes.windll.user32.MessageBoxW(None, NOT_UPDATED.format(exc.filename or folder, exc.strerror or exc), "TESRACT",
+                                         MESSAGE_WARNING)
     if start:
         subprocess.Popen([str(folder / exe_path().name)], cwd=str(folder), close_fds=True,
                          creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
@@ -168,16 +181,43 @@ def is_running(folder: Path) -> bool:
     return False
 
 
+def _move(source: Path, target: Path) -> None:
+    """Rename `source` to `target`, which works on a running exe or loaded DLL; waits for a file something else holds."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    give_up = time.monotonic() + HELD_SECONDS
+    while True:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if time.monotonic() > give_up:
+                raise
+            time.sleep(0.25)
+
+
 def replace_program(folder: Path, new: Path) -> None:
-    """Swap the program files `folder`'s MANIFEST lists (and folders that leaves empty) for the program
-    folder `new`; the player's data in `folder` stays."""
-    old = program_files(folder)
-    for path in old:
-        path.unlink(missing_ok=True)
+    """Swap the program files `folder`'s MANIFEST lists (and folders that leaves empty) for the program folder `new`; the
+    player's data in `folder` stays. When a file cannot be replaced the old program is put back whole and OSError raised."""
+    root, aside = folder.resolve(), folder.resolve() / UPDATE_DIR / "old"
+    shutil.rmtree(aside, ignore_errors=True)
+    fresh = [root / path.relative_to(new) for path in new.rglob("*") if path.is_file()]
+    old = [path for path in dict.fromkeys([*program_files(folder), *fresh]) if path.is_file()]
+    moved = []
+    try:
+        for path in old:
+            _move(path, aside / path.relative_to(root))
+            moved.append(path)
+        shutil.copytree(new, folder, dirs_exist_ok=True)
+    except OSError:
+        for path in fresh if len(moved) == len(old) else ():
+            path.unlink(missing_ok=True)
+        for path in moved:
+            _move(aside / path.relative_to(root), path)
+        raise
     for path in sorted({p.parent for p in old}, key=lambda p: len(p.parts), reverse=True):
-        if path != folder.resolve() and path.is_dir() and not any(path.iterdir()):
+        if path != root and path.is_dir() and not any(path.iterdir()):
             path.rmdir()
-    shutil.copytree(new, folder, dirs_exist_ok=True)
+    shutil.rmtree(aside, ignore_errors=True)
 
 
 def clean_after_update() -> None:

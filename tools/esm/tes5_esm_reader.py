@@ -125,6 +125,18 @@ def restated(rec, wrld: int = 0, cell: int = 0, dial: int = 0, parse: bool = Tru
     return out
 
 
+def read_header(filepath: str) -> TES5Record:
+    """A TES5 plugin's header record, reading nothing after it; ValueError when the file is not one."""
+    with open(filepath, 'rb') as handle:
+        head = handle.read(REC_HDR)
+        if len(head) < REC_HDR or head[:4] != b'TES4':
+            raise ValueError('not a Skyrim plugin')
+        size, flags, form_id = struct.unpack_from('<III', head, 4)
+        body = handle.read(size)
+    return TES5Record(type='TES4', data_size=size, flags=flags, form_id=form_id,
+                      form_version=struct.unpack_from('<H', head, 20)[0], subrecords=_parse_subrecords(body))
+
+
 def read_tes5_file(filepath: str, parse_types=None):
     """
     Read a TES5 ESM/ESP.

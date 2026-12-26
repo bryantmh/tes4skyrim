@@ -7,24 +7,18 @@ other language, as xEdit's Skyrim SE defaults have it.
 See: docs/commentary/tes4_export_text_encoding.md#writing-skyrim-text
 """
 
-import configparser
 import functools
-from pathlib import Path
 
-#: Where the install's language is set, and what an unset one reads as.
-LANGUAGE_INI = Path.home() / 'Documents' / 'My Games' / 'Skyrim Special Edition' / 'Skyrim.ini'
+from core.user_files import documents_dir, read_ini
+
+#: The language an unset one reads as.
 DEFAULT_LANGUAGE = 'english'
 
 
 def language() -> str:
     """Skyrim.ini's `[General] sLanguage`, lowercased, else English."""
-    ini = configparser.ConfigParser(strict=False, interpolation=None)
-    try:
-        ini.read(LANGUAGE_INI, encoding='utf-8')
-    except (configparser.Error, UnicodeDecodeError):
-        return DEFAULT_LANGUAGE
-    return ini.get('General', 'sLanguage', fallback=DEFAULT_LANGUAGE).strip().lower() \
-        or DEFAULT_LANGUAGE
+    ini = read_ini(documents_dir() / 'My Games' / 'Skyrim Special Edition' / 'Skyrim.ini')
+    return ini.get('general', {}).get('slanguage', '').lower() or DEFAULT_LANGUAGE
 
 
 @functools.lru_cache(maxsize=None)

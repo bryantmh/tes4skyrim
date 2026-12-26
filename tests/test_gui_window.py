@@ -193,10 +193,37 @@ def _run(lanes):
     from core.gui.run_view import RunView
 
     view = RunView.__new__(RunView)
-    view.lanes, view.cmd_now, view.started = lanes, None, 0.0
+    view.lanes, view.cmd_now, view.started, view.waiting, view.shown_frac = lanes, None, 0.0, None, 0.0
+    view.planned = True
     view.lines, view.total, view.pushed, view.log_rows = [], 0, 0, []
     view.sink = SimpleNamespace(take=lambda line: None)
     return view
+
+
+def test_a_failed_run_names_the_step_that_stopped_and_those_never_started():
+    """Neither reads as still queued, and only the one that ran takes time."""
+    from core.gui.run_view import Lane, bar_text
+
+    lanes = [Lane("Creatures", "", 0, "creatures", ["B.esm"]), Lane("Sounds", "", 0, "sounds", ["B.esm"])]
+    lanes[0].begin(10.0)
+    for lane in lanes:
+        lane.halt(75.0)
+    view = _run(lanes)
+    assert [view._sub(lane, (0, 65)) for lane in lanes] == ["Stopped", "Not started"]
+    assert [lane.length(99.0, 1.0) for lane in lanes] == [65.0, 0.0]
+    assert [bar_text(lane, (0, 65))[0] for lane in lanes] == ["1:05", ""]
+
+
+def test_masters_flags_only_chosen_plugins_that_are_still_converted(monkeypatch):
+    """A deleted plugin is skipped; with none of the choice left there is nothing to flag, and that is up to date."""
+    from core.gui import loadorder, runner
+
+    monkeypatch.setattr(loadorder, "default_master_plugins", lambda _session: ["A.esm", "B.esp"])
+    monkeypatch.setattr(loadorder, "esm_flags", lambda _session, names: dict.fromkeys(names, False))
+    session = SimpleNamespace(selection=SimpleNamespace(master_plugins=["b.esp", "Gone.esp"]), output="")
+    assert "B.esp" in runner.global_cmd(session, "make_master") and "Gone.esp" not in runner.global_cmd(session, "make_master")
+    session.selection.master_plugins = ["Gone.esp"]
+    assert runner.global_stamp(session, "make_master") == ""
 
 
 def test_a_step_banner_moves_to_its_lane_and_never_closes_the_one_it_started():
@@ -277,18 +304,19 @@ def test_a_lane_follows_its_sub_steps_through_each_plugin(monkeypatch):
 
 
 def test_a_shared_mods_run_is_estimated_and_teaches_create_lod(monkeypatch):
-    """Create LOD's lane in a run of load-order actions asks for its estimate (not a flat minute) and learns."""
+    """Create LOD's lane is timed from the worldspaces and plugins the page chose, and learns."""
     from core.gui import eta, runner
 
     learned = []
     monkeypatch.setattr(eta, "learn", lambda *args: learned.append(args))
-    monkeypatch.setattr(runner, "lod_sources", lambda _s: ({"W"}, ["F.esm"]))
-    monkeypatch.setattr(eta, "lod_plan", lambda worlds, plugins: [(eta.LOD_SUBSTEP, 900.0)])
+    monkeypatch.setattr(eta, "lod_plan", lambda worlds, plugins: [(eta.LOD_SUBSTEP, 900.0)]
+                        if (worlds, plugins) == ({"W"}, ["F.esm"]) else [])
     view = _run([])
     view.job, view.code, view.paint, view._log = None, None, lambda force=False: None, lambda line: None
     view.tasks = SimpleNamespace(active=lambda: False)
     view.sink.begin = lambda *a: None
-    view.ctx = SimpleNamespace(session=SimpleNamespace(worker_count=lambda: 4), ui=SimpleNamespace(view="loadorder"),
+    view.ctx = SimpleNamespace(session=SimpleNamespace(worker_count=lambda: 4, selection=SimpleNamespace(
+        lod_worldspaces=["W"], lod_from=["F.esm"])), ui=SimpleNamespace(view="loadorder"),
                                go=lambda _v: None, work=lambda fn, done, counted: done(fn()))
     monkeypatch.setattr(runner.Run, "start", lambda _self: None)
     monkeypatch.setattr(runner, "run_env", lambda *a: {})
@@ -319,6 +347,106 @@ def test_a_running_bar_never_ends_before_now_and_queued_lanes_follow_it():
     speed = (300.0 + SPEED_PRIOR) / (110.0 + SPEED_PRIOR)
     assert view._times(330.0)[0][1] == pytest.approx(330.0 + 20.0 * speed - 30.0)
     assert view._times(400.0)[0][1] == pytest.approx(400.0 + max(OVERRUN_MIN, OVERRUN_SHARE * 100.0))
+
+
+def _painted(monkeypatch, lanes, now: float):
+    """(the run view, its page's fields) at `now` seconds; call the view's `paint(True)` to draw again."""
+    from core.gui import run_view
+
+    monkeypatch.setattr("time.monotonic", lambda: now)
+    monkeypatch.setattr(run_view, "paint_rail", lambda ctx: None)
+    view, ui = _run(lanes), SimpleNamespace(log_follow=False)
+    view.ctx = SimpleNamespace(ui=ui, session=SimpleNamespace(worker_count=lambda: 4))
+    view.title, view.code, view.finished_at, view.selected, view.stripe, view.painted = "Run", None, None, 0, 0, 0.0
+    view.paint(True)
+    return view, ui
+
+
+def test_everything_the_convert_page_can_run_has_a_time(monkeypatch):
+    """Each shared mod, the journal, a download, Morroblivion's patch and any plugin's every step: never a default."""
+    from core.gui import eta, morrowind
+    from core.gui.config import STEPS
+    from core.gui.loadorder_view import EXTRAS, ITEMS
+    from core.gui.run_view import Lane, estimates
+
+    monkeypatch.setattr(eta, "corrections", dict)
+    monkeypatch.setattr(eta, "content", lambda plugin: {} if plugin == "Gone.esm" else {"format": "tes4"})
+    session = SimpleNamespace(selection=SimpleNamespace(lod_worldspaces=["W"], lod_from=["F.esm"]), out_root=lambda: "out")
+    lanes = [Lane(a, "", 0, a, []) for _key, actions, *_r in ITEMS + EXTRAS for a in actions]
+    lanes += [Lane("Journal", "", 0, "journal", []), Lane("Update", "", 0, None, [], lambda: 50_000_000)]
+    lanes += [Lane(label, "", 0, key, plugins) for label, _cmd, key, plugins in morrowind.patch_items(session, "Data Files")]
+    lanes += [Lane(key, "", 0, key, [plugin]) for key, *_r in STEPS for plugin in ("A.esm", "Gone.esm", "Redguard.esm")]
+    for lane, plan in zip(lanes, estimates(lanes, 4, session)):
+        assert plan and all(seconds > 0 for _plugin, _name, seconds, *_r in plan), (lane.label, lane.plugins)
+
+
+def test_a_download_is_timed_by_its_own_progress_once_it_reports(monkeypatch):
+    """Its size over this connection's speed at first, then what its `done/total MB` lines say."""
+    from core.gui.run_view import Lane
+    from core.release_assets import progress_line
+
+    lane = Lane("Update", "", 0, None, [], lambda: 0)
+    lane.plan([("internet", "Downloading", 100.0, None)], 0.0)
+    lane.begin(0.0)
+    view, ui = _painted(monkeypatch, [lane], 8.0)
+    assert ui.run_time == "0:08 · about 1:32 left"
+    view._substep(progress_line("Downloaded", 0, 100 << 20))
+    monkeypatch.setattr("time.monotonic", lambda: 18.0)
+    view._substep(progress_line("Downloaded", 50 << 20, 100 << 20))
+    view.paint(True)
+    assert ui.run_time == "0:18 · about 0:10 left" and list(ui.ticks)
+
+
+def test_the_top_bar_is_the_elapsed_share_and_never_moves_back(monkeypatch):
+    """Half the time is half the bar though no step is done; a lane that then takes longer leaves it where it was."""
+    lane = _meshes_lane()
+    lane.begin(0.0)
+    view, ui = _painted(monkeypatch, [lane], 65.0)
+    half = ui.run_frac
+    assert 0.3 < half < 0.6
+    lane.subs[2].estimate = 900.0
+    view.paint(True)
+    assert ui.run_frac == half
+
+
+def test_waiting_in_the_build_queue_is_shown_and_is_nobodys_work(monkeypatch):
+    """The page says what it waits for; the wait moves the running lane later and never counts as its time."""
+    from core.gui.run_view import WAITING_SHOWN, WAITING_TEXT
+
+    lane = _meshes_lane()
+    lane.begin(0.0)
+    view, ui = _painted(monkeypatch, [lane], 2.0)
+    view._queue_line(f"  {WAITING_TEXT}: convert.py -f B.esm (0 min so far)")
+    monkeypatch.setattr("time.monotonic", lambda: 302.0)
+    view._hold(302.0)
+    view.paint(True)
+    assert (ui.run_time, ui.status_step, ui.lanes[0]["bar_text"]) == (
+        "5:02 · about 2:08 once it starts", WAITING_SHOWN, WAITING_SHOWN)
+    view._queue_line("[T.esm] Converting meshes")
+    assert (view.waiting, lane.start, lane.subs[0].start) == (None, 300.0, 300.0)
+
+
+def test_the_queue_says_it_as_the_window_listens_for_it():
+    """The wait is found by the heavy lock's own words."""
+    from core import heavy_lock
+    from core.gui.run_view import WAITING_TEXT
+
+    assert WAITING_TEXT in Path(heavy_lock.__file__).read_text(encoding="utf-8")
+
+
+def test_an_unreadable_plugin_ends_at_once_and_the_other_lanes_keep_their_times(monkeypatch):
+    """convert.py stops at a file it cannot open, so that lane is timed as the moment that takes."""
+    from core.gui import eta
+    from core.gui.run_view import Lane, estimates
+
+    def plan(plugin, steps, _workers):
+        """B.esm's archive has moved."""
+        if plugin == "B.esm":
+            raise OSError("gone")
+        return {steps[0]: [("Exporting records", 5.0)]}
+    monkeypatch.setattr(eta, "plugin_plan", plan)
+    lanes = [Lane("Export", "", i, "export", [name]) for i, name in enumerate(("A.esm", "B.esm"))]
+    assert [found[0][2] for found in estimates(lanes, 4)] == [5.0, eta.IDLE_SECONDS]
 
 
 def test_a_short_sub_step_running_long_does_not_stretch_the_rest():

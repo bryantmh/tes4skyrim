@@ -180,6 +180,7 @@ def pack_bsas(source_file: str, output_dir: str = 'output', size_limit: int = BS
         error = f"Plugin output directory not found: {plugin_dir}"
         print(f"  ERROR: {error}")
         return {'packed': [], 'kept': [], 'skipped': [], 'errors': [error]}
+    drop_deleted_plugins(plugin_dir, root)
     stem = archive_stem(source_name, root)
     return pack_folder(plugin_dir, stem, size_limit, _stale_stems(source_name, root, stem),
                        _foreign_namespaces(root, source_name))
@@ -408,6 +409,19 @@ def archive_stem(plugin: str, export_root) -> str:
             break
         cur = up[0]
     return Path(cur).stem
+
+
+def drop_deleted_plugins(plugin_dir: Path, export_root) -> list:
+    """Delete the converted copies in `plugin_dir` of plugins deleted from their mod's folder; their names.
+
+    See: docs/commentary/asset_convert_mod_ingest.md#deleted-plugins
+    """
+    gone = [p for ext in ('*.esm', '*.esl', '*.esp') for p in sorted(plugin_dir.glob(ext))
+            if source_registry.removed_from_folder(export_root, p.name)]
+    for path in gone:
+        path.unlink()
+        print(f"  {path.name} was deleted from its mod's folder: its converted copy is removed")
+    return [p.name for p in gone]
 
 
 def _stale_stems(plugin: str, export_root, stem: str) -> list:

@@ -15,6 +15,8 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import tools.release.release_notes as rn
+import version
+from tools.release import discord_release_notify
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +69,6 @@ def test_every_tracked_path_has_a_rule():
     ("tes5_import/record_types/actors.py", "5. Import"),
     ("script_convert/converter.py",        "7. Scripts"),
     ("papyrus_compile.py",                 "7. Scripts"),
-    ("navmesh_pins/Oblivion.esm.json",     "5. Import"),
     ("asset_convert/nif/nif_converter.py",     "2. Meshes"),
     ("asset_convert/audio/audio_converter.py",   "6. Sounds"),
     ("asset_convert/lod/lod_gen.py",           "Create LOD"),
@@ -191,7 +192,7 @@ def test_notes_name_what_forced_every_step():
 # native/: the extension rebuilds, its docs do not
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("path", ["native/build.py", "native/dist/navmesh.pyd"])
+@pytest.mark.parametrize("path", ["native/src/nifcore/module.cpp", "native/dist/_meshkit_native.pyd"])
 def test_native_code_implies_the_asset_steps(path):
     """The native extension feeds meshes, creatures and LOD."""
     assert "2. Meshes" in steps(path)
@@ -375,3 +376,58 @@ def test_source_at_reads_files_and_misses_cleanly():
     """The shared cat-file reader returns a file's text, and None for a path a revision lacks."""
     assert "def build_notes" in rn._source_at("HEAD", "tools/release/release_notes.py")
     assert rn._source_at("HEAD", "no/such/file.py") is None
+
+
+# ---------------------------------------------------------------------------
+# Steps only some plugins owe, and what the notes show
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("path,expected", [
+    ("asset_convert/audio/lipgen.py", ["6. Sounds"]),
+    ("asset_convert/havok/behavior_attacks.py", ["4. Creatures"]),
+    ("asset_convert/lod/terrain_nif.py", ["Create LOD", "Pack LOD"]),
+    ("asset_convert/sources/mod_ingest.py", []),
+    ("asset_convert/character/face_stage.py", ["5. Import"]),
+    ("native/src/navgrow/grow.cpp", ["5. Import"]),
+    ("native/build.py", []),
+    ("asset_convert/ui/menu_art.py", ["Package SKSE Mod"]),
+    ("tes_runtime/tes/testdata/quests/redguard_main/0000_opening.tes4test", []),
+])
+def test_a_module_names_the_steps_that_use_it(path, expected):
+    """Neither the mesh catch-all nor a folder rule charges a module's change to a step that never runs it."""
+    assert steps(path) == expected
+
+
+def test_a_pin_or_redguard_file_costs_only_its_plugin():
+    """Another plugin's user re-runs nothing; a shared file for the same step makes it everyone's again."""
+    assert steps("navmesh_pins/Nehrim.esm.json") == ["5. Import (for Nehrim.esm)"]
+    assert steps("tes4_export/redguard_doors.py") == [f"{s} (for Redguard.esm)" for s in rn.REDGUARD_STEPS]
+    both, _, _ = rn.steps_for_paths(["navmesh_pins/Nehrim.esm.json", "tes5_import/pipeline.py"])
+    assert both == ["5. Import"]
+
+
+def test_shares_cover_a_full_conversion():
+    """The shares add up to 100 and name real steps."""
+    assert sum(rn.SHARES.values()) == 100 and set(rn.SHARES) <= set(rn.STEP_ORDER)
+
+
+@pytest.mark.parametrize("ticked,text", [
+    ([], "Converted games need no updating."),
+    (["Package SKSE Mod"], "takes under 5% of the time of a full conversion."),
+    (["5. Import"], "takes about 25% of the time of a full conversion."),
+    (["5. Import (for Nehrim.esm)"], "takes under 5% of the time of a full conversion (Nehrim.esm: about 25%)."),
+])
+def test_the_notes_say_how_long_updating_takes(ticked, text):
+    """One plain line replaces the step list."""
+    assert rn.size_line(ticked).endswith(text)
+
+
+def test_the_checklist_is_hidden_from_people_and_read_by_the_app(monkeypatch):
+    """GitHub hides the comment, Discord's post drops it, and version.py still reads every step out of it."""
+    monkeypatch.setattr(rn, "_live_changes", lambda a, b: (["navmesh_pins/Nehrim.esm.json", "gone/x.py"], []))
+    monkeypatch.setattr(rn, "commits_between", lambda a, b: [("abc1234", "fix: a door")])
+    notes = rn.build_notes("0.700", "0.699", "HEAD")
+    shown = discord_release_notify.build_payload(notes, "0.700", None)["embeds"][0]["description"]
+    assert "fix: a door" in shown and "full conversion" in shown
+    assert "Import" not in shown and "Unmapped" not in shown and "<!--" not in shown
+    assert version.steps_from_tag_message(notes) == ["5. Import (for Nehrim.esm)"]

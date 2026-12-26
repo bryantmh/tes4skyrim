@@ -12,6 +12,7 @@ import re
 import struct
 from pathlib import Path
 
+from core import settings_file
 from output_layout import DATA_ROOT
 
 try:
@@ -129,6 +130,14 @@ def steam_installs() -> list:
     return out
 
 
+def is_skyrim_plugin(path) -> bool:
+    """Whether `path` is a plugin of Skyrim or a later game, which is never converted."""
+    with open(path, "rb") as fh:
+        head = fh.read(28)
+    return (head[:4] == b"TES4" and head[24:28] == b"HEDR"
+            and struct.unpack_from("<H", head, 20)[0] >= _SKYRIM_FORM_VERSION)
+
+
 def is_source_plugin(path: str) -> bool:
     """True when `path` is in a format the converter reads: Morrowind, Oblivion, Fallout 3 or New Vegas.
 
@@ -179,22 +188,14 @@ def get_paths(config: dict) -> tuple:
 
 
 def load_config(config_path: str = None) -> dict:
-    """Read conversion_config.json, or the file at `config_path`.
-
-    The default file is per-install and untracked, so its absence is normal and
-    reads as {}; every key it can hold has an in-code default. An explicit
-    `config_path` still raises, because naming a file that is not there is a typo.
+    """This install's settings ({} when missing or damaged), or `config_path`'s (missing: raises).
 
     See: docs/reference/pipeline.md#the-config-file-is-per-install
     """
     if config_path:
         with open(config_path, "r", encoding="utf-8") as f:
             return json.load(f)
-    try:
-        with open(DATA_ROOT / "conversion_config.json", "r", encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return {}
+    return settings_file.load()
 
 
 def _registered_source(export_dir: str, file_name: str,

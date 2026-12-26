@@ -24,7 +24,7 @@ from core.collision_options import OBLIVION_PLUGINS
 from core.gui import eta, mods, remaster
 from core.gui.config import EXPORT_DIR, STEPS, load_config, scan_plugins
 from core.redguard_options import REDGUARD_NAME, SOURCE_KEY as REDGUARD_KEY
-from output_layout import record_dir, FINISHED_DIR_NAME, asset_root, paths
+from output_layout import FINISHED_DIR_NAME, asset_root, configured_output, paths, record_dir
 from source_paths import find_game_path, installed_game_dirs
 from tes4_export.redguard_media import open_redguard
 from tes4_export.tes3_reader import is_tes3
@@ -246,15 +246,29 @@ def idle_steps(plugin: str) -> set:
     return {step for step, needed in work.items() if not needed}
 
 
-#: {plugin: idle steps}, filled only for ticked plugins by `read_idle` on a worker, never at startup.
+#: The steps `idle_steps` may name.
+IDLE_ABLE = frozenset({"speedtrees", "creatures", "sounds"})
+#: {plugin: idle steps}, filled on a worker for ticked plugins and for those owing nothing but `IDLE_ABLE` steps.
 _IDLE = {}
+#: {plugin: (path, size, time) of the file its `_IDLE` entry was read from}.
+_IDLE_FROM = {}
+
+
+def _stamp(path):
+    """What tells one version of the file `path` from another; None when it is gone."""
+    try:
+        found = os.stat(path)
+    except (OSError, TypeError):
+        return None
+    return str(path), found.st_size, found.st_mtime_ns
 
 
 def read_idle(plugins) -> None:
-    """Work out the idle steps of each of `plugins` not yet known (reads the plugin; call it on a worker)."""
+    """Work out the idle steps of each of `plugins` not known for its file as it is now (call it on a worker)."""
     for plugin in plugins:
-        if plugin not in _IDLE:
-            _IDLE[plugin] = idle_steps(plugin)
+        stamp = _stamp(eta.plugin_path(plugin))
+        if plugin not in _IDLE or _IDLE_FROM.get(plugin) != stamp:
+            _IDLE[plugin], _IDLE_FROM[plugin] = idle_steps(plugin), stamp
 
 
 def runnable(row: dict) -> set:
@@ -262,7 +276,7 @@ def runnable(row: dict) -> set:
     return row["available"] - _IDLE.get(row["name"], set())
 
 
-def _available(plugin: str, mod, tes3: bool) -> set:
+def _available(plugin: str, mod, tes3: bool, cfg: dict) -> set:
     """The steps this plugin can run at all, as far as is known without reading it."""
     steps = set(STEP_KEYS)
     if mod is not None:
@@ -271,7 +285,7 @@ def _available(plugin: str, mod, tes3: bool) -> set:
             caps = mod_ingest.capabilities_for(asset_root(EXPORT_DIR, mod["entry"].get("plugin") or plugin),
                                                has_plugin=not mod["asset_only"])
         steps &= mod_ingest.available_steps(caps)
-    if not remaster.step_available(plugin, load_config()):
+    if not remaster.step_available(plugin, cfg):
         steps.discard(remaster.STEP)
     return steps - TES3_SKIPPED if tes3 else steps
 
@@ -294,40 +308,50 @@ def plugin_rows(game: dict, game_mods: list) -> list:
     Reads each plugin's masters and version state, so call it off the UI thread.
     """
     if game["id"] == REDGUARD_ID:
-        return [_row(REDGUARD_NAME, "", "Redguard install", None, True, True, False)]
+        return [_row(REDGUARD_NAME, "", "Redguard install", None, True, True, False, cfg=load_config())]
     with source_registry.reading_from(game["path"]):
         return _game_rows(game, game_mods)
 
 
 def _game_rows(game: dict, game_mods: list) -> list:
     """`plugin_rows` of a Data-folder game, each status read for this game's copy of the plugin."""
-    rows = []
+    rows, cfg = [], load_config()
     names = scan_plugins(game["path"]) if game["path"] else []
     folder_roots = roots(names)
     added = {p.lower() for mod in game_mods for p in mod["plugins"]}
     for name in (n for n in names if n.lower() not in added):
         rows.append(_row(name, os.path.join(game["path"], name), "Data folder", None, name.lower() in BASE_PLUGINS,
-                         name.lower() in folder_roots, game["tes3"]))
+                         name.lower() in folder_roots, game["tes3"], cfg=cfg))
     for mod in game_mods:
         parts = mod["entry"].get("subpackages_all") or []
         origin = mod["label"] + (f" · {len(mod['entry'].get('subpackages') or parts)} of {len(parts)} parts"
                                  if parts else "") + (" · assets only" if mod["asset_only"] else "")
         for plugin, path in zip(mod["plugins"], mods.plugin_paths(mod)):
             own_root = mod is game["mod"] and not mods.plugin_masters(path)
-            rows.append(_row(plugin, path, origin, mod, own_root, own_root, game["tes3"], bool(parts)))
+            rows.append(_row(plugin, path, origin, mod, own_root, own_root, game["tes3"], bool(parts), cfg=cfg))
     return rows
 
 
 def _row(name: str, path, origin: str, mod, base: bool, root: bool, tes3: bool,
-         parts: bool = False) -> dict:
-    """One plugin's row: out of date only when it owes a step it can and would run."""
+         parts: bool = False, *, cfg: dict) -> dict:
+    """One plugin's row: out of date only when it owes a step it can and would run, and never converted once its
+    output folder is gone.
+
+    See: docs/commentary/core_gui.md#idle-steps
+    """
     status, owed = _plan_status(name)
+    if status != "new" and not paths(name, EXPORT_DIR, configured_output(cfg.get("outputDir", ""))).out.is_dir():
+        status, owed = "new", []
     changed = [] if tes3 or status == "new" else gauntlet_option.owed(
-        record_dir(EXPORT_DIR, name), load_config().get(gauntlet_option.CONFIG_KEY) is True)
+        record_dir(EXPORT_DIR, name), cfg.get(gauntlet_option.CONFIG_KEY) is True)
     if set(changed) - set(owed):
         status, owed = "out", [k for k in STEP_KEYS if k in {*owed, *changed}]
-    available = _available(name, mod, tes3)
-    if status == "out" and not set(owed) & available:
+    available = _available(name, mod, tes3, cfg)
+    due = set(owed) & available
+    if status == "out" and due and due <= IDLE_ABLE:
+        read_idle([name])
+        due -= _IDLE[name]
+    if status == "out" and not due:
         status = "ok"
     return {"name": name, "path": path, "origin": origin, "archive": mod is not None, "base": base, "root": root,
             "parts": parts, "status": status, "owed": owed, "available": available, "mod": mod}

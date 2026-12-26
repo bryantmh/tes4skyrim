@@ -19,6 +19,7 @@ from asset_convert.sources import bsa_extract
 from asset_convert.sources import mod_ingest
 from asset_convert.sources import source_files
 from asset_convert.sources import source_registry
+from asset_convert.sources.bsa_pack import drop_deleted_plugins
 
 
 # ---------------------------------------------------------------------------
@@ -1079,3 +1080,29 @@ def test_mod_name_is_refused_as_a_plugin(tmp_path):
                              'build_morrowind_patch': None})()
     with pytest.raises(SystemExit, match='-f TR_Mainland.esm'):
         convert_pipeline._plugins_to_convert(args, {}, '', str(export))
+
+
+@pytest.mark.parametrize('prefix', ['', 'Data/', 'MyMod/Data/'])
+def test_a_plugin_deleted_from_its_mod_folder_leaves_the_mod(tmp_path, prefix):
+    """Through a real folder import, whatever folder the payload sits in; it returns with its file, and an unreachable
+    folder keeps every plugin (issue #84)."""
+    mod, export = tmp_path / 'My Mod', tmp_path / 'export'
+    folder = mod / prefix
+    folder.mkdir(parents=True)
+    for name in ('Main.esm', 'Patch.esp'):
+        (folder / name).write_bytes(_tes4_plugin_bytes())
+    mod_ingest.ingest(str(mod), export_dir=str(export), log=lambda _line: None)
+    assert source_registry.group_members(export, 'Main.esm') == ['Main.esm', 'Patch.esp']
+    (folder / 'Patch.esp').unlink()
+    assert source_registry.group_members(export, 'Main.esm') == ['Main.esm']
+    assert source_registry.present_plugins(export, ['Main.esm', 'Patch.esp']) == ['Main.esm']
+    out = tmp_path / 'output' / 'My Mod'
+    out.mkdir(parents=True)
+    for name in ('Main.esm', 'Patch.esp', 'Main - Hybrid.esp'):
+        (out / name).write_bytes(b'')
+    assert drop_deleted_plugins(out, export) == ['Patch.esp']
+    assert sorted(p.name for p in out.iterdir()) == ['Main - Hybrid.esp', 'Main.esm']
+    (folder / 'Patch.esp').write_bytes(_tes4_plugin_bytes())
+    assert source_registry.group_members(export, 'Main.esm') == ['Main.esm', 'Patch.esp']
+    mod.rename(tmp_path / 'Moved')
+    assert source_registry.group_members(export, 'Main.esm') == ['Main.esm', 'Patch.esp']

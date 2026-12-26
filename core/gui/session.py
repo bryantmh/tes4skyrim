@@ -17,7 +17,7 @@ from core.gui.config import (
     TWO_SIDED_CONFIG_KEY,
     TWO_SIDED_MODES,
     load_config,
-    save_config,
+    save_setting,
     two_sided_enabled_for,
 )
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
@@ -45,7 +45,7 @@ INCLUDED_BY_DEFAULT = frozenset({"runtime", "body", "start", "journal"})
 class Selection:
     """What the dialogs confirmed for this session; empty means "use the computed default"."""
 
-    __slots__ = ("lod_plugins", "lod_order", "lod_off", "lod_worldspaces", "lod_force", "master_plugins",
+    __slots__ = ("lod_plugins", "lod_order", "lod_off", "lod_worldspaces", "lod_from", "lod_force", "master_plugins",
                  "convert_ui", "patch_plugins", "mesh_subdirs",
                  "steps")
 
@@ -55,6 +55,7 @@ class Selection:
         self.lod_order = []
         self.lod_off = []
         self.lod_worldspaces = []
+        self.lod_from = []
         self.lod_force = False
         self.master_plugins = []
         self.convert_ui = {"messagebox": True, "cursor": False}
@@ -117,9 +118,7 @@ class Session:
     def save(self, key: str, value) -> None:
         """Remember one setting and write it to the config file now."""
         self.cfg[key] = value
-        current = load_config()
-        current[key] = value
-        save_config(current)
+        save_setting(key, value, self.cfg)
 
     def out_root(self) -> Path:
         """The output folder."""

@@ -13,12 +13,12 @@ from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 from asset_convert.remaster.package import Package, unversioned
 from asset_convert.texture.dds_codec import dds_header
+from asset_convert.texture.dds_rgb import open_image
 from core.subprocess_flags import POPEN_FLAGS
 
 #: Unreal centimeters in one TES unit.
@@ -157,7 +157,7 @@ def decoded(kind: str, width: int, height: int, blocks: bytes) -> np.ndarray:
     header[16:20] = struct.pack('<I', width)
     if dxgi:
         header += struct.pack('<5I', dxgi, 3, 0, 1, 0)
-    return np.asarray(Image.open(io.BytesIO(bytes(header) + blocks)).convert('RGBA'))
+    return np.asarray(open_image(io.BytesIO(bytes(header) + blocks)).convert('RGBA'))
 
 
 # ----------------------------------------------------------------------------

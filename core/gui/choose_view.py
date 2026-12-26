@@ -8,8 +8,9 @@ See: docs/commentary/core_gui.md#choose
 
 import os
 
+from asset_convert.sources import source_view
 from asset_convert.sources.source_registry import label_for_directory
-from core.gui import eta, games, mods, morrowind, redguard, remaster, runner
+from core.gui import disk, eta, games, mods, morrowind, path_room, redguard, remaster, runner
 from core.gui.config import EXPORT_DIR, STEPS, scan_mesh_subdirs, scan_plugins
 from core.gui.window import Pick, model, paint_rail, pick_row
 
@@ -386,9 +387,23 @@ class ChooseView:
         return ("done" if count else "idle"), f"{self.game['name']} · {count} plugin{'s' if count != 1 else ''}"
 
     def start(self) -> None:
-        """Start converting the ticked plugins, unless nothing is owed, something blocks it or a run is going."""
+        """Start converting the ticked plugins, unless nothing is owed, a mod's file has moved, something blocks it
+        or a run is going; asks first when they may not fit on the disk or in Windows' path limit."""
         if any(s for s in self.owed().values()) and not self._blocker() and not self.run.busy():
-            self._convert()
+            moved = {source_view.moved_text(r["mod"]["entry"]) for r in self.current_rows()
+                     if r["mod"] is not None and self.owed().get(r["name"])} - {""}
+            if moved:
+                self.ctx.info("A mod's files are gone", " ".join(sorted(moved)))
+                return
+            whole = any(r["root"] and r["status"] == "new" and r["name"] in self.ticked for r in self.current_rows())
+            needs = {p: eta.content(p).get(eta.PATH_CHARS, (0, 0)) for p, steps in self.owed().items() if steps}
+            doubts = {"Folder path too long": path_room.too_deep(needs, self.ctx.session.out_root()),
+                      "Not much disk space left": disk.too_little(self.ctx.session.out_root(), whole)}
+            doubts = {title: text for title, text in doubts.items() if text}
+            if doubts:
+                self.ctx.confirm(next(iter(doubts)), "\n\n".join(doubts.values()), "Convert anyway", "Cancel", self._convert)
+            else:
+                self._convert()
 
     def _convert(self) -> None:
         """Convert the ticked plugins, masters first."""
@@ -403,7 +418,7 @@ class ChooseView:
     def run_import_for(self, plugin: str) -> None:
         """Re-run only Import for `plugin` (after placing navmesh pins)."""
         if plugin and not self.run.busy():
-            self.run.start_conversion(runner.group_plugins({plugin: ["import_"]}), plugin, set())
+            self.run.start_conversion(runner.group_plugins(self.ctx.session, {plugin: ["import_"]}), plugin, set())
 
     def run_finished(self) -> None:
         """A run ended: statuses may have changed."""
@@ -482,9 +497,9 @@ class ChooseView:
         if morrowind.save_throw(self.ctx.session, throw):
             self.reload()
         hybrid = morrowind.SOURCE_HYBRID
-        self.run.start_commands([(f"Export {name}", morrowind.hybrid_export_cmd(self.ctx.session, data_dir),
-                                  morrowind.HYBRID_EXPORT_STEP)], f"Export {name} for hybrid mode",
-                                {morrowind.HYBRID_EXPORT_STEP: lambda: self._apply_mode(hybrid, rebuild=False)})
+        self.run.start_commands([morrowind.hybrid_export_item(self.ctx.session, data_dir)],
+                                f"Export {name} for hybrid mode",
+                                {"export": lambda: self._apply_mode(hybrid, rebuild=False)})
 
     def open_mode_dialog(self) -> None:
         """The change-mode dialog of the shown game."""
@@ -542,8 +557,7 @@ class ChooseView:
             self.ctx.info("Morroblivion compatibility patch", "Morrowind's Data Files folder is needed to build the "
                           "patch. Missing: " + ", ".join(missing))
             return
-        self.run.start_commands([("Morroblivion patch", morrowind.patch_cmd(self.ctx.session, data_dir))],
-                                "Morroblivion compatibility patch")
+        self.run.start_commands(morrowind.patch_items(self.ctx.session, data_dir), "Morroblivion compatibility patch")
 
 
     def _add_folder(self) -> None:

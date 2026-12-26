@@ -1830,3 +1830,43 @@ def test_no_pathgrids_gathers_no_jobs_and_still_stamps_cell_grids(monkeypatch):
     by_type = {'CELL': [cell], 'WRLD': [{'FormID': '0000003C'}]}
     assert navm_pool.gather_navm_jobs(by_type, set(), {'REFR': {}}) == []
     assert (cell['XCLC.X'], cell['XCLC.Y']) == ('0', '0')
+
+
+def test_the_release_list_is_asked_for_once_an_hour_and_kept_for_a_refusal(tmp_path, monkeypatch):
+    """GitHub allows 60 anonymous requests an hour, and every uncached plugin's import used to make one."""
+    import io
+    import os
+
+    from core import release_assets
+    asked = []
+
+    def answer(_request, timeout):
+        """The list once, then a refusal."""
+        asked.append(timeout)
+        if len(asked) > 1:
+            raise OSError('403: rate limit exceeded')
+        return io.BytesIO(b'[{"tag_name": "navmesh-cache-0.6+"}]')
+    monkeypatch.setattr(release_assets.urllib.request, 'urlopen', answer)
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    monkeypatch.setattr(nc, 'api_repo', lambda: 'a/b')
+    first = nc._api_releases()
+    assert nc._api_releases() == first == [{'tag_name': 'navmesh-cache-0.6+'}] and len(asked) == 1
+    os.utime(tmp_path / 'logs' / 'releases.json', (0, 0))
+    assert nc._api_releases() == first and len(asked) == 2
+
+
+def test_the_cache_an_import_will_download_is_known_beforehand(tmp_path, monkeypatch):
+    """Its size, and whether it is this code's; none for a plugin without a published cache or with one in place."""
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    monkeypatch.setattr(nc, 'cache_matches_tag', lambda *a: False)
+    monkeypatch.setattr(nc, 'code_tag', lambda: 'MINE')
+    monkeypatch.setattr(nc, '_local_version_key', lambda: None)
+    releases = [{'tag_name': 'navmesh-cache-0.6+', 'body': '<!-- navmesh-source-tag: MINE -->',
+                 'assets': [{'name': nc.asset_name('Oblivion.esm'), 'size': 572}]}]
+    monkeypatch.setattr(nc, '_api_releases', lambda _timeout: releases)
+    assert nc.upcoming_download('Oblivion.esm') == (572, True)
+    assert nc.upcoming_download('Some Mod.esp') is None
+    releases[0]['body'] = ''
+    assert nc.upcoming_download('Oblivion.esm') == (572, False)
+    monkeypatch.setattr(nc, 'cache_matches_tag', lambda *a: True)
+    assert nc.upcoming_download('Oblivion.esm') is None

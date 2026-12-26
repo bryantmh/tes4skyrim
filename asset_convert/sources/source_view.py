@@ -121,6 +121,8 @@ def archive_defects(bsas, record_folder) -> set:
     keyed by the archive's size and modification time.
     See: docs/plans/source_view.md#archive-defects
     """
+    if not bsas:
+        return set()
     path = Path(record_folder, DEFECTS_NAME)
     kept = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
     rows, bad = {}, set()
@@ -396,6 +398,15 @@ def is_payload_asset(rel: str) -> bool:
     return ext not in ('.esp', '.esm', '.bsa', '.lip', '.zip', '.7z', '.rar')
 
 
+def moved_text(entry) -> str:
+    """What to tell the user when the zip or folder an added mod (`entry`) is read from is gone, or ""."""
+    original = Path((entry or {}).get('archive_original') or '')
+    if not entry or not entry.get('in_place') or original.exists():
+        return ''
+    return (f'{original.name} has moved or was deleted, and the mod is read from it. Put it back in '
+            f'{original.parent}, or add the mod again from where it is now.')
+
+
 def _container_files(original: Path) -> dict:
     """{forward-slash path: source} of every file in a mod folder (loose paths) or zip (Members)."""
     if not original.is_dir():
@@ -419,9 +430,13 @@ def payload_sources(entry: dict, source_dir, names=None) -> dict:
 
     `entry` is its registry entry (`archive_original`, `payload_root`); an archive
     inside a zip is read from its copy under `source_dir`/`PAYLOAD_ARCHIVES`.
+    Raises FileNotFoundError saying what to do when the mod's file has moved.
     See: docs/commentary/asset_convert_mod_ingest.md#read-in-place
     """
     names = {} if names is None else names
+    moved = moved_text(entry)
+    if moved:
+        raise FileNotFoundError(moved)
     files = payload_files(entry['archive_original'], entry.get('payload_root'))
     bsas = [src if isinstance(src, str) else os.path.join(str(source_dir), PAYLOAD_ARCHIVES, *rel.split('/'))
             for rel, src in sorted(files.items(), key=lambda kv: kv[0].lower()) if rel.lower().endswith('.bsa')]
@@ -466,6 +481,7 @@ def add_aliases(record_folder, rows: dict) -> None:
             kept[asset_refs.normalize(spelled)] = (spelled, target, entry)
     for spelled, (target, entry) in rows.items():
         kept[asset_refs.normalize(spelled)] = (spelled, str(target), entry)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(''.join('\t'.join(row) + '\n' for _k, row in sorted(kept.items())), encoding='utf-8')
 
 

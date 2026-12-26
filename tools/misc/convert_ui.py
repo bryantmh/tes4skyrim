@@ -88,15 +88,8 @@ def read_game_file(data_dir: Path, rel: str) -> bytes:
 
 def find_data_dirs(oblivion=None, skyrim=None):
     """(oblivion Data, skyrim Data) -- explicit paths win over auto-detection."""
-    import json
-    config = {}
-    config_path = DATA_ROOT / 'conversion_config.json'
-    if config_path.is_file():
-        try:
-            config = json.loads(config_path.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            config = {}
-    from source_paths import find_game_path
+    from source_paths import find_game_path, load_config
+    config = load_config()
     ob = oblivion or find_game_path('oblivion', config)
     sk = skyrim or find_game_path('skyrimse', config)
     return (Path(ob) if ob else None), (Path(sk) if sk else None)

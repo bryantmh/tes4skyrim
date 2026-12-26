@@ -13,7 +13,10 @@ See: docs/commentary/tes4_export_redguard.md#dialogue
 
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from core.worker_budget import worker_count
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
@@ -520,11 +523,14 @@ def write_voices(d: Dialogue) -> None:
     See: docs/commentary/tes4_export_redguard.md#creature-voices
     """
     speakers = {f.upper(): s for s, f in d.people.made.items()}
-    unvoiced = 0
-    for fid, n, tag, topic, info in d.voices:
+    d.run.library.rtx_entries()
+
+    def write(line: tuple) -> None:
+        """One line's file."""
+        fid, n, tag, topic, info = line
         raw = bytes.fromhex(info['conditions'][0][0])
         folder = voice_folder(d.run, *d.people.voice_of(speakers[f'{int.from_bytes(raw[12:16], "little"):08X}']))
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f'{DIALOGUE_QUEST}_{topic}_{fid}_{n}.wav').write_bytes(d.run.library.recording(tag_string(tag)))
-    if unvoiced:
-        print(f'[Redguard.esm] Creature lines said as subtitles: {unvoiced}')
+    with ThreadPoolExecutor(worker_count()) as pool:
+        list(pool.map(write, d.voices))

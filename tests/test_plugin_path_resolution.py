@@ -70,6 +70,9 @@ SKIP_DIRS = {'__pycache__', 'references', '.git', 'temp', 'external',
 
 #: {(file, symbol): why the plain join is correct there}
 ALLOWED = {
+    ('asset_convert/remaster/install.py', 'mod_folder'): 'a mod folder with a name of its own, never a plugin',
+    ('asset_convert/sources/source_view.py', '_container_files'): 'a file os.walk found',
+    ('asset_convert/sources/source_view.py', 'generated_sources'): 'a file os.walk found',
     ('output_layout.py', 'plugin_out_root'): 'resolver',
     ('output_layout.py', 'asset_root'): 'resolver',
     ('output_layout.py', 'record_dir'): 'resolver',

@@ -15,6 +15,7 @@
 - [Loose .tga/.bmp textures are transcoded, not just copied](#loose-tgabmp-textures)
 - [The blacklist prune](#the-blacklist-prune)
 - [Texture repairs write in place, never by rename](#texture-repairs-write-in-place)
+- [Uncompressed DDS files are decoded with numpy](#uncompressed-dds-decoder)
 - [Uncompressed formats Skyrim cannot read become BGRA](#uncompressed-dds-formats)
 - [Morroblivion texture substitution](#morroblivion-texture-substitution)
   - [Pairing meshes through their records](#pairing-meshes-through-records)
@@ -1182,6 +1183,15 @@ texture is read once, repaired in memory and written once, so the in-place
 write is safe. A
 deployment cut off by the old behavior has to be re-linked once. Guarded by
 `test_hard_linked_copy_receives_the_fix`.
+
+<a id="uncompressed-dds-decoder"></a>
+## Uncompressed DDS files are decoded with numpy
+
+**Code:** `asset_convert/texture/dds_rgb.py`
+
+Pillow's `DdsRgbDecoder` loops over the pixels in Python: 1.2 s for 1024x1024, 5 s for 2048x2048. `RgbDecoder` replaces it
+in every process that imports `dds_rgb` and gives the same bytes, Pillow's cut-off scaling included (a 5-bit 17 is 139,
+where `uncompressed_textures` rounds). Open a game's texture with `dds_rgb.open_image`.
 
 <a id="uncompressed-dds-formats"></a>
 ## Uncompressed formats Skyrim cannot read become BGRA

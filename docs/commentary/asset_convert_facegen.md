@@ -244,10 +244,28 @@ face bake ran inside the import process (2.1 GB still held) with a worker per co
 NPCs, over 20 GB together. Now:
 
 - The bake runs in the pipeline process after the import's child has exited.
-- All skins of one head are one job, so its texel map (most of the work) is made once and dropped with the job.
+- The skins of one head share jobs, so its texel map is made once a job and dropped with it.
 - Images and maps are 32-bit, `.egt` planes stay the file's signed bytes, texels are matched 6,000 at a time, and each cache
   holds the head or skin at hand (jobs are sorted by skin).
-- The pools are sized by `_POOL_MB`, not by the cores: about 0.45 GB a worker.
+- The pools are sized by memory, not by the cores: about 0.45 GB a worker, `_POOL_MB` (8 workers) in all, or a quarter of
+  the free memory where that is more. A PC with 16 GB keeps the low peak; one with 50 GB free runs a worker per core.
+
+## <a id="face-speed"></a>Where the faces' time went
+
+**Code:** `face_stage._results`, `face_paint._skyrim_surface`, `face_skin.Layout.own`, `asset_convert/texture/dds_rgb.py`.
+
+Measured 2026-12-26 on Nehrim (1,726 faces, 93 skins on 10 heads), the step took 159 s, over 100 s of it before the first
+face was baked:
+
+- Pillow decodes an uncompressed DDS one pixel at a time in Python. Skyrim's head specular map is one, and each skin opened
+  it again: 3.6 s of a skin's 6 s. `dds_rgb` decodes it with numpy, to the same bytes.
+- All skins of a head were one job, and one head wears 33 of the 93, so one process worked while seven waited. A job now
+  holds at most each worker's even share of the skins: more would leave workers idle, fewer would lay the head's texels
+  out (6 s) more often.
+- With fewer than four heads (Knights: 75 faces, 81 s) the skins were painted in the pipeline process, one after another.
+- The pores of Skyrim's own normal map were found again for each skin, and `Layout.own` interpolated at exact texel centers.
+
+Now 90 s with the PC a quarter busy. All 3,653 files of Nehrim's faces are byte-identical to the build before.
 
 ## <a id="bald"></a>The bald name an empty hair part
 

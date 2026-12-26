@@ -33,6 +33,7 @@ from PIL import Image
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.game_paths import current_namespace, win_join
 from asset_convert.sources import output_files
+from asset_convert.texture.dds_rgb import open_image
 
 BS = chr(92)
 
@@ -159,7 +160,7 @@ def _load_texture(rel, tex_roots):
         if output_files.exists(p):
             try:
                 with output_files.open_binary(p) as fh:
-                    return Image.open(fh).convert('RGBA')
+                    return open_image(fh).convert('RGBA')
             except Exception:
                 return None
     return None

@@ -144,6 +144,12 @@ def header_masters(header) -> list:
     return [zstring(s.data) for s in header.subrecords if s.type == 'MAST']
 
 
+def master_map(names: list, merged: list) -> dict:
+    """{master index: merged index} of a plugin's masters `names`; Windows names one file in any letter case."""
+    at = {name.lower(): i for i, name in enumerate(merged)}
+    return {i: at[name.lower()] for i, name in enumerate(names)}
+
+
 def merged_id(raw: int, to_merged: dict):
     """A FormID in a plugin's own master space moved to merged space, or None."""
     top = to_merged.get(raw >> 24)

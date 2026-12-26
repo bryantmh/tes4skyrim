@@ -17,17 +17,19 @@ def archive_rank(archive: str, ranks: dict) -> int:
     return next((ranks[key] for key in (stem, stem.split(' - ', 1)[0]) if key in ranks), -1)
 
 
-def loaded_sources(data_dir, plugins: list, rels) -> dict:
+def loaded_sources(folders, plugins: list, rels) -> dict:
     """{path: the loose file's path or the archive Member the game loads} for the Data-relative `rels` it has.
 
+    `folders`: the game's folders, winner first (`core.load_order.data_folders`), or its Data folder alone.
     `plugins`: the active plugins' file names, in load order. One archive's listing is held at a time.
     See: docs/commentary/asset_convert_bsa.md#load-order-files
     """
-    data = Path(data_dir)
-    found = {rel: str(data / rel) for rel in rels if (data / rel).is_file()}
+    folders = [Path(folder) for folder in (folders if isinstance(folders, (list, tuple)) else [folders])]
+    found = {rel: str(folder / rel) for rel in rels for folder in reversed(folders) if (folder / rel).is_file()}
     left = {asset_refs.normalize(rel): rel for rel in rels if rel not in found}
     ranks = {os.path.splitext(name)[0].lower(): i for i, name in enumerate(plugins)}
-    for archive in sorted(data.glob('*.bsa'), key=lambda path: (-archive_rank(path.name, ranks), path.name.lower())):
+    archives = {path.name.lower(): path for folder in reversed(folders) for path in folder.glob('*.bsa')}
+    for archive in sorted(archives.values(), key=lambda path: (-archive_rank(path.name, ranks), path.name.lower())):
         if not left:
             break
         try:

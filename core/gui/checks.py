@@ -14,7 +14,7 @@ from pathlib import Path
 import preflight
 from asset_convert.paths import XWMAENCODE
 from asset_convert.sources.archive import SEVENZIP_EXE
-from core.gui import install
+from core.gui import disk, install
 from core.gui.exe_update import download
 from core.subprocess_flags import POPEN_FLAGS
 from core.setup_check import (ADDRESS_LIBRARY_URL, CK_URL, ENGINE_FIXES_URL, ESL_SUPPORT, SKSE_URL,
@@ -213,20 +213,11 @@ def place_xwma(path: str) -> bool:
 #  Output and mod managers
 # ---------------------------------------------------------------------------
 
-def _free(path) -> str:
-    """Free space on `path`'s drive, in GB."""
-    probe = Path(path)
-    while not probe.exists() and probe.parent != probe:
-        probe = probe.parent
-    try:
-        return f"{shutil.disk_usage(probe).free / 1024 ** 3:.0f} GB free"
-    except OSError:
-        return ""
 
 
 def place_items(session, mo2, vortex: str) -> list:
     """The output folder, Mod Organizer 2 and Vortex with its staging folder."""
-    out = [item("output", "Output", f"{session.out_root()} · {_free(session.out_root())}", "", "idle", "Change",
+    out = [item("output", "Output", f"{session.out_root()} · {disk.free_gb(session.out_root()):.0f} GB free", "", "idle", "Change",
                 "Open", mono=True)]
     out.append(item("mo2", "Mod Organizer 2", mo2.describe() if mo2 else "Not found. Point to its folder if you use it.",
                     "Found" if mo2 else "Not found", "good" if mo2 else "idle", "Change" if mo2 else "Locate…",

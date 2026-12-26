@@ -12,7 +12,6 @@ own `--set` command line, with Vortex closed; a deployed mod's files leave the D
 See: docs/commentary/core_gui.md#mod-managers
 """
 
-import configparser
 import datetime
 import json
 import os
@@ -22,7 +21,9 @@ import sys
 from pathlib import Path
 
 from core.gui import install_mods as mods, vortex_deploy, vortex_state
+from core.mo2 import Mo2, nxm_handler
 from core.subprocess_flags import POPEN_FLAGS
+from core.user_files import ANSI, read_lines, write_lines
 
 #: Written into each mod folder we install: the files placed and the source's stamp.
 MARKER = "tesract.json"
@@ -201,93 +202,6 @@ def uninstall_mod(mods_dir, name: str, log) -> list:
 #  Mod Organizer 2
 # ---------------------------------------------------------------------------
 
-def _read_ini(path: Path) -> configparser.ConfigParser:
-    """MO2's Qt-style ini, read leniently."""
-    ini = configparser.ConfigParser(interpolation=None, strict=False)
-    ini.optionxform = str
-    ini.read(path, encoding="utf-8")
-    return ini
-
-
-def _qt_value(raw: str) -> str:
-    """A value with Qt's `@ByteArray(...)` wrapper removed."""
-    raw = (raw or "").strip()
-    return raw[len("@ByteArray("):-1] if raw.startswith("@ByteArray(") and raw.endswith(")") else raw
-
-
-class Mo2:
-    """One MO2 instance: where its mods and profile are, and how to start it."""
-
-    def __init__(self, instance_dir, exe):
-        """Read the instance's ini."""
-        self.dir = Path(instance_dir)
-        self.exe = Path(exe) if exe else None
-        ini = _read_ini(self.dir / "ModOrganizer.ini")
-        general = ini["General"] if ini.has_section("General") else {}
-        settings = ini["Settings"] if ini.has_section("Settings") else {}
-        self.game = _qt_value(general.get("gameName", ""))
-        self.profile = _qt_value(general.get("selected_profile", "")) or "Default"
-        base = Path(_qt_value(settings.get("base_directory", "")) or self.dir)
-        self.mods = self._dir(settings.get("mod_directory"), base, "mods")
-        self.profiles = self._dir(settings.get("profiles_directory"), base, "profiles")
-        self.portable = (self.dir / "ModOrganizer.exe").is_file()
-
-    @staticmethod
-    def _dir(raw, base: Path, default: str) -> Path:
-        """A folder setting with %BASE_DIR% expanded, or base/default."""
-        value = _qt_value(raw or "").replace("%BASE_DIR%", str(base))
-        return Path(value) if value else base / default
-
-    def describe(self) -> str:
-        """Where this instance is and which profile it uses."""
-        return f'{self.dir} · profile "{self.profile}"'
-
-    def profile_dir(self) -> Path:
-        """The selected profile's folder."""
-        return self.profiles / self.profile
-
-
-def nxm_handler() -> str:
-    """The program registered for Nexus download links (MO2's nxmhandler or Vortex), or ""."""
-    if sys.platform != "win32":
-        return ""
-    import winreg
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\nxm\shell\open\command") as key:
-            command = winreg.QueryValueEx(key, "")[0]
-    except OSError:
-        return ""
-    parts = command.split('"')
-    return parts[1] if command.startswith('"') and len(parts) > 1 else command.split(" ")[0]
-
-
-def _mo2_exe_from_registry() -> str:
-    """ModOrganizer.exe beside the nxm handler MO2 registers, or ""."""
-    handler = nxm_handler()
-    candidate = Path(handler).with_name("ModOrganizer.exe") if handler else None
-    return str(candidate) if candidate and candidate.is_file() else ""
-
-
-def find_mo2(saved: str = ""):
-    """The MO2 instance managing Skyrim Special Edition, or None.
-
-    `saved` is a folder the user picked: a portable instance, or an MO2 install. Otherwise the
-    install comes from MO2's nxm handler and the instance from its own folder or %LOCALAPPDATA%.
-    """
-    exe = ""
-    for folder in [saved, os.path.dirname(_mo2_exe_from_registry())]:
-        if folder and (Path(folder) / "ModOrganizer.exe").is_file():
-            exe = str(Path(folder) / "ModOrganizer.exe")
-            if (Path(folder) / "ModOrganizer.ini").is_file():
-                return Mo2(folder, exe)
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "ModOrganizer"
-    for ini in sorted(root.glob("*/ModOrganizer.ini")) if root.is_dir() else []:
-        found = Mo2(ini.parent, exe)
-        if "skyrim special edition" in found.game.lower():
-            return found
-    return None
-
-
 def running(image: str) -> bool:
     """True while a program named `image` (for example ModOrganizer.exe) is running."""
     if sys.platform != "win32":
@@ -302,38 +216,30 @@ def mo2_running() -> bool:
     return running("ModOrganizer.exe")
 
 
-def _lines(path: Path) -> list:
-    """A profile list file's lines; [] when it does not exist yet."""
-    try:
-        return path.read_text(encoding="utf-8-sig").splitlines()
-    except OSError:
-        return []
-
-
 def _write_modlist(profile: Path, names: list, enable: set) -> None:
     """Put `names` at the top of modlist.txt, last name highest: those in `enable` on, the rest as the user left them."""
     path = profile / "modlist.txt"
     ours = {n.lower() for n in names}
-    was_on = {ln[1:].strip().lower() for ln in _lines(path) if ln.startswith("+")}
-    lines = [ln for ln in _lines(path) if ln[1:].strip().lower() not in ours]
+    was_on = {ln[1:].strip().lower() for ln in read_lines(path) if ln.startswith("+")}
+    lines = [ln for ln in read_lines(path) if ln[1:].strip().lower() not in ours]
     head = [ln for ln in lines if ln.startswith("#")]
     rest = [ln for ln in lines if not ln.startswith("#")]
     listed = ["+" + n if n in enable or n.lower() in was_on else "-" + n for n in reversed(names)]
-    path.write_text("\n".join(head + listed + rest) + "\n", encoding="utf-8")
+    write_lines(path, head + listed + rest)
 
 
 def _write_plugins(profile: Path, plugins: list, enable: set) -> None:
     """Put `plugins` at the end of plugins.txt and loadorder.txt, in order: those in `enable` on, the rest as left."""
     ours = {p.lower() for p in plugins}
     path = profile / "plugins.txt"
-    was_on = {ln[1:].strip().lower() for ln in _lines(path) if ln.startswith("*")}
-    kept = [ln for ln in _lines(path) if ln.lstrip("*").strip().lower() not in ours]
+    was_on = {ln[1:].strip().lower() for ln in read_lines(path) if ln.startswith("*")}
+    kept = [ln for ln in read_lines(path) if ln.lstrip("*").strip().lower() not in ours]
     listed = [f"*{p}" if p in enable or p.lower() in was_on else p for p in plugins]
-    path.write_text("\n".join(kept + listed) + "\n", encoding="utf-8")
+    write_lines(path, kept + listed, ANSI)
     order = profile / "loadorder.txt"
     if order.exists():
-        kept = [ln for ln in _lines(order) if ln.strip().lower() not in ours]
-        order.write_text("\n".join(kept + plugins) + "\n", encoding="utf-8")
+        kept = [ln for ln in read_lines(order) if ln.strip().lower() not in ours]
+        write_lines(order, kept + plugins)
 
 
 def mo2_install(mo2: Mo2, wanted: list, order: list, out_root, log) -> None:
@@ -369,7 +275,8 @@ def mo2_uninstall(mo2: Mo2, names: list, log) -> None:
                             ("loadorder.txt", lambda ln: ln.strip().lower() in plugins)):
         path = profile / file_name
         if path.exists():
-            path.write_text("\n".join(ln for ln in _lines(path) if not test(ln)) + "\n", encoding="utf-8")
+            write_lines(path, [ln for ln in read_lines(path) if not test(ln)],
+                        ANSI if file_name == "plugins.txt" else "utf-8")
 
 
 def mo2_launch(mo2: Mo2) -> bool:

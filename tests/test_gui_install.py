@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from core.gui import install, vortex_state
 from core.gui import install_mods as mods
+from core.mo2 import find_mo2
 from output_layout import finished_dir, write_mod_folder
 
 # ---------------------------------------------------------------------------
@@ -358,7 +359,7 @@ def test_mo2_install_lists_mods_in_order_and_keeps_the_users_own(tmp_path, monke
     """Ours go on top of modlist.txt, LOD highest; plugins load masters first; the user's own stay."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every = mods.list_mods(out)
     install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
     profile = mo2.profile_dir()
@@ -375,7 +376,7 @@ def test_a_later_partial_install_keeps_lod_on_top(tmp_path, monkeypatch):
     """Installing one more mod does not put it above the LOD that was already installed."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every = mods.list_mods(out)
     by = _by_name(out)
     for names in (["AutoConvertLOD"], ["Nehrim.esm"]):
@@ -388,7 +389,7 @@ def test_a_partial_install_leaves_the_users_disabled_mods_off(tmp_path, monkeypa
     """Switching Nehrim off in MO2 survives installing another mod; the installed one is switched on."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every, by = mods.list_mods(out), _by_name(out)
     install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
     profile = mo2.profile_dir()
@@ -407,7 +408,7 @@ def test_mo2_uninstall_of_one_mod_removes_only_its_folder_and_lines(tmp_path, mo
     """Uninstalling Tamriel Rebuilt drops its folder, its modlist line and both its plugins' lines; the rest stay."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every = mods.list_mods(out)
     install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
     profile = mo2.profile_dir()
@@ -425,7 +426,7 @@ def test_mo2_uninstall_removes_only_what_tesract_installed(tmp_path, monkeypatch
     """Every mod of ours uninstalled one by one: the user's own mod folder, list line and plugin line survive."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every = mods.list_mods(out)
     install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
     for mod in every:
@@ -440,7 +441,7 @@ def test_mo2_uninstall_removes_only_what_tesract_installed(tmp_path, monkeypatch
 def test_mo2_install_refuses_while_mo2_runs(tmp_path, monkeypatch):
     """MO2 rewrites its lists when it exits, so writing under it would be lost."""
     monkeypatch.setattr(install, "mo2_running", lambda: True)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     try:
         install.mo2_install(mo2, [], [], tmp_path, lambda _line: None)
     except RuntimeError as exc:

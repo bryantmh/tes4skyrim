@@ -322,8 +322,12 @@ def fastened(att: Attach, scene: str) -> set:
 
     See: docs/commentary/tes4_export_redguard.md#offset
     """
-    functions = {att.run.library.function_id('Offset')}
-    return {actor for actor, program in att.run.library.scripts(scene)[0].items() if _targets(program, actor, functions)}
+    key = (scene, 'fastened')
+    if key not in att.acted:
+        functions = {att.run.library.function_id('Offset')}
+        att.acted[key] = {actor for actor, program in att.run.library.scripts(scene)[0].items()
+                          if _targets(program, actor, functions)}
+    return att.acted[key]
 
 
 def removed_objects(att: Attach, scene: str) -> set:

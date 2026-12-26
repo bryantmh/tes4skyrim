@@ -18,6 +18,7 @@ from scipy.ndimage import gaussian_filter
 
 from asset_convert.character.facegen_egt import ENGINE_MODES
 from asset_convert.character.facegen_shape import nearest_on, off_skin
+from asset_convert.texture.dds_rgb import open_image
 
 #: First bytes of an .egt and where its modes start.
 _EGT_MAGIC, _EGT_HEADER = b'FREGT003', 64
@@ -51,7 +52,7 @@ _PORE_SHADE = 0.15
 
 def image(data: bytes, mode: str = 'RGB') -> np.ndarray:
     """An image file as (H,W,C) floats 0..1."""
-    return np.asarray(Image.open(io.BytesIO(data)).convert(mode), dtype=np.float32) / 255.0
+    return np.asarray(open_image(io.BytesIO(data)).convert(mode), dtype=np.float32) / 255.0
 
 
 def resized(pixels: np.ndarray, width: int, height: int) -> np.ndarray:
@@ -196,7 +197,7 @@ class Layout:
 
     def own(self, pixels: np.ndarray) -> np.ndarray:
         """(N,C) values of a texture already in Skyrim's layout."""
-        return sampled(resized(pixels, self.size, self.size), (self.cells + 0.5) / self.size)
+        return resized(pixels, self.size, self.size)[self.cells[:, 1], self.cells[:, 0]]
 
     def repaint(self, pixels: np.ndarray) -> np.ndarray:
         """(N,C) values of a source texture at every texel."""

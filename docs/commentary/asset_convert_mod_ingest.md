@@ -229,6 +229,15 @@ no asset stage could see it. Now it reads as 30,930 meshes, 9,246 textures,
 - **Loose beats BSA** — the engine's own rule. BSAs extract first, loose files
   overlay. Outer archive beats nested, matching mod-manager install order.
 
+### <a id="odd-archives"></a>3.2.1 Odd archives
+
+`archive.kind` tells zip, 7z and rar apart by their first bytes, because a download's extension is often
+wrong. A zip that Python cannot read (Explorer writes Deflate64 for big files) goes through 7-Zip. Every
+refusal names the file and what to do, before the add-a-mod dialog opens: a password, a cut-off download,
+a web page saved as the mod, an archive holding only other archives, a mod already made for Skyrim (its
+header's form version is 43 or more). 7-Zip gets no console input, so a password prompt fails at once
+instead of waiting. Setups: `python -m tools.validate.gui_setups --only drop_`.
+
 ### <a id="read-in-place"></a>3.3 Read in place — `export/<mod>/_source/`
 
 **Code:** `mod_ingest.ingest`, `source_view.payload_sources`, `archive.zip_members`
@@ -267,6 +276,9 @@ the download" when it is gone. An archive copy an older build kept in `_source/`
 is still read when the original is gone, and is deleted by the next import of
 that mod from its original. An in-place import clears the mod's old asset
 folders, so an older build's extracted tree never shadows the source.
+
+A zip or folder that has moved since is named before the run starts, and in the log
+(`source_view.moved_text`). Setup: `added_zip_moved`.
 
 ### 3.4 Folder import — first class
 
@@ -795,3 +807,18 @@ Since the extract stage stopped extracting ([source_view.md](../plans/source_vie
 the base has no tree of copies to link. Seeding reads every file through
 `source_files.files_under`: a loose file (or one a stage wrote) is hard-linked,
 an archive entry is written out.
+
+## <a id="deleted-plugins"></a>A plugin deleted from its mod's folder
+
+An added mod folder is read in place, so the user deletes a plugin by deleting its file there. The registry kept it: it
+stayed listed, converted from its kept export, and its converted copy went into the ZIP and the mod manager (issue #84).
+`source_registry.removed_from_folder` says when a plugin is gone: its mod came from a folder that is still there and no
+longer holds the file at its recorded place under the mod's `payload_root` (`Data/`, a BAIN part). An archive, or a folder
+that cannot be reached, never says so.
+
+- `group_members` leaves it out, so archives are not named after it and its assets are not its own.
+- The Choose page leaves it out while the folder still has another plugin.
+- `-f` skips it and says why.
+- Packing (`bsa_pack.drop_deleted_plugins`) deletes its converted copy from the mod's output folder. Its export stays:
+  putting the file back brings the plugin back.
+- The Scripts step drops its script list ([departed owners](script_convert.md#departed-owners)).

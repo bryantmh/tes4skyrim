@@ -16,6 +16,7 @@ import ctypes
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -53,12 +54,32 @@ DROPDOWN_BELOW = 30
 #: Control ids of a common open-file dialog's file-name box (cmb13) and its Open button (IDOK).
 PICKER_NAME_ID, PICKER_OK_ID = 0x47C, 1
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL = 0x200, 0x201, 0x202, 0x20A
+WM_CLOSE, WM_DROPFILES = 0x10, 0x233
 USER, GDI, K32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
 
 
 # ---------------------------------------------------------------------------
 #  The window
 # ---------------------------------------------------------------------------
+
+def capture_window(hwnd: int, path: Path) -> None:
+    """Save a window's client area (PrintWindow: nothing needs to be in front); the desktop's window works too."""
+    rect = wintypes.RECT()
+    USER.GetClientRect(hwnd, ctypes.byref(rect))
+    w, h = rect.right, rect.bottom
+    hdc = USER.GetDC(hwnd)
+    mem = GDI.CreateCompatibleDC(hdc)
+    bmp = GDI.CreateCompatibleBitmap(hdc, w, h)
+    GDI.SelectObject(mem, bmp)
+    USER.PrintWindow(hwnd, mem, 3)
+    buf = ctypes.create_string_buffer(w * h * 4)
+    hdr = (ctypes.c_uint32 * 10)(40, w, -h, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
+    GDI.GetDIBits(mem, bmp, 0, h, buf, hdr, 0)
+    Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB").save(path)
+    GDI.DeleteObject(bmp)
+    GDI.DeleteDC(mem)
+    USER.ReleaseDC(hwnd, hdc)
+
 
 class Window:
     """The running app: its process, its window and what UI Automation sees in it."""
@@ -76,6 +97,8 @@ class Window:
             if wins and any(el.window_text() == MAIN_LABEL for el in wins[0].descendants()):
                 self.win = wins[0]
                 break
+            if self.proc.poll():
+                raise RuntimeError(f"the app exited with code {self.proc.returncode} before its window opened")
             time.sleep(0.1)
         if self.win is None:
             self.proc.kill()
@@ -133,6 +156,16 @@ class Window:
         """Post one mouse message at client (x, y)."""
         USER.PostMessageW(self.hwnd, msg, wparam, (y << 16) | (x & 0xFFFF))
 
+    def drop(self, path) -> None:
+        """Drop one file or folder on the window, as Explorer does (an HDROP in shared global memory)."""
+        data = struct.pack("<IiiII", 20, 0, 0, 0, 1) + (str(path) + "\0\0").encode("utf-16-le")
+        K32.GlobalAlloc.restype = K32.GlobalLock.restype = ctypes.c_void_p
+        K32.GlobalLock.argtypes = K32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        handle = K32.GlobalAlloc(0x2042, len(data))
+        ctypes.memmove(K32.GlobalLock(handle), data, len(data))
+        K32.GlobalUnlock(handle)
+        USER.PostMessageW(wintypes.HWND(self.hwnd), WM_DROPFILES, wintypes.WPARAM(handle), 0)
+
     def click_at(self, x: int, y: int) -> None:
         """A left click at client (x, y), releasing first a button a `point` step left held."""
         self.post(WM_LBUTTONUP, 0, x, y)
@@ -178,22 +211,8 @@ class Window:
             time.sleep(0.03)
 
     def capture(self, path: Path) -> None:
-        """Save the window's client area (PrintWindow: nothing needs to be in front)."""
-        rect = wintypes.RECT()
-        USER.GetClientRect(self.hwnd, ctypes.byref(rect))
-        w, h = rect.right, rect.bottom
-        hdc = USER.GetDC(self.hwnd)
-        mem = GDI.CreateCompatibleDC(hdc)
-        bmp = GDI.CreateCompatibleBitmap(hdc, w, h)
-        GDI.SelectObject(mem, bmp)
-        USER.PrintWindow(self.hwnd, mem, 3)
-        buf = ctypes.create_string_buffer(w * h * 4)
-        hdr = (ctypes.c_uint32 * 10)(40, w, -h, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
-        GDI.GetDIBits(mem, bmp, 0, h, buf, hdr, 0)
-        Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB").save(path)
-        GDI.DeleteObject(bmp)
-        GDI.DeleteDC(mem)
-        USER.ReleaseDC(self.hwnd, hdc)
+        """Save the window's client area."""
+        capture_window(self.hwnd, path)
 
     def new_errors(self) -> list:
         """The last line of each traceback the app has printed since the last call."""
@@ -207,15 +226,21 @@ class Window:
         """Whether the window still exists."""
         return bool(USER.IsWindow(self.hwnd))
 
+    def ask_to_close(self) -> None:
+        """Press the window's close button."""
+        USER.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
+
     def close(self) -> None:
-        """Close the window the way its close button does, then make sure the app's process is gone."""
+        """Close the window (stopping a run it asks about), then make sure the app's process is gone."""
         pid = wintypes.DWORD()
         USER.GetWindowThreadProcessId(self.hwnd, ctypes.byref(pid))
         if self.alive():
-            USER.PostMessageW(self.hwnd, 0x0010, 0, 0)
-        for _ in range(100):
+            self.ask_to_close()
+        for turn in range(100):
             if not self.alive():
                 break
+            if turn == 5:
+                self.click("Stop and close")
             time.sleep(0.1)
         for left in {pid.value, self.proc.pid} - {0}:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(left)], capture_output=True)
@@ -481,6 +506,9 @@ def toggle_counted(plugin: str):
 
 #: Stand-ins for the mod managers, beside the output so hardlinks work: never a real manager or its settings.
 FAKES = REPO / "temp" / "gui_walk_fakes"
+#: The user's settings, and where they wait while a walk runs on its own.
+CONFIG = DATA_ROOT / "conversion_config.json"
+SAVED = CONFIG.with_name("conversion_config.walk_saved.json")
 #: The folder standing in for Vortex's staging.
 INSTALL_TARGET = FAKES / "vortex_staging"
 #: A portable MO2 instance of our own (its ModOrganizer.exe is an empty file that is never started).
@@ -898,12 +926,49 @@ RUN_STEPS = [
 #  Running
 # ---------------------------------------------------------------------------
 
+def put_back() -> None:
+    """Give the user their settings back from SAVED, when a walk left it."""
+    if SAVED.is_file():
+        os.replace(SAVED, CONFIG)
+
+
+def guard(pid: int) -> int:
+    """Wait for walk `pid` to end, however it ends, then `put_back`."""
+    handle = K32.OpenProcess(0x00100000, False, pid)
+    if handle:
+        K32.WaitForSingleObject(handle, 0xFFFFFFFF)
+        K32.CloseHandle(handle)
+    put_back()
+    return 0
+
+
+def _self(option: str) -> list:
+    """The command running this tool with `option` for the walk in this process."""
+    return [sys.executable, "-m", "tools.validate.gui_walk", option, str(os.getpid())]
+
+
+def start_guard(pid: int) -> int:
+    """Start the `guard` of walk `pid` and end, so that no process tree holds it and killing the walk's spares it."""
+    subprocess.Popen([*_self("--guard")[:-1], str(pid)], cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+    return 0
+
+
+def lend_settings() -> None:
+    """Point the settings at the fakes; the real ones wait in SAVED, watched by a `guard` that outlives a killed walk.
+
+    See: docs/commentary/core_gui.md#walk-settings
+    """
+    put_back()
+    settings = {**json.loads(CONFIG.read_bytes()), **make_fakes()}
+    shutil.copy2(CONFIG, SAVED)
+    subprocess.run(_self("--start-guard"), cwd=REPO, check=True)
+    CONFIG.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+
 def walk_here(args) -> int:
     """On this desktop: start the app, walk it (or list its labels), close it, put the settings back."""
-    config = DATA_ROOT / "conversion_config.json"
-    saved = config.read_bytes()
-    settings = {**json.loads(saved), **make_fakes()}
-    config.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    lend_settings()
     os.environ["APPDATA"] = str(FAKE_APPDATA)
     win = Window([args.exe] if args.exe else [sys.executable, "gui.py"], Path(args.out) / "app_output.txt")
     print(f"window after {win.shown_after:.2f}s", flush=True)
@@ -914,7 +979,7 @@ def walk_here(args) -> int:
         return walk(win, Path(args.out), args.only, args.runs)
     finally:
         win.close()
-        config.write_bytes(saved)
+        put_back()
         shutil.rmtree(FAKES, ignore_errors=True)
 
 
@@ -992,7 +1057,11 @@ def main() -> int:
     ap.add_argument("--only", nargs="+", default=[], help="run only the steps whose names contain these")
     ap.add_argument("--runs", action="store_true", help="also start real conversions from the window")
     ap.add_argument("--here", action="store_true", help="walk on this desktop (what the hidden run does)")
+    ap.add_argument("--guard", type=int, help="wait for this walk (a pid) to end, then put the user's settings back")
+    ap.add_argument("--start-guard", type=int, help="start --guard for this walk in a process tree of its own")
     args = ap.parse_args()
+    if args.guard or args.start_guard:
+        return guard(args.guard) if args.guard else start_guard(args.start_guard)
     args.exe = str(Path(args.exe).resolve()) if args.exe else None
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

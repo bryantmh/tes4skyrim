@@ -22,6 +22,7 @@ from asset_convert.sources.load_order_files import loaded_sources
 from asset_convert.sources.source_view import read_source
 from asset_convert.ui.journal_patch import is_patched, patch_movie
 from core.gui.config import scan_skyrim_load_order
+from core.load_order import data_folders
 from output_layout import write_mod_folder
 
 #: The journal movies: vanilla's and SkyUI's, and Quest Journal Overhaul's.
@@ -41,7 +42,7 @@ def _loaded_movie(data_dir: str, name: str) -> tuple:
     """(bytes, where it came from) for the copy the game loads, or (None, None)."""
     ordered, active = scan_skyrim_load_order(data_dir)
     rel = 'Interface/' + name
-    source = loaded_sources(data_dir, [plugin for plugin in ordered if plugin in active], [rel]).get(rel)
+    source = loaded_sources(data_folders(data_dir), [plugin for plugin in ordered if plugin in active], [rel]).get(rel)
     if source is None:
         return None, None
     return read_source(source), 'loose file' if isinstance(source, str) else os.path.basename(source.bsa)

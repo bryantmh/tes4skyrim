@@ -513,6 +513,22 @@ PyFFI creates a block with `getattr(NifFormat, block_type)` and raises `ValueErr
 - `_install_legacy_block_types` (patch 15) registers each name in `_LEGACY_NINODE_BLOCKS` as a runtime `NiNode` subclass. Both `references/nif 0.10.0.0.xml` and `references/nif 0.9.2.0.xml` declare it `<niobject name="NiCollisionSwitch" inherit="NiNode">` with **no fields of its own**, so the NiNode layout reads it byte-for-byte; OpenMW agrees (`niffile.cpp`: `construct<NiNode, RC_NiCollisionSwitch>`).
 - The node's purpose — toggling collision on its subtree — rides in the standard NiNode flags (bit 0x20 = collision disabled), so nothing extra is parsed. It converts as the NiNode it is; Skyrim takes collision from the bhk tree, not from this node.
 - Add a name to the tuple, not a new function, when another bare-NiNode legacy type turns up.
+- `NiAlphaAccumulator` and `NiClusterAccumulator` (`_EMPTY_BLOCKS`) are draw-order helpers with no bytes of their own (OpenMW `NiAccumulator::read` is empty). Nine Tamriel Data and OAAB meshes hold one (GitHub #118). They hang from a `NiSortAdjustNode`, which SkyrimSE.exe 1.6.1170 does not name either, so `convert_legacy_nodes` rewrites that node as a `NiNode`.
+
+### <a id="flipbook-nodes"></a>Flipbook nodes (`NiFltAnimationNode`)
+
+OAAB's nixie tubes (`oaab/l/dwrv_nixie*.nif`, GitHub #119) hold this node, which nif.xml never declared, so the whole
+file failed. It is a `NiSwitchNode` plus a float `Duration` (OpenMW `NiFltAnimationNode::read`): the children show one
+after another, each for `Duration / children`, forever. With flag `0x40` (swing) they play forward and back, each for
+`Duration / (2 * children)` (`nifloader.cpp:prepareSequenceNode`).
+
+Skyrim names no such node. `flipbook_morrowind.mark_flipbook` rewrites it as a `NiNode` whose children each get a node
+of their own, the first drawn and colliding at rest. `play_flipbooks` adds each one's show/hide track to the object's
+sequences: the looping Idle an AutoPlay node gets, or the mesh's own text-key groups. The converter's node walk resets
+every node's flags, so a frame hidden at rest carries `_mw_frame_hidden` through it; without that all frames showed at
+once on an item no record places as scenery. Seen in
+game 2026-12-26 as a static, on a mesh built from four Morrowind items: each shows for its second, in order, forever.
+No OAAB mesh was at hand.
 
 ## Orphaned blocks in `data.roots` — the [EXC] `'<block>' object has no attribute 'controller'` failures (SOLVED 2026-07-20)
 <a id="orphaned-blocks-dataroots-exc-block"></a>

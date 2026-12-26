@@ -15,6 +15,7 @@ import uuid
 from asset_convert import paths
 from core.job_loop import JobLoop, patched_copy
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd
+from core.tool_paths import tool_temp
 
 #: Seconds one bridge job may take.
 BRIDGE_TIMEOUT = 300
@@ -81,8 +82,7 @@ def run_mopp_bridge(vertices, triangles, shape_keys):
     """
     if not paths.MOPP_BRIDGE.exists():
         return None
-    temp_dir = str(paths.DATA_ROOT / 'temp')
-    os.makedirs(temp_dir, exist_ok=True)
+    temp_dir = tool_temp(paths.DATA_ROOT / 'temp')
     uid = uuid.uuid4().hex
     tmp_in = os.path.join(temp_dir, f'moppbridge_{uid}.json')
     tmp_out = os.path.join(temp_dir, f'moppbridge_{uid}_report.json')

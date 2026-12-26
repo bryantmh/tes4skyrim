@@ -25,8 +25,9 @@ found that **the parallel stages are already mature** — the wins were all in
 *serial* work and in *per-process-spawn* overhead, both of which a low-core
 machine pays in full.
 
-The default worker count is `cpu_total() - 3` (`worker_budget.py`), so a 4-core
-machine runs **1 worker**. Anything not parallel therefore dominates there.
+When this was measured the default worker count was `cpu_total() - 3`, so a 4-core
+machine ran **1 worker**; it runs 3 since 2026-12-26 ([many-core and small PCs](#many-core-pcs)).
+Anything not parallel therefore dominates there.
 
 ### 1. Papyrus compile — one process per script (the biggest low-core win)
 
@@ -571,12 +572,17 @@ signature index holds only positions and keys.
 | `dialogue/morrowind_placements.folder_tables` (one per export folder) | `REFR.txt` (1.24M refs) read four times per folder by markers, instances, placed refs and travel; CELL.txt and the scripted exports twice |
 | `base/master_export.MasterExport.of` (one signature index) | ~40 sites walking every master record (483k-1.6M) to filter by type |
 | `navmesh/pool._records_of` (answers memoized until jobs are gathered) | REFR/CELL/base types merged twice (teleport grid, then job gathering) |
+| `base/record.matching_values` | Scans of every reference for a few field names (the texts scripted locks read, the variables aliases assign) testing each name of each record; it asks once per shared key layout |
+| `script_convert/cross_ref.get_cell_family` | A walk of every cell name per `GetInCell`; a bisect over the sorted names |
 | `pipeline_records._children_by_cell` | REFR/ACHR/LAND/PGRD bucketed by cell separately in the CELL and WRLD builders |
 
 `index_convertible_records` (FO3/FNV FLST members) is skipped for a plugin
 with no FLST/IPCT/EXPL. Result on TR_Mainland: record conversion 150.7 s ->
 101.2 s, total 4m12s -> 3m21s; the Morrowind chain (7 plugins) rebuilt
-byte-identical (ESMs and every sidecar table).
+byte-identical (ESMs and every sidecar table). The two scans (2026-12-26, Oblivion.esm, same answers): creature races
+~12 -> ~8 s, script plans ~8 -> ~5 s. Gathering the navmesh jobs read a million references twice for their
+4,397 teleport doors and partners; `pool._teleport_doors` hands `door_reach` only those (Oblivion 4.8 -> 0.2 s, Nehrim
+2.8 -> 0.1, Morrowind_ob 1.5 -> 0.1, same landings). `pool.py` is outside the navmesh cache's tag (`_TAG_EXCLUDE`).
 
 ## Parallelism rules (learned 2026-07-16)
 <a id="parallelism-rules"></a>
@@ -1227,6 +1233,25 @@ a failure-free generation pass** — never by `_navmesh_geom_cache` itself, or
 merely *reading* the tag would stamp a stale cache as fresh. Comparison is
 stamp-vs-tag, deliberately not mtime: a checkout or unzip rewrites mtimes and
 would reject perfectly valid caches.
+
+### <a id="many-core-pcs"></a>PCs with more than 64 threads
+
+`ProcessPoolExecutor` raises `ValueError: max_workers must be <= 61` on Windows. `worker_count()` was the thread count
+less 3, so every pool failed at 65 threads and more; five places counted `cpu_count() - 1` themselves, failed from 63
+threads, and ignored the Workers setting a slow PC's owner had chosen. `cpu_total()` now stops at 61 and every pool of
+the pipeline asks `worker_count()` (2026-12-26).
+
+Small PCs: a flat 3 threads were left free, which gave a PC with 4 threads one worker, so nothing ran side by side.
+Now a quarter of the threads stay free, 1 to 3: 4 threads run 3 workers, 6 run 5, 8 run 6, 12 and more as before.
+
+### <a id="ansi-tools"></a>Tools that read ANSI paths
+
+Measured 2026-12-26 with folders named in Cyrillic and Chinese on an English PC: ffmpeg, 7-Zip and the Papyrus compiler
+work; hkxcmd and xWMAEncode get "????" and find nothing, so creatures, voices and music failed for a user whose name is
+written in letters their Windows code page lacks (the temp folder holds the name too). `core/tool_paths.tool_temp` gives a
+folder they can read: the temp folder, else its 8.3 name, else `ProgramData/TESRACT/temp`. hkxcmd's files are copied
+through it only when their own path cannot be read or is too long; the voice, lip and music work folders and the MOPP
+bridge's files are made in it.
 
 ## Measured throughput
 <a id="measured-throughput"></a>

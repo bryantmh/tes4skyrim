@@ -17,10 +17,12 @@ dogproject.hkx when run on the LE original).
 """
 
 import os
+import shutil
 import subprocess
-import sys
+import tempfile
 
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd, to_wine_path
+from core.tool_paths import ansi, tool_temp
 from asset_convert import paths
 
 HKXCMD = str(paths.HKXCMD)
@@ -190,36 +192,45 @@ def fmt_qtransform_rot(q_xyzw) -> str:
 to_hkxcmd_path = to_wine_path
 
 
-def _run_hkxcmd(args, out_path):
-    # hkxcmd CRASHES (0xC0000417) on forward-slash paths — always pass
-    # absolute backslash paths.  Output paths MUST end in .hkx/.xml/.hkt:
-    # any other extension makes hkxcmd treat the path as a DIRECTORY and
-    # write <out_path>\<basename> instead (and crash if the real
-    # destination already exists as a directory from an earlier mishap).
-    cmd_args = [to_hkxcmd_path(a) for a in args]
-    res = subprocess.run(windows_cmd([HKXCMD] + cmd_args),
-                         capture_output=True, text=True, **POPEN_FLAGS)
-    if res.returncode != 0 or not os.path.isfile(out_path):
-        raise RuntimeError(
-            f'hkxcmd {" ".join(args)} failed ({res.returncode}):\n'
-            f'{res.stdout}\n{res.stderr}')
-    return res
+#: The longest path hkxcmd is given; it overruns a fixed buffer from 256 characters.
+HKXCMD_PATH = 240
+
+
+def run_hkxcmd(options, *files) -> None:
+    """Run hkxcmd with `options` on `files`, the last of which it writes; raises when it does not.
+
+    Files with a path longer than HKXCMD_PATH, or with letters hkxcmd cannot read, go through a short folder. The output must end in .hkx or .xml.
+    See: docs/commentary/asset_convert_creature.md#hkxcmd-paths
+    """
+    files = [os.path.abspath(f) for f in files]
+    os.makedirs(os.path.dirname(files[-1]), exist_ok=True)
+    if max(map(len, files)) <= HKXCMD_PATH and all(map(ansi, files)):
+        _launch_hkxcmd(options, files, files)
+        return
+    with tempfile.TemporaryDirectory(prefix='hkx_', dir=tool_temp()) as folder:
+        near = [os.path.join(folder, f'{i}{os.path.splitext(f)[1]}') for i, f in enumerate(files)]
+        for far, short in zip(files[:-1], near):
+            shutil.copyfile(far, short)
+        _launch_hkxcmd(options, near, files)
+        shutil.copyfile(near[-1], files[-1])
+
+
+def _launch_hkxcmd(options, files, named) -> None:
+    """One hkxcmd process on `files`; an error names the files as `named`."""
+    done = subprocess.run(windows_cmd([HKXCMD, *options, *map(to_hkxcmd_path, files)]), capture_output=True, text=True,
+                          **POPEN_FLAGS)
+    if done.returncode != 0 or not os.path.isfile(files[-1]):
+        raise RuntimeError(f'hkxcmd {" ".join([*options, *named])} failed ({done.returncode}):\n{done.stdout}\n{done.stderr}')
 
 
 def compile_hkx(xml_path: str, hkx_path: str, fmt: str = 'WIN32') -> None:
     """Compile packfile XML → binary hkx via hkxcmd. Raises on failure."""
-    xml_path = os.path.abspath(xml_path)
-    hkx_path = os.path.abspath(hkx_path)
-    os.makedirs(os.path.dirname(hkx_path), exist_ok=True)
-    _run_hkxcmd(['convert', f'-v:{fmt}', xml_path, hkx_path], hkx_path)
+    run_hkxcmd(['convert', f'-v:{fmt}'], xml_path, hkx_path)
 
 
 def decompile_hkx(hkx_path: str, xml_path: str) -> None:
     """Binary hkx → packfile XML via hkxcmd (validation aid)."""
-    hkx_path = os.path.abspath(hkx_path)
-    xml_path = os.path.abspath(xml_path)
-    os.makedirs(os.path.dirname(xml_path), exist_ok=True)
-    _run_hkxcmd(['convert', '-v:XML', hkx_path, xml_path], xml_path)
+    run_hkxcmd(['convert', '-v:XML'], hkx_path, xml_path)
 
 
 def convert_hkx_to_amd64(hkx_path: str) -> None:
@@ -238,7 +249,7 @@ def convert_hkx_to_amd64(hkx_path: str) -> None:
     # extension as a directory name and writes <tmp>\<basename>.
     tmp = hkx_path[:-len('.hkx')] + '.amd64tmp.hkx'
     try:
-        _run_hkxcmd(['convert', '-v:AMD64', hkx_path, tmp], tmp)
+        run_hkxcmd(['convert', '-v:AMD64'], hkx_path, tmp)
         os.replace(tmp, hkx_path)
     finally:
         if os.path.isfile(tmp):

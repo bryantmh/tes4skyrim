@@ -101,6 +101,13 @@ class LoadOrderView:
         self.status = {**current, "journal": journal_built, "lod": not any(stale for *_r, stale in self.world_rows)}
         self.paint()
 
+    def _choose_worlds(self) -> tuple:
+        """Hand the run the ticked worldspaces and the plugins shipping LOD for them; both, for its estimate."""
+        ticked, selection = self.ticked_worlds(), self.ctx.session.selection
+        selection.lod_worldspaces[:] = ticked
+        selection.lod_from[:] = sorted({name for world, owners, _stale in self.world_rows if world in ticked for name in owners})
+        return set(ticked), list(selection.lod_from)
+
     def ticked_worlds(self) -> list:
         """The worldspaces Distant LOD builds: the user's ticks, else the out-of-date ones."""
         return [w for w, _owners, stale in self.world_rows if self.world_ticks.get(w, stale)]
@@ -193,8 +200,7 @@ class LoadOrderView:
         """A mod's own button: its dialog, the scanning ones read on a worker first."""
         session = self.ctx.session
         if key == "body":
-            loadorder.refresh_patch_plugins(session)
-            self.ctx.open_pick(BodyPatch(session))
+            self.ctx.work(lambda: loadorder.refresh_patch_plugins(session), lambda _rows: self.ctx.open_pick(BodyPatch(session)))
             return
         if key == "ui":
             self.ctx.open_pick(OblivionUi(session, self))
@@ -209,7 +215,7 @@ class LoadOrderView:
         """Build `keys` one after another (LOD: the ticked worldspaces), then the journal patch, in-process."""
         if self.run.busy() or not keys:
             return
-        self.ctx.session.selection.lod_worldspaces[:] = self.ticked_worlds()
+        self._choose_worlds()
         items = [(a, runner.global_cmd(self.ctx.session, a)) for key, actions, *_r in ITEMS + EXTRAS
                  if key in keys for a in actions]
         self.queue = ["journal"] if "journal" in keys else []
@@ -230,7 +236,7 @@ class LoadOrderView:
             return
         self.queue.pop(0)
         session = self.ctx.session
-        self.run.start_task("Quest journal stage text", lambda log: self._journal(session, log), foreground=True)
+        self.run.start_shown_task("Quest journal stage text", lambda log: self._journal(session, log), key="journal")
 
     @staticmethod
     def _journal(session, log) -> None:

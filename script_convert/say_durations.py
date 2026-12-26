@@ -32,6 +32,7 @@ import re
 from asset_convert.audio.mp3_length import mp3_duration
 from asset_convert.game_paths import find_nocase
 from asset_convert.sources import source_files
+from core.worker_budget import worker_count
 from output_layout import assets_for
 from concurrent.futures import ThreadPoolExecutor
 
@@ -70,7 +71,7 @@ def scan_voice_durations(export_dir: str, use_cache: bool = True,
         return {}
 
     if workers is None:
-        workers = max(1, (os.cpu_count() or 2) - 1)
+        workers = worker_count()
 
     # Pure file I/O + a tight byte scan: a thread pool is the right tool.
     durations = {}

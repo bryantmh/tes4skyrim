@@ -5,6 +5,7 @@ remains for an imported mod's archives (`mod_ingest`), cached by a manifest.
 Reads TES4, FO3 and Skyrim LE/SE archives natively; Morrowind's are read by
 bsa_extract_morrowind.
 """
+import functools
 import json
 import os
 import struct
@@ -74,15 +75,33 @@ def get_bsa_files(data_path, source_file):
         return []
     data_dir, stem = Path(data_path), Path(source_file).stem
     extra = _EXTRA_BSA_BASES.get(stem.lower(), []) + _MERGED_DLC_BSA_BASES.get(stem.lower(), [])
-    own = _named(data_dir, [stem]) + sorted(p for p in data_dir.glob("*.bsa") if _associates(stem, p.name))
+    own = _named(data_dir, [stem]) + sorted(data_dir / name for name in folder_files(data_dir).values()
+                                            if name.lower().endswith(".bsa") and _associates(stem, name))
     found = _owned(data_dir, Path(source_file).name, own) + _named(data_dir, extra)
     return list({str(p).lower(): p for p in found}.values())
 
 
+def folder_files(folder) -> dict:
+    """{lowercased name: name} of the files right in `folder`, listed again only when the folder changes; {} when
+    it is not there."""
+    try:
+        return _listed(str(folder), os.stat(folder).st_mtime_ns)
+    except OSError:
+        return {}
+
+
+@functools.lru_cache(maxsize=8)
+def _listed(folder: str, _changed: int) -> dict:
+    """`folder_files` of a folder as it was at its modification time `_changed`."""
+    with os.scandir(folder) as entries:
+        return {entry.name.lower(): entry.name for entry in entries if entry.is_file()}
+
+
 def _named(data_dir: Path, bases: list) -> list:
     """The `_NAMED_SUFFIXES` archives of each base that exist in `data_dir`, in probe order."""
+    present = folder_files(data_dir)
     return [data_dir / f"{base}{suffix}.bsa" for base in bases for suffix in _NAMED_SUFFIXES
-            if (data_dir / f"{base}{suffix}.bsa").is_file()]
+            if f"{base}{suffix}.bsa".lower() in present]
 
 
 def _associates(stem: str, archive: str) -> bool:
@@ -96,7 +115,9 @@ def _owned(data_dir: Path, plugin: str, archives: list) -> list:
 
     See: docs/commentary/asset_convert_mod_ingest.md#archive-association
     """
-    plugins = {p.name for p in data_dir.glob("*.es[mp]")} | {plugin}
+    if not archives:
+        return []
+    plugins = {name for low, name in folder_files(data_dir).items() if low.endswith((".esm", ".esp"))} | {plugin}
 
     def owner(archive: str) -> str:
         """The plugin of `data_dir` that owns `archive`."""

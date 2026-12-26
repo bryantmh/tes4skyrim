@@ -55,7 +55,9 @@ from core.plugin_masters import (is_redguard_export, binary_master_chain, get_ma
 import core.run_log as run_log
 from core import gauntlet_option
 from core.phase_info import PHASE_INFO
-from core.python_cmd import python_cmd
+from core.load_order import data_folders, plugin_files
+from core.python_cmd import names_args, python_cmd, read_names
+from core.skyrim_language import language
 
 from core.release_assets import download_allowed
 from core.subprocess_flags import POPEN_FLAGS as _POPEN_FLAGS
@@ -411,8 +413,12 @@ def _plugins_to_convert(args, config: dict, tes4_data: str,
             raise SystemExit(
                 f'ERROR: "{name}" is a mod, not a plugin. Convert its '
                 f'plugin(s) instead: -f {" ".join(shipped)}')
+    present = source_registry.present_plugins(export_dir, files)
+    for name in files:
+        if name not in present:
+            print(f"[{name}] Skipped: it was deleted from its mod's folder.")
     ordered = topological_order(
-        files, lambda name: resolve_plugin_path(name, tes4_data, export_dir))
+        present, lambda name: resolve_plugin_path(name, tes4_data, export_dir))
     return masters_first(ordered, lambda name: redguard_masters(config, export_dir) if name == REDGUARD_NAME else [])
 
 
@@ -879,17 +885,18 @@ def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
     The folder (output/Body Slots Patch) holds the patch plugin (tools/creature/patch_body_slots.py) and
     the split skin meshes it points the vanilla skin addons at. `plugins`
     defaults to Skyrim.esm; the GUI passes the whole selected load order, and
-    a plugin missing from tes5_data is skipped with a warning. `split_gauntlets`
+    a plugin missing from the folders Skyrim loads is skipped with a warning. `split_gauntlets`
     also makes their gauntlets a left and a right item.
     See: docs/commentary/asset_convert_armor.md#body-slot-layout
     """
     if not tes5_data:
         print("WARNING: Skyrim data path not found - body-slot patch not generated")
         return True
-    plugin_paths = []
-    for name in plugins or ["Skyrim.esm"]:
-        if (Path(tes5_data) / name).exists():
-            plugin_paths.append(str(Path(tes5_data) / name))
+    folders = data_folders(tes5_data)
+    installed, plugin_paths = plugin_files(folders), []
+    for name in read_names(plugins or ["Skyrim.esm"]):
+        if name.lower() in installed:
+            plugin_paths.append(installed[name.lower()])
         else:
             print(f"WARNING: {name} not found - skipping")
     if not plugin_paths:
@@ -898,11 +905,15 @@ def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
     out_root = Path(output_dir) if output_dir else DATA_ROOT / "output"
     stage = out_root / f"_{BODY_SLOTS_PATCH}"
     shutil.rmtree(stage, ignore_errors=True)
+    lists = out_root / f"_{BODY_SLOTS_PATCH} lists"
     ret = subprocess.run(
         python_cmd(SCRIPT_DIR / "tools" / "creature" / "patch_body_slots.py",
-                   *plugin_paths, "-o", stage / f"{BODY_SLOTS_PATCH}.esp", "--meshes-root", stage / "meshes",
+                   *names_args(plugin_paths, lists / "plugins.txt"), "-o", stage / f"{BODY_SLOTS_PATCH}.esp",
+                   "--data-folders", *names_args([str(folder) for folder in folders], lists / "folders.txt"),
+                   "--meshes-root", stage / "meshes", "--language", language(),
                    *(["--split-gauntlets"] if split_gauntlets else [])),
         cwd=str(SCRIPT_DIR), capture_output=True, text=True, **_POPEN_FLAGS)
+    shutil.rmtree(lists, ignore_errors=True)
     print(ret.stdout + ret.stderr, end="")
     if ret.returncode == 0:
         write_mod_folder(out_root, BODY_SLOTS_PATCH, tree_members(stage))
@@ -968,7 +979,7 @@ def phase_pack_zip(file_name: str, config: dict, output_dir: str = None):
     kept loose in the archive, at their paths relative to the mod root.
     See: docs/reference/tes_runtime_fragments.md#never-packed
     """
-    from asset_convert.sources.bsa_pack import LOOSE_ONLY_DIRS
+    from asset_convert.sources.bsa_pack import LOOSE_ONLY_DIRS, drop_deleted_plugins
 
     out_root = Path(output_dir) if output_dir else DATA_ROOT / "output"
     src_root = plugin_out_root(out_root, file_name,
@@ -994,6 +1005,7 @@ def phase_pack_zip(file_name: str, config: dict, output_dir: str = None):
     # happened to be the -f argument produced three identical archives under
     # three different names for a three-plugin pack.
     zip_path = finished_dir(out_root) / f"{src_root.name}.zip"
+    drop_deleted_plugins(src_root, DATA_ROOT / "export")
 
     members = [(src.name, src)
                for ext in ("*.esm", "*.esl", "*.esp", "*.bsa")
@@ -1014,6 +1026,20 @@ def phase_pack_zip(file_name: str, config: dict, output_dir: str = None):
 # Main
 # ===========================================================================
 
+def _make_folders(*folders) -> str:
+    """Create the folders a run writes to; why one cannot be made and what to do, or ""."""
+    for folder in map(Path, folders):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            in_way = next((p for p in (folder, *folder.parents) if p.is_file()), None)
+            if in_way:
+                return f"{in_way} is a file, but a folder of that name is needed. Move or rename the file."
+            return (f"Can't create the folder {folder} ({exc.strerror}). Check that its drive is connected, "
+                    "or choose another output folder in Setup.")
+    return ""
+
+
 def _run_pipeline():
     """Parse the command line, then run each selected step over every plugin."""
     args = build_parser().parse_args()
@@ -1026,8 +1052,10 @@ def _run_pipeline():
     source_registry.select_directory(tes4_data)
     output_dir = args.output_dir or str(configured_output(config.get("outputDir")))
     export_dir = str(DATA_ROOT / "export")
-    os.makedirs(export_dir, exist_ok=True)
-    os.makedirs(output_dir, exist_ok=True)
+    blocked = _make_folders(export_dir, output_dir)
+    if blocked:
+        print(f"ERROR: {blocked}")
+        return 1
 
     refusal = (register_patch_source(export_dir, args.build_morrowind_patch)
                if args.build_morrowind_patch else '')

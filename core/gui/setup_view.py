@@ -10,6 +10,7 @@ import slint
 
 from core.gui import checks, exe_update, install, morrowind, native
 from core.gui.window import model, paint_rail
+from core.mo2 import find_mo2
 from source_paths import data_folder
 
 #: Setup lines whose problems keep the window opening on Setup.
@@ -41,7 +42,7 @@ class SetupView:
     def _check(self) -> dict:
         """Every Setup line, read from the disk."""
         session = self.ctx.session
-        mo2 = install.find_mo2(session.cfg.get("mo2Path", ""))
+        mo2 = find_mo2(session.cfg.get("mo2Path", ""))
         vortex = install.find_vortex()
         staging = install.vortex_staging(session.cfg.get("vortex.staging", "")) if vortex else ""
         targets = [("Mod Organizer 2's mods folder", str(mo2.mods) if mo2 else ""), ("Vortex's staging folder", staging)]
@@ -120,13 +121,14 @@ class SetupView:
 
         ctx.confirm(f"Update to {tag}", f"Downloads TESRACT {tag} and replaces this copy's program files. Your "
                     "converted games, settings and logs stay; only the steps the update changed run again.", "Update",
-                    "Not now", lambda: ctx.screens["convert"].start_task(
-                        f"Updating to {tag}", lambda log: exe_update.install_update(tag, log), _ready, foreground=True))
+                    "Not now", lambda: ctx.screens["convert"].start_shown_task(
+                        f"Updating to {tag}", lambda log: exe_update.install_update(tag, log), _ready,
+                        size=lambda: exe_update.release_asset(tag)[1]))
 
     def _fetch_xwma(self) -> None:
         """Take xWMAEncode.exe out of Microsoft's SDK installer, then check again."""
-        self.ctx.screens["convert"].start_task("Getting xWMAEncode.exe", checks.fetch_xwma, lambda _r: self.refresh(),
-                                               foreground=True)
+        self.ctx.screens["convert"].start_shown_task("Getting xWMAEncode.exe", checks.fetch_xwma,
+                                                     lambda _r: self.refresh(), size=lambda: checks.DXSDK_SIZE)
 
     def _locate_xwma(self) -> None:
         """Pick xWMAEncode.exe and copy it where the steps look."""

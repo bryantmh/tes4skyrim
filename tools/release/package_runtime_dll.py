@@ -33,7 +33,6 @@ Usage:
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -50,6 +49,7 @@ from asset_convert.ui.item_icons import (GLYPH_MOVIE, SCRIPT_MOVIE, icon_movie,
 from asset_convert.ui.scope_falloutnv import HOST_MOVIE as SCOPE_HOST_MOVIE, host_movie as scope_host_movie
 from asset_convert.ui.skyrim_skills import SKILL_TABLE, skill_table_text
 from output_layout import DATA_ROOT, FINISHED_DIR_NAME, write_mod_folder
+from core import settings_file
 from core.chargen_source import CHARGEN_SOURCE_KEY, SHARED_CHARGEN, shared_lines
 from tools.generators.gen_morrowind_chargen_swf import (BIRTH_MOVIE, CLASS_MOVIE,
                                                         birth_window, class_window)
@@ -73,7 +73,7 @@ from tools.generators.gen_morrowind_stats_swf import (BUTTON_MOVIE,
 EXPORT_ROOT = DATA_ROOT / "export"
 
 #: The per-install settings the GUI writes; its `menuStyle` picks the menus' look.
-CONFIG_FILE = DATA_ROOT / "conversion_config.json"
+CONFIG_FILE = settings_file.SETTINGS_FILE
 
 #: MorrowindRuntime's menus as the game loads them, each with the function that composes it.
 MENUS = ((DIALOGUE_MENU, dialogue_window),
@@ -91,11 +91,7 @@ BIRTH_MENU = Path("Interface") / BIRTH_MOVIE
 
 def configured(key: str):
     """The config's value for `key`; None when unset or unreadable."""
-    try:
-        cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        cfg = {}
-    return cfg.get(key)
+    return settings_file.load(CONFIG_FILE).get(key)
 
 
 def configured_choice() -> tuple:

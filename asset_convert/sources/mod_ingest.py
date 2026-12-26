@@ -372,6 +372,9 @@ def inspect(path, max_depth=MAX_NEST_DEPTH) -> ArchiveManifest:
     # source. Require a plugin, a BSA, or at least one real asset category.
     real_assets = any(man.counts.get(c) for c in bsa_extract.ASSET_CATEGORIES)
     if not man.plugins and not man.bsas and not real_assets:
+        if man.nested:
+            raise IngestError(f'{path.name} only holds other archives ({", ".join(man.nested[:4])}). '
+                              'Unpack it, then add the one you want.')
         raise IngestError(
             f'{path.name} contains no plugin and no assets, so there is '
             f'nothing to convert.')
@@ -743,7 +746,7 @@ def readable_in_place(path, man) -> bool:
     """Whether a source is read where it is: a folder, or a zip of stored or deflated files, nesting no archive."""
     if man.nested:
         return False
-    return man.is_folder or (Path(path).suffix.lower() == '.zip' and archive.zip_members(path) is not None)
+    return man.is_folder or archive.zip_members(path) is not None
 
 
 def _member_path(man, rel) -> str:

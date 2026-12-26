@@ -471,7 +471,7 @@ def _compact_children(node):
 
 def _walk_ninode(node, fix_textures, stats):
     """Convert a NiNode in place and recurse into its children."""
-    node.flags = NIF_FLAGS
+    node.flags = NIF_FLAGS | getattr(node, '_mw_frame_hidden', 0)
     if getattr(node, 'num_effects', 0) > 0:
         node.num_effects = 0
         node.effects.update_size()

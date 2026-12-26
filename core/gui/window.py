@@ -12,17 +12,19 @@ import gc
 import queue
 import threading
 import time
+import traceback
 from pathlib import Path
 
 import slint
 from PIL import Image
 
 import version as version_info
-from core import gauntlet_option
+from core import gauntlet_option, json_files
 from core.gui import exe_update, native, navmesh_editor
 from core.gui.config import (NAVMESH_PINS_CONFIG_KEY, REPO_ROOT, STEPS, navmesh_pins_dir, save_setting,
                              write_default_config)
 from core.gui.session import PARALLAX_CONFIG_KEY, THEME_CONFIG_KEY, Session
+from output_layout import DATA_ROOT
 
 #: The interface definition.
 UI_FILE = Path(__file__).with_name("ui") / "app.slint"
@@ -32,6 +34,9 @@ BANNER = REPO_ROOT / "docs" / "assets" / "banner.png"
 ICON = REPO_ROOT / "docs" / "assets" / "favicon.ico"
 #: How often posted work and the run are checked, in milliseconds.
 TICK_MS = 50
+#: Shown at the start when Windows refuses files in TESRACT's own folder.
+NOT_WRITABLE = ("Windows doesn't let TESRACT write to its own folder:\n{}\n\nClose TESRACT, move the whole TESRACT folder "
+                "somewhere of your own, such as C:\\TESRACT, and start it from there. Program Files doesn't work.")
 #: Longest the window stays hidden while its first data loads, in seconds.
 STARTUP_WAIT = 20
 #: Ticks between full garbage collections (the others collect only new objects).
@@ -128,6 +133,14 @@ class Ctx:
             held, self.held = self.held, None
             for start in held:
                 start()
+
+    def run_posted(self, fn) -> None:
+        """Run one posted `fn`; a failure is printed whole and shown, and never stops the window."""
+        try:
+            fn()
+        except Exception as exc:
+            traceback.print_exc()
+            self.fail(exc)
 
     def fail(self, exc) -> None:
         """Show an unexpected error."""
@@ -501,16 +514,27 @@ def _collect_garbage(ctx) -> None:
     gc.collect(0 if ctx.ticks % FULL_GC_TICKS else 2)
 
 
+#: Asked when the window is closed during a run.
+CLOSE_WHILE_RUNNING = ("Closing TESRACT stops the run. Finished steps are kept; the step running now starts over "
+                       "next time.")
+
+
 def _tick(ctx, drops) -> None:
-    """Run posted work, expire the notice, take dropped files, advance the run."""
+    """Run posted work, expire the notice, take dropped files, ask about closing, advance the run."""
     _collect_garbage(ctx)
     while not ctx.posted.empty():
-        ctx.posted.get_nowait()()
+        ctx.run_posted(ctx.posted.get_nowait())
     if ctx.ui.toast and time.monotonic() > ctx.toast_until:
         ctx.ui.toast = ""
     paths = drops.take()
     if paths:
         ctx.screens["choose"].add_mod(paths[0])
+        if len(paths) > 1:
+            ctx.toast(f"Adding {Path(paths[0]).name}. Drop the other {len(paths) - 1} one at a time.")
+    drops.hold_open = ctx.screens["convert"].busy()
+    if drops.close_asked:
+        drops.close_asked = False
+        ctx.confirm("Stop the conversion?", CLOSE_WHILE_RUNNING, "Stop and close", "Keep running", slint.quit_event_loop)
     ctx.screens["convert"].tick()
     if ctx.ui.dialog == "navmesh":
         ctx.screens["navmesh"].paint()
@@ -606,7 +630,7 @@ def _load_before_showing(ctx) -> None:
             fn = ctx.posted.get(timeout=TICK_MS / 1000)
         except queue.Empty:
             continue
-        fn()
+        ctx.run_posted(fn)
         _collect_garbage(ctx)
 
 
@@ -619,6 +643,8 @@ def run_window(splash) -> int:
     app, ctx, timer, drops = build()
     gc.freeze()
     _load_before_showing(ctx)
+    if not json_files.writable(DATA_ROOT):
+        ctx.info("TESRACT can't save files here", NOT_WRITABLE.format(DATA_ROOT))
     app.show()
     hooked = slint.Timer()
     hooked.start(slint.TimerMode.Repeated, datetime.timedelta(milliseconds=TICK_MS),

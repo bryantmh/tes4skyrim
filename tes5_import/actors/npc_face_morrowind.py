@@ -15,7 +15,6 @@ See: docs/commentary/tes4_export_redguard.md#people
 """
 
 import json
-import os
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
@@ -25,6 +24,7 @@ import numpy as np
 
 from asset_convert import paths
 from asset_convert.character.morrowind_head import FEATURES, measure_job
+from core.worker_budget import worker_count
 from output_layout import assets_for
 from ..base.text_reader import get_int, get_str
 from ..base.writer import pack_formid_subrecord
@@ -136,7 +136,7 @@ def _measure_all(jobs: list) -> list:
     """`measure_part` over `jobs`, in a process pool once there are enough to repay its start-up."""
     if len(jobs) < _POOL_MIN:
         return [measure_job(job) for job in jobs]
-    with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 1)) as pool:
+    with ProcessPoolExecutor(max_workers=worker_count()) as pool:
         return list(pool.map(measure_job, jobs, chunksize=16))
 
 

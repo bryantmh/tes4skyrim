@@ -27,7 +27,7 @@ from tes5_import.navmesh.world import rot_matrix
 from tools.creature.formid_layout import alt_textures, script_objects
 from tools.creature.patch_leveled import HandLists, leaves
 from tools.creature.patch_models import GROUND, MESHES, WORN, loaded_models, models, weighted
-from tools.creature.patch_records import (Source, biped_flags, header_masters, load_string_tables, localized,
+from tools.creature.patch_records import (Source, biped_flags, header_masters, load_string_tables, master_map, localized,
                                           merged_id, merged_refs, with_biped_flags)
 
 #: BOD2 bits of the left hand (Skyrim's one hand slot), the right hand, and the forearms both arms share.
@@ -77,7 +77,7 @@ class LoadOrder:
         wanted = frozenset(sig.encode() for sig in types)
         for path, header in self.plugins:
             name, own = os.path.basename(path), header_masters(header)
-            to_merged = {i: self.merged.index(m) for i, m in enumerate(own + [name])}
+            to_merged = master_map(own + [name], self.merged)
             in_tables = bool(header.flags & t5r.FLAG_LOCALIZED)
             tables = load_string_tables(path, self.language) if in_tables else {}
             for rec, stack in walk(Path(path).read_bytes(), bodies=wanted):

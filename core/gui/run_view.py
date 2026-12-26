@@ -12,7 +12,7 @@ import re
 import time
 
 import version as version_info
-from core.gui import eta, native, runner
+from core.gui import disk, eta, native, runner
 from core.gui.config import STEPS, step_names
 from core.gui.tasks import REFRESHED, Task, Tasks
 from core.gui.window import RAIL, model, paint_rail
@@ -24,16 +24,18 @@ from preflight import RC_MISSING_DEP
 LABELS = {key: label.split(". ", 1)[-1] for key, _f, label, *_r in STEPS}
 #: A skipped step's text, by whether the plugins still owe it.
 SKIP_TEXT = {False: "Up to date, skipped", True: "Not selected, still owed"}
-#: Seconds a lane with no estimate (a load-order action, a task) is drawn as while queued.
-UNKNOWN_SECONDS = 60
+#: How convert.py says that another conversion holds the build queue.
+WAITING_TEXT = "Waiting for the running heavy job to finish"
+#: The same, as the window says it.
+WAITING_SHOWN = "Waiting for another conversion to finish"
 #: The most a run's measured speed may scale its remaining estimates, either way.
 SPEED_LIMIT = 4.0
 #: Seconds of on-time sub-steps the run's speed starts from, so it moves only with real evidence.
 SPEED_PRIOR = 30.0
 #: A running sub-step's progress rate counts once 1/PROGRESS_MIN of its count is done.
 PROGRESS_MIN = 50
-#: A progress line: "  123/4567 ..." as the mesh, navmesh and other batches print it.
-PROGRESS_RE = re.compile(r"^\s*(\d+)/(\d+)\b")
+#: A progress line: "  123/4567 ..." as the mesh, navmesh and other batches print it, "...: 5% (12.0/572.0 MB)" a download.
+PROGRESS_RE = re.compile(r"^\s*(?:\S.*% \()?(\d+)(?:\.\d+)?/(\d+)\b")
 #: A running sub-step past its estimate still ends at least this many seconds after now...
 OVERRUN_MIN = 5.0
 #: ...or this share of the time it has run, whichever is longer: it is still running.
@@ -48,14 +50,19 @@ STRIPE_STEP, STRIPE_PERIOD = 2, 16
 DESCRIPTIONS = {key: text for key, _f, _l, text, *_r in STEPS}
 
 
+#: How a lane may end -> its name on screen and its pill's tone; those of `ENDED` ran, for `Lane.took` seconds.
+LANE_ENDS = {"done": ("Done", "good"), "stopped": ("Stopped", "bad"), "unrun": ("Not started", "idle")}
+ENDED = ("done", "stopped")
+
+
 class Sub:
-    """One sub-step of one plugin in a lane, with the log line it starts at."""
+    """One sub-step of one plugin in a lane, with the log line it starts at; one without a `plugin` has no estimate."""
 
-    __slots__ = ("plugin", "name", "estimate", "pattern", "start", "end", "progress")
+    __slots__ = ("plugin", "name", "estimate", "pattern", "start", "end", "progress", "cached")
 
-    def __init__(self, plugin, name: str, estimate: float, marker):
-        """Not started; `marker` is the regex of its first line (None: it starts with its plugin's step)."""
-        self.plugin, self.name, self.estimate = plugin, name, estimate
+    def __init__(self, plugin, name: str, estimate: float, marker, cached: bool = False):
+        """Not started; `marker`: its first line's regex (None: its step's start); `cached`: estimated from a cache."""
+        self.plugin, self.name, self.estimate, self.cached = plugin, name, estimate, cached
         self.pattern = re.compile(marker) if marker else None
         self.start = self.end = self.progress = None
 
@@ -63,27 +70,37 @@ class Sub:
         """Seconds it ran (0 when it never did)."""
         return (self.end - self.start) if self.start is not None and self.end is not None else 0.0
 
+    def paced(self, now: float):
+        """Seconds still to run by its `done/total` rate; None until that counts."""
+        if self.progress is None:
+            return None
+        t0, d0, done, total = self.progress
+        return (now - t0) * (total - done) / (done - d0) if done - d0 >= max(1, total // PROGRESS_MIN) and now > t0 else None
+
     def left(self, now: float, speed: float) -> float:
         """Seconds still to run: from its `done/total` rate once that counts, else its estimate; past either, the
         overrun margin, since it is still running."""
-        ran = now - self.start
-        left = self.estimate * speed - ran
-        if self.progress is not None:
-            t0, d0, done, total = self.progress
-            if done - d0 >= max(1, total // PROGRESS_MIN) and now > t0:
-                left = (now - t0) * (total - done) / (done - d0)
+        ran, left = now - self.start, self.paced(now)
+        if left is None:
+            left = self.estimate * speed - ran
         return max(left, OVERRUN_MIN, OVERRUN_SHARE * ran)
+
+    def delay(self, seconds: float) -> None:
+        """Count `seconds` just passed as waiting, not as running."""
+        self.start += seconds
+        if self.progress is not None:
+            self.progress = (self.progress[0] + seconds, *self.progress[1:])
 
 
 class Lane:
     """One step of one command (or one action, or one task), as its sub-steps."""
 
-    __slots__ = ("label", "sub", "cmd", "step", "plugins", "subs", "cur", "start", "end", "state")
+    __slots__ = ("label", "sub", "cmd", "step", "plugins", "size", "subs", "cur", "start", "end", "state")
 
-    def __init__(self, label, sub, cmd, step, plugins):
-        """Queued, not started, timed as one unknown sub-step until `eta` has read the plugins."""
-        self.label, self.sub, self.cmd, self.step, self.plugins = label, sub, cmd, step, plugins
-        self.subs = [Sub(None, "", UNKNOWN_SECONDS, None)]
+    def __init__(self, label, sub, cmd, step, plugins, size=None):
+        """Queued, without a time until `plan`; `size()` gives the bytes of a lane that is one download."""
+        self.label, self.sub, self.cmd, self.step, self.plugins, self.size = label, sub, cmd, step, plugins, size
+        self.subs = [Sub(None, "", 0.0, None)]
         self.cur = 0
         self.start = self.end = None
         self.state = "idle"
@@ -94,14 +111,19 @@ class Lane:
         return None if self.subs[0].plugin is None else sum(s.estimate for s in self.subs)
 
     def plan(self, subs: list, now: float) -> None:
-        """Take `eta`'s sub-steps [(plugin, name, seconds, marker)]; a running lane starts on the first."""
+        """Take `eta`'s sub-steps [`Sub`'s arguments]; a running lane starts on the first."""
         if not subs:
             return
         self.subs, self.cur = [Sub(*s) for s in subs], 0
         if self.state != "idle":
             self.subs[0].start = self.start
-        if self.state == "done":
+        if self.state in ENDED:
             self.subs[0].end = self.end
+
+    def delay(self, seconds: float) -> None:
+        """Count `seconds` just passed as waiting: the running lane and its sub-step begin that much later."""
+        self.start += seconds
+        self.current().delay(seconds)
 
     def took(self) -> float:
         """Seconds a finished lane ran."""
@@ -115,6 +137,13 @@ class Lane:
         """Start running, on the first sub-step."""
         self.state, self.start, self.cur = "run", now, 0
         self.subs[0].start = now
+
+    def halt(self, now: float) -> None:
+        """The run failed or was cancelled: the running lane stopped here, a queued one never starts."""
+        if self.state == "run":
+            self.state, self.end, self.current().end = "stopped", now, now
+        elif self.state == "idle":
+            self.state = "unrun"
 
     def observe(self, line: str, now: float) -> list:
         """Move to the sub-step `line` starts, if any; the sub-steps that finished."""
@@ -154,11 +183,13 @@ class Lane:
             sub.progress = (*sub.progress[:2], done, total)
 
     def length(self, now: float, speed: float) -> float:
-        """Seconds the lane runs: real once done; queued, its sub-steps' estimates; running, what it has run, what
+        """Seconds the lane runs: real once ended, none when it never started; queued, its sub-steps' estimates; running, what it has run, what
         its running sub-step still needs (never nothing) and the later sub-steps. `speed` is this run's
         actual/estimated so far."""
-        if self.state == "done":
+        if self.state in ENDED:
             return self.took()
+        if self.state == "unrun":
+            return 0.0
         later = sum(s.estimate for s in self.subs[self.cur + 1:]) * speed
         if self.state == "idle":
             return self.subs[self.cur].estimate * speed + later
@@ -166,19 +197,33 @@ class Lane:
 
 
 def lane_plan(lane: Lane, workers: int, session=None) -> list:
-    """A conversion lane's sub-steps [(plugin, name, seconds, marker)] from what its plugins hold; one empty sub-step
-    when they hold nothing the step works on; [] when no plugin file could be read (or for any other lane). Create
-    LOD's lane is timed from `session`'s LOD choice."""
+    """A conversion lane's sub-steps [`Sub`'s arguments] from what its plugins hold (`eta.IDLE_SECONDS` for a plugin
+    with nothing the step works on); [] for a lane that never runs. Create LOD's lane is timed from `session`'s LOD
+    choice, another load-order action's by its last run, a download by its size."""
+    if lane.size is not None:
+        return [(eta.INTERNET, eta.DOWNLOAD_SUBSTEP, eta.download_seconds(lane.size()), None)]
     if lane.step == eta.LOD_STEP:
-        worlds, plugins = runner.lod_sources(session) if session is not None else ((), ())
-        return [(lane.label, name, seconds, None) for name, seconds in eta.lod_plan(worlds, plugins)]
-    subs, read = [], False
-    markers = dict(eta.SUBSTEPS.get(lane.step, ()))
-    for plugin in lane.plugins if lane.cmd is not None else ():
-        plan = eta.plugin_plan(plugin, [lane.step], workers)
-        read = read or bool(plan)
-        subs += [(plugin, name, seconds, markers.get(name)) for name, seconds in plan.get(lane.step, ())]
-    return subs or ([(lane.plugins[0], "", 0.0, None)] if read else [])
+        chosen = session.selection
+        return [(lane.label, name, seconds, None)
+                for name, seconds in eta.lod_plan(set(chosen.lod_worldspaces), chosen.lod_from)]
+    if lane.cmd is None:
+        return []
+    if not lane.plugins:
+        return [(lane.label, "", eta.action_seconds(lane.step), None)]
+    subs, markers = [], dict(eta.SUBSTEPS.get(lane.step, ()))
+    for plugin in lane.plugins:
+        plan = eta.plugin_plan(plugin, [lane.step], workers).get(lane.step)
+        subs += [(plugin, name, seconds, markers.get(name), eta.is_cached(plugin, lane.step, name))
+                 for name, seconds in plan or ()] or [(plugin, "", eta.IDLE_SECONDS, None)]
+    return subs
+
+
+def _readable_plan(lane: Lane, workers: int, session) -> list:
+    """`lane_plan`; a lane whose source cannot be opened ends at once with that error, and is timed so."""
+    try:
+        return lane_plan(lane, workers, session)
+    except OSError:
+        return [(lane.label, "", eta.IDLE_SECONDS, None)]
 
 
 def estimates(lanes: list, workers: int, session=None) -> list:
@@ -187,7 +232,7 @@ def estimates(lanes: list, workers: int, session=None) -> list:
     See: docs/commentary/core_gui.md#run-estimates
     """
     last = {lane.cmd: lane for lane in lanes if lane.cmd is not None}
-    plans = [(lane, lane_plan(lane, workers, session)) for lane in lanes]
+    plans = [(lane, _readable_plan(lane, workers, session)) for lane in lanes]
     return [plan + pack_plan(lane) if plan and last.get(lane.cmd) is lane else plan for lane, plan in plans]
 
 
@@ -199,13 +244,18 @@ def pack_plan(lane: Lane) -> list:
     return [(plugin, eta.PACK_SUBSTEP, seconds, eta.PACK_MARKER) for plugin, seconds in timed if seconds]
 
 
+def about(seconds: float) -> str:
+    """An estimate as shown, never less than a second."""
+    return f"~{runner.format_elapsed(max(1.0, seconds))}"
+
+
 def bar_text(lane: Lane, span: tuple) -> tuple:
     """(text inside a lane's bar, shorter text when that does not fit): the running sub-step and its count, the
     queued estimate, a finished lane's time."""
-    if lane.state == "done":
-        return runner.format_elapsed(span[1] - span[0]), ""
+    if lane.state in LANE_ENDS:
+        return ("" if lane.state == "unrun" else runner.format_elapsed(span[1] - span[0])), ""
     if lane.state == "idle":
-        return (f"Queued · ~{runner.format_elapsed(lane.estimate)}" if lane.estimate else "Queued"), "Queued"
+        return ("Queued" if lane.estimate is None else f"Queued · {about(lane.estimate)}"), "Queued"
     sub = lane.current()
     count = f" · {sub.progress[2]}/{sub.progress[3]}" if sub.progress else ""
     many = len({s.plugin for s in lane.subs}) > 1
@@ -228,11 +278,11 @@ def substep_rows(lane: Lane, now: float) -> list:
     rows = []
     for name in order:
         if name == running:
-            value = f"{runner.format_elapsed(took[name])} of ~{runner.format_elapsed(est[name])}"
+            value = f"{runner.format_elapsed(took[name])} of {about(est[name])}"
         elif took[name] or lane.state == "done":
             value = runner.format_elapsed(took[name])
         else:
-            value = f"~{runner.format_elapsed(est[name])}"
+            value = about(est[name])
         rows.append({"k": ("• " if name == running else "") + name, "v": value})
     return rows
 
@@ -252,6 +302,9 @@ class RunView:
         self.sink = runner.RunLogSink()
         self.title = ""
         self.started = 0.0
+        self.waiting = None
+        self.shown_frac = 0.0
+        self.planned = False
         self.finished_at = None
         self.selected = 0
         self.after = None
@@ -298,27 +351,33 @@ class RunView:
     def _estimated(self, lanes: list, found: list) -> None:
         """Give each lane its sub-steps, if this run is still the one on screen."""
         if lanes is self.lanes:
-            now = time.monotonic()
+            now, self.planned = time.monotonic(), True
             for lane, subs in zip(lanes, found):
                 lane.plan(subs, now)
             self.paint(force=True)
 
     def start_commands(self, items: list, title: str, on_success=None) -> None:
-        """Run commands one after another: `items` is [(label, argv)] or [(label, argv, key)]."""
-        lanes = [Lane(item[0], "", i, item[2] if len(item) > 2 else None, []) for i, item in enumerate(items)]
+        """Run commands one after another: `items` is [(label, argv, key, plugins it converts or absent)]; items sharing
+        one argv are that command's steps."""
+        cmds, lanes = [], []
+        for label, argv, key, *plugins in items:
+            if not cmds or cmds[-1] is not argv:
+                cmds.append(argv)
+            lanes.append(Lane(label, "", len(cmds) - 1, key, plugins[0] if plugins else []))
         self.on_success = on_success or {}
-        self._begin(title, lanes, runner.Run([item[1] for item in items], {}, RC_MISSING_DEP), {"Command": title})
+        self._begin(title, lanes, runner.Run(cmds, {}, RC_MISSING_DEP), {"Command": title})
         self.again = lambda: self.start_commands(items, title, on_success)
 
-    def start_task(self, title: str, fn, done=None, foreground: bool = False) -> None:
-        """Run `fn(log)` in this process; `done(result)` follows on success. Beside the pages (`Tasks`) unless
-        `foreground`, which shows it as a run on the Convert page."""
-        if not foreground:
-            self.tasks.submit(title, fn, done)
-            return
+    def start_task(self, title: str, fn, done=None) -> None:
+        """Run `fn(log)` in this process beside the pages; `done(result)` follows on success."""
+        self.tasks.submit(title, fn, done)
+
+    def start_shown_task(self, title: str, fn, done=None, key=None, size=None) -> None:
+        """Run `fn(log)` in this process as a run on the Convert page, timed as the action `key` or as a download of
+        `size()` bytes; `done(result)` follows on success."""
         task = Task(fn)
         self.after = (lambda: done(task.result)) if done else None
-        self._begin(title, [Lane(title, "", 0, None, [])], task, {"Command": title})
+        self._begin(title, [Lane(title, "", 0, key, [], size)], task, {"Command": title})
         self.again = None
 
     def _begin(self, title: str, lanes: list, job, header: dict) -> None:
@@ -335,6 +394,7 @@ class RunView:
         if isinstance(job, runner.Run):
             job.env = runner.run_env(self.ctx.session, self.sink)
         self.job, self.code, self.finished_at = job, None, None
+        self.waiting, self.shown_frac, self.planned = None, 0.0, False
         self.started = time.monotonic()
         self._log(f"{title} · {self.ctx.session.worker_count()} workers")
         job.start()
@@ -364,7 +424,22 @@ class RunView:
         while not self.job.events.empty():
             self._event(*self.job.events.get_nowait())
         if self.code is None:
+            self._hold(time.monotonic())
             self.paint()
+
+    def _hold(self, now: float) -> None:
+        """While another conversion holds the build queue, the time since the last look is nobody's running time."""
+        if self.waiting is not None:
+            running = self._running()
+            if running is not None:
+                running.delay(now - self.waiting)
+            self.waiting = now
+
+    def _queue_line(self, line: str) -> None:
+        """The queue's own line starts the wait; any other line ends it."""
+        now = time.monotonic()
+        self._hold(now)
+        self.waiting = now if line.lstrip().startswith(WAITING_TEXT) else None
 
     def _event(self, kind: str, value) -> None:
         """One event from the run."""
@@ -372,6 +447,7 @@ class RunView:
             self.cmd_now = value
             self._advance(next((i for i, lane in enumerate(self.lanes) if lane.cmd == value), None))
         elif kind == "line":
+            self._queue_line(value)
             self._phase(runner.phase_step(value))
             self._substep(value)
             self._log(value)
@@ -401,10 +477,15 @@ class RunView:
 
     @staticmethod
     def _learn(lane: Lane, sub: Sub) -> None:
-        """An estimated sub-step finished: this computer's correction for it learns from its time."""
-        if sub.plugin is not None and sub.name:
+        """A sub-step or load-order action finished: this computer's times for it learn from it."""
+        if sub.name in (eta.DOWNLOAD_SUBSTEP, eta.NAVMESH_DOWNLOAD):
+            eta.learn(eta.DOWNLOAD_STEP, eta.DOWNLOAD_SUBSTEP, sub.estimate, sub.took(), eta.INTERNET)
+        elif sub.plugin is not None and sub.name:
             step = eta.PACK_STEP if sub.name == eta.PACK_SUBSTEP else lane.step
-            eta.learn(step, sub.name, sub.estimate, sub.took())
+            plugin = sub.plugin if lane.plugins else ""
+            eta.learn(step, sub.name, sub.estimate, sub.took(), plugin, sub.cached)
+        elif lane.step and not lane.plugins:
+            eta.learn_action(lane.step, sub.took())
 
     def _running(self):
         """The running lane, or None."""
@@ -429,21 +510,20 @@ class RunView:
 
     def _finish(self, code: int) -> None:
         """The run ended: verdict, error summary, records, and the other screens refreshed."""
-        self.code = code
+        self.code, self.waiting = code, None
         if code == 0:
             self._advance(None)
         else:
-            running = self._running()
-            if running is not None:
-                running.state, running.end = "idle", time.monotonic()
+            for lane in self.lanes:
+                lane.halt(time.monotonic())
         self.finished_at = time.monotonic()
         self._log("")
         self._log(runner.verdict_line(code, RC_MISSING_DEP))
         if code not in (0, RC_CANCELLED):
-            for line in runner.error_summary(self.sink):
+            for line in (*runner.error_summary(self.sink), disk.full_text(self.ctx.session.out_root())):
                 self._log(line)
         self.log_path = self.sink.path()
-        self.sink.end(f"EXIT: {'OK' if not self.sink.errors else 'ERRORS'}")
+        self.sink.end(f"EXIT: {'OK' if code == 0 else 'ERRORS'}")
         if code == 0:
             self._succeeded()
         self.ctx.ui.running = False
@@ -506,47 +586,52 @@ class RunView:
         spans = self._times(clock)
         total = max([end for _s, end in spans] + [1.0])
         ui.lanes = model(self._lane_row(i, lane, span, total) for i, (lane, span) in enumerate(zip(self.lanes, spans)))
-        ui.ticks = model(self._ticks(total))
+        known = self.code is not None or self.planned
+        ui.ticks = model(self._ticks(total) if known else [])
         elapsed = clock - self.started
         ui.now_pos = min(1.0, elapsed / total)
         ui.now_label = runner.format_elapsed(elapsed)
         self.stripe = (self.stripe + STRIPE_STEP) % STRIPE_PERIOD if self.code is None else 0
         ui.stripe_phase = self.stripe
-        timed = [lane for lane in self.lanes if lane.cmd is not None]
-        done = sum(1 for lane in timed if lane.state == "done")
-        ui.run_frac = 1.0 if self.code == 0 else done / max(1, len(timed))
-        left = max(0.0, total - elapsed)
+        self.shown_frac = 1.0 if self.code == 0 else max(self.shown_frac, elapsed / total if known else 0.0)
+        ui.run_frac = self.shown_frac
+        left = "" if self.code is not None or not known else (
+            f"bout {runner.format_elapsed(max(0.0, total - elapsed))} "
+            + ("left" if self.waiting is None else "once it starts"))
         ui.run_title = self.title
         ui.run_time = (f"Finished in {runner.format_elapsed(elapsed)}" if self.code is not None
-                       else f"{runner.format_elapsed(elapsed)} · about {runner.format_elapsed(left)} left")
+                       else runner.format_elapsed(elapsed) + (f" · a{left}" if left else ""))
         ui.workers_text = f"{self.ctx.session.worker_count()} workers"
         ui.skipped = ""
         ui.status_step = self._status()
         ui.status_elapsed = runner.format_elapsed(elapsed)
-        ui.status_left = "" if self.code is not None else f"About {runner.format_elapsed(left)} left"
+        ui.status_left = f"A{left}" if left else ""
         self._push_log()
         self._paint_detail()
         paint_rail(self.ctx)
 
     def _lane_row(self, i: int, lane: Lane, span: tuple, total: float) -> dict:
         """One lane as the timeline draws it."""
-        full, short = bar_text(lane, span)
+        full, short = (WAITING_SHOWN, "Waiting") if lane.state == "run" and self.waiting is not None else bar_text(lane, span)
         return {"label": lane.label, "sub": self._sub(lane, span), "start": span[0] / total, "end": span[1] / total,
                 "state": "skip" if lane.cmd is None else lane.state, "selected": i == self.selected,
                 "done_mark": lane.state == "done", "bar_text": full, "bar_short": short}
 
-    @staticmethod
-    def _sub(lane, span) -> str:
+    def _sub(self, lane, span) -> str:
         """The line under a lane's name."""
         if lane.cmd is None:
             return lane.sub
         if lane.state == "done":
             took = runner.format_elapsed(span[1] - span[0])
             return f"{lane.sub} · {took}" if lane.sub else took
+        if lane.state in LANE_ENDS:
+            return LANE_ENDS[lane.state][0]
+        if lane.state == "run" and self.waiting is not None:
+            return "Waiting"
         if lane.state == "run":
             name = lane.current().name or lane.sub
             return "Running" + (f" · {name}" if name else "")
-        return "Queued" + (f" · ~{runner.format_elapsed(lane.estimate)}" if lane.estimate else "") + (
+        return "Queued" + ("" if lane.estimate is None else f" · {about(lane.estimate)}") + (
             f" · {lane.sub}" if lane.sub else "")
 
     @staticmethod
@@ -562,6 +647,8 @@ class RunView:
             running = self._running()
             if running is None:
                 return "Starting…"
+            if self.waiting is not None:
+                return WAITING_SHOWN
             name = running.current().name
             return f"Running · {running.label}" + (f" · {name}" if name else "")
         return "Done" if self.code == 0 else "Cancelled" if self.code == RC_CANCELLED else "Finished with errors"
@@ -572,18 +659,19 @@ class RunView:
         if not self.lanes:
             return
         lane = self.lanes[self.selected]
-        states = {"done": ("Done", "good"), "run": ("Running", "run"), "idle": ("Queued", "idle")}
+        states = {**LANE_ENDS, "run": ("Running", "run") if self.waiting is None else ("Waiting", "idle"),
+                  "idle": ("Queued", "idle")}
         ui.detail_title = lane.label
         ui.detail_status, ui.detail_tone = ("Skipped", "idle") if lane.cmd is None else states[lane.state]
         ui.detail_text = DESCRIPTIONS.get(lane.step, "") if lane.step else ""
         now = self.finished_at or time.monotonic()
         rows = [{"k": "Plugins", "v": ", ".join(lane.plugins)}] if lane.plugins else []
-        if lane.state == "done":
+        if lane.state in ENDED:
             rows.append({"k": "Took", "v": runner.format_elapsed(lane.took())})
         elif lane.state == "run":
             rows.append({"k": "So far", "v": runner.format_elapsed(now - lane.start)})
-        if lane.estimate:
-            rows.append({"k": "Estimated", "v": runner.format_elapsed(lane.estimate)})
+        if lane.estimate is not None:
+            rows.append({"k": "Estimated", "v": about(lane.estimate)})
         ui.detail_rows = model(rows + substep_rows(lane, now))
 
     def _select(self, index: int) -> None:

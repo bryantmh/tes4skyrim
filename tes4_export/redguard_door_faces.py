@@ -64,8 +64,10 @@ class Face:
     @property
     def normal(self) -> np.ndarray:
         """The face's unit normal (zero for a degenerate face)."""
-        n = np.cross(self.corners[1] - self.corners[0], self.corners[2] - self.corners[0])
-        length = np.linalg.norm(n)
+        ax, ay, az = (self.corners[1] - self.corners[0]).tolist()
+        bx, by, bz = (self.corners[2] - self.corners[0]).tolist()
+        n = np.array((ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx))
+        length = math.sqrt(n.dot(n))
         return n / length if length else n
 
 

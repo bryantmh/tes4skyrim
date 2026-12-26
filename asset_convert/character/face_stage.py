@@ -7,7 +7,7 @@ See: docs/commentary/asset_convert_facegen.md#baked-faces
 """
 
 import struct
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,7 +21,7 @@ from asset_convert.character.hair_plan import iter_records
 from asset_convert.sources import output_files
 from asset_convert.sources.skyrim_assets import find_skyrim_data
 from core.plugin_masters import master_dirs, masters_from_export_header
-from core.worker_budget import memory_workers, worker_count
+from core.worker_budget import free_memory_mb, memory_workers, worker_count
 from output_layout import paths
 from tes5_import.base.tes5_reader import masters, records, zstr
 
@@ -360,20 +360,47 @@ def _toned(jobs: list) -> list:
     return [{**job, 'skin': usual[job['skin']]} for job in jobs]
 
 
-#: Commit in MB the faces' workers may hold together, which keeps the step under the import's own peak, and what one needs.
+#: MB the faces' workers may always hold together (the import's own peak is higher), and what one needs.
 _POOL_MB, _SKIN_MB, _FACE_MB = 3600, 480, 440
 
+#: The share of the free memory they may hold when that is more. See: docs/commentary/asset_convert_facegen.md#face-memory
+_POOL_SHARE = 1 / 4
 
-def _run(work, jobs: list, share: int, each: int):
-    """Yield `work`'s result for each job, `share` to a worker of `each` MB at a time, in this process when there are few.
+#: Fewest skins worth splitting off a head's others. See: docs/commentary/asset_convert_facegen.md#face-speed
+_SKINS_A_JOB = 4
+
+
+def _workers(each: int) -> int:
+    """How many workers of `each` MB the faces may use on this PC now."""
+    return max(1, min(worker_count(), int(max(_POOL_MB, free_memory_mb() * _POOL_SHARE)) // each))
+
+
+def _batch(work, jobs: list) -> list:
+    """`work`'s results for a few jobs (worker process)."""
+    return [work(job) for job in jobs]
+
+
+def _results(work, jobs: list, share: int, each: int):
+    """Yield `work`'s result for each job as it is done, `share` to a worker of `each` MB at a time; in this process
+    when there are too few to be worth starting workers for (a job handed out alone is a long one).
 
     See: docs/commentary/asset_convert_facegen.md#face-memory
     """
-    if len(jobs) < 4 * share:
+    if len(jobs) < (2 if share == 1 else 4 * share):
         yield from map(work, jobs)
         return
-    with ProcessPoolExecutor(memory_workers(min(worker_count(), len(jobs), _POOL_MB // each), each)) as pool:
-        yield from pool.map(work, jobs, chunksize=share)
+    with ProcessPoolExecutor(memory_workers(min(_workers(each), len(jobs)), each)) as pool:
+        for done in as_completed([pool.submit(_batch, work, jobs[i:i + share]) for i in range(0, len(jobs), share)]):
+            yield from done.result()
+
+
+def _run(work, jobs: list, share: int, each: int, what: str = ''):
+    """`_results`, printing a `done/total` line of `what` about 50 times; the window times the step by it."""
+    every = -(-len(jobs) // 50)
+    for done, result in enumerate(_results(work, jobs, share, each), 1):
+        yield result
+        if what and (done % every == 0 or done == len(jobs)):
+            print(f'  {done}/{len(jobs)} {what}', flush=True)
 
 
 def _share_textures(jobs: list, dest: Path, prune: bool) -> None:
@@ -381,8 +408,13 @@ def _share_textures(jobs: list, dest: Path, prune: bool) -> None:
     heads, eyes = {}, sorted({job['eyes'] for job in jobs if job['eyes']}, key=str)
     for skin in sorted({job['skin'] for job in jobs if job['skin']}, key=str):
         heads.setdefault(skin.head, []).append(skin)
-    skins = [(group, str(dest)) for group in sorted(heads.values(), key=len, reverse=True)]
-    done = [*_run(face_paint.make_shared, skins, 1, _SKIN_MB),
+    total = sum(map(len, heads.values()))
+    size = max(_SKINS_A_JOB, -(-total // _workers(_SKIN_MB)))
+    groups = [group[i:i + size] for group in heads.values() for i in range(0, len(group), size)]
+    skins = [(group, str(dest)) for group in sorted(groups, key=len, reverse=True)]
+    if skins:
+        print(f'  Painting {total} face skins...', flush=True)
+    done = [*_run(face_paint.make_shared, skins, 1, _SKIN_MB, 'groups of face skins'),
             *_run(face_paint.make_eyes, [(eye, str(dest)) for eye in eyes], 8, _FACE_MB)]
     made = {Path(stem).name for stems in done for stem in stems}
     folder = dest / 'textures' / face_paint.shared_folder()
@@ -402,7 +434,8 @@ def bake_faces(export_dir, plugin, out_root, export_root=None, dest=None, only=N
         faces, jobs = {fid: f for fid, f in faces.items() if fid[1] in only}, [j for j in jobs if j['id'][1] in only]
     stats = {'baked': 0, 'skipped': {fid: 'no converted head' for fid in set(faces) - {j['id'] for j in jobs}}}
     _share_textures(jobs, dest, prune=only is None)
-    for fid, nif, tint in _run(_bake, sorted(jobs, key=lambda job: (str(job['skin']), job['id'])), 8, _FACE_MB):
+    print(f'  Baking {len(jobs)} faces...', flush=True)
+    for fid, nif, tint in _run(_bake, sorted(jobs, key=lambda job: (str(job['skin']), job['id'])), 8, _FACE_MB, 'faces'):
         if tint is None:
             stats['skipped'][fid] = nif
             continue

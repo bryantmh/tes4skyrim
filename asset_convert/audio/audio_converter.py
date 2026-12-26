@@ -38,6 +38,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from core.subprocess_flags import POPEN_FLAGS
+from core.tool_paths import tool_temp
 from core.worker_budget import worker_count
 
 
@@ -137,13 +138,16 @@ def find_xwmaencode(search_dir: 'str | None' = None) -> 'str | None':
 
     Search order:
       1. Explicit search_dir (if provided)
-      2. external/xwmaencode/ under the project root
+      2. external/xwmaencode/ beside TESRACT.exe, external/ itself, that folder
+         inside app/, then beside TESRACT.exe (where people put it)
       3. System PATH
     """
     candidates = []
     if search_dir:
         candidates.append(Path(search_dir) / 'xWMAEncode.exe')
-    candidates.append(paths.XWMAENCODE)
+    beside = paths.XWMAENCODE.parents[2]
+    candidates += [paths.XWMAENCODE] + [folder / paths.XWMAENCODE.name for folder in (
+        beside / 'external', paths.EXTERNAL / 'xwmaencode', paths.EXTERNAL, beside)]
 
     for cand in candidates:
         if cand.is_file():
@@ -290,7 +294,7 @@ def convert_file_to_xwm(src_path, dst_path, ffmpeg: str,
     if not xwmaencode:
         return False
     encoder = xwmaencode if isinstance(xwmaencode, XwmaEncoder) else XwmaEncoder(xwmaencode)
-    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_'))
+    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_', dir=tool_temp()))
     wav_path = tmp_dir / 'voice.wav'
     lip_wav = _lip_wav(tmp_dir, 'voice', dst_path, bool(lipgen and lip_text))
     try:
@@ -416,6 +420,17 @@ def convert_sounds(
             'total': total}
 
 
+def _voice_version(voice_source: str) -> str:
+    """What the version file of voice lines made now from `voice_source` holds."""
+    return f'{VOICE_OUTPUT_VERSION} {voice_source}'.strip()
+
+
+def voices_current(output_dir, source_name: str, extract_dir) -> bool:
+    """Whether a plugin's converted voice lines are kept by its next sound conversion, rather than all made again."""
+    made = ledger_file(_out_root(output_dir, source_name, extract_dir), source_name + VOICE_VERSION_SUFFIX)
+    return _read_text(made) == _voice_version(_read_text(record_dir(extract_dir, source_name) / VOICE_SOURCE_NAME))
+
+
 def _made_from(dest_dir, plugin_name) -> str:
     """The voice source `dest_dir`'s sounds were last made from: what its version file holds after the version."""
     return _read_text(ledger_file(dest_dir, plugin_name + VOICE_VERSION_SUFFIX)).partition(' ')[2]
@@ -459,7 +474,7 @@ def _encode_sounds(jobs, ffmpeg) -> tuple:
             input=src_bytes, capture_output=True, timeout=120, **POPEN_FLAGS)
         return r.returncode == 0 and dst.is_file() and dst.stat().st_size > 0
 
-    with ThreadPoolExecutor(max_workers=(os.cpu_count() or 4)) as pool:
+    with ThreadPoolExecutor(max_workers=worker_count()) as pool:
         for ok in pool.map(_encode, jobs):
             if ok is None:
                 copied += 1
@@ -717,7 +732,7 @@ def _lip_worker_pool(lipgenerator, conversion_jobs):
     """
     if not (lipgenerator and any(job[2] for job in conversion_jobs)):
         return _WORKER_COUNT, [], None
-    lip_pool_dir = Path(tempfile.mkdtemp(prefix='lipgen_pool_'))
+    lip_pool_dir = Path(tempfile.mkdtemp(prefix='lipgen_pool_', dir=tool_temp()))
     workers = build_lipgen_pool(lipgenerator, lip_pool_dir, _LIP_WORKER_COUNT)
     print(f'  LipGenerator: {len(workers)} parallel copies'
           + (', one process each across its jobs' if workers[0].looping else '') if len(workers) > 1
@@ -766,7 +781,7 @@ def _convert_batch(batch, ffmpeg, encoders, lip_pool) -> list:
     """
     if encoders is None:
         return ['error'] * len(batch)
-    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_'))
+    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_', dir=tool_temp()))
     encoder = encoders.get()
     try:
         items = [(src, tmp_dir / f'{i}.wav', _lip_wav(tmp_dir, str(i), dst, bool(text and lip_pool is not None)))
@@ -1038,7 +1053,7 @@ def organize_voice_files(
     tools = _find_voice_tools(convert_audio, voice_root, ffmpeg_path,
                               xwmaencode_path, lipgenerator_path, lip_text)
     version_file = ledger_file(dest_dir, (plugin_name or 'voice') + VOICE_VERSION_SUFFIX)
-    version = f'{VOICE_OUTPUT_VERSION} {voice_source}'.strip()
+    version = _voice_version(voice_source)
     plan = {'stats': {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0},
             'takes': {}, 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
             'keep': _read_text(version_file) == version}

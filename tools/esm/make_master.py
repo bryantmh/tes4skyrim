@@ -144,7 +144,7 @@ def main():
         paths = {p: resolve(p, args.output_dir) for p in args.plugins}
     except FileNotFoundError as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
-        return 2
+        return 1
 
     state = {}
     for name, path in paths.items():
@@ -152,7 +152,7 @@ def main():
             flags, masters = read_header(path)
         except ValueError as exc:
             print(f'ERROR: {exc}', file=sys.stderr)
-            return 2
+            return 1
         state[name] = (flags, masters, path)
 
     print(f'{"plugin":<34} {"size":>13}  flags       ESM  masters')
@@ -240,7 +240,7 @@ def main():
                 print(f'  python tools/esm/make_master.py {" ".join(ordered)}')
             if not args.force:
                 print('\nRefusing to write -- no file was modified.')
-                return 2
+                return 1
             print('\n--force given, writing anyway. The load order will be '
                   'invalid until\nthe files above are also flagged.')
 
@@ -279,7 +279,7 @@ def main():
         print('Close the program holding these files and run again:')
         for n in locked:
             print(f'  - {n}')
-        return 2
+        return 1
     if enable and changed:
         print('References in these plugins are no longer forced persistent; '
               f'the engine handle cap is {HANDLE_CAP:,}.')

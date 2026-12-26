@@ -46,7 +46,7 @@ import struct
 import sys
 import time
 from core.spawn_guard import init_once_pool
-from multiprocessing import cpu_count
+from core.worker_budget import worker_count
 from pathlib import Path
 
 import numpy as np
@@ -54,6 +54,7 @@ import numpy as np
 if not hasattr(time, 'clock'):
     time.clock = time.perf_counter  # pyffi uses the removed time.clock
 from asset_convert.nif.nifcore import NifFormat
+from asset_convert.texture.dds_rgb import open_image
 
 
 # Shared-folder resolution -- see output_layout. An imported mod's plugins keep
@@ -514,8 +515,7 @@ def _load_texture(path):
     """Decode a DDS/TGA to an RGBA numpy array (H,W,4), or None."""
     if path is None or not source_files.exists(path):
         return None
-    from PIL import Image
-    with source_files.open_binary(path) as fh, Image.open(fh) as im:
+    with source_files.open_binary(path) as fh, open_image(fh) as im:
         return np.asarray(im.convert('RGBA'), dtype=np.uint8)
 
 
@@ -971,7 +971,7 @@ def generate_book_inams(source_file, extract_dir='export', output_dir='output',
     basenames = inv_basename_map(models)
 
     stats = {'ok': 0, 'note': 0, 'skip': 0, 'fail': 0}
-    n_workers = workers if workers is not None else max(1, cpu_count() - 1)
+    n_workers = workers if workers is not None else worker_count()
     n_workers = min(n_workers, len(models))
     init_args = (load_book_template(templates_dir, skyrim_data), extract_roots,
                  out_root, basenames)

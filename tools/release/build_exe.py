@@ -159,7 +159,7 @@ def main() -> int:
                     help="where this build reads and writes export/, output/ and logs/ (default: this checkout); "
                          f"'{RELEASE_DATA_ROOT}' is the TESRACT folder itself, as in a release")
     args = ap.parse_args()
-    out = Path(args.out)
+    out = Path(args.out).resolve()
     version = args.version or version_info.current_version()
     count = stage(out / "data", version)
     print(f"Staged {count} data files for {version}", flush=True)

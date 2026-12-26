@@ -6,6 +6,8 @@ the scene's own .ROB segment (embedded, or naming a loose .3DC), else a loose
 3dart .3D/.3DC file. See: docs/commentary/tes4_export_redguard.md#library
 """
 
+import numpy as np
+
 from .redguard_formats import (ROB_EXTERNAL, load_palette, load_rob,
                                load_texture_bank, load_world, load_world_ini)
 from .redguard_model import load_model, map_like
@@ -86,12 +88,9 @@ class RedguardLibrary:
         img = self.bank(bank_id).get(image)
         if img is None:
             return None
-        colors = self.palette(palette)
-        rgba = bytearray(img.width * img.height * 4)
-        for i, index in enumerate(img.pixels):
-            if index:
-                rgba[i * 4:i * 4 + 4] = bytes(colors[index]) + b'\xff'
-        return img.width, img.height, bytes(rgba)
+        colors = np.array([(*color, 255) for color in self.palette(palette)], np.uint8)
+        colors[0] = 0
+        return img.width, img.height, colors[np.frombuffer(bytes(img.pixels), np.uint8)].tobytes()
 
     def scene(self, name: str):
         """The parsed maps/<name>.RGM."""

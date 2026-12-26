@@ -69,13 +69,13 @@ HIT_DONORS = {
 DAMAGE_DONORS = {14: FIRE, 15: SHOCK, 16: FROST}
 
 #: Vanilla explosion meshes: FireBallExp01, MAGIceSpikeVolleyExplosion, ExplosionStormAtronachPowerAttack.
-FIRE_BURST = 'Magic\FireBallExp01.nif'
-FROST_BURST = 'Magic\MAGIceSpikeVolleyExplosion.nif'
-SHOCK_BURST = 'Magic\explosionAtronachStormAttack.nif'
+FIRE_BURST = 'Magic\\FireBallExp01.nif'
+FROST_BURST = 'Magic\\MAGIceSpikeVolleyExplosion.nif'
+SHOCK_BURST = 'Magic\\explosionAtronachStormAttack.nif'
 #: ExplosionIllusionLight01 (green), ExplosionIllusionDark01 (red) and ExplosionTurnUndeadMass01 (blue).
-GREEN_BURST = 'Magic\ExplosionIllusionLight01.nif'
-RED_BURST = 'Magic\ExplosionIlusionDark01.nif'
-BLUE_BURST = 'Magic\TurnUndeadMassExplosion.nif'
+GREEN_BURST = 'Magic\\ExplosionIllusionLight01.nif'
+RED_BURST = 'Magic\\ExplosionIlusionDark01.nif'
+BLUE_BURST = 'Magic\\TurnUndeadMassExplosion.nif'
 
 #: Area VFX ID (lowercase) -> the vanilla explosion mesh that stands in.
 AREA_BURSTS = {

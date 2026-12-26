@@ -13,12 +13,11 @@ retarget step.
 
 import os
 import subprocess
-import sys
 
 import numpy as np
 
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd
-from asset_convert.havok.hkx_xml import HKXCMD, to_hkxcmd_path
+from asset_convert.havok.hkx_xml import run_hkxcmd
 from asset_convert.havok.kf_decode import DecodedClip, decode_kf, split_root_motion
 from asset_convert.nif.nifcore import NifFormat
 
@@ -127,18 +126,8 @@ def write_skyrim_kf(clip: DecodedClip, out_path: str,
 
 
 def convertkf(skeleton_hkx: str, kf_path: str, out_hkx: str) -> None:
-    """hkxcmd CONVERTKF wrapper (LE 32-bit output). Backslash paths only."""
-    skeleton_hkx = os.path.abspath(skeleton_hkx)
-    kf_path = os.path.abspath(kf_path)
-    out_hkx = os.path.abspath(out_hkx)
-    os.makedirs(os.path.dirname(out_hkx), exist_ok=True)
-    cmd = [HKXCMD, 'convertkf', to_hkxcmd_path(skeleton_hkx),
-           to_hkxcmd_path(kf_path), to_hkxcmd_path(out_hkx)]
-    res = subprocess.run(windows_cmd(cmd),
-                         capture_output=True, text=True, **POPEN_FLAGS)
-    if res.returncode != 0 or not os.path.exists(out_hkx):
-        raise RuntimeError(f'hkxcmd convertkf failed ({res.returncode}) '
-                           f'for {kf_path}:\n{res.stdout}\n{res.stderr}')
+    """hkxcmd CONVERTKF (LE 32-bit output)."""
+    run_hkxcmd(['convertkf'], skeleton_hkx, kf_path, out_hkx)
 
 
 def convert_clip(ob_kf_path: str, skeleton_hkx: str, out_hkx: str,

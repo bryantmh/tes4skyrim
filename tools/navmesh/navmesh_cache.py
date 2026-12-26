@@ -72,13 +72,12 @@ import pickle
 import shutil
 import subprocess
 import sys
-import urllib.request
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from core.python_cmd import python_cmd
-from core.release_assets import CACHE_REPO, DOWNLOAD_CONFIG_KEY, NO_DOWNLOAD_ENV_VAR, download
+from core.release_assets import CACHE_REPO, DOWNLOAD_CONFIG_KEY, NO_DOWNLOAD_ENV_VAR, download, recent_json
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import DATA_ROOT, VANILLA_DIR
 
@@ -312,14 +311,8 @@ def _api_releases(timeout: int = 20) -> list:
     if not repo:
         return []
     url = 'https://api.github.com/repos/%s/releases?per_page=100' % repo
-    req = urllib.request.Request(url, headers={
-        'User-Agent': 'tes4skyrim-navmesh-cache',
-        'Accept': 'application/vnd.github+json'})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as fh:
-            return json.load(fh)
-    except Exception:
-        return []
+    got = recent_json(url, os.path.join(data_root(), 'logs', 'releases.json'), 'tes4skyrim-navmesh-cache', timeout)
+    return got if isinstance(got, list) else []
 
 
 def _download(url: str, dest: str, quiet: bool = False) -> bool:
@@ -1109,6 +1102,49 @@ def cache_matches_tag(plugin: str, tag: str | None) -> bool:
         return False
 
 
+def _release_tag(release: dict) -> str:
+    """The navmesh source tag a cache release says it was built with, or ""."""
+    return (release.get('body') or '').partition('navmesh-source-tag:')[2].partition('-->')[0].strip()
+
+
+def _covering_asset(releases: list, plugin: str, want: str | None):
+    """(release asset, whether its source tag is `want`) of `plugin`'s published cache for this version, or None.
+
+    A cache covers a RANGE of versions. The highest range start wins; the tag only breaks a tie, since it can match an
+    old release too. Entries check themselves, so a tag that differs costs misses, never wrong geometry.
+    See: docs/commentary/tes5_import_navmesh.md#the-shared-navmesh-cache--design-rationale
+    """
+    mine, best = _local_version_key(), None
+    for release in releases:
+        parsed = parse_cache_release_tag(release.get('tag_name', ''))
+        found = next((a for a in release.get('assets', ()) if a.get('name') == asset_name(plugin)), None)
+        if not parsed or not found:
+            continue
+        lo, hi = _version_key(parsed[0]), _version_key(parsed[1]) if parsed[1] else None
+        if lo is None or (mine is not None and (mine < lo or (hi is not None and mine > hi))):
+            continue
+        rank = (lo, bool(want) and _release_tag(release) == want)
+        if best is None or rank > best[0]:
+            best = (rank, found)
+    return (best[1], best[0][1]) if best else None
+
+
+def code_tag() -> str | None:
+    """The navmesh source tag of this version's code, whichever plugin; `source_tag` needs the plugin's collision."""
+    from tes5_import.navmesh import pool as navm_pool
+    lattice = navm_pool.navmesh_generator() != navm_pool.CORRIDOR
+    return navm_pool.source_tag(lattice) or navm_pool.baked_tag(lattice)
+
+
+def upcoming_download(plugin: str, timeout: int = 5):
+    """(bytes, whether every entry will match) of the cache `plugin`'s next import downloads, or None for no download."""
+    tag = code_tag()
+    if not is_publishable(plugin) or cache_matches_tag(plugin, tag) or find_dropins(plugin):
+        return None
+    covering = _covering_asset(_api_releases(timeout), plugin, tag)
+    return (covering[0].get('size', 0), covering[1]) if covering else None
+
+
 def auto_install(plugin: str, quiet: bool = False,
                  allow_download: bool = True) -> bool:
     """Get this plugin's navmesh cache in place, with nothing for the user to do.
@@ -1207,64 +1243,8 @@ def auto_install(plugin: str, quiet: bool = False,
                       % (asset_name(plugin), api_repo(), DROPIN_DIRNAME))
             return False
 
-        # Pick the cache release COVERING this build's version.  A cache is
-        # published as a RANGE -- 'navmesh-cache-0.586+' means "0.586 and
-        # above", closed to '0.586-0.72' once superseded -- and that range is
-        # the contract stated on the release page, so honour it here.
-        #
-        # The source tag is used as a TIE-BREAK, never as the sole gate.
-        # Requiring an exact tag match was strictly narrower than the advertised
-        # range: a user one commit past the release (any dev checkout, and every
-        # source drop cut from an untagged commit) hashed differently and was
-        # told there was no cache at all, even though the release explicitly
-        # covers their version.  Entries self-validate regardless, so the worst
-        # case of accepting a range match is a partial hit -- never wrong
-        # geometry.
-        mine = _local_version_key()
-        best = None                 # ((range_start, exact_tag_match), asset)
-        for rel in releases:
-            parsed = parse_cache_release_tag(rel.get('tag_name', ''))
-            if not parsed:
-                continue
-            lo = _version_key(parsed[0])
-            hi = _version_key(parsed[1]) if parsed[1] else None
-            if lo is None:
-                continue
-            # Range check, skipped when the local version is unknown (a bare
-            # source drop) -- then the newest cache is the best guess.
-            if mine is not None:
-                if mine < lo:
-                    continue
-                if hi is not None and mine > hi:
-                    continue
-            found = None
-            for a in rel.get('assets', ()):
-                if a.get('name') == asset_name(plugin):
-                    found = a
-                    break
-            if not found:
-                continue
-            body = rel.get('body') or ''
-            marker = 'navmesh-source-tag:'
-            exact = False
-            if marker in body and want:
-                got = body.split(marker, 1)[1].split('-->', 1)[0].strip()
-                exact = (got == want)
-            # HIGHEST COVERING RANGE START FIRST; the source tag only breaks a
-            # tie between equally-current releases.  Ranking the tag above the
-            # range inverts that and picks an OBSOLETE cache: the source tag is
-            # not a proxy for "newer" -- it matches across distant versions
-            # whenever the navmesh code simply did not change, so an ancient
-            # release can carry a matching tag and outrank the current one.
-            # That is not hypothetical: close_cache_release() is what retires a
-            # superseded release, and its own failure path warns the release
-            # "will keep claiming '<start> and above'" -- a stale open-ended
-            # range is a state this code explicitly expects to exist.
-            rank = (lo, 1 if exact else 0)
-            if best is None or rank > best[0]:
-                best = (rank, found)
-
-        asset = best[1] if best else None
+        covering = _covering_asset(releases, plugin, want)
+        asset = covering[0] if covering else None
 
         if not asset:
             if not quiet:

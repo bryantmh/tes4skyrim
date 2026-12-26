@@ -179,12 +179,12 @@ def test_same_named_archive_from_another_folder_re_extracts(tmp_path, monkeypatc
 def test_selected_steps():
     """The default run leaves out zip packing; an --*-only flag runs that step, then the pack if it writes assets."""
     assert 'pack_zip' not in selected_steps(build_parser().parse_args([]))
-    assert selected_steps(build_parser().parse_args(['--meshes-only'])) == ['meshes', 'pack_bsa']
+    assert selected_steps(build_parser().parse_args(['--meshes-only'])) == ['meshes', 'pack_bsa', 'remaster']
     assert selected_steps(build_parser().parse_args(['--export-only'])) == ['export']
     assert selected_steps(build_parser().parse_args(['--lod-only'])) == ['lod']
     assert selected_steps(build_parser().parse_args(
         ['--build-morrowind-patch', 'D:/MW/Data Files'])) == [
-            'export', 'meshes', 'creatures', 'import', 'sounds', 'scripts', 'pack_bsa']
+            'export', 'meshes', 'creatures', 'import', 'sounds', 'scripts', 'pack_bsa', 'remaster']
     args = build_parser().parse_args(['--data-dir', 'D:/X/Data', '-f', 'A.esm'])
     assert args.data_dir == 'D:/X/Data'
 

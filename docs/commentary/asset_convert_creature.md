@@ -4013,6 +4013,14 @@ move: the actor snapped back to Default while the engine stayed in its casting
 state waiting for a SpellFire / Spell_Stop that could no longer come (the
 2026-08-23 "IsCasting=1, graph in DefaultState, never casts" readback).
 
+### <a id="hkxcmd-paths"></a>hkxcmd and long paths
+
+hkxcmd copies a path into a fixed buffer. Measured 2026-12-26 with one small file: 252 characters work, 256 fail in
+`convert -v:AMD64` and 270 in `-v:WIN32`, with exit code 0xC0000417 or 0xC0000409 and no text. A Morroblivion patch
+build in a 66-character folder lost 4 of its 9 creatures to it. `hkx_xml.run_hkxcmd` is the only caller of the exe:
+it copies files past 240 characters through a short temporary folder. hkxcmd also crashes on `/` in a path
+(0xC0000417), and takes an output that does not end in `.hkx`, `.xml` or `.hkt` for a folder.
+
 ### <a id="getup-from-ragdoll"></a>Getting up from a knockdown (2026-09-25, unconfirmed in game)
 
 **The clips exist.** 35 of Oblivion.esm's 44 creature folders ship

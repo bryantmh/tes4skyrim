@@ -28,6 +28,7 @@ from asset_convert.character.hair_plan import (CHILD, FIT_ARGS, build_plan, buck
 from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.nif.tex_paths import path_bytes, path_text
 from asset_convert.sources import source_files
+from asset_convert.texture.dds_rgb import open_image
 from asset_convert.nif.nifcore import NifFormat
 
 from core.worker_budget import worker_count
@@ -228,7 +229,7 @@ def _texture_bias(dds_path):
     See: docs/commentary/asset_convert_armor.md#hair-texture-bias-memory
     """
     try:
-        im = Image.open(io.BytesIO(source_files.read_bytes(dds_path)))
+        im = open_image(io.BytesIO(source_files.read_bytes(dds_path)))
         im.load()
         mean = _alpha_weighted_mean(_rgba_blocks(im))
     except Exception:
@@ -719,9 +720,7 @@ def _spec_strength_for_normal(path):
         return _spec_strength_cache[key]
     strength = _SPEC_STRENGTH_BASE
     try:
-        from PIL import Image
-        import numpy as np
-        a = np.array(Image.open(io.BytesIO(source_files.read_bytes(path))).convert('RGBA'))[:, :, 3]
+        a = np.array(open_image(io.BytesIO(source_files.read_bytes(path))).convert('RGBA'))[:, :, 3]
         mean = max(float(a.mean()), 1.0)
         strength = float(min(_SPEC_STRENGTH_BASE, max(
             0.05, _SPEC_STRENGTH_BASE * _VANILLA_SPEC_MASK_MEAN / mean)))
