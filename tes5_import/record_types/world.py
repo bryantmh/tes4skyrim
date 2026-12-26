@@ -748,8 +748,8 @@ def convert_WRLD(rec: dict) -> bytes:
     # -- cities are the authored 1/Public cells, and the 33,241 of 33,560
     # Oblivion exterior cells carrying no XCMT at all fall through to here.
     snam = get_int(rec, 'SNAM.Music', None)
-    musc = music_for_enum(snam if snam is not None
-                          else TES4_DEFAULT_MUSIC_ENUM)
+    musc = get_formid(rec, 'ZNAM.Music') or music_for_enum(
+        snam if snam is not None else TES4_DEFAULT_MUSIC_ENUM)
     if musc:
         subs += pack_formid_subrecord('ZNAM', musc)
 

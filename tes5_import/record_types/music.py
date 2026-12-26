@@ -27,6 +27,7 @@ Vanilla census (Skyrim.esm, 258 MUST / 50 MUSC) drove the shape:
 import json
 import struct
 
+from ..base.text_reader import get_formid, get_str, skyrim_form
 from ..base.writer import pack_record, pack_string_subrecord, pack_subrecord
 from output_layout import MUSIC_MANIFEST, ledger_file
 
@@ -93,6 +94,9 @@ CATEGORY_SPECS = {
 # to Explore: Oblivion's "default" music IS the exploration set.
 MUSIC_ENUM_CATEGORY = {0: 'explore', 1: 'public', 2: 'dungeon'}
 
+#: The folder of tracks that the plugin's own MUSC records list, so it makes no type of its own.
+NAMED_CATEGORY = 'named'
+
 # A source whose stem matches this becomes a Silent Track rather than a track
 # with an ANAM -- vanilla ships 5 such records (MUSTavernSILENCE and kin) and
 # they are how a script stops music without fighting the ducking system.
@@ -115,6 +119,16 @@ def musc_editor_id(plugin: str, category: str) -> str:
     """EditorID for a category MUSC.  Plugin-scoped so two conversions coexist."""
     stem = ''.join(c for c in plugin if c.isalnum())
     return 'MUS%s%s' % (stem, category.capitalize())
+
+
+def build_listed_MUSC(rec: dict, writer) -> bytes:
+    """A bed MUSC playing the record's `Track[i]` list in order: Skyrim forms, and the plugin's own music files."""
+    tracks = []
+    while f'Track[{len(tracks)}]' in rec:
+        value = rec[f'Track[{len(tracks)}]']
+        tracks.append(skyrim_form(value) or writer.derive_formid('MUST', value.lower()))
+    spec = dict(CATEGORY_SPECS['explore'], flags=F_CYCLE_TRACKS | F_MAINTAIN_TRACK_ORDER)
+    return build_MUSC('explore', tracks, get_formid(rec, 'FormID'), '', spec, get_str(rec, 'EditorID'))
 
 
 def master_music_types(writer) -> dict:
@@ -380,6 +394,7 @@ def build_music_records(manifest: dict, writer, plugin: str) -> dict:
         cat = (t.get('category') or 'special').lower()
         by_cat.setdefault(cat, []).append((t['source_rel'], fid))
 
+    by_cat.pop(NAMED_CATEGORY, None)
     for cat, entries in sorted(by_cat.items()):
         entries.sort()
         spec = CATEGORY_SPECS.get(cat)

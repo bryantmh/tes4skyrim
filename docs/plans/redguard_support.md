@@ -342,9 +342,8 @@ considering TamrielMerge's hand-built `TMRgOpening`.
   voice instead of dropping it; TamrielMerge left his dialogue lines silent.
 - **Effects:** `RgSfx`. Keep loop flags; stereo effect 3 is averaged to mono, as
   TamrielMerge found.
-- **Music:** CD-audio tracks 2-7 of the play disc. Decoding is trivial (raw 44.1 kHz
-  stereo PCM). Which track plays where is still to be found; check SOUP functions and
-  MENU.INI before inventing a music type mapping.
+- **Music:** done (2026-12-26). WORLD.INI gives each map its CD track; in everyday places it takes turns with
+  Skyrim's music ([its doc](../commentary/tes4_export_redguard.md#music)).
 - **Movies:** done (2026-12-25). The eleven Smacker movies are made into Bink by our own
   encoder in the sounds stage ([its doc](../commentary/asset_convert_redguard_movies.md)).
 
@@ -461,7 +460,6 @@ have.
 - **`fxart\`:** does the Glide build's art (`TEXBSI.###`, its own ROBs) carry better
   textures than `3dart\`'s software banks? TamrielMerge reads only `3dart\`. Compare a
   few images before Phase 2 picks one.
-- **Music:** where Redguard chooses its CD tracks.
 - **Negative lights:** 760 of 1,441 active MPSL lights subtract light (TamrielMerge's
   count). Skyrim has no negative light. Measure whether dropping them changes interiors
   visibly before choosing.

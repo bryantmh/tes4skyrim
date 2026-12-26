@@ -46,6 +46,7 @@ from .redguard_furniture import export_furniture
 from .redguard_guard_voices import greeting_lines, inn_lines, line_voices, shop_lines
 from .redguard_inn import export_inn
 from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
+from .redguard_music import PlaceMusic
 from .redguard_oblivion import open_oblivion
 from .redguard_overhaul_plugin import OverhaulPlugin
 from .redguard_scene import to_skyrim_point
@@ -97,6 +98,7 @@ class RedguardExport:
         self.clothes, self.footings = {}, {}
         self.terrain = frozenset()
         self.masters, self.oblivion = list(masters), oblivion or {}
+        self.music = None
         self.overhaul = OverhaulPlugin(self)
 
     def form_id(self, key: str) -> str:
@@ -193,20 +195,20 @@ def _rgb(text: str):
     return tuple(min(max(v, 0), 255) for v in values) if len(values) == 3 else None
 
 
-def cell_lines(scene: str, settings: dict) -> list:
-    """An interior cell's keys; its lighting from WORLD.INI's ambient, sun and fog colors."""
+def cell_lines(scene: str, settings: dict, music: str = None) -> list:
+    """An interior cell's keys: its `music` type, and its lighting from WORLD.INI's ambient, sun and fog colors."""
     lines = [f'EditorID=RG{scene}', f'FULL={escape_value(title_case(scene))}', 'DATA.Flags=1']
     for key, ini in (('Ambient', 'ambientrgb'), ('Directional', 'sunrgb'), ('Fog', 'fogrgb')):
         rgb = _rgb(settings.get(ini))
         if rgb:
             lines.extend(f'XCLL.{key}{c}={v}' for c, v in zip('RGB', rgb))
-    return lines + interior_lines(scene)
+    return lines + interior_lines(scene) + ([f'XCMO.Music={music}'] if music else [])
 
 
 def export_interior(run: RedguardExport, scene: str, settings: dict) -> Site:
     """One indoor scene: its cell, centered on the origin, and everything it places; the Site it went into."""
     form_id = run.form_id(f'cell:{scene}')
-    run.out['CELL'].append((form_id, cell_lines(scene, settings)))
+    run.out['CELL'].append((form_id, cell_lines(scene, settings, run.music.for_scene(scene, settings))))
     site = Site(lambda _p: form_id, interior_offset(run.library.scene(scene)), INTERIOR_REACH)
     place_scene(run, scene, site)
     return site
@@ -302,6 +304,14 @@ def _write_run(run, scripts, out_dir: str) -> dict:
     return counts
 
 
+def _open_run(files, config: dict, export_dir: str, assets: Path) -> RedguardExport:
+    """A new export run over `files`, with its music read from the play disc."""
+    run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))),
+                         assets, *open_oblivion(config, export_dir))
+    run.music = PlaceMusic(run, config[CONFIG_KEY], assets)
+    return run
+
+
 def run_redguard_export(export_dir: str, config: dict) -> bool:
     """Export Redguard from `config[CONFIG_KEY]`; False (with the reason printed) on failure."""
     source = config.get(CONFIG_KEY)
@@ -312,7 +322,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
     assets = asset_root(export_dir, REDGUARD_NAME) / GENERATED
     shutil.rmtree(assets, ignore_errors=True)
     with open_redguard(source) as files:
-        run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))), assets, *open_oblivion(config, export_dir))
+        run = _open_run(files, config, export_dir, assets)
         interiors, worlds = scenes_by_kind(run.library)
         drop_old_law(run.library, [*interiors, *worlds])
         run.table['doubles'] |= person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),

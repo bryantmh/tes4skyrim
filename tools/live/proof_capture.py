@@ -14,9 +14,12 @@ from PIL import Image
 
 from tools.live import look
 from tools.live.game_bridge import Bridge, BridgeError
+from tools.live.music_state import MusicReader
 
 #: A number in a console answer (`GetPos: Z >> 6976.10`).
 NUMBER = re.compile(r'(?:>>|state:)\s*(-?[\d.]+)')
+#: The read that is no console line: `music <plugin>`, how many music types play a track of that plugin.
+MUSIC = 'music '
 
 
 def frame(bridge: Bridge, path: str) -> str:
@@ -87,7 +90,9 @@ def write_gif(frames: list, stamps: list, path: str) -> None:
 
 
 def read_value(bridge: Bridge, ref: str, read: str):
-    """The number console line `read` answers on `ref` (`player` or a FormID), or None."""
+    """The number console line `read` answers on `ref` (`player` or a FormID), or None; for MUSIC the types heard."""
+    if read.startswith(MUSIC):
+        return MusicReader(bridge).heard(read[len(MUSIC):])
     target = None if ref.lower() == 'player' else int(ref, 16)
     text = bridge.console(('player.' + read) if target is None else read, ref=target)
     found = NUMBER.search(text)

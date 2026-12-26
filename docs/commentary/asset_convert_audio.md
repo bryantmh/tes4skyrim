@@ -38,6 +38,7 @@ the script wrote, so the sound stage transcodes an `.mp3` a script called
 - [Record structure](#record-structure)
 - [The manifest is built by whichever stage needs it first](#manifest-built-whichever-stage-needs)
 - [🛑 Exterior music comes from REGN.RDMO, not WRLD.ZNAM](#exterior-music-comes-from-regnrdmo)
+- [Reading the playing music](#reading-the-playing-music)
 - [Group order](#group-order)
 - [Script revival](#script-revival)
 - [The one authored value](#one-authored-value)
@@ -374,6 +375,15 @@ Phase 0c via `register_world_music()`.
 Result: RDMO 127 → **106**, the 21 city regions yielding, while
 `BrumaWorld`/`ChorrolWorld`/`SkingradWorld`/`ICMarketDistrict` keep
 `ZNAM=MUSOblivionesmPublic` and `TES4Tamriel` keeps Explore.
+
+## Reading the playing music
+<a id="reading-the-playing-music"></a>
+
+`python -m tools.live.music_state --instance N --watch 30` prints every active music type of a test instance with its
+current track; `proof sample --read "music <plugin>"` charts how many play a track of that plugin (a silence counts as
+none). It reads the `BGSMusicType` forms from the data handler's form arrays: status at `+0x68` (1 playing, 2 paused, 3 finishing,
+4 finished), current track index at `+0x34`, track list at `+0x50`. A Silent Track is told by its track object's
+vtable, compared with `_MUSExploreSILENT30`'s.
 
 ## Group order
 <a id="group-order"></a>

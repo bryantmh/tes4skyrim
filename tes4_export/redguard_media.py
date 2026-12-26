@@ -23,6 +23,8 @@ MARKER = 'WORLD.INI'
 MOVIE_FILE = 'Redguard.esm Movie {}.bik'
 #: Extension of the game's movies, and those of the disc images searched for them.
 MOVIE, DISC_IMAGES = '.smk', ('.bin', '.iso', '.img', '.gog')
+#: Extensions of the text sheets that list a disc's tracks.
+CUE_SHEETS = ('.cue', '.ins')
 #: InstallShield file flag: the member is stored deflated in u16-sized chunks.
 CAB_COMPRESSED = 4
 
@@ -253,6 +255,36 @@ def _open_volume(path: str):
     return None
 
 
+def _play_disc(source: str):
+    """(image path, track, files) of the disc image near `source` that holds the movies, or None."""
+    for image in _movie_images(source):
+        volume = _open_volume(image)
+        if volume is None:
+            continue
+        track, files = volume
+        if any(name.endswith(MOVIE) for name in files):
+            return image, track, files
+        track.close()
+    return None
+
+
+def play_disc_sheet(source: str) -> str | None:
+    """The cue sheet, beside the play disc's image, that names that image; None without one."""
+    found = _play_disc(source)
+    if found is None:
+        return None
+    image, track, _ = found
+    track.close()
+    folder, name = os.path.split(image)
+    for sheet in sorted(os.listdir(folder)):
+        if sheet.lower().endswith(CUE_SHEETS):
+            path = os.path.join(folder, sheet)
+            with open(path, encoding='latin1') as fh:
+                if f'"{name}"'.lower() in fh.read().lower():
+                    return path
+    return None
+
+
 def open_movies(source: str) -> RedguardFiles | None:
     """The files that include Redguard's movies: the install folder's own, or a disc image near `source`; else None.
 
@@ -262,15 +294,11 @@ def open_movies(source: str) -> RedguardFiles | None:
         files = _from_folder(source)
         if any(name.endswith(MOVIE) for name in files.names()):
             return files
-    for image in _movie_images(source):
-        volume = _open_volume(image)
-        if volume is None:
-            continue
-        track, files = volume
-        if any(name.endswith(MOVIE) for name in files):
-            return RedguardFiles(image, files, lambda where, track=track: track.read(*where), (track.close,))
-        track.close()
-    return None
+    found = _play_disc(source)
+    if found is None:
+        return None
+    image, track, files = found
+    return RedguardFiles(image, files, lambda where: track.read(*where), (track.close,))
 
 
 def _cue_data_track(cue_path: str) -> str:

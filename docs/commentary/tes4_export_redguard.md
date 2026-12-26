@@ -796,6 +796,35 @@ lock could try the wrong key when an earlier one was missing.
 Items of one name get the words Redguard's description has after it: the
 dial asked "Rune, Rune, Rune", now "Rune (with 2 lines on it)" (`item_names`).
 
+### <a id="music"></a>Music
+
+**Code:** `tes4_export/redguard_music.py`, `redguard_media.py` (`play_disc_sheet`), `tes5_import/record_types/music.py`
+(`build_listed_MUSC`).
+
+Redguard's music is six CD-audio tracks (2 to 7, 16.5 minutes) on the **play disc**, the disc that holds
+[the movies](asset_convert_redguard_movies.md#where-they-are). WORLD.INI gives each map one (`world_redbook[map]`), and
+no function of SOUP386.DEF changes it. The export reads the tracks by the disc's cue sheet (one image a track, or one for
+the whole disc) into `music/Named/`, and the sounds stage encodes them. With no play disc a warning is printed.
+
+| Track | Length | Places | Company |
+|---|---|---|---|
+| 2 | 5:47 | the island, the hideout | Skyrim's exploration pieces |
+| 3 | 1:06 | tavern, Mages Guild, smith, Rollo, first silversmith map, both towers | Skyrim's inn pieces |
+| 4 | 2:10 | temple, observatory, Gerrick, cartographer, J'ffer, second silversmith map; Clavicus Vile's realm, alone | Skyrim's town pieces |
+| 5 | 2:58 | caverns, N'Gasta's isle and tower, `DRINT` | none |
+| 6 | 3:39 | palace inside and out, catacombs, jail | none |
+| 7 | 0:56 | the start, Brennan's | none |
+
+**Company** (user, 2026-12-26): six tracks are few and two are about a minute long, so in everyday places Redguard's track
+takes turns with Skyrim's, which every player has. A turn is Redguard's track, 30 s of silence, one Skyrim piece, 30 s of
+silence (45 at night). Skyrim's own hour conditions choose the day or night piece. A `MUSC` with "Maintain Track Order"
+and "Cycle Tracks" plays its list in order; left and entered again, it goes on from its next entry. Places with a mood of
+their own play Redguard's alone, and it starts again 0.4 s after its end (measured in game, Brennan's). Redguard had no
+combat music, so a fight uses Skyrim's, or Oblivion's when that plugin is loaded (not tried in game).
+
+Before this, a Redguard with Oblivion as a master took [its music](tes5_import_override.md#generated-records-reuse-the-masters):
+Oblivion's exploration set played everywhere, the palace included.
+
 ### <a id="sound-effects"></a>Sound effects
 
 **Code:** `tes4_export/redguard_sounds.py` (TamrielMerge's RgSfx, BuildSounds).

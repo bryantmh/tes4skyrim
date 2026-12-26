@@ -141,6 +141,7 @@ class WorldExport:
         """Write the WRLD and every terrain cell of `scene`, whose WORLD.INI map entry is `entry`, under `climate`."""
         self.run, self.scene, self.palette, self.climate = run, scene, entry.palette, climate
         self.world_id = run.form_id(f'wrld:{scene}')
+        self.music = run.music.for_scene(scene, entry.settings)
         self.cells, self.ltex = {}, {}
         world = run.library.world(entry.world)
         self.streams = Streams(world)
@@ -181,7 +182,8 @@ class WorldExport:
         """The WRLD's keys: name, climate, bounds of the 16 x 16 cells, sea level 0."""
         edge = HALF_CELLS * CELL_UNITS
         climate = f'CNAM.Climate={self.climate}' if self.climate else f'CNAM.Vanilla={CLIMATE}'
-        return [f'EditorID=RG{self.scene}', f'FULL={escape_value(WORLD_NAMES.get(self.scene, self.scene))}',
+        music = [f'ZNAM.Music={self.music}'] if self.music else []
+        return music + [f'EditorID=RG{self.scene}', f'FULL={escape_value(WORLD_NAMES.get(self.scene, self.scene))}',
                 climate, 'DATA.Flags=0', f'NAM0.MinX={-edge}.0', f'NAM0.MinY={-edge}.0',
                 f'NAM9.MaxX={edge}.0', f'NAM9.MaxY={edge}.0', 'DNAM.DefaultWaterHeight=0.0',
                 f'DNAM.DefaultLandHeight={DEFAULT_LAND}.0']
